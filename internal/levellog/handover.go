@@ -1,0 +1,217 @@
+package levellog
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// The files of a handover next to RunFileName in a run directory: a claimed file
+// (level-log.<UnixNano>.claimed), its checkpoint (<claimed>.checkpoint, the number of lines
+// handled, in decimal) and a claimed file kept for a human because it held a line that is no
+// entry (level-log.<UnixNano>.unreadable).
+const (
+	claimedSuffix    = ".claimed"
+	checkpointSuffix = ".checkpoint"
+	unreadableSuffix = ".unreadable"
+)
+
+// appendError is a failed appendTo: the handover of the whole run directory stops there, so the
+// next call resumes from the checkpoint.
+type appendError struct{ err error }
+
+func (e appendError) Error() string { return e.err.Error() }
+func (e appendError) Unwrap() error { return e.err }
+
+// Handover moves the logbook of a controller run in runDir to appendTo, line by line, and is
+// safe to repeat. It first finishes the claimed files an earlier call left, each from its
+// checkpoint, then claims a non-empty RunFileName by renaming it (a hook that writes later makes
+// a new one) and moves that. After every successful append the checkpoint holds the number of
+// lines handled, so a crash repeats at most the one line between an append and its checkpoint; a
+// file that is done goes away with its checkpoint. A line that is no entry is reported with its
+// number and the file is kept as .unreadable, a checkpoint that holds no count keeps its claimed
+// file; both are reported and the rest goes on. A failed append stops the run directory. moved
+// counts the lines appendTo took; err joins one error per problem, each naming its path.
+func Handover(runDir string, appendTo func(Entry) error) (moved int, err error) {
+	claimed, err := claimedFiles(runDir)
+	if err != nil {
+		return 0, err
+	}
+	fresh, err := claim(runDir)
+	if err != nil {
+		return 0, err
+	}
+	if fresh != "" {
+		claimed = append(claimed, fresh)
+	}
+	var errs []error
+	for _, path := range claimed {
+		n, err := finishClaimed(path, appendTo)
+		moved += n
+		if err == nil {
+			continue
+		}
+		errs = append(errs, err)
+		if errors.As(err, new(appendError)) {
+			break
+		}
+	}
+	return moved, errors.Join(errs...)
+}
+
+// claim renames a non-empty RunFileName in runDir to a new claimed file and returns its path; ""
+// when there is nothing to claim.
+func claim(runDir string) (string, error) {
+	path := filepath.Join(runDir, RunFileName)
+	info, err := os.Stat(path)
+	if errors.Is(err, os.ErrNotExist) || (err == nil && info.Size() == 0) {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	claimed := filepath.Join(runDir, fmt.Sprintf("level-log.%d%s", time.Now().UnixNano(), claimedSuffix))
+	if err := os.Rename(path, claimed); err != nil {
+		return "", err
+	}
+	return claimed, nil
+}
+
+// claimedPass is the handover of one claimed file: done lines handled (the checkpoint), moved
+// of them taken by appendTo, and bad, one error per line that is no entry.
+type claimedPass struct {
+	path, checkpoint string
+	appendTo         func(Entry) error
+	done, moved      int
+	bad              []error
+}
+
+// finishClaimed moves the lines of the claimed file at path from its checkpoint on. It reads the
+// file again until no line is new, so a hook that wrote through a handle it opened before the
+// claim loses nothing, then removes the file and its checkpoint, or keeps it as .unreadable.
+func finishClaimed(path string, appendTo func(Entry) error) (moved int, err error) {
+	p := claimedPass{path: path, checkpoint: path + checkpointSuffix, appendTo: appendTo}
+	if p.done, err = readCheckpoint(p.checkpoint); err != nil {
+		return 0, err
+	}
+	for {
+		lines, err := readLines(path)
+		if err != nil {
+			return p.moved, err
+		}
+		if p.done >= len(lines) {
+			break
+		}
+		for _, line := range lines[p.done:] {
+			if err := p.moveLine(line); err != nil {
+				return p.moved, err
+			}
+		}
+	}
+	return p.moved, closeClaimed(path, p.checkpoint, p.bad)
+}
+
+// moveLine hands the next line to appendTo, or notes it as bad, and then moves the checkpoint
+// past it. A failed append returns the bad lines so far with it, and leaves the checkpoint.
+func (p *claimedPass) moveLine(line []byte) error {
+	e, ok := parseEntry(line)
+	if !ok {
+		p.bad = append(p.bad, fmt.Errorf("%s: line %d is no logbook entry", p.path, p.done+1))
+	} else if err := p.appendTo(e); err != nil {
+		return errors.Join(append(p.bad, appendError{fmt.Errorf("%s: line %d: %w", p.path, p.done+1, err)})...)
+	} else {
+		p.moved++
+	}
+	p.done++
+	return writeCheckpoint(p.checkpoint, p.done)
+}
+
+// closeClaimed removes a finished claimed file and its checkpoint; with bad lines it keeps the
+// file as .unreadable and returns them.
+func closeClaimed(path, checkpoint string, bad []error) error {
+	if len(bad) == 0 {
+		if err := os.Remove(path); err != nil {
+			return err
+		}
+	} else {
+		kept := strings.TrimSuffix(path, claimedSuffix) + unreadableSuffix
+		if err := os.Rename(path, kept); err != nil {
+			return err
+		}
+		bad = append(bad, fmt.Errorf("kept as %s", kept))
+	}
+	if err := os.Remove(checkpoint); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	return errors.Join(bad...)
+}
+
+// readCheckpoint is the number of lines handled; 0 without a checkpoint.
+func readCheckpoint(path string) (int, error) {
+	raw, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return 0, nil
+	}
+	if err != nil {
+		return 0, err
+	}
+	n, err := strconv.Atoi(strings.TrimSpace(string(raw)))
+	if err != nil || n < 0 {
+		return 0, fmt.Errorf("%s: checkpoint holds no line count: %q", path, bytes.TrimSpace(raw))
+	}
+	return n, nil
+}
+
+// writeCheckpoint replaces the checkpoint at path with n, through a rename so a crash never
+// leaves half a number.
+func writeCheckpoint(path string, n int) error {
+	tmp := path + ".tmp"
+	if err := os.WriteFile(tmp, []byte(strconv.Itoa(n)+"\n"), 0o600); err != nil {
+		return err
+	}
+	return os.Rename(tmp, path)
+}
+
+// readLines are the lines of the file at path; a last line without a newline counts.
+func readLines(path string) ([][]byte, error) {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	raw = bytes.TrimSuffix(raw, []byte("\n"))
+	if len(raw) == 0 {
+		return nil, nil
+	}
+	return bytes.Split(raw, []byte("\n")), nil
+}
+
+// parseEntry reads one logbook line; ok is false for a line that does not parse or has no
+// component.
+func parseEntry(line []byte) (Entry, bool) {
+	var e Entry
+	if json.Unmarshal(line, &e) != nil || e.Component == "" {
+		return Entry{}, false
+	}
+	return e, true
+}
+
+// Pending says runDir holds logbook lines for Handover: a claimed file, or a non-empty
+// RunFileName.
+func Pending(runDir string) bool {
+	if claimed, _ := claimedFiles(runDir); len(claimed) > 0 {
+		return true
+	}
+	info, err := os.Stat(filepath.Join(runDir, RunFileName))
+	return err == nil && info.Size() > 0
+}
+
+// claimedFiles are the claimed files in runDir, oldest first.
+func claimedFiles(runDir string) ([]string, error) {
+	return filepath.Glob(filepath.Join(runDir, "level-log.*"+claimedSuffix))
+}

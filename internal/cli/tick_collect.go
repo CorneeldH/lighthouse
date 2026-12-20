@@ -45,13 +45,17 @@ type collectRef struct {
 // a workspace or session, or whose workspace is marked removed, is left alone. A transcript the
 // workplace cannot show (gone, not on this host, no file) gets an "unreachable, not processed"
 // line and is no failure; any other error gets a line with the run id and the reason and sets
-// failed, and the tick goes on. failed reports such a line.
+// failed, and the tick goes on. failed reports such a line. First it hands the logbooks of
+// controller runs over to their repos (handoverRunLogs).
 func collectRuns(ctx context.Context, env tickEnv, db *sql.DB, cfg hostconfig.Dispatch, repos []repoconfig.Repo, errOut io.Writer) (failed bool) {
 	stateDir, err := collect.StateDir(env.Getenv)
 	if err != nil {
 		_, _ = fmt.Fprintf(errOut, "lighthouse: collect: %s\n", oneLine(err))
 		return true
 	}
+	// Before the work per ref and apart from it: a run whose transcript is unreachable, or that
+	// is no longer due, still has its logbook handed over.
+	failed = handoverRunLogs(ctx, db, repos, stateDir, errOut)
 	now := env.now()
 	last := readTimeFile(stateDir, lastCollectFile)
 	openDue := last.IsZero() || now.Sub(last) >= collectEvery

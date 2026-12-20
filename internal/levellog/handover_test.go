@@ -1,0 +1,205 @@
+package levellog
+
+import (
+	"errors"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+)
+
+// The lines of testdata/handover/three.jsonl, in order.
+var threeLines = []string{"deleted-test: abc1234 a_test.go (1×)", "added-skip: def5678 b_test.go (2×)", "blocked"}
+
+// claimedName is a claimed file as an earlier tick left it behind.
+const claimedName = "level-log.1.claimed"
+
+// runDirWith is a fresh run directory holding fixture under name.
+func runDirWith(t *testing.T, fixture, name string) string {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join("testdata", "handover", fixture))
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, name), data, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return dir
+}
+
+// recorder collects the lines handed to it; it fails from call failAt on (0: never).
+type recorder struct {
+	lines  []string
+	calls  int
+	failAt int
+}
+
+func (r *recorder) appendTo(e Entry) error {
+	r.calls++
+	if r.failAt > 0 && r.calls >= r.failAt {
+		return errors.New("disk full")
+	}
+	r.lines = append(r.lines, e.Line)
+	return nil
+}
+
+func dirNames(t *testing.T, dir string) []string {
+	t.Helper()
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, e := range entries {
+		names = append(names, e.Name())
+	}
+	return names
+}
+
+func putCheckpoint(t *testing.T, dir, body string) {
+	t.Helper()
+	if err := os.WriteFile(filepath.Join(dir, claimedName+".checkpoint"), []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// Fails when Handover drops or reorders a line, loses the original time, or leaves the claimed
+// file or its checkpoint behind.
+func TestHandoverMovesAllLines(t *testing.T) {
+	dir := runDirWith(t, "three.jsonl", RunFileName)
+	var got []Entry
+	moved, err := Handover(dir, func(e Entry) error { got = append(got, e); return nil })
+	if err != nil || moved != 3 {
+		t.Fatalf("Handover = %d, %v; want 3, nil", moved, err)
+	}
+	if len(got) != 3 || got[0].Component != "test-weakening-check" || got[2].Component != "main-commit-gate" {
+		t.Fatalf("entries = %+v, want the three fixture lines", got)
+	}
+	if want := "2026-12-01T10:05:00Z"; got[1].At.UTC().Format("2006-01-02T15:04:05Z") != want {
+		t.Errorf("At = %v, want the original %s", got[1].At, want)
+	}
+	for i, e := range got {
+		if e.Line != threeLines[i] {
+			t.Errorf("line %d = %q, want %q", i, e.Line, threeLines[i])
+		}
+	}
+	if names := dirNames(t, dir); len(names) != 0 {
+		t.Errorf("run dir holds %v, want nothing after a full handover", names)
+	}
+}
+
+// Fails when a failed append does not stop at a checkpoint, or the next call starts over.
+func TestHandoverFailureAfterNLinesResumesFromCheckpoint(t *testing.T) {
+	dir := runDirWith(t, "three.jsonl", RunFileName)
+	first := &recorder{failAt: 3}
+	moved, err := Handover(dir, first.appendTo)
+	if err == nil || !strings.Contains(err.Error(), "disk full") || moved != 2 {
+		t.Fatalf("Handover = %d, %v; want 2 and the append error", moved, err)
+	}
+	second := &recorder{}
+	if moved, err := Handover(dir, second.appendTo); err != nil || moved != 1 {
+		t.Fatalf("second Handover = %d, %v; want 1, nil", moved, err)
+	}
+	if all := append(first.lines, second.lines...); !slices.Equal(all, threeLines) {
+		t.Errorf("lines = %q, want each fixture line once, in order", all)
+	}
+	if names := dirNames(t, dir); len(names) != 0 {
+		t.Errorf("run dir holds %v, want nothing", names)
+	}
+}
+
+// Fails when a leftover claimed file is not resumed from its checkpoint: a crash then repeats more
+// than the one line between an append and its checkpoint.
+func TestHandoverCrashBeforeCleanupIsAtMostOneDuplicate(t *testing.T) {
+	for name, tc := range map[string]struct {
+		checkpoint string
+		want       []string
+	}{
+		"crash before cleanup":                {"3\n", nil},
+		"crash between append and checkpoint": {"2\n", []string{"blocked"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := runDirWith(t, "three.jsonl", claimedName)
+			putCheckpoint(t, dir, tc.checkpoint)
+			r := &recorder{}
+			if _, err := Handover(dir, r.appendTo); err != nil {
+				t.Fatal(err)
+			}
+			if !slices.Equal(r.lines, tc.want) {
+				t.Errorf("lines = %q, want %q", r.lines, tc.want)
+			}
+			if names := dirNames(t, dir); len(names) != 0 {
+				t.Errorf("run dir holds %v, want nothing", names)
+			}
+		})
+	}
+}
+
+// Fails when a handover leaves something a second pass moves again.
+func TestSecondTickWritesNothingTwice(t *testing.T) {
+	dir := runDirWith(t, "three.jsonl", RunFileName)
+	r := &recorder{}
+	if _, err := Handover(dir, r.appendTo); err != nil {
+		t.Fatal(err)
+	}
+	if moved, err := Handover(dir, r.appendTo); err != nil || moved != 0 {
+		t.Fatalf("second Handover = %d, %v; want 0, nil", moved, err)
+	}
+	if !slices.Equal(r.lines, threeLines) {
+		t.Errorf("lines = %q, want each fixture line once", r.lines)
+	}
+}
+
+// Review Focus 5: a line that is no entry (garbage, or cut off) is reported with the path and its
+// number, the other lines still move, and the file stays for a human, reported only once.
+func TestHandoverUnreadableLineReportsAndContinues(t *testing.T) {
+	dir := runDirWith(t, "bad-line.jsonl", RunFileName)
+	r := &recorder{}
+	moved, err := Handover(dir, r.appendTo)
+	if err == nil || moved != 2 {
+		t.Fatalf("Handover = %d, %v; want 2 and an error", moved, err)
+	}
+	for _, want := range []string{dir, "line 2", "line 4"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("error %q lacks %q", err, want)
+		}
+	}
+	if !slices.Equal(r.lines, []string{"first", "third"}) {
+		t.Errorf("lines = %q, want first and third", r.lines)
+	}
+	names := dirNames(t, dir)
+	if len(names) != 1 || !strings.HasSuffix(names[0], ".unreadable") {
+		t.Fatalf("run dir holds %v, want only the kept .unreadable file", names)
+	}
+	if moved, err := Handover(dir, r.appendTo); err != nil || moved != 0 {
+		t.Errorf("second Handover = %d, %v; want 0, nil: the kept file is reported once", moved, err)
+	}
+}
+
+// Review Focus 5: a checkpoint that holds no count stops that claimed file with the path and the
+// reason, keeps it, and a new level-log.jsonl in the same run still moves.
+func TestCorruptCheckpointReports(t *testing.T) {
+	dir := runDirWith(t, "three.jsonl", claimedName)
+	putCheckpoint(t, dir, "x\n")
+	fresh, err := os.ReadFile(filepath.Join("testdata", "handover", "three.jsonl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, RunFileName), fresh, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	r := &recorder{}
+	moved, err := Handover(dir, r.appendTo)
+	if err == nil || !strings.Contains(err.Error(), filepath.Join(dir, claimedName+".checkpoint")) ||
+		!strings.Contains(err.Error(), "checkpoint") {
+		t.Fatalf("Handover error = %v, want the checkpoint path and reason", err)
+	}
+	if moved != 3 || !slices.Equal(r.lines, threeLines) {
+		t.Errorf("moved %d %q, want the three lines of the new level-log.jsonl", moved, r.lines)
+	}
+	if names := dirNames(t, dir); !slices.Equal(names, []string{claimedName, claimedName + ".checkpoint"}) {
+		t.Errorf("run dir holds %v, want the claimed file and its checkpoint kept", names)
+	}
+}
