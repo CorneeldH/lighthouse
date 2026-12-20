@@ -272,5 +272,19 @@ func Pending(runDir string) bool {
 
 // claimedFiles are the claimed files in runDir, oldest first.
 func claimedFiles(runDir string) ([]string, error) {
-	return filepath.Glob(filepath.Join(runDir, "level-log.*"+claimedSuffix))
+	// Not filepath.Glob: a backslash or bracket in runDir would be read as a pattern.
+	entries, err := os.ReadDir(runDir)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var out []string
+	for _, e := range entries {
+		if n := e.Name(); len(n) > len("level-log.")+len(claimedSuffix) && strings.HasPrefix(n, "level-log.") && strings.HasSuffix(n, claimedSuffix) {
+			out = append(out, filepath.Join(runDir, n))
+		}
+	}
+	return out, nil
 }
