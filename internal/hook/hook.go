@@ -24,6 +24,7 @@ import (
 
 	"github.com/CorneeldH/lighthouse/internal/levellog"
 	"github.com/CorneeldH/lighthouse/internal/levels"
+	"github.com/CorneeldH/lighthouse/internal/telemetry/collect"
 )
 
 // ExitUnknown is the exit code for a hook this binary does not know; a gate that cannot check
@@ -218,7 +219,28 @@ func logbookLines(res Result) []string {
 }
 
 func appendLog(env Env, name, line string) {
+	if path, ok := runLogPath(); ok {
+		_ = levellog.AppendFile(path, name, line, time.Now())
+		return
+	}
+	if os.Getenv("LIGHTHOUSE_CONTROLLER_RUN") != "" {
+		return
+	}
 	_ = levellog.Append(env.Root, name, line, time.Now())
+}
+
+// runLogPath is the logbook file in the run directory of the controller run this process belongs
+// to. It is not ok outside a controller run, and when the session id or state dir is unusable.
+func runLogPath() (string, bool) {
+	session := os.Getenv("LIGHTHOUSE_CONTROLLER_RUN")
+	if session == "" || strings.ContainsAny(session, `/\`) || session == "." || session == ".." {
+		return "", false
+	}
+	state, err := collect.StateDir(os.Getenv)
+	if err != nil {
+		return "", false
+	}
+	return filepath.Join(collect.RunDir(state, session), levellog.RunFileName), true
 }
 
 // firstLine is the first non-blank line of s, trimmed.

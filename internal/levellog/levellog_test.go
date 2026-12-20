@@ -298,3 +298,26 @@ func TestParseMoment(t *testing.T) {
 		}
 	}
 }
+
+// red if AppendFile does not create the directory and append one JSON line per call.
+func TestAppendFileCreatesDirAndAppends(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "a", "b", RunFileName)
+	at := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	for _, l := range []string{"one", strings.Repeat("x", maxLine+10)} {
+		if err := AppendFile(path, "comp", l, at); err != nil {
+			t.Fatal(err)
+		}
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(strings.TrimSpace(string(data)), "\n")
+	if len(lines) != 2 {
+		t.Fatalf("lines = %d, want 2", len(lines))
+	}
+	var e Entry
+	if err := json.Unmarshal([]byte(lines[1]), &e); err != nil || e.Component != "comp" || len(e.Line) != maxLine {
+		t.Fatalf("second entry = %+v err=%v, want component comp and a line cut to %d", e, err, maxLine)
+	}
+}

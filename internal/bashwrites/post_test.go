@@ -1154,6 +1154,8 @@ func TestGateOnLogRunsAndStaysQuiet(t *testing.T) {
 	}
 	state := t.TempDir()
 	t.Setenv("XDG_STATE_HOME", state)
+	t.Setenv("LIGHTHOUSE_CONTROLLER_RUN", "")
+	t.Setenv("LIGHTHOUSE_STATE_DIR", "")
 	repo := newRepo(t)
 	writeStands(t, repo, map[string]string{"md-link-check": "log"})
 	if err := os.MkdirAll(filepath.Join(repo, hookDir), 0o755); err != nil {
