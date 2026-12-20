@@ -330,12 +330,9 @@ of shell, so one chain works on GitHub and GitLab and the scripts can be tested.
   `internal/unblock/unblock_test.go:TestNotCompletedReleasesNothing` and
   `internal/unblock/unblock_test.go:TestFailingCommentLeavesTheLabel`.
 - `lighthouse route-mark <nr> <gate>` is telemetry, not a gate: it marks only a route that runs
-  and skips a repeat of the newest marker's gate; `start-issue` goes on whatever it prints. A marker
-  without a stop makes `triage` skip the issue, so it never lands on `Controller`,
+  and skips a repeat of the newest marker's gate; `start-issue` goes on whatever it prints. A marker without a stop makes `triage` skip the issue, so it never lands on `Controller`,
   `internal/routemark/routemark_test.go:TestRunSkipsSameGate` and `internal/triage/facts_test.go:TestCandidateSkipsRouteMark`.
-- `issuestate.GateZero` stops only on `blocked_external` (also next to a `blocked_issue` with an
-  open blocker) and on `blocked_issue` without an open blocker; an open blocker alone is no gate 0
-  stop, `triage` judges the issue and keeps it off `Controller`.
+- `issuestate.GateZero` stops only on `blocked_external` (also next to a `blocked_issue` with an open blocker) and on `blocked_issue` without an open blocker; an open blocker alone is no gate 0 stop, `triage` judges the issue and keeps it off `Controller`, `internal/issuestate/state_test.go:TestGateZero`.
 - `write-issue` and `map-planned` name no label, path or field of one repo's map; they come from
   the taxonomy table of the repo they run in, and without a table or row nothing changes,
   `internal/packcontract/mapplanned_test.go:TestMapPlannedSkillNamesNoLabelOrPath` and

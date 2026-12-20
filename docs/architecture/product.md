@@ -117,10 +117,8 @@ direction IDs a spec or plan cites, and the CLA gate on contributions.
   reads a spec or plan and checks every `strategie/S<n>`, `<area> N<n>` and `uitgangspunt <letter>`
   against those documents: an unknown ID or a lapsed tenet is a finding; an unset direction path
   skips that kind with a line saying so. It checks that the ID exists, not whether the work fits
-  it: that is the reviewer's judgement. It is not in CI, because spec and plan are gitignored work
-  files; `review-spec` and `review-plan` run it (issue #774).
-- **Triage and blockers.** `lighthouse triage` (`internal/cli/triage.go`) no longer stops an issue with
-  an open blocker at gate 0: it judges the issue and writes the comment, and the issue stays off `Controller`.
+  it: that is the reviewer's judgement. It is not in CI, because spec and plan are gitignored work files; `review-spec` and `review-plan` run it (issue #774).
+- **Triage and blockers.** `lighthouse triage` (`internal/cli/triage.go`) no longer stops an issue with an open blocker at gate 0: it judges the issue and writes the comment, and the issue stays off `Controller`.
 - **A red PR.** The core skill `fix-pr` runs `lighthouse red-cause <pr>`. Per red check,
   `internal/redcause` asks: is it also red on the default branch (`red_on_main`; null when
   unsure), does the diff touch the failed packages, and does the log match a known environment
