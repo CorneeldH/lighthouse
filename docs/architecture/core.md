@@ -196,8 +196,7 @@ of shell, so one chain works on GitHub and GitLab and the scripts can be tested.
   `internal/codelang` (code-language-check), `internal/mdlinks` (md-link-check), `internal/prbody`
   (pr-create-gate) and `internal/workflowguard` (workflow-push-gate). `internal/levelreport` is the
   only place the level report is built; `lighthouse level`, `lighthouse steer` and `serve` share it.
-  Each `levels.toml` carries a `[prevents]` table (the problem a component stops); `internal/levels`
-  reads it as `Prevents` and `Names`, and the report adds it per component.
+  Each `levels.toml` has a `[prevents]` table (the problem a component stops), read by `internal/levels`.
 - **Finding git commands.** `internal/gitinvocations` finds `git commit` and `git push` in an
   arbitrary shell command, also behind `cd` and `git -C`; every git path that comes back from git
   goes through `internal/gitpath` so that Windows output compares the same.
