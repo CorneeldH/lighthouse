@@ -37,7 +37,7 @@ func newRoborevGateCommand(budget roborev.Budget, alarm roborev.ClaudeAlarm) *co
 					return "", err
 				}
 				return compactJSON(roborev.FixedJSON(fixed), nil)
-			}), annOutput, "json", annExample, todoExample, annExit, whyParentExit),
+			}), annOutput, "json", annExit, whyParentExit),
 		newRoborevBodyLine(),
 		newRoborevClassify(),
 		newRoborevRecord(),
@@ -45,11 +45,18 @@ func newRoborevGateCommand(budget roborev.Budget, alarm roborev.ClaudeAlarm) *co
 	return cmd
 }
 
+// roborevSubExamples is the Example of each argument-less roborev-gate subcommand, by name.
+var roborevSubExamples = map[string]string{
+	"fixed":     "  lighthouse roborev-gate fixed",
+	"gate":      "  lighthouse roborev-gate gate\n  lighthouse roborev-gate gate --push",
+	"body-line": "  lighthouse roborev-gate body-line\n  lighthouse roborev-gate body-line --push",
+}
+
 // roborevSub is a subcommand without arguments: run gets the repo root and returns the line to
 // print. A failure to find the repo is `COULD NOT CHECK`, as for the script.
 func roborevSub(name, short string, run func(*cobra.Command, string, []string) (string, error)) *cobra.Command {
 	return scriptCommand(&cobra.Command{
-		Use: name, Short: short,
+		Use: name, Short: short, Example: roborevSubExamples[name],
 		RunE: func(cmd *cobra.Command, args []string) error { return roborevRun(cmd, args, run) },
 	})
 }
@@ -95,7 +102,7 @@ func newRoborevGate(budget roborev.Budget, alarm roborev.ClaudeAlarm) *cobra.Com
 			}
 			out, err := gate(root, budget, alarm)
 			return compactJSON(out, err)
-		}), annOutput, "json", annExample, todoExample, annExit, whyParentExit)
+		}), annOutput, "json", annExit, whyParentExit)
 	cmd.Flags().BoolVar(&push, "push", false,
 		"review the unpushed range for the workflow pusher: no line threshold, record push-<head>.json")
 	return cmd
@@ -111,15 +118,16 @@ func newRoborevBodyLine() *cobra.Command {
 				return roborev.BodyLinePush(root)
 			}
 			return roborev.BodyLine(root)
-		}), annJSON, "it prints one line for the PR body", annExample, todoExample, annExit, whyParentExit)
+		}), annJSON, "it prints one line for the PR body", annExit, whyParentExit)
 	cmd.Flags().BoolVar(&push, "push", false, "read the push record that covers HEAD (the workflow route)")
 	return cmd
 }
 
 func newRoborevClassify() *cobra.Command {
 	cmd := scriptCommand(&cobra.Command{
-		Annotations: agentNotes(annOutput, "json", annExample, todoExample, annExit, whyParentExit),
+		Annotations: agentNotes(annOutput, "json", annExit, whyParentExit),
 		Use:         "classify [<path>]",
+		Example:     "  lighthouse roborev-gate classify \"$SCRATCH/roborev-ci.md\"\n  lighthouse roborev-gate classify",
 		Short:       "Classify raw review output as a verdict; without a path, the raw file of this branch",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return roborevRun(cmd, args, func(_ *cobra.Command, root string, args []string) (string, error) {
@@ -160,8 +168,9 @@ func newRoborevClassify() *cobra.Command {
 func newRoborevRecord() *cobra.Command {
 	var skip, done, decisions, out, raw, rng, security string
 	cmd := scriptCommand(&cobra.Command{
-		Annotations: agentNotes(annJSON, "it writes the state file of the review; the file is the result", annExample, todoExample, annExit, whyParentExit),
+		Annotations: agentNotes(annJSON, "it writes the state file of the review; the file is the result", annExit, whyParentExit),
 		Use:         "record --skip <reason> | --done <sha> --decisions <file> [--out <file>] [--raw <file>] [--range <base>..<head>] [--security <text>]",
+		Example:     "  lighthouse roborev-gate record --skip \"docs only\"\n  lighthouse roborev-gate record --done <sha> --decisions \"$SCRATCH/decisions.json\" --out \"$SCRATCH/roborev.json\" --raw \"$SCRATCH/roborev-ci.md\"",
 		Short:       "Write the state file: a skip with its reason, or done with one decision per finding",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return roborevRun(cmd, args, func(cmd *cobra.Command, root string, _ []string) (string, error) {
@@ -312,8 +321,9 @@ func newRoborevCommentRender() *cobra.Command {
 	var pr int
 	var source, state, raw string
 	cmd := scriptCommand(&cobra.Command{
-		Annotations: agentNotes(annJSON, "it prints a markdown comment for the PR", annExample, todoExample, annExit, whyParentExit),
+		Annotations: agentNotes(annJSON, "it prints a markdown comment for the PR", annExit, whyParentExit),
 		Use:         "render --pr <nr> --bron lokaal|ci --state <path> --raw <path>",
+		Example:     "  lighthouse roborev-comment render --pr 123 --bron ci --state \"$SCRATCH/roborev.json\" --raw \"$SCRATCH/roborev-ci.md\" > \"$SCRATCH/comment.md\"",
 		Short:       "Print the comment: marker, log block, table and raw output",
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			for _, name := range []string{"pr", "bron", "state", "raw"} {

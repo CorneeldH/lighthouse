@@ -117,8 +117,8 @@ SHA. A manual merge by a person bypasses it.
 - **Test support.** `internal/stubbin` writes fake executables for the PATH of a test,
   `internal/testpath` gives absolute paths and home directories that behave the same on every
   platform, and `e2e` (build tag `e2e`) proves the built binary end to end.
-- **Measuring the skills.** `internal/kpi` measures how `start-issue` and `fix-pr` behave, from
-  the session transcripts on disk.
+- **Measuring the skills.** `internal/kpi` measures `start-issue` and `fix-pr` from the session
+  transcripts; `kpi` builds the table, `cli` writes it with `writeJSON`, `Table.MarshalJSON` keeps key order.
 
 - **Work files and living docs.** A spec or plan is a work file in `.lighthouse/work/{specs,plans}/`
   (git ignores it, `init --upgrade` writes the rule and `paths.specs`/`paths.plans`) and never
@@ -188,7 +188,7 @@ SHA. A manual merge by a person bypasses it.
   `TestCheckUnitOwnedTwice`.
 - An invariant bullet carries a test reference or the literal `(no test yet)`; a reference to a
   missing file or a renamed test is a finding, and `architecture check` never stays silently
-  green (exit 2 when it cannot check),
+  green (exit 3 when it cannot check),
   `internal/architecture/prose_test.go:TestCheckTestRefRenamed` and
   `internal/architecture/repo_test.go:TestLoadGoListFails`.
 - This repo's own `lighthouse.toml` enables the daily report, because a typo in `[report]` stays

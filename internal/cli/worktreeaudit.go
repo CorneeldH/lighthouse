@@ -72,8 +72,8 @@ func ownCwd() (string, error) {
 
 // auditFlags are the values of the worktree-audit flags that the run reads.
 type auditFlags struct {
-	sessions, origin, kpi bool
-	only, issue, repo     string
+	sessions, origin, kpi, json bool
+	only, issue, repo           string
 }
 
 // parseAuditFlags checks that at most one view is chosen and reads --issue as the int Python would.
@@ -111,36 +111,76 @@ func collectAudit(cmd *cobra.Command, e worktreeaudit.Env, repo string) (*worktr
 	return nil, err
 }
 
+// worktreeAuditDoc is `--json`: the data of the one view the text shows, under the key of that
+// view. Exactly one field is set.
+type worktreeAuditDoc struct {
+	Cleanup  *[]worktreeaudit.RowDoc `json:"cleanup,omitempty"`
+	Sessions *[]worktreeaudit.RowDoc `json:"sessions,omitempty"`
+	Origin   *[]worktreeaudit.RowDoc `json:"origin,omitempty"`
+	KPI      *worktreeaudit.KPIDoc   `json:"kpi,omitempty"`
+	Only     *worktreeaudit.OnlyDoc  `json:"only,omitempty"`
+	Issue    *worktreeaudit.IssueDoc `json:"issue,omitempty"`
+}
+
+// emitAudit prints the text of a view, or its doc as JSON.
+func emitAudit(cmd *cobra.Command, asJSON bool, text string, doc worktreeAuditDoc) error {
+	if asJSON {
+		return writeJSON(cmd.OutOrStdout(), doc)
+	}
+	_, err := fmt.Fprint(cmd.OutOrStdout(), text)
+	return err
+}
+
 // printOnlyView is `--only <branch>`: exit 1 when the branch is not cleanable.
-func printOnlyView(cmd *cobra.Command, view worktreeaudit.View, rows []worktreeaudit.Row, only string) error {
+func printOnlyView(cmd *cobra.Command, view worktreeaudit.View, rows []worktreeaudit.Row, f auditFlags) error {
 	cwd, err := ownCwd()
 	if err != nil {
 		return err
 	}
-	text, ok := view.Only(rows, only, cwd)
-	if _, err := fmt.Fprint(cmd.OutOrStdout(), text); err != nil {
+	res := view.OnlyResult(rows, f.only, cwd)
+	doc := res.Doc()
+	if err := emitAudit(cmd, f.json, res.Text(), worktreeAuditDoc{Only: &doc}); err != nil {
 		return err
 	}
-	if !ok {
+	if !res.Cleanable {
 		return &exitError{code: 1, err: errSilent}
 	}
 	return nil
 }
 
 // printIssueView is `--issue <nr>`: exit 2 when the PR lookup failed.
-func printIssueView(cmd *cobra.Command, e worktreeaudit.Env, view worktreeaudit.View, audit *worktreeaudit.Audit, nr int) error {
+func printIssueView(cmd *cobra.Command, e worktreeaudit.Env, view worktreeaudit.View, audit *worktreeaudit.Audit, nr int, asJSON bool) error {
 	cwd, err := ownCwd()
 	if err != nil {
 		return err
 	}
 	heads, ok := worktreeaudit.IssuePRHeads(cmd.Context(), e, audit.Repo, nr)
-	if _, err := fmt.Fprint(cmd.OutOrStdout(), view.Issue(audit.Rows, nr, heads, ok, cwd)); err != nil {
+	res := view.IssueResult(audit.Rows, nr, heads, ok, cwd)
+	doc := res.Doc()
+	if err := emitAudit(cmd, asJSON, res.Text(), worktreeAuditDoc{Issue: &doc}); err != nil {
 		return err
 	}
 	if !ok {
 		return &exitError{code: 2, err: errSilent}
 	}
 	return nil
+}
+
+// printTableView is the views that need no argument: the one flag that was set, else the cleanup.
+func printTableView(cmd *cobra.Command, view worktreeaudit.View, rows []worktreeaudit.Row, f auditFlags) error {
+	switch {
+	case f.sessions:
+		d := view.SessionRows(rows)
+		return emitAudit(cmd, f.json, view.Sessions(rows), worktreeAuditDoc{Sessions: &d})
+	case f.origin:
+		d := view.OriginRows(rows)
+		return emitAudit(cmd, f.json, view.Origin(rows), worktreeAuditDoc{Origin: &d})
+	case f.kpi:
+		d := view.KPICounts(rows)
+		return emitAudit(cmd, f.json, view.KPI(rows), worktreeAuditDoc{KPI: &d})
+	}
+	d := view.CleanupRows(rows)
+	return emitAudit(cmd, f.json, view.Cleanup(rows), worktreeAuditDoc{Cleanup: &d})
 }
 
 // runWorktreeAudit is `worktree-audit`: flags, collection, then the one view that was chosen.
@@ -159,33 +199,24 @@ func runWorktreeAudit(cmd *cobra.Command, env worktreeaudit.Env, f auditFlags) e
 		return err
 	}
 	view := worktreeaudit.View{Policy: audit.Policy, Alive: e.Alive, Root: audit.Root}
-	out := cmd.OutOrStdout()
 	switch {
 	case cmd.Flags().Changed("only"):
-		return printOnlyView(cmd, view, audit.Rows, f.only)
+		return printOnlyView(cmd, view, audit.Rows, f)
 	case cmd.Flags().Changed("issue"):
-		return printIssueView(cmd, e, view, audit, nr)
-	case f.sessions:
-		_, err = fmt.Fprint(out, view.Sessions(audit.Rows))
-	case f.origin:
-		_, err = fmt.Fprint(out, view.Origin(audit.Rows))
-	case f.kpi:
-		_, err = fmt.Fprint(out, view.KPI(audit.Rows))
-	default:
-		_, err = fmt.Fprint(out, view.Cleanup(audit.Rows))
+		return printIssueView(cmd, e, view, audit, nr, f.json)
 	}
-	return err
+	return printTableView(cmd, view, audit.Rows, f)
 }
 
 // newWorktreeAuditCommand is `lighthouse worktree-audit`, the port of worktree_audit.py. env starts
 // git, opens the forge, reads the config and measures pids; a test hands in a replay.
 func newWorktreeAuditCommand(env worktreeaudit.Env) *cobra.Command {
-	var cleanup, sessions, origin, kpi bool
+	var cleanup, sessions, origin, kpi, asJSON bool
 	var only, issue, repo string
 	cmd := scriptCommand(&cobra.Command{
-		Annotations: agentNotes(annJSON, todoReportJSON, annExample, todoExample),
-		Use:         "worktree-audit [--cleanup|--sessions|--origin|--kpi|--only <branch>|--issue <nr>] [--repo <path>]",
-		Short:       "Audit worktrees, branches, PR state and sessions. Changes nothing.",
+		Example: "  lighthouse worktree-audit --kpi\n  lighthouse worktree-audit --only issue-123-my-slug",
+		Use:     "worktree-audit [--cleanup|--sessions|--origin|--kpi|--only <branch>|--issue <nr>] [--repo <path>] [--json]",
+		Short:   "Audit worktrees, branches, PR state and sessions. Changes nothing.",
 		Long: "Audit worktrees, branches, PR state and sessions. Changes nothing.\n\n" +
 			"One row per branch (local or on origin), plus detached worktrees and orphan directories under\n" +
 			"the configured worktree root (default .claude/worktrees), each judged on a ladder whose first hit wins. Git runs read-only; the printed\n" +
@@ -194,13 +225,14 @@ func newWorktreeAuditCommand(env worktreeaudit.Env) *cobra.Command {
 			"Exit: 0 ok (--only: cleanable) | 1 --only: not cleanable, or git cannot read the repo |\n" +
 			"2 wrong usage, a broken config, or --issue: the PR lookup failed.",
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			return runWorktreeAudit(cmd, env, auditFlags{sessions: sessions, origin: origin, kpi: kpi, only: only, issue: issue, repo: repo})
+			return runWorktreeAudit(cmd, env, auditFlags{sessions: sessions, origin: origin, kpi: kpi, json: asJSON, only: only, issue: issue, repo: repo})
 		},
 	})
 	cmd.Flags().BoolVar(&cleanup, "cleanup", false, "full table + command blocks (default)")
 	cmd.Flags().BoolVar(&sessions, "sessions", false, "claude --resume per row, sorted by last session")
 	cmd.Flags().BoolVar(&origin, "origin", false, "remote rows only")
 	cmd.Flags().BoolVar(&kpi, "kpi", false, "the KPI numbers, one line")
+	cmd.Flags().BoolVar(&asJSON, "json", false, "print the data of the chosen view as one line of JSON, under the key of that view")
 	cmd.Flags().StringVar(&only, "only", "", "one branch + cleanup: yes|no (exit 0 only on yes), for lighthouse-close-issue")
 	cmd.Flags().StringVar(&issue, "issue", "", "all branches of an issue, one block each with cleanup: yes|no "+
 		"(exit 2 if the PR lookup fails), for lighthouse-close-issue")

@@ -845,6 +845,16 @@
       },
       "what": "Explores the codebase for one focus area (tech, arch, quality or concerns) and writes its analysis documents directly.",
       "why": "Writing the documents itself keeps the orchestrating map-codebase session small, so several mappers can run in parallel."
+    },
+    {
+      "id": "job:design-metrics",
+      "kind": "job",
+      "status": "works",
+      "ref": {
+        "path": "internal/scheduled/designmetrics"
+      },
+      "what": "A scheduled job that measures change amplification, hotspots, duplication and import-layer violations of the repo every month and leaves one decision issue when a measurement crosses its threshold; it changes no code.",
+      "why": "Without it design erosion is only noticed when a change already touches too many files."
     }
   ]
 }

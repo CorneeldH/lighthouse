@@ -31,10 +31,14 @@ niets: het heeft alleen `Read`, `Grep` en `Glob`.
    veranderd, dan slaat ze het over zonder één schrijfactie. Anders schrijft ze de triage-comment,
    dan eventueel de `🤖 Handoff`, dan het label (poort 4c) of de status.
 
-Een issue op poort 4a, 4b of 2 gaat naar `Controller`, tenzij het een `needs_*`-label draagt: een
-issue met een `needs_*`-label gaat nooit via triage naar `Controller` (de rij is *interactief*,
-alleen de comment). Poort 0 en 1 houden hun status en krijgen alleen de comment. Poort 4c krijgt de
-comment met ontwerpvragen, elk met opties en een aanbevolen optie, en het label `needs_session`.
+Een issue op poort 4a, 4b of 2 gaat naar `Controller`, tenzij het een `needs_*`-label draagt of een
+open blokkeerder heeft. Een issue met een `needs_*`-label gaat nooit via triage naar `Controller`
+(de rij is *interactief*, alleen de comment). Een open blokkeerder stopt de triage niet: het issue
+krijgt een oordeel over poort 1 t/m 4, en alleen de comment met `— blocker #<x> open` volgt, de
+status blijft `To do`. Poort 0 is alleen nog `blocked_external` of een blokkadelabel zonder open
+relatie (lapsed, unlinked); die houden hun status en krijgen alleen de comment, net als poort 1.
+Poort 4c krijgt de comment met ontwerpvragen, elk met opties en een aanbevolen optie, en het label
+`needs_session`; een blokkadelabel blijft daarbij staan.
 `/lighthouse-start-issue` haalt dat label weg zodra de spec goedgekeurd is. Een vermoedelijk dubbel of al afgerond
 issue wordt gemeld, nooit gesloten of doorgezet. Al afgerond is ook werk dat een commit onder een
 ander issuenummer leverde, zonder dit issue te noemen: het model weegt de code die het zelf leest,
@@ -57,7 +61,9 @@ ongeldig: geen actie, een foutregel `invalid judgment`, en het issue komt terug.
 Na de `@` of `#` van een mention of
 issueverwijzing in die tekst staat een zero-width joiner. Zo notificeert `@naam` niemand, en maken
 `#N` en `owner/repo#N` geen kruisverwijzing. De verwijzingen die Go zelf schrijft, de
-blokkeerders van poort 0 en het issue achter `Mogelijk dubbel van`, blijven klikbaar.
+blokkeerders van een poort-0-stop en het issue achter `Mogelijk dubbel van`, blijven klikbaar. De
+staart `— blocker #N open` van de routeregel loopt door dezelfde behandeling als de rest van de
+modeltekst en krijgt dus wel een zero-width joiner.
 
 ## Het commando
 
@@ -162,9 +168,11 @@ kent: het onthoudt de item-id's van elke boardlijst (tot 30 dagen na het laatste
 al gearchiveerd was voordat een lijstlezing het ooit zag, of dat langer dan 30 dagen weg is, wordt
 niet gevonden: de ronde leest het issue dan als "niet op het board".
 
-Een marker met een vaste stop (een open blokkeerder, een blokkadelabel of een gebroken invariant)
-vervalt zodra de stop is weggevallen; dan is het issue weer kandidaat. Een marker zonder vaste
-stop vervalt nooit vanzelf.
+Een marker met een vaste stop (een blokkadelabel, een gebroken invariant of een open blokkeerder)
+vervalt zodra de stop is weggevallen; dan is het issue weer kandidaat. De marker van een
+geblokkeerd issue noemt de echte gate en de open blokkeerders en vervalt zodra die dicht zijn. Een
+oude poort-0-marker van een open blokkeerder vervalt meteen; de volgende ronde oordeelt dan binnen
+`max_judgments`. Een marker zonder vaste stop vervalt nooit vanzelf.
 
 Ook `/lighthouse-start-issue` schrijft met `lighthouse route-mark` zo'n marker (zonder stop) zodra
 het een route uitvoert; triage slaat zo'n issue daarna over (bij een marker van een vertrouwde auteur, zie hierboven).

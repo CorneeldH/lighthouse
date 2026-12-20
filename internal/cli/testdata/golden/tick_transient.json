@@ -1,0 +1,1 @@
+{"busy":false,"repos":[{"repo":"o/r","path":"<repo0>","state":"skipped","reason":"forge GET http://forge/users/o/projectsV2/3/items?per_page=100&fields=107,104,99: status 502: Bad Gateway"}],"started":0,"not_accepted":[],"deferred":[],"failed":[]}

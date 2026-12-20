@@ -457,3 +457,100 @@ func TestReportScheduledUnreadableDB(t *testing.T) {
 		t.Errorf("want one line Not read: <error naming %s and not a database>, got section %q", path, section)
 	}
 }
+
+// reportRichFake fills every section of the report, so a JSON golden pins every field.
+type reportRichFake struct{ reportFake }
+
+func (f *reportRichFake) MergedPRs(context.Context, time.Time, time.Time) ([]forge.PRSummary, error) {
+	f.calls++
+	return []forge.PRSummary{
+		{Number: 8, Title: "Later", URL: "https://github.com/o/r/pull/8", MergedAt: reportNow.Add(-time.Hour)},
+		{Number: 7, Title: "Earlier <&>", URL: "https://github.com/o/r/pull/7", MergedAt: reportNow.Add(-2 * time.Hour)},
+	}, nil
+}
+
+func (f *reportRichFake) ClosedIssues(context.Context, time.Time, time.Time) ([]forge.Issue, error) {
+	f.calls++
+	return []forge.Issue{{Number: 3, Title: "Closed one", URL: "https://github.com/o/r/issues/3", ClosedAt: reportNow.Add(-3 * time.Hour)}}, nil
+}
+
+func (f *reportRichFake) MilestonedIssues(context.Context, time.Time, time.Time) ([]forge.MilestonedIssue, error) {
+	f.calls++
+	return []forge.MilestonedIssue{
+		{Milestone: forge.Milestone{Number: 2, Title: "v2", URL: "https://github.com/o/r/milestone/2"}, Issue: forge.Issue{Number: 12, Title: "Twelve", URL: "https://github.com/o/r/issues/12"}},
+		{Milestone: forge.Milestone{Number: 2, Title: "v2", URL: "https://github.com/o/r/milestone/2"}, Issue: forge.Issue{Number: 11, Title: "Eleven", URL: "https://github.com/o/r/issues/11"}},
+	}, nil
+}
+
+func (f *reportRichFake) OpenPRsWithStatus(context.Context) ([]forge.PRSummary, error) {
+	f.calls++
+	return []forge.PRSummary{
+		{Number: 20, Title: "Open red", URL: "https://github.com/o/r/pull/20", Mergeable: "MERGEABLE", Checks: "FAILURE"},
+		{Number: 21, Title: "Open draft", URL: "https://github.com/o/r/pull/21", Draft: true},
+	}, nil
+}
+
+func TestReportJSON(t *testing.T) {
+	path := reportDBFixture(t)
+	rig := newReportRig(repoDir(t, reportOn))
+	rig.env.Open = func(forge.Config) (forge.Forge, error) { return &reportRichFake{}, nil }
+	rig.env.DBPath = func() (string, error) { return path, nil }
+	code, out, errOut := runReport(rig.env, "--json", "--date", "2026-11-16", "day")
+	if code != 0 || errOut != "" {
+		t.Fatalf("exit %d, stderr %q", code, errOut)
+	}
+	want := `{"kind":"day","label":"2026-11-16","repo":"o/r","since":"2026-11-16T00:00:00+13:00","until":"2026-11-17T00:00:00+13:00","at":"2026-11-16T09:30:00+13:00",` +
+		`"merged":[{"number":7,"title":"Earlier <&>","url":"https://github.com/o/r/pull/7","merged_at":"2026-11-16T07:30:00+13:00"},{"number":8,"title":"Later","url":"https://github.com/o/r/pull/8","merged_at":"2026-11-16T08:30:00+13:00"}],` +
+		`"closed":[{"number":3,"title":"Closed one","url":"https://github.com/o/r/issues/3","closed_at":"2026-11-16T06:30:00+13:00"}],` +
+		`"open_prs":[{"number":20,"title":"Open red","url":"https://github.com/o/r/pull/20","status":"red"},{"number":21,"title":"Open draft","url":"https://github.com/o/r/pull/21","status":"draft"}],` +
+		`"roadmap":[{"milestone":{"number":2,"title":"v2","url":"https://github.com/o/r/milestone/2"},"issues":[{"number":11,"title":"Eleven","url":"https://github.com/o/r/issues/11"},{"number":12,"title":"Twelve","url":"https://github.com/o/r/issues/12"}]}],` +
+		`"scheduled":{"failures":[{"schedule":"reflect","slot":"20261115T2300","reason":"inside the day","ended_at":"2026-11-15T23:30:00Z"}],"note":""}}` + "\n"
+	if out != want {
+		t.Errorf("stdout:\n%s\nwant:\n%s", out, want)
+	}
+}
+
+func TestReportJSONEmptyListsAndMissingDB(t *testing.T) {
+	rig := newReportRig(repoDir(t, reportOn))
+	code, out, errOut := runReport(rig.env, "--json", "week")
+	if code != 0 || errOut != "" {
+		t.Fatalf("exit %d, stderr %q; want 0 for a missing database", code, errOut)
+	}
+	for _, key := range []string{`"closed":[]`, `"open_prs":[]`, `"roadmap":[]`, `"failures":[]`, `"note":"no database file at `} {
+		if !strings.Contains(out, key) {
+			t.Errorf("stdout lacks %s:\n%s", key, out)
+		}
+	}
+	if strings.Contains(out, "null") {
+		t.Errorf("stdout holds null:\n%s", out)
+	}
+}
+
+func TestReportJSONSinkFileWritesNoFile(t *testing.T) {
+	root := repoDir(t, reportFileSink)
+	rig := newReportRig(root)
+	code, out, errOut := runReport(rig.env, "--json", "week")
+	if code != 0 {
+		t.Fatalf("exit %d, stderr %q", code, errOut)
+	}
+	if !strings.HasPrefix(out, `{"kind":"week","label":"2026-W47"`) {
+		t.Errorf("stdout = %q, want the JSON report", out)
+	}
+	if _, err := os.Stat(filepath.Join(root, "verslagen")); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("verslagen/ exists (%v), want no file with --json", err)
+	}
+}
+
+func TestReportJSONDisabledAndForgeError(t *testing.T) {
+	off := newReportRig(repoDir(t, "[forge]\nrepo = \"o/r\"\n\n[report]\nenabled = false\n"))
+	code, out, errOut := runReport(off.env, "--json", "week")
+	if code != 0 || out != "" || strings.Count(errOut, "\n") != 1 || !strings.Contains(errOut, "[report] enabled = true") {
+		t.Errorf("disabled: exit %d, stdout %q, stderr %q; want 0, empty, one line", code, out, errOut)
+	}
+	bad := newReportRig(repoDir(t, reportOn))
+	bad.fake.err = errors.New("GraphQL: rate limited")
+	code, out, errOut = runReport(bad.env, "--json", "week")
+	if code != 1 || out != "" || !strings.Contains(errOut, "rate limited") {
+		t.Errorf("forge error: exit %d, stdout %q, stderr %q; want 1, empty, the error", code, out, errOut)
+	}
+}

@@ -13,9 +13,11 @@ function renderToolbar(view: 'deps' | 'milestones' | 'backlog' | 'status') {
       repos={['o/a']}
       selected={new Set(['o/a'])}
       onToggleRepo={vi.fn()}
+      onAllRepos={vi.fn()}
       milestoneChips={[]}
       milestoneSelected={new Set()}
       onToggleMilestone={vi.fn()}
+      onAllMilestones={vi.fn()}
       msOrder="computed"
       onMsOrder={vi.fn()}
       depsOrder="prio"

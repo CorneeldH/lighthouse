@@ -423,7 +423,8 @@ func TestReviewControllerRunSectionIsGuarded(t *testing.T) {
 	})
 	t.Run("review-spec/next-window", func(t *testing.T) {
 		wantAll(t, flat(reviewVariant(t, "review-spec", "claude")),
-			"Interactively, `superpowers:writing-plans` runs only in the next window (a fixed seam); for a controller run (if present) see *Controller run*.")
+			"Interactively, `superpowers:writing-plans` runs only in the next window (a fixed seam); for a controller run (if present) see *Controller run*.",
+			"asks *interactive or controller?* for the reviewed spec")
 	})
 	for _, name := range []string{"review-spec", "review-plan"} {
 		t.Run(name+"/agents", func(t *testing.T) {
@@ -580,7 +581,7 @@ func TestReviewSkillsRunDirectionRefs(t *testing.T) {
 			"every line is a direction finding of round n",
 			"Exit 0 with an empty file, or only lines that start with `direction refs: overgeslagen`, means nothing to report",
 			"Exit 1: the file is both context and findings",
-			"Exit 2, or a file that holds the help text of `direction` (an older binary exits 0 with help)",
+			"Exit 3 (2 with an older binary), or a file that holds the help text of `direction` (an older binary exits 0 with help)",
 			"`COULD NOT CHECK: direction refs`",
 			"never a silent green",
 			"`lighthouse config paths.strategy`",

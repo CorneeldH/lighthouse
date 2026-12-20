@@ -258,7 +258,7 @@ func TestValidateInvalid(t *testing.T) {
 		{"4c recommended out", facts7(), merge(map[string]any{"design_questions": questions(1, 3, 3)}), "recommended"},
 		{"4c recommended negative", facts7(), merge(map[string]any{"design_questions": questions(1, 3, -1)}), "recommended"},
 		{"questions at 4b", facts7(), map[string]any{"design_questions": questions(1, 2, 0)}, "only belong to 4c"},
-		{"gate 0 without Go", facts7(), map[string]any{"route_line": "#7 Poort 0: stop — x", "gate": 0, "sub": ""}, "gate 0 where Go found no block"},
+		{"gate 0 without Go", facts7(), map[string]any{"route_line": "#7 Poort 0: stop — x", "gate": 0, "sub": ""}, "gate 0 where Go found no gate 0 stop"},
 		{"duplicate without issue", facts7(), map[string]any{"redundancy": "duplicate"}, "without redundancy_issue"},
 		{"duplicate of itself", facts7(), map[string]any{"redundancy": "duplicate", "redundancy_issue": 7}, "duplicate of #7 itself"},
 		{"done without evidence", facts7(), map[string]any{"redundancy": "done"}, "without redundancy_evidence"},
@@ -444,6 +444,33 @@ func TestValidateNeedsSessionBlockerReason(t *testing.T) {
 			})), f, ctxNL())
 			if err != nil || j.RouteLine != tt.want {
 				t.Errorf("RouteLine = %q, %v; want %q", j.RouteLine, err, tt.want)
+			}
+		})
+	}
+}
+
+// A fixed-order issue (4b) with an open blocker, where Go found no gate 0 stop, still names the blocker
+// in the route line: Go adds it when the model leaves it out, and keeps a reason that has it. Restoring
+// the needs_session and 4c condition in withOpenBlockers turns the first case red.
+func TestValidateFixedBlockNamesBlocker(t *testing.T) {
+	f := facts7()
+	f.Labels = append(f.Labels, "blocked-issue")
+	f.Blockers = []forge.Blocker{{Issue: 5, State: "OPEN"}}
+	c := ctxNL()
+	c.Gate0 = nil
+	for _, tt := range []struct{ name, line, want string }{
+		{"left out", "#7 Poort 4b: writing-plans — volgorde ligt vast", "#7 Poort 4b: writing-plans — volgorde ligt vast — blocker #5 open"},
+		{"already there", "#7 Poort 4b: writing-plans — blocker #5 open", "#7 Poort 4b: writing-plans — blocker #5 open"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			j, err := Validate(envelope(t, verdict(map[string]any{
+				"route_line": tt.line, "gate": 4, "sub": "b",
+			})), f, c)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if j.RouteLine != tt.want || j.Gate != 4 || j.Sub != "b" {
+				t.Errorf("got %q gate %d sub %q; want %q gate 4 sub b", j.RouteLine, j.Gate, j.Sub, tt.want)
 			}
 		})
 	}

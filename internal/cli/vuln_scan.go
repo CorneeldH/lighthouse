@@ -86,7 +86,8 @@ func newVulnScanRangeCommand(deps vulnscan.Deps) *cobra.Command {
 	usage := vsUsage("vuln-scan")
 	var acceptRef string
 	cmd := scanGateCommand(&cobra.Command{
-		Annotations: agentNotes(annJSON, "a CI step: the job reads the exit code and the report is for the log", annExample, todoExample, annExit, whyParentExit),
+		Annotations: agentNotes(annJSON, "a CI step: the job reads the exit code and the report is for the log", annExit, whyParentExit),
+		Example:     "  lighthouse vuln-scan range \"$BASE\" \"$HEAD\" --accept-ref \"origin/$DEFAULT\"",
 		Use:         "range <base> <head> --accept-ref <ref>",
 		Short:       "CI: what <head> adds to <base>, with the accept list of <ref> (the default branch)",
 		Args: func(cmd *cobra.Command, args []string) error {

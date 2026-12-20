@@ -32,7 +32,7 @@ Het blok:
 Het blok is idempotent: een tweede `init` verandert niets. Het blok van het oude
 `tools/hooks/install.sh` vervangt `init` door het nieuwe. Het blok is niet getrackt en geen deel
 van het plan van `init`: `init` zet het na een bevestigde apply, ook bij `No changes.`, en meldt
-`secret-scan block installed|removed|unchanged` op stderr. `uninstall` haalt het blok weg en laat
+`secret-scan block installed|removed` op stderr; een ongewijzigd blok zegt niets. `uninstall` haalt het blok weg en laat
 de rest van `pre-push` staan.
 
 Met `core.hooksPath` gezet (husky, lefthook, pre-commit) leest git `.git/hooks/pre-push` niet.
@@ -256,7 +256,11 @@ ledger van vóór de newline en de bytetelling niet meer. Alleen blobs zonder fi
 die afrondde (rc 0, of rc 1 met een gelezen rapport) en volledig gescand is, komen erin.
 
 Uitslag van `scan`: exit 0 schoon, 1 bevindingen (per ref het pad, het regel-id van gitleaks en de
-geredigeerde match), 2 niet te scannen. Is er meer dan 256 MB ongescand, dan scant de hook niet maar blokkeert
+geredigeerde match), 2 geblokkeerd of afgebroken op het geheugenplafond (een grens: een uitkomst
+van de scan, geen fout van de tool), 3 `COULD NOT CHECK` (een fout van de tool: een ontbrekende
+config, een batch die gitleaks niet kan scannen, een ledger die niet te schrijven is; nooit 1).
+
+Is er meer dan 256 MB ongescand, dan scant de hook niet maar blokkeert
 hij met `pre-push: BLOCKED — <n> checkpoint blobs (<mb> MB) are not yet scanned`; draai dan `push`.
 Eén vuile ref blokkeert de hele hook-push, want een hook kan niet half doorlaten.
 
@@ -313,7 +317,10 @@ mag pushen: er is een `.entire/settings*.json` gelezen, `enabled` is daarin niet
    die vindt alles in de ledger en is snel. Faalt een brok, dan landt niets van dat brok en
    stopt `push`; `<k> of <n> clean refs pushed` klopt dus.
 4. Eindigt met `<n> pushed, <m> held — see <pad>`. Exit 0 als niets vuil is, 1 bij vuile refs, 2
-   als er niets (of niet alles) gepusht is. Een afgebroken scan pusht niets en verwijdert
+   als er niets (of niet alles) gepusht is omdat de push geblokkeerd werd, op het geheugenplafond
+   werd afgebroken of een brok niet landde (grenzen en uitkomsten van de push, geen fout van de
+   tool), en 3 bij `COULD NOT CHECK` (een fout van de tool, ook een batch die gitleaks niet kan
+   scannen of een ledger die niet te schrijven is; dan pusht ook niets). Een afgebroken scan pusht niets en verwijdert
    `held.txt` van een eerdere run; de volgende run gaat verder vanaf de ledger en schrijft
    `held.txt` opnieuw.
 
@@ -399,9 +406,10 @@ WantedBy=timers.target
   is ook de enige plek waar de unit de binary zoekt. `--report-rss` zet de piek-RSS per batch in de
   journal.
 - Geen `SuccessExitStatus`: exitcode 1 (er zijn vuile refs vastgehouden) zet de unit op
-  `failed`, net als exitcode 2 (niets of niet alles gepusht). Een vastgehouden ref vraagt een
-  mens. `systemctl --user --failed` toont hem; `status=1/FAILURE` is vastgehouden,
-  `status=2` is dat de scan of de push niet kon. Zolang de ref niet is vrijgegeven (zie
+  `failed`, net als exitcode 2 (niets of niet alles gepusht) en exitcode 3 (`COULD NOT CHECK`, een fout van
+  de tool). Een vastgehouden ref vraagt een mens. `systemctl --user --failed` toont hem;
+  `status=1/FAILURE` is vastgehouden, `status=2` is dat de push geblokkeerd of op het geheugenplafond afgebroken werd
+  of een brok niet landde, `status=3` is dat de scan of de push niet kon. Zolang de ref niet is vrijgegeven (zie
   [Een vuile checkpoint vrijgeven](#een-vuile-checkpoint-vrijgeven)) faalt elke run opnieuw,
   dus het signaal dooft niet uit.
 - `TimeoutStartSec`: een eerste run zonder ledger scant alles. 30 minuten ligt ruim boven de

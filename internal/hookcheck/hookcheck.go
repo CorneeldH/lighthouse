@@ -12,7 +12,7 @@
 // Output contract, as in internal/checkinstr: `ok    <text>` or `FAIL  <text>` with the remedy,
 // exit 1 on at least one FAIL. When the repository cannot be measured at all (no root, no
 // .claude/settings.json, one that does not read), `check-hooks: COULD NOT CHECK — <reason>` goes
-// to stderr and the exit is 2.
+// to stderr and the exit is 3.
 package hookcheck
 
 import (
@@ -51,6 +51,9 @@ type Env struct {
 	LookPath         func(string) (string, error)
 	// Exists says whether a regular file is at the path.
 	Exists func(string) bool
+	// Quiet prints only deviations (FAIL, SKIPPED) and, when all is well, one summary line
+	// instead of every ok line; init runs the check this way.
+	Quiet bool
 }
 
 // DefaultEnv is the real host, for the repository at root.
@@ -69,22 +72,35 @@ func DefaultEnv(root string) Env {
 	}
 }
 
-// CouldNotCheck prints why the command as a whole cannot measure and returns its exit code, 2.
+// CouldNotCheck prints why the command as a whole cannot measure and returns its exit code, 3.
 func CouldNotCheck(errOut io.Writer, reason string) int {
 	_, _ = fmt.Fprintf(errOut, "check-hooks: COULD NOT CHECK — %s\n", reason)
-	return 2
+	return 3 // COULD NOT CHECK
 }
 
 // report prints the outcome lines and counts the findings.
 type report struct {
 	out      io.Writer
 	findings int
+	// quiet keeps ok lines off out; they are only counted in oks.
+	quiet bool
+	oks   int
+	// skipped says the smoke test did not run, so the summary must not claim hooks passed.
+	skipped bool
 }
 
-func (r *report) ok(msg string) { _, _ = fmt.Fprintf(r.out, "ok    %s\n", msg) }
+func (r *report) ok(msg string) {
+	r.oks++
+	if !r.quiet {
+		_, _ = fmt.Fprintf(r.out, "ok    %s\n", msg)
+	}
+}
 
 // skip says a step did not run here; it is no finding.
-func (r *report) skip(msg string) { _, _ = fmt.Fprintf(r.out, "SKIPPED  %s\n", msg) }
+func (r *report) skip(msg string) {
+	r.skipped = true
+	_, _ = fmt.Fprintf(r.out, "SKIPPED  %s\n", msg)
+}
 
 func (r *report) fail(msg string) {
 	_, _ = fmt.Fprintf(r.out, "FAIL  %s\n", msg)
@@ -119,7 +135,7 @@ func Run(env Env, out, errOut io.Writer) int {
 		all = append(all, toRegistration(reg))
 	}
 
-	r := &report{out: out}
+	r := &report{out: out, quiet: env.Quiet}
 	bash := ""
 	if env.GOOS == "windows" {
 		bash = checkGitBash(env, r)
@@ -131,6 +147,13 @@ func Run(env Env, out, errOut io.Writer) int {
 	if r.findings > 0 {
 		_, _ = fmt.Fprintf(out, "\n%d finding(s).\n", r.findings)
 		return 1
+	}
+	if env.Quiet {
+		what := "hooks, registration, line endings"
+		if r.skipped {
+			what = "registration, line endings"
+		}
+		_, _ = fmt.Fprintf(out, "ok    %d checks passed (%s)\n", r.oks, what)
 	}
 	return 0
 }

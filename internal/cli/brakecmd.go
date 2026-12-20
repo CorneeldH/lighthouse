@@ -129,8 +129,9 @@ func brakeFaultLine(f brakefaults.Fault) (string, error) {
 func newBrakeSeenCommand(env brakeEnv) *cobra.Command {
 	var db string
 	cmd := &cobra.Command{
-		Annotations: agentNotes(annJSON, whyWritesJSON, annExample, todoExample, annExit, whyParentExit),
+		Annotations: agentNotes(annJSON, whyWritesJSON, annExit, whyParentExit),
 		Use:         "seen [--db <path>] <id>",
+		Example:     "  lighthouse brake seen 5",
 		Short:       "Mark a brake fault seen",
 		Long: "A recovered fault is marked seen. An open fault is marked only when its tick stalled; it\n" +
 			"is then closed at its last check. An open fault of a running tick, or an unknown or\n" +

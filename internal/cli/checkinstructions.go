@@ -15,12 +15,13 @@ import (
 func newCheckInstructionsCommand() *cobra.Command {
 	var printExceptions bool
 	cmd := scriptCommand(&cobra.Command{
-		Annotations: agentNotes(annJSON, todoCheckJSON, annExample, todoExample),
+		Annotations: agentNotes(annJSON, todoCheckJSON),
 		Use:         "check-instructions",
 		Short:       "Run the deterministic checks over the instruction layer of this repo",
+		Example:     "  lighthouse check-instructions",
 		Long: "Checks 1, 2, 3, 4, 5, 7, 8, 10, 11, 14 and 15, one line each: ok, FAIL or SKIPPED.\n" +
-			"Exit: 0 no finding | 1 at least one FAIL | 2 COULD NOT CHECK (no repo root, broken\n" +
-			"lighthouse.toml) or wrong usage | 4 --print-mirror-exceptions could not compare a pair.\n" +
+			"Exit: 0 no finding | 1 at least one FAIL | 2 wrong usage | 3 COULD NOT CHECK (no repo root,\n" +
+			"broken lighthouse.toml) | 4 --print-mirror-exceptions could not compare a pair.\n" +
 			"The repo root is LIGHTHOUSE_REPO_ROOT, else git; the personal skills of check 5 are\n" +
 			"CHECK_INSTRUCTIONS_PERSONAL, else $HOME/.claude/skills.",
 		RunE: func(cmd *cobra.Command, _ []string) error {

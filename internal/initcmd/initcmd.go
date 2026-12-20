@@ -250,7 +250,8 @@ func execute(o Options) error {
 	if haveLevels {
 		levelLine = levelSummary(lvFiles, resolved.Level)
 	}
-	if err := writePlan(o, root, in, plan, paths, lookup, labelsPath, levelLine, sec); err != nil {
+	noChanges, err := writePlan(o, root, in, plan, paths, lookup, labelsPath, levelLine, sec)
+	if err != nil {
 		return err
 	}
 	// The block is no file of the plan (.git/hooks is not tracked): it follows the plan, applied or empty.
@@ -262,10 +263,22 @@ func execute(o Options) error {
 	if o.Labels {
 		syncLabels(o, root)
 	}
+	return finishOffers(o, in, noChanges)
+}
+
+// finishOffers asks the host and agentsview questions and, when nothing changed and nothing
+// failed, ends the output with `No changes.`: the reports and notes above it come first.
+func finishOffers(o Options, in *prompt.Reader, noChanges bool) error {
 	if err := offerHost(o, in); err != nil {
 		return err
 	}
-	return offerAgentsview(o, in)
+	if err := offerAgentsview(o, in); err != nil {
+		return err
+	}
+	if noChanges {
+		_, _ = fmt.Fprintln(o.Out, "No changes.")
+	}
+	return nil
 }
 
 // checkInitFlags rejects the flag combinations that make no sense.
@@ -430,12 +443,11 @@ func changedPaths(plan map[string]*planned) []string {
 // writePlan shows the plan and the security settings and, after one confirmation, writes the
 // files and sets the settings. levelLine is the level summary to print after a write, "" without
 // levels.
-func writePlan(o Options, root string, in *prompt.Reader, plan map[string]*planned, paths []string, lookup packs.Lookup, labelsPath, levelLine string, sec securityRun) error {
+func writePlan(o Options, root string, in *prompt.Reader, plan map[string]*planned, paths []string, lookup packs.Lookup, labelsPath, levelLine string, sec securityRun) (noChanges bool, err error) {
 	settings := sec.decision.Settings
 	if len(paths) == 0 && len(settings) == 0 {
-		_, _ = fmt.Fprintln(o.Out, "No changes.")
 		reportBudget(o, plan, lookup)
-		return nil
+		return true, nil
 	}
 	showDiffs(o, plan, paths)
 	reportBudget(o, plan, lookup)
@@ -444,18 +456,18 @@ func writePlan(o Options, root string, in *prompt.Reader, plan map[string]*plann
 		// --create-labels is the approval for the labels, not for this diff, and the taxonomy is
 		// already on disk: ask nothing and leave the diff unwritten; the caller creates the labels.
 		_, _ = fmt.Fprintln(o.Out, "Diff not applied: --create-labels only creates the labels. Rerun without it (or with --yes) to apply the diff.")
-		return nil
+		return false, nil
 	}
 	if !confirm(o, func() bool { return in.Confirm(o.Out, "Apply these changes? [y/N] ") }) {
-		return errDeclined
+		return false, errDeclined
 	}
 	if err := writeFiles(o, root, plan, paths, levelLine); err != nil {
-		return err
+		return false, err
 	}
 	if set := applySecurity(o, sec.forge, settings); set > 0 {
 		_, _ = fmt.Fprintf(o.Out, "Set %d setting(s).\n", set)
 	}
-	return nil
+	return false, nil
 }
 
 // writeFiles applies the changed paths of the plan and reports them; no paths writes nothing.

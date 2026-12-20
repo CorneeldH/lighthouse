@@ -77,7 +77,8 @@ func newTelemetryCommand(env collectEnv) *cobra.Command {
 func newTelemetryCollectCommand(env collectEnv) *cobra.Command {
 	var opts collectOpts
 	cmd := &cobra.Command{
-		Annotations: agentNotes(annJSON, "it writes to lighthouse.db and prints one line per transcript it skipped", annExample, todoExample),
+		Example:     "  lighthouse telemetry collect --since-last\n  lighthouse telemetry collect --repo-dir . --dry-run",
+		Annotations: agentNotes(annJSON, "it writes to lighthouse.db and prints one line per transcript it skipped"),
 		Use:         "collect [--repo-dir <path>] [--db <path>] [--since-last] [--dry-run]",
 		Short:       "Collect the Claude Code transcripts of a repo into lighthouse.db",
 		Long: "Find the transcripts under ~/.claude/projects that belong to the repo (its directory, its\n" +

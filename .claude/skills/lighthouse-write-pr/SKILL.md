@@ -197,7 +197,7 @@ an area through the front matter of the area docs.
 | 0, with lines | the row `Docs` (below) |
 | 0, without lines: no area affected, or `off` on stderr (no `[paths] architecture`) | no `Docs` row, no note |
 | 1 | per `untouched` area, update its area doc with what the branch changes there (packages, main flows, invariants, rejected approaches), in a commit of its own `docs(architecture): …` in the artefact language; push it when the branch is on origin; run again |
-| 2 (`COULD NOT CHECK`) | no row; below the table, as an open criterion: `Docs` — `not measurable`: the reason on stderr |
+| 3 (`COULD NOT CHECK`; 2 with an older binary) | no row; below the table, as an open criterion: `Docs` — `not measurable`: the reason on stderr |
 
 The row: the AC cell starts with `Docs` instead of a number (it is no criterion of the issue),
 in the artefact language, e.g. `Docs updated`. Command `lighthouse architecture affected`,
@@ -480,6 +480,10 @@ Only if `lighthouse forge pr create` opened a PR for an issue (`Refs #N`); with 
     watch again.
   - No `fail` or `pending` check and `mergeable: mergeable`: squash-merge it as
     `../lighthouse-forge/<kind>.md §merge` says, with `<kind>` from `lighthouse config forge.kind`.
+  - A `cancel` check is no `fail`: it was cut off (a time-out, or a run a newer one superseded),
+    not red, and it does not stop the merge. When the forge refuses the merge on it (a required
+    check), rerun that run once as `../lighthouse-forge/<kind>.md §ci` says and watch again; when
+    it is cut off a second time, or §ci names no rerun, report it and stop watching.
 - Controller run, if present (the prompt ends in `(issue #<nr>, controller-run)` or
   `LIGHTHOUSE_CONTROLLER_RUN` is in the environment): `/lighthouse-write-handoff` posts
   `next: /lighthouse-close-issue <nr>`. Then stop.

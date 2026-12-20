@@ -49,7 +49,7 @@ type result struct {
 }
 
 // Run is `lighthouse agent-audit`: it measures env, writes the report to out and returns
-// the exit code. 2 when the audit as a whole cannot measure (then a COULD NOT CHECK line on
+// the exit code. 3 when the audit as a whole cannot measure (then a COULD NOT CHECK line on
 // errOut), or with Strict when a source or hook could not be checked (managed settings
 // excepted: they are never read); 1 with Strict when a shown conflict or overlap candidate
 // is not ignored; else 0. It writes nothing to disk.
@@ -95,10 +95,10 @@ func (r *result) render(o Options, out io.Writer) {
 	}
 }
 
-// CouldNotCheck writes why the audit as a whole cannot measure and returns its exit code, 2.
+// CouldNotCheck writes why the audit as a whole cannot measure and returns its exit code, 3.
 func CouldNotCheck(errOut io.Writer, err error) int {
 	_, _ = fmt.Fprintf(errOut, "agent-audit: COULD NOT CHECK — %v\n", err)
-	return 2
+	return 3 // COULD NOT CHECK
 }
 
 // measure collects env and judges it: findings, ignore, stale ignore keys, surface.
@@ -139,7 +139,7 @@ func (r *result) exitCode(o Options) int {
 	}
 	for _, s := range r.statuses {
 		if s.State == StateCouldNotCh && s.Source != SourceManaged {
-			return 2
+			return 3 // COULD NOT CHECK
 		}
 	}
 	if (o.shows(PartConflicts) && len(r.conflicts) > 0) || (o.shows(PartOverlap) && len(r.overlap) > 0) {

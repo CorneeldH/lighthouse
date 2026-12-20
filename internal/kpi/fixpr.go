@@ -140,12 +140,18 @@ func (m *fixPRMeasurer) scope() (object, error) {
 
 // RunFixPR prints the fix-pr KPI table (or one row) and returns the exit code.
 func RunFixPR(opts Options, out, errOut io.Writer) int {
+	return printTable(out)(BuildFixPR(opts, errOut))
+}
+
+// BuildFixPR measures the fix-pr KPI table (or one row) without writing it. A non-zero code
+// means the message is already on errOut.
+func BuildFixPR(opts Options, errOut io.Writer) (Table, int) {
 	if opts.Metric != "" && !slices.Contains(FixPRMetrics, opts.Metric) {
-		return RejectMetric(opts.Metric, FixPRMetrics, errOut)
+		return nil, RejectMetric(opts.Metric, FixPRMetrics, errOut)
 	}
 	dir, rc := resolveDir(opts, errOut)
 	if rc != 0 {
-		return rc
+		return nil, rc
 	}
 	m := &fixPRMeasurer{dir: dir, since: opts.Since}
 	rows := map[string]func() (object, error){
@@ -160,10 +166,9 @@ func RunFixPR(opts Options, out, errOut io.Writer) int {
 		row, err := rows[name]()
 		if err != nil {
 			_, _ = fmt.Fprintf(errOut, "measure: %v\n", err)
-			return 2
+			return nil, 2
 		}
 		table = append(table, field{name, row})
 	}
-	_, _ = fmt.Fprintln(out, encode(table))
-	return 0
+	return table, 0
 }

@@ -53,6 +53,7 @@ type issueRef struct {
 type triageOpts struct {
 	DryRun bool
 	Issues []issueRef // only with DryRun
+	JSON   bool       // write a triageDoc to out; the dry-run route lines go into it
 }
 
 // parseIssueRef reads "<owner>/<name>#<number>".
@@ -66,12 +67,26 @@ func parseIssueRef(s string) (issueRef, error) {
 	return issueRef{Repo: repo, Number: n}, nil
 }
 
+// The reasons a round stops before it starts, on errOut and in the triageDoc.
+const (
+	triageBusy   = "previous triage still running"
+	triageNoRepo = "no repo with [controller.triage]"
+)
+
 // triage runs one round over the repos of host.toml [dispatch] that have [controller.triage]:
 // per repo it gathers the candidates, judges each, rechecks it and applies the outcome. Its
 // errors are *exitError: 1 when the round was skipped (no repo, the brake at the start, a held
 // triage.lock), 2 for any failure. A failure on one repo or issue is a line on errOut, and the
-// round goes on; it then ends with 2.
+// round goes on; it then ends with 2. With opts.JSON it writes a triageDoc to out, see
+// writeTriageDoc.
 func triage(ctx context.Context, env triageEnv, opts triageOpts, dbPath string, out, errOut io.Writer) error {
+	doc := newTriageDoc(opts.DryRun)
+	err := runTriage(ctx, env, opts, dbPath, out, errOut, doc)
+	return writeTriageDoc(out, opts.JSON, doc, err)
+}
+
+// runTriage is the round of triage; doc gathers what it did.
+func runTriage(ctx context.Context, env triageEnv, opts triageOpts, dbPath string, out, errOut io.Writer, doc *triageDoc) error {
 	if len(opts.Issues) > 0 && !opts.DryRun {
 		return &exitError{code: 2, err: errors.New("--issue requires --dry-run")}
 	}
@@ -80,7 +95,8 @@ func triage(ctx context.Context, env triageEnv, opts triageOpts, dbPath string, 
 	}
 	lock, err := triageLock(env.Getenv)
 	if errors.Is(err, flock.ErrHeld) {
-		_, _ = fmt.Fprintln(errOut, "lighthouse: previous triage still running")
+		_, _ = fmt.Fprintln(errOut, "lighthouse: "+triageBusy)
+		doc.Stopped = triageBusy
 		return &exitError{code: 1}
 	}
 	if err != nil {
@@ -96,16 +112,18 @@ func triage(ctx context.Context, env triageEnv, opts triageOpts, dbPath string, 
 	if err != nil {
 		return &exitError{code: 2, err: fmt.Errorf("triage: %w", err)}
 	}
-	repos, failed := selectTriageRepos(loaded, opts, errOut)
+	repos, failed := selectTriageRepos(loaded, opts, errOut, doc)
 	if len(repos) == 0 {
 		if failed {
 			return &exitError{code: 2}
 		}
-		_, _ = fmt.Fprintln(errOut, "lighthouse: no repo with [controller.triage]")
+		_, _ = fmt.Fprintln(errOut, "lighthouse: "+triageNoRepo)
+		doc.Stopped = triageNoRepo
 		return &exitError{code: 1}
 	}
 	if reason, open := env.Brake.Check(); !open {
 		_, _ = fmt.Fprintf(errOut, "lighthouse: triage skipped: %s\n", reason)
+		doc.Stopped = reason
 		return &exitError{code: 1}
 	}
 
@@ -120,7 +138,7 @@ func triage(ctx context.Context, env triageEnv, opts triageOpts, dbPath string, 
 	}
 	defer func() { _ = st.Close() }()
 
-	r := newRound(env, opts, cfg, st, out, errOut)
+	r := newRound(env, opts, cfg, st, out, errOut, doc)
 	for _, e := range repos {
 		if r.repo(ctx, e.path, e.repo, e.rf) {
 			failed = true
@@ -136,8 +154,8 @@ func triage(ctx context.Context, env triageEnv, opts triageOpts, dbPath string, 
 }
 
 // newRound makes the round; without a Judge in env it runs the judge command of triageSpec.
-func newRound(env triageEnv, opts triageOpts, cfg hostconfig.Dispatch, st *store.Store, out, errOut io.Writer) *round {
-	r := &round{env: env, opts: opts, cfg: cfg, db: st, out: out, errOut: errOut}
+func newRound(env triageEnv, opts triageOpts, cfg hostconfig.Dispatch, st *store.Store, out, errOut io.Writer, doc *triageDoc) *round {
+	r := &round{env: env, opts: opts, cfg: cfg, db: st, out: out, errOut: errOut, doc: doc}
 	if r.env.Judge == nil {
 		r.env.Judge = func(ctx context.Context, dir, prompt string, cfg judgeConfig) ([]byte, error) {
 			return execJudge(ctx, dir, prompt, cfg, triageSpec)
@@ -147,12 +165,14 @@ func newRound(env triageEnv, opts triageOpts, cfg hostconfig.Dispatch, st *store
 }
 
 // selectTriageRepos keeps the enabled repos of loaded. A repo that did not load, or whose forge
-// did not open, is a skip line; so is an --issue that names no enabled repo. Both set failed.
-func selectTriageRepos(loaded []triageRepo, opts triageOpts, errOut io.Writer) (repos []triageRepo, failed bool) {
+// did not open, is a skip line; so is an --issue that names no enabled repo. Both set failed,
+// and each is a skipped repo in doc.
+func selectTriageRepos(loaded []triageRepo, opts triageOpts, errOut io.Writer, doc *triageDoc) (repos []triageRepo, failed bool) {
 	for _, l := range loaded {
 		if l.err != nil {
 			failed = true
 			_, _ = fmt.Fprintf(errOut, "lighthouse: skip %s: %s\n", l.path, oneLine(l.err))
+			doc.skip(l.repo.Slug, l.path, l.err)
 			continue
 		}
 		if l.enabled {
@@ -163,7 +183,9 @@ func selectTriageRepos(loaded []triageRepo, opts triageOpts, errOut io.Writer) (
 		// An enabled repo whose forge failed to open is there: it got its skip line above.
 		if !slices.ContainsFunc(loaded, func(e triageRepo) bool { return e.enabled && e.repo.Slug == ref.Repo }) {
 			failed = true
-			_, _ = fmt.Fprintf(errOut, "lighthouse: triage %s#%d: no repo %s with [controller.triage] in [dispatch] repos\n", ref.Repo, ref.Number, ref.Repo)
+			err := fmt.Errorf("no repo %s with [controller.triage] in [dispatch] repos", ref.Repo)
+			_, _ = fmt.Fprintf(errOut, "lighthouse: triage %s#%d: %s\n", ref.Repo, ref.Number, err)
+			doc.skip(ref.Repo, "", err)
 		}
 	}
 	return repos, failed
@@ -229,6 +251,7 @@ type round struct {
 	cfg         hostconfig.Dispatch
 	db          *store.Store
 	out, errOut io.Writer
+	doc         *triageDoc
 	stopped     bool // the brake closed: no repo goes on
 }
 
@@ -244,6 +267,7 @@ type counts struct {
 func (r *round) repo(ctx context.Context, path string, repo repoconfig.Repo, rf repoForge) (failed bool) {
 	skip := func(err error) bool {
 		_, _ = fmt.Fprintf(r.errOut, "lighthouse: skip %s: %s\n", path, oneLine(err))
+		r.doc.skip(repo.Slug, path, err)
 		return true
 	}
 	g, err := r.prepare(ctx, path, repo, rf)
@@ -284,6 +308,7 @@ func (r *round) repo(ctx context.Context, path string, repo repoconfig.Repo, rf 
 	}
 	_, _ = fmt.Fprintf(r.errOut, "lighthouse: triage %s: candidates %d, judgments %d, forwarded %d, design %d, other %d, invalid %d, running work %d, skipped %d, errors %d\n",
 		repo.Slug, n.candidates, n.judgments, n.forwarded, n.design, n.other, n.invalid, n.work, n.skipped, n.errors)
+	r.doc.triaged(repo.Slug, path, n)
 	return n.errors > 0
 }
 
@@ -483,7 +508,7 @@ func (r *round) issue(ctx context.Context, g *repoGather, f tri.Facts, jc tri.Co
 		}
 		if reason, open := r.env.Brake.Check(); !open {
 			_, _ = fmt.Fprintf(r.errOut, "lighthouse: triage stopped: %s\n", reason)
-			r.stopped = true
+			r.stopped, r.doc.Stopped = true, reason
 			return false
 		}
 		jc.Gate0 = g0
@@ -511,11 +536,7 @@ func (r *round) issue(ctx context.Context, g *repoGather, f tri.Facts, jc tri.Co
 	o := tri.Choose(f, devs, g0, j, l, tri.Target{Language: repo.Language, Worktree: repo.Dir,
 		DefaultBranch: repo.DefaultBranch, WaitForNight: repo.Triage.WaitForNight})
 	if r.opts.DryRun {
-		if j == nil {
-			_, _ = fmt.Fprintf(r.out, "%s #%d invariant\n", slug, f.Number)
-		} else {
-			_, _ = fmt.Fprintf(r.out, "%s %s\n", slug, j.RouteLine)
-		}
+		r.route(slug, f.Number, j)
 		n.count(o.Row)
 		return true
 	}
@@ -530,6 +551,23 @@ func (r *round) issue(ctx context.Context, g *repoGather, f tri.Facts, jc tri.Co
 	}
 	n.count(o.Row)
 	return true
+}
+
+// route writes the dry-run route line of issue number of slug, judged j (nil for a broken
+// invariant): to out, or with --json into the document.
+func (r *round) route(slug string, number int, j *tri.Judgment) {
+	switch {
+	case r.opts.JSON:
+		d := triageIssueDoc{Repo: slug, Issue: number, Invariant: j == nil}
+		if j != nil {
+			d.Route = j.RouteLine
+		}
+		r.doc.Issues = append(r.doc.Issues, d)
+	case j == nil:
+		_, _ = fmt.Fprintf(r.out, "%s #%d invariant\n", slug, number)
+	default:
+		_, _ = fmt.Fprintf(r.out, "%s %s\n", slug, j.RouteLine)
+	}
 }
 
 // errChanged is the recheck finding a change: apply then writes nothing.
@@ -596,14 +634,13 @@ func newTriageCommand(env func() (triageEnv, error)) *cobra.Command {
 		dbPath string
 	)
 	cmd := &cobra.Command{
-		Annotations: agentNotes(annJSON, todoDispatchJSON, annExit, todoExit),
-		Use:         "triage",
-		Short:       "Judge the open issues of the repos with [controller.triage]",
+		Use:   "triage",
+		Short: "Judge the open issues of the repos with [controller.triage]",
 		Long: "Judge the open issues of the repos in host.toml [dispatch] repos that have\n" +
 			"[controller.triage]: per candidate one claude judgment, then the comment, the marker and,\n" +
 			"for a clear recommendation, the move to Controller. The pause flag and the usage window\n" +
-			"close the round like they close a tick. Exit code 0: the round ran. 1: skipped (no repo,\n" +
-			"the brake, a round still running). 2: a failure.",
+			"close the round like they close a tick.\n\n" +
+			"Exit: 0 the round ran | 1 skipped (no repo, the brake, a round still running) | 2 wrong usage, a failure or a panic.",
 		Example: "  lighthouse triage --dry-run --issue CorneeldH/lighthouse#114",
 		Args: func(cmd *cobra.Command, args []string) error {
 			if err := cobra.NoArgs(cmd, args); err != nil {
@@ -635,6 +672,7 @@ func newTriageCommand(env func() (triageEnv, error)) *cobra.Command {
 		return &exitError{code: 2, err: err}
 	})
 	cmd.Flags().BoolVar(&opts.DryRun, "dry-run", false, "judge, but write nothing; the route lines go to stdout")
+	cmd.Flags().BoolVar(&opts.JSON, "json", false, "write the result as one JSON document on stdout; with --dry-run it holds the route lines")
 	cmd.Flags().StringArrayVar(&issues, "issue", nil, "judge only this issue, <owner>/<name>#<number> (repeatable, needs --dry-run)")
 	cmd.Flags().StringVar(&dbPath, "db", "", "path of the SQLite database (default: the lighthouse data directory)")
 	return cmd

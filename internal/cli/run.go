@@ -23,24 +23,26 @@ import (
 
 func newRunCommand() *cobra.Command {
 	var dbPath string
+	var asJSON bool
 	cmd := &cobra.Command{
-		Annotations: agentNotes(annJSON, todoDispatchJSON, annExit, todoExit),
-		Use:         "run <owner/name>#<issue>",
-		Short:       "Start or resume one issue now",
+		Use:   "run <owner/name>#<issue>",
+		Short: "Start or resume one issue now",
 		Long: "Start or resume one issue now, as the next tick would. The repo must be in host.toml\n" +
 			"[dispatch] repos. run takes no tick.lock and runs no precheck: it gathers the repo, decides,\n" +
 			"and applies only the close, defer, start or resume of that issue. A Returned, a Done, a 🚀\n" +
 			"or a workflow pusher stays with the tick. It ends in one line: started, deferred with its\n" +
 			"reason, not accepted (the workplace refused the launch), the pusher the next tick starts, or\n" +
-			"nothing to start, each with exit 0.",
+			"nothing to start, each with exit 0.\n\n" +
+			"Exit: 0 ok | 1 wrong usage or failure (a failed action included).",
 		Example: "  lighthouse run CorneeldH/lighthouse#114",
 		Args:    cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			env := tickEnv{Getenv: os.Getenv, HostToml: hostconfig.Path()}
-			return runIssue(cmd.Context(), env, args[0], dbPath, cmd.ErrOrStderr())
+			return runIssue(cmd.Context(), env, args[0], dbPath, cmd.OutOrStdout(), cmd.ErrOrStderr(), asJSON)
 		},
 	}
 	cmd.Flags().StringVar(&dbPath, "db", "", "path of the SQLite database (default: the lighthouse data directory)")
+	cmd.Flags().BoolVar(&asJSON, "json", false, "write the result as one JSON document on stdout")
 	return cmd
 }
 
@@ -57,8 +59,9 @@ var runKinds = map[dispatch.Kind]bool{
 
 // runIssue gathers the repo of target, decides, and applies the runKinds actions of its issue.
 // It writes one result line to errOut: started, deferred or nothing to start. A failed action
-// gets an apply line and returns errSilent.
-func runIssue(ctx context.Context, env tickEnv, target, dbPath string, errOut io.Writer) error {
+// gets an apply line and returns errSilent. With asJSON the runDoc goes to out as well, also for
+// a failed action, before its error returns.
+func runIssue(ctx context.Context, env tickEnv, target, dbPath string, out, errOut io.Writer, asJSON bool) error {
 	m := runTarget.FindStringSubmatch(target)
 	if m == nil {
 		return fmt.Errorf("run: %s is not <owner/name>#<issue>", target)
@@ -124,7 +127,8 @@ func runIssue(ctx context.Context, env tickEnv, target, dbPath string, errOut io
 	if err != nil {
 		return fmt.Errorf("run: %w", err)
 	}
-	return runResult(res, repo.Slug, issue, facts.PauseUntil, pusher, errOut)
+	doc := newRunDoc(res, repo.Slug, issue, facts.PauseUntil, pusher)
+	return runResult(res, doc, out, errOut, asJSON)
 }
 
 // runActions are the runKinds actions of issue in decided. Only tick starts a pusher, so the close
@@ -173,34 +177,47 @@ func findRepo(cfg hostconfig.Dispatch, slug, hostToml string) (repoconfig.Repo, 
 	return repoconfig.Repo{}, fmt.Errorf("%s is not in [dispatch] repos of %s", slug, hostToml)
 }
 
-// runResult writes what apply did for slug#issue to errOut: each deferral, an apply line for
-// a failed action, and then started, not accepted (the workplace refused the launch) or, when
-// nothing started, deferred or failed, the pusher the next tick starts (pusher), paused
-// (pauseUntil is set: the pause drops the start without a deferral) or nothing to start. A
-// failed action returns errSilent.
-func runResult(res dispatch.Result, slug string, issue int, pauseUntil time.Time, pusher bool, errOut io.Writer) error {
+// runResult writes what apply did for doc.Repo#doc.Issue to errOut: each deferral, an apply line
+// for a failed action, and then the line of doc.Outcome: started, not accepted (the workplace
+// refused the launch), the pusher the next tick starts, paused (the pause drops the start without
+// a deferral) or nothing to start. A deferral or a failure has no line of its own. A failed
+// action returns errSilent. With asJSON the doc goes to out after those lines.
+func runResult(res dispatch.Result, doc runDoc, out, errOut io.Writer, asJSON bool) error {
 	for _, d := range res.Deferred {
 		_, _ = fmt.Fprintf(errOut, "lighthouse: deferred %s\n", d)
 	}
-	failed := res.Failed[slug]
-	if failed != nil {
-		_, _ = fmt.Fprintf(errOut, "lighthouse: apply %s: %s\n", slug, oneLine(failed))
+	if res.Failed[doc.Repo] != nil {
+		_, _ = fmt.Fprintf(errOut, "lighthouse: apply %s: %s\n", doc.Repo, doc.Error)
 	}
-	target := fmt.Sprintf("%s#%d", slug, issue)
-	switch {
-	case res.Started > 0:
-		_, _ = fmt.Fprintf(errOut, "lighthouse: started %s\n", target)
-	case slices.Contains(res.NotAccepted, target):
-		_, _ = fmt.Fprintf(errOut, "lighthouse: not accepted %s\n", target)
-	case len(res.Deferred) == 0 && failed == nil && pusher:
-		_, _ = fmt.Fprintf(errOut, "lighthouse: the pusher of %s starts at the next tick\n", target)
-	case len(res.Deferred) == 0 && failed == nil && !pauseUntil.IsZero():
-		_, _ = fmt.Fprintf(errOut, "lighthouse: paused until %s\n", pauseUntil.Format(time.RFC3339))
-	case len(res.Deferred) == 0 && failed == nil:
-		_, _ = fmt.Fprintf(errOut, "lighthouse: nothing to start for %s\n", target)
+	if line := runLine(doc); line != "" {
+		_, _ = fmt.Fprintf(errOut, "lighthouse: %s\n", line)
 	}
-	if failed != nil {
+	if asJSON { // before the error returns: a failed action still has its document
+		if err := writeJSON(out, doc); err != nil {
+			return err
+		}
+	}
+	if res.Failed[doc.Repo] != nil {
 		return errSilent
 	}
 	return nil
+}
+
+// runLine is the result line of doc without its "lighthouse: " prefix; a deferral or a failure
+// has none (their lines come first).
+func runLine(doc runDoc) string {
+	target := fmt.Sprintf("%s#%d", doc.Repo, doc.Issue)
+	switch doc.Outcome {
+	case runStarted:
+		return "started " + target
+	case runNotAccepted:
+		return "not accepted " + target
+	case runPusherNext:
+		return fmt.Sprintf("the pusher of %s starts at the next tick", target)
+	case runPaused:
+		return "paused until " + doc.PausedUntil.Format(time.RFC3339)
+	case runNothingStart:
+		return "nothing to start for " + target
+	}
+	return ""
 }
