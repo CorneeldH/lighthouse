@@ -68,7 +68,7 @@ type Options struct {
 	Checkers map[Lang]Checker
 
 	// record, set by Record, collects every finding instead of printing it.
-	record *[]Finding
+	record *[]Recorded
 }
 
 // Labels of a finding when the repository has a baseline.
@@ -96,13 +96,14 @@ func Run(o Options, env Env) int {
 			return gate.Unchecked
 		}
 	}
-	baseline, err := LoadBaseline(o.Root)
-	if err != nil {
-		_, _ = fmt.Fprintf(env.Stderr, "COULD NOT CHECK — %v\n", err)
-		return gate.Unchecked
-	}
-	if o.record != nil {
-		baseline = nil
+	// Recording never reads the baseline: a broken one must be replaceable.
+	var baseline Baseline
+	if o.record == nil {
+		var err error
+		if baseline, err = LoadBaseline(o.Root); err != nil {
+			_, _ = fmt.Fprintf(env.Stderr, "COULD NOT CHECK — %v\n", err)
+			return gate.Unchecked
+		}
 	}
 	found, unchecked := false, false
 	for _, l := range languages {
@@ -150,7 +151,7 @@ func runProject(o Options, l Lang, p Project, projects []Project, env Env, basel
 	})
 	for _, f := range findings {
 		if o.record != nil {
-			*o.record = append(*o.record, f)
+			*o.record = append(*o.record, Recorded{Lang: l, Finding: f})
 			continue
 		}
 		line := FormatFinding(f)

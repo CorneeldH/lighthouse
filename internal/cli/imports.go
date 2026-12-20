@@ -133,11 +133,11 @@ func runImportsBaseline(cmd *cobra.Command, selected []string) error {
 	if importsTune != nil {
 		importsTune(&env, checkers)
 	}
-	findings, rc := importcheck.Record(importcheck.Options{Root: root, Langs: languages, Checkers: checkers}, env)
+	findings, recordedLangs, rc := importcheck.Record(importcheck.Options{Root: root, Langs: languages, Checkers: checkers}, env)
 	if rc != 0 {
 		return &exitError{code: rc, err: errSilent}
 	}
-	if err := importcheck.WriteBaseline(root, findings); err != nil {
+	if err := importcheck.WriteBaseline(root, recordedLangs, findings); err != nil {
 		return importsUnchecked(cmd, err)
 	}
 	_, _ = fmt.Fprintf(cmd.OutOrStdout(), "imports baseline: %d finding(s) recorded in %s\n", len(findings), importcheck.BaselinePath)
@@ -260,8 +260,19 @@ func importsBaselineAfterInit(root string, out, errOut io.Writer) {
 	if _, err := os.Stat(filepath.Join(root, filepath.FromSlash(importcheck.BaselinePath))); err == nil {
 		return
 	}
-	checked, err := importcheck.ManifestLanguages(root)
-	if err != nil || len(checked) == 0 {
+	packLanguages, err := importcheck.ManifestLanguages(root)
+	if err != nil {
+		return
+	}
+	// Node is left out on purpose: its checker (knip) can run the project's own JavaScript
+	// configuration, and init must not execute code of a repository nobody has reviewed yet.
+	var checked []importcheck.Lang // lighthouse: allow-language
+	for _, l := range packLanguages {
+		if l != "node" {
+			checked = append(checked, l)
+		}
+	}
+	if len(checked) == 0 {
 		return
 	}
 	sourceDirs, err := importsSourceDirs()
@@ -278,14 +289,17 @@ func importsBaselineAfterInit(root string, out, errOut io.Writer) {
 	if importsTune != nil {
 		importsTune(&env, checkers)
 	}
-	findings, rc := importcheck.Record(importcheck.Options{Root: root, Checkers: checkers}, env)
+	findings, recordedLangs, rc := importcheck.Record(importcheck.Options{Root: root, Langs: checked, Checkers: checkers}, env)
 	if rc != 0 {
 		_, _ = fmt.Fprintln(errOut, "imports baseline: not written — run `lighthouse imports baseline` once the project can be checked; until then every undeclared import is new and blocks.")
 		return
 	}
-	if err := importcheck.WriteBaseline(root, findings); err != nil {
+	if err := importcheck.WriteBaseline(root, recordedLangs, findings); err != nil {
 		_, _ = fmt.Fprintf(errOut, "imports baseline: COULD NOT CHECK — %v\n", err)
 		return
 	}
 	_, _ = fmt.Fprintf(out, "imports baseline: %d existing finding(s) recorded in %s; they are reported, only new ones block.\n", len(findings), importcheck.BaselinePath)
+	if len(checked) < len(packLanguages) {
+		_, _ = fmt.Fprintln(out, "imports baseline: node not recorded (its checker runs project code); run `lighthouse imports baseline --lang node` once you trust the repository.")
+	}
 }

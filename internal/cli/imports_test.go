@@ -299,3 +299,34 @@ func TestImportsCheckBrokenBaselineIsUnchecked(t *testing.T) {
 		t.Errorf("code=%d stderr=%q", code, errOut)
 	}
 }
+
+func TestImportsBaselineOfOneLanguageKeepsTheOthers(t *testing.T) {
+	repo := newImportsRepo(t, "", map[string]string{"go.mod": "module x\n", "p/pyproject.toml": "[project]\nname='p'\n"})
+	tune := func(_ *importcheck.Env, cs map[importcheck.Lang]importcheck.Checker) {
+		cs["go"] = namedFinding{[]importcheck.Finding{oldFinding}}
+		cs["python"] = namedFinding{[]importcheck.Finding{{File: "p/a.py", Line: 1, ID: "DEP003", Import: "pydantic", Reason: "transitive"}}}
+	}
+	if code, _, errOut := runImports(t, tune, "baseline", "--lang", "go", "--lang", "python"); code != 0 {
+		t.Fatalf("both: code=%d stderr=%q", code, errOut)
+	}
+	// Recording only go must not drop the python entry.
+	if code, _, errOut := runImports(t, tune, "baseline", "--lang", "go"); code != 0 {
+		t.Fatalf("go only: code=%d stderr=%q", code, errOut)
+	}
+	data, err := os.ReadFile(filepath.Join(repo.root, importcheck.BaselinePath))
+	if err != nil || !strings.Contains(string(data), "pydantic") || !strings.Contains(string(data), `"foo"`) {
+		t.Errorf("baseline lost an entry: %v\n%s", err, data)
+	}
+}
+
+func TestImportsBaselineReplacesABrokenBaseline(t *testing.T) {
+	repo := newImportsRepo(t, "", map[string]string{"go.mod": "module x\n", importcheck.BaselinePath: "not = [toml"})
+	// The file is unreadable, so merging is impossible: the write must say so rather than guess.
+	code, _, errOut := runImports(t, tuneGo(namedFinding{[]importcheck.Finding{oldFinding}}), "baseline", "--lang", "go")
+	if code != 3 || !strings.Contains(errOut, "COULD NOT CHECK") {
+		t.Errorf("code=%d stderr=%q", code, errOut)
+	}
+	if data, _ := os.ReadFile(filepath.Join(repo.root, importcheck.BaselinePath)); string(data) != "not = [toml" {
+		t.Errorf("broken baseline was overwritten silently: %q", data)
+	}
+}

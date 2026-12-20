@@ -79,7 +79,10 @@ the repository already had.
 - A repository's existing undeclared imports are recorded in `.lighthouse/imports-baseline.toml`,
   one `[[finding]]` per file, rule and import (no line number, so a moved line stays the same
   finding). A first `lighthouse init` writes it, when a language pack is installed and the project
-  can be checked (for Python: `uv` and a `.venv`). When it cannot, init says so, writes nothing and
+  can be checked (for Python: `uv` and a `.venv`). Node is left to you: its checker (knip) can run
+  the project's own JavaScript configuration, which init does not do for a repository nobody has
+  reviewed; run `lighthouse imports baseline --lang node` yourself. Recording one language keeps the
+  entries of the others. When it cannot, init says so, writes nothing and
   every finding is new until you run `lighthouse imports baseline`.
 - With the file present, `lighthouse imports check` ends each finding in `[baseline]` or `[new]`.
   Only a `[new]` finding makes exit 1 and blocks the Stop hook or the commit; `[baseline]` findings
