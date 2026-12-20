@@ -28,7 +28,7 @@ func newMeasureCommand(name, skill string, metrics []string, run func(kpi.Option
 		Use:     name + " [" + strings.Join(metrics, "|") + "]",
 		Short:   "Measure the " + skill + " skill from the Claude Code transcripts",
 		Long: "Measure the " + skill + " skill from the Claude Code transcripts, as a JSON table or one row.\n\n" +
-			"Exit: 0 measured | 2 unknown metric, wrong flag, too many arguments, a missing transcript directory or a measuring error.",
+			"Exit: 0 measured | 2 wrong flag, unknown metric, too many arguments, a missing transcript directory or a measuring error.",
 		Args: cobra.ArbitraryArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			errOut := cmd.ErrOrStderr()

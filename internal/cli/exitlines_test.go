@@ -118,7 +118,7 @@ var exitPins = map[string]exitPin{
 	"codex-usage budget":      {[]string{"codex-usage", "budget", "--no-such-flag"}, 2, "wrong usage"},
 	"codex-usage read":        {[]string{"codex-usage", "read", "--no-such-flag"}, 2, "wrong usage"},
 	"compare-reviewers":       {[]string{"compare-reviewers", "extra"}, 2, "wrong usage"},
-	"measure-fix-pr-kpi":      {[]string{"measure-fix-pr-kpi", "a", "b"}, 2, "unknown metric"},
+	"measure-fix-pr-kpi":      {[]string{"measure-fix-pr-kpi", "a", "b"}, 2, "wrong flag"},
 	"measure-start-issue-kpi": {[]string{"measure-start-issue-kpi", "--no-such-flag"}, 2, "wrong flag"},
 	"protocol robot":          {[]string{"protocol", "robot", "extra"}, 2, "wrong usage"},
 	"releases":                {[]string{"releases", "extra"}, 2, "wrong usage"},
