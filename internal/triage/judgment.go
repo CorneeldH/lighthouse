@@ -327,7 +327,7 @@ func checkRoute(j *Judgment, raw rawJudgment, f Facts, c Context) error {
 	if err := checkRouteNeedsSession(gate, sub, f, c); err != nil {
 		return err
 	}
-	raw.RouteLine = withOpenBlockers(raw.RouteLine, m[5], sub, f, c)
+	raw.RouteLine = withOpenBlockers(raw.RouteLine, m[5], f)
 	qs, err := checkQuestions(raw.DesignQuestions, sub == "c")
 	if err != nil {
 		return err
@@ -343,7 +343,7 @@ func checkRouteGate(gate int, sub string, raw rawJudgment) error {
 	case gate == 3:
 		return invalid("gate 3 always falls through to 4 and is no outcome")
 	case gate == 0:
-		return invalid("gate 0 where Go found no block")
+		return invalid("gate 0 where Go found no gate 0 stop")
 	case gate == 4 && sub == "":
 		return invalid("gate 4 without sub-letter")
 	case gate != 4 && sub != "":
@@ -366,17 +366,19 @@ func checkRouteNeedsSession(gate int, sub string, f Facts, c Context) error {
 	return nil
 }
 
-// withOpenBlockers returns the route line; a needs_session issue with an open blocker routes to 4c and
-// says so: Go adds what the model left out. reason is the reason part of the route line.
-func withOpenBlockers(routeLine, reason, sub string, f Facts, c Context) string {
-	if open := issuestate.OpenBlockers(f.Blockers); sub == "c" && len(open) > 0 && c.Labels.NeedsSession != "" && slices.Contains(f.Labels, c.Labels.NeedsSession) {
-		var refs []string
-		for _, n := range open {
-			refs = append(refs, "#"+strconv.Itoa(n))
-		}
-		if want := "blocker " + strings.Join(refs, ", ") + " open"; !strings.Contains(reason, want) {
-			routeLine += " — " + want
-		}
+// withOpenBlockers returns the route line; an issue with an open blocker, where Go found no gate 0 stop,
+// says so whatever its route: Go adds what the model left out. reason is the reason part of the route line.
+func withOpenBlockers(routeLine, reason string, f Facts) string {
+	open := issuestate.OpenBlockers(f.Blockers)
+	if len(open) == 0 {
+		return routeLine
+	}
+	refs := make([]string, len(open))
+	for i, n := range open {
+		refs[i] = "#" + strconv.Itoa(n)
+	}
+	if want := "blocker " + strings.Join(refs, ", ") + " open"; !strings.Contains(reason, want) {
+		routeLine += " — " + want
 	}
 	return routeLine
 }
