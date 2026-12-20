@@ -17,8 +17,8 @@ type Finding struct {
 // the order deleted-test, added-skip, inline-suppress, followed by the
 // loosened-config findings and fix-without-test.
 func Analyse(c Commit) ([]Finding, error) {
-	addedNames := addedTestNames(c.Diff)
-	removed := lineSet(c.Diff, func(f FileDiff) []string { return f.Removed })
+	addedNames := addedTestNames(c)
+	removed := removedLines(c)
 	var out []Finding
 	for _, f := range c.Diff {
 		if f.Binary || Excluded(f.Path, c.Manifest) {
@@ -70,21 +70,30 @@ func fixWithoutTest(c Commit) *Finding {
 	return &Finding{Case: "fix-without-test", Subject: c.Subject}
 }
 
-// lineSet collects the trimmed lines that pick selects over all files.
-func lineSet(diff []FileDiff, pick func(FileDiff) []string) map[string]bool {
-	set := map[string]bool{}
-	for _, f := range diff {
-		for _, l := range pick(f) {
-			set[strings.TrimSpace(l)] = true
+// removedLines counts the trimmed removed lines of the files that are not excluded; each added
+// line that moved consumes one of them. Excluded files (testdata, manifest) do not take part, or
+// a line removed or added there could excuse a real one.
+func removedLines(c Commit) map[string]int {
+	counts := map[string]int{}
+	for _, f := range c.Diff {
+		if f.Binary || Excluded(f.Path, c.Manifest) {
+			continue
+		}
+		for _, l := range f.Removed {
+			counts[strings.TrimSpace(l)]++
 		}
 	}
-	return set
+	return counts
 }
 
-// addedTestNames collects the test names declared on added lines of any file.
-func addedTestNames(diff []FileDiff) map[string]bool {
+// addedTestNames collects the test names declared on added lines of the files that are not
+// excluded.
+func addedTestNames(c Commit) map[string]bool {
 	names := map[string]bool{}
-	for _, f := range diff {
+	for _, f := range c.Diff {
+		if f.Binary || Excluded(f.Path, c.Manifest) {
+			continue
+		}
 		for _, n := range declNames(f.Path, f.Added) {
 			names[n] = true
 		}
@@ -122,16 +131,21 @@ func deletedTests(f FileDiff, addedNames map[string]bool) *Finding {
 }
 
 // appendCount adds a finding for the added lines that match re and do not
-// reappear as a removed line (a moved line).
-func appendCount(out []Finding, name, p string, re *regexp.Regexp, added []string, removed map[string]bool) []Finding {
+// reappear as a removed line (a moved line); a removed line excuses one.
+func appendCount(out []Finding, name, p string, re *regexp.Regexp, added []string, removed map[string]int) []Finding {
 	if re == nil {
 		return out
 	}
 	n := 0
 	for _, l := range added {
-		if re.MatchString(l) && !removed[strings.TrimSpace(l)] {
-			n++
+		if !re.MatchString(l) {
+			continue
 		}
+		if key := strings.TrimSpace(l); removed[key] > 0 {
+			removed[key]--
+			continue
+		}
+		n++
 	}
 	if n == 0 {
 		return out

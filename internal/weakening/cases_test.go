@@ -113,6 +113,14 @@ func TestAddedSkipNegatives(t *testing.T) {
 	}
 }
 
+// One removed line excuses one added line, not every identical one; and only non-excluded files
+// take part in the moved-line bookkeeping.
+func TestMovedLinesAreCountedOnceAndOnlyInRealFiles(t *testing.T) {
+	check(t, "skip/multi", []Finding{{Case: "added-skip", Path: "a_test.go", Count: 1}})
+	check(t, "skip/maskedbytestdata", []Finding{{Case: "added-skip", Path: "a_test.go", Count: 1}})
+	check(t, "deleted/maskedbytestdata", []Finding{{Case: "deleted-test", Path: "internal/x/x_test.go", Count: 1, Names: []string{"TestFoo"}}})
+}
+
 func TestInlineSuppress(t *testing.T) {
 	check(t, "suppress/all", []Finding{
 		{Case: "inline-suppress", Path: "a.go", Count: 1},
