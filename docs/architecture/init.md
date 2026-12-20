@@ -153,6 +153,9 @@ uses (`lighthouse.toml`, `host.toml`).
 
 ## Invariants
 
+- A script that a pack installs under `.lighthouse/scripts/` is lighthouse's, replaced by `init --upgrade`; it is no code of
+  the repo. `pack/python` therefore ships `scripts/ruff.toml` next to it, tracked in the manifest like any file unit, so
+  `uninstall` removes it, `internal/packs/core_test.go`.
 - `review.security_paths` is a known `lighthouse.toml` key (a list of globs, with a default that
   covers hooks, workflows and auth, token, secret and credential files); a config without it still
   resolves to that default, `tests/pack/fixtures/config/defaults/expect.json` and
@@ -162,6 +165,12 @@ uses (`lighthouse.toml`, `host.toml`).
   `internal/initcmd/dependabot_test.go:TestSecondUpgradeNoChanges`.
 - A locally edited unit refuses the upgrade instead of being overwritten,
   `internal/initcmd/initcmd_test.go:TestUpgradeRefusesLocalEdit`.
+- A missing file that git ignores is no local change: an ignored file never reaches a commit, so a
+  fresh worktree lacks it (such as `.agents/skills/` when the repo ignores `.agents`). `--upgrade`
+  writes it again instead of refusing; a missing file git does not ignore stays a conflict (deleted
+  on purpose). The ignore warning names the way out: remove the rule or add a `!` exception,
+  `internal/initcmd/initcmd_test.go:TestUpgradeRewritesMissingIgnoredUnit` and
+  `internal/initcmd/initcmd_test.go:TestUpgradeRefusesMissingTrackedUnit`.
 - A file that differs from what lighthouse wrote only in `\r\n` counts as untouched, so `--upgrade`
   rewrites it with LF without `--force`; a lone `\r` still conflicts,
   `internal/reconcile/reconcile_test.go:TestDecideCRLFOnlyIsUntouched`,

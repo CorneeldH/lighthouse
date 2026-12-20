@@ -411,6 +411,19 @@ func TestStartIssueSkipsBoardWithoutConfig(t *testing.T) {
 	}
 }
 
+// Classification: fails when step 3 stops settling a Returned that a human picks up by hand with
+// `lighthouse handle-return`, or starts doing so in a controller run, or makes a refusal a stop.
+func TestStartIssueSettlesAReturnedPickedUpByHand(t *testing.T) {
+	for variant, body := range variants(t, startIssue) {
+		t.Run(variant, func(t *testing.T) {
+			step3 := section(t, body, "### 3.", "### 4.")
+			settle := section(t, step3, "**A Returned picked up by hand.**", "\n\n**")
+			wantRe(t, settle, `lighthouse handle-return <nr> --note `, "heading:kind_returned", "heading:kind_handled")
+			wantAll(t, settle, "Outside a controller run", "picking up goes on", "dangerouslyDisableSandbox: true")
+		})
+	}
+}
+
 // Classification: fails when start-issue drops the rule that the plan review is skipped only on
 // a decision of the user, or the three-way choice after a committed plan.
 func TestStartIssueForbidsSkippingWithoutADecision(t *testing.T) {

@@ -1506,6 +1506,8 @@ label en status, dan de run sluiten. Mislukt het label, dan blijft de run open.
   vertrouwde Afgehandeld en geeft het issue niet opnieuw terug. Een nieuwe Teruggegeven vult de lijst
   weer. Een Controller-issue zonder label met een Teruggegeven die op het onderzoek wacht
   (`finishReturn`) blijft na `handle-return` op Controller staan en wordt niet onderzocht.
+  `/lighthouse-start-issue` roept `handle-return` zelf aan wanneer een mens een issue buiten een
+  controller-run oppakt en de laatste kop een Teruggegeven is.
 - **Uitrol.** Na de upgrade gaan bestaande Controller-issues waarvan de laatste protocol-comment een
   eigen Teruggegeven is (geen blokkadelabel, geen open run) één keer naar To do met een label
   (`needs_action`, tenzij de redentekst anders afbeeldt). Is die Teruggegeven van de tick en zonder

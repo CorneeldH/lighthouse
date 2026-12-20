@@ -233,7 +233,7 @@ func execute(o Options) error {
 	if err != nil {
 		return err
 	}
-	changes := reconcile.Plan(desired, m, cur)
+	changes := forgiveIgnoredMissing(root, reconcile.Plan(desired, m, cur))
 	if err := refuseConflicts(o, changes); err != nil {
 		return err
 	}
@@ -406,6 +406,36 @@ func runAudit(o Options, root string, initialized bool, written int) {
 		_, _ = fmt.Fprintln(o.Out)
 		o.Audit(root, o.Out, o.Err)
 	}
+}
+
+// forgiveIgnoredMissing turns the conflict of a file that is missing and that git ignores into a
+// replace: an ignored file never reaches a commit, so a fresh worktree lacks it, and that is no
+// local change. A missing file git does not ignore stays a conflict (deleted on purpose).
+func forgiveIgnoredMissing(root string, changes []reconcile.Change) []reconcile.Change {
+	var idx []int
+	var paths []string
+	for i, c := range changes {
+		if c.Action == reconcile.Conflict && c.Key.Kind == packs.KindFile && c.Desired != nil && !c.Current.Present {
+			idx = append(idx, i)
+			paths = append(paths, c.Key.Path)
+		}
+	}
+	if len(paths) == 0 {
+		return changes
+	}
+	cmd := exec.Command("git", "-C", root, "check-ignore", "-z", "--stdin")
+	cmd.Stdin = strings.NewReader(strings.Join(paths, "\x00") + "\x00")
+	out, _ := cmd.Output() // exit 1: nothing ignored
+	ignored := map[string]bool{}
+	for _, p := range strings.Split(string(out), "\x00") {
+		ignored[p] = true
+	}
+	for _, i := range idx {
+		if ignored[changes[i].Key.Path] {
+			changes[i].Action = reconcile.Replace
+		}
+	}
+	return changes
 }
 
 // refuseConflicts prints every locally modified unit and refuses when there is one; --force
@@ -1464,7 +1494,7 @@ func warnIgnored(w io.Writer, root string, desired []packs.Unit, plan map[string
 		if len(ps) > 1 {
 			more = fmt.Sprintf(" (and %d more path(s) under this rule)", len(ps)-1)
 		}
-		_, _ = fmt.Fprintf(w, "warning: %s is ignored by git (%s:%s:%s)%s; it will not be committed, so other clones lack it\n", ps[0], r.src, r.line, r.pattern, more)
+		_, _ = fmt.Fprintf(w, "warning: %s is ignored by git (%s:%s:%s)%s; it will not be committed, so other clones lack it; remove the rule or add a `!` exception for the path and commit the file, or a fresh worktree lacks it (init --upgrade there writes it again)\n", ps[0], r.src, r.line, r.pattern, more)
 	}
 }
 

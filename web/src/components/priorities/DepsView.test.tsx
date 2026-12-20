@@ -231,7 +231,7 @@ describe('DepsView', () => {
   it('gives a non-external card the surface and no border', () => {
     view([repo(A, [iss(1), iss(2, [[A, 1]])])], [A])
     const cls = node(`${A}#1`).className.split(/\s+/)
-    expect(cls).toContain('bg-surface')
+    expect(cls).toContain('bg-surface-raised')
     expect(cls).not.toContain('border')
     expect(cls).not.toContain('border-border')
   })
