@@ -114,6 +114,8 @@ func allRows() map[string]Outcome {
 		{Kind: "many", Prefix: "loc:", Found: []string{"loc:a", "loc:b"}},
 		{Kind: "blocking", Found: []string{"3-needs-action", "3-blocked-issue"}},
 	}
+	blocked := outcomeFacts("3-blocked-issue")
+	blocked.Blockers = []forge.Blocker{{Issue: 114, State: "OPEN"}}
 	night := outcomeTarget
 	now := outcomeTarget
 	now.WaitForNight = false
@@ -124,6 +126,7 @@ func allRows() map[string]Outcome {
 		"stop0":       Choose(outcomeFacts(), nil, g0, judged(0, "", "#7 Poort 0: stop — #114, 3-blocked-issue"), outcomeLabels, outcomeTarget),
 		"stop1":       Choose(outcomeFacts(), nil, nil, judged(1, "", "#7 Poort 1: stop — x"), outcomeLabels, outcomeTarget),
 		"design":      Choose(outcomeFacts("3-needs-session"), nil, nil, design, outcomeLabels, outcomeTarget),
+		"blocked":     Choose(blocked, nil, nil, judged(4, "b", "#7 Poort 4b: x — y blocker #114 open"), outcomeLabels, outcomeTarget),
 		"interactive": Choose(outcomeFacts(), nil, nil, inter, outcomeLabels, outcomeTarget),
 		"untrusted":   Choose(untrusted, nil, nil, judged(4, "b", "#7 Poort 4b: x — y"), outcomeLabels, outcomeTarget),
 		"forward":     Choose(outcomeFacts(), nil, nil, judged(4, "b", "#7 Poort 4b: x — y"), outcomeLabels, night),
@@ -547,14 +550,16 @@ func TestChooseBlockedMarker(t *testing.T) {
 }
 
 // Production change that turns it red: dropping the Blockers/Stop addition in the RowDesign case
-// leaves the marker of a blocked 4c without its blockers, or puts the blocked label in it.
+// leaves the marker of a blocked 4c without its blockers, dropping the needs_session label from it
+// lets the marker lapse when the blocker closes (a second 4c comment), and putting the blocked
+// label in it breaks the marker's stop.
 func TestChooseBlockedDesign(t *testing.T) {
 	f := outcomeFacts("3-blocked-issue")
 	f.Blockers = []forge.Blocker{{Issue: 5, State: "OPEN"}}
 	j := judged(4, "c", "#7 Poort 4c: brainstorming — x")
 	j.Questions = []Question{{Text: "Hoe nu?", Options: []string{"een", "twee"}, Recommended: 1}}
 	o := Choose(f, nil, nil, j, outcomeLabels, outcomeTarget)
-	want := protocol.TriageMarker{Gate: "4c", Blockers: []int{5}, Stop: true}
+	want := protocol.TriageMarker{Gate: "4c", Blockers: []int{5}, Label: "3-needs-session", Stop: true}
 	if o.Row != RowDesign || o.Label != "needs_session" || !reflect.DeepEqual(o.Marker, want) || !strings.Contains(o.Comment, "Hoe nu?") {
 		t.Errorf("Row = %d, Label = %q, Marker = %+v, comment:\n%s\nwant RowDesign, needs_session, %+v, the question", o.Row, o.Label, o.Marker, o.Comment, want)
 	}

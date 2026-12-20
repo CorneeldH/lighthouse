@@ -190,6 +190,8 @@ func TestMarkerHolds(t *testing.T) {
 		{"blocked 4b, blocker open", protocolMarker("4b", []int{114}, ""), withBlockers(114, "OPEN"), true},
 		{"blocked 4b, blocker closed, blocked-issue stays", protocolMarker("4b", []int{114}, ""),
 			withBlockers(114, "CLOSED", labelIssue), false},
+		{"4c blocked, blocker closed, needs-session stays", protocolMarker("4c", []int{114}, "3-needs-session"), withBlockers(114, "CLOSED", "3-needs-session"), true},
+		{"4c blocked, blocker closed, needs-session gone", protocolMarker("4c", []int{114}, "3-needs-session"), withBlockers(114, "CLOSED"), false},
 		{"blocked 4a, one of two open", protocolMarker("4a", []int{114, 115}, ""),
 			func(f *Facts) {
 				f.Blockers = []forge.Blocker{{Issue: 114, State: "CLOSED"}, {Issue: 115, State: "OPEN"}}

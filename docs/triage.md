@@ -61,7 +61,9 @@ ongeldig: geen actie, een foutregel `invalid judgment`, en het issue komt terug.
 Na de `@` of `#` van een mention of
 issueverwijzing in die tekst staat een zero-width joiner. Zo notificeert `@naam` niemand, en maken
 `#N` en `owner/repo#N` geen kruisverwijzing. De verwijzingen die Go zelf schrijft, de
-blokkeerders in de comment en het issue achter `Mogelijk dubbel van`, blijven klikbaar.
+blokkeerders van een poort-0-stop en het issue achter `Mogelijk dubbel van`, blijven klikbaar. De
+staart `— blocker #N open` van de routeregel loopt door dezelfde behandeling als de rest van de
+modeltekst en krijgt dus wel een zero-width joiner.
 
 ## Het commando
 

@@ -101,13 +101,13 @@ func chooseRow(row Row, f Facts, devs []Deviation, g0 *Gate0, j *Judgment, l rep
 		o.Row = RowDesign
 		o.Marker = protocol.TriageMarker{Gate: "4c"}
 		o.Label = "needs_session"
-		for _, name := range []string{l.NeedsSession} {
-			if name != "" && slices.Contains(f.Labels, name) {
-				o.Marker.Label, o.Marker.Stop = name, true
-				break
-			}
+		open := issuestate.OpenBlockers(f.Blockers)
+		// The marker keeps the needs_session label (never the blocked one) as its stop, so it still
+		// holds when the blockers close while the issue waits for a session.
+		if name := l.NeedsSession; name != "" && (len(open) > 0 || slices.Contains(f.Labels, name)) {
+			o.Marker.Label, o.Marker.Stop = name, true
 		}
-		if open := issuestate.OpenBlockers(f.Blockers); len(open) > 0 {
+		if len(open) > 0 {
 			o.Marker.Blockers, o.Marker.Stop = open, true
 		}
 		route = routeLine(j, g0)
