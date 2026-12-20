@@ -103,7 +103,9 @@ own; it shows what the tick, triage and the board decide. The periodic report of
   container pair, which aliases surface tokens; no other palette); the rules UI-01 to UI-30 are in
   [`web/DESIGN.md`](../../web/DESIGN.md), with one pattern per task under
   [`web/design/patterns/`](../../web/design/patterns/). The skill `ui-standard` loads before work under
-  `web/src`. A component picks a state colour through a role:
+  `web/src`. The page is the warm ground and a panel a lighter sheet on it (`surface-raised`), separated by
+  its surface and not by a border, in light and dark; a link is text ink and always underlined, and in a panel
+  with a meaning it takes the `-mark` of that meaning (not in `error`). A component picks a state colour through a role:
   [`roleClass`](../../web/src/components/role.ts) is the one place that maps a `Role` to Tailwind classes.
   Enforcement: vitest on the tokens and on DESIGN.md; the ESLint rule `ui/no-loose-style` at severity
   error (UI-01, UI-08, UI-09); and the Playwright checks in
