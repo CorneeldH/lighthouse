@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -65,18 +66,84 @@ func newImportsCommand() *cobra.Command {
 	check.SetFlagErrorFunc(func(cmd *cobra.Command, err error) error { return importsUnchecked(cmd, err) })
 	imports.SetFlagErrorFunc(check.FlagErrorFunc())
 	imports.AddCommand(check)
+	imports.AddCommand(newImportsBaselineCommand())
 	return imports
 }
 
-func runImportsCheck(cmd *cobra.Command, selected, files []string) error {
+// newImportsBaselineCommand is `lighthouse imports baseline`: it records the findings the
+// repository has now, so the gate reports them as baseline and blocks only on new ones.
+func newImportsBaselineCommand() *cobra.Command {
+	var selected []string
+	baseline := &cobra.Command{
+		Annotations: agentNotes(annJSON, todoCheckJSON),
+		Use:         "baseline [--lang python|go|node]...",
+		Short:       "Record the undeclared imports of today as the baseline of the imports gate",
+		Long: "Writes .lighthouse/imports-baseline.toml with every undeclared direct import the repository has now.\n" +
+			"The gate reports these as [baseline] and never blocks on them; a finding that is not in the file is [new] and blocks.\n" +
+			"Run it again after declaring dependencies to shrink the file.\n\n" +
+			"Exit: 0 written | 3 COULD NOT CHECK (nothing is written then: a partial baseline would hide debt).",
+		Example: "  lighthouse imports baseline\n  lighthouse imports baseline --lang python",
+		Args: func(cmd *cobra.Command, args []string) error {
+			if len(args) > 0 {
+				return importsUnchecked(cmd, fmt.Errorf("unexpected argument %q", args[0]))
+			}
+			return nil
+		},
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return runImportsBaseline(cmd, selected)
+		},
+	}
+	baseline.Flags().StringArrayVar(&selected, "lang", nil, "language to record: python, go or node (default: the packs of the manifest)")
+	baseline.SetFlagErrorFunc(func(cmd *cobra.Command, err error) error { return importsUnchecked(cmd, err) })
+	return baseline
+}
+
+func importsLangs(selected []string) ([]importcheck.Lang, error) { // lighthouse: allow-language
 	var languages []importcheck.Lang // lighthouse: allow-language
 	for _, l := range selected {
 		switch l {
-		case "python", "go", "node":
+		case "python", "go", nodeKind:
 			languages = append(languages, importcheck.Lang(l))
 		default:
-			return importsUnchecked(cmd, fmt.Errorf("unknown --lang %q: use python, go or node", l))
+			return nil, fmt.Errorf("unknown --lang %q: use python, go or node", l)
 		}
+	}
+	return languages, nil
+}
+
+func runImportsBaseline(cmd *cobra.Command, selected []string) error {
+	languages, err := importsLangs(selected)
+	if err != nil {
+		return importsUnchecked(cmd, err)
+	}
+	root, err := config.RepoRoot()
+	if err != nil {
+		return importsUnchecked(cmd, err)
+	}
+	sourceDirs, err := importsSourceDirs()
+	if err != nil {
+		return importsUnchecked(cmd, err)
+	}
+	checkers := importsCheckers(sourceDirs)
+	env := importcheck.Env{Root: root, Stdout: cmd.OutOrStdout(), Stderr: cmd.ErrOrStderr()}
+	if importsTune != nil {
+		importsTune(&env, checkers)
+	}
+	findings, recordedLangs, rc := importcheck.Record(importcheck.Options{Root: root, Langs: languages, Checkers: checkers}, env)
+	if rc != 0 {
+		return &exitError{code: rc, err: errSilent}
+	}
+	if err := importcheck.WriteBaseline(root, recordedLangs, findings); err != nil {
+		return importsUnchecked(cmd, err)
+	}
+	_, _ = fmt.Fprintf(cmd.OutOrStdout(), "imports baseline: %d finding(s) recorded in %s\n", len(findings), importcheck.BaselinePath)
+	return nil
+}
+
+func runImportsCheck(cmd *cobra.Command, selected, files []string) error {
+	languages, err := importsLangs(selected)
+	if err != nil {
+		return importsUnchecked(cmd, err)
 	}
 	enabled, err := importsEnabled()
 	if err != nil {
@@ -97,11 +164,7 @@ func runImportsCheck(cmd *cobra.Command, selected, files []string) error {
 	if err != nil {
 		return importsUnchecked(cmd, err)
 	}
-	checkers := map[importcheck.Lang]importcheck.Checker{ // lighthouse: allow-language
-		"go":     importcheck.GoChecker{},
-		"python": importcheck.PythonChecker{SourceDirs: sourceDirs, MainCheckout: os.Getenv("CLAUDE_PROJECT_DIR")},
-		"node":   importcheck.NodeChecker{},
-	}
+	checkers := importsCheckers(sourceDirs)
 	env := importcheck.Env{Root: root, Stdout: cmd.OutOrStdout(), Stderr: cmd.ErrOrStderr()}
 	if importsTune != nil {
 		importsTune(&env, checkers)
@@ -110,6 +173,18 @@ func runImportsCheck(cmd *cobra.Command, selected, files []string) error {
 		return &exitError{code: rc, err: errSilent}
 	}
 	return nil
+}
+
+// nodeKind is the language key of the node checker.
+const nodeKind = "node"
+
+// importsCheckers is the checker of each language.
+func importsCheckers(sourceDirs []string) map[importcheck.Lang]importcheck.Checker { // lighthouse: allow-language
+	return map[importcheck.Lang]importcheck.Checker{ // lighthouse: allow-language
+		"go":     importcheck.GoChecker{},
+		"python": importcheck.PythonChecker{SourceDirs: sourceDirs, MainCheckout: os.Getenv("CLAUDE_PROJECT_DIR")},
+		nodeKind: importcheck.NodeChecker{},
+	}
 }
 
 // importsConfig reads one key through the config reader; set is false when the key is not set.
@@ -179,4 +254,58 @@ func importsRelFiles(root string, files []string) ([]string, error) {
 func escapes(rel string) bool {
 	c := filepath.Clean(rel)
 	return c == ".." || strings.HasPrefix(c, ".."+string(filepath.Separator))
+}
+
+// withoutNode drops node from the languages.
+func withoutNode(langs []importcheck.Lang) []importcheck.Lang { // lighthouse: allow-language
+	var kept []importcheck.Lang // lighthouse: allow-language
+	for _, l := range langs {
+		if l != nodeKind {
+			kept = append(kept, l)
+		}
+	}
+	return kept
+}
+
+// importsBaselineAfterInit records what a first init finds as the baseline of the imports gate, so
+// a repository does not start with a blocking gate on debt it already had (#1042). It never
+// fails init: a repository that cannot be checked yet (no uv, no .venv) gets one line saying how
+// to record the baseline later, and until then every finding is new.
+func importsBaselineAfterInit(root string, out, errOut io.Writer) {
+	if _, err := os.Stat(filepath.Join(root, filepath.FromSlash(importcheck.BaselinePath))); err == nil {
+		return
+	}
+	packLanguages, err := importcheck.ManifestLanguages(root)
+	if err != nil {
+		return
+	}
+	// Node is left out on purpose: its checker (knip) can run the project's own JavaScript
+	// configuration, and init must not execute code of a repository nobody has reviewed yet.
+	checked := withoutNode(packLanguages)
+	if len(checked) == 0 {
+		return
+	}
+	sourceDirs, err := importsSourceDirs()
+	if err != nil {
+		_, _ = fmt.Fprintf(errOut, "imports baseline: COULD NOT CHECK — %v\n", err)
+		return
+	}
+	checkers := importsCheckers(sourceDirs)
+	env := importcheck.Env{Root: root, Stdout: io.Discard, Stderr: errOut}
+	if importsTune != nil {
+		importsTune(&env, checkers)
+	}
+	findings, recordedLangs, rc := importcheck.Record(importcheck.Options{Root: root, Langs: checked, Checkers: checkers}, env)
+	if rc != 0 {
+		_, _ = fmt.Fprintln(errOut, "imports baseline: not written — run `lighthouse imports baseline` once the project can be checked; until then every undeclared import is new and blocks.")
+		return
+	}
+	if err := importcheck.WriteBaseline(root, recordedLangs, findings); err != nil {
+		_, _ = fmt.Fprintf(errOut, "imports baseline: COULD NOT CHECK — %v\n", err)
+		return
+	}
+	_, _ = fmt.Fprintf(out, "imports baseline: %d existing finding(s) recorded in %s; they are reported, only new ones block.\n", len(findings), importcheck.BaselinePath)
+	if len(checked) < len(packLanguages) {
+		_, _ = fmt.Fprintln(out, "imports baseline: node not recorded (its checker runs project code); run `lighthouse imports baseline --lang node` once you trust the repository.")
+	}
 }

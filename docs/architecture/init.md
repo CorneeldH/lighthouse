@@ -135,6 +135,7 @@ uses (`lighthouse.toml`, `host.toml`).
   `[paths] glossary` or turns the component off. The core block of
   `AGENTS.md` points agents at `lighthouse config paths.glossary` (this repo:
   [woordenlijst.md](../woordenlijst.md)).
+- **Imports baseline.** A first init records the undeclared imports of the language packs (not node) in the imports-baseline file, so the gates skip pre-init debt; a failing checker never changes the exit code. [levels.md](../levels.md#the-imports-gate-and-its-baseline).
 - **Checks after writing.** Init runs the agent audit (first init or `--audit`),
   `lighthouse check-hooks` and the lint check; they write to stderr and never change the exit code, also when `check-hooks` gives 3,
   `internal/cli/checkhooks_test.go:TestCheckHooksFailureKeepsInitExit`.

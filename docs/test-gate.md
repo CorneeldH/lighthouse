@@ -79,6 +79,7 @@ alleen met `[imports] check = false`. De gate draait de binary waarmee hij zelf 
 
 - Een bevinding (`<bestand>:<regel>: <ID> <import> — <reden>`) blokkeert met
   `imports not declared in a manifest`, een andere melding dan `tests failed`.
+- Met `.lighthouse/imports-baseline.toml` blokkeert alleen een bevinding die `[new]` is; een `[baseline]`-bevinding bestond al bij de eerste init en laat de commit door (zie [levels](levels.md#the-imports-gate-and-its-baseline)).
 - Kan de check niet draaien (exit 3, exit 1 zonder bevindingsregel, een binary zonder `imports`),
   dan blokkeert de gate met `COULD NOT CHECK`.
 - Bestanden zijn bij `pre` de gestagede (`git diff --cached`), bij `post` die van de commit.
