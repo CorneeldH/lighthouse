@@ -19,6 +19,7 @@ import (
 	"github.com/CorneeldH/lighthouse/internal/hostconfig"
 	"github.com/CorneeldH/lighthouse/internal/issuestate"
 	"github.com/CorneeldH/lighthouse/internal/repoconfig"
+	"github.com/CorneeldH/lighthouse/internal/runs"
 	"github.com/CorneeldH/lighthouse/internal/store"
 	tri "github.com/CorneeldH/lighthouse/internal/triage"
 )
@@ -508,14 +509,15 @@ func (r *round) issue(ctx context.Context, g *repoGather, f tri.Facts, jc tri.Co
 		}
 		j = &valid
 	}
+	ids, err := openRunIssues(ctx, g)
+	if err != nil {
+		r.issueError(slug, f.Number, "runs", err, n)
+		return true
+	}
 	o := tri.Choose(f, devs, g0, j, l, tri.Target{Language: repo.Language, Worktree: repo.Dir,
-		DefaultBranch: repo.DefaultBranch, WaitForNight: repo.Triage.WaitForNight})
+		DefaultBranch: repo.DefaultBranch, WaitForNight: repo.Triage.WaitForNight, Repo: slug, OpenRunIssues: ids})
 	if r.opts.DryRun {
-		if j == nil {
-			_, _ = fmt.Fprintf(r.out, "%s #%d invariant\n", slug, f.Number)
-		} else {
-			_, _ = fmt.Fprintf(r.out, "%s %s\n", slug, j.RouteLine)
-		}
+		r.dryLine(slug, f.Number, j)
 		n.count(o.Row)
 		return true
 	}
@@ -530,6 +532,29 @@ func (r *round) issue(ctx context.Context, g *repoGather, f tri.Facts, jc tri.Co
 	}
 	n.count(o.Row)
 	return true
+}
+
+// dryLine prints the route of a --dry-run line: the judgment's, or "invariant" without one.
+func (r *round) dryLine(slug string, number int, j *tri.Judgment) {
+	if j == nil {
+		_, _ = fmt.Fprintf(r.out, "%s #%d invariant\n", slug, number)
+		return
+	}
+	_, _ = fmt.Fprintf(r.out, "%s %s\n", slug, j.RouteLine)
+}
+
+// openRunIssues are the issues of the repo with an open run, read fresh for the doorzetting of
+// a blocked issue whose blocker is at work.
+func openRunIssues(ctx context.Context, g *repoGather) (map[int]bool, error) {
+	open, err := runs.Open(ctx, g.db, g.repo.Slug)
+	if err != nil {
+		return nil, err
+	}
+	ids := make(map[int]bool, len(open))
+	for _, o := range open {
+		ids[o.Issue] = true
+	}
+	return ids, nil
 }
 
 // errChanged is the recheck finding a change: apply then writes nothing.
