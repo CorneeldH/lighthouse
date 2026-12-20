@@ -404,7 +404,7 @@ func TestWeakeningDeadlineIsBelowTheTimeout(t *testing.T) {
 func TestPreWritesRecordInOwnSubdirectory(t *testing.T) {
 	r := seeded(t)
 	id := r.nextID()
-	r.call("pre", "git -C "+r.dir+" commit -m x", id)
+	r.call("pre", "git -C \""+r.dir+"\" commit -m x", id)
 	matches, _ := filepath.Glob(filepath.Join(os.Getenv("XDG_RUNTIME_DIR"), "lighthouse-commit-test-gate", "s1", "test-weakening-check", "*.json"))
 	if len(matches) != 1 {
 		t.Fatalf("records: %v", matches)
