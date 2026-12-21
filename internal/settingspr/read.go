@@ -59,7 +59,7 @@ func Read(ctx context.Context, d Deps, repo Repo, live bool) (Settings, error) {
 		return Settings{}, err
 	}
 	if live {
-		if err := r.readLive(d, repo, &s); err != nil {
+		if err := r.readLive(d, repo, &s, r.liveProof); err != nil {
 			return Settings{}, err
 		}
 	}
@@ -96,9 +96,9 @@ func (r *round) readBranch(b *BranchState) (*tree, error) {
 	return proposed, err
 }
 
-// readLive asks the forge for the PR of the round and runs the pack proof unless the lock is
-// held, then notes both in the status cache.
-func (r *round) readLive(d Deps, repo Repo, s *Settings) error {
+// readLive asks the forge for the PR of the round and runs the pack proof with proof, then notes
+// both in the status cache.
+func (r *round) readLive(d Deps, repo Repo, s *Settings, proof func(Deps, Repo, *BranchState) error) error {
 	s.CheckedAt, s.Branch.PR = d.Now(), nil
 	if r.branch == "" {
 		s.Branch.PackOK, s.Branch.PackReason = false, ""
@@ -110,7 +110,7 @@ func (r *round) readLive(d Deps, repo Repo, s *Settings) error {
 		return errorf(http.StatusBadGateway, "forge: %v", err)
 	}
 	s.Branch.PR = latestPR(prs)
-	if err := r.liveProof(d, repo, &s.Branch); err != nil {
+	if err := proof(d, repo, &s.Branch); err != nil {
 		return err
 	}
 	d.Status.update(repo.Slug, func(c *Cached) { c.PR, c.CheckedAt = s.Branch.PR, s.CheckedAt })
@@ -139,6 +139,12 @@ func (r *round) liveProof(d Deps, repo Repo, b *BranchState) error {
 		return err
 	}
 	defer func() { _ = flock.Release(lock) }()
+	return r.proofLocked(d, repo, b)
+}
+
+// proofLocked runs the pack proof, with the repo lock already held, and notes its outcome in b. A
+// failed proof restores the worktree.
+func (r *round) proofLocked(d Deps, repo Repo, b *BranchState) error {
 	proofErr := packProof(d, repo, r)
 	b.PackOK, b.PackReason = proofErr == nil, ""
 	if proofErr == nil {

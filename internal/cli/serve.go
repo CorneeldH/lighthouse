@@ -269,6 +269,7 @@ func serve(ctx context.Context, addr, dbPath string, repos []overview.RepoSource
 	read, _, stopped := startOverview(refreshCtx, repos, interval)
 	prioSrcs, prioForges := prioritySources(repos)
 	prioRead, prioPatch, prioStopped := startPriorities(refreshCtx, prioSrcs, read, prioInterval)
+	settingsAPI, settingsStopped := startSettings(refreshCtx, levels, prioForges, errOut)
 	srv := &http.Server{Handler: server.New(web.FS(), server.Deps{
 		UI:         ui,
 		Report:     rep.Report,
@@ -287,6 +288,7 @@ func serve(ctx context.Context, addr, dbPath string, repos []overview.RepoSource
 		Telemetry: telemetryReader,
 		HubIngest: hubIngestHandler(st.DB, hub, errOut),
 		HubLevel:  hubLevelFunc(st.DB, hub, roots),
+		Settings:  settingsAPI,
 		Runs: func(ctx context.Context) ([]dispatch.RunView, []dispatch.DeferredView, error) {
 			return dispatch.LoadView(ctx, st.DB, slugs)
 		},
@@ -323,6 +325,7 @@ func serve(ctx context.Context, addr, dbPath string, repos []overview.RepoSource
 	cancelRefresh()
 	stopped()
 	prioStopped()
+	settingsStopped()
 	if err := closeStores(); err != nil && runErr == nil {
 		runErr = err
 	}

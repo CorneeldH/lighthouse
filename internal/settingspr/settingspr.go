@@ -21,48 +21,48 @@ const (
 
 // Row is one setting as the UI and `config --all --json` show it.
 type Row struct {
-	Layer Layer
-	Key   string
+	Layer Layer  `json:"layer"`
+	Key   string `json:"key"`
 	// Kind is "str", "int", "bool", "float", "choice", "list[str]", "list[int]", "table" or
 	// "unknown".
-	Kind     string
-	Active   any // the value in effect; nil when the key is not set
-	Proposed any // the value on the settings branch; nil without a proposal
+	Kind     string `json:"kind"`
+	Active   any    `json:"active"`   // the value in effect; nil when the key is not set
+	Proposed any    `json:"proposed"` // the value on the settings branch; nil without a proposal
 	// State is "active", "local" (on the branch, no PR yet), "pr-open", "merged" or "closed".
-	State    string
-	Editable bool
-	Reason   string   // why the UI cannot edit the row; "" when Editable
-	CLI      string   // the command that does change it, when there is one
-	Choices  []string // the allowed values of kind "choice"
+	State    string   `json:"state"`
+	Editable bool     `json:"editable"`
+	Reason   string   `json:"reason"`  // why the UI cannot edit the row; "" when Editable
+	CLI      string   `json:"cli"`     // the command that does change it, when there is one
+	Choices  []string `json:"choices"` // the allowed values of kind "choice"
 }
 
 // Settings is every row of one repository plus the state of its settings branch.
 type Settings struct {
-	Repo      string
-	Available bool
-	Reason    string // why the repository is not available
-	Rows      []Row
-	Branch    BranchState
-	CheckedAt time.Time // when the branch and PR state were last looked at
+	Repo      string      `json:"repo"`
+	Available bool        `json:"available"`
+	Reason    string      `json:"reason"` // why the repository is not available
+	Rows      []Row       `json:"rows"`
+	Branch    BranchState `json:"branch"`
+	CheckedAt time.Time   `json:"checked_at"` // when the branch and PR state were last looked at
 }
 
 // BranchState is the settings branch of a repository.
 type BranchState struct {
-	Exists bool
-	Name   string
-	Ahead  int // commits ahead of the default branch
-	PR     *PRInfo
+	Exists bool    `json:"exists"`
+	Name   string  `json:"name"`
+	Ahead  int     `json:"ahead"` // commits ahead of the default branch
+	PR     *PRInfo `json:"pr"`
 	// PackOK is the outcome of the last pack proof; false with an empty PackReason means no
 	// proof is known.
-	PackOK     bool
-	PackReason string
+	PackOK     bool   `json:"pack_ok"`
+	PackReason string `json:"pack_reason"`
 }
 
 // PRInfo is the pull request of the settings branch.
 type PRInfo struct {
-	Number int
-	State  string
-	URL    string
+	Number int    `json:"number"`
+	State  string `json:"state"`
+	URL    string `json:"url"`
 }
 
 // Cached is what serve last learned about the settings round of one repository: its pull
