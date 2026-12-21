@@ -263,15 +263,11 @@ func execute(o Options) error {
 		return err
 	}
 	// The block is no file of the plan (.git/hooks is not tracked): it follows the plan, applied or empty.
-	if scanShipped && !o.WorktreeOnly {
-		reconcilePrePush(root, blockStand, scanBlock, o)
-	}
+	installBlock(o, root, scanShipped, blockStand, scanBlock)
 	reportAfterWrite(o, root, lookup, desired, plan)
 	runAudit(o, root, initialized, len(paths))
 	runImportsBaseline(o, root, initialized, len(paths))
-	if o.Labels && !o.WorktreeOnly {
-		syncLabels(o, root)
-	}
+	syncLabels(o, root)
 	return finishOffers(o, in, noChanges)
 }
 
@@ -574,8 +570,20 @@ func reportAfterWrite(o Options, root string, lookup packs.Lookup, desired []pac
 	}
 }
 
-// syncLabels synchronises the taxonomy with the forge; a failure is a warning, never an error.
+// installBlock reconciles the secret-scan block when the pack ships it; WorktreeOnly leaves the
+// shared git dir alone.
+func installBlock(o Options, root string, shipped bool, stand levels.Stand, block string) {
+	if shipped && !o.WorktreeOnly {
+		reconcilePrePush(root, stand, block, o)
+	}
+}
+
+// syncLabels synchronises the taxonomy with the forge, with --labels and not WorktreeOnly; a
+// failure is a warning, never an error.
 func syncLabels(o Options, root string) {
+	if !o.Labels || o.WorktreeOnly {
+		return
+	}
 	sync := o.SyncLabels
 	if sync == nil {
 		var f forge.Forge
