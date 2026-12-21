@@ -119,6 +119,10 @@ type PusherSpec struct {
 	Merge   bool
 	PR      int
 	HeadSHA string
+	// Decider is the effective decider of the decision point ("" without [decisions]); Approved is
+	// a human yes already given to the merge.
+	Decider  string
+	Approved bool
 }
 
 // postpone records a deferral of a, for the log line and for the Queue.
@@ -960,7 +964,7 @@ func (ap applier) startPusher(ctx context.Context, a Action, run runs.Run, res *
 	}
 	spec := PusherSpec{
 		Repo: a.Repo, Issue: a.Issue, Worktree: a.Worktree, RunID: run.ID, Permit: a.PermitSHA,
-		Env: ap.pusherEnv(a.Repo),
+		Env: ap.pusherEnv(a.Repo), Decider: a.Decider, Approved: a.Approved,
 	}
 	if a.Trigger == triggerMerge {
 		spec.Merge, spec.PR, spec.HeadSHA = true, a.PR, a.HeadSHA

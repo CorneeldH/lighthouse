@@ -782,6 +782,7 @@ func gatherRepo(ctx context.Context, env tickEnv, db *sql.DB, cfg hostconfig.Dis
 	if ri.IdleTicks, err = dispatch.LoadIdle(ctx, db, repo.Slug); err != nil {
 		return nil, "", &pre, err
 	}
+	env.withDecisions(ctx, cfg, repo, &ri, errOut)
 	_, _ = fmt.Fprintf(errOut, "lighthouse: gathered %s: %d items (%s)\n", repo.Slug, len(ri.Snapshot.Items), reason)
 	return &ri, fp, &pre, nil
 }

@@ -86,6 +86,7 @@ func tickFixture(t *testing.T, repos ...string) (tickEnv, string) {
 	vars := map[string]string{"XDG_RUNTIME_DIR": runtime, "GH_TOKEN": "tok",
 		"XDG_DATA_HOME": t.TempDir(), "XDG_STATE_HOME": t.TempDir()}
 	env := tickEnv{Getenv: func(k string) string { return vars[k] }, HostToml: host, StateDir: t.TempDir(),
+		Run: decisionsRunner(),
 		Workplace: func(r repoconfig.Repo, _, _ string) workplace.Workplace {
 			t.Errorf("unexpected workplace for %s: this test starts nothing", r.Slug)
 			return newFakeWorkplace(t, r.Slug)
@@ -1721,6 +1722,9 @@ func (g *gitState) set(status, ahead string) {
 func (g *gitState) runner(t *testing.T) workplace.Runner {
 	return func(_ context.Context, _ time.Duration, name string, args ...string) (string, int, error) {
 		joined := strings.Join(args, " ")
+		if out, code, ok := decisionsGit(name, joined); ok {
+			return out, code, nil
+		}
 		if name != "git" || !strings.Contains(joined, "-C /work/"+ws945) {
 			t.Errorf("unexpected command %s %s", name, joined)
 			return "", -1, errors.New("unexpected command")
@@ -2428,5 +2432,33 @@ func TestTickTransientForgeErrorSkipsRepoWithExit0(t *testing.T) {
 				t.Errorf("board reads = %d, want %d", n, tc.wantReads)
 			}
 		})
+	}
+}
+
+// decisionsGit answers the git calls that read [decisions] from origin/<default> (fetch, rev-parse of
+// the ref, cat-file of lighthouse.toml): a repo whose origin/main has no lighthouse.toml.
+func decisionsGit(name, joined string) (string, int, bool) {
+	switch {
+	case name != "git":
+		return "", 0, false
+	case strings.Contains(joined, " fetch origin "):
+		return "", 0, true
+	case strings.HasSuffix(joined, "rev-parse --verify -q origin/main^{commit}"):
+		return "abc\n", 0, true
+	case strings.HasSuffix(joined, "cat-file -e origin/main:lighthouse.toml"):
+		return "", 1, true
+	}
+	return "", 0, false
+}
+
+// decisionsRunner answers the reads of [decisions] as a repo without lighthouse.toml on origin/main
+// and runs every other command for real.
+func decisionsRunner() workplace.Runner {
+	real := workplace.ExecRunner()
+	return func(ctx context.Context, d time.Duration, name string, args ...string) (string, int, error) {
+		if out, code, ok := decisionsGit(name, strings.Join(args, " ")); ok {
+			return out, code, nil
+		}
+		return real(ctx, d, name, args...)
 	}
 }

@@ -4424,3 +4424,21 @@ func wantPermissionResumed(t *testing.T, h *harness, id int64, prompt string) {
 		t.Errorf("spawned %+v, want one resume with the prompt", h.wp.spawned)
 	}
 }
+
+// The pusher spec carries the decider and the approval of the action to the pusher. Red when
+// startPusher stops copying Action.Decider and Action.Approved into the PusherSpec.
+func TestStartPusherPassesDecider(t *testing.T) {
+	h, specs := pushHarness(t)
+	a := pushAction()
+	a.Trigger, a.TriggerKey, a.PR, a.HeadSHA = triggerMerge, "merge:12:abc1234", 12, "abc1234"
+	a.Worktree, a.Decider, a.Approved = "", "human", true
+	if _, err := Apply(context.Background(), h.env, []Action{a}); err != nil {
+		t.Fatalf("Apply: %v", err)
+	}
+	if len(*specs) != 1 {
+		t.Fatalf("specs = %+v, want one pusher start", *specs)
+	}
+	if s := (*specs)[0]; s.Decider != "human" || !s.Approved || !s.Merge {
+		t.Errorf("spec = %+v, want Decider human, Approved, Merge", s)
+	}
+}
