@@ -868,3 +868,20 @@ en = "and %d more"
 [detail_roborev_unreadable]
 nl = "roborev-bevindingen niet te lezen"
 en = "roborev findings not readable"
+
+# The settings pull request of `lighthouse serve` (internal/settingspr)
+[settings_pr_reason]
+nl = "instellingen gewijzigd vanuit lighthouse serve"
+en = "settings changed from lighthouse serve"
+
+[settings_pr_key]
+nl = "Sleutel"
+en = "Key"
+
+[settings_pr_old]
+nl = "Oud"
+en = "Old"
+
+[settings_pr_new]
+nl = "Nieuw"
+en = "New"

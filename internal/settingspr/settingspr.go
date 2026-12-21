@@ -28,7 +28,7 @@ type Row struct {
 	Kind     string
 	Active   any // the value in effect; nil when the key is not set
 	Proposed any // the value on the settings branch; nil without a proposal
-	// State is "active", "local" (on the branch, no PR yet), "pr-open" or "merged".
+	// State is "active", "local" (on the branch, no PR yet), "pr-open", "merged" or "closed".
 	State    string
 	Editable bool
 	Reason   string   // why the UI cannot edit the row; "" when Editable
@@ -48,10 +48,12 @@ type Settings struct {
 
 // BranchState is the settings branch of a repository.
 type BranchState struct {
-	Exists     bool
-	Name       string
-	Ahead      int // commits ahead of the default branch
-	PR         *PRInfo
+	Exists bool
+	Name   string
+	Ahead  int // commits ahead of the default branch
+	PR     *PRInfo
+	// PackOK is the outcome of the last pack proof; false with an empty PackReason means no
+	// proof is known.
 	PackOK     bool
 	PackReason string
 }

@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"testing/fstest"
 	"time"
@@ -195,18 +196,45 @@ func differingPacks(t *testing.T) fs.FS {
 	return m
 }
 
-// fakeForge is the forge of the fixture: PullHeads answers heads; every other method panics.
+// fakeForge is the forge of the fixture: PullHeads answers heads, BranchPRs answers prs and
+// CreatePR records what it gets; every other method panics. calls counts every call.
 type fakeForge struct {
 	forge.Forge
 	mu       sync.Mutex
 	heads    []forge.PullHead
 	headsErr error
+	prs      []forge.PR
+	created  []forge.NewPR
+	calls    atomic.Int32
 }
 
 func (f *fakeForge) PullHeads(context.Context) ([]forge.PullHead, error) {
+	f.calls.Add(1)
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return append([]forge.PullHead(nil), f.heads...), f.headsErr
+}
+
+func (f *fakeForge) BranchPRs(_ context.Context, branch string) ([]forge.PR, error) {
+	f.calls.Add(1)
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var out []forge.PR
+	for _, pr := range f.prs {
+		if pr.HeadRef == branch {
+			out = append(out, pr)
+		}
+	}
+	return out, nil
+}
+
+// CreatePR records pr and answers it as #42, open.
+func (f *fakeForge) CreatePR(_ context.Context, pr forge.NewPR) (forge.PR, error) {
+	f.calls.Add(1)
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.created = append(f.created, pr)
+	return forge.PR{Number: 42, State: "OPEN", HeadRef: pr.Head, URL: "https://forge.example/pr/42"}, nil
 }
 
 // setHeads replaces what PullHeads answers.
@@ -214,4 +242,18 @@ func (f *fakeForge) setHeads(heads ...forge.PullHead) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.heads = heads
+}
+
+// setBranchPRs replaces what BranchPRs answers.
+func (f *fakeForge) setBranchPRs(prs ...forge.PR) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.prs = prs
+}
+
+// createdPRs is every NewPR CreatePR got.
+func (f *fakeForge) createdPRs() []forge.NewPR {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]forge.NewPR(nil), f.created...)
 }

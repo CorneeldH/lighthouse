@@ -57,6 +57,7 @@ type round struct {
 	loc    location
 	branch string
 	fresh  bool             // this call created the round: a failure removes it again
+	back   string           // the commit a failure puts the branch back on; "" means HEAD
 	open   *forge.PullHead  // the open settings PR on branch, nil without one
 	now    func() time.Time // for a new name
 	rand   func() string
@@ -65,11 +66,9 @@ type round struct {
 // openRound decides which round a change goes on (spec of #873, *Welke ronde loopt*): the head
 // of an open settings PR, else the local round unless its PR merged or closed, else a new round
 // from a fresh origin/<default>. A local round is only thrown away without unpushed commits.
-func openRound(ctx context.Context, d Deps, loc location, heads []forge.PullHead) (*round, error) {
-	r := &round{
-		main: git{ctx, d.Run, loc.root}, work: git{ctx, d.Run, loc.wt}, loc: loc,
-		now: d.Now, rand: d.Rand,
-	}
+// Without start, openRound makes no new round and drops none: where it would, it refuses (409).
+func openRound(ctx context.Context, d Deps, loc location, heads []forge.PullHead, start bool) (*round, error) {
+	r := newRound(ctx, d, loc)
 	if err := r.fetch(loc.defaultBranch); err != nil {
 		return nil, err
 	}
@@ -84,6 +83,10 @@ func openRound(ctx context.Context, d Deps, loc location, heads []forge.PullHead
 		return r, r.fastForward()
 	case open != nil:
 		return r, r.takeOver(local, open)
+	case !start && local != "" && ended(heads, local):
+		return nil, errorf(http.StatusConflict, "the pull request of the settings round %s is merged or closed; change a setting to start a new round", local)
+	case !start && local == "":
+		return nil, errorf(http.StatusConflict, "there is no settings round; change a setting first")
 	case local != "" && ended(heads, local):
 		if err := r.drop(local, "its pull request is merged or closed, so the next change starts a new round"); err != nil {
 			return nil, err
@@ -94,6 +97,14 @@ func openRound(ctx context.Context, d Deps, loc location, heads []forge.PullHead
 		return r, nil
 	}
 	return r, r.start()
+}
+
+// newRound is the round of loc before openRound decides its branch.
+func newRound(ctx context.Context, d Deps, loc location) *round {
+	return &round{
+		main: git{ctx, d.Run, loc.root}, work: git{ctx, d.Run, loc.wt}, loc: loc,
+		now: d.Now, rand: d.Rand,
+	}
 }
 
 // openHead is the first open pull request on a settings branch, nil without one.
@@ -237,24 +248,39 @@ func (r *round) commit(c change) error {
 	if _, err := r.work.do("add", "-A"); err != nil {
 		return err
 	}
-	if _, code, err := r.work.exec("diff", "--cached", "--quiet"); err != nil || code == 0 {
-		return errors.Join(err, errorf(http.StatusUnprocessableEntity, "%s: already has this value", c.key))
+	staged, err := r.staged()
+	if err != nil {
+		return err
 	}
-	_, err := r.work.do("commit", "-q", "-m", c.subject(), "-m", c.trailer())
+	if !staged {
+		return errorf(http.StatusUnprocessableEntity, "%s: already has this value", c.key)
+	}
+	_, err = r.work.do("commit", "-q", "-m", c.subject(), "-m", c.trailer())
 	return err
+}
+
+// staged reports whether the index of the worktree differs from HEAD.
+func (r *round) staged() (bool, error) {
+	_, code, err := r.work.exec("diff", "--cached", "--quiet")
+	switch {
+	case err != nil:
+		return false, err
+	case code > 1:
+		return false, fmt.Errorf("git diff --cached --quiet exited %d", code)
+	}
+	return code == 1, nil
 }
 
 // workflowRefusal is GitHub's refusal of a push token that may not change workflows, as
 // internal/pusher recognizes it.
 var workflowRefusal = regexp.MustCompile(`(?i)refusing to allow .* to create or update workflow`)
 
-// push pushes the round to origin. A refused push takes the last commit back off the branch.
+// push pushes the round to origin. A refused push is a 502; restore then puts the branch back.
 func (r *round) push() error {
 	out, code, err := r.work.exec("push", "--porcelain", "origin", "HEAD:refs/heads/"+r.branch)
 	if err == nil && code == 0 {
 		return nil
 	}
-	_, resetErr := r.work.do("reset", "-q", "--hard", "HEAD~1")
 	reason := strings.TrimSpace(out)
 	if err != nil {
 		reason = err.Error()
@@ -262,13 +288,26 @@ func (r *round) push() error {
 	if workflowRefusal.MatchString(reason) {
 		reason = "the push token may not change .github/workflows/; push the round with a token that may"
 	}
-	return errors.Join(errorf(http.StatusBadGateway, "git push of %s failed (exit %d): %s", r.branch, code, reason), resetErr)
+	return errorf(http.StatusBadGateway, "git push of %s failed (exit %d): %s", r.branch, code, reason)
 }
 
-// restore puts the worktree back after a failure: every change and untracked file gone, and a
-// round this call created removed altogether.
+// mark records HEAD as the commit a failure puts the branch back on.
+func (r *round) mark() error {
+	head, err := r.work.do("rev-parse", "HEAD")
+	r.back = head
+	return err
+}
+
+// restore puts the worktree back after a failure: on its branch at the marked commit, every
+// change and untracked file gone, and a round this call created removed altogether.
 func (r *round) restore() error {
-	_, err := r.work.do("reset", "-q", "--hard", "HEAD")
+	back := r.back
+	if back == "" {
+		back = "HEAD"
+	}
+	_, err := r.work.do("checkout", "-q", "-f", r.branch)
+	_, resetErr := r.work.do("reset", "-q", "--hard", back)
+	err = errors.Join(err, resetErr)
 	_, cleanErr := r.work.do("clean", "-q", "-fd")
 	err = errors.Join(err, cleanErr)
 	if r.fresh {

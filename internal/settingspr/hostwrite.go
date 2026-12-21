@@ -49,7 +49,7 @@ func SetHost(path, key string, value any, unset bool) error {
 		}
 		return err
 	}
-	defer func() { _ = lock.Close() }()
+	defer func() { _ = flock.Release(lock) }()
 	src, mode, err := readHost(target)
 	if err != nil {
 		return err

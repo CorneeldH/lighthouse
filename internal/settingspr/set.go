@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/CorneeldH/lighthouse/internal/config"
+	"github.com/CorneeldH/lighthouse/internal/flock"
 	"github.com/CorneeldH/lighthouse/internal/forge"
 	"github.com/CorneeldH/lighthouse/internal/hostconfig"
 	"github.com/CorneeldH/lighthouse/internal/initcmd"
@@ -84,8 +85,9 @@ func randHex() string {
 // Set sets key of layer to value, or removes it with unset. For host.toml it writes the file of
 // this machine directly, and needs no checkout. For lighthouse.toml and the stand it commits the
 // change, with the output of `init --upgrade`, on the settings branch of repo, in its own
-// worktree; with an open settings PR it also pushes. A refusal is an *Error and leaves the
-// branch and its worktree as they were.
+// worktree; with an open settings PR it brings origin/<default> in and pushes. A refusal is an
+// *Error and leaves the branch and its worktree as they were. On success it returns what Read
+// returns.
 func Set(ctx context.Context, d Deps, repo Repo, layer Layer, key string, value any, unset bool) (Settings, error) {
 	d = d.withDefaults()
 	switch layer {
@@ -105,7 +107,8 @@ func Set(ctx context.Context, d Deps, repo Repo, layer Layer, key string, value 
 	return setProject(ctx, d, repo, c)
 }
 
-// setHostLayer writes host.toml, only for a key the UI may edit.
+// setHostLayer writes host.toml, only for a key the UI may edit. Read gets no forge call and
+// no lock, so a fresh context does.
 func setHostLayer(d Deps, repo Repo, key string, value any, unset bool) (Settings, error) {
 	kind, ok := hostInventory()[key]
 	if !ok {
@@ -117,7 +120,7 @@ func setHostLayer(d Deps, repo Repo, key string, value any, unset bool) (Setting
 	err := SetHost(d.HostTOML, key, value, unset)
 	switch {
 	case err == nil:
-		return Settings{Repo: repo.Slug, CheckedAt: d.Now()}, nil
+		return Read(context.Background(), d, repo, false)
 	case errors.Is(err, ErrBusy):
 		return Settings{}, errorf(http.StatusConflict, "%v", err)
 	case errors.Is(err, ErrInvalid):
@@ -203,23 +206,38 @@ func setProject(ctx context.Context, d Deps, repo Repo, c change) (Settings, err
 	if err != nil {
 		return Settings{}, err
 	}
-	defer func() { _ = lock.Close() }()
+	defer func() { _ = flock.Release(lock) }()
 	heads, err := d.Forge.PullHeads(ctx)
 	if err != nil {
 		return Settings{}, errorf(http.StatusBadGateway, "forge: %v", err)
 	}
-	r, err := openRound(ctx, d, loc, heads)
+	r, err := openRound(ctx, d, loc, heads, true)
 	if err != nil {
 		return Settings{}, err
 	}
 	if err := r.apply(d, repo, c); err != nil {
 		return Settings{}, errors.Join(err, r.restore())
 	}
-	return r.settings(d, repo)
+	d.Status.update(repo.Slug, func(cached *Cached) {
+		cached.PR, cached.CheckedAt = r.prInfo(), d.Now()
+	})
+	return Read(ctx, d, repo, false)
 }
 
-// apply runs the pack proof, writes c, runs init and commits; with an open PR it pushes too.
+// prInfo is the open PR of the round, nil without one.
+func (r *round) prInfo() *PRInfo {
+	if r.open == nil {
+		return nil
+	}
+	return &PRInfo{Number: r.open.Number, State: r.open.State}
+}
+
+// apply runs the pack proof, writes c, runs init and commits; with an open PR it brings
+// origin/<default> in and pushes too.
 func (r *round) apply(d Deps, repo Repo, c change) error {
+	if err := r.mark(); err != nil {
+		return err
+	}
 	if err := packProof(d, repo, r); err != nil {
 		return err
 	}
@@ -232,10 +250,13 @@ func (r *round) apply(d Deps, repo Repo, c change) error {
 	if err := r.commit(c); err != nil {
 		return err
 	}
-	if r.open != nil {
-		return r.push()
+	if r.open == nil {
+		return nil
 	}
-	return nil
+	if err := r.catchUp(d, repo); err != nil {
+		return err
+	}
+	return r.push()
 }
 
 // writeChange writes c into lighthouse.toml of the worktree, only when the new text passes the
@@ -266,19 +287,4 @@ func writeChange(wt string, c change) error {
 		return errorf(http.StatusUnprocessableEntity, "%s: %v", c.key, err)
 	}
 	return os.WriteFile(path, next, st.Mode().Perm())
-}
-
-// settings is the state of the round after a Set.
-func (r *round) settings(d Deps, repo Repo) (Settings, error) {
-	ahead, err := r.ahead()
-	if err != nil {
-		return Settings{}, err
-	}
-	s := Settings{Repo: repo.Slug, Available: true, CheckedAt: d.Now(), Branch: BranchState{
-		Exists: true, Name: r.branch, Ahead: ahead, PackOK: true,
-	}}
-	if r.open != nil {
-		s.Branch.PR = &PRInfo{Number: r.open.Number, State: r.open.State}
-	}
-	return s, nil
 }

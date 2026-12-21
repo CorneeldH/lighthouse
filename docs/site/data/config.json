@@ -34,6 +34,7 @@
                 "internal/repoconfig/repoconfig.go",
                 "internal/report/render.go",
                 "internal/review/openpoints.go",
+                "internal/settingspr/pr.go",
                 "internal/triage/judgment.go",
                 "pack/core/instructions/AGENTS.md",
                 "pack/core/skills/audit-agent-config",
