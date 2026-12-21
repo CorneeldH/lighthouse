@@ -63,6 +63,9 @@ type PRInfo struct {
 	Number int    `json:"number"`
 	State  string `json:"state"`
 	URL    string `json:"url"`
+	// The struct-wide override makes the type nullable in the schema (BranchState.PR is nil
+	// without a pull request); huma panics on nullable:"true" on an object field.
+	_ struct{} `nullable:"true"`
 }
 
 // Cached is what serve last learned about the settings round of one repository: its pull

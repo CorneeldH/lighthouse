@@ -1424,7 +1424,10 @@
           "state",
           "url"
         ],
-        "type": "object"
+        "type": [
+          "object",
+          "null"
+        ]
       },
       "Question": {
         "additionalProperties": false,

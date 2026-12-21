@@ -38,7 +38,7 @@ export const ROWS: Row[] = [
 ]
 
 export function branch(over: Partial<BranchState> = {}): BranchState {
-  return { exists: false, name: '', ahead: 0, pr: null as unknown as BranchState['pr'], pack_ok: true, pack_reason: '', ...over }
+  return { exists: false, name: '', ahead: 0, pr: null, pack_ok: true, pack_reason: '', ...over }
 }
 
 export function settings(over: Partial<Settings> = {}): Settings {

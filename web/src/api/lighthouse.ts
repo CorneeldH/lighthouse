@@ -81,11 +81,14 @@ export interface BrakeSeenRequest {
   id: number;
 }
 
-export interface PRInfo {
+/**
+ * @nullable
+ */
+export type PRInfo = {
   number: number;
   state: string;
   url: string;
-}
+} | null;
 
 export interface BranchState {
   ahead: number;
@@ -93,7 +96,7 @@ export interface BranchState {
   name: string;
   pack_ok: boolean;
   pack_reason: string;
-  pr: PRInfo;
+  pr: PRInfo | null;
 }
 
 export interface Leftover {
@@ -2028,7 +2031,7 @@ export const postSettingsDiscard = async (repoRequest: RepoRequest, options?: Re
 
 
 export type postSettingsPrResponse200 = {
-  data: PRInfo
+  data: PRInfo | null
   status: 200
 }
 
