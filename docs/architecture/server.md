@@ -106,10 +106,22 @@ own; it shows what the tick, triage and the board decide. The periodic report of
   on `main`: it becomes a commit on the branch `settings/serve-<UTC>-<hex>` in the worktree
   `settings-serve`, stacked on one PR (`chore(settings): …`, body `No issue: …`), and a pack proof
   (`init --upgrade` in-process) must say `No changes.` first. The three POSTs are `jsonSameOrigin`.
+  A stand value (`level`, `components.*`) takes the same branch and PR. Only `host.toml` of this
+  machine is written directly, under its own lock and without a PR, and from the UI only for a key
+  on `hostAllowlist` (`internal/settingspr/hostinv.go`); a key that receives a token, a token path or config that starts
+  commands is never editable there. Serve also refuses (422, with the reason of the row) a
+  `lighthouse.toml` key the UI shows read-only, such as a command or the identity of the repo; the
+  CLI, which runs as the human, may set it. Unlike the rank of a milestone (N8 under *Rejected
+  approaches*), a click on a setting is meant to become a commit and a PR: the review is the point.
+  The round lives beside the main checkout, also when the CLI runs in a linked worktree. A round
+  behind `origin/<default>` is proved on that base and caught up before a change: after a pack
+  change on `main` the old pack of the round says nothing about this binary. A rebuild of an
+  unpushed round replays the `Lighthouse-Setting` trailers and refuses a commit without one.
   Errors: 404 unknown repo; 409 no checkout, failed proof, busy lock, other round, unpushed commits,
-  ff or merge conflict; 422 invalid value, unknown key or own table; 502 forge or push. The CLI is
-  `lighthouse config --all --json`, `config set`, `config pr` and `config discard`. The same
-  `[controller]` check now also runs on load and reports a load error to the UI.
+  a commit without trailer, ff or merge conflict; 422 invalid value, unknown key, own table or a
+  read-only key from serve; 502 forge or push. The CLI is `lighthouse config --all --json`,
+  `config set`, `config pr` and `config discard`. The same `[controller]` check now also runs on
+  load and reports a load error to the UI.
 - **Design system.** One source of values, one rulebook. The tokens live in
   [`web/src/styles/tokens.css`](../../web/src/styles/tokens.css) (surfaces, state roles `act`,
   `think`, `done`, `wait`, `error` and the data colours, each a `light-dark()` pair, except the neutral
