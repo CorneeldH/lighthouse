@@ -108,6 +108,7 @@ Generated from the cobra tree by `TestCLIInventory`; do not edit by hand. Each c
 | `imports` | no | a parent command: without a subcommand it only reports a usage error | a parent command: the examples belong to its subcommands | yes | none |
 | `imports baseline` | no | → #988 | yes | yes | none |
 | `imports check` | no | → #988 | yes | yes | none |
+| `inbox` | no | flag | yes | yes | none |
 | `init` | no | it writes files into the repository and shows a diff for a person to approve | yes | yes | prompt |
 | `labels` | no | group | group | group | group |
 | `labels migrate` | no | it renames labels on the forge and rewrites config files after a confirmation | yes | yes | prompt |

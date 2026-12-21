@@ -14,11 +14,13 @@ import (
 	"github.com/CorneeldH/lighthouse/internal/overview"
 )
 
-// overviewEnv is what `lighthouse questions` and `lighthouse returned` take from their
-// surroundings, so a test can replace it.
+// overviewEnv is what `lighthouse questions`, `lighthouse returned` and `lighthouse inbox` take
+// from their surroundings, so a test can replace it.
 type overviewEnv struct {
 	HostToml string              // the host.toml with [dispatch] repos
 	Getenv   func(string) string // the tokens and the defaults of --repo and --forge-url
+	// Sources replaces the read of host.toml and the flags when set; a test serves a fake forge.
+	Sources func(repo, forgeURL string, errOut io.Writer) ([]overview.RepoSource, error)
 }
 
 func defaultOverviewEnv() overviewEnv {
@@ -31,6 +33,9 @@ const notConfiguredText = "forge not configured: set [dispatch] repos in host.to
 // overviewSources are the sources serve would show, read from the host.toml and the flags; a
 // repo that is skipped gets one line on stderr.
 func overviewSources(cmd *cobra.Command, env overviewEnv, repo, forgeURL string) ([]overview.RepoSource, error) {
+	if env.Sources != nil {
+		return env.Sources(repo, forgeURL, cmd.ErrOrStderr())
+	}
 	sources, _, err := forgeRepos(env.HostToml, repo, forgeURL, env.Getenv, cmd.ErrOrStderr())
 	return sources, err
 }
