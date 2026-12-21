@@ -14,6 +14,8 @@ import { branch, HOST_ROWS, json, LIST_CLI, NO_CHECKOUT, PACK_REASON, settings, 
 import { expectErrorState } from '@/test/emptyError'
 import { SettingsPanel } from './SettingsPanel'
 
+const DISCARD_URL = '/api/settings/discard'
+
 let client: QueryClient | undefined
 
 afterEach(() => {
@@ -141,15 +143,15 @@ describe('SettingsPanel', () => {
     const { fetchMock } = show(only(settings({ branch: branch({ exists: true, name: 'settings/serve-x', ahead: 1 }) })))
     fireEvent.click(await screen.findByRole('button', { name: 'Discard' }))
     expect(confirm).toHaveBeenCalledWith('Discard the settings branch settings/serve-x with 1 change?')
-    expect(fetchMock.mock.calls.some(([u]) => String(u) === '/api/settings/discard')).toBe(false)
+    expect(fetchMock.mock.calls.some(([u]) => String(u) === DISCARD_URL)).toBe(false)
   })
 
   it('Discard accepted posts the repo and a 204 shows no error', async () => {
     vi.spyOn(window, 'confirm').mockReturnValue(true)
     const { fetchMock } = show({ ...only(settings({ branch: branch({ exists: true, name: 'settings/serve-x', ahead: 1 }) })), post: () => new Response(null, { status: 204 }) })
     fireEvent.click(await screen.findByRole('button', { name: 'Discard' }))
-    await waitFor(() => expect(fetchMock.mock.calls.some(([u]) => String(u) === '/api/settings/discard')).toBe(true))
-    const call = fetchMock.mock.calls.find(([u]) => String(u) === '/api/settings/discard')
+    await waitFor(() => expect(fetchMock.mock.calls.some(([u]) => String(u) === DISCARD_URL)).toBe(true))
+    const call = fetchMock.mock.calls.find(([u]) => String(u) === DISCARD_URL)
     expect(JSON.parse(String(call?.[1]?.body))).toEqual({ repo: 'o/a' })
     await waitFor(() => expect((screen.getByRole('button', { name: 'Discard' }) as HTMLButtonElement).disabled).toBe(false))
     expect(screen.queryByRole('alert')).toBeNull()

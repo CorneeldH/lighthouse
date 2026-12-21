@@ -75,6 +75,15 @@ function roundText(pr: PRInfo | null, n: number): string {
   return `PR #${pr.number} is ${pr.state.toLowerCase()}: a change starts a new round.`
 }
 
+// Make PR, disabled while busy or while the pack proof refuses it, with the reason as description.
+function MakePRButton({ blocked, busy, onClick }: { blocked: string; busy: boolean; onClick: () => void }): JSX.Element {
+  return (
+    <button type="button" className={PRIMARY} disabled={blocked !== '' || busy} aria-describedby={blocked === '' ? undefined : PACK_NOTE_ID} onClick={onClick}>
+      Make PR
+    </button>
+  )
+}
+
 // Make PR and Discard for a settings branch without a PR; Discard alone for a branch whose PR
 // merged or closed. A branch with an open PR has no bar: its PR is the link in the heading.
 function RoundBar({ s, blocked }: { s: Settings; blocked: string }): JSX.Element | null {
@@ -91,11 +100,7 @@ function RoundBar({ s, blocked }: { s: Settings; blocked: string }): JSX.Element
     <div className="space-y-2">
       <div className="flex flex-wrap items-center gap-3">
         <span className="text-sm">{roundText(ended, n)}</span>
-        {ended === null && (
-          <button type="button" className={PRIMARY} disabled={blocked !== '' || busy} aria-describedby={blocked === '' ? undefined : PACK_NOTE_ID} onClick={() => pr.mutate()}>
-            Make PR
-          </button>
-        )}
+        {ended === null && <MakePRButton blocked={blocked} busy={busy} onClick={() => pr.mutate()} />}
         <button type="button" className={DISCARD} disabled={busy} onClick={confirmDiscard}>
           Discard
         </button>
