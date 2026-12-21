@@ -3,7 +3,7 @@
 //
 // The parser is frozen (#793): no new harness and no new fields. Codex and OpenCode are read
 // through agentsview, not here. Bugs in the Claude Code format stay fixed. The decision is in
-// docs/telemetry-bronnen.md.
+// telemetry-bronnen.md (architectuurdocs).
 package transcript
 
 import (
