@@ -870,6 +870,7 @@ func planSettings(o Options, root string, load func(string) (*planned, error), d
 	}
 	changed, kept := settings.ApplyAutoMemory(doc, string(memoryStand))
 	noteAutoMemory(o, changed, kept)
+	settings.ApplyPlugin(doc, settings.SuperpowersPlugin)
 	recordCreatedKeys(add, before, settingsKeysPresent(doc), replyLanguage)
 	out, err := orderedjson.Marshal(doc)
 	if err != nil {
@@ -1008,7 +1009,7 @@ func planManifest(o Options, load func(string) (*planned, error), names []string
 }
 
 // createdSettingsKeys are the settings.json keys init can add, in the order they are recorded.
-var createdSettingsKeys = []string{"language", "hooks", "permissions", "permissions.allow", "autoMemoryEnabled"}
+var createdSettingsKeys = []string{"language", "hooks", "permissions", "permissions.allow", "autoMemoryEnabled", "enabledPlugins." + settings.SuperpowersPlugin}
 
 // settingsKeysPresent reports which of createdSettingsKeys doc has.
 func settingsKeysPresent(doc *orderedjson.Object) map[string]bool {
@@ -1019,6 +1020,11 @@ func settingsKeysPresent(doc *orderedjson.Object) map[string]bool {
 	if v, ok := doc.Get("permissions"); ok {
 		if perms, isObj := v.(*orderedjson.Object); isObj {
 			_, has["permissions.allow"] = perms.Get("allow")
+		}
+	}
+	if v, ok := doc.Get("enabledPlugins"); ok {
+		if plugins, isObj := v.(*orderedjson.Object); isObj {
+			_, has["enabledPlugins."+settings.SuperpowersPlugin] = plugins.Get(settings.SuperpowersPlugin)
 		}
 	}
 	return has
