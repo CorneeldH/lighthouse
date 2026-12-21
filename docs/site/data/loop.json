@@ -607,6 +607,17 @@
       "source": "https://github.com/CorneeldH/lighthouse/blob/main/pack/core/templates/pull_request_template.md"
     },
     {
+      "id": "ci-rerun",
+      "phase": "pr",
+      "row": 7,
+      "kind": "lighthouse",
+      "trigger": "event",
+      "label": "ci-rerun",
+      "what": "A decision point before a fix-pr start that classifies a red CI job as flaky, red or for a human, and reruns a flaky job once on the head SHA.",
+      "status": "planned",
+      "issue": 1035
+    },
+    {
       "id": "fix-pr",
       "catalog": "skill:fix-pr",
       "phase": "pr",
@@ -825,6 +836,7 @@
         "roborev",
         "pr-create-gate",
         "pr-and-ci",
+        "ci-rerun",
         "close-issue",
         "close-followup",
         "unblock-dependents"
@@ -854,6 +866,7 @@
         "roborev",
         "pr-create-gate",
         "pr-and-ci",
+        "ci-rerun",
         "close-issue",
         "close-followup",
         "unblock-dependents"
@@ -887,6 +900,7 @@
         "roborev",
         "pr-create-gate",
         "pr-and-ci",
+        "ci-rerun",
         "close-issue",
         "close-followup"
       ]
@@ -913,6 +927,7 @@
         "roborev",
         "pr-create-gate",
         "pr-and-ci",
+        "ci-rerun",
         "close-issue",
         "close-followup"
       ]
@@ -938,6 +953,7 @@
         "roborev",
         "pr-create-gate",
         "pr-and-ci",
+        "ci-rerun",
         "close-issue",
         "close-followup"
       ]
@@ -954,7 +970,8 @@
         "write-pr",
         "roborev",
         "pr-create-gate",
-        "pr-and-ci"
+        "pr-and-ci",
+        "ci-rerun"
       ]
     },
     {
@@ -970,6 +987,7 @@
         "write-pr",
         "pr-create-gate",
         "pr-and-ci",
+        "ci-rerun",
         "fix-pr",
         "close-issue",
         "close-followup"
@@ -980,6 +998,7 @@
       "label": "Red PR",
       "chips": [
         "pr-and-ci",
+        "ci-rerun",
         "fix-pr",
         "push-workflows",
         "receiving-code-review",
