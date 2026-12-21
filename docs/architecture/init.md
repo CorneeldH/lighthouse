@@ -110,6 +110,9 @@ uses (`lighthouse.toml`, `host.toml`).
   `--agentsview-url`) and writes `[agentsview]` plus `[dispatch] transcript_url` into `host.toml`;
   a no writes `enabled = false` and is never asked again. `init --upgrade` asks nothing and gives
   at most one note naming the two lines to add by hand.
+  The same package is also the HTTP Session API client (sessions and messages, with a minimum API
+  version) that `lighthouse telemetry collect` uses to read Codex and OpenCode sessions (#793, see
+  [telemetry-bronnen](../telemetry-bronnen.md)); init only uses the ping.
 - **Audit after install.** `internal/agentaudit` inventories the agentic configuration of the
   repo, its user and its plugins and reports overlap; the first init runs it.
 - **Levels.** `internal/initcmd/levels.go` resolves `level` plus the `[components]` overrides into
