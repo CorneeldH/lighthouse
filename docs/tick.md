@@ -1943,6 +1943,19 @@ dat tijdens een run wijzigt, verplaatst die run dus niet. Een locatielabel dat n
 `repos` mag alleen absolute paden bevatten. Per rechtenprofiel kan `[dispatch.profiles.<naam>]` staan;
 de spec beschrijft de sleutels.
 
+`permission_mode` onder `[dispatch.profiles.<naam>]` (#1098) kiest de `--permission-mode` van een
+issue-run op dat profiel: `"auto"` (standaard, ook zonder de sleutel) of `"bypassPermissions"`. Elke
+andere waarde laat `host.toml` falen met `dispatch.profiles.<naam>.permission_mode: "<waarde>" is neither
+"auto" nor "bypassPermissions"`. Alleen een issue-run zonder weigerlijst krijgt de mode; een onderzoeksrun
+en een geplande run blijven `auto`. Een node weigert een start met `bypassPermissions` met een 400, tenzij
+het profiel met dezelfde naam in zijn eigen `host.toml` ook `bypassPermissions` heeft: bypass gaat nooit aan
+op een machine die er niet zelf voor koos. Het risico staat in [workplace.md](workplace.md#het-dragercontract-paia1661).
+
+```toml
+[dispatch.profiles.devcontainer]
+permission_mode = "bypassPermissions"   # alleen waar je de grens rond de run vertrouwt
+```
+
 ## Vereisten per repo
 
 Het `lighthouse.toml` van elke repo in `repos` heeft:
