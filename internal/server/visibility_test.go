@@ -40,13 +40,22 @@ func tickInterval(t *testing.T) time.Duration {
 	return time.Duration(n) * time.Second
 }
 
-// pagePoll reads QUESTIONS_INTERVAL_MS, the interval at which the page re-reads
-// /api/questions and /api/returned.
+// pagePoll reads QUESTIONS_INTERVAL_MS, the interval at which the page re-reads /api/inbox, and
+// fails unless useInbox polls and stays fresh on that constant.
 func pagePoll(t *testing.T) time.Duration {
 	t.Helper()
 	b, err := os.ReadFile(pageQueries)
 	if err != nil {
 		t.Fatal(err)
+	}
+	hook := regexp.MustCompile(`(?s)export function useInbox\(\) \{.*?\n\}\n`).Find(b)
+	if hook == nil {
+		t.Fatalf("%s: no useInbox function", pageQueries)
+	}
+	for _, opt := range []string{"refetchInterval", "staleTime"} {
+		if !regexp.MustCompile(opt + `: QUESTIONS_INTERVAL_MS,`).Match(hook) {
+			t.Errorf("%s: useInbox does not set %s to QUESTIONS_INTERVAL_MS", pageQueries, opt)
+		}
 	}
 	m := regexp.MustCompile(`(?m)^export const QUESTIONS_INTERVAL_MS = ([\d_]+)\s*$`).FindSubmatch(b)
 	if m == nil {

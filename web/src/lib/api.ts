@@ -7,6 +7,7 @@ import {
   getBrakeFaults,
   getCleanup,
   getHealth,
+  getInbox,
   getLevelRepos,
   getPriorities,
   getQuestions,
@@ -29,7 +30,10 @@ import {
   type ComponentsReport,
   type CoverageReport,
   type Detail,
+  type Blocker,
   type HealthOutputBody,
+  type InboxBody,
+  type InboxItem as GeneratedInboxItem,
   type LevelRepo,
   type LevelReposOutputBody,
   type SteerOutputBody,
@@ -171,6 +175,24 @@ export interface PriorityRepo {
 export interface PrioritiesData {
   repos: PriorityRepo[]
   runs: Run[]
+}
+
+// An inbox item with `blocked_by` always an array.
+export type InboxItem = Omit<GeneratedInboxItem, 'blocked_by'> & { blocked_by: Blocker[] }
+
+export interface InboxData {
+  needs_action: InboxItem[]
+  needs_session: InboxItem[]
+}
+
+function inboxItems(items: GeneratedInboxItem[] | null | undefined): InboxItem[] {
+  return (items ?? []).map((i) => ({ ...i, blocked_by: i.blocked_by ?? [] }))
+}
+
+export async function fetchInbox(signal?: AbortSignal): Promise<InboxData> {
+  const res = await call(() => getInbox({ signal }))
+  const body = res.data as InboxBody
+  return { needs_action: inboxItems(body.needs_action), needs_session: inboxItems(body.needs_session) }
 }
 
 export async function fetchPriorities(signal?: AbortSignal): Promise<PrioritiesData> {

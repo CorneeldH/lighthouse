@@ -18,6 +18,7 @@ import {
   fetchTelemetryTrajectories,
   fetchTelemetryTrajectory,
   type TelemetryFilter,
+  fetchInbox,
   fetchQuestions,
   fetchReturned,
   fetchRuns,
@@ -36,6 +37,7 @@ export const FORGE_INTERVAL_MS = 300_000
 export const QUESTIONS_INTERVAL_MS = 15_000
 
 export const queryKeys = {
+  inbox: ['inbox'],
   questions: ['questions'],
   returned: ['returned'],
   cleanup: ['cleanup'],
@@ -49,6 +51,15 @@ export const queryKeys = {
   usage: ['usage'],
   health: ['health'],
 } as const
+
+export function useInbox() {
+  return useQuery({
+    queryKey: queryKeys.inbox,
+    queryFn: ({ signal }) => fetchInbox(signal),
+    refetchInterval: QUESTIONS_INTERVAL_MS,
+    staleTime: QUESTIONS_INTERVAL_MS,
+  })
+}
 
 export function useQuestions() {
   return useQuery({
