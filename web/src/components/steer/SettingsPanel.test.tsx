@@ -3,7 +3,8 @@
 // row that offers an edit, a token path shown on a row that is not a path, Make PR enabled
 // while the pack differs, a hidden reason of an unavailable repo, a dirty field lost on a tab
 // switch, a host.toml save that does not mention the restart, Make PR offered on a merged or
-// closed PR (the server refuses it), and a Discard that ignores the confirmation.
+// closed PR (the server refuses it), a Discard that ignores the confirmation, and a dirty edit
+// replaced by Edit on another row without asking.
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -177,6 +178,33 @@ describe('SettingsPanel', () => {
     confirm.mockReturnValue(true)
     fireEvent.click(screen.getByRole('tab', { name: 'Telemetry' }))
     expect(screen.getByRole('tab', { name: 'Telemetry' }).getAttribute('aria-selected')).toBe('true')
+  })
+
+  it('Edit on another row while one is dirty asks first, and a refusal keeps the edited value', async () => {
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
+    show()
+    const slots = await rowOf('dispatch.slots')
+    fireEvent.click(within(slots).getByRole('button', { name: 'Edit dispatch.slots' }))
+    fireEvent.change(within(slots).getByRole('spinbutton', { name: 'dispatch.slots' }), { target: { value: '3' } })
+    const level = await rowOf('level')
+    fireEvent.click(within(level).getByRole('button', { name: 'Edit level' }))
+    expect(confirm).toHaveBeenCalledTimes(1)
+    expect((within(slots).getByRole('spinbutton', { name: 'dispatch.slots' }) as HTMLInputElement).value).toBe('3')
+    expect(within(level).queryByRole('combobox', { name: 'level' })).toBeNull()
+    confirm.mockReturnValue(true)
+    fireEvent.click(within(level).getByRole('button', { name: 'Edit level' }))
+    expect(within(level).getByRole('combobox', { name: 'level' })).toBeTruthy()
+    expect(within(slots).queryByRole('spinbutton', { name: 'dispatch.slots' })).toBeNull()
+  })
+
+  it('Edit on another row while one is open but unchanged does not ask', async () => {
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
+    show()
+    fireEvent.click(within(await rowOf('dispatch.slots')).getByRole('button', { name: 'Edit dispatch.slots' }))
+    const level = await rowOf('level')
+    fireEvent.click(within(level).getByRole('button', { name: 'Edit level' }))
+    expect(confirm).not.toHaveBeenCalled()
+    expect(within(level).getByRole('combobox', { name: 'level' })).toBeTruthy()
   })
 
   it('an open editor with the value unchanged is not dirty', async () => {

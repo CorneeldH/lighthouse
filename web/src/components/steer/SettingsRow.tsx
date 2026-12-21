@@ -3,6 +3,7 @@ import { useState, type JSX } from 'react'
 import type { Row } from '@/api/lighthouse'
 import { roleClass, type Role } from '@/components/role'
 import { editText, formatValue, parseValue, rowId, type Edit } from '@/lib/settings'
+import { confirmTabSwitch } from '@/lib/unsavedGuard'
 
 // One row of the settings panel: the active value, a proposed value beside it with its state,
 // and either the editor or the reason why the UI does not edit it.
@@ -127,10 +128,15 @@ function Editor({ row, edit, saving, onEdit, onSave }: EditProps & { row: Row; e
   )
 }
 
+// Edit opens this row's editor in place of the open one; a changed value there is lost, so it
+// asks first, as a tab switch does.
 function EditButton({ row, locked, onEdit }: EditProps & { row: Row }): JSX.Element {
   const text = editText(row)
+  const open = () => {
+    if (confirmTabSwitch()) onEdit({ id: rowId(row), initial: text, value: text })
+  }
   return (
-    <button type="button" aria-label={`Edit ${row.key}`} className={TONAL} disabled={locked} onClick={() => onEdit({ id: rowId(row), initial: text, value: text })}>
+    <button type="button" aria-label={`Edit ${row.key}`} className={TONAL} disabled={locked} onClick={open}>
       Edit
     </button>
   )
