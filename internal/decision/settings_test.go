@@ -1,0 +1,104 @@
+package decision
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/CorneeldH/lighthouse/internal/hostconfig"
+)
+
+func hostWith(review string, reviewers int) *hostconfig.WorkflowPush {
+	h := &hostconfig.WorkflowPush{Review: review}
+	for range reviewers {
+		h.Reviewers = append(h.Reviewers, hostconfig.Reviewer{Topic: "secrets"})
+	}
+	return h
+}
+
+func mustSettings(t *testing.T, toml string) Settings {
+	t.Helper()
+	s, err := ParseSettings([]byte(toml))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return s
+}
+
+// Red when a default changes: the derived push default, merge rule, decisions-change human.
+func TestEffectiveDefaults(t *testing.T) {
+	var s Settings
+	cases := []struct {
+		point string
+		host  *hostconfig.WorkflowPush
+		want  DeciderKind
+	}{
+		{PointWorkflowPush, hostWith(hostconfig.ReviewShadow, 1), KindHuman},
+		{PointWorkflowPush, hostWith(hostconfig.ReviewEnforce, 1), KindAgent},
+		{PointWorkflowPush, nil, KindHuman},
+		{PointWorkflowMerge, nil, KindRule},
+		{PointDecisionsChange, nil, KindHuman},
+	}
+	for _, c := range cases {
+		got, err := Effective(c.point, s, c.host)
+		if got != c.want || err != nil {
+			t.Errorf("Effective(%s) = %s, %v; want %s", c.point, got, err, c.want)
+		}
+	}
+}
+
+// Red when Effective lets host.toml review win over the setting, or ReviewConflict stops naming both.
+func TestEffectiveSettingWins(t *testing.T) {
+	s := mustSettings(t, "[decisions.workflow-push]\ndecider = \"rule\"\n")
+	host := hostWith(hostconfig.ReviewEnforce, 1)
+	if got, err := Effective(PointWorkflowPush, s, host); got != KindRule || err != nil {
+		t.Errorf("Effective = %s, %v; want rule", got, err)
+	}
+	msg, ok := ReviewConflict(s, host)
+	if !ok || msg != "workflow-push: lighthouse.toml says rule, host.toml review says enforce" {
+		t.Errorf("ReviewConflict = %q, %v", msg, ok)
+	}
+	if _, ok := ReviewConflict(Settings{}, host); ok {
+		t.Error("conflict without a setting")
+	}
+	if _, ok := ReviewConflict(s, hostWith(hostconfig.ReviewShadow, 1)); ok {
+		t.Error("conflict under shadow")
+	}
+}
+
+// Red when a fault in a point falls back to its default instead of human, or loses the point name.
+func TestEffectivePointErrorFallsBackToHuman(t *testing.T) {
+	cases := map[string]struct {
+		toml, point string
+		host        *hostconfig.WorkflowPush
+	}{
+		"classifier":      {"[decisions.workflow-merge]\ndecider = \"classifier\"\n", PointWorkflowMerge, nil},
+		"unknown decider": {"[decisions.workflow-merge]\ndecider = \"robot\"\n", PointWorkflowMerge, nil},
+		"no decider":      {"[decisions.workflow-merge]\n", PointWorkflowMerge, nil},
+		"agent no reviewers": {"[decisions.workflow-merge]\ndecider = \"agent\"\n", PointWorkflowMerge,
+			hostWith(hostconfig.ReviewShadow, 0)},
+		"not settable":  {"[decisions.decisions-change]\ndecider = \"rule\"\n", PointDecisionsChange, nil},
+		"unknown point": {"[decisions.unknown]\ndecider = \"rule\"\n", "unknown", nil},
+	}
+	for name, c := range cases {
+		got, err := Effective(c.point, mustSettings(t, c.toml), c.host)
+		if got != KindHuman || err == nil || !strings.Contains(err.Error(), c.point) {
+			t.Errorf("%s: Effective = %s, %v; want human and an error naming %s", name, got, err, c.point)
+		}
+	}
+	// One bad point must not hide a good one.
+	s := mustSettings(t, "[decisions.workflow-merge]\ndecider = \"robot\"\n[decisions.workflow-push]\ndecider = \"rule\"\n")
+	if got, err := Effective(PointWorkflowPush, s, nil); got != KindRule || err != nil {
+		t.Errorf("good point = %s, %v", got, err)
+	}
+}
+
+// Red when ParseSettings tolerates invalid TOML or errors on a file without [decisions].
+func TestParseSettingsBadToml(t *testing.T) {
+	if _, err := ParseSettings([]byte("[decisions")); err == nil {
+		t.Error("bad TOML gave no error")
+	}
+	s, err := ParseSettings([]byte("[project]\nlanguage = \"nl\"\n"))
+	if err != nil || len(s.Deciders) != 0 || len(s.Errs) != 0 {
+		t.Errorf("no [decisions] = %+v, %v", s, err)
+	}
+}

@@ -1,0 +1,96 @@
+package decision
+
+import (
+	"fmt"
+	"slices"
+
+	"github.com/BurntSushi/toml"
+
+	"github.com/CorneeldH/lighthouse/internal/hostconfig"
+)
+
+// Settings is the [decisions] table of lighthouse.toml. A point with a fault is in Errs and not
+// in Deciders: one bad point never hides the others.
+type Settings struct {
+	Deciders map[string]DeciderKind
+	Errs     map[string]error
+}
+
+// ParseSettings reads the [decisions] table. Invalid TOML is an error for the whole file; a file
+// without the table gives empty Settings.
+func ParseSettings(data []byte) (Settings, error) {
+	var doc struct {
+		Decisions map[string]toml.Primitive `toml:"decisions"`
+	}
+	md, err := toml.Decode(string(data), &doc)
+	if err != nil {
+		return Settings{}, fmt.Errorf("decisions: %w", err)
+	}
+	s := Settings{Deciders: map[string]DeciderKind{}, Errs: map[string]error{}}
+	for name, prim := range doc.Decisions {
+		point, ok := Lookup(name)
+		switch {
+		case !ok:
+			s.Errs[name] = fmt.Errorf("%s: unknown decision point", name)
+			continue
+		case !point.Settable:
+			s.Errs[name] = fmt.Errorf("%s: this point cannot be set", name)
+			continue
+		}
+		var entry struct {
+			Decider *string `toml:"decider"`
+		}
+		if err := md.PrimitiveDecode(prim, &entry); err != nil {
+			s.Errs[name] = fmt.Errorf("%s: %w", name, err)
+			continue
+		}
+		if entry.Decider == nil {
+			s.Errs[name] = fmt.Errorf("%s: decider is missing", name)
+			continue
+		}
+		kind := DeciderKind(*entry.Decider)
+		if !slices.Contains(point.Allowed, kind) {
+			s.Errs[name] = fmt.Errorf("%s: decider %q is not one of %v", name, *entry.Decider, point.Allowed)
+			continue
+		}
+		s.Deciders[name] = kind
+	}
+	return s, nil
+}
+
+// Effective is the decider of a point. A fault in the setting of the point (or an agent without
+// reviewers) gives KindHuman and an error naming the point. Without a setting the default
+// applies; for workflow-push it is derived from host.toml: agent under review=enforce, else human.
+func Effective(point string, s Settings, host *hostconfig.WorkflowPush) (DeciderKind, error) {
+	p, ok := Lookup(point)
+	if !ok {
+		return KindHuman, fmt.Errorf("%s: unknown decision point", point)
+	}
+	if err := s.Errs[point]; err != nil {
+		return KindHuman, err
+	}
+	if kind, set := s.Deciders[point]; set {
+		if kind == KindAgent && (host == nil || len(host.Reviewers) == 0) {
+			return KindHuman, fmt.Errorf("%s: decider agent needs reviewers in host.toml", point)
+		}
+		return kind, nil
+	}
+	if p.Default != "" {
+		return p.Default, nil
+	}
+	if host != nil && host.Review == hostconfig.ReviewEnforce {
+		return KindAgent, nil
+	}
+	return KindHuman, nil
+}
+
+// ReviewConflict reports a workflow-push setting that contradicts host.toml review=enforce, which
+// would run the agent reviewers. The message names both sides.
+func ReviewConflict(s Settings, host *hostconfig.WorkflowPush) (string, bool) {
+	kind, set := s.Deciders[PointWorkflowPush]
+	if !set || host == nil || host.Review != hostconfig.ReviewEnforce || kind == KindAgent {
+		return "", false
+	}
+	return fmt.Sprintf("%s: lighthouse.toml says %s, host.toml review says %s",
+		PointWorkflowPush, kind, hostconfig.ReviewEnforce), true
+}
