@@ -86,6 +86,7 @@ own; it shows what the tick, triage and the board decide. The periodic report of
   are thin shells around them, and `lighthouse telemetry components|coverage|timeline|trajectories`
   (`internal/cli/telemetry_read.go`) is the second shell, printing the same JSON from a live
   read-only connection without a running `serve`. `Dataset.Scores` and `Trajectory.Scores` carry the score records ([scores.md](../scores.md)); `ScoresFor`, `RecentSubjects` and `ScoreSeries` read them without `Load`. A database without the `scores` table lands in `Dataset.MissingOptional`, not `Missing`.
+- **Telemetry sources (#793).** Claude Code via the frozen transcript parser, Codex and OpenCode via agentsview, the stored `source_status` and the coverage lines derived from it: decision and known limits in [telemetry-bronnen](../telemetry-bronnen.md).
 - **Levels and Steer.** `/api/levels/repos`, `/api/levels` and `/api/levels/log` read `Deps.Levels`
   (`server.LevelReader`); `newLevelReader` (`internal/cli/serve_levels.go`) maps each slug of
   `[dispatch] repos` to its checkout. No path or git repo: `available: false` plus `reason`, 200; unknown slug 404, bad moment 422. Tab *Steer* (`#levels` redirects): `GET /api/steer`, `internal/steer`.

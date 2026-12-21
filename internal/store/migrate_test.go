@@ -78,8 +78,8 @@ func TestMigrateTwice(t *testing.T) {
 	if !reflect.DeepEqual(schema1, schema2) || v1 != v2 {
 		t.Errorf("schema changed on second open:\n%v (v%d)\n%v (v%d)", schema1, v1, schema2, v2)
 	}
-	if v2 != 32 {
-		t.Errorf("user_version = %d, want 32", v2)
+	if v2 != 33 {
+		t.Errorf("user_version = %d, want 33", v2)
 	}
 	assertTwiceTables(t, s.DB)
 	assertTwiceColumns(t, s.DB)
@@ -107,7 +107,7 @@ func assertTwiceTables(t *testing.T, db *sql.DB) {
 		tables = append(tables, name)
 	}
 	_ = rows.Close()
-	if want := []string{"action_failures", "brake_faults", "findings", "hub_levellog", "hub_machines", "hub_origin", "hub_traj_attr", "meta", "recoveries", "recovery_items", "review_runs", "runs", "schedule_slots", "scheduled_seen", "score_config_labels", "score_config_subjects", "score_configs", "scores", "sessions", "setup_switches", "setups", "sync_counter", "sync_tombstones", "tick_state", "trajectories", "trajectory_events", "usage"}; !reflect.DeepEqual(tables, want) {
+	if want := []string{"action_failures", "brake_faults", "findings", "hub_levellog", "hub_machines", "hub_origin", "hub_traj_attr", "meta", "recoveries", "recovery_items", "review_runs", "runs", "schedule_slots", "scheduled_seen", "score_config_labels", "score_config_subjects", "score_configs", "scores", "sessions", "setup_switches", "setups", "source_status", "sync_counter", "sync_tombstones", "tick_state", "trajectories", "trajectory_events", "usage"}; !reflect.DeepEqual(tables, want) {
 		t.Errorf("tables = %v, want %v", tables, want)
 	}
 }
@@ -1669,4 +1669,99 @@ func TestRebuildFindingsKeepsRows(t *testing.T) {
 		t.Errorf("findings after 0028 =\n%q\nwant\n%q", got, want)
 	}
 	assertFindingsIndexAndFK(t, db)
+}
+
+// seed0033 fills a database migrated to 0032 with sessions and their children.
+func seed0033(t *testing.T, db *sql.DB) {
+	t.Helper()
+	seedTrajectory(t, db)
+	mustExec(t, db, `INSERT INTO sessions (id, source, source_id, recorded_at, repo, harness, session_key, transcript_path, branch, trajectory_id, link_basis, started_at, ended_at)
+		VALUES (1, 'claude', 's1', 't', 'o/r', 'claude', 'k1', '/p', 'issue-1-x', 1, 'branch', 't0', 't1')`)
+	mustExec(t, db, `INSERT INTO sessions (id, source, source_id, recorded_at, repo, harness, session_key, transcript_path, unlinked_reason, started_at)
+		VALUES (2, 'claude', 's2', 't', 'o/r', 'claude', 'k2', '/p', 'main_only', 't0')`)
+	mustExec(t, db, `INSERT INTO setups (source, source_id, recorded_at, session_id, model) VALUES ('claude', 'u1', 't', 1, 'm')`)
+	mustExec(t, db, `INSERT INTO usage (source, source_id, recorded_at, session_id, model, input_tokens) VALUES ('claude', 'u1', 't', 2, 'm', 7)`)
+	mustExec(t, db, `INSERT INTO trajectory_events (source, source_id, recorded_at, trajectory_id, session_id, kind, at, ref)
+		VALUES ('claude', 'e1', 't', 1, 1, 'question', 't0', 'r')`)
+	insertFinding(t, db, "f1")
+	mustExec(t, db, `UPDATE findings SET session_id = 1`)
+}
+
+// assertChildren0033 checks that the rows that point at sessions survived the rebuild.
+func assertChildren0033(t *testing.T, db *sql.DB) {
+	t.Helper()
+	if got := queryInt(t, db, `SELECT input_tokens FROM usage WHERE session_id = 2`); got != 7 {
+		t.Errorf("usage of session 2 lost")
+	}
+	for _, q := range []string{
+		`SELECT count(*) FROM setups WHERE session_id = 1`,
+		`SELECT count(*) FROM trajectory_events WHERE session_id = 1`,
+		`SELECT count(*) FROM findings WHERE session_id = 1`,
+	} {
+		if got := queryInt(t, db, q); got != 1 {
+			t.Errorf("%s = %d, want 1", q, got)
+		}
+	}
+	rows, err := db.Query(`PRAGMA foreign_key_check`)
+	if err != nil {
+		t.Fatalf("foreign_key_check: %v", err)
+	}
+	defer func() { _ = rows.Close() }()
+	if rows.Next() {
+		t.Errorf("foreign_key_check reports a violation")
+	}
+}
+
+// assertSchema0033 checks the index and triggers, the new CHECK values and the sync trigger.
+func assertSchema0033(t *testing.T, db *sql.DB, counterBefore int) {
+	t.Helper()
+	for _, name := range []string{"sessions_trajectory", "sessions_sync_ins", "sessions_sync_upd"} {
+		if got := queryInt(t, db, `SELECT count(*) FROM sqlite_master WHERE name = ?`, name); got != 1 {
+			t.Errorf("%s missing after the rebuild", name)
+		}
+	}
+	mustExec(t, db, `INSERT INTO sessions (id, source, source_id, recorded_at, repo, harness, session_key, transcript_path, unlinked_reason, started_at)
+		VALUES (3, 'agentsview', 's3', 't', 'o/r', 'codex', 'k3', '', 'harness_not_linked', 't0')`)
+	if got := queryInt(t, db, `SELECT sync_seq FROM sessions WHERE id = 3`); got != counterBefore+1 {
+		t.Errorf("new session sync_seq = %d, want %d", got, counterBefore+1)
+	}
+	wantFail(t, db, "bogus reason", `INSERT INTO sessions (source, source_id, recorded_at, repo, harness, session_key, transcript_path, unlinked_reason, started_at)
+		VALUES ('x', 'x', 't', 'o/r', 'codex', 'k4', '', 'bogus', 't0')`)
+	wantFail(t, db, "bogus state", `INSERT INTO source_status (repo, source, state, checked_at) VALUES ('o/r', 'agentsview', 'bogus', 't')`)
+}
+
+// TestMigrate0033KeepsSessions proves the sessions rebuild: rows, sync_seq numbers, children,
+// indexes and triggers survive, and 'harness_not_linked' is accepted afterwards.
+func TestMigrate0033KeepsSessions(t *testing.T) {
+	ctx := context.Background()
+	db := bareDB(t)
+	if err := migrate(ctx, db, embeddedUpTo(t, migrationNamesBefore(t, "0033")...)); err != nil {
+		t.Fatalf("migrate to 32: %v", err)
+	}
+	seed0033(t, db)
+	seqBefore := []int{queryInt(t, db, `SELECT sync_seq FROM sessions WHERE id = 1`), queryInt(t, db, `SELECT sync_seq FROM sessions WHERE id = 2`)}
+	counterBefore := queryInt(t, db, `SELECT n FROM sync_counter`)
+
+	if err := migrate(ctx, db, migrationFS); err != nil {
+		t.Fatalf("migrate to 33: %v", err)
+	}
+	if v := userVersion(t, db); v != 33 {
+		t.Fatalf("user_version = %d, want 33", v)
+	}
+	if got := queryInt(t, db, `SELECT count(*) FROM sessions`); got != 2 {
+		t.Fatalf("sessions = %d, want 2", got)
+	}
+	for i, id := range []int{1, 2} {
+		if got := queryInt(t, db, `SELECT sync_seq FROM sessions WHERE id = ?`, id); got != seqBefore[i] {
+			t.Errorf("session %d sync_seq = %d, want %d (not renumbered)", id, got, seqBefore[i])
+		}
+	}
+	if got := queryInt(t, db, `SELECT n FROM sync_counter`); got != counterBefore {
+		t.Errorf("sync_counter = %d, want %d: the rebuild must not bump it", got, counterBefore)
+	}
+	if got := queryInt(t, db, `SELECT count(*) FROM sessions WHERE id = 1 AND trajectory_id = 1 AND link_basis = 'branch' AND branch = 'issue-1-x' AND ended_at = 't1'`); got != 1 {
+		t.Errorf("session 1 columns changed")
+	}
+	assertChildren0033(t, db)
+	assertSchema0033(t, db, counterBefore)
 }

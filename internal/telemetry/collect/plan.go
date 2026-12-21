@@ -14,7 +14,7 @@ import (
 	"strings"
 
 	"github.com/CorneeldH/lighthouse/internal/gitpath"
-	"github.com/CorneeldH/lighthouse/internal/telemetry/transcript"
+	"github.com/CorneeldH/lighthouse/internal/telemetry/reading"
 )
 
 // planFile is where the plan of a trajectory was found: Rel is the repo-relative path that is
@@ -88,7 +88,7 @@ func recordCopyOf(opt Options, t trajectory) (string, bool) {
 // findWrittenPlan returns the last file the transcript wrote under plansDir (paths.plans) that
 // can still be read. The content comes from the record copy of the trajectory, else from the file
 // as written, else from the working tree, else from origin/<default>. A nil result is no written plan.
-func findWrittenPlan(ctx context.Context, opt Options, written []transcript.WrittenFile, t trajectory) (*planFile, error) {
+func findWrittenPlan(ctx context.Context, opt Options, written []reading.WrittenFile, t trajectory) (*planFile, error) {
 	copyText, hasCopy := recordCopyOf(opt, t)
 	roots := repoRoots(ctx, opt)
 	for i := len(written) - 1; i >= 0; i-- {

@@ -537,6 +537,20 @@ func TestHandoffBlockedRestartFromItsOwnWorktree(t *testing.T) {
 	}
 }
 
+// Classification: fails when step 6 stops offering the block as a suggested session with a start
+// button where the harness has that tool, or starts offering it in the pause form, in a controller
+// run or for a handoff the controller already picked up.
+func TestHandoffOffersAStartButton(t *testing.T) {
+	for variant, body := range variants(t, writeHandoff) {
+		t.Run(variant, func(t *testing.T) {
+			step6 := flat(section(t, body, "6. **Print the block**", "7. **Read your own block back**"))
+			wantAll(t, step6, "`suggestSession`", "`prompt` is the block itself", "at most 1500 characters",
+				"The block stays in the chat as well", "Not in the pause form, not in a controller run (if present)")
+			wantOrder(t, step6, "`suggestSession`", "then print the block")
+		})
+	}
+}
+
 // Classification: fails when the rule for where a handoff belongs leaves the skill or moves
 // below the routing table.
 func TestHandoffCarriesTheRule(t *testing.T) {

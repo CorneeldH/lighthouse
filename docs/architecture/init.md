@@ -63,6 +63,10 @@ installed, so a local change is a conflict and never disappears silently. Nothin
 without approval or `--yes`. Init also holds the configuration readers the rest of the binary
 uses (`lighthouse.toml`, `host.toml`).
 
+`--upgrade` rewrites a `[test_gate] command` that is exactly `uv run pytest -q` to
+`python3 .lighthouse/scripts/gate_python.py -- uv run pytest -q` when `gate_python.py` is installed
+(`rewriteGateDefault`, `internal/initcmd/gatecommand.go`); any other command stays literal.
+
 ## Main flows
 
 - **Loading the packs.** The packs are embedded in the binary by the package at the repo root
@@ -105,11 +109,11 @@ uses (`lighthouse.toml`, `host.toml`).
   reads them; a key with a `Hint` names its own cleanup route, and a key without one is removed
   from `lighthouse.toml` by `init --upgrade` (`projectconfig.RemoveKeys`), which reports each key.
   `init` reads with `config.LoadTolerant`, so a repo with a stale key can still be upgraded.
-- **agentsview.** `internal/agentsview` recognises a running agentsview (`GET /api/ping`). The
-  first init offers the integration through `offerAgentsview` (default `http://127.0.0.1:8080`, or
-  `--agentsview-url`) and writes `[agentsview]` plus `[dispatch] transcript_url` into `host.toml`;
-  a no writes `enabled = false` and is never asked again. `init --upgrade` asks nothing and gives
-  at most one note naming the two lines to add by hand.
+- **agentsview.** `internal/agentsview` pings agentsview (`GET /api/ping`) and is the Session API client of `telemetry collect` for Codex and OpenCode (#793, [telemetry-bronnen](../telemetry-bronnen.md)).
+  The first init offers the integration through `offerAgentsview` (default `http://127.0.0.1:8080`,
+  or `--agentsview-url`) and writes `[agentsview]` plus `[dispatch] transcript_url` into `host.toml`;
+  a no writes `enabled = false`, never asked again. `init --upgrade` asks nothing, at most one note
+  naming the two lines to add by hand.
 - **Audit after install.** `internal/agentaudit` inventories the agentic configuration of the
   repo, its user and its plugins and reports overlap; the first init runs it.
 - **Levels.** `internal/initcmd/levels.go` resolves `level` plus the `[components]` overrides into
