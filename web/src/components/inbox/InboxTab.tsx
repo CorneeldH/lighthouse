@@ -1,6 +1,7 @@
 import type { JSX } from 'react'
+import { Stacks } from './Stacks'
 
-// The landing tab. For now only the heading; the stacks and the machine strip come next.
+// The landing tab: what waits on the human, in two stacks. The machine strip comes next.
 export function InboxTab(): JSX.Element {
   return (
     <section aria-labelledby="inbox-heading" className="space-y-6">
@@ -9,6 +10,7 @@ export function InboxTab(): JSX.Element {
           Inbox
         </h2>
       </div>
+      <Stacks />
     </section>
   )
 }

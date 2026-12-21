@@ -21,6 +21,8 @@ export function roleClass(role: Role): string {
 // tile, its count and its tile in Summary take this role; an empty panel stays neutral. The list
 // itself says what is in it (UI-04).
 const PANEL_MEANING: Record<string, Role> = {
+  'needs-action': 'act',
+  'needs-session': 'think',
   questions: 'act',
   returned: 'act',
   running: 'think',

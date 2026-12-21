@@ -17,6 +17,7 @@ import { UsagePanel } from './UsagePanel'
 // UI-16 per panel and tab: the empty case and the error case each name the thing and the next step.
 
 const EMPTY: Record<string, unknown> = {
+  '/api/inbox': { needs_action: [], needs_session: [] },
   '/api/questions': { questions: [] },
   '/api/returned': { returned: [] },
   '/api/cleanup': { cleanup: [] },
@@ -152,6 +153,38 @@ describe('tabs [UI-16]', () => {
     stubEmpty()
     renderApp('')
     expect(await screen.findByRole('region', { name: 'Inbox' })).toBeTruthy()
+  })
+
+  it('Inbox: empty stacks say what and the next step', async () => {
+    stubEmpty()
+    renderApp('')
+    await screen.findByText('Nothing needs your action.')
+    expectEmptyState(region('Needs action'), { what: /Nothing needs your action/, next: /open question .* appears here/ })
+    expectEmptyState(region('Needs session'), { what: /Nothing needs a session/, next: /session with you appears here/ })
+  })
+
+  it('Inbox: an error names the cause and the next step in both stacks', async () => {
+    stubStatus(500)
+    renderApp('')
+    await within(await screen.findByRole('region', { name: 'Needs action' })).findByRole('alert')
+    expectErrorState(region('Needs action'), FORGE)
+    expectErrorState(region('Needs session'), FORGE)
+  })
+
+  it('Inbox: a failed planning read alone is an error, never an empty stack', async () => {
+    // The server fails the whole inbox when only the planning read fails; every other endpoint is empty.
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockImplementation((url: string) =>
+        url === '/api/inbox' ? reply({ detail: 'inbox: planning: rate limited' }, 502) : url in EMPTY ? reply(EMPTY[url]) : new Promise<Response>(() => {}),
+      ),
+    )
+    renderApp('')
+    await within(await screen.findByRole('region', { name: 'Needs session' })).findByRole('alert')
+    for (const name of ['Needs action', 'Needs session']) {
+      expectErrorState(region(name), { what: /Forge unreachable: inbox: planning: rate limited/, next: NEXT_RETRY })
+      expect(region(name).textContent).not.toMatch(/Nothing needs/)
+    }
   })
 
   it('Priorities: empty says which config to set', async () => {

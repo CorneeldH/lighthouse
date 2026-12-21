@@ -1,0 +1,168 @@
+import { QueryClientProvider } from '@tanstack/react-query'
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { newQueryClient, queryKeys } from '@/lib/queries'
+import { expectEmptyState, expectErrorState } from '@/test/emptyError'
+import { Stacks } from './Stacks'
+
+const clients: ReturnType<typeof newQueryClient>[] = []
+
+afterEach(() => {
+  cleanup()
+  clients.splice(0).forEach((c) => c.clear())
+  vi.unstubAllGlobals()
+})
+
+function renderStacks() {
+  const client = newQueryClient()
+  clients.push(client)
+  render(
+    <QueryClientProvider client={client}>
+      <Stacks />
+    </QueryClientProvider>,
+  )
+  return client
+}
+
+const reply = (body: unknown, status = 200) =>
+  Promise.resolve(
+    new Response(JSON.stringify(body), {
+      status,
+      headers: { 'Content-Type': status === 200 ? 'application/json' : 'application/problem+json' },
+    }),
+  )
+
+function stubInbox(body: unknown, status = 200) {
+  const fetch = vi.fn().mockImplementation((url: string) => (url === '/api/inbox' ? reply(body, status) : new Promise<Response>(() => {})))
+  vi.stubGlobal('fetch', fetch)
+  return fetch
+}
+
+const base = {
+  repo: 'o/r',
+  number: 1,
+  title: 't',
+  url: 'https://github.com/o/r/issues/1',
+  question: '',
+  need: '',
+  answer_url: '',
+  returned: '',
+  blocked: false,
+  blocked_by: [],
+  prio_weight: 0,
+}
+
+const region = (name: RegExp) => screen.getByRole('region', { name })
+const ACTION = /^Needs action$/
+const SESSION = /^Needs session$/
+
+async function loaded() {
+  await waitFor(() => expect(screen.queryAllByText('Loading…')).toHaveLength(0))
+}
+
+describe('Stacks', () => {
+  it('a question row shows its need tag, the question text and an answer link to answer_url', async () => {
+    stubInbox({
+      needs_action: [
+        { ...base, number: 7, title: 'Pick a name', need: 'decide', question: 'A or B?\nSay which.', answer_url: 'https://github.com/o/r/issues/7#reply' },
+      ],
+      needs_session: [],
+    })
+    renderStacks()
+    await loaded()
+    const stack = region(ACTION)
+    expect(within(stack).getByText('decide')).toBeTruthy()
+    expect(within(stack).getByText(/A or B\?/).textContent).toBe('A or B?\nSay which.')
+    expect(within(stack).getByRole('link', { name: 'answer' }).getAttribute('href')).toBe('https://github.com/o/r/issues/7#reply')
+    expect(within(stack).getByRole('link', { name: 'o/r#7' })).toBeTruthy()
+    expect(within(stack).getByRole('link', { name: 'Pick a name' })).toBeTruthy()
+  })
+
+  it('a row without a question shows no need tag and no answer link', async () => {
+    stubInbox({ needs_action: [], needs_session: [{ ...base, title: 'Plain' }] })
+    renderStacks()
+    await loaded()
+    const stack = region(SESSION)
+    expect(within(stack).getByRole('link', { name: 'Plain' })).toBeTruthy()
+    expect(within(stack).queryByRole('link', { name: 'answer' })).toBeNull()
+    expect(within(stack).queryByText('decide')).toBeNull()
+  })
+
+  it('a returned row shows the reason as returned: <reason>', async () => {
+    stubInbox({ needs_action: [], needs_session: [{ ...base, returned: 'spec unclear' }] })
+    renderStacks()
+    await loaded()
+    expect(within(region(SESSION)).getByText('returned: spec unclear')).toBeTruthy()
+  })
+
+  it.each([
+    ['a blocker in the same repo', true, [{ repo: 'o/r', issue: 5 }], ['blocked by #5']],
+    ['a blocker in another repo', true, [{ repo: 'x/y', issue: 5 }], ['blocked by x/y#5']],
+    ['two blockers', true, [{ repo: 'o/r', issue: 5 }, { repo: 'x/y', issue: 9 }], ['blocked by #5', 'blocked by x/y#9']],
+    ['a label-only block', true, [], ['blocked']],
+    ['no block', false, [], []],
+  ])('%s gives the blocked tags %j', async (_n, blocked, blocked_by, tags) => {
+    stubInbox({ needs_action: [{ ...base, blocked, blocked_by }], needs_session: [] })
+    renderStacks()
+    await loaded()
+    const stack = region(ACTION)
+    const found = within(stack)
+      .queryAllByText(/^blocked/)
+      .map((e) => e.textContent)
+    expect(found).toEqual(tags)
+    expect(stack.textContent).not.toMatch(/#0/)
+  })
+
+  it('counts the items of each stack in its title', async () => {
+    stubInbox({
+      needs_action: [{ ...base, number: 1 }, { ...base, number: 2 }],
+      needs_session: [{ ...base, number: 3 }],
+    })
+    renderStacks()
+    await loaded()
+    expect(within(region(ACTION)).getByTitle('2 items')).toBeTruthy()
+    expect(within(region(SESSION)).getByTitle('1 item')).toBeTruthy()
+  })
+
+  it('[UI-16] an empty stack says what belongs there and the next step', async () => {
+    stubInbox({ needs_action: [], needs_session: [] })
+    renderStacks()
+    await loaded()
+    expectEmptyState(region(ACTION), { what: /Nothing needs your action/, next: /open question/ })
+    expectEmptyState(region(SESSION), { what: /Nothing needs a session/, next: /session with you appears here/ })
+    expect(within(region(ACTION)).getByTitle('0 items')).toBeTruthy()
+  })
+
+  it('[UI-16] a failed read shows the error in both stacks, never an empty stack', async () => {
+    stubInbox({ detail: 'inbox: planning: boom' }, 502)
+    renderStacks()
+    await waitFor(() => expect(screen.getAllByRole('alert')).toHaveLength(2))
+    for (const name of [ACTION, SESSION]) {
+      expectErrorState(region(name), { what: /Forge unreachable: inbox: planning: boom/, next: /reload/i })
+      expect(region(name).textContent).not.toMatch(/Nothing needs/)
+      expect(within(region(name)).queryByTitle(/items?$/)).toBeNull()
+    }
+  })
+
+  it('[UI-16] a failed refetch hides the earlier list and its count behind the error', async () => {
+    stubInbox({ needs_action: [{ ...base, title: 'Old row' }], needs_session: [] })
+    const client = renderStacks()
+    await screen.findByRole('link', { name: 'Old row' })
+    stubInbox({ detail: 'boom' }, 502)
+    await act(() => client.refetchQueries({ queryKey: queryKeys.inbox }))
+    await waitFor(() => expect(screen.getAllByRole('alert')).toHaveLength(2))
+    expectErrorState(region(ACTION), { what: /Forge unreachable: boom/, next: /reload/i })
+    expect(screen.queryByRole('link', { name: 'Old row' })).toBeNull()
+    expect(within(region(ACTION)).queryByTitle(/items?$/)).toBeNull()
+    expect(region(SESSION).textContent).not.toMatch(/Nothing needs/)
+  })
+
+  it('[UI-15] shows the loading state in both stacks while the read is pending', () => {
+    vi.stubGlobal('fetch', vi.fn().mockImplementation(() => new Promise<Response>(() => {})))
+    renderStacks()
+    for (const name of [ACTION, SESSION]) {
+      expect(within(region(name)).getByText('Loading…')).toBeTruthy()
+      expect(region(name).textContent).not.toMatch(/Nothing needs/)
+    }
+  })
+})
