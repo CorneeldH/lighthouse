@@ -121,8 +121,12 @@ func outcomeOf(q questionInput) runs.Outcome {
 
 // noteQuestion records on the row, before the Question is posted, what an answer to it decides:
 // workflow-push for the Question's SHA, by a human, with the reviewers' advice. With or without
-// --decider: the record is not in the comment, so the Question stays as it was.
+// --decider: the record is not in the comment, so the Question stays as it was. A Question
+// without a full SHA names no object, and records nothing.
 func (p *push) noteQuestion(ctx context.Context, q questionInput) error {
+	if !shaRe.MatchString(q.sha) {
+		return nil
+	}
 	d := decision.Decision{Point: decision.PointWorkflowPush, Object: decision.ObjectSHAOf(q.sha),
 		Decider: decision.KindHuman, Advice: q.advice}
 	if err := runs.SetDecision(ctx, p.deps.DB, p.req.RunID, d.JSON()); err != nil {

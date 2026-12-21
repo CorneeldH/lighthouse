@@ -343,9 +343,10 @@ func TestDecisionPostFailsReleasesReturned(t *testing.T) {
 	}
 }
 
-// The note of a failed Decision names it, when the forge takes it. Fails when decisionPostFailed
-// posts no note.
-func TestDecisionPostFailedPostsNote(t *testing.T) {
+// A failed Decision leaves a pusher 🤖 Returned for the step decision, so tick gives the issue back
+// at once (finishReturn), with the note as the red text; the release reason stays literal. Fails
+// when decisionPostFailed posts no Returned, or another kind, or changes the release reason.
+func TestDecisionPostFailedPostsReturned(t *testing.T) {
 	old := decisionPostWaits
 	decisionPostWaits = []time.Duration{0}
 	t.Cleanup(func() { decisionPostWaits = old })
@@ -356,7 +357,29 @@ func TestDecisionPostFailedPostsNote(t *testing.T) {
 	}
 	r.commitWorkflow("ci.yml", preMergeWF)
 	_ = Run(context.Background(), r.deps, r.req)
-	if got := r.forge.last(t); !strings.Contains(got, protocol.Heading("note_decision_post_failed", "nl")) {
-		t.Errorf("last comment %q, want the note of the failed Decision", got)
+	body := r.forge.last(t)
+	returned(t, body, StepDecision, r.wt)
+	if !strings.Contains(body, protocol.Heading("note_decision_post_failed", "nl")) {
+		t.Errorf("the Returned lacks the note of the failed Decision:\n%s", body)
+	}
+	row := r.row()
+	wantClosed(t, row, runs.Returned)
+	if row.Reason != "decision post failed" {
+		t.Errorf("reason %q, want %q", row.Reason, "decision post failed")
+	}
+}
+
+// A Question without a full SHA names no object: noteQuestion records nothing rather than
+// "sha:". Fails when noteQuestion drops its SHA guard.
+func TestNoteQuestionWithoutSHARecordsNothing(t *testing.T) {
+	r := newRunFix(t, hostconfig.ReviewShadow, nil)
+	p := &push{deps: r.deps, req: r.req}
+	for _, sha := range []string{"", noSHA} {
+		if err := p.noteQuestion(context.Background(), questionInput{sha: sha}); err != nil {
+			t.Fatal(err)
+		}
+		if got := r.row().Decision; got != "" {
+			t.Errorf("sha %q: row decision %q, want none", sha, got)
+		}
 	}
 }

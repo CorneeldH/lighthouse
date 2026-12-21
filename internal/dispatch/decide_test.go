@@ -2154,3 +2154,43 @@ func TestLastProtocolSkipsDecision(t *testing.T) {
 		t.Errorf("lastProtocol = %+v, want the Returned", got)
 	}
 }
+
+// decisionPostFailedInput is run 5's push handoff in comment 63, and push row 6 for it closed as
+// returned with the pusher's reason after a 🤖 Decision it could not post; returnedBody is the
+// pusher's 🤖 Returned for that, "" when that post failed too.
+func decisionPostFailedInput(t *testing.T, returnedBody string) Input {
+	t.Helper()
+	in := loadInput(t, "settle-green-pr-done")
+	item7(&in).PRs = nil
+	in.Repos[0].Stands = nil
+	in.Repos[0].WorkflowPush, in.Repos[0].PushTimeout = true, 30*time.Minute
+	r := row5(&in)
+	r.Open, r.Outcome = false, runs.Handoff
+	item7(&in).Comments = append(item7(&in).Comments,
+		Comment{ID: 63, Author: "lh-bot", CreatedAt: "2026-10-31T11:00:00Z", Rocket: true,
+			Body: "🤖 Handoff\nissue: #7\nworktree: " + pushWorktree + "\nbranch: issue-7-bouw-de-keten\nnext: push-workflows\nwhen: now"})
+	if returnedBody != "" {
+		item7(&in).Comments = append(item7(&in).Comments,
+			Comment{ID: 64, Author: "lh-bot", CreatedAt: "2026-10-31T11:05:00Z", Body: returnedBody})
+	}
+	row := closedPushRow(6, 63, onDay(11, 1), runs.Returned, "")
+	row.Reason = "decision post failed"
+	in.Repos[0].History = append(in.Repos[0].History, row)
+	return in
+}
+
+// After a 🤖 Decision the pusher could not post, its 🤖 Returned gives the issue back on the next
+// tick; without it (that post failed too) the push handoff is not run again and only the idle net
+// gives the issue back. Fails when finishReturn stops taking the pusher's Returned of the step
+// decision, or when a closed push row with this reason makes tick start the pusher again.
+func TestDecisionPostFailedHandsBack(t *testing.T) {
+	body := "🤖 " + protocol.Heading("kind_returned", "nl") + "\nreason: " + protocol.Heading("reason_pusher_red", "nl") +
+		": decision\nworktree: " + pushWorktree + "\nbranch: issue-7-bouw-de-keten\nstep: decision"
+	got := Decide(decisionPostFailedInput(t, body))
+	if a := startsOrReturns(got); len(a) != 1 || a[0].Kind != KindFinishReturn {
+		t.Errorf("actions %q, want one finish_return", summary(got))
+	}
+	if s := summary(Decide(decisionPostFailedInput(t, ""))); !reflect.DeepEqual(s, []string{"idle::"}) {
+		t.Errorf("without the Returned: %q, want only the idle count", s)
+	}
+}

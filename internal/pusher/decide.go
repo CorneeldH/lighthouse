@@ -13,6 +13,9 @@ import (
 	"github.com/CorneeldH/lighthouse/internal/runs"
 )
 
+// StepDecision is the posting of the 🤖 Decision of a machine yes, before the push.
+const StepDecision = "decision"
+
 // ReasonDecisionPostFailed is the release reason of a push row whose 🤖 Decision could not be
 // posted: nothing was pushed.
 const ReasonDecisionPostFailed = "decision post failed"
@@ -163,13 +166,19 @@ func (p *push) postDecision(ctx context.Context, d decision.Decision, reason, fi
 	return p.decisionPostFailed(ctx, err)
 }
 
-// decisionPostFailed closes the row as returned after a 🤖 Decision that could not be posted.
+// decisionPostFailed closes the row as returned after a 🤖 Decision that could not be posted. It
+// first posts, best effort, the pusher's 🤖 Returned for the step decision (note and cause as the
+// red text), so the next tick gives the issue back at once (finishReturn) and not only after the
+// idle limit; that post may fail as the Decision did. The release reason stays
+// ReasonDecisionPostFailed either way.
 func (p *push) decisionPostFailed(ctx context.Context, cause error) error {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), postTimeout)
 	defer cancel()
-	note := protocol.Robot + " " + protocol.Heading("note_decision_post_failed", p.req.Language)
-	_, _ = p.deps.Forge.CreateComment(ctx, p.req.Issue, note) // best effort: the forge just refused
 	err := fmt.Errorf("pusher: post the decision on #%d: %w", p.req.Issue, cause)
+	q := questionInput{red: Red{StepDecision, protocol.Heading("note_decision_post_failed", p.req.Language) + "\n" + err.Error()},
+		hint: hintManual, worktree: p.req.Worktree, branch: p.req.Branch, after: p.after, lane: p.lane}
+	body := fitQuestion(q, p.req.Language, scrubList(p.scrub()), func(string) (string, error) { return "", errors.New("no diff") })
+	_, _ = p.deps.Forge.CreateComment(ctx, p.req.Issue, body) // best effort: the forge just refused
 	return errors.Join(err, runs.Release(ctx, p.deps.DB, p.req.RunID, runs.Returned, ReasonDecisionPostFailed, p.deps.Now()))
 }
 
