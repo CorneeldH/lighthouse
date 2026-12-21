@@ -17,6 +17,7 @@ packages:
   - internal/scheduled/...
   - internal/telemetry
   - internal/telemetry/collect
+  - internal/telemetry/reading
   - internal/telemetry/recovery/...
   - internal/telemetry/transcript
   - internal/triage
@@ -54,6 +55,7 @@ packages:
 | [internal/scheduled/scheduledtest](../../internal/scheduled/scheduledtest) | Package scheduledtest is test support for packages that exercise scheduled runs. |
 | [internal/telemetry](../../internal/telemetry) | Package telemetry holds the data model logic for run and session telemetry. |
 | [internal/telemetry/collect](../../internal/telemetry/collect) | Package collect assigns transcript lines to runs and keeps the per-session sidecar of lighthouse and pack versions that the SessionStart hook writes and the collector reads. |
+| [internal/telemetry/reading](../../internal/telemetry/reading) | Package reading holds the source-neutral shape of one session as collect reads it: entries, messages and the folds over them (usage, set-up, lines, written files, questions). |
 | [internal/telemetry/recovery](../../internal/telemetry/recovery) | Package recovery measures the recovery after merge of the PRs of a repo and records the traits of their trajectories. |
 | [internal/telemetry/recovery/recoverytest](../../internal/telemetry/recovery/recoverytest) | Package recoverytest is test support for packages that exercise the recovery measurement: a narrow fake forge and a rig of a bare origin, a clone and a database. |
 | [internal/telemetry/transcript](../../internal/telemetry/transcript) | Package transcript parses Claude Code session transcripts (JSONL) into de-duplicated per-message token usage. |
@@ -231,16 +233,13 @@ workflow pusher, so no session ever holds merge rights or a token with `workflow
   `internal/triage/judgment_test.go:TestValidateGate0FromGo`.
 - A triage judgment reads only a throwaway export of `origin/<default branch>`,
   `internal/cli/triage_export_test.go:TestExportTree`.
-- Triage rereads an issue before its first write,
-  `internal/cli/triage_test.go:TestTriageRecheckSkips`.
-- The tick rewrites every run view each tick, and `serve` reads only that,
-  `internal/cli/tick_test.go:TestTickRunViewWhenNotDue`.
+- Triage rereads an issue before its first write, `internal/cli/triage_test.go:TestTriageRecheckSkips`.
+- The tick rewrites every run view each tick, and `serve` reads only that, `internal/cli/tick_test.go:TestTickRunViewWhenNotDue`.
 - Waiting time has one cause per moment, and time without a source is `unexplained`, `internal/telemetry/timeline_test.go:TestTimelineGapIsUnexplained`.
 - A trajectory gets `standard` as soon as telemetry creates or links it; the first claim fixes the
   arm for good, and overrides that provisional one only while the trajectory has no run,
   `internal/telemetry/record_test.go:TestEnsureTrajectorySetsStandard`,
-  `internal/runs/runs_test.go:TestTakeAppliesToTelemetryCreatedTrajectory` and
-  `internal/runs/runs_test.go:TestTakeKeepsTrajectoryAssignment`.
+  `internal/runs/runs_test.go:TestTakeAppliesToTelemetryCreatedTrajectory` and `internal/runs/runs_test.go:TestTakeKeepsTrajectoryAssignment`.
 - The reviewer comparison counts each reviewer by its own severity, `internal/review/compare/tally_test.go:TestTally_CounterfactualUsesOwnSeverity`.
 - A forge read (GET) that gets a 502, 503 or 504 is retried once after a backoff, a write never,
   `internal/forge/github_test.go:TestReadRetriesTransient5xxOnce` and

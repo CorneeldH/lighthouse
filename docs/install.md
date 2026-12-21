@@ -1108,6 +1108,13 @@ To give a run on this node a transcript link, set `[dispatch] transcript_url` in
 the node reports it in `GET /api/node/v1/info` and the tick uses it for the runs on that node.
 Without the key a run on the node gets no link.
 
+Telemetry of Codex and OpenCode (#793) is read through that same agentsview, with the
+`[agentsview] url` of `host.toml`. Let agentsview read these sources: `~/.codex`,
+`~/.codex-specreview` (or the directory in `$CODEX_SPECREVIEW_HOME`) and the data directory of
+OpenCode. Without the second the Codex reviews are missing from the telemetry: the report then
+says `agentsview leest geen Codex` (`no_codex_source`). The sessions of Claude Code do not depend
+on agentsview. Besluit en limieten: [telemetry-bronnen.md](telemetry-bronnen.md).
+
 Without `[node]` the routes under `/api/node/v1/` answer 404. A profile the tick uses but the node does
 not list gets 400 on transcript, stop and kill. `lighthouse ask` must be on the `PATH` of the agent
 (the claude the node's forge starts), not only of the service. The `mcp_config` of a profile with `node`

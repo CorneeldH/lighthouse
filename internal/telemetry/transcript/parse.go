@@ -1,5 +1,9 @@
 // Package transcript parses Claude Code session transcripts (JSONL) into
 // de-duplicated per-message token usage. It is pure: no files, no database.
+//
+// The parser is frozen (#793): no new harness and no new fields. Codex and OpenCode are read
+// through agentsview, not here. Bugs in the Claude Code format stay fixed. The decision is in
+// docs/telemetry-bronnen.md.
 package transcript
 
 import (
