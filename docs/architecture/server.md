@@ -99,6 +99,17 @@ own; it shows what the tick, triage and the board decide. The periodic report of
   repositories as `/api/runs`), and `POST /api/brake/seen` marks a brake fault (a brake closed by a
   missing measurement, `internal/brakefaults`) as seen (`GET /api/brake/faults` reads the ones past
   `dispatch.fault_alert_after`, read once at startup).
+  Settings (`internal/settingspr`, `settings.go`): `GET /api/settings` (`get-settings`) reads three
+  layers (`lighthouse.toml`, stand, `host.toml`) without fetching; `POST /api/settings`
+  (`post-settings`) sets one value, `POST /api/settings/pr` (`post-settings-pr`) opens the PR and
+  `POST /api/settings/discard` (`post-settings-discard`) drops the round. A repo value never lands
+  on `main`: it becomes a commit on the branch `settings/serve-<UTC>-<hex>` in the worktree
+  `settings-serve`, stacked on one PR (`chore(settings): …`, body `No issue: …`), and a pack proof
+  (`init --upgrade` in-process) must say `No changes.` first. The three POSTs are `jsonSameOrigin`.
+  Errors: 404 unknown repo; 409 no checkout, failed proof, busy lock, other round, unpushed commits,
+  ff or merge conflict; 422 invalid value, unknown key or own table; 502 forge or push. The CLI is
+  `lighthouse config --all --json`, `config set`, `config pr` and `config discard`. The same
+  `[controller]` check now also runs on load and reports a load error to the UI.
 - **Design system.** One source of values, one rulebook. The tokens live in
   [`web/src/styles/tokens.css`](../../web/src/styles/tokens.css) (surfaces, state roles `act`,
   `think`, `done`, `wait`, `error` and the data colours, each a `light-dark()` pair, except the neutral
@@ -279,6 +290,9 @@ own; it shows what the tick, triage and the board decide. The periodic report of
 - The CLI as a subprocess of `serve`, or `serve` as the base the CLI calls: a process per request that shares no cache, and a CLI that needs a running server (N6).
 - A built frontend in git, or a `go build` that needs Node: hashed bundles in every diff and a second drift check, and a fresh worktree must build without `npm` (N7).
 - The rank of a milestone in SQLite or in `lighthouse.toml`: the first exists on one machine and the dispatcher on another does not see it, the second turns a click into a commit and a PR (N8).
+- Settings written straight to `lighthouse.toml` on `main`, or by the browser through the forge API: a click would bypass review and the pack proof; the PR keeps every change reviewable and revertible (N3).
+- A second worktree or branch per setting: the changes stack on one branch and one PR so a round stays one review; `Discard` drops the whole round (N3).
+- Reusing `internal/settings` for this: that package stays as it is; `internal/settingspr` carries validation, branch, lock and PR.
 - Rebuilding after a rank write: a build reads every repo, on GitLab one call per open issue, so a click waits seconds, and a failed build would turn the whole tab into an error (N9).
 - A status model that the page alone splits into more statuses than Go and the CLI know: board, CLI and bar must say the same, so there is one rule and one case file (N10).
 - Your own layout or React Flow for the dependency graph: the first leaves crossings to us, the second is heavy with its own look; `@dagrejs/dagre` only orders the columns and our SVG draws (N11).
