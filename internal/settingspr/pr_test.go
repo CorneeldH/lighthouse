@@ -277,3 +277,31 @@ func TestSetWithOpenPRMergesShiftedBaseBeforePush(t *testing.T) {
 	}
 	f.mustBeClean(f.wt())
 }
+
+// Red when the rebuild of an unpushed round on a moved base silently drops a commit without a
+// Lighthouse-Setting trailer instead of refusing (409) with that commit, or moves the branch.
+func TestCreatePRRebuildRefusesCommitWithoutTrailer(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	firstRound(t, f)
+	if err := os.WriteFile(filepath.Join(f.wt(), "by-hand.txt"), []byte("x\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	f.git(f.wt(), "add", "by-hand.txt")
+	f.git(f.wt(), "commit", "-q", "-m", "by hand")
+	byHand := f.git(f.wt(), "rev-parse", "--short", "HEAD")
+	before := f.sha("refs/heads/" + roundA)
+	shiftBase(t, f, nil)
+
+	_, err := f.createPR()
+	if code(err) != 409 || !strings.Contains(err.Error(), byHand+" by hand") {
+		t.Fatalf("err = %v, want 409 naming %s", err, byHand)
+	}
+	if f.sha("refs/heads/"+roundA) != before {
+		t.Error("the round moved")
+	}
+	if f.originHas(roundA) {
+		t.Error("the round was pushed")
+	}
+	f.mustBeClean(f.wt())
+}

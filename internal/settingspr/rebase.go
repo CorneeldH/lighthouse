@@ -103,8 +103,17 @@ func (r *round) mergeBase(d Deps) error {
 }
 
 // rebuild puts the round on origin/<default> and replays every change of its commits. A change
-// the new base already has gives no commit.
+// the new base already has gives no commit. A commit without a Lighthouse-Setting trailer cannot
+// be replayed: rebuild refuses (409) with it rather than drop it.
 func (r *round) rebuild(d Deps) error {
+	bare, err := r.work.do("log", "--format=%h %s", "--invert-grep", "--grep=^Lighthouse-Setting: ",
+		"origin/"+r.loc.defaultBranch+"..HEAD")
+	if err != nil {
+		return err
+	}
+	if bare != "" {
+		return errorf(http.StatusConflict, "origin/%s moved and the settings round %s has commits without a Lighthouse-Setting trailer, which a rebuild on the new base would drop; discard the round or move them yourself:\n%s", r.loc.defaultBranch, r.branch, bare)
+	}
 	changes, err := r.changes()
 	if err != nil {
 		return err
