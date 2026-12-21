@@ -1564,6 +1564,9 @@ func TestMigrationMarksExistingRows(t *testing.T) {
 	if _, err := db.Exec(ins, 6, 8, "start:8"); err != nil {
 		t.Fatalf("insert at v33: %v", err)
 	}
+	if err := migrate(ctx, db, migrationFS); err != nil {
+		t.Fatalf("migrate to the full set: %v", err)
+	}
 	for id, want := range map[int]string{5: "-", 6: ""} {
 		var got string
 		if err := db.QueryRow(`SELECT decision FROM runs WHERE id = ?`, id).Scan(&got); err != nil || got != want {

@@ -425,7 +425,7 @@ func TestDecisionShadowRegistered(t *testing.T) {
 	if err := RecordScore(ctx, db, s); err != nil {
 		t.Fatalf("RecordScore yes: %v", err)
 	}
-	s.Origin.SourceID, s.Label = "shadow-2", "maybe"
+	s.SourceID, s.Label = "shadow-2", "maybe"
 	if err := RecordScore(ctx, db, s); err == nil {
 		t.Error("RecordScore with label maybe = nil, want an error")
 	}
