@@ -24,7 +24,8 @@ function Tag({ meaning, children }: { meaning: Role; children: string }): JSX.El
 function Row({ item }: { item: InboxItem }): JSX.Element {
   const blocked = blockedTags(item)
   return (
-    <li className="space-y-1">
+    // wrap-anywhere: an unbroken title wraps instead of widening the stack past a narrow screen (UI-28).
+    <li className="space-y-1 wrap-anywhere">
       <p>
         <IssueLink repo={item.repo} issue={item.number} />{' '}
         <IssueLink repo={item.repo} issue={item.number}>
