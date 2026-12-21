@@ -55,3 +55,21 @@ func TestSourceStatusUnknownState(t *testing.T) {
 		t.Errorf("rows = %d, want 0", n)
 	}
 }
+
+func TestSourceReason(t *testing.T) {
+	cases := map[string]string{
+		"ok":              "",
+		"not_configured":  "agentsview niet ingesteld",
+		"disabled":        "agentsview staat uit",
+		"unreachable":     "agentsview niet bereikbaar",
+		"auth_required":   "agentsview vraagt authenticatie",
+		"no_codex_source": "agentsview leest geen Codex",
+		"unknown":         "onbekend",
+		"":                "onbekend",
+	}
+	for state, want := range cases {
+		if got := SourceReason(state); got != want {
+			t.Errorf("SourceReason(%q) = %q, want %q", state, got, want)
+		}
+	}
+}

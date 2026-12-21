@@ -55,3 +55,24 @@ func ReadSourceStatus(ctx context.Context, db *sql.DB, repo, source string) (Sou
 	}
 	return s, true, nil
 }
+
+// sourceReasons are the reasons a report shows for a state other than ok (#793).
+var sourceReasons = map[string]string{
+	"not_configured":  "agentsview niet ingesteld",
+	"disabled":        "agentsview staat uit",
+	"unreachable":     "agentsview niet bereikbaar",
+	"auth_required":   "agentsview vraagt authenticatie",
+	"no_codex_source": "agentsview leest geen Codex",
+}
+
+// SourceReason is the reason text of a source state: "" for ok, "onbekend" for a state without
+// its own reason.
+func SourceReason(state string) string {
+	if state == "ok" {
+		return ""
+	}
+	if r, ok := sourceReasons[state]; ok {
+		return r
+	}
+	return "onbekend"
+}

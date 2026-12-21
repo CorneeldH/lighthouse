@@ -86,6 +86,9 @@ func newTelemetryCollectCommand(env collectEnv) *cobra.Command {
 			"write the setup and the token usage of each, in one transaction per transcript. The\n" +
 			"subagent transcripts of a session belong to its main transcript. A transcript that is\n" +
 			"left alone gets one line: skip <path>: <reason>.\n\n" +
+			"With [agentsview] in host.toml the Codex and OpenCode sessions of the repo are read from\n" +
+			"agentsview too, without a trajectory; a child session counts in its root. The pass ends with\n" +
+			"one line agentsview: <state> and stores that state; agentsview is never a reason to fail.\n\n" +
 			"--since-last leaves a transcript that did not change since the last pass. --dry-run opens\n" +
 			"the database read-only without migrating it, writes nothing (no sidecar either) and\n" +
 			"prints what it would do; a database that does not exist is reported.\n\n" +
@@ -167,6 +170,7 @@ func runCollect(ctx context.Context, env collectEnv, opts collectOpts) (collectS
 		out, err := collectOne(ctx, env, st, f, procOpt)
 		sum.record(f, out, err, opts.DryRun)
 	}
+	collectAgentsview(ctx, env, st, repo, roots, procOpt, &sum)
 	if !opts.DryRun {
 		if err := repriceUsage(ctx, st, &sum); err != nil {
 			return sum, err
