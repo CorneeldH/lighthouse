@@ -1,0 +1,4 @@
+{"sessions":[
+{"id":"codex:0197aaaa-0000-7000-8000-000000000001","agent":"codex","source_session_id":"0197aaaa-0000-7000-8000-000000000001","source_version":"0.50.0","project":"example","machine":"host","cwd":"/work/example","git_branch":"issue-1-example","started_at":"2026-12-01T10:00:00Z","ended_at":"2026-12-01T10:30:00Z","message_count":12,"user_message_count":3,"is_automated":false,"session_kind":"interactive","parent_session_id":"","relationship_type":"","first_message":"anonymised","transcript_fidelity":"full","unknown_future_field":{"a":1}},
+{"id":"claude:11111111-2222-4333-8444-555555555555","agent":"claude","source_session_id":"11111111-2222-4333-8444-555555555555","source_version":"2.1.332","project":"example","started_at":"2026-12-01T11:00:00Z","ended_at":null,"message_count":4}
+],"total":3,"next_cursor":"opaque-cursor-1"}
