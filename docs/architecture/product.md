@@ -94,8 +94,7 @@ direction IDs a spec or plan cites, and the CLA gate on contributions.
 - **CLI first (tenet H).** Every API operation of `serve` has a CLI command that calls the same Go
   function and prints the same JSON, read fresh with no running `serve`: `questions`, `returned`
   ([server.md](server.md)), `telemetry components|coverage|timeline|trajectories [id]`, `level` and `steer` (`internal/cli/steer.go`, the report behind the *Steer* tab).
-  `telemetry collect` reads Claude Code through the frozen transcript parser and Codex and OpenCode through agentsview (`internal/cli/telemetry_collect_agentsview.go`, #793; [telemetry-bronnen](../telemetry-bronnen.md)).
-  Exceptions: `get-health` and `get-latest-comment`; `internal/cli/api_parity_test.go` holds it.
+  `telemetry collect` reads Codex and OpenCode through agentsview ([telemetry-bronnen](../telemetry-bronnen.md)). Exceptions: `get-health` and `get-latest-comment`; `internal/cli/api_parity_test.go` holds it.
 - **Version and self-update.** `internal/version` reports the version stamped at build time;
   `internal/selfupdate` replaces the running binary with the newest release of its channel after
   verifying the checksum, and never downgrades. `self-update --channel release|dev` stores the
