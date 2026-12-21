@@ -365,6 +365,28 @@ export interface HubLevelReport {
   machines: MachineSeen[] | null;
 }
 
+export interface InboxItem {
+  answer_url: string;
+  blocked: boolean;
+  /** @nullable */
+  blocked_by: Blocker[] | null;
+  need: string;
+  number: number;
+  prio_weight: number;
+  question: string;
+  repo: string;
+  returned: string;
+  title: string;
+  url: string;
+}
+
+export interface InboxBody {
+  /** @nullable */
+  needs_action: InboxItem[] | null;
+  /** @nullable */
+  needs_session: InboxItem[] | null;
+}
+
 export interface MilestoneRef {
   number: number;
   state: string;
@@ -1127,6 +1149,56 @@ export const getHubLevel = async (params: GetHubLevelParams, options?: RequestIn
 
   const data: getHubLevelResponse['data'] = body ? JSON.parse(body) : {}
   return { data, status: res.status, headers: res.headers } as getHubLevelResponse
+}
+
+
+
+export type getInboxResponse200 = {
+  data: InboxBody
+  status: 200
+}
+
+export type getInboxResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type getInboxResponseSuccess = (getInboxResponse200) & {
+  headers: Headers;
+};
+export type getInboxResponseError = (getInboxResponseDefault) & {
+  headers: Headers;
+};
+
+export type getInboxResponse = (getInboxResponseSuccess | getInboxResponseError)
+
+export const getGetInboxUrl = () => {
+
+
+
+
+  return `/api/inbox`
+}
+
+/**
+ * @summary Get API inbox
+ */
+export const getInbox = async ( options?: RequestInit): Promise<getInboxResponse> => {
+
+  const res = await fetch(getGetInboxUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: getInboxResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as getInboxResponse
 }
 
 

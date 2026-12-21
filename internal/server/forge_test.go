@@ -16,6 +16,7 @@ import (
 	"github.com/CorneeldH/lighthouse/internal/dispatch"
 	"github.com/CorneeldH/lighthouse/internal/forge"
 	"github.com/CorneeldH/lighthouse/internal/hubsync"
+	"github.com/CorneeldH/lighthouse/internal/inbox"
 	"github.com/CorneeldH/lighthouse/internal/overview"
 	"github.com/CorneeldH/lighthouse/internal/priorities"
 	"github.com/CorneeldH/lighthouse/internal/protocol"
@@ -44,6 +45,8 @@ func testDeps(src forge.Forge, board *fakeBoard) Deps {
 		Overview:  func(ctx context.Context) (overview.Overview, error) { return overview.BuildAll(ctx, repos) },
 		Leftovers: noLeftovers,
 		Runs:      noRuns,
+		// Set so the OpenAPI snapshot includes the inbox endpoint.
+		Inbox: func(context.Context) (inbox.InboxBody, error) { return inbox.InboxBody{}, nil },
 		// Set so the OpenAPI snapshot includes the milestone-rank endpoint.
 		PriorityForges:  map[string]forge.Forge{},
 		PatchPriorities: func(func([]priorities.Repo) []priorities.Repo) bool { return true },
