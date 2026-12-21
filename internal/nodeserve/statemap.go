@@ -14,6 +14,7 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 
 	"github.com/CorneeldH/lighthouse/internal/dispatch"
+	"github.com/CorneeldH/lighthouse/internal/hostconfig"
 	"github.com/CorneeldH/lighthouse/internal/nodeapi"
 	"github.com/CorneeldH/lighthouse/internal/workplace"
 )
@@ -70,13 +71,16 @@ func (h *handler) launch(_ context.Context, in *launchInput) (*launchOutput, err
 	if r.Instructions == "" {
 		return nil, badRequest("launch of %s carries no run instructions", in.ID)
 	}
+	if err := h.checkPermissionMode(r); err != nil {
+		return nil, err
+	}
 	state := h.d.StateDir
 	if !filepath.IsAbs(state) {
 		return nil, internal("node state dir %q is not absolute", state)
 	}
 	spec := workplace.LaunchSpec{
 		Repo: r.Repo, Issue: r.Issue, SessionID: r.SessionID, Mode: r.Mode,
-		Profile: r.Profile, Prompt: r.Prompt, Native: r.Native, MCPConfig: r.MCPConfig, Tools: r.Tools, Deny: r.Deny,
+		Profile: r.Profile, Prompt: r.Prompt, Native: r.Native, MCPConfig: r.MCPConfig, Tools: r.Tools, Deny: r.Deny, PermissionMode: r.PermissionMode,
 		InstructionsFile: dispatch.InstructionsPath(state, r.SessionID),
 	}
 	// NewCarrier checks the session (a UUID, so a safe path element), mode, paths and prompt.
@@ -91,6 +95,14 @@ func (h *handler) launch(_ context.Context, in *launchInput) (*launchOutput, err
 		return nil, internal("carrier of %s: %v", in.ID, err)
 	}
 	return &launchOutput{Body: c}, nil
+}
+
+// checkPermissionMode refuses a bypassPermissions launch the node's own profile does not allow.
+func (h *handler) checkPermissionMode(r nodeapi.LaunchRequest) error {
+	if r.PermissionMode == hostconfig.PermissionBypass && h.d.PermissionModes[r.Profile] != hostconfig.PermissionBypass {
+		return badRequest("profile %q on this node does not allow bypassPermissions", r.Profile)
+	}
+	return nil
 }
 
 // deleteCarrier removes the carrier of the workspace; a missing one is no error.

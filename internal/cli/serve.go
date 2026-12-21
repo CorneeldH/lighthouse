@@ -206,15 +206,18 @@ func nodeRoutes(hostToml string, cfg hostconfig.Dispatch, getenv func(string) st
 		return nil, err
 	}
 	profiles := make(map[string]bool, len(cfg.Profiles))
-	for name := range cfg.Profiles {
+	modes := make(map[string]string, len(cfg.Profiles))
+	for name, p := range cfg.Profiles {
 		profiles[name] = true
+		modes[name] = p.PermissionMode
 	}
 	return nodeserve.New(nodeserve.Deps{
-		StateDir:      stateDir,
-		TokenFile:     n.TokenFile,
-		Forge:         cfg.Forge,
-		Profiles:      profiles,
-		TranscriptURL: cfg.TranscriptURL,
+		StateDir:        stateDir,
+		TokenFile:       n.TokenFile,
+		Forge:           cfg.Forge,
+		Profiles:        profiles,
+		PermissionModes: modes,
+		TranscriptURL:   cfg.TranscriptURL,
 	}), nil
 }
 

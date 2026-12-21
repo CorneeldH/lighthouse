@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/CorneeldH/lighthouse/internal/hostconfig"
 	"github.com/CorneeldH/lighthouse/internal/nodeapi"
 	"github.com/CorneeldH/lighthouse/internal/workplace"
 )
@@ -329,4 +330,53 @@ func TestPostFailedRoute(t *testing.T) {
 			}
 		}
 	})
+}
+
+// checkStateDirEmpty fails when the state dir exists: a refused launch writes nothing.
+func checkStateDirEmpty(t *testing.T, state string) {
+	t.Helper()
+	if _, err := os.Stat(state); !os.IsNotExist(err) {
+		t.Errorf("state dir exists after a refused launch: %v", err)
+	}
+}
+
+func TestLaunchPermissionMode(t *testing.T) {
+	const bypass = hostconfig.PermissionBypass
+	const profile = "default"
+	cases := []struct {
+		name  string
+		modes map[string]string // the node's PermissionModes
+		mode  string            // the mode in the request
+		code  int
+	}{
+		{"bypass on a node that allows it", map[string]string{profile: bypass}, bypass, http.StatusOK},
+		{"bypass on a node that does not", map[string]string{}, bypass, http.StatusBadRequest},
+		{"bypass on a node whose profile is auto", map[string]string{profile: ""}, bypass, http.StatusBadRequest},
+		{"no mode on a node without bypass", map[string]string{}, "", http.StatusOK},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newFixture(t, map[string]string{}, nodeToken)
+			f.h.d.PermissionModes = tc.modes
+			req := launchRequest("start")
+			req.Profile = profile
+			req.PermissionMode = tc.mode
+			rec := send(f.h, http.MethodPut, launchPath(launchID), req)
+			if rec.Code != tc.code {
+				t.Fatalf("status = %d, want %d: %s", rec.Code, tc.code, rec.Body.String())
+			}
+			if tc.code != http.StatusOK {
+				checkStateDirEmpty(t, f.h.d.StateDir)
+				return
+			}
+			c := decodeCarrier(t, rec)
+			want := tc.mode
+			if want == "" {
+				want = "auto"
+			}
+			if got, ok := argAfter(c.Args, "--permission-mode"); !ok || got != want {
+				t.Errorf("--permission-mode = %q, %v; want %q", got, ok, want)
+			}
+		})
+	}
 }
