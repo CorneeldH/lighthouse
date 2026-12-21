@@ -545,8 +545,25 @@ func TestHandoffOffersAStartButton(t *testing.T) {
 		t.Run(variant, func(t *testing.T) {
 			step6 := flat(section(t, body, "6. **Print the block**", "7. **Read your own block back**"))
 			wantAll(t, step6, "`suggestSession`", "`prompt` is the block itself", "at most 1500 characters",
-				"The block stays in the chat as well", "Not in the pause form, not in a controller run (if present)")
-			wantOrder(t, step6, "`suggestSession`", "then print the block")
+				"No start button in the pause form, in a controller run (if present)")
+		})
+	}
+}
+
+// Classification: fails when step 6 prints the full block again next to the start button (the
+// user sees the handoff twice), or stops printing it in full when the harness has no such tool.
+func TestHandoffPrintsTheBlockOnlyWithoutAStartButton(t *testing.T) {
+	for variant, body := range variants(t, writeHandoff) {
+		t.Run(variant, func(t *testing.T) {
+			step6 := flat(section(t, body, "6. **Print the block**", "7. **Read your own block back**"))
+			wantAll(t, step6, "Then do not print the block in full",
+				"one reference line per block", "the user can ask for the block as text",
+				"Without such a tool, print the block in full")
+			wantOrder(t, step6, "`suggestSession`", "Then do not print the block in full",
+				"Without such a tool, print the block in full")
+
+			out := flat(section(t, body, "## Output format", "## Rules"))
+			wantAll(t, out, "the reference line takes the place of the block and of this line")
 		})
 	}
 }
