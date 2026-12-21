@@ -1373,7 +1373,7 @@ func TestNodeRoutesPermissionModes(t *testing.T) {
 		}
 	}
 	hostToml := filepath.Join(dir, "host.toml")
-	if err := os.WriteFile(hostToml, []byte("[node]\ntoken_file = \""+nodeToken+"\"\n"), 0o600); err != nil {
+	if err := os.WriteFile(hostToml, []byte(fmt.Sprintf("[node]\ntoken_file = %q\n", nodeToken)), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	cfg := hostconfig.Dispatch{
