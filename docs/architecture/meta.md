@@ -71,7 +71,7 @@ paths:
 
 **Depends on:** [core](core.md), [dispatcher](dispatcher.md), [init](init.md)
 
-**Used by:** [dispatcher](dispatcher.md), [init](init.md), [product](product.md)
+**Used by:** [dispatcher](dispatcher.md), [init](init.md), [product](product.md), [server](server.md)
 <!-- lighthouse:end architecture -->
 
 ## What it does

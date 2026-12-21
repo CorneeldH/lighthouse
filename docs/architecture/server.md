@@ -39,7 +39,7 @@ paths:
 | [internal/web](../../internal/web) | Package web embeds the built single-page app, or a placeholder when it is not built. |
 | [web/](../../web) | The single-page app (React, Vite) that the binary embeds once it is built. |
 
-**Depends on:** [core](core.md), [dispatcher](dispatcher.md), [init](init.md), [product](product.md), [usage](usage.md)
+**Depends on:** [core](core.md), [dispatcher](dispatcher.md), [init](init.md), [meta](meta.md), [product](product.md), [usage](usage.md)
 
 **Used by:** [core](core.md), [dispatcher](dispatcher.md), [product](product.md)
 <!-- lighthouse:end architecture -->

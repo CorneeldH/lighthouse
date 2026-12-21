@@ -64,6 +64,7 @@ graph LR
   server --> core
   server --> dispatcher
   server --> init
+  server --> meta
   server --> product
   server --> usage
   usage --> core
