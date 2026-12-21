@@ -33,6 +33,8 @@ type Env struct {
 	// Workplace is the workplace of a repo on a node ("" is self) for a profile.
 	Workplace func(repo, node, profile string) workplace.Workplace
 	MCPConfig func(profile string) string // the mcp_config of a profile; "" is none
+	// PermissionMode is the permission_mode of a profile; "" is auto. nil is auto too.
+	PermissionMode func(profile string) string
 	// ScheduledJob is the job of schedule in repo with the scheduled.Env it runs in (Dir
 	// empty); a scheduled start needs it. Its Run runs git in the workplace.
 	ScheduledJob func(repo, schedule string) (scheduled.Job, scheduled.Env, error)
@@ -849,8 +851,13 @@ func (ap applier) launchStart(ctx context.Context, a Action, res *Result, p star
 		Repo: a.Repo, Issue: a.Issue, SessionID: session, Mode: a.Mode, Profile: a.Profile,
 		Prompt: prompt, Native: a.Native, InstructionsFile: file, MCPConfig: env.MCPConfig(a.Profile),
 	}
+	if env.PermissionMode != nil {
+		spec.PermissionMode = env.PermissionMode(a.Profile)
+	}
 	if p.investigate {
 		spec.Tools, spec.Deny, spec.AcceptOwnWork = investigateTools, investigateDeny, true
+		// --disallowedTools under bypassPermissions is not proven: the deny list keeps auto.
+		spec.PermissionMode = ""
 		ap.measureInvestigation(ctx, a, p.w, p.ws, run.ID)
 	}
 	outcome, reason, err := workplace.Launch(ctx, env.DB, p.w, run.ID, a.Branch, spec, now)

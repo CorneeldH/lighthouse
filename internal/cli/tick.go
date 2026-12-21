@@ -679,18 +679,19 @@ func applyActions(ctx context.Context, env tickEnv, db *sql.DB, cfg hostconfig.D
 	// repo: the callers write their apply lines from it, and tick decides which fingerprints
 	// it saves.
 	res, _ := dispatch.Apply(ctx, dispatch.Env{
-		DB:           db,
-		Forge:        func(slug string) forge.Forge { return forges[slug] },
-		Workplace:    func(slug, node, profile string) workplace.Workplace { return places(repos[slug], node, profile) },
-		Run:          env.runner(),
-		MCPConfig:    func(profile string) string { return cfg.Profiles[profile].MCPConfig },
-		ScheduledJob: scheduledJob(env, db, cfg, forges, repos),
-		Remote:       scheduledRemote(env, dir, repos),
-		RoundLimit:   func(slug string) string { return repos[slug].Controller.AtRoundLimit },
-		Labels:       func(slug string) repoconfig.Labels { return repos[slug].Labels },
-		Experiments:  declaredExperiments(repos),
-		StateDir:     dir,
-		MarkerDir:    markerDirs[0],
+		DB:             db,
+		Forge:          func(slug string) forge.Forge { return forges[slug] },
+		Workplace:      func(slug, node, profile string) workplace.Workplace { return places(repos[slug], node, profile) },
+		Run:            env.runner(),
+		MCPConfig:      func(profile string) string { return cfg.Profiles[profile].MCPConfig },
+		PermissionMode: permissionModeOf(cfg),
+		ScheduledJob:   scheduledJob(env, db, cfg, forges, repos),
+		Remote:         scheduledRemote(env, dir, repos),
+		RoundLimit:     func(slug string) string { return repos[slug].Controller.AtRoundLimit },
+		Labels:         func(slug string) repoconfig.Labels { return repos[slug].Labels },
+		Experiments:    declaredExperiments(repos),
+		StateDir:       dir,
+		MarkerDir:      markerDirs[0],
 		RemoveMarker: func(session, key string) error {
 			return env.removeMarker(ctx, cfg, markerDirs, markerNode[session], session, key)
 		},
@@ -1163,4 +1164,9 @@ func cloneProblem(ctx context.Context, env tickEnv, cfg hostconfig.Dispatch, rep
 		return "could not check the kenn-forge clone: " + oneLine(err)
 	}
 	return msg
+}
+
+// permissionModeOf is the permission_mode of a profile of cfg; an unknown profile is "" (auto).
+func permissionModeOf(cfg hostconfig.Dispatch) func(profile string) string {
+	return func(profile string) string { return cfg.Profiles[profile].PermissionMode }
 }
