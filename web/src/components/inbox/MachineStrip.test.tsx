@@ -183,6 +183,30 @@ describe('MachineStrip', () => {
     expect(within(controlled).getByRole('region', { name: region })).toBeTruthy()
   })
 
+  it('an open block keeps its state when the strip renders again', async () => {
+    let faults = [recoveredFault]
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockImplementation((url: string) => {
+        if (url === '/api/brake/faults') return reply({ faults })
+        if (url === '/api/brake/seen') return reply({ detail: 'still open' }, 422)
+        return never()
+      }),
+    )
+    const client = renderStrip()
+    await waitFor(() => expect(count('Brake faults').textContent).toBe('1'))
+    fireEvent.click(button('Brake faults'))
+    const region = screen.getByRole('region', { name: 'Brake faults' })
+    fireEvent.click(within(region).getByRole('button', { name: 'Mark seen' }))
+    expect((await within(region).findByRole('alert')).textContent).toBe('Mark seen failed: still open — try again')
+    // A new answer renders the strip again; the open panel must not remount and lose its alert.
+    faults = [recoveredFault, { ...recoveredFault, id: 9 }]
+    await act(() => client.refetchQueries({ queryKey: queryKeys.brakeFaults }))
+    await waitFor(() => expect(count('Brake faults').textContent).toBe('2'))
+    expect(screen.getByRole('region', { name: 'Brake faults' })).toBe(region)
+    expect(within(region).getByRole('alert').textContent).toBe('Mark seen failed: still open — try again')
+  })
+
   it('opening another block closes the first', async () => {
     stubAll()
     renderStrip()

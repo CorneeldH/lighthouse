@@ -1,5 +1,7 @@
 import { ChevronDown } from 'lucide-react'
-import { useState, type JSX } from 'react'
+import { useState, type ComponentType, type JSX } from 'react'
+import type { Leftover } from '@/api/lighthouse'
+import type { BrakeFault, RunsData, ScheduledFailure } from '@/lib/api'
 import { splitDeferred } from '@/lib/deferred'
 import { formatAgo } from '@/lib/format'
 import { useNow } from '@/lib/now'
@@ -10,16 +12,74 @@ import { panelRole, roleClass, type Role } from '../role'
 import { NightBlock, ParkedBlock, QueueBlock, RunningBlock } from '../RunBlocks'
 import { ScheduledFailures } from '../ScheduledFailures'
 
+interface Query<T> {
+  data: T | undefined
+  error: unknown
+}
+
+interface Queries {
+  faults: Query<BrakeFault[]>
+  runs: Query<RunsData>
+  cleanup: Query<Leftover[]>
+  failures: Query<ScheduledFailure[]>
+}
+
+interface Tally {
+  // undefined while loading or failed: never shown as 0.
+  count: number | undefined
+  role: Role
+}
+
+// A counter over one query. A failed query is a dash in the error role, also when an older answer
+// is still in the cache; a loading one a neutral dash. A known count takes its role from `role`,
+// or else from panelRole by id and count.
+function counter<T>(id: string, pick: (q: Queries) => Query<T>, count: (d: T) => number, role?: (d: T) => Role) {
+  return (q: Queries): Tally => {
+    const { data, error } = pick(q)
+    if (error) return { count: undefined, role: 'error' }
+    if (data === undefined) return { count: undefined, role: 'neutral' }
+    const n = count(data)
+    return { count: n, role: role ? role(data) : panelRole(id, n) }
+  }
+}
+
+// The open block mounts once: a component defined at module level keeps its identity between
+// renders of the strip, so a mark-seen alert or focus inside it survives a new count.
+function BrakeFaultsBlock(): JSX.Element | null {
+  return <BrakeFaults alwaysShow />
+}
+
+function ScheduledFailuresBlock(): JSX.Element | null {
+  return <ScheduledFailures alwaysShow />
+}
+
 interface Item {
   id: string
   label: string
-  // undefined while loading or failed: never shown as 0.
-  count: number | undefined
-  failed: boolean
-  // Overrides the meaning panelRole gives by id and count, for items that differ in weight.
-  role?: Role
-  block: () => JSX.Element | null
+  tally: (q: Queries) => Tally
+  Block: ComponentType
 }
+
+const ITEMS: Item[] = [
+  {
+    id: 'brake-faults',
+    label: 'Brake faults',
+    // Only a closed brake is an error, as in the panel itself.
+    tally: counter('brake-faults', (q) => q.faults, (d) => d.length, (d) => (d.some((f) => f.ended_at === '') ? 'error' : 'neutral')),
+    Block: BrakeFaultsBlock,
+  },
+  { id: 'running', label: 'Running', tally: counter('running', (q) => q.runs, (d) => d.runs.filter((r) => r.state === 'open').length), Block: RunningBlock },
+  { id: 'parked', label: 'Parked', tally: counter('parked', (q) => q.runs, (d) => d.runs.filter((r) => r.state === 'parked').length), Block: ParkedBlock },
+  { id: 'queue', label: 'Queue', tally: counter('queue', (q) => q.runs, (d) => splitDeferred(d.deferred).queue.length), Block: QueueBlock },
+  { id: 'night', label: 'Night', tally: counter('night', (q) => q.runs, (d) => splitDeferred(d.deferred).night.length), Block: NightBlock },
+  { id: 'cleanup', label: 'To clean up', tally: counter('cleanup', (q) => q.cleanup, (d) => d.length), Block: CleanupList },
+  {
+    id: 'scheduled-failures',
+    label: 'Scheduled failures',
+    tally: counter('scheduled-failures', (q) => q.failures, (d) => d.length),
+    Block: ScheduledFailuresBlock,
+  },
+]
 
 // The age of the newest dispatcher tick: the latest `at` over runs and deferred starts, 0 for none.
 function newestTick(runs: { runs: { at: string }[]; deferred: { at: string }[] } | undefined): number {
@@ -50,51 +110,8 @@ export function MachineStrip(): JSX.Element {
   const now = useNow()
   const [open, setOpen] = useState<string | null>(null)
 
-  // A failed query shows a dash even when an older answer is still in the cache.
-  const known = <T,>(q: { data: T | undefined; error: unknown }): T | undefined => (q.error ? undefined : q.data)
-  const runsData = known(runs)
-  const split = runsData ? splitDeferred(runsData.deferred) : undefined
-  const faultsData = known(faults)
-  const failuresData = known(failures)
-  const cleanupData = known(cleanup)
-
-  const items: Item[] = [
-    {
-      id: 'brake-faults',
-      label: 'Brake faults',
-      count: faultsData?.length,
-      failed: Boolean(faults.error),
-      // Only a closed brake is an error, as in the panel itself.
-      role: faultsData?.some((f) => f.ended_at === '') ? 'error' : 'neutral',
-      block: () => <BrakeFaults alwaysShow />,
-    },
-    {
-      id: 'running',
-      label: 'Running',
-      count: runsData?.runs.filter((r) => r.state === 'open').length,
-      failed: Boolean(runs.error),
-      block: RunningBlock,
-    },
-    {
-      id: 'parked',
-      label: 'Parked',
-      count: runsData?.runs.filter((r) => r.state === 'parked').length,
-      failed: Boolean(runs.error),
-      block: ParkedBlock,
-    },
-    { id: 'queue', label: 'Queue', count: split?.queue.length, failed: Boolean(runs.error), block: QueueBlock },
-    { id: 'night', label: 'Night', count: split?.night.length, failed: Boolean(runs.error), block: NightBlock },
-    { id: 'cleanup', label: 'To clean up', count: cleanupData?.length, failed: Boolean(cleanup.error), block: CleanupList },
-    {
-      id: 'scheduled-failures',
-      label: 'Scheduled failures',
-      count: failuresData?.length,
-      failed: Boolean(failures.error),
-      block: () => <ScheduledFailures alwaysShow />,
-    },
-  ]
-
-  const tickAt = newestTick(runsData)
+  const queries: Queries = { faults, runs, cleanup, failures }
+  const tickAt = newestTick(runs.error ? undefined : runs.data)
 
   return (
     <section aria-labelledby="machine-heading" className="space-y-3">
@@ -111,8 +128,8 @@ export function MachineStrip(): JSX.Element {
         )}
       </div>
       <div className="flex flex-wrap gap-2">
-        {items.map((it) => {
-          const role: Role = it.failed ? 'error' : (it.role ?? panelRole(it.id, it.count))
+        {ITEMS.map((it) => {
+          const { count, role } = it.tally(queries)
           const expanded = open === it.id
           // The name is the visible text, count first (WCAG 2.5.3).
           return (
@@ -129,16 +146,16 @@ export function MachineStrip(): JSX.Element {
                   : 'border-outline-variant text-on-surface-variant hover:bg-surface-container hover:text-on-surface'
               }`}
             >
-              <Count count={it.count} role={role} />
+              <Count count={count} role={role} />
               <span>{it.label}</span>
               <ChevronDown aria-hidden className={`size-4 ${expanded ? 'rotate-180' : ''}`} />
             </button>
           )
         })}
       </div>
-      {items.map((it) => (
+      {ITEMS.map((it) => (
         <div key={it.id} id={`machine-${it.id}`} hidden={open !== it.id}>
-          {open === it.id && <it.block />}
+          {open === it.id && <it.Block />}
         </div>
       ))}
     </section>

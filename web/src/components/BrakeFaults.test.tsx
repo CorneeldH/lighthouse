@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { newQueryClient, queryKeys } from '@/lib/queries'
 import { formatDuration } from '@/lib/duration'
@@ -133,6 +133,23 @@ describe('BrakeFaults', () => {
     const region = await screen.findByRole('region', { name: 'Brake faults' })
     await waitFor(() => expect(within(region).queryByText('Loading…')).toBeNull())
     expectEmptyState(region, { what: /No brake faults\./, next: /appears here/ })
+  })
+
+  it('with alwaysShow a failed refetch of an empty list shows the error, not the empty state', async () => {
+    let status = 200
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockImplementation(() => Promise.resolve(status === 200 ? json({ faults: [] }) : json({ detail: 'db closed' }, 500))),
+    )
+    renderWithClient(<BrakeFaults alwaysShow />)
+    const region = await screen.findByRole('region', { name: 'Brake faults' })
+    await within(region).findByText('No brake faults.')
+    status = 500
+    await act(() => client?.refetchQueries({ queryKey: queryKeys.brakeFaults }))
+    expect((await within(region).findByRole('alert')).textContent).toBe(
+      'Brake faults unavailable: db closed — reload the page to retry',
+    )
+    expect(within(region).queryByText('No brake faults.')).toBeNull()
   })
 
   it('with alwaysShow it shows the loading state while loading', () => {
