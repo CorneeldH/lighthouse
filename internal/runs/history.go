@@ -41,7 +41,13 @@ type Row struct {
 	// PermissionPrompt is the resume prompt of a run stopped on its first permission prompt for a
 	// missing path (ReleasePermission), "" for every other run.
 	PermissionPrompt string
+	// Decision is the JSON of the decision.Decision of the run, "" when it has none and
+	// LegacyDecision on every row from before migration 0033.
+	Decision string
 }
+
+// LegacyDecision marks a run row from before migration 0033: no decision was taken for it.
+const LegacyDecision = "-"
 
 // History returns every run of repo, open and closed, ordered by id.
 func History(ctx context.Context, db *sql.DB, repo string) ([]Row, error) {
@@ -69,7 +75,7 @@ const rowColumns = `id, coalesce(issue, 0), coalesce(schedule, ''), session_id, 
 	command, prompt, branch, profile, node, started_at, coalesce(ended_at, ''), ended_at IS NULL, coalesce(outcome, ''), coalesce(reason, ''),
 	merge_sha, merge_error, pushed_sha, start_sha, verdict, coalesce(pr_at, ''),
 	measure_dirty, measure_unpushed, coalesce(measure_remote_sha, ''), cause,
-	coalesce(permission_prompt, '')`
+	coalesce(permission_prompt, ''), decision`
 
 // scanRow reads a row selected with rowColumns, after any lead destinations
 // for columns selected before them.
@@ -79,7 +85,7 @@ func scanRow(rows interface{ Scan(...any) error }, lead ...any) (Row, error) {
 	var dirty, unpushed sql.NullBool
 	dest := append(lead, &r.ID, &r.Issue, &r.Schedule, &r.SessionID, &r.Mode, &r.Trigger, &r.TriggerKey, &r.Attempt,
 		&r.Command, &r.Prompt, &r.Branch, &r.Profile, &r.Node, &started, &ended, &r.Open, &outcome, &r.Reason, &r.MergeSHA, &r.MergeError, &r.PushedSHA,
-		&r.StartSHA, &r.Verdict, &prAt, &dirty, &unpushed, &r.MeasureRemoteSHA, &r.Cause, &r.PermissionPrompt)
+		&r.StartSHA, &r.Verdict, &prAt, &dirty, &unpushed, &r.MeasureRemoteSHA, &r.Cause, &r.PermissionPrompt, &r.Decision)
 	if err := rows.Scan(dest...); err != nil {
 		return Row{}, fmt.Errorf("runs: scan history row: %w", err)
 	}

@@ -411,3 +411,22 @@ func TestRecordScoreAnnotators(t *testing.T) {
 		t.Errorf("annotators = %d, want 2", n)
 	}
 }
+
+// Turns red when 0034_decision_scores.sql drops the name, a label, or the run subject.
+func TestDecisionShadowRegistered(t *testing.T) {
+	ctx := context.Background()
+	db := openDB(t)
+	run := takeRun(t, db, "o/r", 5, "push:5", "start")
+	s := ScoreRecord{
+		Origin: Origin{Source: "test", SourceID: "shadow-1", RecordedAt: t0},
+		Repo:   "o/r", Name: "decision.shadow", Dimension: "workflow-push", Label: "yes",
+		SubjectKind: SubjectRun, SubjectID: strconv.FormatInt(run, 10), Annotator: AnnotatorCode,
+	}
+	if err := RecordScore(ctx, db, s); err != nil {
+		t.Fatalf("RecordScore yes: %v", err)
+	}
+	s.Origin.SourceID, s.Label = "shadow-2", "maybe"
+	if err := RecordScore(ctx, db, s); err == nil {
+		t.Error("RecordScore with label maybe = nil, want an error")
+	}
+}

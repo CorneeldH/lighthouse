@@ -78,8 +78,8 @@ func TestMigrateTwice(t *testing.T) {
 	if !reflect.DeepEqual(schema1, schema2) || v1 != v2 {
 		t.Errorf("schema changed on second open:\n%v (v%d)\n%v (v%d)", schema1, v1, schema2, v2)
 	}
-	if v2 != 32 {
-		t.Errorf("user_version = %d, want 32", v2)
+	if v2 != 34 {
+		t.Errorf("user_version = %d, want 34", v2)
 	}
 	assertTwiceTables(t, s.DB)
 	assertTwiceColumns(t, s.DB)
@@ -1542,6 +1542,33 @@ func TestMigration0026PermissionPrompt(t *testing.T) {
 	}
 	if err := db.QueryRow(`SELECT permission_prompt FROM runs WHERE id = 5`).Scan(&got); err != nil || got.String != "zoek zelf" {
 		t.Errorf("permission_prompt = %v (err %v), want zoek zelf", got, err)
+	}
+}
+
+// Turns red when 0033 drops its UPDATE to the marker, or a later migration rewrites new rows.
+func TestMigrationMarksExistingRows(t *testing.T) {
+	ctx := context.Background()
+	db := bareDB(t)
+	before := migrationNamesBefore(t, "0033")
+	if err := migrate(ctx, db, embeddedUpTo(t, before...)); err != nil {
+		t.Fatalf("migrate to 32: %v", err)
+	}
+	const ins = `INSERT INTO runs (id, repo, issue, session_id, mode, trigger, trigger_key, attempt, started_at)
+		VALUES (?, 'o/r', ?, 's', 'start', 'handoff', ?, 1, 't0')`
+	if _, err := db.Exec(ins, 5, 7, "start:7"); err != nil {
+		t.Fatalf("insert at v32: %v", err)
+	}
+	if err := migrate(ctx, db, embeddedUpTo(t, append(before, "0033_runs_decision.sql")...)); err != nil {
+		t.Fatalf("migrate to 33: %v", err)
+	}
+	if _, err := db.Exec(ins, 6, 8, "start:8"); err != nil {
+		t.Fatalf("insert at v33: %v", err)
+	}
+	for id, want := range map[int]string{5: "-", 6: ""} {
+		var got string
+		if err := db.QueryRow(`SELECT decision FROM runs WHERE id = ?`, id).Scan(&got); err != nil || got != want {
+			t.Errorf("decision of run %d = %q (err %v), want %q", id, got, err, want)
+		}
 	}
 }
 
