@@ -63,10 +63,9 @@ installed, so a local change is a conflict and never disappears silently. Nothin
 without approval or `--yes`. Init also holds the configuration readers the rest of the binary
 uses (`lighthouse.toml`, `host.toml`).
 
-`--upgrade` also rewrites a `[test_gate] command` that is exactly the old Python default
-`uv run pytest -q` to the selector command `python3 .lighthouse/scripts/gate_python.py -- uv run pytest -q`
-(`rewriteGateDefault` in `internal/initcmd/gatecommand.go`), but only when `gate_python.py` is
-installed; it shows old and new, and any other command stays literal.
+`--upgrade` rewrites a `[test_gate] command` that is exactly `uv run pytest -q` to
+`python3 .lighthouse/scripts/gate_python.py -- uv run pytest -q` when `gate_python.py` is installed
+(`rewriteGateDefault`, `internal/initcmd/gatecommand.go`); any other command stays literal.
 
 ## Main flows
 
@@ -272,14 +271,10 @@ installed; it shows old and new, and any other command stays literal.
   never upgraded keeps its committed specs working; only `init --upgrade` moves it to the work directory.
 - Registering hooks in exec form (no shell) to avoid Git Bash on Windows: `run.sh` blocks
   fail-closed when the binary is missing and one shell-form registration serves every platform.
-- Uninstall as its own package or as `init --remove`: it is a mode of `internal/initcmd`, so
-  reconcile, the conflict gate and the diff exist once and uninstall refuses what `--upgrade` refuses.
-- Removing what init wrote outside the units by recognising patterns: a pattern would also hit the
-  project's own lines, so init records what it created and uninstall reverts only that.
-- Keeping that record in the manifest: `manifest.Read` rejects unknown keys and a teammate's older
-  binary would block commits, so `.lighthouse/created.toml` is a separate file.
-- CodeQL as an advanced workflow unit: init turns on default setup, so there is no workflow to pin
-  or bump.
+- Uninstall as its own package or `init --remove`: it is a mode of `internal/initcmd`, so reconcile, the conflict gate and the diff exist once.
+- Removing what init wrote by recognising patterns: it would hit the project's own lines, so init records what it created.
+- Keeping that record in the manifest: `manifest.Read` rejects unknown keys, so `.lighthouse/created.toml` is a separate file.
+- CodeQL as an advanced workflow unit: init turns on default setup, so there is no workflow to bump.
 - Dependabot alerts and the other security settings on a private repo: the local scanner per
   language pack is the one source there, and dependency review and CodeQL need Advanced Security.
 - Installing every component and reading its stand at runtime: `off` means not installed, while the
