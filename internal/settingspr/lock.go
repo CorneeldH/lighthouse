@@ -8,6 +8,7 @@ import (
 
 	"github.com/CorneeldH/lighthouse/internal/config"
 	"github.com/CorneeldH/lighthouse/internal/flock"
+	"github.com/CorneeldH/lighthouse/internal/worktreeroot"
 )
 
 // worktreeDir is the directory of the settings worktree under worktree.root.
@@ -31,13 +32,12 @@ func locate(root string) (location, error) {
 	if err != nil {
 		return location{}, err
 	}
-	wtRoot, err := lookupStr(c, "worktree.root")
+	value, err := config.Lookup(c, "worktree.root")
 	if err != nil {
-		return location{}, err
+		return location{}, errorf(http.StatusConflict, "worktree.root: %v", err)
 	}
-	if !filepath.IsAbs(wtRoot) {
-		wtRoot = filepath.Join(root, wtRoot)
-	}
+	text, _ := value.(string)
+	wtRoot := worktreeroot.Resolve(root, text)
 	return location{
 		root: root, defaultBranch: branch,
 		wt: filepath.Join(wtRoot, worktreeDir), lock: filepath.Join(wtRoot, worktreeDir+".lock"),
