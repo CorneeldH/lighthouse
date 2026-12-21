@@ -1,0 +1,61 @@
+// Package settingspr shows and changes the settings of a repository in three layers:
+// lighthouse.toml, the stand per component, and host.toml of this machine. A change to the
+// repository becomes a branch and a pull request; a change to host.toml is written directly.
+// The CLI and the serve endpoints call the same functions.
+package settingspr
+
+import "time"
+
+// Layer names where a setting lives.
+type Layer string
+
+// The three layers of a setting.
+const (
+	LayerProject Layer = "lighthouse.toml"
+	LayerStand   Layer = "stand"
+	LayerHost    Layer = "host.toml"
+)
+
+// Row is one setting as the UI and `config --all --json` show it.
+type Row struct {
+	Layer Layer
+	Key   string
+	// Kind is "str", "int", "bool", "float", "choice", "list[str]", "list[int]", "table" or
+	// "unknown".
+	Kind     string
+	Active   any // the value in effect; nil when the key is not set
+	Proposed any // the value on the settings branch; nil without a proposal
+	// State is "active", "local" (on the branch, no PR yet), "pr-open" or "merged".
+	State    string
+	Editable bool
+	Reason   string   // why the UI cannot edit the row; "" when Editable
+	CLI      string   // the command that does change it, when there is one
+	Choices  []string // the allowed values of kind "choice"
+}
+
+// Settings is every row of one repository plus the state of its settings branch.
+type Settings struct {
+	Repo      string
+	Available bool
+	Reason    string // why the repository is not available
+	Rows      []Row
+	Branch    BranchState
+	CheckedAt time.Time // when the branch and PR state were last looked at
+}
+
+// BranchState is the settings branch of a repository.
+type BranchState struct {
+	Exists     bool
+	Name       string
+	Ahead      int // commits ahead of the default branch
+	PR         *PRInfo
+	PackOK     bool
+	PackReason string
+}
+
+// PRInfo is the pull request of the settings branch.
+type PRInfo struct {
+	Number int
+	State  string
+	URL    string
+}
