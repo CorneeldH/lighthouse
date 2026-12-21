@@ -63,6 +63,11 @@ installed, so a local change is a conflict and never disappears silently. Nothin
 without approval or `--yes`. Init also holds the configuration readers the rest of the binary
 uses (`lighthouse.toml`, `host.toml`).
 
+`--upgrade` also rewrites a `[test_gate] command` that is exactly the old Python default
+`uv run pytest -q` to the selector command `python3 .lighthouse/scripts/gate_python.py -- uv run pytest -q`
+(`rewriteGateDefault` in `internal/initcmd/gatecommand.go`), but only when `gate_python.py` is
+installed; it shows old and new, and any other command stays literal.
+
 ## Main flows
 
 - **Loading the packs.** The packs are embedded in the binary by the package at the repo root

@@ -1,4 +1,4 @@
 ---
 type: changed
 ---
-Het Python-pakket zet `[test_gate] command` op `python3 .lighthouse/scripts/gate_python.py -- uv run pytest -q`: de testgate draait alleen de tests die bij de commit horen, en slaat een commit zonder Python over. `init --upgrade` herschrijft precies de oude standaard `uv run pytest -q` en toont oud en nieuw; een eigen commando blijft staan.
+The Python pack now sets `[test_gate] command` to `python3 .lighthouse/scripts/gate_python.py -- uv run pytest -q`, so the test gate runs only the tests that belong to the commit and skips a commit without Python. `init --upgrade` rewrites exactly the old default `uv run pytest -q` and shows old and new; a custom command stays untouched.
