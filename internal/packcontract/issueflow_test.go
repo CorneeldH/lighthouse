@@ -953,3 +953,26 @@ func TestStartIssueHandsBrainstormingTheReflectLessons(t *testing.T) {
 		})
 	}
 }
+
+// Classification: fails when start-issue loses the instruction that the route line of
+// route-issue is no end point, or the next step per outcome, above all the restart handoff
+// (`next: /lighthouse-start-issue <nr>`, own worktree and branch) at `— blocker #<x> open`.
+func TestStartIssueRouteLineIsNoEndpoint(t *testing.T) {
+	for variant, body := range variants(t, startIssue) {
+		t.Run(variant, func(t *testing.T) {
+			step4 := section(t, body, "### 4.", "#### Scout")
+			i := strings.Index(step4, "**The route line is not the end of the run.**")
+			if i < 0 {
+				t.Fatal("step 4 lost the instruction that the route line is not the end of the run")
+			}
+			j := strings.Index(step4, "**Mark the route.**")
+			if j < i {
+				t.Fatal("the instruction must stand between the route line and the route mark")
+			}
+			wantAll(t, flat(step4[i:j]),
+				"runs nothing", "`— blocker #<x> open`", "`next: /lighthouse-start-issue <nr>`",
+				"`/lighthouse-write-handoff`", "own worktree and branch",
+				"`no handoff or question`")
+		})
+	}
+}
