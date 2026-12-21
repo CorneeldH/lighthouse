@@ -46,65 +46,43 @@ type ref struct {
 	nr   int
 }
 
+// builder holds what Of looks up per issue.
+type builder struct {
+	labels    map[string]repoconfig.Labels
+	questions map[ref]overview.Question
+	returned  map[ref]overview.Returned
+	body      InboxBody
+}
+
 // Of builds the stacks. labels are the blocking label names per repo slug. An open question
 // counts only when the overview holds it; a returned issue counts through the needs key of the
 // overview, also when the planning does not know the label yet. An issue the planning does not
 // know is built from the overview alone, without blockers.
 func Of(repos []priorities.Repo, ov overview.Overview, labels map[string]repoconfig.Labels) InboxBody {
-	questions := make(map[ref]overview.Question, len(ov.Questions))
+	b := &builder{
+		labels:    labels,
+		questions: make(map[ref]overview.Question, len(ov.Questions)),
+		returned:  make(map[ref]overview.Returned, len(ov.Returned)),
+		body:      InboxBody{NeedsAction: []InboxItem{}, NeedsSession: []InboxItem{}},
+	}
 	for _, q := range ov.Questions {
-		questions[ref{q.Repo, q.Number}] = q
+		b.questions[ref{q.Repo, q.Number}] = q
 	}
-	returned := make(map[ref]overview.Returned, len(ov.Returned))
 	for _, r := range ov.Returned {
-		returned[ref{r.Repo, r.Number}] = r
+		b.returned[ref{r.Repo, r.Number}] = r
 	}
+	seen := b.planned(repos)
+	b.orphans(ov, seen)
+	slices.SortStableFunc(b.body.NeedsAction, compareItems)
+	slices.SortStableFunc(b.body.NeedsSession, compareSession)
+	return b.body
+}
 
-	body := InboxBody{NeedsAction: []InboxItem{}, NeedsSession: []InboxItem{}}
+// planned places every planning issue and returns the refs it saw.
+func (b *builder) planned(repos []priorities.Repo) map[ref]bool {
 	seen := make(map[ref]bool)
-	place := func(it InboxItem, in issuestate.Input, l repoconfig.Labels) {
-		res := issuestate.Of(in, l)
-		it.Blocked = res.Blocked
-		switch res.State {
-		case issuestate.NeedsAction:
-			body.NeedsAction = append(body.NeedsAction, it)
-		case issuestate.NeedsSession:
-			body.NeedsSession = append(body.NeedsSession, it)
-		}
-	}
-	// build joins one issue with what the overview knows of it.
-	build := func(repo string, nr int, title, url string, blockedBy []priorities.Blocker, weight int, names []string) (InboxItem, issuestate.Input) {
-		k := ref{repo, nr}
-		l := labels[repo]
-		it := InboxItem{Repo: repo, Number: nr, Title: title, URL: url, BlockedBy: slices.Clone(blockedBy), PrioWeight: weight}
-		if it.BlockedBy == nil {
-			it.BlockedBy = []priorities.Blocker{}
-		}
-		in := issuestate.Input{Labels: names}
-		for _, b := range blockedBy {
-			in.Blockers = append(in.Blockers, forge.Blocker{Repo: b.Repo, Issue: b.Issue, State: "OPEN"})
-		}
-		if q, ok := questions[k]; ok {
-			in.OpenQuestion = true
-			it.Question, it.Need, it.AnswerURL = q.Question, q.Need, q.AnswerURL
-			if it.Title == "" {
-				it.Title, it.URL = q.Title, q.URL
-			}
-		}
-		if r, ok := returned[k]; ok {
-			it.Returned = r.Reason
-			if name, ok := issuestate.Name(r.Needs, l); ok {
-				in.Labels = append(in.Labels, name)
-			}
-			if it.Title == "" {
-				it.Title, it.URL = r.Title, r.URL
-			}
-		}
-		return it, in
-	}
-
 	for _, repo := range repos {
-		l := labels[repo.Slug]
+		l := b.labels[repo.Slug]
 		for _, is := range repo.Issues {
 			seen[ref{repo.Slug, is.Number}] = true
 			var names []string
@@ -113,11 +91,14 @@ func Of(repos []priorities.Repo, ov overview.Overview, labels map[string]repocon
 					names = append(names, name)
 				}
 			}
-			it, in := build(repo.Slug, is.Number, is.Title, is.URL, is.BlockedBy, is.PrioWeight, names)
-			place(it, in, l)
+			b.place(repo.Slug, is.Number, is.Title, is.URL, is.BlockedBy, is.PrioWeight, names)
 		}
 	}
-	// Issues only the overview knows, in overview order: questions first, then returned.
+	return seen
+}
+
+// orphans places the issues only the overview knows, questions first, then returned.
+func (b *builder) orphans(ov overview.Overview, seen map[ref]bool) {
 	var extra []ref
 	for _, q := range ov.Questions {
 		extra = append(extra, ref{q.Repo, q.Number})
@@ -126,25 +107,71 @@ func Of(repos []priorities.Repo, ov overview.Overview, labels map[string]repocon
 		extra = append(extra, ref{r.Repo, r.Number})
 	}
 	for _, k := range extra {
-		if seen[k] {
-			continue
+		if !seen[k] {
+			seen[k] = true
+			b.place(k.repo, k.nr, "", "", nil, 0, nil)
 		}
-		seen[k] = true
-		it, in := build(k.repo, k.nr, "", "", nil, 0, nil)
-		place(it, in, labels[k.repo])
 	}
+}
 
-	slices.SortStableFunc(body.NeedsAction, compareItems)
-	slices.SortStableFunc(body.NeedsSession, func(a, b InboxItem) int {
-		if a.Blocked != b.Blocked {
-			if !a.Blocked {
-				return -1
-			}
-			return 1
+// place joins one issue with what the overview knows of it and puts it on its stack, if any.
+func (b *builder) place(repo string, nr int, title, url string, blockedBy []priorities.Blocker, weight int, names []string) {
+	l := b.labels[repo]
+	it := InboxItem{Repo: repo, Number: nr, Title: title, URL: url, BlockedBy: []priorities.Blocker{}, PrioWeight: weight}
+	it.BlockedBy = append(it.BlockedBy, blockedBy...)
+	in := issuestate.Input{Labels: names}
+	for _, bl := range blockedBy {
+		in.Blockers = append(in.Blockers, forge.Blocker{Repo: bl.Repo, Issue: bl.Issue, State: "OPEN"})
+	}
+	b.joinQuestion(&it, &in)
+	b.joinReturned(&it, &in, l)
+	res := issuestate.Of(in, l)
+	it.Blocked = res.Blocked
+	switch res.State {
+	case issuestate.NeedsAction:
+		b.body.NeedsAction = append(b.body.NeedsAction, it)
+	case issuestate.NeedsSession:
+		b.body.NeedsSession = append(b.body.NeedsSession, it)
+	}
+}
+
+// joinQuestion copies the open question of the overview onto the item and the input.
+func (b *builder) joinQuestion(it *InboxItem, in *issuestate.Input) {
+	q, ok := b.questions[ref{it.Repo, it.Number}]
+	if !ok {
+		return
+	}
+	in.OpenQuestion = true
+	it.Question, it.Need, it.AnswerURL = q.Question, q.Need, q.AnswerURL
+	if it.Title == "" {
+		it.Title, it.URL = q.Title, q.URL
+	}
+}
+
+// joinReturned copies the give-back reason onto the item and adds the label of its needs key.
+func (b *builder) joinReturned(it *InboxItem, in *issuestate.Input, l repoconfig.Labels) {
+	r, ok := b.returned[ref{it.Repo, it.Number}]
+	if !ok {
+		return
+	}
+	it.Returned = r.Reason
+	if name, ok := issuestate.Name(r.Needs, l); ok {
+		in.Labels = append(in.Labels, name)
+	}
+	if it.Title == "" {
+		it.Title, it.URL = r.Title, r.URL
+	}
+}
+
+// compareSession puts unblocked issues before blocked ones, then compareItems.
+func compareSession(a, b InboxItem) int {
+	if a.Blocked != b.Blocked {
+		if !a.Blocked {
+			return -1
 		}
-		return compareItems(a, b)
-	})
-	return body
+		return 1
+	}
+	return compareItems(a, b)
 }
 
 // needRank orders the kinds of question: decide, then do, then the rest.
