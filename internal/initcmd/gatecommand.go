@@ -18,6 +18,10 @@ var gateRef = regexp.MustCompile(`\.lighthouse/(?:scripts|lib)/[A-Za-z0-9_./-]*[
 
 const staleLib = "lighthouse_lib"
 
+// pythonGateSelector is the [test_gate] command pack/python writes: the selector runs only the
+// pytest files that belong to the commit.
+const pythonGateSelector = "python3 .lighthouse/scripts/gate_python.py -- uv run pytest -q"
+
 // migrateGateCommand rewrites the value of [test_gate] command in old and leaves the rest
 // of the file as it is. before and after are the old and new value (empty when nothing
 // changed). stale lists what the value, after the rewrite, still references that
