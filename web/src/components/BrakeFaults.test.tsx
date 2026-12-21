@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { newQueryClient, queryKeys } from '@/lib/queries'
 import { formatDuration } from '@/lib/duration'
 import { BrakeFaults } from './BrakeFaults'
+import { expectEmptyState } from '@/test/emptyError'
 import { roleClass } from './role'
 
 let client: QueryClient | undefined
@@ -118,6 +119,27 @@ describe('BrakeFaults', () => {
     const { container } = renderWithClient(<BrakeFaults />)
     await waitFor(() => expect(client?.getQueryState(queryKeys.brakeFaults)?.status).toBe('success'))
     expect(container.innerHTML).toBe('')
+  })
+
+  it('renders nothing while loading without alwaysShow', () => {
+    vi.stubGlobal('fetch', vi.fn().mockImplementation(() => new Promise<Response>(() => {})))
+    const { container } = renderWithClient(<BrakeFaults />)
+    expect(container.innerHTML).toBe('')
+  })
+
+  it('with alwaysShow an empty list shows the empty state', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(json({ faults: [] })))
+    renderWithClient(<BrakeFaults alwaysShow />)
+    const region = await screen.findByRole('region', { name: 'Brake faults' })
+    await waitFor(() => expect(within(region).queryByText('Loading…')).toBeNull())
+    expectEmptyState(region, { what: /No brake faults\./, next: /appears here/ })
+  })
+
+  it('with alwaysShow it shows the loading state while loading', () => {
+    vi.stubGlobal('fetch', vi.fn().mockImplementation(() => new Promise<Response>(() => {})))
+    renderWithClient(<BrakeFaults alwaysShow />)
+    const region = screen.getByRole('region', { name: 'Brake faults' })
+    expect(within(region).getByText('Loading…')).toBeTruthy()
   })
 
   it('Mark seen posts the id of the row and drops it from the answer', async () => {
