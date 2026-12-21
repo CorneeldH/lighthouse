@@ -9,6 +9,7 @@ packages:
   - internal/prioweight
   - internal/report
   - internal/server
+  - internal/settingspr
   - internal/steer
   - internal/store
   - internal/telemetry/report/...
@@ -30,6 +31,7 @@ paths:
 | [internal/prioweight](../../internal/prioweight) | Package prioweight computes the priority weight of an issue (rule of #445): its own milestone factor plus, for every issue waiting on it, directly or transitively, the factor of that issue times 2^(k-1), with k the longest distance in steps. |
 | [internal/report](../../internal/report) | Package report builds the periodic report of a repository. |
 | [internal/server](../../internal/server) | Package server builds the HTTP handler of lighthouse serve. |
+| [internal/settingspr](../../internal/settingspr) | Package settingspr shows and changes the settings of a repository in three layers: lighthouse.toml, the stand per component, and host.toml of this machine. |
 | [internal/steer](../../internal/steer) | Package steer builds the Steer report: per component the stand, the log of every machine and what it prevents. |
 | [internal/store](../../internal/store) | Package store opens the SQLite database that serve, tick and run share. |
 | [internal/telemetry/report](../../internal/telemetry/report) | Package report holds the classification and labelling rules of the telemetry UI and loads its dataset. |
