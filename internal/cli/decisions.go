@@ -33,8 +33,12 @@ func readDecisionSettings(ctx context.Context, run workplace.Runner, repoDir, re
 	if _, code, err := git("rev-parse", "--verify", "-q", rev+"^{commit}"); err != nil || code != 0 {
 		return decisionsAt{err: fmt.Errorf("decisions: %s does not resolve", rev)}
 	}
-	if _, code, err := git("cat-file", "-e", rev+":lighthouse.toml"); err != nil || code != 0 {
-		return decisionsAt{settings: decision.Settings{}}
+	_, code, err := git("cat-file", "-e", rev+":lighthouse.toml")
+	if err != nil {
+		return decisionsAt{err: fmt.Errorf("decisions: cannot check lighthouse.toml of %s", rev)}
+	}
+	if code != 0 {
+		return decisionsAt{settings: decision.Settings{}} // a clean non-zero exit: the file is absent
 	}
 	out, code, err := git("show", rev+":lighthouse.toml")
 	if err != nil || code != 0 {

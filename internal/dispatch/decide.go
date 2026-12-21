@@ -2117,7 +2117,7 @@ func (c issueCtx) parkMarkerGone() (planned, bool) {
 // only without an answer to the Vraag (that is answer's), without an open run, with the pusher
 // configured and while pushed:<vraag-id> is unspent: one start per Vraag, so no loop. The action
 // has no PermitSHA: a tick without an answer never gives the permission of the answer `push`.
-func (c issueCtx) pushedByHand() (planned, bool) {
+func (c issueCtx) pushedByHandNow() (planned, bool) {
 	q := lastTurn(c.hs)
 	if q == nil || !pusherQuestion(q.Header) || c.it.PushedQuestion == 0 || c.it.PushedQuestion != q.Comment.ID {
 		return planned{}, false
@@ -2132,6 +2132,7 @@ func (c issueCtx) pushedByHand() (planned, bool) {
 	a := c.base
 	a.Kind, a.Trigger, a.TriggerKey, a.Attempt = KindPush, triggerPushed, key, 1
 	a.Command, a.Worktree, a.Branch, a.CommentID = cmdPush, q.Header.Fields["worktree"], q.Header.Fields["branch"], q.Comment.ID
+	a.Decider = c.deciderOf(decision.PointWorkflowPush)
 	return c.ordered(a, q.Time), true
 }
 
@@ -2252,6 +2253,9 @@ func (c issueCtx) answerHandoff(restart, key string, gone planned) (planned, boo
 
 // answerPushAnswer restarts a pushanswer key: the push again, or the pusher's Vraag answered again.
 func (c issueCtx) answerPushAnswer(restart string, ans Comment, gone planned) (planned, bool) {
+	if c.decisionsDown() {
+		return planned{}, false // not "gone": the run stays open until [decisions] reads
+	}
 	id, ok := triggerComment(restart)
 	first, found := c.comment(id)
 	if !ok || !found {
@@ -3073,4 +3077,12 @@ func (c issueCtx) answerMerge(restart string, at time.Time, gone planned) (plann
 		return planned{}, false
 	}
 	return c.answerMergeNow(restart, at, gone)
+}
+
+// pushedByHand is pushedByHandNow, or nothing while [decisions] cannot be read.
+func (c issueCtx) pushedByHand() (planned, bool) {
+	if c.decisionsDown() {
+		return planned{}, false
+	}
+	return c.pushedByHandNow()
 }

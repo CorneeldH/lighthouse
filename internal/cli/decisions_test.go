@@ -2,11 +2,14 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/CorneeldH/lighthouse/internal/decision"
 	"github.com/CorneeldH/lighthouse/internal/dispatch"
@@ -122,5 +125,20 @@ func TestEffectiveDecidersReportsConflictOnce(t *testing.T) {
 	}
 	if got[decision.PointWorkflowPush] != decision.KindRule {
 		t.Errorf("deciders = %v, want workflow-push rule", got)
+	}
+}
+
+// A git that cannot run (exec error) is no proof that lighthouse.toml is absent: only a clean
+// non-zero exit of cat-file means no file. Red when readDecisionSettings maps an error of the
+// cat-file call to empty settings (the repo would then decide with the default deciders).
+func TestReadDecisionsCatFileExecErrorIsAnError(t *testing.T) {
+	run := func(_ context.Context, _ time.Duration, _ string, args ...string) (string, int, error) {
+		if slices.Contains(args, "cat-file") {
+			return "", -1, errors.New("timeout")
+		}
+		return "abc\n", 0, nil
+	}
+	if at := readDecisionSettings(context.Background(), run, "/r", "origin/main"); at.err == nil {
+		t.Errorf("got %+v, want an error for a cat-file that did not run", at)
 	}
 }
