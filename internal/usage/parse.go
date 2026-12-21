@@ -39,8 +39,9 @@ var months = map[string]time.Month{
 }
 
 // Parse reads the JSON envelope of `claude -p /usage --output-format json`.
-// It is all or nothing: a missing window or an unreadable reset time is an
-// error and the returned Windows is zero. Reset times carry no year; they are
+// It is all or nothing: a missing week window, an unreadable window or an
+// unreadable reset time is an error and the returned Windows is zero. A missing
+// session line is an unused session window. Reset times carry no year; they are
 // read in loc relative to now.
 func Parse(envelope []byte, now time.Time, loc *time.Location) (Windows, error) {
 	var env struct {
@@ -58,13 +59,18 @@ func Parse(envelope []byte, now time.Time, loc *time.Location) (Windows, error) 
 	}
 	text := *env.Result
 
+	// A plan without a five-hour window prints no session line at all: that session is
+	// unused (zero Window). A session line in a form the regex does not know stays an error.
+	var session Window
 	m := sessionRE.FindStringSubmatch(text)
-	if m == nil {
-		return Windows{}, errors.New("no session window in /usage output")
-	}
-	session, err := window(m[1], m[2], now, loc)
-	if err != nil {
-		return Windows{}, fmt.Errorf("session window: %w", err)
+	switch {
+	case m != nil:
+		var err error
+		if session, err = window(m[1], m[2], now, loc); err != nil {
+			return Windows{}, fmt.Errorf("session window: %w", err)
+		}
+	case strings.Contains(text, "Current session:"):
+		return Windows{}, errors.New("unreadable session window in /usage output")
 	}
 
 	m = weekRE.FindStringSubmatch(text)
