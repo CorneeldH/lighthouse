@@ -1315,6 +1315,7 @@ func TestReturnLabelKeyTable(t *testing.T) {
 		"reason_pusher_node": "needs_action", "reason_pusher_silent": "needs_action",
 		"reason_pusher_no_handoff": "needs_action", "reason_pusher_red": "needs_action", "reason_pusher_red_ceiling": "needs_action", "reason_repeat_handoff": "needs_action",
 		"reason_answer_no_session": "needs_action", "reason_answer_no_run": "needs_action", "reason_pr_closed_unmerged": "needs_action", "reason_park_marker_gone": "needs_action", "reason_no_rule": "needs_action", "reason_investigate_wrote": "needs_action",
+		"reason_answer_no_object": "needs_action", "reason_decision_no": "needs_action", "reason_decision_no_ceiling": "needs_action",
 	}
 	var headings map[string]map[string]string
 	if _, err := toml.DecodeFile(filepath.Join("..", "..", "pack", "core", "headings.toml"), &headings); err != nil {
@@ -2134,5 +2135,22 @@ func TestShellWordHostileRoundTrip(t *testing.T) {
 	}
 	if got := string(out); got != name {
 		t.Errorf("shellWord round trip = %q, want %q", got, name)
+	}
+}
+
+// Red when lastTurn stops skipping KindDecision: a Decision then hides the Question it answers.
+func TestLastTurnSkipsDecision(t *testing.T) {
+	q := parsed{Header: protocol.Header{Kind: protocol.KindQuestion}}
+	hs := []parsed{q, {Header: protocol.Header{Kind: protocol.KindDecision}}}
+	if got := lastTurn(hs); got == nil || got.Header.Kind != protocol.KindQuestion {
+		t.Errorf("lastTurn = %+v, want the Question", got)
+	}
+}
+
+// Red when lastProtocol stops skipping KindDecision: a Decision then hides the Returned.
+func TestLastProtocolSkipsDecision(t *testing.T) {
+	hs := []parsed{{Header: protocol.Header{Kind: protocol.KindReturned}}, {Header: protocol.Header{Kind: protocol.KindDecision}}}
+	if got := lastProtocol(hs); got == nil || got.Header.Kind != protocol.KindReturned {
+		t.Errorf("lastProtocol = %+v, want the Returned", got)
 	}
 }

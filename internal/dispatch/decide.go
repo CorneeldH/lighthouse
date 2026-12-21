@@ -2894,21 +2894,22 @@ func ownParkedBy(hs []parsed, login string) bool {
 	return p != nil && p.Header.Kind == protocol.KindParked && p.Comment.Author == login
 }
 
-// lastProtocol returns the last protocol comment that is no Rebased, nil when there is none.
+// lastProtocol returns the last protocol comment that is no Rebased and no Decision, nil when
+// there is none.
 func lastProtocol(hs []parsed) *parsed {
 	for i := len(hs) - 1; i >= 0; i-- {
-		if hs[i].Header.Kind != protocol.KindRebased {
+		if k := hs[i].Header.Kind; k != protocol.KindRebased && k != protocol.KindDecision {
 			return &hs[i]
 		}
 	}
 	return nil
 }
 
-// lastTurn returns the last protocol comment that is a turn: a Rebased or a Parked is a
-// status note and does not hide a Handoff or Question.
+// lastTurn returns the last protocol comment that is a turn: a Rebased, a Parked or a Decision
+// is a status note and does not hide a Handoff or Question.
 func lastTurn(hs []parsed) *parsed {
 	for i := len(hs) - 1; i >= 0; i-- {
-		if k := hs[i].Header.Kind; k != protocol.KindRebased && k != protocol.KindParked {
+		if k := hs[i].Header.Kind; k != protocol.KindRebased && k != protocol.KindParked && k != protocol.KindDecision {
 			return &hs[i]
 		}
 	}
