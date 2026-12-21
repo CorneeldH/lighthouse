@@ -54,19 +54,7 @@ func CreatePR(ctx context.Context, d Deps, repo Repo) (PRInfo, error) {
 
 // openPR proves, catches up and pushes the round, then opens its PR unless it has one.
 func (r *round) openPR(ctx context.Context, d Deps, repo Repo) (PRInfo, error) {
-	if err := r.mark(); err != nil {
-		return PRInfo{}, err
-	}
-	holds, err := r.holdsBase()
-	switch {
-	case err != nil:
-		return PRInfo{}, err
-	case holds:
-		err = packProof(d, repo, r)
-	default:
-		err = r.catchUp(d, repo)
-	}
-	if err != nil {
+	if err := r.prove(d, repo); err != nil {
 		return PRInfo{}, err
 	}
 	changes, err := r.changes()
@@ -97,6 +85,22 @@ func (r *round) openPR(ctx context.Context, d Deps, repo Repo) (PRInfo, error) {
 		return PRInfo{}, errorf(http.StatusBadGateway, "forge: open the pull request of %s: %v", r.branch, err)
 	}
 	return PRInfo{Number: pr.Number, State: pr.State, URL: pr.URL}, nil
+}
+
+// prove marks the round, then runs the pack proof on it when it holds origin/<default>, or on
+// the new base with the catch-up when the base moved.
+func (r *round) prove(d Deps, repo Repo) error {
+	if err := r.mark(); err != nil {
+		return err
+	}
+	holds, err := r.holdsBase()
+	switch {
+	case err != nil:
+		return err
+	case holds:
+		return packProof(d, repo, r)
+	}
+	return r.catchUp(d, repo)
 }
 
 // holdsBase reports whether the round already holds origin/<default>.

@@ -76,17 +76,13 @@ func openRound(ctx context.Context, d Deps, loc location, heads []forge.PullHead
 	if err != nil {
 		return nil, err
 	}
-	open := openHead(heads)
+	if open := openHead(heads); open != nil {
+		return r, r.joinOpen(local, open)
+	}
+	if !start {
+		return noStart(r, local, heads)
+	}
 	switch {
-	case open != nil && open.HeadRef == local:
-		r.branch, r.open = local, open
-		return r, r.fastForward()
-	case open != nil:
-		return r, r.takeOver(local, open)
-	case !start && local != "" && ended(heads, local):
-		return nil, errorf(http.StatusConflict, "the pull request of the settings round %s is merged or closed; change a setting to start a new round", local)
-	case !start && local == "":
-		return nil, errorf(http.StatusConflict, "there is no settings round; change a setting first")
 	case local != "" && ended(heads, local):
 		if err := r.drop(local, "its pull request is merged or closed, so the next change starts a new round"); err != nil {
 			return nil, err
@@ -97,6 +93,29 @@ func openRound(ctx context.Context, d Deps, loc location, heads []forge.PullHead
 		return r, nil
 	}
 	return r, r.start()
+}
+
+// joinOpen makes the head of the open settings PR the round: the local round when it is that
+// head, else a takeover.
+func (r *round) joinOpen(local string, open *forge.PullHead) error {
+	if open.HeadRef != local {
+		return r.takeOver(local, open)
+	}
+	r.branch, r.open = local, open
+	return r.fastForward()
+}
+
+// noStart is the local round when it may go on without a new one; it refuses (409) when there
+// is none or its PR merged or closed.
+func noStart(r *round, local string, heads []forge.PullHead) (*round, error) {
+	switch {
+	case local == "":
+		return nil, errorf(http.StatusConflict, "there is no settings round; change a setting first")
+	case ended(heads, local):
+		return nil, errorf(http.StatusConflict, "the pull request of the settings round %s is merged or closed; change a setting to start a new round", local)
+	}
+	r.branch = local
+	return r, nil
 }
 
 // newRound is the round of loc before openRound decides its branch.

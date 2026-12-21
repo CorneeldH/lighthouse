@@ -41,24 +41,37 @@ func TestTwoSetsOneCreatePROneNewPR(t *testing.T) {
 	if len(created) != 1 {
 		t.Fatalf("NewPR calls = %d, want 1", len(created))
 	}
-	got := created[0]
-	if got.Title != "chore(settings): 2 settings" || got.Head != roundA || got.Base != "main" {
-		t.Errorf("NewPR = %+v", got)
+	mustNewPR(t, created[0], "chore(settings): 2 settings",
+		"`project.language`", "`\"nl\"`", "`controller.spec_review`", "`true`", "|---|---|---|")
+	f.mustCommits(roundA, "2")
+	f.mustBePushed(roundA)
+	if c, _ := f.deps.Status.Get("owner/repo"); c.PR == nil || c.PR.Number != 42 {
+		t.Errorf("status cache PR = %+v, want #42", c.PR)
+	}
+}
+
+// mustNewPR checks the title, head, base and body of a NewPR of round A: the body starts with
+// No issue: and holds every text of want.
+func mustNewPR(t *testing.T, got forge.NewPR, title string, want ...string) {
+	t.Helper()
+	if got.Title != title || got.Head != roundA || got.Base != "main" {
+		t.Errorf("NewPR = %+v, want title %q", got, title)
 	}
 	if !strings.HasPrefix(got.Body, "No issue: ") {
 		t.Errorf("body does not start with No issue:\n%s", got.Body)
 	}
-	for _, want := range []string{"`project.language`", "`\"nl\"`", "`controller.spec_review`", "`true`", "|---|---|---|"} {
-		if !strings.Contains(got.Body, want) {
-			t.Errorf("body lacks %s:\n%s", want, got.Body)
+	for _, w := range want {
+		if !strings.Contains(got.Body, w) {
+			t.Errorf("body lacks %s:\n%s", w, got.Body)
 		}
 	}
-	f.mustCommits(roundA, "2")
-	if local, remote := f.sha("refs/heads/"+roundA), f.remoteSHA(roundA); local != remote {
-		t.Errorf("local %s, origin %s: not pushed", local, remote)
-	}
-	if c, _ := f.deps.Status.Get("owner/repo"); c.PR == nil || c.PR.Number != 42 {
-		t.Errorf("status cache PR = %+v, want #42", c.PR)
+}
+
+// mustBePushed checks that origin has branch at the local commit.
+func (f *fixture) mustBePushed(branch string) {
+	f.t.Helper()
+	if local, remote := f.sha("refs/heads/"+branch), f.remoteSHA(branch); local != remote {
+		f.t.Errorf("local %s, origin %s: not pushed", local, remote)
 	}
 }
 

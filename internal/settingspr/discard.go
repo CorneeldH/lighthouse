@@ -5,6 +5,7 @@ import (
 	"net/http"
 
 	"github.com/CorneeldH/lighthouse/internal/flock"
+	"github.com/CorneeldH/lighthouse/internal/forge"
 )
 
 // Discard removes the local settings round of repo, its worktree and its branch, also with
@@ -36,14 +37,22 @@ func Discard(ctx context.Context, d Deps, repo Repo) error {
 	if err != nil || local == "" {
 		return err
 	}
-	for _, h := range heads {
-		if h.State == "OPEN" && h.HeadRef == local {
-			return errorf(http.StatusConflict, "the settings round %s has the open pull request #%d; close it on the forge", local, h.Number)
-		}
+	if err := refuseOpenPR(heads, local); err != nil {
+		return err
 	}
 	if err := r.remove(local); err != nil {
 		return err
 	}
 	d.Status.update(repo.Slug, func(c *Cached) { *c = Cached{CheckedAt: d.Now()} })
+	return nil
+}
+
+// refuseOpenPR is a 409 when an open pull request has branch as its head.
+func refuseOpenPR(heads []forge.PullHead, branch string) error {
+	for _, h := range heads {
+		if h.State == "OPEN" && h.HeadRef == branch {
+			return errorf(http.StatusConflict, "the settings round %s has the open pull request #%d; close it on the forge", branch, h.Number)
+		}
+	}
 	return nil
 }

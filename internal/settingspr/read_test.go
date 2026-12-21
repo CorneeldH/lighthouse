@@ -63,17 +63,23 @@ func TestReadStatesPerRow(t *testing.T) {
 		{&PRInfo{Number: 5, State: "CLOSED"}, "closed"},
 	} {
 		f.deps.Status.Put("owner/repo", Cached{PR: tc.pr})
-		s := mustRead(t, f, false)
-		r := row(t, s, LayerProject, "project.language")
-		if r.State != tc.state || r.Proposed != "nl" || r.Active != before.Active {
-			t.Errorf("PR %+v: row = %+v, want state %s, proposed nl, active %v", tc.pr, r, tc.state, before.Active)
-		}
-		if other := row(t, s, LayerProject, "controller.spec_review"); other.State != "active" || other.Proposed != nil {
-			t.Errorf("an unchanged row = %+v, want active without a proposal", other)
-		}
-		if !s.Branch.Exists || s.Branch.Name != roundA || s.Branch.Ahead != 1 {
-			t.Errorf("Branch = %+v", s.Branch)
-		}
+		mustRoundA(t, mustRead(t, f, false), tc.state, before.Active)
+	}
+}
+
+// mustRoundA checks a Read of round A (project.language = "nl", one commit): the language row
+// has state and keeps active beside the proposal, an unchanged row stays active.
+func mustRoundA(t *testing.T, s Settings, state string, active any) {
+	t.Helper()
+	r := row(t, s, LayerProject, "project.language")
+	if r.State != state || r.Proposed != "nl" || r.Active != active {
+		t.Errorf("row = %+v, want state %s, proposed nl, active %v", r, state, active)
+	}
+	if other := row(t, s, LayerProject, "controller.spec_review"); other.State != "active" || other.Proposed != nil {
+		t.Errorf("an unchanged row = %+v, want active without a proposal", other)
+	}
+	if !s.Branch.Exists || s.Branch.Name != roundA || s.Branch.Ahead != 1 {
+		t.Errorf("Branch = %+v", s.Branch)
 	}
 }
 

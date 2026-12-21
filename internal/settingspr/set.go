@@ -92,7 +92,7 @@ func Set(ctx context.Context, d Deps, repo Repo, layer Layer, key string, value 
 	d = d.withDefaults()
 	switch layer {
 	case LayerHost:
-		return setHostLayer(d, repo, key, value, unset)
+		return setHostLayer(ctx, d, repo, key, value, unset)
 	case LayerProject, LayerStand:
 	default:
 		return Settings{}, errorf(http.StatusUnprocessableEntity, "unknown layer %q", layer)
@@ -107,9 +107,8 @@ func Set(ctx context.Context, d Deps, repo Repo, layer Layer, key string, value 
 	return setProject(ctx, d, repo, c)
 }
 
-// setHostLayer writes host.toml, only for a key the UI may edit. Read gets no forge call and
-// no lock, so a fresh context does.
-func setHostLayer(d Deps, repo Repo, key string, value any, unset bool) (Settings, error) {
+// setHostLayer writes host.toml, only for a key the UI may edit.
+func setHostLayer(ctx context.Context, d Deps, repo Repo, key string, value any, unset bool) (Settings, error) {
 	kind, ok := hostInventory()[key]
 	if !ok {
 		kind = "unknown"
@@ -120,7 +119,7 @@ func setHostLayer(d Deps, repo Repo, key string, value any, unset bool) (Setting
 	err := SetHost(d.HostTOML, key, value, unset)
 	switch {
 	case err == nil:
-		return Read(context.Background(), d, repo, false)
+		return Read(ctx, d, repo, false)
 	case errors.Is(err, ErrBusy):
 		return Settings{}, errorf(http.StatusConflict, "%v", err)
 	case errors.Is(err, ErrInvalid):

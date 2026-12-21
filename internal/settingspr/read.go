@@ -15,6 +15,7 @@ import (
 
 	"github.com/CorneeldH/lighthouse/internal/config"
 	"github.com/CorneeldH/lighthouse/internal/flock"
+	"github.com/CorneeldH/lighthouse/internal/forge"
 	"github.com/CorneeldH/lighthouse/internal/levels"
 	"github.com/CorneeldH/lighthouse/internal/repoconfig"
 	"github.com/CorneeldH/lighthouse/pack"
@@ -32,13 +33,8 @@ func Read(ctx context.Context, d Deps, repo Repo, live bool) (Settings, error) {
 	if err != nil {
 		return Settings{}, err
 	}
-	s := Settings{Repo: repo.Slug, Rows: host}
-	if d.Status != nil {
-		if c, ok := d.Status.Get(repo.Slug); ok {
-			s.CheckedAt, s.Branch.PR = c.CheckedAt, c.PR
-			s.Branch.PackOK, s.Branch.PackReason = c.PackOK, c.PackReason
-		}
-	}
+	s := fromCache(d.Status, repo.Slug)
+	s.Rows = host
 	if repo.Root == "" {
 		s.Reason = repo.Slug + " has no checkout on this machine"
 		return s, nil
@@ -54,19 +50,13 @@ func Read(ctx context.Context, d Deps, repo Repo, live bool) (Settings, error) {
 		s.Reason = err.Error()
 		return s, nil
 	}
-	var proposed *tree
 	if r.branch, err = r.localBranch(); err != nil {
 		s.Reason = err.Error()
 		return s, nil
 	}
-	if r.branch != "" {
-		if proposed, err = r.treeAt("refs/heads/" + r.branch); err != nil {
-			return Settings{}, err
-		}
-		s.Branch.Exists, s.Branch.Name = true, r.branch
-		if s.Branch.Ahead, err = r.ahead(); err != nil {
-			return Settings{}, err
-		}
+	proposed, err := r.readBranch(&s.Branch)
+	if err != nil {
+		return Settings{}, err
 	}
 	if live {
 		if err := r.readLive(d, repo, &s); err != nil {
@@ -77,6 +67,33 @@ func Read(ctx context.Context, d Deps, repo Repo, live bool) (Settings, error) {
 	rows := append(projectRows(active, proposed, s.Branch.PR), standRows(d, active, proposed, s.Branch.PR)...)
 	s.Rows = append(rows, host...)
 	return s, nil
+}
+
+// fromCache is the Settings of slug as far as the status cache knows them.
+func fromCache(cache *StatusCache, slug string) Settings {
+	s := Settings{Repo: slug}
+	if cache == nil {
+		return s
+	}
+	if c, ok := cache.Get(slug); ok {
+		s.CheckedAt, s.Branch.PR = c.CheckedAt, c.PR
+		s.Branch.PackOK, s.Branch.PackReason = c.PackOK, c.PackReason
+	}
+	return s
+}
+
+// readBranch fills b from the local round and returns its tree; nil without a round.
+func (r *round) readBranch(b *BranchState) (*tree, error) {
+	if r.branch == "" {
+		return nil, nil
+	}
+	proposed, err := r.treeAt("refs/heads/" + r.branch)
+	if err != nil {
+		return nil, err
+	}
+	b.Exists, b.Name = true, r.branch
+	b.Ahead, err = r.ahead()
+	return proposed, err
 }
 
 // readLive asks the forge for the PR of the round and runs the pack proof unless the lock is
@@ -92,32 +109,43 @@ func (r *round) readLive(d Deps, repo Repo, s *Settings) error {
 	if err != nil {
 		return errorf(http.StatusBadGateway, "forge: %v", err)
 	}
-	for _, pr := range prs {
-		if s.Branch.PR == nil || pr.Number > s.Branch.PR.Number {
-			s.Branch.PR = &PRInfo{Number: pr.Number, State: pr.State, URL: pr.URL}
-		}
-	}
-	lock, err := flock.TryLock(r.loc.lock)
-	switch {
-	case errors.Is(err, flock.ErrHeld):
-	case err != nil:
+	s.Branch.PR = latestPR(prs)
+	if err := r.liveProof(d, repo, &s.Branch); err != nil {
 		return err
-	default:
-		proofErr := packProof(d, repo, r)
-		if proofErr != nil {
-			err = r.restore()
-		}
-		_ = flock.Release(lock)
-		if err != nil {
-			return err
-		}
-		s.Branch.PackOK, s.Branch.PackReason = proofErr == nil, ""
-		if proofErr != nil {
-			s.Branch.PackReason = proofErr.Error()
-		}
 	}
 	d.Status.update(repo.Slug, func(c *Cached) { c.PR, c.CheckedAt = s.Branch.PR, s.CheckedAt })
 	return nil
+}
+
+// latestPR is the pull request with the highest number, nil without one.
+func latestPR(prs []forge.PR) *PRInfo {
+	var out *PRInfo
+	for _, pr := range prs {
+		if out == nil || pr.Number > out.Number {
+			out = &PRInfo{Number: pr.Number, State: pr.State, URL: pr.URL}
+		}
+	}
+	return out
+}
+
+// liveProof runs the pack proof under the repo lock and notes its outcome in b; a held lock
+// skips it and keeps what b has. A failed proof restores the worktree.
+func (r *round) liveProof(d Deps, repo Repo, b *BranchState) error {
+	lock, err := flock.TryLock(r.loc.lock)
+	if errors.Is(err, flock.ErrHeld) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	defer func() { _ = flock.Release(lock) }()
+	proofErr := packProof(d, repo, r)
+	b.PackOK, b.PackReason = proofErr == nil, ""
+	if proofErr == nil {
+		return nil
+	}
+	b.PackReason = proofErr.Error()
+	return r.restore()
 }
 
 // readHostRows are the rows of host.toml at path; a missing file has no values.
@@ -173,6 +201,21 @@ var derivedKeys = []string{"forge.owner", "forge.name"}
 // projectRows is one row per key of lighthouse.toml outside the stand: every key of the schema
 // and of [controller], plus every key either file sets. A read-only owned table is one row.
 func projectRows(active, proposed *tree, pr *PRInfo) []Row {
+	var rows []Row
+	for _, key := range projectKeys(active, proposed) {
+		kind, editable, reason, cli, choices := classify(LayerProject, key, config.KindOf(key))
+		row := Row{Layer: LayerProject, Key: key, Kind: kind, Editable: editable, Reason: reason, CLI: cli, Choices: choices}
+		row.Active, row.State = lookup(active.doc, key), "active"
+		if proposed != nil {
+			row.Proposed, row.State = proposal(row.Active, lookup(proposed.doc, key), pr)
+		}
+		rows = append(rows, row)
+	}
+	return rows
+}
+
+// projectKeys are the sorted row keys of projectRows.
+func projectKeys(active, proposed *tree) []string {
 	keys := map[string]bool{}
 	add := func(key string) {
 		if key == "level" || strings.HasPrefix(key, "components.") || slices.Contains(derivedKeys, key) {
@@ -191,27 +234,15 @@ func projectRows(active, proposed *tree, pr *PRInfo) []Row {
 	for name := range repoconfig.ControllerKeys() {
 		add("controller." + name)
 	}
-	for _, key := range leaves(active.doc, "") {
-		add(key)
-	}
-	if proposed != nil {
-		for _, key := range leaves(proposed.doc, "") {
+	for _, t := range []*tree{active, proposed} {
+		if t == nil {
+			continue
+		}
+		for _, key := range leaves(t.doc, "") {
 			add(key)
 		}
 	}
-	var rows []Row
-	for _, key := range slices.Sorted(maps.Keys(keys)) {
-		kind, editable, reason, cli, choices := classify(LayerProject, key, config.KindOf(key))
-		row := Row{Layer: LayerProject, Key: key, Kind: kind, Editable: editable, Reason: reason, CLI: cli, Choices: choices}
-		row.Active = lookup(active.doc, key)
-		if proposed != nil {
-			row.Proposed, row.State = proposal(row.Active, lookup(proposed.doc, key), pr)
-		} else {
-			row.State = "active"
-		}
-		rows = append(rows, row)
-	}
-	return rows
+	return slices.Sorted(maps.Keys(keys))
 }
 
 // rowKey is the key of the row that shows key: a key inside a read-only owned table shows as
@@ -245,51 +276,66 @@ func leaves(table map[string]any, prefix string) []string {
 // standRows is the row of `level` and one row per component of the packages of the active
 // tree, each with the stand init installed (.lighthouse/components.toml).
 func standRows(d Deps, active, proposed *tree, pr *PRInfo) []Row {
-	names := map[string]bool{}
-	for _, f := range levelFiles(d, active.packages) {
-		for _, c := range f.On {
-			names[c] = true
-		}
-		for _, t := range f.Levels {
-			for c := range t.Components {
-				names[c] = true
-			}
-		}
-		for _, c := range f.Base {
-			delete(names, c)
-		}
-	}
-	for _, t := range []*tree{active, proposed} {
-		if t != nil {
-			for c := range t.installed.Components {
-				names[c] = true
-			}
-		}
-	}
-	value := func(t *tree, key string) any {
-		if key == "level" {
-			if t.installed.Level == "" {
-				return nil
-			}
-			return t.installed.Level
-		}
-		return string(t.installed.Stand(strings.TrimPrefix(key, "components.")))
-	}
 	keys := []string{"level"}
-	for _, name := range slices.Sorted(maps.Keys(names)) {
+	for _, name := range componentNames(d, active, proposed) {
 		keys = append(keys, "components."+name)
 	}
 	rows := make([]Row, 0, len(keys))
 	for _, key := range keys {
 		kind, editable, reason, cli, choices := classify(LayerStand, key, config.KindOf(key))
 		row := Row{Layer: LayerStand, Key: key, Kind: kind, Editable: editable, Reason: reason, CLI: cli, Choices: choices}
-		row.Active, row.State = value(active, key), "active"
+		row.Active, row.State = standValue(active, key), "active"
 		if proposed != nil {
-			row.Proposed, row.State = proposal(row.Active, value(proposed, key), pr)
+			row.Proposed, row.State = proposal(row.Active, standValue(proposed, key), pr)
 		}
 		rows = append(rows, row)
 	}
 	return rows
+}
+
+// componentNames are the sorted components of the packages of active, without the base ones,
+// plus every component either tree installed with a stand.
+func componentNames(d Deps, active, proposed *tree) []string {
+	names := map[string]bool{}
+	for _, f := range levelFiles(d, active.packages) {
+		addLevelComponents(names, f)
+	}
+	for _, t := range []*tree{active, proposed} {
+		if t == nil {
+			continue
+		}
+		for c := range t.installed.Components {
+			names[c] = true
+		}
+	}
+	return slices.Sorted(maps.Keys(names))
+}
+
+// addLevelComponents adds the components f names at some level, or on at every level, and
+// takes out its base components.
+func addLevelComponents(names map[string]bool, f levels.File) {
+	for _, c := range f.On {
+		names[c] = true
+	}
+	for _, t := range f.Levels {
+		for c := range t.Components {
+			names[c] = true
+		}
+	}
+	for _, c := range f.Base {
+		delete(names, c)
+	}
+}
+
+// standValue is the installed value of a stand key in t: the level, or a component's stand.
+func standValue(t *tree, key string) any {
+	if key != "level" {
+		return string(t.installed.Stand(strings.TrimPrefix(key, "components.")))
+	}
+	if t.installed.Level == "" {
+		return nil
+	}
+	return t.installed.Level
 }
 
 // levelFiles are the levels.toml of packages in the packs of this binary; core without any.

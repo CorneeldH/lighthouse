@@ -67,9 +67,12 @@ func (r *round) mergeBase(d Deps) error {
 	if code != 0 {
 		paths, _ := r.work.do("diff", "--name-only", "--diff-filter=U")
 		_, abortErr := r.work.do("merge", "--abort")
+		where := ""
+		if paths != "" {
+			where = " in " + strings.Join(strings.Fields(paths), ", ")
+		}
 		return errors.Join(errorf(http.StatusConflict,
-			"merging %s into %s conflicts in %s; resolve it in the pull request",
-			base, r.branch, strings.Join(strings.Fields(paths), ", ")), abortErr)
+			"merging %s into %s conflicts%s; resolve it in the pull request", base, r.branch, where), abortErr)
 	}
 	if code, _, errOut := runInit(d, r.loc.wt); code != 0 {
 		return errorf(http.StatusConflict, "init --upgrade after merging %s failed: %s", base, initError(errOut))
