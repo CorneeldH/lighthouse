@@ -3,12 +3,8 @@ package transcript
 import (
 	"encoding/json"
 	"regexp"
-	"sort"
 	"strconv"
 	"strings"
-	"time"
-
-	"github.com/CorneeldH/lighthouse/internal/telemetry"
 )
 
 var (
@@ -71,61 +67,4 @@ func toolTraffic(content json.RawMessage) (writes, asks, results []string) {
 		}
 	}
 	return writes, asks, results
-}
-
-// Lines gives the branch and issue number of every parsed line.
-func (r Reading) Lines() []telemetry.Line {
-	out := make([]telemetry.Line, len(r.Entries))
-	for i, e := range r.Entries {
-		out[i] = telemetry.Line{Branch: e.Branch, Issue: e.Issue}
-	}
-	return out
-}
-
-// WrittenFile is a file a Write or Edit tool use targeted; no content.
-type WrittenFile struct {
-	Path string
-	At   time.Time
-}
-
-// WrittenFiles lists the Write and Edit targets in chronological order.
-func (r Reading) WrittenFiles() []WrittenFile {
-	var out []WrittenFile
-	for _, e := range r.Entries {
-		for _, p := range e.Writes {
-			out = append(out, WrittenFile{Path: p, At: e.At})
-		}
-	}
-	sort.SliceStable(out, func(i, j int) bool { return out[i].At.Before(out[j].At) })
-	return out
-}
-
-// Question is one AskUserQuestion tool use; Answered is nil until a tool
-// result with the same id arrives.
-type Question struct {
-	ToolUseID string
-	Asked     time.Time
-	Answered  *time.Time
-}
-
-// Questions lists the AskUserQuestion tool uses in order of appearance, each
-// paired with the first tool result that carries its id.
-func (r Reading) Questions() []Question {
-	var out []Question
-	at := map[string]int{}
-	for _, e := range r.Entries {
-		for _, id := range e.Asks {
-			if _, dup := at[id]; !dup {
-				at[id] = len(out)
-				out = append(out, Question{ToolUseID: id, Asked: e.At})
-			}
-		}
-		for _, id := range e.Results {
-			if i, ok := at[id]; ok && out[i].Answered == nil {
-				t := e.At
-				out[i].Answered = &t
-			}
-		}
-	}
-	return out
 }

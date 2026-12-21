@@ -7,16 +7,13 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
-	"sort"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/CorneeldH/lighthouse/internal/telemetry"
+	"github.com/CorneeldH/lighthouse/internal/telemetry/reading"
 )
-
-// estimate prices one message; tests replace it with a fixed table.
-var estimate = telemetry.Estimate
 
 // File is one transcript file. Name is relative, with slashes;
 // "<session>/subagents/..." is a sidechain.
@@ -25,39 +22,12 @@ type File struct {
 	R    io.Reader
 }
 
-// Entry is one parsed user or assistant line. It carries only what is needed
-// later; no transcript text is kept.
-type Entry struct {
-	At        time.Time
-	Type      string
-	Sidechain bool
-	SessionID string
-	Effort    string // top-level "effort" of an assistant line
-	Version   string // harness version of the line
-	Skill     *SkillLoad
-	Branch    string   // gitBranch of the line
-	Issue     int      // issue number from skill or command arguments; 0 is none
-	Writes    []string // file_path of Write and Edit tool uses
-	Asks      []string // ids of AskUserQuestion tool uses
-	Results   []string // tool_use_ids of tool results
-}
-
-// Message is one unique API message (by message.id, else requestId, else line).
-type Message struct {
-	At        time.Time // first timestamp seen for the message
-	Model     string
-	Tokens    telemetry.Tokens
-	Sidechain bool
-}
-
-// Reading is the parsed content of one session's files.
-type Reading struct {
-	Entries  []Entry
-	Messages []Message
-	Started  time.Time
-	Ended    time.Time
-	session  string
-	pending  []string // skill names announced but not yet loaded
+// builder fills a reading.Reading while the files are parsed; it also holds the
+// state only the Claude Code format needs.
+type builder struct {
+	reading.Reading
+	session string
+	pending []string // skill names announced but not yet loaded
 }
 
 type usageJSON struct {
@@ -124,8 +94,16 @@ func maxTokens(a, b telemetry.Tokens) telemetry.Tokens {
 // half-written last line) and counts only user and assistant lines. A message
 // seen on several lines or files counts once; its tokens are the per-field
 // maximum, since streamed lines of one message may carry partial counts.
-func Parse(files []File) (Reading, error) {
-	var r Reading
+func Parse(files []File) (reading.Reading, error) {
+	b, err := parse(files)
+	if err != nil {
+		return reading.Reading{}, err
+	}
+	return b.Reading, nil
+}
+
+func parse(files []File) (builder, error) {
+	r := builder{Reading: reading.Reading{Harness: "claude-code"}}
 	index := map[string]int{} // dedupe key -> index in r.Messages
 	lineNo := 0
 	for _, f := range files {
@@ -142,14 +120,14 @@ func Parse(files []File) (Reading, error) {
 				if errors.Is(err, io.EOF) {
 					break
 				}
-				return Reading{}, err
+				return builder{}, err
 			}
 		}
 	}
 	return r, nil
 }
 
-func (r *Reading) addLine(line, name string, sidechain bool, lineNo int, index map[string]int) {
+func (r *builder) addLine(line, name string, sidechain bool, lineNo int, index map[string]int) {
 	if !strings.HasPrefix(line, "{") {
 		return
 	}
@@ -165,7 +143,7 @@ func (r *Reading) addLine(line, name string, sidechain bool, lineNo int, index m
 	if r.session == "" && !sidechain {
 		r.setSession(l.SessionID, name)
 	}
-	e := Entry{At: at, Type: l.Type, Sidechain: sidechain || l.Sidechain, SessionID: l.SessionID, Effort: l.Effort, Version: l.Version}
+	e := reading.Entry{At: at, Type: l.Type, Sidechain: sidechain || l.Sidechain, SessionID: l.SessionID, Effort: l.Effort, Version: l.Version}
 	if l.Message != nil {
 		e.Skill = r.skillOf(l.Type, l.Message.Content)
 		e.Branch, e.Issue = l.GitBranch, issueOf(l.Type, l.Message.Content)
@@ -179,7 +157,7 @@ func (r *Reading) addLine(line, name string, sidechain bool, lineNo int, index m
 }
 
 // widenBounds stretches Started and Ended to take in at, when it is set.
-func (r *Reading) widenBounds(at time.Time) {
+func (r *builder) widenBounds(at time.Time) {
 	if at.IsZero() {
 		return
 	}
@@ -193,7 +171,7 @@ func (r *Reading) widenBounds(at time.Time) {
 
 // setSession takes the session id of a main-transcript line, or the file
 // name when the line has none and the name is no path.
-func (r *Reading) setSession(sessionID, name string) {
+func (r *builder) setSession(sessionID, name string) {
 	if sessionID != "" {
 		r.session = sessionID
 	} else if !strings.Contains(name, "/") {
@@ -203,7 +181,7 @@ func (r *Reading) setSession(sessionID, name string) {
 
 // addMessage records the usage of an assistant line, merging it into the
 // message with the same dedupe key.
-func (r *Reading) addMessage(l *lineJSON, at time.Time, name string, sidechain bool, lineNo int, index map[string]int) {
+func (r *builder) addMessage(l *lineJSON, at time.Time, name string, sidechain bool, lineNo int, index map[string]int) {
 	m := l.Message
 	if m.Model == "" || strings.HasPrefix(m.Model, "<") { // "<synthetic>"
 		return
@@ -224,62 +202,8 @@ func (r *Reading) addMessage(l *lineJSON, at time.Time, name string, sidechain b
 		return
 	}
 	index[key] = len(r.Messages)
-	r.Messages = append(r.Messages, Message{At: at, Model: m.Model, Tokens: tok, Sidechain: sidechain || l.Sidechain})
+	r.Messages = append(r.Messages, reading.Message{At: at, Model: m.Model, Tokens: tok, Sidechain: sidechain || l.Sidechain})
 }
 
 // SessionKey is the session id of the main transcript ("" when unknown).
-func (r Reading) SessionKey() string { return r.session }
-
-// Bounds are the first and last timestamp, also for unordered lines.
-func (r Reading) Bounds() (started, ended time.Time) { return r.Started, r.Ended }
-
-// ModelUsage is the token sum and estimated cost of one model.
-type ModelUsage struct {
-	Tokens telemetry.Tokens
-	Cost   *float64 // nil: model unknown in the price table
-}
-
-// A message with a zero At (unparseable timestamp) falls outside any window with a
-// non-zero from.
-// UsageBetween sums messages with from <= At < to per model; a zero bound is
-// open. Cost is the sum of per-message estimates at each message's own
-// timestamp; one unpriced message makes Cost nil for that model.
-func (r Reading) UsageBetween(from, to time.Time) map[string]ModelUsage {
-	out := map[string]ModelUsage{}
-	unknown := map[string]bool{}
-	sums := map[string]float64{}
-	for _, m := range r.Messages {
-		if !from.IsZero() && m.At.Before(from) {
-			continue
-		}
-		if !to.IsZero() && !m.At.Before(to) {
-			continue
-		}
-		u := out[m.Model]
-		u.Tokens.Input += m.Tokens.Input
-		u.Tokens.Output += m.Tokens.Output
-		u.Tokens.CacheRead += m.Tokens.CacheRead
-		u.Tokens.CacheWrite5m += m.Tokens.CacheWrite5m
-		u.Tokens.CacheWrite1h += m.Tokens.CacheWrite1h
-		out[m.Model] = u
-		if c, ok := estimate(m.Model, m.At, m.Tokens); ok {
-			sums[m.Model] += c
-		} else {
-			unknown[m.Model] = true
-		}
-	}
-	models := make([]string, 0, len(out))
-	for k := range out {
-		models = append(models, k)
-	}
-	sort.Strings(models)
-	for _, k := range models {
-		u := out[k]
-		if !unknown[k] {
-			c := sums[k]
-			u.Cost = &c
-		}
-		out[k] = u
-	}
-	return out
-}
+func (r builder) SessionKey() string { return r.session }
