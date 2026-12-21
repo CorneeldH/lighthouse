@@ -1,7 +1,7 @@
 // Class: pure-logic (the render of a SteerReport). At risk: what a row shows for not measured, a
 // base component, a machine that never sent, a machine without lines, a stale machine, the count
 // of another machine while the stand here is on, the entries expansion, and the not-installed and
-// unavailable states.
+// unavailable states, and a repo switch that drops an unsaved setting without asking.
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -294,6 +294,34 @@ describe('SteerTab', () => {
     const fetchMock = stub()
     expect(await screen.findByRole('heading', { name: 'Settings — o/a' })).toBeTruthy()
     expect(fetchMock.mock.calls.map(([u]) => String(u))).toContain('/api/settings?repo=o%2Fa')
+  })
+
+  it('asks before another repo drops an unsaved setting, and a refusal keeps repo and value', async () => {
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
+    stub({ repos: { repos: [{ repo: 'o/a', available: true, reason: '' }, { repo: 'o/b', available: true, reason: '' }] } })
+    const slots = (await screen.findByRole('rowheader', { name: 'dispatch.slots' })).closest('tbody') as HTMLElement
+    fireEvent.click(within(slots).getByRole('button', { name: 'Edit dispatch.slots' }))
+    fireEvent.change(within(slots).getByRole('spinbutton', { name: 'dispatch.slots' }), { target: { value: '3' } })
+    const picker = screen.getByRole('combobox', { name: 'Repo' }) as HTMLSelectElement
+    fireEvent.change(picker, { target: { value: 'o/b' } })
+    expect(confirm).toHaveBeenCalledTimes(1)
+    expect(picker.value).toBe('o/a')
+    expect(screen.getByRole('heading', { name: 'Settings — o/a' })).toBeTruthy()
+    expect((screen.getByRole('spinbutton', { name: 'dispatch.slots' }) as HTMLInputElement).value).toBe('3')
+    confirm.mockReturnValue(true)
+    fireEvent.change(picker, { target: { value: 'o/b' } })
+    expect(await screen.findByRole('heading', { name: 'Settings — o/b' })).toBeTruthy()
+    confirm.mockRestore()
+  })
+
+  it('switches repo without asking when nothing is edited', async () => {
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
+    stub({ repos: { repos: [{ repo: 'o/a', available: true, reason: '' }, { repo: 'o/b', available: true, reason: '' }] } })
+    await screen.findByRole('heading', { name: 'Settings — o/a' })
+    fireEvent.change(screen.getByRole('combobox', { name: 'Repo' }), { target: { value: 'o/b' } })
+    expect(await screen.findByRole('heading', { name: 'Settings — o/b' })).toBeTruthy()
+    expect(confirm).not.toHaveBeenCalled()
+    confirm.mockRestore()
   })
 
   it('shows host.toml and the reason for an unavailable repo', async () => {
