@@ -50,6 +50,7 @@ func newFixture(t *testing.T) *fixture {
 	gitT(t, base, "clone", "-q", f.origin, f.root)
 	configIdentity(t, f.root)
 	initRepo(t, f.root, filepath.Join(base, "host.toml"))
+	skipHooks(t, f.root)
 	gitT(t, f.root, "add", "-A")
 	gitT(t, f.root, "commit", "-q", "-m", "init")
 	gitT(t, f.root, "push", "-q", "origin", "main")
@@ -86,6 +87,13 @@ func configIdentity(t *testing.T, dir string) {
 	gitT(t, dir, "config", "user.name", "t")
 	gitT(t, dir, "config", "user.email", "t@t")
 	gitT(t, dir, "config", "commit.gpgsign", "false")
+}
+
+// skipHooks keeps the hook files init wrote but stops git from running them: the pre-push hook
+// needs a lighthouse binary, which CI has not on PATH.
+func skipHooks(t *testing.T, dir string) {
+	t.Helper()
+	gitT(t, dir, "config", "core.hooksPath", os.DevNull)
 }
 
 func (f *fixture) nextRand() string {
@@ -130,6 +138,7 @@ func (f *fixture) clone() string {
 	dir := filepath.Join(f.t.TempDir(), "other")
 	gitT(f.t, filepath.Dir(dir), "clone", "-q", f.origin, dir)
 	configIdentity(f.t, dir)
+	skipHooks(f.t, dir)
 	return dir
 }
 
