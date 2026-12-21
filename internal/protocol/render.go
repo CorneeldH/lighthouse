@@ -171,8 +171,8 @@ func RenderParked(blockers []string, language string) string {
 // RenderPushed renders the `🤖 Handoff` the pusher posts on the build route (no PR yet): the
 // five fields ParseHandoff demands, the lane of the push handoff when it has one, plus the pushed
 // range and the workflow files. next is the after command of the push handoff; tick judges it on
-// lane.
-func RenderPushed(issue int, worktree, branch, repoRange, workflows, next, lane, language string) string {
+// lane. A decided push adds the fields of its decision (PushDecision) after the workflows.
+func RenderPushed(issue int, worktree, branch, repoRange, workflows, next, lane, language string, decided ...PushDecision) string {
 	lines := []string{
 		Robot + " " + Heading("kind_handoff", language),
 		"issue: #" + strconv.Itoa(issue),
@@ -184,19 +184,34 @@ func RenderPushed(issue int, worktree, branch, repoRange, workflows, next, lane,
 	if lane != "" {
 		lines = append(lines, "lane: "+lane)
 	}
-	return strings.Join(append(lines, "range: "+repoRange, "workflows: "+workflows), "\n")
+	lines = append(lines, "range: "+repoRange, "workflows: "+workflows)
+	return strings.Join(append(lines, decisionLines(decided)...), "\n")
+}
+
+// PushDecision is the decision a pusher comment carries when no 🤖 Decision of its own says it
+// (a rule yes): the point, the object, the answer and the decider.
+type PushDecision struct{ Point, Object, Answer, Decider string }
+
+// decisionLines are the fields of the first decision of decided; none without one.
+func decisionLines(decided []PushDecision) []string {
+	if len(decided) == 0 {
+		return nil
+	}
+	d := decided[0]
+	return []string{"point: " + d.Point, "object: " + d.Object, "answer: " + d.Answer, "decider: " + d.Decider}
 }
 
 // RenderPushNote renders the comment the pusher posts on the fix-pr route, where the PR
 // already exists: the pushed branch, range and workflow files, no handoff. The branch scopes the
-// push to the PR of that head (ParsePushed).
-func RenderPushNote(branch, rangeStr, workflows, language string) string {
-	return strings.Join([]string{
+// push to the PR of that head (ParsePushed). A decided push adds the fields of its decision.
+func RenderPushNote(branch, rangeStr, workflows, language string, decided ...PushDecision) string {
+	lines := []string{
 		Robot + " " + Heading("note_pushed", language),
 		"branch: " + branch,
 		"range: " + rangeStr,
 		"workflows: " + workflows,
-	}, "\n")
+	}
+	return strings.Join(append(lines, decisionLines(decided)...), "\n")
 }
 
 // Pushed is what a pusher comment says about one push: the branch and the SHA it pushed.

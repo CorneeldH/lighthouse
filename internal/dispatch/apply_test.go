@@ -19,6 +19,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/CorneeldH/lighthouse/internal/decision"
 	"github.com/CorneeldH/lighthouse/internal/experiment"
 	"github.com/CorneeldH/lighthouse/internal/forge"
 	"github.com/CorneeldH/lighthouse/internal/protocol"
@@ -3619,6 +3620,20 @@ func assertPushReplyText(t *testing.T, body string, a Action, line string) {
 	}
 }
 
+// assertReplyRow checks the one row of a pusher reply: closed as question, without a permit note,
+// and recording the object an answer decides. Fails when classifyFlow posts the reply without
+// noting the decision on its row.
+func assertReplyRow(t *testing.T, rows []runs.Row, a Action) {
+	t.Helper()
+	if len(rows) != 1 || rows[0].Open || rows[0].Outcome != runs.Question || rows[0].Verdict != "" {
+		t.Fatalf("rows = %+v, want one question row without a note", rows)
+	}
+	want := decision.Decision{Point: decision.PointWorkflowPush, Object: decision.ObjectSHAOf(a.PermitSHA), Decider: decision.KindHuman}
+	if got, _ := decision.ParseRecord(rows[0].Decision); got != want {
+		t.Errorf("row decision %+v, want %+v", got, want)
+	}
+}
+
 // Every outcome but permit posts one sessionless pusher Vraag that says what works, starts
 // nothing, gives nothing back and closes the row as question.
 func TestApplyPushRecoverReply(t *testing.T) {
@@ -3663,9 +3678,7 @@ func TestApplyPushRecoverReply(t *testing.T) {
 			if got := h.log.all(); slices.Contains(got, "EditIssue") || slices.Contains(got, "SetStatus") || len(p.labels) != 0 {
 				t.Errorf("forge calls = %q, labels = %q, want no hand-back", got, p.labels)
 			}
-			if rows := h.history(t); len(rows) != 1 || rows[0].Open || rows[0].Outcome != runs.Question || rows[0].Verdict != "" {
-				t.Errorf("rows = %+v, want one question row without a note", rows)
-			}
+			assertReplyRow(t, h.history(t), a)
 			if !reflect.DeepEqual(p.rockets, []int64{71}) {
 				t.Errorf("rockets = %v, want the answer", p.rockets)
 			}

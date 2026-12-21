@@ -127,6 +127,32 @@ func TestRenderPushNote(t *testing.T) {
 	}
 }
 
+// A decided push carries point, object, answer and decider after the workflows, and still
+// parses as the same push; without a decision both bodies stay as they were. Fails when
+// decisionLines drops or reorders a field, or when the block breaks ParsePushed or ParseHandoff.
+func TestPushCommentsCarryDecision(t *testing.T) {
+	sha := strings.Repeat("b", 40)
+	d := PushDecision{Point: "workflow-push", Object: "sha:" + sha, Answer: "yes", Decider: "rule"}
+	block := "\npoint: workflow-push\nobject: sha:" + sha + "\nanswer: yes\ndecider: rule"
+	note := RenderPushNote("issue-396-x", "aaa.."+sha, "w", "nl", d)
+	if want := RenderPushNote("issue-396-x", "aaa.."+sha, "w", "nl") + block; note != want {
+		t.Errorf("note = %q, want %q", note, want)
+	}
+	handoff := RenderPushed(396, "/w/x", "issue-396-x", "aaa.."+sha, "w", "/lighthouse-write-pr 396", "", "nl", d)
+	if want := RenderPushed(396, "/w/x", "issue-396-x", "aaa.."+sha, "w", "/lighthouse-write-pr 396", "", "nl") + block; handoff != want {
+		t.Errorf("handoff = %q, want %q", handoff, want)
+	}
+	for name, body := range map[string]string{"note": note, "handoff": handoff} {
+		if got, ok := ParsePushed(body); !ok || got.SHA != sha {
+			t.Errorf("%s: ParsePushed = %+v, %v", name, got, ok)
+		}
+	}
+	h, _ := ParseHeader(handoff)
+	if _, err := ParseHandoff(h); err != nil || h.Fields["decider"] != "rule" {
+		t.Errorf("ParseHandoff = %v, decider %q", err, h.Fields["decider"])
+	}
+}
+
 // ParsePushed reads the branch and the pushed SHA (the end of range) of both pusher comments, in
 // either language, and nothing else: a run's handoff carries a session footer, a range that does
 // not end in a full SHA names no push, and a comment without a branch scopes to no PR.

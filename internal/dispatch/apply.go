@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/CorneeldH/lighthouse/internal/decision"
 	"github.com/CorneeldH/lighthouse/internal/experiment"
 	"github.com/CorneeldH/lighthouse/internal/forge"
 	"github.com/CorneeldH/lighthouse/internal/issuestate"
@@ -1113,6 +1114,11 @@ func (ap applier) classifyFlow(ctx context.Context, a Action, run runs.Run, gitE
 		SHA: a.PermitSHA, Worktree: a.Worktree, Branch: a.Branch, After: a.After, Lane: a.Lane, Step: a.Step,
 		Question: a.QuestionURL, Line: strings.Join(line, " "), Command: pushCommand(a.Worktree),
 	}, a.Language)
+	// The reply is the open Vraag: its row records what an answer to it decides, before the post.
+	asked := decision.Decision{Point: decision.PointWorkflowPush, Object: decision.ObjectSHAOf(a.PermitSHA), Decider: decision.KindHuman}
+	if err := runs.SetDecision(ctx, ap.env.DB, run.ID, asked.JSON()); err != nil {
+		return ap.recoverPostFailed(ctx, run.ID, "note decision", err)
+	}
 	if _, err := ap.env.Forge(a.Repo).CreateComment(ctx, a.Issue, body); err != nil {
 		return ap.recoverPostFailed(ctx, run.ID, "post reply", err)
 	}

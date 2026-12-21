@@ -18,6 +18,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/CorneeldH/lighthouse/internal/decision"
 	"github.com/CorneeldH/lighthouse/internal/forge"
 	"github.com/CorneeldH/lighthouse/internal/hostconfig"
 	"github.com/CorneeldH/lighthouse/internal/postartefact"
@@ -61,8 +62,8 @@ type Merger interface {
 }
 
 // Run is one push: it reads the push row req.RunID and the comment that started it, runs the
-// floor, the policy and the lint, the review for a pre-merge change, then reads the workflow
-// token and pushes exactly the SHA the floor read. A red step with a SHA an answer push can act on
+// floor, the policy and the lint, the decision point workflow-push for a pre-merge change
+// (decidePush), then reads the workflow token and pushes exactly the SHA the floor read. A red step with a SHA an answer push can act on
 // posts a 🤖 Question and closes the row as question; one without posts a 🤖 Returned and closes it
 // as returned (ask). A push posts the outcome of its route. All of it runs before the work
 // deadline of the row (workDeadline), and nothing is pushed once tick handed the row back. Run
@@ -116,6 +117,8 @@ type push struct {
 	sha   string // the SHA of the Question: the permitted one, then the one the floor read
 	// tokens are the trimmed token values read so far: scrubbed from every posted text.
 	tokens []string
+	// decided is a rule yes the push note carries: no 🤖 Decision says it.
+	decided *decision.Decision
 }
 
 // start checks what Run can check before the clone: the route is on, the trigger names this
@@ -247,8 +250,12 @@ func (p *push) pushUnderLock(ctx context.Context, fixPR bool) error {
 		return p.ask(ctx, questionInput{red: *red, diff: diff})
 	}
 	if class == PreMerge && p.req.Permit == "" {
-		if q, asked := p.reviewPreMerge(ctx, c, diff); asked {
+		q, d, asked := p.decidePush(ctx, c, diff)
+		if asked {
 			return p.ask(ctx, q)
+		}
+		if err := p.machineYes(ctx, d, q.verdict); err != nil {
+			return err
 		}
 	}
 	return p.pushReviewed(ctx, fixPR, c, diff)
@@ -264,34 +271,6 @@ func (p *push) checkChange(ctx context.Context, c Checked) (Class, *Red) {
 		red = Lint(ctx, p.req, c, c.Files)
 	}
 	return class, red
-}
-
-// reviewPreMerge reviews a pre-merge change without a permit. asked is true when the review
-// does not let the push through; q is then the Question to ask.
-func (p *push) reviewPreMerge(ctx context.Context, c Checked, diff string) (q questionInput, asked bool) {
-	missing := questionInput{sha: c.SHA, diff: diff, hint: hintPermit,
-		noReviewers: len(p.req.Config.Reviewers) == 0, noIntent: p.req.Config.Intent == nil}
-	if r, ok := p.intent(ctx, c, diff); ok {
-		// The intent reviewer decides in the class intent, in shadow and in enforce alike.
-		if !r.Approve {
-			q = missing
-			q.red, q.verdict = Red{StepReview, "the intent reviewer does not approve"}, &Verdict{Results: []ReviewerResult{r}}
-			return q, true
-		}
-		return questionInput{}, false
-	}
-	v := Review(ctx, *p.req.Config, diff, p.scrub(), p.req.Guard)
-	q = missing
-	q.verdict = &v
-	switch {
-	case p.req.Config.Review != hostconfig.ReviewEnforce:
-		q.red = Red{StepReview, protocol.Heading("question_push_shadow", p.req.Language)}
-		return q, true
-	case !v.Approve:
-		q.red = Red{StepReview, "not every reviewer approves"}
-		return q, true
-	}
-	return questionInput{}, false
 }
 
 // pushReviewed pushes a change that is post-merge, permitted or approved.
