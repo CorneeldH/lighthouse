@@ -1947,7 +1947,7 @@ de spec beschrijft de sleutels.
 issue-run op dat profiel: `"auto"` (standaard, ook zonder de sleutel) of `"bypassPermissions"`. Elke
 andere waarde laat `host.toml` falen met `dispatch.profiles.<naam>.permission_mode: "<waarde>" is neither
 "auto" nor "bypassPermissions"`. Alleen een issue-run zonder weigerlijst krijgt de mode; een onderzoeksrun
-en een geplande run blijven `auto`. Een node weigert een start met `bypassPermissions` met een 400, tenzij
+en een geplande run blijven `auto`. Ook de Dependabot-herstelrun (`/lighthouse-fix-pr` op een `dependabot/*`-branch) krijgt de mode van zijn profiel. Een node weigert een start met `bypassPermissions` met een 400, tenzij
 het profiel met dezelfde naam in zijn eigen `host.toml` ook `bypassPermissions` heeft: bypass gaat nooit aan
 op een machine die er niet zelf voor koos. Het risico staat in [workplace.md](workplace.md#het-dragercontract-paia1661).
 
