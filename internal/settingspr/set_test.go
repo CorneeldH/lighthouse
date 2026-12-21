@@ -608,3 +608,34 @@ func TestInitErrorKeepsInitLines(t *testing.T) {
 		}
 	}
 }
+
+// Red when Set with UIOnly writes a key the UI shows read-only (decision of #873: read-only in
+// the UI, the CLI may set it), or names another reason than the row does. Without UIOnly the
+// same keys pass the key check and reach the checkout check (409, no checkout).
+func TestSetUIOnlyRefusesReadOnlyRows(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		key    string
+		value  any
+		reason string
+	}{
+		{"test_gate.command", "make test", "Not editable in the UI: runs a command"},
+		{"evidence.ui_command", "npx playwright test", "Not editable in the UI: runs a command"},
+		{"forge.repo", "a/b", "Not editable in the UI: identity of the repo"},
+		{"forge.kind", "github", "Not editable in the UI: identity of the repo"},
+		{"forge.board.project_number", int64(3), "Not editable in the UI: identity of the repo"},
+		{"worktree_audit.protected_refs", []any{"main"}, "Not editable here"},
+	} {
+		t.Run(tc.key, func(t *testing.T) {
+			t.Parallel()
+			_, err := Set(context.Background(), Deps{UIOnly: true}, Repo{Slug: "o/r"}, LayerProject, tc.key, tc.value, false)
+			if code(err) != 422 || err.Error() != tc.key+": "+tc.reason {
+				t.Errorf("UIOnly: err = %v (code %d), want 422 %q", err, code(err), tc.key+": "+tc.reason)
+			}
+			_, err = Set(context.Background(), Deps{}, Repo{Slug: "o/r"}, LayerProject, tc.key, tc.value, false)
+			if code(err) != 409 {
+				t.Errorf("CLI: err = %v (code %d), want 409 no checkout", err, code(err))
+			}
+		})
+	}
+}

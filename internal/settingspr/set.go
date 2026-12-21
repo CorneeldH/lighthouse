@@ -33,6 +33,9 @@ type Deps struct {
 	Status *StatusCache     // nil keeps no status
 	// HostTOML is the host.toml of this machine; "" means hostconfig.Path().
 	HostTOML string
+	// UIOnly makes Set refuse (422, with the reason of the row) a key of lighthouse.toml the UI
+	// shows read-only: serve sets it, the CLI does not, since it runs as the human.
+	UIOnly bool
 
 	initRun func(initcmd.Options) int // nil means initcmd.Run; a test replaces it
 }
@@ -97,7 +100,7 @@ func Set(ctx context.Context, d Deps, repo Repo, layer Layer, key string, value 
 	default:
 		return Settings{}, errorf(http.StatusUnprocessableEntity, "unknown layer %q", layer)
 	}
-	c, err := newChange(layer, key, value, unset)
+	c, err := newChange(layer, key, value, unset, d.UIOnly)
 	if err != nil {
 		return Settings{}, err
 	}
@@ -137,12 +140,13 @@ type change struct {
 }
 
 // newChange checks key and turns value into a TOML literal from the kind of key. The stand layer
-// takes `level` or a component, named `components.<name>` or bare.
-func newChange(layer Layer, key string, value any, unset bool) (change, error) {
+// takes `level` or a component, named `components.<name>` or bare. With uiOnly a key the UI shows
+// read-only is refused too.
+func newChange(layer Layer, key string, value any, unset, uiOnly bool) (change, error) {
 	if layer == LayerStand && key != "level" && !hasComponentPrefix(key) {
 		key = "components." + key
 	}
-	kind, err := settableKind(layer, key)
+	kind, err := settableKind(layer, key, uiOnly)
 	switch {
 	case err != nil:
 		return change{}, err
@@ -160,12 +164,13 @@ func newChange(layer Layer, key string, value any, unset bool) (change, error) {
 
 // settableKind is the kind of a key Set may write in lighthouse.toml, or a 422: a key in a
 // read-only owned table, a key without a kind, or a stand key that is not a stand. A key the UI
-// shows read-only (a list, a command, the identity) is settable: the CLI runs as the human.
-func settableKind(layer Layer, key string) (string, error) {
-	kind, _, reason, _, _ := classify(LayerProject, key, config.KindOf(key))
+// shows read-only (a list, a command, the identity) is settable only without uiOnly: the CLI
+// runs as the human, serve answers the UI.
+func settableKind(layer Layer, key string, uiOnly bool) (string, error) {
+	kind, editable, reason, _, _ := classify(LayerProject, key, config.KindOf(key))
 	switch {
-	case reason == reasonPRTable:
-		return "", errorf(http.StatusUnprocessableEntity, "%s: %s", key, reasonPRTable)
+	case reason == reasonPRTable, uiOnly && !editable && kind != "unknown":
+		return "", errorf(http.StatusUnprocessableEntity, "%s: %s", key, reason)
 	case kind == "unknown":
 		return "", errorf(http.StatusUnprocessableEntity, "%s: unknown key", key)
 	case layer == LayerStand && kind != "choice":

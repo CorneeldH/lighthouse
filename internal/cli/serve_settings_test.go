@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -195,5 +196,28 @@ func wantCode(t *testing.T, err error, code int, msg string) {
 	var se *settingspr.Error
 	if !errors.As(err, &se) || se.Code != code || !bytes.Contains([]byte(se.Msg), []byte(msg)) {
 		t.Errorf("err = %v, want a %d with %q", err, code, msg)
+	}
+}
+
+// Red when the settings API of serve writes a key the UI shows read-only, or when `config set`
+// (the CLI, which runs as the human) can no longer set it (spec of #873).
+func TestServeRefusesReadOnlyRowsCLISetsThem(t *testing.T) {
+	r := newSettingsRepo(t)
+	env := r.env()
+	a := newSettingsAdapter(&levelReader{repos: []checkout{{slug: cliSlug, root: r.root}}}, map[string]forge.Forge{cliSlug: r.forge})
+	a.base = env.base
+	ctx := context.Background()
+
+	_, err := a.SetSetting(ctx, cliSlug, string(settingspr.LayerProject), "test_gate.command", "make test", false)
+	wantCode(t, err, 422, "test_gate.command: Not editable in the UI: runs a command")
+	_, err = a.SetSetting(ctx, cliSlug, string(settingspr.LayerProject), "forge.repo", "a/b", false)
+	wantCode(t, err, 422, "forge.repo: Not editable in the UI: identity of the repo")
+	if r.hasBranch(cliRound) {
+		t.Errorf("serve made the round %s for a refused key", cliRound)
+	}
+
+	r.mustRun("set", "test_gate.command", "make test")
+	if got := r.wtTOML(); !strings.Contains(got, `command = "make test"`) {
+		t.Errorf("worktree lighthouse.toml lacks the command:\n%s", got)
 	}
 }

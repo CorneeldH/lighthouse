@@ -26,17 +26,20 @@ type settingsAdapter struct {
 	base   settingspr.Deps // Forge and Status are set per call
 	// live makes Settings read the PR state and run the pack proof now: the CLI has no refresher.
 	live bool
+	// uiOnly refuses a key the UI shows read-only: serve answers the UI, the CLI runs as the
+	// human and may set it (spec of #873).
+	uiOnly bool
 }
 
 // newSettingsAdapter serves the repos of lr, each with its forge from forges.
 func newSettingsAdapter(lr *levelReader, forges map[string]forge.Forge) *settingsAdapter {
-	return &settingsAdapter{repos: lr.repos, forges: forges, status: &settingspr.StatusCache{}}
+	return &settingsAdapter{repos: lr.repos, forges: forges, status: &settingspr.StatusCache{}, uiOnly: true}
 }
 
 // deps are the settingspr.Deps of slug.
 func (a *settingsAdapter) deps(slug string) settingspr.Deps {
 	d := a.base
-	d.Forge, d.Status = a.forges[slug], a.status
+	d.Forge, d.Status, d.UIOnly = a.forges[slug], a.status, a.uiOnly
 	return d
 }
 
