@@ -438,7 +438,7 @@
               "level": "set",
               "required": "no",
               "about": "The command the test gate runs after a commit; empty turns the gate off.",
-              "example": "uv run pytest -q",
+              "example": "python3 .lighthouse/scripts/gate_python.py -- uv run pytest -q",
               "readers": [
                 "internal/commitgate/gate.go",
                 "internal/commitgate/message.go",
