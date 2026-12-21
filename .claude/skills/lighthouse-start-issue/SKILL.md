@@ -213,7 +213,7 @@ posted. After the line, the next step is, per outcome: route `stop` or gate `0` 
 table below; a line with `— blocker #<x> open` or `— blocked: <label>` the *Blocked?* table below
 (gate `4c` runs, any other gate posts the restart handoff `next: /lighthouse-start-issue <nr>`
 through `/lighthouse-write-handoff` from the issue's own worktree and branch); every other line
-the execution of its row. A controller run that ends on the route line alone is returned by the
+the execution of its row. A controller run (if present) that ends on the route line alone is returned by the
 tick with `no handoff or question`.
 
 **Mark the route.** When the route is executed — gate `1`, `2`, `4a`, `4b` or `4c` (also `4c` with a
