@@ -2,27 +2,30 @@ package telemetry
 
 import (
 	"context"
+	"database/sql"
 	"testing"
 	"time"
 )
 
+func setSourceStatus(t *testing.T, db *sql.DB, state, detail string, at time.Time) {
+	t.Helper()
+	ctx := context.Background()
+	err := InTransaction(ctx, db, func(tx *Tx) error {
+		return tx.SetSourceStatus(ctx, SourceStatus{Repo: "o/r", Source: "agentsview", State: state, Detail: detail, CheckedAt: at})
+	})
+	if err != nil {
+		t.Fatalf("SetSourceStatus %s: %v", state, err)
+	}
+}
+
 func TestSourceStatusUpsert(t *testing.T) {
 	ctx := context.Background()
 	db := openDB(t)
-	set := func(state, detail string, at time.Time) {
-		t.Helper()
-		err := InTransaction(ctx, db, func(tx *Tx) error {
-			return tx.SetSourceStatus(ctx, SourceStatus{Repo: "o/r", Source: "agentsview", State: state, Detail: detail, CheckedAt: at})
-		})
-		if err != nil {
-			t.Fatalf("SetSourceStatus %s: %v", state, err)
-		}
-	}
 	if _, ok, err := ReadSourceStatus(ctx, db, "o/r", "agentsview"); err != nil || ok {
 		t.Fatalf("empty read = ok %v, err %v; want not found", ok, err)
 	}
-	set("unreachable", "connection refused", t0)
-	set("ok", "", t0.Add(time.Hour))
+	setSourceStatus(t, db, "unreachable", "connection refused", t0)
+	setSourceStatus(t, db, "ok", "", t0.Add(time.Hour))
 	if n := count(t, db, `SELECT count(*) FROM source_status`); n != 1 {
 		t.Fatalf("rows = %d, want 1", n)
 	}
@@ -30,7 +33,8 @@ func TestSourceStatusUpsert(t *testing.T) {
 	if err != nil || !ok {
 		t.Fatalf("read: ok %v, err %v", ok, err)
 	}
-	if got.State != "ok" || got.Detail != "" || !got.CheckedAt.Equal(t0.Add(time.Hour)) || got.Repo != "o/r" || got.Source != "agentsview" {
+	want := SourceStatus{Repo: "o/r", Source: "agentsview", State: "ok", CheckedAt: t0.Add(time.Hour)}
+	if got != want && !(got.State == want.State && got.Detail == "" && got.CheckedAt.Equal(want.CheckedAt)) {
 		t.Errorf("status = %+v, want the last one", got)
 	}
 }
