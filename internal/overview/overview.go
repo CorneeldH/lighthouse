@@ -333,10 +333,10 @@ func classify(issues []forge.Issue, statuses []protocol.Status, returnedOnly []b
 
 // needsKey is the key of the needs label of labels that issueLabels carries, "" for none.
 func needsKey(labels repoconfig.Labels, issueLabels []string) string {
-	switch name := labels.NeedsName(issueLabels); {
-	case name == "":
+	switch labels.NeedsName(issueLabels) {
+	case "":
 		return ""
-	case name == labels.NeedsSession:
+	case labels.NeedsSession:
 		return "needs_session"
 	default:
 		return "needs_action"
