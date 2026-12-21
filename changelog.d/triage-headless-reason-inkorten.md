@@ -1,4 +1,4 @@
 ---
 type: fixed
 ---
-Triage kort een te lange `headless_reason` in op een woordgrens in plaats van het hele oordeel te verwerpen, en meldt dat op stderr.
+Triage now shortens an over-long `headless_reason` on a word boundary and reports it on stderr, instead of rejecting the whole judgment.
