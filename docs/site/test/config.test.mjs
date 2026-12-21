@@ -31,7 +31,9 @@ const REQUIRED = {
   "forge.name": "derived",
 };
 // The config reader (internal/config/config.go, host.go) holds the key lists; it reads no key for a purpose.
-const SKIPPED_READERS = new Set(["internal/config/config.go", "internal/config/host.go"]);
+// The settings editor (internal/settingspr kinds.go, hostinv.go) names keys to classify them, nothing more.
+const SKIPPED_READERS = new Set(["internal/config/config.go", "internal/config/host.go",
+  "internal/settingspr/kinds.go", "internal/settingspr/hostinv.go"]);
 // found_readers is a text match. These two lists correct it, each entry with its reason: a file that
 // names a key without reading it, and a file that reads it through the attributes of the loaded
 // Config (cfg.language, repo.board.project_id) so no text names it. [key, path, reason].
