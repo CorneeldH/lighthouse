@@ -4,7 +4,10 @@
 // The CLI and the serve endpoints call the same functions.
 package settingspr
 
-import "time"
+import (
+	"sync"
+	"time"
+)
 
 // Layer names where a setting lives.
 type Layer string
@@ -58,4 +61,53 @@ type PRInfo struct {
 	Number int
 	State  string
 	URL    string
+}
+
+// Cached is what serve last learned about the settings round of one repository: its pull
+// request, when it looked, and the outcome of the last pack proof.
+type Cached struct {
+	PR         *PRInfo
+	CheckedAt  time.Time
+	PackOK     bool
+	PackReason string
+}
+
+// StatusCache holds a Cached per repository slug; it is safe for concurrent use. Set, CreatePR
+// and the refresher of serve write it, Read reads it.
+type StatusCache struct {
+	mu    sync.Mutex
+	items map[string]Cached
+}
+
+// Get is the entry of slug, and false when there is none.
+func (c *StatusCache) Get(slug string) (Cached, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	v, ok := c.items[slug]
+	return v, ok
+}
+
+// Put replaces the entry of slug.
+func (c *StatusCache) Put(slug string, v Cached) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.items == nil {
+		c.items = map[string]Cached{}
+	}
+	c.items[slug] = v
+}
+
+// update changes the entry of slug with change, under the lock; a nil cache does nothing.
+func (c *StatusCache) update(slug string, change func(*Cached)) {
+	if c == nil {
+		return
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.items == nil {
+		c.items = map[string]Cached{}
+	}
+	v := c.items[slug]
+	change(&v)
+	c.items[slug] = v
 }
