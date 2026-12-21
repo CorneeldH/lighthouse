@@ -7,6 +7,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/CorneeldH/lighthouse/internal/fixturesetup"
 	"github.com/CorneeldH/lighthouse/internal/forge"
@@ -264,7 +265,6 @@ func TestValidateInvalid(t *testing.T) {
 		{"done without evidence", facts7(), map[string]any{"redundancy": "done"}, "without redundancy_evidence"},
 		{"route over limit", facts7(), map[string]any{"route_line": "#7 Poort 4b: " + strings.Repeat("r", MaxRouteRunes+1) + " — x"}, "route"},
 		{"reason over limit", facts7(), map[string]any{"route_line": "#7 Poort 4b: writing-plans — " + strings.Repeat("r", MaxRouteReasonRunes+1)}, "reason"},
-		{"headless_reason over limit", facts7(), map[string]any{"headless": false, "headless_reason": strings.Repeat("h", MaxHeadlessReasonRunes+1)}, "headless_reason"},
 		{"question over limit", facts7(), merge(map[string]any{"design_questions": []any{map[string]any{
 			"question": strings.Repeat("q", MaxQuestionRunes+1), "options": []any{"a", "b"}, "recommended": 0}}}), "design_questions[0]"},
 		{"option over limit", facts7(), merge(map[string]any{"design_questions": []any{map[string]any{
@@ -473,5 +473,36 @@ func TestValidateFixedBlockNamesBlocker(t *testing.T) {
 				t.Errorf("got %q gate %d sub %q; want %q gate 4 sub b", j.RouteLine, j.Gate, j.Sub, tt.want)
 			}
 		})
+	}
+}
+
+func TestValidateShortensLongHeadlessReason(t *testing.T) {
+	words := strings.TrimSpace(strings.Repeat("woord ", 51)) // 305 runes
+	for _, tc := range []struct{ name, reason string }{
+		{"306 runes with spaces", words + "x"},
+		{"one long word", strings.Repeat("é", MaxHeadlessReasonRunes+6)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			j, err := Validate(envelope(t, verdict(map[string]any{"headless": false, "headless_reason": tc.reason})), facts7(), ctxNL())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if n := utf8.RuneCountInString(j.HeadlessReason); n > MaxHeadlessReasonRunes {
+				t.Errorf("headless_reason has %d runes, limit %d", n, MaxHeadlessReasonRunes)
+			}
+			if !strings.HasSuffix(j.HeadlessReason, "…") {
+				t.Errorf("headless_reason %q has no ellipsis", j.HeadlessReason)
+			}
+			if tc.name != "one long word" && strings.HasSuffix(strings.TrimSuffix(j.HeadlessReason, "…"), "woor") {
+				t.Errorf("cut inside a word: %q", j.HeadlessReason)
+			}
+			if len(j.Notes) != 1 || !strings.Contains(j.Notes[0], "headless_reason") {
+				t.Errorf("notes = %v", j.Notes)
+			}
+		})
+	}
+	j, err := Validate(envelope(t, verdict(map[string]any{"headless": false, "headless_reason": "kort"})), facts7(), ctxNL())
+	if err != nil || len(j.Notes) != 0 || j.HeadlessReason != "kort" {
+		t.Errorf("short reason changed: %+v, %v", j, err)
 	}
 }

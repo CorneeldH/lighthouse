@@ -59,6 +59,11 @@ spaties aan begin en eind: de route 80, de reden na de route 200, de reden voor 
 een ontwerpvraag 300, een optie 150. De ronde toetst alleen de velden die het oordeel in de
 comment zet. Een veld dat bij deze uitkomst niet in de comment komt, mag dus langer zijn.
 
+Een te lange reden voor interactief (boven de 300 tekens) maakt het oordeel niet ongeldig: de
+ronde kort hem in op een woordgrens, zet er een weglatingsteken (`…`) achter, zodat het geheel
+hoogstens 300 tekens is, en meldt op stderr `headless_reason was <n> characters, shortened to <m>`.
+Een te lange route, reden na de route, ontwerpvraag of optie blijft het oordeel ongeldig maken.
+
 `redundancy_evidence` bevat alleen verwijzingen, hoogstens 5 en hoogstens 220 tekens. Een
 verwijzing is `#` met 1 tot 6 cijfers, of een commit-sha van 7 tot 40 hexadecimale tekens die het
 begin is van een sha in de log. Tussen twee verwijzingen staat precies `, ` of een spatie. Een sha

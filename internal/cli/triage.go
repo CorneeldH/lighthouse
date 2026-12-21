@@ -532,6 +532,9 @@ func (r *round) issue(ctx context.Context, g *repoGather, f tri.Facts, jc tri.Co
 				strings.TrimPrefix(oneLine(err), "invalid judgment: "))
 			return true
 		}
+		for _, note := range valid.Notes {
+			_, _ = fmt.Fprintf(r.errOut, "lighthouse: triage %s#%d: %s\n", slug, f.Number, note)
+		}
 		j = &valid
 	}
 	ids, err := openRunIssues(ctx, g)

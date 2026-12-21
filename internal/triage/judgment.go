@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/CorneeldH/lighthouse/internal/dirglob"
 	"github.com/CorneeldH/lighthouse/internal/issuestate"
@@ -53,6 +54,9 @@ type Judgment struct {
 	Headless           bool
 	HeadlessReason     string
 	Questions          []Question // only at 4c
+	// Notes are the corrections Validate made instead of rejecting the judgment; the caller
+	// reports them.
+	Notes []string
 }
 
 // Skill is one entry of the skill catalog.
@@ -272,6 +276,11 @@ func Validate(envelope []byte, f Facts, c Context) (Judgment, error) {
 		Redundancy: raw.Redundancy, RedundancyIssue: raw.RedundancyIssue,
 		RedundancyEvidence: strings.TrimSpace(raw.RedundancyEvidence),
 		Headless:           raw.Headless, HeadlessReason: strings.TrimSpace(raw.HeadlessReason),
+	}
+	if n := utf8.RuneCountInString(j.HeadlessReason); n > MaxHeadlessReasonRunes {
+		j.HeadlessReason = truncateAtWord(j.HeadlessReason, MaxHeadlessReasonRunes)
+		j.Notes = append(j.Notes, fmt.Sprintf("headless_reason was %d characters, shortened to %d", n,
+			utf8.RuneCountInString(j.HeadlessReason)))
 	}
 	if c.Gate0 != nil {
 		j.RouteLine = gate0Line(f.Number, *c.Gate0, c.Language)
