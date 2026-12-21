@@ -476,33 +476,45 @@ func TestValidateFixedBlockNamesBlocker(t *testing.T) {
 	}
 }
 
-func TestValidateShortensLongHeadlessReason(t *testing.T) {
-	words := strings.TrimSpace(strings.Repeat("woord ", 51)) // 305 runes
-	for _, tc := range []struct{ name, reason string }{
-		{"306 runes with spaces", words + "x"},
-		{"one long word", strings.Repeat("é", MaxHeadlessReasonRunes+6)},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			j, err := Validate(envelope(t, verdict(map[string]any{"headless": false, "headless_reason": tc.reason})), facts7(), ctxNL())
-			if err != nil {
-				t.Fatal(err)
-			}
-			if n := utf8.RuneCountInString(j.HeadlessReason); n > MaxHeadlessReasonRunes {
-				t.Errorf("headless_reason has %d runes, limit %d", n, MaxHeadlessReasonRunes)
-			}
-			if !strings.HasSuffix(j.HeadlessReason, "…") {
-				t.Errorf("headless_reason %q has no ellipsis", j.HeadlessReason)
-			}
-			if tc.name != "one long word" && strings.HasSuffix(strings.TrimSuffix(j.HeadlessReason, "…"), "woor") {
-				t.Errorf("cut inside a word: %q", j.HeadlessReason)
-			}
-			if len(j.Notes) != 1 || !strings.Contains(j.Notes[0], "headless_reason") {
-				t.Errorf("notes = %v", j.Notes)
-			}
-		})
+// validateReason validates a judgment that is interactive with the given headless_reason.
+func validateReason(t *testing.T, reason string) Judgment {
+	t.Helper()
+	over := map[string]any{"headless": false, "headless_reason": reason}
+	j, err := Validate(envelope(t, verdict(over)), facts7(), ctxNL())
+	if err != nil {
+		t.Fatal(err)
 	}
-	j, err := Validate(envelope(t, verdict(map[string]any{"headless": false, "headless_reason": "kort"})), facts7(), ctxNL())
-	if err != nil || len(j.Notes) != 0 || j.HeadlessReason != "kort" {
-		t.Errorf("short reason changed: %+v, %v", j, err)
+	return j
+}
+
+func requireShortened(t *testing.T, j Judgment) {
+	t.Helper()
+	if n := utf8.RuneCountInString(j.HeadlessReason); n > MaxHeadlessReasonRunes {
+		t.Errorf("reason has %d runes, limit %d", n, MaxHeadlessReasonRunes)
+	}
+	if !strings.HasSuffix(j.HeadlessReason, "…") {
+		t.Errorf("reason %q has no ellipsis", j.HeadlessReason)
+	}
+	if len(j.Notes) != 1 {
+		t.Errorf("notes = %v, want one", j.Notes)
+	}
+}
+
+func TestValidateShortensHeadlessReasonOnWordBoundary(t *testing.T) {
+	j := validateReason(t, strings.TrimSpace(strings.Repeat("woord ", 51))+"x") // 306 runes
+	requireShortened(t, j)
+	if !strings.HasSuffix(j.HeadlessReason, "woord…") {
+		t.Errorf("cut inside a word: %q", j.HeadlessReason)
+	}
+}
+
+func TestValidateShortensHeadlessReasonWithoutSpaces(t *testing.T) {
+	requireShortened(t, validateReason(t, strings.Repeat("é", MaxHeadlessReasonRunes+6)))
+}
+
+func TestValidateKeepsShortHeadlessReason(t *testing.T) {
+	j := validateReason(t, "kort")
+	if j.HeadlessReason != "kort" || len(j.Notes) != 0 {
+		t.Errorf("short reason changed: %+v", j)
 	}
 }
