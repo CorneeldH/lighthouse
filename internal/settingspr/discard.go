@@ -47,10 +47,11 @@ func Discard(ctx context.Context, d Deps, repo Repo) error {
 	return nil
 }
 
-// refuseOpenPR is a 409 when an open pull request has branch as its head.
+// refuseOpenPR is a 409 when an open pull request of this repository (not a fork's) has branch
+// as its head.
 func refuseOpenPR(heads []forge.PullHead, branch string) error {
 	for _, h := range heads {
-		if h.State == "OPEN" && h.HeadRef == branch {
+		if h.State == "OPEN" && !h.CrossRepo && h.HeadRef == branch {
 			return errorf(http.StatusConflict, "the settings round %s has the open pull request #%d; close it on the forge", branch, h.Number)
 		}
 	}

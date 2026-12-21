@@ -353,7 +353,14 @@ func (g *githubFixture) AddPullHead(_ *testing.T, h forge.PullHead) {
 	if h.State != "OPEN" {
 		state = "closed"
 	}
-	p := map[string]any{"number": h.Number, "state": state, "head": map[string]any{"ref": h.HeadRef}}
+	side := func(ref, repo string) map[string]any {
+		return map[string]any{"ref": ref, "repo": map[string]any{"full_name": repo}}
+	}
+	head := g.Repo()
+	if h.CrossRepo {
+		head = "fork/r"
+	}
+	p := map[string]any{"number": h.Number, "state": state, "head": side(h.HeadRef, head), "base": side("main", g.Repo())}
 	if h.MergedAt != "" {
 		p["merged_at"] = h.MergedAt
 	}

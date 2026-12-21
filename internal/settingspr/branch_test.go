@@ -1,6 +1,7 @@
 package settingspr
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"strings"
@@ -8,6 +9,9 @@ import (
 
 	"github.com/CorneeldH/lighthouse/internal/forge"
 )
+
+// stateOpen is the state of an open pull request in forge.PullHead.
+const stateOpen = "OPEN"
 
 // leftoverBranch fetches round O of another machine and makes it a local branch one commit behind
 // origin, without a worktree: what a settings worktree removed by hand leaves behind.
@@ -24,7 +28,7 @@ func TestSetTakeOverReusesLeftoverLocalBranch(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
 	leftoverBranch(t, f)
-	f.forge.setHeads(forge.PullHead{Number: 7, State: "OPEN", HeadRef: roundO})
+	f.forge.setHeads(forge.PullHead{Number: 7, State: stateOpen, HeadRef: roundO})
 	mustSet(t, f, LayerProject, "project.language", "nl")
 	if got := f.wtBranch(); got != roundO {
 		t.Errorf("branch = %s, want %s", got, roundO)
@@ -51,7 +55,7 @@ func TestSetTakeOverRefusesLeftoverBranchWithUnpushedCommits(t *testing.T) {
 	before := f.sha("refs/heads/" + roundO)
 	unpushed := f.git(f.root, "rev-parse", "--short", roundO)
 
-	f.forge.setHeads(forge.PullHead{Number: 7, State: "OPEN", HeadRef: roundO})
+	f.forge.setHeads(forge.PullHead{Number: 7, State: stateOpen, HeadRef: roundO})
 	err := f.set(LayerProject, "project.language", "nl", false)()
 	if code(err) != 409 || !strings.Contains(err.Error(), unpushed) {
 		t.Fatalf("err = %v, want 409 naming %s", err, unpushed)
@@ -74,5 +78,31 @@ func TestSetAfterWorktreeRemovedByHandStartsRound(t *testing.T) {
 	mustSet(t, f, LayerProject, "controller.spec_review", true)
 	if got := f.wtBranch(); got != roundB {
 		t.Errorf("branch = %s, want %s", got, roundB)
+	}
+}
+
+// Red when an open pull request from a fork whose head branch is named settings/serve-* is taken
+// for the settings PR of this repository: Set must not fetch that branch from origin (it is not
+// there) but start or keep its own round, and a fork PR on the name of the local round must
+// neither end that round nor block Discard.
+func TestSetIgnoresForkPRNamedLikeSettingsRound(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.forge.setHeads(forge.PullHead{Number: 66, State: stateOpen, HeadRef: roundO, CrossRepo: true})
+	firstRound(t, f)
+	if got := f.wtBranch(); got != roundA {
+		t.Fatalf("branch = %s, want our own round %s", got, roundA)
+	}
+
+	f.forge.setHeads(forge.PullHead{Number: 67, State: "MERGED", HeadRef: roundA, CrossRepo: true})
+	mustSet(t, f, LayerProject, "controller.spec_review", true)
+	f.mustCommits(roundA, "2")
+
+	f.forge.setHeads(forge.PullHead{Number: 68, State: stateOpen, HeadRef: roundA, CrossRepo: true})
+	if err := Discard(context.Background(), f.deps, f.repo); err != nil {
+		t.Fatalf("Discard with only a fork PR on the name: %v", err)
+	}
+	if f.sha("refs/heads/"+roundA) != "" {
+		t.Error("the round stays after Discard")
 	}
 }

@@ -117,11 +117,12 @@ func (r *round) readLive(d Deps, repo Repo, s *Settings, proof func(Deps, Repo, 
 	return nil
 }
 
-// latestPR is the pull request with the highest number, nil without one.
+// latestPR is the pull request of this repository (not a fork's) with the highest number, nil
+// without one.
 func latestPR(prs []forge.PR) *PRInfo {
 	var out *PRInfo
 	for _, pr := range prs {
-		if out == nil || pr.Number > out.Number {
+		if !pr.CrossRepo && (out == nil || pr.Number > out.Number) {
 			out = &PRInfo{Number: pr.Number, State: pr.State, URL: pr.URL}
 		}
 	}

@@ -126,20 +126,22 @@ func newRound(ctx context.Context, d Deps, loc location) *round {
 	}
 }
 
-// openHead is the first open pull request on a settings branch, nil without one.
+// openHead is the first open pull request on a settings branch of this repository, nil without
+// one. A pull request from a fork never is: its head is no branch of origin.
 func openHead(heads []forge.PullHead) *forge.PullHead {
 	for i, h := range heads {
-		if h.State == "OPEN" && strings.HasPrefix(h.HeadRef, branchPrefix) {
+		if h.State == "OPEN" && !h.CrossRepo && strings.HasPrefix(h.HeadRef, branchPrefix) {
 			return &heads[i]
 		}
 	}
 	return nil
 }
 
-// ended reports whether a pull request on branch merged or closed.
+// ended reports whether a pull request on branch of this repository (not a fork's) merged or
+// closed.
 func ended(heads []forge.PullHead, branch string) bool {
 	for _, h := range heads {
-		if h.HeadRef == branch && (h.State == "MERGED" || h.State == "CLOSED") {
+		if h.HeadRef == branch && !h.CrossRepo && (h.State == "MERGED" || h.State == "CLOSED") {
 			return true
 		}
 	}
