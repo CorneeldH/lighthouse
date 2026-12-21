@@ -189,17 +189,59 @@ func (r *round) takeOver(local string, open *forge.PullHead) error {
 	if err := r.fetch(open.HeadRef); err != nil {
 		return err
 	}
-	if _, err := r.main.do("worktree", "add", "-q", "-b", open.HeadRef, r.loc.wt, "origin/"+open.HeadRef); err != nil {
+	if err := r.checkOut(open.HeadRef, "origin/"+open.HeadRef); err != nil {
+		var refusal *Error
+		if errors.As(err, &refusal) {
+			return err
+		}
 		return errorf(http.StatusConflict, "cannot check out %s: %v", open.HeadRef, err)
 	}
 	r.branch, r.open = open.HeadRef, open
 	return nil
 }
 
+// checkOut makes the settings worktree on branch at start, after pruning the registration of a
+// worktree removed by hand. A local branch of that name is reused, reset to start, only when it
+// has no commit that is not on origin; otherwise it refuses (409) with those commits.
+func (r *round) checkOut(branch, start string, flags ...string) error {
+	if _, err := r.main.do("worktree", "prune"); err != nil {
+		return err
+	}
+	create := "-b"
+	exists, err := r.localExists(branch)
+	if err != nil {
+		return err
+	}
+	if exists {
+		commits, err := r.unpushed(branch)
+		if err != nil {
+			return err
+		}
+		if commits != "" {
+			return errorf(http.StatusConflict, "the local branch %s has commits that are not on origin; push or discard them first:\n%s", branch, commits)
+		}
+		create = "-B"
+	}
+	args := append(append([]string{"worktree", "add", "-q"}, flags...), create, branch, r.loc.wt, start)
+	_, err = r.main.do(args...)
+	return err
+}
+
+// localExists reports whether branch is a local branch.
+func (r *round) localExists(branch string) (bool, error) {
+	_, code, err := r.main.exec("rev-parse", "--verify", "-q", "refs/heads/"+branch)
+	return code == 0 && err == nil, err
+}
+
+// unpushed is every commit of branch that is on no branch of origin, one `<hash> <subject>` a line.
+func (r *round) unpushed(branch string) (string, error) {
+	return r.main.do("log", "--format=%h %s", branch, "--not", "--remotes=origin")
+}
+
 // drop removes the local round branch and its worktree, only when branch has no commit that is
 // not on origin; otherwise it refuses with why and the commits.
 func (r *round) drop(branch, why string) error {
-	commits, err := r.main.do("log", "--format=%h %s", branch, "--not", "--remotes=origin")
+	commits, err := r.unpushed(branch)
 	if err != nil {
 		return err
 	}
@@ -224,7 +266,7 @@ func (r *round) start() error {
 	if err != nil {
 		return err
 	}
-	if _, err := r.main.do("worktree", "add", "-q", "--no-track", "-b", name, r.loc.wt, "origin/"+r.loc.defaultBranch); err != nil {
+	if err := r.checkOut(name, "origin/"+r.loc.defaultBranch, "--no-track"); err != nil {
 		return err
 	}
 	r.branch, r.fresh = name, true
@@ -246,11 +288,11 @@ func (r *round) freeName() (string, error) {
 
 // taken reports whether name is a local branch or a branch on origin.
 func (r *round) taken(name string) (bool, error) {
-	_, code, err := r.main.exec("rev-parse", "--verify", "-q", "refs/heads/"+name)
-	if err != nil || code == 0 {
-		return code == 0, err
+	local, err := r.localExists(name)
+	if err != nil || local {
+		return local, err
 	}
-	_, code, err = r.main.exec("ls-remote", "--exit-code", "origin", "refs/heads/"+name)
+	_, code, err := r.main.exec("ls-remote", "--exit-code", "origin", "refs/heads/"+name)
 	switch {
 	case err != nil:
 		return false, err
