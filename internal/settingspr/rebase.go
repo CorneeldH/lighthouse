@@ -42,6 +42,20 @@ func (r *round) proofOnBase(d Deps, repo Repo) error {
 	return errors.Join(proofErr, resetErr, cleanErr, checkoutErr)
 }
 
+// proofWhereItLands runs the pack proof on the round when it holds origin/<default>, else on
+// origin/<default> itself: the catch-up of the next Set or CreatePR brings that pack in, so a
+// round that is only behind an upgraded base is no pack failure. It changes no branch.
+func (r *round) proofWhereItLands(d Deps, repo Repo) error {
+	holds, err := r.holdsBase()
+	switch {
+	case err != nil:
+		return err
+	case holds:
+		return packProof(d, repo, r)
+	}
+	return r.proofOnBase(d, repo)
+}
+
 // pushed reports whether origin has the branch of the round.
 func (r *round) pushed() (bool, error) {
 	_, code, err := r.main.exec("ls-remote", "--exit-code", "origin", "refs/heads/"+r.branch)

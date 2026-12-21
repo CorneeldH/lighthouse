@@ -145,7 +145,7 @@ func (r *round) liveProof(d Deps, repo Repo, b *BranchState) error {
 // proofLocked runs the pack proof, with the repo lock already held, and notes its outcome in b. A
 // failed proof restores the worktree.
 func (r *round) proofLocked(d Deps, repo Repo, b *BranchState) error {
-	proofErr := packProof(d, repo, r)
+	proofErr := r.proofWhereItLands(d, repo)
 	b.PackOK, b.PackReason = proofErr == nil, ""
 	if proofErr == nil {
 		return nil

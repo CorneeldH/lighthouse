@@ -231,13 +231,11 @@ func (r *round) prInfo() *PRInfo {
 	return &PRInfo{Number: r.open.Number, State: r.open.State}
 }
 
-// apply runs the pack proof, writes c, runs init and commits; with an open PR it brings
-// origin/<default> in and pushes too.
+// apply runs the pack proof, writes c, runs init and commits; with an open PR it pushes too. A
+// round behind origin/<default> catches up first (proof on the new base included): after a pack
+// change on main, the old pack of the round says nothing about the binary.
 func (r *round) apply(d Deps, repo Repo, c change) error {
-	if err := r.mark(); err != nil {
-		return err
-	}
-	if err := packProof(d, repo, r); err != nil {
+	if err := r.prove(d, repo); err != nil {
 		return err
 	}
 	if err := writeChange(r.loc.wt, c); err != nil {
