@@ -1826,6 +1826,11 @@ export type getSettingsResponse404 = {
   status: 404
 }
 
+export type getSettingsResponse409 = {
+  data: ErrorModel
+  status: 409
+}
+
 export type getSettingsResponse422 = {
   data: ErrorModel
   status: 422
@@ -1839,7 +1844,7 @@ export type getSettingsResponse500 = {
 export type getSettingsResponseSuccess = (getSettingsResponse200) & {
   headers: Headers;
 };
-export type getSettingsResponseError = (getSettingsResponse404 | getSettingsResponse422 | getSettingsResponse500) & {
+export type getSettingsResponseError = (getSettingsResponse404 | getSettingsResponse409 | getSettingsResponse422 | getSettingsResponse500) & {
   headers: Headers;
 };
 

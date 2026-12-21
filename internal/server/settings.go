@@ -58,7 +58,7 @@ var settingsErrors = []int{403, 404, 409, 415, 422, 502}
 func registerSettings(api huma.API, s SettingsAPI) {
 	huma.Register(api, huma.Operation{
 		OperationID: "get-settings", Method: http.MethodGet, Path: "/api/settings",
-		Errors: []int{404},
+		Errors: []int{404, 409, 500},
 	}, func(ctx context.Context, in *settingsInput) (*settingsOutput, error) {
 		out, err := s.Settings(ctx, in.Repo)
 		return &settingsOutput{Body: out}, settingsError(err)

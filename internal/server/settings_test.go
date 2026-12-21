@@ -208,3 +208,34 @@ func TestSettingsNullValueIsUnset(t *testing.T) {
 		t.Errorf("missing value: status %d, sets %v, want 422 and no call", rec.Code, f.sets)
 	}
 }
+
+// Red when the description of a settings endpoint leaves out a status the handler answers: Read
+// answers 404, 409 (a branch whose lighthouse.toml does not read) and 500, every settings
+// endpoint 500 for an error that is not a refusal.
+func TestSettingsDeclaredErrors(t *testing.T) {
+	rec := get(New(testSite(), testDeps(stubSource{}, nil)), "/api/openapi.json")
+	var doc struct {
+		Paths map[string]map[string]struct {
+			Responses map[string]any `json:"responses"`
+		} `json:"paths"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &doc); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		path, method string
+		want         []string
+	}{
+		{"/api/settings", "get", []string{"404", "409", "500"}},
+		{"/api/settings", "post", []string{"409", "422", "500", "502"}},
+		{"/api/settings/pr", "post", []string{"409", "500", "502"}},
+		{"/api/settings/discard", "post", []string{"409", "500", "502"}},
+	} {
+		responses := doc.Paths[tc.path][tc.method].Responses
+		for _, status := range tc.want {
+			if _, ok := responses[status]; !ok {
+				t.Errorf("%s %s declares no %s", tc.method, tc.path, status)
+			}
+		}
+	}
+}
