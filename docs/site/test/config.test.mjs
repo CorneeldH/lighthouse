@@ -47,6 +47,10 @@ const NOT_READERS = [
     "the name of a unit in a list of tools, not a read of the command"],
   ["python.source_dirs", "pack/python/scripts/quality/prcov.py",
     "its docstring names the key; the directories arrive as an argument from ratchet.py"],
+  ["project.language", "internal/cli/config_settings.go",
+    "an example in the help of `config set`; the command reads no key itself"],
+  ["worktree_audit.protected_refs", "internal/cli/config_settings.go",
+    "an example in the help of `config set`; the command reads no key itself"],
   ["host.controller", "internal/repoconfig/repoconfig.go",
     "its tags host and controller are [forge] host and [controller] of lighthouse.toml, not host.toml"],
 ];

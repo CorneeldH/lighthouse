@@ -24,6 +24,8 @@ type settingsAdapter struct {
 	forges map[string]forge.Forge // the forge per slug; a repo without one cannot change its round
 	status *settingspr.StatusCache
 	base   settingspr.Deps // Forge and Status are set per call
+	// live makes Settings read the PR state and run the pack proof now: the CLI has no refresher.
+	live bool
 }
 
 // newSettingsAdapter serves the repos of lr, each with its forge from forges.
@@ -73,7 +75,7 @@ func (a *settingsAdapter) Settings(ctx context.Context, slug string) (settingspr
 	if err != nil {
 		return settingspr.Settings{}, err
 	}
-	s, err := settingspr.Read(ctx, a.deps(slug), repo, false)
+	s, err := settingspr.Read(ctx, a.deps(slug), repo, a.live)
 	return withReason(s, reason), err
 }
 

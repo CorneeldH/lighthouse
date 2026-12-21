@@ -36,6 +36,9 @@ var parityCommands = map[string]string{
 	"get-levels":                 "level",
 	"get-level-log":              "level log",
 	"get-settings":               "config",
+	"post-settings":              "config set",
+	"post-settings-pr":           "config pr",
+	"post-settings-discard":      "config discard",
 }
 
 // parityException takes an operation out of the parity rule. A permanent exception
@@ -46,19 +49,11 @@ type parityException struct {
 	Issue  string // "#<nr>" for a temporary exception, else empty
 }
 
-// settingsIssue closes the temporary exceptions of the settings endpoints.
-const settingsIssue = "#873"
-
 var parityExceptions = map[string]parityException{
 	"get-health":         {Reason: "covered by `lighthouse version`"},
 	"get-latest-comment": {Reason: "a redirect for links in the UI, no data"},
 	"post-hub-ingest":    {Reason: "machine-tot-machine: de CLI-tegenhanger is de zendkant `lighthouse hub send`, niet een commando dat dit endpoint lokaal bedient"},
 	"get-level-repos":    {Reason: "lists the repos of [dispatch] repos; the CLI reads the repo of its working directory"},
-	// Temporary within #873: the next task of that issue adds config set, pr and discard and
-	// moves these three to parityCommands.
-	"post-settings":         {Reason: "`config set` follows in the same issue", Issue: settingsIssue},
-	"post-settings-pr":      {Reason: "`config pr` follows in the same issue", Issue: settingsIssue},
-	"post-settings-discard": {Reason: "`config discard` follows in the same issue", Issue: settingsIssue},
 }
 
 const openAPIPath = "../../web/openapi.json"

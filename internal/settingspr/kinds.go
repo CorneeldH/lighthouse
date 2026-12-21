@@ -64,6 +64,20 @@ func classify(layer Layer, key string, schemaKind string) (kind string, editable
 	return c.kind, c.editable, c.reason, c.cli, c.choices
 }
 
+// KindOf is the kind Read shows for key in layer, "unknown" when no reader knows it. The CLI
+// parses a value by it: bare text for "str" and "choice", a TOML literal for the rest.
+func KindOf(layer Layer, key string) string {
+	schemaKind := config.KindOf(key)
+	if layer == LayerHost {
+		var ok bool
+		if schemaKind, ok = hostInventory()[key]; !ok {
+			schemaKind = "unknown"
+		}
+	}
+	kind, _, _, _, _ := classify(layer, key, schemaKind)
+	return kind
+}
+
 // projectClass classifies a key of lighthouse.toml or of the stand layer.
 func projectClass(key, schemaKind string) class {
 	if choices := choicesOf(key); choices != nil {

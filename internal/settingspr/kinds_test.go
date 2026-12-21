@@ -73,3 +73,26 @@ func TestClassifyKinds(t *testing.T) {
 		}
 	}
 }
+
+// Red when KindOf takes the kind from another source than the one Read shows: the CLI parses a
+// value by it, so a host key must use the host inventory and a stand key its choices.
+func TestKindOfPerLayer(t *testing.T) {
+	cases := []struct {
+		layer     Layer
+		key, want string
+	}{
+		{LayerProject, "project.language", "choice"},
+		{LayerStand, "components.md-link-check", "choice"},
+		{LayerProject, "worktree_audit.protected_refs", "list[str]"},
+		{LayerProject, "test_gate.slots", "int"},
+		{LayerProject, "nope.key", "unknown"},
+		{LayerHost, "dispatch.slots", "int"},
+		{LayerHost, "dispatch.repos", "list[str]"},
+		{LayerHost, "spare.key", "unknown"},
+	}
+	for _, c := range cases {
+		if got := KindOf(c.layer, c.key); got != c.want {
+			t.Errorf("KindOf(%s, %s) = %q, want %q", c.layer, c.key, got, c.want)
+		}
+	}
+}
