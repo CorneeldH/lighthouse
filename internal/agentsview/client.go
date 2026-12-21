@@ -21,7 +21,9 @@ const (
 	VersionPath = "/api/v1/version"
 	// MinAPIVersion is the oldest api_version that has every parameter the client sends
 	// (include_one_shot, include_automated, include_children, flat, active_since, cursor,
-	// messages from/limit). Verified against api_version 57; a newer version only adds fields.
+	// messages from/limit). Verified against api_version 57 (agentsview v0.51.0, the upstream
+	// source read for this client); the spec measured api_version 69 on v0.52.0, which is not
+	// needed. A newer version only adds fields.
 	MinAPIVersion = 57
 
 	sessionsPath  = "/api/v1/sessions"
@@ -48,7 +50,20 @@ var ErrUnavailable = errors.New("agentsview unavailable")
 // ErrAuthRequired marks a 401: the caller reads it as StateAuthRequired.
 var ErrAuthRequired = errors.New("agentsview requires authentication")
 
+// StatusError is a response status other than 200, 401 and 5xx (for example a 404 or a 400 on a
+// parameter a future server rejects).
+type StatusError struct {
+	Path string
+	Code int
+}
+
+func (e *StatusError) Error() string { return fmt.Sprintf("agentsview %s: HTTP %d", e.Path, e.Code) }
+
 // Client reads the agentsview Session API. It never retries; the deadline is the context's.
+//
+// Error contract: Sessions and Messages return an error for any failure (ErrUnavailable,
+// ErrAuthRequired, *StatusError, a decoding error). The caller treats every one as "note a
+// reason and continue", never as a reason to abort the pass.
 type Client struct {
 	BaseURL string
 	HTTP    *http.Client
@@ -106,21 +121,19 @@ type apiToolCall struct {
 }
 
 type apiMessage struct {
-	ID              int64  `json:"id"`
-	Ordinal         int64  `json:"ordinal"`
-	Role            string `json:"role"`
-	Model           string `json:"model"`
-	ReasoningEffort string `json:"reasoning_effort"`
-	Timestamp       string `json:"timestamp"`
-	OutputTokens    int64  `json:"output_tokens"`
-	TokenUsage      struct {
-		Input         int64 `json:"input_tokens"`
-		Output        int64 `json:"output_tokens"`
-		CacheRead     int64 `json:"cache_read_input_tokens"`
-		CacheCreation int64 `json:"cache_creation_input_tokens"`
-	} `json:"token_usage"`
-	IsSidechain bool          `json:"is_sidechain"`
-	ToolCalls   []apiToolCall `json:"tool_calls"`
+	ID              int64           `json:"id"`
+	Ordinal         int64           `json:"ordinal"`
+	Role            string          `json:"role"`
+	Model           string          `json:"model"`
+	ReasoningEffort string          `json:"reasoning_effort"`
+	Timestamp       string          `json:"timestamp"`
+	OutputTokens    json.RawMessage `json:"output_tokens"`
+	// TokenUsage is typed `{}` in the OpenAPI document. The Claude-style keys read below
+	// (input_tokens, cache_read_input_tokens, ...) are verified for Claude only; for Codex and
+	// OpenCode they are an assumption. Anything else decodes to zero tokens, never an error.
+	TokenUsage  json.RawMessage `json:"token_usage"`
+	IsSidechain bool            `json:"is_sidechain"`
+	ToolCalls   []apiToolCall   `json:"tool_calls"`
 }
 
 type apiMessageList struct {
@@ -157,7 +170,7 @@ func (c Client) get(ctx context.Context, path string, q url.Values) ([]byte, err
 	case resp.StatusCode >= 500:
 		return nil, fmt.Errorf("%w: %s", ErrUnavailable, resp.Status)
 	case resp.StatusCode != http.StatusOK:
-		return nil, fmt.Errorf("agentsview %s: %s", path, resp.Status)
+		return nil, &StatusError{Path: path, Code: resp.StatusCode}
 	}
 	body, err := io.ReadAll(io.LimitReader(resp.Body, maxBody))
 	if err != nil {
@@ -174,6 +187,10 @@ func (c Client) Ping(ctx context.Context) (State, error) {
 		return stateOf(err), err
 	}
 	v, err := c.apiVersion(ctx)
+	var se *StatusError
+	if errors.As(err, &se) && se.Code == http.StatusNotFound {
+		return StateTooOld, err // an old server has no version endpoint
+	}
 	if err != nil {
 		return stateOf(err), err
 	}
@@ -346,20 +363,40 @@ func (c Client) messagePage(ctx context.Context, path string, q url.Values) (api
 	return list, nil
 }
 
+// number reads a JSON integer; anything else (absent, string, array) is 0.
+func number(raw json.RawMessage) int64 {
+	var n int64
+	if json.Unmarshal(raw, &n) != nil {
+		return 0
+	}
+	return n
+}
+
+// usageOf reads the token counts of a token_usage value; a non-object gives all zeros.
+func usageOf(raw json.RawMessage) map[string]json.RawMessage {
+	var m map[string]json.RawMessage
+	if json.Unmarshal(raw, &m) != nil {
+		return nil
+	}
+	return m
+}
+
 func (m apiMessage) message() Message {
+	u := usageOf(m.TokenUsage)
 	out := Message{
 		ID: m.ID, Ordinal: m.Ordinal, Role: m.Role, Model: m.Model, ReasoningEffort: m.ReasoningEffort,
 		Timestamp:   parseTime(&m.Timestamp),
-		InputTokens: m.TokenUsage.Input, CacheReadTokens: m.TokenUsage.CacheRead,
-		CacheCreationTokens: m.TokenUsage.CacheCreation,
-		OutputTokens:        max(m.OutputTokens, m.TokenUsage.Output),
+		InputTokens: number(u["input_tokens"]), CacheReadTokens: number(u["cache_read_input_tokens"]),
+		CacheCreationTokens: number(u["cache_creation_input_tokens"]),
+		OutputTokens:        max(number(m.OutputTokens), number(u["output_tokens"])),
 		IsSidechain:         m.IsSidechain,
 	}
 	for _, tc := range m.ToolCalls {
-		out.ToolCalls = append(out.ToolCalls, ToolCall{
-			ToolName: tc.ToolName, InputJSON: json.RawMessage(tc.InputJSON),
-			SkillName: tc.SkillName, SubagentSessionID: tc.SubagentSessionID,
-		})
+		call := ToolCall{ToolName: tc.ToolName, SkillName: tc.SkillName, SubagentSessionID: tc.SubagentSessionID}
+		if tc.InputJSON != "" {
+			call.InputJSON = json.RawMessage(tc.InputJSON)
+		}
+		out.ToolCalls = append(out.ToolCalls, call)
 	}
 	return out
 }

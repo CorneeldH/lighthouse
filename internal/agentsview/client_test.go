@@ -265,3 +265,97 @@ func TestUnknownFieldsIgnored(t *testing.T) {
 		t.Fatalf("unknown fields: %v", err)
 	}
 }
+
+// repeatServer answers every sessions request with page 1, whose next_cursor never changes.
+func repeatServer(t *testing.T) *httptest.Server {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		serveJSON(w, fixture(t, "sessions_page1.json"))
+	}))
+	t.Cleanup(srv.Close)
+	return srv
+}
+
+func TestSessionsRepeatedCursorStops(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	got, err := Client{BaseURL: repeatServer(t).URL}.Sessions(ctx, []string{"codex"}, time.Time{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 {
+		t.Fatalf("got %d sessions, want 1 (same session on every page, returned once)", len(got))
+	}
+}
+
+func statusServer(t *testing.T, code int) *httptest.Server {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		http.Error(w, "x", code)
+	}))
+	t.Cleanup(srv.Close)
+	return srv
+}
+
+func TestMessagesAuthAndServerErrors(t *testing.T) {
+	c := Client{BaseURL: statusServer(t, http.StatusUnauthorized).URL}
+	if _, err := c.Messages(context.Background(), "x"); !errors.Is(err, ErrAuthRequired) {
+		t.Fatalf("401: err = %v", err)
+	}
+	c = Client{BaseURL: statusServer(t, http.StatusBadGateway).URL}
+	if _, err := c.Messages(context.Background(), "x"); !errors.Is(err, ErrUnavailable) {
+		t.Fatalf("5xx: err = %v", err)
+	}
+}
+
+func TestOtherStatusIsStatusError(t *testing.T) {
+	c := Client{BaseURL: statusServer(t, http.StatusBadRequest).URL}
+	_, err := c.Sessions(context.Background(), []string{"codex"}, time.Time{})
+	var se *StatusError
+	if !errors.As(err, &se) || se.Code != http.StatusBadRequest {
+		t.Fatalf("err = %v, want StatusError 400", err)
+	}
+}
+
+func versionServer(t *testing.T, version func(http.ResponseWriter)) *httptest.Server {
+	return pingServer(t, okPing(t), version)
+}
+
+func TestPingVersionMissingOrNotFoundIsTooOld(t *testing.T) {
+	for name, h := range map[string]func(http.ResponseWriter){
+		"no api_version": func(w http.ResponseWriter) { serveJSON(w, []byte(`{"version":"v0.1.0"}`)) },
+		"404":            func(w http.ResponseWriter) { http.NotFound(w, nil) },
+	} {
+		if st, _ := (Client{BaseURL: versionServer(t, h).URL}).Ping(context.Background()); st != StateTooOld {
+			t.Errorf("%s: Ping = %v, want StateTooOld", name, st)
+		}
+	}
+}
+
+func TestPingFutureVersionOK(t *testing.T) {
+	srv := versionServer(t, func(w http.ResponseWriter) { serveJSON(w, []byte(`{"api_version":9999,"new":1}`)) })
+	if st, err := (Client{BaseURL: srv.URL}).Ping(context.Background()); st != StateOK || err != nil {
+		t.Fatalf("Ping = %v, %v", st, err)
+	}
+}
+
+func TestOddTokenUsageDoesNotAbort(t *testing.T) {
+	for _, tu := range []string{`"text"`, `[1]`, `7`, `{"input_tokens":"x","cache_read_input_tokens":3}`} {
+		body := `{"messages":[{"id":1,"ordinal":0,"role":"assistant","output_tokens":"bad","token_usage":` + tu + `,"tool_calls":[{"tool_name":"t"}]}],"count":1,"last_ordinal":0}`
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Query().Get("from") == "0" {
+				serveJSON(w, []byte(body))
+				return
+			}
+			serveJSON(w, []byte(`{"messages":[],"count":0}`))
+		}))
+		got, err := Client{BaseURL: srv.URL}.Messages(context.Background(), "s")
+		srv.Close()
+		if err != nil || len(got) != 1 {
+			t.Fatalf("token_usage %s: %v, %d messages", tu, err, len(got))
+		}
+		if got[0].ToolCalls[0].InputJSON != nil {
+			t.Fatalf("empty input_json must stay nil, got %q", got[0].ToolCalls[0].InputJSON)
+		}
+	}
+}
