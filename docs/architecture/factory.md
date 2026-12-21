@@ -35,6 +35,7 @@ repo_only:
 | [packs](packs.md) | 5 packages: internal/complexity, internal/gate, internal/importcheck, internal/importparse, internal/lintcheck |
 | [product](product.md) | 7 packages: cmd/lighthouse, internal/cli, internal/direction, internal/prompt, internal/redcause, internal/selfupdate, internal/version |
 | [server](server.md) | 11 packages: internal/forgecache, internal/hubsync, internal/overview, internal/priorities, internal/prioweight, internal/report, internal/server, internal/steer, internal/store, internal/telemetry/report, internal/web |
+| [settings](settings.md) | 1 packages: internal/settingspr |
 | [usage](usage.md) | 3 packages: internal/park, internal/usage, internal/usageguard |
 | [packs](packs.md) | 7 packs: core, expo, go, node, powershell, python, shell; 6 workflows |
 

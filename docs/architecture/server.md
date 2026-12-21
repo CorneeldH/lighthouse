@@ -37,7 +37,7 @@ paths:
 | [internal/web](../../internal/web) | Package web embeds the built single-page app, or a placeholder when it is not built. |
 | [web/](../../web) | The single-page app (React, Vite) that the binary embeds once it is built. |
 
-**Depends on:** [core](core.md), [dispatcher](dispatcher.md), [init](init.md), [product](product.md), [usage](usage.md)
+**Depends on:** [core](core.md), [dispatcher](dispatcher.md), [init](init.md), [product](product.md), [settings](settings.md), [usage](usage.md)
 
 **Used by:** [core](core.md), [dispatcher](dispatcher.md), [product](product.md)
 <!-- lighthouse:end architecture -->
@@ -98,6 +98,7 @@ own; it shows what the tick, triage and the board decide. The periodic report of
   repositories as `/api/runs`), and `POST /api/brake/seen` marks a brake fault (a brake closed by a
   missing measurement, `internal/brakefaults`) as seen (`GET /api/brake/faults` reads the ones past
   `dispatch.fault_alert_after`, read once at startup).
+  Settings round: see [settings](settings.md).
 - **Design system.** One source of values, one rulebook. The tokens live in
   [`web/src/styles/tokens.css`](../../web/src/styles/tokens.css) (surfaces, state roles `act`,
   `think`, `done`, `wait`, `error` and the data colours, each a `light-dark()` pair, except the neutral

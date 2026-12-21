@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"maps"
 	"math"
 	"math/big"
 	"net"
@@ -43,6 +44,24 @@ var hostKeys = []string{
 	"host.gate_min_mem_available_gb",
 	"host.gate_min_swap_free_gb",
 }
+
+// hostKinds is the kind of every key of hostKeys, as readIdentity, readScanLimits and readGate
+// read it.
+var hostKinds = map[string]string{
+	"host.name":                      "str",
+	"host.tailscale_ip":              "str",
+	"host.controller":                "bool",
+	"host.gate_slice":                "str",
+	"host.scan_memory_max":           "str",
+	"host.scan_cpu_quota":            "str",
+	"host.gate_slots":                "int",
+	"host.gate_min_mem_available_gb": "float",
+	"host.gate_min_swap_free_gb":     "float",
+}
+
+// HostKeys is every key of [host] that LoadHost reads, as `host.<key>` with its kind ("str",
+// "bool", "int" or "float").
+func HostKeys() map[string]string { return maps.Clone(hostKinds) }
 
 // optionalHostKeys are the host keys a host without host.toml simply does not have: not set
 // (rc 1), not a configuration error (rc 2).

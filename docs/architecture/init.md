@@ -49,7 +49,7 @@ skills:
 
 **Depends on:** [core](core.md), [dispatcher](dispatcher.md), [meta](meta.md), [product](product.md)
 
-**Used by:** [core](core.md), [dispatcher](dispatcher.md), [meta](meta.md), [packs](packs.md), [product](product.md), [server](server.md), [usage](usage.md)
+**Used by:** [core](core.md), [dispatcher](dispatcher.md), [meta](meta.md), [packs](packs.md), [product](product.md), [server](server.md), [settings](settings.md), [usage](usage.md)
 <!-- lighthouse:end architecture -->
 
 ## What it does
@@ -121,6 +121,8 @@ uses (`lighthouse.toml`, `host.toml`).
   installed and the hooks only read that file; `init --upgrade --level <name>` switches. The
   runtime side of the stands is in [core](core.md). The `[prevents]` table of a `levels.toml` is
   read at runtime only; init writes nothing of it to `components.toml`.
+- **Worktree-only run.** `Options.WorktreeOnly` writes nothing outside the worktree (no shared git
+  dir, `host.toml`, labels or forge settings); `internal/settingspr` uses it. See [server](server.md).
 - **Files outside the units.** Init seeds `.github/dependabot.yml` (one block per ecosystem it
   finds), the labels file (`--labels`) and the direction documents (`--direction`) once, adds the
   `.gitattributes` rules, and proposes `~/.config/lighthouse/host.toml` only when `tailscale ip -4`
@@ -267,8 +269,7 @@ uses (`lighthouse.toml`, `host.toml`).
 - A plugin (Claude Code, Codex or OpenCode; direction doc, N1): three formats and install routes, per
   user or host so a clone, CI or controller run lacks it, and it writes no repo files (`AGENTS.md` block, workflows, `lighthouse.toml`).
 - An automatic upgrade of a repo; `/lighthouse-upgrade` always starts by hand (N2).
-- Changing the defaults of `paths.specs` and `paths.plans` in the config readers: a repo that
-  never upgraded keeps its committed specs working; only `init --upgrade` moves it to the work directory.
+- Changing the defaults of `paths.specs` and `paths.plans` in the readers: a repo that never upgraded keeps its committed specs; only `init --upgrade` moves it.
 - Registering hooks in exec form (no shell) to avoid Git Bash on Windows: `run.sh` blocks
   fail-closed when the binary is missing and one shell-form registration serves every platform.
 - Uninstall as its own package or `init --remove`: it is a mode of `internal/initcmd`, so reconcile, the conflict gate and the diff exist once.
@@ -293,8 +294,7 @@ uses (`lighthouse.toml`, `host.toml`).
   with the admin token of the user; init cannot tell a terminal from a pipe.
 - Hook scripts with CRLF line endings fail open (a `run.sh` with CRLF does not start). Git for
   Windows checks files out as CRLF, which is why reconcile ignores CRLF and init adds the
-  `.gitattributes` rules. `lighthouse check-hooks` checks that step 2 only on text files: a file with
-  a NUL byte or one that `git check-ignore` names (such as `__pycache__/*.pyc`) is skipped, because
-  `\r\n` is plain data there.
+  `.gitattributes` rules. `lighthouse check-hooks` skips binary files (a NUL byte) and files that
+  `git check-ignore` names (such as `__pycache__/*.pyc`): `\r\n` is plain data there.
 - On native Windows without Git Bash a `sh` hook silently blocks nothing; `lighthouse check-hooks`
   is the check for that (see [core](core.md)).

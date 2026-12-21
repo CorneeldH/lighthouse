@@ -38,6 +38,7 @@ e78d8910
 2-area:packs
 2-area:init
 2-area:server
+2-area:settings
 2-area:dispatcher
 2-area:usage
 3-blocked-external

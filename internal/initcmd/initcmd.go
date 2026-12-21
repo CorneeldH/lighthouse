@@ -66,6 +66,12 @@ const (
 type Options struct {
 	Dir                 string // working directory; the root comes from git rev-parse --show-toplevel
 	Upgrade, Force, Yes bool
+	// WorktreeOnly writes nothing outside the worktree root. It skips every write that reaches
+	// beyond root: the secret-scan block in the pre-push hook of the shared git dir
+	// (reconcilePrePush), host.toml in the home directory (offerHost, offerAgentsview), the
+	// label sync on the forge (syncLabels) and the security settings on the forge
+	// (applySecurity). The reads stay.
+	WorktreeOnly        bool
 	Labels              bool                                                      // --labels: propose the label taxonomy file, [labels] and [paths] labels
 	CreateLabels        bool                                                      // --create-labels (with --labels): create the missing labels on the remote
 	Direction           bool                                                      // --direction: seed the missing direction documents and their [paths] keys
@@ -257,27 +263,34 @@ func execute(o Options) error {
 		return err
 	}
 	// The block is no file of the plan (.git/hooks is not tracked): it follows the plan, applied or empty.
-	if scanShipped {
-		reconcilePrePush(root, blockStand, scanBlock, o)
-	}
+	installBlock(o, root, scanShipped, blockStand, scanBlock)
 	reportAfterWrite(o, root, lookup, desired, plan)
 	runAudit(o, root, initialized, len(paths))
 	runImportsBaseline(o, root, initialized, len(paths))
-	if o.Labels {
-		syncLabels(o, root)
-	}
+	syncLabels(o, root)
 	return finishOffers(o, in, noChanges)
 }
 
 // finishOffers asks the host and agentsview questions and, when nothing changed and nothing
 // failed, ends the output with `No changes.`: the reports and notes above it come first.
 func finishOffers(o Options, in *prompt.Reader, noChanges bool) error {
+	if o.WorktreeOnly {
+		return finishQuietly(o, noChanges)
+	}
 	if err := offerHost(o, in); err != nil {
 		return err
 	}
 	if err := offerAgentsview(o, in); err != nil {
 		return err
 	}
+	if noChanges {
+		_, _ = fmt.Fprintln(o.Out, "No changes.")
+	}
+	return nil
+}
+
+// finishQuietly ends a WorktreeOnly run: host.toml lives in the home directory, so nothing is offered.
+func finishQuietly(o Options, noChanges bool) error {
 	if noChanges {
 		_, _ = fmt.Fprintln(o.Out, "No changes.")
 	}
@@ -504,6 +517,9 @@ func writePlan(o Options, root string, in *prompt.Reader, plan map[string]*plann
 	if err := writeFiles(o, root, plan, paths, levelLine); err != nil {
 		return false, err
 	}
+	if o.WorktreeOnly {
+		return false, nil
+	}
 	if set := applySecurity(o, sec.forge, settings); set > 0 {
 		_, _ = fmt.Fprintf(o.Out, "Set %d setting(s).\n", set)
 	}
@@ -554,8 +570,20 @@ func reportAfterWrite(o Options, root string, lookup packs.Lookup, desired []pac
 	}
 }
 
-// syncLabels synchronises the taxonomy with the forge; a failure is a warning, never an error.
+// installBlock reconciles the secret-scan block when the pack ships it; WorktreeOnly leaves the
+// shared git dir alone.
+func installBlock(o Options, root string, shipped bool, stand levels.Stand, block string) {
+	if shipped && !o.WorktreeOnly {
+		reconcilePrePush(root, stand, block, o)
+	}
+}
+
+// syncLabels synchronises the taxonomy with the forge, with --labels and not WorktreeOnly; a
+// failure is a warning, never an error.
 func syncLabels(o Options, root string) {
+	if !o.Labels || o.WorktreeOnly {
+		return
+	}
 	sync := o.SyncLabels
 	if sync == nil {
 		var f forge.Forge
