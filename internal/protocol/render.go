@@ -82,9 +82,10 @@ func RenderDone(session, prURL, note, language string) string {
 }
 
 // RenderPusherDone renders the `🤖 Done` of the merge pusher after its merge of the PR at prURL:
-// no session, since no session ran.
-func RenderPusherDone(prURL, note, language string) string {
-	text := Robot + " " + Heading("kind_done", language) + "\npr: " + prURL
+// no session, since no session ran. A merge decided by rule adds the fields of its decision
+// (PushDecision) after the pr.
+func RenderPusherDone(prURL, note, language string, decided ...PushDecision) string {
+	text := strings.Join(append([]string{Robot + " " + Heading("kind_done", language), "pr: " + prURL}, decisionLines(decided)...), "\n")
 	if strings.TrimSpace(note) != "" {
 		text += "\n\n" + strings.TrimSpace(note)
 	}

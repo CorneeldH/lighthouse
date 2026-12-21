@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/CorneeldH/lighthouse/internal/decision"
 	"github.com/CorneeldH/lighthouse/internal/forge"
 	"github.com/CorneeldH/lighthouse/internal/hostconfig"
 	"github.com/CorneeldH/lighthouse/internal/protocol"
@@ -31,12 +32,17 @@ type fakeMerger struct {
 	calls  []string // "<pr>@<sha>"
 	errs   []error
 	err    error
+	// onMerge runs at each MergePR call, before it answers.
+	onMerge func()
 }
 
 func (m *fakeMerger) MergePR(_ context.Context, n int, sha string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.calls = append(m.calls, strconv.Itoa(n)+"@"+sha)
+	if m.onMerge != nil {
+		m.onMerge()
+	}
 	if len(m.errs) > 0 {
 		err := m.errs[0]
 		m.errs = m.errs[1:]
@@ -506,4 +512,313 @@ func (f movingForge) BranchPRs(ctx context.Context, b string) ([]forge.PR, error
 		return first, err
 	}
 	return prs, err
+}
+
+// readyMerge is a merge row on a head that passes every check: a pushed workflow change, then a
+// changelog fragment.
+func readyMerge(t *testing.T) (*mergeFix, string) {
+	t.Helper()
+	m := newMergeFix(t)
+	pushed := m.commitWorkflow("ci.yml", preMergeWF)
+	m.recordPush(pushed)
+	head := m.commit("fragments/396.md", "- fragment\n")
+	m.originAt(head)
+	m.startMerge(head)
+	return m, head
+}
+
+// mergeQuestion checks that the merge pusher asked the human about workflow-merge for head
+// instead of merging: a Question of the point with pr, head and branch and without a sha or a
+// session, opening with the fixed question and the answer hint, its row closed as question with
+// the asking record.
+func (m *mergeFix) mergeQuestion(head, advice string) string {
+	m.t.Helper()
+	if len(m.merger.calls) != 0 || len(m.merger.tokens) != 0 {
+		m.t.Errorf("merged %v (tokens read %d), want a Question", m.merger.calls, len(m.merger.tokens))
+	}
+	body := m.forge.last(m.t)
+	header := protocol.Robot + " " + protocol.Heading("kind_question", "nl") + " · " + Command + "\nneed: " + protocol.NeedDo +
+		"\npoint: " + decision.PointWorkflowMerge + "\npr: 12\nhead: " + head + "\nbranch: " + branch + "\n\n"
+	if h, ok := protocol.ParseHeader(body); !ok || h.Kind != protocol.KindQuestion || h.Session != "" || !strings.HasPrefix(body, header) {
+		m.t.Errorf("Vraag %+v, want the header %q, no sha and no session:\n%s", h, header, body)
+	}
+	_, rest, _ := strings.Cut(body, "\n\n")
+	first, rest, _ := strings.Cut(rest, "\n\n")
+	if first != decision.QuestionLine(decision.PointWorkflowMerge, "nl") ||
+		!strings.HasPrefix(rest, protocol.Heading("decision_answer_hint", "nl")) {
+		m.t.Errorf("the Vraag does not open with the question of workflow-merge and the answer hint:\n%s", body)
+	}
+	row := m.row()
+	wantClosed(m.t, row, runs.Question)
+	d, _ := decision.ParseRecord(row.Decision)
+	want := decision.Decision{Point: decision.PointWorkflowMerge, Object: decision.ObjectPR(12, head),
+		Decider: decision.KindHuman, Advice: advice}
+	if d != want {
+		m.t.Errorf("row decision %+v, want %+v", d, want)
+	}
+	return body
+}
+
+// mergedDone checks that PR #12 merged once on head and returns the Done.
+func (m *mergeFix) mergedDone(head string) string {
+	m.t.Helper()
+	if want := "12@" + head; strings.Join(m.merger.calls, ",") != want {
+		m.t.Fatalf("merges = %v, want %s:\n%s", m.merger.calls, want, m.forge.last(m.t))
+	}
+	wantClosed(m.t, m.row(), runs.Done)
+	body := m.forge.last(m.t)
+	if h, ok := protocol.ParseHeader(body); !ok || h.Kind != protocol.KindDone {
+		m.t.Errorf("last comment %q, want the Done", body)
+	}
+	return body
+}
+
+// rejectOne makes the injection reviewer reject.
+func (m *mergeFix) rejectOne() {
+	m.cfg.Reviewers = []hostconfig.Reviewer{rv("supply-chain", "approve"), rv("injection", "reject")}
+}
+
+// A rule decider merges as before, without any reviewer, and its Done carries the decision; with
+// no decider at all the Done is the very text of before. Fails when decideMerge runs a reviewer or
+// asks for rule, when merged leaves the rule decision out of the Done, or adds it without one.
+func TestMergeRuleMergesAsToday(t *testing.T) {
+	t.Run("rule", func(t *testing.T) {
+		m, head := readyMerge(t)
+		m.req.Decider = decision.KindRule
+		m.cfg.Reviewers = []hostconfig.Reviewer{rv("supply-chain", "never"), rv("injection", "never")}
+		m.merge(head)
+		h, _ := protocol.ParseHeader(m.mergedDone(head))
+		if h.Fields["point"] != decision.PointWorkflowMerge || h.Fields["object"] != decision.ObjectPR(12, head) ||
+			h.Fields["answer"] != decision.AnswerYes || h.Fields["decider"] != "rule" {
+			t.Errorf("Done header %+v, want the rule decision", h.Fields)
+		}
+		if m.reviewerRan() {
+			t.Error("a reviewer ran for a rule decider")
+		}
+	})
+	t.Run("no decider", func(t *testing.T) {
+		m, head := readyMerge(t)
+		m.cfg.Reviewers = []hostconfig.Reviewer{rv("supply-chain", "never"), rv("injection", "never")}
+		m.merge(head)
+		want := protocol.Robot + " " + protocol.Heading("kind_done", "nl") + "\npr: " + prURL + "\n\n" + protocol.Heading("note_merged", "nl")
+		if got := m.mergedDone(head); got != want {
+			t.Errorf("Done = %q, want the Done of before %q", got, want)
+		}
+		if m.reviewerRan() || m.row().Decision != "" {
+			t.Errorf("reviewer ran %v, row decision %q; want neither", m.reviewerRan(), m.row().Decision)
+		}
+	})
+}
+
+// An agent whose reviewers all approve posts its 🤖 Decision before the merge, then merges. Fails
+// when the agent merges without a Decision, posts it after the merge, or asks.
+func TestMergeAgentYes(t *testing.T) {
+	m, head := readyMerge(t)
+	m.req.Decider = decision.KindAgent
+	var atMerge []string
+	m.merger.onMerge = func() { atMerge = m.decisionComments() }
+	m.merge(head)
+	m.mergedDone(head)
+	if len(atMerge) != 1 {
+		t.Fatalf("%d Decisions at the merge, want one before it", len(atMerge))
+	}
+	h, _ := protocol.ParseHeader(atMerge[0])
+	if d, ok := decision.ParseComment(h); !ok || d.Point != decision.PointWorkflowMerge || d.Object != decision.ObjectPR(12, head) ||
+		d.Answer != decision.AnswerYes || d.Decider != decision.KindAgent || d.By != "supply-chain,injection" {
+		t.Errorf("Decision %+v, want the agent's yes on pr:12@%s", d, head)
+	}
+}
+
+// An agent whose reviewer rejects does not merge: the human gets the Question, with advice no.
+// Fails when the agent merges on a reject, or closes the row any other way.
+func TestMergeAgentNoAsks(t *testing.T) {
+	m, head := readyMerge(t)
+	m.req.Decider = decision.KindAgent
+	m.rejectOne()
+	m.merge(head)
+	body := m.mergeQuestion(head, decision.AnswerNo)
+	if len(m.decisionComments()) != 0 || !strings.Contains(body, "injection: reject") {
+		t.Errorf("a Decision was posted, or the verdict is missing:\n%s", body)
+	}
+}
+
+// A human decider is always asked: with reviewers the Question carries their advice and verdict,
+// without reviewers neither. Fails when the human's merge goes ahead, or when askMerge drops the
+// advice or shows a verdict that no reviewer gave.
+func TestMergeHumanAsks(t *testing.T) {
+	advice := "**" + protocol.Heading("decision_advice", "nl") + ":** "
+	verdict := protocol.Heading("question_push_verdict", "nl")
+	t.Run("with reviewers", func(t *testing.T) {
+		m, head := readyMerge(t)
+		m.req.Decider = decision.KindHuman
+		m.merge(head)
+		body := m.mergeQuestion(head, decision.AnswerYes)
+		if !strings.Contains(body, advice+decision.AnswerYes) || !strings.Contains(body, verdict) ||
+			!strings.Contains(body, "+++ b/.github/workflows/ci.yml") {
+			t.Errorf("the Vraag lacks the advice, the verdict or the diff:\n%s", body)
+		}
+	})
+	t.Run("without reviewers", func(t *testing.T) {
+		m, head := readyMerge(t)
+		m.req.Decider = decision.KindHuman
+		m.cfg.Reviewers = nil
+		m.merge(head)
+		body := m.mergeQuestion(head, "")
+		if strings.Contains(body, advice) || strings.Contains(body, verdict) {
+			t.Errorf("a Vraag without reviewers shows advice or a verdict:\n%s", body)
+		}
+	})
+}
+
+// The reviewers judge the workflow diff of the PR against the default branch as it is on the
+// forge now: not pushed..head, no file outside .github/workflows/, and not the workflow change of
+// another PR that landed on the default branch after the clone last fetched it and that the PR
+// merged in. Fails when workflowDiffRange diffs from the pushed SHA, leaves out the path filter,
+// or when fetchHead does not fetch the default branch (the merge-base then comes from the stale ref).
+func TestMergeReviewSeesOnlyMergeBaseDiff(t *testing.T) {
+	m := newMergeFix(t)
+	m.req.Decider = decision.KindHuman
+	stdin := filepath.Join(m.dir, "reviewer.stdin")
+	stubScript(t, m.bin, "seeing", "the fake reviewer keeps its stdin",
+		"#!/bin/sh\ncat > "+stubbin.Quote(stdin)+"\nprintf '%s' '"+approveJSON+"' > \"$1\"\n")
+	m.cfg.Reviewers = []hostconfig.Reviewer{rv("supply-chain", "seeing"), rv("injection", "approve")}
+	base := m.head()
+	// The clone last fetched the default branch on the base: a push run of before.
+	tgit(t, m.dir, "init", "-q", "--bare", m.req.CloneDir)
+	tgit(t, m.req.CloneDir, "fetch", "-q", m.remote, "+refs/heads/main:refs/remotes/origin/main")
+	m.commitWorkflow("ci.yml", preMergeWF)
+	// Another PR lands a workflow and a file on the default branch.
+	write(t, filepath.Join(m.main, ".github", "workflows", "other.yml"), preMergeWF+"# OTHER PR\n")
+	write(t, filepath.Join(m.main, "other.txt"), "other\n")
+	tgit(t, m.main, "add", ".")
+	tgit(t, m.main, "commit", "-q", "-m", "other PR")
+	tgit(t, m.main, "push", "-q", "origin", "main")
+	tgit(t, m.wt, "merge", "-q", "--no-edit", "main")
+	m.recordPush(m.head())
+	head := m.commit("fragments/396.md", "- fragment\n")
+	m.originAt(head)
+	m.startMerge(head)
+	m.merge(head)
+	m.mergeQuestion(head, decision.AnswerYes)
+	text, err := os.ReadFile(stdin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := string(text)
+	if !strings.Contains(got, "+++ b/.github/workflows/ci.yml") {
+		t.Errorf("the reviewer did not see the PR's own workflow change (base %s):\n%s", base, got)
+	}
+	for _, bad := range []string{"other.yml", "OTHER PR", "other.txt", "fragments/396.md", "feature.txt"} {
+		if strings.Contains(got, bad) {
+			t.Errorf("the reviewer saw %q:\n%s", bad, got)
+		}
+	}
+}
+
+// Every machine yes is on the row before the merge. Fails when the merge pusher merges on a rule
+// or agent yes without noting it first.
+func TestMergeMachineYesStoresDecision(t *testing.T) {
+	for _, kind := range []decision.DeciderKind{decision.KindRule, decision.KindAgent} {
+		t.Run(string(kind), func(t *testing.T) {
+			m, head := readyMerge(t)
+			m.req.Decider = kind
+			var atMerge string
+			m.merger.onMerge = func() { atMerge = m.row().Decision }
+			m.merge(head)
+			m.mergedDone(head)
+			d, ok := decision.ParseRecord(atMerge)
+			if !ok || d.Point != decision.PointWorkflowMerge || d.Object != decision.ObjectPR(12, head) ||
+				d.Answer != decision.AnswerYes || d.Decider != kind {
+				t.Errorf("row decision at the merge %q, want the yes of %s", atMerge, kind)
+			}
+		})
+	}
+}
+
+// The row tick claims for a human yes (decision:workflow-merge:pr:12@<head>, --approved) merges
+// without a new Question or review; the same row without --approved is refused. Fails when start
+// refuses the decision key, accepts it without --approved, or when decideMerge asks again.
+func TestMergeApprovedRowSkipsQuestion(t *testing.T) {
+	setup := func(t *testing.T) (*mergeFix, string) {
+		m := newMergeFix(t)
+		m.recordPush(m.commitWorkflow("ci.yml", preMergeWF))
+		head := m.commit("fragments/396.md", "- fragment\n")
+		m.originAt(head)
+		m.forge.prs = []forge.PR{{Number: 12, State: "OPEN", HeadRef: branch, HeadSHA: head, URL: prURL}}
+		m.claim("answer", decision.Key(decision.PointWorkflowMerge, decision.ObjectPR(12, head)), time.Now())
+		m.req.Worktree = ""
+		m.req.Decider = decision.KindHuman
+		m.cfg.Reviewers = []hostconfig.Reviewer{rv("supply-chain", "never"), rv("injection", "never")}
+		return m, head
+	}
+	t.Run("approved", func(t *testing.T) {
+		m, head := setup(t)
+		m.req.Approved = true
+		m.merge(head)
+		m.mergedDone(head)
+		if m.reviewerRan() {
+			t.Error("a reviewer ran for an approved merge")
+		}
+	})
+	t.Run("not approved", func(t *testing.T) {
+		m, head := setup(t)
+		m.merge(head)
+		m.refused(StepTrigger, "approved")
+	})
+}
+
+// A red check stays a 🤖 Returned for a human decider too: the decision is only asked on a green
+// floor. Fails when decideMerge runs before the checks, or a red check becomes a Question.
+func TestMergeRedStaysReturned(t *testing.T) {
+	m := newMergeFix(t)
+	m.req.Decider = decision.KindHuman
+	pushed := m.commitWorkflow("ci.yml", preMergeWF)
+	m.recordPush(pushed)
+	head := m.commit(".github/workflows/ci.yml", preMergeWF+"# more\n")
+	m.originAt(head)
+	m.startMerge(head)
+	m.merge(head)
+	m.refused(StepAncestry, ".github/workflows/")
+	if m.row().Decision != "" {
+		t.Errorf("row decision %q on a red check, want none", m.row().Decision)
+	}
+}
+
+// A Decision the forge never takes stops the merge: the merge's own 🤖 Returned for the step
+// decision, the row returned with the fixed reason. Fails when the agent merges without its
+// Decision, or the failure posts the push's Returned (a push command) instead of the merge's.
+func TestMergeDecisionPostFailedReturns(t *testing.T) {
+	old := decisionPostWaits
+	decisionPostWaits = []time.Duration{0}
+	t.Cleanup(func() { decisionPostWaits = old })
+	m, head := readyMerge(t)
+	m.req.Decider = decision.KindAgent
+	m.forge.refuse = func(body string) bool {
+		return strings.HasPrefix(body, protocol.Robot+" "+protocol.Heading("kind_decision", "nl"))
+	}
+	if err := Merge(context.Background(), m.deps, m.req, 12, head); err == nil {
+		t.Error("Merge reported no error for a Decision it could not post")
+	}
+	body := m.refused(StepDecision, protocol.Heading("note_decision_post_failed", "nl"))
+	if !strings.Contains(body, "gh pr merge 12") {
+		t.Errorf("not the merge's Returned:\n%s", body)
+	}
+	if row := m.row(); row.Reason != ReasonDecisionPostFailed {
+		t.Errorf("reason %q, want %q", row.Reason, ReasonDecisionPostFailed)
+	}
+}
+
+// The merge Question stays under GitHub's limit with a huge diff, cut at a line. Fails when
+// askMerge posts the diff uncut.
+func TestMergeQuestionFitsComment(t *testing.T) {
+	diff := strings.Repeat("+ a line of a long workflow\n", 4000)
+	body := fitMergeQuestion(func(d string) string {
+		return renderMergeQuestion(12, strings.Repeat("a", 40), branch, "", nil, d, "nl")
+	}, diff)
+	if n := len([]rune(body)); n >= maxComment {
+		t.Errorf("Vraag of %d characters, want under %d", n, maxComment)
+	}
+	if !strings.Contains(body, "+ a line of a long workflow\n") {
+		t.Error("the cut diff lost every line")
+	}
 }

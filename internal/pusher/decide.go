@@ -119,10 +119,15 @@ func topicsOf(results []ReviewerResult) string {
 	return strings.Join(topics, ",")
 }
 
-// machineYes notes the yes d on the push row before the push. With --decider, an agent yes is
-// posted as a 🤖 Decision first and a rule yes goes into the push note; without it nothing is
-// posted, as before the decision points.
-func (p *push) machineYes(ctx context.Context, d decision.Decision, v *Verdict) error {
+// returnedFor renders the 🤖 Returned of a red step: the push's (fitQuestion with hintManual)
+// or the merge's (renderMergeReturned).
+type returnedFor func(Red) string
+
+// machineYes notes the yes d on the row before the push or merge. With --decider, an agent yes is
+// posted as a 🤖 Decision first and a rule yes goes into the push or merge comment; without it
+// nothing is posted, as before the decision points. returned renders the 🤖 Returned when the
+// Decision cannot be posted.
+func (p *push) machineYes(ctx context.Context, d decision.Decision, v *Verdict, returned returnedFor) error {
 	if err := runs.SetDecision(ctx, p.deps.DB, p.req.RunID, d.JSON()); err != nil {
 		return fmt.Errorf("pusher: note the decision of run %d: %w", p.req.RunID, err)
 	}
@@ -141,14 +146,14 @@ func (p *push) machineYes(ctx context.Context, d decision.Decision, v *Verdict) 
 	if v != nil {
 		findings = strings.Join(verdictLines(*v), "\n")
 	}
-	return p.postDecision(ctx, d, reason, findings)
+	return p.postDecision(ctx, d, reason, findings, returned)
 }
 
 // postDecision posts the 🤖 Decision d, scrubbed, and retries inside the work deadline of ctx. A
 // row tick already handed back gets nothing. On the final failure the row closes as returned with
-// ReasonDecisionPostFailed, after a note that says so when the forge takes it, and nothing is
-// pushed.
-func (p *push) postDecision(ctx context.Context, d decision.Decision, reason, findings string) error {
+// ReasonDecisionPostFailed, after the 🤖 Returned of returned when the forge takes it, and nothing
+// is pushed or merged.
+func (p *push) postDecision(ctx context.Context, d decision.Decision, reason, findings string, returned returnedFor) error {
 	if p.handedBack(ctx) {
 		return fmt.Errorf("pusher: run %d was handed back: no decision posted", p.req.RunID)
 	}
@@ -163,23 +168,27 @@ func (p *push) postDecision(ctx context.Context, d decision.Decision, reason, fi
 			return nil
 		}
 	}
-	return p.decisionPostFailed(ctx, err)
+	return p.decisionPostFailed(ctx, err, returned)
 }
 
 // decisionPostFailed closes the row as returned after a 🤖 Decision that could not be posted. It
-// first posts, best effort, the pusher's 🤖 Returned for the step decision (note and cause as the
-// red text), so the next tick gives the issue back at once (finishReturn) and not only after the
-// idle limit; that post may fail as the Decision did. The release reason stays
-// ReasonDecisionPostFailed either way.
-func (p *push) decisionPostFailed(ctx context.Context, cause error) error {
+// first posts, best effort, the pusher's 🤖 Returned (returned) for the step decision, with the
+// note and the cause as the red text, so the next tick gives the issue back at once
+// (finishReturn) and not only after the idle limit; that post may fail as the Decision did. The
+// release reason stays ReasonDecisionPostFailed either way.
+func (p *push) decisionPostFailed(ctx context.Context, cause error, returned returnedFor) error {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), postTimeout)
 	defer cancel()
 	err := fmt.Errorf("pusher: post the decision on #%d: %w", p.req.Issue, cause)
-	q := questionInput{red: Red{StepDecision, protocol.Heading("note_decision_post_failed", p.req.Language) + "\n" + err.Error()},
-		hint: hintManual, worktree: p.req.Worktree, branch: p.req.Branch, after: p.after, lane: p.lane}
-	body := fitQuestion(q, p.req.Language, scrubList(p.scrub()), func(string) (string, error) { return "", errors.New("no diff") })
-	_, _ = p.deps.Forge.CreateComment(ctx, p.req.Issue, body) // best effort: the forge just refused
+	red := Red{StepDecision, protocol.Heading("note_decision_post_failed", p.req.Language) + "\n" + err.Error()}
+	_, _ = p.deps.Forge.CreateComment(ctx, p.req.Issue, scrubText(returned(red), scrubList(p.scrub()))) // best effort: the forge just refused
 	return errors.Join(err, runs.Release(ctx, p.deps.DB, p.req.RunID, runs.Returned, ReasonDecisionPostFailed, p.deps.Now()))
+}
+
+// pushReturned is the push's 🤖 Returned for red: the fields of the push and the push by hand.
+func (p *push) pushReturned(red Red) string {
+	q := questionInput{red: red, hint: hintManual, worktree: p.req.Worktree, branch: p.req.Branch, after: p.after, lane: p.lane}
+	return fitQuestion(q, p.req.Language, scrubList(p.scrub()), func(string) (string, error) { return "", errors.New("no diff") })
 }
 
 // sleepCtx waits d, or returns the error of ctx when it ends first.

@@ -254,7 +254,7 @@ func (p *push) pushUnderLock(ctx context.Context, fixPR bool) error {
 		if asked {
 			return p.ask(ctx, q)
 		}
-		if err := p.machineYes(ctx, d, q.verdict); err != nil {
+		if err := p.machineYes(ctx, d, q.verdict, p.pushReturned); err != nil {
 			return err
 		}
 	}

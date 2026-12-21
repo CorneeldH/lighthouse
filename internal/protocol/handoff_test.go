@@ -185,3 +185,20 @@ func TestParsePushed(t *testing.T) {
 		}
 	}
 }
+
+// The Done of a merge decided by rule carries point, object, answer and decider under the pr, in
+// the header; without a decision it is the Done of before. Fails when RenderPusherDone drops the
+// decision, puts it after the note, or changes the Done without one.
+func TestPusherDoneCarriesDecision(t *testing.T) {
+	d := PushDecision{Point: "workflow-merge", Object: "pr:12@" + strings.Repeat("b", 40), Answer: "yes", Decider: "rule"}
+	plain := RenderPusherDone("https://github.com/o/r/pull/12", "merged", "nl")
+	if want := Robot + " " + Heading("kind_done", "nl") + "\npr: https://github.com/o/r/pull/12\n\nmerged"; plain != want {
+		t.Errorf("Done = %q, want %q", plain, want)
+	}
+	decided := RenderPusherDone("https://github.com/o/r/pull/12", "merged", "nl", d)
+	want := Robot + " " + Heading("kind_done", "nl") + "\npr: https://github.com/o/r/pull/12\npoint: workflow-merge\nobject: " + d.Object +
+		"\nanswer: yes\ndecider: rule\n\nmerged"
+	if h, ok := ParseHeader(decided); decided != want || !ok || h.Kind != KindDone {
+		t.Errorf("decided Done = %q, want %q", decided, want)
+	}
+}

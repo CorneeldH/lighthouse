@@ -838,7 +838,7 @@ kind = "file"
 path = ".lighthouse/headings.toml"
 package = "core"
 version = "dev"
-sha256 = "ae174376936a7a2ed730b4d66c09ef5d0a4f43a57e4726cdaa4a84d47952ce18"
+sha256 = "82ce9e29cfa596dc85a8c9db105e5bc851fdca3ebb482978daf37e1eee3ba469"
 
 [[unit]]
 kind = "file"
