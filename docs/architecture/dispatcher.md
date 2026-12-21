@@ -66,7 +66,7 @@ packages:
 
 **Depends on:** [core](core.md), [init](init.md), [meta](meta.md), [packs](packs.md), [product](product.md), [server](server.md), [usage](usage.md)
 
-**Used by:** [core](core.md), [init](init.md), [meta](meta.md), [product](product.md), [server](server.md)
+**Used by:** [core](core.md), [init](init.md), [meta](meta.md), [product](product.md), [server](server.md), [settings](settings.md)
 <!-- lighthouse:end architecture -->
 
 ## What it does

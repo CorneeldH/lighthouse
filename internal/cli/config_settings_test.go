@@ -72,6 +72,9 @@ func newSettingsRepo(t *testing.T) *settingsRepo {
 	if code != 0 {
 		t.Fatalf("init: rc %d\n%s\n%s", code, out.String(), errOut.String())
 	}
+	// init installs the pre-push hook, which needs a lighthouse binary on PATH: CI has none, and
+	// these tests push a fixture, not a change under check.
+	mustGit(t, r.root, "config", "core.hooksPath", os.DevNull)
 	toml := filepath.Join(r.root, "lighthouse.toml")
 	data, err := os.ReadFile(toml)
 	if err != nil {

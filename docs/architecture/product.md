@@ -62,9 +62,9 @@ paths:
 | [.github/workflows/cla.yml](../../.github/workflows/cla.yml) | Runs the CLA gate on every pull request. |
 | [docs/install.md](../install.md) | The install guide for agents and people. |
 
-**Depends on:** [core](core.md), [dispatcher](dispatcher.md), [init](init.md), [meta](meta.md), [packs](packs.md), [server](server.md), [usage](usage.md)
+**Depends on:** [core](core.md), [dispatcher](dispatcher.md), [init](init.md), [meta](meta.md), [packs](packs.md), [server](server.md), [settings](settings.md), [usage](usage.md)
 
-**Used by:** [core](core.md), [dispatcher](dispatcher.md), [init](init.md), [server](server.md)
+**Used by:** [core](core.md), [dispatcher](dispatcher.md), [init](init.md), [server](server.md), [settings](settings.md)
 <!-- lighthouse:end architecture -->
 
 ## What it does

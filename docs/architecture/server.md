@@ -9,7 +9,6 @@ packages:
   - internal/prioweight
   - internal/report
   - internal/server
-  - internal/settingspr
   - internal/steer
   - internal/store
   - internal/telemetry/report/...
@@ -31,7 +30,6 @@ paths:
 | [internal/prioweight](../../internal/prioweight) | Package prioweight computes the priority weight of an issue (rule of #445): its own milestone factor plus, for every issue waiting on it, directly or transitively, the factor of that issue times 2^(k-1), with k the longest distance in steps. |
 | [internal/report](../../internal/report) | Package report builds the periodic report of a repository. |
 | [internal/server](../../internal/server) | Package server builds the HTTP handler of lighthouse serve. |
-| [internal/settingspr](../../internal/settingspr) | Package settingspr shows and changes the settings of a repository in three layers: lighthouse.toml, the stand per component, and host.toml of this machine. |
 | [internal/steer](../../internal/steer) | Package steer builds the Steer report: per component the stand, the log of every machine and what it prevents. |
 | [internal/store](../../internal/store) | Package store opens the SQLite database that serve, tick and run share. |
 | [internal/telemetry/report](../../internal/telemetry/report) | Package report holds the classification and labelling rules of the telemetry UI and loads its dataset. |
@@ -39,7 +37,7 @@ paths:
 | [internal/web](../../internal/web) | Package web embeds the built single-page app, or a placeholder when it is not built. |
 | [web/](../../web) | The single-page app (React, Vite) that the binary embeds once it is built. |
 
-**Depends on:** [core](core.md), [dispatcher](dispatcher.md), [init](init.md), [meta](meta.md), [product](product.md), [usage](usage.md)
+**Depends on:** [core](core.md), [dispatcher](dispatcher.md), [init](init.md), [product](product.md), [settings](settings.md), [usage](usage.md)
 
 **Used by:** [core](core.md), [dispatcher](dispatcher.md), [product](product.md)
 <!-- lighthouse:end architecture -->
@@ -99,29 +97,7 @@ own; it shows what the tick, triage and the board decide. The periodic report of
   repositories as `/api/runs`), and `POST /api/brake/seen` marks a brake fault (a brake closed by a
   missing measurement, `internal/brakefaults`) as seen (`GET /api/brake/faults` reads the ones past
   `dispatch.fault_alert_after`, read once at startup).
-  Settings (`internal/settingspr`, `settings.go`): `GET /api/settings` (`get-settings`) reads three
-  layers (`lighthouse.toml`, stand, `host.toml`) without fetching; `POST /api/settings`
-  (`post-settings`) sets one value, `POST /api/settings/pr` (`post-settings-pr`) opens the PR and
-  `POST /api/settings/discard` (`post-settings-discard`) drops the round. A repo value never lands
-  on `main`: it becomes a commit on the branch `settings/serve-<UTC>-<hex>` in the worktree
-  `settings-serve`, stacked on one PR (`chore(settings): …`, body `No issue: …`), and a pack proof
-  (`init --upgrade` in-process) must say `No changes.` first. The three POSTs are `jsonSameOrigin`.
-  A stand value (`level`, `components.*`) takes the same branch and PR. Only `host.toml` of this
-  machine is written directly, under its own lock and without a PR, and from the UI only for a key
-  on `hostAllowlist` (`internal/settingspr/hostinv.go`); a key that receives a token, a token path or config that starts
-  commands is never editable there. Serve also refuses (422, with the reason of the row) a
-  `lighthouse.toml` key the UI shows read-only, such as a command or the identity of the repo; the
-  CLI, which runs as the human, may set it. Unlike the rank of a milestone (N8 under *Rejected
-  approaches*), a click on a setting is meant to become a commit and a PR: the review is the point.
-  The round lives beside the main checkout, also when the CLI runs in a linked worktree. A round
-  behind `origin/<default>` is proved on that base and caught up before a change: after a pack
-  change on `main` the old pack of the round says nothing about this binary. A rebuild of an
-  unpushed round replays the `Lighthouse-Setting` trailers and refuses a commit without one.
-  Errors: 404 unknown repo; 409 no checkout, failed proof, busy lock, other round, unpushed commits,
-  a commit without trailer, ff or merge conflict; 422 invalid value, unknown key, own table or a
-  read-only key from serve; 502 forge or push. The CLI is `lighthouse config --all --json`,
-  `config set`, `config pr` and `config discard`. The same `[controller]` check now also runs on
-  load and reports a load error to the UI.
+  Settings round: see [settings](settings.md).
 - **Design system.** One source of values, one rulebook. The tokens live in
   [`web/src/styles/tokens.css`](../../web/src/styles/tokens.css) (surfaces, state roles `act`,
   `think`, `done`, `wait`, `error` and the data colours, each a `light-dark()` pair, except the neutral
@@ -302,9 +278,6 @@ own; it shows what the tick, triage and the board decide. The periodic report of
 - The CLI as a subprocess of `serve`, or `serve` as the base the CLI calls: a process per request that shares no cache, and a CLI that needs a running server (N6).
 - A built frontend in git, or a `go build` that needs Node: hashed bundles in every diff and a second drift check, and a fresh worktree must build without `npm` (N7).
 - The rank of a milestone in SQLite or in `lighthouse.toml`: the first exists on one machine and the dispatcher on another does not see it, the second turns a click into a commit and a PR (N8).
-- Settings written straight to `lighthouse.toml` on `main`, or by the browser through the forge API: a click would bypass review and the pack proof; the PR keeps every change reviewable and revertible (N3).
-- A second worktree or branch per setting: the changes stack on one branch and one PR so a round stays one review; `Discard` drops the whole round (N3).
-- Reusing `internal/settings` for this: that package stays as it is; `internal/settingspr` carries validation, branch, lock and PR.
 - Rebuilding after a rank write: a build reads every repo, on GitLab one call per open issue, so a click waits seconds, and a failed build would turn the whole tab into an error (N9).
 - A status model that the page alone splits into more statuses than Go and the CLI know: board, CLI and bar must say the same, so there is one rule and one case file (N10).
 - Your own layout or React Flow for the dependency graph: the first leaves crossings to us, the second is heavy with its own look; `@dagrejs/dagre` only orders the columns and our SVG draws (N11).

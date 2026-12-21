@@ -171,7 +171,7 @@ paths:
 
 **Depends on:** [dispatcher](dispatcher.md), [init](init.md), [product](product.md), [server](server.md), [usage](usage.md)
 
-**Used by:** [dispatcher](dispatcher.md), [init](init.md), [meta](meta.md), [product](product.md), [server](server.md), [usage](usage.md)
+**Used by:** [dispatcher](dispatcher.md), [init](init.md), [meta](meta.md), [product](product.md), [server](server.md), [settings](settings.md), [usage](usage.md)
 <!-- lighthouse:end architecture -->
 
 ## What it does

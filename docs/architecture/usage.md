@@ -18,7 +18,7 @@ packages:
 
 **Depends on:** [core](core.md), [init](init.md)
 
-**Used by:** [core](core.md), [dispatcher](dispatcher.md), [product](product.md), [server](server.md)
+**Used by:** [core](core.md), [dispatcher](dispatcher.md), [product](product.md), [server](server.md), [settings](settings.md)
 <!-- lighthouse:end architecture -->
 
 ## What it does

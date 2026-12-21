@@ -49,7 +49,7 @@ skills:
 
 **Depends on:** [core](core.md), [dispatcher](dispatcher.md), [meta](meta.md), [product](product.md)
 
-**Used by:** [core](core.md), [dispatcher](dispatcher.md), [meta](meta.md), [packs](packs.md), [product](product.md), [server](server.md), [usage](usage.md)
+**Used by:** [core](core.md), [dispatcher](dispatcher.md), [meta](meta.md), [packs](packs.md), [product](product.md), [server](server.md), [settings](settings.md), [usage](usage.md)
 <!-- lighthouse:end architecture -->
 
 ## What it does
@@ -271,14 +271,10 @@ uses (`lighthouse.toml`, `host.toml`).
   never upgraded keeps its committed specs working; only `init --upgrade` moves it to the work directory.
 - Registering hooks in exec form (no shell) to avoid Git Bash on Windows: `run.sh` blocks
   fail-closed when the binary is missing and one shell-form registration serves every platform.
-- Uninstall as its own package or as `init --remove`: it is a mode of `internal/initcmd`, so
-  reconcile, the conflict gate and the diff exist once and uninstall refuses what `--upgrade` refuses.
-- Removing what init wrote outside the units by recognising patterns: a pattern would also hit the
-  project's own lines, so init records what it created and uninstall reverts only that.
-- Keeping that record in the manifest: `manifest.Read` rejects unknown keys and a teammate's older
-  binary would block commits, so `.lighthouse/created.toml` is a separate file.
-- CodeQL as an advanced workflow unit: init turns on default setup, so there is no workflow to pin
-  or bump.
+- Uninstall as its own package or `init --remove`: it is a mode of `internal/initcmd`, so reconcile, the conflict gate and the diff exist once.
+- Removing what init wrote by recognising patterns: it would hit the project's own lines, so init records what it created.
+- Keeping that record in the manifest: `manifest.Read` rejects unknown keys, so `.lighthouse/created.toml` is a separate file.
+- CodeQL as an advanced workflow unit: init turns on default setup, so there is no workflow to bump.
 - Dependabot alerts and the other security settings on a private repo: the local scanner per
   language pack is the one source there, and dependency review and CodeQL need Advanced Security.
 - Installing every component and reading its stand at runtime: `off` means not installed, while the
