@@ -41,31 +41,37 @@ func ChildrenOf(all []agentsview.Session, root string) []agentsview.Session {
 
 // ReadingFromAgentsview turns the root session, its own messages and the messages of its child
 // sessions (keyed by child session id) into a reading. Child messages count once, in the root,
-// as sidechain. A message seen twice (same non-zero ID) is taken once. It is a pure function.
+// as sidechain. A message seen twice in one session (same non-zero ID) is taken once; IDs are only unique per session. It is a pure function.
 //
 // An assistant message with a model and tokens becomes a usage message; every message becomes
 // an entry. Skill and Asks stay empty: the lane, skills hash and questions are unknown for
 // Codex and OpenCode.
 func ReadingFromAgentsview(root agentsview.Session, own []agentsview.Message, children map[string][]agentsview.Message) reading.Reading {
 	r := reading.Reading{Harness: strings.ToLower(strings.TrimSpace(root.Agent))}
-	seen := map[int64]bool{}
-	add := func(msgs []agentsview.Message, child bool) {
+	type key struct {
+		session string
+		id      int64
+	}
+	seen := map[key]bool{}
+	add := func(session string, msgs []agentsview.Message, child bool) {
 		for _, m := range msgs {
-			if m.ID != 0 && seen[m.ID] {
+			// Message.ID is unique within one session only, so dedupe per session.
+			k := key{session, m.ID}
+			if m.ID != 0 && seen[k] {
 				continue
 			}
-			seen[m.ID] = true
+			seen[k] = true
 			addMessage(&r, root, m, child)
 		}
 	}
-	add(own, false)
+	add(root.ID, own, false)
 	ids := make([]string, 0, len(children))
 	for id := range children {
 		ids = append(ids, id)
 	}
 	sort.Strings(ids)
 	for _, id := range ids {
-		add(children[id], true)
+		add(id, children[id], true)
 	}
 	r.Started, r.Ended = boundsOf(r.Entries, root)
 	return r

@@ -173,3 +173,25 @@ func TestChildrenOfTransitive(t *testing.T) {
 		t.Fatalf("children = %v", got)
 	}
 }
+
+// Message.ID is unique within a session only (the PostgreSQL store uses the ordinal), so a
+// child whose IDs equal the root's must still count.
+func TestAgentsviewChildIDsCollidingWithRootCountOnce(t *testing.T) {
+	own := []agentsview.Message{avMsg(1, time.Minute, "main-model", 1, 5), avMsg(2, 2*time.Minute, "main-model", 1, 6)}
+	child := []agentsview.Message{avMsg(1, 3*time.Minute, "child-model", 1, 900), avMsg(2, 4*time.Minute, "child-model", 1, 800)}
+	child[1].ToolCalls = []agentsview.ToolCall{{ToolName: "Write", InputJSON: []byte(`{"file_path":"a.go"}`)}}
+	r := ReadingFromAgentsview(avRoot(), own, map[string][]agentsview.Message{"codex:c1": child})
+	if len(r.Messages) != 4 || len(r.Entries) != 4 {
+		t.Fatalf("messages = %+v entries = %+v", r.Messages, r.Entries)
+	}
+	var out int64
+	for _, m := range r.Messages {
+		out += m.Tokens.Output
+	}
+	if out != 5+6+900+800 {
+		t.Fatalf("output tokens = %d", out)
+	}
+	if len(r.Entries[3].Writes) != 1 {
+		t.Fatalf("child writes = %+v", r.Entries[3].Writes)
+	}
+}
