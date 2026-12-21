@@ -33,8 +33,11 @@ func TestSourceStatusUpsert(t *testing.T) {
 	if err != nil || !ok {
 		t.Fatalf("read: ok %v, err %v", ok, err)
 	}
-	want := SourceStatus{Repo: "o/r", Source: "agentsview", State: "ok", CheckedAt: t0.Add(time.Hour)}
-	if got != want && !(got.State == want.State && got.Detail == "" && got.CheckedAt.Equal(want.CheckedAt)) {
+	if !got.CheckedAt.Equal(t0.Add(time.Hour)) {
+		t.Errorf("checked_at = %v, want %v", got.CheckedAt, t0.Add(time.Hour))
+	}
+	got.CheckedAt = time.Time{}
+	if got != (SourceStatus{Repo: "o/r", Source: "agentsview", State: "ok"}) {
 		t.Errorf("status = %+v, want the last one", got)
 	}
 }
