@@ -52,6 +52,9 @@ type SessionRecord struct {
 	Lines                                                    []Line
 	StartedAt                                                time.Time
 	EndedAt                                                  *time.Time
+	// Unlinked, when set, is the unlinked_reason and keeps the session out of every trajectory:
+	// Lines are ignored. It is for a harness whose sessions are never linked (harness_not_linked).
+	Unlinked string
 }
 
 // SetupRecord is the setup of one run or one session: exactly one of RunID
@@ -283,6 +286,9 @@ func recordSessionTx(ctx context.Context, tx *sql.Tx, s SessionRecord) (int64, b
 		return 0, false, err
 	}
 	link := Link(s.DefaultBranch, s.Lines)
+	if s.Unlinked != "" {
+		link = LinkResult{Reason: s.Unlinked}
+	}
 	repo, err := resolveRepo(ctx, tx, s.Repo)
 	if err != nil {
 		return 0, false, err
