@@ -443,3 +443,58 @@ func SetTopLevel(existing []byte, key, value string) ([]byte, error) {
 	}
 	return []byte(out), nil
 }
+
+// bareKey matches a key name that needs no quotes.
+var bareKey = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
+
+// keyLiteral is name as it is written on a key line: quoted unless it is a bare key.
+func keyLiteral(name string) string {
+	if bareKey.MatchString(name) {
+		return name
+	}
+	return strconv.Quote(name)
+}
+
+// SetKey sets key (`table.key`) to value, a TOML literal. An existing line keeps its position
+// and, for a one-line value, its comment; a multi-line value is replaced as a whole. A missing
+// key goes after the last key line of its `[table]`; a missing table goes at the end. A key
+// name outside [A-Za-z0-9_-] is written quoted. Invalid TOML, before or after, is an error.
+func SetKey(src []byte, key, value string) ([]byte, error) {
+	table, name := splitKey(key)
+	if table == "" {
+		return SetTopLevel(src, name, value)
+	}
+	var probe map[string]any
+	if _, err := toml.Decode(string(src), &probe); err != nil {
+		return nil, fmt.Errorf("lighthouse.toml: not valid TOML: %w", err)
+	}
+	text := string(src)
+	lines := strings.Split(text, "\n")
+	if first, last, ok := findKey(lines, table, name); ok {
+		lines = append(append(lines[:first:first], replaceLine(lines[first], last == first, name, value)), lines[last+1:]...)
+		text = strings.Join(lines, "\n")
+	} else if out, ok := insertInSection(text, table, []KV{{Key: keyLiteral(name), Value: value}}); ok {
+		text = out
+	} else {
+		var tail strings.Builder
+		writeNewTable(&tail, table, []KV{{Key: keyLiteral(name), Value: value}})
+		text = withTail(text, tail.String())
+	}
+	var check map[string]any
+	if _, err := toml.Decode(text, &check); err != nil {
+		return nil, fmt.Errorf("lighthouse.toml: setting %s would break the file: %w", key, err)
+	}
+	return []byte(text), nil
+}
+
+// replaceLine is the line of a key with a new value. A one-line entry keeps its key token,
+// indentation and trailing comment when it can be told apart.
+func replaceLine(line string, single bool, name, value string) string {
+	if single {
+		re := regexp.MustCompile(`^(\s*(?:` + regexp.QuoteMeta(name) + `|"(?:[^"\\]|\\.)*")\s*=\s*)("(?:[^"\\]|\\.)*"|'[^']*'|[^#\r\n]*?)(\s*(?:#.*)?)$`)
+		if m := re.FindStringSubmatch(line); m != nil {
+			return m[1] + value + m[3]
+		}
+	}
+	return keyLiteral(name) + " = " + value
+}
