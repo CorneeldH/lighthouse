@@ -6,6 +6,8 @@ import (
 	"time"
 
 	"github.com/BurntSushi/toml"
+
+	"github.com/CorneeldH/lighthouse/internal/hostconfig"
 )
 
 // Config holds the alarm thresholds and the cache lifetime.
@@ -20,6 +22,17 @@ func DefaultConfig() Config {
 	return Config{HaltPctSession: 85, HaltPctWeek: 95, TTL: 300 * time.Second}
 }
 
+// rawConfig is the [usage] table of host.toml as decoded.
+type rawConfig struct {
+	HaltPctSession  *int `toml:"halt_pct_session"`
+	HaltPctWeek     *int `toml:"halt_pct_week"`
+	CacheTTLSeconds *int `toml:"cache_ttl_seconds"`
+}
+
+// ConfigKeys is every key of [usage] that LoadConfig decodes, with its kind, read from the
+// struct LoadConfig decodes into.
+func ConfigKeys() map[string]string { return hostconfig.TableKeys[rawConfig]("usage") }
+
 // LoadConfig reads the [usage] table of the host.toml at path. A missing file, an empty
 // path or a missing key gives the default. A key outside its range (threshold 1-100,
 // TTL >= 0) falls back to its own default, not the whole table. A TOML parse error
@@ -30,11 +43,7 @@ func LoadConfig(path string) (Config, error) {
 		return cfg, nil
 	}
 	var raw struct {
-		Usage struct {
-			HaltPctSession  *int `toml:"halt_pct_session"`
-			HaltPctWeek     *int `toml:"halt_pct_week"`
-			CacheTTLSeconds *int `toml:"cache_ttl_seconds"`
-		} `toml:"usage"`
+		Usage rawConfig `toml:"usage"`
 	}
 	if _, err := toml.DecodeFile(path, &raw); err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
