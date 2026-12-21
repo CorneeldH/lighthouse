@@ -553,6 +553,7 @@ export interface Result {
 }
 
 export interface Returned {
+  needs: string;
   number: number;
   reason: string;
   repo: string;

@@ -1716,6 +1716,9 @@
       "Returned": {
         "additionalProperties": false,
         "properties": {
+          "needs": {
+            "type": "string"
+          },
           "number": {
             "format": "int64",
             "type": "integer"
@@ -1738,7 +1741,8 @@
           "number",
           "title",
           "url",
-          "reason"
+          "reason",
+          "needs"
         ],
         "type": "object"
       },
