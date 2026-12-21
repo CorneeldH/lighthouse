@@ -71,8 +71,8 @@ function levelOf(key) {
 
 /** The [usage] keys of internal/usage/config.go with the default DefaultConfig gives them. */
 function usageDefaults(go) {
-  const block = go.match(/Usage struct \{(.*?)\} `toml:"usage"`/s);
-  assert.ok(block, "no Usage struct in internal/usage/config.go");
+  const block = go.match(/type rawConfig struct \{(.*?)\n\}/s);
+  assert.ok(block, "no rawConfig struct in internal/usage/config.go");
   const fields = [...block[1].matchAll(/(\w+)\s+\*int\s+`toml:"(\w+)"`/g)];
   const literal = go.match(/return Config\{(.*?)\}/s);
   assert.ok(fields.length && literal, "no usage fields or DefaultConfig in internal/usage/config.go");
