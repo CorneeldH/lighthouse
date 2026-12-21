@@ -22,8 +22,14 @@ type location struct {
 	lock          string // the lock of every mutation, beside the worktree, not in it
 }
 
-// locate reads [forge] default_branch and worktree.root from the lighthouse.toml of the checkout.
-func locate(root string) (location, error) {
+// locate reads [forge] default_branch and worktree.root from the lighthouse.toml of the main
+// checkout of root: from a linked worktree too, so every checkout of one repository shares one
+// settings worktree and one lock.
+func locate(dir string) (location, error) {
+	root, err := worktreeroot.MainCheckout(dir)
+	if err != nil {
+		return location{}, errorf(http.StatusConflict, "%v", err)
+	}
 	c, err := config.Load(filepath.Join(root, "lighthouse.toml"))
 	if err != nil {
 		return location{}, errorf(http.StatusConflict, "lighthouse.toml of %s does not load: %v", root, err)
