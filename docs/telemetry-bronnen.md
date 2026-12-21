@@ -37,3 +37,8 @@ Stap 2 volgt: een vergelijking van beide routes, de omschakeling en de vraag ove
   alleen die van de repo.
 - `no_codex_source` is een oordeel over de hele host (geen Codex-sessie in de lijst terwijl een
   Codex-review liep) maar wordt per repo bewaard.
+- Een oude Codex-sessie uit `~/.codex` in het venster van een volledige pas verbergt dat
+  `~/.codex-specreview` ontbreekt: de status blijft dan `ok`, want agentsview geeft geen
+  informatie per bronmap.
+- De bronstatus wordt niet naar de hub gesynchroniseerd: een hub toont voor Codex en OpenCode
+  `onbekend`, nooit een nul.
