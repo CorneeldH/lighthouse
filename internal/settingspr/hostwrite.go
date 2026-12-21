@@ -70,14 +70,18 @@ func hostLockPath(path string) string {
 	return target + ".lock"
 }
 
-// writableHostKey is the inventory kind of key, or ErrInvalid when no command may set it.
+// writableHostKey is the inventory kind of key, or ErrInvalid for a key no reader knows, a key
+// that is never editable, or a table.
 func writableHostKey(key string) (string, error) {
 	kind, ok := hostInventory()[key]
 	if !ok {
 		return "", fmt.Errorf("%w: %s: %s", ErrInvalid, key, reasonUnknownHost)
 	}
-	if c := hostClass(key, kind); !c.editable && c.cli == "" {
-		return "", fmt.Errorf("%w: %s: %s", ErrInvalid, key, c.reason)
+	if reason, forbidden := forbiddenReason(key); forbidden {
+		return "", fmt.Errorf("%w: %s: %s", ErrInvalid, key, reason)
+	}
+	if kind == "table" {
+		return "", fmt.Errorf("%w: %s: %s", ErrInvalid, key, reasonHostTable)
 	}
 	return kind, nil
 }
@@ -179,7 +183,7 @@ var hostReaders = []func(path string) error{
 	func(p string) error { _, err := hostconfig.LoadTelemetry(p); return err },
 	func(p string) error { _, err := hostconfig.LoadAgentsView(p); return err },
 	func(p string) error { _, _, err := hostconfig.LoadNode(p); return err },
-	func(p string) error { _, err := usage.LoadConfig(p); return err },
+	usage.CheckConfig,
 	loadHostTable,
 }
 

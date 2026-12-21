@@ -106,6 +106,15 @@ func TestSetHostRejectsInvalidAndKeepsFile(t *testing.T) {
 		{"dispatch.max_wait", nil, true},         // unset without a match
 		{"agentsview.enabled", true, false},      // LoadAgentsView: enabled needs a url
 		{"telemetry.proposals_repo", "x", false}, // LoadTelemetry: not owner/name
+		{"usage.halt_pct_session", 500, false},   // usage: 1-100
+		{"usage.halt_pct_week", 0, false},        // usage: 1-100
+		{"usage.cache_ttl_seconds", -5, false},   // usage: at least 0
+		{"dispatch.forge.token_file", "/t", false},
+		{"dispatch.workflow_push.intent.command", []string{"x"}, false},
+		{"dispatch.answer_permissions", []string{"write"}, false},
+		{"dispatch.forge.url", "http://x", false},
+		{"Hub.url", "http://x", false},
+		{`hub."url"`, "http://x", false},
 	}
 	for _, c := range cases {
 		path := writeHost(t, 0o644)
@@ -184,5 +193,15 @@ func TestSetHostKeepsWiderMode(t *testing.T) {
 	}
 	if st.Mode().Perm() != 0o640 {
 		t.Errorf("mode = %o, want 640", st.Mode().Perm())
+	}
+}
+
+// The usage thresholds take their whole range: the edges are written.
+func TestSetHostAcceptsUsageEdges(t *testing.T) {
+	for key, v := range map[string]int{"usage.halt_pct_session": 100, "usage.halt_pct_week": 1, "usage.cache_ttl_seconds": 0} {
+		path := writeHost(t, 0o644)
+		if err := SetHost(path, key, v, false); err != nil {
+			t.Errorf("SetHost(%s, %d) = %v, want nil", key, v, err)
+		}
 	}
 }

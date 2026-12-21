@@ -24,6 +24,7 @@ var forbiddenHostKeys = []string{
 	"dispatch.nodes.a.serve_url",
 	"dispatch.profiles.p.mcp_config",
 	"dispatch.answer_permissions",
+	"dispatch.nodes.a.auth_token_file", // any *token_file is a token path
 }
 
 func rowsByKey(rows []Row) map[string]Row {

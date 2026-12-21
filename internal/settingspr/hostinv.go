@@ -34,13 +34,12 @@ var hostAllowlist = []string{
 	"agentsview.enabled",
 }
 
-// forbiddenLeaves are key names never editable in host.toml, wherever they sit, with the reason.
+// forbiddenLeaves are key names never editable in host.toml, wherever they sit, with the reason;
+// any name ending in token_file or command is one too (forbiddenReason).
 var forbiddenLeaves = map[string]string{
-	"command":          reasonCommand,
-	"token_file":       reasonTokenPath,
-	"serve_token_file": reasonTokenPath,
-	"serve_url":        reasonToken,
-	"mcp_config":       reasonStartsCmds,
+	"command":    reasonCommand,
+	"serve_url":  reasonToken,
+	"mcp_config": reasonStartsCmds,
 }
 
 // forbiddenKeys are full keys never editable in host.toml, with the reason.
@@ -71,7 +70,11 @@ func forbiddenReason(key string) (string, bool) {
 	if isCommandKey(key) {
 		return reasonCommand, true
 	}
-	r, ok := forbiddenLeaves[key[strings.LastIndex(key, ".")+1:]]
+	leaf := key[strings.LastIndex(key, ".")+1:]
+	if strings.HasSuffix(leaf, "token_file") {
+		return reasonTokenPath, true
+	}
+	r, ok := forbiddenLeaves[leaf]
 	return r, ok
 }
 

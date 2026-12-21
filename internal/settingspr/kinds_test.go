@@ -59,6 +59,8 @@ func TestClassifyKinds(t *testing.T) {
 			"lighthouse config set --host dispatch.repos '<toml-literal>'", nil}},
 		{LayerHost, "dispatch.transcript_url", "str", verdict{"str", false, "Not editable here",
 			"lighthouse config set --host dispatch.transcript_url '<value>'", nil}},
+		{LayerHost, "dispatch.nodes.a.auth_token_file", "str", verdict{"str", false, "Not editable in the UI: token path", "", nil}},
+		{LayerHost, "hub.token_file", "str", verdict{"str", false, "Not editable in the UI: token path", "", nil}},
 		{LayerHost, "dispatch.profiles", "table", verdict{"table", false, "Edit host.toml by hand", "", nil}},
 		{LayerHost, "spare.key", "unknown", verdict{"unknown", false, "Unknown table: no reader of host.toml knows it", "", nil}},
 	}
