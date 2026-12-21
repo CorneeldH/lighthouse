@@ -68,11 +68,20 @@ function LayerTable({ name, rows, props }: { name: string; rows: Row[]; props: E
   )
 }
 
-// Make PR and Discard for a settings branch without an open PR.
+// What the round bar says before its buttons: the changes waiting for a PR, or, after the PR
+// merged or closed, that the next change starts a new round (the server refuses Make PR then).
+function roundText(pr: PRInfo | null, n: number): string {
+  if (pr === null) return changesText(n)
+  return `PR #${pr.number} is ${pr.state.toLowerCase()}: a change starts a new round.`
+}
+
+// Make PR and Discard for a settings branch without a PR; Discard alone for a branch whose PR
+// merged or closed. A branch with an open PR has no bar: its PR is the link in the heading.
 function RoundBar({ s, blocked }: { s: Settings; blocked: string }): JSX.Element | null {
   const { pr, discard } = useSettingsRound(s.repo)
   const b = s.branch
-  if (!b.exists || b.pr?.state === 'OPEN') return null
+  const ended = b.pr ?? null
+  if (!b.exists || ended?.state === 'OPEN') return null
   const n = localChanges(s)
   const confirmDiscard = () => {
     if (window.confirm(`Discard the settings branch ${b.name} with ${n === 1 ? '1 change' : `${n} changes`}?`)) discard.mutate()
@@ -81,10 +90,12 @@ function RoundBar({ s, blocked }: { s: Settings; blocked: string }): JSX.Element
   return (
     <div className="space-y-2">
       <div className="flex flex-wrap items-center gap-3">
-        <span className="text-sm">{changesText(n)}</span>
-        <button type="button" className={PRIMARY} disabled={blocked !== '' || busy} aria-describedby={blocked === '' ? undefined : PACK_NOTE_ID} onClick={() => pr.mutate()}>
-          Make PR
-        </button>
+        <span className="text-sm">{roundText(ended, n)}</span>
+        {ended === null && (
+          <button type="button" className={PRIMARY} disabled={blocked !== '' || busy} aria-describedby={blocked === '' ? undefined : PACK_NOTE_ID} onClick={() => pr.mutate()}>
+            Make PR
+          </button>
+        )}
         <button type="button" className={DISCARD} disabled={busy} onClick={confirmDiscard}>
           Discard
         </button>

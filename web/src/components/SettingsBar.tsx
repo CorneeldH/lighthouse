@@ -7,7 +7,9 @@ import { useAllSettings, useLevelRepos } from '@/lib/queries'
 import { changesText, localChanges } from '@/lib/settings'
 
 // A settings branch without a PR, on every tab: the change is on the branch but nobody sees it
-// until a PR is made in Steer. Reads the same get-settings queries as Steer, no poller of its own.
+// until a PR is made in Steer. A round whose PR merged or closed has nothing waiting: Steer
+// offers Discard there and the bar stays away, as with an open PR. Reads the same get-settings
+// queries as Steer, no poller of its own.
 function waiting(s: Settings | undefined): s is Settings {
   return s !== undefined && s.branch.exists && (s.branch.pr ?? null) === null
 }

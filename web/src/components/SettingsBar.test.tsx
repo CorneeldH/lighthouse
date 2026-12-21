@@ -50,6 +50,12 @@ describe('SettingsBar', () => {
     expect(asked).not.toContain('/api/settings?repo=o%2Fc')
   })
 
+  it.each(['MERGED', 'CLOSED'])('shows nothing when the PR of the round is %s', async (state) => {
+    const fetchMock = show((repo) => settings({ repo, branch: { ...ROUND, pr: { number: 7, state, url: 'u' } } }))
+    await waitFor(() => expect(fetchMock.mock.calls.filter(([u]) => String(u).startsWith('/api/settings')).length).toBe(2))
+    expect(screen.queryByRole('status', { name: 'Settings not in a PR' })).toBeNull()
+  })
+
   it('shows nothing when the round has a PR', async () => {
     const fetchMock = show((repo) => settings({ repo, branch: { ...ROUND, pr: { number: 7, state: 'OPEN', url: 'u' } } }))
     await waitFor(() => expect(fetchMock.mock.calls.filter(([u]) => String(u).startsWith('/api/settings')).length).toBe(2))

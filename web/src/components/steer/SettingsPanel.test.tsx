@@ -2,7 +2,8 @@
 // proposed value that replaces the active one instead of standing beside it, a list or table
 // row that offers an edit, a token path shown on a row that is not a path, Make PR enabled
 // while the pack differs, a hidden reason of an unavailable repo, a dirty field lost on a tab
-// switch, and a host.toml save that does not mention the restart.
+// switch, a host.toml save that does not mention the restart, Make PR offered on a merged or
+// closed PR (the server refuses it), and a Discard that ignores the confirmation.
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -126,6 +127,32 @@ describe('SettingsPanel', () => {
     const link = await screen.findByRole('link', { name: /PR #1102 open/ })
     expect(link.getAttribute('href')).toBe('https://example.test/pr/1102')
     expect(screen.queryByRole('button', { name: 'Make PR' })).toBeNull()
+  })
+
+  it.each(['MERGED', 'CLOSED'])('a %s PR hides Make PR, keeps Discard and says a change starts a new round', async (state) => {
+    show(only(settings({ branch: branch({ exists: true, name: 'settings/serve-x', pr: { number: 9, state, url: '' } }) })))
+    expect(await screen.findByRole('button', { name: 'Discard' })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Make PR' })).toBeNull()
+    expect(screen.getByText(`PR #9 is ${state.toLowerCase()}: a change starts a new round.`)).toBeTruthy()
+  })
+
+  it('Discard refused in the confirmation posts nothing', async () => {
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
+    const { fetchMock } = show(only(settings({ branch: branch({ exists: true, name: 'settings/serve-x', ahead: 1 }) })))
+    fireEvent.click(await screen.findByRole('button', { name: 'Discard' }))
+    expect(confirm).toHaveBeenCalledWith('Discard the settings branch settings/serve-x with 1 change?')
+    expect(fetchMock.mock.calls.some(([u]) => String(u) === '/api/settings/discard')).toBe(false)
+  })
+
+  it('Discard accepted posts the repo and a 204 shows no error', async () => {
+    vi.spyOn(window, 'confirm').mockReturnValue(true)
+    const { fetchMock } = show({ ...only(settings({ branch: branch({ exists: true, name: 'settings/serve-x', ahead: 1 }) })), post: () => new Response(null, { status: 204 }) })
+    fireEvent.click(await screen.findByRole('button', { name: 'Discard' }))
+    await waitFor(() => expect(fetchMock.mock.calls.some(([u]) => String(u) === '/api/settings/discard')).toBe(true))
+    const call = fetchMock.mock.calls.find(([u]) => String(u) === '/api/settings/discard')
+    expect(JSON.parse(String(call?.[1]?.body))).toEqual({ repo: 'o/a' })
+    await waitFor(() => expect((screen.getByRole('button', { name: 'Discard' }) as HTMLButtonElement).disabled).toBe(false))
+    expect(screen.queryByRole('alert')).toBeNull()
   })
 
   it('unavailable repo shows reason', async () => {
