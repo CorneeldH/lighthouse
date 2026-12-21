@@ -1,12 +1,5 @@
-import { BrakeFaults } from '@/components/BrakeFaults'
-import { CleanupList } from '@/components/CleanupList'
-import { ControllerSection } from '@/components/ControllerSection'
 import { Header } from '@/components/Header'
-import { QuestionList } from '@/components/QuestionList'
-import { ReturnedList } from '@/components/ReturnedList'
-import { ScheduledFailures } from '@/components/ScheduledFailures'
-import { NightBlock, ParkedBlock, QueueBlock, RunningBlock } from '@/components/RunBlocks'
-import { Summary } from '@/components/Summary'
+import { InboxTab } from '@/components/inbox/InboxTab'
 import { SteerTab } from '@/components/steer/SteerTab'
 import { PrioritiesTab } from '@/components/priorities/PrioritiesTab'
 import { TelemetryTab } from '@/components/telemetry/TelemetryTab'
@@ -22,19 +15,8 @@ export default function App() {
       <UsagePanel />
       <Tabs active={tab} onChange={setTab} />
       <TabErrorBoundary key={tab}>
-        {tab === 'controller' ? (
-          <ControllerSection>
-            <BrakeFaults />
-            <Summary />
-            <QuestionList />
-            <ReturnedList />
-            <RunningBlock />
-            <ParkedBlock />
-            <QueueBlock />
-            <NightBlock />
-            <CleanupList />
-            <ScheduledFailures />
-          </ControllerSection>
+        {tab === 'inbox' ? (
+          <InboxTab />
         ) : tab === 'priorities' ? (
           <PrioritiesTab />
         ) : tab === 'steer' ? (

@@ -24,17 +24,16 @@ afterEach(() => {
 })
 
 describe('App', () => {
-  it('shows the blocks in the order of the page design', () => {
+  it('renders the Inbox region on the landing', () => {
     vi.stubGlobal('fetch', vi.fn().mockImplementation(() => new Promise<Response>(() => {})))
     const client = newQueryClient()
-    const { container } = render(
+    const { getByRole } = render(
       <QueryClientProvider client={client}>
         <App />
       </QueryClientProvider>,
     )
-
-    const ids = Array.from(container.querySelectorAll('[role="region"][id]')).map((r) => r.id)
-    expect(ids).toEqual(['usage', 'questions', 'returned', 'running', 'parked', 'queue', 'night', 'cleanup'])
+    expect(getByRole('region', { name: 'Inbox' })).toBeTruthy()
+    expect(getByRole('heading', { name: 'Inbox' })).toBeTruthy()
     client.clear()
   })
 

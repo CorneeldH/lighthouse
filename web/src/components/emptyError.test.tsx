@@ -148,19 +148,10 @@ describe('tabs [UI-16]', () => {
     return renderWith(<App />)
   }
 
-  it('Controller: empty panels say what and the next step', async () => {
+  it('Inbox: the landing renders the Inbox region', async () => {
     stubEmpty()
     renderApp('')
-    await screen.findByText('No open questions')
-    await waitFor(() => expect(screen.queryAllByText('Loading…').length).toBeLessThanOrEqual(1))
-    expectEmptyState(region('Open questions'), { what: /No open questions/, next: /Answer link/ })
-  })
-
-  it('Controller: an error names the cause and the next step', async () => {
-    stubStatus(500)
-    renderApp('')
-    await within(await screen.findByRole('region', { name: 'Open questions' })).findByRole('alert')
-    expectErrorState(region('Open questions'), FORGE)
+    expect(await screen.findByRole('region', { name: 'Inbox' })).toBeTruthy()
   })
 
   it('Priorities: empty says which config to set', async () => {
