@@ -28,34 +28,39 @@ func ParseSettings(data []byte) (Settings, error) {
 	}
 	s := Settings{Deciders: map[string]DeciderKind{}, Errs: map[string]error{}}
 	for name, prim := range doc.Decisions {
-		point, ok := Lookup(name)
-		switch {
-		case !ok:
-			s.Errs[name] = fmt.Errorf("%s: unknown decision point", name)
-			continue
-		case !point.Settable:
-			s.Errs[name] = fmt.Errorf("%s: this point cannot be set", name)
-			continue
-		}
-		var entry struct {
-			Decider *string `toml:"decider"`
-		}
-		if err := md.PrimitiveDecode(prim, &entry); err != nil {
-			s.Errs[name] = fmt.Errorf("%s: %w", name, err)
-			continue
-		}
-		if entry.Decider == nil {
-			s.Errs[name] = fmt.Errorf("%s: decider is missing", name)
-			continue
-		}
-		kind := DeciderKind(*entry.Decider)
-		if !slices.Contains(point.Allowed, kind) {
-			s.Errs[name] = fmt.Errorf("%s: decider %q is not one of %v", name, *entry.Decider, point.Allowed)
+		kind, err := parsePoint(md, name, prim)
+		if err != nil {
+			s.Errs[name] = err
 			continue
 		}
 		s.Deciders[name] = kind
 	}
 	return s, nil
+}
+
+// parsePoint reads and validates the entry of one point.
+func parsePoint(md toml.MetaData, name string, prim toml.Primitive) (DeciderKind, error) {
+	point, ok := Lookup(name)
+	if !ok {
+		return "", fmt.Errorf("%s: unknown decision point", name)
+	}
+	if !point.Settable {
+		return "", fmt.Errorf("%s: this point cannot be set", name)
+	}
+	var entry struct {
+		Decider *string `toml:"decider"`
+	}
+	if err := md.PrimitiveDecode(prim, &entry); err != nil {
+		return "", fmt.Errorf("%s: %w", name, err)
+	}
+	if entry.Decider == nil {
+		return "", fmt.Errorf("%s: decider is missing", name)
+	}
+	kind := DeciderKind(*entry.Decider)
+	if !slices.Contains(point.Allowed, kind) {
+		return "", fmt.Errorf("%s: decider %q is not one of %v", name, *entry.Decider, point.Allowed)
+	}
+	return kind, nil
 }
 
 // Effective is the decider of a point. A fault in the setting of the point (or an agent without

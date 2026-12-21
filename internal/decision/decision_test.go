@@ -8,35 +8,42 @@ import (
 
 const sha40 = "0123456789abcdef0123456789abcdef01234567"
 
-// Red when Points() changes a name, question key, default or Settable, or lists classifier.
+// Red when Points() changes a name, question key, default, Settable, Object, Answers or Allowed,
+// or lists classifier.
 func TestPointsTable(t *testing.T) {
 	pts := Points()
 	if len(pts) != 3 {
 		t.Fatalf("len(Points()) = %d, want 3", len(pts))
 	}
-	want := []struct {
-		name, question string
-		def            DeciderKind
-		settable       bool
-	}{
-		{PointWorkflowPush, "decision_question_workflow_push", "", true},
-		{PointWorkflowMerge, "decision_question_workflow_merge", KindRule, true},
-		{PointDecisionsChange, "decision_question_decisions_change", KindHuman, false},
+	all := []DeciderKind{KindRule, KindAgent, KindHuman}
+	want := []Point{
+		{Name: PointWorkflowPush, Question: "decision_question_workflow_push", Object: ObjectSHA, Allowed: all, Settable: true},
+		{Name: PointWorkflowMerge, Question: "decision_question_workflow_merge", Object: ObjectPRHead, Allowed: all, Default: KindRule, Settable: true},
+		{Name: PointDecisionsChange, Question: "decision_question_decisions_change", Object: ObjectPRHead,
+			Allowed: []DeciderKind{KindHuman}, Default: KindHuman},
 	}
 	for i, w := range want {
-		p := pts[i]
-		if p.Name != w.name || p.Question != w.question || p.Default != w.def || p.Settable != w.settable {
-			t.Errorf("point %d = %+v, want %+v", i, p, w)
-		}
-		if slices.Contains(p.Allowed, KindClassifier) {
-			t.Errorf("%s allows classifier", p.Name)
-		}
-		if got, ok := Lookup(w.name); !ok || got.Name != w.name {
-			t.Errorf("Lookup(%q) = %v, %v", w.name, got, ok)
+		checkPoint(t, pts[i], w)
+		if got, ok := Lookup(w.Name); !ok || got.Name != w.Name {
+			t.Errorf("Lookup(%q) = %v, %v", w.Name, got, ok)
 		}
 	}
 	if _, ok := Lookup("nope"); ok {
 		t.Error("Lookup of an unknown point is ok")
+	}
+}
+
+func checkPoint(t *testing.T, got, want Point) {
+	t.Helper()
+	if got.Name != want.Name || got.Question != want.Question || got.Default != want.Default ||
+		got.Settable != want.Settable || got.Object != want.Object {
+		t.Errorf("point = %+v, want %+v", got, want)
+	}
+	if !slices.Equal(got.Allowed, want.Allowed) || slices.Contains(got.Allowed, KindClassifier) {
+		t.Errorf("%s Allowed = %v, want %v", got.Name, got.Allowed, want.Allowed)
+	}
+	if !slices.Equal(got.Answers, []Answer{{ID: AnswerYes, Executes: true}, {ID: AnswerNo}}) {
+		t.Errorf("%s Answers = %v", got.Name, got.Answers)
 	}
 }
 

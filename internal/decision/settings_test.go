@@ -102,3 +102,15 @@ func TestParseSettingsBadToml(t *testing.T) {
 		t.Errorf("no [decisions] = %+v, %v", s, err)
 	}
 }
+
+// Red when Effective rejects a valid explicit agent (with reviewers) or human, or rewrites it.
+func TestEffectiveExplicitDecider(t *testing.T) {
+	agent := mustSettings(t, "[decisions.workflow-merge]\ndecider = \"agent\"\n")
+	if got, err := Effective(PointWorkflowMerge, agent, hostWith(hostconfig.ReviewShadow, 1)); got != KindAgent || err != nil {
+		t.Errorf("agent = %s, %v", got, err)
+	}
+	human := mustSettings(t, "[decisions.workflow-merge]\ndecider = \"human\"\n")
+	if got, err := Effective(PointWorkflowMerge, human, nil); got != KindHuman || err != nil {
+		t.Errorf("human = %s, %v", got, err)
+	}
+}
