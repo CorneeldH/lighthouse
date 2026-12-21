@@ -7,6 +7,7 @@ import { cleanup, fireEvent, render, screen, within } from '@testing-library/rea
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { SteerReport, SteerRow } from '@/api/lighthouse'
 import { newQueryClient } from '@/lib/queries'
+import { HOST_ROWS, settings } from '@/test/settings'
 import { SteerTab } from './SteerTab'
 
 let client: QueryClient | undefined
@@ -93,11 +94,12 @@ function report(over: Partial<SteerReport> = {}): SteerReport {
   }
 }
 
-function stub(opts: { repos?: unknown; steer?: unknown } = {}) {
+function stub(opts: { repos?: unknown; steer?: unknown; settings?: unknown } = {}) {
   const fetchMock = vi.fn().mockImplementation((url: string) => {
     if (url.startsWith('/api/levels/repos')) {
       return Promise.resolve(json(opts.repos ?? { repos: [{ repo: 'o/a', available: true, reason: '' }] }))
     }
+    if (url.startsWith('/api/settings')) return Promise.resolve(json(opts.settings ?? settings()))
     if (url.startsWith('/api/steer')) {
       return Promise.resolve(json(opts.steer ?? { available: true, reason: '', repo: 'o/a', report: report() }))
     }
@@ -239,7 +241,7 @@ describe('SteerTab', () => {
   it('shows not installed', async () => {
     stub({ steer: { available: true, reason: '', repo: 'o/a', report: report({ installed: false, rows: [] }) } })
     expect(await screen.findByText('No level installed in o/a')).toBeTruthy()
-    expect(screen.queryByRole('table')).toBeNull()
+    expect(screen.queryByRole('table', { name: 'Components' })).toBeNull()
   })
 
   it('shows the reason when steer is unavailable', async () => {
@@ -286,5 +288,20 @@ describe('SteerTab', () => {
     )
     const alert = await screen.findByRole('alert')
     expect(alert.textContent).toBe('Steer unavailable: db closed — reload the page to retry')
+  })
+
+  it('shows the settings of the chosen repo below the components', async () => {
+    const fetchMock = stub()
+    expect(await screen.findByRole('heading', { name: 'Settings — o/a' })).toBeTruthy()
+    expect(fetchMock.mock.calls.map(([u]) => String(u))).toContain('/api/settings?repo=o%2Fa')
+  })
+
+  it('shows host.toml and the reason for an unavailable repo', async () => {
+    stub({
+      repos: { repos: [{ repo: 'o/a', available: false, reason: 'not a checkout' }] },
+      settings: settings({ available: false, reason: 'o/a has no checkout on this machine', rows: HOST_ROWS }),
+    })
+    expect(await screen.findByText('o/a has no checkout on this machine')).toBeTruthy()
+    expect(screen.getByRole('table', { name: 'Layer: host.toml (this machine)' })).toBeTruthy()
   })
 })

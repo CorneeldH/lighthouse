@@ -2,6 +2,7 @@ import { Fragment, useState, type JSX } from 'react'
 import type { LevelRepo, SteerEntry, SteerMachine, SteerMachineCount, SteerOutputBody, SteerReport, SteerRow } from '@/api/lighthouse'
 import { EmptyState } from '@/components/EmptyState'
 import { roleClass } from '@/components/role'
+import { SettingsPanel } from '@/components/steer/SettingsPanel'
 import { ApiError, RELOAD, SERVER_DOWN } from '@/lib/api'
 import { formatSentAge } from '@/lib/format'
 import { useNow } from '@/lib/now'
@@ -300,10 +301,11 @@ export function SteerTab(): JSX.Element {
   return (
     <section aria-label="Steer" className="space-y-6">
       <h2 className="text-lg font-semibold">Steer</h2>
-      <p className="text-on-surface-variant">Per component: its stand, what it logged on every machine, what it catches and what it prevents.</p>
+      <p className="text-on-surface-variant">Per component: its stand, what it logged on every machine, what it catches and what it prevents. Below it, the settings of the repo.</p>
       <RepoStatus failure={failure} loading={repos.isPending} empty={repos.data !== undefined && list.length === 0} />
       {list.length > 0 && <RepoPicker list={list} repo={repo} onPick={setPicked} />}
       {current && <RepoBody current={current} steer={steer.data} loading={steer.isPending} />}
+      {current && <SettingsPanel key={current.repo} repo={current.repo} />}
     </section>
   )
 }
