@@ -433,24 +433,29 @@ func checkNode(name string, n rawNode, ids map[string]string) (Node, error) {
 	return Node{NodeID: *n.NodeID, Slots: *n.Slots, ServeURL: *n.ServeURL, ServeTokenFile: *n.ServeTokenFile}, nil
 }
 
+// normalizePermissionMode maps "auto" to "" and accepts "" and PermissionBypass as they are.
+func normalizePermissionMode(profile, mode string) (string, error) {
+	switch mode {
+	case "auto":
+		return "", nil
+	case "", PermissionBypass:
+		return mode, nil
+	}
+	return "", fmt.Errorf("dispatch.profiles.%s.permission_mode: %q is neither \"auto\" nor %q", profile, mode, PermissionBypass)
+}
+
 // loadProfiles keeps the profiles and checks that each node a profile names exists.
 func loadProfiles(d *Dispatch, r rawDispatch) error {
-	d.Profiles = r.Profiles
 	if r.Profiles != nil {
 		d.Profiles = make(map[string]Profile, len(r.Profiles))
 	}
 	for _, name := range sortedKeys(r.Profiles) {
 		p := r.Profiles[name]
-		switch p.PermissionMode {
-		case "auto":
-			p.PermissionMode = ""
-		case "", PermissionBypass:
-		default:
-			if strings.EqualFold(p.PermissionMode, PermissionBypass) {
-				return fmt.Errorf("dispatch.profiles.%s.permission_mode: %q is not spelled %q", name, p.PermissionMode, PermissionBypass)
-			}
-			return fmt.Errorf("dispatch.profiles.%s.permission_mode: %q is neither \"auto\" nor %q", name, p.PermissionMode, PermissionBypass)
+		mode, err := normalizePermissionMode(name, p.PermissionMode)
+		if err != nil {
+			return err
 		}
+		p.PermissionMode = mode
 		d.Profiles[name] = p
 		if p.Node == "" {
 			continue
