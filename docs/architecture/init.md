@@ -117,6 +117,10 @@ uses (`lighthouse.toml`, `host.toml`).
   installed and the hooks only read that file; `init --upgrade --level <name>` switches. The
   runtime side of the stands is in [core](core.md). The `[prevents]` table of a `levels.toml` is
   read at runtime only; init writes nothing of it to `components.toml`.
+- **Worktree-only run.** `Options.WorktreeOnly` makes init write nothing outside the worktree: no
+  secret-scan block in the shared git dir, no `host.toml`, no label sync, no security settings on
+  the forge. The settings round of `lighthouse serve` (`internal/settingspr`) uses it to run
+  `init --upgrade` on its own branch; the reads stay. See [server](server.md).
 - **Files outside the units.** Init seeds `.github/dependabot.yml` (one block per ecosystem it
   finds), the labels file (`--labels`) and the direction documents (`--direction`) once, adds the
   `.gitattributes` rules, and proposes `~/.config/lighthouse/host.toml` only when `tailscale ip -4`
