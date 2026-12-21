@@ -3,6 +3,7 @@ import { act, cleanup, render, screen, waitFor, within } from '@testing-library/
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { newQueryClient, queryKeys } from '@/lib/queries'
 import { expectEmptyState, expectErrorState } from '@/test/emptyError'
+import { roleClass } from '../role'
 import { Stacks } from './Stacks'
 
 const clients: ReturnType<typeof newQueryClient>[] = []
@@ -76,6 +77,33 @@ describe('Stacks', () => {
     expect(within(stack).getByRole('link', { name: 'answer' }).getAttribute('href')).toBe('https://github.com/o/r/issues/7#reply')
     expect(within(stack).getByRole('link', { name: 'o/r#7' })).toBeTruthy()
     expect(within(stack).getByRole('link', { name: 'Pick a name' })).toBeTruthy()
+  })
+
+  it('a row links its number and title to the latest comment and the answer link opens safely in a new tab', async () => {
+    stubInbox({ needs_action: [{ ...base, number: 7, title: 'Pick', question: 'why?', answer_url: 'https://x/7#a' }], needs_session: [] })
+    renderStacks()
+    await loaded()
+    const stack = region(ACTION)
+    for (const name of ['o/r#7', 'Pick']) {
+      const link = within(stack).getByRole('link', { name })
+      expect(link.getAttribute('href')).toBe('/api/latest-comment?repo=o%2Fr&issue=7')
+      expect(link.getAttribute('target')).toBe('_blank')
+    }
+    const answer = within(stack).getByRole('link', { name: 'answer' })
+    expect(answer.getAttribute('target')).toBe('_blank')
+    expect(answer.getAttribute('rel')).toBe('noopener noreferrer')
+  })
+
+  it('renders question text as text, never as markup, and the need tag takes the act role', async () => {
+    const text = 'regel 1\nregel 2 <script>x</script>'
+    stubInbox({ needs_action: [{ ...base, need: 'do', question: text }], needs_session: [] })
+    renderStacks()
+    await loaded()
+    const stack = region(ACTION)
+    const el = within(stack).getByText((_, node) => node?.textContent === text && node.children.length === 0)
+    expect(el.className).toContain('whitespace-pre-wrap')
+    expect(stack.querySelector('script')).toBeNull()
+    expect(within(stack).getByText('do').className).toContain(roleClass('act'))
   })
 
   it('a row without a question shows no need tag and no answer link', async () => {

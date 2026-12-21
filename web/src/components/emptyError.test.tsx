@@ -7,8 +7,7 @@ import { newQueryClient, queryKeys } from '@/lib/queries'
 import { expectEmptyState, expectErrorState } from '@/test/emptyError'
 import { BrakeFaults } from './BrakeFaults'
 import { CleanupList } from './CleanupList'
-import { QuestionList } from './QuestionList'
-import { ReturnedList } from './ReturnedList'
+import { Stacks } from './inbox/Stacks'
 import { NightBlock, ParkedBlock, QueueBlock, RunningBlock } from './RunBlocks'
 import { ScheduledFailures } from './ScheduledFailures'
 import { TabErrorBoundary } from './TabErrorBoundary'
@@ -76,8 +75,6 @@ const FORGE = { what: /Forge unreachable: db closed/, next: NEXT_RETRY }
 
 describe('empty state per panel [UI-16]', () => {
   const cases: [string, ReactElement, string, RegExp, RegExp][] = [
-    ['QuestionList', <QuestionList />, 'Open questions', /No open questions/, /question appears here with an Answer link/],
-    ['ReturnedList', <ReturnedList />, 'Returned', /No returned issues/, /hands back appears here/],
     ['CleanupList', <CleanupList />, 'Workspaces to clean up', /No workspaces to clean up/, /leaves its workspace behind appears here/],
     ['RunningBlock', <RunningBlock />, 'Running runs', /No running runs/, /once the controller starts one/],
     ['ParkedBlock', <ParkedBlock />, 'Parked runs', /No parked runs/, /usage brake or lighthouse pause stops it/],
@@ -110,8 +107,6 @@ describe('empty state per panel [UI-16]', () => {
 
 describe('error state per panel [UI-16]', () => {
   const cases: [string, ReactElement, string, { what: RegExp; next: RegExp }][] = [
-    ['QuestionList', <QuestionList />, 'Open questions', FORGE],
-    ['ReturnedList', <ReturnedList />, 'Returned', FORGE],
     ['UsagePanel', <UsagePanel />, 'Usage', FORGE],
     ['CleanupList', <CleanupList />, 'Workspaces to clean up', { what: /Cleanup list unavailable: db closed/, next: NEXT_RETRY }],
     ['RunningBlock', <RunningBlock />, 'Running runs', { what: /Runs unavailable: db closed/, next: NEXT_RETRY }],
@@ -130,16 +125,20 @@ describe('error state per panel [UI-16]', () => {
 
   it('a missing forge token names the setting to change', async () => {
     stubStatus(503)
-    renderWith(<QuestionList />)
-    await screen.findByRole('alert')
-    expectErrorState(region('Open questions'), { what: /Forge not configured/, next: /set GH_TOKEN/ })
+    renderWith(<Stacks />)
+    await waitFor(() => expect(screen.getAllByRole('alert')).toHaveLength(2))
+    for (const name of ['Needs action', 'Needs session']) {
+      expectErrorState(region(name), { what: /Forge not configured/, next: /set GH_TOKEN/ })
+    }
   })
 
   it('an unreachable server says to start it', async () => {
     stubOffline()
-    renderWith(<QuestionList />)
-    await screen.findByRole('alert')
-    expectErrorState(region('Open questions'), { what: /Server unreachable/, next: /lighthouse serve/ })
+    renderWith(<Stacks />)
+    await waitFor(() => expect(screen.getAllByRole('alert')).toHaveLength(2))
+    for (const name of ['Needs action', 'Needs session']) {
+      expectErrorState(region(name), { what: /Server unreachable/, next: /lighthouse serve/ })
+    }
   })
 })
 
