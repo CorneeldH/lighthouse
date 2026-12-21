@@ -855,6 +855,16 @@
       },
       "what": "A scheduled job that measures change amplification, hotspots, duplication and import-layer violations of the repo every month and leaves one decision issue when a measurement crosses its threshold; it changes no code.",
       "why": "Without it design erosion is only noticed when a change already touches too many files."
+    },
+    {
+      "id": "area:settings",
+      "kind": "area",
+      "status": "works",
+      "ref": {
+        "path": "docs/architecture/settings.md"
+      },
+      "what": "View and change the settings of a repo in `lighthouse serve`; a change goes out as one settings PR per repo, never as a direct write.",
+      "why": "Without it a setting is changed by hand in `lighthouse.toml` and a change lands without review."
     }
   ]
 }
