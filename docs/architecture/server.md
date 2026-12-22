@@ -46,12 +46,10 @@ paths:
 
 ## What it does
 
-`lighthouse serve` shows what the chain does: the Inbox (what waits on the human, with the runs
-in its Machine strip), the usage windows, the priorities and the telemetry of trajectories. It is an HTTP handler over the shared
-SQLite database and the forge, with the built single-page app embedded in the binary. Speed comes
-from a refresher and an ETag cache, but never at the cost of the truth: a failure wins over older
-data, and an empty list or an error is never an empty pane. The server derives no status of its
-own; it shows what the tick, triage and the board decide. The periodic report of a repository
+`lighthouse serve` shows what the chain does: the Inbox (what waits on the human, plus a Machine strip
+of runs), the usage windows, the priorities and the telemetry of trajectories. It is an HTTP handler over the shared SQLite database and the forge, with the built single-page app embedded in the binary. Speed comes from a refresher and an ETag cache, but never at the cost of the truth: a
+failure wins over older data, and an empty list or an error is never an empty pane. The server derives
+no status of its own; it shows what the tick, triage and the board decide. The periodic report of a repository
 (`lighthouse report`) is built from the same forge reads.
 
 ## Main flows
@@ -160,8 +158,7 @@ own; it shows what the tick, triage and the board decide. The periodic report of
   and print the same body, `internal/cli/overview_parity_test.go:TestOverviewCLIMatchesEndpoint`.
 - `/api/inbox` reads only the cached overview and priorities, `lighthouse inbox` reads both fresh through
   `inbox.Load`; same body, and a failure of either read fails it whole, `internal/cli/inbox_parity_test.go:TestInboxCLIMatchesEndpoint`, `internal/inbox/inbox_test.go:TestLoadErrors`.
-- The questions and the returned list come from one forge build; a request makes no forge call,
-  `internal/server/forge_test.go:TestEndpointsShareOneBuild`.
+- The questions and the returned list come from one forge build; a request makes no forge call, `internal/server/forge_test.go:TestEndpointsShareOneBuild`.
 - No served repo or no token at all is a 503, a forge that fails is a 502, and neither carries a list,
   `internal/server/forge_test.go:TestEndpointNotConfigured` and
   `internal/server/forge_test.go:TestEndpointForgeDown`.
