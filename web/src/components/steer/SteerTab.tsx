@@ -2,10 +2,12 @@ import { Fragment, useState, type JSX } from 'react'
 import type { LevelRepo, SteerEntry, SteerMachine, SteerMachineCount, SteerOutputBody, SteerReport, SteerRow } from '@/api/lighthouse'
 import { EmptyState } from '@/components/EmptyState'
 import { roleClass } from '@/components/role'
+import { SettingsPanel } from '@/components/steer/SettingsPanel'
 import { ApiError, RELOAD, SERVER_DOWN } from '@/lib/api'
 import { formatSentAge } from '@/lib/format'
 import { useNow } from '@/lib/now'
 import { useLevelRepos, useSteer } from '@/lib/queries'
+import { confirmTabSwitch } from '@/lib/unsavedGuard'
 
 function errorText(err: unknown): string {
   if (err instanceof ApiError) return `Steer unavailable: ${err.detail === '' ? `HTTP ${err.status}` : err.detail}${RELOAD}`
@@ -247,12 +249,17 @@ function ReportView({ report, repo }: { report: SteerReport; repo: string }): JS
   )
 }
 
+// Another repo unmounts the settings panel, so an unsaved edit asks first, as a tab switch does;
+// a refusal keeps the select on the current repo.
 function RepoPicker({ list, repo, onPick }: { list: LevelRepo[]; repo: string; onPick: (repo: string) => void }): JSX.Element {
+  const pick = (next: string) => {
+    if (confirmTabSwitch()) onPick(next)
+  }
   return (
     <div className="flex flex-wrap gap-3">
       <label htmlFor="steer-repo" className="flex flex-col text-sm">
         Repo
-        <select id="steer-repo" className={INPUT} value={repo} onChange={(e) => onPick(e.target.value)}>
+        <select id="steer-repo" className={INPUT} value={repo} onChange={(e) => pick(e.target.value)}>
           {list.map((r) => (
             <option key={r.repo} value={r.repo}>
               {r.repo}
@@ -300,10 +307,11 @@ export function SteerTab(): JSX.Element {
   return (
     <section aria-label="Steer" className="space-y-6">
       <h2 className="text-lg font-semibold">Steer</h2>
-      <p className="text-on-surface-variant">Per component: its stand, what it logged on every machine, what it catches and what it prevents.</p>
+      <p className="text-on-surface-variant">Per component: its stand, what it logged on every machine, what it catches and what it prevents. Below it, the settings of the repo.</p>
       <RepoStatus failure={failure} loading={repos.isPending} empty={repos.data !== undefined && list.length === 0} />
       {list.length > 0 && <RepoPicker list={list} repo={repo} onPick={setPicked} />}
       {current && <RepoBody current={current} steer={steer.data} loading={steer.isPending} />}
+      {current && <SettingsPanel key={current.repo} repo={current.repo} />}
     </section>
   )
 }

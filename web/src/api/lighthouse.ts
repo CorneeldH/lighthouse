@@ -81,6 +81,24 @@ export interface BrakeSeenRequest {
   id: number;
 }
 
+/**
+ * @nullable
+ */
+export type PRInfo = {
+  number: number;
+  state: string;
+  url: string;
+} | null;
+
+export interface BranchState {
+  ahead: number;
+  exists: boolean;
+  name: string;
+  pack_ok: boolean;
+  pack_reason: string;
+  pr: PRInfo | null;
+}
+
 export interface Leftover {
   issue: number;
   node?: string;
@@ -543,6 +561,14 @@ export interface Repo {
   slug: string;
 }
 
+export interface RepoRequest {
+  /**
+     * repository slug owner/name
+     * @minLength 1
+     */
+  repo: string;
+}
+
 export interface SourceReport {
   session: WindowReport;
   week: WindowReport;
@@ -588,6 +614,20 @@ export interface ReturnedBody {
   returned: Returned[] | null;
 }
 
+export interface Row {
+  active: unknown;
+  /** @nullable */
+  choices: string[] | null;
+  cli: string;
+  editable: boolean;
+  key: string;
+  kind: string;
+  layer: string;
+  proposed: unknown;
+  reason: string;
+  state: string;
+}
+
 export interface RunView {
   at: string;
   command: string;
@@ -629,6 +669,38 @@ export interface ScheduledSeenRequest {
   schedule: string;
   /** ended_at of the last failure to mark, RFC 3339 */
   through: string;
+}
+
+export type SettingRequestLayer = typeof SettingRequestLayer[keyof typeof SettingRequestLayer];
+
+
+export const SettingRequestLayer = {
+  lighthousetoml: 'lighthouse.toml',
+  stand: 'stand',
+  hosttoml: 'host.toml',
+} as const;
+
+export interface SettingRequest {
+  /** @minLength 1 */
+  key: string;
+  layer: SettingRequestLayer;
+  /**
+     * repository slug owner/name
+     * @minLength 1
+     */
+  repo: string;
+  /** the new value; null removes the key */
+  value: unknown;
+}
+
+export interface Settings {
+  available: boolean;
+  branch: BranchState;
+  checked_at: string;
+  reason: string;
+  repo: string;
+  /** @nullable */
+  rows: Row[] | null;
 }
 
 export interface SteerEntry {
@@ -750,6 +822,11 @@ export type GetLevelLogParams = {
    * @maximum 5000
    */
   limit?: number;
+};
+
+export type GetSettingsParams = {
+  /** repository slug owner/name */
+  repo: string;
 };
 
 export type GetSteerParams = {
@@ -1808,6 +1885,300 @@ export const postScheduledSeen = async (scheduledSeenRequest: ScheduledSeenReque
 
   const data: postScheduledSeenResponse['data'] = body ? JSON.parse(body) : {}
   return { data, status: res.status, headers: res.headers } as postScheduledSeenResponse
+}
+
+
+
+export type getSettingsResponse200 = {
+  data: Settings
+  status: 200
+}
+
+export type getSettingsResponse404 = {
+  data: ErrorModel
+  status: 404
+}
+
+export type getSettingsResponse409 = {
+  data: ErrorModel
+  status: 409
+}
+
+export type getSettingsResponse422 = {
+  data: ErrorModel
+  status: 422
+}
+
+export type getSettingsResponse500 = {
+  data: ErrorModel
+  status: 500
+}
+
+export type getSettingsResponseSuccess = (getSettingsResponse200) & {
+  headers: Headers;
+};
+export type getSettingsResponseError = (getSettingsResponse404 | getSettingsResponse409 | getSettingsResponse422 | getSettingsResponse500) & {
+  headers: Headers;
+};
+
+export type getSettingsResponse = (getSettingsResponseSuccess | getSettingsResponseError)
+
+export const getGetSettingsUrl = (params: GetSettingsParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/settings?${stringifiedParams}` : `/api/settings`
+}
+
+export const getSettings = async (params: GetSettingsParams, options?: RequestInit): Promise<getSettingsResponse> => {
+
+  const res = await fetch(getGetSettingsUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: getSettingsResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as getSettingsResponse
+}
+
+
+
+export type postSettingsResponse200 = {
+  data: Settings
+  status: 200
+}
+
+export type postSettingsResponse403 = {
+  data: ErrorModel
+  status: 403
+}
+
+export type postSettingsResponse404 = {
+  data: ErrorModel
+  status: 404
+}
+
+export type postSettingsResponse409 = {
+  data: ErrorModel
+  status: 409
+}
+
+export type postSettingsResponse415 = {
+  data: ErrorModel
+  status: 415
+}
+
+export type postSettingsResponse422 = {
+  data: ErrorModel
+  status: 422
+}
+
+export type postSettingsResponse500 = {
+  data: ErrorModel
+  status: 500
+}
+
+export type postSettingsResponse502 = {
+  data: ErrorModel
+  status: 502
+}
+
+export type postSettingsResponseSuccess = (postSettingsResponse200) & {
+  headers: Headers;
+};
+export type postSettingsResponseError = (postSettingsResponse403 | postSettingsResponse404 | postSettingsResponse409 | postSettingsResponse415 | postSettingsResponse422 | postSettingsResponse500 | postSettingsResponse502) & {
+  headers: Headers;
+};
+
+export type postSettingsResponse = (postSettingsResponseSuccess | postSettingsResponseError)
+
+export const getPostSettingsUrl = () => {
+
+
+
+
+  return `/api/settings`
+}
+
+export const postSettings = async (settingRequest: SettingRequest, options?: RequestInit): Promise<postSettingsResponse> => {
+
+  const res = await fetch(getPostSettingsUrl(),
+  {
+    ...options,
+    ...jsonRequestOptions('POST', settingRequest, options?.headers)
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: postSettingsResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as postSettingsResponse
+}
+
+
+
+export type postSettingsDiscardResponse204 = {
+  data: void
+  status: 204
+}
+
+export type postSettingsDiscardResponse403 = {
+  data: ErrorModel
+  status: 403
+}
+
+export type postSettingsDiscardResponse404 = {
+  data: ErrorModel
+  status: 404
+}
+
+export type postSettingsDiscardResponse409 = {
+  data: ErrorModel
+  status: 409
+}
+
+export type postSettingsDiscardResponse415 = {
+  data: ErrorModel
+  status: 415
+}
+
+export type postSettingsDiscardResponse422 = {
+  data: ErrorModel
+  status: 422
+}
+
+export type postSettingsDiscardResponse500 = {
+  data: ErrorModel
+  status: 500
+}
+
+export type postSettingsDiscardResponse502 = {
+  data: ErrorModel
+  status: 502
+}
+
+export type postSettingsDiscardResponseSuccess = (postSettingsDiscardResponse204) & {
+  headers: Headers;
+};
+export type postSettingsDiscardResponseError = (postSettingsDiscardResponse403 | postSettingsDiscardResponse404 | postSettingsDiscardResponse409 | postSettingsDiscardResponse415 | postSettingsDiscardResponse422 | postSettingsDiscardResponse500 | postSettingsDiscardResponse502) & {
+  headers: Headers;
+};
+
+export type postSettingsDiscardResponse = (postSettingsDiscardResponseSuccess | postSettingsDiscardResponseError)
+
+export const getPostSettingsDiscardUrl = () => {
+
+
+
+
+  return `/api/settings/discard`
+}
+
+export const postSettingsDiscard = async (repoRequest: RepoRequest, options?: RequestInit): Promise<postSettingsDiscardResponse> => {
+
+  const res = await fetch(getPostSettingsDiscardUrl(),
+  {
+    ...options,
+    ...jsonRequestOptions('POST', repoRequest, options?.headers)
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: postSettingsDiscardResponse['data'] = body ? JSON.parse(body) : undefined
+  return { data, status: res.status, headers: res.headers } as postSettingsDiscardResponse
+}
+
+
+
+export type postSettingsPrResponse200 = {
+  data: PRInfo | null
+  status: 200
+}
+
+export type postSettingsPrResponse403 = {
+  data: ErrorModel
+  status: 403
+}
+
+export type postSettingsPrResponse404 = {
+  data: ErrorModel
+  status: 404
+}
+
+export type postSettingsPrResponse409 = {
+  data: ErrorModel
+  status: 409
+}
+
+export type postSettingsPrResponse415 = {
+  data: ErrorModel
+  status: 415
+}
+
+export type postSettingsPrResponse422 = {
+  data: ErrorModel
+  status: 422
+}
+
+export type postSettingsPrResponse500 = {
+  data: ErrorModel
+  status: 500
+}
+
+export type postSettingsPrResponse502 = {
+  data: ErrorModel
+  status: 502
+}
+
+export type postSettingsPrResponseSuccess = (postSettingsPrResponse200) & {
+  headers: Headers;
+};
+export type postSettingsPrResponseError = (postSettingsPrResponse403 | postSettingsPrResponse404 | postSettingsPrResponse409 | postSettingsPrResponse415 | postSettingsPrResponse422 | postSettingsPrResponse500 | postSettingsPrResponse502) & {
+  headers: Headers;
+};
+
+export type postSettingsPrResponse = (postSettingsPrResponseSuccess | postSettingsPrResponseError)
+
+export const getPostSettingsPrUrl = () => {
+
+
+
+
+  return `/api/settings/pr`
+}
+
+export const postSettingsPr = async (repoRequest: RepoRequest, options?: RequestInit): Promise<postSettingsPrResponse> => {
+
+  const res = await fetch(getPostSettingsPrUrl(),
+  {
+    ...options,
+    ...jsonRequestOptions('POST', repoRequest, options?.headers)
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: postSettingsPrResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as postSettingsPrResponse
 }
 
 

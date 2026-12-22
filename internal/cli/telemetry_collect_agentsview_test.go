@@ -1,0 +1,379 @@
+package cli
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/CorneeldH/lighthouse/internal/store"
+)
+
+// The agentsview ids of the sessions the tests list.
+const (
+	avRoot = "codex:root"
+	avKid  = "codex:kid"
+	avRaw  = "codex:raw1"
+)
+
+// avSess is one session the fake agentsview lists; active is its last activity, which the
+// active_since filter compares.
+type avSess struct {
+	id, agent, cwd, parent string
+	active                 time.Time
+}
+
+// avFake is agentsview: out holds per session id an assistant message per entry (its output
+// tokens), each at the session's active time.
+type avFake struct {
+	mu       sync.Mutex
+	sessions []avSess
+	out      map[string][]int64
+	status   int      // when set, every request answers it
+	queries  []string // the query of every sessions request
+}
+
+func (f *avFake) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.status != 0 {
+		http.Error(w, http.StatusText(f.status), f.status)
+		return
+	}
+	switch p := r.URL.Path; {
+	case p == "/api/ping":
+		_, _ = w.Write([]byte(`{"service":"agentsview","version":"v0.51.0"}`))
+	case p == "/api/v1/version":
+		_, _ = w.Write([]byte(`{"api_version":57}`))
+	case p == "/api/v1/sessions":
+		f.queries = append(f.queries, r.URL.RawQuery)
+		_ = json.NewEncoder(w).Encode(map[string]any{"sessions": f.list(r)})
+	case strings.HasSuffix(p, "/messages"):
+		id := strings.TrimSuffix(strings.TrimPrefix(p, "/api/v1/sessions/"), "/messages")
+		_ = json.NewEncoder(w).Encode(map[string]any{"messages": f.messages(r, id)})
+	default:
+		http.NotFound(w, r)
+	}
+}
+
+func (f *avFake) list(r *http.Request) []map[string]any {
+	var since time.Time
+	if v := r.URL.Query().Get("active_since"); v != "" {
+		since, _ = time.Parse(time.RFC3339, v)
+	}
+	out := []map[string]any{}
+	for _, s := range f.sessions {
+		if s.agent != r.URL.Query().Get("agent") || s.active.Before(since) {
+			continue
+		}
+		raw := strings.TrimPrefix(s.id, s.agent+":")
+		out = append(out, map[string]any{"id": s.id, "source_session_id": raw, "agent": s.agent,
+			"cwd": s.cwd, "git_branch": "main", "started_at": s.active.Add(-time.Minute).Format(time.RFC3339),
+			"ended_at": s.active.Format(time.RFC3339), "parent_session_id": s.parent})
+	}
+	return out
+}
+
+func (f *avFake) messages(r *http.Request, id string) []map[string]any {
+	from, _ := strconv.Atoi(r.URL.Query().Get("from"))
+	var at time.Time
+	for _, s := range f.sessions {
+		if s.id == id {
+			at = s.active
+		}
+	}
+	out := []map[string]any{}
+	for i, n := range f.out[id] {
+		if i < from {
+			continue
+		}
+		out = append(out, map[string]any{"id": len(id)*1000 + i, "ordinal": i, "role": "assistant",
+			"model": "gpt-5", "timestamp": at.Format(time.RFC3339), "output_tokens": n,
+			"token_usage": map[string]any{"input_tokens": 10}})
+	}
+	return out
+}
+
+// withAgentsview starts the fake and points the rig's host.toml at it.
+func (r *tcRig) withAgentsview(f *avFake) *httptest.Server {
+	srv := httptest.NewServer(f)
+	r.t.Cleanup(srv.Close)
+	r.hostToml = filepath.Join(filepath.Dir(r.repo), "host.toml")
+	r.write(r.hostToml, "[agentsview]\nurl = \""+srv.URL+"\"\n")
+	return srv
+}
+
+func (r *tcRig) mustRun(args ...string) string {
+	r.t.Helper()
+	code, out, errOut := r.run(args...)
+	if code != 0 {
+		r.t.Fatalf("exit %d, stderr %q, stdout %q", code, errOut, out)
+	}
+	return out
+}
+
+// empty reports whether the count query q gives 0.
+func (r *tcRig) empty(q string) bool {
+	r.t.Helper()
+	return slices.Equal(r.query(q), []string{"0"})
+}
+
+func (r *tcRig) status() string {
+	r.t.Helper()
+	return strings.Join(r.query(`SELECT state FROM source_status WHERE repo = 'o/r' AND source = 'agentsview'`), ",")
+}
+
+func TestCollectAgentsviewCodexSession(t *testing.T) {
+	r := newTCRig(t)
+	r.withAgentsview(&avFake{
+		sessions: []avSess{{id: avRaw, agent: "codex", cwd: r.repo, active: tcBase}},
+		out:      map[string][]int64{avRaw: {40}},
+	})
+	out := r.mustRun(r.base()...)
+	got := r.query(`SELECT source || ' ' || harness || ' ' || session_key || ' ' || unlinked_reason || ' ' || ifnull(trajectory_id, '-') FROM sessions`)
+	if want := "agentsview codex raw1 harness_not_linked -"; strings.Join(got, ",") != want {
+		t.Errorf("sessions = %v, want %q\n%s", got, want, out)
+	}
+	if got := r.query(`SELECT output_tokens FROM usage WHERE source = 'agentsview'`); strings.Join(got, ",") != "40" {
+		t.Errorf("usage = %v, want 40", got)
+	}
+	if s := r.status(); s != "ok" {
+		t.Errorf("status %q, want ok", s)
+	}
+	if !strings.Contains(out, "session agentsview:codex:raw1") || !strings.Contains(out, "agentsview: ok") {
+		t.Errorf("output lacks the session or the status:\n%s", out)
+	}
+}
+
+func TestCollectNoAgentsviewClaudeStillCollected(t *testing.T) {
+	r := newTCRig(t)
+	r.project("-repo", "s1", r.repo, tcLine("s1", r.repo, 0, ""), tcLine("s1", r.repo, 1, "m1"))
+	out := r.mustRun(r.base()...)
+	if got := r.query(`SELECT session_key FROM sessions WHERE harness = 'claude-code'`); strings.Join(got, ",") != "s1" {
+		t.Errorf("claude sessions = %v, want s1", got)
+	}
+	if s := r.status(); s != "not_configured" {
+		t.Errorf("status %q, want not_configured", s)
+	}
+	if !strings.Contains(out, "agentsview niet ingesteld") {
+		t.Errorf("output lacks the reason:\n%s", out)
+	}
+}
+
+// agentsviewFailure is a pass with a Claude transcript against an agentsview that fails: the
+// Claude session is collected, the exit is 0 and the status is want.
+func agentsviewFailure(t *testing.T, f *avFake, closeIt bool, want string) {
+	t.Helper()
+	r := newTCRig(t)
+	srv := r.withAgentsview(f)
+	if closeIt {
+		srv.Close()
+	}
+	r.project("-repo", "s1", r.repo, tcLine("s1", r.repo, 0, ""), tcLine("s1", r.repo, 1, "m1"))
+	out := r.mustRun(r.base()...)
+	if got := r.query(`SELECT session_key FROM sessions`); strings.Join(got, ",") != "s1" {
+		t.Errorf("sessions = %v, want the Claude session s1", got)
+	}
+	if s := r.status(); s != want {
+		t.Errorf("status %q, want %q\n%s", s, want, out)
+	}
+	if strings.Contains(out, "fail ") {
+		t.Errorf("an agentsview failure counted as a failed transcript:\n%s", out)
+	}
+}
+
+func TestCollectAgentsviewDown(t *testing.T) {
+	agentsviewFailure(t, &avFake{}, true, "unreachable")
+}
+
+func TestCollectAgentsview401(t *testing.T) {
+	agentsviewFailure(t, &avFake{status: http.StatusUnauthorized}, false, "auth_required")
+}
+
+func TestCollectAgentsviewIgnoresClaude(t *testing.T) {
+	r := newTCRig(t)
+	f := &avFake{
+		sessions: []avSess{{id: "claude:c1", agent: "claude", cwd: r.repo, active: tcBase}},
+		out:      map[string][]int64{"claude:c1": {40}},
+	}
+	r.withAgentsview(f)
+	r.mustRun(r.base()...)
+	if !r.empty(`SELECT count(*) FROM sessions`) {
+		t.Errorf("sessions = %v, want none: Claude Code is not read through agentsview in step 1", r.query(`SELECT count(*) FROM sessions`))
+	}
+	for _, q := range f.queries {
+		if !strings.Contains(q, "agent=codex") && !strings.Contains(q, "agent=opencode") {
+			t.Errorf("sessions request %q asks for another harness", q)
+		}
+	}
+}
+
+// A child session that is also listed on its own counts once, in its root.
+func TestCollectAgentsviewChildNotOwnSession(t *testing.T) {
+	r := newTCRig(t)
+	r.withAgentsview(&avFake{
+		sessions: []avSess{
+			{id: avRoot, agent: "codex", cwd: r.repo, active: tcBase},
+			{id: avKid, agent: "codex", cwd: r.repo, parent: avRoot, active: tcBase.Add(time.Minute)},
+		},
+		out: map[string][]int64{avRoot: {40}, avKid: {7}},
+	})
+	r.mustRun(r.base()...)
+	if got := r.query(`SELECT session_key FROM sessions`); strings.Join(got, ",") != "root" {
+		t.Errorf("sessions = %v, want only root", got)
+	}
+	if got := r.query(`SELECT sum(output_tokens) FROM usage`); strings.Join(got, ",") != "47" {
+		t.Errorf("output tokens = %v, want 47 (root and child)", got)
+	}
+}
+
+func TestCollectDryRunAgentsviewWritesNoStatus(t *testing.T) {
+	r := newTCRig(t)
+	s, err := store.OpenShared(context.Background(), r.db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = s.Close()
+	r.withAgentsview(&avFake{
+		sessions: []avSess{{id: avRaw, agent: "codex", cwd: r.repo, active: tcBase}},
+		out:      map[string][]int64{avRaw: {40}},
+	})
+	out := r.mustRun(r.base("--dry-run")...)
+	if !strings.Contains(out, "would collect agentsview:codex:raw1 as session") {
+		t.Errorf("dry run does not report the codex session:\n%s", out)
+	}
+	for _, q := range []string{`SELECT count(*) FROM source_status`, `SELECT count(*) FROM sessions`} {
+		if !r.empty(q) {
+			t.Errorf("%s = %v after a dry run, want 0", q, r.query(q))
+		}
+	}
+	if strings.Contains(out, "not stored") {
+		t.Errorf("a dry run tried to store the status:\n%s", out)
+	}
+}
+
+// A child whose root is not listed (an orphan) is never a session of its own.
+func TestCollectAgentsviewOrphanChildNoSession(t *testing.T) {
+	r := newTCRig(t)
+	r.withAgentsview(&avFake{
+		sessions: []avSess{{id: avKid, agent: "codex", cwd: r.repo, parent: "codex:gone", active: tcBase}},
+		out:      map[string][]int64{avKid: {7}},
+	})
+	r.mustRun(r.base()...)
+	if !r.empty(`SELECT count(*) FROM sessions`) {
+		t.Errorf("sessions = %v, want none for an orphan child", r.query(`SELECT count(*) FROM sessions`))
+	}
+}
+
+// With --since-last a child active in the window brings its quiet root back: the root's reading
+// is rewritten with the child's new message.
+func TestCollectAgentsviewSinceLastChildActive(t *testing.T) {
+	r := newTCRig(t)
+	f := &avFake{
+		sessions: []avSess{
+			{id: avRoot, agent: "codex", cwd: r.repo, active: tcBase},
+			{id: avKid, agent: "codex", cwd: r.repo, parent: avRoot, active: tcBase},
+		},
+		out: map[string][]int64{avRoot: {40}, avKid: {7}},
+	}
+	r.withAgentsview(f)
+	r.mustRun(r.base("--since-last")...)
+	r.now = r.now.Add(3 * time.Hour)
+	f.mu.Lock()
+	f.sessions[1].active = r.now.Add(-time.Minute)
+	f.out[avKid] = []int64{7, 2}
+	f.mu.Unlock()
+	r.mustRun(r.base("--since-last")...)
+	if got := r.query(`SELECT sum(output_tokens) FROM usage`); strings.Join(got, ",") != "49" {
+		t.Errorf("output tokens = %v, want 49 (the child's new message in the root)", got)
+	}
+	if got := r.query(`SELECT session_key FROM sessions`); strings.Join(got, ",") != "root" {
+		t.Errorf("sessions = %v, want only root", got)
+	}
+}
+
+func TestCollectAgentsviewCwdInRemovedWorktree(t *testing.T) {
+	r := newTCRig(t)
+	removed := filepath.Join(filepath.Dir(r.repo), "worktrees", "github", "github.com", "O", "R", "work-issue-9-x")
+	other := filepath.Join(filepath.Dir(r.repo), "elsewhere", "other-project")
+	r.withAgentsview(&avFake{
+		sessions: []avSess{
+			{id: "codex:gone", agent: "codex", cwd: removed, active: tcBase},
+			{id: "opencode:other", agent: "opencode", cwd: other, active: tcBase},
+		},
+		out: map[string][]int64{"codex:gone": {40}, "opencode:other": {9}},
+	})
+	r.mustRun(r.base()...)
+	if got := r.query(`SELECT session_key FROM sessions`); strings.Join(got, ",") != "gone" {
+		t.Errorf("sessions = %v, want only the session of the removed worktree", got)
+	}
+}
+
+// With --since-last the listing asks for the sessions active since the previous ok pass minus an
+// hour, and a child that was not active since then still counts in its root.
+func TestCollectAgentsviewSinceLast(t *testing.T) {
+	r := newTCRig(t)
+	f := &avFake{
+		sessions: []avSess{
+			{id: avRoot, agent: "codex", cwd: r.repo, active: tcBase},
+			{id: avKid, agent: "codex", cwd: r.repo, parent: avRoot, active: tcBase},
+		},
+		out: map[string][]int64{avRoot: {40}, avKid: {7}},
+	}
+	r.withAgentsview(f)
+	r.mustRun(r.base("--since-last")...)
+	if slices.ContainsFunc(f.queries, func(q string) bool { return strings.Contains(q, "active_since") }) {
+		t.Errorf("first pass filtered without an earlier status: %v", f.queries)
+	}
+	first := r.now
+	r.now = first.Add(3 * time.Hour)
+	f.mu.Lock()
+	f.queries = nil
+	f.sessions[0].active = r.now.Add(-time.Minute) // the root grew; the child did not
+	f.out[avRoot] = []int64{40, 3}
+	f.mu.Unlock()
+	r.mustRun(r.base("--since-last")...)
+	want := "active_since=" + strings.ReplaceAll(first.Add(-time.Hour).Format(time.RFC3339), ":", "%3A")
+	if !slices.ContainsFunc(f.queries, func(q string) bool { return strings.Contains(q, want) }) {
+		t.Errorf("no sessions request with %s: %v", want, f.queries)
+	}
+	if got := r.query(`SELECT sum(output_tokens) FROM usage`); strings.Join(got, ",") != "50" {
+		t.Errorf("output tokens = %v, want 50 (root grown, child kept)", got)
+	}
+}
+
+// agentsview lists no Codex session while lighthouse recorded a Codex review in the window: the
+// status says agentsview reads no Codex.
+func TestCollectAgentsviewNoCodexSource(t *testing.T) {
+	r := newTCRig(t)
+	s, err := store.OpenShared(context.Background(), r.db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = s.DB.Exec(`INSERT INTO review_runs (source, source_id, recorded_at, unlinked_reason, component,
+		record_path, record_sum, ran_at, finding_count, reviewers)
+		VALUES ('review', 'r1', ?, 'no_trajectory', 'plan_review', '/r.json', 'x', ?, 0, '["codex","opus"]')`,
+		tcBase.Format(time.RFC3339), tcBase.Format(time.RFC3339))
+	_ = s.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.withAgentsview(&avFake{
+		sessions: []avSess{{id: "opencode:o1", agent: "opencode", cwd: r.repo, active: tcBase}},
+		out:      map[string][]int64{"opencode:o1": {5}},
+	})
+	out := r.mustRun(r.base()...)
+	if st := r.status(); st != "no_codex_source" {
+		t.Errorf("status %q, want no_codex_source\n%s", st, out)
+	}
+	if !strings.Contains(out, "agentsview leest geen Codex") {
+		t.Errorf("output lacks the reason:\n%s", out)
+	}
+}

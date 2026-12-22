@@ -308,6 +308,9 @@ type PullHead struct {
 	// MergedAt is the merge time in RFC 3339, UTC; "" for a PR that is not merged.
 	MergedAt string
 	HeadRef  string
+	// CrossRepo is true for a pull request whose head lives in another repository, such as a
+	// fork: its HeadRef is not a branch of this repository.
+	CrossRepo bool
 }
 
 // ClosingHead is a pull request that closes an issue or refers to it.
@@ -347,7 +350,7 @@ func (c *GitHub) PullHeads(ctx context.Context) ([]PullHead, error) {
 		}
 		for _, p := range page {
 			pr := p.pr(false)
-			out = append(out, PullHead{Number: p.Number, State: pr.State, MergedAt: rfc3339(p.MergedAt), HeadRef: p.Head.Ref})
+			out = append(out, PullHead{Number: p.Number, State: pr.State, MergedAt: rfc3339(p.MergedAt), HeadRef: p.Head.Ref, CrossRepo: pr.CrossRepo})
 		}
 	}
 	return out, nil

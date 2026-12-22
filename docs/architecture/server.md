@@ -39,7 +39,7 @@ paths:
 | [internal/web](../../internal/web) | Package web embeds the built single-page app, or a placeholder when it is not built. |
 | [web/](../../web) | The single-page app (React, Vite) that the binary embeds once it is built. |
 
-**Depends on:** [core](core.md), [dispatcher](dispatcher.md), [init](init.md), [product](product.md), [usage](usage.md)
+**Depends on:** [core](core.md), [dispatcher](dispatcher.md), [init](init.md), [product](product.md), [settings](settings.md), [usage](usage.md)
 
 **Used by:** [core](core.md), [dispatcher](dispatcher.md), [product](product.md)
 <!-- lighthouse:end architecture -->
@@ -88,6 +88,7 @@ own; it shows what the tick, triage and the board decide. The periodic report of
   are thin shells around them, and `lighthouse telemetry components|coverage|timeline|trajectories`
   (`internal/cli/telemetry_read.go`) is the second shell, printing the same JSON from a live
   read-only connection without a running `serve`. `Dataset.Scores` and `Trajectory.Scores` carry the score records ([scores.md](../scores.md)); `ScoresFor`, `RecentSubjects` and `ScoreSeries` read them without `Load`. A database without the `scores` table lands in `Dataset.MissingOptional`, not `Missing`.
+- **Telemetry sources (#793).** Claude Code via the frozen transcript parser, Codex and OpenCode via agentsview, the stored `source_status` and the coverage lines derived from it: decision and known limits in [telemetry-bronnen](../telemetry-bronnen.md).
 - **Levels and Steer.** `/api/levels/repos`, `/api/levels` and `/api/levels/log` read `Deps.Levels`
   (`server.LevelReader`); `newLevelReader` (`internal/cli/serve_levels.go`) maps each slug of
   `[dispatch] repos` to its checkout. No path or git repo: `available: false` plus `reason`, 200; unknown slug 404, bad moment 422. Tab *Steer* (`#levels` redirects): `GET /api/steer`, `internal/steer`.
@@ -99,6 +100,7 @@ own; it shows what the tick, triage and the board decide. The periodic report of
   repositories as `/api/runs`), and `POST /api/brake/seen` marks a brake fault (a brake closed by a
   missing measurement, `internal/brakefaults`) as seen (`GET /api/brake/faults` reads the ones past
   `dispatch.fault_alert_after`, read once at startup).
+  Settings round: see [settings](settings.md).
 - **Design system.** One source of values, one rulebook. The tokens live in
   [`web/src/styles/tokens.css`](../../web/src/styles/tokens.css) (surfaces, state roles `act`,
   `think`, `done`, `wait`, `error` and the data colours, each a `light-dark()` pair, except the neutral

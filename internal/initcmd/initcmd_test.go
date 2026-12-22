@@ -1042,7 +1042,7 @@ func TestInitProposesRealPython(t *testing.T) {
 	if r.code != 0 || !strings.HasPrefix(r.out, "Packages: core, python (found pyproject.toml)\n") {
 		t.Fatalf("rc %d\nout:\n%s\nerr:\n%s", r.code, r.out, r.err)
 	}
-	want := "[test_gate]\ncommand = \"uv run pytest -q\"\nunchecked_exit_codes = [3, 4, 5]\n"
+	want := "[test_gate]\ncommand = \"python3 .lighthouse/scripts/gate_python.py -- uv run pytest -q\"\nunchecked_exit_codes = [3, 4, 5]\n"
 	if got := read(t, root, "lighthouse.toml"); !strings.Contains(got, want) {
 		t.Fatalf("lighthouse.toml = %q", got)
 	}
@@ -1070,7 +1070,7 @@ func TestEmptyCommandStaysOff(t *testing.T) {
 	if r := run(t, root, "", all(yes, real)); r.code != 0 {
 		t.Fatalf("init: rc %d\n%s", r.code, r.err)
 	}
-	toml := strings.Replace(read(t, root, "lighthouse.toml"), "command = \"uv run pytest -q\"", "command = \"\"", 1)
+	toml := strings.Replace(read(t, root, "lighthouse.toml"), "command = \""+pythonGateSelector+"\"", "command = \"\"", 1)
 	write(t, root, "lighthouse.toml", toml)
 	if r := run(t, root, "", all(upgrade, real)); r.code != 0 || r.out != "No changes.\n" {
 		t.Fatalf("upgrade: rc %d out %q err %q", r.code, r.out, r.err)
@@ -2163,5 +2163,22 @@ func TestInitDeclinesOnDevNull(t *testing.T) {
 	r := run(t, root, "", nil)
 	if r.code != 1 || !sameSnapshot(before, snapshot(t, root)) {
 		t.Fatalf("rc %d, files changed\n%s%s", r.code, r.out, r.err)
+	}
+}
+
+// TestFreshInitPythonGateUsesSelector pins the default test gate of the real pack/python to the
+// selector. It turns red when the fragment goes back to a bare `uv run pytest -q`.
+func TestFreshInitPythonGateUsesSelector(t *testing.T) {
+	root := newRepo(t)
+	write(t, root, "pyproject.toml", "")
+	r := run(t, root, "", func(o *Options) {
+		o.Packs = os.DirFS("../../pack")
+		o.Yes = true
+	})
+	if r.code != 0 {
+		t.Fatalf("rc %d\n%s", r.code, r.err)
+	}
+	if got := read(t, root, "lighthouse.toml"); !strings.Contains(got, `command = "`+pythonGateSelector+`"`) {
+		t.Fatalf("lighthouse.toml = %q", got)
 	}
 }

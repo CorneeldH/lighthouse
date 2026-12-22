@@ -1,4 +1,4 @@
-import { keepPreviousData, QueryClient, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { keepPreviousData, QueryClient, useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useCallback, useRef, useState } from 'react'
 import {
   ApiError,
@@ -26,9 +26,14 @@ import {
   fetchHealth,
   fetchLevelRepos,
   fetchSteer,
+  fetchSettings,
+  saveSetting,
+  makeSettingsPR,
+  discardSettings,
   type PrioritiesData,
   saveMilestoneRanks,
 } from './api'
+import type { SettingRequest, Settings } from '@/api/lighthouse'
 import type { RankChange } from './priorities/moves'
 import { setRank } from './priorities/rank'
 
@@ -48,6 +53,7 @@ export const queryKeys = {
   telemetry: (part: string, arg?: unknown) => ['telemetry', part, arg] as const,
   levelRepos: ['levels', 'repos'],
   steer: (repo: string) => ['steer', repo] as const,
+  settings: (repo: string) => ['settings', repo] as const,
   usage: ['usage'],
   health: ['health'],
 } as const
@@ -351,4 +357,45 @@ export function useSteer(repo: string) {
     refetchInterval: USAGE_INTERVAL_MS,
     staleTime: USAGE_INTERVAL_MS,
   })
+}
+
+// The settings of one repo. serve answers from its status cache, so the usage interval is cheap;
+// the bar on every tab reads the same queries and adds no poller of its own.
+function settingsQuery(repo: string) {
+  return {
+    queryKey: queryKeys.settings(repo),
+    queryFn: ({ signal }: { signal: AbortSignal }) => fetchSettings(repo, signal),
+    enabled: repo !== '',
+    refetchInterval: USAGE_INTERVAL_MS,
+    staleTime: USAGE_INTERVAL_MS,
+  }
+}
+
+export function useSettings(repo: string) {
+  return useQuery(settingsQuery(repo))
+}
+
+// The settings of every repo in the list, for the bar on every tab.
+export function useAllSettings(repos: string[]) {
+  return useQueries({ queries: repos.map(settingsQuery) })
+}
+
+// The server answers a set with the settings after it, so they go straight into the cache.
+export function useSaveSetting() {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: (req: SettingRequest) => saveSetting(req),
+    onSuccess: (s: Settings, req) => {
+      client.setQueryData(queryKeys.settings(req.repo), s)
+    },
+  })
+}
+
+// Opening the PR or discarding the round changes the branch state; the settings are fetched again.
+export function useSettingsRound(repo: string) {
+  const client = useQueryClient()
+  const refetch = () => client.invalidateQueries({ queryKey: queryKeys.settings(repo) })
+  const pr = useMutation({ mutationFn: () => makeSettingsPR(repo), onSuccess: refetch })
+  const discard = useMutation({ mutationFn: () => discardSettings(repo), onSuccess: refetch })
+  return { pr, discard }
 }

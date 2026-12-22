@@ -18,7 +18,7 @@ packages:
 
 **Depends on:** [core](core.md), [init](init.md)
 
-**Used by:** [core](core.md), [dispatcher](dispatcher.md), [product](product.md), [server](server.md)
+**Used by:** [core](core.md), [dispatcher](dispatcher.md), [product](product.md), [server](server.md), [settings](settings.md)
 <!-- lighthouse:end architecture -->
 
 ## What it does
@@ -98,6 +98,9 @@ controller's PAUSE flag holds the same way.
 - `internal/usageguard/decide.go`: the whole decision of the gate.
 - `internal/usage/meter.go`: how a reading becomes the alarm.
 - `docs/usage-gate.md`: the behaviour from the user's side.
+- `usage.ConfigKeys` and `usage.CheckConfig` give the keys of `[usage]` and refuse an out-of-range
+  value; a writer of `host.toml` (the settings UI) uses them, so a threshold is refused where
+  `LoadConfig` would silently take the default.
 
 ## Rejected approaches
 

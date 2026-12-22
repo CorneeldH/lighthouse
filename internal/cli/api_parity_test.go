@@ -36,6 +36,10 @@ var parityCommands = map[string]string{
 	"get-hub-level":              "level",
 	"get-levels":                 "level",
 	"get-level-log":              "level log",
+	"get-settings":               "config",
+	"post-settings":              "config set",
+	"post-settings-pr":           "config pr",
+	"post-settings-discard":      "config discard",
 }
 
 // parityException takes an operation out of the parity rule. A permanent exception

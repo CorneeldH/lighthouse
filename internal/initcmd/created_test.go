@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/CorneeldH/lighthouse/internal/created"
+	"github.com/CorneeldH/lighthouse/internal/settings"
 )
 
 // packsWithPermissions is the test pack plus one permissions.allow rule.
@@ -47,7 +48,7 @@ func TestInitRecordsCreatedInEmptyRepo(t *testing.T) {
 	if want := []string{"/.claude/worktrees/", "/.lighthouse/work/"}; !sameList(c.Gitignore, want) {
 		t.Errorf("gitignore = %v, want %v", c.Gitignore, want)
 	}
-	if want := []string{"hooks", "permissions", "permissions.allow", "autoMemoryEnabled"}; !sameList(c.SettingsKeys, want) {
+	if want := []string{"hooks", "permissions", "permissions.allow", "autoMemoryEnabled", pluginKey}; !sameList(c.SettingsKeys, want) {
 		t.Errorf("settings_keys = %v, want %v", c.SettingsKeys, want)
 	}
 	if c.SettingsLanguage != "" {
@@ -77,7 +78,7 @@ func TestInitRecordsNothingForExistingFiles(t *testing.T) {
 	if len(c.Files) != 0 || len(c.Gitattributes) != 0 || len(c.Gitignore) != 0 || c.SettingsLanguage != "" {
 		t.Errorf("recorded what already existed: %+v", c)
 	}
-	if want := []string{"permissions", "permissions.allow", "autoMemoryEnabled"}; !sameList(c.SettingsKeys, want) {
+	if want := []string{"permissions", "permissions.allow", "autoMemoryEnabled", pluginKey}; !sameList(c.SettingsKeys, want) {
 		t.Errorf("settings_keys = %v, want %v (hooks existed already)", c.SettingsKeys, want)
 	}
 }
@@ -85,7 +86,7 @@ func TestInitRecordsNothingForExistingFiles(t *testing.T) {
 // Red when --upgrade does not add the language it newly set, or drops earlier items.
 func TestUpgradeAddsLanguageToCreated(t *testing.T) {
 	root := newRepo(t)
-	write(t, root, ".claude/settings.json", "{\n  \"hooks\": {},\n  \"autoMemoryEnabled\": false\n}\n")
+	write(t, root, ".claude/settings.json", "{\n  \"hooks\": {},\n  \"autoMemoryEnabled\": false,\n  \"enabledPlugins\": {\""+settings.SuperpowersPlugin+"\": true}\n}\n")
 	initYes(t, root)
 	before := readCreated(t, root)
 	if len(before.SettingsKeys) != 0 {
@@ -135,7 +136,7 @@ func TestUpgradeCreatedOnlyGrows(t *testing.T) {
 	write(t, other, "AGENTS.md", "# mine\n")
 	write(t, other, "CLAUDE.md", "@AGENTS.md\n")
 	write(t, other, "lighthouse.toml", "[project]\nlanguage = \"en\"\n")
-	write(t, other, ".claude/settings.json", "{\n  \"hooks\": {},\n  \"autoMemoryEnabled\": false\n}\n")
+	write(t, other, ".claude/settings.json", "{\n  \"hooks\": {},\n  \"autoMemoryEnabled\": false,\n  \"enabledPlugins\": {\""+settings.SuperpowersPlugin+"\": true}\n}\n")
 	write(t, other, ".gitattributes", "*.sh eol=lf\n.claude/hooks/lighthouse/** eol=lf\n")
 	write(t, other, ".gitignore", ".claude/worktrees/\n.lighthouse/work/\n")
 	if r := run(t, other, "", yes); r.code != 0 {

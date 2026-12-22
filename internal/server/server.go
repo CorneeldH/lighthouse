@@ -73,6 +73,8 @@ type Deps struct {
 	// HubLevel reads the level log counts of one repo slug, since derived by the closure; nil
 	// leaves the endpoint out.
 	HubLevel func(context.Context, string) (hubsync.HubLevelReport, error)
+	// Settings serves the settings endpoints; nil leaves them out.
+	Settings SettingsAPI
 }
 
 // New returns the handler: the JSON API under /api/ and site as SPA elsewhere, behind the Host check.
@@ -117,6 +119,9 @@ func New(site fs.FS, d Deps) http.Handler {
 	}
 	if d.BrakeFaults != nil && d.MarkBrakeFault != nil {
 		registerBrake(api, d.BrakeFaults, d.MarkBrakeFault)
+	}
+	if d.Settings != nil {
+		registerSettings(api, d.Settings)
 	}
 	registerHub(api, d)
 

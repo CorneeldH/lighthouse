@@ -1,6 +1,12 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { useUnsavedGuard } from '@/lib/unsavedGuard'
 import { Tabs, telemetryRoute, useHashTab } from './Tabs'
+
+function DirtyForm() {
+  useUnsavedGuard(true)
+  return null
+}
 
 function Harness() {
   const [tab, setTab] = useHashTab()
@@ -9,6 +15,7 @@ function Harness() {
 
 afterEach(() => {
   cleanup()
+  vi.restoreAllMocks()
   window.location.hash = ''
 })
 
@@ -101,5 +108,20 @@ describe('Tabs', () => {
     expect(idle.className).not.toMatch(/(^|\s)bg-surface-container-high(\s|$)/)
     expect(idle.className).toContain('hover:bg-surface-container')
     expect(screen.getByRole('tablist').className).not.toMatch(/lh-navy|border-b/)
+  })
+
+  it('a tab switch asks first while a form is dirty, and stays when refused', () => {
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
+    window.location.hash = '#steer'
+    render(
+      <>
+        <Harness />
+        <DirtyForm />
+      </>,
+    )
+    fireEvent.click(screen.getByRole('tab', { name: 'Telemetry' }))
+    expect(confirm).toHaveBeenCalledTimes(1)
+    expect(screen.getByRole('tab', { name: 'Steer' }).getAttribute('aria-selected')).toBe('true')
+    expect(window.location.hash).toBe('#steer')
   })
 })

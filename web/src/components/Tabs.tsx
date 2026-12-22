@@ -1,4 +1,5 @@
 import { type JSX, useCallback, useEffect, useState } from 'react'
+import { confirmTabSwitch } from '@/lib/unsavedGuard'
 
 export type TabId = 'inbox' | 'priorities' | 'telemetry' | 'steer'
 
@@ -62,7 +63,10 @@ export function Tabs({ active, onChange }: { active: TabId; onChange: (t: TabId)
                 ? 'bg-surface-container-high text-on-surface'
                 : 'text-on-surface-variant hover:bg-surface-container hover:text-on-surface'
             }`}
-            onClick={() => onChange(t.id)}
+            onClick={() => {
+              // An edited setting that is not saved asks first (unsavedGuard).
+              if (on || confirmTabSwitch()) onChange(t.id)
+            }}
           >
             {t.label}
           </button>

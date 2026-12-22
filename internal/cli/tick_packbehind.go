@@ -151,35 +151,6 @@ const packCheckEvery = time.Hour
 // pack look, successful or not.
 const lastPackCheckFile = "last-pack-check"
 
-// packGitTimeout bounds each git call of originManifestVersion.
-const packGitTimeout = time.Minute
-
-// errFetchOrigin marks a failed `git fetch origin`: unlike a missing or unreadable manifest,
-// it is a failure of the tick.
-var errFetchOrigin = errors.New("git fetch origin failed")
-
-// originManifestVersion is the version of .lighthouse/manifest.toml on origin/<defaultBranch>
-// of the clone at dir, after a fetch of that branch; the worktree is never read. A failed fetch
-// wraps errFetchOrigin; a missing manifest, invalid TOML or no version is another error.
-func originManifestVersion(ctx context.Context, run workplace.Runner, dir, defaultBranch string) (string, error) {
-	_, code, err := run(ctx, packGitTimeout, "git", "-C", dir, "fetch", "-q", "origin", defaultBranch)
-	if err != nil {
-		return "", fmt.Errorf("%w: %v", errFetchOrigin, err)
-	}
-	if code != 0 {
-		return "", fmt.Errorf("%w: %s exited %d", errFetchOrigin, defaultBranch, code)
-	}
-	ref := "origin/" + defaultBranch + ":" + manifest.Path
-	out, code, err := run(ctx, packGitTimeout, "git", "-C", dir, "show", ref)
-	if err != nil {
-		return "", fmt.Errorf("git show %s: %w", ref, err)
-	}
-	if code != 0 {
-		return "", fmt.Errorf("no %s on origin/%s", manifest.Path, defaultBranch)
-	}
-	return manifest.ParseVersion([]byte(out))
-}
-
 // proposePackUpgrades keeps, in each repo whose pack on origin is a minor or more behind this
 // binary, one open pack-behind issue (on the board at To do). It runs at most once an hour and
 // writes the moment also after a failed look; a dev binary does nothing and logs nothing. A
@@ -239,10 +210,10 @@ func proposePackUpgrade(ctx context.Context, env tickEnv, repo repoconfig.Repo, 
 		_, _ = fmt.Fprintf(errOut, "lighthouse: pack upgrade: %s has no forge this tick\n", repo.Slug)
 		return true
 	}
-	packVersion, err := originManifestVersion(ctx, env.runner(), repo.Dir, repo.DefaultBranch)
+	packVersion, err := manifest.OriginVersion(ctx, env.runner(), repo.Dir, repo.DefaultBranch)
 	if err != nil {
 		logf("%w", err)
-		return errors.Is(err, errFetchOrigin)
+		return errors.Is(err, manifest.ErrFetchOrigin)
 	}
 	if packVersion == "dev" {
 		logf("manifest version is dev: skipped")
