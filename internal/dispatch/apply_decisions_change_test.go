@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/CorneeldH/lighthouse/internal/decision"
 	"github.com/CorneeldH/lighthouse/internal/protocol"
 	"github.com/CorneeldH/lighthouse/internal/runs"
 )
@@ -80,5 +81,73 @@ func TestDecisionsQuestionPostFailsKeepsRunOpen(t *testing.T) {
 	}
 	if rows := h.history(t); len(rows) != 1 || !rows[0].Open {
 		t.Errorf("rows %+v, want run %d open", rows, id)
+	}
+}
+
+// claimAction is the decision claim decide plans for a human yes to the decisions-change Question.
+func claimAction() Action {
+	return Action{Kind: KindClaimDecision, Repo: applyRepo, Issue: 7, Trigger: triggerDecision, TriggerKey: decKey12,
+		Command: cmdDecision, Branch: "issue-7-x", SessionID: session5, PR: 12, HeadSHA: "abc123", Language: "nl",
+		Decision: humanChange(decision.AnswerYes)}
+}
+
+// A yes posts the 🤖 Decision before the row exists, then opens the processless decision row:
+// command decision, the session of the run that asked, the branch, the yes on the row; no
+// workplace, no pusher, no agent. Red when apply opens the row without the Decision post, posts it
+// after the claim, starts a process, or records another command, session or decision.
+func TestDecisionsYesOpensProcesslessRow(t *testing.T) {
+	h := newHarness(t)
+	rowsAtPost := -1
+	h.poster(applyRepo).onPost = func() { rowsAtPost = len(h.history(t)) }
+	h.env.StartPusher = func(context.Context, PusherSpec) error { t.Error("pusher started"); return nil }
+	a := claimAction()
+	if _, err := Apply(context.Background(), h.env, []Action{a}); err != nil {
+		t.Fatalf("Apply: %v", err)
+	}
+	if rowsAtPost != 0 {
+		t.Errorf("rows at the post = %d, want 0: the Decision before the claim", rowsAtPost)
+	}
+	if d := postedDecision(t, h.poster(applyRepo).bodies); d != commentView(a.Decision) {
+		t.Errorf("Decision %+v, want %+v", d, commentView(a.Decision))
+	}
+	checkDecisionRow(t, h.history(t), a)
+	if len(h.places) != 0 || len(h.wp.spawned) != 0 {
+		t.Errorf("workplace calls %q, spawned %d; want none", h.places, len(h.wp.spawned))
+	}
+}
+
+// checkDecisionRow fails unless rows is the one open decision row of claim a: command decision,
+// the session, key and branch of a, and its Decision without the request.
+func checkDecisionRow(t *testing.T, rows []runs.Row, a Action) {
+	t.Helper()
+	if len(rows) != 1 {
+		t.Fatalf("rows %+v, want one", rows)
+	}
+	r := rows[0]
+	type view struct {
+		open                          bool
+		command, session, key, branch string
+	}
+	if got, want := (view{r.Open, r.Command, r.SessionID, r.TriggerKey, r.Branch}),
+		(view{true, cmdDecision, a.SessionID, a.TriggerKey, a.Branch}); got != want {
+		t.Errorf("row %+v, want %+v", got, want)
+	}
+	want := *a.Decision
+	want.Request = ""
+	if got := rowRecord(t, r); got != want {
+		t.Errorf("record %+v, want %+v", got, want)
+	}
+}
+
+// A Decision the forge refuses opens no row, so the next tick plans the yes again. Red when apply
+// claims before the post or ignores its failure.
+func TestDecisionsYesPostFailsClaimsNothing(t *testing.T) {
+	h := newHarness(t)
+	h.poster(applyRepo).postErr = errors.New("forge down")
+	if _, err := Apply(context.Background(), h.env, []Action{claimAction()}); err == nil {
+		t.Error("Apply: nil error, want the failed Decision post")
+	}
+	if rows := h.history(t); len(rows) != 0 {
+		t.Errorf("rows %+v, want none", rows)
 	}
 }

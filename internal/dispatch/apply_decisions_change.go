@@ -18,6 +18,8 @@ func (ap applier) applyDecision(ctx context.Context, a Action) error {
 	switch a.Kind {
 	case KindDecisionQuestion:
 		return ap.decisionQuestion(ctx, a)
+	case KindClaimDecision:
+		return ap.claimDecision(ctx, a)
 	}
 	return fmt.Errorf("unknown action kind %q", a.Kind)
 }
@@ -66,4 +68,27 @@ func renderDecisionsQuestion(a Action) string {
 		lines = append(lines, "", a.PRURL)
 	}
 	return strings.Join(lines, "\n")
+}
+
+// claimDecision posts the human yes a.Decision as the 🤖 Decision, then opens the processless
+// decision row: command decision, the session of the run that asked, the PR's branch and the
+// decision on the row, no workspace and no process. runs knows no trigger decision, so the row
+// takes handoff, as the merge pusher's decision row does; its key tells it. A failed post claims
+// nothing, so the next tick plans the answer again; a key another run took is no error.
+func (ap applier) claimDecision(ctx context.Context, a Action) error {
+	if a.Decision == nil {
+		return fmt.Errorf("%s: decision claim without a decision", subject(a))
+	}
+	if err := ap.postDecision(ctx, a, a.Decision); err != nil {
+		return err
+	}
+	_, err := runs.Take(ctx, ap.env.DB, runs.Claim{
+		Repo: a.Repo, Issue: a.Issue, SessionID: a.SessionID, Mode: modeStart, Trigger: triggerHandoff,
+		TriggerKey: a.TriggerKey, Command: cmdDecision, Branch: a.Branch, Now: ap.env.Now(), Decision: rowJSON(a.Decision),
+	})
+	if errors.Is(err, runs.ErrClaimed) || errors.Is(err, runs.ErrTriggerSpent) {
+		ap.logf("%s#%d: %s not claimed: %v", a.Repo, a.Issue, a.TriggerKey, err)
+		return nil
+	}
+	return err
 }

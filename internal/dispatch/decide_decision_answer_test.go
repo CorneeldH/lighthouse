@@ -81,13 +81,15 @@ func TestMergeQuestionYesStartsApprovedMergeRow(t *testing.T) {
 }
 
 // A yes on pr:12@abc123 while the PR stands on another head merges nothing: no merge pusher under
-// a decision key (approved), no KindMerge. Red when answerDecision starts the merge pusher on the
-// PR's number alone, ignoring the head the Question asked about.
+// a decision key (approved), no KindMerge. The processless decision row it opens instead
+// (TestMergeQuestionYesOnMovedHeadOpensDecisionRow) is no push. Red when answerDecision starts the
+// merge pusher on the PR's number alone, ignoring the head the Question asked about.
 func TestMergeQuestionYesOnMovedHeadDoesNotMerge(t *testing.T) {
 	in := mergeQuestionInput(t, "ja")
 	pr12(&in).HeadSHA = "def456"
 	for _, a := range Decide(in) {
-		if _, _, approved, _ := mergeRowKey(a.TriggerKey); approved || a.Approved || a.Kind == KindMerge {
+		_, _, approved, _ := mergeRowKey(a.TriggerKey)
+		if a.Kind == KindPush && (approved || a.Approved) || a.Kind == KindMerge {
 			t.Errorf("got %+v, want no merge of the moved head", a)
 		}
 	}
