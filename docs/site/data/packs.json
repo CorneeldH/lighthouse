@@ -290,7 +290,7 @@
       }
     ],
     "extra": [
-      "sets the test gate (uv run pytest -q)"
+      "sets the test gate (python3 .lighthouse/scripts/gate_python.py -- uv run pytest -q)"
     ]
   },
   {

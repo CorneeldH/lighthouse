@@ -426,3 +426,29 @@ func ApplyAutoMemory(doc *orderedjson.Object, stand string) (changed bool, kept 
 	}
 	return false, nil
 }
+
+// SuperpowersPlugin is the key of the superpowers plugin in "enabledPlugins".
+const SuperpowersPlugin = "superpowers@superpowers-dev"
+
+// ApplyPlugin turns plugin name on in the "enabledPlugins" object of doc, only when name
+// is absent: an existing value (also false) is the project's own choice. The object is
+// created when missing or null (last in doc when the key is new). An "enabledPlugins"
+// of another type is left alone. changed reports whether doc was modified.
+func ApplyPlugin(doc *orderedjson.Object, name string) (changed bool) {
+	v, ok := doc.Get("enabledPlugins")
+	if !ok || v == nil {
+		plugins := orderedjson.NewObject()
+		plugins.Set(name, true)
+		doc.Set("enabledPlugins", plugins)
+		return true
+	}
+	plugins, isObj := v.(*orderedjson.Object)
+	if !isObj {
+		return false
+	}
+	if _, has := plugins.Get(name); has {
+		return false
+	}
+	plugins.Set(name, true)
+	return true
+}

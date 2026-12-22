@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"sort"
 	"strings"
@@ -131,7 +132,12 @@ type Profile struct {
 	TargetKey string `toml:"target_key"`
 	MCPConfig string `toml:"mcp_config"`
 	Node      string `toml:"node"` // name of a [dispatch.nodes] entry; "" is self
+	// PermissionMode is "" (the default, also written "auto") or PermissionBypass.
+	PermissionMode string `toml:"permission_mode"`
 }
+
+// PermissionBypass is the permission_mode that lets a run skip permission prompts.
+const PermissionBypass = "bypassPermissions"
 
 // NodeID returns the node_id of the node of profile, "" for self or an unknown profile.
 func (d Dispatch) NodeID(profile string) string {
@@ -428,16 +434,35 @@ func checkNode(name string, n rawNode, ids map[string]string) (Node, error) {
 	return Node{NodeID: *n.NodeID, Slots: *n.Slots, ServeURL: *n.ServeURL, ServeTokenFile: *n.ServeTokenFile}, nil
 }
 
+// normalizePermissionMode maps "auto" to "" and accepts "" and PermissionBypass as they are.
+func normalizePermissionMode(profile, mode string) (string, error) {
+	switch mode {
+	case "auto":
+		return "", nil
+	case "", PermissionBypass:
+		return mode, nil
+	}
+	return "", fmt.Errorf("dispatch.profiles.%s.permission_mode: %q is neither \"auto\" nor %q", profile, mode, PermissionBypass)
+}
+
 // loadProfiles keeps the profiles and checks that each node a profile names exists.
 func loadProfiles(d *Dispatch, r rawDispatch) error {
-	d.Profiles = r.Profiles
-	for _, name := range sortedKeys(d.Profiles) {
-		node := d.Profiles[name].Node
-		if node == "" {
+	if r.Profiles != nil {
+		d.Profiles = make(map[string]Profile, len(r.Profiles))
+	}
+	for _, name := range sortedKeys(r.Profiles) {
+		p := r.Profiles[name]
+		mode, err := normalizePermissionMode(name, p.PermissionMode)
+		if err != nil {
+			return err
+		}
+		p.PermissionMode = mode
+		d.Profiles[name] = p
+		if p.Node == "" {
 			continue
 		}
-		if _, ok := d.Nodes[node]; !ok {
-			return fmt.Errorf("dispatch.profiles.%s.node: %q is not a node in dispatch.nodes", name, node)
+		if _, ok := d.Nodes[p.Node]; !ok {
+			return fmt.Errorf("dispatch.profiles.%s.node: %q is not a node in dispatch.nodes", name, p.Node)
 		}
 	}
 	return nil
@@ -661,6 +686,11 @@ type Telemetry struct {
 	ProposalsRepo string
 }
 
+// rawTelemetry is the [telemetry] table as decoded.
+type rawTelemetry struct {
+	ProposalsRepo *string `toml:"proposals_repo"`
+}
+
 // LoadTelemetry reads the [telemetry] table of the host.toml at path. A missing file, an empty
 // path or a missing key gives the zero value. A proposals_repo that is not owner/name or an
 // unknown key under telemetry is an error naming its key. Keys outside telemetry are ignored.
@@ -669,9 +699,7 @@ func LoadTelemetry(path string) (Telemetry, error) {
 		return Telemetry{}, nil
 	}
 	var raw struct {
-		Telemetry struct {
-			ProposalsRepo *string `toml:"proposals_repo"`
-		} `toml:"telemetry"`
+		Telemetry rawTelemetry `toml:"telemetry"`
 	}
 	md, err := toml.DecodeFile(path, &raw)
 	if err != nil {
@@ -710,6 +738,14 @@ type HubMachine struct {
 	TokenFile string
 }
 
+// rawHub is the [hub] table as decoded.
+type rawHub struct {
+	URL       *string                  `toml:"url"`
+	TokenFile *string                  `toml:"token_file"`
+	Machine   *string                  `toml:"machine"`
+	Machines  map[string]rawHubMachine `toml:"machines"`
+}
+
 // rawHubMachine is one [hub.machines.<name>] table as decoded.
 type rawHubMachine struct {
 	TokenFile *string `toml:"token_file"`
@@ -730,12 +766,7 @@ func LoadHub(path string) (Hub, error) {
 		return Hub{}, nil
 	}
 	var raw struct {
-		Hub struct {
-			URL       *string                  `toml:"url"`
-			TokenFile *string                  `toml:"token_file"`
-			Machine   *string                  `toml:"machine"`
-			Machines  map[string]rawHubMachine `toml:"machines"`
-		} `toml:"hub"`
+		Hub rawHub `toml:"hub"`
 	}
 	md, err := toml.DecodeFile(path, &raw)
 	if err != nil {
@@ -922,4 +953,84 @@ func checkAgentsViewURL(v string) error {
 		return fmt.Errorf("%s: %q must not contain {session}", key, v)
 	}
 	return nil
+}
+
+// DispatchKeys is every key of [dispatch] that LoadDispatch decodes, as a dotted key with its
+// kind: "str", "int", "bool", "float", "list[str]", or "table" for a table of named entries
+// (profiles, nodes) or an array of tables (reviewers). It is read from rawDispatch itself, so a
+// new field shows up here without a second list to keep.
+func DispatchKeys() map[string]string { return TableKeys[rawDispatch]("dispatch") }
+
+// HubKeys is every key of [hub] that LoadHub decodes, as DispatchKeys describes.
+func HubKeys() map[string]string { return TableKeys[rawHub]("hub") }
+
+// TelemetryKeys is every key of [telemetry] that LoadTelemetry decodes, as DispatchKeys describes.
+func TelemetryKeys() map[string]string { return TableKeys[rawTelemetry]("telemetry") }
+
+// AgentsViewKeys is every key of [agentsview] that LoadAgentsView decodes, as DispatchKeys describes.
+func AgentsViewKeys() map[string]string { return TableKeys[rawAgentsView]("agentsview") }
+
+// NodeKeys is every key of [node] that LoadNode decodes, as DispatchKeys describes.
+func NodeKeys() map[string]string { return TableKeys[rawNodeServe]("node") }
+
+// TableKeys is every key the struct T decodes under the host.toml table, as DispatchKeys
+// describes. A reader of host.toml outside this package names its own table struct with it.
+func TableKeys[T any](table string) map[string]string {
+	out := map[string]string{}
+	walkKeys(out, table, reflect.TypeFor[T]())
+	return out
+}
+
+// walkKeys adds the kind of every tagged field of the struct t under prefix; a nested struct
+// is a sub-table and adds its own keys.
+func walkKeys(out map[string]string, prefix string, t reflect.Type) {
+	for f := range t.Fields() {
+		name, _, _ := strings.Cut(f.Tag.Get("toml"), ",")
+		if name == "" || name == "-" {
+			continue
+		}
+		key := prefix + "." + name
+		ft := f.Type
+		if ft.Kind() == reflect.Pointer {
+			ft = ft.Elem()
+		}
+		if ft.Kind() == reflect.Struct {
+			walkKeys(out, key, ft)
+			continue
+		}
+		out[key] = kindOfType(ft)
+	}
+}
+
+// kindOfType is the settings kind of a decoded TOML value of type t: "str", "int", "bool",
+// "float", "list[str]", "table" for a map or a slice of structs, and "" for any other type.
+func kindOfType(t reflect.Type) string {
+	if t.Kind() == reflect.Pointer {
+		t = t.Elem()
+	}
+	switch t.Kind() {
+	case reflect.String:
+		return "str"
+	case reflect.Int, reflect.Int64:
+		return "int"
+	case reflect.Bool:
+		return "bool"
+	case reflect.Float64:
+		return "float"
+	case reflect.Map:
+		return "table"
+	case reflect.Slice:
+		return sliceKind(t.Elem())
+	}
+	return ""
+}
+
+func sliceKind(elem reflect.Type) string {
+	switch elem.Kind() {
+	case reflect.String:
+		return "list[str]"
+	case reflect.Struct:
+		return "table"
+	}
+	return ""
 }

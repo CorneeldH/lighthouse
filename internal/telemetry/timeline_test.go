@@ -596,3 +596,20 @@ func TestTimelineUnansweredEndsAtRunStartingAtQuestion(t *testing.T) {
 		t.Errorf("Questions = %+v; want one unanswered question", got.Questions)
 	}
 }
+
+// A row that runs no agent session is never active: the workflow pusher, the merge pusher under a
+// decision key, and the processless decision row. Red when isPusherRow misses the command
+// decision; the agent run is the control.
+func TestTimelineDecisionRowNotActive(t *testing.T) {
+	for _, r := range []TimelineRun{
+		{Command: "push-workflows", TriggerKey: "decision:workflow-merge:pr:12@abc123"},
+		{Command: "decision", TriggerKey: "decision:decisions-change:pr:12@abc123"},
+	} {
+		if !isPusherRow(r) {
+			t.Errorf("isPusherRow(%+v) = false, want true", r)
+		}
+	}
+	if isPusherRow(TimelineRun{Command: "/lighthouse-start-issue 7", TriggerKey: "start:7"}) {
+		t.Error("an agent run counts as a pusher row")
+	}
+}

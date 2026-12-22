@@ -41,6 +41,9 @@ type Returned struct {
 	Title  string `json:"title"`
 	URL    string `json:"url"`
 	Reason string `json:"reason"`
+	// Needs is the key of the needs label the overview sees on the issue: "needs_session"
+	// (which wins, as in Labels.NeedsName), "needs_action", or "" when it has neither.
+	Needs string `json:"needs"`
 }
 
 // IssueStatus is the board Status of one issue; "" when it has none.
@@ -221,7 +224,7 @@ func Build(ctx context.Context, src forge.Forge, in, back map[int]bool, labels r
 	if err := reopenUntrusted(ctx, trusted, statuses, returnedOnly); err != nil {
 		return Overview{}, err
 	}
-	questions, returned := classify(issues, statuses, returnedOnly)
+	questions, returned := classify(issues, statuses, returnedOnly, labels)
 	return Overview{Questions: sorted(questions), Returned: sorted(returned)}, nil
 }
 
@@ -292,7 +295,7 @@ func dropUntrustedHandled(ctx context.Context, trusted Trusted, statuses []proto
 }
 
 // classify sorts the issues into open questions and returned issues by their status.
-func classify(issues []forge.Issue, statuses []protocol.Status, returnedOnly []bool) ([]entry[Question], []entry[Returned]) {
+func classify(issues []forge.Issue, statuses []protocol.Status, returnedOnly []bool, labels repoconfig.Labels) ([]entry[Question], []entry[Returned]) {
 	var questions []entry[Question]
 	var returned []entry[Returned]
 	for i, issue := range issues {
@@ -321,10 +324,23 @@ func classify(issues []forge.Issue, statuses []protocol.Status, returnedOnly []b
 				Title:  issue.Title,
 				URL:    issue.URL,
 				Reason: status.Header.Fields["reason"],
+				Needs:  needsKey(labels, issue.Labels),
 			}})
 		}
 	}
 	return questions, returned
+}
+
+// needsKey is the key of the needs label of labels that issueLabels carries, "" for none.
+func needsKey(labels repoconfig.Labels, issueLabels []string) string {
+	switch labels.NeedsName(issueLabels) {
+	case "":
+		return ""
+	case labels.NeedsSession:
+		return "needs_session"
+	default:
+		return "needs_action"
+	}
 }
 
 // anyTrusted reports whether one of the comments is by a trusted author.

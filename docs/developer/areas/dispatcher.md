@@ -35,8 +35,11 @@ meer doorlaat dan hij zegt, kost meer menswerk dan de controller bespaart.
 - **N2** De dispatcher op Windows of macOS
   ([Werkplek zonder kenn-forge](https://github.com/CorneeldH/lighthouse/milestone/8),
   [werkplek zonder kenn-forge](https://github.com/CorneeldH/lighthouse/pull/291)).
-- **N3** Een merge van een PR die niet van de run is, of een schakelaar die mergen per repo uitzet
-  ([tick merget](https://github.com/CorneeldH/lighthouse/issues/294)).
+- **N3** Een merge van een PR die niet van de run is (voor #813), of een schakelaar die mergen per repo
+  uitzet. Een beslisser per beslispunt via `[decisions]` mag wel: standaard merget een groene PR zichzelf, en
+  een andere beslisser vraagt alleen eerst
+  ([tick merget](https://github.com/CorneeldH/lighthouse/issues/294),
+  [workflow-beslispunten](https://github.com/CorneeldH/lighthouse/issues/812)).
 - **N4** Een eigen sandbox-techniek; podman, systemd en Unix-rechten volstaan
   ([Isolatie](https://github.com/CorneeldH/lighthouse/milestone/15)).
 - **N5** Fixes in kenn-forge zelf; een defect daar wordt een issue hier

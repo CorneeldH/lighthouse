@@ -110,6 +110,7 @@ controleren dit in twee standen:
 | `2-area:packs` | `5B21B6` | taalpakketten (`pack/go`, `pack/python`, `pack/shell`, `pack/node`, `pack/expo`) |
 | `2-area:init` | `6D28D9` | `lighthouse init`, `--upgrade`, het manifest, het blok in `AGENTS.md`, en het weer verwijderen |
 | `2-area:server` | `7C3AED` | `lighthouse serve`, SQLite, de SPA, de forge-lezer |
+| `2-area:settings` | `7F44F0` | instellingen bekijken en wijzigen in serve en de CLI, met een PR per repo |
 | `2-area:dispatcher` | `8B5CF6` | tick, decide, apply, werkplekken (M2), en kenn-forge als werkplek |
 | `2-area:usage` | `A78BFA` | de venstermeters en de usage-gate |
 | `2-area:product` | `C4B5FD` | release, website, installatie, licentie, documentatie voor gebruikers |

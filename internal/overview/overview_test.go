@@ -752,3 +752,34 @@ func TestBuildHandledTrust(t *testing.T) {
 		})
 	}
 }
+
+func TestReturnedCarriesNeedsKey(t *testing.T) {
+	l := repoconfig.DefaultLabels()
+	withLabel := func(n int, labels ...string) forge.Issue {
+		is := issue(n)
+		is.Labels = labels
+		return is
+	}
+	src := &fakeSource{
+		issues: []forge.Issue{withLabel(1, l.NeedsSession), withLabel(2, l.NeedsAction), withLabel(3), withLabel(4, l.NeedsAction, l.NeedsSession)},
+		comments: map[int][]protocol.Comment{
+			1: returnedComment("2026-01-01T10:00:00Z"),
+			2: returnedComment("2026-01-02T10:00:00Z"),
+			3: returnedComment("2026-01-03T10:00:00Z"),
+			4: returnedComment("2026-01-04T10:00:00Z"),
+		},
+	}
+	got, err := Build(context.Background(), src, nil, nil, l, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[int]string{1: "needs_session", 2: "needs_action", 3: "", 4: "needs_session"}
+	if len(got.Returned) != len(want) {
+		t.Fatalf("returned = %+v, want %d", got.Returned, len(want))
+	}
+	for _, r := range got.Returned {
+		if r.Needs != want[r.Number] {
+			t.Errorf("issue %d: Needs = %q, want %q", r.Number, r.Needs, want[r.Number])
+		}
+	}
+}

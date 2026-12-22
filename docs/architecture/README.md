@@ -21,7 +21,8 @@ are defined once in the [glossary](../woordenlijst.md).
 | [meta](meta.md) | This repo as a fast loop for agents: CI and its domains, the dogfood checks, test helpers and docs for contributors. |
 | [packs](packs.md) | The language packs (Go, Python, Shell, Node, PowerShell, Expo) and their gates: lint, imports, complexity, tests. |
 | [product](product.md) | The lighthouse binary and its command line, self-update, releases, the website and the documentation for users. |
-| [server](server.md) | lighthouse serve: the HTTP API over SQLite and the forge, and the embedded SPA that shows questions, runs and usage. |
+| [server](server.md) | lighthouse serve: the HTTP API over SQLite and the forge, and the embedded SPA that shows the Inbox, runs and usage. |
+| [settings](settings.md) | Shows and changes the settings of a repo in serve and the CLI: every repo value becomes a commit on one settings PR. |
 | [usage](usage.md) | Measures the subscription usage windows, writes the one alarm, and has the usage-gate wrap sessions up in time. |
 
 ```mermaid
@@ -33,6 +34,7 @@ graph LR
   packs
   product
   server
+  settings
   usage
   core --> dispatcher
   core --> init
@@ -60,12 +62,20 @@ graph LR
   product --> meta
   product --> packs
   product --> server
+  product --> settings
   product --> usage
   server --> core
   server --> dispatcher
   server --> init
   server --> product
+  server --> settings
   server --> usage
+  settings --> core
+  settings --> dispatcher
+  settings --> init
+  settings --> meta
+  settings --> product
+  settings --> usage
   usage --> core
   usage --> init
 ```

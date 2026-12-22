@@ -1,0 +1,180 @@
+// Package decision holds the decision points of the workflow route: the fixed question, the fixed
+// answers and the allowed deciders of each point, the keys and objects that name a decision, and
+// the parser of a human answer. It is a leaf: it imports only hostconfig, protocol and the
+// standard library.
+package decision
+
+import (
+	"fmt"
+	"strconv"
+	"strings"
+	"unicode"
+)
+
+// DeciderKind is who decides a decision point.
+type DeciderKind string
+
+const (
+	KindRule       DeciderKind = "rule"
+	KindAgent      DeciderKind = "agent"
+	KindHuman      DeciderKind = "human"
+	KindClassifier DeciderKind = "classifier"
+)
+
+// Names of the decision points.
+const (
+	PointWorkflowPush    = "workflow-push"
+	PointWorkflowMerge   = "workflow-merge"
+	PointDecisionsChange = "decisions-change"
+)
+
+// The two answers every point has.
+const (
+	AnswerYes = "yes"
+	AnswerNo  = "no"
+)
+
+// ObjectKind is what a decision point decides about.
+type ObjectKind int
+
+const (
+	ObjectSHA ObjectKind = iota
+	ObjectPRHead
+)
+
+// Answer is one answer of a point; Executes is true when the route carries the action out.
+type Answer struct {
+	ID       string
+	Executes bool
+}
+
+// Point is one decision point. Question is a headings key. Default is empty when it is derived
+// (see Effective).
+type Point struct {
+	Name     string
+	Question string
+	Object   ObjectKind
+	Answers  []Answer
+	Allowed  []DeciderKind
+	Default  DeciderKind
+	Settable bool
+}
+
+// Decision is the record of one decision: a row of runs.decision, or the body of a Decision
+// comment.
+type Decision struct {
+	Point   string      `json:"point"`
+	Object  string      `json:"object"`
+	Answer  string      `json:"answer"` // "" on the row of an asking run
+	Decider DeciderKind `json:"decider"`
+	By      string      `json:"by,omitempty"`
+	Request string      `json:"request,omitempty"` // URL of the Question; comment only
+	Advice  string      `json:"advice,omitempty"`  // "yes", "no" or ""; row only
+	Session string      `json:"session,omitempty"` // session of the run that owned the PR; row only (decisions-change)
+}
+
+func answers() []Answer {
+	return []Answer{{ID: AnswerYes, Executes: true}, {ID: AnswerNo}}
+}
+
+// Points returns the table of decision points.
+func Points() []Point {
+	all := []DeciderKind{KindRule, KindAgent, KindHuman}
+	return []Point{
+		{
+			Name: PointWorkflowPush, Question: "decision_question_workflow_push", Object: ObjectSHA,
+			Answers: answers(), Allowed: all, Settable: true,
+		},
+		{
+			Name: PointWorkflowMerge, Question: "decision_question_workflow_merge", Object: ObjectPRHead,
+			Answers: answers(), Allowed: all, Default: KindRule, Settable: true,
+		},
+		{
+			Name: PointDecisionsChange, Question: "decision_question_decisions_change", Object: ObjectPRHead,
+			Answers: answers(), Allowed: []DeciderKind{KindHuman}, Default: KindHuman,
+		},
+	}
+}
+
+// Lookup returns the point with that name.
+func Lookup(name string) (Point, bool) {
+	for _, p := range Points() {
+		if p.Name == name {
+			return p, true
+		}
+	}
+	return Point{}, false
+}
+
+// Rank orders deciders by trust: human 0, agent 1, rule 2, anything else -1.
+func Rank(k DeciderKind) int {
+	switch k {
+	case KindHuman:
+		return 0
+	case KindAgent:
+		return 1
+	case KindRule:
+		return 2
+	}
+	return -1
+}
+
+// ObjectSHAOf names a commit as the object of a decision.
+func ObjectSHAOf(sha string) string { return "sha:" + sha }
+
+// ObjectPR names a pull request at a head commit as the object of a decision.
+func ObjectPR(pr int, head string) string { return fmt.Sprintf("pr:%d@%s", pr, head) }
+
+// ParseObjectPR is the inverse of ObjectPR; ok is false for any other shape.
+func ParseObjectPR(obj string) (pr int, head string, ok bool) {
+	rest, found := strings.CutPrefix(obj, "pr:")
+	if !found {
+		return 0, "", false
+	}
+	num, head, found := strings.Cut(rest, "@")
+	if !found || head == "" {
+		return 0, "", false
+	}
+	pr, err := strconv.Atoi(num)
+	if err != nil || pr <= 0 {
+		return 0, "", false
+	}
+	return pr, head, true
+}
+
+const keyPrefix = "decision:"
+
+// Key is the run key of a decision: "decision:<point>:<object>".
+func Key(point, object string) string { return keyPrefix + point + ":" + object }
+
+// ParseKey is the inverse of Key.
+func ParseKey(key string) (point, object string, ok bool) {
+	rest, found := strings.CutPrefix(key, keyPrefix)
+	if !found {
+		return "", "", false
+	}
+	point, object, found = strings.Cut(rest, ":")
+	if !found || point == "" || object == "" {
+		return "", "", false
+	}
+	return point, object, true
+}
+
+// ParseAnswer reads a human answer: the first word is yes/ja or no/nee, case-insensitive and
+// without trailing punctuation; the rest of the text is the reason.
+func ParseAnswer(body string) (answer, reason string, ok bool) {
+	body = strings.TrimSpace(body)
+	first, rest := body, ""
+	if i := strings.IndexFunc(body, unicode.IsSpace); i >= 0 {
+		first, rest = body[:i], body[i:]
+	}
+	switch strings.ToLower(strings.TrimRight(first, ".!,:")) {
+	case "yes", "ja":
+		answer = AnswerYes
+	case "no", "nee":
+		answer = AnswerNo
+	default:
+		return "", "", false
+	}
+	return answer, strings.TrimSpace(rest), true
+}

@@ -293,5 +293,7 @@ func processDeltas(ctx context.Context, db *sql.DB, ref collectRef, deltas []wor
 	return collect.Process(ctx, db, collect.Source{
 		SessionID: ref.session, TranscriptPath: "workplace:" + ref.workspace + "/" + ref.session + ".jsonl",
 		Files: files, Recorded: recorded,
+		// Controller runs stay Claude Code through the transcript parser in step 1 (#793).
+		Name: "transcript", Harness: "claude-code",
 	}, opt)
 }

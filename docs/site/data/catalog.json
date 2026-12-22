@@ -382,7 +382,7 @@
       "ref": {
         "path": "internal/hooks/levelcheck.go"
       },
-      "what": "At the start of a session, warns for each core gate (main-commit-gate, worktree-check, pr-create-gate) whose stand is not on. Never blocks.",
+      "what": "At the start of a session, warns for each core gate (main-commit-gate, worktree-check, pr-create-gate) whose stand is not on, and for secret-scan or vuln-scan when it is on but .git/hooks/pre-push lacks the secret-scan block. Never blocks.",
       "why": "Without it a repo that has switched off a core gate looks like one that works in the chain."
     },
     {
@@ -652,8 +652,8 @@
       "ref": {
         "path": "internal/scheduled/reflect"
       },
-      "what": "A scheduled job that has a skill read what people asked of Claude in the sessions of the repo and write one document of candidate skills.",
-      "why": "Without it repeated requests in sessions never turn into a skill, because nobody reads the sessions back."
+      "what": "A scheduled job that has a skill read what people asked of Claude in the sessions of the repo, and which review findings keep coming back, and leave one decision issue of candidate skills and lessons.",
+      "why": "Without it repeated requests and recurring review findings never turn into a skill or a lesson, because nobody reads the sessions back."
     },
     {
       "id": "area:core",
@@ -865,6 +865,16 @@
       },
       "what": "A hook that never blocks: after a git commit it counts the tests the commit weakens (deleted test, added skip, loosened config, inline suppress, fix without test) in the level log.",
       "why": "Without it a commit that makes a test pass by weakening it goes unnoticed."
+    },
+    {
+      "id": "area:settings",
+      "kind": "area",
+      "status": "works",
+      "ref": {
+        "path": "docs/architecture/settings.md"
+      },
+      "what": "View and change the settings of a repo in `lighthouse serve`; a change goes out as one settings PR per repo, never as a direct write.",
+      "why": "Without it a setting is changed by hand in `lighthouse.toml` and a change lands without review."
     }
   ]
 }

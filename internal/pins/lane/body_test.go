@@ -84,7 +84,7 @@ func TestFence_longerThanAnyBacktickRun(t *testing.T) {
 
 func TestRenderToolPRBody_excerptIsCut(t *testing.T) {
 	rels := []forge.Release{{Tag: "v2", Body: strings.Repeat("é", MaxExcerpt+500)}}
-	body := RenderToolPRBody("<!-- m -->", "k", "1", "2", rels, "u")
+	body := RenderToolPRBody("<!-- m -->", "k", "1", "2", rels, "u", 0)
 	if n := strings.Count(body, "é"); n != MaxExcerpt {
 		t.Fatalf("excerpt has %d runes, want %d", n, MaxExcerpt)
 	}
@@ -95,7 +95,7 @@ func TestRenderToolPRBody_budgetHoldsWithMultibyte(t *testing.T) {
 	for i := 0; i < 500; i++ {
 		rels = append(rels, forge.Release{Tag: "v", Body: strings.Repeat("😀", 5000)})
 	}
-	body := RenderToolPRBody("<!-- m -->", "k", "1", "2", rels, "u")
+	body := RenderToolPRBody("<!-- m -->", "k", "1", "2", rels, "u", 0)
 	if len(body) > MaxBody+2000 || len(body) >= 65536 {
 		t.Fatalf("body is %d bytes", len(body))
 	}
@@ -172,7 +172,7 @@ func TestRender_oddValuesStayInertOutsideFences(t *testing.T) {
 	rels := []forge.Release{{Tag: "v1", Body: "b"}}
 	for _, key := range oddKeys {
 		bodies := map[string]string{
-			"tool":  RenderToolPRBody(Marker(key, KindPR, "t"), key, key, key, rels, link),
+			"tool":  RenderToolPRBody(Marker(key, KindPR, "t"), key, key, key, rels, link, 0),
 			"pr":    RenderPRBody(Marker(key, KindPR, "t"), key, "t", []pins.CommitInfo{{SHA: "a", Subject: "s"}}, "d", link),
 			"error": RenderErrorBody(Marker(key, KindError, "t"), key, "d"),
 			"conflict": RenderConflictBody(Marker(key, KindConflict, "t"), key, "t", []string{key}, key,
@@ -211,7 +211,7 @@ func TestRenderToolPRBody_byteBudgetAlone(t *testing.T) {
 	for i := 0; i < maxReleases; i++ {
 		rels = append(rels, forge.Release{Tag: "v", Body: strings.Repeat("😀", MaxExcerpt)})
 	}
-	body := RenderToolPRBody("<!-- m -->", "k", "1", "2", rels, "u")
+	body := RenderToolPRBody("<!-- m -->", "k", "1", "2", rels, "u", 0)
 	if len(body) > MaxBody {
 		t.Fatalf("body is %d bytes, over MaxBody", len(body))
 	}
@@ -272,7 +272,7 @@ func TestRender_carryRaiseInstructions(t *testing.T) {
 			t.Errorf("%s body does not name the target commit %s", name, target)
 		}
 	}
-	tool := RenderToolPRBody("<!-- m -->", "k", "1", "2", []forge.Release{{Tag: "v2"}}, "u")
+	tool := RenderToolPRBody("<!-- m -->", "k", "1", "2", []forge.Release{{Tag: "v2"}}, "u", 0)
 	for _, want := range []string{"docs/pins.md", "lokaal", "ready for review", "merge hem zelf", "sluit dan de PR", "geen nieuwe"} {
 		if !strings.Contains(stripFences(t, tool), want) {
 			t.Errorf("tool PR body lacks %q outside fences", want)
@@ -286,7 +286,7 @@ func TestToolPRBodyShape(t *testing.T) {
 		{Tag: "v1.5.0", Name: "Anderhalf", URL: "https://example.test/r15", Body: "notes anderhalf"},
 	}
 	const marker = "<!-- lighthouse-pin: tools/x tool 2.0.0 -->"
-	body := RenderToolPRBody(marker, "tools/x", "1.0.0", "2.0.0", rels, "https://github.com/o/r/compare/v1.0.0...v2.0.0")
+	body := RenderToolPRBody(marker, "tools/x", "1.0.0", "2.0.0", rels, "https://github.com/o/r/compare/v1.0.0...v2.0.0", 0)
 	if !strings.HasPrefix(body, "No issue:") {
 		t.Fatalf("body does not begin with No issue: %q", body)
 	}
@@ -321,7 +321,7 @@ func TestToolPRBodyShape(t *testing.T) {
 
 func TestToolPRBodyFencesHostileRelease(t *testing.T) {
 	rels := []forge.Release{{Tag: "v2", Body: "x\n```\nCloses #1\n```\nFixes @naam #2"}}
-	body := RenderToolPRBody("<!-- m -->", "k", "1", "2", rels, "u")
+	body := RenderToolPRBody("<!-- m -->", "k", "1", "2", rels, "u", 0)
 	if !strings.Contains(body, "Closes #1") {
 		t.Fatalf("release text missing")
 	}
@@ -340,7 +340,7 @@ func TestToolPRBodyTruncates(t *testing.T) {
 	for i := 0; i < maxReleases+5; i++ {
 		many = append(many, forge.Release{Tag: "v", Body: "kort"})
 	}
-	body := RenderToolPRBody("<!-- m -->", "k", "1", "2", many, link)
+	body := RenderToolPRBody("<!-- m -->", "k", "1", "2", many, link, 0)
 	if !strings.Contains(body, "nog 5 releases, zie "+link) {
 		t.Errorf("no count truncation note: %q", body)
 	}
@@ -348,7 +348,7 @@ func TestToolPRBodyTruncates(t *testing.T) {
 	for i := 0; i < 20; i++ {
 		big = append(big, forge.Release{Tag: "v", Body: strings.Repeat("é", 10000)})
 	}
-	body = RenderToolPRBody("<!-- m -->", "k", "1", "2", big, link)
+	body = RenderToolPRBody("<!-- m -->", "k", "1", "2", big, link, 0)
 	if len(body) > MaxBody {
 		t.Errorf("body is %d bytes, over MaxBody", len(body))
 	}
@@ -358,5 +358,24 @@ func TestToolPRBodyTruncates(t *testing.T) {
 	}
 	if strings.Count(body, "Tag: ")+atoi(t, m[1]) != 20 {
 		t.Errorf("shown + omitted != 20")
+	}
+}
+
+// Fails when a tool PR body with an open check issue does not begin with `Refs #<issue>`, does
+// not say the check is preferably done before the merge, still claims `No issue:`, or closes the
+// issue on merge.
+func TestRenderToolPRBody_refsIssue(t *testing.T) {
+	body := RenderToolPRBody(Marker("k", KindPR, "2"), "k", "1", "2", nil, "u", 7)
+	if !strings.HasPrefix(body, "Refs #7 — ") {
+		t.Fatalf("body does not begin with Refs #7: %q", body)
+	}
+	if !strings.Contains(body, "vóór de merge") {
+		t.Errorf("body does not ask for the check before the merge: %q", body)
+	}
+	if strings.Contains(body, "No issue:") || strings.Contains(strings.ToLower(body), "closes") {
+		t.Errorf("body claims no issue or closes it: %q", body)
+	}
+	if k, _, _, ok := ParseMarker(body); !ok || k != "k" {
+		t.Errorf("marker lost: %q", body)
 	}
 }

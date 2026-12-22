@@ -73,7 +73,7 @@ export function NodeCard({
       data-depth={node.depth}
       data-cycle={node.cycle ? 'true' : 'false'}
       className={[
-        'flex items-center gap-2 overflow-hidden rounded-lg bg-surface pr-2.5 text-on-surface no-underline transition-opacity',
+        'flex items-center gap-2 overflow-hidden rounded-lg bg-surface-raised pr-2.5 text-on-surface no-underline transition-opacity',
         grey ? 'border border-outline' : '',
         dimmed ? 'opacity-25' : '',
         highlighted ? 'ring-2 ring-on-surface' : '',

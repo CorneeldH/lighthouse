@@ -38,6 +38,14 @@ type PR struct {
 	// PushedSHA is the SHA of the newest pusher comment on the issue whose branch is HeadRef:
 	// the workflow pusher pushed it, so the merge of this PR goes to the pusher (dispatch sets it).
 	PushedSHA string `json:"pushed_sha,omitempty"`
+	// WidensDecisions is whether the PR makes [decisions] of lighthouse.toml wider than its merge
+	// base with the default branch: some point gets a less careful decider. The tick measures it
+	// (cli) for an open merge candidate of this repository; a measurement that fails once the PR
+	// touches lighthouse.toml counts as wider.
+	WidensDecisions bool `json:"widens_decisions,omitempty"`
+	// WideningUnknown is a measurement that could not tell whether the PR touches lighthouse.toml
+	// (a git call failed): no route merges the PR this tick, and nothing is asked or refused.
+	WideningUnknown bool `json:"widening_unknown,omitempty"`
 	// MergedAt is the zero time for a PR that is not merged.
 	MergedAt time.Time `json:"merged_at"`
 	// ClosedAt is the zero time for an open PR; a merged PR has one too.
@@ -308,6 +316,9 @@ type PullHead struct {
 	// MergedAt is the merge time in RFC 3339, UTC; "" for a PR that is not merged.
 	MergedAt string
 	HeadRef  string
+	// CrossRepo is true for a pull request whose head lives in another repository, such as a
+	// fork: its HeadRef is not a branch of this repository.
+	CrossRepo bool
 }
 
 // ClosingHead is a pull request that closes an issue or refers to it.
@@ -347,7 +358,7 @@ func (c *GitHub) PullHeads(ctx context.Context) ([]PullHead, error) {
 		}
 		for _, p := range page {
 			pr := p.pr(false)
-			out = append(out, PullHead{Number: p.Number, State: pr.State, MergedAt: rfc3339(p.MergedAt), HeadRef: p.Head.Ref})
+			out = append(out, PullHead{Number: p.Number, State: pr.State, MergedAt: rfc3339(p.MergedAt), HeadRef: p.Head.Ref, CrossRepo: pr.CrossRepo})
 		}
 	}
 	return out, nil

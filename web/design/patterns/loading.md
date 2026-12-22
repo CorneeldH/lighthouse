@@ -15,7 +15,7 @@ its view, a table that refetches after a filter change.
   `surface-container` or `surface-container-high`, never in a meaning colour.
 - Put `aria-busy="true"` on the region while it loads and drop it when the content is there. A
   status message that must be read out goes in an `aria-live="polite"` region; do not make a
-  constantly changing value live (the controller age in `ControllerSection.tsx` is deliberately
+  constantly changing value live (the controller age in `MachineStrip.tsx` is deliberately
   not live).
 - Animate only with `--duration-medium` and `--easing-standard`; under `prefers-reduced-motion`
   a skeleton stops shimmering and a spinner turns slowly instead of stopping (UI-14).

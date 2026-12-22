@@ -83,7 +83,10 @@ starten. Het contract:
   (`start` of `resume`), `profile`, `args`, `env`, `unset` (alleen als er iets in staat), `created_at`
   (RFC 3339, UTC).
 - **`args`**, in deze volgorde:
-  1. `--permission-mode auto`
+  1. `--permission-mode auto`, of `--permission-mode bypassPermissions` als het profiel van de run
+     `permission_mode = "bypassPermissions"` zet (zie [tick.md](tick.md)). Alleen een issue-run zonder
+     weigerlijst krijgt die mode; een onderzoeksrun en een geplande run blijven `auto`. De drager
+     weigert een andere waarde en `bypassPermissions` samen met een weigerlijst.
   2. `--strict-mcp-config` (staat in elke run)
   3. `--allowedTools=Read(~/.claude/plugins/cache/**)` (staat in elke run). Een skill leest zijn eigen
      referentiebestanden uit de plugin-cache, buiten de worktree. In `auto` kan de classifier die `Read`
@@ -112,6 +115,16 @@ starten. Het contract:
 - **Geen isolatie van credentials op de lokale werkplek.** `env -u` haalt alleen de variabelen weg. De
   agent draait als dezelfde gebruiker als de tick: wat die gebruiker kan lezen (de `hosts.yml` van
   `gh`, git-credentials, `/proc` van andere processen) kan de agent ook lezen.
+- **`bypassPermissions` is een opt-in met een risico (#1098).** De mode slaat de classifier en de gewone
+  permissieprompts over. Deny-regels (die uit de settings; of `--disallowedTools` onder bypass weigert is niet bewezen, dus de drager combineert bypass nooit met een weigerlijst: `NewCarrier` weigert dat, zie `internal/workplace/carrier.go` en het commentaar bij de onderzoeksrun in `internal/dispatch/apply.go`), expliciete ask-regels, weigeringen door hooks en het verwijderen
+  van kritieke paden gelden nog steeds, en sommige daarvan vragen nog om toestemming; de detectie via
+  `permission-check` blijft dus nodig. `--tools` blijft de grens, en verder kan de run alles wat de
+  tick-gebruiker kan. Onder `workplace = "local"` is een profiel geen container: de lokale werkplek
+  leest het profiel niet en start `claude -p` direct op de host, dus daar zegt `bypassPermissions` niets
+  over isolatie. De Dependabot-herstelrun (`/lighthouse-fix-pr` op een `dependabot/*`-branch) loopt ook in `bypassPermissions` op een bypass-profiel; die run verwerkt code van derden, waar de classifier de laatste bescherming tegen prompt-injectie was, dus gebruik er een apart profiel voor als dat ertoe doet. Claude Code weigert de mode als root. Lighthouse controleert dat niet zelf: de agent
+  start niet en laat geen sessie achter, en regel 15 (*start onzeker: geen sessie gevonden*, zie
+  [tick.md](tick.md)) geeft de run pas na `max_wait` terug, en `retry` herhaalt dat. Wie dat
+  diagnosticeert, kijkt dus eerst of de agent als root draait.
 - **Nooit een token.** De drager heeft er geen veld voor en `env` bevat er geen. Het forge-token blijft
   in `[dispatch.forge] token_file` en wordt per verzoek gelezen.
 - **Het target verbruikt de drager** en voert precies `args` uit, niets toevoegen of weglaten.

@@ -18,7 +18,7 @@ import {
 } from './design-checks.ts'
 import type { Scenario } from './fake-github.ts'
 import { expect, PLANNED, test } from './fixtures.ts'
-import { expectRegions, openView, type PrioritiesView, TAB_HASH, type TabName } from './regions.ts'
+import { expectRegions, openStripBlock, openView, type PrioritiesView, STRIP_BLOCKS, TAB_HASH, type TabName } from './regions.ts'
 import { mockSteer, openSteerEntries } from './steer-fixture.ts'
 
 const VIEWPORTS = [
@@ -110,6 +110,30 @@ for (const { tab, view } of SCENARIOS) {
   }
 }
 
+// The blocks of the Machine strip stay closed on the landing, so the Inbox scenarios above never
+// measure them: open each block and run the rules on the page with that block open.
+for (const theme of THEMES) {
+  test(`design: inbox machine strip blocks in ${theme}`, async ({ page, github, lighthouse }, testInfo) => {
+    test.setTimeout(180_000)
+    const coarse = isTouch(testInfo)
+    github.set(SEEDED)
+    const url = await lighthouse.start({ token: true, cache: 'fresh', telemetry: true })
+    await setTheme(page, theme)
+    await page.goto(`${url}/${TAB_HASH.inbox}`)
+    await expect(page.locator('html')).toHaveAttribute('data-theme', theme)
+    for (const { button, region } of STRIP_BLOCKS) {
+      await openStripBlock(page, button, region)
+      const ctx = { tab: 'inbox' as TabName, theme, coarse }
+      const open = `, ${region} open`
+      expectClean(await atViewports(page, 'inbox', () => clickTargets(page, coarse)), ctx, `[UI-13] target size${open}`)
+      if (coarse) continue
+      expectClean(await atViewports(page, 'inbox', () => contrastFindings(page)), ctx, `[UI-05] text contrast${open}`)
+      expectClean(await atViewports(page, 'inbox', () => detectOverflow(page)), ctx, `[UI-20] clipped text${open}`)
+      expectClean(await atViewports(page, 'inbox', () => axeFindings(page)), ctx, `[UI-23] axe${open}`)
+    }
+  })
+}
+
 // The body background (--surface) under a system colour scheme, with no theme forced.
 async function systemSurface(page: Page, scheme: Theme): Promise<string> {
   await page.emulateMedia({ colorScheme: scheme })
@@ -147,7 +171,7 @@ test('design: the detectors catch injected faults', async ({ page, github, light
   test.skip(isTouch(testInfo), 'runs once')
   github.set(SEEDED)
   await page.goto(await lighthouse.start({ token: true, cache: 'fresh', telemetry: true }))
-  await expectRegions(page, 'controller', 10_000)
+  await expectRegions(page, 'inbox', 10_000)
   const before = {
     overflow: await detectOverflow(page),
     contrast: await contrastFindings(page),
@@ -233,7 +257,7 @@ test('design: the accessibility detectors catch injected faults', async ({ page,
   test.setTimeout(120_000)
   github.set(SEEDED)
   await page.goto(await lighthouse.start({ token: true, cache: 'fresh', telemetry: true }))
-  await expectRegions(page, 'controller', 10_000)
+  await expectRegions(page, 'inbox', 10_000)
   const BUTTON = 'style="position:fixed;top:50px;left:50px;width:80px;height:40px"'
 
   const axe = await axeFindings(page)

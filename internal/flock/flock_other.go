@@ -21,3 +21,8 @@ func Lock(string) (*os.File, error) {
 func TryFile(*os.File) (bool, error) {
 	return false, errors.New("file lock not supported on this platform")
 }
+
+// Release closes f; there is no lock to undo here.
+func Release(f *os.File) error {
+	return f.Close()
+}

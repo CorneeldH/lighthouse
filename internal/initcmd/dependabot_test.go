@@ -1,6 +1,9 @@
 package initcmd
 
 import (
+	"errors"
+	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -271,6 +274,115 @@ func TestUpgradeLeavesExistingDependabotYaml(t *testing.T) {
 		t.Error("dependabot.yml seeded next to dependabot.yaml")
 	}
 	if !strings.Contains(r.err, "dependabot: .github/dependabot.yaml present\n") {
+		t.Errorf("stderr = %q", r.err)
+	}
+}
+
+const dependabotOffToml = "[init]\ndependabot = false\n"
+
+func TestInitDependabotOffSeedsNothing(t *testing.T) {
+	root := githubRepo(t)
+	write(t, root, "go.mod", "module x\n")
+	write(t, root, "lighthouse.toml", dependabotOffToml)
+	r := mustRun(t, root, yes)
+	if exists(root, dependabotPath) {
+		t.Error("dependabot.yml seeded with [init] dependabot = false")
+	}
+	if !strings.Contains(r.err, "dependabot: skipped by lighthouse.toml") {
+		t.Errorf("stderr = %q", r.err)
+	}
+}
+
+func TestUpgradeDependabotOffStaysOff(t *testing.T) {
+	root := githubRepo(t)
+	write(t, root, "go.mod", "module x\n")
+	mustRun(t, root, yes)
+	if !exists(root, dependabotPath) {
+		t.Fatal("dependabot.yml not seeded without the key")
+	}
+	if err := os.Remove(filepath.Join(root, dependabotPath)); err != nil {
+		t.Fatal(err)
+	}
+	write(t, root, "lighthouse.toml", dependabotOffToml)
+	for name, opt := range map[string]func(*Options){
+		"upgrade":       all(yes, upgrade),
+		"upgrade-force": all(yes, upgrade, force),
+	} {
+		mustRun(t, root, opt)
+		if exists(root, dependabotPath) {
+			t.Errorf("%s: dependabot.yml came back", name)
+		}
+	}
+}
+
+func TestInitDependabotOffLeavesExistingFile(t *testing.T) {
+	for _, rel := range []string{dependabotPath, ".github/dependabot.yaml"} {
+		t.Run(rel, func(t *testing.T) {
+			root := githubRepo(t)
+			write(t, root, "go.mod", "module x\n")
+			write(t, root, "lighthouse.toml", dependabotOffToml)
+			write(t, root, rel, "# mine\n")
+			r := mustRun(t, root, yes)
+			if got := read(t, root, rel); got != "# mine\n" {
+				t.Errorf("%s = %q", rel, got)
+			}
+			if !strings.Contains(r.err, "dependabot: skipped by lighthouse.toml") || strings.Contains(r.err, "present") {
+				t.Errorf("stderr = %q", r.err)
+			}
+		})
+	}
+}
+
+func TestInitDependabotTrueSameAsUnset(t *testing.T) {
+	root := githubRepo(t)
+	write(t, root, "go.mod", "module x\n")
+	write(t, root, "lighthouse.toml", "[init]\ndependabot = true\n")
+	r := mustRun(t, root, yes)
+	if !strings.Contains(read(t, root, dependabotPath), `package-ecosystem: "gomod"`) {
+		t.Errorf("dependabot.yml = %q", read(t, root, dependabotPath))
+	}
+	if strings.Contains(r.err, "skipped by lighthouse.toml") {
+		t.Errorf("stderr = %q", r.err)
+	}
+}
+
+func TestDependabotOffOnGitLabSilent(t *testing.T) {
+	root := newRepo(t)
+	gitIn(t, root, "remote", "add", "origin", "https://gitlab.com/x/y.git")
+	write(t, root, "go.mod", "module x\n")
+	write(t, root, "lighthouse.toml", dependabotOffToml)
+	r := mustRun(t, root, yes)
+	if strings.Contains(r.err, "dependabot:") {
+		t.Errorf("stderr = %q", r.err)
+	}
+}
+
+func TestInitDependabotOffStillWarnsSelfHosted(t *testing.T) {
+	root := githubRepo(t)
+	write(t, root, "lighthouse.toml", dependabotOffToml)
+	write(t, root, ".github/workflows/ci.yml", "jobs:\n  a:\n    runs-on: self-hosted\n")
+	r := mustRun(t, root, yes)
+	if !strings.Contains(r.err, "dependabot: skipped by lighthouse.toml") || !strings.Contains(r.err, selfHostedWarning) {
+		t.Errorf("stderr = %q", r.err)
+	}
+}
+
+func TestInitDependabotLookupErrorSeedsNothing(t *testing.T) {
+	root := githubRepo(t)
+	write(t, root, "go.mod", "module x\n")
+	r := run(t, root, "", all(yes, func(o *Options) {
+		o.Lookup = func(string) (string, bool, error) { return "", false, errors.New("broken") }
+	}))
+	if r.code != 0 {
+		t.Fatalf("rc %d err %q", r.code, r.err)
+	}
+	if exists(root, dependabotPath) {
+		t.Error("dependabot.yml seeded with an unreadable key")
+	}
+	if !strings.Contains(r.err, "dependabot: init.dependabot not readable (broken); nothing seeded\n") {
+		t.Errorf("stderr = %q", r.err)
+	}
+	if strings.Contains(r.err, "skipped by lighthouse.toml") {
 		t.Errorf("stderr = %q", r.err)
 	}
 }

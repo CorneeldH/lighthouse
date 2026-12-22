@@ -124,6 +124,7 @@ max_judgments = 15
 kind = "plugin"
 repo = "obra/superpowers"
 version = "7.1.0"
+integration_check = true
 
 [pins.kenn-forge]
 kind = "tool"
@@ -152,6 +153,19 @@ repo = "kenn-io/agentsview"
 version = "0.52.0"
 tag_prefix = "v"
 version_url = "http://127.0.0.1:8080/api/v1/version"
+
+# Screenshot als bewijs voor een UI-criterium (docs/ui-evidence.md). Elke rij draait vanuit de
+# root van de werkboom; npm draait het e2e-script in web/, dus LIGHTHOUSE_BIN is relatief aan web/.
+# Een UI-rij: `env LIGHTHOUSE_BIN=../lighthouse npm --prefix web run e2e -- web/e2e/<naam>.e2e.ts`.
+[evidence]
+ui_command = "env LIGHTHOUSE_BIN=../lighthouse npm --prefix web run e2e --"
+ui_test_dir = "web/e2e/"
+ui_setup = [
+  "npm --prefix web ci",
+  "npm --prefix web run build",
+  "env CGO_ENABLED=0 go build -o lighthouse ./cmd/lighthouse",
+  "npx --prefix web playwright install chromium",
+]
 
 # Het procesverslag van lighthouse zelf (docs/report.md, docs/developer/verslag/README.md).
 [report]

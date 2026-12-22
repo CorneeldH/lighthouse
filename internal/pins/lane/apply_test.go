@@ -497,3 +497,134 @@ func TestApply_refusesBodyWithoutPinMarker(t *testing.T) {
 		t.Errorf("items = %+v, want the original untouched", got)
 	}
 }
+
+// editForge counts the issue writes Applier.update chooses between.
+type editForge struct {
+	forge.Forge
+	edits, bodies int
+}
+
+func (f *editForge) EditIssue(ctx context.Context, n int, e forge.IssueEdit) (forge.Issue, error) {
+	f.edits++
+	return f.Forge.EditIssue(ctx, n, e)
+}
+
+func (f *editForge) UpdateIssueBody(ctx context.Context, n int, body string) error {
+	f.bodies++
+	return f.Forge.UpdateIssueBody(ctx, n, body)
+}
+
+// Fails when a check issue keeps a stale title after an Update, or when an issue of another kind
+// (behind, conflict, error) gets its title reset: those only ever had their body rewritten.
+func TestApply_updateIssueTitleOnlyForCheck(t *testing.T) {
+	for _, kind := range []ItemKind{KindCheck, KindBehind, KindConflict, KindError} {
+		t.Run(string(kind), func(t *testing.T) { wantTitleUpdate(t, kind) })
+	}
+}
+
+// wantTitleUpdate updates an issue of kind with a new title and body, and checks which write
+// Applier.update chose.
+func wantTitleUpdate(t *testing.T, kind ItemKind) {
+	_, f := newFake(t)
+	ef := &editForge{Forge: f}
+	a := Applier{F: ef}
+	ctx := context.Background()
+	old, item := createTitled(t, a, kind)
+	c := ItemContent{Title: "new title", Body: titledBody(kind, "2")}
+	if err := a.Apply(ctx, testKey, []Action{{Op: Update, Item: item, Kind: kind, Target: "2"}}, c); err != nil {
+		t.Fatal(err)
+	}
+	want := map[bool]struct {
+		edits, bodies int
+		title         string
+	}{true: {1, 0, c.Title}, false: {0, 1, old.Title}}[kind == KindCheck]
+	if ef.edits != want.edits || ef.bodies != want.bodies {
+		t.Errorf("EditIssue %d, UpdateIssueBody %d; want %d and %d", ef.edits, ef.bodies, want.edits, want.bodies)
+	}
+	got, err := f.Issue(ctx, item.Number)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Title != want.title || got.Body != c.Body {
+		t.Errorf("issue title %q body %q, want title %q and the new body", got.Title, got.Body, want.title)
+	}
+}
+
+// titledBody is a body of kind for target, with the marker that kind carries.
+func titledBody(kind ItemKind, target string) string {
+	if kind == KindCheck {
+		return CheckMarker(testKey, "0", target) + "\n\nbody " + target
+	}
+	return Marker(testKey, kind, target) + "\n\nbody " + target
+}
+
+// createTitled creates an issue of kind titled "old title" and returns its content and item.
+func createTitled(t *testing.T, a Applier, kind ItemKind) (ItemContent, forge.Item) {
+	t.Helper()
+	old := ItemContent{Title: "old title", Body: titledBody(kind, "1")}
+	if _, err := a.ApplyCreated(context.Background(), testKey, []Action{{Op: Create, Kind: kind, Target: "1"}}, old); err != nil {
+		t.Fatal(err)
+	}
+	if kind == KindCheck {
+		return old, findCheckItems(t, a, testKey)[0]
+	}
+	return old, find(t, a, testKey)[0]
+}
+
+func findCheckItems(t *testing.T, a Applier, key string) []forge.Item {
+	t.Helper()
+	items, err := a.F.FindByMarker(context.Background(), checkFindPrefix(key))
+	if err != nil || len(items) != 1 {
+		t.Fatalf("check items %+v, %v; want one", items, err)
+	}
+	return items
+}
+
+func TestApply_updateIssueSameTitleOnlyBody(t *testing.T) {
+	_, f := newFake(t)
+	ef := &editForge{Forge: f}
+	a := Applier{F: ef}
+	c := content(testKey, KindBehind, "1")
+	if err := run(t, a, testKey, Outcome{Kind: KindBehind, Target: "1", Measurable: true}, c); err != nil {
+		t.Fatal(err)
+	}
+	item := find(t, a, testKey)[0]
+	if err := a.Apply(context.Background(), testKey, []Action{{Op: Update, Item: item, Kind: KindBehind, Target: "1"}}, c); err != nil {
+		t.Fatal(err)
+	}
+	if ef.edits != 0 || ef.bodies != 1 {
+		t.Errorf("EditIssue %d, UpdateIssueBody %d; want 0 and 1", ef.edits, ef.bodies)
+	}
+}
+
+func TestApplyCreated_returnsItem(t *testing.T) {
+	_, f := newFake(t)
+	a := Applier{F: f}
+	ctx := context.Background()
+	it, err := a.ApplyCreated(ctx, testKey, []Action{{Op: Create, Kind: KindPR, Target: "2"}}, content(testKey, KindPR, "2"))
+	if err != nil || it == nil || it.Number == 0 || !it.IsPR {
+		t.Fatalf("ApplyCreated = %+v, %v; want a PR item", it, err)
+	}
+	it, err = a.ApplyCreated(ctx, testKey, []Action{{Op: Create, Kind: KindBehind, Target: "2"}}, content(testKey, KindBehind, "2"))
+	if err != nil || it == nil || it.IsPR {
+		t.Fatalf("ApplyCreated = %+v, %v; want an issue item", it, err)
+	}
+	it, err = a.ApplyCreated(ctx, testKey, nil, ItemContent{})
+	if err != nil || it != nil {
+		t.Fatalf("ApplyCreated without Create = %+v, %v; want nil", it, err)
+	}
+}
+
+func TestApply_acceptsCheckMarker(t *testing.T) {
+	_, f := newFake(t)
+	a := Applier{F: f}
+	c := ItemContent{Title: "check", Body: CheckMarker(testKey, "1", "2") + "\n\nbody"}
+	it, err := a.ApplyCreated(context.Background(), testKey, []Action{{Op: Create, Kind: KindCheck, Target: "2"}}, c)
+	if err != nil || it == nil || it.IsPR {
+		t.Fatalf("ApplyCreated = %+v, %v; want a check issue", it, err)
+	}
+	bad := ItemContent{Title: "check", Body: CheckMarker("other/key", "1", "2")}
+	if _, err := a.ApplyCreated(context.Background(), testKey, []Action{{Op: Create, Kind: KindCheck, Target: "2"}}, bad); err == nil {
+		t.Error("a check marker of another key was accepted")
+	}
+}

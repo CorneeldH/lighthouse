@@ -3,6 +3,8 @@ package transcript
 import (
 	"fmt"
 	"testing"
+
+	"github.com/CorneeldH/lighthouse/internal/telemetry/reading"
 )
 
 func toolUse(id, name, path string) string {
@@ -13,7 +15,7 @@ func commandArgs(name, args string) string {
 	return fmt.Sprintf("%q", "<command-name>/"+name+"</command-name>\n<command-args>"+args+"</command-args>")
 }
 
-func issuesOf(r Reading) []int {
+func issuesOf(r builder) []int {
 	var out []int
 	for _, l := range r.Lines() {
 		out = append(out, l.Issue)
@@ -91,10 +93,10 @@ func TestWrittenFilesChronological(t *testing.T) {
 		line("assistant", "2026-01-01T10:01:00Z", "", toolUse("t3", "Read", "/c")),
 		line("assistant", "2026-01-01T10:03:00Z", "", toolUse("t4", "Write", "/a")),
 	))
-	want := []WrittenFile{
-		{"/a", ts("2026-01-01T10:00:00Z")},
-		{"/b", ts("2026-01-01T10:02:00Z")},
-		{"/a", ts("2026-01-01T10:03:00Z")},
+	want := []reading.WrittenFile{
+		{Path: "/a", At: ts("2026-01-01T10:00:00Z")},
+		{Path: "/b", At: ts("2026-01-01T10:02:00Z")},
+		{Path: "/a", At: ts("2026-01-01T10:03:00Z")},
 	}
 	got := r.WrittenFiles()
 	if len(got) != len(want) {

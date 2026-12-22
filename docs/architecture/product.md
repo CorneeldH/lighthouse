@@ -62,9 +62,9 @@ paths:
 | [.github/workflows/cla.yml](../../.github/workflows/cla.yml) | Runs the CLA gate on every pull request. |
 | [docs/install.md](../install.md) | The install guide for agents and people. |
 
-**Depends on:** [core](core.md), [dispatcher](dispatcher.md), [init](init.md), [meta](meta.md), [packs](packs.md), [server](server.md), [usage](usage.md)
+**Depends on:** [core](core.md), [dispatcher](dispatcher.md), [init](init.md), [meta](meta.md), [packs](packs.md), [server](server.md), [settings](settings.md), [usage](usage.md)
 
-**Used by:** [core](core.md), [dispatcher](dispatcher.md), [init](init.md), [server](server.md)
+**Used by:** [core](core.md), [dispatcher](dispatcher.md), [init](init.md), [server](server.md), [settings](settings.md)
 <!-- lighthouse:end architecture -->
 
 ## What it does
@@ -94,12 +94,12 @@ direction IDs a spec or plan cites, and the CLA gate on contributions.
 - **CLI first (tenet H).** Every API operation of `serve` has a CLI command that calls the same Go
   function and prints the same JSON, read fresh with no running `serve`: `questions`, `returned`
   ([server.md](server.md)), `telemetry components|coverage|timeline|trajectories [id]`, `level` and `steer` (`internal/cli/steer.go`, the report behind the *Steer* tab).
-  Exceptions: `get-health` and `get-latest-comment`; `internal/cli/api_parity_test.go` holds it.
-- **Version and self-update.** `internal/version` reports the version stamped at build time;
-  `internal/selfupdate` replaces the running binary with the newest release of its channel after
-  verifying the checksum, and never downgrades. `self-update --channel release|dev` stores the
-  channel in `~/.config/lighthouse/channel`: `release` reads `/releases/latest`, `dev` the release
-  list (drafts skipped) and takes the highest semver, prereleases included.
+  `telemetry collect` reads Codex and OpenCode through agentsview ([telemetry-bronnen](../telemetry-bronnen.md)). Exceptions: `get-health` and `get-latest-comment`; `internal/cli/api_parity_test.go` holds it.
+- **Version and self-update.** `internal/version` reports the build-time version; `internal/selfupdate`
+  replaces the binary with the newest release of its channel (checksum verified, no downgrade).
+  `--channel release|dev` stores it in `~/.config/lighthouse/channel`: `release` reads `/releases/latest`,
+  `dev` the highest semver of the release list (drafts skipped). The new binary then runs hidden
+  `self-update --check-repos`: a `repo <dir> does not load: <error>` line per failing `[dispatch] repos` entry (exit 0).
 - **Releases.** The release workflows tag and publish; a hand-set tag is not the way (see
   `docs/releasing.md`). `ci/changelog` (meta) assembles the notes from `changelog.d/`.
 - **The website.** `docs/site/` is a static site (HTML, CSS, ES modules; no build step, framework
@@ -226,8 +226,8 @@ direction IDs a spec or plan cites, and the CLA gate on contributions.
   adds/edits matches `places.golden`: a new `init` target without a row fails the site test,
   `internal/initcmd/places_test.go:TestPlacesGolden` and
   `docs/site/test/repo.test.mjs` (test "the map matches the places init writes").
-- Every key of `config.py` is on the config map, and no controller or dispatch option is,
-  `docs/site/test/config.test.mjs` (test "every key is on the map").
+- Every key of `config.py`, also an init-only one like `init.dependabot`, is on the config map, and
+  no controller or dispatch option is, `docs/site/test/config.test.mjs` (test "every key is on the map").
 - `direction check` stays silent when none of `paths.strategy`, `paths.tenets` and `paths.areas`
   is set; one key set opts the repo in and the unset ones are errors naming the key. It reuses
   `labels.ParseTaxonomy`, with no second parser for the area table,

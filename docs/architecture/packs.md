@@ -70,7 +70,10 @@ is green.
 ## Main flows
 
 - **Test selection.** `[test_gate] command` calls `lighthouse gate go` or `lighthouse gate node`
-  (`internal/gate`), and for Python `pack/python/scripts/gate_python.py`. Each maps the files of
+  (`internal/gate`), and for Python `pack/python/scripts/gate_python.py`. The fragment of `pack/python` sets
+  `[test_gate] command` to `python3 .lighthouse/scripts/gate_python.py -- uv run pytest -q`, and
+  `init --upgrade` rewrites exactly the old default `uv run pytest -q` to it
+  (`rewriteGateDefault` in `internal/initcmd/gatecommand.go`). Each maps the files of
   a commit to the packages, test files or web checks to run, and runs them; a selector that
   cannot decide exits 3, which `unchecked_exit_codes` reports as not tested.
 - **Templates.** `pack/core/templates/` holds the files init seeds once instead of installing them
@@ -93,6 +96,14 @@ is green.
   [test-gate.md](../test-gate.md). The per-file Go import parse is `internal/importparse`, shared
   by `internal/importcheck` and `internal/designmetrics` (its import-layer axis), so both read
   imports from one source.
+- **Imports baseline.** `internal/importcheck/baseline.go` reads the `imports-baseline.toml` file in `.lighthouse`:
+  one `[[finding]]` per language, file, rule and import, without a line number. With the file
+  present every finding of `lighthouse imports check` ends in `[baseline]` or `[new]` and only a
+  `[new]` one gives exit 1; without it nothing is labelled and every finding blocks. The imports
+  gates stay `on` at every level (they have no stand, so not in `components.toml`); the baseline
+  is what keeps `light` soft. A broken file is `COULD NOT CHECK`, never an empty baseline.
+  `lighthouse imports baseline` writes it and keeps the entries of the languages it did not
+  record. Details: [levels.md](../levels.md#the-imports-gate-and-its-baseline).
 - **Lint wiring.** `internal/lintcheck` checks per language that the linter, its pin and the CI
   step are in place in a repo, and computes the floor: the blocking rules of the hook minus the
   rules that are not linter rules (`NON_LINTER_RULES` in the hook). A CI step it does not
@@ -127,6 +138,8 @@ is green.
 
 ## Invariants
 
+- The Python scripts that `init` vendors stay out of the repo's own ruff: `pack/python/scripts/ruff.toml` (an adopter gets it next to the scripts, in `.lighthouse/scripts/`) is the nearest config for them, so `select = ["ALL"]` or `fix = true` of the repo never
+  reaches them, `tests/pack/python/test_vendored_lint.py`.
 - A file under `pack/` refers to a lighthouse-only doc by an absolute URL, never by a relative `docs/<file>.md` path,
   `internal/packcontract/packfiles_test.go:TestPackHasNoRelativeLighthouseDocsRefs`.
 - Every rule of the import gates has a canary and every canary its rule,
@@ -188,6 +201,9 @@ is green.
   `tests/pack/python/test_repeated_strings.py:test_syntax_error_names_path_version_and_advice`.
 - A coverage exclusion without an open issue is red, and an unreadable issue counts as not open,
   `tests/pack/python/test_ratchet.py:test_check_unreadable_issue_fails`.
+- A pack scan test binds every `[controller]` key named under `pack/` to `repoconfig.ControllerKeys`,
+  so the pack never names a key the loader rejects,
+  `internal/packcontract/controllerkeys_test.go:TestPackNamesOnlyKnownControllerKeys`.
 
 ## Where to start reading
 

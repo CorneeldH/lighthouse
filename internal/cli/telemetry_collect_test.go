@@ -523,8 +523,9 @@ func TestCollectDryRunDoesNotSend(t *testing.T) {
 	}
 }
 
-// Classification: cli-output; the surface is the whole output of collect. It fails when a
-// host.toml whose [hub] has no url (the hub itself) changes the output of the same pass.
+// Classification: cli-output; the surface is the whole output of collect apart from the
+// agentsview status line (a host.toml that won't parse rightly makes that status unknown). It
+// fails when a host.toml whose [hub] has no url (the hub itself) changes the output of the same pass.
 func TestCollectWithoutHubUnchanged(t *testing.T) {
 	pass := func(hostBody string) string {
 		r := hubCollectRig(t)
@@ -536,7 +537,13 @@ func TestCollectWithoutHubUnchanged(t *testing.T) {
 		if code != 0 {
 			t.Fatalf("exit %d, stderr %q", code, errOut)
 		}
-		return strings.ReplaceAll(out, filepath.Dir(r.repo), "<rig>")
+		var kept []string
+		for _, ln := range strings.Split(out, "\n") {
+			if !strings.HasPrefix(ln, "agentsview: ") {
+				kept = append(kept, ln)
+			}
+		}
+		return strings.ReplaceAll(strings.Join(kept, "\n"), filepath.Dir(r.repo), "<rig>")
 	}
 	without := pass("")
 	for name, body := range map[string]string{

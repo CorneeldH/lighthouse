@@ -16,6 +16,11 @@ type NodeServe struct {
 	TokenFile string // absolute path of the bearer token file the node-API checks
 }
 
+// rawNodeServe is the [node] table as decoded.
+type rawNodeServe struct {
+	TokenFile *string `toml:"token_file"`
+}
+
 // LoadNode reads [node] of the host.toml at path. The bool reports whether [node] is present:
 // a missing file, an empty path or a file without [node] gives false and no error.
 func LoadNode(path string) (NodeServe, bool, error) {
@@ -23,9 +28,7 @@ func LoadNode(path string) (NodeServe, bool, error) {
 		return NodeServe{}, false, nil
 	}
 	var raw struct {
-		Node *struct {
-			TokenFile *string `toml:"token_file"`
-		} `toml:"node"`
+		Node *rawNodeServe `toml:"node"`
 	}
 	if _, err := toml.DecodeFile(path, &raw); err != nil {
 		if errors.Is(err, fs.ErrNotExist) {

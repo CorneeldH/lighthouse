@@ -152,7 +152,7 @@ describe('PrioritiesTab', () => {
     expect(screen.getByTestId('view-milestones')).toBeTruthy()
   })
 
-  it('a 502 shows the forge error in the card while the Controller tab still renders', async () => {
+  it('a 502 shows the forge error in the card while the Inbox tab still renders', async () => {
     stub(() => json({ error: 'boom' }, 502))
     window.location.hash = '#priorities'
     const client = newQueryClient()
@@ -163,8 +163,8 @@ describe('PrioritiesTab', () => {
     )
     const alert = await screen.findByText(/Forge unreachable/)
     expect(alert.closest('[id="priorities"]')).not.toBeNull()
-    fireEvent.click(screen.getByRole('tab', { name: 'Controller' }))
-    await waitFor(() => expect(document.getElementById('questions')).not.toBeNull())
+    fireEvent.click(screen.getByRole('tab', { name: 'Inbox' }))
+    await waitFor(() => expect(document.getElementById('inbox-heading')).not.toBeNull())
     client.clear()
   })
 

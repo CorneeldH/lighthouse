@@ -176,6 +176,14 @@ The installed binary must already be a release that has `self-update`: upgrade o
 first. Under the unit's hardening `~/.local/bin/lighthouse` must not be a symlink to a path outside
 `~/.local/bin`, because that directory is the only one the unit may write.
 
+A new release can be stricter about `lighthouse.toml` than the one it replaces. A repo in
+`[dispatch] repos` that no longer loads under the new binary is skipped by the tick. After
+replacing the binary, `self-update` therefore prints `self-update: repo <dir> does not load:
+<error>` for each such repo, and still exits 0. Repair that repo's `lighthouse.toml` (remove or
+rename the key the error names). The check reads `host.toml` from the environment of the
+upgrade job, so a non-default `host.toml` needs `LIGHTHOUSE_HOST_TOML` set there too.
+`go install` does not run this check.
+
 Every release on the channel goes live without a review. On `release` that is the newest
 release; on `dev` it is the newest `dev` or `rc` prerelease of the next version too, never a
 `-test` tag. To stop:
@@ -216,6 +224,7 @@ The API is read-only. Its routes:
 | `GET /api/health` | the version of the binary and the commit and status of its embedded UI |
 | `GET /api/usage` | the Claude and Codex usage windows |
 | `GET /api/runs` | the open and parked runs and the deferred starts, from the tick state |
+| `GET /api/inbox` | the stacks *Needs action* and *Needs session* of the Inbox tab, from the overview and the priorities `serve` keeps in memory; CLI: `lighthouse inbox` |
 | `GET /api/questions` | the open questions, from the overview `serve` keeps in memory (see below); CLI: `lighthouse questions` |
 | `GET /api/returned` | the returned issues, from the same overview; CLI: `lighthouse returned` |
 | `GET /api/cleanup` | the workspaces to clean up, from the database |
@@ -279,6 +288,11 @@ build of 16–20 s, no overview cache and no running `serve` (the HTTP requests 
 also for an empty list; 1 when the forge is not configured or a forge call fails; 2 for wrong usage.
 A repo of `[dispatch] repos` that cannot be opened (for example without a token) is skipped with a
 line on stderr, and the command still exits 0 with the remaining repos, as `serve` does.
+
+`GET /api/inbox` joins that overview with the priorities `serve` also keeps in memory: it makes no
+forge call of its own, and it answers 502 when either of the two failed (503 without repositories or token), never half a stack.
+`lighthouse inbox` prints the same two stacks (`--json`: the body of the endpoint); like
+`lighthouse questions` it reads the forge fresh, with the same repositories, flags and exit codes.
 
 A new question or return is on the page within one tick interval (3 minutes) of its comment. The
 worst case is 90 s until the next build starts, 60 s for that build and 15 s until the page polls:
@@ -1043,6 +1057,36 @@ tools on the tick host. Without `[dispatch.workflow_push]` in `host.toml` the ro
   `workflow` scope has not been verified. The merge by the pusher is therefore built, and the tick uses
   it only for a PR whose branch has a pusher comment; any other PR is merged by the tick as before.
 
+### `[decisions]` in `lighthouse.toml`
+
+Who decides at the decision points of the workflow route is set per repository, in its `lighthouse.toml`
+(what each point asks and does: [tick.md](tick.md#beslispunten)):
+
+```toml
+[decisions.workflow-push]
+decider = "agent"     # rule | agent | human
+
+[decisions.workflow-merge]
+decider = "human"     # rule | agent | human
+```
+
+- **Points.** Only `workflow-push` and `workflow-merge` can be set. Without an entry `workflow-push` is `agent`
+  under `review = "enforce"` in `host.toml` and `human` otherwise, and `workflow-merge` is `rule`: the merge
+  as it is today. `decisions-change` is always `human`.
+- **`agent` needs reviewers.** It needs `[[dispatch.workflow_push.reviewers]]` in `host.toml`; without them the point
+  falls back to `human`. A `workflow-push` setting that is not `agent` while `host.toml` says `review = "enforce"`
+  is one line in the tick log.
+- **Where it is read.** The tick reads the table from `origin/<default branch>`, never from a worktree, so a
+  branch cannot change its own decider before it is merged. A fault in one point (unknown point or decider,
+  not allowed for the point) sends that point to `human`; the others stay. When the tick cannot read
+  `origin/<default branch>` at all, the pusher and merge-pusher routes of the repository wait for the next tick.
+- **A PR that widens it.** A PR that makes a point less strict (`human` to `agent` to `rule`) is not merged
+  by any route. The controller posts a Vraag (`point: decisions-change`) and waits for a human `yes`; a scheduled
+  job fails with `PR #<n> widens [decisions]`.
+- **The token must be another login than you.** A comment by the login of the lighthouse token is never read as an
+  answer to a `workflow-merge` or `decisions-change` Vraag. When the token is a personal access token of the same
+  GitHub user who answers, those Vragen stay unanswered, silently. Use a separate login (a machine user) for the token of `forge.env`.
+
 ### Scheduled runs
 
 A repository can have runs on a fixed schedule, without an issue (#121, see
@@ -1107,6 +1151,13 @@ To give a run on this node a transcript link, set `[dispatch] transcript_url` in
 `host.toml` (for example `http://127.0.0.1:8080/sessions/{session}`, the agentsview on the node):
 the node reports it in `GET /api/node/v1/info` and the tick uses it for the runs on that node.
 Without the key a run on the node gets no link.
+
+Telemetry of Codex and OpenCode (#793) is read through that same agentsview, with the
+`[agentsview] url` of `host.toml`. Let agentsview read these sources: `~/.codex`,
+`~/.codex-specreview` (or the directory in `$CODEX_SPECREVIEW_HOME`) and the data directory of
+OpenCode. Without the second the Codex reviews are missing from the telemetry: the report then
+says `agentsview leest geen Codex` (`no_codex_source`). The sessions of Claude Code do not depend
+on agentsview. Decision and limits: [telemetry-bronnen.md](telemetry-bronnen.md).
 
 Without `[node]` the routes under `/api/node/v1/` answer 404. A profile the tick uses but the node does
 not list gets 400 on transcript, stop and kill. `lighthouse ask` must be on the `PATH` of the agent

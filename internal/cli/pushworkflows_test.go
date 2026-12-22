@@ -440,3 +440,32 @@ func TestPushRequestCarriesRepoConfig(t *testing.T) {
 		t.Errorf("request %+v does not carry the options", req)
 	}
 }
+
+// --decider reaches pusher.Request.Decider and survives the argument round trip; an unknown
+// decider and --approved without --merge are usage errors. Red when pushOptions.checkDecider stops
+// refusing them, or pushRequest stops copying the options.
+func TestPushWorkflowsDeciderFlag(t *testing.T) {
+	base := pushOptions{repo: "o/r", issue: 7, runID: 3, worktree: testpath.Abs("w", "x"), db: testpath.Abs("d", "l.db"),
+		pauseFile: testpath.Abs("s", "PAUSE"), cloneDir: testpath.Abs("s", "r.git"), stateDir: testpath.Abs("s"),
+		hostToml: testpath.Abs("h", "host.toml")}
+	sent := base
+	sent.decider = "agent"
+	var got pushOptions
+	env := pushEnv{Getenv: os.Getenv, Run: func(_ context.Context, _ pushEnv, o pushOptions) error { got = o; return nil }}
+	if err := runPushWorkflows(env, pushWorkflowsArgs(sent)); err != nil || got.decider != "agent" {
+		t.Fatalf("decider = %q, err %v, want agent", got.decider, err)
+	}
+	if req := pushRequest(hostconfig.Dispatch{}, repoconfig.Repo{Slug: "o/r"}, sent, "tok"); req.Decider != "agent" {
+		t.Errorf("Request.Decider = %q, want agent", req.Decider)
+	}
+	robot, approved := base, base
+	robot.decider = "robot"
+	approved.approved = true
+	for name, o := range map[string]pushOptions{"robot": robot, "approved without merge": approved} {
+		ran := false
+		env.Run = func(context.Context, pushEnv, pushOptions) error { ran = true; return nil }
+		if err := runPushWorkflows(env, pushWorkflowsArgs(o)); err == nil || ran {
+			t.Errorf("%s: err %v, ran %v; want a usage error", name, err, ran)
+		}
+	}
+}

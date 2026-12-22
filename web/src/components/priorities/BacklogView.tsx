@@ -25,7 +25,7 @@ function Row({ row, colors }: { row: UnassignedRow; colors: ViewProps['colors'] 
     <li
       data-testid="backlog-row"
       data-number={node.number}
-      className="flex items-center gap-3 rounded-lg bg-surface px-4 py-2.5"
+      className="flex items-center gap-3 rounded-lg bg-surface-raised px-4 py-2.5"
     >
       <Block
         testId="backlog-status"

@@ -54,6 +54,21 @@ type Carrier struct {
 	CreatedAt string   `json:"created_at"`
 }
 
+// carrierPermissionMode returns the --permission-mode value of l: auto, or bypassPermissions
+// when no deny list travels with it.
+func carrierPermissionMode(l LaunchSpec) (string, error) {
+	switch l.PermissionMode {
+	case "", "auto":
+		return "auto", nil
+	case "bypassPermissions":
+		if len(l.Deny) > 0 {
+			return "", fmt.Errorf("carrier: permission mode %q cannot be combined with a deny list", l.PermissionMode)
+		}
+		return l.PermissionMode, nil
+	}
+	return "", fmt.Errorf("carrier: permission mode %q is neither auto nor bypassPermissions", l.PermissionMode)
+}
+
 // NewCarrier validates l and builds the carrier for it.
 func NewCarrier(l LaunchSpec, stateDir string, now time.Time) (Carrier, error) {
 	if !uuidPattern.MatchString(l.SessionID) {
@@ -78,6 +93,10 @@ func NewCarrier(l LaunchSpec, stateDir string, now time.Time) (Carrier, error) {
 	if !filepath.IsAbs(stateDir) {
 		return Carrier{}, fmt.Errorf("carrier: state dir %q is not absolute", stateDir)
 	}
+	mode, err := carrierPermissionMode(l)
+	if err != nil {
+		return Carrier{}, err
+	}
 	var unset []string
 	for _, name := range l.Unset {
 		if !envNamePattern.MatchString(name) {
@@ -87,7 +106,7 @@ func NewCarrier(l LaunchSpec, stateDir string, now time.Time) (Carrier, error) {
 	}
 	slices.Sort(unset)
 	unset = slices.Compact(unset)
-	args := []string{"--permission-mode", "auto", "--strict-mcp-config", pluginCacheReadRule}
+	args := []string{"--permission-mode", mode, "--strict-mcp-config", pluginCacheReadRule}
 	if len(l.Tools) > 0 {
 		// Evidence, claude 2.1.316: the CLI accepts --tools (`claude --tools=Read --help` runs, an
 		// unknown flag fails with "unknown option"), and `claude --help` printed "--tools <tools...>

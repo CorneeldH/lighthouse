@@ -1,14 +1,10 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { splitDeferred } from '@/lib/deferred'
 import { newQueryClient, queryKeys } from '@/lib/queries'
 import { CleanupList } from './CleanupList'
-import { QuestionList } from './QuestionList'
-import { Summary } from './Summary'
-import { LINK_CLASS } from './linkClass'
-import { roleClass, type Role } from './role'
-import { ReturnedList } from './ReturnedList'
+import { roleClass } from './role'
 import { ScheduledFailures } from './ScheduledFailures'
 import { NightBlock, ParkedBlock, QueueBlock, RunningBlock } from './RunBlocks'
 
@@ -36,135 +32,6 @@ function renderWithClient(ui: React.ReactElement) {
   client = newQueryClient()
   return render(<QueryClientProvider client={client}>{ui}</QueryClientProvider>)
 }
-
-const questions = [
-  { repo: 'o/a', number: 7, title: 'First', url: 'https://x/7', question: 'why?', answer_url: 'https://x/7#a', need: 'do' },
-  { repo: 'o/b', number: 9, title: 'Second', url: 'https://x/9', question: 'how?', answer_url: 'https://x/9#a', need: 'decide' },
-]
-
-describe('QuestionList', () => {
-  it('shows repo and number, title link, question text and answer link per item', async () => {
-    stubFetch(() => json({ questions }))
-    renderWithClient(<QuestionList />)
-
-    expect(await screen.findByText('o/a#7')).toBeTruthy()
-    const region = screen.getByRole('region', { name: 'Open questions' })
-    expect(region.id).toBe('questions')
-    // The pill reads "2 items" to a screen reader, not a bare number.
-    expect(within(region).getByText('2').textContent).toBe('2 items')
-    // Open questions call for hands: the count and the icon tile take act once there is one.
-    expect(within(region).getByText('2').className).toContain(roleClass('act'))
-    expect(region.querySelector('[data-role]')?.getAttribute('data-role')).toBe('act')
-    expect(screen.getByText('o/b#9')).toBeTruthy()
-    expect(screen.getByRole('link', { name: 'First' }).getAttribute('href')).toBe('/api/latest-comment?repo=o%2Fa&issue=7')
-    expect(screen.getByRole('link', { name: 'o/a#7' }).getAttribute('href')).toBe('/api/latest-comment?repo=o%2Fa&issue=7')
-    expect(screen.getByRole('link', { name: 'Second' }).getAttribute('href')).toBe('/api/latest-comment?repo=o%2Fb&issue=9')
-    expect(screen.getByText('why?')).toBeTruthy()
-    expect(screen.getByText('how?')).toBeTruthy()
-    const answers = screen.getAllByRole('link', { name: 'Answer' })
-    expect(answers.map((a) => a.getAttribute('href'))).toEqual(['https://x/7#a', 'https://x/9#a'])
-    for (const a of answers) {
-      expect(a.getAttribute('target')).toBe('_blank')
-      expect(a.getAttribute('rel')).toBe('noopener noreferrer')
-    }
-    expect(screen.getByRole('link', { name: 'First' }).getAttribute('target')).toBe('_blank')
-    expect(screen.getByRole('link', { name: 'First' }).className).toContain(LINK_CLASS)
-  })
-
-  it('shows the kind of each question, decide or do', async () => {
-    stubFetch(() => json({ questions }))
-    renderWithClient(<QuestionList />)
-
-    const first = (await screen.findByText('why?')).closest('li') as HTMLElement
-    const second = screen.getByText('how?').closest('li') as HTMLElement
-    expect(within(first).getByText('do')).toBeTruthy()
-    expect(within(second).getByText('decide')).toBeTruthy()
-    for (const label of [within(first).getByText('do'), within(second).getByText('decide')]) {
-      expect(label.className).toContain('bg-act-container')
-      expect(label.className).toContain('text-on-act-container')
-    }
-  })
-
-  it('renders question text as text, never as markup', async () => {
-    const text = 'regel 1\nregel 2 <script>x</script>'
-    stubFetch(() => json({ questions: [{ ...questions[0], question: text }] }))
-    const { container } = renderWithClient(<QuestionList />)
-
-    const el = await screen.findByText((_, node) => node?.textContent === text && node.children.length === 0)
-    expect(el.className).toContain('whitespace-pre-wrap')
-    expect(container.querySelector('script')).toBeNull()
-  })
-
-  it('shows the count pill 1 for a single question', async () => {
-    stubFetch(() => json({ questions: [questions[0]] }))
-    renderWithClient(<QuestionList />)
-    const region = screen.getByRole('region', { name: 'Open questions' })
-    await within(region).findByText('o/a#7')
-    expect(within(region).getByText('1')).toBeTruthy()
-  })
-
-  it('shows the empty text', async () => {
-    stubFetch(() => json({ questions: [] }))
-    renderWithClient(<QuestionList />)
-    expect(await screen.findByText('No open questions')).toBeTruthy()
-  })
-
-  it('shows the not-configured alert on 503', async () => {
-    stubFetch(() => json({ detail: 'forge not configured' }, 503))
-    renderWithClient(<QuestionList />)
-    expect((await screen.findByRole('alert')).textContent).toBe(
-      'Forge not configured — set GH_TOKEN, and --repo or [dispatch] repos in host.toml',
-    )
-    expect(screen.queryByText('No open questions')).toBeNull()
-  })
-
-  it('keeps old items and shows an alert when a refetch fails with 502', async () => {
-    let res = () => json({ questions })
-    stubFetch(() => res())
-    renderWithClient(<QuestionList />)
-    expect(await screen.findByText('o/a#7')).toBeTruthy()
-
-    res = () => json({ detail: 'bad gateway' }, 502)
-    await act(async () => {
-      await client?.refetchQueries()
-    })
-
-    expect(screen.getByText('o/a#7')).toBeTruthy()
-    expect((await screen.findByRole('alert')).textContent).toMatch(/^Forge unreachable: /)
-  })
-})
-
-describe('ReturnedList', () => {
-  it('shows repo and number, title link and reason', async () => {
-    stubFetch(() =>
-      json({ returned: [{ repo: 'o/a', number: 3, title: 'Back', url: 'https://x/3', reason: 'unclear AC' }] }),
-    )
-    renderWithClient(<ReturnedList />)
-
-    expect(await screen.findByText('o/a#3')).toBeTruthy()
-    expect(screen.getByRole('link', { name: 'Back' }).getAttribute('href')).toBe('/api/latest-comment?repo=o%2Fa&issue=3')
-    expect(screen.getByRole('link', { name: 'o/a#3' }).getAttribute('href')).toBe('/api/latest-comment?repo=o%2Fa&issue=3')
-    expect(screen.getByText('unclear AC')).toBeTruthy()
-    expect(screen.getByRole('link', { name: 'Back' }).getAttribute('target')).toBe('_blank')
-    const pill = within(screen.getByRole('region', { name: 'Returned' })).getByText('1')
-    expect(pill.textContent).toBe('1 item')
-    expect(pill.getAttribute('title')).toBe('1 item')
-  })
-
-  it('shows the empty text', async () => {
-    stubFetch(() => json({ returned: [] }))
-    renderWithClient(<ReturnedList />)
-    expect(await screen.findByText('No returned issues')).toBeTruthy()
-  })
-
-  it('shows the not-configured alert on 503', async () => {
-    stubFetch(() => json({ detail: 'x' }, 503))
-    renderWithClient(<ReturnedList />)
-    expect((await screen.findByRole('alert')).textContent).toBe(
-      'Forge not configured — set GH_TOKEN, and --repo or [dispatch] repos in host.toml',
-    )
-  })
-})
 
 describe('CleanupList', () => {
   it('shows repo, issue, workspace id, path and reason', async () => {
@@ -483,75 +350,6 @@ describe('Queue and Night', () => {
     stubFetch(() => json(body({ deferred: list, night: '' })))
     renderWithClient(<NightBlock />)
     expect(await screen.findByText('Handed off for the night window.')).toBeTruthy()
-  })
-})
-
-describe('Summary', () => {
-  function stubRoutes(cleanup: () => Response) {
-    vi.stubGlobal(
-      'fetch',
-      vi.fn().mockImplementation((input: RequestInfo | URL) => {
-        const url = String(input)
-        if (url.includes('/api/questions')) return Promise.resolve(json({ questions: [questions[0]] }))
-        if (url.includes('/api/returned')) return Promise.resolve(json({ returned: [] }))
-        if (url.includes('/api/cleanup')) return Promise.resolve(cleanup())
-        return Promise.resolve(
-          json(
-            body({
-              runs: [run, { ...run, issue: 4 }, { ...run, issue: 5, state: 'parked' }],
-              deferred: [deferred(6, 'slots: 4 of 4 in use'), deferred(7, 'night')],
-            }),
-          ),
-        )
-      }),
-    )
-  }
-
-  it('shows a summary tile per block', async () => {
-    stubRoutes(() => json({ cleanup: [] }))
-    renderWithClient(<Summary />)
-    const nav = screen.getByRole('navigation', { name: 'Summary' })
-    // A tile with something in it takes the meaning of its panel; an empty tile and Night stay neutral.
-    const expected: Array<[string, string, string, Role]> = [
-      ['Questions', '1', '#questions', 'act'],
-      ['Returned', '0', '#returned', 'neutral'],
-      ['Running', '2', '#running', 'think'],
-      ['Parked', '1', '#parked', 'wait'],
-      ['Queue', '1', '#queue', 'wait'],
-      ['Night', '1', '#night', 'neutral'],
-      ['To clean up', '0', '#cleanup', 'neutral'],
-    ]
-    const links = within(nav).getAllByRole('link')
-    expect(links.map((l) => l.getAttribute('href'))).toEqual(expected.map((e) => e[2]))
-    for (const [label, count, href, role] of expected) {
-      const link = await within(nav).findByRole('link', { name: new RegExp(`^${count} ?${label}$`) })
-      expect(link.getAttribute('href')).toBe(href)
-      expect(link.getAttribute('target')).toBeNull()
-      expect(link.className).not.toContain('decoration-1')
-      await waitFor(() => expect(link.textContent).toBe(`${count}${label}`))
-      expect(link.querySelector('span')?.className).toContain(roleClass(role))
-      // The name is the visible text, so it contains it (WCAG 2.5.3, axe label-content-name-mismatch).
-      expect(link.getAttribute('aria-label')).toBeNull()
-    }
-  })
-
-  it('draws a tile without a border', async () => {
-    stubRoutes(() => json({ cleanup: [] }))
-    renderWithClient(<Summary />)
-    const nav = screen.getByRole('navigation', { name: 'Summary' })
-    const links = within(nav).getAllByRole('link')
-    expect(links.length).toBeGreaterThan(0)
-    for (const link of links) expect(link.className).not.toMatch(/\bborder\b/)
-  })
-
-  it('shows a dash instead of the number when a query fails', async () => {
-    stubRoutes(() => json({ detail: 'db closed' }, 500))
-    renderWithClient(<Summary />)
-    const nav = screen.getByRole('navigation', { name: 'Summary' })
-    const clean = within(nav).getByRole('link', { name: /To clean up$/ })
-    await waitFor(() => expect(within(nav).getByRole('link', { name: /^1 ?Questions$/ }).textContent).toBe('1Questions'))
-    await waitFor(() => expect(clean.querySelector('[aria-hidden=true]')?.textContent).toBe('–'))
-    expect(within(nav).getByRole('link', { name: /^unavailable ?To clean up$/ })).toBe(clean)
   })
 })
 

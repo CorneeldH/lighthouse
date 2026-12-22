@@ -281,6 +281,7 @@ func TestScriptOwnersTable(t *testing.T) {
 		"scripts/quality/prcov_issues.py":     "base",
 		"scripts/quality/ratchet.py":          "base",
 		"scripts/quality/repeated_strings.py": "base",
+		"scripts/ruff.toml":                   "base",
 		"scripts/shellcheck-repo.sh":          "shell-lint-check",
 		"scripts/lib/shellcheck-bin.sh":       "shell-lint-check",
 		"scripts/psscriptanalyzer-repo.ps1":   "powershell-lint-check",

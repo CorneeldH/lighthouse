@@ -13,6 +13,7 @@ import (
 	"github.com/CorneeldH/lighthouse/internal/dispatch"
 	"github.com/CorneeldH/lighthouse/internal/forge"
 	"github.com/CorneeldH/lighthouse/internal/hubsync"
+	"github.com/CorneeldH/lighthouse/internal/inbox"
 	"github.com/CorneeldH/lighthouse/internal/overview"
 	"github.com/CorneeldH/lighthouse/internal/priorities"
 	"github.com/CorneeldH/lighthouse/internal/runs"
@@ -40,6 +41,8 @@ type Deps struct {
 	Overview   func(context.Context) (overview.Overview, error) // the forge overview the questions and returned endpoints read
 	Leftovers  func(context.Context) ([]workplace.Leftover, error)
 	Priorities func(context.Context) ([]priorities.Repo, error) // the prioritisation lists, built apart from Overview
+	// Inbox serves the inbox stacks; nil leaves the endpoint out.
+	Inbox func(context.Context) (inbox.InboxBody, error)
 	// PriorityForges is the forge per repo slug the milestone-rank endpoint writes to; nil
 	// leaves that endpoint out.
 	PriorityForges map[string]forge.Forge
@@ -70,6 +73,8 @@ type Deps struct {
 	// HubLevel reads the level log counts of one repo slug, since derived by the closure; nil
 	// leaves the endpoint out.
 	HubLevel func(context.Context, string) (hubsync.HubLevelReport, error)
+	// Settings serves the settings endpoints; nil leaves them out.
+	Settings SettingsAPI
 }
 
 // New returns the handler: the JSON API under /api/ and site as SPA elsewhere, behind the Host check.
@@ -99,6 +104,7 @@ func New(site fs.FS, d Deps) http.Handler {
 	registerCleanup(api, d.Leftovers)
 	registerRuns(api, d.Runs, d.RunsMeta)
 	registerPriorities(api, d.Priorities, d.Runs)
+	registerInbox(api, d.Inbox)
 	if d.PriorityForges != nil && d.PatchPriorities != nil {
 		registerMilestoneRanks(api, d.PriorityForges, d.PatchPriorities)
 	}
@@ -113,6 +119,9 @@ func New(site fs.FS, d Deps) http.Handler {
 	}
 	if d.BrakeFaults != nil && d.MarkBrakeFault != nil {
 		registerBrake(api, d.BrakeFaults, d.MarkBrakeFault)
+	}
+	if d.Settings != nil {
+		registerSettings(api, d.Settings)
 	}
 	registerHub(api, d)
 
