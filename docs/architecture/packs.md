@@ -126,7 +126,8 @@ is green.
   lowers), `coverage` (diff coverage) and `nightly` (judges merged PRs). A `[coverage] exclude`
   entry is `{ path, issue }` and must point at an open issue, looked up live by `coverage` and
   `nightly` only. Baseline, pin files and nightly workflow for adopters:
-  [python-quality.md](../python-quality.md).
+  [python-quality.md](../python-quality.md). The ty-gate and the python-standard skill take the ty
+  version from an optional `.ty-version` in the repo root (fallback: the pack pin), outside the ratchet.
 - **Vulnerable dependencies.** Each language pack declares in `vuln-scan.toml` which lockfiles
   osv-scanner scans and which manifests trigger a scan, and names osv-scanner in `requires.toml`.
   The scan itself lives in `pack/core` and `internal/vulnscan` ([core](core.md)); see

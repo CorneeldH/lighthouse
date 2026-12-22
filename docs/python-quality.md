@@ -7,8 +7,9 @@ staan, maar groeit niet. De ratchet telt zeven ruff-regels, het aantal functies 
 PR.
 
 `lighthouse init` schrijft drie projectbestanden niet: `quality-baseline.toml`, `.ruff-version` en
-`.complexipy-version`. Dat zijn jouw bestanden, in de reporoot. Een repo zonder die bestanden gebruikt
-de ratchet niet: `ratchet.py` stopt met `… is missing` (de baseline) of met `… is unreadable` of
+`.complexipy-version`. Dat zijn jouw bestanden, in de reporoot. Een vierde, `.ty-version`, is
+optioneel en hoort niet bij de ratchet (zie [De pinbestanden](#de-pinbestanden)). Een repo zonder
+de eerste drie gebruikt de ratchet niet: `ratchet.py` stopt met `… is missing` (de baseline) of met `… is unreadable` of
 `… holds no version` (een pinbestand). Dit doc beschrijft hoe je ze schrijft en hoe je de
 nightly-workflow inricht.
 
@@ -100,6 +101,11 @@ niet verschuift op een PR die niets wijzigde. De versies staan elk in een eigen 
 
 Elk bestand bevat één kale versie `X.Y.Z` (bijvoorbeeld `0.8.4`), niets anders. Een bestand dat
 ontbreekt of iets anders bevat, laat `ratchet.py` stoppen.
+
+Daarnaast kan een repo `.ty-version` schrijven, met dezelfde vorm (`X.Y.Z`). Dat bestand is optioneel
+en staat los van de ratchet: de ty-gate en de KPI-rij van `lighthouse-python-standard` draaien die
+versie van ty. Zonder bestand geldt de pack-pin 0.0.72; een bestand met andere inhoud laat de
+ty-gate stoppen met `COULD NOT CHECK`.
 
 ## Een eerste baseline maken
 
