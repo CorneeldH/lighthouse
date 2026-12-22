@@ -17,13 +17,30 @@ var (
 	controllerSubtableRe = regexp.MustCompile(`(?m)^\[controller\.([a-z_]+)\]`)
 )
 
-// A production change that fails this test: a pack file names a [controller] key that the
-// repoconfig loader rejects (a skill tells the user to set a key that does not exist).
-func TestPackNamesOnlyKnownControllerKeys(t *testing.T) {
+// allowedControllerKeys is what the loader accepts: its own keys plus the two subtables.
+func allowedControllerKeys() map[string]bool {
 	allowed := map[string]bool{"triage": true, "locations": true}
 	for key := range repoconfig.ControllerKeys() {
 		allowed[key] = true
 	}
+	return allowed
+}
+
+// namedControllerKeys returns every [controller] key the text names.
+func namedControllerKeys(text string) []string {
+	var keys []string
+	for _, re := range []*regexp.Regexp{controllerKeyRe, controllerSubtableRe} {
+		for _, m := range re.FindAllStringSubmatch(text, -1) {
+			keys = append(keys, m[1])
+		}
+	}
+	return keys
+}
+
+// A production change that fails this test: a pack file names a [controller] key that the
+// repoconfig loader rejects (a skill tells the user to set a key that does not exist).
+func TestPackNamesOnlyKnownControllerKeys(t *testing.T) {
+	allowed := allowedControllerKeys()
 	err := filepath.WalkDir(packRoot, func(path string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() {
 			return err
@@ -36,11 +53,9 @@ func TestPackNamesOnlyKnownControllerKeys(t *testing.T) {
 		if err != nil {
 			return err
 		}
-		for _, re := range []*regexp.Regexp{controllerKeyRe, controllerSubtableRe} {
-			for _, m := range re.FindAllStringSubmatch(string(data), -1) {
-				if !allowed[m[1]] {
-					t.Errorf("%s names [controller] key %q, which repoconfig rejects", filepath.ToSlash(rel), m[1])
-				}
+		for _, key := range namedControllerKeys(string(data)) {
+			if !allowed[key] {
+				t.Errorf("%s names [controller] key %q, which repoconfig rejects", filepath.ToSlash(rel), key)
 			}
 		}
 		return nil
