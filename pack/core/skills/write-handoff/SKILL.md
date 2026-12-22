@@ -357,7 +357,7 @@ button (Workflow step 6) the reference line takes the place of the block and of 
   already in the anchor, write `Context: in the anchor.` It is not a report: what
   happened does not belong in this line, what the next session must know does.
 - **Trace of automatic choices.** Only in a controller run (if present): under `Context:` one
-  line per choice the run made itself (the automatic decider, not built yet), in the form
+  line per choice the run made itself (the automatic decider, not built yet: CorneeldH/lighthouse#168), in the form
   `Auto: <category> — <question in one sentence> → <chosen option>`. No choices = no lines.
 - **One goal per hand-off.** Two goals = two blocks = two sessions.
 - **No assumptions about the branch.** If the branch is behind `origin/<default branch>`, say
