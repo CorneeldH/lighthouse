@@ -1,8 +1,7 @@
 // Package inbox is the landing view of what waits on the human: the issues in the state
 // needs_action and needs_session, one list each, and a third group of open milestones without an
-// open issue. The split is issuestate.Of, nothing else; the
-// open questions and the returned issues come from the overview, the labels, blockers and
-// priority weights from the planning.
+// open issue. The split is issuestate.Of, nothing else; the open questions and the returned
+// issues come from the overview, the labels, blockers and priority weights from the planning.
 package inbox
 
 import (
@@ -66,7 +65,7 @@ type builder struct {
 	body      InboxBody
 }
 
-// Of builds the stacks. labels are the blocking label names per repo slug. An open question
+// Of builds the three groups. labels are the blocking label names per repo slug. An open question
 // counts only when the overview holds it; a returned issue counts through the needs key of the
 // overview, also when the planning does not know the label yet. An issue the planning does not
 // know is built from the overview alone, without blockers.

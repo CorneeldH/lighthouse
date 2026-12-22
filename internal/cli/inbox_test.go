@@ -3,8 +3,10 @@ package cli
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
+	"slices"
 	"strings"
 	"testing"
 
@@ -30,7 +32,8 @@ const (
 )
 
 // inboxFake is a forge with an open question on 7, a returned needs_action issue on 8 and a
-// blocked needs_session issue on 9; empty serves no issue at all. overviewErr fails the issue
+// blocked needs_session issue on 9, and milestone #5 (Open 0, Done 1) served by Planning; empty
+// serves no issue at all. overviewErr fails the issue
 // list, planningErr only the planning.
 type inboxFake struct {
 	forge.Forge
@@ -192,7 +195,18 @@ func TestWriteInboxMilestones(t *testing.T) {
 
 func TestInboxCommandJSONHasEmptyMilestones(t *testing.T) {
 	out, errOut, code := runInbox(inboxTestEnv(t, &inboxFake{}), "--json")
-	if code != 0 || !strings.Contains(out, `"empty_milestones"`) {
-		t.Errorf("inbox --json = %d, %q (stderr %q); want empty_milestones", code, out, errOut)
+	if code != 0 {
+		t.Fatalf("inbox --json = %d, %q (stderr %q)", code, out, errOut)
+	}
+	var body inbox.InboxBody
+	if err := json.Unmarshal([]byte(out), &body); err != nil {
+		t.Fatalf("decode %q: %v", out, err)
+	}
+	if len(body.EmptyMilestones) != 1 {
+		t.Fatalf("empty_milestones = %+v, want one", body.EmptyMilestones)
+	}
+	m := body.EmptyMilestones[0]
+	if m.Number != inboxMilestoneNr || m.Title != "Pad B" || !slices.Equal(m.DoD, []string{"HR chain runs"}) {
+		t.Errorf("milestone = %+v, want #5 Pad B with dod [HR chain runs]", m)
 	}
 }
