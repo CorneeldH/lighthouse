@@ -5,11 +5,13 @@ import (
 	"context"
 	"errors"
 	"io"
+	"strings"
 	"testing"
 
 	"github.com/spf13/cobra"
 
 	"github.com/CorneeldH/lighthouse/internal/forge"
+	"github.com/CorneeldH/lighthouse/internal/inbox"
 	"github.com/CorneeldH/lighthouse/internal/overview"
 	"github.com/CorneeldH/lighthouse/internal/protocol"
 	"github.com/CorneeldH/lighthouse/internal/repoconfig"
@@ -20,10 +22,11 @@ import (
 // or exits with another code than 0, 1 or 2.
 
 const (
-	inboxSlug       = "o/r"
-	inboxQuestionNr = 7
-	inboxReturnedNr = 8
-	inboxBlockedNr  = 9
+	inboxSlug        = "o/r"
+	inboxQuestionNr  = 7
+	inboxReturnedNr  = 8
+	inboxBlockedNr   = 9
+	inboxMilestoneNr = 5
 )
 
 // inboxFake is a forge with an open question on 7, a returned needs_action issue on 8 and a
@@ -67,7 +70,11 @@ func (f *inboxFake) Planning(context.Context) (forge.Planning, error) {
 		return forge.Planning{}, nil
 	}
 	l := repoconfig.DefaultLabels()
-	return forge.Planning{Issues: []forge.PlanIssue{
+	return forge.Planning{Milestones: []forge.MilestoneCount{{
+		Milestone: forge.Milestone{Number: inboxMilestoneNr, Title: "Pad B", URL: "https://h/m/5",
+			Description: "### Definition of Done\n- [ ] HR chain runs"},
+		Open: 0, Done: 1, Closed: []forge.ClosedIssue{{Number: 1}},
+	}}, Issues: []forge.PlanIssue{
 		{Number: inboxReturnedNr, Title: "Too big", URL: "https://h/8", Labels: []string{l.NeedsAction}},
 		{Number: inboxBlockedNr, Title: "Blocked work", URL: "https://h/9", Labels: []string{l.NeedsSession},
 			BlockedBy: []forge.Blocker{{Repo: inboxSlug, Issue: 3, State: "OPEN"}}},
@@ -109,8 +116,11 @@ func TestInboxCommandText(t *testing.T) {
 			"o/r#7 Pick one ? A of B?\n" +
 			"o/r#8 Too big returned: too big\n" +
 			"Needs session (1)\n" +
-			"o/r#9 Blocked work\n"},
-		{"empty", &inboxFake{empty: true}, "Needs action (0)\nno items\nNeeds session (0)\nno items\n"},
+			"o/r#9 Blocked work\n" +
+			"Milestones without open issues (1)\n" +
+			"o/r milestone #5 Pad B https://h/m/5\n" +
+			"  - HR chain runs\n"},
+		{"empty", &inboxFake{empty: true}, "Needs action (0)\nno items\nNeeds session (0)\nno items\nMilestones without open issues (0)\nno items\n"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -156,5 +166,33 @@ func TestInboxCommandUsageExit2(t *testing.T) {
 		if _, _, code := runInbox(inboxTestEnv(t, &inboxFake{}), args...); code != 2 {
 			t.Errorf("inbox %v = %d, want 2", args, code)
 		}
+	}
+}
+
+func TestWriteInboxMilestones(t *testing.T) {
+	filled := inbox.InboxBody{EmptyMilestones: []inbox.InboxMilestone{
+		{Repo: "o/r", Number: 7, Title: "Pad B", URL: "https://x/7", DoD: []string{"HR chain runs"}}}}
+	var out bytes.Buffer
+	if err := writeInbox(&out, filled); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"Milestones without open issues (1)\n", "o/r milestone #7 Pad B https://x/7\n", "  - HR chain runs\n"} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("output %q lacks %q", out.String(), want)
+		}
+	}
+	out.Reset()
+	if err := writeInbox(&out, inbox.InboxBody{}); err != nil {
+		t.Fatal(err)
+	}
+	if want := "Milestones without open issues (0)\nno items\n"; !strings.HasSuffix(out.String(), want) {
+		t.Errorf("empty output %q lacks suffix %q", out.String(), want)
+	}
+}
+
+func TestInboxCommandJSONHasEmptyMilestones(t *testing.T) {
+	out, errOut, code := runInbox(inboxTestEnv(t, &inboxFake{}), "--json")
+	if code != 0 || !strings.Contains(out, `"empty_milestones"`) {
+		t.Errorf("inbox --json = %d, %q (stderr %q); want empty_milestones", code, out, errOut)
 	}
 }

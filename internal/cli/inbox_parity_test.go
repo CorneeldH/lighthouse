@@ -66,7 +66,7 @@ func inboxEndpoint(t *testing.T, f *inboxFake) map[string]any {
 // requireFilledStacks fails unless both stacks hold an item: no vacuous both-empty pass.
 func requireFilledStacks(t *testing.T, api map[string]any) {
 	t.Helper()
-	for _, key := range []string{"needs_action", "needs_session"} {
+	for _, key := range []string{"needs_action", "needs_session", "empty_milestones"} {
 		if list, _ := api[key].([]any); len(list) == 0 {
 			t.Fatalf("endpoint %s = %v, want at least 1 item", key, api[key])
 		}
