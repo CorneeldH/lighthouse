@@ -264,7 +264,7 @@ func (ap applier) applyOther(ctx context.Context, a Action, res *Result) error {
 		ap.removeMarker(a)
 		return nil
 	}
-	return fmt.Errorf("unknown action kind %q", a.Kind)
+	return ap.applyDecision(ctx, a)
 }
 
 func (ap applier) applyReturn(ctx context.Context, a Action) error {

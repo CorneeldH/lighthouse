@@ -461,7 +461,7 @@ func freesSlot(a Action) bool {
 	switch a.Kind {
 	case KindClose:
 		return a.Outcome != runs.Parked
-	case KindReturn, KindHandsQuestion, KindFinishInvestigated:
+	case KindReturn, KindHandsQuestion, KindFinishInvestigated, KindDecisionQuestion:
 		return a.RunID != 0
 	case KindDone:
 		return true
@@ -549,11 +549,11 @@ func (c issueCtx) settleRow(in Input, row runs.Row, out []planned) ([]planned, b
 		out = append(out, planned{Action: a})
 		closes = false
 	}
-	if !isPush(row) && newRunCtx(in, repo, it, row, base).done() {
+	if !processless(row) && newRunCtx(in, repo, it, row, base).done() {
 		// The session is Done: apply stores the done event, once per run. Also on the tick
 		// that closes the run, the first that may see Done, and before the close, so the
 		// event never lies after the run's end; a close the brake withdraws keeps it. A
-		// push row runs no session.
+		// push or decision row runs no session.
 		nd := base
 		nd.Kind, nd.RunID = KindNoteDone, row.ID
 		out = append(out, planned{Action: nd})
@@ -561,9 +561,9 @@ func (c issueCtx) settleRow(in Input, row runs.Row, out []planned) ([]planned, b
 	if closes {
 		// The close carries its run's node and profile, and frees its slot unless it is the
 		// fix-pr close of rule 13, whose start inherits that slot (holdsSlot), or the close
-		// of a push row, which CountRun never counted.
+		// of a push or decision row, which CountRun never counted.
 		p := planned{Action: a, node: row.Node, software: row.Profile == ProfileSoftware}
-		p.frees = f == nil && !isPush(row) && freesSlot(a)
+		p.frees = f == nil && !processless(row) && freesSlot(a)
 		if f != nil {
 			p.fixReason, p.fixReasonArg = f.reason, f.arg
 			p.fixBlocked = len(activeBlockers(it)) > 0
@@ -591,18 +591,26 @@ func (c issueCtx) controllerRule(out []planned, fix *fixPRStart, fixRow runs.Row
 	if fix != nil && !c.active() {
 		return append(out, c.fixPRStartPlanned(fix, fixRow))
 	}
-	if slices.ContainsFunc(out, func(p planned) bool {
-		return p.Kind == KindReturn || p.Kind == KindHandsQuestion || p.Kind == KindFinishInvestigated
-	}) {
+	if slices.ContainsFunc(out, settlesTurn) {
 		// A close of this tick gives the issue back already (a closed PR, rule 11, an
-		// investigation's verdict): next would read the same turn again, and one PR must not
-		// give two Returneds in one tick.
+		// investigation's verdict) or asks a human (the decisions-change Question): next would
+		// read the same turn again, and one PR must not give two Returneds in one tick.
 		return out
 	}
 	if p, ok := c.next(); ok {
 		out = append(out, p)
 	}
 	return out
+}
+
+// settlesTurn reports whether p gives the issue back or asks a human: a Returned, a hands or
+// decisions-change Question, an investigation's verdict.
+func settlesTurn(p planned) bool {
+	switch p.Kind {
+	case KindReturn, KindHandsQuestion, KindFinishInvestigated, KindDecisionQuestion:
+		return true
+	}
+	return false
 }
 
 // fixPRStartPlanned is the fix-pr start that replaces fixRow, which closes in this tick.
@@ -615,9 +623,9 @@ func (c issueCtx) fixPRStartPlanned(fix *fixPRStart, fixRow runs.Row) planned {
 	a.Prompt = c.fixPRPrompt(a.Command, a.Cause, earlierFixPRRuns(c.repo.History, c.it.Issue, fix.pr.Number))
 	p := c.planned(a, c.now)
 	// The start replaces fixRow, which closes in this tick and still counts in the
-	// brake: on its node and its profile the start takes no new slot. A push row
-	// counts for no slot, so its fix-pr start takes a new one.
-	p.holdsSlot = p.Kind == KindStart && !isPush(fixRow) && p.node == fixRow.Node &&
+	// brake: on its node and its profile the start takes no new slot. A push or decision
+	// row counts for no slot, so its fix-pr start takes a new one.
+	p.holdsSlot = p.Kind == KindStart && !processless(fixRow) && p.node == fixRow.Node &&
 		p.software == (fixRow.Profile == ProfileSoftware)
 	return p
 }
@@ -873,6 +881,9 @@ func (c runCtx) outcome() (Action, bool, *fixPRStart) {
 	if isPush(c.row) {
 		return c.pushOutcome()
 	}
+	if isDecisionRow(c.row) {
+		return c.decisionOutcome()
+	}
 	rules := []func() (Action, bool, *fixPRStart){
 		noStart(c.parked), noStart(c.merged), noStart(c.closedIssue), c.mergeReady, noStart(c.green),
 		noStart(c.gone), noStart(c.unknownCommand), noStart(c.didNothing), noStart(c.prClosed), noStart(c.prDraft),
@@ -964,9 +975,10 @@ func noStart(rule func() (Action, bool)) func() (Action, bool, *fixPRStart) {
 // which claude ended its turn, or a turn claude took on the notification of such work (#270).
 // The silence and runtime rules still hold for such a run.
 func (c runCtx) done() bool {
-	if isPush(c.row) {
-		// A push row runs no session; pushOutcome reaches the rules that ask only after the
-		// pusher pushed, when the row is done.
+	if processless(c.row) {
+		// A push or decision row runs no session; pushOutcome reaches the rules that ask only
+		// after the pusher pushed, when the row is done, and a decision row is done from its
+		// claim on.
 		return true
 	}
 	return c.hasStand && c.stand == workplace.Done && !workAfterStop(c.state.Transcript, c.state.TranscriptUnmeasurable)
@@ -987,11 +999,11 @@ func workAfterStop(t *workplace.Transcript, unmeasurable bool) bool {
 
 // closed closes row with o. A run that ends as done, handoff or question is over, but its
 // claude lives on in the workplace, also with a forge stand done: closed ends it, or a resume
-// of its session fails at forge. A push row has no claude to end.
+// of its session fails at forge. A push or decision row has no claude to end.
 func (c runCtx) closed(o runs.Outcome) Action {
 	a := c.base
 	a.Kind, a.RunID, a.Outcome = KindClose, c.row.ID, o
-	a.End = !isPush(c.row) && (o == runs.Done || o == runs.Handoff || o == runs.Question)
+	a.End = !processless(c.row) && (o == runs.Done || o == runs.Handoff || o == runs.Question)
 	return a
 }
 
@@ -1119,12 +1131,15 @@ func (c runCtx) closedIssue() (Action, bool) {
 // head; the item is in Controller, the brake is not paused, and no blocker is active. The merge
 // ends the run as done; apply does the merge. A PR the workflow pusher pushed to (PushedSHA of
 // the PR, or of the push row that owns it) merges through the merge pusher instead
-// (mergeByPusher), whichever run owns it.
+// (mergeByPusher), whichever run owns it. A PR that widens [decisions] merges by neither route
+// until a human said yes to it on its head (decisionsWait).
 func (c runCtx) mergeReady() (Action, bool, *fixPRStart) {
 	pr, ok := c.ownOpenPR()
-	if !ok || !c.done() || pr.Draft || pr.Mergeable != "MERGEABLE" || pr.Checks != "SUCCESS" ||
-		pr.Roborev == forge.RoborevOpen || c.row.MergeSHA == pr.HeadSHA || c.it.Status != statusController || c.mergeHeld() {
+	if !ok || !c.mergeable(pr) {
 		return Action{}, false, nil
+	}
+	if pr.WidensDecisions && !c.decided(pr) {
+		return c.decisionsWait(pr)
 	}
 	// A push row that recorded its push routes there too when its push note never reached the
 	// issue: the comment is then missing, the row's PushedSHA is not.
@@ -1136,6 +1151,14 @@ func (c runCtx) mergeReady() (Action, bool, *fixPRStart) {
 		KindMerge, c.row.ID, c.row.SessionID, pr.Number, pr.HeadSHA, pr.URL, true
 	a.CleanStatus = c.labelStatus && pr.Closes
 	return a, true, nil
+}
+
+// mergeable reports whether the run may merge its own open pr now: the run is Done; the PR is no
+// draft, mergeable, green, without an open roborev review, and not refused before on this head;
+// the item is in Controller and no merge is held (mergeHeld).
+func (c runCtx) mergeable(pr forge.PR) bool {
+	return c.done() && !pr.Draft && pr.Mergeable == "MERGEABLE" && pr.Checks == "SUCCESS" &&
+		pr.Roborev != forge.RoborevOpen && c.row.MergeSHA != pr.HeadSHA && c.it.Status == statusController && !c.mergeHeld()
 }
 
 // mergeHeld reports whether the tick holds every merge of the run back: the brake is paused, a
