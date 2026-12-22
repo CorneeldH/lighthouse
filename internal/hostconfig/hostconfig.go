@@ -132,7 +132,12 @@ type Profile struct {
 	TargetKey string `toml:"target_key"`
 	MCPConfig string `toml:"mcp_config"`
 	Node      string `toml:"node"` // name of a [dispatch.nodes] entry; "" is self
+	// PermissionMode is "" (the default, also written "auto") or PermissionBypass.
+	PermissionMode string `toml:"permission_mode"`
 }
+
+// PermissionBypass is the permission_mode that lets a run skip permission prompts.
+const PermissionBypass = "bypassPermissions"
 
 // NodeID returns the node_id of the node of profile, "" for self or an unknown profile.
 func (d Dispatch) NodeID(profile string) string {
@@ -429,16 +434,35 @@ func checkNode(name string, n rawNode, ids map[string]string) (Node, error) {
 	return Node{NodeID: *n.NodeID, Slots: *n.Slots, ServeURL: *n.ServeURL, ServeTokenFile: *n.ServeTokenFile}, nil
 }
 
+// normalizePermissionMode maps "auto" to "" and accepts "" and PermissionBypass as they are.
+func normalizePermissionMode(profile, mode string) (string, error) {
+	switch mode {
+	case "auto":
+		return "", nil
+	case "", PermissionBypass:
+		return mode, nil
+	}
+	return "", fmt.Errorf("dispatch.profiles.%s.permission_mode: %q is neither \"auto\" nor %q", profile, mode, PermissionBypass)
+}
+
 // loadProfiles keeps the profiles and checks that each node a profile names exists.
 func loadProfiles(d *Dispatch, r rawDispatch) error {
-	d.Profiles = r.Profiles
-	for _, name := range sortedKeys(d.Profiles) {
-		node := d.Profiles[name].Node
-		if node == "" {
+	if r.Profiles != nil {
+		d.Profiles = make(map[string]Profile, len(r.Profiles))
+	}
+	for _, name := range sortedKeys(r.Profiles) {
+		p := r.Profiles[name]
+		mode, err := normalizePermissionMode(name, p.PermissionMode)
+		if err != nil {
+			return err
+		}
+		p.PermissionMode = mode
+		d.Profiles[name] = p
+		if p.Node == "" {
 			continue
 		}
-		if _, ok := d.Nodes[node]; !ok {
-			return fmt.Errorf("dispatch.profiles.%s.node: %q is not a node in dispatch.nodes", name, node)
+		if _, ok := d.Nodes[p.Node]; !ok {
+			return fmt.Errorf("dispatch.profiles.%s.node: %q is not a node in dispatch.nodes", name, p.Node)
 		}
 	}
 	return nil

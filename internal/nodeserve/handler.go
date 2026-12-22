@@ -28,6 +28,9 @@ type Deps struct {
 	TokenFile string                   // [node] token_file: the bearer token, read per request
 	Forge     hostconfig.DispatchForge // the node's own forge
 	Profiles  map[string]bool          // the names of [dispatch.profiles] on the node
+	// PermissionModes is the normalized permission_mode per profile name ("" is auto): a launch
+	// asking bypassPermissions needs its profile here to have it too.
+	PermissionModes map[string]string
 	// TranscriptURL is the node's [dispatch] transcript_url, reported in info; "" is none.
 	TranscriptURL string
 	Home          string              // where ~/.claude/projects lives; "": os.UserHomeDir
