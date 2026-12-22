@@ -1,5 +1,6 @@
 // Package inbox is the landing view of what waits on the human: the issues in the state
-// needs_action and needs_session, one list each. The split is issuestate.Of, nothing else; the
+// needs_action and needs_session, one list each, and a third group of open milestones without an
+// open issue. The split is issuestate.Of, nothing else; the
 // open questions and the returned issues come from the overview, the labels, blockers and
 // priority weights from the planning.
 package inbox
@@ -34,10 +35,21 @@ type InboxItem struct {
 	PrioWeight int                  `json:"prio_weight"`
 }
 
-// InboxBody holds the two stacks; neither is ever nil.
+// InboxMilestone is an open milestone with no open issue and at least one done. DoD holds the
+// points under its Definition of Done heading; never nil.
+type InboxMilestone struct {
+	Repo   string   `json:"repo"`
+	Number int      `json:"number"`
+	Title  string   `json:"title"`
+	URL    string   `json:"url"`
+	DoD    []string `json:"dod"`
+}
+
+// InboxBody holds the three groups; none is ever nil.
 type InboxBody struct {
-	NeedsAction  []InboxItem `json:"needs_action"`
-	NeedsSession []InboxItem `json:"needs_session"`
+	NeedsAction     []InboxItem      `json:"needs_action"`
+	NeedsSession    []InboxItem      `json:"needs_session"`
+	EmptyMilestones []InboxMilestone `json:"empty_milestones"`
 }
 
 // ref is the key of an issue across the overview and the planning.
@@ -63,7 +75,7 @@ func Of(repos []priorities.Repo, ov overview.Overview, labels map[string]repocon
 		labels:    labels,
 		questions: make(map[ref]overview.Question, len(ov.Questions)),
 		returned:  make(map[ref]overview.Returned, len(ov.Returned)),
-		body:      InboxBody{NeedsAction: []InboxItem{}, NeedsSession: []InboxItem{}},
+		body:      InboxBody{NeedsAction: []InboxItem{}, NeedsSession: []InboxItem{}, EmptyMilestones: []InboxMilestone{}},
 	}
 	for _, q := range ov.Questions {
 		b.questions[ref{q.Repo, q.Number}] = q
@@ -73,6 +85,7 @@ func Of(repos []priorities.Repo, ov overview.Overview, labels map[string]repocon
 	}
 	seen := b.planned(repos)
 	b.orphans(ov, seen)
+	b.milestones(repos)
 	slices.SortStableFunc(b.body.NeedsAction, compareItems)
 	slices.SortStableFunc(b.body.NeedsSession, compareSession)
 	return b.body
