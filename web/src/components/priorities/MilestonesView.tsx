@@ -20,6 +20,22 @@ import type { ViewProps } from './types'
 // Below this width a block shows no number; the hover title stays.
 export const MIN_LABEL_WIDTH = 28
 const BAR_GAP = 2
+// Narrowest a done block gets when the open blocks claim MIN_LABEL_WIDTH (the `min-w-[3px]` below).
+const MIN_DONE_WIDTH = 3
+// The width class of an open block that claims MIN_LABEL_WIDTH: `w-7` is 28 px.
+const OPEN_LABEL_CLASS = 'w-7 shrink-0'
+
+// Which blocks of the bar carry their number: all, when equal blocks are wide enough; else only
+// the open ones, at MIN_LABEL_WIDTH each with the done blocks narrower; else none.
+type BarLabels = 'all' | 'open' | 'none'
+
+function barLabels(barWidth: number, total: number, open: number): BarLabels {
+  if (total === 0) return 'none'
+  const room = barWidth - BAR_GAP * (total - 1)
+  if (room / total >= MIN_LABEL_WIDTH) return 'all'
+  if (open > 0 && room - open * MIN_LABEL_WIDTH >= (total - open) * MIN_DONE_WIDTH) return 'open'
+  return 'none'
+}
 
 // One fixed width for every outside-blocker column, so all bars start at the same x. The column
 // holds at most MAX_OUTSIDE blocks; the rest collapse into one "+N" block.
@@ -95,11 +111,11 @@ function Row({ row, colors, moves }: { row: MilestoneRow; colors: Map<string, st
   const [barRef, barWidth] = useWidth<HTMLDivElement>()
   // Outside blockers have their own column (row.outside); the bar holds the milestone's own blocks.
   const own = row.blocks
-  const blockWidth = own.length === 0 ? 0 : (barWidth - BAR_GAP * (own.length - 1)) / own.length
-  const showLabel = blockWidth >= MIN_LABEL_WIDTH
-  // The bar shows each number once a block is wide enough; only below that does the row
-  // name its open issues in a line of its own.
-  const todo = showLabel ? [] : own.filter((b) => b.state !== 'done')
+  const open = own.filter((b) => b.state !== 'done')
+  const labels = barLabels(barWidth, own.length, open.length)
+  // The bar shows the number of every open issue unless even the open blocks are too narrow;
+  // only then does the row name its open issues in a line of its own.
+  const todo = labels === 'none' ? open : []
   return (
     <div
       data-testid={`ms-${row.repo}#m${row.number}`}
@@ -173,18 +189,21 @@ function Row({ row, colors, moves }: { row: MilestoneRow; colors: Map<string, st
                 no issues yet
               </span>
             ) : (
-              own.map((b) => (
-                <Block
-                  key={`${b.repo}#${b.nr}`}
-                  state={b.state}
-                  blocked={b.blocked}
-                  color={color}
-                  title={`${b.nr} ${b.title}`}
-                  href={issueHref(b.repo, b.nr, b.url)}
-                  label={showLabel ? b.nr : undefined}
-                  className="h-full min-w-[3px] flex-1"
-                />
-              ))
+              own.map((b) => {
+                const wide = labels === 'all' || (labels === 'open' && b.state !== 'done')
+                return (
+                  <Block
+                    key={`${b.repo}#${b.nr}`}
+                    state={b.state}
+                    blocked={b.blocked}
+                    color={color}
+                    title={`${b.nr} ${b.title}`}
+                    href={issueHref(b.repo, b.nr, b.url)}
+                    label={wide ? b.nr : undefined}
+                    className={`h-full ${labels === 'open' && wide ? OPEN_LABEL_CLASS : 'min-w-[3px] flex-1'}`}
+                  />
+                )
+              })
             )}
           </div>
         </div>
