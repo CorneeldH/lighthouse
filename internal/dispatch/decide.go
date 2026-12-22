@@ -2969,6 +2969,9 @@ func permitAnswer(body string) bool {
 // branchName is the shape of a handoff branch: the branch reaches git as an argument.
 var branchName = regexp.MustCompile(`^[A-Za-z0-9._/-]+$`)
 
+// ValidBranch is validBranch for the cli layer, which measures the PRs of such branches.
+func ValidBranch(branch string) bool { return validBranch(branch) }
+
 // validBranch reports whether branch is safe to pass to git: a plain ref name that does not
 // start with - (an option) and holds no .. (a range).
 func validBranch(branch string) bool {

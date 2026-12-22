@@ -2436,7 +2436,9 @@ func TestTickTransientForgeErrorSkipsRepoWithExit0(t *testing.T) {
 }
 
 // decisionsGit answers the git calls that read [decisions] from origin/<default> (fetch, rev-parse of
-// the ref, cat-file of lighthouse.toml): a repo whose origin/main has no lighthouse.toml.
+// the ref, cat-file of lighthouse.toml): a repo whose origin/main has no lighthouse.toml. It also
+// answers the measurement of each open PR (fetch of its branch, merge-base, diff) as a PR that does
+// not touch lighthouse.toml.
 func decisionsGit(name, joined string) (string, int, bool) {
 	switch {
 	case name != "git":
@@ -2447,6 +2449,12 @@ func decisionsGit(name, joined string) (string, int, bool) {
 		return "abc\n", 0, true
 	case strings.HasSuffix(joined, "cat-file -e origin/main:lighthouse.toml"):
 		return "", 1, true
+	case strings.Contains(joined, " fetch -q --no-tags origin -- "):
+		return "", 0, true
+	case strings.Contains(joined, " merge-base origin/main "):
+		return "abc1234\n", 0, true
+	case strings.Contains(joined, " diff --name-only abc1234 "):
+		return "", 0, true // the measurement of a PR: lighthouse.toml untouched
 	}
 	return "", 0, false
 }

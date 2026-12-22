@@ -38,6 +38,10 @@ type PR struct {
 	// PushedSHA is the SHA of the newest pusher comment on the issue whose branch is HeadRef:
 	// the workflow pusher pushed it, so the merge of this PR goes to the pusher (dispatch sets it).
 	PushedSHA string `json:"pushed_sha,omitempty"`
+	// WidensDecisions is whether the PR makes [decisions] of lighthouse.toml wider than its merge
+	// base with the default branch: some point gets a less careful decider. The tick measures it
+	// (cli) for an open PR of this repository; a measurement that fails counts as wider.
+	WidensDecisions bool `json:"widens_decisions,omitempty"`
 	// MergedAt is the zero time for a PR that is not merged.
 	MergedAt time.Time `json:"merged_at"`
 	// ClosedAt is the zero time for an open PR; a merged PR has one too.

@@ -783,6 +783,7 @@ func gatherRepo(ctx context.Context, env tickEnv, db *sql.DB, cfg hostconfig.Dis
 		return nil, "", &pre, err
 	}
 	env.withDecisions(ctx, cfg, repo, &ri, errOut)
+	env.withWidening(ctx, cfg, repo, &ri)
 	_, _ = fmt.Fprintf(errOut, "lighthouse: gathered %s: %d items (%s)\n", repo.Slug, len(ri.Snapshot.Items), reason)
 	return &ri, fp, &pre, nil
 }
