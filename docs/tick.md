@@ -309,10 +309,13 @@ slash-commando's.
   Vraag) en bij elke Teruggegeven van de token-login, ook een die voor een geweigerde start is
   gepost. Vindt tick geen run of geen sessie voor de handoff, dan geeft hij het issue meteen terug.
 - **Het antwoord op een pusher-Vraag is toestemming, in gewone taal.** Voor precies de `sha` uit de laatste
-  Vraag van de pusher. Per antwoord loopt de stroom zo: (1) exact `push` start de pusher meteen, zonder
-  classifier. (2) Elk ander antwoord gaat eerst langs git (zie *Afloop van een push-rij*): bevat origin
-  de SHA, dan gaat de keten verder, ongeacht de tekst. (3) Staat de SHA niet op origin, dan leest een
-  classifier het antwoord: `permit`, `pushed` of `other`. Bij `permit` start tick de pusher opnieuw met
+  Vraag van de pusher. Per antwoord loopt de stroom zo: (1) exact `push`, of het beslisantwoord `yes`
+  (ook `ja`), start de pusher meteen, zonder classifier. (2) Elk ander antwoord gaat eerst langs git (zie
+  *Afloop van een push-rij*): bevat origin de SHA, dan gaat de keten verder, ongeacht de tekst. (3) Staat
+  de SHA niet op origin, dan leest tick eerst het beslisantwoord aan zijn woorden: `no <reden>` (ook
+  `nee <reden>`) wordt zonder classifier een 🤖 Besluit `no` en een 🤖 Herstel; een kale `no` zonder reden
+  geeft geen Herstel (de run heeft dan niets om te herstellen) maar één 🤖-reactie, en de Vraag blijft
+  open. (4) Elk ander antwoord leest een classifier: `permit`, `pushed` of `other`. Bij `permit` start tick de pusher opnieuw met
   `--permit <sha>`, ook voor een Vraag zonder `after:`; hij draait de vloer opnieuw, en alleen als de SHA
   niet verschoof gaat hij zonder review door, zoals bij een geslaagde push. Bij `pushed`, `other`, een
   falende classifier of een time-out post tick één 🤖-reactie die zegt wat wel werkt en start niets: de

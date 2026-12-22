@@ -448,7 +448,7 @@ func TestDecidePushAnswerAfterReturned(t *testing.T) {
 
 // A pushanswer row the classifier permitted carries {"answer":"permit"}: its failed start is
 // tried again as a push of the Vraag's SHA. Without that note, or with another one, a row of an
-// answer other than `push` never becomes a push.
+// answer other than `push` or `yes` (permitsPush) never becomes a push.
 func TestPushTargetOfAcceptsPermitNote(t *testing.T) {
 	tests := []struct {
 		name, verdict string
@@ -460,7 +460,7 @@ func TestPushTargetOfAcceptsPermitNote(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			in := pushQuestion(t, "ja, push maar")
+			in := pushQuestion(t, "prima, push maar")
 			item7(&in).Comments[2].Rocket = true
 			addRows(&in, runs.Row{ID: 9, Issue: 7, TriggerKey: "pushanswer:71", Command: "push-workflows",
 				Outcome: runs.StartFailed, Verdict: tt.verdict})
@@ -482,7 +482,7 @@ func TestPushTargetOfAcceptsPermitNote(t *testing.T) {
 // The note counts only on a row of the same trigger key: a permit on another answer's row
 // permits nothing here.
 func TestPushTargetOfPermitNoteOfAnotherKey(t *testing.T) {
-	in := pushQuestion(t, "ja, push maar")
+	in := pushQuestion(t, "prima, push maar")
 	item7(&in).Comments[2].Rocket = true
 	addRows(&in,
 		runs.Row{ID: 8, Issue: 7, TriggerKey: "pushanswer:69", Command: "push-workflows", Outcome: runs.Handoff,

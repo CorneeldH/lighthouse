@@ -3501,12 +3501,12 @@ func TestApplyPushRecoverPermit(t *testing.T) {
 			var read []AnswerInput
 			h.env.ClassifyAnswer = classifierFake(VerdictPermit, nil, &read)
 			a := pushRecoverAction()
-			a.After, a.AnswerText, a.Step = after, "ja, push maar", "actionlint"
+			a.After, a.AnswerText, a.Step = after, "prima, push maar", "actionlint"
 			res, err := Apply(context.Background(), h.env, []Action{a})
 			if err != nil {
 				t.Fatalf("Apply: %v", err)
 			}
-			want := []AnswerInput{{Step: "actionlint", SHA: a.PermitSHA, Branch: "issue-7-x", Answer: "ja, push maar"}}
+			want := []AnswerInput{{Step: "actionlint", SHA: a.PermitSHA, Branch: "issue-7-x", Answer: "prima, push maar"}}
 			if !reflect.DeepEqual(read, want) {
 				t.Errorf("classifier read %+v, want %+v", read, want)
 			}
@@ -3545,7 +3545,7 @@ func TestApplyPushRecoverPermitStartFails(t *testing.T) {
 	if len(rows) != 1 || rows[0].Open || rows[0].Outcome != runs.StartFailed || rows[0].Verdict != `{"answer":"permit"}` {
 		t.Fatalf("rows = %+v, want one start_failed row noted permit", rows)
 	}
-	in := pushQuestion(t, "ja, push maar")
+	in := pushQuestion(t, "prima, push maar")
 	item7(&in).Comments[2].Rocket = true
 	addRows(&in, rows...)
 	got := Decide(in)

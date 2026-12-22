@@ -1998,10 +1998,10 @@ func (c issueCtx) pushTargetOf(key string) (pushTarget, bool) {
 		t.trigger, t.worktree, t.branch = triggerPushed, h.Fields["worktree"], h.Fields["branch"]
 		return t, true
 	}
-	// Only the answer `push`, or a row of this key the classifier noted as a permit, permits a
-	// SHA: a pushanswer row of any other answer is a recovery (KindPushRecover), whose row must
-	// never turn into a push.
-	if !permitAnswer(com.Body) && !c.permitNoted(key) {
+	// Only the answer `push` or `yes` (permitsPush), or a row of this key the classifier noted as
+	// a permit, permits a SHA: a pushanswer row of any other answer is a recovery
+	// (KindPushRecover), whose row must never turn into a push.
+	if !permitsPush(com.Body) && !c.permitNoted(key) {
 		return pushTarget{}, false
 	}
 	// The answer has no protocol header, so it is not in c.hs: the walk goes over the thread and
@@ -2946,7 +2946,7 @@ func (c issueCtx) mergeRowPush(pr forge.PR, approved bool, attempt int, at time.
 	return p
 }
 
-// pushAnswer is the KindPush for the answer `push` to a pusher 🤖 Vraag: a Vraag without a
+// pushAnswer is the KindPush for the answer `push` or `yes` (permitsPush) to a pusher 🤖 Vraag: a Vraag without a
 // session whose fields name the SHA, the worktree and the branch of the red push. Any other
 // answer resumes nothing, as there is no session: it is always a KindPushRecover (apply checks
 // whether the branch already stands on the SHA and answers in plain language). A SHA that is none, or a branch git must not see, gives no action.
@@ -2974,7 +2974,7 @@ func (c issueCtx) pushAnswerNow(q *parsed, ans Comment) (planned, bool) {
 	a.Decider = c.deciderOf(decision.PointWorkflowPush)
 	a.EventRef, a.EventAt = strconv.FormatInt(q.Comment.ID, 10), parseTime(ans.CreatedAt)
 	record := askedOf(row, sha, q, ans)
-	if permitAnswer(ans.Body) {
+	if permitsPush(ans.Body) {
 		a.Kind, a.Decision = KindPush, withAnswer(*record, decision.AnswerYes)
 		return c.ordered(a, parseTime(ans.CreatedAt)), true
 	}

@@ -141,3 +141,27 @@ func humanReasonOf(answer string) string {
 	}
 	return strings.TrimSpace(answer)
 }
+
+// permitsPush reports whether body permits the push of a pusher Question by its words alone: `push`
+// (permitAnswer) or the decision answer `yes`. Neither needs the classifier.
+func permitsPush(body string) bool {
+	answer, _, ok := decision.ParseAnswer(body)
+	return permitAnswer(body) || ok && answer == decision.AnswerYes
+}
+
+// answerVerdict is the verdict of a decision answer to a pusher Question, read by its words before
+// any classifier: `yes` permits, `no <reason>` is a no, and a bare `no` is readable but no verdict
+// (other): a Herstel needs the reason the run is to repair. known is false for any other answer,
+// which the classifier reads.
+func answerVerdict(body string) (v AnswerVerdict, readable, known bool) {
+	answer, reason, ok := decision.ParseAnswer(body)
+	switch {
+	case !ok:
+		return "", false, false
+	case answer == decision.AnswerYes:
+		return VerdictPermit, true, true
+	case reason == "":
+		return VerdictOther, true, true
+	}
+	return VerdictNo, true, true
+}

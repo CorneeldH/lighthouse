@@ -1111,16 +1111,20 @@ func (ap applier) originContains(ctx context.Context, a Action) (originState, er
 	return onOrigin, nil
 }
 
-// classifyFlow reads the answer to a pusher question that origin does not satisfy in plain
-// language; gitErr is the git failure of originContains, nil when origin simply lacks the SHA.
-// A permit starts the pusher (permitFlow), a no becomes a Herstel (refuseFlow). Any other
-// verdict, a failing or missing classifier included, posts one reply that says what works
+// classifyFlow reads the answer to a pusher question that origin does not satisfy: a decision
+// answer (`yes`, `no <reason>`, a bare `no`) by its words (answerVerdict), any other in plain
+// language by the classifier; gitErr is the git failure of originContains, nil when origin simply
+// lacks the SHA. A permit starts the pusher (permitFlow), a no becomes a Herstel (refuseFlow). Any
+// other verdict, a failing or missing classifier included, posts one reply that says what works
 // (replyFlow).
 func (ap applier) classifyFlow(ctx context.Context, a Action, run runs.Run, gitErr error, res *Result) error {
 	if gitErr != nil {
 		ap.logf("%s#%d: %s: git could not tell whether origin has %s: %v", a.Repo, a.Issue, a.TriggerKey, a.PermitSHA, gitErr)
 	}
-	verdict, readable := ap.classify(ctx, a)
+	verdict, readable, known := answerVerdict(a.AnswerText)
+	if !known {
+		verdict, readable = ap.classify(ctx, a)
+	}
 	switch verdict {
 	case VerdictPermit:
 		return ap.permitFlow(ctx, a, run, res)
