@@ -21,14 +21,17 @@ type overviewEnv struct {
 	Getenv   func(string) string // the tokens and the defaults of --repo and --forge-url
 	// Sources replaces the read of host.toml and the flags when set; a test serves a fake forge.
 	Sources func(repo, forgeURL string, errOut io.Writer) ([]overview.RepoSource, error)
+	// TokenFallback is the last-resort token of a repo whose variable is empty (`gh auth token`
+	// for GitHub); nil is none.
+	TokenFallback func(ctx context.Context, kind, host string) string
 }
 
 func defaultOverviewEnv() overviewEnv {
-	return overviewEnv{HostToml: hostconfig.Path(), Getenv: os.Getenv}
+	return overviewEnv{HostToml: hostconfig.Path(), Getenv: os.Getenv, TokenFallback: forgeTokenFallback}
 }
 
 // notConfiguredText is the message of forge.ErrNotConfigured on the command line.
-const notConfiguredText = "forge not configured: set [dispatch] repos in host.toml or pass --repo owner/name, and check GH_TOKEN/GITHUB_TOKEN"
+const notConfiguredText = "forge not configured: set [dispatch] repos in host.toml or pass --repo owner/name, and check GH_TOKEN/GITHUB_TOKEN or run gh auth login"
 
 // overviewSources are the sources serve would show, read from the host.toml and the flags; a
 // repo that is skipped gets one line on stderr.
@@ -36,7 +39,7 @@ func overviewSources(cmd *cobra.Command, env overviewEnv, repo, forgeURL string)
 	if env.Sources != nil {
 		return env.Sources(repo, forgeURL, cmd.ErrOrStderr())
 	}
-	sources, _, err := forgeRepos(env.HostToml, repo, forgeURL, env.Getenv, cmd.ErrOrStderr())
+	sources, _, err := forgeReposFallback(env.HostToml, repo, forgeURL, env.Getenv, env.TokenFallback, cmd.ErrOrStderr())
 	return sources, err
 }
 
