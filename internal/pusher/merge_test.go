@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -820,5 +821,25 @@ func TestMergeQuestionFitsComment(t *testing.T) {
 	}
 	if !strings.Contains(body, "+ a line of a long workflow\n") {
 		t.Error("the cut diff lost every line")
+	}
+}
+
+// Without a decision that reads the workflow diff (no --decider, rule, an approved row) the merge
+// fetch is the one of before the decision points: only the PR's branch. A human or agent decider
+// also fetches the default branch for the merge-base. Red when fetchArgs fetches the default
+// branch unconditionally, or never.
+func TestMergeFetchesDefaultOnlyForDiff(t *testing.T) {
+	defaultRef := "+refs/heads/main:refs/remotes/origin/main"
+	for _, tc := range []struct {
+		decider  decision.DeciderKind
+		approved bool
+		want     bool
+	}{{"", false, false}, {decision.KindRule, false, false}, {decision.KindHuman, true, false},
+		{decision.KindHuman, false, true}, {decision.KindAgent, false, true}} {
+		m := &merging{push: push{req: Request{URL: "https://x/r.git", Branch: "b", Default: "main", Decider: tc.decider}},
+			pr: 12, head: strings.Repeat("a", 40), approved: tc.approved}
+		if got := slices.Contains(m.fetchArgs(), defaultRef); got != tc.want {
+			t.Errorf("decider %q approved %v: default branch fetched %v, want %v", tc.decider, tc.approved, got, tc.want)
+		}
 	}
 }

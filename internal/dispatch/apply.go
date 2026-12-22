@@ -121,8 +121,8 @@ type PusherSpec struct {
 	Merge   bool
 	PR      int
 	HeadSHA string
-	// Decider is the effective decider of the decision point ("" without [decisions]); Approved is
-	// a human yes already given to the merge.
+	// Decider is the effective decider of the decision point ("" when [decisions] does not name it:
+	// the pusher's behaviour of before); Approved is a human yes already given to the merge.
 	Decider  string
 	Approved bool
 }

@@ -80,8 +80,8 @@ type RepoInput struct {
 	// a status label (Pre.Closed).
 	LabelStatus bool         `json:"label_status,omitempty"`
 	Closed      []ClosedItem `json:"closed,omitempty"`
-	// Deciders is the effective decider per decision point, read by the tick from
-	// origin/<default>; nil is the behaviour without [decisions].
+	// Deciders is the effective decider of each point [decisions] names, read by the tick from
+	// origin/<default>; a point without an entry is the behaviour of before the decision points.
 	Deciders map[string]decision.DeciderKind `json:"deciders,omitempty"`
 	// DecisionsErr is why [decisions] could not be read this tick: no decision point of the repo
 	// acts then (the pusher is not started, the run stays open).
@@ -197,7 +197,7 @@ type Action struct {
 	Blockers   []string     `json:"blockers,omitempty"`   // park: "<repo>#<n> (<status>)" per active blocker
 	Worktree   string       `json:"worktree,omitempty"`   // push: the worktree of the run that asked for the push; hands_question: the run's worktree, candidate for a missing path
 	PermitSHA  string       `json:"permit_sha,omitempty"` // push: the SHA a user's answer allowed
-	Decider    string       `json:"decider,omitempty"`    // push: the effective decider of the point, "" without [decisions]
+	Decider    string       `json:"decider,omitempty"`    // push: the effective decider of the point, "" when [decisions] does not name it
 	Approved   bool         `json:"approved,omitempty"`   // merge push: a human already said yes
 	// Decision is a human decision apply posts as a 🤖 Decision before the kind's own work (and
 	// records on the claimed row); a failed post executes nothing. A push on the answer `push`.
@@ -3141,7 +3141,8 @@ func (c issueCtx) ordered(a Action, at time.Time) planned {
 	return planned{Action: a, band: PriorityBand(c.it.Priority), weight: c.it.PrioWeight, at: at}
 }
 
-// deciderOf is the effective decider of point as the pusher flag spells it; "" without [decisions].
+// deciderOf is the effective decider of point as the pusher flag spells it; "" when [decisions]
+// does not name the point, so the pusher behaves as before the decision points.
 func (c issueCtx) deciderOf(point string) string {
 	return string(c.repo.Deciders[point])
 }

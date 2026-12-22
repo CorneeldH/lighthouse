@@ -798,9 +798,11 @@ groen is.
   Een `workflow-push` die iets anders zegt dan `review = "enforce"` in `host.toml` is één regel in het tick-log.
   Kan tick `origin/<default branch>` helemaal niet lezen, dan houdt het de push- en merge-pusherroutes van die repo
   deze tick vast: er start niets en er komt niets bij, de volgende tick probeert het opnieuw.
-- **Zonder `[decisions]`** (en zonder `--decider` op `lighthouse push-workflows`) gedraagt de pusher zich als voorheen,
-  met drie bedoelde wijzigingen: een mensantwoord krijgt een 🤖 Besluit, *niet doen* wordt een Herstel of
-  fix-pr-run, en de verruimingswacht hieronder.
+- **Zonder `[decisions]`** geeft tick de pusher geen `--decider`: alleen een punt dat de tabel noemt (ook met een
+  fout, dan als `human`) krijgt er een. Zonder `--decider` op `lighthouse push-workflows` gedraagt de pusher zich als
+  voorheen: geen 🤖 Besluit vóór een push, een merge zonder beslisveld in de 🤖 Klaar, en een push-Vraag zonder de
+  regel van het beslispunt. Er blijven drie bedoelde wijzigingen: een mensantwoord krijgt een 🤖 Besluit, *niet doen*
+  wordt een Herstel of fix-pr-run, en de verruimingswacht hieronder.
 - **Wat een beslisser doet.** `rule` zegt altijd `yes` (bij `workflow-push` zonder reviewers of intent-toets te
   draaien). `agent` zegt `yes` als de intent-toets (alleen `workflow-push`) of elke reviewer unaniem `approve` geeft.
   `human` vraagt altijd, met het oordeel van de reviewers als advies. Alleen `yes` kan een machine zelf geven: een

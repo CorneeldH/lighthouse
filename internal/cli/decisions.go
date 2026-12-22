@@ -60,13 +60,17 @@ func originDecisions(ctx context.Context, run workplace.Runner, repoDir, default
 	return at.settings, at.err
 }
 
-// effectiveDeciders is the decider of every point of s under host. A fault in the setting of a
-// point falls back to human and is one report line; so is a workflow-push setting that
-// contradicts host.toml.
+// effectiveDeciders is the decider of every point that [decisions] sets in s under host. A point
+// the table does not name has no entry: the pusher then gets no --decider and behaves as before
+// the decision points (spec §5.9). A fault in the setting of a point falls back to human and is
+// one report line; so is a workflow-push setting that contradicts host.toml.
 func effectiveDeciders(s decision.Settings, host *hostconfig.WorkflowPush, report io.Writer,
 	slug string) map[string]decision.DeciderKind {
 	out := map[string]decision.DeciderKind{}
 	for _, p := range decision.Points() {
+		if !named(s, p.Name) {
+			continue
+		}
 		kind, err := decision.Effective(p.Name, s, host)
 		if err != nil {
 			_, _ = fmt.Fprintf(report, "lighthouse: decisions %s: %s\n", slug, oneLine(err))
@@ -77,6 +81,13 @@ func effectiveDeciders(s decision.Settings, host *hostconfig.WorkflowPush, repor
 		_, _ = fmt.Fprintf(report, "lighthouse: decisions %s: %s\n", slug, msg)
 	}
 	return out
+}
+
+// named reports whether s sets point, validly or with a fault.
+func named(s decision.Settings, point string) bool {
+	_, set := s.Deciders[point]
+	_, bad := s.Errs[point]
+	return set || bad
 }
 
 // withDecisions fills the decisions of in from origin/<default>: the effective deciders, or

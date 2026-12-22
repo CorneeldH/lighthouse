@@ -47,7 +47,8 @@ type pushOptions struct {
 	merge bool
 	pr    int
 	sha   string
-	// decider is who decides the decision point ("" is the behaviour without [decisions]);
+	// decider is who decides the decision point ("" when [decisions] does not name it: the
+	// behaviour of before the decision points);
 	// approved is a human yes already given to the merge.
 	decider  string
 	approved bool

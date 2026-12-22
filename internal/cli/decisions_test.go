@@ -15,6 +15,7 @@ import (
 	"github.com/CorneeldH/lighthouse/internal/dispatch"
 	"github.com/CorneeldH/lighthouse/internal/hostconfig"
 	"github.com/CorneeldH/lighthouse/internal/repoconfig"
+	"github.com/CorneeldH/lighthouse/internal/testpath"
 	"github.com/CorneeldH/lighthouse/internal/workplace"
 )
 
@@ -140,5 +141,69 @@ func TestReadDecisionsCatFileExecErrorIsAnError(t *testing.T) {
 	}
 	if at := readDecisionSettings(context.Background(), run, "/r", "origin/main"); at.err == nil {
 		t.Errorf("got %+v, want an error for a cat-file that did not run", at)
+	}
+}
+
+// Without [decisions] the tick must behave as before the decision points (spec §5.9): no point
+// gets a decider, so the pusher derives its own. Red when effectiveDeciders fills an unset point
+// through decision.Effective (workflow-merge would become rule, workflow-push agent under enforce).
+func TestEffectiveDecidersEmptyWithoutDecisions(t *testing.T) {
+	host := &hostconfig.WorkflowPush{Review: hostconfig.ReviewEnforce, Reviewers: []hostconfig.Reviewer{{}}}
+	var report strings.Builder
+	if got := effectiveDeciders(decision.Settings{}, host, &report, "o/r"); len(got) != 0 {
+		t.Errorf("deciders = %v, want none without [decisions]", got)
+	}
+	if report.Len() != 0 {
+		t.Errorf("report = %q, want nothing", report.String())
+	}
+}
+
+// A point that [decisions] sets keeps its decider, and a faulty point falls back to human; a point
+// left out stays out. Red when effectiveDeciders drops an explicit or faulty point, or fills the
+// unset workflow-merge.
+func TestEffectiveDecidersOnlyNamedPoints(t *testing.T) {
+	s, err := decision.ParseSettings([]byte("[decisions.workflow-push]\ndecider = \"bogus\"\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var report strings.Builder
+	got := effectiveDeciders(s, nil, &report, "o/r")
+	want := map[string]decision.DeciderKind{decision.PointWorkflowPush: decision.KindHuman}
+	if len(got) != 1 || got[decision.PointWorkflowPush] != want[decision.PointWorkflowPush] {
+		t.Errorf("deciders = %v, want %v", got, want)
+	}
+	if !strings.Contains(report.String(), "o/r") {
+		t.Errorf("report = %q, want the fault named", report.String())
+	}
+}
+
+// A repo without [decisions] starts the pusher with no --decider, as before the decision points,
+// so the merge Done and the push stay byte for byte today's (spec §5.9). Red when
+// effectiveDeciders fills an unset point (workflow-merge would be passed as --decider rule).
+func TestNoDecisionsStartsPusherWithoutDecider(t *testing.T) {
+	clone, _ := decisionsRepo(t, "", "")
+	var in dispatch.RepoInput
+	var report strings.Builder
+	host := hostconfig.Dispatch{WorkflowPush: &hostconfig.WorkflowPush{Review: hostconfig.ReviewEnforce,
+		Reviewers: []hostconfig.Reviewer{{}}}}
+	repo := repoconfig.Repo{Slug: "o/r", Dir: clone, DefaultBranch: "main"}
+	tickEnv{}.withDecisions(context.Background(), host, repo, &in, &report)
+	if in.DecisionsErr != "" {
+		t.Fatalf("DecisionsErr = %q, want none", in.DecisionsErr)
+	}
+	home := t.TempDir()
+	vars := map[string]string{"HOME": home}
+	for _, point := range []string{decision.PointWorkflowPush, decision.PointWorkflowMerge} {
+		var args []string
+		te := tickEnv{Getenv: func(k string) string { return vars[k] }, HostToml: testpath.Abs("h", "host.toml"),
+			DBPath: testpath.Abs("d", "l.db"), Spawn: func(_ context.Context, a, _ []string) error { args = a; return nil }}
+		spec := dispatch.PusherSpec{Repo: "o/r", Issue: 7, RunID: 3, Merge: true, PR: 12,
+			HeadSHA: strings.Repeat("c", 40), Decider: string(in.Deciders[point])}
+		if err := te.startPusher(testpath.Abs("s"))(context.Background(), spec); err != nil {
+			t.Fatalf("startPusher: %v", err)
+		}
+		if slices.Contains(args, "--decider") {
+			t.Errorf("%s: args %q carry --decider, want none without [decisions]", point, args)
+		}
 	}
 }

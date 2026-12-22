@@ -184,8 +184,9 @@ func lastPushed(ctx context.Context, db *sql.DB, repo string, issue int, branch 
 	return best.PushedSHA, nil
 }
 
-// checkUnderLock fetches the branch and the default branch from the forge into the clone, under
-// the clone lock and the work deadline of Merge, and checks there that origin is still on head,
+// checkUnderLock fetches the branch (and, when the decision needs it, the default branch: fetchArgs)
+// from the forge into the clone, under the clone lock and the work deadline of Merge, and checks
+// there that origin is still on head,
 // that pushed is an ancestor of head, and that pushed..head touches no path under
 // .github/workflows/: added, changed, deleted or renamed, any of it counts. When the decision needs
 // it (wantsDiff), it returns the workflow diff of the PR, under the same lock.
@@ -259,8 +260,7 @@ func (m *merging) workflowDiffRange(ctx context.Context) (string, *Red) {
 }
 
 // fetchHead makes the bare clone when missing and fetches the PR's branch from the forge URL, with
-// the forge token, into this run's ref, which must be head, and in the same fetch the default
-// branch, so the merge-base never comes from a stale or missing ref.
+// the forge token, into this run's ref, which must be head (fetchArgs).
 func (m *merging) fetchHead(ctx context.Context) *Red {
 	clone := m.req.CloneDir
 	if m.req.URL == "" || strings.HasPrefix(m.req.URL, "-") {
@@ -271,9 +271,7 @@ func (m *merging) fetchHead(ctx context.Context) *Red {
 			return &Red{StepClone, err.Error()}
 		}
 	}
-	if _, err := runGit(ctx, clone, tokenEnv(m.req.ForgeToken), "-c", "transfer.fsckObjects=true",
-		"fetch", "-q", "--no-tags", "--", m.req.URL, "+refs/heads/"+m.req.Branch+":"+runRef(m.req),
-		"+refs/heads/"+m.req.Default+":refs/remotes/origin/"+m.req.Default); err != nil {
+	if _, err := runGit(ctx, clone, tokenEnv(m.req.ForgeToken), m.fetchArgs()...); err != nil {
 		return &Red{StepClone, "fetch from the forge: " + err.Error()}
 	}
 	out, err := runGit(ctx, clone, nil, "rev-parse", "--verify", "-q", runRef(m.req))
@@ -284,6 +282,19 @@ func (m *merging) fetchHead(ctx context.Context) *Red {
 		return &Red{StepRoute, fmt.Sprintf("%s on the forge moved from %s to %s", m.req.Branch, m.head, got)}
 	}
 	return nil
+}
+
+// fetchArgs are the git arguments of fetchHead: the PR's branch into this run's ref and, when the
+// decision reads the workflow diff (wantsDiff), the default branch in the same fetch, so its
+// merge-base never comes from a stale or missing ref. Without that the fetch is the one of before
+// the decision points.
+func (m *merging) fetchArgs() []string {
+	args := []string{"-c", "transfer.fsckObjects=true", "fetch", "-q", "--no-tags", "--", m.req.URL,
+		"+refs/heads/" + m.req.Branch + ":" + runRef(m.req)}
+	if m.wantsDiff() {
+		args = append(args, "+refs/heads/"+m.req.Default+":refs/remotes/origin/"+m.req.Default)
+	}
+	return args
 }
 
 // merge asks the forge, through a client of its own with the workflow token, to squash-merge the
