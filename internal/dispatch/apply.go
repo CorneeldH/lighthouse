@@ -944,7 +944,8 @@ func ScrubbedEnv(getenv func(string) string, tokenEnv string) []string {
 // and its key merge:<pr>:<head> or decision:workflow-merge:pr:<n>@<head> tells it.
 // A push by hand (trigger pushed) claims its row as answer, with the 🚀 on the Vraag. A push with
 // a human Decision posts it first and records it on the claimed row; a post that fails claims and
-// starts nothing, so the next tick plans the answer again.
+// starts nothing, so the next tick plans the answer again. A retry records the decision of the row
+// it retries (RowDecision) without posting it again.
 func (ap applier) push(ctx context.Context, a Action, res *Result) error {
 	env := ap.env
 	if err := ap.postDecision(ctx, a, a.Decision); err != nil {
@@ -957,7 +958,7 @@ func (ap applier) push(ctx context.Context, a Action, res *Result) error {
 	}
 	run, err := runs.Take(ctx, env.DB, runs.Claim{
 		Repo: a.Repo, Issue: a.Issue, Mode: "start", Trigger: trigger, TriggerKey: a.TriggerKey,
-		Command: cmdPush, Branch: a.Branch, Now: env.Now(), Decision: rowJSON(a.Decision),
+		Command: cmdPush, Branch: a.Branch, Now: env.Now(), Decision: cmp.Or(rowJSON(a.Decision), a.RowDecision),
 	})
 	if errors.Is(err, runs.ErrClaimed) || errors.Is(err, runs.ErrTriggerSpent) {
 		ap.logf("%s#%d: %s not claimed: %v", a.Repo, a.Issue, a.TriggerKey, err)

@@ -202,6 +202,9 @@ type Action struct {
 	// Decision is a human decision apply posts as a 🤖 Decision before the kind's own work (and
 	// records on the claimed row); a failed post executes nothing. A push on the answer `push`.
 	Decision *decision.Decision `json:"decision,omitempty"`
+	// RowDecision is of a push retry (attempt 2): the runs.decision of the row it retries, which
+	// the claimed row records as is. Nothing is posted for it: the first attempt did that.
+	RowDecision string `json:"row_decision,omitempty"`
 	// Asked is of a push_recover: the record of the answered Question without its answer (point,
 	// object, advice, by and request), which classifyFlow completes with yes or no as the verdict
 	// says. AskingRunID is the row that asked it, which a human no is noted on.
@@ -2059,7 +2062,7 @@ func (c issueCtx) pushAgainNow(row runs.Row) (planned, bool) {
 		a := c.base
 		a.Kind, a.Trigger, a.TriggerKey, a.Attempt = KindPush, t.trigger, row.TriggerKey, 2
 		a.Command, a.Worktree, a.Branch, a.CommentID, a.PermitSHA = cmdPush, t.worktree, t.branch, t.comment, t.permit
-		a.Decider = c.deciderOf(decision.PointWorkflowPush)
+		a.Decider, a.RowDecision = c.deciderOf(decision.PointWorkflowPush), row.Decision
 		return c.ordered(a, t.at), true
 	case c.pushReturned(row):
 		return planned{}, false
@@ -2075,7 +2078,9 @@ func (c issueCtx) pushAgainNow(row runs.Row) (planned, bool) {
 func (c issueCtx) mergeAgain(row runs.Row, pr forge.PR, approved bool) (planned, bool) {
 	switch {
 	case c.repo.WorkflowPush && validBranch(row.Branch):
-		return c.mergeRowPush(pr, approved, 2, row.StartedAt), true
+		p := c.mergeRowPush(pr, approved, 2, row.StartedAt)
+		p.RowDecision = row.Decision
+		return p, true
 	case c.pushReturned(row):
 		return planned{}, false
 	case !c.repo.WorkflowPush && approved:
