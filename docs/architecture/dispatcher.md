@@ -116,16 +116,18 @@ Decision comment plus that row: the comment is posted before the action, and a f
 
 - **The setting.** `[decisions.<point>] decider` in `lighthouse.toml`, read each tick from `origin/<default branch>`
   (never a worktree). A fault in one point makes that point `human`; an unreadable `origin/<default branch>` holds the
-  push and merge-pusher routes of the repo for that tick (`RepoInput.DecisionsErr`). No flag (`--decider ""`) and no
-  `[decisions]` keep today's behaviour, apart from the Decision on a human answer, `no` as Herstel or fix-pr run, and the
+  push and merge-pusher routes of the repo for that tick (`RepoInput.DecisionsErr`). A point `[decisions]` does not name
+  gets no `--decider` (`effectiveDeciders`), and no flag keeps today's behaviour, apart from the Decision on a human answer, `no` as Herstel or fix-pr run, and the
   watch below. The manual `lighthouse run` does not read `[decisions]`.
 - **Row keys.** `push:<id>`, `pushanswer:<id>`, `pushed:<id>` and `merge:<pr>:<head>` stay. A human yes on a merge
   Question runs under `decision:workflow-merge:pr:<n>@<head>` (`Approved`, no new Question); a yes on a
   decisions-change Question opens a processless row under `decision:decisions-change:pr:<n>@<head>` that the merge
   rules then read (`decided`).
-- **The widening watch.** The tick measures per open PR of its own repo whether it widens `[decisions]`
-  (`forge.PR.WidensDecisions`, `widens`): a point whose decider has a higher `decision.Rank` on the head than on the
-  merge-base. Measurement fails closed: a git or parse error while `lighthouse.toml` is touched counts as widening.
+- **The widening watch.** The tick measures per merge candidate of its own repo (`dispatch.MergeCandidate`) whether it
+  widens `[decisions]` (`forge.PR.WidensDecisions`, `widens`): a point whose decider has a higher `decision.Rank` on the
+  head than on the merge-base. A git failure before the tick knows whether `lighthouse.toml` is touched is unknown
+  (`forge.PR.WideningUnknown`): no route merges the PR that tick, nothing is asked or refused (`wideningGate`,
+  `mergeNow`). Once `lighthouse.toml` is touched the measurement fails closed: a read or parse error counts as widening.
   `mergeReady` and the merge-pusher gate hold such a PR with a decisions-change Question until a human yes, on every merge
   route; a scheduled job refuses it with `PR #<n> widens [decisions]`.
 - **Binding of an answer.** A human answer counts only against the row that asked: the newest asking row of this issue
@@ -177,7 +179,10 @@ Decision comment plus that row: the comment is posted before the action, and a f
   `internal/dispatch/decide_decisions_change_test.go:TestMergeReadyWaitsOnWidening`,
   `internal/dispatch/decide_decisions_change_test.go:TestMergeByPusherWaitsOnWidening`,
   `internal/dispatch/decide_scheduled_finish_test.go:TestScheduledWideningFails` and
-  `internal/cli/decisions_widen_test.go:TestWidensGitFailureCounts` (fails closed).
+  `internal/cli/decisions_widen_test.go:TestWidensUnreadableHeadCounts` (fails closed once touched); an unknown
+  measurement only holds the merge for the tick, `internal/cli/decisions_widen_test.go:TestWidensGitFailureBeforeTouchIsUnknown`,
+  `internal/dispatch/decide_decisions_change_test.go:TestMergeReadyHoldsOnUnknownWidening` and
+  `internal/dispatch/decide_scheduled_finish_test.go:TestScheduledWideningUnknownWaits`.
 - A decisions-change Question frees its slot and never resumes a session,
   `internal/dispatch/decide_decisions_change_test.go:TestDecisionsQuestionFreesSlot` and
   `internal/dispatch/decide_decisions_answer_test.go:TestDecisionsQuestionAnswerNeverResumes`.

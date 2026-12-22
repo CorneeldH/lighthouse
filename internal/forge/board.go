@@ -40,8 +40,12 @@ type PR struct {
 	PushedSHA string `json:"pushed_sha,omitempty"`
 	// WidensDecisions is whether the PR makes [decisions] of lighthouse.toml wider than its merge
 	// base with the default branch: some point gets a less careful decider. The tick measures it
-	// (cli) for an open PR of this repository; a measurement that fails counts as wider.
+	// (cli) for an open merge candidate of this repository; a measurement that fails once the PR
+	// touches lighthouse.toml counts as wider.
 	WidensDecisions bool `json:"widens_decisions,omitempty"`
+	// WideningUnknown is a measurement that could not tell whether the PR touches lighthouse.toml
+	// (a git call failed): no route merges the PR this tick, and nothing is asked or refused.
+	WideningUnknown bool `json:"widening_unknown,omitempty"`
 	// MergedAt is the zero time for a PR that is not merged.
 	MergedAt time.Time `json:"merged_at"`
 	// ClosedAt is the zero time for an open PR; a merged PR has one too.

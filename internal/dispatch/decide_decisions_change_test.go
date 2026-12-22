@@ -235,3 +235,25 @@ func TestDecisionRowCloseEndsNoClaude(t *testing.T) {
 		t.Error("the close of a decision row ends a claude, want none")
 	}
 }
+
+// A green PR whose widening the tick could not measure holds its merge this tick: no merge, no
+// decisions-change Question, no handoff to the merge pusher; the run stays open. Once a human said
+// yes on its head, the unknown measurement no longer matters. Red when wideningGate lets an
+// unknown PR merge, asks about it, or holds a PR a human already decided.
+func TestMergeReadyHoldsOnUnknownWidening(t *testing.T) {
+	for name, pushed := range map[string]bool{"tick": false, "pusher": true} {
+		in := loadInput(t, "settle-green-pr-done")
+		if pushed {
+			pushedPR(&in)
+		}
+		pr12(&in).WideningUnknown = true
+		if s := summary(Decide(in)); len(s) != 0 {
+			t.Errorf("%s: summary = %q, want nothing while the widening is unknown", name, s)
+		}
+	}
+	in := decisionRowInput(t, "abc123", 5*time.Minute)
+	pr12(&in).WidensDecisions, pr12(&in).WideningUnknown = false, true
+	if got := Decide(in); len(got) != 1 || got[0].Kind != KindMerge {
+		t.Errorf("decided head: got %+v, want one merge", got)
+	}
+}

@@ -21,3 +21,16 @@ func TestScheduledWideningFails(t *testing.T) {
 		t.Errorf("got %+v, want %+v", got, want)
 	}
 }
+
+// A scheduled job's green PR whose widening the tick could not measure (a failed fetch) neither
+// merges nor fails: the run stays open and the next tick measures again. Red when prPhase merges
+// on an unknown measurement (mergeNow ignores WideningUnknown) or refuses the PR for it.
+func TestScheduledWideningUnknownWaits(t *testing.T) {
+	pr := ownPR("OPEN", "MERGEABLE", "SUCCESS")
+	pr.Number, pr.WideningUnknown = 57, true
+	in := finishInput(40*time.Minute, 90*time.Minute)
+	inPRPhase(&in, scheduledNow.Add(-10*time.Minute), pr)
+	if got := Decide(in); len(got) != 0 {
+		t.Errorf("got %+v, want no action while the widening is unknown", got)
+	}
+}

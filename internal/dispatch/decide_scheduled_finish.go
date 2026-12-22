@@ -137,7 +137,7 @@ func (c scheduledCtx) prPhase() (Action, bool) {
 		}
 	}
 	switch {
-	case open && mergeCandidate(pr) && pr.Roborev != forge.RoborevOpen && (c.in.Brake == nil || !c.in.Brake.Paused):
+	case open && c.mergeNow(pr):
 		a := c.base
 		a.Kind, a.PR, a.HeadSHA, a.PRURL = KindScheduledMerge, pr.Number, pr.HeadSHA, pr.URL
 		return a, true
@@ -155,6 +155,14 @@ func (c scheduledCtx) prPhase() (Action, bool) {
 		return a, true
 	}
 	return c.closed(runs.Failed, fmt.Sprintf("no PR merged within pr_timeout %s", ScheduledPRTimeout)), true
+}
+
+// mergeNow reports whether the scheduled run merges its open own pr this tick: a merge candidate
+// without an open roborev review, a brake that is not paused, and a widening of [decisions] the
+// tick could measure (an unknown one waits a tick; refused fails a widening PR).
+func (c scheduledCtx) mergeNow(pr forge.PR) bool {
+	return MergeCandidate(pr) && pr.Roborev != forge.RoborevOpen && (c.in.Brake == nil || !c.in.Brake.Paused) &&
+		!pr.WideningUnknown
 }
 
 // refused closes the run failed on its open own pr when that PR must not merge: someone pushed to

@@ -81,7 +81,8 @@ func widenRepo(t *testing.T, baseToml, headToml, after string) (string, forge.PR
 func measureWidens(t *testing.T, baseToml, headToml, after string) bool {
 	t.Helper()
 	clone, pr := widenRepo(t, baseToml, headToml, after)
-	return widens(context.Background(), workplace.ExecRunner(), clone, "main", pr, reviewed)
+	w, _ := widens(context.Background(), workplace.ExecRunner(), clone, "main", pr, reviewed)
+	return w == widensYes
 }
 
 // Red when widens stops comparing the deciders of head and merge base (always false), or compares
@@ -124,67 +125,96 @@ func TestWidensTouchedComparesMergeBase(t *testing.T) {
 	}
 }
 
-// Red when widens maps an unreadable head lighthouse.toml, or a fault in one of its points, to
-// false (the defaults) instead of true.
+// A fault once the PR touches lighthouse.toml fails closed, with why. Red when widens maps an
+// unreadable head lighthouse.toml, or a fault in one of its points, to not wider (the defaults) or
+// to unknown, or drops why.
 func TestWidensUnreadableHeadCounts(t *testing.T) {
-	if !measureWidens(t, tomlMergeRule, "[decisions\n", "") {
-		t.Error("invalid TOML on head: false, want true")
-	}
-	if !measureWidens(t, tomlMergeRule, tomlMergeRule+"\n[decisions.x]\ndecider = \"rule\"\n", "") {
-		t.Error("[decisions.x] on head: false, want true")
+	for name, head := range map[string]string{
+		"invalid TOML":  "[decisions\n",
+		"[decisions.x]": tomlMergeRule + "\n[decisions.x]\ndecider = \"rule\"\n",
+	} {
+		clone, pr := widenRepo(t, tomlMergeRule, head, "")
+		if w, why := widens(context.Background(), workplace.ExecRunner(), clone, "main", pr, reviewed); w != widensYes || why == "" {
+			t.Errorf("%s on head: %v %q, want widensYes with why", name, w, why)
+		}
 	}
 }
 
-// Red when widens reads a failed git call (fetch, merge-base, diff) as "untouched" instead of true.
-func TestWidensGitFailureCounts(t *testing.T) {
+// A git failure before the tick knows whether the PR touches lighthouse.toml is unknown, not
+// wider: one network blip must not turn every mergeable PR into a decisions-change Question or
+// fail a scheduled run. Red when widens maps a failed fetch, merge-base or diff to widensYes or
+// widensNot, or drops why.
+func TestWidensGitFailureBeforeTouchIsUnknown(t *testing.T) {
 	pr := forge.PR{Number: 57, State: "OPEN", HeadRef: "feat", HeadSHA: "abc1234"}
 	for _, step := range []string{"fetch", "merge-base", "diff"} {
 		run := func(_ context.Context, _ time.Duration, _ string, args ...string) (string, int, error) {
-			if slices.Contains(args, step) {
+			switch {
+			case slices.Contains(args, step), slices.Contains(args, "cat-file"):
 				return "", 128, nil
-			}
-			if slices.Contains(args, "merge-base") {
+			case slices.Contains(args, "merge-base"):
 				return "def5678\n", 0, nil
 			}
 			return "", 0, nil
 		}
-		if !widens(context.Background(), run, "/r", "main", pr, nil) {
-			t.Errorf("%s fails: false, want true", step)
+		if w, why := widens(context.Background(), run, "/r", "main", pr, nil); w != widensUnknown || why == "" {
+			t.Errorf("%s fails: %v %q, want widensUnknown with why", step, w, why)
 		}
 	}
 }
 
-// Red when withWidening measures a PR the tick never merges (another repository, a branch git
-// must not see, a closed PR), or stops setting the flag on the PRs it measures (items and
-// scheduled runs).
+// A head commit the clone already has is not fetched again. Red when widens fetches the head
+// branch although cat-file finds the head commit.
+func TestWidensSkipsFetchWhenHeadIsHere(t *testing.T) {
+	clone, pr := widenRepo(t, tomlHuman, tomlPushAgent, "")
+	decGit(t, clone, "fetch", "-q", "origin", "feat")
+	var fetched bool
+	real := workplace.ExecRunner()
+	run := func(ctx context.Context, d time.Duration, name string, args ...string) (string, int, error) {
+		fetched = fetched || slices.Contains(args, "fetch")
+		return real(ctx, d, name, args...)
+	}
+	if w, _ := widens(context.Background(), run, clone, "main", pr, reviewed); w != widensYes || fetched {
+		t.Errorf("widens = %v, fetched %v; want widensYes without a fetch", w, fetched)
+	}
+}
+
+// Red when withWidening measures a PR the tick does not merge this tick (another repository, a
+// branch git must not see, a closed PR, a draft, a PR with checks pending), or stops setting the
+// unknown flag and its report line on the PRs it measures (items and scheduled runs).
 func TestWidensSkipsForeignPRs(t *testing.T) {
 	var calls []string
 	run := func(_ context.Context, _ time.Duration, _ string, args ...string) (string, int, error) {
 		calls = append(calls, strings.Join(args, " "))
 		return "", 0, errors.New("no git here")
 	}
+	ready := func(n int, ref string) forge.PR {
+		return forge.PR{Number: n, State: "OPEN", HeadRef: ref, HeadSHA: "abc1234", Mergeable: "MERGEABLE", Checks: "SUCCESS"}
+	}
+	fork, bad, closed, draft, pending := ready(1, "fork"), ready(2, "-x"), ready(3, "old"), ready(6, "draft"), ready(7, "ci")
+	fork.CrossRepo, closed.State, draft.Draft, pending.Checks = true, "CLOSED", true, "PENDING"
 	in := dispatch.RepoInput{Snapshot: dispatch.Snapshot{
-		Items: []dispatch.Item{{Issue: 1, PRs: []forge.PR{
-			{Number: 1, State: "OPEN", HeadRef: "fork", HeadSHA: "abc1234", CrossRepo: true},
-			{Number: 2, State: "OPEN", HeadRef: "-x", HeadSHA: "abc1234"},
-			{Number: 3, State: "CLOSED", HeadRef: "old", HeadSHA: "abc1234"},
-		}}},
+		Items: []dispatch.Item{{Issue: 1, PRs: []forge.PR{fork, bad, closed, draft, pending}}},
 	}}
 	repo := repoconfig.Repo{Slug: "o/r", Dir: "/r", DefaultBranch: "main"}
-	tickEnv{Run: run}.withWidening(context.Background(), hostconfig.Dispatch{}, repo, &in)
+	var report strings.Builder
+	tickEnv{Run: run}.withWidening(context.Background(), hostconfig.Dispatch{}, repo, &in, &report)
 	if len(calls) != 0 {
-		t.Errorf("git calls %q, want none for foreign PRs", calls)
+		t.Errorf("git calls %q, want none for PRs the tick does not merge", calls)
 	}
 	for _, pr := range in.Snapshot.Items[0].PRs {
-		if pr.WidensDecisions {
-			t.Errorf("PR #%d marked widening without a measurement", pr.Number)
+		if pr.WidensDecisions || pr.WideningUnknown {
+			t.Errorf("PR #%d marked without a measurement", pr.Number)
 		}
 	}
-	in.Snapshot.Items[0].PRs = append(in.Snapshot.Items[0].PRs, forge.PR{Number: 4, State: "OPEN", HeadRef: "feat", HeadSHA: "abc1234"})
-	in.Snapshot.ScheduledPRs = map[string][]forge.PR{"job": {{Number: 5, State: "OPEN", HeadRef: "job", HeadSHA: "abc1234"}}}
-	tickEnv{Run: run}.withWidening(context.Background(), hostconfig.Dispatch{}, repo, &in)
-	if !in.Snapshot.Items[0].PRs[3].WidensDecisions || !in.Snapshot.ScheduledPRs["job"][0].WidensDecisions {
-		t.Errorf("own PRs with a failing git: %+v, %+v, want both widening", in.Snapshot.Items[0].PRs[3], in.Snapshot.ScheduledPRs["job"][0])
+	in.Snapshot.Items[0].PRs = append(in.Snapshot.Items[0].PRs, ready(4, "feat"))
+	in.Snapshot.ScheduledPRs = map[string][]forge.PR{"job": {ready(5, "job")}}
+	tickEnv{Run: run}.withWidening(context.Background(), hostconfig.Dispatch{}, repo, &in, &report)
+	own, job := in.Snapshot.Items[0].PRs[5], in.Snapshot.ScheduledPRs["job"][0]
+	if !own.WideningUnknown || own.WidensDecisions || !job.WideningUnknown || job.WidensDecisions {
+		t.Errorf("own PRs with a failing git: %+v, %+v, want both unknown, not widening", own, job)
+	}
+	if !strings.Contains(report.String(), "PR #4") || !strings.Contains(report.String(), "no merge this tick") {
+		t.Errorf("report = %q, want a line for PR #4", report.String())
 	}
 }
 

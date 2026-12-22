@@ -46,6 +46,30 @@ func (c runCtx) decided(pr forge.PR) bool {
 	})
 }
 
+// mergeGate is what the widening of [decisions] does to the merge of a PR this tick.
+type mergeGate int
+
+const (
+	// gateOpen lets the merge go on: the PR does not widen, or a human said yes on its head.
+	gateOpen mergeGate = iota
+	// gateHold holds the merge this tick without a Question: the tick could not measure it.
+	gateHold
+	// gateAsk holds the merge on the decisions-change Question.
+	gateAsk
+)
+
+// wideningGate is the gate of pr for a run: open once a human said yes to it on its head, else
+// hold while its widening is unknown and ask while it widens [decisions].
+func (c runCtx) wideningGate(pr forge.PR) mergeGate {
+	switch {
+	case !pr.WidensDecisions && !pr.WideningUnknown || c.decided(pr):
+		return gateOpen
+	case pr.WideningUnknown:
+		return gateHold
+	}
+	return gateAsk
+}
+
 // decisionsWait holds the merge of pr, which widens [decisions], until a human decides: the run
 // closes on the decisions-change Question about pr on its head, which carries no session (an
 // answer never resumes one). The row's record keeps the session of the run, for the fix-pr run

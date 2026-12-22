@@ -830,10 +830,14 @@ groen is.
   antwoord, beslisser, wie, link naar de Vraag) en één veld `runs.decision` op de rij. De uitvoerder leest de rij,
   nooit de comment. Het Besluit wordt vóór de actie geplaatst; mislukt de post, dan gebeurt er niets: de pusher
   geeft terug met `decision post failed` en tick geeft het issue terug aan een mens.
-- **De verruimingswacht (`decisions-change`).** Tick meet per open PR van de repo zelf of hij `[decisions]`
-  verruimt: een punt waarvan de beslisser in de head minder streng is dan in de merge-base (`human` is het strengst,
-  dan `agent`, dan `rule`). Raakt de PR `lighthouse.toml` niet, dan is hij niet verruimend. De meting faalt dicht: elke
-  git- of parsefout terwijl `lighthouse.toml` geraakt is, telt als verruimend. Een verruimende PR die merge-klaar is
+- **De verruimingswacht (`decisions-change`).** Tick meet per merge-klare PR van de repo zelf (open, geen draft,
+  mergeable, groen) of hij `[decisions]` verruimt: een punt waarvan de beslisser in de head minder streng is dan in de
+  merge-base (`human` is het strengst, dan `agent`, dan `rule`). Heeft de clone de head-commit al, dan haalt tick hem
+  niet opnieuw op. Raakt de PR `lighthouse.toml` niet, dan is hij niet verruimend. Mislukt een git-stap voordat tick
+  weet of `lighthouse.toml` geraakt is (fetch, merge-base, diff), dan is de meting onbekend: geen enkele route merget de
+  PR deze tick, er komt geen Vraag en geen *Failed*, de run blijft open en de volgende tick meet opnieuw (één regel in
+  het tick-log). Is `lighthouse.toml` wel geraakt, dan faalt de meting dicht: elke lees- of parsefout telt als
+  verruimend (ook één regel in het tick-log). Een verruimende PR die merge-klaar is
   wordt, op elke merge-route (tick, pusher en een decision-rij), niet gemerged maar vastgehouden met een 🤖 Vraag
   (`point: decisions-change`) tot een mens `yes` antwoordt. De geplande jobs mergen zo'n PR niet: ze sluiten
   *Failed* met de reden `PR #<n> widens [decisions]`, zonder Vraag.

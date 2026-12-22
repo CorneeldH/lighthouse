@@ -1132,13 +1132,17 @@ func (c runCtx) closedIssue() (Action, bool) {
 // ends the run as done; apply does the merge. A PR the workflow pusher pushed to (PushedSHA of
 // the PR, or of the push row that owns it) merges through the merge pusher instead
 // (mergeByPusher), whichever run owns it. A PR that widens [decisions] merges by neither route
-// until a human said yes to it on its head (decisionsWait).
+// until a human said yes to it on its head (decisionsWait); one whose widening the tick could not
+// measure waits a tick, with the run open (wideningGate).
 func (c runCtx) mergeReady() (Action, bool, *fixPRStart) {
 	pr, ok := c.ownOpenPR()
 	if !ok || !c.mergeable(pr) {
 		return Action{}, false, nil
 	}
-	if pr.WidensDecisions && !c.decided(pr) {
+	switch c.wideningGate(pr) {
+	case gateHold:
+		return Action{}, false, nil
+	case gateAsk:
 		return c.decisionsWait(pr)
 	}
 	// A push row that recorded its push routes there too when its push note never reached the
