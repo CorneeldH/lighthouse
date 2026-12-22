@@ -116,7 +116,7 @@ Decision comment plus that row: the comment is posted before the action, and a f
 
 - **The setting.** `[decisions.<point>] decider` in `lighthouse.toml`, read each tick from `origin/<default branch>`
   (never a worktree). A fault in one point makes that point `human`; an unreadable `origin/<default branch>` holds the
-  push and merge-pusher routes of the repo for that tick (`RepoInput.DecisionsErr`). A point `[decisions]` does not name
+  push and merge-pusher routes of the repo for that tick (`RepoInput.DecisionsErr`); the tick then saves no fingerprint for the repo (`mustRegather`), so the next tick gathers and decides again. A point `[decisions]` does not name
   gets no `--decider` (`effectiveDeciders`), and no flag keeps today's behaviour, apart from the Decision on a human answer, `no` as Herstel or fix-pr run, and the
   watch below. The manual `lighthouse run` does not read `[decisions]`.
 - **Row keys.** `push:<id>`, `pushanswer:<id>`, `pushed:<id>` and `merge:<pr>:<head>` stay. A human yes on a merge
@@ -127,7 +127,7 @@ Decision comment plus that row: the comment is posted before the action, and a f
   widens `[decisions]` (`forge.PR.WidensDecisions`, `widens`): a point whose decider has a higher `decision.Rank` on the
   head than on the merge-base. A git failure before the tick knows whether `lighthouse.toml` is touched is unknown
   (`forge.PR.WideningUnknown`): no route merges the PR that tick, nothing is asked or refused (`wideningGate`,
-  `mergeNow`). Once `lighthouse.toml` is touched the measurement fails closed: a read or parse error counts as widening.
+  `mergeNow`), and the tick saves no fingerprint for the repo (`mustRegather`), so the next tick measures again. Once `lighthouse.toml` is touched the measurement fails closed: a read or parse error counts as widening.
   `mergeReady` and the merge-pusher gate hold such a PR with a decisions-change Question until a human yes, on every merge
   route; a scheduled job refuses it with `PR #<n> widens [decisions]`.
 - **Binding of an answer.** A human answer counts only against the row that asked: the newest asking row of this issue

@@ -380,7 +380,10 @@ slash-commando's.
 **De vingerafdruk na apply.** Tick bewaart de vingerafdruk van de precheck pas na apply, en alleen
 voor een repo zonder uitgestelde en zonder mislukte actie ([architecture/dispatcher.md](architecture/dispatcher.md)). Zo probeert de volgende
 tick het opnieuw, ook als op het board niets veranderde: een start die op de nacht wacht, begint in
-de eerste tick binnen het venster.
+de eerste tick binnen het venster. Hetzelfde geldt voor een repo waarvan tick deze tick iets niet kon
+lezen of meten: een niet gecontroleerde push met de hand, een onleesbare `[decisions]` of een onbekende
+verruimingsmeting van een PR. Die staan niet in de vingerafdruk, dus zonder bewaarde vingerafdruk is de
+repo de volgende tick weer aan de beurt.
 
 **De volgorde van een start.** Eerst bereidt apply de werkplek voor en kijkt of die bezet is, dan
 claimt het de run (`runs.Take`), dan post het de 🤖 Gestart of Hervat, dan de 🚀 op de comment die

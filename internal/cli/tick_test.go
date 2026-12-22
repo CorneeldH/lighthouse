@@ -2352,6 +2352,68 @@ func TestTickPushedCheckFailureHoldsFingerprint(t *testing.T) {
 	}
 }
 
+// A [decisions] that cannot be read holds the push routes this tick, and the log promises the next
+// tick decides again: the fingerprint stays unsaved, so the repo is due again. Red when
+// mustRegather stops looking at RepoInput.DecisionsErr (the unchanged precheck then keeps the repo
+// not due until FullGatherAfter).
+func TestTickDecisionsErrHoldsFingerprint(t *testing.T) {
+	for _, fail := range []bool{false, true} {
+		t.Run(fmt.Sprintf("fail=%v", fail), func(t *testing.T) {
+			env, db := tickFixture(t, repoDir(t, completeRepo))
+			startable(t, &env)
+			idleRun(t, db)
+			ok := decisionsRunner()
+			env.Run = func(ctx context.Context, d time.Duration, name string, args ...string) (string, int, error) {
+				if fail && strings.HasSuffix(strings.Join(args, " "), "rev-parse --verify -q origin/main^{commit}") {
+					return "", 1, nil
+				}
+				return ok(ctx, d, name, args...)
+			}
+			var errOut bytes.Buffer
+			if err := tick(context.Background(), env, db, &errOut); err != nil {
+				t.Fatalf("tick = %v\n%s", err, errOut.String())
+			}
+			if line := strings.Contains(errOut.String(), "no decision this tick"); line != fail {
+				t.Fatalf("errOut = %q, want the decisions line: %v", errOut.String(), fail)
+			}
+			if saved := tickState(t, openStore(t, db), "o/r").Fingerprint != ""; saved == fail {
+				t.Errorf("fingerprint saved = %v, want %v\n%s", saved, !fail, errOut.String())
+			}
+		})
+	}
+}
+
+// Red when mustRegather stops looking at forge.PR.WideningUnknown on the PRs of an item or of an
+// open scheduled run: Decide holds that merge this tick, and an unsaved fingerprint is what makes
+// the next tick measure again.
+func TestMustRegatherOnUnknownWidening(t *testing.T) {
+	unknown := []forge.PR{{Number: 1}, {Number: 2, WideningUnknown: true}}
+	known := []forge.PR{{Number: 1}, {Number: 2, WidensDecisions: true}}
+	item := func(prs []forge.PR) dispatch.RepoInput {
+		var in dispatch.RepoInput
+		in.Snapshot.Items = []dispatch.Item{{Issue: 7, PRs: prs}}
+		return in
+	}
+	scheduled := func(prs []forge.PR) dispatch.RepoInput {
+		var in dispatch.RepoInput
+		in.Snapshot.ScheduledPRs = map[string][]forge.PR{"job-x": prs}
+		return in
+	}
+	for name, tc := range map[string]struct {
+		in   dispatch.RepoInput
+		want bool
+	}{
+		"item unknown":      {item(unknown), true},
+		"item known":        {item(known), false},
+		"scheduled unknown": {scheduled(unknown), true},
+		"scheduled known":   {scheduled(known), false},
+	} {
+		if got := mustRegather(dispatch.Pre{}, tc.in); got != tc.want {
+			t.Errorf("%s: mustRegather = %v, want %v", name, got, tc.want)
+		}
+	}
+}
+
 // oldKey is a removed [labels] key that labels migrate rewrites.
 const oldKey = "needs_mind"
 
