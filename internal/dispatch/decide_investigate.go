@@ -170,15 +170,16 @@ func (c issueCtx) byInvestigation(t time.Time) bool {
 
 // investigationOf is where the investigation of last runs: the row of its session on this issue;
 // for a Returned without one (a bad handoff, a lost state, a gone park marker) the last run row of
-// the issue that is no push row; without any row the issue's own branch. false when that branch is
-// not usable (empty, unsafe or the default branch): an investigation never starts on it.
+// the issue that is no processless row (push or decision); without any row the issue's own
+// branch. false when that branch is not usable (empty, unsafe or the default branch): an
+// investigation never starts on it.
 func (c issueCtx) investigationOf(last *parsed) (investigation, bool) {
 	var inv investigation
 	if s := last.Header.Session; s != "" {
 		inv.row, inv.hasRow = lastRunOf(c.repo.History, c.it.Issue, s)
 	}
 	for i := len(c.repo.History) - 1; i >= 0 && !inv.hasRow; i-- {
-		if r := c.repo.History[i]; r.Issue == c.it.Issue && !isPush(r) {
+		if r := c.repo.History[i]; r.Issue == c.it.Issue && !processless(r) {
 			inv.row, inv.hasRow = r, true
 		}
 	}

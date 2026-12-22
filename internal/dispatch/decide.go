@@ -2654,10 +2654,11 @@ func pushTriggered(key string) bool {
 	return strings.HasPrefix(key, triggerPush+":") || strings.HasPrefix(key, triggerPushed+":")
 }
 
-// lastRunOf returns the last row of the history on issue with session.
+// lastRunOf returns the last row of the history on issue with session that ran it: a processless
+// row (a decision row shares the session of the run that asked) has no profile, node or workplace.
 func lastRunOf(history []runs.Row, issue int, session string) (runs.Row, bool) {
 	for i := len(history) - 1; i >= 0; i-- {
-		if history[i].Issue == issue && history[i].SessionID == session {
+		if history[i].Issue == issue && history[i].SessionID == session && !processless(history[i]) {
 			return history[i], true
 		}
 	}
