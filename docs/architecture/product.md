@@ -95,15 +95,15 @@ direction IDs a spec or plan cites, and the CLA gate on contributions.
   function and prints the same JSON, read fresh with no running `serve`: `questions`, `returned`
   ([server.md](server.md)), `telemetry components|coverage|timeline|trajectories [id]`, `level` and `steer` (`internal/cli/steer.go`, the report behind the *Steer* tab).
   `telemetry collect` reads Codex and OpenCode through agentsview ([telemetry-bronnen](../telemetry-bronnen.md)). Exceptions: `get-health` and `get-latest-comment`; `internal/cli/api_parity_test.go` holds it.
-- **Version and self-update.** `internal/version` reports the build-time version; `internal/selfupdate`
+- **Version and self-update.** `internal/version` reports the build-time version and reads `vcs.revision` and `vcs.modified` from the build info;
+  `lighthouse version` adds `ui: <commit> (<status>)`, the commit and status (`ok`, `stale`, `unknown`, `release`) of the embedded UI from `internal/web`. `internal/selfupdate`
   replaces the binary with the newest release of its channel (checksum verified, no downgrade).
   `--channel release|dev` stores it in `~/.config/lighthouse/channel`: `release` reads `/releases/latest`,
   `dev` the highest semver of the release list (drafts skipped). The new binary then runs hidden
   `self-update --check-repos`: a `repo <dir> does not load: <error>` line per failing `[dispatch] repos` entry (exit 0).
 - **Releases.** The release workflows tag and publish; a hand-set tag is not the way (see
   `docs/releasing.md`). `ci/changelog` (meta) assembles the notes from `changelog.d/`.
-- **The website.** `docs/site/` is a static site (HTML, CSS, ES modules; no build step, framework
-  or external library), published as it is by `pages.yml`. One component, `docs/site/map.js`,
+- **The website.** `docs/site/` is a static site (HTML, CSS, ES modules; no build step, framework or external library), published as it is by `pages.yml`. One component, `docs/site/map.js`,
   draws the maps from hand-written JSON in `docs/site/data/`. The node tests
   (`node --test "docs/site/test/*.test.mjs"`) compare that JSON with `pack/`, `hooks.json`,
   `config.py`, `build.yml` and `internal/initcmd/testdata/places.golden`, so a map cannot go stale
