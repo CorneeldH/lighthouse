@@ -68,8 +68,11 @@ func (o *forgeOpener) forRepo(ctx context.Context, repo repoconfig.Repo) (repoFo
 				token, err = t, nil
 			}
 		}
-		if err != nil && te.Kind == "gitlab" && o.tokenFallback != nil {
-			te.Host = cmp.Or(repo.Host, forge.DefaultGitLabHost)
+		if err != nil && o.tokenFallback != nil {
+			te.Fallback = true
+			if te.Kind == "gitlab" {
+				te.Host = cmp.Or(repo.Host, forge.DefaultGitLabHost)
+			}
 		}
 	}
 	if err != nil {
