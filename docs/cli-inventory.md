@@ -56,8 +56,8 @@ Generated from the cobra tree by `TestCLIInventory`; do not edit by hand. Each c
 | `config pr` | no | it writes files or forge state and prints one confirmation line; the exit code is the result | yes | yes | none |
 | `config set` | no | it writes files or forge state and prints one confirmation line; the exit code is the result | yes | yes | none |
 | `design-metrics` | no | group | group | group | group |
-| `design-metrics measure` | no | → #989 | yes | yes | none |
-| `design-metrics report` | no | → #989 | yes | yes | none |
+| `design-metrics measure` | no | flag | yes | yes | none |
+| `design-metrics report` | no | flag | yes | yes | none |
 | `direction` | no | group | group | group | group |
 | `direction check` | no | → #988 | yes | yes | none |
 | `direction refs` | no | → #988 | yes | yes | none |
