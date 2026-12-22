@@ -15,6 +15,8 @@ var (
 	controllerKeyRe = regexp.MustCompile("`\\[controller\\]`\\s+`([a-z_]+)`")
 	// A subtable header in an example toml.
 	controllerSubtableRe = regexp.MustCompile(`(?m)^\[controller\.([a-z_]+)\]`)
+	// The dotted notation: the first segment after controller. in backticks.
+	controllerDottedRe = regexp.MustCompile("`controller\\.([a-z_]+)")
 )
 
 // allowedControllerKeys is what the loader accepts: its own keys plus the two subtables.
@@ -29,7 +31,7 @@ func allowedControllerKeys() map[string]bool {
 // namedControllerKeys returns every [controller] key the text names.
 func namedControllerKeys(text string) []string {
 	var keys []string
-	for _, re := range []*regexp.Regexp{controllerKeyRe, controllerSubtableRe} {
+	for _, re := range []*regexp.Regexp{controllerKeyRe, controllerSubtableRe, controllerDottedRe} {
 		for _, m := range re.FindAllStringSubmatch(text, -1) {
 			keys = append(keys, m[1])
 		}
