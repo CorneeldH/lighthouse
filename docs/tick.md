@@ -219,7 +219,8 @@ slash-commando's.
   "shadow"` (de standaard) draaien ze en staat hun oordeel in de Vraag, maar beslissen ze niet: ook bij
   unaniem `approve` komt de Vraag. Met `"enforce"` pusht de pusher alleen als elke reviewer `approve` geeft;
   een `reject`, ongeldige JSON, een time-out of een exit ≠ 0 telt als `reject`. Minder dan twee
-  reviewers met een eigen onderwerp keurt nooit goed.
+  reviewers met een eigen onderwerp keurt nooit goed. Wie beslist, stelt `[decisions]` in `lighthouse.toml` in
+  (zie *Beslispunten*); `review = "enforce"` is dan alleen nog de standaard van `workflow-push`.
 - **De intent-toets (#551).** Vóór de security-review kijkt de pusher of een pre-merge wijziging
   zonder toestemming in de klasse *intent* valt. Dat geldt als elke toegevoegde of gewijzigde
   workflow (een verwijderde telt niet) aan vijf eisen voldoet, met de geparste workflow op de
@@ -285,7 +286,8 @@ slash-commando's.
   `[dispatch.workflow_push.intent]` noemt een tweede regel (`question_push_no_intent`) die tabel.
   `lighthouse level` meldt hetzelfde op één regel, als de standaard-`host.toml` de huidige repo in
   `[dispatch] repos` heeft (vergeleken op `[forge] repo`, dus ook vanuit een worktree) en
-  `[dispatch.workflow_push]` reviewers of intent mist. Dat is een melding, geen fout.
+  `[dispatch.workflow_push]` reviewers of intent mist. Dat is een melding, geen fout. Wat een antwoord van de mens
+  doet (`yes`, of `no <reden>` als Herstel) staat onder *Beslispunten*.
 - **De Teruggegeven.** Een rode stap vóór de vloer een SHA las (trigger, config, route, de vloer, policy,
   lint) is geen vraag: een antwoord `push` kan er niets mee. De pusher post dan een 🤖 Teruggegeven
   zonder sessie, met `reason: workflow-pusher rood: <stap>` en de velden `worktree`, `branch`, `after`,
@@ -631,6 +633,9 @@ zonder label; de status volgt de Vraag (`needs_action`, ook bij een blokkade). D
 | `reason_skill_missing` | beoordeling van een Handoff | de skill installeren in de repo-checkout van de controller | de Handoff opnieuw door `Judge` |
 | `reason_pusher_off` | Handoff, pusher-antwoord, push-rij, merge door de pusher | `[dispatch.workflow_push]` in `host.toml` zetten | de pusher-stap of Handoff opnieuw |
 
+De Vragen van de beslispunten `workflow-merge` en `decisions-change` (`point:` in de kop) zijn geen Vraag van deze
+tabel: ze hebben geen `reason`, hun antwoord is `yes` of `no <reden>` en wat dat doet staat onder *Beslispunten*.
+
 Alle andere redenen (`reason_pusher_node`, `reason_pusher_silent`, `reason_merge_failed`, *PR rood*,
 *PR gesloten*, *start mislukt*, ...) blijven een Teruggegeven.
 
@@ -751,7 +756,8 @@ geen sessie, ook niet terwijl de rij op CI wacht.
   sessie-retry: de eerstvolgende tick start de pusher opnieuw, en na de tweede mislukking komt de Vraag
   of Teruggegeven.
 
-- **Pusher-Vraag met een ander antwoord dan `push`.** Eerst de git-check op de `sha` van de Vraag:
+- **Pusher-Vraag met een ander antwoord dan `push`.** (Met `[decisions]` of `--decider` loopt een mensantwoord
+  op een Vraag met `point: workflow-push` via de rij: zie *Beslispunten*.) Eerst de git-check op de `sha` van de Vraag:
   `git ls-remote` van de branch (zonder forge-token in de omgeving). Is het resultaat gelijk aan de SHA,
   dan bevat origin hem. Is het resultaat leeg, dan staat de branch niet op origin en is het antwoord
   nee, zonder fetch. Anders haalt tick alleen die commit op (`git fetch --no-write-fetch-head`, dus
@@ -770,6 +776,75 @@ geen sessie, ook niet terwijl de rij op CI wacht.
   na een classifier-`permit` (`start_failed`), dan telt hetzelfde antwoord opnieuw als toestemming:
   de rij draagt de notitie `{"answer":"permit"}`, en de eerstvolgende tick start de pusher opnieuw
   (`pushAgain`) zonder nieuw antwoord; na de tweede mislukking komt de Vraag of Teruggegeven.
+
+### Beslispunten
+
+Drie momenten van de workflow-route zijn een *beslispunt* (zie de [woordenlijst](woordenlijst.md)): een vaste vraag,
+vaste antwoorden en een vaste lijst van toegestane beslissers. De vloer van de pusher (worktree, policy, lint,
+sandbox, token) blijft staan: een besluit heft nooit een vloer op, en het punt wordt pas gevraagd als de vloer
+groen is.
+
+| Punt | Vraag | Antwoorden | Beslissers | Standaard |
+|---|---|---|---|---|
+| `workflow-push` | Mag de pusher deze wijziging van `.github/workflows/` pushen? | `yes` pusht; `no` geeft een Herstel | `rule`, `agent`, `human` | `agent` bij `review = "enforce"` in `host.toml`, anders `human` |
+| `workflow-merge` | Mag de pusher deze PR mergen, ook al wijzigt hij `.github/workflows/`? | `yes` merget; `no` start een fix-pr-run | `rule`, `agent`, `human` | `rule`: de merge van nu, zonder Vraag |
+| `decisions-change` | Mag deze PR de instelling `[decisions]` wijzigen? | `yes` laat de merge door; `no` start een fix-pr-run | alleen `human` | `human`, niet instelbaar |
+
+- **De instelling.** `[decisions.<punt>] decider = "rule" | "agent" | "human"` in `lighthouse.toml`, alleen voor
+  `workflow-push` en `workflow-merge` (zie [install.md](install.md#decisions-in-lighthousetoml)). Tick leest
+  die tabel uit `origin/<default branch>` (na een `git fetch`; mislukt die fetch, dan geldt de laatst gehaalde ref), nooit uit de
+  worktree van een run. Een fout in één punt (onbekend punt, onbekende of niet-toegestane beslisser, `agent` zonder
+  reviewers in `host.toml`) laat dat punt terugvallen op `human`, niet op zijn standaard; de andere punten blijven gelden.
+  Een `workflow-push` die iets anders zegt dan `review = "enforce"` in `host.toml` is één regel in het tick-log.
+  Kan tick `origin/<default branch>` helemaal niet lezen, dan houdt het de push- en merge-pusherroutes van die repo
+  deze tick vast: er start niets en er komt niets bij, de volgende tick probeert het opnieuw.
+- **Zonder `[decisions]`** (en zonder `--decider` op `lighthouse push-workflows`) gedraagt de pusher zich als voorheen,
+  met drie bedoelde wijzigingen: een mensantwoord krijgt een 🤖 Besluit, *niet doen* wordt een Herstel of
+  fix-pr-run, en de verruimingswacht hieronder.
+- **Wat een beslisser doet.** `rule` zegt altijd `yes` (bij `workflow-push` zonder reviewers of intent-toets te
+  draaien). `agent` zegt `yes` als de intent-toets (alleen `workflow-push`) of elke reviewer unaniem `approve` geeft.
+  `human` vraagt altijd, met het oordeel van de reviewers als advies. Alleen `yes` kan een machine zelf geven: een
+  `no`, een fout, een time-out of een onbekend antwoord van `rule` of `agent` wordt een 🤖 Vraag aan de mens met het
+  oordeel als advies. Bij `workflow-merge` met `agent` of `human` ziet de review alleen de workflow-diff sinds de
+  merge-base met `origin/<default branch>`.
+- **De Vraag en het antwoord.** De Vraag van `workflow-merge` (kop `🤖 Vraag · push-workflows`, veld `point:
+  workflow-merge`, met `pr` en `head`) en die van `decisions-change` noemen de vraag, `Antwoord met \`yes\`, of met
+  \`no <reden>\``, en het advies. Het antwoord telt alleen als het van een mens komt en de Vraag bij een rij van de
+  controller hoort die dit punt op dit object vroeg: een zelf geplaatste Vraag geeft geen toestemming.
+  Het eerste leesbare antwoord geldt; een tweede doet niets. Een antwoord dat niet leesbaar is, doet niets en laat de
+  Vraag open.
+- **`yes`** pusht (`workflow-push`: de pusher start op de SHA van de rij, niet op een SHA uit de comment),
+  merget (`workflow-merge`: een merge-pusherrij onder de sleutel `decision:workflow-merge:pr:<n>@<head>`, zonder
+  nieuwe Vraag) of laat de PR door de verruimingswacht (`decisions-change`: een rij zonder proces onder
+  `decision:decisions-change:pr:<n>@<head>`). Is de PR niet meer open, dan doet een `yes` niets. Staat hij open op een
+  andere head dan de Vraag vroeg, dan merget een `yes` op `workflow-merge` niet: hij opent de procesloze decision-rij
+  voor de gevraagde head en de nieuwe head volgt de gewone merge-route.
+- **`no` op `workflow-push`** is een 🤖 Herstel: de run krijgt de reden van de mens in een codeblok terug en pusht een
+  herstel; de ronde telt mee voor het plafond van herstelrondes (zie *De Herstel*).
+- **`no` op `workflow-merge` of `decisions-change`** start een fix-pr-run (sleutel `fixpr:<pr>:<gevraagde head>`) met de
+  reden als oorzaak (`reason_decision_no`); bij het plafond van 3 fix-pr-runs gaat het issue terug met
+  `reason_decision_no_ceiling`. Een `no` op een gesloten PR geeft het issue terug.
+- **Het Besluit.** Elke beslissing, van een machine of van een mens, is één 🤖 Besluit-comment (punt, object,
+  antwoord, beslisser, wie, link naar de Vraag) en één veld `runs.decision` op de rij. De uitvoerder leest de rij,
+  nooit de comment. Het Besluit wordt vóór de actie geplaatst; mislukt de post, dan gebeurt er niets: de pusher
+  geeft terug met `decision post failed` en tick geeft het issue terug aan een mens.
+- **De verruimingswacht (`decisions-change`).** Tick meet per open PR van de repo zelf of hij `[decisions]`
+  verruimt: een punt waarvan de beslisser in de head minder streng is dan in de merge-base (`human` is het strengst,
+  dan `agent`, dan `rule`). Raakt de PR `lighthouse.toml` niet, dan is hij niet verruimend. De meting faalt dicht: elke
+  git- of parsefout terwijl `lighthouse.toml` geraakt is, telt als verruimend. Een verruimende PR die merge-klaar is
+  wordt, op elke merge-route (tick, pusher en een decision-rij), niet gemerged maar vastgehouden met een 🤖 Vraag
+  (`point: decisions-change`) tot een mens `yes` antwoordt. De geplande jobs mergen zo'n PR niet: ze sluiten
+  *Failed* met de reden `PR #<n> widens [decisions]`, zonder Vraag.
+- **Het token en de mens.** Een comment van het inlog van het lighthouse-token telt nooit als antwoord op een
+  Vraag van `workflow-merge` of `decisions-change`. Het lighthouse-token moet dus een ander GitHub-account zijn dan de
+  mens die antwoordt: een PAT van dezelfde gebruiker laat deze Vragen stilletjes onbeantwoord (zie
+  [install.md](install.md#decisions-in-lighthousetoml)).
+- **De score `decision.shadow`.** Beslist een mens, dan schrijft tick wat de machine zou hebben gezegd als score
+  (zie [scores.md](scores.md#de-score-decisionshadow-812)).
+- **Bekende grenzen.** Een `lighthouse run` met de hand leest `[decisions]` niet. Een oude (voor de migratie) Vraag van
+  `workflow-push` geeft toestemming via het veld `sha` van de comment (niet aan de schrijver gebonden; zo was het al). Een `yes` op
+  een Vraag van `decisions-change` voor een PR die niet meer open is, doet niets; het issue komt terug via de
+  idle-regel. Slaagt een Besluit-post en mislukt daarna de claim, dan kan er een tweede Besluit komen.
 
 ### Afloop met de lokale werkplek
 
@@ -1826,7 +1901,8 @@ na een wijziging.
 
 ### `[dispatch.workflow_push]`
 
-Zonder deze tabel is de route uit: elke handoff `next: push-workflows` geeft een 🤖 Teruggegeven.
+Zonder deze tabel is de route uit: elke handoff `next: push-workflows` geeft een 🤖 Teruggegeven. Wie de pusher
+beslist (`rule`, `agent` of `human`), staat niet hier maar in `[decisions]` van `lighthouse.toml`: zie *Beslispunten*.
 
 ```toml
 [dispatch.workflow_push]
