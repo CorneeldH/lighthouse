@@ -80,6 +80,9 @@ uses (`lighthouse.toml`, `host.toml`).
   `internal/settings` merges the hook registrations into `.claude/settings.json`, and
   `internal/projectconfig` appends the missing tables of `lighthouse.toml` without rewriting it.
   `internal/created` records what init created outside the units, so that uninstall can undo it.
+- **Superpowers plugin.** `internal/settings` sets `enabledPlugins."superpowers@superpowers-dev"` to
+  `true` in `.claude/settings.json`; an existing value, `false` included, stays, and the key goes into
+  `settings_keys` of `created.toml` so uninstall reverts only what init set. Init installs no plugin.
 - **Work files.** Next to the rules of the worktree root, init plans the `.gitignore` rule
   `/.lighthouse/work/` and, in `lighthouse.toml`, `paths.specs = ".lighthouse/work/specs"` and
   `paths.plans = ".lighthouse/work/plans"` (`internal/projectconfig`). Only init writes them: the
@@ -87,8 +90,7 @@ uses (`lighthouse.toml`, `host.toml`).
   is never overwritten. Git decides whether a rule is needed (`git check-ignore`), and uninstall
   removes the rule init added.
 - **Headings.** `pack/core/headings.toml` carries the heading of each protocol kind in both languages,
-  among them `kind_handled` (`Afgehandeld` / `Handled`) for the comment `lighthouse handle-return` posts,
-  and `triage_blocked_note` for the triage comment of an issue that an open blocker keeps off `Controller`.
+  among them `kind_handled` and `triage_blocked_note`.
 - **Labels.** `internal/labels` creates the labels of the taxonomy on GitHub or GitLab;
   `internal/labelmigrate` moves a repo off the old human labels.
 - **Configuration.** `internal/config` reads `lighthouse.toml` (with the UI evidence keys
@@ -105,17 +107,15 @@ uses (`lighthouse.toml`, `host.toml`).
   `config.Load`; of those only `controller.triage`, `schedule`, `experiment` and `map` are checked by their
   own strict reader, so `controller` (the rest), `pins` and `vuln_scan` are not strictly checked yet
   (known follow-up). The free-form tables (`components`, the option tables) are not checked.
-  `config.RemovedKeys` lists the keys that left the schema, with the first release that no longer
-  reads them; a key with a `Hint` names its own cleanup route, and a key without one is removed
-  from `lighthouse.toml` by `init --upgrade` (`projectconfig.RemoveKeys`), which reports each key.
+  `config.RemovedKeys` lists the keys that left the schema; a key with a `Hint` names its own cleanup
+  route, any other is removed by `init --upgrade` (`projectconfig.RemoveKeys`), which reports each key.
   `init` reads with `config.LoadTolerant`, so a repo with a stale key can still be upgraded.
 - **agentsview.** `internal/agentsview` pings agentsview (`GET /api/ping`) and is the Session API client of `telemetry collect` for Codex and OpenCode (#793, [telemetry-bronnen](../telemetry-bronnen.md)).
-  The first init offers the integration through `offerAgentsview` (default `http://127.0.0.1:8080`,
-  or `--agentsview-url`) and writes `[agentsview]` plus `[dispatch] transcript_url` into `host.toml`;
-  a no writes `enabled = false`, never asked again. `init --upgrade` asks nothing, at most one note
-  naming the two lines to add by hand.
-- **Audit after install.** `internal/agentaudit` inventories the agentic configuration of the
-  repo, its user and its plugins and reports overlap; the first init runs it.
+  The first init offers it through `offerAgentsview` (default `http://127.0.0.1:8080`, or
+  `--agentsview-url`) and writes `[agentsview]` plus `[dispatch] transcript_url` into `host.toml`;
+  a no writes `enabled = false`. `init --upgrade` asks nothing, at most one note naming the two lines.
+- **Audit after install.** `internal/agentaudit` inventories the agentic configuration and reports
+  overlap; the first init runs it (`COULD NOT CHECK` for `plugin:superpowers` without its marketplace).
 - **Levels.** `internal/initcmd/levels.go` resolves `level` plus the `[components]` overrides into
   `.lighthouse/components.toml`, a file unit of the `core` pack. A component set to `off` is not
   installed and the hooks only read that file; `init --upgrade --level <name>` switches. The

@@ -16,6 +16,7 @@ import (
 	"github.com/CorneeldH/lighthouse/internal/hostconfig"
 	"github.com/CorneeldH/lighthouse/internal/manifest"
 	"github.com/CorneeldH/lighthouse/internal/orderedjson"
+	"github.com/CorneeldH/lighthouse/internal/settings"
 )
 
 // runUninstall runs Uninstall with the options of run, --yes unless a mod says otherwise.
@@ -900,4 +901,59 @@ func TestUninstallReportsPreExistingLighthouseToml(t *testing.T) {
 	if strings.Contains(r.err, "left: lighthouse.toml") {
 		t.Errorf("note for a created lighthouse.toml:\n%s", r.err)
 	}
+}
+
+// Red when uninstall leaves the plugin init enabled, or the emptied "enabledPlugins".
+func TestUninstallDropsPlugin(t *testing.T) {
+	isolateMemory(t)
+	root := newRepo(t)
+	if r := initMemory(t, root, "light", nil); r.code != 0 {
+		t.Fatalf("init: rc %d\n%s%s", r.code, r.out, r.err)
+	}
+	if r := runUninstall(t, root); r.code != 0 {
+		t.Fatalf("uninstall: rc %d\n%s%s", r.code, r.out, r.err)
+	}
+	if exists(root, ".claude/settings.json") {
+		if got := read(t, root, ".claude/settings.json"); strings.Contains(got, "enabledPlugins") {
+			t.Errorf("enabledPlugins left:\n%s", got)
+		}
+	}
+}
+
+// Red when uninstall removes a plugin of the project, or the container that holds it.
+func TestUninstallKeepsOtherPlugins(t *testing.T) {
+	isolateMemory(t)
+	root := newRepo(t)
+	if r := initMemory(t, root, "light", nil); r.code != 0 {
+		t.Fatalf("init: rc %d\n%s%s", r.code, r.out, r.err)
+	}
+	was := read(t, root, ".claude/settings.json")
+	key := `"` + settings.SuperpowersPlugin + `": true`
+	with := strings.Replace(was, key, `"other@x": true, `+key, 1)
+	if with == was {
+		t.Fatalf("init wrote no plugin:\n%s", was)
+	}
+	write(t, root, ".claude/settings.json", with)
+	if r := runUninstall(t, root); r.code != 0 {
+		t.Fatalf("uninstall: rc %d\n%s%s", r.code, r.out, r.err)
+	}
+	got := read(t, root, ".claude/settings.json")
+	if !strings.Contains(got, `"other@x": true`) || strings.Contains(got, settings.SuperpowersPlugin) {
+		t.Errorf("want only other@x left:\n%s", got)
+	}
+}
+
+// Red when uninstall removes a plugin key that stood there before init, so created.toml
+// does not record it.
+func TestUninstallKeepsProjectPlugin(t *testing.T) {
+	isolateMemory(t)
+	root := newRepo(t)
+	write(t, root, ".claude/settings.json", `{"enabledPlugins": {"`+settings.SuperpowersPlugin+`": true}}`+"\n")
+	if r := initMemory(t, root, "light", nil); r.code != 0 {
+		t.Fatalf("init: rc %d\n%s%s", r.code, r.out, r.err)
+	}
+	if r := runUninstall(t, root); r.code != 0 {
+		t.Fatalf("uninstall: rc %d\n%s%s", r.code, r.out, r.err)
+	}
+	settingsHasPlugin(t, root, "true")
 }
