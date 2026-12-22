@@ -283,8 +283,12 @@ func (g *gitlabFixture) AddBranchPR(_ *testing.T, branch string, pr forge.PR) {
 }
 
 func (g *gitlabFixture) AddPullHead(_ *testing.T, h forge.PullHead) {
+	source := 1
+	if h.CrossRepo {
+		source = 2 // a fork
+	}
 	m := map[string]any{"iid": h.Number, "state": mrState[h.State], "source_branch": h.HeadRef,
-		"source_project_id": 1, "target_project_id": 1}
+		"source_project_id": source, "target_project_id": 1}
 	if h.MergedAt != "" {
 		m["merged_at"] = h.MergedAt
 	}

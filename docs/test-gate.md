@@ -147,7 +147,7 @@ command = 'uv run pytest -q --basetemp="$LIGHTHOUSE_GATE_TMP"'
 
 ## Pytest dat `uv run` niet vindt
 
-Het Python-pakket zet `[test_gate] command = "uv run pytest -q"`. Dat draait alleen als
+Het Python-pakket zet `[test_gate] command = "python3 .lighthouse/scripts/gate_python.py -- uv run pytest -q"`. De selector roept `uv run pytest -q` aan; dat draait alleen als
 `pyproject.toml` pytest declareert in `[project] dependencies` of in een dependency-groep die
 `uv run` standaard installeert (`dev`, of wat `[tool.uv] default-groups` noemt). Staat pytest
 alleen in een andere groep of een extra, of installeert nox of tox het in een eigen omgeving,

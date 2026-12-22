@@ -213,13 +213,42 @@ func TestParseVerdict(t *testing.T) {
 		{"verdict as object", `{"verdict":{"v":"approve"},"findings":[]}`, false, "invalid JSON: "},
 		{"approve with findings", `{"verdict":"approve","findings":[{"file":"a","line":1,"issue":"x","evidence":"y"}]}`, false, "approve with 1 finding(s) is contradictory"},
 	}
+	// Only these judge on content; every other case is Failed. Fails when parseVerdict marks a
+	// reject with evidence as failed, or an invalid or contradictory verdict as not failed.
+	onContent := map[string]bool{"approve": true, "approve in a json fence": true, "reject with evidence": true, "line as string": true}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			approve, _, why := parseVerdict([]byte(c.in))
+			approve, _, why, failed := parseVerdict([]byte(c.in))
 			if approve != c.approve || !strings.HasPrefix(why, c.why) || (c.why == "" && why != "") {
 				t.Fatalf("parseVerdict(%q) = %v, %q; want %v, %q", c.in, approve, why, c.approve, c.why)
 			}
+			if failed == onContent[c.name] {
+				t.Fatalf("parseVerdict(%q) failed = %v, want %v", c.in, failed, !onContent[c.name])
+			}
 		})
+	}
+}
+
+// A reviewer that cannot judge is Failed, one that rejects on content is not: the advice of a
+// Question reads it. Fails when Review or runReviewer drops Failed on an execution error, or sets
+// it on a reject with evidence.
+func TestReviewFailedOnlyForExecutionErrors(t *testing.T) {
+	failing := "#!/bin/sh\ncat >/dev/null\nexit 3\n"
+	setupReview(t, true, map[string]string{"ok": answer(approveJSON), "no": answer(rejectJSON), "bad": failing, "junk": answer("nope")})
+	v := Review(context.Background(), cfgOf(time.Minute, rv("supply-chain", "ok"), rv("secrets", "no"), rv("injection", "bad")), sampleDiff, nil, nil)
+	if v.Results[0].Failed || v.Results[1].Failed || !v.Results[2].Failed {
+		t.Errorf("failed = %v %v %v, want false false true", v.Results[0].Failed, v.Results[1].Failed, v.Results[2].Failed)
+	}
+	v = Review(context.Background(), cfgOf(time.Minute, rv("secrets", "junk"), rv("injection", "ok")), sampleDiff, nil, nil)
+	if !v.Results[0].Failed {
+		t.Errorf("invalid output is not Failed: %+v", v.Results[0])
+	}
+	v = Review(context.Background(), cfgOf(time.Minute, rv("secrets", "ok")), sampleDiff, nil, nil)
+	if !v.Results[0].Failed {
+		t.Errorf("a refused review (one reviewer) is not Failed: %+v", v.Results[0])
+	}
+	if r := ReviewIntent(context.Background(), cfgOf(time.Minute), IntentInput{Diff: sampleDiff}, nil, nil); !r.Failed {
+		t.Errorf("an intent review without config is not Failed: %+v", r)
 	}
 }
 

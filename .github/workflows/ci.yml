@@ -84,6 +84,8 @@ jobs:
           # The PR of a map-review run changes only what and why in the catalog: the one the dispatcher
           # opens (a branch of this repo, `scheduled/map-review-*`, titled
           # `chore: geplande run map-review (<slot>)`) needs none; see docs/tick.md, *Job `map-review`*.
+          # The settings PR of `lighthouse serve` (a branch of this repo, `settings/serve-*`, titled
+          # `chore(settings): ...`) changes only configuration and needs none either.
           case "$HEAD_REF" in
             release-bot/*)
               if [ "$HEAD_REPO" = "$REPO" ] && printf '%s\n' "$TITLE" | grep -Eq '^chore\(release\): v[0-9]+\.[0-9]+\.[0-9]+$'; then
@@ -93,6 +95,11 @@ jobs:
             dependabot/*)
               if [ "$HEAD_REPO" = "$REPO" ] && [ "$AUTHOR" = 'dependabot[bot]' ]; then
                 echo "changelog: Dependabot PR, no new fragment needed"; exit 0
+              fi
+              ;;
+            settings/serve-*)
+              if [ "$HEAD_REPO" = "$REPO" ] && printf '%s\n' "$TITLE" | grep -Eq '^chore\(settings\): '; then
+                echo "changelog: settings PR of lighthouse serve, no new fragment needed"; exit 0
               fi
               ;;
             scheduled/map-review-*)

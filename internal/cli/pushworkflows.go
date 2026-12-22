@@ -13,6 +13,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/CorneeldH/lighthouse/internal/decision"
 	"github.com/CorneeldH/lighthouse/internal/dispatch"
 	"github.com/CorneeldH/lighthouse/internal/forge"
 	"github.com/CorneeldH/lighthouse/internal/hostconfig"
@@ -46,6 +47,11 @@ type pushOptions struct {
 	merge bool
 	pr    int
 	sha   string
+	// decider is who decides the decision point ("" when [decisions] does not name it: the
+	// behaviour of before the decision points);
+	// approved is a human yes already given to the merge.
+	decider  string
+	approved bool
 }
 
 func newPushWorkflowsCommand() *cobra.Command {
@@ -95,6 +101,8 @@ func pushWorkflowsCommand(env pushEnv) *cobra.Command {
 	f.BoolVar(&o.merge, "merge", false, "merge the PR --pr on head --sha with the workflow token instead of pushing")
 	f.IntVar(&o.pr, "pr", 0, "with --merge: the PR to merge")
 	f.StringVar(&o.sha, "sha", "", "with --merge: the head SHA the PR must still have")
+	f.StringVar(&o.decider, "decider", "", "who decides the decision point: rule, agent or human (empty: as before [decisions])")
+	f.BoolVar(&o.approved, "approved", false, "with --merge: a human already said yes to the merge")
 	return usageExit(cmd)
 }
 
@@ -102,7 +110,7 @@ func pushWorkflowsCommand(env pushEnv) *cobra.Command {
 // own environment, which is not tick's. A push needs --worktree; a merge needs --pr and a full
 // --sha instead, and takes no worktree and no permit.
 func (o pushOptions) check() error {
-	if err := o.checkMode(); err != nil {
+	if err := o.checkFlags(); err != nil {
 		return err
 	}
 	var missing []string
@@ -150,6 +158,27 @@ func (o pushOptions) checkMode() error {
 	return nil
 }
 
+// checkFlags is checkMode, then checkDecider.
+func (o pushOptions) checkFlags() error {
+	if err := o.checkMode(); err != nil {
+		return err
+	}
+	return o.checkDecider()
+}
+
+// checkDecider refuses a --decider that is not rule, agent or human, and --approved without --merge.
+func (o pushOptions) checkDecider() error {
+	switch decision.DeciderKind(o.decider) {
+	case "", decision.KindRule, decision.KindAgent, decision.KindHuman:
+	default:
+		return fmt.Errorf("push-workflows: --decider %q is not rule, agent or human", o.decider)
+	}
+	if o.approved && !o.merge {
+		return errors.New("push-workflows: --approved goes only with --merge")
+	}
+	return nil
+}
+
 var fullSHA = regexp.MustCompile(`^[0-9a-f]{40}$`)
 
 // pushWorkflowsArgs is the command line tick starts the pusher with.
@@ -172,6 +201,12 @@ func pushWorkflowsArgs(o pushOptions) []string {
 	}
 	if o.sha != "" {
 		args = append(args, "--sha", o.sha)
+	}
+	if o.decider != "" {
+		args = append(args, "--decider", o.decider)
+	}
+	if o.approved {
+		args = append(args, "--approved")
 	}
 	return args
 }
@@ -276,7 +311,8 @@ func pushRequest(cfg hostconfig.Dispatch, repo repoconfig.Repo, o pushOptions, t
 		Repo: repo.Slug, Default: repo.DefaultBranch, Worktree: o.worktree, Issue: o.issue, RunID: o.runID,
 		StateDir: o.stateDir, CloneDir: o.cloneDir, PauseFile: o.pauseFile, ForgeToken: token, Permit: o.permit,
 		Config: cfg.WorkflowPush, Language: repo.Language, SpecsDir: repo.SpecsDir, PlansDir: repo.PlansDir,
-		Guard: []string{cfg.Forge.TokenFile, o.stateDir, o.cloneDir},
+		Guard:   []string{cfg.Forge.TokenFile, o.stateDir, o.cloneDir},
+		Decider: decision.DeciderKind(o.decider), Approved: o.approved,
 	}
 	url, err := pusher.RemoteURL(repo)
 	if err != nil {

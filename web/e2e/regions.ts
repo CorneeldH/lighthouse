@@ -1,27 +1,37 @@
 import { expect, type Page } from '@playwright/test'
 
-export type TabName = 'controller' | 'priorities' | 'telemetry' | 'steer'
+export type TabName = 'inbox' | 'priorities' | 'telemetry' | 'steer'
 
 // The URL hash that opens each tab.
-export const TAB_HASH: Record<TabName, string> = { controller: '', priorities: '#priorities', telemetry: '#telemetry', steer: '#steer' }
+export const TAB_HASH: Record<TabName, string> = { inbox: '', priorities: '#priorities', telemetry: '#telemetry', steer: '#steer' }
 
 // What must be visible per tab, once the fixtures are in: `region:<name>` and `group:<name>` are
 // accessible roles, `testid:<id>` a data-testid.
 export const REGIONS: Record<TabName, string[]> = {
-  controller: [
-    'region:Usage',
-    'region:Brake faults',
-    'region:Open questions',
-    'region:Returned',
-    'region:Running runs',
-    'region:Parked runs',
-    'region:Queue',
-    'region:Night',
-    'region:Workspaces to clean up',
-  ],
+  // The blocks of the strip stay closed on the landing: STRIP_BLOCKS opens them one at a time.
+  inbox: ['region:Usage', 'region:Inbox', 'region:Needs action', 'region:Needs session', 'region:Machine'],
   priorities: ['region:Priorities', 'group:View', 'testid:view-deps', 'testid:node-test/repo#21', 'testid:node-test/repo#22'],
   telemetry: ['region:Components', 'region:Timeline', 'region:Trajectories', 'region:Coverage'],
   steer: ['region:Steer', 'region:Steer table'],
+}
+
+// The blocks of the Machine strip on the Inbox: the label of the button that opens each one and
+// the region it opens.
+export const STRIP_BLOCKS: Array<{ button: string; region: string }> = [
+  { button: 'Brake faults', region: 'Brake faults' },
+  { button: 'Running', region: 'Running runs' },
+  { button: 'Parked', region: 'Parked runs' },
+  { button: 'Queue', region: 'Queue' },
+  { button: 'Night', region: 'Night' },
+  { button: 'To clean up', region: 'Workspaces to clean up' },
+  { button: 'Scheduled failures', region: 'Failed scheduled runs' },
+]
+
+// Opens one block of the Machine strip and waits for its region.
+export async function openStripBlock(page: Page, button: string, region: string): Promise<void> {
+  const machine = page.getByRole('region', { name: 'Machine', exact: true })
+  await machine.getByRole('button', { name: new RegExp(`${button}$`) }).click()
+  await expect(page.getByRole('region', { name: region, exact: true })).toBeVisible()
 }
 
 // The Priorities views beyond the default Dependencies one, which the design suite also visits:

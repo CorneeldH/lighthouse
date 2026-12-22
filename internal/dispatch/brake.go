@@ -208,9 +208,10 @@ func (b *Brake) nodeClosed(p planned, admitted, admittedSoftware int) string {
 // CountRun counts one open or parked run on node ("" is this host) of profile with command: a run
 // on this host takes one of its slots, a run on a node one of that node's, and a software run
 // counts toward the host-wide software limit either way. A run on a node that is not in Nodes is
-// not counted there. A push row (command push-workflows) runs no session and counts for nothing.
+// not counted there. A push row (command push-workflows) or a decision row (command decision)
+// runs no session and counts for nothing.
 func (b *Brake) CountRun(node, profile, command string) {
-	if command == cmdPush {
+	if command == cmdPush || command == cmdDecision {
 		return
 	}
 	if node == "" {

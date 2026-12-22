@@ -207,3 +207,12 @@ func TestDesignMetricsContractsNotFlagged(t *testing.T) {
 		t.Fatalf("Load rejected a valid [[design_metrics.contracts]]: %v", err)
 	}
 }
+
+// [decisions] belongs to internal/decision: config check must not call it unknown. Red when
+// "decisions" leaves ownedTables.
+func TestUnknownKeyDecisionsTableAllowed(t *testing.T) {
+	path := writeRepo(t, "[decisions.workflow-push]\ndecider = \"rule\"\n", "v0.41.2")
+	if _, err := Load(path); err != nil {
+		t.Errorf("Load: %v, want [decisions.workflow-push] accepted", err)
+	}
+}

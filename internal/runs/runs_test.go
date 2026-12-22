@@ -786,3 +786,90 @@ func TestRowEndedAt(t *testing.T) {
 		t.Fatalf("closed row EndedAt = %+v, %v; want %v", hist, err, end)
 	}
 }
+
+// Turns red when SetDecision or the runs.decision column / Row.Decision scan is removed.
+func TestSetDecisionOpenRow(t *testing.T) {
+	ctx := context.Background()
+	db := openDB(t)
+	r, err := Take(ctx, db, claim("owner/a", 7, "push:7"))
+	if err != nil {
+		t.Fatalf("Take: %v", err)
+	}
+	if err := SetDecision(ctx, db, r.ID, `{"point":"workflow-push"}`); err != nil {
+		t.Fatalf("SetDecision: %v", err)
+	}
+	if got := decisionOf(t, db, r.ID); got != `{"point":"workflow-push"}` {
+		t.Errorf("Decision = %q, want the JSON written", got)
+	}
+}
+
+// Turns red when SetDecision drops the `ended_at IS NULL` guard of its UPDATE.
+func TestSetDecisionClosedRowRefused(t *testing.T) {
+	ctx := context.Background()
+	db := openDB(t)
+	r, err := Take(ctx, db, claim("owner/a", 7, "push:7"))
+	if err != nil {
+		t.Fatalf("Take: %v", err)
+	}
+	if err := Release(ctx, db, r.ID, Done, "", time.Now()); err != nil {
+		t.Fatalf("Release: %v", err)
+	}
+	if err := SetDecision(ctx, db, r.ID, "x"); !errors.Is(err, ErrNotOpen) {
+		t.Fatalf("SetDecision on a released row = %v, want ErrNotOpen", err)
+	}
+	if got := decisionOf(t, db, r.ID); got != "" {
+		t.Errorf("Decision = %q after a refused write, want empty", got)
+	}
+}
+
+// Turns red when SetDecisionClosed writes an open row, or does not write a closed one.
+func TestSetDecisionClosedWritesClosedRowOnly(t *testing.T) {
+	ctx := context.Background()
+	db := openDB(t)
+	r, err := Take(ctx, db, claim("owner/a", 7, "push:7"))
+	if err != nil {
+		t.Fatalf("Take: %v", err)
+	}
+	if err := SetDecisionClosed(ctx, db, r.ID, "x"); !errors.Is(err, ErrNotOpen) {
+		t.Fatalf("SetDecisionClosed on an open row = %v, want ErrNotOpen", err)
+	}
+	if err := Release(ctx, db, r.ID, Done, "", time.Now()); err != nil {
+		t.Fatalf("Release: %v", err)
+	}
+	if err := SetDecisionClosed(ctx, db, r.ID, "x"); err != nil {
+		t.Fatalf("SetDecisionClosed: %v", err)
+	}
+	if got := decisionOf(t, db, r.ID); got != "x" {
+		t.Errorf("Decision = %q, want x", got)
+	}
+}
+
+// Turns red when insertRun stops writing Claim.Decision.
+func TestClaimWritesDecision(t *testing.T) {
+	ctx := context.Background()
+	db := openDB(t)
+	c := claim("owner/a", 7, "push:7")
+	c.Decision = `{"point":"workflow-push","answer":"yes"}`
+	r, err := Take(ctx, db, c)
+	if err != nil {
+		t.Fatalf("Take: %v", err)
+	}
+	if got := decisionOf(t, db, r.ID); got != c.Decision {
+		t.Errorf("Decision = %q, want %q", got, c.Decision)
+	}
+}
+
+func decisionOf(t *testing.T, db *sql.DB, id int64) string {
+	t.Helper()
+	rows, err := History(context.Background(), db, "owner/a")
+	if err != nil {
+		t.Fatalf("History: %v", err)
+	}
+	for _, r := range rows {
+		if r.ID == id {
+			return r.Decision
+		}
+	}
+	t.Fatalf("run %d not in history", id)
+	return ""
+}

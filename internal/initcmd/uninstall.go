@@ -500,7 +500,7 @@ func revertRules(rel string, rules []string, created bool, load func(string) (*p
 // nothing is left. A settings.json that does not exist is not touched.
 func revertSettings(c created.Created, inFiles bool, load func(string) (*planned, error)) (notes []string, err error) {
 	containers := settingsContainers(c, inFiles)
-	if c.SettingsLanguage == "" && !containers["hooks"] && !containers["permissions"] && !containers["permissions.allow"] && !containers["autoMemoryEnabled"] {
+	if c.SettingsLanguage == "" && !containers["hooks"] && !containers["permissions"] && !containers["permissions.allow"] && !containers["autoMemoryEnabled"] && !containers[pluginSettingsKey] {
 		return nil, nil
 	}
 	p, err := load(settingsPath)
@@ -514,6 +514,7 @@ func revertSettings(c created.Created, inFiles bool, load func(string) (*planned
 
 	notes = revertLanguage(doc, c.SettingsLanguage)
 	dropAutoMemory(doc, containers)
+	dropPlugin(doc, containers)
 	dropEmptyPermissions(doc, containers)
 	dropEmptyHooks(doc, containers)
 
@@ -544,7 +545,7 @@ func settingsContainers(c created.Created, inFiles bool) map[string]bool {
 		containers[k] = true
 	}
 	if inFiles {
-		containers["hooks"], containers["permissions"], containers["permissions.allow"], containers["autoMemoryEnabled"] = true, true, true, true
+		containers["hooks"], containers["permissions"], containers["permissions.allow"], containers["autoMemoryEnabled"], containers[pluginSettingsKey] = true, true, true, true, true
 	}
 	return containers
 }
@@ -575,6 +576,30 @@ func dropAutoMemory(doc *orderedjson.Object, containers map[string]bool) {
 	}
 	if b, isBool := v.(bool); isBool && !b {
 		doc.Delete("autoMemoryEnabled")
+	}
+}
+
+// pluginSettingsKey is the created.toml settings key of the plugin init enables.
+const pluginSettingsKey = "enabledPlugins." + settings.SuperpowersPlugin
+
+// dropPlugin removes the plugin init enabled when init recorded it and it is still true,
+// and then an "enabledPlugins" that is empty.
+func dropPlugin(doc *orderedjson.Object, containers map[string]bool) {
+	pv, ok := doc.Get("enabledPlugins")
+	if !ok || !containers[pluginSettingsKey] {
+		return
+	}
+	plugins, isObj := pv.(*orderedjson.Object)
+	if !isObj {
+		return
+	}
+	if v, ok := plugins.Get(settings.SuperpowersPlugin); ok {
+		if b, isBool := v.(bool); isBool && b {
+			plugins.Delete(settings.SuperpowersPlugin)
+			if len(plugins.Keys()) == 0 {
+				doc.Delete("enabledPlugins")
+			}
+		}
 	}
 }
 

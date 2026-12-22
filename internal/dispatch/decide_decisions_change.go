@@ -1,0 +1,100 @@
+package dispatch
+
+import (
+	"slices"
+	"strconv"
+
+	"github.com/CorneeldH/lighthouse/internal/decision"
+	"github.com/CorneeldH/lighthouse/internal/forge"
+	"github.com/CorneeldH/lighthouse/internal/runs"
+)
+
+const (
+	// KindDecisionQuestion posts the decisions-change Question about PR on HeadSHA (need: do, no
+	// session) and closes run RunID as question, with ReasonArg (decisionsArg) as its reason and
+	// Decision (the asked record, with the session of the run) on its row. End ends the claude of a
+	// session run, as for any question close.
+	KindDecisionQuestion Kind = "decision_question"
+	// KindClaimDecision posts Decision, a human yes, as the 🤖 Decision and opens the processless
+	// decision row (Command cmdDecision) under TriggerKey for SessionID on Branch: no workspace,
+	// no process. A failed post claims nothing.
+	KindClaimDecision Kind = "claim_decision"
+)
+
+// decisionsArg is the close reason of a run that asked the decisions-change Question about PR pr
+// on head: the answer finds the asking row by it.
+func decisionsArg(pr int, head string) string {
+	return "decisions:" + strconv.Itoa(pr) + ":" + head
+}
+
+// isDecisionRow reports whether row is a processless decision row: opened on a human yes, it
+// owns the PR of its branch until it merges, but runs no process.
+func isDecisionRow(row runs.Row) bool { return row.Command == cmdDecision }
+
+// processless reports whether row runs no agent session in a workplace: a push row or a decision
+// row. Such a row has no done note, frees no slot when it closes, and hands no slot to the
+// fix-pr start that replaces it.
+func processless(row runs.Row) bool { return isPush(row) || isDecisionRow(row) }
+
+// decided reports whether a human said yes to decisions-change for pr on its head: a row of
+// that decision key exists whose record answers yes.
+func (c runCtx) decided(pr forge.PR) bool {
+	key := decision.Key(decision.PointDecisionsChange, decision.ObjectPR(pr.Number, pr.HeadSHA))
+	return slices.ContainsFunc(c.history, func(r runs.Row) bool {
+		d, ok := decision.ParseRecord(r.Decision)
+		return r.TriggerKey == key && ok && d.Point == decision.PointDecisionsChange && d.Answer == decision.AnswerYes
+	})
+}
+
+// mergeGate is what the widening of [decisions] does to the merge of a PR this tick.
+type mergeGate int
+
+const (
+	// gateOpen lets the merge go on: the PR does not widen, or a human said yes on its head.
+	gateOpen mergeGate = iota
+	// gateHold holds the merge this tick without a Question: the tick could not measure it.
+	gateHold
+	// gateAsk holds the merge on the decisions-change Question.
+	gateAsk
+)
+
+// wideningGate is the gate of pr for a run: open once a human said yes to it on its head, else
+// hold while its widening is unknown and ask while it widens [decisions].
+func (c runCtx) wideningGate(pr forge.PR) mergeGate {
+	switch {
+	case !pr.WidensDecisions && !pr.WideningUnknown || c.decided(pr):
+		return gateOpen
+	case pr.WideningUnknown:
+		return gateHold
+	}
+	return gateAsk
+}
+
+// decisionsWait holds the merge of pr, which widens [decisions], until a human decides: the run
+// closes on the decisions-change Question about pr on its head, which carries no session (an
+// answer never resumes one). The row's record keeps the session of the run, for the fix-pr run
+// of a no.
+func (c runCtx) decisionsWait(pr forge.PR) (Action, bool, *fixPRStart) {
+	a := c.closed(runs.Question)
+	a.Kind, a.ReasonArg = KindDecisionQuestion, decisionsArg(pr.Number, pr.HeadSHA)
+	a.PR, a.HeadSHA, a.PRURL = pr.Number, pr.HeadSHA, pr.URL
+	a.Decision = &decision.Decision{Point: decision.PointDecisionsChange,
+		Object: decision.ObjectPR(pr.Number, pr.HeadSHA), Decider: decision.KindHuman, Session: c.row.SessionID}
+	return a, true, nil
+}
+
+// decisionOutcome is outcome for a decision row, which runs no process and has no workplace or
+// transcript: only merged, closedIssue, mergeReady, green, prClosed, fixPR and timeout hold. No
+// action touches a session: Stop and End stay false.
+func (c runCtx) decisionOutcome() (Action, bool, *fixPRStart) {
+	for _, rule := range []func() (Action, bool, *fixPRStart){
+		noStart(c.merged), noStart(c.closedIssue), c.mergeReady, noStart(c.green), noStart(c.prClosed), c.fixPR,
+		noStart(c.timeout),
+	} {
+		if a, ok, fix := rule(); ok {
+			a.Stop, a.End = false, false
+			return a, true, fix
+		}
+	}
+	return Action{}, false, nil
+}

@@ -19,6 +19,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/CorneeldH/lighthouse/internal/decision"
 	"github.com/CorneeldH/lighthouse/internal/experiment"
 	"github.com/CorneeldH/lighthouse/internal/forge"
 	"github.com/CorneeldH/lighthouse/internal/protocol"
@@ -3491,7 +3492,7 @@ func originLacks(h *harness) {
 }
 
 // A permit from the classifier starts the pusher on the claimed row for exactly the Vraag's sha,
-// notes the permit on the row and posts nothing; without an after: command too.
+// notes the permit on the row and posts only the human yes; without an after: command too.
 func TestApplyPushRecoverPermit(t *testing.T) {
 	for _, after := range []string{"/lighthouse-write-pr 7", ""} {
 		t.Run("after "+after, func(t *testing.T) {
@@ -3500,12 +3501,12 @@ func TestApplyPushRecoverPermit(t *testing.T) {
 			var read []AnswerInput
 			h.env.ClassifyAnswer = classifierFake(VerdictPermit, nil, &read)
 			a := pushRecoverAction()
-			a.After, a.AnswerText, a.Step = after, "ja, push maar", "actionlint"
+			a.After, a.AnswerText, a.Step = after, "prima, push maar", "actionlint"
 			res, err := Apply(context.Background(), h.env, []Action{a})
 			if err != nil {
 				t.Fatalf("Apply: %v", err)
 			}
-			want := []AnswerInput{{Step: "actionlint", SHA: a.PermitSHA, Branch: "issue-7-x", Answer: "ja, push maar"}}
+			want := []AnswerInput{{Step: "actionlint", SHA: a.PermitSHA, Branch: "issue-7-x", Answer: "prima, push maar"}}
 			if !reflect.DeepEqual(read, want) {
 				t.Errorf("classifier read %+v, want %+v", read, want)
 			}
@@ -3520,9 +3521,11 @@ func TestApplyPushRecoverPermit(t *testing.T) {
 			if res.Started != 1 {
 				t.Errorf("Started = %d, want 1", res.Started)
 			}
-			if b := h.poster(applyRepo).bodies; len(b) != 0 {
-				t.Errorf("posted %q, want nothing", b)
+			// A permit posts its 🤖 Decision and nothing else.
+			if b := h.poster(applyRepo).bodies; len(b) != 1 {
+				t.Errorf("posted %q, want only the Decision", b)
 			}
+			postedDecision(t, h.poster(applyRepo).bodies)
 		})
 	}
 }
@@ -3542,7 +3545,7 @@ func TestApplyPushRecoverPermitStartFails(t *testing.T) {
 	if len(rows) != 1 || rows[0].Open || rows[0].Outcome != runs.StartFailed || rows[0].Verdict != `{"answer":"permit"}` {
 		t.Fatalf("rows = %+v, want one start_failed row noted permit", rows)
 	}
-	in := pushQuestion(t, "ja, push maar")
+	in := pushQuestion(t, "prima, push maar")
 	item7(&in).Comments[2].Rocket = true
 	addRows(&in, rows...)
 	got := Decide(in)
@@ -3619,6 +3622,20 @@ func assertPushReplyText(t *testing.T, body string, a Action, line string) {
 	}
 }
 
+// assertReplyRow checks the one row of a pusher reply: closed as question, without a permit note,
+// and recording the object an answer decides. Fails when classifyFlow posts the reply without
+// noting the decision on its row.
+func assertReplyRow(t *testing.T, rows []runs.Row, a Action) {
+	t.Helper()
+	if len(rows) != 1 || rows[0].Open || rows[0].Outcome != runs.Question || rows[0].Verdict != "" {
+		t.Fatalf("rows = %+v, want one question row without a note", rows)
+	}
+	want := decision.Decision{Point: decision.PointWorkflowPush, Object: decision.ObjectSHAOf(a.PermitSHA), Decider: decision.KindHuman}
+	if got, _ := decision.ParseRecord(rows[0].Decision); got != want {
+		t.Errorf("row decision %+v, want %+v", got, want)
+	}
+}
+
 // Every outcome but permit posts one sessionless pusher Vraag that says what works, starts
 // nothing, gives nothing back and closes the row as question.
 func TestApplyPushRecoverReply(t *testing.T) {
@@ -3663,9 +3680,7 @@ func TestApplyPushRecoverReply(t *testing.T) {
 			if got := h.log.all(); slices.Contains(got, "EditIssue") || slices.Contains(got, "SetStatus") || len(p.labels) != 0 {
 				t.Errorf("forge calls = %q, labels = %q, want no hand-back", got, p.labels)
 			}
-			if rows := h.history(t); len(rows) != 1 || rows[0].Open || rows[0].Outcome != runs.Question || rows[0].Verdict != "" {
-				t.Errorf("rows = %+v, want one question row without a note", rows)
-			}
+			assertReplyRow(t, h.history(t), a)
 			if !reflect.DeepEqual(p.rockets, []int64{71}) {
 				t.Errorf("rockets = %v, want the answer", p.rockets)
 			}
@@ -3692,9 +3707,10 @@ func TestApplyPushRecoverGitErrorClassifierPermit(t *testing.T) {
 			}
 			b := h.poster(applyRepo).bodies
 			if tt.start {
-				if len(*specs) != 1 || len(b) != 0 {
-					t.Errorf("specs = %+v, posted = %q, want a pusher and no reply", *specs, b)
+				if len(*specs) != 1 || len(b) != 1 {
+					t.Errorf("specs = %+v, posted = %q, want a pusher and only the Decision", *specs, b)
 				}
+				postedDecision(t, b) // the one post of a permit is its 🤖 Decision, no reply
 				return
 			}
 			if len(*specs) != 0 || len(b) != 1 || !strings.Contains(b[0], "COULD NOT CHECK") ||
@@ -4422,5 +4438,89 @@ func wantPermissionResumed(t *testing.T, h *harness, id int64, prompt string) {
 	}
 	if len(h.wp.spawned) != 1 || h.wp.spawned[0].Prompt != prompt || h.wp.spawned[0].Mode != modeResume {
 		t.Errorf("spawned %+v, want one resume with the prompt", h.wp.spawned)
+	}
+}
+
+// The pusher spec carries the decider and the approval of the action to the pusher. Red when
+// startPusher stops copying Action.Decider and Action.Approved into the PusherSpec.
+func TestStartPusherPassesDecider(t *testing.T) {
+	h, specs := pushHarness(t)
+	a := decisionPushAction()
+	a.Decider = "human"
+	if _, err := Apply(context.Background(), h.env, []Action{a}); err != nil {
+		t.Fatalf("Apply: %v", err)
+	}
+	if len(*specs) != 1 {
+		t.Fatalf("specs = %+v, want one pusher start", *specs)
+	}
+	if s := (*specs)[0]; s.Decider != "human" || !s.Approved || !s.Merge {
+		t.Errorf("spec = %+v, want Decider human, Approved, Merge", s)
+	}
+}
+
+// decisionPushAction is the KindPush of the merge pusher of PR 12 on its head after a human yes:
+// trigger decision, the decision key of workflow-merge, approved.
+func decisionPushAction() Action {
+	a := mergePushAction()
+	a.Trigger, a.TriggerKey, a.Approved = triggerDecision,
+		decision.Key(decision.PointWorkflowMerge, decision.ObjectPR(12, strings.Repeat("c", 40))), true
+	return a
+}
+
+// The merge pusher under a decision key starts like the one under a merge: key: a sessionless push
+// row (trigger handoff, as runs knows no trigger decision, the key tells it) and a merge of the PR
+// on its head, approved. Red when startPusher sets Merge only for trigger merge, or when push
+// claims the row with trigger decision (the runs CHECK refuses it and nothing starts).
+func TestStartPusherDecisionTriggerIsMerge(t *testing.T) {
+	h, specs := pushHarness(t)
+	a := decisionPushAction()
+	res, err := Apply(context.Background(), h.env, []Action{a})
+	if err != nil {
+		t.Fatalf("Apply: %v", err)
+	}
+	rows := h.history(t)
+	if len(rows) != 1 {
+		t.Fatalf("rows = %+v, want one push row", rows)
+	}
+	type rowView struct {
+		trigger, key, command string
+		open                  bool
+	}
+	if got, want := (rowView{rows[0].Trigger, rows[0].TriggerKey, rows[0].Command, rows[0].Open}),
+		(rowView{triggerHandoff, a.TriggerKey, cmdPush, true}); got != want {
+		t.Errorf("row = %+v, want %+v", got, want)
+	}
+	if len(*specs) != 1 || res.Started != 1 {
+		t.Fatalf("specs = %+v, Started = %d; want one pusher start", *specs, res.Started)
+	}
+	type specView struct {
+		merge, approved bool
+		pr              int
+		head            string
+		run             int64
+	}
+	s := (*specs)[0]
+	if got, want := (specView{s.Merge, s.Approved, s.PR, s.HeadSHA, s.RunID}),
+		(specView{true, true, 12, a.HeadSHA, rows[0].ID}); got != want {
+		t.Errorf("spec = %+v, want the approved merge of PR 12 on its head: %+v", got, want)
+	}
+}
+
+// Only the decision key of workflow-merge carries a human yes to the pusher: an approved action
+// under a merge: key still starts an unapproved merge, and an unapproved decision action stays
+// unapproved. Red when startPusher copies Action.Approved without reading the key.
+func TestStartPusherApprovedOnlyForDecisionKey(t *testing.T) {
+	merge := mergePushAction()
+	merge.Approved = true
+	unapproved := decisionPushAction()
+	unapproved.Approved = false
+	for name, a := range map[string]Action{"merge key": merge, "decision unapproved": unapproved} {
+		h, specs := pushHarness(t)
+		if _, err := Apply(context.Background(), h.env, []Action{a}); err != nil {
+			t.Fatalf("%s: Apply: %v", name, err)
+		}
+		if len(*specs) != 1 || !(*specs)[0].Merge || (*specs)[0].Approved {
+			t.Errorf("%s: specs = %+v, want one unapproved merge", name, *specs)
+		}
 	}
 }

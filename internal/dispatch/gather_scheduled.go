@@ -40,7 +40,7 @@ func withRoborev(ctx context.Context, f forge.Forge, prs map[string][]forge.PR, 
 	for branch, list := range prs {
 		list = slices.Clone(list)
 		for i, pr := range list {
-			if !mergeCandidate(pr) {
+			if !MergeCandidate(pr) {
 				continue
 			}
 			comments, err := f.Comments(ctx, pr.Number)

@@ -48,6 +48,11 @@ controller.
   ([statusmodel](https://github.com/CorneeldH/lighthouse/pull/441),
   [milestoneprioriteit](https://github.com/CorneeldH/lighthouse/pull/468),
   [CLI eerst](https://github.com/CorneeldH/lighthouse/pull/772)).
+  Uitzondering (#873): instellingen. Een wijziging in `lighthouse.toml` of in de stand (`level`,
+  `components.*`) wordt nooit direct geschreven maar een branch en PR (`settings/serve-*`), met
+  `lighthouse config set|pr|discard` als CLI-tegenhanger op dezelfde functies; alleen `host.toml`
+  van deze machine wordt direct geschreven, en vanuit de UI alleen voor sleutels op de allowlist.
+  Ontwerp: [architectuur van server](../../architecture/server.md), *Writing*.
 - **N4** Modelsuggesties op het Priorities-tabblad zonder de richting van een repo als bron
   ([prioritering](https://github.com/CorneeldH/lighthouse/pull/405),
   [statusmodel](https://github.com/CorneeldH/lighthouse/pull/441)).

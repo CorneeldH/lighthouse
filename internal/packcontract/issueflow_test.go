@@ -545,8 +545,25 @@ func TestHandoffOffersAStartButton(t *testing.T) {
 		t.Run(variant, func(t *testing.T) {
 			step6 := flat(section(t, body, "6. **Print the block**", "7. **Read your own block back**"))
 			wantAll(t, step6, "`suggestSession`", "`prompt` is the block itself", "at most 1500 characters",
-				"The block stays in the chat as well", "Not in the pause form, not in a controller run (if present)")
-			wantOrder(t, step6, "`suggestSession`", "then print the block")
+				"No start button in the pause form, in a controller run (if present)")
+		})
+	}
+}
+
+// Classification: fails when step 6 prints the full block again next to the start button (the
+// user sees the handoff twice), or stops printing it in full when the harness has no such tool.
+func TestHandoffPrintsTheBlockOnlyWithoutAStartButton(t *testing.T) {
+	for variant, body := range variants(t, writeHandoff) {
+		t.Run(variant, func(t *testing.T) {
+			step6 := flat(section(t, body, "6. **Print the block**", "7. **Read your own block back**"))
+			wantAll(t, step6, "Then do not print the block in full",
+				"one reference line per block", "the user can ask for the block as text",
+				"Without such a tool, print the block in full")
+			wantOrder(t, step6, "`suggestSession`", "Then do not print the block in full",
+				"Without such a tool, print the block in full")
+
+			out := flat(section(t, body, "## Output format", "## Rules"))
+			wantAll(t, out, "the reference line takes the place of the block and of this line")
 		})
 	}
 }
@@ -933,6 +950,29 @@ func TestStartIssueHandsBrainstormingTheReflectLessons(t *testing.T) {
 				"Everything the spec prescribes under `[project] code_language_paths`",
 				"is English, also when the spec itself is in the project language",
 				"Hand `superpowers:writing-plans` that last instruction too, for the plan.")
+		})
+	}
+}
+
+// Classification: fails when start-issue loses the instruction that the route line of
+// route-issue is no end point, or the next step per outcome, above all the restart handoff
+// (`next: /lighthouse-start-issue <nr>`, own worktree and branch) at `— blocker #<x> open`.
+func TestStartIssueRouteLineIsNoEndpoint(t *testing.T) {
+	for variant, body := range variants(t, startIssue) {
+		t.Run(variant, func(t *testing.T) {
+			step4 := section(t, body, "### 4.", "#### Scout")
+			i := strings.Index(step4, "**The route line is not the end of the run.**")
+			if i < 0 {
+				t.Fatal("step 4 lost the instruction that the route line is not the end of the run")
+			}
+			j := strings.Index(step4, "**Mark the route.**")
+			if j < i {
+				t.Fatal("the instruction must stand between the route line and the route mark")
+			}
+			wantAll(t, flat(step4[i:j]),
+				"runs nothing", "`— blocker #<x> open`", "`next: /lighthouse-start-issue <nr>`",
+				"`/lighthouse-write-handoff`", "own worktree and branch",
+				"`no handoff or question`")
 		})
 	}
 }

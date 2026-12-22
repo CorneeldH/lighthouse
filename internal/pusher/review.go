@@ -50,6 +50,15 @@ type ReviewerResult struct {
 	Approve  bool
 	Findings []Finding
 	Why      string
+	// Failed is a reject the reviewer did not give on content: it could not run, timed out,
+	// exited non-zero, or wrote no or no valid verdict (a contradictory one included). Advice
+	// counts only a reject that is not Failed as a no.
+	Failed bool
+}
+
+// failedResult is the reject of a reviewer that could not judge.
+func failedResult(topic, why string) ReviewerResult {
+	return ReviewerResult{Topic: topic, Why: why, Failed: true}
 }
 
 // Verdict is the outcome of the review: Approve only when every configured reviewer approves.
@@ -91,7 +100,7 @@ func Review(ctx context.Context, cfg hostconfig.WorkflowPush, diff string, scrub
 	results := make([]ReviewerResult, len(cfg.Reviewers))
 	refuse := func(why string) Verdict {
 		for i, rv := range cfg.Reviewers {
-			results[i] = ReviewerResult{Topic: rv.Topic, Why: why}
+			results[i] = failedResult(rv.Topic, why)
 		}
 		return decide(results)
 	}
@@ -157,13 +166,13 @@ type IntentDoc struct{ Path, Text string }
 // failure (no config, no bwrap, timeout, exit != 0, invalid JSON) is a reject, never an approve.
 func ReviewIntent(ctx context.Context, cfg hostconfig.WorkflowPush, in IntentInput, scrub, guard []string) ReviewerResult {
 	if cfg.Intent == nil {
-		return ReviewerResult{Topic: TopicIntent, Why: "COULD NOT CHECK: no [dispatch.workflow_push.intent] reviewer configured"}
+		return failedResult(TopicIntent, "COULD NOT CHECK: no [dispatch.workflow_push.intent] reviewer configured")
 	}
 	rv := *cfg.Intent
 	rv.Topic = TopicIntent
 	bwrap, err := exec.LookPath("bwrap")
 	if err != nil {
-		return ReviewerResult{Topic: TopicIntent, Why: "COULD NOT CHECK: bwrap is not on PATH; no reviewer runs without a sandbox"}
+		return failedResult(TopicIntent, "COULD NOT CHECK: bwrap is not on PATH; no reviewer runs without a sandbox")
 	}
 	_, budget := Budgets(cfg.Timeout)
 	tokens := scrubList(scrub)
@@ -256,18 +265,18 @@ type reviewerRun struct {
 func runReviewer(ctx context.Context, bwrap string, rv hostconfig.Reviewer, run reviewerRun) ReviewerResult {
 	prompt, ok := promptFor(rv.Topic)
 	if !ok {
-		return ReviewerResult{Why: fmt.Sprintf("COULD NOT CHECK: no prompt for topic %q", rv.Topic)}
+		return failedResult("", fmt.Sprintf("COULD NOT CHECK: no prompt for topic %q", rv.Topic))
 	}
 	if len(rv.Command) == 0 {
-		return ReviewerResult{Why: "COULD NOT CHECK: the reviewer has no command"}
+		return failedResult("", "COULD NOT CHECK: the reviewer has no command")
 	}
 	tmp, err := os.MkdirTemp("", "lighthouse-review-")
 	if err != nil {
-		return ReviewerResult{Why: "COULD NOT CHECK: " + err.Error()}
+		return failedResult("", "COULD NOT CHECK: "+err.Error())
 	}
 	defer func() { _ = removeTree(tmp) }()
 	if err := checkBinds(rv.Binds, run.guard, tmp); err != nil {
-		return ReviewerResult{Why: "COULD NOT CHECK: " + err.Error()}
+		return failedResult("", "COULD NOT CHECK: "+err.Error())
 	}
 	out := filepath.Join(tmp, outName)
 	command, toFile := withOut(rv.Command, out)
@@ -284,7 +293,7 @@ func runReviewer(ctx context.Context, bwrap string, rv hostconfig.Reviewer, run 
 	} else {
 		f, err := os.OpenFile(out, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 		if err != nil {
-			return ReviewerResult{Why: "COULD NOT CHECK: " + err.Error()}
+			return failedResult("", "COULD NOT CHECK: "+err.Error())
 		}
 		defer func() { _ = f.Close() }()
 		cmd.Stdout = f
@@ -294,7 +303,7 @@ func runReviewer(ctx context.Context, bwrap string, rv hostconfig.Reviewer, run 
 	cmd.WaitDelay = reviewWaitDelay
 	err = cmd.Run()
 	if ctx.Err() != nil {
-		return ReviewerResult{Why: "timeout: " + ctx.Err().Error()}
+		return failedResult("", "timeout: "+ctx.Err().Error())
 	}
 	if err != nil {
 		var exit *exec.ExitError
@@ -305,17 +314,17 @@ func runReviewer(ctx context.Context, bwrap string, rv hostconfig.Reviewer, run 
 		if text := tailOf(stderr, run.scrub); text != "" {
 			why += ": " + text
 		}
-		return ReviewerResult{Why: why}
+		return failedResult("", why)
 	}
 	text, err := readSmall(out)
 	if errors.Is(err, fs.ErrNotExist) {
-		return ReviewerResult{Why: "no output: the reviewer wrote no " + outName}
+		return failedResult("", "no output: the reviewer wrote no "+outName)
 	}
 	if err != nil {
-		return ReviewerResult{Why: "no output: " + err.Error()}
+		return failedResult("", "no output: "+err.Error())
 	}
-	approve, findings, why := parseVerdict(text)
-	return ReviewerResult{Approve: approve, Findings: findings, Why: why}
+	approve, findings, why, failed := parseVerdict(text)
+	return ReviewerResult{Approve: approve, Findings: findings, Why: why, Failed: failed}
 }
 
 // withOut replaces {out} in every argument with out; toFile reports whether any did. Without
@@ -503,8 +512,9 @@ type rawVerdict struct {
 
 // parseVerdict reads one verdict object, optionally in a ```json fence, strictly: exact-case
 // keys, no unknown or duplicate key, one value. Anything but a well-formed approve without
-// findings is a reject; why says what kind.
-func parseVerdict(text []byte) (approve bool, findings []Finding, why string) {
+// findings is a reject; why says what kind. failed is every reject but a reject with a finding
+// with evidence: the reviewer gave no verdict on content.
+func parseVerdict(text []byte) (approve bool, findings []Finding, why string, failed bool) {
 	body := strings.TrimSpace(string(text))
 	if strings.HasPrefix(body, "```") {
 		if nl := strings.IndexByte(body, '\n'); nl >= 0 {
@@ -512,14 +522,19 @@ func parseVerdict(text []byte) (approve bool, findings []Finding, why string) {
 		}
 	}
 	if err := strictShape(body); err != nil {
-		return false, nil, "invalid JSON: " + err.Error()
+		return false, nil, "invalid JSON: " + err.Error(), true
 	}
 	dec := json.NewDecoder(strings.NewReader(body))
 	dec.DisallowUnknownFields()
 	var raw rawVerdict
 	if err := dec.Decode(&raw); err != nil {
-		return false, nil, "invalid JSON: " + err.Error()
+		return false, nil, "invalid JSON: " + err.Error(), true
 	}
+	return judgeVerdict(raw)
+}
+
+// judgeVerdict is the verdict of a well-formed verdict object, as parseVerdict returns it.
+func judgeVerdict(raw rawVerdict) (approve bool, findings []Finding, why string, failed bool) {
 	evidence := 0
 	for _, f := range raw.Findings {
 		findings = append(findings, Finding{File: f.File, Line: lineOf(f.Line), Issue: f.Issue, Evidence: f.Evidence})
@@ -530,16 +545,16 @@ func parseVerdict(text []byte) (approve bool, findings []Finding, why string) {
 	switch raw.Verdict {
 	case "approve":
 		if len(findings) > 0 {
-			return false, findings, fmt.Sprintf("approve with %d finding(s) is contradictory", len(findings))
+			return false, findings, fmt.Sprintf("approve with %d finding(s) is contradictory", len(findings)), true
 		}
-		return true, nil, ""
+		return true, nil, "", false
 	case "reject":
 		if evidence == 0 {
-			return false, findings, "reject without a finding with evidence"
+			return false, findings, "reject without a finding with evidence", true
 		}
-		return false, findings, fmt.Sprintf("reject with %d finding(s)", len(findings))
+		return false, findings, fmt.Sprintf("reject with %d finding(s)", len(findings)), false
 	default:
-		return false, findings, fmt.Sprintf("verdict %q is neither approve nor reject", raw.Verdict)
+		return false, findings, fmt.Sprintf("verdict %q is neither approve nor reject", raw.Verdict), true
 	}
 }
 

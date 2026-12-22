@@ -21,7 +21,7 @@ commit, PR bodies with evidence and, with `codex`, adversarial reviews.
 | `superpowers` (Claude Code plugin) | core, expo | the steps the skills hand off: worktrees, brainstorming, plans, debugging | The skills cannot hand off; `/lighthouse-start-issue` loses its worktree, spec and plan steps. |
 | `codex` (optional) | core | adversarial reviews by another model family; `lighthouse usage codex` | `/lighthouse-review-spec` and `/lighthouse-review-plan` stop with `CODEX_MISSING`. |
 | `roborev` (optional) | core | the local review `/lighthouse-write-pr` runs itself when `[review] roborev = "local"` ([Opt-in: roborev](install.md#opt-in-roborev)) | Optional. Without it the review is skipped (`geen roborev of codex op PATH`) and the PR body says so; nothing else breaks. |
-| `uv` | python | `ruff-format-check`, `ty-gate`, `python-imports-gate` (deptry), the test gate `uv run pytest -q` | `ty-gate` and `python-imports-gate` report `COULD NOT CHECK`; `ruff-format-check` falls back to `ruff` on the `PATH`, else blocks with `COULD NOT CHECK`. The test gate `uv run pytest -q` cannot start: `commit-test-gate` reports `COULD NOT CHECK` and blocks the commit. |
+| `uv` | python | `ruff-format-check`, `ty-gate`, `python-imports-gate` (deptry), the test gate `uv run pytest -q` (through `python3 .lighthouse/scripts/gate_python.py`) | `ty-gate` and `python-imports-gate` report `COULD NOT CHECK`; `ruff-format-check` falls back to `ruff` on the `PATH`, else blocks with `COULD NOT CHECK`. The test gate `uv run pytest -q` cannot start: `commit-test-gate` reports `COULD NOT CHECK` and blocks the commit. |
 | `go` | go | `go-lint-gate`, `go-imports-gate` (`go mod tidy -diff`) | `go-lint-gate` and `go-imports-gate` report `COULD NOT CHECK` at Stop; nothing was checked. |
 | `gofmt` | go | `gofmt-check` after every edit | `gofmt-check` blocks with `COULD NOT CHECK`. |
 | `golangci-lint` | go | `go-lint-gate` | `go-lint-gate` reports `COULD NOT CHECK` at Stop; nothing was linted. |
@@ -321,7 +321,7 @@ command = "<your test command>"
 | `forge.repo` | `owner/name` on GitHub, `group/subgroup/name` on GitLab. |
 | `forge.host` | The hostname of a self-hosted GitLab. `lighthouse init --forge-host <host>` writes it. |
 | `forge.default_branch` | The branch nothing lands on directly; default `main`. |
-| `test_gate.command` | What `commit-test-gate` runs before every commit. An empty `command = ""` turns the gate off. The `python` package sets `uv run pytest -q`. |
+| `test_gate.command` | What `commit-test-gate` runs before every commit. An empty `command = ""` turns the gate off. The `python` package sets `python3 .lighthouse/scripts/gate_python.py -- uv run pytest -q`. |
 | `paths.specs`, `paths.plans` | Where specs and plans go. `lighthouse init` sets them to `.lighthouse/work/specs` and `.lighthouse/work/plans` (git-ignored work files); without the keys the built-in defaults `docs/developer/planning/specs` and `docs/developer/planning/plans` apply (a repo that never upgraded). |
 | `worktree.root` | The folder the worktrees live in; default `.claude/worktrees`. Relative, it is read from the main checkout; absolute (a leading `/`, a drive such as `C:/`), it may lie outside the repository, also in a path with spaces. See [Where the worktrees live](#where-the-worktrees-live). |
 | `forge.board` | Optional: a GitHub Project board the skills move issues on. |

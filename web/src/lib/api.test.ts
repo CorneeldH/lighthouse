@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { ApiError, fetchPriorities, fetchQuestions, fetchRuns, forgeErrorText, saveMilestoneRanks } from './api'
+import { ApiError, fetchInbox, fetchPriorities, fetchQuestions, fetchRuns, forgeErrorText, saveMilestoneRanks } from './api'
 
 afterEach(() => {
   vi.unstubAllGlobals()
@@ -138,5 +138,24 @@ describe('saveMilestoneRanks', () => {
     const err = await saveMilestoneRanks('o/r', [{ number: 6, from: 2, to: 1 }]).catch((e: unknown) => e)
     expect(err).toBeInstanceOf(ApiError)
     expect(err).toMatchObject({ status: 409, detail: 'rank changed' })
+  })
+})
+
+describe('fetchInbox', () => {
+  it('turns null lists and null blocked_by into empty arrays', async () => {
+    stubResponse(
+      '{"needs_action":[{"repo":"o/r","number":1,"title":"t","url":"u","need":"question","question":"q","answer_url":"a","returned":"","blocked":false,"blocked_by":null,"prio_weight":0}],"needs_session":null}',
+      200,
+      'application/json',
+    )
+    const inbox = await fetchInbox()
+    expect(inbox.needs_session).toEqual([])
+    expect(inbox.needs_action).toHaveLength(1)
+    expect(inbox.needs_action[0].blocked_by).toEqual([])
+  })
+
+  it('returns empty stacks when both lists are null', async () => {
+    stubResponse('{"needs_action":null,"needs_session":null}', 200, 'application/json')
+    expect(await fetchInbox()).toEqual({ needs_action: [], needs_session: [] })
   })
 })

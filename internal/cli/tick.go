@@ -350,8 +350,8 @@ func gatherRepos(ctx context.Context, env tickEnv, db *sql.DB, cfg hostconfig.Di
 		g.checked = append(g.checked, checkedRepo{repo: repo, pre: *pre})
 		g.docs = append(g.docs, newTickRepoDoc(l, in != nil, nil))
 		if in != nil {
-			// A push by hand that could not be checked must be checked again: no saved fingerprint.
-			g.gathered = append(g.gathered, gatheredRepo{repo: repo, in: *in, fp: fp, hold: pre.PushedIncomplete})
+			// What this tick could not check or read must be tried again: no saved fingerprint.
+			g.gathered = append(g.gathered, gatheredRepo{repo: repo, in: *in, fp: fp, hold: mustRegather(*pre, *in)})
 		}
 	}
 	return g
@@ -435,9 +435,32 @@ func oneLine(err error) string {
 	return strings.ReplaceAll(strings.TrimSpace(err.Error()), "\n", "; ")
 }
 
+// mustRegather reports a gather the next tick must repeat although its precheck may not change:
+// a push by hand that could not be checked (dispatch.Pre.PushedIncomplete), a [decisions] that
+// could not be read (dispatch.RepoInput.DecisionsErr) or a PR whose widening could not be measured
+// (forge.PR.WideningUnknown). Decide holds the routes these touch this tick, and none of them is
+// in the fingerprint, so a saved fingerprint would keep the repo not due.
+func mustRegather(pre dispatch.Pre, in dispatch.RepoInput) bool {
+	if pre.PushedIncomplete || in.DecisionsErr != "" {
+		return true
+	}
+	unknown := func(pr forge.PR) bool { return pr.WideningUnknown }
+	for _, it := range in.Snapshot.Items {
+		if slices.ContainsFunc(it.PRs, unknown) {
+			return true
+		}
+	}
+	for _, prs := range in.Snapshot.ScheduledPRs {
+		if slices.ContainsFunc(prs, unknown) {
+			return true
+		}
+	}
+	return false
+}
+
 // gatheredRepo is a repo whose full gather ran in this tick, with its precheck fingerprint.
-// hold keeps its tick state from being saved: its planner failed, or a push by hand could not be
-// checked (dispatch.Pre.PushedIncomplete), so the next tick must gather again.
+// hold keeps its tick state from being saved: the gather must be repeated (mustRegather), so the
+// next tick gathers again.
 type gatheredRepo struct {
 	repo repoconfig.Repo
 	in   dispatch.RepoInput
@@ -573,8 +596,8 @@ func sweepOne(ctx context.Context, env tickEnv, db *sql.DB, cfg hostconfig.Dispa
 
 // decideAndApply decides once over the gathered repos and applies the actions. Each deferral
 // gets a deferred line on errOut, each repo with a failed action an apply line. It saves the
-// fingerprint of a repo only when none of its actions was deferred or failed and its planner did
-// not fail (gatheredRepo.hold), so the next tick tries again (spec §3 step 2), and replaces the deferred rows of each gathered repo with the
+// fingerprint of a repo only when none of its actions was deferred or failed and its gather need
+// not be repeated (gatheredRepo.hold), so the next tick tries again (spec §3 step 2), and replaces the deferred rows of each gathered repo with the
 // deferrals of Decide. forges holds the forge of each gathered repo. failed reports an apply
 // line or a state that was not saved. res is the result of apply, empty without a gathered repo.
 func decideAndApply(ctx context.Context, env tickEnv, db *sql.DB, cfg hostconfig.Dispatch, facts hostFacts, forges map[string]forge.Forge,
@@ -783,6 +806,8 @@ func gatherRepo(ctx context.Context, env tickEnv, db *sql.DB, cfg hostconfig.Dis
 	if ri.IdleTicks, err = dispatch.LoadIdle(ctx, db, repo.Slug); err != nil {
 		return nil, "", &pre, err
 	}
+	env.withDecisions(ctx, cfg, repo, &ri, errOut)
+	env.withWidening(ctx, cfg, repo, &ri, errOut)
 	_, _ = fmt.Fprintf(errOut, "lighthouse: gathered %s: %d items (%s)\n", repo.Slug, len(ri.Snapshot.Items), reason)
 	return &ri, fp, &pre, nil
 }
