@@ -78,7 +78,9 @@ no status of its own; it shows what the tick, triage and the board decide. The p
   `🤖 Afgehandeld` does not settle a Returned), `internal/priorities` the prioritisation view, ordered
   by `internal/prioweight`; `refresher.go` rebuilds both on an interval, `internal/forgecache` backs
   the ETag cache. `internal/inbox` joins the two cached results into the stacks *Needs action* and
-  *Needs session* (`GET /api/inbox`, `lighthouse inbox`), split by `issuestate.Of` alone.
+  *Needs session* (`GET /api/inbox`, `lighthouse inbox`), split by `issuestate.Of` alone, and adds a
+  third group, the open milestones without open issues, taken from the cached planning
+  (`internal/inbox/milestones_test.go:TestOfEmptyMilestones`).
 - **The database.** `internal/store` opens the SQLite database that serve, tick and run share; a test package with many fresh databases sets `store.FreshFromTemplate` in its `TestMain` (`internal/cli` does), so it migrates once instead of per database, which costs about 0.3 s under `-race` (#1031); a seeded database has the schema and `user_version` of a migrated one and never overwrites a file (`internal/store/template_test.go`).
 - **Telemetry.** `internal/telemetry/report` loads the dataset of the Telemetry tab and holds its
   classification and labelling rules; `.../e2efixture` seeds a database for `web/e2e`.
@@ -156,6 +158,9 @@ no status of its own; it shows what the tick, triage and the board decide. The p
 - `/api/questions` and `/api/returned` apply `overview.QuestionsOf` and `overview.ReturnedOf` to the
   cached overview; `lighthouse questions` and `lighthouse returned` read fresh through the same functions
   and print the same body, `internal/cli/overview_parity_test.go:TestOverviewCLIMatchesEndpoint`.
+- The inbox's third group, `empty_milestones`, comes from the cached planning and admits a milestone
+  with `Open == 0 && Done >= 1`, so a milestone that never had an issue stays out,
+  `internal/inbox/milestones_test.go:TestOfEmptyMilestones`.
 - `/api/inbox` reads only the cached overview and priorities, `lighthouse inbox` reads both fresh through
   `inbox.Load`; same body, and a failure of either read fails it whole, `internal/cli/inbox_parity_test.go:TestInboxCLIMatchesEndpoint`, `internal/inbox/inbox_test.go:TestLoadErrors`.
 - The questions and the returned list come from one forge build; a request makes no forge call, `internal/server/forge_test.go:TestEndpointsShareOneBuild`.
