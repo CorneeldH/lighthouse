@@ -282,7 +282,7 @@ A repo of `[dispatch] repos` that cannot be opened (for example without a token)
 line on stderr, and the command still exits 0 with the remaining repos, as `serve` does.
 
 `GET /api/inbox` joins that overview with the priorities `serve` also keeps in memory: it makes no
-forge call of its own, and it answers 502 when either of the two failed, never half a stack.
+forge call of its own, and it answers 502 when either of the two failed (503 without repositories or token), never half a stack.
 `lighthouse inbox` prints the same two stacks (`--json`: the body of the endpoint); like
 `lighthouse questions` it reads the forge fresh, with the same repositories, flags and exit codes.
 
