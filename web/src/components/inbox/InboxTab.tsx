@@ -2,7 +2,7 @@ import type { JSX } from 'react'
 import { MachineStrip } from './MachineStrip'
 import { Stacks } from './Stacks'
 
-// The landing tab: what waits on the human, in two stacks, and under them the machine strip.
+// The landing tab: the machine strip on top, and under it what waits on the human, in two stacks.
 export function InboxTab(): JSX.Element {
   return (
     <section aria-labelledby="inbox-heading" className="space-y-6">
@@ -11,8 +11,8 @@ export function InboxTab(): JSX.Element {
           Inbox
         </h2>
       </div>
-      <Stacks />
       <MachineStrip />
+      <Stacks />
     </section>
   )
 }
