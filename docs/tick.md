@@ -808,7 +808,9 @@ groen is.
   wordt een Herstel of fix-pr-run, en de verruimingswacht hieronder.
 - **Wat een beslisser doet.** `rule` zegt altijd `yes` (bij `workflow-push` zonder reviewers of intent-toets te
   draaien). `agent` zegt `yes` als de intent-toets (alleen `workflow-push`) of elke reviewer unaniem `approve` geeft.
-  `human` vraagt altijd, met het oordeel van de reviewers als advies. Alleen `yes` kan een machine zelf geven: een
+  `human` vraagt, met het oordeel van de reviewers als advies; alleen bij `workflow-push` beslist een draaiende
+  intent-toets ook onder `human`: haar `approve` pusht zonder Vraag (een `yes` van `agent` met `by: intent`), haar
+  `reject` wordt de Vraag. Alleen `yes` kan een machine zelf geven: een
   `no`, een fout, een time-out of een onbekend antwoord van `rule` of `agent` wordt een 🤖 Vraag aan de mens met het
   oordeel als advies. Bij `workflow-merge` met `agent` of `human` ziet de review alleen de workflow-diff sinds de
   merge-base met `origin/<default branch>`.
@@ -829,8 +831,10 @@ groen is.
 - **`no` op `workflow-merge` of `decisions-change`** start een fix-pr-run (sleutel `fixpr:<pr>:<gevraagde head>`) met de
   reden als oorzaak (`reason_decision_no`); bij het plafond van 3 fix-pr-runs gaat het issue terug met
   `reason_decision_no_ceiling`. Een `no` op een gesloten PR geeft het issue terug.
-- **Het Besluit.** Elke beslissing, van een machine of van een mens, is één 🤖 Besluit-comment (punt, object,
-  antwoord, beslisser, wie, link naar de Vraag) en één veld `runs.decision` op de rij. De uitvoerder leest de rij,
+- **Het Besluit.** Elke beslissing staat als één veld `runs.decision` op de rij. Een beslissing van een mens of van
+  `agent` is daarnaast één 🤖 Besluit-comment (punt, object, antwoord, beslisser, wie, link naar de Vraag); een `yes`
+  van `rule` krijgt geen eigen Besluit, maar staat met punt, object, antwoord en beslisser in de push-notitie of de
+  🤖 Klaar van de merge. De uitvoerder leest de rij,
   nooit de comment. Het Besluit wordt vóór de actie geplaatst; mislukt de post, dan gebeurt er niets: de pusher
   geeft terug met `decision post failed` en tick geeft het issue terug aan een mens.
 - **De verruimingswacht (`decisions-change`).** Tick meet per merge-klare PR van de repo zelf (open, geen draft,
