@@ -159,7 +159,8 @@ no status of its own; it shows what the tick, triage and the board decide. The p
   cached overview; `lighthouse questions` and `lighthouse returned` read fresh through the same functions
   and print the same body, `internal/cli/overview_parity_test.go:TestOverviewCLIMatchesEndpoint`.
 - The inbox's third group, `empty_milestones`, comes from the cached planning and admits a milestone
-  with `Open == 0 && Done >= 1`, so a milestone that never had an issue stays out,
+  with `Open == 0 && Done >= 1`, so a milestone with no issue closed as completed (`Done == 0`, also when
+  every issue was closed `not_planned`) stays out,
   `internal/inbox/milestones_test.go:TestOfEmptyMilestones`.
 - `/api/inbox` reads only the cached overview and priorities, `lighthouse inbox` reads both fresh through
   `inbox.Load`; same body, and a failure of either read fails it whole, `internal/cli/inbox_parity_test.go:TestInboxCLIMatchesEndpoint`, `internal/inbox/inbox_test.go:TestLoadErrors`.
