@@ -45,9 +45,12 @@ const MAX_OUTSIDE = 3
 const colorOf = (colors: Map<string, string>, n: GNode): string =>
   n.milestone ? (colors.get(`${n.repo}#m${n.milestone.number}`) ?? NO_MILESTONE_COLOR) : NO_MILESTONE_COLOR
 
+// Open is every state but done: the blocks that still carry work.
+const isOpen = (b: BlockData): boolean => b.state !== 'done'
+
 function meta(row: MilestoneRow, own: BlockData[]): string {
   const active = own.filter((b) => b.state === 'active').length
-  const notYet = own.filter((b) => b.state !== 'active' && b.state !== 'done').length
+  const notYet = own.filter((b) => b.state !== 'active' && isOpen(b)).length
   const base = `${row.done} done · ${active} active · ${notYet} not yet`
   const n = row.outside.length
   return n === 0 ? base : `${base} · ${n} outside blocker${n === 1 ? '' : 's'}`
@@ -111,7 +114,7 @@ function Row({ row, colors, moves }: { row: MilestoneRow; colors: Map<string, st
   const [barRef, barWidth] = useWidth<HTMLDivElement>()
   // Outside blockers have their own column (row.outside); the bar holds the milestone's own blocks.
   const own = row.blocks
-  const open = own.filter((b) => b.state !== 'done')
+  const open = own.filter(isOpen)
   const labels = barLabels(barWidth, own.length, open.length)
   // The bar shows the number of every open issue unless even the open blocks are too narrow;
   // only then does the row name its open issues in a line of its own.
@@ -190,7 +193,7 @@ function Row({ row, colors, moves }: { row: MilestoneRow; colors: Map<string, st
               </span>
             ) : (
               own.map((b) => {
-                const wide = labels === 'all' || (labels === 'open' && b.state !== 'done')
+                const wide = labels === 'all' || (labels === 'open' && isOpen(b))
                 return (
                   <Block
                     key={`${b.repo}#${b.nr}`}
