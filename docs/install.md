@@ -224,7 +224,7 @@ The API is read-only. Its routes:
 | `GET /api/health` | the version of the binary and the commit and status of its embedded UI |
 | `GET /api/usage` | the Claude and Codex usage windows |
 | `GET /api/runs` | the open and parked runs and the deferred starts, from the tick state |
-| `GET /api/inbox` | the stacks *Needs action* and *Needs session* of the Inbox tab, from the overview and the priorities `serve` keeps in memory; CLI: `lighthouse inbox` |
+| `GET /api/inbox` | the stacks *Needs action* and *Needs session* and the group *Milestones without open issues* (`empty_milestones`) of the Inbox tab, from the overview and the priorities `serve` keeps in memory; CLI: `lighthouse inbox` |
 | `GET /api/questions` | the open questions, from the overview `serve` keeps in memory (see below); CLI: `lighthouse questions` |
 | `GET /api/returned` | the returned issues, from the same overview; CLI: `lighthouse returned` |
 | `GET /api/cleanup` | the workspaces to clean up, from the database |
@@ -291,7 +291,7 @@ line on stderr, and the command still exits 0 with the remaining repos, as `serv
 
 `GET /api/inbox` joins that overview with the priorities `serve` also keeps in memory: it makes no
 forge call of its own, and it answers 502 when either of the two failed (503 without repositories or token), never half a stack.
-`lighthouse inbox` prints the same two stacks (`--json`: the body of the endpoint); like
+`lighthouse inbox` prints the same three groups (`--json`: the body of the endpoint); like
 `lighthouse questions` it reads the forge fresh, with the same repositories, flags and exit codes.
 
 A new question or return is on the page within one tick interval (3 minutes) of its comment. The
