@@ -4,6 +4,7 @@ summary: "The tick: gathers, decides and applies runs per repo, in workplaces, w
 packages:
   - internal/brakefaults
   - internal/cron
+  - internal/decision
   - internal/designmetrics/...
   - internal/dispatch
   - internal/experiment
@@ -30,6 +31,7 @@ packages:
 |---|---|
 | [internal/brakefaults](../../internal/brakefaults) | Package brakefaults records the periods in which a brake stayed closed because a measurement failed, and tells a human which of them to look at. |
 | [internal/cron](../../internal/cron) | Package cron parses five-field cron expressions and finds the most recent scheduled slot at or before a moment, optionally thinned to every n-th week. |
+| [internal/decision](../../internal/decision) | Package decision holds the decision points of the workflow route: the fixed question, the fixed answers and the allowed deciders of each point, the keys and objects that name a decision, and the parser of a human answer. |
 | [internal/designmetrics](../../internal/designmetrics) | Package designmetrics measures design axes of a repository over time (duplication, imports, change amplification, hotspots) and writes the scores to lighthouse.db. |
 | [internal/designmetrics/designmetricstest](../../internal/designmetrics/designmetricstest) | Package designmetricstest builds git fixtures for the design-metrics tests: a bare origin and a clone of it, with commits at fixed dates. |
 | [internal/dispatch](../../internal/dispatch) | Package dispatch turns forge reads into the per-repo snapshot a tick decides on. |
