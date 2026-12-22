@@ -42,11 +42,18 @@ func (c issueCtx) answerDecision(q *parsed) (planned, bool) {
 		return c.returned("reason_answer_no_object", ""), true
 	}
 	d := *withAnswer(*askedOf(row, "", q, ans), answer)
+	p, ok := c.answerRoute(q, pr, head, reason, d, parseTime(ans.CreatedAt))
+	p.AskingRunID = row.ID // the row a no with no executing row attaches its shadow verdict to
+	return p, ok
+}
+
+// answerRoute is the plan of the human answer d to Question q about PR pr on head.
+func (c issueCtx) answerRoute(q *parsed, pr int, head, reason string, d decision.Decision, at time.Time) (planned, bool) {
 	switch {
 	case decisionsQuestion(q.Header):
 		return c.decisionsAnswer(pr, head, reason, d)
-	case answer == decision.AnswerYes:
-		return c.mergeYes(pr, head, d, parseTime(ans.CreatedAt))
+	case d.Answer == decision.AnswerYes:
+		return c.mergeYes(pr, head, d, at)
 	}
 	return c.decisionNo(pr, head, "", reason, d)
 }

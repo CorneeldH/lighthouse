@@ -82,13 +82,16 @@ func (ap applier) claimDecision(ctx context.Context, a Action) error {
 	if err := ap.postDecision(ctx, a, a.Decision); err != nil {
 		return err
 	}
-	_, err := runs.Take(ctx, ap.env.DB, runs.Claim{
+	run, err := runs.Take(ctx, ap.env.DB, runs.Claim{
 		Repo: a.Repo, Issue: a.Issue, SessionID: a.SessionID, Mode: modeStart, Trigger: triggerHandoff,
 		TriggerKey: a.TriggerKey, Command: cmdDecision, Branch: a.Branch, Now: ap.env.Now(), Decision: rowJSON(a.Decision),
 	})
 	if errors.Is(err, runs.ErrClaimed) || errors.Is(err, runs.ErrTriggerSpent) {
 		ap.logf("%s#%d: %s not claimed: %v", a.Repo, a.Issue, a.TriggerKey, err)
 		return nil
+	}
+	if err == nil {
+		ap.shadowOf(ctx, a, a.Decision, run.ID)
 	}
 	return err
 }

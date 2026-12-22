@@ -276,6 +276,7 @@ func (ap applier) applyReturn(ctx context.Context, a Action) error {
 	if err := ap.postDecision(ctx, a, a.Decision); err != nil {
 		return err
 	}
+	ap.shadowOf(ctx, a, a.Decision, 0)
 	body := protocol.RenderReturned(reasonText(a), a.SessionID, a.TranscriptURL,
 		RenderDetail(a.Detail, ap.gitStand(ctx, a), a.RunReturn, a.Language), a.Language, a.TranscriptNone)
 	if _, err := ap.env.Forge(a.Repo).CreateComment(ctx, a.Issue, body); err != nil {
@@ -690,6 +691,7 @@ func (ap applier) start(ctx context.Context, a Action, res *Result) error {
 	if done {
 		return err
 	}
+	ap.shadowOf(ctx, a, a.Decision, c.run.ID)
 	if done, err := ap.afterClaim(ctx, a, p, c); done {
 		return err
 	}
@@ -965,6 +967,7 @@ func (ap applier) push(ctx context.Context, a Action, res *Result) error {
 		return err
 	}
 	ap.recordAnswer(ctx, a, run.ID)
+	ap.shadowOf(ctx, a, a.Decision, run.ID)
 	if a.CommentID > 0 {
 		if err := env.Forge(a.Repo).Acknowledge(ctx, a.Issue, a.CommentID); err != nil {
 			ap.logf("%s#%d: rocket on comment %d: %v", a.Repo, a.Issue, a.CommentID, err)
@@ -1170,6 +1173,7 @@ func (ap applier) permitFlow(ctx context.Context, a Action, run runs.Run, res *R
 	if err := ap.postDecision(ctx, a, yes); err != nil {
 		return ap.recoverPostFailed(ctx, run.ID, "post decision", err)
 	}
+	ap.shadowOf(ctx, a, yes, run.ID)
 	return ap.startPusher(ctx, a, run, res)
 }
 
@@ -1191,6 +1195,7 @@ func (ap applier) refuseFlow(ctx context.Context, a Action, run runs.Run) error 
 			ap.logf("%s#%d: %s: note the no on run %d: %v", a.Repo, a.Issue, a.TriggerKey, a.AskingRunID, err)
 		}
 	}
+	ap.shadowOf(ctx, a, no, 0)
 	body := protocol.RenderPushRepair(protocol.PushReply{Worktree: a.Worktree, Branch: a.Branch, After: a.After,
 		Lane: a.Lane, Step: a.Step, Question: a.QuestionURL}, humanReasonOf(a.AnswerText), a.Language)
 	if _, err := ap.env.Forge(a.Repo).CreateComment(ctx, a.Issue, body); err != nil {
