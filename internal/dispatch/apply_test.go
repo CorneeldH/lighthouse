@@ -3492,7 +3492,7 @@ func originLacks(h *harness) {
 }
 
 // A permit from the classifier starts the pusher on the claimed row for exactly the Vraag's sha,
-// notes the permit on the row and posts nothing; without an after: command too.
+// notes the permit on the row and posts only the human yes; without an after: command too.
 func TestApplyPushRecoverPermit(t *testing.T) {
 	for _, after := range []string{"/lighthouse-write-pr 7", ""} {
 		t.Run("after "+after, func(t *testing.T) {
@@ -3521,9 +3521,11 @@ func TestApplyPushRecoverPermit(t *testing.T) {
 			if res.Started != 1 {
 				t.Errorf("Started = %d, want 1", res.Started)
 			}
-			if b := h.poster(applyRepo).bodies; len(b) != 0 {
-				t.Errorf("posted %q, want nothing", b)
+			// A permit posts its 🤖 Decision and nothing else.
+			if b := h.poster(applyRepo).bodies; len(b) != 1 {
+				t.Errorf("posted %q, want only the Decision", b)
 			}
+			postedDecision(t, h.poster(applyRepo).bodies)
 		})
 	}
 }
@@ -3705,9 +3707,10 @@ func TestApplyPushRecoverGitErrorClassifierPermit(t *testing.T) {
 			}
 			b := h.poster(applyRepo).bodies
 			if tt.start {
-				if len(*specs) != 1 || len(b) != 0 {
-					t.Errorf("specs = %+v, posted = %q, want a pusher and no reply", *specs, b)
+				if len(*specs) != 1 || len(b) != 1 {
+					t.Errorf("specs = %+v, posted = %q, want a pusher and only the Decision", *specs, b)
 				}
+				postedDecision(t, b) // the one post of a permit is its 🤖 Decision, no reply
 				return
 			}
 			if len(*specs) != 0 || len(b) != 1 || !strings.Contains(b[0], "COULD NOT CHECK") ||

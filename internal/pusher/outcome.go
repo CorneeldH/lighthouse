@@ -291,11 +291,13 @@ func renderQuestion(q questionInput, language string) string {
 }
 
 // questionLines are the question of a Question and its close line: the hint as the question, or
-// for the decision point the fixed question of workflow-push and the hint below it.
+// for the decision point the fixed question of workflow-push, the hint and the answers of the
+// point (yes, or no with a reason, which tick turns into a Herstel) below it.
 func questionLines(q questionInput, hintKey, language string) []string {
 	h := func(key string) string { return protocol.Heading(key, language) }
 	if q.point {
-		return []string{"", decision.QuestionLine(decision.PointWorkflowPush, language), "", h(hintKey), "", h("question_close")}
+		return []string{"", decision.QuestionLine(decision.PointWorkflowPush, language), "", h(hintKey), "",
+			h("decision_answer_hint"), "", h("question_close")}
 	}
 	return []string{"", "**" + h("question_label") + ":** " + h(hintKey), "", h("question_close")}
 }

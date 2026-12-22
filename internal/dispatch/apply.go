@@ -97,12 +97,13 @@ type Env struct {
 // is about, and the user's answer.
 type AnswerInput struct{ Step, SHA, Branch, Answer string }
 
-// AnswerVerdict is what an answer means: "permit", "pushed" or "other".
+// AnswerVerdict is what an answer means: "permit", "pushed", "no" or "other".
 type AnswerVerdict string
 
 const (
 	VerdictPermit AnswerVerdict = "permit" // the user allows the push of the SHA
 	VerdictPushed AnswerVerdict = "pushed" // the user says they pushed it themselves
+	VerdictNo     AnswerVerdict = "no"     // the user clearly says not to push, with a reason what to change
 	VerdictOther  AnswerVerdict = "other"  // anything else, in doubt too
 )
 
@@ -929,9 +930,14 @@ func ScrubbedEnv(getenv func(string) string, tokenEnv string) []string {
 // pusher (trigger merge, or decision after a human yes) is started the same way, with the PR and
 // head instead of a worktree; runs knows no trigger merge or decision, so its row takes handoff,
 // and its key merge:<pr>:<head> or decision:workflow-merge:pr:<n>@<head> tells it.
-// A push by hand (trigger pushed) claims its row as answer, with the 🚀 on the Vraag.
+// A push by hand (trigger pushed) claims its row as answer, with the 🚀 on the Vraag. A push with
+// a human Decision posts it first and records it on the claimed row; a post that fails claims and
+// starts nothing, so the next tick plans the answer again.
 func (ap applier) push(ctx context.Context, a Action, res *Result) error {
 	env := ap.env
+	if err := ap.postDecision(ctx, a, a.Decision); err != nil {
+		return err
+	}
 	trigger := "handoff"
 	if a.Trigger == triggerPushAnswer || a.Trigger == triggerPushed {
 		// runs knows no trigger pushed: the key pushed:<id> tells it from an answer.
@@ -939,7 +945,7 @@ func (ap applier) push(ctx context.Context, a Action, res *Result) error {
 	}
 	run, err := runs.Take(ctx, env.DB, runs.Claim{
 		Repo: a.Repo, Issue: a.Issue, Mode: "start", Trigger: trigger, TriggerKey: a.TriggerKey,
-		Command: cmdPush, Branch: a.Branch, Now: env.Now(),
+		Command: cmdPush, Branch: a.Branch, Now: env.Now(), Decision: rowJSON(a.Decision),
 	})
 	if errors.Is(err, runs.ErrClaimed) || errors.Is(err, runs.ErrTriggerSpent) {
 		ap.logf("%s#%d: %s not claimed: %v", a.Repo, a.Issue, a.TriggerKey, err)
@@ -955,6 +961,27 @@ func (ap applier) push(ctx context.Context, a Action, res *Result) error {
 		}
 	}
 	return ap.startPusher(ctx, a, run, res)
+}
+
+// postDecision posts d as the 🤖 Decision of a's issue; nil d posts nothing.
+func (ap applier) postDecision(ctx context.Context, a Action, d *decision.Decision) error {
+	if d == nil {
+		return nil
+	}
+	if _, err := ap.env.Forge(a.Repo).CreateComment(ctx, a.Issue, decision.RenderComment(*d, "", "", a.Language)); err != nil {
+		return fmt.Errorf("%s#%d: post decision: %w", a.Repo, a.Issue, err)
+	}
+	return nil
+}
+
+// rowJSON is d as runs.decision holds it, without the request (the comment's only); "" for nil.
+func rowJSON(d *decision.Decision) string {
+	if d == nil {
+		return ""
+	}
+	r := *d
+	r.Request = ""
+	return r.JSON()
 }
 
 // startPusher starts the pusher on the claimed push row run, with a.PermitSHA as its permit. A
@@ -1073,33 +1100,99 @@ func (ap applier) originContains(ctx context.Context, a Action) (originState, er
 
 // classifyFlow reads the answer to a pusher question that origin does not satisfy in plain
 // language; gitErr is the git failure of originContains, nil when origin simply lacks the SHA.
-// A permit notes itself on the claimed row (pushTargetOf reads it on a retry) and starts the
-// pusher for exactly the Vraag's SHA; a note that does not write starts nothing. Any other
-// verdict, a failing or missing classifier included, posts one reply that says what works and
-// closes the row as question: the reply is the open Vraag for the next answer.
+// A permit starts the pusher (permitFlow), a no becomes a Herstel (refuseFlow). Any other
+// verdict, a failing or missing classifier included, posts one reply that says what works
+// (replyFlow).
 func (ap applier) classifyFlow(ctx context.Context, a Action, run runs.Run, gitErr error, res *Result) error {
 	if gitErr != nil {
 		ap.logf("%s#%d: %s: git could not tell whether origin has %s: %v", a.Repo, a.Issue, a.TriggerKey, a.PermitSHA, gitErr)
 	}
-	verdict := VerdictOther
-	readable := false
-	if classify := ap.env.ClassifyAnswer; classify != nil {
-		v, err := classify(ctx, AnswerInput{Step: a.Step, SHA: a.PermitSHA, Branch: a.Branch, Answer: a.AnswerText})
-		switch {
-		case err != nil:
-			ap.logf("%s#%d: %s: classifier: %v", a.Repo, a.Issue, a.TriggerKey, err)
-		case v == VerdictPermit || v == VerdictPushed || v == VerdictOther:
-			verdict, readable = v, true
-		default:
-			ap.logf("%s#%d: %s: classifier: unknown verdict %q", a.Repo, a.Issue, a.TriggerKey, v)
+	verdict, readable := ap.classify(ctx, a)
+	switch verdict {
+	case VerdictPermit:
+		return ap.permitFlow(ctx, a, run, res)
+	case VerdictNo:
+		return ap.refuseFlow(ctx, a, run)
+	}
+	return ap.replyFlow(ctx, a, run, gitErr, verdict, readable)
+}
+
+// classify is the classifier's verdict on a's answer, and whether it read one: a missing or
+// failing classifier, or an unknown verdict, is other and unreadable.
+func (ap applier) classify(ctx context.Context, a Action) (AnswerVerdict, bool) {
+	classify := ap.env.ClassifyAnswer
+	if classify == nil {
+		return VerdictOther, false
+	}
+	v, err := classify(ctx, AnswerInput{Step: a.Step, SHA: a.PermitSHA, Branch: a.Branch, Answer: a.AnswerText})
+	switch {
+	case err != nil:
+		ap.logf("%s#%d: %s: classifier: %v", a.Repo, a.Issue, a.TriggerKey, err)
+	case !slices.Contains([]AnswerVerdict{VerdictPermit, VerdictPushed, VerdictNo, VerdictOther}, v):
+		ap.logf("%s#%d: %s: classifier: unknown verdict %q", a.Repo, a.Issue, a.TriggerKey, v)
+	default:
+		return v, true
+	}
+	return VerdictOther, false
+}
+
+// questionRecord is the record of the answered Question a carries (decide's Asked), or, without
+// one, workflow-push on the permitted SHA by a human.
+func questionRecord(a Action) decision.Decision {
+	if a.Asked != nil {
+		return *a.Asked
+	}
+	return decision.Decision{Point: decision.PointWorkflowPush, Object: decision.ObjectSHAOf(a.PermitSHA), Decider: decision.KindHuman}
+}
+
+// permitFlow is a permit of the classifier: it notes the permit and the human yes on the claimed
+// row (pushTargetOf reads the permit on a retry), posts the yes as a 🤖 Decision and starts the
+// pusher for exactly the Vraag's SHA. A note that does not write starts nothing (start_failed); a
+// Decision the forge refuses starts nothing either and closes the row as returned.
+func (ap applier) permitFlow(ctx context.Context, a Action, run runs.Run, res *Result) error {
+	yes := withAnswer(questionRecord(a), decision.AnswerYes)
+	if err := runs.SetVerdict(ctx, ap.env.DB, run.ID, permitVerdict); err != nil {
+		return ap.startFailed(ctx, run.ID, "note permit", err)
+	}
+	if err := runs.SetDecision(ctx, ap.env.DB, run.ID, rowJSON(yes)); err != nil {
+		return ap.startFailed(ctx, run.ID, "note decision", err)
+	}
+	if err := ap.postDecision(ctx, a, yes); err != nil {
+		return ap.recoverPostFailed(ctx, run.ID, "post decision", err)
+	}
+	return ap.startPusher(ctx, a, run, res)
+}
+
+// refuseFlow is a no of the classifier: the claimed row records the human no, the no is posted as
+// a 🤖 Decision and noted on the row that asked, and tick posts its own 🤖 Herstel with the
+// Vraag's fields and the human's reason, which the next tick resumes the handoff run on
+// (repairResume). The row closes as handoff; a write or post that fails closes it as returned,
+// and without the Decision no Herstel follows.
+func (ap applier) refuseFlow(ctx context.Context, a Action, run runs.Run) error {
+	no := withAnswer(questionRecord(a), decision.AnswerNo)
+	if err := runs.SetDecision(ctx, ap.env.DB, run.ID, rowJSON(no)); err != nil {
+		return ap.recoverPostFailed(ctx, run.ID, "note decision", err)
+	}
+	if err := ap.postDecision(ctx, a, no); err != nil {
+		return ap.recoverPostFailed(ctx, run.ID, "post decision", err)
+	}
+	if a.AskingRunID > 0 {
+		if err := runs.SetDecisionClosed(ctx, ap.env.DB, a.AskingRunID, rowJSON(no)); err != nil {
+			ap.logf("%s#%d: %s: note the no on run %d: %v", a.Repo, a.Issue, a.TriggerKey, a.AskingRunID, err)
 		}
 	}
-	if verdict == VerdictPermit {
-		if err := runs.SetVerdict(ctx, ap.env.DB, run.ID, permitVerdict); err != nil {
-			return ap.startFailed(ctx, run.ID, "note permit", err)
-		}
-		return ap.startPusher(ctx, a, run, res)
+	body := protocol.RenderPushRepair(protocol.PushReply{Worktree: a.Worktree, Branch: a.Branch, After: a.After,
+		Lane: a.Lane, Step: a.Step, Question: a.QuestionURL}, humanReasonOf(a.AnswerText), a.Language)
+	if _, err := ap.env.Forge(a.Repo).CreateComment(ctx, a.Issue, body); err != nil {
+		return ap.recoverPostFailed(ctx, run.ID, "post repair", err)
 	}
+	return ap.closeRun(ctx, run.ID, runs.Handoff, "")
+}
+
+// replyFlow posts the reply to an answer that is no permit and no no, and closes the row as
+// question: the reply is the open Vraag for the next answer. Its row records what an answer to it
+// decides, before the post.
+func (ap applier) replyFlow(ctx context.Context, a Action, run runs.Run, gitErr error, verdict AnswerVerdict, readable bool) error {
 	h := func(key string) string { return protocol.Heading(key, a.Language) }
 	var line []string
 	switch {
@@ -1117,7 +1210,6 @@ func (ap applier) classifyFlow(ctx context.Context, a Action, run runs.Run, gitE
 		SHA: a.PermitSHA, Worktree: a.Worktree, Branch: a.Branch, After: a.After, Lane: a.Lane, Step: a.Step,
 		Question: a.QuestionURL, Line: strings.Join(line, " "), Command: pushCommand(a.Worktree),
 	}, a.Language)
-	// The reply is the open Vraag: its row records what an answer to it decides, before the post.
 	asked := decision.Decision{Point: decision.PointWorkflowPush, Object: decision.ObjectSHAOf(a.PermitSHA), Decider: decision.KindHuman}
 	if err := runs.SetDecision(ctx, ap.env.DB, run.ID, asked.JSON()); err != nil {
 		return ap.recoverPostFailed(ctx, run.ID, "note decision", err)

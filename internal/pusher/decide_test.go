@@ -383,3 +383,36 @@ func TestNoteQuestionWithoutSHARecordsNothing(t *testing.T) {
 		}
 	}
 }
+
+// Without --decider a shadow Question is the Question of before, byte for byte up to its red
+// step, and its row still records the object an answer decides. Fails when the Question without
+// a decider gains the question of the point or the answer hint, or ask stops noting the object.
+func TestQuestionRowCarriesObjectWithoutDecider(t *testing.T) {
+	r := newRunFix(t, hostconfig.ReviewShadow, nil)
+	head := r.commitWorkflow("ci.yml", preMergeWF)
+	r.run()
+	h := func(key string) string { return protocol.Heading(key, "nl") }
+	want := "🤖 Vraag · push-workflows\nneed: do\nsha: " + head + "\nworktree: " + r.wt + "\nbranch: " + branch +
+		"\nafter: /lighthouse-write-pr 1\nstep: review\n\n**Vraag:** " + permitLine() + "\n\n" + h("question_close") +
+		"\n\n**Rode stap:** review\n```text\n" + h("question_push_shadow") + "\n```\n"
+	if body := r.forge.last(t); !strings.HasPrefix(body, want) {
+		t.Errorf("Question changed without --decider:\n%s\nwant it to start with:\n%s", body, want)
+	}
+	r.wantAsked(head, decision.AnswerYes)
+}
+
+// Under --decider the Question names the answers of the point, yes or no with a reason, below the
+// permit hint and above the close line: a no becomes a Herstel. Fails when questionLines leaves
+// decision_answer_hint out of a decision-point Question, or puts it after the close line.
+func TestDecidePushQuestionShowsAnswerHint(t *testing.T) {
+	r := newRunFix(t, hostconfig.ReviewShadow, nil)
+	r.req.Decider = decision.KindHuman
+	r.commitWorkflow("ci.yml", preMergeWF)
+	r.run()
+	body := r.forge.last(t)
+	hint := strings.Index(body, protocol.Heading("decision_answer_hint", "nl"))
+	permit, closeLine := strings.Index(body, permitLine()), strings.Index(body, protocol.Heading("question_close", "nl"))
+	if hint < 0 || hint < permit || hint > closeLine {
+		t.Errorf("answer hint at %d, permit hint at %d, close line at %d; want the hint between them:\n%s", hint, permit, closeLine, body)
+	}
+}

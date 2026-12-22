@@ -199,7 +199,15 @@ type Action struct {
 	PermitSHA  string       `json:"permit_sha,omitempty"` // push: the SHA a user's answer allowed
 	Decider    string       `json:"decider,omitempty"`    // push: the effective decider of the point, "" without [decisions]
 	Approved   bool         `json:"approved,omitempty"`   // merge push: a human already said yes
-	Body       string       `json:"body,omitempty"`       // repost: the comment, literal
+	// Decision is a human decision apply posts as a 🤖 Decision before the kind's own work (and
+	// records on the claimed row); a failed post executes nothing. A push on the answer `push`.
+	Decision *decision.Decision `json:"decision,omitempty"`
+	// Asked is of a push_recover: the record of the answered Question without its answer (point,
+	// object, advice, by and request), which classifyFlow completes with yes or no as the verdict
+	// says. AskingRunID is the row that asked it, which a human no is noted on.
+	Asked       *decision.Decision `json:"asked,omitempty"`
+	AskingRunID int64              `json:"asking_run_id,omitempty"`
+	Body        string             `json:"body,omitempty"` // repost: the comment, literal
 	// AnswerText and After are of a push_recover: the user's answer, and the after: command of the Vraag.
 	AnswerText string `json:"answer_text,omitempty"`
 	After      string `json:"after,omitempty"`
@@ -1972,20 +1980,31 @@ func (c issueCtx) pushTargetOf(key string) (pushTarget, bool) {
 	// The answer has no protocol header, so it is not in c.hs: the walk goes over the thread and
 	// stops at the answer. A pusher Vraag after it is not the one the user answered, and its SHA
 	// must never get the permit.
-	var q *protocol.Header
+	q, ok := c.questionBefore(id)
+	if !ok || !validQuestionTarget(q.Header) {
+		return pushTarget{}, false
+	}
+	// The permit is the asking row's object, as for the first attempt (pushAnswer).
+	if t.permit, ok = c.permitSHA(q.Header, q.Time); !ok {
+		return pushTarget{}, false
+	}
+	t.trigger, t.worktree, t.branch = triggerPushAnswer, q.Header.Fields["worktree"], q.Header.Fields["branch"]
+	return t, true
+}
+
+// questionBefore is the last pusher Vraag in the thread before the comment with id, with its time.
+func (c issueCtx) questionBefore(id int64) (parsed, bool) {
+	var q parsed
+	found := false
 	for _, com := range c.it.Comments {
 		if com.ID == id {
 			break
 		}
 		if h, ok := protocol.ParseHeader(com.Body); ok && pusherQuestion(h) {
-			q = &h
+			q, found = parsed{Comment: com, Header: h, Time: parseTime(com.CreatedAt)}, true
 		}
 	}
-	if q == nil || !validQuestionTarget(*q) {
-		return pushTarget{}, false
-	}
-	t.trigger, t.worktree, t.branch, t.permit = triggerPushAnswer, q.Fields["worktree"], q.Fields["branch"], q.Fields["sha"]
-	return t, true
+	return q, found
 }
 
 // permitVerdict is the note apply writes on a pushanswer row whose answer the classifier read as
@@ -2528,9 +2547,10 @@ func fencedReason(body string) string {
 
 // repairRounds counts the Herstel rounds of the issue without green in between: the push rows
 // (key push:<id> or pushed:<id>, no merge pusher) from new to old, skipping a failed start and the open row,
-// counting each that closed as handoff without a pushed SHA (it ended in a Herstel). It stops at
-// the first row that ended otherwise (pushed, question, returned), and at a row that started
-// before the last Returned of the token login: after a hand-back the count starts again.
+// counting each that closed as handoff without a pushed SHA (it ended in a Herstel) and each that
+// closed as question on which a human said no (tick's Herstel followed; repairRound). It stops at
+// the first row that ended otherwise (pushed, a question without a no, returned), and at a row
+// that started before the last Returned of the token login: after a hand-back the count starts again.
 func (c issueCtx) repairRounds() int {
 	var handBack time.Time
 	for _, p := range c.hs {
@@ -2539,16 +2559,17 @@ func (c issueCtx) repairRounds() int {
 		}
 	}
 	n := 0
+	until := endOfTime
 	for i := len(c.repo.History) - 1; i >= 0; i-- {
 		row := c.repo.History[i]
 		if row.Issue != c.it.Issue || !isPush(row) || !pushTriggered(row.TriggerKey) ||
 			row.Open || row.Outcome == runs.StartFailed {
 			continue
 		}
-		if row.StartedAt.Before(handBack) || row.Outcome != runs.Handoff || row.PushedSHA != "" {
+		if row.StartedAt.Before(handBack) || !c.repairRound(row, until) {
 			break
 		}
-		n++
+		n, until = n+1, row.StartedAt
 	}
 	return n
 }
@@ -2891,11 +2912,20 @@ func (c issueCtx) mergeRowPush(pr forge.PR, approved bool, attempt int, at time.
 // session whose fields name the SHA, the worktree and the branch of the red push. Any other
 // answer resumes nothing, as there is no session: it is always a KindPushRecover (apply checks
 // whether the branch already stands on the SHA and answers in plain language). A SHA that is none, or a branch git must not see, gives no action.
+//
+// The SHA is the object of the row that asked the Vraag (permitSHA), not its sha field; a Vraag
+// whose asking row recorded none gives the issue back with reason_answer_no_object. The push of
+// `push` carries the human yes as its Decision; a push_recover the record without its answer.
 func (c issueCtx) pushAnswerNow(q *parsed, ans Comment) (planned, bool) {
-	sha, worktree, branch := q.Header.Fields["sha"], q.Header.Fields["worktree"], q.Header.Fields["branch"]
+	worktree, branch := q.Header.Fields["worktree"], q.Header.Fields["branch"]
 	key := triggerPushAnswer + ":" + strconv.FormatInt(ans.ID, 10)
-	if c.spent(key) || !shaField.MatchString(sha) || worktree == "" || !validBranch(branch) {
+	if c.spent(key) || !validQuestionTarget(q.Header) {
 		return planned{}, false
+	}
+	row, asked := c.askingPushRow(q.Time)
+	sha, ok := rowPermit(row, q.Header)
+	if !asked || !ok {
+		return c.returned("reason_answer_no_object", ""), true
 	}
 	if !c.repo.WorkflowPush {
 		return c.handsQuestion("reason_pusher_off", pushCommand(worktree), key), true
@@ -2905,11 +2935,12 @@ func (c issueCtx) pushAnswerNow(q *parsed, ans Comment) (planned, bool) {
 	a.Command, a.Worktree, a.Branch, a.CommentID, a.PermitSHA = cmdPush, worktree, branch, ans.ID, sha
 	a.Decider = c.deciderOf(decision.PointWorkflowPush)
 	a.EventRef, a.EventAt = strconv.FormatInt(q.Comment.ID, 10), parseTime(ans.CreatedAt)
+	record := askedOf(row, sha, q, ans)
 	if permitAnswer(ans.Body) {
-		a.Kind = KindPush
+		a.Kind, a.Decision = KindPush, withAnswer(*record, decision.AnswerYes)
 		return c.ordered(a, parseTime(ans.CreatedAt)), true
 	}
-	a.After = q.Header.Fields["after"]
+	a.After, a.Asked, a.AskingRunID = q.Header.Fields["after"], record, row.ID
 	a.Kind, a.AnswerText, a.Lane = KindPushRecover, strings.TrimSpace(ans.Body), q.Header.Fields["lane"]
 	a.Step, a.QuestionURL = q.Header.Fields["step"], cmp.Or(q.Header.Fields["vraag"], q.Comment.URL)
 	return c.ordered(a, parseTime(ans.CreatedAt)), true

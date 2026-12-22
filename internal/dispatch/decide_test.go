@@ -17,6 +17,7 @@ import (
 
 	"github.com/BurntSushi/toml"
 
+	"github.com/CorneeldH/lighthouse/internal/decision"
 	"github.com/CorneeldH/lighthouse/internal/forge"
 	"github.com/CorneeldH/lighthouse/internal/protocol"
 	"github.com/CorneeldH/lighthouse/internal/runs"
@@ -315,7 +316,8 @@ func pushHandoff(t *testing.T, fields string) Input {
 	return in
 }
 
-// pushQuestion is a pusher 🤖 Vraag (no session, a sha field) followed by the answer.
+// pushQuestion is a pusher 🤖 Vraag (no session, a sha field) followed by the answer, and the
+// push row 6 that asked it: closed as question, its record naming the Vraag's SHA.
 func pushQuestion(t *testing.T, answer string) Input {
 	t.Helper()
 	in := pushHandoff(t, "when: now")
@@ -324,7 +326,21 @@ func pushQuestion(t *testing.T, answer string) Input {
 			Body: "🤖 Vraag\nsha: " + pushSHA + "\nworktree: " + pushWorktree + "\nbranch: issue-7-bouw-de-keten\n\n" +
 				"Rode stap: actionlint\n\ncd " + pushWorktree + " && git push -u origin HEAD"},
 		Comment{ID: 71, Author: "owner", CreatedAt: "2026-10-31T11:30:00Z", Body: answer})
+	in.Repos[0].History = append(in.Repos[0].History, askingRow(6, onDay(11, 5), askedRecord(pushSHA)))
 	return in
+}
+
+// askingRow is push row id of issue 7 for the handoff in comment 63, started at and closed as
+// question two minutes later, with record as its runs.decision.
+func askingRow(id int64, at time.Time, record string) runs.Row {
+	r := closedPushRow(id, 63, at, runs.Question, "")
+	r.EndedAt, r.Decision = at.Add(2*time.Minute), record
+	return r
+}
+
+// askedRecord is the record of a pusher Question on sha: workflow-push, by a human, no answer.
+func askedRecord(sha string) string {
+	return decision.Decision{Point: decision.PointWorkflowPush, Object: decision.ObjectSHAOf(sha), Decider: decision.KindHuman}.JSON()
 }
 
 func TestDecidePushHandoff(t *testing.T) {
@@ -644,7 +660,9 @@ func TestDecidePushAnswerFields(t *testing.T) {
 	}
 	want := Action{Kind: KindPush, Repo: "o/r", Issue: 7, Trigger: "pushanswer", TriggerKey: "pushanswer:71", Attempt: 1,
 		Command: "push-workflows", Worktree: pushWorktree, Branch: "issue-7-bouw-de-keten", CommentID: 71,
-		PermitSHA: pushSHA, Language: "nl", EventRef: "70", EventAt: time.Date(2026, 10, 31, 11, 30, 0, 0, time.UTC)}
+		PermitSHA: pushSHA, Language: "nl", EventRef: "70", EventAt: time.Date(2026, 10, 31, 11, 30, 0, 0, time.UTC),
+		Decision: &decision.Decision{Point: decision.PointWorkflowPush, Object: decision.ObjectSHAOf(pushSHA),
+			Answer: decision.AnswerYes, Decider: decision.KindHuman, By: "owner"}}
 	if !reflect.DeepEqual(got[0], want) {
 		t.Errorf("got  %+v\nwant %+v", got[0], want)
 	}
