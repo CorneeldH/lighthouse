@@ -172,13 +172,7 @@ no status of its own; it shows what the tick, triage and the board decide. The p
   `internal/server/refresher_test.go:TestRefresherOverviewWaitsForFirstBuild`.
 - A `--forge-url` override applies to GitHub repos only; a GitLab repo gets its own host and its
   own token, `internal/cli/forges_test.go:TestOpenerOverrideOnlyForGitHub`.
-- The read commands `inbox`, `questions`, `returned` and `priorities` fall back on `gh auth token`
-  (glab for GitLab) when the token variable is empty; `tick` and `serve` do not,
-  `internal/cli/ghfallback_test.go:TestInboxFallsBackToGhAuthToken`,
-  `internal/cli/ghfallback_test.go:TestQuestionsFallsBackToGhAuthToken`,
-  `internal/cli/ghfallback_test.go:TestReturnedFallsBackToGhAuthToken`,
-  `internal/cli/ghfallback_test.go:TestPrioritiesFallsBackToGhAuthToken` and
-  `internal/cli/ghfallback_test.go:TestOverviewTokenEnvWinsOverGh`.
+- The read commands `inbox`, `questions`, `returned` and `priorities` (not `tick`, `serve`) fall back on `gh auth token` (glab on GitLab) when the token variable is empty, `internal/cli/ghfallback_test.go:TestInboxFallsBackToGhAuthToken` and `internal/cli/ghfallback_test.go:TestOverviewTokenEnvWinsOverGh`.
 - A served repo without a token or with a duplicate slug is skipped with one line; the others keep
   serving, `internal/cli/serve_test.go:TestServeSkipsRepoWithoutToken` and
   `internal/repoconfig/repoconfig_test.go:TestLoadAllRefusesDuplicateSlug`.
