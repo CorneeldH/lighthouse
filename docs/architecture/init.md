@@ -80,6 +80,15 @@ uses (`lighthouse.toml`, `host.toml`).
   `internal/settings` merges the hook registrations into `.claude/settings.json`, and
   `internal/projectconfig` appends the missing tables of `lighthouse.toml` without rewriting it.
   `internal/created` records what init created outside the units, so that uninstall can undo it.
+- **Superpowers plugin.** `internal/settings` also sets `enabledPlugins."superpowers@superpowers-dev"`
+  to `true` in `.claude/settings.json` (plugin `superpowers`, marketplace `superpowers-dev`, source
+  GitHub `obra/superpowers`). An existing value, `false` included, stays; the key goes into
+  `settings_keys` of `created.toml`, so uninstall reverts only what init set. Init enables a plugin
+  but installs none (lighthouse itself as a plugin is another matter: `docs/developer/areas/init.md`
+  N1), so `agent-audit` can report `COULD NOT CHECK` for `plugin:superpowers` on a host without that
+  marketplace (`internal/agentaudit/plugins.go`). It lives in the project settings, not in the
+  devcontainer user settings: those cover the software profile of one repo, while the lighthouse
+  chain (`next:`, the handoff table) names `/superpowers:*` in every init repo.
 - **Work files.** Next to the rules of the worktree root, init plans the `.gitignore` rule
   `/.lighthouse/work/` and, in `lighthouse.toml`, `paths.specs = ".lighthouse/work/specs"` and
   `paths.plans = ".lighthouse/work/plans"` (`internal/projectconfig`). Only init writes them: the
