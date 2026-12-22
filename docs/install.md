@@ -176,6 +176,12 @@ The installed binary must already be a release that has `self-update`: upgrade o
 first. Under the unit's hardening `~/.local/bin/lighthouse` must not be a symlink to a path outside
 `~/.local/bin`, because that directory is the only one the unit may write.
 
+A new release can be stricter about `lighthouse.toml` than the one it replaces. A repo in
+`[dispatch] repos` that no longer loads under the new binary is skipped by the tick. After
+replacing the binary, `self-update` therefore prints `self-update: repo <dir> does not load:
+<error>` for each such repo, and still exits 0. Repair that repo's `lighthouse.toml` (remove or
+rename the key the error names). `go install` does not run this check.
+
 Every release on the channel goes live without a review. On `release` that is the newest
 release; on `dev` it is the newest `dev` or `rc` prerelease of the next version too, never a
 `-test` tag. To stop:

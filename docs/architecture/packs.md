@@ -201,6 +201,9 @@ is green.
   `tests/pack/python/test_repeated_strings.py:test_syntax_error_names_path_version_and_advice`.
 - A coverage exclusion without an open issue is red, and an unreadable issue counts as not open,
   `tests/pack/python/test_ratchet.py:test_check_unreadable_issue_fails`.
+- A pack scan test binds every `[controller]` key named under `pack/` to `repoconfig.ControllerKeys`,
+  so the pack never names a key the loader rejects,
+  `internal/packcontract/controllerkeys_test.go:TestPackNamesOnlyKnownControllerKeys`.
 
 ## Where to start reading
 

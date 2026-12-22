@@ -100,6 +100,9 @@ direction IDs a spec or plan cites, and the CLA gate on contributions.
   verifying the checksum, and never downgrades. `self-update --channel release|dev` stores the
   channel in `~/.config/lighthouse/channel`: `release` reads `/releases/latest`, `dev` the release
   list (drafts skipped) and takes the highest semver, prereleases included.
+  After a replacement the new binary runs the hidden `self-update --check-repos`, which prints
+  `self-update: repo <dir> does not load: <error>` for each repo in `[dispatch] repos` that fails to
+  load; the exit stays 0 and `go install` does not run it.
 - **Releases.** The release workflows tag and publish; a hand-set tag is not the way (see
   `docs/releasing.md`). `ci/changelog` (meta) assembles the notes from `changelog.d/`.
 - **The website.** `docs/site/` is a static site (HTML, CSS, ES modules; no build step, framework
