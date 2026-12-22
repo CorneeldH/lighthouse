@@ -167,7 +167,7 @@ direction IDs a spec or plan cites, and the CLA gate on contributions.
 - A payload command exits 2 (64 for `pr-body-gate`) with `expects a payload on stdin, not a terminal` on a terminal,
   `internal/cli/payload_stdin_test.go:TestPayloadCommandsRejectTerminal`.
 - `--json` output goes through one `writeJSON`: one compact line, no HTML escaping,
-  `internal/cli/jsonout_test.go:TestWriteJSON`; shapes: `Test{MeasureStartIssue,MeasureFixPR,CompareReviewers,Trajectory,WorktreeAudit,Report}JSON` in `internal/cli`.
+  `internal/cli/jsonout_test.go:TestWriteJSON`; shapes: `Test{MeasureStartIssue,MeasureFixPR,CompareReviewers,Trajectory,WorktreeAudit,Report,DesignMetricsMeasure,DesignMetricsReport}JSON` in `internal/cli`.
 - `state show`, `run`, `tick` and `triage` have `--json` with the fields of their golden tests (`run` outcome: `started`, `not_accepted`, `pusher_next_tick`, `paused`, `deferred`, `failed` or `nothing_to_start`); exit codes are as without `--json`, a `state show` error stays plain text,
   `internal/cli/state_json_test.go:TestStateShowJSON_Golden`, `internal/cli/run_json_test.go:TestRunJSON_Golden`, `internal/cli/tick_json_test.go:TestTickJSON_Golden`, `internal/cli/triage_json_test.go:TestTriageJSON_Golden` and `internal/cli/triage_json_test.go:TestTriageExitCodesUnchangedWithJSON`.
 - The 13 `forge` write commands have `--json` and print one object: `issue create`/`edit` the issue as `forge issue view --json`, `issue comment` and `pr comment` `id`, `author`, `body`, `created_at` and `url`, `pr create` the change as `forge pr view --json` (after a partial failure the same object on stdout, `created …` on stderr, exit code unchanged),

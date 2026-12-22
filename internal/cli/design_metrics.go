@@ -40,12 +40,16 @@ func (e designMetricsEnv) axes() []designmetrics.Axis {
 }
 
 // designMetricsFlags are the flags both subcommands share.
-type designMetricsFlags struct{ axis, repoDir, db string }
+type designMetricsFlags struct {
+	axis, repoDir, db string
+	asJSON            bool
+}
 
 func (f *designMetricsFlags) bind(cmd *cobra.Command) {
 	cmd.Flags().StringVar(&f.axis, "axis", "", "only this axis (duplication, imports, change_amp, hotspots); default all")
 	cmd.Flags().StringVar(&f.repoDir, "repo-dir", ".", "the clone of the repo to measure")
 	cmd.Flags().StringVar(&f.db, "db", "", "the database; default the lighthouse.db of the state directory")
+	cmd.Flags().BoolVar(&f.asJSON, "json", false, "print the same values as one line of JSON on stdout")
 	cmd.SetFlagErrorFunc(func(_ *cobra.Command, err error) error { return usageErr(err) })
 	cmd.Args = func(cmd *cobra.Command, args []string) error {
 		if len(args) != 0 {
@@ -68,16 +72,16 @@ func newDesignMetricsCommand(env designMetricsEnv) *cobra.Command {
 func newDesignMetricsMeasureCommand(env designMetricsEnv) *cobra.Command {
 	var f designMetricsFlags
 	cmd := &cobra.Command{
-		Use:   "measure [--axis <name>] [--repo-dir <path>] [--db <path>]",
+		Use:   "measure [--axis <name>] [--repo-dir <path>] [--db <path>] [--json]",
 		Short: "Measure one round on origin/<default branch> and store it as a manual round",
 		Long: "Measure the design axes on origin/<default branch> of the repo in --repo-dir, store the\n" +
 			"round under cli-<repo-slug>-<time> (a manual round: it never counts for a scheduled\n" +
 			"comparison and writes no month records) and print per axis the headline and the detail\n" +
-			"lines. It opens no decision issue.\n\n" +
+			"lines. It opens no decision issue. With --json it prints one line of JSON instead: per axis\n" +
+			"axis, status, reason, head (null without a headline) and detail.\n\n" +
 			"Exit: 0 measured, also when an axis could not measure (`niet gemeten: <reason>`) |\n" +
 			"1 a git error | 2 a config, database or usage error.",
-		Example:     "  lighthouse design-metrics measure --axis hotspots --repo-dir ~/src/myrepo",
-		Annotations: agentNotes(annJSON, todoReportJSON),
+		Example: "  lighthouse design-metrics measure --axis hotspots --repo-dir ~/src/myrepo",
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			return runDesignMetrics(cmd, env, f, measureDesignMetrics)
 		},
@@ -89,15 +93,16 @@ func newDesignMetricsMeasureCommand(env designMetricsEnv) *cobra.Command {
 func newDesignMetricsReportCommand(env designMetricsEnv) *cobra.Command {
 	var f designMetricsFlags
 	cmd := &cobra.Command{
-		Use:   "report [--axis <name>] [--repo-dir <path>] [--db <path>]",
+		Use:   "report [--axis <name>] [--repo-dir <path>] [--db <path>] [--json]",
 		Short: "Show per axis the headline, the previous scheduled round and the difference",
 		Long: "Read the stored rounds of the repo in --repo-dir from the database. Change amplification\n" +
 			"is a table per month, with `geen PR's` where a month had none. A manual round newer than\n" +
 			"the last scheduled one has a line of its own. The detail lines are not stored: `measure`\n" +
-			"prints them.\n\n" +
+			"prints them. With --json it prints one line of JSON instead: latest (the newest scheduled\n" +
+			"round), axes (head, previous, diff with diff_unit percent or absolute, and the values of\n" +
+			"the axis) and manual, with the same values as the text.\n\n" +
 			"Exit: 0 | 2 a config, database or usage error.",
-		Example:     "  lighthouse design-metrics report --axis change_amp",
-		Annotations: agentNotes(annJSON, todoReportJSON),
+		Example: "  lighthouse design-metrics report --axis change_amp",
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			return runDesignMetrics(cmd, env, f, reportDesignMetrics)
 		},
@@ -116,6 +121,7 @@ type designMetricsRun struct {
 	axes     []designmetrics.Axis
 	st       *store.Store
 	axisName string
+	asJSON   bool
 	out      io.Writer
 }
 
@@ -137,7 +143,7 @@ func runDesignMetrics(cmd *cobra.Command, env designMetricsEnv, f designMetricsF
 }
 
 func loadDesignMetrics(cmd *cobra.Command, env designMetricsEnv, f designMetricsFlags) (designMetricsRun, func(), error) {
-	r := designMetricsRun{ctx: cmd.Context(), env: env, out: cmd.OutOrStdout(), axisName: f.axis}
+	r := designMetricsRun{ctx: cmd.Context(), env: env, out: cmd.OutOrStdout(), axisName: f.axis, asJSON: f.asJSON}
 	var err error
 	if r.repo, err = repoconfig.Load(f.repoDir); err != nil {
 		return r, nil, err
@@ -192,6 +198,9 @@ func measureDesignMetrics(r designMetricsRun) error {
 	if err := designmetrics.WriteRound(r.ctx, r.st.DB, r.repo.Slug, sub, now, rr, false); err != nil {
 		return &exitError{code: 2, err: err}
 	}
+	if r.asJSON {
+		return writeJSON(r.out, rr.Doc())
+	}
 	_, err = io.WriteString(r.out, designmetrics.FormatRound(rr))
 	return err
 }
@@ -200,6 +209,9 @@ func reportDesignMetrics(r designMetricsRun) error {
 	h, err := designmetrics.ReadHistory(r.ctx, r.st.DB, r.repo.Slug, reportHistoryRounds)
 	if err != nil {
 		return &exitError{code: 2, err: err}
+	}
+	if r.asJSON {
+		return writeJSON(r.out, designmetrics.ReportDocAxis(h, r.axisName))
 	}
 	_, err = io.WriteString(r.out, designmetrics.FormatReportAxis(h, nil, r.cfg, r.axisName))
 	return err
