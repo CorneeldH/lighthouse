@@ -178,6 +178,9 @@ direction IDs a spec or plan cites, and the CLA gate on contributions.
   `internal/cli/forgecmd_write_json_test.go:TestPRCreateJSONPartialFailure`, `internal/cli/forgecmd_write_json_test.go:TestMilestoneWriteJSONGolden`,
   `internal/cli/forgecmd_write_json_test.go:TestMiscWriteJSONGolden`, `internal/cli/forgecmd_write_json_test.go:TestIssueWriteTextUnchanged`
   and `internal/cli/forgecmd_write_json_test.go:TestMiscWriteTextUnchanged`.
+- The read commands `inbox`, `questions`, `returned` and `priorities` fall back on `gh auth token` (glab for GitLab) when the token
+  variable is empty; a repo with `token_env` set keeps that variable, `internal/cli/ghfallback_test.go:TestInboxFallsBackToGhAuthToken`
+  and `internal/cli/ghfallback_test.go:TestOverviewTokenEnvWinsOverGh`.
 - `self-update` skips only the literal version `dev`, refuses native Windows, sends the GitHub token to the API only
   (never to the asset and checksum downloads) and replaces the target of a symlink, not the link,
   `internal/selfupdate/selfupdate_test.go:TestRunSkipsDevBuild`, `internal/selfupdate/selfupdate_test.go:TestRunRejectsWindows`,

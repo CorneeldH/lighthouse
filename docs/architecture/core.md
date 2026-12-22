@@ -335,6 +335,7 @@ of shell, so one chain works on GitHub and GitLab and the scripts can be tested.
 - `write-issue` and `map-planned` name no label, path or field of one repo's map; they come from the taxonomy table of the repo they run
   in, and without a table or row nothing changes, `internal/packcontract/mapplanned_test.go:TestMapPlannedSkillNamesNoLabelOrPath` and
   `internal/packcontract/placefields_test.go:TestSkillsNameNoFieldOfTheDocument`.
+- A `TokenError` after a failed credential fallback on GitHub also names `gh auth login`, `internal/forge/token_test.go:TestTokenErrorGitHubFallbackNamesGhLogin`.
 - `lighthouse forge advisory create` never falls back to an ordinary issue: denied or unavailable it exits non-zero and prints no ID, so
   a finding of a public repo stays in the chat, `internal/cli/forgecmd_write_test.go:TestAdvisoryCreateDeniedFailsWithoutOutput`.
 - A roborev record that cannot be written is a warning, never an error of `roborev-gate record`; a branch without `issue-<nr>-` writes none, and the record gives no `review_runs` row, `internal/roborev/record_test.go:TestRecordReviewRecordFailureIsWarning`, `internal/roborev/reviewrecord_test.go:TestNoTrajectoryNoRecord` and `internal/review/index_test.go:TestIndexRoborevNoReviewRun`.
