@@ -18,7 +18,7 @@ import (
 )
 
 // Classification: cli-output and io (forge). These tests fail when `lighthouse inbox` prints
-// other lines than the two stacks, shows an empty stack on a failed overview or planning read,
+// other lines than the three groups, shows an empty stack on a failed overview or planning read,
 // or exits with another code than 0, 1 or 2.
 
 const (

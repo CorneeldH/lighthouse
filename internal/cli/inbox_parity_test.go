@@ -63,7 +63,7 @@ func inboxEndpoint(t *testing.T, f *inboxFake) map[string]any {
 	return decodeMap(t, "API body", rec.Body.String())
 }
 
-// requireFilledStacks fails unless both stacks hold an item: no vacuous both-empty pass.
+// requireFilledStacks fails unless all three groups hold an item: no vacuous all-empty pass.
 func requireFilledStacks(t *testing.T, api map[string]any) {
 	t.Helper()
 	for _, key := range []string{"needs_action", "needs_session", "empty_milestones"} {
