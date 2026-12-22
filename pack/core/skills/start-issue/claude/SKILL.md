@@ -206,6 +206,15 @@ Copy that line **literally** into your answer, **before** the next `Skill` call.
 KPI row `gate` counts (and `scout` the sub-letter); a line that only comes after handing on counts
 as routed silently.
 
+**The route line is not the end of the run.** `lighthouse-route-issue` reports one line and runs
+nothing; the run is not done until the route is executed or a handoff, a question or a stop is
+posted. After the line, the next step is, per outcome: route `stop` or gate `0` the stop of the
+table below; a line with `— blocker #<x> open` or `— blocked: <label>` the *Blocked?* table below
+(gate `4c` runs, any other gate posts the restart handoff `next: /lighthouse-start-issue <nr>`
+through `/lighthouse-write-handoff` from the issue's own worktree and branch); every other line
+the execution of its row. A controller run (if present) that ends on the route line alone is returned by the
+tick with `no handoff or question`.
+
 **Mark the route.** When the route is executed — gate `1`, `2`, `4a`, `4b` or `4c` (also `4c` with a
 block) — run, with `dangerouslyDisableSandbox: true`, `lighthouse route-mark <nr> <gate>` with the
 gate of the line (`4b`, not `Poort 4b`), and report the one `route-mark:` line it prints. Not on
