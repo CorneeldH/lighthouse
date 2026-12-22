@@ -76,19 +76,21 @@ func decisionRetryInput(t *testing.T) Input {
 }
 
 // A decision row that failed to start starts the merge pusher once more under the same key, still
-// approved, so the pusher merges without asking again. Red when pushAgain reads only merge: keys
-// (the issue then goes back start_failed) or drops the approval of the decision form.
+// approved and decided by the human whose yes the key stands for, so the pusher merges without
+// asking again. Red when pushAgain reads only merge: keys (the issue then goes back start_failed),
+// drops the approval of the decision form, or takes the configured decider of workflow-merge.
 func TestPushAgainDecisionMergeRow(t *testing.T) {
 	in := decisionRetryInput(t)
+	in.Repos[0].Deciders = map[string]decision.DeciderKind{decision.PointWorkflowMerge: decision.KindAgent}
 	got := Decide(in)
 	if len(got) != 1 {
 		t.Fatalf("got %+v, want one push", got)
 	}
 	a := got[0]
 	want := Action{Kind: KindPush, Attempt: 2, Trigger: triggerDecision, TriggerKey: decisionKey12, PR: 12,
-		HeadSHA: "abc123", Branch: "issue-7-bouw-de-keten", Command: cmdPush, Approved: true}
+		HeadSHA: "abc123", Branch: "issue-7-bouw-de-keten", Command: cmdPush, Approved: true, Decider: string(decision.KindHuman)}
 	view := Action{Kind: a.Kind, Attempt: a.Attempt, Trigger: a.Trigger, TriggerKey: a.TriggerKey, PR: a.PR,
-		HeadSHA: a.HeadSHA, Branch: a.Branch, Command: a.Command, Worktree: a.Worktree, Approved: a.Approved}
+		HeadSHA: a.HeadSHA, Branch: a.Branch, Command: a.Command, Worktree: a.Worktree, Approved: a.Approved, Decider: a.Decider}
 	if !reflect.DeepEqual(view, want) {
 		t.Errorf("push = %+v, want the approved second start of the merge pusher of PR 12 on abc123", a)
 	}

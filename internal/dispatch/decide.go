@@ -2196,7 +2196,8 @@ func validQuestionTarget(h protocol.Header) bool {
 // answer resumes the session of the last turn when that is a Question with a session and an
 // answer follows it. A session no run of this issue has resumes nothing: a Question carrying
 // another issue's session never resumes that run, and neither does a Question without a session
-// that is not the pusher's: both go back once.
+// that is not the pusher's: both go back once. A Question on workflow-merge or decisions-change
+// goes to answerDecision first, whatever its fields: it never resumes a session.
 func (c issueCtx) answer() (planned, bool) {
 	q := lastTurn(c.hs)
 	if q == nil || q.Header.Kind != protocol.KindQuestion {
@@ -2205,6 +2206,9 @@ func (c issueCtx) answer() (planned, bool) {
 	ans, ok := c.answerTo(q.Comment.ID)
 	if !ok {
 		return planned{}, false
+	}
+	if mergeQuestion(q.Header) || decisionsQuestion(q.Header) {
+		return c.answerDecision(q)
 	}
 	if reason := q.Header.Fields["reason"]; reason != "" {
 		// A Vraag of the controller (a hands Question). "geef terug" ends it with the original
@@ -2225,6 +2229,12 @@ func (c issueCtx) answer() (planned, bool) {
 		all := c.answersTo(q.Comment.ID)
 		return c.pushAnswer(q, all[len(all)-1])
 	}
+	return c.resumeAnswer(q, ans)
+}
+
+// resumeAnswer resumes the session of Question q with answer ans, once per answer; a session no
+// run of this issue has gives the issue back with reason_answer_no_run.
+func (c issueCtx) resumeAnswer(q *parsed, ans Comment) (planned, bool) {
 	key := triggerAnswer + ":" + strconv.FormatInt(ans.ID, 10)
 	if c.spent(key) {
 		return planned{}, false
@@ -2332,9 +2342,10 @@ func (c issueCtx) answerPushAnswer(restart string, ans Comment, gone planned) (p
 	return p, true
 }
 
-// answerMerge restarts the merge pusher of a merge key, at most twice.
+// answerMerge restarts the merge pusher of a merge key, at most twice. The restart key is always
+// merge:<pr>:<head> (restartKey refuses the @ of a decision key), so the restart is never approved.
 func (c issueCtx) answerMergeNow(restart string, at time.Time, gone planned) (planned, bool) {
-	pr, head, approved, ok := mergeRowKey(restart)
+	pr, head, _, ok := mergeRowKey(restart)
 	i := slices.IndexFunc(c.it.PRs, func(p forge.PR) bool { return ok && p.Number == pr && p.HeadSHA == head })
 	if i < 0 || !validBranch(c.it.PRs[i].HeadRef) {
 		return gone, true
@@ -2346,7 +2357,7 @@ func (c issueCtx) answerMergeNow(restart string, at time.Time, gone planned) (pl
 	if n >= 2 || c.startedSince(restart, at) {
 		return planned{}, false
 	}
-	return c.mergeRowPush(c.it.PRs[i], approved, n+1, at), true
+	return c.mergePush(c.it.PRs[i], n+1, at), true
 }
 
 // answerRow restarts the claimed action of a run row (own work): the same command, judged again.
@@ -2897,12 +2908,12 @@ func (c issueCtx) mergePush(pr forge.PR, attempt int, at time.Time) planned {
 }
 
 // mergeRowPush is mergePush, or with approved the merge pusher after a human yes: trigger
-// decision, the decision key of workflow-merge for pr on its head, and Approved, so the pusher
-// merges without asking again.
+// decision, the decision key of workflow-merge for pr on its head, Approved, so the pusher
+// merges without asking again, and a human as decider, whose answer the key stands for.
 func (c issueCtx) mergeRowPush(pr forge.PR, approved bool, attempt int, at time.Time) planned {
 	p := c.mergePush(pr, attempt, at)
 	if approved {
-		p.Trigger, p.Approved = triggerDecision, true
+		p.Trigger, p.Approved, p.Decider = triggerDecision, true, string(decision.KindHuman)
 		p.TriggerKey = decision.Key(decision.PointWorkflowMerge, decision.ObjectPR(pr.Number, pr.HeadSHA))
 	}
 	return p

@@ -271,7 +271,11 @@ func (ap applier) applyReturn(ctx context.Context, a Action) error {
 	// The Returned first, then the label and To do, then the run: a failed give-back leaves
 	// the run open, settle closes it on its own Returned, and finishReturn finishes the rest.
 	// A Returned that awaits its investigation (decide judged it) sets neither label nor
-	// status: the issue stays in Controller until the investigation decides.
+	// status: the issue stays in Controller until the investigation decides. A human Decision the
+	// return stands for (a no that starts no fix-pr run) comes before it.
+	if err := ap.postDecision(ctx, a, a.Decision); err != nil {
+		return err
+	}
 	body := protocol.RenderReturned(reasonText(a), a.SessionID, a.TranscriptURL,
 		RenderDetail(a.Detail, ap.gitStand(ctx, a), a.RunReturn, a.Language), a.Language, a.TranscriptNone)
 	if _, err := ap.env.Forge(a.Repo).CreateComment(ctx, a.Issue, body); err != nil {
@@ -676,6 +680,11 @@ func (ap applier) start(ctx context.Context, a Action, res *Result) error {
 	if done {
 		return err
 	}
+	// A start for a human Decision (a no to a merge Question) posts it before the claim: a post
+	// that fails claims nothing, so the next tick plans the answer again.
+	if err := ap.postDecision(ctx, a, a.Decision); err != nil {
+		return err
+	}
 	c, done, err := ap.claimStart(ctx, &a, p, now)
 	if done {
 		return err
@@ -763,7 +772,7 @@ func (ap applier) claimStart(ctx context.Context, a *Action, p startPrep, now ti
 	claim := runs.Claim{
 		Repo: a.Repo, Issue: a.Issue, SessionID: c.session, Mode: a.Mode, Trigger: rowTrigger(a.Trigger),
 		TriggerKey: a.TriggerKey, Command: a.Command, Prompt: a.Prompt, Profile: a.Profile,
-		Node: a.Node, Branch: a.Branch, Cause: a.Cause, Now: now,
+		Node: a.Node, Branch: a.Branch, Cause: a.Cause, Now: now, Decision: rowJSON(a.Decision),
 	}
 	// Only the start of an issue proposes an assignment; Take keeps the assignment of a trajectory that has a run.
 	// An investigation is no phase of the trajectory an experiment compares: it takes no arm.
