@@ -116,28 +116,11 @@ Decision comment plus that row: the comment is posted before the action, and a f
 | `workflow-merge` | `rule`, `agent`, `human` | `rule` (today's merge) | a fix-pr run, ceiling `reason_decision_no_ceiling` |
 | `decisions-change` | `human` | `human`, not settable | a fix-pr run, same ceiling |
 
-- **The setting.** `[decisions.<point>] decider` in `lighthouse.toml`, read each tick from `origin/<default branch>`
-  (never a worktree). A fault in one point makes that point `human`; an unreadable `origin/<default branch>` holds the
-  push and merge-pusher routes of the repo for that tick (`RepoInput.DecisionsErr`); the tick then saves no fingerprint for the repo (`mustRegather`), so the next tick gathers and decides again. A point `[decisions]` does not name
-  gets no `--decider` (`effectiveDeciders`), and no flag keeps today's behaviour, apart from the Decision on a human answer, `no` as Herstel or fix-pr run, and the
-  watch below. The manual `lighthouse run` does not read `[decisions]`.
-- **Row keys.** `push:<id>`, `pushanswer:<id>`, `pushed:<id>` and `merge:<pr>:<head>` stay. A human yes on a merge
-  Question runs under `decision:workflow-merge:pr:<n>@<head>` (`Approved`, no new Question); a yes on a
-  decisions-change Question opens a processless row under `decision:decisions-change:pr:<n>@<head>` that the merge
-  rules then read (`decided`).
-- **The widening watch.** The tick measures per merge candidate of its own repo (`dispatch.MergeCandidate`) whether it
-  widens `[decisions]` (`forge.PR.WidensDecisions`, `widens`): a point whose decider has a higher `decision.Rank` on the
-  head than on the merge-base. A git failure before the tick knows whether `lighthouse.toml` is touched is unknown
-  (`forge.PR.WideningUnknown`): no route merges the PR that tick, nothing is asked or refused (`wideningGate`,
-  `mergeNow`), and the tick saves no fingerprint for the repo (`mustRegather`), so the next tick measures again. Once `lighthouse.toml` is touched the measurement fails closed: a read or parse error counts as widening.
-  `mergeReady` and the merge-pusher gate hold such a PR with a decisions-change Question until a human yes, on every merge
-  route; a scheduled job refuses it with `PR #<n> widens [decisions]`.
-- **Binding of an answer.** A human answer counts only against the row that asked: the newest asking row of this issue
-  (by `StartedAt`) with a record of that point on that object. A comment of the login of the lighthouse token is never read as
-  an answer to a merge or decisions-change Question, so the token must be a login other than the human who
-  answers. Without an asking row the issue goes back with `reason_answer_no_object`.
-- **Shadow measurement.** When a human decides, `decision.shadow` records the advice of the asking row as a score
-  (`apply_shadow.go`; see [scores.md](../scores.md)); it never blocks an action.
+- **The setting.** `[decisions.<point>] decider` in `lighthouse.toml`, read each tick from `origin/<default branch>` (never a worktree). A fault in one point makes that point `human`; an unreadable `origin/<default branch>` holds the push and merge-pusher routes of the repo for that tick (`RepoInput.DecisionsErr`); the tick then saves no fingerprint for the repo (`mustRegather`), so the next tick gathers and decides again. A point `[decisions]` does not name gets no `--decider` (`effectiveDeciders`), and no flag keeps today's behaviour, apart from the Decision on a human answer, `no` as Herstel or fix-pr run, and the watch below. The manual `lighthouse run` does not read `[decisions]`.
+- **Row keys.** `push:<id>`, `pushanswer:<id>`, `pushed:<id>` and `merge:<pr>:<head>` stay. A human yes on a merge Question runs under `decision:workflow-merge:pr:<n>@<head>` (`Approved`, no new Question); a yes on a decisions-change Question opens a processless row under `decision:decisions-change:pr:<n>@<head>` that the merge rules then read (`decided`).
+- **The widening watch.** The tick measures per merge candidate of its own repo (`dispatch.MergeCandidate`) whether it widens `[decisions]` (`forge.PR.WidensDecisions`, `widens`): a point whose decider has a higher `decision.Rank` on the head than on the merge-base. A git failure before the tick knows whether `lighthouse.toml` is touched is unknown (`forge.PR.WideningUnknown`): no route merges the PR that tick, nothing is asked or refused (`wideningGate`, `mergeNow`), and the tick saves no fingerprint for the repo (`mustRegather`), so the next tick measures again. Once `lighthouse.toml` is touched the measurement fails closed: a read or parse error counts as widening. `mergeReady` and the merge-pusher gate hold such a PR with a decisions-change Question until a human yes, on every merge route; a scheduled job refuses it with `PR #<n> widens [decisions]`.
+- **Binding of an answer.** A human answer counts only against the row that asked: the newest asking row of this issue (by `StartedAt`) with a record of that point on that object. A comment of the login of the lighthouse token is never read as an answer to a merge or decisions-change Question, so the token must be a login other than the human who answers. Without an asking row the issue goes back with `reason_answer_no_object`.
+- **Shadow measurement.** When a human decides, `decision.shadow` records the advice of the asking row as a score (`apply_shadow.go`; see [scores.md](../scores.md)); it never blocks an action.
 
 ## Invariants
 
@@ -151,46 +134,18 @@ Decision comment plus that row: the comment is posted before the action, and a f
 - The pusher never reads a spec or plan file in the worktree of a run, `internal/pusher/intent_test.go:TestIntentDocsNeverReadsWorktreeFile`.
 - Only comments of trusted authors reach a run as spec or plan, `internal/dispatch/relocate_test.go:TestEnsureWorkFileUntrustedOnlyFails` and `internal/pusher/intent_test.go:TestIntentDocsIgnoresUntrustedAuthor`.
 - A start without a trusted chain for its work file fails instead of starting blind, `internal/dispatch/apply_test.go:TestApplierStartWithoutTrustedChainFails`.
-- A decision is read from the row, never from a comment, and a failed Decision post executes nothing,
-  `internal/pusher/decide_test.go:TestDecisionPostFailsReleasesReturned`,
-  `internal/pusher/merge_test.go:TestMergeDecisionPostFailedReturns`,
-  `internal/dispatch/apply_push_decision_test.go:TestPushAnswerYesPostFailsClaimsNothing` and
-  `internal/dispatch/apply_decision_answer_test.go:TestDecisionNoFixPostFailsClaimsNothing`.
-- Only a yes comes from a machine; a no or a failed reviewer asks a human,
-  `internal/pusher/decide_test.go:TestDecidePushAgentNoAsks`,
-  `internal/pusher/decide_test.go:TestDecidePushReviewerFailureEmptyAdvice` and
-  `internal/pusher/merge_test.go:TestMergeAgentNoAsks`.
-- Without `--decider` the pusher behaves as before, `internal/pusher/decide_test.go:TestDecidePushNoDeciderKeepsToday` and
-  `internal/pusher/merge_test.go:TestMergeRuleMergesAsToday`.
-- An answer permits only what the asking row recorded, never the SHA in the comment,
-  `internal/dispatch/decide_push_answer_test.go:TestPushAnswerPermitsRowObjectNotQuestionSHA` and
-  `internal/dispatch/decide_decision_answer_test.go:TestMergeQuestionWithoutAskingRowReturns`.
-- A comment of the token login is no answer to a merge Question,
-  `internal/dispatch/decide_decision_answer_test.go:TestMergeQuestionIgnoresTokenAnswer`.
-- A merge Question is never resumed as a session and a second answer acts once,
-  `internal/dispatch/decide_decision_answer_test.go:TestMergeQuestionNeverResumes` and
-  `internal/dispatch/decide_decision_answer_test.go:TestMergeQuestionSecondAnswerActsOnce`.
+- A decision is read from the row, never from a comment, and a failed Decision post executes nothing, `internal/pusher/decide_test.go:TestDecisionPostFailsReleasesReturned`, `internal/pusher/merge_test.go:TestMergeDecisionPostFailedReturns`, `internal/dispatch/apply_push_decision_test.go:TestPushAnswerYesPostFailsClaimsNothing` and `internal/dispatch/apply_decision_answer_test.go:TestDecisionNoFixPostFailsClaimsNothing`.
+- Only a yes comes from a machine; a no or a failed reviewer asks a human, `internal/pusher/decide_test.go:TestDecidePushAgentNoAsks`, `internal/pusher/decide_test.go:TestDecidePushReviewerFailureEmptyAdvice` and `internal/pusher/merge_test.go:TestMergeAgentNoAsks`.
+- Without `--decider` the pusher behaves as before, `internal/pusher/decide_test.go:TestDecidePushNoDeciderKeepsToday` and `internal/pusher/merge_test.go:TestMergeRuleMergesAsToday`.
+- An answer permits only what the asking row recorded, never the SHA in the comment, `internal/dispatch/decide_push_answer_test.go:TestPushAnswerPermitsRowObjectNotQuestionSHA` and `internal/dispatch/decide_decision_answer_test.go:TestMergeQuestionWithoutAskingRowReturns`.
+- A comment of the token login is no answer to a merge Question, `internal/dispatch/decide_decision_answer_test.go:TestMergeQuestionIgnoresTokenAnswer`.
+- A merge Question is never resumed as a session and a second answer acts once, `internal/dispatch/decide_decision_answer_test.go:TestMergeQuestionNeverResumes` and `internal/dispatch/decide_decision_answer_test.go:TestMergeQuestionSecondAnswerActsOnce`.
 - A yes does not merge a moved head, `internal/dispatch/decide_decision_answer_test.go:TestMergeQuestionYesOnMovedHeadDoesNotMerge`.
-- A no starts a fix-pr run, and the ceiling returns the issue,
-  `internal/dispatch/decide_decision_answer_test.go:TestMergeQuestionNoStartsFixPR` and
-  `internal/dispatch/decide_decision_answer_test.go:TestMergeQuestionNoCeiling`; a human no on a push Question counts toward the repair ceiling,
-  `internal/dispatch/decide_push_answer_test.go:TestRepairCeilingCountsHumanNo`.
-- A failed read of `[decisions]` holds every push route, `internal/dispatch/decide_decisions_test.go:TestDecisionsErrHoldsEveryPushRoute`,
-  and a point error falls back to human, `internal/decision/settings_test.go:TestEffectivePointErrorFallsBackToHuman`.
-- A PR that widens `[decisions]` is held on every merge route and refused by a scheduled job,
-  `internal/dispatch/decide_decisions_change_test.go:TestMergeReadyWaitsOnWidening`,
-  `internal/dispatch/decide_decisions_change_test.go:TestMergeByPusherWaitsOnWidening`,
-  `internal/dispatch/decide_scheduled_finish_test.go:TestScheduledWideningFails` and
-  `internal/cli/decisions_widen_test.go:TestWidensUnreadableHeadCounts` (fails closed once touched); an unknown
-  measurement only holds the merge for the tick, `internal/cli/decisions_widen_test.go:TestWidensGitFailureBeforeTouchIsUnknown`,
-  `internal/dispatch/decide_decisions_change_test.go:TestMergeReadyHoldsOnUnknownWidening` and
-  `internal/dispatch/decide_scheduled_finish_test.go:TestScheduledWideningUnknownWaits`.
-- A decisions-change Question frees its slot and never resumes a session,
-  `internal/dispatch/decide_decisions_change_test.go:TestDecisionsQuestionFreesSlot` and
-  `internal/dispatch/decide_decisions_answer_test.go:TestDecisionsQuestionAnswerNeverResumes`.
-- The shadow measurement never blocks an action and records only human decisions,
-  `internal/dispatch/apply_shadow_test.go:TestShadowRecordErrorBlocksNothing` and
-  `internal/dispatch/apply_shadow_test.go:TestNoShadowRecordForMachineDecision`.
+- A no starts a fix-pr run, and the ceiling returns the issue, `internal/dispatch/decide_decision_answer_test.go:TestMergeQuestionNoStartsFixPR` and `internal/dispatch/decide_decision_answer_test.go:TestMergeQuestionNoCeiling`; a human no on a push Question counts toward the repair ceiling, `internal/dispatch/decide_push_answer_test.go:TestRepairCeilingCountsHumanNo`.
+- A failed read of `[decisions]` holds every push route, `internal/dispatch/decide_decisions_test.go:TestDecisionsErrHoldsEveryPushRoute`, and a point error falls back to human, `internal/decision/settings_test.go:TestEffectivePointErrorFallsBackToHuman`.
+- A PR that widens `[decisions]` is held on every merge route and refused by a scheduled job, `internal/dispatch/decide_decisions_change_test.go:TestMergeReadyWaitsOnWidening`, `internal/dispatch/decide_decisions_change_test.go:TestMergeByPusherWaitsOnWidening`, `internal/dispatch/decide_scheduled_finish_test.go:TestScheduledWideningFails` and `internal/cli/decisions_widen_test.go:TestWidensUnreadableHeadCounts` (fails closed once touched); an unknown measurement only holds the merge for the tick, `internal/cli/decisions_widen_test.go:TestWidensGitFailureBeforeTouchIsUnknown`, `internal/dispatch/decide_decisions_change_test.go:TestMergeReadyHoldsOnUnknownWidening` and `internal/dispatch/decide_scheduled_finish_test.go:TestScheduledWideningUnknownWaits`.
+- A decisions-change Question frees its slot and never resumes a session, `internal/dispatch/decide_decisions_change_test.go:TestDecisionsQuestionFreesSlot` and `internal/dispatch/decide_decisions_answer_test.go:TestDecisionsQuestionAnswerNeverResumes`.
+- The shadow measurement never blocks an action and records only human decisions, `internal/dispatch/apply_shadow_test.go:TestShadowRecordErrorBlocksNothing` and `internal/dispatch/apply_shadow_test.go:TestNoShadowRecordForMachineDecision`.
 - A first prompt for a missing path resumes the session with the worktree's own path, and a run without a hit resumes once before the human is asked, `internal/dispatch/decide_permission_path_test.go:TestPermissionMissingSkillFileResumesWithWorktreePath` and `internal/dispatch/decide_permission_path_test.go:TestPermissionMissingNoHitResumesThenAsksHuman` (fixtures `internal/dispatch/testdata/decide/permission-missing-*.json`).
 - A closed issue in label mode loses its status label in the tick, also when a human closed it, and a failed cleanup is planned again, `internal/cli/tick_labelstatus_test.go:TestTickCleansStatusOfHandClosedIssue` and `internal/cli/tick_labelstatus_test.go:TestTickFailedStatusCleanupPlansAgain`; `Prepare` writes nothing, `internal/dispatch/statuscleanup_test.go:TestPrepareDoesNotWrite`. A label-mode repo without `[forge.board]` starts a run for an open issue with the controller status label, and `status = "labels"` beside a `[forge.board]` table skips the repo, `internal/cli/tick_labelstatus_test.go:TestTickLabelStatusPicksUpController` and `internal/cli/tick_labelstatus_test.go:TestTickLabelStatusWithBoardTableIsConfigError`.
 - Every workplace adapter keeps the one contract, `internal/workplace/local/contract_test.go:TestContract` and `internal/workplace/kennforge/contract_test.go:TestContract`.
@@ -297,9 +252,7 @@ Decision comment plus that row: the comment is posted before the action, and a f
 
 ### Known limits
 
-- A legacy (pre-migration) Vraag permits through the `sha` field of the Question comment, which is not bound to its
-  author; this was already so.
-- A yes on a decisions-change Question for a PR that is no longer open does nothing; the issue comes back through the
-  idle rule.
+- A legacy (pre-migration) Vraag permits through the `sha` field of the Question comment, which is not bound to its author; this was already so.
+- A yes on a decisions-change Question for a PR that is no longer open does nothing; the issue comes back through the idle rule.
 - The manual `lighthouse run` does not read `[decisions]`.
 - A duplicate Decision is possible when a post succeeds and the claim then fails.
