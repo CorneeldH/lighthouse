@@ -55,10 +55,23 @@ func dodPoints(description string) []string {
 		if !ok {
 			continue
 		}
-		for _, box := range []string{"[ ] ", "[x] ", "[X] "} {
-			rest = strings.TrimPrefix(rest, box)
+		if rest = stripCheckbox(rest); rest != "" {
+			points = append(points, rest)
 		}
-		points = append(points, strings.TrimSpace(rest))
 	}
 	return points
+}
+
+// stripCheckbox trims text and removes a leading markdown checkbox, also when nothing follows it.
+func stripCheckbox(text string) string {
+	text = strings.TrimSpace(text)
+	for _, box := range []string{"[ ]", "[x]", "[X]"} {
+		if text == box {
+			return ""
+		}
+		if rest, ok := strings.CutPrefix(text, box+" "); ok {
+			return strings.TrimSpace(rest)
+		}
+	}
+	return text
 }

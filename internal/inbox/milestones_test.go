@@ -9,7 +9,7 @@ import (
 )
 
 // Production change that turns it red: a wrong heading match, a section that does not stop at
-// the next heading, a bullet kind or checkbox not stripped, or nil instead of an empty list.
+// the next heading, a bullet kind or checkbox not stripped, a bare checkbox kept as a point, or nil instead of an empty list.
 func TestDoDPoints(t *testing.T) {
 	tests := []struct {
 		name string
@@ -20,6 +20,7 @@ func TestDoDPoints(t *testing.T) {
 		{"h2 section", "## Definition of Done\n- A", []string{"A"}},
 		{"capital X and indent", "## Definition of Done\n  - [X] A", []string{"A"}},
 		{"issue ref is no heading", "## Definition of Done\n- A\n#12 follows\n- B", []string{"A", "B"}},
+		{"bare checkbox is skipped", "## Definition of Done\n- [x]\n- [ ]\n- [ ] \n- A", []string{"A"}},
 		{"no heading", "- A\n- B", []string{}},
 		{"empty", "", []string{}},
 		{"heading without bullets", "### Definition of Done\n\njust prose", []string{}},
