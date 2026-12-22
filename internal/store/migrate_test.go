@@ -78,8 +78,8 @@ func TestMigrateTwice(t *testing.T) {
 	if !reflect.DeepEqual(schema1, schema2) || v1 != v2 {
 		t.Errorf("schema changed on second open:\n%v (v%d)\n%v (v%d)", schema1, v1, schema2, v2)
 	}
-	if v2 != 33 {
-		t.Errorf("user_version = %d, want 33", v2)
+	if v2 != 35 {
+		t.Errorf("user_version = %d, want 35", v2)
 	}
 	assertTwiceTables(t, s.DB)
 	assertTwiceColumns(t, s.DB)
@@ -1545,6 +1545,36 @@ func TestMigration0026PermissionPrompt(t *testing.T) {
 	}
 }
 
+// Turns red when 0034 drops its UPDATE to the marker, or a later migration rewrites new rows.
+func TestMigrationMarksExistingRows(t *testing.T) {
+	ctx := context.Background()
+	db := bareDB(t)
+	before := migrationNamesBefore(t, "0034")
+	if err := migrate(ctx, db, embeddedUpTo(t, before...)); err != nil {
+		t.Fatalf("migrate to 33: %v", err)
+	}
+	const ins = `INSERT INTO runs (id, repo, issue, session_id, mode, trigger, trigger_key, attempt, started_at)
+		VALUES (?, 'o/r', ?, 's', 'start', 'handoff', ?, 1, 't0')`
+	if _, err := db.Exec(ins, 5, 7, "start:7"); err != nil {
+		t.Fatalf("insert at v33: %v", err)
+	}
+	if err := migrate(ctx, db, embeddedUpTo(t, append(before, "0034_runs_decision.sql")...)); err != nil {
+		t.Fatalf("migrate to 34: %v", err)
+	}
+	if _, err := db.Exec(ins, 6, 8, "start:8"); err != nil {
+		t.Fatalf("insert at v34: %v", err)
+	}
+	if err := migrate(ctx, db, migrationFS); err != nil {
+		t.Fatalf("migrate to the full set: %v", err)
+	}
+	for id, want := range map[int]string{5: "-", 6: ""} {
+		var got string
+		if err := db.QueryRow(`SELECT decision FROM runs WHERE id = ?`, id).Scan(&got); err != nil || got != want {
+			t.Errorf("decision of run %d = %q (err %v), want %q", id, got, err, want)
+		}
+	}
+}
+
 const findingInsert = `INSERT INTO findings (source, source_id, recorded_at, trajectory_id, run_id, component, finding_key,
 	severity, decision, record_path, record_sum, reviewer_source, severity_codex, severity_fallback, linked_by)
 	VALUES (?, ?, 'r', 1, 1, 'plan_review', ?, 'high', 'adopted', '/p', 'sum', ?, 'major', 'minor', 'record')`
@@ -1745,8 +1775,8 @@ func TestMigrate0033KeepsSessions(t *testing.T) {
 	if err := migrate(ctx, db, migrationFS); err != nil {
 		t.Fatalf("migrate to 33: %v", err)
 	}
-	if v := userVersion(t, db); v != 33 {
-		t.Fatalf("user_version = %d, want 33", v)
+	if v := userVersion(t, db); v != 35 {
+		t.Fatalf("user_version = %d, want 35", v)
 	}
 	if got := queryInt(t, db, `SELECT count(*) FROM sessions`); got != 2 {
 		t.Fatalf("sessions = %d, want 2", got)

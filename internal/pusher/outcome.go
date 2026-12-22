@@ -14,6 +14,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/CorneeldH/lighthouse/internal/decision"
 	"github.com/CorneeldH/lighthouse/internal/protocol"
 	"github.com/CorneeldH/lighthouse/internal/runs"
 )
@@ -56,6 +57,10 @@ type questionInput struct {
 	// noReviewers and noIntent are [dispatch.workflow_push] without reviewers and without an
 	// intent table: a Vraag of the review says so, and how to set them.
 	noReviewers, noIntent bool
+	// point is a Question of the decision point workflow-push under --decider: it opens with the
+	// fixed question of the point. advice is the reviewers' advice the row records (adviceOf).
+	point  bool
+	advice string
 }
 
 // postTimeout bounds posting a comment and closing the row, after the work's deadline
@@ -90,17 +95,44 @@ func (p *push) ask(ctx context.Context, q questionInput) error {
 	q.red.Why = scrubText(q.red.Why, scrub)
 	q.diff = scrubText(q.diff, scrub)
 	body := fitQuestion(q, p.req.Language, scrub, func(diff string) (string, error) { return p.attach(q.sha, diff) })
+	outcome := outcomeOf(q)
+	if outcome == runs.Question {
+		if err := p.noteQuestion(ctx, q); err != nil {
+			return err
+		}
+	}
 	if _, err := p.deps.Forge.CreateComment(ctx, p.req.Issue, body); err != nil {
 		return fmt.Errorf("pusher: post the outcome of step %s on #%d: %w", q.red.Step, p.req.Issue, err)
 	}
-	outcome := runs.Question
-	if q.hint == hintManual {
-		outcome = runs.Returned
-		if q.red.repairable() {
-			outcome = runs.Handoff
-		}
-	}
 	return runs.Release(ctx, p.deps.DB, p.req.RunID, outcome, "push: "+q.red.Step, p.deps.Now())
+}
+
+// outcomeOf is how the row of q closes: question for a Question, returned for a Returned, and
+// handoff for a Repair.
+func outcomeOf(q questionInput) runs.Outcome {
+	switch {
+	case q.hint != hintManual:
+		return runs.Question
+	case q.red.repairable():
+		return runs.Handoff
+	}
+	return runs.Returned
+}
+
+// noteQuestion records on the row, before the Question is posted, what an answer to it decides:
+// workflow-push for the Question's SHA, by a human, with the reviewers' advice. With or without
+// --decider: the record is not in the comment, so the Question stays as it was. A Question
+// without a full SHA names no object, and records nothing.
+func (p *push) noteQuestion(ctx context.Context, q questionInput) error {
+	if !shaRe.MatchString(q.sha) {
+		return nil
+	}
+	d := decision.Decision{Point: decision.PointWorkflowPush, Object: decision.ObjectSHAOf(q.sha),
+		Decider: decision.KindHuman, Advice: q.advice}
+	if err := runs.SetDecision(ctx, p.deps.DB, p.req.RunID, d.JSON()); err != nil {
+		return fmt.Errorf("pusher: note the Question of run %d: %w", p.req.RunID, err)
+	}
+	return nil
 }
 
 // pushed posts the outcome of a push. The row first records the pushed SHA, so a post that fails
@@ -118,18 +150,28 @@ func (p *push) pushed(ctx context.Context, fixPR bool, rangeText string, workflo
 	if err := runs.SetPushed(ctx, p.deps.DB, p.req.RunID, p.sha); err != nil {
 		return err
 	}
+	decided := p.pushDecision()
 	if fixPR {
-		if _, err := p.deps.Forge.CreateComment(ctx, p.req.Issue, protocol.RenderPushNote(headerValue(p.req.Branch), headerValue(rangeText), list, p.req.Language)); err != nil {
+		if _, err := p.deps.Forge.CreateComment(ctx, p.req.Issue, protocol.RenderPushNote(headerValue(p.req.Branch), headerValue(rangeText), list, p.req.Language, decided...)); err != nil {
 			return fmt.Errorf("pusher: post the push note on #%d: %w", p.req.Issue, err)
 		}
 		return nil
 	}
 	body := protocol.RenderPushed(p.req.Issue, headerValue(p.req.Worktree), headerValue(p.req.Branch), headerValue(rangeText), list,
-		headerValue(p.after), headerValue(p.lane), p.req.Language)
+		headerValue(p.after), headerValue(p.lane), p.req.Language, decided...)
 	if _, err := p.deps.Forge.CreateComment(ctx, p.req.Issue, body); err != nil {
 		return fmt.Errorf("pusher: post the handoff on #%d: %w", p.req.Issue, err)
 	}
 	return runs.Release(ctx, p.deps.DB, p.req.RunID, runs.Handoff, "", p.deps.Now())
+}
+
+// pushDecision is the rule yes the push comment carries, none for any other push.
+func (p *push) pushDecision() []protocol.PushDecision {
+	if p.decided == nil {
+		return nil
+	}
+	d := *p.decided
+	return []protocol.PushDecision{{Point: d.Point, Object: d.Object, Answer: d.Answer, Decider: string(d.Decider)}}
 }
 
 // attach writes the full diff into the pusher's own state dir, at
@@ -231,7 +273,7 @@ func renderQuestion(q questionInput, language string) string {
 	lines := []string{protocol.Robot + " " + h("kind_question") + " · " + Command, "need: " + protocol.NeedDo, "sha: " + headerValue(q.sha)}
 	lines = append(lines, pushFields(q)...)
 	if key, ok := hintHeadings[q.hint]; ok {
-		lines = append(lines, "", "**"+h("question_label")+":** "+h(key), "", h("question_close"))
+		lines = append(lines, questionLines(q, key, language)...)
 	}
 	lines = append(lines, redLines(q, language)...)
 	lines = append(lines, missingLines(q, language)...)
@@ -246,6 +288,18 @@ func renderQuestion(q questionInput, language string) string {
 	lines = append(lines, attachmentLines(q, language)...)
 	lines = append(lines, pushCommandLines(q, language)...)
 	return strings.Join(lines, "\n")
+}
+
+// questionLines are the question of a Question and its close line: the hint as the question, or
+// for the decision point the fixed question of workflow-push, the hint and the answers of the
+// point (yes, or no with a reason, which tick turns into a Herstel) below it.
+func questionLines(q questionInput, hintKey, language string) []string {
+	h := func(key string) string { return protocol.Heading(key, language) }
+	if q.point {
+		return []string{"", decision.QuestionLine(decision.PointWorkflowPush, language), "", h(hintKey), "",
+			h("decision_answer_hint"), "", h("question_close")}
+	}
+	return []string{"", "**" + h("question_label") + ":** " + h(hintKey), "", h("question_close")}
 }
 
 // renderReturned renders the pusher's 🤖 Returned for a red step an answer push cannot act on:

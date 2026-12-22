@@ -86,6 +86,7 @@ func tickFixture(t *testing.T, repos ...string) (tickEnv, string) {
 	vars := map[string]string{"XDG_RUNTIME_DIR": runtime, "GH_TOKEN": "tok",
 		"XDG_DATA_HOME": t.TempDir(), "XDG_STATE_HOME": t.TempDir()}
 	env := tickEnv{Getenv: func(k string) string { return vars[k] }, HostToml: host, StateDir: t.TempDir(),
+		Run: decisionsRunner(),
 		Workplace: func(r repoconfig.Repo, _, _ string) workplace.Workplace {
 			t.Errorf("unexpected workplace for %s: this test starts nothing", r.Slug)
 			return newFakeWorkplace(t, r.Slug)
@@ -1721,6 +1722,9 @@ func (g *gitState) set(status, ahead string) {
 func (g *gitState) runner(t *testing.T) workplace.Runner {
 	return func(_ context.Context, _ time.Duration, name string, args ...string) (string, int, error) {
 		joined := strings.Join(args, " ")
+		if out, code, ok := decisionsGit(name, joined); ok {
+			return out, code, nil
+		}
 		if name != "git" || !strings.Contains(joined, "-C /work/"+ws945) {
 			t.Errorf("unexpected command %s %s", name, joined)
 			return "", -1, errors.New("unexpected command")
@@ -2348,6 +2352,68 @@ func TestTickPushedCheckFailureHoldsFingerprint(t *testing.T) {
 	}
 }
 
+// A [decisions] that cannot be read holds the push routes this tick, and the log promises the next
+// tick decides again: the fingerprint stays unsaved, so the repo is due again. Red when
+// mustRegather stops looking at RepoInput.DecisionsErr (the unchanged precheck then keeps the repo
+// not due until FullGatherAfter).
+func TestTickDecisionsErrHoldsFingerprint(t *testing.T) {
+	for _, fail := range []bool{false, true} {
+		t.Run(fmt.Sprintf("fail=%v", fail), func(t *testing.T) {
+			env, db := tickFixture(t, repoDir(t, completeRepo))
+			startable(t, &env)
+			idleRun(t, db)
+			ok := decisionsRunner()
+			env.Run = func(ctx context.Context, d time.Duration, name string, args ...string) (string, int, error) {
+				if fail && strings.HasSuffix(strings.Join(args, " "), "rev-parse --verify -q origin/main^{commit}") {
+					return "", 1, nil
+				}
+				return ok(ctx, d, name, args...)
+			}
+			var errOut bytes.Buffer
+			if err := tick(context.Background(), env, db, &errOut); err != nil {
+				t.Fatalf("tick = %v\n%s", err, errOut.String())
+			}
+			if line := strings.Contains(errOut.String(), "no decision this tick"); line != fail {
+				t.Fatalf("errOut = %q, want the decisions line: %v", errOut.String(), fail)
+			}
+			if saved := tickState(t, openStore(t, db), "o/r").Fingerprint != ""; saved == fail {
+				t.Errorf("fingerprint saved = %v, want %v\n%s", saved, !fail, errOut.String())
+			}
+		})
+	}
+}
+
+// Red when mustRegather stops looking at forge.PR.WideningUnknown on the PRs of an item or of an
+// open scheduled run: Decide holds that merge this tick, and an unsaved fingerprint is what makes
+// the next tick measure again.
+func TestMustRegatherOnUnknownWidening(t *testing.T) {
+	unknown := []forge.PR{{Number: 1}, {Number: 2, WideningUnknown: true}}
+	known := []forge.PR{{Number: 1}, {Number: 2, WidensDecisions: true}}
+	item := func(prs []forge.PR) dispatch.RepoInput {
+		var in dispatch.RepoInput
+		in.Snapshot.Items = []dispatch.Item{{Issue: 7, PRs: prs}}
+		return in
+	}
+	scheduled := func(prs []forge.PR) dispatch.RepoInput {
+		var in dispatch.RepoInput
+		in.Snapshot.ScheduledPRs = map[string][]forge.PR{"job-x": prs}
+		return in
+	}
+	for name, tc := range map[string]struct {
+		in   dispatch.RepoInput
+		want bool
+	}{
+		"item unknown":      {item(unknown), true},
+		"item known":        {item(known), false},
+		"scheduled unknown": {scheduled(unknown), true},
+		"scheduled known":   {scheduled(known), false},
+	} {
+		if got := mustRegather(dispatch.Pre{}, tc.in); got != tc.want {
+			t.Errorf("%s: mustRegather = %v, want %v", name, got, tc.want)
+		}
+	}
+}
+
 // oldKey is a removed [labels] key that labels migrate rewrites.
 const oldKey = "needs_mind"
 
@@ -2428,5 +2494,41 @@ func TestTickTransientForgeErrorSkipsRepoWithExit0(t *testing.T) {
 				t.Errorf("board reads = %d, want %d", n, tc.wantReads)
 			}
 		})
+	}
+}
+
+// decisionsGit answers the git calls that read [decisions] from origin/<default> (fetch, rev-parse of
+// the ref, cat-file of lighthouse.toml): a repo whose origin/main has no lighthouse.toml. It also
+// answers the measurement of each open PR (fetch of its branch, merge-base, diff) as a PR that does
+// not touch lighthouse.toml.
+func decisionsGit(name, joined string) (string, int, bool) {
+	switch {
+	case name != "git":
+		return "", 0, false
+	case strings.Contains(joined, " fetch origin "):
+		return "", 0, true
+	case strings.HasSuffix(joined, "rev-parse --verify -q origin/main^{commit}"):
+		return "abc\n", 0, true
+	case strings.HasSuffix(joined, "cat-file -e origin/main:lighthouse.toml"):
+		return "", 1, true
+	case strings.Contains(joined, " fetch -q --no-tags origin -- "):
+		return "", 0, true
+	case strings.Contains(joined, " merge-base origin/main "):
+		return "abc1234\n", 0, true
+	case strings.Contains(joined, " diff --name-only abc1234 "):
+		return "", 0, true // the measurement of a PR: lighthouse.toml untouched
+	}
+	return "", 0, false
+}
+
+// decisionsRunner answers the reads of [decisions] as a repo without lighthouse.toml on origin/main
+// and runs every other command for real.
+func decisionsRunner() workplace.Runner {
+	real := workplace.ExecRunner()
+	return func(ctx context.Context, d time.Duration, name string, args ...string) (string, int, error) {
+		if out, code, ok := decisionsGit(name, strings.Join(args, " ")); ok {
+			return out, code, nil
+		}
+		return real(ctx, d, name, args...)
 	}
 }

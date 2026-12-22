@@ -24,10 +24,12 @@ func investigateKey(id int64) string {
 // interactive skill are a conversation (spec Niet-doelen), and the others are the returns apply
 // posts and gives back itself (§B1): own work outside a hands Question (returnOwnWork), a launch
 // refused twice (returnStartFailed, and its decide twin startFailed), and a push recovery that
-// cannot hand on (recoverReturn).
+// cannot hand on (recoverReturn). A human no on a decision point goes back to that human as they
+// decided it (reason_decision_no and its ceiling).
 var notInvestigated = []string{
 	"reason_needs_brainstorm", "reason_interactive",
 	"reason_own_work", "reason_handoff_outside", "reason_start_failed", "reason_pusher_no_after",
+	"reason_decision_no", "reason_decision_no_ceiling",
 }
 
 // investigation is where the investigation of a Returned runs: the run row that gave it back, or
@@ -168,15 +170,16 @@ func (c issueCtx) byInvestigation(t time.Time) bool {
 
 // investigationOf is where the investigation of last runs: the row of its session on this issue;
 // for a Returned without one (a bad handoff, a lost state, a gone park marker) the last run row of
-// the issue that is no push row; without any row the issue's own branch. false when that branch is
-// not usable (empty, unsafe or the default branch): an investigation never starts on it.
+// the issue that is no processless row (push or decision); without any row the issue's own
+// branch. false when that branch is not usable (empty, unsafe or the default branch): an
+// investigation never starts on it.
 func (c issueCtx) investigationOf(last *parsed) (investigation, bool) {
 	var inv investigation
 	if s := last.Header.Session; s != "" {
 		inv.row, inv.hasRow = lastRunOf(c.repo.History, c.it.Issue, s)
 	}
 	for i := len(c.repo.History) - 1; i >= 0 && !inv.hasRow; i-- {
-		if r := c.repo.History[i]; r.Issue == c.it.Issue && !isPush(r) {
+		if r := c.repo.History[i]; r.Issue == c.it.Issue && !processless(r) {
 			inv.row, inv.hasRow = r, true
 		}
 	}

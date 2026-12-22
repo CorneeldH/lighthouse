@@ -64,6 +64,7 @@ type Claim struct {
 	Branch     string // written at claim time, so a run that closes before launch still has it
 	StartSHA   string // scheduled run: the commit the run started from
 	Verdict    string // scheduled run: the job's verdict as opaque JSON
+	Decision   string // the decision.Decision of the run as JSON, "" for none
 	// Assignment is the explore/exploit assignment for a trajectory without a run yet; "" is
 	// standard. The first claim's value wins over collect's provisional standard; a trajectory
 	// with a run keeps its assignment, and a scheduled run ignores it.
@@ -200,10 +201,10 @@ func assignTrajectory(ctx context.Context, tx *sql.Tx, c Claim) (int64, string, 
 func insertRun(ctx context.Context, tx *sql.Tx, c Claim, issue, schedule, trajectory any, attempt int, assignment string) (int64, error) {
 	res, err := tx.ExecContext(ctx, `INSERT INTO runs
 		(repo, issue, schedule, session_id, mode, trigger, trigger_key, attempt, command, prompt, profile, node, branch,
-		start_sha, verdict, started_at, trajectory_id, assignment, cause)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		start_sha, verdict, started_at, trajectory_id, assignment, cause, decision)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		c.Repo, issue, schedule, c.SessionID, c.Mode, c.Trigger, c.TriggerKey, attempt,
-		c.Command, c.Prompt, c.Profile, c.Node, c.Branch, c.StartSHA, c.Verdict, stamp(c.Now), trajectory, assignment, c.Cause)
+		c.Command, c.Prompt, c.Profile, c.Node, c.Branch, c.StartSHA, c.Verdict, stamp(c.Now), trajectory, assignment, c.Cause, c.Decision)
 	if err != nil {
 		var se *sqlite.Error
 		if errors.As(err, &se) && se.Code() == sqlite3.SQLITE_CONSTRAINT_UNIQUE {
@@ -295,6 +296,17 @@ func setOpen(ctx context.Context, db *sql.DB, id int64, query string, args ...an
 		return ErrNotOpen
 	}
 	return nil
+}
+
+// SetDecision records the decision JSON of an open run; a closed or unknown run is ErrNotOpen.
+func SetDecision(ctx context.Context, db *sql.DB, id int64, decision string) error {
+	return setOpen(ctx, db, id, `UPDATE runs SET decision = ? WHERE id = ? AND ended_at IS NULL`, decision, id)
+}
+
+// SetDecisionClosed records the decision JSON of a closed run, the asking row of a human no;
+// an open or unknown run is ErrNotOpen.
+func SetDecisionClosed(ctx context.Context, db *sql.DB, id int64, decision string) error {
+	return setOpen(ctx, db, id, `UPDATE runs SET decision = ? WHERE id = ? AND ended_at IS NOT NULL`, decision, id)
 }
 
 // SetStartSHA records the commit an open scheduled run started from.

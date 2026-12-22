@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/CorneeldH/lighthouse/internal/decision"
 	"github.com/CorneeldH/lighthouse/internal/forge"
 	"github.com/CorneeldH/lighthouse/internal/protocol"
 	"github.com/CorneeldH/lighthouse/internal/runs"
@@ -646,4 +647,38 @@ func TestMergePusherRetry(t *testing.T) {
 			t.Fatalf("summary = %q, want %q", s, want)
 		}
 	})
+}
+
+// Without a readable [decisions] the repo takes no decision point this tick: the pushed green PR
+// goes to no merge pusher, and its run neither closes nor returns. Red when mergeReady stops
+// checking the unreadable [decisions] before mergeByPusher (then the run closes as a handoff to a
+// merge key that no KindPush follows).
+func TestDecideMergeDecisionsErrHoldsRunOpen(t *testing.T) {
+	in := loadInput(t, "settle-green-pr-done")
+	row5(&in).Command, row5(&in).TriggerKey = "/lighthouse-write-pr 7", "handoff:64"
+	pushedPR(&in)
+	in.Repos[0].DecisionsErr = "decisions: origin/main does not resolve"
+	for _, a := range Decide(in) {
+		switch a.Kind {
+		case KindPush, KindClose, KindReturn, KindMerge, KindHandsQuestion:
+			t.Errorf("action %+v, want none: the run stays open until [decisions] reads", a)
+		}
+	}
+}
+
+// A merge pusher carries the effective decider of workflow-merge. Red when mergePush stops setting
+// Action.Decider from RepoInput.Deciders; without [decisions] Decider stays empty.
+func TestDecideMergePushCarriesDecider(t *testing.T) {
+	in := pushRow(t, pushSHA, 2*time.Hour)
+	pr12(&in).PushedSHA = pushSHA
+	in.Repos[0].Deciders = map[string]decision.DeciderKind{decision.PointWorkflowMerge: decision.KindHuman}
+	var push Action
+	for _, a := range Decide(in) {
+		if a.Kind == KindPush {
+			push = a
+		}
+	}
+	if push.Decider != "human" {
+		t.Errorf("push = %+v, want Decider human", push)
+	}
 }

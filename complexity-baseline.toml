@@ -2,9 +2,9 @@
 # Per language: the number of functions above the counter threshold.
 
 [go]
-cyclomatic_over_10 = 973
-cognitive_over_15 = 545
-repeated_strings = 4888
+cyclomatic_over_10 = 969
+cognitive_over_15 = 544
+repeated_strings = 4884
 
 [node]
 cyclomatic_over_10 = 17

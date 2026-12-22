@@ -466,7 +466,7 @@ func setRoborev(ctx context.Context, f forge.Forge, prs []forge.PR, trust *Trust
 		// On GitHub a PR is an issue too, so its comments are those of its number. On
 		// GitLab a merge request has its own numbering, and the number would read the
 		// notes of another issue: the roborev state stays zero there.
-		if !mergeCandidate(pr) || f.Kind() != "github" {
+		if !MergeCandidate(pr) || f.Kind() != "github" {
 			continue
 		}
 		prc, err := f.Comments(ctx, pr.Number)

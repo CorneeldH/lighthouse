@@ -156,11 +156,12 @@ func SaveDeferred(ctx context.Context, db *sql.DB, repo string, defers []Action,
 // boundaries; activity or a note from before the start only adds a wake that decides nothing.
 // A push row runs no session: its one boundary is the push timeout (PushTimeout) after its start.
 // It stays after the pusher marked the push: a pushed row without a PR goes back at that moment.
+// A decision row runs no session either: its one boundary is the end of its time limit.
 func Boundaries(d hostconfig.Dispatch, open []runs.OpenRun, states map[int64]RunState, markers []park.Marker, now time.Time) []time.Time {
 	var out []time.Time
 	for _, r := range open {
-		if r.Command == cmdPush {
-			out = append(out, r.StartedAt.Add(PushTimeout(d)))
+		if at, ok := processlessBoundary(d, r); ok {
+			out = append(out, at)
 			continue
 		}
 		out = append(out, runLimit(d, r), r.StartedAt.Add(d.MaxWait))
@@ -264,4 +265,17 @@ func LoadIdle(ctx context.Context, db *sql.DB, repo string) (map[int]int, error)
 		return nil, fmt.Errorf("dispatch: idle counts %s: %w", repo, err)
 	}
 	return counts, nil
+}
+
+// processlessBoundary is the one boundary of an open run that runs no session: the push timeout
+// after the start of a push row, the end of the time limit of a decision row. ok is false for
+// every other run.
+func processlessBoundary(d hostconfig.Dispatch, r runs.OpenRun) (time.Time, bool) {
+	switch r.Command {
+	case cmdPush:
+		return r.StartedAt.Add(PushTimeout(d)), true
+	case cmdDecision:
+		return runLimit(d, r), true
+	}
+	return time.Time{}, false
 }

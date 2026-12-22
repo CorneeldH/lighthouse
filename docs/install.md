@@ -1049,6 +1049,36 @@ tools on the tick host. Without `[dispatch.workflow_push]` in `host.toml` the ro
   `workflow` scope has not been verified. The merge by the pusher is therefore built, and the tick uses
   it only for a PR whose branch has a pusher comment; any other PR is merged by the tick as before.
 
+### `[decisions]` in `lighthouse.toml`
+
+Who decides at the decision points of the workflow route is set per repository, in its `lighthouse.toml`
+(what each point asks and does: [tick.md](tick.md#beslispunten)):
+
+```toml
+[decisions.workflow-push]
+decider = "agent"     # rule | agent | human
+
+[decisions.workflow-merge]
+decider = "human"     # rule | agent | human
+```
+
+- **Points.** Only `workflow-push` and `workflow-merge` can be set. Without an entry `workflow-push` is `agent`
+  under `review = "enforce"` in `host.toml` and `human` otherwise, and `workflow-merge` is `rule`: the merge
+  as it is today. `decisions-change` is always `human`.
+- **`agent` needs reviewers.** It needs `[[dispatch.workflow_push.reviewers]]` in `host.toml`; without them the point
+  falls back to `human`. A `workflow-push` setting that is not `agent` while `host.toml` says `review = "enforce"`
+  is one line in the tick log.
+- **Where it is read.** The tick reads the table from `origin/<default branch>`, never from a worktree, so a
+  branch cannot change its own decider before it is merged. A fault in one point (unknown point or decider,
+  not allowed for the point) sends that point to `human`; the others stay. When the tick cannot read
+  `origin/<default branch>` at all, the pusher and merge-pusher routes of the repository wait for the next tick.
+- **A PR that widens it.** A PR that makes a point less strict (`human` to `agent` to `rule`) is not merged
+  by any route. The controller posts a Vraag (`point: decisions-change`) and waits for a human `yes`; a scheduled
+  job fails with `PR #<n> widens [decisions]`.
+- **The token must be another login than you.** A comment by the login of the lighthouse token is never read as an
+  answer to a `workflow-merge` or `decisions-change` Vraag. When the token is a personal access token of the same
+  GitHub user who answers, those Vragen stay unanswered, silently. Use a separate login (a machine user) for the token of `forge.env`.
+
 ### Scheduled runs
 
 A repository can have runs on a fixed schedule, without an issue (#121, see
