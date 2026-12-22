@@ -67,6 +67,7 @@ func TestVariantsFromHeadings(t *testing.T) {
 		KindRebased:  {"Herbaseerd", "Rebased"},
 		KindParked:   {"Geparkeerd", "Parked"},
 		KindHandled:  {"Afgehandeld", "Handled"},
+		KindDecision: {"Besluit", "Decision"},
 	}
 	for kind, variants := range want {
 		got := map[string]bool{}

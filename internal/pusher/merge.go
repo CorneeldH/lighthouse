@@ -10,7 +10,9 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
+	"github.com/CorneeldH/lighthouse/internal/decision"
 	"github.com/CorneeldH/lighthouse/internal/forge"
 	"github.com/CorneeldH/lighthouse/internal/protocol"
 	"github.com/CorneeldH/lighthouse/internal/runs"
@@ -33,8 +35,10 @@ func MergeKey(pr int, head string) string { return "merge:" + strconv.Itoa(pr) +
 // .github/workflows/ went through the pusher's floor and review. The pushed SHA comes from the
 // pusher's own push rows (runs.SetPushed), never from a comment, which a run can post. Every
 // refusal posts a 🤖 Returned and closes the row as returned; a merge posts a
-// 🤖 Done for the PR and closes it as done. Merge returns an error only when it cannot read its
-// row or cannot post or close.
+// 🤖 Done for the PR and closes it as done. Once every check is green it decides workflow-merge
+// (decideMerge): a human decider, or an agent whose reviewers do not all approve, gets the merge
+// Question instead of a merge. Merge returns an error only when it cannot read its row or cannot
+// post or close.
 func Merge(ctx context.Context, deps Deps, req Request, pr int, head string) error {
 	if deps.Now == nil {
 		deps.Now = time.Now
@@ -53,19 +57,12 @@ func Merge(ctx context.Context, deps Deps, req Request, pr int, head string) err
 	if red := m.start(row); red != nil {
 		return m.ask(ctx, *red)
 	}
-	url, red := m.openPR(ctx)
+	url, diff, red := m.check(ctx)
 	if red != nil {
 		return m.ask(ctx, *red)
 	}
-	pushed, err := lastPushed(ctx, deps.DB, req.Repo, req.Issue, req.Branch)
-	if err != nil {
-		return m.ask(ctx, Red{StepAncestry, "COULD NOT CHECK: the push rows: " + err.Error()})
-	}
-	if pushed == "" {
-		return m.ask(ctx, Red{StepAncestry, "no push of the pusher on " + req.Branch + " is recorded"})
-	}
-	if red := m.checkUnderLock(ctx, pushed); red != nil {
-		return m.ask(ctx, *red)
+	if stop, err := m.settle(ctx, diff); stop {
+		return err
 	}
 	token, err := deps.ReadToken(req.Config.TokenFile)
 	if err != nil {
@@ -83,16 +80,21 @@ type merging struct {
 	push
 	pr   int
 	head string
+	// approved is a row tick claimed for a human yes to workflow-merge (decision key, --approved):
+	// the decision is on the row already, and nothing is asked again.
+	approved bool
 }
 
 // start checks what Merge can check without the forge: the row is the merge row of this PR and
 // head, the route is on, and the branch is one git may see.
 func (m *merging) start(row runs.Row) *Red {
-	switch {
-	case m.pr <= 0 || !shaRe.MatchString(m.head):
+	if m.pr <= 0 || !shaRe.MatchString(m.head) {
 		return &Red{StepTrigger, fmt.Sprintf("PR %d or head %q is not usable", m.pr, m.head)}
-	case row.TriggerKey != MergeKey(m.pr, m.head):
-		return &Red{StepTrigger, fmt.Sprintf("the row's trigger %q is not %s", row.TriggerKey, MergeKey(m.pr, m.head))}
+	}
+	if red := m.trigger(row.TriggerKey); red != nil {
+		return red
+	}
+	switch {
 	case m.req.Config == nil:
 		return &Red{StepConfig, protocol.Heading("reason_pusher_off", m.req.Language)}
 	case m.req.Off != "":
@@ -101,6 +103,46 @@ func (m *merging) start(row runs.Row) *Red {
 		return &Red{StepBranch, fmt.Sprintf("branch %q of the row is not a PR branch", m.req.Branch)}
 	}
 	return nil
+}
+
+// trigger accepts the row's trigger key: the merge row of this PR and head, or the row tick claims
+// for a human yes to workflow-merge on them, which needs --approved.
+func (m *merging) trigger(key string) *Red {
+	switch key {
+	case MergeKey(m.pr, m.head):
+		return nil
+	case m.decisionKey():
+		if !m.req.Approved {
+			return &Red{StepTrigger, fmt.Sprintf("the row's trigger %q needs --approved", key)}
+		}
+		m.approved = true
+		return nil
+	}
+	return &Red{StepTrigger, fmt.Sprintf("the row's trigger %q is not %s", key, MergeKey(m.pr, m.head))}
+}
+
+// decisionKey is the trigger key of the row tick claims for a human yes to the merge of this PR on
+// head.
+func (m *merging) decisionKey() string {
+	return decision.Key(decision.PointWorkflowMerge, decision.ObjectPR(m.pr, m.head))
+}
+
+// check reads the PR from the forge and checks the head against the pusher's last push of the
+// branch. It returns the PR's URL and, when the decision needs it, the workflow diff.
+func (m *merging) check(ctx context.Context) (url, diff string, red *Red) {
+	url, red = m.openPR(ctx)
+	if red != nil {
+		return "", "", red
+	}
+	pushed, err := lastPushed(ctx, m.deps.DB, m.req.Repo, m.req.Issue, m.req.Branch)
+	if err != nil {
+		return "", "", &Red{StepAncestry, "COULD NOT CHECK: the push rows: " + err.Error()}
+	}
+	if pushed == "" {
+		return "", "", &Red{StepAncestry, "no push of the pusher on " + m.req.Branch + " is recorded"}
+	}
+	diff, red = m.checkUnderLock(ctx, pushed)
+	return url, diff, red
 }
 
 // openPR reads the PR from the forge: open, of this repository, on the row's branch, and still on
@@ -142,23 +184,37 @@ func lastPushed(ctx context.Context, db *sql.DB, repo string, issue int, branch 
 	return best.PushedSHA, nil
 }
 
-// checkUnderLock fetches the branch from the forge into the clone, under the clone lock and the
-// work deadline of Merge, and checks there that origin is still on head, that pushed is an ancestor of
-// head, and that pushed..head touches no path under .github/workflows/: added, changed, deleted
-// or renamed, any of it counts.
-func (m *merging) checkUnderLock(ctx context.Context, pushed string) *Red {
+// checkUnderLock fetches the branch (and, when the decision needs it, the default branch: fetchArgs)
+// from the forge into the clone, under the clone lock and the work deadline of Merge, and checks
+// there that origin is still on head,
+// that pushed is an ancestor of head, and that pushed..head touches no path under
+// .github/workflows/: added, changed, deleted or renamed, any of it counts. When the decision needs
+// it (wantsDiff), it returns the workflow diff of the PR, under the same lock.
+func (m *merging) checkUnderLock(ctx context.Context, pushed string) (string, *Red) {
 	lockWait, _ := Budgets(m.req.Config.Timeout)
 	lctx, cancel := context.WithTimeout(ctx, lockWait)
 	lock, red := LockClone(lctx, m.req.CloneDir)
 	cancel()
 	if red != nil {
-		return red
+		return "", red
 	}
 	defer lock.Unlock()
 	defer m.dropRunRef(ctx)
 	if red := m.fetchHead(ctx); red != nil {
-		return red
+		return "", red
 	}
+	if red := m.ancestry(ctx, pushed); red != nil {
+		return "", red
+	}
+	if !m.wantsDiff() {
+		return "", nil
+	}
+	return m.workflowDiffRange(ctx)
+}
+
+// ancestry checks, in the fetched clone, that pushed is an ancestor of head and that pushed..head
+// touches nothing under .github/workflows/.
+func (m *merging) ancestry(ctx context.Context, pushed string) *Red {
 	clone := m.req.CloneDir
 	if _, err := runGit(ctx, clone, nil, "rev-parse", "--verify", "-q", pushed+"^{commit}"); err != nil {
 		return &Red{StepAncestry, fmt.Sprintf("the pushed SHA %s is not in the history of %s", pushed, m.req.Branch)}
@@ -188,8 +244,23 @@ func (m *merging) checkUnderLock(ctx context.Context, pushed string) *Red {
 	return nil
 }
 
+// workflowDiffRange is the diff under .github/workflows/ of merge-base(origin default, head)..head,
+// in the clone, under the lock checkUnderLock holds: what the PR itself changes there, not what
+// the default branch brought in.
+func (m *merging) workflowDiffRange(ctx context.Context) (string, *Red) {
+	out, err := runGit(ctx, m.req.CloneDir, nil, "merge-base", "refs/remotes/origin/"+m.req.Default, m.head)
+	if err != nil {
+		return "", &Red{StepReview, "COULD NOT CHECK: the merge-base of " + m.head + " and " + m.req.Default + ": " + err.Error()}
+	}
+	diff, err := workflowDiff(ctx, m.req, Checked{MergeBase: strings.TrimSpace(out), SHA: m.head})
+	if err != nil {
+		return "", &Red{StepReview, "COULD NOT CHECK: the workflow diff: " + err.Error()}
+	}
+	return diff, nil
+}
+
 // fetchHead makes the bare clone when missing and fetches the PR's branch from the forge URL, with
-// the forge token, into this run's ref; that ref must be head.
+// the forge token, into this run's ref, which must be head (fetchArgs).
 func (m *merging) fetchHead(ctx context.Context) *Red {
 	clone := m.req.CloneDir
 	if m.req.URL == "" || strings.HasPrefix(m.req.URL, "-") {
@@ -200,8 +271,7 @@ func (m *merging) fetchHead(ctx context.Context) *Red {
 			return &Red{StepClone, err.Error()}
 		}
 	}
-	if _, err := runGit(ctx, clone, tokenEnv(m.req.ForgeToken), "-c", "transfer.fsckObjects=true",
-		"fetch", "-q", "--no-tags", "--", m.req.URL, "+refs/heads/"+m.req.Branch+":"+runRef(m.req)); err != nil {
+	if _, err := runGit(ctx, clone, tokenEnv(m.req.ForgeToken), m.fetchArgs()...); err != nil {
 		return &Red{StepClone, "fetch from the forge: " + err.Error()}
 	}
 	out, err := runGit(ctx, clone, nil, "rev-parse", "--verify", "-q", runRef(m.req))
@@ -212,6 +282,19 @@ func (m *merging) fetchHead(ctx context.Context) *Red {
 		return &Red{StepRoute, fmt.Sprintf("%s on the forge moved from %s to %s", m.req.Branch, m.head, got)}
 	}
 	return nil
+}
+
+// fetchArgs are the git arguments of fetchHead: the PR's branch into this run's ref and, when the
+// decision reads the workflow diff (wantsDiff), the default branch in the same fetch, so its
+// merge-base never comes from a stale or missing ref. Without that the fetch is the one of before
+// the decision points.
+func (m *merging) fetchArgs() []string {
+	args := []string{"-c", "transfer.fsckObjects=true", "fetch", "-q", "--no-tags", "--", m.req.URL,
+		"+refs/heads/" + m.req.Branch + ":" + runRef(m.req)}
+	if m.wantsDiff() {
+		args = append(args, "+refs/heads/"+m.req.Default+":refs/remotes/origin/"+m.req.Default)
+	}
+	return args
 }
 
 // merge asks the forge, through a client of its own with the workflow token, to squash-merge the
@@ -249,11 +332,12 @@ func (m *merging) merge(ctx context.Context, token string) *Red {
 	return &Red{StepMerge, fmt.Sprintf("the merge of PR #%d failed: %s", m.pr, err.Error())}
 }
 
-// merged posts the 🤖 Done of the merge and closes the row as done.
+// merged posts the 🤖 Done of the merge and closes the row as done. A merge decided by rule has
+// no 🤖 Decision of its own: the Done carries its decision.
 func (m *merging) merged(ctx context.Context, url string) error {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), postTimeout)
 	defer cancel()
-	body := protocol.RenderPusherDone(headerValue(url), protocol.Heading("note_merged", m.req.Language), m.req.Language)
+	body := protocol.RenderPusherDone(headerValue(url), protocol.Heading("note_merged", m.req.Language), m.req.Language, m.pushDecision()...)
 	if _, err := m.deps.Forge.CreateComment(ctx, m.req.Issue, scrubText(body, scrubList(m.scrub()))); err != nil {
 		return fmt.Errorf("pusher: post the Done of PR #%d on #%d: %w", m.pr, m.req.Issue, err)
 	}
@@ -295,5 +379,146 @@ func renderMergeReturned(red Red, branch string, pr int, head, language string) 
 	lines = append(lines, fenced("text", noFooter(capRunes(strings.TrimSpace(red.Why), maxWhy)))...)
 	lines = append(lines, "", h("question_merge_manual"), "", "**"+h("question_merge_command")+":**")
 	lines = append(lines, fenced("bash", "gh pr merge "+strconv.Itoa(pr)+" --squash --match-head-commit "+shellWord(head))...)
+	return strings.Join(lines, "\n")
+}
+
+// mergeDecider is who decides workflow-merge for this run: "" without --decider (the merge of
+// before), an unknown decider human, never a machine.
+func (m *merging) mergeDecider() decision.DeciderKind {
+	switch m.req.Decider {
+	case "", decision.KindRule, decision.KindAgent, decision.KindHuman:
+		return m.req.Decider
+	}
+	return decision.KindHuman
+}
+
+// wantsDiff is a merge whose decision reads the workflow diff: an agent's review, or the human's
+// Question.
+func (m *merging) wantsDiff() bool {
+	k := m.mergeDecider()
+	return !m.approved && (k == decision.KindAgent || k == decision.KindHuman)
+}
+
+// decideMerge decides workflow-merge once every check is green. ask: the human gets the Question,
+// with advice and verdict v (nil without reviewers). Not asked, d is the machine yes to note (and
+// post) before the merge, or no decision at all: an approved row (the human's yes is on it), or
+// no --decider (the merge of before).
+//
+// rule runs no reviewer. agent runs the reviewers on diff and merges on a unanimous approve;
+// human always asks, with the reviewers' advice when there are reviewers.
+func (m *merging) decideMerge(ctx context.Context, diff string) (d decision.Decision, ask bool, advice string, v *Verdict) {
+	kind := m.mergeDecider()
+	switch {
+	case m.approved || kind == "":
+		return decision.Decision{}, false, "", nil
+	case kind == decision.KindRule:
+		return m.mergeYes(kind, ""), false, "", nil
+	case len(m.req.Config.Reviewers) == 0:
+		return decision.Decision{}, true, "", nil
+	}
+	r := Review(ctx, *m.req.Config, diff, m.scrub(), m.req.Guard)
+	advice = adviceOf(r.Results)
+	if kind == decision.KindAgent && r.Approve {
+		return m.mergeYes(kind, topicsOf(r.Results)), false, advice, &r
+	}
+	return decision.Decision{}, true, advice, &r
+}
+
+// mergeYes is the yes of kind to the merge of the PR on head, by the reviewers of by.
+func (m *merging) mergeYes(kind decision.DeciderKind, by string) decision.Decision {
+	return decision.Decision{Point: decision.PointWorkflowMerge, Object: decision.ObjectPR(m.pr, m.head),
+		Answer: decision.AnswerYes, Decider: kind, By: by}
+}
+
+// settle carries out decideMerge: the Question, or the machine yes noted (and posted) before the
+// merge. stop: Merge ends here with err.
+func (m *merging) settle(ctx context.Context, diff string) (stop bool, err error) {
+	d, ask, advice, v := m.decideMerge(ctx, diff)
+	switch {
+	case ask:
+		return true, m.askMerge(ctx, advice, v, diff)
+	case d.Answer == "":
+		return false, nil
+	}
+	if err := m.machineYes(ctx, d, v, m.mergeReturned); err != nil {
+		return true, err
+	}
+	return false, nil
+}
+
+// mergeReturned is the merge pusher's 🤖 Returned for red.
+func (m *merging) mergeReturned(red Red) string {
+	return renderMergeReturned(red, m.req.Branch, m.pr, m.head, m.req.Language)
+}
+
+// askMerge posts the merge Question and closes the row as question. The row first records what an
+// answer decides: workflow-merge for the PR on head, by a human, with the reviewers' advice. A row
+// tick already handed back gets nothing.
+func (m *merging) askMerge(ctx context.Context, advice string, v *Verdict, diff string) error {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), postTimeout)
+	defer cancel()
+	if m.handedBack(ctx) {
+		return fmt.Errorf("pusher: run %d was handed back: no merge Question posted", m.req.RunID)
+	}
+	d := decision.Decision{Point: decision.PointWorkflowMerge, Object: decision.ObjectPR(m.pr, m.head),
+		Decider: decision.KindHuman, Advice: advice}
+	if err := runs.SetDecision(ctx, m.deps.DB, m.req.RunID, d.JSON()); err != nil {
+		return fmt.Errorf("pusher: note the merge Question of run %d: %w", m.req.RunID, err)
+	}
+	scrub := scrubList(m.scrub())
+	body := fitMergeQuestion(func(diff string) string {
+		return scrubText(renderMergeQuestion(m.pr, m.head, m.req.Branch, advice, v, diff, m.req.Language), scrub)
+	}, scrubText(diff, scrub))
+	if _, err := m.deps.Forge.CreateComment(ctx, m.req.Issue, body); err != nil {
+		return fmt.Errorf("pusher: post the merge Question on #%d: %w", m.req.Issue, err)
+	}
+	return runs.Release(ctx, m.deps.DB, m.req.RunID, runs.Question, "merge: "+decision.PointWorkflowMerge, m.deps.Now())
+}
+
+// fitMergeQuestion is render(diff), with the diff cut at a line until the text stays under
+// maxComment characters.
+func fitMergeQuestion(render func(diff string) string, diff string) string {
+	body := render(diff)
+	n := len(diff)
+	for over := utf8.RuneCountInString(body) - (maxComment - 1); over > 0; over = utf8.RuneCountInString(body) - (maxComment - 1) {
+		if n <= 0 {
+			// Only the diff can be long, but stay under the limit whatever happens.
+			return string([]rune(body)[:maxComment-1])
+		}
+		// A rune is at least one byte, so cutting the overflow in bytes always shortens enough.
+		n -= over
+		body = render(cutAtLine(diff, n))
+	}
+	return body
+}
+
+// renderMergeQuestion renders the merge pusher's 🤖 Question about workflow-merge, a hands
+// question (need: do): point, pr, head and branch in the header, no sha and no session footer.
+// The fixed question of the point, the answer hint and the close line come first; the advice, the
+// reviewers' verdict and the workflow diff after the close line.
+func renderMergeQuestion(pr int, head, branch, advice string, v *Verdict, diff, language string) string {
+	h := func(key string) string { return protocol.Heading(key, language) }
+	lines := []string{
+		protocol.Robot + " " + h("kind_question") + " · " + Command,
+		"need: " + protocol.NeedDo,
+		"point: " + decision.PointWorkflowMerge,
+		"pr: " + strconv.Itoa(pr),
+		"head: " + headerValue(head),
+		"branch: " + headerValue(branch), "",
+		decision.QuestionLine(decision.PointWorkflowMerge, language), "",
+		h("decision_answer_hint"), "",
+		h("question_close"),
+	}
+	if advice != "" {
+		lines = append(lines, "", "**"+h("decision_advice")+":** "+advice)
+	}
+	if v != nil {
+		lines = append(lines, "", "**"+h("question_push_verdict")+":**")
+		lines = append(lines, verdictLines(*v)...)
+	}
+	if diff != "" {
+		lines = append(lines, "", "**"+h("question_push_diff")+":**")
+		lines = append(lines, fenced("diff", noFooter(diff))...)
+	}
 	return strings.Join(lines, "\n")
 }

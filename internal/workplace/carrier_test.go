@@ -420,3 +420,36 @@ func TestNewCarrierDenyIsAPermissionRule(t *testing.T) {
 		}
 	}
 }
+
+func TestNewCarrierPermissionMode(t *testing.T) {
+	for _, tc := range []struct{ in, want string }{
+		{"", "auto"}, {"auto", "auto"}, {"bypassPermissions", "bypassPermissions"},
+	} {
+		l := baseSpec()
+		l.PermissionMode = tc.in
+		c, err := NewCarrier(l, testState, testNow)
+		if err != nil {
+			t.Fatalf("mode %q: %v", tc.in, err)
+		}
+		if !reflect.DeepEqual(c.Args[0:2], []string{"--permission-mode", tc.want}) || c.Version != CarrierVersion {
+			t.Errorf("mode %q: args %q, version %d", tc.in, c.Args[0:2], c.Version)
+		}
+	}
+}
+
+func TestNewCarrierPermissionModeRejected(t *testing.T) {
+	for _, tc := range []struct {
+		name, mode string
+		deny       []string
+	}{
+		{"unknown", "plan", nil},
+		{"bypass with deny", "bypassPermissions", []string{"Bash(git commit:*)"}},
+	} {
+		l := baseSpec()
+		l.PermissionMode, l.Deny = tc.mode, tc.deny
+		_, err := NewCarrier(l, testState, testNow)
+		if err == nil || !strings.Contains(err.Error(), "permission mode") {
+			t.Errorf("%s: err = %v, want one naming permission mode", tc.name, err)
+		}
+	}
+}

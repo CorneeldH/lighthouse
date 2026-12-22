@@ -13,6 +13,30 @@ de eerste drie gebruikt de ratchet niet: `ratchet.py` stopt met `… is missing`
 `… holds no version` (een pinbestand). Dit doc beschrijft hoe je ze schrijft en hoe je de
 nightly-workflow inricht.
 
+## De meegeleverde scripts en de linters van de repo
+
+De scripts onder `.lighthouse/scripts/` zijn van lighthouse: `lighthouse init --upgrade` overschrijft
+ze. Ze horen dus niet onder de linters van de repo. Ruff neemt per bestand de dichtstbijzijnde
+config en voegt die niet samen met die van de repo; zonder eigen config zouden de scripts de regels
+van de repo krijgen (bijvoorbeeld `select = ["ALL"]`), en `fix = true` zou ze herschrijven.
+
+`init` schrijft daarom `.lighthouse/scripts/ruff.toml` mee, een bestand van lighthouse zoals de
+scripts zelf (`uninstall` haalt het weer weg). Het doet drie dingen:
+
+- `exclude = ["*.py"]` met `force-exclude = true`: `ruff check .` en `ruff format .` slaan de scripts
+  over.
+- `line-length = 100`: een tool die een script bij naam krijgt (pre-commit, een editor) formatteert
+  het niet anders dan lighthouse het schrijft.
+- `[lint] select = []`: ook zo geen enkele regel.
+
+De ruff-config van de repo hoeft niet te veranderen. Pas `.lighthouse/scripts/ruff.toml` niet aan: de
+volgende `init --upgrade` zet het terug.
+
+`ty` pakt de scripts wel op bij `ty check .` en vindt er niets in. De `ty-gate` van lighthouse
+controleert alleen de mappen in `python.source_dirs`; staat `.lighthouse` daar niet in, dan komen de
+scripts niet in beeld. Een andere linter of type-checker (mypy, pre-commit-hooks met eigen
+`files`-filter) leest `ruff.toml` niet: sluit `.lighthouse/` daar zelf uit.
+
 ## De baseline
 
 `quality-baseline.toml` heeft vier verplichte secties. Een sectie die ontbreekt, een onbekende sectie

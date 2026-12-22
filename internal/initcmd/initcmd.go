@@ -66,6 +66,12 @@ const (
 type Options struct {
 	Dir                 string // working directory; the root comes from git rev-parse --show-toplevel
 	Upgrade, Force, Yes bool
+	// WorktreeOnly writes nothing outside the worktree root. It skips every write that reaches
+	// beyond root: the secret-scan block in the pre-push hook of the shared git dir
+	// (reconcilePrePush), host.toml in the home directory (offerHost, offerAgentsview), the
+	// label sync on the forge (syncLabels) and the security settings on the forge
+	// (applySecurity). The reads stay.
+	WorktreeOnly        bool
 	Labels              bool                                                      // --labels: propose the label taxonomy file, [labels] and [paths] labels
 	CreateLabels        bool                                                      // --create-labels (with --labels): create the missing labels on the remote
 	Direction           bool                                                      // --direction: seed the missing direction documents and their [paths] keys
@@ -78,6 +84,7 @@ type Options struct {
 	ForgeHosts          []string                                                  // --forge-host: hosts of self-hosted GitLab instances
 	Audit               func(root string, out, errOut io.Writer)                  // read-only agent audit, run after the files are written; nil means none
 	CheckHooks          func(root string, errOut io.Writer)                       // hook check, run after the files are written and also on No changes.; nil means none
+	ImportsBaseline     func(root string, out, errOut io.Writer)                  // records the undeclared imports of a first init as the imports baseline; nil means none
 	LintCheck           func(root string, out, errOut io.Writer)                  // lint check, run right after CheckHooks and also on No changes.; nil means none
 	AuditOnUpgrade      bool                                                      // --audit: also run Audit after --upgrade, not only after the first init
 	Version             string                                                    // "" means version.String()
@@ -233,13 +240,14 @@ func execute(o Options) error {
 	if err != nil {
 		return err
 	}
-	changes := reconcile.Plan(desired, m, cur)
+	changes := forgiveIgnoredMissing(root, reconcile.Plan(desired, m, cur))
 	if err := refuseConflicts(o, changes); err != nil {
 		return err
 	}
 
 	scanStand, blockStand, scanBlock, scanShipped := secretScanSetup(o.Packs, resolved)
-	seeds := seeding{labelsPath: labelsPath, labelsTemplate: corePack.LabelsTemplate, direction: direction, dependabot: kind == "github", directionTemplates: corePack.DirectionTemplates, writeLevel: writeLevel, memoryStand: resolved.Stand("memory-gate"), worktreeValue: worktreeValue(lookup), secretScanStand: scanStand, glossary: glossary, glossaryTemplate: corePack.GlossaryTemplate}
+	dep := readDependabotKey(lookup, kind)
+	seeds := seeding{labelsPath: labelsPath, labelsTemplate: corePack.LabelsTemplate, direction: direction, dependabot: kind == "github", dependabotOff: dep.off, dependabotUnreadable: dep.unreadable, directionTemplates: corePack.DirectionTemplates, writeLevel: writeLevel, memoryStand: resolved.Stand("memory-gate"), worktreeValue: worktreeValue(lookup), secretScanStand: scanStand, glossary: glossary, glossaryTemplate: corePack.GlossaryTemplate}
 	plan, err := buildPlan(o, root, names, desired, changes, tables, haveRepo, seeds)
 	if err != nil {
 		return err
@@ -255,26 +263,34 @@ func execute(o Options) error {
 		return err
 	}
 	// The block is no file of the plan (.git/hooks is not tracked): it follows the plan, applied or empty.
-	if scanShipped {
-		reconcilePrePush(root, blockStand, scanBlock, o)
-	}
+	installBlock(o, root, scanShipped, blockStand, scanBlock)
 	reportAfterWrite(o, root, lookup, desired, plan)
 	runAudit(o, root, initialized, len(paths))
-	if o.Labels {
-		syncLabels(o, root)
-	}
+	runImportsBaseline(o, root, initialized, len(paths))
+	syncLabels(o, root)
 	return finishOffers(o, in, noChanges)
 }
 
 // finishOffers asks the host and agentsview questions and, when nothing changed and nothing
 // failed, ends the output with `No changes.`: the reports and notes above it come first.
 func finishOffers(o Options, in *prompt.Reader, noChanges bool) error {
+	if o.WorktreeOnly {
+		return finishQuietly(o, noChanges)
+	}
 	if err := offerHost(o, in); err != nil {
 		return err
 	}
 	if err := offerAgentsview(o, in); err != nil {
 		return err
 	}
+	if noChanges {
+		_, _ = fmt.Fprintln(o.Out, "No changes.")
+	}
+	return nil
+}
+
+// finishQuietly ends a WorktreeOnly run: host.toml lives in the home directory, so nothing is offered.
+func finishQuietly(o Options, noChanges bool) error {
 	if noChanges {
 		_, _ = fmt.Fprintln(o.Out, "No changes.")
 	}
@@ -399,12 +415,49 @@ func lookupOf(o Options, root string, tables []projectconfig.Table) packs.Lookup
 	return (&goLookup{root: root, tables: tables}).lookup
 }
 
+// runImportsBaseline records the imports baseline after a first init that wrote files.
+func runImportsBaseline(o Options, root string, initialized bool, written int) {
+	if o.ImportsBaseline != nil && !initialized && written > 0 {
+		o.ImportsBaseline(root, o.Out, o.Err)
+	}
+}
+
 // runAudit runs the audit after a first init that wrote files, or after --upgrade --audit.
 func runAudit(o Options, root string, initialized bool, written int) {
 	if o.Audit != nil && (!initialized && written > 0 || o.Upgrade && o.AuditOnUpgrade) {
 		_, _ = fmt.Fprintln(o.Out)
 		o.Audit(root, o.Out, o.Err)
 	}
+}
+
+// forgiveIgnoredMissing turns the conflict of a file that is missing and that git ignores into a
+// replace: an ignored file never reaches a commit, so a fresh worktree lacks it, and that is no
+// local change. A missing file git does not ignore stays a conflict (deleted on purpose).
+func forgiveIgnoredMissing(root string, changes []reconcile.Change) []reconcile.Change {
+	var idx []int
+	var paths []string
+	for i, c := range changes {
+		if c.Action == reconcile.Conflict && c.Key.Kind == packs.KindFile && c.Desired != nil && !c.Current.Present {
+			idx = append(idx, i)
+			paths = append(paths, c.Key.Path)
+		}
+	}
+	if len(paths) == 0 {
+		return changes
+	}
+	cmd := exec.Command("git", "-C", root, "check-ignore", "-z", "--stdin")
+	cmd.Stdin = strings.NewReader(strings.Join(paths, "\x00") + "\x00")
+	out, _ := cmd.Output() // exit 1: nothing ignored
+	ignored := map[string]bool{}
+	for _, p := range strings.Split(string(out), "\x00") {
+		ignored[p] = true
+	}
+	for _, i := range idx {
+		if ignored[changes[i].Key.Path] {
+			changes[i].Action = reconcile.Replace
+		}
+	}
+	return changes
 }
 
 // refuseConflicts prints every locally modified unit and refuses when there is one; --force
@@ -464,6 +517,9 @@ func writePlan(o Options, root string, in *prompt.Reader, plan map[string]*plann
 	if err := writeFiles(o, root, plan, paths, levelLine); err != nil {
 		return false, err
 	}
+	if o.WorktreeOnly {
+		return false, nil
+	}
 	if set := applySecurity(o, sec.forge, settings); set > 0 {
 		_, _ = fmt.Fprintf(o.Out, "Set %d setting(s).\n", set)
 	}
@@ -514,8 +570,20 @@ func reportAfterWrite(o Options, root string, lookup packs.Lookup, desired []pac
 	}
 }
 
-// syncLabels synchronises the taxonomy with the forge; a failure is a warning, never an error.
+// installBlock reconciles the secret-scan block when the pack ships it; WorktreeOnly leaves the
+// shared git dir alone.
+func installBlock(o Options, root string, shipped bool, stand levels.Stand, block string) {
+	if shipped && !o.WorktreeOnly {
+		reconcilePrePush(root, stand, block, o)
+	}
+}
+
+// syncLabels synchronises the taxonomy with the forge, with --labels and not WorktreeOnly; a
+// failure is a warning, never an error.
 func syncLabels(o Options, root string) {
+	if !o.Labels || o.WorktreeOnly {
+		return
+	}
 	sync := o.SyncLabels
 	if sync == nil {
 		var f forge.Forge
@@ -656,17 +724,19 @@ func writes(a reconcile.Action, force bool) bool {
 
 // seeding is what buildPlan seeds besides the units: files that are the project's once written.
 type seeding struct {
-	labelsPath         string // "" without --labels
-	labelsTemplate     []byte
-	direction          bool // wantsDirection
-	dependabot         bool // the forge is github
-	directionTemplates map[string][]byte
-	writeLevel         string       // the level to write into lighthouse.toml, "" when it stays
-	memoryStand        levels.Stand // the stand of memory-gate; on when no level names it
-	worktreeValue      string       // `[worktree] root` as configured, "" for the default
-	secretScanStand    levels.Stand // the stand of secret-scan; on seeds .gitleaks.toml, "" when the packs do not ship it
-	glossary           bool         // the glossary component is on and the core package ships the template
-	glossaryTemplate   []byte
+	labelsPath           string // "" without --labels
+	labelsTemplate       []byte
+	direction            bool   // wantsDirection
+	dependabot           bool   // the forge is github
+	dependabotOff        bool   // [init] dependabot = false
+	dependabotUnreadable string // why init.dependabot could not be read, "" when it could
+	directionTemplates   map[string][]byte
+	writeLevel           string       // the level to write into lighthouse.toml, "" when it stays
+	memoryStand          levels.Stand // the stand of memory-gate; on when no level names it
+	worktreeValue        string       // `[worktree] root` as configured, "" for the default
+	secretScanStand      levels.Stand // the stand of secret-scan; on seeds .gitleaks.toml, "" when the packs do not ship it
+	glossary             bool         // the glossary component is on and the core package ships the template
+	glossaryTemplate     []byte
 }
 
 func buildPlan(o Options, root string, names []string, desired []packs.Unit, changes []reconcile.Change, tables []projectconfig.Table, haveRepo bool, seeds seeding) (map[string]*planned, error) {
@@ -828,6 +898,7 @@ func planSettings(o Options, root string, load func(string) (*planned, error), d
 	}
 	changed, kept := settings.ApplyAutoMemory(doc, string(memoryStand))
 	noteAutoMemory(o, changed, kept)
+	settings.ApplyPlugin(doc, settings.SuperpowersPlugin)
 	recordCreatedKeys(add, before, settingsKeysPresent(doc), replyLanguage)
 	out, err := orderedjson.Marshal(doc)
 	if err != nil {
@@ -936,7 +1007,7 @@ func planSeeds(root string, o Options, desired []packs.Unit, load func(string) (
 		return err
 	}
 	if seeds.dependabot {
-		if err := dependabotPlan(root, o, load); err != nil {
+		if err := dependabotPlan(root, o, seeds.dependabotOff, seeds.dependabotUnreadable, load); err != nil {
 			return err
 		}
 	}
@@ -966,7 +1037,7 @@ func planManifest(o Options, load func(string) (*planned, error), names []string
 }
 
 // createdSettingsKeys are the settings.json keys init can add, in the order they are recorded.
-var createdSettingsKeys = []string{"language", "hooks", "permissions", "permissions.allow", "autoMemoryEnabled"}
+var createdSettingsKeys = []string{"language", "hooks", "permissions", "permissions.allow", "autoMemoryEnabled", "enabledPlugins." + settings.SuperpowersPlugin}
 
 // settingsKeysPresent reports which of createdSettingsKeys doc has.
 func settingsKeysPresent(doc *orderedjson.Object) map[string]bool {
@@ -977,6 +1048,11 @@ func settingsKeysPresent(doc *orderedjson.Object) map[string]bool {
 	if v, ok := doc.Get("permissions"); ok {
 		if perms, isObj := v.(*orderedjson.Object); isObj {
 			_, has["permissions.allow"] = perms.Get("allow")
+		}
+	}
+	if v, ok := doc.Get("enabledPlugins"); ok {
+		if plugins, isObj := v.(*orderedjson.Object); isObj {
+			_, has["enabledPlugins."+settings.SuperpowersPlugin] = plugins.Get(settings.SuperpowersPlugin)
 		}
 	}
 	return has
@@ -1461,7 +1537,7 @@ func warnIgnored(w io.Writer, root string, desired []packs.Unit, plan map[string
 		if len(ps) > 1 {
 			more = fmt.Sprintf(" (and %d more path(s) under this rule)", len(ps)-1)
 		}
-		_, _ = fmt.Fprintf(w, "warning: %s is ignored by git (%s:%s:%s)%s; it will not be committed, so other clones lack it\n", ps[0], r.src, r.line, r.pattern, more)
+		_, _ = fmt.Fprintf(w, "warning: %s is ignored by git (%s:%s:%s)%s; it will not be committed, so other clones lack it; remove the rule or add a `!` exception for the path and commit the file, or a fresh worktree lacks it (init --upgrade there writes it again)\n", ps[0], r.src, r.line, r.pattern, more)
 	}
 }
 

@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/CorneeldH/lighthouse/internal/decision"
 	"github.com/CorneeldH/lighthouse/internal/forge"
 	"github.com/CorneeldH/lighthouse/internal/hostconfig"
 	"github.com/CorneeldH/lighthouse/internal/issuestate"
@@ -79,6 +80,12 @@ type RepoInput struct {
 	// a status label (Pre.Closed).
 	LabelStatus bool         `json:"label_status,omitempty"`
 	Closed      []ClosedItem `json:"closed,omitempty"`
+	// Deciders is the effective decider of each point [decisions] names, read by the tick from
+	// origin/<default>; a point without an entry is the behaviour of before the decision points.
+	Deciders map[string]decision.DeciderKind `json:"deciders,omitempty"`
+	// DecisionsErr is why [decisions] could not be read this tick: no decision point of the repo
+	// acts then (the pusher is not started, the run stays open).
+	DecisionsErr string `json:"decisions_err,omitempty"`
 }
 
 // Kind is what an action does.
@@ -190,7 +197,20 @@ type Action struct {
 	Blockers   []string     `json:"blockers,omitempty"`   // park: "<repo>#<n> (<status>)" per active blocker
 	Worktree   string       `json:"worktree,omitempty"`   // push: the worktree of the run that asked for the push; hands_question: the run's worktree, candidate for a missing path
 	PermitSHA  string       `json:"permit_sha,omitempty"` // push: the SHA a user's answer allowed
-	Body       string       `json:"body,omitempty"`       // repost: the comment, literal
+	Decider    string       `json:"decider,omitempty"`    // push: the effective decider of the point, "" when [decisions] does not name it
+	Approved   bool         `json:"approved,omitempty"`   // merge push: a human already said yes
+	// Decision is a human decision apply posts as a 🤖 Decision before the kind's own work (and
+	// records on the claimed row); a failed post executes nothing. A push on the answer `push`.
+	Decision *decision.Decision `json:"decision,omitempty"`
+	// RowDecision is of a push retry (attempt 2): the runs.decision of the row it retries, which
+	// the claimed row records as is. Nothing is posted for it: the first attempt did that.
+	RowDecision string `json:"row_decision,omitempty"`
+	// Asked is of a push_recover: the record of the answered Question without its answer (point,
+	// object, advice, by and request), which classifyFlow completes with yes or no as the verdict
+	// says. AskingRunID is the row that asked it, which a human no is noted on.
+	Asked       *decision.Decision `json:"asked,omitempty"`
+	AskingRunID int64              `json:"asking_run_id,omitempty"`
+	Body        string             `json:"body,omitempty"` // repost: the comment, literal
 	// AnswerText and After are of a push_recover: the user's answer, and the after: command of the Vraag.
 	AnswerText string `json:"answer_text,omitempty"`
 	After      string `json:"after,omitempty"`
@@ -444,7 +464,7 @@ func freesSlot(a Action) bool {
 	switch a.Kind {
 	case KindClose:
 		return a.Outcome != runs.Parked
-	case KindReturn, KindHandsQuestion, KindFinishInvestigated:
+	case KindReturn, KindHandsQuestion, KindFinishInvestigated, KindDecisionQuestion:
 		return a.RunID != 0
 	case KindDone:
 		return true
@@ -532,11 +552,11 @@ func (c issueCtx) settleRow(in Input, row runs.Row, out []planned) ([]planned, b
 		out = append(out, planned{Action: a})
 		closes = false
 	}
-	if !isPush(row) && newRunCtx(in, repo, it, row, base).done() {
+	if !processless(row) && newRunCtx(in, repo, it, row, base).done() {
 		// The session is Done: apply stores the done event, once per run. Also on the tick
 		// that closes the run, the first that may see Done, and before the close, so the
 		// event never lies after the run's end; a close the brake withdraws keeps it. A
-		// push row runs no session.
+		// push or decision row runs no session.
 		nd := base
 		nd.Kind, nd.RunID = KindNoteDone, row.ID
 		out = append(out, planned{Action: nd})
@@ -544,9 +564,9 @@ func (c issueCtx) settleRow(in Input, row runs.Row, out []planned) ([]planned, b
 	if closes {
 		// The close carries its run's node and profile, and frees its slot unless it is the
 		// fix-pr close of rule 13, whose start inherits that slot (holdsSlot), or the close
-		// of a push row, which CountRun never counted.
+		// of a push or decision row, which CountRun never counted.
 		p := planned{Action: a, node: row.Node, software: row.Profile == ProfileSoftware}
-		p.frees = f == nil && !isPush(row) && freesSlot(a)
+		p.frees = f == nil && !processless(row) && freesSlot(a)
 		if f != nil {
 			p.fixReason, p.fixReasonArg = f.reason, f.arg
 			p.fixBlocked = len(activeBlockers(it)) > 0
@@ -574,18 +594,26 @@ func (c issueCtx) controllerRule(out []planned, fix *fixPRStart, fixRow runs.Row
 	if fix != nil && !c.active() {
 		return append(out, c.fixPRStartPlanned(fix, fixRow))
 	}
-	if slices.ContainsFunc(out, func(p planned) bool {
-		return p.Kind == KindReturn || p.Kind == KindHandsQuestion || p.Kind == KindFinishInvestigated
-	}) {
+	if slices.ContainsFunc(out, settlesTurn) {
 		// A close of this tick gives the issue back already (a closed PR, rule 11, an
-		// investigation's verdict): next would read the same turn again, and one PR must not
-		// give two Returneds in one tick.
+		// investigation's verdict) or asks a human (the decisions-change Question): next would
+		// read the same turn again, and one PR must not give two Returneds in one tick.
 		return out
 	}
 	if p, ok := c.next(); ok {
 		out = append(out, p)
 	}
 	return out
+}
+
+// settlesTurn reports whether p gives the issue back or asks a human: a Returned, a hands or
+// decisions-change Question, an investigation's verdict.
+func settlesTurn(p planned) bool {
+	switch p.Kind {
+	case KindReturn, KindHandsQuestion, KindFinishInvestigated, KindDecisionQuestion:
+		return true
+	}
+	return false
 }
 
 // fixPRStartPlanned is the fix-pr start that replaces fixRow, which closes in this tick.
@@ -598,9 +626,9 @@ func (c issueCtx) fixPRStartPlanned(fix *fixPRStart, fixRow runs.Row) planned {
 	a.Prompt = c.fixPRPrompt(a.Command, a.Cause, earlierFixPRRuns(c.repo.History, c.it.Issue, fix.pr.Number))
 	p := c.planned(a, c.now)
 	// The start replaces fixRow, which closes in this tick and still counts in the
-	// brake: on its node and its profile the start takes no new slot. A push row
-	// counts for no slot, so its fix-pr start takes a new one.
-	p.holdsSlot = p.Kind == KindStart && !isPush(fixRow) && p.node == fixRow.Node &&
+	// brake: on its node and its profile the start takes no new slot. A push or decision
+	// row counts for no slot, so its fix-pr start takes a new one.
+	p.holdsSlot = p.Kind == KindStart && !processless(fixRow) && p.node == fixRow.Node &&
 		p.software == (fixRow.Profile == ProfileSoftware)
 	return p
 }
@@ -828,13 +856,16 @@ type runCtx struct {
 	pushTimeout time.Duration
 	// workflowPush is RepoInput.WorkflowPush: the pusher, also the merge pusher, is configured.
 	workflowPush bool
+	// decisionsDown is RepoInput.DecisionsErr set: [decisions] could not be read this tick.
+	decisionsDown bool
 	// labelStatus is RepoInput.LabelStatus: the status of the repo is a label.
 	labelStatus bool
 }
 
 func newRunCtx(in Input, repo RepoInput, it Item, row runs.Row, base Action) runCtx {
 	c := runCtx{in: in, it: it, row: row, base: base, markers: repo.Markers, unreadable: repo.Unreadable, history: repo.History,
-		trunk: repo.DefaultBranch, pushTimeout: repo.PushTimeout, workflowPush: repo.WorkflowPush, labelStatus: repo.LabelStatus}
+		trunk: repo.DefaultBranch, pushTimeout: repo.PushTimeout, workflowPush: repo.WorkflowPush, labelStatus: repo.LabelStatus,
+		decisionsDown: repo.DecisionsErr != ""}
 	for _, o := range repo.Snapshot.OpenRuns {
 		if o.ID == row.ID {
 			c.open = o
@@ -852,6 +883,9 @@ func newRunCtx(in Input, repo RepoInput, it Item, row runs.Row, base Action) run
 func (c runCtx) outcome() (Action, bool, *fixPRStart) {
 	if isPush(c.row) {
 		return c.pushOutcome()
+	}
+	if isDecisionRow(c.row) {
+		return c.decisionOutcome()
 	}
 	rules := []func() (Action, bool, *fixPRStart){
 		noStart(c.parked), noStart(c.merged), noStart(c.closedIssue), c.mergeReady, noStart(c.green),
@@ -880,7 +914,7 @@ func (c runCtx) outcome() (Action, bool, *fixPRStart) {
 // run is never dispatched again.
 func (c runCtx) pushOutcome() (Action, bool, *fixPRStart) {
 	if c.row.PushedSHA == "" {
-		if strings.HasPrefix(c.row.TriggerKey, triggerMerge+":") {
+		if _, _, _, ok := mergeRowKey(c.row.TriggerKey); ok {
 			// The merge pusher's row: a PR merged from its start on is its merge, also when the
 			// pusher died before it closed the row.
 			if a, ok := c.merged(); ok {
@@ -944,9 +978,10 @@ func noStart(rule func() (Action, bool)) func() (Action, bool, *fixPRStart) {
 // which claude ended its turn, or a turn claude took on the notification of such work (#270).
 // The silence and runtime rules still hold for such a run.
 func (c runCtx) done() bool {
-	if isPush(c.row) {
-		// A push row runs no session; pushOutcome reaches the rules that ask only after the
-		// pusher pushed, when the row is done.
+	if processless(c.row) {
+		// A push or decision row runs no session; pushOutcome reaches the rules that ask only
+		// after the pusher pushed, when the row is done, and a decision row is done from its
+		// claim on.
 		return true
 	}
 	return c.hasStand && c.stand == workplace.Done && !workAfterStop(c.state.Transcript, c.state.TranscriptUnmeasurable)
@@ -967,11 +1002,11 @@ func workAfterStop(t *workplace.Transcript, unmeasurable bool) bool {
 
 // closed closes row with o. A run that ends as done, handoff or question is over, but its
 // claude lives on in the workplace, also with a forge stand done: closed ends it, or a resume
-// of its session fails at forge. A push row has no claude to end.
+// of its session fails at forge. A push or decision row has no claude to end.
 func (c runCtx) closed(o runs.Outcome) Action {
 	a := c.base
 	a.Kind, a.RunID, a.Outcome = KindClose, c.row.ID, o
-	a.End = !isPush(c.row) && (o == runs.Done || o == runs.Handoff || o == runs.Question)
+	a.End = !processless(c.row) && (o == runs.Done || o == runs.Handoff || o == runs.Question)
 	return a
 }
 
@@ -1099,23 +1134,38 @@ func (c runCtx) closedIssue() (Action, bool) {
 // head; the item is in Controller, the brake is not paused, and no blocker is active. The merge
 // ends the run as done; apply does the merge. A PR the workflow pusher pushed to (PushedSHA of
 // the PR, or of the push row that owns it) merges through the merge pusher instead
-// (mergeByPusher), whichever run owns it.
+// (mergeByPusher), whichever run owns it. A PR that widens [decisions] merges by neither route
+// until a human said yes to it on its head (decisionsWait); one whose widening the tick could not
+// measure waits a tick, with the run open (wideningGate).
 func (c runCtx) mergeReady() (Action, bool, *fixPRStart) {
 	pr, ok := c.ownOpenPR()
-	if !ok || !c.done() || pr.Draft || pr.Mergeable != "MERGEABLE" || pr.Checks != "SUCCESS" ||
-		pr.Roborev == forge.RoborevOpen || c.row.MergeSHA == pr.HeadSHA || c.it.Status != statusController || c.mergeHeld() {
+	if !ok || !c.mergeable(pr) {
 		return Action{}, false, nil
+	}
+	switch c.wideningGate(pr) {
+	case gateHold:
+		return Action{}, false, nil
+	case gateAsk:
+		return c.decisionsWait(pr)
 	}
 	// A push row that recorded its push routes there too when its push note never reached the
 	// issue: the comment is then missing, the row's PushedSHA is not.
 	if pr.PushedSHA != "" || isPush(c.row) && c.row.PushedSHA != "" {
-		return c.mergeByPusher(pr)
+		return c.mergeByPusherUnlessDown(pr)
 	}
 	a := c.base
 	a.Kind, a.RunID, a.SessionID, a.PR, a.HeadSHA, a.PRURL, a.End =
 		KindMerge, c.row.ID, c.row.SessionID, pr.Number, pr.HeadSHA, pr.URL, true
 	a.CleanStatus = c.labelStatus && pr.Closes
 	return a, true, nil
+}
+
+// mergeable reports whether the run may merge its own open pr now: the run is Done; the PR is no
+// draft, mergeable, green, without an open roborev review, and not refused before on this head;
+// the item is in Controller and no merge is held (mergeHeld).
+func (c runCtx) mergeable(pr forge.PR) bool {
+	return c.done() && !pr.Draft && pr.Mergeable == "MERGEABLE" && pr.Checks == "SUCCESS" &&
+		pr.Roborev != forge.RoborevOpen && c.row.MergeSHA != pr.HeadSHA && c.it.Status == statusController && !c.mergeHeld()
 }
 
 // mergeHeld reports whether the tick holds every merge of the run back: the brake is paused, a
@@ -1140,6 +1190,16 @@ func (c runCtx) mergeByPusher(pr forge.PR) (Action, bool, *fixPRStart) {
 	a := c.closed(runs.Handoff)
 	a.ReasonArg, a.SessionID = key, c.row.SessionID
 	return a, true, &fixPRStart{pr: pr, key: key, merge: true}
+}
+
+// mergeByPusherUnlessDown is mergeByPusher, or no merge at all while [decisions] cannot be read:
+// the run stays open and the next tick asks again. The gate sits before the handoff close, which
+// without its KindPush would be turned into reason_pr_red (settleUnstartedFixPR).
+func (c runCtx) mergeByPusherUnlessDown(pr forge.PR) (Action, bool, *fixPRStart) {
+	if c.decisionsDown {
+		return Action{}, false, nil
+	}
+	return c.mergeByPusher(pr)
 }
 
 // mergeKey is the trigger key of the merge pusher: one per PR and head, so a head the pusher
@@ -1697,10 +1757,13 @@ const (
 	triggerPushed = "pushed"
 	// triggerMerge is the merge pusher of a PR with a pushed SHA; its row's key is merge:<pr>:<head>.
 	triggerMerge = "merge"
-	triggerClose = "closecheck"
-	triggerFixPR = "fixpr"
-	cmdFixPR     = "/lighthouse-fix-pr"
-	maxFixPRRuns = 3
+	// triggerDecision is the merge pusher after a human yes to its merge Question; its row's key
+	// is decision:workflow-merge:pr:<n>@<head> and the pusher merges without asking again.
+	triggerDecision = "decision"
+	triggerClose    = "closecheck"
+	triggerFixPR    = "fixpr"
+	cmdFixPR        = "/lighthouse-fix-pr"
+	maxFixPRRuns    = 3
 	// maxRepairRuns caps the repair runs one red push step may cost before the issue goes back.
 	maxRepairRuns = 2
 	// triggerPermission resumes a run stopped on its first permission prompt for a missing path
@@ -1938,29 +2001,40 @@ func (c issueCtx) pushTargetOf(key string) (pushTarget, bool) {
 		t.trigger, t.worktree, t.branch = triggerPushed, h.Fields["worktree"], h.Fields["branch"]
 		return t, true
 	}
-	// Only the answer `push`, or a row of this key the classifier noted as a permit, permits a
-	// SHA: a pushanswer row of any other answer is a recovery (KindPushRecover), whose row must
-	// never turn into a push.
-	if !permitAnswer(com.Body) && !c.permitNoted(key) {
+	// Only the answer `push` or `yes` (permitsPush), or a row of this key the classifier noted as
+	// a permit, permits a SHA: a pushanswer row of any other answer is a recovery
+	// (KindPushRecover), whose row must never turn into a push.
+	if !permitsPush(com.Body) && !c.permitNoted(key) {
 		return pushTarget{}, false
 	}
 	// The answer has no protocol header, so it is not in c.hs: the walk goes over the thread and
 	// stops at the answer. A pusher Vraag after it is not the one the user answered, and its SHA
 	// must never get the permit.
-	var q *protocol.Header
+	q, ok := c.questionBefore(id)
+	if !ok || !validQuestionTarget(q.Header) {
+		return pushTarget{}, false
+	}
+	// The permit is the asking row's object, as for the first attempt (pushAnswer).
+	if t.permit, ok = c.permitSHA(q.Header, q.Time); !ok {
+		return pushTarget{}, false
+	}
+	t.trigger, t.worktree, t.branch = triggerPushAnswer, q.Header.Fields["worktree"], q.Header.Fields["branch"]
+	return t, true
+}
+
+// questionBefore is the last pusher Vraag in the thread before the comment with id, with its time.
+func (c issueCtx) questionBefore(id int64) (parsed, bool) {
+	var q parsed
+	found := false
 	for _, com := range c.it.Comments {
 		if com.ID == id {
 			break
 		}
 		if h, ok := protocol.ParseHeader(com.Body); ok && pusherQuestion(h) {
-			q = &h
+			q, found = parsed{Comment: com, Header: h, Time: parseTime(com.CreatedAt)}, true
 		}
 	}
-	if q == nil || !validQuestionTarget(*q) {
-		return pushTarget{}, false
-	}
-	t.trigger, t.worktree, t.branch, t.permit = triggerPushAnswer, q.Fields["worktree"], q.Fields["branch"], q.Fields["sha"]
-	return t, true
+	return q, found
 }
 
 // permitVerdict is the note apply writes on a pushanswer row whose answer the classifier read as
@@ -1978,17 +2052,9 @@ func (c issueCtx) permitNoted(key string) bool {
 // pushAgain is the second attempt of a push row that failed to start: a KindPush on the target
 // of its trigger. Without the pusher configured, or with a target that no longer reads, the issue
 // goes back instead, once from the row's start on (pushReturned).
-func (c issueCtx) pushAgain(row runs.Row) (planned, bool) {
-	if pr, head, ok := parseMergeKey(row.TriggerKey); ok {
-		switch {
-		case c.repo.WorkflowPush && validBranch(row.Branch):
-			return c.mergePush(forge.PR{Number: pr, HeadSHA: head, HeadRef: row.Branch}, 2, row.StartedAt), true
-		case c.pushReturned(row):
-			return planned{}, false
-		case !c.repo.WorkflowPush:
-			return c.handsQuestion("reason_pusher_off", "", row.TriggerKey), true
-		}
-		return c.returned("reason_start_failed", row.Reason), true
+func (c issueCtx) pushAgainNow(row runs.Row) (planned, bool) {
+	if pr, head, approved, ok := mergeRowKey(row.TriggerKey); ok {
+		return c.mergeAgain(row, forge.PR{Number: pr, HeadSHA: head, HeadRef: row.Branch}, approved)
 	}
 	t, ok := c.pushTargetOf(row.TriggerKey)
 	switch {
@@ -1996,11 +2062,31 @@ func (c issueCtx) pushAgain(row runs.Row) (planned, bool) {
 		a := c.base
 		a.Kind, a.Trigger, a.TriggerKey, a.Attempt = KindPush, t.trigger, row.TriggerKey, 2
 		a.Command, a.Worktree, a.Branch, a.CommentID, a.PermitSHA = cmdPush, t.worktree, t.branch, t.comment, t.permit
+		a.Decider, a.RowDecision = c.deciderOf(decision.PointWorkflowPush), row.Decision
 		return c.ordered(a, t.at), true
 	case c.pushReturned(row):
 		return planned{}, false
 	case ok:
 		return c.handsQuestion("reason_pusher_off", pushCommand(t.worktree), row.TriggerKey), true
+	}
+	return c.returned("reason_start_failed", row.Reason), true
+}
+
+// mergeAgain is pushAgain for a merge-pusher row of pr: the second start under the same key. With
+// the pusher off, a merge: key asks the hands Question; an approved (decision) key gives the issue
+// back instead, as a hands Question cannot carry its key as restart (restartKey knows no @).
+func (c issueCtx) mergeAgain(row runs.Row, pr forge.PR, approved bool) (planned, bool) {
+	switch {
+	case c.repo.WorkflowPush && validBranch(row.Branch):
+		p := c.mergeRowPush(pr, approved, 2, row.StartedAt)
+		p.RowDecision = row.Decision
+		return p, true
+	case c.pushReturned(row):
+		return planned{}, false
+	case !c.repo.WorkflowPush && approved:
+		return c.returned("reason_pusher_off", ""), true
+	case !c.repo.WorkflowPush:
+		return c.handsQuestion("reason_pusher_off", "", row.TriggerKey), true
 	}
 	return c.returned("reason_start_failed", row.Reason), true
 }
@@ -2013,7 +2099,27 @@ func parseMergeKey(key string) (int, string, bool) {
 	}
 	n, head, ok := strings.Cut(rest, ":")
 	pr, err := strconv.Atoi(n)
-	return pr, head, ok && err == nil && pr > 0 && head != ""
+	if !ok || err != nil || pr <= 0 || head == "" {
+		return 0, "", false
+	}
+	return pr, head, true
+}
+
+// mergeRowKey reads the PR and head of a merge-pusher row: merge:<pr>:<head> or
+// decision:workflow-merge:pr:<n>@<head>. approved is true for the second form, the row tick opens
+// after a human yes to the merge Question. Only a row with Command cmdPush is a merge-pusher row.
+func mergeRowKey(key string) (pr int, head string, approved bool, ok bool) {
+	if pr, head, ok = parseMergeKey(key); ok {
+		return pr, head, false, true
+	}
+	point, object, found := decision.ParseKey(key)
+	if !found || point != decision.PointWorkflowMerge {
+		return 0, "", false, false
+	}
+	if pr, head, ok = decision.ParseObjectPR(object); !ok {
+		return 0, "", false, false
+	}
+	return pr, head, true, true
 }
 
 // pushStartFailed hands the issue back after the second failed start of a push row, with the
@@ -2094,7 +2200,7 @@ func (c issueCtx) parkMarkerGone() (planned, bool) {
 // only without an answer to the Vraag (that is answer's), without an open run, with the pusher
 // configured and while pushed:<vraag-id> is unspent: one start per Vraag, so no loop. The action
 // has no PermitSHA: a tick without an answer never gives the permission of the answer `push`.
-func (c issueCtx) pushedByHand() (planned, bool) {
+func (c issueCtx) pushedByHandNow() (planned, bool) {
 	q := lastTurn(c.hs)
 	if q == nil || !pusherQuestion(q.Header) || c.it.PushedQuestion == 0 || c.it.PushedQuestion != q.Comment.ID {
 		return planned{}, false
@@ -2109,6 +2215,7 @@ func (c issueCtx) pushedByHand() (planned, bool) {
 	a := c.base
 	a.Kind, a.Trigger, a.TriggerKey, a.Attempt = KindPush, triggerPushed, key, 1
 	a.Command, a.Worktree, a.Branch, a.CommentID = cmdPush, q.Header.Fields["worktree"], q.Header.Fields["branch"], q.Comment.ID
+	a.Decider = c.deciderOf(decision.PointWorkflowPush)
 	return c.ordered(a, q.Time), true
 }
 
@@ -2121,7 +2228,8 @@ func validQuestionTarget(h protocol.Header) bool {
 // answer resumes the session of the last turn when that is a Question with a session and an
 // answer follows it. A session no run of this issue has resumes nothing: a Question carrying
 // another issue's session never resumes that run, and neither does a Question without a session
-// that is not the pusher's: both go back once.
+// that is not the pusher's: both go back once. A Question on workflow-merge or decisions-change
+// goes to answerDecision first, whatever its fields: it never resumes a session.
 func (c issueCtx) answer() (planned, bool) {
 	q := lastTurn(c.hs)
 	if q == nil || q.Header.Kind != protocol.KindQuestion {
@@ -2130,6 +2238,9 @@ func (c issueCtx) answer() (planned, bool) {
 	ans, ok := c.answerTo(q.Comment.ID)
 	if !ok {
 		return planned{}, false
+	}
+	if mergeQuestion(q.Header) || decisionsQuestion(q.Header) {
+		return c.answerDecision(q)
 	}
 	if reason := q.Header.Fields["reason"]; reason != "" {
 		// A Vraag of the controller (a hands Question). "geef terug" ends it with the original
@@ -2150,6 +2261,12 @@ func (c issueCtx) answer() (planned, bool) {
 		all := c.answersTo(q.Comment.ID)
 		return c.pushAnswer(q, all[len(all)-1])
 	}
+	return c.resumeAnswer(q, ans)
+}
+
+// resumeAnswer resumes the session of Question q with answer ans, once per answer; a session no
+// run of this issue has gives the issue back with reason_answer_no_run.
+func (c issueCtx) resumeAnswer(q *parsed, ans Comment) (planned, bool) {
 	key := triggerAnswer + ":" + strconv.FormatInt(ans.ID, 10)
 	if c.spent(key) {
 		return planned{}, false
@@ -2229,6 +2346,9 @@ func (c issueCtx) answerHandoff(restart, key string, gone planned) (planned, boo
 
 // answerPushAnswer restarts a pushanswer key: the push again, or the pusher's Vraag answered again.
 func (c issueCtx) answerPushAnswer(restart string, ans Comment, gone planned) (planned, bool) {
+	if c.decisionsDown() {
+		return planned{}, false // not "gone": the run stays open until [decisions] reads
+	}
 	id, ok := triggerComment(restart)
 	first, found := c.comment(id)
 	if !ok || !found {
@@ -2254,9 +2374,10 @@ func (c issueCtx) answerPushAnswer(restart string, ans Comment, gone planned) (p
 	return p, true
 }
 
-// answerMerge restarts the merge pusher of a merge key, at most twice.
-func (c issueCtx) answerMerge(restart string, at time.Time, gone planned) (planned, bool) {
-	pr, head, ok := parseMergeKey(restart)
+// answerMerge restarts the merge pusher of a merge key, at most twice. The restart key is always
+// merge:<pr>:<head> (restartKey refuses the @ of a decision key), so the restart is never approved.
+func (c issueCtx) answerMergeNow(restart string, at time.Time, gone planned) (planned, bool) {
+	pr, head, _, ok := mergeRowKey(restart)
 	i := slices.IndexFunc(c.it.PRs, func(p forge.PR) bool { return ok && p.Number == pr && p.HeadSHA == head })
 	if i < 0 || !validBranch(c.it.PRs[i].HeadRef) {
 		return gone, true
@@ -2292,7 +2413,7 @@ func (c issueCtx) answerRow(restart, key string, at time.Time, gone planned) (pl
 // pushRestart plans the push of the trigger key restart again after the answer ans: attempt 1
 // when no row claimed the key, the next attempt after a row that failed to start, and nothing
 // once a row of the key started from the answer on (or both attempts are used).
-func (c issueCtx) pushRestart(restart string, ans Comment, gone planned) (planned, bool) {
+func (c issueCtx) pushRestartNow(restart string, ans Comment, gone planned) (planned, bool) {
 	t, ok := c.pushTargetOf(restart)
 	if !ok {
 		return gone, true
@@ -2307,6 +2428,7 @@ func (c issueCtx) pushRestart(restart string, ans Comment, gone planned) (planne
 	a := c.base
 	a.Kind, a.Trigger, a.TriggerKey, a.Attempt = KindPush, t.trigger, restart, n+1
 	a.Command, a.Worktree, a.Branch, a.CommentID, a.PermitSHA = cmdPush, t.worktree, t.branch, t.comment, t.permit
+	a.Decider = c.deciderOf(decision.PointWorkflowPush)
 	return c.ordered(a, t.at), true
 }
 
@@ -2468,9 +2590,10 @@ func fencedReason(body string) string {
 
 // repairRounds counts the Herstel rounds of the issue without green in between: the push rows
 // (key push:<id> or pushed:<id>, no merge pusher) from new to old, skipping a failed start and the open row,
-// counting each that closed as handoff without a pushed SHA (it ended in a Herstel). It stops at
-// the first row that ended otherwise (pushed, question, returned), and at a row that started
-// before the last Returned of the token login: after a hand-back the count starts again.
+// counting each that closed as handoff without a pushed SHA (it ended in a Herstel) and each that
+// closed as question on which a human said no (tick's Herstel followed; repairRound). It stops at
+// the first row that ended otherwise (pushed, a question without a no, returned), and at a row
+// that started before the last Returned of the token login: after a hand-back the count starts again.
 func (c issueCtx) repairRounds() int {
 	var handBack time.Time
 	for _, p := range c.hs {
@@ -2479,16 +2602,17 @@ func (c issueCtx) repairRounds() int {
 		}
 	}
 	n := 0
+	until := endOfTime
 	for i := len(c.repo.History) - 1; i >= 0; i-- {
 		row := c.repo.History[i]
 		if row.Issue != c.it.Issue || !isPush(row) || !pushTriggered(row.TriggerKey) ||
 			row.Open || row.Outcome == runs.StartFailed {
 			continue
 		}
-		if row.StartedAt.Before(handBack) || row.Outcome != runs.Handoff || row.PushedSHA != "" {
+		if row.StartedAt.Before(handBack) || !c.repairRound(row, until) {
 			break
 		}
-		n++
+		n, until = n+1, row.StartedAt
 	}
 	return n
 }
@@ -2535,10 +2659,11 @@ func pushTriggered(key string) bool {
 	return strings.HasPrefix(key, triggerPush+":") || strings.HasPrefix(key, triggerPushed+":")
 }
 
-// lastRunOf returns the last row of the history on issue with session.
+// lastRunOf returns the last row of the history on issue with session that ran it: a processless
+// row (a decision row shares the session of the run that asked) has no profile, node or workplace.
 func lastRunOf(history []runs.Row, issue int, session string) (runs.Row, bool) {
 	for i := len(history) - 1; i >= 0; i-- {
-		if history[i].Issue == issue && history[i].SessionID == session {
+		if history[i].Issue == issue && history[i].SessionID == session && !processless(history[i]) {
 			return history[i], true
 		}
 	}
@@ -2648,7 +2773,7 @@ func (c issueCtx) judgeHandoff(p *parsed, restart, startKey, pushKey string) (pl
 		return pl, ok
 	}
 	if j.Verdict == VerdictPush {
-		return c.push(p, ho, pushKey), true
+		return c.pushOrWait(p, ho, pushKey)
 	}
 	branch := ho.Branch
 	if branch == c.repo.DefaultBranch {
@@ -2801,6 +2926,7 @@ func (c issueCtx) push(p *parsed, ho protocol.Handoff, key string) planned {
 	a := c.base
 	a.Kind, a.Trigger, a.TriggerKey, a.Attempt = KindPush, triggerPush, key, 1
 	a.Command, a.Worktree, a.Branch, a.CommentID = cmdPush, ho.Worktree, ho.Branch, p.Comment.ID
+	a.Decider = c.deciderOf(decision.PointWorkflowPush)
 	return c.ordered(a, p.Time)
 }
 
@@ -2810,18 +2936,40 @@ func (c issueCtx) mergePush(pr forge.PR, attempt int, at time.Time) planned {
 	a := c.base
 	a.Kind, a.Trigger, a.TriggerKey, a.Attempt = KindPush, triggerMerge, mergeKey(pr.Number, pr.HeadSHA), attempt
 	a.Command, a.Branch, a.PR, a.HeadSHA, a.PRURL = cmdPush, pr.HeadRef, pr.Number, pr.HeadSHA, pr.URL
+	a.Decider = c.deciderOf(decision.PointWorkflowMerge)
 	return c.ordered(a, at)
 }
 
-// pushAnswer is the KindPush for the answer `push` to a pusher 🤖 Vraag: a Vraag without a
+// mergeRowPush is mergePush, or with approved the merge pusher after a human yes: trigger
+// decision, the decision key of workflow-merge for pr on its head, Approved, so the pusher
+// merges without asking again, and a human as decider, whose answer the key stands for.
+func (c issueCtx) mergeRowPush(pr forge.PR, approved bool, attempt int, at time.Time) planned {
+	p := c.mergePush(pr, attempt, at)
+	if approved {
+		p.Trigger, p.Approved, p.Decider = triggerDecision, true, string(decision.KindHuman)
+		p.TriggerKey = decision.Key(decision.PointWorkflowMerge, decision.ObjectPR(pr.Number, pr.HeadSHA))
+	}
+	return p
+}
+
+// pushAnswer is the KindPush for the answer `push` or `yes` (permitsPush) to a pusher 🤖 Vraag: a Vraag without a
 // session whose fields name the SHA, the worktree and the branch of the red push. Any other
 // answer resumes nothing, as there is no session: it is always a KindPushRecover (apply checks
 // whether the branch already stands on the SHA and answers in plain language). A SHA that is none, or a branch git must not see, gives no action.
-func (c issueCtx) pushAnswer(q *parsed, ans Comment) (planned, bool) {
-	sha, worktree, branch := q.Header.Fields["sha"], q.Header.Fields["worktree"], q.Header.Fields["branch"]
+//
+// The SHA is the object of the row that asked the Vraag (permitSHA), not its sha field; a Vraag
+// whose asking row recorded none gives the issue back with reason_answer_no_object. The push of
+// `push` carries the human yes as its Decision; a push_recover the record without its answer.
+func (c issueCtx) pushAnswerNow(q *parsed, ans Comment) (planned, bool) {
+	worktree, branch := q.Header.Fields["worktree"], q.Header.Fields["branch"]
 	key := triggerPushAnswer + ":" + strconv.FormatInt(ans.ID, 10)
-	if c.spent(key) || !shaField.MatchString(sha) || worktree == "" || !validBranch(branch) {
+	if c.spent(key) || !validQuestionTarget(q.Header) {
 		return planned{}, false
+	}
+	row, asked := c.askingPushRow(q.Time)
+	sha, ok := rowPermit(row, q.Header)
+	if !asked || !ok {
+		return c.returned("reason_answer_no_object", ""), true
 	}
 	if !c.repo.WorkflowPush {
 		return c.handsQuestion("reason_pusher_off", pushCommand(worktree), key), true
@@ -2829,12 +2977,14 @@ func (c issueCtx) pushAnswer(q *parsed, ans Comment) (planned, bool) {
 	a := c.base
 	a.Trigger, a.TriggerKey, a.Attempt = triggerPushAnswer, key, 1
 	a.Command, a.Worktree, a.Branch, a.CommentID, a.PermitSHA = cmdPush, worktree, branch, ans.ID, sha
+	a.Decider = c.deciderOf(decision.PointWorkflowPush)
 	a.EventRef, a.EventAt = strconv.FormatInt(q.Comment.ID, 10), parseTime(ans.CreatedAt)
-	if permitAnswer(ans.Body) {
-		a.Kind = KindPush
+	record := askedOf(row, sha, q, ans)
+	if permitsPush(ans.Body) {
+		a.Kind, a.Decision = KindPush, withAnswer(*record, decision.AnswerYes)
 		return c.ordered(a, parseTime(ans.CreatedAt)), true
 	}
-	a.After = q.Header.Fields["after"]
+	a.After, a.Asked, a.AskingRunID = q.Header.Fields["after"], record, row.ID
 	a.Kind, a.AnswerText, a.Lane = KindPushRecover, strings.TrimSpace(ans.Body), q.Header.Fields["lane"]
 	a.Step, a.QuestionURL = q.Header.Fields["step"], cmp.Or(q.Header.Fields["vraag"], q.Comment.URL)
 	return c.ordered(a, parseTime(ans.CreatedAt)), true
@@ -2851,6 +3001,9 @@ func permitAnswer(body string) bool {
 
 // branchName is the shape of a handoff branch: the branch reaches git as an argument.
 var branchName = regexp.MustCompile(`^[A-Za-z0-9._/-]+$`)
+
+// ValidBranch is validBranch for the cli layer, which measures the PRs of such branches.
+func ValidBranch(branch string) bool { return validBranch(branch) }
 
 // validBranch reports whether branch is safe to pass to git: a plain ref name that does not
 // start with - (an option) and holds no .. (a range).
@@ -2894,21 +3047,22 @@ func ownParkedBy(hs []parsed, login string) bool {
 	return p != nil && p.Header.Kind == protocol.KindParked && p.Comment.Author == login
 }
 
-// lastProtocol returns the last protocol comment that is no Rebased, nil when there is none.
+// lastProtocol returns the last protocol comment that is no Rebased and no Decision, nil when
+// there is none.
 func lastProtocol(hs []parsed) *parsed {
 	for i := len(hs) - 1; i >= 0; i-- {
-		if hs[i].Header.Kind != protocol.KindRebased {
+		if k := hs[i].Header.Kind; k != protocol.KindRebased && k != protocol.KindDecision {
 			return &hs[i]
 		}
 	}
 	return nil
 }
 
-// lastTurn returns the last protocol comment that is a turn: a Rebased or a Parked is a
-// status note and does not hide a Handoff or Question.
+// lastTurn returns the last protocol comment that is a turn: a Rebased, a Parked or a Decision
+// is a status note and does not hide a Handoff or Question.
 func lastTurn(hs []parsed) *parsed {
 	for i := len(hs) - 1; i >= 0; i-- {
-		if k := hs[i].Header.Kind; k != protocol.KindRebased && k != protocol.KindParked {
+		if k := hs[i].Header.Kind; k != protocol.KindRebased && k != protocol.KindParked && k != protocol.KindDecision {
 			return &hs[i]
 		}
 	}
@@ -2995,4 +3149,63 @@ func (c issueCtx) planned(a Action, at time.Time) planned {
 // weight and at. A push orders by it too, so it does not fall behind weighted starts.
 func (c issueCtx) ordered(a Action, at time.Time) planned {
 	return planned{Action: a, band: PriorityBand(c.it.Priority), weight: c.it.PrioWeight, at: at}
+}
+
+// deciderOf is the effective decider of point as the pusher flag spells it; "" when [decisions]
+// does not name the point, so the pusher behaves as before the decision points.
+func (c issueCtx) deciderOf(point string) string {
+	return string(c.repo.Deciders[point])
+}
+
+// decisionsDown reports whether [decisions] could not be read this tick: no decision point acts.
+func (c issueCtx) decisionsDown() bool {
+	return c.repo.DecisionsErr != ""
+}
+
+// pushOrWait is the KindPush of a handoff, or nothing while [decisions] cannot be read.
+func (c issueCtx) pushOrWait(p *parsed, ho protocol.Handoff, key string) (planned, bool) {
+	if c.decisionsDown() {
+		return planned{}, false
+	}
+	return c.push(p, ho, key), true
+}
+
+// pushAgain is pushAgainNow, or nothing while [decisions] cannot be read.
+func (c issueCtx) pushAgain(row runs.Row) (planned, bool) {
+	if c.decisionsDown() {
+		return planned{}, false
+	}
+	return c.pushAgainNow(row)
+}
+
+// pushRestart is pushRestartNow, or nothing while [decisions] cannot be read.
+func (c issueCtx) pushRestart(restart string, ans Comment, gone planned) (planned, bool) {
+	if c.decisionsDown() {
+		return planned{}, false
+	}
+	return c.pushRestartNow(restart, ans, gone)
+}
+
+// pushAnswer is pushAnswerNow, or nothing while [decisions] cannot be read.
+func (c issueCtx) pushAnswer(q *parsed, ans Comment) (planned, bool) {
+	if c.decisionsDown() {
+		return planned{}, false
+	}
+	return c.pushAnswerNow(q, ans)
+}
+
+// answerMerge is answerMergeNow, or nothing while [decisions] cannot be read.
+func (c issueCtx) answerMerge(restart string, at time.Time, gone planned) (planned, bool) {
+	if c.decisionsDown() {
+		return planned{}, false
+	}
+	return c.answerMergeNow(restart, at, gone)
+}
+
+// pushedByHand is pushedByHandNow, or nothing while [decisions] cannot be read.
+func (c issueCtx) pushedByHand() (planned, bool) {
+	if c.decisionsDown() {
+		return planned{}, false
+	}
+	return c.pushedByHandNow()
 }

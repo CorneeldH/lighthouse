@@ -173,10 +173,10 @@ func timelineWindow(in TimelineInput, now time.Time) (Interval, bool) {
 	return w, found
 }
 
-// isPusherRow reports a row of the workflow pusher or a merge run: it runs
-// no agent session, so it is never active.
+// isPusherRow reports a row of the workflow pusher (also the merge pusher under a decision key),
+// a merge run, or a processless decision row: it runs no agent session, so it is never active.
 func isPusherRow(r TimelineRun) bool {
-	return r.Command == "push-workflows" || strings.HasPrefix(r.TriggerKey, "merge:")
+	return r.Command == "push-workflows" || r.Command == "decision" || strings.HasPrefix(r.TriggerKey, "merge:")
 }
 
 // runSpans gives a pusher row ci_review over its whole length, and an agent

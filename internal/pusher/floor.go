@@ -16,6 +16,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/CorneeldH/lighthouse/internal/decision"
 	"github.com/CorneeldH/lighthouse/internal/flock"
 	"github.com/CorneeldH/lighthouse/internal/hostconfig"
 	"github.com/CorneeldH/lighthouse/internal/park"
@@ -57,6 +58,10 @@ type Request struct {
 	SpecsDir, PlansDir string
 	// Guard are paths no reviewer bind may touch: the forge token file, the state and clone dir.
 	Guard []string
+	// Decider is who decides the decision point; "" is the behaviour of today (an old tick, a
+	// manual call). Approved is a human yes already given to the merge.
+	Decider  decision.DeciderKind
+	Approved bool
 }
 
 // Checked is what a green floor read in the own clone.

@@ -24,6 +24,7 @@ import (
 	"github.com/CorneeldH/lighthouse/internal/forge/forgetest"
 	"github.com/CorneeldH/lighthouse/internal/forge/gitlabtest"
 	"github.com/CorneeldH/lighthouse/internal/hostconfig"
+	"github.com/CorneeldH/lighthouse/internal/nodeapi"
 	"github.com/CorneeldH/lighthouse/internal/overview"
 	"github.com/CorneeldH/lighthouse/internal/priorities"
 	"github.com/CorneeldH/lighthouse/internal/protocol"
@@ -1356,6 +1357,54 @@ func TestUILogLine(t *testing.T) {
 	for _, s := range []web.Status{web.StatusOK, web.StatusUnknown, web.StatusRelease} {
 		if got := uiLogLine(web.Info{Commit: "0123456789abcdef", Status: s}); got != "" {
 			t.Errorf("%s = %q, want empty", s, got)
+		}
+	}
+}
+
+// nodeRoutes fills the permission modes of the node from its own profiles: a bypass launch for a
+// profile that has bypass is accepted, one for a profile without it is refused.
+func TestNodeRoutesPermissionModes(t *testing.T) {
+	dir := t.TempDir()
+	forgeToken := filepath.Join(dir, "forge.token")
+	nodeToken := filepath.Join(dir, "node.token")
+	for p, c := range map[string]string{forgeToken: "forge\n", nodeToken: "secret\n"} {
+		if err := os.WriteFile(p, []byte(c), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	hostToml := filepath.Join(dir, "host.toml")
+	if err := os.WriteFile(hostToml, []byte(fmt.Sprintf("[node]\ntoken_file = %q\n", nodeToken)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg := hostconfig.Dispatch{
+		Forge: hostconfig.DispatchForge{URL: "http://127.0.0.1:1", TokenFile: forgeToken},
+		Profiles: map[string]hostconfig.Profile{
+			"free":   {PermissionMode: hostconfig.PermissionBypass},
+			"strict": {},
+		},
+	}
+	getenv := func(k string) string {
+		if k == "XDG_STATE_HOME" {
+			return filepath.Join(dir, "state")
+		}
+		return ""
+	}
+	h, err := nodeRoutes(hostToml, cfg, getenv)
+	if err != nil || h == nil {
+		t.Fatalf("nodeRoutes = %v, %v", h, err)
+	}
+	for profile, want := range map[string]int{"free": http.StatusOK, "strict": http.StatusBadRequest} {
+		body, _ := json.Marshal(map[string]any{
+			"repo": "owner/repo", "issue": 1, "session_id": "3c9e1f4a-7b2d-4e8f-a1c6-5d0b9e2f7a14",
+			"mode": "start", "profile": profile, "instructions": "x\n", "permission_mode": "bypassPermissions",
+		})
+		req := httptest.NewRequest(http.MethodPut, nodeapi.Prefix+"/workspaces/ws-1/launch", bytes.NewReader(body))
+		req.Header.Set("Authorization", "Bearer secret")
+		req.Header.Set("Content-Type", "application/json")
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		if rec.Code != want {
+			t.Errorf("%s: status = %d, want %d: %s", profile, rec.Code, want, rec.Body.String())
 		}
 	}
 }

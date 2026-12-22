@@ -11,8 +11,8 @@ bij `lighthouse init`, de wekelijkse lane en hoe je een pin ophoogt.
 |---|---|---|---|
 | skill | een skillmap onder `pack/*/skills/` die van elders komt | frontmatter van `SKILL.md`: `metadata.origin` (`extended` of `external`), `upstream`, `upstream-commit` (volledige SHA, tussen aanhalingstekens) en `upstream-path`, verplicht zodra `upstream` gezet is (ook bij `extended`) | de skillmap relatief aan `pack/`, bijvoorbeeld `core/skills/test-standard` |
 | bestand | een overgenomen bestand in `pack/` | een `[[file]]`-entry in [`pack/SOURCES.toml`](../pack/SOURCES.toml) met `source_repo`, `source_sha` en `source_path` | het `path` uit `SOURCES.toml` |
-| plugin | een Claude Code-plugin waar lighthouse op rekent | `[pins.<naam>]` in [`lighthouse.toml`](../lighthouse.toml) met `kind = "plugin"`, `repo` en `version` | de naam in `[pins.<naam>]` |
-| tool | een commando op het pad, zoals `roborev` of `codex` | `[pins.<naam>]` met `kind = "tool"`, `repo`, `version` en optioneel `command`, `version_args` en `tag_prefix` | de naam in `[pins.<naam>]` |
+| plugin | een Claude Code-plugin waar lighthouse op rekent | `[pins.<naam>]` in [`lighthouse.toml`](../lighthouse.toml) met `kind = "plugin"`, `repo` en `version`, optioneel `integration_check` | de naam in `[pins.<naam>]` |
+| tool | een commando op het pad, zoals `roborev` of `codex` | `[pins.<naam>]` met `kind = "tool"`, `repo`, `version` en optioneel `command`, `version_args`, `tag_prefix` en `integration_check` | de naam in `[pins.<naam>]` |
 
 Skillpins staan alleen onder `pack/*/skills/`, nooit onder `.claude/skills/` of `.agents/skills/`:
 dat zijn de geïnstalleerde kopieën. De varianten `claude/` en `agents/` van één skillmap vormen
@@ -33,6 +33,20 @@ kind = "tool"
 repo = "openai/codex"
 version = "0.157.0"
 tag_prefix = "rust-v"   # standaard "v"
+```
+
+`integration_check = true` is een optionele schakelaar, alleen voor plugin- en toolpins (standaard
+uit). Hij laat de lane bij de draft-PR van een bump ook een issue openen dat vraagt het pack na te
+lopen; zie [Geen dubbel werk](#geen-dubbel-werk) en
+[Een pin-integratie nalopen](#een-pin-integratie-nalopen). Het is een echte boolean: `"ja"` maakt
+de pin een `error`. In `lighthouse.toml` staat hij aan voor `superpowers`:
+
+```toml
+[pins.superpowers]
+kind = "plugin"
+repo = "obra/superpowers"
+version = "7.1.0"
+integration_check = true
 ```
 
 Een lighthouse.toml zonder `[pins]` heeft geen plugin- of toolpins. Een pin zonder `version` is
@@ -124,6 +138,13 @@ De draft-PR van een plugin of tool heeft dezelfde vorm, maar zonder diffstat, me
 en een vinkje voor de lokale proef. Een open behind-issue van dezelfde pin uit een eerdere
 laneversie sluit de lane na de nieuwe PR, met een verwijzing naar die PR.
 
+Heeft de pin `integration_check = true`, dan opent de lane naast die draft-PR ook één
+**integratiecontrole-issue**, titel `pins: <naam> <van> naar <naar> nalopen`. Het vraagt het pack
+na te lopen op wat de nieuwe versie raakt; de body noemt de PR, de vier stappen uit
+[Een pin-integratie nalopen](#een-pin-integratie-nalopen), de vergelijklink en de releasenotes in
+een afgeschermd codeblok. Het issue krijgt geen label, geen milestone en geen board-item, en geen
+`Closes`: het blokkeert de merge niet. Het spoor draait alleen als er een open PR is.
+
 De **doelcommit** van een skill- of bestandspin is de nieuwste upstream-commit die het gepinde pad
 raakte, niet de HEAD van upstream. De meting vergelijkt de boom van het pad bij de pin met die
 bij HEAD, en die is bij de doelcommit dezelfde; een pin op de doelcommit meet dus `current`. Een
@@ -137,7 +158,7 @@ teksten worden afgekapt met een verwijzing naar de vergelijklink.
 
 ### Geen dubbel werk
 
-Per pin loopt de lane op twee sporen. Elk spoor heeft hoogstens één open item.
+Per pin loopt de lane op drie sporen. Elk spoor heeft hoogstens één open item.
 
 De lane herkent haar items aan een marker in de body (`<!-- lighthouse-pin: … -->`). De repository
 is openbaar, dus iedereen kan een issue met zo'n marker openen. Daarom telt alleen een item van
@@ -152,13 +173,30 @@ release door verstommen. Zonder `bot_login` telt elke auteur.
   lane het en maakt een nieuw item.
 - **Foutspoor**: het issue voor een pin die niet te meten is. Wordt de pin weer meetbaar, dan
   sluit de lane dat issue zelf.
+- **Controlespoor**: het integratiecontrole-issue van een plugin- of toolpin met
+  `integration_check = true`, met een eigen marker
+  (`<!-- lighthouse-pin-check: <sleutel> <van> <naar> -->`, geen overlap met de marker hierboven).
+  Hoogstens één open issue per pin. Komt er een nieuwere doelversie terwijl het openstaat, dan
+  werkt de lane titel en body bij naar het bereik `van`…`naar`: `van` blijft de versie waar de
+  controle begon, `naar` volgt de PR. Sluit jij het issue voor een doelversie, dan maakt de lane
+  voor die doelversie geen nieuw; de lane sluit het zelf nooit. Het spoor draait alleen bij een
+  open PR: sloot jij de PR voor deze doelversie, dan komt er geen issue, en een open issue blijft
+  ongemoeid als de PR wegvalt. Een issue met onze marker van een ander account dan `bot_login`
+  bestaat voor de lane niet. De PR-body begint met `Refs #<issue>`; zet je `integration_check`
+  aan voor een pin met al een open PR, dan herschrijft de lane die PR-body eenmalig om die regel
+  toe te voegen (behalve bij een PR met vreemde commits, zie hieronder). Begint de eerste regel
+  van de PR-body niet meer met `Refs #<issue>`, ook nadat iemand die regel met de hand wijzigde,
+  dan herschrijft de lane de hele body; wat iemand in de body veranderde, zoals een aangevinkt
+  vakje, gaat daarbij verloren.
 - Sluit jij een item voor een bepaalde doelversie (PR of issue; voor een plugin of tool de PR, of een behind-issue uit een eerdere laneversie),
   zonder dat de lane het deed,
   dan maakt de lane voor die doelversie geen nieuw item. Pas bij een nieuwere versie komt er
   weer een. Zo is "dit nemen we bewust niet over" een geldig antwoord.
 - Een open item blijft staan als de pin intussen weer `current` is: dat sluit jij.
 - Een open draft-PR waarvan de branch een commit van iemand anders bevat, werkt de lane niet
-  bij: geen push, geen nieuwe body. De run blijft groen en het logboek noemt de PR.
+  bij: geen push, geen nieuwe body. De run blijft groen en het logboek noemt de PR. Heeft de pin
+  `integration_check`, dan krijgt die PR toch zijn integratiecontrole-issue, voor de doelversie
+  van de PR zelf; het issue noemt de PR, maar de PR-body krijgt geen `Refs` naar het issue.
 - Een pin die faalt stopt de andere pins niet. Het commando eindigt met exit 1 en noemt per
   mislukte pin de oorzaak.
 
@@ -230,3 +268,34 @@ go run ./cmd/lighthouse pins check
 ```
 
 Alles op `current` (en lokaal `current` of `ahead`) betekent dat de pin klopt.
+
+## Een pin-integratie nalopen
+
+Het integratiecontrole-issue (`pins: <naam> <van> naar <naar> nalopen`) vraagt je na te gaan wat
+een nieuwe versie van een plugin of tool voor het pack betekent. Het is een controle op de
+inhoud van de release, niet op of lighthouse nog bouwt. Doe het bij voorkeur vóór je de PR
+merget; het issue blokkeert de merge niet. Vier stappen:
+
+1. **Leg de releasenotes naast het pack.** Wat voegt de nieuwe versie toe, wijzigt of
+   verwijdert ze? Lees het bereik `van`…`naar`: bij een achterstand van meerdere versies is dat
+   meer dan één release (de vergelijklink in het issue toont het volledige verschil).
+2. **Zoek in het pack naar wat daarop leunt of ermee overlapt.** Zoek in `pack/*/skills/`,
+   `pack/*/agents/`, `pack/*/hooks/` en `docs/` naar de namen en gedragingen uit de releasenotes.
+   Bij `superpowers` zoek je op `superpowers:<skill>` en op aannames over paden, commits,
+   branches, worktrees en de PR-body.
+3. **Deel elke bevinding in.** *Tegenspraak*: het pack gaat uit van gedrag dat de nieuwe versie
+   verandert of schrapt, dus het pack moet aangepast. *Dubbel*: het pack doet nu iets wat de
+   plugin zelf ook doet, geen conflict maar eventueel op te schonen. *Geen effect*: raakt het
+   pack niet. Leg bij elke bevinding het bestand en de regel vast aan beide kanten: waar
+   het pack ernaar verwijst, en waar de releasenotes het beschrijven.
+4. **Uitkomst.** Maak voor elke tegenspraak een vervolgissue. Zijn er geen tegenspraken, zet dan
+   een comment "geen actie" met de tabel van bevindingen. Sluit daarna het issue zelf: de lane
+   doet dat nooit.
+
+Voorbeeld van de tabel:
+
+| Indeling | Pack (bestand:regel) | Releasenotes | Actie |
+|---|---|---|---|
+| tegenspraak | `pack/core/skills/x/SKILL.md:42` | "worktrees worden niet meer aangemaakt" | vervolgissue |
+| dubbel | `pack/core/skills/y/SKILL.md:10` | "nieuwe skill `superpowers:y`" | opschonen overwegen |
+| geen effect | n.v.t. | "interne refactor" | geen |

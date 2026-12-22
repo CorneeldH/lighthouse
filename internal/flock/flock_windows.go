@@ -54,3 +54,9 @@ func Lock(path string) (*os.File, error) {
 	}
 	return f, nil
 }
+
+// Release unlocks f and closes it.
+func Release(f *os.File) error {
+	err := windows.UnlockFileEx(windows.Handle(f.Fd()), 0, 1, 0, new(windows.Overlapped))
+	return errors.Join(err, f.Close())
+}

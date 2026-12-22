@@ -10,8 +10,8 @@ Read this file and the pattern for your task before you write anything under `we
 
 ## Principles
 
-- **One system.** Lighthouse now, paia later. The dialect is recognisably CEDA/Npuls (warm paper,
-  pastel meanings, a sans with a serif voice), not the full Npuls house style.
+- **One system.** Lighthouse now, paia later. The dialect is warm paper, pastel meanings and a sans
+  with a serif voice.
 - **Light and dark are both first class.** Neither theme is derived from the other; every screen
   must read equally well in both, and the tests run in both.
 - **Calm.** Minimal like Material, warm like paper in light and charcoal in dark, a little quirky.
@@ -95,7 +95,7 @@ or bar takes a data colour.
 
 ### Data colours
 
-`--data-1` … `--data-8` are for series in charts and the milestone bar: the Npuls blue, orange,
+`--data-1` … `--data-8` are for series in charts and the milestone bar: blue, orange,
 green and pink, each full and as a lighter mix. After eight the series repeats. They are only for
 data, never for UI surfaces. A data hue may equal a meaning hue: data is a full fill with its name
 beside it, meaning is a pastel label with text, and that keeps them apart (UI-02, UI-21).

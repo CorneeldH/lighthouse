@@ -37,7 +37,7 @@ Binding for the migration of the existing UI.
 | | `not measured` (grey) | `neutral` |
 | `RunRow` progress | segments `done`, `build`, `review`, `final`, `pending` | one meter, no meaning per step: finished = `done-mark`, current step = `on-surface-variant` (neutral with emphasis), still to do = the track (`surface-container-high`). Every filled segment meets UI-06 against the track; the step name is text or `title` (UI-04). No data colours |
 | `Panel` icon tiles | Questions purple, Returned orange, BrakeFaults orange, Cleanup green, Usage (`UsagePanel.tsx`) and NightBlock (`RunBlocks.tsx`) navy | `neutral` while the panel is empty; once it holds something, the meaning of what it holds: Questions and Returned `act`, Running `think`, Parked, Queue and Cleanup `wait`, Failed scheduled runs `error`, Brake faults `error` while a brake is closed. Usage and Night stay `neutral`. The table is `PANEL_MEANING` in `role.ts`; the content still says it in words (a brake fault carries an `error` label, a recovered one a `done` label, a failed scheduled run an `error` label) |
-| counters of `Panel`, count tiles in `Summary.tsx` | navy pill, coloured tiles | the meaning of their panel, as its icon tile: a count above zero of something that asks for attention is a call; zero is `neutral` |
+| counters of `Panel`, count tiles in `MachineStrip.tsx` | navy pill, coloured tiles | the meaning of their panel, as its icon tile: a count above zero of something that asks for attention is a call; zero is `neutral` |
 | counter of `NodeCard` | navy pill | `neutral` |
 | label pill in `ComparisonBlock.tsx` | navy | `neutral` |
 | warning in `ComparisonBlock.tsx`, wait reason in `RunBlocks.tsx`, stale label in `UsageWindow.tsx` | amber/yellow | `wait` |

@@ -10,6 +10,7 @@ import {
   RANK_CONFLICT_TEXT,
   USAGE_INTERVAL_MS,
   usePriorities,
+  useInbox,
   useQuestions,
   useReturned,
   useTelemetryComponents,
@@ -91,6 +92,7 @@ describe('forge page polling', () => {
   it.each([
     ['useQuestions', '/api/questions', useQuestions],
     ['useReturned', '/api/returned', useReturned],
+    ['useInbox', '/api/inbox', useInbox],
   ])('%s refetches %s after the questions interval', async (_name, path, hook) => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
     const fetchMock = vi.fn().mockImplementation(() =>
@@ -124,6 +126,7 @@ describe('forge page staleTime', () => {
   it.each([
     ['useQuestions', useQuestions],
     ['useReturned', useReturned],
+    ['useInbox', useInbox],
   ])('%s refetches on remount only after the questions interval', async (_name, hook) => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
     const fetchMock = vi.fn().mockImplementation(() =>

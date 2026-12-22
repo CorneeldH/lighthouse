@@ -295,3 +295,48 @@ func TestApplyAutoMemory(t *testing.T) {
 		}
 	}
 }
+
+func TestApplyPluginAbsent(t *testing.T) {
+	doc := parse(t, `{}`)
+	changed := ApplyPlugin(doc, SuperpowersPlugin)
+	want := `{"enabledPlugins":{"` + SuperpowersPlugin + `":true}}`
+	if got := compact(t, doc); got != want || !changed {
+		t.Errorf("doc %s changed %v, want %s changed true", got, changed, want)
+	}
+}
+
+func TestApplyPluginKeepsFalse(t *testing.T) {
+	in := `{"enabledPlugins":{"` + SuperpowersPlugin + `":false}}`
+	doc := parse(t, in)
+	changed := ApplyPlugin(doc, SuperpowersPlugin)
+	if got := compact(t, doc); got != in || changed {
+		t.Errorf("doc %s changed %v, want %s changed false", got, changed, in)
+	}
+}
+
+func TestApplyPluginKeepsOthers(t *testing.T) {
+	doc := parse(t, `{"a":1,"enabledPlugins":{"x@y":true},"b":2}`)
+	changed := ApplyPlugin(doc, SuperpowersPlugin)
+	want := `{"a":1,"enabledPlugins":{"x@y":true,"` + SuperpowersPlugin + `":true},"b":2}`
+	if got := compact(t, doc); got != want || !changed {
+		t.Errorf("doc %s changed %v, want %s changed true", got, changed, want)
+	}
+}
+
+func TestApplyPluginNull(t *testing.T) {
+	doc := parse(t, `{"enabledPlugins":null,"b":2}`)
+	changed := ApplyPlugin(doc, SuperpowersPlugin)
+	want := `{"enabledPlugins":{"` + SuperpowersPlugin + `":true},"b":2}`
+	if got := compact(t, doc); got != want || !changed {
+		t.Errorf("doc %s changed %v, want %s changed true", got, changed, want)
+	}
+}
+
+func TestApplyPluginWrongType(t *testing.T) {
+	in := `{"enabledPlugins":"nope"}`
+	doc := parse(t, in)
+	changed := ApplyPlugin(doc, SuperpowersPlugin)
+	if got := compact(t, doc); got != in || changed {
+		t.Errorf("doc %s changed %v, want %s changed false", got, changed, in)
+	}
+}

@@ -7,8 +7,7 @@ import { newQueryClient, queryKeys } from '@/lib/queries'
 import { expectEmptyState, expectErrorState } from '@/test/emptyError'
 import { BrakeFaults } from './BrakeFaults'
 import { CleanupList } from './CleanupList'
-import { QuestionList } from './QuestionList'
-import { ReturnedList } from './ReturnedList'
+import { Stacks } from './inbox/Stacks'
 import { NightBlock, ParkedBlock, QueueBlock, RunningBlock } from './RunBlocks'
 import { ScheduledFailures } from './ScheduledFailures'
 import { TabErrorBoundary } from './TabErrorBoundary'
@@ -17,6 +16,7 @@ import { UsagePanel } from './UsagePanel'
 // UI-16 per panel and tab: the empty case and the error case each name the thing and the next step.
 
 const EMPTY: Record<string, unknown> = {
+  '/api/inbox': { needs_action: [], needs_session: [] },
   '/api/questions': { questions: [] },
   '/api/returned': { returned: [] },
   '/api/cleanup': { cleanup: [] },
@@ -75,8 +75,6 @@ const FORGE = { what: /Forge unreachable: db closed/, next: NEXT_RETRY }
 
 describe('empty state per panel [UI-16]', () => {
   const cases: [string, ReactElement, string, RegExp, RegExp][] = [
-    ['QuestionList', <QuestionList />, 'Open questions', /No open questions/, /question appears here with an Answer link/],
-    ['ReturnedList', <ReturnedList />, 'Returned', /No returned issues/, /hands back appears here/],
     ['CleanupList', <CleanupList />, 'Workspaces to clean up', /No workspaces to clean up/, /leaves its workspace behind appears here/],
     ['RunningBlock', <RunningBlock />, 'Running runs', /No running runs/, /once the controller starts one/],
     ['ParkedBlock', <ParkedBlock />, 'Parked runs', /No parked runs/, /usage brake or lighthouse pause stops it/],
@@ -109,8 +107,6 @@ describe('empty state per panel [UI-16]', () => {
 
 describe('error state per panel [UI-16]', () => {
   const cases: [string, ReactElement, string, { what: RegExp; next: RegExp }][] = [
-    ['QuestionList', <QuestionList />, 'Open questions', FORGE],
-    ['ReturnedList', <ReturnedList />, 'Returned', FORGE],
     ['UsagePanel', <UsagePanel />, 'Usage', FORGE],
     ['CleanupList', <CleanupList />, 'Workspaces to clean up', { what: /Cleanup list unavailable: db closed/, next: NEXT_RETRY }],
     ['RunningBlock', <RunningBlock />, 'Running runs', { what: /Runs unavailable: db closed/, next: NEXT_RETRY }],
@@ -129,16 +125,20 @@ describe('error state per panel [UI-16]', () => {
 
   it('a missing forge token names the setting to change', async () => {
     stubStatus(503)
-    renderWith(<QuestionList />)
-    await screen.findByRole('alert')
-    expectErrorState(region('Open questions'), { what: /Forge not configured/, next: /set GH_TOKEN/ })
+    renderWith(<Stacks />)
+    await waitFor(() => expect(screen.getAllByRole('alert')).toHaveLength(2))
+    for (const name of ['Needs action', 'Needs session']) {
+      expectErrorState(region(name), { what: /Forge not configured/, next: /set GH_TOKEN/ })
+    }
   })
 
   it('an unreachable server says to start it', async () => {
     stubOffline()
-    renderWith(<QuestionList />)
-    await screen.findByRole('alert')
-    expectErrorState(region('Open questions'), { what: /Server unreachable/, next: /lighthouse serve/ })
+    renderWith(<Stacks />)
+    await waitFor(() => expect(screen.getAllByRole('alert')).toHaveLength(2))
+    for (const name of ['Needs action', 'Needs session']) {
+      expectErrorState(region(name), { what: /Server unreachable/, next: /lighthouse serve/ })
+    }
   })
 })
 
@@ -148,19 +148,42 @@ describe('tabs [UI-16]', () => {
     return renderWith(<App />)
   }
 
-  it('Controller: empty panels say what and the next step', async () => {
+  it('Inbox: the landing renders the Inbox region', async () => {
     stubEmpty()
     renderApp('')
-    await screen.findByText('No open questions')
-    await waitFor(() => expect(screen.queryAllByText('Loading…').length).toBeLessThanOrEqual(1))
-    expectEmptyState(region('Open questions'), { what: /No open questions/, next: /Answer link/ })
+    expect(await screen.findByRole('region', { name: 'Inbox' })).toBeTruthy()
   })
 
-  it('Controller: an error names the cause and the next step', async () => {
+  it('Inbox: empty stacks say what and the next step', async () => {
+    stubEmpty()
+    renderApp('')
+    await screen.findByText('Nothing needs your action.')
+    expectEmptyState(region('Needs action'), { what: /Nothing needs your action/, next: /open question .* appears here/ })
+    expectEmptyState(region('Needs session'), { what: /Nothing needs a session/, next: /session with you appears here/ })
+  })
+
+  it('Inbox: an error names the cause and the next step in both stacks', async () => {
     stubStatus(500)
     renderApp('')
-    await within(await screen.findByRole('region', { name: 'Open questions' })).findByRole('alert')
-    expectErrorState(region('Open questions'), FORGE)
+    await within(await screen.findByRole('region', { name: 'Needs action' })).findByRole('alert')
+    expectErrorState(region('Needs action'), FORGE)
+    expectErrorState(region('Needs session'), FORGE)
+  })
+
+  it('Inbox: a failed planning read alone is an error, never an empty stack', async () => {
+    // The server fails the whole inbox when only the planning read fails; every other endpoint is empty.
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockImplementation((url: string) =>
+        url === '/api/inbox' ? reply({ detail: 'inbox: planning: rate limited' }, 502) : url in EMPTY ? reply(EMPTY[url]) : new Promise<Response>(() => {}),
+      ),
+    )
+    renderApp('')
+    await within(await screen.findByRole('region', { name: 'Needs session' })).findByRole('alert')
+    for (const name of ['Needs action', 'Needs session']) {
+      expectErrorState(region(name), { what: /Forge unreachable: inbox: planning: rate limited/, next: NEXT_RETRY })
+      expect(region(name).textContent).not.toMatch(/Nothing needs/)
+    }
   })
 
   it('Priorities: empty says which config to set', async () => {

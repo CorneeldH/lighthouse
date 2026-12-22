@@ -56,12 +56,18 @@ func entryLines(entries []levellog.Entry) []string {
 	return lines
 }
 
-// Fails when a repo that does not load is listed, or one that loads twice stays in.
+// Fails when a repo that does not load is listed available, or one that loads twice stays available.
 func TestLevelReaderSkipsBrokenRepos(t *testing.T) {
 	good := gitRepoDir(t, "o/a")
 	r := newLevelReader(hostconfig.Dispatch{Repos: []string{good, t.TempDir(), good}}, "")
-	if got := r.Repos(); len(got) != 0 {
-		t.Errorf("Repos() = %+v, want none: the slug is twice in [dispatch] repos", got)
+	got := r.Repos()
+	if len(got) != 3 {
+		t.Fatalf("Repos() = %+v, want 3 entries, all listed", got)
+	}
+	for _, lr := range got {
+		if lr.Available || lr.Reason == "" {
+			t.Errorf("Repos() entry %+v, want unavailable with a reason: it does not load", lr)
+		}
 	}
 }
 
@@ -219,5 +225,23 @@ func TestLevelReaderSteerRejectedConfigIsUnavailable(t *testing.T) {
 		if _, err := r.Steer(context.Background(), slug); !errors.Is(err, server.ErrLevelUnavailable) {
 			t.Errorf("Steer(%s) err = %v, want ErrLevelUnavailable", slug, err)
 		}
+	}
+}
+
+// Fails when a repo whose lighthouse.toml does not load disappears from the list, or is listed
+// available, or loses the load error as its reason.
+func TestNewLevelReaderKeepsBrokenRepoUnavailable(t *testing.T) {
+	dir := gitRepoDir(t, "o/a")
+	toml := "[forge]\nrepo = \"o/a\"\n[controller]\nspec_reviw = true\n"
+	if err := os.WriteFile(filepath.Join(dir, "lighthouse.toml"), []byte(toml), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	r := newLevelReader(hostconfig.Dispatch{Repos: []string{dir}}, "")
+	got := r.Repos()
+	if len(got) != 1 || got[0].Repo != "o/a" || got[0].Available || !strings.Contains(got[0].Reason, "unknown key controller.spec_reviw") {
+		t.Fatalf("Repos() = %+v, want o/a unavailable with the unknown-key error as reason", got)
+	}
+	if _, err := r.Report("o/a", time.Time{}); !errors.Is(err, server.ErrLevelUnavailable) || !strings.Contains(err.Error(), "spec_reviw") {
+		t.Errorf("Report err = %v, want ErrLevelUnavailable naming the load error", err)
 	}
 }

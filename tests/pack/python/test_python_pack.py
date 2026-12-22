@@ -13,7 +13,8 @@ def test_detect_on_pyproject():
 
 def test_fragment_is_the_default_test_gate():
     fragment = tomllib.loads((PY / "lighthouse.toml.fragment").read_text())
-    assert fragment == {"test_gate": {"command": "uv run pytest -q", "unchecked_exit_codes": [3, 4, 5]}}
+    command = "python3 .lighthouse/scripts/gate_python.py -- uv run pytest -q"
+    assert fragment == {"test_gate": {"command": command, "unchecked_exit_codes": [3, 4, 5]}}
 
 
 def test_instruction_block_has_its_header_and_the_imports_check():

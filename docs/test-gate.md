@@ -79,6 +79,7 @@ alleen met `[imports] check = false`. De gate draait de binary waarmee hij zelf 
 
 - Een bevinding (`<bestand>:<regel>: <ID> <import> — <reden>`) blokkeert met
   `imports not declared in a manifest`, een andere melding dan `tests failed`.
+- Met `.lighthouse/imports-baseline.toml` blokkeert alleen een bevinding die `[new]` is; een `[baseline]`-bevinding bestond al bij de eerste init en laat de commit door (zie [levels](levels.md#the-imports-gate-and-its-baseline)).
 - Kan de check niet draaien (exit 3, exit 1 zonder bevindingsregel, een binary zonder `imports`),
   dan blokkeert de gate met `COULD NOT CHECK`.
 - Bestanden zijn bij `pre` de gestagede (`git diff --cached`), bij `post` die van de commit.
@@ -146,7 +147,7 @@ command = 'uv run pytest -q --basetemp="$LIGHTHOUSE_GATE_TMP"'
 
 ## Pytest dat `uv run` niet vindt
 
-Het Python-pakket zet `[test_gate] command = "uv run pytest -q"`. Dat draait alleen als
+Het Python-pakket zet `[test_gate] command = "python3 .lighthouse/scripts/gate_python.py -- uv run pytest -q"`. De selector roept `uv run pytest -q` aan; dat draait alleen als
 `pyproject.toml` pytest declareert in `[project] dependencies` of in een dependency-groep die
 `uv run` standaard installeert (`dev`, of wat `[tool.uv] default-groups` noemt). Staat pytest
 alleen in een andere groep of een extra, of installeert nox of tox het in een eigen omgeving,

@@ -7,7 +7,8 @@ import (
 	"strings"
 )
 
-// gateRewrites are the only texts init --upgrade rewrites in [test_gate] command.
+// gateRewrites are the texts init --upgrade replaces anywhere in [test_gate] command. The one
+// other rewrite is rewriteGateDefault, which matches a whole value.
 var gateRewrites = []struct{ from, to string }{
 	{"python3 .lighthouse/scripts/gate_go.py", "lighthouse gate go"},
 	{"python3 .lighthouse/scripts/gate_node.py", "lighthouse gate node"},
@@ -17,6 +18,28 @@ var gateRewrites = []struct{ from, to string }{
 var gateRef = regexp.MustCompile(`\.lighthouse/(?:scripts|lib)/[A-Za-z0-9_./-]*[A-Za-z0-9_/-]`)
 
 const staleLib = "lighthouse_lib"
+
+// pythonGateSelector is the [test_gate] command pack/python writes: the selector runs only the
+// pytest files that belong to the commit.
+const pythonGateSelector = "python3 .lighthouse/scripts/gate_python.py -- uv run pytest -q"
+
+// pythonGateDefault is the [test_gate] command pack/python used to write.
+const pythonGateDefault = "uv run pytest -q"
+
+// rewriteGateDefault turns the old pack/python default into pythonGateSelector. raw is the value
+// as splitValue returns it (leading space, quotes). Only a basic or literal string whose content
+// is exactly pythonGateDefault is rewritten, and only when gate_python.py is installed; any
+// other value, a longer command included, comes back unchanged.
+func rewriteGateDefault(raw string, installed func(rel string) bool) string {
+	t := strings.TrimSpace(raw)
+	if len(t) < 2 || (t[0] != '"' && t[0] != '\'') || t[len(t)-1] != t[0] {
+		return raw
+	}
+	if t[1:len(t)-1] != pythonGateDefault || !installed(".lighthouse/scripts/gate_python.py") {
+		return raw
+	}
+	return strings.Replace(raw, pythonGateDefault, pythonGateSelector, 1)
+}
 
 // migrateGateCommand rewrites the value of [test_gate] command in old and leaves the rest
 // of the file as it is. before and after are the old and new value (empty when nothing
@@ -44,7 +67,7 @@ func migrateGateCommand(old []byte, installed func(rel string) bool) (out []byte
 		block := strings.Join(lines[i:end+1], "")
 		head, all, _ := strings.Cut(block, "=")
 		raw, tail := splitValue(all)
-		rewritten := raw
+		rewritten := rewriteGateDefault(raw, installed)
 		for _, r := range gateRewrites {
 			rewritten = strings.ReplaceAll(rewritten, r.from, r.to)
 		}

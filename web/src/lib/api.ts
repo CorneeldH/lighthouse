@@ -7,6 +7,7 @@ import {
   getBrakeFaults,
   getCleanup,
   getHealth,
+  getInbox,
   getLevelRepos,
   getPriorities,
   getQuestions,
@@ -18,18 +19,28 @@ import {
   getTelemetryTrajectory,
   getRuns,
   getScheduledFailures,
+  getSettings,
   getSteer,
   getUsage,
   postBrakeSeen,
   postMilestoneRanks,
   postScheduledSeen,
+  postSettings,
+  postSettingsDiscard,
+  postSettingsPr,
+  type PRInfo,
+  type SettingRequest,
+  type Settings,
   type ScheduledSeenRequest,
   type RankChange,
   type Issue,
   type ComponentsReport,
   type CoverageReport,
   type Detail,
+  type Blocker,
   type HealthOutputBody,
+  type InboxBody,
+  type InboxItem as GeneratedInboxItem,
   type LevelRepo,
   type LevelReposOutputBody,
   type SteerOutputBody,
@@ -79,7 +90,7 @@ async function call<T extends Result>(request: () => Promise<T>): Promise<T> {
     if (err instanceof SyntaxError) throw new ApiError(0, 'invalid response')
     throw err
   }
-  if (res.status !== 200) throw new ApiError(res.status, detailOf(res.data))
+  if (res.status < 200 || res.status > 299) throw new ApiError(res.status, detailOf(res.data))
   return res
 }
 
@@ -173,6 +184,24 @@ export interface PrioritiesData {
   runs: Run[]
 }
 
+// An inbox item with `blocked_by` always an array.
+export type InboxItem = Omit<GeneratedInboxItem, 'blocked_by'> & { blocked_by: Blocker[] }
+
+export interface InboxData {
+  needs_action: InboxItem[]
+  needs_session: InboxItem[]
+}
+
+function inboxItems(items: GeneratedInboxItem[] | null | undefined): InboxItem[] {
+  return (items ?? []).map((i) => ({ ...i, blocked_by: i.blocked_by ?? [] }))
+}
+
+export async function fetchInbox(signal?: AbortSignal): Promise<InboxData> {
+  const res = await call(() => getInbox({ signal }))
+  const body = res.data as InboxBody
+  return { needs_action: inboxItems(body.needs_action), needs_session: inboxItems(body.needs_session) }
+}
+
 export async function fetchPriorities(signal?: AbortSignal): Promise<PrioritiesData> {
   const res = await call(() => getPriorities({ signal }))
   const body = res.data as { repos: Repo[] | null; runs: Run[] | null }
@@ -200,6 +229,27 @@ export async function fetchLevelRepos(signal?: AbortSignal): Promise<LevelRepo[]
 export async function fetchSteer(repo: string, signal?: AbortSignal): Promise<SteerOutputBody> {
   const res = await call(() => getSteer({ repo }, { signal }))
   return res.data as SteerOutputBody
+}
+
+export async function fetchSettings(repo: string, signal?: AbortSignal): Promise<Settings> {
+  const res = await call(() => getSettings({ repo }, { signal }))
+  return res.data as Settings
+}
+
+// Sets one key in one layer (value null unsets it) and answers with the settings after it. The
+// browser sets the Origin header the server checks; never set it here.
+export async function saveSetting(req: SettingRequest): Promise<Settings> {
+  const res = await call(() => postSettings(req))
+  return res.data as Settings
+}
+
+export async function makeSettingsPR(repo: string): Promise<PRInfo> {
+  const res = await call(() => postSettingsPr({ repo }))
+  return res.data as PRInfo
+}
+
+export async function discardSettings(repo: string): Promise<void> {
+  await call(() => postSettingsDiscard({ repo }))
 }
 
 // The next step of an error (UI-16): what the reader does after the cause.

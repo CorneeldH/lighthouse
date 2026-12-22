@@ -147,7 +147,7 @@ func (g *GitLab) PullHeads(ctx context.Context) ([]PullHead, error) {
 	}
 	out := make([]PullHead, 0, len(mrs))
 	for _, m := range mrs {
-		h := PullHead{Number: m.IID, State: glState(m.State), HeadRef: m.SourceBranch}
+		h := PullHead{Number: m.IID, State: glState(m.State), HeadRef: m.SourceBranch, CrossRepo: m.SourceProjectID != m.TargetProjectID}
 		if m.MergedAt != nil {
 			h.MergedAt = rfc3339(*m.MergedAt)
 		}

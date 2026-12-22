@@ -32,7 +32,6 @@ type CoverageReport struct {
 // Notes of the lines that are not measured.
 const (
 	NoteNotMeasured      = "not measured"
-	NoteUntilExplore     = "not measured until Explore/exploit"
 	ReasonNotMigrated    = "database not migrated"
 	noteReviewRunsNoRepo = "review_runs stores no repo: counted over every repo"
 	// An unlinked review leaves its trajectory in the group without: Cohorts()
@@ -54,6 +53,7 @@ var sessionUnlinkedReasons = []struct{ value, reason string }{
 	{"main_only", "sessions without a trajectory: only on the main branch"},
 	{"no_issue_branch", "sessions without a trajectory: no issue branch"},
 	{"no_issue_number", "sessions without a trajectory: no issue number in the branch"},
+	{"harness_not_linked", "sessions without a trajectory: harness not linked in step 1 (Codex/OpenCode; linking comes with OTel)"},
 }
 
 // Coverage lists the gaps of d and db for repo ("" is every repo).
@@ -154,10 +154,15 @@ func Coverage(ctx context.Context, d *Dataset, db *sql.DB, repo string) (Coverag
 		{Key: "final_review", Reason: "final_review: " + ReasonNoSource, Note: NoteNotMeasured},
 		{Key: "test_gate", Reason: "test_gate: " + ReasonNoSource, Note: NoteNotMeasured},
 		{Key: "review_costs", Reason: "review costs: not recorded", Note: NoteNotMeasured},
-		{Key: "harness_codex", Reason: "Codex: no source", Note: NoteUntilExplore},
-		{Key: "harness_opencode", Reason: "OpenCode: no source", Note: NoteUntilExplore},
 	}
-	return CoverageReport{Lines: append(lines, unmeasured...)}, nil
+	harness, err := harnessCoverage(ctx, db, &q, repo)
+	if err != nil {
+		return CoverageReport{}, err
+	}
+	if q.err != nil {
+		return CoverageReport{}, q.err
+	}
+	return CoverageReport{Lines: append(append(lines, unmeasured...), harness...)}, nil
 }
 
 func countOf(ts []*Trajectory, match func(*Trajectory) bool) int {

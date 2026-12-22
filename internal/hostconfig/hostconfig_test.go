@@ -238,6 +238,41 @@ func TestLoadDispatchProfiles(t *testing.T) {
 	}
 }
 
+func TestLoadDispatchPermissionMode(t *testing.T) {
+	cases := []struct{ name, mode, want, errHas string }{
+		{"missing", "", "", ""},
+		{"auto", "auto", "", ""},
+		{"bypass", "bypassPermissions", "bypassPermissions", ""},
+		{"wrong case", "bypasspermissions", "", `dispatch.profiles.software.permission_mode: "bypasspermissions" is neither "auto" nor "bypassPermissions"`},
+		{"plan", "plan", "", `is neither "auto" nor "bypassPermissions"`},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			got, err := loadSoftwareMode(t, c.mode)
+			if c.errHas != "" {
+				if err == nil || !strings.Contains(err.Error(), c.errHas) {
+					t.Fatalf("err = %v, want containing %q", err, c.errHas)
+				}
+				return
+			}
+			if err != nil || got != c.want {
+				t.Errorf("PermissionMode = %q, err = %v, want %q", got, err, c.want)
+			}
+		})
+	}
+}
+
+// loadSoftwareMode loads a host.toml with one profile that sets permission_mode to mode ("" omits it).
+func loadSoftwareMode(t *testing.T, mode string) (string, error) {
+	t.Helper()
+	body := "[dispatch.profiles.software]\ntarget_key = \"k\"\n"
+	if mode != "" {
+		body += "permission_mode = \"" + mode + "\"\n"
+	}
+	d, err := LoadDispatch(writeHost(t, body))
+	return d.Profiles["software"].PermissionMode, err
+}
+
 func TestLoadDispatchWorkplace(t *testing.T) {
 	cases := []struct{ name, body, want, errHas string }{
 		{"missing", "[dispatch]\nslots = 2\n", "kenn-forge", ""},

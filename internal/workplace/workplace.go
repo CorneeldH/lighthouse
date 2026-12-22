@@ -82,6 +82,9 @@ type LaunchSpec struct {
 	// Bash(git commit:*). They are a refusal in the permission layer, not a removed tool: Bash
 	// stays available for what the rules do not name.
 	Deny []string
+	// PermissionMode is "" (the default, same as "auto") or "bypassPermissions". Bypass comes only
+	// from the permission_mode of the host profile and is never combined with Deny.
+	PermissionMode string
 	// AcceptOwnWork lets Launch take a workspace that holds own work, as a resume does, while the
 	// run stays a fresh session (--session-id): an investigation run looks at exactly that work.
 	AcceptOwnWork bool

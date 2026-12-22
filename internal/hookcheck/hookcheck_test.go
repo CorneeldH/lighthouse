@@ -39,6 +39,10 @@ func newFixture(t *testing.T, version string, packNames ...string) string {
 	gitIn(t, root, "config", "user.email", "check@example.invalid")
 	gitIn(t, root, "config", "user.name", "check")
 	gitIn(t, root, "config", "commit.gpgsign", "false")
+	// A commit starts `git maintenance run --auto --detach` (`gc --auto` on older git); the
+	// detached repack would rewrite .git/objects while a test compares snapshots of the repo.
+	gitIn(t, root, "config", "maintenance.auto", "false")
+	gitIn(t, root, "config", "gc.auto", "0")
 	writeFile(t, root, "README.md", "x\n")
 	gitIn(t, root, "add", "README.md")
 	gitIn(t, root, "commit", "-q", "-m", "init")

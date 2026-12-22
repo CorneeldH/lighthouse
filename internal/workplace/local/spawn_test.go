@@ -65,6 +65,19 @@ func TestSpawnLaunchCommand(t *testing.T) {
 	}
 }
 
+func TestSpawnPermissionModeBypass(t *testing.T) {
+	a, h, _, ws, _ := spawnSetup(t)
+	spec := testSpec(testSID)
+	spec.PermissionMode = "bypassPermissions"
+	if _, err := a.Spawn(t.Context(), ws, spec); err != nil {
+		t.Fatal(err)
+	}
+	i := slices.Index(h.argvs[0], "claude")
+	if got := h.argvs[0][i+2 : i+4]; !reflect.DeepEqual(got, []string{"--permission-mode", "bypassPermissions"}) {
+		t.Errorf("claude args after -p = %q, want --permission-mode bypassPermissions", got)
+	}
+}
+
 func TestSpawnLogsDirUnmakeableNotAccepted(t *testing.T) {
 	a, h, _, ws, s := spawnSetup(t)
 	if err := os.MkdirAll(s.dir, 0o700); err != nil {

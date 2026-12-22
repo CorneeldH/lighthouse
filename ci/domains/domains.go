@@ -28,6 +28,7 @@ var goDocs = map[string]bool{
 	"docs/install.md":             true,
 	"docs/levels.md":              true, // check 15 of check-instructions reads its base-component list
 	"docs/getting-started.md":     true,
+	"docs/pins.md":                true, // internal/pins/lane/check_test.go reads the section of the integration check
 	"docs/site/agents/install.md": true,
 	"docs/site/install.html":      true,
 	"docs/site/index.html":        true,

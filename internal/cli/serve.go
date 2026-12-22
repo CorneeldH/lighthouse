@@ -206,15 +206,18 @@ func nodeRoutes(hostToml string, cfg hostconfig.Dispatch, getenv func(string) st
 		return nil, err
 	}
 	profiles := make(map[string]bool, len(cfg.Profiles))
-	for name := range cfg.Profiles {
+	modes := make(map[string]string, len(cfg.Profiles))
+	for name, p := range cfg.Profiles {
 		profiles[name] = true
+		modes[name] = p.PermissionMode
 	}
 	return nodeserve.New(nodeserve.Deps{
-		StateDir:      stateDir,
-		TokenFile:     n.TokenFile,
-		Forge:         cfg.Forge,
-		Profiles:      profiles,
-		TranscriptURL: cfg.TranscriptURL,
+		StateDir:        stateDir,
+		TokenFile:       n.TokenFile,
+		Forge:           cfg.Forge,
+		Profiles:        profiles,
+		PermissionModes: modes,
+		TranscriptURL:   cfg.TranscriptURL,
 	}), nil
 }
 
@@ -269,12 +272,14 @@ func serve(ctx context.Context, addr, dbPath string, repos []overview.RepoSource
 	read, _, stopped := startOverview(refreshCtx, repos, interval)
 	prioSrcs, prioForges := prioritySources(repos)
 	prioRead, prioPatch, prioStopped := startPriorities(refreshCtx, prioSrcs, read, prioInterval)
+	settingsAPI, settingsStopped := startSettings(refreshCtx, levels, prioForges, errOut)
 	srv := &http.Server{Handler: server.New(web.FS(), server.Deps{
 		UI:         ui,
 		Report:     rep.Report,
 		Forge:      repos,
 		Overview:   read,
 		Priorities: prioRead,
+		Inbox:      serveInbox(repos, read, prioRead),
 		// Both are set together: the rank endpoint needs the forges and the cache patch.
 		PriorityForges:  prioForges,
 		PatchPriorities: prioPatch,
@@ -287,6 +292,7 @@ func serve(ctx context.Context, addr, dbPath string, repos []overview.RepoSource
 		Telemetry: telemetryReader,
 		HubIngest: hubIngestHandler(st.DB, hub, errOut),
 		HubLevel:  hubLevelFunc(st.DB, hub, roots),
+		Settings:  settingsAPI,
 		Runs: func(ctx context.Context) ([]dispatch.RunView, []dispatch.DeferredView, error) {
 			return dispatch.LoadView(ctx, st.DB, slugs)
 		},
@@ -323,6 +329,7 @@ func serve(ctx context.Context, addr, dbPath string, repos []overview.RepoSource
 	cancelRefresh()
 	stopped()
 	prioStopped()
+	settingsStopped()
 	if err := closeStores(); err != nil && runErr == nil {
 		runErr = err
 	}

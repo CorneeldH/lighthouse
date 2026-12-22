@@ -35,7 +35,7 @@ host.toml", any other forge failure "Forge unreachable: …" with the detail and
 to retry", and a network failure "Server unreachable — start `lighthouse serve` again, then reload
 the page". `Panel.tsx` uses it as the default `errorText` and renders the result with
 `role="alert"`. `EmptyState.tsx` renders an empty region as two lines, what belongs there and the
-next step; `QuestionList.tsx`, `CleanupList.tsx`, the run blocks and the Priorities and Telemetry
+next step; `Stack.tsx`, `CleanupList.tsx`, the run blocks and the Priorities and Telemetry
 tabs use it. `src/components/emptyError.test.tsx` checks both cases per panel and tab (UI-16).
 
 ## Rules touched

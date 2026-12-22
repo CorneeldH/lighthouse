@@ -30,6 +30,13 @@ type Applier struct {
 // Apply executes actions for the pin key in order. A failed action does not stop the next
 // one, nor the caller's next pin: the errors are joined, each naming key.
 func (a Applier) Apply(ctx context.Context, key string, actions []Action, content ItemContent) error {
+	_, err := a.ApplyCreated(ctx, key, actions, content)
+	return err
+}
+
+// ApplyCreated is Apply that also returns the item the last successful Create made, or nil when
+// there was none.
+func (a Applier) ApplyCreated(ctx context.Context, key string, actions []Action, content ItemContent) (*forge.Item, error) {
 	var errs []error
 	var created *forge.Item // the item the last successful Create made
 	for _, act := range actions {
@@ -50,7 +57,7 @@ func (a Applier) Apply(ctx context.Context, key string, actions []Action, conten
 			errs = append(errs, fmt.Errorf("pin %s: %w", key, err))
 		}
 	}
-	return errors.Join(errs...)
+	return created, errors.Join(errs...)
 }
 
 // applyCreate makes the item; prev stays the "last created" when the Create fails.
@@ -80,13 +87,16 @@ func (a Applier) applyClose(ctx context.Context, act Action, created *forge.Item
 	}
 }
 
-// checkMarker refuses a body that does not carry the pin marker of key: writing it would wipe
-// the marker and orphan the item.
+// checkMarker refuses a body that does not carry the pin marker of key (a pin marker or a check
+// marker): writing it would wipe the marker and orphan the item.
 func checkMarker(key string, c ItemContent) error {
-	if k, _, _, ok := ParseMarker(c.Body); !ok || k != key {
-		return errors.New("body lacks the pin marker of this pin")
+	if k, _, _, ok := ParseMarker(c.Body); ok && k == key {
+		return nil
 	}
-	return nil
+	if k, _, _, ok := ParseCheckMarker(c.Body); ok && k == key {
+		return nil
+	}
+	return errors.New("body lacks the pin marker of this pin")
 }
 
 // ref is how an item is named in a comment: #n, or !n for a merge request on GitLab.
@@ -106,11 +116,17 @@ func (a Applier) create(ctx context.Context, act Action, c ItemContent) (forge.I
 	return forge.Item{Number: is.Number}, err
 }
 
-// update rewrites the body and, for a PR with a rendered title that differs from the forge's,
-// the title first. A failed title leaves the body (and so the marker's target) untouched, so the
-// next run plans the Update again instead of keeping a stale title for good.
+// update rewrites the body and, for a PR or a check issue with a rendered title that differs from
+// the forge's, the title first. A failed title leaves the body (and so the marker's target)
+// untouched, so the next run plans the Update again instead of keeping a stale title for good. A
+// check issue gets title and body in one EditIssue; the other issues keep their title, as before
+// the check track.
 func (a Applier) update(ctx context.Context, act Action, c ItemContent) error {
 	if !act.Item.IsPR {
+		if act.Kind == KindCheck && c.Title != "" && c.Title != act.Item.Title {
+			_, err := a.F.EditIssue(ctx, act.Item.Number, forge.IssueEdit{Title: &c.Title, Body: &c.Body})
+			return err
+		}
 		return a.F.UpdateIssueBody(ctx, act.Item.Number, c.Body)
 	}
 	if c.Title != "" && c.Title != act.Item.Title {
