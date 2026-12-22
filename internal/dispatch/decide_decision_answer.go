@@ -12,8 +12,8 @@ import (
 )
 
 // mergeQuestion reports whether h is the merge pusher's 🤖 Vraag on workflow-merge: it names the
-// point, the PR and the head, and has no sha. A session in it changes nothing: an answer to it
-// never resumes a session.
+// point, the PR and the head. A session in it changes nothing: an answer to it never resumes a
+// session.
 func mergeQuestion(h protocol.Header) bool { return pointQuestion(h, decision.PointWorkflowMerge) }
 
 // decisionsQuestion reports whether h is the 🤖 Vraag on decisions-change: point, PR and head.
@@ -48,10 +48,14 @@ func (c issueCtx) answerDecision(q *parsed) (planned, bool) {
 	return c.mergeNo(pr, head, reason, d)
 }
 
-// firstReadable is the first answer to the comment with id that reads as yes or no, with its
-// answer and reason; ok false when none does.
+// firstReadable is the first human answer to the comment with id that reads as yes or no, with
+// its answer and reason; ok false when none does. A comment of the token login is no human
+// answer: a machine says yes only through its own decider.
 func (c issueCtx) firstReadable(id int64) (ans Comment, answer, reason string, ok bool) {
 	for _, com := range c.answersTo(id) {
+		if com.Author == c.repo.Snapshot.TokenLogin {
+			continue
+		}
 		if answer, reason, ok = decision.ParseAnswer(com.Body); ok {
 			return com, answer, reason, true
 		}

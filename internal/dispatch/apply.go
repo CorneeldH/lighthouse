@@ -676,13 +676,14 @@ func (ap applier) closeRun(ctx context.Context, runID int64, o runs.Outcome, rea
 // (returnFixPR).
 func (ap applier) start(ctx context.Context, a Action, res *Result) error {
 	now := ap.env.Now()
-	p, done, err := ap.prepareStart(ctx, a, res, now)
-	if done {
+	// A start for a human Decision (a no to a merge Question) posts it first: before the
+	// Returned returnFixPR posts when prepare or the busy check turns a first fix-pr start away,
+	// and before the claim. A post that fails claims nothing, so the next tick plans it again.
+	if err := ap.postDecision(ctx, a, a.Decision); err != nil {
 		return err
 	}
-	// A start for a human Decision (a no to a merge Question) posts it before the claim: a post
-	// that fails claims nothing, so the next tick plans the answer again.
-	if err := ap.postDecision(ctx, a, a.Decision); err != nil {
+	p, done, err := ap.prepareStart(ctx, a, res, now)
+	if done {
 		return err
 	}
 	c, done, err := ap.claimStart(ctx, &a, p, now)

@@ -81,13 +81,13 @@ func TestMergeQuestionYesStartsApprovedMergeRow(t *testing.T) {
 }
 
 // A yes on pr:12@abc123 while the PR stands on another head merges nothing: no merge pusher under
-// the decision key, no KindMerge. Red when answerDecision starts the merge pusher on the PR's
-// number alone, ignoring the head the Question asked about.
+// a decision key (approved), no KindMerge. Red when answerDecision starts the merge pusher on the
+// PR's number alone, ignoring the head the Question asked about.
 func TestMergeQuestionYesOnMovedHeadDoesNotMerge(t *testing.T) {
 	in := mergeQuestionInput(t, "ja")
 	pr12(&in).HeadSHA = "def456"
 	for _, a := range Decide(in) {
-		if a.Kind == KindPush || a.Kind == KindMerge {
+		if _, _, approved, _ := mergeRowKey(a.TriggerKey); approved || a.Approved || a.Kind == KindMerge {
 			t.Errorf("got %+v, want no merge of the moved head", a)
 		}
 	}
@@ -243,5 +243,34 @@ func TestMergeQuestionNoOnMovedHeadKeysAskedHead(t *testing.T) {
 	pr12(&in).HeadSHA = "def456"
 	if a := only(t, Decide(in)); a.Kind != KindStart || a.TriggerKey != "fixpr:12:abc123" {
 		t.Errorf("got %+v, want the fix-pr start under fixpr:12:abc123", a)
+	}
+}
+
+// The Returned of a human no goes back to the human, never to an investigation run: a human
+// decided it. Red when reason_decision_no or reason_decision_no_ceiling leaves notInvestigated.
+func TestDecisionNoReturnAwaitsNoInvestigation(t *testing.T) {
+	for _, keys := range [][]string{{"fixpr:12:abc123"}, {"fixpr:12:a1", "fixpr:12:a2", "fixpr:12:a3"}} {
+		in := mergeQuestionInput(t, mergeNoAnswer)
+		addRows(&in, fixRows(keys...)...)
+		if a := only(t, Decide(in)); a.Kind != KindReturn || a.AwaitInvestigation {
+			t.Errorf("%q: got %+v, want a Returned that awaits no investigation", keys, a)
+		}
+	}
+}
+
+// An answer the token login wrote is no human answer: a plain "ja" by the bot on a merge Question
+// approves nothing (a machine says yes only through its own decider). Red when firstReadable
+// reads comments of the token login.
+func TestMergeQuestionIgnoresTokenAnswer(t *testing.T) {
+	in := mergeQuestionInput(t, "ja")
+	item7(&in).Comments[2].Author = in.Repos[0].Snapshot.TokenLogin
+	if got := Decide(in); len(got) != 0 {
+		t.Errorf("got %+v, want nothing for the token's own yes", got)
+	}
+	// Control: a human no after the token's yes is the first answer that counts.
+	item7(&in).Comments = append(item7(&in).Comments, Comment{ID: 90, Author: "owner",
+		CreatedAt: onDay(11, 40).Format(time.RFC3339), Body: mergeNoAnswer})
+	if a := only(t, Decide(in)); a.Kind != KindStart || a.TriggerKey != "fixpr:12:abc123" {
+		t.Errorf("got %+v, want the fix-pr start of the human no", a)
 	}
 }
