@@ -1,0 +1,5 @@
+abcdef0123456789abcdef0123456789abcdef01
+diff --git a/old_test.go b/new_test.go
+similarity index 100%
+rename from old_test.go
+rename to new_test.go

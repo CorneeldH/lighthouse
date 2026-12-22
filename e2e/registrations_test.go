@@ -97,6 +97,9 @@ func TestHookRegistrations(t *testing.T) {
 		{"PostToolUseFailure", "Bash", "run.sh bash-write-check post", 120},
 		{"PreToolUse", "Bash", "run.sh pr-create-gate", 15},
 		{"PreToolUse", "Bash", "run.sh workflow-push-gate", 30},
+		{"PreToolUse", "Bash", "run.sh test-weakening-check pre", 15},
+		{"PostToolUse", "Bash", "run.sh test-weakening-check post", 30},
+		{"PostToolUseFailure", "Bash", "run.sh test-weakening-check post", 30},
 	}
 	for _, tc := range cases {
 		t.Run(tc.event+" "+tc.script, func(t *testing.T) {
@@ -237,7 +240,7 @@ func minimalPayload(t *testing.T, r registration, project, worktree string) map[
 			"hook_event_name": r.event, "session_id": "s1", "cwd": worktree,
 			"notification_type": "permission_prompt", "message": "Claude needs your permission to use Write",
 		}
-	case "main-commit-gate", "commit-test-gate", "no-verify-check":
+	case "main-commit-gate", "commit-test-gate", "no-verify-check", "test-weakening-check":
 		return bash("git commit -m x")
 	case "level-check", "telemetry-collect-check":
 		return map[string]any{"hook_event_name": r.event, "session_id": "s1", "cwd": worktree, "source": "startup"}
@@ -278,7 +281,7 @@ func TestEveryRegistrationRunsUnderMinimalConfig(t *testing.T) {
 	wantHooks := []string{
 		"bash-write-check", "code-language-check", "commit-test-gate", "level-check", "main-commit-gate",
 		"md-link-check", "memory-gate", "no-verify-check", "permission-check", "pr-create-gate", "telemetry-collect-check",
-		"usage-gate", "workflow-push-gate", "worktree-check",
+		"test-weakening-check", "usage-gate", "workflow-push-gate", "worktree-check",
 	}
 	if !slices.Equal(hooks, wantHooks) {
 		t.Fatalf("registered hooks = %q, want %q: give a new one a payload in minimalPayload", hooks, wantHooks)

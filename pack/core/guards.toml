@@ -37,6 +37,15 @@ terms = [
   ["test gate", "test_gate", "go test", "npm test", "pytest", "make test", "cargo test", "run tests", "test suite"],
 ]
 
+[test-weakening-check]
+events = ["PreToolUse", "PostToolUse", "PostToolUseFailure"]
+matcher = "Bash"
+does = "Counts the tests a commit weakens (deleted test, added skip, loosened config, inline suppress, fix without test) in the level log; never blocks."
+terms = [
+  ["git commit"],
+  ["weaken", "deleted test", "added skip", "loosened config", "inline suppress", "fix without test"],
+]
+
 [no-verify-check]
 events = ["PreToolUse"]
 matcher = "Bash"

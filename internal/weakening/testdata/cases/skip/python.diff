@@ -1,0 +1,10 @@
+abcdef0123456789abcdef0123456789abcdef01
+diff --git a/tests/test_x.py b/tests/test_x.py
+index 1111111..2222222 100644
+--- a/tests/test_x.py
++++ b/tests/test_x.py
+@@ -0,0 +1,4 @@
++@pytest.mark.skip
++    pytest.skip("x")
++@unittest.skip("y")
++    self.skipTest("z")

@@ -21,6 +21,11 @@
           },
           {
             "type": "command",
+            "command": "${CLAUDE_PLUGIN_ROOT}/hooks/run.sh test-weakening-check pre",
+            "timeout": 15
+          },
+          {
+            "type": "command",
             "command": "${CLAUDE_PLUGIN_ROOT}/hooks/run.sh bash-write-check pre",
             "timeout": 5
           },
@@ -85,6 +90,11 @@
             "type": "command",
             "command": "${CLAUDE_PLUGIN_ROOT}/hooks/run.sh commit-test-gate post",
             "timeout": 300
+          },
+          {
+            "type": "command",
+            "command": "${CLAUDE_PLUGIN_ROOT}/hooks/run.sh test-weakening-check post",
+            "timeout": 30
           }
         ]
       },
@@ -111,6 +121,11 @@
             "type": "command",
             "command": "${CLAUDE_PLUGIN_ROOT}/hooks/run.sh commit-test-gate post",
             "timeout": 300
+          },
+          {
+            "type": "command",
+            "command": "${CLAUDE_PLUGIN_ROOT}/hooks/run.sh test-weakening-check post",
+            "timeout": 30
           }
         ]
       }

@@ -1,0 +1,10 @@
+[project]
+name = "x"
+version = "1"
+
+[tool.ruff.lint]
+select = ["E"]
+ignore = ["E501"]
+
+[tool.other]
+a = 1

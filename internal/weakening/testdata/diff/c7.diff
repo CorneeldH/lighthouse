@@ -1,0 +1,10 @@
+eb1533aaea9f47c43c461fd8aaf4f5b21d406f9a
+diff --git a/b.txt b/b.txt
+deleted file mode 100644
+index 04ec35a..0000000
+--- a/b.txt
++++ /dev/null
+@@ -1,3 +0,0 @@
+-x
+-y
+-z

@@ -31,6 +31,7 @@ The stands come from the `levels.toml` file of each package under `pack/`.
 | `memory-gate` | log | on | on | Core rule: no harness memory; `log` counts the writes it would have blocked. | A rule that lives in one machine's harness memory and is lost for everyone else. |
 | `pr-create-gate` | on | on | on | Core rule: every PR names its issue. | A PR that cannot be traced to an issue or an explicit reason. |
 | `bash-write-check` | on | on | on | Carrier: it applies the stands of the write checks below. | A file written through Bash that escapes the write checks, such as the link and language checks. |
+| `test-weakening-check` | log | log | log | It never blocks, on any stand: a weakened test is a judgment, so `log` records it and `on` shows one line per case. Controller-run lines reach the repo logbook only after the next `lighthouse tick`. An `--amend` counts the same content again; a run on another node is not seen. | A test deleted, skipped, loosened (test config) or silenced inline, or a `fix` commit without a test, with nobody noticing. |
 | `commit-test-gate` | off | on | on | At first the PR and its CI carry the quality, not a test run after each commit. | A red commit that nobody notices until CI. |
 | `md-link-check` | log | on | on | Many `.md` writes, so much noise in the first step; `log` counts what it would have blocked. | Dead or absolute links in docs. |
 | `code-language-check` | log | on | on | Only acts with `[project] code_language` set; `log` counts what it would have reported. | Names and comments in the wrong language. |

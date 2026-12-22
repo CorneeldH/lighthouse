@@ -1,0 +1,7 @@
+abcdef0123456789abcdef0123456789abcdef01
+diff --git a/internal/x/testdata/golden.txt b/internal/x/testdata/golden.txt
+index 1111111..2222222 100644
+--- a/internal/x/testdata/golden.txt
++++ b/internal/x/testdata/golden.txt
+@@ -0,0 +1,1 @@
++x

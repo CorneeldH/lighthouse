@@ -1,0 +1,38 @@
+0d0ccb639efd03daaf5e943a5f22fc51f19c5666
+diff --git a/a.go b/a.go
+new file mode 100644
+index 0000000..f384549
+--- /dev/null
++++ b/a.go
+@@ -0,0 +1,4 @@
++one
++two
++three
++four
+diff --git a/b.txt b/b.txt
+new file mode 100644
+index 0000000..b77b4eb
+--- /dev/null
++++ b/b.txt
+@@ -0,0 +1,2 @@
++x
++y
+diff --git a/bin.dat b/bin.dat
+new file mode 100644
+index 0000000..1b023c1
+Binary files /dev/null and b/bin.dat differ
+diff --git a/r.txt b/r.txt
+new file mode 100644
+index 0000000..aecbbc4
+--- /dev/null
++++ b/r.txt
+@@ -0,0 +1,9 @@
++l1
++l2
++l3
++l4
++l5
++l6
++l7
++l8
++l9

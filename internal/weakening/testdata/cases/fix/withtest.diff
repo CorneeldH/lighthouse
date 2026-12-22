@@ -1,0 +1,14 @@
+abcdef0123456789abcdef0123456789abcdef01
+diff --git a/internal/x/x.go b/internal/x/x.go
+index 1111111..2222222 100644
+--- a/internal/x/x.go
++++ b/internal/x/x.go
+@@ -0,0 +1,1 @@
++x
+abcdef0123456789abcdef0123456789abcdef01
+diff --git a/internal/x/x_test.go b/internal/x/x_test.go
+index 1111111..2222222 100644
+--- a/internal/x/x_test.go
++++ b/internal/x/x_test.go
+@@ -0,0 +1,1 @@
++x

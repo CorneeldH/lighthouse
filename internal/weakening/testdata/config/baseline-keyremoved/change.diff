@@ -1,0 +1,6 @@
+diff --git a/complexity-baseline.toml b/complexity-baseline.toml
+index 2bd0a2b68..731656702 100644
+--- a/complexity-baseline.toml
++++ b/complexity-baseline.toml
+@@ -4 +3,0 @@ cognitive_over_15 = 549
+-repeated_strings = 4896

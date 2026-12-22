@@ -17,6 +17,7 @@ import (
 
 	"github.com/CorneeldH/lighthouse/internal/levellog"
 	"github.com/CorneeldH/lighthouse/internal/levels"
+	"github.com/CorneeldH/lighthouse/internal/telemetry/collect"
 )
 
 // Classification: this is a hook/gate change; the likely regression surface is the exit code,
@@ -393,6 +394,8 @@ func TestNamesListsRegistered(t *testing.T) {
 func logEnv(t *testing.T) Env {
 	t.Helper()
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	t.Setenv("LIGHTHOUSE_CONTROLLER_RUN", "")
+	t.Setenv("LIGHTHOUSE_STATE_DIR", "")
 	env := newEnv(t, "", "")
 	if out, err := exec.Command("git", "init", "-q", env.Root).CombinedOutput(); err != nil {
 		t.Fatalf("git init: %v: %s", err, out)
@@ -543,5 +546,88 @@ func TestAbsentComponentsFileMeansOn(t *testing.T) {
 	register(t, "blk", blocker(&ran))
 	if code, _, _ := call(t, "blk", "s", env); code != 2 || !ran {
 		t.Fatalf("code=%d ran=%v, want the hook to run normally", code, ran)
+	}
+}
+
+// red if a hook's LogLines are not each written as their own logbook line.
+func TestRunLoggedWritesEveryLogLine(t *testing.T) {
+	env := logEnv(t)
+	env.Level = installedWith("multi", levels.StandLog)
+	register(t, "multi", func(context.Context, string, string, Payload) Result {
+		return Result{LogLines: []string{"a: x", "", "b: y"}}
+	})
+	code, out, errOut := call(t, "multi", "s", env)
+	if code != 0 || out != "" || errOut != "" {
+		t.Fatalf("code=%d out=%q err=%q, want 0 and silent", code, out, errOut)
+	}
+	entries, _, err := levellog.Entries(env.Root, levellog.Filter{Component: "multi"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var lines []string
+	for _, e := range entries {
+		lines = append(lines, e.Line)
+	}
+	sort.Strings(lines)
+	if len(lines) != 2 || lines[0] != "a: x" || lines[1] != "b: y" {
+		t.Fatalf("logged lines = %q, want [a: x b: y]", lines)
+	}
+}
+
+// red if a hook without LogLines stops writing exactly one line.
+func TestRunLoggedWithoutLogLinesUnchanged(t *testing.T) {
+	env := logEnv(t)
+	env.Level = installedWith("blk", levels.StandLog)
+	var ran bool
+	register(t, "blk", blocker(&ran))
+	call(t, "blk", "s", env)
+	entries, _, err := levellog.Entries(env.Root, levellog.Filter{Component: "blk"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 1 || entries[0].Line != "first line" {
+		t.Fatalf("entries = %+v, want one line %q", entries, "first line")
+	}
+}
+
+// red if a controller run writes the logbook line to the shared logbook instead of the run dir.
+func TestRunLoggedInControllerRunWritesRunDir(t *testing.T) {
+	env := logEnv(t)
+	t.Setenv("LIGHTHOUSE_CONTROLLER_RUN", "sess1")
+	env.Level = installedWith("blk", levels.StandLog)
+	var ran bool
+	register(t, "blk", blocker(&ran))
+	call(t, "blk", "s", env)
+	state, err := collect.StateDir(os.Getenv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(filepath.Join(collect.RunDir(state, "sess1"), levellog.RunFileName))
+	if err != nil {
+		t.Fatalf("run dir logbook: %v", err)
+	}
+	if !strings.Contains(string(data), `"line":"first line"`) {
+		t.Fatalf("run dir logbook = %q, want the line", data)
+	}
+	if got := logged(t, env); len(got) != 0 {
+		t.Fatalf("shared logbook = %v, want empty", got)
+	}
+}
+
+// red if an unwritable run dir makes the hook loud.
+func TestRunLoggedControllerRunUnwritableStaysSilent(t *testing.T) {
+	env := logEnv(t)
+	state := t.TempDir()
+	t.Setenv("LIGHTHOUSE_STATE_DIR", state)
+	t.Setenv("LIGHTHOUSE_CONTROLLER_RUN", "sess1")
+	if err := os.WriteFile(filepath.Join(state, "runs"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	env.Level = installedWith("blk", levels.StandLog)
+	var ran bool
+	register(t, "blk", blocker(&ran))
+	code, out, errOut := call(t, "blk", "s", env)
+	if code != 0 || out != "" || errOut != "" {
+		t.Fatalf("code=%d out=%q err=%q, want 0 and silent", code, out, errOut)
 	}
 }

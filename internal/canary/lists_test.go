@@ -5,6 +5,7 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -170,6 +171,10 @@ var ruleListHooks = map[string]string{
 	"powershell-lint-check": "powershell/hooks/powershell-lint-check.sh",
 }
 
+// logHooks are the hooks that never block: their testdata holds the fixtures of the log canaries
+// (logcases_test.go), not one file per reason.
+var logHooks = map[string]string{"test-weakening-check": "internal/hooks/testweakeningcheck.go"}
+
 // strayDirs are the directories of testdata that no hook claims: not declared with hook.Reasons and
 // not on the list of rule-list hooks.
 func strayDirs(dirs, declared []string, listed map[string]string) []string {
@@ -192,7 +197,7 @@ func TestEveryTestdataFileHasAReason(t *testing.T) {
 	for _, e := range entries {
 		dirs = append(dirs, e.Name())
 	}
-	if stray := strayDirs(dirs, hook.DeclaredHooks(), ruleListHooks); len(stray) > 0 {
+	if stray := strayDirs(dirs, hook.DeclaredHooks(), mergeLists(ruleListHooks, logHooks)); len(stray) > 0 {
 		t.Errorf("testdata directories without a hook that declares reasons: %v", stray)
 	}
 	for _, name := range hook.DeclaredHooks() {
@@ -208,6 +213,13 @@ func TestEveryTestdataFileHasAReason(t *testing.T) {
 	for name, file := range ruleListHooks {
 		assertBijection(t, name, blockingRules(t, file))
 	}
+}
+
+// mergeLists is the union of the hook lists a, b.
+func mergeLists(a, b map[string]string) map[string]string {
+	out := maps.Clone(a)
+	maps.Copy(out, b)
+	return out
 }
 
 func TestStrayDirsSeesADirectoryNoHookClaims(t *testing.T) {

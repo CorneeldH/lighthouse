@@ -48,6 +48,7 @@ on = [
 
 [light.components]
 commit-test-gate = "off"
+test-weakening-check = "log"
 secret-scan = "off"
 vuln-scan = "off"
 memory-gate = "log"
@@ -71,6 +72,7 @@ glossary = "off"
 labels = false
 
 [standard.components]
+test-weakening-check = "log"
 "skill:review-spec" = "off"
 "skill:review-plan" = "off"
 
@@ -78,6 +80,7 @@ labels = false
 labels = true
 
 [strict.components]
+test-weakening-check = "log"
 
 [strict.flags]
 labels = true
@@ -98,6 +101,7 @@ worktree-check = "Edits made in the main checkout, where they mix with other wor
 memory-gate = "A rule that lives in one machine's harness memory and is lost for everyone else."
 pr-create-gate = "A PR that cannot be traced to an issue or an explicit reason."
 bash-write-check = "A file written through Bash that escapes the write checks, such as the link and language checks."
+test-weakening-check = "A test deleted, skipped, loosened (test config) or silenced inline, or a `fix` commit without a test, with nobody noticing."
 commit-test-gate = "A red commit that nobody notices until CI."
 md-link-check = "Dead or absolute links in docs."
 code-language-check = "Names and comments in the wrong language."

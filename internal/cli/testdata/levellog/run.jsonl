@@ -1,0 +1,2 @@
+{"component":"test-weakening-check","at":"2026-10-31T11:20:00Z","line":"deleted-test: abc1234 a_test.go (1×)"}
+{"component":"test-weakening-check","at":"2026-10-31T11:25:00Z","line":"fix-without-test: def5678 fix: something"}

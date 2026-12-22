@@ -18,6 +18,9 @@ hook cannot check, it blocks with `COULD NOT CHECK`, or says so where it never b
   PostToolUseFailure `Bash`. `pre` tests a commit to `main` before it, and still blocks
   `--no-verify` in a repo whose `blocking` list has no `no-verify-check` yet (an older pack);
   `post` runs `[test_gate] command` on the files of the commit and reports red.
+- `test-weakening-check` (`run.sh test-weakening-check pre|post`) — PreToolUse, PostToolUse and PostToolUseFailure
+  `Bash`. Never blocks: on a commit it counts the tests the commit weakens (deleted test, added skip,
+  loosened config, inline suppress, fix without test) in the level log, on `on` as a `systemMessage`.
 - `no-verify-check` (`run.sh no-verify-check`) — PreToolUse `Bash`. A base hook (no stand, no override):
   blocks `git commit --no-verify` and `-n` on every branch and at every level.
 - `level-check` (`run.sh level-check`) — SessionStart. Never blocks; warns for each core gate

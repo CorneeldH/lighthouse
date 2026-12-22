@@ -356,6 +356,14 @@ sha256 = "9f3438516b778d53e2b4318110eb64094eb4804013271ac7496800944cf2dd86"
 [[unit]]
 kind = "hook"
 path = ".claude/settings.json"
+id = "PostToolUseFailure|Bash|\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/lighthouse/run.sh test-weakening-check post"
+package = "core"
+version = "dev"
+sha256 = "4884b06c663c7d6720d3d84571ad33350dae6b15070ece3b58a4bdbbbe8416ab"
+
+[[unit]]
+kind = "hook"
+path = ".claude/settings.json"
 id = "PostToolUse|Bash|\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/lighthouse/run.sh bash-write-check post"
 package = "core"
 version = "dev"
@@ -368,6 +376,14 @@ id = "PostToolUse|Bash|\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/lighthouse/run.sh c
 package = "core"
 version = "dev"
 sha256 = "9f3438516b778d53e2b4318110eb64094eb4804013271ac7496800944cf2dd86"
+
+[[unit]]
+kind = "hook"
+path = ".claude/settings.json"
+id = "PostToolUse|Bash|\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/lighthouse/run.sh test-weakening-check post"
+package = "core"
+version = "dev"
+sha256 = "4884b06c663c7d6720d3d84571ad33350dae6b15070ece3b58a4bdbbbe8416ab"
 
 [[unit]]
 kind = "hook"
@@ -448,6 +464,14 @@ id = "PreToolUse|Bash|\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/lighthouse/run.sh pr
 package = "core"
 version = "dev"
 sha256 = "e9da9f161d3c13995b7298b501c55201711809b4e477abefea2b4f8be6884964"
+
+[[unit]]
+kind = "hook"
+path = ".claude/settings.json"
+id = "PreToolUse|Bash|\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/lighthouse/run.sh test-weakening-check pre"
+package = "core"
+version = "dev"
+sha256 = "4bb84d94ad8c04cd283825d1b553089feac0352065190bde78925ae9748045e3"
 
 [[unit]]
 kind = "hook"
@@ -831,7 +855,7 @@ kind = "file"
 path = ".lighthouse/components.toml"
 package = "core"
 version = "dev"
-sha256 = "194bbe550f8c08935296c080604c7d4dba457a369c79c6205a33fe62889bc54e"
+sha256 = "e79e1c7710494be20b601d24103c5395203f345734b5e88a7d178cb97a8838ec"
 
 [[unit]]
 kind = "file"

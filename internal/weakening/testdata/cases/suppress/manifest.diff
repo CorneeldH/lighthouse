@@ -1,0 +1,7 @@
+abcdef0123456789abcdef0123456789abcdef01
+diff --git a/pack/core/x.sh b/pack/core/x.sh
+index 1111111..2222222 100644
+--- a/pack/core/x.sh
++++ b/pack/core/x.sh
+@@ -0,0 +1,1 @@
++# shellcheck disable=SC2086

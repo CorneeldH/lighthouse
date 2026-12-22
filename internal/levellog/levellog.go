@@ -105,6 +105,9 @@ func truncate(s string) string {
 	return s[:cut]
 }
 
+// RunFileName is the logbook file inside the run directory of a controller run.
+const RunFileName = "level-log.jsonl"
+
 // Append writes one line to the logbook of the repository at root: the component, the time and
 // the first line of its message. Any failure is returned; the caller decides what it means.
 func Append(root, component, firstLine string, at time.Time) error {
@@ -112,11 +115,17 @@ func Append(root, component, firstLine string, at time.Time) error {
 	if err != nil {
 		return err
 	}
+	return AppendFile(path, component, firstLine, at)
+}
+
+// AppendFile writes one logbook line to the file at path, creating its directory (0o700) and the
+// file. The line is cut to maxLine. Any failure is returned.
+func AppendFile(path, component, firstLine string, at time.Time) error {
 	data, err := json.Marshal(Entry{Component: component, At: at, Line: truncate(firstLine)})
 	if err != nil {
 		return err
 	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return err
 	}
 	f, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)

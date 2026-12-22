@@ -59,6 +59,16 @@
         "when": "around every shell command"
       },
       {
+        "name": "test-weakening-check",
+        "source": "internal/hooks/testweakeningcheck.go",
+        "events": [
+          "PreToolUse",
+          "PostToolUse",
+          "PostToolUseFailure"
+        ],
+        "when": "around every shell command"
+      },
+      {
         "name": "bash-write-check",
         "source": "internal/hooks/bashwritecheck.go",
         "events": [
