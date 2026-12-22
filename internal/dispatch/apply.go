@@ -926,8 +926,9 @@ func ScrubbedEnv(getenv func(string) string, tokenEnv string) []string {
 // push claims the push row of a KindPush, puts the 🚀 on the comment that asked and starts the pusher. The
 // row has no session and carries the branch, so the PR of that branch settles it. A start that
 // fails closes the row start_failed; a trigger key another run spent starts nothing. The merge
-// pusher (trigger merge) is started the same way, with the PR and head instead of a worktree;
-// runs knows no trigger merge, so its row takes handoff, and its key merge:<pr>:<head> tells it.
+// pusher (trigger merge, or decision after a human yes) is started the same way, with the PR and
+// head instead of a worktree; runs knows no trigger merge or decision, so its row takes handoff,
+// and its key merge:<pr>:<head> or decision:workflow-merge:pr:<n>@<head> tells it.
 // A push by hand (trigger pushed) claims its row as answer, with the 🚀 on the Vraag.
 func (ap applier) push(ctx context.Context, a Action, res *Result) error {
 	env := ap.env
@@ -965,10 +966,12 @@ func (ap applier) startPusher(ctx context.Context, a Action, run runs.Run, res *
 	}
 	spec := PusherSpec{
 		Repo: a.Repo, Issue: a.Issue, Worktree: a.Worktree, RunID: run.ID, Permit: a.PermitSHA,
-		Env: ap.pusherEnv(a.Repo), Decider: a.Decider, Approved: a.Approved,
+		Env: ap.pusherEnv(a.Repo), Decider: a.Decider,
 	}
-	if a.Trigger == triggerMerge {
-		spec.Merge, spec.PR, spec.HeadSHA = true, a.PR, a.HeadSHA
+	if pr, head, approved, ok := mergeRowKey(a.TriggerKey); ok {
+		// The key is what the pusher checks its row against: PR and head come from it, and only
+		// its decision form carries the human yes, whatever the action says.
+		spec.Merge, spec.PR, spec.HeadSHA, spec.Approved = true, pr, head, approved && a.Approved
 	}
 	if err := env.StartPusher(ctx, spec); err != nil {
 		return ap.startFailed(ctx, run.ID, "start pusher", err)

@@ -892,7 +892,7 @@ func (c runCtx) outcome() (Action, bool, *fixPRStart) {
 // run is never dispatched again.
 func (c runCtx) pushOutcome() (Action, bool, *fixPRStart) {
 	if c.row.PushedSHA == "" {
-		if strings.HasPrefix(c.row.TriggerKey, triggerMerge+":") {
+		if _, _, _, ok := mergeRowKey(c.row.TriggerKey); ok {
 			// The merge pusher's row: a PR merged from its start on is its merge, also when the
 			// pusher died before it closed the row.
 			if a, ok := c.merged(); ok {
@@ -1719,10 +1719,13 @@ const (
 	triggerPushed = "pushed"
 	// triggerMerge is the merge pusher of a PR with a pushed SHA; its row's key is merge:<pr>:<head>.
 	triggerMerge = "merge"
-	triggerClose = "closecheck"
-	triggerFixPR = "fixpr"
-	cmdFixPR     = "/lighthouse-fix-pr"
-	maxFixPRRuns = 3
+	// triggerDecision is the merge pusher after a human yes to its merge Question; its row's key
+	// is decision:workflow-merge:pr:<n>@<head> and the pusher merges without asking again.
+	triggerDecision = "decision"
+	triggerClose    = "closecheck"
+	triggerFixPR    = "fixpr"
+	cmdFixPR        = "/lighthouse-fix-pr"
+	maxFixPRRuns    = 3
 	// maxRepairRuns caps the repair runs one red push step may cost before the issue goes back.
 	maxRepairRuns = 2
 	// triggerPermission resumes a run stopped on its first permission prompt for a missing path
@@ -2001,16 +2004,8 @@ func (c issueCtx) permitNoted(key string) bool {
 // of its trigger. Without the pusher configured, or with a target that no longer reads, the issue
 // goes back instead, once from the row's start on (pushReturned).
 func (c issueCtx) pushAgainNow(row runs.Row) (planned, bool) {
-	if pr, head, ok := parseMergeKey(row.TriggerKey); ok {
-		switch {
-		case c.repo.WorkflowPush && validBranch(row.Branch):
-			return c.mergePush(forge.PR{Number: pr, HeadSHA: head, HeadRef: row.Branch}, 2, row.StartedAt), true
-		case c.pushReturned(row):
-			return planned{}, false
-		case !c.repo.WorkflowPush:
-			return c.handsQuestion("reason_pusher_off", "", row.TriggerKey), true
-		}
-		return c.returned("reason_start_failed", row.Reason), true
+	if pr, head, approved, ok := mergeRowKey(row.TriggerKey); ok {
+		return c.mergeAgain(row, forge.PR{Number: pr, HeadSHA: head, HeadRef: row.Branch}, approved)
 	}
 	t, ok := c.pushTargetOf(row.TriggerKey)
 	switch {
@@ -2028,6 +2023,23 @@ func (c issueCtx) pushAgainNow(row runs.Row) (planned, bool) {
 	return c.returned("reason_start_failed", row.Reason), true
 }
 
+// mergeAgain is pushAgain for a merge-pusher row of pr: the second start under the same key. With
+// the pusher off, a merge: key asks the hands Question; an approved (decision) key gives the issue
+// back instead, as a hands Question cannot carry its key as restart (restartKey knows no @).
+func (c issueCtx) mergeAgain(row runs.Row, pr forge.PR, approved bool) (planned, bool) {
+	switch {
+	case c.repo.WorkflowPush && validBranch(row.Branch):
+		return c.mergeRowPush(pr, approved, 2, row.StartedAt), true
+	case c.pushReturned(row):
+		return planned{}, false
+	case !c.repo.WorkflowPush && approved:
+		return c.returned("reason_pusher_off", ""), true
+	case !c.repo.WorkflowPush:
+		return c.handsQuestion("reason_pusher_off", "", row.TriggerKey), true
+	}
+	return c.returned("reason_start_failed", row.Reason), true
+}
+
 // parseMergeKey reads the PR and head of a merge:<pr>:<head> key.
 func parseMergeKey(key string) (int, string, bool) {
 	rest, ok := strings.CutPrefix(key, triggerMerge+":")
@@ -2036,7 +2048,27 @@ func parseMergeKey(key string) (int, string, bool) {
 	}
 	n, head, ok := strings.Cut(rest, ":")
 	pr, err := strconv.Atoi(n)
-	return pr, head, ok && err == nil && pr > 0 && head != ""
+	if !ok || err != nil || pr <= 0 || head == "" {
+		return 0, "", false
+	}
+	return pr, head, true
+}
+
+// mergeRowKey reads the PR and head of a merge-pusher row: merge:<pr>:<head> or
+// decision:workflow-merge:pr:<n>@<head>. approved is true for the second form, the row tick opens
+// after a human yes to the merge Question. Only a row with Command cmdPush is a merge-pusher row.
+func mergeRowKey(key string) (pr int, head string, approved bool, ok bool) {
+	if pr, head, ok = parseMergeKey(key); ok {
+		return pr, head, false, true
+	}
+	point, object, found := decision.ParseKey(key)
+	if !found || point != decision.PointWorkflowMerge {
+		return 0, "", false, false
+	}
+	if pr, head, ok = decision.ParseObjectPR(object); !ok {
+		return 0, "", false, false
+	}
+	return pr, head, true, true
 }
 
 // pushStartFailed hands the issue back after the second failed start of a push row, with the
@@ -2283,7 +2315,7 @@ func (c issueCtx) answerPushAnswer(restart string, ans Comment, gone planned) (p
 
 // answerMerge restarts the merge pusher of a merge key, at most twice.
 func (c issueCtx) answerMergeNow(restart string, at time.Time, gone planned) (planned, bool) {
-	pr, head, ok := parseMergeKey(restart)
+	pr, head, approved, ok := mergeRowKey(restart)
 	i := slices.IndexFunc(c.it.PRs, func(p forge.PR) bool { return ok && p.Number == pr && p.HeadSHA == head })
 	if i < 0 || !validBranch(c.it.PRs[i].HeadRef) {
 		return gone, true
@@ -2295,7 +2327,7 @@ func (c issueCtx) answerMergeNow(restart string, at time.Time, gone planned) (pl
 	if n >= 2 || c.startedSince(restart, at) {
 		return planned{}, false
 	}
-	return c.mergePush(c.it.PRs[i], n+1, at), true
+	return c.mergeRowPush(c.it.PRs[i], approved, n+1, at), true
 }
 
 // answerRow restarts the claimed action of a run row (own work): the same command, judged again.
@@ -2841,6 +2873,18 @@ func (c issueCtx) mergePush(pr forge.PR, attempt int, at time.Time) planned {
 	a.Command, a.Branch, a.PR, a.HeadSHA, a.PRURL = cmdPush, pr.HeadRef, pr.Number, pr.HeadSHA, pr.URL
 	a.Decider = c.deciderOf(decision.PointWorkflowMerge)
 	return c.ordered(a, at)
+}
+
+// mergeRowPush is mergePush, or with approved the merge pusher after a human yes: trigger
+// decision, the decision key of workflow-merge for pr on its head, and Approved, so the pusher
+// merges without asking again.
+func (c issueCtx) mergeRowPush(pr forge.PR, approved bool, attempt int, at time.Time) planned {
+	p := c.mergePush(pr, attempt, at)
+	if approved {
+		p.Trigger, p.Approved = triggerDecision, true
+		p.TriggerKey = decision.Key(decision.PointWorkflowMerge, decision.ObjectPR(pr.Number, pr.HeadSHA))
+	}
+	return p
 }
 
 // pushAnswer is the KindPush for the answer `push` to a pusher 🤖 Vraag: a Vraag without a

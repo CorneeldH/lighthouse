@@ -4442,9 +4442,8 @@ func wantPermissionResumed(t *testing.T, h *harness, id int64, prompt string) {
 // startPusher stops copying Action.Decider and Action.Approved into the PusherSpec.
 func TestStartPusherPassesDecider(t *testing.T) {
 	h, specs := pushHarness(t)
-	a := pushAction()
-	a.Trigger, a.TriggerKey, a.PR, a.HeadSHA = triggerMerge, "merge:12:abc1234", 12, "abc1234"
-	a.Worktree, a.Decider, a.Approved = "", "human", true
+	a := decisionPushAction()
+	a.Decider = "human"
 	if _, err := Apply(context.Background(), h.env, []Action{a}); err != nil {
 		t.Fatalf("Apply: %v", err)
 	}
@@ -4453,5 +4452,72 @@ func TestStartPusherPassesDecider(t *testing.T) {
 	}
 	if s := (*specs)[0]; s.Decider != "human" || !s.Approved || !s.Merge {
 		t.Errorf("spec = %+v, want Decider human, Approved, Merge", s)
+	}
+}
+
+// decisionPushAction is the KindPush of the merge pusher of PR 12 on its head after a human yes:
+// trigger decision, the decision key of workflow-merge, approved.
+func decisionPushAction() Action {
+	a := mergePushAction()
+	a.Trigger, a.TriggerKey, a.Approved = triggerDecision,
+		decision.Key(decision.PointWorkflowMerge, decision.ObjectPR(12, strings.Repeat("c", 40))), true
+	return a
+}
+
+// The merge pusher under a decision key starts like the one under a merge: key: a sessionless push
+// row (trigger handoff, as runs knows no trigger decision, the key tells it) and a merge of the PR
+// on its head, approved. Red when startPusher sets Merge only for trigger merge, or when push
+// claims the row with trigger decision (the runs CHECK refuses it and nothing starts).
+func TestStartPusherDecisionTriggerIsMerge(t *testing.T) {
+	h, specs := pushHarness(t)
+	a := decisionPushAction()
+	res, err := Apply(context.Background(), h.env, []Action{a})
+	if err != nil {
+		t.Fatalf("Apply: %v", err)
+	}
+	rows := h.history(t)
+	if len(rows) != 1 {
+		t.Fatalf("rows = %+v, want one push row", rows)
+	}
+	type rowView struct {
+		trigger, key, command string
+		open                  bool
+	}
+	if got, want := (rowView{rows[0].Trigger, rows[0].TriggerKey, rows[0].Command, rows[0].Open}),
+		(rowView{triggerHandoff, a.TriggerKey, cmdPush, true}); got != want {
+		t.Errorf("row = %+v, want %+v", got, want)
+	}
+	if len(*specs) != 1 || res.Started != 1 {
+		t.Fatalf("specs = %+v, Started = %d; want one pusher start", *specs, res.Started)
+	}
+	type specView struct {
+		merge, approved bool
+		pr              int
+		head            string
+		run             int64
+	}
+	s := (*specs)[0]
+	if got, want := (specView{s.Merge, s.Approved, s.PR, s.HeadSHA, s.RunID}),
+		(specView{true, true, 12, a.HeadSHA, rows[0].ID}); got != want {
+		t.Errorf("spec = %+v, want the approved merge of PR 12 on its head: %+v", got, want)
+	}
+}
+
+// Only the decision key of workflow-merge carries a human yes to the pusher: an approved action
+// under a merge: key still starts an unapproved merge, and an unapproved decision action stays
+// unapproved. Red when startPusher copies Action.Approved without reading the key.
+func TestStartPusherApprovedOnlyForDecisionKey(t *testing.T) {
+	merge := mergePushAction()
+	merge.Approved = true
+	unapproved := decisionPushAction()
+	unapproved.Approved = false
+	for name, a := range map[string]Action{"merge key": merge, "decision unapproved": unapproved} {
+		h, specs := pushHarness(t)
+		if _, err := Apply(context.Background(), h.env, []Action{a}); err != nil {
+			t.Fatalf("%s: Apply: %v", name, err)
+		}
+		if len(*specs) != 1 || !(*specs)[0].Merge || (*specs)[0].Approved {
+			t.Errorf("%s: specs = %+v, want one unapproved merge", name, *specs)
+		}
 	}
 }
