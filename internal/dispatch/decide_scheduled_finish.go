@@ -131,21 +131,12 @@ func (c scheduledCtx) prPhase() (Action, bool) {
 		return c.closed(runs.Done, ""), true
 	}
 	pr, open := c.ownOpen()
+	if open {
+		if a, ok := c.refused(pr); ok {
+			return a, true
+		}
+	}
 	switch {
-	case open && (c.pushed() == "" || pr.HeadSHA != c.pushed()):
-		// Someone pushed to the run's branch after the check, or the run never recorded what it
-		// pushed: what would merge is not what was checked.
-		a := c.closed(runs.Failed, "branch changed after push")
-		a.PR = pr.Number
-		return a, true
-	case open && redChecks(pr):
-		a := c.closed(runs.Failed, fmt.Sprintf("PR #%d red", pr.Number))
-		a.PR = pr.Number
-		return a, true
-	case open && pr.Mergeable == "CONFLICTING":
-		a := c.closed(runs.Failed, fmt.Sprintf("PR #%d has a merge conflict", pr.Number))
-		a.PR = pr.Number
-		return a, true
 	case open && mergeCandidate(pr) && pr.Roborev != forge.RoborevOpen && (c.in.Brake == nil || !c.in.Brake.Paused):
 		a := c.base
 		a.Kind, a.PR, a.HeadSHA, a.PRURL = KindScheduledMerge, pr.Number, pr.HeadSHA, pr.URL
@@ -164,6 +155,29 @@ func (c scheduledCtx) prPhase() (Action, bool) {
 		return a, true
 	}
 	return c.closed(runs.Failed, fmt.Sprintf("no PR merged within pr_timeout %s", ScheduledPRTimeout)), true
+}
+
+// refused closes the run failed on its open own pr when that PR must not merge: someone pushed to
+// the run's branch after the check, or the run never recorded what it pushed (what would merge is
+// not what was checked); the PR is red or has a merge conflict; or it widens [decisions], which a
+// scheduled job never decides and no human is asked about.
+func (c scheduledCtx) refused(pr forge.PR) (Action, bool) {
+	var reason string
+	switch {
+	case c.pushed() == "" || pr.HeadSHA != c.pushed():
+		reason = "branch changed after push"
+	case redChecks(pr):
+		reason = fmt.Sprintf("PR #%d red", pr.Number)
+	case pr.Mergeable == "CONFLICTING":
+		reason = fmt.Sprintf("PR #%d has a merge conflict", pr.Number)
+	case pr.WidensDecisions:
+		reason = fmt.Sprintf("PR #%d widens [decisions]", pr.Number)
+	default:
+		return Action{}, false
+	}
+	a := c.closed(runs.Failed, reason)
+	a.PR = pr.Number
+	return a, true
 }
 
 // closed closes the run with o and the literal reason; apply also deletes its branch.
