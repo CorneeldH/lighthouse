@@ -897,3 +897,24 @@ func TestRecordSessionOnlyTrajectoryHasStandard(t *testing.T) {
 	}
 	wantAssignment(t, db, trajectoryID(t, db, "o/r", 900), "standard")
 }
+
+func TestRecordSessionUnlinkedHarness(t *testing.T) {
+	db := openDB(t)
+	rec := session("codex-1", Line{Branch: "issue-5-thing"})
+	rec.Unlinked = "harness_not_linked"
+	id, isNew, err := RecordSession(context.Background(), db, rec)
+	if err != nil || !isNew {
+		t.Fatalf("RecordSession: %v, new %v", err, isNew)
+	}
+	got := readSession(t, db, id)
+	if got.TrajectoryID.Valid || got.LinkBasis.Valid || got.UnlinkedReason.String != "harness_not_linked" || got.Branch != "" {
+		t.Errorf("session = %+v; want no trajectory, no basis, reason harness_not_linked, empty branch", got)
+	}
+	if n := count(t, db, `SELECT count(*) FROM trajectories`); n != 0 {
+		t.Errorf("trajectories = %d, want 0", n)
+	}
+	// A second offering stays unlinked.
+	if _, isNew, err := RecordSession(context.Background(), db, rec); err != nil || isNew {
+		t.Fatalf("second RecordSession: %v, new %v", err, isNew)
+	}
+}

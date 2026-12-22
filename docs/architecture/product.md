@@ -62,9 +62,9 @@ paths:
 | [.github/workflows/cla.yml](../../.github/workflows/cla.yml) | Runs the CLA gate on every pull request. |
 | [docs/install.md](../install.md) | The install guide for agents and people. |
 
-**Depends on:** [core](core.md), [dispatcher](dispatcher.md), [init](init.md), [meta](meta.md), [packs](packs.md), [server](server.md), [usage](usage.md)
+**Depends on:** [core](core.md), [dispatcher](dispatcher.md), [init](init.md), [meta](meta.md), [packs](packs.md), [server](server.md), [settings](settings.md), [usage](usage.md)
 
-**Used by:** [core](core.md), [dispatcher](dispatcher.md), [init](init.md), [server](server.md)
+**Used by:** [core](core.md), [dispatcher](dispatcher.md), [init](init.md), [server](server.md), [settings](settings.md)
 <!-- lighthouse:end architecture -->
 
 ## What it does
@@ -94,7 +94,7 @@ direction IDs a spec or plan cites, and the CLA gate on contributions.
 - **CLI first (tenet H).** Every API operation of `serve` has a CLI command that calls the same Go
   function and prints the same JSON, read fresh with no running `serve`: `questions`, `returned`
   ([server.md](server.md)), `telemetry components|coverage|timeline|trajectories [id]`, `level` and `steer` (`internal/cli/steer.go`, the report behind the *Steer* tab).
-  Exceptions: `get-health` and `get-latest-comment`; `internal/cli/api_parity_test.go` holds it.
+  `telemetry collect` reads Codex and OpenCode through agentsview ([telemetry-bronnen](../telemetry-bronnen.md)). Exceptions: `get-health` and `get-latest-comment`; `internal/cli/api_parity_test.go` holds it.
 - **Version and self-update.** `internal/version` reports the version stamped at build time;
   `internal/selfupdate` replaces the running binary with the newest release of its channel after
   verifying the checksum, and never downgrades. `self-update --channel release|dev` stores the

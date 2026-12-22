@@ -18,6 +18,7 @@ packages:
   - internal/scheduled/...
   - internal/telemetry
   - internal/telemetry/collect
+  - internal/telemetry/reading
   - internal/telemetry/recovery/...
   - internal/telemetry/transcript
   - internal/triage
@@ -56,6 +57,7 @@ packages:
 | [internal/scheduled/scheduledtest](../../internal/scheduled/scheduledtest) | Package scheduledtest is test support for packages that exercise scheduled runs. |
 | [internal/telemetry](../../internal/telemetry) | Package telemetry holds the data model logic for run and session telemetry. |
 | [internal/telemetry/collect](../../internal/telemetry/collect) | Package collect assigns transcript lines to runs and keeps the per-session sidecar of lighthouse and pack versions that the SessionStart hook writes and the collector reads. |
+| [internal/telemetry/reading](../../internal/telemetry/reading) | Package reading holds the source-neutral shape of one session as collect reads it: entries, messages and the folds over them (usage, set-up, lines, written files, questions). |
 | [internal/telemetry/recovery](../../internal/telemetry/recovery) | Package recovery measures the recovery after merge of the PRs of a repo and records the traits of their trajectories. |
 | [internal/telemetry/recovery/recoverytest](../../internal/telemetry/recovery/recoverytest) | Package recoverytest is test support for packages that exercise the recovery measurement: a narrow fake forge and a rig of a bare origin, a clone and a database. |
 | [internal/telemetry/transcript](../../internal/telemetry/transcript) | Package transcript parses Claude Code session transcripts (JSONL) into de-duplicated per-message token usage. |
@@ -68,7 +70,7 @@ packages:
 
 **Depends on:** [core](core.md), [init](init.md), [meta](meta.md), [packs](packs.md), [product](product.md), [server](server.md), [usage](usage.md)
 
-**Used by:** [core](core.md), [init](init.md), [meta](meta.md), [product](product.md), [server](server.md)
+**Used by:** [core](core.md), [init](init.md), [meta](meta.md), [product](product.md), [server](server.md), [settings](settings.md)
 <!-- lighthouse:end architecture -->
 
 ## What it does

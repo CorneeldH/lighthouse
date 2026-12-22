@@ -260,11 +260,6 @@ func TestCoverageUnmeasuredLinesHaveNoCount(t *testing.T) {
 			t.Errorf("%s = %+v; want a reason and a note", key, l)
 		}
 	}
-	for _, key := range []string{"harness_codex", "harness_opencode"} {
-		if !strings.Contains(lineOf(t, r, key).Note, "Explore/exploit") {
-			t.Errorf("%s note = %q; want not measured until Explore/exploit", key, lineOf(t, r, key).Note)
-		}
-	}
 }
 
 func TestCoveragePrReviewHasSource(t *testing.T) {
@@ -368,4 +363,123 @@ func TestCoverageUnpricedUsageNamesModels(t *testing.T) {
 	if got := lineOf(t, coverage(t, db, ""), "unpriced_usage").Note; got != "models without a price: alpha (1), beta (1), zeta (2)" {
 		t.Errorf("note without filter = %q", got)
 	}
+}
+
+// addAgentsviewSession inserts a session of harness read through agentsview: no trajectory.
+func (f *fixture) addAgentsviewSession(repo, harness string) {
+	f.t.Helper()
+	f.exec(`INSERT INTO sessions (source, source_id, recorded_at, repo, harness, session_key,
+		transcript_path, unlinked_reason, started_at, ended_at)
+		VALUES ('agentsview', ?, ?, ?, ?, ?, '', 'harness_not_linked', ?, ?)`,
+		f.sourceID(), stampOf(t0), repo, harness, f.sourceID(), stampOf(t0), stampOf(at(5)))
+}
+
+func (f *fixture) setStatus(repo, state string) {
+	f.t.Helper()
+	f.exec(`INSERT INTO source_status (repo, source, state, checked_at, detail) VALUES (?, 'agentsview', ?, ?, '')`,
+		repo, state, stampOf(t0))
+}
+
+func wantNotMeasured(t *testing.T, r CoverageReport, key, reason string) {
+	t.Helper()
+	l := lineOf(t, r, key)
+	if l.Count != nil {
+		t.Errorf("%s count = %d; want nil (never 0)", key, *l.Count)
+	}
+	if !strings.Contains(l.Reason, reason) {
+		t.Errorf("%s reason = %q; want it to contain %q", key, l.Reason, reason)
+	}
+}
+
+func TestCoverageCodexFromStatusOK(t *testing.T) {
+	db, f := newFixture(t)
+	f.setStatus("o/a", "ok")
+	f.addAgentsviewSession("o/a", "codex")
+	f.addAgentsviewSession("o/a", "codex")
+	f.addAgentsviewSession("o/a", "opencode")
+	f.addAgentsviewSession("o/b", "codex")
+	wantCount(t, coverage(t, db, "o/a"), "harness_codex", 2)
+}
+
+func TestCoverageCodexNotConfigured(t *testing.T) {
+	db, f := newFixture(t)
+	f.setStatus("o/a", "not_configured")
+	wantNotMeasured(t, coverage(t, db, "o/a"), "harness_codex", "agentsview niet ingesteld")
+}
+
+func TestCoverageCodexNoStatusRow(t *testing.T) {
+	db, f := newFixture(t)
+	f.addAgentsviewSession("o/a", "codex")
+	wantNotMeasured(t, coverage(t, db, "o/a"), "harness_codex", "onbekend")
+	wantNotMeasured(t, coverage(t, db, ""), "harness_codex", "onbekend")
+}
+
+func TestCoverageCodexNoCodexSource(t *testing.T) {
+	db, f := newFixture(t)
+	f.setStatus("o/a", "no_codex_source")
+	r := coverage(t, db, "o/a")
+	wantNotMeasured(t, r, "harness_codex", "agentsview leest geen Codex")
+	// agentsview itself answered: OpenCode is counted.
+	f.addAgentsviewSession("o/a", "opencode")
+	wantCount(t, coverage(t, db, "o/a"), "harness_opencode", 1)
+}
+
+func TestCoverageOpenCodeMirrors(t *testing.T) {
+	db, f := newFixture(t)
+	f.setStatus("o/a", "ok")
+	f.addAgentsviewSession("o/a", "opencode")
+	f.addAgentsviewSession("o/a", "codex")
+	wantCount(t, coverage(t, db, "o/a"), "harness_opencode", 1)
+
+	_, f2 := newFixture(t)
+	f2.setStatus("o/a", "disabled")
+	wantNotMeasured(t, coverage(t, f2.db, "o/a"), "harness_opencode", "agentsview staat uit")
+}
+
+func TestCoverageNoSourceStatusTable(t *testing.T) {
+	db, f := newFixture(t)
+	f.addAgentsviewSession("o/a", "codex")
+	if _, err := db.Exec(`DROP TABLE source_status`); err != nil {
+		t.Fatalf("drop: %v", err)
+	}
+	r := coverage(t, db, "")
+	if r.NotMigrated {
+		t.Fatal("a missing source_status table must not be NotMigrated")
+	}
+	wantNotMeasured(t, r, "harness_codex", "onbekend")
+	wantNotMeasured(t, r, "harness_opencode", "onbekend")
+}
+
+func TestCoverageAllReposStatusRule(t *testing.T) {
+	db, f := newFixture(t)
+	f.setStatus("o/a", "ok")
+	f.setStatus("o/b", "unreachable")
+	f.addAgentsviewSession("o/a", "codex")
+	f.addAgentsviewSession("o/b", "codex")
+	r := coverage(t, db, "")
+	wantNotMeasured(t, r, "harness_codex", "agentsview niet bereikbaar")
+	wantCount(t, coverage(t, db, "o/a"), "harness_codex", 1)
+
+	// A repo with sessions and no row makes the whole unknown.
+	_, f2 := newFixture(t)
+	f2.setStatus("o/a", "ok")
+	f2.addAgentsviewSession("o/a", "codex")
+	f2.addAgentsviewSession("o/c", "codex")
+	wantNotMeasured(t, coverage(t, f2.db, ""), "harness_codex", "onbekend")
+
+	_, f3 := newFixture(t)
+	f3.setStatus("o/a", "ok")
+	f3.setStatus("o/b", "ok")
+	f3.addAgentsviewSession("o/a", "codex")
+	f3.addAgentsviewSession("o/b", "codex")
+	wantCount(t, coverage(t, f3.db, ""), "harness_codex", 2)
+}
+
+func TestCoverageUnlinkedHarnessReasonListed(t *testing.T) {
+	db, f := newFixture(t)
+	f.addAgentsviewSession("o/a", "codex")
+	f.addAgentsviewSession("o/a", "opencode")
+	f.addAgentsviewSession("o/b", "codex")
+	wantCount(t, coverage(t, db, ""), "sessions_unlinked_harness_not_linked", 3)
+	wantCount(t, coverage(t, db, "o/a"), "sessions_unlinked_harness_not_linked", 2)
 }

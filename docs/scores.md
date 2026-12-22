@@ -72,7 +72,7 @@ Regels voor wijzigen, omdat oude records geldig moeten blijven:
 ## De score `decision.shadow` (#812)
 
 Beslist een mens bij een beslispunt van de workflow-route (zie [tick.md](tick.md#beslispunten)), dan schrijft tick
-`decision.shadow`: wat de machine zou hebben gezegd. `0034_decision_scores.sql` registreert de naam als `categorical` met de
+`decision.shadow`: wat de machine zou hebben gezegd. `0035_decision_scores.sql` registreert de naam als `categorical` met de
 labels `yes` en `no`, onderwerpsoort `run` en het beslispunt als verplichte dimensie. Het label is het advies van de rij die
 het punt vroeg (`runs.decision.advice`); zonder advies (een reviewer die niet kon oordelen) komt er geen record. Het onderwerp
 is de rij die het besluit uitvoert, of bij een `no` de rij die vroeg. Alleen besluiten van een mens tellen, nooit die van een

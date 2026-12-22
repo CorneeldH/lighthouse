@@ -909,3 +909,20 @@ en = "decision: do not, the ceiling is reached"
 [note_decision_post_failed]
 nl = "Het Besluit is niet geplaatst; er is niets gedaan en het issue gaat terug naar een mens."
 en = "The Decision was not posted; nothing was done and the issue goes back to a human."
+
+# The settings pull request of `lighthouse serve` (internal/settingspr)
+[settings_pr_reason]
+nl = "instellingen gewijzigd vanuit lighthouse serve"
+en = "settings changed from lighthouse serve"
+
+[settings_pr_key]
+nl = "Sleutel"
+en = "Key"
+
+[settings_pr_old]
+nl = "Oud"
+en = "Old"
+
+[settings_pr_new]
+nl = "Nieuw"
+en = "New"

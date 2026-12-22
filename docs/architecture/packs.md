@@ -70,7 +70,10 @@ is green.
 ## Main flows
 
 - **Test selection.** `[test_gate] command` calls `lighthouse gate go` or `lighthouse gate node`
-  (`internal/gate`), and for Python `pack/python/scripts/gate_python.py`. Each maps the files of
+  (`internal/gate`), and for Python `pack/python/scripts/gate_python.py`. The fragment of `pack/python` sets
+  `[test_gate] command` to `python3 .lighthouse/scripts/gate_python.py -- uv run pytest -q`, and
+  `init --upgrade` rewrites exactly the old default `uv run pytest -q` to it
+  (`rewriteGateDefault` in `internal/initcmd/gatecommand.go`). Each maps the files of
   a commit to the packages, test files or web checks to run, and runs them; a selector that
   cannot decide exits 3, which `unchecked_exit_codes` reports as not tested.
 - **Templates.** `pack/core/templates/` holds the files init seeds once instead of installing them

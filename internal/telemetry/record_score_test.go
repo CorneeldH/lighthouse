@@ -412,7 +412,7 @@ func TestRecordScoreAnnotators(t *testing.T) {
 	}
 }
 
-// Turns red when 0034_decision_scores.sql drops the name, a label, or the run subject.
+// Turns red when 0035_decision_scores.sql drops the name, a label, or the run subject.
 func TestDecisionShadowRegistered(t *testing.T) {
 	ctx := context.Background()
 	db := openDB(t)

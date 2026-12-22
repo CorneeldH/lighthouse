@@ -52,6 +52,9 @@ Generated from the cobra tree by `TestCLIInventory`; do not edit by hand. Each c
 | `complexity show` | no | → #988 | yes | yes | none |
 | `complexity tighten` | no | it writes the baseline file; the file is the result | yes | yes | none |
 | `config` | no | flag | yes | yes | none |
+| `config discard` | no | it writes files or forge state and prints one confirmation line; the exit code is the result | yes | yes | none |
+| `config pr` | no | it writes files or forge state and prints one confirmation line; the exit code is the result | yes | yes | none |
+| `config set` | no | it writes files or forge state and prints one confirmation line; the exit code is the result | yes | yes | none |
 | `design-metrics` | no | group | group | group | group |
 | `design-metrics measure` | no | → #989 | yes | yes | none |
 | `design-metrics report` | no | → #989 | yes | yes | none |

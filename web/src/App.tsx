@@ -4,6 +4,7 @@ import { ControllerSection } from '@/components/ControllerSection'
 import { Header } from '@/components/Header'
 import { QuestionList } from '@/components/QuestionList'
 import { ReturnedList } from '@/components/ReturnedList'
+import { SettingsBar } from '@/components/SettingsBar'
 import { ScheduledFailures } from '@/components/ScheduledFailures'
 import { NightBlock, ParkedBlock, QueueBlock, RunningBlock } from '@/components/RunBlocks'
 import { Summary } from '@/components/Summary'
@@ -20,6 +21,7 @@ export default function App() {
     <main className="mx-auto max-w-[1280px] space-y-6 p-6">
       <Header />
       <UsagePanel />
+      <SettingsBar />
       <Tabs active={tab} onChange={setTab} />
       <TabErrorBoundary key={tab}>
         {tab === 'controller' ? (

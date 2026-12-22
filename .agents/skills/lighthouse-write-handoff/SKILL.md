@@ -132,6 +132,18 @@ for an external event, such as red CI or a merge. Workflow step 4 applies this r
    `/clear`. Print it in your last message of the turn, never before an `AskUserQuestion`:
    the question dialog hides the text written before it, and the user then sees no block.
    With a question (`offer`), ask first and print the block after the answer.
+
+   **Start button.** If the harness offers a tool that suggests a new session with a start
+   button (in the VS Code extension of Claude Code: `suggestSession`), call it once per block.
+   `title` is the goal in a few words; `prompt` is the block itself, at most 1500 characters: if
+   it is longer, shorten `Context:` to a reference. Then do not print the block in full: the card
+   already shows it, and a second copy reads as a second handoff. In its place, in the last
+   message, one reference line per block, in the language of the chat: the start button starts
+   the session, and the user can ask for the block as text, for another harness or device. Asked
+   for it, print the block in the format below. This holds for every block of this skill, also
+   the blocks at `choice` (Controller mode step 2). Without such a tool, print the block in full,
+   as above. No start button in the pause form, in a controller run (if present), or after the
+   handoff went to the controller (Controller mode step 5): the controller starts that session itself.
 7. **Read your own block back** before you hand it over. Is there a slash command on the
    `First step:` line? If not: back to step 4. This is the mistake this skill makes
    most often.
@@ -330,7 +342,8 @@ Watch out: <pitfall>   ← only if there is one
 The `First step:` line starts with a slash command. If there is no `/` in it, the
 block is not done — see the rules below.
 
-Below it, outside the block, one line: `Run /clear first, then paste the block.`
+Below it, outside the block, one line: `Run /clear first, then paste the block.` With a start
+button (Workflow step 6) the reference line takes the place of the block and of this line.
 
 ## Rules
 

@@ -60,6 +60,8 @@ func testDeps(src forge.Forge, board *fakeBoard) Deps {
 		// Set so the OpenAPI snapshot includes the hub endpoints.
 		HubIngest: http.NotFoundHandler(),
 		HubLevel:  func(context.Context, string) (hubsync.HubLevelReport, error) { return hubsync.HubLevelReport{}, nil },
+		// Set so the OpenAPI snapshot includes the settings endpoints.
+		Settings: &fakeSettings{},
 	}
 }
 

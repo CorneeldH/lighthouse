@@ -10,7 +10,7 @@ import (
 	"time"
 
 	"github.com/CorneeldH/lighthouse/internal/config"
-	"github.com/CorneeldH/lighthouse/internal/telemetry/transcript"
+	"github.com/CorneeldH/lighthouse/internal/telemetry/reading"
 )
 
 // Classification: fails when findWrittenPlan reads the file as written (or the working tree)
@@ -32,7 +32,7 @@ func TestFindWrittenPlanPrefersRecordCopy(t *testing.T) {
 		{Kind: "plan", Repo: "o/r", Issue: 7, At: time.Now(), Dir: rec},
 		{Kind: "plan", Repo: "o/r", Issue: 8, At: time.Now(), Dir: t.TempDir()},
 	}}
-	written := []transcript.WrittenFile{{Path: abs}}
+	written := []reading.WrittenFile{{Path: abs}}
 	tr := trajectory{repo: "O/R", issue: 7}
 	f, err := findWrittenPlan(context.Background(), opt, written, tr)
 	if err != nil || f == nil || f.Text != "## Task 1\n## Task 2\n" || f.Rel != plansDir+"/2026-11-24-issue-7-plan.md" {
@@ -62,7 +62,7 @@ func TestFindWrittenPlanIgnoresOldDefaultDir(t *testing.T) {
 		t.Fatal(err)
 	}
 	opt := Options{PlansDir: ".lighthouse/work/plans", RepoDir: repo}
-	f, err := findWrittenPlan(context.Background(), opt, []transcript.WrittenFile{{Path: abs}}, trajectory{repo: "o/r", issue: 7})
+	f, err := findWrittenPlan(context.Background(), opt, []reading.WrittenFile{{Path: abs}}, trajectory{repo: "o/r", issue: 7})
 	if err != nil || f != nil {
 		t.Fatalf("plan %+v, err %v: want no plan from the old default dir", f, err)
 	}
@@ -82,7 +82,7 @@ func TestFindWrittenPlanDefaultDir(t *testing.T) {
 		t.Fatal(err)
 	}
 	opt := Options{PlansDir: dir, RepoDir: repo}
-	f, err := findWrittenPlan(context.Background(), opt, []transcript.WrittenFile{{Path: abs}}, trajectory{repo: "o/r", issue: 7})
+	f, err := findWrittenPlan(context.Background(), opt, []reading.WrittenFile{{Path: abs}}, trajectory{repo: "o/r", issue: 7})
 	if err != nil || f == nil || f.Rel != dir+"/2026-11-24-issue-7-plan.md" {
 		t.Fatalf("plan %+v, err %v: want the plan under the default dir", f, err)
 	}
