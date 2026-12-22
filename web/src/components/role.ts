@@ -17,12 +17,12 @@ export function roleClass(role: Role): string {
   return ROLE_CLASS[role]
 }
 
-// The meaning of a panel of the Controller once it holds something, by its anchor id: its icon
-// tile, its count and its tile in Summary take this role; an empty panel stays neutral. The list
+// The meaning of a block of the Machine strip once it holds something, by its anchor id: its icon
+// tile, and its count take this role; an empty panel stays neutral. The list
 // itself says what is in it (UI-04).
 const PANEL_MEANING: Record<string, Role> = {
-  questions: 'act',
-  returned: 'act',
+  'needs-action': 'act',
+  'needs-session': 'think',
   running: 'think',
   parked: 'wait',
   queue: 'wait',

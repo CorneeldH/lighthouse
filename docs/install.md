@@ -216,6 +216,7 @@ The API is read-only. Its routes:
 | `GET /api/health` | the version of the binary and the commit and status of its embedded UI |
 | `GET /api/usage` | the Claude and Codex usage windows |
 | `GET /api/runs` | the open and parked runs and the deferred starts, from the tick state |
+| `GET /api/inbox` | the stacks *Needs action* and *Needs session* of the Inbox tab, from the overview and the priorities `serve` keeps in memory; CLI: `lighthouse inbox` |
 | `GET /api/questions` | the open questions, from the overview `serve` keeps in memory (see below); CLI: `lighthouse questions` |
 | `GET /api/returned` | the returned issues, from the same overview; CLI: `lighthouse returned` |
 | `GET /api/cleanup` | the workspaces to clean up, from the database |
@@ -279,6 +280,11 @@ build of 16–20 s, no overview cache and no running `serve` (the HTTP requests 
 also for an empty list; 1 when the forge is not configured or a forge call fails; 2 for wrong usage.
 A repo of `[dispatch] repos` that cannot be opened (for example without a token) is skipped with a
 line on stderr, and the command still exits 0 with the remaining repos, as `serve` does.
+
+`GET /api/inbox` joins that overview with the priorities `serve` also keeps in memory: it makes no
+forge call of its own, and it answers 502 when either of the two failed (503 without repositories or token), never half a stack.
+`lighthouse inbox` prints the same two stacks (`--json`: the body of the endpoint); like
+`lighthouse questions` it reads the forge fresh, with the same repositories, flags and exit codes.
 
 A new question or return is on the page within one tick interval (3 minutes) of its comment. The
 worst case is 90 s until the next build starts, 60 s for that build and 15 s until the page polls:

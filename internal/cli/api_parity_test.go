@@ -22,6 +22,7 @@ var parityCommands = map[string]string{
 	"get-usage":                  "usage report",
 	"get-questions":              "questions",
 	"get-returned":               "returned",
+	"get-inbox":                  "inbox",
 	"get-priorities":             "priorities",
 	"post-milestone-ranks":       "priorities set-rank",
 	"get-steer":                  "steer",

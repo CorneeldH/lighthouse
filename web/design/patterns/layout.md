@@ -39,7 +39,7 @@ measures the shared width (UI-19).
 - **Bij mij**, the personal tab of the milestone *Serve als werkblad*, is a supporting pane: the
   work that waits for the reader is the main area, and a pane beside it holds the context that
   helps decide what comes first. It is planned and not in `web/src` yet; build it on this layout.
-- The **Controller** tab is a feed of panels in the shared width `W` (`App.tsx`), ordered by urgency.
+- The **Inbox** tab is two stacks above a closed strip, in the shared width `W` (`App.tsx`); the **Controller** blocks are the strip. Other tabs are feeds of panels in the shared width `W` (`App.tsx`), ordered by urgency.
 
 ## Rules touched
 

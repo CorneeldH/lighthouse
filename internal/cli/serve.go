@@ -276,6 +276,7 @@ func serve(ctx context.Context, addr, dbPath string, repos []overview.RepoSource
 		Forge:      repos,
 		Overview:   read,
 		Priorities: prioRead,
+		Inbox:      serveInbox(repos, read, prioRead),
 		// Both are set together: the rank endpoint needs the forges and the cache patch.
 		PriorityForges:  prioForges,
 		PatchPriorities: prioPatch,

@@ -823,6 +823,94 @@
         ],
         "type": "object"
       },
+      "InboxBody": {
+        "additionalProperties": false,
+        "properties": {
+          "needs_action": {
+            "items": {
+              "$ref": "#/components/schemas/InboxItem"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "needs_session": {
+            "items": {
+              "$ref": "#/components/schemas/InboxItem"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "needs_action",
+          "needs_session"
+        ],
+        "type": "object"
+      },
+      "InboxItem": {
+        "additionalProperties": false,
+        "properties": {
+          "answer_url": {
+            "type": "string"
+          },
+          "blocked": {
+            "type": "boolean"
+          },
+          "blocked_by": {
+            "items": {
+              "$ref": "#/components/schemas/Blocker"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "need": {
+            "type": "string"
+          },
+          "number": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "prio_weight": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "question": {
+            "type": "string"
+          },
+          "repo": {
+            "type": "string"
+          },
+          "returned": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "repo",
+          "number",
+          "title",
+          "url",
+          "question",
+          "need",
+          "answer_url",
+          "returned",
+          "blocked",
+          "blocked_by",
+          "prio_weight"
+        ],
+        "type": "object"
+      },
       "Issue": {
         "additionalProperties": false,
         "properties": {
@@ -1787,6 +1875,9 @@
       "Returned": {
         "additionalProperties": false,
         "properties": {
+          "needs": {
+            "type": "string"
+          },
           "number": {
             "format": "int64",
             "type": "integer"
@@ -1809,7 +1900,8 @@
           "number",
           "title",
           "url",
-          "reason"
+          "reason",
+          "needs"
         ],
         "type": "object"
       },
@@ -2924,6 +3016,34 @@
           }
         },
         "summary": "Get API hub level"
+      }
+    },
+    "/api/inbox": {
+      "get": {
+        "operationId": "get-inbox",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InboxBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Get API inbox"
       }
     },
     "/api/latest-comment": {

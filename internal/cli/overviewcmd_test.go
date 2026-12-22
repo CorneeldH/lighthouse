@@ -107,7 +107,7 @@ func TestQuestionsEmptyJSONIsEmptyArray(t *testing.T) {
 func TestReturnedJSON(t *testing.T) {
 	fake := overviewFake(t, returnedBody)
 	out, errOut, code := runOverview(t, overviewTestEnv(t, "t"), "returned", "--repo", "o/r", "--forge-url", fake.URL, "--json")
-	want := `{"returned":[{"repo":"o/r","number":7,"title":"T","url":"https://h/7","reason":"too big"}]}` + "\n"
+	want := `{"returned":[{"repo":"o/r","number":7,"title":"T","url":"https://h/7","reason":"too big","needs":""}]}` + "\n"
 	if code != 0 || out != want {
 		t.Fatalf("returned --json = %d, %q (stderr %q); want 0, %q", code, out, errOut, want)
 	}

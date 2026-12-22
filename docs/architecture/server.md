@@ -1,9 +1,10 @@
 ---
 area: server
-summary: "lighthouse serve: the HTTP API over SQLite and the forge, and the embedded SPA that shows questions, runs and usage."
+summary: "lighthouse serve: the HTTP API over SQLite and the forge, and the embedded SPA that shows the Inbox, runs and usage."
 packages:
   - internal/forgecache
   - internal/hubsync
+  - internal/inbox
   - internal/overview
   - internal/priorities
   - internal/prioweight
@@ -25,6 +26,7 @@ paths:
 |---|---|
 | [internal/forgecache](../../internal/forgecache) | Package forgecache is the persistent store behind the forge's ETag cache: one SQLite file next to the state database, shared by every lighthouse process. |
 | [internal/hubsync](../../internal/hubsync) | Package hubsync is the wire protocol between a work machine and the hub: what a record looks like on the line, which columns travel, and how paths and log lines are made safe to send. |
+| [internal/inbox](../../internal/inbox) | Package inbox is the landing view of what waits on the human: the issues in the state needs_action and needs_session, one list each. |
 | [internal/overview](../../internal/overview) | Package overview builds the lists of open questions and returned issues from the forge. |
 | [internal/priorities](../../internal/priorities) | Package priorities builds the data of the prioritisation view: per repository the open issues with milestone, open blockers and board Status, and the open milestones with counts. |
 | [internal/prioweight](../../internal/prioweight) | Package prioweight computes the priority weight of an issue (rule of #445): its own milestone factor plus, for every issue waiting on it, directly or transitively, the factor of that issue times 2^(k-1), with k the longest distance in steps. |
@@ -44,12 +46,10 @@ paths:
 
 ## What it does
 
-`lighthouse serve` shows what the chain does: open questions, returned issues, runs, the usage
-windows, the priorities and the telemetry of trajectories. It is an HTTP handler over the shared
-SQLite database and the forge, with the built single-page app embedded in the binary. Speed comes
-from a refresher and an ETag cache, but never at the cost of the truth: a failure wins over older
-data, and an empty list or an error is never an empty pane. The server derives no status of its
-own; it shows what the tick, triage and the board decide. The periodic report of a repository
+`lighthouse serve` shows what the chain does: the Inbox (what waits on the human, plus a Machine strip
+of runs), the usage windows, the priorities and the telemetry of trajectories. It is an HTTP handler over the shared SQLite database and the forge, with the built single-page app embedded in the binary. Speed comes from a refresher and an ETag cache, but never at the cost of the truth: a
+failure wins over older data, and an empty list or an error is never an empty pane. The server derives
+no status of its own; it shows what the tick, triage and the board decide. The periodic report of a repository
 (`lighthouse report`) is built from the same forge reads.
 
 ## Main flows
@@ -74,11 +74,11 @@ own; it shows what the tick, triage and the board decide. The periodic report of
 - **Starting and stopping.** `lighthouse serve` binds loopback (`127.0.0.1:8127` by default), locks
   its database and runs the migrations (numbered, atomic). On SIGINT or SIGTERM it shuts down within
   10 s, closes the database and exits 0, also when the deadline cut connections.
-- **Forge blocks.** `internal/overview` builds the lists of open questions and returned issues
-  (a `🤖 Afgehandeld` from an untrusted author does not settle a Returned there) and
-  `internal/priorities` the prioritisation view, ordered by `internal/prioweight`. `refresher.go` in
-  `internal/server` rebuilds them on an interval and serves the stored result; `internal/forgecache`
-  is the store behind the forge client's ETag cache.
+- **Forge blocks.** `internal/overview` builds the open questions and returned issues (an untrusted
+  `🤖 Afgehandeld` does not settle a Returned), `internal/priorities` the prioritisation view, ordered
+  by `internal/prioweight`; `refresher.go` rebuilds both on an interval, `internal/forgecache` backs
+  the ETag cache. `internal/inbox` joins the two cached results into the stacks *Needs action* and
+  *Needs session* (`GET /api/inbox`, `lighthouse inbox`), split by `issuestate.Of` alone.
 - **The database.** `internal/store` opens the SQLite database that serve, tick and run share; a test package with many fresh databases sets `store.FreshFromTemplate` in its `TestMain` (`internal/cli` does), so it migrates once instead of per database, which costs about 0.3 s under `-race` (#1031); a seeded database has the schema and `user_version` of a migrated one and never overwrites a file (`internal/store/template_test.go`).
 - **Telemetry.** `internal/telemetry/report` loads the dataset of the Telemetry tab and holds its
   classification and labelling rules; `.../e2efixture` seeds a database for `web/e2e`.
@@ -116,7 +116,7 @@ own; it shows what the tick, triage and the board decide. The periodic report of
   (axe and the keyboard round also at 320 px), proven by a fault-injection self-test; and a vitest check
   that the live regions announce ([`liveRegions.test.tsx`](../../web/src/components/liveRegions.test.tsx), UI-27). 1.3.1 beyond what axe sees, 2.5.7 and 3.2.6 stay review-only (UI-30). Playwright runs chromium
   with `--hide-scrollbars`, so a shift from a classic scrollbar is not seen. UI work is shown in
-  screenshots of both themes, `docs/images/ui-*-light.png` and `-dark.png`, made with
+  screenshots of both themes, `docs/images/ui-*-light.png` and `-dark.png` (the landing is `ui-inbox-*`), made with
   `web/e2e/screenshot.mjs --theme` at 1440 (`--width` sets the viewport). They come from the e2e seed,
   which holds a run in every state and, in the Priorities fixtures, issues 21 to 29 and 31 (31 is
   `active` and carries telemetry): no state of a run or an issue is unreachable.
@@ -153,13 +153,12 @@ own; it shows what the tick, triage and the board decide. The periodic report of
 - A path under `/api/` that does not exist is a 404, never `index.html`; any other unknown path is
   `index.html`, and a path with `..` never leaves the embedded folder,
   `internal/server/server_test.go:TestRoutes` and `internal/server/server_test.go:TestSPAEscapes`.
-- The endpoints apply `overview.QuestionsOf` and `overview.ReturnedOf` to the cached `BuildAll`
-  overview of the refresher; the CLI commands `lighthouse questions` and `lighthouse returned` call
-  `overview.ReadQuestions` and `overview.ReadReturned` (`BuildAll` plus the same two functions, no
-  cache, no running `serve`) over the same repos, and print the same body,
-  `internal/cli/overview_parity_test.go:TestOverviewCLIMatchesEndpoint`.
-- The questions and the returned list come from one forge build; a request makes no forge call,
-  `internal/server/forge_test.go:TestEndpointsShareOneBuild`.
+- `/api/questions` and `/api/returned` apply `overview.QuestionsOf` and `overview.ReturnedOf` to the
+  cached overview; `lighthouse questions` and `lighthouse returned` read fresh through the same functions
+  and print the same body, `internal/cli/overview_parity_test.go:TestOverviewCLIMatchesEndpoint`.
+- `/api/inbox` reads only the cached overview and priorities, `lighthouse inbox` reads both fresh through
+  `inbox.Load`; same body, and a failure of either read fails it whole, `internal/cli/inbox_parity_test.go:TestInboxCLIMatchesEndpoint`, `internal/inbox/inbox_test.go:TestLoadErrors`.
+- The questions and the returned list come from one forge build; a request makes no forge call, `internal/server/forge_test.go:TestEndpointsShareOneBuild`.
 - No served repo or no token at all is a 503, a forge that fails is a 502, and neither carries a list,
   `internal/server/forge_test.go:TestEndpointNotConfigured` and
   `internal/server/forge_test.go:TestEndpointForgeDown`.
@@ -182,8 +181,8 @@ own; it shows what the tick, triage and the board decide. The periodic report of
   `internal/forge/credential_test.go:TestGitLabCredentialTokenSharesOneDeadline`.
 - The page shows a window that is not measurable without a percentage, and a measured 0 as `0%`,
   `web/src/components/UsageWindow.test.tsx`.
-- On the page, a failed refresh keeps the old items and adds the error; the page never shows an empty pane for a
-  failure, `web/src/components/lists.test.tsx`.
+- On the page, a failed read is an error, never an empty pane; an Inbox stack hides its older list behind the
+  error, `web/src/components/inbox/Stack.test.tsx`.
 - The rank of a milestone is one `Priority: N` line of its description (`N` from 1, any case,
   trimmed): `Priority: high` or `Priority: 0` is plain pitch text, the first valid line counts, and
   a write replaces only that line or appends `\n\nPriority: N`, every other byte intact. The Go and
