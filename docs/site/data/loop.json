@@ -107,7 +107,7 @@
       "label": "auto-answer",
       "what": "The dispatcher answers a question with a clear recommendation itself, instead of waiting for you.",
       "how": [
-        "When a controller run would ask a question that has a clear recommendation, auto_aanbevolen takes that recommendation instead of waiting.",
+        "When the automatic decider is built (CorneeldH/lighthouse#168), a controller run that would ask a question with a clear recommendation takes that recommendation instead of waiting.",
         "Each answer it takes over is posted on the issue as a 🤖 comment, with the question and the chosen option.",
         "Every category is off by default, and an error or doubt about the category means asking.",
         "The question categories it may answer are chosen from the controller telemetry of paia."
