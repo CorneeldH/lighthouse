@@ -231,6 +231,26 @@ func TestCheckDispatchReposReportsUnknownControllerKey(t *testing.T) {
 	}
 }
 
+func TestCheckDispatchReposReportsBothReposWithSameSlug(t *testing.T) {
+	channelHome(t)
+	a, b := repoDir(t, minimalRepoToml), repoDir(t, minimalRepoToml)
+	host := filepath.Join(t.TempDir(), "host.toml")
+	body := "[dispatch]\nrepos = [" + strconv.Quote(a) + ", " + strconv.Quote(b) + "]\n"
+	if err := os.WriteFile(host, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("LIGHTHOUSE_HOST_TOML", host)
+	out, e, code := runSelfUpdate("self-update", "--check-repos")
+	if code != 0 {
+		t.Fatalf("exit %d, stderr %q", code, e)
+	}
+	for _, dir := range []string{a, b} {
+		if !strings.Contains(out, "self-update: repo "+dir+" does not load: ") {
+			t.Errorf("stdout = %q, want a line for %s", out, dir)
+		}
+	}
+}
+
 func TestCheckDispatchReposIsQuietWithoutHostToml(t *testing.T) {
 	channelHome(t)
 	if out, e, code := runSelfUpdate("self-update", "--check-repos"); code != 0 || out != "" {
