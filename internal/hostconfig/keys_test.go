@@ -33,6 +33,7 @@ func TestKeyListsMatchLoaders(t *testing.T) {
 			"dispatch.profiles":                     "table",
 			"dispatch.nodes":                        "table",
 			"dispatch.workflow_push.token_file":     "str",
+			"dispatch.workflow_push.token_files":    "table",
 			"dispatch.workflow_push.review":         "str",
 			"dispatch.workflow_push.timeout":        "str",
 			"dispatch.workflow_push.reviewers":      "table",

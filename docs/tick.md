@@ -1926,6 +1926,9 @@ token_file = "~/.kenn/workflow-push.token"   # verplicht; mode precies 0600; zie
 review     = "shadow"                         # shadow (standaard) | enforce
 timeout    = "30m"                            # standaard; minimaal 10m; zie Tijdsbudgetten
 
+[dispatch.workflow_push.token_files]          # optioneel; een eigen token per repo-eigenaar
+my-org = "~/.kenn/workflow-push-my-org.token" # zelfde eisen als token_file
+
 [[dispatch.workflow_push.reviewers]]
 topic   = "supply-chain"            # supply-chain | secrets | injection; elk onderwerp één keer
 command = ["codex", "exec", "--sandbox", "read-only", "--output-last-message", "{out}", "-"]
@@ -1945,6 +1948,13 @@ env     = []
 - `token_file` krijgt `~` uitgebreid. Het bestand moet een gewoon bestand zijn (geen symlink) met mode
   precies `0600` (`0400` wordt geweigerd), met één token. De pusher leest het pas na een groene vloer en
   review.
+- `token_files`: per repo-eigenaar een eigen tokenbestand, met dezelfde eisen als `token_file`. Een
+  fine-grained token hoort bij één eigenaar, dus wie repo's van een persoon en van een organisatie laat
+  pushen, geeft elke eigenaar een eigen token. De pusher kiest het bestand bij de eigenaar uit de slug van
+  de repo, zonder onderscheid tussen hoofd- en kleine letters; een eigenaar zonder regel gebruikt
+  `token_file`. Een lege eigenaar, een eigenaar met `/`, een leeg pad of een eigenaar die twee keer staat
+  (los van hoofdletters) is een fout bij het laden van `host.toml`. Geen reviewer mag een van deze bestanden
+  binden.
 - `reviewers`: nul, of twee of drie met elk een eigen `topic`. Eén reviewer is een fout bij het laden van
   `host.toml`. Zonder reviewers gaat een post-merge-wijziging door en vraagt een pre-merge-wijziging
   altijd, behalve als de intent-toets haar goedkeurt. De prompts zitten in de lighthouse-binary

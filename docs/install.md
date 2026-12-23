@@ -1032,6 +1032,11 @@ tools on the tick host. Without `[dispatch.workflow_push]` in `host.toml` the ro
 - **The file.** One token in a regular file, owned by you, with mode exactly `0600`; the pusher refuses
   `0400`, a symlink, a looser mode and a file with more than one token. Put it outside every worktree and outside every path a reviewer binds. A reviewer can never bind the
   token file, `~/.config/lighthouse`, `~/.config/gh` or `~/.kenn/forge`. Name it in `[dispatch.workflow_push] token_file`.
+- **More than one owner.** A fine-grained token belongs to one resource owner. When the controller
+  serves repositories of your own account and of an organisation, create one token per owner, each in a
+  file of its own with the same rules, and name the extra ones per owner in
+  `[dispatch.workflow_push.token_files]`; see [tick.md](tick.md#dispatchworkflow_push). An owner without an
+  entry uses `token_file`.
 - **The tools.** `bwrap` (bubblewrap), `actionlint` and `zizmor` must be on the `PATH` of the tick; the
   pusher inherits it. A missing one is a red step with `COULD NOT CHECK`, never a green one: the Vraag on
   the issue says which tool is missing, and nothing is pushed. The real output formats of `actionlint`

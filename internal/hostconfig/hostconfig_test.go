@@ -771,3 +771,45 @@ func TestLoadDispatchIgnoresBadAgentsView(t *testing.T) {
 		t.Errorf("LoadDispatch failed on a bad [agentsview]: %v", err)
 	}
 }
+
+func TestLoadDispatchWorkflowPushTokenFiles(t *testing.T) {
+	home := t.TempDir()
+	testpath.SetHome(t, home)
+	body := "[dispatch.workflow_push]\ntoken_file = \"/run/t\"\n[dispatch.workflow_push.token_files]\nCeferoNL = \"~/c.token\"\n"
+	d, err := LoadDispatch(writeHost(t, body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	wp := d.WorkflowPush
+	want := filepath.Join(home, "c.token")
+	if got := wp.TokenFiles["ceferonl"]; got != want {
+		t.Errorf("TokenFiles[ceferonl] = %q, want %q", got, want)
+	}
+	for slug, file := range map[string]string{"ceferonl/srdp": want, "CEFERONL/x": want, "o/r": "/run/t", "": "/run/t"} {
+		if got := wp.TokenFileFor(slug); got != file {
+			t.Errorf("TokenFileFor(%q) = %q, want %q", slug, got, file)
+		}
+	}
+	if got := wp.AllTokenFiles(); strings.Join(got, ",") != "/run/t,"+want {
+		t.Errorf("AllTokenFiles = %q, want the default and the owner file", got)
+	}
+}
+
+func TestLoadDispatchWorkflowPushTokenFilesInvalid(t *testing.T) {
+	const head = "[dispatch.workflow_push]\ntoken_file = \"/run/t\"\n[dispatch.workflow_push.token_files]\n"
+	tests := map[string]string{
+		"empty path":      head + "o = \"\"\n",
+		"empty owner":     head + "\"\" = \"/run/o\"\n",
+		"slash in owner":  head + "\"o/r\" = \"/run/o\"\n",
+		"duplicate owner": head + "O = \"/run/a\"\no = \"/run/b\"\n",
+	}
+	for name, body := range tests {
+		t.Run(name, func(t *testing.T) {
+			testpath.SetHome(t, t.TempDir())
+			_, err := LoadDispatch(writeHost(t, body))
+			if err == nil || !strings.Contains(err.Error(), "dispatch.workflow_push.token_files") {
+				t.Errorf("err = %v, want it to name dispatch.workflow_push.token_files", err)
+			}
+		})
+	}
+}

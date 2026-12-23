@@ -277,7 +277,7 @@ func (p *push) checkChange(ctx context.Context, c Checked) (Class, *Red) {
 func (p *push) pushReviewed(ctx context.Context, fixPR bool, c Checked, diff string) error {
 	// Post-merge, permitted or approved: from here an answer push may permit exactly this SHA.
 	p.sha = c.SHA
-	token, err := p.deps.ReadToken(p.req.Config.TokenFile)
+	token, err := p.deps.ReadToken(p.req.Config.TokenFileFor(p.req.Repo))
 	if err != nil {
 		return p.ask(ctx, questionInput{red: Red{StepToken, err.Error()}, diff: diff})
 	}
