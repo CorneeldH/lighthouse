@@ -1816,3 +1816,26 @@ func TestPusherQuestionNeedsAction(t *testing.T) {
 		t.Errorf("header = %+v, want it still sessionless with a sha", h)
 	}
 }
+
+// A repo whose owner has its own entry in token_files pushes with that owner's token file.
+func TestPushReadsTheTokenOfTheRepoOwner(t *testing.T) {
+	r := newRunFix(t, hostconfig.ReviewShadow, nil)
+	owner := filepath.Join(r.dir, "owner.token")
+	if err := os.WriteFile(owner, []byte(workflowTok+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	r.cfg.TokenFiles = map[string]string{"o": owner, "other": r.cfg.TokenFile}
+	var read []string
+	r.deps.ReadToken = func(path string) (string, error) {
+		read = append(read, path)
+		return ReadTokenFile(path)
+	}
+	head := r.commitWorkflow("nightly.yml", scheduleWF)
+	r.run()
+	if got := r.remoteHead(); got != head {
+		t.Fatalf("origin/%s = %q, want the pushed %s", branch, got, head)
+	}
+	if strings.Join(read, ",") != owner {
+		t.Errorf("token files read = %q, want only %s", read, owner)
+	}
+}

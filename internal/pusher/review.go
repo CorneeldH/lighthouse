@@ -114,7 +114,7 @@ func Review(ctx context.Context, cfg hostconfig.WorkflowPush, diff string, scrub
 	_, budget := Budgets(cfg.Timeout)
 	tokens := scrubList(scrub)
 	scrub = scrubList(append(append([]string{}, scrub...), envValues(cfg.Reviewers)...))
-	guard = guardedPaths(cfg.TokenFile, guard)
+	guard = guardedPaths(cfg.AllTokenFiles(), guard)
 	diff = scrubText(diff, scrub)
 	var wg sync.WaitGroup
 	for i, rv := range cfg.Reviewers {
@@ -177,7 +177,7 @@ func ReviewIntent(ctx context.Context, cfg hostconfig.WorkflowPush, in IntentInp
 	_, budget := Budgets(cfg.Timeout)
 	tokens := scrubList(scrub)
 	scrub = scrubList(append(append([]string{}, scrub...), envValues([]hostconfig.Reviewer{rv})...))
-	guard = guardedPaths(cfg.TokenFile, guard)
+	guard = guardedPaths(cfg.AllTokenFiles(), guard)
 	piece := func(text string) string { return capPiece(scrubText(text, scrub), maxIntentPiece) }
 	sections := []section{
 		{Title: "issue title", Text: piece(in.IssueTitle)},

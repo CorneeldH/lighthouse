@@ -477,6 +477,7 @@ func TestReviewRefusesGuardedBinds(t *testing.T) {
 		return p
 	}
 	tokenDir := mk(filepath.Join(t.TempDir(), "secrets"))
+	ownerDir := mk(filepath.Join(t.TempDir(), "owner"))
 	stateDir := mk(filepath.Join(t.TempDir(), "state"))
 	config := mk(filepath.Join(home, ".config", "lighthouse"))
 	link := filepath.Join(t.TempDir(), "x")
@@ -490,6 +491,7 @@ func TestReviewRefusesGuardedBinds(t *testing.T) {
 		"gh":              mk(filepath.Join(home, ".config", "gh")),
 		"kenn forge":      mk(filepath.Join(home, ".kenn", "forge", "worktrees")),
 		"token dir":       tokenDir,
+		"owner token dir": ownerDir,
 		"state from call": mk(filepath.Join(stateDir, "push")),
 		"symlink":         link,
 		"root":            "/",
@@ -503,6 +505,7 @@ func TestReviewRefusesGuardedBinds(t *testing.T) {
 			r.Binds = []string{bind}
 			cfg := solo(time.Minute, r)
 			cfg.TokenFile = filepath.Join(tokenDir, "workflow.token")
+			cfg.TokenFiles = map[string]string{"o": filepath.Join(ownerDir, "workflow.token")}
 			v := Review(context.Background(), cfg, sampleDiff, nil, []string{stateDir})
 			if v.Approve || !strings.HasPrefix(v.Results[0].Why, "COULD NOT CHECK: bind") {
 				t.Errorf("bind %s: want a refused reviewer, got %+v", bind, v)
