@@ -68,12 +68,13 @@ function Card({ card, colors, dimmed }: { card: StatusCard; colors: ViewProps['c
   )
 }
 
-export function StatusView({ graph, repos, selected, colors, milestoneFilter, highlight }: ViewProps): JSX.Element {
+export function StatusView({ graph, repos, selected, colors, milestoneFilter, waitFilter, highlight }: ViewProps): JSX.Element {
   const [expanded, setExpanded] = useState(false)
   const { columns } = statusBoard(
     repos.filter((r) => selected.has(r.slug)),
     graph,
     milestoneFilter ?? null,
+    waitFilter ?? null,
   )
   return (
     <div data-testid="view-status" className="flex w-full items-start gap-3 overflow-x-auto pb-2">

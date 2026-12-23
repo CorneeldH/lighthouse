@@ -4,7 +4,7 @@ import { HUMAN_TURN_CLASS } from '@/components/linkClass'
 import { roleClass } from '@/components/role'
 import type { ViewId } from '@/lib/priorities/prefs'
 import type { DepsOrder } from './layout'
-import { STATUS_ORDER, type IssueStateName } from '@/lib/priorities/derive'
+import { STATUS_ORDER, type IssueStateName, type WaitKind } from '@/lib/priorities/derive'
 import type { Highlight } from '@/lib/priorities/highlight'
 import { STATE_LABEL } from '@/lib/priorities/stateLabel'
 import { Block, Cross } from './Block'
@@ -36,7 +36,17 @@ interface ToolbarProps {
   highlight: Highlight | null
   // A click on a shape of the legend.
   onHighlight: (h: Highlight) => void
+  // The Waits filter of the Status view, which stands there in place of the legend.
+  waitsSelected: ReadonlySet<WaitKind>
+  onToggleWaits: (kind: WaitKind) => void
+  onAllWaits: (on: boolean) => void
 }
+
+const WAITS: Array<{ key: WaitKind; label: string }> = [
+  { key: 'none', label: 'not waiting' },
+  { key: 'issue', label: 'waits on issue' },
+  { key: 'external', label: 'waits on external' },
+]
 
 const UNDERLINED: ReadonlySet<IssueStateName> = new Set(['needs_session', 'needs_action'])
 
@@ -130,6 +140,9 @@ export function Toolbar({
   onDepsOrder,
   highlight,
   onHighlight,
+  waitsSelected,
+  onToggleWaits,
+  onAllWaits,
 }: ToolbarProps): JSX.Element {
   return (
     <div className="space-y-3">
@@ -155,17 +168,29 @@ export function Toolbar({
           onSelectNone={() => onAllRepos(false)}
         />
       </div>
-      {view === 'status' && (
-        <MultiFilter
-          label="Milestone filter"
-          options={milestoneChips.map((c) => ({ key: c.key, label: c.label, swatch: c.color }))}
-          selected={milestoneSelected}
-          onToggle={onToggleMilestone}
-          onSelectAll={() => onAllMilestones(true)}
-          onSelectNone={() => onAllMilestones(false)}
-        />
+      {/* On Status the columns name the state, so the legend gives way to the Waits filter. */}
+      {view === 'status' ? (
+        <>
+          <MultiFilter
+            label="Milestone filter"
+            options={milestoneChips.map((c) => ({ key: c.key, label: c.label, swatch: c.color }))}
+            selected={milestoneSelected}
+            onToggle={onToggleMilestone}
+            onSelectAll={() => onAllMilestones(true)}
+            onSelectNone={() => onAllMilestones(false)}
+          />
+          <MultiFilter
+            label="Waits"
+            options={WAITS}
+            selected={waitsSelected}
+            onToggle={(key) => onToggleWaits(key as WaitKind)}
+            onSelectAll={() => onAllWaits(true)}
+            onSelectNone={() => onAllWaits(false)}
+          />
+        </>
+      ) : (
+        <ShapeLegend highlight={highlight} onHighlight={onHighlight} />
       )}
-      <ShapeLegend highlight={highlight} onHighlight={onHighlight} />
     </div>
   )
 }

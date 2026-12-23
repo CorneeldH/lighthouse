@@ -378,21 +378,23 @@ for (const theme of THEMES) {
     github.set(PLANNED)
     const url = await lighthouse.start({ token: true, cache: 'fresh', telemetry: true })
     await setTheme(page, theme)
+    // The Dependencies view, the first one: Status has no legend, its columns name the state.
     await page.goto(`${url}/${TAB_HASH.priorities}`)
-    await openView(page, 'status')
-    const ctx = { tab: 'priorities' as TabName, theme, coarse, view: 'status' as PrioritiesView }
+    await expect(page.getByTestId('view-deps')).toBeVisible()
+    const ctx = { tab: 'priorities' as TabName, theme, coarse }
     const legend = page.getByRole('list', { name: 'Legend' })
     const width = async () => (await legend.boundingBox())?.width
     const before = await width()
-    const button = legend.getByRole('button', { name: 'needs action' })
+    const button = legend.getByRole('button', { name: 'needs session' })
 
     // [UI-25] by keyboard: Space presses it.
     await button.focus()
     await page.keyboard.press('Space')
     await expect(button).toHaveAttribute('aria-pressed', 'true')
     expect(await width(), 'the pressed item keeps its width').toBe(before)
-    const card = (nr: number) => page.locator(`[data-testid="status-card"][data-number="${nr}"]`)
-    await expect(card(26)).toHaveCSS('opacity', '1')
+    // 21 and 22 are in the graph, 27 (needs session, blocked external) in the block under it.
+    const card = (nr: number) => page.locator(`[data-testid="node-test/repo#${nr}"], [data-testid="blocked-external-test/repo#${nr}"]`)
+    await expect(card(27)).toHaveCSS('opacity', '1')
     await expect(card(21)).toHaveCSS('opacity', '0.25')
 
     expectClean(await clickTargets(page, coarse), ctx, '[UI-13] target size, highlight on')
@@ -400,13 +402,16 @@ for (const theme of THEMES) {
     expectClean(await contrastFindings(page, 'ul[aria-label="Legend"]'), ctx, '[UI-05] text contrast of the legend, highlight on')
     expectClean(await axeFindings(page), ctx, '[UI-23] axe, highlight on')
     // [UI-26] focus from the keyboard brings a dimmed issue back, ring included.
-    const link = card(21).getByRole('link')
+    const link = card(21)
     for (let step = 0; step < 20 && !(await link.evaluate((el) => el === document.activeElement)); step++) await page.keyboard.press('Tab')
     await expect(link).toBeFocused()
     await expect(card(21)).toHaveCSS('opacity', '1')
 
+    // The focused card lights its chain, which takes the first Escape; the second drops the choice.
+    await page.keyboard.press('Escape')
+    await expect(button).toHaveAttribute('aria-pressed', 'true')
     await page.keyboard.press('Escape')
     await expect(button).toHaveAttribute('aria-pressed', 'false')
-    await expect(card(24)).toHaveCSS('opacity', '1')
+    await expect(card(22)).toHaveCSS('opacity', '1')
   })
 }

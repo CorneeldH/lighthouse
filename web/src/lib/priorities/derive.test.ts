@@ -641,10 +641,10 @@ describe('statusBoard', () => {
       ]),
     ]
     const b2 = statusBoard(rs2, buildGraph(rs2, []), null)
-    expect(card(b2, 1)?.waits).toBe('waits: external')
-    expect(card(b2, 2)?.waits).toBe('waits: issue')
-    expect(card(b2, 3)?.waits).toBe('waits: issue')
-    expect(card(b2, 4)).toMatchObject({ state: 'needs_session', blocked: true, waits: 'waits: external' })
+    expect(card(b2, 1)?.waits).toBe('waits on external')
+    expect(card(b2, 2)?.waits).toBe('waits on issue')
+    expect(card(b2, 3)?.waits).toBe('waits on issue')
+    expect(card(b2, 4)).toMatchObject({ state: 'needs_session', blocked: true, waits: 'waits on external' })
     expect(card(b2, 5)).toMatchObject({ state: 'needs_action', blocked: false, waits: null })
     // A blockade wins over needs_action; the lowest open blocker is named.
     expect(card(b2, 6)).toMatchObject({ state: 'ready', blocked: true, waits: 'waits on 2' })
@@ -668,6 +668,34 @@ describe('statusBoard', () => {
     // An open question of any kind is a Doen item; needs_session alone stays shaping.
     expect(nums(b, 'needs_action')).toEqual([6, 7])
     expect(nums(b, 'needs_session')).toEqual([5])
+  })
+
+  it('sorts not waiting first, then waits on issue, then waits on external, before the weight', () => {
+    const rs = [
+      repo(R, [
+        iss(1, [], { labels: ['blocked_external'], prio_weight: 9 }),
+        iss(2, [], { labels: ['blocked_issue'], prio_weight: 5 }),
+        iss(3),
+        iss(4, [[R, 3]]),
+        iss(5, [], { labels: ['needs_session', 'blocked_external'], prio_weight: 9 }),
+        iss(6, [], { labels: ['needs_session'] }),
+      ]),
+    ]
+    const b = statusBoard(rs, buildGraph(rs, []), null)
+    expect(nums(b, 'ready')).toEqual([3, 2, 4, 1])
+    expect(nums(b, 'needs_session')).toEqual([6, 5])
+    const wait = (nr: number) => b.columns.flatMap((c) => c.cards).find((c) => c.number === nr)?.wait
+    expect([1, 2, 3, 4].map(wait)).toEqual(['external', 'issue', 'none', 'issue'])
+  })
+
+  it('filters on what a card waits on and counts only the cards shown', () => {
+    const { rs, g } = setup()
+    const b = statusBoard(rs, g, null, new Set(['issue']))
+    expect(nums(b, 'ready')).toEqual([7])
+    expect(nums(b, 'done')).toEqual([])
+    expect(b.open).toBe(1)
+    const all = statusBoard(rs, g, null, new Set(['none', 'issue', 'external']))
+    expect(all.columns).toEqual(statusBoard(rs, g, null).columns)
   })
 
   it('needs_action column: open question sorts before label-only', () => {
@@ -711,7 +739,7 @@ describe('statusBoard', () => {
     const f2 = statusBoard(rs, g, new Set([milestoneKey(R, 3), milestoneKey(R, 99)]))
     expect(f2.columns).toEqual(f.columns)
     const d = f.columns[4].cards[0]
-    expect(d).toMatchObject({ state: 'done', runner: null, blocked: false, waits: null, milestone: { number: 3 } })
+    expect(d).toMatchObject({ state: 'done', runner: null, blocked: false, waits: null, wait: 'none', milestone: { number: 3 } })
   })
 
   it('lists done newest first across milestones without counting them in open', () => {

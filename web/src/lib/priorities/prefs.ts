@@ -1,4 +1,5 @@
 import type { DepsOrder } from '@/components/priorities/layout'
+import { WAIT_ORDER, type WaitKind } from './derive'
 
 export type ViewId = 'deps' | 'milestones' | 'backlog' | 'status'
 
@@ -10,6 +11,8 @@ export interface Prefs {
   depsOrder: DepsOrder
   // Milestone filter of the Status tab; null = every milestone on.
   milestones: string[] | null
+  // Waits filter of the Status tab; null = every kind on.
+  waits: WaitKind[] | null
 }
 
 const KEY = 'lighthouse.priorities'
@@ -17,11 +20,11 @@ const DEPS_ORDERS: readonly DepsOrder[] = ['prio', 'weight', 'crossings']
 const VIEWS: readonly ViewId[] = ['deps', 'milestones', 'backlog', 'status']
 
 export function loadPrefs(): Prefs {
-  const out: Prefs = { view: 'deps', repos: null, msOrder: 'computed', depsOrder: 'prio', milestones: null }
+  const out: Prefs = { view: 'deps', repos: null, msOrder: 'computed', depsOrder: 'prio', milestones: null, waits: null }
   try {
     const raw = localStorage.getItem(KEY)
     if (raw === null) return out
-    const p = JSON.parse(raw) as { view?: unknown; repos?: unknown; msOrder?: unknown; depsOrder?: unknown; milestones?: unknown }
+    const p = JSON.parse(raw) as { view?: unknown; repos?: unknown; msOrder?: unknown; depsOrder?: unknown; milestones?: unknown; waits?: unknown }
     // Legacy value from before the tab was renamed.
     const view = p.view === 'unassigned' ? 'backlog' : p.view
     if (VIEWS.includes(view as ViewId)) out.view = view as ViewId
@@ -29,6 +32,7 @@ export function loadPrefs(): Prefs {
     if (DEPS_ORDERS.includes(p.depsOrder as DepsOrder)) out.depsOrder = p.depsOrder as DepsOrder
     if (Array.isArray(p.repos) && p.repos.every((r) => typeof r === 'string')) out.repos = p.repos as string[]
     if (Array.isArray(p.milestones) && p.milestones.every((m) => typeof m === 'string')) out.milestones = p.milestones as string[]
+    if (Array.isArray(p.waits) && p.waits.every((w) => WAIT_ORDER.includes(w as WaitKind))) out.waits = p.waits as WaitKind[]
   } catch {
     // localStorage blocked or corrupt: the defaults stand.
   }

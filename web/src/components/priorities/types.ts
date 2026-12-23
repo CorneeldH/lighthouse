@@ -1,6 +1,6 @@
 import type { Repo } from '@/api/lighthouse'
 import type { DepsOrder } from './layout'
-import type { Graph, MilestoneRow } from '@/lib/priorities/derive'
+import type { Graph, MilestoneRow, WaitKind } from '@/lib/priorities/derive'
 import type { Highlight } from '@/lib/priorities/highlight'
 
 // Shared by DepsView, MilestonesView, BacklogView and StatusView.
@@ -19,6 +19,8 @@ export interface ViewProps {
   pendingRepos?: Set<string>
   // StatusView only: keys of milestoneKey() and 'backlog'; null or absent = everything on.
   milestoneFilter?: ReadonlySet<string> | null
+  // StatusView only: the kinds of wait to show; null or absent = every kind.
+  waitFilter?: ReadonlySet<WaitKind> | null
   // The legend choice: every issue that does not match is dimmed; null or absent = none.
   highlight?: Highlight | null
 }

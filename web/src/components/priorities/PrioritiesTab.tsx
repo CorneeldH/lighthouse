@@ -12,8 +12,10 @@ import {
   priorityOrder,
   sortMilestoneRows,
   statusBoard,
+  WAIT_ORDER,
   withoutMilestone,
   type MilestoneRow,
+  type WaitKind,
 } from '@/lib/priorities/derive'
 import type { Highlight } from '@/lib/priorities/highlight'
 import { planMove } from '@/lib/priorities/moves'
@@ -63,6 +65,8 @@ export function PrioritiesTab(): JSX.Element {
     const valid = prefs.milestones === null ? [] : msKeys.filter((k) => prefs.milestones?.includes(k))
     return new Set(valid.length === 0 && prefs.milestones?.length !== 0 ? msKeys : valid)
   }, [prefs.milestones, msKeys])
+  // null = every kind on.
+  const waitsSelected = useMemo(() => new Set<WaitKind>(prefs.waits ?? WAIT_ORDER), [prefs.waits])
   const graph = useMemo(() => buildGraph(repos, data?.runs ?? []), [repos, data])
   const derived = useMemo(() => {
     const inView = repos.filter((r) => selected.has(r.slug))
@@ -76,7 +80,7 @@ export function PrioritiesTab(): JSX.Element {
         deps: nodes.length,
         milestones: rows.length,
         backlog: unassigned.length,
-        status: statusBoard(inView, graph, milestoneSelected).open,
+        status: statusBoard(inView, graph, milestoneSelected, waitsSelected).open,
       } satisfies Record<ViewId, number>,
       // Milestones that get a colour, per view: nodes shown in the graph, the rows shown, the
       // closed milestones named on the rows without an open milestone.
@@ -89,7 +93,7 @@ export function PrioritiesTab(): JSX.Element {
         status: inView.flatMap((r) => (r.milestones ?? []).map((m) => ({ repo: r.slug, number: m.number, title: m.title, url: m.url }))),
       } satisfies Record<ViewId, Array<{ repo: string; number: number; title: string; url: string }>>,
     }
-  }, [repos, graph, selected, milestoneSelected])
+  }, [repos, graph, selected, milestoneSelected, waitsSelected])
   const prefix = selected.size > 1
   const shown = derived.inViewMilestones[prefs.view]
   const colors = useMemo(() => assignColors(shown), [shown])
@@ -136,6 +140,18 @@ export function PrioritiesTab(): JSX.Element {
     storeMilestones(set)
   }
 
+  // All on is stored as null, as on first load.
+  const storeWaits = (set: ReadonlySet<WaitKind>) => {
+    const next = WAIT_ORDER.filter((k) => set.has(k))
+    update({ ...prefs, waits: next.length === WAIT_ORDER.length ? null : next })
+  }
+  const toggleWaits = (kind: WaitKind) => {
+    const set = new Set(waitsSelected)
+    if (set.has(kind)) set.delete(kind)
+    else set.add(kind)
+    storeWaits(set)
+  }
+
   // planMove needs every milestone of the repo in its current priority order, so the rows are
   // built from the unfiltered repo, independent of what the view shows.
   const onMove = (row: MilestoneRow, dir: 'up' | 'down') => {
@@ -145,7 +161,9 @@ export function PrioritiesTab(): JSX.Element {
   }
   const pendingRepos = new Set(slugs.filter(ranks.isPending))
 
-  const props = { graph, repos, selected, colors, order: prefs.msOrder, depsOrder: prefs.depsOrder, onMove, pendingRepos, milestoneFilter: milestoneSelected, highlight }
+  const props = { graph, repos, selected, colors, order: prefs.msOrder, depsOrder: prefs.depsOrder, onMove, pendingRepos, milestoneFilter: milestoneSelected, waitFilter: waitsSelected,
+    // Status shows no legend, so nothing is dimmed there; the choice waits for the other views.
+    highlight: prefs.view === 'status' ? null : highlight }
   const empty = data !== undefined && repos.length === 0
   const View = prefs.view === 'deps' ? DepsView : prefs.view === 'milestones' ? MilestonesView : prefs.view === 'backlog' ? BacklogView : StatusView
   return (
@@ -172,6 +190,9 @@ export function PrioritiesTab(): JSX.Element {
               onDepsOrder={(depsOrder) => update({ ...prefs, depsOrder })}
               highlight={highlight}
               onHighlight={(h) => setHighlight(h === highlight ? null : h)}
+              waitsSelected={waitsSelected}
+              onToggleWaits={toggleWaits}
+              onAllWaits={(on) => storeWaits(new Set(on ? WAIT_ORDER : []))}
             />
             {ranks.error !== null && (
               <p role="alert" className="text-sm font-medium text-destructive">

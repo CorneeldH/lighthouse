@@ -209,7 +209,6 @@ describe('PrioritiesTab', () => {
         fireEvent.click(screen.getByRole('button', { name }))
         expect(screen.queryByRole('list', { name: 'Milestones' })).toBeNull()
         expect(screen.queryByText('Without milestone', { selector: 'li *' })).toBeNull()
-        expect(legend()).toBeTruthy()
       }
     })
 
@@ -345,9 +344,10 @@ describe('PrioritiesTab', () => {
       show(/^Backlog/)
       expect(litRows('backlog-row')).toEqual([])
       expect(screen.getAllByTestId('backlog-row')).toHaveLength(2)
+      // Status has no legend: its columns name the state, and nothing is dimmed there.
       show(/^Status/)
-      expect(litRows('status-card')).toEqual(['1', '2'])
-      expect(screen.getAllByTestId('status-card')).toHaveLength(6)
+      expect(litRows('status-card')).toEqual(['1', '2', '3', '4', '5', '6'])
+      show(/^Dependencies/)
       expect(pressed()).toEqual(['to do'])
     })
 
@@ -357,8 +357,19 @@ describe('PrioritiesTab', () => {
       expect(litCards()).toEqual(['2', '4'])
       show(/^Backlog/)
       expect(litRows('backlog-row')).toEqual(['4'])
+    })
+
+    it('filters the Status board on what a card waits on, and keeps the choice', async () => {
+      await open()
       show(/^Status/)
-      expect(litRows('status-card')).toEqual(['2', '4'])
+      const chip = (name: string) => within(screen.getByRole('group', { name: 'Waits' })).getByRole('button', { name })
+      const cards = () => screen.getAllByTestId('status-card').map((c) => c.getAttribute('data-number')).sort()
+      fireEvent.click(chip('not waiting'))
+      expect(cards()).toEqual(['2', '4'])
+      fireEvent.click(chip('waits on issue'))
+      expect(cards()).toEqual(['4'])
+      expect(screen.getByRole('button', { name: /^Status/ }).querySelector('span')?.textContent).toBe('1')
+      expect(JSON.parse(localStorage.getItem('lighthouse.priorities') ?? '{}').waits).toEqual(['external'])
     })
 
     it('replaces the choice with another shape, and drops it on a second click', async () => {
@@ -406,12 +417,13 @@ describe('PrioritiesTab', () => {
       stub(() => json({ repos: [{ ...EVERY.repos[0], milestones }], runs: [] }))
       renderTab()
       await screen.findByTestId('view-deps')
-      show(/^Status/)
       fireEvent.click(button('to do'))
+      show(/^Status/)
       fireEvent.click(screen.getByRole('button', { name: /^Milestone filter/ }))
       const menu = await screen.findByRole('menu')
       fireEvent.keyDown(menu, { key: 'Escape' })
       await waitFor(() => expect(screen.queryByRole('menu')).toBeNull())
+      show(/^Dependencies/)
       expect(pressed()).toEqual(['to do'])
     })
   })
