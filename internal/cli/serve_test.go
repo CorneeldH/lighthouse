@@ -1408,3 +1408,20 @@ func TestNodeRoutesPermissionModes(t *testing.T) {
 		}
 	}
 }
+
+// forgeRepos has no token fallback: a repo without a token is skipped with the plain message,
+// which does not point at gh auth login.
+func TestForgeReposWithoutFallbackSkipsRepo(t *testing.T) {
+	without := repoDir(t, completeRepo)
+	var errOut bytes.Buffer
+	got, _, err := forgeRepos(hostToml(t, without), "", "http://forge", func(string) string { return "" }, &errOut)
+	if err != nil {
+		t.Fatalf("forgeRepos: %v", err)
+	}
+	if len(got) != 0 {
+		t.Errorf("sources = %q, want none", slugs(got))
+	}
+	if want := "lighthouse: skip " + without + ": no GitHub token: set GH_TOKEN or GITHUB_TOKEN\n"; errOut.String() != want {
+		t.Errorf("errOut = %q, want %q", errOut.String(), want)
+	}
+}
