@@ -1,5 +1,6 @@
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { Highlight } from '@/lib/priorities/highlight'
 import type { Issue, Milestone, Repo, Run } from '@/api/lighthouse'
 import { buildGraph, type MilestoneRow } from '@/lib/priorities/derive'
 import { assignColors } from '@/lib/priorities/palette'
@@ -64,14 +65,14 @@ const ms = (number: number, done: number, open: number, description = ''): Miles
 })
 const repo = (slug: string, issues: Issue[], milestones: Milestone[]): Repo => ({ slug, issues, milestones })
 
-function view(repos: Repo[], selected: string[] = [A], runs: Run[] = []) {
+function view(repos: Repo[], selected: string[] = [A], runs: Run[] = [], highlight: Highlight | null = null) {
   const graph = buildGraph(repos, runs)
   const colors = assignColors(
     repos
       .filter((r) => selected.includes(r.slug))
       .flatMap((r) => (r.milestones ?? []).map((m) => ({ repo: r.slug, number: m.number }))),
   )
-  return render(<MilestonesView graph={graph} repos={repos} selected={new Set(selected)} colors={colors} />)
+  return render(<MilestonesView graph={graph} repos={repos} selected={new Set(selected)} colors={colors} highlight={highlight} />)
 }
 const row = (key: string) => screen.getByTestId(`ms-${key}`)
 const blocks = (key: string) => within(row(key)).getAllByTestId('block')
@@ -193,6 +194,33 @@ describe('MilestonesView', () => {
     expect(out.hasAttribute('data-needs-human')).toBe(false)
     // Not drawn twice: the bar holds only the milestone's own issue.
     expect(blocks(`${A}#m1`).map((b) => b.title)).toEqual(['1 title-1'])
+  })
+
+  // Outside blockers 11 to 14: 11 needs action, the rest to do; 13 and 14 fold into +2.
+  const outsideOf = (highlight: Highlight | null, extra13: Partial<Issue> = {}) => {
+    const by: Array<[string, number]> = [['a/y', 11], ['a/y', 12], ['a/y', 13], ['a/y', 14]]
+    const other = [iss(11, null, [], { labels: ['needs_action'] }), iss(12, null), iss(13, null, [], extra13), iss(14, null)]
+    view([repo(A, [iss(1, 1, by), iss(2, 1)], [ms(1, 0, 2)]), repo('a/y', other, [])], [A], [], highlight)
+    const col = within(within(row(`${A}#m1`)).getByTestId('outside-col'))
+    return {
+      blocks: col.getAllByTestId('outside').map((b) => b.getAttribute('data-dimmed')),
+      more: col.getByTestId('outside-more').getAttribute('data-dimmed'),
+    }
+  }
+
+  it('dims an outside blocker on its own state, and +N only when none of its issues match', () => {
+    expect(outsideOf(null)).toEqual({ blocks: ['false', 'false'], more: 'false' })
+    cleanup()
+    expect(outsideOf('needs_action')).toEqual({ blocks: ['false', 'true'], more: 'true' })
+    cleanup()
+    expect(outsideOf('needs_action', { labels: ['needs_action'] })).toEqual({ blocks: ['false', 'true'], more: 'false' })
+  })
+
+  it('dims the numbers after "to do:" along with their blocks', () => {
+    barWidth = 20
+    view([repo(A, [iss(1, 1), iss(2, 1, [], { status: 'In progress' })], [ms(1, 0, 2)])], [A], [], 'active')
+    const numbers = Array.from(within(row(`${A}#m1`)).getByTestId('todo-list').querySelectorAll('b'))
+    expect(numbers.map((b) => [b.textContent, b.getAttribute('data-dimmed')])).toEqual([['2', 'false'], ['1', 'true']])
   })
 
   it('caps outside blockers and folds the rest into +N in the same column', () => {

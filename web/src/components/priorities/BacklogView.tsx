@@ -7,7 +7,9 @@ import { roleClass } from '@/components/role'
 import { MilestoneTitle } from './MilestoneTitle'
 import { withoutMilestone, type UnassignedRow } from '@/lib/priorities/derive'
 import { NO_MILESTONE_COLOR } from '@/lib/priorities/palette'
+import { matchesHighlight } from '@/lib/priorities/highlight'
 import { Block } from './Block'
+import { DIMMED_CLASS } from './dimmed'
 import type { ViewProps } from './types'
 
 function relationText(row: UnassignedRow): string | null {
@@ -15,7 +17,7 @@ function relationText(row: UnassignedRow): string | null {
   return row.relation === 'blocks' ? `blocks ${row.relatedNumber}` : `waits on ${row.relatedNumber}`
 }
 
-function Row({ row, colors }: { row: UnassignedRow; colors: ViewProps['colors'] }): JSX.Element {
+function Row({ row, colors, dimmed }: { row: UnassignedRow; colors: ViewProps['colors']; dimmed: boolean }): JSX.Element {
   const { node } = row
   const relation = relationText(row)
   const underlined = node.state === 'needs_session' || node.state === 'needs_action'
@@ -25,7 +27,8 @@ function Row({ row, colors }: { row: UnassignedRow; colors: ViewProps['colors'] 
     <li
       data-testid="backlog-row"
       data-number={node.number}
-      className="flex items-center gap-3 rounded-lg bg-surface-raised px-4 py-2.5"
+      data-dimmed={dimmed}
+      className={cn('flex items-center gap-3 rounded-lg bg-surface-raised px-4 py-2.5', dimmed && DIMMED_CLASS)}
     >
       <Block
         testId="backlog-status"
@@ -59,7 +62,7 @@ function Row({ row, colors }: { row: UnassignedRow; colors: ViewProps['colors'] 
   )
 }
 
-export function BacklogView({ graph, repos, selected, colors }: ViewProps): JSX.Element {
+export function BacklogView({ graph, repos, selected, colors, highlight }: ViewProps): JSX.Element {
   const rows = withoutMilestone(repos, graph).filter((r) => selected.has(r.node.repo))
   return (
     <div data-testid="view-backlog" className="w-full">
@@ -68,7 +71,7 @@ export function BacklogView({ graph, repos, selected, colors }: ViewProps): JSX.
       ) : (
         <ul className="flex flex-col gap-2">
           {rows.map((row) => (
-            <Row key={row.node.key} row={row} colors={colors} />
+            <Row key={row.node.key} row={row} colors={colors} dimmed={!matchesHighlight(highlight, row.node)} />
           ))}
         </ul>
       )}

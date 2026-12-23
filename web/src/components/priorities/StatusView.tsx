@@ -6,7 +6,9 @@ import { roleClass } from '@/components/role'
 import { NO_MILESTONE_COLOR } from '@/lib/priorities/palette'
 import { issueHref } from '@/lib/issueHref'
 import { STATE_LABEL } from '@/lib/priorities/stateLabel'
+import { matchesHighlight } from '@/lib/priorities/highlight'
 import { Block } from './Block'
+import { DIMMED_CLASS } from './dimmed'
 import type { ViewProps } from './types'
 
 const HEADINGS = STATE_LABEL
@@ -15,7 +17,7 @@ const HEADINGS = STATE_LABEL
 const UNDERLINED: ReadonlySet<IssueStateName> = new Set(['needs_session', 'needs_action'])
 const DONE_LIMIT = 5
 
-function Card({ card, colors }: { card: StatusCard; colors: ViewProps['colors'] }): JSX.Element {
+function Card({ card, colors, dimmed }: { card: StatusCard; colors: ViewProps['colors']; dimmed: boolean }): JSX.Element {
   const underlined = UNDERLINED.has(card.state)
   const color = card.milestone
     ? (colors.get(milestoneKey(card.repo, card.milestone.number)) ?? NO_MILESTONE_COLOR)
@@ -24,7 +26,8 @@ function Card({ card, colors }: { card: StatusCard; colors: ViewProps['colors'] 
     <li
       data-testid="status-card"
       data-number={card.number}
-      className="flex items-stretch overflow-hidden rounded-lg bg-surface-raised"
+      data-dimmed={dimmed}
+      className={cn('flex items-stretch overflow-hidden rounded-lg bg-surface-raised', dimmed && DIMMED_CLASS)}
     >
       <span data-testid="status-stripe" className="w-1.5 flex-none" style={{ background: color }} />
       <div className="flex min-w-0 flex-1 flex-col gap-1 px-3 py-2">
@@ -65,7 +68,7 @@ function Card({ card, colors }: { card: StatusCard; colors: ViewProps['colors'] 
   )
 }
 
-export function StatusView({ graph, repos, selected, colors, milestoneFilter }: ViewProps): JSX.Element {
+export function StatusView({ graph, repos, selected, colors, milestoneFilter, highlight }: ViewProps): JSX.Element {
   const [expanded, setExpanded] = useState(false)
   const { columns } = statusBoard(
     repos.filter((r) => selected.has(r.slug)),
@@ -108,7 +111,7 @@ export function StatusView({ graph, repos, selected, colors, milestoneFilter }: 
             ) : (
               <ul className="flex flex-col gap-2">
                 {shown.map((card) => (
-                  <Card key={card.key} card={card} colors={colors} />
+                  <Card key={card.key} card={card} colors={colors} dimmed={!matchesHighlight(highlight, card)} />
                 ))}
               </ul>
             )}

@@ -295,6 +295,127 @@ describe('PrioritiesTab', () => {
     })
   })
 
+  // Click a shape of the legend: its issues stay lit, every other issue is dimmed in place.
+  describe('legend highlight', () => {
+    const I = (number: number, extra: Record<string, unknown> = {}) => ({
+      number, title: `t${number}`, url: `u${number}`, status: 'To do', labels: [] as string[], open_question: false, blocked_by: null, ...extra,
+    })
+    const ms = (number: number, title: string) => ({ number, title, description: '', done: 0, open: 1, url: `https://forge/m${number}`, closed: [] })
+    // 1 to do, 2 to do and blocked, 3 needs action, 4 needs session and blocked, 5 active, 6 done.
+    const EVERY = {
+      repos: [
+        {
+          slug: 'a/x',
+          issues: [
+            I(1, { milestone: M }),
+            I(2, { milestone: M, blocked_by: [{ repo: 'a/x', issue: 1 }, { repo: 'a/x', issue: 5 }] }),
+            I(3, { labels: ['needs_action'] }),
+            I(4, { labels: ['needs_session', 'blocked_external'] }),
+            I(5, { milestone: M, status: 'In progress' }),
+          ],
+          milestones: [{ ...ms(1, 'Alpha'), closed: [{ number: 6, title: 't6', url: 'u6' }], done: 1 }],
+        },
+      ],
+      runs: [],
+    }
+    const button = (name: string) => within(screen.getByRole('list', { name: 'Legend' })).getByRole('button', { name })
+    const pressed = () =>
+      within(screen.getByRole('list', { name: 'Legend' })).getAllByRole('button').filter((b) => b.getAttribute('aria-pressed') === 'true').map((b) => b.textContent)
+    const show = (name: RegExp) => fireEvent.click(screen.getByRole('button', { name }))
+    const dimmed = (el: Element | null) => el?.getAttribute('data-dimmed')
+    // The numbers of the lit issues of a view, from the elements that carry an issue each.
+    const lit = (selector: string, nr: (el: Element) => string | null) =>
+      Array.from(document.querySelectorAll(selector)).filter((el) => dimmed(el) === 'false').map(nr).sort()
+    const litCards = () => lit('[data-testid^="node-"], [data-testid^="blocked-external-"]', (el) => (el.getAttribute('data-testid') ?? '').split('#')[1])
+    const litRows = (testId: string) => lit(`[data-testid="${testId}"]`, (el) => el.getAttribute('data-number'))
+    const litBlocks = () => lit('[data-testid="bar"] [data-testid="block"]', (el) => (el.getAttribute('title') ?? '').split(' ')[0])
+
+    async function open() {
+      stub(() => json(EVERY))
+      renderTab()
+      await screen.findByTestId('view-deps')
+    }
+
+    it('lights the issues of a state in every view, and keeps the choice between views', async () => {
+      await open()
+      fireEvent.click(button('to do'))
+      expect(litCards()).toEqual(['1', '2'])
+      show(/^Milestones/)
+      expect(litBlocks()).toEqual(['1', '2'])
+      show(/^Backlog/)
+      expect(litRows('backlog-row')).toEqual([])
+      expect(screen.getAllByTestId('backlog-row')).toHaveLength(2)
+      show(/^Status/)
+      expect(litRows('status-card')).toEqual(['1', '2'])
+      expect(screen.getAllByTestId('status-card')).toHaveLength(6)
+      expect(pressed()).toEqual(['to do'])
+    })
+
+    it('lights every blocked issue whatever its state', async () => {
+      await open()
+      fireEvent.click(button('blocked'))
+      expect(litCards()).toEqual(['2', '4'])
+      show(/^Backlog/)
+      expect(litRows('backlog-row')).toEqual(['4'])
+      show(/^Status/)
+      expect(litRows('status-card')).toEqual(['2', '4'])
+    })
+
+    it('replaces the choice with another shape, and drops it on a second click', async () => {
+      await open()
+      expect(pressed()).toEqual([])
+      fireEvent.click(button('to do'))
+      fireEvent.click(button('active'))
+      expect(pressed()).toEqual(['active'])
+      expect(litCards()).toEqual(['5'])
+      fireEvent.click(button('active'))
+      expect(pressed()).toEqual([])
+      expect(litCards()).toEqual(['1', '2', '4', '5'])
+    })
+
+    it('drops the choice on Escape', async () => {
+      await open()
+      fireEvent.click(button('to do'))
+      fireEvent.keyDown(button('to do'), { key: 'Escape' })
+      expect(pressed()).toEqual([])
+    })
+
+    it('dims a line unless both its issues are lit, without thickening it', async () => {
+      await open()
+      const line = (from: number) => document.querySelector(`path[data-from="a/x#${from}"][data-to="a/x#2"]`)
+      fireEvent.click(button('to do'))
+      expect(dimmed(line(1))).toBe('false')
+      expect(line(1)?.getAttribute('stroke-width')).toBe('1.6')
+      expect(dimmed(line(5))).toBe('true')
+    })
+
+    it('lets a pointed-at chain go first; Escape ends the chain, the next one the choice', async () => {
+      await open()
+      fireEvent.click(button('active'))
+      fireEvent.mouseEnter(screen.getByTestId('node-a/x#1'))
+      expect(litCards()).toEqual(['1', '2'])
+      fireEvent.keyDown(document.body, { key: 'Escape' })
+      expect(pressed()).toEqual(['active'])
+      expect(litCards()).toEqual(['5'])
+      fireEvent.keyDown(document.body, { key: 'Escape' })
+      expect(pressed()).toEqual([])
+    })
+
+    it('keeps the choice when Escape closes an open filter menu', async () => {
+      const milestones = [1, 2, 3, 4, 5, 6].map((n) => ms(n, `M${n}`))
+      stub(() => json({ repos: [{ ...EVERY.repos[0], milestones }], runs: [] }))
+      renderTab()
+      await screen.findByTestId('view-deps')
+      show(/^Status/)
+      fireEvent.click(button('to do'))
+      fireEvent.click(screen.getByRole('button', { name: /^Milestone filter/ }))
+      const menu = await screen.findByRole('menu')
+      fireEvent.keyDown(menu, { key: 'Escape' })
+      await waitFor(() => expect(screen.queryByRole('menu')).toBeNull())
+      expect(pressed()).toEqual(['to do'])
+    })
+  })
+
   describe('deps sort switch', () => {
     const I = (number: number, by: number[], prio_weight = 0) => ({
       number, title: `t${number}`, url: `u${number}`, status: 'To do', labels: [], open_question: false,

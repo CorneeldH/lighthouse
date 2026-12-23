@@ -1,10 +1,11 @@
-import type { JSX } from 'react'
+import type { JSX, ReactNode } from 'react'
 import { Labeled, MultiFilter } from '@/components/filter'
 import { HUMAN_TURN_CLASS } from '@/components/linkClass'
 import { roleClass } from '@/components/role'
 import type { ViewId } from '@/lib/priorities/prefs'
 import type { DepsOrder } from './layout'
 import { STATUS_ORDER, type IssueStateName } from '@/lib/priorities/derive'
+import type { Highlight } from '@/lib/priorities/highlight'
 import { STATE_LABEL } from '@/lib/priorities/stateLabel'
 import { Block, Cross } from './Block'
 
@@ -32,6 +33,9 @@ interface ToolbarProps {
   onMsOrder: (o: 'computed' | 'priority') => void
   depsOrder: DepsOrder
   onDepsOrder: (o: DepsOrder) => void
+  highlight: Highlight | null
+  // A click on a shape of the legend.
+  onHighlight: (h: Highlight) => void
 }
 
 const UNDERLINED: ReadonlySet<IssueStateName> = new Set(['needs_session', 'needs_action'])
@@ -124,6 +128,8 @@ export function Toolbar({
   onMsOrder,
   depsOrder,
   onDepsOrder,
+  highlight,
+  onHighlight,
 }: ToolbarProps): JSX.Element {
   return (
     <div className="space-y-3">
@@ -159,42 +165,69 @@ export function Toolbar({
           onSelectNone={() => onAllMilestones(false)}
         />
       )}
-      <ShapeLegend />
+      <ShapeLegend highlight={highlight} onHighlight={onHighlight} />
     </div>
   )
 }
 
-// The states in the order of the status board. Blocked can lie on every state, so it stands apart
-// and its cross is drawn on an empty shape that is no state.
-function ShapeLegend(): JSX.Element {
+// A legend item is quiet until it is pointed at or pressed; pressed it gets a border and a surface,
+// the same width as before, so its neighbours stay put.
+function legendClass(on: boolean): string {
+  return on
+    ? 'inline-flex min-h-6 items-center gap-1.5 rounded-md border border-primary bg-surface-container-low px-1.5 text-on-surface pointer-coarse:min-h-11 pointer-coarse:min-w-11'
+    : 'inline-flex min-h-6 items-center gap-1.5 rounded-md border border-transparent px-1.5 hover:border-outline hover:bg-surface-container-low pointer-coarse:min-h-11 pointer-coarse:min-w-11'
+}
+
+interface LegendProps {
+  highlight: Highlight | null
+  onHighlight: (h: Highlight) => void
+}
+
+function LegendButton({ id, label, highlight, onHighlight, children }: LegendProps & { id: Highlight; label: string; children: ReactNode }): JSX.Element {
+  const on = highlight === id
   return (
-    <ul aria-label="Legend" className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs">
+    <button
+      type="button"
+      aria-pressed={on}
+      aria-label={label}
+      title={`Highlight ${label}`}
+      className={legendClass(on)}
+      onClick={() => onHighlight(id)}
+    >
+      {children}
+    </button>
+  )
+}
+
+// The states in the order of the status board. Blocked can lie on every state, so it stands apart
+// and its cross is drawn on an empty shape that is no state. Each item lights up its issues.
+function ShapeLegend(props: LegendProps): JSX.Element {
+  return (
+    <ul aria-label="Legend" className="-ml-1.5 flex flex-wrap items-center gap-1 text-xs">
       {STATUS_ORDER.map((state) => (
-        <li key={state} data-testid="legend-state" className="inline-flex items-center gap-1.5">
-          <Block
-            testId="legend-block"
-            state={state}
-            color="var(--neutral-mark)"
-            title={STATE_LABEL[state]}
-            className="size-3.5"
-          />
-          <span
-            data-underlined={UNDERLINED.has(state) ? 'true' : undefined}
-            className={UNDERLINED.has(state) ? HUMAN_TURN_CLASS : undefined}
-          >
-            {STATE_LABEL[state]}
-          </span>
+        <li key={state} data-testid="legend-state">
+          <LegendButton id={state} label={STATE_LABEL[state]} {...props}>
+            <Block testId="legend-block" state={state} color="var(--neutral-mark)" title={STATE_LABEL[state]} className="size-3.5" />
+            <span
+              data-underlined={UNDERLINED.has(state) ? 'true' : undefined}
+              className={UNDERLINED.has(state) ? HUMAN_TURN_CLASS : undefined}
+            >
+              {STATE_LABEL[state]}
+            </span>
+          </LegendButton>
         </li>
       ))}
-      <li className="inline-flex items-center gap-1.5 border-l border-outline pl-4">
-        <i
-          data-testid="legend-blocked"
-          title="blocked"
-          className="relative size-3.5 overflow-hidden rounded-sm border border-outline bg-surface"
-        >
-          <Cross />
-        </i>
-        <span>blocked</span>
+      <li className="ml-1.5 border-l border-outline pl-1.5">
+        <LegendButton id="blocked" label="blocked" {...props}>
+          <i
+            data-testid="legend-blocked"
+            title="blocked"
+            className="relative size-3.5 overflow-hidden rounded-sm border border-outline bg-surface"
+          >
+            <Cross />
+          </i>
+          <span>blocked</span>
+        </LegendButton>
       </li>
     </ul>
   )

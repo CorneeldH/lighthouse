@@ -1,6 +1,7 @@
 import type { CSSProperties, JSX } from 'react'
 import { HUMAN_TURN_CLASS } from '@/components/linkClass'
 import type { IssueStateName } from '@/lib/priorities/derive'
+import { DIMMED_CLASS } from './dimmed'
 
 export type BlockState = IssueStateName
 
@@ -16,6 +17,8 @@ interface BlockProps {
   label?: number | string
   // Outside blockers: solid border in the colour of their own milestone.
   borderColor?: string
+  // Set where the block itself is the issue (the milestone bar); a card dims as a whole instead.
+  dimmed?: boolean
   testId?: string
   className?: string
 }
@@ -58,6 +61,7 @@ export function Block({
   href,
   label,
   borderColor,
+  dimmed,
   testId = 'block',
   className = '',
 }: BlockProps): JSX.Element {
@@ -66,7 +70,7 @@ export function Block({
     ...shape.style(color),
     ...(borderColor ? { border: `1.5px solid ${borderColor}` } : {}),
   }
-  const cls = `${blocked ? 'relative ' : ''}flex items-center justify-center overflow-hidden rounded-sm text-2xs font-bold ${shape.className} ${className}`
+  const cls = `${blocked ? 'relative ' : ''}flex items-center justify-center overflow-hidden rounded-sm text-2xs font-bold ${shape.className} ${className}${dimmed ? ` ${DIMMED_CLASS}` : ''}`
   const underlined = state === 'needs_session' || state === 'needs_action'
   const chip =
     label === undefined ? null : (
@@ -86,6 +90,7 @@ export function Block({
   const common = {
     'data-testid': testId,
     'data-state': state,
+    'data-dimmed': dimmed,
     title,
     className: cls,
     style,
