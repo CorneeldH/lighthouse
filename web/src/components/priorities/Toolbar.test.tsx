@@ -22,6 +22,8 @@ function renderToolbar(view: 'deps' | 'milestones' | 'backlog' | 'status') {
       onMsOrder={vi.fn()}
       depsOrder="prio"
       onDepsOrder={vi.fn()}
+      highlight={null}
+      onHighlight={vi.fn()}
     />,
   )
 }

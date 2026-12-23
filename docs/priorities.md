@@ -143,6 +143,16 @@ De SPA leidt deze begrippen af in `web/src/lib/priorities/derive.ts`; de server 
   dunne grijze rand, omdat een blokkade op elke toestand kan liggen. De kleurstrook links is altijd effen in de kleur van de milestone.
   Een externe kaart (andere repo of buiten het filter) heeft geen statusblokje en een doorgetrokken
   grijze rand. Zie [architecture/server.md](architecture/server.md).
+- **Oplichten vanuit de legenda.** Een klik op een vorm in de legenda dimt in elke weergave alle
+  issues die niet passen; er verdwijnt of verspringt niets, en de tellingen blijven gelijk. De regel
+  staat in `matchesHighlight` (`web/src/lib/priorities/highlight.ts`): een toestand past op de
+  toestand, ook bij een blokkade, en *blocked* past op elke blokkade, ongeacht de toestand. Er is één
+  keuze tegelijk. Een andere vorm vervangt haar; dezelfde vorm of Escape zet haar uit. Een open
+  filtermenu of een opgelichte keten in de graaf neemt Escape eerst. De keuze blijft staan bij het
+  wisselen van weergave en wordt niet bewaard: na herladen is ze weg. In de graaf blijft een lijn staan
+  als beide issues oplichten, en gaat een aangewezen of vastgezette keten voor zolang hij oplicht. In
+  *Milestones* telt een buitenblokkade op haar eigen toestand, en blijft `+N` staan zolang een van de
+  ingeklapte issues past. Een gedimd issue komt terug onder de muis en bij toetsenbordfocus.
 - **Blocked external.** Onder de graaf staat het blok *Blocked external (n)*: elk open issue in
   beeld (filter op repo) dat de markering `blocked_external` draagt en geen edge in de getoonde
   graaf heeft, als dezelfde kaart in een raster, in de volgorde van de gekozen sortering en daarna

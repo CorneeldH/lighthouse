@@ -1,5 +1,5 @@
 import { ListOrdered } from 'lucide-react'
-import { type JSX, useMemo, useState } from 'react'
+import { type JSX, useEffect, useMemo, useState } from 'react'
 import { EmptyState } from '@/components/EmptyState'
 import { Panel } from '@/components/Panel'
 import { useMilestoneRanks, usePriorities } from '@/lib/queries'
@@ -15,6 +15,7 @@ import {
   withoutMilestone,
   type MilestoneRow,
 } from '@/lib/priorities/derive'
+import type { Highlight } from '@/lib/priorities/highlight'
 import { planMove } from '@/lib/priorities/moves'
 import { assignColors, NO_MILESTONE_COLOR } from '@/lib/priorities/palette'
 import { loadPrefs, savePrefs, type ViewId } from '@/lib/priorities/prefs'
@@ -27,6 +28,17 @@ import { StatusView } from './StatusView'
 export function PrioritiesTab(): JSX.Element {
   const { data, error, isPending } = usePriorities()
   const [prefs, setPrefs] = useState(loadPrefs)
+  // A passing look, like the lit chain of the graph: it outlives a change of view, not of page.
+  const [highlight, setHighlight] = useState<Highlight | null>(null)
+  // On window, after every listener on document: an open menu or a lit chain takes Escape first and
+  // marks it as handled.
+  useEffect(() => {
+    const clear = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !e.defaultPrevented) setHighlight(null)
+    }
+    window.addEventListener('keydown', clear)
+    return () => window.removeEventListener('keydown', clear)
+  }, [])
   const ranks = useMilestoneRanks()
   const repos = useMemo(() => data?.repos ?? [], [data])
   const slugs = useMemo(() => repos.map((r) => r.slug), [repos])
@@ -133,7 +145,7 @@ export function PrioritiesTab(): JSX.Element {
   }
   const pendingRepos = new Set(slugs.filter(ranks.isPending))
 
-  const props = { graph, repos, selected, colors, order: prefs.msOrder, depsOrder: prefs.depsOrder, onMove, pendingRepos, milestoneFilter: milestoneSelected }
+  const props = { graph, repos, selected, colors, order: prefs.msOrder, depsOrder: prefs.depsOrder, onMove, pendingRepos, milestoneFilter: milestoneSelected, highlight }
   const empty = data !== undefined && repos.length === 0
   const View = prefs.view === 'deps' ? DepsView : prefs.view === 'milestones' ? MilestonesView : prefs.view === 'backlog' ? BacklogView : StatusView
   return (
@@ -158,6 +170,8 @@ export function PrioritiesTab(): JSX.Element {
               onMsOrder={(msOrder) => update({ ...prefs, msOrder })}
               depsOrder={prefs.depsOrder}
               onDepsOrder={(depsOrder) => update({ ...prefs, depsOrder })}
+              highlight={highlight}
+              onHighlight={(h) => setHighlight(h === highlight ? null : h)}
             />
             {ranks.error !== null && (
               <p role="alert" className="text-sm font-medium text-destructive">

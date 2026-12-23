@@ -14,7 +14,10 @@ import {
 } from '@/lib/priorities/derive'
 import { canMove } from '@/lib/priorities/moves'
 import { NO_MILESTONE_COLOR } from '@/lib/priorities/palette'
+import { matchesHighlight, type Highlight } from '@/lib/priorities/highlight'
+import { cn } from '@/lib/utils'
 import { Block } from './Block'
+import { DIMMED_CLASS } from './dimmed'
 import type { ViewProps } from './types'
 
 // Below this width a block shows no number; the hover title stays.
@@ -90,7 +93,17 @@ function useWidth<T extends HTMLElement>(): [React.RefObject<T | null>, number] 
   return [ref, width]
 }
 
-function Row({ row, colors, moves }: { row: MilestoneRow; colors: Map<string, string>; moves?: Moves }): JSX.Element {
+function Row({
+  row,
+  colors,
+  moves,
+  highlight,
+}: {
+  row: MilestoneRow
+  colors: Map<string, string>
+  moves?: Moves
+  highlight?: Highlight | null
+}): JSX.Element {
   const color = colors.get(`${row.repo}#m${row.number}`) ?? NO_MILESTONE_COLOR
   const [barRef, barWidth] = useWidth<HTMLDivElement>()
   // Outside blockers have their own column (row.outside); the bar holds the milestone's own blocks.
@@ -100,6 +113,12 @@ function Row({ row, colors, moves }: { row: MilestoneRow; colors: Map<string, st
   // The bar shows each number once a block is wide enough; only below that does the row
   // name its open issues in a line of its own.
   const todo = showLabel ? [] : own.filter((b) => b.state !== 'done')
+  const overflows = row.outside.length > MAX_OUTSIDE
+  const outside = overflows ? row.outside.slice(0, MAX_OUTSIDE - 1) : row.outside
+  const collapsed = overflows ? row.outside.slice(MAX_OUTSIDE - 1) : []
+  const isDimmed = (issue: GNode | BlockData) => !matchesHighlight(highlight, issue)
+  // The "+N" block stands for several issues: it stays lit as long as one of them matches.
+  const moreDimmed = collapsed.every(isDimmed)
   return (
     <div
       data-testid={`ms-${row.repo}#m${row.number}`}
@@ -133,7 +152,7 @@ function Row({ row, colors, moves }: { row: MilestoneRow; colors: Map<string, st
       <div>
         <div className="flex items-center gap-2">
           <div data-testid="outside-col" className={OUTSIDE_COL}>
-            {(row.outside.length > MAX_OUTSIDE ? row.outside.slice(0, MAX_OUTSIDE - 1) : row.outside).map((n) => (
+            {outside.map((n) => (
               <Block
                 key={n.key}
                 testId="outside"
@@ -144,19 +163,21 @@ function Row({ row, colors, moves }: { row: MilestoneRow; colors: Map<string, st
                 title={`${n.number} ${n.title}`}
                 href={issueHref(n.repo, n.number, n.url)}
                 label={n.number}
+                dimmed={isDimmed(n)}
                 className="h-[18px] min-w-[26px] px-0.5"
               />
             ))}
-            {row.outside.length > MAX_OUTSIDE && (
+            {overflows && (
               <span
                 data-testid="outside-more"
-                title={row.outside
-                  .slice(MAX_OUTSIDE - 1)
-                  .map((n) => `${n.number} ${n.title}`)
-                  .join('\n')}
-                className="flex h-[18px] min-w-[26px] items-center justify-center rounded border-2 border-outline px-0.5 text-2xs font-bold text-on-surface-variant"
+                data-dimmed={moreDimmed}
+                title={collapsed.map((n) => `${n.number} ${n.title}`).join('\n')}
+                className={cn(
+                  'flex h-[18px] min-w-[26px] items-center justify-center rounded border-2 border-outline px-0.5 text-2xs font-bold text-on-surface-variant',
+                  moreDimmed && DIMMED_CLASS,
+                )}
               >
-                +{row.outside.length - (MAX_OUTSIDE - 1)}
+                +{collapsed.length}
               </span>
             )}
           </div>
@@ -182,6 +203,7 @@ function Row({ row, colors, moves }: { row: MilestoneRow; colors: Map<string, st
                   title={`${b.nr} ${b.title}`}
                   href={issueHref(b.repo, b.nr, b.url)}
                   label={showLabel ? b.nr : undefined}
+                  dimmed={isDimmed(b)}
                   className="h-full min-w-[3px] flex-1"
                 />
               ))
@@ -192,7 +214,7 @@ function Row({ row, colors, moves }: { row: MilestoneRow; colors: Map<string, st
           <div data-testid="todo-list" className="mt-2 flex flex-wrap items-center gap-1 text-xs text-muted-foreground">
             to do:
             {todo.map((b) => (
-              <b key={`${b.repo}#${b.nr}`} className="font-semibold">
+              <b key={`${b.repo}#${b.nr}`} data-dimmed={isDimmed(b)} className={cn('font-semibold', isDimmed(b) && DIMMED_CLASS)}>
                 {b.nr}
               </b>
             ))}
@@ -219,6 +241,7 @@ export function MilestonesView({
   order = 'computed',
   onMove,
   pendingRepos,
+  highlight,
 }: ViewProps): JSX.Element {
   const computed = sortMilestoneRows(
     milestoneRows(
@@ -252,7 +275,7 @@ export function MilestonesView({
     <div data-testid="view-milestones" className="flex flex-col gap-3">
       {rows.length === 0 && <EmptyState what="No open milestones." next="Create a milestone on the forge and give it issues; it appears here." />}
       {rows.map((row) => (
-        <Row key={`${row.repo}#m${row.number}`} row={row} colors={colors} moves={movesOf(row)} />
+        <Row key={`${row.repo}#m${row.number}`} row={row} colors={colors} moves={movesOf(row)} highlight={highlight} />
       ))}
     </div>
   )
