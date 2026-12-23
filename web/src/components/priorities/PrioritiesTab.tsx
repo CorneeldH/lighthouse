@@ -33,14 +33,15 @@ export function PrioritiesTab(): JSX.Element {
   // A passing look, like the lit chain of the graph: it outlives a change of view, not of page.
   const [highlight, setHighlight] = useState<Highlight | null>(null)
   // On window, after every listener on document: an open menu or a lit chain takes Escape first and
-  // marks it as handled.
+  // marks it as handled. Status shows no legend, so Escape there leaves the hidden choice alone.
   useEffect(() => {
+    if (prefs.view === 'status') return
     const clear = (e: KeyboardEvent) => {
       if (e.key === 'Escape' && !e.defaultPrevented) setHighlight(null)
     }
     window.addEventListener('keydown', clear)
     return () => window.removeEventListener('keydown', clear)
-  }, [])
+  }, [prefs.view])
   const ranks = useMilestoneRanks()
   const repos = useMemo(() => data?.repos ?? [], [data])
   const slugs = useMemo(() => repos.map((r) => r.slug), [repos])

@@ -359,6 +359,15 @@ describe('PrioritiesTab', () => {
       expect(litRows('backlog-row')).toEqual(['4'])
     })
 
+    it('keeps the choice through an Escape on Status, where no legend shows it', async () => {
+      await open()
+      fireEvent.click(button('to do'))
+      show(/^Status/)
+      fireEvent.keyDown(document.body, { key: 'Escape' })
+      show(/^Dependencies/)
+      expect(pressed()).toEqual(['to do'])
+    })
+
     it('filters the Status board on what a card waits on, and keeps the choice', async () => {
       await open()
       show(/^Status/)
