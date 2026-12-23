@@ -25,21 +25,16 @@ interface BlockProps {
 const DASHED_OUTLINE =
   'outline-[1.5px] outline-dashed outline-foreground outline-offset-[-1.5px] focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-focus-ring focus-visible:outline-offset-2'
 
-const STRIPES = { className: 'stripe', style: (c: string): CSSProperties => ({ ['--ms-color' as string]: c }) }
-
 const SHAPE: Record<BlockState, { className: string; style: (color: string) => CSSProperties }> = {
   done: { className: '', style: (c) => ({ background: c }) },
-  active: STRIPES,
+  active: { className: 'stripe', style: (c) => ({ ['--ms-color' as string]: c }) },
   ready: { className: 'bg-surface-container-high', style: () => ({}) },
   needs_session: { className: `bg-surface ${DASHED_OUTLINE}`, style: () => ({}) },
-  needs_action: {
-    className: STRIPES.className,
-    style: (c) => ({ ...STRIPES.style(c), boxShadow: 'inset 0 0 0 2px var(--foreground)' }),
-  },
+  needs_action: { className: 'bg-surface', style: () => ({ boxShadow: 'inset 0 0 0 2px var(--foreground)' }) },
 }
 
 // A vector cross corner to corner: it stretches with the block and keeps its stroke width.
-function Cross(): JSX.Element {
+export function Cross(): JSX.Element {
   return (
     <svg
       aria-hidden

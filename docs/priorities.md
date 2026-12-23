@@ -134,12 +134,13 @@ De SPA leidt deze begrippen af in `web/src/lib/priorities/derive.ts`; de server 
   kolommen mee (zie *Sortering van de graaf*).
 - **Vormentaal van de graaf.** De graaf tekent de status van een issue met dezelfde vormen als de
   balk, in een blokje van 14 bij 14 px vóór het nummer: een stippelrand van 1,5 px in de
-  voorgrondkleur bij *needs session*, effen bij *to do* en *done*, alleen strepen bij *active*, strepen
-  en een dichte rand (`inset 0 0 0 2px` in de voorgrondkleur) bij *needs action*. Een blokkade is het
+  voorgrondkleur bij *needs session*, effen bij *to do* en *done*, strepen bij *active*, een leeg
+  vlak met een dichte rand (`inset 0 0 0 2px` in de voorgrondkleur) bij *needs action*. Een blokkade is het
   kruis (vectorlijnen die in elk blok glad blijven) over de vorm heen, dus ook over *to do*. Het
   nummer is onderstreept bij *needs session* en *needs action*, nergens anders, en staat zonder `#`. De
-  legenda heeft drie koppen: *Milestones*, *Progress* (to do, active, done) en *Labels* (needs session,
-  blocked, needs action). De kleurstrook links is altijd effen in de kleur van de milestone.
+  legenda is één rij zonder koppen, in de volgorde van het statusbord: needs session, to do, active,
+  needs action, done. Na een dun lijntje staat *blocked* apart, als kruis op een leeg vlak met een
+  dunne grijze rand, omdat een blokkade op elke toestand kan liggen. De kleurstrook links is altijd effen in de kleur van de milestone.
   Een externe kaart (andere repo of buiten het filter) heeft geen statusblokje en een doorgetrokken
   grijze rand. Zie [architecture/server.md](architecture/server.md).
 - **Blocked external.** Onder de graaf staat het blok *Blocked external (n)*: elk open issue in

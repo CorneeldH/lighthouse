@@ -182,10 +182,7 @@ describe('PrioritiesTab', () => {
       ],
       runs: [],
     }
-    const PROGRESS = ['to do', 'active', 'done']
-    const LABELS = ['needs session', 'blocked', 'needs action']
-    const progressList = () => screen.getByRole('list', { name: 'Progress' })
-    const labelsList = () => screen.getByRole('list', { name: 'Labels' })
+    const legend = () => screen.getByRole('list', { name: 'Legend' })
     const strip = (key: string) => (within(screen.getByTestId(key)).getByTestId('card-strip') as HTMLElement).style.background
 
     it('colours each card by its milestone, Without milestone grey', async () => {
@@ -212,9 +209,7 @@ describe('PrioritiesTab', () => {
         fireEvent.click(screen.getByRole('button', { name }))
         expect(screen.queryByRole('list', { name: 'Milestones' })).toBeNull()
         expect(screen.queryByText('Without milestone', { selector: 'li *' })).toBeNull()
-        expect(progressList()).toBeTruthy()
-        expect(labelsList()).toBeTruthy()
-        expect(screen.queryByRole('list', { name: 'Legend' })).toBeNull()
+        expect(legend()).toBeTruthy()
       }
     })
 
@@ -254,21 +249,20 @@ describe('PrioritiesTab', () => {
       expect(screen.queryByRole('tooltip')).toBeNull()
     })
 
-    it('the Progress and Labels lists hold the shapes in order, the cross for blocked, no picked-up pill', async () => {
+    it('lists the states in the order of the status board, then blocked', async () => {
       stub(() => json(TWO))
       renderTab()
       await screen.findByRole('button', { name: 'a/x' })
-      const text = (l: HTMLElement) => Array.from(l.querySelectorAll('li')).map((li) => li.textContent)
-      expect(text(progressList())).toEqual(PROGRESS)
-      expect(text(labelsList())).toEqual(LABELS)
-      const state = (l: HTMLElement) => Array.from(l.querySelectorAll('[data-testid="legend-block"]')).map((b) => b.getAttribute('data-state'))
-      expect(state(progressList())).toEqual(['ready', 'active', 'done'])
-      expect(state(labelsList())).toEqual(['needs_session', 'ready', 'needs_action'])
-      const blocks = labelsList().querySelectorAll('[data-testid="legend-block"]')
-      expect(blocks[0].querySelector('svg')).toBeNull()
-      expect(blocks[1].querySelector('svg')).not.toBeNull()
-      expect(blocks[2].querySelector('svg')).toBeNull()
-      expect(within(progressList()).queryByText('picked up')).toBeNull()
+      const items = within(legend()).getAllByRole('listitem')
+      expect(items.map((li) => li.textContent)).toEqual(['needs session', 'to do', 'active', 'needs action', 'done', 'blocked'])
+      expect(within(legend()).getAllByTestId('legend-block').map((b) => b.getAttribute('data-state'))).toEqual([
+        'needs_session', 'ready', 'active', 'needs_action', 'done',
+      ])
+      fireEvent.click(screen.getByRole('button', { name: /^Status/ }))
+      const columns = Array.from(document.querySelectorAll('[data-testid^="status-column-"]')).map((c) => c.getAttribute('data-testid'))
+      expect(columns).toEqual([
+        'status-column-needs_session', 'status-column-ready', 'status-column-active', 'status-column-needs_action', 'status-column-done',
+      ])
     })
 
     it('underlines only the labels needs session and needs action', async () => {

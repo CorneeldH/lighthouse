@@ -33,6 +33,17 @@ describe('Toolbar legend', () => {
     expect(marked.length).toBeGreaterThan(0)
     for (const m of Array.from(marked)) expect(m.className).toContain('decoration-act-mark')
   })
+
+  // Blocked can lie on every state, so it stands apart and its cross is on no state's shape.
+  it('sets blocked apart behind a line, as a cross on an empty shape with a thin border', () => {
+    renderToolbar('deps')
+    const items = within(screen.getByRole('list', { name: 'Legend' })).getAllByRole('listitem')
+    expect(items.map((li) => li.className.split(' ').includes('border-l'))).toEqual([false, false, false, false, false, true])
+    expect(items.map((li) => li.querySelector('svg') !== null)).toEqual([false, false, false, false, false, true])
+    const swatch = within(items[5]).getByTestId('legend-blocked')
+    expect(swatch.hasAttribute('data-state')).toBe(false)
+    expect(swatch.className.split(' ')).toEqual(expect.arrayContaining(['bg-surface', 'border', 'border-outline']))
+  })
 })
 
 describe('Toolbar groups', () => {

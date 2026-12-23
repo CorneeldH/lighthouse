@@ -662,8 +662,9 @@ export interface StatusColumn {
 export const MILESTONE_FILTER_BACKLOG = 'backlog'
 export const milestoneKey = (repo: string, number: number): string => `${repo}#m${number}`
 
-// Blocked is no column: it is the cross on the card.
-const STATUS_ORDER: IssueStateName[] = ['needs_session', 'ready', 'active', 'needs_action', 'done']
+// The columns of the status board and the states of the legend. Blocked is no column: it is the
+// cross on the card.
+export const STATUS_ORDER: IssueStateName[] = ['needs_session', 'ready', 'active', 'needs_action', 'done']
 
 function waitsText(node: GNode, graph: Graph, labels: string[]): string | null {
   if (!node.blocked) return null

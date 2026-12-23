@@ -1,11 +1,12 @@
 import type { JSX } from 'react'
-import { HEADING, Labeled, MultiFilter } from '@/components/filter'
+import { Labeled, MultiFilter } from '@/components/filter'
 import { HUMAN_TURN_CLASS } from '@/components/linkClass'
 import { roleClass } from '@/components/role'
 import type { ViewId } from '@/lib/priorities/prefs'
 import type { DepsOrder } from './layout'
-import type { IssueStateName } from '@/lib/priorities/derive'
-import { Block } from './Block'
+import { STATUS_ORDER, type IssueStateName } from '@/lib/priorities/derive'
+import { STATE_LABEL } from '@/lib/priorities/stateLabel'
+import { Block, Cross } from './Block'
 
 // A filter chip of the Status view; its colour swatch is the legend of the milestone colours there.
 export interface MilestoneChip {
@@ -33,27 +34,7 @@ interface ToolbarProps {
   onDepsOrder: (o: DepsOrder) => void
 }
 
-interface LegendShape {
-  key: string
-  state: IssueStateName
-  label: string
-  blocked?: boolean
-}
-
-// Progress is the bar; Labels are the shapes the labels add on top of it (the cross is a blockade).
-const PROGRESS: LegendShape[] = [
-  { key: 'ready', state: 'ready', label: 'to do' },
-  { key: 'active', state: 'active', label: 'active' },
-  { key: 'done', state: 'done', label: 'done' },
-]
-
-const LABELS: LegendShape[] = [
-  { key: 'needs_session', state: 'needs_session', label: 'needs session' },
-  { key: 'blocked', state: 'ready', label: 'blocked', blocked: true },
-  { key: 'needs_action', state: 'needs_action', label: 'needs action' },
-]
-
-const UNDERLINED: ReadonlySet<string> = new Set(['needs_session', 'needs_action'])
+const UNDERLINED: ReadonlySet<IssueStateName> = new Set(['needs_session', 'needs_action'])
 
 const VIEWS: Array<{ id: ViewId; label: string }> = [
   { id: 'deps', label: 'Dependencies' },
@@ -178,38 +159,43 @@ export function Toolbar({
           onSelectNone={() => onAllMilestones(false)}
         />
       )}
-      <div className="flex flex-wrap items-center gap-x-6 gap-y-1 text-xs">
-        <ShapeLegend heading="Progress" items={PROGRESS} />
-        <ShapeLegend heading="Labels" items={LABELS} />
-      </div>
+      <ShapeLegend />
     </div>
   )
 }
 
-function ShapeLegend({ heading, items }: { heading: string; items: LegendShape[] }): JSX.Element {
+// The states in the order of the status board. Blocked can lie on every state, so it stands apart
+// and its cross is drawn on an empty shape that is no state.
+function ShapeLegend(): JSX.Element {
   return (
-    <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-      <span className={HEADING}>{heading}</span>
-      <ul aria-label={heading} className="flex flex-wrap items-center gap-x-4 gap-y-1">
-        {items.map((it) => (
-          <li key={it.key} data-testid="legend-state" className="inline-flex items-center gap-1.5">
-            <Block
-              testId="legend-block"
-              state={it.state}
-              blocked={it.blocked}
-              color="var(--neutral-mark)"
-              title={it.label}
-              className="size-3.5"
-            />
-            <span
-              data-underlined={UNDERLINED.has(it.key) ? 'true' : undefined}
-              className={UNDERLINED.has(it.key) ? HUMAN_TURN_CLASS : undefined}
-            >
-              {it.label}
-            </span>
-          </li>
-        ))}
-      </ul>
-    </div>
+    <ul aria-label="Legend" className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs">
+      {STATUS_ORDER.map((state) => (
+        <li key={state} data-testid="legend-state" className="inline-flex items-center gap-1.5">
+          <Block
+            testId="legend-block"
+            state={state}
+            color="var(--neutral-mark)"
+            title={STATE_LABEL[state]}
+            className="size-3.5"
+          />
+          <span
+            data-underlined={UNDERLINED.has(state) ? 'true' : undefined}
+            className={UNDERLINED.has(state) ? HUMAN_TURN_CLASS : undefined}
+          >
+            {STATE_LABEL[state]}
+          </span>
+        </li>
+      ))}
+      <li className="inline-flex items-center gap-1.5 border-l border-outline pl-4">
+        <i
+          data-testid="legend-blocked"
+          title="blocked"
+          className="relative size-3.5 overflow-hidden rounded-sm border border-outline bg-surface"
+        >
+          <Cross />
+        </i>
+        <span>blocked</span>
+      </li>
+    </ul>
   )
 }

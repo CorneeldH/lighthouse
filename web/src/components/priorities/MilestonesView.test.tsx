@@ -119,13 +119,14 @@ describe('MilestonesView', () => {
     ])
   })
 
-  it('draws a needs_session block as a dashed shape and a needs_action block as stripes', () => {
+  it('draws a needs_session block as a dashed shape and a needs_action block as an empty shape with a solid line', () => {
     view([
       repo(A, [iss(1, 1, [], { labels: ['needs_session'] }), iss(2, 1, [], { status: 'In progress', labels: ['needs_action'] })], [ms(1, 0, 2)]),
     ])
     const [hands, mind] = blocks(`${A}#m1`)
     expect(hands.getAttribute('data-state')).toBe('needs_action')
-    expect(hands.className).toContain('stripe')
+    expect(hands.className).not.toContain('stripe')
+    expect(hands.style.boxShadow).toBe('inset 0 0 0 2px var(--foreground)')
     expect(mind.getAttribute('data-state')).toBe('needs_session')
     expect(mind.className).toContain('outline-dashed')
     expect(blocks(`${A}#m1`).every((x) => !x.hasAttribute('data-needs-human'))).toBe(true)
