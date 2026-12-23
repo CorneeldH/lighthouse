@@ -24,6 +24,9 @@ function renderToolbar(view: 'deps' | 'milestones' | 'backlog' | 'status') {
       onDepsOrder={vi.fn()}
       highlight={null}
       onHighlight={vi.fn()}
+      waitsSelected={new Set(['none', 'issue', 'external'])}
+      onToggleWaits={vi.fn()}
+      onAllWaits={vi.fn()}
     />,
   )
 }
@@ -45,6 +48,23 @@ describe('Toolbar legend', () => {
     const swatch = within(items[5]).getByTestId('legend-blocked')
     expect(swatch.hasAttribute('data-state')).toBe(false)
     expect(swatch.className.split(' ')).toEqual(expect.arrayContaining(['bg-surface', 'border', 'border-outline']))
+  })
+})
+
+describe('Toolbar on the Status view', () => {
+  // The columns already name the state, so the legend gives way to a filter on what a card waits on.
+  it('shows a Waits filter instead of the legend', () => {
+    renderToolbar('status')
+    expect(screen.queryByRole('list', { name: 'Legend' })).toBeNull()
+    const chips = within(screen.getByRole('group', { name: 'Waits' })).getAllByRole('button')
+    expect(chips.map((c) => c.textContent)).toEqual(['not waiting', 'waits on issue', 'waits on external'])
+    expect(chips.every((c) => c.getAttribute('aria-pressed') === 'true')).toBe(true)
+  })
+
+  it('keeps the legend and no Waits filter on the other views', () => {
+    renderToolbar('deps')
+    expect(screen.getByRole('list', { name: 'Legend' })).toBeTruthy()
+    expect(screen.queryByRole('group', { name: 'Waits' })).toBeNull()
   })
 })
 
