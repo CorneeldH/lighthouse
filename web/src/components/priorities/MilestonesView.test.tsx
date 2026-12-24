@@ -317,6 +317,38 @@ describe('MilestonesView', () => {
     expect(screen.getByTestId('view-milestones')).toBeTruthy()
   })
 
+  describe('backlog', () => {
+    const backlog = () => within(screen.getByTestId('backlog'))
+
+    it('shows the open issues without a milestone in one last row, each with its number and link', () => {
+      view([repo(A, [iss(7, null), iss(8, null, [], { status: 'In progress' }), iss(1, 1)], [ms(1, 0, 1)])])
+      expect(backlog().getAllByTestId('block').map((b) => [b.textContent, b.title, b.getAttribute('href')])).toEqual([
+        ['8', '8 title-8', '/api/latest-comment?repo=a%2Fx&issue=8'],
+        ['7', '7 title-7', '/api/latest-comment?repo=a%2Fx&issue=7'],
+      ])
+      expect(backlog().getByText('no milestone · 1 active · 1 not yet')).toBeTruthy()
+      expect(screen.getByTestId('view-milestones').lastElementChild).toBe(screen.getByTestId('backlog'))
+    })
+
+    it('keeps the numbers and wraps when the blocks do not fit on one line', () => {
+      barWidth = 20
+      view([repo(A, Array.from({ length: 30 }, (_, i) => iss(i + 1, null)), [])])
+      expect(backlog().getAllByTestId('block').every((b) => b.textContent !== '')).toBe(true)
+      expect(backlog().getByTestId('backlog-blocks').className).toContain('flex-wrap')
+    })
+
+    it('names a closed milestone, and the repo when more than one is in view', () => {
+      const closed = { milestone: { number: 2, state: 'closed', title: 'Old', url: 'u-old' } }
+      view([repo(A, [iss(7, null, [], closed)], []), repo('b/y', [iss(7, null)], [])], [A, 'b/y'])
+      expect(backlog().getAllByTestId('block').map((b) => b.title)).toEqual(['a/x 7 title-7 · Old (closed)', 'b/y 7 title-7'])
+    })
+
+    it('has no row when every open issue has a milestone', () => {
+      view([repo(A, [iss(1, 1)], [ms(1, 0, 1)])])
+      expect(screen.queryByTestId('backlog')).toBeNull()
+    })
+  })
+
   describe('priority order', () => {
     const B = 'b/y'
     // Computed order is m3 (1 open), m1 (2 open), m2 (3 open), m4 (empty); ranks put m2 first.
@@ -405,6 +437,28 @@ describe('MilestonesView', () => {
       }
       expect(btn(`${B}#m8`, 'Up').disabled).toBe(false)
       expect(btn(`${B}#m7`, 'Down').disabled).toBe(false)
+    })
+
+    // The rows and the heading of the unranked part, top to bottom.
+    const parts = () =>
+      Array.from(screen.getByTestId('view-milestones').children).map((e) => e.getAttribute('data-testid') ?? e.textContent)
+
+    it('sets the milestones without a rank and the backlog apart under "No priority yet"', () => {
+      const r = ranked()
+      prio([{ ...r, issues: [...(r.issues ?? []), iss(9, null)] }])
+      expect(parts()).toEqual([`ms-${A}#m2`, `ms-${A}#m1`, 'No priority yet', `ms-${A}#m3`, `ms-${A}#m4`, 'backlog'])
+      expect(screen.getByRole('heading', { name: 'No priority yet' })).toBeTruthy()
+    })
+
+    it('has no "No priority yet" when every milestone has a rank and the backlog is empty', () => {
+      prio([repo(A, [iss(1, 1)], [ms(1, 0, 1, 'Priority: 1')])])
+      expect(parts()).toEqual([`ms-${A}#m1`])
+    })
+
+    it('has no "No priority yet" in Computed mode, where the backlog still comes last', () => {
+      const r = ranked()
+      prio([{ ...r, issues: [...(r.issues ?? []), iss(9, null)] }], { order: 'computed' })
+      expect(parts()).toEqual([`ms-${A}#m3`, `ms-${A}#m1`, `ms-${A}#m2`, `ms-${A}#m4`, 'backlog'])
     })
 
     it('numbers places per repo when repos are mixed', () => {

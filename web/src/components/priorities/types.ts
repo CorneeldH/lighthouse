@@ -3,7 +3,7 @@ import type { DepsOrder } from './layout'
 import type { Graph, MilestoneRow, WaitKind } from '@/lib/priorities/derive'
 import type { Highlight } from '@/lib/priorities/highlight'
 
-// Shared by DepsView, MilestonesView, BacklogView and StatusView.
+// Shared by DepsView, MilestonesView and StatusView.
 export interface ViewProps {
   graph: Graph
   repos: Repo[]

@@ -13,7 +13,6 @@ import {
   sortMilestoneRows,
   statusBoard,
   WAIT_ORDER,
-  withoutMilestone,
   type MilestoneRow,
   type WaitKind,
 } from '@/lib/priorities/derive'
@@ -24,7 +23,6 @@ import { loadPrefs, savePrefs, type ViewId } from '@/lib/priorities/prefs'
 import { DepsView } from './DepsView'
 import { MilestonesView } from './MilestonesView'
 import { Toolbar } from './Toolbar'
-import { BacklogView } from './BacklogView'
 import { StatusView } from './StatusView'
 
 export function PrioritiesTab(): JSX.Element {
@@ -72,7 +70,6 @@ export function PrioritiesTab(): JSX.Element {
   const derived = useMemo(() => {
     const inView = repos.filter((r) => selected.has(r.slug))
     const rows = milestoneRows(inView, graph)
-    const unassigned = withoutMilestone(inView, graph).filter((r) => selected.has(r.node.repo))
     // The issues in view on the Dependencies tab: in the graph, or in the Blocked external block.
     const { related, blockedExternal } = depsInView(inView, graph, selected)
     const nodes = [...related, ...blockedExternal]
@@ -80,17 +77,12 @@ export function PrioritiesTab(): JSX.Element {
       counts: {
         deps: nodes.length,
         milestones: rows.length,
-        backlog: unassigned.length,
         status: statusBoard(inView, graph, milestoneSelected, waitsSelected).open,
       } satisfies Record<ViewId, number>,
-      // Milestones that get a colour, per view: nodes shown in the graph, the rows shown, the
-      // closed milestones named on the rows without an open milestone.
+      // Milestones that get a colour, per view: nodes shown in the graph, or the rows shown.
       inViewMilestones: {
         deps: nodes.flatMap((n) => (n.milestone ? [{ repo: n.repo, number: n.milestone.number, title: n.milestone.title, url: n.milestone.url }] : [])),
         milestones: rows.map((m) => ({ repo: m.repo, number: m.number, title: m.title, url: m.url })),
-        backlog: unassigned.flatMap((r) =>
-          r.node.milestone ? [{ repo: r.node.repo, number: r.node.milestone.number, title: r.node.milestone.title, url: r.node.milestone.url }] : [],
-        ),
         status: inView.flatMap((r) => (r.milestones ?? []).map((m) => ({ repo: r.slug, number: m.number, title: m.title, url: m.url }))),
       } satisfies Record<ViewId, Array<{ repo: string; number: number; title: string; url: string }>>,
     }
@@ -166,7 +158,7 @@ export function PrioritiesTab(): JSX.Element {
     // Status shows no legend, so nothing is dimmed there; the choice waits for the other views.
     highlight: prefs.view === 'status' ? null : highlight }
   const empty = data !== undefined && repos.length === 0
-  const View = prefs.view === 'deps' ? DepsView : prefs.view === 'milestones' ? MilestonesView : prefs.view === 'backlog' ? BacklogView : StatusView
+  const View = prefs.view === 'deps' ? DepsView : prefs.view === 'milestones' ? MilestonesView : StatusView
   return (
     <div className="w-full">
       <Panel id="priorities" title="Priorities" icon={ListOrdered} error={error} loading={isPending && !error}>

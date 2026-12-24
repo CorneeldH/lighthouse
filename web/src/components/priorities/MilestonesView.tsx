@@ -4,10 +4,12 @@ import { issueHref } from '@/lib/issueHref'
 import { MilestoneTitle } from './MilestoneTitle'
 import { useLayoutEffect, useRef, useState, type JSX } from 'react'
 import {
+  backlogBlocks,
   milestoneRows,
   placeInRepo,
   priorityOrder,
   sortMilestoneRows,
+  type BacklogBlock,
   type Block as BlockData,
   type GNode,
   type MilestoneRow,
@@ -28,6 +30,8 @@ const BAR_GAP = 2
 // holds at most MAX_OUTSIDE blocks; the rest collapse into one "+N" block.
 const OUTSIDE_COL = 'w-24 shrink-0 flex justify-end items-center gap-0.5'
 const MAX_OUTSIDE = 3
+
+const ROW = 'grid grid-cols-1 items-center gap-4 rounded-lg border p-4 sm:grid-cols-[240px_1fr_110px]'
 
 const colorOf = (colors: Map<string, string>, n: GNode): string =>
   n.milestone ? (colors.get(`${n.repo}#m${n.milestone.number}`) ?? NO_MILESTONE_COLOR) : NO_MILESTONE_COLOR
@@ -122,7 +126,7 @@ function Row({
   return (
     <div
       data-testid={`ms-${row.repo}#m${row.number}`}
-      className="grid grid-cols-1 items-center gap-4 rounded-lg border p-4 sm:grid-cols-[240px_1fr_110px]"
+      className={ROW}
     >
       <div className="flex items-start gap-2.5 font-semibold">
         {moves && <MoveButtons moves={moves} title={row.title} />}
@@ -233,6 +237,62 @@ function Row({
   )
 }
 
+// The open issues without an open milestone. There is no progress to show, so its blocks have one
+// fixed width with a number and wrap over as many lines as they need.
+function BacklogRow({
+  blocks,
+  prefix,
+  indent,
+  highlight,
+}: {
+  blocks: BacklogBlock[]
+  // More than one repo in view: the hover title names the repo.
+  prefix: boolean
+  // Keeps the swatch in line with the rows that have move buttons.
+  indent: boolean
+  highlight?: Highlight | null
+}): JSX.Element {
+  const active = blocks.filter((b) => b.state === 'active').length
+  const titleOf = (b: BacklogBlock) =>
+    `${prefix ? `${b.repo} ` : ''}${b.nr} ${b.title}${b.closedMilestone === null ? '' : ` · ${b.closedMilestone} (closed)`}`
+  return (
+    <div data-testid="backlog" className={ROW}>
+      <div className="flex items-start gap-2.5 font-semibold">
+        {indent && <span aria-hidden className="w-6 shrink-0 pointer-coarse:w-11" />}
+        <i className="mt-0.5 size-3.5 shrink-0 rounded-sm" style={{ background: NO_MILESTONE_COLOR }} />
+        <div>
+          Backlog
+          <small className="block text-xs font-normal text-muted-foreground">
+            {`no milestone · ${active} active · ${blocks.length - active} not yet`}
+          </small>
+        </div>
+      </div>
+      <div className="flex items-start gap-2">
+        <div className={OUTSIDE_COL} />
+        <div data-testid="backlog-blocks" className="flex min-w-0 flex-1 flex-wrap gap-1">
+          {blocks.map((b) => (
+            <Block
+              key={`${b.repo}#${b.nr}`}
+              state={b.state}
+              blocked={b.blocked}
+              color={NO_MILESTONE_COLOR}
+              title={titleOf(b)}
+              href={issueHref(b.repo, b.nr, b.url)}
+              label={b.nr}
+              dimmed={!matchesHighlight(highlight, b)}
+              className="h-[18px] w-10"
+            />
+          ))}
+        </div>
+      </div>
+      <div className="sm:text-right">
+        <b className="text-stat font-bold">{blocks.length}</b>
+        <small className="block text-xs text-muted-foreground">to do</small>
+      </div>
+    </div>
+  )
+}
+
 export function MilestonesView({
   graph,
   repos,
@@ -271,12 +331,24 @@ export function MilestonesView({
       onMove: (dir) => onMove?.(row, dir),
     }
   }
+  const backlog = backlogBlocks(graph, selected)
+  // In priority order the rows without a rank come last, with the backlog below them.
+  const ranked = priority ? rows.filter((r) => r.rank !== null) : rows
+  const unranked = priority ? rows.filter((r) => r.rank === null) : []
+  const renderRow = (row: MilestoneRow) => (
+    <Row key={`${row.repo}#m${row.number}`} row={row} colors={colors} moves={movesOf(row)} highlight={highlight} />
+  )
   return (
     <div data-testid="view-milestones" className="flex flex-col gap-3">
       {rows.length === 0 && <EmptyState what="No open milestones." next="Create a milestone on the forge and give it issues; it appears here." />}
-      {rows.map((row) => (
-        <Row key={`${row.repo}#m${row.number}`} row={row} colors={colors} moves={movesOf(row)} highlight={highlight} />
-      ))}
+      {ranked.map(renderRow)}
+      {priority && unranked.length + backlog.length > 0 && (
+        <h4 className="mt-3 border-t border-border pt-3 text-compact font-semibold">No priority yet</h4>
+      )}
+      {unranked.map(renderRow)}
+      {backlog.length > 0 && (
+        <BacklogRow blocks={backlog} prefix={selected.size > 1} indent={priority} highlight={highlight} />
+      )}
     </div>
   )
 }

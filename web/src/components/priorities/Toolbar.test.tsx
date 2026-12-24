@@ -4,12 +4,12 @@ import { Toolbar } from './Toolbar'
 
 afterEach(cleanup)
 
-function renderToolbar(view: 'deps' | 'milestones' | 'backlog' | 'status') {
+function renderToolbar(view: 'deps' | 'milestones' | 'status') {
   render(
     <Toolbar
       view={view}
       onView={vi.fn()}
-      counts={{ deps: 1, milestones: 2, backlog: 3, status: 4 }}
+      counts={{ deps: 1, milestones: 2, status: 4 }}
       repos={['o/a']}
       selected={new Set(['o/a'])}
       onToggleRepo={vi.fn()}
@@ -73,7 +73,7 @@ describe('Toolbar groups', () => {
   it('shows the view as a tab with an underline, not as a filled pill', () => {
     renderToolbar('deps')
     const on = screen.getByRole('button', { name: /Dependencies/ })
-    const off = screen.getByRole('button', { name: /Backlog/ })
+    const off = screen.getByRole('button', { name: /^Milestones/ })
     expect(on.className).toContain('border-primary')
     expect(on.className).toContain('font-semibold')
     expect(on.className).not.toContain('bg-primary')

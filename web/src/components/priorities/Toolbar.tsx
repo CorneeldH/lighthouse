@@ -53,7 +53,6 @@ const UNDERLINED: ReadonlySet<IssueStateName> = new Set(['needs_session', 'needs
 const VIEWS: Array<{ id: ViewId; label: string }> = [
   { id: 'deps', label: 'Dependencies' },
   { id: 'milestones', label: 'Milestones' },
-  { id: 'backlog', label: 'Backlog' },
   { id: 'status', label: 'Status' },
 ]
 

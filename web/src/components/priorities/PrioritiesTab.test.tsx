@@ -90,7 +90,7 @@ describe('PrioritiesTab', () => {
     await screen.findByRole('button', { name: 'a/x' })
     expect(screen.getByRole('button', { name: /Dependencies/ }).textContent).toContain('2')
     expect(screen.getByRole('button', { name: /^Milestones/ }).textContent).toContain('1')
-    expect(screen.getByRole('button', { name: /Backlog/ }).textContent).toContain('1')
+    expect(screen.queryByRole('button', { name: /Backlog/ })).toBeNull()
   })
 
   it('counts a blocked_external issue without a relation in Dependencies', async () => {
@@ -109,24 +109,6 @@ describe('PrioritiesTab', () => {
     cleanup()
     renderTab()
     expect((await screen.findByRole('button', { name: 'a/x' })).getAttribute('aria-pressed')).toBe('false')
-  })
-
-  it('shows the row count on the Backlog tab', async () => {
-    const issue = (n: number) => ({ number: n, title: `t${n}`, url: `u${n}`, status: 'To do', label: '', open_question: false, needs_label: false, blocked_by: null })
-    stub(() =>
-      json({
-        repos: [
-          { slug: 'a/x', issues: [issue(1), issue(2)], milestones: [] },
-          { slug: 'a/y', issues: [issue(3)], milestones: [] },
-        ],
-        runs: [],
-      }),
-    )
-    renderTab()
-    const tab = async () => (await screen.findByRole('button', { name: /Backlog/ })).textContent
-    expect(await tab()).toContain('3')
-    fireEvent.click(screen.getByRole('button', { name: 'a/y' }))
-    expect(await tab()).toContain('2')
   })
 
   it('the switcher swaps the view', async () => {
@@ -205,7 +187,7 @@ describe('PrioritiesTab', () => {
       stub(() => json(TWO))
       renderTab()
       await screen.findByRole('button', { name: 'a/x' })
-      for (const name of [/^Dependencies/, /^Milestones/, /^Backlog/, /^Status/]) {
+      for (const name of [/^Dependencies/, /^Milestones/, /^Status/]) {
         fireEvent.click(screen.getByRole('button', { name }))
         expect(screen.queryByRole('list', { name: 'Milestones' })).toBeNull()
         expect(screen.queryByText('Without milestone', { selector: 'li *' })).toBeNull()
@@ -327,6 +309,7 @@ describe('PrioritiesTab', () => {
       Array.from(document.querySelectorAll(selector)).filter((el) => dimmed(el) === 'false').map(nr).sort()
     const litCards = () => lit('[data-testid^="node-"], [data-testid^="blocked-external-"]', (el) => (el.getAttribute('data-testid') ?? '').split('#')[1])
     const litRows = (testId: string) => lit(`[data-testid="${testId}"]`, (el) => el.getAttribute('data-number'))
+    const litBacklog = () => lit('[data-testid="backlog"] [data-testid="block"]', (el) => el.textContent)
     const litBlocks = () => lit('[data-testid="bar"] [data-testid="block"]', (el) => (el.getAttribute('title') ?? '').split(' ')[0])
 
     async function open() {
@@ -341,9 +324,8 @@ describe('PrioritiesTab', () => {
       expect(litCards()).toEqual(['1', '2'])
       show(/^Milestones/)
       expect(litBlocks()).toEqual(['1', '2'])
-      show(/^Backlog/)
-      expect(litRows('backlog-row')).toEqual([])
-      expect(screen.getAllByTestId('backlog-row')).toHaveLength(2)
+      expect(litBacklog()).toEqual([])
+      expect(within(screen.getByTestId('backlog')).getAllByTestId('block')).toHaveLength(2)
       // Status has no legend: its columns name the state, and nothing is dimmed there.
       show(/^Status/)
       expect(litRows('status-card')).toEqual(['1', '2', '3', '4', '5', '6'])
@@ -355,8 +337,8 @@ describe('PrioritiesTab', () => {
       await open()
       fireEvent.click(button('blocked'))
       expect(litCards()).toEqual(['2', '4'])
-      show(/^Backlog/)
-      expect(litRows('backlog-row')).toEqual(['4'])
+      show(/^Milestones/)
+      expect(litBacklog()).toEqual(['4'])
     })
 
     it('keeps the choice through an Escape on Status, where no legend shows it', async () => {
@@ -497,13 +479,11 @@ describe('PrioritiesTab', () => {
       expect(column()[0]).toBe(3)
     })
 
-    it('is absent in Milestones and Backlog', async () => {
+    it('is absent in Milestones', async () => {
       stub(() => json(SORT))
       renderTab()
       await screen.findByTestId('view-deps')
       fireEvent.click(screen.getByRole('button', { name: /^Milestones/ }))
-      expect(screen.queryByRole('group', { name: 'Sort' })).toBeNull()
-      fireEvent.click(screen.getByRole('button', { name: /Backlog/ }))
       expect(screen.queryByRole('group', { name: 'Sort' })).toBeNull()
     })
   })
@@ -738,7 +718,7 @@ describe('PrioritiesTab', () => {
 
     it('shows the milestone chips only on the Status tab', async () => {
       await open()
-      for (const name of [/^Dependencies/, /^Milestones/, /^Backlog/]) {
+      for (const name of [/^Dependencies/, /^Milestones/]) {
         fireEvent.click(screen.getByRole('button', { name }))
         expect(screen.queryByRole('group', { name: 'Milestone filter' })).toBeNull()
       }

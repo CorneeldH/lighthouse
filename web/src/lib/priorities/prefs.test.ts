@@ -36,17 +36,14 @@ describe('prefs', () => {
       throw new Error('denied')
     })
     expect(loadPrefs()).toEqual({ view: 'deps', repos: null, msOrder: 'computed', depsOrder: 'prio', milestones: null, waits: null })
-    expect(() => savePrefs({ view: 'backlog', repos: null, msOrder: 'computed', depsOrder: 'prio', milestones: null, waits: null })).not.toThrow()
+    expect(() => savePrefs({ view: 'milestones', repos: null, msOrder: 'computed', depsOrder: 'prio', milestones: null, waits: null })).not.toThrow()
   })
 
-  it('opens Backlog for a stored view "unassigned"', () => {
-    localStorage.setItem('lighthouse.priorities', JSON.stringify({ view: 'unassigned' }))
-    expect(loadPrefs().view).toBe('backlog')
-  })
-
-  it('keeps a stored view "backlog"', () => {
-    localStorage.setItem('lighthouse.priorities', JSON.stringify({ view: 'backlog' }))
-    expect(loadPrefs().view).toBe('backlog')
+  it('opens Milestones, which holds the backlog, for a stored view of the old Backlog tab', () => {
+    for (const view of ['unassigned', 'backlog']) {
+      localStorage.setItem('lighthouse.priorities', JSON.stringify({ view }))
+      expect(loadPrefs().view).toBe('milestones')
+    }
   })
 
   it('depsOrder staat standaard op prio', () => {

@@ -237,7 +237,6 @@ describe('tabs [UI-16]', () => {
 
   it.each([
     ['deps', /No open dependencies between these issues/, /Mark an issue as blocked by another/],
-    ['backlog', /No open issues in the backlog/, /appears here; clear the repo filter/],
     ['milestones', /No open milestones/, /Create a milestone on the forge/],
     ['status', /No issues\./, /by setting its status on the board/],
   ])('Priorities: the empty %s view says what belongs there and the next step', async (view, what, next) => {
