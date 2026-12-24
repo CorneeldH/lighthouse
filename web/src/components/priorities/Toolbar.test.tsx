@@ -20,6 +20,8 @@ function renderToolbar(view: 'deps' | 'milestones' | 'status') {
       onAllMilestones={vi.fn()}
       msOrder="computed"
       onMsOrder={vi.fn()}
+      blockOrder="state"
+      onBlockOrder={vi.fn()}
       depsOrder="prio"
       onDepsOrder={vi.fn()}
       highlight={null}
@@ -65,6 +67,17 @@ describe('Toolbar on the Status view', () => {
     renderToolbar('deps')
     expect(screen.getByRole('list', { name: 'Legend' })).toBeTruthy()
     expect(screen.queryByRole('group', { name: 'Waits' })).toBeNull()
+  })
+})
+
+describe('Toolbar on the Milestones view', () => {
+  it('offers the order of the blocks there only', () => {
+    renderToolbar('milestones')
+    const blocks = within(screen.getByRole('group', { name: 'Blocks' })).getAllByRole('button')
+    expect(blocks.map((b) => [b.textContent, b.getAttribute('aria-pressed')])).toEqual([['State', 'true'], ['Number', 'false']])
+    cleanup()
+    renderToolbar('deps')
+    expect(screen.queryByRole('group', { name: 'Blocks' })).toBeNull()
   })
 })
 

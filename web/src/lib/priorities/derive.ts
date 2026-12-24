@@ -384,6 +384,8 @@ export interface Block {
   blocked: boolean
 }
 
+const isOpenState = (state: IssueStateName): boolean => state !== 'done'
+
 const GROUP_ORDER: IssueStateName[] = ['done', 'needs_action', 'active', 'ready', 'needs_session']
 
 export interface MilestoneRow {
@@ -490,7 +492,7 @@ function groupBlocks(workBlocks: Block[], g: IssueStateName): Block[] {
 // The open work of a bar: grouped by GROUP_ORDER, within a group in the order of orderOwnNodes.
 function openBlocks(own: GNode[]): Block[] {
   const blocks = orderOwnNodes(own).map(toBlock)
-  return GROUP_ORDER.filter((g) => g !== 'done').flatMap((g) => groupBlocks(blocks, g))
+  return GROUP_ORDER.filter(isOpenState).flatMap((g) => groupBlocks(blocks, g))
 }
 
 // Done blocks first, then the open work.
@@ -607,6 +609,15 @@ export function isOpenMilestone(ref: MilestoneRef | null): boolean {
   return ref !== null && ref.state.toLowerCase() === 'open'
 }
 
+export type BlockOrder = 'state' | 'number'
+
+// The blocks of a row in the chosen order. They come in the state order; by number the finished
+// ones stay in front, so a bar still reads as progress.
+export function inBlockOrder<T extends Block>(blocks: T[], order: BlockOrder): T[] {
+  if (order === 'state') return blocks
+  return [...blocks].sort((a, b) => Number(isOpenState(a.state)) - Number(isOpenState(b.state)) || (a.repo < b.repo ? -1 : a.repo > b.repo ? 1 : 0) || a.nr - b.nr)
+}
+
 export interface BacklogBlock extends Block {
   // Title of the closed milestone the issue is still in; null when it has none.
   closedMilestone: string | null
@@ -700,7 +711,7 @@ export function statusBoard(
   )
 
   for (const node of graph.nodes.values()) {
-    if (node.external || !slugs.has(node.repo) || node.state === 'done') continue
+    if (node.external || !slugs.has(node.repo) || !isOpenState(node.state)) continue
     const ms = isOpenMilestone(node.milestone) ? node.milestone : null
     if (!keep(ms ? milestoneKey(node.repo, ms.number) : MILESTONE_FILTER_BACKLOG)) continue
     const wait = waitOf(node, graph, issues.get(node.key)?.labels ?? [])

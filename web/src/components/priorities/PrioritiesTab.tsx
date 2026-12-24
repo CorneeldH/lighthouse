@@ -154,7 +154,8 @@ export function PrioritiesTab(): JSX.Element {
   }
   const pendingRepos = new Set(slugs.filter(ranks.isPending))
 
-  const props = { graph, repos, selected, colors, order: prefs.msOrder, depsOrder: prefs.depsOrder, onMove, pendingRepos, milestoneFilter: milestoneSelected, waitFilter: waitsSelected,
+  const props = { graph, repos, selected, colors, order: prefs.msOrder, blockOrder: prefs.blockOrder, backlogOpen: prefs.backlogOpen,
+    onBacklogOpen: (backlogOpen: boolean) => update({ ...prefs, backlogOpen }), depsOrder: prefs.depsOrder, onMove, pendingRepos, milestoneFilter: milestoneSelected, waitFilter: waitsSelected,
     // Status shows no legend, so nothing is dimmed there; the choice waits for the other views.
     highlight: prefs.view === 'status' ? null : highlight }
   const empty = data !== undefined && repos.length === 0
@@ -179,6 +180,8 @@ export function PrioritiesTab(): JSX.Element {
               onAllMilestones={allMilestones}
               msOrder={prefs.msOrder}
               onMsOrder={(msOrder) => update({ ...prefs, msOrder })}
+              blockOrder={prefs.blockOrder}
+              onBlockOrder={(blockOrder) => update({ ...prefs, blockOrder })}
               depsOrder={prefs.depsOrder}
               onDepsOrder={(depsOrder) => update({ ...prefs, depsOrder })}
               highlight={highlight}

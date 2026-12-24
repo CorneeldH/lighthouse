@@ -1,16 +1,18 @@
-import { ChevronDown, ChevronUp } from 'lucide-react'
+import { ChevronDown, ChevronRight, ChevronUp } from 'lucide-react'
 import { EmptyState } from '@/components/EmptyState'
 import { issueHref } from '@/lib/issueHref'
 import { MilestoneTitle } from './MilestoneTitle'
 import { useLayoutEffect, useRef, useState, type JSX } from 'react'
 import {
   backlogBlocks,
+  inBlockOrder,
   milestoneRows,
   placeInRepo,
   priorityOrder,
   sortMilestoneRows,
   type BacklogBlock,
   type Block as BlockData,
+  type BlockOrder,
   type GNode,
   type MilestoneRow,
 } from '@/lib/priorities/derive'
@@ -106,17 +108,19 @@ function Row({
   row,
   colors,
   moves,
+  blockOrder,
   highlight,
 }: {
   row: MilestoneRow
   colors: Map<string, string>
   moves?: Moves
+  blockOrder: BlockOrder
   highlight?: Highlight | null
 }): JSX.Element {
   const color = colors.get(`${row.repo}#m${row.number}`) ?? NO_MILESTONE_COLOR
   const [barRef, barWidth] = useWidth<HTMLDivElement>()
   // Outside blockers have their own column (row.outside); the bar holds the milestone's own blocks.
-  const own = row.blocks
+  const own = inBlockOrder(row.blocks, blockOrder)
   const blockWidth = own.length === 0 ? 0 : (barWidth - BAR_GAP * (own.length - 1)) / own.length
   const showLabel = blockWidth >= MIN_LABEL_WIDTH
   // The bar shows each number once a block is wide enough; only below that does the row
@@ -242,12 +246,36 @@ function Row({
   )
 }
 
+// Whether the backlog is unfolded, and the click that changes it.
+interface Fold {
+  open: boolean
+  onToggle: () => void
+}
+
+function BacklogTitle({ fold }: { fold?: Fold }): JSX.Element {
+  if (fold === undefined) return <>Open issues</>
+  const Icon = fold.open ? ChevronDown : ChevronRight
+  return (
+    <button
+      type="button"
+      aria-expanded={fold.open}
+      className="inline-flex min-h-6 items-center gap-1 rounded hover:underline pointer-coarse:min-h-11"
+      onClick={fold.onToggle}
+    >
+      Backlog
+      <Icon aria-hidden className="size-3.5" />
+    </button>
+  )
+}
+
 // The open issues without an open milestone. There is no progress to show, so its blocks have one
-// fixed width with a number and wrap over as many lines as they need.
+// fixed width with a number and wrap over as many lines as they need. Next to milestones the row
+// folds; without any milestone it is all there is, so it has no fold and stays open.
 function BacklogRow({
   blocks,
   prefix,
   indent,
+  fold,
   highlight,
 }: {
   blocks: BacklogBlock[]
@@ -255,8 +283,10 @@ function BacklogRow({
   prefix: boolean
   // Keeps the swatch in line with the rows that have move buttons.
   indent: boolean
+  fold?: Fold
   highlight?: Highlight | null
 }): JSX.Element {
+  const open = fold === undefined || fold.open
   const titleOf = (b: BacklogBlock) =>
     `${prefix ? `${b.repo} ` : ''}${b.nr} ${b.title}${b.closedMilestone === null ? '' : ` · ${b.closedMilestone} (closed)`}`
   return (
@@ -265,37 +295,47 @@ function BacklogRow({
         {indent && <span aria-hidden className="w-6 shrink-0 pointer-coarse:w-11" />}
         <i className="mt-0.5 size-3.5 shrink-0 rounded-sm" style={{ background: NO_MILESTONE_COLOR }} />
         <div>
-          Backlog
+          <BacklogTitle fold={fold} />
           <small className="block text-xs font-normal text-muted-foreground">
             {`no milestone · ${openCounts(blocks)}`}
           </small>
         </div>
       </div>
-      <div className="flex items-start gap-2">
-        {/* As wide as the outside-blocker column, so the blocks start where the bars do; on a phone they take the full width. */}
-        <div className="hidden w-24 shrink-0 sm:block" />
-        <div data-testid="backlog-blocks" className="flex min-w-0 flex-1 flex-wrap gap-1">
-          {blocks.map((b) => (
-            <Block
-              key={`${b.repo}#${b.nr}`}
-              state={b.state}
-              blocked={b.blocked}
-              color={NO_MILESTONE_COLOR}
-              title={titleOf(b)}
-              href={issueHref(b.repo, b.nr, b.url)}
-              label={b.nr}
-              dimmed={!matchesHighlight(highlight, b)}
-              className="h-[18px] w-10"
-            />
-          ))}
+      {open ? (
+        <div className="flex items-start gap-2">
+          {/* As wide as the outside-blocker column, so the blocks start where the bars do; on a phone they take the full width. */}
+          <div className="hidden w-24 shrink-0 sm:block" />
+          <div data-testid="backlog-blocks" className="flex min-w-0 flex-1 flex-wrap gap-1">
+            {blocks.map((b) => (
+              <Block
+                key={`${b.repo}#${b.nr}`}
+                state={b.state}
+                blocked={b.blocked}
+                color={NO_MILESTONE_COLOR}
+                title={titleOf(b)}
+                href={issueHref(b.repo, b.nr, b.url)}
+                label={b.nr}
+                dimmed={!matchesHighlight(highlight, b)}
+                className="h-[18px] w-10"
+              />
+            ))}
+          </div>
         </div>
-      </div>
+      ) : (
+        <div className="hidden sm:block" />
+      )}
       <div className="sm:text-right">
         <b className="text-stat font-bold">{blocks.length}</b>
         <small className="block text-xs text-muted-foreground">to do</small>
       </div>
     </div>
   )
+}
+
+// Sets what has no priority, or no milestone, apart from the rows above it.
+function Divider({ label }: { label?: string }): JSX.Element {
+  if (label === undefined) return <hr className="mt-3 border-border" />
+  return <h4 className="mt-3 border-t border-border pt-3 text-compact font-semibold">{label}</h4>
 }
 
 export function MilestonesView({
@@ -306,6 +346,9 @@ export function MilestonesView({
   order = 'computed',
   onMove,
   pendingRepos,
+  blockOrder = 'state',
+  backlogOpen = false,
+  onBacklogOpen,
   highlight,
 }: ViewProps): JSX.Element {
   const computed = sortMilestoneRows(
@@ -336,23 +379,27 @@ export function MilestonesView({
       onMove: (dir) => onMove?.(row, dir),
     }
   }
-  const backlog = backlogBlocks(graph, selected)
-  // In priority order the rows without a rank come last, with the backlog below them.
-  const ranked = priority ? rows.filter((r) => r.rank !== null) : rows
-  const unranked = priority ? rows.filter((r) => r.rank === null) : []
+  const backlog = inBlockOrder(backlogBlocks(graph, selected), blockOrder)
+  // In priority order the rows without a rank go below the ranked ones, with the backlog. As long
+  // as no milestone has a rank they stay on top, and only the backlog is set apart.
+  const split = priority && rows.some((r) => r.rank !== null)
+  const top = split ? rows.filter((r) => r.rank !== null) : rows
+  const below = split ? rows.filter((r) => r.rank === null) : []
   const renderRow = (row: MilestoneRow) => (
-    <Row key={`${row.repo}#m${row.number}`} row={row} colors={colors} moves={movesOf(row)} highlight={highlight} />
+    <Row key={`${row.repo}#m${row.number}`} row={row} colors={colors} moves={movesOf(row)} blockOrder={blockOrder} highlight={highlight} />
   )
+  const hasMilestones = rows.length > 0
+  const fold = hasMilestones ? { open: backlogOpen, onToggle: () => onBacklogOpen?.(!backlogOpen) } : undefined
   return (
     <div data-testid="view-milestones" className="flex flex-col gap-3">
-      {rows.length === 0 && <EmptyState what="No open milestones." next="Create a milestone on the forge and give it issues; it appears here." />}
-      {ranked.map(renderRow)}
-      {priority && unranked.length + backlog.length > 0 && (
-        <h4 className="mt-3 border-t border-border pt-3 text-compact font-semibold">No priority yet</h4>
+      {!hasMilestones && backlog.length === 0 && (
+        <EmptyState what="No open milestones." next="Create a milestone on the forge and give it issues; it appears here." />
       )}
-      {unranked.map(renderRow)}
+      {top.map(renderRow)}
+      {hasMilestones && below.length + backlog.length > 0 && <Divider label={priority ? 'No priority yet' : undefined} />}
+      {below.map(renderRow)}
       {backlog.length > 0 && (
-        <BacklogRow blocks={backlog} prefix={selected.size > 1} indent={priority} highlight={highlight} />
+        <BacklogRow blocks={backlog} prefix={selected.size > 1} indent={priority && hasMilestones} fold={fold} highlight={highlight} />
       )}
     </div>
   )

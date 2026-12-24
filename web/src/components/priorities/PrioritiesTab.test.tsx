@@ -324,6 +324,7 @@ describe('PrioritiesTab', () => {
       expect(litCards()).toEqual(['1', '2'])
       show(/^Milestones/)
       expect(litBlocks()).toEqual(['1', '2'])
+      fireEvent.click(screen.getByRole('button', { name: 'Backlog' }))
       expect(litBacklog()).toEqual([])
       expect(within(screen.getByTestId('backlog')).getAllByTestId('block')).toHaveLength(2)
       // Status has no legend: its columns name the state, and nothing is dimmed there.
@@ -338,7 +339,19 @@ describe('PrioritiesTab', () => {
       fireEvent.click(button('blocked'))
       expect(litCards()).toEqual(['2', '4'])
       show(/^Milestones/)
+      fireEvent.click(screen.getByRole('button', { name: 'Backlog' }))
       expect(litBacklog()).toEqual(['4'])
+    })
+
+    it('remembers the unfolded backlog and the order of the blocks for the next visit', async () => {
+      await open()
+      show(/^Milestones/)
+      fireEvent.click(screen.getByRole('button', { name: 'Backlog', expanded: false }))
+      fireEvent.click(within(screen.getByRole('group', { name: 'Blocks' })).getByRole('button', { name: 'Number' }))
+      cleanup()
+      renderTab()
+      expect(await screen.findByRole('button', { name: 'Backlog', expanded: true })).toBeTruthy()
+      expect(within(screen.getByRole('group', { name: 'Blocks' })).getByRole('button', { name: 'Number' }).getAttribute('aria-pressed')).toBe('true')
     })
 
     it('keeps the choice through an Escape on Status, where no legend shows it', async () => {

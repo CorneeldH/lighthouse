@@ -4,7 +4,7 @@ import { HUMAN_TURN_CLASS } from '@/components/linkClass'
 import { roleClass } from '@/components/role'
 import type { ViewId } from '@/lib/priorities/prefs'
 import type { DepsOrder } from './layout'
-import { STATUS_ORDER, type IssueStateName, type WaitKind } from '@/lib/priorities/derive'
+import { STATUS_ORDER, type BlockOrder, type IssueStateName, type WaitKind } from '@/lib/priorities/derive'
 import type { Highlight } from '@/lib/priorities/highlight'
 import { STATE_LABEL } from '@/lib/priorities/stateLabel'
 import { Block, Cross } from './Block'
@@ -31,6 +31,8 @@ interface ToolbarProps {
   onAllMilestones: (on: boolean) => void
   msOrder: 'computed' | 'priority'
   onMsOrder: (o: 'computed' | 'priority') => void
+  blockOrder: BlockOrder
+  onBlockOrder: (o: BlockOrder) => void
   depsOrder: DepsOrder
   onDepsOrder: (o: DepsOrder) => void
   highlight: Highlight | null
@@ -60,6 +62,12 @@ const VIEWS: Array<{ id: ViewId; label: string }> = [
 const ORDERS: Array<{ id: 'computed' | 'priority'; label: string; name: string }> = [
   { id: 'computed', label: '%', name: '% done' },
   { id: 'priority', label: 'Priority', name: 'Priority' },
+]
+
+// The order of the blocks within one row of Milestones.
+const BLOCK_ORDERS: Array<{ id: BlockOrder; label: string }> = [
+  { id: 'state', label: 'State' },
+  { id: 'number', label: 'Number' },
 ]
 
 const SORTS: Array<{ id: DepsOrder; label: string }> = [
@@ -135,6 +143,8 @@ export function Toolbar({
   onAllMilestones,
   msOrder,
   onMsOrder,
+  blockOrder,
+  onBlockOrder,
   depsOrder,
   onDepsOrder,
   highlight,
@@ -157,6 +167,7 @@ export function Toolbar({
       </div>
       <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
         {view === 'milestones' && <Segments label="Order" options={ORDERS} value={msOrder} onChange={onMsOrder} />}
+        {view === 'milestones' && <Segments label="Blocks" options={BLOCK_ORDERS} value={blockOrder} onChange={onBlockOrder} />}
         {view === 'deps' && <Segments label="Sort" options={SORTS} value={depsOrder} onChange={onDepsOrder} />}
         <MultiFilter
           label="Repos"
