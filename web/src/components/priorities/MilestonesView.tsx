@@ -36,10 +36,15 @@ const ROW = 'grid grid-cols-1 items-center gap-4 rounded-lg border p-4 sm:grid-c
 const colorOf = (colors: Map<string, string>, n: GNode): string =>
   n.milestone ? (colors.get(`${n.repo}#m${n.milestone.number}`) ?? NO_MILESTONE_COLOR) : NO_MILESTONE_COLOR
 
+// The open issues of a row: how many are active and how many are not yet.
+function openCounts(blocks: BlockData[]): string {
+  const open = blocks.filter((b) => b.state !== 'done')
+  const active = open.filter((b) => b.state === 'active').length
+  return `${active} active · ${open.length - active} not yet`
+}
+
 function meta(row: MilestoneRow, own: BlockData[]): string {
-  const active = own.filter((b) => b.state === 'active').length
-  const notYet = own.filter((b) => b.state !== 'active' && b.state !== 'done').length
-  const base = `${row.done} done · ${active} active · ${notYet} not yet`
+  const base = `${row.done} done · ${openCounts(own)}`
   const n = row.outside.length
   return n === 0 ? base : `${base} · ${n} outside blocker${n === 1 ? '' : 's'}`
 }
@@ -252,7 +257,6 @@ function BacklogRow({
   indent: boolean
   highlight?: Highlight | null
 }): JSX.Element {
-  const active = blocks.filter((b) => b.state === 'active').length
   const titleOf = (b: BacklogBlock) =>
     `${prefix ? `${b.repo} ` : ''}${b.nr} ${b.title}${b.closedMilestone === null ? '' : ` · ${b.closedMilestone} (closed)`}`
   return (
@@ -263,12 +267,13 @@ function BacklogRow({
         <div>
           Backlog
           <small className="block text-xs font-normal text-muted-foreground">
-            {`no milestone · ${active} active · ${blocks.length - active} not yet`}
+            {`no milestone · ${openCounts(blocks)}`}
           </small>
         </div>
       </div>
       <div className="flex items-start gap-2">
-        <div className={OUTSIDE_COL} />
+        {/* As wide as the outside-blocker column, so the blocks start where the bars do; on a phone they take the full width. */}
+        <div className="hidden w-24 shrink-0 sm:block" />
         <div data-testid="backlog-blocks" className="flex min-w-0 flex-1 flex-wrap gap-1">
           {blocks.map((b) => (
             <Block
