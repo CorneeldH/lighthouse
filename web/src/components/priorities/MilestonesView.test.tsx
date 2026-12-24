@@ -493,9 +493,9 @@ describe('MilestonesView', () => {
       expect(parts()).toEqual([`ms-${A}#m1`])
     })
 
-    it('keeps the milestones on top when none has a rank, with the backlog under "No priority yet"', () => {
-      prio([repo(A, [iss(1, 1), iss(9, null)], [ms(1, 0, 1)])])
-      expect(parts()).toEqual([`ms-${A}#m1`, 'No priority yet', 'backlog'])
+    it.each(['priority', 'computed'] as const)('ends with the backlog as a plain row when no milestone has a rank (%s)', (order) => {
+      prio([repo(A, [iss(1, 1), iss(9, null)], [ms(1, 0, 1)])], { order })
+      expect(parts()).toEqual([`ms-${A}#m1`, 'backlog'])
     })
 
     it('sets the backlog apart with a bare line in Computed mode', () => {

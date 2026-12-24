@@ -381,8 +381,9 @@ export function MilestonesView({
   }
   const backlog = inBlockOrder(backlogBlocks(graph, selected), blockOrder)
   // In priority order the rows without a rank go below the ranked ones, with the backlog. As long
-  // as no milestone has a rank they stay on top, and only the backlog is set apart.
-  const split = priority && rows.some((r) => r.rank !== null)
+  // as no milestone has a rank nothing is set apart: the backlog is simply the last row.
+  const ranked = rows.some((r) => r.rank !== null)
+  const split = priority && ranked
   const top = split ? rows.filter((r) => r.rank !== null) : rows
   const below = split ? rows.filter((r) => r.rank === null) : []
   const renderRow = (row: MilestoneRow) => (
@@ -396,7 +397,7 @@ export function MilestonesView({
         <EmptyState what="No open milestones." next="Create a milestone on the forge and give it issues; it appears here." />
       )}
       {top.map(renderRow)}
-      {hasMilestones && below.length + backlog.length > 0 && <Divider label={priority ? 'No priority yet' : undefined} />}
+      {ranked && below.length + backlog.length > 0 && <Divider label={priority ? 'No priority yet' : undefined} />}
       {below.map(renderRow)}
       {backlog.length > 0 && (
         <BacklogRow blocks={backlog} prefix={selected.size > 1} indent={priority && hasMilestones} fold={fold} highlight={highlight} />

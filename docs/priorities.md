@@ -57,8 +57,8 @@ levert ze op `/api/priorities`. De pagina leest, op één plek na: de rang van e
 De weergave Milestones heeft een schakelaar `Computed` / `Priority`. In `Computed` geldt de
 berekende volgorde. In `Priority` staan milestones met een rang bovenaan, op rang, en de
 milestones zonder rang daaronder in de berekende volgorde, onder het kopje *No priority yet*, met
-de Backlog als laatste rij. Heeft nog geen milestone een rang, dan blijven de milestones boven dat
-kopje en staat alleen de Backlog eronder. In `Computed` scheidt een lijn de Backlog van de milestones. De knoppen `Up` en `Down` wijzigen
+de Backlog als laatste rij. In `Computed` scheidt een lijn de Backlog van de milestones. Heeft nog geen milestone een rang,
+dan is er geen kopje en geen lijn: de Backlog staat als gewone laatste rij onder de milestones. De knoppen `Up` en `Down` wijzigen
 de rang.
 
 - **De regel.** De rang staat in de beschrijving van de milestone, als een regel
