@@ -119,8 +119,9 @@ De SPA leidt deze begrippen af in `web/src/lib/priorities/derive.ts`; de server 
   (`blocked`): het kruis over de vorm. Een gesloten issue is nooit geblokkeerd. De
   milestone-balk groepeert de blokjes per toestand, van links naar rechts: done, needs action,
   active, to do (eerst zonder kruis), needs session. Binnen een groep staat eerst wat het minst diep
-  in een keten van blokkades zit, dan het laagste nummer; een laag nummer dat op een lange keten
-  wacht, staat dus achter een hoger nummer dat op één issue wacht. `lighthouse state show` drukt dezelfde status
+  in een keten van blokkades zit, dan op repo (telt alleen in de Backlog, die repo's kan mengen) en
+  dan op nummer; issues in dezelfde cyclus van blokkades blijven bij elkaar. Een laag nummer dat op
+  een lange keten wacht, staat dus achter een hoger nummer dat op één issue wacht. `lighthouse state show` drukt dezelfde status
   af (`state: #<nr> <status>`, met `, blocked` erachter bij een blokkade). De API levert daarvoor
   per issue `labels` (de sleutels van de `needs_*`- en `blocked_*`-labels op het issue, nooit
   `null` bij de server), `open_question`, `prio_weight` en `factor` (zie *Prio-gewicht*), en per
