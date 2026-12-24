@@ -2,6 +2,7 @@ import cases from '../../../../tests/pack/fixtures/issue-state/cases.json'
 import { describe, expect, it } from 'vitest'
 import type { Issue, Repo, Run } from '../../api/lighthouse'
 import {
+  backlogBlocks,
   buildGraph,
   issueState,
   isShaping,
@@ -13,7 +14,6 @@ import {
   milestoneKey,
   sortMilestoneRows,
   statusBoard,
-  withoutMilestone,
 } from './derive'
 
 const R = 'a/x'
@@ -505,24 +505,31 @@ describe('sortMilestoneRows', () => {
   })
 })
 
-describe('withoutMilestone', () => {
-  it('lists closed-milestone issues and sorts relation first, then number desc', () => {
+describe('backlogBlocks', () => {
+  const ms = (number: number, state: string) => ({ milestone: { number, title: `M${number}`, state, url: `u-m${number}` } })
+
+  it('holds the open issues without an open milestone, and names a closed one', () => {
+    const rs = [repo(R, [iss(10), iss(30, [], ms(2, 'closed')), iss(40, [], ms(3, 'open')), iss(50, [['z/q', 7]])])]
+    const blocks = backlogBlocks(buildGraph(rs, []), new Set([R]))
+    expect(blocks.map((b) => [b.nr, b.closedMilestone])).toEqual([[10, null], [30, 'M2'], [50, null]])
+  })
+
+  it('groups by state like a milestone bar, with blocked last in to do', () => {
     const rs = [
       repo(R, [
-        iss(10),
-        iss(20),
-        iss(5, [[R, 7]]),
-        iss(7),
-        iss(30, [], { milestone: { number: 2, title: 'Old', state: 'closed', url: 'u-old' } }),
-        iss(40, [], { milestone: { number: 3, title: 'Live', state: 'open', url: 'u-live' } }),
+        iss(1, [[R, 9]]),
+        iss(2, [], { labels: ['needs_session'] }),
+        iss(3, [], { status: 'In progress' }),
+        iss(4, [], { labels: ['needs_action'] }),
+        iss(9),
       ]),
     ]
-    const rows = withoutMilestone(rs, buildGraph(rs, []))
-    expect(rows.map((r) => r.node.number)).toEqual([7, 5, 30, 20, 10])
-    expect(rows[0]).toMatchObject({ relation: 'blocks', relatedNumber: 5 })
-    expect(rows[1]).toMatchObject({ relation: 'waits', relatedNumber: 7 })
-    expect(rows[2].closedMilestone).toEqual({ title: 'Old', url: 'u-old' })
-    expect(rows[3].closedMilestone).toBeNull()
+    expect(backlogBlocks(buildGraph(rs, []), new Set([R])).map((b) => b.nr)).toEqual([4, 3, 9, 1, 2])
+  })
+
+  it('leaves out a repo that is not selected', () => {
+    const rs = [repo(R, [iss(1)]), repo('b/y', [iss(2)])]
+    expect(backlogBlocks(buildGraph(rs, []), new Set(['b/y'])).map((b) => b.nr)).toEqual([2])
   })
 })
 

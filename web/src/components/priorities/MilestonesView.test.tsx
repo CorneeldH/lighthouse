@@ -5,6 +5,7 @@ import type { Issue, Milestone, Repo, Run } from '@/api/lighthouse'
 import { buildGraph, type MilestoneRow } from '@/lib/priorities/derive'
 import { assignColors } from '@/lib/priorities/palette'
 import { MilestonesView } from './MilestonesView'
+import type { ViewProps } from './types'
 
 // jsdom has no layout: the bar reports `barWidth`, and the ResizeObserver fires once on observe.
 let barWidth = 1000
@@ -65,14 +66,14 @@ const ms = (number: number, done: number, open: number, description = ''): Miles
 })
 const repo = (slug: string, issues: Issue[], milestones: Milestone[]): Repo => ({ slug, issues, milestones })
 
-function view(repos: Repo[], selected: string[] = [A], runs: Run[] = [], highlight: Highlight | null = null) {
+function view(repos: Repo[], selected: string[] = [A], runs: Run[] = [], highlight: Highlight | null = null, extra: Partial<ViewProps> = {}) {
   const graph = buildGraph(repos, runs)
   const colors = assignColors(
     repos
       .filter((r) => selected.includes(r.slug))
       .flatMap((r) => (r.milestones ?? []).map((m) => ({ repo: r.slug, number: m.number }))),
   )
-  return render(<MilestonesView graph={graph} repos={repos} selected={new Set(selected)} colors={colors} highlight={highlight} />)
+  return render(<MilestonesView graph={graph} repos={repos} selected={new Set(selected)} colors={colors} highlight={highlight} {...extra} />)
 }
 const row = (key: string) => screen.getByTestId(`ms-${key}`)
 const blocks = (key: string) => within(row(key)).getAllByTestId('block')
@@ -317,6 +318,75 @@ describe('MilestonesView', () => {
     expect(screen.getByTestId('view-milestones')).toBeTruthy()
   })
 
+  describe('backlog', () => {
+    const backlog = () => within(screen.getByTestId('backlog'))
+
+    it('shows the open issues without a milestone in one last row, each with its number and link', () => {
+      view([repo(A, [iss(7, null), iss(8, null, [], { status: 'In progress' }), iss(1, 1)], [ms(1, 0, 1)])], [A], [], null, { backlogOpen: true })
+      expect(backlog().getAllByTestId('block').map((b) => [b.textContent, b.title, b.getAttribute('href')])).toEqual([
+        ['8', '8 title-8', '/api/latest-comment?repo=a%2Fx&issue=8'],
+        ['7', '7 title-7', '/api/latest-comment?repo=a%2Fx&issue=7'],
+      ])
+      expect(backlog().getByText('no milestone · 1 active · 1 not yet')).toBeTruthy()
+      expect(screen.getByTestId('view-milestones').lastElementChild).toBe(screen.getByTestId('backlog'))
+    })
+
+    it('keeps the numbers and wraps when the blocks do not fit on one line', () => {
+      barWidth = 20
+      view([repo(A, Array.from({ length: 30 }, (_, i) => iss(i + 1, null)), [])])
+      expect(backlog().getAllByTestId('block').every((b) => b.textContent !== '')).toBe(true)
+      expect(backlog().getByTestId('backlog-blocks').className).toContain('flex-wrap')
+    })
+
+    it('names a closed milestone, and the repo when more than one is in view', () => {
+      const closed = { milestone: { number: 2, state: 'closed', title: 'Old', url: 'u-old' } }
+      view([repo(A, [iss(7, null, [], closed)], []), repo('b/y', [iss(7, null)], [])], [A, 'b/y'])
+      expect(backlog().getAllByTestId('block').map((b) => b.title)).toEqual(['a/x 7 title-7 · Old (closed)', 'b/y 7 title-7'])
+    })
+
+    it('is folded next to milestones: the counts without blocks, and a click asks to unfold it', () => {
+      const onBacklogOpen = vi.fn()
+      view([repo(A, [iss(7, null), iss(1, 1)], [ms(1, 0, 1)])], [A], [], null, { onBacklogOpen })
+      expect(backlog().queryAllByTestId('block')).toHaveLength(0)
+      expect(backlog().getByText('no milestone · 0 active · 1 not yet')).toBeTruthy()
+      const button = backlog().getByRole('button', { name: 'Backlog', expanded: false })
+      fireEvent.click(button)
+      expect(onBacklogOpen).toHaveBeenCalledWith(true)
+    })
+
+    it('folds back on a click when it is open', () => {
+      const onBacklogOpen = vi.fn()
+      view([repo(A, [iss(7, null), iss(1, 1)], [ms(1, 0, 1)])], [A], [], null, { backlogOpen: true, onBacklogOpen })
+      fireEvent.click(backlog().getByRole('button', { name: 'Backlog', expanded: true }))
+      expect(onBacklogOpen).toHaveBeenCalledWith(false)
+    })
+
+    it('shows the issues open, without a fold or an empty state, when there is no milestone at all', () => {
+      view([repo(A, [iss(7, null)], [])], [A], [], null, { backlogOpen: false, order: 'priority' })
+      expect(backlog().getAllByTestId('block')).toHaveLength(1)
+      expect(backlog().getByText('Open issues')).toBeTruthy()
+      expect(backlog().queryByRole('button')).toBeNull()
+      expect(screen.queryByText('No open milestones.')).toBeNull()
+      expect(screen.queryByRole('heading', { name: 'No priority yet' })).toBeNull()
+    })
+
+    it('has no row when every open issue has a milestone', () => {
+      view([repo(A, [iss(1, 1)], [ms(1, 0, 1)])])
+      expect(screen.queryByTestId('backlog')).toBeNull()
+    })
+  })
+
+  it('orders the blocks by number on request, finished ones still first', () => {
+    const m = { ...ms(1, 1, 3), closed: [{ number: 9, title: 'closed-9', url: 'u9' }] } as Milestone
+    const r = repo(A, [iss(2, 1), iss(3, 1, [], { status: 'In progress' }), iss(1, 1, [[A, 2]]), iss(8, null), iss(7, null, [[A, 8]])], [m])
+    const numbers = (el: HTMLElement) => within(el).getAllByTestId('block').map((b) => b.textContent)
+    view([r], [A], [], null, { backlogOpen: true })
+    expect([numbers(row(`${A}#m1`)), numbers(screen.getByTestId('backlog'))]).toEqual([['9', '3', '2', '1'], ['8', '7']])
+    cleanup()
+    view([r], [A], [], null, { backlogOpen: true, blockOrder: 'number' })
+    expect([numbers(row(`${A}#m1`)), numbers(screen.getByTestId('backlog'))]).toEqual([['9', '1', '2', '3'], ['7', '8']])
+  })
+
   describe('priority order', () => {
     const B = 'b/y'
     // Computed order is m3 (1 open), m1 (2 open), m2 (3 open), m4 (empty); ranks put m2 first.
@@ -405,6 +475,33 @@ describe('MilestonesView', () => {
       }
       expect(btn(`${B}#m8`, 'Up').disabled).toBe(false)
       expect(btn(`${B}#m7`, 'Down').disabled).toBe(false)
+    })
+
+    // The rows and the heading of the unranked part, top to bottom.
+    const parts = () =>
+      Array.from(screen.getByTestId('view-milestones').children).map((e) => e.getAttribute('data-testid') ?? e.textContent)
+
+    it('sets the milestones without a rank and the backlog apart under "No priority yet"', () => {
+      const r = ranked()
+      prio([{ ...r, issues: [...(r.issues ?? []), iss(9, null)] }])
+      expect(parts()).toEqual([`ms-${A}#m2`, `ms-${A}#m1`, 'No priority yet', `ms-${A}#m3`, `ms-${A}#m4`, 'backlog'])
+      expect(screen.getByRole('heading', { name: 'No priority yet' })).toBeTruthy()
+    })
+
+    it('has no "No priority yet" when every milestone has a rank and the backlog is empty', () => {
+      prio([repo(A, [iss(1, 1)], [ms(1, 0, 1, 'Priority: 1')])])
+      expect(parts()).toEqual([`ms-${A}#m1`])
+    })
+
+    it.each(['priority', 'computed'] as const)('ends with the backlog as a plain row when no milestone has a rank (%s)', (order) => {
+      prio([repo(A, [iss(1, 1), iss(9, null)], [ms(1, 0, 1)])], { order })
+      expect(parts()).toEqual([`ms-${A}#m1`, 'backlog'])
+    })
+
+    it('sets the backlog apart with a bare line in Computed mode', () => {
+      const r = ranked()
+      prio([{ ...r, issues: [...(r.issues ?? []), iss(9, null)] }], { order: 'computed' })
+      expect(parts()).toEqual([`ms-${A}#m3`, `ms-${A}#m1`, `ms-${A}#m2`, `ms-${A}#m4`, '', 'backlog'])
     })
 
     it('numbers places per repo when repos are mixed', () => {

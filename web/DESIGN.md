@@ -160,7 +160,7 @@ These targets may be smaller than the UI-13 minimum (following the exceptions of
 
 - **A link in running text**, such as an issue link inside a sentence.
 - **The blocks in the milestone bar** (Priorities): each block has an equivalent, larger target
-  next to it, because the same issue is a full row in the Backlog view.
+  next to it, because the same open issue is a card in the Status view.
 - **A target with enough free space around it** that a pointer of the UI-13 size centred on it
   touches no other target. Name such a target here before you rely on this exception.
 

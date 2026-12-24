@@ -27,8 +27,7 @@ Showing more than one item. The choice is between a card per thing, a list, and 
 `Panel.tsx` is the card of the Machine strip blocks: one panel, one subject (open questions, returned
 issues, running runs). Inside it, `Stack.tsx` is a list, not cards
 per item. Today the panel carries a coloured icon tile from `tone.ts`; that tile is decoration and
-becomes `neutral` (UI-22), and the count pill becomes `neutral`. The Backlog view in Priorities is
-a ranking, so it is a table of rows.
+becomes `neutral` (UI-22), and the count pill becomes `neutral`.
 
 ## Rules touched
 

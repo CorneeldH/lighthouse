@@ -384,6 +384,8 @@ export interface Block {
   blocked: boolean
 }
 
+const isOpenState = (state: IssueStateName): boolean => state !== 'done'
+
 const GROUP_ORDER: IssueStateName[] = ['done', 'needs_action', 'active', 'ready', 'needs_session']
 
 export interface MilestoneRow {
@@ -487,14 +489,16 @@ function groupBlocks(workBlocks: Block[], g: IssueStateName): Block[] {
     : group
 }
 
-// Done blocks first, then the open work grouped by GROUP_ORDER.
+// The open work of a bar: grouped by GROUP_ORDER, within a group in the order of orderOwnNodes.
+function openBlocks(own: GNode[]): Block[] {
+  const blocks = orderOwnNodes(own).map(toBlock)
+  return GROUP_ORDER.filter(isOpenState).flatMap((g) => groupBlocks(blocks, g))
+}
+
+// Done blocks first, then the open work.
 // Outside blockers have their own column (row.outside); blocks holds the milestone's own.
 function milestoneBlocks(m: RepoMilestone, repoSlug: string, own: GNode[]): Block[] {
-  const workBlocks = orderOwnNodes(own).map(toBlock)
-  return [
-    ...doneBlocksOf(m, repoSlug),
-    ...GROUP_ORDER.filter((g) => g !== 'done').flatMap((g) => groupBlocks(workBlocks, g)),
-  ]
+  return [...doneBlocksOf(m, repoSlug), ...openBlocks(own)]
 }
 
 function milestoneRow(
@@ -600,41 +604,35 @@ export function sortMilestoneRows(rows: MilestoneRow[]): MilestoneRow[] {
   })
 }
 
-export interface UnassignedRow {
-  node: GNode
-  closedMilestone: { title: string; url: string } | null
-  relation: 'blocks' | 'waits' | null
-  relatedNumber?: number
-}
-
 // The one rule for "this milestone is still running"; a closed one counts as backlog.
 export function isOpenMilestone(ref: MilestoneRef | null): boolean {
   return ref !== null && ref.state.toLowerCase() === 'open'
 }
 
-export function withoutMilestone(_repos: Repo[], graph: Graph): UnassignedRow[] {
-  const rows: UnassignedRow[] = []
-  for (const node of graph.nodes.values()) {
-    if (node.external) continue
-    const closed = node.milestone !== null && !isOpenMilestone(node.milestone)
-    if (node.milestone !== null && !closed) continue
-    const blocks = graph.edges.filter((e) => e.from === node.key).map((e) => graph.nodes.get(e.to) as GNode)
-    const waits = graph.edges.filter((e) => e.to === node.key).map((e) => graph.nodes.get(e.from) as GNode)
-    const row: UnassignedRow = {
-      node,
-      closedMilestone: closed ? { title: (node.milestone as MilestoneRef).title, url: (node.milestone as MilestoneRef).url } : null,
-      relation: blocks.length > 0 ? 'blocks' : waits.length > 0 ? 'waits' : null,
-    }
-    const rel = blocks.length > 0 ? blocks : waits
-    if (rel.length > 0) row.relatedNumber = Math.min(...rel.map((r) => r.number))
-    rows.push(row)
-  }
-  return rows.sort(
-    (a, b) =>
-      Number(b.relation !== null) - Number(a.relation !== null) ||
-      b.node.number - a.node.number ||
-      (a.node.repo < b.node.repo ? -1 : 1),
+export type BlockOrder = 'state' | 'number'
+
+// The blocks of a row in the chosen order. They come in the state order; by number the finished
+// ones stay in front, so a bar still reads as progress.
+export function inBlockOrder<T extends Block>(blocks: T[], order: BlockOrder): T[] {
+  if (order === 'state') return blocks
+  return [...blocks].sort((a, b) => Number(isOpenState(a.state)) - Number(isOpenState(b.state)) || (a.repo < b.repo ? -1 : a.repo > b.repo ? 1 : 0) || a.nr - b.nr)
+}
+
+export interface BacklogBlock extends Block {
+  // Title of the closed milestone the issue is still in; null when it has none.
+  closedMilestone: string | null
+}
+
+// The blocks of the Backlog row: the open issues without an open milestone, in the order of the
+// open work of a milestone bar.
+export function backlogBlocks(graph: Graph, selected: ReadonlySet<string>): BacklogBlock[] {
+  const own = [...graph.nodes.values()].filter(
+    (n) => !n.external && selected.has(n.repo) && !isOpenMilestone(n.milestone),
   )
+  return openBlocks(own).map((b) => ({
+    ...b,
+    closedMilestone: graph.nodes.get(keyOf(b.repo, b.nr))?.milestone?.title ?? null,
+  }))
 }
 
 export interface StatusCard {
@@ -713,7 +711,7 @@ export function statusBoard(
   )
 
   for (const node of graph.nodes.values()) {
-    if (node.external || !slugs.has(node.repo) || node.state === 'done') continue
+    if (node.external || !slugs.has(node.repo) || !isOpenState(node.state)) continue
     const ms = isOpenMilestone(node.milestone) ? node.milestone : null
     if (!keep(ms ? milestoneKey(node.repo, ms.number) : MILESTONE_FILTER_BACKLOG)) continue
     const wait = waitOf(node, graph, issues.get(node.key)?.labels ?? [])

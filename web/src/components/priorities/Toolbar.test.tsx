@@ -4,12 +4,12 @@ import { Toolbar } from './Toolbar'
 
 afterEach(cleanup)
 
-function renderToolbar(view: 'deps' | 'milestones' | 'backlog' | 'status') {
+function renderToolbar(view: 'deps' | 'milestones' | 'status') {
   render(
     <Toolbar
       view={view}
       onView={vi.fn()}
-      counts={{ deps: 1, milestones: 2, backlog: 3, status: 4 }}
+      counts={{ deps: 1, milestones: 2, status: 4 }}
       repos={['o/a']}
       selected={new Set(['o/a'])}
       onToggleRepo={vi.fn()}
@@ -20,6 +20,8 @@ function renderToolbar(view: 'deps' | 'milestones' | 'backlog' | 'status') {
       onAllMilestones={vi.fn()}
       msOrder="computed"
       onMsOrder={vi.fn()}
+      blockOrder="state"
+      onBlockOrder={vi.fn()}
       depsOrder="prio"
       onDepsOrder={vi.fn()}
       highlight={null}
@@ -68,12 +70,23 @@ describe('Toolbar on the Status view', () => {
   })
 })
 
+describe('Toolbar on the Milestones view', () => {
+  it('offers the order of the blocks there only', () => {
+    renderToolbar('milestones')
+    const blocks = within(screen.getByRole('group', { name: 'Blocks' })).getAllByRole('button')
+    expect(blocks.map((b) => [b.textContent, b.getAttribute('aria-pressed')])).toEqual([['State', 'true'], ['Number', 'false']])
+    cleanup()
+    renderToolbar('deps')
+    expect(screen.queryByRole('group', { name: 'Blocks' })).toBeNull()
+  })
+})
+
 describe('Toolbar groups', () => {
   // Three kinds of control, three looks: the reader tells them apart without reading.
   it('shows the view as a tab with an underline, not as a filled pill', () => {
     renderToolbar('deps')
     const on = screen.getByRole('button', { name: /Dependencies/ })
-    const off = screen.getByRole('button', { name: /Backlog/ })
+    const off = screen.getByRole('button', { name: /^Milestones/ })
     expect(on.className).toContain('border-primary')
     expect(on.className).toContain('font-semibold')
     expect(on.className).not.toContain('bg-primary')
