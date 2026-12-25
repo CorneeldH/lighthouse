@@ -5,10 +5,12 @@ it without a browser (`load_record`) and compares the registered names with `sto
 (`compare`, rule 8).
 
 The recording (`record_part`, `record_story`) runs each part in a fresh browser context and
-writes one video per step to `work/rec/<part>/<step>.webm` with `page.screencast`. A step runs
-in a fixed order: the action of `record.py` (not in the video), the checks of its frames, then
-the recording: the frames, the sentence and half a second of rest. The real duration and the
-cut waits go to `work/timeline.json`.
+records each step with `page.screencast` to `work/rec/<part>/<step>.webm`. A step runs in a
+fixed order, all of it filmed: the action of `record.py`, then (after the frame checks) the
+frames, the sentence and half a second of rest. A cut wait (`Stage.wait_cut`) stops the
+screencast and starts a new segment afterwards (`<step>.1.webm`, `<step>.2.webm`, ...), so
+the wait is in no file; the montage joins the segments of a step in order. The real duration,
+the segments, where the sentence starts and the cut waits go to `work/timeline.json`.
 
 `record.py` must not do anything at load: only imports, functions, and constants. That is
 checked on the syntax tree before the file runs, so a `print`, `open` or network call at the
@@ -16,6 +18,7 @@ top level is reported and never executed.
 """
 
 import ast
+import contextlib
 import importlib.util
 import json
 import shutil
@@ -188,23 +191,74 @@ def compare(story: Story) -> list[Problem]:
 # --- recording ------------------------------------------------------------------------------
 
 
+@dataclass
+class Segment:
+    video: Path
+    recorded: float = 0.0  # wall-clock seconds between start and stop of the screencast
+
+
 class Stage:
     """What a function of `record.py` gets: the page, and a wait that is cut from the video."""
 
     def __init__(self, page, part: str) -> None:  # noqa: ANN001
         self.page = page
         self.part = part
+        self.segments: list[Segment] = []
+        self._base: Path | None = None
+        self._since: float | None = None  # start of the running segment, None when stopped
 
     def wait_cut(self, seconds: float) -> None:
         """Wait without recording; the start and end are kept for the part."""
+        recording = self._since is not None
+        if recording:
+            self._stop()
         images.wait_cut(self.page, seconds, part=self.part)
+        if recording:
+            self._start()
+
+    def begin_step(self, base: Path) -> None:
+        """Start the first segment of a step at `base` (`<step>.webm`)."""
+        self.segments = []
+        self._base = base
+        self._start()
+
+    def end_step(self) -> None:
+        """Stop the running segment, if any."""
+        if self._since is not None:
+            self._stop()
+
+    def filmed(self) -> float:
+        """Seconds of video recorded so far in this step, cut waits left out."""
+        done = sum(segment.recorded for segment in self.segments if segment is not self._running())
+        running = time.monotonic() - self._since if self._since is not None else 0.0
+        return done + running
+
+    def _running(self) -> Segment | None:
+        return self.segments[-1] if self._since is not None and self.segments else None
+
+    def _start(self) -> None:
+        assert self._base is not None  # noqa: S101 - begin_step sets it
+        n = len(self.segments)
+        path = self._base if n == 0 else self._base.with_name(f"{self._base.stem}.{n}.webm")
+        self.page.screencast.start(path=path, size=VIEWPORT)
+        self.segments.append(Segment(path))
+        self._since = time.monotonic()
+
+    def _stop(self) -> None:
+        since, self._since = self._since, None
+        try:
+            self.page.screencast.stop()
+        finally:
+            self.segments[-1].recorded = time.monotonic() - since
 
 
 @dataclass(frozen=True)
 class StepTiming:
-    video: Path
-    start: float  # seconds from the first action of the part to the start of the recording
+    video: Path  # the first segment, `<step>.webm`
+    start: float  # seconds from the first action of the part to the start of the sentence
     seconds: float  # the planned length: sentence plus rest
+    sentence_at: float = 0.0  # seconds of video (segments joined) before the sentence starts
+    segments: tuple[Segment, ...] = ()
 
 
 @dataclass
@@ -316,6 +370,11 @@ _BADGE_JS = """(css) => {
 }"""
 
 
+def _badge(story: Story, page) -> None:  # noqa: ANN001
+    if story.data == "fictional":
+        page.evaluate(_BADGE_JS, images.fictional_badge_css)
+
+
 def record_part(
     part_key: str,
     story: Story,
@@ -357,34 +416,40 @@ def record_part(
             if declared is None:
                 msg = f"stap {step.name} staat niet in record.py"
                 raise RecordError(msg)
+            video = out_dir / f"{step.name}.webm"
+            seconds = step_seconds(step, durations)
             try:
-                returned = declared.fn(current)
+                _badge(story, page)
+                current.begin_step(video)
+                try:
+                    returned = declared.fn(current)
+                except RecordError:
+                    raise
+                except Exception as error:  # noqa: BLE001 - whatever the action raises stops the recording
+                    msg = f"stap {step.name}: de handeling mislukt: {_first_line(error)}"
+                    raise RecordError(msg) from error
+                frames = _check_frames(step, declared.frames, returned, page)
+                # A navigation or `set_content` in the action drops the badge: put it back.
+                _badge(story, page)
+                sentence_at = current.filmed()
+                began = time.monotonic()
+                for name, locator in frames.items():
+                    locator.evaluate(images.frame_overlay_js(labels[step.name].get(name, name)))
+                page.wait_for_timeout(seconds * 1000)
+                current.end_step()
+                _clear_frames(page)
             except RecordError:
                 raise
-            except Exception as error:  # noqa: BLE001 - whatever the action raises stops the recording
-                msg = f"stap {step.name}: de handeling mislukt: {_first_line(error)}"
-                raise RecordError(msg) from error
-            frames = _check_frames(step, declared.frames, returned, page)
-            seconds = step_seconds(step, durations)
-            if story.data == "fictional":
-                # After the action: a navigation or `set_content` drops what was there.
-                page.evaluate(_BADGE_JS, images.fictional_badge_css)
-            video = out_dir / f"{step.name}.webm"
-            began = time.monotonic()
-            try:
-                page.screencast.start(path=video, size=VIEWPORT)
-                try:
-                    for name, locator in frames.items():
-                        locator.evaluate(images.frame_overlay_js(labels[step.name].get(name, name)))
-                    page.wait_for_timeout(seconds * 1000)
-                finally:
-                    page.screencast.stop()
-                _clear_frames(page)
             except Exception as error:  # noqa: BLE001 - a browser failure stops the recording
                 msg = f"stap {step.name}: de opname mislukt: {_first_line(error)}"
                 raise RecordError(msg) from error
+            finally:
+                with contextlib.suppress(Exception):
+                    current.end_step()
             result.videos[step.name] = video
-            result.steps[step.name] = StepTiming(video, began - start, seconds)
+            result.steps[step.name] = StepTiming(
+                video, began - start, seconds, sentence_at, tuple(current.segments)
+            )
         result.elapsed = time.monotonic() - start
         result.cuts = [(a - start, b - start) for a, b in images.CUTS.get(part_key, [])]
         return result
@@ -419,6 +484,13 @@ def _write_timeline(workdir: Path, story: Story, parts: dict[str, dict]) -> None
 
     The total is the sum of the elapsed time per part, so time between two sessions does not
     count. A step after a cut, in that part or a later one, shows its moment in that count.
+
+    Per step: `video` (the first segment, `rec/<part>/<step>.webm`), `segments` (every file in
+    order, with the wall-clock seconds it `recorded`; join them for the step video),
+    `sentence_at` (seconds into the joined video where the frames and the sentence start),
+    `seconds` (planned length from there: sentence plus rest) and `start` (seconds from the
+    first action of the part to the sentence, in real time). Per part: `elapsed` and `cuts`
+    (start and end of each cut wait, seconds from the first action of the part).
     """
     ordered = {p.key: parts[p.key] for p in story.parts if p.key in parts}
     moments = {}
@@ -452,7 +524,12 @@ def _part_entry(workdir: Path, result: PartResult) -> dict:
         "steps": {
             name: {
                 "video": item.video.relative_to(work).as_posix(),
+                "segments": [
+                    {"video": seg.video.relative_to(work).as_posix(), "recorded": seg.recorded}
+                    for seg in item.segments
+                ],
                 "start": item.start,
+                "sentence_at": item.sentence_at,
                 "seconds": item.seconds,
             }
             for name, item in result.steps.items()

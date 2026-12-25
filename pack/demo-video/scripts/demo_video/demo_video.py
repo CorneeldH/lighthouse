@@ -147,6 +147,8 @@ def command_record(video_dir: Path, parts: list[str] | None) -> int:
         return code
     parsed = story.parse((video_dir / "story.md").read_text(encoding="utf-8"))
     durations = voice.spoken_durations(parsed, video_dir, probe_duration)
+    # Playwright hands its driver, and so the browser, a copy of os.environ: record needs no key.
+    os.environ.pop(voice.KEY_VARIABLE, None)
     try:
         from playwright.sync_api import sync_playwright  # noqa: PLC0415
     except ImportError:

@@ -7,6 +7,7 @@ the colour of one pixel, so no `ffmpeg` is needed.
 
 import contextlib
 import json
+import os
 import re
 import subprocess
 import sys
@@ -129,6 +130,11 @@ def video_pixel(browser, path, at, x, y):
     finally:
         page.close()
     return tuple(rgba[:3])
+
+
+def lasts(actual, planned):
+    """A screencast runs a little long (encoder start and end), never short."""
+    return planned - 0.3 <= actual <= planned + 1.0
 
 
 def near(colour, wanted, slack=40):
@@ -342,7 +348,6 @@ def test_frame_element_outside_viewport_fails(tmp_path, browser, element):
     parsed = prepare(tmp_path, parts, body)
     with pytest.raises(recorder.RecordError, match="stap a1: kader cell staat niet volledig in beeld"):
         recorder.record_part("a", parsed, tmp_path, {}, browser)
-    assert not (tmp_path / "work" / "rec" / "a" / "a1.webm").exists()
 
 
 @pytest.mark.needs_chromium
@@ -476,8 +481,11 @@ def test_each_step_has_own_file(tmp_path, browser):
     # Each step lasts its sentence plus half a second of rest.
     assert result.steps["s1"].seconds == pytest.approx(1.5)
     assert result.steps["s2"].seconds == pytest.approx(3.0)
-    assert video_seconds(browser, rec / "s1.webm") == pytest.approx(1.5, abs=0.6)
-    assert video_seconds(browser, rec / "s2.webm") == pytest.approx(3.0, abs=0.6)
+    # The video holds the (empty) action and then the sentence with its rest.
+    s1_video = result.steps["s1"].sentence_at + 1.5
+    s2_video = result.steps["s2"].sentence_at + 3.0
+    assert lasts(video_seconds(browser, rec / "s1.webm"), s1_video)
+    assert lasts(video_seconds(browser, rec / "s2.webm"), s2_video)
 
 
 def test_step_seconds_audio_estimate_and_visual():
@@ -593,7 +601,7 @@ def test_wait_cut_records_moment_not_in_video(tmp_path, browser):
 
         @part("a")
         def a(stage):
-            stage.page.set_content("<p>a</p>")
+            stage.page.set_content("<body style='margin:0;background:#fff'></body>")
 
         @step("s1")
         def s1(stage):
@@ -601,6 +609,8 @@ def test_wait_cut_records_moment_not_in_video(tmp_path, browser):
 
         @step("s2")
         def s2(stage):
+            stage.page.evaluate("document.body.style.background = '#ffd23f'")
+            stage.page.wait_for_timeout(500)
             stage.wait_cut(3)
 
         @part("b")
@@ -619,14 +629,82 @@ def test_wait_cut_records_moment_not_in_video(tmp_path, browser):
     # The cut is real time: it counts in the duration of the part, not in the video.
     assert data["parts"]["a"]["elapsed"] >= 3.0 + 1.5 + 1.5
     assert data["cut"] is True
-    assert video_seconds(browser, tmp_path / "work" / "rec" / "a" / "s2.webm") < 2.3
+    # The cut splits the step video in two segments, in order; the cut itself is in neither.
+    s2 = data["parts"]["a"]["steps"]["s2"]
+    assert [seg["video"] for seg in s2["segments"]] == ["rec/a/s2.webm", "rec/a/s2.1.webm"]
+    assert s2["video"] == "rec/a/s2.webm"
+    rec = tmp_path / "work"
+    lengths = [video_seconds(browser, rec / seg["video"]) for seg in s2["segments"]]
+    assert sum(lengths) < 3.0
+    # The recorded action (0.5 s) is in the first segment; the sentence starts after it.
+    assert near(video_pixel(browser, rec / "rec/a/s2.webm", 0.3, 640, 360), YELLOW)
+    assert 0.45 <= s2["sentence_at"] < 1.2
+    assert s2["segments"][0]["recorded"] == pytest.approx(0.5, abs=0.3)
+    assert s2["segments"][1]["recorded"] == pytest.approx(1.5, abs=0.3)
     # The moment is shown at every step after the cut, in the next part too; not before it.
     moments = data["moments"]
     assert set(moments) == {"s2", "b1"}
-    assert moments["s2"]["seconds"] >= 4.5
+    assert moments["s2"]["seconds"] >= 1.5 + 0.5 + 3.0
     assert moments["b1"]["seconds"] >= data["parts"]["a"]["elapsed"]
     assert moments["s2"]["nl"] == f"na {round(moments['s2']['seconds'])} seconden"
     assert moments["s2"]["en"] == f"after {round(moments['s2']['seconds'])} seconds"
+
+
+@pytest.mark.needs_chromium
+def test_action_is_in_the_video_before_the_sentence(tmp_path, browser):
+    parts = {"a": [("s1", "Een.", [], "")]}
+    body = """
+        from recorder import part, step
+
+        @part("a")
+        def a(stage):
+            stage.page.set_content("<body style='margin:0;background:#fff'></body>")
+
+        @step("s1")
+        def s1(stage):
+            stage.page.wait_for_timeout(700)
+            stage.page.evaluate("document.body.style.background = '#ffd23f'")
+    """
+    parsed = prepare(tmp_path, parts, body)
+    result = recorder.record_part("a", parsed, tmp_path, {"s1": 1.0}, browser)
+    video = result.videos["s1"]
+    # Before the action finishes the page is white, after it yellow: the action is filmed.
+    assert near(video_pixel(browser, video, 0.2, 640, 360), (255, 255, 255))
+    assert near(video_pixel(browser, video, 1.4, 640, 360), YELLOW)
+    timing_s1 = result.steps["s1"]
+    assert 0.65 <= timing_s1.sentence_at < 1.3
+    assert timing_s1.seconds == pytest.approx(1.5)
+    assert lasts(video_seconds(browser, video), timing_s1.sentence_at + 1.5)
+
+
+@pytest.mark.needs_chromium
+def test_record_command_keeps_the_key_out_of_the_browser_environment(tmp_path):
+    # Playwright gives its driver (and so Chromium) a copy of os.environ at launch.
+    parts = {"a": [("a1", "Een.", [], "")]}
+    body = """
+        import os
+
+        from recorder import part, step
+
+        @part("a")
+        def a(stage):
+            stage.page.set_content("<p>a</p>")
+
+        @step("a1")
+        def a1(stage):
+            if "ELEVENLABS_API_KEY" in os.environ:
+                raise RuntimeError("the key is in the environment of the browser")
+    """
+    prepare(tmp_path, parts, body)
+    done = subprocess.run(  # noqa: S603
+        [sys.executable, SCRIPT, "record", str(tmp_path)],
+        capture_output=True,
+        text=True,
+        check=False,
+        env={**os.environ, "ELEVENLABS_API_KEY": "sk-test-secret"},
+    )
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert "sk-test-secret" not in done.stdout + done.stderr
 
 
 @pytest.mark.needs_chromium
