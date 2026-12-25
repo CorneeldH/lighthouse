@@ -198,7 +198,7 @@ def test_key_failure_keeps_silent_state(tmp_path):
 
 @pytest.mark.parametrize(
     ("status", "word"),
-    [(401, "geweigerd"), (402, "credits"), (403, "endpoint"), (404, "demo_video.voice_id")],
+    [(401, "geweigerd"), (402, "credits"), (403, "endpoint"), (404, "[demo_video]")],
 )
 def test_error_status_stops_without_retry(tmp_path, capsys, status, word):
     api = Api(lambda r: httpx.Response(status, json={"detail": {"status": "x"}}))

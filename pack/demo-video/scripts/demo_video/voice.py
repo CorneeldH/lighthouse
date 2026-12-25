@@ -130,7 +130,7 @@ def _failure(status: int) -> VoiceError | None:
     if status == 404:  # noqa: PLR2004
         return VoiceError(
             "voice",
-            "de stem of het model bestaat niet meer (404); kies een andere waarde voor demo_video.voice_id of demo_video.model_id in lighthouse.toml",
+            "de stem of het model bestaat niet meer (404); kies een andere voice_id of model_id in de tabel [demo_video] van lighthouse.toml",
         )
     return None
 
