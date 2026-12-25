@@ -14,6 +14,7 @@ import subprocess
 
 import captions
 import demo_video
+import hashing
 import montage
 import pytest
 import recorder
@@ -100,6 +101,7 @@ def make_result(directory, *, silent, cut=True):
     work = directory / "work"
     if silent:
         (work / "state.json").write_text(json.dumps({"voice": voice.SILENT_STATE}))
+        stamp_part_hashes(directory, parsed)
         return
     (work / "voice.json").write_text(json.dumps(VOICE))
     for sentence in shots.sentences(parsed, timeline):
@@ -112,6 +114,15 @@ def make_result(directory, *, silent, cut=True):
             "-c:a", "libmp3lame", "-b:a", "128k", str(mp3),
         )  # fmt: skip
         (work / "audio" / f"{key}.json").write_text(json.dumps({"alignment": None, "duration": seconds}))
+    stamp_part_hashes(directory, parsed)
+
+
+def stamp_part_hashes(directory, parsed):
+    """The part hashes `record` stores with each part, for a timeline made by hand."""
+    data = recorder.read_timeline(directory)
+    for key, value in hashing.part_hashes(directory, parsed).items():
+        data["parts"][key]["hash"] = value
+    recorder.timeline_path(directory).write_text(json.dumps(data))
 
 
 def built(base, *, silent):

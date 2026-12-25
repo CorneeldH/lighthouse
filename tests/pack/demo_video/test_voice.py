@@ -189,7 +189,7 @@ def test_key_failure_keeps_silent_state(tmp_path):
     state_path = tmp_path / "work" / "state.json"
     state_path.parent.mkdir(parents=True)
     state_path.write_text(json.dumps({"voice": "silent-no-key"}))
-    assert run(Api(lambda r: httpx.Response(401)), tmp_path) == 1
+    assert run(Api(lambda r: httpx.Response(401)), tmp_path) == 3
     assert json.loads(state_path.read_text())["voice"] == "silent-no-key"
 
 
@@ -202,7 +202,7 @@ def test_key_failure_keeps_silent_state(tmp_path):
 )
 def test_error_status_stops_without_retry(tmp_path, capsys, status, word):
     api = Api(lambda r: httpx.Response(status, json={"detail": {"status": "x"}}))
-    assert run(api, tmp_path, "Een.", "Twee.") == 1
+    assert run(api, tmp_path, "Een.", "Twee.") == 3
     assert len(api.requests) == 1
     out = capsys.readouterr()
     assert word in out.out + out.err
@@ -212,7 +212,7 @@ def test_error_status_stops_without_retry(tmp_path, capsys, status, word):
 def test_5xx_retries_three_times_then_stops(tmp_path, capsys):
     waits = []
     api = Api(lambda r: httpx.Response(503))
-    assert run(api, tmp_path, sleep=waits.append) == 1
+    assert run(api, tmp_path, sleep=waits.append) == 3
     assert len(api.requests) == 4
     assert len(waits) == 3
     assert waits == sorted(waits)
@@ -239,7 +239,7 @@ def test_5xx_second_attempt_succeeds(tmp_path):
 def test_cache_stays_after_stop(tmp_path):
     answers = iter([ok(), httpx.Response(402)])
     api = Api(lambda r: next(answers))
-    assert run(api, tmp_path, "Een.", "Twee.") == 1
+    assert run(api, tmp_path, "Een.", "Twee.") == 3
     assert len(list((tmp_path / "work" / "audio").glob("*.mp3"))) == 1
 
 

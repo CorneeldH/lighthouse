@@ -136,6 +136,14 @@ def write_voice_files_only(directory, parsed, skip=()):
         (work / "audio" / f"{key}.json").write_text(json.dumps({"alignment": None, "duration": 1.0}))
 
 
+def stamp_part_hashes(directory, parsed):
+    """The part hashes `record` stores with each part, for a timeline made by hand."""
+    data = recorder.read_timeline(directory)
+    for key, value in hashing.part_hashes(directory, parsed).items():
+        data["parts"][key]["hash"] = value
+    recorder.timeline_path(directory).write_text(json.dumps(data))
+
+
 class FakeRenderer:
     """Solid PNGs: navy pages, a fully transparent overlay, a green label."""
 
@@ -569,10 +577,12 @@ def test_build_command_removes_key_before_the_browser(tmp_path, monkeypatch):
     prepare(tmp_path, recordings=False)
     monkeypatch.setattr(montage, "preflight", lambda: [])
     monkeypatch.setattr(montage, "inputs", lambda *a, **k: object())
+    monkeypatch.setattr(recorder, "stale_parts", lambda *a: [])
+    monkeypatch.setattr(hashing, "current", lambda *a: {"output": "x"})
     monkeypatch.setenv("ELEVENLABS_API_KEY", "sk-test-123")
     seen = {}
 
-    def no_browser(chromium):
+    def no_browser(chromium, **_kwargs):
         import os  # noqa: PLC0415
 
         seen["key"] = os.environ.get("ELEVENLABS_API_KEY")
@@ -590,6 +600,7 @@ def test_build_command_makes_a_silent_video_and_writes_hashes(tmp_path, capsys):
     prepare(directory)
     (directory / "record.py").write_text("X = 1\n")
     (directory / "work" / "state.json").write_text(json.dumps({"voice": voice.SILENT_STATE}))
+    stamp_part_hashes(directory, story.parse(STORY))
     assert demo_video.main(["build", str(directory)]) == 0
     out = capsys.readouterr().out
     assert "stil" in out

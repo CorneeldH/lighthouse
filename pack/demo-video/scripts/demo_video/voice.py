@@ -33,6 +33,10 @@ RETRIES = 3
 RETRY_WAITS = (2.0, 4.0, 8.0)
 CREDITS_PER_CHAR = (0.5, 1.0)
 SILENT_STATE = "silent-no-key"
+# A failure that is the engine's own verdict (exit 1); every other failure means ElevenLabs
+# could not be used (exit 3: could not be run).
+REJECTED_KINDS = ("model", "keyfile")
+NO_CHAR_TIMES = "geen tijden per teken van ElevenLabs: ondertitels verdeeld naar lengte"
 
 _KEY_LINE = re.compile(rf"^\s*(?:export\s+)?{KEY_VARIABLE}\s*=\s*(.*?)\s*$")
 
@@ -344,6 +348,8 @@ def run(  # noqa: PLR0913, PLR0911
             audio = synthesize(client, item.nl, voice_id, model_id, key, sleep=sleep)
             written.extend(_store(audio_dir, name, audio))
             print(f"{item.where}: audio gemaakt")
+            if not audio.alignment:
+                print(f"terugval: {NO_CHAR_TIMES} ({item.where})")
     except VoiceError as error:
         stopped = error
     # Every exit path scans exactly the files this run wrote, nothing else.
@@ -353,7 +359,7 @@ def run(  # noqa: PLR0913, PLR0911
         return 1
     if stopped is not None:
         print(stopped.message)
-        return 1
+        return 1 if stopped.kind in REJECTED_KINDS else 3
 
     state = _read_state(state_path)
     if state.pop("voice", None) is not None or state_path.exists():

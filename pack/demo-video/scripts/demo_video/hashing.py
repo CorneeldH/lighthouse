@@ -90,6 +90,25 @@ def output_hash(  # noqa: PLR0913
     )
 
 
+def _record_py(workdir: Path) -> bytes:
+    path = Path(workdir) / "record.py"
+    return path.read_bytes() if path.is_file() else b""
+
+
+def part_hashes(workdir: Path, story: Story) -> dict[str, str]:
+    """The hash of the recording of every part, from the files as they are now.
+
+    `record` stores it with each part it records and skips a part whose hash is unchanged;
+    `build` stops on a part whose stored hash differs.
+    """
+    workdir = Path(workdir)
+    engine = engine_version()
+    record_py = _record_py(workdir)
+    # The durations `record` plans the parts from: the voice cache, whatever `--silent` says.
+    durations = voice.spoken_durations(story, workdir, montage.probe_seconds)
+    return {part.key: part_hash(part, record_py, durations, engine) for part in story.parts}
+
+
 def current(workdir: Path, story: Story, prepared: montage.Inputs) -> dict:
     """The hashes of the result `prepared` would make from the files as they are now.
 
@@ -97,10 +116,7 @@ def current(workdir: Path, story: Story, prepared: montage.Inputs) -> dict:
     """
     workdir = Path(workdir)
     engine = engine_version()
-    record_path = workdir / "record.py"
-    record_py = record_path.read_bytes() if record_path.is_file() else b""
-    # The durations `record` planned the parts from: the voice cache, whatever `--silent` says.
-    durations = voice.spoken_durations(story, workdir, montage.probe_seconds)
+    record_py = _record_py(workdir)
     audio = {}
     if not prepared.silent:
         settings = json.loads((workdir / "work" / "voice.json").read_text(encoding="utf-8"))
@@ -113,7 +129,7 @@ def current(workdir: Path, story: Story, prepared: montage.Inputs) -> dict:
         "engine_version": engine,
         "state": state,
         "audio": audio,
-        "parts": {part.key: part_hash(part, record_py, durations, engine) for part in story.parts},
+        "parts": part_hashes(workdir, story),
         "output": output_hash(
             (workdir / "story.md").read_bytes(),
             record_py,

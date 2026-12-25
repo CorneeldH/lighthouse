@@ -21,6 +21,7 @@ import ast
 import contextlib
 import importlib.util
 import json
+import re
 import shutil
 import sys
 import time
@@ -46,6 +47,19 @@ class RecordError(Exception):
 
 class BrowserMissing(Exception):  # noqa: N818 - the name says what is missing
     """No browser can start; the message names the install command."""
+
+
+class EnvironmentUnreachable(RecordError):  # noqa: N818 - the name says what is wrong
+    """The application under demo cannot be reached: the recording stops (exit 3)."""
+
+
+# What Chromium says when a page cannot be reached at all (not a page that answers an error).
+_UNREACHABLE = re.compile(
+    r"net::ERR_(CONNECTION_(REFUSED|RESET|CLOSED|TIMED_OUT|FAILED)|NAME_NOT_RESOLVED"
+    r"|ADDRESS_UNREACHABLE|INTERNET_DISCONNECTED|TIMED_OUT|NETWORK_CHANGED)"
+)
+
+_CHANNEL_NAMES = {"chrome": "Chrome", "msedge": "Edge"}
 
 
 @dataclass(frozen=True)
@@ -269,14 +283,29 @@ class PartResult:
     cuts: list[tuple[float, float]] = field(default_factory=list)
 
 
-def launch_browser(chromium):  # noqa: ANN001, ANN201
-    """Start Playwright's Chromium, else an installed Chrome or Edge; never install one."""
+def fallback_text(channel: str) -> str:
+    """The fallback line for a recording or build in an installed browser."""
+    return (
+        f"de Chromium van Playwright ontbreekt: {_CHANNEL_NAMES.get(channel, channel)} gebruikt; "
+        "installeer Chromium na toestemming"
+    )
+
+
+def launch_browser(chromium, on_fallback: Callable[[str], None] | None = None):  # noqa: ANN001, ANN201
+    """Start Playwright's Chromium, else an installed Chrome or Edge; never install one.
+
+    A start in Chrome or Edge is a fallback: `on_fallback` gets its line.
+    """
     errors = []
     for channel in CHANNELS:
         try:
-            return chromium.launch() if channel is None else chromium.launch(channel=channel)
+            browser = chromium.launch() if channel is None else chromium.launch(channel=channel)
         except Exception as error:  # noqa: BLE001 - every failure means: try the next one
             errors.append(f"{channel or 'chromium'}: {_first_line(error)}")
+            continue
+        if channel is not None and on_fallback is not None:
+            on_fallback(fallback_text(channel))
+        return browser
     try:
         from importlib.metadata import version  # noqa: PLC0415
 
@@ -302,6 +331,13 @@ def step_seconds(step: Step, durations: dict[str, float]) -> float:
 def _first_line(error: Exception) -> str:
     text = str(error).strip()
     return f"{type(error).__name__}: {text.splitlines()[0]}" if text else type(error).__name__
+
+
+def _action_error(message: str, error: Exception) -> RecordError:
+    """`EnvironmentUnreachable` when the page could not be reached at all, else `RecordError`."""
+    if _UNREACHABLE.search(str(error)):
+        return EnvironmentUnreachable(message)
+    return RecordError(message)
 
 
 def _shown(values: list[str]) -> str:
@@ -407,7 +443,7 @@ def record_part(
             PARTS[part_key](current)
         except Exception as error:  # noqa: BLE001 - whatever the action raises stops the recording
             msg = f"deel {part_key}: de handeling mislukt: {_first_line(error)}"
-            raise RecordError(msg) from error
+            raise _action_error(msg, error) from error
         result = PartResult(videos={}, elapsed=0.0)
         for step in part_item.steps:
             if step.kind == "fault-notice":
@@ -427,7 +463,7 @@ def record_part(
                     raise
                 except Exception as error:  # noqa: BLE001 - whatever the action raises stops the recording
                     msg = f"stap {step.name}: de handeling mislukt: {_first_line(error)}"
-                    raise RecordError(msg) from error
+                    raise _action_error(msg, error) from error
                 frames = _check_frames(step, declared.frames, returned, page)
                 # A navigation or `set_content` in the action drops the badge: put it back.
                 _badge(story, page)
@@ -538,18 +574,46 @@ def _part_entry(workdir: Path, result: PartResult) -> dict:
     }
 
 
-def record_story(
+def stale_parts(story: Story, workdir: Path, hashes: dict[str, str]) -> list[str]:
+    """The parts, in story order, whose recording is missing or out of date.
+
+    A part is current when the timeline holds it with the hash in `hashes` (see
+    `hashing.part_hashes`) and every segment file of its steps is still there.
+    """
+    recorded = read_timeline(workdir).get("parts", {})
+    work = Path(workdir) / "work"
+    stale = []
+    for item in story.parts:
+        entry = recorded.get(item.key)
+        current = (
+            isinstance(entry, dict)
+            and entry.get("hash") == hashes.get(item.key)
+            and all(
+                (work / segment["video"]).is_file()
+                for step in entry.get("steps", {}).values()
+                for segment in step.get("segments", [])
+            )
+        )
+        if not current:
+            stale.append(item.key)
+    return stale
+
+
+def record_story(  # noqa: PLR0913
     story: Story,
     workdir: Path,
     durations: dict[str, float],
     browser,  # noqa: ANN001
     parts: list[str] | None = None,
     report: Callable[[str], None] | None = None,
+    hashes: dict[str, str] | None = None,
+    browser_fallback: str | None = None,
 ) -> None:
     """Record `parts` (default: all) in story order; `work/timeline.json` after each part.
 
     A failing part raises `RecordError`; the parts recorded before it stay, the failed part
-    leaves no entry in the timeline.
+    leaves no entry in the timeline. Each new entry keeps its hash from `hashes` and, when the
+    browser was a fallback, the line of that fallback (`browser`), for the report of `build`.
     """
     keys = [p.key for p in story.parts]
     wanted = parts if parts is not None else keys
@@ -566,7 +630,12 @@ def record_story(
             shutil.rmtree(Path(workdir) / "work" / "rec" / key, ignore_errors=True)
             _write_timeline(workdir, story, recorded)
             raise
-        recorded[key] = _part_entry(workdir, result)
+        entry = _part_entry(workdir, result)
+        if hashes is not None and key in hashes:
+            entry["hash"] = hashes[key]
+        if browser_fallback:
+            entry["browser"] = browser_fallback
+        recorded[key] = entry
         _write_timeline(workdir, story, recorded)
         if report is not None:
             report(f"deel {key} opgenomen: {len(result.videos)} stappen, {result.elapsed:.1f} s")

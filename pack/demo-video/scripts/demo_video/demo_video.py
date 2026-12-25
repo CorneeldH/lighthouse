@@ -15,6 +15,7 @@ import json
 import os
 import subprocess
 import sys
+from collections.abc import Callable
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
@@ -79,20 +80,51 @@ def command_check(video_dir: Path) -> int:
     return 1 if problems else 0
 
 
-def read_config(key: str) -> str | None:
-    """A value of `lighthouse config`, or None when the command is missing or fails."""
+class ConfigError(Exception):
+    """`lighthouse config` gives no value: no binary, no repo, or a binary too old (exit 3)."""
+
+
+def read_config(key: str, cwd: Path | None = None) -> str:
+    """A value of `lighthouse config <key>`, run in `cwd` (the video dir, inside its repo)."""
+    hint = (
+        "staat de videomap in een repo met lighthouse, en is lighthouse niet te oud? "
+        "Een te oude binary kent `lighthouse config` of deze sleutel niet; werk hem bij met "
+        "`lighthouse self-update`"
+    )
     try:
         done = subprocess.run(  # noqa: S603
             ["lighthouse", "config", key],  # noqa: S607
             capture_output=True,
             text=True,
             check=False,
+            cwd=cwd,
             env=voice.safe_env(os.environ),
         )
-    except OSError:
-        return None
+    except OSError as error:
+        msg = f"lighthouse is niet te starten ({error.__class__.__name__}); installeer lighthouse, of {hint}"
+        raise ConfigError(msg) from None
     value = done.stdout.strip()
-    return value if done.returncode == 0 and value else None
+    if done.returncode != 0 or not value:
+        said = (done.stderr.strip() or done.stdout.strip() or f"exit {done.returncode}").splitlines()[0]
+        msg = f"lighthouse config {key} geeft geen waarde ({said}); {hint}"
+        raise ConfigError(msg)
+    return value
+
+
+GITIGNORE_LINES = ("work/", "output/")
+
+
+def ensure_gitignore(video_dir: Path) -> None:
+    """Keep `work/` and `output/` of the video out of git; add only the lines that are missing."""
+    path = video_dir / ".gitignore"
+    text = path.read_text(encoding="utf-8") if path.is_file() else ""
+    present = {line.strip() for line in text.splitlines()}
+    missing = [line for line in GITIGNORE_LINES if line not in present]
+    if not missing:
+        return
+    if text and not text.endswith("\n"):
+        text += "\n"
+    path.write_text(text + "".join(f"{line}\n" for line in missing), encoding="utf-8")
 
 
 # One way to measure audio for voice, record and build, so the part hashes agree.
@@ -108,10 +140,11 @@ def command_voice(video_dir: Path, estimate: bool) -> int:
     except (OSError, UnicodeDecodeError) as error:
         print(f"story.md is niet te lezen: {error}", file=sys.stderr)
         return 3
-    voice_id = read_config("demo_video.voice_id")
-    model_id = read_config("demo_video.model_id")
-    if voice_id is None or model_id is None:
-        print("lighthouse config geeft geen stem of model; werk lighthouse bij", file=sys.stderr)
+    try:
+        voice_id = read_config("demo_video.voice_id", video_dir)
+        model_id = read_config("demo_video.model_id", video_dir)
+    except ConfigError as error:
+        print(str(error), file=sys.stderr)
         return 3
     try:
         key = None if estimate else voice.load_key(os.environ, Path.home())
@@ -131,30 +164,81 @@ def command_voice(video_dir: Path, estimate: bool) -> int:
         )
 
 
-def command_record(video_dir: Path, parts: list[str] | None) -> int:
+def _drop_key() -> None:
+    """Playwright and ffmpeg get a copy of os.environ: only `voice` needs the key."""
+    os.environ.pop(voice.KEY_VARIABLE, None)
+
+
+def _preflight() -> int:
+    """Exit 3 with the install command when ffmpeg, ffprobe, H.264 or a filter is missing."""
+    problems = montage.preflight()
+    for problem in problems:
+        print(problem, file=sys.stderr)
+    return 3 if problems else 0
+
+
+def _fallback(lines: list[str]) -> Callable[[str], None]:
+    def note(line: str) -> None:
+        lines.append(line)
+        print(f"terugval: {line}")
+
+    return note
+
+
+def command_record(video_dir: Path, parts: list[str] | None) -> int:  # noqa: PLR0911
+    _drop_key()
     if not (video_dir / "record.py").is_file():
         print(f"record.py ontbreekt in {video_dir}: schrijf eerst het opnamescript")
         return 1
     code = command_check(video_dir)
     if code != 0:
         return code
+    # Before the recording: without ffmpeg there is no video to make of it.
+    code = _preflight()
+    if code != 0:
+        return code
     parsed = story.parse((video_dir / "story.md").read_text(encoding="utf-8"))
     durations = voice.spoken_durations(parsed, video_dir, probe_duration)
-    # Playwright hands its driver, and so the browser, a copy of os.environ: record needs no key.
-    os.environ.pop(voice.KEY_VARIABLE, None)
+    hashes = hashing.part_hashes(video_dir, parsed)
+    if parts is None:
+        todo = recorder.stale_parts(parsed, video_dir, hashes)
+        for item in parsed.parts:
+            if item.key not in todo:
+                print(f"deel {item.key} is actueel; overgeslagen")
+        if not todo:
+            return 0
+    else:
+        todo = parts
     try:
         from playwright.sync_api import sync_playwright  # noqa: PLC0415
     except ImportError:
         print("playwright ontbreekt; start de motor met uv run --script", file=sys.stderr)
         return 3
+    used: list[str] = []
     with sync_playwright() as playwright:
         try:
-            browser = recorder.launch_browser(playwright.chromium)
+            browser = recorder.launch_browser(playwright.chromium, on_fallback=_fallback(used))
         except recorder.BrowserMissing as error:
             print(str(error), file=sys.stderr)
             return 3
         try:
-            recorder.record_story(parsed, video_dir, durations, browser, parts=parts, report=print)
+            recorder.record_story(
+                parsed,
+                video_dir,
+                durations,
+                browser,
+                parts=todo,
+                report=print,
+                hashes=hashes,
+                browser_fallback=used[0] if used else None,
+            )
+        except recorder.EnvironmentUnreachable as error:
+            print(
+                f"opname gestopt: de omgeving is niet bereikbaar ({error}); eerdere delen blijven "
+                "staan. Probeer het later opnieuw, of kies bewust `data: fictional` in story.md "
+                "met een fictieve omgeving"
+            )
+            return 3
         except recorder.RecordError as error:
             print(f"opname gestopt: {error}; eerdere delen blijven staan")
             return 1
@@ -177,7 +261,10 @@ def _voice_text(video_dir: Path, silent: bool) -> str:
     return f"ElevenLabs, stem `{settings['voice_id']}`, model `{settings['model_id']}`"
 
 
-def _fallbacks(prepared: montage.Inputs, silent_reason: str | None) -> list[str]:
+def _fallbacks(
+    prepared: montage.Inputs, silent_reason: str | None, build_browser: str | None = None
+) -> list[str]:
+    """Every fallback the result was made with (spec table *Terugval*), for output and report."""
     used = []
     if silent_reason:
         used.append(f"stille video met ondertitels ({silent_reason})")
@@ -188,6 +275,11 @@ def _fallbacks(prepared: montage.Inputs, silent_reason: str | None) -> list[str]
                 f"audio zonder tijden per teken bij {len(unaligned)} zin(nen): "
                 "ondertitels verdeeld naar lengte"
             )
+    for key, entry in prepared.timeline.get("parts", {}).items():
+        if isinstance(entry, dict) and entry.get("browser"):
+            used.append(f"opname van deel {key}: {entry['browser']}")
+    if build_browser:
+        used.append(f"montage: {build_browser}")
     return used
 
 
@@ -197,7 +289,7 @@ def _write_page_and_report(  # noqa: PLR0913
     prepared: montage.Inputs,
     result: montage.BuildResult,
     hashes: dict,
-    silent_reason: str | None,
+    fallbacks: list[str],
 ) -> None:
     """`index.html` and `report.md` next to the video, from the subtitle files just written."""
     outdir = result.mp4.parent
@@ -211,17 +303,25 @@ def _write_page_and_report(  # noqa: PLR0913
         cues_nl=cues_nl,
         cues_en=cues_en,
         voice=_voice_text(video_dir, result.silent),
-        fallbacks=_fallbacks(prepared, silent_reason),
+        fallbacks=fallbacks,
         hashes=hashes,
     )
 
 
-def command_build(video_dir: Path, silent_flag: bool) -> int:  # noqa: PLR0911
-    problems = montage.preflight()
-    if problems:
-        for problem in problems:
-            print(problem, file=sys.stderr)
-        return 3
+def _result_is_current(video_dir: Path, now: dict) -> bool:
+    """The hashes of the last build equal `now`, and every file of that result is there."""
+    if hashing.read(video_dir) != now:
+        return False
+    outdir = video_dir / "output"
+    files = [*verify.result_files(outdir, verify.video_name(video_dir)).values(), outdir / viewer.REPORT]
+    return all(path.is_file() for path in files)
+
+
+def command_build(video_dir: Path, silent_flag: bool) -> int:  # noqa: PLR0911, C901
+    _drop_key()
+    code = _preflight()
+    if code != 0:
+        return code
     try:
         parsed = story.parse((video_dir / "story.md").read_text(encoding="utf-8"))
     except story.StoryError as error:
@@ -237,16 +337,24 @@ def command_build(video_dir: Path, silent_flag: bool) -> int:  # noqa: PLR0911
         for message in error.messages:
             print(message)
         return 1
-    # Playwright hands its driver, and so the browser, a copy of os.environ: build needs no key.
-    os.environ.pop(voice.KEY_VARIABLE, None)
+    stale = recorder.stale_parts(parsed, video_dir, hashing.part_hashes(video_dir, parsed))
+    for key in stale:
+        print(f"de opname van deel {key} is verouderd; draai record --part {key}")
+    if stale:
+        return 1
+    now = hashing.current(video_dir, parsed, prepared)
+    if _result_is_current(video_dir, now):
+        print(f"het resultaat is actueel (hash {now['output'][:12]}); build slaat de montage over")
+        return 0
     try:
         from playwright.sync_api import sync_playwright  # noqa: PLC0415
     except ImportError:
         print("playwright ontbreekt; start de motor met uv run --script", file=sys.stderr)
         return 3
+    used: list[str] = []
     with sync_playwright() as playwright:
         try:
-            browser = recorder.launch_browser(playwright.chromium)
+            browser = recorder.launch_browser(playwright.chromium, on_fallback=used.append)
         except recorder.BrowserMissing as error:
             print(str(error), file=sys.stderr)
             return 3
@@ -268,20 +376,22 @@ def command_build(video_dir: Path, silent_flag: bool) -> int:  # noqa: PLR0911
             return 3
         finally:
             browser.close()
-    _write_hashes(video_dir, parsed, prepared)
-    hashes = hashing.read(video_dir) or {}
+    hashing.write(video_dir, now)
     reason = None
     if result.silent:
         reason = "--silent" if silent_flag else "stand stil, geen sleutel"
-        print(f"terugval: stille video met ondertitels ({reason}); draai later voice voor een stem")
-    _write_page_and_report(video_dir, parsed, prepared, result, hashes, reason)
+    fallbacks = _fallbacks(prepared, reason, used[0] if used else None)
+    for line in fallbacks:
+        print(f"terugval: {line}")
+    if result.silent:
+        print("draai later voice voor een stem")
+    _write_page_and_report(video_dir, parsed, prepared, result, now, fallbacks)
     print(f"video in {result.mp4.relative_to(video_dir).as_posix()} ({result.duration:.1f} s)")
     return 0
 
 
 def command_verify(video_dir: Path) -> int:
-    # Playwright hands its driver, and so the browser, a copy of os.environ: verify needs no key.
-    os.environ.pop(voice.KEY_VARIABLE, None)
+    _drop_key()
     try:
         failures = verify.run(video_dir / "output", video_dir)
     except verify.VerifyError as error:
@@ -301,6 +411,8 @@ def main(argv: list[str] | None = None) -> int:
     if not args.video_dir.is_dir():
         print(f"geen map: {args.video_dir}", file=sys.stderr)
         return 2
+    if args.command in ("record", "build") or (args.command == "voice" and not args.estimate):
+        ensure_gitignore(args.video_dir)
     if args.command == "check":
         return command_check(args.video_dir)
     if args.command == "voice":

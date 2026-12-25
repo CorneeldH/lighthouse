@@ -26,7 +26,7 @@ def prepare(tmp_path, monkeypatch, home):
     (tmp_path / "story.md").write_text(STORY)
     monkeypatch.delenv("ELEVENLABS_API_KEY", raising=False)
     monkeypatch.setattr(demo_video.Path, "home", lambda: home)
-    monkeypatch.setattr(demo_video, "read_config", lambda key: key.rsplit(".", 1)[1])
+    monkeypatch.setattr(demo_video, "read_config", lambda key, cwd=None: key.rsplit(".", 1)[1])
 
 
 def test_voice_without_key_is_silent_exit_0(tmp_path, monkeypatch):
@@ -58,7 +58,10 @@ def test_voice_refuses_readable_key_file(tmp_path, monkeypatch, capsys):
 
 def test_voice_config_missing_is_exit_3(tmp_path, monkeypatch):
     prepare(tmp_path, monkeypatch, tmp_path / "home")
-    monkeypatch.setattr(demo_video, "read_config", lambda key: None)
+    def missing(key, cwd=None):
+        raise demo_video.ConfigError(f"lighthouse config {key} geeft geen waarde; te oud?")
+
+    monkeypatch.setattr(demo_video, "read_config", missing)
     assert demo_video.main(["voice", str(tmp_path)]) == 3
 
 

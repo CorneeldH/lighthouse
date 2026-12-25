@@ -6,6 +6,7 @@ on = ["skill:demo-video"]
 "scripts/demo_video/assets/eu-ai-label.svg" = "base"
 "scripts/demo_video/captions.py" = "base"
 "scripts/demo_video/demo_video.py" = "base"
+"scripts/demo_video/demo_video.py.lock" = "base"
 "scripts/demo_video/hashing.py" = "base"
 "scripts/demo_video/montage.py" = "base"
 "scripts/demo_video/recorder.py" = "base"

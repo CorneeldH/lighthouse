@@ -15,6 +15,7 @@ import textwrap
 import time
 
 import demo_video
+import montage
 import pytest
 import recorder
 import stage
@@ -213,6 +214,7 @@ def test_step_failure_stops_and_keeps_earlier_parts(tmp_path, browser):
     assert set(data["parts"]) == {"a"}
 
 
+@pytest.mark.needs_ffmpeg
 @pytest.mark.needs_chromium
 def test_record_command_stops_with_exit_1_and_keeps_earlier_part(tmp_path):
     parts = {
@@ -250,6 +252,7 @@ def test_record_command_stops_with_exit_1_and_keeps_earlier_part(tmp_path):
     assert set(timeline(directory)["parts"]) == {"a"}
 
 
+@pytest.mark.needs_ffmpeg
 @pytest.mark.needs_chromium
 def test_record_command_records_every_part_exit_0(tmp_path):
     parts = {"a": [("a1", "Het eerste deel.", [], "")], "b": [("b1", "Het tweede deel.", [], "")]}
@@ -295,7 +298,7 @@ def test_record_command_refuses_a_story_that_fails_check(tmp_path, monkeypatch, 
     """
     prepare(tmp_path, parts, body)
 
-    def no_browser(_chromium):
+    def no_browser(_chromium, **_kwargs):
         raise AssertionError("the browser must not start")
 
     monkeypatch.setattr(recorder, "launch_browser", no_browser)
@@ -801,6 +804,7 @@ def test_no_browser_names_the_install_command_and_installs_nothing():
 
 
 def test_record_command_without_browser_exit_3(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(montage, "preflight", lambda: [])
     prepare(tmp_path, {"a": [("a1", "Een.", [], "")], "b": [("b1", "Twee.", [], "")]}, TWO_PARTS)
 
     import playwright.sync_api  # noqa: PLC0415
