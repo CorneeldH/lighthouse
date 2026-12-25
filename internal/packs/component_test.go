@@ -278,6 +278,7 @@ func TestScriptOwnersTable(t *testing.T) {
 		"scripts/demo_video/ruff.toml":        "base",
 		"scripts/demo_video/story.py":         "base",
 		"scripts/demo_video/timing.py":        "base",
+		"scripts/demo_video/voice.py":         "base",
 		"scripts/gate_python.py":              "base",
 		"scripts/quality/__init__.py":         "base",
 		"scripts/quality/baseline.py":         "base",

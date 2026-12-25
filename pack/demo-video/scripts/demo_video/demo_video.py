@@ -11,14 +11,20 @@ Exit codes: 0 good, 1 rejected, 2 wrong usage, 3 could not be run.
 """
 
 import argparse
+import os
+import shutil
+import subprocess
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
 
+import httpx  # noqa: E402
+
 import captions  # noqa: E402
 import recorder  # noqa: E402
 import story  # noqa: E402
+import voice  # noqa: E402
 
 # The `lighthouse config` keys the engine reads (the config reference lists this file as reader).
 CONFIG_KEYS = ("demo_video.dir", "demo_video.voice_id", "demo_video.model_id")
@@ -30,6 +36,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="demo_video.py", description=__doc__)
     parser.add_argument("command", choices=COMMANDS)
     parser.add_argument("video_dir", type=Path)
+    parser.add_argument("--estimate", action="store_true", help="voice: only show the cost")
+    parser.add_argument("--silent", action="store_true", help="build: make a silent video")
     return parser
 
 
@@ -66,6 +74,69 @@ def command_check(video_dir: Path) -> int:
     return 1 if problems else 0
 
 
+def read_config(key: str) -> str | None:
+    """A value of `lighthouse config`, or None when the command is missing or fails."""
+    try:
+        done = subprocess.run(  # noqa: S603
+            ["lighthouse", "config", key],  # noqa: S607
+            capture_output=True,
+            text=True,
+            check=False,
+            env=voice.safe_env(os.environ),
+        )
+    except OSError:
+        return None
+    value = done.stdout.strip()
+    return value if done.returncode == 0 and value else None
+
+
+def probe_duration(path: Path) -> float | None:
+    """The length of an audio file by `ffprobe`; None when `ffprobe` is missing or fails."""
+    if shutil.which("ffprobe") is None:
+        return None
+    command = ["ffprobe", "-v", "error", "-show_entries", "format=duration"]
+    command += ["-of", "default=noprint_wrappers=1:nokey=1", str(path)]
+    done = subprocess.run(  # noqa: S603
+        command, capture_output=True, text=True, check=False, env=voice.safe_env(os.environ)
+    )
+    try:
+        return float(done.stdout.strip())
+    except ValueError:
+        return None
+
+
+def command_voice(video_dir: Path, estimate: bool) -> int:
+    try:
+        parsed = story.parse((video_dir / "story.md").read_text(encoding="utf-8"))
+    except story.StoryError as error:
+        print(f"regel 1: {error.message}")
+        return 1
+    except (OSError, UnicodeDecodeError) as error:
+        print(f"story.md is niet te lezen: {error}", file=sys.stderr)
+        return 3
+    voice_id = read_config("demo_video.voice_id")
+    model_id = read_config("demo_video.model_id")
+    if voice_id is None or model_id is None:
+        print("lighthouse config geeft geen stem of model; werk lighthouse bij", file=sys.stderr)
+        return 3
+    try:
+        key = None if estimate else voice.load_key(os.environ, Path.home())
+    except voice.VoiceError as error:
+        print(error.message, file=sys.stderr)
+        return 1
+    with httpx.Client(base_url="https://api.elevenlabs.io", timeout=120.0) as client:
+        return voice.run(
+            parsed,
+            video_dir,
+            client,
+            estimate=estimate,
+            key=key,
+            voice_id=voice_id,
+            model_id=model_id,
+            probe_duration=probe_duration,
+        )
+
+
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     if not args.video_dir.is_dir():
@@ -73,6 +144,8 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     if args.command == "check":
         return command_check(args.video_dir)
+    if args.command == "voice":
+        return command_voice(args.video_dir, args.estimate)
     return 3
 
 

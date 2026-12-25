@@ -556,3 +556,7 @@ new = true
 [[file]]
 path = "pack/demo-video/scripts/demo_video/timing.py"
 new = true
+
+[[file]]
+path = "pack/demo-video/scripts/demo_video/voice.py"
+new = true
