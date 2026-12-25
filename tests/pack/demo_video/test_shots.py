@@ -319,7 +319,12 @@ def test_steps_named_like_engine_sentences_do_not_collide():
 def test_engine_names_cannot_be_step_names():
     for name in (shots.TITLE, shots.OVERVIEW, shots.part_overview("a"), shots.FINAL):
         text = APPLICATION.replace("### s1", f"### {name}")
-        assert name not in [step.name for step in story.parse(text).steps()]
+        # an engine name starts with a space: a heading strips it, or the slug rule refuses it
+        try:
+            steps = story.parse(text).steps()
+        except story.StoryError:
+            continue
+        assert name not in [step.name for step in steps]
 
 
 def test_silent_build_accepts_a_slot_recorded_for_shorter_real_audio():
