@@ -340,6 +340,9 @@ func Generate(root string, cfg Config) ([]string, error) {
 
 // writeFactory writes the block of factory.md; missing is true when the doc is absent.
 func writeFactory(root string, cfg Config, r *Repo, areas []*Doc, write func(*Doc, string) error) (missing bool, err error) {
+	if !r.IsLighthouse() {
+		return false, nil
+	}
 	f, err := ReadFactory(root, cfg)
 	if err != nil || f == nil {
 		return f == nil && err == nil, err
