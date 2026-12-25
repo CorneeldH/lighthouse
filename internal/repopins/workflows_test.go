@@ -169,7 +169,7 @@ func TestMacOSIsOneJob(t *testing.T) {
 		}
 	}
 	inOrder(t, "macos.yml platform", job, "run: ci/platform-tests.sh",
-		"go test -shuffle=on -tags e2e ./e2e/ -v", "uv run pytest -n auto tests/pack/python/")
+		"go test -shuffle=on -tags e2e ./e2e/ -v", "uv run pytest -n auto tests/pack/python/ tests/pack/demo_video/")
 	for _, run := range []string{"go test -shuffle=on -tags e2e", "uv run pytest -n auto"} {
 		mustMatch(t, "macos.yml step with "+run, stepUsing(t, job, run), `^\s+(- )?if: \$\{\{ !cancelled\(\) \}\}\s*$`)
 	}
@@ -417,7 +417,7 @@ func TestCIPackPythonIsOnePytestRun(t *testing.T) {
 			t.Errorf("pack-python contains %q:\n%s", bad, job)
 		}
 	}
-	assertMatches(t, "pack-python", job, `(?m)^      - run: uv run pytest [^\n]*tests/pack/python/\s*$`)
+	assertMatches(t, "pack-python", job, `(?m)^      - run: uv run pytest [^\n]*tests/pack/python/( tests/pack/demo_video/)?\s*$`)
 }
 
 // A production change that fails this test: a PR job runs on macOS again; macOS is the gate before the release (#337).
