@@ -654,9 +654,14 @@ def test_part_hash_at_build_follows_the_voice_cache_not_the_silent_flag(tmp_path
     touch_recordings(tmp_path)
     write_voice_files_only(tmp_path, parsed)
     monkeypatch.setattr(montage, "probe_seconds", lambda path: 1.0)
-    voiced = demo_video._write_hashes(tmp_path, parsed, montage.inputs(parsed, tmp_path, silent=False))
-    voiced_parts = json.loads(voiced.read_text())["parts"]
-    silent = demo_video._write_hashes(tmp_path, parsed, montage.inputs(parsed, tmp_path, silent=True))
+
+    def build_hashes(silent):
+        # what `build` writes after the montage: `hashing.current`, then `hashing.write`
+        prepared = montage.inputs(parsed, tmp_path, silent=silent)
+        return hashing.write(tmp_path, hashing.current(tmp_path, parsed, prepared))
+
+    voiced_parts = json.loads(build_hashes(silent=False).read_text())["parts"]
+    silent = build_hashes(silent=True)
     data = json.loads(silent.read_text())
     assert data["state"] == "silent"
     assert data["parts"] == voiced_parts

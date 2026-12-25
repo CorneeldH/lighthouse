@@ -249,11 +249,6 @@ def command_record(video_dir: Path, parts: list[str] | None) -> int:  # noqa: PL
     return 0
 
 
-def _write_hashes(video_dir: Path, parsed: story.Story, prepared: montage.Inputs) -> Path:
-    """`work/hashes.json` for the result just built (spec table *Wat verouderd is*)."""
-    return hashing.write(video_dir, hashing.current(video_dir, parsed, prepared))
-
-
 def _voice_text(video_dir: Path, silent: bool) -> str:
     if silent:
         return "geen: stille video met ondertitels"
