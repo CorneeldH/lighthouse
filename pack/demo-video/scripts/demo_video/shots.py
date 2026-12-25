@@ -172,7 +172,10 @@ def _moment_seconds(moment: dict) -> float:
     """How long the moment cue must last: at least a second, and slow enough to read in both
     languages."""
     longest = max(len(_moment_text(moment, language)) for language in ("nl", "en"))
-    return max(captions.MIN_SECONDS, longest / captions.MAX_CHARS_PER_SECOND)
+    needed = max(captions.MIN_SECONDS, longest / captions.MAX_CHARS_PER_SECOND)
+    # The subtitle files keep milliseconds: rounding start and end can take up to 1 ms off a
+    # cue, so round up to the millisecond and keep 1 ms more.
+    return (math.ceil(needed * 1000 - 1e-6) + 1) / 1000
 
 
 def _recording(  # noqa: PLR0913

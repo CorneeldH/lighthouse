@@ -205,15 +205,16 @@ def test_moment_cue_holds_the_first_image_when_the_action_is_short():
     plan = shots.plan(story.parse(APPLICATION), tl, None)
     shot = plan[1]
     assert shot.moment == moments["s1"]
-    assert shot.lead == pytest.approx(0.8)
-    assert shot.frames == frames(0.8 + 0.2 + 2.2)
+    # One second, plus the millisecond that survives rounding in the subtitle files.
+    assert shot.lead == pytest.approx(0.801)
+    assert shot.frames == frames(0.801 + 0.2 + 2.2)
     nl = shots.cues(plan, "nl")
     title = plan[0].frames / shots.FPS
     moment = next(cue for cue in nl if cue.text == "(na 7 minuten)")
     assert moment.start == pytest.approx(title, abs=0.001)
-    assert moment.end == pytest.approx(title + 1.0, abs=0.001)
+    assert moment.end == pytest.approx(title + 1.001, abs=0.0005)
     assert any(cue.text == "(after 7 minutes)" for cue in shots.cues(plan, "en"))
-    assert shots.cues(plan, "nl")[1].start == pytest.approx(title + 1.0, abs=0.001)
+    assert shots.cues(plan, "nl")[1].start == pytest.approx(title + 1.001, abs=0.0005)
 
 
 def test_no_moment_no_lead():
@@ -284,7 +285,8 @@ def test_moment_cue_keeps_17_characters_per_second_in_both_languages(moment_en, 
         cues = shots.cues(plan, language)
         assert captions.violations(cues) == [], language
     longest = max(len(f"({nl})"), len(f"({moment_en})"))
-    assert plan[1].visual_at == pytest.approx(longest / captions.MAX_CHARS_PER_SECOND)
+    needed = longest / captions.MAX_CHARS_PER_SECOND
+    assert plan[1].visual_at == pytest.approx((math.ceil(needed * 1000) + 1) / 1000)
 
 
 STEPS_NAMED_LIKE_THE_ENGINE = PLATFORM.replace("### a1", "### overview").replace("### b1", "### final")
@@ -339,3 +341,15 @@ def test_silent_build_still_stops_when_the_cue_cannot_fit_the_slot():
         shots.plan(story.parse(APPLICATION), tl, None)
     assert "stap s1" in error.value.messages[0]
     assert "record --part deel" in error.value.messages[0]
+
+
+@pytest.mark.parametrize("frames", range(30))
+def test_moment_cue_keeps_17_characters_per_second_after_rounding_to_milliseconds(frames):
+    # "(after 21 seconds)" needs 18/17 s; the shot before it ends on any frame of a second,
+    # and the subtitle files keep milliseconds: the rounded cue must still be slow enough.
+    moments = {"s2": {"seconds": 21.0, "nl": "na 21 seconden", "en": "after 21 seconds"}}
+    first = step_entry(0.2, 2.0 + frames / shots.FPS)
+    tl = timeline({"deel": {"s1": first, "s2": step_entry(0.2, 5.0)}}, cut=True, moments=moments)
+    plan = shots.plan(story.parse(APPLICATION), tl, None)
+    for language in ("nl", "en"):
+        assert captions.violations(shots.cues(plan, language)) == [], language
