@@ -97,13 +97,13 @@ func Load(root string, cfg Config) (*Repo, error) {
 		return nil, err
 	}
 	var err error
-	if r.Areas, err = readAreas(root, cfg.AreasDir); err != nil {
+	if r.Areas, err = readAreas(root, cfg); err != nil {
 		return nil, err
 	}
 	if r.Tracked, err = gitTracked(root); err != nil {
 		return nil, err
 	}
-	if r.Packages, err = listPackages(root); err != nil {
+	if r.Packages, err = listPackages(root, r.Tracked); err != nil {
 		return nil, err
 	}
 	if r.Skills, err = listSkills(root, r.Tracked); err != nil {
@@ -131,19 +131,29 @@ func (r *Repo) HasPath(p string) bool {
 	return false
 }
 
-func readAreas(root, dir string) ([]string, error) {
+// readAreas lists the area names: the .md files of cfg.AreasDir, or without it those of cfg.Dir
+// minus README.md and factory.md. A missing cfg.Dir is an empty list, as in ReadDocs.
+func readAreas(root string, cfg Config) ([]string, error) {
+	dir, fallback := cfg.AreasDir, false
 	if dir == "" {
-		return nil, errors.New("paths.areas is not set")
+		dir, fallback = cfg.Dir, true
 	}
 	entries, err := os.ReadDir(filepath.Join(root, filepath.FromSlash(dir)))
 	if err != nil {
+		if fallback && errors.Is(err, os.ErrNotExist) {
+			return nil, nil
+		}
 		return nil, fmt.Errorf("read areas dir: %w", err)
 	}
 	var out []string
 	for _, e := range entries {
-		if !e.IsDir() && strings.HasSuffix(e.Name(), ".md") {
-			out = append(out, strings.TrimSuffix(e.Name(), ".md"))
+		if e.IsDir() || !strings.HasSuffix(e.Name(), ".md") {
+			continue
 		}
+		if fallback && (e.Name() == "README.md" || e.Name() == factoryFile) {
+			continue
+		}
+		out = append(out, strings.TrimSuffix(e.Name(), ".md"))
 	}
 	sort.Strings(out)
 	return out, nil
@@ -177,7 +187,12 @@ type goPackage struct {
 	Module       *struct{ Path string }
 }
 
-func listPackages(root string) ([]Package, error) {
+// listPackages lists the Go packages of the module at root; a repo whose git tracks no go.mod
+// has none, and go is not run.
+func listPackages(root string, tracked []string) ([]Package, error) {
+	if i := sort.SearchStrings(tracked, "go.mod"); i >= len(tracked) || tracked[i] != "go.mod" {
+		return nil, nil
+	}
 	cmd := exec.Command("go", "list", "-tags", "e2e", "-json", "./...")
 	cmd.Dir = root
 	cmd.Env = append(os.Environ(), "GOOS=linux")

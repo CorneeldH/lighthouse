@@ -1,6 +1,8 @@
 package architecture
 
 import (
+	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -150,10 +152,60 @@ func TestLoadGoListFails(t *testing.T) {
 	}
 }
 
-func TestLoadAreasDirEmpty(t *testing.T) {
-	root := fixtureRepo(t, map[string]string{"go.mod": fixtureGoMod, "a/a.go": "package a\n"})
-	if _, err := Load(root, Config{Dir: "docs/architecture"}); err == nil {
-		t.Fatal("want an error without AreasDir")
+// Classification: file-read. Fails when a missing paths.areas is an error again, or the fallback
+// lists README.md or factory.md as an area, or misses an area doc.
+func TestLoadAreasFallbackToDocs(t *testing.T) {
+	root := fixtureRepo(t, map[string]string{
+		"docs/architecture/README.md":  "# r\n",
+		"docs/architecture/factory.md": "# f\n",
+		"docs/architecture/alpha.md":   "# a\n",
+		"docs/architecture/beta.md":    "# b\n",
+	})
+	r, err := Load(root, Config{Dir: "docs/architecture"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(r.Areas, []string{"alpha", "beta"}) {
+		t.Fatalf("areas = %v", r.Areas)
+	}
+}
+
+// Classification: file-read. Fails when a repo without go.mod runs go list, so needs go on PATH.
+func TestLoadWithoutGoModHasNoPackages(t *testing.T) {
+	root := fixtureRepo(t, map[string]string{"docs/architecture/README.md": "# r\n"})
+	pathWithOnlyGit(t)
+	r, err := Load(root, Config{Dir: "docs/architecture"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(r.Packages) != 0 {
+		t.Fatalf("packages = %v", r.Packages)
+	}
+}
+
+// Classification: file-read. Fails when a go.mod on disk that git does not track counts as a module.
+func TestLoadUntrackedGoModIsNoModule(t *testing.T) {
+	root := fixtureRepo(t, map[string]string{"docs/architecture/README.md": "# r\n"})
+	if err := os.WriteFile(filepath.Join(root, "go.mod"), []byte(fixtureGoMod), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	pathWithOnlyGit(t)
+	r, err := Load(root, Config{Dir: "docs/architecture"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(r.Packages) != 0 {
+		t.Fatalf("packages = %v", r.Packages)
+	}
+}
+
+// Classification: pure-function. Fails when IsLighthouse stops keying on the cmd/lighthouse package.
+func TestIsLighthouse(t *testing.T) {
+	if (&Repo{Packages: []Package{{Dir: "a"}}}).IsLighthouse() {
+		t.Fatal("repo without cmd/lighthouse")
+	}
+	if !(&Repo{Packages: []Package{{Dir: "a"}, {Dir: "cmd/lighthouse"}}}).IsLighthouse() {
+		t.Fatal("repo with cmd/lighthouse")
 	}
 }
 
