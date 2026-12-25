@@ -56,6 +56,15 @@ def test_voice_refuses_readable_key_file(tmp_path, monkeypatch, capsys):
     assert not (tmp_path / "work").exists()
 
 
+def test_voice_refuses_non_ascii_key_exit_1(tmp_path, monkeypatch, capsys):
+    prepare(tmp_path, monkeypatch, tmp_path / "home")
+    monkeypatch.setenv("ELEVENLABS_API_KEY", "sk-tëst-123")
+    assert demo_video.main(["voice", str(tmp_path)]) == 1
+    captured = capsys.readouterr()
+    assert "sk-tëst-123" not in captured.out + captured.err
+    assert not (tmp_path / "work").exists()
+
+
 def test_voice_config_missing_is_exit_3(tmp_path, monkeypatch):
     prepare(tmp_path, monkeypatch, tmp_path / "home")
     def missing(key, cwd=None):

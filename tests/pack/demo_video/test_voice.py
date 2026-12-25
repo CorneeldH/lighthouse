@@ -380,6 +380,23 @@ def test_key_file_group_readable_refused(tmp_path, mode):
     assert stat.S_IMODE(path.stat().st_mode) == mode
 
 
+@pytest.mark.parametrize("bad", ["sk-tëst-123", "sk-test\t123", "sk test 123", "sk-test\x00123"])
+def test_key_with_unusable_characters_refused_without_echo(tmp_path, bad):
+    # a key goes into a request header: only printable ASCII without spaces can go there
+    with pytest.raises(voice.VoiceError) as caught:
+        voice.load_key({"ELEVENLABS_API_KEY": bad}, tmp_path)
+    assert caught.value.kind == "keyfile"
+    assert bad not in str(caught.value)
+    assert "ELEVENLABS_API_KEY" in str(caught.value)
+
+    write_key_file(tmp_path, 0o600, f"ELEVENLABS_API_KEY={bad}\n")
+    with pytest.raises(voice.VoiceError) as caught:
+        voice.load_key({}, tmp_path)
+    assert caught.value.kind == "keyfile"
+    assert bad not in str(caught.value)
+    assert "elevenlabs.env" in str(caught.value)
+
+
 def test_key_file_not_checked_on_windows(tmp_path, monkeypatch, capsys):
     if os.name != "nt":
         write_key_file(tmp_path, 0o644)

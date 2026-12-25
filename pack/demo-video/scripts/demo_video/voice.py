@@ -39,6 +39,8 @@ REJECTED_KINDS = ("model", "keyfile")
 NO_CHAR_TIMES = "geen tijden per teken van ElevenLabs: ondertitels verdeeld naar lengte"
 
 _KEY_LINE = re.compile(rf"^\s*(?:export\s+)?{KEY_VARIABLE}\s*=\s*(.*?)\s*$")
+# The key goes into a request header: printable ASCII without spaces only.
+_KEY_CHARS = re.compile(r"[\x21-\x7e]+")
 
 
 class VoiceError(Exception):
@@ -69,11 +71,22 @@ def safe_env(env: Mapping[str, str]) -> dict[str, str]:
     return {name: value for name, value in env.items() if name != KEY_VARIABLE}
 
 
+def _usable_key(key: str, source: str) -> str:
+    """`key`, or a `VoiceError` that names `source` and never the key itself."""
+    if not _KEY_CHARS.fullmatch(key):
+        raise VoiceError(
+            "keyfile",
+            f"de sleutel in {source} bevat tekens die niet in een verzoek passen (alleen ASCII "
+            "zonder spaties of stuurtekens); kopieer hem opnieuw uit ElevenLabs",
+        )
+    return key
+
+
 def load_key(env: Mapping[str, str], home: Path) -> str | None:
     """The key from the environment, else from `~/.config/lighthouse/elevenlabs.env`."""
     value = env.get(KEY_VARIABLE, "").strip()
     if value:
-        return value
+        return _usable_key(value, KEY_VARIABLE)
     path = home / KEY_FILE
     if not path.is_file():
         return None
@@ -95,7 +108,8 @@ def load_key(env: Mapping[str, str], home: Path) -> str | None:
     for line in text.splitlines():
         match = _KEY_LINE.match(line)
         if match:
-            return match.group(1).strip("'\"") or None
+            key = match.group(1).strip("'\"")
+            return _usable_key(key, str(path)) if key else None
     return None
 
 
