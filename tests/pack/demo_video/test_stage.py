@@ -75,6 +75,7 @@ def all_html(platform_story):
         stage.title_html(platform_story, "en"),
         stage.overview_html(platform_story, "db", None, "en"),
         stage.fault_notice_html(fault, "en"),
+        stage.moment_html("na 7 minuten"),
     ]
 
 
@@ -376,3 +377,16 @@ def test_frame_label_stays_out_of_the_top_right_corner(browser):
     assert not in_corner
     assert rect["right"] <= stage.WIDTH
     assert rect["bottom"] - rect["top"] >= stage.MIN_FONT_PX
+
+
+def test_final_sentence_names_the_real_total_nl_and_en():
+    assert "7 minuten" in stage.final_sentence(420.0, "nl")
+    assert "7 minutes" in stage.final_sentence(420.0, "en")
+    assert stage.final_sentence(420.0, "nl").startswith("Dit is het einde van de demo.")
+
+
+def test_moment_overlay_is_transparent_and_escaped():
+    html = stage.moment_html("na <7> minuten")
+    assert "background: transparent" in html
+    assert "na &lt;7&gt; minuten" in html
+    assert f"bottom: {stage.SAFE_BOTTOM + 10}px" in html

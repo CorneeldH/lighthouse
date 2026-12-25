@@ -19,6 +19,8 @@ from pathlib import Path
 
 import captions
 import httpx
+import recorder
+import shots
 import story as story_module
 
 KEY_VARIABLE = "ELEVENLABS_API_KEY"
@@ -291,23 +293,28 @@ def run(  # noqa: PLR0913, PLR0911
     sleep: Callable[[float], None] = time.sleep,
     probe_duration: Callable[[Path], float | None] | None = None,
 ) -> int:
-    """Make the audio of every sentence of `parsed` in `workdir/work/audio`; return the exit code."""
+    """Make the audio of every sentence of `parsed` in `workdir/work/audio`; return the exit code.
+
+    The sentences of the engine count too (`shots.sentences`): the overview sentences, and
+    after a recording with a cut wait the closing sentence with the total duration.
+    """
     work = workdir / "work"
     audio_dir = work / "audio"
     steps = parsed.steps()
-    names = {step.name: cache_key(step.nl, LANGUAGE, voice_id, model_id) for step in steps}
+    spoken = shots.sentences(parsed, recorder.read_timeline(workdir))
+    names = {item.name: cache_key(item.nl, LANGUAGE, voice_id, model_id) for item in spoken}
     settings = {"voice_id": voice_id, "model_id": model_id}
     settings_path = work / "voice.json"
 
     if estimate:
         remade = audio_dir.is_dir() and _read_state(settings_path) not in ({}, settings)
         chars = sum(
-            len(step.nl)
-            for step in steps
-            if remade or not all(path.is_file() for path in _paths(audio_dir, names[step.name]))
+            len(item.nl)
+            for item in spoken
+            if remade or not all(path.is_file() for path in _paths(audio_dir, names[item.name]))
         )
         low, high = (chars * rate for rate in CREDITS_PER_CHAR)
-        print(f"{sum(len(step.nl) for step in steps)} tekens in totaal")
+        print(f"{sum(len(item.nl) for item in spoken)} tekens in totaal")
         print(
             f"{chars} tekens te maken, ongeveer {_credits(low)} tot {_credits(high)} credits (0,5 tot 1 credit per teken)"
         )
@@ -330,13 +337,13 @@ def run(  # noqa: PLR0913, PLR0911
             shutil.rmtree(audio_dir)
         work.mkdir(parents=True, exist_ok=True)
         settings_path.write_text(json.dumps(settings), encoding="utf-8")
-        for step in steps:
-            name = names[step.name]
+        for item in spoken:
+            name = names[item.name]
             if all(path.is_file() for path in _paths(audio_dir, name)):
                 continue
-            audio = synthesize(client, step.nl, voice_id, model_id, key, sleep=sleep)
+            audio = synthesize(client, item.nl, voice_id, model_id, key, sleep=sleep)
             written.extend(_store(audio_dir, name, audio))
-            print(f"stap {step.name}: audio gemaakt")
+            print(f"{item.where}: audio gemaakt")
     except VoiceError as error:
         stopped = error
     # Every exit path scans exactly the files this run wrote, nothing else.

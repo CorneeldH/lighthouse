@@ -44,6 +44,7 @@ _TEXT = {
         "part": "Dit deel gaat over {name}. Daarna volgt {next}.",
         "last_part": "Dit deel gaat over {name}. Dit is het laatste onderdeel.",
         "final": "Dit is het einde van de demo.",
+        "spoken_total": "Dit is het einde van de demo. In werkelijkheid duurde alles samen {duration}.",
     },
     "en": {
         "total": "Total duration",
@@ -55,6 +56,7 @@ _TEXT = {
         "part": "This part covers {name}. Next comes {next}.",
         "last_part": "This part covers {name}. This is the last part.",
         "final": "This is the end of the demo.",
+        "spoken_total": "This is the end of the demo. In real time, it all took {duration}.",
     },
 }
 
@@ -189,6 +191,30 @@ def final_html(total_seconds: float, language: str = "nl") -> str:
     return _page(body, language)
 
 
+def final_sentence(total_seconds: float, language: str) -> str:
+    """The spoken sentence of the final image: the real total duration."""
+    words = _words(language)
+    return words["spoken_total"].format(duration=duration_text(total_seconds, language))
+
+
+def moment_html(text: str, language: str = "nl") -> str:
+    """A transparent overlay with the moment of a step after a cut, bottom left.
+
+    It sits just above the `SAFE_BOTTOM` pixels of the subtitles; the montage lays it over the
+    recording of that step.
+    """
+    css = (
+        f"html, body {{ margin: 0; width: {WIDTH}px; height: {HEIGHT}px; background: transparent; }}"
+        f" .dv-moment {{ position: fixed; left: 16px; bottom: {SAFE_BOTTOM + 10}px; padding: 4px 14px;"
+        f" border-radius: 8px; font-family: Helvetica, Arial, sans-serif; font-size: {MIN_FONT_PX}px;"
+        f" font-weight: 700; background: {_NAVY}; color: {_WHITE}; }}"
+    )
+    return (
+        f'<!doctype html>\n<html lang="{language}"><head><meta charset="utf-8"><style>{css}</style>'
+        f'</head><body><div class="dv-moment">{html.escape(text)}</div></body></html>'
+    )
+
+
 def _names(story: Story) -> dict[str, str]:
     labels = {node.key: node.label for node in story.overview or []}
     return {part.key: labels.get(part.key, part.title) for part in story.parts}
@@ -262,12 +288,15 @@ def wait_cut(page, seconds: float, part: str | None = None) -> None:  # noqa: AN
     CUTS.setdefault(key, []).append((start, time.monotonic()))
 
 
-def render_png(html_text: str, out: Path, browser) -> None:  # noqa: ANN001
-    """Render `html_text` to a 1280 by 720 PNG with an open Chromium `browser`."""
+def render_png(html_text: str, out: Path, browser, *, transparent: bool = False) -> None:  # noqa: ANN001
+    """Render `html_text` to a 1280 by 720 PNG with an open Chromium `browser`.
+
+    `transparent` keeps the alpha channel, for an overlay such as `moment_html`.
+    """
     page = browser.new_page(viewport={"width": WIDTH, "height": HEIGHT})
     try:
         page.set_content(html_text)
-        page.screenshot(path=str(out))
+        page.screenshot(path=str(out), omit_background=transparent)
     finally:
         page.close()
 

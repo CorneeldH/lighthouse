@@ -11,6 +11,7 @@ Exit codes: 0 good, 1 rejected, 2 wrong usage, 3 could not be run.
 """
 
 import argparse
+import json
 import os
 import shutil
 import subprocess
@@ -22,7 +23,10 @@ sys.path.insert(0, str(Path(__file__).parent))
 import httpx  # noqa: E402
 
 import captions  # noqa: E402
+import hashing  # noqa: E402
+import montage  # noqa: E402
 import recorder  # noqa: E402
+import shots  # noqa: E402
 import story  # noqa: E402
 import voice  # noqa: E402
 
@@ -172,6 +176,102 @@ def command_record(video_dir: Path, parts: list[str] | None) -> int:
     return 0
 
 
+def _write_hashes(video_dir: Path, parsed: story.Story, prepared: montage.Inputs) -> Path:
+    """`work/hashes.json` for the result just built (spec table *Wat verouderd is*)."""
+    engine = hashing.engine_version()
+    record_path = video_dir / "record.py"
+    record_py = record_path.read_bytes() if record_path.is_file() else b""
+    durations = {}
+    audio = {}
+    settings = json.loads((video_dir / "work" / "voice.json").read_text(encoding="utf-8")) if not prepared.silent else {}
+    timeline = prepared.timeline
+    if not prepared.silent:
+        steps = {step.name for step in parsed.steps()}
+        durations = {s.name: s.spoken for s in prepared.shots if s.sentence and s.name in steps}
+        for sentence in shots.sentences(parsed, timeline):
+            audio[sentence.name] = hashing.audio_hash(
+                sentence.nl, voice.LANGUAGE, settings["voice_id"], settings["model_id"]
+            )
+    state = "silent" if prepared.silent else "voice"
+    hashes = {
+        "engine_version": engine,
+        "state": state,
+        "audio": audio,
+        "parts": {
+            part.key: hashing.part_hash(part, record_py, durations, engine) for part in parsed.parts
+        },
+        "output": hashing.output_hash(
+            (video_dir / "story.md").read_bytes(),
+            record_py,
+            list(prepared.audio.values()),
+            prepared.recordings,
+            state,
+            engine,
+        ),
+    }
+    return hashing.write(video_dir, hashes)
+
+
+def command_build(video_dir: Path, silent_flag: bool) -> int:  # noqa: PLR0911
+    problems = montage.preflight()
+    if problems:
+        for problem in problems:
+            print(problem, file=sys.stderr)
+        return 3
+    try:
+        parsed = story.parse((video_dir / "story.md").read_text(encoding="utf-8"))
+    except story.StoryError as error:
+        print(f"regel 1: {error.message}")
+        return 1
+    except (OSError, UnicodeDecodeError) as error:
+        print(f"story.md is niet te lezen: {error}", file=sys.stderr)
+        return 3
+    silent = silent_flag or montage.silent_state(video_dir)
+    try:
+        prepared = montage.inputs(parsed, video_dir, silent=silent)
+    except montage.MontageError as error:
+        for message in error.messages:
+            print(message)
+        return 1
+    # Playwright hands its driver, and so the browser, a copy of os.environ: build needs no key.
+    os.environ.pop(voice.KEY_VARIABLE, None)
+    try:
+        from playwright.sync_api import sync_playwright  # noqa: PLC0415
+    except ImportError:
+        print("playwright ontbreekt; start de motor met uv run --script", file=sys.stderr)
+        return 3
+    with sync_playwright() as playwright:
+        try:
+            browser = recorder.launch_browser(playwright.chromium)
+        except recorder.BrowserMissing as error:
+            print(str(error), file=sys.stderr)
+            return 3
+        try:
+            result = montage.build(
+                parsed,
+                video_dir,
+                video_dir / "output",
+                silent=silent,
+                renderer=montage.BrowserRenderer(browser),
+                prepared=prepared,
+            )
+        except montage.MontageError as error:
+            for message in error.messages:
+                print(message)
+            return 1
+        except montage.FfmpegError as error:
+            print(str(error), file=sys.stderr)
+            return 3
+        finally:
+            browser.close()
+    _write_hashes(video_dir, parsed, prepared)
+    if result.silent:
+        reason = "--silent" if silent_flag else "stand stil, geen sleutel"
+        print(f"terugval: stille video met ondertitels ({reason}); draai later voice voor een stem")
+    print(f"video in {result.mp4.relative_to(video_dir).as_posix()} ({result.duration:.1f} s)")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     if not args.video_dir.is_dir():
@@ -183,6 +283,8 @@ def main(argv: list[str] | None = None) -> int:
         return command_voice(args.video_dir, args.estimate)
     if args.command == "record":
         return command_record(args.video_dir, args.part)
+    if args.command == "build":
+        return command_build(args.video_dir, args.silent)
     return 3
 
 

@@ -463,7 +463,8 @@ def timeline_path(workdir: Path) -> Path:
     return Path(workdir) / "work" / "timeline.json"
 
 
-def _read_timeline(workdir: Path) -> dict:
+def read_timeline(workdir: Path) -> dict:
+    """`work/timeline.json`, or an empty dict when it is missing or broken."""
     try:
         data = json.loads(timeline_path(workdir).read_text(encoding="utf-8"))
     except (OSError, ValueError):
@@ -557,7 +558,7 @@ def record_story(
             msg = f"deel {key} staat niet in story.md"
             raise RecordError(msg)
     for key in [k for k in keys if k in wanted]:
-        recorded = _read_timeline(workdir).get("parts", {})
+        recorded = read_timeline(workdir).get("parts", {})
         recorded.pop(key, None)
         try:
             result = record_part(key, story, workdir, durations, browser)

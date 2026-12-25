@@ -449,3 +449,58 @@ def test_duration_from_alignment_end_when_no_probe(tmp_path, capsys):
     api = Api(lambda r: ok(slow))
     assert run(api, tmp_path, sentence) == 1
     assert "regel 7" in capsys.readouterr().out
+
+
+# --- the sentences of the engine ---
+
+
+PLATFORM = """---
+title: Titel
+title_en: Title
+summary: Samenvatting.
+summary_en: Summary.
+type: platform
+data: fictional
+overview: a "Formulier" -> b "Database"
+---
+
+## a: Het formulier
+
+### a1
+nl: Het formulier wordt ingevuld.
+en: The form is filled in.
+
+## b: De database
+
+### b1
+nl: De rij staat in de database.
+en: The row is in the database.
+"""
+
+
+def spoken_texts(api):
+    return [body(request)["inputs"][0]["text"] for request in api.requests]
+
+
+def test_voice_makes_the_overview_sentences_of_a_platform_story(tmp_path):
+    api = Api(lambda request: ok(alignment=None))
+    parsed = story.parse(PLATFORM)
+    options = {"estimate": False, "key": KEY, "voice_id": "voice-1", "model_id": "eleven_v4"}
+    assert voice.run(parsed, tmp_path, api.client, sleep=lambda s: None, **options) == 0
+    texts = spoken_texts(api)
+    assert texts[0] == "In deze video zie je Formulier en Database."
+    assert texts[1].startswith("Dit deel gaat over Formulier.")
+    assert len(texts) == 5
+
+
+def test_voice_makes_the_closing_sentence_only_after_a_cut(tmp_path):
+    api = Api(lambda request: ok(alignment=None))
+    parsed = story.parse(PLATFORM)
+    options = {"estimate": False, "key": KEY, "voice_id": "voice-1", "model_id": "eleven_v4"}
+    voice.run(parsed, tmp_path, api.client, sleep=lambda s: None, **options)
+    assert not any("7 minuten" in text for text in spoken_texts(api))
+    timeline = {"total_seconds": 420.0, "cut": True, "parts": {}, "moments": {}}
+    (tmp_path / "work" / "timeline.json").write_text(json.dumps(timeline))
+    assert voice.run(parsed, tmp_path, api.client, sleep=lambda s: None, **options) == 0
+    assert len(api.requests) == 6, "the cache keeps every other sentence"
+    assert "7 minuten" in spoken_texts(api)[-1]
