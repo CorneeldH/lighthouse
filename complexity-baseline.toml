@@ -3,8 +3,8 @@
 
 [go]
 cyclomatic_over_10 = 969
-cognitive_over_15 = 544
-repeated_strings = 4883
+cognitive_over_15 = 542
+repeated_strings = 4881
 
 [node]
 cyclomatic_over_10 = 16

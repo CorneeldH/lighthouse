@@ -1,6 +1,7 @@
 package architecture
 
 import (
+	"errors"
 	"reflect"
 	"testing"
 )
@@ -81,5 +82,38 @@ func TestClosesOnTheWayReadsIssueLikeCheck(t *testing.T) {
 		if err != nil || len(got) != 1 {
 			t.Errorf("issue %s: got %v, err %v, want one hit", issue, got, err)
 		}
+	}
+}
+
+// Classification: file-read. Fails when closes in a repo without cmd/lighthouse asks for a
+// factory.md instead of saying it is not the lighthouse repo.
+func TestClosesWithoutLighthousePackage(t *testing.T) {
+	root := fixtureRepo(t, map[string]string{"docs/architecture/README.md": "# System\n"})
+	_, err := ClosesOnTheWay(root, Config{Dir: "docs/architecture"}, "Closes #5")
+	if !errors.Is(err, ErrNoFactoryRepo) {
+		t.Fatalf("want ErrNoFactoryRepo, got %v", err)
+	}
+}
+
+// Classification: pure-function. Fails when hasBinaryPackage drops the go.mod condition, accepts a
+// nested path under cmd/lighthouse or a non-Go file there.
+func TestHasBinaryPackage(t *testing.T) {
+	cases := []struct {
+		name    string
+		tracked []string
+		want    bool
+	}{
+		{"go.mod only", []string{"go.mod"}, false},
+		{"main only", []string{"cmd/lighthouse/main.go"}, false},
+		{"both", []string{"cmd/lighthouse/main.go", "go.mod"}, true},
+		{"nested only", []string{"cmd/lighthouse/sub/x.go", "go.mod"}, false},
+		{"non-Go file", []string{"cmd/lighthouse/README.md", "go.mod"}, false},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			if got := hasBinaryPackage(c.tracked); got != c.want {
+				t.Fatalf("hasBinaryPackage(%v) = %v, want %v", c.tracked, got, c.want)
+			}
+		})
 	}
 }

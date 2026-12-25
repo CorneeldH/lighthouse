@@ -1,6 +1,7 @@
 package architecture
 
 import (
+	"errors"
 	"fmt"
 	"regexp"
 	"sort"
@@ -42,10 +43,36 @@ type CloseHit struct {
 	Path  string
 }
 
+// ErrNoFactoryRepo is returned by ClosesOnTheWay for a repo that is not the lighthouse repo.
+var ErrNoFactoryRepo = errors.New("not the lighthouse repo: no package cmd/lighthouse")
+
+// hasBinaryPackage is whether git tracks a go.mod in the root and a Go file in cmd/lighthouse.
+// It is the light form of IsLighthouse: no go list and no skills. It can differ from
+// Repo.IsLighthouse on build constraints and nested modules.
+func hasBinaryPackage(tracked []string) bool {
+	if i := sort.SearchStrings(tracked, goModFile); i >= len(tracked) || tracked[i] != goModFile {
+		return false
+	}
+	for _, t := range tracked {
+		if rest, ok := strings.CutPrefix(t, binaryDir+"/"); ok && !strings.Contains(rest, "/") && strings.HasSuffix(rest, ".go") {
+			return true
+		}
+	}
+	return false
+}
+
 // ClosesOnTheWay is the on_the_way lines of factory.md whose issue the body closes: the line is
-// still there while the work lands. repo_only lines do not count. A missing factory.md is an error.
+// still there while the work lands. repo_only lines do not count. A missing factory.md is an error,
+// and a repo without the cmd/lighthouse package gives ErrNoFactoryRepo.
 func ClosesOnTheWay(root string, cfg Config, body string) ([]CloseHit, error) {
 	closing := ClosingNumbers(body)
+	tracked, err := gitTracked(root)
+	if err != nil {
+		return nil, err
+	}
+	if !hasBinaryPackage(tracked) {
+		return nil, fmt.Errorf("%s: %w", root, ErrNoFactoryRepo)
+	}
 	f, err := ReadFactory(root, cfg)
 	if err != nil {
 		return nil, err
