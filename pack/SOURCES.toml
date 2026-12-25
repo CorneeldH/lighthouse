@@ -545,6 +545,31 @@ new = true
 path = "pack/demo-video/scripts/demo_video/demo_video.py.lock"
 new = true
 
+# Written for lighthouse as the example of the pack: fictional stories and local test pages.
+[[file]]
+path = "pack/demo-video/scripts/demo_video/example/application/record.py"
+new = true
+
+[[file]]
+path = "pack/demo-video/scripts/demo_video/example/application/site/index.html"
+new = true
+
+[[file]]
+path = "pack/demo-video/scripts/demo_video/example/application/story.md"
+new = true
+
+[[file]]
+path = "pack/demo-video/scripts/demo_video/example/platform/record.py"
+new = true
+
+[[file]]
+path = "pack/demo-video/scripts/demo_video/example/platform/site/index.html"
+new = true
+
+[[file]]
+path = "pack/demo-video/scripts/demo_video/example/platform/story.md"
+new = true
+
 [[file]]
 path = "pack/demo-video/scripts/demo_video/hashing.py"
 new = true

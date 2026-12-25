@@ -7,6 +7,7 @@ The engine modules are not a package: `engine_dir` is put on `sys.path` so a tes
 
 import os
 import shutil
+import subprocess
 import sys
 from pathlib import Path
 
@@ -31,7 +32,7 @@ def skip_or_fail(reason: str) -> None:
 
 def _chromium_missing() -> str | None:
     try:
-        from playwright.sync_api import sync_playwright  # noqa: PLC0415
+        from playwright.sync_api import sync_playwright
     except ImportError:
         return "playwright is not installed"
     try:
@@ -67,3 +68,39 @@ def pytest_runtest_setup(item: pytest.Item) -> None:
 def engine_dir() -> Path:
     """The directory with the engine modules."""
     return ENGINE_DIR
+
+
+@pytest.fixture(scope="session")
+def lighthouse_bin(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """The lighthouse binary of this checkout, built once per session."""
+    binary = tmp_path_factory.mktemp("bin") / "lighthouse"
+    subprocess.run(
+        ["go", "build", "-o", str(binary), "./cmd/lighthouse"],
+        cwd=REPO,
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    return binary
+
+
+def _init_repo(binary: Path, root: Path, *args: str) -> subprocess.CompletedProcess:
+    """`git init` plus `lighthouse init --yes <args>` in `root`, without a GitHub token."""
+    # With an admin token init proposes GitHub security settings: keep the token out.
+    env = {k: v for k, v in os.environ.items() if k not in ("GITHUB_TOKEN", "GH_TOKEN")}
+    subprocess.run(["git", "init", "-q", "-b", "main", str(root)], check=True)
+    return subprocess.run(
+        [str(binary), "init", "--yes", *args],
+        env=env,
+        cwd=root,
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+
+
+@pytest.fixture
+def init_repo():
+    """`init_repo(binary, root, *args)`: `git init` and `lighthouse init --yes <args>` in `root`."""
+    return _init_repo
