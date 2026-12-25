@@ -1,4 +1,4 @@
 ---
 type: changed
 ---
-`lighthouse architecture` werkt nu ook in een repo zonder Go: gebieden claimen bestanden met `paths:`, Go-packages komen alleen met een `go.mod` en het commando is niet meer verborgen.
+`lighthouse architecture` now works in a repo without Go: areas claim files with `paths:`, Go packages appear only with a tracked `go.mod`, and the command is no longer hidden.

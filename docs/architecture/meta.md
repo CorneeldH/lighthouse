@@ -113,7 +113,7 @@ SHA. A manual merge by a person bypasses it.
 - **Pinned files.** `internal/repopins` is a test-only package that pins workflows, instruction
   files, pack sources and docs of this repo against each other.
 - **Architecture docs.** `internal/architecture` generates the blocks of these docs and
-  checks the docs against the code (`lighthouse architecture generate` and `check`). It works in every repo: Go packages only with a tracked `go.mod`, areas from `*.md` without `[paths] areas`, `factory.md` rules only here.
+  checks the docs against the code (`lighthouse architecture generate` and `check`). It works in every repo: Go packages only with a tracked `go.mod`, areas from the `*.md` of this folder without `[paths] areas`; `factory.md` and the retired planning map count only in the lighthouse repo (package `cmd/lighthouse`).
 - **Test support.** `internal/stubbin` writes fake executables for the PATH of a test,
   `internal/testpath` gives absolute paths and home directories that behave the same on every
   platform, and `e2e` (build tag `e2e`) proves the built binary end to end.

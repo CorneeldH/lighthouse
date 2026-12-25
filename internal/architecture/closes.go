@@ -47,7 +47,8 @@ type CloseHit struct {
 var ErrNoFactoryRepo = errors.New("not the lighthouse repo: no package cmd/lighthouse")
 
 // hasBinaryPackage is whether git tracks a go.mod in the root and a Go file in cmd/lighthouse.
-// It is the light form of IsLighthouse: no go list and no skills.
+// It is the light form of IsLighthouse: no go list and no skills. It can differ from
+// Repo.IsLighthouse on build constraints and nested modules.
 func hasBinaryPackage(tracked []string) bool {
 	if i := sort.SearchStrings(tracked, goModFile); i >= len(tracked) || tracked[i] != goModFile {
 		return false

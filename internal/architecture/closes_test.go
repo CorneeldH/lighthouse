@@ -94,3 +94,26 @@ func TestClosesWithoutLighthousePackage(t *testing.T) {
 		t.Fatalf("want ErrNoFactoryRepo, got %v", err)
 	}
 }
+
+// Classification: pure-function. Fails when hasBinaryPackage drops the go.mod condition, accepts a
+// nested path under cmd/lighthouse or a non-Go file there.
+func TestHasBinaryPackage(t *testing.T) {
+	cases := []struct {
+		name    string
+		tracked []string
+		want    bool
+	}{
+		{"go.mod only", []string{"go.mod"}, false},
+		{"main only", []string{"cmd/lighthouse/main.go"}, false},
+		{"both", []string{"cmd/lighthouse/main.go", "go.mod"}, true},
+		{"nested only", []string{"cmd/lighthouse/sub/x.go", "go.mod"}, false},
+		{"non-Go file", []string{"cmd/lighthouse/README.md", "go.mod"}, false},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			if got := hasBinaryPackage(c.tracked); got != c.want {
+				t.Fatalf("hasBinaryPackage(%v) = %v, want %v", c.tracked, got, c.want)
+			}
+		})
+	}
+}

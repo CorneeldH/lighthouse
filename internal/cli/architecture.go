@@ -54,8 +54,8 @@ func newArchitectureGenerateCommand() *cobra.Command {
 		Example:     "  lighthouse architecture generate",
 		Long: "Rewrites the block between the architecture markers of each doc under [paths] architecture\n" +
 			"and prints each changed path. Nothing outside the markers is touched. go list runs only when a\n" +
-			"go.mod is tracked. In the lighthouse repo (go.mod and cmd/lighthouse) factory.md and the\n" +
-			"planning-map line apply: factory.md is written by hand, generate never creates it.\n" +
+			"go.mod is tracked. factory.md is required, and a file under docs/developer/planning/ is a\n" +
+			"finding, only in the lighthouse repo (go.mod and cmd/lighthouse); generate never creates factory.md.\n" +
 			"Exit: 0 done or off ([paths] architecture not set) | 1 factory.md is missing (the other\n" +
 			"blocks are written) | 3 COULD NOT CHECK (no repo root,\n" +
 			"unparsable lighthouse.toml, go list or git ls-files failed, unparsable front matter).",
@@ -94,8 +94,8 @@ func newArchitectureCheckCommand() *cobra.Command {
 		Short:       "Check the architecture docs against the repo",
 		Example:     "  lighthouse architecture check",
 		Long: "Prints each finding as path:line: message; notes (the (no test yet) counts) go to stderr.\n" +
-			"go list runs only when a go.mod is tracked; factory.md and the planning-map line are required\n" +
-			"only in the lighthouse repo.\n" +
+			"go list runs only when a go.mod is tracked; factory.md is required, and a file under\n" +
+			"docs/developer/planning/ is a finding, only in the lighthouse repo (go.mod and cmd/lighthouse).\n" +
 			"Exit: 0 no finding or off ([paths] architecture not set) | 1 at least one finding |\n" +
 			"3 COULD NOT CHECK (no repo root, unparsable lighthouse.toml or front matter, go list or\n" +
 			"git ls-files failed).",
