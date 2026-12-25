@@ -540,3 +540,11 @@ new = true
 [[file]]
 path = "pack/demo-video/scripts/demo_video/ruff.toml"
 new = true
+
+[[file]]
+path = "pack/demo-video/scripts/demo_video/story.py"
+new = true
+
+[[file]]
+path = "pack/demo-video/scripts/demo_video/timing.py"
+new = true

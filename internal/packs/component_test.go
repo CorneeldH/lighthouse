@@ -274,6 +274,8 @@ func TestScriptOwnersTable(t *testing.T) {
 	want := map[string]string{
 		"scripts/demo_video/demo_video.py":    "base",
 		"scripts/demo_video/ruff.toml":        "base",
+		"scripts/demo_video/story.py":         "base",
+		"scripts/demo_video/timing.py":        "base",
 		"scripts/gate_python.py":              "base",
 		"scripts/quality/__init__.py":         "base",
 		"scripts/quality/baseline.py":         "base",
