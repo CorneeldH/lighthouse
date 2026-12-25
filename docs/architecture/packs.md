@@ -218,6 +218,9 @@ is green.
   (direction doc, N1).
 - New Python outside `pack/python`; the bash hooks of the packs stay bash around their linter
   (N3).
+  Exception: `pack/demo-video` ships its own Python (the engine of the demo-video skill). The pack
+  is voluntary: only whoever turns it on needs `uv`, and the hooks and gates stay free of new
+  Python.
 - A stand-alone `go vet` in the Go Stop hook: it ignores `.golangci.yml` and would block on old
   debt that `issues.new-from-rev` hides. Go lints once per turn, not per edit, because a package
   often does not compile halfway through a change.

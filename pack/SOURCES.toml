@@ -520,3 +520,23 @@ new = true
 [[file]]
 path = "pack/expo/vuln-scan.toml"
 new = true
+
+[[file]]
+path = "pack/demo-video/skills/demo-video/SKILL.md"
+new = true
+
+[[file]]
+path = "pack/demo-video/requires.toml"
+new = true
+
+[[file]]
+path = "pack/demo-video/levels.toml"
+new = true
+
+[[file]]
+path = "pack/demo-video/scripts/demo_video/demo_video.py"
+new = true
+
+[[file]]
+path = "pack/demo-video/scripts/demo_video/ruff.toml"
+new = true

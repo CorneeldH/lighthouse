@@ -1,0 +1,10 @@
+# The entry levels of the demo-video package: the skill is on at every level, the engine
+# script is called by the skill, no hook, so it is base.
+on = ["skill:demo-video"]
+
+[owners]
+"scripts/demo_video/demo_video.py" = "base"
+"scripts/demo_video/ruff.toml" = "base"
+
+[prevents]
+"skill:demo-video" = "A demo video made by hand, with a voice, subtitles and an AI label that nobody can reproduce or check."

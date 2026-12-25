@@ -41,6 +41,16 @@
       "why": "Without it an issue closes without evidence that its acceptance criteria hold, and nothing checks afterwards."
     },
     {
+      "id": "skill:demo-video",
+      "kind": "skill",
+      "status": "works",
+      "ref": {
+        "path": "pack/demo-video/skills/demo-video"
+      },
+      "what": "Use when making a demo video of a feature, with a Dutch voice, NL/EN subtitles and an AI label, from a story.md. Work in progress.",
+      "why": "Without it a demo video is made by hand, with a voice, subtitles and an AI label that nobody can reproduce or check."
+    },
+    {
       "id": "skill:fix-pr",
       "kind": "skill",
       "status": "works",
