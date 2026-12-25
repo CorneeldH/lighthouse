@@ -272,6 +272,7 @@ func TestScriptOwnersTable(t *testing.T) {
 		}
 	}
 	want := map[string]string{
+		"scripts/demo_video/captions.py":      "base",
 		"scripts/demo_video/demo_video.py":    "base",
 		"scripts/demo_video/ruff.toml":        "base",
 		"scripts/demo_video/story.py":         "base",

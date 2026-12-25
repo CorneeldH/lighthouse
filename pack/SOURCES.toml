@@ -534,6 +534,10 @@ path = "pack/demo-video/levels.toml"
 new = true
 
 [[file]]
+path = "pack/demo-video/scripts/demo_video/captions.py"
+new = true
+
+[[file]]
 path = "pack/demo-video/scripts/demo_video/demo_video.py"
 new = true
 

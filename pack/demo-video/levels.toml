@@ -3,6 +3,7 @@
 on = ["skill:demo-video"]
 
 [owners]
+"scripts/demo_video/captions.py" = "base"
 "scripts/demo_video/demo_video.py" = "base"
 "scripts/demo_video/ruff.toml" = "base"
 "scripts/demo_video/story.py" = "base"
