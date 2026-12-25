@@ -526,6 +526,26 @@ path = "pack/demo-video/skills/demo-video/SKILL.md"
 new = true
 
 [[file]]
+path = "pack/demo-video/skills/demo-video/references/accessibility.md"
+new = true
+
+[[file]]
+path = "pack/demo-video/skills/demo-video/references/fallbacks.md"
+new = true
+
+[[file]]
+path = "pack/demo-video/skills/demo-video/references/narrative.md"
+new = true
+
+[[file]]
+path = "pack/demo-video/skills/demo-video/references/publishing.md"
+new = true
+
+[[file]]
+path = "pack/demo-video/skills/demo-video/references/story-format.md"
+new = true
+
+[[file]]
 path = "pack/demo-video/requires.toml"
 new = true
 

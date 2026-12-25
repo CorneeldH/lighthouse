@@ -1427,7 +1427,8 @@
               "default": "demo-videos",
               "about": "The directory with one folder per demo video.",
               "readers": [
-                "pack/demo-video/scripts/demo_video/demo_video.py"
+                "pack/demo-video/scripts/demo_video/demo_video.py",
+                "pack/demo-video/skills/demo-video"
               ]
             },
             {
@@ -1437,7 +1438,8 @@
               "default": "gCJROUe9eMZaWlhNj1z0",
               "about": "The ElevenLabs voice that speaks the narration.",
               "readers": [
-                "pack/demo-video/scripts/demo_video/demo_video.py"
+                "pack/demo-video/scripts/demo_video/demo_video.py",
+                "pack/demo-video/skills/demo-video"
               ]
             },
             {
@@ -1447,7 +1449,8 @@
               "default": "eleven_v4",
               "about": "The ElevenLabs model that generates the speech.",
               "readers": [
-                "pack/demo-video/scripts/demo_video/demo_video.py"
+                "pack/demo-video/scripts/demo_video/demo_video.py",
+                "pack/demo-video/skills/demo-video"
               ]
             }
           ]
