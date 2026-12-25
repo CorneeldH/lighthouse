@@ -102,10 +102,15 @@ def _seconds(value: float) -> str:
     return f"{value:.1f}".replace(".", ",") + " s"
 
 
+def _cell(value: str) -> str:
+    """A table cell: one line, and a `|` that does not end the cell."""
+    return " ".join(value.split()).replace("|", "\\|")
+
+
 def write_report(  # noqa: PLR0913
     outdir: Path,
     *,
-    title: str,
+    story: Story,
     duration: float,
     cues_nl: list[Cue],
     cues_en: list[Cue],
@@ -114,8 +119,14 @@ def write_report(  # noqa: PLR0913
     hashes: dict,
     checks: list[str] | None = None,
 ) -> Path:
-    """Write `report.md` in `outdir`; `checks` None means `verify` has not run yet."""
+    """Write `report.md` in `outdir`; `checks` None means `verify` has not run yet.
+
+    Title and summary, in both languages, go with the video when it is shared.
+    """
     rows = [
+        ("Samenvatting", story.summary),
+        ("Title", story.title_en),
+        ("Summary", story.summary_en),
         ("Duur", _seconds(duration)),
         ("Ondertitels", f"{len(cues_nl)} Nederlands, {len(cues_en)} Engels"),
         ("Stem", voice),
@@ -126,8 +137,8 @@ def write_report(  # noqa: PLR0913
             f"`{hashes['engine_version']}`" if hashes.get("engine_version") else "onbekend",
         ),
     ]
-    table = "| | |\n|---|---|\n" + "".join(f"| {key} | {value} |\n" for key, value in rows)
-    text = f"# Rapport: {title}\n\n{table}\n{_checks_section(checks)}"
+    table = "| | |\n|---|---|\n" + "".join(f"| {key} | {_cell(value)} |\n" for key, value in rows)
+    text = f"# Rapport: {story.title}\n\n{table}\n{_checks_section(checks)}"
     path = Path(outdir) / REPORT
     path.write_text(text, encoding="utf-8")
     return path

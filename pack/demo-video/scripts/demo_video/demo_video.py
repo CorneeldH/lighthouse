@@ -206,7 +206,7 @@ def _write_page_and_report(  # noqa: PLR0913
     viewer.write_index(parsed, outdir, result.mp4.stem, cues_nl, cues_en)
     viewer.write_report(
         outdir,
-        title=parsed.title,
+        story=parsed,
         duration=result.duration,
         cues_nl=cues_nl,
         cues_en=cues_en,

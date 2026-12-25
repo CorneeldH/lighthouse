@@ -397,6 +397,8 @@ def test_verify_command_exit_0_and_writes_the_checks_to_the_report(result, capsy
     assert "Nog niet gekeurd" not in report
     assert "alle negen regels kloppen" in report
     assert "| Stem | ElevenLabs, stem `v`, model `m` |" in report
+    assert "| Samenvatting | Een korte samenvatting. |" in report
+    assert "| Summary | A short summary. |" in report
     assert "| Terugval | audio zonder tijden per teken" in report
 
 

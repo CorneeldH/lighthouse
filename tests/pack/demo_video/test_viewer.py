@@ -88,7 +88,7 @@ def test_name_with_spaces_is_quoted_in_the_urls(tmp_path):
 def test_report_names_duration_cues_voice_fallback_and_hashes(tmp_path):
     path = viewer.write_report(
         tmp_path,
-        title="Titel",
+        story=story.parse(STORY),
         duration=12.34,
         cues_nl=NL,
         cues_en=EN,
@@ -99,6 +99,10 @@ def test_report_names_duration_cues_voice_fallback_and_hashes(tmp_path):
     text = path.read_text(encoding="utf-8")
     assert path == tmp_path / "report.md"
     assert "12,3 s" in text
+    assert "# Rapport: Titel <met> & teken" in text
+    assert "| Samenvatting | Een korte samenvatting. |" in text
+    assert "| Title | Title of the demo |" in text
+    assert "| Summary | A short summary. |" in text
     assert "2 Nederlands, 2 Engels" in text
     assert "stem `v`" in text
     assert "stille video met ondertitels (--silent)" in text
@@ -109,14 +113,14 @@ def test_report_names_duration_cues_voice_fallback_and_hashes(tmp_path):
 
 def test_report_without_fallback_says_none(tmp_path):
     text = viewer.write_report(
-        tmp_path, title="T", duration=1.0, cues_nl=NL, cues_en=EN, voice="v", fallbacks=[], hashes={}
+        tmp_path, story=story.parse(STORY), duration=1.0, cues_nl=NL, cues_en=EN, voice="v", fallbacks=[], hashes={}
     ).read_text(encoding="utf-8")
     assert "| Terugval | geen |" in text
 
 
 def test_checks_replace_the_section_and_keep_the_rest(tmp_path):
     viewer.write_report(
-        tmp_path, title="T", duration=1.0, cues_nl=NL, cues_en=EN, voice="v", fallbacks=[], hashes={}
+        tmp_path, story=story.parse(STORY), duration=1.0, cues_nl=NL, cues_en=EN, voice="v", fallbacks=[], hashes={}
     )
     viewer.write_checks(tmp_path, ["regel 8: verouderd"])
     viewer.write_checks(tmp_path, ["regel 3: label ontbreekt"])
@@ -131,3 +135,11 @@ def test_checks_replace_the_section_and_keep_the_rest(tmp_path):
 def test_checks_without_report_write_nothing(tmp_path):
     viewer.write_checks(tmp_path, ["regel 1: x"])
     assert not (tmp_path / "report.md").exists()
+
+
+def test_report_escapes_a_pipe_in_a_table_value(tmp_path):
+    piped = story.parse(STORY.replace("summary: Een korte samenvatting.", "summary: A | B"))
+    text = viewer.write_report(
+        tmp_path, story=piped, duration=1.0, cues_nl=NL, cues_en=EN, voice="v", fallbacks=[], hashes={}
+    ).read_text(encoding="utf-8")
+    assert "| Samenvatting | A \\| B |" in text
