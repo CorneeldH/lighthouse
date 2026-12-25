@@ -26,6 +26,7 @@ LIMITS = {
     "max_seconds": MAX_SECONDS,
 }
 
+REST_SECONDS = 0.5  # how long a cue may run on after its speech
 _EPSILON = 1e-9
 _PUNCTUATION = ".,;:!?"
 _SEGMENT = re.compile(r"\S.*?(?:[.,;:!?]+(?=\s|$)|$)", re.DOTALL)
@@ -159,7 +160,14 @@ def split(
     cues: list[Cue] = []
     for index, (first, last) in enumerate(chunks):
         cue_start = start if index == 0 else begins[first]
-        cue_end = end if index == len(chunks) - 1 else begins[chunks[index + 1][0]]
+        natural = end if index == len(chunks) - 1 else begins[chunks[index + 1][0]]
+        cue_end = natural
+        speech_end = stops[last - 1]
+        if natural - cue_start > MAX_SECONDS and speech_end - cue_start <= MAX_SECONDS:
+            # A cue runs on into a pause or the rest, but only by a grace and never past 7 s.
+            # Speech that itself lasts over 7 s is not cut: `violations` reports it.
+            held = max(speech_end + REST_SECONDS, cue_start + MIN_SECONDS)
+            cue_end = min(natural, held, cue_start + MAX_SECONDS)
         lines = wrap(text[first:last]) or [" ".join(text[first:last].split())]
         cues.append(Cue(cue_start, cue_end, "\n".join(lines)))
     return cues

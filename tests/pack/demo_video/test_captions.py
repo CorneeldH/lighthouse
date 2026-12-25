@@ -227,3 +227,50 @@ def test_timestamp_rounds_to_milliseconds(tmp_path):
     path = tmp_path / "a.srt"
     captions.write_srt([Cue(0.0004, 1.9996, "x")], path)
     assert "00:00:00,000 --> 00:00:02,000" in path.read_text(encoding="utf-8")
+
+
+# A cue runs on into a pause or rest, but never past 7 s.
+def _timed(text, spans):
+    """Per-character times from `[(first, last, begin, stop)]` index ranges, linear inside."""
+    times = [None] * len(text)
+    for first, last, begin, stop in spans:
+        step = (stop - begin) / (last - first)
+        for i in range(first, last):
+            times[i] = (text[i], begin + (i - first) * step, begin + (i - first + 1) * step)
+    return times
+
+
+def test_long_pause_does_not_stretch_a_cue_over_7_seconds():
+    first, second = "a" * 40 + ".", "b" * 40 + "."
+    text = first + " " + second
+    times = _timed(text, [(0, 41, 0.0, 2.0), (41, 42, 2.0, 2.0 + 1e-6), (42, 83, 20.0, 22.0)])
+    cues = captions.split(text, 0.0, 23.0, times)
+    assert [c.text for c in cues] == [first, second]
+    assert cues[0].end == 2.5  # speech end plus the half second of rest
+    assert cues[1].start == 20.0
+    assert cues[1].end == 23.0
+    assert captions.violations(cues) == []
+
+
+def test_long_trailing_rest_does_not_stretch_the_last_cue():
+    text = "a" * 40 + "."
+    times = _timed(text, [(0, 41, 0.0, 2.0)])
+    cues = captions.split(text, 0.0, 12.0, times)
+    assert cues == [Cue(0.0, 2.5, text)]
+
+
+def test_last_cue_reaches_end_when_within_7_seconds():
+    assert captions.split("Dit is kort.", 0.0, 7.0, None)[-1].end == 7.0
+
+
+def test_single_unit_over_7_seconds_is_emitted_and_reported():
+    cues = captions.split("Hallo", 0.0, 8.0, None)
+    assert cues == [Cue(0.0, 8.0, "Hallo")]
+    assert len(captions.violations(cues)) == 1
+
+
+def test_short_tail_takes_units_from_the_cue_before():
+    text = " ".join(["woord"] * 30)
+    cues = captions.split(text, 0.0, 12.0, None)
+    assert all(c.end - c.start >= 1.0 - 1e-9 for c in cues)
+    assert len(cues[-1].text.replace("\n", " ").split()) > 2
