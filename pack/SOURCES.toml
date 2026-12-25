@@ -542,6 +542,10 @@ path = "pack/demo-video/scripts/demo_video/demo_video.py"
 new = true
 
 [[file]]
+path = "pack/demo-video/scripts/demo_video/recorder.py"
+new = true
+
+[[file]]
 path = "pack/demo-video/scripts/demo_video/ruff.toml"
 new = true
 
