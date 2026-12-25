@@ -1,6 +1,6 @@
 ---
 name: lighthouse-demo-video
-description: Use when making or remaking a demo video of a feature, platform or application — with a Dutch ElevenLabs voice, Dutch and English subtitles and an AI label — from a `story.md` and a `record.py`, driven by the engine in `.lighthouse/scripts/demo_video/`. Seven steps from intake to delivery; every fallback is named, never silent. NOTE — it publishes nothing on its own initiative, and it is not for editing an existing video file by hand or for burning subtitles into a video.
+description: Use when making or remaking a demo video of a feature, platform or application — with a Dutch ElevenLabs voice, Dutch and English subtitles and an AI label — from a `story.md` and a `record.py`, driven by the engine `.lighthouse/scripts/demo_video/demo_video.py`. Seven steps from intake to delivery; every fallback is named, never silent. NOTE — it publishes nothing on its own initiative, and it is not for editing an existing video file by hand or for burning subtitles into a video.
 metadata:
   origin: own
 ---

@@ -555,7 +555,9 @@ new = true
 
 [[file]]
 path = "pack/demo-video/scripts/demo_video/captions.py"
-new = true
+source_repo = "ceferonl/polder"
+source_sha = "c507b19cb99821b67b52bc0d9a3c7389e2228970"
+source_path = "e2e/subtitles.py"
 
 [[file]]
 path = "pack/demo-video/scripts/demo_video/demo_video.py"
@@ -596,7 +598,9 @@ new = true
 
 [[file]]
 path = "pack/demo-video/scripts/demo_video/montage.py"
-new = true
+source_repo = "ceferonl/polder"
+source_sha = "c507b19cb99821b67b52bc0d9a3c7389e2228970"
+source_path = "e2e/film.py"
 
 [[file]]
 path = "pack/demo-video/scripts/demo_video/recorder.py"
@@ -612,7 +616,9 @@ new = true
 
 [[file]]
 path = "pack/demo-video/scripts/demo_video/stage.py"
-new = true
+source_repo = "ceferonl/polder"
+source_sha = "c507b19cb99821b67b52bc0d9a3c7389e2228970"
+source_path = "e2e/overview.py"
 
 # Drawn for lighthouse, not copied: a blue square with a ring of twelve yellow stars (the
 # general look of the EU emblem) and the text "Gemaakt met AI". No file of the EU or of

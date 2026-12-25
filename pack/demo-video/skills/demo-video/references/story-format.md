@@ -30,7 +30,7 @@ frame: fte-cell | fte is nu 0,6
 ```
 
 The engine ships two complete examples, one per type, in
-`.lighthouse/scripts/demo_video/example/platform/` and `.../example/application/`.
+`.lighthouse/scripts/demo_video/example/platform/story.md` and `.../example/application/story.md`.
 
 ## Frontmatter fields
 
