@@ -1,11 +1,13 @@
-import type { JSX } from 'react'
-import { HEADING, Labeled, MultiFilter } from '@/components/filter'
+import type { JSX, ReactNode } from 'react'
+import { Labeled, MultiFilter } from '@/components/filter'
 import { HUMAN_TURN_CLASS } from '@/components/linkClass'
 import { roleClass } from '@/components/role'
 import type { ViewId } from '@/lib/priorities/prefs'
 import type { DepsOrder } from './layout'
-import type { IssueStateName } from '@/lib/priorities/derive'
-import { Block } from './Block'
+import { STATUS_ORDER, type BlockOrder, type IssueStateName, type WaitKind } from '@/lib/priorities/derive'
+import type { Highlight } from '@/lib/priorities/highlight'
+import { STATE_LABEL } from '@/lib/priorities/stateLabel'
+import { Block, Cross } from './Block'
 
 // A filter chip of the Status view; its colour swatch is the legend of the milestone colours there.
 export interface MilestoneChip {
@@ -29,36 +31,30 @@ interface ToolbarProps {
   onAllMilestones: (on: boolean) => void
   msOrder: 'computed' | 'priority'
   onMsOrder: (o: 'computed' | 'priority') => void
+  blockOrder: BlockOrder
+  onBlockOrder: (o: BlockOrder) => void
   depsOrder: DepsOrder
   onDepsOrder: (o: DepsOrder) => void
+  highlight: Highlight | null
+  // A click on a shape of the legend.
+  onHighlight: (h: Highlight) => void
+  // The Waits filter of the Status view, which stands there in place of the legend.
+  waitsSelected: ReadonlySet<WaitKind>
+  onToggleWaits: (kind: WaitKind) => void
+  onAllWaits: (on: boolean) => void
 }
 
-interface LegendShape {
-  key: string
-  state: IssueStateName
-  label: string
-  blocked?: boolean
-}
-
-// Progress is the bar; Labels are the shapes the labels add on top of it (the cross is a blockade).
-const PROGRESS: LegendShape[] = [
-  { key: 'ready', state: 'ready', label: 'to do' },
-  { key: 'active', state: 'active', label: 'active' },
-  { key: 'done', state: 'done', label: 'done' },
+const WAITS: Array<{ key: WaitKind; label: string }> = [
+  { key: 'none', label: 'not waiting' },
+  { key: 'issue', label: 'waits on issue' },
+  { key: 'external', label: 'waits on external' },
 ]
 
-const LABELS: LegendShape[] = [
-  { key: 'needs_session', state: 'needs_session', label: 'needs session' },
-  { key: 'blocked', state: 'ready', label: 'blocked', blocked: true },
-  { key: 'needs_action', state: 'needs_action', label: 'needs action' },
-]
-
-const UNDERLINED: ReadonlySet<string> = new Set(['needs_session', 'needs_action'])
+const UNDERLINED: ReadonlySet<IssueStateName> = new Set(['needs_session', 'needs_action'])
 
 const VIEWS: Array<{ id: ViewId; label: string }> = [
   { id: 'deps', label: 'Dependencies' },
   { id: 'milestones', label: 'Milestones' },
-  { id: 'backlog', label: 'Backlog' },
   { id: 'status', label: 'Status' },
 ]
 
@@ -66,6 +62,12 @@ const VIEWS: Array<{ id: ViewId; label: string }> = [
 const ORDERS: Array<{ id: 'computed' | 'priority'; label: string; name: string }> = [
   { id: 'computed', label: '%', name: '% done' },
   { id: 'priority', label: 'Priority', name: 'Priority' },
+]
+
+// The order of the blocks within one row of Milestones.
+const BLOCK_ORDERS: Array<{ id: BlockOrder; label: string }> = [
+  { id: 'state', label: 'State' },
+  { id: 'number', label: 'Number' },
 ]
 
 const SORTS: Array<{ id: DepsOrder; label: string }> = [
@@ -141,8 +143,15 @@ export function Toolbar({
   onAllMilestones,
   msOrder,
   onMsOrder,
+  blockOrder,
+  onBlockOrder,
   depsOrder,
   onDepsOrder,
+  highlight,
+  onHighlight,
+  waitsSelected,
+  onToggleWaits,
+  onAllWaits,
 }: ToolbarProps): JSX.Element {
   return (
     <div className="space-y-3">
@@ -158,6 +167,7 @@ export function Toolbar({
       </div>
       <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
         {view === 'milestones' && <Segments label="Order" options={ORDERS} value={msOrder} onChange={onMsOrder} />}
+        {view === 'milestones' && <Segments label="Blocks" options={BLOCK_ORDERS} value={blockOrder} onChange={onBlockOrder} />}
         {view === 'deps' && <Segments label="Sort" options={SORTS} value={depsOrder} onChange={onDepsOrder} />}
         <MultiFilter
           label="Repos"
@@ -168,48 +178,92 @@ export function Toolbar({
           onSelectNone={() => onAllRepos(false)}
         />
       </div>
-      {view === 'status' && (
-        <MultiFilter
-          label="Milestone filter"
-          options={milestoneChips.map((c) => ({ key: c.key, label: c.label, swatch: c.color }))}
-          selected={milestoneSelected}
-          onToggle={onToggleMilestone}
-          onSelectAll={() => onAllMilestones(true)}
-          onSelectNone={() => onAllMilestones(false)}
-        />
+      {/* On Status the columns name the state, so the legend gives way to the Waits filter. */}
+      {view === 'status' ? (
+        <>
+          <MultiFilter
+            label="Milestone filter"
+            options={milestoneChips.map((c) => ({ key: c.key, label: c.label, swatch: c.color }))}
+            selected={milestoneSelected}
+            onToggle={onToggleMilestone}
+            onSelectAll={() => onAllMilestones(true)}
+            onSelectNone={() => onAllMilestones(false)}
+          />
+          <MultiFilter
+            label="Waits"
+            options={WAITS}
+            selected={waitsSelected}
+            onToggle={(key) => onToggleWaits(key as WaitKind)}
+            onSelectAll={() => onAllWaits(true)}
+            onSelectNone={() => onAllWaits(false)}
+          />
+        </>
+      ) : (
+        <ShapeLegend highlight={highlight} onHighlight={onHighlight} />
       )}
-      <div className="flex flex-wrap items-center gap-x-6 gap-y-1 text-xs">
-        <ShapeLegend heading="Progress" items={PROGRESS} />
-        <ShapeLegend heading="Labels" items={LABELS} />
-      </div>
     </div>
   )
 }
 
-function ShapeLegend({ heading, items }: { heading: string; items: LegendShape[] }): JSX.Element {
+// A legend item is quiet until it is pointed at or pressed; pressed it gets a border and a surface,
+// the same width as before, so its neighbours stay put.
+function legendClass(on: boolean): string {
+  return on
+    ? 'inline-flex min-h-6 items-center gap-1.5 rounded-md border border-primary bg-surface-container-low px-1.5 text-on-surface pointer-coarse:min-h-11 pointer-coarse:min-w-11'
+    : 'inline-flex min-h-6 items-center gap-1.5 rounded-md border border-transparent px-1.5 hover:border-outline hover:bg-surface-container-low pointer-coarse:min-h-11 pointer-coarse:min-w-11'
+}
+
+interface LegendProps {
+  highlight: Highlight | null
+  onHighlight: (h: Highlight) => void
+}
+
+function LegendButton({ id, label, highlight, onHighlight, children }: LegendProps & { id: Highlight; label: string; children: ReactNode }): JSX.Element {
+  const on = highlight === id
   return (
-    <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-      <span className={HEADING}>{heading}</span>
-      <ul aria-label={heading} className="flex flex-wrap items-center gap-x-4 gap-y-1">
-        {items.map((it) => (
-          <li key={it.key} data-testid="legend-state" className="inline-flex items-center gap-1.5">
-            <Block
-              testId="legend-block"
-              state={it.state}
-              blocked={it.blocked}
-              color="var(--neutral-mark)"
-              title={it.label}
-              className="size-3.5"
-            />
+    <button
+      type="button"
+      aria-pressed={on}
+      aria-label={label}
+      title={`Highlight ${label}`}
+      className={legendClass(on)}
+      onClick={() => onHighlight(id)}
+    >
+      {children}
+    </button>
+  )
+}
+
+// The states in the order of the status board. Blocked can lie on every state, so it stands apart
+// and its cross is drawn on an empty shape that is no state. Each item lights up its issues.
+function ShapeLegend(props: LegendProps): JSX.Element {
+  return (
+    <ul aria-label="Legend" className="-ml-1.5 flex flex-wrap items-center gap-1 text-xs">
+      {STATUS_ORDER.map((state) => (
+        <li key={state} data-testid="legend-state">
+          <LegendButton id={state} label={STATE_LABEL[state]} {...props}>
+            <Block testId="legend-block" state={state} color="var(--neutral-mark)" title={STATE_LABEL[state]} className="size-3.5" />
             <span
-              data-underlined={UNDERLINED.has(it.key) ? 'true' : undefined}
-              className={UNDERLINED.has(it.key) ? HUMAN_TURN_CLASS : undefined}
+              data-underlined={UNDERLINED.has(state) ? 'true' : undefined}
+              className={UNDERLINED.has(state) ? HUMAN_TURN_CLASS : undefined}
             >
-              {it.label}
+              {STATE_LABEL[state]}
             </span>
-          </li>
-        ))}
-      </ul>
-    </div>
+          </LegendButton>
+        </li>
+      ))}
+      <li className="ml-1.5 border-l border-outline pl-1.5">
+        <LegendButton id="blocked" label="blocked" {...props}>
+          <i
+            data-testid="legend-blocked"
+            title="blocked"
+            className="relative size-3.5 overflow-hidden rounded-sm border border-outline bg-surface"
+          >
+            <Cross />
+          </i>
+          <span>blocked</span>
+        </LegendButton>
+      </li>
+    </ul>
   )
 }

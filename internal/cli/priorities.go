@@ -30,7 +30,7 @@ func defaultPrioritiesEnv() prioritiesEnv {
 	return prioritiesEnv{
 		DBPath: store.DefaultPath,
 		Repos: func(errOut io.Writer) ([]overview.RepoSource, []string, error) {
-			return forgeRepos(hostconfig.Path(), os.Getenv("LIGHTHOUSE_FORGE_REPO"), envOr("LIGHTHOUSE_FORGE_URL", ""), os.Getenv, errOut)
+			return forgeReposFallback(hostconfig.Path(), os.Getenv("LIGHTHOUSE_FORGE_REPO"), envOr("LIGHTHOUSE_FORGE_URL", ""), os.Getenv, forgeTokenFallback, errOut)
 		},
 	}
 }

@@ -89,11 +89,11 @@ direction IDs a spec or plan cites, and the CLA gate on contributions.
   `architecture closes` (factory.md). `internal/cli/map.go` adds `map check` (catalog and views against the code; exit 1,
   or 3 for `COULD NOT CHECK`) and `map generate` (missing items, never a human's text; [meta.md](meta.md)).
   `handle-return <nr> [--note]` (`internal/cli/handlereturn.go`) posts a `🤖 Afgehandeld` under the
-  last `🤖 Teruggegeven`, for a trusted token login only. `architecture` and `compare-reviewers` are `Hidden: true`.
+  last `🤖 Teruggegeven`, for a trusted token login only. `compare-reviewers` is `Hidden: true`.
   With `forge.status = "labels"`, `internal/cli/forges.go` opens the forge without a board; `forge issue status`, `triage`, `serve` and `tick` keep the status in a label ([dispatcher.md](dispatcher.md)).
 - **CLI first (tenet H).** Every API operation of `serve` has a CLI command that calls the same Go
-  function and prints the same JSON, read fresh with no running `serve`: `questions`, `returned`
-  ([server.md](server.md)), `telemetry components|coverage|timeline|trajectories [id]`, `level` and `steer` (`internal/cli/steer.go`, the report behind the *Steer* tab).
+  function and prints the same JSON, read fresh with no running `serve`: `inbox`, `questions`, `returned`, `priorities`
+  (with no token variable they fall back on `gh auth token`, see [server.md](server.md)), `telemetry components|coverage|timeline|trajectories [id]`, `level` and `steer` (`internal/cli/steer.go`, the report behind the *Steer* tab).
   `telemetry collect` reads Codex and OpenCode through agentsview ([telemetry-bronnen](../telemetry-bronnen.md)). Exceptions: `get-health` and `get-latest-comment`; `internal/cli/api_parity_test.go` holds it.
 - **Version and self-update.** `internal/version` reports the build-time version and reads `vcs.revision` and `vcs.modified` from the build info;
   `lighthouse version` adds `ui: <commit> (<status>)`, the commit and status (`ok`, `stale`, `unknown`, `release`) of the embedded UI from `internal/web`. `internal/selfupdate`

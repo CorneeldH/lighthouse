@@ -4,12 +4,12 @@ import { Toolbar } from './Toolbar'
 
 afterEach(cleanup)
 
-function renderToolbar(view: 'deps' | 'milestones' | 'backlog' | 'status') {
+function renderToolbar(view: 'deps' | 'milestones' | 'status') {
   render(
     <Toolbar
       view={view}
       onView={vi.fn()}
-      counts={{ deps: 1, milestones: 2, backlog: 3, status: 4 }}
+      counts={{ deps: 1, milestones: 2, status: 4 }}
       repos={['o/a']}
       selected={new Set(['o/a'])}
       onToggleRepo={vi.fn()}
@@ -20,8 +20,15 @@ function renderToolbar(view: 'deps' | 'milestones' | 'backlog' | 'status') {
       onAllMilestones={vi.fn()}
       msOrder="computed"
       onMsOrder={vi.fn()}
+      blockOrder="state"
+      onBlockOrder={vi.fn()}
       depsOrder="prio"
       onDepsOrder={vi.fn()}
+      highlight={null}
+      onHighlight={vi.fn()}
+      waitsSelected={new Set(['none', 'issue', 'external'])}
+      onToggleWaits={vi.fn()}
+      onAllWaits={vi.fn()}
     />,
   )
 }
@@ -33,6 +40,45 @@ describe('Toolbar legend', () => {
     expect(marked.length).toBeGreaterThan(0)
     for (const m of Array.from(marked)) expect(m.className).toContain('decoration-act-mark')
   })
+
+  // Blocked can lie on every state, so it stands apart and its cross is on no state's shape.
+  it('sets blocked apart behind a line, as a cross on an empty shape with a thin border', () => {
+    renderToolbar('deps')
+    const items = within(screen.getByRole('list', { name: 'Legend' })).getAllByRole('listitem')
+    expect(items.map((li) => li.className.split(' ').includes('border-l'))).toEqual([false, false, false, false, false, true])
+    expect(items.map((li) => li.querySelector('svg') !== null)).toEqual([false, false, false, false, false, true])
+    const swatch = within(items[5]).getByTestId('legend-blocked')
+    expect(swatch.hasAttribute('data-state')).toBe(false)
+    expect(swatch.className.split(' ')).toEqual(expect.arrayContaining(['bg-surface', 'border', 'border-outline']))
+  })
+})
+
+describe('Toolbar on the Status view', () => {
+  // The columns already name the state, so the legend gives way to a filter on what a card waits on.
+  it('shows a Waits filter instead of the legend', () => {
+    renderToolbar('status')
+    expect(screen.queryByRole('list', { name: 'Legend' })).toBeNull()
+    const chips = within(screen.getByRole('group', { name: 'Waits' })).getAllByRole('button')
+    expect(chips.map((c) => c.textContent)).toEqual(['not waiting', 'waits on issue', 'waits on external'])
+    expect(chips.every((c) => c.getAttribute('aria-pressed') === 'true')).toBe(true)
+  })
+
+  it('keeps the legend and no Waits filter on the other views', () => {
+    renderToolbar('deps')
+    expect(screen.getByRole('list', { name: 'Legend' })).toBeTruthy()
+    expect(screen.queryByRole('group', { name: 'Waits' })).toBeNull()
+  })
+})
+
+describe('Toolbar on the Milestones view', () => {
+  it('offers the order of the blocks there only', () => {
+    renderToolbar('milestones')
+    const blocks = within(screen.getByRole('group', { name: 'Blocks' })).getAllByRole('button')
+    expect(blocks.map((b) => [b.textContent, b.getAttribute('aria-pressed')])).toEqual([['State', 'true'], ['Number', 'false']])
+    cleanup()
+    renderToolbar('deps')
+    expect(screen.queryByRole('group', { name: 'Blocks' })).toBeNull()
+  })
 })
 
 describe('Toolbar groups', () => {
@@ -40,7 +86,7 @@ describe('Toolbar groups', () => {
   it('shows the view as a tab with an underline, not as a filled pill', () => {
     renderToolbar('deps')
     const on = screen.getByRole('button', { name: /Dependencies/ })
-    const off = screen.getByRole('button', { name: /Backlog/ })
+    const off = screen.getByRole('button', { name: /^Milestones/ })
     expect(on.className).toContain('border-primary')
     expect(on.className).toContain('font-semibold')
     expect(on.className).not.toContain('bg-primary')

@@ -64,7 +64,7 @@ func Merge(ctx context.Context, deps Deps, req Request, pr int, head string) err
 	if stop, err := m.settle(ctx, diff); stop {
 		return err
 	}
-	token, err := deps.ReadToken(req.Config.TokenFile)
+	token, err := deps.ReadToken(req.Config.TokenFileFor(req.Repo))
 	if err != nil {
 		return m.ask(ctx, Red{StepToken, err.Error()})
 	}

@@ -287,7 +287,9 @@ build of 16–20 s, no overview cache and no running `serve` (the HTTP requests 
 `--forge-url` (or `LIGHTHOUSE_FORGE_URL`) points them at another GitHub API. Exit code 0 when done,
 also for an empty list; 1 when the forge is not configured or a forge call fails; 2 for wrong usage.
 A repo of `[dispatch] repos` that cannot be opened (for example without a token) is skipped with a
-line on stderr, and the command still exits 0 with the remaining repos, as `serve` does.
+line on stderr, and the command still exits 0 with the remaining repos, as `serve` does. Without
+`GH_TOKEN`/`GITHUB_TOKEN`, these commands (and `inbox` and `priorities`) first fall back on the token
+of `gh auth token` (glab for a GitLab repo), so a logged-in `gh` is enough.
 
 `GET /api/inbox` joins that overview with the priorities `serve` also keeps in memory: it makes no
 forge call of its own, and it answers 502 when either of the two failed (503 without repositories or token), never half a stack.
@@ -337,7 +339,7 @@ Set `kind = "gitlab"` under `[forge]` in the repository's `lighthouse.toml`, wit
 (host name only; without `host` it is `gitlab.com`). The client speaks the REST API v4 and
 GraphQL. It is written for GitLab 19.4 and tested against a fake server only; the first run
 against a real GitLab is part of the definition of done of the GitLab milestone (#260). The token (`GITLAB_TOKEN`, or the `token_env` variable) needs the
-`api` scope to write, `read_api` to only read. Without `GITLAB_TOKEN` (or the `token_env` variable), the interactive commands and hooks try `glab auth git-credential get` and then `git credential fill` for `[forge] host` (gitlab.com when empty). `tick`, `serve` and the workflow pusher do not. The agent of a scheduled run gets no token variable, but on a local workplace its own `lighthouse` calls can still find one this way, as with `gh auth token` ([workplace.md](workplace.md#lokaal)).
+`api` scope to write, `read_api` to only read. Without `GITLAB_TOKEN` (or the `token_env` variable), the interactive commands (`inbox`, `questions`, `returned` and `priorities` among them) and hooks try `glab auth git-credential get` and then `git credential fill` for `[forge] host` (gitlab.com when empty). `tick`, `serve` and the workflow pusher do not. The agent of a scheduled run gets no token variable, but on a local workplace its own `lighthouse` calls can still find one this way, as with `gh auth token` ([workplace.md](workplace.md#lokaal)).
 
 GitLab keeps the status of an issue in its built-in issue status (a work item widget), not in a
 label. Add the status *Controller* to the top group of the lifecycle, under
@@ -1030,6 +1032,11 @@ tools on the tick host. Without `[dispatch.workflow_push]` in `host.toml` the ro
 - **The file.** One token in a regular file, owned by you, with mode exactly `0600`; the pusher refuses
   `0400`, a symlink, a looser mode and a file with more than one token. Put it outside every worktree and outside every path a reviewer binds. A reviewer can never bind the
   token file, `~/.config/lighthouse`, `~/.config/gh` or `~/.kenn/forge`. Name it in `[dispatch.workflow_push] token_file`.
+- **More than one owner.** A fine-grained token belongs to one resource owner. When the controller
+  serves repositories of your own account and of an organisation, create one token per owner, each in a
+  file of its own with the same rules, and name the extra ones per owner in
+  `[dispatch.workflow_push.token_files]`; see [tick.md](tick.md#dispatchworkflow_push). An owner without an
+  entry uses `token_file`.
 - **The tools.** `bwrap` (bubblewrap), `actionlint` and `zizmor` must be on the `PATH` of the tick; the
   pusher inherits it. A missing one is a red step with `COULD NOT CHECK`, never a green one: the Vraag on
   the issue says which tool is missing, and nothing is pushed. The real output formats of `actionlint`

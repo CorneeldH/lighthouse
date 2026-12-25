@@ -6,12 +6,14 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"net"
 	"net/url"
 	"os"
 	"path/filepath"
 	"reflect"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -74,14 +76,40 @@ const DefaultPushTimeout = 30 * time.Minute
 // and a margin before it (pusher.workDeadline), and needs time left for the floor and the review.
 const MinPushTimeout = 10 * time.Minute
 
-// WorkflowPush is [dispatch.workflow_push]: the token and the reviewers of the workflow pusher.
-// TokenFile and the Binds of a reviewer have a leading ~ expanded.
+// WorkflowPush is [dispatch.workflow_push]: the tokens and the reviewers of the workflow pusher.
+// TokenFile, the TokenFiles and the Binds of a reviewer have a leading ~ expanded.
 type WorkflowPush struct {
 	TokenFile string
-	Review    string // ReviewShadow or ReviewEnforce
-	Timeout   time.Duration
-	Reviewers []Reviewer
-	Intent    *Reviewer // [dispatch.workflow_push.intent]: the intent check; Topic empty, nil without the table
+	// TokenFiles is [dispatch.workflow_push.token_files]: the token file per repo owner, keyed by
+	// the owner in lower case; an owner without an entry uses TokenFile. Nil without the table.
+	TokenFiles map[string]string
+	Review     string // ReviewShadow or ReviewEnforce
+	Timeout    time.Duration
+	Reviewers  []Reviewer
+	Intent     *Reviewer // [dispatch.workflow_push.intent]: the intent check; Topic empty, nil without the table
+}
+
+// TokenFileFor is the token file for the repo slug owner/name: the entry of its owner in
+// TokenFiles, compared without case as the forge does, or TokenFile.
+func (w *WorkflowPush) TokenFileFor(slug string) string {
+	owner, _, _ := strings.Cut(slug, "/")
+	for o, file := range w.TokenFiles {
+		if owner != "" && strings.EqualFold(o, owner) {
+			return file
+		}
+	}
+	return w.TokenFile
+}
+
+// AllTokenFiles is TokenFile followed by the TokenFiles sorted by owner: every token file no
+// reviewer may reach.
+func (w *WorkflowPush) AllTokenFiles() []string {
+	owners := slices.Sorted(maps.Keys(w.TokenFiles))
+	files := []string{w.TokenFile}
+	for _, o := range owners {
+		files = append(files, w.TokenFiles[o])
+	}
+	return files
 }
 
 // Reviewer is one [[dispatch.workflow_push.reviewers]] entry. Command holds the placeholder
@@ -221,10 +249,11 @@ type rawNode struct {
 
 // rawWorkflowPush is the [dispatch.workflow_push] table as decoded.
 type rawWorkflowPush struct {
-	TokenFile *string `toml:"token_file"`
-	Review    *string `toml:"review"`
-	Timeout   *string `toml:"timeout"`
-	Reviewers []struct {
+	TokenFile  *string           `toml:"token_file"`
+	TokenFiles map[string]string `toml:"token_files"`
+	Review     *string           `toml:"review"`
+	Timeout    *string           `toml:"timeout"`
+	Reviewers  []struct {
 		Topic   string   `toml:"topic"`
 		Command []string `toml:"command"`
 		Binds   []string `toml:"binds"`
@@ -484,8 +513,40 @@ func loadWorkflowPush(d *Dispatch, r rawDispatch) error {
 	if err != nil {
 		return err
 	}
+	if wp.TokenFiles, err = buildTokenFiles(w.TokenFiles); err != nil {
+		return err
+	}
 	d.WorkflowPush = wp
 	return nil
+}
+
+// buildTokenFiles validates [dispatch.workflow_push.token_files] and returns it keyed by the
+// owner in lower case, with a leading ~ of each path expanded. Nil without entries.
+func buildTokenFiles(raw map[string]string) (map[string]string, error) {
+	const key = "dispatch.workflow_push.token_files"
+	if len(raw) == 0 {
+		return nil, nil
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return nil, fmt.Errorf("%s: home directory unknown, cannot expand ~: %w", key, err)
+	}
+	files := make(map[string]string, len(raw))
+	for _, owner := range slices.Sorted(maps.Keys(raw)) {
+		path := raw[owner]
+		if owner == "" || strings.Contains(owner, "/") {
+			return nil, fmt.Errorf("%s: %q is not a repo owner", key, owner)
+		}
+		if path == "" {
+			return nil, fmt.Errorf("%s.%s: missing path", key, owner)
+		}
+		lower := strings.ToLower(owner)
+		if _, dup := files[lower]; dup {
+			return nil, fmt.Errorf("%s.%s: owner listed twice, case aside", key, owner)
+		}
+		files[lower] = expandHome(path, home)
+	}
+	return files, nil
 }
 
 // buildWorkflowPush validates the raw [dispatch.workflow_push] values and expands the paths.

@@ -59,8 +59,8 @@ func TestBoardStartOpensTheForgeOfLighthouseToml(t *testing.T) {
 		sets                       int
 	}{
 		{"gh auth token", "", "gh-token", "board: #7 To do → In progress\n", 1},
-		{"no token at all", "", "", "board: skipped (no GitHub token: set GH_TOKEN or GITHUB_TOKEN)\n", 0},
-		{"token_env names the variable", "token_env = \"MY_TOKEN\"", "", "board: skipped (no GitHub token: set MY_TOKEN)\n", 0},
+		{"no token at all", "", "", "board: skipped (no GitHub token: set GH_TOKEN or GITHUB_TOKEN, or log in with gh auth login)\n", 0},
+		{"token_env names the variable", "token_env = \"MY_TOKEN\"", "", "board: skipped (no GitHub token: set MY_TOKEN, or log in with gh auth login)\n", 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			boardStartToml(t, tc.extra)

@@ -639,7 +639,7 @@
               "key": "paths.architecture",
               "level": "advanced",
               "required": "no",
-              "about": "The folder with the architecture docs, one per area and one for the system; the binary checks it, and write-pr proves per affected area that its doc is in the PR. Only works in the lighthouse repo: without the key write-pr skips the docs row.",
+              "about": "The folder with the architecture docs, one per area and one for the system; the binary checks it, and write-pr proves per affected area that its doc is in the PR. Works in any repo: an area claims its files with `paths:` in its front matter; without `[paths] areas` the areas are the `*.md` files of this folder (not README.md or factory.md); Go packages and the import graph appear only when a go.mod is tracked.",
               "example": "docs/architecture",
               "readers": [
                 "internal/architecture/repo.go",

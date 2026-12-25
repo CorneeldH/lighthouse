@@ -56,12 +56,12 @@ func overviewTestEnv(t *testing.T, token string) overviewEnv {
 	}
 }
 
-// runOverview runs `lighthouse <args>` with only the two overview commands.
+// runOverview runs `lighthouse <args>` with only the three overview commands.
 func runOverview(t *testing.T, env overviewEnv, args ...string) (string, string, int) {
 	t.Helper()
 	var out, errOut bytes.Buffer
 	root := &cobra.Command{Use: "lighthouse", SilenceUsage: true, SilenceErrors: true}
-	root.AddCommand(newQuestionsCommand(env), newReturnedCommand(env))
+	root.AddCommand(newQuestionsCommand(env), newReturnedCommand(env), newInboxCommand(env))
 	root.SetOut(&out)
 	root.SetErr(&errOut)
 	root.SetArgs(args)
