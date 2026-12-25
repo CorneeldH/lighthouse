@@ -8,10 +8,15 @@ import (
 	"testing"
 )
 
+const (
+	fxArchDir = "docs/architecture"
+	fxReadme  = fxArchDir + "/README.md"
+)
+
 func loadFixture(t *testing.T, files map[string]string) *Repo {
 	t.Helper()
 	root := fixtureRepo(t, files)
-	r, err := Load(root, Config{Dir: "docs/architecture", AreasDir: "docs/areas"})
+	r, err := Load(root, Config{Dir: fxArchDir, AreasDir: "docs/areas"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -44,7 +49,7 @@ func TestReadConfigOff(t *testing.T) {
 func TestReadConfigSet(t *testing.T) {
 	root := fixtureRepo(t, map[string]string{"lighthouse.toml": "[paths]\narchitecture = \"docs/architecture\"\nareas = \"docs/areas\"\n"})
 	cfg, err := ReadConfig(root)
-	if err != nil || cfg != (Config{Dir: "docs/architecture", AreasDir: "docs/areas"}) {
+	if err != nil || cfg != (Config{Dir: fxArchDir, AreasDir: "docs/areas"}) {
 		t.Fatalf("got %+v, %v", cfg, err)
 	}
 }
@@ -147,7 +152,7 @@ func TestLoadGoListFails(t *testing.T) {
 		"a/a.go":          "packag a\n",
 		"docs/areas/x.md": "# x\n",
 	})
-	if _, err := Load(root, Config{Dir: "docs/architecture", AreasDir: "docs/areas"}); err == nil {
+	if _, err := Load(root, Config{Dir: fxArchDir, AreasDir: "docs/areas"}); err == nil {
 		t.Fatal("want an error from go list")
 	}
 }
@@ -156,12 +161,12 @@ func TestLoadGoListFails(t *testing.T) {
 // lists README.md or factory.md as an area, or misses an area doc.
 func TestLoadAreasFallbackToDocs(t *testing.T) {
 	root := fixtureRepo(t, map[string]string{
-		"docs/architecture/README.md":  "# r\n",
+		fxReadme:                       "# r\n",
 		"docs/architecture/factory.md": "# f\n",
 		"docs/architecture/alpha.md":   "# a\n",
 		"docs/architecture/beta.md":    "# b\n",
 	})
-	r, err := Load(root, Config{Dir: "docs/architecture"})
+	r, err := Load(root, Config{Dir: fxArchDir})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -172,9 +177,9 @@ func TestLoadAreasFallbackToDocs(t *testing.T) {
 
 // Classification: file-read. Fails when a repo without go.mod runs go list, so needs go on PATH.
 func TestLoadWithoutGoModHasNoPackages(t *testing.T) {
-	root := fixtureRepo(t, map[string]string{"docs/architecture/README.md": "# r\n"})
+	root := fixtureRepo(t, map[string]string{fxReadme: "# r\n"})
 	pathWithOnlyGit(t)
-	r, err := Load(root, Config{Dir: "docs/architecture"})
+	r, err := Load(root, Config{Dir: fxArchDir})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -185,12 +190,41 @@ func TestLoadWithoutGoModHasNoPackages(t *testing.T) {
 
 // Classification: file-read. Fails when a go.mod on disk that git does not track counts as a module.
 func TestLoadUntrackedGoModIsNoModule(t *testing.T) {
-	root := fixtureRepo(t, map[string]string{"docs/architecture/README.md": "# r\n"})
+	root := fixtureRepo(t, map[string]string{fxReadme: "# r\n"})
 	if err := os.WriteFile(filepath.Join(root, "go.mod"), []byte(fixtureGoMod), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	pathWithOnlyGit(t)
-	r, err := Load(root, Config{Dir: "docs/architecture"})
+	r, err := Load(root, Config{Dir: fxArchDir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(r.Packages) != 0 {
+		t.Fatalf("packages = %v", r.Packages)
+	}
+}
+
+// Classification: file-read. Fails when a missing architecture dir without paths.areas becomes an error.
+func TestLoadAreasFallbackMissingDirIsEmpty(t *testing.T) {
+	root := fixtureRepo(t, map[string]string{"README.md": "# r\n"})
+	r, err := Load(root, Config{Dir: fxArchDir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(r.Areas) != 0 {
+		t.Fatalf("areas = %v", r.Areas)
+	}
+}
+
+// Classification: file-read. Fails when a go.mod in a subdirectory counts as the module of the repo root.
+func TestLoadGoModOnlyInSubdirHasNoPackages(t *testing.T) {
+	root := fixtureRepo(t, map[string]string{
+		fxReadme:     "# r\n",
+		"sub/go.mod": fixtureGoMod,
+		"sub/a/a.go": "package a\n",
+	})
+	pathWithOnlyGit(t)
+	r, err := Load(root, Config{Dir: fxArchDir})
 	if err != nil {
 		t.Fatal(err)
 	}
