@@ -96,7 +96,7 @@ func hasDoc(areas []*Doc, name string) bool {
 
 func areaLink(r *Repo, areas []*Doc, name string) string {
 	target := name + ".md"
-	if !hasDoc(areas, name) {
+	if !hasDoc(areas, name) && r.Config.AreasDir != "" {
 		target = relFromDir(r.Config, path.Join(r.Config.AreasDir, name+".md"))
 	}
 	return fmt.Sprintf("[%s](%s)", name, target)
@@ -141,6 +141,9 @@ func AreaBlock(r *Repo, areas []*Doc, d *Doc) string {
 	for _, p := range d.Front.Paths {
 		b.WriteString(row(r, p.Path, p.Summary))
 	}
+	if len(r.Packages) == 0 {
+		return b.String()
+	}
 	name := areaName(d)
 	all := deps(r, areas)
 	used := map[string]bool{}
@@ -170,6 +173,15 @@ func SystemBlock(r *Repo, areas []*Doc) string {
 			fmt.Fprintf(&b, "| %s | no code of its own |\n", areaLink(r, areas, a))
 		}
 	}
+	if len(r.Packages) > 0 {
+		b.WriteString(mermaidGraph(r, areas))
+	}
+	return b.String()
+}
+
+// mermaidGraph is the fenced graph of the areas and the dependencies between them.
+func mermaidGraph(r *Repo, areas []*Doc) string {
+	var b strings.Builder
 	b.WriteString("\n```mermaid\ngraph LR\n")
 	for _, a := range r.Areas {
 		fmt.Fprintf(&b, "  %s\n", a)

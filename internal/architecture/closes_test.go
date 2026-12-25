@@ -1,6 +1,7 @@
 package architecture
 
 import (
+	"errors"
 	"reflect"
 	"testing"
 )
@@ -81,5 +82,15 @@ func TestClosesOnTheWayReadsIssueLikeCheck(t *testing.T) {
 		if err != nil || len(got) != 1 {
 			t.Errorf("issue %s: got %v, err %v, want one hit", issue, got, err)
 		}
+	}
+}
+
+// Classification: file-read. Fails when closes in a repo without cmd/lighthouse asks for a
+// factory.md instead of saying it is not the lighthouse repo.
+func TestClosesWithoutLighthousePackage(t *testing.T) {
+	root := fixtureRepo(t, map[string]string{"docs/architecture/README.md": "# System\n"})
+	_, err := ClosesOnTheWay(root, Config{Dir: "docs/architecture"}, "Closes #5")
+	if !errors.Is(err, ErrNoFactoryRepo) {
+		t.Fatalf("want ErrNoFactoryRepo, got %v", err)
 	}
 }
