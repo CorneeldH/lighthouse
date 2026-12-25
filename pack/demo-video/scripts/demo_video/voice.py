@@ -210,7 +210,8 @@ def load_cached(
     return Audio(mp3, _parse_alignment(meta.get("alignment")))
 
 
-def _store(audio_dir: Path, name: str, audio: Audio) -> None:
+def _store(audio_dir: Path, name: str, audio: Audio) -> list[Path]:
+    """Write the audio and its times; return the files written."""
     mp3_path, json_path = _paths(audio_dir, name)
     audio_dir.mkdir(parents=True, exist_ok=True)
     mp3_path.write_bytes(audio.mp3)
@@ -225,6 +226,7 @@ def _store(audio_dir: Path, name: str, audio: Audio) -> None:
         duration = audio.alignment[-1][2]
     meta = {"alignment": raw, "duration": duration}
     json_path.write_text(json.dumps(meta, ensure_ascii=False), encoding="utf-8")
+    return [mp3_path, json_path]
 
 
 def _read_state(path: Path) -> dict[str, object]:
@@ -247,16 +249,22 @@ def _credits(chars: float) -> str:
     return f"{chars:g}".replace(".", ",")
 
 
-def _scan_for_key(work: Path, key: str) -> None:
-    """Fail when `key` stands in a file voice wrote; remove that file."""
+def _scan_for_key(paths: list[Path], key: str) -> list[str]:
+    """Remove every file of `paths` that holds `key`; return the names removed."""
     needle = key.encode("utf-8")
-    for path in sorted(work.rglob("*")):
+    removed = []
+    for path in paths:
         if path.is_file() and needle in path.read_bytes():
             path.unlink()
-            raise VoiceError(
-                "leak",
-                f"de sleutel stond in een bestand dat voice schreef ({path.name}); het bestand is verwijderd",
-            )
+            removed.append(path.name)
+    return removed
+
+
+def _leak_message(names: list[str]) -> str:
+    return (
+        f"de sleutel stond in bestanden die voice schreef ({', '.join(names)}); "
+        "de bestanden zijn verwijderd"
+    )
 
 
 def _duration(
@@ -315,6 +323,8 @@ def run(  # noqa: PLR0913, PLR0911
         )
         return 0
 
+    written: list[Path] = [settings_path]
+    stopped: VoiceError | None = None
     try:
         if audio_dir.is_dir() and _read_state(settings_path) not in ({}, settings):
             shutil.rmtree(audio_dir)
@@ -324,18 +334,27 @@ def run(  # noqa: PLR0913, PLR0911
             name = names[step.name]
             if all(path.is_file() for path in _paths(audio_dir, name)):
                 continue
-            _store(
-                audio_dir, name, synthesize(client, step.nl, voice_id, model_id, key, sleep=sleep)
-            )
+            audio = synthesize(client, step.nl, voice_id, model_id, key, sleep=sleep)
+            written.extend(_store(audio_dir, name, audio))
             print(f"stap {step.name}: audio gemaakt")
-        _scan_for_key(work, key)
     except VoiceError as error:
-        print(error.message)
+        stopped = error
+    # Every exit path scans exactly the files this run wrote, nothing else.
+    leaked = _scan_for_key(written, key)
+    if leaked:
+        print(_leak_message(leaked))
+        return 1
+    if stopped is not None:
+        print(stopped.message)
         return 1
 
     state = _read_state(state_path)
     if state.pop("voice", None) is not None or state_path.exists():
         _write_state(state_path, state)
+        leaked = _scan_for_key([state_path], key)
+        if leaked:
+            print(_leak_message(leaked))
+            return 1
 
     durations: dict[str, float] = {}
     for step in steps:

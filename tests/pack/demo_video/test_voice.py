@@ -304,6 +304,37 @@ def test_key_found_in_own_file_fails(tmp_path, capsys):
     assert run(api, tmp_path) == 1
     captured = capsys.readouterr()
     assert KEY not in captured.out + captured.err
+    assert list((tmp_path / "work" / "audio").glob("*.mp3")) == []
+
+
+def test_key_scan_runs_when_the_run_stops_early(tmp_path, capsys):
+    leaking = base64.b64encode(MP3 + KEY.encode()).decode()
+    answers = iter([httpx.Response(200, json={"audio_base64": leaking}), httpx.Response(429)])
+    api = Api(lambda r: next(answers) if len(api.requests) < 3 else httpx.Response(503))
+    assert run(api, tmp_path, "Een.", "Twee.") == 1
+    out = capsys.readouterr()
+    assert KEY not in out.out + out.err
+    assert "verwijderd" in out.out
+    assert list((tmp_path / "work" / "audio").glob("*.mp3")) == []
+
+
+def test_key_scan_removes_every_leaking_file_of_the_run(tmp_path):
+    leaking = base64.b64encode(MP3 + KEY.encode()).decode()
+    api = Api(lambda r: httpx.Response(200, json={"audio_base64": leaking}))
+    assert run(api, tmp_path, "Een.", "Twee.", "Drie.") == 1
+    assert list((tmp_path / "work" / "audio").glob("*.mp3")) == []
+
+
+def test_key_scan_leaves_other_files_alone(tmp_path, monkeypatch):
+    other = tmp_path / "work" / "rec" / "x.webm"
+    other.parent.mkdir(parents=True)
+    other.write_bytes(b"video " + KEY.encode())
+    reads = []
+    original = voice.Path.read_bytes
+    monkeypatch.setattr(voice.Path, "read_bytes", lambda self: reads.append(self) or original(self))
+    assert run(Api(), tmp_path) == 0
+    assert other.is_file()
+    assert other not in reads
 
 
 def test_safe_env_removes_key():
