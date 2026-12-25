@@ -270,3 +270,37 @@ def test_story_without_frontmatter_is_error():
 def test_malformed_overview_is_error():
     with pytest.raises(story.StoryError, match="overview"):
         story.parse(HEAD.replace("---\n", "---\noverview: no arrows here\n", 1) + STEP)
+
+
+# --- names that reach the filesystem -------------------------------------------------------
+
+UNSAFE_NAMES = ["/tmp/dv-escape", "..", "../../../x", "a/b", "a\\b", ".hidden", "a\x00b", "a b"]
+
+
+@pytest.mark.parametrize("name", UNSAFE_NAMES)
+def test_unsafe_part_key_is_error(name):
+    with pytest.raises(story.StoryError, match="part key") as error:
+        story.parse(HEAD + f"\n## {name}: Het deel\n\n### s1\nnl: Een zin.\nen: A sentence.\n")
+    assert repr(name) in error.value.message
+
+
+@pytest.mark.parametrize("name", UNSAFE_NAMES)
+def test_unsafe_step_name_is_error(name):
+    with pytest.raises(story.StoryError, match="step name") as error:
+        story.parse(HEAD + f"\n## deel: Het deel\n\n### {name}\nnl: Een zin.\nen: A sentence.\n")
+    assert repr(name) in error.value.message
+
+
+@pytest.mark.parametrize("name", [n for n in UNSAFE_NAMES if " " not in n])
+def test_unsafe_overview_key_is_error(name):
+    text = platform(STEP).replace("overview: db ", f"overview: {name} ", 1)
+    with pytest.raises(story.StoryError, match="overview") as error:
+        story.parse(text)
+    assert repr(name) in error.value.message
+
+
+@pytest.mark.parametrize("name", ["db", "plan-done", "s1b", "Part_2", "0"])
+def test_slug_names_are_accepted(name):
+    text = HEAD + f"\n## {name}: Het deel\n\n### {name}\nnl: Een zin.\nen: A sentence.\n"
+    assert story.check(story.parse(text)) == []
+

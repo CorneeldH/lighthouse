@@ -39,6 +39,16 @@ _NUMBER = re.compile(r"\d+(?:[.,]\d+)*")
 _THOUSANDS = re.compile(r"[1-9]\d{0,2}(?:[.,]\d{3})+")
 _KEY_LINE = re.compile(r"^([A-Za-z_][\w-]*):[ \t]*(.*)$")
 _NODE = re.compile(r'^(\S+)\s+"([^"]*)"(?:\s+\(([^)]*)\))?$')
+# Part keys, step names and overview keys become directory and file names under `work/`:
+# a slug, so `story.md` can never name a path outside it.
+NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]*")
+NAME_RULE = "letters, digits, `-` and `_`, starting with a letter or digit"
+
+
+def _check_name(what: str, name: str) -> None:
+    if not NAME.fullmatch(name):
+        msg = f"{what} {name!r} is not allowed: use only {NAME_RULE}"
+        raise StoryError(msg)
 
 
 class StoryError(Exception):
@@ -174,6 +184,7 @@ def _parse_overview(value: str) -> list[Node]:
         if not match:
             msg = f'overview: cannot read {chunk.strip()!r}, expected `key "Label" (Tool)`'
             raise StoryError(msg)
+        _check_name("overview: component key", match.group(1))
         nodes.append(Node(match.group(1), match.group(2), match.group(3)))
     keys = [node.key for node in nodes]
     if len(set(keys)) != len(keys):
@@ -229,11 +240,13 @@ def parse(text: str) -> Story:  # noqa: C901, PLR0912
             if not name or name in names:
                 msg = f"step name {name!r} is empty or occurs twice"
                 raise StoryError(msg, name or None)
+            _check_name("step name", name)
             names.add(name)
             step = Step(name, part.key)
             part.steps.append(step)
         elif line.startswith("## "):
             key, _, title = line[3:].partition(":")
+            _check_name("part key", key.strip())
             part = Part(key.strip(), title.strip() or key.strip())
             story.parts.append(part)
             step = None

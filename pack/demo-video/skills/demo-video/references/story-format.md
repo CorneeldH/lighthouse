@@ -29,6 +29,11 @@ en: The FTE of this fictional employee is now 0.6.
 frame: fte-cell | fte is nu 0,6
 ```
 
+Part keys, step names and overview component keys become directory and file names under
+`work/`, so each is a slug: letters, digits, `-` and `_`, starting with a letter or digit
+(`[A-Za-z0-9][A-Za-z0-9_-]*`), such as `db` or `fte-before`. A name with a space, `/`, `\`, `.`
+or `..` is an error before anything is recorded.
+
 The engine ships two complete examples, one per type, in
 `.lighthouse/scripts/demo_video/example/platform/story.md` and `.../example/application/story.md`.
 
@@ -77,7 +82,7 @@ the first step of `record.py` shows a screen with the whole application, such as
    once `record.py` exists; `fault-notice` steps do not count.
 
 A story that cannot be read at all (no frontmatter, no steps, a part without steps, a malformed
-`overview`) is reported as rule 1 too.
+`overview`, a part key, step name or component key that is not a slug) is reported as rule 1 too.
 
 ## Numbers
 

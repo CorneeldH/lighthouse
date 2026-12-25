@@ -411,6 +411,31 @@ def _badge(story: Story, page) -> None:  # noqa: ANN001
         page.evaluate(_BADGE_JS, images.fictional_badge_css)
 
 
+def _part_dir(workdir: Path, part_key: str) -> Path:
+    """`work/rec/<part_key>`; refuses a key that names a path outside `work/rec`.
+
+    `story.parse` already allows only slugs; this guard keeps `rmtree` inside `work/rec` for a
+    story that was built another way.
+    """
+    rec = Path(workdir) / "work" / "rec"
+    out_dir = rec / part_key
+    if out_dir.resolve().parent != rec.resolve():
+        msg = f"deel {part_key!r}: die naam valt buiten work/rec; gebruik letters, cijfers, - en _"
+        raise RecordError(msg)
+    return out_dir
+
+
+def _video_path(out_dir: Path, step_name: str) -> Path:
+    video = out_dir / f"{step_name}.webm"
+    if video.resolve().parent != out_dir.resolve():
+        msg = (
+            f"stap {step_name!r}: die naam valt buiten work/rec/{out_dir.name}; "
+            "gebruik letters, cijfers, - en _"
+        )
+        raise RecordError(msg)
+    return video
+
+
 def record_part(
     part_key: str,
     story: Story,
@@ -426,7 +451,8 @@ def record_part(
     if part_key not in PARTS:
         msg = f"deel {part_key} staat niet in record.py"
         raise RecordError(msg)
-    out_dir = Path(workdir) / "work" / "rec" / part_key
+    out_dir = _part_dir(workdir, part_key)
+    videos = {step.name: _video_path(out_dir, step.name) for step in part_item.steps}
     shutil.rmtree(out_dir, ignore_errors=True)
     out_dir.mkdir(parents=True)
     images.CUTS.pop(part_key, None)
@@ -452,7 +478,7 @@ def record_part(
             if declared is None:
                 msg = f"stap {step.name} staat niet in record.py"
                 raise RecordError(msg)
-            video = out_dir / f"{step.name}.webm"
+            video = videos[step.name]
             seconds = step_seconds(step, durations)
             try:
                 _badge(story, page)
@@ -622,12 +648,13 @@ def record_story(  # noqa: PLR0913
             msg = f"deel {key} staat niet in story.md"
             raise RecordError(msg)
     for key in [k for k in keys if k in wanted]:
+        out_dir = _part_dir(workdir, key)
         recorded = read_timeline(workdir).get("parts", {})
         recorded.pop(key, None)
         try:
             result = record_part(key, story, workdir, durations, browser)
         except RecordError:
-            shutil.rmtree(Path(workdir) / "work" / "rec" / key, ignore_errors=True)
+            shutil.rmtree(out_dir, ignore_errors=True)
             _write_timeline(workdir, story, recorded)
             raise
         entry = _part_entry(workdir, result)

@@ -184,3 +184,10 @@ def test_skill_names_the_rules_the_spec_puts_in_it() -> None:
     assert steps == ["1", "2", "3", "4", "5", "6", "7"], f"SKILL.md has steps {steps}, not seven"
     for phrase in ("may be shared", "permission", "status", "button"):
         assert phrase in text, f"SKILL.md does not say {phrase!r}"
+
+
+def test_story_format_documents_the_name_format() -> None:
+    text = (REFERENCES / "story-format.md").read_text(encoding="utf-8")
+    # Part keys, step names and overview keys become paths under `work/`: the doc states the rule.
+    assert f"`{story.NAME.pattern}`" in text
+    assert story.NAME_RULE in text

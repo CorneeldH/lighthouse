@@ -864,3 +864,40 @@ def test_failed_rerecord_drops_the_old_recording_of_that_part(tmp_path, browser)
     assert data["total_seconds"] == pytest.approx(data["parts"]["a"]["elapsed"])
     assert not (tmp_path / "work" / "rec" / "b").exists()
     assert (tmp_path / "work" / "rec" / "a" / "a1.webm").is_file()
+
+
+# --- names that would leave work/rec -------------------------------------------------------
+
+
+def _story_with(part_key, step_name):
+    """A story built directly, past the name check of `story.parse`."""
+    step = story.Step(step_name, part_key, nl="Een zin.", en="A sentence.")
+    return story.Story(
+        type="application", data="real", parts=[story.Part(part_key, "Deel", [step])]
+    )
+
+
+@pytest.mark.parametrize("part_key", ["../outside", "{absolute}", ".."])
+def test_escaping_part_key_deletes_nothing(tmp_path, part_key):
+    part_key = part_key.replace("{absolute}", str(tmp_path / "absolute"))
+    workdir = tmp_path / "video"
+    (workdir / "work" / "rec").mkdir(parents=True)
+    victim = (workdir / "work" / "rec" / part_key).resolve()
+    victim.mkdir(parents=True, exist_ok=True)
+    (victim / "keep.txt").write_text("blijft", encoding="utf-8")
+    recorder.PARTS[part_key] = lambda stage: None
+    with pytest.raises(recorder.RecordError, match="buiten work/rec"):
+        recorder.record_story(_story_with(part_key, "s1"), workdir, {}, object())
+    assert (victim / "keep.txt").is_file()
+
+
+@pytest.mark.parametrize("step_name", ["../../outside", "a/b", "../sibling"])
+def test_escaping_step_name_is_refused_before_recording(tmp_path, step_name):
+    workdir = tmp_path / "video"
+    old = workdir / "work" / "rec" / "a" / "old.webm"
+    old.parent.mkdir(parents=True)
+    old.write_bytes(b"x")
+    recorder.PARTS["a"] = lambda stage: None
+    with pytest.raises(recorder.RecordError, match="buiten work/rec"):
+        recorder.record_part("a", _story_with("a", step_name), workdir, {}, object())
+    assert old.is_file()
