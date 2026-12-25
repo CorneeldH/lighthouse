@@ -99,7 +99,7 @@ def frames(seconds):
 
 def test_application_video_is_title_then_steps():
     plan = shots.plan(story.parse(APPLICATION), app_timeline(), None)
-    assert [shot.name for shot in plan] == ["title", "s1", "s2"]
+    assert [shot.name for shot in plan] == [shots.TITLE, "s1", "s2"]
     assert plan[0].frames == frames(shots.TITLE_SECONDS)
     assert plan[0].sentence is None
 
@@ -107,7 +107,9 @@ def test_application_video_is_title_then_steps():
 def test_platform_video_has_overview_then_one_per_part_and_fault_notice_image():
     parsed = story.parse(PLATFORM)
     plan = shots.plan(parsed, platform_timeline(), None)
-    assert [shot.name for shot in plan] == ["title", "overview", "overview a", "a1", "overview b", "b0", "b1"]
+    assert [shot.name for shot in plan] == [
+        shots.TITLE, shots.OVERVIEW, shots.part_overview("a"), "a1", shots.part_overview("b"), "b0", "b1"
+    ]
     assert 'aria-current="step"' in plan[2].html
     assert "Hier gaat iets mis." in plan[5].html
     assert plan[5].segments == ()
@@ -117,11 +119,11 @@ def test_platform_video_has_overview_then_one_per_part_and_fault_notice_image():
 def test_final_image_and_total_only_after_a_cut():
     parsed = story.parse(PLATFORM)
     plain = shots.plan(parsed, platform_timeline(), None)
-    assert "final" not in [shot.name for shot in plain]
+    assert shots.FINAL not in [shot.name for shot in plain]
     assert "Totale duur" not in plain[1].html
     moments = {"b1": {"seconds": 420.0, "nl": "na 7 minuten", "en": "after 7 minutes"}}
     cut = shots.plan(parsed, platform_timeline(cut=True, moments=moments, total=420.0), None)
-    assert cut[-1].name == "final"
+    assert cut[-1].name == shots.FINAL
     assert "7 minuten" in cut[-1].html
     assert "7 minuten" in cut[-1].sentence.nl
     assert "7 minutes" in cut[-1].sentence.en
@@ -131,8 +133,10 @@ def test_final_image_and_total_only_after_a_cut():
 def test_sentences_include_engine_sentences_in_video_order():
     parsed = story.parse(PLATFORM)
     names = [s.name for s in shots.sentences(parsed, platform_timeline(cut=True, total=420.0))]
-    assert names == ["overview", "overview a", "a1", "overview b", "b0", "b1", "final"]
-    assert "final" not in [s.name for s in shots.sentences(parsed, platform_timeline())]
+    assert names == [
+        shots.OVERVIEW, shots.part_overview("a"), "a1", shots.part_overview("b"), "b0", "b1", shots.FINAL
+    ]
+    assert shots.FINAL not in [s.name for s in shots.sentences(parsed, platform_timeline())]
     assert [s.name for s in shots.sentences(story.parse(APPLICATION), {})] == ["s1", "s2"]
 
 
@@ -265,3 +269,73 @@ def test_alignment_drives_the_nl_cue_times():
     title = plan[0].frames / shots.FPS
     second = next(cue for cue in cues if cue.text.startswith("En daarna"))
     assert second.start == pytest.approx(title + 0.5 + text.index("En daarna") * 0.05, abs=0.001)
+
+
+@pytest.mark.parametrize(
+    ("moment_en", "seconds"),
+    [("after 10 minutes", 420.0), ("after 45 seconds", 45.0), ("after 120 minutes", 7200.0)],
+)
+def test_moment_cue_keeps_17_characters_per_second_in_both_languages(moment_en, seconds):
+    nl = moment_en.replace("after", "na").replace("minutes", "minuten").replace("seconds", "seconden")
+    moments = {"s1": {"seconds": seconds, "nl": nl, "en": moment_en}}
+    tl = timeline({"deel": {"s1": step_entry(0.2, 2.2), "s2": step_entry(0.4, 5.0)}}, cut=True, moments=moments)
+    plan = shots.plan(story.parse(APPLICATION), tl, None)
+    for language in ("nl", "en"):
+        cues = shots.cues(plan, language)
+        assert captions.violations(cues) == [], language
+    longest = max(len(f"({nl})"), len(f"({moment_en})"))
+    assert plan[1].visual_at == pytest.approx(longest / captions.MAX_CHARS_PER_SECOND)
+
+
+STEPS_NAMED_LIKE_THE_ENGINE = PLATFORM.replace("### a1", "### overview").replace("### b1", "### final")
+
+
+def test_steps_named_like_engine_sentences_do_not_collide():
+    parsed = story.parse(STEPS_NAMED_LIKE_THE_ENGINE)
+    tl = timeline(
+        {"a": {"overview": step_entry(0.5, 3.0)}, "b": {"final": step_entry(0.5, 3.5)}},
+        cut=True,
+        total=420.0,
+    )
+    said = shots.sentences(parsed, tl)
+    names = [s.name for s in said]
+    assert len(names) == len(set(names)) == 7
+    by_name = {s.name: s for s in said}
+    assert by_name["overview"].nl == "Het formulier wordt ingevuld."
+    assert by_name["final"].nl == "De rij staat niet in de database."
+    assert by_name[shots.OVERVIEW].nl.startswith("In deze video zie je")
+    assert "7 minuten" in by_name[shots.FINAL].nl
+    plan = shots.plan(parsed, tl, None)
+    recorded = [shot for shot in plan if shot.segments]
+    assert [shot.sentence.nl for shot in recorded] == [
+        "Het formulier wordt ingevuld.",
+        "De rij staat niet in de database.",
+    ]
+    assert plan[-1].sentence.name == shots.FINAL
+
+
+def test_engine_names_cannot_be_step_names():
+    for name in (shots.TITLE, shots.OVERVIEW, shots.part_overview("a"), shots.FINAL):
+        text = APPLICATION.replace("### s1", f"### {name}")
+        assert name not in [step.name for step in story.parse(text).steps()]
+
+
+def test_silent_build_accepts_a_slot_recorded_for_shorter_real_audio():
+    # `record` planned s2 from real audio (1.6 s + rest), shorter than the estimate (2.0 s)
+    tl = timeline({"deel": {"s1": step_entry(0.5, 2.2), "s2": step_entry(0.4, 2.1)}})
+    plan = shots.plan(story.parse(APPLICATION.replace("visual: Een groene knop licht op\nvisual_en: A green button lights up\n", "")), tl, None)
+    shot = plan[2]
+    assert shot.frames == frames(0.4 + 2.1)
+    assert shot.spoken == pytest.approx(1.6)
+    for language in ("nl", "en"):
+        cues = shots.cues(plan, language)
+        assert captions.violations(cues) == []
+        assert cues[-1].end <= sum(s.frames for s in plan) / shots.FPS + 1e-9
+
+
+def test_silent_build_still_stops_when_the_cue_cannot_fit_the_slot():
+    tl = timeline({"deel": {"s1": step_entry(0.5, 0.9), "s2": step_entry(0.4, 5.0)}})
+    with pytest.raises(shots.ShotError) as error:
+        shots.plan(story.parse(APPLICATION), tl, None)
+    assert "stap s1" in error.value.messages[0]
+    assert "record --part deel" in error.value.messages[0]

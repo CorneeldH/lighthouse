@@ -13,7 +13,6 @@ Exit codes: 0 good, 1 rejected, 2 wrong usage, 3 could not be run.
 import argparse
 import json
 import os
-import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -95,19 +94,8 @@ def read_config(key: str) -> str | None:
     return value if done.returncode == 0 and value else None
 
 
-def probe_duration(path: Path) -> float | None:
-    """The length of an audio file by `ffprobe`; None when `ffprobe` is missing or fails."""
-    if shutil.which("ffprobe") is None:
-        return None
-    command = ["ffprobe", "-v", "error", "-show_entries", "format=duration"]
-    command += ["-of", "default=noprint_wrappers=1:nokey=1", str(path)]
-    done = subprocess.run(  # noqa: S603
-        command, capture_output=True, text=True, check=False, env=voice.safe_env(os.environ)
-    )
-    try:
-        return float(done.stdout.strip())
-    except ValueError:
-        return None
+# One way to measure audio for voice, record and build, so the part hashes agree.
+probe_duration = montage.probe_seconds
 
 
 def command_voice(video_dir: Path, estimate: bool) -> int:
@@ -181,14 +169,12 @@ def _write_hashes(video_dir: Path, parsed: story.Story, prepared: montage.Inputs
     engine = hashing.engine_version()
     record_path = video_dir / "record.py"
     record_py = record_path.read_bytes() if record_path.is_file() else b""
-    durations = {}
+    # The durations `record` planned the parts from: the voice cache, whatever `--silent` says.
+    durations = voice.spoken_durations(parsed, video_dir, montage.probe_seconds)
     audio = {}
-    settings = json.loads((video_dir / "work" / "voice.json").read_text(encoding="utf-8")) if not prepared.silent else {}
-    timeline = prepared.timeline
     if not prepared.silent:
-        steps = {step.name for step in parsed.steps()}
-        durations = {s.name: s.spoken for s in prepared.shots if s.sentence and s.name in steps}
-        for sentence in shots.sentences(parsed, timeline):
+        settings = json.loads((video_dir / "work" / "voice.json").read_text(encoding="utf-8"))
+        for sentence in shots.sentences(parsed, prepared.timeline):
             audio[sentence.name] = hashing.audio_hash(
                 sentence.nl, voice.LANGUAGE, settings["voice_id"], settings["model_id"]
             )

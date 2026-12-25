@@ -504,3 +504,14 @@ def test_voice_makes_the_closing_sentence_only_after_a_cut(tmp_path):
     assert voice.run(parsed, tmp_path, api.client, sleep=lambda s: None, **options) == 0
     assert len(api.requests) == 6, "the cache keeps every other sentence"
     assert "7 minuten" in spoken_texts(api)[-1]
+
+
+def test_a_step_named_overview_keeps_its_own_audio(tmp_path):
+    api = Api(lambda request: ok(alignment=None))
+    parsed = story.parse(PLATFORM.replace("### a1", "### overview"))
+    options = {"estimate": False, "key": KEY, "voice_id": "voice-1", "model_id": "eleven_v4"}
+    assert voice.run(parsed, tmp_path, api.client, sleep=lambda s: None, **options) == 0
+    texts = spoken_texts(api)
+    assert "Het formulier wordt ingevuld." in texts
+    assert "In deze video zie je Formulier en Database." in texts
+    assert len(texts) == 5

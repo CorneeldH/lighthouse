@@ -11,6 +11,7 @@ import subprocess
 from pathlib import Path
 
 import demo_video
+import hashing
 import montage
 import pytest
 import recorder
@@ -376,7 +377,7 @@ def test_missing_closing_sentence_after_a_cut_names_it_and_voice_again(tmp_path)
     tl = recorder.read_timeline(tmp_path)
     tl["cut"] = True
     recorder.timeline_path(tmp_path).write_text(json.dumps(tl))
-    write_voice_files_only(tmp_path, parsed, skip={"final"})
+    write_voice_files_only(tmp_path, parsed, skip={shots.FINAL})
     with pytest.raises(montage.MontageError) as error:
         montage.inputs(parsed, tmp_path, silent=False)
     assert error.value.messages[0].startswith("stap slotbeeld")
@@ -633,3 +634,39 @@ def test_a_hanging_ffmpeg_stops_with_an_error(monkeypatch):
     monkeypatch.setattr(montage.subprocess, "run", hang)
     with pytest.raises(montage.FfmpegError, match="reageert niet"):
         montage._run(["ffmpeg", "-version"])
+
+
+def test_part_hash_at_build_follows_the_voice_cache_not_the_silent_flag(tmp_path, monkeypatch):
+    # a voice run happened, then `build --silent`: the part hashes match a voiced build,
+    # because `record` planned the parts from that same voice cache
+    parsed = prepare(tmp_path, recordings=False)
+    touch_recordings(tmp_path)
+    write_voice_files_only(tmp_path, parsed)
+    monkeypatch.setattr(montage, "probe_seconds", lambda path: 1.0)
+    voiced = demo_video._write_hashes(tmp_path, parsed, montage.inputs(parsed, tmp_path, silent=False))
+    voiced_parts = json.loads(voiced.read_text())["parts"]
+    silent = demo_video._write_hashes(tmp_path, parsed, montage.inputs(parsed, tmp_path, silent=True))
+    data = json.loads(silent.read_text())
+    assert data["state"] == "silent"
+    assert data["parts"] == voiced_parts
+    durations = voice.spoken_durations(parsed, tmp_path, montage.probe_seconds)
+    expected = hashing.part_hash(parsed.parts[0], b"", durations, hashing.engine_version())
+    assert data["parts"]["deel"] == expected
+
+
+def test_one_probe_for_voice_record_and_build():
+    assert demo_video.probe_duration is montage.probe_seconds
+
+
+def test_silent_build_after_a_voice_run_needs_no_new_recording(tmp_path):
+    # the voice was faster than the estimate: `record` gave s2 a slot of 1.6 s + rest
+    steps = {
+        "s1": entry("s1", 0.5, 2.2, [("s1.webm", 2.7)]),
+        "s2": entry("s2", 0.5, 2.1, [("s2.webm", 2.6)]),
+    }
+    parsed = prepare(tmp_path, timeline_steps=steps, recordings=False)
+    touch_recordings(tmp_path)
+    write_voice_files_only(tmp_path, parsed)
+    prepared = montage.inputs(parsed, tmp_path, silent=True)
+    assert prepared.silent
+    assert prepared.shots[2].frames == shots.to_frames(0.5 + 2.1)

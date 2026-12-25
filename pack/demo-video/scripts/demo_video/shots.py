@@ -28,6 +28,17 @@ FPS = 30
 TITLE_SECONDS = 3.0
 # How much longer a sentence (with its rest) may be than the length its recording planned.
 SLACK = 0.05
+# Names of the engine's own shots and sentences. They start with a space, which a step name
+# (`### name`, stripped by `story.parse`) never does, so a step called `overview` or `final`
+# cannot take their place.
+TITLE = " title"
+OVERVIEW = " overview"
+FINAL = " final"
+
+
+def part_overview(key: str) -> str:
+    """The name of the overview sentence that opens part `key`."""
+    return f" overview {key}"
 
 
 class ShotError(Exception):
@@ -40,7 +51,7 @@ class ShotError(Exception):
 
 @dataclass(frozen=True)
 class Sentence:
-    """A spoken sentence: of a step, or of the engine (`overview`, `overview <part>`, `final`)."""
+    """A spoken sentence: of a step (its name), or of the engine (`OVERVIEW`, `part_overview`, `FINAL`)."""
 
     name: str
     nl: str
@@ -101,19 +112,19 @@ def sentences(story: Story, timeline: dict) -> list[Sentence]:
     if _platform(story):
         first, nl = stage.overview_sentences(story, "nl")
         first_en, en = stage.overview_sentences(story, "en")
-        result.append(Sentence("overview", first, first_en, "het schema"))
+        result.append(Sentence(OVERVIEW, first, first_en, "het schema"))
         per_part = {key: (nl[key], en[key]) for key in nl}
     for part in story.parts:
         if part.key in per_part:
             nl_text, en_text = per_part[part.key]
             where = f"het schema van deel {part.key}"
-            result.append(Sentence(f"overview {part.key}", nl_text, en_text, where))
+            result.append(Sentence(part_overview(part.key), nl_text, en_text, where))
         result.extend(_step_sentence(step) for step in part.steps)
     if timeline.get("cut"):
         total = float(timeline.get("total_seconds") or 0.0)
         result.append(
             Sentence(
-                "final",
+                FINAL,
                 stage.final_sentence(total, "nl"),
                 stage.final_sentence(total, "en"),
                 "stap slotbeeld (totale duur)",
@@ -153,6 +164,17 @@ def _number(seconds: float) -> str:
     return f"{seconds:.1f}".replace(".", ",")
 
 
+def _moment_text(moment: dict, language: str) -> str:
+    return f"({moment[language]})"
+
+
+def _moment_seconds(moment: dict) -> float:
+    """How long the moment cue must last: at least a second, and slow enough to read in both
+    languages."""
+    longest = max(len(_moment_text(moment, language)) for language in ("nl", "en"))
+    return max(captions.MIN_SECONDS, longest / captions.MAX_CHARS_PER_SECOND)
+
+
 def _recording(  # noqa: PLR0913
     step: Step,
     sentence: Sentence,
@@ -166,12 +188,18 @@ def _recording(  # noqa: PLR0913
     sentence_at = float(entry.get("sentence_at") or 0.0)
     planned = float(entry.get("seconds") or 0.0)
     needed = visual + said + timing.REST_SECONDS
+    if spoken is None and needed > planned + SLACK:
+        # A silent build in a slot that `record` sized for real audio, shorter than the
+        # estimate: keep the slot when the subtitles still fit in it.
+        room = planned - visual - timing.REST_SECONDS
+        if room > 0 and not any(captions.fit_reason(text, room) for text in (sentence.nl, sentence.en)):
+            said, needed = room, planned
     if needed > planned + SLACK:
         errors.append(
             f"stap {step.name}: de zin duurt met rust {_number(needed)} s, de opname heeft er "
             f"{_number(planned)} s voor; neem deel {step.part} opnieuw op (record --part {step.part})"
         )
-    lead = max(0.0, captions.MIN_SECONDS - sentence_at) if moment else 0.0
+    lead = max(0.0, _moment_seconds(moment) - sentence_at) if moment else 0.0
     segments = tuple(
         str(segment["video"]) for segment in entry.get("segments") or [{"video": entry["video"]}]
     )
@@ -203,14 +231,14 @@ def plan(story: Story, timeline: dict, spoken: dict[str, float] | None) -> list[
     platform = _platform(story)
     errors: list[str] = []
 
-    result = [Shot("title", None, to_frames(TITLE_SECONDS), html=stage.title_html(story, "nl"))]
+    result = [Shot(TITLE, None, to_frames(TITLE_SECONDS), html=stage.title_html(story, "nl"))]
     if platform:
         html = stage.overview_html(story, None, total if cut else None, "nl")
-        result.append(_image("overview", None, html, by_name["overview"], spoken))
+        result.append(_image(OVERVIEW, None, html, by_name[OVERVIEW], spoken))
     for part in story.parts:
         if platform:
             html = stage.overview_html(story, part.key, None, "nl")
-            name = f"overview {part.key}"
+            name = part_overview(part.key)
             result.append(_image(name, part.key, html, by_name[name], spoken))
         needs_recording = any(step.kind != "fault-notice" for step in part.steps)
         if needs_recording and part.key not in recorded:
@@ -231,7 +259,7 @@ def plan(story: Story, timeline: dict, spoken: dict[str, float] | None) -> list[
             result.append(_recording(step, sentence, entry, moment, spoken, errors))
     if cut:
         html = stage.final_html(total, "nl")
-        result.append(_image("final", None, html, by_name["final"], spoken))
+        result.append(_image(FINAL, None, html, by_name[FINAL], spoken))
     if errors:
         raise ShotError(errors)
     return result
@@ -268,7 +296,7 @@ def cues(
         if sentence is not None:
             if shot.moment:
                 begin = offset + max(0.0, shot.visual_at - captions.MAX_SECONDS)
-                text = f"({shot.moment[language]})"
+                text = _moment_text(shot.moment, language)
                 result.append(Cue(begin, offset + shot.visual_at, text))
             visual = (sentence.visual_en or sentence.visual) if language == "en" else sentence.visual
             if visual:
