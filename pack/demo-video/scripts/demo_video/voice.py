@@ -369,3 +369,31 @@ def run(  # noqa: PLR0913, PLR0911
     for problem in problems:
         print(f"regel {problem.rule} stap {problem.step}: {problem.message}")
     return 1 if problems else 0
+
+
+def spoken_durations(
+    parsed: story_module.Story,
+    workdir: Path,
+    probe_duration: Callable[[Path], float | None] | None = None,
+) -> dict[str, float]:
+    """The audio length per step from the cache of the last `voice` run.
+
+    Empty in the silent state or before any `voice` run; a step without audio is left out, so
+    the recorder uses the estimate for it.
+    """
+    work = workdir / "work"
+    if _read_state(work / "state.json").get("voice") == SILENT_STATE:
+        return {}
+    settings = _read_state(work / "voice.json")
+    voice_id, model_id = settings.get("voice_id"), settings.get("model_id")
+    if not isinstance(voice_id, str) or not isinstance(model_id, str):
+        return {}
+    durations = {}
+    for step in parsed.steps():
+        name = cache_key(step.nl, LANGUAGE, voice_id, model_id)
+        if not _paths(work / "audio", name)[0].is_file():
+            continue
+        seconds = _duration(work / "audio", name, probe_duration)
+        if seconds:
+            durations[step.name] = seconds
+    return durations

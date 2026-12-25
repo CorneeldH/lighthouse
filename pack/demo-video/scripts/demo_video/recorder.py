@@ -2,7 +2,13 @@
 
 `record.py` registers its parts and steps with the decorators `part` and `step`. `check` loads
 it without a browser (`load_record`) and compares the registered names with `story.md`
-(`compare`, rule 8). The recording itself is not here.
+(`compare`, rule 8).
+
+The recording (`record_part`, `record_story`) runs each part in a fresh browser context and
+writes one video per step to `work/rec/<part>/<step>.webm` with `page.screencast`. A step runs
+in a fixed order: the action of `record.py` (not in the video), the checks of its frames, then
+the recording: the frames, the sentence and half a second of rest. The real duration and the
+cut waits go to `work/timeline.json`.
 
 `record.py` must not do anything at load: only imports, functions, and constants. That is
 checked on the syntax tree before the file runs, so a `print`, `open` or network call at the
@@ -11,18 +17,32 @@ top level is reported and never executed.
 
 import ast
 import importlib.util
+import json
+import shutil
 import sys
+import time
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
-from story import Problem, Story
+import stage as images
+import timing
+from story import Problem, Step, Story, number_values
 
 MODULE_NAME = "video_record"
+# How long an action or a frame element may take before the recording stops.
+ACTION_TIMEOUT_MS = 10_000
+VIEWPORT = {"width": images.WIDTH, "height": images.HEIGHT}
+# Tried in this order: the Chromium of Playwright, then an installed Chrome, then Edge.
+CHANNELS = (None, "chrome", "msedge")
 
 
 class RecordError(Exception):
-    """`record.py` cannot be loaded or breaks the contract."""
+    """`record.py` cannot be loaded or breaks the contract, or the recording stops."""
+
+
+class BrowserMissing(Exception):  # noqa: N818 - the name says what is missing
+    """No browser can start; the message names the install command."""
 
 
 @dataclass(frozen=True)
@@ -163,3 +183,312 @@ def compare(story: Story) -> list[Problem]:
         Problem(8, name, "the step is not in story.md") for name in STEPS if name not in story_steps
     )
     return problems
+
+
+# --- recording ------------------------------------------------------------------------------
+
+
+class Stage:
+    """What a function of `record.py` gets: the page, and a wait that is cut from the video."""
+
+    def __init__(self, page, part: str) -> None:  # noqa: ANN001
+        self.page = page
+        self.part = part
+
+    def wait_cut(self, seconds: float) -> None:
+        """Wait without recording; the start and end are kept for the part."""
+        images.wait_cut(self.page, seconds, part=self.part)
+
+
+@dataclass(frozen=True)
+class StepTiming:
+    video: Path
+    start: float  # seconds from the first action of the part to the start of the recording
+    seconds: float  # the planned length: sentence plus rest
+
+
+@dataclass
+class PartResult:
+    videos: dict[str, Path]
+    elapsed: float
+    steps: dict[str, StepTiming] = field(default_factory=dict)
+    cuts: list[tuple[float, float]] = field(default_factory=list)
+
+
+def launch_browser(chromium):  # noqa: ANN001, ANN201
+    """Start Playwright's Chromium, else an installed Chrome or Edge; never install one."""
+    errors = []
+    for channel in CHANNELS:
+        try:
+            return chromium.launch() if channel is None else chromium.launch(channel=channel)
+        except Exception as error:  # noqa: BLE001 - every failure means: try the next one
+            errors.append(f"{channel or 'chromium'}: {_first_line(error)}")
+    try:
+        from importlib.metadata import version  # noqa: PLC0415
+
+        pinned = f"@{version('playwright')}"
+    except Exception:  # noqa: BLE001 - the command without a version still works
+        pinned = ""
+    raise BrowserMissing(
+        "geen browser om op te nemen: niet de Chromium van Playwright, niet Chrome en niet Edge "
+        f"({'; '.join(errors)}). Installeer Chromium met: uvx playwright{pinned} install chromium"
+    )
+
+
+def step_seconds(step: Step, durations: dict[str, float]) -> float:
+    """The length of a step in the video: the visual description, the sentence and the rest.
+
+    The sentence lasts its audio when `durations` has it, else the estimate without a voice.
+    """
+    spoken = durations.get(step.name) or timing.estimate_seconds(step.nl)
+    visual = timing.estimate_seconds(step.visual) if step.visual else 0.0
+    return timing.step_seconds(visual + spoken)
+
+
+def _first_line(error: Exception) -> str:
+    text = str(error).strip()
+    return f"{type(error).__name__}: {text.splitlines()[0]}" if text else type(error).__name__
+
+
+def _shown(values: list[str]) -> str:
+    return ", ".join(value.replace(".", ",") if "." in value else value for value in values)
+
+
+def _check_frames(step: Step, declared: list[str], returned, page) -> dict:  # noqa: ANN001, C901
+    """The frames returned by the step function: the declared ones, in view, with its numbers."""
+    if returned is None:
+        returned = {}
+    if not isinstance(returned, dict):
+        msg = f"stap {step.name}: record.py geeft {type(returned).__name__} terug, geen kaders"
+        raise RecordError(msg)
+    if set(returned) != set(declared):
+        msg = (
+            f"stap {step.name}: record.py geeft kaders {sorted(returned)}, "
+            f"aangekondigd zijn {sorted(declared)}"
+        )
+        raise RecordError(msg)
+    view = page.viewport_size or VIEWPORT
+    texts = []
+    for name, locator in returned.items():
+        try:
+            locator.wait_for(state="visible", timeout=ACTION_TIMEOUT_MS)
+            box = locator.bounding_box(timeout=ACTION_TIMEOUT_MS)
+            text = locator.inner_text(timeout=ACTION_TIMEOUT_MS)
+        except Exception as error:  # noqa: BLE001 - a missing element stops the recording
+            msg = f"stap {step.name}: kader {name} ontbreekt of is niet zichtbaar ({_first_line(error)})"
+            raise RecordError(msg) from error
+        if box is None:
+            msg = f"stap {step.name}: kader {name} ontbreekt of is niet zichtbaar"
+            raise RecordError(msg)
+        inside = (
+            box["x"] >= 0
+            and box["y"] >= 0
+            and box["x"] + box["width"] <= view["width"]
+            and box["y"] + box["height"] <= view["height"]
+        )
+        if not inside:
+            msg = f"stap {step.name}: kader {name} staat niet volledig in beeld"
+            raise RecordError(msg)
+        texts.append(text)
+    if step.no_frame is None:
+        framed = {value for text in texts for value in number_values(text)}
+        spoken = dict.fromkeys([*number_values(step.nl), *number_values(step.en)])
+        missing = [value for value in spoken if value not in framed]
+        if missing:
+            msg = (
+                f"stap {step.name}: de zin noemt {_shown(missing)}, "
+                "maar dat staat in geen omkaderd element"
+            )
+            raise RecordError(msg)
+    return returned
+
+
+def _clear_frames(page) -> None:  # noqa: ANN001
+    page.evaluate("() => document.querySelectorAll('.dv-frame, .dv-frame-label').forEach(e => e.remove())")
+
+
+_BADGE_JS = """(css) => {
+  if (document.getElementById("dv-fictional")) return;
+  const style = document.createElement("style");
+  style.id = "dv-fictional";
+  style.textContent = css;
+  (document.head || document.documentElement).append(style);
+}"""
+
+
+def record_part(
+    part_key: str,
+    story: Story,
+    workdir: Path,
+    durations: dict[str, float],
+    browser,  # noqa: ANN001
+) -> PartResult:
+    """Record one part in a fresh browser context; raise `RecordError` when a step fails."""
+    part_item = next((p for p in story.parts if p.key == part_key), None)
+    if part_item is None:
+        msg = f"deel {part_key} staat niet in story.md"
+        raise RecordError(msg)
+    if part_key not in PARTS:
+        msg = f"deel {part_key} staat niet in record.py"
+        raise RecordError(msg)
+    out_dir = Path(workdir) / "work" / "rec" / part_key
+    shutil.rmtree(out_dir, ignore_errors=True)
+    out_dir.mkdir(parents=True)
+    images.CUTS.pop(part_key, None)
+    labels = {step.name: dict(step.frames) for step in part_item.steps}
+
+    context = browser.new_context(viewport=VIEWPORT)
+    try:
+        context.set_default_timeout(ACTION_TIMEOUT_MS)
+        page = context.new_page()
+        current = Stage(page, part_key)
+        images.set_part(part_key)
+        start = time.monotonic()
+        try:
+            PARTS[part_key](current)
+        except Exception as error:  # noqa: BLE001 - whatever the action raises stops the recording
+            msg = f"deel {part_key}: de handeling mislukt: {_first_line(error)}"
+            raise RecordError(msg) from error
+        result = PartResult(videos={}, elapsed=0.0)
+        for step in part_item.steps:
+            if step.kind == "fault-notice":
+                continue  # an image of the engine, not a recording
+            declared = STEPS.get(step.name)
+            if declared is None:
+                msg = f"stap {step.name} staat niet in record.py"
+                raise RecordError(msg)
+            try:
+                returned = declared.fn(current)
+            except RecordError:
+                raise
+            except Exception as error:  # noqa: BLE001 - whatever the action raises stops the recording
+                msg = f"stap {step.name}: de handeling mislukt: {_first_line(error)}"
+                raise RecordError(msg) from error
+            frames = _check_frames(step, declared.frames, returned, page)
+            seconds = step_seconds(step, durations)
+            if story.data == "fictional":
+                # After the action: a navigation or `set_content` drops what was there.
+                page.evaluate(_BADGE_JS, images.fictional_badge_css)
+            video = out_dir / f"{step.name}.webm"
+            began = time.monotonic()
+            try:
+                page.screencast.start(path=video, size=VIEWPORT)
+                try:
+                    for name, locator in frames.items():
+                        locator.evaluate(images.frame_overlay_js(labels[step.name].get(name, name)))
+                    page.wait_for_timeout(seconds * 1000)
+                finally:
+                    page.screencast.stop()
+                _clear_frames(page)
+            except Exception as error:  # noqa: BLE001 - a browser failure stops the recording
+                msg = f"stap {step.name}: de opname mislukt: {_first_line(error)}"
+                raise RecordError(msg) from error
+            result.videos[step.name] = video
+            result.steps[step.name] = StepTiming(video, began - start, seconds)
+        result.elapsed = time.monotonic() - start
+        result.cuts = [(a - start, b - start) for a, b in images.CUTS.get(part_key, [])]
+        return result
+    finally:
+        images.set_part(None)
+        context.close()
+
+
+def timeline_path(workdir: Path) -> Path:
+    """Where `record` keeps the real duration, the step times and the cut moments."""
+    return Path(workdir) / "work" / "timeline.json"
+
+
+def _read_timeline(workdir: Path) -> dict:
+    try:
+        data = json.loads(timeline_path(workdir).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def _moment(seconds: float) -> dict:
+    return {
+        "seconds": seconds,
+        "nl": f"na {images.duration_text(seconds, 'nl')}",
+        "en": f"after {images.duration_text(seconds, 'en')}",
+    }
+
+
+def _write_timeline(workdir: Path, story: Story, parts: dict[str, dict]) -> None:
+    """Write the recorded parts in story order, the total and the moments after a cut.
+
+    The total is the sum of the elapsed time per part, so time between two sessions does not
+    count. A step after a cut, in that part or a later one, shows its moment in that count.
+    """
+    ordered = {p.key: parts[p.key] for p in story.parts if p.key in parts}
+    moments = {}
+    offset = 0.0
+    after_cut = False
+    for data in ordered.values():
+        cut_ends = [offset + end for _start, end in data["cuts"]]
+        for name, item in data["steps"].items():
+            at = offset + item["start"]
+            after_cut = after_cut or any(end <= at for end in cut_ends)
+            if after_cut:
+                moments[name] = _moment(round(at, 3))
+        offset += data["elapsed"]
+    total = sum(data["elapsed"] for data in ordered.values())
+    data = {
+        "total_seconds": total,
+        "cut": any(data["cuts"] for data in ordered.values()),
+        "parts": ordered,
+        "moments": moments,
+    }
+    path = timeline_path(workdir)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+
+
+def _part_entry(workdir: Path, result: PartResult) -> dict:
+    work = Path(workdir) / "work"
+    return {
+        "elapsed": result.elapsed,
+        "cuts": [list(cut) for cut in result.cuts],
+        "steps": {
+            name: {
+                "video": item.video.relative_to(work).as_posix(),
+                "start": item.start,
+                "seconds": item.seconds,
+            }
+            for name, item in result.steps.items()
+        },
+    }
+
+
+def record_story(
+    story: Story,
+    workdir: Path,
+    durations: dict[str, float],
+    browser,  # noqa: ANN001
+    parts: list[str] | None = None,
+    report: Callable[[str], None] | None = None,
+) -> None:
+    """Record `parts` (default: all) in story order; `work/timeline.json` after each part.
+
+    A failing part raises `RecordError`; the parts recorded before it stay, the failed part
+    leaves no entry in the timeline.
+    """
+    keys = [p.key for p in story.parts]
+    wanted = parts if parts is not None else keys
+    for key in wanted:
+        if key not in keys:
+            msg = f"deel {key} staat niet in story.md"
+            raise RecordError(msg)
+    for key in [k for k in keys if k in wanted]:
+        recorded = _read_timeline(workdir).get("parts", {})
+        recorded.pop(key, None)
+        try:
+            result = record_part(key, story, workdir, durations, browser)
+        except RecordError:
+            shutil.rmtree(Path(workdir) / "work" / "rec" / key, ignore_errors=True)
+            _write_timeline(workdir, story, recorded)
+            raise
+        recorded[key] = _part_entry(workdir, result)
+        _write_timeline(workdir, story, recorded)
+        if report is not None:
+            report(f"deel {key} opgenomen: {len(result.videos)} stappen, {result.elapsed:.1f} s")

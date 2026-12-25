@@ -38,6 +38,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("video_dir", type=Path)
     parser.add_argument("--estimate", action="store_true", help="voice: only show the cost")
     parser.add_argument("--silent", action="store_true", help="build: make a silent video")
+    parser.add_argument("--part", action="append", help="record: only this part (repeatable)")
     return parser
 
 
@@ -137,6 +138,38 @@ def command_voice(video_dir: Path, estimate: bool) -> int:
         )
 
 
+def command_record(video_dir: Path, parts: list[str] | None) -> int:
+    if not (video_dir / "record.py").is_file():
+        print(f"record.py ontbreekt in {video_dir}: schrijf eerst het opnamescript")
+        return 1
+    code = command_check(video_dir)
+    if code != 0:
+        return code
+    parsed = story.parse((video_dir / "story.md").read_text(encoding="utf-8"))
+    durations = voice.spoken_durations(parsed, video_dir, probe_duration)
+    try:
+        from playwright.sync_api import sync_playwright  # noqa: PLC0415
+    except ImportError:
+        print("playwright ontbreekt; start de motor met uv run --script", file=sys.stderr)
+        return 3
+    with sync_playwright() as playwright:
+        try:
+            browser = recorder.launch_browser(playwright.chromium)
+        except recorder.BrowserMissing as error:
+            print(str(error), file=sys.stderr)
+            return 3
+        try:
+            recorder.record_story(parsed, video_dir, durations, browser, parts=parts, report=print)
+        except recorder.RecordError as error:
+            print(f"opname gestopt: {error}; eerdere delen blijven staan")
+            return 1
+        finally:
+            browser.close()
+    timeline = recorder.timeline_path(video_dir)
+    print(f"tijdlijn in {timeline.relative_to(video_dir).as_posix()}")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     if not args.video_dir.is_dir():
@@ -146,6 +179,8 @@ def main(argv: list[str] | None = None) -> int:
         return command_check(args.video_dir)
     if args.command == "voice":
         return command_voice(args.video_dir, args.estimate)
+    if args.command == "record":
+        return command_record(args.video_dir, args.part)
     return 3
 
 
