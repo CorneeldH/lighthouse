@@ -163,7 +163,7 @@ def _run(args: list[str]) -> subprocess.CompletedProcess:
 def probe_seconds(path: Path) -> float | None:
     """The length of a media file by ffprobe, or None."""
     args = ["ffprobe", "-v", "error", "-show_entries", "format=duration"]
-    args += ["-of", "default=noprint_wrappers=1:nokey=1", str(path)]
+    args += ["-of", "default=noprint_wrappers=1:nokey=1", file_arg(path)]
     try:
         return float(_run(args).stdout.strip())
     except (FfmpegError, ValueError):
@@ -173,7 +173,7 @@ def probe_seconds(path: Path) -> float | None:
 def has_frames(path: Path) -> bool:
     """Whether a recording holds at least one video frame (a segment may be nearly empty)."""
     args = ["ffprobe", "-v", "error", "-select_streams", "v:0", "-count_packets"]
-    args += ["-show_entries", "stream=nb_read_packets", "-of", "csv=p=0", str(path)]
+    args += ["-show_entries", "stream=nb_read_packets", "-of", "csv=p=0", file_arg(path)]
     try:
         return int(_run(args).stdout.strip() or "0") > 0
     except (FfmpegError, ValueError):
@@ -181,6 +181,11 @@ def has_frames(path: Path) -> bool:
 
 
 # --- argument builders ----------------------------------------------------------------------
+
+
+def file_arg(path: Path) -> str:
+    """`path` absolute: ffmpeg reads a relative `a:b.png` as protocol `a`."""
+    return str(Path(path).resolve())
 
 
 def _encode(frames: int) -> list[str]:
@@ -192,7 +197,7 @@ def _encode(frames: int) -> list[str]:
 
 def _still(path: Path) -> list[str]:
     """A PNG as an endless input; the path is taken literally, never as a pattern."""
-    return ["-f", "image2", "-pattern_type", "none", "-loop", "1", "-framerate", str(FPS), "-i", str(path)]
+    return ["-f", "image2", "-pattern_type", "none", "-loop", "1", "-framerate", str(FPS), "-i", file_arg(path)]
 
 
 def _overlays(base: str, label_input: int, overlay: bool) -> str:
@@ -212,7 +217,7 @@ def image_clip_args(
     if overlay is not None:
         args += _still(overlay)
     graph = f"[0:v]{_SCALE},fps={FPS},format=yuv420p[base];" + _overlays("base", 1, overlay is not None)
-    return [*args, "-filter_complex", graph, "-map", "[v]", *_encode(frames), str(out)]
+    return [*args, "-filter_complex", graph, "-map", "[v]", *_encode(frames), file_arg(out)]
 
 
 def recording_clip_args(  # noqa: PLR0913
@@ -228,7 +233,7 @@ def recording_clip_args(  # noqa: PLR0913
     off when it is too long."""
     args = list(_BASE)
     for segment in segments:
-        args += ["-i", str(segment)]
+        args += ["-i", file_arg(segment)]
     args += _still(label)
     if overlay is not None:
         args += _still(overlay)
@@ -246,7 +251,7 @@ def recording_clip_args(  # noqa: PLR0913
         f":stop_mode=clone:stop_duration={hold:.3f}[padded]"
     )
     graph = ";".join(parts) + ";" + _overlays("padded", count, overlay is not None)
-    return [*args, "-filter_complex", graph, "-map", "[v]", *_encode(frames), str(out)]
+    return [*args, "-filter_complex", graph, "-map", "[v]", *_encode(frames), file_arg(out)]
 
 
 def audio_track_args(
@@ -256,7 +261,7 @@ def audio_track_args(
     room, silence in between."""
     args = list(_BASE)
     for _start, mp3, _room in placed:
-        args += ["-i", str(mp3)]
+        args += ["-i", file_arg(mp3)]
     fmt = f"aformat=sample_fmts=fltp:sample_rates={RATE}:channel_layouts=mono"
     pieces: list[str] = []
     labels: list[str] = []
@@ -281,13 +286,13 @@ def audio_track_args(
         silence(max(total - cursor, 1 / FPS))
     graph = ";".join(pieces) + ";" + "".join(f"[{name}]" for name in labels)
     graph += f"concat=n={len(labels)}:v=0:a=1[a]"
-    return [*args, "-filter_complex", graph, "-map", "[a]", "-c:a", "pcm_s16le", str(out)]
+    return [*args, "-filter_complex", graph, "-map", "[a]", "-c:a", "pcm_s16le", file_arg(out)]
 
 
 def loudness_args(track: Path) -> list[str]:
     """Measure the loudness and true peak of `track` (the JSON of `loudnorm` on stderr)."""
     measure = f"loudnorm=I={TARGET_LUFS:g}:TP={PEAK_CEILING:g}:LRA=11:print_format=json"
-    return ["ffmpeg", "-hide_banner", "-nostdin", "-nostats", "-i", str(track), "-af", measure, "-f", "null", "-"]
+    return ["ffmpeg", "-hide_banner", "-nostdin", "-nostats", "-i", file_arg(track), "-af", measure, "-f", "null", "-"]
 
 
 def parse_loudnorm(text: str) -> tuple[float, float]:
@@ -328,11 +333,11 @@ def mux_args(  # noqa: PLR0913
 ) -> list[str]:
     """The video: the joined clips, the audio (AAC, only with a track) and two subtitle
     streams, Dutch first and default."""
-    args = [*_BASE, "-f", "concat", "-safe", "0", "-i", str(clips)]
+    args = [*_BASE, "-f", "concat", "-safe", "0", "-i", file_arg(clips)]
     if track is not None:
-        args += ["-i", str(track)]
+        args += ["-i", file_arg(track)]
     first = 2 if track is not None else 1
-    args += ["-i", str(srt_nl), "-i", str(srt_en), "-map", "0:v:0"]
+    args += ["-i", file_arg(srt_nl), "-i", file_arg(srt_en), "-map", "0:v:0"]
     if track is not None:
         args += ["-map", "1:a:0"]
     args += ["-map", f"{first}:s:0", "-map", f"{first + 1}:s:0", "-c:v", "copy"]
@@ -345,14 +350,14 @@ def mux_args(  # noqa: PLR0913
         "-metadata:s:s:0", "language=dut", "-metadata:s:s:0", "title=Nederlands",
         "-metadata:s:s:1", "language=eng", "-metadata:s:s:1", "title=English",
         "-disposition:s:0", "default", "-disposition:s:1", "0",
-        "-movflags", "+faststart", str(out),
+        "-movflags", "+faststart", file_arg(out),
     ]  # fmt: skip
     return args
 
 
 def frame_args(video: Path, at: float, out: Path) -> list[str]:
     """One JPEG of `video` at `at` seconds; the output path is taken literally."""
-    return [*_BASE, "-ss", f"{at:.3f}", "-i", str(video), "-frames:v", "1", "-q:v", "2", "-f", "mjpeg", str(out)]
+    return [*_BASE, "-ss", f"{at:.3f}", "-i", file_arg(video), "-frames:v", "1", "-q:v", "2", "-f", "mjpeg", file_arg(out)]
 
 
 def concat_list_text(paths: list[Path]) -> str:

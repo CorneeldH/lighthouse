@@ -114,7 +114,8 @@ def _run(args: list[str]) -> subprocess.CompletedProcess:
 
 def probe(mp4: Path) -> dict:
     """The streams of `mp4` by kind (`video`, `audio`, `subtitle`: lists) plus `video` itself."""
-    args = ["ffprobe", "-v", "error", "-show_streams", "-show_format", "-of", "json", str(mp4)]
+    args = ["ffprobe", "-v", "error", "-show_streams", "-show_format", "-of", "json"]
+    args.append(montage.file_arg(mp4))
     try:
         data = json.loads(_run(args).stdout)
     except ValueError:
@@ -202,7 +203,8 @@ def label_args(mp4: Path, label: Path, frames: list[int]) -> list[str]:
         # The clips of the video differ a little in colour properties: without `-reinit_filter 0`
         # ffmpeg rebuilds the graph between them and loses a frame.
         "ffmpeg", "-hide_banner", "-nostdin", "-loglevel", "error", "-reinit_filter", "0",
-        "-i", str(mp4), "-f", "image2", "-pattern_type", "none", "-i", str(label),
+        "-i", montage.file_arg(mp4),
+        "-f", "image2", "-pattern_type", "none", "-i", montage.file_arg(label),
         "-filter_complex", graph, "-fps_mode", "passthrough", "-f", "null", "-",
     ]  # fmt: skip
 
@@ -346,7 +348,7 @@ def rule_5(
 
 def loudness_args(mp4: Path) -> list[str]:
     return [
-        "ffmpeg", "-hide_banner", "-nostdin", "-nostats", "-i", str(mp4), "-map", "0:a:0",
+        "ffmpeg", "-hide_banner", "-nostdin", "-nostats", "-i", montage.file_arg(mp4), "-map", "0:a:0",
         "-af", "ebur128=peak=true", "-f", "null", "-",
     ]  # fmt: skip
 

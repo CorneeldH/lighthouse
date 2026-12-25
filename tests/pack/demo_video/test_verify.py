@@ -7,10 +7,12 @@ with ffmpeg, an edited subtitle file, a changed `record.py`. It then expects exa
 of that rule, and no other.
 """
 
+import contextlib
 import json
 import re
 import shutil
 import subprocess
+from pathlib import Path
 
 import captions
 import demo_video
@@ -493,3 +495,18 @@ def test_read_cues_reads_back_what_write_wrote(tmp_path):
     captions.write_vtt(cues, tmp_path / "a.vtt")
     assert captions.read_cues(tmp_path / "a.srt") == cues
     assert captions.read_cues(tmp_path / "a.vtt") == cues
+
+
+def test_ffmpeg_calls_pass_absolute_paths(tmp_path, monkeypatch):
+    # ffmpeg reads a relative `a:b.mp4` as protocol `a`: every file goes in absolute
+    monkeypatch.chdir(tmp_path)
+    mp4, label = Path("a:b.mp4"), Path("a:l.png")
+    built = [verify.label_args(mp4, label, [0]), verify.loudness_args(mp4)]
+    seen = []
+    monkeypatch.setattr(verify, "_run", lambda args: seen.append(args) or subprocess.CompletedProcess(args, 0, "{}", ""))
+    with contextlib.suppress(verify.VerifyError):
+        verify.probe(mp4)
+    for args in [*built, *seen]:
+        named = [arg for arg in args if arg.endswith(("a:b.mp4", "a:l.png"))]
+        assert named, args
+        assert all(arg.startswith(str(tmp_path.resolve())) for arg in named), named

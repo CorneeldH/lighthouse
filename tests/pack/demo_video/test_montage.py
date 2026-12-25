@@ -323,6 +323,33 @@ def test_builders_are_argument_lists(tmp_path):
     assert str(png) in built[0]
 
 
+def test_builders_pass_absolute_paths(tmp_path, monkeypatch):
+    # ffmpeg reads a relative `a:b.png` as protocol `a`: every file goes in absolute
+    monkeypatch.chdir(tmp_path)
+    rel = Path("a:b")
+    built = [
+        montage.image_clip_args(rel / "p.png", rel / "o.mp4", 30, rel / "l.png", rel / "m.png"),
+        montage.recording_clip_args([rel / "s.webm"], rel / "o.mp4", 30, 0.5, rel / "l.png"),
+        montage.audio_track_args([(1.0, rel / "x.mp3", 2.0)], 4.0, rel / "t.wav"),
+        montage.loudness_args(rel / "t.wav"),
+        montage.mux_args(rel / "c.txt", rel / "t.wav", rel / "n.srt", rel / "e.srt", rel / "o.mp4", None),
+        montage.frame_args(rel / "o.mp4", 1.0, rel / "f.jpg"),
+    ]
+    for args in built:
+        named = [arg for arg in args if "a:b" in arg]
+        assert named, args
+        assert all(arg.startswith(str(tmp_path.resolve())) for arg in named), named
+
+
+def test_probes_pass_absolute_paths(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    seen = []
+    monkeypatch.setattr(montage, "_run", lambda args: seen.append(args) or subprocess.CompletedProcess(args, 0, "1\n", ""))
+    montage.probe_seconds(Path("a:b.mp3"))
+    montage.has_frames(Path("a:b.webm"))
+    assert [args[-1] for args in seen] == [str(tmp_path.resolve() / "a:b.mp3"), str(tmp_path.resolve() / "a:b.webm")]
+
+
 def test_image_input_takes_the_path_literally(tmp_path):
     args = montage.image_clip_args(tmp_path / "100%.png", tmp_path / "o.mp4", 30, tmp_path / "l.png")
     first = args.index(str(tmp_path / "100%.png"))
