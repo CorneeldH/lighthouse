@@ -210,3 +210,29 @@ def write_vtt(cues: list[Cue], path: Path) -> None:
         f"{_stamp(cue.start, '.')} --> {_stamp(cue.end, '.')}\n{cue.text}\n\n" for cue in cues
     ]
     Path(path).write_text("WEBVTT\n\n" + "".join(blocks), encoding="utf-8")
+
+
+_TIMES = re.compile(
+    r"^(\d+):(\d{2}):(\d{2})[,.](\d{3})\s+-->\s+(\d+):(\d{2}):(\d{2})[,.](\d{3})"
+)
+
+
+def _seconds(hours: str, minutes: str, secs: str, millis: str) -> float:
+    return int(hours) * 3600 + int(minutes) * 60 + int(secs) + int(millis) / 1000
+
+
+def read_cues(path: Path) -> list[Cue]:
+    """The cues of a SubRip or WebVTT file, as `write_srt` and `write_vtt` write them."""
+    text = Path(path).read_text(encoding="utf-8").replace("\r\n", "\n")
+    cues = []
+    for block in re.split(r"\n\s*\n", text):
+        lines = block.split("\n")
+        for index, line in enumerate(lines):
+            found = _TIMES.match(line.strip())
+            if found:
+                start = _seconds(*found.groups()[:4])
+                end = _seconds(*found.groups()[4:])
+                body = "\n".join(item for item in lines[index + 1 :] if item.strip())
+                cues.append(Cue(start, end, body))
+                break
+    return cues

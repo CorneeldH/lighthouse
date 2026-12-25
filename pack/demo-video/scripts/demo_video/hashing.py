@@ -18,8 +18,10 @@ import json
 from collections.abc import Iterable
 from pathlib import Path
 
+import montage
+import shots
 import voice
-from story import Part
+from story import Part, Story
 
 ENGINE_DIR = Path(__file__).resolve().parent
 
@@ -86,6 +88,50 @@ def output_hash(  # noqa: PLR0913
             "engine": engine,
         }
     )
+
+
+def current(workdir: Path, story: Story, prepared: montage.Inputs) -> dict:
+    """The hashes of the result `prepared` would make from the files as they are now.
+
+    `build` writes them; `verify` compares them with what `build` wrote (rule 8).
+    """
+    workdir = Path(workdir)
+    engine = engine_version()
+    record_path = workdir / "record.py"
+    record_py = record_path.read_bytes() if record_path.is_file() else b""
+    # The durations `record` planned the parts from: the voice cache, whatever `--silent` says.
+    durations = voice.spoken_durations(story, workdir, montage.probe_seconds)
+    audio = {}
+    if not prepared.silent:
+        settings = json.loads((workdir / "work" / "voice.json").read_text(encoding="utf-8"))
+        for sentence in shots.sentences(story, prepared.timeline):
+            audio[sentence.name] = audio_hash(
+                sentence.nl, voice.LANGUAGE, settings["voice_id"], settings["model_id"]
+            )
+    state = "silent" if prepared.silent else "voice"
+    return {
+        "engine_version": engine,
+        "state": state,
+        "audio": audio,
+        "parts": {part.key: part_hash(part, record_py, durations, engine) for part in story.parts},
+        "output": output_hash(
+            (workdir / "story.md").read_bytes(),
+            record_py,
+            list(prepared.audio.values()),
+            prepared.recordings,
+            state,
+            engine,
+        ),
+    }
+
+
+def read(workdir: Path) -> dict | None:
+    """The hashes `build` wrote, or None when there are none."""
+    try:
+        data = json.loads(path(workdir).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    return data if isinstance(data, dict) else None
 
 
 def path(workdir: Path) -> Path:

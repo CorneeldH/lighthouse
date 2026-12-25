@@ -25,8 +25,9 @@ import captions  # noqa: E402
 import hashing  # noqa: E402
 import montage  # noqa: E402
 import recorder  # noqa: E402
-import shots  # noqa: E402
 import story  # noqa: E402
+import verify  # noqa: E402
+import viewer  # noqa: E402
 import voice  # noqa: E402
 
 # The `lighthouse config` keys the engine reads (the config reference lists this file as reader).
@@ -166,36 +167,53 @@ def command_record(video_dir: Path, parts: list[str] | None) -> int:
 
 def _write_hashes(video_dir: Path, parsed: story.Story, prepared: montage.Inputs) -> Path:
     """`work/hashes.json` for the result just built (spec table *Wat verouderd is*)."""
-    engine = hashing.engine_version()
-    record_path = video_dir / "record.py"
-    record_py = record_path.read_bytes() if record_path.is_file() else b""
-    # The durations `record` planned the parts from: the voice cache, whatever `--silent` says.
-    durations = voice.spoken_durations(parsed, video_dir, montage.probe_seconds)
-    audio = {}
-    if not prepared.silent:
-        settings = json.loads((video_dir / "work" / "voice.json").read_text(encoding="utf-8"))
-        for sentence in shots.sentences(parsed, prepared.timeline):
-            audio[sentence.name] = hashing.audio_hash(
-                sentence.nl, voice.LANGUAGE, settings["voice_id"], settings["model_id"]
+    return hashing.write(video_dir, hashing.current(video_dir, parsed, prepared))
+
+
+def _voice_text(video_dir: Path, silent: bool) -> str:
+    if silent:
+        return "geen: stille video met ondertitels"
+    settings = json.loads((video_dir / "work" / "voice.json").read_text(encoding="utf-8"))
+    return f"ElevenLabs, stem `{settings['voice_id']}`, model `{settings['model_id']}`"
+
+
+def _fallbacks(prepared: montage.Inputs, silent_reason: str | None) -> list[str]:
+    used = []
+    if silent_reason:
+        used.append(f"stille video met ondertitels ({silent_reason})")
+    else:
+        unaligned = [name for name in prepared.audio if name not in prepared.char_times]
+        if unaligned:
+            used.append(
+                f"audio zonder tijden per teken bij {len(unaligned)} zin(nen): "
+                "ondertitels verdeeld naar lengte"
             )
-    state = "silent" if prepared.silent else "voice"
-    hashes = {
-        "engine_version": engine,
-        "state": state,
-        "audio": audio,
-        "parts": {
-            part.key: hashing.part_hash(part, record_py, durations, engine) for part in parsed.parts
-        },
-        "output": hashing.output_hash(
-            (video_dir / "story.md").read_bytes(),
-            record_py,
-            list(prepared.audio.values()),
-            prepared.recordings,
-            state,
-            engine,
-        ),
-    }
-    return hashing.write(video_dir, hashes)
+    return used
+
+
+def _write_page_and_report(  # noqa: PLR0913
+    video_dir: Path,
+    parsed: story.Story,
+    prepared: montage.Inputs,
+    result: montage.BuildResult,
+    hashes: dict,
+    silent_reason: str | None,
+) -> None:
+    """`index.html` and `report.md` next to the video, from the subtitle files just written."""
+    outdir = result.mp4.parent
+    cues_nl = captions.read_cues(result.vtt_nl)
+    cues_en = captions.read_cues(result.vtt_en)
+    viewer.write_index(parsed, outdir, result.mp4.stem, cues_nl, cues_en)
+    viewer.write_report(
+        outdir,
+        title=parsed.title,
+        duration=result.duration,
+        cues_nl=cues_nl,
+        cues_en=cues_en,
+        voice=_voice_text(video_dir, result.silent),
+        fallbacks=_fallbacks(prepared, silent_reason),
+        hashes=hashes,
+    )
 
 
 def command_build(video_dir: Path, silent_flag: bool) -> int:  # noqa: PLR0911
@@ -251,11 +269,31 @@ def command_build(video_dir: Path, silent_flag: bool) -> int:  # noqa: PLR0911
         finally:
             browser.close()
     _write_hashes(video_dir, parsed, prepared)
+    hashes = hashing.read(video_dir) or {}
+    reason = None
     if result.silent:
         reason = "--silent" if silent_flag else "stand stil, geen sleutel"
         print(f"terugval: stille video met ondertitels ({reason}); draai later voice voor een stem")
+    _write_page_and_report(video_dir, parsed, prepared, result, hashes, reason)
     print(f"video in {result.mp4.relative_to(video_dir).as_posix()} ({result.duration:.1f} s)")
     return 0
+
+
+def command_verify(video_dir: Path) -> int:
+    # Playwright hands its driver, and so the browser, a copy of os.environ: verify needs no key.
+    os.environ.pop(voice.KEY_VARIABLE, None)
+    try:
+        failures = verify.run(video_dir / "output", video_dir)
+    except verify.VerifyError as error:
+        print(str(error), file=sys.stderr)
+        return 3
+    lines = [f"regel {failure.code}: {failure.explanation}" for failure in failures]
+    for line in lines:
+        print(line)
+    viewer.write_checks(video_dir / "output", lines or [verify.ALL_GOOD])
+    if not failures:
+        print(verify.ALL_GOOD)
+    return 1 if failures else 0
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -271,7 +309,7 @@ def main(argv: list[str] | None = None) -> int:
         return command_record(args.video_dir, args.part)
     if args.command == "build":
         return command_build(args.video_dir, args.silent)
-    return 3
+    return command_verify(args.video_dir)
 
 
 if __name__ == "__main__":
