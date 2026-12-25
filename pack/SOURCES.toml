@@ -550,6 +550,17 @@ path = "pack/demo-video/scripts/demo_video/ruff.toml"
 new = true
 
 [[file]]
+path = "pack/demo-video/scripts/demo_video/stage.py"
+new = true
+
+# Drawn for lighthouse, not copied: a blue square with a ring of twelve yellow stars (the
+# general look of the EU emblem) and the text "Gemaakt met AI". No file of the EU or of
+# another project is used, so no licence applies beyond lighthouse's own.
+[[file]]
+path = "pack/demo-video/scripts/demo_video/assets/eu-ai-label.svg"
+new = true
+
+[[file]]
 path = "pack/demo-video/scripts/demo_video/story.py"
 new = true
 
