@@ -1,6 +1,12 @@
 package pins
 
 import (
+	"context"
+	"fmt"
+	"os/exec"
+	"strings"
+
+	"github.com/CorneeldH/lighthouse/internal/forge"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -218,5 +224,45 @@ integration_check = "ja"
 	}
 	if len(got) != 1 || got[0].Err == nil || got[0].Name != "bad" {
 		t.Errorf("got %+v, want one pin bad with Err", got)
+	}
+}
+
+// Fails when the repository's own lighthouse.toml loses or changes the otelcol-contrib pin, or when
+// a measurement against a newer release stops reporting it as behind.
+func TestPins_OtelcolContribIsPinned(t *testing.T) {
+	all, err := LoadPins(filepath.Join("..", "..", "lighthouse.toml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var pin *Pin
+	for i := range all {
+		if all[i].Name == "otelcol-contrib" {
+			pin = &all[i]
+		}
+	}
+	if pin == nil {
+		t.Fatal("lighthouse.toml has no [pins.otelcol-contrib]")
+	}
+	if pin.Err != nil || pin.Kind != KindTool || pin.Repo != "open-telemetry/opentelemetry-collector-releases" ||
+		pin.Command != "otelcol-contrib" || pin.TagPrefix != "v" {
+		t.Fatalf("pin = %+v", *pin)
+	}
+
+	// The repository's other pins (skills, plugins) would clone or read the host: measure this one alone.
+	only := repoWithToml(t, fmt.Sprintf("[pins.%s]\nkind = \"tool\"\nrepo = %q\nversion = %q\ntag_prefix = %q\n",
+		pin.Name, pin.Repo, pin.Version, pin.TagPrefix))
+	env := Env{
+		Root:     only,
+		Releases: fakeReleases{rels: []forge.Release{rel("v99.0.0"), rel("cmd/builder/v99.0.0"), rel("v" + pin.Version)}},
+		Run:      func(context.Context, string, ...string) (string, error) { return "", exec.ErrNotFound },
+		Git:      failingGit{t}, InstalledPlugins: filepath.Join(t.TempDir(), "none.json"),
+	}
+	rs := Check(context.Background(), env, CheckOptions{Upstream: true, Local: true})
+	got := byKey(rs, "otelcol-contrib")
+	if got.Upstream == nil || got.Upstream.Status != StatusBehind {
+		t.Errorf("upstream = %+v, want behind", got.Upstream)
+	}
+	if got.Local == nil || got.Local.Status != StatusError || !strings.Contains(got.Local.Detail, "is not on PATH") {
+		t.Errorf("local = %+v, want an `is not on PATH` error row", got.Local)
 	}
 }
