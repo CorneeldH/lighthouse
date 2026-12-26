@@ -65,10 +65,15 @@ func relUnder(abs string, roots []string, plansDir string) (string, bool) {
 // recordCopyOf returns the plan copy of the latest plan review record of the trajectory: a plan
 // that was a work file is in no commit and its worktree may be gone, the record keeps it.
 func recordCopyOf(opt Options, t trajectory) (string, bool) {
+	return PlanRecordCopy(opt.Reviews, t.repo, t.issue)
+}
+
+// PlanRecordCopy is the plan copy of the latest plan review record of repo and issue in reviews.
+func PlanRecordCopy(reviews []Review, repo string, issue int) (string, bool) {
 	var latest *Review
-	for i := range opt.Reviews {
-		r := &opt.Reviews[i]
-		if r.Kind != "plan" || r.Dir == "" || r.Issue != t.issue || !strings.EqualFold(r.Repo, t.repo) {
+	for i := range reviews {
+		r := &reviews[i]
+		if r.Kind != "plan" || r.Dir == "" || r.Issue != issue || !strings.EqualFold(r.Repo, repo) {
 			continue
 		}
 		if _, err := os.Stat(filepath.Join(r.Dir, "plan.md")); err != nil {
@@ -83,6 +88,12 @@ func recordCopyOf(opt Options, t trajectory) (string, bool) {
 	}
 	b, err := os.ReadFile(filepath.Join(latest.Dir, "plan.md"))
 	return string(b), err == nil
+}
+
+// ReadPlanFile reads the plan at the repo-relative path rel from the checkout in repoDir, else from
+// origin/<defaultBranch>; ok is false when neither has it.
+func ReadPlanFile(ctx context.Context, repoDir, defaultBranch, rel string) (text string, ok bool, err error) {
+	return readPlan(ctx, Options{RepoDir: repoDir, DefaultBranch: defaultBranch}, "", rel)
 }
 
 // findWrittenPlan returns the last file the transcript wrote under plansDir (paths.plans) that
