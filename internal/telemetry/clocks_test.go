@@ -29,27 +29,22 @@ func TestClocks(t *testing.T) {
 	}
 	now := at(100)
 
-	type want struct {
-		state  ClockState
-		value  float64
-		reason string
-	}
 	cases := []struct {
 		name string
 		in   ClockInput
 		now  time.Time
-		want map[ClockName]want
+		want map[ClockName]wantClock
 	}{
 		{
 			name: "empty trajectory",
 			in:   ClockInput{},
-			want: map[ClockName]want{
+			want: map[ClockName]wantClock{
 				ClockDevShape:          {ClockNotMeasurable, 0, "no_run"},
 				ClockDevInterventions:  {ClockNotMeasurable, 0, "no_run"},
 				ClockDevVerification:   {ClockNotMeasurable, 0, "no_source"},
 				ClockAgentActive:       {ClockNotMeasurable, 0, "no_run"},
 				ClockAgentCost:         {ClockNotMeasurable, 0, "no_usage"},
-				ClockLeadFromCreated:   {ClockRunning, 0, ""},
+				ClockLeadFromCreated:   {ClockNotMeasurable, 0, "no_created_time"},
 				ClockLeadFromNeedsMind: {ClockNotMeasurable, 0, "no_label_events"},
 				ClockLeadFromTodo:      {ClockNotMeasurable, 0, "no_todo_pickup_time"},
 			},
@@ -62,7 +57,7 @@ func TestClocks(t *testing.T) {
 				FirstRunAt: at(0), CreatedAt: at(-10), NeedsMindAt: at(-5), TodoPickupAt: at(-1),
 				ClosedAt: at(10), LabelEventsKnown: true, Cost: &cost,
 			},
-			want: map[ClockName]want{
+			want: map[ClockName]wantClock{
 				ClockDevShape:          {ClockMeasured, 3600, ""},
 				ClockDevInterventions:  {ClockMeasured, 3, ""},
 				ClockDevVerification:   {ClockNotMeasurable, 0, "no_source"},
@@ -79,7 +74,7 @@ func TestClocks(t *testing.T) {
 				RunTimeline: TrajectoryTimeline{ByCause: map[Cause]CauseTotal{CauseActive: {Duration: time.Hour, Running: true}}},
 				Timeline:    fullTL, FirstRunAt: at(0), CreatedAt: at(0), TodoPickupAt: at(50), LabelEventsKnown: true,
 			},
-			want: map[ClockName]want{
+			want: map[ClockName]wantClock{
 				ClockAgentActive:       {ClockRunning, 3600, ""},
 				ClockLeadFromCreated:   {ClockRunning, 100 * 3600, ""},
 				ClockLeadFromNeedsMind: {ClockNotApplicable, 0, "never_needs_mind"},
@@ -87,19 +82,19 @@ func TestClocks(t *testing.T) {
 			},
 		},
 		{
-			name: "reopened issue uses last close",
+			name: "closed issue: lead is measured to the given ClosedAt (the caller derives the last close)",
 			in:   ClockInput{CreatedAt: at(0), ClosedAt: at(48)},
-			want: map[ClockName]want{ClockLeadFromCreated: {ClockMeasured, 48 * 3600, ""}},
+			want: map[ClockName]wantClock{ClockLeadFromCreated: {ClockMeasured, 48 * 3600, ""}},
 		},
 		{
 			name: "needs-mind never set",
 			in:   ClockInput{CreatedAt: at(0), ClosedAt: at(5), LabelEventsKnown: true},
-			want: map[ClockName]want{ClockLeadFromNeedsMind: {ClockNotApplicable, 0, "never_needs_mind"}},
+			want: map[ClockName]wantClock{ClockLeadFromNeedsMind: {ClockNotApplicable, 0, "never_needs_mind"}},
 		},
 		{
 			name: "label events unknown",
 			in:   ClockInput{CreatedAt: at(0), ClosedAt: at(5), NeedsMindAt: at(1)},
-			want: map[ClockName]want{ClockLeadFromNeedsMind: {ClockNotMeasurable, 0, "no_label_events"}},
+			want: map[ClockName]wantClock{ClockLeadFromNeedsMind: {ClockNotMeasurable, 0, "no_label_events"}},
 		},
 		{
 			name: "sessions without run",
@@ -107,7 +102,7 @@ func TestClocks(t *testing.T) {
 				Sessions: []TimelineSession{{StartedAt: at(0), EndedAt: endAt(1)}},
 				Timeline: TrajectoryTimeline{ByCause: map[Cause]CauseTotal{CauseActive: {Duration: time.Hour}}},
 			},
-			want: map[ClockName]want{
+			want: map[ClockName]wantClock{
 				ClockAgentActive:      {ClockNotMeasurable, 0, "no_run"},
 				ClockDevShape:         {ClockNotMeasurable, 0, "no_run"},
 				ClockDevInterventions: {ClockMeasured, 0, ""},
@@ -116,7 +111,7 @@ func TestClocks(t *testing.T) {
 		{
 			name: "run without linked session",
 			in:   ClockInput{FirstRunAt: at(0), RunTimeline: runTL, Timeline: runTL},
-			want: map[ClockName]want{
+			want: map[ClockName]wantClock{
 				ClockDevShape: {ClockNotMeasurable, 0, "no_linked_session"},
 			},
 		},
@@ -130,7 +125,7 @@ func TestClocks(t *testing.T) {
 					{StartedAt: at(1), EndedAt: nil},
 				},
 			},
-			want: map[ClockName]want{ClockDevShape: {ClockMeasured, 3 * 3600, ""}},
+			want: map[ClockName]wantClock{ClockDevShape: {ClockMeasured, 3 * 3600, ""}},
 		},
 		{
 			name: "open session before run",
@@ -138,40 +133,40 @@ func TestClocks(t *testing.T) {
 				FirstRunAt: at(100),
 				Sessions:   []TimelineSession{{StartedAt: at(99)}},
 			},
-			want: map[ClockName]want{ClockDevShape: {ClockMeasured, 3600, ""}},
+			want: map[ClockName]wantClock{ClockDevShape: {ClockMeasured, 3600, ""}},
 		},
 		{
 			name: "created unknown",
 			in:   ClockInput{ClosedAt: at(1)},
-			want: map[ClockName]want{ClockLeadFromCreated: {ClockNotMeasurable, 0, "no_created_time"}},
+			want: map[ClockName]wantClock{ClockLeadFromCreated: {ClockNotMeasurable, 0, "no_created_time"}},
 		},
 	}
 	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			got := Clocks(tc.in, now)
-			if len(got) != 8 {
-				t.Fatalf("want 8 clocks, got %d", len(got))
-			}
-			for name, w := range tc.want {
-				c := clockByName(t, got, name)
-				if name == ClockLeadFromCreated && tc.name == "empty trajectory" {
-					if c.State != ClockNotMeasurable || c.Reason != "no_created_time" {
-						t.Errorf("%s: got %+v", name, c)
-					}
-					continue
-				}
-				if c.State != w.state || c.Value != w.value || c.Reason != w.reason {
-					t.Errorf("%s: got %+v, want %+v", name, c, w)
-				}
-			}
-			if tc.name == "empty trajectory" {
-				for _, c := range got {
-					if c.State != ClockNotMeasurable || c.Reason == "" {
-						t.Errorf("empty: %s = %+v", c.Name, c)
-					}
-				}
-			}
-		})
+		t.Run(tc.name, func(t *testing.T) { assertClocks(t, Clocks(tc.in, now), tc.want) })
+	}
+}
+
+type wantClock struct {
+	state  ClockState
+	value  float64
+	reason string
+}
+
+// assertClocks checks eight clocks were returned and every named clock matches.
+func assertClocks(t *testing.T, got []Clock, want map[ClockName]wantClock) {
+	t.Helper()
+	if len(got) != 8 {
+		t.Fatalf("want 8 clocks, got %d", len(got))
+	}
+	for name, w := range want {
+		assertClock(t, clockByName(t, got, name), w)
+	}
+}
+
+func assertClock(t *testing.T, c Clock, w wantClock) {
+	t.Helper()
+	if got := (wantClock{c.State, c.Value, c.Reason}); got != w {
+		t.Errorf("%s: got %+v, want %+v", c.Name, got, w)
 	}
 }
 
