@@ -357,8 +357,24 @@ func TestMigrate0003KeepsTickState(t *testing.T) {
 func TestMigrate0037TickStateWaiting(t *testing.T) {
 	ctx := context.Background()
 	db := bareDB(t)
+	if err := migrate(ctx, db, embeddedUpTo(t, migrationsBefore(t, "0037_")...)); err != nil {
+		t.Fatalf("migrate to 36: %v", err)
+	}
+	kinds := []string{"fingerprint", "deferred", "run", "cleanup"}
+	for _, k := range kinds {
+		if _, err := db.Exec(`INSERT INTO tick_state(repo, kind, key, value, updated_at) VALUES ('o/r', ?, 'k', ?, 't')`, k, "v-"+k); err != nil {
+			t.Fatalf("seed %s at v36: %v", k, err)
+		}
+	}
 	if err := migrate(ctx, db, migrationFS); err != nil {
 		t.Fatalf("migrate: %v", err)
+	}
+	for _, k := range kinds {
+		var value string
+		err := db.QueryRow(`SELECT value FROM tick_state WHERE repo = 'o/r' AND kind = ? AND key = 'k'`, k).Scan(&value)
+		if err != nil || value != "v-"+k {
+			t.Errorf("%s row after 0037 = %q, %v; want %q", k, value, err, "v-"+k)
+		}
 	}
 	if _, err := db.Exec(`INSERT INTO tick_state(repo, kind, key, value, updated_at) VALUES ('o/r', 'waiting', '7', '{}', 't')`); err != nil {
 		t.Errorf("waiting rejected: %v", err)
@@ -366,6 +382,22 @@ func TestMigrate0037TickStateWaiting(t *testing.T) {
 	if _, err := db.Exec(`INSERT INTO tick_state(repo, kind, key, value, updated_at) VALUES ('o/r', 'bogus', '7', '{}', 't')`); err == nil {
 		t.Error("unknown kind accepted")
 	}
+}
+
+// migrationsBefore names the embedded migrations that sort before the one with prefix.
+func migrationsBefore(t *testing.T, prefix string) []string {
+	t.Helper()
+	all, err := fs.Glob(migrationFS, "*.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out []string
+	for _, f := range all {
+		if f < prefix {
+			out = append(out, f)
+		}
+	}
+	return out
 }
 
 // 0004 rebuilds runs to accept trigger fixpr: every row from before keeps its id and columns,
