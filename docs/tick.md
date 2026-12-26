@@ -1760,7 +1760,7 @@ milestone (`Priority: N` in de beschrijving van een open milestone; bij M milest
 de factor M min de plaats, vanaf 0, waarop die rang voor het eerst staat in de oplopend gesorteerde
 rangen, zodat gelijke rangen een factor delen en een gat geen factor kost: rangen 1, 2, 5 geven 3, 2,
 1 en rangen 1, 1, 3 geven 3, 3, 1) plus, per issue dat op dit issue wacht, diens factor maal
-2^(k-1), met k de langste afstand; een cyclus telt als één groep. De tick leest daarvoor
+2^(k-1), met k de langste afstand, maal het aandeel van dit issue in het wachtende issue (dat deelt zijn waarde in gelijke delen over zijn blockers; vastzittend werk, `blocked_external` direct of via een keten, geeft alles aan zijn vastzittende blockers en niets aan gewone); een cyclus telt als één groep. De tick leest daarvoor
 `PrioInputs` (open issues met hun milestone en de open milestones) en leest geen
 `ClosedInMilestone` en geen `blocked_by`. Op GitHub gaat dat via de ETag-transport, zodat een
 ongewijzigde pagina een `304` is; GitLab heeft die transport niet en leest de pagina's elke keer

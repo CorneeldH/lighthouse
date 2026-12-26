@@ -29,7 +29,7 @@ paths:
 | [internal/inbox](../../internal/inbox) | Package inbox is the landing view of what waits on the human: the issues in the state needs_action and needs_session, one list each, and a third group of open milestones without an open issue. |
 | [internal/overview](../../internal/overview) | Package overview builds the lists of open questions and returned issues from the forge. |
 | [internal/priorities](../../internal/priorities) | Package priorities builds the data of the prioritisation view: per repository the open issues with milestone, open blockers and board Status, and the open milestones with counts. |
-| [internal/prioweight](../../internal/prioweight) | Package prioweight computes the priority weight of an issue (rule of #445): its own milestone factor plus, for every issue waiting on it, directly or transitively, the factor of that issue times 2^(k-1), with k the longest distance in steps. |
+| [internal/prioweight](../../internal/prioweight) | Package prioweight computes the priority weight of an issue (rule of #445, refined in #1153): its own milestone factor plus, for every issue waiting on it, directly or transitively, the factor of that issue times 2^(k-1), with k the longest distance in steps, times the share of this issue in the waiting one. |
 | [internal/report](../../internal/report) | Package report builds the periodic report of a repository. |
 | [internal/server](../../internal/server) | Package server builds the HTTP handler of lighthouse serve. |
 | [internal/steer](../../internal/steer) | Package steer builds the Steer report: per component the stand, the log of every machine and what it prevents. |
@@ -206,11 +206,11 @@ no status of its own; it shows what the tick, triage and the board decide. The p
   then swaps, so it writes more than two milestones; the server computes no order, it executes the
   changes of the page, `web/src/lib/priorities/moves.test.ts`.
 - The priority weight of an issue is its own milestone factor plus, for each issue waiting on it
-  (directly or through others), that factor times 2^(k-1) with k the longest distance; equal ranks
-  share a factor, a cycle is one group and a blocker outside the repo is ignored. The page reads
-  `prio_weight` and `factor` from the API and does not recompute them,
-  `internal/prioweight/prioweight_test.go:TestComputeExamplesFrom445`,
-  `internal/prioweight/prioweight_test.go:TestComputeCycle` and
+  (directly or not), that factor times 2^(k-1) with k the longest distance, times the share of this
+  issue in the waiting one: a waiting issue splits its value over its blockers and stuck work
+  (`blocked_external`) counts only its stuck blockers (#1153); a cycle is one group, a blocker
+  outside the repo is ignored. The page reads `prio_weight` and `factor` from the API, no recompute,
+  `internal/prioweight/prioweight_test.go:TestComputeExamplesFrom445` and
   `web/src/lib/priorities/derive.test.ts`.
 - The priorities build never reads a board: the board Status and the open questions come from the
   overview snapshot, joined in memory, and a repo that fails fails the whole build with its slug,

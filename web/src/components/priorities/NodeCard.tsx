@@ -32,9 +32,10 @@ interface Props {
   describedBy?: string
 }
 
-// The number the pill shows for a sort order; 0 means no pill.
+// The number the pill shows for a sort order; 0 means no pill. The prio-weight is a float: the UI
+// rounds it, the sort (layout.ts) keeps the exact value.
 function pillValue(node: GNode, order: DepsOrder): number {
-  if (order === 'prio') return node.prioWeight
+  if (order === 'prio') return Math.round(node.prioWeight)
   if (order === 'weight') return node.weight
   return node.waiting >= 2 ? node.waiting : 0
 }
@@ -108,7 +109,7 @@ export function NodeCard({
       {pill > 0 && (
         <span
           data-testid="card-pill"
-          title={`${node.waiting} wait · weight ${node.weight} · factor ${node.factor} · prio-weight ${node.prioWeight}`}
+          title={`${node.waiting} wait · weight ${node.weight} · factor ${node.factor} · prio-weight ${Math.round(node.prioWeight)}`}
           className={`flex-none rounded-full ${roleClass('neutral')} px-1.5 text-xs font-semibold`}
         >
           {pill}

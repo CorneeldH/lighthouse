@@ -328,7 +328,7 @@ func setPrioWeights(ctx context.Context, g *repoGather, cands []tri.Facts) error
 	for _, it := range g.board {
 		board = append(board, it)
 	}
-	weights := dispatch.Weights(in, dispatch.BlockerGraph(board, g.repo.Slug))
+	weights := dispatch.Weights(in, dispatch.BlockerGraph(board, g.repo.Slug), dispatch.ExternalIssues(board, g.repo.Slug, g.repo.Labels))
 	for i := range cands {
 		cands[i].PrioWeight = weights[cands[i].Number]
 	}
