@@ -3080,10 +3080,7 @@ func (c issueCtx) activeBlockers() []string { return activeBlockers(c.it) }
 // "<repo>#<n> (<status>)", or "<repo>#<n>" for a blocker that is not on the board.
 func activeBlockers(it Item) []string {
 	var out []string
-	for _, b := range it.BlockedBy {
-		if b.State != "OPEN" || b.MergedPR {
-			continue
-		}
+	for _, b := range issuestate.ActiveBlockers(it.BlockedBy) {
 		name := b.Repo + "#" + strconv.Itoa(b.Issue)
 		if b.Status != "" {
 			name += " (" + b.Status + ")"
