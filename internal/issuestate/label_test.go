@@ -53,19 +53,19 @@ func TestSetLabelExclusion(t *testing.T) {
 		want    string
 		edit    LabelEdit
 	}{
-		{"blocked_external replaces needs_action", []string{"needs_action"}, "blocked_external",
-			LabelEdit{Add: []string{"blocked_external"}, Remove: []string{"needs_action"}, SavedAction: true}},
-		{"needs_action replaces blocked_external", []string{"blocked_external"}, "needs_action",
-			LabelEdit{Add: []string{"needs_action"}, Remove: []string{"blocked_external"}}},
-		{"needs_action replaces blocked_issue", []string{"blocked_issue"}, "needs_action",
-			LabelEdit{Add: []string{"needs_action"}, Remove: []string{"blocked_issue"}}},
-		{"legacy both: needs_action wins on a needs_action call", []string{"blocked_issue", "needs_action"}, "needs_action",
-			LabelEdit{Remove: []string{"blocked_issue"}}},
-		{"legacy both: blocked_external drops needs_action", []string{"blocked_issue", "needs_action"}, "blocked_external",
-			LabelEdit{Remove: []string{"needs_action"}, SavedAction: true}},
-		{"needs_session leaves a block alone", []string{"needs_session", "blocked_issue"}, "needs_session", LabelEdit{}},
-		{"blocked_issue replaces needs_action", []string{"needs_action"}, "blocked_issue",
-			LabelEdit{Add: []string{"blocked_issue"}, Remove: []string{"needs_action"}, SavedAction: true}},
+		{"blocked_external replaces needs_action", []string{keyNeedsAction}, keyBlockedExternal,
+			LabelEdit{Add: []string{keyBlockedExternal}, Remove: []string{keyNeedsAction}, SavedAction: true}},
+		{"needs_action replaces blocked_external", []string{keyBlockedExternal}, keyNeedsAction,
+			LabelEdit{Add: []string{keyNeedsAction}, Remove: []string{keyBlockedExternal}}},
+		{"needs_action replaces blocked_issue", []string{keyBlockedIssue}, keyNeedsAction,
+			LabelEdit{Add: []string{keyNeedsAction}, Remove: []string{keyBlockedIssue}}},
+		{"legacy both: needs_action wins on a needs_action call", []string{keyBlockedIssue, keyNeedsAction}, keyNeedsAction,
+			LabelEdit{Remove: []string{keyBlockedIssue}}},
+		{"legacy both: blocked_external drops needs_action", []string{keyBlockedIssue, keyNeedsAction}, keyBlockedExternal,
+			LabelEdit{Remove: []string{keyNeedsAction}, SavedAction: true}},
+		{"needs_session leaves a block alone", []string{keyNeedsSession, keyBlockedIssue}, keyNeedsSession, LabelEdit{}},
+		{"blocked_issue replaces needs_action", []string{keyNeedsAction}, keyBlockedIssue,
+			LabelEdit{Add: []string{keyBlockedIssue}, Remove: []string{keyNeedsAction}, SavedAction: true}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

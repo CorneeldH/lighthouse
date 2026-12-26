@@ -10,20 +10,28 @@ import (
 	"github.com/CorneeldH/lighthouse/internal/repoconfig"
 )
 
+// The label keys of the state commands.
+const (
+	keyNeedsSession    = "needs_session"
+	keyBlockedIssue    = "blocked_issue"
+	keyBlockedExternal = "blocked_external"
+	keyNeedsAction     = "needs_action"
+)
+
 // Keys are the label keys of the state commands, in the order Marks lists them. blocked_issue
 // outranks blocked_external, and needs_action excludes both blocks; needs_session stands apart.
-var Keys = []string{"needs_session", "blocked_issue", "blocked_external", "needs_action"}
+var Keys = []string{keyNeedsSession, keyBlockedIssue, keyBlockedExternal, keyNeedsAction}
 
 // Name is the label name of key in l; ok is false for an unknown key or an empty name.
 func Name(key string, l repoconfig.Labels) (name string, ok bool) {
 	switch key {
-	case "needs_session":
+	case keyNeedsSession:
 		name = l.NeedsSession
-	case "blocked_issue":
+	case keyBlockedIssue:
 		name = l.BlockedIssue
-	case "blocked_external":
+	case keyBlockedExternal:
 		name = l.BlockedExternal
-	case "needs_action":
+	case keyNeedsAction:
 		name = l.NeedsAction
 	}
 	return name, name != ""
@@ -65,7 +73,7 @@ func SetLabel(current []string, wantKey string, l repoconfig.Labels) (LabelEdit,
 		return LabelEdit{}, keyError(wantKey)
 	}
 	e := removals(current, wantKey, want, l)
-	if wantKey == "blocked_external" && hasKey(current, "blocked_issue", l) {
+	if wantKey == keyBlockedExternal && hasKey(current, keyBlockedIssue, l) {
 		return e, nil
 	}
 	if !slices.Contains(current, want) {
@@ -82,9 +90,9 @@ func hasKey(current []string, key string, l repoconfig.Labels) bool {
 
 // losers is, per wanted key, the keys whose labels it removes, in Remove order.
 var losers = map[string][]string{
-	"needs_action":     {"blocked_issue", "blocked_external"},
-	"blocked_issue":    {"blocked_external", "needs_action"},
-	"blocked_external": {"needs_action"},
+	keyNeedsAction:     {keyBlockedIssue, keyBlockedExternal},
+	keyBlockedIssue:    {keyBlockedExternal, keyNeedsAction},
+	keyBlockedExternal: {keyNeedsAction},
 }
 
 // removals is the Remove part of the edit for wantKey (label name want). A loser that shares
@@ -97,7 +105,7 @@ func removals(current []string, wantKey, want string, l repoconfig.Labels) Label
 			continue
 		}
 		e.Remove = append(e.Remove, n)
-		e.SavedAction = e.SavedAction || key == "needs_action"
+		e.SavedAction = e.SavedAction || key == keyNeedsAction
 	}
 	return e
 }
