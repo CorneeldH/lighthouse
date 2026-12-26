@@ -333,25 +333,37 @@ func TestRenderAnswerFree(t *testing.T) {
 	}
 }
 
-func TestGrantsRights(t *testing.T) {
-	q := func(session string, fields map[string]string) Header {
-		return Header{Kind: KindQuestion, Session: session, Fields: fields}
+// questionHeader is a 🤖 Question header with the given session and fields.
+func questionHeader(session string, fields map[string]string) Header {
+	return Header{Kind: KindQuestion, Session: session, Fields: fields}
+}
+
+// onPoint is the fields of a Question on point about PR 1 on head abc, plus extra.
+func onPoint(point string, extra map[string]string) map[string]string {
+	f := map[string]string{"point": point, "pr": "1", "head": "abc"}
+	for k, v := range extra {
+		f[k] = v
 	}
-	cases := []struct {
-		name string
+	return f
+}
+
+func TestGrantsRights(t *testing.T) {
+	sha := map[string]string{"sha": "abc"}
+	cases := map[string]struct {
 		h    Header
 		want bool
 	}{
-		{"pusher sha no session", q("", map[string]string{"sha": "abc"}), true},
-		{"merge point", q("", map[string]string{"point": PointWorkflowMerge, "pr": "1", "head": "abc"}), true},
-		{"decisions point", q("", map[string]string{"point": PointDecisionsChange, "pr": "1", "head": "abc"}), true},
-		{"plain session question", q("s1", map[string]string{}), false},
-		{"sha with session", q("s1", map[string]string{"sha": "abc"}), false},
-		{"merge without pr", q("", map[string]string{"point": PointWorkflowMerge}), false},
-		{"not a question", Header{Kind: KindDecision, Fields: map[string]string{"sha": "abc"}}, false},
+		"pusher sha no session": {questionHeader("", sha), true},
+		"merge point":           {questionHeader("", onPoint(PointWorkflowMerge, nil)), true},
+		"decisions point":       {questionHeader("", onPoint(PointDecisionsChange, nil)), true},
+		"ci-rerun point":        {questionHeader("", onPoint(PointCIRerun, map[string]string{"job": "build"})), false},
+		"plain session":         {questionHeader("s1", nil), false},
+		"sha with session":      {questionHeader("s1", sha), false},
+		"merge without pr":      {questionHeader("", map[string]string{"point": PointWorkflowMerge}), false},
+		"not a question":        {Header{Kind: KindDecision, Fields: sha}, false},
 	}
-	for _, c := range cases {
-		t.Run(c.name, func(t *testing.T) {
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
 			if got := GrantsRights(c.h); got != c.want {
 				t.Fatalf("GrantsRights = %v, want %v", got, c.want)
 			}
@@ -360,22 +372,21 @@ func TestGrantsRights(t *testing.T) {
 }
 
 func TestIsPointQuestion(t *testing.T) {
-	q := func(f map[string]string) Header { return Header{Kind: KindQuestion, Fields: f} }
-	for point, extra := range map[string]map[string]string{
-		PointWorkflowMerge: {}, PointDecisionsChange: {}, PointCIRerun: {"job": "build"},
-	} {
-		f := map[string]string{"point": point, "pr": "1", "head": "abc"}
-		for k, v := range extra {
-			f[k] = v
-		}
-		if !IsPointQuestion(q(f)) {
-			t.Errorf("IsPointQuestion(%s) = false", point)
-		}
+	cases := map[string]struct {
+		fields map[string]string
+		want   bool
+	}{
+		"merge":                {onPoint(PointWorkflowMerge, nil), true},
+		"decisions":            {onPoint(PointDecisionsChange, nil), true},
+		"ci-rerun with job":    {onPoint(PointCIRerun, map[string]string{"job": "build"}), true},
+		"ci-rerun without job": {onPoint(PointCIRerun, nil), false},
+		"pusher":               {map[string]string{"sha": "abc"}, false},
 	}
-	if IsPointQuestion(q(map[string]string{"point": PointCIRerun, "pr": "1", "head": "abc"})) {
-		t.Error("ci-rerun without job counts")
-	}
-	if IsPointQuestion(q(map[string]string{"sha": "abc"})) {
-		t.Error("pusher question counts")
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			if got := IsPointQuestion(questionHeader("", c.fields)); got != c.want {
+				t.Fatalf("IsPointQuestion = %v, want %v", got, c.want)
+			}
+		})
 	}
 }
