@@ -244,6 +244,14 @@ func minimalPayload(t *testing.T, r registration, project, worktree string) map[
 		return bash("git commit -m x")
 	case "level-check", "telemetry-collect-check":
 		return map[string]any{"hook_event_name": r.event, "session_id": "s1", "cwd": worktree, "source": "startup"}
+	case "session-chain-check":
+		if r.event == "PreToolUse" {
+			return map[string]any{
+				"hook_event_name": r.event, "session_id": "s1", "tool_name": "Skill", "cwd": worktree,
+				"tool_input": map[string]string{"skill": "lighthouse-review-spec"},
+			}
+		}
+		return map[string]any{"hook_event_name": r.event, "session_id": "s1", "cwd": worktree, "source": "startup"}
 	case "workflow-push-gate":
 		// origin/main gives the range a start, so the push of a branch without workflows passes.
 		git(t, worktree, "update-ref", "refs/remotes/origin/main", "HEAD")
@@ -280,7 +288,7 @@ func TestEveryRegistrationRunsUnderMinimalConfig(t *testing.T) {
 	slices.Sort(hooks)
 	wantHooks := []string{
 		"bash-write-check", "code-language-check", "commit-test-gate", "level-check", "main-commit-gate",
-		"md-link-check", "memory-gate", "no-verify-check", "permission-check", "pr-create-gate", "telemetry-collect-check",
+		"md-link-check", "memory-gate", "no-verify-check", "permission-check", "pr-create-gate", "session-chain-check", "telemetry-collect-check",
 		"test-weakening-check", "usage-gate", "workflow-push-gate", "worktree-check",
 	}
 	if !slices.Equal(hooks, wantHooks) {

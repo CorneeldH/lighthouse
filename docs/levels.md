@@ -57,7 +57,7 @@ The stands come from the `levels.toml` file of each package under `pack/`.
 
 The expo pack has one component, the skill `refresh-expo-lockfiles`, and it is on at every level.
 The base components (`run.sh`, `blocking`, `usage-gate`, `permission-check`,
-`workflow-push-gate`, `level-check`, `telemetry-collect-check`, `no-verify-check`) are never
+`workflow-push-gate`, `level-check`, `telemetry-collect-check`, `session-chain-check`, `no-verify-check`) are never
 switched. They have no stand, so they are not in the table above; what each one prevents:
 
 | Base component | Problem it prevents |
@@ -69,6 +69,7 @@ switched. They have no stand, so they are not in the table above; what each one 
 | `workflow-push-gate` | A controller run pushing a change to `.github/workflows/`, which only the workflow pusher may push. |
 | `level-check` | A core gate that is switched off without anyone noticing. |
 | `telemetry-collect-check` | A session whose lighthouse and pack versions are never recorded. |
+| `session-chain-check` | A session whose chain skill and branch are never recorded, so interactive reviews and lanes cannot be told apart in the telemetry. |
 | `no-verify-check` | A commit that skips the hooks and the test gate with `--no-verify`. |
 
 ## The imports gate and its baseline

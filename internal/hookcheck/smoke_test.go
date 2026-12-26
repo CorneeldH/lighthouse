@@ -262,6 +262,11 @@ func TestPayloadPerEvent(t *testing.T) {
 		}
 	}
 
+	skill := decodePayload(t, tmp, now, "PreToolUse", "Skill")
+	skillInput, _ := skill["tool_input"].(map[string]any)
+	if skill["tool_name"] != "Skill" || skillInput["skill"] == "" || skillInput["skill"] == nil {
+		t.Fatalf("PreToolUse Skill: tool_name %v, tool_input %v; want Skill and a skill name", skill["tool_name"], skillInput)
+	}
 	checkEditWritePayload(t, decodePayload(t, tmp, now, "PostToolUse", "Edit|Write"))
 
 	for _, c := range []struct{ event, matcher string }{

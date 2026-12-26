@@ -242,7 +242,10 @@ func payload(event, matcher string, now time.Time, tmp, cwd string) ([]byte, err
 	}
 	switch event {
 	case "PreToolUse", "PostToolUse", "PostToolUseFailure":
-		if editMatcher(matcher) {
+		if matcher == "Skill" {
+			p["tool_name"] = "Skill"
+			p["tool_input"] = map[string]any{"skill": "check-hooks"}
+		} else if editMatcher(matcher) {
 			p["tool_name"] = "Write"
 			p["tool_input"] = map[string]any{"file_path": filepath.Join(tmp, "absent", "check-hooks.txt"), "content": ""}
 		} else {

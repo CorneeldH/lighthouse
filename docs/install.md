@@ -119,7 +119,7 @@ and leaves the deleting to you.
   and never speaks, and writes what it would have reported to a logbook outside the repository,
   which `lighthouse level` counts and `lighthouse level log` lists. The logbook is per machine:
   `lighthouse serve` sees only what hooks on that machine wrote. The base components (`run.sh`, `blocking`, `usage-gate`,
-  `permission-check`, `workflow-push-gate`, `level-check`, `telemetry-collect-check`, `no-verify-check`) cannot be overridden.
+  `permission-check`, `workflow-push-gate`, `level-check`, `telemetry-collect-check`, `session-chain-check`, `no-verify-check`) cannot be overridden.
   A skill that is on cannot hand over to a skill that is off; `init` refuses that.
 - **Core gates.** `main-commit-gate`, `worktree-check` and `pr-create-gate` keep the repository
   in the chain. When one of them is not `on`, `init` warns, the session start (`level-check`)

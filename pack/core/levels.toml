@@ -11,6 +11,7 @@ base = [
   "workflow-push-gate",
   "level-check",
   "telemetry-collect-check",
+  "session-chain-check",
   "no-verify-check",
 ]
 
@@ -97,6 +98,7 @@ permission-check = "A controller run that waits on a permission prompt and looks
 workflow-push-gate = "A controller run pushing a change to `.github/workflows/`, which only the workflow pusher may push."
 level-check = "A core gate that is switched off without anyone noticing."
 telemetry-collect-check = "A session whose lighthouse and pack versions are never recorded."
+session-chain-check = "A session whose chain skill and branch are never recorded, so interactive reviews and lanes cannot be told apart in the telemetry."
 no-verify-check = "A commit that skips the hooks and the test gate with `--no-verify`."
 main-commit-gate = "Work landing on `main` without a PR when the repo has no branch protection."
 worktree-check = "Edits made in the main checkout, where they mix with other work and skip the worktree."
