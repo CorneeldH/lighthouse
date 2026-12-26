@@ -1152,8 +1152,125 @@ func HubKeys() map[string]string { return TableKeys[rawHub]("hub") }
 // TelemetryKeys is every key of [telemetry] that LoadTelemetry decodes, as DispatchKeys describes.
 func TelemetryKeys() map[string]string { return TableKeys[rawTelemetry]("telemetry") }
 
+// OtelCollector is the [otel_collector] table of host.toml: the local OTel collector that
+// writes the telemetry the ingest reads and optionally forwards the raw stream.
+type OtelCollector struct {
+	// Enabled is true once the table says yes (an empty table is a yes).
+	Enabled bool
+	// Decided is true as soon as the table is in the file, yes or no.
+	Decided bool
+	// Off is true when the file says `enabled = false` itself.
+	Off bool
+	// MaxSizeMB and MaxAgeDays bound the file; 0 = the generator default.
+	MaxSizeMB  int
+	MaxAgeDays int
+	// Forward is the endpoint to forward to; "" = none.
+	Forward string
+	// Protocol is "http" or "grpc"; "" = http.
+	Protocol string
+	// Headers are header names only, never a value.
+	Headers []string
+}
+
+type rawOtelCollector struct {
+	Enabled    *bool    `toml:"enabled"`
+	MaxSizeMB  int      `toml:"max_size_mb"`
+	MaxAgeDays int      `toml:"max_age_days"`
+	Forward    string   `toml:"forward"`
+	Protocol   string   `toml:"forward_protocol"`
+	Headers    []string `toml:"headers"`
+}
+
+const (
+	otelForwardKey  = "otel_collector.forward"
+	otelProtocolKey = "otel_collector.forward_protocol"
+)
+
+// LoadOtelCollector reads the [otel_collector] table of the host.toml at path. Like
+// LoadAgentsView it is a table of its own, so a malformed one never stops a tick. A missing
+// file, an empty path or a missing table gives the zero value (Decided false). Errors name the
+// key: a forward that is not http(s) or has whitespace, a forward_protocol outside http|grpc,
+// a negative max_*, a headers element that is a value instead of a name, an unknown key.
+func LoadOtelCollector(path string) (OtelCollector, error) {
+	if path == "" {
+		return OtelCollector{}, nil
+	}
+	var raw struct {
+		Table *rawOtelCollector `toml:"otel_collector"`
+	}
+	md, err := toml.DecodeFile(path, &raw)
+	if err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			return OtelCollector{}, nil
+		}
+		return OtelCollector{}, fmt.Errorf("read %s: %w", path, err)
+	}
+	for _, key := range md.Undecoded() {
+		if key[0] == "otel_collector" {
+			return OtelCollector{}, fmt.Errorf("%s: unknown key in %s", key, path)
+		}
+	}
+	if raw.Table == nil {
+		return OtelCollector{}, nil
+	}
+	return buildOtelCollector(*raw.Table)
+}
+
+func buildOtelCollector(raw rawOtelCollector) (OtelCollector, error) {
+	if err := checkOtelCollector(raw); err != nil {
+		return OtelCollector{}, err
+	}
+	o := OtelCollector{
+		Decided: true, Enabled: true, MaxSizeMB: raw.MaxSizeMB, MaxAgeDays: raw.MaxAgeDays,
+		Forward: raw.Forward, Protocol: raw.Protocol, Headers: raw.Headers,
+	}
+	if raw.Enabled != nil {
+		o.Enabled = *raw.Enabled
+		o.Off = !o.Enabled
+	}
+	return o, nil
+}
+
+func checkOtelCollector(raw rawOtelCollector) error {
+	if raw.MaxSizeMB < 0 {
+		return errors.New("otel_collector.max_size_mb: must not be negative")
+	}
+	if raw.MaxAgeDays < 0 {
+		return errors.New("otel_collector.max_age_days: must not be negative")
+	}
+	if raw.Forward != "" {
+		if err := checkOtelForward(raw.Forward); err != nil {
+			return err
+		}
+	}
+	switch raw.Protocol {
+	case "", "http", "grpc":
+	default:
+		return fmt.Errorf("%s: %q is not http or grpc", otelProtocolKey, raw.Protocol)
+	}
+	for _, h := range raw.Headers {
+		if h == "" || strings.ContainsAny(h, "= \t") {
+			return errors.New("otel_collector.headers: headers must be header names, not values")
+		}
+	}
+	return nil
+}
+
+func checkOtelForward(v string) error {
+	if !strings.HasPrefix(v, "http://") && !strings.HasPrefix(v, "https://") {
+		return fmt.Errorf("%s: %q does not start with http:// or https://", otelForwardKey, v)
+	}
+	if strings.IndexFunc(v, unicode.IsSpace) >= 0 {
+		return fmt.Errorf("%s: %q contains whitespace", otelForwardKey, v)
+	}
+	return nil
+}
+
 // AgentsViewKeys is every key of [agentsview] that LoadAgentsView decodes, as DispatchKeys describes.
 func AgentsViewKeys() map[string]string { return TableKeys[rawAgentsView]("agentsview") }
+
+// OtelCollectorKeys is every key of [otel_collector] that LoadOtelCollector decodes, as DispatchKeys describes.
+func OtelCollectorKeys() map[string]string { return TableKeys[rawOtelCollector]("otel_collector") }
 
 // NodeKeys is every key of [node] that LoadNode decodes, as DispatchKeys describes.
 func NodeKeys() map[string]string { return TableKeys[rawNodeServe]("node") }

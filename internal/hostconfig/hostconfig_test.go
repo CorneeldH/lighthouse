@@ -963,3 +963,69 @@ func TestLoadDispatchJudgesUnknownSubkey(t *testing.T) {
 		}
 	}
 }
+
+func TestLoadOtelCollectorAbsent(t *testing.T) {
+	for name, path := range map[string]string{
+		"no path":      "",
+		"missing file": filepath.Join(t.TempDir(), "nope.toml"),
+		"no table":     writeHost(t, "[dispatch]\nslots = 2\n"),
+	} {
+		got, err := LoadOtelCollector(path)
+		if err != nil || !reflect.DeepEqual(got, OtelCollector{}) {
+			t.Errorf("%s: LoadOtelCollector = %+v, %v; want zero value", name, got, err)
+		}
+	}
+}
+
+func TestLoadOtelCollectorOff(t *testing.T) {
+	got, err := LoadOtelCollector(writeHost(t, "[otel_collector]\nenabled = false\n"))
+	if err != nil || got.Enabled || !got.Decided || !got.Off {
+		t.Errorf("LoadOtelCollector = %+v, %v; want Decided Off, not Enabled", got, err)
+	}
+}
+
+func TestLoadOtelCollectorFull(t *testing.T) {
+	body := "[otel_collector]\nenabled = true\nmax_size_mb = 10\nmax_age_days = 3\n" +
+		"forward = \"https://otel.example.invalid:4318\"\nforward_protocol = \"grpc\"\n" +
+		"headers = [\"Authorization\", \"x-api-key\"]\n"
+	got, err := LoadOtelCollector(writeHost(t, body))
+	want := OtelCollector{
+		Enabled: true, Decided: true, MaxSizeMB: 10, MaxAgeDays: 3,
+		Forward: "https://otel.example.invalid:4318", Protocol: "grpc",
+		Headers: []string{"Authorization", "x-api-key"},
+	}
+	if err != nil || !reflect.DeepEqual(got, want) {
+		t.Errorf("LoadOtelCollector = %+v, %v; want %+v", got, err, want)
+	}
+}
+
+func TestLoadOtelCollectorEmptyTable(t *testing.T) {
+	got, err := LoadOtelCollector(writeHost(t, "[otel_collector]\n"))
+	if err != nil || !got.Decided || !got.Enabled || got.Off {
+		t.Errorf("LoadOtelCollector = %+v, %v; want Decided Enabled, not Off", got, err)
+	}
+}
+
+func TestLoadOtelCollectorRejects(t *testing.T) {
+	for body, key := range map[string]string{
+		"forward = \"ftp://x\"":             "otel_collector.forward",
+		"forward = \"http://a b\"":          "otel_collector.forward",
+		"forward_protocol = \"udp\"":        "otel_collector.forward_protocol",
+		"bogus = 1":                         "bogus",
+		"headers = [\"Authorization=abc\"]": "headers must be header names",
+		"headers = [\"Bearer abc\"]":        "headers must be header names",
+		"max_size_mb = -1":                  "otel_collector.max_size_mb",
+		"max_age_days = -1":                 "otel_collector.max_age_days",
+	} {
+		_, err := LoadOtelCollector(writeHost(t, "[otel_collector]\n"+body+"\n"))
+		if err == nil || !strings.Contains(err.Error(), key) {
+			t.Errorf("%s: err = %v; want one containing %q", body, err, key)
+		}
+	}
+}
+
+func TestLoadDispatchIgnoresBadOtelCollector(t *testing.T) {
+	if _, err := LoadDispatch(writeHost(t, "[otel_collector]\nbogus = 1\n")); err != nil {
+		t.Errorf("LoadDispatch: %v; a bad [otel_collector] must not stop a tick", err)
+	}
+}
