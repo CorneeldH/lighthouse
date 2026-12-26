@@ -144,7 +144,7 @@ func TestCIPRGoTestRunsWithoutRace(t *testing.T) {
 }
 
 // A production change that fails this test: go-race.yml loses its single `go test -race -shuffle=on ./...` run, the
-// gate flags, the push-to-main or workflow_dispatch trigger, the 30 minute timeout or the hostile TMPDIR; or it
+// gate flags, the push-to-main or workflow_dispatch trigger (or gains a `paths:` filter), the 30 minute timeout or the hostile TMPDIR; or it
 // gains a pull_request trigger (the race suite would block PRs again) or `-tags e2e` (#1118).
 func TestGoRaceWorkflowRunsRaceOnMain(t *testing.T) {
 	const run = "go test -race -shuffle=on ./..."
@@ -154,8 +154,9 @@ func TestGoRaceWorkflowRunsRaceOnMain(t *testing.T) {
 	}
 	text := stripComments(read(t, ".github", "workflows", "go-race.yml"))
 	assertContains(t, "go-race.yml", text, "push:", "branches: [main]", "workflow_dispatch:", "timeout-minutes: 30",
-		`          TMPDIR: '${{ runner.temp }}/lh link\x'`, `          GOTMPDIR: '${{ runner.temp }}/lh link\x'`)
-	assertNotContains(t, "go-race.yml", text, "pull_request", "-tags e2e")
+		"- run: "+run)
+	// No paths filter: ./... also tests ci/** and tools/**, so a filter would miss a race caused by a push there.
+	assertNotContains(t, "go-race.yml", text, "pull_request", "-tags e2e", "paths:")
 	body, ok := jobs(text)["race"]
 	if !ok {
 		t.Fatal("go-race.yml has no job \"race\"")
@@ -165,6 +166,7 @@ func TestGoRaceWorkflowRunsRaceOnMain(t *testing.T) {
 	if at < 0 {
 		t.Fatalf("race: no step %q", run)
 	}
+	assertContains(t, "race", steps[at], `          TMPDIR: '${{ runner.temp }}/lh link\x'`, `          GOTMPDIR: '${{ runner.temp }}/lh link\x'`)
 	assertHostileLinkBefore(t, "race", steps[:at])
 }
 
@@ -599,9 +601,9 @@ func assertHostileLinkBefore(t *testing.T, job string, before []string) {
 	}
 }
 
-// A production change that fails this test: the e2e run moves back into the job of the race tests, which made that job
-// the slowest.
-func TestCIE2ERunsApartFromRaceTests(t *testing.T) {
+// A production change that fails this test: the e2e run moves back into the job of the unit tests (go-test), which made
+// that job the slowest.
+func TestCIE2ERunsApartFromUnitTests(t *testing.T) {
 	goJobs := ciGoJobs(t)
 	var unit, e2e []string
 	for name, body := range goJobs {

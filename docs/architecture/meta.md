@@ -160,8 +160,8 @@ SHA. A manual merge by a person bypasses it.
   becomes a skip there and every other failure stays red, `tests/pack/python/test_network.py`.
 - The Go tests of `go-test`, `go-race`, `secret-scan` and `go-e2e` run in CI under a hostile
   `TMPDIR` and `GOTMPDIR` (a symlink whose name holds a space and a backslash), so a path error
-  that shows only on macOS or Windows turns red on Linux, on the PR that causes it,
-  `internal/repopins/workflows_test.go:TestCIGoTestStepsRunUnderAHostileTmpdir`.
+  that shows only on macOS or Windows turns red on Linux, on the PR (`go-race`: after the merge),
+  `internal/repopins/workflows_test.go:TestCIGoTestStepsRunUnderAHostileTmpdir`, `TestGoRaceWorkflowRunsRaceOnMain`.
 - `go-test` on a PR runs without `-race`; `go-race.yml` runs `go test -race -shuffle=on ./...`
   after every push to `main` and holds up no PR. `secret-scan`, `canary`, `go-e2e` and the local
   gate keep `-race`, so nothing is tested less (N3 of `docs/developer/areas/meta.md`),

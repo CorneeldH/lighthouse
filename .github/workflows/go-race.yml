@@ -7,14 +7,6 @@ name: go-race
 on:
   push:
     branches: [main]
-    paths:
-      - cmd/**
-      - internal/**
-      - pack/**
-      - e2e/**
-      - go.mod
-      - go.sum
-      - .github/workflows/go-race.yml
   workflow_dispatch:
 
 permissions:
@@ -23,7 +15,7 @@ permissions:
 jobs:
   race:
     runs-on: ubuntu-latest
-    # The race suite takes 9m26 to 9m54 on ubuntu-latest (internal/cli alone 340 s, #985); go test's own
+    # The 30 minute limit leaves generous room above the measured runs of 509 to 879 s (#1031, #1118); go test's own
     # per-package timeout of 10 minutes stops a real hang, with a goroutine dump, well before this limit.
     timeout-minutes: 30
     steps:
