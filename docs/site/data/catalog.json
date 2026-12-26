@@ -41,6 +41,16 @@
       "why": "Without it an issue closes without evidence that its acceptance criteria hold, and nothing checks afterwards."
     },
     {
+      "id": "skill:demo-video",
+      "kind": "skill",
+      "status": "works",
+      "ref": {
+        "path": "pack/demo-video/skills/demo-video"
+      },
+      "what": "Use when making or remaking a demo video of a feature, platform or application — with a Dutch ElevenLabs voice, Dutch and English subtitles and an AI label — from a `story.md` and a `record.py`, driven by the engine `.lighthouse/scripts/demo_video/demo_video.py`. Seven steps from intake to delivery; every fallback is named, never silent. NOTE — it publishes nothing on its own initiative, and it is not for editing an existing video file by hand or for burning subtitles into a video.",
+      "why": "Without it a demo video is made by hand, with a voice, subtitles and an AI label that nobody can reproduce or check."
+    },
+    {
       "id": "skill:fix-pr",
       "kind": "skill",
       "status": "works",
@@ -239,6 +249,16 @@
       },
       "what": "A narrow, read-only agent that start-issue sends to scout the codebase before design or planning; it returns one IMPACT PACK of facts and evidence.",
       "why": "Without it the design or plan starts without a fact sheet of what the issue touches."
+    },
+    {
+      "id": "workflow:architecture-check",
+      "kind": "workflow",
+      "status": "works",
+      "ref": {
+        "path": "pack/core/workflows/architecture-check.yml"
+      },
+      "what": "A CI workflow that runs lighthouse architecture check on every PR and push: the architecture docs may not drift from the code, and a retired directory may not come back.",
+      "why": "Without it a living doc silently goes stale, or a directory the repo retired returns, until someone notices by hand."
     },
     {
       "id": "workflow:dependency-review",
@@ -589,6 +609,16 @@
       ],
       "what": "A git hook, not a Claude hook: init writes a block at the top of .git/hooks/pre-push that scans every push with the pinned gitleaks before it leaves the machine, Entire checkpoints included. Every case where the scan cannot run refuses the push.",
       "why": "Without it a credential in a commit or checkpoint reaches the remote before any CI scan sees it."
+    },
+    {
+      "id": "architecture-check",
+      "kind": "component",
+      "status": "works",
+      "ref": {
+        "path": "pack/core/workflows/architecture-check.yml"
+      },
+      "what": "Runs lighthouse architecture check in the architecture-check workflow: it blocks a PR where the architecture docs drift from the code or a retired directory comes back.",
+      "why": "Without it living docs drift from the code, and retired directories come back, unnoticed."
     },
     {
       "id": "vuln-scan",

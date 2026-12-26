@@ -186,18 +186,35 @@ func lintGateSkipMessage(root string) string {
 func TestGoLintGate(t *testing.T) {
 	bin := buildLighthouse(t)
 
-	runGroup := func(cases []lintGateCase) {
-		for _, c := range cases {
-			t.Run(c.name, func(t *testing.T) { c.run(t, bin) })
+	// Every subtest builds its own repository and tool directory and shares nothing but the
+	// binary, so they run in parallel: on Windows one subtest costs 6 to 10 s of process start,
+	// and 30 of them in a row used up most of the 10 minute limit of the package (#1126).
+	// The group t.Run returns only when all parallel subtests are done.
+	t.Run("subtests", func(t *testing.T) {
+		runGroup := func(cases []lintGateCase) {
+			for _, c := range cases {
+				lintGateSub(t, c.name, func(t *testing.T) { c.run(t, bin) })
+			}
 		}
-	}
-	runGroup(lintGateCasesBeforeUnreadable)
-	lintGateUnreadableLinterList(t, bin)
-	runGroup(lintGateCasesBeforeMissingTool)
-	lintGateMissingTool(t, bin)
-	runGroup(lintGateCasesBeforeGoPath)
-	lintGateGoPathLints(t, bin)
-	runGroup(lintGateCasesLast)
+		runGroup(lintGateCasesBeforeUnreadable)
+		lintGateUnreadableLinterList(t, bin)
+		runGroup(lintGateCasesBeforeMissingTool)
+		lintGateMissingTool(t, bin)
+		runGroup(lintGateCasesBeforeGoPath)
+		lintGateGoPathLints(t, bin)
+		runGroup(lintGateCasesLast)
+	})
+}
+
+// lintGateSub runs fn as a parallel subtest of t and logs how long it took, so a -v run shows
+// where the Windows time of a subtest goes.
+func lintGateSub(t *testing.T, name string, fn func(t *testing.T)) {
+	t.Run(name, func(t *testing.T) {
+		t.Parallel()
+		start := time.Now()
+		defer func() { t.Logf("subtest took %s", time.Since(start).Round(time.Millisecond)) }()
+		fn(t)
+	})
 }
 
 // lintGateCase is one subtest of TestGoLintGate.
@@ -248,7 +265,7 @@ func lintGateUnreadableLinterList(t *testing.T, bin string) {
 		"empty-set": "STUB_LINTERS_OUT={}",
 		"not-json":  "STUB_LINTERS_OUT=not json",
 	} {
-		t.Run("unreadable_linter_list_says_the_floor_is_unchecked/"+name, func(t *testing.T) {
+		lintGateSub(t, "unreadable_linter_list_says_the_floor_is_unchecked/"+name, func(t *testing.T) {
 			repo, command := lintGateNewRepo(t, bin, true, "")
 			env, log, _ := lintGateStubEnv(t, bin, extra)
 			code, stdout, stderr := runPackHook(t, bin, repo, command, lintGateTurn(t, repo), env)
@@ -265,7 +282,7 @@ func lintGateUnreadableLinterList(t *testing.T, bin string) {
 // lintGateMissingTool runs the subtests for each tool that is missing from the PATH.
 func lintGateMissingTool(t *testing.T, bin string) {
 	for _, tool := range []string{"go", "golangci-lint", "jq", "git", "lighthouse"} {
-		t.Run("missing_tool_could_not_check/"+tool, func(t *testing.T) {
+		lintGateSub(t, "missing_tool_could_not_check/"+tool, func(t *testing.T) {
 			repo, command := lintGateNewRepo(t, bin, true, "")
 			stubs := map[string]string{"go": goStub, "golangci-lint": lintStub}
 			delete(stubs, tool)
@@ -282,7 +299,7 @@ func lintGateMissingTool(t *testing.T, bin string) {
 // lintGateGoPathLints runs the subtests for each path that makes the gate lint.
 func lintGateGoPathLints(t *testing.T, bin string) {
 	for _, rel := range []string{"internal/x/a.go", "go.mod", "go.sum", ".golangci.yml", ".golangci-version"} {
-		t.Run("a_go_path_lints/"+rel, func(t *testing.T) {
+		lintGateSub(t, "a_go_path_lints/"+rel, func(t *testing.T) {
 			repo, command := lintGateNewRepo(t, bin, true, "")
 			lintGateWorktree(t, repo)
 			env, log, _ := lintGateStubEnv(t, bin)

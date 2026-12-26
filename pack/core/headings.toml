@@ -218,6 +218,14 @@ en = "no activity in max_wait"
 nl = "geen activiteit in max_wait (forge-stand; transcript niet meetbaar)"
 en = "no activity in max_wait (forge state; transcript not measurable)"
 
+[reason_unit_gone]
+nl = "het proces van de run is weg (unit gestopt)"
+en = "the process of the run is gone (unit stopped)"
+
+[reason_unit_oom]
+nl = "gestopt door geheugengebrek (OOM-kill op de unit)"
+en = "stopped by memory exhaustion (OOM kill on the unit)"
+
 [reason_timeout]
 nl = "time-out (max_runtime)"
 en = "timeout (max_runtime)"

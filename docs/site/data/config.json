@@ -244,8 +244,8 @@
                 "internal/cli/architecture.go",
                 "internal/cli/vuln_scan.go",
                 "internal/cli/worktreeaudit.go",
-                "internal/commitgate/pre.go",
                 "internal/commitgate/pr.go",
+                "internal/commitgate/pre.go",
                 "internal/hooks/hooks.go",
                 "internal/hooks/maincommitgate.go",
                 "internal/hooks/worktreecheck.go",
@@ -261,6 +261,7 @@
                 "pack/core/skills/upgrade",
                 "pack/core/skills/write-handoff",
                 "pack/core/skills/write-issue",
+                "pack/core/workflows/architecture-check.yml",
                 "pack/core/workflows/unblock-dependents.yml",
                 "pack/go/workflows/go-complexity.yml",
                 "pack/node/workflows/node-complexity.yml",
@@ -693,6 +694,7 @@
                 "internal/cli/tick_collect.go",
                 "internal/dispatch/apply.go",
                 "internal/dispatch/relocate.go",
+                "internal/initcmd/workpaths.go",
                 "internal/kpi/startissue.go",
                 "internal/postartefact/fetch.go",
                 "internal/postartefact/postartefact.go",
@@ -722,6 +724,21 @@
               ]
             },
             {
+              "key": "paths.retired",
+              "level": "advanced",
+              "required": "no",
+              "about": "Directories where no tracked file may exist any more; `lighthouse architecture check` reports each file under them, once `[paths] architecture` is set.",
+              "example": [
+                "docs/specs/"
+              ],
+              "readers": [
+                "internal/architecture/check.go",
+                "internal/architecture/repo.go",
+                "internal/cli/architecture.go",
+                "pack/core/workflows/architecture-check.yml"
+              ]
+            },
+            {
               "key": "paths.specs",
               "level": "advanced",
               "required": "no",
@@ -732,6 +749,7 @@
                 "internal/cli/pushworkflows.go",
                 "internal/dispatch/apply.go",
                 "internal/dispatch/relocate.go",
+                "internal/initcmd/workpaths.go",
                 "internal/kpi/startissue.go",
                 "internal/postartefact/fetch.go",
                 "internal/postartefact/postartefact.go",
@@ -953,6 +971,7 @@
               "default": "ubuntu-latest",
               "about": "The runner label the generated workflows use.",
               "readers": [
+                "pack/core/workflows/architecture-check.yml",
                 "pack/core/workflows/unblock-dependents.yml",
                 "pack/go/workflows/go-complexity.yml",
                 "pack/node/workflows/node-complexity.yml"
@@ -1411,6 +1430,46 @@
                 "pack/shell/hooks/shell-lint-check.sh",
                 "pack/shell/scripts/shellcheck-repo.sh",
                 "pack/shell/skills/shell-standard"
+              ]
+            }
+          ]
+        },
+        {
+          "table": "demo_video",
+          "title": "Demo video",
+          "about": "Read by the demo-video pack: where the videos live and which ElevenLabs voice and model speak them. The ElevenLabs API key is never configuration: it comes from the ELEVENLABS_API_KEY environment variable.",
+          "keys": [
+            {
+              "key": "demo_video.dir",
+              "level": "advanced",
+              "required": "no",
+              "default": "demo-videos",
+              "about": "The directory with one folder per demo video.",
+              "readers": [
+                "pack/demo-video/scripts/demo_video/demo_video.py",
+                "pack/demo-video/skills/demo-video"
+              ]
+            },
+            {
+              "key": "demo_video.voice_id",
+              "level": "advanced",
+              "required": "no",
+              "default": "gCJROUe9eMZaWlhNj1z0",
+              "about": "The ElevenLabs voice that speaks the narration.",
+              "readers": [
+                "pack/demo-video/scripts/demo_video/demo_video.py",
+                "pack/demo-video/skills/demo-video"
+              ]
+            },
+            {
+              "key": "demo_video.model_id",
+              "level": "advanced",
+              "required": "no",
+              "default": "eleven_v4",
+              "about": "The ElevenLabs model that generates the speech.",
+              "readers": [
+                "pack/demo-video/scripts/demo_video/demo_video.py",
+                "pack/demo-video/skills/demo-video"
               ]
             }
           ]
