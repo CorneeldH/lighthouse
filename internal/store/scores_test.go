@@ -223,6 +223,23 @@ func checkDesignGroup(t *testing.T, db *sql.DB, name, col, table, want string) {
 	}
 }
 
+func TestScopeScoresRegistered(t *testing.T) {
+	db := openScoreDB(t)
+	zero := 0.0
+	wants := []designWant{
+		{"scope.files_outside_plan", "numeric", "none", true, &zero, nil, "trajectory", ""},
+		{"scope.handoffs", "numeric", "none", true, &zero, nil, "trajectory", ""},
+		{"scope.new_issues", "numeric", "none", true, &zero, nil, "trajectory", ""},
+		{"scope.ignore_candidates", "numeric", "none", true, &zero, nil, "trajectory", ""},
+		{"scope.unmeasurable", "categorical", "none", false, nil, nil, "trajectory", "no_plan,no_pr,no_session,unreadable_plan"},
+	}
+	for _, w := range wants {
+		checkDesignConfig(t, db, w)
+		checkDesignGroup(t, db, w.name, "subject_kind", "score_config_subjects", w.subjects)
+		checkDesignGroup(t, db, w.name, "label", "score_config_labels", w.labels)
+	}
+}
+
 func TestAdoptedRealizedIsRegistered(t *testing.T) {
 	db := openScoreDB(t)
 	w := designWant{"adopted_realized", "categorical", "none", false, nil, nil, "finding", "no,not_measurable,unknown,yes"}

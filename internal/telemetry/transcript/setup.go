@@ -27,6 +27,7 @@ type blockJSON struct {
 	Input     struct {
 		Skill    string `json:"skill"`
 		FilePath string `json:"file_path"`
+		Command  string `json:"command"`
 	} `json:"input"`
 }
 
