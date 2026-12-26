@@ -78,8 +78,8 @@ func TestMigrateTwice(t *testing.T) {
 	if !reflect.DeepEqual(schema1, schema2) || v1 != v2 {
 		t.Errorf("schema changed on second open:\n%v (v%d)\n%v (v%d)", schema1, v1, schema2, v2)
 	}
-	if v2 != 36 {
-		t.Errorf("user_version = %d, want 36", v2)
+	if v2 != 37 {
+		t.Errorf("user_version = %d, want 37", v2)
 	}
 	assertTwiceTables(t, s.DB)
 	assertTwiceColumns(t, s.DB)
@@ -835,7 +835,7 @@ func TestRebuildRunsWithChildrenCommits(t *testing.T) {
 	if err := db.QueryRow(`SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'runs'`).Scan(&create); err != nil {
 		t.Fatal(err)
 	}
-	widened := strings.Replace(create, "'investigate')", "'investigate', 'extra')", 1)
+	widened := strings.Replace(create, "'investigate', 'resume')", "'investigate', 'resume', 'extra')", 1)
 	if widened == create {
 		t.Fatal("CHECK to widen not found in the runs definition")
 	}
@@ -1775,8 +1775,8 @@ func TestMigrate0033KeepsSessions(t *testing.T) {
 	if err := migrate(ctx, db, migrationFS); err != nil {
 		t.Fatalf("migrate to 33: %v", err)
 	}
-	if v := userVersion(t, db); v != 36 {
-		t.Fatalf("user_version = %d, want 36", v)
+	if v := userVersion(t, db); v != 37 {
+		t.Fatalf("user_version = %d, want 37", v)
 	}
 	if got := queryInt(t, db, `SELECT count(*) FROM sessions`); got != 2 {
 		t.Fatalf("sessions = %d, want 2", got)
@@ -1794,4 +1794,62 @@ func TestMigrate0033KeepsSessions(t *testing.T) {
 	}
 	assertChildren0033(t, db)
 	assertSchema0033(t, db, counterBefore)
+}
+
+// 0037 widens the trigger CHECK of runs with 'resume' by the same rebuild as 0020: every row,
+// column value, index and foreign key of runs must survive, and an unknown trigger stays refused.
+func TestMigrate0037RunsResume(t *testing.T) {
+	ctx := context.Background()
+	db := bareDB(t)
+	before := fstest.MapFS{}
+	entries, err := fs.ReadDir(migrationFS, ".")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range entries {
+		if e.Name() >= "0037" {
+			continue
+		}
+		b, err := fs.ReadFile(migrationFS, e.Name())
+		if err != nil {
+			t.Fatal(err)
+		}
+		before[e.Name()] = &fstest.MapFile{Data: b}
+	}
+	if err := migrate(ctx, db, before); err != nil {
+		t.Fatalf("migrate to 0036: %v", err)
+	}
+	mustExec(t, db, `INSERT INTO trajectories (id, repo, issue, created_at) VALUES (1, 'o/r', 7, 't0')`)
+	mustExec(t, db, `INSERT INTO runs (id, repo, issue, session_id, mode, trigger, trigger_key, attempt, started_at, cause, permission_prompt, decision, trajectory_id, pushed_sha)
+		VALUES (41, 'o/r', 7, 's1', 'start', 'fixpr', 'fixpr:7', 1, 't0', 'red check', 'p', '{"x":1}', 1, 'abc')`)
+	mustExec(t, db, `INSERT INTO setups (source, source_id, recorded_at, run_id) VALUES ('w', 'a', 'r', 41)`)
+	if _, err := db.Exec(`UPDATE runs SET trigger = 'resume' WHERE id = 41`); err == nil {
+		t.Fatal("0036 accepted trigger resume")
+	}
+	if err := migrate(ctx, db, migrationFS); err != nil {
+		t.Fatalf("migrate to latest: %v", err)
+	}
+	var n int
+	var cause, prompt, decision, pushed string
+	if err := db.QueryRow(`SELECT count(*), cause, permission_prompt, decision, pushed_sha FROM runs`).Scan(&n, &cause, &prompt, &decision, &pushed); err != nil {
+		t.Fatal(err)
+	}
+	if n != 1 || cause != "red check" || prompt != "p" || decision != `{"x":1}` || pushed != "abc" {
+		t.Errorf("run after 0037 = %d/%q/%q/%q/%q", n, cause, prompt, decision, pushed)
+	}
+	assertForeignKeysAndIndexes0020(t, db)
+	if _, err := db.Exec(`UPDATE runs SET trigger = 'resume' WHERE id = 41`); err != nil {
+		t.Errorf("trigger resume refused after 0037: %v", err)
+	}
+	for _, tr := range []string{"handoff", "answer", "usage", "closecheck", "manual", "fixpr", "scheduled", "investigate"} {
+		if _, err := db.Exec(`UPDATE runs SET trigger = ? WHERE id = 41`, tr); err != nil {
+			t.Errorf("trigger %s refused after 0037: %v", tr, err)
+		}
+	}
+	if _, err := db.Exec(`UPDATE runs SET trigger = 'bogus'`); err == nil {
+		t.Error("unknown trigger accepted after 0037")
+	}
+	if _, err := db.Exec(`DELETE FROM runs WHERE id = 41`); err == nil {
+		t.Error("run with child rows deleted: foreign keys not enforced after 0037")
+	}
 }

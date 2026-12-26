@@ -54,7 +54,7 @@ type Claim struct {
 	Schedule   string // "" for an issue run
 	SessionID  string
 	Mode       string
-	Trigger    string // handoff, answer, usage, closecheck, manual, fixpr, investigate or scheduled
+	Trigger    string // handoff, answer, usage, closecheck, manual, fixpr, investigate, resume or scheduled
 	TriggerKey string // unique per repo, e.g. "start:<issue>"
 	Command    string
 	Prompt     string
@@ -321,6 +321,9 @@ func SetVerdict(ctx context.Context, db *sql.DB, id int64, verdict string) error
 
 // TriggerInvestigate is the trigger of an investigation run of a returned issue.
 const TriggerInvestigate = "investigate"
+
+// TriggerResume is the trigger of a run that resumes the session of an issue after a decision point.
+const TriggerResume = "resume"
 
 // SetMeasure records the measure an investigation run took of its workspace at the start: whether
 // it was dirty, whether it held unpushed commits, and the sha of origin/<branch>. It returns
