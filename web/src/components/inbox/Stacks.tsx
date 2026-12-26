@@ -4,16 +4,18 @@ import { loadHiddenRepos, saveHiddenRepos } from '@/lib/inboxPrefs'
 import { inboxView } from '@/lib/inboxView'
 import { useInbox } from '@/lib/queries'
 import { MultiFilter } from '../filter'
+import { SourceNotices } from '../SourceNotices'
 import { Stack } from './Stack'
 
 // The two stacks of the Inbox side by side, under each other on a narrow screen, with a repo filter
-// above them once the items come from more than one repo.
+// above them once there is more than one repo to choose from, and a line per requested repo that is
+// not ready yet or failed.
 export function Stacks(): JSX.Element {
   const [hidden, setHidden] = useState(() => new Set(loadHiddenRepos()))
   const { data, error, isPending } = useInbox([...hidden].sort())
   const loading = isPending && !error
 
-  const { repos, selected, action, session } = useMemo(() => inboxView(data, hidden), [data, hidden])
+  const { repos, selected, filter, action, session } = useMemo(() => inboxView(data, hidden), [data, hidden])
 
   const store = (next: Set<string>) => {
     setHidden(next)
@@ -25,7 +27,8 @@ export function Stacks(): JSX.Element {
     else next.add(repo)
     store(next)
   }
-  // Select all and Select none change only the repos in view: a repo without items keeps its choice.
+  // Select all and Select none change only the repos the server reports: a stored repo it no longer
+  // knows keeps its choice.
   const all = (on: boolean) => {
     const next = new Set(hidden)
     for (const r of repos) {
@@ -37,7 +40,7 @@ export function Stacks(): JSX.Element {
 
   return (
     <div className="space-y-3">
-      {repos.length > 1 && (
+      {filter && (
         <MultiFilter
           label="Repos"
           options={repos.map((r) => ({ key: r, label: r }))}
@@ -47,6 +50,8 @@ export function Stacks(): JSX.Element {
           onSelectNone={() => all(false)}
         />
       )}
+      {/* An error hides the earlier answer in the stacks, so its lines go too. */}
+      {data !== undefined && !error && <SourceNotices sources={data.sources} requested={selected} />}
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
         <Stack
           id="needs-action"

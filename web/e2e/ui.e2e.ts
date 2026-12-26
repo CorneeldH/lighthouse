@@ -15,7 +15,6 @@ const FULL: FakeIssue[] = [
   { number: 13, title: 'Handed back', comments: [RETURNED], labels: ['needs-action'] },
 ]
 
-const NOT_CONFIGURED = 'Forge not configured — set GH_TOKEN, and --repo or [dispatch] repos in host.toml'
 const STACKS = ['Needs action', 'Needs session']
 
 test('full: the stacks and the usage windows', async ({ page, github, lighthouse }) => {
@@ -90,17 +89,22 @@ test('empty: no issues and an old Claude cache', async ({ page, github, lighthou
   await expect(page.getByRole('group', { name: 'Claude session' })).toContainText('stale')
 })
 
-test('502: the forge answers 500', async ({ page, github, lighthouse }) => {
+// A failing repo is no 502 any more: one line names it above the stacks, which never say that
+// nothing needs you.
+test('the forge answers 500: a line above the stacks names the repo and the failure', async ({ page, github, lighthouse }) => {
   github.set({ status: 500 })
   await page.goto(await lighthouse.start({ token: true, cache: 'none' }))
 
+  await expect(page.getByRole('region', { name: 'Inbox' }).getByRole('alert')).toContainText(/^test\/repo: forge GET .*status 500/, { timeout: 10_000 })
   for (const name of STACKS) {
-    await expect(page.getByRole('region', { name }).getByRole('alert')).toContainText('Forge unreachable')
+    await expect(page.getByRole('region', { name }).getByRole('alert')).toHaveCount(0)
+    await expect(page.getByRole('region', { name })).not.toContainText('Nothing needs')
   }
   await expect(page.getByRole('group', { name: 'Claude session' })).toContainText('not measurable')
 })
 
-test('503: serve has no token, even when the test process has one', async ({ page, github, lighthouse }) => {
+// A repo serve cannot open is a failed source with the reason, not a 503 of the whole Inbox.
+test('no token: serve names the repo it cannot read, even when the test process has one', async ({ page, github, lighthouse }) => {
   github.set({ issues: FULL })
   const saved = { GITHUB_TOKEN: process.env.GITHUB_TOKEN, GH_TOKEN: process.env.GH_TOKEN }
   process.env.GITHUB_TOKEN = 'x'
@@ -114,8 +118,9 @@ test('503: serve has no token, even when the test process has one', async ({ pag
     }
   }
 
+  await expect(page.getByRole('region', { name: 'Inbox' }).getByRole('alert')).toContainText(/^test\/repo: no GitHub token: set GH_TOKEN or GITHUB_TOKEN/)
   for (const name of STACKS) {
-    await expect(page.getByRole('region', { name }).getByRole('alert')).toHaveText(NOT_CONFIGURED)
+    await expect(page.getByRole('region', { name })).not.toContainText('Nothing needs')
   }
 })
 
@@ -138,8 +143,9 @@ test('refresh: a new question appears without a reload', async ({ page, github, 
   expect(await page.evaluate(() => (globalThis as unknown as Record<string, unknown>).e2eSamePage)).toBe(true)
 })
 
-// A stack never shows old data beside an error: a stale list would read as all there is.
-test('a failed refresh shows the error instead of the old stack', async ({ page, github, lighthouse }) => {
+// The last good stack stays after a failed refresh, under a line with the failure and the time of
+// that data, so it never reads as current.
+test('a failed refresh keeps the last good stack under a line with the time of its data', async ({ page, github, lighthouse }) => {
   github.set({ issues: FULL })
   await page.goto(await lighthouse.start({ token: true, cache: 'fresh' }))
   const action = page.getByRole('region', { name: 'Needs action' })
@@ -149,9 +155,9 @@ test('a failed refresh shows the error instead of the old stack', async ({ page,
   // As above: click until the failed background rebuild reaches the page.
   await expect(async () => {
     await page.getByRole('button', { name: 'Refresh' }).click()
-    await expect(action.getByRole('alert')).toContainText('Forge unreachable', { timeout: 500 })
+    await expect(page.getByRole('region', { name: 'Inbox' }).getByRole('alert')).toContainText(/^test\/repo: refresh failed, showing data from \d\d:\d\d\./, { timeout: 500 })
   }).toPass()
-  await expect(action.getByText('Kies A of B?')).toHaveCount(0)
+  await expect(action.getByText('Kies A of B?')).toBeVisible()
 })
 
 // The colours of each theme are measured by design.e2e.ts and the token tests; here only the choice.
@@ -334,6 +340,9 @@ test('every tab shows its content: an error message fails the gate', async ({ pa
   await page.goto(url)
   // Every region is there, so only the error text can fail the check.
   await expectPresent(page, 'inbox', 10_000)
-  await expect(page.getByRole('region', { name: 'Needs action' }).getByRole('alert')).toBeVisible()
+  // A failing repo is one line above the stacks; the stacks stay and never say that nothing needs you.
+  await expect(page.getByRole('region', { name: 'Inbox' }).getByRole('alert').filter({ hasText: /^test\/repo: / })).toBeVisible({ timeout: 10_000 })
+  await expect(page.getByRole('region', { name: 'Needs action' }).getByRole('alert')).toHaveCount(0)
+  await expect(page.getByRole('region', { name: 'Needs action' })).not.toContainText('Nothing needs')
   await expect(expectRegions(page, 'inbox', 1_000)).rejects.toThrow(ERROR_TEXT_FAILURE)
 })

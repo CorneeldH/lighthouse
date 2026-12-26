@@ -2,6 +2,7 @@ import { ListOrdered } from 'lucide-react'
 import { type JSX, useEffect, useMemo, useState } from 'react'
 import { EmptyState } from '@/components/EmptyState'
 import { Panel } from '@/components/Panel'
+import { SourceNotices } from '@/components/SourceNotices'
 import { useMilestoneRanks, usePriorities } from '@/lib/queries'
 import {
   buildGraph,
@@ -25,10 +26,20 @@ import { MilestonesView } from './MilestonesView'
 import { Toolbar } from './Toolbar'
 import { StatusView } from './StatusView'
 
+// The chosen repos among `slugs`: null = every repo; a stored slug that no longer exists is ignored.
+function chosenRepos(stored: string[] | null, slugs: string[]): Set<string> {
+  return new Set(stored === null ? slugs : slugs.filter((s) => stored.includes(s)))
+}
+
+// Whether a stored choice names only slugs the server no longer knows: it then counts as all on.
+function onlyStale(stored: string[] | null, slugs: string[]): boolean {
+  return slugs.length > 0 && stored !== null && stored.length > 0 && !stored.some((s) => slugs.includes(s))
+}
+
 export function PrioritiesTab(): JSX.Element {
   const [prefs, setPrefs] = useState(loadPrefs)
-  // Task 9 passes the repo choice; until then every repo is read.
-  const { data, error, isPending } = usePriorities(null)
+  // The server reads only the chosen repos; null = every repo, [] = none.
+  const { data, error, isPending } = usePriorities(prefs.repos)
   // A passing look, like the lit chain of the graph: it outlives a change of view, not of page.
   const [highlight, setHighlight] = useState<Highlight | null>(null)
   // On window, after every listener on document: an open menu or a lit chain takes Escape first and
@@ -42,18 +53,17 @@ export function PrioritiesTab(): JSX.Element {
     return () => window.removeEventListener('keydown', clear)
   }, [prefs.view])
   const ranks = useMilestoneRanks()
+  // The repos in the answer: the chosen ones that have an overview.
   const repos = useMemo(() => data?.repos ?? [], [data])
-  const slugs = useMemo(() => repos.map((r) => r.slug), [repos])
-  // null = every repo on; a stored slug that no longer exists is ignored.
-  const selected = useMemo(
-    () => {
-      const valid = prefs.repos === null ? [] : slugs.filter((s) => prefs.repos?.includes(s))
-      return new Set(valid.length === 0 && prefs.repos?.length !== 0 ? slugs : valid)
-    },
-    [prefs.repos, slugs],
-  )
-  // Every open milestone of every repo (also hidden ones) plus the backlog key: a hidden repo
-  // keeps its choices. A stored key that no longer exists is ignored.
+  // Every configured repo, from the sources: a repo switched off or without items stays a chip.
+  const sources = useMemo(() => data?.sources ?? [], [data])
+  const slugs = useMemo(() => sources.map((s) => s.slug), [sources])
+  // Adjusting the state here, during render, reads every repo at once instead of showing none first.
+  if (onlyStale(prefs.repos, slugs)) setPrefs({ ...prefs, repos: null })
+  const selected = useMemo(() => chosenRepos(prefs.repos, slugs), [prefs.repos, slugs])
+  // Every open milestone of every repo in the answer plus the backlog key. A stored key of a repo
+  // outside the answer is kept, so that repo keeps its choices; one of a milestone that no longer
+  // exists is ignored.
   const msKeys = useMemo(
     () => [
       ...repos.flatMap((r) => (r.milestones ?? []).map((m) => milestoneKey(r.slug, m.number))),
@@ -105,8 +115,11 @@ export function PrioritiesTab(): JSX.Element {
   const allRepos = (on: boolean) => update({ ...prefs, repos: on ? null : [] })
 
   const storeMilestones = (set: ReadonlySet<string>) => {
-    // Only the switched-off ones are stored, so milestones that appear later start on.
-    update({ ...prefs, hiddenMilestones: msKeys.filter((k) => !set.has(k)) })
+    // Only the switched-off ones are stored, so milestones that appear later start on. A click
+    // changes only keys of repos in the answer; the keys of other repos stay as they were.
+    const inAnswer = (k: string) => k === MILESTONE_FILTER_BACKLOG || repos.some((r) => k.startsWith(`${r.slug}#`))
+    const kept = prefs.hiddenMilestones.filter((k) => !inAnswer(k))
+    update({ ...prefs, hiddenMilestones: [...kept, ...msKeys.filter((k) => !set.has(k))] })
   }
   const toggleMilestone = (key: string) => {
     const set = new Set(milestoneSelected)
@@ -157,7 +170,7 @@ export function PrioritiesTab(): JSX.Element {
     onBacklogOpen: (backlogOpen: boolean) => update({ ...prefs, backlogOpen }), depsOrder: prefs.depsOrder, onMove, pendingRepos, milestoneFilter: milestoneSelected, waitFilter: waitsSelected,
     // Status shows no legend, so nothing is dimmed there; the choice waits for the other views.
     highlight: prefs.view === 'status' ? null : highlight }
-  const empty = data !== undefined && repos.length === 0
+  const empty = data !== undefined && slugs.length === 0
   const View = prefs.view === 'deps' ? DepsView : prefs.view === 'milestones' ? MilestonesView : StatusView
   return (
     <div className="w-full">
@@ -189,6 +202,7 @@ export function PrioritiesTab(): JSX.Element {
               onToggleWaits={toggleWaits}
               onAllWaits={(on) => storeWaits(new Set(on ? WAIT_ORDER : []))}
             />
+            <SourceNotices sources={sources} requested={selected} />
             {ranks.error !== null && (
               <p role="alert" className="text-sm font-medium text-destructive">
                 {ranks.error}
