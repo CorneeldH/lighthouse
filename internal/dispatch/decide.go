@@ -86,6 +86,9 @@ type RepoInput struct {
 	// DecisionsErr is why [decisions] could not be read this tick: no decision point of the repo
 	// acts then (the pusher is not started, the run stays open).
 	DecisionsErr string `json:"decisions_err,omitempty"`
+	// AdoptKinds are the scheduled jobs whose candidates the adopt point may decide (decision
+	// Settings.AdoptKinds), read by the tick with Deciders; none plans no adopt_decide.
+	AdoptKinds []string `json:"adopt_kinds,omitempty"`
 }
 
 // Kind is what an action does.
@@ -207,6 +210,8 @@ type Action struct {
 	// InvestigatedID is of a resume_decide: the comment id of the own 🤖 Investigated (label
 	// needs_session) the judge decides on; Prompt is then the prompt of the session it may start.
 	InvestigatedID int64 `json:"investigated_id,omitempty"`
+	// AdoptKinds is of an adopt_decide: the scheduled jobs whose candidates the judge decides on.
+	AdoptKinds []string `json:"adopt_kinds,omitempty"`
 	// Decision is a human decision apply posts as a 🤖 Decision before the kind's own work (and
 	// records on the claimed row); a failed post executes nothing. A push on the answer `push`.
 	Decision *decision.Decision `json:"decision,omitempty"`
@@ -294,6 +299,7 @@ func Decide(in Input) []Action {
 		}
 		ps = append(ps, decideScheduled(in, repo)...)
 		ps = append(ps, decideStatusCleanup(repo)...)
+		ps = append(ps, decideAdopt(in, repo)...)
 	}
 	slices.SortStableFunc(ps, comparePlanned)
 	wanted := fixPRStarts(ps)
@@ -452,7 +458,8 @@ func comparePlanned(a, b planned) int {
 			return c
 		}
 	}
-	return cmp.Or(strings.Compare(a.Repo, b.Repo), cmp.Compare(a.Issue, b.Issue), strings.Compare(a.Schedule, b.Schedule))
+	// The adopt judge comes last of its repo, after every scheduled finish.
+	return cmp.Or(strings.Compare(a.Repo, b.Repo), cmpBool(a.Kind == KindAdoptDecide, b.Kind == KindAdoptDecide), cmp.Compare(a.Issue, b.Issue), strings.Compare(a.Schedule, b.Schedule))
 }
 
 // cmpBool orders false before true.
