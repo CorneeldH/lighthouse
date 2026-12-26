@@ -394,3 +394,68 @@ func TestBrakeMemPressureLetsCloseThrough(t *testing.T) {
 		t.Errorf("close must pass a closed pressure brake, got %+v", got)
 	}
 }
+
+// cpuBrake is an open brake with 64 GiB free and a PSI some avg60 CPU pressure of pct against a limit.
+func cpuBrake(pct *float64, limit float64) *Brake {
+	b := openBrake()
+	gib := 64.0
+	b.MemAvailableGiB = &gib
+	b.CPUPressurePct = pct
+	b.MaxCPUPressurePct = limit
+	return b
+}
+
+// A start defers on CPU PSI some avg60 at or above the limit; the 11:44 figures of #1184 stay open.
+func TestBrakeCPUPressure(t *testing.T) {
+	start := planned{Action: Action{Kind: KindStart, Repo: "o/a", Issue: 1}}
+	resume := planned{Action: Action{Kind: KindResume, Repo: "o/a", Issue: 1, Trigger: triggerUsage}, holdsSlot: true}
+	nodeStart := planned{Action: Action{Kind: KindStart, Repo: "o/a", Issue: 1}, node: "node-a"}
+	const cpuReason = "cpu: pressure some avg60 30.0 % >= 25.0 %"
+	cases := []struct {
+		name   string
+		brake  *Brake
+		in     planned
+		want   Kind
+		reason string
+	}{
+		{"1144 figures stay open", cpuBrake(ptrFloat(3.4), 25), start, KindStart, ""},
+		{"above limit", cpuBrake(ptrFloat(30), 25), start, KindDefer, cpuReason},
+		{"equals limit", cpuBrake(ptrFloat(25), 25), start, KindDefer, "cpu: pressure some avg60 25.0 % >= 25.0 %"},
+		{"not measured", cpuBrake(nil, 25), start, KindStart, ""},
+		{"limit zero is off", cpuBrake(ptrFloat(100), 0), start, KindStart, ""},
+		{"manual run skips it", func() *Brake {
+			b := cpuBrake(ptrFloat(50), 25)
+			b.Manual = true
+			return b
+		}(), start, KindStart, ""},
+		{"node run skips it", func() *Brake {
+			b := cpuBrake(ptrFloat(50), 25)
+			b.Nodes = map[string]NodeSlots{"node-a": {Name: "a", Slots: 2}}
+			return b
+		}(), nodeStart, KindStart, ""},
+		{"resume holding a slot is held too", cpuBrake(ptrFloat(30), 25), resume, KindDefer, cpuReason},
+		{"memory brake goes first", func() *Brake {
+			b := cpuBrake(ptrFloat(30), 25)
+			b.MemPressurePct = ptrFloat(10)
+			b.MaxMemPressurePct = 5
+			return b
+		}(), start, KindDefer, "memory: pressure full avg60 10.0 % >= 5.0 %"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			got := c.brake.apply([]planned{c.in})
+			if len(got) != 1 || got[0].Kind != c.want || got[0].Reason != c.reason {
+				t.Errorf("got %+v, want kind %s reason %q", got, c.want, c.reason)
+			}
+		})
+	}
+}
+
+// A close is not a start: it passes while the CPU brake is closed.
+func TestBrakeCPUPressureLetsCloseThrough(t *testing.T) {
+	closing := planned{Action: Action{Kind: KindClose, Repo: "o/a", Issue: 1, RunID: 9}, frees: true}
+	got := cpuBrake(ptrFloat(50), 25).apply([]planned{closing})
+	if len(got) != 1 || got[0].Kind != KindClose {
+		t.Errorf("close must pass a closed CPU brake, got %+v", got)
+	}
+}
