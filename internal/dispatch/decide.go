@@ -267,6 +267,10 @@ type Action struct {
 	// path (permissionStop): the resume prompt apply keeps on the closed row (runs.ReleasePermission),
 	// from which the next tick resumes the session (permissionResume).
 	PermissionPrompt string `json:"permission_prompt,omitempty"`
+	// PermissionTool and PermissionPath are of a permission_decide: the tool and the path (as the
+	// tool named it) of the prompt the judge decides on.
+	PermissionTool string `json:"permission_tool,omitempty"`
+	PermissionPath string `json:"permission_path,omitempty"`
 	// CleanStatus marks a merge in label mode of a PR that closes the issue: apply removes the
 	// status label after the merge. A PR that does not close it (Refs #N) leaves the label, so the
 	// open issue stays in Controller for its close-issue run.
@@ -1566,7 +1570,8 @@ func formatBytes(n int64) string {
 // help. The first such prompt of a run asks no one: permissionStop stops the session and the next
 // tick resumes it with the path, or the candidates, gather found (#942). Only a run that is itself
 // that resume asks the human for the right path in the answer, and names the run's worktree when
-// the path lies beside it (#759).
+// the path lies beside it (#759). An existing path the agent of the permission point may judge
+// (permissionDecide) goes to that judge instead of the human (#1082).
 func (c runCtx) permission() (Action, bool) {
 	p := c.pendingPermission()
 	if c.maxWait() <= 0 || p == nil || c.in.Now.Sub(p.At) < c.maxWait() {
@@ -1575,8 +1580,11 @@ func (c runCtx) permission() (Action, bool) {
 	if p.Missing && !c.permissionResumed() {
 		return c.permissionStop(p), true
 	}
+	if a, ok := c.permissionDecide(p); ok {
+		return a, true
+	}
 	// The human sets an allow rule and answers: the session must not wait at its prompt meanwhile.
-	a := c.handsQuestion("reason_permission", "`"+p.Tool+"` `"+p.Path+"`", "")
+	a := c.handsQuestion(reasonPermission, permissionArg(p), "")
 	a.Stop = true
 	if p.Missing {
 		a.Hands = "hands_permission_missing"
@@ -1585,6 +1593,14 @@ func (c runCtx) permission() (Action, bool) {
 		}
 	}
 	return a, true
+}
+
+// reasonPermission is the reason of every close on a permission prompt.
+const reasonPermission = "reason_permission"
+
+// permissionArg is the argument of reasonPermission: the tool and the path of prompt p.
+func permissionArg(p *Permission) string {
+	return "`" + p.Tool + "` `" + p.Path + "`"
 }
 
 // permissionResumed reports whether the run is itself the resume of a permission stop: its key is
@@ -1603,7 +1619,7 @@ func (c runCtx) permissionResumed() bool {
 func (c runCtx) permissionStop(p *Permission) Action {
 	a := c.closed(runs.Returned)
 	a.Stop = true
-	a.Reason, a.ReasonArg = "reason_permission", "`"+p.Tool+"` `"+p.Path+"`"
+	a.Reason, a.ReasonArg = reasonPermission, permissionArg(p)
 	a.PermissionPrompt = permissionPrompt(p, c.base.Language)
 	return a
 }

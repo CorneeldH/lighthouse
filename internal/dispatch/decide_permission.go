@@ -1,0 +1,50 @@
+package dispatch
+
+import (
+	"cmp"
+	"slices"
+
+	"github.com/CorneeldH/lighthouse/internal/decision"
+	"github.com/CorneeldH/lighthouse/internal/runs"
+)
+
+// KindPermissionDecide asks the judge of the permission point whether the run may get the allow
+// rule for one tool on one path (PermissionTool, PermissionPath) after a permission prompt that
+// waited max_wait. It is the close of run RunID as returned with Stop, like permissionStop: the
+// open row holds the issue, so the resume can only come in the next tick. Apply judges, posts the
+// 🤖 Decision under TriggerKey, and writes the verdict on the closed row; human, an error or an
+// unknown verdict gives the human question of rule 16 without an allow.
+const KindPermissionDecide Kind = "permission_decide"
+
+// permissionDecide plans the judge of the permission point for prompt p of the run: only with the
+// agent deciding the point and [decisions] readable, when the floor lets the prompt pass on the
+// path the hook resolved (compared with the resolved worktree), and when the session got no
+// decision on this tool and path before (permissionSpent). Otherwise ok is false and rule 16 asks
+// the human as before.
+func (c runCtx) permissionDecide(p *Permission) (Action, bool) {
+	if c.deciders[decision.PointPermission] != decision.KindAgent || c.decisionsDown {
+		return Action{}, false
+	}
+	prompt := decision.PermissionPrompt{Tool: p.Tool, Path: p.ResolvedPath, Missing: p.Missing, Resolved: p.ResolvedPath != ""}
+	if ok, _ := decision.PermissionFloor(prompt, cmp.Or(p.ResolvedWorktree, p.Worktree)); !ok {
+		return Action{}, false
+	}
+	key := decision.Key(decision.PointPermission, decision.ObjectPermissionOf(c.row.SessionID, p.Tool, p.ResolvedPath))
+	if permissionSpent(c.history, key) {
+		return Action{}, false
+	}
+	a := c.closed(runs.Returned)
+	a.Kind, a.Stop, a.TriggerKey, a.Decider = KindPermissionDecide, true, key, string(decision.KindAgent)
+	a.Reason, a.ReasonArg = reasonPermission, permissionArg(p)
+	a.SessionID, a.Worktree = c.row.SessionID, p.Worktree
+	a.PermissionTool, a.PermissionPath = p.Tool, p.Path
+	return a, true
+}
+
+// permissionSpent reports whether a run row already carries the permission decision key: the
+// ceiling of one decision per tool and path per session. The key names the session, so the chain
+// of runs on one session (a resume is a new row on it) shares it. trigger_key cannot carry it: a
+// close does not rewrite that key, and the resume row takes permission:<id>.
+func permissionSpent(history []runs.Row, key string) bool {
+	return slices.ContainsFunc(history, func(row runs.Row) bool { return row.PermissionDecision == key })
+}
