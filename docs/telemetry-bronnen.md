@@ -101,9 +101,13 @@ resource-attribuut `lighthouse.repo` (de slug, bijvoorbeeld `owner/repo`); een s
 overgeslagen en geteld. Zonder dat attribuut hoort een sessie bij de repo als ze al een sessierij heeft of de
 sessie van een run (`runs.session_id`) van die repo is. Zo'n sessie (bijvoorbeeld een interactieve
 Codex-sessie) telt bij de eerste pas als andere repo; agentsview of de parser schrijft dan haar rij.
-Onder `--since-last` leest de OTel-pas daarom naast de sessies met nieuwe events ook elke sessie zonder
-repo-attribuut die een sessierij of run van de repo kent en waarvan OTel het gebruik nog niet bezit; zo
-neemt OTel haar bij een volgende pas over, zonder nieuwe events.
+De bestanden worden voor alle repo's tegelijk gelezen: de pas van repo A leest ook de events van repo B
+en slaat die sessie over. Onder `--since-last` leest de OTel-pas daarom naast de sessies met nieuwe
+events ook elke sessie van de repo waarvan OTel het gebruik nog niet bezit, op een sessierij of een run:
+haar laatste repo-attribuut is de repo, of ze heeft er geen en een sessierij of run van de repo kent
+haar. Zo neemt de pas van repo B haar sessie alsnog, en neemt OTel een sessie zonder repo-attribuut over
+van agentsview of de parser, zonder nieuwe events. Een sessie waarvan elke run pas na haar laatste event
+begon, valt erbuiten: die zou elke pas opnieuw overgeslagen worden.
 
 **Statusregel.** De pas eindigt met één regel `otel: <toestand>` (`ok`, `untranslated`, `unknown`) en
 bewaart die in `source_status` met bron `otel`. Elke fout is een statusregel, nooit een mislukte collect.

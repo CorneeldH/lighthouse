@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"os"
@@ -225,9 +226,9 @@ func processOtelSession(ctx context.Context, st *store.Store, repo repoconfig.Re
 }
 
 // otelSessionsToProcess lists every session with events without --since-last. With it, the
-// sessions with new events, plus the unclaimed ones: a session whose events name no repo was
-// skipped as another repo's until a transcript or agentsview row, or a run, tied it to this repo,
-// and it has no new events to bring it back.
+// sessions with new events, plus the unclaimed ones of the repo (otelUnclaimed): the files are
+// read for every repo at once, so a session can have been read, and skipped, in the pass of
+// another repo, and it has no new events to bring it back.
 func otelSessionsToProcess(ctx context.Context, st *store.Store, slug string, sinceLast bool, touched []otel.SessionRef) ([]otel.SessionRef, error) {
 	if !sinceLast {
 		return otel.AllSessions(ctx, st.DB)
@@ -245,17 +246,30 @@ func otelSessionsToProcess(ctx context.Context, st *store.Store, slug string, si
 	return refs, nil
 }
 
-// otelUnclaimed lists the sessions whose events name no repo, that a session row or a run of the
-// repo knows and whose usage OTel does not own yet: the ones otelBelongs accepts now and a pass
-// without new events would not reach.
+// otelUnclaimedQuery selects the sessions of otel_events that belong to the repo as otelBelongs
+// decides (their last repo hint is the repo, or they have none and a session row or run of the
+// repo knows them) and whose usage OTel does not own yet, on a session row or on a run. A session
+// whose runs all started after its last event is left out: Process would only skip it again.
+const otelUnclaimedQuery = `WITH s AS (
+	SELECT e.harness, e.session_key AS skey, max(e.at) AS last,
+		ifnull((SELECT x.repo_hint FROM otel_events x WHERE x.harness = e.harness AND x.session_key = e.session_key
+			AND x.repo_hint <> '' ORDER BY x.at DESC LIMIT 1), '') AS hint
+	FROM otel_events e GROUP BY e.harness, e.session_key)
+SELECT s.harness, s.skey FROM s
+WHERE NOT EXISTS (SELECT 1 FROM usage u WHERE u.source = :otel AND (
+		u.session_id IN (SELECT id FROM sessions WHERE harness = s.harness AND session_key = s.skey)
+		OR u.run_id IN (SELECT id FROM runs WHERE session_id = s.skey)))
+	AND NOT (EXISTS (SELECT 1 FROM runs WHERE session_id = s.skey)
+		AND NOT EXISTS (SELECT 1 FROM runs WHERE session_id = s.skey AND julianday(started_at) <= julianday(s.last)))
+	AND (s.hint = :repo OR (s.hint = '' AND (
+		EXISTS (SELECT 1 FROM sessions WHERE repo = :repo AND harness = s.harness AND session_key = s.skey)
+		OR EXISTS (SELECT 1 FROM runs WHERE repo = :repo AND session_id = s.skey))))
+ORDER BY s.harness, s.skey`
+
+// otelUnclaimed lists the sessions of the repo that OTel does not own yet (otelUnclaimedQuery). A
+// session OTel owns is not in it, so a pass without new events reads none of those again.
 func otelUnclaimed(ctx context.Context, st *store.Store, slug string) ([]otel.SessionRef, error) {
-	rows, err := st.DB.QueryContext(ctx, `SELECT DISTINCT e.harness, e.session_key FROM otel_events e
-		WHERE NOT EXISTS (SELECT 1 FROM otel_events x WHERE x.harness = e.harness AND x.session_key = e.session_key AND x.repo_hint <> '')
-		AND (EXISTS (SELECT 1 FROM sessions s WHERE s.repo = ? AND s.harness = e.harness AND s.session_key = e.session_key
-				AND NOT EXISTS (SELECT 1 FROM usage u WHERE u.session_id = s.id AND u.source = ?))
-			OR EXISTS (SELECT 1 FROM runs r WHERE r.repo = ? AND r.session_id = e.session_key
-				AND NOT EXISTS (SELECT 1 FROM usage u WHERE u.run_id = r.id AND u.source = ?)))
-		ORDER BY e.harness, e.session_key`, slug, otelSource, slug, otelSource)
+	rows, err := st.DB.QueryContext(ctx, otelUnclaimedQuery, sql.Named("otel", otelSource), sql.Named("repo", slug))
 	if err != nil {
 		return nil, err
 	}
