@@ -121,16 +121,19 @@ describe('MilestonesView', () => {
     ])
   })
 
-  it('draws a needs_session block as a dashed shape and a needs_action block as an empty shape with a solid line', () => {
+  it('draws a needs_session block as a white shape with a thin line and a needs_action block with its number in a pill', () => {
     view([
       repo(A, [iss(1, 1, [], { labels: ['needs_session'] }), iss(2, 1, [], { status: 'In progress', labels: ['needs_action'] })], [ms(1, 0, 2)]),
     ])
     const [hands, mind] = blocks(`${A}#m1`)
     expect(hands.getAttribute('data-state')).toBe('needs_action')
     expect(hands.className).not.toContain('stripe')
-    expect(hands.style.boxShadow).toBe('inset 0 0 0 2px var(--foreground)')
+    expect(hands.style.boxShadow).toBe('')
+    expect(hands.querySelector('[data-testid="human-dot"]')).toBeNull()
+    expect(within(hands).getByText('2').className.split(' ')).toContain('human-pill')
     expect(mind.getAttribute('data-state')).toBe('needs_session')
-    expect(mind.className).toContain('outline-dashed')
+    expect(mind.className.split(' ')).toContain('bg-human-surface')
+    expect(mind.style.boxShadow).toBe('inset 0 0 0 1px var(--outline)')
     expect(blocks(`${A}#m1`).every((x) => !x.hasAttribute('data-needs-human'))).toBe(true)
   })
 
@@ -151,7 +154,41 @@ describe('MilestonesView', () => {
     expect(b.getAttribute('target')).toBe('_blank')
   })
 
-  it('shows the number in a block from MIN_LABEL_WIDTH on, and only the hover title below it', () => {
+  it('gives a row of four digit numbers room for the widest chip before it shows them', () => {
+    // minLabelWidth of four digits is 36: (74 - 2) / 2 = 36 px each, (73 - 2) / 2 = 35.5 px each.
+    const r = repo(A, [iss(1151, 1), iss(1152, 1)], [ms(1, 0, 2)])
+    barWidth = 74
+    view([r])
+    expect(blocks(`${A}#m1`).map((b) => b.textContent)).toEqual(['1151', '1152'])
+    cleanup()
+    barWidth = 73
+    view([r])
+    expect(blocks(`${A}#m1`).map((b) => b.textContent)).toEqual(['', ''])
+  })
+
+  it('makes the outside column as wide as three outside blockers with their number, the same on every row', () => {
+    // Shown outside blockers 1151 and 7: minLabelWidth 36, plus 7 for padding and border, three of
+    // them and two gaps: 3 * 43 + 4 = 133 px. Each outside block is at least 43 px wide.
+    const r = repo(
+      A,
+      [iss(1151, 2), iss(2, 1, [[A, 1151]]), iss(7, null), iss(3, 2, [[A, 7]])],
+      [ms(1, 0, 1), ms(2, 0, 2)],
+    )
+    view([r], [A], [], null, { backlogOpen: true })
+    const col = (key: string) => within(row(key)).getByTestId('outside-col')
+    expect(col(`${A}#m1`).style.width).toBe('133px')
+    expect(col(`${A}#m2`).style.width).toBe('133px')
+    expect((within(col(`${A}#m1`)).getByTestId('outside') as HTMLElement).style.minWidth).toBe('43px')
+    expect(screen.getByTestId('backlog-spacer').style.width).toBe('133px')
+  })
+
+  it('keeps the outside column at three blocks of the floor width with small numbers', () => {
+    // minLabelWidth 28, plus 7: 3 * 35 + 4 = 109 px.
+    view([repo(A, [iss(1, 2), iss(2, 1, [[A, 1]])], [ms(1, 0, 1), ms(2, 0, 1)])])
+    expect(within(row(`${A}#m1`)).getByTestId('outside-col').style.width).toBe('109px')
+  })
+
+  it('shows the number in a block from minLabelWidth on, and only the hover title below it', () => {
     // Two blocks with a 2 px gap: (58 - 2) / 2 = 28 px each, (57 - 2) / 2 = 27.5 px each.
     const r = repo(A, [iss(1, 1), iss(2, 1)], [ms(1, 0, 2)])
     barWidth = 58
@@ -250,7 +287,7 @@ describe('MilestonesView', () => {
 
   it('gives the open blocks room for their number and narrows the done blocks when equal blocks are too narrow', () => {
     // Five equal blocks in 100 px: (100 - 4 * 2) / 5 = 18.4 px, too narrow. Two open blocks of
-    // MIN_LABEL_WIDTH plus three done blocks of 3 px and the gaps: 56 + 9 + 8 = 73 px, which fits.
+    // minLabelWidth (28) plus three done blocks of 3 px and the gaps: 56 + 9 + 8 = 73 px, which fits.
     const closed = [7, 8, 9].map((n) => ({ number: n, title: `c${n}`, url: `u${n}` }))
     const r = repo(A, [iss(1, 1), iss(2, 1)], [{ ...ms(1, 3, 2), closed }])
     barWidth = 100
@@ -262,6 +299,7 @@ describe('MilestonesView', () => {
       ['ready', '1'],
       ['ready', '2'],
     ])
+    expect(blocks(`${A}#m1`)[3].style.width).toBe('28px')
     expect(within(row(`${A}#m1`)).queryByTestId('todo-list')).toBeNull()
   })
 

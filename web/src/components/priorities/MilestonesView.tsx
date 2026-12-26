@@ -20,35 +20,48 @@ import {
 import { canMove } from '@/lib/priorities/moves'
 import { NO_MILESTONE_COLOR } from '@/lib/priorities/palette'
 import { matchesHighlight, type Highlight } from '@/lib/priorities/highlight'
+import { minLabelWidth } from '@/lib/priorities/labelWidth'
 import { cn } from '@/lib/utils'
 import { Block } from './Block'
 import { DIMMED_CLASS } from './dimmed'
 import type { ViewProps } from './types'
 
-// Below this width a block shows no number; the hover title stays.
-export const MIN_LABEL_WIDTH = 28
+// A block shows its number only from minLabelWidth of its row on; below it the hover title stays.
 const BAR_GAP = 2
-// Narrowest a done block gets when the open blocks claim MIN_LABEL_WIDTH (the `min-w-[3px]` below).
+// Narrowest a done block gets when the open blocks claim minLabelWidth (the `min-w-[3px]` below).
 const MIN_DONE_WIDTH = 3
-// The width class of an open block that claims MIN_LABEL_WIDTH: `w-7` is 28 px.
-const OPEN_LABEL_CLASS = 'w-7 shrink-0'
 
 // Which blocks of the bar carry their number: all, when equal blocks are wide enough; else only
-// the open ones, at MIN_LABEL_WIDTH each with the done blocks narrower; else none.
+// the open ones, at labelWidth each with the done blocks narrower; else none.
 type BarLabels = 'all' | 'open' | 'none'
 
-function barLabels(barWidth: number, total: number, open: number): BarLabels {
+function barLabels(barWidth: number, total: number, open: number, labelWidth: number): BarLabels {
   if (total === 0) return 'none'
   const room = barWidth - BAR_GAP * (total - 1)
-  if (room / total >= MIN_LABEL_WIDTH) return 'all'
-  if (open > 0 && room - open * MIN_LABEL_WIDTH >= (total - open) * MIN_DONE_WIDTH) return 'open'
+  if (room / total >= labelWidth) return 'all'
+  if (open > 0 && room - open * labelWidth >= (total - open) * MIN_DONE_WIDTH) return 'open'
   return 'none'
 }
 
-// One fixed width for every outside-blocker column, so all bars start at the same x. The column
-// holds at most MAX_OUTSIDE blocks; the rest collapse into one "+N" block.
-const OUTSIDE_COL = 'w-24 shrink-0 flex justify-end items-center gap-0.5'
+// One width for every outside-blocker column, so all bars start at the same x. The column holds at
+// most MAX_OUTSIDE blocks; the rest collapse into one "+N" block.
+const OUTSIDE_COL = 'shrink-0 flex justify-end items-center gap-0.5'
 const MAX_OUTSIDE = 3
+// An outside block has `px-0.5` and a 1.5 px border on each side round its number.
+const OUTSIDE_FRAME = 4 + 3
+const OUTSIDE_GAP = 2
+
+// The outside blockers a row shows as a block of their own; the rest fold into "+N".
+const shownOutside = (row: MilestoneRow): GNode[] =>
+  row.outside.length > MAX_OUTSIDE ? row.outside.slice(0, MAX_OUTSIDE - 1) : row.outside
+
+const outsideNrs = (nodes: GNode[]) => nodes.map((n) => ({ nr: n.number }))
+
+// Room for MAX_OUTSIDE blocks that each show the longest shown number of the view.
+function outsideColWidth(rows: MilestoneRow[]): number {
+  const block = minLabelWidth(outsideNrs(rows.flatMap(shownOutside))) + OUTSIDE_FRAME
+  return MAX_OUTSIDE * block + (MAX_OUTSIDE - 1) * OUTSIDE_GAP
+}
 
 const ROW = 'grid grid-cols-1 items-center gap-4 rounded-lg border p-4 sm:grid-cols-[240px_1fr_110px]'
 
@@ -130,24 +143,28 @@ function Row({
   moves,
   blockOrder,
   highlight,
+  outsideWidth,
 }: {
   row: MilestoneRow
   colors: Map<string, string>
   moves?: Moves
   blockOrder: BlockOrder
   highlight?: Highlight | null
+  outsideWidth: number
 }): JSX.Element {
   const color = colors.get(`${row.repo}#m${row.number}`) ?? NO_MILESTONE_COLOR
   const [barRef, barWidth] = useWidth<HTMLDivElement>()
   // Outside blockers have their own column (row.outside); the bar holds the milestone's own blocks.
   const own = inBlockOrder(row.blocks, blockOrder)
   const open = own.filter(isOpen)
-  const labels = barLabels(barWidth, own.length, open.length)
+  const labelWidth = minLabelWidth(own)
+  const labels = barLabels(barWidth, own.length, open.length, labelWidth)
   // The bar shows the number of every open issue unless even the open blocks are too narrow;
   // only then does the row name its open issues in a line of its own.
   const todo = labels === 'none' ? open : []
   const overflows = row.outside.length > MAX_OUTSIDE
-  const outside = overflows ? row.outside.slice(0, MAX_OUTSIDE - 1) : row.outside
+  const outside = shownOutside(row)
+  const outsideMin = minLabelWidth(outsideNrs(outside)) + OUTSIDE_FRAME
   const collapsed = overflows ? row.outside.slice(MAX_OUTSIDE - 1) : []
   const isDimmed = (issue: GNode | BlockData) => !matchesHighlight(highlight, issue)
   // The "+N" block stands for several issues: it stays lit as long as one of them matches.
@@ -184,7 +201,7 @@ function Row({
       </div>
       <div>
         <div className="flex items-center gap-2">
-          <div data-testid="outside-col" className={OUTSIDE_COL}>
+          <div data-testid="outside-col" className={OUTSIDE_COL} style={{ width: outsideWidth }}>
             {outside.map((n) => (
               <Block
                 key={n.key}
@@ -197,7 +214,8 @@ function Row({
                 href={issueHref(n.repo, n.number, n.url)}
                 label={n.number}
                 dimmed={isDimmed(n)}
-                className="h-[18px] min-w-[26px] px-0.5"
+                className="h-[18px] px-0.5"
+                style={{ minWidth: outsideMin }}
               />
             ))}
             {overflows && (
@@ -239,7 +257,8 @@ function Row({
                     href={issueHref(b.repo, b.nr, b.url)}
                     label={wide ? b.nr : undefined}
                     dimmed={isDimmed(b)}
-                    className={`h-full ${labels === 'open' && wide ? OPEN_LABEL_CLASS : 'min-w-[3px] flex-1'}`}
+                    className={`h-full ${labels === 'open' && wide ? 'shrink-0' : 'min-w-[3px] flex-1'}`}
+                    style={labels === 'open' && wide ? { width: labelWidth } : undefined}
                   />
                 )
               })
@@ -300,6 +319,7 @@ function BacklogRow({
   indent,
   fold,
   highlight,
+  outsideWidth,
 }: {
   blocks: BacklogBlock[]
   // More than one repo in view: the hover title names the repo.
@@ -308,6 +328,8 @@ function BacklogRow({
   indent: boolean
   fold?: Fold
   highlight?: Highlight | null
+  // The width of the outside-blocker column of the milestone rows.
+  outsideWidth: number
 }): JSX.Element {
   const open = fold === undefined || fold.open
   const titleOf = (b: BacklogBlock) =>
@@ -328,7 +350,7 @@ function BacklogRow({
       {open ? (
         <div className="flex items-start gap-2">
           {/* As wide as the outside-blocker column, so the blocks start where the bars do; on a phone they take the full width. */}
-          <div className="hidden w-24 shrink-0 sm:block" />
+          <div data-testid="backlog-spacer" className="hidden shrink-0 sm:block" style={{ width: outsideWidth }} />
           <div data-testid="backlog-blocks" className="flex min-w-0 flex-1 flex-wrap gap-1">
             {blocks.map((b) => (
               <Block
@@ -410,8 +432,17 @@ export function MilestonesView({
   const split = priority && ranked
   const top = split ? rows.filter((r) => r.rank !== null) : rows
   const below = split ? rows.filter((r) => r.rank === null) : []
+  const outsideWidth = outsideColWidth(rows)
   const renderRow = (row: MilestoneRow) => (
-    <Row key={`${row.repo}#m${row.number}`} row={row} colors={colors} moves={movesOf(row)} blockOrder={blockOrder} highlight={highlight} />
+    <Row
+      key={`${row.repo}#m${row.number}`}
+      row={row}
+      colors={colors}
+      moves={movesOf(row)}
+      blockOrder={blockOrder}
+      highlight={highlight}
+      outsideWidth={outsideWidth}
+    />
   )
   const hasMilestones = rows.length > 0
   const fold = hasMilestones ? { open: backlogOpen, onToggle: () => onBacklogOpen?.(!backlogOpen) } : undefined
@@ -424,7 +455,7 @@ export function MilestonesView({
       {ranked && below.length + backlog.length > 0 && <Divider label={priority ? 'No priority yet' : undefined} />}
       {below.map(renderRow)}
       {backlog.length > 0 && (
-        <BacklogRow blocks={backlog} prefix={selected.size > 1} indent={priority && hasMilestones} fold={fold} highlight={highlight} />
+        <BacklogRow blocks={backlog} prefix={selected.size > 1} indent={priority && hasMilestones} fold={fold} highlight={highlight} outsideWidth={outsideWidth} />
       )}
     </div>
   )
