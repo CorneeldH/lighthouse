@@ -71,6 +71,18 @@ func TestHookNamesCheck(t *testing.T) {
 			`{"type":"command","command":"npx prettier --write"}]}]}}`}
 		assertVerdict(t, check(t, files, runOptions{}), verdict{code: 0, lines: []string{ok}})
 	})
+	// A local install (#1065) registers its hooks in settings.local.json; settings.json is the
+	// project's and is not judged.
+	t.Run("a local install is judged on settings.local.json", func(t *testing.T) {
+		local := hookSettings(t, map[string][]string{"foo-check.sh": {"Stop"}})
+		files := tree{
+			"lighthouse.toml":  localInstallTOML,
+			localSettingsFile:  local[sharedSettingsFile],
+			sharedSettingsFile: `{"hooks":{}}`,
+		}
+		assertVerdict(t, check(t, files, runOptions{}), verdict{code: 1, lines: []string{
+			"FAIL  hook-names: 'foo-check' is a check but is registered on Stop or SubagentStop"}})
+	})
 	t.Run("a broken settings.json", func(t *testing.T) {
 		r := check(t, tree{".claude/settings.json": "{not json"}, runOptions{})
 		assertVerdict(t, r, verdict{code: 1, lines: []string{

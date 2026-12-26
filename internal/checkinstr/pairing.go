@@ -7,6 +7,8 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+
+	"github.com/CorneeldH/lighthouse/internal/localinstall"
 )
 
 // errSettings is a settings.json that is not valid JSON, or not an object.
@@ -128,7 +130,8 @@ func hookCoverage(rp *repo, settings *settingsFile, hooks []string) (covered, br
 // and that hook must exist AND be registered in the `hooks` block of settings.json: a hook
 // script registered nowhere never runs.
 func checkPairing(rp *repo, r *report) {
-	settings := &settingsFile{path: rp.root + "/.claude/settings.json"}
+	// A local install (#1065) registers its hooks in settings.local.json.
+	settings := &settingsFile{path: rp.root + "/" + localinstall.SettingsPath(rp.root)}
 	settingsExists := isFile(settings.path)
 
 	hard, found := 0, false

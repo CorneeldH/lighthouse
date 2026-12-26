@@ -428,3 +428,57 @@ func TestRunQuietSkippedSmokeOmitsHooksFromSummary(t *testing.T) {
 		t.Fatalf("summary must not name hooks:\n%s", out)
 	}
 }
+
+// newLocalFixture is newFixture installed with --local: the hooks are registered in
+// settings.local.json and settings.json does not exist.
+func newLocalFixture(t *testing.T) string {
+	t.Helper()
+	root := newFixture(t, "v1.0.0")
+	var out, errOut bytes.Buffer
+	if code := initcmd.Uninstall(initcmd.Options{Dir: root, Yes: true, Out: &out, Err: &errOut}); code != 0 {
+		t.Fatalf("uninstall: exit %d\n%s\n%s", code, out.String(), errOut.String())
+	}
+	code := initcmd.Run(initcmd.Options{
+		Dir: root, Yes: true, Local: true, Version: "v1.0.0", Level: "strict",
+		Deps: deps.Checker{
+			LookPath: func(name string) (string, error) { return "/usr/bin/" + name, nil },
+			Run:      func(string, ...string) error { return nil },
+		},
+		HostTOML:    filepath.Join(t.TempDir(), "host.toml"),
+		TailscaleIP: func() (string, error) { return "", errors.New("no tailscale in tests") },
+		Out:         &out,
+		Err:         &errOut,
+	})
+	if code != 0 {
+		t.Fatalf("init --local: exit %d\n%s\n%s", code, out.String(), errOut.String())
+	}
+	return root
+}
+
+// Class: cli-output. At risk: check-hooks reading settings.json in a local install, so it says
+// COULD NOT CHECK or names every hook as not registered.
+func TestRunLocalInstallReadsSettingsLocal(t *testing.T) {
+	withoutSmoke(t)
+	root := newLocalFixture(t)
+	if _, err := os.Stat(filepath.Join(root, ".claude", "settings.json")); err == nil {
+		t.Fatal("fixture has a settings.json")
+	}
+	code, out, errOut := run(testEnv(t, root))
+	if code != 0 || !strings.Contains(out, "is registered in .claude/settings.local.json") {
+		t.Fatalf("exit %d, want 0 and the registration line for settings.local.json:\n%s\n%s", code, out, errOut)
+	}
+
+	settings := readFile(t, root, ".claude/settings.local.json")
+	cut := strings.Replace(settings, "run.sh main-commit-gate", "run.sh main-commit-gate-renamed", 1)
+	writeFile(t, root, ".claude/settings.local.json", cut)
+	writeFile(t, root, ".claude/settings.json", `{"disableAllHooks": true}`)
+	code, out, _ = run(testEnv(t, root))
+	for _, want := range []string{
+		"FAIL  hook not registered in .claude/settings.local.json",
+		"FAIL  disableAllHooks is true in " + filepath.Join(root, ".claude", "settings.json"),
+	} {
+		if code != 1 || !strings.Contains(out, want) {
+			t.Errorf("exit %d, want 1 and %q:\n%s", code, want, out)
+		}
+	}
+}
