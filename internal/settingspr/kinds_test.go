@@ -27,6 +27,8 @@ func TestClassifyKinds(t *testing.T) {
 		{LayerProject, "forge.default_branch", "str", verdict{"str", true, "", "", nil}},
 		{LayerProject, "test_gate.slots", "int", verdict{"int", true, "", "", nil}},
 		{LayerProject, "report.enabled", "bool", verdict{"bool", true, "", "", nil}},
+		{LayerProject, "ci.test_duration_warn_minutes", "int|inf", verdict{"int|inf", false, "Not editable here",
+			"lighthouse config set ci.test_duration_warn_minutes '<toml-literal>'", nil}},
 		{LayerProject, "worktree_audit.protected_refs", "list[str]", verdict{"list[str]", false, "Not editable here",
 			"lighthouse config set worktree_audit.protected_refs '<toml-literal>'", nil}},
 		{LayerProject, "test_gate.unchecked_exit_codes", "list[int]", verdict{"list[int]", false, "Not editable here",

@@ -976,6 +976,30 @@
                 "pack/go/workflows/go-complexity.yml",
                 "pack/node/workflows/node-complexity.yml"
               ]
+            },
+            {
+              "key": "ci.test_duration_warn_minutes",
+              "level": "advanced",
+              "required": "no",
+              "default": 4,
+              "about": "The minutes a CI test job may take before the duration check reports it; \"inf\" switches the check off.",
+              "example": 6,
+              "readers": [
+                "internal/scheduled/citestduration/citestduration.go"
+              ]
+            },
+            {
+              "key": "ci.test_job_names",
+              "level": "advanced",
+              "required": "no",
+              "default": [],
+              "about": "The names of the CI jobs whose duration the check watches; empty watches none.",
+              "example": [
+                "go"
+              ],
+              "readers": [
+                "internal/scheduled/citestduration/citestduration.go"
+              ]
             }
           ]
         },
