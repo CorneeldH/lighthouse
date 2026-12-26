@@ -213,8 +213,8 @@ func processOtelSession(ctx context.Context, st *store.Store, repo repoconfig.Re
 		Name: otelSource, Harness: ref.Harness, KeepLink: true, ChainPart: attrs.ChainPart,
 		MTime: now, Recorded: now,
 	}
-	if attrs.Issue == 0 {
-		src.Unlinked = unlinkedNoIssue
+	if err := applyWindows(opt, ref, attrs, &src); err != nil {
+		return true, err
 	}
 	out, err := collect.Process(ctx, st.DB, src, opt)
 	if err != nil {
@@ -223,6 +223,21 @@ func processOtelSession(ctx context.Context, st *store.Store, repo repoconfig.Re
 	sum.Found++
 	sum.record(transcripts.Session{Path: src.TranscriptPath}, out, nil, opt.DryRun)
 	return true, nil
+}
+
+// applyWindows reads the windows the session-chain hook wrote for the session and fills from
+// them what the events lack: the chain part of each message, and, without lighthouse.issue, the
+// issue the branch of the first window names. Without both the session stays unlinked.
+func applyWindows(opt collect.Options, ref otel.SessionRef, attrs otel.Attrs, src *collect.Source) error {
+	ws, err := collect.ReadWindows(opt.StateDir, ref.SessionKey)
+	if err != nil {
+		return err
+	}
+	collect.AssignChainParts(src.Reading, ws, attrs.ChainPart)
+	if attrs.Issue == 0 && !collect.LinkByFirstWindow(src.Reading, ws, opt.DefaultBranch) {
+		src.Unlinked = unlinkedNoIssue
+	}
+	return nil
 }
 
 // otelSessionsToProcess lists every session with events without --since-last. With it, the

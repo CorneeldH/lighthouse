@@ -11,6 +11,7 @@ import (
 
 	"github.com/CorneeldH/lighthouse/internal/runs"
 	"github.com/CorneeldH/lighthouse/internal/telemetry"
+	"github.com/CorneeldH/lighthouse/internal/telemetry/collect"
 	"github.com/CorneeldH/lighthouse/internal/telemetry/otel"
 	"github.com/CorneeldH/lighthouse/internal/telemetry/reading"
 )
@@ -294,5 +295,22 @@ func TestCollectOtelSkipsDirectoryLink(t *testing.T) {
 	r.collect()
 	if got := r.query(otelStatusQuery); len(got) != 1 || got[0] != "ok|2 events, 1 files" {
 		t.Errorf("otel status = %v, want [ok|2 events, 1 files]", got)
+	}
+}
+
+// An interactive OTel session without lighthouse.issue takes its issue from the branch of its
+// first window, and stays without chain part when it ran no chain skill.
+func TestCollectOtelLinksByWindowBranch(t *testing.T) {
+	r := newOtelRig(t)
+	r.collect() // creates the database
+	r.storeOtelEvent(otel.Event{SourceID: "w:1", Harness: "claude-code", SessionKey: "sess-w", Model: "claude-sonnet-5-5"})
+	if err := collect.AppendWindow(r.state, "sess-w", collect.Window{At: otelEventTime.Add(-time.Minute), Event: "session_start", Branch: "issue-9-x"}); err != nil {
+		t.Fatal(err)
+	}
+	r.collect()
+	got := r.query(`SELECT t.issue || '|' || s.link_basis || '|' || ifnull(s.chain_part, '') || '|' || ifnull(s.unlinked_reason, '-') FROM sessions s
+		JOIN trajectories t ON t.id = s.trajectory_id WHERE s.session_key = 'sess-w'`)
+	if len(got) != 1 || got[0] != "9|branch||-" {
+		t.Errorf("session = %v, want [9|branch||-]", got)
 	}
 }
