@@ -26,10 +26,30 @@ repo printen ze niets extra. Bij exit 1 volgen de regels onder de kop
 faalt er nooit op. Lighthouse draait de check
 zelf in de job `lint-check` van [`ci.yml`](../.github/workflows/ci.yml), op elke PR.
 
+## Node: eslint of Biome
+
+Een Node-root (Expo ook) is aangesloten met eslint of met Biome. De check kijkt per linter die in de
+root aanwezig is, aan een pin in `devDependencies` of een configbestand:
+
+- **Biome aangesloten**: `biome: wired`. Drie onderdelen: een exacte pin `@biomejs/biome` in
+  `devDependencies`, een `biome.json` of `biome.jsonc` in de root, en een CI-stap met `biome check`,
+  `biome lint` of `biome ci` na een installatie uit de lockfile.
+- **Rode redenen** bij Biome: `pin missing in devDependencies`, `devDependencies @biomejs/biome <v> is
+  not an exact version`, `config missing`, en de redenen van de CI-stap (geen CI-stap die Biome draait,
+  `CI version not pinned`, een vlag die de linter uitzet of versmalt).
+- **Geen linter in de root**: de check is rood met één regel, `no linter found; lighthouse proposes
+  Biome (@biomejs/biome, biome.json, a CI step)`. Biome is dan de suggestie: één binary voor linter en
+  formatter, zinnige `recommended`-regels en één `biome.json`, waar eslint eerst een keuze van plugins
+  vraagt. `init` schrijft de configuratie niet; het is een melding na `init`, en een bestaande
+  eslint-opzet blijft geldig.
+- **Beide linters in één root** (een eslint-pin of -config naast een Biome-pin of -config): beide
+  moeten aangesloten zijn. De check meldt de ontbrekende onderdelen van elk apart en noemt een
+  linter alleen `wired` als al zijn onderdelen er zijn.
+
 ## Uitvoer en exitcodes
 
 Bij succes één regel per linter op stdout: `<linter>: wired`. Bij een Node-root die niet de root
-van de repo is, noemt de regel de map: `eslint: wired (web)`; een ontbrekende CI-stap daar ook:
+van de repo is, noemt de regel de map: `eslint: wired (web)` of `biome: wired (web)`; een ontbrekende CI-stap daar ook:
 `no CI step runs eslint in web`. Een linter met een ontbrekend onderdeel in een map heet daar nooit
 `wired`. Anders één regel per ontbrekend onderdeel:
 
@@ -83,7 +103,7 @@ shell-drempel), eist de check niet in de config. Andere hooks met `BLOCKING_RULE
 |---|---|---|
 | Python | `.ruff-version` | `uvx ruff@<pin>`, `ruff@"$(cat .ruff-version)"`, `pip install ruff==<pin>`, of `astral-sh/ruff-action` met `version: <pin>` |
 | Go | `.golangci-version` | `golangci/golangci-lint-action` met `version: <pin>`, of een installatie van die versie |
-| Node, Expo | `eslint` in `devDependencies`, met een exacte versie (geen `^`, `~`, bereik of tag) | een installatie uit de lockfile vóór de lintstap, in dezelfde job |
+| Node, Expo | `eslint` of `@biomejs/biome` in `devDependencies`, met een exacte versie (geen `^`, `~`, bereik of tag) | een installatie uit de lockfile vóór de lintstap, in dezelfde job |
 | Shell | `SHELLCHECK_PIN` in de geïnstalleerde `.lighthouse/scripts/lib/shellcheck-bin.sh` | `.lighthouse/scripts/shellcheck-repo.sh` (gebruikt de pin zelf), of een installatie van die versie |
 
 Een CI-stap die de linter zonder versie installeert (`pip install ruff`, `apt install shellcheck`)
@@ -97,7 +117,7 @@ niet de versie die CI draait. De aanroep zelf mag de versie dragen (`uvx ruff@0.
 Bij Node betekent `CI version not pinned`: in dezelfde job gaat geen installatie uit de lockfile
 aan de lintstap vooraf. Die installatie is `npm ci`, `pnpm install --frozen-lockfile`,
 `yarn install --immutable` (of `--frozen-lockfile`) of `bun install --frozen-lockfile`. Een
-gewone `npm install` telt niet: die mag een andere eslint kiezen dan de lockfile.
+gewone `npm install` telt niet: die mag een andere versie van de linter kiezen dan de lockfile.
 
 ### Config: de selectie dekt de vloer
 
@@ -106,7 +126,8 @@ gewone `npm install` telt niet: die mag een andere eslint kiezen dan de lockfile
 | Python | `ruff.toml`, `.ruff.toml` of `[tool.ruff.lint]` in `pyproject.toml` | elke vloercode is aan in ruff's eigen zin: geselecteerd via `select` of `extend-select` (exact, via prefix, of `ALL`) en niet uitgezet via `ignore` of `extend-ignore`, met ruff's voorrang van de meest specifieke code. Een `extend = "<pad>"` volgt de check |
 | Go | `.golangci.yml` (of `.yaml`, `.toml`, `.json`) met `version: "2"` | elke vloerlinter zit in `linters.default` (`standard` of `all`) of `linters.enable`, en niet in `linters.disable`. Zonder `linters.default` is de vloer niet expliciet; een v1-config geeft `config not version 2` |
 | Shell | `.shellcheckrc` (of `shellcheckrc`) in de root van de repo, alleen als die er is: geen rc-bestand is goed | geen `disable=` van een vloercode, ook niet via `disable=all` of een codebereik |
-| Node, Expo | `eslint.config.{js,mjs,cjs,ts}` of `.eslintrc.*` | het bestand maakt een keuze: een `rules`-sleutel, een `extends` of een verwijzing naar een preset. Alleen `ignores` telt niet. De check parseert geen JavaScript; commentaar buiten strings telt niet mee |
+| Node, Expo (eslint) | `eslint.config.{js,mjs,cjs,ts}` of `.eslintrc.*` | het bestand maakt een keuze: een `rules`-sleutel, een `extends` of een verwijzing naar een preset. Alleen `ignores` telt niet. De check parseert geen JavaScript; commentaar buiten strings telt niet mee |
+| Node, Expo (Biome) | `biome.json` of `biome.jsonc` in de Node-root | het bestand bestaat. Een keuze eist de check niet: de `recommended`-regels van Biome gelden ook zonder |
 
 Alleen het configbestand telt. Een linterdefault die de vloer toevallig dekt, of een selectie die
 alleen op de opdrachtregel in CI staat, telt niet. Ontbreekt het bestand, dan meldt de check
@@ -131,6 +152,7 @@ Wat wel telt, is een vlag die de vloer uitzet of versmalt:
 | golangci-lint | `--disable`, `--enable-only`, `--default none`, `--config` naar een bestand dat de vloer mist |
 | shellcheck | `-e`/`--exclude` of `-i`/`--include` zonder een vloercode, `--severity` boven een vloercode, `SHELLCHECK_OPTS` in `env:` van workflow, job of stap met een van die vlaggen |
 | eslint | `--no-eslintrc`/`--no-config-lookup` zonder eigen `--config`, `--config` naar een bestand zonder keuze |
+| biome | `--linter-enabled=false`, `--only` of `--skip`, `--config-path` naar een andere config dan `biome.json(c)` in de Node-root |
 
 ## De CI-stap
 
@@ -165,6 +187,7 @@ Bij `forge.kind = "github"` (of zonder `forge.kind`) leest de check `.github/wor
 | golangci-lint | `golangci-lint run`, of de actie `golangci/golangci-lint-action` |
 | shellcheck | `shellcheck`, of `.lighthouse/scripts/shellcheck-repo.sh` |
 | eslint | `eslint` of `expo lint`, ook via `npm run <script>`, `npm test`, `pnpm [run] <script>`, `yarn [run] <script>` of `bun run <script>`: de check leest dat script in `package.json`, één niveau diep |
+| biome | `biome check`, `biome lint` of `biome ci`, op dezelfde manieren aangeroepen als eslint (ook via een `package.json`-script, `npx`, `pnpm exec`). `biome format` alleen telt niet: dat lint niet |
 
 Wrappers die alleen een ander commando met zijn exitstatus draaien, ziet de check door: `env`,
 `sudo`, `time`, `timeout`, `uvx`, `uv run`, `npx`, `pnpm exec`, `yarn exec`, `bunx`,
