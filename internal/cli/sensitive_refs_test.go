@@ -354,3 +354,19 @@ func TestCheck_PathsNotAListExit3(t *testing.T) {
 
 	wantSR(t, code, out, errOut, 3, "")
 }
+
+// Classification: an empty [sensitive_refs] paths would pass `git ls-files --` no path and so
+// scan everything; it must refuse instead.
+func TestCheck_PathsEmptyExit3(t *testing.T) {
+	e := newSREnv(t, map[string]string{srNotes: srName + "\n"})
+	srWrite(t, filepath.Join(e.repo, "lighthouse.toml"),
+		"[forge]\nkind = \"github\"\nrepo = \""+srRepoName+"\"\n\n[project]\nlanguage = \"en\"\n\n[sensitive_refs]\npaths = []\n")
+	e.list(t, "client: "+srName+"\n")
+
+	code, out, errOut := runSR(t, srFakeDeps("[]"), "check")
+
+	wantSR(t, code, out, errOut, 3, "")
+	if !strings.Contains(errOut, "COULD NOT CHECK") || !strings.Contains(errOut, "sensitive_refs.paths") {
+		t.Errorf("stderr %q", errOut)
+	}
+}

@@ -177,6 +177,10 @@ func srSettings(toplevel string) (repo string, paths []string, err error) {
 	if !ok {
 		return "", nil, fmt.Errorf("sensitive_refs.paths holds %T, not a list", v)
 	}
+	if len(list) == 0 {
+		// git ls-files with no path lists everything: an empty list would scan the whole repo.
+		return "", nil, errors.New("sensitive_refs.paths is empty: name at least one path, or remove the key for the default [\".\"]")
+	}
 	for _, p := range list {
 		s, ok := p.(string)
 		if !ok {

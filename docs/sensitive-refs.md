@@ -24,7 +24,8 @@ oordeel. Zet zo'n plek in de allowlist van de regel of laat er `gitleaks:allow` 
 bestand moet zichzelf niet vlaggen; de seed bevat daarom geen waarde die een regel treft.
 
 `[sensitive_refs] paths` in `lighthouse.toml` (standaard `["."]`) bepaalt welke getrackte paden
-meetellen.
+meetellen. Een lege lijst (`paths = []`) geeft `COULD NOT CHECK`: zonder pad zou `git ls-files` alles
+noemen.
 
 **Namen.** De lijst staat niet in de repo: `<hostDir>/sensitive-refs/<owner>__<repo>.txt`, met
 `<hostDir>` de map van `host.toml` en `<owner>/<repo>` uit `forge.repo` van `lighthouse.toml`.
@@ -77,7 +78,7 @@ via gitleaks `[extend]` binnenkomen, vallen er niet onder.
 `COULD NOT CHECK` komt o.a. bij een ontbrekende of lege lijst (met de plek waar de lijst hoort), een
 ontbrekende of ongeldige `.sensitive-refs.toml`, gitleaks die ontbreekt of een andere versie dan
 de pin heeft, een onleesbare `.gitleaksignore`, een `forge.repo` dat in `lighthouse.toml` ontbreekt, een onleesbare
-`lighthouse.toml` of `[sensitive_refs] paths`, een aanroep buiten een werkmap van git en een scan of
+`lighthouse.toml` of `[sensitive_refs] paths`, een lege `[sensitive_refs] paths`, een aanroep buiten een werkmap van git en een scan of
 `git ls-files` die faalt.
 
 ## In de pre-push-hook en in CI
