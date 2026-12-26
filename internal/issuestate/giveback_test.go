@@ -114,7 +114,7 @@ func TestGiveBackRefusesClosedIssue(t *testing.T) {
 func TestLabelRefusesClosedIssue(t *testing.T) {
 	f := &fakeForge{labels: []string{"needs_action"}, closed: true}
 	var out bytes.Buffer
-	code := Label(context.Background(), closedEnv(t, f), "7", "needs_session", &out)
+	code := Label(context.Background(), closedEnv(t, f), "7", "needs_session", LabelOptions{}, &out)
 	if code != 1 || !strings.Contains(out.String(), "closed") {
 		t.Errorf("Label = %d, %q; want 1 and a line that says closed", code, out.String())
 	}

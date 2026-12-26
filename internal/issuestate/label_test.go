@@ -131,12 +131,21 @@ type fakeForge struct {
 	comments   []protocol.Comment
 	commentErr error
 
+	roles map[string]string // login → repository role, for Role
+
 	edits     []forge.IssueEdit
 	itemCalls int
 	statuses  []string
+	calls     int // every forge call, whatever the method
+}
+
+func (f *fakeForge) Role(_ context.Context, user string) (string, error) {
+	f.calls++
+	return f.roles[user], nil
 }
 
 func (f *fakeForge) Issue(_ context.Context, nr int) (forge.Issue, error) {
+	f.calls++
 	if nr != 7 {
 		return forge.Issue{}, errors.New("unexpected issue")
 	}
@@ -148,6 +157,7 @@ func (f *fakeForge) Issue(_ context.Context, nr int) (forge.Issue, error) {
 }
 
 func (f *fakeForge) EditIssue(_ context.Context, nr int, e forge.IssueEdit) (forge.Issue, error) {
+	f.calls++
 	if nr != 7 || e.Title != nil || e.Body != nil || e.Milestone != nil {
 		return forge.Issue{}, errors.New("unexpected edit")
 	}
@@ -161,6 +171,7 @@ func (f *fakeForge) EditIssue(_ context.Context, nr int, e forge.IssueEdit) (for
 }
 
 func (f *fakeForge) Comments(_ context.Context, nr int) ([]protocol.Comment, error) {
+	f.calls++
 	if nr != 7 {
 		return nil, errors.New("unexpected issue")
 	}
@@ -168,6 +179,7 @@ func (f *fakeForge) Comments(_ context.Context, nr int) ([]protocol.Comment, err
 }
 
 func (f *fakeForge) CreateComment(_ context.Context, nr int, body string) (protocol.Comment, error) {
+	f.calls++
 	if nr != 7 {
 		return protocol.Comment{}, errors.New("unexpected issue")
 	}
@@ -180,6 +192,7 @@ func (f *fakeForge) CreateComment(_ context.Context, nr int, body string) (proto
 }
 
 func (f *fakeForge) IssueItem(_ context.Context, nr int) (forge.BoardItem, bool, error) {
+	f.calls++
 	f.itemCalls++
 	if nr != 7 {
 		return forge.BoardItem{}, false, errors.New("unexpected issue")
@@ -188,6 +201,7 @@ func (f *fakeForge) IssueItem(_ context.Context, nr int) (forge.BoardItem, bool,
 }
 
 func (f *fakeForge) SetStatus(_ context.Context, it forge.BoardItem, status string) error {
+	f.calls++
 	if it.ItemID != f.item.ItemID {
 		return errors.New("unexpected item")
 	}

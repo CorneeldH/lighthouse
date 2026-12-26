@@ -8,16 +8,18 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/CorneeldH/lighthouse/internal/config"
 	"github.com/CorneeldH/lighthouse/internal/forge"
 	"github.com/CorneeldH/lighthouse/internal/procrun"
 	"github.com/CorneeldH/lighthouse/internal/protocol"
 	"github.com/CorneeldH/lighthouse/internal/repoconfig"
+	"github.com/CorneeldH/lighthouse/internal/waitdate"
 )
 
 // usage is the line for a wrong number or key; exit 1, without a forge call.
-const usage = "state: usage: lighthouse state show <nr> | label <nr> <key> | return <nr> <key> | restore <nr>; key is one of "
+const usage = "state: usage: lighthouse state show <nr> | label <nr> <key> [--until|--check-on <date>] | return <nr> <key> | restore <nr>; key is one of "
 
 // boardSkipped is the board line of return in a repo without [forge.board].
 const boardSkipped = "board: skipped — no [forge.board] configured"
@@ -221,11 +223,37 @@ func labelFailure(out io.Writer, e LabelEdit, err error) int {
 	return fail(out, err, "")
 }
 
-// Label sets blocking label keyArg on issue nrArg with the rank rule.
-func Label(ctx context.Context, env Env, nrArg, keyArg string, out io.Writer) int {
+// LabelOptions are the wait-date options of Label. UntilSet and CheckOnSet say that the flag was
+// given at all (cobra's Changed), so an empty value is an error and not "not given". Now is the
+// clock; nil is time.Now.
+type LabelOptions struct {
+	Until, CheckOn       string
+	UntilSet, CheckOnSet bool
+	Now                  func() time.Time
+}
+
+// wait validates the options for key against today's date.
+func (o LabelOptions) wait(key string) (waitdate.Wait, bool, error) {
+	now := time.Now
+	if o.Now != nil {
+		now = o.Now
+	}
+	today := waitdate.Today(now(), time.Local)
+	return waitdate.Validate(o.Until, o.CheckOn, o.UntilSet, o.CheckOnSet, key, today)
+}
+
+// Label sets blocking label keyArg on issue nrArg with the rank rule. With --until or --check-on
+// on blocked_external it also posts the wait marker comment; an invalid option is exit 2 before
+// any forge call.
+func Label(ctx context.Context, env Env, nrArg, keyArg string, opt LabelOptions, out io.Writer) int {
 	nr, ok := parse(nrArg, keyArg, true, out)
 	if !ok {
 		return 1
+	}
+	w, set, err := opt.wait(keyArg)
+	if err != nil {
+		_, _ = fmt.Fprintf(out, "state: ERROR — %s\n", strings.TrimPrefix(err.Error(), "waitdate: "))
+		return 2
 	}
 	t, code := open(ctx, env, out)
 	if code != 0 {
@@ -239,7 +267,12 @@ func Label(ctx context.Context, env Env, nrArg, keyArg string, out io.Writer) in
 	if err != nil {
 		return labelFailure(out, e, err)
 	}
-	_, _ = fmt.Fprintln(out, labelLine(nr, afterEdit(before, e), e, t.labels))
+	line := labelLine(nr, afterEdit(before, e), e, t.labels)
+	suffix, err := t.postWait(ctx, nr, keyArg, w, set)
+	_, _ = fmt.Fprintln(out, line+suffix)
+	if err != nil {
+		return fail(out, err, "; run it again to write the date comment")
+	}
 	return 0
 }
 
