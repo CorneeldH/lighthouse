@@ -141,7 +141,8 @@ func missingPath(tool, path, base string) bool {
 // resolvedPath is the absolute path of a file tool with every symlink followed: the longest
 // existing prefix goes through EvalSymlinks, the rest (a file the tool will make) is appended. It
 // is "" for another tool, an empty path, a relative path without base, a path with a ".." element
-// (lexical cleaning would hide where a link leads) and a prefix that cannot be resolved.
+// (lexical cleaning would hide where a link leads), a prefix that cannot be resolved, and an
+// existing directory: a rule on it may cover the whole subtree, so the floor leaves it unresolved.
 func resolvedPath(tool, path, base string) string {
 	if !fileTools[tool] || path == "" {
 		return ""
@@ -159,13 +160,13 @@ func resolvedPath(tool, path, base string) string {
 }
 
 // resolveExisting follows the symlinks of the longest existing prefix of the clean absolute path
-// and appends the rest; "" when that prefix cannot be resolved.
+// and appends the rest; "" when that prefix cannot be resolved, or is the whole path and a directory.
 func resolveExisting(path string) string {
 	rest := ""
 	for prefix := path; ; prefix = filepath.Dir(prefix) {
 		if _, err := os.Lstat(prefix); err == nil {
 			real, err := filepath.EvalSymlinks(prefix)
-			if err != nil {
+			if err != nil || rest == "" && isDir(real) {
 				return ""
 			}
 			return filepath.Join(real, rest)

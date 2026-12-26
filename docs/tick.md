@@ -869,7 +869,7 @@ groen is.
   de volgorde is vloer, dan beslisser, dan mens. De *vloer* (`decision.PermissionFloor`, zuiver en lexicaal)
   stuurt zonder oordeel naar de mens: een tool anders dan `Edit`, `Write` of `Read`; een pad dat niet bestond
   (`Missing`: dat blijft het pad van `hands_permission_missing`, een allow-regel helpt daar niet); een pad dat
-  de hook niet kon oplossen (symlinks); een pad buiten de worktree van de run, een relatief pad of een pad met
+  de hook niet kon oplossen (symlinks), en een bestaande map, die de hook bewust niet oplost: een regel op een map dekt mogelijk de hele boom; een pad buiten de worktree van de run, een relatief pad of een pad met
   `..`; een map (slot `/`) of een teken dat een regel als patroon leest (`* ? [ ] { } , ( )`); en elk pad dat
   de eigen hooks, rechten of CI van de run wijzigt: elk segment `.git`, `.claude` of `.lighthouse` (de hooks starten `.lighthouse/bin/lighthouse`, en het pack beheert de rest), `.github/workflows`, en
   in de wortel `lighthouse.toml`, `.mcp.json`, `.gitmodules`, `AGENTS.md` en `CLAUDE.md`. Ook een prompt zonder

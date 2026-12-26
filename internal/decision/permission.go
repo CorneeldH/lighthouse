@@ -54,7 +54,7 @@ var protectedNames = []string{"lighthouse.toml", ".mcp.json", ".gitmodules", "AG
 // PermissionFloor is the part of the permission decision that never goes to a judge: ok is false,
 // with the reason in why, when the prompt must go to the human. It is lexical and pure: symlinks
 // are the hook's to resolve (Resolved), and it cannot tell a directory from a file, only a path
-// that ends in a slash. When Resolved is true, worktree must be the resolved worktree too (the
+// that ends in a slash; the hook leaves an existing directory unresolved. When Resolved is true, worktree must be the resolved worktree too (the
 // ResolvedWorktree of the note, else the same spelling): a path and a root spelled through
 // different symlinks never match.
 func PermissionFloor(p PermissionPrompt, worktree string) (ok bool, why string) {

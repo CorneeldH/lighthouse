@@ -331,7 +331,8 @@ func TestPermissionExistingPathIsNotMissing(t *testing.T) {
 
 // Red when the note does not follow symlinks: a link inside the worktree that points outside it
 // must give a resolved_path outside the worktree; a new file under a real directory resolves to
-// that directory plus the rest; a path with .. or a relative path without a base gives none.
+// that directory plus the rest; a path with .. or a relative path without a base gives none, and
+// so does an existing directory (also through a link), whose rule may cover the whole subtree.
 func TestPermissionNotesTheResolvedPath(t *testing.T) {
 	root := t.TempDir()
 	if r, err := filepath.EvalSymlinks(root); err == nil {
@@ -352,6 +353,9 @@ func TestPermissionNotesTheResolvedPath(t *testing.T) {
 		"relative":            {"Edit", "real/a.go", filepath.Join(worktree, "real", "a.go")},
 		"dotdot":              {"Edit", worktree + "/link/../wt/real/a.go", ""},
 		"bash":                {"Bash", "cat x", ""},
+		"edit directory":      {"Edit", filepath.Join(worktree, "real"), ""},
+		"read directory":      {"Read", filepath.Join(worktree, "real"), ""},
+		"link to directory":   {"Read", filepath.Join(worktree, "link"), ""},
 	}
 	for name, c := range cases {
 		if got := resolvedNoteOf(t, worktree, c.tool, c.path); got != c.want {
