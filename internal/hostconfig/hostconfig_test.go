@@ -55,6 +55,7 @@ func TestLoadDispatchDefaults(t *testing.T) {
 		MaxSoftware:       2,
 		MinMemAvailableGB: 8,
 		ReservePerRunGB:   3,
+		MaxMemPressurePct: 5.0,
 		Night:             "21:00-08:00",
 		MaxRuntime:        8 * time.Hour,
 		MaxWait:           time.Hour,
@@ -125,6 +126,9 @@ func TestLoadDispatchInvalid(t *testing.T) {
 		{"min_mem_available_gb = -1", "dispatch.min_mem_available_gb"},
 		{"reserve_per_run_gb = -2", "dispatch.reserve_per_run_gb"},
 		{"memory_max_gb = -1", "dispatch.memory_max_gb"},
+		{"max_mem_pressure_pct = -1", "dispatch.max_mem_pressure_pct"},
+		{"max_mem_pressure_pct = nan", "dispatch.max_mem_pressure_pct"},
+		{"max_mem_pressure_pct = inf", "dispatch.max_mem_pressure_pct"},
 		{`night = "21-08"`, "dispatch.night"},
 		{`night = "25:00-08:00"`, "dispatch.night"},
 		{`max_wait = "soon"`, "dispatch.max_wait"},
@@ -143,6 +147,24 @@ func TestLoadDispatchInvalid(t *testing.T) {
 			}
 			if !strings.Contains(err.Error(), c.key) {
 				t.Errorf("error %q lacks key %q", err, c.key)
+			}
+		})
+	}
+}
+
+func TestLoadDispatchMaxMemPressurePct(t *testing.T) {
+	for body, want := range map[string]float64{
+		"max_mem_pressure_pct = 12.5": 12.5,
+		"max_mem_pressure_pct = 0":    0,
+		"max_mem_pressure_pct = 7":    7,
+	} {
+		t.Run(body, func(t *testing.T) {
+			got, err := LoadDispatch(writeHost(t, "[dispatch]\n"+body+"\n"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got.MaxMemPressurePct != want {
+				t.Errorf("MaxMemPressurePct = %v, want %v", got.MaxMemPressurePct, want)
 			}
 		})
 	}
