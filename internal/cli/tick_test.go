@@ -116,6 +116,7 @@ func openBrake(t *testing.T, env *tickEnv) {
 		t.Fatal(err)
 	}
 	env.Pressure = filepath.Join(t.TempDir(), "no-psi")
+	env.CPUPressure = filepath.Join(t.TempDir(), "no-cpu-psi")
 	setUsage(t, *env, 10, 10)
 }
 
