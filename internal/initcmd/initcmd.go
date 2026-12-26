@@ -66,6 +66,10 @@ const (
 type Options struct {
 	Dir                 string // working directory; the root comes from git rev-parse --show-toplevel
 	Upgrade, Force, Yes bool
+	// Local installs so that git status shows nothing (#1065): every file stays out of the
+	// tracked tree. It is written to lighthouse.toml as `[init] local = true`, which a later
+	// --upgrade follows without the flag.
+	Local bool
 	// WorktreeOnly writes nothing outside the worktree root. It skips every write that reaches
 	// beyond root: the secret-scan block in the pre-push hook of the shared git dir
 	// (reconcilePrePush), host.toml in the home directory (offerHost, offerAgentsview), the
@@ -189,6 +193,15 @@ func execute(o Options) error {
 	root, m, initialized, err := openRepo(o)
 	if err != nil {
 		return err
+	}
+	local, err := localMode(o, root)
+	if err != nil {
+		return err
+	}
+	if local {
+		if err := refuseTracked(root, localTargets()); err != nil {
+			return err
+		}
 	}
 	all, err := loadAll(o.Packs, o.Version)
 	if err != nil {
@@ -321,6 +334,15 @@ func openRepo(o Options) (root string, m manifest.Manifest, initialized bool, er
 		initialized = false
 	} else if err != nil {
 		return "", m, false, err
+	}
+	if o.Local && initialized {
+		was, lerr := localMode(Options{Dir: o.Dir}, root)
+		if lerr != nil {
+			return "", m, false, lerr
+		}
+		if !was {
+			return "", m, false, errors.New("this repository has a normal install; --local does not convert it: run `lighthouse uninstall` first, then `lighthouse init --local`")
+		}
 	}
 	switch {
 	case o.Upgrade && !initialized:
@@ -1294,6 +1316,11 @@ func planConfig(o Options, load func(string) (*planned, error), desired []packs.
 	out, manual, err := proposeConfig(base, tables)
 	if err != nil {
 		return err
+	}
+	if o.Local {
+		if out, err = projectconfig.SetKey(out, localKey, "true"); err != nil {
+			return err
+		}
 	}
 	if writeLevel != "" {
 		if out, err = projectconfig.SetTopLevel(out, "level", strconv.Quote(writeLevel)); err != nil {

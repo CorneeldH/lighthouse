@@ -301,6 +301,10 @@
    "bool"
   ],
   [
+   "init.local",
+   "bool"
+  ],
+  [
    "demo_video.dir",
    "str"
   ],

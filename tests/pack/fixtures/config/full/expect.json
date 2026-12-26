@@ -726,5 +726,13 @@
   "rc": 0,
   "stdout": "false\n",
   "stderr": ""
+ },
+ {
+  "args": [
+   "init.local"
+  ],
+  "rc": 0,
+  "stdout": "true\n",
+  "stderr": ""
  }
 ]
