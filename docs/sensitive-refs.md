@@ -2,14 +2,46 @@
 
 `lighthouse sensitive-refs check` meldt verwijzingen naar concrete partijen, machines en
 accounts in getrackte bestanden: patronen uit `.sensitive-refs.toml` in de repo-root (via
-gitleaks) en namen uit een lijst buiten de repo.
+gitleaks) en namen uit een lijst buiten de repo. Het component `sensitive-refs` staat op elk
+niveau uit; de stand komt in [levels.md](levels.md). Zet het aan onder `[components]` in
+`lighthouse.toml`.
+
+## Wat het controleert
+
+**Patronen.** `.sensitive-refs.toml` is een gitleaks-config, in de repo-root. `init` zaait hem
+eenmalig als `sensitive-refs` aan staat en de repo er nog geen heeft; een bestaand bestand is van
+het project en wordt nooit overschreven. De config gebruikt geen `useDefault`: alleen de eigen
+regels vuren, geen geheimregel van gitleaks. De seed bevat drie regels:
+
+| Regel-id | Vindt |
+|---|---|
+| `ipv4` | een IPv4-adres; toegestaan zijn de documentatiebereiken van RFC 5737 (`192.0.2.x`, `198.51.100.x`, `203.0.113.x`) en loopback (`127.x.x.x`) |
+| `tailnet-name` | een machinenaam op een tailnet (`....ts.net`) |
+| `home-path` | een thuismap met accountnaam (`/home/<naam>`) |
+
+De IPv4-regel meldt ook een versienummer met vier delen zoals `1.2.3.4`: het is een patroon, geen
+oordeel. Zet zo'n plek in de allowlist van de regel of laat er `gitleaks:allow` op staan. Het
+bestand moet zichzelf niet vlaggen; de seed bevat daarom geen waarde die een regel treft.
+
+`[sensitive_refs] paths` in `lighthouse.toml` (standaard `["."]`) bepaalt welke getrackte paden
+meetellen.
+
+**Namen.** De lijst staat niet in de repo: `<hostDir>/sensitive-refs/<owner>__<repo>.txt`, met
+`<hostDir>` de map van `host.toml` en `<owner>/<repo>` uit `forge.repo` van `lighthouse.toml`.
+Eén regel per naam, in de vorm `soort: naam` (bijvoorbeeld `client: Acme`); lege regels en regels
+met `#` tellen niet. Een naam in de inhoud telt als heel woord, hoofdletterongevoelig. Een
+verkeerde regel geeft `COULD NOT CHECK` met het regelnummer, nooit de regel.
+
+In CI bestaat het bestand niet: daar leest de check het secret `LIGHTHOUSE_SENSITIVE_REFS` (zelfde
+vorm). Bestaat het bestand wel, dan wint het van het secret.
 
 ## Wat de uitvoer toont
 
 Per treffer één regel `pad:regel: soort`, nooit de waarde of de regel zelf. Bevat het pad een
 naam uit de lijst (in de bestandsnaam of in een map), dan staat er `(path hidden)` in plaats van
 het pad, op elke treffer in dat bestand, patroontreffers incluis. Een treffer op het pad zelf
-heeft regel `0`.
+heeft regel `0`: `(path hidden):0: client` betekent dat een naam in het pad staat. Een voorbeeld:
+`src/a.go:12: ipv4` of `(path hidden):7: person`.
 
 Het pad wordt verborgen zodra de naam er ergens in staat, hoofdletterongevoelig en als deel van
 een woord (`acme_contract.md`, `AcmeReport.md`). Dat kan te veel verbergen (een naam als `Ari`
@@ -24,7 +56,37 @@ treffer stil laten verdwijnen. Regels voor andere regel-id's (de secret-scan) mo
 `.gitleaksignore` van de werkmap telt niet: lighthouse wijst `--gitleaks-ignore-path` naar een lege map.
 
 Een commentaar `gitleaks:allow` op de regel zelf laat de treffer wel vallen; dat blijft zo, en is
-in de diff zichtbaar.
+in de diff zichtbaar. De weigering geldt voor de regels van `.sensitive-refs.toml` zelf; regel-id's die
+via gitleaks `[extend]` binnenkomen, vallen er niet onder.
+
+## Exitcodes
+
+| Code | Betekenis |
+|---|---|
+| 0 | schoon; ook met `--pre-push` als het component niet aan staat |
+| 1 | minstens één treffer |
+| 3 | `COULD NOT CHECK`: de check kon niet draaien, en een check die niet draait slaagt nooit |
+
+`COULD NOT CHECK` komt bij een ontbrekende of lege lijst (met de plek waar de lijst hoort), een
+ontbrekende of ongeldige `.sensitive-refs.toml`, gitleaks die ontbreekt of een andere versie dan
+de pin heeft, een onleesbare `.gitleaksignore` en een scan die niet af is.
+
+## In de pre-push-hook en in CI
+
+**Pre-push.** Het blok in `.git/hooks/pre-push` (zie [secret-scan.md](secret-scan.md)) roept
+`lighthouse sensitive-refs check --pre-push` aan, maar alleen als de stand van `sensitive-refs`
+met naam op `on` staat: `init` laat de aanroep anders uit het blok weg. De check kijkt naar de
+werkmap, niet naar de refs die gepusht worden. Een binary die het commando niet kent geeft in de
+hook `COULD NOT CHECK` met de hint dat lighthouse te oud is, en de push wordt geweigerd.
+
+**CI.** `init` installeert de workflow `sensitive-refs.yml` (in de repo als
+`.github/workflows/lighthouse-sensitive-refs.yml`) alleen als het component aan staat. De job
+haalt de gitleaks-pin op en draait `lighthouse sensitive-refs check`, met het secret
+`LIGHTHOUSE_SENSITIVE_REFS` alleen als omgeving van die ene stap, zodat de lijst nooit in het log
+komt. Een PR uit een fork krijgt geen secrets, en een PR van Dependabot ook niet: dan ontbreekt de
+lijst, geeft de check exit 3 en is de job rood, nooit overgeslagen. Voor Dependabot moet het
+secret daarnaast als Dependabot-secret bestaan om de lijst te zien.
+
 
 ## Bereik en bekende kost
 

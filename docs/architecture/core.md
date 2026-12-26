@@ -44,6 +44,7 @@ packages:
   - internal/roborev
   - internal/scriptcase
   - internal/secretscan
+  - internal/sensitiverefs
   - internal/shellcmd
   - internal/transcripts
   - internal/turnroots
@@ -136,6 +137,7 @@ paths:
 | [internal/routemark](../../internal/routemark) | Package routemark is `lighthouse route-mark`: it records the route start-issue chose as a triage marker comment. |
 | [internal/scriptcase](../../internal/scriptcase) | Package scriptcase replays the `gh` calls of a skill-command fixture (tests/pack/fixtures/scripts/<command>/cases.json). |
 | [internal/secretscan](../../internal/secretscan) | Package secretscan holds the pre-push secret scan of pack/core: the gitleaks pin and what runs around it. |
+| [internal/sensitiverefs](../../internal/sensitiverefs) | Package sensitiverefs checks a repository for references that must not be committed: patterns from a config in the repo and a per-repo list of names kept outside it. |
 | [internal/shellcmd](../../internal/shellcmd) | Package shellcmd starts `<shell> -c <script>` the way Claude Code starts a shell-form hook. |
 | [internal/transcripts](../../internal/transcripts) | Package transcripts finds the Claude Code transcripts that belong to a repo. |
 | [internal/turnroots](../../internal/turnroots) | Package turnroots is the Go port of pack/core/lib/turn_roots.py (#54, #80; the Python is gone since #278): in which checkouts of this project did the turn write, and did it touch a path that matches a pattern there? |
@@ -243,32 +245,24 @@ of shell, so one chain works on GitHub and GitLab and the scripts can be tested.
 - A gate that cannot check says `COULD NOT CHECK` (exit 3) instead of passing: an unknown or panicking hook exits 3,
   `internal/hook/hook_test.go:TestUnknownHookExits3` and `internal/hook/hook_test.go:TestPanickingHookExits3`.
 - No core hook blocks with a bare exit code; every block goes through a declared reason, `internal/hook/static_test.go:TestNoBareBlockCodeInCoreHooks`.
-- Every blocking rule of a core hook has a canary case and every canary case has its rule,
-  `internal/canary/core_cases_test.go:TestEveryCoreReasonHasACanaryCase` and
-  `internal/canary/lists_test.go:TestCoreReasonsMatchBlockingFile`.
+- Every blocking rule of a core hook has a canary case and every canary case has its rule, `internal/canary/core_cases_test.go:TestEveryCoreReasonHasACanaryCase` and `internal/canary/lists_test.go:TestCoreReasonsMatchBlockingFile`.
 - Every blocking message ends in a `Next:` paragraph (not `COULD NOT CHECK`, `usage-gate`, pack shell hooks; `memory-gate` does), `internal/hook/nextparagraph_test.go:TestBlockMessagesEndInNext`, `internal/canary/next_test.go:TestEveryBlockingCanaryEndsInNext`, `internal/hooks/memorygate_test.go:TestMemoryDeniedEndsInNext`.
 - A canary never skips, `internal/canary/lists_test.go:TestCanaryNeverSkips`.
-- A commit on `main` is blocked, also from a linked worktree,
-  `internal/hooks/maincommitgate_test.go:TestMainCommitGateBlocksACommitOnMain` and
-  `internal/hooks/maincommitgate_test.go:TestMainCommitGateFromAWorktree`.
+- A commit on `main` is blocked, also from a linked worktree, `internal/hooks/maincommitgate_test.go:TestMainCommitGateBlocksACommitOnMain` and `internal/hooks/maincommitgate_test.go:TestMainCommitGateFromAWorktree`.
 - `--no-verify` is blocked on every branch, also when main-commit-gate is off, `internal/hooks/noverifycheck_test.go:TestNoVerifyCheckStillBlocksWhenMainCommitGateIsOff`.
 - `worktree-check` blocks an `Edit` or `Write` into the main checkout of the session's repo on the default branch from `standard` on and only warns at `light`; the allow-main escape file lets the write through, a path git ignores is told it is never committed and nothing on main cleans it up, and a check that cannot run blocks with `COULD NOT CHECK`, `internal/hooks/worktreecheck_test.go:TestWorktreeCheckBlocksOnTheMainCheckoutAtStandard`, `TestWorktreeCheckWarnsAtLight`, `TestWorktreeCheckAllowMainLetsTheWriteThrough`, `TestWorktreeCheckBlockMessageForAnIgnoredPath` and `TestWorktreeCheckCouldNotCheckBlocksAtStandard`.
 - `worktree-check` leaves a linked worktree, another branch and a path outside any repo free and only warns for the main checkout of another repo, so a controller run notices nothing; a session in a worktree is still blocked at its own main checkout. `bash-write-check` does not carry the check, so a Bash write or a write by a tool's own process (such as the superpowers companion) is not caught, `internal/hooks/worktreecheck_test.go:TestWorktreeCheckStaysSilentInALinkedWorktreeAtStandard`, `TestWorktreeCheckStaysSilentOnAFeatureBranchAtStandard`, `TestWorktreeCheckStaysSilentOutsideAnyRepoAtStandard`, `TestWorktreeCheckOnlyWarnsForAnotherRepoOnMain` and `TestWorktreeCheckBlocksAWorktreeSessionWritingIntoItsOwnMainCheckout`.
 - Every file that reads a git path imports `internal/gitpath`, `internal/gitpath/guard_test.go:TestEveryGitPathReadUsesGitpath`.
 - `ParseArtefactMeta` keeps unknown metadata keys in `Extra` in line order, also past a renamed legacy key, `internal/protocol/artefact_extra_order_test.go:TestParseArtefactMetaKeepsExtraOrder`.
 - The forge clients keep one contract, GitHub and GitLab alike, `internal/forge/github_contract_test.go` and `internal/forge/gitlab_contract_test.go`.
-- Only a comment of an author that `dispatch.Trust` accepts counts in a spec or plan chain, in `fetch`, the dispatcher and the pusher
-  alike, `internal/postartefact/fetch_test.go:TestFetchWithoutTrustFailsClosed`.
+- Only a comment of an author that `dispatch.Trust` accepts counts in a spec or plan chain, in `fetch`, the dispatcher and the pusher alike, `internal/postartefact/fetch_test.go:TestFetchWithoutTrustFailsClosed`.
 - A work file is never read from the worktree by the pusher; its intent review gets the issue chain and the branch commit only,
   `internal/pusher/intent_test.go:TestIntentDocsNeverReadsWorktreeFile`.
 - A record keeps a copy of the work file it reviewed, `internal/review/record_test.go:TestWriteCopiesWorkFileIntoRecordDir`.
 - `plan-review-record start` puts the attempt directory under `.lighthouse/work/<kind>-review/` in the repository, never under `TMPDIR`: a round file outside the project asks a controller run for a permission that no rule on one path ever answers again (#997). Its own `.gitignore` keeps the work tree clean for `review-pair`, `internal/cli/planreviewrecord_test.go:TestStartAttemptDirLeavesTheTreeClean`.
 - `review-plan` and `review-spec` name their prompts and schemas with the path from the repo root of the harness copy (`.claude/skills/lighthouse-<name>/...`, `.agents/skills/lighthouse-<name>/...`), never bare: a session that guesses the path asks for one that does not exist (#906, #942), `internal/packs/core_test.go:TestReviewSkillsNameOwnFilesFromRepoRoot`.
 - `architecture affected` exits 1 for an untouched area, and 3 when it cannot measure, `internal/architecture/affected_test.go:TestAffectedUntouchedExits1` and `internal/cli/architecture_test.go:TestAffectedEmptyDiffExits3`.
-- `pack/core` names no worktree folder of one repo; skills resolve the root at runtime with `lighthouse config worktree.root`, not
-  through an `init` placeholder, because `init --upgrade` would rewrite every skill whenever `[worktree] root` changes,
-  `internal/packcontract/worktreeroot_test.go:TestPackHardcodesNoWorktreeFolder` and
-  `internal/packcontract/worktreeroot_test.go:TestWorktreePathSkillsResolveTheRoot`.
+- `pack/core` names no worktree folder of one repo; skills resolve the root at runtime with `lighthouse config worktree.root`, not through an `init` placeholder, because `init --upgrade` would rewrite every skill whenever `[worktree] root` changes, `internal/packcontract/worktreeroot_test.go:TestPackHardcodesNoWorktreeFolder` and `internal/packcontract/worktreeroot_test.go:TestWorktreePathSkillsResolveTheRoot`.
 - commit-test-gate (unless `on = "pr"`) tests a commit after it lands, from the HEAD recorded before it; red asks for a new fix commit,
   `internal/commitgate/prepost_test.go:TestPostRunsTheMovedRoots` and
   `internal/commitgate/gate_test.go:TestRedRunInPostSaysFixInANewCommit`.
@@ -280,14 +274,12 @@ of shell, so one chain works on GitHub and GitLab and the scripts can be tested.
 - After an approved spec at gate 4c, start-issue runs review-spec in the same session, and write-handoff then gives advice and asks interactive or controller for the reviewed spec; an unreviewed spec is never posted to the controller without a question, `internal/packcontract/issueflow_test.go:TestStartIssueReviewsTheApprovedSpecBeforeThePlanChoice` and `internal/packcontract/issueflow_test.go:TestHandoffSpecSeamAsksInteractiveOrController`. write-pr's watch treats a `cancel` check as no `fail`, `internal/packcontract/writepr_test.go:TestWritePRV5HandsOffToCloseIssue`. write-handoff shows a handoff once: with a start button (`suggestSession`) one reference line takes the place of the full block, without one the block is printed as before, `internal/packcontract/issueflow_test.go:TestHandoffPrintsTheBlockOnlyWithoutAStartButton`.
 - write-issue writes an acceptance criterion as a result observable after the merge, never an action, and start-issue reports an action criterion with a measurable form without blocking the start, `internal/packcontract/writeissue_test.go:TestWriteIssueAcceptanceCriterionNamesAResultNotAnAction` and `internal/packcontract/issueflow_test.go:TestStartIssueReportsAnActionCriterionWithoutBlocking`.
 - start-issue says the route line of route-issue is no end point and names the next step per outcome, above all the restart handoff (`next: /lighthouse-start-issue <nr>`) at `— blocker #<x> open`, so a controller run never ends on the line alone; no tick-side safety net, as the pack instruction is the one place the run is told what to do, `internal/packcontract/issueflow_test.go:TestStartIssueRouteLineIsNoEndpoint`.
-- The pre-push secret scan blocks (`COULD NOT CHECK`) without the pinned gitleaks,
-  `e2e/prepushscan_test.go:TestPrePushScanOtherGitleaksVersionRefuses` and
-  `e2e/prepushscan_test.go:TestPrePushScanWithoutGitleaksRefusesEveryRemote`.
+- The pre-push secret scan blocks (`COULD NOT CHECK`) without the pinned gitleaks, `e2e/prepushscan_test.go:TestPrePushScanOtherGitleaksVersionRefuses` and `e2e/prepushscan_test.go:TestPrePushScanWithoutGitleaksRefusesEveryRemote`.
+- `sensitive-refs check` (off at every level, [sensitive-refs.md](../sensitive-refs.md)) prints `path:line: kind`, never a value or a line, and `(path hidden)` for a path that holds a name; a `.gitleaksignore` entry for a rule of `.sensitive-refs.toml` is `COULD NOT CHECK` (exit 3), and a fork or Dependabot PR without the secret ends the workflow red, never skipped, `internal/sensitiverefs/report_test.go` and `internal/packcontract/workflowsensitiverefs_test.go`.
 - An unreadable Codex budget skips the roborev review; only a measured `fallback` turns to Claude, `internal/roborev/agent_test.go:TestReviewAgentKeepsUnreadableAsSkip`.
 - In a `version = "dev"` checkout `run.sh` builds the branch binary detached, never waits, and runs the previous binary meanwhile, `e2e/runsh_test.go:TestRunShBuildsOnceAndNeverWaits` and `e2e/runsh_test.go:TestRunShRunsThePreviousBinaryDuringTheBuild`.
 - A checkout binary that stops on a key of `lighthouse.toml` it does not know (a merge of main before the rebuild) is retried once with `lighthouse` on the PATH; when that binary does not know the key either, the hook blocks and names the binary, the key and the `use-path` marker, `e2e/runsh_unknownkey_test.go:TestRunShUnknownKeyRetriesWithThePathBinary` and `e2e/runsh_unknownkey_test.go:TestRunShUnknownKeyUnknownToBothBlocks`.
-- A binary of another version than the manifest still checks and notes it once per session, not COULD NOT CHECK,
-  `internal/hook/hook_test.go:TestVersionNoticeOncePerSession`.
+- A binary of another version than the manifest still checks and notes it once per session, not COULD NOT CHECK, `internal/hook/hook_test.go:TestVersionNoticeOncePerSession`.
 - Without the `lighthouse` binary a blocking hook still blocks: `run.sh` says `COULD NOT CHECK: lighthouse not on PATH` (exit 2) for
   every hook in `pack/core/hooks/blocking`, also when a tool such as `grep` is missing, and only warns for the others,
   `e2e/runsh_test.go:TestRunShMissingBinary` and `e2e/runsh_test.go:TestRunShMissingToolStillBlocksABlockingHook`.

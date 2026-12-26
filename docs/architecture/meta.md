@@ -153,10 +153,8 @@ SHA. A manual merge by a person bypasses it.
   (`internal/repopins/workflows_test.go:TestCIDomainJobsWaitForChanges`), CI has no paths filter
   (`TestCINoPathsFilter`), every `go test` but the PR step of `go-test` keeps the gate flags
   (`TestEveryCIGoTestHasGateFlags`, `TestCIPRGoTestRunsWithoutRace`) and every `uses:` is pinned to a SHA (`TestEveryWorkflowPinsActionsBySHA`).
-- The three Go programs of `ci/` share one exit contract: 0 ok, 1 verdict, 2 `COULD NOT CHECK`
-  (a failed read, a missing or unparsable input, a failed `gh`) or a usage error. `go run` turns
-  every nonzero exit into 1, so a workflow cannot tell 1 from 2,
-  `ci/loop_roadmap/main_test.go:TestRunMissingMapIsCouldNotCheck`.
+- The three Go programs of `ci/` share one exit contract: 0 ok, 1 verdict, 2 `COULD NOT CHECK` (a failed read, a missing or unparsable input, a failed `gh`) or a usage error. `go run` turns every nonzero exit into 1, so a workflow cannot tell 1 from 2, `ci/loop_roadmap/main_test.go:TestRunMissingMapIsCouldNotCheck`.
+- `internal/sensitiverefs` runs in the `secret-scan` job of `ci.yml` (with `-race`) and in `ci/platform-tests.sh`, `internal/repopins/workflows_test.go:TestCISecretScanJobRunsEveryGitleaksTestPackage`.
 - `pack-python` is the only domain that runs pytest. A network failure of a tool (curl, uv, go)
   becomes a skip there and every other failure stays red, `tests/pack/python/test_network.py`.
 - The Go tests of `go-test`, `go-race`, `secret-scan` and `go-e2e` run in CI under a hostile

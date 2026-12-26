@@ -131,6 +131,7 @@ uses (`lighthouse.toml`, `host.toml`).
   documents as one line (`direction: 3 documents present`); `[init] dependabot = false` declines
   the seeding, also over an existing file, `internal/initcmd/dependabot_test.go:TestInitDependabotOffLeavesExistingFile`,
   `internal/initcmd/direction_test.go:TestUpgradeNoChangesIsQuiet`.
+- **Sensitive-refs seed.** With `sensitive-refs` named `on` in `[components]` (off at every level), init seeds `.sensitive-refs.toml` once like `.gitleaks.toml` (an existing file is the project's), keeps the `sensitive-refs` call in the pre-push block (`secretscan.Render`) and installs the workflow, `internal/initcmd/prepushhook_test.go`.
 - **Glossary template.** On the levels where the component `glossary` is on (`standard`, `strict`;
   off on `light`) init seeds `pack/core/templates/glossary.md` at `[paths] glossary`. The template
   is `Pack.GlossaryTemplate`, not a manifest unit: a unit would conflict on every `--upgrade` once
@@ -235,10 +236,7 @@ uses (`lighthouse.toml`, `host.toml`).
   only in init, so a gate never fails on a name,
   `internal/config/config_test.go:TestUnknownLevelNameIsNotAnError` and
   `internal/initcmd/levels_test.go:TestUnknownLevelNamesTheValidOnes`.
-- Files init seeds once (`.github/dependabot.yml`, the labels file, the direction documents) are
-  never overwritten, also not with `--force`,
-  `internal/initcmd/dependabot_test.go:TestUpgradeLeavesExistingDependabot` and
-  `internal/initcmd/direction_test.go:TestUpgradeNeverOverwritesLocalEdits`.
+- Files init seeds once (`.github/dependabot.yml`, the labels file, the direction documents) are never overwritten, also not with `--force`, `internal/initcmd/dependabot_test.go:TestUpgradeLeavesExistingDependabot` and `internal/initcmd/direction_test.go:TestUpgradeNeverOverwritesLocalEdits`.
 - Labels on the forge are created only with `--create-labels`, and that flag is the approval,
   `internal/initcmd/labels_test.go:TestLabelsDefaultSyncUsesLabelsPackage`,
   `internal/initcmd/labels_test.go:TestCreateLabelsDefaultSyncCreates` and
