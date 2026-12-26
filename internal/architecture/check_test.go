@@ -350,7 +350,7 @@ func TestCheckFileUnderRetiredPlanningDir(t *testing.T) {
 func TestCheckPlanningDirLookalikeIsFine(t *testing.T) {
 	root := cleanRoot(t, checkFiles())
 	edit(t, root, "docs/developer/planning-notes.md", "not under the directory\n")
-	if got := checkFindings(t, root); len(got) != 0 {
+	if got := checkFindingsWith(t, root, retiredPlanningCfg()); len(got) != 0 {
 		t.Fatalf("want none, got:\n%s", strings.Join(got, "\n"))
 	}
 }
