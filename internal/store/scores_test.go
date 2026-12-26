@@ -222,3 +222,11 @@ func checkDesignGroup(t *testing.T, db *sql.DB, name, col, table, want string) {
 		t.Errorf("%s: %s = %q, want %q", name, col, got.String, want)
 	}
 }
+
+func TestAdoptedRealizedIsRegistered(t *testing.T) {
+	db := openScoreDB(t)
+	w := designWant{"adopted_realized", "categorical", "none", false, nil, nil, "finding", "no,not_measurable,unknown,yes"}
+	checkDesignConfig(t, db, w)
+	checkDesignGroup(t, db, w.name, "subject_kind", "score_config_subjects", w.subjects)
+	checkDesignGroup(t, db, w.name, "label", "score_config_labels", w.labels)
+}

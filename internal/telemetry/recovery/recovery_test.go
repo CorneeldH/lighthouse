@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -11,6 +13,8 @@ import (
 	"github.com/CorneeldH/lighthouse/internal/forge"
 	"github.com/CorneeldH/lighthouse/internal/repoconfig"
 	"github.com/CorneeldH/lighthouse/internal/store"
+	"github.com/CorneeldH/lighthouse/internal/telemetry"
+	"github.com/CorneeldH/lighthouse/internal/telemetry/realized"
 	"github.com/CorneeldH/lighthouse/internal/telemetry/recovery"
 	"github.com/CorneeldH/lighthouse/internal/telemetry/recovery/recoverytest"
 )
@@ -329,5 +333,110 @@ func TestTraitPassWithoutAreaPrefixSettlesWithNullArea(t *testing.T) {
 	}
 	if r.Fake.IssueCalls != 0 || r.Fake.CommCalls != 0 {
 		t.Errorf("forge reads: %d issue, %d comments, want none without an area prefix", r.Fake.IssueCalls, r.Fake.CommCalls)
+	}
+}
+
+// addAdopted records an adopted plan-review finding on issue 3 of o/r.
+func addAdopted(t *testing.T, r *rig) {
+	t.Helper()
+	st, err := store.OpenShared(context.Background(), r.DB)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = st.Close() }()
+	// A readable record without round_artefacts: a genuine not_measurable verdict.
+	rec := filepath.Join(t.TempDir(), "record.json")
+	if err := os.WriteFile(rec, []byte(`{"kind":"plan","plan":"p.md"}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(filepath.Dir(rec), "plan.md"), []byte("# P\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	_, _, err = telemetry.RecordFinding(context.Background(), st.DB, telemetry.FindingRecord{
+		Origin: telemetry.Origin{Source: "index", SourceID: "3:r1-f1", RecordedAt: r.now},
+		Repo:   "o/r", Issue: 3, Component: "plan_review", FindingKey: "r1-f1", Severity: "MAJOR",
+		Decision: "adopted", RecordPath: rec, RecordSum: "x",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestRealizedScoredAtMergeOnce(t *testing.T) {
+	r := newRig(t)
+	addAdopted(t, r)
+	out := r.mustMeasure(t, 14)
+	if !strings.Contains(out, "realized #3 r1-f1: ") {
+		t.Errorf("output lacks the realized line:\n%s", out)
+	}
+	if n := r.Count(`SELECT count(*) FROM scores WHERE name = 'adopted_realized'`); n != 1 {
+		t.Errorf("scores = %d, want 1", n)
+	}
+	out = r.mustMeasure(t, 14)
+	if strings.Contains(out, "realized") {
+		t.Errorf("second run output %q, want no realized line", out)
+	}
+	if n := r.Count(`SELECT count(*) FROM scores WHERE name = 'adopted_realized'`); n != 1 {
+		t.Errorf("scores = %d after second run, want 1", n)
+	}
+}
+
+// With every adopted finding already scored, the merge fetches no comments for them: the calls
+// equal those of an issue without adopted findings. Red when the pre-check counts scored findings.
+func TestRealizedFetchesNoCommentsWhenAllScored(t *testing.T) {
+	control := newRig(t)
+	control.Fake.Merged = []forge.PRSummary{{Number: 7, MergedAt: recoverytest.Merge7}}
+	control.mustMeasure(t, 14)
+
+	r := newRig(t)
+	addAdopted(t, r)
+	st, err := store.OpenShared(context.Background(), r.DB)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := realized.Measure(context.Background(), st.DB, nil, "o/r", 3, r.now, &bytes.Buffer{}); err != nil {
+		t.Fatal(err)
+	}
+	_ = st.Close()
+	r.mustMeasure(t, 14)
+
+	if r.Fake.CommCalls != control.Fake.CommCalls {
+		t.Errorf("Comments calls = %d, want %d: no extra fetch for scored findings", r.Fake.CommCalls, control.Fake.CommCalls)
+	}
+	if n := r.Count(`SELECT count(*) FROM scores WHERE name = 'adopted_realized'`); n != 1 {
+		t.Errorf("scores = %d, want the one written before", n)
+	}
+}
+
+func TestRealizedFetchesCommentsOnlyWithAdopted(t *testing.T) {
+	r := newRig(t)
+	r.Fake.Merged = []forge.PRSummary{{Number: 7, MergedAt: recoverytest.Merge7}}
+	r.mustMeasure(t, 14)
+	// The trait pass reads comments once; the realized call must add none without adopted findings.
+	base := r.Fake.CommCalls
+	r2 := newRig(t)
+	addAdopted(t, r2)
+	r2.mustMeasure(t, 14)
+	if r2.Fake.CommCalls != base+1 {
+		t.Errorf("Comments calls = %d, want %d: one extra with an adopted finding", r2.Fake.CommCalls, base+1)
+	}
+}
+
+func TestRealizedCommentsErrorKeepsRecoveryRow(t *testing.T) {
+	r := newRig(t)
+	addAdopted(t, r)
+	r.Fake.CommErr = errors.New("rate limited")
+	out, err := r.measure(t, 14)
+	if err != nil {
+		t.Fatalf("Measure: %v", err)
+	}
+	if !strings.Contains(out, "realized #3: read comments: rate limited") {
+		t.Errorf("output lacks the realized error line:\n%s", out)
+	}
+	if n := r.Count(`SELECT count(*) FROM recoveries WHERE pr = 7`); n != 1 {
+		t.Errorf("recoveries = %d, want 1: the row must stay", n)
+	}
+	if n := r.Count(`SELECT count(*) FROM scores WHERE name = 'adopted_realized'`); n != 0 {
+		t.Errorf("scores = %d, want 0", n)
 	}
 }
