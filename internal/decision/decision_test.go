@@ -12,8 +12,8 @@ const sha40 = "0123456789abcdef0123456789abcdef01234567"
 // or lists classifier.
 func TestPointsTable(t *testing.T) {
 	pts := Points()
-	if len(pts) != 6 {
-		t.Fatalf("len(Points()) = %d, want 6", len(pts))
+	if len(pts) != 7 {
+		t.Fatalf("len(Points()) = %d, want 7", len(pts))
 	}
 	all := []DeciderKind{KindRule, KindAgent, KindHuman}
 	want := []Point{
@@ -30,6 +30,9 @@ func TestPointsTable(t *testing.T) {
 		{Name: PointResume, Question: "decision_question_resume", Object: ObjectInvestigated,
 			Allowed: []DeciderKind{KindAgent, KindHuman}, Default: KindHuman, Settable: true,
 			Answers: []Answer{{ID: AnswerResume, Executes: true}, {ID: AnswerHuman}}},
+		{Name: PointAdopt, Question: "decision_question_adopt", Object: ObjectCandidate,
+			Allowed: []DeciderKind{KindAgent, KindHuman}, Default: KindHuman, Settable: true,
+			Answers: []Answer{{ID: AnswerAdopt, Executes: true}, {ID: AnswerReject, Executes: true}, {ID: AnswerHuman}}},
 	}
 	for i, w := range want {
 		checkPoint(t, pts[i], w)
@@ -234,5 +237,44 @@ func TestResumePointDefaultsToHuman(t *testing.T) {
 func TestObjectInvestigatedOf(t *testing.T) {
 	if got := ObjectInvestigatedOf(77); got != "investigated:77" {
 		t.Errorf("ObjectInvestigatedOf(77) = %q", got)
+	}
+}
+
+// Red when the adopt row or its default changes: without a setting the point is human.
+func TestAdoptPointDefaultsToHuman(t *testing.T) {
+	for _, s := range []Settings{
+		{},
+		{Deciders: map[string]DeciderKind{PointResume: KindAgent}},
+	} {
+		got, err := Effective(PointAdopt, s, nil, nil)
+		if got != KindHuman || err != nil {
+			t.Errorf("Effective(adopt, %+v) = %q, %v", s, got, err)
+		}
+	}
+}
+
+// Red when ObjectCandidateOf or ParseObjectCandidate change shape, or the key stops separating
+// decision issues.
+func TestObjectCandidate(t *testing.T) {
+	if got := ObjectCandidateOf("reflect", 7, "les-1"); got != "candidate:reflect:7:les-1" {
+		t.Errorf("ObjectCandidateOf = %q", got)
+	}
+	if Key(PointAdopt, ObjectCandidateOf("reflect", 7, "k")) == Key(PointAdopt, ObjectCandidateOf("reflect", 9, "k")) {
+		t.Error("the same key in two decision issues gives one decision.Key")
+	}
+	for _, key := range []string{"les-1", "a:b"} {
+		job, issue, k, ok := ParseObjectCandidate(ObjectCandidateOf("reflect", 7, key))
+		if !ok || job != "reflect" || issue != 7 || k != key {
+			t.Errorf("ParseObjectCandidate(%q) = %q, %d, %q, %v", key, job, issue, k, ok)
+		}
+	}
+	for _, bad := range []string{"candidate:reflect:x", "candidate:reflect", "question:3", "candidate:reflect:7:", "candidate:reflect:0:k"} {
+		if _, _, _, ok := ParseObjectCandidate(bad); ok {
+			t.Errorf("ParseObjectCandidate(%q) ok", bad)
+		}
+	}
+	point, obj, ok := ParseKey(Key(PointAdopt, ObjectCandidateOf("reflect", 7, "k")))
+	if !ok || point != "adopt" || obj != "candidate:reflect:7:k" {
+		t.Errorf("ParseKey = %q, %q, %v", point, obj, ok)
 	}
 }
