@@ -254,6 +254,7 @@ function Row({
                     key={`${b.repo}#${b.nr}`}
                     state={b.state}
                     blocked={b.blocked}
+                    controller={b.controller}
                     color={color}
                     title={blockTitle(`${b.nr} ${b.title}`, b)}
                     href={issueHref(b.repo, b.nr, b.url)}
@@ -361,6 +362,7 @@ function BacklogRow({
                 key={`${b.repo}#${b.nr}`}
                 state={b.state}
                 blocked={b.blocked}
+                controller={b.controller}
                 color={NO_MILESTONE_COLOR}
                 title={titleOf(b)}
                 href={issueHref(b.repo, b.nr, b.url)}

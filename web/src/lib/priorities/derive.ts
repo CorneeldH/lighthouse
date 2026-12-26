@@ -436,6 +436,7 @@ export interface Block {
   url: string
   state: IssueStateName
   blocked: boolean
+  controller: boolean
   waits: string | null
 }
 
@@ -520,6 +521,7 @@ const toBlock = (n: GNode): Block => ({
   url: n.url,
   state: n.state,
   blocked: n.blocked,
+  controller: n.controller,
   waits: n.waits,
 })
 
@@ -534,6 +536,7 @@ function doneBlocksOf(m: RepoMilestone, repoSlug: string): Block[] {
       url: c.url,
       state: 'done',
       blocked: false,
+      controller: false,
       waits: null,
     }))
 }
@@ -703,6 +706,8 @@ export interface StatusCard {
   runner: 'controller' | 'interactive' | null
   state: IssueStateName
   blocked: boolean
+  // The issue lies with the controller (GNode.controller).
+  controller: boolean
   // What the blockade waits on: `waits on 375` (lowest open blocker, no #), `waits on external`, or
   // `waits on issue` for a blocked_issue label without a blocked_by relation (GitLab Free). Null
   // without a blockade.
@@ -775,6 +780,7 @@ export function statusBoard(
       runner: node.runner,
       state: node.state,
       blocked: node.blocked,
+      controller: node.controller,
       wait: node.wait,
       waits: node.waits,
     })
@@ -796,6 +802,7 @@ export function statusBoard(
           runner: null,
           state: 'done',
           blocked: false,
+          controller: false,
           waits: null,
           wait: 'none',
         })

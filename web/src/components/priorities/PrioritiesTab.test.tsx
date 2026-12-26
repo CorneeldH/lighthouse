@@ -505,6 +505,17 @@ describe('PrioritiesTab', () => {
       expect(pressed()).toEqual(['to do'])
     })
 
+    it('has a controller item only when an issue lies with the controller, and lights those issues', async () => {
+      await open()
+      expect(within(screen.getByRole('list', { name: 'Legend' })).queryByRole('button', { name: 'controller' })).toBeNull()
+      cleanup()
+      stub(() => json({ ...EVERY, repos: [{ ...EVERY.repos[0], issues: [...EVERY.repos[0].issues, I(7, { milestone: M, status: 'Controller' })] }] }))
+      renderTab()
+      await screen.findByTestId('view-deps')
+      fireEvent.click(button('controller'))
+      expect(litCards()).toEqual(['7'])
+    })
+
     it('lights every blocked issue whatever its state', async () => {
       await open()
       openExt()

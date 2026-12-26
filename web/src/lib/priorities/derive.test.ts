@@ -483,6 +483,7 @@ describe('milestoneRows blocks', () => {
       url: 'u20',
       state: 'done',
       blocked: false,
+      controller: false,
       waits: null,
     })
   })

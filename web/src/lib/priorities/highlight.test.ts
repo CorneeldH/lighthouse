@@ -20,6 +20,13 @@ describe('matchesHighlight', () => {
     expect(matchesHighlight('blocked', { state: 'ready', blocked: false })).toBe(false)
   })
 
+  it('matches controller on the issues that lie with the controller', () => {
+    expect(matchesHighlight('controller', { state: 'ready', blocked: false, controller: true })).toBe(true)
+    expect(matchesHighlight('controller', { state: 'active', blocked: true, controller: true })).toBe(true)
+    expect(matchesHighlight('controller', { state: 'ready', blocked: false, controller: false })).toBe(false)
+    expect(matchesHighlight('controller', { state: 'ready', blocked: false })).toBe(false)
+  })
+
   it('has no cross on needs action: that step can be taken now', () => {
     expect(showsCross({ state: 'needs_action', blocked: true })).toBe(false)
     expect(showsCross({ state: 'needs_session', blocked: true })).toBe(true)

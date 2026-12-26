@@ -1,10 +1,10 @@
-import { cleanup, render, screen, within } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Toolbar } from './Toolbar'
 
 afterEach(cleanup)
 
-function renderToolbar(view: 'deps' | 'milestones' | 'status') {
+function renderToolbar(view: 'deps' | 'milestones' | 'status', extra: { hasController?: boolean; onHighlight?: () => void } = {}) {
   render(
     <Toolbar
       view={view}
@@ -25,7 +25,8 @@ function renderToolbar(view: 'deps' | 'milestones' | 'status') {
       depsOrder="prio"
       onDepsOrder={vi.fn()}
       highlight={null}
-      onHighlight={vi.fn()}
+      onHighlight={extra.onHighlight ?? vi.fn()}
+      hasController={extra.hasController ?? false}
       waitsSelected={new Set(['none', 'issue', 'external'])}
       onToggleWaits={vi.fn()}
       onAllWaits={vi.fn()}
@@ -52,6 +53,23 @@ describe('Toolbar legend', () => {
     const swatch = within(items[5]).getByTestId('legend-blocked')
     expect(swatch.hasAttribute('data-state')).toBe(false)
     expect(swatch.className.split(' ')).toEqual(expect.arrayContaining(['bg-surface', 'border', 'border-outline']))
+  })
+})
+
+describe('Toolbar controller item', () => {
+  const names = () => within(screen.getByRole('list', { name: 'Legend' })).getAllByRole('button').map((b) => b.getAttribute('aria-label'))
+  it('stands last, after blocked, only when an issue lies with the controller', () => {
+    renderToolbar('deps')
+    expect(names()).not.toContain('controller')
+    cleanup()
+    renderToolbar('deps', { hasController: true })
+    expect(names()).toEqual(['needs session', 'to do', 'active', 'needs action', 'done', 'blocked', 'controller'])
+  })
+  it('highlights controller on a click', () => {
+    const onHighlight = vi.fn()
+    renderToolbar('deps', { hasController: true, onHighlight })
+    fireEvent.click(screen.getByRole('button', { name: 'controller' }))
+    expect(onHighlight).toHaveBeenCalledWith('controller')
   })
 })
 

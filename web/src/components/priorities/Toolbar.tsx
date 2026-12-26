@@ -37,6 +37,8 @@ interface ToolbarProps {
   highlight: Highlight | null
   // A click on a shape of the legend.
   onHighlight: (h: Highlight) => void
+  // An issue of the loaded repos lies with the controller: only then the legend has its item.
+  hasController: boolean
   // The Waits filter of the Status view, which stands there in place of the legend.
   waitsSelected: ReadonlySet<WaitKind>
   onToggleWaits: (kind: WaitKind) => void
@@ -146,6 +148,7 @@ export function Toolbar({
   onDepsOrder,
   highlight,
   onHighlight,
+  hasController,
   waitsSelected,
   onToggleWaits,
   onAllWaits,
@@ -201,7 +204,7 @@ export function Toolbar({
           />
         </>
       ) : (
-        <ShapeLegend highlight={highlight} onHighlight={onHighlight} />
+        <ShapeLegend highlight={highlight} onHighlight={onHighlight} hasController={hasController} />
       )}
     </div>
   )
@@ -237,8 +240,9 @@ function LegendButton({ id, label, highlight, onHighlight, children }: LegendPro
 }
 
 // The states in the order of the status board. Blocked can lie on every state, so it stands apart
-// and its cross is drawn on an empty shape that is no state. Each item lights up its issues.
-function ShapeLegend(props: LegendProps): JSX.Element {
+// and its cross is drawn on an empty shape that is no state; so does controller, drawn as the to do
+// shape with its border, and present only when an issue lies with the controller. Each item lights up its issues.
+function ShapeLegend({ hasController, ...props }: LegendProps & { hasController: boolean }): JSX.Element {
   return (
     <ul aria-label="Legend" className="-ml-1.5 flex flex-wrap items-center gap-1 text-xs">
       {STATUS_ORDER.map((state) => (
@@ -261,6 +265,14 @@ function ShapeLegend(props: LegendProps): JSX.Element {
           <span>blocked</span>
         </LegendButton>
       </li>
+      {hasController && (
+        <li>
+          <LegendButton id="controller" label="controller" {...props}>
+            <Block testId="legend-controller" state="ready" controller color="var(--neutral-mark)" title="controller" className="size-3.5" />
+            <span>controller</span>
+          </LegendButton>
+        </li>
+      )}
     </ul>
   )
 }
