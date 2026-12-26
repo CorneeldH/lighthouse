@@ -99,3 +99,58 @@ func TestReadSidecarMergesRunSidecarByTime(t *testing.T) {
 		t.Fatalf("got %+v, err %v", got, err)
 	}
 }
+
+func TestAppendWindowRoundTrip(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "state")
+	a := Window{At: at(1), Event: "session_start", Branch: "issue-1-x"}
+	b := Window{At: at(2), Event: "skill", Skill: "lighthouse-write-pr", Branch: "issue-1-x"}
+	for _, w := range []Window{a, b} {
+		if err := AppendWindow(dir, "s1", w); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := ReadWindows(dir, "s1")
+	if err != nil || len(got) != 2 || got[0] != a || got[1] != b {
+		t.Fatalf("got %+v, err %v", got, err)
+	}
+	if other, _ := ReadWindows(dir, "s2"); other != nil {
+		t.Errorf("other session: %+v", other)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "s1.windows.json")); err != nil {
+		t.Error(err)
+	}
+}
+
+func TestReadWindowsMergesRunAndSession(t *testing.T) {
+	dir := t.TempDir()
+	late := Window{At: at(3), Event: "skill", Skill: "b"}
+	early := Window{At: at(1), Event: "session_start"}
+	if err := AppendWindow(dir, "s1", late); err != nil {
+		t.Fatal(err)
+	}
+	if err := AppendRunWindow(dir, "s1", early); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(RunDir(dir, "s1"), "windows.json")); err != nil {
+		t.Error(err)
+	}
+	got, err := ReadWindows(dir, "s1")
+	if err != nil || len(got) != 2 || got[0] != early || got[1] != late {
+		t.Fatalf("got %+v, err %v", got, err)
+	}
+	if none, err := ReadWindows(t.TempDir(), "s1"); err != nil || none != nil {
+		t.Fatalf("missing: %v, %v", none, err)
+	}
+}
+
+func TestWindowRejectsBadSessionID(t *testing.T) {
+	if err := AppendWindow(t.TempDir(), "../x", Window{}); err == nil {
+		t.Fatal("want error")
+	}
+	if err := AppendRunWindow(t.TempDir(), "../x", Window{}); err == nil {
+		t.Fatal("want error")
+	}
+	if _, err := ReadWindows(t.TempDir(), "../x"); err == nil {
+		t.Fatal("want error")
+	}
+}
