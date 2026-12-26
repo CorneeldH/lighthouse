@@ -78,6 +78,10 @@ type Review struct {
 type Finding struct {
 	Component, Key, Severity, Decision, RecordPath string
 	ReviewRunID                                    int64
+	ID                                             int64
+	// Realized is the label of the newest adopted_realized score on this
+	// finding, empty when there is none (or the scores tables are absent).
+	Realized string
 }
 
 // RecoveryItem is one repair after a merge.
@@ -180,7 +184,7 @@ func Load(ctx context.Context, db *sql.DB, now time.Time) (*Dataset, error) {
 		l.findings, l.recoveries, l.questions,
 	}
 	if len(d.MissingOptional) == 0 {
-		steps = append(steps, l.loadScores)
+		steps = append(steps, l.loadScores, l.realized)
 	}
 	for _, step := range steps {
 		if err := step(); err != nil {
@@ -566,14 +570,14 @@ const sameRecord = `rr.record_path = f.record_path
 	AND (f.record_path <> '' OR NOT EXISTS (SELECT 1 FROM hub_origin o WHERE o.tbl = 'findings' AND o.row_id = f.id))`
 
 func (l *loader) findings() error {
-	return l.each("findings", `SELECT f.trajectory_id, f.component, f.finding_key, f.severity, f.decision, f.record_path,
+	return l.each("findings", `SELECT f.trajectory_id, f.id, f.component, f.finding_key, f.severity, f.decision, f.record_path,
 		(SELECT min(rr.id) FROM review_runs rr WHERE rr.trajectory_id = f.trajectory_id
 			AND rr.component = f.component AND `+sameRecord+`)
 		FROM findings f ORDER BY f.id`, func(rows *sql.Rows) error {
 		var tid, run sql.NullInt64
 		var f Finding
 		var decision sql.NullString
-		if err := rows.Scan(&tid, &f.Component, &f.Key, &f.Severity, &decision, &f.RecordPath, &run); err != nil {
+		if err := rows.Scan(&tid, &f.ID, &f.Component, &f.Key, &f.Severity, &decision, &f.RecordPath, &run); err != nil {
 			return err
 		}
 		if a := l.of(tid); a != nil {
@@ -688,6 +692,29 @@ func (l *loader) loadScores() error {
 		}
 		if a := l.of(tid); a != nil {
 			a.t.Scores = append(a.t.Scores, sc)
+		}
+		return nil
+	})
+}
+
+// realized sets Finding.Realized from the newest adopted_realized score of each finding.
+func (l *loader) realized() error {
+	byID := map[int64]*Finding{}
+	for _, a := range l.byID {
+		for i := range a.t.Findings {
+			byID[a.t.Findings[i].ID] = &a.t.Findings[i]
+		}
+	}
+	return l.each("realized", `SELECT CAST(subject_id AS INTEGER), label FROM scores
+		WHERE name = 'adopted_realized' AND subject_kind = 'finding' AND label IS NOT NULL
+		ORDER BY recorded_at, id`, func(rows *sql.Rows) error {
+		var id int64
+		var label string
+		if err := rows.Scan(&id, &label); err != nil {
+			return err
+		}
+		if f := byID[id]; f != nil {
+			f.Realized = label
 		}
 		return nil
 	})

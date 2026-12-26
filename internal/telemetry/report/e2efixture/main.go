@@ -1,7 +1,7 @@
 // Command e2efixture seeds a lighthouse.db for the Playwright tests of the
 // Telemetry and Controller tabs (web/e2e): it migrates the database at the
 // given path and writes one closed trajectory with a run, its setup and usage, a plan
-// review with one adopted finding, a question and a recovered PR. It also
+// review with one adopted finding and its adopted_realized verdict, a question and a recovered PR. It also
 // writes what the Controller tab reads for repo test/repo: runs in every
 // stand, a parked run, a queued start, an empty night and one open brake fault.
 //
@@ -15,11 +15,13 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/CorneeldH/lighthouse/internal/dispatch"
 	"github.com/CorneeldH/lighthouse/internal/store"
+	"github.com/CorneeldH/lighthouse/internal/telemetry"
 )
 
 // The values the e2e tests read back.
@@ -43,7 +45,8 @@ func stamp(d time.Duration) string { return t0.Add(d).UTC().Format(time.RFC3339)
 
 const source = "e2efixture"
 
-// seed writes the fixture rows into db in one transaction.
+// seed writes the fixture rows into db in one transaction; the adopted_realized score goes in
+// after it commits.
 func seed(ctx context.Context, db *sql.DB) error {
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
@@ -102,6 +105,7 @@ func seed(ctx context.Context, db *sql.DB) error {
 		stamp(30*time.Minute), tid, record); err != nil {
 		return err
 	}
+	finding := last
 	merged := 3 * time.Hour
 	if err := exec(`INSERT INTO recoveries (source, source_id, recorded_at, trajectory_id, pr, merged_at,
 		window_end, status, code_lines) VALUES (?, 'recovery-1', ?, ?, ?, ?, ?, 'recovered', 120)`,
@@ -112,7 +116,16 @@ func seed(ctx context.Context, db *sql.DB) error {
 		last, stamp(merged+24*time.Hour)); err != nil {
 		return err
 	}
-	return tx.Commit()
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	// The realized verdict of the adopted finding, as the merge writes it; the score needs the
+	// committed finding, so it goes in after the transaction.
+	return telemetry.RecordScore(ctx, db, telemetry.ScoreRecord{
+		Origin: telemetry.Origin{Source: source, SourceID: "realized-1", RecordedAt: t0.Add(merged)},
+		Repo:   Repo, Name: "adopted_realized", SubjectKind: telemetry.SubjectFinding,
+		SubjectID: strconv.FormatInt(finding, 10), Label: "yes", Annotator: telemetry.AnnotatorCode,
+	})
 }
 
 // seedController writes the Controller rows of ServeRepo: an open run per stand (working, waiting,
