@@ -218,7 +218,7 @@ func (ap applier) apply(ctx context.Context, a Action, res *Result) error {
 	case KindScheduledClose:
 		return ap.closeScheduled(ctx, a)
 	case KindReturn:
-		return ap.applyReturn(ctx, a)
+		return ap.applyReturn(ctx, a, res)
 	case KindHandsQuestion:
 		return ap.applyHandsQuestion(ctx, a)
 	case KindFinishReturn:
@@ -275,7 +275,36 @@ func (ap applier) applyOther(ctx context.Context, a Action, res *Result) error {
 	return ap.applyDecision(ctx, a, res)
 }
 
-func (ap applier) applyReturn(ctx context.Context, a Action) error {
+// closeCheckOpen is the reason of a close run that ended without Handoff or Question: its
+// criteria stayed open, as far as the gather could see.
+const closeCheckOpen = "reason_closecheck_open"
+
+// closedSinceGather reads the issue of a close-check return again, because the gather read it
+// before the session ended: a close run that closed its own issue in between ended as done, not
+// with open criteria (#1192). An issue the apply cannot read is not given back in this tick:
+// the action is deferred and the run stays open for the next tick.
+func (ap applier) closedSinceGather(ctx context.Context, a Action, res *Result) (closed, wait bool) {
+	if a.Reason != closeCheckOpen {
+		return false, false
+	}
+	is, err := ap.env.Forge(a.Repo).Issue(ctx, a.Issue)
+	if err != nil {
+		res.postpone(a, fmt.Sprintf("issue #%d not readable before the return of run %d: %s", a.Issue, a.RunID, logLine(err.Error())))
+		return false, true
+	}
+	return strings.EqualFold(is.State, "closed"), false
+}
+
+func (ap applier) applyReturn(ctx context.Context, a Action, res *Result) error {
+	if closed, wait := ap.closedSinceGather(ctx, a, res); wait {
+		return nil
+	} else if closed {
+		// The issue is closed: no Returned on it, the run ends as done.
+		if err := ap.release(ctx, a); err != nil {
+			return err
+		}
+		return ap.closeRun(ctx, a.RunID, runs.Done, "")
+	}
 	// The Returned first, then the label and To do, then the run: a failed give-back leaves
 	// the run open, settle closes it on its own Returned, and finishReturn finishes the rest.
 	// A Returned that awaits its investigation (decide judged it) sets neither label nor
