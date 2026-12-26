@@ -228,13 +228,9 @@ no status of its own; it shows what the tick, triage and the board decide. The p
   `internal/store/store_test.go:TestOpenReadOnlyLiveRefusesWrites`,
   `internal/store/store_test.go:TestOpenReadOnlyLiveSeesLaterWrites` and
   `internal/server/telemetry_test.go:TestTelemetryUnmigratedDatabaseIsCoverageNotError`.
-- Coverage shows the origin of usage per month (#827), from `sessions` rows only (usage of dispatcher
-  runs does not count): `sessions_otel_<YYYY-MM>` (usage from OTel), `sessions_fallback_<YYYY-MM>`
-  (usage from a transcript or agentsview, no OTel) and `sessions_otel_incomplete_<YYYY-MM>` (OTel
-  sessions that started more than 2 minutes before their first OTel event). A database without
-  `otel_events` (a hub) gives the incomplete line a "not measured" note, never `0`; a partial set
-  reads "measured over N of M OTel sessions". The agentsview pass skips a session OTel already owns, so in the usual order (transcripts, OTel, agentsview) incomplete OTel is in practice visible only for Claude Code, through its transcript; for Codex and OpenCode only when agentsview read the session before its OTel events existed. Details in [telemetry-bronnen](../telemetry-bronnen.md),
-  `internal/telemetry/report/coverage_origin.go`.
+- Coverage shows the origin per month (#827), from `sessions` rows only: `sessions_otel_YYYY-MM`, `sessions_fallback_YYYY-MM` and `sessions_otel_incomplete_YYYY-MM`, never `0` without `otel_events` ([telemetry-bronnen](../telemetry-bronnen.md)),
+  `internal/telemetry/report/coverage_origin_test.go:TestOriginCoveragePerMonth` and
+  `internal/telemetry/collect/process_otel_test.go:TestIncompleteOtelVisibleInCoverage`.
 - Every telemetry endpoint reads the same filters (repo, route, size, PR size, area, model, harness),
   `internal/server/telemetry_test.go:TestTelemetryFiltersAreParsedOnEveryEndpoint`.
 - A measurement that is missing is `null` and shown as "not measured", never `0`: an unpriced usage
