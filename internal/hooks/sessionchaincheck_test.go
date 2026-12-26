@@ -144,10 +144,8 @@ func TestControllerRunWritesInRunDir(t *testing.T) {
 	if got := hookLog(t, filepath.Join(run, "telemetry-hook.log")); !strings.Contains(got, "COULD NOT CHECK") {
 		t.Errorf("run log %q", got)
 	}
-	for _, name := range []string{"telemetry"} {
-		if _, err := os.Stat(filepath.Join(state, name)); err == nil {
-			t.Errorf("%s written outside run dir", name)
-		}
+	if _, err := os.Stat(filepath.Join(state, "telemetry")); err == nil {
+		t.Errorf("telemetry dir written outside run dir")
 	}
 	entries, _ := os.ReadDir(state)
 	for _, e := range entries {
