@@ -414,5 +414,29 @@
   "rc": 1,
   "stdout": "",
   "stderr": "config: init.dependabot is not set\n"
+ },
+ {
+  "args": [
+   "demo_video.dir"
+  ],
+  "rc": 0,
+  "stdout": "demo-videos\n",
+  "stderr": ""
+ },
+ {
+  "args": [
+   "demo_video.voice_id"
+  ],
+  "rc": 0,
+  "stdout": "gCJROUe9eMZaWlhNj1z0\n",
+  "stderr": ""
+ },
+ {
+  "args": [
+   "demo_video.model_id"
+  ],
+  "rc": 0,
+  "stdout": "eleven_v4\n",
+  "stderr": ""
  }
 ]

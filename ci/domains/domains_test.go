@@ -57,6 +57,8 @@ func TestClassify(t *testing.T) {
 		{[]string{"e2e/e2e_test.go"}, set("go", "pack-python")},
 		{[]string{"pack/python/scripts/a.py"}, set("go", "pack-python")},
 		{[]string{"tests/pack/python/t.py"}, set("pack-python")},
+		{[]string{"tests/pack/demo_video/test_install.py"}, set("pack-python")},
+		{[]string{"pack/demo-video/scripts/demo_video/demo_video.py"}, set("go", "pack-python")},
 		{[]string{"pack/core/x"}, set("go", "pack-python")},
 		{[]string{"pack/go/hooks/go-imports-gate.sh"}, set("go", "pack-python")},
 		{[]string{"pack/node/hooks/node-imports-gate.sh"}, set("go", "pack-python")},

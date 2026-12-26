@@ -1278,9 +1278,10 @@
   "fn": "assert_readonly",
   "input": {
    "argv": [
-    "cat-file",
-    "-e",
-    "main:pad/naar/bestand.py"
+    "symbolic-ref",
+    "--short",
+    "-q",
+    "HEAD"
    ]
   },
   "expect": {

@@ -1164,7 +1164,10 @@ Telemetry of Codex and OpenCode (#793) is read through that same agentsview, wit
 `~/.codex-specreview` (or the directory in `$CODEX_SPECREVIEW_HOME`) and the data directory of
 OpenCode. Without the second the Codex reviews are missing from the telemetry: the report then
 says `agentsview leest geen Codex` (`no_codex_source`). The sessions of Claude Code do not depend
-on agentsview. Decision and limits: [telemetry-bronnen.md](telemetry-bronnen.md).
+on agentsview. A missing `~/.codex` or OpenCode directory gives no error and no status of its own:
+agentsview then returns no sessions of that harness, the state stays `ok` and the coverage line
+of Codex or OpenCode counts 0 sessions. Only the missing `~/.codex-specreview` is reported.
+Decision and limits: [telemetry-bronnen.md](telemetry-bronnen.md).
 
 Without `[node]` the routes under `/api/node/v1/` answer 404. A profile the tick uses but the node does
 not list gets 400 on transcript, stop and kill. `lighthouse ask` must be on the `PATH` of the agent
