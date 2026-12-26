@@ -100,7 +100,7 @@ maat over minder dan vijf eenheden staat grijs met *too few* en de eenheid: *tra
 zijn:
 
 - de **reviewkosten** zijn maar deels gemeten: een interactieve plan- of specreview legt zijn tokens
-  nu apart vast, per ketenonderdeel (zie *Interactieve reviews* hieronder), maar de Codex-review
+  nu apart vast, per ketenonderdeel (zie *Interactieve reviews* hierboven), maar de Codex-review
   niet. De regel `review costs: not recorded` in Coverage blijft daarom staan en is voor het
   interactieve deel verouderd;
 - `task_review`: een SDD-ledger komt alleen met een handmatige `review-index --ledger` in de
