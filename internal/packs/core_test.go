@@ -99,6 +99,7 @@ func TestCorePack(t *testing.T) {
 		".github/workflows/lighthouse-architecture-check.yml",
 		".github/workflows/lighthouse-dependency-review.yml",
 		".github/workflows/lighthouse-secret-scan.yml",
+		".github/workflows/lighthouse-sensitive-refs.yml",
 		".github/workflows/lighthouse-unblock-dependents.yml",
 		".github/workflows/lighthouse-vuln-scan.yml",
 		".lighthouse/headings.toml",

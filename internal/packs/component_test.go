@@ -176,11 +176,10 @@ func TestEveryDerivedComponentIsNamed(t *testing.T) {
 }
 
 // unitless lists the components that gate a template and own no unit: init seeds the file itself.
-// sensitive-refs owns no unit until workflows/sensitive-refs.yml ships (#1170).
 const corePackage = "core"
 const glossaryComponent = "glossary"
 
-var unitless = map[string]map[string]bool{corePackage: {glossaryComponent: true, sensitiveRefs: true}}
+var unitless = map[string]map[string]bool{corePackage: {glossaryComponent: true}}
 
 // Red when a shipped levels.toml names a component that no unit of its package belongs to (a typo).
 func TestLevelsNameOnlyRealComponents(t *testing.T) {

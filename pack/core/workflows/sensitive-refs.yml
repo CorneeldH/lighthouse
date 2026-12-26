@@ -1,0 +1,106 @@
+# Sensitive references check of the tracked files, with `lighthouse sensitive-refs check`: the
+# patterns of `.sensitive-refs.toml` (through gitleaks) and the names of the list. `init` installs
+# this workflow only with `sensitive-refs` on; the component is off at every level.
+#
+# The name list comes from the secret LIGHTHOUSE_SENSITIVE_REFS, only as env of the check step: no
+# run script names the secret or takes a pasted value, and nothing traces the scripts, so the list
+# never reaches the log. A PR from a fork gets no secret and no list: the check exits 3 and the job
+# is red, never skipped. `VERSION` and `SHA256` below are the gitleaks pin of `internal/secretscan`
+# (the same as in secret-scan.yml); `TestSensitiveRefsWorkflowPinMatchesBinary` keeps them equal,
+# so raise them in one PR.
+name: Sensitive references check
+
+on:
+  pull_request:
+  push:
+
+permissions:
+  contents: read
+
+jobs:
+  sensitive-refs:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      # The check reads the tracked files of the checkout, not the history: one commit is enough.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+      - name: install gitleaks
+        env:
+          VERSION: 8.30.1
+          SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+        run: |
+          set -euo pipefail
+          archive="$RUNNER_TEMP/gitleaks.tar.gz"
+          curl -sSfL -o "$archive" "https://github.com/gitleaks/gitleaks/releases/download/v${VERSION}/gitleaks_${VERSION}_linux_x64.tar.gz"
+          echo "$SHA256  $archive" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/gitleaks"
+          tar -xzf "$archive" -C "$RUNNER_TEMP/gitleaks" gitleaks
+          echo "$RUNNER_TEMP/gitleaks" >> "$GITHUB_PATH"
+      - name: Which lighthouse
+        id: lighthouse
+        run: |
+          version=$(sed -n 's/^version = "v*\([^"]*\)"$/\1/p' .lighthouse/manifest.toml | head -n 1)
+          if [ "$version" = dev ] && [ -f cmd/lighthouse/main.go ]; then
+            echo "build=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "build=false" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Set up Go
+        if: steps.lighthouse.outputs.build == 'true'
+        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+      # The binary of the release the manifest names, checked against SHA256SUMS; a runner that is
+      # not Linux or macOS on x64 or arm64, or a `dev` manifest without the source to build, is an
+      # error: a scan that runs nothing leaves the PR unchecked.
+      - name: Get lighthouse
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          version=$(sed -n 's/^version = "v*\([^"]*\)"$/\1/p' .lighthouse/manifest.toml | head -n 1 || true)
+          if [ -z "$version" ]; then
+            echo "::error::no version = line in .lighthouse/manifest.toml"
+            exit 1
+          fi
+          mkdir -p "$RUNNER_TEMP/bin"
+          if [ "$version" = dev ]; then
+            if [ ! -f cmd/lighthouse/main.go ]; then
+              echo "::error::.lighthouse/manifest.toml says version = \"dev\", but this checkout has no cmd/lighthouse to build"
+              exit 1
+            fi
+            go build -o "$RUNNER_TEMP/bin/lighthouse" ./cmd/lighthouse
+          else
+            case "$RUNNER_OS" in
+              Linux) os=linux ;;
+              macOS) os=darwin ;;
+              *) echo "::error::no lighthouse binary for runner OS $RUNNER_OS"; exit 1 ;;
+            esac
+            case "$RUNNER_ARCH" in
+              X64) arch=amd64 ;;
+              ARM64) arch=arm64 ;;
+              *) echo "::error::no lighthouse binary for runner architecture $RUNNER_ARCH"; exit 1 ;;
+            esac
+            gh release download "v$version" \
+              --repo CorneeldH/lighthouse \
+              --pattern "lighthouse_${os}_${arch}" --pattern SHA256SUMS \
+              --dir "$RUNNER_TEMP/bin"
+            (
+              cd "$RUNNER_TEMP/bin"
+              if command -v sha256sum >/dev/null; then
+                sha256sum --check --ignore-missing SHA256SUMS
+              else
+                shasum -a 256 -c --ignore-missing SHA256SUMS
+              fi
+            )
+            mv "$RUNNER_TEMP/bin/lighthouse_${os}_${arch}" "$RUNNER_TEMP/bin/lighthouse"
+            chmod +x "$RUNNER_TEMP/bin/lighthouse"
+          fi
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+      - name: check the tracked files
+        env:
+          LIGHTHOUSE_SENSITIVE_REFS: ${{ secrets.LIGHTHOUSE_SENSITIVE_REFS }}
+        run: lighthouse sensitive-refs check
