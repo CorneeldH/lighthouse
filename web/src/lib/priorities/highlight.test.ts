@@ -19,4 +19,10 @@ describe('matchesHighlight', () => {
     expect(matchesHighlight('blocked', { state: 'needs_session', blocked: true })).toBe(true)
     expect(matchesHighlight('blocked', { state: 'ready', blocked: false })).toBe(false)
   })
+
+  it('matches dated on a dated blockade only', () => {
+    expect(matchesHighlight('dated', { state: 'ready', blocked: true, dated: true })).toBe(true)
+    expect(matchesHighlight('dated', { state: 'ready', blocked: true, dated: false })).toBe(false)
+    expect(matchesHighlight('dated', { state: 'ready', blocked: true })).toBe(false)
+  })
 })

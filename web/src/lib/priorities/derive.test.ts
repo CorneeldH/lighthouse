@@ -439,6 +439,7 @@ describe('milestoneRows blocks', () => {
       url: 'u20',
       state: 'done',
       blocked: false,
+      dated: false,
     })
   })
 
@@ -502,6 +503,25 @@ describe('sortMilestoneRows', () => {
   it('ties end on repo, then number', () => {
     const sorted = sortMilestoneRows([row(2, 0, 0, true, 'b/x'), row(9, 0, 0, true, 'a/x'), row(1, 0, 0, true, 'b/x')])
     expect(sorted.map((r) => `${r.repo}#${r.number}`)).toEqual(['a/x#9', 'b/x#1', 'b/x#2'])
+  })
+})
+
+describe('dated', () => {
+  const wait = { form: 'until', date: '2027-01-13' }
+
+  it('sets dated on the node of an issue with a wait date, and on its block', () => {
+    const rs = [repo(R, [iss(1, [], { labels: ['blocked_external'], wait }), iss(2, [], { labels: ['blocked_external'] })])]
+    const g = buildGraph(rs, [])
+    expect([n(g, `${R}#1`).dated, n(g, `${R}#2`).dated]).toEqual([true, false])
+    const blocks = backlogBlocks(g, new Set([R])).map((b) => [b.nr, b.dated]).sort((a, b) => Number(a[0]) - Number(b[0]))
+    expect(blocks).toEqual([[1, true], [2, false]])
+  })
+
+  it('sets dated on a block of a milestone bar', () => {
+    const ref = { number: 1, title: 'M1', state: 'open', url: 'u-m1' }
+    const rs = [repo(R, [iss(1, [], { milestone: ref, labels: ['blocked_external'], wait }), iss(2, [], { milestone: ref })], [{ number: 1, title: 'M1', done: 0, open: 2, description: '', url: 'u-m1', closed: [] }])]
+    const [row] = milestoneRows(rs, buildGraph(rs, []))
+    expect(row.blocks.map((b) => [b.nr, b.dated]).sort((a, b) => Number(a[0]) - Number(b[0]))).toEqual([[1, true], [2, false]])
   })
 })
 
@@ -698,13 +718,40 @@ describe('statusBoard', () => {
     expect([1, 2, 3, 4].map(wait)).toEqual(['external', 'issue', 'none', 'issue'])
   })
 
+  it('names a dated blockade by its date, also with an open blocker, and keeps external without one', () => {
+    const until = { form: 'until', date: '2027-01-13' }
+    const rs = [
+      repo(R, [
+        iss(1, [], { labels: ['blocked_external'], wait: until }),
+        iss(2, [], { labels: ['blocked_external'], wait: { form: 'check_on', date: '2027-01-13' } }),
+        iss(3, [], { labels: ['blocked_external'] }),
+        iss(4, [[R, 3]], { labels: ['blocked_external', 'blocked_issue'], wait: until }),
+      ]),
+    ]
+    const b = statusBoard(rs, buildGraph(rs, []), null)
+    const card = (nr: number) => b.columns.flatMap((c) => c.cards).find((c) => c.number === nr)
+    expect(card(1)).toMatchObject({ wait: 'dated', waits: 'waits until 2027-01-13', dated: true, waitForm: 'until' })
+    expect(card(2)).toMatchObject({ wait: 'dated', waits: 'check on 2027-01-13', dated: true, waitForm: 'check_on' })
+    expect(card(3)).toMatchObject({ wait: 'external', waits: 'waits on external', dated: false, waitForm: null })
+    expect(card(4)).toMatchObject({ wait: 'dated', waits: 'waits until 2027-01-13' })
+    // Dated sorts after external inside a column.
+    expect(nums(b, 'ready')).toEqual([3, 1, 2, 4])
+  })
+
+  it('leaves a dated card out of a filter without dated, also with external on', () => {
+    const rs = [repo(R, [iss(1, [], { labels: ['blocked_external'], wait: { form: 'until', date: '2027-01-13' } }), iss(2, [], { labels: ['blocked_external'] })])]
+    const g = buildGraph(rs, [])
+    expect(nums(statusBoard(rs, g, null, new Set(['external'])), 'ready')).toEqual([2])
+    expect(nums(statusBoard(rs, g, null, new Set(['dated'])), 'ready')).toEqual([1])
+  })
+
   it('filters on what a card waits on and counts only the cards shown', () => {
     const { rs, g } = setup()
     const b = statusBoard(rs, g, null, new Set(['issue']))
     expect(nums(b, 'ready')).toEqual([7])
     expect(nums(b, 'done')).toEqual([])
     expect(b.open).toBe(1)
-    const all = statusBoard(rs, g, null, new Set(['none', 'issue', 'external']))
+    const all = statusBoard(rs, g, null, new Set(['none', 'issue', 'external', 'dated']))
     expect(all.columns).toEqual(statusBoard(rs, g, null).columns)
   })
 

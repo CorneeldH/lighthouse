@@ -1,4 +1,4 @@
-import type { Issue, MilestoneRef, Repo, Run } from '../../api/lighthouse'
+import type { Issue, MilestoneRef, Repo, Run, Wait } from '../../api/lighthouse'
 import { parseRank } from './rank'
 
 export type NodeKey = string
@@ -15,6 +15,8 @@ export interface GNode {
   runner: 'controller' | 'interactive' | null
   state: IssueStateName
   blocked: boolean
+  // A blocked_external with a valid wait marker (the server sends `wait` only then).
+  dated: boolean
   uphill: boolean
   depth: number
   waiting: number
@@ -153,6 +155,7 @@ function blankNode(key: NodeKey, repo: string, number: number): GNode {
     runner: null,
     state: 'ready',
     blocked: false,
+    dated: false,
     uphill: false,
     depth: 0,
     waiting: 0,
@@ -190,6 +193,7 @@ function issueNode(repo: Repo, issue: Issue, runs: Run[]): GNode {
     runner: runnerOf(run, issue),
     state,
     blocked,
+    dated: waitFormOf(issue.wait) !== null,
     uphill: active && isUphill(run),
     factor: issue.factor,
     prioWeight: issue.prio_weight,
@@ -382,6 +386,7 @@ export interface Block {
   url: string
   state: IssueStateName
   blocked: boolean
+  dated: boolean
 }
 
 const isOpenState = (state: IssueStateName): boolean => state !== 'done'
@@ -465,6 +470,7 @@ const toBlock = (n: GNode): Block => ({
   url: n.url,
   state: n.state,
   blocked: n.blocked,
+  dated: n.dated,
 })
 
 // Blocks of the closed issues of a milestone, by number.
@@ -478,6 +484,7 @@ function doneBlocksOf(m: RepoMilestone, repoSlug: string): Block[] {
       url: c.url,
       state: 'done',
       blocked: false,
+      dated: false,
     }))
 }
 
@@ -652,12 +659,26 @@ export interface StatusCard {
   waits: string | null
   // The kind of that wait, for the sort and the Waits filter of the board.
   wait: WaitKind
+  dated: boolean
+  // The form of the wait marker of a dated blockade; null without one.
+  waitForm: WaitForm | null
 }
 
-// What a card waits on: nothing, another issue (a blocker or blocked_issue), or a third party
-// (blocked_external alone). The order is the sort order inside a column.
-export type WaitKind = 'none' | 'issue' | 'external'
-export const WAIT_ORDER: readonly WaitKind[] = ['none', 'issue', 'external']
+// What a card waits on: nothing, another issue (a blocker or blocked_issue), a third party
+// (blocked_external without a marker), or a date (blocked_external with a marker, whatever else
+// blocks it). The order is the sort order inside a column.
+export type WaitKind = 'none' | 'issue' | 'external' | 'dated'
+export const WAIT_ORDER: readonly WaitKind[] = ['none', 'issue', 'external', 'dated']
+
+// The forms of a wait marker and the words a card puts before its date.
+export type WaitForm = 'until' | 'check_on'
+const WAIT_FORM_TEXT: Record<WaitForm, string> = { until: 'waits until', check_on: 'check on' }
+
+// The form of a wait as the API sends it, narrowed; null without a wait or for an unknown form.
+function waitFormOf(wait: Wait | null | undefined): WaitForm | null {
+  if (!wait || !Object.hasOwn(WAIT_FORM_TEXT, wait.form)) return null
+  return wait.form as WaitForm
+}
 
 export interface StatusColumn {
   state: IssueStateName
@@ -671,7 +692,17 @@ export const milestoneKey = (repo: string, number: number): string => `${repo}#m
 // cross on the card.
 export const STATUS_ORDER: IssueStateName[] = ['needs_session', 'ready', 'active', 'needs_action', 'done']
 
-function waitOf(node: GNode, graph: Graph, labels: string[]): Pick<StatusCard, 'wait' | 'waits'> {
+type CardWait = Pick<StatusCard, 'wait' | 'waits' | 'dated' | 'waitForm'>
+
+const NO_WAIT: CardWait = { wait: 'none', waits: null, dated: false, waitForm: null }
+
+function waitOf(node: GNode, graph: Graph, issue: Issue | undefined): CardWait {
+  const form = waitFormOf(issue?.wait)
+  if (form !== null && issue?.wait) return { wait: 'dated', waits: `${WAIT_FORM_TEXT[form]} ${issue.wait.date}`, dated: true, waitForm: form }
+  return { ...undatedWait(node, graph, issue?.labels ?? []), dated: false, waitForm: null }
+}
+
+function undatedWait(node: GNode, graph: Graph, labels: string[]): Pick<StatusCard, 'wait' | 'waits'> {
   if (!node.blocked) return { wait: 'none', waits: null }
   const blockers = graph.edges.filter((e) => e.to === node.key).map((e) => graph.nodes.get(e.from) as GNode)
   if (blockers.length > 0) return { wait: 'issue', waits: `waits on ${Math.min(...blockers.map((b) => b.number))}` }
@@ -714,7 +745,7 @@ export function statusBoard(
     if (node.external || !slugs.has(node.repo) || !isOpenState(node.state)) continue
     const ms = isOpenMilestone(node.milestone) ? node.milestone : null
     if (!keep(ms ? milestoneKey(node.repo, ms.number) : MILESTONE_FILTER_BACKLOG)) continue
-    const wait = waitOf(node, graph, issues.get(node.key)?.labels ?? [])
+    const wait = waitOf(node, graph, issues.get(node.key))
     if (!keepWait(wait.wait)) continue
     weight.set(node.key, node.prioWeight)
     columns.get(node.state)?.push({
@@ -746,9 +777,8 @@ export function statusBoard(
           milestone: { number: m.number, title: m.title, state: 'open', url: m.url },
           runner: null,
           state: 'done',
+          ...NO_WAIT,
           blocked: false,
-          waits: null,
-          wait: 'none',
         })
       }
     }
