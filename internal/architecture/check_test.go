@@ -650,3 +650,27 @@ func TestGenerateKeepsCRLFOfFactory(t *testing.T) {
 		t.Errorf("want none, got %v", got)
 	}
 }
+
+// Classification: logic. Fails when lighthouse.toml of this repo stops listing docs/developer/planning/ in [paths] retired.
+func TestLighthouseRepoRefusesRetiredPlanning(t *testing.T) {
+	cfg, err := ReadConfig("../..")
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, d := range cfg.Retired {
+		if d == "docs/developer/planning/" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("lighthouse.toml [paths] retired = %v, want docs/developer/planning/", cfg.Retired)
+	}
+	var got []string
+	checkRetiredDir(&Repo{Config: cfg, Tracked: []string{"docs/developer/planning/x.md"}}, func(p string, line int, format string, args ...any) {
+		got = append(got, p+":"+strconv.Itoa(line))
+	})
+	if len(got) != 1 || got[0] != "docs/developer/planning/x.md:1" {
+		t.Errorf("findings = %v, want [docs/developer/planning/x.md:1]", got)
+	}
+}
