@@ -5,6 +5,7 @@ package priorities
 import (
 	"context"
 	"fmt"
+	"os"
 	"slices"
 
 	"github.com/CorneeldH/lighthouse/internal/forge"
@@ -12,7 +13,11 @@ import (
 	"github.com/CorneeldH/lighthouse/internal/overview"
 	"github.com/CorneeldH/lighthouse/internal/prioweight"
 	"github.com/CorneeldH/lighthouse/internal/repoconfig"
+	"github.com/CorneeldH/lighthouse/internal/waitdate"
 )
+
+// keyBlockedExternal is the `[labels]` key of the label that carries a wait date.
+const keyBlockedExternal = "blocked_external"
 
 // Source is one repository to read: its slug, its forge and its blocking label names.
 type Source struct {
@@ -56,6 +61,16 @@ type Issue struct {
 	PrioWeight float64 `json:"prio_weight"`
 	// Factor is the own milestone factor of the issue, 0 without a ranked milestone.
 	Factor int `json:"factor"`
+	// Wait is the trusted wait date of a blocked_external issue; nil without one, then absent
+	// from the JSON.
+	Wait *Wait `json:"wait,omitempty"`
+}
+
+// Wait is the current trusted wait date of a blocked_external issue. Form is "until" or
+// "check_on", Date is YYYY-MM-DD.
+type Wait struct {
+	Form string `json:"form"`
+	Date string `json:"date"`
 }
 
 // ClosedIssue is an issue of a milestone that counts as done.
@@ -129,11 +144,46 @@ func Plan(ctx context.Context, s Source) (Repo, error) {
 	for _, pi := range p.Issues {
 		r.Issues = append(r.Issues, planIssue(pi, s.Labels))
 	}
+	fillWaits(ctx, s, &r)
 	for _, m := range p.Milestones {
 		r.Milestones = append(r.Milestones, planMilestone(m))
 	}
 	applyWeights(&r)
 	return r, nil
+}
+
+// fillWaits sets Wait on every issue of r that carries blocked_external. It reads the comments
+// of those issues only. A failed read leaves Wait nil for that issue, with one log line: the
+// serve token may not read collaborator permissions, and the view must not fail on that.
+func fillWaits(ctx context.Context, s Source, r *Repo) {
+	var trust *waitdate.Trust
+	for k := range r.Issues {
+		i := &r.Issues[k]
+		if !slices.Contains(i.Labels, keyBlockedExternal) {
+			continue
+		}
+		if trust == nil {
+			trust = waitdate.NewTrust(s.Src)
+		}
+		w, err := issueWait(ctx, s.Src, i.Number, trust)
+		if err != nil {
+			_, _ = fmt.Fprintf(os.Stderr, "lighthouse: wait date %s#%d: %v\n", s.Slug, i.Number, err)
+			continue
+		}
+		i.Wait = w
+	}
+}
+
+func issueWait(ctx context.Context, f forge.Forge, nr int, trust *waitdate.Trust) (*Wait, error) {
+	trusted, err := waitdate.TrustedComments(ctx, f, nr, trust)
+	if err != nil {
+		return nil, err
+	}
+	w, _, ok := waitdate.Current(trusted)
+	if !ok || w.Form == waitdate.FormNone {
+		return nil, nil
+	}
+	return &Wait{Form: string(w.Form), Date: w.Date}, nil
 }
 
 func planIssue(pi forge.PlanIssue, l repoconfig.Labels) Issue {

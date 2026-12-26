@@ -1,4 +1,4 @@
-import type { Issue, MilestoneRef, Repo, Run } from '../../api/lighthouse'
+import type { Issue, MilestoneRef, Repo, Run, Wait } from '../../api/lighthouse'
 import { parseRank } from './rank'
 
 export type NodeKey = string
@@ -18,6 +18,10 @@ export interface GNode {
   // What the blockade waits on, as in StatusCard; 'none' and null without one.
   wait: WaitKind
   waits: string | null
+  // A blocked_external with a valid wait marker (the server sends `wait` only then).
+  dated: boolean
+  // The form of that marker; null without one.
+  waitForm: WaitForm | null
   uphill: boolean
   depth: number
   waiting: number
@@ -158,6 +162,8 @@ function blankNode(key: NodeKey, repo: string, number: number): GNode {
     blocked: false,
     wait: 'none',
     waits: null,
+    dated: false,
+    waitForm: null,
     uphill: false,
     depth: 0,
     waiting: 0,
@@ -313,19 +319,26 @@ function computeWeight(
   return weight
 }
 
-// What a node waits on: nothing, a blocker (lowest open number), blocked_external alone, or a
-// blocked_issue label without a relation.
+// What a node waits on: a date (blocked_external with a wait marker, whatever else it carries),
+// nothing, a blocker (lowest open number), blocked_external alone, or a blocked_issue label without
+// a relation.
 function waitOf(
   node: GNode,
   edges: Graph['edges'],
   nodes: Map<NodeKey, GNode>,
   labels: string[],
-): Pick<GNode, 'wait' | 'waits'> {
-  if (!node.blocked) return { wait: 'none', waits: null }
+  marker: Wait | undefined,
+): Pick<GNode, 'wait' | 'waits' | 'dated' | 'waitForm'> {
+  const form = waitFormOf(marker)
+  if (form !== null && marker) {
+    return { wait: 'dated', waits: `${WAIT_FORM_TEXT[form]} ${marker.date}`, dated: true, waitForm: form }
+  }
+  const none = { dated: false, waitForm: null }
+  if (!node.blocked) return { wait: 'none', waits: null, ...none }
   const blockers = edges.filter((e) => e.to === node.key).map((e) => nodes.get(e.from) as GNode)
-  if (blockers.length > 0) return { wait: 'issue', waits: `waits on ${Math.min(...blockers.map((b) => b.number))}` }
-  if (labels.includes('blocked_external') && !labels.includes('blocked_issue')) return { wait: 'external', waits: 'waits on external' }
-  return { wait: 'issue', waits: 'waits on issue' }
+  if (blockers.length > 0) return { wait: 'issue', waits: `waits on ${Math.min(...blockers.map((b) => b.number))}`, ...none }
+  if (labels.includes('blocked_external') && !labels.includes('blocked_issue')) return { wait: 'external', waits: 'waits on external', ...none }
+  return { wait: 'issue', waits: 'waits on issue', ...none }
 }
 
 export function buildGraph(repos: Repo[], runs: Run[]): Graph {
@@ -355,9 +368,12 @@ export function buildGraph(repos: Repo[], runs: Run[]): Graph {
   const labels = new Map<NodeKey, string[]>(
     repos.flatMap((r) => (r.issues ?? []).map((i) => [keyOf(r.slug, i.number), i.labels ?? []] as const)),
   )
+  const markers = new Map<NodeKey, Wait>(
+    repos.flatMap((r) => (r.issues ?? []).filter((i) => i.wait).map((i) => [keyOf(r.slug, i.number), i.wait as Wait] as const)),
+  )
   keys.forEach((k, i) => {
     const node = nodes.get(k) as GNode
-    Object.assign(node, waitOf(node, edges, nodes, labels.get(k) ?? []))
+    Object.assign(node, waitOf(node, edges, nodes, labels.get(k) ?? [], markers.get(k)))
     const c = comp[i]
     node.component = c
     node.depth = depth[c]
@@ -429,6 +445,7 @@ export interface Block {
   state: IssueStateName
   blocked: boolean
   waits: string | null
+  dated: boolean
 }
 
 const isOpenState = (state: IssueStateName): boolean => state !== 'done'
@@ -513,6 +530,7 @@ const toBlock = (n: GNode): Block => ({
   state: n.state,
   blocked: n.blocked,
   waits: n.waits,
+  dated: n.dated,
 })
 
 // Blocks of the closed issues of a milestone, by number.
@@ -527,6 +545,7 @@ function doneBlocksOf(m: RepoMilestone, repoSlug: string): Block[] {
       state: 'done',
       blocked: false,
       waits: null,
+      dated: false,
     }))
 }
 
@@ -701,12 +720,26 @@ export interface StatusCard {
   waits: string | null
   // The kind of that wait, for the sort and the Waits filter of the board.
   wait: WaitKind
+  dated: boolean
+  // The form of the wait marker of a dated blockade; null without one.
+  waitForm: WaitForm | null
 }
 
-// What a card waits on: nothing, another issue (a blocker or blocked_issue), or a third party
-// (blocked_external alone). The order is the sort order inside a column.
-export type WaitKind = 'none' | 'issue' | 'external'
-export const WAIT_ORDER: readonly WaitKind[] = ['none', 'issue', 'external']
+// What a card waits on: nothing, another issue (a blocker or blocked_issue), a third party
+// (blocked_external without a marker), or a date (blocked_external with a marker, whatever else
+// blocks it). The order is the sort order inside a column.
+export type WaitKind = 'none' | 'issue' | 'external' | 'dated'
+export const WAIT_ORDER: readonly WaitKind[] = ['none', 'issue', 'external', 'dated']
+
+// The forms of a wait marker and the words a card puts before its date.
+export type WaitForm = 'until' | 'check_on'
+const WAIT_FORM_TEXT: Record<WaitForm, string> = { until: 'waits until', check_on: 'check on' }
+
+// The form of a wait as the API sends it, narrowed; null without a wait or for an unknown form.
+function waitFormOf(wait: Wait | null | undefined): WaitForm | null {
+  if (!wait || !Object.hasOwn(WAIT_FORM_TEXT, wait.form)) return null
+  return wait.form as WaitForm
+}
 
 export interface StatusColumn {
   state: IssueStateName
@@ -769,6 +802,8 @@ export function statusBoard(
       blocked: node.blocked,
       wait: node.wait,
       waits: node.waits,
+      dated: node.dated,
+      waitForm: node.waitForm,
     })
   }
 
@@ -787,9 +822,11 @@ export function statusBoard(
           milestone: { number: m.number, title: m.title, state: 'open', url: m.url },
           runner: null,
           state: 'done',
-          blocked: false,
-          waits: null,
           wait: 'none',
+          waits: null,
+          dated: false,
+          waitForm: null,
+          blocked: false,
         })
       }
     }
