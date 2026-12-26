@@ -1,7 +1,9 @@
 package initcmd
 
 import (
+	"os"
 	"os/exec"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -123,7 +125,7 @@ func TestLocalInitLeavesGitStatusClean(t *testing.T) {
 		t.Errorf("git status --porcelain after init --local:\n%s", got)
 	}
 	// What stays on stderr is about the machine (host.toml, the pre-push block), not the files.
-	for _, bad := range []string{"COULD NOT CHECK", "commit", "ignored by git", "warning: .claude", "AGENTS.md"} {
+	for _, bad := range []string{"COULD NOT CHECK", "commit", "ignored by git", "warning: .claude", agentsMDPath} {
 		if strings.Contains(r.err, bad) {
 			t.Errorf("stderr names %q:\n%s", bad, r.err)
 		}
@@ -137,7 +139,7 @@ func TestLocalInitLeavesGitStatusClean(t *testing.T) {
 // project, or the own lines of CLAUDE.local.md getting lost.
 func TestLocalBlocksInCLAUDELocal(t *testing.T) {
 	const agents = "# Project rules\n\n- theirs\n"
-	root := committedRepo(t, map[string]string{"AGENTS.md": agents})
+	root := committedRepo(t, map[string]string{agentsMDPath: agents})
 	write(t, root, "CLAUDE.local.md", "# Mine\n\n- keep me\n")
 	if r := run(t, root, "", localOpt); r.code != 0 {
 		t.Fatalf("rc %d\n%s\n%s", r.code, r.out, r.err)
@@ -148,7 +150,7 @@ func TestLocalBlocksInCLAUDELocal(t *testing.T) {
 			t.Errorf("CLAUDE.local.md lacks %q:\n%s", want, got)
 		}
 	}
-	if b := read(t, root, "AGENTS.md"); b != agents {
+	if b := read(t, root, agentsMDPath); b != agents {
 		t.Errorf("AGENTS.md changed:\n%s", b)
 	}
 	if exists(root, "CLAUDE.md") {
@@ -183,11 +185,11 @@ func TestLocalSettingsLocalKeepsUserKeys(t *testing.T) {
 // installs workflows, which would show in git status or run on the forge of someone else.
 func TestLocalSkipsSeedsAndWorkflows(t *testing.T) {
 	root := committedRepo(t, nil)
-	r := run(t, root, "", all(realCore, strict, localOpt, func(o *Options) { o.Labels, o.Direction = true, true }))
+	r := run(t, root, "", all(realCore, strict, localOpt))
 	if r.code != 0 {
 		t.Fatalf("rc %d\n%s\n%s", r.code, r.out, r.err)
 	}
-	for _, p := range []string{".github", ".gitlab", ".gitleaks.toml", projectconfig.DefaultGlossaryPath, projectconfig.DefaultLabelsPath, ".gitignore", ".gitattributes", "AGENTS.md", "CLAUDE.md"} {
+	for _, p := range []string{".github", ".gitlab", ".gitleaks.toml", projectconfig.DefaultGlossaryPath, projectconfig.DefaultLabelsPath, ".gitignore", ".gitattributes", agentsMDPath, "CLAUDE.md"} {
 		if exists(root, p) {
 			t.Errorf("%s written by a local install", p)
 		}
@@ -305,7 +307,7 @@ func wantAll(t *testing.T, name string, list []string, want ...string) {
 // the blocks in CLAUDE.local.md and the hooks in settings.local.json stay behind.
 func TestUninstallLocalReadsLocalFiles(t *testing.T) {
 	const agents = "# Project rules\n"
-	root := committedRepo(t, map[string]string{"AGENTS.md": agents})
+	root := committedRepo(t, map[string]string{agentsMDPath: agents})
 	write(t, root, "CLAUDE.local.md", "# Mine\n")
 	write(t, root, ".claude/settings.local.json", `{"env": {"MINE": "1"}}`)
 	if r := run(t, root, "", localOpt); r.code != 0 {
@@ -320,7 +322,164 @@ func TestUninstallLocalReadsLocalFiles(t *testing.T) {
 	if got := read(t, root, ".claude/settings.local.json"); strings.Contains(got, "hooks/lighthouse") {
 		t.Errorf("settings.local.json keeps a lighthouse hook:\n%s", got)
 	}
-	if got := read(t, root, "AGENTS.md"); got != agents {
+	if got := read(t, root, agentsMDPath); got != agents {
 		t.Errorf("AGENTS.md changed:\n%s", got)
+	}
+}
+
+// Class: filesystem plus cli-output. At risk: a refusal that names only part of the tracked
+// paths, so the user needs a second run to see the rest, or a write before the refusal.
+func TestLocalRefusesTrackedPathsInOneList(t *testing.T) {
+	root := committedRepo(t, map[string]string{
+		"lighthouse.toml":               "level = \"light\"\n",
+		".claude/hooks/lighthouse/g.sh": "#!/bin/bash\necho theirs\n",
+	})
+	r := run(t, root, "", localOpt)
+	if r.code == 0 {
+		t.Fatal("want a refusal, got exit 0")
+	}
+	for _, p := range []string{"lighthouse.toml", ".claude/hooks/lighthouse/g.sh"} {
+		if !strings.Contains(r.err, p) {
+			t.Errorf("stderr %q does not name %s", r.err, p)
+		}
+	}
+	if got := gitStatus(t, root); got != "" {
+		t.Errorf("git status after the refusal:\n%s", got)
+	}
+}
+
+// Class: cli-output. At risk: an explicit seed flag dropped without a word, so the user thinks
+// the labels or direction documents were set up.
+func TestLocalRefusesSeedFlags(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		mod  func(*Options)
+		want string
+	}{
+		{"labels", func(o *Options) { o.Labels = true }, "--labels is not available with --local"},
+		{"create-labels", func(o *Options) { o.Labels, o.CreateLabels = true, true }, "--labels is not available with --local"},
+		{"direction", func(o *Options) { o.Direction = true }, "--direction is not available with --local"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := committedRepo(t, nil)
+			r := run(t, root, "", all(localOpt, tc.mod))
+			if r.code == 0 || !strings.Contains(r.err, tc.want) {
+				t.Fatalf("rc %d, stderr %q; want %q", r.code, r.err, tc.want)
+			}
+			if got := gitStatus(t, root); got != "" || exists(root, "lighthouse.toml") {
+				t.Errorf("a refused run wrote files:\n%s", got)
+			}
+		})
+	}
+	t.Run("upgrade of a local install", func(t *testing.T) {
+		root := committedRepo(t, nil)
+		if r := run(t, root, "", localOpt); r.code != 0 {
+			t.Fatalf("local init: rc %d\n%s", r.code, r.err)
+		}
+		r := run(t, root, "", all(upgrade, yes, func(o *Options) { o.Direction = true }))
+		if r.code == 0 || !strings.Contains(r.err, "--direction is not available with --local") {
+			t.Fatalf("rc %d, stderr %q", r.code, r.err)
+		}
+	})
+}
+
+// Class: filesystem. At risk: CLAUDE.local.md hiding the AGENTS.md of the project (Claude Code
+// reads AGENTS.md only without a CLAUDE.md or CLAUDE.local.md), an import where a CLAUDE.md
+// already exists, or an import that changes on every --upgrade.
+func TestLocalImportsAgentsMD(t *testing.T) {
+	const agents = "# Project rules\n"
+	for _, tc := range []struct {
+		name       string
+		files      map[string]string
+		wantImport bool
+	}{
+		{"AGENTS.md only", map[string]string{agentsMDPath: agents}, true},
+		{"with CLAUDE.md", map[string]string{agentsMDPath: agents, "CLAUDE.md": "# Ours\n"}, false},
+		{"with .claude/CLAUDE.md", map[string]string{agentsMDPath: agents, ".claude/CLAUDE.md": "# Ours\n"}, false},
+		{"no AGENTS.md", nil, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := committedRepo(t, tc.files)
+			if r := run(t, root, "", localOpt); r.code != 0 {
+				t.Fatalf("rc %d\n%s\n%s", r.code, r.out, r.err)
+			}
+			wantAgentsImport(t, read(t, root, "CLAUDE.local.md"), tc.wantImport)
+			wantUpgradeNoChanges(t, root)
+			if tc.files[agentsMDPath] != "" && read(t, root, agentsMDPath) != agents {
+				t.Error("AGENTS.md changed")
+			}
+		})
+	}
+}
+
+// wantAgentsImport fails t unless the core block of got holds the AGENTS.md import exactly when
+// want, and got holds it at most once.
+func wantAgentsImport(t *testing.T, got string, want bool) {
+	t.Helper()
+	begin, end := strings.Index(got, "<!-- lighthouse:begin core -->"), strings.Index(got, "<!-- lighthouse:end core -->")
+	if begin < 0 || end < begin {
+		t.Fatalf("no core block:\n%s", got)
+	}
+	if has := hasLine([]byte(got[begin:end]), "@AGENTS.md"); has != want {
+		t.Errorf("@AGENTS.md in the block = %v, want %v:\n%s", has, want, got)
+	}
+	if strings.Count(got, "@AGENTS.md") > 1 {
+		t.Errorf("more than one import:\n%s", got)
+	}
+}
+
+// wantUpgradeNoChanges fails t unless --upgrade --yes without the flag prints only `No changes.`
+// and leaves git status clean.
+func wantUpgradeNoChanges(t *testing.T, root string) {
+	t.Helper()
+	if r := run(t, root, "", all(upgrade, yes)); r.code != 0 || r.out != "No changes.\n" {
+		t.Errorf("upgrade: rc %d out %q err %q", r.code, r.out, r.err)
+	}
+	if got := gitStatus(t, root); got != "" {
+		t.Errorf("git status after upgrade:\n%s", got)
+	}
+}
+
+// Class: filesystem. At risk: a write that fails halfway leaving the files it did write
+// visible in git status, because the exclude block comes only after the files.
+func TestLocalExcludeBeforeFiles(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root writes into a read-only directory")
+	}
+	root := committedRepo(t, nil)
+	locked := filepath.Join(root, ".lighthouse", "scripts")
+	if err := os.MkdirAll(locked, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(locked, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(locked, 0o755) })
+	r := run(t, root, "", localOpt)
+	if r.code == 0 {
+		t.Fatalf("want a failed write, got exit 0\n%s", r.out)
+	}
+	if !exists(root, ".claude/hooks/lighthouse/g.sh") {
+		t.Fatal("the run failed before any file was written; the test proves nothing")
+	}
+	if got := gitStatus(t, root); got != "" {
+		t.Errorf("git status after a partial write:\n%s", got)
+	}
+}
+
+// Class: filesystem. At risk: an --upgrade without changes that leaves a lost exclude block
+// lost, so every local file shows in git status.
+func TestLocalUpgradeRestoresExclude(t *testing.T) {
+	root := committedRepo(t, nil)
+	if r := run(t, root, "", localOpt); r.code != 0 {
+		t.Fatalf("local init: rc %d\n%s", r.code, r.err)
+	}
+	write(t, root, ".git/info/exclude", "# mine\n")
+	if gitStatus(t, root) == "" {
+		t.Fatal("removing the block shows nothing; the test proves nothing")
+	}
+	wantUpgradeNoChanges(t, root)
+	if got := read(t, root, ".git/info/exclude"); !strings.HasPrefix(got, "# mine\n") {
+		t.Errorf("own line lost:\n%s", got)
 	}
 }

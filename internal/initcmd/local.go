@@ -4,7 +4,9 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"slices"
 	"strings"
 
@@ -30,7 +32,12 @@ func localMode(o Options, root string) (bool, error) {
 // settings file of the hooks and permissions, and the file of the instruction blocks. The zero
 // value is a normal install. Every step that reads or writes them asks this value, so that a
 // later --upgrade or uninstall reads where init wrote.
-type files struct{ local bool }
+type files struct {
+	local bool
+	// exclude are the lines of the exclude block of a local run, set once the units are known;
+	// nil for a normal run.
+	exclude []string
+}
 
 // settings is the settings file of the run.
 func (f files) settings() string {
@@ -48,28 +55,26 @@ func (f files) instructions() string {
 	return agentsMDPath
 }
 
-// localTargets are the paths every local install writes besides the unit files, which
-// refuseTrackedUnits checks: together they are every path the plan of a local run can write
-// (planProjectFiles writes nothing there), so none of them may be tracked yet.
+// localTargets are the paths every local install writes besides the unit files: together with
+// those they are every path the plan of a local run can write (planProjectFiles writes nothing
+// there), so refuseTrackedUnits checks them all.
 func localTargets() []string {
 	return []string{configPath, localinstall.Instructions, localinstall.Settings, manifest.Path, created.Path}
 }
 
-// refuseTrackedUnits refuses a local run when git tracks the file of a desired unit: the install
-// would manage, and uninstall delete, a file of the project. It runs before the conflict check,
-// so the refusal names the tracked path instead of a local change.
+// refuseTrackedUnits refuses a local run when git tracks a path it would write: one of
+// localTargets or the file of a desired unit (the install would manage, and uninstall delete, a
+// file of the project). One refusal names them all. It runs before the conflict check, so the
+// refusal names the tracked path instead of a local change, and before anything is written.
 func refuseTrackedUnits(o Options, root string, desired []packs.Unit) error {
 	if !o.files.local {
 		return nil
 	}
-	var paths []string
+	paths := localTargets()
 	for _, u := range desired {
 		if u.Kind == packs.KindFile {
 			paths = append(paths, u.Path)
 		}
-	}
-	if len(paths) == 0 {
-		return nil
 	}
 	return refuseTracked(root, paths)
 }
@@ -114,26 +119,24 @@ func refuseConversion(o Options, root string, initialized bool) error {
 	return nil
 }
 
-// checkLocal runs the checks of a local run before the plan is built and reports whether the
-// run is local. Without --local the config only decides whether this is a local run: an
-// unreadable lighthouse.toml is no reason to fail here, later steps report it as before.
-func checkLocal(o Options, root string) (bool, error) {
-	if !o.Local {
-		if on, err := localMode(o, root); err != nil || !on {
-			return false, nil
-		}
+// localRun binds o to the files of the run: local with --local or `[init] local = true`.
+// Without --local an unreadable lighthouse.toml counts as a normal run; later steps report it
+// as before. A local run refuses the flags of what a local install never writes: the label
+// taxonomy (and the labels on the forge) and the direction documents. A level that turns the
+// labels on stays silent: levelSetsLabels is off in a local run.
+func localRun(o Options, root string) (Options, error) {
+	local, err := localMode(o, root) // with --local it is true without reading anything
+	o.files = files{local: local && err == nil}
+	if !o.files.local {
+		return o, nil
 	}
-	return true, refuseTracked(root, localTargets())
-}
-
-// localOptions binds o to the files of a local run and turns off what a local install never
-// writes: the label taxonomy (and the labels on the forge) and the direction documents.
-func localOptions(o Options, local bool) Options {
-	o.files = files{local: local}
-	if local {
-		o.Labels, o.CreateLabels, o.Direction = false, false, false
+	switch {
+	case o.Labels || o.CreateLabels:
+		return o, errors.New("--labels is not available with --local: a local install writes no label taxonomy and creates no labels on the forge")
+	case o.Direction:
+		return o, errors.New("--direction is not available with --local: a local install seeds no direction documents")
 	}
-	return o
+	return o, nil
 }
 
 // localSkipLine says on a first local init what a local install leaves out.
@@ -173,14 +176,47 @@ func localExclude(o Options, desired []packs.Unit, worktreeValue string) []strin
 	return excludePaths(desired, []string{worktreeIgnoreRule(worktreeValue), workIgnoreRule})
 }
 
-// writeLocalExclude puts the exclude block of a local run into info/exclude of the common git dir.
-// WorktreeOnly leaves the shared git dir alone; the main checkout wrote the block.
-func writeLocalExclude(o Options, root string, lines []string) error {
+// writeLocalExclude puts the exclude block of a local run into info/exclude of the common git
+// dir. It runs right before the files are written (and on a run without changes), so a write
+// that fails halfway leaves nothing visible in git status. WorktreeOnly leaves the shared git
+// dir alone; the main checkout wrote the block.
+func writeLocalExclude(o Options, root string) error {
 	if !o.files.local || o.WorktreeOnly {
 		return nil
 	}
-	if err := reconcileExclude(root, lines); err != nil {
+	if err := reconcileExclude(root, o.files.exclude); err != nil {
 		return fmt.Errorf("info/exclude: %w", err)
 	}
 	return nil
+}
+
+// agentsImport is the line that makes Claude Code read AGENTS.md through CLAUDE.local.md.
+const agentsImport = "@AGENTS.md"
+
+// importsAgentsMD reports whether the instruction block of a local run must import AGENTS.md:
+// Claude Code reads AGENTS.md only when no CLAUDE.md, .claude/CLAUDE.md or CLAUDE.local.md is
+// found, so CLAUDE.local.md would hide the AGENTS.md of the project. With a CLAUDE.md the project
+// decides what is read. It only checks which files exist.
+func importsAgentsMD(root string) bool {
+	has := func(rel string) bool {
+		_, err := os.Stat(filepath.Join(root, filepath.FromSlash(rel)))
+		return err == nil
+	}
+	return has(agentsMDPath) && !has(claudeMDPath) && !has(".claude/CLAUDE.md")
+}
+
+// localUnits gives the units of a local run: the core block starts with agentsImport when
+// importsAgentsMD says so. The line is part of the block unit, so the manifest records it,
+// --upgrade sees no change and uninstall removes it with the block. A normal run keeps desired.
+func localUnits(o Options, root string, desired []packs.Unit) []packs.Unit {
+	if !o.files.local || !importsAgentsMD(root) {
+		return desired
+	}
+	out := slices.Clone(desired)
+	for i, u := range out {
+		if u.Kind == packs.KindBlock && u.ID == "core" {
+			out[i].Content = append([]byte(agentsImport+"\n\n"), u.Content...)
+		}
+	}
+	return out
 }

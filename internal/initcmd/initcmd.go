@@ -197,11 +197,9 @@ func execute(o Options) error {
 	if err != nil {
 		return err
 	}
-	local, err := checkLocal(o, root)
-	if err != nil {
+	if o, err = localRun(o, root); err != nil {
 		return err
 	}
-	o = localOptions(o, local)
 	all, err := loadAll(o.Packs, o.Version)
 	if err != nil {
 		return err
@@ -248,6 +246,8 @@ func execute(o Options) error {
 		return err
 	}
 	reportMissingDeps(o, reqs, kind)
+	desired = localUnits(o, root, desired)
+	o.files.exclude = localExclude(o, desired, worktreeValue(lookup))
 	changes, err := unitChanges(o, root, desired, m)
 	if err != nil {
 		return err
@@ -255,7 +255,7 @@ func execute(o Options) error {
 
 	scanStand, blockStand, scanBlock, scanShipped := secretScanSetup(o.Packs, resolved)
 	dep := readDependabotKey(lookup, kind)
-	seeds := seeding{exclude: localExclude(o, desired, worktreeValue(lookup)), labelsPath: labelsPath, labelsTemplate: corePack.LabelsTemplate, direction: direction, dependabot: kind == "github", dependabotOff: dep.off, dependabotUnreadable: dep.unreadable, directionTemplates: corePack.DirectionTemplates, writeLevel: writeLevel, memoryStand: resolved.Stand("memory-gate"), worktreeValue: worktreeValue(lookup), secretScanStand: scanStand, glossary: glossary, glossaryTemplate: corePack.GlossaryTemplate}
+	seeds := seeding{labelsPath: labelsPath, labelsTemplate: corePack.LabelsTemplate, direction: direction, dependabot: kind == "github", dependabotOff: dep.off, dependabotUnreadable: dep.unreadable, directionTemplates: corePack.DirectionTemplates, writeLevel: writeLevel, memoryStand: resolved.Stand("memory-gate"), worktreeValue: worktreeValue(lookup), secretScanStand: scanStand, glossary: glossary, glossaryTemplate: corePack.GlossaryTemplate}
 	plan, err := buildPlan(o, root, names, desired, changes, tables, haveRepo, seeds)
 	if err != nil {
 		return err
@@ -268,9 +268,6 @@ func execute(o Options) error {
 	}
 	noChanges, err := writePlan(o, root, in, plan, paths, lookup, labelsPath, levelLine, sec)
 	if err != nil {
-		return err
-	}
-	if err := writeLocalExclude(o, root, seeds.exclude); err != nil {
 		return err
 	}
 	// The block is no file of the plan (.git/hooks is not tracked): it follows the plan, applied or empty.
@@ -531,7 +528,7 @@ func writePlan(o Options, root string, in *prompt.Reader, plan map[string]*plann
 	settings := sec.decision.Settings
 	if len(paths) == 0 && len(settings) == 0 {
 		reportBudget(o, plan, lookup)
-		return true, nil
+		return true, writeLocalExclude(o, root)
 	}
 	showDiffs(o, plan, paths)
 	reportBudget(o, plan, lookup)
@@ -561,6 +558,9 @@ func writePlan(o Options, root string, in *prompt.Reader, plan map[string]*plann
 func writeFiles(o Options, root string, plan map[string]*planned, paths []string, levelLine string) error {
 	if len(paths) == 0 {
 		return nil
+	}
+	if err := writeLocalExclude(o, root); err != nil {
+		return err
 	}
 	if err := applyAll(root, plan, paths, apply); err != nil {
 		return err
@@ -759,8 +759,7 @@ func writes(a reconcile.Action, force bool) bool {
 
 // seeding is what buildPlan seeds besides the units: files that are the project's once written.
 type seeding struct {
-	exclude              []string // the lines of the exclude block of a local install, nil for a normal one
-	labelsPath           string   // "" without --labels
+	labelsPath           string // "" without --labels
 	labelsTemplate       []byte
 	direction            bool   // wantsDirection
 	dependabot           bool   // the forge is github
@@ -804,7 +803,7 @@ func buildPlan(o Options, root string, names []string, desired []packs.Unit, cha
 	if err := planProjectFiles(o, root, plan, load, desired, seeds, &add); err != nil {
 		return nil, err
 	}
-	recordCreatedFiles(o, plan, seeds, &add)
+	recordCreatedFiles(o, plan, &add)
 	if err := planCreated(root, load, add); err != nil {
 		return nil, err
 	}
@@ -832,7 +831,7 @@ func planProjectFiles(o Options, root string, plan map[string]*planned, load fun
 // recordCreatedFiles records in add the files this run creates outside the units, so uninstall
 // removes them: those of a normal install in Files, the local files of a local install in
 // LocalFiles, with the lines of its exclude block.
-func recordCreatedFiles(o Options, plan map[string]*planned, seeds seeding, add *created.Created) {
+func recordCreatedFiles(o Options, plan map[string]*planned, add *created.Created) {
 	isNew := func(rel string) bool { p := plan[rel]; return p != nil && !p.existed && p.new != nil }
 	shared := []string{configPath, agentsMDPath, claudeMDPath, settingsPath, gitattributesPath, gitignorePath}
 	if o.files.local {
@@ -842,7 +841,7 @@ func recordCreatedFiles(o Options, plan map[string]*planned, seeds seeding, add 
 				add.LocalFiles = append(add.LocalFiles, rel)
 			}
 		}
-		add.ExcludeLines = seeds.exclude
+		add.ExcludeLines = o.files.exclude
 	}
 	for _, rel := range shared {
 		if isNew(rel) {
