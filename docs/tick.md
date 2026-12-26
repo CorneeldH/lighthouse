@@ -846,7 +846,7 @@ groen is.
   - **`red`** start een fix-pr-run met `reason_ci_rerun_red`; bij het plafond van fix-pr-runs gaat het issue terug met
     `reason_ci_rerun_red_ceiling`.
   - **Overige antwoorden.** Vrije tekst en het antwoord `human` tellen onder de beslisser `human` niet als antwoord: de
-    Vraag blijft open tot `flaky` of `red`. (De hint in de Vraag noemt `human` nog wel als keuze.)
+    Vraag blijft open tot `flaky` of `red`.
   - **Plafond.** Per head telt `maxRerunsPerHead = 3` besluiten. Is het plafond bereikt en is er nog een rode job
     zonder besluit, dan gaat het issue terug naar een mens met `reason_ci_rerun_ceiling`, niet de rode route. Zijn
     alle rode jobs al besloten of gevraagd, dan volgt de rode route.

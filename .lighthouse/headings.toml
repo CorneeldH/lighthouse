@@ -899,8 +899,8 @@ nl = "Antwoord met `yes`, of met `no <reden>`."
 en = "Answer with `yes`, or with `no <reason>`."
 
 [decision_answer_hint_ci_rerun]
-nl = "Antwoord met `flaky`, `red` of `human`, eventueel gevolgd door een reden."
-en = "Answer with `flaky`, `red` or `human`, optionally followed by a reason."
+nl = "Antwoord met `flaky` of `red`, eventueel gevolgd door een reden."
+en = "Answer with `flaky` or `red`, optionally followed by a reason."
 
 [decision_advice]
 nl = "Advies van de reviewers"
