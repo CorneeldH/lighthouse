@@ -957,3 +957,82 @@ func TestUninstallKeepsProjectPlugin(t *testing.T) {
 	}
 	settingsHasPlugin(t, root, "true")
 }
+
+// Red when uninstall leaves the auto-mode-setup override init set, or the emptied "skillOverrides".
+func TestUninstallDropsAutoModeSetup(t *testing.T) {
+	isolateMemory(t)
+	root := newRepo(t)
+	if r := initMemory(t, root, "light", nil); r.code != 0 {
+		t.Fatalf("init: rc %d\n%s%s", r.code, r.out, r.err)
+	}
+	if r := runUninstall(t, root); r.code != 0 {
+		t.Fatalf("uninstall: rc %d\n%s%s", r.code, r.out, r.err)
+	}
+	if exists(root, ".claude/settings.json") {
+		if got := read(t, root, ".claude/settings.json"); strings.Contains(got, "skillOverrides") {
+			t.Errorf("skillOverrides left:\n%s", got)
+		}
+	}
+}
+
+// Red when uninstall removes another skill override of the project, or the container that holds it.
+func TestUninstallKeepsOtherSkillOverrides(t *testing.T) {
+	isolateMemory(t)
+	root := newRepo(t)
+	write(t, root, ".claude/settings.json", `{"hooks": {}}`+"\n")
+	if r := initMemory(t, root, "light", nil); r.code != 0 {
+		t.Fatalf("init: rc %d\n%s%s", r.code, r.out, r.err)
+	}
+	was := read(t, root, ".claude/settings.json")
+	key := `"auto-mode-setup": "off"`
+	with := strings.Replace(was, key, `"other": "on", `+key, 1)
+	if with == was {
+		t.Fatalf("init wrote no override:\n%s", was)
+	}
+	write(t, root, ".claude/settings.json", with)
+	if r := runUninstall(t, root); r.code != 0 {
+		t.Fatalf("uninstall: rc %d\n%s%s", r.code, r.out, r.err)
+	}
+	got := read(t, root, ".claude/settings.json")
+	if !strings.Contains(got, `"other": "on"`) || strings.Contains(got, "auto-mode-setup") {
+		t.Errorf("want only other left:\n%s", got)
+	}
+}
+
+// Red when uninstall removes an auto-mode-setup value the project changed after init.
+func TestUninstallKeepsChangedAutoModeSetup(t *testing.T) {
+	isolateMemory(t)
+	root := newRepo(t)
+	write(t, root, ".claude/settings.json", `{"hooks": {}}`+"\n")
+	if r := initMemory(t, root, "light", nil); r.code != 0 {
+		t.Fatalf("init: rc %d\n%s%s", r.code, r.out, r.err)
+	}
+	was := read(t, root, ".claude/settings.json")
+	with := strings.Replace(was, `"auto-mode-setup": "off"`, `"auto-mode-setup": "on"`, 1)
+	if with == was {
+		t.Fatalf("init wrote no override:\n%s", was)
+	}
+	write(t, root, ".claude/settings.json", with)
+	if r := runUninstall(t, root); r.code != 0 {
+		t.Fatalf("uninstall: rc %d\n%s%s", r.code, r.out, r.err)
+	}
+	if got := read(t, root, ".claude/settings.json"); !strings.Contains(got, `"auto-mode-setup": "on"`) {
+		t.Errorf("changed value removed:\n%s", got)
+	}
+}
+
+// Red when uninstall removes an "off" the project had before init, so created.toml does not record it.
+func TestUninstallKeepsProjectAutoModeSetup(t *testing.T) {
+	isolateMemory(t)
+	root := newRepo(t)
+	write(t, root, ".claude/settings.json", `{"skillOverrides": {"auto-mode-setup": "off"}}`+"\n")
+	if r := initMemory(t, root, "light", nil); r.code != 0 {
+		t.Fatalf("init: rc %d\n%s%s", r.code, r.out, r.err)
+	}
+	if r := runUninstall(t, root); r.code != 0 {
+		t.Fatalf("uninstall: rc %d\n%s%s", r.code, r.out, r.err)
+	}
+	if got := read(t, root, ".claude/settings.json"); !strings.Contains(got, `"auto-mode-setup": "off"`) {
+		t.Errorf("project value removed:\n%s", got)
+	}
+}
