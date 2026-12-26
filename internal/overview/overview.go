@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"slices"
 	"sort"
-	"strings"
 	"sync"
 
 	"github.com/CorneeldH/lighthouse/internal/forge"
@@ -215,7 +214,7 @@ func readBoard(ctx context.Context, r RepoSource) (statuses []IssueStatus, in, b
 }
 
 // markOpenPRs sets OpenPR on the statuses in Status Controller that have an open PR on the branch
-// issue-<nr> or issue-<nr>-…. It reads the open PRs once, and only when such a status exists; a
+// of the issue (issuestate.OnIssueBranch). It reads the open PRs once, and only when such a status exists; a
 // failing read leaves every OpenPR false, because a partial answer must not hide an issue.
 func markOpenPRs(ctx context.Context, src forge.Forge, statuses []IssueStatus) {
 	if !slices.ContainsFunc(statuses, func(s IssueStatus) bool { return s.Status == statusController }) {
@@ -227,9 +226,8 @@ func markOpenPRs(ctx context.Context, src forge.Forge, statuses []IssueStatus) {
 	}
 	for k := range statuses {
 		s := &statuses[k]
-		branch := fmt.Sprintf("issue-%d", s.Issue)
 		s.OpenPR = s.Status == statusController && slices.ContainsFunc(prs, func(p forge.OpenPR) bool {
-			return p.HeadRef == branch || strings.HasPrefix(p.HeadRef, branch+"-")
+			return issuestate.OnIssueBranch(s.Issue, p.HeadRef)
 		})
 	}
 }

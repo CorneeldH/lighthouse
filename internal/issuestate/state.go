@@ -9,6 +9,8 @@ package issuestate
 
 import (
 	"slices"
+	"strconv"
+	"strings"
 
 	"github.com/CorneeldH/lighthouse/internal/forge"
 	"github.com/CorneeldH/lighthouse/internal/repoconfig"
@@ -146,4 +148,11 @@ func OpenBlockers(bs []forge.Blocker) []int {
 		}
 	}
 	return out
+}
+
+// OnIssueBranch reports whether a PR head branch belongs to issue nr: issue-<nr> or
+// issue-<nr>-…. Only the branch name counts; the repo of the head is not known.
+func OnIssueBranch(nr int, headRef string) bool {
+	branch := "issue-" + strconv.Itoa(nr)
+	return headRef == branch || strings.HasPrefix(headRef, branch+"-")
 }
