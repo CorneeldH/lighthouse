@@ -133,6 +133,7 @@ direction IDs a spec or plan cites, and the CLA gate on contributions.
   `vendor/modules.txt`, cgo, CI config changes.
 - **Contributions.** `tools/check_cla` checks that every identity in a pull request is signed.
 - **demo-video on the website and in the docs.** The pack is listed in `docs/site/data/packs.json` and `docs/site/data/config.json`, with the user guide in `docs/demo-video.md`; the site tests (`docs/site/test/packs.test.mjs`) cover the new pack entry.
+- **Questions and ask (#877).** `lighthouse questions measure` and `lighthouse questions rights` (`internal/cli/questions*.go`) measure and show the decision right per question kind; `lighthouse ask --kind` (`internal/cli/ask_kind.go`) puts the kind in the Question header and refuses a kind set to `self` before any session check, also with `--dry-run` ([ask.md](../ask.md#soort-vraag), [scores.md](../scores.md#de-scores-questionrecommendation-en-questionanswer-877)).
 
 ## Invariants
 
