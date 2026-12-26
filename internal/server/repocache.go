@@ -19,9 +19,12 @@ import (
 const WakeWindow = 10 * time.Minute
 
 // Unopenable is a configured repo serve cannot open, with the reason. Slug is the path from
-// the configuration when the slug is unknown or a duplicate.
+// the configuration when the slug is unknown or a duplicate. Pos is its index among all
+// configured repos, openable or not (the configuration order), so NewRepoCache can put it
+// back between the repos that open.
 type Unopenable struct {
 	Slug, Reason string
+	Pos          int
 }
 
 // RepoCacheOptions are the timings of a RepoCache (zero is the default constant) and its
@@ -66,9 +69,10 @@ type RepoCache struct {
 	unopenable map[string]string
 }
 
-// NewRepoCache returns a cache of srcs, which has built nothing yet; Run starts it. The repos
-// of unopenable have no refreshers and show as failed with their reason. Slugs lists srcs
-// first and then unopenable, each in the order given.
+// NewRepoCache returns a cache of srcs, which has built nothing yet; Run starts it. srcs are
+// in configuration order; each repo of unopenable goes in at its Pos, so Slugs (and with it
+// sources) is the configuration order. Those repos have no refreshers and show as failed
+// with their reason.
 func NewRepoCache(srcs []overview.RepoSource, unopenable []Unopenable, opts RepoCacheOptions) *RepoCache {
 	c := &RepoCache{opts: opts.withDefaults(), repos: make(map[string]*cachedRepo, len(srcs)),
 		unopenable: make(map[string]string, len(unopenable))}
@@ -76,8 +80,9 @@ func NewRepoCache(srcs []overview.RepoSource, unopenable []Unopenable, opts Repo
 		c.order = append(c.order, s.Slug)
 		c.repos[s.Slug] = c.newRepo(s)
 	}
-	for _, u := range unopenable {
-		c.order = append(c.order, u.Slug)
+	byPos := slices.SortedStableFunc(slices.Values(unopenable), func(a, b Unopenable) int { return cmp.Compare(a.Pos, b.Pos) })
+	for _, u := range byPos {
+		c.order = slices.Insert(c.order, min(max(u.Pos, 0), len(c.order)), u.Slug)
 		c.unopenable[u.Slug] = u.Reason
 	}
 	return c

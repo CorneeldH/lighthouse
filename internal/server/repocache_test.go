@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -249,7 +250,7 @@ func TestRepoCacheStrictWithoutReposIsNotConfigured(t *testing.T) {
 // Production change that turns it red: an unopenable repo left out of Slugs, or not failed
 // with its reason.
 func TestRepoCacheUnopenableIsFailedSource(t *testing.T) {
-	c := cacheOf([]string{cacheA}, map[string]*cacheForge{cacheA: {}}, []Unopenable{{Slug: cacheBroken, Reason: cacheNoToken}}, RepoCacheOptions{})
+	c := cacheOf([]string{cacheA}, map[string]*cacheForge{cacheA: {}}, []Unopenable{{Slug: cacheBroken, Reason: cacheNoToken, Pos: 1}}, RepoCacheOptions{})
 	if got := c.Slugs(); len(got) != 2 || got[0] != cacheA || got[1] != cacheBroken {
 		t.Fatalf("Slugs = %v", got)
 	}
@@ -376,4 +377,58 @@ func TestRepoCacheStaleThresholdsMatchIntervals(t *testing.T) {
 		t.Fatalf("thresholds %v / %v, want %v / %v", priorities.OverviewStaleAfter, priorities.PlanningStaleAfter,
 			RefreshInterval+BuildTimeout, PrioritiesInterval+BuildTimeout)
 	}
+}
+
+// Production change that turns it red: Slugs, Inputs or the sources listing the repos that
+// open first and the unopenable ones after, instead of the configuration order.
+func TestRepoCacheKeepsConfigurationOrder(t *testing.T) {
+	const cacheC, cacheD, cacheX = "o/c", "o/d", "o/x"
+	fakes := map[string]*cacheForge{cacheA: {}, cacheC: {}, cacheD: {}}
+	// Out of order on purpose: the cache must place them by Pos.
+	unopenable := []Unopenable{{Slug: cacheX, Reason: cacheNoToken, Pos: 2}, {Slug: cacheBroken, Reason: cacheNoToken, Pos: 1}}
+	c := cacheOf([]string{cacheA, cacheC, cacheD}, fakes, unopenable, RepoCacheOptions{})
+	want := []string{cacheA, cacheBroken, cacheX, cacheC, cacheD}
+	if got := c.Slugs(); !slices.Equal(got, want) {
+		t.Fatalf("Slugs = %v, want %v", got, want)
+	}
+	_, _, srcs := priorities.Assemble(time.Now(), priorities.ForInbox, c.Inputs(c.Slugs(), nil))
+	got := make([]string, 0, len(srcs))
+	for _, s := range srcs {
+		got = append(got, s.Slug)
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("sources = %v, want %v", got, want)
+	}
+}
+
+// Production change that turns it red: Strict with a maxAge other than RefreshInterval +
+// BuildTimeout (150 s), or reading Latest, so it waits for fresh data or gives stale data.
+func TestRepoCacheStrictWaitsWhenOlderThanIntervalPlusTimeout(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		const build = 5 * time.Second
+		fakes := map[string]*cacheForge{cacheA: {ovDelay: build}}
+		// A short wake window: no build comes on its own after the one a Strict starts.
+		c := cacheOf([]string{cacheA}, fakes, nil, RepoCacheOptions{Wake: time.Second})
+		stop := running(c)
+		defer stop()
+		strictTook := func() time.Duration {
+			t.Helper()
+			start := time.Now()
+			if _, err := c.Strict(context.Background()); err != nil {
+				t.Fatalf("Strict: %v", err)
+			}
+			return time.Since(start)
+		}
+		strictTook()
+		// 140 s old: given at once; its Want starts a build in the background.
+		time.Sleep(140*time.Second - build)
+		if d := strictTook(); d != 0 {
+			t.Fatalf("Strict on data of 140 s took %v, want at once", d)
+		}
+		// That build started at 140 s; 151 s later its data is too old.
+		time.Sleep(151 * time.Second)
+		if d := strictTook(); d != build {
+			t.Errorf("Strict on data of 151 s took %v, want %v for a new build", d, build)
+		}
+	})
 }
