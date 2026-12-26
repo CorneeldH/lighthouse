@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -14,6 +15,7 @@ import (
 	"github.com/CorneeldH/lighthouse/internal/localinstall"
 	"github.com/CorneeldH/lighthouse/internal/manifest"
 	"github.com/CorneeldH/lighthouse/internal/packs"
+	"github.com/CorneeldH/lighthouse/internal/reconcile"
 )
 
 // localKey is the config key that marks a local install (#1065).
@@ -230,4 +232,116 @@ func localUnits(o Options, root string, desired []packs.Unit) []packs.Unit {
 		}
 	}
 	return out
+}
+
+// worktreeSource finds the checkout whose local install a fresh linked worktree at root takes
+// its files from: the first worktree of the repository (the main checkout leads the list) other
+// than root that holds a manifest and runs in local mode. "" when there is none: root is no
+// linked worktree of a local install.
+func worktreeSource(root string) (string, error) {
+	out, err := exec.Command("git", "-C", root, "worktree", "list", "--porcelain").Output()
+	if err != nil {
+		return "", fmt.Errorf("git worktree list: %w", err)
+	}
+	for _, block := range strings.Split(string(out), "\n\n") {
+		var dir string
+		bare := false
+		for _, line := range strings.Split(block, "\n") {
+			switch {
+			case strings.HasPrefix(line, "worktree "):
+				dir = filepath.Clean(strings.TrimPrefix(line, "worktree "))
+			case line == "bare":
+				bare = true
+			}
+		}
+		if dir == "" || bare || sameDir(dir, root) {
+			continue
+		}
+		if _, err := manifest.Read(dir); err != nil {
+			continue
+		}
+		if on, err := localMode(Options{}, dir); err == nil && on {
+			return dir, nil
+		}
+	}
+	return "", nil
+}
+
+// sameDir reports whether a and b are one directory, symlinks resolved.
+func sameDir(a, b string) bool {
+	ra, errA := filepath.EvalSymlinks(a)
+	rb, errB := filepath.EvalSymlinks(b)
+	return errA == nil && errB == nil && ra == rb
+}
+
+// seedWorktree makes a fresh linked worktree of a local install ready for init: ignored files
+// never reach a worktree, so it has no lighthouse.toml, manifest or created.toml. It copies
+// those byte for byte from the checkout that has them (the hooks and `lighthouse config` read
+// lighthouse.toml from the worktree root, and a default would set other stands). The run then
+// is an --upgrade: the units the manifest lists and the worktree lacks are laid down again.
+// A repository without a local install elsewhere, or a worktree that has a manifest already, is
+// left alone. WorktreeOnly stays out: it writes nothing outside the worktree root, and this
+// reads another checkout.
+func seedWorktree(o Options) (Options, error) {
+	root, err := repoRoot(o.Dir)
+	if err != nil {
+		return o, nil // openRepo reports it
+	}
+	if _, err := manifest.Read(root); err == nil || !errors.Is(err, fs.ErrNotExist) {
+		return o, nil
+	}
+	src, err := worktreeSource(root)
+	if err != nil || src == "" {
+		return o, err
+	}
+	for _, rel := range []string{configPath, manifest.Path, created.Path} {
+		if err := copyMissing(src, root, rel); err != nil {
+			return o, err
+		}
+	}
+	o.Upgrade = true
+	_, _ = fmt.Fprintf(o.Out, "local: new worktree of a local install; took lighthouse.toml and the manifest from %s\n", src)
+	return o, nil
+}
+
+// copyMissing copies rel from src to dst unless dst has it or src lacks it.
+func copyMissing(src, dst, rel string) error {
+	to := filepath.Join(dst, filepath.FromSlash(rel))
+	if _, err := os.Stat(to); err == nil {
+		return nil
+	}
+	b, err := os.ReadFile(filepath.Join(src, filepath.FromSlash(rel)))
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(to), 0o755); err != nil {
+		return err
+	}
+	return os.WriteFile(to, b, 0o644)
+}
+
+// forgiveLocalWorktree turns the conflict of a unit that the manifest lists and a linked
+// worktree of a local install lacks into a replace: every file of a local install is ignored,
+// so a fresh worktree has none of them, and that is no local change. It covers the blocks, hooks
+// and permissions that live in the local files too. A unit that is present but edited stays a
+// conflict. The main checkout keeps its conflicts: there a missing file is a deletion.
+func forgiveLocalWorktree(o Options, root string, changes []reconcile.Change) []reconcile.Change {
+	if !o.files.local || !isLinkedWorktree(root) {
+		return changes
+	}
+	for i, c := range changes {
+		if c.Action == reconcile.Conflict && c.Desired != nil && !c.Current.Present && c.Entry != nil {
+			changes[i].Action = reconcile.Replace
+		}
+	}
+	return changes
+}
+
+// isLinkedWorktree reports whether root is a linked worktree: its .git is a file, not a directory.
+func isLinkedWorktree(root string) bool {
+	fi, err := os.Stat(filepath.Join(root, ".git"))
+	return err == nil && !fi.IsDir()
 }
