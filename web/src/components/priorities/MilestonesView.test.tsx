@@ -248,7 +248,24 @@ describe('MilestonesView', () => {
     expect(within(row(`${A}#m1`)).queryByTestId('todo-list')).toBeNull()
   })
 
-  it('lists the open issues after "to do:" in block order, without outside blockers, once the blocks are too narrow for a number', () => {
+  it('gives the open blocks room for their number and narrows the done blocks when equal blocks are too narrow', () => {
+    // Five equal blocks in 100 px: (100 - 4 * 2) / 5 = 18.4 px, too narrow. Two open blocks of
+    // MIN_LABEL_WIDTH plus three done blocks of 3 px and the gaps: 56 + 9 + 8 = 73 px, which fits.
+    const closed = [7, 8, 9].map((n) => ({ number: n, title: `c${n}`, url: `u${n}` }))
+    const r = repo(A, [iss(1, 1), iss(2, 1)], [{ ...ms(1, 3, 2), closed }])
+    barWidth = 100
+    view([r])
+    expect(blocks(`${A}#m1`).map((b) => [b.getAttribute('data-state'), b.textContent])).toEqual([
+      ['done', ''],
+      ['done', ''],
+      ['done', ''],
+      ['ready', '1'],
+      ['ready', '2'],
+    ])
+    expect(within(row(`${A}#m1`)).queryByTestId('todo-list')).toBeNull()
+  })
+
+  it('lists the open issues after "to do:" in block order, without outside blockers, once even the open blocks are too narrow for a number', () => {
     const r = repo(
       A,
       [iss(1, null), iss(2, 1, [[A, 1]]), iss(3, 1), iss(4, 1, [[A, 3]])],
