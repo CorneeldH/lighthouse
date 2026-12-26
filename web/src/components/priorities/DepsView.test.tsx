@@ -101,7 +101,7 @@ describe('DepsView', () => {
     }
   })
 
-  it('underlines the number for needs session and needs action only, without a hash', () => {
+  it('underlines no number, also not for needs session and needs action, and shows no hash', () => {
     view(
       [
         repo(A, [
@@ -114,17 +114,13 @@ describe('DepsView', () => {
       ],
       [A],
     )
-    for (const k of [3, 4, 5]) {
-      const n = within(node(`${A}#${k}`)).getByText(String(k))
-      expect(n.getAttribute('data-underlined')).toBe('true')
-      expect(n.className).toContain('underline')
-      expect(n.className).toContain('decoration-act-mark')
-    }
+    expect(node(`${A}#3`).getAttribute('data-state')).toBe('needs_session')
+    expect(node(`${A}#4`).getAttribute('data-state')).toBe('needs_action')
     expect(node(`${A}#5`).getAttribute('data-state')).toBe('needs_action')
-    for (const k of [1, 6]) {
+    for (const k of [1, 3, 4, 5, 6]) {
       const n = within(node(`${A}#${k}`)).getByText(String(k))
-      expect(n.getAttribute('data-underlined')).toBeNull()
       expect(n.className).not.toContain('underline')
+      expect(n.className).not.toContain('decoration-act-mark')
     }
   })
 
@@ -265,7 +261,6 @@ describe('DepsView', () => {
     expect(ext.className).not.toContain('border-dashed')
     expect(ext.getAttribute('data-external')).toBe('true')
     expect(within(ext).queryByTestId('card-status')).toBeNull()
-    expect(ext.querySelector('[data-underlined]')).toBeNull()
     expect(within(ext).getByText('a/y 9').className).not.toContain('underline')
     expect(ext.style.outline).toBe('')
     expect(ext.hasAttribute('data-needs-human')).toBe(false)

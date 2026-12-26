@@ -1,7 +1,6 @@
 import { blockTitle } from '@/lib/priorities/blockTitle'
 import type { CSSProperties, FocusEventHandler, JSX, MouseEventHandler, PointerEventHandler } from 'react'
 import { issueHref } from '@/lib/issueHref'
-import { HUMAN_TURN_CLASS } from '@/components/linkClass'
 import { roleClass } from '@/components/role'
 import type { GNode } from '@/lib/priorities/derive'
 import { Block } from './Block'
@@ -63,7 +62,6 @@ export function NodeCard({
   describedBy,
 }: Props): JSX.Element {
   const pill = pillValue(node, depsOrder ?? 'crossings')
-  const underlined = node.state === 'needs_session' || node.state === 'needs_action'
   return (
     <a
       href={issueHref(node.repo, node.number, node.url)}
@@ -97,12 +95,7 @@ export function NodeCard({
     >
       <span data-testid="card-strip" className="w-1.5 flex-none self-stretch" style={{ background: color }} />
       {!grey && <Block testId="card-status" className="size-3.5 flex-none" state={node.state} blocked={node.blocked} color={color} title={blockTitle(`${node.number} ${node.title}`, node)} />}
-      <span
-        data-underlined={underlined && !grey ? 'true' : undefined}
-        className={`flex-none text-compact font-semibold${underlined && !grey ? ` ${HUMAN_TURN_CLASS}` : ''}`}
-      >
-        {label}
-      </span>
+      <span className="flex-none text-compact font-semibold">{label}</span>
       <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground" title={node.title}>
         {node.title}
       </span>

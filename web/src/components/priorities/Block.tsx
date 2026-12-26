@@ -1,5 +1,4 @@
 import type { CSSProperties, JSX } from 'react'
-import { HUMAN_TURN_CLASS } from '@/components/linkClass'
 import type { IssueStateName } from '@/lib/priorities/derive'
 import { showsCross } from '@/lib/priorities/highlight'
 import { DIMMED_CLASS } from './dimmed'
@@ -38,7 +37,7 @@ interface Shape {
   style: (color: string) => CSSProperties
   // Classes of the chip that carries the number.
   chip: string
-  // A person is at turn: the shape is light in both themes and the number is underlined.
+  // A person is at turn: the shape is light in both themes.
   human?: boolean
   // The number sits in a pill in the milestone colour; without a number a dot takes its place.
   pill?: boolean
@@ -104,20 +103,15 @@ export function Block({
   const cross = showsCross({ state, blocked })
   const pill = shape.pill ? { ['--ms-color' as string]: color } : undefined
   const cls = `${cross ? 'relative ' : ''}flex items-center justify-center overflow-hidden rounded-sm text-2xs font-bold ${shape.className} ${className}${dimmed ? ` ${DIMMED_CLASS}` : ''}`
-  const underlined = shape.human === true
   const chip =
     label === undefined ? null : (
-      <span
-        data-underlined={underlined ? 'true' : undefined}
-        className={`relative ${shape.chip}${underlined ? ` ${HUMAN_TURN_CLASS}` : ''}`}
-        style={pill}
-      >
+      <span className={`relative ${shape.chip}`} style={pill}>
         {label}
       </span>
     )
   const inner = (
     <>
-      {cross && <Cross onHuman={underlined} />}
+      {cross && <Cross onHuman={shape.human === true} />}
       {chip ??
         (pill && (
           <span data-testid="human-dot" aria-hidden className="human-pill size-[7px] rounded-full" style={pill} />

@@ -6,7 +6,6 @@ import { Block } from './Block'
 afterEach(cleanup)
 
 const STATES: IssueStateName[] = ['done', 'active', 'ready', 'needs_session', 'needs_action']
-const UNDERLINED: IssueStateName[] = ['needs_session', 'needs_action']
 
 const block = () => screen.getByTestId('block')
 
@@ -55,17 +54,11 @@ describe('Block shapes', () => {
     expect(block().hasAttribute('data-needs-human')).toBe(false)
   })
 
-  it.each(STATES)('underlines the number only for needs_session and needs_action (%s)', (state) => {
+  it.each(STATES)('never underlines the number: the fill tells the state (%s)', (state) => {
     render(<Block state={state} color="#2f5bd8" title="t" label={7} />)
     const num = screen.getByText('7')
-    if (UNDERLINED.includes(state)) {
-      expect(num.getAttribute('data-underlined')).toBe('true')
-      expect(num.className).toContain('underline underline-offset-2 decoration-2')
-      expect(num.className).toContain('decoration-act-mark')
-    } else {
-      expect(num.hasAttribute('data-underlined')).toBe(false)
-      expect(num.className).not.toContain('underline')
-    }
+    expect(num.className).not.toContain('underline')
+    expect(num.className).not.toContain('decoration-act-mark')
   })
 
   it.each(['needs_session', 'needs_action'] as IssueStateName[])('draws %s as a white shape with a thin line', (state) => {

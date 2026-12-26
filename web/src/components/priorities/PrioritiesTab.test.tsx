@@ -386,14 +386,14 @@ describe('PrioritiesTab', () => {
       ])
     })
 
-    it('underlines only the labels needs session and needs action', async () => {
+    it('underlines no word in the legend and shows a dot on needs action', async () => {
       stub(() => json(TWO))
       renderTab()
       await screen.findByRole('button', { name: 'a/x' })
-      const underlined = Array.from(document.querySelectorAll('li'))
-        .filter((li) => li.querySelector('span[data-underlined="true"]') !== null)
-        .map((li) => li.textContent)
-      expect(underlined).toEqual(['needs session', 'needs action'])
+      const legend = screen.getByRole('list', { name: 'Legend' })
+      for (const el of Array.from(legend.querySelectorAll('span'))) expect(el.className).not.toContain('underline')
+      const action = within(legend).getAllByTestId('legend-block').find((b) => b.getAttribute('data-state') === 'needs_action')!
+      expect(within(action).getByTestId('human-dot')).toBeTruthy()
     })
 
     it('a shaping milestone keeps its dotted bar border', async () => {
