@@ -205,3 +205,20 @@ func TestRunInstructionsNameExistingSkills(t *testing.T) {
 		t.Error("run.md still carries a roborev rule")
 	}
 }
+
+// #168: a Vraag whose answer is a human action is asked with `--need do`, a decision keeps `decide`.
+func TestRunInstructionsNeedDoForHumanAction(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join("instructions", "run.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := strings.Join(strings.Fields(string(raw)), " ")
+	for _, want := range []string{
+		"pass `--need do`",
+		"a decision keeps the default `--need decide`",
+	} {
+		if !strings.Contains(text, want) {
+			t.Errorf("run.md lacks %q", want)
+		}
+	}
+}

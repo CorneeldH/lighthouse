@@ -224,7 +224,7 @@ The API is read-only. Its routes:
 | `GET /api/health` | the version of the binary and the commit and status of its embedded UI |
 | `GET /api/usage` | the Claude and Codex usage windows |
 | `GET /api/runs` | the open and parked runs and the deferred starts, from the tick state |
-| `GET /api/inbox` | the stacks *Needs action* and *Needs session* of the Inbox tab, from the overview and the priorities `serve` keeps in memory; CLI: `lighthouse inbox` |
+| `GET /api/inbox` | the stacks *Needs action* and *Needs session* and the group *Milestones without open issues* (`empty_milestones`) of the Inbox tab, from the overview and the priorities `serve` keeps in memory; CLI: `lighthouse inbox` |
 | `GET /api/questions` | the open questions, from the overview `serve` keeps in memory (see below); CLI: `lighthouse questions` |
 | `GET /api/returned` | the returned issues, from the same overview; CLI: `lighthouse returned` |
 | `GET /api/cleanup` | the workspaces to clean up, from the database |
@@ -293,7 +293,7 @@ of `gh auth token` (glab for a GitLab repo), so a logged-in `gh` is enough.
 
 `GET /api/inbox` joins that overview with the priorities `serve` also keeps in memory: it makes no
 forge call of its own, and it answers 502 when either of the two failed (503 without repositories or token), never half a stack.
-`lighthouse inbox` prints the same two stacks (`--json`: the body of the endpoint); like
+`lighthouse inbox` prints the same three groups (`--json`: the body of the endpoint); like
 `lighthouse questions` it reads the forge fresh, with the same repositories, flags and exit codes.
 
 A new question or return is on the page within one tick interval (3 minutes) of its comment. The
@@ -479,6 +479,9 @@ small diff gives `<n> coderegels (drempel X)`, and a skip for budget reasons is 
 When an issue closes, the unblock lane removes the blocked label from the issues that waited on
 it and comments on both. It runs as a GitHub Actions workflow with a GitHub App token. GitHub
 only; GitLab has its own route (see the `lighthouse-forge` skill).
+A `needs_action` that a block saved (a `pending_action` marker) comes back once no block label
+is left; a failed restore makes the run red, and a rerun or `lighthouse state restore <nr>`
+puts it back.
 
 1. Create a GitHub App with one permission, `Issues: Read and write` (the workflow asks for
    `permission-issues: write`). Install it on the repository.
@@ -1077,11 +1080,16 @@ decider = "agent"     # rule | agent | human
 decider = "human"     # rule | agent | human
 ```
 
-- **Points.** Only `workflow-push` and `workflow-merge` can be set. Without an entry `workflow-push` is `agent`
+- **Points.** Only `workflow-push`, `workflow-merge`, `ci-rerun` and `question` can be set. Without an entry `workflow-push` is `agent`
   under `review = "enforce"` in `host.toml` and `human` otherwise, and `workflow-merge` is `rule`: the merge
-  as it is today. `decisions-change` is always `human`.
-- **`agent` needs reviewers.** It needs `[[dispatch.workflow_push.reviewers]]` in `host.toml`; without them the point
-  falls back to `human`. A `workflow-push` setting that is not `agent` while `host.toml` says `review = "enforce"`
+  as it is today. `question` is `human`, and `agent` needs `[dispatch.question_judge]` in `host.toml` (see [tick.md](tick.md#dispatchquestion_judge)); it lets a run's own recommendation answer a 🤖 Question. `decisions-change` is always `human`.
+- **`ci-rerun`.** Allows `rule` (default: answer `red`, the fix-pr route as today) and `human` (the tick asks per red
+  job of an own PR whether to rerun it once). `agent` is not allowed and falls back to `human`. A rerun needs the
+  token permission *Actions: read and write* on GitHub (the GitLab token uses the job retry endpoint). A 403 or 404
+  gives the issue back with `reason_ci_rerun_failed`.
+- **`agent` needs reviewers (workflow points only).** For `workflow-push` and `workflow-merge`, `agent` needs
+  `[[dispatch.workflow_push.reviewers]]` in `host.toml`; without them the point falls back to `human`. `question`
+  needs no reviewers: its `agent` needs `[dispatch.question_judge]`. A `workflow-push` setting that is not `agent` while `host.toml` says `review = "enforce"`
   is one line in the tick log.
 - **Where it is read.** The tick reads the table from `origin/<default branch>`, never from a worktree, so a
   branch cannot change its own decider before it is merged. A fault in one point (unknown point or decider,
@@ -1164,7 +1172,10 @@ Telemetry of Codex and OpenCode (#793) is read through that same agentsview, wit
 `~/.codex-specreview` (or the directory in `$CODEX_SPECREVIEW_HOME`) and the data directory of
 OpenCode. Without the second the Codex reviews are missing from the telemetry: the report then
 says `agentsview leest geen Codex` (`no_codex_source`). The sessions of Claude Code do not depend
-on agentsview. Decision and limits: [telemetry-bronnen.md](telemetry-bronnen.md).
+on agentsview. A missing `~/.codex` or OpenCode directory gives no error and no status of its own:
+agentsview then returns no sessions of that harness, the state stays `ok` and the coverage line
+of Codex or OpenCode counts 0 sessions. Only the missing `~/.codex-specreview` is reported.
+Decision and limits: [telemetry-bronnen.md](telemetry-bronnen.md).
 
 Without `[node]` the routes under `/api/node/v1/` answer 404. A profile the tick uses but the node does
 not list gets 400 on transcript, stop and kill. `lighthouse ask` must be on the `PATH` of the agent

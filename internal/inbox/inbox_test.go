@@ -254,8 +254,8 @@ func TestOfBlocked(t *testing.T) {
 		t.Fatalf("items = %v", by)
 	}
 	checkBlocked(t, by[1], true, []priorities.Blocker{{Repo: "x/y", Issue: 8}})
-	checkBlocked(t, by[2], true, []priorities.Blocker{}) // label only: never nil, never "#0"
-	checkBlocked(t, by[3], true, []priorities.Blocker{{Repo: slug, Issue: 9}})
+	checkBlocked(t, by[2], true, []priorities.Blocker{})                        // label only: never nil, never "#0"
+	checkBlocked(t, by[3], false, []priorities.Blocker{{Repo: slug, Issue: 9}}) // needs_action shows no blockade flag
 	checkBlocked(t, by[4], false, []priorities.Blocker{})
 	if want := []int{3}; !reflect.DeepEqual(nums(got.NeedsAction), want) {
 		t.Errorf("NeedsAction = %v, want %v (question + blocker)", nums(got.NeedsAction), want)
@@ -272,14 +272,14 @@ func checkBlocked(t *testing.T, it InboxItem, blocked bool, by []priorities.Bloc
 // Production change that turns it red: returning nil slices, which encode as null.
 func TestOfEmptyListsAreNotNil(t *testing.T) {
 	got := Of(nil, overview.Overview{}, nil)
-	if got.NeedsAction == nil || got.NeedsSession == nil || got.NeedsSessionHidden == nil {
+	if got.NeedsAction == nil || got.NeedsSession == nil || got.NeedsSessionHidden == nil || got.EmptyMilestones == nil {
 		t.Fatalf("nil list: %+v", got)
 	}
 	b, err := json.Marshal(got)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := `{"needs_action":[],"needs_session":[],"needs_session_hidden":[]}`; string(b) != want {
+	if want := `{"needs_action":[],"needs_session":[],"needs_session_hidden":[],"empty_milestones":[]}`; string(b) != want {
 		t.Errorf("json = %s, want %s", b, want)
 	}
 }

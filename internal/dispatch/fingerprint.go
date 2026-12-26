@@ -47,7 +47,10 @@ type fpRun struct {
 	StartedAt time.Time        `json:"started_at"`
 	Stand     *workplace.Stand `json:"stand"` // nil: not measurable
 	MergeSHA  string           `json:"merge_sha,omitempty"`
-	PushedSHA string           `json:"pushed_sha,omitempty"`
+	// UnitGone is true when the run's unit was measured and is not running (#1159): the stop of a
+	// unit changes no stand, so without it the tick would not look. Absent hashes as before.
+	UnitGone  bool   `json:"unit_gone,omitempty"`
+	PushedSHA string `json:"pushed_sha,omitempty"`
 	// PRAt and PRs are of a scheduled run: its pr_at and the PRs of its branch. Empty for an
 	// issue run, whose PRs are on its item, so its hash is as before they existed.
 	PRAt time.Time `json:"pr_at,omitzero"`
@@ -88,6 +91,9 @@ func Fingerprint(pre Pre) string {
 		}
 		if stand, ok := pre.Stands[r.ID]; ok {
 			f.Stand = &stand
+		}
+		if u := pre.Runs[r.ID].Unit; u != nil && !u.Active {
+			f.UnitGone = true
 		}
 		runsIn = append(runsIn, f)
 	}

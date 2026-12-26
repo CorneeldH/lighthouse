@@ -1635,12 +1635,12 @@ func pullHeads(t *testing.T, f Fixture) {
 	merged := "2026-11-18T10:00:00Z"
 	f.AddPullHead(t, forge.PullHead{Number: 1, State: "OPEN", HeadRef: "issue-1-open"})
 	f.AddPullHead(t, forge.PullHead{Number: 2, State: "CLOSED", HeadRef: "issue-2-closed"})
-	f.AddPullHead(t, forge.PullHead{Number: 3, State: "MERGED", MergedAt: merged, HeadRef: "issue-3-merged"})
+	f.AddPullHead(t, forge.PullHead{Number: 3, State: "MERGED", MergedAt: merged, HeadRef: "issue-3-merged", HeadSHA: "0123456789abcdef0123456789abcdef01234567"})
 	f.AddPullHead(t, forge.PullHead{Number: 4, State: "OPEN", HeadRef: "settings/serve-fork", CrossRepo: true})
 	want := []forge.PullHead{
 		{Number: 1, State: "OPEN", HeadRef: "issue-1-open"},
 		{Number: 2, State: "CLOSED", HeadRef: "issue-2-closed"},
-		{Number: 3, State: "MERGED", MergedAt: merged, HeadRef: "issue-3-merged"},
+		{Number: 3, State: "MERGED", MergedAt: merged, HeadRef: "issue-3-merged", HeadSHA: "0123456789abcdef0123456789abcdef01234567"},
 		{Number: 4, State: "OPEN", HeadRef: "settings/serve-fork", CrossRepo: true},
 	}
 	for n := 10; n < 10+page; n++ { // more than one page

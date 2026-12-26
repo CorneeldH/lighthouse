@@ -10,6 +10,7 @@ packages:
 skills:
   - pack/expo/skills/...
   - pack/go/skills/...
+  - pack/demo-video/skills/...
   - pack/python/skills/...
   - pack/shell/skills/...
 paths:
@@ -40,6 +41,7 @@ paths:
 | [internal/importcheck](../../internal/importcheck) | Package importcheck is the gate on undeclared direct imports: it finds the projects of a repository per language, hands each to a Checker and combines the results into one exit code. |
 | [internal/importparse](../../internal/importparse) | Package importparse reads the imports of source files, shared by the checks that need them. |
 | [internal/lintcheck](../../internal/lintcheck) | Package lintcheck is the gate on a repository whose linter is not wired: per language it asks a Checker whether the linter, its pin and the CI step are in place, and combines the answers into one exit code. |
+| [pack/demo-video/skills/demo-video](../../pack/demo-video/skills/demo-video) | Use when making or remaking a demo video of a feature, platform or application — with a Dutch ElevenLabs voice, Dutch and English subtitles and an AI label — from a `story.md` and a `record.py`, driven by the engine `.lighthouse/scripts/demo_video/demo_video.py`. |
 | [pack/expo/skills/refresh-expo-lockfiles](../../pack/expo/skills/refresh-expo-lockfiles) | Refresh the dependencies of the Expo apps in this repository so the CI check on them goes green again. |
 | [pack/go/skills/go-standard](../../pack/go/skills/go-standard) | Use when writing or changing Go in this repository — packages, `_test.go` files, and the gofmt/vet/golangci-lint/race checks on them — and when planning a refactor, merging packages or choosing a test strategy, before a file is open. |
 | [pack/python/skills/python-standard](../../pack/python/skills/python-standard) | Use when writing or changing Python in this repository's source or test directories — modules, pytest tests, and the ruff/ty checks on them — and when planning a refactor, merging modules or choosing a test strategy, before a file is open. |
@@ -232,6 +234,9 @@ is green.
   (direction doc, N1).
 - New Python outside `pack/python`; the bash hooks of the packs stay bash around their linter
   (N3).
+  Exception: `pack/demo-video` ships its own Python (the engine of the demo-video skill). The pack
+  is voluntary: only whoever turns it on needs `uv`, and the hooks and gates stay free of new
+  Python.
 - A stand-alone `go vet` in the Go Stop hook: it ignores `.golangci.yml` and would block on old
   debt that `issues.new-from-rev` hides. Go lints once per turn, not per edit, because a package
   often does not compile halfway through a change.

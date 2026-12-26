@@ -46,6 +46,10 @@ type PR struct {
 	// WideningUnknown is a measurement that could not tell whether the PR touches lighthouse.toml
 	// (a git call failed): no route merges the PR this tick, and nothing is asked or refused.
 	WideningUnknown bool `json:"widening_unknown,omitempty"`
+	// FailedJobs are the names of the red checks with a job id (Check.Job != 0) on the head: the
+	// jobs a rerun can run again. The tick reads them (cli) only for an open red PR of this
+	// repository while the effective decider of ci-rerun is human; a failed read leaves it empty.
+	FailedJobs []string `json:"failed_jobs,omitempty"`
 	// MergedAt is the zero time for a PR that is not merged.
 	MergedAt time.Time `json:"merged_at"`
 	// ClosedAt is the zero time for an open PR; a merged PR has one too.
@@ -316,6 +320,9 @@ type PullHead struct {
 	// MergedAt is the merge time in RFC 3339, UTC; "" for a PR that is not merged.
 	MergedAt string
 	HeadRef  string
+	// HeadSHA is the commit the head branch pointed at when the forge last saw it; "" when the
+	// forge does not say. For a merged PR that is the last commit the PR carried.
+	HeadSHA string
 	// CrossRepo is true for a pull request whose head lives in another repository, such as a
 	// fork: its HeadRef is not a branch of this repository.
 	CrossRepo bool
@@ -358,7 +365,7 @@ func (c *GitHub) PullHeads(ctx context.Context) ([]PullHead, error) {
 		}
 		for _, p := range page {
 			pr := p.pr(false)
-			out = append(out, PullHead{Number: p.Number, State: pr.State, MergedAt: rfc3339(p.MergedAt), HeadRef: p.Head.Ref, CrossRepo: pr.CrossRepo})
+			out = append(out, PullHead{Number: p.Number, State: pr.State, MergedAt: rfc3339(p.MergedAt), HeadRef: p.Head.Ref, HeadSHA: p.Head.SHA, CrossRepo: pr.CrossRepo})
 		}
 	}
 	return out, nil

@@ -11,6 +11,7 @@ import (
 
 	"github.com/CorneeldH/lighthouse/internal/dispatch"
 	"github.com/CorneeldH/lighthouse/internal/forge/forgetest"
+	"github.com/CorneeldH/lighthouse/internal/issuestate"
 	"github.com/CorneeldH/lighthouse/internal/store"
 )
 
@@ -96,8 +97,8 @@ func TestStateShow(t *testing.T) {
 		want             string
 	}{
 		{name: "In progress is active", optionID: "opt-progress", status: "In progress", want: "state: #7 active\n"},
-		{name: "open blocker keeps needs_action from showing", labels: []string{"3-needs-action"}, optionID: "opt-todo", status: "To do",
-			blockers: []map[string]any{{"number": 5, "state": "open"}}, want: "state: #7 ready, blocked\n"},
+		{name: "open blocker does not keep needs_action from showing", labels: []string{"3-needs-action"}, optionID: "opt-todo", status: "To do",
+			blockers: []map[string]any{{"number": 5, "state": "open"}}, want: "state: #7 needs_action\n"},
 		{name: "open blocker on an active issue", optionID: "opt-ctrl", status: "Controller",
 			blockers: []map[string]any{{"number": 5, "state": "open"}}, want: "state: #7 active, blocked\n"},
 		{name: "parked run is active", optionID: "opt-todo", status: "To do",
@@ -181,6 +182,7 @@ func TestStateRefusesBeforeTheForge(t *testing.T) {
 		{"unknown key", stateLabels, []string{"label", "7", "needs-action"}, 1, "state: usage: "},
 		{"unknown key on return", stateLabels, []string{"return", "7", "blocked"}, 1, "state: usage: "},
 		{"not a number", stateLabels, []string{"show", "x7"}, 1, "state: usage: "},
+		{"not a number on restore", stateLabels, []string{"restore", "x7"}, 1, "state: usage: "},
 		{"empty label name in lighthouse.toml", "\n[labels]\nneeds_action = \"\"\n", []string{"label", "7", "needs_action"}, 2,
 			"state: ERROR — ConfigError: "},
 	} {
@@ -298,5 +300,38 @@ func TestDBRunStateDoesNotCreateAMissingDatabase(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Dir(path)); !os.IsNotExist(err) {
 		t.Errorf("stat %s: %v; want the directory not to exist", filepath.Dir(path), err)
+	}
+}
+
+// `state restore` puts back the needs_action a block saved, once the block is gone, and closes
+// the marker; without an open marker it does nothing and writes nothing.
+func TestStateRestore(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		labels []string
+		marker bool
+		want   string
+		writes []string
+	}{
+		{"open marker, block gone", []string{"2-area:x"}, true, "restore: #7 needs_action terug\n",
+			[]string{"POST /repos/Owner/repo/issues/7/labels", "POST /repos/Owner/repo/issues/7/comments"}},
+		{"no marker", nil, false, "restore: #7 niets te doen\n", nil},
+		{"block still there", []string{"3-blocked-external"}, true, "restore: #7 niets te doen\n", nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			stateToml(t, stateLabels+"blocked_external = \"3-blocked-external\"\n", true)
+			srv := stateServer(t, tc.labels, "opt-todo", "To do")
+			if tc.marker {
+				srv.Comments = map[int][]map[string]any{7: {{"body": issuestate.PendingMarker(),
+					"created_at": "2026-12-26T10:00:00Z", "user": map[string]any{"login": "bot"}}}}
+			}
+			code, out, errOut := runState(t, srv, nil, "restore", "7")
+			if code != 0 || out != tc.want || errOut != "" {
+				t.Errorf("state restore = %d, %q, stderr %q; want 0, %q", code, out, errOut, tc.want)
+			}
+			if got := stateWrites(srv); !reflect.DeepEqual(got, tc.writes) {
+				t.Errorf("writes = %v, want %v", got, tc.writes)
+			}
+		})
 	}
 }

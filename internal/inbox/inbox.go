@@ -1,8 +1,9 @@
 // Package inbox is the landing view of what waits on the human: the issues in the state
-// needs_action and needs_session, one list each. The split is issuestate.Of, nothing else; the
-// open questions and the returned issues come from the overview, the labels, blockers and
-// priority weights from the planning. The needs_session list keeps only the issues in the
-// milestone focus of their repo (see focus); the rest is counted per repo, not listed.
+// needs_action and needs_session, one list each, and a third group of open milestones without an
+// open issue. The split is issuestate.Of, nothing else; the open questions and the returned
+// issues come from the overview, the labels, blockers and priority weights from the planning.
+// The needs_session list keeps only the issues in the milestone focus of their repo (see focus);
+// the rest is counted per repo, not listed.
 package inbox
 
 import (
@@ -32,7 +33,17 @@ type InboxItem struct {
 	Returned   string               `json:"returned"`
 	Blocked    bool                 `json:"blocked"`
 	BlockedBy  []priorities.Blocker `json:"blocked_by"`
-	PrioWeight int                  `json:"prio_weight"`
+	PrioWeight float64              `json:"prio_weight"`
+}
+
+// InboxMilestone is an open milestone with no open issue and at least one done. DoD holds the
+// points under its Definition of Done heading; never nil.
+type InboxMilestone struct {
+	Repo   string   `json:"repo"`
+	Number int      `json:"number"`
+	Title  string   `json:"title"`
+	URL    string   `json:"url"`
+	DoD    []string `json:"dod"`
 }
 
 // HiddenCount is how many needs_session issues of one repo fall outside its milestone focus.
@@ -41,12 +52,14 @@ type HiddenCount struct {
 	Count int    `json:"count"`
 }
 
-// InboxBody holds the two stacks and the needs_session issues the focus left out, per repo
-// (sorted by repo, only repos with a count above 0); no list is ever nil.
+// InboxBody holds the two stacks, the needs_session issues the focus left out per repo (sorted
+// by repo, only repos with a count above 0) and the milestones without an open issue; no list
+// is ever nil.
 type InboxBody struct {
-	NeedsAction        []InboxItem   `json:"needs_action"`
-	NeedsSession       []InboxItem   `json:"needs_session"`
-	NeedsSessionHidden []HiddenCount `json:"needs_session_hidden"`
+	NeedsAction        []InboxItem      `json:"needs_action"`
+	NeedsSession       []InboxItem      `json:"needs_session"`
+	NeedsSessionHidden []HiddenCount    `json:"needs_session_hidden"`
+	EmptyMilestones    []InboxMilestone `json:"empty_milestones"`
 }
 
 // ref is the key of an issue across the overview and the planning.
@@ -90,7 +103,7 @@ func inFocus(f map[int]bool, is priorities.Issue) bool {
 	return f == nil || (is.Milestone != nil && f[is.Milestone.Number])
 }
 
-// Of builds the stacks. labels are the blocking label names per repo slug. An open question
+// Of builds the groups. labels are the blocking label names per repo slug. An open question
 // counts only when the overview holds it; a returned issue counts through the needs key of the
 // overview, also when the planning does not know the label yet. An issue the planning does not
 // know is built from the overview alone, without blockers.
@@ -100,7 +113,8 @@ func Of(repos []priorities.Repo, ov overview.Overview, labels map[string]repocon
 		questions: make(map[ref]overview.Question, len(ov.Questions)),
 		returned:  make(map[ref]overview.Returned, len(ov.Returned)),
 		hidden:    make(map[string]int),
-		body:      InboxBody{NeedsAction: []InboxItem{}, NeedsSession: []InboxItem{}, NeedsSessionHidden: []HiddenCount{}},
+		body: InboxBody{NeedsAction: []InboxItem{}, NeedsSession: []InboxItem{}, NeedsSessionHidden: []HiddenCount{},
+			EmptyMilestones: []InboxMilestone{}},
 	}
 	for _, q := range ov.Questions {
 		b.questions[ref{q.Repo, q.Number}] = q
@@ -110,6 +124,7 @@ func Of(repos []priorities.Repo, ov overview.Overview, labels map[string]repocon
 	}
 	seen := b.planned(repos)
 	b.orphans(ov, seen)
+	b.milestones(repos)
 	slices.SortStableFunc(b.body.NeedsAction, compareItems)
 	slices.SortStableFunc(b.body.NeedsSession, compareSession)
 	for repo, n := range b.hidden {
@@ -159,7 +174,7 @@ func (b *builder) orphans(ov overview.Overview, seen map[ref]bool) {
 
 // place joins one issue with what the overview knows of it and puts it on its stack, if any. A
 // needs_session issue outside the milestone focus (focused false) is counted, not listed.
-func (b *builder) place(repo string, nr int, title, url string, blockedBy []priorities.Blocker, weight int, names []string, focused bool) {
+func (b *builder) place(repo string, nr int, title, url string, blockedBy []priorities.Blocker, weight float64, names []string, focused bool) {
 	l := b.labels[repo]
 	it := InboxItem{Repo: repo, Number: nr, Title: title, URL: url, BlockedBy: []priorities.Blocker{}, PrioWeight: weight}
 	it.BlockedBy = append(it.BlockedBy, blockedBy...)

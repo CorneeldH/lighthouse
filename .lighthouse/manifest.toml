@@ -22,7 +22,7 @@ kind = "file"
 path = ".agents/skills/lighthouse-audit-worktrees/SKILL.md"
 package = "core"
 version = "dev"
-sha256 = "dd90ef95ec8921508e377012be38483b7d1c6b6058b20dd9986fbb3376cd465a"
+sha256 = "4b818cdb37e87dc6a61151c7985a5042ec591c969bd82ff36aac78d8b514ba7c"
 
 [[unit]]
 kind = "file"
@@ -176,7 +176,7 @@ kind = "file"
 path = ".agents/skills/lighthouse-route-issue/SKILL.md"
 package = "core"
 version = "dev"
-sha256 = "1d39070df895a37906150d6dd41d7b2a981b8b85dbb2a5e179aa13e35f8ad5b6"
+sha256 = "0a3fe3fc6cf5e4d1f8661c4f4aecdce92f6bfab4cd73e8504ecfc89ba4740f55"
 
 [[unit]]
 kind = "file"
@@ -218,7 +218,7 @@ kind = "file"
 path = ".agents/skills/lighthouse-write-issue/SKILL.md"
 package = "core"
 version = "dev"
-sha256 = "7a8ba6317ebee741ea2aed81b1c1c1e08aaa185f32d703cd6d4cb616f25f1744"
+sha256 = "44837b742c6288cae3def12b5bedbf04e40d21aaf037f22e62bf9167272dfc27"
 
 [[unit]]
 kind = "file"
@@ -295,7 +295,7 @@ kind = "file"
 path = ".claude/hooks/lighthouse/run.sh"
 package = "core"
 version = "dev"
-sha256 = "5f3e187ce82fa9acf1b8c4834e49b4a2a38028d7463288dd448af6997385afec"
+sha256 = "7342328a161f603f91e96747c7ced4e17d0a51ce5904bdd14307c760e9e69cf4"
 
 [[unit]]
 kind = "permission"
@@ -596,7 +596,7 @@ kind = "file"
 path = ".claude/skills/lighthouse-audit-worktrees/SKILL.md"
 package = "core"
 version = "dev"
-sha256 = "dd90ef95ec8921508e377012be38483b7d1c6b6058b20dd9986fbb3376cd465a"
+sha256 = "4b818cdb37e87dc6a61151c7985a5042ec591c969bd82ff36aac78d8b514ba7c"
 
 [[unit]]
 kind = "file"
@@ -750,7 +750,7 @@ kind = "file"
 path = ".claude/skills/lighthouse-route-issue/SKILL.md"
 package = "core"
 version = "dev"
-sha256 = "1d39070df895a37906150d6dd41d7b2a981b8b85dbb2a5e179aa13e35f8ad5b6"
+sha256 = "0a3fe3fc6cf5e4d1f8661c4f4aecdce92f6bfab4cd73e8504ecfc89ba4740f55"
 
 [[unit]]
 kind = "file"
@@ -792,7 +792,7 @@ kind = "file"
 path = ".claude/skills/lighthouse-write-issue/SKILL.md"
 package = "core"
 version = "dev"
-sha256 = "d9e6e22d9e9e571dda455c45014542ca702f9ad123dfdd027bdf55304cb37a93"
+sha256 = "0b5e9b40de854ecb302d203f7ac78af6df440896225d45d0d5e3f81432ceb019"
 
 [[unit]]
 kind = "file"
@@ -855,14 +855,14 @@ kind = "file"
 path = ".lighthouse/components.toml"
 package = "core"
 version = "dev"
-sha256 = "e79e1c7710494be20b601d24103c5395203f345734b5e88a7d178cb97a8838ec"
+sha256 = "5031827ffcab73b7d51ff1640e97d8c9cad516228cde15da75b2f6852af9bd80"
 
 [[unit]]
 kind = "file"
 path = ".lighthouse/headings.toml"
 package = "core"
 version = "dev"
-sha256 = "dbfb1d633ab856ec2946a608046924f6e5f1a636dcbfaf7c76d951e3f8a7a6e0"
+sha256 = "5b4a4e120d11e85fdf35ea7b7b1f449269806f5f3fadd66d7d0a2a04e4ff2226"
 
 [[unit]]
 kind = "file"

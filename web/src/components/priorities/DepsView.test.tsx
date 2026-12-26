@@ -155,6 +155,18 @@ describe('DepsView', () => {
     expect(within(node(`${A}#2`)).queryByTestId('card-pill')).toBeNull()
   })
 
+  it('prio: a fractional prio-weight shows as a rounded whole number, also in the tooltip', () => {
+    view([repo(A, [iss(1, [], { prio_weight: 2.4 }), iss(2, [[A, 1]])])], [A], [], 'prio')
+    expect(pillText(node(`${A}#1`))).toBe('2')
+    expect(within(node(`${A}#1`)).getByTestId('card-pill').getAttribute('title')).toContain('prio-weight 2')
+    expect(within(node(`${A}#1`)).getByTestId('card-pill').getAttribute('title')).not.toContain('2.4')
+  })
+
+  it('prio: a prio-weight that rounds to 0 shows no pill', () => {
+    view([repo(A, [iss(1, [], { prio_weight: 0.4 }), iss(2, [[A, 1]])])], [A], [], 'prio')
+    expect(within(node(`${A}#1`)).queryByTestId('card-pill')).toBeNull()
+  })
+
   it('bij Weight toont de kaart het gewicht, en geen pil bij 0', () => {
     view([repo(A, [iss(1), iss(2, [[A, 1]])])], [A], [], 'weight')
     expect(pillText(node(`${A}#1`))).toBe('1')

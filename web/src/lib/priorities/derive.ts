@@ -54,7 +54,7 @@ export type IssueStateName = 'done' | 'needs_session' | 'needs_action' | 'active
 
 // The state of an open issue and whether a blockade lies on it: the first row that fits (same
 // rows as issuestate.Of in Go); a done issue is never in `issues`. A blockade is a blocked_*
-// label or an open blocker.
+// label or an open blocker; needs_action (open question or label) never shows it.
 export function issueState(
   issue: Issue,
   runs: Run[],
@@ -65,9 +65,9 @@ export function issueState(
     labels.includes('blocked_issue') ||
     labels.includes('blocked_external') ||
     (issue.blocked_by?.length ?? 0) > 0
-  if (issue.open_question) return { state: 'needs_action', blocked }
+  if (issue.open_question) return { state: 'needs_action', blocked: false }
   if (labels.includes('needs_session')) return { state: 'needs_session', blocked }
-  if (labels.includes('needs_action') && !blocked) return { state: 'needs_action', blocked }
+  if (labels.includes('needs_action')) return { state: 'needs_action', blocked: false }
   if (
     liveRun(runs, repo, issue.number) !== undefined ||
     issue.status === 'Controller' ||

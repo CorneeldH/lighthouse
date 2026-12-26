@@ -19,6 +19,16 @@ import (
 	"github.com/CorneeldH/lighthouse/internal/worktreeroot"
 )
 
+// Git verbs and arguments the allowlist and its callers share.
+const (
+	verbSymbolicRef = "symbolic-ref"
+	verbRemote      = "remote"
+	verbDiff        = "diff"
+	verbRevList     = "rev-list"
+	flagCount       = "--count"
+	argGetURL       = "get-url"
+)
+
 // Timeouts: one git call 60 s, one forge lookup 300 s.
 const (
 	GitTimeout   = 60 * time.Second
@@ -57,7 +67,7 @@ type Audit struct {
 // The read-only git allowlist: exactly the verbs this command issues. A verb outside it is a
 // refusal, never an execution.
 var (
-	readonlyVerbs       = set([]string{"worktree", "branch", "status", "rev-list", "diff", "cat-file", "remote"})
+	readonlyVerbs       = set([]string{"worktree", "branch", "status", verbRevList, verbDiff, verbSymbolicRef, verbRemote})
 	readonlyBranchFlags = set([]string{"-a", "--all", "-r", "--remotes", "-v", "-vv", "--verbose", "--show-current"})
 )
 
@@ -71,29 +81,38 @@ func assertReadonly(args []string) error {
 	if !readonlyVerbs[verb] {
 		return fmt.Errorf("git %s: read-only commands only", verb)
 	}
-	switch verb {
-	case "worktree":
-		if len(args) < 2 || args[1] != "list" {
-			sub := "<none>"
-			if len(args) > 1 {
-				sub = args[1]
-			}
-			return fmt.Errorf("git worktree %s: read-only commands only", sub)
-		}
-	case "branch":
-		for _, a := range args[1:] {
-			ok := strings.HasPrefix(a, "-") &&
-				(readonlyBranchFlags[a] || strings.HasPrefix(a, "--format=") || strings.HasPrefix(a, "--sort="))
-			if !ok {
-				return errors.New("git branch: read-only commands only")
-			}
-		}
-	case "remote":
-		if len(args) < 2 || (args[1] != "get-url" && args[1] != "-v") {
-			return errors.New("git remote: read-only commands only")
-		}
+	if check, ok := verbChecks[verb]; ok && !check(args[1:]) {
+		return fmt.Errorf("git %s: read-only commands only", subOf(verb, args))
 	}
 	return nil
+}
+
+// subOf names the part of the refused call: the subcommand of `worktree` and `remote`, else the verb.
+func subOf(verb string, args []string) string {
+	if verb != "worktree" {
+		return verb
+	}
+	if len(args) > 1 {
+		return verb + " " + args[1]
+	}
+	return verb + " <none>"
+}
+
+// verbChecks holds, per verb, what its arguments may be; a verb without an entry takes any.
+var verbChecks = map[string]func(rest []string) bool{
+	"worktree": func(rest []string) bool { return len(rest) >= 1 && rest[0] == "list" },
+	"branch": func(rest []string) bool {
+		for _, a := range rest {
+			if !strings.HasPrefix(a, "-") || (!readonlyBranchFlags[a] && !strings.HasPrefix(a, "--format=") && !strings.HasPrefix(a, "--sort=")) {
+				return false
+			}
+		}
+		return true
+	},
+	verbSymbolicRef: func(rest []string) bool {
+		return len(rest) == 3 && rest[0] == "--short" && rest[1] == "-q" && rest[2] == "HEAD"
+	},
+	verbRemote: func(rest []string) bool { return len(rest) >= 1 && (rest[0] == argGetURL || rest[0] == "-v") },
 }
 
 // collector carries one run of Collect.
@@ -290,19 +309,25 @@ func Collect(ctx context.Context, env Env, repoRoot string) (*Audit, error) {
 		return nil, err
 	}
 	pulls, lookupOK := c.lookupPulls(repo)
+	sessions, sessionsOK := loadSessions(filepath.Join(env.Home, ".claude", "sessions"))
+	if !sessionsOK {
+		_, _ = fmt.Fprintln(c.env.Stderr, "worktree-audit: a session file could not be read — a branch may have a session that this audit does not see, so no row is safe")
+	}
 	in := Inputs{
-		Worktrees:      worktrees,
-		LocalBranches:  local,
-		RemoteBranches: remote,
-		Pulls:          pulls,
-		Probes:         c.probeAll(local, remote, branchesByWorktree(worktrees), pulls, root),
-		Sessions:       loadSessions(filepath.Join(env.Home, ".claude", "sessions")),
-		Transcripts:    map[string]Transcript{},
-		DetachedDirty:  map[string]*bool{},
-		Orphans:        findOrphans(wtRoot, worktrees),
-		PRLookupOK:     lookupOK,
+		Sessions:           sessions,
+		SessionsUnreadable: !sessionsOK,
+		Worktrees:          worktrees,
+		LocalBranches:      local,
+		RemoteBranches:     remote,
+		Pulls:              pulls,
+		Probes:             c.probeAll(local, remote, branchesByWorktree(worktrees), pulls, root),
+		Transcripts:        map[string]Transcript{},
+		DetachedDirty:      map[string]*bool{},
+		Orphans:            findOrphans(wtRoot, worktrees),
+		PRLookupOK:         lookupOK,
 	}
 	c.addWorktreeFacts(&in)
+	in.BranchSessions = c.branchSessions(root, worktrees, sessions)
 	in.Ports = portsOf(in.Orphans)
 	if c.refused != nil {
 		return nil, &Failure{Code: 1, Message: "worktree-audit: " + c.refused.Error()}
@@ -352,7 +377,7 @@ func (c *collector) pulls(repo string) ([]any, bool) {
 		}
 		payload = append(payload, map[string]any{
 			"number": float64(h.Number), "state": state, "merged_at": mergedAt,
-			"head": map[string]any{"ref": h.HeadRef},
+			"head": map[string]any{"ref": h.HeadRef, "sha": h.HeadSHA},
 		})
 	}
 	return payload, true
@@ -380,7 +405,7 @@ func IssuePRHeads(ctx context.Context, env Env, repo string, nr int) ([]string, 
 // probeAll measures every branch that no protected ref covers; the ref of a remote-only branch is
 // `origin/<name>`, and a merged PR skips the content check.
 func (c *collector) probeAll(local, remote []string, byBranch map[string]WorktreeInfo, pulls map[string]PullInfo, root string) map[string]BranchProbe {
-	localSet := set(local)
+	localSet, remoteSet := set(local), set(remote)
 	names := map[string]bool{}
 	for _, n := range append(append([]string(nil), local...), remote...) {
 		names[n] = true
@@ -398,8 +423,16 @@ func (c *collector) probeAll(local, remote []string, byBranch map[string]Worktre
 		if w, ok := byBranch[name]; ok {
 			wt = &w
 		}
-		pull, hasPull := pulls[name]
-		out[name] = c.probe(wt, root, ref, hasPull && pull.State == "merged")
+		var merged *PullInfo
+		if pull, ok := pulls[name]; ok && pull.State == "merged" {
+			merged = &pull
+		}
+		// A local branch and its origin twin can differ: the work after a merge sits on either.
+		var others []string
+		if localSet[name] && remoteSet[name] {
+			others = []string{"origin/" + name}
+		}
+		out[name] = c.probe(wt, root, ref, merged, others...)
 	}
 	return out
 }
@@ -420,30 +453,79 @@ func countOf(out *string) *int {
 }
 
 // probe measures what prune does not catch: a dirty tree, commits on no remote, the tip's shape
-// and, unless skipContent, the commits and files the default branch lacks. nil stays "not
-// measured"; skipContent never turns into an empty list.
-func (c *collector) probe(wt *WorktreeInfo, root, ref string, skipContent bool) BranchProbe {
+// and the commits and files the default branch lacks. A branch whose PR is merged (merged is not
+// nil) skips that content check: a squash merge leaves its commits out of the default branch for
+// good. It is measured against the head of that PR instead: the commits on ref and on otherRefs
+// that the head does not hold are work pushed after the merge. nil stays "not measured";
+// skipping never turns into an empty list.
+func (c *collector) probe(wt *WorktreeInfo, root, ref string, merged *PullInfo, otherRefs ...string) BranchProbe {
 	var p BranchProbe
 	if wt != nil {
 		p.Dirty = dirtyOf(c.git(wt.Path, "status", "--porcelain"))
 	}
-	p.Unpushed = countOf(c.git(root, "rev-list", "--count", ref, "--not", "--remotes"))
-	p.TipCommittedAt, p.RootCommit = parseTipShape(c.git(root, "rev-list", "-1", "--timestamp", "--parents", ref))
-	if skipContent {
+	p.Unpushed = countOf(c.git(root, verbRevList, flagCount, ref, "--not", "--remotes"))
+	p.TipCommittedAt, p.RootCommit = parseTipShape(c.git(root, verbRevList, "-1", "--timestamp", "--parents", ref))
+	if merged != nil {
+		p.AfterMerge, p.AfterMergeUnknown = c.afterMerge(root, merged.HeadSHA, append([]string{ref}, otherRefs...))
 		return p
 	}
 	base := c.policy.DefaultBranch
-	p.OwnCommits = countOf(c.git(root, "rev-list", "--count", base+".."+ref))
-	if changed := c.git(root, "diff", "--name-only", base+"..."+ref); changed != nil {
-		p.UniqueFiles = []string{}
-		for _, path := range pytext.SplitLines(*changed, false) {
-			path = pytext.Strip(path)
-			if path != "" && c.git(root, "cat-file", "-e", base+":"+path) == nil {
-				p.UniqueFiles = append(p.UniqueFiles, path)
+	p.OwnCommits = countOf(c.git(root, verbRevList, flagCount, base+".."+ref))
+	if changed := c.git(root, verbDiff, "--name-only", "--no-renames", base+"..."+ref); changed != nil {
+		p.UniqueFiles = c.differing(root, base, ref, pytext.SplitLines(*changed, false))
+	}
+	return p
+}
+
+// afterMerge counts the commits on refs that the head of the merged PR does not hold, the most of
+// any ref. A head the forge did not name, or one git cannot count against, is unknown.
+func (c *collector) afterMerge(root, head string, refs []string) (*int, bool) {
+	if head == "" {
+		return nil, true
+	}
+	most := 0
+	for _, ref := range refs {
+		n := countOf(c.git(root, verbRevList, flagCount, head+".."+ref))
+		if n == nil {
+			return nil, true
+		}
+		most = max(most, *n)
+	}
+	return &most, false
+}
+
+// differingChunk is how many paths one `git diff` call names.
+const differingChunk = 100
+
+// differing is the paths, of those the branch changed since it left base, whose content on ref
+// is not what base holds now: a changed, added or deleted file. A change that base already holds
+// is no unique work, but an existing file that only the branch changed is, which a plain "does
+// the file exist" check missed. nil when git could not say; never an empty list by failure.
+func (c *collector) differing(root, base, ref string, changed []string) []string {
+	var paths []string
+	for _, path := range changed {
+		if path = pytext.Strip(path); path != "" {
+			paths = append(paths, path)
+		}
+	}
+	unique := []string{}
+	for start := 0; start < len(paths); start += differingChunk {
+		chunk := paths[start:min(start+differingChunk, len(paths))]
+		args := []string{verbDiff, "--name-only", "--no-renames", base, ref, "--"}
+		for _, path := range chunk {
+			args = append(args, ":(literal)"+path)
+		}
+		out := c.git(root, args...)
+		if out == nil {
+			return nil
+		}
+		for _, path := range pytext.SplitLines(*out, false) {
+			if path = pytext.Strip(path); path != "" {
+				unique = append(unique, path)
 			}
 		}
 	}
-	return p
+	return unique
 }
 
 // findOrphans is every directory under root (the resolved `[worktree] root`) that git does not
@@ -493,20 +575,58 @@ func jsonFiles(dir, suffix string) []string {
 
 // loadSessions reads `~/.claude/sessions/*.json`: only running sessions are there. A missing
 // directory is no sessions; a file that cannot be read or parsed is skipped.
-func loadSessions(dir string) map[string]SessionInfo {
+func loadSessions(dir string) (map[string]SessionInfo, bool) {
 	var records []any
+	ok := true
+	if _, err := os.ReadDir(dir); err != nil && !errors.Is(err, os.ErrNotExist) {
+		ok = false // an unreadable directory hides every session in it
+	}
 	for _, name := range jsonFiles(dir, ".json") {
 		data, err := os.ReadFile(filepath.Join(dir, name))
 		if err != nil {
+			ok = false
 			continue
 		}
 		var v any
 		if json.Unmarshal(data, &v) != nil {
+			ok = false
 			continue
 		}
 		records = append(records, v)
 	}
-	return ParseSessions(records)
+	return ParseSessions(records), ok
+}
+
+// branchSessions finds the running sessions that work outside every listed worktree, in another
+// clone of this repo (a kenn-forge workspace has its own clone), and keys them on the branch they
+// have out there. A session counts only when its directory is a checkout whose `origin` is the
+// origin of root; an origin that cannot be read on either side counts, since a session missed
+// would let its branch read as unused. A detached HEAD has no branch to protect.
+func (c *collector) branchSessions(root string, worktrees []WorktreeInfo, sessions map[string]SessionInfo) map[string][]SessionInfo {
+	out := map[string][]SessionInfo{}
+	_, outside := assignSessions(worktrees, sessions)
+	if len(outside) == 0 {
+		return out
+	}
+	own := c.git(root, verbRemote, argGetURL, "origin")
+	for _, s := range outside {
+		if c.env.Alive != nil {
+			if state := c.env.Alive(s.PID); state != nil && !*state {
+				continue
+			}
+		}
+		there := c.git(s.Cwd, verbRemote, argGetURL, "origin")
+		if there == nil || (own != nil && pytext.Strip(*own) != pytext.Strip(*there)) {
+			continue
+		}
+		branch := c.git(s.Cwd, verbSymbolicRef, "--short", "-q", "HEAD")
+		if branch == nil || pytext.Strip(*branch) == "" {
+			continue
+		}
+		name := pytext.Strip(*branch)
+		out[name] = append(out[name], s)
+	}
+	return out
 }
 
 // pyStem is Path(name).stem: the name without its last suffix; a leading dot is no suffix.

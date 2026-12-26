@@ -3,8 +3,10 @@ package report
 import (
 	"context"
 	"errors"
+	"time"
 
 	"github.com/CorneeldH/lighthouse/internal/store"
+	"github.com/CorneeldH/lighthouse/internal/telemetry"
 )
 
 // MachineSeen is a work machine that sent to this hub and when it last did.
@@ -20,6 +22,9 @@ type Source interface {
 	Coverage(ctx context.Context, repo string) (CoverageReport, error)
 	// Machines lists the work machines that sent to this hub; never nil.
 	Machines(ctx context.Context) ([]MachineSeen, error)
+	// Compare reads the differences between the parser and agentsview of repo, the number of
+	// sessions compared and the time of the first comparison (nil when none was).
+	Compare(ctx context.Context, repo string) (diffs []telemetry.SourceDiff, sessions int, first *time.Time, err error)
 }
 
 // TrajectoriesReport is the list of trajectories as the endpoint and the CLI show it.

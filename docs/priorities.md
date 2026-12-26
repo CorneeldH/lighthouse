@@ -114,10 +114,14 @@ De SPA leidt deze begrippen af in `web/src/lib/priorities/derive.ts`; de server 
   [architecture/server.md](architecture/server.md)).
 - **Toestand van een issue.** `issueState` kiest de eerste passende regel: een gesloten issue is
   *done*; een open vraag geeft *needs action*; het label `needs_session` geeft *needs session*;
-  `needs_action` zonder blokkade geeft *needs action*; een live run, bordstatus `Controller` of `In progress` zonder
+  het label `needs_action` geeft *needs action*; een live run, bordstatus `Controller` of `In progress` zonder
   blokkade geeft *active*; de rest is *to do* (intern `ready`). Een blokkade (label
   `blocked_issue` of `blocked_external`, of een open blocker) is geen toestand maar een vlag
-  (`blocked`): het kruis over de vorm. Een gesloten issue is nooit geblokkeerd. De
+  (`blocked`): het kruis over de vorm. Een gesloten issue is nooit geblokkeerd, en *needs action*
+  (open vraag of label) evenmin: die toestand is de overdracht aan een mens. De labels
+  `needs_action` en `blocked_*` staan nooit samen op een issue (zie
+  [developer/labels.md](developer/labels.md), *3- — de blokkade*); een open blocker naast
+  `needs_action` mag wel. De
   milestone-balk groepeert de blokjes per toestand, van links naar rechts: done, needs action,
   active, to do (eerst zonder kruis), needs session. Binnen een groep staat eerst wat het minst diep
   in een keten van blokkades zit, dan op repo (telt alleen in de Backlog, die repo's kan mengen) en
@@ -133,8 +137,18 @@ De SPA leidt deze begrippen af in `web/src/lib/priorities/derive.ts`; de server 
   een factor, een milestone zonder rang heeft factor 0. `factor` is de factor van de eigen
   milestone van het issue. `prio_weight` is die factor plus, voor elk open issue van dezelfde
   repo dat (direct of via een keten) op dit issue wacht, diens factor maal 2^(k-1), met k de
-  langste afstand in stappen; een cyclus telt als één groep. Een blokkeerder in een andere repo
-  telt niet mee. De tick en de triage ordenen met hetzelfde gewicht (zie
+  langste afstand in stappen, maal het aandeel van dit issue in dat wachtende issue (#1153).
+  Een wachtend issue deelt zijn waarde in gelijke delen over zijn blockers en geeft elk deel
+  door langs de eigen blockers van die blocker: wacht #3 op #1 en #2, dan krijgt elk de helft
+  van de waarde van #3 (twee blockers van factor 1 geven #1 en #2 samen 3, niet 4). Vastzittend
+  werk, een issue met `blocked_external` of dat (via een keten) op zo'n issue wacht, geeft zijn
+  waarde alleen aan zijn vastzittende blockers: de gewone blocker van vastzittend werk krijgt
+  niets en het vastzittende werk krijgt alles (#3 wacht op gewone #1 en op `blocked_external`
+  #2: #2 krijgt het hele aandeel, #1 niets). Een cyclus telt als één groep; de leden wachten op
+  elkaar zonder te delen, en de groep zit vast zodra één lid vastzit. Het gewicht is een
+  kommagetal op drie decimalen afgerond; de API geeft het exacte (afgeronde) getal; de graaf,
+  de tick en de triage sorteren erop. Een blokkeerder in een andere repo telt niet mee. De tick leest `blocked_external` van
+  de bordkaarten, de triage ook, `/api/priorities` van alle issues. De tick en de triage ordenen met hetzelfde gewicht (zie
   [`tick.md`](tick.md), *De rem*, en [`triage.md`](triage.md)). De graaf sorteert er zijn
   kolommen mee (zie *Sortering van de graaf*).
 - **Vormentaal van de graaf.** De graaf tekent de status van een issue met dezelfde vormen als de
@@ -185,7 +199,8 @@ De SPA leidt deze begrippen af in `web/src/lib/priorities/derive.ts`; de server 
   De keuze staat in `localStorage` onder `lighthouse.priorities`, veld `depsOrder`; een
   ontbrekende of vreemde waarde, of een blokkerende `localStorage`, valt terug op *Prio-weight*.
   Elke kaart toont één pil met het getal van de gekozen sortering: bij *Prio-weight* het
-  prio-gewicht, bij *Weight* het gewicht (beide alleen als het groter is dan 0), bij *Fewest
+  prio-gewicht als afgerond heel getal (`Math.round`; de sortering gebruikt het exacte gewicht),
+  bij *Weight* het gewicht (beide alleen als het getal na afronden groter is dan 0, dus geen pil bij een prio-gewicht onder 0,5), bij *Fewest
   crossings* het aantal wachtenden vanaf 2. Het sorteergetal vervangt de pil met het aantal
   wachtenden; er staat nooit meer dan één pil op een kaart. De tooltip toont in elke stand
   `N wait · weight W · factor F · prio-weight P`. Wisselen van *Sort* wisselt het getal zonder

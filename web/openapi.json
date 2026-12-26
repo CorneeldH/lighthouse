@@ -843,6 +843,15 @@
       "InboxBody": {
         "additionalProperties": false,
         "properties": {
+          "empty_milestones": {
+            "items": {
+              "$ref": "#/components/schemas/InboxMilestone"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "needs_action": {
             "items": {
               "$ref": "#/components/schemas/InboxItem"
@@ -874,7 +883,8 @@
         "required": [
           "needs_action",
           "needs_session",
-          "needs_session_hidden"
+          "needs_session_hidden",
+          "empty_milestones"
         ],
         "type": "object"
       },
@@ -904,8 +914,8 @@
             "type": "integer"
           },
           "prio_weight": {
-            "format": "int64",
-            "type": "integer"
+            "format": "double",
+            "type": "number"
           },
           "question": {
             "type": "string"
@@ -935,6 +945,41 @@
           "blocked",
           "blocked_by",
           "prio_weight"
+        ],
+        "type": "object"
+      },
+      "InboxMilestone": {
+        "additionalProperties": false,
+        "properties": {
+          "dod": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "number": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "repo": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "repo",
+          "number",
+          "title",
+          "url",
+          "dod"
         ],
         "type": "object"
       },
@@ -974,8 +1019,8 @@
             "type": "boolean"
           },
           "prio_weight": {
-            "format": "int64",
-            "type": "integer"
+            "format": "double",
+            "type": "number"
           },
           "question_need": {
             "type": "string"

@@ -141,6 +141,7 @@ func newServer(t reporter) *Server {
 	s.route(mux, "GET "+p+"/pipelines", s.project(s.listRefPipelines))
 	s.route(mux, "GET "+p+"/pipelines/{pid}/jobs", s.project(s.listPipelineJobs))
 	s.route(mux, "GET "+p+"/jobs/{jid}/trace", s.project(s.jobTrace))
+	s.route(mux, "POST "+p+"/jobs/{jid}/retry", s.project(s.retryJob))
 	s.writeRoutes(mux, p)
 	mux.HandleFunc("POST /api/graphql", s.graphql)
 	mux.HandleFunc("/", s.unexpected)
@@ -945,6 +946,11 @@ func (s *Server) listPipelineJobs(w http.ResponseWriter, r *http.Request) {
 	out := toAny(s.jobs[pid])
 	s.mu.Unlock()
 	paginate(w, r, out)
+}
+
+// retryJob accepts a retry of one job: 201, as GitLab answers. Writes shows it.
+func (s *Server) retryJob(w http.ResponseWriter, _ *http.Request) {
+	writeJSON(w, http.StatusCreated, map[string]any{})
 }
 
 func (s *Server) jobTrace(w http.ResponseWriter, r *http.Request) {

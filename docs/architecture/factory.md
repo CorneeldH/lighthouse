@@ -26,7 +26,7 @@ repo_only:
 | Area | Contents |
 |---|---|
 | [core](core.md) | 47 packages: internal/automemory, internal/bashwrites, internal/boardstart, internal/checkinstr, internal/checkpointscan, internal/codelang, internal/commitgate, internal/datadir, internal/deadline, internal/dirglob, internal/evidence, internal/flock, internal/fnmatch, internal/forge, internal/frontmatter, internal/gitinvocations, internal/gitpath, internal/history, internal/hook, internal/hookcheck, internal/hooks, internal/issuestate, internal/levellog, internal/levelreport, internal/levels, internal/mdlinks, internal/orderedjson, internal/postartefact, internal/prbody, internal/procrun, internal/protocol, internal/pytext, internal/repoidentity, internal/review, internal/roborev, internal/routemark, internal/secretscan, internal/shellcmd, internal/transcripts, internal/turnroots, internal/unblock, internal/vulnscan, internal/weakening, internal/wordcount, internal/workflowguard, internal/worktreeaudit, internal/worktreeroot |
-| [dispatcher](dispatcher.md) | 30 packages: internal/brakefaults, internal/cron, internal/decision, internal/designmetrics, internal/dispatch, internal/experiment, internal/meminfo, internal/nodeapi, internal/nodeserve, internal/pusher, internal/repoconfig, internal/review/compare, internal/runs, internal/scheduled (8), internal/telemetry (5), internal/triage, internal/workplace (3) |
+| [dispatcher](dispatcher.md) | 31 packages: internal/brakefaults, internal/cron, internal/decision, internal/designmetrics, internal/dispatch, internal/experiment, internal/meminfo, internal/nodeapi, internal/nodeserve, internal/pusher, internal/repoconfig, internal/review/compare, internal/runs, internal/scheduled (8), internal/telemetry (6), internal/triage, internal/workplace (3) |
 | [init](init.md) | 17 packages: internal/agentaudit, internal/agentsmd, internal/agentsview, internal/config, internal/created, internal/deps, internal/hostconfig, internal/initcmd, internal/labelmigrate, internal/labels, internal/manifest, internal/packs, internal/projectconfig, internal/reconcile, internal/settings, internal/versionskew, pack |
 | [meta](meta.md) | 3 packages: internal/architecture, internal/kpi, internal/maps |
 | [packs](packs.md) | 5 packages: internal/complexity, internal/gate, internal/importcheck, internal/importparse, internal/lintcheck |
@@ -34,14 +34,14 @@ repo_only:
 | [server](server.md) | 12 packages: internal/forgecache, internal/hubsync, internal/inbox, internal/overview, internal/priorities, internal/prioweight, internal/report, internal/server, internal/steer, internal/store, internal/telemetry/report, internal/web |
 | [settings](settings.md) | 1 packages: internal/settingspr |
 | [usage](usage.md) | 3 packages: internal/park, internal/usage, internal/usageguard |
-| [packs](packs.md) | 7 packs: core, expo, go, node, powershell, python, shell; 6 workflows |
+| [packs](packs.md) | 8 packs: core, demo-video, expo, go, node, powershell, python, shell; 7 workflows |
 
 ## This repo only
 
 | Area | Contents |
 |---|---|
 | [core](core.md) | 6 packages: internal/canary, internal/fixturesetup, internal/forge/forgesuite, internal/gitenvscrub, internal/packcontract, internal/scriptcase |
-| [meta](meta.md) | 6 packages: ci/changelog, ci/domains, ci/loop_roadmap, e2e, internal/repopins, internal/stubbin; 3 workflows |
+| [meta](meta.md) | 6 packages: ci/changelog, ci/domains, ci/loop_roadmap, e2e, internal/repopins, internal/stubbin; 4 workflows |
 | [product](product.md) | 2 packages: tools/check_cla, tools/servedir; 9 workflows |
 | [server](server.md) | 1 packages: internal/telemetry/report/e2efixture |
 | — | internal/**/…test (8) |

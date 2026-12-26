@@ -102,6 +102,42 @@ func (c *GitHub) commitChecks(ctx context.Context, sha string) ([]Check, error) 
 	return out, nil
 }
 
+// failedJob is the first check named name with bucket "fail" and a job id, nil when none.
+func failedJob(checks []Check, name string) *Check {
+	for _, ch := range checks {
+		if ch.Name == name && ch.Bucket == "fail" && ch.Job != 0 {
+			return &ch
+		}
+	}
+	return nil
+}
+
+// RerunJob runs the failed job named job of pull request number again, only while its head is
+// still head. The id of a check-run of GitHub Actions is the id of its job. A token without
+// "Actions: write", or a check-run of another app, answers 403 or 404: that is the error.
+func (c *GitHub) RerunJob(ctx context.Context, number int, head, job string) error {
+	cur, err := c.pullHead(ctx, number)
+	if err != nil {
+		return err
+	}
+	if cur != head {
+		return ErrHeadMoved
+	}
+	checks, err := c.commitChecks(ctx, head)
+	if err != nil {
+		return err
+	}
+	found := failedJob(checks, job)
+	if found == nil {
+		return fmt.Errorf("forge: no failed job named %q on %s", job, head)
+	}
+	_, err = c.do(ctx, http.MethodPost, c.repoURL("/actions/jobs/"+strconv.FormatInt(found.Job, 10)+"/rerun"), nil, nil)
+	if err != nil {
+		return fmt.Errorf("forge: rerun job %q: %w", job, err)
+	}
+	return nil
+}
+
 // finishedCheck is the first check named name that is not pending, nil when there is none.
 func finishedCheck(checks []Check, name string) *Check {
 	for _, ch := range checks {
