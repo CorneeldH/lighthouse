@@ -166,3 +166,24 @@ func TestEffectiveQuestionAgentNeedsJudge(t *testing.T) {
 		}
 	}
 }
+
+// Red when an unset resume point stops being human.
+func TestResumeEffectiveWithoutSettingIsHuman(t *testing.T) {
+	if got, err := Effective(PointResume, Settings{}, nil, nil); got != KindHuman || err != nil {
+		t.Errorf("Effective = %s, %v; want human, nil", got, err)
+	}
+}
+
+// Red when the resume point checks the reviewers instead of the question judge.
+func TestResumeAgentNeedsQuestionJudge(t *testing.T) {
+	s := mustSettings(t, "[decisions.resume]\ndecider = \"agent\"\n")
+	got, err := Effective(PointResume, s, hostWith(hostconfig.ReviewShadow, 1), nil)
+	const fault = "resume: decider agent needs [dispatch.question_judge] in host.toml"
+	if got != KindHuman || err == nil || err.Error() != fault {
+		t.Errorf("no judge: %s, %v; want human, %q", got, err, fault)
+	}
+	got, err = Effective(PointResume, s, nil, &hostconfig.QuestionJudge{})
+	if got != KindAgent || err != nil {
+		t.Errorf("judge: %s, %v; want agent, nil", got, err)
+	}
+}

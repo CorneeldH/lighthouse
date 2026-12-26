@@ -303,7 +303,7 @@ slash-commando's.
   die de handoff schreef (trigger `repair`, sleutel `repair:<comment-id>`, bij de claim `answer`) met
   een prompt die de stap, de reden en de URL van de Herstel noemt. De volgorde van `next` is
   `retry, investigate, finishReturn, finishInvestigated, usageResume, parkMarkerGone, pushedByHand,
-  answer, permissionResume, repairResume, closeCheck, dependabotStart, newIssue, handoff, idle` (zie *Het onderzoek van een Teruggegeven*). Het plafond is
+  answer, permissionResume, repairResume, closeCheck, dependabotStart, newIssue, handoff, idle` (zie *Het onderzoek van een Teruggegeven*). Het To do-blok van `rules()` (`resumeDecide`, daarna `unparkToDo`) staat buiten die lijst (zie *Beslispunten*). Het plafond is
   twee rondes: de derde aaneengesloten Herstel geeft het issue terug met een Teruggegeven
   (`reason_pusher_red_ceiling`). De telling begint opnieuw bij een groene doorgang (een push of een
   Vraag) en bij elke Teruggegeven van de token-login, ook een die voor een geweigerde start is
@@ -740,6 +740,14 @@ geldt pas als er een uitkomst is: een hik terwijl de run werkt sluit niets.
 blokkadelabel, dan zet deze regel label en To do opnieuw, ook als een mens het label verwijderde. Het
 vangnet (`idle`) telt zo'n issue niet.
 
+**Het beslispunt `resume`.** Na een Onderzocht met `needs_session` wacht het issue in To do op een mens,
+tenzij `[decisions.resume] decider = "agent"` staat (#1081). De vraag is: kan het werk na deze teruggave
+zonder mens verder? De antwoorden zijn `resume` (start een verse sessie onder trigger `resume`) en `human`;
+de standaard is `human`, dus het gedrag van nu. Het plafond is twee `resume`-besluiten per issue zonder
+tussenliggend mensantwoord of merge. De uitvoerder is tick, die het 🤖 Besluit vóór de claim post. Een
+Onderzocht met `needs_action` en een Teruggegeven zonder onderzoek bereiken het punt nooit. Alles staat
+onder *Beslispunten*, bij `resume`.
+
 ### Afloop van een push-rij
 
 Een push-rij (command `push-workflows`) heeft geen werkplek en geen transcript. De regels die daarop
@@ -798,9 +806,10 @@ groen is.
 | `decisions-change` | Mag deze PR de instelling `[decisions]` wijzigen? | `yes` laat de merge door; `no` start een fix-pr-run | alleen `human` | `human`, niet instelbaar |
 | `ci-rerun` | Is deze rode CI-job flaky (één keer opnieuw draaien) of echt rood? | `flaky` draait de job één keer opnieuw; `red` start een fix-pr-run; elk ander antwoord (ook `human`) laat de Vraag open | `rule`, `human` | `rule`: antwoord `red`, de fix-pr-route van nu |
 | `question` | Mag de aanbeveling van de run voor elke deelvraag worden overgenomen? | `recommended` hervat de run met de aanbevolen opties; `human` laat de Vraag bij de mens | `agent`, `human` | `human` |
+| `resume` | Kan het werk na deze teruggave zonder mens verder? | `resume` start een verse sessie; `human` laat het issue bij de mens | `agent`, `human` | `human` |
 
 - **De instelling.** `[decisions.<punt>] decider = "rule" | "agent" | "human"` in `lighthouse.toml`, voor
-  `workflow-push`, `workflow-merge`, `ci-rerun` en `question` (zie [install.md](install.md#decisions-in-lighthousetoml)). Tick leest
+  `workflow-push`, `workflow-merge`, `ci-rerun`, `question` en `resume` (zie [install.md](install.md#decisions-in-lighthousetoml)). Tick leest
   die tabel uit `origin/<default branch>` (na een `git fetch`; mislukt die fetch, dan geldt de laatst gehaalde ref), nooit uit de
   worktree van een run. Een fout in één punt (onbekend punt, onbekende of niet-toegestane beslisser, `agent` zonder
   reviewers in `host.toml`) laat dat punt terugvallen op `human`, niet op zijn standaard; de andere punten blijven gelden.
@@ -823,6 +832,33 @@ groen is.
   `host.toml` (zie hieronder); zonder die tabel is `agent` een fout van het punt en geldt `human`. Anders dan bij
   `workflow-push` vraagt `agent` hier geen reviewers. De beoordelaar draait alleen door tick, nooit via
   `lighthouse run`.
+- **`resume`: het werk gaat zonder mens verder.** Met `[decisions.resume] decider = "agent"` beslist een
+  beoordelaar na een 🤖 Onderzocht met label `needs_session` of het werk zonder mens verder kan. Antwoorden
+  `resume` en `human`, standaard `human`; het object is `investigated:<comment-id>`. De *plaats*: alleen een
+  eigen 🤖 Onderzocht met `needs_session` op een open To do-item met dat label en zonder open run, na een
+  Teruggegeven van de token-login met een runrij van het issue op een bruikbare branch (`investigationOf`).
+  Een Onderzocht met `needs_action` en elke Teruggegeven zonder onderzoek bereiken dit punt niet. De regel
+  `resumeDecide` staat in `rules()` in het To do-blok, vóór `unparkToDo`; ze roept geen forge aan. Het
+  *plafond*: twee resumes per issue; het derde besluit wordt niet gepland en het issue blijft bij de mens.
+  De teller begint alleen opnieuw bij een mensantwoord (een `answer:<id>`-rij op een mensencomment) of een
+  echte merge: een merge-pusherrij die als `done` sloot en waarvan de PR (nummer en head uit de sleutel) in
+  de PR-momentopname van het item `MERGED` is. Een merge die tick zelf doet (`mergeReady`) en een merge
+  waarvan de PR niet in de momentopname staat zetten niets terug (dat valt naar de mens uit). Een Herstel-,
+  permissie- of pushed-rij en een antwoord van een agent zetten nooit terug, en een resume zet geen teller
+  van een andere lus terug. De *uitvoerder* is tick; de volgorde in apply is: voorbereiden
+  (werkplek en bezetting), beoordelen, 🤖 Besluit posten, het bordstatus op Controller zetten, het label
+  `needs_session` weghalen, en dan pas claimen en starten. Het Besluit komt dus vóór de claim; mislukt een
+  stap vóór de claim, dan claimt tick niets en herstelt het issue zich bij de volgende tick (een mislukte
+  bordwijziging laat To do met `needs_session`, een mislukte labelwissel laat Controller met het label, dat
+  `controllerRule` terugzet). Geen beoordelaar, een fout van de beoordelaar of een onbekend oordeel (alles
+  behalve `resume` of `human`, ook leeg) geeft een Besluit `human` met `COULD NOT CHECK`, met de fout alleen
+  in de log; het issue blijft `needs_session`. Een resume start een verse sessie (trigger `resume`, sleutel
+  het besluit) met de Teruggegeven, de `cause` en de laatste Handoff in de prompt, op de branch en de plaats
+  (profiel en node) van de run die het issue teruggaf; de sessie van die run bepaalt alleen die plaats
+  (en staat bij `human` op de gesloten besluitrij). Eigen werk in de werkplek blijft staan
+  (`AcceptOwnWork`). De beoordelaar ziet de Teruggegeven, het Onderzocht, de laatste Handoff, de issue-tekst
+  en de nieuwste vertrouwde spec en plan, en komt uit `[dispatch.question_judge]` (dezelfde als bij
+  `question`; de code is `internal/cli/resume_judge.go`). Termen staan in de [woordenlijst](woordenlijst.md).
 - **Zonder `[decisions]`** geeft tick de pusher geen `--decider`: alleen een punt dat de tabel noemt (ook met een
   fout, dan als `human`) krijgt er een. Zonder `--decider` op `lighthouse push-workflows` gedraagt de pusher zich als
   voorheen: geen 🤖 Besluit vóór een push, een merge zonder beslisveld in de 🤖 Klaar, en een push-Vraag zonder de
@@ -1639,6 +1675,80 @@ vervallen. Een issue is *uitvoerend* als zijn laatste Handoff een `next` heeft b
 - **Commentaarlezing voor To do.** Voor To do-items leest tick de comments alleen als de
   `updatedAt` van het item veranderde (`tick_state`-sleutel `todo`); de eerste tick na de
   uitrol leest elk open To do-item zonder blokkadelabel één keer.
+
+## Tegenspraken
+
+Een open issue kan zichzelf tegenspreken: een wachtlabel zonder `blocked_by`-relatie, een open blocker
+zonder label, een issue op een actieve status dat geblokkeerd is. De tick leest zulke issues bij elke
+beslissing goed genoeg om te parkeren of te wachten, maar meldt ze niet. `internal/contradiction` meldt
+ze, zonder model en zonder te schrijven: elke melding is vers uit de forge gemeten en verdwijnt zodra
+de forge klopt. De melding krijgt geen label en geen comment; `Fix` is een commando dat een mens zelf
+draait.
+
+| Sleutel | Wat klopt niet | Herstel (`Fix`) |
+|---|---|---|
+| `blocked-without-relation` | Label `blocked_issue`, maar geen `blocked_by`-relatie. | `lighthouse forge issue edit <nr> --remove-label blocked_issue` |
+| `blocked-lapsed` | Label `blocked_issue`, maar elke blocker is gesloten of heeft een gemergde PR. | `lighthouse forge issue edit <nr> --remove-label blocked_issue` |
+| `relation-without-label` | Een actieve blocker (zie *Blokkades*), maar geen label `blocked_issue` of `blocked_external`. Een enige actieve blocker die zelf op Controller staat of een open run heeft is de uitzondering van #1004 en geen melding. | `lighthouse forge issue edit <nr> --add-label blocked_issue` |
+| `two-wait-labels` | `blocked_issue` en `blocked_external` staan samen. | `--remove-label blocked_issue` zonder actieve blocker, anders `--add-label blocked_issue --remove-label blocked_external`. Zijn de blockers niet gelezen (buiten het board, zonder board, GitLab), dan is `Fix` leeg: welk label weg moet is dan niet te zeggen |
+| `action-with-block` | `needs_action` naast een blokkadelabel. | `lighthouse state label <nr> blocked_issue` als `blocked_issue` staat, anders `lighthouse state label <nr> blocked_external` (haalt `needs_action` weg en bewaart het). Het commando neemt de sleutel, nooit de labelnaam van de repo |
+| `active-status-with-block` | Status `Controller` of `In progress`, maar het issue is geblokkeerd. Een issue dat de tick zelf parkeerde (🤖 Geparkeerd) en de uitzondering van #1004 zonder label zijn geen melding. | `lighthouse forge issue status <nr> "To do"` |
+| `closed-milestone` | Open issue in een gesloten milestone. | `lighthouse forge issue edit <nr> --milestone <open milestone>` |
+| `wait-cycle` | Het issue zit in een cyclus van `blocked_by`-relaties: elk wacht op een ander, dus geen van hen komt vrij. De melding noemt de kortste cyclus door het issue. | Geen commando (`Fix` is leeg): de reden noemt de relatie die weg moet, het weghalen is een menselijke keuze |
+
+De labelnamen zijn die van de repo (`[labels]` in `lighthouse.toml`); de tabel noemt de standaardnamen.
+Een blocker draagt de boardstatus van zijn eigen item, ook van een andere repo op hetzelfde board: zo
+ziet de uitzondering van #1004 een blocker op Controller.
+
+### Waar je de meldingen ziet
+
+- **Inbox, stapel *Klopt niet*.** `GET /api/inbox` draagt `contradictions` en `contradictions_unchecked`
+  naast de stapels *Needs action* en *Needs session*; de pagina toont ze als een eigen stapel met per
+  melding de reden en het herstelcommando om te kopiëren. De stapel leest alleen de laatste meting en
+  wacht nooit. `lighthouse inbox` leest ze vers; een repo waarvan die lezing mislukt geeft één regel
+  `all` met reden `lezing mislukt: <fout>`, zoals de server, en de rest van de inbox blijft staan. Een
+  runs-database op het standaardpad die niet te openen is maakt alleen de run-regels *niet gecontroleerd*.
+- **CLI.** `lighthouse contradictions [--repo owner/name] [--json]` leest per repo vers en drukt per
+  melding `#<nr>  <regel>  <reden>` met daaronder `herstel: <commando>` (bij meer dan één repo
+  `owner/repo#<nr>`). `--json` geeft `findings` en `unchecked`, nooit `null`.
+
+| Exitcode | Wanneer |
+|---|---|
+| 0 | Alles klopt, ook als alleen regels niet gecontroleerd konden worden |
+| 1 | Minstens één melding |
+| 2 | Configuratie of forge stuk, of verkeerd gebruik |
+
+### Zonder meting
+
+Een regel die niet gemeten kan worden is nooit stilzwijgend "klopt": hij staat als *niet gecontroleerd*
+in de uitvoer (CLI: `niet gecontroleerd: <regel> — <reden>`; Inbox: `contradictions_unchecked`), één
+keer per regel en repo. Exitcode 0 blijft dan staan; de regel staat er wel.
+
+| Situatie | Niet gecontroleerd |
+|---|---|
+| GitLab | De vier blockerregels (`blocked-without-relation`, `blocked-lapsed`, `relation-without-label`, `wait-cycle`): `BlockedBy` onderscheidt op GitLab Free "geen relaties" niet van "niet leesbaar". De andere regels meten wel |
+| Repo zonder board | De vijf regels die de boardstatus of de blockers lezen (`blocked-without-relation`, `blocked-lapsed`, `relation-without-label`, `active-status-with-block`, `wait-cycle`); de label- en milestoneregels meten |
+| Open issue buiten het board | `off-board`, één regel met de nummers; voor die issues vallen dezelfde vijf regels weg, de rest meet |
+| Geen runs-database | `relation-without-label` en `active-status-with-block` (`open runs niet te lezen`): zonder open runs is de uitzondering van #1004 niet te beoordelen. De CLI leest de database van `--db` (standaard de datamap) |
+| Server: nog geen momentopname | Per repo één regel `all`, reden `nog niet gelezen` |
+| Server: lezen mislukt | Per repo één regel `all`, reden `lezing mislukt`; dat geldt ook als de laatste goede momentopname ouder is dan de drempel |
+| Repo niet te openen (CLI) | Per repo één regel `all`, reden `lezing mislukt: <reden>`, naast de regel op stderr; in tekst en `--json` |
+
+Een leesfout van de forge in `lighthouse contradictions` is geen *niet gecontroleerd* maar exitcode 2,
+met de repo voor de melding: een half resultaat bestaat niet. `lighthouse inbox` maakt er per repo één
+regel `all` van, zoals de server.
+
+### Belasting van de server
+
+`lighthouse serve` krijgt per repo een derde `Refresher` (`contradictions`, naast `overview` en
+`planning`, zie [architecture/server.md](architecture/server.md)) met de intervallen van `planning`.
+Dat is extra forgelast: tot nu las de server alleen `BoardStatuses`, de nieuwe refresher leest per repo
+elke `PrioritiesInterval` het hele board met `BoardItems` (per geblokkeerd item een blocker-lezing,
+per sluitende PR een verrijking), plus één `Planning` en voor een issue op Controller met een blokkade
+één `Comments`. Op een board dat meerdere repo's delen leest elke repo het hele board; dat is
+aanvaard. De `Planning`-lezing blijft conditioneel ([priorities.md](priorities.md#laden-per-repo)). Bij
+een Projects-board loopt de lijstlezing via REST en kan de 304-cache hem beantwoorden; bij
+`forge.status = "labels"` is de boardlezing GraphQL en kent hij die winst niet.
 
 ## Teruggegeven en het statusmodel
 

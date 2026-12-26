@@ -30,6 +30,8 @@ import stage
 import story
 import voice
 
+from tests.pack.demo_video import evidence
+
 ENGINE = Path(recorder.__file__).resolve().parent
 SCRIPT = ENGINE / "demo_video.py"
 EXAMPLE = ENGINE / "example"
@@ -95,15 +97,6 @@ def streams(video: Path) -> list[dict]:
         check=True,
     )
     return json.loads(done.stdout)["streams"]
-
-
-def files_holding(root: Path, needle: str) -> list[str]:
-    data = needle.encode()
-    return [
-        str(path.relative_to(root))
-        for path in root.rglob("*")
-        if path.is_file() and data in path.read_bytes()
-    ]
 
 
 @dataclass
@@ -315,7 +308,9 @@ def test_platform_with_voice(voiced_platform):
     assert sorted(p.name for p in (output / "frames").iterdir())
     report = (output / "report.md").read_text(encoding="utf-8")
     assert VOICE_ID in report
-    assert files_holding(video, KEY) == []
+    assert "sleutel nergens gevonden" in ok(cli("scan", video))
+    for name, text in flow.outputs.items():
+        assert KEY not in text, name
 
 
 @pytest.mark.needs_ffmpeg
@@ -414,7 +409,14 @@ def test_platform_without_key_is_silent_and_passes_verify(recorded_platform, tmp
     assert "alle negen regels kloppen" in ok(cli("verify", video))
     assert_streams(video, voiced=False)
     assert_every_sentence_in_subtitles(video, closing=True)
-    assert (video / "output" / f"{video.name}.mp4").is_file()
+    mp4 = video / "output" / f"{video.name}.mp4"
+    srt = video / "output" / f"{video.name}.srt"
+    assert mp4.is_file() and srt.is_file()
+    assert all(s["codec_type"] != "audio" for s in streams(video))
+    if target := os.environ.get("DEMO_VIDEO_EVIDENCE_DIR"):
+        folder = evidence.write(video, Path(target) / "stil")
+        for frame in ("frame-begin.png", "frame-midden.png", "frame-einde.png"):
+            assert (folder / frame).stat().st_size > 0
 
 
 @pytest.mark.needs_ffmpeg

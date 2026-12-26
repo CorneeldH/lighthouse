@@ -40,10 +40,10 @@ type waitPlan struct {
 // fired check_on prompt is discarded (firedPrompt), and the comment is the marker of w when a
 // date is set, FormNone over an earlier trusted date, otherwise none. A failed read changes nothing.
 func (t target) planWait(ctx context.Context, nr int, key string, before []string, w waitdate.Wait, set bool) (waitPlan, error) {
-	if key != keyBlockedExternal {
+	if key != KeyBlockedExternal {
 		return waitPlan{}, nil
 	}
-	if hasKey(before, keyBlockedIssue, t.labels) {
+	if hasKey(before, KeyBlockedIssue, t.labels) {
 		return waitPlan{skipped: true}, nil
 	}
 	all, trusted, err := t.readComments(ctx, nr)

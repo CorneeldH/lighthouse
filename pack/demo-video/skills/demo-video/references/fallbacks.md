@@ -12,7 +12,7 @@ permission.
 |---|---|---|
 | 0 | Good, also when a fallback was used | Read the output for `terugval:` lines and report them |
 | 1 | Rejected: the story, `record.py`, a recording or the result breaks a rule | Fix what the message names, then run the command again |
-| 2 | Wrong usage: unknown command or flag, or the video directory does not exist | Fix the call |
+| 2 | Wrong usage: unknown command or flag, or the video directory does not exist; for `scan`, no key to scan for or an unusable key (see the row below) | Fix the call |
 | 3 | Could not be run: a tool, the browser, ElevenLabs, the environment or `lighthouse config` is not available | Follow the row below; nothing in the story is wrong |
 
 ## Table
@@ -20,6 +20,8 @@ permission.
 | Failure | Behaviour | Exit | Choice after |
 |---|---|---|---|
 | No key | `voice` says the voice is missing, records the state "silent, no key" in `work/state.json` and ends; `build` then makes a silent video with subtitles | 0 | Run `voice` later with a key. The real durations change the part hashes, so the next `record` re-records the parts whose sentences grew; then `build` |
+| No key to scan for | `scan` stops with `geen sleutel ingesteld, niets te scannen`: no key exists, so nothing can have leaked | 2 | Go on with delivery (a silent video has no key) |
+| Unusable key for `scan` | `scan` stops with `geen bruikbare sleutel`: a key file that is too open or invalid, or a key shorter than 8 characters; a key exists and was not scanned | 2 | Fix the key file or key, run `scan` again; do not deliver before |
 | Key refused (401), no right to the endpoint (403), or credits used up (402) | `voice` stops at once; the audio made so far stays in the cache | 3 | Fix the key or the credit, or the user chooses `build --silent` |
 | Outage or too many requests (429, 5xx, no connection) | Three new attempts with growing waits (2, 4, 8 s), then `voice` stops | 3 | Later again (the cache keeps what is made), or `build --silent` |
 | Request refused otherwise (another 4xx, or an answer without usable audio) | `voice` stops and names the status | 3 | Report it; later again, or `build --silent` |

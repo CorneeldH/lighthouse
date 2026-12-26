@@ -280,6 +280,20 @@ def _scan_for_key(paths: list[Path], key: str) -> list[str]:
     return removed
 
 
+def files_holding_key(root: Path, key: str) -> list[str]:
+    """Relative paths of every file under `root` that holds `key`; reads only."""
+    if not key:
+        raise ValueError("key is empty")
+    if not root.is_dir():
+        raise ValueError(f"not a directory: {root}")
+    needle = key.encode("utf-8")
+    return sorted(
+        path.relative_to(root).as_posix()
+        for path in root.rglob("*")
+        if path.is_file() and needle in path.read_bytes()
+    )
+
+
 def _leak_message(names: list[str]) -> str:
     return (
         f"de sleutel stond in bestanden die voice schreef ({', '.join(names)}); "

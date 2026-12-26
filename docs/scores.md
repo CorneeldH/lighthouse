@@ -82,7 +82,7 @@ De score meet of een machinebeslisser dezelfde keuze zou maken als de mens, voor
 ## De score `adopted_realized` (#831)
 
 *Overgenomen* zegt dat een mens een bevinding van een plan- of spec-review heeft aangenomen; `adopted_realized` zegt of het
-artefact daarna ook veranderd is. `0038_adopted_realized.sql` registreert de naam als `categorical` met de labels `yes`, `no`,
+artefact daarna ook veranderd is. `0039_adopted_realized.sql` registreert de naam als `categorical` met de labels `yes`, `no`,
 `unknown` en `not_measurable`, onderwerpsoort `finding`, zonder dimensie. Termen als bevinding en besluit staan in de
 [woordenlijst](woordenlijst.md). De annotator is `code`, de `source_id` is `<repo>:<finding.id>:adopted_realized`.
 
