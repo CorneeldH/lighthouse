@@ -21,6 +21,8 @@ import (
 	"unicode"
 
 	"github.com/BurntSushi/toml"
+
+	"github.com/CorneeldH/lighthouse/internal/otelcollector"
 )
 
 // HomeRel is the default location of host.toml, relative to the home directory.
@@ -1256,12 +1258,10 @@ func checkOtelCollector(raw rawOtelCollector) error {
 	return nil
 }
 
+// checkOtelForward never echoes the value: it may hold a token.
 func checkOtelForward(v string) error {
-	if !strings.HasPrefix(v, "http://") && !strings.HasPrefix(v, "https://") {
-		return fmt.Errorf("%s: %q does not start with http:// or https://", otelForwardKey, v)
-	}
-	if strings.IndexFunc(v, unicode.IsSpace) >= 0 {
-		return fmt.Errorf("%s: %q contains whitespace", otelForwardKey, v)
+	if err := otelcollector.CheckEndpoint(v); err != nil {
+		return fmt.Errorf("%s: %s", otelForwardKey, strings.TrimPrefix(err.Error(), "otelcollector: forward endpoint "))
 	}
 	return nil
 }

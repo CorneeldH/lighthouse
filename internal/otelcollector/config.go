@@ -5,6 +5,7 @@
 package otelcollector
 
 import (
+	"errors"
 	"fmt"
 	"net"
 	"net/url"
@@ -196,17 +197,31 @@ func Generate(o Options) (string, error) {
 	return string(out), nil
 }
 
-// parseEndpoint returns the URL of a forward endpoint, or an error when it is no http(s) URL.
+// parseEndpoint returns the URL of a forward endpoint, or an error when it is no http(s) URL or
+// carries credentials, a query or a fragment (a token must not sit in a URL that ends up in a
+// config file). The errors never echo the endpoint: it may hold exactly such a token.
 func parseEndpoint(endpoint string) (*url.URL, error) {
 	u, err := url.Parse(endpoint)
 	if err != nil || strings.ContainsAny(endpoint, " \t\r\n") {
-		return nil, fmt.Errorf("otelcollector: forward endpoint %q is not an http(s) URL", endpoint)
+		return nil, errors.New("otelcollector: forward endpoint is not an http(s) URL")
 	}
 	if (u.Scheme != schemeHTTP && u.Scheme != "https") || u.Hostname() == "" {
-		return nil, fmt.Errorf("otelcollector: forward endpoint %q is not an http(s) URL", endpoint)
+		return nil, errors.New("otelcollector: forward endpoint is not an http(s) URL")
+	}
+	if u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" {
+		return nil, errors.New("otelcollector: forward endpoint must not contain credentials, a query or a fragment (put a token in a header)")
 	}
 	return u, nil
 }
+
+// CheckEndpoint reports why endpoint cannot be a forward endpoint; the error never holds the value.
+func CheckEndpoint(endpoint string) error {
+	_, err := parseEndpoint(endpoint)
+	return err
+}
+
+// ValidHeaderName reports whether name is a header name Generate accepts.
+func ValidHeaderName(name string) bool { return headerName.MatchString(name) }
 
 // ForwardEnvName is the environment variable that holds the value of the forward header name.
 func ForwardEnvName(header string) string {
@@ -233,7 +248,7 @@ func forwardExporter(o Options) (string, m, error) {
 		return "", nil, err
 	}
 	if loopsToSelf(u, o.ReceiverGRPC, o.ReceiverHTTP) {
-		return "", nil, fmt.Errorf("otelcollector: forward endpoint %q is the collector's own receiver", f.Endpoint)
+		return "", nil, errors.New("otelcollector: forward endpoint is the collector's own receiver")
 	}
 	headers, err := forwardHeaders(f.HeaderNames)
 	if err != nil {

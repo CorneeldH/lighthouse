@@ -1029,3 +1029,18 @@ func TestLoadDispatchIgnoresBadOtelCollector(t *testing.T) {
 		t.Errorf("LoadDispatch: %v; a bad [otel_collector] must not stop a tick", err)
 	}
 }
+
+// Classification: fails when a forward with credentials or a query is accepted, or when the
+// error echoes the value (it may hold a token).
+func TestLoadOtelCollectorForwardWithSecretIsRejectedWithoutEcho(t *testing.T) {
+	for _, v := range []string{"https://u:tok-not-real@o.example.invalid", "https://o.example.invalid/?token=tok-not-real", "tok-not-real"} {
+		_, err := LoadOtelCollector(writeHost(t, "[otel_collector]\nforward = \""+v+"\"\n"))
+		if err == nil {
+			t.Errorf("forward %q accepted", v)
+			continue
+		}
+		if strings.Contains(err.Error(), "tok-not-real") {
+			t.Errorf("error echoes the value: %v", err)
+		}
+	}
+}

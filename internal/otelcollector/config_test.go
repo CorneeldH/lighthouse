@@ -247,3 +247,18 @@ func TestGenerate_RejectsNegativeRotation(t *testing.T) {
 		}
 	}
 }
+
+// Classification: fails when an endpoint with credentials or a token in the query is accepted,
+// or when an error echoes it.
+func TestGenerate_RejectsEndpointWithSecretAndNeverEchoesIt(t *testing.T) {
+	for _, ep := range []string{"https://u:tok-not-real@o.example.invalid", "https://o.example.invalid/v1?token=tok-not-real", "https://o.example.invalid/#tok-not-real", "https://o.example.invalid?"} {
+		_, err := Generate(Options{OtelDir: testDir, Forward: &Forward{Endpoint: ep}})
+		if err == nil {
+			t.Errorf("endpoint %q accepted", ep)
+			continue
+		}
+		if strings.Contains(err.Error(), "tok-not-real") || strings.Contains(err.Error(), "o.example.invalid") {
+			t.Errorf("error echoes the endpoint: %v", err)
+		}
+	}
+}
