@@ -117,7 +117,8 @@ func Check(d Deps, root, cfg string, paths []string, names []Name) ([]Finding, e
 	if err != nil {
 		return nil, fmt.Errorf("cannot resolve the repository root: %w", err)
 	}
-	if err := checkConfig(absRoot, cfg); err != nil {
+	rules, err := checkConfig(absRoot, cfg)
+	if err != nil {
 		return nil, err
 	}
 	bin, err := checkGitleaks(d)
@@ -132,37 +133,56 @@ func Check(d Deps, root, cfg string, paths []string, names []Name) ([]Finding, e
 	if err != nil {
 		return nil, err
 	}
-	s := &scan{d: d, root: absRoot, names: ms, hidden: map[string]bool{}}
+	s := &scan{d: d, root: absRoot, names: ms, rules: rules, hidden: map[string]bool{}}
 	if err := s.addPatterns(entries, tracked); err != nil {
 		return nil, err
 	}
+	s.addPaths(tracked)
 	if err := s.addNames(tracked); err != nil {
 		return nil, err
 	}
 	return s.result(), nil
 }
 
-// checkConfig requires cfg and refuses a <root>/.gitleaksignore entry for one of its rules:
-// gitleaks 8.30.1 always reads that file, whatever --gitleaks-ignore-path says, so such an
-// entry would let the repository silence its own hits.
-func checkConfig(root, cfg string) error {
+// pathRule is a rule of the pattern config, applied by lighthouse to each tracked path.
+type pathRule struct {
+	id string
+	re *regexp.Regexp
+}
+
+// checkConfig requires cfg, compiles its rule regexes for the paths, and refuses a
+// <root>/.gitleaksignore entry for one of its rules: gitleaks 8.30.1 always reads that file,
+// whatever --gitleaks-ignore-path says, so such an entry would let the repository silence its
+// own hits.
+func checkConfig(root, cfg string) ([]pathRule, error) {
 	var c struct {
 		Rules []struct {
-			ID string `toml:"id"`
+			ID    string `toml:"id"`
+			Regex string `toml:"regex"`
 		} `toml:"rules"`
 	}
 	if _, err := os.Stat(cfg); err != nil {
-		return fmt.Errorf("pattern config %s not found", filepath.Base(cfg))
+		return nil, fmt.Errorf("pattern config %s not found", filepath.Base(cfg))
 	}
 	if _, err := toml.DecodeFile(cfg, &c); err != nil {
 		// The decode error quotes the config; the config may hold an allowed value.
-		return fmt.Errorf("pattern config %s is not valid TOML", filepath.Base(cfg))
+		return nil, fmt.Errorf("pattern config %s is not valid TOML", filepath.Base(cfg))
 	}
 	ids := make(map[string]bool, len(c.Rules))
+	var rules []pathRule
 	for _, r := range c.Rules {
 		ids[r.ID] = true
+		if r.Regex == "" {
+			continue
+		}
+		re, err := regexp.Compile(r.Regex)
+		if err != nil {
+			// Fail safe: a path this rule would hide cannot be judged. The error never quotes the regex.
+			return nil, fmt.Errorf("pattern config: the regex of rule %q does not compile in Go", r.ID)
+		}
+		rules = append(rules, pathRule{id: r.ID, re: re})
 	}
-	return checkIgnoreFile(filepath.Join(root, ".gitleaksignore"), ids)
+	return rules, checkIgnoreFile(filepath.Join(root, ".gitleaksignore"), ids)
 }
 
 // checkIgnoreFile fails on an entry of the ignore file at path whose rule is in ids. An entry
@@ -231,6 +251,7 @@ type scan struct {
 	d        Deps
 	root     string
 	names    []matcher
+	rules    []pathRule
 	findings []Finding
 	hidden   map[string]bool
 }
@@ -266,13 +287,12 @@ func (s *scan) rel(file string) (string, error) {
 	return filepath.ToSlash(rel), nil
 }
 
-// addNames matches every name on each tracked path and on each line of its content.
+// addNames matches every name on each line of the content of each tracked file.
 func (s *scan) addNames(tracked []string) error {
 	if len(s.names) == 0 {
 		return nil
 	}
 	for _, rel := range tracked {
-		s.addPathNames(rel)
 		if err := s.addContentNames(rel); err != nil {
 			return err
 		}
@@ -280,13 +300,31 @@ func (s *scan) addNames(tracked []string) error {
 	return nil
 }
 
-func (s *scan) addPathNames(rel string) {
-	for _, m := range s.names {
-		if m.inPath(rel) {
+// addPaths makes a path-hidden finding at line 0 for each name and each config rule that the
+// tracked path holds. Rule allowlists do not count here: hiding too much is the safe side.
+func (s *scan) addPaths(tracked []string) {
+	for _, rel := range tracked {
+		for _, kind := range s.pathKinds(rel) {
 			s.hidden[rel] = true
-			s.findings = append(s.findings, Finding{Path: rel, Kind: m.kind})
+			s.findings = append(s.findings, Finding{Path: rel, Kind: kind})
 		}
 	}
+}
+
+// pathKinds is the kinds of the names and the rules that rel holds.
+func (s *scan) pathKinds(rel string) []string {
+	var kinds []string
+	for _, m := range s.names {
+		if m.inPath(rel) {
+			kinds = append(kinds, m.kind)
+		}
+	}
+	for _, r := range s.rules {
+		if r.re.MatchString(rel) {
+			kinds = append(kinds, r.id)
+		}
+	}
+	return kinds
 }
 
 func (s *scan) addContentNames(rel string) error {
@@ -307,12 +345,10 @@ func (s *scan) addContentNames(rel string) error {
 	return nil
 }
 
-// shown is rel, or "(path hidden)" when rel holds a name.
+// shown is rel, or "(path hidden)" when rel holds a name or a rule match.
 func (s *scan) shown(rel string) string {
-	for _, m := range s.names {
-		if m.inPath(rel) {
-			return "(path hidden)"
-		}
+	if len(s.pathKinds(rel)) > 0 {
+		return "(path hidden)"
 	}
 	return rel
 }

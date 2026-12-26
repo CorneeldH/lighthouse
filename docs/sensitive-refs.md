@@ -47,6 +47,12 @@ Het pad wordt verborgen zodra de naam er ergens in staat, hoofdletterongevoelig 
 een woord (`acme_contract.md`, `AcmeReport.md`). Dat kan te veel verbergen (een naam als `Ari`
 verbergt ook `variables.go`); in de inhoud telt alleen een heel woord.
 
+Paden die een patroon bevatten worden ook verborgen: lighthouse past de `regex` van elke
+`[[rules]]` uit `.sensitive-refs.toml` (als Go-regexp) toe op het relatieve pad, en allowlists
+tellen daar niet mee. Zo'n pad geeft ook zelf een treffer op regel `0`, met het regel-id als soort:
+`hosts/box.tail1234.ts.net.md` wordt `(path hidden):0: tailnet-name`. Compileert de regex van een
+regel niet in Go, dan geeft de check `COULD NOT CHECK` met het regel-id, zonder de regex.
+
 ## Wat gitleaks laat vallen
 
 Gitleaks 8.30.1 leest altijd `.gitleaksignore` in de repo-root, ook als `--gitleaks-ignore-path`
@@ -98,4 +104,4 @@ filtert de treffers daarna tegen de getrackte set. Een root met veel ongetrackte
 de scan dus trager zonder dat die bestanden ooit in de uitvoer komen.
 
 Een getrackt bestand dat in de werkmap ontbreekt, of een submodule, slaat alleen de inhoudscheck op
-namen over; de check op een naam in het pad loopt gewoon (een treffer op regel `0`).
+namen over; de check op een naam of patroon in het pad loopt gewoon (een treffer op regel `0`).
