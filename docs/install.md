@@ -322,6 +322,12 @@ has comments, so it weighs most and reaches the budget first. That is a delibera
 risk, with no code to guard it; when the budget runs out both endpoints answer 502 through the
 existing `forgeError`.
 
+Wait dates (#1136) add calls on both sides. Every tick sweeps every repository: 1 REST call
+that lists the open `blocked_external` issues, 1 Comments call per such issue and 1 Role call
+per comment author not seen before in that sweep. A Priorities build makes the same Comments
+call per `blocked_external` issue of each repository, plus 1 Role call per author not seen before
+in that build.
+
 A GitLab repository costs more REST calls per build and per tick. Reading the comments of an
 issue is one call for its notes (more for over 100) plus one `award_emoji` call per note that is
 not a system note, because the notes list carries no award emoji. `BlockedBy` costs one call for

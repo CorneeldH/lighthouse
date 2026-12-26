@@ -115,7 +115,7 @@ func TestGiveBackRefusesClosedIssue(t *testing.T) {
 func TestLabelRefusesClosedIssue(t *testing.T) {
 	f := &fakeForge{labels: []string{"needs_action"}, closed: true}
 	var out bytes.Buffer
-	code := Label(context.Background(), closedEnv(t, f), "7", "needs_session", &out)
+	code := Label(context.Background(), closedEnv(t, f), "7", "needs_session", LabelOptions{}, &out)
 	if code != 1 || !strings.Contains(out.String(), "closed") {
 		t.Errorf("Label = %d, %q; want 1 and a line that says closed", code, out.String())
 	}
@@ -168,7 +168,7 @@ func TestInputLabelModeReadsStatusFromLabel(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("open = %d, %q", code, out.String())
 	}
-	in, err := tg.input(context.Background(), env, 7)
+	in, _, err := tg.input(context.Background(), env, 7)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -196,7 +196,7 @@ func labelWithStatus(t *testing.T, key, status string, onBoard bool) (*fakeForge
 	f := &fakeForge{labels: []string{"2-area:x"}, onBoard: onBoard,
 		item: forge.BoardItem{ItemID: "I1", Status: status, StatusName: status}}
 	var out bytes.Buffer
-	code := Label(context.Background(), labelModeEnv(t, f), "7", key, &out)
+	code := Label(context.Background(), labelModeEnv(t, f), "7", key, LabelOptions{}, &out)
 	return f, code, out.String()
 }
 
@@ -245,7 +245,7 @@ func TestLabelBlockedIssueStatusFailureKeepsLabel(t *testing.T) {
 	f := &fakeForge{labels: nil, onBoard: true, setErr: errors.New("board down"),
 		item: forge.BoardItem{ItemID: "I1", Status: "In progress"}}
 	var out bytes.Buffer
-	code := Label(context.Background(), labelModeEnv(t, f), "7", "blocked_issue", &out)
+	code := Label(context.Background(), labelModeEnv(t, f), "7", "blocked_issue", LabelOptions{}, &out)
 	if code == 0 || !strings.Contains(out.String(), "board down") || !slices.Contains(f.labels, "blocked-issue") {
 		t.Errorf("Label = %d, %q, labels %v; want an error and the label kept", code, out.String(), f.labels)
 	}

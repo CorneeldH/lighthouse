@@ -1,10 +1,10 @@
-import { cleanup, render, screen, within } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Toolbar } from './Toolbar'
 
 afterEach(cleanup)
 
-function renderToolbar(view: 'deps' | 'milestones' | 'status') {
+function renderToolbar(view: 'deps' | 'milestones' | 'status', extra: { hasController?: boolean; onHighlight?: () => void } = {}) {
   render(
     <Toolbar
       view={view}
@@ -25,8 +25,9 @@ function renderToolbar(view: 'deps' | 'milestones' | 'status') {
       depsOrder="prio"
       onDepsOrder={vi.fn()}
       highlight={null}
-      onHighlight={vi.fn()}
-      waitsSelected={new Set(['none', 'issue', 'external'])}
+      onHighlight={extra.onHighlight ?? vi.fn()}
+      hasController={extra.hasController ?? false}
+      waitsSelected={new Set(['none', 'issue', 'external', 'dated'])}
       onToggleWaits={vi.fn()}
       onAllWaits={vi.fn()}
     />,
@@ -47,11 +48,41 @@ describe('Toolbar legend', () => {
   it('sets blocked apart behind a line, as a cross on an empty shape with a thin border', () => {
     renderToolbar('deps')
     const items = within(screen.getByRole('list', { name: 'Legend' })).getAllByRole('listitem')
-    expect(items.map((li) => li.className.split(' ').includes('border-l'))).toEqual([false, false, false, false, false, true])
-    expect(items.map((li) => li.querySelector('svg') !== null)).toEqual([false, false, false, false, false, true])
+    expect(items.map((li) => li.className.split(' ').includes('border-l'))).toEqual([false, false, false, false, false, true, false])
+    expect(items.map((li) => li.querySelector('[data-testid="legend-blocked"] svg') !== null)).toEqual([false, false, false, false, false, true, false])
     const swatch = within(items[5]).getByTestId('legend-blocked')
     expect(swatch.hasAttribute('data-state')).toBe(false)
     expect(swatch.className.split(' ')).toEqual(expect.arrayContaining(['bg-surface', 'border', 'border-outline']))
+  })
+
+  // Dated is a kind of blockade, so it stands right after blocked, on the same empty shape.
+  it('has a dated button after blocked that lights up the dated issues', () => {
+    const onHighlight = vi.fn()
+    renderToolbar('deps', { onHighlight })
+    const buttons = within(screen.getByRole('list', { name: 'Legend' })).getAllByRole('button')
+    expect(buttons.slice(-2).map((b) => b.getAttribute('aria-label'))).toEqual(['blocked', 'dated'])
+    const dated = buttons[buttons.length - 1]
+    expect(dated.getAttribute('aria-pressed')).toBe('false')
+    expect(within(dated).getByTestId('legend-dated').className.split(' ')).toEqual(expect.arrayContaining(['bg-surface', 'border', 'border-outline']))
+    fireEvent.click(dated)
+    expect(onHighlight).toHaveBeenCalledWith('dated')
+  })
+})
+
+describe('Toolbar controller item', () => {
+  const names = () => within(screen.getByRole('list', { name: 'Legend' })).getAllByRole('button').map((b) => b.getAttribute('aria-label'))
+  it('stands last, after blocked and dated, only when an issue lies with the controller', () => {
+    renderToolbar('deps')
+    expect(names()).not.toContain('controller')
+    cleanup()
+    renderToolbar('deps', { hasController: true })
+    expect(names()).toEqual(['needs session', 'to do', 'active', 'needs action', 'done', 'blocked', 'dated', 'controller'])
+  })
+  it('highlights controller on a click', () => {
+    const onHighlight = vi.fn()
+    renderToolbar('deps', { hasController: true, onHighlight })
+    fireEvent.click(screen.getByRole('button', { name: 'controller' }))
+    expect(onHighlight).toHaveBeenCalledWith('controller')
   })
 })
 
@@ -61,7 +92,7 @@ describe('Toolbar on the Status view', () => {
     renderToolbar('status')
     expect(screen.queryByRole('list', { name: 'Legend' })).toBeNull()
     const chips = within(screen.getByRole('group', { name: 'Waits' })).getAllByRole('button')
-    expect(chips.map((c) => c.textContent)).toEqual(['not waiting', 'waits on issue', 'waits on external'])
+    expect(chips.map((c) => c.textContent)).toEqual(['not waiting', 'waits on issue', 'waits on external', 'waits until date'])
     expect(chips.every((c) => c.getAttribute('aria-pressed') === 'true')).toBe(true)
   })
 

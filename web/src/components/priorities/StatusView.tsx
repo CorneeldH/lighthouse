@@ -34,6 +34,7 @@ function Card({ card, colors, dimmed }: { card: StatusCard; colors: ViewProps['c
             className="size-3.5 flex-none"
             state={card.state}
             blocked={card.blocked}
+            controller={card.controller}
             color={color}
             title={blockTitle(`${card.number} ${card.title}`, card)}
           />

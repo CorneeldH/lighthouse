@@ -65,7 +65,7 @@ func dbRuns(ctx context.Context, repo string) ([]dispatch.RunView, bool, error) 
 		return nil, false, err
 	}
 	defer func() { _ = st.Close() }()
-	runs, _, err := dispatch.LoadView(ctx, st.DB, []string{repo})
+	runs, _, _, err := dispatch.LoadView(ctx, st.DB, []string{repo})
 	return runs, true, err
 }
 

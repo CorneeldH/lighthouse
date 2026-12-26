@@ -17,3 +17,14 @@ func TestPriorityRunsMapsFieldsAndNeverNil(t *testing.T) {
 		t.Errorf("got %#v, want %#v", got, want)
 	}
 }
+
+func TestPriorityWaitingMapsFieldsAndNeverNil(t *testing.T) {
+	if got := PriorityWaiting(nil); got == nil || len(got) != 0 {
+		t.Errorf("PriorityWaiting(nil) = %#v, want empty non-nil", got)
+	}
+	got := PriorityWaiting([]WaitingView{{Repo: "a/b", Issue: 7, Title: "ignored", On: "issue", Numbers: []int{3}}, {Repo: "a/b", Issue: 8}})
+	want := []priorities.Waiting{{Repo: "a/b", Issue: 7, On: "issue", Numbers: []int{3}}, {Repo: "a/b", Issue: 8, Numbers: []int{}}}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("got %#v, want %#v", got, want)
+	}
+}

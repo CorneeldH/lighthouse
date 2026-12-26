@@ -532,7 +532,7 @@ func TestServeRunsWithoutDispatch(t *testing.T) {
 	t.Setenv("LIGHTHOUSE_FORGE_REPO", "")
 	addr, stop := startServeCommand(t, "--db", filepath.Join(t.TempDir(), "l.db"))
 	// A missing host.toml gives the defaults of hostconfig.LoadDispatch.
-	const want = `{"runs":[],"deferred":[],"workspace_url":"http://127.0.0.1:8091","night":"21:00-08:00"}`
+	const want = `{"runs":[],"deferred":[],"waiting":[],"workspace_url":"http://127.0.0.1:8091","night":"21:00-08:00"}`
 	if code, body := getBody(t, addr, "/api/runs"); code != http.StatusOK || strings.TrimSpace(body) != want {
 		t.Errorf("runs = %d %s, want 200 %s", code, body, want)
 	}
