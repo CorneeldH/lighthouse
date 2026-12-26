@@ -281,7 +281,7 @@ kind = "file"
 path = ".claude/hooks/lighthouse/node-complexity-gate.sh"
 package = "node"
 version = "dev"
-sha256 = "e1dbac024243fdb346e478a774f86bffe120773b20d2585c71ac473ce944df87"
+sha256 = "cf912096fb7df49d50cc975f06d79ebf0ca645ce5a3de11ec76f010d1d0281f4"
 
 [[unit]]
 kind = "file"
