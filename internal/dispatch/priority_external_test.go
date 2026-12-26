@@ -42,3 +42,38 @@ func TestWeightsExternalTable(t *testing.T) {
 		t.Errorf("Weights = %v, want %v", got, want)
 	}
 }
+
+// Classification: pure-logic. Fails when MilestoneFacts counts a closed-milestone issue or an
+// issue without milestone as milestone work, requires a rank on the milestone, or misreads
+// whether the repo has milestones.
+func TestMilestoneFacts(t *testing.T) {
+	ms := func(desc string) []forge.Milestone {
+		return []forge.Milestone{{Number: 10, Title: "M", State: "open", Description: desc}}
+	}
+	tests := []struct {
+		name     string
+		in       forge.PrioInputs
+		wantRepo bool
+		want     map[int]bool
+	}{
+		{"no milestones", forge.PrioInputs{Issues: map[int]int{1: 0}}, false, map[int]bool{}},
+		{"issue in open milestone", forge.PrioInputs{Issues: map[int]int{1: 10}, Milestones: ms("Priority: 1")}, true, map[int]bool{1: true}},
+		{"issue in closed milestone", forge.PrioInputs{Issues: map[int]int{2: 99}, Milestones: ms("Priority: 1")}, true, map[int]bool{}},
+		{"issue without milestone", forge.PrioInputs{Issues: map[int]int{3: 0}, Milestones: ms("Priority: 1")}, true, map[int]bool{}},
+		{"milestone without rank", forge.PrioInputs{Issues: map[int]int{4: 10}, Milestones: ms("Doel.")}, true, map[int]bool{4: true}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			repo, open := MilestoneFacts(tt.in)
+			if repo != tt.wantRepo {
+				t.Errorf("repoHas = %v, want %v", repo, tt.wantRepo)
+			}
+			if len(open) == 0 && len(tt.want) == 0 {
+				return
+			}
+			if !reflect.DeepEqual(open, tt.want) {
+				t.Errorf("open = %v, want %v", open, tt.want)
+			}
+		})
+	}
+}

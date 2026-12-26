@@ -1,15 +1,16 @@
-import { type CSSProperties, type JSX, type MouseEvent, useEffect, useId, useMemo, useRef, useState } from 'react'
+import { type CSSProperties, type ComponentProps, type JSX, type MouseEvent, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { EmptyState } from '@/components/EmptyState'
-import { type GNode, type NodeKey, depsInView } from '@/lib/priorities/derive'
-import { NO_MILESTONE_COLOR } from '@/lib/priorities/palette'
+import { ChevronDown, ChevronRight } from 'lucide-react'
+import { type GNode, type NodeKey, depsSplit } from '@/lib/priorities/derive'
 import { matchesHighlight } from '@/lib/priorities/highlight'
 import { STATE_LABEL } from '@/lib/priorities/stateLabel'
-import { COL_GAP, NODE_W, edgePath, layoutGraph, orderKey } from './layout'
-import { NodeCard } from './NodeCard'
+import { type DepsInteraction, DepsGraph } from './DepsGraph'
 import type { ViewProps } from './types'
 
-const columnName = (depth: number): string =>
-  depth === 0 ? 'Can start now' : `Waits on ${depth} ${depth === 1 ? 'step' : 'steps'}`
+// The column is the chain depth over the whole graph; only the name of the first one differs.
+const waitsOn = (depth: number): string => `Waits on ${depth} ${depth === 1 ? 'step' : 'steps'}`
+const readyColumn = (depth: number): string => (depth === 0 ? 'Ready to go' : waitsOn(depth))
+const stuckColumn = (depth: number): string => (depth === 0 ? 'Blocked external' : waitsOn(depth))
 
 // Every node reachable over the edges in one direction, the start node excluded.
 function reach(start: NodeKey, next: Map<NodeKey, NodeKey[]>): Set<NodeKey> {
@@ -51,13 +52,12 @@ function tipStyle(rect: DOMRect): CSSProperties {
   return below ? { left, top: rect.bottom + TIP_GAP, maxWidth } : { left, bottom: vh - rect.top + TIP_GAP, maxWidth }
 }
 
-export function DepsView({ graph, repos, selected, colors, depsOrder, highlight }: ViewProps): JSX.Element {
+export function DepsView({ graph, repos, selected, colors, depsOrder, highlight, milestoneFilter }: ViewProps): JSX.Element {
   const [hover, setHover] = useState<NodeKey | null>(null)
   const [tip, setTip] = useState<Tip | null>(null)
   const tipId = useId()
   const [pinned, setPinned] = useState<NodeKey | null>(null)
   const pointer = useRef('mouse')
-  const scroll = useRef<HTMLDivElement>(null)
 
   // A click on the graph background or Escape drops the touch pin; Escape also closes the tooltip
   // of a hovered or focused card (WCAG 1.4.13). A node click stops propagation, so it never
@@ -72,7 +72,7 @@ export function DepsView({ graph, repos, selected, colors, depsOrder, highlight 
         setHover(null)
         setTip(null)
       }
-      if (escape || (!(e instanceof KeyboardEvent) && scroll.current?.contains(e.target as Node))) setPinned(null)
+      if (escape || (!(e instanceof KeyboardEvent) && (e.target as Element).closest?.('[data-testid=graph-scroll], [data-testid=graph-scroll-blocked]'))) setPinned(null)
     }
     // A fixed tooltip would stay behind while its card scrolls away.
     const drop = () => setTip(null)
@@ -88,23 +88,27 @@ export function DepsView({ graph, repos, selected, colors, depsOrder, highlight 
 
   const model = useMemo(() => {
     const all = [...graph.nodes.values()]
-    const { related, blockedExternal: waiting } = depsInView(repos, graph, selected)
-    const inView = new Set(related.map((n) => n.key))
-    // Dependents come from the filtered repos only; their blockers come along wherever they live.
-    const edges = graph.edges.filter((e) => inView.has(e.to))
-    const shown = new Set<NodeKey>(inView)
-    for (const e of edges) shown.add(e.from)
-    const nodes = all.filter((n) => shown.has(n.key))
-    const key = orderKey(depsOrder ?? 'crossings')
-    const blockedExternal = [...waiting].sort((a, b) => key(a, b) || a.number - b.number)
+    const { ready, stuck } = depsSplit(repos, graph, selected, milestoneFilter)
+    // One panel: its members in colour, and the direct blockers of each member, wherever they live
+    // and whatever the filter says, as grey cards beside them.
+    const panel = (list: GNode[]) => {
+      const members = new Set(list.map((n) => n.key))
+      const edges = graph.edges.filter((e) => members.has(e.to))
+      const shown = new Set<NodeKey>(members)
+      for (const e of edges) shown.add(e.from)
+      return { nodes: all.filter((n) => shown.has(n.key)), edges, members }
+    }
+    const top = panel(ready)
+    const below = panel(stuck)
+    // A chain runs across both panels: the edges of the two together.
     const down = new Map<NodeKey, NodeKey[]>()
     const up = new Map<NodeKey, NodeKey[]>()
-    for (const e of edges) {
+    for (const e of [...top.edges, ...below.edges]) {
       down.set(e.from, [...(down.get(e.from) ?? []), e.to])
       up.set(e.to, [...(up.get(e.to) ?? []), e.from])
     }
-    return { nodes, edges, blockedExternal, down, up, laid: layoutGraph(nodes, edges, depsOrder) }
-  }, [graph, repos, selected, depsOrder])
+    return { top, below, stuckCount: stuck.length, down, up }
+  }, [graph, repos, selected, milestoneFilter])
 
   const focus = pinned ?? hover
   const chain = useMemo(
@@ -118,14 +122,8 @@ export function DepsView({ graph, repos, selected, colors, depsOrder, highlight 
     return n === undefined || matchesHighlight(highlight, n)
   }
   const prefix = selected.size > 1
-  const pos = new Map(model.laid.nodes.map((n) => [n.key, n]))
-  const depths = [...new Set(model.nodes.map((n) => n.depth))].sort((a, b) => a - b)
-  const { blockedExternal } = model
+  const { top, below, stuckCount } = model
 
-  const colorOf = (n: (typeof model.nodes)[number]): string => {
-    const grey = n.external || !selected.has(n.repo)
-    return grey || !n.milestone ? NO_MILESTONE_COLOR : (colors.get(`${n.repo}#m${n.milestone.number}`) ?? NO_MILESTONE_COLOR)
-  }
   const showTip = (node: GNode, color: string) => (e: { currentTarget: Element }) =>
     setTip({ node, color, rect: e.currentTarget.getBoundingClientRect() })
   const hideTip = () => setTip(null)
@@ -139,133 +137,77 @@ export function DepsView({ graph, repos, selected, colors, depsOrder, highlight 
     }
   }
 
+  const interaction: DepsInteraction = {
+    setHover,
+    showTip,
+    hideTip,
+    onClick,
+    onPointerDown: (e) => {
+      pointer.current = e.pointerType
+    },
+    onPointerEnter: (e) => {
+      // A real mouse takes over from a touch pin, or the pin would shadow the hover.
+      if (e.pointerType !== 'touch') setPinned(null)
+    },
+    describedBy: (key) => (tip?.node.key === key ? tipId : undefined),
+  }
+
+  const shared = { depsOrder, colors, prefix, isLit, chain, focus, interaction }
+
   return (
     <div data-testid="view-deps" className="space-y-4">
-      {model.nodes.length === 0 ? (
-        <EmptyState what="No open dependencies between these issues." next="Mark an issue as blocked by another on the forge and the link appears here." />
+      {top.nodes.length === 0 && stuckCount === 0 ? (
+        <EmptyState what="No open issues in view." next="Open an issue on the forge, or widen the repo or milestone filter." />
+      ) : top.nodes.length === 0 ? (
+        <p className="text-muted-foreground">Nothing in view can start now.</p>
       ) : (
-        <div ref={scroll} data-testid="graph-scroll" className="overflow-x-auto pb-2">
-          <div className="relative" style={{ width: model.laid.width, height: model.laid.height + 4 }}>
-            {depths.map((d) => (
-              <div
-                key={d}
-                className="absolute top-0 text-xs font-semibold uppercase tracking-wider text-muted-foreground"
-                style={{ left: d * (NODE_W + COL_GAP) }}
-              >
-                {columnName(d)}
-              </div>
-            ))}
-            <svg
-              className="pointer-events-none absolute inset-0 overflow-visible"
-              width={model.laid.width}
-              height={model.laid.height + 4}
-              aria-hidden="true"
-            >
-              <defs>
-                {[
-                  ['ah', 'var(--outline)'],
-                  ['ahh', 'var(--on-surface)'],
-                ].map(([id, fill]) => (
-                  <marker key={id} id={id} viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
-                    <path d="M0,1L9,5L0,9z" fill={fill} stroke="none" />
-                  </marker>
-                ))}
-              </defs>
-              {model.laid.edges.map((e) => {
-                const on = isLit(e.from) && isLit(e.to)
-                return (
-                  <path
-                    key={`${e.from}>${e.to}`}
-                    data-from={e.from}
-                    data-to={e.to}
-                    data-dimmed={on ? 'false' : 'true'}
-                    d={edgePath(e.points)}
-                    fill="none"
-                    stroke={chain !== null && on ? 'var(--on-surface)' : 'var(--outline)'}
-                    strokeWidth={chain !== null && on ? 2.2 : 1.6}
-                    opacity={on ? 1 : 0.15}
-                    markerEnd={chain !== null && on ? 'url(#ahh)' : 'url(#ah)'}
-                  />
-                )
-              })}
-            </svg>
-            {model.nodes.map((n) => {
-              const p = pos.get(n.key)
-              if (!p) return null
-              const grey = n.external || !selected.has(n.repo)
-              const color = colorOf(n)
-              return (
-                <NodeCard
-                  key={n.key}
-                  node={n}
-                  color={color}
-                  grey={grey}
-                  label={prefix || grey ? `${n.repo} ${n.number}` : String(n.number)}
-                  testId={`node-${n.key}`}
-                  dimmed={!isLit(n.key)}
-                  highlighted={chain?.has(n.key) === true && n.key !== focus}
-                  depsOrder={depsOrder}
-                  style={{ position: 'absolute', left: p.x, top: p.y }}
-                  onPointerDown={(e) => {
-                    pointer.current = e.pointerType
-                  }}
-                  onPointerEnter={(e) => {
-                    // A real mouse takes over from a touch pin, or the pin would shadow the hover.
-                    if (e.pointerType !== 'touch') setPinned(null)
-                  }}
-                  onMouseEnter={(e) => {
-                    setHover(n.key)
-                    showTip(n, color)(e)
-                  }}
-                  onMouseLeave={() => {
-                    setHover(null)
-                    hideTip()
-                  }}
-                  onFocus={(e) => {
-                    setHover(n.key)
-                    showTip(n, color)(e)
-                  }}
-                  onBlur={() => {
-                    setHover(null)
-                    hideTip()
-                  }}
-                  describedBy={tip?.node.key === n.key ? tipId : undefined}
-                  onClick={(e) => onClick(e, n.key)}
-                />
-              )
-            })}
-          </div>
-        </div>
+        <DepsGraph nodes={top.nodes} edges={top.edges} members={top.members} columnName={readyColumn} testIdPrefix="node" {...shared} />
       )}
-      {blockedExternal.length > 0 && (
-        <div className="border-t border-border pt-3">
-          <h4 className="mb-2 text-compact font-semibold">Blocked external ({blockedExternal.length})</h4>
-          <div className="grid gap-2.5" style={{ gridTemplateColumns: `repeat(auto-fill, ${NODE_W}px)` }}>
-            {blockedExternal.map((n) => {
-              const color = n.milestone ? (colors.get(`${n.repo}#m${n.milestone.number}`) ?? NO_MILESTONE_COLOR) : NO_MILESTONE_COLOR
-              return (
-                <NodeCard
-                  key={n.key}
-                  node={n}
-                  color={color}
-                  grey={false}
-                  label={prefix ? `${n.repo} ${n.number}` : String(n.number)}
-                  testId={`blocked-external-${n.key}`}
-                  dimmed={!matchesHighlight(highlight, n)}
-                  highlighted={false}
-                  depsOrder={depsOrder}
-                  onMouseEnter={showTip(n, color)}
-                  onMouseLeave={hideTip}
-                  onFocus={showTip(n, color)}
-                  onBlur={hideTip}
-                  describedBy={tip?.node.key === n.key ? tipId : undefined}
-                />
-              )
-            })}
-          </div>
-        </div>
-      )}
+      <BlockedExternal count={stuckCount} panel={below} shared={shared} />
       {tip && <NodeTip id={tipId} node={tip.node} color={tip.color} prefix={prefix} style={tipStyle(tip.rect)} />}
+    </div>
+  )
+}
+
+type GraphProps = ComponentProps<typeof DepsGraph>
+type Shared = Pick<GraphProps, 'depsOrder' | 'colors' | 'prefix' | 'isLit' | 'chain' | 'focus' | 'interaction'>
+
+// The block of stuck issues: absent without any, folded on every load, and once open the graph of
+// the stuck issues with their direct blockers as grey cards. The fold state lives here alone.
+function BlockedExternal({
+  count,
+  panel,
+  shared,
+}: {
+  count: number
+  panel: Pick<GraphProps, 'nodes' | 'edges' | 'members'>
+  shared: Shared
+}): JSX.Element | null {
+  const [open, setOpen] = useState(false)
+  if (count === 0) return null
+  const Icon = open ? ChevronDown : ChevronRight
+  return (
+    <div className="border-t border-border pt-3">
+      <h4 className="mb-2 text-compact font-semibold">
+        <button
+          type="button"
+          aria-expanded={open}
+          className="inline-flex min-h-6 items-center gap-1 rounded hover:underline pointer-coarse:min-h-11"
+          onClick={() => setOpen(!open)}
+        >
+          {`Blocked external (${count})`}
+          <Icon aria-hidden className="size-3.5" />
+        </button>
+      </h4>
+      {open && (
+        <DepsGraph
+          {...panel}
+          columnName={stuckColumn}
+          testIdPrefix="blocked-external"
+          scrollTestId="graph-scroll-blocked"
+          {...shared}
+        />
+      )}
     </div>
   )
 }

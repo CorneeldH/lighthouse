@@ -144,6 +144,7 @@ var schema = []struct{ key, kind string }{
 	{"codex_usage.halt_pct_session", kInt},
 	{"codex_usage.vraag_pct_week", kInt},
 	{"codex_usage.app_server_timeout_seconds", kInt},
+	// The review limits: host.toml [codex_usage] can cap either one lower than this repo.
 	{"codex_usage.review_pct_session", kInt},
 	{"codex_usage.review_pct_week", kInt},
 	{"worktree_audit.protected_refs", kStrs},
@@ -179,6 +180,7 @@ var schema = []struct{ key, kind string }{
 	{"pr_gate.issue", kStr},
 	{"security.github", kStrs},
 	{"init.dependabot", kBool},
+	{"init.local", kBool},
 	{"demo_video.dir", kStr},
 	{"demo_video.voice_id", kStr},
 	{"demo_video.model_id", kStr},

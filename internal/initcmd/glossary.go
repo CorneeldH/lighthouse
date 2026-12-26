@@ -71,9 +71,10 @@ func glossaryPlan(o Options, tmpl []byte, load func(string) (*planned, error), a
 }
 
 // glossaryWanted is whether this run seeds the glossary: the component is on and the core
-// package ships the template (a fixture package without it leaves lighthouse.toml alone).
+// package ships the template (a fixture package without it leaves lighthouse.toml alone). A local
+// install seeds no project file.
 func glossaryWanted(o Options, root string, initialized bool, files map[string]levels.File, tmpl []byte) bool {
-	return tmpl != nil && glossaryStandFor(o, root, initialized, files) == levels.StandOn
+	return !o.files.local && tmpl != nil && glossaryStandFor(o, root, initialized, files) == levels.StandOn
 }
 
 // seedGlossary runs glossaryPlan when this run seeds the glossary.

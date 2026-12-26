@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -186,5 +187,74 @@ func TestGiveBackLabelMode(t *testing.T) {
 	}
 	if !reflect.DeepEqual(f.statuses, []string{"To do"}) {
 		t.Errorf("SetStatus calls = %v; want [To do]", f.statuses)
+	}
+}
+
+// labelWithStatus runs Label key on issue 7 in a label-mode repo whose issue has the given status.
+func labelWithStatus(t *testing.T, key, status string, onBoard bool) (*fakeForge, int, string) {
+	t.Helper()
+	f := &fakeForge{labels: []string{"2-area:x"}, onBoard: onBoard,
+		item: forge.BoardItem{ItemID: "I1", Status: status, StatusName: status}}
+	var out bytes.Buffer
+	code := Label(context.Background(), labelModeEnv(t, f), "7", key, &out)
+	return f, code, out.String()
+}
+
+// Classification: logic. Fails when Label stops moving an In progress issue to To do after
+// blocked_issue: the issue then stays at In progress with an active blocker.
+func TestLabelBlockedIssueDemotesInProgress(t *testing.T) {
+	f, code, out := labelWithStatus(t, "blocked_issue", "In progress", true)
+	if code != 0 {
+		t.Fatalf("Label = %d, %q", code, out)
+	}
+	if !reflect.DeepEqual(f.statuses, []string{ToDo}) {
+		t.Errorf("SetStatus calls = %v, want [To do]", f.statuses)
+	}
+	if len(f.edits) != 1 || !strings.Contains(out, "In progress") {
+		t.Errorf("edits %v, out %q; want one label edit and a line that names the move", f.edits, out)
+	}
+}
+
+// Red when Label demotes Controller: the controller hand-off of #1156 then breaks.
+func TestLabelBlockedIssueKeepsController(t *testing.T) {
+	f, code, out := labelWithStatus(t, "blocked_issue", "Controller", true)
+	if code != 0 || len(f.statuses) != 0 {
+		t.Errorf("Label = %d, %q, SetStatus %v; want 0 and no SetStatus", code, out, f.statuses)
+	}
+}
+
+// Red when a needs_* label demotes: only blocked_issue does.
+func TestLabelNeedsSessionKeepsInProgress(t *testing.T) {
+	for _, key := range []string{"needs_session", "needs_action", "blocked_external"} {
+		f, code, out := labelWithStatus(t, key, "In progress", true)
+		if code != 0 || len(f.statuses) != 0 {
+			t.Errorf("Label %s = %d, %q, SetStatus %v; want 0 and no SetStatus", key, code, out, f.statuses)
+		}
+	}
+}
+
+func TestLabelBlockedIssueNotOnBoard(t *testing.T) {
+	f, code, out := labelWithStatus(t, "blocked_issue", "In progress", false)
+	if code != 0 || len(f.statuses) != 0 || len(f.edits) != 1 {
+		t.Errorf("Label = %d, %q, SetStatus %v, edits %v; want 0, the label edit and no SetStatus", code, out, f.statuses, f.edits)
+	}
+}
+
+// Red when a failed SetStatus rolls back or hides the label: the label stays, the error shows.
+func TestLabelBlockedIssueStatusFailureKeepsLabel(t *testing.T) {
+	f := &fakeForge{labels: nil, onBoard: true, setErr: errors.New("board down"),
+		item: forge.BoardItem{ItemID: "I1", Status: "In progress"}}
+	var out bytes.Buffer
+	code := Label(context.Background(), labelModeEnv(t, f), "7", "blocked_issue", &out)
+	if code == 0 || !strings.Contains(out.String(), "board down") || !slices.Contains(f.labels, "blocked-issue") {
+		t.Errorf("Label = %d, %q, labels %v; want an error and the label kept", code, out.String(), f.labels)
+	}
+}
+
+func TestDemoteIfInProgressWithoutBoard(t *testing.T) {
+	f := &fakeForge{onBoard: true, item: forge.BoardItem{ItemID: "I1", Status: "In progress"}}
+	moved, err := DemoteIfInProgress(context.Background(), f, 7, "blocked_issue", keyLabels, false)
+	if moved || err != nil || f.itemCalls != 0 {
+		t.Errorf("moved %v, err %v, IssueItem calls %d; want false, nil, 0", moved, err, f.itemCalls)
 	}
 }

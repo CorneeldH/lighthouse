@@ -150,6 +150,17 @@ export function Toolbar({
   onToggleWaits,
   onAllWaits,
 }: ToolbarProps): JSX.Element {
+  // Shown in the row of the Dependencies view, and in the lower block of Status.
+  const milestoneFilter = (
+    <MultiFilter
+      label="Milestone filter"
+      options={milestoneChips.map((c) => ({ key: c.key, label: c.label, swatch: c.color }))}
+      selected={milestoneSelected}
+      onToggle={onToggleMilestone}
+      onSelectAll={() => onAllMilestones(true)}
+      onSelectNone={() => onAllMilestones(false)}
+    />
+  )
   return (
     <div className="space-y-3">
       <div role="group" aria-label="View" className="flex flex-wrap gap-1 border-b border-outline-variant">
@@ -163,9 +174,6 @@ export function Toolbar({
         })}
       </div>
       <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
-        {view === 'milestones' && <Segments label="Order" options={ORDERS} value={msOrder} onChange={onMsOrder} />}
-        {view === 'milestones' && <Segments label="Blocks" options={BLOCK_ORDERS} value={blockOrder} onChange={onBlockOrder} />}
-        {view === 'deps' && <Segments label="Sort" options={SORTS} value={depsOrder} onChange={onDepsOrder} />}
         <MultiFilter
           label="Repos"
           options={repos.map((slug) => ({ key: slug, label: slug }))}
@@ -174,18 +182,15 @@ export function Toolbar({
           onSelectAll={() => onAllRepos(true)}
           onSelectNone={() => onAllRepos(false)}
         />
+        {view === 'deps' && milestoneFilter}
+        {view === 'deps' && <Segments label="Sort" options={SORTS} value={depsOrder} onChange={onDepsOrder} />}
+        {view === 'milestones' && <Segments label="Order" options={ORDERS} value={msOrder} onChange={onMsOrder} />}
+        {view === 'milestones' && <Segments label="Blocks" options={BLOCK_ORDERS} value={blockOrder} onChange={onBlockOrder} />}
       </div>
       {/* On Status the columns name the state, so the legend gives way to the Waits filter. */}
       {view === 'status' ? (
         <>
-          <MultiFilter
-            label="Milestone filter"
-            options={milestoneChips.map((c) => ({ key: c.key, label: c.label, swatch: c.color }))}
-            selected={milestoneSelected}
-            onToggle={onToggleMilestone}
-            onSelectAll={() => onAllMilestones(true)}
-            onSelectNone={() => onAllMilestones(false)}
-          />
+          {milestoneFilter}
           <MultiFilter
             label="Waits"
             options={WAITS}

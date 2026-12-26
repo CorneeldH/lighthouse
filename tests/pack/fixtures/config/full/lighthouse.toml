@@ -110,3 +110,4 @@ issue = "evidence"
 
 [init]
 dependabot = false
+local = true

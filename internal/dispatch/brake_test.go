@@ -459,3 +459,76 @@ func TestBrakeCPUPressure(t *testing.T) {
 		})
 	}
 }
+
+// slotBrake is an open brake with 64 GiB free and slots of which inUse are taken.
+func slotBrake(slots, inUse int) *Brake {
+	b := cpuBrake(nil, 0)
+	b.Slots = slots
+	b.InUse = inUse
+	return b
+}
+
+// Classification: pure logic. These tests fail if the brake stops deferring a start that must
+// keep one slot free for milestone work, defers it with two slots free, or stops counting the
+// starts it already admitted this tick.
+// A start that must keep one slot free for milestone work defers on the last free slot.
+func TestBrakeMilestoneReserve(t *testing.T) {
+	const (
+		nodeName     = "node-a"
+		nodeLabel    = "a"
+		hostReason   = "milestone: 1 of 3 slots free, one kept for milestone work"
+		slotsReason  = "slots: 3 of 3 in use"
+		nodeReason   = hostReason + " on " + nodeLabel
+		memoryReason = "memory: pressure full avg60 10.0 % >= 5.0 %"
+	)
+	reserveStart := planned{Action: Action{Kind: KindStart, Repo: "o/a", Issue: 1}, reserve: true}
+	reserveStart2 := planned{Action: Action{Kind: KindStart, Repo: "o/a", Issue: 3}, reserve: true}
+	plainStart := planned{Action: Action{Kind: KindStart, Repo: "o/a", Issue: 2}}
+	held := planned{Action: Action{Kind: KindResume, Repo: "o/a", Issue: 1, Trigger: triggerUsage}, holdsSlot: true, reserve: true}
+	nodeStart := planned{Action: Action{Kind: KindStart, Repo: "o/a", Issue: 1}, node: nodeName, reserve: true}
+	nodeStart2 := planned{Action: Action{Kind: KindStart, Repo: "o/a", Issue: 3}, node: nodeName, reserve: true}
+	onNode := func(b *Brake, slots, inUse int) *Brake {
+		b.Nodes = map[string]NodeSlots{nodeName: {Name: nodeLabel, Slots: slots, InUse: inUse}}
+		return b
+	}
+	cases := []struct {
+		name   string
+		brake  *Brake
+		in     []planned
+		want   []Kind
+		reason []string
+	}{
+		{"one free defers", slotBrake(3, 2), []planned{reserveStart}, []Kind{KindDefer}, []string{hostReason}},
+		{"two free starts", slotBrake(3, 1), []planned{reserveStart}, []Kind{KindStart}, []string{""}},
+		{"plain start with one free is unchanged", slotBrake(3, 2), []planned{plainStart}, []Kind{KindStart}, []string{""}},
+		{"deferred reserve leaves the slot to a plain start", slotBrake(3, 2), []planned{reserveStart, plainStart}, []Kind{KindDefer, KindStart}, []string{hostReason, ""}},
+		{"single slot host starts", slotBrake(1, 0), []planned{reserveStart}, []Kind{KindStart}, []string{""}},
+		{"run holding a slot is outside the rule", slotBrake(3, 2), []planned{held}, []Kind{KindResume}, []string{""}},
+		{"manual starts", func() *Brake { b := slotBrake(3, 2); b.Manual = true; return b }(), []planned{reserveStart}, []Kind{KindStart}, []string{""}},
+		{"full host keeps the slots reason", slotBrake(3, 3), []planned{reserveStart}, []Kind{KindDefer}, []string{slotsReason}},
+		{"closed memory brake goes first", func() *Brake {
+			b := slotBrake(3, 2)
+			b.MemPressurePct = ptrFloat(10)
+			b.MaxMemPressurePct = 5
+			return b
+		}(), []planned{reserveStart}, []Kind{KindDefer}, []string{memoryReason}},
+		{"node with one free defers", onNode(slotBrake(3, 0), 3, 2), []planned{nodeStart}, []Kind{KindDefer}, []string{nodeReason}},
+		{"node with two free starts", onNode(slotBrake(3, 2), 3, 1), []planned{nodeStart}, []Kind{KindStart}, []string{""}},
+		{"admitted start counts on the host", slotBrake(3, 1), []planned{reserveStart, reserveStart2}, []Kind{KindStart, KindDefer}, []string{"", hostReason}},
+		{"admitted start counts on the node", onNode(slotBrake(3, 0), 3, 1), []planned{nodeStart, nodeStart2}, []Kind{KindStart, KindDefer}, []string{"", nodeReason}},
+		{"single slot node starts", onNode(slotBrake(3, 2), 1, 0), []planned{nodeStart}, []Kind{KindStart}, []string{""}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			got := c.brake.apply(c.in)
+			if len(got) != len(c.want) {
+				t.Fatalf("got %+v, want kinds %v", got, c.want)
+			}
+			for i := range got {
+				if got[i].Kind != c.want[i] || got[i].Reason != c.reason[i] {
+					t.Errorf("[%d] got kind %s reason %q, want %s %q", i, got[i].Kind, got[i].Reason, c.want[i], c.reason[i])
+				}
+			}
+		})
+	}
+}

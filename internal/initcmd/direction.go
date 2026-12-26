@@ -24,8 +24,12 @@ var headingMarker = regexp.MustCompile(`\{\{heading:([a-z0-9_]+)\}\}`)
 
 // wantsDirection is whether this run seeds the direction documents: --direction, or a
 // lighthouse.toml that sets at least one of paths.strategy, paths.tenets and paths.areas.
-// A missing or unparseable lighthouse.toml sets nothing; planConfig reports a broken one.
+// A missing or unparseable lighthouse.toml sets nothing; planConfig reports a broken one. A local
+// install seeds no project file.
 func wantsDirection(root string, o Options) bool {
+	if o.files.local {
+		return false
+	}
 	if o.Direction {
 		return true
 	}

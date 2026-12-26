@@ -220,12 +220,32 @@ De SPA leidt deze begrippen af in `web/src/lib/priorities/derive.ts`; de server 
   als beide issues oplichten, en gaat een aangewezen of vastgezette keten voor zolang hij oplicht. In
   *Milestones* telt een buitenblokkade op haar eigen toestand, en blijft `+N` staan zolang een van de
   ingeklapte issues past. Een gedimd issue komt terug onder de muis en bij toetsenbordfocus.
-- **Blocked external.** Onder de graaf staat het blok *Blocked external (n)*: elk open issue in
-  beeld (filter op repo) dat de markering `blocked_external` draagt en geen edge in de getoonde
-  graaf heeft, als dezelfde kaart in een raster, in de volgorde van de gekozen sortering en daarna
-  op nummer. De markering komt uit `labels` per as van `/api/priorities`. Een issue met
-  `blocked_external` én een edge staat alleen in de graaf. Zonder zulke issues is er geen blok. Een
-  los issue zonder die markering staat niet op deze tab: dat zie je op *Status* en *Milestones*.
+- **Twee grafen: Ready to go en Blocked external.** *Dependencies* toont twee grafen van de open
+  issues in beeld (repo gekozen, milestone door het *Milestone filter*, zie hieronder). Een issue
+  *zit vast* als het het label `blocked_external` draagt, of (direct of via een keten, ook over een
+  repo-grens) wacht op een issue dat vastzit (`stuckKeys` in `web/src/lib/priorities/derive.ts`).
+  `depsSplit` splitst de issues in beeld in *ready* (zit niet vast) en *stuck*. Vastzitten wordt
+  berekend over alle issues in het antwoord van `/api/priorities`, ongeacht het filter: een issue
+  blijft vastzitten als zijn blocker buiten het filter valt. De bovenste graaf heeft als eerste
+  kolom *Ready to go*: elk open issue in beeld dat niet vastzit, ook losse issues zonder edge,
+  samen met de verbonden kaarten; de volgende kolommen heten *Waits on N steps*. Daaronder staat het blok
+  *Blocked external (n)* met de vastzittende issues: het is dicht bij elk laden (de knop heeft
+  `aria-expanded`; de vouwstand wordt niet bewaard) en klapt uit tot een tweede graaf, waarvan de
+  eerste kolom *Blocked external* heet. Zonder vastzittende issues is er geen blok. Beide
+  grafen tonen de directe blockers van hun leden als grijze kaarten (andere repo, buiten het
+  filter of in de andere graaf); die tellen niet mee in *n* en niet in het getal op de tab. Dat getal is het aantal issues in
+  beide grafen samen, na het filter.
+  Beperking: de server laadt alleen de gekozen repo's (#1200). Een repo die niet in het antwoord
+  staat levert geen labels, dus een issue dat alleen op zo'n repo wacht zit niet vast. De
+  kleurstrook volgt de milestone en is onafhankelijk van het filter (zie *Milestone filter*).
+  Het prio-gewicht telt in Go alleen blockers van dezelfde repo (zie *Prio-gewicht*): een kaart
+  kan in een zeldzaam geval het gewicht tonen van een dependent die via een andere repo vastzit.
+- **Milestone filter.** In de werkbalk van *Dependencies* staan, van links naar rechts, *Repos*,
+  *Milestone filter* en *Sort*. Het *Milestone filter* is hetzelfde filter als op *Status*: één
+  keuze voor beide weergaven, opgeslagen in `localStorage` onder `lighthouse.priorities`, veld
+  `hiddenMilestones` (de uitgezette milestones, niet het oude `milestones`). Een gesloten
+  milestone telt als *Backlog*, zoals op *Status*. De kleur van een milestone hangt af van de
+  milestones van de repo's in beeld en niet van het filter: smal filteren verandert geen kleur.
 - **Bergop / bergaf.** Een actief issue is bergop als de fase van zijn run een van
   `brainstorming`, `start-issue`, `spec-review`, `writing-plans` of `plan-review` is: het
   denkwerk vóór de uitvoering. Elke andere fase, of een issue dat alleen op het bord actief is,
@@ -235,7 +255,7 @@ De SPA leidt deze begrippen af in `web/src/lib/priorities/derive.ts`; de server 
   één kolom; zo blijft de graaf eindig. De sortering van de graaf gebruikt daarnaast het
   *gewicht* (zie *Sortering van de graaf*).
 - **Sortering van de graaf.** In de weergave *Dependencies* staat een schakelaar *Sort* met drie
-  standen, binnen elke kolom: *Prio-weight* (standaard): prio-gewicht aflopend, dan de eigen
+  standen, binnen elke kolom, ook in *Ready to go* over losse en verbonden kaarten samen: *Prio-weight* (standaard): prio-gewicht aflopend, dan de eigen
   factor aflopend, dan de volgorde van dagre; *Weight*: gewicht aflopend, dan de volgorde van
   dagre; *Fewest crossings*: de volgorde van dagre (y-positie, dan nummer), zoals voor #445.
   Gelijke sleutels blijven deterministisch (dagre, dan nummer). Het *gewicht* is de som, over

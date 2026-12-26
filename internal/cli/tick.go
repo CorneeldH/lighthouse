@@ -235,6 +235,8 @@ func tickWith(ctx context.Context, env tickEnv, dbPath string, out, errOut io.Wr
 	}
 	defer func() { _ = lock.Close() }()
 
+	// Before LoadDispatch: a host.toml it refuses must still leave the marker for the runs.
+	codexFailed := syncCodexLimits(env, errOut)
 	cfg, err := hostconfig.LoadDispatch(env.HostToml)
 	if err != nil {
 		return err
@@ -271,7 +273,7 @@ func tickWith(ctx context.Context, env tickEnv, dbPath string, out, errOut io.Wr
 	if err != nil {
 		return err
 	}
-	failed = failed || planFailed || faultFailed
+	failed = failed || planFailed || faultFailed || codexFailed
 	if saveRunViews(ctx, env, st.DB, g.viewed, errOut) {
 		failed = true
 	}
@@ -1017,10 +1019,19 @@ func (m *runProbe) measure(ctx context.Context, r runs.OpenRun) (stand workplace
 		return 0, false, dispatch.RunState{}, err
 	}
 	s.Unit = m.unit(ctx, r, s.Gone)
+	s.NoSession = noRunningSession(s.Unit, sessions)
 	if s.PostFailed, err = m.postFailed(ctx, r); err != nil {
 		return 0, false, dispatch.RunState{}, err
 	}
 	return stand, measured, s, nil
+}
+
+// noRunningSession reports whether the forge names no session that is still working or waiting.
+// Only a shared unit (software profile) needs it, and its sessions read held: a failed read never
+// gets here. A run without such a unit leaves it false (#1207).
+func noRunningSession(u *workplace.UnitState, sessions []workplace.Session) bool {
+	return u != nil && u.Shared &&
+		!slices.ContainsFunc(sessions, func(ses workplace.Session) bool { return ses.Stand() != workplace.Done })
 }
 
 // unit is the state of the run's process unit, nil when it is not measurable: a workplace without
