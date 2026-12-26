@@ -385,7 +385,7 @@ func TestCollectAgentsviewNoCodexSource(t *testing.T) {
 func TestCollectAgentsviewDisabled(t *testing.T) {
 	r := newTCRig(t)
 	f := &avFake{
-		sessions: []avSess{{id: avRaw, agent: "codex", cwd: r.repo, active: tcBase}},
+		sessions: []avSess{{id: avRaw, agent: strings.SplitN(avRaw, ":", 2)[0], cwd: r.repo, active: tcBase}},
 		out:      map[string][]int64{avRaw: {40}},
 	}
 	srv := r.withAgentsview(f)
@@ -395,7 +395,7 @@ func TestCollectAgentsviewDisabled(t *testing.T) {
 	if s := r.status(); s != "disabled" {
 		t.Errorf("status %q, want disabled\n%s", s, out)
 	}
-	if got := r.query(`SELECT session_key FROM sessions`); strings.Join(got, ",") != "s1" {
+	if got := r.query(`SELECT session_key FROM sessions`); len(got) != 1 || got[0] != "s1" {
 		t.Errorf("sessions = %v, want only the Claude session s1", got)
 	}
 	if !r.empty(`SELECT count(*) FROM sessions WHERE harness = 'codex'`) {

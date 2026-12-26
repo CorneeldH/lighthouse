@@ -203,7 +203,7 @@ func TestProcessClaudeUnchanged(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	var got []string
 	for rows.Next() {
 		var s string
@@ -230,7 +230,7 @@ func trajectoryFacts(t *testing.T, db *sql.DB) (harnesses, usage string) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		defer rows.Close()
+		defer func() { _ = rows.Close() }()
 		var out []string
 		for rows.Next() {
 			var s string
@@ -265,7 +265,7 @@ func TestProcessAgentsviewSameBranchKeepsTrajectory(t *testing.T) {
 
 	out := process(t, db, avSource("raw-5", "issue-7-x", now.Add(-10*time.Minute), rdMsg{1, 50}), o)
 	if out.Kind != outcomeSess {
-		t.Fatalf("outcome %+v", out)
+		t.Fatalf("Codex session on the issue branch: outcome %+v", out)
 	}
 	gotH, gotU := trajectoryFacts(t, db)
 	if gotH != wantH || gotU != wantU {

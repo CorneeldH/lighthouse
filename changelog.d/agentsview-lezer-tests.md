@@ -1,4 +1,4 @@
 ---
-type: changed
+type: internal
 ---
-Tests voor de agentsview-lezer: een Codex-sessie op de branch van een Claude Code-traject laat dat traject ongemoeid, `[agentsview] enabled = false` geeft de status `disabled`, en Claude Code-sessies houden dezelfde `setups`- en `usage`-rijen na de naad.
+Tests for the agentsview reader: a Codex session on the branch of a Claude Code trajectory leaves that trajectory untouched, `[agentsview] enabled = false` gives the status `disabled`, and Claude Code sessions keep the same `setups` and `usage` rows after the seam.
