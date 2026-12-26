@@ -120,11 +120,10 @@ func newAskCommand(env askEnv) *cobra.Command {
 			"--question opens a question; the --option, --recommended and --kind flags after it belong to it.\n" +
 			"--kind (technical, interaction or model) puts the kind of the question in the header; when\n" +
 			"[question_rights] in lighthouse.toml sets that kind to self, nothing is posted (exit 1) and the\n" +
-			"agent decides it itself. The\n" +
-			"session comes from LIGHTHOUSE_CONTROLLER_RUN, the repo and the language from lighthouse.toml at\n" +
-			"the top of the git repository around the current directory. Write the text of --task, --where,\n" +
-			"--what, --question and --option in that language; --command stays literal. Prints the comment\n" +
-			"URL; with --dry-run, the question instead of posting it.\n\n" +
+			"agent decides it itself. The session comes from LIGHTHOUSE_CONTROLLER_RUN, the repo and the\n" +
+			"language from lighthouse.toml at the top of the git repository around the current directory.\n" +
+			"Write the text of --task, --where, --what, --question and --option in that language; --command\n" +
+			"stays literal. Prints the comment URL; with --dry-run, the question instead of posting it.\n\n" +
 			"Exit: 0 posted, or printed with --dry-run | 1 failure (nothing posted, or the post failed) | 2 wrong usage (an unknown flag or argument count).",
 		Args: usageArgs(cobra.NoArgs),
 		RunE: func(cmd *cobra.Command, _ []string) error {
