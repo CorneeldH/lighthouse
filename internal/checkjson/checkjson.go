@@ -38,7 +38,7 @@ func New(findings []Finding, details any) Envelope {
 	}
 	if details != nil {
 		switch v := reflect.ValueOf(details); v.Kind() {
-		case reflect.Map, reflect.Slice, reflect.Ptr, reflect.Interface:
+		case reflect.Map, reflect.Slice, reflect.Pointer:
 			if v.IsNil() {
 				details = nil
 			}
