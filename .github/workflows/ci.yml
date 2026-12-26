@@ -255,9 +255,11 @@ jobs:
     needs: changes
     if: needs.changes.outputs.go == 'true'
     runs-on: ubuntu-latest
-    # The race suite takes 9m26 to 9m54 here (internal/cli alone 340 s), so 10 minutes cancelled it with the last
-    # scheduled package (workplace.test) still running: no hang (#985). A real hang is stopped by go test's own
-    # per-package timeout of 10 minutes, with a goroutine dump, well before this limit.
+    # This job runs without -race (#1118): the suite takes 151 s here (CI run 51928753874 on #1175, 09:33:40 to
+    # 09:36:11), against 509 to 879 s with -race. The race suite runs in go-race.yml after each push to main. The limit
+    # stays at 20 minutes: with -race a 10 minute limit cancelled the run with the last scheduled package
+    # (workplace.test) still running, no hang (#985). A real hang is stopped by go test's own per-package timeout of
+    # 10 minutes, with a goroutine dump, well before this limit.
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
