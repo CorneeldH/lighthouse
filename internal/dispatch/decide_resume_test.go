@@ -1,7 +1,9 @@
 package dispatch
 
 import (
+	"context"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -308,22 +310,30 @@ func TestResumeEventsMergeNeedsMergedPR(t *testing.T) {
 	}
 }
 
-// A start_failed resume row and its second attempt are one decision: secondAttempt does not copy
-// the Decision, so the retry row adds no second count. Red when a retry inherits the decision.
+// A start_failed resume row and its second attempt are one decision: the resume verdict writes
+// its row with the Decision, the start fails, and the retry secondAttempt plans writes a second
+// row without it, so the ceiling counts one. Red when a retry inherits the decision.
 func TestResumeEventsStartFailedCountsOnce(t *testing.T) {
-	failed := resumeRow(40)
-	failed.Outcome = runs.StartFailed
-	in := resumeInput(t)
-	addRows(&in, failed)
-	c := issueCtx{repo: in.Repos[0], it: *item7(&in), base: Action{Repo: "o/r", Issue: 7}}
-	retry := c.secondAttempt(failed).Action
-	if retry.Decision != nil || retry.RowDecision != "" {
-		t.Fatalf("retry %+v carries a decision", retry)
+	h, _ := resumeHarness(t, VerdictResume, nil)
+	ctx := context.Background()
+	if _, err := Apply(ctx, h.env, []Action{resumeDecideAction()}); err != nil {
+		t.Fatalf("Apply resume_decide: %v", err)
 	}
-	second := failed
-	second.ID, second.Attempt, second.Decision, second.Outcome = 41, 2, "", runs.Handoff
-	if n := decision.ResumesSinceReset(resumeEvents([]runs.Row{failed, second}, 7, nil)); n != 1 {
-		t.Errorf("ResumesSinceReset = %d, want 1", n)
+	failed := h.history(t)[0]
+	if err := runs.Release(ctx, h.db, failed.ID, runs.StartFailed, "spawn", applyNow); err != nil {
+		t.Fatal(err)
+	}
+	failed.Open, failed.Outcome = false, runs.StartFailed
+	c := issueCtx{base: Action{Repo: applyRepo, Issue: 7, Language: "nl", Profile: "writing"}}
+	if res, err := Apply(ctx, h.env, []Action{c.secondAttempt(failed).Action}); err != nil || res.Started != 1 {
+		t.Fatalf("Apply retry = %+v, %v; want one start", res, err)
+	}
+	rows := h.history(t)
+	if len(rows) != 2 || rows[1].Attempt != 2 || rows[1].TriggerKey != resumeKey65 {
+		t.Fatalf("rows %+v, want the resume row and its second attempt under %s", rows, resumeKey65)
+	}
+	if n := decision.ResumesSinceReset(resumeEvents(rows, 7, nil)); n != 1 {
+		t.Errorf("ResumesSinceReset = %d over rows %+v, want 1", n, rows)
 	}
 }
 
@@ -372,4 +382,71 @@ func TestResumeDecidePlacedLikeReturningRun(t *testing.T) {
 	if a := only(t, Decide(in)); a.Kind != KindResumeDecide || a.Profile != "writing" || a.Node != "node-mac" {
 		t.Fatalf("got %+v, want resume_decide on profile writing, node node-mac", a)
 	}
+}
+
+// machineAnswerRow is a closed answer row of issue 7 whose Decision is a recommended answer by
+// agent on the question point: what the question ceiling (machineAnswers) counts.
+func machineAnswerRow(id int64) runs.Row {
+	r := humanAnswerRow(id)
+	r.Decision = decision.Decision{Point: decision.PointQuestion, Object: "question:" + strconv.FormatInt(id, 10),
+		Answer: decision.AnswerRecommended, Decider: decision.KindAgent}.JSON()
+	return r
+}
+
+// A resume row counts for nothing but the resume ceiling: the question ceiling counts the same
+// machine answers before and after it, wherever it stands. Red when machineAnswers counts a resume
+// decision or one resets it.
+func TestResumeRowLeavesMachineAnswers(t *testing.T) {
+	history := []runs.Row{machineAnswerRow(30), humanAnswerRow(31), machineAnswerRow(32)}
+	for name, rows := range map[string][]runs.Row{
+		"before":  {resumeRow(40), history[0], history[1], history[2]},
+		"between": {history[0], resumeRow(40), history[1], history[2]},
+		"after":   {history[0], history[1], history[2], resumeRow(40)},
+	} {
+		if got, want := machineAnswers(rows, 7), machineAnswers(history, 7); got != want || want != 2 {
+			t.Errorf("%s: machineAnswers = %d, want %d (2)", name, got, want)
+		}
+	}
+}
+
+// The loop guard of reason_repeat_handoff (repeatsHandoff) reads only the row under the key of
+// the previous Handoff: a resume row, under its own decision key, neither makes a handoff a repeat
+// nor clears one, before the runs or as the last row (on the branch of the work, as apply writes
+// it). Red when a trigger resume row counts or resets in the guard.
+func TestResumeRowLeavesRepeatGuard(t *testing.T) {
+	for name, tc := range map[string]struct {
+		mutate func(*Input)
+		repeat bool
+	}{
+		"repeat":    {mutate: func(*Input) {}, repeat: true},
+		"no repeat": {mutate: func(in *Input) { in.Repos[0].History = in.Repos[0].History[:1] }},
+	} {
+		in := loadInput(t, "handoff-repeat-returns")
+		tc.mutate(&in)
+		before := Decide(in)
+		if got := returnsRepeat(before); got != tc.repeat {
+			t.Fatalf("%s: reason_repeat_handoff %v, want %v (%+v)", name, got, tc.repeat, before)
+		}
+		row := resumeRow(40)
+		row.Branch = in.Repos[0].History[0].Branch
+		for _, at := range []int{0, len(in.Repos[0].History)} {
+			after := withRowAt(in, row, at)
+			if got := Decide(after); !reflect.DeepEqual(got, before) {
+				t.Errorf("%s, resume row at %d: got %+v, want %+v", name, at, got, before)
+			}
+		}
+	}
+}
+
+// returnsRepeat reports whether got returns the issue with reason_repeat_handoff.
+func returnsRepeat(got []Action) bool {
+	return slices.ContainsFunc(got, func(a Action) bool { return a.Kind == KindReturn && a.Reason == "reason_repeat_handoff" })
+}
+
+// withRowAt is in with row inserted into its history at index at, the rest of in shared.
+func withRowAt(in Input, row runs.Row, at int) Input {
+	repos := slices.Clone(in.Repos)
+	repos[0].History = slices.Insert(slices.Clone(repos[0].History), at, row)
+	in.Repos = repos
+	return in
 }

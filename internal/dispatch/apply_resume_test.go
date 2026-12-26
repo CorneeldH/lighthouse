@@ -2,7 +2,10 @@ package dispatch
 
 import (
 	"context"
+	"database/sql"
 	"errors"
+	"fmt"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -44,7 +47,12 @@ func (j *resumeJudgeCalls) judge(verdict ResumeVerdict, err error) func(context.
 // a judge that answers verdict, err.
 func resumeHarness(t *testing.T, verdict ResumeVerdict, err error) (*harness, *resumeJudgeCalls) {
 	t.Helper()
-	h := newHarness(t)
+	return resumeHarnessOn(t, newHarness(t), verdict, err)
+}
+
+// resumeHarnessOn is resumeHarness on the harness h.
+func resumeHarnessOn(t *testing.T, h *harness, verdict ResumeVerdict, err error) (*harness, *resumeJudgeCalls) {
+	t.Helper()
 	j := &resumeJudgeCalls{}
 	h.env.JudgeResume = j.judge(verdict, err)
 	p := h.poster(applyRepo)
@@ -352,5 +360,107 @@ func TestResumeDecideInvestigatedGone(t *testing.T) {
 	}
 	if len(p.bodies) != 0 || len(j.inputs) != 0 || len(h.history(t)) != 0 {
 		t.Errorf("posted %q, judge calls %d, rows %d; want none", p.bodies, len(j.inputs), len(h.history(t)))
+	}
+}
+
+// resumeRound is one decide/apply round of the resume point on db, about the own Onderzocht inv:
+// decide reads the fixture of resumeInput with that Onderzocht and the rows apply wrote so far
+// (PR 12 merged on the item). When decide plans the resume_decide, apply judges it resume, which
+// must start one run with session; that run then ends with a Handoff. planned is whether decide
+// planned it.
+func resumeRound(t *testing.T, db *sql.DB, inv int64, session string) (planned bool) {
+	t.Helper()
+	h, _ := resumeHarnessOn(t, newHarnessOn(t, db), VerdictResume, nil)
+	h.poster(applyRepo).comments[3].ID = inv
+	h.env.NewSession = func() string { return session }
+	in := resumeInput(t)
+	investigated65(&in).ID = inv
+	in.Repos[0].History = append(in.Repos[0].History, h.history(t)...)
+	addPR(&in, merged12[0])
+	a, ok := resumeDecides(Decide(in))
+	if !ok {
+		return false
+	}
+	ctx := context.Background()
+	if res, err := Apply(ctx, h.env, []Action{a}); err != nil || res.Started != 1 {
+		t.Fatalf("Onderzocht %d: Apply = %+v, %v; want one start", inv, res, err)
+	}
+	rows := h.history(t)
+	last := rows[len(rows)-1]
+	if last.Trigger != runs.TriggerResume || last.SessionID != session {
+		t.Fatalf("Onderzocht %d: last row %+v, want the resume run of %s", inv, last, session)
+	}
+	if err := runs.Release(ctx, db, last.ID, runs.Handoff, "", applyNow); err != nil {
+		t.Fatal(err)
+	}
+	return true
+}
+
+// roundSession is the fresh session of resume round n.
+func roundSession(n int) string { return fmt.Sprintf("%08d-1111-4111-8111-111111111111", n) }
+
+// claimClosed writes the closed row c with outcome o, as apply claims and the run ends.
+func claimClosed(t *testing.T, db *sql.DB, c runs.Claim, o runs.Outcome) {
+	t.Helper()
+	c.Repo, c.Issue, c.Branch, c.Now = applyRepo, 7, "issue-7-bouw-de-keten", applyNow
+	run, err := runs.Take(context.Background(), db, c)
+	if err != nil {
+		t.Fatalf("Take %+v: %v", c, err)
+	}
+	if err := runs.Release(context.Background(), db, run.ID, o, "", applyNow); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// AC4 end to end: the first and the second Onderzocht with needs_session, judged resume, each
+// start a run; the third, without a human answer or a merge between, never reaches the judge. A
+// human answer row (trigger answer, key answer:<id>, as rowTrigger writes it) or a merge pusher row
+// that merged lets the next decision through; a repair, permission, pushed or push-answer row,
+// which takes trigger answer too, and a merge row whose PR did not merge do not. Red when the
+// ceiling counts per Onderzocht instead of per issue, or a row of another kind resets it.
+func TestResumeCeilingEndToEnd(t *testing.T) {
+	answer := func(trigger, key, command string) runs.Claim {
+		return runs.Claim{SessionID: oldSession, Mode: modeResume, Trigger: rowTrigger(trigger), TriggerKey: key,
+			Command: command}
+	}
+	pushed := func(key string) runs.Claim {
+		return runs.Claim{Mode: modeStart, Trigger: triggerAnswer, TriggerKey: key, Command: cmdPush}
+	}
+	merge := func(key string) runs.Claim {
+		return runs.Claim{Mode: modeStart, Trigger: triggerHandoff, TriggerKey: key, Command: cmdPush}
+	}
+	for name, tc := range map[string]struct {
+		reset   runs.Claim
+		outcome runs.Outcome
+		want    bool
+	}{
+		"human answer":    {reset: answer(triggerAnswer, "answer:90", "/lighthouse-start-issue 7"), outcome: runs.Handoff, want: true},
+		"merge":           {reset: merge("merge:12:abc123"), outcome: runs.Done, want: true},
+		"approved merge":  {reset: merge("decision:workflow-merge:pr:12@abc123"), outcome: runs.Done, want: true},
+		"repair":          {reset: answer(triggerRepair, "repair:91", "/lighthouse-fix-pr 12"), outcome: runs.Handoff},
+		"permission":      {reset: answer(triggerPermission, "permission:92", "/lighthouse-start-issue 7"), outcome: runs.Handoff},
+		"pushed by hand":  {reset: pushed("pushed:93"), outcome: runs.Handoff},
+		"push answer":     {reset: pushed("pushanswer:94"), outcome: runs.Handoff},
+		"merge unmerged":  {reset: merge("merge:13:abc123"), outcome: runs.Done},
+		"merge went back": {reset: merge("merge:12:abc123"), outcome: runs.Returned},
+	} {
+		t.Run(name, func(t *testing.T) {
+			db := openApplyDB(t, filepath.Join(t.TempDir(), "l.db"))
+			checkResumeRounds(t, db, 65, true, true, false)
+			claimClosed(t, db, tc.reset, tc.outcome)
+			checkResumeRounds(t, db, 95, tc.want)
+		})
+	}
+}
+
+// checkResumeRounds runs one resumeRound per want, on the Onderzocht ids from first in steps of
+// ten, and fails where decide planned otherwise.
+func checkResumeRounds(t *testing.T, db *sql.DB, first int64, want ...bool) {
+	t.Helper()
+	for i, w := range want {
+		inv := first + int64(10*i)
+		if got := resumeRound(t, db, inv, roundSession(int(inv))); got != w {
+			t.Fatalf("Onderzocht %d: resume_decide planned %v, want %v", inv, got, w)
+		}
 	}
 }
