@@ -12,7 +12,7 @@ import (
 const (
 	systemdRunDir    = "/run/systemd/system"
 	systemctlProbe   = 3 * time.Second
-	unitQuoteTrigger = " \t\"'\\"
+	unitQuoteTrigger = " \t\"'\\;"
 )
 
 // RenderUnit renders the systemd user unit that runs the collector. The service does not inherit
@@ -22,16 +22,23 @@ func RenderUnit(binPath, configPath, envFile string) string {
 	b.WriteString("[Unit]\nDescription=Lighthouse local OpenTelemetry collector\n\n")
 	b.WriteString("[Service]\n")
 	b.WriteString("ExecStart=" + unitWord(binPath) + " " + unitWord("--config="+configPath) + "\n")
-	b.WriteString("EnvironmentFile=-" + unitWord(envFile) + "\n")
+	b.WriteString("EnvironmentFile=-" + unitSpecifiers(envFile) + "\n")
 	b.WriteString("UMask=0077\nRestart=on-failure\n\n")
 	b.WriteString("[Install]\nWantedBy=default.target\n")
 	return b.String()
 }
 
-// unitWord escapes the systemd specifiers and variables ("%", "$") and double-quotes the word
-// when it holds a space, a quote or a backslash.
+// unitSpecifiers escapes "%", the one thing systemd expands in an EnvironmentFile= path. That
+// setting takes the rest of the line as the path (spaces need no quoting; a quote would end up
+// in the path and make it relative), and has no $-expansion.
+func unitSpecifiers(s string) string {
+	return strings.ReplaceAll(s, "%", "%%")
+}
+
+// unitWord is a word of ExecStart=: it escapes "%" and "$" (variable expansion) and
+// double-quotes the word when it holds a space, a quote, a backslash or a semicolon.
 func unitWord(s string) string {
-	s = strings.ReplaceAll(s, "%", "%%")
+	s = unitSpecifiers(s)
 	s = strings.ReplaceAll(s, "$", "$$")
 	if strings.ContainsAny(s, unitQuoteTrigger) {
 		return strconv.Quote(s)

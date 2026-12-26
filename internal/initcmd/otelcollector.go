@@ -342,7 +342,8 @@ func parseOtelEnv(env map[string]string) (endpoint, protocol string, names []str
 }
 
 // writeOtelUnit writes the systemd user unit when systemd runs, and only shows the command that
-// enables it: init never starts a service. Without systemd it explains how to run the collector.
+// enables it: init never starts a service. Without systemd, or when the unit cannot be
+// written, it explains how to run the collector by hand; it never fails init.
 func writeOtelUnit(o Options) error {
 	has := o.HasSystemd
 	if has == nil {
@@ -350,24 +351,35 @@ func writeOtelUnit(o Options) error {
 	}
 	cfg := filepath.Join(filepath.Dir(o.HostTOML), otelConfigFile)
 	if !has() {
-		_, _ = fmt.Fprintf(o.Out, "Geen systemd (--user) gevonden: er is geen unit geschreven. Start de collector zelf met `%s --config=%s`.\n", otelBinary, cfg)
+		showManualStart(o, cfg, "Geen systemd (--user) gevonden: er is geen unit geschreven.")
 		return nil
 	}
-	dir, err := unitDir(o)
+	path, err := installOtelUnit(o, cfg)
 	if err != nil {
-		return err
-	}
-	bin := otelBinaryPath(o)
-	envFile := filepath.Join(filepath.Dir(o.HostTOML), otelEnvFile)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return err
-	}
-	path := filepath.Join(dir, otelUnitFile)
-	if err := os.WriteFile(path, []byte(otelcollector.RenderUnit(bin, cfg, envFile)), 0o644); err != nil {
-		return err
+		_, _ = fmt.Fprintf(o.Err, "note: de systemd-unit is niet geschreven: %v\n", err)
+		showManualStart(o, cfg, "Er is geen unit geschreven.")
+		return nil
 	}
 	_, _ = fmt.Fprintf(o.Out, "Wrote %s.\nStart de collector met: systemctl --user enable --now %s\n", path, otelUnitFile)
 	return nil
+}
+
+func showManualStart(o Options, cfg, why string) {
+	_, _ = fmt.Fprintf(o.Out, "%s Start de collector zelf met `%s --config=%s`.\n", why, otelBinary, cfg)
+}
+
+// installOtelUnit writes the unit file and returns its path.
+func installOtelUnit(o Options, cfg string) (string, error) {
+	dir, err := unitDir(o)
+	if err != nil {
+		return "", err
+	}
+	envFile := filepath.Join(filepath.Dir(o.HostTOML), otelEnvFile)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return "", err
+	}
+	path := filepath.Join(dir, otelUnitFile)
+	return path, os.WriteFile(path, []byte(otelcollector.RenderUnit(otelBinaryPath(o), cfg, envFile)), 0o644)
 }
 
 // otelBinaryPath is the path of otelcol-contrib; when it is not installed the unit still names

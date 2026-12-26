@@ -375,7 +375,7 @@ func TestOffer_NoSystemdPrintsConfigOnly(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(r.unitDir, otelUnitName)); !os.IsNotExist(err) {
 		t.Fatalf("unit written without systemd: %v", err)
 	}
-	mustContain(t, "out", r.out.String(), "Geen systemd", otelFakeBin[len("/opt/otel/"):]+" --config=")
+	mustContain(t, "out", r.out.String(), "Geen systemd", "otelcol-contrib --config=")
 	if strings.Contains(r.out.String(), otelEnableCmd) {
 		t.Errorf("enable command shown without systemd:\n%s", r.out.String())
 	}
@@ -403,4 +403,21 @@ func TestOffer_SystemdWithoutBinaryNotesAndStillWritesUnit(t *testing.T) {
 		t.Fatal(err)
 	}
 	mustContain(t, "err", r.err.String(), "otelcol-contrib", "installeer")
+}
+
+func TestOffer_UnitWriteFailureDegradesToNote(t *testing.T) {
+	r := newOT(t, "[host]\n")
+	blocker := filepath.Join(r.dir, "blocker")
+	if err := os.WriteFile(blocker, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	r.offer(t, "y\n", func(o *Options) {
+		o.HasSystemd = func() bool { return true }
+		o.UnitDir = func() (string, error) { return filepath.Join(blocker, "sub"), nil }
+	})
+	mustContain(t, "err", r.err.String(), "note: de systemd-unit is niet geschreven")
+	mustContain(t, "out", r.out.String(), "otelcol-contrib --config=")
+	if !strings.Contains(r.file(t), otelTableHeader) {
+		t.Error("host.toml not written")
+	}
 }
