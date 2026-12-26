@@ -233,6 +233,8 @@ func tickWith(ctx context.Context, env tickEnv, dbPath string, out, errOut io.Wr
 	}
 	defer func() { _ = lock.Close() }()
 
+	// Before LoadDispatch: a host.toml it refuses must still leave the marker for the runs.
+	codexFailed := syncCodexLimits(env, errOut)
 	cfg, err := hostconfig.LoadDispatch(env.HostToml)
 	if err != nil {
 		return err
@@ -269,7 +271,7 @@ func tickWith(ctx context.Context, env tickEnv, dbPath string, out, errOut io.Wr
 	if err != nil {
 		return err
 	}
-	failed = failed || planFailed || faultFailed
+	failed = failed || planFailed || faultFailed || codexFailed
 	if saveRunViews(ctx, env, st.DB, g.viewed, errOut) {
 		failed = true
 	}
