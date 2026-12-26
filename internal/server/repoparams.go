@@ -21,16 +21,17 @@ func slugList(v string) []string {
 	return out
 }
 
-// askedRepos is the repos the repos parameter v asks for: all for an absent or empty value,
-// none for reposNone, else the slugs listed (an unknown one is ignored further on).
+// askedRepos is the repos the repos parameter v asks for: none for the literal reposNone, all
+// for a value without a slug (absent, empty or only commas and spaces), else the slugs listed
+// (an unknown one is ignored further on).
 func askedRepos(v string, all []string) []string {
-	switch strings.TrimSpace(v) {
-	case "":
-		return all
-	case reposNone:
+	if strings.TrimSpace(v) == reposNone {
 		return nil
 	}
-	return slugList(v)
+	if list := slugList(v); len(list) > 0 {
+		return list
+	}
+	return all
 }
 
 // visibleRepos is every repo of all except those the hidden parameter lists.

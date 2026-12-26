@@ -432,3 +432,13 @@ func TestRepoCacheStrictWaitsWhenOlderThanIntervalPlusTimeout(t *testing.T) {
 		}
 	})
 }
+
+// Production change that turns it red: NewRepoCache inserting an unopenable path once per
+// occurrence, so sources repeat the entry.
+func TestRepoCacheUnopenableTwiceIsOneSource(t *testing.T) {
+	unopenable := []Unopenable{{Slug: cacheBroken, Reason: cacheNoToken, Pos: 0}, {Slug: cacheBroken, Reason: cacheNoToken, Pos: 2}}
+	c := cacheOf([]string{cacheA}, map[string]*cacheForge{cacheA: {}}, unopenable, RepoCacheOptions{})
+	if got, want := c.Slugs(), []string{cacheBroken, cacheA}; !slices.Equal(got, want) {
+		t.Errorf("Slugs = %v, want %v", got, want)
+	}
+}

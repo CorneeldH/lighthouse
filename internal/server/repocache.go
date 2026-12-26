@@ -84,6 +84,9 @@ func NewRepoCache(srcs []overview.RepoSource, unopenable []Unopenable, opts Repo
 	}
 	byPos := slices.SortedStableFunc(slices.Values(unopenable), func(a, b Unopenable) int { return cmp.Compare(a.Pos, b.Pos) })
 	for _, u := range byPos {
+		if slices.Contains(c.order, u.Slug) {
+			continue // the same path configured twice is one source
+		}
 		c.order = slices.Insert(c.order, min(max(u.Pos, 0), len(c.order)), u.Slug)
 		c.unopenable[u.Slug] = u.Reason
 	}

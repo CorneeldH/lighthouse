@@ -355,3 +355,40 @@ func TestPrioritiesFailedRepoIsNot502AndOtherRepoShows(t *testing.T) {
 		})
 	}
 }
+
+// Production change that turns it red: an endpoint waiting for the first build of a wanted
+// repo (as Strict does), so a slow or hanging forge holds the page.
+func TestEndpointsNeverWaitForTheForge(t *testing.T) {
+	for _, path := range []string{pathPriorities, pathInbox} {
+		t.Run(path, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				fakes := map[string]*cacheForge{cacheA: {hang: true}, cacheB: {ovDelay: 30 * time.Second, plDelay: 30 * time.Second}}
+				h, stop := liveCache([]string{cacheA, cacheB}, fakes)
+				defer stop()
+				start := time.Now()
+				rec := getURL(h, path)
+				if took := time.Since(start); took != 0 {
+					t.Errorf("request took %s, want 0: it must not wait for the forge", took)
+				}
+				got, _ := sourcesIn(t, rec)
+				wantState(t, got, cacheA, priorities.StateLoading)
+				wantState(t, got, cacheB, priorities.StateLoading)
+			})
+		})
+	}
+}
+
+// Production change that turns it red: a list that is empty after splitting and trimming read
+// as "no repo" (only the literal none is), or as hiding every repo.
+func TestEmptyRepoListIsEveryRepo(t *testing.T) {
+	for _, target := range []string{
+		pathPriorities + "?repos=,", pathPriorities + "?repos=,,", pathPriorities + "?repos=%20",
+		pathInbox + "?hidden=,", pathInbox + "?hidden=,,", pathInbox + "?hidden=%20",
+	} {
+		c, _ := seededCache(t, seed{slug: seedSlug})
+		got, _ := sourcesIn(t, getURL(New(testSite(), cacheDeps(c, noRuns)), target))
+		if got[seedSlug].State != priorities.StateReady {
+			t.Errorf("%s: %s = %+v, want ready (asked for)", target, seedSlug, got[seedSlug])
+		}
+	}
+}
