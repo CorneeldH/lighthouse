@@ -154,7 +154,7 @@ uses (`lighthouse.toml`, `host.toml`).
   `To do`; the upgrade itself runs through `/lighthouse-upgrade`.
 - **Upgrading a repo.** The `upgrade` skill runs `init --upgrade` in a worktree and commits only
   what it wrote.
-- **The voluntary pack `demo-video`.** `init --pack demo-video` installs the skill `demo-video` and its Python engine under `.lighthouse/scripts/demo_video/` (script owner `base`, tracked in the manifest like any file unit); no other pack proposes it (`proposed_when: only with --pack demo-video`). The keys `demo_video.dir`, `demo_video.voice_id` and `demo_video.model_id` live in `internal/config`; the ElevenLabs key itself is never config: it comes from `ELEVENLABS_API_KEY`.
+- **The voluntary pack `demo-video`.** `init --pack demo-video` installs the skill `demo-video` and its Python engine under `.lighthouse/scripts/` (folder `demo_video`) (script owner `base`, tracked in the manifest like any file unit); no other pack proposes it (`proposed_when: only with --pack demo-video`). The keys `demo_video.dir`, `demo_video.voice_id` and `demo_video.model_id` live in `internal/config`; the ElevenLabs key itself is never config: it comes from `ELEVENLABS_API_KEY`.
 
 ## Invariants
 
@@ -297,5 +297,4 @@ uses (`lighthouse.toml`, `host.toml`).
   Windows checks files out as CRLF, which is why reconcile ignores CRLF and init adds the
   `.gitattributes` rules. `lighthouse check-hooks` skips binary files (a NUL byte) and files that
   `git check-ignore` names (such as `__pycache__/*.pyc`): `\r\n` is plain data there.
-- On native Windows without Git Bash a `sh` hook silently blocks nothing; `lighthouse check-hooks`
-  is the check for that (see [core](core.md)).
+- On native Windows without Git Bash a `sh` hook silently blocks nothing; `lighthouse check-hooks` is the check for that (see [core](core.md)).

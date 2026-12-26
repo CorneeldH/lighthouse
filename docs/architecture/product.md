@@ -294,8 +294,7 @@ direction IDs a spec or plan cites, and the CLA gate on contributions.
   without it no workflow is installed and the golden silently drops that place.
 - In the repo map `--force` is all-or-nothing: one edited unit makes the whole `init --upgrade`
   refuse. The chip marks rows that can cause the refusal, not rows that are protected.
-- A tag built from a dirty tree reports `dev`. `build.yml` builds from a clean checkout of exactly
-  the tag, with the output outside the tree.
+- A tag built from a dirty tree reports `dev`. `build.yml` builds from a clean checkout of exactly the tag, output outside the tree.
 - `sort -V` ranks `0.29.0` before `0.29.0-rc.2`; compare versions with `lighthouse version compare`.
 - Dogfood copies (`.claude/skills/…`) are not readers of a config key: readers on the config map
   live under `pack/`, `internal/` or `cmd/`.

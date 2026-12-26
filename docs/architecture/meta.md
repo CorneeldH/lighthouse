@@ -297,5 +297,4 @@ SHA. A manual merge by a person bypasses it.
   decodes entities (`decodeEntities` in `docs/site/test/helpers.mjs`).
 - A package with only test files has no `go list` `.Doc`; the package comment is read from the
   test files (`e2e/`, `internal/repopins`), `internal/architecture/repo_test.go:TestListPackagesTestOnlyDoc`.
-- In the macOS job the e2e and `pack-python` steps carry `if: ${{ !cancelled() }}`, so one red
-  step does not hide the rest, `internal/repopins/workflows_test.go:TestMacOSIsOneJob`.
+- In the macOS job the e2e and `pack-python` steps carry `if: ${{ !cancelled() }}`, so one red step does not hide the rest, `internal/repopins/workflows_test.go:TestMacOSIsOneJob`.
