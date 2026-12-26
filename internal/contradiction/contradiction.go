@@ -3,7 +3,11 @@
 package contradiction
 
 import (
+	"fmt"
+	"slices"
 	"sort"
+	"strconv"
+	"strings"
 
 	"github.com/CorneeldH/lighthouse/internal/forge"
 	"github.com/CorneeldH/lighthouse/internal/repoconfig"
@@ -31,7 +35,13 @@ type Input struct {
 	OpenRunIssues map[int]bool
 	// Unmeasured maps a rule key to the reason it cannot be measured; set by Load.
 	Unmeasured map[string]string
+	// OffBoard holds the open issues the board reading does not show; their Status and
+	// Blockers are unknown, so the board rules skip them. Set by Load.
+	OffBoard []int
 }
+
+// RuleOffBoard is the Unchecked key for open issues that are not on the board.
+const RuleOffBoard = "off-board"
 
 // Finding is one contradiction in one issue.
 type Finding struct {
@@ -60,6 +70,10 @@ type Result struct {
 func Check(in Input, l repoconfig.Labels) Result {
 	res := Result{Findings: []Finding{}, Unchecked: []Unchecked{}}
 	unmeasured := withRunRules(in)
+	offBoard := offBoardSet(in.OffBoard)
+	if reason := offBoardReason(in.OffBoard); reason != "" {
+		unmeasured[RuleOffBoard] = reason
+	}
 	keys := make([]string, 0, len(unmeasured))
 	for k := range unmeasured {
 		keys = append(keys, k)
@@ -75,7 +89,7 @@ func Check(in Input, l repoconfig.Labels) Result {
 		c := newCtx(in, is, l)
 		c.cycle = inCycle[is.Number]
 		for _, r := range rules {
-			if _, off := unmeasured[r.key]; off {
+			if _, off := unmeasured[r.key]; off || (offBoard[is.Number] && boardRules[r.key]) {
 				continue
 			}
 			if f := r.check(is, c); f != nil {
@@ -105,4 +119,36 @@ func withRunRules(in Input) map[string]string {
 		}
 	}
 	return out
+}
+
+// boardRules are the rules that read the board Status or the blockers of an issue, both unknown
+// for an issue off the board. Label and milestone rules keep measuring.
+var boardRules = map[string]bool{
+	"blocked-without-relation": true,
+	"blocked-lapsed":           true,
+	"relation-without-label":   true,
+	"active-status-with-block": true,
+	"wait-cycle":               true,
+}
+
+func offBoardSet(nrs []int) map[int]bool {
+	set := make(map[int]bool, len(nrs))
+	for _, n := range nrs {
+		set[n] = true
+	}
+	return set
+}
+
+// offBoardReason is the one Unchecked reason for all off-board issues, "" without any.
+func offBoardReason(nrs []int) string {
+	if len(nrs) == 0 {
+		return ""
+	}
+	sorted := slices.Clone(nrs)
+	slices.Sort(sorted)
+	parts := make([]string, len(sorted))
+	for i, n := range sorted {
+		parts[i] = strconv.Itoa(n)
+	}
+	return fmt.Sprintf("%d open issues staan niet op het board: %s", len(sorted), strings.Join(parts, ", "))
 }
