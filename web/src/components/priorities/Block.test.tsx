@@ -68,15 +68,15 @@ describe('Block shapes', () => {
     }
   })
 
-  it('draws needs_session as a white shape with a thin line', () => {
-    render(<Block state="needs_session" color="#2f5bd8" title="t" />)
+  it.each(['needs_session', 'needs_action'] as IssueStateName[])('draws %s as a white shape with a thin line', (state) => {
+    render(<Block state={state} color="#2f5bd8" title="t" />)
     expect(block().className.split(' ')).toContain('bg-human-surface')
     expect(block().style.boxShadow).toBe('inset 0 0 0 1px var(--outline)')
     expect(block().className).not.toContain('outline-dashed')
   })
 
-  it('leaves out the thin line next to a border in a milestone colour', () => {
-    render(<Block state="needs_session" color="#2f5bd8" title="t" borderColor="rgb(18, 52, 86)" />)
+  it.each(['needs_session', 'needs_action'] as IssueStateName[])('leaves out the thin line of %s next to a border in a milestone colour', (state) => {
+    render(<Block state={state} color="#2f5bd8" title="t" borderColor="rgb(18, 52, 86)" />)
     expect(block().style.boxShadow).toBe('')
     expect(block().style.border).toBe('1.5px solid rgb(18, 52, 86)')
   })

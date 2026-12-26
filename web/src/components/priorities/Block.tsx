@@ -26,30 +26,46 @@ interface BlockProps {
   style?: CSSProperties
 }
 
-// The fill tells the state. needs_session is a light shape with a thin line; a solid borderColor
-// (outside blockers) takes the place of that line. needs_action keeps the plain surface: its number
-// sits in a pill in the milestone colour, or a dot when there is no number.
+// The fill tells the state. A person is at turn on needs_session and needs_action: a white shape
+// with a thin line, which a solid borderColor (outside blockers) replaces. needs_session sets its
+// number in extra bold; needs_action sets it in a pill in the milestone colour, or shows a dot
+// when there is no number.
 const THIN_LINE = 'inset 0 0 0 1px var(--outline)'
+const PLAIN_CHIP = 'rounded-sm bg-surface-raised px-0.5 text-on-surface'
 
-const SHAPE: Record<BlockState, { className: string; style: (color: string) => CSSProperties }> = {
-  done: { className: '', style: (c) => ({ background: c }) },
-  active: { className: 'stripe', style: (c) => ({ ['--ms-color' as string]: c }) },
-  ready: { className: 'bg-surface-container-high', style: () => ({}) },
-  needs_session: { className: 'bg-human-surface', style: () => ({ boxShadow: THIN_LINE }) },
-  needs_action: { className: 'bg-surface', style: () => ({}) },
+interface Shape {
+  className: string
+  style: (color: string) => CSSProperties
+  // Classes of the chip that carries the number.
+  chip: string
+  // A person is at turn: the shape is light in both themes and the number is underlined.
+  human?: boolean
+  // The number sits in a pill in the milestone colour; without a number a dot takes its place.
+  pill?: boolean
 }
 
-// The chip that carries the number, per state.
-const CHIP: Record<BlockState, string> = {
-  done: 'rounded-sm bg-surface-raised px-0.5 text-on-surface',
-  active: 'rounded-sm bg-surface-raised px-0.5 text-on-surface',
-  ready: 'rounded-sm bg-surface-raised px-0.5 text-on-surface',
-  needs_session: 'rounded-sm bg-human-surface px-0.5 text-xs font-extrabold text-on-human-surface',
-  needs_action: 'human-pill rounded-full px-1 text-2xs font-bold',
+const SHAPE: Record<BlockState, Shape> = {
+  done: { className: '', style: (c) => ({ background: c }), chip: PLAIN_CHIP },
+  active: { className: 'stripe', style: (c) => ({ ['--ms-color' as string]: c }), chip: PLAIN_CHIP },
+  ready: { className: 'bg-surface-container-high', style: () => ({}), chip: PLAIN_CHIP },
+  needs_session: {
+    className: 'bg-human-surface',
+    style: () => ({ boxShadow: THIN_LINE }),
+    chip: 'rounded-sm bg-human-surface px-0.5 text-xs font-extrabold text-on-human-surface',
+    human: true,
+  },
+  needs_action: {
+    className: 'bg-human-surface',
+    style: () => ({ boxShadow: THIN_LINE }),
+    chip: 'human-pill rounded-full px-1 text-2xs font-bold',
+    human: true,
+    pill: true,
+  },
 }
 
 // A vector cross corner to corner: it stretches with the block and keeps its stroke width.
-// On the light surface of needs_session (onHuman) the cross keeps its light value in both themes.
+// On the light surface of a block where a person is at turn (onHuman) the cross keeps its light
+// value in both themes.
 export function Cross({ onHuman = false }: { onHuman?: boolean }): JSX.Element {
   return (
     <svg
@@ -86,14 +102,14 @@ export function Block({
     ...extra,
   }
   const cross = showsCross({ state, blocked })
-  const pill = state === 'needs_action' ? { ['--ms-color' as string]: color } : undefined
+  const pill = shape.pill ? { ['--ms-color' as string]: color } : undefined
   const cls = `${cross ? 'relative ' : ''}flex items-center justify-center overflow-hidden rounded-sm text-2xs font-bold ${shape.className} ${className}${dimmed ? ` ${DIMMED_CLASS}` : ''}`
-  const underlined = state === 'needs_session' || state === 'needs_action'
+  const underlined = shape.human === true
   const chip =
     label === undefined ? null : (
       <span
         data-underlined={underlined ? 'true' : undefined}
-        className={`relative ${CHIP[state]}${underlined ? ` ${HUMAN_TURN_CLASS}` : ''}`}
+        className={`relative ${shape.chip}${underlined ? ` ${HUMAN_TURN_CLASS}` : ''}`}
         style={pill}
       >
         {label}
@@ -101,9 +117,9 @@ export function Block({
     )
   const inner = (
     <>
-      {cross && <Cross onHuman={state === 'needs_session'} />}
+      {cross && <Cross onHuman={underlined} />}
       {chip ??
-        (state === 'needs_action' && (
+        (pill && (
           <span data-testid="human-dot" aria-hidden className="human-pill size-[7px] rounded-full" style={pill} />
         ))}
     </>

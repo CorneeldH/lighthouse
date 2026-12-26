@@ -121,14 +121,15 @@ describe('MilestonesView', () => {
     ])
   })
 
-  it('draws a needs_session block as a white shape with a thin line and a needs_action block with its number in a pill', () => {
+  it('draws needs_session and needs_action blocks as white shapes with a thin line, needs_action with its number in a pill', () => {
     view([
       repo(A, [iss(1, 1, [], { labels: ['needs_session'] }), iss(2, 1, [], { status: 'In progress', labels: ['needs_action'] })], [ms(1, 0, 2)]),
     ])
     const [hands, mind] = blocks(`${A}#m1`)
     expect(hands.getAttribute('data-state')).toBe('needs_action')
     expect(hands.className).not.toContain('stripe')
-    expect(hands.style.boxShadow).toBe('')
+    expect(hands.className.split(' ')).toContain('bg-human-surface')
+    expect(hands.style.boxShadow).toBe('inset 0 0 0 1px var(--outline)')
     expect(hands.querySelector('[data-testid="human-dot"]')).toBeNull()
     expect(within(hands).getByText('2').className.split(' ')).toContain('human-pill')
     expect(mind.getAttribute('data-state')).toBe('needs_session')

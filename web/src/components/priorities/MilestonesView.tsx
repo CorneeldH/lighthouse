@@ -246,7 +246,9 @@ function Row({
               </span>
             ) : (
               own.map((b) => {
-                const wide = labels === 'all' || (labels === 'open' && isOpen(b))
+                // Only the open blocks carry their number: each claims labelWidth, the done ones share the rest.
+                const fixed = labels === 'open' && isOpen(b)
+                const wide = labels === 'all' || fixed
                 return (
                   <Block
                     key={`${b.repo}#${b.nr}`}
@@ -257,8 +259,8 @@ function Row({
                     href={issueHref(b.repo, b.nr, b.url)}
                     label={wide ? b.nr : undefined}
                     dimmed={isDimmed(b)}
-                    className={`h-full ${labels === 'open' && wide ? 'shrink-0' : 'min-w-[3px] flex-1'}`}
-                    style={labels === 'open' && wide ? { width: labelWidth } : undefined}
+                    className={`h-full ${fixed ? 'shrink-0' : 'min-w-[3px] flex-1'}`}
+                    style={fixed ? { width: labelWidth } : undefined}
                   />
                 )
               })
