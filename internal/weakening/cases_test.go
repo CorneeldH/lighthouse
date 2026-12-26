@@ -125,7 +125,7 @@ func TestInlineSuppress(t *testing.T) {
 	check(t, "suppress/all", []Finding{
 		{Case: "inline-suppress", Path: "a.go", Count: 1},
 		{Case: "inline-suppress", Path: "b.py", Count: 3},
-		{Case: "inline-suppress", Path: "c.ts", Count: 3},
+		{Case: "inline-suppress", Path: "c.ts", Count: 4},
 		{Case: "inline-suppress", Path: "d.sh", Count: 1},
 	})
 }

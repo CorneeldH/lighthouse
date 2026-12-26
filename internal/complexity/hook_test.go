@@ -78,6 +78,17 @@ func TestComplexityHookMeasuresBaselineOnlyTurn(t *testing.T) {
 	}
 }
 
+// TestNodeHookMatchesBiomeConfig: a turn that only wrote biome.json or biome.jsonc must count
+// as touching the Node checkout, as eslint.config.* does.
+func TestNodeHookMatchesBiomeConfig(t *testing.T) {
+	_, _, _, args := runGateArgs(t, "node", "", "0")
+	for _, name := range []string{"biome.json", "biome.jsonc"} {
+		if !strings.Contains(args, "--match\n"+name+"\n") {
+			t.Errorf("turn-roots argv lacks --match %s:\n%s", name, args)
+		}
+	}
+}
+
 // TestGateExitZeroHintIsShown: a green check with output (no baseline yet, a counter that
 // dropped) reaches the user as a systemMessage, and never blocks.
 func TestGateExitZeroHintIsShown(t *testing.T) {

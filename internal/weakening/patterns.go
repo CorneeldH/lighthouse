@@ -31,7 +31,7 @@ var jsSkip = regexp.MustCompile(`\b(?:it|test|describe)\.skip\(|\b(?:xit|xdescri
 
 // suppressMarker finds an inline suppression of a linter or type checker.
 var suppressMarker = regexp.MustCompile(
-	`\/\/nolin[t]|# noq[a]|# type: ignor[e]|# pylint: disabl[e]|eslint-disabl[e]|` +
+	`\/\/nolin[t]|# noq[a]|# type: ignor[e]|# pylint: disabl[e]|eslint-disabl[e]|biome-ignor[e]|` +
 		`@ts-ignor[e]|@ts-expect-erro[r]|# shellcheck disable[=]`)
 
 // jsExts are the extensions that share the JS/TS patterns.
