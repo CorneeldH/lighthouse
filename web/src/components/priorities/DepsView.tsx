@@ -285,7 +285,7 @@ function NodeTip({
   prefix: boolean
   style: CSSProperties
 }): JSX.Element {
-  const facts = [STATE_LABEL[node.state], node.blocked ? 'blocked' : '', node.waiting > 0 ? `${node.waiting} waiting` : '', node.cycle ? 'cycle' : '']
+  const facts = [STATE_LABEL[node.state], node.waits ?? '', node.waiting > 0 ? `${node.waiting} waiting` : '', node.cycle ? 'cycle' : '']
   return (
     <div
       id={id}

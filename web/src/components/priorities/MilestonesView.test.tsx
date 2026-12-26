@@ -112,12 +112,12 @@ describe('MilestonesView', () => {
     expect(
       blocks(`${A}#m1`).map((b) => [b.getAttribute('data-state'), b.title]),
     ).toEqual([
-      ['done', '9 c9'],
-      ['needs_action', '4 title-4'],
-      ['active', '5 title-5'],
-      ['ready', '3 title-3'],
-      ['ready', '1 title-1'],
-      ['needs_session', '2 title-2'],
+      ['done', '9 c9 · done'],
+      ['needs_action', '4 title-4 · needs action'],
+      ['active', '5 title-5 · active'],
+      ['ready', '3 title-3 · to do'],
+      ['ready', '1 title-1 · to do · waits on 2'],
+      ['needs_session', '2 title-2 · needs session'],
     ])
   })
 
@@ -162,7 +162,7 @@ describe('MilestonesView', () => {
     view([r])
     const narrow = blocks(`${A}#m1`)
     expect(narrow.map((b) => b.textContent)).toEqual(['', ''])
-    expect(narrow[0].getAttribute('title')).toBe('1 title-1')
+    expect(narrow[0].getAttribute('title')).toBe('1 title-1 · to do')
   })
 
   it('draws an outside blocker solid in the colour of its own milestone, in the fixed column', () => {
@@ -180,7 +180,7 @@ describe('MilestonesView', () => {
     const own = within(row(`${A}#m2`)).getByTestId('swatch').style.background
     expect((out[0] as HTMLElement).style.border).toBe(`1.5px solid ${own}`)
     // The outside blocker is not drawn twice: the bar holds only the milestone's own issue.
-    expect(blocks(`${A}#m1`).map((b) => b.title)).toEqual(['2 title-2'])
+    expect(blocks(`${A}#m1`).map((b) => b.title)).toEqual(['2 title-2 · to do · waits on 1'])
     // Same fixed column on a row without outside blockers keeps the bars aligned.
     expect(within(row(`${A}#m2`)).getByTestId('outside-col').className).toBe(
       withOut.getByTestId('outside-col').className,
@@ -194,7 +194,7 @@ describe('MilestonesView', () => {
     expect(out.getAttribute('data-state')).toBe('ready')
     expect(out.hasAttribute('data-needs-human')).toBe(false)
     // Not drawn twice: the bar holds only the milestone's own issue.
-    expect(blocks(`${A}#m1`).map((b) => b.title)).toEqual(['1 title-1'])
+    expect(blocks(`${A}#m1`).map((b) => b.title)).toEqual(['1 title-1 · to do · waits on 7'])
   })
 
   // Outside blockers 11 to 14: 11 needs action, the rest to do; 13 and 14 fold into +2.
@@ -341,8 +341,8 @@ describe('MilestonesView', () => {
     it('shows the open issues without a milestone in one last row, each with its number and link', () => {
       view([repo(A, [iss(7, null), iss(8, null, [], { status: 'In progress' }), iss(1, 1)], [ms(1, 0, 1)])], [A], [], null, { backlogOpen: true })
       expect(backlog().getAllByTestId('block').map((b) => [b.textContent, b.title, b.getAttribute('href')])).toEqual([
-        ['8', '8 title-8', '/api/latest-comment?repo=a%2Fx&issue=8'],
-        ['7', '7 title-7', '/api/latest-comment?repo=a%2Fx&issue=7'],
+        ['8', '8 title-8 · active', '/api/latest-comment?repo=a%2Fx&issue=8'],
+        ['7', '7 title-7 · to do', '/api/latest-comment?repo=a%2Fx&issue=7'],
       ])
       expect(backlog().getByText('no milestone · 1 active · 1 not yet')).toBeTruthy()
       expect(screen.getByTestId('view-milestones').lastElementChild).toBe(screen.getByTestId('backlog'))
@@ -358,7 +358,7 @@ describe('MilestonesView', () => {
     it('names a closed milestone, and the repo when more than one is in view', () => {
       const closed = { milestone: { number: 2, state: 'closed', title: 'Old', url: 'u-old' } }
       view([repo(A, [iss(7, null, [], closed)], []), repo('b/y', [iss(7, null)], [])], [A, 'b/y'])
-      expect(backlog().getAllByTestId('block').map((b) => b.title)).toEqual(['a/x 7 title-7 · Old (closed)', 'b/y 7 title-7'])
+      expect(backlog().getAllByTestId('block').map((b) => b.title)).toEqual(['a/x 7 title-7 · to do · Old (closed)', 'b/y 7 title-7 · to do'])
     })
 
     it('is folded next to milestones: the counts without blocks, and a click asks to unfold it', () => {

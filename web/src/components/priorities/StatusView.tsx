@@ -1,3 +1,4 @@
+import { blockTitle } from '@/lib/priorities/blockTitle'
 import { useState, type JSX } from 'react'
 import { milestoneKey, statusBoard, type IssueStateName, type StatusCard } from '@/lib/priorities/derive'
 import { cn } from '@/lib/utils'
@@ -37,7 +38,7 @@ function Card({ card, colors, dimmed }: { card: StatusCard; colors: ViewProps['c
             state={card.state}
             blocked={card.blocked}
             color={color}
-            title={card.title}
+            title={blockTitle(`${card.number} ${card.title}`, card)}
           />
           <a
             data-underlined={underlined ? 'true' : undefined}

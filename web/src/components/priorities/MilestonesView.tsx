@@ -1,3 +1,4 @@
+import { blockTitle } from '@/lib/priorities/blockTitle'
 import { ChevronDown, ChevronRight, ChevronUp } from 'lucide-react'
 import { EmptyState } from '@/components/EmptyState'
 import { issueHref } from '@/lib/issueHref'
@@ -192,7 +193,7 @@ function Row({
                 blocked={n.blocked}
                 color={colorOf(colors, n)}
                 borderColor={colorOf(colors, n)}
-                title={`${n.number} ${n.title}`}
+                title={blockTitle(`${n.number} ${n.title}`, n)}
                 href={issueHref(n.repo, n.number, n.url)}
                 label={n.number}
                 dimmed={isDimmed(n)}
@@ -203,7 +204,7 @@ function Row({
               <span
                 data-testid="outside-more"
                 data-dimmed={moreDimmed}
-                title={collapsed.map((n) => `${n.number} ${n.title}`).join('\n')}
+                title={collapsed.map((n) => blockTitle(`${n.number} ${n.title}`, n)).join('\n')}
                 className={cn(
                   'flex h-[18px] min-w-[26px] items-center justify-center rounded border-2 border-outline px-0.5 text-2xs font-bold text-on-surface-variant',
                   moreDimmed && DIMMED_CLASS,
@@ -234,7 +235,7 @@ function Row({
                     state={b.state}
                     blocked={b.blocked}
                     color={color}
-                    title={`${b.nr} ${b.title}`}
+                    title={blockTitle(`${b.nr} ${b.title}`, b)}
                     href={issueHref(b.repo, b.nr, b.url)}
                     label={wide ? b.nr : undefined}
                     dimmed={isDimmed(b)}
@@ -310,7 +311,8 @@ function BacklogRow({
 }): JSX.Element {
   const open = fold === undefined || fold.open
   const titleOf = (b: BacklogBlock) =>
-    `${prefix ? `${b.repo} ` : ''}${b.nr} ${b.title}${b.closedMilestone === null ? '' : ` · ${b.closedMilestone} (closed)`}`
+    blockTitle(`${prefix ? `${b.repo} ` : ''}${b.nr} ${b.title}`, b) +
+    (b.closedMilestone === null ? '' : ` · ${b.closedMilestone} (closed)`)
   return (
     <div data-testid="backlog" className={ROW}>
       <div className="flex items-start gap-2.5 font-semibold">

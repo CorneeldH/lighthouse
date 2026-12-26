@@ -1,3 +1,4 @@
+import { blockTitle } from '@/lib/priorities/blockTitle'
 import type { CSSProperties, FocusEventHandler, JSX, MouseEventHandler, PointerEventHandler } from 'react'
 import { issueHref } from '@/lib/issueHref'
 import { HUMAN_TURN_CLASS } from '@/components/linkClass'
@@ -95,7 +96,7 @@ export function NodeCard({
       aria-describedby={describedBy}
     >
       <span data-testid="card-strip" className="w-1.5 flex-none self-stretch" style={{ background: color }} />
-      {!grey && <Block testId="card-status" className="size-3.5 flex-none" state={node.state} blocked={node.blocked} color={color} title={node.title} />}
+      {!grey && <Block testId="card-status" className="size-3.5 flex-none" state={node.state} blocked={node.blocked} color={color} title={blockTitle(`${node.number} ${node.title}`, node)} />}
       <span
         data-underlined={underlined && !grey ? 'true' : undefined}
         className={`flex-none text-compact font-semibold${underlined && !grey ? ` ${HUMAN_TURN_CLASS}` : ''}`}

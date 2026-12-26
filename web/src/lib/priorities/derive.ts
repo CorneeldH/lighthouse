@@ -15,6 +15,9 @@ export interface GNode {
   runner: 'controller' | 'interactive' | null
   state: IssueStateName
   blocked: boolean
+  // What the blockade waits on, as in StatusCard; 'none' and null without one.
+  wait: WaitKind
+  waits: string | null
   uphill: boolean
   depth: number
   waiting: number
@@ -153,6 +156,8 @@ function blankNode(key: NodeKey, repo: string, number: number): GNode {
     runner: null,
     state: 'ready',
     blocked: false,
+    wait: 'none',
+    waits: null,
     uphill: false,
     depth: 0,
     waiting: 0,
@@ -308,6 +313,21 @@ function computeWeight(
   return weight
 }
 
+// What a node waits on: nothing, a blocker (lowest open number), blocked_external alone, or a
+// blocked_issue label without a relation.
+function waitOf(
+  node: GNode,
+  edges: Graph['edges'],
+  nodes: Map<NodeKey, GNode>,
+  labels: string[],
+): Pick<GNode, 'wait' | 'waits'> {
+  if (!node.blocked) return { wait: 'none', waits: null }
+  const blockers = edges.filter((e) => e.to === node.key).map((e) => nodes.get(e.from) as GNode)
+  if (blockers.length > 0) return { wait: 'issue', waits: `waits on ${Math.min(...blockers.map((b) => b.number))}` }
+  if (labels.includes('blocked_external') && !labels.includes('blocked_issue')) return { wait: 'external', waits: 'waits on external' }
+  return { wait: 'issue', waits: 'waits on issue' }
+}
+
 export function buildGraph(repos: Repo[], runs: Run[]): Graph {
   const nodes = makeNodes(repos, runs)
   const edges = linkEdges(repos, nodes)
@@ -332,8 +352,12 @@ export function buildGraph(repos: Repo[], runs: Run[]): Graph {
   const waiting = computeWaiting(count, cadj, members)
   const weight = computeWeight(count, cadj, members, queue)
 
+  const labels = new Map<NodeKey, string[]>(
+    repos.flatMap((r) => (r.issues ?? []).map((i) => [keyOf(r.slug, i.number), i.labels ?? []] as const)),
+  )
   keys.forEach((k, i) => {
     const node = nodes.get(k) as GNode
+    Object.assign(node, waitOf(node, edges, nodes, labels.get(k) ?? []))
     const c = comp[i]
     node.component = c
     node.depth = depth[c]
@@ -382,6 +406,7 @@ export interface Block {
   url: string
   state: IssueStateName
   blocked: boolean
+  waits: string | null
 }
 
 const isOpenState = (state: IssueStateName): boolean => state !== 'done'
@@ -465,6 +490,7 @@ const toBlock = (n: GNode): Block => ({
   url: n.url,
   state: n.state,
   blocked: n.blocked,
+  waits: n.waits,
 })
 
 // Blocks of the closed issues of a milestone, by number.
@@ -478,6 +504,7 @@ function doneBlocksOf(m: RepoMilestone, repoSlug: string): Block[] {
       url: c.url,
       state: 'done',
       blocked: false,
+      waits: null,
     }))
 }
 
@@ -671,14 +698,6 @@ export const milestoneKey = (repo: string, number: number): string => `${repo}#m
 // cross on the card.
 export const STATUS_ORDER: IssueStateName[] = ['needs_session', 'ready', 'active', 'needs_action', 'done']
 
-function waitOf(node: GNode, graph: Graph, labels: string[]): Pick<StatusCard, 'wait' | 'waits'> {
-  if (!node.blocked) return { wait: 'none', waits: null }
-  const blockers = graph.edges.filter((e) => e.to === node.key).map((e) => graph.nodes.get(e.from) as GNode)
-  if (blockers.length > 0) return { wait: 'issue', waits: `waits on ${Math.min(...blockers.map((b) => b.number))}` }
-  if (labels.includes('blocked_external') && !labels.includes('blocked_issue')) return { wait: 'external', waits: 'waits on external' }
-  return { wait: 'issue', waits: 'waits on issue' }
-}
-
 // The tier of a card inside its column, sorted after the wait and before the weight: in active the
 // controller's own work sinks, and in needs action an open question comes first and a needs_action
 // label alone last; the other columns have no tier.
@@ -714,8 +733,7 @@ export function statusBoard(
     if (node.external || !slugs.has(node.repo) || !isOpenState(node.state)) continue
     const ms = isOpenMilestone(node.milestone) ? node.milestone : null
     if (!keep(ms ? milestoneKey(node.repo, ms.number) : MILESTONE_FILTER_BACKLOG)) continue
-    const wait = waitOf(node, graph, issues.get(node.key)?.labels ?? [])
-    if (!keepWait(wait.wait)) continue
+    if (!keepWait(node.wait)) continue
     weight.set(node.key, node.prioWeight)
     columns.get(node.state)?.push({
       key: node.key,
@@ -727,7 +745,8 @@ export function statusBoard(
       runner: node.runner,
       state: node.state,
       blocked: node.blocked,
-      ...wait,
+      wait: node.wait,
+      waits: node.waits,
     })
   }
 
