@@ -16,6 +16,7 @@ import (
 
 	"github.com/CorneeldH/lighthouse/internal/agentsview"
 	"github.com/CorneeldH/lighthouse/internal/hostconfig"
+	"github.com/CorneeldH/lighthouse/internal/otelcollector"
 )
 
 // Host is a validated host.toml.
@@ -346,6 +347,31 @@ func warnAgentsView(path string, errOut io.Writer) {
 	}
 }
 
+// probeCollector is the seam for tests, so no host-check test touches the network.
+var probeCollector = otelcollector.Probe
+
+// CollectorProbe answers whether a collector listens on a gRPC receiver address.
+type CollectorProbe func(ctx context.Context, grpcAddr string) (bool, error)
+
+// WarnOtelCollector prints one line on errOut when host.toml enables the local OTel collector
+// and probe finds nothing on its receiver. It never changes a return code or stops a run, and
+// the line names neither a forward endpoint nor a header: a malformed [otel_collector] gives
+// one line and is otherwise ignored. Undecided or off is silent.
+func WarnOtelCollector(path string, errOut io.Writer, probe CollectorProbe) {
+	oc, err := hostconfig.LoadOtelCollector(path)
+	if err != nil {
+		_, _ = fmt.Fprintf(errOut, "config: [otel_collector] in host.toml wordt genegeerd: %v\n", err)
+		return
+	}
+	if !oc.Enabled {
+		return
+	}
+	addr := otelcollector.Defaults(otelcollector.Options{}).ReceiverGRPC
+	if ok, err := probe(context.Background(), addr); err != nil || !ok {
+		_, _ = fmt.Fprintf(errOut, "config: otel-collector op %s niet bereikbaar; agent-telemetrie wordt niet vastgelegd tot hij draait\n", addr)
+	}
+}
+
 // HostCheck reports whether this machine is the controller host that host.toml names: rc 0
 // and "host: <name>" on out; rc 1 when host.controller is false, or when it is absent and
 // host.toml has no tailscale_ip or the address is not on this machine; rc 2 on an error.
@@ -364,6 +390,7 @@ func HostCheck(out, errOut io.Writer) int {
 		return 2
 	}
 	warnAgentsView(path, errOut)
+	WarnOtelCollector(path, errOut, probeCollector)
 	if !is {
 		switch {
 		case host.Controller != nil:
