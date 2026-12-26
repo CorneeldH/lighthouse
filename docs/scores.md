@@ -35,7 +35,7 @@ De records staan in `scores`:
 | `pr` | PR-nummer, decimaal, binnen `repo` | alleen de vorm |
 | `finding` | `findings.id`, decimaal | rij bestaat, traject heeft dezelfde `repo` |
 | `period` | kalendermaand `YYYY-MM` | alleen de vorm |
-| `question` | vrije tekst van de producent, bijvoorbeeld het `tool_use`-id van de vraag (#877) | alleen niet leeg |
+| `question` | vrije tekst van de producent; geschreven wordt alleen `c:<commentID>:<j>`, de deelvraag `j` van een 🤖 Vraag-comment (#877) | alleen niet leeg |
 
 Er is geen FK op het onderwerp: één vorm voor acht soorten kan dat niet. Afspraak, door schema noch schrijver afgedwongen: een naam onder `period` hoort dimensie `none` te hebben, want de maand staat al in `subject_id`.
 
@@ -74,7 +74,7 @@ Per beantwoorde deelvraag van een 🤖 Vraag twee records, onderwerpsoort `quest
 **Wie schrijft.**
 
 - De dispatcher, doorlopend: bij een antwoord van een mens op een Vraag met een `kind:`-kop (`internal/dispatch/apply_question_score.go`, via het hervatpad). De dimensie is de soort uit de kop; een `mixed` of ontbrekende kop schrijft niets.
-- `lighthouse questions measure --write-scores`, historisch: alleen controllervragen van deze repo, nooit vragen uit transcripts. De dimensie is de soort van de classifier.
+- `lighthouse questions measure --write-scores`, historisch: alleen controllervragen van deze repo, nooit vragen uit transcripts. De dimensie is de soort van de classifier. Dit pad ziet elke comment zonder 🤖 onder de Vraag als antwoord van de mens, terwijl de dispatcher alleen auteurs uit `answer_permissions` vertrouwt.
 
 Beide schrijven met bron `lighthouse` en `source_id` `<repo>:c:<commentID>:<j>:<score>`, dus een deelvraag wordt nooit dubbel geschreven. Wie eerst schrijft, legt de dimensie vast: de unieke sleutel is `(source, source_id)` en de dimensie zit er niet in, dus de dispatcher gebruikt de soort uit de kop en de batch die van de classifier, en een latere schrijf met een andere soort doet niets.
 
