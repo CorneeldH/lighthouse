@@ -118,16 +118,29 @@ func TestCIRerunSkipsSpentJob(t *testing.T) {
 	}
 }
 
-// At maxRerunsPerHead decision rows of ci-rerun on this head no Question follows: the fix-pr route
-// takes over. Red when ciRerunRequest skips the ceiling.
-func TestCIRerunCeilingFallsBackToRed(t *testing.T) {
+// At maxRerunsPerHead ci-rerun decisions on this head a red job that is neither spent nor asked
+// about goes to a human: the issue goes back with reason_ci_rerun_ceiling, no fix-pr start. With
+// every red job spent the fix-pr route takes over; the same history on another head still asks.
+// Red when ciRerunRequest skips the ceiling, or reads it as the red route.
+func TestCIRerunCeilingReturnsIssue(t *testing.T) {
 	jobs := []string{"a", "b", "c", jobBuild}
 	mutate := humanCIRerun
 	for _, job := range jobs[:maxRerunsPerHead] {
 		mutate = all(mutate, spentJob(job))
 	}
-	if s := redSummary(t, all(mutate, failedJobs(jobs...))); !reflect.DeepEqual(s, []string{fixClose12, "start:reason_pr_red:"}) {
-		t.Errorf("summary = %q, want the fix-pr start at the ceiling", s)
+	for _, tt := range []struct {
+		name   string
+		mutate func(*Input)
+		want   []string
+	}{
+		{"fourth job", all(mutate, failedJobs(jobs...)), []string{"return:reason_ci_rerun_ceiling:"}},
+		{"all spent", all(mutate, failedJobs(jobs[:maxRerunsPerHead]...)), []string{fixClose12, "start:reason_pr_red:"}},
+		{"other head", all(mutate, failedJobs(jobs...), func(in *Input) { pr12(in).HeadSHA = headMoved }),
+			[]string{string(KindDecisionQuestion) + "::" + ciRerunArg(12, headMoved, "a")}},
+	} {
+		if s := redSummary(t, tt.mutate); !reflect.DeepEqual(s, tt.want) {
+			t.Errorf("%s: summary = %q, want %q", tt.name, s, tt.want)
+		}
 	}
 }
 

@@ -51,26 +51,38 @@ func rerunsOnHead(history []runs.Row, issue, pr int, head string) int {
 
 // ciRerunRequest is the red job of the run's own PR pr to ask the ci-rerun Question about: the
 // first of pr.FailedJobs whose key is not spent on its head and that no run asked about on it. ok only while the effective decider
-// of ci-rerun is human (an absent one is rule: the fix-pr route), the cause of pr is red checks,
-// and the head carries fewer than maxRerunsPerHead decisions. Without such a job the fix-pr route
-// takes over, so no job is asked about twice on one head, whatever the answer was: a red or a
-// free text leaves no row under the key.
-func (c runCtx) ciRerunRequest(pr forge.PR) (job string, ok bool) {
+// of ci-rerun is human (an absent one is rule: the fix-pr route) and the cause of pr is red
+// checks. ceiling is true when the head already carries maxRerunsPerHead decisions: the job then
+// goes to a human, not to a rerun or the fix-pr route. Without such a job the fix-pr route takes
+// over, so no job is asked about twice on one head, whatever the answer was: a red or a free text
+// leaves no row under the key.
+func (c runCtx) ciRerunRequest(pr forge.PR) (job string, ceiling, ok bool) {
 	if c.deciders[decision.PointCIRerun] != decision.KindHuman {
-		return "", false
+		return "", false, false
 	}
 	if reason, _, _ := c.fixCause(pr); reason != reasonPRRed {
-		return "", false
-	}
-	if rerunsOnHead(c.history, c.it.Issue, pr.Number, pr.HeadSHA) >= maxRerunsPerHead {
-		return "", false
+		return "", false, false
 	}
 	for _, name := range pr.FailedJobs {
 		if !spentKey(c.history, ciRerunKey(pr.Number, pr.HeadSHA, name)) && !askedJobBefore(c.history, c.it.Issue, ciRerunArg(pr.Number, pr.HeadSHA, name)) {
-			return name, true
+			return name, rerunsOnHead(c.history, c.it.Issue, pr.Number, pr.HeadSHA) >= maxRerunsPerHead, true
 		}
 	}
-	return "", false
+	return "", false, false
+}
+
+// ciRerun is the ci-rerun step of fixPR for pr: the Question about the job of ciRerunRequest, or
+// at its ceiling the issue back with reason_ci_rerun_ceiling. ok is false without such a job.
+func (c runCtx) ciRerun(pr forge.PR) (Action, bool) {
+	job, ceiling, ok := c.ciRerunRequest(pr)
+	switch {
+	case !ok:
+		return Action{}, false
+	case ceiling:
+		return c.returned("reason_ci_rerun_ceiling", ""), true
+	}
+	a, _, _ := c.askCIRerun(pr, job)
+	return a, true
 }
 
 // askCIRerun closes the run on the ci-rerun Question about job on pr at its head, which carries no

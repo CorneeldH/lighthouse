@@ -1300,8 +1300,8 @@ func (c runCtx) fixPR() (Action, bool, *fixPRStart) {
 		return Action{}, false, nil
 	}
 	if pr, ok := c.ownOpenPR(); ok {
-		if job, ok := c.ciRerunRequest(pr); ok {
-			return c.askCIRerun(pr, job)
+		if a, ok := c.ciRerun(pr); ok {
+			return a, true, nil
 		}
 		if reason, arg, ok := c.fixCause(pr); ok {
 			key := fixPRKey(pr.Number, pr.HeadSHA)
