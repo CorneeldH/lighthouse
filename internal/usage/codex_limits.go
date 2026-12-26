@@ -10,6 +10,8 @@ import (
 	"strings"
 
 	"github.com/BurntSushi/toml"
+
+	"github.com/CorneeldH/lighthouse/internal/hostconfig"
 )
 
 // CodexLimitsFile is the name, in the state directory, of the file the tick writes with the
@@ -21,12 +23,19 @@ type CodexLimits struct {
 	Session, Week *int
 }
 
-type rawCodexLimits struct {
-	CodexUsage *struct {
-		Session *int `toml:"review_pct_session"`
-		Week    *int `toml:"review_pct_week"`
-	} `toml:"codex_usage"`
+// rawCodexTable is the [codex_usage] keys a host sets for the review limits.
+type rawCodexTable struct {
+	Session *int `toml:"review_pct_session"`
+	Week    *int `toml:"review_pct_week"`
 }
+
+type rawCodexLimits struct {
+	CodexUsage *rawCodexTable `toml:"codex_usage"`
+}
+
+// CodexLimitKeys is every key of [codex_usage] that LoadCodexLimits decodes, with its kind,
+// read from the struct it decodes into.
+func CodexLimitKeys() map[string]string { return hostconfig.TableKeys[rawCodexTable]("codex_usage") }
 
 // LoadCodexLimits reads the [codex_usage] review limits of the TOML file at path. present is
 // true when the table exists with at least one key. A missing file or an empty path is not
