@@ -1388,6 +1388,42 @@ func TestTickStartsAfterParkAndUnpark(t *testing.T) {
 	}
 }
 
+// loadWaiting is the waiting list of repo o/r as the UI reads it.
+func loadWaiting(t *testing.T, db string) []dispatch.WaitingView {
+	t.Helper()
+	_, _, wv, err := dispatch.LoadView(context.Background(), openStore(t, db), []string{"o/r"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return wv
+}
+
+// An issue the tick parked is in the waiting list from the next tick on (the tick that parks
+// reads the board before it parks), and the row goes once the blockers are closed.
+func TestTickSavesWaitingForParkedIssue(t *testing.T) {
+	env, db, srv := controllerBlocked(t)
+	var errOut bytes.Buffer
+	tickOnce := func(name string) {
+		t.Helper()
+		errOut.Reset()
+		if err := tick(context.Background(), env, db, &errOut); err != nil {
+			t.Fatalf("%s tick = %v\n%s", name, err, errOut.String())
+		}
+	}
+	tickOnce("park")
+	tickOnce("after park")
+	wv := loadWaiting(t, db)
+	if len(wv) != 1 || wv[0].Repo != "o/r" || wv[0].Issue != 7 || wv[0].Title != "Issue" || wv[0].On != "issue" ||
+		!reflect.DeepEqual(wv[0].Numbers, []int{5, 6}) || wv[0].At.IsZero() {
+		t.Fatalf("waiting = %+v, want #7 \"Issue\" waiting on issues 5 and 6", wv)
+	}
+	srv.BoardNodes[0]["content"].(map[string]any)["blockedBy"] = blockedBy(blockerNode(5, "CLOSED"), blockerNode(6, "CLOSED"))
+	tickOnce("unpark")
+	if wv := loadWaiting(t, db); len(wv) != 0 {
+		t.Errorf("waiting = %+v after the blockers closed, want none", wv)
+	}
+}
+
 // A park whose board change fails keeps its Geparkeerd and no fingerprint; the next tick sees
 // its own Geparkeerd, posts nothing new and only sets the board.
 func TestTickParkBoardFailureRetries(t *testing.T) {
@@ -1542,7 +1578,7 @@ func TestTickPausedStartsNothingAndRegathersAfterOff(t *testing.T) {
 // loadView is the run and deferred views of repo o/r as the UI reads them.
 func loadView(t *testing.T, db string) ([]dispatch.RunView, []dispatch.DeferredView) {
 	t.Helper()
-	rv, dv, err := dispatch.LoadView(context.Background(), openStore(t, db), []string{"o/r"})
+	rv, dv, _, err := dispatch.LoadView(context.Background(), openStore(t, db), []string{"o/r"})
 	if err != nil {
 		t.Fatal(err)
 	}

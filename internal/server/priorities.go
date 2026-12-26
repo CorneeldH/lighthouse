@@ -24,14 +24,14 @@ type prioritiesOutput struct {
 // configured repo it is 503; the runs come from the local tick state, so a failed read of those
 // is a 500.
 func registerPriorities(api huma.API, cache *RepoCache,
-	runs func(context.Context) ([]dispatch.RunView, []dispatch.DeferredView, error)) {
+	runs func(context.Context) ([]dispatch.RunView, []dispatch.DeferredView, []dispatch.WaitingView, error)) {
 	huma.Get(api, "/api/priorities", func(ctx context.Context, in *prioritiesInput) (*prioritiesOutput, error) {
 		if !cache.configured() {
 			return nil, forgeError(forge.ErrNotConfigured)
 		}
 		repos, _, sources := cache.read(priorities.ForPriorities, askedRepos(in.Repos, cache.Slugs()))
 		res, err := priorities.WithRuns(ctx, repos, sources, func(ctx context.Context) ([]priorities.Run, error) {
-			views, _, err := runs(ctx)
+			views, _, _, err := runs(ctx)
 			return dispatch.PriorityRuns(views), err
 		})
 		if err != nil { // only a *priorities.RunsError

@@ -86,7 +86,7 @@ func loadPriorities(ctx context.Context, env prioritiesEnv, errOut io.Writer) (p
 	res, err := priorities.Load(ctx,
 		func(ctx context.Context) ([]priorities.Repo, error) { return buildPriorities(ctx, served.sources) },
 		func(ctx context.Context) ([]priorities.Run, error) {
-			views, _, err := dispatch.LoadView(ctx, st.DB, served.slugs)
+			views, _, _, err := dispatch.LoadView(ctx, st.DB, served.slugs)
 			if err != nil {
 				return nil, err
 			}

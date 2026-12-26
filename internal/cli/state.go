@@ -112,7 +112,7 @@ func dbRunState(path string) func(ctx context.Context, repo string, nr int) (str
 			return "", err
 		}
 		defer func() { _ = st.Close() }()
-		runs, _, err := dispatch.LoadView(ctx, st.DB, []string{repo})
+		runs, _, _, err := dispatch.LoadView(ctx, st.DB, []string{repo})
 		if err != nil {
 			return "", err
 		}

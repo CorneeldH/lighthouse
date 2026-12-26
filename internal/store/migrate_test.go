@@ -78,8 +78,8 @@ func TestMigrateTwice(t *testing.T) {
 	if !reflect.DeepEqual(schema1, schema2) || v1 != v2 {
 		t.Errorf("schema changed on second open:\n%v (v%d)\n%v (v%d)", schema1, v1, schema2, v2)
 	}
-	if v2 != 36 {
-		t.Errorf("user_version = %d, want 36", v2)
+	if v2 != 37 {
+		t.Errorf("user_version = %d, want 37", v2)
 	}
 	assertTwiceTables(t, s.DB)
 	assertTwiceColumns(t, s.DB)
@@ -350,6 +350,21 @@ func TestMigrate0003KeepsTickState(t *testing.T) {
 	}
 	if _, err := db.Exec(`INSERT INTO tick_state(repo, kind, key, value, updated_at) VALUES ('o/r', 'bogus', 'w', '{}', 't')`); err == nil {
 		t.Error("unknown kind accepted after migration")
+	}
+}
+
+// 0037 lets tick_state hold rows of kind waiting and keeps the rows of the other kinds.
+func TestMigrate0037TickStateWaiting(t *testing.T) {
+	ctx := context.Background()
+	db := bareDB(t)
+	if err := migrate(ctx, db, migrationFS); err != nil {
+		t.Fatalf("migrate: %v", err)
+	}
+	if _, err := db.Exec(`INSERT INTO tick_state(repo, kind, key, value, updated_at) VALUES ('o/r', 'waiting', '7', '{}', 't')`); err != nil {
+		t.Errorf("waiting rejected: %v", err)
+	}
+	if _, err := db.Exec(`INSERT INTO tick_state(repo, kind, key, value, updated_at) VALUES ('o/r', 'bogus', '7', '{}', 't')`); err == nil {
+		t.Error("unknown kind accepted")
 	}
 }
 
@@ -1775,8 +1790,8 @@ func TestMigrate0033KeepsSessions(t *testing.T) {
 	if err := migrate(ctx, db, migrationFS); err != nil {
 		t.Fatalf("migrate to 33: %v", err)
 	}
-	if v := userVersion(t, db); v != 36 {
-		t.Fatalf("user_version = %d, want 36", v)
+	if v := userVersion(t, db); v != 37 {
+		t.Fatalf("user_version = %d, want 37", v)
 	}
 	if got := queryInt(t, db, `SELECT count(*) FROM sessions`); got != 2 {
 		t.Fatalf("sessions = %d, want 2", got)

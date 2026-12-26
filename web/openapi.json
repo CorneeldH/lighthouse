@@ -2283,6 +2283,15 @@
               "null"
             ]
           },
+          "waiting": {
+            "items": {
+              "$ref": "#/components/schemas/WaitingView"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "workspace_url": {
             "type": "string"
           }
@@ -2290,6 +2299,7 @@
         "required": [
           "runs",
           "deferred",
+          "waiting",
           "workspace_url",
           "night"
         ],
@@ -2824,6 +2834,47 @@
           "tokens",
           "cost",
           "cost_kind"
+        ],
+        "type": "object"
+      },
+      "WaitingView": {
+        "additionalProperties": false,
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "issue": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "numbers": {
+            "items": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "on": {
+            "type": "string"
+          },
+          "repo": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "repo",
+          "issue",
+          "title",
+          "on",
+          "numbers",
+          "at"
         ],
         "type": "object"
       },

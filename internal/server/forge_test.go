@@ -24,8 +24,8 @@ import (
 
 func noLeftovers(context.Context) ([]workplace.Leftover, error) { return []workplace.Leftover{}, nil }
 
-func noRuns(context.Context) ([]dispatch.RunView, []dispatch.DeferredView, error) {
-	return nil, nil, nil
+func noRuns(context.Context) ([]dispatch.RunView, []dispatch.DeferredView, []dispatch.WaitingView, error) {
+	return nil, nil, nil, nil
 }
 
 // testDeps serves src as the one repo o/r, with no leftovers and no runs. A non-nil board
@@ -312,10 +312,10 @@ func TestReturnedEndpointFilter(t *testing.T) {
 func TestRunsList(t *testing.T) {
 	at := time.Date(2026, 11, 1, 9, 0, 0, 0, time.UTC)
 	d := testDeps(stubSource{}, nil)
-	d.Runs = func(context.Context) ([]dispatch.RunView, []dispatch.DeferredView, error) {
+	d.Runs = func(context.Context) ([]dispatch.RunView, []dispatch.DeferredView, []dispatch.WaitingView, error) {
 		return []dispatch.RunView{{Repo: "o/r", Issue: 7, Title: "zeven", State: "open", Command: "/lighthouse-start-issue 7",
 				Phase: "start-issue", Trigger: "board", Profile: "software", WorkspaceID: "ws-7", StartedAt: at, Stand: "working", At: at}},
-			[]dispatch.DeferredView{{Repo: "o/r", Issue: 8, Title: "acht", Reason: "no slot", At: at}}, nil
+			[]dispatch.DeferredView{{Repo: "o/r", Issue: 8, Title: "acht", Reason: "no slot", At: at}}, nil, nil
 	}
 	rec := get(New(testSite(), d), "/api/runs")
 	if rec.Code != 200 {
@@ -351,8 +351,8 @@ func TestRunsDeferredAndUntrustedAnswerStayVisible(t *testing.T) {
 	repos[0].NewTrusted = func() overview.Trusted {
 		return func(context.Context, string) (bool, error) { return false, nil }
 	}
-	d.Runs = func(context.Context) ([]dispatch.RunView, []dispatch.DeferredView, error) {
-		return nil, []dispatch.DeferredView{{Repo: "o/r", Issue: 1, Title: "one", Reason: "workplace busy: session other", At: at}}, nil
+	d.Runs = func(context.Context) ([]dispatch.RunView, []dispatch.DeferredView, []dispatch.WaitingView, error) {
+		return nil, []dispatch.DeferredView{{Repo: "o/r", Issue: 1, Title: "one", Reason: "workplace busy: session other", At: at}}, nil, nil
 	}
 	h := New(testSite(), d)
 	rec := get(h, "/api/runs")
@@ -371,13 +371,13 @@ func TestRunsListScheduled(t *testing.T) {
 	at := time.Date(2026, 11, 16, 5, 0, 0, 0, time.UTC)
 	prAt := time.Date(2026, 11, 16, 4, 40, 0, 0, time.UTC)
 	d := testDeps(stubSource{}, nil)
-	d.Runs = func(context.Context) ([]dispatch.RunView, []dispatch.DeferredView, error) {
+	d.Runs = func(context.Context) ([]dispatch.RunView, []dispatch.DeferredView, []dispatch.WaitingView, error) {
 		return []dispatch.RunView{
 				{Repo: "o/r", Schedule: "codebase-map", State: "open", Trigger: "scheduled", StartedAt: at, PRAt: prAt, At: at},
 				{Repo: "o/r", Schedule: "reflect", State: "open", Trigger: "scheduled", StartedAt: at, At: at},
 				{Repo: "o/r", Issue: 7, Title: "zeven", State: "open", Trigger: "board", StartedAt: at, At: at},
 			},
-			[]dispatch.DeferredView{{Repo: "o/r", Schedule: "nightly", Reason: "usage", At: at}}, nil
+			[]dispatch.DeferredView{{Repo: "o/r", Schedule: "nightly", Reason: "usage", At: at}}, nil, nil
 	}
 	rec := get(New(testSite(), d), "/api/runs")
 	if rec.Code != 200 {
@@ -440,15 +440,15 @@ func TestRunsEmpty(t *testing.T) {
 	if rec.Code != 200 {
 		t.Fatalf("status = %d, body %s", rec.Code, rec.Body)
 	}
-	if got := strings.TrimSpace(rec.Body.String()); got != `{"runs":[],"deferred":[],"workspace_url":"","night":""}` {
+	if got := strings.TrimSpace(rec.Body.String()); got != `{"runs":[],"deferred":[],"waiting":[],"workspace_url":"","night":""}` {
 		t.Errorf("body = %s, want empty runs, deferred, workspace_url and night", got)
 	}
 }
 
 func TestRunsError(t *testing.T) {
 	d := testDeps(stubSource{}, nil)
-	d.Runs = func(context.Context) ([]dispatch.RunView, []dispatch.DeferredView, error) {
-		return nil, nil, errors.New("db closed")
+	d.Runs = func(context.Context) ([]dispatch.RunView, []dispatch.DeferredView, []dispatch.WaitingView, error) {
+		return nil, nil, nil, errors.New("db closed")
 	}
 	rec := get(New(testSite(), d), "/api/runs")
 	if rec.Code != 500 {

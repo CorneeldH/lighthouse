@@ -688,12 +688,24 @@ export interface RunView {
   workspace_id: string;
 }
 
+export interface WaitingView {
+  at: string;
+  issue: number;
+  /** @nullable */
+  numbers: number[] | null;
+  on: string;
+  repo: string;
+  title: string;
+}
+
 export interface RunsOutputBody {
   /** @nullable */
   deferred: DeferredView[] | null;
   night: string;
   /** @nullable */
   runs: RunView[] | null;
+  /** @nullable */
+  waiting: WaitingView[] | null;
   workspace_url: string;
 }
 
