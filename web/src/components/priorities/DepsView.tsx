@@ -1,4 +1,4 @@
-import { type CSSProperties, type JSX, type MouseEvent, useEffect, useId, useMemo, useRef, useState } from 'react'
+import { type CSSProperties, type ComponentProps, type JSX, type MouseEvent, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { EmptyState } from '@/components/EmptyState'
 import { ChevronDown, ChevronRight } from 'lucide-react'
 import { type GNode, type NodeKey, depsSplit } from '@/lib/priorities/derive'
@@ -53,8 +53,6 @@ function tipStyle(rect: DOMRect): CSSProperties {
 }
 
 export function DepsView({ graph, repos, selected, colors, depsOrder, highlight, milestoneFilter }: ViewProps): JSX.Element {
-  // Blocked external starts folded on every load.
-  const [open, setOpen] = useState(false)
   const [hover, setHover] = useState<NodeKey | null>(null)
   const [tip, setTip] = useState<Tip | null>(null)
   const tipId = useId()
@@ -155,7 +153,6 @@ export function DepsView({ graph, repos, selected, colors, depsOrder, highlight,
   }
 
   const shared = { depsOrder, colors, prefix, isLit, chain, focus, interaction }
-  const ExtIcon = open ? ChevronDown : ChevronRight
 
   return (
     <div data-testid="view-deps" className="space-y-4">
@@ -166,33 +163,51 @@ export function DepsView({ graph, repos, selected, colors, depsOrder, highlight,
       ) : (
         <DepsGraph nodes={top.nodes} edges={top.edges} members={top.members} columnName={readyColumn} testIdPrefix="node" {...shared} />
       )}
-      {stuckCount > 0 && (
-        <div className="border-t border-border pt-3">
-          <h4 className="mb-2 text-compact font-semibold">
-            <button
-              type="button"
-              aria-expanded={open}
-              className="inline-flex min-h-6 items-center gap-1 rounded hover:underline pointer-coarse:min-h-11"
-              onClick={() => setOpen(!open)}
-            >
-              {`Blocked external (${stuckCount})`}
-              <ExtIcon aria-hidden className="size-3.5" />
-            </button>
-          </h4>
-          {open && (
-            <DepsGraph
-              nodes={below.nodes}
-              edges={below.edges}
-              members={below.members}
-              columnName={stuckColumn}
-              testIdPrefix="blocked-external"
-              scrollTestId="graph-scroll-blocked"
-              {...shared}
-            />
-          )}
-        </div>
-      )}
+      <BlockedExternal count={stuckCount} panel={below} shared={shared} />
       {tip && <NodeTip id={tipId} node={tip.node} color={tip.color} prefix={prefix} style={tipStyle(tip.rect)} />}
+    </div>
+  )
+}
+
+type GraphProps = ComponentProps<typeof DepsGraph>
+type Shared = Pick<GraphProps, 'depsOrder' | 'colors' | 'prefix' | 'isLit' | 'chain' | 'focus' | 'interaction'>
+
+// The block of stuck issues: absent without any, folded on every load, and once open the graph of
+// the stuck issues with their direct blockers as grey cards. The fold state lives here alone.
+function BlockedExternal({
+  count,
+  panel,
+  shared,
+}: {
+  count: number
+  panel: Pick<GraphProps, 'nodes' | 'edges' | 'members'>
+  shared: Shared
+}): JSX.Element | null {
+  const [open, setOpen] = useState(false)
+  if (count === 0) return null
+  const Icon = open ? ChevronDown : ChevronRight
+  return (
+    <div className="border-t border-border pt-3">
+      <h4 className="mb-2 text-compact font-semibold">
+        <button
+          type="button"
+          aria-expanded={open}
+          className="inline-flex min-h-6 items-center gap-1 rounded hover:underline pointer-coarse:min-h-11"
+          onClick={() => setOpen(!open)}
+        >
+          {`Blocked external (${count})`}
+          <Icon aria-hidden className="size-3.5" />
+        </button>
+      </h4>
+      {open && (
+        <DepsGraph
+          {...panel}
+          columnName={stuckColumn}
+          testIdPrefix="blocked-external"
+          scrollTestId="graph-scroll-blocked"
+          {...shared}
+        />
+      )}
     </div>
   )
 }
