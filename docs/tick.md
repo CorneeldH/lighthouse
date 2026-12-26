@@ -1704,8 +1704,9 @@ Dat is extra forgelast: tot nu las de server alleen `BoardStatuses`, de nieuwe r
 elke `PrioritiesInterval` het hele board met `BoardItems` (per geblokkeerd item een blocker-lezing,
 per sluitende PR een verrijking), plus één `Planning` en voor een issue op Controller met een blokkade
 één `Comments`. Op een board dat meerdere repo's delen leest elke repo het hele board; dat is
-aanvaard. De `Planning`-lezing blijft conditioneel ([priorities.md](priorities.md#laden-per-repo)); de
-boardlezing is GraphQL en kent die winst niet.
+aanvaard. De `Planning`-lezing blijft conditioneel ([priorities.md](priorities.md#laden-per-repo)). Bij
+een Projects-board loopt de lijstlezing via REST en kan de 304-cache hem beantwoorden; bij
+`forge.status = "labels"` is de boardlezing GraphQL en kent hij die winst niet.
 
 ## Teruggegeven en het statusmodel
 
