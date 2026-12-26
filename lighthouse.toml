@@ -46,6 +46,9 @@ specs = ".lighthouse/work/specs"
 plans = ".lighthouse/work/plans"
 retired = ["docs/developer/planning/"]
 
+[components]
+"architecture-check" = "off"
+
 [test_gate]
 # `lighthouse gate go`, gate_python.py and `lighthouse gate node` choose the Go packages, the
 # pytest files and the web checks of the commit; the last segment runs the site tests when the commit touches what they read.

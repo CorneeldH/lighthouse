@@ -241,6 +241,16 @@
       "why": "Without it the design or plan starts without a fact sheet of what the issue touches."
     },
     {
+      "id": "workflow:architecture-check",
+      "kind": "workflow",
+      "status": "works",
+      "ref": {
+        "path": "pack/core/workflows/architecture-check.yml"
+      },
+      "what": "A CI workflow that runs lighthouse architecture check on every PR and push: the architecture docs may not drift from the code, and a retired directory may not come back.",
+      "why": "Without it a living doc silently goes stale, or a directory the repo retired returns, until someone notices by hand."
+    },
+    {
       "id": "workflow:dependency-review",
       "kind": "workflow",
       "status": "works",
@@ -589,6 +599,16 @@
       ],
       "what": "A git hook, not a Claude hook: init writes a block at the top of .git/hooks/pre-push that scans every push with the pinned gitleaks before it leaves the machine, Entire checkpoints included. Every case where the scan cannot run refuses the push.",
       "why": "Without it a credential in a commit or checkpoint reaches the remote before any CI scan sees it."
+    },
+    {
+      "id": "architecture-check",
+      "kind": "component",
+      "status": "works",
+      "ref": {
+        "path": "pack/core/workflows/architecture-check.yml"
+      },
+      "what": "Runs lighthouse architecture check in the architecture-check workflow: it blocks a PR where the architecture docs drift from the code or a retired directory comes back.",
+      "why": "Without it living docs drift from the code, and retired directories come back, unnoticed."
     },
     {
       "id": "vuln-scan",
