@@ -82,7 +82,7 @@ De score meet of een machinebeslisser dezelfde keuze zou maken als de mens, voor
 ## De scores `scope.*` (#855)
 
 `lighthouse telemetry scope [--since <duur>] [--dry-run] [--json]` meet per traject (onderwerpsoort `trajectory`) met een
-gemergede PR binnen `--since` hoeveel werk buiten het plan viel. `0037_scope_scores.sql` registreert de namen; de bron is
+gemergede PR binnen `--since` hoeveel werk buiten het plan viel. `0038_scope_scores.sql` registreert de namen; de bron is
 `scope`, de beoordelaar code. De namen:
 
 - `scope.files_outside_plan` (numeriek): de bestanden van de PR-diff die plan en spec niet noemen. Changelogfragmenten, het
@@ -92,11 +92,12 @@ gemergede PR binnen `--since` hoeveel werk buiten het plan viel. `0037_scope_sco
 - `scope.ignore_candidates` (numeriek): de mislukkingen die een sessie als al bestaand markeerde, geteld in een sessie
   zonder overdracht of nieuw issue.
 - `scope.unmeasurable` (categorisch): waarom een traject niet te meten is, met het label `no_plan` (geen plan gevonden),
-  `unreadable_plan` (het planpad is er, de tekst niet te lezen), `no_pr` (geen gemergede PR met de branch van het traject) of
+  `unreadable_plan` (het planpad is er, de tekst niet te lezen), `no_pr` (geen gemergede PR met de branch van het traject; het commando schrijft dit label in de praktijk niet, want een traject zonder gemergede PR binnen `--since` valt buiten de lijst) of
   `no_session` (geen leesbaar transcript; een `workplace:`- of `agentsview:`-sessie is geen bestand).
 
-Een traject krijgt de vier getallen, of één `scope.unmeasurable`, nooit beide. De `source_id` is `<repo>:<issue>:<naam>`,
-voor `scope.unmeasurable` `<repo>:<issue>:scope.unmeasurable:<label>`. Een nieuwe run schrijft niets opnieuw: een traject met
-een numeriek record wordt overgeslagen. Verandert het label tussen twee runs (het plan is er inmiddels), dan komt er een
-tweede record naast het eerste. Een traject zonder gemergede PR binnen `--since` staat niet in de lijst. `--dry-run` schrijft
+Een run schrijft de vier getallen of één `scope.unmeasurable`; een traject dat eerder niet te meten was en nu wel, houdt het oude
+record ernaast. Een lezer neemt het numerieke record als het er is. De `source_id` is `<repo>:<issue>:<naam>`, voor
+`scope.unmeasurable` `<repo>:<issue>:scope.unmeasurable:<label>`. Een nieuwe run schrijft niets opnieuw voor een traject met
+een numeriek record; een traject dat niet te meten was, wordt elke run opnieuw gemeten en schrijft alleen een nieuw label als het
+label verandert. Een traject zonder gemergede PR binnen `--since` staat niet in de lijst. `--dry-run` schrijft
 niets en opent de database alleen-lezen. Een mislukte meting van één traject geeft exitcode 1 en stopt de rest niet.
