@@ -57,7 +57,7 @@ func TestWorktreeIgnoreRule(t *testing.T) {
 const (
 	keySpecs  = "paths.specs"
 	keyPlans  = "paths.plans"
-	dirSpecs  = "docs/specs"
+	dirSpecs  = "old/specs"
 	tomlName  = "lighthouse.toml"
 	workSpecs = ".lighthouse/work/specs"
 	nameSpecs = "specs"
@@ -186,7 +186,7 @@ func TestInitSilentForWorkSpecsPath(t *testing.T) {
 
 func TestInitWarnsForPlansAndSpecsSeparately(t *testing.T) {
 	root := newRepo(t)
-	write(t, root, tomlName, "[paths]\nspecs = \""+dirSpecs+"\"\nplans = \"docs/plans\"\n")
+	write(t, root, tomlName, "[paths]\nspecs = \""+dirSpecs+"\"\nplans = \"old/plans\"\n")
 	initYes(t, root)
 	r := upgradeRun(t, root)
 	if n := len(noteLines(r.err, keySpecs)); n != 1 {
