@@ -23,6 +23,7 @@ packages:
   - internal/telemetry/recovery/...
   - internal/telemetry/transcript
   - internal/triage
+  - internal/waitdate
   - internal/workplace/...
 ---
 
@@ -65,6 +66,7 @@ packages:
 | [internal/telemetry/recovery/recoverytest](../../internal/telemetry/recovery/recoverytest) | Package recoverytest is test support for packages that exercise the recovery measurement: a narrow fake forge and a rig of a bare origin, a clone and a database. |
 | [internal/telemetry/transcript](../../internal/telemetry/transcript) | Package transcript parses Claude Code session transcripts (JSONL) into de-duplicated per-message token usage. |
 | [internal/triage](../../internal/triage) | Package triage is the pure logic of lighthouse triage (spec 2026-11-01-triage-design). |
+| [internal/waitdate](../../internal/waitdate) | Package waitdate reads and writes the date a blocked_external issue waits for. |
 | [internal/workplace](../../internal/workplace) | Package workplace is the dispatcher's view of a forge workspace: prepare one, start an agent in it, read its sessions, stop it and remove the workspace. |
 | [internal/workplace/kennforge](../../internal/workplace/kennforge) | Package kennforge talks to the kenn-forge HTTP API. |
 | [internal/workplace/kennforge/kennforgetest](../../internal/workplace/kennforge/kennforgetest) | Package kennforgetest holds the HTTP fakes of kenn-forge for tests: a fleet hub and a stateful forge. |
