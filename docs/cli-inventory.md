@@ -21,7 +21,7 @@ Generated from the cobra tree by `TestCLIInventory`; do not edit by hand. Each c
 
 | command | hidden | json | example | exit | stdin |
 |---|---|---|---|---|---|
-| `agent-audit` | no | → #988 | yes | yes | none |
+| `agent-audit` | no | flag | yes | yes | none |
 | `architecture` | no | group | group | group | group |
 | `architecture affected` | no | flag | yes | yes | none |
 | `architecture check` | no | flag | yes | yes | none |
