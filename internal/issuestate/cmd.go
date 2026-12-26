@@ -39,33 +39,45 @@ type target struct {
 	f      forge.Forge
 }
 
-// open loads the config and the labels and opens the forge. It writes the error line and
+// open loads the config and the labels and opens the forge (load). It writes the error line and
 // returns the exit code: 2 for a config error, 1 for a forge error.
 func open(ctx context.Context, env Env, out io.Writer) (target, int) {
+	t, code, err := load(ctx, env)
+	if err != nil {
+		fail(out, err, "")
+		return target{}, code
+	}
+	return t, 0
+}
+
+// configError is a config problem as the error line names it.
+func configError(msg string) error {
+	return errors.New(procrun.PyName(&procrun.ConfigError{Msg: msg}))
+}
+
+// load loads the config and the labels and opens the forge. On an error it returns the exit code
+// that goes with it: 2 for a config or token error, 1 for another forge error.
+func load(ctx context.Context, env Env) (target, int, error) {
 	cfg, err := env.Config()
 	if err != nil {
-		_, _ = fmt.Fprintf(out, "state: ERROR — %s\n", procrun.PyName(&procrun.ConfigError{Msg: err.Error()}))
-		return target{}, 2
+		return target{}, 2, configError(err.Error())
 	}
 	repo, err := repoconfig.LoadFile(cfg.Path)
 	if err != nil {
-		_, _ = fmt.Fprintf(out, "state: ERROR — %s\n", procrun.PyName(&procrun.ConfigError{Msg: err.Error()}))
-		return target{}, 2
+		return target{}, 2, configError(err.Error())
 	}
 	if cfg.Board != nil && cfg.Repo == "" {
-		_, _ = fmt.Fprintf(out, "state: ERROR — %s\n", procrun.PyName(&procrun.ConfigError{Msg: cfg.Path + ": [forge.board] needs forge.repo"}))
-		return target{}, 2
+		return target{}, 2, configError(cfg.Path + ": [forge.board] needs forge.repo")
 	}
 	f, err := env.Forge(ctx)
 	var te *forge.TokenError
 	if errors.As(err, &te) {
-		fail(out, err, "")
-		return target{}, 2
+		return target{}, 2, err
 	}
 	if err != nil {
-		return target{}, fail(out, err, "")
+		return target{}, 1, err
 	}
-	return target{cfg: cfg, labels: repo.Labels, f: f}, 0
+	return target{cfg: cfg, labels: repo.Labels, f: f}, 0, nil
 }
 
 // fail writes the error line with hint appended and returns exit 1.
@@ -130,26 +142,33 @@ func (t target) hasStatus() bool {
 
 // input reads the Input of issue nr from the forge, the board (when configured) and the runs.
 func (t target) input(ctx context.Context, env Env, nr int) (Input, error) {
+	in, _, err := t.read(ctx, env, nr, nil)
+	return in, err
+}
+
+// read is input over the comments that keep accepts, and returns those comments too; a nil keep
+// accepts every comment.
+func (t target) read(ctx context.Context, env Env, nr int, keep Keep) (Input, []protocol.Comment, error) {
 	is, err := t.f.Issue(ctx, nr)
 	if err != nil {
-		return Input{}, err
+		return Input{}, nil, err
 	}
 	in := Input{Closed: is.State == "closed", Labels: is.Labels}
 	if in.Blockers, err = t.f.BlockedBy(ctx, nr); err != nil {
-		return Input{}, err
+		return Input{}, nil, err
 	}
 	if t.hasStatus() {
 		it, ok, err := t.f.IssueItem(ctx, nr)
 		if err != nil {
-			return Input{}, err
+			return Input{}, nil, err
 		}
 		if ok {
 			in.Status = it.EffectiveStatus()
 		}
 	}
-	comments, err := t.f.Comments(ctx, nr)
+	comments, err := keptComments(ctx, t.f, nr, keep)
 	if err != nil {
-		return Input{}, err
+		return Input{}, nil, err
 	}
 	if st := protocol.Classify(comments); st.State == protocol.StateQuestion {
 		in.OpenQuestion = true
@@ -157,9 +176,9 @@ func (t target) input(ctx context.Context, env Env, nr int) (Input, error) {
 		in.QuestionNeed = protocol.NeedOf(fields)
 	}
 	if in.Run, err = env.Run(ctx, t.cfg.Repo, nr); err != nil {
-		return Input{}, err
+		return Input{}, nil, err
 	}
-	return in, nil
+	return in, comments, nil
 }
 
 // refuseClosed reads only the issue and, when it is closed, writes the error line and returns
