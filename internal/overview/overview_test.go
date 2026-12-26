@@ -817,3 +817,13 @@ func TestBuildAllReadsBoardStatusesNotBoardItems(t *testing.T) {
 		t.Errorf("statuses = %+v, want 3", got.Statuses)
 	}
 }
+
+func TestBuildRepoSetsRepoOnItems(t *testing.T) {
+	got, err := BuildRepo(context.Background(), RepoSource{Slug: "o/single", Src: questionSource(1)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Questions) != 1 || got.Questions[0].Repo != "o/single" || got.Questions[0].Number != 1 {
+		t.Errorf("Questions = %+v, want one of o/a#1", got.Questions)
+	}
+}

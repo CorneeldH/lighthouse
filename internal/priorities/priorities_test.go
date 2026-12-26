@@ -198,3 +198,53 @@ func TestBuildClosedIssueCarriesNoLabels(t *testing.T) {
 		t.Errorf("closed = %s, want no labels and no blocked_by", raw)
 	}
 }
+
+const (
+	planRepo   = "o/a"
+	planStatus = "Controller"
+)
+
+func planFixture(t *testing.T) *fakeForge {
+	return &fakeForge{t: t, planning: forge.Planning{Issues: []forge.PlanIssue{
+		{Number: 1, Title: "one"}, {Number: 2, Title: "two"},
+	}}}
+}
+
+func TestPlanLeavesStatusEmpty(t *testing.T) {
+	got, err := Plan(context.Background(), Source{Slug: planRepo, Src: planFixture(t)})
+	if err != nil {
+		t.Fatalf("Plan: %v", err)
+	}
+	if got.Slug != planRepo || len(got.Issues) != 2 {
+		t.Fatalf("Plan = %+v", got)
+	}
+	for _, i := range got.Issues {
+		if i.Status != "" || i.OpenQuestion || i.QuestionNeed != "" {
+			t.Errorf("issue %d = %+v, want no status or question", i.Number, i)
+		}
+	}
+}
+
+func TestJoinSetsStatusAndQuestionOfOwnRepoOnly(t *testing.T) {
+	r, _ := Plan(context.Background(), Source{Slug: planRepo, Src: planFixture(t)})
+	ov := overview.Overview{
+		Statuses:  []overview.IssueStatus{{Repo: planRepo, Issue: 1, Status: planStatus}, {Repo: "o/b", Issue: 2, Status: "Other"}},
+		Questions: []overview.Question{{Repo: planRepo, Number: 2, Need: "do"}, {Repo: "o/b", Number: 1, Need: "decide"}},
+	}
+	got := Join(r, ov)
+	i1, i2 := got.Issues[0], got.Issues[1]
+	if i1.Status != planStatus || i1.OpenQuestion {
+		t.Errorf("issue 1 = %+v, want status Controller, no question", i1)
+	}
+	if i2.Status != "" || !i2.OpenQuestion || i2.QuestionNeed != "do" {
+		t.Errorf("issue 2 = %+v, want no status, question do", i2)
+	}
+}
+
+func TestJoinDoesNotMutateInput(t *testing.T) {
+	r, _ := Plan(context.Background(), Source{Slug: planRepo, Src: planFixture(t)})
+	Join(r, overview.Overview{Statuses: []overview.IssueStatus{{Repo: planRepo, Issue: 1, Status: planStatus}}})
+	if r.Issues[0].Status != "" {
+		t.Errorf("input issue status = %q, want empty", r.Issues[0].Status)
+	}
+}

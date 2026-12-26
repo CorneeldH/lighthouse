@@ -93,29 +93,40 @@ func BuildAll(ctx context.Context, repos []RepoSource) (Overview, error) {
 	}
 	all := Overview{Questions: []Question{}, Returned: []Returned{}, Statuses: []IssueStatus{}}
 	for _, r := range repos {
-		statuses, in, back, err := readBoard(ctx, r)
+		o, err := BuildRepo(ctx, r)
 		if err != nil {
 			return Overview{}, err
 		}
-		var trusted Trusted
-		if r.NewTrusted != nil {
-			trusted = r.NewTrusted()
-		}
-		o, err := Build(ctx, r.Src, in, back, r.Labels, trusted)
-		if err != nil {
-			return Overview{}, fmt.Errorf("%s: %w", r.Slug, err)
-		}
-		for _, q := range o.Questions {
-			q.Repo = r.Slug
-			all.Questions = append(all.Questions, q)
-		}
-		for _, x := range o.Returned {
-			x.Repo = r.Slug
-			all.Returned = append(all.Returned, x)
-		}
-		all.Statuses = append(all.Statuses, statuses...)
+		all.Questions = append(all.Questions, o.Questions...)
+		all.Returned = append(all.Returned, o.Returned...)
+		all.Statuses = append(all.Statuses, o.Statuses...)
 	}
 	return all, nil
+}
+
+// BuildRepo is the overview of one repo, with Repo set on every question and returned issue. A
+// failing board read is returned as is, a failing Build names the repo; BuildAll joins these.
+func BuildRepo(ctx context.Context, r RepoSource) (Overview, error) {
+	statuses, in, back, err := readBoard(ctx, r)
+	if err != nil {
+		return Overview{}, err
+	}
+	var trusted Trusted
+	if r.NewTrusted != nil {
+		trusted = r.NewTrusted()
+	}
+	o, err := Build(ctx, r.Src, in, back, r.Labels, trusted)
+	if err != nil {
+		return Overview{}, fmt.Errorf("%s: %w", r.Slug, err)
+	}
+	for k := range o.Questions {
+		o.Questions[k].Repo = r.Slug
+	}
+	for k := range o.Returned {
+		o.Returned[k].Repo = r.Slug
+	}
+	o.Statuses = statuses
+	return o, nil
 }
 
 // QuestionsBody is the JSON body of the open questions; an empty list is [], never null.
