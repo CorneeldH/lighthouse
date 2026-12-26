@@ -78,8 +78,8 @@ func TestMigrateTwice(t *testing.T) {
 	if !reflect.DeepEqual(schema1, schema2) || v1 != v2 {
 		t.Errorf("schema changed on second open:\n%v (v%d)\n%v (v%d)", schema1, v1, schema2, v2)
 	}
-	if v2 != 39 {
-		t.Errorf("user_version = %d, want 39", v2)
+	if v2 != 40 {
+		t.Errorf("user_version = %d, want 40", v2)
 	}
 	assertTwiceTables(t, s.DB)
 	assertTwiceColumns(t, s.DB)
@@ -1826,8 +1826,8 @@ func TestMigrate0033KeepsSessions(t *testing.T) {
 	if err := migrate(ctx, db, migrationFS); err != nil {
 		t.Fatalf("migrate to 33: %v", err)
 	}
-	if v := userVersion(t, db); v != 39 {
-		t.Fatalf("user_version = %d, want 39", v)
+	if v := userVersion(t, db); v != 40 {
+		t.Fatalf("user_version = %d, want 40", v)
 	}
 	if got := queryInt(t, db, `SELECT count(*) FROM sessions`); got != 2 {
 		t.Fatalf("sessions = %d, want 2", got)
@@ -1847,9 +1847,9 @@ func TestMigrate0033KeepsSessions(t *testing.T) {
 	assertSchema0033(t, db, counterBefore)
 }
 
-// TestMigrate0039OtelSource proves the OTel source schema: chain_part, the two OTel tables, the
+// TestMigrate0040OtelSource proves the OTel source schema: chain_part, the two OTel tables, the
 // primary key of otel_events and the tombstone a deleted usage row leaves.
-func TestMigrate0039OtelSource(t *testing.T) {
+func TestMigrate0040OtelSource(t *testing.T) {
 	db := openTelemetryDB(t)
 	mustExec(t, db, `SELECT chain_part FROM sessions`)
 	for table, cols := range map[string][]string{
