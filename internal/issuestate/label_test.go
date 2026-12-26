@@ -334,4 +334,12 @@ func TestClearActionClosesPending(t *testing.T) {
 	if got := pendingKinds(f.comments); !reflect.DeepEqual(got, []string{kindPending, kindRestored}) {
 		t.Errorf("comments = %v, want marker then restored", got)
 	}
+	// Classification: logic. Red when a done report closes the marker with the text of a restore,
+	// which says needs_action is back on the issue while ClearAction just took it off.
+	if last := f.comments[len(f.comments)-1].Body; last != clearedComment {
+		t.Errorf("closing comment = %q, want %q", last, clearedComment)
+	}
+	if _, err := ClearAction(context.Background(), f, 7, keyLabels); err != nil || len(f.comments) != 2 {
+		t.Errorf("second ClearAction: err %v, %d comments; want no second closing comment", err, len(f.comments))
+	}
 }

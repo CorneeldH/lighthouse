@@ -140,9 +140,9 @@ func Apply(ctx context.Context, f forge.Forge, nr int, wantKey string, l repocon
 }
 
 // ClearAction takes the needs_action label off issue nr, the work being done, and sends one
-// EditIssue, or none when the label is not there. Like Apply for needs_action it first closes an
-// open pending marker (settlePending). Other labels stay. On an error it returns the intended
-// LabelEdit with the error; a second call finishes a half-written edit.
+// EditIssue, or none when the label is not there. It first closes an open pending marker, with
+// a comment that says the action was reported done. Other labels stay. On an error it returns
+// the intended LabelEdit with the error; a second call finishes a half-written edit.
 func ClearAction(ctx context.Context, f forge.Forge, nr int, l repoconfig.Labels) (LabelEdit, error) {
 	name, ok := Name(keyNeedsAction, l)
 	if !ok {
@@ -156,7 +156,7 @@ func ClearAction(ctx context.Context, f forge.Forge, nr int, l repoconfig.Labels
 	if slices.Contains(is.Labels, name) {
 		e.Remove = []string{name}
 	}
-	if err := settlePending(ctx, f, nr, keyNeedsAction, e); err != nil {
+	if err := closePending(ctx, f, nr, clearedComment); err != nil {
 		return e, err
 	}
 	if len(e.Remove) == 0 {
