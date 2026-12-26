@@ -892,3 +892,46 @@ func TestLoadDispatchMaxCPUPressurePct(t *testing.T) {
 		})
 	}
 }
+
+// Red when JudgeOf stops preferring the table of the point, falls back to the shared judge no
+// more, or returns a non-nil judge without any table.
+func TestJudgeOf(t *testing.T) {
+	d, err := LoadDispatch(writeHost(t, "[dispatch.question_judge]\nenv = [\"SHARED\"]\n[dispatch.judges.adopt]\nenv = [\"OWN\"]\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if j := d.JudgeOf("adopt"); j == nil || !reflect.DeepEqual(j.Env, []string{"OWN"}) {
+		t.Errorf("JudgeOf(adopt) = %+v, want the own table", j)
+	}
+	if j := d.JudgeOf("resume"); j == nil || !reflect.DeepEqual(j.Env, []string{"SHARED"}) {
+		t.Errorf("JudgeOf(resume) = %+v, want the shared judge", j)
+	}
+}
+
+// Red when JudgeOf invents a judge without a table, or lets a table of one point serve another.
+func TestJudgeOfWithoutSharedTable(t *testing.T) {
+	d, err := LoadDispatch(writeHost(t, "[dispatch]\nslots = 2\n"))
+	if err != nil || d.JudgeOf("adopt") != nil {
+		t.Errorf("no tables: %+v, %v; want nil", d.JudgeOf("adopt"), err)
+	}
+	d, err = LoadDispatch(writeHost(t, "[dispatch.judges.adopt]\nsettings = \"/x/judge.json\"\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if j := d.JudgeOf("adopt"); j == nil || j.Settings != "/x/judge.json" {
+		t.Errorf("JudgeOf(adopt) = %+v, want the own table", j)
+	}
+	if j := d.JudgeOf("question"); j != nil {
+		t.Errorf("JudgeOf(question) = %+v, want nil", j)
+	}
+}
+
+// Red when a judge table of a point that is not a judge point loads silently.
+func TestLoadDispatchJudgesUnknownPoint(t *testing.T) {
+	for _, point := range []string{"workflow-push", "nope"} {
+		_, err := LoadDispatch(writeHost(t, "[dispatch.judges."+point+"]\n"))
+		if err == nil || !strings.Contains(err.Error(), point) {
+			t.Errorf("%s: err = %v, want it to name the point", point, err)
+		}
+	}
+}

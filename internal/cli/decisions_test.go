@@ -120,7 +120,7 @@ func TestEffectiveDecidersReportsConflictOnce(t *testing.T) {
 	}
 	host := &hostconfig.WorkflowPush{Review: hostconfig.ReviewEnforce, Reviewers: []hostconfig.Reviewer{{}}}
 	var report strings.Builder
-	got := effectiveDeciders(s, host, nil, &report, "o/r")
+	got := effectiveDeciders(s, hostconfig.Dispatch{WorkflowPush: host}, &report, "o/r")
 	if lines := strings.Count(report.String(), "\n"); lines != 1 || !strings.Contains(report.String(), "review") {
 		t.Errorf("report = %q, want exactly one conflict line", report.String())
 	}
@@ -150,7 +150,7 @@ func TestReadDecisionsCatFileExecErrorIsAnError(t *testing.T) {
 func TestEffectiveDecidersEmptyWithoutDecisions(t *testing.T) {
 	host := &hostconfig.WorkflowPush{Review: hostconfig.ReviewEnforce, Reviewers: []hostconfig.Reviewer{{}}}
 	var report strings.Builder
-	if got := effectiveDeciders(decision.Settings{}, host, nil, &report, "o/r"); len(got) != 0 {
+	if got := effectiveDeciders(decision.Settings{}, hostconfig.Dispatch{WorkflowPush: host}, &report, "o/r"); len(got) != 0 {
 		t.Errorf("deciders = %v, want none without [decisions]", got)
 	}
 	if report.Len() != 0 {
@@ -167,7 +167,7 @@ func TestEffectiveDecidersOnlyNamedPoints(t *testing.T) {
 		t.Fatal(err)
 	}
 	var report strings.Builder
-	got := effectiveDeciders(s, nil, nil, &report, "o/r")
+	got := effectiveDeciders(s, hostconfig.Dispatch{WorkflowPush: nil}, &report, "o/r")
 	want := map[string]decision.DeciderKind{decision.PointWorkflowPush: decision.KindHuman}
 	if len(got) != 1 || got[decision.PointWorkflowPush] != want[decision.PointWorkflowPush] {
 		t.Errorf("deciders = %v, want %v", got, want)
@@ -245,7 +245,7 @@ func (tc ciRerunSettingsCase) check(t *testing.T) {
 		t.Fatal(err)
 	}
 	var report strings.Builder
-	got := effectiveDeciders(s, nil, nil, &report, ciRerunOwner)
+	got := effectiveDeciders(s, hostconfig.Dispatch{WorkflowPush: nil}, &report, ciRerunOwner)
 	kind, present := got[decision.PointCIRerun]
 	if present == tc.wantAbsent || (present && kind != tc.want) {
 		t.Errorf("deciders = %v, want %v (absent %v)", got, tc.want, tc.wantAbsent)

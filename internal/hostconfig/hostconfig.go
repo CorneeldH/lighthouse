@@ -63,9 +63,26 @@ type Dispatch struct {
 	Workplace         string        // workplace adapter: WorkplaceKennForge or WorkplaceLocal
 	Forge             DispatchForge
 	Profiles          map[string]Profile
-	Nodes             map[string]Node // [dispatch.nodes.<name>]; nil without nodes
-	WorkflowPush      *WorkflowPush   // [dispatch.workflow_push]; nil switches the route off
-	QuestionJudge     *QuestionJudge  // [dispatch.question_judge]; nil without the table
+	Nodes             map[string]Node           // [dispatch.nodes.<name>]; nil without nodes
+	WorkflowPush      *WorkflowPush             // [dispatch.workflow_push]; nil switches the route off
+	QuestionJudge     *QuestionJudge            // [dispatch.question_judge]; nil without the table
+	Judges            map[string]*QuestionJudge // [dispatch.judges.<point>]; nil without tables
+}
+
+// judgePoints are the decision points whose agent decider is a judge, so [dispatch.judges.<point>]
+// may exist for them. A test in internal/cli keeps it equal to the points of decision that run a judge.
+var judgePoints = []string{"question", "resume", "adopt"}
+
+// JudgePoints returns a copy of judgePoints.
+func JudgePoints() []string { return slices.Clone(judgePoints) }
+
+// JudgeOf is the judge of a decision point: its own [dispatch.judges.<point>] table, else the
+// shared [dispatch.question_judge], else nil.
+func (d Dispatch) JudgeOf(point string) *QuestionJudge {
+	if j := d.Judges[point]; j != nil {
+		return j
+	}
+	return d.QuestionJudge
 }
 
 // QuestionJudge is [dispatch.question_judge]: how the judge of the question decision point runs.
@@ -255,6 +272,8 @@ type rawDispatch struct {
 
 	WorkflowPush  *rawWorkflowPush  `toml:"workflow_push"`
 	QuestionJudge *rawQuestionJudge `toml:"question_judge"`
+
+	Judges map[string]rawQuestionJudge `toml:"judges"`
 }
 
 // rawQuestionJudge is the [dispatch.question_judge] table as decoded.
@@ -555,20 +574,41 @@ func loadWorkflowPush(d *Dispatch, r rawDispatch) error {
 }
 
 func loadQuestionJudge(d *Dispatch, r rawDispatch) error {
-	q := r.QuestionJudge
-	if q == nil {
-		return nil
+	if r.QuestionJudge != nil {
+		qj, err := buildJudge("dispatch.question_judge", *r.QuestionJudge)
+		if err != nil {
+			return err
+		}
+		d.QuestionJudge = qj
 	}
+	for _, point := range slices.Sorted(maps.Keys(r.Judges)) {
+		key := "dispatch.judges." + point
+		if !slices.Contains(judgePoints, point) {
+			return fmt.Errorf("%s: %q is not a decision point with a judge (one of %v)", key, point, judgePoints)
+		}
+		qj, err := buildJudge(key, r.Judges[point])
+		if err != nil {
+			return err
+		}
+		if d.Judges == nil {
+			d.Judges = map[string]*QuestionJudge{}
+		}
+		d.Judges[point] = qj
+	}
+	return nil
+}
+
+// buildJudge turns a decoded judge table into a QuestionJudge, with a leading ~ of settings expanded.
+func buildJudge(key string, q rawQuestionJudge) (*QuestionJudge, error) {
 	qj := &QuestionJudge{Env: q.Env}
 	if q.Settings != nil {
 		home, err := os.UserHomeDir()
 		if err != nil || home == "" {
-			return fmt.Errorf("dispatch.question_judge.settings: home directory unknown, cannot expand ~: %v", err)
+			return nil, fmt.Errorf("%s.settings: home directory unknown, cannot expand ~: %v", key, err)
 		}
 		qj.Settings = expandHome(*q.Settings, home)
 	}
-	d.QuestionJudge = qj
-	return nil
+	return qj, nil
 }
 
 // buildTokenFiles validates [dispatch.workflow_push.token_files] and returns it keyed by the
