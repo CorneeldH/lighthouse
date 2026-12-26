@@ -58,6 +58,21 @@ integration_check = true
 Een lighthouse.toml zonder `[pins]` heeft geen plugin- of toolpins. Een pin zonder `version` is
 een `error`.
 
+## Licentie en onderhoud van een gepind gereedschap
+
+Een tool die lighthouse niet bundelt maar wel voorschrijft, wordt vóór de pin getoetst op licentie
+en onderhoud. De toets staat hier, met de datum, zodat een latere bump kan zien wat is gecontroleerd.
+
+| Tool | Licentie | Onderhoud | Getoetst |
+|---|---|---|---|
+| `gremlins` (`go-gremlins/gremlins`, #620) | Apache-2.0 (`LICENSE` in de repo; GitHub-API `license.spdx_id`) | actief: niet gearchiveerd, laatste commit 2026-12-26, vier releases in december 2026 (v0.9.2 tot en met v0.10.2, de gepinde versie van 2026-12-24) | 2026-12-26 |
+
+Apache-2.0 laat gebruik als los gereedschap toe. Lighthouse linkt gremlins niet en levert hem niet mee:
+het is een binary die de ontwikkelaar of CI zelf installeert, dus er komt geen licentieplicht in
+de lighthouse-distributie. Zakt het onderhoud weg (geen release of commit in zes maanden, of de repo
+wordt gearchiveerd), dan toetst de wekelijkse lane dat niet zelf: zie dan opnieuw dit overzicht
+bij de eerstvolgende bump van de pin.
+
 ## Meten: `lighthouse pins check`
 
 ```text
