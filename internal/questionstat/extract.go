@@ -219,16 +219,36 @@ func ReadControllerQuestions(comments []protocol.Comment) []Item {
 // questionItems is the Items of one Question comment. Sub-questions without options keep their
 // place in the numbering (an answer's `2b` counts them) but give no Item.
 func questionItems(commentID int64, qs []protocol.Question, below []protocol.Comment) []Item {
+	options, withOptions := subOptions(qs)
+	if !withOptions {
+		return nil
+	}
+	return itemsOf(commentID, qs, options, answerBelow(below, options))
+}
+
+// answeredItems is the Items of one Question comment answered by the text answer.
+func answeredItems(commentID int64, qs []protocol.Question, answer string) []Item {
+	options, withOptions := subOptions(qs)
+	text := strings.TrimSpace(answer)
+	if !withOptions || text == "" {
+		return nil
+	}
+	return itemsOf(commentID, qs, options, &foundAnswer{text: text, choices: ParseAnswer(text, options)})
+}
+
+// subOptions is the option texts of each sub-question, and whether any has options.
+func subOptions(qs []protocol.Question) ([][]string, bool) {
 	options := make([][]string, len(qs))
 	withOptions := false
 	for j, q := range qs {
 		options[j] = optionTexts(q)
 		withOptions = withOptions || len(q.Options) > 0
 	}
-	if !withOptions {
-		return nil
-	}
-	found := answerBelow(below, options)
+	return options, withOptions
+}
+
+// itemsOf is the Items of the sub-questions qs with options, answered by found (nil: none).
+func itemsOf(commentID int64, qs []protocol.Question, options [][]string, found *foundAnswer) []Item {
 	var items []Item
 	for j, q := range qs {
 		if len(q.Options) == 0 {

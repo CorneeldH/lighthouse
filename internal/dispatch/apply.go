@@ -878,6 +878,7 @@ func rowTrigger(trigger string) string {
 // of earlier runs. done means start ends with err.
 func (ap applier) afterClaim(ctx context.Context, a Action, p startPrep, c startClaim) (done bool, err error) {
 	ap.recordAnswer(ctx, a, c.run.ID)
+	ap.recordQuestionScores(ctx, a)
 	if p.prepareErr != nil {
 		return true, ap.startFailed(ctx, c.run.ID, "prepare", errors.Unwrap(p.prepareErr))
 	}

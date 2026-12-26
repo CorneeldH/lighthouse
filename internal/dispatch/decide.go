@@ -243,8 +243,12 @@ type Action struct {
 	// comment id of the 🤖 Vraag, and the created_at of the Vraag (close) or of the answer (a start,
 	// resume, push or push_recover on an answer: or pushanswer: key, whose CommentID is the answer).
 	// apply stores them as a trajectory event; empty on every other action.
-	EventRef string    `json:"event_ref,omitzero"`
-	EventAt  time.Time `json:"event_at,omitzero"`
+	EventRef string `json:"event_ref,omitzero"`
+	// Scores is of a resume on a human answer (#877): the kind the 🤖 Vraag's header names and the
+	// labels of each sub-question the answer names, which apply writes as question scores after
+	// the claim. nil when the header names no single kind or the answer names no sub-question.
+	Scores  *AnswerScores `json:"scores,omitempty"`
+	EventAt time.Time     `json:"event_at,omitzero"`
 	// Detail, RunReturn and TranscriptURL are of a return from the run outcomes
 	// (runCtx.returned): the parts of the detail block (apply renders them with the git stand),
 	// whether it is the return of a run with a session, and the link to its transcript with the
@@ -2375,6 +2379,7 @@ func (c issueCtx) resumeAnswer(q *parsed, ans Comment) (planned, bool) {
 		ref = strconv.FormatInt(ans.ID, 10)
 	}
 	a.Prompt = protocol.AnswerPrompt(q.Comment.Body, ans.Body, ref)
+	a.Scores = answerScores(q, ans)
 	return c.planned(a, parseTime(ans.CreatedAt)), true
 }
 
