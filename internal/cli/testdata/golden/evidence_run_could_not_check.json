@@ -1,0 +1,1 @@
+{"status":"could_not_check","findings":[],"reason":"body file unreadable ([Errno 2] No such file or directory: 'missing-body.md')"}

@@ -1,0 +1,1 @@
+{"status":"findings","findings":[{"key":"evidence.run","path":"","line":0,"message":"3. three: Evidence outside the allowlist: `rm` is not in the allowlist"}],"details":{"rows":[{"ac":"1. one","outcome":"evidence_holds","detail":"exit code 0, `wereld` found"},{"ac":"3. three","outcome":"evidence_invalid","detail":"Evidence outside the allowlist: `rm` is not in the allowlist"}]}}
