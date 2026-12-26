@@ -228,6 +228,13 @@ no status of its own; it shows what the tick, triage and the board decide. The p
   `internal/store/store_test.go:TestOpenReadOnlyLiveRefusesWrites`,
   `internal/store/store_test.go:TestOpenReadOnlyLiveSeesLaterWrites` and
   `internal/server/telemetry_test.go:TestTelemetryUnmigratedDatabaseIsCoverageNotError`.
+- Coverage shows the origin of usage per month (#827), from `sessions` rows only (usage of dispatcher
+  runs does not count): `sessions_otel_<YYYY-MM>` (usage from OTel), `sessions_fallback_<YYYY-MM>`
+  (usage from a transcript or agentsview, no OTel) and `sessions_otel_incomplete_<YYYY-MM>` (OTel
+  sessions that started more than 2 minutes before their first OTel event). A database without
+  `otel_events` (a hub) gives the incomplete line a "not measured" note, never `0`; a partial set
+  reads "measured over N of M OTel sessions". Details in [telemetry-bronnen](../telemetry-bronnen.md),
+  `internal/telemetry/report/coverage_origin.go`.
 - Every telemetry endpoint reads the same filters (repo, route, size, PR size, area, model, harness),
   `internal/server/telemetry_test.go:TestTelemetryFiltersAreParsedOnEveryEndpoint`.
 - A measurement that is missing is `null` and shown as "not measured", never `0`: an unpriced usage

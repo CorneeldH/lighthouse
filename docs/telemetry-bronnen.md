@@ -115,6 +115,32 @@ bewaart die in `source_status` met bron `otel`. Elke fout is een statusregel, no
 **Opslag.** `otel_files` en `otel_events` worden niet naar de hub gesynchroniseerd; ook `chain_part` blijft
 buiten de hub (`Excluded` in `internal/hubsync/tables.go`).
 
+### Fallback naast OTel (#827)
+
+Een sessie die OTel en een transcript (of agentsview) allebei zien, telt één keer: per `session_id`
+schrijft één bron `usage`, en `otel` wint, in beide volgordes (`SessionOwnedBySource` in
+`internal/telemetry/collect/process.go`). De herkomst staat in `usage.source` en `usage.cost_kind`
+(`otel` met `reported` tegenover een transcript of agentsview). De bron die verliest voegt wel
+sessiegegevens toe: het transcript vult `started_at` aan (het vroegste telt, een latere pas verschuift
+het alleen naar vroeger) en vervangt een `otel:`-`transcript_path` door het echte pad
+(`RecordSession`, `internal/telemetry/record.go`). Een tweede pas verandert niets.
+
+**Onvolledige OTel.** Een OTel-sessie is onvolledig als ze begon voordat haar eerste OTel-event
+kwam: het gebruik van voor dat event ontbreekt dan en kan te laag zijn. Dat is alleen zichtbaar als
+de fallback de sessie ook las, want alleen dan ligt `started_at` vóór het eerste event. De grens is
+een tolerantie van 2 minuten (`incompleteTolerance`, `internal/telemetry/report/coverage_origin.go`).
+Het is een heuristiek: het eerste opgeslagen OTel-event is een `api_request` (`user_prompt` wordt niet
+opgeslagen, zie `knownNonUsage` in `internal/telemetry/otel/translate.go`), en een hervat transcript
+met oudere regels kan een vals alarm geven.
+
+**Coverage per maand.** `lighthouse telemetry coverage` toont per maand (`YYYY-MM` van `started_at`)
+drie regels: `sessions_otel_<maand>` (gebruik uit OTel), `sessions_fallback_<maand>` (gebruik uit een
+transcript of agentsview, geen OTel) en `sessions_otel_incomplete_<maand>` (onvolledige OTel). Alleen
+`sessions`-rijen tellen; het gebruik van dispatcher-runs (`run_id`) telt niet mee. Op een hub is
+onvolledigheid niet meetbaar, want `otel_events` wordt niet gesynchroniseerd: de regel toont dan
+*not measured* met een notitie, nooit een 0. Heeft maar een deel van de OTel-sessies events in de
+database, dan staat er `(measured over N of M OTel sessions)` en geldt het aantal alleen voor die N.
+
 ## Bekende limieten
 
 - `MinAPIVersion` is 57 (agentsview v0.51.0, gelezen uit het OpenAPI-document); op v0.52.0 is
@@ -176,3 +202,7 @@ buiten de hub (`Excluded` in `internal/hubsync/tables.go`).
 - `tick` leest OTel niet zelf; alleen `collect` doet het.
 - `lighthouse.run_id` koppelt niet: de koppeling met een run loopt via `runs.session_id`.
 - `otel_files`, `otel_events` en `chain_part` gaan niet naar de hub.
+- Zonder fallback is een onvolledige OTel-sessie niet zichtbaar: de regel `sessions_otel_incomplete_<maand>`
+  ziet alleen sessies die ook een transcript of agentsview las (#827).
+- Dat het Codex-transcript en de OTel-`conversation.id` dezelfde sleutel geven, is niet live bevestigd
+  (zie de eerste limiet onder OTel); bij een andere sleutel telt dezelfde sessie als twee.
