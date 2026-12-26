@@ -54,6 +54,7 @@ import {
   type Returned,
   type Run,
   type Waiting,
+  type WaitingView,
   type SourceStatus,
   type RunView,
 } from '@/api/lighthouse'
@@ -143,6 +144,7 @@ export async function markBrakeFaultSeen(r: BrakeSeenRequest): Promise<BrakeFaul
 export interface RunsData {
   runs: RunView[]
   deferred: DeferredView[]
+  waiting: WaitingView[]
   workspaceUrl: string
   night: string
 }
@@ -152,12 +154,14 @@ export async function fetchRuns(signal?: AbortSignal): Promise<RunsData> {
   const body = res.data as {
     runs: RunView[] | null
     deferred: DeferredView[] | null
+    waiting?: WaitingView[] | null
     workspace_url?: string
     night?: string
   }
   return {
     runs: body.runs ?? [],
     deferred: body.deferred ?? [],
+    waiting: (body.waiting ?? []).map((w) => ({ ...w, numbers: w.numbers ?? [] })),
     workspaceUrl: body.workspace_url ?? '',
     night: body.night ?? '',
   }

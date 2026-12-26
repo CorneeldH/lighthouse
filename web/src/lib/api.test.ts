@@ -53,7 +53,7 @@ describe('fetchQuestions', () => {
 describe('fetchRuns', () => {
   it('returns empty lists when the API sends null', async () => {
     stubResponse('{"runs":null,"deferred":null}', 200, 'application/json')
-    expect(await fetchRuns()).toEqual({ runs: [], deferred: [], workspaceUrl: '', night: '' })
+    expect(await fetchRuns()).toEqual({ runs: [], deferred: [], waiting: [], workspaceUrl: '', night: '' })
   })
 
   it('passes the workspace url and the night window on', async () => {
