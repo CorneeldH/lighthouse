@@ -5,12 +5,15 @@ import (
 	"context"
 	"errors"
 	"io"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/spf13/cobra"
 
 	"github.com/CorneeldH/lighthouse/internal/forge"
 	"github.com/CorneeldH/lighthouse/internal/overview"
+	"github.com/CorneeldH/lighthouse/internal/priorities"
 	"github.com/CorneeldH/lighthouse/internal/protocol"
 	"github.com/CorneeldH/lighthouse/internal/repoconfig"
 )
@@ -88,7 +91,7 @@ func inboxSources(f forge.Forge) []overview.RepoSource {
 func inboxTestEnv(t *testing.T, f forge.Forge) overviewEnv {
 	t.Helper()
 	env := overviewTestEnv(t, "t")
-	env.Sources = func(string, string, io.Writer) ([]overview.RepoSource, error) { return inboxSources(f), nil }
+	env.Sources = func(string, string, io.Writer) (serveForge, error) { return serveForge{sources: inboxSources(f)}, nil }
 	return env
 }
 
@@ -168,4 +171,32 @@ func TestInboxCommandUsageExit2(t *testing.T) {
 			t.Errorf("inbox %v = %d, want 2", args, code)
 		}
 	}
+}
+
+// githubInbox is an inboxFake that says it is GitHub, as forRepo asks.
+type githubInbox struct{ *inboxFake }
+
+func (githubInbox) Kind() string { return "github" }
+
+func TestInboxJSONHasSourcesWithUnopenableRepoAsFailed(t *testing.T) {
+	broken := repoDir(t, "[forge")
+	good := repoDir(t, "[forge]\nrepo = \""+inboxSlug+"\"\n")
+	host := hostToml(t, broken, good)
+	env := overviewTestEnv(t, "t")
+	env.Sources = func(_, _ string, errOut io.Writer) (serveForge, error) {
+		o := newForgeOpener(env.Getenv, "")
+		o.open = func(forge.Config) (forge.Forge, error) { return githubInbox{&inboxFake{}}, nil }
+		return servedReposWith(host, "", o, errOut)
+	}
+	before := time.Now()
+	out, errOut, code := runInbox(env, "--json")
+	after := time.Now()
+	if code != 0 {
+		t.Fatalf("inbox --json = %d, stderr %q; want 0 with the broken repo skipped", code, errOut)
+	}
+	if skip := "lighthouse: skip " + broken + ": "; !strings.HasPrefix(errOut, skip) {
+		t.Errorf("stderr = %q, want the line %q…", errOut, skip)
+	}
+	requireSources(t, out, before, after,
+		wantSource{broken, priorities.StateFailed, "lighthouse.toml"}, wantSource{inboxSlug, priorities.StateReady, ""})
 }

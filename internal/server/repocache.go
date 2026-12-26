@@ -76,21 +76,31 @@ type RepoCache struct {
 // sources) is the configuration order. Those repos have no refreshers and show as failed
 // with their reason.
 func NewRepoCache(srcs []overview.RepoSource, unopenable []Unopenable, opts RepoCacheOptions) *RepoCache {
-	c := &RepoCache{opts: opts.withDefaults(), repos: make(map[string]*cachedRepo, len(srcs)),
-		unopenable: make(map[string]string, len(unopenable))}
+	c := &RepoCache{opts: opts.withDefaults(), repos: make(map[string]*cachedRepo, len(srcs))}
 	for _, s := range srcs {
-		c.order = append(c.order, s.Slug)
 		c.repos[s.Slug] = c.newRepo(s)
+	}
+	c.order, c.unopenable = SourceOrder(srcs, unopenable)
+	return c
+}
+
+// SourceOrder is the configuration order of the slugs of srcs and unopenable, each repo of
+// unopenable at its Pos, and the reason of every unopenable slug. The same path configured
+// twice is one source. Serve and the read commands both order their sources by it.
+func SourceOrder(srcs []overview.RepoSource, unopenable []Unopenable) (order []string, reasons map[string]string) {
+	reasons = make(map[string]string, len(unopenable))
+	for _, s := range srcs {
+		order = append(order, s.Slug)
 	}
 	byPos := slices.SortedStableFunc(slices.Values(unopenable), func(a, b Unopenable) int { return cmp.Compare(a.Pos, b.Pos) })
 	for _, u := range byPos {
-		if slices.Contains(c.order, u.Slug) {
-			continue // the same path configured twice is one source
+		if slices.Contains(order, u.Slug) {
+			continue
 		}
-		c.order = slices.Insert(c.order, min(max(u.Pos, 0), len(c.order)), u.Slug)
-		c.unopenable[u.Slug] = u.Reason
+		order = slices.Insert(order, min(max(u.Pos, 0), len(order)), u.Slug)
+		reasons[u.Slug] = u.Reason
 	}
-	return c
+	return order, reasons
 }
 
 // newRepo makes the two on-demand refreshers of s.

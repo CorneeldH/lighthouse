@@ -30,8 +30,7 @@ func TestInboxCLIMatchesEndpoint(t *testing.T) {
 			if !c.fake.empty {
 				requireFilledStacks(t, api)
 			}
-			cli := decodeMap(t, "CLI output", out)
-			delete(cli, "sources")
+			cli := decodeMap(t, "CLI output", sameBuiltAt(out))
 			if !reflect.DeepEqual(api, cli) {
 				t.Errorf("CLI %v differs from endpoint %v", cli, api)
 			}
@@ -40,16 +39,13 @@ func TestInboxCLIMatchesEndpoint(t *testing.T) {
 }
 
 // inboxEndpoint serves GET /api/inbox from the real handler over a RepoCache of f that finished
-// its first builds, as serve would, and returns the decoded body without its sources: the CLI
-// prints none until it reads them itself (#1137).
+// its first builds, as serve would, and returns the decoded body with sameBuiltAt.
 func inboxEndpoint(t *testing.T, f *inboxFake) map[string]any {
 	t.Helper()
 	var d server.Deps
 	readyCache(t, &d, inboxSources(f))
 	rec := readyRequest(t, server.New(fstest.MapFS{}, d), "/api/inbox")
-	body := decodeMap(t, "API body", rec.Body.String())
-	delete(body, "sources")
-	return body
+	return decodeMap(t, "API body", sameBuiltAt(rec.Body.String()))
 }
 
 // requireFilledStacks fails unless both stacks hold an item: no vacuous both-empty pass.

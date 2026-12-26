@@ -47,12 +47,12 @@ func serveRequest(h http.Handler, method, path, body string) *httptest.ResponseR
 	return rec
 }
 
-// sourcesPattern is the sources list of a compact body: the CLI prints none until it reads
-// them itself (#1137), so a parity test leaves it out on both sides.
-var sourcesPattern = regexp.MustCompile(`,"sources":\[[^\]]*\]`)
+// builtAtPattern is the built_at of a source in a compact body: the CLI has the time of its
+// read, serve the start of its build, so a parity test gives both sides one value.
+var builtAtPattern = regexp.MustCompile(`"built_at":"[^"]*"`)
 
-// withoutSources is body without its sources list.
-func withoutSources(body string) string { return sourcesPattern.ReplaceAllString(body, "") }
+// sameBuiltAt is body with every built_at set to one value; the rest of sources stays.
+func sameBuiltAt(body string) string { return builtAtPattern.ReplaceAllString(body, `"built_at":"T"`) }
 
 // readyCache sets on d a running RepoCache over repos, stopped at the end of the test.
 func readyCache(t *testing.T, d *server.Deps, repos []overview.RepoSource) {
@@ -90,7 +90,7 @@ func readyRequest(t *testing.T, h http.Handler, path string) *httptest.ResponseR
 
 func TestPrioritiesCommandMatchesEndpoint(t *testing.T) {
 	env := prioritiesTestEnv(t, &prioritiesFake{})
-	repos, slugs, err := env.Repos(nil)
+	served, err := env.Repos(nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -101,10 +101,10 @@ func TestPrioritiesCommandMatchesEndpoint(t *testing.T) {
 	}
 	d := server.Deps{
 		Runs: func(ctx context.Context) ([]dispatch.RunView, []dispatch.DeferredView, error) {
-			return dispatch.LoadView(ctx, st.DB, slugs)
+			return dispatch.LoadView(ctx, st.DB, served.slugs)
 		},
 	}
-	readyCache(t, &d, repos)
+	readyCache(t, &d, served.sources)
 	rec := readyRequest(t, server.New(fstest.MapFS{}, d), "/api/priorities")
 	// The command takes the database lock itself, so release it first.
 	if err := st.Close(); err != nil {
@@ -114,7 +114,7 @@ func TestPrioritiesCommandMatchesEndpoint(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("exit %d, stderr %q", code, errOut)
 	}
-	got, want := withoutSources(mustCompactJSON(t, out)), withoutSources(mustCompactJSON(t, rec.Body.String()))
+	got, want := sameBuiltAt(mustCompactJSON(t, out)), sameBuiltAt(mustCompactJSON(t, rec.Body.String()))
 	if got != want {
 		t.Errorf("command %s\nendpoint %s", got, want)
 	}

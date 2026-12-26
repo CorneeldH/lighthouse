@@ -36,11 +36,15 @@ import (
 const (
 	defaultAddr     = "127.0.0.1:8127"
 	shutdownTimeout = 10 * time.Second
-	// serveSharedCalls is how many forge calls serve has in flight over all repos together.
-	serveSharedCalls = 16
+	// sharedForgeCalls is how many forge calls serve, or one read command, has in flight over all
+	// repos together.
+	sharedForgeCalls = 16
 	// serveCallTimeout is the time of one forge call of serve, its body included; waiting for a
-	// plek does not count. The CLI and the tick keep the 30 s of the plain client.
+	// plek does not count.
 	serveCallTimeout = 10 * time.Second
+	// readCallTimeout is the time of one forge call of a read command (priorities, inbox,
+	// questions, returned): the 30 s of the plain client the tick keeps.
+	readCallTimeout = 30 * time.Second
 )
 
 func newServeCommand() *cobra.Command {
@@ -133,21 +137,23 @@ func envOr(key, def string) string {
 // that does not load is an error; a served repo that does not load, has a duplicate slug or
 // has no forge (no token, an Open error) gets one line on errOut and is skipped.
 func forgeRepos(hostToml, repo, forgeURL string, getenv func(string) string, errOut io.Writer) (sources []overview.RepoSource, slugs []string, err error) {
-	return forgeReposFallback(hostToml, repo, forgeURL, getenv, nil, errOut)
+	served, err := forgeReposFallback(hostToml, repo, forgeURL, getenv, nil, errOut)
+	return served.sources, served.slugs, err
 }
 
 // forgeReposFallback is forgeRepos with a token fallback (nil is none) for a repo whose token the
-// environment does not hold. The commands skip a repo that does not open, so it drops the
-// unopenable repos forgeReposWith also returns.
-func forgeReposFallback(hostToml, repo, forgeURL string, getenv func(string) string, fallback func(ctx context.Context, kind, host string) string, errOut io.Writer) (sources []overview.RepoSource, slugs []string, err error) {
-	o := newForgeOpener(getenv, forgeURL)
+// environment does not hold, for the read commands: their forges share one gate of
+// sharedForgeCalls and give each call readCallTimeout. The commands skip a repo that does not
+// open; its line is on errOut and it is in unopenable, for the sources of --json.
+func forgeReposFallback(hostToml, repo, forgeURL string, getenv func(string) string, fallback func(ctx context.Context, kind, host string) string, errOut io.Writer) (serveForge, error) {
+	o := gatedOpener(getenv, forgeURL, readCallTimeout)
 	o.tokenFallback = fallback
-	sources, _, slugs, err = forgeReposWith(hostToml, repo, o, errOut)
-	return sources, slugs, err
+	return servedReposWith(hostToml, repo, o, errOut)
 }
 
-// serveForge is what serve reads of the forge: the repos that open, the ones that do not (with
-// their reason), the slugs whose runs /api/runs shows, and the forge calls of a repo so far.
+// serveForge is what serve, or a read command, reads of the forge: the repos that open, the ones
+// that do not (with their reason), the slugs whose runs /api/runs shows, and the forge calls of a
+// repo so far.
 type serveForge struct {
 	sources    []overview.RepoSource
 	unopenable []server.Unopenable
@@ -155,15 +161,21 @@ type serveForge struct {
 	calls      func(slug string) int64 // nil counts nothing
 }
 
-// serveOpener is the opener of serve: one gate of serveSharedCalls for all repos, and
+// serveOpener is the opener of serve: one gate of sharedForgeCalls for all repos, and
 // serveCallTimeout per call.
 func serveOpener(getenv func(string) string, forgeURL string) *forgeOpener {
+	return gatedOpener(getenv, forgeURL, serveCallTimeout)
+}
+
+// gatedOpener is an opener whose forges share one gate of sharedForgeCalls and give each call
+// callTimeout.
+func gatedOpener(getenv func(string) string, forgeURL string, callTimeout time.Duration) *forgeOpener {
 	o := newForgeOpener(getenv, forgeURL)
-	o.gate, o.callTimeout = forge.NewGate(serveSharedCalls), serveCallTimeout
+	o.gate, o.callTimeout = forge.NewGate(sharedForgeCalls), callTimeout
 	return o
 }
 
-// servedReposWith is forgeReposWith for serve, with the calls of the gate of o (serveOpener).
+// servedReposWith is forgeReposWith with the calls of the gate of o (gatedOpener).
 func servedReposWith(hostToml, repo string, o *forgeOpener, errOut io.Writer) (serveForge, error) {
 	sources, unopenable, slugs, err := forgeReposWith(hostToml, repo, o, errOut)
 	return serveForge{sources: sources, unopenable: unopenable, slugs: slugs, calls: o.gate.Calls}, err

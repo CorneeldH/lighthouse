@@ -3,6 +3,7 @@ package cli
 import (
 	"context"
 	"errors"
+	"io"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -14,6 +15,7 @@ import (
 
 	"github.com/CorneeldH/lighthouse/internal/forge"
 	"github.com/CorneeldH/lighthouse/internal/forge/forgetest"
+	"github.com/CorneeldH/lighthouse/internal/overview"
 	"github.com/CorneeldH/lighthouse/internal/repoconfig"
 )
 
@@ -333,3 +335,20 @@ type roundTripFunc func(*http.Request) (*http.Response, error)
 func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
 
 const ghTokenVar = "GH_TOKEN"
+
+// Classification: io (forge over HTTP). Fails when the read commands open their forges without
+// the gate, so their calls are neither capped nor given readCallTimeout.
+func TestReadCommandsCallThroughGate(t *testing.T) {
+	fake := overviewFake(t, questionBody)
+	env := overviewTestEnv(t, "t")
+	served, err := forgeReposFallback(env.HostToml, "o/r", fake.URL, env.Getenv, nil, io.Discard)
+	if err != nil || len(served.sources) != 1 {
+		t.Fatalf("forgeReposFallback = %+v, %v; want the one repo", served, err)
+	}
+	if _, err := overview.BuildAll(t.Context(), served.sources); err != nil {
+		t.Fatalf("BuildAll: %v", err)
+	}
+	if n := served.calls("o/r"); n == 0 {
+		t.Errorf("gate counted %d calls of o/r, want every call of the read through it", n)
+	}
+}

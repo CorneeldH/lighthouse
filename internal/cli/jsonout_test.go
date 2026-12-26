@@ -27,7 +27,7 @@ func TestWriteJSON(t *testing.T) {
 // Fails when `lighthouse priorities --json` is not byte-equal to the endpoint for a title with <, > and &.
 func TestPrioritiesEscapeParity(t *testing.T) {
 	env := prioritiesTestEnv(t, &prioritiesFake{})
-	repos, _, err := env.Repos(nil)
+	served, err := env.Repos(nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -36,13 +36,13 @@ func TestPrioritiesEscapeParity(t *testing.T) {
 			return nil, nil, nil
 		},
 	}
-	readyCache(t, &d, repos)
+	readyCache(t, &d, served.sources)
 	rec := readyRequest(t, server.New(fstest.MapFS{}, d), "/api/priorities")
 	out, errOut, code := runPriorities(env, prioJSONFlag)
 	if code != 0 {
 		t.Fatalf("exit %d, stderr %q", code, errOut)
 	}
-	if withoutSources(out) != withoutSources(rec.Body.String()) {
+	if sameBuiltAt(out) != sameBuiltAt(rec.Body.String()) {
 		t.Errorf("command %q\nendpoint %q", out, rec.Body.String())
 	}
 }
