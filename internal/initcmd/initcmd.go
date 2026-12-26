@@ -900,6 +900,7 @@ func planSettings(o Options, root string, load func(string) (*planned, error), d
 	changed, kept := settings.ApplyAutoMemory(doc, string(memoryStand))
 	noteAutoMemory(o, changed, kept)
 	settings.ApplyPlugin(doc, settings.SuperpowersPlugin)
+	settings.ApplyAutoModeSetupOff(doc)
 	recordCreatedKeys(add, before, settingsKeysPresent(doc), replyLanguage)
 	out, err := orderedjson.Marshal(doc)
 	if err != nil {
@@ -1038,7 +1039,10 @@ func planManifest(o Options, load func(string) (*planned, error), names []string
 }
 
 // createdSettingsKeys are the settings.json keys init can add, in the order they are recorded.
-var createdSettingsKeys = []string{"language", "hooks", "permissions", "permissions.allow", "autoMemoryEnabled", "enabledPlugins." + settings.SuperpowersPlugin}
+var createdSettingsKeys = []string{"language", "hooks", "permissions", "permissions.allow", "autoMemoryEnabled", "enabledPlugins." + settings.SuperpowersPlugin, autoModeSetupKey}
+
+// autoModeSetupKey is the created.toml settings key of the auto-mode-setup override init sets.
+const autoModeSetupKey = "skillOverrides." + settings.AutoModeSetupSkill
 
 // settingsKeysPresent reports which of createdSettingsKeys doc has.
 func settingsKeysPresent(doc *orderedjson.Object) map[string]bool {
@@ -1054,6 +1058,11 @@ func settingsKeysPresent(doc *orderedjson.Object) map[string]bool {
 	if v, ok := doc.Get("enabledPlugins"); ok {
 		if plugins, isObj := v.(*orderedjson.Object); isObj {
 			_, has["enabledPlugins."+settings.SuperpowersPlugin] = plugins.Get(settings.SuperpowersPlugin)
+		}
+	}
+	if v, ok := doc.Get("skillOverrides"); ok {
+		if overrides, isObj := v.(*orderedjson.Object); isObj {
+			_, has[autoModeSetupKey] = overrides.Get(settings.AutoModeSetupSkill)
 		}
 	}
 	return has
