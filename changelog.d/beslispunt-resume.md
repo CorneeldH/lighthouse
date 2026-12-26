@@ -1,4 +1,4 @@
 ---
 type: added
 ---
-The decision table has a `resume` point (default human, settable to agent): whether work can continue after a hand-back without a human.
+Decision point resume: after an Investigated with needs_session an agent may continue the work without a human (default human, ceiling two).
