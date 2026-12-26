@@ -31,6 +31,7 @@ const (
 	inboxReturnedNr  = 8
 	inboxBlockedNr   = 9
 	inboxMilestoneNr = 5
+	inboxClosedNr    = 10 // the open issue in a closed milestone of inboxFake.contradict
 )
 
 // inboxFake is a forge with an open question on 7, a returned needs_action issue on 8 and a
@@ -40,10 +41,13 @@ const (
 type inboxFake struct {
 	forge.Forge
 	empty       bool
+	contradict  bool // an open issue in a closed milestone, a finding of the stack Klopt niet
 	ranked      bool // a ranked milestone, so the needs_session issue without one falls outside the focus
 	overviewErr error
 	planningErr error
 }
+
+func (f *inboxFake) Kind() string { return "github" }
 
 func (f *inboxFake) OpenIssues(context.Context) ([]forge.Issue, error) {
 	if f.overviewErr != nil {
@@ -89,12 +93,17 @@ func (f *inboxFake) Planning(context.Context) (forge.Planning, error) {
 			Milestone: forge.Milestone{Number: 1, Title: "Now", State: "open", Description: "Priority: 1"},
 			Closed:    []forge.ClosedIssue{}})
 	}
-	return forge.Planning{Milestones: milestones, Issues: []forge.PlanIssue{
+	issues := []forge.PlanIssue{
 		{Number: inboxReturnedNr, Title: "Too big", URL: "https://h/8", Labels: []string{l.NeedsAction}},
 		{Number: inboxBlockedNr, Title: "Blocked work", URL: "https://h/9", Labels: []string{l.NeedsSession},
 			Milestone: &forge.Milestone{Number: inboxMilestoneNr, Title: "Pad B", State: "open"},
 			BlockedBy: []forge.Blocker{{Repo: inboxSlug, Issue: 3, State: "OPEN"}}},
-	}}, nil
+	}
+	if f.contradict {
+		issues = append(issues, forge.PlanIssue{Number: inboxClosedNr, Title: "Old", URL: "https://h/10",
+			Milestone: &forge.Milestone{Number: 6, Title: "Done", State: "closed"}})
+	}
+	return forge.Planning{Milestones: milestones, Issues: issues}, nil
 }
 
 // inboxSources serves f as the one repo, with the default labels.
@@ -106,6 +115,7 @@ func inboxSources(f forge.Forge) []overview.RepoSource {
 func inboxTestEnv(t *testing.T, f forge.Forge) overviewEnv {
 	t.Helper()
 	env := overviewTestEnv(t, "t")
+	t.Setenv("XDG_STATE_HOME", t.TempDir()) // no runs database: the inbox reads the default path
 	env.Sources = func(string, string, io.Writer) (serveForge, error) { return serveForge{sources: inboxSources(f)}, nil }
 	return env
 }
@@ -137,6 +147,17 @@ func TestInboxCommandText(t *testing.T) {
 			"o/r milestone #5 Pad B https://h/m/5\n" +
 			"  - HR chain runs\n"},
 		{"empty", &inboxFake{empty: true}, "Needs action (0)\nno items\nNeeds session (0)\nno items\nMilestones without open issues (0)\nno items\n"},
+		{"stack Klopt niet", &inboxFake{contradict: true}, "Needs action (2)\n" +
+			"o/r#7 Pick one ? A of B?\n" +
+			"o/r#8 Too big returned: too big\n" +
+			"Needs session (1)\n" +
+			"o/r#9 Blocked work\n" +
+			"Milestones without open issues (1)\n" +
+			"o/r milestone #5 Pad B https://h/m/5\n" +
+			"  - HR chain runs\n" +
+			"Klopt niet (1)\n" +
+			"#10  closed-milestone  Open issue in een gesloten milestone.\n" +
+			"       herstel: lighthouse forge issue edit 10 --milestone <open milestone>\n"},
 		{"outside the milestone focus", &inboxFake{ranked: true}, "Needs action (2)\n" +
 			"o/r#7 Pick one ? A of B?\n" +
 			"o/r#8 Too big returned: too big\n" +

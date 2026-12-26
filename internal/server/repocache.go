@@ -3,12 +3,14 @@ package server
 import (
 	"cmp"
 	"context"
+	"database/sql"
 	"fmt"
 	"slices"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/CorneeldH/lighthouse/internal/contradiction"
 	"github.com/CorneeldH/lighthouse/internal/forge"
 	"github.com/CorneeldH/lighthouse/internal/overview"
 	"github.com/CorneeldH/lighthouse/internal/priorities"
@@ -40,6 +42,9 @@ type RepoCacheOptions struct {
 	BuildTimeout       time.Duration
 	Log                func(string)
 	Calls              func(slug string) int64
+	// DB is the runs database the contradictions rules read the open runs from; nil leaves those
+	// rules unchecked.
+	DB *sql.DB
 }
 
 // withDefaults fills every zero timing with its constant.
@@ -55,15 +60,17 @@ func (o RepoCacheOptions) withDefaults() RepoCacheOptions {
 
 // staleAfter is the refreshing threshold per kind: the interval plus the build timeout.
 func (o RepoCacheOptions) staleAfter() priorities.StaleAfter {
-	return priorities.StaleAfter{Overview: o.RefreshInterval + o.BuildTimeout, Planning: o.PrioritiesInterval + o.BuildTimeout}
+	return priorities.StaleAfter{Overview: o.RefreshInterval + o.BuildTimeout, Planning: o.PrioritiesInterval + o.BuildTimeout,
+		Contradictions: o.PrioritiesInterval + o.BuildTimeout}
 }
 
-// cachedRepo holds the two refreshers of one repo.
+// cachedRepo holds the three refreshers of one repo.
 type cachedRepo struct {
-	slug     string
-	labels   repoconfig.Labels
-	overview *Refresher[overview.Overview]
-	planning *Refresher[priorities.Repo]
+	slug           string
+	labels         repoconfig.Labels
+	overview       *Refresher[overview.Overview]
+	planning       *Refresher[priorities.Repo]
+	contradictions *Refresher[contradiction.Result]
 }
 
 // RepoCache keeps an overview and a planning per repo, each in its own on-demand Refresher
@@ -108,21 +115,27 @@ func SourceOrder(srcs []overview.RepoSource, unopenable []Unopenable) (order []s
 	return order, reasons
 }
 
-// newRepo makes the two on-demand refreshers of s.
+// newRepo makes the three on-demand refreshers of s.
 func (c *RepoCache) newRepo(s overview.RepoSource) *cachedRepo {
 	o := c.opts
 	// BuildRepo may leave lists nil; Assemble and Strict join into non-nil lists.
 	buildOv := func(ctx context.Context) (overview.Overview, error) { return overview.BuildRepo(ctx, s) }
 	ps := priorities.Source{Slug: s.Slug, Src: s.Src, Labels: s.Labels}
 	buildPl := func(ctx context.Context) (priorities.Repo, error) { return priorities.Plan(ctx, ps) }
+	buildCo := func(ctx context.Context) (contradiction.Result, error) {
+		return contradiction.LoadRepo(ctx, ContradictionSource(s, o.DB))
+	}
 	r := &cachedRepo{
 		slug:     s.Slug,
 		labels:   s.Labels,
 		overview: NewRefresher(logged(c, s.Slug, "overview", buildOv), o.RefreshInterval, o.RefreshRetry, o.BuildTimeout),
 		planning: NewRefresher(logged(c, s.Slug, "planning", buildPl), o.PrioritiesInterval, o.PrioritiesRetry, o.BuildTimeout),
+		contradictions: NewRefresher(logged(c, s.Slug, "contradictions", buildCo), o.PrioritiesInterval, o.PrioritiesRetry,
+			o.BuildTimeout),
 	}
 	r.overview.OnDemand(o.Wake)
 	r.planning.OnDemand(o.Wake)
+	r.contradictions.OnDemand(o.Wake)
 	return r
 }
 
@@ -157,6 +170,7 @@ func (c *RepoCache) Run(ctx context.Context) {
 	for _, r := range c.opened() {
 		wg.Go(func() { r.overview.Run(ctx) })
 		wg.Go(func() { r.planning.Run(ctx) })
+		wg.Go(func() { r.contradictions.Run(ctx) })
 	}
 	wg.Wait()
 }
@@ -179,6 +193,7 @@ func (c *RepoCache) Want(slugs []string) {
 		if r := c.repos[s]; r != nil {
 			r.overview.Want()
 			r.planning.Want()
+			r.contradictions.Want()
 		}
 	}
 }

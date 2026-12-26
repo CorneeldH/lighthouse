@@ -40,6 +40,8 @@ type prioritiesFake struct {
 	planningErr error
 }
 
+func (f *prioritiesFake) Kind() string { return "github" }
+
 func (f *prioritiesFake) Planning(context.Context) (forge.Planning, error) {
 	if f.planningErr != nil {
 		return forge.Planning{}, f.planningErr

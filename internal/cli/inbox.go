@@ -9,6 +9,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/CorneeldH/lighthouse/internal/contradiction"
 	"github.com/CorneeldH/lighthouse/internal/inbox"
 	"github.com/CorneeldH/lighthouse/internal/overview"
 	"github.com/CorneeldH/lighthouse/internal/priorities"
@@ -57,6 +58,22 @@ func loadInbox(ctx context.Context, served serveForge) (inbox.InboxBody, error) 
 		return inbox.InboxBody{}, err
 	}
 	body.Sources = readSources(at, served)
+	return withContradictions(ctx, served, body)
+}
+
+// withContradictions adds the stack "Klopt niet", read fresh like the rest. The open runs come
+// from the runs database of the default path; without one those rules are unchecked.
+func withContradictions(ctx context.Context, served serveForge, body inbox.InboxBody) (inbox.InboxBody, error) {
+	db, closeDB, err := openRunsDB(ctx, "")
+	if err != nil {
+		return inbox.InboxBody{}, err
+	}
+	defer closeDB()
+	res, err := contradiction.Load(ctx, contradictionSources(served, db))
+	if err != nil {
+		return inbox.InboxBody{}, fmt.Errorf("inbox: %s: %w", contradictionsName, err)
+	}
+	body.Contradictions, body.ContradictionsUnchecked = res.Findings, res.Unchecked
 	return body, nil
 }
 
@@ -73,7 +90,22 @@ func writeInbox(out io.Writer, body inbox.InboxBody) error {
 	if err := writeHidden(out, body.NeedsSessionHidden); err != nil {
 		return err
 	}
-	return writeMilestones(out, body.EmptyMilestones)
+	if err := writeMilestones(out, body.EmptyMilestones); err != nil {
+		return err
+	}
+	return writeContradictionsStack(out, body.Contradictions)
+}
+
+// writeContradictionsStack prints the stack "Klopt niet": per finding "#nr  rule  reason" and
+// under it "herstel: fix"; nothing for an empty stack. Several repos get their slug in front.
+func writeContradictionsStack(out io.Writer, findings []contradiction.Finding) error {
+	if len(findings) == 0 {
+		return nil
+	}
+	if _, err := fmt.Fprintf(out, "Klopt niet (%d)\n", len(findings)); err != nil {
+		return err
+	}
+	return writeContradictions(out, contradiction.Result{Findings: findings}, false)
 }
 
 // writeHidden prints one line with the repos whose needs_session issues the milestone focus

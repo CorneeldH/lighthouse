@@ -364,6 +364,14 @@ export interface Failure {
   slot: string;
 }
 
+export interface Finding {
+  fix: string;
+  issue: number;
+  reason: string;
+  repo: string;
+  rule: string;
+}
+
 export interface Flag {
   name: string;
   value: boolean;
@@ -386,6 +394,12 @@ export interface HubLevelReport {
   counts: HubLevelReportCounts;
   /** @nullable */
   machines: MachineSeen[] | null;
+}
+
+export interface Unchecked {
+  reason: string;
+  repo: string;
+  rule: string;
 }
 
 export interface InboxMilestone {
@@ -431,6 +445,10 @@ export interface SourceStatus {
 }
 
 export interface InboxBody {
+  /** @nullable */
+  contradictions: Finding[] | null;
+  /** @nullable */
+  contradictions_unchecked: Unchecked[] | null;
   /** @nullable */
   empty_milestones: InboxMilestone[] | null;
   /** @nullable */
