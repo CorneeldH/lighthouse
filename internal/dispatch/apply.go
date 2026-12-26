@@ -435,23 +435,33 @@ func (ap applier) hold(ctx context.Context, a Action) error {
 }
 
 // unpark takes the blocked_issue label off issue a.Issue when it is there (the unblock lane may
-// have taken it off already), then moves the item to Controller, where the next tick resumes its
-// last Handoff. The label goes first: a failed board change leaves a To do item without the
-// label, which the tick unparks again.
+// have taken it off already), puts back the needs_action a block saved (issuestate.Restore),
+// then moves the item to Controller, where the next tick resumes its last Handoff. The label
+// goes first: a failed board change leaves a To do item without the label, which the tick
+// unparks again. A failed restore is a log line, never a failed unpark.
 func (ap applier) unpark(ctx context.Context, a Action) error {
 	f := ap.env.Forge(a.Repo)
-	if name := ap.env.Labels(a.Repo).BlockedIssue; name != "" {
-		is, err := f.Issue(ctx, a.Issue)
-		if err != nil {
-			return fmt.Errorf("label: %w", err)
-		}
-		if slices.Contains(is.Labels, name) {
-			if _, err := f.EditIssue(ctx, a.Issue, forge.IssueEdit{RemoveLabels: []string{name}}); err != nil {
-				return fmt.Errorf("label: %w", err)
-			}
-		}
+	l := ap.env.Labels(a.Repo)
+	if err := removeLabel(ctx, f, a.Issue, l.BlockedIssue); err != nil {
+		return fmt.Errorf("label: %w", err)
+	}
+	if _, err := issuestate.Restore(ctx, f, a.Issue, l); err != nil {
+		ap.logf("unpark: #%d: needs_action not restored: %s", a.Issue, logLine(err.Error()))
 	}
 	return ap.setStatus(ctx, a, statusController)
+}
+
+// removeLabel takes label name off issue nr when it is there; an empty name does nothing.
+func removeLabel(ctx context.Context, f forge.Forge, nr int, name string) error {
+	if name == "" {
+		return nil
+	}
+	is, err := f.Issue(ctx, nr)
+	if err != nil || !slices.Contains(is.Labels, name) {
+		return err
+	}
+	_, err = f.EditIssue(ctx, nr, forge.IssueEdit{RemoveLabels: []string{name}})
+	return err
 }
 
 // giveBack gives issue a.Issue back to a human after its 🤖 Returned: the blocking label of key

@@ -111,8 +111,10 @@ func removals(current []string, wantKey, want string, l repoconfig.Labels) Label
 }
 
 // Apply reads issue nr, applies SetLabel and sends one EditIssue with Add and Remove, or none
-// when both are empty. On an EditIssue error it returns the intended LabelEdit with the error;
-// a second Apply with the same key finishes a half-written edit.
+// when both are empty. Before the edit it writes the pending marker the edit needs
+// (settlePending): a block that replaces needs_action saves the action in a marker comment, and
+// needs_action closes an open one. On an error it returns the intended LabelEdit with the error;
+// a second Apply with the same key finishes a half-written edit and posts no second marker.
 func Apply(ctx context.Context, f forge.Forge, nr int, wantKey string, l repoconfig.Labels) (LabelEdit, error) {
 	if _, ok := Name(wantKey, l); !ok {
 		return LabelEdit{}, keyError(wantKey)
@@ -124,6 +126,9 @@ func Apply(ctx context.Context, f forge.Forge, nr int, wantKey string, l repocon
 	e, err := SetLabel(is.Labels, wantKey, l)
 	if err != nil {
 		return LabelEdit{}, err
+	}
+	if err := settlePending(ctx, f, nr, wantKey, e); err != nil {
+		return e, err
 	}
 	if len(e.Add) == 0 && len(e.Remove) == 0 {
 		return e, nil

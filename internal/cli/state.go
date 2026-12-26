@@ -14,8 +14,8 @@ import (
 	"github.com/CorneeldH/lighthouse/internal/store"
 )
 
-// newStateCommand is `lighthouse state show|label|return`: the state of an issue, its blocking
-// label with the rank rule, and giving it back to To do.
+// newStateCommand is `lighthouse state show|label|return|restore`: the state of an issue, its
+// blocking label with the rank rule, giving it back to To do, and restoring a saved needs_action.
 func newStateCommand() *cobra.Command {
 	return newStateCommandWith(newDefaultForgeOpener(), dbRunState(""))
 }
@@ -72,6 +72,16 @@ func newStateCommandWith(o *forgeOpener, run func(context.Context, string, int) 
 			Args:        cobra.ExactArgs(2),
 			RunE: func(c *cobra.Command, args []string) error {
 				return exit(issuestate.GiveBack(c.Context(), env, args[0], args[1], c.OutOrStdout()))
+			},
+		},
+		&cobra.Command{
+			Annotations: agentNotes(annJSON, whyWritesJSON, annExit, whyParentExit),
+			Use:         "restore <nr>",
+			Example:     "  lighthouse state restore 123",
+			Short:       "Put back the needs_action a block saved on issue <nr>, once no block label is left",
+			Args:        cobra.ExactArgs(1),
+			RunE: func(c *cobra.Command, args []string) error {
+				return exit(issuestate.RestoreAction(c.Context(), env, args[0], c.OutOrStdout()))
 			},
 		},
 	)

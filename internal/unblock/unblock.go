@@ -20,6 +20,9 @@
 //   - Comments first, then the label. First the reply comment on the closed issue, then per
 //     dependent the comment and only then the label. If a comment fails, the label stays and
 //     a restart catches it; a label that is already gone is not an error.
+//   - The saved action comes back after the label. A released dependent whose needs_action a
+//     block saved (issuestate.Restore) gets it back once its label is off. A failed restore is
+//     a line in the summary, never a red run: the release itself is done.
 //   - Not read is not zero. If reading the blockers of one issue fails, that label stays and
 //     the run is red; "could not read" never counts as released.
 //
@@ -36,6 +39,8 @@ import (
 	"strings"
 
 	"github.com/CorneeldH/lighthouse/internal/forge"
+	"github.com/CorneeldH/lighthouse/internal/issuestate"
+	"github.com/CorneeldH/lighthouse/internal/repoconfig"
 )
 
 // ReleaseLine opens the reply on the closed issue; close-issue reads it.
@@ -169,12 +174,13 @@ func NotOpened(nr int, err error) []string {
 	return append(header(nr), "**Error:** released issues not read: "+errorLine(err))
 }
 
-// Run releases the dependents of issue nr on f, the forge of repo, and returns the exit code
-// and the summary lines.
+// Run releases the dependents of issue nr on f, the forge of repo, from the label
+// l.BlockedIssue, and returns the exit code and the summary lines.
 //
 // Three phases: read, the reply comment on nr, only then the dependents. If the reply comment
 // fails, nothing has been touched yet and a restart redoes everything.
-func Run(ctx context.Context, f forge.Forge, repo string, nr int, label string, dryRun bool) (int, []string) {
+func Run(ctx context.Context, f forge.Forge, repo string, nr int, l repoconfig.Labels, dryRun bool) (int, []string) {
+	label := l.BlockedIssue
 	lines := header(nr)
 	message, dependents, err := readDependents(ctx, f, nr)
 	if err != nil {
@@ -199,9 +205,24 @@ func Run(ctx context.Context, f forge.Forge, repo string, nr int, label string, 
 		if err := release(ctx, f, nr, m, label); err != nil {
 			code = 1
 			lines = append(lines, fmt.Sprintf("- #%d: **Error:** %s", m, errorLine(err)))
+			continue
 		}
+		lines = append(lines, restoreLines(ctx, f, m, l)...)
 	}
 	return code, lines
+}
+
+// restoreLines puts the saved action of the released issue m back (issuestate.Restore): one
+// summary line when it came back or failed, none when there was nothing to do.
+func restoreLines(ctx context.Context, f forge.Forge, m int, l repoconfig.Labels) []string {
+	restored, err := issuestate.Restore(ctx, f, m, l)
+	switch {
+	case err != nil:
+		return []string{fmt.Sprintf("- #%d: needs_action not restored: %s; run `lighthouse state restore %d`", m, errorLine(err), m)}
+	case restored:
+		return []string{fmt.Sprintf("- #%d: needs_action back (the action a block saved)", m)}
+	}
+	return nil
 }
 
 // Write prints the summary lines to out.

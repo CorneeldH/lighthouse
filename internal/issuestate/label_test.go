@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/CorneeldH/lighthouse/internal/forge"
+	"github.com/CorneeldH/lighthouse/internal/protocol"
 	"github.com/CorneeldH/lighthouse/internal/repoconfig"
 )
 
@@ -126,6 +127,9 @@ type fakeForge struct {
 	editErr error // returned by EditIssue after it applied AddLabels
 	setErr  error // returned by SetStatus
 	closed  bool  // Issue reports state closed
+	// comments are the comments of the issue; CreateComment appends unless commentErr is set.
+	comments   []protocol.Comment
+	commentErr error
 
 	edits     []forge.IssueEdit
 	itemCalls int
@@ -154,6 +158,25 @@ func (f *fakeForge) EditIssue(_ context.Context, nr int, e forge.IssueEdit) (for
 	}
 	f.labels = slices.DeleteFunc(f.labels, func(s string) bool { return slices.Contains(e.RemoveLabels, s) })
 	return forge.Issue{Number: 7, Labels: slices.Clone(f.labels)}, nil
+}
+
+func (f *fakeForge) Comments(_ context.Context, nr int) ([]protocol.Comment, error) {
+	if nr != 7 {
+		return nil, errors.New("unexpected issue")
+	}
+	return slices.Clone(f.comments), nil
+}
+
+func (f *fakeForge) CreateComment(_ context.Context, nr int, body string) (protocol.Comment, error) {
+	if nr != 7 {
+		return protocol.Comment{}, errors.New("unexpected issue")
+	}
+	if f.commentErr != nil {
+		return protocol.Comment{}, f.commentErr
+	}
+	c := protocol.Comment{ID: int64(len(f.comments) + 1), Body: body}
+	f.comments = append(f.comments, c)
+	return c, nil
 }
 
 func (f *fakeForge) IssueItem(_ context.Context, nr int) (forge.BoardItem, bool, error) {
