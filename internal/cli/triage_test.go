@@ -21,9 +21,11 @@ import (
 
 	"github.com/CorneeldH/lighthouse/internal/dirglob"
 	"github.com/CorneeldH/lighthouse/internal/flock"
+	"github.com/CorneeldH/lighthouse/internal/forge"
 	"github.com/CorneeldH/lighthouse/internal/forge/forgetest"
 	"github.com/CorneeldH/lighthouse/internal/repoconfig"
 	"github.com/CorneeldH/lighthouse/internal/runs"
+	tri "github.com/CorneeldH/lighthouse/internal/triage"
 )
 
 // triageToml is a dispatchable repo with [controller.triage], the labels of lighthouse and the
@@ -1704,4 +1706,18 @@ func jsonObject(t *testing.T, doc string) map[string]any {
 		t.Fatalf("bad test JSON %s: %v", doc, err)
 	}
 	return m
+}
+
+// Classification: contract. Fails when apply writes a forward onto an issue with two active
+// blockers: the guard before the first write is missing, so it touches the forge (nil here).
+func TestApplyForwardRefusesActiveBlocker(t *testing.T) {
+	f := tri.Facts{Number: 17, Blockers: []forge.Blocker{
+		{Repo: "o/r", Issue: 5, State: "OPEN", Status: "Controller"},
+		{Repo: "o/r", Issue: 6, State: "OPEN", Status: "Controller"},
+	}}
+	g := &repoGather{repo: repoconfig.Repo{Slug: "o/r"}}
+	step, err := (&round{}).apply(context.Background(), g, f, tri.Outcome{Row: tri.RowForward, Comment: "c"}, tri.Target{Repo: "o/r"})
+	if !errors.Is(err, errBlocked) || step != "blocked" {
+		t.Errorf("apply = %q, %v; want step blocked, errBlocked", step, err)
+	}
 }

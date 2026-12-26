@@ -6,18 +6,44 @@ import { Block } from './Block'
 afterEach(cleanup)
 
 const STATES: IssueStateName[] = ['done', 'active', 'ready', 'needs_session', 'needs_action']
-const UNDERLINED: IssueStateName[] = ['needs_session', 'needs_action']
 
 const block = () => screen.getByTestId('block')
 
 describe('Block chip', () => {
-  it.each(STATES)('shows the bare number on a light chip (%s)', (state) => {
+  it.each(['done', 'active', 'ready'] as IssueStateName[])('shows the bare number on a light chip (%s)', (state) => {
     render(<Block state={state} color="#2f5bd8" title="t" label={1234} />)
     const chip = screen.getByText('1234')
     expect(chip.textContent).toBe('1234')
     expect(chip.className).toContain('bg-surface-raised')
     expect(chip.className).toContain('text-on-surface')
     expect(chip.className).not.toContain('bg-background/70')
+  })
+
+  it('sets the number of needs_session in extra bold', () => {
+    render(<Block state="needs_session" color="#2f5bd8" title="t" label={1234} />)
+    const chip = screen.getByText('1234').className.split(' ')
+    for (const c of ['font-extrabold', 'text-xs', 'bg-human-surface', 'text-on-human-surface']) expect(chip).toContain(c)
+  })
+
+  it('sets the number of needs_action in a pill in the milestone colour', () => {
+    render(<Block state="needs_action" color="#2f5bd8" title="t" label={1234} />)
+    const chip = screen.getByText('1234')
+    expect(chip.className.split(' ')).toContain('human-pill')
+    expect(chip.className.split(' ')).toContain('rounded-full')
+    expect(chip.style.getPropertyValue('--ms-color')).toBe('#2f5bd8')
+  })
+
+  it('shows a dot for needs_action without a number', () => {
+    render(<Block state="needs_action" color="#2f5bd8" title="t" />)
+    expect(screen.getByTestId('human-dot').className.split(' ')).toContain('human-pill')
+    cleanup()
+    render(<Block state="needs_action" color="#2f5bd8" title="t" label={7} />)
+    expect(screen.queryByTestId('human-dot')).toBeNull()
+  })
+
+  it.each(['done', 'active', 'ready', 'needs_session'] as IssueStateName[])('shows no dot in any other state (%s)', (state) => {
+    render(<Block state={state} color="#2f5bd8" title="t" />)
+    expect(screen.queryByTestId('human-dot')).toBeNull()
   })
 })
 
@@ -28,24 +54,23 @@ describe('Block shapes', () => {
     expect(block().hasAttribute('data-needs-human')).toBe(false)
   })
 
-  it.each(STATES)('underlines the number only for needs_session and needs_action (%s)', (state) => {
+  it.each(STATES)('never underlines the number: the fill tells the state (%s)', (state) => {
     render(<Block state={state} color="#2f5bd8" title="t" label={7} />)
     const num = screen.getByText('7')
-    if (UNDERLINED.includes(state)) {
-      expect(num.getAttribute('data-underlined')).toBe('true')
-      expect(num.className).toContain('underline underline-offset-2 decoration-2')
-      expect(num.className).toContain('decoration-act-mark')
-    } else {
-      expect(num.hasAttribute('data-underlined')).toBe(false)
-      expect(num.className).not.toContain('underline')
-    }
+    expect(num.className).not.toContain('underline')
+    expect(num.className).not.toContain('decoration-act-mark')
   })
 
-  it('draws needs_session with a 1.5px dashed foreground outline, kept next to a solid border', () => {
-    render(<Block state="needs_session" color="#2f5bd8" title="t" borderColor="rgb(18, 52, 86)" />)
-    expect(block().className).toContain('outline-[1.5px] outline-dashed outline-foreground outline-offset-[-1.5px]')
-    // The focus ring replaces the dashed line on focus (UI-26).
-    expect(block().className).toContain('focus-visible:outline-solid focus-visible:outline-focus-ring')
+  it.each(['needs_session', 'needs_action'] as IssueStateName[])('draws %s as a white shape with a thin line', (state) => {
+    render(<Block state={state} color="#2f5bd8" title="t" />)
+    expect(block().className.split(' ')).toContain('bg-human-surface')
+    expect(block().style.boxShadow).toBe('inset 0 0 0 1px var(--outline)')
+    expect(block().className).not.toContain('outline-dashed')
+  })
+
+  it.each(['needs_session', 'needs_action'] as IssueStateName[])('leaves out the thin line of %s next to a border in a milestone colour', (state) => {
+    render(<Block state={state} color="#2f5bd8" title="t" borderColor="rgb(18, 52, 86)" />)
+    expect(block().style.boxShadow).toBe('')
     expect(block().style.border).toBe('1.5px solid rgb(18, 52, 86)')
   })
 
@@ -53,15 +78,6 @@ describe('Block shapes', () => {
     render(<Block state="active" color="#2f5bd8" title="t" />)
     expect(block().className).toContain('stripe')
     expect(block().style.getPropertyValue('--ms-color')).toBe('#2f5bd8')
-  })
-
-  it('draws needs_action as an empty shape with an inset 2px foreground line, kept next to a solid border', () => {
-    render(<Block state="needs_action" color="#2f5bd8" title="t" borderColor="rgb(18, 52, 86)" />)
-    expect(block().className.split(' ')).toContain('bg-surface')
-    // Stripes mean active: work that has started.
-    expect(block().className).not.toContain('stripe')
-    expect(block().style.boxShadow).toBe('inset 0 0 0 2px var(--foreground)')
-    expect(block().style.border).toBe('1.5px solid rgb(18, 52, 86)')
   })
 
   it('draws a blockade as a vector cross that stretches with the block', () => {
@@ -81,19 +97,27 @@ describe('Block shapes', () => {
     },
   )
 
-  it.each(['ready', 'needs_session', 'active', 'needs_action', 'done'] as IssueStateName[])(
-    'lays the cross over the shape of %s and keeps the number underline rule',
-    (state) => {
-      render(<Block state={state} blocked color="#2f5bd8" title="t" label={7} />)
-      expect(block().getAttribute('data-state')).toBe(state)
-      expect(block().querySelectorAll('svg')).toHaveLength(1)
-      expect(screen.getByText('7').getAttribute('data-underlined') === 'true').toBe(UNDERLINED.includes(state))
-    },
-  )
+  it.each([
+    ['ready', 1],
+    ['active', 1],
+    ['needs_session', 1],
+    ['needs_action', 0],
+  ] as [IssueStateName, number][])('draws the cross on ready, active and needs_session, never on needs_action (%s)', (state, n) => {
+    render(<Block state={state} blocked color="#2f5bd8" title="t" label={7} />)
+    expect(block().querySelectorAll('svg')).toHaveLength(n)
+  })
 
-  it('keeps the dashed outline of needs_session under the cross', () => {
+  it('keeps the cross dark on the light surface of needs_session', () => {
     render(<Block state="needs_session" blocked color="#2f5bd8" title="t" />)
-    expect(block().className).toContain('outline-dashed')
-    expect(block().querySelector('svg')).not.toBeNull()
+    expect(block().querySelector('svg')!.getAttribute('class')).toContain('scheme-light')
+    cleanup()
+    render(<Block state="ready" blocked color="#2f5bd8" title="t" />)
+    expect(block().querySelector('svg')!.getAttribute('class')).not.toContain('scheme-light')
+  })
+
+  it('accepts a style that wins over the style of the shape', () => {
+    render(<Block state="done" color="#2f5bd8" title="t" style={{ minWidth: 40, background: 'red' }} />)
+    expect(block().style.minWidth).toBe('40px')
+    expect(block().style.background).toBe('red')
   })
 })

@@ -8,6 +8,8 @@ const node = (nr: number, depth: number, extra: Partial<GNode> = {}): GNode => (
   number: nr,
   title: `t${nr}`,
   url: `u${nr}`,
+  wait: 'none',
+  waits: null,
   milestone: null,
   external: false,
   active: false,

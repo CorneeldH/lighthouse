@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { matchesHighlight } from './highlight'
+import { matchesHighlight, showsCross } from './highlight'
 
 describe('matchesHighlight', () => {
   it('keeps every issue lit without a choice', () => {
@@ -18,5 +18,11 @@ describe('matchesHighlight', () => {
     expect(matchesHighlight('blocked', { state: 'ready', blocked: true })).toBe(true)
     expect(matchesHighlight('blocked', { state: 'needs_session', blocked: true })).toBe(true)
     expect(matchesHighlight('blocked', { state: 'ready', blocked: false })).toBe(false)
+  })
+
+  it('has no cross on needs action: that step can be taken now', () => {
+    expect(showsCross({ state: 'needs_action', blocked: true })).toBe(false)
+    expect(showsCross({ state: 'needs_session', blocked: true })).toBe(true)
+    expect(matchesHighlight('blocked', { state: 'needs_action', blocked: true })).toBe(false)
   })
 })

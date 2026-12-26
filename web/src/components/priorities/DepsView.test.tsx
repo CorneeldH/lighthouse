@@ -112,7 +112,7 @@ describe('DepsView', () => {
     }
   })
 
-  it('underlines the number for needs session and needs action only, without a hash', () => {
+  it('underlines no number, also not for needs session and needs action, and shows no hash', () => {
     view(
       [
         repo(A, [
@@ -125,17 +125,13 @@ describe('DepsView', () => {
       ],
       [A],
     )
-    for (const k of [3, 4, 5]) {
-      const n = within(node(`${A}#${k}`)).getByText(String(k))
-      expect(n.getAttribute('data-underlined')).toBe('true')
-      expect(n.className).toContain('underline')
-      expect(n.className).toContain('decoration-act-mark')
-    }
+    expect(node(`${A}#3`).getAttribute('data-state')).toBe('needs_session')
+    expect(node(`${A}#4`).getAttribute('data-state')).toBe('needs_action')
     expect(node(`${A}#5`).getAttribute('data-state')).toBe('needs_action')
-    for (const k of [1, 6]) {
+    for (const k of [1, 3, 4, 5, 6]) {
       const n = within(node(`${A}#${k}`)).getByText(String(k))
-      expect(n.getAttribute('data-underlined')).toBeNull()
       expect(n.className).not.toContain('underline')
+      expect(n.className).not.toContain('decoration-act-mark')
     }
   })
 
@@ -277,7 +273,6 @@ describe('DepsView', () => {
     expect(ext.className).not.toContain('border-dashed')
     expect(ext.getAttribute('data-external')).toBe('true')
     expect(within(ext).queryByTestId('card-status')).toBeNull()
-    expect(ext.querySelector('[data-underlined]')).toBeNull()
     expect(within(ext).getByText('a/y 9').className).not.toContain('underline')
     expect(ext.style.outline).toBe('')
     expect(ext.hasAttribute('data-needs-human')).toBe(false)
@@ -286,6 +281,17 @@ describe('DepsView', () => {
   it('does not show a dependent that lives in a filtered-out repo', () => {
     view([repo(A, [iss(1)]), repo('a/y', [iss(5, [[A, 1]])])], [A])
     expect(screen.queryByTestId('node-a/y#5')).toBeNull()
+  })
+
+  it('names no state in the tooltip of an external placeholder node', () => {
+    view([repo(A, [iss(2, [['z/q', 9]])])], [A])
+    fireEvent.mouseEnter(node('z/q#9'))
+    const facts = screen.getByTestId('deps-tip').lastElementChild!.textContent!
+    expect(facts).not.toMatch(/to do|active|needs|done/)
+    expect(facts).not.toMatch(/^ · | · $/)
+    fireEvent.mouseLeave(node('z/q#9'))
+    fireEvent.mouseEnter(node(`${A}#2`))
+    expect(screen.getByTestId('deps-tip').lastElementChild!.textContent).toBe('to do · waits on 9')
   })
 
   it('dims every node outside the chain on hover, and undims on leave', () => {

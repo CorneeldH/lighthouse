@@ -2800,12 +2800,18 @@ func (c issueCtx) startedBefore(t time.Time) bool {
 	return false
 }
 
-// newIssue starts an issue without any protocol comment on its own branch. A dependabot-repair
-// issue with a marker dependabotStart can read is that rule's, also once its key is spent.
+// newIssue starts an issue without any protocol comment on its own branch; a Parked or Rebased
+// is a status note and does not count, so an issue the tick parked starts once it is unparked.
+// An active blocker parks the issue instead, or only holds it when its own Parked already
+// stands. A dependabot-repair issue with a marker dependabotStart can read is that rule's, also
+// once its key is spent.
 func (c issueCtx) newIssue() (planned, bool) {
 	key := "start:" + strconv.Itoa(c.it.Issue)
-	if _, claimed := c.repairMarker(); claimed || len(c.hs) > 0 || c.spent(key) {
+	if _, claimed := c.repairMarker(); claimed || !onlyStatusNotes(c.hs) || c.spent(key) {
 		return planned{}, false
+	}
+	if c.active() {
+		return c.parkOrHold(), true
 	}
 	a := c.fresh(triggerHandoff, key, cmdStartIssue+" "+strconv.Itoa(c.it.Issue), c.issueBranch())
 	return c.planned(a, c.it.ItemUpdatedAt), true
@@ -2907,12 +2913,7 @@ func (c issueCtx) handoffGuards(p *parsed, ho protocol.Handoff, j Judgement) (_ 
 		return c.deferred("night"), true, true
 	}
 	if !SpecPhase(j.Command) && c.active() {
-		if c.ownParked() {
-			return planned{Action: c.board(KindHold)}, true, true
-		}
-		a := c.board(KindPark)
-		a.Blockers = c.activeBlockers()
-		return planned{Action: a}, true, true
+		return c.parkOrHold(), true, true
 	}
 	if Executing(j.Command) && c.repeatsHandoff(p) {
 		return c.returned("reason_repeat_handoff", ""), true, true
@@ -3097,10 +3098,7 @@ func (c issueCtx) activeBlockers() []string { return activeBlockers(c.it) }
 // "<repo>#<n> (<status>)", or "<repo>#<n>" for a blocker that is not on the board.
 func activeBlockers(it Item) []string {
 	var out []string
-	for _, b := range it.BlockedBy {
-		if b.State != "OPEN" || b.MergedPR {
-			continue
-		}
+	for _, b := range issuestate.ActiveBlockers(it.BlockedBy) {
 		name := b.Repo + "#" + strconv.Itoa(b.Issue)
 		if b.Status != "" {
 			name += " (" + b.Status + ")"
@@ -3130,6 +3128,24 @@ func lastProtocol(hs []parsed) *parsed {
 		}
 	}
 	return nil
+}
+
+// onlyStatusNotes reports whether hs holds no protocol comment besides a Parked or a Rebased.
+func onlyStatusNotes(hs []parsed) bool {
+	return !slices.ContainsFunc(hs, func(p parsed) bool {
+		return p.Header.Kind != protocol.KindParked && p.Header.Kind != protocol.KindRebased
+	})
+}
+
+// parkOrHold parks the item for its active blockers, or only holds it when its own Parked
+// already stands.
+func (c issueCtx) parkOrHold() planned {
+	if c.ownParked() {
+		return planned{Action: c.board(KindHold)}
+	}
+	a := c.board(KindPark)
+	a.Blockers = c.activeBlockers()
+	return planned{Action: a}
 }
 
 // lastTurn returns the last protocol comment that is a turn: a Rebased, a Parked or a Decision

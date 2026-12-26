@@ -1274,10 +1274,7 @@ func parkable(t *testing.T) (tickEnv, string, *forgetest.Server) {
 	env, db := tickFixture(t, repoDir(t, "[project]\nlanguage = \"nl\"\n\n"+completeRepo))
 	srv, _ := startable(t, &env)
 	srv.BoardNodes = []map[string]any{boardNode("I7", "c1", issueContent(7, "Issue", map[string]any{
-		"blockedBy": map[string]any{"nodes": []any{map[string]any{
-			"number": 5, "state": "OPEN", "repository": map[string]any{"nameWithOwner": "o/r"},
-			"closedByPullRequestsReferences": map[string]any{"nodes": []any{}},
-		}}},
+		"blockedBy": blockedBy(blockerNode(5, "OPEN")),
 	}))}
 	srv.Comments = map[int][]map[string]any{7: {handoffComment("/superpowers:subagent-driven-development /work/issue-7-issue/plans/plan.md", "now")}}
 	return env, db, srv
@@ -1311,6 +1308,83 @@ func TestTickParksBlockedHandoff(t *testing.T) {
 	}
 	if rows := history(t, openStore(t, db), "o/r"); len(rows) != 0 {
 		t.Errorf("runs = %+v, want none: a parked issue starts nothing", rows)
+	}
+}
+
+// blockerNode is a blocked_by node of the issue o/r#n in state, closed by no pull request.
+func blockerNode(n int, state string) map[string]any {
+	return map[string]any{
+		"number": n, "state": state, "repository": map[string]any{"nameWithOwner": "o/r"},
+		"closedByPullRequestsReferences": map[string]any{"nodes": []any{}},
+	}
+}
+
+// blockedBy is the blockedBy connection of an issue with these nodes.
+func blockedBy(nodes ...map[string]any) map[string]any {
+	out := make([]any, 0, len(nodes))
+	for _, n := range nodes {
+		out = append(out, n)
+	}
+	return map[string]any{"nodes": out}
+}
+
+// controllerBlocked is startable with issue 7 on Controller, blocked by the open issues o/r#5 and
+// o/r#6, without any protocol comment, and Dutch artefacts (srdp-hhs-demo#278).
+func controllerBlocked(t *testing.T) (tickEnv, string, *forgetest.Server) {
+	t.Helper()
+	env, db := tickFixture(t, repoDir(t, "[project]\nlanguage = \"nl\"\n\n"+completeRepo))
+	srv, _ := startable(t, &env)
+	srv.BoardNodes = []map[string]any{boardNode("I7", "c1", issueContent(7, "Issue", map[string]any{
+		"blockedBy": blockedBy(blockerNode(5, "OPEN"), blockerNode(6, "OPEN")),
+	}))}
+	return env, db, srv
+}
+
+func TestTickParksControllerIssueWithoutHandoff(t *testing.T) {
+	env, db, srv := controllerBlocked(t)
+	var errOut bytes.Buffer
+	if err := tick(context.Background(), env, db, &errOut); err != nil {
+		t.Fatalf("tick = %v\n%s", err, errOut.String())
+	}
+	posted := bodies(srv, 7)
+	if len(posted) != 1 || posted[0] != "🤖 Geparkeerd\nblocked_by: o/r#5, o/r#6" {
+		t.Errorf("comments on #7 = %q, want one Geparkeerd naming o/r#5 and o/r#6", posted)
+	}
+	if got, want := statusSets(srv), []string{"I7 t1"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("status sets = %q, want %q", got, want)
+	}
+	if rows := history(t, openStore(t, db), "o/r"); len(rows) != 0 {
+		t.Errorf("runs = %+v, want none: a blocked Controller issue starts nothing", rows)
+	}
+}
+
+// A Controller issue the tick parked starts once its blockers close: the unpark puts it back on
+// Controller, and its own Geparkeerd does not stop newIssue.
+func TestTickStartsAfterParkAndUnpark(t *testing.T) {
+	env, db, srv := controllerBlocked(t)
+	var errOut bytes.Buffer
+	if err := tick(context.Background(), env, db, &errOut); err != nil {
+		t.Fatalf("park tick = %v\n%s", err, errOut.String())
+	}
+	srv.BoardNodes[0]["content"].(map[string]any)["blockedBy"] = blockedBy(blockerNode(5, "CLOSED"), blockerNode(6, "CLOSED"))
+	for _, name := range []string{"unpark", "start"} {
+		errOut.Reset()
+		if err := tick(context.Background(), env, db, &errOut); err != nil {
+			t.Fatalf("%s tick = %v\n%s", name, err, errOut.String())
+		}
+	}
+	if got, want := statusSets(srv), []string{"I7 t1", "I7 c1"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("status sets = %q, want %q (park to To do, unpark to Controller)", got, want)
+	}
+	rows := history(t, openStore(t, db), "o/r")
+	if len(rows) != 1 || rows[0].TriggerKey != "start:7" || rows[0].Reason == "reason_no_rule" {
+		t.Errorf("runs = %+v, want the one start:7 run", rows)
+	}
+	if posted := bodies(srv, 7); len(posted) != 2 || !strings.HasPrefix(posted[1], "🤖 Gestart\n") {
+		t.Errorf("comments on #7 = %q, want the Geparkeerd and then one Gestart", posted)
+	}
+	if strings.Contains(errOut.String(), "reason_no_rule") {
+		t.Errorf("errOut = %q, want no reason_no_rule", errOut.String())
 	}
 }
 
@@ -1872,10 +1946,7 @@ func TestTickSweepKeepsWorkplaceOfParkedToDo(t *testing.T) {
 			env, db := tickFixture(t, repo945(t))
 			srv, w := sweepable(t, &env, "t1", &gitState{ahead: "0"})
 			srv.BoardNodes = []map[string]any{boardNode("I945", "t1", issueContent(945, "Immich smart search", map[string]any{
-				"blockedBy": map[string]any{"nodes": []any{map[string]any{
-					"number": 5, "state": "OPEN", "repository": map[string]any{"nameWithOwner": "o/r"},
-					"closedByPullRequestsReferences": map[string]any{"nodes": []any{}},
-				}}},
+				"blockedBy": blockedBy(blockerNode(5, "OPEN")),
 			}))}
 			body := "een notitie"
 			if tc.parked {
