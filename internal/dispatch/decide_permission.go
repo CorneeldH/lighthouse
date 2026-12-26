@@ -20,7 +20,7 @@ const KindPermissionDecide Kind = "permission_decide"
 // agent deciding the point and [decisions] readable, for a run on this host (a node launch carries
 // no allow rule, so an allow there would be untrue), when the floor lets the prompt pass on the
 // path the hook resolved (compared with the resolved worktree), and when the session got no
-// decision on this tool and path before (permissionSpent). Otherwise ok is false and rule 16 asks
+// decision on this rule tool and path before (permissionSpent; Write shares the Edit rule). Otherwise ok is false and rule 16 asks
 // the human as before.
 func (c runCtx) permissionDecide(p *Permission) (Action, bool) {
 	if !c.permissionJudged() {
@@ -30,7 +30,8 @@ func (c runCtx) permissionDecide(p *Permission) (Action, bool) {
 	if ok, _ := decision.PermissionFloor(prompt, cmp.Or(p.ResolvedWorktree, p.Worktree)); !ok {
 		return Action{}, false
 	}
-	key := decision.Key(decision.PointPermission, decision.ObjectPermissionOf(c.row.SessionID, p.Tool, p.ResolvedPath))
+	// Keyed on the tool of the allow rule: Edit and Write share one rule, so one ceiling.
+	key := decision.Key(decision.PointPermission, decision.ObjectPermissionOf(c.row.SessionID, allowRuleTools[p.Tool], p.ResolvedPath))
 	if permissionSpent(c.history, key) {
 		return Action{}, false
 	}

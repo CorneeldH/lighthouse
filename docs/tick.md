@@ -863,7 +863,8 @@ groen is.
 - **`permission`: één pad zonder prompt (regel 16).** Met `[decisions.permission] decider = "agent"` beslist
   een beoordelaar of een run die op een permissie-prompt wacht, die ene tool op dat ene pad mag gebruiken.
   Antwoorden `allow` en `human`, standaard `human`; het object is `<sessie>:<tool>:<pad>` (elk deel
-  percent-gecodeerd), de sleutel `decision:permission:<sessie-id>:<tool>:<pad>`. De vraag staat onder het
+  percent-gecodeerd), de sleutel `decision:permission:<sessie-id>:<tool>:<pad>`. De tool daarin is die van
+  de allow-regel, niet die van de prompt: `Write` en `Edit` delen `Edit`. De vraag staat onder het
   kopje `decision_question_permission`. De *plaats*: regel 16, nadat de prompt `max_wait` heeft gewacht
   (`permission()` in `internal/dispatch/decide.go`, de planner in `internal/dispatch/decide_permission.go`);
   de volgorde is vloer, dan beslisser, dan mens. De *vloer* (`decision.PermissionFloor`, zuiver en lexicaal)
@@ -876,7 +877,8 @@ groen is.
   smalle regel (de applier maakt er geen) gaat ongeoordeeld naar de mens. Het *plafond*: één besluit per
   tool en pad per *sessie*, dus voor de hele keten van runs op één sessie (een resume is een nieuwe rij op
   dezelfde sessie); de sleutel blijft ook staan na een mensoordeel, en een tweede prompt voor hetzelfde pad
-  gaat naar de mens. Een ander pad of een andere tool krijgt een nieuw oordeel. De *vorm van de run*: in tick
+  gaat naar de mens. Een ander pad of een andere regeltool krijgt een nieuw oordeel; een `Write` na een besluit over `Edit` op
+  hetzelfde pad niet, want beide krijgen dezelfde regel. De *vorm van de run*: in tick
   N sluit de planner de runrij als teruggegeven met stop, de applier laat de beoordelaar oordelen, plaatst
   een 🤖 Besluit en zet de sleutel (`permission_decision`) op de nog open rij; bij `allow` sluit de rij met de
   regel (`allow_rule`) en de hervattekst `prompt_usage_resume`, en in tick N+1 hervat `permissionResume` de

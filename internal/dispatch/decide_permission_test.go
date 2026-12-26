@@ -139,6 +139,20 @@ func TestPermissionDecideComparesResolvedWorktree(t *testing.T) {
 	humanPermission(t, Decide(in))
 }
 
+// A Write prompt is keyed on Edit, the tool of its allow rule, while the judge still reads Write;
+// after an Edit decision on the same path in the session it goes to the human. Red when the key
+// takes the prompt tool.
+func TestPermissionDecideWriteSharesEditCeiling(t *testing.T) {
+	key := permissionKey(session5, "Edit", permPath)
+	in := permissionAgentInput(t)
+	permissionNote(in).Tool = "Write"
+	if a := permissionDecideOf(t, Decide(in), key); a.PermissionTool != "Write" {
+		t.Errorf("PermissionTool %q, want the prompt tool Write", a.PermissionTool)
+	}
+	spentRows(in, session5, key)
+	humanPermission(t, Decide(in))
+}
+
 // spentRows puts before run 5 the closed run 4 whose prompt the agent judged under key, and makes
 // run 5 the resume of it on session.
 func spentRows(in Input, session, key string) {
@@ -165,6 +179,7 @@ func TestPermissionDecideSpentOtherKey(t *testing.T) {
 	for name, spent := range map[string]string{
 		"other session": permissionKey("99999999-2222-4333-8444-555555555555", "Edit", permPath),
 		"other path":    permissionKey(session5, "Edit", permWorktree+"/y.go"),
+		"other tool":    permissionKey(session5, "Read", permPath),
 	} {
 		t.Run(name, func(t *testing.T) {
 			in := permissionAgentInput(t)
