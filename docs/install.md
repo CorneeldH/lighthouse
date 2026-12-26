@@ -479,6 +479,9 @@ small diff gives `<n> coderegels (drempel X)`, and a skip for budget reasons is 
 When an issue closes, the unblock lane removes the blocked label from the issues that waited on
 it and comments on both. It runs as a GitHub Actions workflow with a GitHub App token. GitHub
 only; GitLab has its own route (see the `lighthouse-forge` skill).
+A `needs_action` that a block saved (a `pending_action` marker) comes back once no block label
+is left; a failed restore makes the run red, and a rerun or `lighthouse state restore <nr>`
+puts it back.
 
 1. Create a GitHub App with one permission, `Issues: Read and write` (the workflow asks for
    `permission-issues: write`). Install it on the repository.

@@ -669,7 +669,8 @@ func TestReleaseRestoresTheSavedAction(t *testing.T) {
 	})
 }
 
-// A failed restore is reported, but the release itself stays green.
+// A failed restore is reported and makes the run red: the release itself is done, a rerun
+// restores.
 func TestReleaseReportsAFailedRestore(t *testing.T) {
 	w := newGitHub(t).(*ghWorld)
 	closedWithDependent(w, label)
@@ -678,11 +679,52 @@ func TestReleaseReportsAFailedRestore(t *testing.T) {
 	}
 	w.fail("POST /repos/Owner/repo/issues/2/labels")
 	code, out := run(t, w, 1, label, false)
-	if code != 0 || !strings.HasPrefix(out, released+"- #2: needs_action not restored: ") ||
+	if code != 1 || !strings.HasPrefix(out, released+"- #2: needs_action not restored: ") ||
 		!strings.HasSuffix(out, "; run `lighthouse state restore 2`\n") {
-		t.Errorf("Run = %d,\n%s\nwant 0 and a restore error line", code, out)
+		t.Errorf("Run = %d,\n%s\nwant 1 and a restore error line", code, out)
 	}
 	if got := labels(t, w, 2); !slices.Equal(got, []string{"2-area:x"}) {
 		t.Errorf("labels #2 = %q, want the release done", got)
 	}
+}
+
+// A dependent without the label whose saved action is still open (a release whose restore
+// failed) gets it back on a rerun; it stays out of the reply comment.
+func TestRerunRestoresADependentWithoutTheLabel(t *testing.T) {
+	onBoth(t, func(t *testing.T, w world) {
+		w.addIssue(1, "closed", "completed")
+		w.addIssue(2, "open", "", "2-area:x")
+		w.block(2, 1)
+		if _, err := w.forge().CreateComment(t.Context(), 2, issuestate.PendingMarker()); err != nil {
+			t.Fatal(err)
+		}
+		code, out := run(t, w, 1, label, false)
+		want := "## Release lane for #1\n\n- #2: does not carry `blocked-issue`, nothing to do\n" +
+			"- #2: needs_action back (the action a block saved)\n"
+		if code != 0 || out != want {
+			t.Errorf("Run = %d,\n%s\nwant 0,\n%s", code, out, want)
+		}
+		if got := labels(t, w, 2); !slices.Equal(got, []string{"2-area:x", "needs-action"}) {
+			t.Errorf("labels #2 = %q, want [2-area:x needs-action]", got)
+		}
+		if got := comments(t, w, 1); len(got) != 0 {
+			t.Errorf("comments #1 = %q, want none", got)
+		}
+	})
+}
+
+// A dry run restores nothing, also not for a dependent without the label.
+func TestDryRunRestoresNothing(t *testing.T) {
+	onBoth(t, func(t *testing.T, w world) {
+		w.addIssue(1, "closed", "completed")
+		w.addIssue(2, "open", "", "2-area:x")
+		w.block(2, 1)
+		if _, err := w.forge().CreateComment(t.Context(), 2, issuestate.PendingMarker()); err != nil {
+			t.Fatal(err)
+		}
+		_, _ = run(t, w, 1, label, true)
+		if got := labels(t, w, 2); !slices.Equal(got, []string{"2-area:x"}) {
+			t.Errorf("labels #2 = %q, want untouched", got)
+		}
+	})
 }

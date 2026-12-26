@@ -14,15 +14,17 @@
 //     not do the work; the block stays and a human decides. GitLab has no close reason: there
 //     an empty one counts as `completed`.
 //   - Only what carries the label, in this repo. A dependent without the blocking label is not
-//     read further, not edited and not in the reply; a second run after a successful release
-//     therefore posts nothing new. One that still waits is mentioned again. A dependent in
+//     released and not in the reply; a second run after a successful release therefore posts
+//     nothing new. Its blockers are not read; only its saved action is restored (see below). One that still waits is mentioned again. A dependent in
 //     another repository is neither read nor edited.
 //   - Comments first, then the label. First the reply comment on the closed issue, then per
 //     dependent the comment and only then the label. If a comment fails, the label stays and
 //     a restart catches it; a label that is already gone is not an error.
 //   - The saved action comes back after the label. A released dependent whose needs_action a
-//     block saved (issuestate.Restore) gets it back once its label is off. A failed restore is
-//     a line in the summary, never a red run: the release itself is done.
+//     block saved (issuestate.Restore) gets it back once its label is off; so does a dependent
+//     without the label, which a rerun after a failed restore sees. Restore writes nothing
+//     without an open marker or while a block label remains. A failed restore is a line in the
+//     summary and makes the run red, so a rerun restores.
 //   - Not read is not zero. If reading the blockers of one issue fails, that label stays and
 //     the run is red; "could not read" never counts as released.
 //
@@ -127,12 +129,18 @@ func judge(ctx context.Context, f forge.Forge, repo string, m int, label string)
 	return free, fmt.Sprintf("released, `%s` comes off", label), nil
 }
 
-// judgeAll is phase 1: the exit code, the numbers to release and the lines for the reply
-// comment. It appends one summary line per dependent to lines.
-func judgeAll(ctx context.Context, f forge.Forge, repo string, dependents []forge.Blocker, lines *[]string, label string) (int, []int, []string) {
-	code := 0
-	var released []int
-	var reply []string
+// plan is the outcome of phase 1: the exit code so far, the numbers to release, the numbers
+// without the label (only restored) and the lines for the reply comment.
+type plan struct {
+	code     int
+	released []int
+	idle     []int
+	reply    []string
+}
+
+// judgeAll is phase 1. It appends one summary line per dependent to lines.
+func judgeAll(ctx context.Context, f forge.Forge, repo string, dependents []forge.Blocker, lines *[]string, label string) plan {
+	var p plan
 	for _, dep := range dependents {
 		if !strings.EqualFold(dep.Repo, repo) {
 			*lines = append(*lines, fmt.Sprintf("- %s#%d: in another repository, not released", dep.Repo, dep.Issue))
@@ -141,20 +149,22 @@ func judgeAll(ctx context.Context, f forge.Forge, repo string, dependents []forg
 		m := dep.Issue
 		kind, text, err := judge(ctx, f, repo, m, label)
 		if err != nil {
-			code = 1
+			p.code = 1
 			*lines = append(*lines, fmt.Sprintf("- #%d: **Error:** %s", m, errorLine(err)))
 			continue
 		}
 		*lines = append(*lines, fmt.Sprintf("- #%d: %s", m, text))
 		switch kind {
 		case free:
-			released = append(released, m)
-			reply = append(reply, fmt.Sprintf("- #%d is released: `%s` comes off", m, label))
+			p.released = append(p.released, m)
+			p.reply = append(p.reply, fmt.Sprintf("- #%d is released: `%s` comes off", m, label))
 		case waits:
-			reply = append(reply, fmt.Sprintf("- #%d %s", m, text))
+			p.reply = append(p.reply, fmt.Sprintf("- #%d %s", m, text))
+		case nothing:
+			p.idle = append(p.idle, m)
 		}
 	}
-	return code, released, reply
+	return p
 }
 
 func release(ctx context.Context, f forge.Forge, nr, m int, label string) error {
@@ -189,40 +199,44 @@ func Run(ctx context.Context, f forge.Forge, repo string, nr int, l repoconfig.L
 	if message != "" {
 		return 0, append(lines, message)
 	}
-	code, released, reply := judgeAll(ctx, f, repo, dependents, &lines, label)
+	p := judgeAll(ctx, f, repo, dependents, &lines, label)
 	if dryRun {
-		return code, append(lines, "", "_dry-run: nothing written._")
+		return p.code, append(lines, "", "_dry-run: nothing written._")
 	}
-	if len(reply) == 0 {
-		return code, lines
+	code := p.code
+	if len(p.reply) > 0 {
+		body := strings.Join(append([]string{ReleaseLine, ""}, p.reply...), "\n")
+		if _, err := f.CreateComment(ctx, nr, body); err != nil {
+			lines = append(lines, fmt.Sprintf("**Error:** comment on #%d: %s; nothing touched", nr, errorLine(err)))
+			return 1, lines
+		}
 	}
-	body := strings.Join(append([]string{ReleaseLine, ""}, reply...), "\n")
-	if _, err := f.CreateComment(ctx, nr, body); err != nil {
-		lines = append(lines, fmt.Sprintf("**Error:** comment on #%d: %s; nothing touched", nr, errorLine(err)))
-		return 1, lines
-	}
-	for _, m := range released {
+	for _, m := range p.released {
 		if err := release(ctx, f, nr, m, label); err != nil {
 			code = 1
 			lines = append(lines, fmt.Sprintf("- #%d: **Error:** %s", m, errorLine(err)))
 			continue
 		}
-		lines = append(lines, restoreLines(ctx, f, m, l)...)
+		code = max(code, restore(ctx, f, m, l, &lines))
+	}
+	for _, m := range p.idle {
+		code = max(code, restore(ctx, f, m, l, &lines))
 	}
 	return code, lines
 }
 
-// restoreLines puts the saved action of the released issue m back (issuestate.Restore): one
-// summary line when it came back or failed, none when there was nothing to do.
-func restoreLines(ctx context.Context, f forge.Forge, m int, l repoconfig.Labels) []string {
+// restore puts the saved action of issue m back (issuestate.Restore) and returns the exit code:
+// one summary line when it came back or failed, none when there was nothing to do.
+func restore(ctx context.Context, f forge.Forge, m int, l repoconfig.Labels, lines *[]string) int {
 	restored, err := issuestate.Restore(ctx, f, m, l)
 	switch {
 	case err != nil:
-		return []string{fmt.Sprintf("- #%d: needs_action not restored: %s; run `lighthouse state restore %d`", m, errorLine(err), m)}
+		*lines = append(*lines, fmt.Sprintf("- #%d: needs_action not restored: %s; run `lighthouse state restore %d`", m, errorLine(err), m))
+		return 1
 	case restored:
-		return []string{fmt.Sprintf("- #%d: needs_action back (the action a block saved)", m)}
+		*lines = append(*lines, fmt.Sprintf("- #%d: needs_action back (the action a block saved)", m))
 	}
-	return nil
+	return 0
 }
 
 // Write prints the summary lines to out.
