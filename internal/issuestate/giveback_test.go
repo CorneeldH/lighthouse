@@ -167,7 +167,7 @@ func TestInputLabelModeReadsStatusFromLabel(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("open = %d, %q", code, out.String())
 	}
-	in, err := tg.input(context.Background(), env, 7)
+	in, _, err := tg.input(context.Background(), env, 7)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -92,6 +92,10 @@ type ShowDoc struct {
 	Issue   int    `json:"issue"`
 	State   string `json:"state"`
 	Blocked bool   `json:"blocked"`
+	// WaitForm and WaitDate are the form ("until" or "check_on") and date of the trusted marker
+	// of a blocked_external issue; both are empty without one.
+	WaitForm string `json:"wait_form,omitempty"`
+	WaitDate string `json:"wait_date,omitempty"`
 }
 
 // Show writes the state of issue nrArg: `state: #<nr> <state>`. With emit set it hands the
@@ -105,13 +109,18 @@ func Show(ctx context.Context, env Env, nrArg string, out io.Writer, emit func(S
 	if code != 0 {
 		return code
 	}
-	in, err := t.input(ctx, env, nr)
+	in, comments, err := t.input(ctx, env, nr)
 	if err != nil {
 		return fail(out, err, "")
 	}
 	r := Of(in, t.labels)
+	w, hasWait := t.showWait(ctx, in, comments)
 	if emit != nil {
-		if err := emit(ShowDoc{Issue: nr, State: string(r.State), Blocked: r.Blocked}); err != nil {
+		doc := ShowDoc{Issue: nr, State: string(r.State), Blocked: r.Blocked}
+		if hasWait {
+			doc.WaitForm, doc.WaitDate = string(w.Form), w.Date
+		}
+		if err := emit(doc); err != nil {
 			return fail(out, err, "")
 		}
 		return 0
@@ -120,8 +129,32 @@ func Show(ctx context.Context, env Env, nrArg string, out io.Writer, emit func(S
 	if r.Blocked {
 		suffix = ", blocked"
 	}
+	if hasWait {
+		suffix += waitSuffix(w)
+	}
 	_, _ = fmt.Fprintf(out, "state: #%d %s%s\n", nr, r.State, suffix)
 	return 0
+}
+
+// showWait is the current trusted wait date of an issue that carries blocked_external. show is
+// read-only, so a failed Role read degrades to no date instead of failing it.
+func (t target) showWait(ctx context.Context, in Input, comments []protocol.Comment) (waitdate.Wait, bool) {
+	if !hasKey(in.Labels, keyBlockedExternal, t.labels) {
+		return waitdate.Wait{}, false
+	}
+	trust := waitdate.NewTrust(t.f)
+	var trusted []protocol.Comment
+	for _, c := range comments {
+		ok, err := trust.Trusted(ctx, c.Author)
+		if err != nil {
+			return waitdate.Wait{}, false
+		}
+		if ok {
+			trusted = append(trusted, c)
+		}
+	}
+	w, _, ok := waitdate.Current(trusted)
+	return w, ok && w.Form != waitdate.FormNone
 }
 
 // hasStatus reports whether the repo has a status to read and set: a board, or label mode
@@ -131,19 +164,20 @@ func (t target) hasStatus() bool {
 }
 
 // input reads the Input of issue nr from the forge, the board (when configured) and the runs.
-func (t target) input(ctx context.Context, env Env, nr int) (Input, error) {
+// It also returns the comments it read.
+func (t target) input(ctx context.Context, env Env, nr int) (Input, []protocol.Comment, error) {
 	is, err := t.f.Issue(ctx, nr)
 	if err != nil {
-		return Input{}, err
+		return Input{}, nil, err
 	}
 	in := Input{Closed: is.State == "closed", Labels: is.Labels}
 	if in.Blockers, err = t.f.BlockedBy(ctx, nr); err != nil {
-		return Input{}, err
+		return Input{}, nil, err
 	}
 	if t.hasStatus() {
 		it, ok, err := t.f.IssueItem(ctx, nr)
 		if err != nil {
-			return Input{}, err
+			return Input{}, nil, err
 		}
 		if ok {
 			in.Status = it.EffectiveStatus()
@@ -151,7 +185,7 @@ func (t target) input(ctx context.Context, env Env, nr int) (Input, error) {
 	}
 	comments, err := t.f.Comments(ctx, nr)
 	if err != nil {
-		return Input{}, err
+		return Input{}, nil, err
 	}
 	if st := protocol.Classify(comments); st.State == protocol.StateQuestion {
 		in.OpenQuestion = true
@@ -159,9 +193,9 @@ func (t target) input(ctx context.Context, env Env, nr int) (Input, error) {
 		in.QuestionNeed = protocol.NeedOf(fields)
 	}
 	if in.Run, err = env.Run(ctx, t.cfg.Repo, nr); err != nil {
-		return Input{}, err
+		return Input{}, nil, err
 	}
-	return in, nil
+	return in, comments, nil
 }
 
 // refuseClosed reads only the issue and, when it is closed, writes the error line and returns
