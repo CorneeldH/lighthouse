@@ -36,7 +36,7 @@ const reply = (body: unknown, status = 200) =>
   )
 
 function stubInbox(body: unknown, status = 200) {
-  const fetch = vi.fn().mockImplementation((url: string) => (url === '/api/inbox' ? reply(body, status) : new Promise<Response>(() => {})))
+  const fetch = vi.fn().mockImplementation((url: string) => (url.startsWith('/api/inbox') ? reply(body, status) : new Promise<Response>(() => {})))
   vi.stubGlobal('fetch', fetch)
   return fetch
 }

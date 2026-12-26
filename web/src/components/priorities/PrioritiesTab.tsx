@@ -26,8 +26,9 @@ import { Toolbar } from './Toolbar'
 import { StatusView } from './StatusView'
 
 export function PrioritiesTab(): JSX.Element {
-  const { data, error, isPending } = usePriorities()
   const [prefs, setPrefs] = useState(loadPrefs)
+  // Task 9 passes the repo choice; until then every repo is read.
+  const { data, error, isPending } = usePriorities(null)
   // A passing look, like the lit chain of the graph: it outlives a change of view, not of page.
   const [highlight, setHighlight] = useState<Highlight | null>(null)
   // On window, after every listener on document: an open menu or a lit chain takes Escape first and
@@ -52,7 +53,7 @@ export function PrioritiesTab(): JSX.Element {
     [prefs.repos, slugs],
   )
   // Every open milestone of every repo (also hidden ones) plus the backlog key: a hidden repo
-  // keeps its choices. null = all on; a stored key that no longer exists is ignored.
+  // keeps its choices. A stored key that no longer exists is ignored.
   const msKeys = useMemo(
     () => [
       ...repos.flatMap((r) => (r.milestones ?? []).map((m) => milestoneKey(r.slug, m.number))),
@@ -61,9 +62,8 @@ export function PrioritiesTab(): JSX.Element {
     [repos],
   )
   const milestoneSelected = useMemo(() => {
-    const valid = prefs.milestones === null ? [] : msKeys.filter((k) => prefs.milestones?.includes(k))
-    return new Set(valid.length === 0 && prefs.milestones?.length !== 0 ? msKeys : valid)
-  }, [prefs.milestones, msKeys])
+    return new Set(msKeys.filter((k) => !prefs.hiddenMilestones.includes(k)))
+  }, [prefs.hiddenMilestones, msKeys])
   // null = every kind on.
   const waitsSelected = useMemo(() => new Set<WaitKind>(prefs.waits ?? WAIT_ORDER), [prefs.waits])
   const graph = useMemo(() => buildGraph(repos, data?.runs ?? []), [repos, data])
@@ -105,9 +105,8 @@ export function PrioritiesTab(): JSX.Element {
   const allRepos = (on: boolean) => update({ ...prefs, repos: on ? null : [] })
 
   const storeMilestones = (set: ReadonlySet<string>) => {
-    const next = msKeys.filter((k) => set.has(k))
-    // All on is stored as null so milestones that appear later start on.
-    update({ ...prefs, milestones: next.length === msKeys.length ? null : next })
+    // Only the switched-off ones are stored, so milestones that appear later start on.
+    update({ ...prefs, hiddenMilestones: msKeys.filter((k) => !set.has(k)) })
   }
   const toggleMilestone = (key: string) => {
     const set = new Set(milestoneSelected)

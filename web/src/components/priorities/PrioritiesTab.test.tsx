@@ -620,12 +620,12 @@ describe('PrioritiesTab', () => {
       }
     })
 
-    it('a chip off hides its cards, updates the number and stores milestones', async () => {
+    it('a chip off hides its cards, updates the number and stores the hidden milestones', async () => {
       await open()
       fireEvent.click(chips().getByRole('button', { name: 'a/x · Alpha' }))
       expect(cards()).toEqual(['3', '4'])
       expect(tabCount()).toBe('2')
-      expect(stored().milestones).toEqual(['a/y#m2', 'backlog'])
+      expect(stored().hiddenMilestones).toEqual(['a/x#m1'])
     })
 
     it('a repo chip off hides that repo cards and updates the number', async () => {
@@ -636,7 +636,7 @@ describe('PrioritiesTab', () => {
     })
 
     it('restores a stored key of an existing milestone', async () => {
-      localStorage.setItem('lighthouse.priorities', JSON.stringify({ view: 'status', milestones: ['a/y#m2'] }))
+      localStorage.setItem('lighthouse.priorities', JSON.stringify({ view: 'status', hiddenMilestones: ['a/x#m1', 'backlog'] }))
       stub(() => json(DATA))
       renderTab()
       await screen.findByTestId('view-status')
@@ -646,7 +646,7 @@ describe('PrioritiesTab', () => {
     })
 
     it('ignores a stored key of a milestone that no longer exists', async () => {
-      localStorage.setItem('lighthouse.priorities', JSON.stringify({ view: 'status', milestones: ['a/x#m99'] }))
+      localStorage.setItem('lighthouse.priorities', JSON.stringify({ view: 'status', hiddenMilestones: ['a/x#m99'] }))
       stub(() => json(DATA))
       renderTab()
       await screen.findByTestId('view-status')
@@ -657,15 +657,15 @@ describe('PrioritiesTab', () => {
       await open()
       fireEvent.click(screen.getByRole('button', { name: 'a/y' }))
       fireEvent.click(chips().getByRole('button', { name: 'Alpha' }))
-      expect(stored().milestones).toEqual(['a/y#m2', 'backlog'])
+      expect(stored().hiddenMilestones).toEqual(['a/x#m1'])
     })
 
-    it('stores null again when every milestone is switched back on', async () => {
+    it('stores an empty list again when every milestone is switched back on', async () => {
       await open()
       fireEvent.click(chips().getByRole('button', { name: 'a/x · Alpha' }))
-      expect(stored().milestones).toEqual(['a/y#m2', 'backlog'])
+      expect(stored().hiddenMilestones).toEqual(['a/x#m1'])
       fireEvent.click(chips().getByRole('button', { name: 'a/x · Alpha' }))
-      expect(stored().milestones).toBeNull()
+      expect(stored().hiddenMilestones).toEqual([])
     })
 
     // Six milestones plus Without milestone: past the UI-31 limit, so the filter is a dropdown.
@@ -690,21 +690,21 @@ describe('PrioritiesTab', () => {
       return screen.findByRole('menu')
     }
 
-    it('Select none in the milestone dropdown hides every card and stores an empty filter', async () => {
+    it('Select none in the milestone dropdown hides every card and stores every milestone as hidden', async () => {
       const menu = await openMenu()
       fireEvent.click(within(menu).getByRole('menuitem', { name: 'Select none' }))
       expect(cards()).toEqual([])
       expect(tabCount()).toBe('0')
-      expect(stored().milestones).toEqual([])
+      expect(stored().hiddenMilestones).toEqual(['a/x#m1', 'a/x#m2', 'a/x#m3', 'a/x#m4', 'a/x#m5', 'a/x#m6', 'backlog'])
       expect(screen.getByRole('button', { name: 'Milestone filter None' })).toBeTruthy()
     })
 
-    it('Select all after Select none shows every card again and stores null', async () => {
+    it('Select all after Select none shows every card again and stores nothing hidden', async () => {
       const menu = await openMenu()
       fireEvent.click(within(menu).getByRole('menuitem', { name: 'Select none' }))
       fireEvent.click(within(menu).getByRole('menuitem', { name: 'Select all' }))
       expect(cards()).toEqual(['1', '2', '3'])
-      expect(stored().milestones).toBeNull()
+      expect(stored().hiddenMilestones).toEqual([])
     })
 
     it('Select none in the dropdown leaves the choices of a hidden repo alone', async () => {
@@ -717,7 +717,7 @@ describe('PrioritiesTab', () => {
       fireEvent.click(screen.getByRole('button', { name: 'a/y' }))
       fireEvent.click(screen.getByRole('button', { name: 'Milestone filter All (7)' }))
       fireEvent.click(within(await screen.findByRole('menu')).getByRole('menuitem', { name: 'Select none' }))
-      expect(stored().milestones).toEqual(['a/y#m2'])
+      expect(stored().hiddenMilestones).toEqual(['a/x#m1', 'a/x#m2', 'a/x#m3', 'a/x#m4', 'a/x#m5', 'a/x#m6', 'backlog'])
       fireEvent.click(screen.getByRole('button', { name: 'a/y' }))
       expect(cards()).toEqual(['4'])
     })
@@ -726,7 +726,7 @@ describe('PrioritiesTab', () => {
       const menu = await openMenu()
       fireEvent.click(within(menu).getByRole('menuitemcheckbox', { name: 'M2' }))
       expect(cards()).toEqual(['1', '3'])
-      expect(stored().milestones).toEqual(['a/x#m1', 'a/x#m3', 'a/x#m4', 'a/x#m5', 'a/x#m6', 'backlog'])
+      expect(stored().hiddenMilestones).toEqual(['a/x#m2'])
     })
 
     it('shows the milestone chips only on the Status tab', async () => {

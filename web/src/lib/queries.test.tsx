@@ -109,7 +109,7 @@ describe('forge page polling', () => {
       <QueryClientProvider client={client}>{children}</QueryClientProvider>
     )
 
-    renderHook(() => hook(), { wrapper })
+    renderHook(() => hook([]), { wrapper })
 
     await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1))
     expect(fetchMock.mock.calls[0][0]).toBe(path)
@@ -144,19 +144,19 @@ describe('forge page staleTime', () => {
     )
 
     // Unmounted, nothing polls: only staleTime decides what a remount does.
-    const first = renderHook(() => hook(), { wrapper })
+    const first = renderHook(() => hook([]), { wrapper })
     await vi.waitFor(() => expect(first.result.current.isSuccess).toBe(true))
     expect(fetchMock).toHaveBeenCalledTimes(1)
     first.unmount()
 
     await vi.advanceTimersByTimeAsync(QUESTIONS_INTERVAL_MS - 5_000)
-    const early = renderHook(() => hook(), { wrapper })
+    const early = renderHook(() => hook([]), { wrapper })
     await vi.advanceTimersByTimeAsync(100)
     expect(fetchMock).toHaveBeenCalledTimes(1)
     early.unmount()
 
     await vi.advanceTimersByTimeAsync(10_000)
-    const late = renderHook(() => hook(), { wrapper })
+    const late = renderHook(() => hook([]), { wrapper })
     await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2))
     late.unmount()
     client.clear()
@@ -179,15 +179,91 @@ describe('usePriorities', () => {
       <QueryClientProvider client={client}>{children}</QueryClientProvider>
     )
 
-    renderHook(() => usePriorities(), { wrapper })
+    renderHook(() => usePriorities(null), { wrapper })
 
     await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1))
     expect(fetchMock.mock.calls[0][0]).toBe('/api/priorities')
-    expect(client.getQueryCache().find({ queryKey: ['priorities'] })?.observers[0].options.refetchInterval).toBe(
-      FORGE_INTERVAL_MS,
+    const query = client.getQueryCache().find({ queryKey: ['priorities', null] })
+    const interval = query?.observers[0].options.refetchInterval
+    expect(typeof interval === 'function' ? interval(query as never) : interval).toBe(FORGE_INTERVAL_MS)
+  })
+
+  it('polls fast while a requested repo still loads, and not for another repo', async () => {
+    const body = { repos: [], runs: [], sources: [{ slug: 'a/x', state: 'loading', refreshing: false }, { slug: 'a/y', state: 'ready', refreshing: false }] }
+    const fetchMock = vi.fn().mockImplementation(() => Promise.resolve(json(body)))
+    vi.stubGlobal('fetch', fetchMock)
+    const client = newQueryClient()
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <QueryClientProvider client={client}>{children}</QueryClientProvider>
     )
+    const interval = async (repos: string[]) => {
+      const view = renderHook(() => usePriorities(repos), { wrapper })
+      await vi.waitFor(() => expect(view.result.current.isSuccess).toBe(true))
+      const query = client.getQueryCache().find({ queryKey: ['priorities', repos] })
+      const fn = query?.observers[0].options.refetchInterval
+      return typeof fn === 'function' ? fn(query as never) : fn
+    }
+    expect(await interval(['a/x'])).toBe(2000)
+    expect(await interval(['a/y'])).toBe(FORGE_INTERVAL_MS)
+    client.clear()
+  })
+
+  it.each([
+    [['a/x'], '/api/priorities?repos=a%2Fx'],
+    [[], '/api/priorities?repos=none'],
+  ])('usePriorities(%j) reads %s', async (repos, url) => {
+    const fetchMock = vi.fn().mockImplementation(() => Promise.resolve(json({ repos: [], runs: [] })))
+    vi.stubGlobal('fetch', fetchMock)
+    const client = newQueryClient()
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    )
+    renderHook(() => usePriorities(repos), { wrapper })
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1))
+    expect(fetchMock.mock.calls[0][0]).toBe(url)
+    client.clear()
+  })
+
+  it('keeps the repos already shown while a new choice loads', async () => {
+    const FIRST = ['a/x']
+    const BOTH = [...FIRST, 'a/y']
+    let finish: (r: Response) => void = () => {}
+    const fetchMock = vi
+      .fn()
+      .mockImplementationOnce(() => Promise.resolve(json(prioritiesBody(Object.fromEntries(FIRST.map((r) => [r, '']))))))
+      .mockImplementationOnce(() => new Promise<Response>((resolve) => (finish = resolve)))
+    vi.stubGlobal('fetch', fetchMock)
+    const client = newQueryClient()
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    )
+    const view = renderHook(({ repos }) => usePriorities(repos), { wrapper, initialProps: { repos: FIRST } })
+    await vi.waitFor(() => expect(view.result.current.isSuccess).toBe(true))
+    view.rerender({ repos: BOTH })
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2))
+    expect(view.result.current.data?.repos.map((r) => r.slug)).toEqual(FIRST)
+    await act(async () => finish(json(prioritiesBody(Object.fromEntries(BOTH.map((r) => [r, '']))))))
+    await vi.waitFor(() => expect(view.result.current.data?.repos).toHaveLength(2))
+    client.clear()
   })
 })
+
+describe('useInbox', () => {
+  it('reads ?hidden=x for a hidden repo and nothing for none', async () => {
+    const fetchMock = vi.fn().mockImplementation(() => Promise.resolve(json({})))
+    vi.stubGlobal('fetch', fetchMock)
+    const client = newQueryClient()
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    )
+    renderHook(() => useInbox(['x']), { wrapper })
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1))
+    expect(fetchMock.mock.calls[0][0]).toBe('/api/inbox?hidden=x')
+    client.clear()
+  })
+})
+
+const ALL = [...queryKeys.priorities, null]
 
 function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
@@ -236,7 +312,7 @@ function renderRanks() {
   const wrapper = ({ children }: { children: ReactNode }) => (
     <QueryClientProvider client={client}>{children}</QueryClientProvider>
   )
-  const view = renderHook(() => ({ priorities: usePriorities(), ranks: useMilestoneRanks() }), { wrapper })
+  const view = renderHook(() => ({ priorities: usePriorities(null), ranks: useMilestoneRanks() }), { wrapper })
   return { client, ...view }
 }
 
@@ -250,7 +326,7 @@ describe('useMilestoneRanks', () => {
     act(() => result.current.ranks.mutate({ repo: 'o/r', changes: [{ number: 6, from: 2, to: 1 }] }))
 
     await vi.waitFor(() => expect(posts).toHaveLength(1))
-    expect(descriptionIn(client.getQueryData(queryKeys.priorities), 'o/r')).toBe('Pitch\nPriority: 1')
+    expect(descriptionIn(client.getQueryData(ALL), 'o/r')).toBe('Pitch\nPriority: 1')
     expect(result.current.ranks.isPending('o/r')).toBe(true)
 
     gets.push(() => Promise.resolve(json(prioritiesBody({ 'o/r': 'Pitch\nPriority: 1' }))))
@@ -258,7 +334,7 @@ describe('useMilestoneRanks', () => {
 
     await vi.waitFor(() => expect(result.current.ranks.isPending('o/r')).toBe(false))
     expect(result.current.ranks.error).toBeNull()
-    expect(descriptionIn(client.getQueryData(queryKeys.priorities), 'o/r')).toBe('Pitch\nPriority: 1')
+    expect(descriptionIn(client.getQueryData(ALL), 'o/r')).toBe('Pitch\nPriority: 1')
     client.clear()
   })
 
@@ -270,13 +346,13 @@ describe('useMilestoneRanks', () => {
 
     act(() => result.current.ranks.mutate({ repo: 'o/r', changes: [{ number: 6, from: 2, to: 1 }] }))
     await vi.waitFor(() => expect(posts).toHaveLength(1))
-    expect(descriptionIn(client.getQueryData(queryKeys.priorities), 'o/r')).toBe('Pitch\nPriority: 1')
+    expect(descriptionIn(client.getQueryData(ALL), 'o/r')).toBe('Pitch\nPriority: 1')
 
     gets.push(() => Promise.resolve(json(prioritiesBody({ 'o/r': 'Pitch\nPriority: 3' }))))
     await act(async () => posts[0].resolve(json({ detail: 'rank changed' }, 409)))
 
     await vi.waitFor(() =>
-      expect(descriptionIn(client.getQueryData(queryKeys.priorities), 'o/r')).toBe('Pitch\nPriority: 3'),
+      expect(descriptionIn(client.getQueryData(ALL), 'o/r')).toBe('Pitch\nPriority: 3'),
     )
     expect(result.current.ranks.error).toBe(RANK_CONFLICT_TEXT)
     expect(RANK_CONFLICT_TEXT).toBe('The order was just changed elsewhere; the list has been refreshed.')
@@ -301,8 +377,29 @@ describe('useMilestoneRanks', () => {
 
     await vi.waitFor(() => expect(result.current.ranks.error).toBe(text))
     await vi.waitFor(() =>
-      expect(descriptionIn(client.getQueryData(queryKeys.priorities), 'o/r')).toBe('Priority: 2'),
+      expect(descriptionIn(client.getQueryData(ALL), 'o/r')).toBe('Priority: 2'),
     )
+    client.clear()
+  })
+
+  it('edits and rolls back every cached priorities entry, whatever its repo choice', async () => {
+    const REPO = 'o/r'
+    const { gets, posts } = routeFetch()
+    gets.push(() => Promise.resolve(json(prioritiesBody({ [REPO]: 'Priority: 2' }))))
+    const { client, result } = renderRanks()
+    await vi.waitFor(() => expect(result.current.priorities.isSuccess).toBe(true))
+    const other = [...queryKeys.priorities, [REPO]]
+    client.setQueryData(other, prioritiesBody({ [REPO]: 'Priority: 2' }))
+
+    act(() => result.current.ranks.mutate({ repo: REPO, changes: [{ number: 6, from: 2, to: 1 }] }))
+    await vi.waitFor(() => expect(posts).toHaveLength(1))
+    expect(descriptionIn(client.getQueryData(ALL), REPO)).toBe('Priority: 1')
+    expect(descriptionIn(client.getQueryData(other), REPO)).toBe('Priority: 1')
+
+    gets.push(() => Promise.resolve(json(prioritiesBody({ [REPO]: 'Priority: 2' }))))
+    await act(async () => posts[0].reject(new TypeError('Failed to fetch')))
+    await vi.waitFor(() => expect(result.current.ranks.error).not.toBeNull())
+    expect(descriptionIn(client.getQueryData(other), REPO)).toBe('Priority: 2')
     client.clear()
   })
 
@@ -322,7 +419,7 @@ describe('useMilestoneRanks', () => {
     await vi.waitFor(() => expect(posts).toHaveLength(1))
     await act(async () => finishPoll(json(prioritiesBody({ 'o/r': 'Priority: 2' }))))
 
-    expect(descriptionIn(client.getQueryData(queryKeys.priorities), 'o/r')).toBe('Priority: 1')
+    expect(descriptionIn(client.getQueryData(ALL), 'o/r')).toBe('Priority: 1')
     client.clear()
   })
 
@@ -349,7 +446,7 @@ describe('useMilestoneRanks', () => {
     await vi.waitFor(() => expect(result.current.ranks.isPending('o/b')).toBe(false))
     await act(() => new Promise((resolve) => setTimeout(resolve, 20)))
     expect(result.current.ranks.isPending('o/a')).toBe(true)
-    expect(descriptionIn(client.getQueryData(queryKeys.priorities), 'o/a')).toBe('Priority: 1')
+    expect(descriptionIn(client.getQueryData(ALL), 'o/a')).toBe('Priority: 1')
 
     gets.length = 0
     gets.push(() => Promise.resolve(json(prioritiesBody({ 'o/a': 'Priority: 1', 'o/b': 'Priority: 1' }))))
@@ -374,7 +471,7 @@ describe('useMilestoneRanks', () => {
 
     // No refetch yet (B still runs), but A is back on the server state and B keeps its edit.
     expect(fetchMock.mock.calls.filter(([url]) => url === '/api/priorities')).toHaveLength(1)
-    const data = client.getQueryData<PrioritiesData>(queryKeys.priorities)
+    const data = client.getQueryData<PrioritiesData>(ALL)
     expect(descriptionIn(data, 'o/a')).toBe('Priority: 2')
     expect(descriptionIn(data, 'o/b')).toBe('Priority: 1')
     expect(result.current.ranks.isPending('o/b')).toBe(true)
@@ -418,7 +515,7 @@ describe('useMilestoneRanks', () => {
     await vi.waitFor(() => expect(posts).toHaveLength(1))
     await act(() => new Promise((resolve) => setTimeout(resolve, 20)))
     expect(fetchMock.mock.calls.filter(([url]) => url === '/api/priorities/milestone-ranks')).toHaveLength(1)
-    expect(descriptionIn(client.getQueryData(queryKeys.priorities), 'o/r')).toBe('Priority: 1')
+    expect(descriptionIn(client.getQueryData(ALL), 'o/r')).toBe('Priority: 1')
 
     gets.push(() => Promise.resolve(json(prioritiesBody({ 'o/r': 'Priority: 1' }))))
     await act(async () => posts[0].resolve(json({ written: [6] })))

@@ -9,9 +9,9 @@ import { Stack } from './Stack'
 // The two stacks of the Inbox side by side, under each other on a narrow screen, with a repo filter
 // above them once the items come from more than one repo.
 export function Stacks(): JSX.Element {
-  const { data, error, isPending } = useInbox()
-  const loading = isPending && !error
   const [hidden, setHidden] = useState(() => new Set(loadHiddenRepos()))
+  const { data, error, isPending } = useInbox([...hidden].sort())
+  const loading = isPending && !error
 
   const { repos, selected, action, session } = useMemo(() => inboxView(data, hidden), [data, hidden])
 
