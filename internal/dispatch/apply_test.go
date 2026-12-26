@@ -1942,6 +1942,11 @@ func TestParkThenUnparkRoundTrip(t *testing.T) {
 	if got := tick(); len(got) != 0 {
 		t.Fatalf("tick 2, blocker open = %v, want nothing", got)
 	}
+	// Only a legacy Parked (no stays: controller) on To do is unparked; the park above still
+	// moves to To do, so make its comment the legacy one of an earlier tick.
+	for i := range p.bodies {
+		p.bodies[i] = strings.ReplaceAll(p.bodies[i], "\nstays: controller", "")
+	}
 	blocker.MergedPR = true // the blocker in another repo has a merged PR: no longer active
 	if got := tick(); !reflect.DeepEqual(got, []Kind{KindUnpark}) {
 		t.Fatalf("tick 3 = %v, want unpark", got)

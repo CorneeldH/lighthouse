@@ -524,7 +524,7 @@ func (c issueCtx) rules(in Input) []planned {
 		out = c.controllerRule(out, fix, fixRow)
 	case statusOnHold:
 		// The remnant of the old parking: unparked as before, never set again.
-		if c.ownParked() && !c.active() {
+		if c.ownLegacyParked() && !c.active() {
 			out = append(out, planned{Action: c.board(KindUnpark)})
 		}
 	}
@@ -661,7 +661,7 @@ func (c issueCtx) toDoRule() []planned {
 // blocked_external label stays: a human holds it, and an unpark would flip it back and forth
 // with the todo of a labelled Controller item.
 func (c issueCtx) unparkToDo() (planned, bool) {
-	if c.it.State != "OPEN" || heldByHuman(c.it.Labels, c.repo.Labels) || !c.ownParked() || c.active() {
+	if c.it.State != "OPEN" || heldByHuman(c.it.Labels, c.repo.Labels) || !c.ownLegacyParked() || c.active() {
 		return planned{}, false
 	}
 	return planned{Action: c.board(KindUnpark)}, true
@@ -3132,6 +3132,18 @@ func (c issueCtx) ownParked() bool { return ownParkedBy(c.hs, c.repo.Snapshot.To
 func ownParkedBy(hs []parsed, login string) bool {
 	p := lastProtocol(hs)
 	return p != nil && p.Header.Kind == protocol.KindParked && p.Comment.Author == login
+}
+
+// ownLegacyParked is ownParked for a Parked without `stays: controller`: the old parking, which
+// moved the item to To do. A Parked that stays on Controller is no reason to unpark.
+func (c issueCtx) ownLegacyParked() bool {
+	return ownLegacyParkedBy(c.hs, c.repo.Snapshot.TokenLogin)
+}
+
+// ownLegacyParkedBy reports whether the last protocol comment of hs is a Parked by login that
+// lacks `stays: controller`.
+func ownLegacyParkedBy(hs []parsed, login string) bool {
+	return ownParkedBy(hs, login) && !protocol.ParkedStaysOnController(lastProtocol(hs).Header)
 }
 
 // lastProtocol returns the last protocol comment that is no Rebased and no Decision, nil when
