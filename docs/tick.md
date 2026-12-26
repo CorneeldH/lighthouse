@@ -1785,9 +1785,19 @@ host. Per kandidaat, in deze volgorde; de eerste dichte rem geeft de uitstelteks
 | Geheugendruk | PSI `full` `avg60` (uit `/proc/pressure/memory`) >= `max_mem_pressure_pct`; `0` = uit; niet gemeten = open | `memory: pressure full avg60 10.1 % >= 5.0 %` |
 | CPU-druk | PSI `some` `avg60` (uit `/proc/pressure/cpu`) >= `max_cpu_pressure_pct`; `0` = uit; niet gemeten = open | `cpu: pressure some avg60 30.0 % >= 25.0 %` |
 | Plekken | `in_use` plus de al toegelaten starts >= `slots` | `slots: 4 of 4 in use` |
+| Milestone-plek | de start is van een issue zonder open milestone, de repo heeft minstens één open milestone, en na de al toegelaten starts is er nog maar één plek vrij (of minder) | `milestone: 1 of 3 slots free, one kept for milestone work` |
 | Software | profiel `software`, en `software_in_use` plus de al toegelaten software-starts >= `max_software` | `software: 2 of 2 in use` |
 
 - Triage gebruikt dezelfde uitsteltekst voor de usage-rem.
+- **Milestone-plek.** Wie met milestones werkt, zegt daarmee wat belangrijk is; de volgorde helpt
+  alleen tussen starts die tegelijk klaarstaan, niet als de plekken al vol zitten met werk zonder
+  milestone. Daarom houdt de rem de laatste vrije plek vrij: een start van een issue zonder open
+  milestone wacht zolang er nog maar één plek vrij is, in een repo met minstens één open milestone.
+  Er is geen instelling voor. Grenzen: een prio-gewicht boven 0 telt als werk met prioriteit, en
+  `P0` gaat voor de regel; een run die al een plek heeft en een hervatting vallen erbuiten; bij één
+  plek in totaal geldt de regel niet; op een node telt hij per node. Heeft de repo geen open
+  milestones, dan verandert er niets. Een milestone zonder `Priority: N` telt wel als milestone. De
+  reden staat bij het issue in de Queue.
 - **Geheugendruk.** De rem stelt een start of hervatting uit als de geheugendruk van de host hoog is,
   ook als `MemAvailable` ruim genoeg is. Hij leest niet de regel `some`, maar alleen de regel `full` van
   `/proc/pressure/memory` (PSI): het deel van de tijd dat alle taken tegelijk op geheugen wachten. Reden
