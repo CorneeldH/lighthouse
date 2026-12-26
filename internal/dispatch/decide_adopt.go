@@ -1,8 +1,6 @@
 package dispatch
 
 import (
-	"context"
-	"errors"
 	"slices"
 
 	"github.com/CorneeldH/lighthouse/internal/decision"
@@ -42,9 +40,4 @@ func (b *Brake) withoutHeldAdopt(ps []planned) []planned {
 		return ps
 	}
 	return slices.DeleteFunc(slices.Clone(ps), func(p planned) bool { return p.Kind == KindAdoptDecide })
-}
-
-// adoptDecide is filled in by the executor of the adopt point.
-func (ap applier) adoptDecide(_ context.Context, _ Action, _ *Result) error {
-	return errors.New("not implemented")
 }
