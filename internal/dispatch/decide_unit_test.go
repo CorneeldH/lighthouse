@@ -1,6 +1,8 @@
 package dispatch
 
 import (
+	"github.com/CorneeldH/lighthouse/internal/hostconfig"
+	"github.com/CorneeldH/lighthouse/internal/runs"
 	"testing"
 	"time"
 
@@ -96,4 +98,26 @@ func TestUnitInactiveNormalCourse(t *testing.T) {
 			}
 		}
 	})
+}
+
+// A unit that stops changes no stand, so the fingerprint must see it, else the tick does not
+// gather and Decide never runs; the first minute after the start is a boundary the tick wakes at.
+func TestUnitStopWakesTick(t *testing.T) {
+	started := time.Date(2026, 10, 31, 10, 0, 0, 0, time.UTC)
+	open := []runs.OpenRun{{ID: 5, Issue: 7, StartedAt: started}}
+	pre := func(u *workplace.UnitState) Pre {
+		return Pre{OpenRuns: open, Stands: map[int64]workplace.Stand{5: workplace.Working},
+			Runs: map[int64]RunState{5: {Unit: u}}}
+	}
+	if Fingerprint(pre(&workplace.UnitState{Active: true})) == Fingerprint(pre(&workplace.UnitState{})) {
+		t.Error("fingerprint unchanged after the unit stopped")
+	}
+	if Fingerprint(pre(nil)) != Fingerprint(pre(&workplace.UnitState{Active: true})) {
+		t.Error("an active or unmeasured unit must hash alike")
+	}
+	d := hostconfig.Dispatch{MaxWait: time.Hour}
+	got := Boundaries(d, open, map[int64]RunState{5: {Unit: &workplace.UnitState{}}}, nil, started.Add(time.Second))
+	if !containsTime(got, started.Add(unitGraceAge)) {
+		t.Errorf("no boundary at the end of the unit grace in %v", got)
+	}
 }

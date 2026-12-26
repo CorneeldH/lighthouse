@@ -175,6 +175,10 @@ func Boundaries(d hostconfig.Dispatch, open []runs.OpenRun, states map[int64]Run
 		if s.Permission != nil {
 			out = append(out, s.Permission.At.Add(d.MaxWait))
 		}
+		if s.Unit != nil && !s.Unit.Active {
+			// An inactive unit measured within its first minute counts only after unitGraceAge.
+			out = append(out, r.StartedAt.Add(unitGraceAge))
+		}
 	}
 	for _, m := range markers {
 		if reset, ok := m.Reset(); ok {
