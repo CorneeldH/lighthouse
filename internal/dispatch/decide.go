@@ -2235,8 +2235,8 @@ func validQuestionTarget(h protocol.Header) bool {
 // answer resumes the session of the last turn when that is a Question with a session and an
 // answer follows it. A session no run of this issue has resumes nothing: a Question carrying
 // another issue's session never resumes that run, and neither does a Question without a session
-// that is not the pusher's: both go back once. A Question on workflow-merge or decisions-change
-// goes to answerDecision first, whatever its fields: it never resumes a session.
+// that is not the pusher's: both go back once. A Question on workflow-merge, decisions-change or
+// ci-rerun goes to answerDecision first, whatever its fields: it never resumes a session.
 func (c issueCtx) answer() (planned, bool) {
 	q := lastTurn(c.hs)
 	if q == nil || q.Header.Kind != protocol.KindQuestion {
@@ -2246,7 +2246,7 @@ func (c issueCtx) answer() (planned, bool) {
 	if !ok {
 		return planned{}, false
 	}
-	if mergeQuestion(q.Header) || decisionsQuestion(q.Header) {
+	if mergeQuestion(q.Header) || decisionsQuestion(q.Header) || ciRerunQuestion(q.Header) {
 		return c.answerDecision(q)
 	}
 	if reason := q.Header.Fields["reason"]; reason != "" {

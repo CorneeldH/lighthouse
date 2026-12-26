@@ -25,11 +25,11 @@ func investigateKey(id int64) string {
 // posts and gives back itself (§B1): own work outside a hands Question (returnOwnWork), a launch
 // refused twice (returnStartFailed, and its decide twin startFailed), and a push recovery that
 // cannot hand on (recoverReturn). A human no on a decision point goes back to that human as they
-// decided it (reason_decision_no and its ceiling).
+// decided it (reason_decision_no and its ceiling, and the red of ci-rerun and its ceiling).
 var notInvestigated = []string{
 	"reason_needs_brainstorm", "reason_interactive",
 	"reason_own_work", "reason_handoff_outside", "reason_start_failed", "reason_pusher_no_after",
-	"reason_decision_no", "reason_decision_no_ceiling",
+	"reason_decision_no", "reason_decision_no_ceiling", "reason_ci_rerun_red", "reason_ci_rerun_red_ceiling",
 }
 
 // investigation is where the investigation of a Returned runs: the run row that gave it back, or

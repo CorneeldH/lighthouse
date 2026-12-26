@@ -20,6 +20,11 @@ const (
 	// decision row (Command cmdDecision) under TriggerKey for SessionID on Branch: no workspace,
 	// no process. A failed post claims nothing.
 	KindClaimDecision Kind = "claim_decision"
+	// KindRerunJob posts Decision, a human flaky, as the 🤖 Decision, opens the processless decision
+	// row under TriggerKey for SessionID on Branch as KindClaimDecision does, and then runs the red
+	// job Job of PR again, only while its head is still HeadSHA. A failed post reruns nothing; a
+	// rerun the forge refuses closes the row as failed.
+	KindRerunJob Kind = "rerun_job"
 )
 
 // decisionsArg is the close reason of a run that asked the decisions-change Question about PR pr

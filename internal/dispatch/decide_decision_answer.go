@@ -26,13 +26,13 @@ func pointQuestion(h protocol.Header, point string) bool {
 	return h.Kind == protocol.KindQuestion && h.Fields["point"] == point && h.Fields["pr"] != "" && h.Fields["head"] != ""
 }
 
-// answerDecision handles a yes or no to a merge or decisions-change Question. Only the first
-// readable answer counts (decision.ParseAnswer over answersTo); without one nothing happens and
-// the Question stays open. It never resumes a session. The answer binds to the row that asked
+// answerDecision handles a yes or no to a merge or decisions-change Question, and an answer id to
+// a ci-rerun Question. Only the first readable answer counts (readAnswer over answersTo); without
+// one nothing happens and the Question stays open. It never resumes a session. The answer binds to the row that asked
 // exactly this point and object (askingRow): without one the issue goes back. The action of an
 // answer carries no CommentID: no 🚀 goes on the answer, so the first answer stays the first.
 func (c issueCtx) answerDecision(q *parsed) (planned, bool) {
-	ans, answer, reason, ok := c.firstReadable(q.Comment.ID)
+	ans, answer, reason, ok := c.firstReadable(q.Comment.ID, readAnswer(q.Header))
 	pr, head, valid := decision.ParseObjectPR("pr:" + q.Header.Fields["pr"] + "@" + q.Header.Fields["head"])
 	if !ok || !valid {
 		return planned{}, false
@@ -42,40 +42,46 @@ func (c issueCtx) answerDecision(q *parsed) (planned, bool) {
 		return c.returned("reason_answer_no_object", ""), true
 	}
 	d := *withAnswer(*askedOf(row, "", q, ans), answer)
-	p, ok := c.answerRoute(q, pr, head, reason, d, parseTime(ans.CreatedAt))
+	p, ok := c.answerRoute(q, row, pr, head, reason, d, parseTime(ans.CreatedAt))
 	p.AskingRunID = row.ID // the row a no with no executing row attaches its shadow verdict to
 	return p, ok
 }
 
-// answerRoute is the plan of the human answer d to Question q about PR pr on head.
-func (c issueCtx) answerRoute(q *parsed, pr int, head, reason string, d decision.Decision, at time.Time) (planned, bool) {
+// answerRoute is the plan of the human answer d to Question q about PR pr on head, which row asked.
+func (c issueCtx) answerRoute(q *parsed, row runs.Row, pr int, head, reason string, d decision.Decision, at time.Time) (planned, bool) {
 	switch {
+	case ciRerunQuestion(q.Header):
+		job, _ := askedJob(row, pr, head)
+		return c.answerCIRerun(pr, head, job, reason, d)
 	case decisionsQuestion(q.Header):
 		return c.decisionsAnswer(pr, head, reason, d)
 	case d.Answer == decision.AnswerYes:
 		return c.mergeYes(pr, head, d, at)
 	}
-	return c.decisionNo(pr, head, "", reason, d)
+	return c.decisionNo(pr, head, "", reason, d, decisionNoReasons)
 }
 
 // askingRow is the row that asked Question q about PR pr on head: the merge pusher's row for a
-// merge Question, the closed run for a decisions-change Question.
+// merge Question, the closed run for a decisions-change or a ci-rerun Question.
 func (c issueCtx) askingRow(q *parsed, pr int, head string) (runs.Row, bool) {
-	if mergeQuestion(q.Header) {
+	switch {
+	case mergeQuestion(q.Header):
 		return c.newestAsking(q.Time, func(r runs.Row) bool { return c.asksMerge(r, decision.ObjectPR(pr, head)) })
+	case ciRerunQuestion(q.Header):
+		return c.newestAsking(q.Time, func(r runs.Row) bool { return c.asksCIRerun(r, pr, head) })
 	}
 	return c.newestAsking(q.Time, func(r runs.Row) bool { return c.asksDecisions(r, pr, head) })
 }
 
-// firstReadable is the first human answer to the comment with id that reads as yes or no, with
-// its answer and reason; ok false when none does. A comment of the token login is no human
-// answer: a machine says yes only through its own decider.
-func (c issueCtx) firstReadable(id int64) (ans Comment, answer, reason string, ok bool) {
+// firstReadable is the first human answer to the comment with id that read reads, with its
+// answer and reason; ok false when none does. A comment of the token login is no human answer: a
+// machine says yes only through its own decider.
+func (c issueCtx) firstReadable(id int64, read func(string) (string, string, bool)) (ans Comment, answer, reason string, ok bool) {
 	for _, com := range c.answersTo(id) {
 		if com.Author == c.repo.Snapshot.TokenLogin {
 			continue
 		}
-		if answer, reason, ok = decision.ParseAnswer(com.Body); ok {
+		if answer, reason, ok = read(com.Body); ok {
 			return com, answer, reason, true
 		}
 	}
@@ -146,7 +152,7 @@ func (c issueCtx) mergeYes(pr int, head string, d decision.Decision, at time.Tim
 // open neither); a no is the fix-pr run of decisionNo, with that session.
 func (c issueCtx) decisionsAnswer(pr int, head, reason string, d decision.Decision) (planned, bool) {
 	if d.Answer != decision.AnswerYes {
-		return c.decisionNo(pr, head, d.Session, reason, d)
+		return c.decisionNo(pr, head, d.Session, reason, d, decisionNoReasons)
 	}
 	key := decision.Key(decision.PointDecisionsChange, decision.ObjectPR(pr, head))
 	open, ok := c.openPR(pr)
@@ -176,48 +182,60 @@ func (c issueCtx) claimDecision(key string, pr forge.PR, session string, d decis
 	return planned{Action: a}
 }
 
+// noReasons are the reason keys of a human no: no for its fix-pr start and its Returned, ceiling
+// for the Returned at the fix-pr ceiling.
+type noReasons struct{ no, ceiling string }
+
+var (
+	// decisionNoReasons are those of a no to workflow-merge or decisions-change.
+	decisionNoReasons = noReasons{no: "reason_decision_no", ceiling: "reason_decision_no_ceiling"}
+	// ciRerunRedReasons are those of a red to ci-rerun: the human found the job truly red.
+	ciRerunRedReasons = noReasons{no: "reason_ci_rerun_red", ceiling: "reason_ci_rerun_red_ceiling"}
+)
+
 // decisionNo is the fix-pr start of a human no on PR pr at head, carrying d (decisionNoFix), with
-// session as the session of a Returned. A PR that is no longer open, or whose branch is not this
-// repository's to work on, starts nothing: the issue goes back with the no and its reason.
-func (c issueCtx) decisionNo(pr int, head, session, reason string, d decision.Decision) (planned, bool) {
+// session as the session of a Returned and keys as its reasons. A PR that is no longer open, or
+// whose branch is not this repository's to work on, starts nothing: the issue goes back with the
+// no and its reason.
+func (c issueCtx) decisionNo(pr int, head, session, reason string, d decision.Decision, keys noReasons) (planned, bool) {
 	i := slices.IndexFunc(c.it.PRs, func(p forge.PR) bool {
 		return p.Number == pr && p.State == "OPEN" && validBranch(p.HeadRef) && !p.CrossRepo
 	})
 	if i < 0 {
-		p := c.returned("reason_decision_no", reason)
+		p := c.returned(keys.no, reason)
 		p.SessionID, p.Decision = session, &d
 		return p, true
 	}
 	asked := c.it.PRs[i]
 	asked.HeadSHA = head // the fix-pr key is of the head the no answered
-	return c.decisionNoFix(asked, session, reason, d)
+	return c.decisionNoFix(asked, session, reason, d, keys)
 }
 
-// decisionNoFix plans the fix-pr start for a human no on pr at pr.HeadSHA: reason_decision_no with
-// the human reason as argument, carrying d (apply posts it as the 🤖 Decision first). session is
-// the session of the Returned; a KindStart gets a new one (claimStart). At maxFixPRRuns fix-pr
-// runs on the PR the issue goes back with reason_decision_no_ceiling; a fix-pr key a run already
-// spent gives it back with reason_decision_no, as fixPR does; the ceiling wins when both hold.
-func (c issueCtx) decisionNoFix(pr forge.PR, session, reason string, d decision.Decision) (planned, bool) {
+// decisionNoFix plans the fix-pr start for a human no on pr at pr.HeadSHA: keys.no with the human
+// reason as argument, carrying d (apply posts it as the 🤖 Decision first). session is the
+// session of the Returned; a KindStart gets a new one (claimStart). At maxFixPRRuns fix-pr runs on
+// the PR the issue goes back with keys.ceiling; a fix-pr key a run already spent gives it back
+// with keys.no, as fixPR does; the ceiling wins when both hold.
+func (c issueCtx) decisionNoFix(pr forge.PR, session, reason string, d decision.Decision, keys noReasons) (planned, bool) {
 	key := fixPRKey(pr.Number, pr.HeadSHA)
 	var p planned
 	switch {
 	case fixPRRuns(c.repo.History, c.it.Issue, pr.Number) >= maxFixPRRuns:
-		p = c.returned("reason_decision_no_ceiling", reason)
+		p = c.returned(keys.ceiling, reason)
 	case c.spent(key):
-		p = c.returned("reason_decision_no", reason)
+		p = c.returned(keys.no, reason)
 	default:
-		p = c.decisionFixStart(pr, key, reason)
+		p = c.decisionFixStart(pr, key, keys.no, reason)
 	}
 	p.SessionID, p.Decision = session, &d
 	return p, true
 }
 
-// decisionFixStart is the fix-pr start on pr under key for a human no with reason. It replaces no
-// run that closes in this tick, so it takes a slot of its own.
-func (c issueCtx) decisionFixStart(pr forge.PR, key, reason string) planned {
+// decisionFixStart is the fix-pr start on pr under key for a human no with reason, under the
+// reason key why. It replaces no run that closes in this tick, so it takes a slot of its own.
+func (c issueCtx) decisionFixStart(pr forge.PR, key, why, reason string) planned {
 	a := c.fresh(triggerFixPR, key, cmdFixPR+" "+strconv.Itoa(pr.Number), pr.HeadRef)
-	a.Reason, a.ReasonArg = "reason_decision_no", reason
+	a.Reason, a.ReasonArg = why, reason
 	a.Cause = causeOf(a.Reason, reason)
 	a.Prompt = c.fixPRPrompt(a.Command, a.Cause, earlierFixPRRuns(c.repo.History, c.it.Issue, pr.Number))
 	return c.planned(a, c.now)
