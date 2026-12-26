@@ -272,13 +272,18 @@ it as `owner/name#number`. Every `owner/name#number` in the UI links to
 - Without `[dispatch] repos`: the one repository of `--repo owner/name` on `lighthouse serve`, or
   `LIGHTHOUSE_FORGE_REPO=owner/name`.
 
-`/api/questions` and `/api/returned` do not call GitHub per request: they show one shared overview
-that `serve` builds at start and then every 90 s (start to start, never two builds at once,
-a time-out of 60 s per build, three times the 16–20 s of a live build). A build that fails is retried after 20 s, and until one succeeds
-both endpoints answer 502 (503 without repositories or without a token) instead of old data. The first request after
-a start waits for the first build. So `serve` reads GitHub also when nobody looks: 40 builds an
-hour per set of repositories. The page re-reads that overview every 15 s; that reads memory, not GitHub. Its Refresh button
-re-reads it too; it does not start a build.
+`/api/questions` and `/api/returned` do not call GitHub per request: `serve` keeps an overview per
+repository and builds it only on demand. A request wakes every repository it reads for 10 minutes;
+a repository nobody asked for in those 10 minutes sleeps and `serve` does not read it. An awake
+repository is rebuilt every 90 s (start to start, never two builds of one repository at once, a
+time-out of 60 s per build, each repository with its own deadline); a build that fails is retried
+after 20 s. Both endpoints are strict: a repository without an overview, or with one older than
+150 s (the interval plus the time-out), makes the request wait for a new build, also when it was
+asleep; a repository whose last build failed makes both answer 502 with its name (503 without
+repositories or without a token), never older data. So the first request after a start, or after a
+repository slept, waits for a build. While the page is open its poll of every 15 s keeps the
+repositories awake and mostly reads memory. Its Refresh button re-reads the same way: it starts a
+build only for a repository whose overview is older than 150 s.
 
 Without `serve`, `lighthouse questions` and `lighthouse returned` print the same two lists in the
 terminal (`--json` prints the body of the endpoint). They read the forge fresh on every call: a
