@@ -993,7 +993,7 @@
               "level": "advanced",
               "required": "no",
               "default": [],
-              "about": "The names of the CI jobs whose duration the check watches; empty watches none.",
+              "about": "The names of the CI jobs whose duration the check watches; empty watches every job whose name contains `test`, in any case.",
               "example": [
                 "go"
               ],
