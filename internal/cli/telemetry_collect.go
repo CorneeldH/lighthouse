@@ -89,6 +89,9 @@ func newTelemetryCollectCommand(env collectEnv) *cobra.Command {
 			"With [agentsview] in host.toml the Codex and OpenCode sessions of the repo are read from\n" +
 			"agentsview too, without a trajectory; a child session counts in its root. The pass ends with\n" +
 			"one line agentsview: <state> and stores that state; agentsview is never a reason to fail.\n\n" +
+			"With [telemetry] otel_dir in host.toml the OTLP/JSON files in that directory (Claude Code and\n" +
+			"Codex logs) are read as well, from where the previous pass stopped; the pass ends with one\n" +
+			"line otel: <state>. Without otel_dir nothing is read and no line is printed.\n\n" +
 			"--since-last leaves a transcript that did not change since the last pass. --dry-run opens\n" +
 			"the database read-only without migrating it, writes nothing (no sidecar either) and\n" +
 			"prints what it would do; a database that does not exist is reported.\n\n" +
@@ -170,6 +173,7 @@ func runCollect(ctx context.Context, env collectEnv, opts collectOpts) (collectS
 		out, err := collectOne(ctx, env, st, f, procOpt)
 		sum.record(f, out, err, opts.DryRun)
 	}
+	collectOtel(ctx, env, st, repo, procOpt, &sum)
 	status, client := collectAgentsview(ctx, env, st, repo, roots, procOpt, &sum)
 	compareClaude(ctx, env, client, status, st, repo, found, procOpt, &sum)
 	if !opts.DryRun {

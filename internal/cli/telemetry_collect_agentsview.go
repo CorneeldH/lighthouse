@@ -270,8 +270,11 @@ func codexStatus(ctx context.Context, db *sql.DB, window []agentsview.Session, s
 }
 
 // statusLine is the line of the source status in the collect output.
-func statusLine(s telemetry.SourceStatus) string {
-	line := "agentsview: " + s.State
+func statusLine(s telemetry.SourceStatus) string { return sourceLine(agentsviewSource, s) }
+
+// sourceLine is the line of the status of source in the collect output.
+func sourceLine(source string, s telemetry.SourceStatus) string {
+	line := source + ": " + s.State
 	if r := telemetry.SourceReason(s.State); r != "" {
 		line += " (" + r + ")"
 	}

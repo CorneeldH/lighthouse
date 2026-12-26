@@ -726,6 +726,23 @@ func TestLoadTelemetry(t *testing.T) {
 	})
 }
 
+func TestLoadTelemetryOtelDir(t *testing.T) {
+	dir := t.TempDir()
+	got, err := LoadTelemetry(writeHost(t, "[telemetry]\notel_dir = \""+dir+"\"\n"))
+	if err != nil || got.OtelDir != dir {
+		t.Errorf("absolute: LoadTelemetry = %+v, %v; want OtelDir %q", got, err, dir)
+	}
+	got, err = LoadTelemetry(writeHost(t, "[telemetry]\nproposals_repo = \"o/r\"\n"))
+	if err != nil || got.OtelDir != "" {
+		t.Errorf("absent: LoadTelemetry = %+v, %v; want empty OtelDir", got, err)
+	}
+	_, err = LoadTelemetry(writeHost(t, "[telemetry]\notel_dir = \"rel/dir\"\n"))
+	want := `telemetry.otel_dir: "rel/dir" is not an absolute path`
+	if err == nil || err.Error() != want {
+		t.Errorf("relative: err = %v, want %q", err, want)
+	}
+}
+
 func TestLoadAgentsViewUrl(t *testing.T) {
 	got, err := LoadAgentsView(writeHost(t, "[agentsview]\nurl = \"http://127.0.0.1:8080\"\n"))
 	want := AgentsView{URL: "http://127.0.0.1:8080", Enabled: true, Decided: true}

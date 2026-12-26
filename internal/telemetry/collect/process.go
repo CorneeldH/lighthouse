@@ -39,6 +39,10 @@ type Source struct {
 	// Unlinked, when set, is the unlinked_reason of the session: it gets no trajectory, no plan
 	// and no question events. A run with the same session id still takes the transcript.
 	Unlinked string
+	// KeepLink keeps the link of an existing session that already has a trajectory; ChainPart is
+	// the chain part of the session. Both go to the session record as they are.
+	KeepLink  bool
+	ChainPart string
 	// MTime is the newest mtime of the main and subagent files, or the last activity a source
 	// reports; zero for raw bytes without an mtime (the rule for those is in Process).
 	MTime time.Time
@@ -336,7 +340,7 @@ func writeSession(ctx context.Context, db *sql.DB, src Source, opt Options, rd r
 			Origin: telemetry.Origin{Source: src.name(), SourceID: src.name() + ":" + src.SessionID, RecordedAt: src.Recorded},
 			Repo:   opt.Repo, Harness: src.harness(), SessionKey: src.SessionID, TranscriptPath: src.TranscriptPath,
 			DefaultBranch: opt.DefaultBranch, Lines: lines, StartedAt: started, EndedAt: endedAt,
-			Unlinked: src.Unlinked,
+			Unlinked: src.Unlinked, KeepLink: src.KeepLink, ChainPart: src.ChainPart,
 		})
 		if err != nil {
 			return err
@@ -454,7 +458,7 @@ func writeSetupAndUsage(ctx context.Context, tx *telemetry.Tx, w writing) error 
 			Cost: u.Cost,
 		}
 		if u.Cost != nil {
-			ur.CostKind = "estimate"
+			ur.CostKind = u.CostKind
 		}
 		if _, _, err := tx.RecordUsage(ctx, ur); err != nil {
 			return err

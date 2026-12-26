@@ -34,6 +34,7 @@ repo_only:
 | [server](server.md) | 12 packages: internal/forgecache, internal/hubsync, internal/inbox, internal/overview, internal/priorities, internal/prioweight, internal/report, internal/server, internal/steer, internal/store, internal/telemetry/report, internal/web |
 | [settings](settings.md) | 1 packages: internal/settingspr |
 | [usage](usage.md) | 3 packages: internal/park, internal/usage, internal/usageguard |
+| — | 1 packages: internal/telemetry/otel |
 | [packs](packs.md) | 8 packs: core, demo-video, expo, go, node, powershell, python, shell; 7 workflows |
 
 ## This repo only
@@ -44,7 +45,6 @@ repo_only:
 | [meta](meta.md) | 6 packages: ci/changelog, ci/domains, ci/loop_roadmap, e2e, internal/repopins, internal/stubbin; 4 workflows |
 | [product](product.md) | 2 packages: tools/check_cla, tools/servedir; 9 workflows |
 | [server](server.md) | 1 packages: internal/telemetry/report/e2efixture |
-| — | 1 packages: internal/telemetry/otel |
 | — | internal/**/…test (8) |
 | — | 6 installed copies of pack workflows |
 
