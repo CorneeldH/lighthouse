@@ -4,7 +4,8 @@ import { type GNode, type NodeKey, depsInView } from '@/lib/priorities/derive'
 import { NO_MILESTONE_COLOR } from '@/lib/priorities/palette'
 import { matchesHighlight } from '@/lib/priorities/highlight'
 import { STATE_LABEL } from '@/lib/priorities/stateLabel'
-import { COL_GAP, NODE_W, edgePath, layoutGraph, orderKey } from './layout'
+import { type DepsInteraction, DepsGraph } from './DepsGraph'
+import { NODE_W, orderKey } from './layout'
 import { NodeCard } from './NodeCard'
 import type { ViewProps } from './types'
 
@@ -57,7 +58,6 @@ export function DepsView({ graph, repos, selected, colors, depsOrder, highlight 
   const tipId = useId()
   const [pinned, setPinned] = useState<NodeKey | null>(null)
   const pointer = useRef('mouse')
-  const scroll = useRef<HTMLDivElement>(null)
 
   // A click on the graph background or Escape drops the touch pin; Escape also closes the tooltip
   // of a hovered or focused card (WCAG 1.4.13). A node click stops propagation, so it never
@@ -72,7 +72,7 @@ export function DepsView({ graph, repos, selected, colors, depsOrder, highlight 
         setHover(null)
         setTip(null)
       }
-      if (escape || (!(e instanceof KeyboardEvent) && scroll.current?.contains(e.target as Node))) setPinned(null)
+      if (escape || (!(e instanceof KeyboardEvent) && (e.target as Element).closest?.('[data-testid=graph-scroll], [data-testid=graph-scroll-blocked]'))) setPinned(null)
     }
     // A fixed tooltip would stay behind while its card scrolls away.
     const drop = () => setTip(null)
@@ -103,7 +103,7 @@ export function DepsView({ graph, repos, selected, colors, depsOrder, highlight 
       down.set(e.from, [...(down.get(e.from) ?? []), e.to])
       up.set(e.to, [...(up.get(e.to) ?? []), e.from])
     }
-    return { nodes, edges, blockedExternal, down, up, laid: layoutGraph(nodes, edges, depsOrder) }
+    return { nodes, edges, blockedExternal, down, up }
   }, [graph, repos, selected, depsOrder])
 
   const focus = pinned ?? hover
@@ -118,14 +118,12 @@ export function DepsView({ graph, repos, selected, colors, depsOrder, highlight 
     return n === undefined || matchesHighlight(highlight, n)
   }
   const prefix = selected.size > 1
-  const pos = new Map(model.laid.nodes.map((n) => [n.key, n]))
-  const depths = [...new Set(model.nodes.map((n) => n.depth))].sort((a, b) => a - b)
+  const members = useMemo(
+    () => new Set(model.nodes.filter((n) => !n.external && selected.has(n.repo)).map((n) => n.key)),
+    [model, selected],
+  )
   const { blockedExternal } = model
 
-  const colorOf = (n: (typeof model.nodes)[number]): string => {
-    const grey = n.external || !selected.has(n.repo)
-    return grey || !n.milestone ? NO_MILESTONE_COLOR : (colors.get(`${n.repo}#m${n.milestone.number}`) ?? NO_MILESTONE_COLOR)
-  }
   const showTip = (node: GNode, color: string) => (e: { currentTarget: Element }) =>
     setTip({ node, color, rect: e.currentTarget.getBoundingClientRect() })
   const hideTip = () => setTip(null)
@@ -139,103 +137,40 @@ export function DepsView({ graph, repos, selected, colors, depsOrder, highlight 
     }
   }
 
+  const interaction: DepsInteraction = {
+    setHover,
+    showTip,
+    hideTip,
+    onClick,
+    onPointerDown: (e) => {
+      pointer.current = e.pointerType
+    },
+    onPointerEnter: (e) => {
+      // A real mouse takes over from a touch pin, or the pin would shadow the hover.
+      if (e.pointerType !== 'touch') setPinned(null)
+    },
+    describedBy: (key) => (tip?.node.key === key ? tipId : undefined),
+  }
+
   return (
     <div data-testid="view-deps" className="space-y-4">
       {model.nodes.length === 0 ? (
         <EmptyState what="No open dependencies between these issues." next="Mark an issue as blocked by another on the forge and the link appears here." />
       ) : (
-        <div ref={scroll} data-testid="graph-scroll" className="overflow-x-auto pb-2">
-          <div className="relative" style={{ width: model.laid.width, height: model.laid.height + 4 }}>
-            {depths.map((d) => (
-              <div
-                key={d}
-                className="absolute top-0 text-xs font-semibold uppercase tracking-wider text-muted-foreground"
-                style={{ left: d * (NODE_W + COL_GAP) }}
-              >
-                {columnName(d)}
-              </div>
-            ))}
-            <svg
-              className="pointer-events-none absolute inset-0 overflow-visible"
-              width={model.laid.width}
-              height={model.laid.height + 4}
-              aria-hidden="true"
-            >
-              <defs>
-                {[
-                  ['ah', 'var(--outline)'],
-                  ['ahh', 'var(--on-surface)'],
-                ].map(([id, fill]) => (
-                  <marker key={id} id={id} viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
-                    <path d="M0,1L9,5L0,9z" fill={fill} stroke="none" />
-                  </marker>
-                ))}
-              </defs>
-              {model.laid.edges.map((e) => {
-                const on = isLit(e.from) && isLit(e.to)
-                return (
-                  <path
-                    key={`${e.from}>${e.to}`}
-                    data-from={e.from}
-                    data-to={e.to}
-                    data-dimmed={on ? 'false' : 'true'}
-                    d={edgePath(e.points)}
-                    fill="none"
-                    stroke={chain !== null && on ? 'var(--on-surface)' : 'var(--outline)'}
-                    strokeWidth={chain !== null && on ? 2.2 : 1.6}
-                    opacity={on ? 1 : 0.15}
-                    markerEnd={chain !== null && on ? 'url(#ahh)' : 'url(#ah)'}
-                  />
-                )
-              })}
-            </svg>
-            {model.nodes.map((n) => {
-              const p = pos.get(n.key)
-              if (!p) return null
-              const grey = n.external || !selected.has(n.repo)
-              const color = colorOf(n)
-              return (
-                <NodeCard
-                  key={n.key}
-                  node={n}
-                  color={color}
-                  grey={grey}
-                  label={prefix || grey ? `${n.repo} ${n.number}` : String(n.number)}
-                  testId={`node-${n.key}`}
-                  dimmed={!isLit(n.key)}
-                  highlighted={chain?.has(n.key) === true && n.key !== focus}
-                  depsOrder={depsOrder}
-                  style={{ position: 'absolute', left: p.x, top: p.y }}
-                  onPointerDown={(e) => {
-                    pointer.current = e.pointerType
-                  }}
-                  onPointerEnter={(e) => {
-                    // A real mouse takes over from a touch pin, or the pin would shadow the hover.
-                    if (e.pointerType !== 'touch') setPinned(null)
-                  }}
-                  onMouseEnter={(e) => {
-                    setHover(n.key)
-                    showTip(n, color)(e)
-                  }}
-                  onMouseLeave={() => {
-                    setHover(null)
-                    hideTip()
-                  }}
-                  onFocus={(e) => {
-                    setHover(n.key)
-                    showTip(n, color)(e)
-                  }}
-                  onBlur={() => {
-                    setHover(null)
-                    hideTip()
-                  }}
-                  describedBy={tip?.node.key === n.key ? tipId : undefined}
-                  onClick={(e) => onClick(e, n.key)}
-                />
-              )
-            })}
-          </div>
-        </div>
+        <DepsGraph
+          nodes={model.nodes}
+          edges={model.edges}
+          members={members}
+          columnName={columnName}
+          testIdPrefix="node"
+          depsOrder={depsOrder}
+          colors={colors}
+          prefix={prefix}
+          isLit={isLit}
+          chain={chain}
+          focus={focus}
+          interaction={interaction}
+        />
       )}
       {blockedExternal.length > 0 && (
         <div className="border-t border-border pt-3">
