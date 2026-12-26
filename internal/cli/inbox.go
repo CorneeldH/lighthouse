@@ -52,19 +52,6 @@ func loadInbox(ctx context.Context, repos []overview.RepoSource) (inbox.InboxBod
 		})
 }
 
-// serveInbox is the inbox source of serve, built from its two caches: read is the cached
-// overview, prioRead the cached planning. No forge is read beyond those caches.
-func serveInbox(repos []overview.RepoSource, read func(context.Context) (overview.Overview, error),
-	prioRead func(context.Context) ([]priorities.Repo, error)) func(context.Context) (inbox.InboxBody, error) {
-	labels := inboxLabels(repos)
-	return func(ctx context.Context) (inbox.InboxBody, error) {
-		return inbox.Load(ctx, labels, read,
-			// The planning cache built itself on its own read of the overview, so the overview
-			// that Load passes is not needed here; the CLI adapter in loadInbox does use it.
-			func(ctx context.Context, _ overview.Overview) ([]priorities.Repo, error) { return prioRead(ctx) })
-	}
-}
-
 // writeInbox prints each stack under a heading with its count, one line per issue, and
 // "no items" for an empty stack; under Needs session one line with the repos whose
 // needs_session issues fall outside their milestone focus, when there are any.

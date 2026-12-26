@@ -4,12 +4,10 @@ import (
 	"bytes"
 	"context"
 	"io"
-	"net/http"
 	"testing"
 	"testing/fstest"
 
 	"github.com/CorneeldH/lighthouse/internal/dispatch"
-	"github.com/CorneeldH/lighthouse/internal/priorities"
 	"github.com/CorneeldH/lighthouse/internal/server"
 )
 
@@ -33,21 +31,18 @@ func TestPrioritiesEscapeParity(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	h := server.New(fstest.MapFS{}, server.Deps{
-		Priorities: func(ctx context.Context) ([]priorities.Repo, error) { return buildPriorities(ctx, repos) },
+	d := server.Deps{
 		Runs: func(context.Context) ([]dispatch.RunView, []dispatch.DeferredView, error) {
 			return nil, nil, nil
 		},
-	})
-	rec := serveRequest(h, http.MethodGet, "/api/priorities", "")
-	if rec.Code != http.StatusOK {
-		t.Fatalf("endpoint status %d: %s", rec.Code, rec.Body)
 	}
+	readyCache(t, &d, repos)
+	rec := readyRequest(t, server.New(fstest.MapFS{}, d), "/api/priorities")
 	out, errOut, code := runPriorities(env, prioJSONFlag)
 	if code != 0 {
 		t.Fatalf("exit %d, stderr %q", code, errOut)
 	}
-	if out != rec.Body.String() {
+	if withoutSources(out) != withoutSources(rec.Body.String()) {
 		t.Errorf("command %q\nendpoint %q", out, rec.Body.String())
 	}
 }

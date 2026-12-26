@@ -3101,6 +3101,18 @@
     "/api/inbox": {
       "get": {
         "operationId": "get-inbox",
+        "parameters": [
+          {
+            "description": "Comma-separated repo slugs not to read; every other repo is read, so a new repo shows. An unknown slug is ignored.",
+            "explode": false,
+            "in": "query",
+            "name": "hidden",
+            "schema": {
+              "description": "Comma-separated repo slugs not to read; every other repo is read, so a new repo shows. An unknown slug is ignored.",
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
@@ -3345,6 +3357,18 @@
     "/api/priorities": {
       "get": {
         "operationId": "get-priorities",
+        "parameters": [
+          {
+            "description": "Comma-separated repo slugs to read; absent or empty is every repo, none is no repo. An unknown slug is ignored.",
+            "explode": false,
+            "in": "query",
+            "name": "repos",
+            "schema": {
+              "description": "Comma-separated repo slugs to read; absent or empty is every repo, none is no repo. An unknown slug is ignored.",
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {

@@ -200,7 +200,7 @@ function inboxItems(items: GeneratedInboxItem[] | null | undefined): InboxItem[]
 }
 
 export async function fetchInbox(signal?: AbortSignal): Promise<InboxData> {
-  const res = await call(() => getInbox({ signal }))
+  const res = await call(() => getInbox(undefined, { signal }))
   const body = res.data as InboxBody
   return {
     needs_action: inboxItems(body.needs_action),
@@ -210,7 +210,7 @@ export async function fetchInbox(signal?: AbortSignal): Promise<InboxData> {
 }
 
 export async function fetchPriorities(signal?: AbortSignal): Promise<PrioritiesData> {
-  const res = await call(() => getPriorities({ signal }))
+  const res = await call(() => getPriorities(undefined, { signal }))
   const body = res.data as { repos: Repo[] | null; runs: Run[] | null }
   return {
     repos: (body.repos ?? []).map((r) => ({

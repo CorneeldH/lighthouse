@@ -1,14 +1,10 @@
 package cli
 
 import (
-	"context"
-	"net/http"
 	"reflect"
 	"testing"
 	"testing/fstest"
 
-	"github.com/CorneeldH/lighthouse/internal/overview"
-	"github.com/CorneeldH/lighthouse/internal/priorities"
 	"github.com/CorneeldH/lighthouse/internal/server"
 )
 
@@ -34,33 +30,26 @@ func TestInboxCLIMatchesEndpoint(t *testing.T) {
 			if !c.fake.empty {
 				requireFilledStacks(t, api)
 			}
-			if cli := decodeMap(t, "CLI output", out); !reflect.DeepEqual(api, cli) {
+			cli := decodeMap(t, "CLI output", out)
+			delete(cli, "sources")
+			if !reflect.DeepEqual(api, cli) {
 				t.Errorf("CLI %v differs from endpoint %v", cli, api)
 			}
 		})
 	}
 }
 
-// inboxEndpoint serves GET /api/inbox from the real handler, fed by serveInbox over f as the
-// caches of serve would be, and returns the decoded body.
+// inboxEndpoint serves GET /api/inbox from the real handler over a RepoCache of f that finished
+// its first builds, as serve would, and returns the decoded body without its sources: the CLI
+// prints none until it reads them itself (#1137).
 func inboxEndpoint(t *testing.T, f *inboxFake) map[string]any {
 	t.Helper()
-	repos := inboxSources(f)
-	srcs, _ := prioritySources(repos)
-	read := func(ctx context.Context) (overview.Overview, error) { return overview.BuildAll(ctx, repos) }
-	prioRead := func(ctx context.Context) ([]priorities.Repo, error) {
-		ov, err := read(ctx)
-		if err != nil {
-			return nil, err
-		}
-		return priorities.Build(ctx, srcs, ov)
-	}
-	h := server.New(fstest.MapFS{}, server.Deps{Inbox: serveInbox(repos, read, prioRead)})
-	rec := serveRequest(h, http.MethodGet, "/api/inbox", "")
-	if rec.Code != http.StatusOK {
-		t.Fatalf("endpoint status %d: %s", rec.Code, rec.Body)
-	}
-	return decodeMap(t, "API body", rec.Body.String())
+	var d server.Deps
+	readyCache(t, &d, inboxSources(f))
+	rec := readyRequest(t, server.New(fstest.MapFS{}, d), "/api/inbox")
+	body := decodeMap(t, "API body", rec.Body.String())
+	delete(body, "sources")
+	return body
 }
 
 // requireFilledStacks fails unless both stacks hold an item: no vacuous both-empty pass.

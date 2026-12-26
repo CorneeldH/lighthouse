@@ -1,24 +1,17 @@
 package server
 
 import (
-	"context"
-	"errors"
-	"fmt"
 	"testing"
+	"testing/synctest"
+	"time"
 
-	"github.com/CorneeldH/lighthouse/internal/forge"
-	"github.com/CorneeldH/lighthouse/internal/inbox"
+	"github.com/CorneeldH/lighthouse/internal/overview"
+	"github.com/CorneeldH/lighthouse/internal/priorities"
 )
 
-func inboxDeps(read func(context.Context) (inbox.InboxBody, error)) Deps {
-	d := testDeps(populated(), nil)
-	d.Inbox = read
-	return d
-}
-
 func TestInboxEndpointServesBody(t *testing.T) {
-	rec := get(New(testSite(), inboxDeps(
-		func(context.Context) (inbox.InboxBody, error) { return inbox.InboxBody{}, nil })), "/api/inbox")
+	c, _ := seededCache(t, seed{slug: seedSlug})
+	rec := get(New(testSite(), cacheDeps(c, noRuns)), pathInbox)
 	if rec.Code != 200 {
 		t.Fatalf("status = %d, body %s", rec.Code, rec.Body)
 	}
@@ -28,24 +21,42 @@ func TestInboxEndpointServesBody(t *testing.T) {
 			t.Errorf("%s = %s, want []", key, body[key])
 		}
 	}
+	got, _ := sourcesIn(t, rec)
+	wantState(t, got, seedSlug, priorities.StateReady)
 }
 
-func TestInboxEndpointMapsForgeError(t *testing.T) {
-	cases := []struct {
-		name string
-		err  error
-		want int
-	}{
-		{"not configured", fmt.Errorf("x: %w", forge.ErrNotConfigured), 503},
-		{"plain error", errors.New("github: 500"), 502},
+// Production change that turns it red: the inbox built without the overview of the cache, or
+// with the labels of no repo, so the returned issue lands in no stack.
+func TestInboxShowsTheQuestionOfTheCache(t *testing.T) {
+	ov := overview.Overview{
+		Questions: []overview.Question{{Repo: seedSlug, Number: 3, Title: "three", Need: "decide"}},
+		Returned:  []overview.Returned{{Repo: seedSlug, Number: 5, Title: "five", Needs: "needs_session"}},
 	}
-	for _, c := range cases {
-		t.Run(c.name, func(t *testing.T) {
-			rec := get(New(testSite(), inboxDeps(
-				func(context.Context) (inbox.InboxBody, error) { return inbox.InboxBody{}, c.err })), "/api/inbox")
-			if rec.Code != c.want {
-				t.Fatalf("status = %d, want %d, body %s", rec.Code, c.want, rec.Body)
-			}
-		})
+	pl := priorities.Repo{Slug: seedSlug, Issues: []priorities.Issue{{Number: 3, Title: "three"}, {Number: 5, Title: "five"}}}
+	c, _ := seededCache(t, seed{slug: seedSlug, ov: ov, pl: pl})
+	rec := get(New(testSite(), cacheDeps(c, noRuns)), pathInbox)
+	if n := listLen(t, rec.Body.Bytes(), "needs_action"); n != 1 {
+		t.Errorf("needs_action = %s, want the open question", rec.Body)
 	}
+	if n := listLen(t, rec.Body.Bytes(), "needs_session"); n != 1 {
+		t.Errorf("needs_session = %s, want the returned issue", rec.Body)
+	}
+}
+
+// Production change that turns it red: the hidden parameter ignored, so the hidden repo is
+// read, or every repo but the hidden one left off.
+func TestInboxHiddenParamSkipsRepoCalls(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		fakes := map[string]*cacheForge{cacheA: {ovDelay: time.Second}, cacheB: {}}
+		h, stop := liveCache([]string{cacheA, cacheB}, fakes)
+		defer stop()
+		getURL(h, pathInbox+"?hidden="+cacheB)
+		time.Sleep(2 * time.Second)
+		got, _ := sourcesIn(t, getURL(h, pathInbox+"?hidden="+cacheB))
+		wantState(t, got, cacheA, priorities.StateReady)
+		wantState(t, got, cacheB, priorities.StateOff)
+		if n := fakes[cacheB].calls.Load(); n != 0 {
+			t.Errorf("forge calls of %s = %d, want 0", cacheB, n)
+		}
+	})
 }

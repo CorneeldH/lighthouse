@@ -12,6 +12,7 @@ import (
 	"github.com/CorneeldH/lighthouse/internal/forge"
 	"github.com/CorneeldH/lighthouse/internal/overview"
 	"github.com/CorneeldH/lighthouse/internal/priorities"
+	"github.com/CorneeldH/lighthouse/internal/repoconfig"
 )
 
 // WakeWindow is how long one request keeps the repos it asks for awake: twice the poll of
@@ -55,6 +56,7 @@ func (o RepoCacheOptions) withDefaults() RepoCacheOptions {
 // cachedRepo holds the two refreshers of one repo.
 type cachedRepo struct {
 	slug     string
+	labels   repoconfig.Labels
 	overview *Refresher[overview.Overview]
 	planning *Refresher[priorities.Repo]
 }
@@ -97,6 +99,7 @@ func (c *RepoCache) newRepo(s overview.RepoSource) *cachedRepo {
 	buildPl := func(ctx context.Context) (priorities.Repo, error) { return priorities.Plan(ctx, ps) }
 	r := &cachedRepo{
 		slug:     s.Slug,
+		labels:   s.Labels,
 		overview: NewRefresher(logged(c, s.Slug, "overview", buildOv), o.RefreshInterval, o.RefreshRetry, o.BuildTimeout),
 		planning: NewRefresher(logged(c, s.Slug, "planning", buildPl), o.PrioritiesInterval, o.PrioritiesRetry, o.BuildTimeout),
 	}
@@ -160,6 +163,31 @@ func (c *RepoCache) Want(slugs []string) {
 			r.planning.Want()
 		}
 	}
+}
+
+// configured reports whether c has a configured repo, openable or not; false for a nil c.
+func (c *RepoCache) configured() bool {
+	return c != nil && len(c.order) > 0
+}
+
+// read keeps the repos of wanted awake and assembles at once what c holds of every configured
+// repo for kind: the repos and overview to show and the sources.
+func (c *RepoCache) read(kind priorities.Endpoint, wanted []string) ([]priorities.Repo, overview.Overview, []priorities.SourceStatus) {
+	c.Want(wanted)
+	set := make(map[string]bool, len(wanted))
+	for _, s := range wanted {
+		set[s] = true
+	}
+	return priorities.Assemble(time.Now(), kind, c.Inputs(c.Slugs(), set))
+}
+
+// labels maps the slug of every repo that opens to its blocking label names.
+func (c *RepoCache) labels() map[string]repoconfig.Labels {
+	out := make(map[string]repoconfig.Labels, len(c.repos))
+	for s, r := range c.repos {
+		out[s] = r.labels
+	}
+	return out
 }
 
 // Slugs is every configured repo, unopenable ones included.
