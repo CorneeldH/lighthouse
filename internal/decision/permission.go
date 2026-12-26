@@ -118,7 +118,11 @@ func protectedPath(rel string) bool {
 	return slices.ContainsFunc(protectedNames, func(n string) bool { return strings.EqualFold(rel, n) })
 }
 
-// isControlDir reports whether a path segment is a directory that holds git or Claude Code control files.
+// controlDirs are the directories that hold git, Claude Code or lighthouse control files: the
+// hooks in .claude run the binary under .lighthouse/bin, and the pack manages .lighthouse.
+var controlDirs = []string{".git", ".claude", ".lighthouse"}
+
+// isControlDir reports whether a path segment is a directory that holds control files.
 func isControlDir(seg string) bool {
-	return strings.EqualFold(seg, ".git") || strings.EqualFold(seg, ".claude")
+	return slices.ContainsFunc(controlDirs, func(d string) bool { return strings.EqualFold(seg, d) })
 }

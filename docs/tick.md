@@ -871,7 +871,7 @@ groen is.
   (`Missing`: dat blijft het pad van `hands_permission_missing`, een allow-regel helpt daar niet); een pad dat
   de hook niet kon oplossen (symlinks); een pad buiten de worktree van de run, een relatief pad of een pad met
   `..`; een map (slot `/`) of een teken dat een regel als patroon leest (`* ? [ ] { } , ( )`); en elk pad dat
-  de eigen hooks, rechten of CI van de run wijzigt: elk segment `.git` of `.claude`, `.github/workflows`, en
+  de eigen hooks, rechten of CI van de run wijzigt: elk segment `.git`, `.claude` of `.lighthouse` (de hooks starten `.lighthouse/bin/lighthouse`, en het pack beheert de rest), `.github/workflows`, en
   in de wortel `lighthouse.toml`, `.mcp.json`, `.gitmodules`, `AGENTS.md` en `CLAUDE.md`. Ook een prompt zonder
   smalle regel (de applier maakt er geen) gaat ongeoordeeld naar de mens. Het *plafond*: één besluit per
   tool en pad per *sessie*, dus voor de hele keten van runs op één sessie (een resume is een nieuwe rij op
