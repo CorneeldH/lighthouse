@@ -16,6 +16,8 @@ packages:
 paths:
   - path: .github/workflows/ci.yml
     summary: CI per domain (Go, web, pack-python), with the dogfood check that init --upgrade says No changes.
+  - path: .github/workflows/go-race.yml
+    summary: The Go race suite after every push to main, and by hand on a branch.
   - path: .github/workflows/loop-roadmap.yml
     summary: Keeps the roadmap layer of the loop map in step with the issues labelled loop.
   - path: .github/workflows/factory-close.yml
@@ -58,6 +60,7 @@ paths:
 | [internal/stubbin](../../internal/stubbin) | Package stubbin writes fake executables (a stub git, codex, ...) that tests put on the PATH. |
 | [internal/testpath](../../internal/testpath) | Package testpath holds helpers for tests that need an absolute path or a home directory that behaves the same on every platform. |
 | [.github/workflows/ci.yml](../../.github/workflows/ci.yml) | CI per domain (Go, web, pack-python), with the dogfood check that init --upgrade says No changes. |
+| [.github/workflows/go-race.yml](../../.github/workflows/go-race.yml) | The Go race suite after every push to main, and by hand on a branch. |
 | [.github/workflows/loop-roadmap.yml](../../.github/workflows/loop-roadmap.yml) | Keeps the roadmap layer of the loop map in step with the issues labelled loop. |
 | [.github/workflows/factory-close.yml](../../.github/workflows/factory-close.yml) | Turns a PR red that closes an issue still listed under on_the_way in factory.md. |
 | [.github/workflows/pins.yml](../../.github/workflows/pins.yml) | The upstream-pins lane, weekly and by hand. |
@@ -119,17 +122,15 @@ SHA. A manual merge by a person bypasses it.
   platform, and `e2e` (build tag `e2e`) proves the built binary end to end.
 - **Measuring the skills.** `internal/kpi` measures `start-issue` and `fix-pr` from the session
   transcripts; `kpi` builds the table, `cli` writes it with `writeJSON`, `Table.MarshalJSON` keeps key order.
-
 - **Work files and living docs.** A spec or plan is a work file in `.lighthouse/work/{specs,plans}/`
   (git ignores it, `init --upgrade` writes the rule and `paths.specs`/`paths.plans`) and never
   lands in a commit. `lighthouse post-artefact` posts it after every review round as a new version
   of a comment chain on the issue; the issue is the archive, the file the workplace, and
   `post-artefact fetch` restores the file from the chain. What stays true after the merge goes to
   `docs/architecture/<area>.md` in the same PR as the code, and `write-pr` checks that with
-  `lighthouse architecture affected`. The old planning map `planning/` under `docs/developer/` is gone:
-  its specs and plans were processed into the area docs and then deleted (#835).
-  The domain terms of lighthouse, each with its name in code, are defined once in the
-  [glossary](../woordenlijst.md); the docs refer to it instead of redefining a term.
+  `lighthouse architecture affected`. The old planning map `planning/` under `docs/developer/` is
+  gone: its specs and plans were processed into the area docs and then deleted (#835). Domain
+  terms are defined once in the [glossary](../woordenlijst.md); the docs refer to it.
 - **Pins without a PATH tool.** A `kind = "tool"` pin with a `version_url` measures the local
   version over HTTP (`internal/pins`, `MeasureToolHTTP`) instead of `<command> version`, as
   `[pins.agentsview]` does for a containerised agentsview. `[agentsview] url` in `host.toml`
@@ -149,18 +150,23 @@ SHA. A manual merge by a person bypasses it.
   check is CI-only like the rest of it, never in the commit-test-gate.
 - `ci.yml` stays pinned by Go tests: every domain job waits for `changes` and its `if`
   (`internal/repopins/workflows_test.go:TestCIDomainJobsWaitForChanges`), CI has no paths filter
-  (`TestCINoPathsFilter`), every `go test` keeps the gate flags (`TestEveryCIGoTestHasGateFlags`)
-  and every `uses:` is pinned to a SHA (`TestEveryWorkflowPinsActionsBySHA`).
+  (`TestCINoPathsFilter`), every `go test` but the PR step of `go-test` keeps the gate flags
+  (`TestEveryCIGoTestHasGateFlags`, `TestCIPRGoTestRunsWithoutRace`) and every `uses:` is pinned to a SHA (`TestEveryWorkflowPinsActionsBySHA`).
 - The three Go programs of `ci/` share one exit contract: 0 ok, 1 verdict, 2 `COULD NOT CHECK`
   (a failed read, a missing or unparsable input, a failed `gh`) or a usage error. `go run` turns
   every nonzero exit into 1, so a workflow cannot tell 1 from 2,
   `ci/loop_roadmap/main_test.go:TestRunMissingMapIsCouldNotCheck`.
 - `pack-python` is the only domain that runs pytest. A network failure of a tool (curl, uv, go)
   becomes a skip there and every other failure stays red, `tests/pack/python/test_network.py`.
-- The Go tests of `go-test`, `secret-scan` and `go-e2e` run in CI under a hostile `TMPDIR` and
-  `GOTMPDIR` (a symlink whose name holds a space and a backslash), so a path error that shows only
-  on macOS or Windows turns red on Linux, on the PR that causes it,
+- The Go tests of `go-test`, `go-race`, `secret-scan` and `go-e2e` run in CI under a hostile
+  `TMPDIR` and `GOTMPDIR` (a symlink whose name holds a space and a backslash), so a path error
+  that shows only on macOS or Windows turns red on Linux, on the PR that causes it,
   `internal/repopins/workflows_test.go:TestCIGoTestStepsRunUnderAHostileTmpdir`.
+- `go-test` on a PR runs without `-race`; `go-race.yml` runs `go test -race -shuffle=on ./...`
+  after every push to `main` and holds up no PR. `secret-scan`, `canary`, `go-e2e` and the local
+  gate keep `-race`, so nothing is tested less (N3 of `docs/developer/areas/meta.md`),
+  `internal/repopins/workflows_test.go:TestCIPRGoTestRunsWithoutRace` and
+  `TestGoRaceWorkflowRunsRaceOnMain`.
 - Windows and macOS run only the platform-sensitive Go tests, listed in `ci/platform-tests.sh`,
   without `-race`. A package with a `*_windows.go`, `*_darwin.go` or `*_unix.go` file, or a test
   file that needs one of those platforms, must be in a list, and a listed test name must exist,
@@ -178,14 +184,13 @@ SHA. A manual merge by a person bypasses it.
   `e2e/cleanenv_test.go:TestCleanEnvDropsCodexHome`. A hook test runs the command that
   `init` registers in `.claude/settings.json`, not the script path,
   `e2e/registrations_test.go:TestHookRegistrations`.
-- A missing tool in CI is never a silent skip: `needTool` in `e2e/hookkit_test.go` fails when
-  `CI` is set and skips only locally (no test yet).
+- A missing tool in CI is never a silent skip: `needTool` (`e2e/hookkit_test.go`) fails when `CI`
+  is set (no test yet).
 - Go packages are listed with `GOOS=linux go list -tags e2e`, so the output is the same on every
   platform and `e2e/` is seen, `internal/architecture/repo_test.go:TestLoadPackagesE2ETag`.
-- A doc is at most 100 lines (system doc) or 300 lines (area doc; `core` 400), and every Go
-  package and skill belongs to exactly one area,
-  `internal/architecture/check_test.go:TestCheckTooLong`, `TestCheckTooLongCore` and
-  `TestCheckUnitOwnedTwice`.
+- A doc is at most 100 lines (system doc) or 300 (area doc; `core` 400), and every Go package and
+  skill belongs to one area, `internal/architecture/check_test.go:TestCheckTooLong`,
+  `TestCheckTooLongCore` and `TestCheckUnitOwnedTwice`.
 - An invariant bullet carries a test reference or the literal `(no test yet)`; a reference to a
   missing file or a renamed test is a finding, and `architecture check` never stays silently
   green (exit 3 when it cannot check),
@@ -198,8 +203,7 @@ SHA. A manual merge by a person bypasses it.
   `e2e/e2e_test.go:TestFreshRepoBlocksCommitOnMain`.
 - The CI changelog check exempts only Dependabot's own PR,
   `internal/repopins/changelogjob_test.go:TestCIChangelogExemptsOnlyDependabotsOwnPR`.
-- Measuring a pin never runs upstream hooks,
-  `internal/pins/gitupstream_test.go:TestMeasureSource_neverRunsUpstreamHooks`.
+- Measuring a pin never runs upstream hooks, `internal/pins/gitupstream_test.go:TestMeasureSource_neverRunsUpstreamHooks`.
 - The architecture docs match a fresh generation and pass the check on a clean fixture,
   `internal/architecture/generate_test.go:TestGenerateIdempotent` and
   `internal/architecture/check_test.go:TestCheckClean`.
@@ -214,14 +218,12 @@ SHA. A manual merge by a person bypasses it.
 - The installed copy of the pack equals what `init --upgrade` writes; a CI step in
   `.github/workflows/ci.yml` checks it, not a test (no test yet).
 - The parsers get a short fuzz run on every PR: job `go-fuzz` in `.github/workflows/ci.yml` (go
-  domain) runs four `go test -fuzz` calls of 15 seconds each. A call takes one package and one
-  target, so each target has its own line, and every `-fuzz` call carries a `-fuzztime`, because
-  without it a fuzz run never ends,
-  `internal/repopins/workflows_test.go:TestCIFuzzRunsAreBounded`. The targets sit next to
-  the code, in the file named fuzz: `internal/prbody` (`FuzzCheckBody`,
+  domain) runs four `go test -fuzz` calls of 15 seconds each, one package and target per call, and
+  every call carries a `-fuzztime`, because without it a fuzz run never ends,
+  `internal/repopins/workflows_test.go:TestCIFuzzRunsAreBounded`. The targets sit next to the
+  code, in the file named fuzz: `internal/prbody` (`FuzzCheckBody`,
   `FuzzClosesTargetsFindsEmbedded`), `internal/cron` (`FuzzParse`) and `internal/config`
-  (`FuzzParse`, only `lighthouse.toml`). In `go-test` the same tests run as plain tests over
-  their seed corpus. When to write a property or fuzz test is in the `test-standard` skill
+  (`FuzzParse`, only `lighthouse.toml`). In `go-test` they run as plain tests over their seed corpus. When to write a property or fuzz test is in the `test-standard` skill
   (`pack/core/skills/test-standard/SKILL.md`, section *Property and fuzz tests*).
 
 ## Where to start reading
@@ -242,11 +244,11 @@ SHA. A manual merge by a person bypasses it.
 - "The diff touches something under `docs/`" as the docs check: a changelog fragment already
   satisfies it. `architecture affected` derives the areas from the diff, and only the agent's own
   judgement is not enough.
-- A warm Go build cache for a shorter CI run: it hardly shortens the total time. Skipping Go jobs
-  for docs-only PRs and running independent jobs in parallel were the cheaper wins.
-- Splitting pytest across jobs with `pytest-split` (a committed `.test_durations` goes stale and
-  needs a dependency) or per directory (`tests/pack/` is the bulk, so the split stays lopsided).
-  The shards are gone; pytest now runs only over `tests/pack/python/`.
+- A warm Go build cache for CI: it hardly shortens the total. Skipping Go jobs for docs-only PRs
+  and parallel jobs were the cheaper wins.
+- Splitting pytest across jobs with `pytest-split` (a committed `.test_durations` goes stale) or
+  per directory (`tests/pack/` is the bulk, so the split stays lopsided). Pytest now runs only
+  over `tests/pack/python/`.
 - macOS jobs on every PR: the dispatcher merges only on a green rollup, so every PR waited
   minutes on macOS, and most red runs were flakes or test assumptions that each started a fix-pr
   round. macOS is a gate before the release instead (`docs/releasing.md`).
@@ -261,21 +263,19 @@ SHA. A manual merge by a person bypasses it.
   a PR that touches only `docs/`, which is outside the go domain. The site tests stay
   `node --test "docs/site/test/*.test.mjs"` (a directory argument fails on Node 22), and the
   `site` job has no domain condition because the tests also read `pack/` and `internal/`.
-- Sharded Go tests per platform, a Windows summary job, `continue-on-error` and a macOS run on
-  every PR to `main`: replaced by the platform-test lists above.
-- Hand-written area docs with only a check, or docs generated by an LLM in CI: the first drifts
-  in every package list, the second is neither deterministic nor reviewed. The skeleton comes
-  from the code, only the prose is written.
-- Running `architecture check` in the commit-test-gate: a new package may exist before its area
-  is updated, as long as the PR fixes it. The check runs in CI only (job `go`).
+- Sharded Go tests per platform, a Windows summary job, `continue-on-error` and macOS on every
+  PR: replaced by the platform-test lists above.
+- Hand-written area docs with only a check (drifts in every package list), or docs generated by
+  an LLM in CI (not deterministic, not reviewed): the skeleton comes from the code.
+- `architecture check` in the commit-test-gate: a new package may precede its area update within
+  a PR. The check runs in CI only (job `go`).
 - A coverage requirement for hooks, scripts, workflows and `web/` in the architecture check:
   they have no fixed place for a description, so they sit in front matter `paths` entries, which
   are checked for existence only.
-- A separate roadmap document: the milestones in rank order on the forge are the roadmap.
-- Processing all 300+ old specs and plans in #622, or deleting the planning map
-  `planning/` under `docs/developer/` without processing (it was deleted in #835 only after the area docs
-  held what stays): the first has no reviewer for the hand-over, the second loses the rejected
-  approaches.
+- A separate roadmap document: the milestones in rank order are the roadmap.
+- Processing all 300+ old specs and plans in #622, or deleting `planning/` unprocessed (#835 did
+  it only after the area docs held what stays): no reviewer for the first, the second loses the
+  rejected approaches.
 
 ## Known pitfalls
 
