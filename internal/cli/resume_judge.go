@@ -90,16 +90,20 @@ func decodeResumeVerdict(out []byte) (dispatch.ResumeVerdict, error) {
 	if env.StructuredOutput == nil {
 		return "", fmt.Errorf("resume judge output: no structured_output")
 	}
-	return parseResumeVerdict(env.StructuredOutput.Verdict), nil
+	return parseResumeVerdict(env.StructuredOutput.Verdict)
 }
 
-// parseResumeVerdict is resume only for the answer resume (any case, surrounding space ignored);
-// every other answer, extra text included, is human.
-func parseResumeVerdict(s string) dispatch.ResumeVerdict {
-	if strings.EqualFold(strings.TrimSpace(s), string(dispatch.VerdictResume)) {
-		return dispatch.VerdictResume
+// parseResumeVerdict is the verdict resume or human (any case, surrounding space ignored); every
+// other answer, empty and extra text included, is an error, so dispatch logs COULD NOT CHECK and
+// leaves the issue to the human, as decodeQuestionVerdict does for the question point.
+func parseResumeVerdict(s string) (dispatch.ResumeVerdict, error) {
+	v := strings.TrimSpace(s)
+	for _, known := range []dispatch.ResumeVerdict{dispatch.VerdictResume, dispatch.VerdictResumeHuman} {
+		if strings.EqualFold(v, string(known)) {
+			return known, nil
+		}
 	}
-	return dispatch.VerdictResumeHuman
+	return "", fmt.Errorf("resume judge output: unknown verdict %q", v)
 }
 
 // lazyResumeJudge is judgeResume on the provider of [dispatch.question_judge], its settings file

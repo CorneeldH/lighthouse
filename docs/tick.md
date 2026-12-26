@@ -842,10 +842,12 @@ groen is.
   `needs_session` weghalen, en dan pas claimen en starten. Het Besluit komt dus vóór de claim; mislukt een
   stap vóór de claim, dan claimt tick niets en herstelt het issue zich bij de volgende tick (een mislukte
   bordwijziging laat To do met `needs_session`, een mislukte labelwissel laat Controller met het label, dat
-  `controllerRule` terugzet). Geen beoordelaar, een fout van de beoordelaar of een onbekend oordeel geeft een
-  Besluit `human` met `COULD NOT CHECK`; het issue blijft `needs_session`. Een resume start een verse sessie
-  (trigger `resume`, sleutel het besluit) met de Teruggegeven, de `cause` en de laatste Handoff in de
-  prompt, op de sessie en branch van de run die het issue teruggaf; eigen werk in de werkplek blijft staan
+  `controllerRule` terugzet). Geen beoordelaar, een fout van de beoordelaar of een onbekend oordeel (alles
+  behalve `resume` of `human`, ook leeg) geeft een Besluit `human` met `COULD NOT CHECK`, met de fout alleen
+  in de log; het issue blijft `needs_session`. Een resume start een verse sessie (trigger `resume`, sleutel
+  het besluit) met de Teruggegeven, de `cause` en de laatste Handoff in de prompt, op de branch en de plaats
+  (profiel en node) van de run die het issue teruggaf; de sessie van die run bepaalt alleen die plaats
+  (en staat bij `human` op de gesloten besluitrij). Eigen werk in de werkplek blijft staan
   (`AcceptOwnWork`). De beoordelaar ziet de Teruggegeven, het Onderzocht, de laatste Handoff, de issue-tekst
   en de nieuwste vertrouwde spec en plan, en komt uit `[dispatch.question_judge]` (dezelfde als bij
   `question`; de code is `internal/cli/resume_judge.go`). Termen staan in de [woordenlijst](woordenlijst.md).

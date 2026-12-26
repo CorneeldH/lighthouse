@@ -11,32 +11,37 @@ import (
 	"github.com/CorneeldH/lighthouse/internal/hostconfig"
 )
 
-// Only the answer resume, in any case and with surrounding space, continues the work; anything
-// else, empty and extra text included, is human. Red when the parser lets an unclear answer resume.
+// Only the answers resume and human, in any case and with surrounding space, are a verdict;
+// anything else, empty and extra text included, is an error, so dispatch logs COULD NOT CHECK and
+// leaves the issue to the human. Red when the parser lets an unclear answer resume or turns it into
+// a silent human.
 func TestParseResumeVerdict(t *testing.T) {
 	cases := []struct {
-		in   string
-		want dispatch.ResumeVerdict
+		in      string
+		want    dispatch.ResumeVerdict
+		wantErr bool
 	}{
-		{"", dispatch.VerdictResumeHuman},
-		{"maybe", dispatch.VerdictResumeHuman},
-		{"resume", dispatch.VerdictResume},
-		{"human", dispatch.VerdictResumeHuman},
-		{"RESUME", dispatch.VerdictResume},
-		{" Resume\n", dispatch.VerdictResume},
-		{"HUMAN", dispatch.VerdictResumeHuman},
-		{"resume, but check the tests", dispatch.VerdictResumeHuman},
-		{"not resume", dispatch.VerdictResumeHuman},
+		{"", "", true},
+		{"maybe", "", true},
+		{"resume", dispatch.VerdictResume, false},
+		{"human", dispatch.VerdictResumeHuman, false},
+		{"RESUME", dispatch.VerdictResume, false},
+		{" Resume\n", dispatch.VerdictResume, false},
+		{"HUMAN", dispatch.VerdictResumeHuman, false},
+		{"resume, but check the tests", "", true},
+		{"not resume", "", true},
 	}
 	for _, c := range cases {
-		if got := parseResumeVerdict(c.in); got != c.want {
-			t.Errorf("parseResumeVerdict(%q) = %q, want %q", c.in, got, c.want)
+		got, err := parseResumeVerdict(c.in)
+		if (err != nil) != c.wantErr || got != c.want {
+			t.Errorf("parseResumeVerdict(%q) = %q, %v; want %q, error %v", c.in, got, err, c.want, c.wantErr)
 		}
 	}
 }
 
-// The envelope is read strictly: a broken envelope is an error (the case goes to the human with a
-// COULD NOT CHECK), a readable one gives the parsed verdict. Red when an is_error output resumes.
+// The envelope is read strictly: a broken envelope or an unknown verdict is an error (the case goes
+// to the human with a COULD NOT CHECK), a readable one gives the parsed verdict. Red when an
+// is_error output resumes or an unknown verdict reads as a deliberate human.
 func TestDecodeResumeVerdict(t *testing.T) {
 	cases := []struct {
 		name, out string
@@ -45,7 +50,8 @@ func TestDecodeResumeVerdict(t *testing.T) {
 	}{
 		{"resume", `{"structured_output":{"verdict":"resume"}}`, dispatch.VerdictResume, false},
 		{"human", `{"structured_output":{"verdict":"human"}}`, dispatch.VerdictResumeHuman, false},
-		{"other", `{"structured_output":{"verdict":"go on"}}`, dispatch.VerdictResumeHuman, false},
+		{"other", `{"structured_output":{"verdict":"go on"}}`, "", true},
+		{"empty", `{"structured_output":{"verdict":""}}`, "", true},
 		{"is_error", `{"is_error":true,"structured_output":{"verdict":"resume"}}`, "", true},
 		{"no structured_output", `{"is_error":false}`, "", true},
 		{"not json", `hello`, "", true},
