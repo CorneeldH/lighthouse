@@ -909,15 +909,28 @@ gemeten en niet actief, terwijl het forge nog geen `Done` voor de sessie meldt, 
 run in die tick terug en komt zijn slot vrij. De run moet minstens een minuut oud zijn en mag geen
 Handoff hebben: een unit die na een afgeronde run stopt, valt onder de gewone regels.
 
+**Het Software-profiel (#1207).** Daar draait claude in de gedeelde devcontainer, buiten de cgroup van
+de unit. De unit voert `devcontainer exec` uit en leeft zolang claude in de container leeft, dus de tick
+leest hem ook, maar markeert hem als gedeeld. Een gestopte unit alleen bewijst dan niets:
+`systemd-run --collect` ruimt een gestopte unit op, en een mislukte lezing ziet er hetzelfde uit. De run
+is pas dood als beide lezingen in dezelfde tick slagen en samen zeggen dat er niets meer loopt: de unit is
+gemeten en niet actief, en kenn-forge is met succes gelezen en noemt voor de werkplek geen sessie die nog
+`working` of `waiting` is. Een van beide alleen is niet genoeg: een actieve unit, een sessie die kenn-forge
+nog noemt, een mislukte lezing van een van beide, of een run jonger dan een minuut laat de run open. Heeft
+de run dan al een Handoff die de keten eindigt, dan sluit hij als `handoff` en start die Handoff; anders
+komt het issue terug met `reason_unit_gone`. Voor de andere profielen en voor een run op een node verandert
+er niets.
+
 | Wat de unit zegt | Reden in de 🤖 Teruggegeven |
 |---|---|
 | `Result=oom-kill` | `reason_unit_oom`, met de limiet van de unit (`MemoryMax=8G`) |
 | anders gestopt of onbekend | `reason_unit_gone`, met het `Result` van systemd |
 | actief, ook bij een lange of wachtende run | niets: alleen de tijdregels gelden |
-| niet te meten (andere node, Software-profiel, geen `unit_prefix`, een mislukte lezing) | niets |
+| niet te meten (andere node, geen `unit_prefix`, een mislukte lezing) | niets |
+| Software-profiel: unit gestopt, kenn-forge noemt geen lopende sessie | `reason_unit_gone`, of sluiten als `handoff` bij een Handoff die de keten eindigt |
+| Software-profiel: unit gestopt, maar kenn-forge noemt nog een sessie (of de lezing mislukte) | niets |
 
-Op een node en met het Software-profiel (claude draait dan buiten de cgroup van de unit) zegt een
-onbekende unit niets. De `memory_max_gb` van `host.toml` gaat alleen mee in de carrier van runs op deze
+Op een node zegt een onbekende unit niets. De `memory_max_gb` van `host.toml` gaat alleen mee in de carrier van runs op deze
 host. `OOMPolicy=stop` is de standaard van systemd: de kernel doodt één proces en systemd stopt daarna de
 hele unit. Of `OOMPolicy=continue` beter is, is niet getest en blijft aan het doel (`forge_agent.sh`).
 
