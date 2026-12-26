@@ -419,20 +419,45 @@ func TestSaveWaitingReplacesRowsOfRepo(t *testing.T) {
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("LoadView waiting = %+v, want %+v", got, want)
 	}
-	if err := SaveWaiting(ctx, st.DB, "o/a", []WaitingView{w(8)}, now); err != nil {
+}
+
+func TestSaveWaitingTwiceKeepsLastListAndOtherRepo(t *testing.T) {
+	ctx := context.Background()
+	st := openViewStore(t)
+	now := time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)
+	w := func(n int) []WaitingView {
+		return []WaitingView{{Issue: n, Title: "t", On: "issue", Numbers: []int{401}}}
+	}
+	for _, save := range []struct {
+		repo  string
+		views []WaitingView
+	}{{"o/b", w(1)}, {"o/a", w(7)}, {"o/a", w(8)}} {
+		if err := SaveWaiting(ctx, st.DB, save.repo, save.views, now); err != nil {
+			t.Fatal(err)
+		}
+	}
+	_, _, got, err := LoadView(ctx, st.DB, []string{"o/a", "o/b"})
+	if err != nil {
 		t.Fatal(err)
 	}
-	_, _, got, _ = LoadView(ctx, st.DB, []string{"o/a"})
-	if len(got) != 1 || got[0].Issue != 8 {
-		t.Errorf("after replace = %+v, want only #8", got)
+	if issues := waitingIssues(got); !reflect.DeepEqual(issues, []string{"o/a#8", "o/b#1"}) {
+		t.Errorf("after replace = %v, want o/a#8 and o/b#1", issues)
 	}
 	if err := SaveWaiting(ctx, st.DB, "o/a", nil, now); err != nil {
 		t.Fatal(err)
 	}
-	_, _, got, err = LoadView(ctx, st.DB, []string{"o/a", "o/b"})
-	if err != nil || len(got) != 1 || got[0].Repo != "o/b" {
-		t.Errorf("after empty save = %+v, %v, want only o/b", got, err)
+	_, _, got, _ = LoadView(ctx, st.DB, []string{"o/a", "o/b"})
+	if issues := waitingIssues(got); !reflect.DeepEqual(issues, []string{"o/b#1"}) {
+		t.Errorf("after empty save = %v, want only o/b#1", issues)
 	}
+}
+
+func waitingIssues(ws []WaitingView) []string {
+	out := []string{}
+	for _, w := range ws {
+		out = append(out, fmt.Sprintf("%s#%d", w.Repo, w.Issue))
+	}
+	return out
 }
 
 func TestNewRunsDocCarriesWaiting(t *testing.T) {

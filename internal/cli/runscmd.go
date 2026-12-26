@@ -126,13 +126,18 @@ func writeRuns(out io.Writer, doc dispatch.RunsDoc) error {
 			return err
 		}
 	}
-	if len(doc.Waiting) == 0 {
+	return writeWaiting(out, doc.Waiting)
+}
+
+// writeWaiting prints the section Waiting on issue, nothing for an empty list.
+func writeWaiting(out io.Writer, waiting []dispatch.WaitingView) error {
+	if len(waiting) == 0 {
 		return nil
 	}
 	if _, err := fmt.Fprintln(out, "Waiting on issue"); err != nil {
 		return err
 	}
-	for _, w := range doc.Waiting {
+	for _, w := range waiting {
 		nums := make([]string, len(w.Numbers))
 		for i, n := range w.Numbers {
 			nums[i] = strconv.Itoa(n)

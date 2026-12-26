@@ -71,7 +71,6 @@ func WaitingViews(pre Pre, open []runs.Brief) []WaitingView {
 	for _, b := range open {
 		hasRun[b.Issue] = true
 	}
-	parkLabel := pre.Repo.Labels.BlockedIssue
 	out := []WaitingView{}
 	for _, it := range pre.Items {
 		if hasRun[it.Issue] {
@@ -81,9 +80,7 @@ func WaitingViews(pre Pre, open []runs.Brief) []WaitingView {
 		if len(active) == 0 {
 			continue
 		}
-		parked := it.Status == statusController && parkLabel != "" && slices.Contains(it.Labels, parkLabel) ||
-			it.Status == statusToDo && pre.ToDo[it.Issue].OwnParked
-		if !parked {
+		if !parkedByTick(pre, it) {
 			continue
 		}
 		numbers := make([]int, len(active))
@@ -94,6 +91,16 @@ func WaitingViews(pre Pre, open []runs.Brief) []WaitingView {
 	}
 	slices.SortStableFunc(out, func(a, b WaitingView) int { return a.Issue - b.Issue })
 	return out
+}
+
+// parkedByTick reports whether the tick parked it: Controller with the blocked_issue label, or To
+// do with the tick's own Parked as last protocol comment (the legacy park).
+func parkedByTick(pre Pre, it Item) bool {
+	label := pre.Repo.Labels.BlockedIssue
+	if it.Status == statusController {
+		return label != "" && slices.Contains(it.Labels, label)
+	}
+	return it.Status == statusToDo && pre.ToDo[it.Issue].OwnParked
 }
 
 // RunViews turns the open and parked runs of one repo into views, sorted by issue (a scheduled
