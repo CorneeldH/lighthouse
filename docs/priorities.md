@@ -142,8 +142,8 @@ De SPA leidt deze begrippen af in `web/src/lib/priorities/derive.ts`; de server 
   niets en het vastzittende werk krijgt alles (#3 wacht op gewone #1 en op `blocked_external`
   #2: #2 krijgt het hele aandeel, #1 niets). Een cyclus telt als één groep; de leden wachten op
   elkaar zonder te delen, en de groep zit vast zodra één lid vastzit. Het gewicht is een
-  kommagetal op drie decimalen afgerond; de API geeft het exacte (afgeronde) getal en sorteert
-  erop. Een blokkeerder in een andere repo telt niet mee. De tick leest `blocked_external` van
+  kommagetal op drie decimalen afgerond; de API geeft het exacte (afgeronde) getal; de graaf,
+  de tick en de triage sorteren erop. Een blokkeerder in een andere repo telt niet mee. De tick leest `blocked_external` van
   de bordkaarten, de triage ook, `/api/priorities` van alle issues. De tick en de triage ordenen met hetzelfde gewicht (zie
   [`tick.md`](tick.md), *De rem*, en [`triage.md`](triage.md)). De graaf sorteert er zijn
   kolommen mee (zie *Sortering van de graaf*).

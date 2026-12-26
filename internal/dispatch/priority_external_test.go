@@ -28,8 +28,9 @@ func TestExternalIssues(t *testing.T) {
 
 // Classification: pure-logic. Fails when the tick's Weights ignores External: #3 waits on #1
 // (ordinary) and #2 (stuck), so #2 gets all of its value and #1 nothing; #4 waits only on #1.
-// The API path (priorities.applyWeights) and the triage path (internal/cli TestTriageOrdersByPrioWeight)
-// run the same table.
+// The API path (priorities.TestBuildWeightsStuckWork) runs the same table; the tick wiring is
+// TestCompleteWeightsStuckWork, the triage wiring internal/cli TestTriageStuckWaiterGivesItsBlockerNothing
+// (another graph, order only).
 func TestWeightsExternalTable(t *testing.T) {
 	in := forge.PrioInputs{
 		Issues:     map[int]int{1: 10, 2: 10, 3: 10, 4: 10},
