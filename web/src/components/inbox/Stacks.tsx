@@ -1,13 +1,10 @@
 import { Brain, Hand } from 'lucide-react'
 import { type JSX, useMemo, useState } from 'react'
-import type { InboxItem } from '@/lib/api'
 import { loadHiddenRepos, saveHiddenRepos } from '@/lib/inboxPrefs'
+import { inboxView } from '@/lib/inboxView'
 import { useInbox } from '@/lib/queries'
 import { MultiFilter } from '../filter'
 import { Stack } from './Stack'
-
-// What an empty stack says when the repo filter hid its items: the next step is the filter (UI-16).
-const FILTERED = { what: 'Nothing in the selected repos.', next: 'Switch on more repos in the Repos filter above.' }
 
 // The two stacks of the Inbox side by side, under each other on a narrow screen, with a repo filter
 // above them once the items come from more than one repo.
@@ -16,12 +13,7 @@ export function Stacks(): JSX.Element {
   const loading = isPending && !error
   const [hidden, setHidden] = useState(() => new Set(loadHiddenRepos()))
 
-  const repos = useMemo(
-    () => [...new Set([...(data?.needs_action ?? []), ...(data?.needs_session ?? [])].map((i) => i.repo))].sort(),
-    [data],
-  )
-  const selected = useMemo(() => new Set(repos.filter((r) => !hidden.has(r))), [repos, hidden])
-  const filtering = repos.length > 1 && selected.size < repos.length
+  const { repos, selected, action, session } = useMemo(() => inboxView(data, hidden), [data, hidden])
 
   const store = (next: Set<string>) => {
     setHidden(next)
@@ -42,10 +34,6 @@ export function Stacks(): JSX.Element {
     }
     store(next)
   }
-  const shown = (items: InboxItem[] | undefined) => (items && filtering ? items.filter((i) => selected.has(i.repo)) : items)
-  // An empty stack that only the filter emptied says so, never "nothing needs you".
-  const empty = (items: InboxItem[] | undefined, plain: { what: string; next: string }) =>
-    filtering && (items?.length ?? 0) > 0 ? FILTERED : plain
 
   return (
     <div className="space-y-3">
@@ -64,25 +52,20 @@ export function Stacks(): JSX.Element {
           id="needs-action"
           title="Needs action"
           icon={Hand}
-          items={shown(data?.needs_action)}
+          items={action.items}
           error={error}
           loading={loading}
-          empty={empty(data?.needs_action, {
-            what: 'Nothing needs your action.',
-            next: 'An open question an agent asks on its issue, or an issue handed back for you to do, appears here.',
-          })}
+          empty={action.empty}
         />
         <Stack
           id="needs-session"
           title="Needs session"
           icon={Brain}
-          items={shown(data?.needs_session)}
+          items={session.items}
           error={error}
           loading={loading}
-          empty={empty(data?.needs_session, {
-            what: 'Nothing needs a session.',
-            next: 'An issue that waits for a design or planning session with you appears here.',
-          })}
+          empty={session.empty}
+          note={session.note}
         />
       </div>
     </div>

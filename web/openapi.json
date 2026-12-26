@@ -794,6 +794,23 @@
         ],
         "type": "object"
       },
+      "HiddenCount": {
+        "additionalProperties": false,
+        "properties": {
+          "count": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "repo": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "repo",
+          "count"
+        ],
+        "type": "object"
+      },
       "HubLevelReport": {
         "additionalProperties": false,
         "properties": {
@@ -843,11 +860,21 @@
               "array",
               "null"
             ]
+          },
+          "needs_session_hidden": {
+            "items": {
+              "$ref": "#/components/schemas/HiddenCount"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
           }
         },
         "required": [
           "needs_action",
-          "needs_session"
+          "needs_session",
+          "needs_session_hidden"
         ],
         "type": "object"
       },

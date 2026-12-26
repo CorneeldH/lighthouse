@@ -154,8 +154,10 @@ describe('fetchInbox', () => {
     expect(inbox.needs_action[0].blocked_by).toEqual([])
   })
 
-  it('returns empty stacks when both lists are null', async () => {
-    stubResponse('{"needs_action":null,"needs_session":null}', 200, 'application/json')
-    expect(await fetchInbox()).toEqual({ needs_action: [], needs_session: [] })
+  it('returns empty lists when every list is null or missing', async () => {
+    stubResponse('{"needs_action":null,"needs_session":null,"needs_session_hidden":null}', 200, 'application/json')
+    expect(await fetchInbox()).toEqual({ needs_action: [], needs_session: [], needs_session_hidden: [] })
+    stubResponse('{"needs_action":[],"needs_session":[]}', 200, 'application/json')
+    expect(await fetchInbox()).toEqual({ needs_action: [], needs_session: [], needs_session_hidden: [] })
   })
 })
