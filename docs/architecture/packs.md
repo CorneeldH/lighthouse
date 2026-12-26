@@ -97,8 +97,7 @@ is green.
   opt-out. The pins of deptry and knip live in `internal/importcheck/pins.go`. Details:
   [test-gate.md](../test-gate.md). The per-file Go import parse is `internal/importparse`, shared
   by `internal/importcheck` and `internal/designmetrics` (its import-layer axis), so both read
-  imports from one source. `Check` returns a `Result` that `Run` prints, and the CLI builds
-  `--json` from the same `Result`.
+  imports from one source. `Check` returns a `Result` that `Run` prints; the CLI builds `--json` from it.
 - **Imports baseline.** `internal/importcheck/baseline.go` reads the `imports-baseline.toml` file in `.lighthouse`:
   one `[[finding]]` per language, file, rule and import, without a line number. With the file
   present every finding of `lighthouse imports check` ends in `[baseline]` or `[new]` and only a
@@ -110,8 +109,7 @@ is green.
   step are in place in a repo, and computes the floor: the blocking rules of the hook minus the
   rules that are not linter rules (`NON_LINTER_RULES` in the hook). A CI step it does not
   recognise is red, and lighthouse's own CI runs it as job `lint-check`. Details:
-  [lint-check.md](../lint-check.md). `Check` returns a `Result` that `Run` prints, and the CLI
-  builds `--json` from the same `Result`.
+  [lint-check.md](../lint-check.md). `Check` returns a `Result` that `Run` prints; the CLI builds `--json` from it.
 - **Node linters.** A Node root is wired with eslint or Biome (`@biomejs/biome` pinned exactly,
   `biome.json(c)`, a CI step `biome check|lint|ci`); both present must both be wired. No linter
   gives a finding proposing Biome (one binary for linter and formatter, `recommended` rules, one
