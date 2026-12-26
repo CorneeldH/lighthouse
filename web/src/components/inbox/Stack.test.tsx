@@ -1,9 +1,10 @@
 import { QueryClientProvider } from '@tanstack/react-query'
-import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { newQueryClient, queryKeys } from '@/lib/queries'
 import { expectEmptyState, expectErrorState } from '@/test/emptyError'
 import { roleClass } from '../role'
+import { InboxTab } from './InboxTab'
 import { Stacks } from './Stacks'
 
 const clients: ReturnType<typeof newQueryClient>[] = []
@@ -12,6 +13,7 @@ afterEach(() => {
   cleanup()
   clients.splice(0).forEach((c) => c.clear())
   vi.unstubAllGlobals()
+  localStorage.clear()
 })
 
 function renderStacks() {
@@ -192,5 +194,79 @@ describe('Stacks', () => {
       expect(within(region(name)).getByText('Loading…')).toBeTruthy()
       expect(region(name).textContent).not.toMatch(/Nothing needs/)
     }
+  })
+})
+
+describe('Stacks repo filter', () => {
+  const two = {
+    needs_action: [{ ...base, repo: 'o/a', number: 1, title: 'A action' }],
+    needs_session: [
+      { ...base, repo: 'o/a', number: 2, title: 'A session' },
+      { ...base, repo: 'o/b', number: 3, title: 'B session' },
+    ],
+  }
+  const chip = (name: string) => within(screen.getByRole('group', { name: 'Repos' })).getByRole('button', { name })
+
+  it('shows no filter while every item comes from one repo', async () => {
+    stubInbox({ needs_action: [{ ...base }], needs_session: [{ ...base, number: 2 }] })
+    renderStacks()
+    await loaded()
+    expect(screen.queryByRole('group', { name: 'Repos' })).toBeNull()
+  })
+
+  it('offers one option per repo of both stacks, all on at first', async () => {
+    stubInbox(two)
+    renderStacks()
+    await loaded()
+    expect(chip('o/a').getAttribute('aria-pressed')).toBe('true')
+    expect(chip('o/b').getAttribute('aria-pressed')).toBe('true')
+  })
+
+  it('a repo switched off leaves both stacks and their counts, and stays off after a reload', async () => {
+    stubInbox(two)
+    renderStacks()
+    await loaded()
+    fireEvent.click(chip('o/a'))
+    expect(within(region(SESSION)).queryByRole('link', { name: 'A session' })).toBeNull()
+    expect(within(region(SESSION)).getByRole('link', { name: 'B session' })).toBeTruthy()
+    expect(within(region(SESSION)).getByTitle('1 item')).toBeTruthy()
+    cleanup()
+    renderStacks()
+    await loaded()
+    expect(chip('o/a').getAttribute('aria-pressed')).toBe('false')
+    expect(within(region(SESSION)).queryByRole('link', { name: 'A session' })).toBeNull()
+  })
+
+  it('[UI-16] a stack the filter emptied points at the filter, never says nothing needs you', async () => {
+    stubInbox(two)
+    renderStacks()
+    await loaded()
+    fireEvent.click(chip('o/a'))
+    expectEmptyState(region(ACTION), { what: /Nothing in the selected repos/, next: /Repos filter/ })
+    expect(region(ACTION).textContent).not.toMatch(/Nothing needs/)
+  })
+
+  it('a repo stored as hidden that has no items any more does not hide a new repo', async () => {
+    localStorage.setItem('lighthouse.inbox', JSON.stringify({ hidden: ['o/gone'] }))
+    stubInbox(two)
+    renderStacks()
+    await loaded()
+    expect(within(region(SESSION)).getByTitle('2 items')).toBeTruthy()
+  })
+})
+
+describe('InboxTab', () => {
+  it('puts the Machine strip above the stacks', async () => {
+    stubInbox({ needs_action: [], needs_session: [] })
+    const client = newQueryClient()
+    clients.push(client)
+    render(
+      <QueryClientProvider client={client}>
+        <InboxTab />
+      </QueryClientProvider>,
+    )
+    const machine = screen.getByRole('region', { name: 'Machine' })
+    const action = region(ACTION)
+    expect(machine.compareDocumentPosition(action) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   })
 })

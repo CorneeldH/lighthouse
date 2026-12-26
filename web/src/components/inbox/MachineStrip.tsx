@@ -100,7 +100,7 @@ function Count({ count, role }: { count: number | undefined; role: Role }): JSX.
   )
 }
 
-// The automatic side of the machine under the stacks: one button per Controller block, each with
+// The automatic side of the machine above the stacks: one button per Controller block, each with
 // its count. The reader opens one block at a time; nothing opens by itself.
 export function MachineStrip(): JSX.Element {
   const faults = useBrakeFaults()
