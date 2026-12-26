@@ -259,3 +259,25 @@ func (tc ciRerunSettingsCase) check(t *testing.T) {
 		t.Errorf("report = %q, want nothing", report.String())
 	}
 }
+
+// withDecisions hands the adopt kinds of origin/<default> to the repo input next to the decider;
+// without an adopt entry both stay empty. Red when AdoptKinds is not copied or appears unasked.
+func TestAdoptKindsReachRepoInput(t *testing.T) {
+	repo := func(toml string) repoconfig.Repo {
+		clone, _ := decisionsRepo(t, toml, "")
+		return repoconfig.Repo{Slug: "o/r", Dir: clone, DefaultBranch: "main"}
+	}
+	var in dispatch.RepoInput
+	var report strings.Builder
+	host := hostconfig.Dispatch{QuestionJudge: &hostconfig.QuestionJudge{Settings: "/x"}}
+	tickEnv{}.withDecisions(context.Background(), host,
+		repo("[decisions.adopt]\ndecider = \"agent\"\nkinds = [\"reflect\"]\n"), &in, &report)
+	if in.Deciders[decision.PointAdopt] != decision.KindAgent || !slices.Equal(in.AdoptKinds, []string{"reflect"}) {
+		t.Errorf("deciders %v, kinds %v; want adopt agent and [reflect]", in.Deciders, in.AdoptKinds)
+	}
+	in = dispatch.RepoInput{}
+	tickEnv{}.withDecisions(context.Background(), hostconfig.Dispatch{}, repo(tomlRule), &in, &report)
+	if _, ok := in.Deciders[decision.PointAdopt]; ok || len(in.AdoptKinds) != 0 {
+		t.Errorf("deciders %v, kinds %v; want no adopt", in.Deciders, in.AdoptKinds)
+	}
+}

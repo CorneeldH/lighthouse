@@ -101,4 +101,5 @@ func (e tickEnv) withDecisions(ctx context.Context, cfg hostconfig.Dispatch, rep
 		return
 	}
 	in.Deciders = effectiveDeciders(s, cfg, report, repo.Slug)
+	in.AdoptKinds = s.AdoptKinds
 }
