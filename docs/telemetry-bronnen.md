@@ -100,7 +100,6 @@ sessie zonder traject krijgt wel de koppeling van deze pas.
 zijbestand met vensters: een `session_start`-venster met de branch en een `skill`-venster per
 ketenskill die de sessie aanroept. De OTel-pas deelt de events van een sessie daarmee in: een
 event krijgt het ketenonderdeel van het laatste `skill`-venster dat niet later begon dan het event
-De skills die een venster openen: `lighthouse-review-spec` is `spec_review`, `lighthouse-review-plan` is `plan_review`, `subagent-driven-development` en `executing-plans` zijn `lane`.
 zelf (`internal/telemetry/collect/windows.go`); een andere skill verandert niets. Het
 resource-attribuut `lighthouse.chain_part` geldt voor de hele sessie en wint van de vensters.
 Een sessie zonder ketenskill krijgt ketenonderdeel `""` en telt in Coverage als
@@ -109,6 +108,7 @@ venster de sessie aan een issue (koppelbasis `branch`). Het gebruik gaat per (se
 ketenonderdeel) naar `usage` (migratie 0043); een ketenonderdeel dat een latere pas niet meer
 vindt, wordt uit `usage` verwijderd zodat het niet dubbel telt. De doorwerking in Components staat
 in [telemetry-ui](telemetry-ui.md).
+De skills die een venster openen: `lighthouse-review-spec` is `spec_review`, `lighthouse-review-plan` is `plan_review`, `subagent-driven-development` en `executing-plans` zijn `lane`.
 
 **Repofilter.** De bron kent geen repo van zichzelf. De collector-config of de launcher zet het
 resource-attribuut `lighthouse.repo` (de slug, bijvoorbeeld `owner/repo`); een sessie van een andere repo wordt
