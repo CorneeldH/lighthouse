@@ -891,7 +891,7 @@ func (c runCtx) outcome() (Action, bool, *fixPRStart) {
 		noStart(c.parked), noStart(c.merged), noStart(c.closedIssue), c.mergeReady, noStart(c.green),
 		noStart(c.gone), noStart(c.unknownCommand), noStart(c.didNothing), noStart(c.prClosed), noStart(c.prDraft),
 		c.fixPR, noStart(c.endNoPR), noStart(c.postFailed), noStart(c.markerUnreadable), noStart(c.noHandoff), noStart(c.uncertain),
-		noStart(c.permission), noStart(c.silent), noStart(c.silentForge), noStart(c.timeout),
+		noStart(c.unitGone), noStart(c.permission), noStart(c.silent), noStart(c.silentForge), noStart(c.timeout),
 	}
 	for _, rule := range rules {
 		if a, ok, fix := rule(); ok {
@@ -1470,6 +1470,45 @@ func (c runCtx) uncertain() (Action, bool) {
 	a := c.returned("reason_start_uncertain", "")
 	a.Discard = true
 	return a, true
+}
+
+// unitGraceAge is how old a run must be before an inactive unit counts: systemd may not have
+// started the unit yet right after the spawn.
+const unitGraceAge = time.Minute
+
+// unitGone returns a run whose agent is provably gone: its process unit was measured and is not
+// running, while the forge still has no Done for the session (#1159). It does not wait for
+// max_wait: the slot is free after this tick. A run that is only slow, or waits on a human or on a
+// permission prompt, has a running unit and never counts; an unmeasured unit (nil: another node,
+// the software profile, a failed read) says nothing. When the unit stopped on the memory limit
+// (Result oom-kill) the reason names it and the limit.
+func (c runCtx) unitGone() (Action, bool) {
+	u := c.state.Unit
+	if u == nil || u.Active || c.done() || c.handoff || c.state.Gone || c.open.WorkplaceSession == "" || c.age() < unitGraceAge {
+		return Action{}, false
+	}
+	reason, arg := "reason_unit_gone", ""
+	if u.Result != "" && u.Result != "success" {
+		arg = "result " + u.Result
+	}
+	if u.Result == "oom-kill" {
+		reason, arg = "reason_unit_oom", ""
+		if u.MemoryMax > 0 {
+			arg = "MemoryMax=" + formatBytes(u.MemoryMax)
+		}
+	}
+	a := c.returned(reason, arg)
+	a.Stop = true
+	return a, true
+}
+
+// formatBytes writes n in the largest whole GiB or MiB unit systemd uses for MemoryMax.
+func formatBytes(n int64) string {
+	const mib, gib = int64(1) << 20, int64(1) << 30
+	if n%gib == 0 {
+		return fmt.Sprintf("%dG", n/gib)
+	}
+	return fmt.Sprintf("%dM", n/mib)
 }
 
 // permission asks a human for an allow rule for the prompt that has waited max_wait; the session

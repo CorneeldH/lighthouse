@@ -707,14 +707,14 @@ func applyActions(ctx context.Context, env tickEnv, db *sql.DB, cfg hostconfig.D
 		Workplace:      func(slug, node, profile string) workplace.Workplace { return places(repos[slug], node, profile) },
 		Run:            env.runner(),
 		MCPConfig:      func(profile string) string { return cfg.Profiles[profile].MCPConfig },
-		PermissionMode: permissionModeOf(cfg),
-		ScheduledJob:   scheduledJob(env, db, cfg, forges, repos),
-		Remote:         scheduledRemote(env, dir, repos),
-		RoundLimit:     func(slug string) string { return repos[slug].Controller.AtRoundLimit },
-		Labels:         func(slug string) repoconfig.Labels { return repos[slug].Labels },
-		Experiments:    declaredExperiments(repos),
-		StateDir:       dir,
-		MarkerDir:      markerDirs[0],
+		PermissionMode: permissionModeOf(cfg), MemoryMaxGB: cfg.MemoryMaxGB,
+		ScheduledJob: scheduledJob(env, db, cfg, forges, repos),
+		Remote:       scheduledRemote(env, dir, repos),
+		RoundLimit:   func(slug string) string { return repos[slug].Controller.AtRoundLimit },
+		Labels:       func(slug string) repoconfig.Labels { return repos[slug].Labels },
+		Experiments:  declaredExperiments(repos),
+		StateDir:     dir,
+		MarkerDir:    markerDirs[0],
 		RemoveMarker: func(session, key string) error {
 			return env.removeMarker(ctx, cfg, markerDirs, markerNode[session], session, key)
 		},
@@ -1010,10 +1010,26 @@ func (m *runProbe) measure(ctx context.Context, r runs.OpenRun) (stand workplace
 	if s.Permission, err = m.permission(ctx, r); err != nil {
 		return 0, false, dispatch.RunState{}, err
 	}
+	s.Unit = m.unit(ctx, r, s.Gone)
 	if s.PostFailed, err = m.postFailed(ctx, r); err != nil {
 		return 0, false, dispatch.RunState{}, err
 	}
 	return stand, measured, s, nil
+}
+
+// unit is the state of the run's process unit, nil when it is not measurable: a workplace without
+// units, a gone workspace, a run on a node, or a read that failed. A failed read never says
+// "gone": the run then stays as it was, and only the time rules apply.
+func (m *runProbe) unit(ctx context.Context, r runs.OpenRun, gone bool) *workplace.UnitState {
+	ur, ok := m.w.(workplace.UnitReader)
+	if !ok || gone || r.Node != "" || r.WorkplaceSession == "" {
+		return nil
+	}
+	st, err := ur.Unit(ctx, r.WorkspaceID)
+	if err != nil {
+		return nil
+	}
+	return &st
 }
 
 // postFailed is the post-failed note of the run, nil without one. It reads like permission: on a

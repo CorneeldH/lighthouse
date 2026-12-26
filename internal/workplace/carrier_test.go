@@ -453,3 +453,25 @@ func TestNewCarrierPermissionModeRejected(t *testing.T) {
 		}
 	}
 }
+
+// The memory limit of host.toml travels in the carrier as a systemd size; without it the field is
+// absent and the carrier is as before (#1159).
+func TestNewCarrierMemoryMax(t *testing.T) {
+	l := baseSpec()
+	c, err := NewCarrier(l, testState, testNow)
+	if err != nil || c.MemoryMax != "" {
+		t.Fatalf("without a limit: %+v, %v", c, err)
+	}
+	raw, _ := json.Marshal(c)
+	if strings.Contains(string(raw), "memory_max") {
+		t.Errorf("no limit must leave the field out: %s", raw)
+	}
+	l.MemoryMaxGB = 8
+	if c, err = NewCarrier(l, testState, testNow); err != nil || c.MemoryMax != "8G" {
+		t.Fatalf("with 8 GiB: %+v, %v", c, err)
+	}
+	l.MemoryMaxGB = -1
+	if _, err = NewCarrier(l, testState, testNow); err == nil {
+		t.Error("a negative limit must be refused")
+	}
+}

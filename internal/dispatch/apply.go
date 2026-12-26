@@ -36,6 +36,9 @@ type Env struct {
 	MCPConfig func(profile string) string // the mcp_config of a profile; "" is none
 	// PermissionMode is the permission_mode of a profile; "" is auto. nil is auto too.
 	PermissionMode func(profile string) string
+	// MemoryMaxGB is host.toml [dispatch] memory_max_gb, handed to the target in the carrier of a
+	// run; 0 passes none.
+	MemoryMaxGB int
 	// ScheduledJob is the job of schedule in repo with the scheduled.Env it runs in (Dir
 	// empty); a scheduled start needs it. Its Run runs git in the workplace.
 	ScheduledJob func(repo, schedule string) (scheduled.Job, scheduled.Env, error)
@@ -868,6 +871,7 @@ func (ap applier) launchStart(ctx context.Context, a Action, res *Result, p star
 	spec := workplace.LaunchSpec{
 		Repo: a.Repo, Issue: a.Issue, SessionID: session, Mode: a.Mode, Profile: a.Profile,
 		Prompt: prompt, Native: a.Native, InstructionsFile: file, MCPConfig: env.MCPConfig(a.Profile),
+		MemoryMaxGB: env.MemoryMaxGB,
 	}
 	if env.PermissionMode != nil {
 		spec.PermissionMode = env.PermissionMode(a.Profile)
