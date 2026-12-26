@@ -96,7 +96,10 @@ func TestInitKeepsExistingPathsValues(t *testing.T) {
 	root := newRepo(t)
 	write(t, root, "lighthouse.toml", "[paths]\nspecs = \"notes/my-specs\"\n")
 	initYes(t, root)
-	run(t, root, "", all(yes, upgrade))
+	r := run(t, root, "", all(yes, upgrade))
+	if strings.Count(r.err, "paths.specs") > 1 {
+		t.Errorf("more than one note for paths.specs:\n%s", r.err)
+	}
 	p := loadPaths(t, root)
 	if p["specs"] != "notes/my-specs" || p["plans"] != ".lighthouse/work/plans" {
 		t.Errorf("paths = %v", p)
@@ -126,5 +129,55 @@ func TestInitLeavesRestOfLighthouseDirTracked(t *testing.T) {
 	run(t, root, "", all(yes, upgrade))
 	if err := exec.Command("git", "-C", root, "check-ignore", "-q", ".lighthouse/headings.toml").Run(); err == nil {
 		t.Error("git ignores .lighthouse/headings.toml")
+	}
+}
+
+// noteLines returns the lines of stderr that mention key.
+func noteLines(stderr, key string) []string {
+	var out []string
+	for _, l := range strings.Split(stderr, "\n") {
+		if strings.Contains(l, key) {
+			out = append(out, l)
+		}
+	}
+	return out
+}
+
+func TestInitWarnsWhenSpecsPathIsTracked(t *testing.T) {
+	root := newRepo(t)
+	write(t, root, "lighthouse.toml", "[paths]\nspecs = \"docs/specs\"\n")
+	initYes(t, root)
+	r := run(t, root, "", all(yes, upgrade))
+	if r.code != 0 {
+		t.Fatalf("upgrade: %s", r.err)
+	}
+	lines := noteLines(r.err, "paths.specs")
+	if len(lines) != 1 || !strings.Contains(lines[0], "docs/specs") || !strings.Contains(lines[0], ".lighthouse/work/specs") {
+		t.Errorf("want one note for paths.specs, got %q", lines)
+	}
+	if got := loadPaths(t, root)["specs"]; got != "docs/specs" {
+		t.Errorf("paths.specs changed to %q", got)
+	}
+}
+
+func TestInitSilentForWorkSpecsPath(t *testing.T) {
+	root := newRepo(t)
+	initYes(t, root)
+	r := run(t, root, "", all(yes, upgrade))
+	if got := append(noteLines(r.err, "paths.specs"), noteLines(r.err, "paths.plans")...); len(got) != 0 {
+		t.Errorf("unexpected notes: %q", got)
+	}
+}
+
+func TestInitWarnsForPlansAndSpecsSeparately(t *testing.T) {
+	root := newRepo(t)
+	write(t, root, "lighthouse.toml", "[paths]\nspecs = \"docs/specs\"\nplans = \"docs/plans\"\n")
+	initYes(t, root)
+	r := run(t, root, "", all(yes, upgrade))
+	if n := len(noteLines(r.err, "paths.specs")); n != 1 {
+		t.Errorf("paths.specs notes = %d:\n%s", n, r.err)
+	}
+	if n := len(noteLines(r.err, "paths.plans")); n != 1 {
+		t.Errorf("paths.plans notes = %d:\n%s", n, r.err)
 	}
 }
