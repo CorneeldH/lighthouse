@@ -6,6 +6,7 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 
 	"github.com/CorneeldH/lighthouse/internal/inbox"
+	"github.com/CorneeldH/lighthouse/internal/priorities"
 )
 
 type inboxOutput struct {
@@ -31,6 +32,9 @@ func registerInbox(api huma.API, read func(context.Context) (inbox.InboxBody, er
 		}
 		if body.NeedsSessionHidden == nil {
 			body.NeedsSessionHidden = []inbox.HiddenCount{}
+		}
+		if body.Sources == nil {
+			body.Sources = []priorities.SourceStatus{}
 		}
 		return &inboxOutput{Body: body}, nil
 	}, func(op *huma.Operation) { op.OperationID = "get-inbox" })

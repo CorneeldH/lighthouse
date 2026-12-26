@@ -869,12 +869,22 @@
               "array",
               "null"
             ]
+          },
+          "sources": {
+            "items": {
+              "$ref": "#/components/schemas/SourceStatus"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
           }
         },
         "required": [
           "needs_action",
           "needs_session",
-          "needs_session_hidden"
+          "needs_session_hidden",
+          "sources"
         ],
         "type": "object"
       },
@@ -1891,11 +1901,21 @@
               "array",
               "null"
             ]
+          },
+          "sources": {
+            "items": {
+              "$ref": "#/components/schemas/SourceStatus"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
           }
         },
         "required": [
           "repos",
-          "runs"
+          "runs",
+          "sources"
         ],
         "type": "object"
       },
@@ -2408,6 +2428,39 @@
         "required": [
           "session",
           "week"
+        ],
+        "type": "object"
+      },
+      "SourceStatus": {
+        "additionalProperties": false,
+        "properties": {
+          "built_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "error": {
+            "type": "string"
+          },
+          "refreshing": {
+            "type": "boolean"
+          },
+          "slug": {
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "off",
+              "failed",
+              "loading",
+              "ready"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "slug",
+          "state",
+          "refreshing"
         ],
         "type": "object"
       },

@@ -403,6 +403,24 @@ export interface InboxItem {
   url: string;
 }
 
+export type SourceStatusState = typeof SourceStatusState[keyof typeof SourceStatusState];
+
+
+export const SourceStatusState = {
+  off: 'off',
+  failed: 'failed',
+  loading: 'loading',
+  ready: 'ready',
+} as const;
+
+export interface SourceStatus {
+  built_at?: string;
+  error?: string;
+  refreshing: boolean;
+  slug: string;
+  state: SourceStatusState;
+}
+
 export interface InboxBody {
   /** @nullable */
   needs_action: InboxItem[] | null;
@@ -410,6 +428,8 @@ export interface InboxBody {
   needs_session: InboxItem[] | null;
   /** @nullable */
   needs_session_hidden: HiddenCount[] | null;
+  /** @nullable */
+  sources: SourceStatus[] | null;
 }
 
 export interface MilestoneRef {
@@ -605,6 +625,8 @@ export interface Result {
   repos: Repo[] | null;
   /** @nullable */
   runs: Run[] | null;
+  /** @nullable */
+  sources: SourceStatus[] | null;
 }
 
 export interface Returned {

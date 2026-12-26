@@ -86,8 +86,8 @@ func TestPrioritiesJSONShape(t *testing.T) {
 		t.Fatalf("output %q is no JSON object: %v", out, err)
 	}
 	repos, runs := got["repos"], got["runs"]
-	if len(got) != 2 || repos == nil || runs == nil {
-		t.Fatalf("keys = %v, want exactly repos and runs", got)
+	if len(got) != 3 || repos == nil || runs == nil || got["sources"] == nil {
+		t.Fatalf("keys = %v, want exactly repos, runs and sources", got)
 	}
 	if !strings.Contains(string(repos), prioTitle) {
 		t.Errorf("repos = %s, want the milestone %q", repos, prioTitle)

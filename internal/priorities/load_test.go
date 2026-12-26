@@ -18,7 +18,7 @@ func TestLoadEmptyListsAreArrays(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got, want := string(b), `{"repos":[],"runs":[]}`; got != want {
+	if got, want := string(b), `{"repos":[],"runs":[],"sources":[]}`; got != want {
 		t.Errorf("json = %s, want %s", got, want)
 	}
 }

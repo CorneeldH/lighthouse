@@ -42,11 +42,13 @@ type HiddenCount struct {
 }
 
 // InboxBody holds the two stacks and the needs_session issues the focus left out, per repo
-// (sorted by repo, only repos with a count above 0); no list is ever nil.
+// (sorted by repo, only repos with a count above 0), and the state of every configured repo
+// (see priorities.Assemble); no list is ever nil.
 type InboxBody struct {
-	NeedsAction        []InboxItem   `json:"needs_action"`
-	NeedsSession       []InboxItem   `json:"needs_session"`
-	NeedsSessionHidden []HiddenCount `json:"needs_session_hidden"`
+	NeedsAction        []InboxItem               `json:"needs_action"`
+	NeedsSession       []InboxItem               `json:"needs_session"`
+	NeedsSessionHidden []HiddenCount             `json:"needs_session_hidden"`
+	Sources            []priorities.SourceStatus `json:"sources"`
 }
 
 // ref is the key of an issue across the overview and the planning.
@@ -100,7 +102,8 @@ func Of(repos []priorities.Repo, ov overview.Overview, labels map[string]repocon
 		questions: make(map[ref]overview.Question, len(ov.Questions)),
 		returned:  make(map[ref]overview.Returned, len(ov.Returned)),
 		hidden:    make(map[string]int),
-		body:      InboxBody{NeedsAction: []InboxItem{}, NeedsSession: []InboxItem{}, NeedsSessionHidden: []HiddenCount{}},
+		body: InboxBody{NeedsAction: []InboxItem{}, NeedsSession: []InboxItem{}, NeedsSessionHidden: []HiddenCount{},
+			Sources: []priorities.SourceStatus{}},
 	}
 	for _, q := range ov.Questions {
 		b.questions[ref{q.Repo, q.Number}] = q

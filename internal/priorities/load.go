@@ -26,5 +26,5 @@ func Load(ctx context.Context, read func(context.Context) ([]Repo, error),
 	if rs == nil {
 		rs = []Run{}
 	}
-	return Result{Repos: repos, Runs: rs}, nil
+	return Result{Repos: repos, Runs: rs, Sources: []SourceStatus{}}, nil
 }

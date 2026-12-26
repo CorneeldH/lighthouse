@@ -7,6 +7,7 @@ import (
 	"os"
 	"reflect"
 	"testing"
+	"time"
 
 	"github.com/CorneeldH/lighthouse/internal/forge"
 	"github.com/CorneeldH/lighthouse/internal/issuestate"
@@ -272,14 +273,14 @@ func checkBlocked(t *testing.T, it InboxItem, blocked bool, by []priorities.Bloc
 // Production change that turns it red: returning nil slices, which encode as null.
 func TestOfEmptyListsAreNotNil(t *testing.T) {
 	got := Of(nil, overview.Overview{}, nil)
-	if got.NeedsAction == nil || got.NeedsSession == nil || got.NeedsSessionHidden == nil {
+	if got.NeedsAction == nil || got.NeedsSession == nil || got.NeedsSessionHidden == nil || got.Sources == nil {
 		t.Fatalf("nil list: %+v", got)
 	}
 	b, err := json.Marshal(got)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := `{"needs_action":[],"needs_session":[],"needs_session_hidden":[]}`; string(b) != want {
+	if want := `{"needs_action":[],"needs_session":[],"needs_session_hidden":[],"sources":[]}`; string(b) != want {
 		t.Errorf("json = %s, want %s", b, want)
 	}
 }
@@ -449,4 +450,35 @@ func TestOfNeedsSessionFocusPerRepo(t *testing.T) {
 	if !reflect.DeepEqual(got.NeedsSessionHidden, want) {
 		t.Errorf("NeedsSessionHidden = %+v, want %+v", got.NeedsSessionHidden, want)
 	}
+}
+
+// assembled runs priorities.Assemble for the Inbox on one wanted repo slug and builds the stacks.
+func assembled(ov priorities.Part[overview.Overview], pl priorities.Part[priorities.Repo]) InboxBody {
+	now := time.Date(2026, 12, 26, 8, 0, 0, 0, time.UTC)
+	in := []priorities.RepoInput{{Slug: slug, Wanted: true, Overview: ov, Planning: pl}}
+	repos, o, _ := priorities.Assemble(now, priorities.ForInbox, in)
+	return Of(repos, o, realLabels)
+}
+
+// Production change that turns it red: Assemble passing a planning without overview to Of,
+// which would list its needs_session and needs_action issues.
+func TestOfPlanningOnlyRepoGivesNoItems(t *testing.T) {
+	pl := priorities.Part[priorities.Repo]{Has: true, Val: priorities.Repo{Slug: slug,
+		Issues:     []priorities.Issue{inMs(1, 0, keySession), inMs(2, 0, keyAction)},
+		Milestones: []priorities.Milestone{}}}
+	got := assembled(priorities.Part[overview.Overview]{}, pl)
+	wantNums(t, "NeedsSession", got.NeedsSession, []int{})
+	wantNums(t, "NeedsAction", got.NeedsAction, []int{})
+}
+
+// Production change that turns it red: Assemble dropping the overview of a repo whose planning
+// has no data yet, so its questions and returned issues vanish from the Inbox.
+func TestOfOverviewOnlyRepoStillGivesQuestionsAndReturned(t *testing.T) {
+	ov := priorities.Part[overview.Overview]{Has: true, Val: overview.Overview{
+		Questions: []overview.Question{q(1, needDecide)},
+		Returned:  []overview.Returned{{Repo: slug, Number: 2, Title: "two", Reason: "r", Needs: keySession}},
+	}}
+	got := assembled(ov, priorities.Part[priorities.Repo]{})
+	wantNums(t, "NeedsAction", got.NeedsAction, []int{1})
+	wantNums(t, "NeedsSession", got.NeedsSession, []int{2})
 }

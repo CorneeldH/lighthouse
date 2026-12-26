@@ -92,10 +92,12 @@ type Run struct {
 	Phase string `json:"phase"`
 }
 
-// Result is what the prioritisation endpoint returns; neither list is ever nil.
+// Result is what the prioritisation endpoint returns; no list is ever nil. Sources is the
+// state of every configured repo, in configuration order (see Assemble).
 type Result struct {
-	Repos []Repo `json:"repos"`
-	Runs  []Run  `json:"runs"`
+	Repos   []Repo         `json:"repos"`
+	Runs    []Run          `json:"runs"`
+	Sources []SourceStatus `json:"sources"`
 }
 
 // Build reads Planning of every source, one after the other, and joins the board Status and the
