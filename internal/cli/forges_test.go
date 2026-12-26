@@ -3,10 +3,14 @@ package cli
 import (
 	"context"
 	"errors"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"github.com/CorneeldH/lighthouse/internal/forge"
 	"github.com/CorneeldH/lighthouse/internal/forge/forgetest"
@@ -278,3 +282,54 @@ func TestForgeOpenerOpensCacheLazily(t *testing.T) {
 		t.Errorf("first github forRepo left no cache file: %v", err)
 	}
 }
+
+// Classification: logic. Fails when forRepo gives the repos one client or one gate, leaves the
+// client Timeout on next to the call timeout, or does not cap a repo at 8 calls.
+func TestForRepoUsesOwnGatePerRepo(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		o, got := spyOpener(map[string]string{ghTokenVar: "t"}, "")
+		var started atomic.Int32
+		hang := make(chan struct{})
+		o.http = &http.Client{Timeout: time.Hour, Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
+			started.Add(1)
+			<-hang
+			return &http.Response{StatusCode: 200, Body: http.NoBody}, nil
+		})}
+		o.gate, o.callTimeout = forge.NewGate(16), time.Minute
+		for _, slug := range []string{"o/a", "o/b"} {
+			if _, err := o.forRepo(t.Context(), repoconfig.Repo{Slug: slug}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		a, b := (*got)[0].HTTP, (*got)[1].HTTP
+		if a == b || a.Timeout != 0 {
+			t.Fatalf("clients %p and %p, Timeout %v; want two clients without a Timeout", a, b, a.Timeout)
+		}
+		for range 12 {
+			go getAndClose(a)
+		}
+		synctest.Wait()
+		if n := started.Load(); n != 8 {
+			t.Errorf("repo a started %d calls, want the cap of 8", n)
+		}
+		go getAndClose(b)
+		synctest.Wait()
+		if n := started.Load(); n != 9 {
+			t.Errorf("started = %d, want repo b to run beside the capped repo a (9)", n)
+		}
+		close(hang)
+		synctest.Wait()
+	})
+}
+
+func getAndClose(c *http.Client) {
+	if resp, err := c.Get("http://forge.test/x"); err == nil {
+		_ = resp.Body.Close()
+	}
+}
+
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+const ghTokenVar = "GH_TOKEN"
