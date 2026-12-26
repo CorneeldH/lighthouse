@@ -325,3 +325,71 @@ func TestUsageClosedNamesError(t *testing.T) {
 		})
 	}
 }
+
+// pressureBrake is an open brake with 64 GiB free and a PSI full avg60 of pct against a limit.
+func pressureBrake(pct *float64, limit float64) *Brake {
+	b := openBrake()
+	gib := 64.0
+	b.MemAvailableGiB = &gib
+	b.MemPressurePct = pct
+	b.MaxMemPressurePct = limit
+	return b
+}
+
+func ptrFloat(v float64) *float64 { return &v }
+
+// A start defers on PSI full avg60 at or above the limit, however much MemAvailable is free.
+// Dropping the check, or comparing with > instead of >=, fails this test.
+func TestBrakeMemPressure(t *testing.T) {
+	start := planned{Action: Action{Kind: KindStart, Repo: "o/a", Issue: 1}}
+	got := pressureBrake(ptrFloat(10.1), 5.0).apply([]planned{start})
+	if len(got) != 1 || got[0].Kind != KindDefer ||
+		got[0].Reason != "memory: pressure full avg60 10.1 % >= 5.0 %" {
+		t.Fatalf("start must defer on pressure, got %+v", got)
+	}
+}
+
+func TestBrakeMemPressureCases(t *testing.T) {
+	start := planned{Action: Action{Kind: KindStart, Repo: "o/a", Issue: 1}}
+	nodeStart := planned{Action: Action{Kind: KindStart, Repo: "o/a", Issue: 1}, node: "node-a"}
+	cases := []struct {
+		name  string
+		brake *Brake
+		in    planned
+		want  Kind
+	}{
+		{"full swap with zero pressure", pressureBrake(ptrFloat(0.0), 5.0), start, KindStart},
+		{"not measured", pressureBrake(nil, 5.0), start, KindStart},
+		{"limit zero is off", pressureBrake(ptrFloat(100), 0), start, KindStart},
+		{"pressure equals limit", pressureBrake(ptrFloat(5.0), 5.0), start, KindDefer},
+		{"just below limit", pressureBrake(ptrFloat(4.9), 5.0), start, KindStart},
+		{"no key, low pressure", pressureBrake(ptrFloat(1.0), 0), start, KindStart},
+		{"manual run skips it", func() *Brake {
+			b := pressureBrake(ptrFloat(50), 5.0)
+			b.Manual = true
+			return b
+		}(), start, KindStart},
+		{"node run skips it", func() *Brake {
+			b := pressureBrake(ptrFloat(50), 5.0)
+			b.Nodes = map[string]NodeSlots{"node-a": {Name: "a", Slots: 2}}
+			return b
+		}(), nodeStart, KindStart},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			got := c.brake.apply([]planned{c.in})
+			if len(got) != 1 || got[0].Kind != c.want {
+				t.Errorf("kind = %+v, want %s", got, c.want)
+			}
+		})
+	}
+}
+
+// A close is not a start: it passes while the pressure brake is closed.
+func TestBrakeMemPressureLetsCloseThrough(t *testing.T) {
+	closing := planned{Action: Action{Kind: KindClose, Repo: "o/a", Issue: 1, RunID: 9}, frees: true}
+	got := pressureBrake(ptrFloat(50), 5.0).apply([]planned{closing})
+	if len(got) != 1 || got[0].Kind != KindClose {
+		t.Errorf("close must pass a closed pressure brake, got %+v", got)
+	}
+}
