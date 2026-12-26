@@ -141,19 +141,26 @@ func LoadBudgetConfig() (BudgetConfig, error) {
 		Timeout: time.Duration(n[0]) * time.Second, ReviewSession: n[1], ReviewWeek: n[2],
 		SessionSource: "repo", WeekSource: "repo",
 	}
+	return cfg.withHostLimits()
+}
+
+// withHostLimits lowers the limits to the host's where those are strictly lower. A host source
+// that is present but invalid gives the config unchanged and a *HostLimitError.
+func (c BudgetConfig) withHostLimits() (BudgetConfig, error) {
 	host, present, err := ResolveHostLimits(hostconfig.Path(), os.Getenv("LIGHTHOUSE_STATE_DIR"))
 	if err != nil {
-		return cfg, &HostLimitError{Err: err}
+		return c, &HostLimitError{Err: err}
 	}
-	if present {
-		if host.Session != nil && *host.Session < cfg.ReviewSession {
-			cfg.ReviewSession, cfg.SessionSource = *host.Session, "host"
-		}
-		if host.Week != nil && *host.Week < cfg.ReviewWeek {
-			cfg.ReviewWeek, cfg.WeekSource = *host.Week, "host"
-		}
+	if !present {
+		return c, nil
 	}
-	return cfg, nil
+	if host.Session != nil && *host.Session < c.ReviewSession {
+		c.ReviewSession, c.SessionSource = *host.Session, "host"
+	}
+	if host.Week != nil && *host.Week < c.ReviewWeek {
+		c.ReviewWeek, c.WeekSource = *host.Week, "host"
+	}
+	return c, nil
 }
 
 // ReadBudget reads the config and the reading, and decides. read gets the time per home. The

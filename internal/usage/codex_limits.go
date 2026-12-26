@@ -62,15 +62,22 @@ func loadCodexLimits(path string, strict bool) (CodexLimits, bool, error) {
 		return CodexLimits{}, false, nil
 	}
 	l := CodexLimits{Session: raw.CodexUsage.Session, Week: raw.CodexUsage.Week}
+	if err := l.validate(path); err != nil {
+		return CodexLimits{}, false, err
+	}
+	return l, l.Session != nil || l.Week != nil, nil
+}
+
+func (l CodexLimits) validate(path string) error {
 	for _, f := range []struct {
 		key string
 		v   *int
 	}{{"review_pct_session", l.Session}, {"review_pct_week", l.Week}} {
 		if f.v != nil && (*f.v < 0 || *f.v > 100) {
-			return CodexLimits{}, false, fmt.Errorf("%s: codex_usage.%s: %d is not 0-100", path, f.key, *f.v)
+			return fmt.Errorf("%s: codex_usage.%s: %d is not 0-100", path, f.key, *f.v)
 		}
 	}
-	return l, l.Session != nil || l.Week != nil, nil
+	return nil
 }
 
 // ResolveHostLimits picks the host limits: the host.toml when it exists, else the state file

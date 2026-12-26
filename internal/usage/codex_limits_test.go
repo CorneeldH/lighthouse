@@ -7,6 +7,12 @@ import (
 	"testing"
 )
 
+const (
+	goneToml     = "gone.toml"
+	tableSession = "[codex_usage]\nreview_pct_session = "
+	tableWeek    = "[codex_usage]\nreview_pct_week = "
+)
+
 func writeLimits(t *testing.T, body string) string {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "limits.toml")
@@ -22,8 +28,8 @@ func TestLoadCodexLimitsTable(t *testing.T) {
 		session, wk *int
 		present     bool
 	}{
-		{"both", "[codex_usage]\nreview_pct_session = 0\nreview_pct_week = 80\n", intp(0), intp(80), true},
-		{"only week", "[codex_usage]\nreview_pct_week = 50\n", nil, intp(50), true},
+		{"both", tableSession + "0\nreview_pct_week = 80\n", intp(0), intp(80), true},
+		{"only week", tableWeek + "50\n", nil, intp(50), true},
 		{"no table", "[usage]\nhalt_pct_session = 90\n", nil, nil, false},
 		{"empty table", "[codex_usage]\n", nil, nil, false},
 	}
@@ -38,7 +44,7 @@ func TestLoadCodexLimitsTable(t *testing.T) {
 			}
 		})
 	}
-	if _, present, err := LoadCodexLimits(filepath.Join(t.TempDir(), "gone.toml")); present || err != nil {
+	if _, present, err := LoadCodexLimits(filepath.Join(t.TempDir(), goneToml)); present || err != nil {
 		t.Errorf("missing file: present=%v err=%v", present, err)
 	}
 	if _, present, err := LoadCodexLimits(""); present || err != nil {
@@ -56,10 +62,10 @@ func eqPtr(a, b *int) bool {
 func TestLoadCodexLimitsRejects(t *testing.T) {
 	for name, body := range map[string]string{
 		"typo key":  "[codex_usage]\nreview_pct_sesion = 10\n",
-		"negative":  "[codex_usage]\nreview_pct_week = -1\n",
-		"over 100":  "[codex_usage]\nreview_pct_session = 101\n",
+		"negative":  tableWeek + "-1\n",
+		"over 100":  tableSession + "101\n",
 		"bad toml":  "[codex_usage\n",
-		"wrong typ": "[codex_usage]\nreview_pct_week = \"x\"\n",
+		"wrong typ": tableWeek + "\"x\"\n",
 	} {
 		t.Run(name, func(t *testing.T) {
 			if _, _, err := LoadCodexLimits(writeLimits(t, body)); err == nil {
@@ -70,9 +76,9 @@ func TestLoadCodexLimitsRejects(t *testing.T) {
 }
 
 func TestResolveHostLimitsPrefersHostToml(t *testing.T) {
-	host := writeLimits(t, "[codex_usage]\nreview_pct_session = 10\n")
+	host := writeLimits(t, tableSession+"10\n")
 	state := t.TempDir()
-	if err := os.WriteFile(filepath.Join(state, CodexLimitsFile), []byte("[codex_usage]\nreview_pct_session = 99\n"), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(state, CodexLimitsFile), []byte(tableSession+"99\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	got, present, err := ResolveHostLimits(host, state)
@@ -86,7 +92,7 @@ func TestResolveHostLimitsStateFallback(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(state, CodexLimitsFile), []byte(string(RenderCodexLimits(CodexLimits{Week: intp(30)}))), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	got, present, err := ResolveHostLimits(filepath.Join(t.TempDir(), "gone.toml"), state)
+	got, present, err := ResolveHostLimits(filepath.Join(t.TempDir(), goneToml), state)
 	if err != nil || !present || !eqPtr(got.Week, intp(30)) || got.Session != nil {
 		t.Errorf("got %+v present=%v err=%v", got, present, err)
 	}
@@ -97,14 +103,14 @@ func TestResolveHostLimitsStateMarkerIsError(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(state, CodexLimitsFile), []byte("unreadable = \"x\"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := ResolveHostLimits(filepath.Join(t.TempDir(), "gone.toml"), state); err == nil {
+	if _, _, err := ResolveHostLimits(filepath.Join(t.TempDir(), goneToml), state); err == nil {
 		t.Error("want an error for the unreadable marker")
 	}
 }
 
 func TestResolveHostLimitsNothing(t *testing.T) {
 	for _, state := range []string{"", t.TempDir()} {
-		got, present, err := ResolveHostLimits(filepath.Join(t.TempDir(), "gone.toml"), state)
+		got, present, err := ResolveHostLimits(filepath.Join(t.TempDir(), goneToml), state)
 		if present || err != nil || got.Session != nil || got.Week != nil {
 			t.Errorf("state %q: got %+v present=%v err=%v", state, got, present, err)
 		}
@@ -116,7 +122,7 @@ func TestRenderCodexLimits(t *testing.T) {
 		t.Errorf("empty = %q, want nil", got)
 	}
 	got := string(RenderCodexLimits(CodexLimits{Session: intp(0), Week: intp(7)}))
-	if want := "[codex_usage]\nreview_pct_session = 0\nreview_pct_week = 7\n"; got != want {
+	if want := tableSession + "0\nreview_pct_week = 7\n"; got != want {
 		t.Errorf("got %q, want %q", got, want)
 	}
 	if !strings.HasSuffix(got, "\n") {

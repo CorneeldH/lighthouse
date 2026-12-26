@@ -533,6 +533,13 @@ func TestReadBudgetConfigUnreadable(t *testing.T) {
 	}
 }
 
+const (
+	sessionKey = "[codex_usage]\nreview_pct_session = "
+	weekKey    = "[codex_usage]\nreview_pct_week = "
+	sourceHost = "host"
+	sourceRepo = "repo"
+)
+
 // setHostLimits points the host config at a file with the given [codex_usage] body.
 func setHostLimits(t *testing.T, body string) {
 	t.Helper()
@@ -544,55 +551,62 @@ func setHostLimits(t *testing.T, body string) {
 }
 
 func TestLoadBudgetConfigHostLower(t *testing.T) {
-	writeConfig(t, "[codex_usage]\nreview_pct_session = 90\n")
-	setHostLimits(t, "[codex_usage]\nreview_pct_session = 0\n")
+	writeConfig(t, sessionKey+"90\n")
+	setHostLimits(t, sessionKey+"0\n")
 	cfg, err := LoadBudgetConfig()
-	if err != nil || cfg.ReviewSession != 0 || cfg.SessionSource != "host" || cfg.WeekSource != "repo" {
+	if err != nil || cfg.ReviewSession != 0 || cfg.SessionSource != sourceHost || cfg.WeekSource != sourceRepo {
 		t.Errorf("cfg = %+v, err = %v", cfg, err)
 	}
 }
 
 func TestLoadBudgetConfigRepoLower(t *testing.T) {
-	writeConfig(t, "[codex_usage]\nreview_pct_week = 40\n")
-	setHostLimits(t, "[codex_usage]\nreview_pct_week = 95\n")
+	writeConfig(t, weekKey+"40\n")
+	setHostLimits(t, weekKey+"95\n")
 	cfg, err := LoadBudgetConfig()
-	if err != nil || cfg.ReviewWeek != 40 || cfg.WeekSource != "repo" {
+	if err != nil || cfg.ReviewWeek != 40 || cfg.WeekSource != sourceRepo {
 		t.Errorf("cfg = %+v, err = %v", cfg, err)
 	}
 }
 
 func TestLoadBudgetConfigTie(t *testing.T) {
-	writeConfig(t, "[codex_usage]\nreview_pct_week = 60\n")
-	setHostLimits(t, "[codex_usage]\nreview_pct_week = 60\n")
+	writeConfig(t, weekKey+"60\n")
+	setHostLimits(t, weekKey+"60\n")
 	cfg, err := LoadBudgetConfig()
-	if err != nil || cfg.ReviewWeek != 60 || cfg.WeekSource != "repo" {
+	if err != nil || cfg.ReviewWeek != 60 || cfg.WeekSource != sourceRepo {
 		t.Errorf("cfg = %+v, err = %v", cfg, err)
 	}
 }
 
 func TestLoadBudgetConfigNoHost(t *testing.T) {
-	writeConfig(t, "")
-	for name, setup := range map[string]func(){
-		"no file":  func() {},
-		"no table": func() { setHostLimits(t, "[usage]\nhalt_pct_session = 90\n") },
+	for _, tc := range []struct {
+		name string
+		host string // body of the host.toml; "" for no file
+	}{
+		{"no file", ""},
+		{"no table", "[usage]\nhalt_pct_session = 90\n"},
 	} {
-		setup()
-		cfg, err := LoadBudgetConfig()
-		if err != nil || cfg.SessionSource != "repo" || cfg.WeekSource != "repo" {
-			t.Errorf("%s: cfg = %+v, err = %v", name, cfg, err)
-		}
+		t.Run(tc.name, func(t *testing.T) {
+			writeConfig(t, "")
+			if tc.host != "" {
+				setHostLimits(t, tc.host)
+			}
+			cfg, err := LoadBudgetConfig()
+			if err != nil || cfg.SessionSource != sourceRepo || cfg.WeekSource != sourceRepo {
+				t.Errorf("cfg = %+v, err = %v", cfg, err)
+			}
+		})
 	}
 }
 
 func TestLoadBudgetConfigHostErrorKeepsTimeout(t *testing.T) {
 	writeConfig(t, "[codex_usage]\napp_server_timeout_seconds = 7\nreview_pct_week = 40\n")
-	setHostLimits(t, "[codex_usage]\nreview_pct_week = 500\n")
+	setHostLimits(t, weekKey+"500\n")
 	cfg, err := LoadBudgetConfig()
 	var hostErr *HostLimitError
 	if !errors.As(err, &hostErr) {
 		t.Fatalf("err = %v, want *HostLimitError", err)
 	}
-	if cfg.Timeout != 7*time.Second || cfg.ReviewWeek != 40 || cfg.WeekSource != "repo" {
+	if cfg.Timeout != 7*time.Second || cfg.ReviewWeek != 40 || cfg.WeekSource != sourceRepo {
 		t.Errorf("cfg = %+v", cfg)
 	}
 }
