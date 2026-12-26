@@ -114,3 +114,22 @@ func TestEffectiveExplicitDecider(t *testing.T) {
 		t.Errorf("human = %s, %v", got, err)
 	}
 }
+
+// Red when ci-rerun stops defaulting to rule, or a fault in it stops falling back to human (a Question is the safe side).
+func TestEffectiveCIRerun(t *testing.T) {
+	if got, err := Effective(PointCIRerun, Settings{}, nil); got != KindRule || err != nil {
+		t.Errorf("default = %s, %v; want rule", got, err)
+	}
+	s := mustSettings(t, "[decisions.ci-rerun]\ndecider = \"human\"\n")
+	if got, err := Effective(PointCIRerun, s, nil); got != KindHuman || err != nil {
+		t.Errorf("human = %s, %v", got, err)
+	}
+	s = mustSettings(t, "[decisions.ci-rerun]\ndecider = \"agent\"\n")
+	if s.Errs[PointCIRerun] == nil {
+		t.Error("ParseSettings accepted agent for ci-rerun")
+	}
+	got, err := Effective(PointCIRerun, s, nil)
+	if got != KindHuman || err == nil || !strings.Contains(err.Error(), PointCIRerun) {
+		t.Errorf("agent = %s, %v; want human and an error naming ci-rerun", got, err)
+	}
+}

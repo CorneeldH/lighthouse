@@ -26,6 +26,7 @@ const (
 	PointWorkflowPush    = "workflow-push"
 	PointWorkflowMerge   = "workflow-merge"
 	PointDecisionsChange = "decisions-change"
+	PointCIRerun         = "ci-rerun"
 )
 
 // The two answers every point has.
@@ -34,12 +35,20 @@ const (
 	AnswerNo  = "no"
 )
 
+// The answers of the ci-rerun point.
+const (
+	AnswerFlaky = "flaky"
+	AnswerRed   = "red"
+	AnswerHuman = "human"
+)
+
 // ObjectKind is what a decision point decides about.
 type ObjectKind int
 
 const (
 	ObjectSHA ObjectKind = iota
 	ObjectPRHead
+	ObjectJob
 )
 
 // Answer is one answer of a point; Executes is true when the route carries the action out.
@@ -77,6 +86,10 @@ func answers() []Answer {
 	return []Answer{{ID: AnswerYes, Executes: true}, {ID: AnswerNo}}
 }
 
+func ciRerunAnswers() []Answer {
+	return []Answer{{ID: AnswerFlaky, Executes: true}, {ID: AnswerRed}, {ID: AnswerHuman}}
+}
+
 // Points returns the table of decision points.
 func Points() []Point {
 	all := []DeciderKind{KindRule, KindAgent, KindHuman}
@@ -92,6 +105,10 @@ func Points() []Point {
 		{
 			Name: PointDecisionsChange, Question: "decision_question_decisions_change", Object: ObjectPRHead,
 			Answers: answers(), Allowed: []DeciderKind{KindHuman}, Default: KindHuman,
+		},
+		{
+			Name: PointCIRerun, Question: "decision_question_ci_rerun", Object: ObjectJob,
+			Answers: ciRerunAnswers(), Allowed: []DeciderKind{KindRule, KindHuman}, Default: KindRule, Settable: true,
 		},
 	}
 }
@@ -142,6 +159,31 @@ func ParseObjectPR(obj string) (pr int, head string, ok bool) {
 	return pr, head, true
 }
 
+// ObjectJobOf names a failed job at a PR head as the object of a decision.
+func ObjectJobOf(pr int, head, job string) string { return fmt.Sprintf("job:%d@%s:%s", pr, head, job) }
+
+// ParseObjectJob is the inverse of ObjectJobOf; the job name may contain any character, so the
+// head ends at the first colon after the "@". ok is false for any other shape.
+func ParseObjectJob(obj string) (pr int, head, job string, ok bool) {
+	rest, found := strings.CutPrefix(obj, "job:")
+	if !found {
+		return 0, "", "", false
+	}
+	num, rest, found := strings.Cut(rest, "@")
+	if !found {
+		return 0, "", "", false
+	}
+	head, job, found = strings.Cut(rest, ":")
+	if !found || head == "" || job == "" {
+		return 0, "", "", false
+	}
+	pr, err := strconv.Atoi(num)
+	if err != nil || pr <= 0 {
+		return 0, "", "", false
+	}
+	return pr, head, job, true
+}
+
 const keyPrefix = "decision:"
 
 // Key is the run key of a decision: "decision:<point>:<object>".
@@ -177,4 +219,22 @@ func ParseAnswer(body string) (answer, reason string, ok bool) {
 		return "", "", false
 	}
 	return answer, strings.TrimSpace(rest), true
+}
+
+// ParseChoice reads a human answer to a point with more than two answers: the first word, case-
+// insensitive and without trailing punctuation, is the id of one of its answers; the rest of the
+// text is the reason.
+func ParseChoice(p Point, body string) (answer, reason string, ok bool) {
+	body = strings.TrimSpace(body)
+	first, rest := body, ""
+	if i := strings.IndexFunc(body, unicode.IsSpace); i >= 0 {
+		first, rest = body[:i], body[i:]
+	}
+	first = strings.ToLower(strings.TrimRight(first, ".!,:"))
+	for _, a := range p.Answers {
+		if a.ID == first {
+			return a.ID, strings.TrimSpace(rest), true
+		}
+	}
+	return "", "", false
 }
