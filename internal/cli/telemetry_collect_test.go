@@ -31,6 +31,8 @@ type tcRig struct {
 	db    string
 	state string
 	now   time.Time
+	// clock, when set, is the time of the pass instead of now.
+	clock func() time.Time
 	after func()
 	// hostToml is the host config of the pass; "" is none.
 	hostToml string
@@ -95,7 +97,12 @@ func (r *tcRig) env() collectEnv {
 		},
 		HostToml:   r.hostToml,
 		HubTimeout: r.hubTimeout,
-		Now:        func() time.Time { return r.now },
+		Now: func() time.Time {
+			if r.clock != nil {
+				return r.clock()
+			}
+			return r.now
+		},
 		AfterMeasure: func() {
 			if r.after != nil {
 				r.after()

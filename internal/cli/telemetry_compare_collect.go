@@ -35,14 +35,16 @@ type comparedSession struct {
 
 // compareClaude compares the Claude Code sessions in found with agentsview and stores the
 // differences per session. It runs only when the collect pass found agentsview answering; a
-// session agentsview has not indexed yet waits for the next pass. Under --since-last it compares
-// only a session never compared or whose transcript changed after its last comparison. A dry
-// run compares and reports but writes nothing.
+// session agentsview has not indexed yet, or whose transcript changed within collect.CloseAfter,
+// waits for the next pass. Under --since-last it compares only a session never compared or whose
+// transcript changed after its last comparison, which is the start of the pass: a write during the
+// pass is compared again. A dry run compares and reports but writes nothing.
 func compareClaude(ctx context.Context, env collectEnv, client *agentsview.Client, status telemetry.SourceStatus, st *store.Store, repo repoconfig.Repo, found []transcripts.Session, opt collect.Options, sum *collectSummary) {
 	if !compareRuns(status, client, sum) {
 		return
 	}
-	todo, err := compareCandidates(ctx, st.DB, repo.Slug, found, opt.SinceLast, sum)
+	at := env.Now()
+	todo, err := compareCandidates(ctx, st.DB, repo.Slug, found, opt.SinceLast, at, sum)
 	if err != nil {
 		sum.addf("compare: skipped: %v", err)
 		return
@@ -59,7 +61,7 @@ func compareClaude(ctx context.Context, env collectEnv, client *agentsview.Clien
 	if opt.DryRun || len(done) == 0 {
 		return
 	}
-	if err = storeCompared(ctx, st.DB, repo.Slug, done, env.Now()); err != nil {
+	if err = storeCompared(ctx, st.DB, repo.Slug, done, at); err != nil {
 		sum.addf("compare: not stored: %v", err)
 	}
 }
@@ -77,10 +79,11 @@ func compareRuns(status telemetry.SourceStatus, client *agentsview.Client, sum *
 	return false
 }
 
-// compareCandidates are the sessions of found to compare: all of them, or under --since-last
-// only those without a comparison or with a transcript newer than their last comparison. A
-// transcript that cannot be measured is a line and no candidate.
-func compareCandidates(ctx context.Context, db *sql.DB, repo string, found []transcripts.Session, sinceLast bool, sum *collectSummary) ([]transcripts.Session, error) {
+// compareCandidates are the settled sessions of found to compare: all of them, or under
+// --since-last only those without a comparison or with a transcript newer than their last
+// comparison. A transcript written within collect.CloseAfter before now may still grow and is no
+// candidate yet. A transcript that cannot be measured is a line and no candidate.
+func compareCandidates(ctx context.Context, db *sql.DB, repo string, found []transcripts.Session, sinceLast bool, now time.Time, sum *collectSummary) ([]transcripts.Session, error) {
 	last := map[string]time.Time{}
 	if sinceLast {
 		var err error
@@ -93,6 +96,9 @@ func compareCandidates(ctx context.Context, db *sql.DB, repo string, found []tra
 		mtime, err := transcriptMTime(s)
 		if err != nil {
 			sum.addf("compare: %s: %v", s.Path, err)
+			continue
+		}
+		if now.Sub(mtime) < collect.CloseAfter {
 			continue
 		}
 		if at, ok := last[s.ID]; ok && !mtime.After(at) {

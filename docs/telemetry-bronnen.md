@@ -59,10 +59,13 @@ vergelijking minstens 14 dagen beslaat. Omschakelen naar agentsview als bron van
   `onbekend`, nooit een nul.
 - De agentnaam `claude` is afgeleid van het OpenAPI-document, niet live bevestigd.
 - Controller-runs (`tick_collect`) vallen buiten de vergelijking.
-- Onder `--since-last` wordt een sessie pas opnieuw vergeleken als haar transcript na
-  `last_compared` veranderde. Een verschil door indexeringsvertraging van agentsview op het moment
-  van vergelijken kan dus als blijvende onverklaarde rij blijven staan; een volledige collect
-  zonder `--since-last` vergelijkt opnieuw.
+- Een transcript dat in het laatste uur (`collect.CloseAfter`) veranderde, wordt nog niet
+  vergeleken en krijgt geen rij in `source_compare`; een latere pas vergelijkt het als het stil
+  ligt. `last_compared` is het begin van de pas, dus een schrijfactie tijdens de pas leidt tot een
+  nieuwe vergelijking. Onder `--since-last` wordt een sessie alleen opnieuw vergeleken als haar
+  transcript na `last_compared` veranderde: loopt agentsview met indexeren meer dan dat uur achter,
+  dan blijft het verschil als onverklaarde rij staan tot een volledige collect zonder
+  `--since-last`.
 - Een mislukte `Messages`-read van agentsview breekt de vergelijkingspas van die ronde af (een regel
   `compare: skipped`); de volgende ronde probeert het opnieuw.
 - `not_configured` en `disabled` drukken geen compare-regel af; elke andere toestand dan `ok`

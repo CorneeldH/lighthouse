@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -31,9 +32,18 @@ func claudeAV(r *tcRig, sid string) avSess {
 }
 
 // claudeTranscript writes a Claude transcript of sid with one user and one assistant line
-// (10 input, 5 output, 100 cache read, 20 cache write tokens).
+// (10 input, 5 output, 100 cache read, 20 cache write tokens), settled: last written at tcBase.
 func (r *tcRig) claudeTranscript(sid string) string {
-	return r.project("-repo", sid, r.repo, tcLine(sid, r.repo, 0, ""), tcLine(sid, r.repo, 1, "m1"))
+	path := r.project("-repo", sid, r.repo, tcLine(sid, r.repo, 0, ""), tcLine(sid, r.repo, 1, "m1"))
+	touch(r.t, path, tcBase)
+	return path
+}
+
+// claudeSubagent writes the settled subagent file agent-a of session sid with one assistant line.
+func (r *tcRig) claudeSubagent(sid string) {
+	path := filepath.Join(r.home, ".claude", "projects", "-repo", sid, "subagents", "agent-a.jsonl")
+	r.write(path, tcLine(sid, r.repo, 2, "m2")+"\n")
+	touch(r.t, path, tcBase)
 }
 
 // join is the rows of q as one comma-separated string.
@@ -94,8 +104,7 @@ func TestCompareEqualSessionIsMarkedCompared(t *testing.T) {
 func TestCompareChildSessionCountsInRoot(t *testing.T) {
 	r := newTCRig(t)
 	r.claudeTranscript(cmpSID)
-	r.write(filepath.Join(r.home, ".claude", "projects", "-repo", cmpSID, "subagents", "agent-a.jsonl"),
-		tcLine(cmpSID, r.repo, 2, "m2")+"\n")
+	r.claudeSubagent(cmpSID)
 	kid := claudeAV(r, "agent-a")
 	kid.parent, kid.source = cmpAVID, cmpSID // agentsview may give a child its root's session id
 	r.withAgentsview(&avFake{sessions: []avSess{claudeAV(r, cmpSID), kid},
@@ -116,8 +125,7 @@ func TestCompareChildSessionCountsInRoot(t *testing.T) {
 func TestCompareMissingSubagentIsExplained(t *testing.T) {
 	r := newTCRig(t)
 	r.claudeTranscript(cmpSID)
-	r.write(filepath.Join(r.home, ".claude", "projects", "-repo", cmpSID, "subagents", "agent-a.jsonl"),
-		tcLine(cmpSID, r.repo, 2, "m2")+"\n")
+	r.claudeSubagent(cmpSID)
 	r.withAgentsview(&avFake{sessions: []avSess{claudeAV(r, cmpSID)}, out: map[string][]int64{cmpAVID: {5}}})
 	out := r.mustRun(r.base()...)
 	want := "s1 message_count 2 1 " + cmpSidechain + ",s1 tokens:claude-sonnet-5-5 20/10/200/40/0 10/5/100/20/0 " + cmpSidechain
@@ -167,9 +175,9 @@ func TestCompareSinceLastComparesChangedSessionOnly(t *testing.T) {
 	r.withAgentsview(f)
 	r.mustRun(r.base("--since-last")...)
 	first := r.now.Format(time.RFC3339)
-	r.now = r.now.Add(time.Hour)
-	touch(t, changed, r.now.Add(-30*time.Minute))
-	touch(t, r.claudeTranscript("c"), r.now.Add(-30*time.Minute))
+	r.now = r.now.Add(2 * time.Hour)
+	touch(t, changed, r.now.Add(-90*time.Minute))
+	touch(t, r.claudeTranscript("c"), r.now.Add(-90*time.Minute))
 	out := r.mustRun(r.base("--since-last")...)
 	second := r.now.Format(time.RFC3339)
 	got := r.join(`SELECT session_key || ' ' || last_compared FROM source_compare ORDER BY session_key`)
@@ -266,5 +274,52 @@ func TestCompareNeverWritesSessions(t *testing.T) {
 	without, with := sessionCounts(t, false), sessionCounts(t, true)
 	if without != "1/1" || with != "1/1" {
 		t.Errorf("sessions/usage = %s without and %s with the agentsview session, want 1/1 both", without, with)
+	}
+}
+
+// A transcript written within the last hour may still grow: it waits without a comparison, and a
+// pass after it settled compares it.
+func TestCompareFreshSessionWaitsUntilSettled(t *testing.T) {
+	r := newTCRig(t)
+	touch(t, r.claudeTranscript(cmpSID), r.now.Add(-59*time.Minute))
+	r.withAgentsview(&avFake{sessions: []avSess{claudeAV(r, cmpSID)}, out: map[string][]int64{cmpAVID: {7}}})
+	out := r.mustRun(r.base("--since-last")...)
+	if !r.empty(cmpCountCmp) || !r.empty(cmpCountDiffs) || strings.Contains(out, "compare: 1 session") {
+		t.Errorf("source_compare = %v, source_diff = %v, want none for a fresh transcript:\n%s",
+			r.query(cmpCompared), r.query(cmpDiffRows), out)
+	}
+	r.now = r.now.Add(time.Minute)
+	out = r.mustRun(r.base("--since-last")...)
+	if got := r.join(cmpCompared); got != cmpSID || !strings.Contains(out, "compare: 1 session, 1 difference\n") {
+		t.Errorf("source_compare = %q, want s1 once the transcript settled:\n%s", got, out)
+	}
+}
+
+// A transcript written while the pass reads it is compared again: last_compared is the start of
+// the pass, not the moment it stored.
+func TestCompareWriteDuringPassIsComparedAgain(t *testing.T) {
+	r := newTCRig(t)
+	path := r.claudeTranscript(cmpSID)
+	start := r.now
+	var clock atomic.Int64
+	clock.Store(start.UnixNano())
+	r.clock = func() time.Time { return time.Unix(0, clock.Load()).UTC() }
+	f := &avFake{sessions: []avSess{claudeAV(r, cmpSID)}, out: map[string][]int64{cmpAVID: {5}}}
+	f.onMessages = func() {
+		if err := os.Chtimes(path, start.Add(10*time.Minute), start.Add(10*time.Minute)); err != nil {
+			t.Error(err)
+		}
+		clock.Store(start.Add(20 * time.Minute).UnixNano())
+	}
+	r.withAgentsview(f)
+	r.mustRun(r.base("--since-last")...)
+	if got, want := r.join(`SELECT last_compared FROM source_compare`), start.Format(time.RFC3339); got != want {
+		t.Errorf("last_compared = %q, want the start of the pass %q", got, want)
+	}
+	f.onMessages = nil
+	clock.Store(start.Add(2 * time.Hour).UnixNano())
+	out := r.mustRun(r.base("--since-last")...)
+	if !strings.Contains(out, "compare: 1 session, 0 differences\n") {
+		t.Errorf("the transcript written during the pass is not compared again:\n%s", out)
 	}
 }

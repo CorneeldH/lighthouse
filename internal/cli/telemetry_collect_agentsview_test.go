@@ -53,6 +53,8 @@ type avFake struct {
 	failAgent string   // when set, a sessions request for this agent answers 500
 	queries   []string // the query of every sessions request
 	requests  int      // every request, whatever its path
+	// onMessages, when set, runs at every messages request, before the answer.
+	onMessages func()
 }
 
 func (f *avFake) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -77,6 +79,9 @@ func (f *avFake) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewEncoder(w).Encode(map[string]any{"sessions": f.list(r)})
 	case strings.HasSuffix(p, "/messages"):
 		id := strings.TrimSuffix(strings.TrimPrefix(p, "/api/v1/sessions/"), "/messages")
+		if f.onMessages != nil {
+			f.onMessages()
+		}
 		_ = json.NewEncoder(w).Encode(map[string]any{"messages": f.messages(r, id)})
 	default:
 		http.NotFound(w, r)
@@ -229,7 +234,7 @@ func TestCollectAgentsviewIgnoresClaude(t *testing.T) {
 		out:      map[string][]int64{"claude:c1": {40}},
 	}
 	r.withAgentsview(f)
-	r.project("-repo", "c1", r.repo, tcLine("c1", r.repo, 0, ""), tcLine("c1", r.repo, 1, "m1"))
+	touch(t, r.project("-repo", "c1", r.repo, tcLine("c1", r.repo, 0, ""), tcLine("c1", r.repo, 1, "m1")), tcBase) // settled, so compared
 	r.mustRun(r.base()...)
 	if got := r.query(`SELECT source || ' ' || harness FROM sessions`); strings.Join(got, ",") != "transcript claude-code" {
 		t.Errorf("sessions = %v, want only the transcript session: Claude Code is not read through agentsview", got)
