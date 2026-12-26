@@ -1,9 +1,6 @@
 """The `voice` command of `demo_video.py`: wiring of config, key and options."""
 
 import json
-import os
-
-import pytest
 
 import demo_video
 import voice
@@ -146,11 +143,29 @@ def test_scan_exit_3_without_output_dir(tmp_path, monkeypatch, capsys):
 def test_scan_exit_2_with_empty_key(tmp_path, monkeypatch, capsys):
     video = scan_video(tmp_path, monkeypatch, key="")
     assert demo_video.main(["scan", str(video)]) == 2
+    assert "geen sleutel ingesteld, niets te scannen" in capsys.readouterr().err
 
 
 def test_scan_exit_2_with_too_short_key(tmp_path, monkeypatch, capsys):
     video = scan_video(tmp_path, monkeypatch, key="abc")
     assert demo_video.main(["scan", str(video)]) == 2
+    err = capsys.readouterr().err
+    assert "geen bruikbare sleutel" in err
+    assert "niets te scannen" not in err
+
+
+def test_scan_exit_2_with_open_key_file_says_unusable(tmp_path, monkeypatch, capsys):
+    video = scan_video(tmp_path, monkeypatch)
+    monkeypatch.delenv("ELEVENLABS_API_KEY")
+    path = tmp_path / "home" / ".config" / "lighthouse" / "elevenlabs.env"
+    path.parent.mkdir(parents=True)
+    path.write_text(f"ELEVENLABS_API_KEY={SCAN_KEY}\n")
+    path.chmod(0o644)
+    assert demo_video.main(["scan", str(video)]) == 2
+    err = capsys.readouterr().err
+    assert "geen bruikbare sleutel" in err
+    assert "niets te scannen" not in err
+    assert SCAN_KEY not in err
 
 
 def test_scan_never_prints_the_key(tmp_path, monkeypatch, capsys):
@@ -184,14 +199,16 @@ def test_scan_key_length_boundary(tmp_path, monkeypatch):
     assert demo_video.main(["scan", str(video)]) == 0
 
 
-@pytest.mark.skipif(os.name == "nt" or os.geteuid() == 0, reason="needs a file that cannot be read")
 def test_scan_exit_3_when_a_file_cannot_be_read(tmp_path, monkeypatch, capsys):
     video = scan_video(tmp_path, monkeypatch)
-    secret = video / "output" / "locked.bin"
-    secret.write_bytes(b"x")
-    secret.chmod(0)
-    try:
-        assert demo_video.main(["scan", str(video)]) == 3
-    finally:
-        secret.chmod(0o600)
+    (video / "output" / "locked.bin").write_bytes(b"x")
+    real = demo_video.Path.read_bytes
+
+    def read_bytes(self):
+        if self.name == "locked.bin":
+            raise PermissionError(13, "Permission denied", str(self))
+        return real(self)
+
+    monkeypatch.setattr(demo_video.Path, "read_bytes", read_bytes)
+    assert demo_video.main(["scan", str(video)]) == 3
     assert "locked.bin" in capsys.readouterr().err

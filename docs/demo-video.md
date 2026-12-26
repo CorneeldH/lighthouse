@@ -46,8 +46,11 @@ getoond, niet weggeschreven en niet doorgegeven; staat hij toch in een geschreve
 wordt dat bestand verwijderd en faalt de opdracht.
 
 `scan` is de controle vóór oplevering: staat de sleutel in een bestand van de videomap, dan geeft het de
-bestanden en exit 1. Zonder bruikbare sleutel (geen of korter dan 8 tekens) of bij een onbruikbaar
-sleutelbestand is het exit 2; ontbreekt `output/`, dan exit 3.
+bestanden en exit 1. Is er helemaal geen sleutel (regel `geen sleutel ingesteld, niets te scannen`), dan is het exit 2
+en kan de oplevering doorgaan (stille video). Bij een onbruikbaar sleutelbestand of een sleutel
+korter dan 8 tekens (regel `geen bruikbare sleutel`) is het ook exit 2, maar dan bestaat er een
+sleutel die niet is gescand: herstel eerst de sleutel. Ontbreekt `output/` of is een bestand niet
+te lezen, dan exit 3.
 
 Instellingen in `lighthouse.toml`: `demo_video.dir` (standaard `demo-videos`), `demo_video.voice_id`
 en `demo_video.model_id`.

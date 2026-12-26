@@ -408,8 +408,11 @@ def command_scan(video_dir: Path) -> int:
     except voice.VoiceError as error:
         print(f"geen bruikbare sleutel: {error}", file=sys.stderr)
         return 2
-    if not key or len(key) < 8:
-        print("geen bruikbare sleutel om op te scannen", file=sys.stderr)
+    if not key:
+        print("geen sleutel ingesteld, niets te scannen", file=sys.stderr)
+        return 2
+    if len(key) < 8:
+        print("geen bruikbare sleutel: korter dan 8 tekens, niet gescand", file=sys.stderr)
         return 2
     if not (video_dir / "output").is_dir():
         print(f"output/ ontbreekt in {video_dir}", file=sys.stderr)
