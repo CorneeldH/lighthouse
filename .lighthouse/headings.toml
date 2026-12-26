@@ -922,6 +922,10 @@ en = "Source"
 nl = "Mag deze run deze tool op dit pad gebruiken?"
 en = "May this run use this tool on this path?"
 
+[decision_question_design]
+nl = "Mag een brainstorm-run dit ontwerp zonder mens uitwerken?"
+en = "May a brainstorm run work out this design without a human?"
+
 [decision_answer_hint]
 nl = "Antwoord met `yes`, of met `no <reden>`."
 en = "Answer with `yes`, or with `no <reason>`."
