@@ -55,6 +55,7 @@ packages:
 | [internal/scheduled](../../internal/scheduled) | Package scheduled plans and describes scheduled runs: jobs the controller starts on a cron schedule instead of on an issue. |
 | [internal/scheduled/archscan](../../internal/scheduled/archscan) | Package archscan is the scheduled job architecture-scan: a periodic, unattended scan of the architecture of a repository that leaves one decision issue. |
 | [internal/scheduled/citestduration](../../internal/scheduled/citestduration) | Package citestduration is the scheduled job ci-test-duration: per served repo it reads the durations of the CI test jobs and opens one issue (marker on line 1, label ci-test-duration) for every job whose median duration is over ci.test_duration_warn_minutes. |
+| [internal/scheduled/coconutaudit](../../internal/scheduled/coconutaudit) | Package coconutaudit is the scheduled job coconut-audit: per served repo it runs the coconut audit (internal/coconut), which measures per gate, skill, section and test what it ran and caught, and opens or updates one decision issue with the parts that propose to be pruned. |
 | [internal/scheduled/dependabotrepair](../../internal/scheduled/dependabotrepair) | Package dependabotrepair is the scheduled job dependabot-repair: per served repo it opens one issue for every red Dependabot PR (marker on line 1, label dependabot-repair, board status Controller) so the controller starts a session that repairs it, keeps the marker on the PR's head SHA, and closes the issue when the PR is merged, closed or green. |
 | [internal/scheduled/designmetrics](../../internal/scheduled/designmetrics) | Package designmetrics is the scheduled job design-metrics: per served repo it measures the design axes on origin/<default branch> (internal/designmetrics), stores the round in lighthouse.db, compares it with the basis round and, when an axis stands out or is stable, opens or updates one decision issue. |
 | [internal/scheduled/mapplanned](../../internal/scheduled/mapplanned) | Package mapplanned holds the parts of the map-planned job. |
@@ -266,9 +267,8 @@ The `adopt` point (#1083): the action is repo-level, with no issue and no slot. 
 - `SwapFree` or `some` pressure as the memory-pressure signal: swap at 98 % with PSI 0.0 is a calm host, and `full` is the time all tasks stall; `avg60` follows a sustained state where `avg10` jumps on a spike and `avg300` reacts late. The 10.1 of the issue fixture is an assumed value and the default 5.0 a chosen one, not derived from measurements. Ruling AC4: a host with PSI above 5.0 and no key stops starting; the brake is on by default where PSI is readable.
 - A memory brake on another node: forge reports no memory per node, so `slots` is the rule.
 - The ACP lane or a push channel for a remote run: a failed push looks like silence, and the argument contract would depend on forge.
-- A timer or process per scheduled job: it bypasses the workplace and the brake.
 - A second store for reflect lessons, or a fixed finding key Go counts: the decision issue is all a round keeps, and a key list would become a second taxonomy; the agent clusters, Go counts trajectories.
-- Fix-pr or a resume for a scheduled run: a fresh start next period is simpler.
+- A timer or process per scheduled job: it bypasses the workplace and the brake. Fix-pr or a resume for a scheduled run: a fresh start next period is simpler.
 - Freeing a slot only after a successful stop: it couples every start to its closing run.
 - The pusher inline in the tick: a review takes minutes and the token would live in the tick.
 - The tick spotting unpushed workflow commits itself: guesswork; `next: push-workflows` is explicit.
