@@ -266,3 +266,86 @@ func TestGitHubChangeFilesBelowTheCapIsComplete(t *testing.T) {
 		t.Errorf("ChangeFiles = %d paths, %v; want 2999", len(got), err)
 	}
 }
+
+// rerunServer serves pull request 5 at head, one check-run named "build" with the given
+// conclusion and id, and counts the POSTs on the rerun route of job 77.
+func rerunServer(t *testing.T, head, conclusion string, id int, posts *int, status int) *GitHub {
+	t.Helper()
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /repos/o/r/pulls/5", func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = fmt.Fprintf(w, `{"number":5,"head":{"ref":"b","sha":%q}}`, head)
+	})
+	mux.HandleFunc("GET /repos/o/r/commits/abc/check-runs", func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = fmt.Fprintf(w, `{"total_count":1,"check_runs":[{"id":%d,"name":"build","status":"completed","conclusion":%q}]}`, id, conclusion)
+	})
+	mux.HandleFunc("GET /repos/o/r/commits/abc/status", func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = fmt.Fprint(w, `{"state":"pending","statuses":[]}`)
+	})
+	mux.HandleFunc("POST /repos/o/r/actions/jobs/{id}/rerun", func(w http.ResponseWriter, r *http.Request) {
+		if r.PathValue("id") == "77" {
+			*posts++
+		}
+		w.WriteHeader(status)
+		_, _ = fmt.Fprint(w, `{"message":"Resource not accessible by integration"}`)
+	})
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+	c := New("o/r", "secret-token")
+	c.BaseURL = srv.URL
+	return c
+}
+
+func TestRerunJobPostsOnceOnMatchingHead(t *testing.T) {
+	var posts int
+	c := rerunServer(t, "abc", "failure", 77, &posts, http.StatusCreated)
+	if err := c.RerunJob(t.Context(), 5, "abc", "build"); err != nil {
+		t.Fatalf("RerunJob: %v", err)
+	}
+	if posts != 1 {
+		t.Errorf("POSTs on the rerun route = %d, want 1", posts)
+	}
+}
+
+func TestRerunJobHeadMoved(t *testing.T) {
+	var posts int
+	c := rerunServer(t, "def", "failure", 77, &posts, http.StatusCreated)
+	if err := c.RerunJob(t.Context(), 5, "abc", "build"); !errors.Is(err, ErrHeadMoved) {
+		t.Errorf("RerunJob on a moved head = %v, want ErrHeadMoved", err)
+	}
+	if posts != 0 {
+		t.Errorf("POSTs = %d, want 0", posts)
+	}
+}
+
+func TestRerunJobNoFailedJob(t *testing.T) {
+	for name, tc := range map[string]struct {
+		conclusion string
+		id         int
+		job        string
+	}{
+		"passing job": {"success", 77, "build"},
+		"no job id":   {"failure", 0, "build"},
+		"other job":   {"failure", 77, "lint"},
+	} {
+		var posts int
+		c := rerunServer(t, "abc", tc.conclusion, tc.id, &posts, http.StatusCreated)
+		err := c.RerunJob(t.Context(), 5, "abc", tc.job)
+		if err == nil || !strings.Contains(err.Error(), "no failed job named") {
+			t.Errorf("%s: RerunJob = %v, want a no-failed-job error", name, err)
+		}
+		if posts != 0 {
+			t.Errorf("%s: POSTs = %d, want 0", name, posts)
+		}
+	}
+}
+
+func TestRerunJobForbiddenIsAnError(t *testing.T) {
+	for _, code := range []int{http.StatusForbidden, http.StatusNotFound} {
+		var posts int
+		c := rerunServer(t, "abc", "failure", 77, &posts, code)
+		err := c.RerunJob(t.Context(), 5, "abc", "build")
+		if err == nil || !strings.Contains(err.Error(), "Resource not accessible") {
+			t.Errorf("status %d: RerunJob = %v, want the forge message", code, err)
+		}
+	}
+}

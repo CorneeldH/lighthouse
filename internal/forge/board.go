@@ -46,6 +46,10 @@ type PR struct {
 	// WideningUnknown is a measurement that could not tell whether the PR touches lighthouse.toml
 	// (a git call failed): no route merges the PR this tick, and nothing is asked or refused.
 	WideningUnknown bool `json:"widening_unknown,omitempty"`
+	// FailedJobs are the names of the red checks with a job id (Check.Job != 0) on the head: the
+	// jobs a rerun can run again. The tick reads them (cli) only for an open red PR of this
+	// repository while the effective decider of ci-rerun is human; a failed read leaves it empty.
+	FailedJobs []string `json:"failed_jobs,omitempty"`
 	// MergedAt is the zero time for a PR that is not merged.
 	MergedAt time.Time `json:"merged_at"`
 	// ClosedAt is the zero time for an open PR; a merged PR has one too.

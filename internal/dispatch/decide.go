@@ -189,6 +189,7 @@ type Action struct {
 	PRURL      string       `json:"pr_url,omitempty"`
 	PR         int          `json:"pr,omitempty"`       // merge: the PR number
 	HeadSHA    string       `json:"head_sha,omitempty"` // merge: the head the merge is for
+	Job        string       `json:"job,omitempty"`      // ci-rerun: the name of the red job
 	Language   string       `json:"language,omitempty"`
 	Stop       bool         `json:"stop,omitempty"`       // stop the session of run RunID
 	End        bool         `json:"end,omitempty"`        // end only the claude of run RunID
@@ -864,12 +865,14 @@ type runCtx struct {
 	decisionsDown bool
 	// labelStatus is RepoInput.LabelStatus: the status of the repo is a label.
 	labelStatus bool
+	// deciders is RepoInput.Deciders: a point it does not name keeps its rule.
+	deciders map[string]decision.DeciderKind
 }
 
 func newRunCtx(in Input, repo RepoInput, it Item, row runs.Row, base Action) runCtx {
 	c := runCtx{in: in, it: it, row: row, base: base, markers: repo.Markers, unreadable: repo.Unreadable, history: repo.History,
 		trunk: repo.DefaultBranch, pushTimeout: repo.PushTimeout, workflowPush: repo.WorkflowPush, labelStatus: repo.LabelStatus,
-		decisionsDown: repo.DecisionsErr != ""}
+		decisionsDown: repo.DecisionsErr != "", deciders: repo.Deciders}
 	for _, o := range repo.Snapshot.OpenRuns {
 		if o.ID == row.ID {
 			c.open = o
@@ -1285,8 +1288,9 @@ func (c runCtx) prDraft() (Action, bool) {
 	return a, found
 }
 
-// fixPR settles a Done run whose own open PR (ownOpenPR) has a cause for a fix-pr run; the
-// first cause wins: red checks, a merge conflict, a merge refused on this head (with GitHub's
+// fixPR settles a Done run whose own open PR (ownOpenPR) has a cause for a fix-pr run. A red job
+// the ci-rerun decider human is to judge (ciRerunRequest) goes first: the run closes on the
+// ci-rerun Question about it (askCIRerun). Else the first cause wins: red checks, a merge conflict, a merge refused on this head (with GitHub's
 // message as argument), or an open roborev review on a mergeable, green PR. Only the own PR gets
 // a fix-pr start: anyone can link a PR to a public issue with "Closes #N", and a fix-pr session
 // reads the PR's text and logs. At the ceiling of maxFixPRRuns fix-pr runs it hands the issue
@@ -1300,6 +1304,9 @@ func (c runCtx) fixPR() (Action, bool, *fixPRStart) {
 		return Action{}, false, nil
 	}
 	if pr, ok := c.ownOpenPR(); ok {
+		if a, ok := c.ciRerun(pr); ok {
+			return a, true, nil
+		}
 		if reason, arg, ok := c.fixCause(pr); ok {
 			key := fixPRKey(pr.Number, pr.HeadSHA)
 			switch {
@@ -1345,7 +1352,7 @@ func (c runCtx) withRoborev(a Action, reason string, pr forge.PR) Action {
 func (c runCtx) fixCause(pr forge.PR) (string, string, bool) {
 	switch {
 	case redChecks(pr):
-		return "reason_pr_red", "", true
+		return reasonPRRed, "", true
 	case pr.Mergeable == "CONFLICTING":
 		return "reason_pr_conflict", "", true
 	case c.row.MergeSHA != "" && c.row.MergeSHA == pr.HeadSHA:
@@ -2278,8 +2285,8 @@ func validQuestionTarget(h protocol.Header) bool {
 // answer resumes the session of the last turn when that is a Question with a session and an
 // answer follows it. A session no run of this issue has resumes nothing: a Question carrying
 // another issue's session never resumes that run, and neither does a Question without a session
-// that is not the pusher's: both go back once. A Question on workflow-merge or decisions-change
-// goes to answerDecision first, whatever its fields: it never resumes a session.
+// that is not the pusher's: both go back once. A Question on workflow-merge, decisions-change or
+// ci-rerun goes to answerDecision first, whatever its fields: it never resumes a session.
 func (c issueCtx) answer() (planned, bool) {
 	q := lastTurn(c.hs)
 	if q == nil || q.Header.Kind != protocol.KindQuestion {
@@ -2289,7 +2296,7 @@ func (c issueCtx) answer() (planned, bool) {
 	if !ok {
 		return planned{}, false
 	}
-	if mergeQuestion(q.Header) || decisionsQuestion(q.Header) {
+	if mergeQuestion(q.Header) || decisionsQuestion(q.Header) || ciRerunQuestion(q.Header) {
 		return c.answerDecision(q)
 	}
 	if reason := q.Header.Fields["reason"]; reason != "" {

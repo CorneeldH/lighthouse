@@ -21,13 +21,16 @@ func (ap applier) applyDecision(ctx context.Context, a Action, res *Result) erro
 	case KindDecisionQuestion:
 		return ap.decisionQuestion(ctx, a)
 	case KindClaimDecision:
-		return ap.claimDecision(ctx, a)
+		_, err := ap.claimDecision(ctx, a)
+		return err
+	case KindRerunJob:
+		return ap.rerunJob(ctx, a)
 	}
 	return fmt.Errorf("unknown action kind %q", a.Kind)
 }
 
-// decisionQuestion records the asked decision on run a.RunID, posts the decisions-change Question
-// and closes the run as question with a.ReasonArg as its reason, by which the answer finds it. A
+// decisionQuestion records the asked decision on run a.RunID, posts the Question of its point (the
+// ci-rerun one for ci-rerun, else the decisions-change one) and closes the run as question with a.ReasonArg as its reason, by which the answer finds it. A
 // run another process closed already gets no Question. A failed post leaves the run open, so the
 // next tick asks again.
 func (ap applier) decisionQuestion(ctx context.Context, a Action) error {
@@ -42,7 +45,11 @@ func (ap applier) decisionQuestion(ctx context.Context, a Action) error {
 	if err != nil {
 		return err
 	}
-	if _, err := ap.env.Forge(a.Repo).CreateComment(ctx, a.Issue, renderDecisionsQuestion(a)); err != nil {
+	body := renderDecisionsQuestion(a)
+	if a.Decision.Point == decision.PointCIRerun {
+		body = renderCIRerunQuestion(a)
+	}
+	if _, err := ap.env.Forge(a.Repo).CreateComment(ctx, a.Issue, body); err != nil {
 		return fmt.Errorf("post: %w", err)
 	}
 	if err := ap.release(ctx, a); err != nil {
@@ -76,13 +83,14 @@ func renderDecisionsQuestion(a Action) string {
 // decision row: command decision, the session of the run that asked, the PR's branch and the
 // decision on the row, no workspace and no process. runs knows no trigger decision, so the row
 // takes handoff, as the merge pusher's decision row does; its key tells it. A failed post claims
-// nothing, so the next tick plans the answer again; a key another run took is no error.
-func (ap applier) claimDecision(ctx context.Context, a Action) error {
+// nothing, so the next tick plans the answer again; a key another run took is no error. id is the
+// row it opened, 0 when it opened none.
+func (ap applier) claimDecision(ctx context.Context, a Action) (id int64, err error) {
 	if a.Decision == nil {
-		return fmt.Errorf("%s: decision claim without a decision", subject(a))
+		return 0, fmt.Errorf("%s: decision claim without a decision", subject(a))
 	}
 	if err := ap.postDecision(ctx, a, a.Decision); err != nil {
-		return err
+		return 0, err
 	}
 	run, err := runs.Take(ctx, ap.env.DB, runs.Claim{
 		Repo: a.Repo, Issue: a.Issue, SessionID: a.SessionID, Mode: modeStart, Trigger: triggerHandoff,
@@ -90,10 +98,30 @@ func (ap applier) claimDecision(ctx context.Context, a Action) error {
 	})
 	if errors.Is(err, runs.ErrClaimed) || errors.Is(err, runs.ErrTriggerSpent) {
 		ap.logf("%s#%d: %s not claimed: %v", a.Repo, a.Issue, a.TriggerKey, err)
-		return nil
+		return 0, nil
 	}
-	if err == nil {
-		ap.shadowOf(ctx, a, a.Decision, run.ID)
+	if err != nil {
+		return 0, err
 	}
-	return err
+	ap.shadowOf(ctx, a, a.Decision, run.ID)
+	return run.ID, nil
+}
+
+// rerunJob claims the decision row of the flaky a.Decision as claimDecision does (the 🤖 Decision
+// first: a failed post reruns nothing), then runs job a.Job of PR a.PR again, only while its head
+// is still a.HeadSHA. A rerun the forge refuses (ErrHeadMoved, a 403, a 404) is a log line and
+// closes the row as returned under rerunRefused (runs keeps failed for a scheduled run), not as
+// start_failed, which retry reads as a second start; the next tick gives the issue back
+// (answerCIRerun). The row of a rerun that went through stays open and
+// owns the PR.
+func (ap applier) rerunJob(ctx context.Context, a Action) error {
+	id, err := ap.claimDecision(ctx, a)
+	if err != nil || id == 0 {
+		return err
+	}
+	if err := ap.env.Forge(a.Repo).RerunJob(ctx, a.PR, a.HeadSHA, a.Job); err != nil {
+		ap.logf("%s#%d: rerun of %s on PR #%d at %s: %v", a.Repo, a.Issue, a.Job, a.PR, a.HeadSHA, err)
+		return ap.closeRun(ctx, id, runs.Returned, rerunRefused+logLine(err.Error()))
+	}
+	return nil
 }

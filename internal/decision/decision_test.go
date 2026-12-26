@@ -12,8 +12,8 @@ const sha40 = "0123456789abcdef0123456789abcdef01234567"
 // or lists classifier.
 func TestPointsTable(t *testing.T) {
 	pts := Points()
-	if len(pts) != 4 {
-		t.Fatalf("len(Points()) = %d, want 4", len(pts))
+	if len(pts) != 5 {
+		t.Fatalf("len(Points()) = %d, want 5", len(pts))
 	}
 	all := []DeciderKind{KindRule, KindAgent, KindHuman}
 	want := []Point{
@@ -21,6 +21,12 @@ func TestPointsTable(t *testing.T) {
 		{Name: PointWorkflowMerge, Question: "decision_question_workflow_merge", Object: ObjectPRHead, Allowed: all, Default: KindRule, Settable: true},
 		{Name: PointDecisionsChange, Question: "decision_question_decisions_change", Object: ObjectPRHead,
 			Allowed: []DeciderKind{KindHuman}, Default: KindHuman},
+		{Name: PointCIRerun, Question: "decision_question_ci_rerun", Object: ObjectJob,
+			Allowed: []DeciderKind{KindRule, KindHuman}, Default: KindRule, Settable: true,
+			Answers: []Answer{{ID: AnswerFlaky, Executes: true}, {ID: AnswerRed}, {ID: AnswerHuman}}},
+		{Name: PointQuestion, Question: "decision_question_question", Object: ObjectQuestion,
+			Allowed: []DeciderKind{KindAgent, KindHuman}, Default: KindHuman, Settable: true,
+			Answers: []Answer{{ID: AnswerRecommended, Executes: true}, {ID: AnswerHuman}}},
 	}
 	for i, w := range want {
 		checkPoint(t, pts[i], w)
@@ -42,8 +48,12 @@ func checkPoint(t *testing.T, got, want Point) {
 	if !slices.Equal(got.Allowed, want.Allowed) || slices.Contains(got.Allowed, KindClassifier) {
 		t.Errorf("%s Allowed = %v, want %v", got.Name, got.Allowed, want.Allowed)
 	}
-	if !slices.Equal(got.Answers, []Answer{{ID: AnswerYes, Executes: true}, {ID: AnswerNo}}) {
-		t.Errorf("%s Answers = %v", got.Name, got.Answers)
+	wantAnswers := want.Answers
+	if wantAnswers == nil {
+		wantAnswers = []Answer{{ID: AnswerYes, Executes: true}, {ID: AnswerNo}}
+	}
+	if !slices.Equal(got.Answers, wantAnswers) {
+		t.Errorf("%s Answers = %v, want %v", got.Name, got.Answers, wantAnswers)
 	}
 }
 
@@ -111,6 +121,49 @@ func TestParseAnswer(t *testing.T) {
 	}
 	if _, r, _ := ParseAnswer("no\nbecause " + strings.Repeat("x", 3)); r != "because xxx" {
 		t.Errorf("reason after newline = %q", r)
+	}
+}
+
+// Red when ParseObjectJob loses a job name with colons or spaces, or accepts pr <= 0 or no job.
+func TestParseObjectJobRoundTrip(t *testing.T) {
+	for _, job := range []string{"build (ubuntu): a@b", "test"} {
+		obj := ObjectJobOf(57, sha40, job)
+		pr, head, got, ok := ParseObjectJob(obj)
+		if pr != 57 || head != sha40 || got != job || !ok {
+			t.Errorf("round trip of %q = %d, %q, %q, %v", obj, pr, head, got, ok)
+		}
+	}
+	if ObjectJobOf(3, "abc", "x") != "job:3@abc:x" {
+		t.Errorf("ObjectJobOf = %q", ObjectJobOf(3, "abc", "x"))
+	}
+	for _, bad := range []string{"job:0@abc:x", "job:5@abc", "job:5@:x", "job:5@abc:", "pr:5@abc:x", "job:x@abc:y"} {
+		if _, _, _, ok := ParseObjectJob(bad); ok {
+			t.Errorf("ParseObjectJob(%q) ok", bad)
+		}
+	}
+}
+
+// Red when ParseChoice stops reading only ids of the point, or loses the reason.
+func TestParseChoice(t *testing.T) {
+	p, ok := Lookup(PointCIRerun)
+	if !ok {
+		t.Fatal("no ci-rerun point")
+	}
+	cases := []struct {
+		body, answer, reason string
+		ok                   bool
+	}{
+		{"Flaky, runner timeout", "flaky", "runner timeout", true},
+		{"RED.", "red", "", true},
+		{"human please look", "human", "please look", true},
+		{"nee", "", "", false},
+		{"", "", "", false},
+	}
+	for _, c := range cases {
+		a, r, ok := ParseChoice(p, c.body)
+		if a != c.answer || r != c.reason || ok != c.ok {
+			t.Errorf("ParseChoice(%q) = %q, %q, %v", c.body, a, r, ok)
+		}
 	}
 }
 

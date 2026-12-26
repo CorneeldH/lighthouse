@@ -72,6 +72,8 @@ type fakeForge struct {
 	rocketErr error
 	mergeErr  error
 	merges    []string // "<pr> <sha>" per MergePR
+	reruns    []string // "<pr> <head> <job>" per RerunJob
+	rerunErr  error
 	created   []string // "<branch> <title>" per CreatePR
 	prBodies  []string // the body per CreatePR
 	createErr error
@@ -158,6 +160,12 @@ func (p *fakeForge) MergePR(_ context.Context, number int, sha string) error {
 	p.log.add("MergePR")
 	p.merges = append(p.merges, fmt.Sprintf("%d %s", number, sha))
 	return p.mergeErr
+}
+
+func (p *fakeForge) RerunJob(_ context.Context, number int, head, job string) error {
+	p.log.add("RerunJob")
+	p.reruns = append(p.reruns, fmt.Sprintf("%d %s %s", number, head, job))
+	return p.rerunErr
 }
 
 func (p *fakeForge) CreatePR(_ context.Context, in forge.NewPR) (forge.PR, error) {
