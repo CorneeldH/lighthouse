@@ -206,3 +206,36 @@ func TestGitLabBoardNeedsBoardConfig(t *testing.T) {
 		t.Error("SetStatus without [forge.board] = nil; want an error")
 	}
 }
+
+// Classification: io. Fails when BoardStatuses makes a request beyond the GraphQL pages (a call
+// per issue) or lists other issues or statuses than BoardItems.
+func TestGitLabBoardStatusesMakesNoPerItemCalls(t *testing.T) {
+	srv, f := gitlabBoardOn(t, gitlabBoard, gitlabLifecycle...)
+	now := time.Now()
+	srv.AddIssue(boardIssue(1, "opened", now))
+	srv.AddIssue(boardIssue(2, "opened", now))
+	srv.AddIssue(boardIssue(3, "closed", now))
+	srv.SetWorkItemStatus(2, gitlabLifecycle[1])
+	want, err := f.BoardItems(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	before := len(srv.Requests())
+	got, err := f.BoardStatuses(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range srv.Requests()[before:] {
+		if r != "POST /api/graphql" {
+			t.Errorf("request %q, want only GraphQL", r)
+		}
+	}
+	if len(got) != len(want) || len(got) != 3 {
+		t.Fatalf("got %d items, want %d (3)", len(got), len(want))
+	}
+	for i := range want {
+		if got[i].Repo != want[i].Repo || got[i].Issue != want[i].Issue || got[i].Status != want[i].Status {
+			t.Errorf("item %d: got %+v, want %+v", i, got[i], want[i])
+		}
+	}
+}

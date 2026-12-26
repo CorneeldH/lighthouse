@@ -13,9 +13,7 @@ import (
 	"github.com/CorneeldH/lighthouse/internal/dispatch"
 	"github.com/CorneeldH/lighthouse/internal/forge"
 	"github.com/CorneeldH/lighthouse/internal/hubsync"
-	"github.com/CorneeldH/lighthouse/internal/inbox"
 	"github.com/CorneeldH/lighthouse/internal/overview"
-	"github.com/CorneeldH/lighthouse/internal/priorities"
 	"github.com/CorneeldH/lighthouse/internal/runs"
 	"github.com/CorneeldH/lighthouse/internal/usage"
 	"github.com/CorneeldH/lighthouse/internal/version"
@@ -35,23 +33,23 @@ type healthOutput struct {
 
 // Deps are the sources the API reads from.
 type Deps struct {
-	UI         web.Info // the embedded UI's build commit and status, inspected once at start
-	Report     func(context.Context) usage.Report
-	Forge      []overview.RepoSource                            // the repos of the forge endpoints, in the order shown
-	Overview   func(context.Context) (overview.Overview, error) // the forge overview the questions and returned endpoints read
-	Leftovers  func(context.Context) ([]workplace.Leftover, error)
-	Priorities func(context.Context) ([]priorities.Repo, error) // the prioritisation lists, built apart from Overview
-	// Inbox serves the inbox stacks; nil leaves the endpoint out.
-	Inbox func(context.Context) (inbox.InboxBody, error)
+	UI     web.Info // the embedded UI's build commit and status, inspected once at start
+	Report func(context.Context) usage.Report
+	Forge  []overview.RepoSource // the repos of the forge endpoints, in the order shown
+	// Overview is the strict forge overview the questions and returned endpoints read
+	// (RepoCache.Strict in serve): never older data after a failed build.
+	Overview  func(context.Context) (overview.Overview, error)
+	Leftovers func(context.Context) ([]workplace.Leftover, error)
+	// Cache holds the overview and the planning per repo that /api/priorities and /api/inbox
+	// read and the milestone-rank endpoint patches. nil, or one without repos, answers those
+	// two with 503 and leaves the rank endpoint out.
+	Cache *RepoCache
 	// PriorityForges is the forge per repo slug the milestone-rank endpoint writes to; nil
 	// leaves that endpoint out.
 	PriorityForges map[string]forge.Forge
-	// PatchPriorities applies a change to the cached prioritisation lists; false when there is
-	// no cached value to change.
-	PatchPriorities func(func([]priorities.Repo) []priorities.Repo) bool
-	Runs            func(context.Context) ([]dispatch.RunView, []dispatch.DeferredView, error)
-	RunsMeta        RunsMeta
-	Node            http.Handler // the node-API under /api/node/; nil without [node] in host.toml
+	Runs           func(context.Context) ([]dispatch.RunView, []dispatch.DeferredView, error)
+	RunsMeta       RunsMeta
+	Node           http.Handler // the node-API under /api/node/; nil without [node] in host.toml
 	// Telemetry serves the telemetry endpoints; nil leaves them out.
 	Telemetry TelemetryReader
 	// Levels serves the level endpoints; nil leaves them out.
@@ -103,10 +101,10 @@ func New(site fs.FS, d Deps) http.Handler {
 	registerLatestComment(api, d.Forge)
 	registerCleanup(api, d.Leftovers)
 	registerRuns(api, d.Runs, d.RunsMeta)
-	registerPriorities(api, d.Priorities, d.Runs)
-	registerInbox(api, d.Inbox)
-	if d.PriorityForges != nil && d.PatchPriorities != nil {
-		registerMilestoneRanks(api, d.PriorityForges, d.PatchPriorities)
+	registerPriorities(api, d.Cache, d.Runs)
+	registerInbox(api, d.Cache)
+	if d.PriorityForges != nil && d.Cache != nil {
+		registerMilestoneRanks(api, d.PriorityForges, d.Cache.PatchPlanning)
 	}
 	if d.Telemetry != nil {
 		registerTelemetry(api, d.Telemetry)

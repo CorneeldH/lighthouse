@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"strings"
+	"time"
 
 	"github.com/spf13/cobra"
 
@@ -19,8 +20,8 @@ func newInboxCommand(env overviewEnv) *cobra.Command {
 		"The same three groups as GET /api/inbox, read from the forge without a running serve. A failed\n"+
 			"read of the overview or of the planning fails the command: it never prints an empty stack\n"+
 			"for half of the data.",
-		func(ctx context.Context, repos []overview.RepoSource, out io.Writer, asJSON bool) error {
-			body, err := loadInbox(ctx, repos)
+		func(ctx context.Context, served serveForge, out io.Writer, asJSON bool) error {
+			body, err := loadInbox(ctx, served)
 			if err != nil {
 				return err
 			}
@@ -42,27 +43,21 @@ func inboxLabels(repos []overview.RepoSource) map[string]repoconfig.Labels {
 }
 
 // loadInbox builds the stacks fresh from the forge: it reads the overview once and builds the
-// planning on that same overview.
-func loadInbox(ctx context.Context, repos []overview.RepoSource) (inbox.InboxBody, error) {
+// planning on that same overview. Its sources are those of readSources.
+func loadInbox(ctx context.Context, served serveForge) (inbox.InboxBody, error) {
+	repos := served.sources
 	srcs, _ := prioritySources(repos)
-	return inbox.Load(ctx, inboxLabels(repos),
+	at := time.Now().UTC()
+	body, err := inbox.Load(ctx, inboxLabels(repos),
 		func(ctx context.Context) (overview.Overview, error) { return overview.BuildAll(ctx, repos) },
 		func(ctx context.Context, ov overview.Overview) ([]priorities.Repo, error) {
 			return priorities.Build(ctx, srcs, ov)
 		})
-}
-
-// serveInbox is the inbox source of serve, built from its two caches: read is the cached
-// overview, prioRead the cached planning. No forge is read beyond those caches.
-func serveInbox(repos []overview.RepoSource, read func(context.Context) (overview.Overview, error),
-	prioRead func(context.Context) ([]priorities.Repo, error)) func(context.Context) (inbox.InboxBody, error) {
-	labels := inboxLabels(repos)
-	return func(ctx context.Context) (inbox.InboxBody, error) {
-		return inbox.Load(ctx, labels, read,
-			// The planning cache built itself on its own read of the overview, so the overview
-			// that Load passes is not needed here; the CLI adapter in loadInbox does use it.
-			func(ctx context.Context, _ overview.Overview) ([]priorities.Repo, error) { return prioRead(ctx) })
+	if err != nil {
+		return inbox.InboxBody{}, err
 	}
+	body.Sources = readSources(at, served)
+	return body, nil
 }
 
 // writeInbox prints each group under a heading with its count, one line per issue, and

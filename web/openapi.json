@@ -878,13 +878,23 @@
               "array",
               "null"
             ]
+          },
+          "sources": {
+            "items": {
+              "$ref": "#/components/schemas/SourceStatus"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
           }
         },
         "required": [
           "needs_action",
           "needs_session",
           "needs_session_hidden",
-          "empty_milestones"
+          "empty_milestones",
+          "sources"
         ],
         "type": "object"
       },
@@ -1936,11 +1946,21 @@
               "array",
               "null"
             ]
+          },
+          "sources": {
+            "items": {
+              "$ref": "#/components/schemas/SourceStatus"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
           }
         },
         "required": [
           "repos",
-          "runs"
+          "runs",
+          "sources"
         ],
         "type": "object"
       },
@@ -2453,6 +2473,39 @@
         "required": [
           "session",
           "week"
+        ],
+        "type": "object"
+      },
+      "SourceStatus": {
+        "additionalProperties": false,
+        "properties": {
+          "built_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "error": {
+            "type": "string"
+          },
+          "refreshing": {
+            "type": "boolean"
+          },
+          "slug": {
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "off",
+              "failed",
+              "loading",
+              "ready"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "slug",
+          "state",
+          "refreshing"
         ],
         "type": "object"
       },
@@ -3093,6 +3146,18 @@
     "/api/inbox": {
       "get": {
         "operationId": "get-inbox",
+        "parameters": [
+          {
+            "description": "Comma-separated repo slugs not to read; every other repo is read, so a new repo shows. An unknown slug is ignored.",
+            "explode": false,
+            "in": "query",
+            "name": "hidden",
+            "schema": {
+              "description": "Comma-separated repo slugs not to read; every other repo is read, so a new repo shows. An unknown slug is ignored.",
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
@@ -3337,6 +3402,18 @@
     "/api/priorities": {
       "get": {
         "operationId": "get-priorities",
+        "parameters": [
+          {
+            "description": "Comma-separated repo slugs to read; absent or empty is every repo, none is no repo. An unknown slug is ignored.",
+            "explode": false,
+            "in": "query",
+            "name": "repos",
+            "schema": {
+              "description": "Comma-separated repo slugs to read; absent or empty is every repo, none is no repo. An unknown slug is ignored.",
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {

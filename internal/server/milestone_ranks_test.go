@@ -11,7 +11,6 @@ import (
 	"strings"
 	"sync"
 	"testing"
-	"time"
 
 	"github.com/CorneeldH/lighthouse/internal/forge"
 	"github.com/CorneeldH/lighthouse/internal/priorities"
@@ -71,62 +70,78 @@ func (f *fakeMilestones) editCount() int {
 	return f.edits
 }
 
-// prioCache is a Refresher that has built repos once; builds counts every build.
+// prioCache is a seeded RepoCache with repo o/r; builds counts the planning builds of o/r.
 type prioCache struct {
-	r      *Refresher[[]priorities.Repo]
-	mu     sync.Mutex
-	builds int
+	c     *RepoCache
+	repos map[string]*seededRepo
 }
 
-func newPrioCache(t *testing.T, repos []priorities.Repo) *prioCache {
+// cached returns the description of milestone number of repo slug in the cache.
+func (c *prioCache) cachedOf(t *testing.T, slug string, number int) string {
 	t.Helper()
-	c := &prioCache{}
-	c.r = NewRefresher(func(context.Context) ([]priorities.Repo, error) {
-		c.mu.Lock()
-		c.builds++
-		c.mu.Unlock()
-		return repos, nil
-	}, time.Hour, time.Hour, time.Minute)
-	if !c.r.refresh(context.Background()) {
-		t.Fatal("seed build failed")
+	s := c.c.repos[slug].planning.Snapshot()
+	if !s.Has {
+		t.Fatalf("no planning of %s in cache", slug)
 	}
-	return c
-}
-
-// cached returns the description of milestone number of repo o/r in the cache.
-func (c *prioCache) cached(t *testing.T, number int) string {
-	t.Helper()
-	repos, err := c.r.Latest(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, r := range repos {
-		for _, m := range r.Milestones {
-			if r.Slug == "o/r" && m.Number == number {
-				return m.Description
-			}
+	for _, m := range s.Val.Milestones {
+		if m.Number == number {
+			return m.Description
 		}
 	}
 	t.Fatalf("milestone %d not in cache", number)
 	return ""
 }
 
-// rankSetup serves f as repo o/r with milestones 4 and 6 in the cache, with the descriptions
-// f holds at the start.
-func rankSetup(t *testing.T, f *fakeMilestones) (http.Handler, *prioCache) {
+// cached returns the description of milestone number of repo o/r in the cache.
+func (c *prioCache) cached(t *testing.T, number int) string {
 	t.Helper()
-	cache := newPrioCache(t, []priorities.Repo{{
-		Slug:   "o/r",
+	return c.cachedOf(t, seedSlug, number)
+}
+
+// planningOf is a planning of slug with milestones 4 and 6 and the descriptions f holds.
+func planningOf(slug string, f *fakeMilestones) priorities.Repo {
+	return priorities.Repo{
+		Slug:   slug,
 		Issues: []priorities.Issue{},
 		Milestones: []priorities.Milestone{
 			{Number: 4, Title: "M4", Description: f.desc[4]},
 			{Number: 6, Title: "M6", Description: f.desc[6]},
 		},
-	}})
+	}
+}
+
+// rankSetup serves f as repo o/r with milestones 4 and 6 in the cache, with the descriptions
+// f holds at the start.
+func rankSetup(t *testing.T, f *fakeMilestones) (http.Handler, *prioCache) {
+	t.Helper()
+	c, repos := seededCache(t, seed{slug: seedSlug, pl: planningOf(seedSlug, f)})
 	d := testDeps(populated(), nil)
-	d.PriorityForges = map[string]forge.Forge{"o/r": f}
-	d.PatchPriorities = cache.r.Modify
-	return New(testSite(), d), cache
+	d.PriorityForges = map[string]forge.Forge{seedSlug: f}
+	d.Cache = c
+	return New(testSite(), d), &prioCache{c: c, repos: repos}
+}
+
+// Production change that turns it red: the rank patch applied to every repo, or refused on a
+// planning whose last build failed.
+func TestRankPatchChangesOnlyOwnRepoAndWorksAfterFailedBuild(t *testing.T) {
+	f, other := swapFake(), swapFake()
+	c, repos := seededCache(t, seed{slug: seedSlug, pl: planningOf(seedSlug, f)}, seed{slug: "o/s", pl: planningOf("o/s", other)})
+	repos[seedSlug].pl.fail(errors.New("github: 500"))
+	rebuild(c, seedSlug)
+	d := testDeps(populated(), nil)
+	d.PriorityForges = map[string]forge.Forge{seedSlug: f, "o/s": other}
+	d.Cache = c
+	rec := postRanks(New(testSite(), d), swapBody, okHeaders)
+	if rec.Code != 200 {
+		t.Fatalf("status = %d, body %s", rec.Code, rec.Body)
+	}
+	pc := &prioCache{c: c, repos: repos}
+	if got := pc.cached(t, 6); got != "Priority: 1" {
+		t.Errorf("cache o/r 6 = %q, want the written Priority: 1 on the last good planning", got)
+	}
+	if got := pc.cachedOf(t, "o/s", 6); got != "Priority: 2" {
+		t.Errorf("cache o/s 6 = %q, want it unchanged Priority: 2", got)
+	}
 }
 
 const rankHost = "127.0.0.1:8127"
@@ -365,10 +380,7 @@ func TestMilestoneRanksStale409(t *testing.T) {
 	if got := f.description(6); got != "Priority: 1" {
 		t.Errorf("forge 6 = %q, want %q", got, "Priority: 1")
 	}
-	cache.mu.Lock()
-	builds := cache.builds
-	cache.mu.Unlock()
-	if builds != 1 {
+	if builds := cache.repos[seedSlug].pl.count(); builds != 1 {
 		t.Errorf("builds = %d, want 1 (no rebuild)", builds)
 	}
 }
@@ -425,11 +437,11 @@ func TestMilestoneRanksPartialFailure(t *testing.T) {
 	}
 }
 
-func TestMilestoneRanksNotRegisteredWithoutPatch(t *testing.T) {
+func TestMilestoneRanksNotRegisteredWithoutCache(t *testing.T) {
 	d := testDeps(populated(), nil)
 	f := swapFake()
 	d.PriorityForges = map[string]forge.Forge{"o/r": f}
-	d.PatchPriorities = nil
+	d.Cache = nil
 	h := New(testSite(), d)
 	rec := postRanks(h, swapBody, okHeaders)
 	if strings.Contains(rec.Body.String(), "written") {

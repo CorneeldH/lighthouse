@@ -417,3 +417,33 @@ func TestLabelStatusMatchesCaseInsensitively(t *testing.T) {
 		t.Errorf("SetStatus to the present status wrote %v", f.writes())
 	}
 }
+
+// Classification: io. Fails when BoardStatuses makes a request beyond the two GraphQL lists (a
+// call per item for blockers or the open closing PR), or lists other issues or statuses than
+// BoardItems. The fake serves no REST route for them, so a call per item would also be an error.
+func TestLabelBoardStatusesMakesNoPerItemCalls(t *testing.T) {
+	f, c := newLabelFake(t)
+	n := gqlIssue(1, "OPEN", time.Now(), "3-controller")
+	n.BlockedBy.TotalCount = 2
+	n.ClosedBy.Nodes = []labelPullQL{{Number: 9, State: "OPEN", HeadRefName: "issue-1-x", HeadRefOid: "abc", BaseRefName: "main"}}
+	f.pages[stateOpen] = [][]labelIssue{{n, gqlIssue(2, "OPEN", time.Now(), "1-to-do")}}
+	f.pages[stateClosed] = [][]labelIssue{{gqlIssue(3, "CLOSED", time.Now())}}
+	got, err := c.BoardStatuses(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range f.requests {
+		if r != "POST /graphql" {
+			t.Errorf("request %q, want only GraphQL", r)
+		}
+	}
+	want := map[int]string{1: "Controller", 2: "To do", 3: "Done"}
+	if len(got) != len(want) {
+		t.Fatalf("got %d items, want %d", len(got), len(want))
+	}
+	for _, it := range got {
+		if it.Repo != "o/r" || it.Status != want[it.Issue] {
+			t.Errorf("item %+v, want status %q", it, want[it.Issue])
+		}
+	}
+}
