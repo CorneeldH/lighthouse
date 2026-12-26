@@ -5,6 +5,7 @@ import { inboxView } from '@/lib/inboxView'
 import { useInbox } from '@/lib/queries'
 import { MultiFilter } from '../filter'
 import { SourceNotices } from '../SourceNotices'
+import { Contradictions, UncheckedNotices } from './Contradictions'
 import { Stack } from './Stack'
 
 // The two stacks of the Inbox side by side, under each other on a narrow screen, with a repo filter
@@ -15,7 +16,7 @@ export function Stacks(): JSX.Element {
   const { data, error, isPending } = useInbox([...hidden].sort())
   const loading = isPending && !error
 
-  const { repos, selected, filter, action, session } = useMemo(() => inboxView(data, hidden), [data, hidden])
+  const { repos, selected, filter, action, session, contradictions } = useMemo(() => inboxView(data, hidden), [data, hidden])
 
   const store = (next: Set<string>) => {
     setHidden(next)
@@ -52,6 +53,7 @@ export function Stacks(): JSX.Element {
       )}
       {/* An error hides the earlier answer in the stacks, so its lines go too. */}
       {data !== undefined && !error && <SourceNotices sources={data.sources} requested={selected} />}
+      {data !== undefined && !error && <UncheckedNotices items={contradictions.unchecked} />}
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
         <Stack
           id="needs-action"
@@ -62,16 +64,19 @@ export function Stacks(): JSX.Element {
           loading={loading}
           empty={action.empty}
         />
-        <Stack
-          id="needs-session"
-          title="Needs session"
-          icon={Brain}
-          items={session.items}
-          error={error}
-          loading={loading}
-          empty={session.empty}
-          note={session.note}
-        />
+        <div className="space-y-6">
+          <Stack
+            id="needs-session"
+            title="Needs session"
+            icon={Brain}
+            items={session.items}
+            error={error}
+            loading={loading}
+            empty={session.empty}
+            note={session.note}
+          />
+          {!error && contradictions.items.length > 0 && <Contradictions items={contradictions.items} loading={loading} />}
+        </div>
       </div>
     </div>
   )

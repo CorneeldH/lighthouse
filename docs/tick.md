@@ -1676,6 +1676,80 @@ vervallen. Een issue is *uitvoerend* als zijn laatste Handoff een `next` heeft b
   `updatedAt` van het item veranderde (`tick_state`-sleutel `todo`); de eerste tick na de
   uitrol leest elk open To do-item zonder blokkadelabel één keer.
 
+## Tegenspraken
+
+Een open issue kan zichzelf tegenspreken: een wachtlabel zonder `blocked_by`-relatie, een open blocker
+zonder label, een issue op een actieve status dat geblokkeerd is. De tick leest zulke issues bij elke
+beslissing goed genoeg om te parkeren of te wachten, maar meldt ze niet. `internal/contradiction` meldt
+ze, zonder model en zonder te schrijven: elke melding is vers uit de forge gemeten en verdwijnt zodra
+de forge klopt. De melding krijgt geen label en geen comment; `Fix` is een commando dat een mens zelf
+draait.
+
+| Sleutel | Wat klopt niet | Herstel (`Fix`) |
+|---|---|---|
+| `blocked-without-relation` | Label `blocked_issue`, maar geen `blocked_by`-relatie. | `lighthouse forge issue edit <nr> --remove-label blocked_issue` |
+| `blocked-lapsed` | Label `blocked_issue`, maar elke blocker is gesloten of heeft een gemergde PR. | `lighthouse forge issue edit <nr> --remove-label blocked_issue` |
+| `relation-without-label` | Een actieve blocker (zie *Blokkades*), maar geen label `blocked_issue` of `blocked_external`. Een enige actieve blocker die zelf op Controller staat of een open run heeft is de uitzondering van #1004 en geen melding. | `lighthouse forge issue edit <nr> --add-label blocked_issue` |
+| `two-wait-labels` | `blocked_issue` en `blocked_external` staan samen. | `--remove-label blocked_issue` zonder actieve blocker, anders `--add-label blocked_issue --remove-label blocked_external`. Zijn de blockers niet gelezen (buiten het board, zonder board, GitLab), dan is `Fix` leeg: welk label weg moet is dan niet te zeggen |
+| `action-with-block` | `needs_action` naast een blokkadelabel. | `lighthouse state label <nr> blocked_issue` als `blocked_issue` staat, anders `lighthouse state label <nr> blocked_external` (haalt `needs_action` weg en bewaart het). Het commando neemt de sleutel, nooit de labelnaam van de repo |
+| `active-status-with-block` | Status `Controller` of `In progress`, maar het issue is geblokkeerd. Een issue dat de tick zelf parkeerde (🤖 Geparkeerd) en de uitzondering van #1004 zonder label zijn geen melding. | `lighthouse forge issue status <nr> "To do"` |
+| `closed-milestone` | Open issue in een gesloten milestone. | `lighthouse forge issue edit <nr> --milestone <open milestone>` |
+| `wait-cycle` | Het issue zit in een cyclus van `blocked_by`-relaties: elk wacht op een ander, dus geen van hen komt vrij. De melding noemt de kortste cyclus door het issue. | Geen commando (`Fix` is leeg): de reden noemt de relatie die weg moet, het weghalen is een menselijke keuze |
+
+De labelnamen zijn die van de repo (`[labels]` in `lighthouse.toml`); de tabel noemt de standaardnamen.
+Een blocker draagt de boardstatus van zijn eigen item, ook van een andere repo op hetzelfde board: zo
+ziet de uitzondering van #1004 een blocker op Controller.
+
+### Waar je de meldingen ziet
+
+- **Inbox, stapel *Klopt niet*.** `GET /api/inbox` draagt `contradictions` en `contradictions_unchecked`
+  naast de stapels *Needs action* en *Needs session*; de pagina toont ze als een eigen stapel met per
+  melding de reden en het herstelcommando om te kopiëren. De stapel leest alleen de laatste meting en
+  wacht nooit. `lighthouse inbox` leest ze vers; een repo waarvan die lezing mislukt geeft één regel
+  `all` met reden `lezing mislukt: <fout>`, zoals de server, en de rest van de inbox blijft staan. Een
+  runs-database op het standaardpad die niet te openen is maakt alleen de run-regels *niet gecontroleerd*.
+- **CLI.** `lighthouse contradictions [--repo owner/name] [--json]` leest per repo vers en drukt per
+  melding `#<nr>  <regel>  <reden>` met daaronder `herstel: <commando>` (bij meer dan één repo
+  `owner/repo#<nr>`). `--json` geeft `findings` en `unchecked`, nooit `null`.
+
+| Exitcode | Wanneer |
+|---|---|
+| 0 | Alles klopt, ook als alleen regels niet gecontroleerd konden worden |
+| 1 | Minstens één melding |
+| 2 | Configuratie of forge stuk, of verkeerd gebruik |
+
+### Zonder meting
+
+Een regel die niet gemeten kan worden is nooit stilzwijgend "klopt": hij staat als *niet gecontroleerd*
+in de uitvoer (CLI: `niet gecontroleerd: <regel> — <reden>`; Inbox: `contradictions_unchecked`), één
+keer per regel en repo. Exitcode 0 blijft dan staan; de regel staat er wel.
+
+| Situatie | Niet gecontroleerd |
+|---|---|
+| GitLab | De vier blockerregels (`blocked-without-relation`, `blocked-lapsed`, `relation-without-label`, `wait-cycle`): `BlockedBy` onderscheidt op GitLab Free "geen relaties" niet van "niet leesbaar". De andere regels meten wel |
+| Repo zonder board | De vijf regels die de boardstatus of de blockers lezen (`blocked-without-relation`, `blocked-lapsed`, `relation-without-label`, `active-status-with-block`, `wait-cycle`); de label- en milestoneregels meten |
+| Open issue buiten het board | `off-board`, één regel met de nummers; voor die issues vallen dezelfde vijf regels weg, de rest meet |
+| Geen runs-database | `relation-without-label` en `active-status-with-block` (`open runs niet te lezen`): zonder open runs is de uitzondering van #1004 niet te beoordelen. De CLI leest de database van `--db` (standaard de datamap) |
+| Server: nog geen momentopname | Per repo één regel `all`, reden `nog niet gelezen` |
+| Server: lezen mislukt | Per repo één regel `all`, reden `lezing mislukt`; dat geldt ook als de laatste goede momentopname ouder is dan de drempel |
+| Repo niet te openen (CLI) | Per repo één regel `all`, reden `lezing mislukt: <reden>`, naast de regel op stderr; in tekst en `--json` |
+
+Een leesfout van de forge in `lighthouse contradictions` is geen *niet gecontroleerd* maar exitcode 2,
+met de repo voor de melding: een half resultaat bestaat niet. `lighthouse inbox` maakt er per repo één
+regel `all` van, zoals de server.
+
+### Belasting van de server
+
+`lighthouse serve` krijgt per repo een derde `Refresher` (`contradictions`, naast `overview` en
+`planning`, zie [architecture/server.md](architecture/server.md)) met de intervallen van `planning`.
+Dat is extra forgelast: tot nu las de server alleen `BoardStatuses`, de nieuwe refresher leest per repo
+elke `PrioritiesInterval` het hele board met `BoardItems` (per geblokkeerd item een blocker-lezing,
+per sluitende PR een verrijking), plus één `Planning` en voor een issue op Controller met een blokkade
+één `Comments`. Op een board dat meerdere repo's delen leest elke repo het hele board; dat is
+aanvaard. De `Planning`-lezing blijft conditioneel ([priorities.md](priorities.md#laden-per-repo)). Bij
+een Projects-board loopt de lijstlezing via REST en kan de 304-cache hem beantwoorden; bij
+`forge.status = "labels"` is de boardlezing GraphQL en kent hij die winst niet.
+
 ## Teruggegeven en het statusmodel
 
 Elke 🤖 Teruggegeven die niet op een onderzoek wacht (zie *Het onderzoek van een Teruggegeven*) zet
