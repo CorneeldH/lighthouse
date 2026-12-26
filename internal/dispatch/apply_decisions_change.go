@@ -24,8 +24,8 @@ func (ap applier) applyDecision(ctx context.Context, a Action) error {
 	return fmt.Errorf("unknown action kind %q", a.Kind)
 }
 
-// decisionQuestion records the asked decision on run a.RunID, posts the decisions-change Question
-// and closes the run as question with a.ReasonArg as its reason, by which the answer finds it. A
+// decisionQuestion records the asked decision on run a.RunID, posts the Question of its point (the
+// ci-rerun one for ci-rerun, else the decisions-change one) and closes the run as question with a.ReasonArg as its reason, by which the answer finds it. A
 // run another process closed already gets no Question. A failed post leaves the run open, so the
 // next tick asks again.
 func (ap applier) decisionQuestion(ctx context.Context, a Action) error {
@@ -40,7 +40,11 @@ func (ap applier) decisionQuestion(ctx context.Context, a Action) error {
 	if err != nil {
 		return err
 	}
-	if _, err := ap.env.Forge(a.Repo).CreateComment(ctx, a.Issue, renderDecisionsQuestion(a)); err != nil {
+	body := renderDecisionsQuestion(a)
+	if a.Decision.Point == decision.PointCIRerun {
+		body = renderCIRerunQuestion(a)
+	}
+	if _, err := ap.env.Forge(a.Repo).CreateComment(ctx, a.Issue, body); err != nil {
 		return fmt.Errorf("post: %w", err)
 	}
 	if err := ap.release(ctx, a); err != nil {
