@@ -295,3 +295,10 @@ func (c *RepoCache) PatchPlanning(slug string, fn func(priorities.Repo) prioriti
 	r := c.repos[slug]
 	return r != nil && r.planning.Modify(fn)
 }
+
+// PatchOverview applies fn to the cached overview of slug (see Refresher.Modify). It reports
+// false for an unknown slug or one without a good overview.
+func (c *RepoCache) PatchOverview(slug string, fn func(overview.Overview) overview.Overview) bool {
+	r := c.repos[slug]
+	return r != nil && r.overview.Modify(fn)
+}

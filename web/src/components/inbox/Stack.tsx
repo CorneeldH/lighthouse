@@ -6,6 +6,7 @@ import { ExternalLink } from '../ExternalLink'
 import { IssueLink } from '../IssueLink'
 import { Panel } from '../Panel'
 import { roleClass, type Role } from '../role'
+import { AnswerControls } from './AnswerControls'
 
 const TAG = 'rounded-full px-2 py-0.5 text-xs font-medium tracking-wide'
 
@@ -21,7 +22,8 @@ function Tag({ meaning, children }: { meaning: Role; children: string }): JSX.El
   return <span className={`${TAG} ${roleClass(meaning)}`}>{children}</span>
 }
 
-function Row({ item }: { item: InboxItem }): JSX.Element {
+// `answer` undefined: the row gets no controls; false: they show, disabled.
+function Row({ item, answer }: { item: InboxItem; answer: boolean | undefined }): JSX.Element {
   const blocked = blockedTags(item)
   return (
     // wrap-anywhere: an unbroken title wraps instead of widening the stack past a narrow screen (UI-28).
@@ -45,6 +47,7 @@ function Row({ item }: { item: InboxItem }): JSX.Element {
       {item.question !== '' && <p className="whitespace-pre-wrap">{item.question}</p>}
       {item.answer_url !== '' && <ExternalLink href={item.answer_url}>answer</ExternalLink>}
       {item.returned !== '' && <p className="text-muted-foreground">returned: {item.returned}</p>}
+      {answer !== undefined && <AnswerControls item={item} enabled={answer} />}
     </li>
   )
 }
@@ -60,11 +63,13 @@ interface StackProps {
   empty: { what: string; next: string }
   // A line under the list, shown only with a current list.
   note?: string
+  // Whether the rows get answer controls, and whether they are on; left out, none.
+  answer?: boolean
 }
 
 // One stack of the Inbox. An error wins over old data: a failed read never shows as an empty or
 // stale stack, and the count is left out while there is no current list.
-export function Stack({ id, title, icon, items, error, loading, empty, note }: StackProps): JSX.Element {
+export function Stack({ id, title, icon, items, error, loading, empty, note, answer }: StackProps): JSX.Element {
   const hasError = error !== null && error !== undefined
   const shown = hasError ? undefined : items
   return (
@@ -73,7 +78,7 @@ export function Stack({ id, title, icon, items, error, loading, empty, note }: S
       {shown && shown.length > 0 && (
         <ul className="space-y-4">
           {shown.map((item) => (
-            <Row key={`${item.repo}#${item.number}`} item={item} />
+            <Row key={`${item.repo}#${item.number}`} item={item} answer={answer} />
           ))}
         </ul>
       )}

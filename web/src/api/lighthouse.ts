@@ -398,6 +398,41 @@ export interface HubLevelReport {
   machines: MachineSeen[] | null;
 }
 
+export interface InboxActionResult {
+  posted: boolean;
+  url: string;
+}
+
+export interface InboxAnswerRequest {
+  /**
+     * 0-based option index per sub-question
+     * @nullable
+     */
+  choice?: number[] | null;
+  /** confirms an answer that grants rights */
+  confirm?: boolean;
+  /** the answer of a question without options */
+  free?: string;
+  /** @minimum 1 */
+  issue: number;
+  /**
+     * comment id of the open question the page showed
+     * @minimum 1
+     */
+  question_id: number;
+  /**
+     * slug of the repo of the issue
+     * @minLength 1
+     */
+  repo: string;
+}
+
+export interface InboxRole {
+  login: string;
+  ok: boolean;
+  reason: string;
+}
+
 export interface Unchecked {
   reason: string;
   repo: string;
@@ -413,15 +448,24 @@ export interface InboxMilestone {
   url: string;
 }
 
+export interface InboxConfirm {
+  pr: number;
+  sha: string;
+}
+
 export interface InboxItem {
   answer_url: string;
   blocked: boolean;
   /** @nullable */
   blocked_by: Blocker[] | null;
+  confirm?: InboxConfirm;
   need: string;
   number: number;
+  /** @nullable */
+  options: (string[] | null)[] | null;
   prio_weight: number;
   question: string;
+  question_id: number;
   repo: string;
   returned: string;
   title: string;
@@ -447,6 +491,7 @@ export interface SourceStatus {
 }
 
 export interface InboxBody {
+  answer_role?: InboxRole;
   /** @nullable */
   contradictions: Finding[] | null;
   /** @nullable */
@@ -461,6 +506,21 @@ export interface InboxBody {
   needs_session_hidden: HiddenCount[] | null;
   /** @nullable */
   sources: SourceStatus[] | null;
+}
+
+export interface InboxDoneRequest {
+  /** @minimum 1 */
+  issue: number;
+  /**
+     * comment id of the open question; 0 or absent reports the needs_action label done
+     * @minimum 0
+     */
+  question_id?: number;
+  /**
+     * slug of the repo of the issue
+     * @minLength 1
+     */
+  repo: string;
 }
 
 export interface MilestoneRef {
@@ -568,12 +628,21 @@ export interface Milestone {
   url: string;
 }
 
+export interface Rights {
+  pr: number;
+  sha: string;
+}
+
 export interface Question {
   answer_url: string;
+  id: number;
   need: string;
   number: number;
+  /** @nullable */
+  options: (string[] | null)[] | null;
   question: string;
   repo: string;
+  rights?: Rights;
   title: string;
   url: string;
 }
@@ -1382,6 +1451,126 @@ export const getInbox = async (params?: GetInboxParams, options?: RequestInit): 
 
   const data: getInboxResponse['data'] = body ? JSON.parse(body) : {}
   return { data, status: res.status, headers: res.headers } as getInboxResponse
+}
+
+
+
+export type postInboxAnswerResponse200 = {
+  data: InboxActionResult
+  status: 200
+}
+
+export type postInboxAnswerResponse403 = {
+  data: ErrorModel
+  status: 403
+}
+
+export type postInboxAnswerResponse415 = {
+  data: ErrorModel
+  status: 415
+}
+
+export type postInboxAnswerResponse422 = {
+  data: ErrorModel
+  status: 422
+}
+
+export type postInboxAnswerResponse500 = {
+  data: ErrorModel
+  status: 500
+}
+
+export type postInboxAnswerResponseSuccess = (postInboxAnswerResponse200) & {
+  headers: Headers;
+};
+export type postInboxAnswerResponseError = (postInboxAnswerResponse403 | postInboxAnswerResponse415 | postInboxAnswerResponse422 | postInboxAnswerResponse500) & {
+  headers: Headers;
+};
+
+export type postInboxAnswerResponse = (postInboxAnswerResponseSuccess | postInboxAnswerResponseError)
+
+export const getPostInboxAnswerUrl = () => {
+
+
+
+
+  return `/api/inbox/answer`
+}
+
+export const postInboxAnswer = async (inboxAnswerRequest: InboxAnswerRequest, options?: RequestInit): Promise<postInboxAnswerResponse> => {
+
+  const res = await fetch(getPostInboxAnswerUrl(),
+  {
+    ...options,
+    ...jsonRequestOptions('POST', inboxAnswerRequest, options?.headers)
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: postInboxAnswerResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as postInboxAnswerResponse
+}
+
+
+
+export type postInboxDoneResponse200 = {
+  data: InboxActionResult
+  status: 200
+}
+
+export type postInboxDoneResponse403 = {
+  data: ErrorModel
+  status: 403
+}
+
+export type postInboxDoneResponse415 = {
+  data: ErrorModel
+  status: 415
+}
+
+export type postInboxDoneResponse422 = {
+  data: ErrorModel
+  status: 422
+}
+
+export type postInboxDoneResponse500 = {
+  data: ErrorModel
+  status: 500
+}
+
+export type postInboxDoneResponseSuccess = (postInboxDoneResponse200) & {
+  headers: Headers;
+};
+export type postInboxDoneResponseError = (postInboxDoneResponse403 | postInboxDoneResponse415 | postInboxDoneResponse422 | postInboxDoneResponse500) & {
+  headers: Headers;
+};
+
+export type postInboxDoneResponse = (postInboxDoneResponseSuccess | postInboxDoneResponseError)
+
+export const getPostInboxDoneUrl = () => {
+
+
+
+
+  return `/api/inbox/done`
+}
+
+export const postInboxDone = async (inboxDoneRequest: InboxDoneRequest, options?: RequestInit): Promise<postInboxDoneResponse> => {
+
+  const res = await fetch(getPostInboxDoneUrl(),
+  {
+    ...options,
+    ...jsonRequestOptions('POST', inboxDoneRequest, options?.headers)
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: postInboxDoneResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as postInboxDoneResponse
 }
 
 

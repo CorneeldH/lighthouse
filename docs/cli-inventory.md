@@ -175,6 +175,8 @@ Generated from the cobra tree by `TestCLIInventory`; do not edit by hand. Each c
 | `self-update` | no | it replaces the binary and prints one line per step | yes | yes | none |
 | `serve` | no | it runs the server, whose endpoints serve the JSON | yes | yes | none |
 | `state` | no | group | group | group | group |
+| `state answer` | no | it writes files or forge state and prints one confirmation line; the exit code is the result | yes | the exit codes are in the help of the parent command | none |
+| `state done` | no | it writes files or forge state and prints one confirmation line; the exit code is the result | yes | the exit codes are in the help of the parent command | none |
 | `state label` | no | it writes files or forge state and prints one confirmation line; the exit code is the result | yes | the exit codes are in the help of the parent command | none |
 | `state restore` | no | it writes files or forge state and prints one confirmation line; the exit code is the result | yes | the exit codes are in the help of the parent command | none |
 | `state return` | no | it writes files or forge state and prints one confirmation line; the exit code is the result | yes | the exit codes are in the help of the parent command | none |

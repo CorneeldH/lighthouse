@@ -233,6 +233,7 @@ direction IDs a spec or plan cites, and the CLA gate on contributions.
 - `lighthouse runs` and `lighthouse cleanup` read `lighthouse.db` fresh, with no `serve` running,
   and with `--json` print the document of `/api/runs` and `/api/cleanup`, a leftover's `recovery` too, `internal/cli/runscmd_test.go:TestRunsAndCleanupMatchEndpoint` `internal/cli/runscmd_test.go:TestCleanupHumanNamesRecovery`.
 - `lighthouse state restore <nr>` is recovery: it puts back a saved `needs_action` only with an open marker and no block label left, and writes nothing otherwise, `internal/cli/state_test.go:TestStateRestore`.
+- `lighthouse state answer <nr>` and `lighthouse state done <nr>` are the CLI counterpart of the answer and done routes of `serve` (#871): they call the same `inboxact` functions, so a reply from the UI and from the command line are the same comment, `internal/cli/state_test.go`.
 
 ## Where to start reading
 

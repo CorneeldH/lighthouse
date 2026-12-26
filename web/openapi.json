@@ -877,9 +877,74 @@
         ],
         "type": "object"
       },
+      "InboxActionResult": {
+        "additionalProperties": false,
+        "properties": {
+          "posted": {
+            "type": "boolean"
+          },
+          "url": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "posted",
+          "url"
+        ],
+        "type": "object"
+      },
+      "InboxAnswerRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "choice": {
+            "description": "0-based option index per sub-question",
+            "items": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "confirm": {
+            "description": "confirms an answer that grants rights",
+            "type": "boolean"
+          },
+          "free": {
+            "description": "the answer of a question without options",
+            "type": "string"
+          },
+          "issue": {
+            "format": "int64",
+            "minimum": 1,
+            "type": "integer"
+          },
+          "question_id": {
+            "description": "comment id of the open question the page showed",
+            "format": "int64",
+            "minimum": 1,
+            "type": "integer"
+          },
+          "repo": {
+            "description": "slug of the repo of the issue",
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "repo",
+          "issue",
+          "question_id"
+        ],
+        "type": "object"
+      },
       "InboxBody": {
         "additionalProperties": false,
         "properties": {
+          "answer_role": {
+            "$ref": "#/components/schemas/InboxRole"
+          },
           "contradictions": {
             "items": {
               "$ref": "#/components/schemas/Finding"
@@ -955,6 +1020,49 @@
         ],
         "type": "object"
       },
+      "InboxConfirm": {
+        "additionalProperties": false,
+        "properties": {
+          "pr": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "sha": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "sha",
+          "pr"
+        ],
+        "type": "object"
+      },
+      "InboxDoneRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "issue": {
+            "format": "int64",
+            "minimum": 1,
+            "type": "integer"
+          },
+          "question_id": {
+            "description": "comment id of the open question; 0 or absent reports the needs_action label done",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "repo": {
+            "description": "slug of the repo of the issue",
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "repo",
+          "issue"
+        ],
+        "type": "object"
+      },
       "InboxItem": {
         "additionalProperties": false,
         "properties": {
@@ -973,6 +1081,9 @@
               "null"
             ]
           },
+          "confirm": {
+            "$ref": "#/components/schemas/InboxConfirm"
+          },
           "need": {
             "type": "string"
           },
@@ -980,12 +1091,31 @@
             "format": "int64",
             "type": "integer"
           },
+          "options": {
+            "items": {
+              "items": {
+                "type": "string"
+              },
+              "type": [
+                "array",
+                "null"
+              ]
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "prio_weight": {
             "format": "double",
             "type": "number"
           },
           "question": {
             "type": "string"
+          },
+          "question_id": {
+            "format": "int64",
+            "type": "integer"
           },
           "repo": {
             "type": "string"
@@ -1011,7 +1141,9 @@
           "returned",
           "blocked",
           "blocked_by",
-          "prio_weight"
+          "prio_weight",
+          "question_id",
+          "options"
         ],
         "type": "object"
       },
@@ -1047,6 +1179,26 @@
           "title",
           "url",
           "dod"
+        ],
+        "type": "object"
+      },
+      "InboxRole": {
+        "additionalProperties": false,
+        "properties": {
+          "login": {
+            "type": "string"
+          },
+          "ok": {
+            "type": "boolean"
+          },
+          "reason": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "ok",
+          "login",
+          "reason"
         ],
         "type": "object"
       },
@@ -1669,6 +1821,10 @@
           "answer_url": {
             "type": "string"
           },
+          "id": {
+            "format": "int64",
+            "type": "integer"
+          },
           "need": {
             "type": "string"
           },
@@ -1676,11 +1832,29 @@
             "format": "int64",
             "type": "integer"
           },
+          "options": {
+            "items": {
+              "items": {
+                "type": "string"
+              },
+              "type": [
+                "array",
+                "null"
+              ]
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "question": {
             "type": "string"
           },
           "repo": {
             "type": "string"
+          },
+          "rights": {
+            "$ref": "#/components/schemas/Rights"
           },
           "title": {
             "type": "string"
@@ -1696,7 +1870,9 @@
           "url",
           "question",
           "answer_url",
-          "need"
+          "need",
+          "id",
+          "options"
         ],
         "type": "object"
       },
@@ -2131,6 +2307,23 @@
           "outcome",
           "finding_count",
           "findings"
+        ],
+        "type": "object"
+      },
+      "Rights": {
+        "additionalProperties": false,
+        "properties": {
+          "pr": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "sha": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "sha",
+          "pr"
         ],
         "type": "object"
       },
@@ -3374,6 +3567,140 @@
           }
         },
         "summary": "Get API inbox"
+      }
+    },
+    "/api/inbox/answer": {
+      "post": {
+        "operationId": "post-inbox-answer",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InboxAnswerRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InboxActionResult"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "415": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unsupported Media Type"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        }
+      }
+    },
+    "/api/inbox/done": {
+      "post": {
+        "operationId": "post-inbox-done",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InboxDoneRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InboxActionResult"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "415": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unsupported Media Type"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        }
       }
     },
     "/api/latest-comment": {
