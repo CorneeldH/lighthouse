@@ -436,7 +436,8 @@ func (ap applier) hold(ctx context.Context, a Action) error {
 
 // unpark takes the blocked_issue label off issue a.Issue when it is there (the unblock lane may
 // have taken it off already), puts back the needs_action a block saved (issuestate.Restore),
-// then moves the item to Controller, where the next tick resumes its last Handoff. The label
+// then moves the item to Controller, where the next tick resumes its last Handoff. When the
+// restore put needs_action back the item goes to To do instead: the human acts first. The label
 // goes first: a failed board change leaves a To do item without the label, which the tick
 // unparks again. A failed restore is a log line, never a failed unpark.
 func (ap applier) unpark(ctx context.Context, a Action) error {
@@ -445,8 +446,12 @@ func (ap applier) unpark(ctx context.Context, a Action) error {
 	if err := removeLabel(ctx, f, a.Issue, l.BlockedIssue); err != nil {
 		return fmt.Errorf("label: %w", err)
 	}
-	if _, err := issuestate.Restore(ctx, f, a.Issue, l); err != nil {
+	restored, err := issuestate.Restore(ctx, f, a.Issue, l)
+	if err != nil {
 		ap.logf("unpark: #%d: needs_action not restored: %s", a.Issue, logLine(err.Error()))
+	}
+	if restored {
+		return ap.setStatus(ctx, a, issuestate.ToDo)
 	}
 	return ap.setStatus(ctx, a, statusController)
 }

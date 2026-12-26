@@ -1555,7 +1555,8 @@ vervallen. Een issue is *uitvoerend* als zijn laatste Handoff een `next` heeft b
   meer heeft, gaat terug naar Controller (`unpark`): het label `blocked_issue` gaat eraf (ook als de
   unblock-lane het al weghaalde), een `needs_action` die de blokkade bewaarde komt terug (zie
   [developer/labels.md](developer/labels.md), *3- — de blokkade*; een mislukte terugzet is een
-  logregel, geen mislukte `unpark`) en de status wordt Controller. Dat geldt ook voor een voorganger in
+  logregel, geen mislukte `unpark`) en de status wordt Controller, of To do als `needs_action` terugkwam:
+  dan handelt eerst de mens. Dat geldt ook voor een voorganger in
   een andere repo. De volgende tick start de laatste Handoff. Een To do-item met een `needs_*`-label of
   `blocked_external` wordt niet teruggezet.
 - **Menselijk To do.** Een To do-item zonder eigen Geparkeerd als laatste protocol-comment (of met een

@@ -1782,23 +1782,29 @@ func TestApplyUnparkRemovesLabelSetsController(t *testing.T) {
 }
 
 // An unpark puts back the needs_action a block saved (issuestate.Restore), after the label is
-// off. Dropping the Restore call turns this red.
+// off, and then moves the item to To do, not Controller: the human acts first. That holds for
+// a To do item and for a legacy On hold one. Dropping the Restore call, or ignoring what it
+// restored, turns this red.
 func TestApplyUnparkRestoresTheSavedAction(t *testing.T) {
-	h := newHarness(t)
-	p := h.poster(applyRepo)
-	p.labels, p.status = []string{"blocked_issue"}, statusToDo
-	p.comments = []protocol.Comment{{ID: 1, Body: issuestate.PendingMarker()}}
-	if _, err := Apply(context.Background(), h.env, []Action{{Kind: KindUnpark, Repo: applyRepo, Issue: 7, ItemID: "I7"}}); err != nil {
-		t.Fatalf("Apply: %v", err)
-	}
-	if want := []string{"needs_action"}; !reflect.DeepEqual(p.labels, want) {
-		t.Errorf("labels = %q, want %q", p.labels, want)
-	}
-	if len(p.bodies) != 1 || !strings.Contains(p.bodies[0], "pending_action_restored") {
-		t.Errorf("posts = %q, want one restored marker", p.bodies)
-	}
-	if want := []string{"I7 Controller"}; !reflect.DeepEqual(p.sets, want) {
-		t.Errorf("status sets = %q, want %q", p.sets, want)
+	for _, status := range []string{statusToDo, statusOnHold} {
+		t.Run(status, func(t *testing.T) {
+			h := newHarness(t)
+			p := h.poster(applyRepo)
+			p.labels, p.status = []string{"blocked_issue"}, status
+			p.comments = []protocol.Comment{{ID: 1, Body: issuestate.PendingMarker()}}
+			if _, err := Apply(context.Background(), h.env, []Action{{Kind: KindUnpark, Repo: applyRepo, Issue: 7, ItemID: "I7"}}); err != nil {
+				t.Fatalf("Apply: %v", err)
+			}
+			if want := []string{"needs_action"}; !reflect.DeepEqual(p.labels, want) {
+				t.Errorf("labels = %q, want %q", p.labels, want)
+			}
+			if len(p.bodies) != 1 || !strings.Contains(p.bodies[0], "pending_action_restored") {
+				t.Errorf("posts = %q, want one restored marker", p.bodies)
+			}
+			if want := []string{"I7 To do"}; !reflect.DeepEqual(p.sets, want) {
+				t.Errorf("status sets = %q, want %q", p.sets, want)
+			}
+		})
 	}
 }
 
