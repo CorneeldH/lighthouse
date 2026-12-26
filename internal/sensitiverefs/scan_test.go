@@ -422,3 +422,12 @@ func headSHA(t *testing.T, dir string) string {
 	}
 	return strings.TrimSpace(string(out))
 }
+
+// Two identical hits on one line, from a duplicate list entry and a duplicate report entry,
+// give one finding each.
+func TestCheck_IdenticalFindingsDeduped(t *testing.T) {
+	s := newFakeScan(t, map[string]string{"memo.txt": "met zyxcorp\n"})
+	s.report = `[{"RuleID":"ipv4","File":"memo.txt","StartLine":1},{"RuleID":"ipv4","File":"memo.txt","StartLine":1}]`
+	got := s.check(t, []Name{{"client", "Zyxcorp"}, {"client", "zyxcorp"}})
+	wantFindings(t, got, "memo.txt:1: client", "memo.txt:1: ipv4")
+}

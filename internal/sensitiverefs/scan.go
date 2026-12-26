@@ -365,7 +365,8 @@ func cause(err error) error {
 	return err
 }
 
-// result sets PathHidden on every finding of a hidden path and sorts by path, line and kind.
+// result sets PathHidden on every finding of a hidden path, sorts by path, line and kind, and
+// drops duplicates.
 func (s *scan) result() []Finding {
 	for i := range s.findings {
 		s.findings[i].PathHidden = s.hidden[s.findings[i].Path]
@@ -380,5 +381,17 @@ func (s *scan) result() []Finding {
 		}
 		return a.Kind < b.Kind
 	})
-	return s.findings
+	return dedupe(s.findings)
+}
+
+// dedupe drops a sorted finding equal to the one before it: a duplicate list entry or report
+// entry gives the same path, line and kind twice. PathHidden follows the path, so it is equal too.
+func dedupe(fs []Finding) []Finding {
+	out := fs[:0]
+	for _, f := range fs {
+		if len(out) == 0 || f != out[len(out)-1] {
+			out = append(out, f)
+		}
+	}
+	return out
 }
