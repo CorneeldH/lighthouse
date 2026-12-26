@@ -728,6 +728,7 @@ func applyActions(ctx context.Context, env tickEnv, db *sql.DB, cfg hostconfig.D
 		StartPusher:    env.startPusher(dir),
 		RepoDir:        func(slug string) string { return repos[slug].Dir },
 		ClassifyAnswer: env.lazyClassifier(),
+		JudgeQuestion:  env.lazyQuestionJudge(cfg.QuestionJudge),
 		WorkPaths: func(slug string) dispatch.WorkPaths {
 			return dispatch.WorkPaths{Specs: repos[slug].SpecsDir, Plans: repos[slug].PlansDir}
 		},
