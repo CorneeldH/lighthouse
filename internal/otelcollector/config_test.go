@@ -1,0 +1,186 @@
+package otelcollector
+
+import (
+	"strings"
+	"testing"
+
+	"gopkg.in/yaml.v3"
+)
+
+type parsed struct {
+	Exporters map[string]map[string]any `yaml:"exporters"`
+	Service   struct {
+		Pipelines map[string]struct {
+			Receivers  []string `yaml:"receivers"`
+			Processors []string `yaml:"processors"`
+			Exporters  []string `yaml:"exporters"`
+		} `yaml:"pipelines"`
+	} `yaml:"service"`
+}
+
+func gen(t *testing.T, o Options) (string, parsed) {
+	t.Helper()
+	if o.OtelDir == "" {
+		o.OtelDir = "/var/state/otel"
+	}
+	out, err := Generate(o)
+	if err != nil {
+		t.Fatalf("Generate: %v", err)
+	}
+	var p parsed
+	if err := yaml.Unmarshal([]byte(out), &p); err != nil {
+		t.Fatalf("output is no YAML: %v\n%s", err, out)
+	}
+	return out, p
+}
+
+func TestGenerate_LighthousePipelinesHaveStripAndFilter(t *testing.T) {
+	_, p := gen(t, Options{})
+	logs := p.Service.Pipelines["logs/lighthouse"]
+	if got := strings.Join(logs.Processors, ","); got != "filter/lighthouse,transform/strip,batch" {
+		t.Errorf("logs processors = %s", got)
+	}
+	if got := strings.Join(logs.Exporters, ","); got != "file/logs" {
+		t.Errorf("logs exporters = %s", got)
+	}
+	for _, name := range []string{"traces/lighthouse", "metrics/lighthouse"} {
+		if got := strings.Join(p.Service.Pipelines[name].Exporters, ","); got != "nop" {
+			t.Errorf("%s exporters = %q, want nop only", name, got)
+		}
+	}
+}
+
+func TestGenerate_NoFileExporterForTracesAndMetrics(t *testing.T) {
+	_, p := gen(t, Options{Forward: &Forward{Endpoint: "https://otel.example.invalid:4318"}})
+	for name := range p.Exporters {
+		if strings.HasPrefix(name, "file") && name != "file/logs" {
+			t.Errorf("unexpected file exporter %s", name)
+		}
+	}
+}
+
+func TestGenerate_ForwardPipelinesAreUntouched(t *testing.T) {
+	for proto, want := range map[string]string{"": "otlphttp/forward", "http": "otlphttp/forward", "grpc": "otlp/forward"} {
+		_, p := gen(t, Options{Forward: &Forward{Endpoint: "https://otel.example.invalid:4318", Protocol: proto}})
+		for _, sig := range []string{"logs", "traces", "metrics"} {
+			pl, ok := p.Service.Pipelines[sig+"/forward"]
+			if !ok {
+				t.Fatalf("%s: no %s/forward pipeline", proto, sig)
+			}
+			if strings.Join(pl.Processors, ",") != "batch" || strings.Join(pl.Exporters, ",") != want {
+				t.Errorf("%s %s/forward = %v %v", proto, sig, pl.Processors, pl.Exporters)
+			}
+		}
+	}
+	out, p := gen(t, Options{})
+	for name := range p.Service.Pipelines {
+		if strings.HasSuffix(name, "/forward") {
+			t.Errorf("pipeline %s without Forward", name)
+		}
+	}
+	if strings.Contains(out, "forward") {
+		t.Error("output without Forward mentions forward")
+	}
+}
+
+func TestGenerate_RejectsLoopToOwnReceiver(t *testing.T) {
+	for _, ep := range []string{"http://127.0.0.1:4318", "http://localhost:4318", "http://localhost:4317", "https://LOCALHOST:4318/v1"} {
+		if _, err := Generate(Options{OtelDir: "/x", Forward: &Forward{Endpoint: ep}}); err == nil {
+			t.Errorf("endpoint %s accepted", ep)
+		}
+	}
+	o := Options{OtelDir: "/x", ReceiverHTTP: "127.0.0.1:5000", Forward: &Forward{Endpoint: "http://localhost:5000"}}
+	if _, err := Generate(o); err == nil {
+		t.Error("custom receiver loop accepted")
+	}
+}
+
+func TestGenerate_NeverContainsHeaderValue(t *testing.T) {
+	const token = "Bearer test-token-not-real"
+	t.Setenv("LIGHTHOUSE_OTEL_FORWARD_AUTHORIZATION", token)
+	out, p := gen(t, Options{Forward: &Forward{Endpoint: "https://otel.example.invalid:4318", HeaderNames: []string{"Authorization", "x-api-key"}}})
+	headers, _ := p.Exporters["otlphttp/forward"]["headers"].(map[string]any)
+	if headers["Authorization"] != "${env:LIGHTHOUSE_OTEL_FORWARD_AUTHORIZATION}" || headers["x-api-key"] != "${env:LIGHTHOUSE_OTEL_FORWARD_X_API_KEY}" {
+		t.Errorf("headers = %v", headers)
+	}
+	if strings.Contains(out, token) {
+		t.Error("header value in output")
+	}
+}
+
+func TestGenerate_RejectsBadHeaderName(t *testing.T) {
+	if _, err := Generate(Options{OtelDir: "/x", Forward: &Forward{Endpoint: "https://o.example.invalid", HeaderNames: []string{"a b"}}}); err == nil {
+		t.Error("bad header name accepted")
+	}
+}
+
+func TestGenerate_AllowlistExcludesPersonalData(t *testing.T) {
+	out, _ := gen(t, Options{})
+	for _, k := range []string{"user.email", "user.account_uuid", "user.account_id", "user.id", "organization.id"} {
+		for _, list := range [][]string{allowedAttributes, allowedResourceAttributes} {
+			for _, a := range list {
+				if a == k {
+					t.Errorf("%s in allowlist", k)
+				}
+			}
+		}
+		if strings.Contains(out, k) {
+			t.Errorf("output mentions %s", k)
+		}
+	}
+}
+
+func TestGenerate_AllowlistSizes(t *testing.T) {
+	if len(allowedAttributes) != 15 || len(allowedResourceAttributes) != 6 {
+		t.Errorf("allowlists have %d and %d keys, want 15 and 6", len(allowedAttributes), len(allowedResourceAttributes))
+	}
+}
+
+func TestGenerate_FileExporterAndDefaults(t *testing.T) {
+	out, p := gen(t, Options{OtelDir: "/state/otel"})
+	f := p.Exporters["file/logs"]
+	if f["path"] != "/state/otel/lighthouse-logs.jsonl" || f["format"] != "json" || f["create_directory"] != true || f["directory_permissions"] != "0700" {
+		t.Errorf("file/logs = %v", f)
+	}
+	rot, _ := f["rotation"].(map[string]any)
+	if rot["max_megabytes"] != 50 || rot["max_days"] != 7 || rot["max_backups"] != 3 {
+		t.Errorf("rotation = %v", rot)
+	}
+	for _, want := range []string{"127.0.0.1:4317", "127.0.0.1:4318"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("missing %s", want)
+		}
+	}
+	again, _ := Generate(Options{OtelDir: "/state/otel"})
+	if again != out {
+		t.Error("output not deterministic")
+	}
+}
+
+func TestGenerate_FilterAndStripPatterns(t *testing.T) {
+	out, _ := gen(t, Options{})
+	for _, want := range []string{`event\\.name`, "api_request", "codex.sse_event", "response.completed", "keep_matching_keys", `gen_ai\\.usage\\.input_tokens`} {
+		if !strings.Contains(out, want) {
+			t.Errorf("output lacks %q", want)
+		}
+	}
+}
+
+func TestGenerate_RejectsRelativeOtelDir(t *testing.T) {
+	for _, d := range []string{"", "otel", "./otel"} {
+		if _, err := Generate(Options{OtelDir: d}); err == nil {
+			t.Errorf("OtelDir %q accepted", d)
+		}
+	}
+}
+
+func TestGenerate_RejectsBadEndpoint(t *testing.T) {
+	for _, ep := range []string{"", "ftp://x.example.invalid", "otel.example.invalid:4318", "http://a b.example.invalid", "http://"} {
+		if _, err := Generate(Options{OtelDir: "/x", Forward: &Forward{Endpoint: ep}}); err == nil {
+			t.Errorf("endpoint %q accepted", ep)
+		}
+	}
+	if _, err := Generate(Options{OtelDir: "/x", Forward: &Forward{Endpoint: "https://o.example.invalid", Protocol: "udp"}}); err == nil {
+		t.Error("protocol udp accepted")
+	}
+}
