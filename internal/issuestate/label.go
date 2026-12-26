@@ -10,26 +10,27 @@ import (
 	"github.com/CorneeldH/lighthouse/internal/repoconfig"
 )
 
-// The label keys of the state commands.
+// The label keys of the state commands. The two wait keys are exported for a fix text that names
+// `lighthouse state label <nr> <key>`.
 const (
 	keyNeedsSession    = "needs_session"
-	keyBlockedIssue    = "blocked_issue"
-	keyBlockedExternal = "blocked_external"
+	KeyBlockedIssue    = "blocked_issue"
+	KeyBlockedExternal = "blocked_external"
 	keyNeedsAction     = "needs_action"
 )
 
 // Keys are the label keys of the state commands, in the order Marks lists them. blocked_issue
 // outranks blocked_external, and needs_action excludes both blocks; needs_session stands apart.
-var Keys = []string{keyNeedsSession, keyBlockedIssue, keyBlockedExternal, keyNeedsAction}
+var Keys = []string{keyNeedsSession, KeyBlockedIssue, KeyBlockedExternal, keyNeedsAction}
 
 // Name is the label name of key in l; ok is false for an unknown key or an empty name.
 func Name(key string, l repoconfig.Labels) (name string, ok bool) {
 	switch key {
 	case keyNeedsSession:
 		name = l.NeedsSession
-	case keyBlockedIssue:
+	case KeyBlockedIssue:
 		name = l.BlockedIssue
-	case keyBlockedExternal:
+	case KeyBlockedExternal:
 		name = l.BlockedExternal
 	case keyNeedsAction:
 		name = l.NeedsAction
@@ -73,7 +74,7 @@ func SetLabel(current []string, wantKey string, l repoconfig.Labels) (LabelEdit,
 		return LabelEdit{}, keyError(wantKey)
 	}
 	e := removals(current, wantKey, want, l)
-	if wantKey == keyBlockedExternal && hasKey(current, keyBlockedIssue, l) {
+	if wantKey == KeyBlockedExternal && hasKey(current, KeyBlockedIssue, l) {
 		return e, nil
 	}
 	if !slices.Contains(current, want) {
@@ -90,9 +91,9 @@ func hasKey(current []string, key string, l repoconfig.Labels) bool {
 
 // losers is, per wanted key, the keys whose labels it removes, in Remove order.
 var losers = map[string][]string{
-	keyNeedsAction:     {keyBlockedIssue, keyBlockedExternal},
-	keyBlockedIssue:    {keyBlockedExternal, keyNeedsAction},
-	keyBlockedExternal: {keyNeedsAction},
+	keyNeedsAction:     {KeyBlockedIssue, KeyBlockedExternal},
+	KeyBlockedIssue:    {KeyBlockedExternal, keyNeedsAction},
+	KeyBlockedExternal: {keyNeedsAction},
 }
 
 // removals is the Remove part of the edit for wantKey (label name want). A loser that shares

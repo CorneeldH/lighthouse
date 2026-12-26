@@ -43,6 +43,18 @@ type Input struct {
 // RuleOffBoard is the Unchecked key for open issues that are not on the board.
 const RuleOffBoard = "off-board"
 
+const (
+	// RuleAll is the Unchecked key for a repo whose whole stack is not read.
+	RuleAll = "all"
+	// ReasonReadFailed is the reason of a repo whose read failed or that does not open.
+	ReasonReadFailed = "lezing mislukt"
+)
+
+// ReadFailed is the one Unchecked of a repo whose read failed, with cause behind the reason.
+func ReadFailed(repo, cause string) Unchecked {
+	return Unchecked{Repo: repo, Rule: RuleAll, Reason: ReasonReadFailed + ": " + cause}
+}
+
 // Finding is one contradiction in one issue.
 type Finding struct {
 	Rule   string `json:"rule"`
@@ -74,35 +86,51 @@ func Check(in Input, l repoconfig.Labels) Result {
 	if reason := offBoardReason(in.OffBoard); reason != "" {
 		unmeasured[RuleOffBoard] = reason
 	}
+	res.Unchecked = uncheckedOf(in.Repo, unmeasured)
+	issues := append([]Issue(nil), in.Issues...)
+	sort.SliceStable(issues, func(i, j int) bool { return issues[i].Number < issues[j].Number })
+	inCycle := cycleMembers(in)
+	blockersRead := !slices.ContainsFunc(blockerRules, func(k string) bool { _, off := unmeasured[k]; return off })
+	for _, is := range issues {
+		c := newCtx(in, is, l)
+		c.cycle = inCycle[is.Number]
+		c.blockersKnown = blockersRead && !offBoard[is.Number]
+		res.Findings = append(res.Findings, checkIssue(is, c, unmeasured, offBoard[is.Number])...)
+	}
+	return res
+}
+
+// uncheckedOf is one Unchecked per key of unmeasured, in key order.
+func uncheckedOf(repo string, unmeasured map[string]string) []Unchecked {
 	keys := make([]string, 0, len(unmeasured))
 	for k := range unmeasured {
 		keys = append(keys, k)
 	}
 	sort.Strings(keys)
+	out := make([]Unchecked, 0, len(keys))
 	for _, k := range keys {
-		res.Unchecked = append(res.Unchecked, Unchecked{Repo: in.Repo, Rule: k, Reason: unmeasured[k]})
+		out = append(out, Unchecked{Repo: repo, Rule: k, Reason: unmeasured[k]})
 	}
-	issues := append([]Issue(nil), in.Issues...)
-	sort.SliceStable(issues, func(i, j int) bool { return issues[i].Number < issues[j].Number })
-	inCycle := cycleMembers(in)
-	for _, is := range issues {
-		c := newCtx(in, is, l)
-		c.cycle = inCycle[is.Number]
-		for _, r := range rules {
-			if _, off := unmeasured[r.key]; off || (offBoard[is.Number] && boardRules[r.key]) {
-				continue
-			}
-			if f := r.check(is, c); f != nil {
-				f.Rule, f.Issue, f.Repo = r.key, is.Number, in.Repo
-				res.Findings = append(res.Findings, *f)
-			}
+	return out
+}
+
+// checkIssue runs every measured rule on is; an issue off the board skips the board rules.
+func checkIssue(is Issue, c ctx, unmeasured map[string]string, offBoard bool) []Finding {
+	var out []Finding
+	for _, r := range rules {
+		if _, off := unmeasured[r.key]; off || (offBoard && boardRules[r.key]) {
+			continue
+		}
+		if f := r.check(is, c); f != nil {
+			f.Rule, f.Issue, f.Repo = r.key, is.Number, c.repo
+			out = append(out, *f)
 		}
 	}
-	return res
+	return out
 }
 
 // runRules are the rules that need to know the open runs.
-var runRules = []string{"relation-without-label", "active-status-with-block"}
+var runRules = []string{keyRelationWithoutLabel, keyActiveStatusWithBlock}
 
 // withRunRules is in.Unmeasured plus the run rules when the open runs could not be read.
 func withRunRules(in Input) map[string]string {
@@ -124,11 +152,11 @@ func withRunRules(in Input) map[string]string {
 // boardRules are the rules that read the board Status or the blockers of an issue, both unknown
 // for an issue off the board. Label and milestone rules keep measuring.
 var boardRules = map[string]bool{
-	"blocked-without-relation": true,
-	"blocked-lapsed":           true,
-	"relation-without-label":   true,
-	"active-status-with-block": true,
-	"wait-cycle":               true,
+	keyBlockedWithoutRelation: true,
+	keyBlockedLapsed:          true,
+	keyRelationWithoutLabel:   true,
+	keyActiveStatusWithBlock:  true,
+	keyWaitCycle:              true,
 }
 
 func offBoardSet(nrs []int) map[int]bool {

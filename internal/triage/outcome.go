@@ -206,7 +206,7 @@ func activeSoleBlocker(bs []forge.Blocker, t Target) bool {
 // SoleActive is the exception of #1004 for issuestate.MayActivate: a lone active blocker is on
 // Controller or has an open run in this repo.
 func (t Target) SoleActive(b forge.Blocker) bool {
-	return b.Status == "Controller" || (b.Repo == t.Repo && t.OpenRunIssues[b.Issue])
+	return issuestate.SoleActiveIn(t.Repo, t.OpenRunIssues)(b)
 }
 
 // activeNumbers are the issue numbers of the active blockers in bs, nil when there are none.

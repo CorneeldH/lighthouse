@@ -172,7 +172,7 @@ func TestRulesActionAndMilestone(t *testing.T) {
 		{name: "action-with-block wait", issue: Issue{Number: 7, Labels: []string{lblAction, lblWait}, Blockers: []forge.Blocker{open(3)}},
 			rule: "action-with-block", fixExact: "lighthouse state label 7 blocked_issue"},
 		{name: "action-with-block ext", issue: Issue{Number: 7, Labels: []string{lblAction, lblExt}},
-			rule: "action-with-block", fixExact: "lighthouse state label 7 blocked_issue"},
+			rule: "action-with-block", fixExact: "lighthouse state label 7 blocked_external"},
 		{name: "action alone is fine", issue: Issue{Number: 7, Labels: []string{lblAction}}},
 		{name: "closed-milestone violates", issue: Issue{Number: 7, MilestoneState: "closed"},
 			rule: "closed-milestone", fix: "--milestone <open milestone>"},
@@ -227,5 +227,72 @@ func TestUnmeasuredGivesUncheckedNotFindings(t *testing.T) {
 	}
 	if !slices.Equal(res.Unchecked, want) {
 		t.Fatalf("unchecked = %+v, want %+v", res.Unchecked, want)
+	}
+}
+
+// `lighthouse state label` takes a key (issuestate.Keys), never a configured label name.
+func TestActionWithBlockFixNamesKeyNotLabel(t *testing.T) {
+	const wait, ext, action = "wacht-issue", "wacht-extern", "actie"
+	const toIssue = "lighthouse state label 7 blocked_issue"
+	l := repoconfig.Labels{BlockedIssue: wait, BlockedExternal: ext, NeedsAction: action}
+	tests := []struct {
+		labels []string
+		want   string
+	}{
+		{[]string{action, ext}, "lighthouse state label 7 blocked_external"},
+		{[]string{action, wait}, toIssue},
+		{[]string{action, wait, ext}, toIssue},
+	}
+	for _, tc := range tests {
+		res := Check(Input{Repo: testRepo, OpenRunIssues: map[int]bool{}, Issues: []Issue{{Number: 7, Labels: tc.labels}}}, l)
+		if f := findingOf(res, keyActionWithBlock); f == nil || f.Fix != tc.want {
+			t.Errorf("labels %v: finding %+v, want Fix %q", tc.labels, f, tc.want)
+		}
+	}
+}
+
+func findingOf(res Result, rule string) *Finding {
+	for i := range res.Findings {
+		if res.Findings[i].Rule == rule {
+			return &res.Findings[i]
+		}
+	}
+	return nil
+}
+
+// Without known blockers (off the board, GitLab) two-wait-labels cannot tell which label goes:
+// the finding stays, the fix is empty.
+func TestTwoWaitLabelsUnknownBlockersNoFix(t *testing.T) {
+	is := Issue{Number: 7, Labels: []string{lblWait, lblExt}}
+	tests := []struct {
+		name string
+		in   Input
+	}{
+		{"off board", Input{OffBoard: []int{7}}},
+		{"gitlab", Input{Unmeasured: map[string]string{keyBlockedWithoutRelation: reasonGitLab, keyBlockedLapsed: reasonGitLab,
+			keyRelationWithoutLabel: reasonGitLab, keyWaitCycle: reasonGitLab}}},
+	}
+	for _, tc := range tests {
+		tc.in.Repo, tc.in.OpenRunIssues, tc.in.Issues = testRepo, map[int]bool{}, []Issue{is}
+		if f := findingOf(Check(tc.in, testLabels), keyTwoWaitLabels); f == nil || f.Fix != "" {
+			t.Errorf("%s: finding %+v, want one with an empty Fix", tc.name, f)
+		}
+	}
+}
+
+// Every key in boardRules, runRules and blockerRules names a rule: a typo would silently skip it.
+func TestRuleSetsNameRules(t *testing.T) {
+	known := map[string]bool{}
+	for _, r := range rules {
+		known[r.key] = true
+	}
+	var keys []string
+	for k := range boardRules {
+		keys = append(keys, k)
+	}
+	for _, k := range slices.Concat(keys, runRules, blockerRules) {
+		if !known[k] {
+			t.Errorf("rule set names %q, which is no rule", k)
+		}
 	}
 }

@@ -18,7 +18,7 @@ const (
 )
 
 // blockerRules are the rules that read the blocked_by relations.
-var blockerRules = []string{"blocked-without-relation", "blocked-lapsed", "relation-without-label", "wait-cycle"}
+var blockerRules = []string{keyBlockedWithoutRelation, keyBlockedLapsed, keyRelationWithoutLabel, keyWaitCycle}
 
 // Source is one repo to read: the forge and what the read needs besides it.
 type Source struct {
@@ -62,7 +62,7 @@ func loadInput(ctx context.Context, s Source) (Input, error) {
 	if err != nil {
 		return Input{}, err
 	}
-	board, err := boardByIssue(ctx, s)
+	board, status, err := boardByIssue(ctx, s)
 	if err != nil {
 		return Input{}, err
 	}
@@ -77,7 +77,7 @@ func loadInput(ctx context.Context, s Source) (Input, error) {
 			if !ok {
 				in.OffBoard = append(in.OffBoard, pi.Number)
 			}
-			is.Status, is.Blockers = bi.EffectiveStatus(), bi.BlockedBy
+			is.Status, is.Blockers = bi.EffectiveStatus(), status.Blockers(bi.BlockedBy)
 			if err := markParked(ctx, s, &is, bi); err != nil {
 				return Input{}, err
 			}
@@ -89,22 +89,23 @@ func loadInput(ctx context.Context, s Source) (Input, error) {
 }
 
 // boardByIssue maps the open issues of the repo on the board; the board is shared and also shows
-// other repos and closed items. Without a board it reads nothing.
-func boardByIssue(ctx context.Context, s Source) (map[int]forge.BoardItem, error) {
+// other repos and closed items. status holds the status of every item, of any repo, so each
+// blocker carries its own status (the exception of #1004). Without a board it reads nothing.
+func boardByIssue(ctx context.Context, s Source) (map[int]forge.BoardItem, issuestate.BlockerStatus, error) {
 	out := map[int]forge.BoardItem{}
 	if !s.Board {
-		return out, nil
+		return out, nil, nil
 	}
 	items, err := s.Forge.BoardItems(ctx)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	for _, bi := range items {
 		if bi.Repo == s.Slug && bi.Issue > 0 && bi.IssueState == stateOpenBoard {
 			out[bi.Issue] = bi
 		}
 	}
-	return out, nil
+	return out, issuestate.NewBlockerStatus(items), nil
 }
 
 // unmeasuredRules are the rules this source cannot measure.

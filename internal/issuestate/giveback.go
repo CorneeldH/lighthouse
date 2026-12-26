@@ -44,7 +44,7 @@ func Return(ctx context.Context, f forge.Forge, nr int, wantKey string, l repoco
 }
 
 // BlockedIssueKey is the key of the label that blocks an issue on another issue.
-const BlockedIssueKey = keyBlockedIssue
+const BlockedIssueKey = KeyBlockedIssue
 
 // DemoteIfInProgress moves issue nr from In progress to To do after the blocked_issue label
 // landed: an active blocker and In progress do not go together. Any other key, status (Controller
@@ -52,7 +52,7 @@ const BlockedIssueKey = keyBlockedIssue
 // is true only when the status was set. Call it after the label edit, so a failure here leaves
 // the label in place.
 func DemoteIfInProgress(ctx context.Context, f forge.Forge, nr int, wantKey string, _ repoconfig.Labels, board bool) (moved bool, err error) {
-	if wantKey != keyBlockedIssue || !board {
+	if wantKey != KeyBlockedIssue || !board {
 		return false, nil
 	}
 	it, ok, err := f.IssueItem(ctx, nr)

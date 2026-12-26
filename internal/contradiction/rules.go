@@ -22,6 +22,9 @@ type ctx struct {
 	soleActive issuestate.SoleActive
 	// cycle is the shortest wait cycle through the issue, nil outside one.
 	cycle []int
+	// blockersKnown is false when the blockers of the issue were not read (off the board, no
+	// board, GitLab): all and active are then empty, not "no blocker".
+	blockersKnown bool
 }
 
 func newCtx(in Input, is Issue, l repoconfig.Labels) ctx {
@@ -34,10 +37,8 @@ func newCtx(in Input, is Issue, l repoconfig.Labels) ctx {
 		parked: is.ParkedByTick,
 		all:    is.Blockers,
 		active: issuestate.ActiveBlockers(is.Blockers),
-		// Same expression as triage.Target.SoleActive (internal/triage/outcome.go:207-209).
-		soleActive: func(b forge.Blocker) bool {
-			return b.Status == statusController || (b.Repo == in.Repo && in.OpenRunIssues[b.Issue])
-		},
+		// The same exception as triage.Target.SoleActive.
+		soleActive: issuestate.SoleActiveIn(in.Repo, in.OpenRunIssues),
 	}
 }
 
@@ -46,19 +47,31 @@ const (
 	statusInProgress = "In progress"
 )
 
+// The rule keys; boardRules, runRules and blockerRules name rules by these.
+const (
+	keyBlockedWithoutRelation = "blocked-without-relation"
+	keyBlockedLapsed          = "blocked-lapsed"
+	keyRelationWithoutLabel   = "relation-without-label"
+	keyTwoWaitLabels          = "two-wait-labels"
+	keyActionWithBlock        = "action-with-block"
+	keyActiveStatusWithBlock  = "active-status-with-block"
+	keyClosedMilestone        = "closed-milestone"
+	keyWaitCycle              = "wait-cycle"
+)
+
 // rules lists the rules in report order.
 var rules = []struct {
 	key   string
 	check func(is Issue, c ctx) *Finding
 }{
-	{"blocked-without-relation", ruleBlockedWithoutRelation},
-	{"blocked-lapsed", ruleBlockedLapsed},
-	{"relation-without-label", ruleRelationWithoutLabel},
-	{"two-wait-labels", ruleTwoWaitLabels},
-	{"action-with-block", ruleActionWithBlock},
-	{"active-status-with-block", ruleActiveStatusWithBlock},
-	{"closed-milestone", ruleClosedMilestone},
-	{"wait-cycle", ruleWaitCycle},
+	{keyBlockedWithoutRelation, ruleBlockedWithoutRelation},
+	{keyBlockedLapsed, ruleBlockedLapsed},
+	{keyRelationWithoutLabel, ruleRelationWithoutLabel},
+	{keyTwoWaitLabels, ruleTwoWaitLabels},
+	{keyActionWithBlock, ruleActionWithBlock},
+	{keyActiveStatusWithBlock, ruleActiveStatusWithBlock},
+	{keyClosedMilestone, ruleClosedMilestone},
+	{keyWaitCycle, ruleWaitCycle},
 }
 
 func removeWait(is Issue, c ctx) string {
@@ -102,8 +115,13 @@ func ruleTwoWaitLabels(is Issue, c ctx) *Finding {
 	if !c.has(c.labels.BlockedIssue) || !c.has(c.labels.BlockedExternal) {
 		return nil
 	}
-	fix := removeWait(is, c)
-	if len(c.active) > 0 {
+	// Which label goes depends on the blockers; unknown blockers give no fix.
+	fix := ""
+	switch {
+	case !c.blockersKnown:
+	case len(c.active) == 0:
+		fix = removeWait(is, c)
+	default:
 		fix = fmt.Sprintf("lighthouse forge issue edit %d --add-label %s --remove-label %s",
 			is.Number, c.labels.BlockedIssue, c.labels.BlockedExternal)
 	}
@@ -117,10 +135,11 @@ func ruleActionWithBlock(is Issue, c ctx) *Finding {
 	if !c.has(c.labels.NeedsAction) || (!c.has(c.labels.BlockedIssue) && !c.has(c.labels.BlockedExternal)) {
 		return nil
 	}
-	// The fix names blocked_issue, else blocked_external (the wait key of the repo).
-	key := c.labels.BlockedIssue
-	if key == "" {
-		key = c.labels.BlockedExternal
+	// `lighthouse state label` takes a key, not a label name: the key of the wait label present,
+	// blocked_issue first, as the state command ranks them.
+	key := issuestate.KeyBlockedIssue
+	if !c.has(c.labels.BlockedIssue) {
+		key = issuestate.KeyBlockedExternal
 	}
 	return &Finding{
 		Reason: fmt.Sprintf("Label %s staat naast een blokkadelabel.", c.labels.NeedsAction),

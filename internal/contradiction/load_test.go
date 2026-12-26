@@ -301,3 +301,41 @@ func TestLoadSeveralReposMergesAndFailsWhole(t *testing.T) {
 		t.Fatalf("empty = %+v, %v", empty, err)
 	}
 }
+
+// blockerOnBoard is issue 1 on Controller without a wait label, blocked by open issue 9 of repo,
+// whose own board item has status.
+func blockerOnBoard(repo, status string) *loadFake {
+	blocker := boardItem(9, status, nil)
+	blocker.Repo = repo
+	return &loadFake{kind: kindGitHub, plan: forge.Planning{Issues: []forge.PlanIssue{planIssue(1)}},
+		board: []forge.BoardItem{boardItem(1, statusController, nil, forge.Blocker{Repo: repo, Issue: 9, State: stateOpen}), blocker}}
+}
+
+// The board read leaves Blocker.Status empty; Load fills it from the item of the blocker, of any
+// repo, so a lone blocker on Controller is the exception of #1004 and no contradiction.
+func TestLoadBlockerStatusFromBoard(t *testing.T) {
+	const other, toDo = "o/other", "To do"
+	both := []string{keyRelationWithoutLabel, ruleActive}
+	tests := []struct {
+		name, repo, status string
+		want               []string
+	}{
+		{"same repo on Controller", testRepo, statusController, nil},
+		{"other repo on Controller", other, statusController, nil},
+		{"same repo on To do", testRepo, toDo, both},
+		{"other repo on To do", other, toDo, both},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			s := source(blockerOnBoard(tc.repo, tc.status))
+			s.OpenRuns = func(context.Context) (map[int]bool, error) { return map[int]bool{}, nil }
+			res, err := LoadRepo(context.Background(), s)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := findingRules(res); !slices.Equal(got, tc.want) {
+				t.Fatalf("findings = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
