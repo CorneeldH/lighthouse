@@ -119,9 +119,7 @@ func TestFileStateRoundTrip(t *testing.T) {
 	}
 }
 
-func readSession(t *testing.T, db *sql.DB, ref SessionRef) (r interface {
-	Bounds() (time.Time, time.Time)
-}, usage map[string]float64, kinds map[string]string, attrs Attrs) {
+func readSession(t *testing.T, db *sql.DB, ref SessionRef) (r reading.Reading, usage map[string]float64, kinds map[string]string, attrs Attrs) {
 	t.Helper()
 	rd, a, err := Reading(context.Background(), db, ref)
 	if err != nil {
@@ -210,5 +208,20 @@ func TestReadingCodexPriced(t *testing.T) {
 	_, cost, kinds, _ := readSession(t, db, SessionRef{"codex", "c1"})
 	if _, ok := cost[modelPriced]; !ok || kinds[modelPriced] != "estimate" {
 		t.Fatalf("kind %q cost %v, want estimate with a cost", kinds[modelPriced], cost)
+	}
+}
+
+func TestReadingOrdersSubSecondEvents(t *testing.T) {
+	db := openDB(t)
+	late, early := ev("late", harnessCC, "s1", 0), ev("early", harnessCC, "s1", 0)
+	late.At, late.Issue = t0.Add(500*time.Millisecond), 2
+	early.At, early.Issue = t0, 1
+	mustSave(t, db, []Event{late, early})
+	rd, _, _, attrs := readSession(t, db, SessionRef{harnessCC, "s1"})
+	if s, e := rd.Bounds(); !s.Equal(t0) || !e.Equal(late.At) {
+		t.Fatalf("bounds %v %v, want %v %v", s, e, t0, late.At)
+	}
+	if rd.Entries[0].Issue != 1 || rd.Entries[1].Issue != 2 || attrs.Issue != 2 {
+		t.Fatalf("entries out of time order: %+v, attrs %+v", rd.Entries, attrs)
 	}
 }

@@ -25,7 +25,8 @@ const (
 	eventColumns = "source_id, harness, session_key, at, model, input_tokens, output_tokens, " +
 		"cache_read_tokens, cache_write_tokens, cost, issue, run_id, chain_part, version, repo_hint"
 	fileColumns = "inode, size, offset, untranslated, ignored"
-	timeLayout  = time.RFC3339Nano
+	// timeLayout is fixed-width UTC, so the TEXT column sorts in time order.
+	timeLayout = "2006-01-02T15:04:05.000000000Z"
 )
 
 // Save stores the events not stored yet and returns the sessions that got at least one new event.
