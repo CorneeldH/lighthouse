@@ -94,7 +94,7 @@ direction IDs a spec or plan cites, and the CLA gate on contributions.
   With `forge.status = "labels"`, `internal/cli/forges.go` opens the forge without a board; `forge issue status`, `triage`, `serve` and `tick` keep the status in a label ([dispatcher.md](dispatcher.md)).
 - **CLI first (tenet H).** Every API operation of `serve` has a CLI command that calls the same Go
   function and prints the same JSON, read fresh with no running `serve`: `inbox`, `questions`, `returned`, `priorities`
-  (with no token variable they fall back on `gh auth token`, see [server.md](server.md)), `telemetry components|coverage|timeline|trajectories [id]`, `level` and `steer` (`internal/cli/steer.go`, the report behind the *Steer* tab).
+  (with no token variable they fall back on `gh auth token`, see [server.md](server.md); the text form of `inbox` ends with a line `not shown, outside the milestone focus: <repo> (<n>), …` when the milestone focus of *Needs session* leaves issues out), `telemetry components|coverage|timeline|trajectories [id]`, `level` and `steer` (`internal/cli/steer.go`, the report behind the *Steer* tab).
   `telemetry collect` reads Codex and OpenCode through agentsview ([telemetry-bronnen](../telemetry-bronnen.md)). Exceptions: `get-health` and `get-latest-comment`; `internal/cli/api_parity_test.go` holds it.
 - **Version and self-update.** `internal/version` reports the build-time version and reads `vcs.revision` and `vcs.modified` from the build info;
   `lighthouse version` adds `ui: <commit> (<status>)`, the commit and status (`ok`, `stale`, `unknown`, `release`) of the embedded UI from `internal/web`. `internal/selfupdate`
@@ -208,8 +208,8 @@ direction IDs a spec or plan cites, and the CLA gate on contributions.
   exists in `init`, and the failure messages and `No changes.` are the ones `init` prints,
   `internal/repopins/docs_test.go:TestAgentGuideInitFlagsExist` and
   `internal/repopins/docs_test.go:TestAgentGuideFailureMessagesArePrinted`.
-- `docs/install.md` has a section for each opt-in (roborev, the unblock lane, the board), and the "not installed" message
-  of `init` names the unblock section, so its heading is held, `internal/repopins/docs_test.go:TestInstallHasUnblockLaneSection`.
+- `docs/install.md` has a section per opt-in (roborev, unblock lane, board), and the "not installed" message of `init` names the unblock one, `internal/repopins/docs_test.go:TestInstallHasUnblockLaneSection`;
+  its agentsview section names the Codex and OpenCode sources (#1085, order: [server.md](server.md)), `internal/repopins/docs_test.go:TestInstallNamesAgentsviewSources`.
 - One `y` on stdin approves the `init` diff and leaves `host.toml` unwritten,
   `internal/initcmd/initcmd_test.go:TestOneApprovalLineSkipsHostTOML`.
 - The install blocks check the checksum before the binary is moved or run, chain every step with

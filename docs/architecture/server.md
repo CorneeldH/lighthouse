@@ -78,7 +78,7 @@ no status of its own; it shows what the tick, triage and the board decide. The p
   `🤖 Afgehandeld` does not settle a Returned), `internal/priorities` the prioritisation view, ordered
   by `internal/prioweight`; `refresher.go` rebuilds both on an interval, `internal/forgecache` backs
   the ETag cache. `internal/inbox` joins the two cached results into the stacks *Needs action* and
-  *Needs session* (`GET /api/inbox`, `lighthouse inbox`), split by `issuestate.Of` alone.
+  *Needs session* (`GET /api/inbox`, `lighthouse inbox`), split by `issuestate.Of` alone; *Needs session* keeps only the milestone focus of each repo (the prioritised open milestones, else every open milestone, else every issue) and counts the rest per repo in `needs_session_hidden`, never an issue the planning does not know.
 - **The database.** `internal/store` opens the SQLite database that serve, tick and run share; a test package with many fresh databases sets `store.FreshFromTemplate` in its `TestMain` (`internal/cli` does), so it migrates once instead of per database, which costs about 0.3 s under `-race` (#1031); a seeded database has the schema and `user_version` of a migrated one and never overwrites a file (`internal/store/template_test.go`).
 - **Telemetry.** `internal/telemetry/report` loads the dataset of the Telemetry tab and holds its
   classification and labelling rules; `.../e2efixture` seeds a database for `web/e2e`.
@@ -86,7 +86,7 @@ no status of its own; it shows what the tick, triage and the board decide. The p
   are thin shells around them, and `lighthouse telemetry components|coverage|timeline|trajectories`
   (`internal/cli/telemetry_read.go`) is the second shell, printing the same JSON from a live
   read-only connection without a running `serve`. `Dataset.Scores` and `Trajectory.Scores` carry the score records ([scores.md](../scores.md)); `ScoresFor`, `RecentSubjects` and `ScoreSeries` read them without `Load`. A database without the `scores` table lands in `Dataset.MissingOptional`, not `Missing`.
-- **Telemetry sources (#793).** Claude Code via the frozen transcript parser, Codex and OpenCode via agentsview, the stored `source_status` and the coverage lines derived from it: decision and known limits in [telemetry-bronnen](../telemetry-bronnen.md).
+- **Telemetry sources (#793).** Three sources, in this order of precedence: OTel (the harnesses' own telemetry, #821, not built yet), then agentsview (transcripts of Codex and OpenCode, `internal/agentsview`), then the own transcript parser (`internal/telemetry/transcript`, Claude Code only). A source lower in the list fills in only what the ones above it do not deliver. The parser is frozen: no new harness, no new fields, bugs still get fixed; it stays as the safety net for Claude Code on a host without agentsview. Only `codex` and `opencode` are read through agentsview. The stored `source_status` and the coverage lines derived from it show per repo what a pass found; an agentsview error is a status line, never a failed Claude transcript. Decision and known limits in [telemetry-bronnen](../telemetry-bronnen.md).
 - **Levels and Steer.** `/api/levels/repos`, `/api/levels` and `/api/levels/log` read `Deps.Levels`
   (`server.LevelReader`); `newLevelReader` (`internal/cli/serve_levels.go`) maps each slug of
   `[dispatch] repos` to its checkout. No path or git repo: `available: false` plus `reason`, 200; unknown slug 404, bad moment 422. Tab *Steer* (`#levels` redirects): `GET /api/steer`, `internal/steer`.

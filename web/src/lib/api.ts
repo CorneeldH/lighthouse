@@ -40,6 +40,7 @@ import {
   type Blocker,
   type HealthOutputBody,
   type InboxBody,
+  type HiddenCount,
   type InboxItem as GeneratedInboxItem,
   type LevelRepo,
   type LevelReposOutputBody,
@@ -190,6 +191,8 @@ export type InboxItem = Omit<GeneratedInboxItem, 'blocked_by'> & { blocked_by: B
 export interface InboxData {
   needs_action: InboxItem[]
   needs_session: InboxItem[]
+  // The needs_session issues per repo that fall outside its milestone focus; never null.
+  needs_session_hidden: HiddenCount[]
 }
 
 function inboxItems(items: GeneratedInboxItem[] | null | undefined): InboxItem[] {
@@ -199,7 +202,11 @@ function inboxItems(items: GeneratedInboxItem[] | null | undefined): InboxItem[]
 export async function fetchInbox(signal?: AbortSignal): Promise<InboxData> {
   const res = await call(() => getInbox({ signal }))
   const body = res.data as InboxBody
-  return { needs_action: inboxItems(body.needs_action), needs_session: inboxItems(body.needs_session) }
+  return {
+    needs_action: inboxItems(body.needs_action),
+    needs_session: inboxItems(body.needs_session),
+    needs_session_hidden: body.needs_session_hidden ?? [],
+  }
 }
 
 export async function fetchPriorities(signal?: AbortSignal): Promise<PrioritiesData> {

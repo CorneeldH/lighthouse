@@ -23,8 +23,10 @@ func TestInboxEndpointServesBody(t *testing.T) {
 		t.Fatalf("status = %d, body %s", rec.Code, rec.Body)
 	}
 	body := decode(t, rec.Body.Bytes())
-	if string(body["needs_action"]) != "[]" || string(body["needs_session"]) != "[]" {
-		t.Errorf("body = %s, want both lists as []", rec.Body)
+	for _, key := range []string{"needs_action", "needs_session", "needs_session_hidden"} {
+		if string(body[key]) != "[]" {
+			t.Errorf("%s = %s, want []", key, body[key])
+		}
 	}
 }
 

@@ -30,7 +30,7 @@ The scope and roadmap: [strategie](docs/developer/strategie.md) (in Dutch).
 
 `lighthouse serve` starts the API and web UI on `127.0.0.1:8127`. Install it as a systemd user service: [install](docs/install.md).
 
-The page has the Claude and Codex usage windows on top, and below them the Inbox: first the Machine strip with the runs of the dispatcher, one block to open at a time, and under it what waits on you in two stacks, *Needs action* (open questions, issues handed back to you) and *Needs session* (issues that wait for a design or planning session). Once the items come from more than one repo, a repo filter above the stacks hides the repos you switch off. A switch in the header chooses the system, light or dark colour scheme; *system* follows the operating system.
+The page has the Claude and Codex usage windows on top, and below them the Inbox: first the Machine strip with the runs of the dispatcher, one block to open at a time, and under it what waits on you in two stacks, *Needs action* (open questions, issues handed back to you) and *Needs session* (issues that wait for a design or planning session, from the prioritised milestones of a repo, or from any milestone when it prioritises none; a line under the stack counts the rest). Once the items come from more than one repo, a repo filter above the stacks hides the repos you switch off. A switch in the header chooses the system, light or dark colour scheme; *system* follows the operating system.
 
 ![lighthouse UI](docs/images/ui-inbox-light.png)
 
