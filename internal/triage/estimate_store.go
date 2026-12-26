@@ -22,6 +22,9 @@ type StoredEstimate struct {
 // RecordEstimate stores e as the next version for the issue, in one transaction, and returns
 // that version (1 for an issue without an estimate).
 func RecordEstimate(ctx context.Context, db *sql.DB, repo string, issue int, e Estimate, at time.Time) (int, error) {
+	if err := checkClockCount(e); err != nil {
+		return 0, err
+	}
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
 		return 0, fmt.Errorf("triage: record estimate: %w", err)
@@ -45,6 +48,14 @@ func RecordEstimate(ctx context.Context, db *sql.DB, repo string, issue int, e E
 		return 0, fmt.Errorf("triage: record estimate: %w", err)
 	}
 	return version, nil
+}
+
+// checkClockCount rejects an estimate that does not carry exactly one entry per clock.
+func checkClockCount(e Estimate) error {
+	if len(e) != len(ClockKinds) {
+		return fmt.Errorf("triage: record estimate: %d clocks, want %d", len(e), len(ClockKinds))
+	}
+	return nil
 }
 
 // LoadEstimates reads every stored version of the issue, oldest first, each with its clocks in
@@ -84,6 +95,10 @@ func scanEstimateRow(rows *sql.Rows) (StoredEstimate, ClockEstimate, error) {
 		return s, c, fmt.Errorf("triage: load estimates: %w", err)
 	}
 	c.Clock, c.Size = ClockKind(clock), Size(size)
-	s.EstimatedAt, _ = time.Parse(time.RFC3339, stamp)
+	at, err := time.Parse(time.RFC3339, stamp)
+	if err != nil {
+		return s, c, fmt.Errorf("triage: load estimates: estimated_at %q: %w", stamp, err)
+	}
+	s.EstimatedAt = at
 	return s, c, nil
 }

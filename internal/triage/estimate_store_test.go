@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -47,6 +48,15 @@ func TestRecordEstimateVersions(t *testing.T) {
 	assertStoredEstimates(t, s.DB, at, first, second)
 }
 
+// assertOtherIssue reads issue 2 back: it has its own version 1.
+func assertOtherIssue(t *testing.T, db *sql.DB, first Estimate) {
+	t.Helper()
+	other, err := LoadEstimates(context.Background(), db, storeRepo, 2)
+	if err != nil || len(other) != 1 || other[0].Version != 1 || !slices.Equal(other[0].Estimate, first) {
+		t.Errorf("issue 2 = %+v, %v", other, err)
+	}
+}
+
 func assertStoredEstimates(t *testing.T, db *sql.DB, at time.Time, first, second Estimate) {
 	t.Helper()
 	got, err := LoadEstimates(context.Background(), db, storeRepo, 1)
@@ -56,10 +66,44 @@ func assertStoredEstimates(t *testing.T, db *sql.DB, at time.Time, first, second
 	if got[0].Version != 1 || got[1].Version != 2 {
 		t.Errorf("versions = %d, %d", got[0].Version, got[1].Version)
 	}
-	if got[0].Estimate[1] != first[1] || got[1].Estimate[2] != second[2] {
+	if !slices.Equal(got[0].Estimate, first) || !slices.Equal(got[1].Estimate, second) {
 		t.Errorf("estimates changed: %+v", got)
 	}
+	assertOtherIssue(t, db, first)
 	if got[0].Model != Model || got[0].TriageVersion != Version || !got[0].EstimatedAt.Equal(at) {
 		t.Errorf("metadata = %+v", got[0])
+	}
+}
+
+func TestRecordEstimateRejectsWrongClockCount(t *testing.T) {
+	ctx := context.Background()
+	s, err := store.OpenShared(ctx, filepath.Join(t.TempDir(), "l.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = s.Close() })
+	if _, err := RecordEstimate(ctx, s.DB, storeRepo, 1, sizedEstimate(SizeS, SizeS, SizeS)[:2], time.Now()); err == nil {
+		t.Error("two clocks: want an error")
+	}
+	if got, err := LoadEstimates(ctx, s.DB, storeRepo, 1); err != nil || len(got) != 0 {
+		t.Errorf("stored after a rejected estimate: %v, %v", got, err)
+	}
+}
+
+func TestLoadEstimatesCorruptStamp(t *testing.T) {
+	ctx := context.Background()
+	s, err := store.OpenShared(ctx, filepath.Join(t.TempDir(), "l.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = s.Close() })
+	if _, err := RecordEstimate(ctx, s.DB, storeRepo, 1, sizedEstimate(SizeS, SizeS, SizeS), time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.DB.Exec(`UPDATE triage_estimates SET estimated_at = 'not a time'`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := LoadEstimates(ctx, s.DB, storeRepo, 1); err == nil {
+		t.Error("corrupt estimated_at: want an error")
 	}
 }
