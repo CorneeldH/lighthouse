@@ -33,7 +33,8 @@ import {
   type PrioritiesData,
   saveMilestoneRanks,
 } from './api'
-import type { SettingRequest, Settings } from '@/api/lighthouse'
+import type { SettingRequest, Settings, SourceStatus } from '@/api/lighthouse'
+import { sourcePollInterval } from './sourcePoll'
 import type { RankChange } from './priorities/moves'
 import { setRank } from './priorities/rank'
 
@@ -58,12 +59,18 @@ export const queryKeys = {
   health: ['health'],
 } as const
 
-export function useInbox() {
+// The repos an Inbox read asks for: every repo the server reports except the hidden ones.
+function inboxRequested(sources: readonly SourceStatus[] | undefined, hidden: readonly string[]): Set<string> {
+  return new Set((sources ?? []).map((s) => s.slug).filter((slug) => !hidden.includes(slug)))
+}
+
+export function useInbox(hidden: string[]) {
   return useQuery({
-    queryKey: queryKeys.inbox,
-    queryFn: ({ signal }) => fetchInbox(signal),
-    refetchInterval: QUESTIONS_INTERVAL_MS,
+    queryKey: [...queryKeys.inbox, hidden],
+    queryFn: ({ signal }) => fetchInbox(hidden, signal),
+    refetchInterval: (q) => sourcePollInterval(q.state.data?.sources ?? [], inboxRequested(q.state.data?.sources, hidden), QUESTIONS_INTERVAL_MS),
     staleTime: QUESTIONS_INTERVAL_MS,
+    placeholderData: keepPreviousData,
   })
 }
 
@@ -134,12 +141,19 @@ export function useMarkBrakeFaultSeen() {
   })
 }
 
-export function usePriorities() {
+// `repos` null = every repo; the choice is part of the key, so a change is a new read while the
+// repos already shown stay on screen.
+export function usePriorities(repos: string[] | null) {
   return useQuery({
-    queryKey: queryKeys.priorities,
-    queryFn: ({ signal }) => fetchPriorities(signal),
-    refetchInterval: FORGE_INTERVAL_MS,
+    queryKey: [...queryKeys.priorities, repos],
+    queryFn: ({ signal }) => fetchPriorities(repos, signal),
+    refetchInterval: (q) => {
+      const sources = q.state.data?.sources ?? []
+      const requested = repos === null ? new Set(sources.map((s) => s.slug)) : new Set(repos)
+      return sourcePollInterval(sources, requested, FORGE_INTERVAL_MS)
+    },
     staleTime: FORGE_INTERVAL_MS,
+    placeholderData: keepPreviousData,
   })
 }
 
@@ -258,16 +272,21 @@ export function useMilestoneRanks() {
     onMutate: async (vars): Promise<RankSnapshot> => {
       setError(null)
       await client.cancelQueries({ queryKey: queryKeys.priorities })
-      const before = client.getQueryData<PrioritiesData>(queryKeys.priorities)
-      const milestones = before?.repos.find((r) => r.slug === vars.repo)?.milestones
-      if (before !== undefined) client.setQueryData<PrioritiesData>(queryKeys.priorities, withRanks(before, vars))
+      // Every read of the priorities (one per repo choice) holds the milestone, so all of them change.
+      const entries = client.getQueriesData<PrioritiesData>({ queryKey: queryKeys.priorities })
+      const milestones = entries
+        .map(([, d]) => d?.repos.find((r) => r.slug === vars.repo)?.milestones)
+        .find((m) => m !== undefined)
+      client.setQueriesData<PrioritiesData>({ queryKey: queryKeys.priorities }, (old) =>
+        old === undefined ? old : withRanks(old, vars),
+      )
       return { milestones }
     },
     onError: (err, vars, snapshot) => {
       setError(rankErrorText(err))
       const milestones = snapshot?.milestones
       if (milestones === undefined) return
-      client.setQueryData<PrioritiesData>(queryKeys.priorities, (old) =>
+      client.setQueriesData<PrioritiesData>({ queryKey: queryKeys.priorities }, (old) =>
         old === undefined
           ? old
           : { ...old, repos: old.repos.map((r) => (r.slug === vars.repo ? { ...r, milestones } : r)) },

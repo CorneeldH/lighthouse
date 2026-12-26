@@ -3,13 +3,17 @@ package forge_test
 import (
 	"context"
 	"errors"
+	"fmt"
+	"net/http"
 	"reflect"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/CorneeldH/lighthouse/internal/forge"
+	"github.com/CorneeldH/lighthouse/internal/forge/gitlabtest"
 )
 
 func planLink(iid int, state, linkType, full string) map[string]any {
@@ -160,3 +164,109 @@ func TestGitLabPrioInputsReadsNoLinks(t *testing.T) {
 		t.Errorf("requests = %q, want 2", reqs)
 	}
 }
+
+// slowGitLab delays every request whose URL contains match by delay and records the most
+// requests that matched at once.
+type slowGitLab struct {
+	match string
+	delay time.Duration
+	mu    sync.Mutex
+	cur   int
+	peak  int
+}
+
+func (s *slowGitLab) RoundTrip(r *http.Request) (*http.Response, error) {
+	if !strings.Contains(r.URL.String(), s.match) {
+		return http.DefaultTransport.RoundTrip(r)
+	}
+	s.mu.Lock()
+	s.cur++
+	s.peak = max(s.peak, s.cur)
+	s.mu.Unlock()
+	defer func() { s.mu.Lock(); s.cur--; s.mu.Unlock() }()
+	select {
+	case <-time.After(s.delay):
+	case <-r.Context().Done():
+		return nil, r.Context().Err()
+	}
+	return http.DefaultTransport.RoundTrip(r)
+}
+
+// openSlowGitLab is a GitLab client on a fresh fake whose requests matching match are slow.
+func openSlowGitLab(t *testing.T, match string) (*gitlabtest.Server, forge.Forge, *slowGitLab) {
+	t.Helper()
+	srv := gitlabtest.New(t)
+	srv.Project = "g/p"
+	slow := &slowGitLab{match: match, delay: 100 * time.Millisecond}
+	f, err := forge.Open(forge.Config{Kind: "gitlab", Repo: srv.Project, Token: "t", BaseURL: srv.URL(),
+		HTTP: &http.Client{Transport: slow}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return srv, f, slow
+}
+
+// Classification: logic. Fails when the links of the open issues are read one after the other,
+// the issues come back in another order than the list, or a failed read is not the error.
+func TestGitLabPlanningReadsLinksInParallel(t *testing.T) {
+	srv, f, slow := openSlowGitLab(t, "/links")
+	for n := 1; n <= 6; n++ {
+		srv.AddIssue(boardIssue(n, "opened", time.Now()))
+		srv.AddLink(n, planLink(100+n, "opened", "is_blocked_by", "g/p#9"))
+	}
+	got, err := f.Planning(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if slow.peak < 2 {
+		t.Errorf("links reads at once = %d, want more than 1", slow.peak)
+	}
+	for i, pi := range got.Issues {
+		if pi.Number != i+1 || len(pi.BlockedBy) != 1 || pi.BlockedBy[0].Issue != 101+i {
+			t.Errorf("Issues[%d] = %+v, want #%d with its own link (list order)", i, pi, i+1)
+		}
+	}
+	srv.FailLinks(4)
+	if _, err := f.Planning(t.Context()); err == nil || !strings.Contains(err.Error(), "403") {
+		t.Errorf("Planning with a failing links read = %v, want that 403 as the error", err)
+	}
+}
+
+// Classification: logic. Fails when the closed issues of the milestones are read one after the
+// other, or the milestones come back in another order than the list.
+func TestGitLabPlanningReadsClosedIssuesInParallel(t *testing.T) {
+	srv, f, slow := openSlowGitLab(t, "state=closed")
+	for n := 1; n <= 4; n++ {
+		title := fmt.Sprintf("M%d", n)
+		srv.AddMilestone(activeMilestone(n, title))
+		c := boardIssue(n, "closed", time.Now())
+		c[keyMilestone] = activeMilestone(n, title)
+		srv.AddIssue(c)
+	}
+	got, err := f.Planning(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if slow.peak < 2 {
+		t.Errorf("closed-issue reads at once = %d, want more than 1", slow.peak)
+	}
+	for i, m := range got.Milestones {
+		if m.Number != i+1 || m.Done != 1 || len(m.Closed) != 1 || m.Closed[0].Number != i+1 {
+			t.Errorf("Milestones[%d] = %+v, want M%d with its own closed issue #%d", i, m, i+1, i+1)
+		}
+	}
+}
+
+// activeMilestone is milestone n in GitLab's REST shape.
+func activeMilestone(n int, title string) map[string]any {
+	return map[string]any{keyID: n, keyIID: 10 + n, keyTitle: title, keyState: "active"}
+}
+
+// Keys of the GitLab REST shape, constants so that they are no repeated string literals.
+const (
+	keyID        = "id"
+	keyIID       = "iid"
+	keyTitle     = "title"
+	keyState     = "state"
+	keyMilestone = "milestone"
+)

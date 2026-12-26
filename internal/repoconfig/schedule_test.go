@@ -171,3 +171,14 @@ func TestSchedulesAcceptDependabotRepair(t *testing.T) {
 		t.Errorf("err = %v, want \"is not one of\"", err)
 	}
 }
+
+func TestSchedulesAcceptCITestDuration(t *testing.T) {
+	// Fails if ci-test-duration is missing from scheduleJobs: its schedule would not load.
+	r, err := Load(write(t, "[forge]\nrepo = \"o/r\"\n[[schedule]]\nname = \"ci-test-duration\"\njob = \"ci-test-duration\"\ncron = \"0 6 * * 1\"\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.Schedules[0].Job != "ci-test-duration" {
+		t.Errorf("job = %q", r.Schedules[0].Job)
+	}
+}

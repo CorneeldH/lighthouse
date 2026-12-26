@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/spf13/cobra"
 
@@ -17,6 +18,7 @@ import (
 	"github.com/CorneeldH/lighthouse/internal/overview"
 	"github.com/CorneeldH/lighthouse/internal/priorities"
 	"github.com/CorneeldH/lighthouse/internal/protocol"
+	"github.com/CorneeldH/lighthouse/internal/server"
 	"github.com/CorneeldH/lighthouse/internal/store"
 )
 
@@ -55,11 +57,11 @@ func prioritiesTestEnv(t *testing.T, src forge.Forge) prioritiesEnv {
 	path := filepath.Join(t.TempDir(), "lighthouse.db")
 	return prioritiesEnv{
 		DBPath: func() (string, error) { return path, nil },
-		Repos: func(io.Writer) ([]overview.RepoSource, []string, error) {
+		Repos: func(io.Writer) (serveForge, error) {
 			if src == nil {
-				return nil, nil, nil
+				return serveForge{}, nil
 			}
-			return []overview.RepoSource{{Slug: prioSlug, Src: src}}, []string{prioSlug}, nil
+			return serveForge{sources: []overview.RepoSource{{Slug: prioSlug, Src: src}}, slugs: []string{prioSlug}}, nil
 		},
 	}
 }
@@ -86,8 +88,8 @@ func TestPrioritiesJSONShape(t *testing.T) {
 		t.Fatalf("output %q is no JSON object: %v", out, err)
 	}
 	repos, runs := got["repos"], got["runs"]
-	if len(got) != 2 || repos == nil || runs == nil {
-		t.Fatalf("keys = %v, want exactly repos and runs", got)
+	if len(got) != 3 || repos == nil || runs == nil || got["sources"] == nil {
+		t.Fatalf("keys = %v, want exactly repos, runs and sources", got)
 	}
 	if !strings.Contains(string(repos), prioTitle) {
 		t.Errorf("repos = %s, want the milestone %q", repos, prioTitle)
@@ -328,4 +330,56 @@ func TestSetRankUsageErrors(t *testing.T) {
 			}
 		})
 	}
+}
+
+// wantSource is a source a --json test expects: a ready one has a built_at in the read.
+type wantSource struct{ slug, state, reason string }
+
+// requireSources fails unless out has exactly want as its sources, in that order, each ready one
+// with a built_at from before to after and each failed one without.
+func requireSources(t *testing.T, out string, before, after time.Time, want ...wantSource) {
+	t.Helper()
+	var body struct {
+		Sources []priorities.SourceStatus `json:"sources"`
+	}
+	if err := json.Unmarshal([]byte(out), &body); err != nil {
+		t.Fatalf("output %q is no JSON: %v", out, err)
+	}
+	if len(body.Sources) != len(want) {
+		t.Fatalf("sources = %+v, want %d", body.Sources, len(want))
+	}
+	for i, w := range want {
+		checkSource(t, body.Sources[i], w, before, after)
+	}
+}
+
+// checkSource fails unless g is w, with a built_at from before to after only when it is ready.
+func checkSource(t *testing.T, g priorities.SourceStatus, w wantSource, before, after time.Time) {
+	t.Helper()
+	if g.Slug != w.slug || g.State != w.state || g.Refreshing || !strings.Contains(g.Error, w.reason) || (w.reason == "") != (g.Error == "") {
+		t.Errorf("source = %+v, want %s %s with reason %q", g, w.slug, w.state, w.reason)
+	}
+	ready := w.state == priorities.StateReady
+	if ready != (g.BuiltAt != nil) || ready && (g.BuiltAt.Before(before) || g.BuiltAt.After(after)) {
+		t.Errorf("source %s built_at = %v, want the read time (%v..%v) only when ready", g.Slug, g.BuiltAt, before, after)
+	}
+}
+
+func TestPrioritiesJSONHasSources(t *testing.T) {
+	env := prioritiesTestEnv(t, &prioritiesFake{})
+	repos := env.Repos
+	const gone, reason = "o/gone", "no token in GONE_TOKEN"
+	env.Repos = func(errOut io.Writer) (serveForge, error) {
+		served, err := repos(errOut)
+		served.unopenable = []server.Unopenable{{Slug: gone, Reason: reason, Pos: 0}}
+		return served, err
+	}
+	before := time.Now()
+	out, errOut, code := runPriorities(env, prioJSONFlag)
+	after := time.Now()
+	if code != 0 {
+		t.Fatalf("exit %d, stderr %q", code, errOut)
+	}
+	requireSources(t, out, before, after,
+		wantSource{gone, priorities.StateFailed, reason}, wantSource{prioSlug, priorities.StateReady, ""})
 }

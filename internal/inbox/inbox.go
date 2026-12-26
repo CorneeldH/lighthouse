@@ -60,6 +60,8 @@ type InboxBody struct {
 	NeedsSession       []InboxItem      `json:"needs_session"`
 	NeedsSessionHidden []HiddenCount    `json:"needs_session_hidden"`
 	EmptyMilestones    []InboxMilestone `json:"empty_milestones"`
+	// Sources is the state of every configured repo (see priorities.Assemble).
+	Sources []priorities.SourceStatus `json:"sources"`
 }
 
 // ref is the key of an issue across the overview and the planning.
@@ -114,7 +116,7 @@ func Of(repos []priorities.Repo, ov overview.Overview, labels map[string]repocon
 		returned:  make(map[ref]overview.Returned, len(ov.Returned)),
 		hidden:    make(map[string]int),
 		body: InboxBody{NeedsAction: []InboxItem{}, NeedsSession: []InboxItem{}, NeedsSessionHidden: []HiddenCount{},
-			EmptyMilestones: []InboxMilestone{}},
+			EmptyMilestones: []InboxMilestone{}, Sources: []priorities.SourceStatus{}},
 	}
 	for _, q := range ov.Questions {
 		b.questions[ref{q.Repo, q.Number}] = q

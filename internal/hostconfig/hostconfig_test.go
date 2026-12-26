@@ -56,6 +56,7 @@ func TestLoadDispatchDefaults(t *testing.T) {
 		MinMemAvailableGB: 8,
 		ReservePerRunGB:   3,
 		MaxMemPressurePct: 5.0,
+		MaxCPUPressurePct: 25.0,
 		Night:             "21:00-08:00",
 		MaxRuntime:        8 * time.Hour,
 		MaxWait:           time.Hour,
@@ -129,6 +130,8 @@ func TestLoadDispatchInvalid(t *testing.T) {
 		{"max_mem_pressure_pct = -1", "dispatch.max_mem_pressure_pct"},
 		{"max_mem_pressure_pct = nan", "dispatch.max_mem_pressure_pct"},
 		{"max_mem_pressure_pct = inf", "dispatch.max_mem_pressure_pct"},
+		{"max_cpu_pressure_pct = -1", "dispatch.max_cpu_pressure_pct"},
+		{"max_cpu_pressure_pct = nan", "dispatch.max_cpu_pressure_pct"},
 		{`night = "21-08"`, "dispatch.night"},
 		{`night = "25:00-08:00"`, "dispatch.night"},
 		{`max_wait = "soon"`, "dispatch.max_wait"},
@@ -869,5 +872,23 @@ func TestLoadDispatchQuestionJudgeUnknownKey(t *testing.T) {
 	_, err := LoadDispatch(writeHost(t, "[dispatch.question_judge]\nmodel = \"x\"\n"))
 	if err == nil || !strings.Contains(err.Error(), "question_judge") {
 		t.Errorf("err = %v, want an unknown key error naming question_judge", err)
+	}
+}
+
+func TestLoadDispatchMaxCPUPressurePct(t *testing.T) {
+	for body, want := range map[string]float64{
+		"max_cpu_pressure_pct = 40":   40,
+		"max_cpu_pressure_pct = 0":    0,
+		"max_cpu_pressure_pct = 12.5": 12.5,
+	} {
+		t.Run(body, func(t *testing.T) {
+			got, err := LoadDispatch(writeHost(t, "[dispatch]\n"+body+"\n"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got.MaxCPUPressurePct != want {
+				t.Errorf("MaxCPUPressurePct = %v, want %v", got.MaxCPUPressurePct, want)
+			}
+		})
 	}
 }

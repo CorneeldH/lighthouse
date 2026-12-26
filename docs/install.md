@@ -272,13 +272,18 @@ it as `owner/name#number`. Every `owner/name#number` in the UI links to
 - Without `[dispatch] repos`: the one repository of `--repo owner/name` on `lighthouse serve`, or
   `LIGHTHOUSE_FORGE_REPO=owner/name`.
 
-`/api/questions` and `/api/returned` do not call GitHub per request: they show one shared overview
-that `serve` builds at start and then every 90 s (start to start, never two builds at once,
-a time-out of 60 s per build, three times the 16–20 s of a live build). A build that fails is retried after 20 s, and until one succeeds
-both endpoints answer 502 (503 without repositories or without a token) instead of old data. The first request after
-a start waits for the first build. So `serve` reads GitHub also when nobody looks: 40 builds an
-hour per set of repositories. The page re-reads that overview every 15 s; that reads memory, not GitHub. Its Refresh button
-re-reads it too; it does not start a build.
+`/api/questions` and `/api/returned` do not call GitHub per request: `serve` keeps an overview per
+repository and builds it only on demand. A request wakes every repository it reads for 10 minutes;
+a repository nobody asked for in those 10 minutes sleeps and `serve` does not read it. An awake
+repository is rebuilt every 90 s (start to start, never two builds of one repository at once, a
+time-out of 60 s per build, each repository with its own deadline); a build that fails is retried
+after 20 s. Both endpoints are strict: a repository without an overview, or with one older than
+150 s (the interval plus the time-out), makes the request wait for a new build, also when it was
+asleep; a repository whose last build failed makes both answer 502 with its name (503 without
+repositories or without a token), never older data. So the first request after a start, or after a
+repository slept, waits for a build. While the page is open its poll of every 15 s keeps the
+repositories awake and mostly reads memory. Its Refresh button re-reads the same way: it starts a
+build only for a repository whose overview is older than 150 s.
 
 Without `serve`, `lighthouse questions` and `lighthouse returned` print the same two lists in the
 terminal (`--json` prints the body of the endpoint). They read the forge fresh on every call: a
@@ -291,10 +296,13 @@ line on stderr, and the command still exits 0 with the remaining repos, as `serv
 `GH_TOKEN`/`GITHUB_TOKEN`, these commands (and `inbox` and `priorities`) first fall back on the token
 of `gh auth token` (glab for a GitLab repo), so a logged-in `gh` is enough.
 
-`GET /api/inbox` joins that overview with the priorities `serve` also keeps in memory: it makes no
-forge call of its own, and it answers 502 when either of the two failed (503 without repositories or token), never half a stack.
-`lighthouse inbox` prints the same three groups (`--json`: the body of the endpoint); like
-`lighthouse questions` it reads the forge fresh, with the same repositories, flags and exit codes.
+`GET /api/inbox` and `GET /api/priorities` read per repository (see [priorities](priorities.md#laden-per-repo)): `serve` builds
+the overview and the priorities of a repository only while someone asks for it (a request keeps it awake for 10 minutes), and a request
+makes no forge call and never waits. A repository whose build fails keeps its last good data and shows the error and the time of that
+data on the page (`sources` in the body); the other repositories are not affected. 503 only without any configured repository.
+The forge calls of `serve` are capped at 8 at once per repository and 16 in total, each at most 10 s.
+`lighthouse inbox` prints the same three groups (`--json`: the body of the endpoint, with `sources`); like
+`lighthouse questions` it reads the forge fresh, repositories in parallel (60 s per repository), with the same flags and exit codes.
 
 A new question or return is on the page within one tick interval (3 minutes) of its comment. The
 worst case is 90 s until the next build starts, 60 s for that build and 15 s until the page polls:
@@ -511,6 +519,20 @@ How to see that it works: `lighthouse init --upgrade` installs
 `.github/workflows/lighthouse-unblock-dependents.yml` and prints no `not installed` line, and
 `lighthouse config ci.bot_login` exits 0. The pins lane can use the same App with more
 permissions: see [pins.md](pins.md#eenmalig-de-rechten-van-de-github-app).
+
+## Opt-in: watching the duration of the CI test jobs
+
+The scheduled job `ci-test-duration` opens one issue per CI test job whose median duration is over a
+limit (see [tick.md](tick.md#job-ci-test-duration)). Two keys in `[ci]` steer it, both advanced:
+
+```toml
+[ci]
+test_duration_warn_minutes = 4      # default 4; "inf" switches the check off
+test_job_names = ["go", "node"]     # default empty: every job with "test" in its name
+```
+
+Add a `[[schedule]]` block with `job = "ci-test-duration"` to run it, for example
+`cron = "0 6 * * *"`. GitHub only; on GitLab the job skips.
 
 ## Opt-in: the board
 
@@ -1110,7 +1132,7 @@ A repository can have runs on a fixed schedule, without an issue (#121, see
 ```toml
 [[schedule]]
 name = "codebase-map"   # required; [a-z0-9-]+, unique per repository: it goes into a branch name
-job  = "map-refresh"    # required; map-refresh, reflect, map-planned, architecture-scan, measure-recovery, design-metrics or dependabot-repair
+job  = "map-refresh"    # required; map-refresh, reflect, map-planned, architecture-scan, measure-recovery, design-metrics, dependabot-repair or ci-test-duration
 cron = "0 4 1 * *"      # required; five fields, in the local time of the host
 # profile = "software"  # the profile of the run; default [controller] profile
 
@@ -1131,7 +1153,7 @@ anchor = "2026-10-12"   # weeks-th week after it count (a week runs Monday to Su
 ```
 
 An invalid block makes the repository's config invalid, like any other config error. Jobs `map-refresh`,
-`reflect`, `map-planned`, `architecture-scan`, `measure-recovery`, `design-metrics` and `dependabot-repair` are available (their params are in [tick.md](tick.md#job-map-refresh), [tick.md](tick.md#job-reflect), [tick.md](tick.md#job-architecture-scan) and [tick.md](tick.md#job-measure-recovery); `design-metrics` takes none, see [tick.md](tick.md#job-design-metrics); `dependabot-repair` takes none, see [tick.md](tick.md#job-dependabot-repair); `map-planned` takes none, see [tick.md](tick.md#job-map-planned)). An older binary refuses a `lighthouse.toml` with a `job` it does not know and skips the repo, so rebuild the host after the merge that adds such a block. A schedule
+`reflect`, `map-planned`, `architecture-scan`, `measure-recovery`, `design-metrics`, `dependabot-repair` and `ci-test-duration` are available (their params are in [tick.md](tick.md#job-map-refresh), [tick.md](tick.md#job-reflect), [tick.md](tick.md#job-architecture-scan) and [tick.md](tick.md#job-measure-recovery); `design-metrics` takes none, see [tick.md](tick.md#job-design-metrics); `dependabot-repair` takes none, see [tick.md](tick.md#job-dependabot-repair); `ci-test-duration` takes none, see [tick.md](tick.md#job-ci-test-duration); `map-planned` takes none, see [tick.md](tick.md#job-map-planned)). An older binary refuses a `lighthouse.toml` with a `job` it does not know and skips the repo, so rebuild the host after the merge that adds such a block. A schedule
 that names a job the binary does not know makes the tick report, at each gather of the repo,
 `lighthouse: <repo> scheduled:<name>:<slot>: no job <job>` (a line, not an error: the tick still exits 0 and
 saves its state) and start nothing.

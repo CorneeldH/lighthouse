@@ -8,28 +8,29 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/spf13/cobra"
 
 	"github.com/CorneeldH/lighthouse/internal/dispatch"
 	"github.com/CorneeldH/lighthouse/internal/forge"
 	"github.com/CorneeldH/lighthouse/internal/hostconfig"
-	"github.com/CorneeldH/lighthouse/internal/overview"
 	"github.com/CorneeldH/lighthouse/internal/priorities"
+	"github.com/CorneeldH/lighthouse/internal/server"
 	"github.com/CorneeldH/lighthouse/internal/store"
 )
 
 // prioritiesEnv is what `lighthouse priorities` takes from its surroundings.
 type prioritiesEnv struct {
 	DBPath func() (string, error)
-	Repos  func(errOut io.Writer) (sources []overview.RepoSource, slugs []string, err error)
+	Repos  func(errOut io.Writer) (serveForge, error)
 }
 
 // defaultPrioritiesEnv reads the same repos as `lighthouse serve`.
 func defaultPrioritiesEnv() prioritiesEnv {
 	return prioritiesEnv{
 		DBPath: store.DefaultPath,
-		Repos: func(errOut io.Writer) ([]overview.RepoSource, []string, error) {
+		Repos: func(errOut io.Writer) (serveForge, error) {
 			return forgeReposFallback(hostconfig.Path(), os.Getenv("LIGHTHOUSE_FORGE_REPO"), envOr("LIGHTHOUSE_FORGE_URL", ""), os.Getenv, forgeTokenFallback, errOut)
 		},
 	}
@@ -77,14 +78,15 @@ func loadPriorities(ctx context.Context, env prioritiesEnv, errOut io.Writer) (p
 		return priorities.Result{}, &exitError{code: 1, err: fmt.Errorf("%w; check the database at %s", err, path)}
 	}
 	defer func() { _ = st.Close() }()
-	sources, slugs, err := env.Repos(errOut)
+	served, err := env.Repos(errOut)
 	if err != nil {
 		return priorities.Result{}, &exitError{code: 1, err: fmt.Errorf("%w; check host.toml", err)}
 	}
+	at := time.Now().UTC()
 	res, err := priorities.Load(ctx,
-		func(ctx context.Context) ([]priorities.Repo, error) { return buildPriorities(ctx, sources) },
+		func(ctx context.Context) ([]priorities.Repo, error) { return buildPriorities(ctx, served.sources) },
 		func(ctx context.Context) ([]priorities.Run, error) {
-			views, _, err := dispatch.LoadView(ctx, st.DB, slugs)
+			views, _, err := dispatch.LoadView(ctx, st.DB, served.slugs)
 			if err != nil {
 				return nil, err
 			}
@@ -93,7 +95,24 @@ func loadPriorities(ctx context.Context, env prioritiesEnv, errOut io.Writer) (p
 	if err != nil {
 		return priorities.Result{}, &exitError{code: 1, err: prioritiesFailure(err, path)}
 	}
+	res.Sources = readSources(at, served)
 	return res, nil
+}
+
+// readSources is the sources of a fresh read started at at, in the shape of serve: every repo
+// of served in configuration order, ready with built_at at when it opened (a repo that failed
+// fails the command), or failed with the reason it does not open.
+func readSources(at time.Time, served serveForge) []priorities.SourceStatus {
+	order, reasons := server.SourceOrder(served.sources, served.unopenable)
+	out := make([]priorities.SourceStatus, 0, len(order))
+	for _, slug := range order {
+		s := priorities.SourceStatus{Slug: slug, State: priorities.StateReady, BuiltAt: &at}
+		if reason, ok := reasons[slug]; ok {
+			s = priorities.SourceStatus{Slug: slug, State: priorities.StateFailed, Error: reason}
+		}
+		out = append(out, s)
+	}
+	return out
 }
 
 // prioritiesFailure words err with the next step.
@@ -223,14 +242,14 @@ func parseRankChange(arg string) (priorities.RankChange, error) {
 // setRanks writes req on the forges of the served repos; it opens no database. Every error is an
 // exit 1 whose message names the next step.
 func setRanks(ctx context.Context, env prioritiesEnv, errOut io.Writer, req priorities.RanksRequest) (priorities.RanksResult, error) {
-	sources, _, err := env.Repos(errOut)
+	served, err := env.Repos(errOut)
 	if err != nil {
 		return priorities.RanksResult{}, &exitError{code: 1, err: fmt.Errorf("%w; check host.toml", err)}
 	}
-	if len(sources) == 0 {
+	if len(served.sources) == 0 {
 		return priorities.RanksResult{}, &exitError{code: 1, err: rankFailure(forge.ErrNotConfigured, req.Repo)}
 	}
-	_, forges := prioritySources(sources)
+	_, forges := prioritySources(served.sources)
 	res, err := priorities.Rank(ctx, forges, req, nil)
 	if err != nil {
 		return priorities.RanksResult{}, &exitError{code: 1, err: rankFailure(err, req.Repo)}

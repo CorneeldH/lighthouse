@@ -4,12 +4,10 @@ import (
 	"bytes"
 	"context"
 	"io"
-	"net/http"
 	"testing"
 	"testing/fstest"
 
 	"github.com/CorneeldH/lighthouse/internal/dispatch"
-	"github.com/CorneeldH/lighthouse/internal/priorities"
 	"github.com/CorneeldH/lighthouse/internal/server"
 )
 
@@ -29,25 +27,22 @@ func TestWriteJSON(t *testing.T) {
 // Fails when `lighthouse priorities --json` is not byte-equal to the endpoint for a title with <, > and &.
 func TestPrioritiesEscapeParity(t *testing.T) {
 	env := prioritiesTestEnv(t, &prioritiesFake{})
-	repos, _, err := env.Repos(nil)
+	served, err := env.Repos(nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	h := server.New(fstest.MapFS{}, server.Deps{
-		Priorities: func(ctx context.Context) ([]priorities.Repo, error) { return buildPriorities(ctx, repos) },
+	d := server.Deps{
 		Runs: func(context.Context) ([]dispatch.RunView, []dispatch.DeferredView, error) {
 			return nil, nil, nil
 		},
-	})
-	rec := serveRequest(h, http.MethodGet, "/api/priorities", "")
-	if rec.Code != http.StatusOK {
-		t.Fatalf("endpoint status %d: %s", rec.Code, rec.Body)
 	}
+	readyCache(t, &d, served.sources)
+	rec := readyRequest(t, server.New(fstest.MapFS{}, d), "/api/priorities")
 	out, errOut, code := runPriorities(env, prioJSONFlag)
 	if code != 0 {
 		t.Fatalf("exit %d, stderr %q", code, errOut)
 	}
-	if out != rec.Body.String() {
+	if sameBuiltAt(out) != sameBuiltAt(rec.Body.String()) {
 		t.Errorf("command %q\nendpoint %q", out, rec.Body.String())
 	}
 }

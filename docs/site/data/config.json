@@ -976,6 +976,30 @@
                 "pack/go/workflows/go-complexity.yml",
                 "pack/node/workflows/node-complexity.yml"
               ]
+            },
+            {
+              "key": "ci.test_duration_warn_minutes",
+              "level": "advanced",
+              "required": "no",
+              "default": 4,
+              "about": "The minutes a CI test job may take before the duration check reports it; \"inf\" switches the check off.",
+              "example": 6,
+              "readers": [
+                "internal/scheduled/citestduration/citestduration.go"
+              ]
+            },
+            {
+              "key": "ci.test_job_names",
+              "level": "advanced",
+              "required": "no",
+              "default": [],
+              "about": "The names of the CI jobs whose duration the check watches; empty watches every job whose name contains `test`, in any case.",
+              "example": [
+                "go"
+              ],
+              "readers": [
+                "internal/scheduled/citestduration/citestduration.go"
+              ]
             }
           ]
         },
@@ -1132,20 +1156,22 @@
               "key": "codex_usage.review_pct_session",
               "level": "advanced",
               "required": "no",
-              "default": 90,
-              "about": "The Codex 5-hour usage percentage at or above which a spec or plan review runs without Codex.",
+              "example": 90,
+              "about": "The Codex 5-hour usage percentage at or above which a spec or plan review runs without Codex. host.toml can set it lower than the repo.",
               "readers": [
-                "internal/usage/codex_budget.go"
+                "internal/usage/codex_budget.go",
+                "internal/usage/codex_limits.go"
               ]
             },
             {
               "key": "codex_usage.review_pct_week",
               "level": "advanced",
               "required": "no",
-              "default": 95,
-              "about": "The Codex week usage percentage at or above which a spec or plan review runs without Codex.",
+              "example": 95,
+              "about": "The Codex week usage percentage at or above which a spec or plan review runs without Codex. host.toml can set it lower than the repo.",
               "readers": [
-                "internal/usage/codex_budget.go"
+                "internal/usage/codex_budget.go",
+                "internal/usage/codex_limits.go"
               ]
             },
             {
@@ -1678,6 +1704,35 @@
               "about": "The week percentage at which the usage alarm goes up.",
               "readers": [
                 "internal/usage/config.go"
+              ]
+            }
+          ]
+        },
+        {
+          "table": "codex_usage",
+          "title": "Codex usage",
+          "about": "Where this machine caps the Codex review limits of the repo lower.",
+          "keys": [
+            {
+              "key": "codex_usage.review_pct_session",
+              "level": "advanced",
+              "required": "no",
+              "default": 90,
+              "about": "The Codex 5-hour usage percentage at or above which a review runs without Codex; the lower of this and the repo value counts.",
+              "readers": [
+                "internal/usage/codex_budget.go",
+                "internal/usage/codex_limits.go"
+              ]
+            },
+            {
+              "key": "codex_usage.review_pct_week",
+              "level": "advanced",
+              "required": "no",
+              "default": 95,
+              "about": "The Codex week usage percentage at or above which a review runs without Codex; the lower of this and the repo value counts.",
+              "readers": [
+                "internal/usage/codex_budget.go",
+                "internal/usage/codex_limits.go"
               ]
             }
           ]

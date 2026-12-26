@@ -17,8 +17,9 @@ import (
 // tickTimer and pageQueries hold the two intervals of the bound that live outside this package:
 // how often the tick runs, and how often the page asks serve for the overview.
 const (
-	tickTimer   = "../../deploy/systemd/lighthouse-tick.timer"
-	pageQueries = "../../web/src/lib/queries.ts"
+	tickTimer      = "../../deploy/systemd/lighthouse-tick.timer"
+	pageQueries    = "../../web/src/lib/queries.ts"
+	pageSourcePoll = "../../web/src/lib/sourcePoll.ts"
 )
 
 // tickInterval reads OnUnitActiveSec from the tick timer. Only the forms the unit uses are
@@ -48,14 +49,17 @@ func pagePoll(t *testing.T) time.Duration {
 	if err != nil {
 		t.Fatal(err)
 	}
-	hook := regexp.MustCompile(`(?s)export function useInbox\(\) \{.*?\n\}\n`).Find(b)
+	hook := regexp.MustCompile(`(?s)export function useInbox\([^)]*\) \{.*?\n\}\n`).Find(b)
 	if hook == nil {
 		t.Fatalf("%s: no useInbox function", pageQueries)
 	}
-	for _, opt := range []string{"refetchInterval", "staleTime"} {
-		if !regexp.MustCompile(opt + `: QUESTIONS_INTERVAL_MS,`).Match(hook) {
-			t.Errorf("%s: useInbox does not set %s to QUESTIONS_INTERVAL_MS", pageQueries, opt)
-		}
+	// The normal interval goes through sourcePollInterval, which polls faster for a loading repo
+	// and at FAILED_POLL_MS for a failed one; the page never waits longer than the larger of the two.
+	if !regexp.MustCompile(`refetchInterval: \(q\) => sourcePollInterval\([^\n]*, QUESTIONS_INTERVAL_MS\),`).Match(hook) {
+		t.Errorf("%s: useInbox does not poll through sourcePollInterval with QUESTIONS_INTERVAL_MS as normal interval", pageQueries)
+	}
+	if !regexp.MustCompile(`staleTime: QUESTIONS_INTERVAL_MS,`).Match(hook) {
+		t.Errorf("%s: useInbox does not set staleTime to QUESTIONS_INTERVAL_MS", pageQueries)
 	}
 	m := regexp.MustCompile(`(?m)^export const QUESTIONS_INTERVAL_MS = ([\d_]+)\s*$`).FindSubmatch(b)
 	if m == nil {
@@ -65,7 +69,22 @@ func pagePoll(t *testing.T) time.Duration {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return time.Duration(ms) * time.Millisecond
+	normal := time.Duration(ms) * time.Millisecond
+
+	sp, err := os.ReadFile(pageSourcePoll)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := regexp.MustCompile(`(?m)^export const FAILED_POLL_MS = ([\d_]+)\s*$`).FindSubmatch(sp)
+	if f == nil {
+		t.Fatalf("%s: no FAILED_POLL_MS = <ms> line", pageSourcePoll)
+	}
+	fms, err := strconv.Atoi(strings.ReplaceAll(string(f[1]), "_", ""))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A failed repo is polled at FAILED_POLL_MS: the worst case when it recovers.
+	return max(normal, time.Duration(fms)*time.Millisecond)
 }
 
 // TestNewCommentOnPageWithinTickInterval is AC 3 of #307: a new question or return is on the

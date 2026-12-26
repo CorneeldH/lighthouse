@@ -141,3 +141,11 @@ func TestConfigSchema(t *testing.T) {
 		t.Errorf("got %+v", got)
 	}
 }
+
+// Classification: fails when ci.test_duration_warn_minutes loses its default of 4 on the CLI.
+func TestConfigWarnMinutesDefault(t *testing.T) {
+	code, out, errOut := runConfig(t, "[project]\nlanguage = \"nl\"\n", "ci.test_duration_warn_minutes")
+	if code != 0 || out != "4\n" || errOut != "" {
+		t.Fatalf("code %d, stdout %q, stderr %q", code, out, errOut)
+	}
+}

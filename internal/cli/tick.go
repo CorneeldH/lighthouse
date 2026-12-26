@@ -38,7 +38,7 @@ import (
 // tickEnv is what tick and gather read from the machine: the environment, the path of
 // host.toml, the GitHub API root, the clock, the forge workplace, the state directory, the
 // usage meter, the meminfo file and the subprocess runner. Only tests set ForgeURL, Now,
-// Workplace, StateDir, Meter, MemInfo, Pressure and Run.
+// Workplace, StateDir, Meter, MemInfo, Pressure, CPUPressure and Run.
 type tickEnv struct {
 	Getenv   func(string) string
 	HostToml string
@@ -55,6 +55,8 @@ type tickEnv struct {
 	MemInfo string
 	// Pressure is the PSI file of the memory-pressure brake; "" is /proc/pressure/memory.
 	Pressure string
+	// CPUPressure is the PSI file of the CPU-pressure brake; "" is /proc/pressure/cpu.
+	CPUPressure string
 	// Run runs git for the workplace and the sweep; nil is workplace.ExecRunner.
 	Run workplace.Runner
 	// LsRemote is the sha of refs/heads/<branch> on origin as git sees it in dir, the measure of an
@@ -233,6 +235,8 @@ func tickWith(ctx context.Context, env tickEnv, dbPath string, out, errOut io.Wr
 	}
 	defer func() { _ = lock.Close() }()
 
+	// Before LoadDispatch: a host.toml it refuses must still leave the marker for the runs.
+	codexFailed := syncCodexLimits(env, errOut)
 	cfg, err := hostconfig.LoadDispatch(env.HostToml)
 	if err != nil {
 		return err
@@ -269,7 +273,7 @@ func tickWith(ctx context.Context, env tickEnv, dbPath string, out, errOut io.Wr
 	if err != nil {
 		return err
 	}
-	failed = failed || planFailed || faultFailed
+	failed = failed || planFailed || faultFailed || codexFailed
 	if saveRunViews(ctx, env, st.DB, g.viewed, errOut) {
 		failed = true
 	}

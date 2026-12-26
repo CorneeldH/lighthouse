@@ -35,8 +35,30 @@ const reply = (body: unknown, status = 200) =>
     }),
   )
 
+type Source = { slug: string; state: 'off' | 'failed' | 'loading' | 'ready'; refreshing: boolean; built_at?: string; error?: string }
+type Body = { needs_action: Array<{ repo: string }>; needs_session: Array<{ repo: string }>; needs_session_hidden?: Array<{ repo: string }>; sources?: Source[] }
+
+// Answers as the server does: `sources` names every repo (by default every repo of the items,
+// ready), and a repo in ?hidden= is `off` and left out of the items.
+function answer(body: Body, url: string): Body {
+  const hidden = new Set(new URL(url, 'http://x').searchParams.get('hidden')?.split(',') ?? [])
+  const repos = [...body.needs_action, ...body.needs_session, ...(body.needs_session_hidden ?? [])].map((i) => i.repo)
+  const sources = body.sources ?? [...new Set(repos)].sort().map((slug): Source => ({ slug, state: 'ready', refreshing: false }))
+  const keep = <T extends { repo: string }>(items: T[] | undefined) => items?.filter((i) => !hidden.has(i.repo))
+  return {
+    needs_action: keep(body.needs_action) ?? [],
+    needs_session: keep(body.needs_session) ?? [],
+    needs_session_hidden: keep(body.needs_session_hidden),
+    sources: sources.map((s) => (hidden.has(s.slug) ? { slug: s.slug, state: 'off', refreshing: false } : s)),
+  }
+}
+
 function stubInbox(body: unknown, status = 200) {
-  const fetch = vi.fn().mockImplementation((url: string) => (url === '/api/inbox' ? reply(body, status) : new Promise<Response>(() => {})))
+  const fetch = vi
+    .fn()
+    .mockImplementation((url: string) =>
+      url.startsWith('/api/inbox') ? reply(status === 200 ? answer(body as Body, url) : body, status) : new Promise<Response>(() => {}),
+    )
   vi.stubGlobal('fetch', fetch)
   return fetch
 }
@@ -156,7 +178,7 @@ describe('Stacks', () => {
   })
 
   it('[UI-16] an empty stack says what belongs there and the next step', async () => {
-    stubInbox({ needs_action: [], needs_session: [] })
+    stubInbox({ needs_action: [], needs_session: [], sources: [{ slug: 'o/r', state: 'ready', refreshing: false }] })
     renderStacks()
     await loaded()
     expectEmptyState(region(ACTION), { what: /Nothing needs your action/, next: /open question/ })
@@ -256,6 +278,117 @@ describe('Stacks repo filter', () => {
   })
 })
 
+describe('Stacks per repo', () => {
+  // 08:14 local time, so the expected clock does not depend on the time zone of the test run.
+  const AT = new Date(2026, 11, 26, 8, 14).toISOString()
+  const ready = (slug: string) => ({ slug, state: 'ready' as const, refreshing: false })
+  const chip = (name: string) => within(screen.getByRole('group', { name: 'Repos' })).getByRole('button', { name })
+  const nothingNeedsYou = () => [region(ACTION), region(SESSION)].some((r) => /Nothing needs (your action|a session)\./.test(r.textContent ?? ''))
+
+  it('orders the chips as the sources, the configuration order, not alphabetically', async () => {
+    stubInbox({ needs_action: [], needs_session: [], sources: [ready('o/z'), ready('o/a'), ready('o/m')] })
+    renderStacks()
+    await loaded()
+    const names = within(screen.getByRole('group', { name: 'Repos' })).getAllByRole('button').map((b) => b.textContent)
+    expect(names.filter((n) => n?.startsWith('o/'))).toEqual(['o/z', 'o/a', 'o/m'])
+  })
+
+  it('offers every repo of the sources, also one without items', async () => {
+    stubInbox({ needs_action: [{ ...base, repo: 'o/a' }], needs_session: [], sources: [ready('o/a'), ready('o/b')] })
+    renderStacks()
+    await loaded()
+    expect(chip('o/b').getAttribute('aria-pressed')).toBe('true')
+  })
+
+  it('a repo switched off stays a chip although the answer has no items of it, and is asked as hidden', async () => {
+    const fetch = stubInbox({ needs_action: [{ ...base, repo: 'o/a' }, { ...base, repo: 'o/b', number: 2 }], needs_session: [], sources: [ready('o/a'), ready('o/b')] })
+    renderStacks()
+    await loaded()
+    fireEvent.click(chip('o/b'))
+    await waitFor(() => expect(fetch.mock.calls.map((c) => c[0])).toContain('/api/inbox?hidden=o%2Fb'))
+    await waitFor(() => expect(within(region(ACTION)).getByTitle('1 item')).toBeTruthy())
+    expect(chip('o/b').getAttribute('aria-pressed')).toBe('false')
+  })
+
+  it('[UI-16] a failed repo with data gets one line above the stacks with the time of its data', async () => {
+    stubInbox({
+      needs_action: [{ ...base, repo: 'o/a', title: 'Still here' }],
+      needs_session: [],
+      sources: [{ slug: 'o/a', state: 'failed', refreshing: false, built_at: AT, error: 'forge GET: deadline exceeded' }, ready('o/b')],
+    })
+    renderStacks()
+    const alert = await screen.findByRole('alert')
+    expect(alert.textContent).toMatch(/^o\/a: refresh failed, showing data from 08:14\. forge GET: deadline exceeded/)
+    expect(screen.getAllByRole('alert')).toHaveLength(1)
+    expect(alert.compareDocumentPosition(region(ACTION)) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(within(region(ACTION)).getByRole('link', { name: 'Still here' })).toBeTruthy()
+  })
+
+  it('[UI-16] a failed repo without data gets its error without a time', async () => {
+    stubInbox({ needs_action: [], needs_session: [], sources: [{ slug: 'o/a', state: 'failed', refreshing: false, error: 'no token' }, ready('o/b')] })
+    renderStacks()
+    const alert = await screen.findByRole('alert')
+    expect(alert.textContent).toMatch(/^o\/a: no token/)
+    expect(alert.textContent).not.toMatch(/showing data from/)
+  })
+
+  it('[UI-15] a loading repo gets a loading line', async () => {
+    stubInbox({ needs_action: [], needs_session: [], sources: [{ slug: 'o/a', state: 'loading', refreshing: false }, ready('o/b')] })
+    renderStacks()
+    expect((await screen.findByText('o/a: loading…')).closest('[role="status"]')).not.toBeNull()
+  })
+
+  it('[UI-15] the loading line of a repo goes at once when that repo is switched off', async () => {
+    let calls = 0
+    const body = { needs_action: [], needs_session: [], sources: [{ slug: 'o/a', state: 'loading' as const, refreshing: false }, ready('o/b')] }
+    vi.stubGlobal('fetch', vi.fn().mockImplementation((url: string) => (calls++ === 0 ? reply(answer(body, url)) : new Promise<Response>(() => {}))))
+    renderStacks()
+    await screen.findByText('o/a: loading…')
+    // The new answer never comes: the earlier one stays on screen, without the line of o/a.
+    fireEvent.click(chip('o/a'))
+    expect(screen.queryByText('o/a: loading…')).toBeNull()
+  })
+
+  it('an empty stack says nothing needs you once every requested repo is ready', async () => {
+    stubInbox({ needs_action: [], needs_session: [], sources: [ready('o/a'), ready('o/b')] })
+    renderStacks()
+    await loaded()
+    expect(nothingNeedsYou()).toBe(true)
+  })
+
+  it.each([
+    ['loading', { state: 'loading', refreshing: false }],
+    ['refreshing', { state: 'ready', refreshing: true, built_at: AT }],
+    ['failed', { state: 'failed', refreshing: false, error: 'boom' }],
+    ['failed with data', { state: 'failed', refreshing: false, built_at: AT, error: 'boom' }],
+  ])('[UI-16] an empty stack never says nothing needs you while a requested repo is %s', async (_n, source) => {
+    stubInbox({ needs_action: [], needs_session: [], sources: [ready('o/a'), { slug: 'o/b', ...source }] })
+    renderStacks()
+    await screen.findByText(/^o\/b: /)
+    await loaded()
+    expect(nothingNeedsYou()).toBe(false)
+    expectEmptyState(region(ACTION), { what: /Nothing yet in the repos read so far/, next: /named above the stacks/ })
+  })
+
+  it('[UI-16] an empty stack never says nothing needs you when no repo is requested', async () => {
+    localStorage.setItem('lighthouse.inbox', JSON.stringify({ hidden: ['o/a', 'o/b'] }))
+    stubInbox({ needs_action: [], needs_session: [], sources: [ready('o/a'), ready('o/b')] })
+    renderStacks()
+    await loaded()
+    await waitFor(() => expect(chip('o/a').getAttribute('aria-pressed')).toBe('false'))
+    expect(nothingNeedsYou()).toBe(false)
+    expectEmptyState(region(ACTION), { what: /No repo selected/, next: /Repos filter/ })
+  })
+
+  it('[UI-16] an empty stack never says nothing needs you while the server reports no repo', async () => {
+    stubInbox({ needs_action: [], needs_session: [], sources: [] })
+    renderStacks()
+    await loaded()
+    expect(nothingNeedsYou()).toBe(false)
+    expectEmptyState(region(ACTION), { what: /No repos configured/, next: /\[dispatch\] in host\.toml/ })
+  })
+})
+
 describe('InboxTab', () => {
   it('puts the Machine strip above the stacks', async () => {
     stubInbox({ needs_action: [], needs_session: [] })
@@ -314,12 +447,13 @@ describe('Needs session outside the milestone focus', () => {
     expect(within(region(SESSION)).getByText(/^1 more/)).toBeTruthy()
   })
 
-  it('a stored choice for the only repo left never hides its count', async () => {
+  it('the only repo, stored as hidden, keeps its chip so it can be switched back on', async () => {
     localStorage.setItem('lighthouse.inbox', JSON.stringify({ hidden: ['o/a'] }))
     stubInbox({ needs_action: [], needs_session: [], needs_session_hidden: [{ repo: 'o/a', count: 2 }] })
     renderStacks()
     await loaded()
-    expect(within(region(SESSION)).getByText(/^2 more outside the milestone focus/)).toBeTruthy()
+    fireEvent.click(within(screen.getByRole('group', { name: 'Repos' })).getByRole('button', { name: 'o/a' }))
+    expect(await within(region(SESSION)).findByText(/^2 more outside the milestone focus/)).toBeTruthy()
     expectEmptyState(region(SESSION), { what: /milestones in focus/, next: /priority/ })
   })
 

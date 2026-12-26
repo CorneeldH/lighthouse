@@ -27,6 +27,9 @@ type Brake struct {
 	// MemPressurePct is PSI full avg60 in percent; nil: not measured, which leaves the brake open.
 	MemPressurePct    *float64 `json:"mem_pressure_pct"`
 	MaxMemPressurePct float64  `json:"max_mem_pressure_pct"` // 0: pressure brake off
+	// CPUPressurePct is CPU PSI some avg60 in percent; nil: not measured, which leaves the brake open.
+	CPUPressurePct    *float64 `json:"cpu_pressure_pct"`
+	MaxCPUPressurePct float64  `json:"max_cpu_pressure_pct"` // 0: CPU pressure brake off
 	Slots             int      `json:"slots"`
 	MaxSoftware       int      `json:"max_software"`
 	InUse             int      `json:"in_use"`          // open plus parked runs on the host
@@ -46,10 +49,10 @@ type NodeSlots struct {
 }
 
 // apply walks the starts and resumes of ps in order and lets each through, drops it (pause)
-// or turns it into a defer with the text of the first closed brake: pause, usage, memory,
+// or turns it into a defer with the text of the first closed brake: pause, usage, memory, cpu,
 // slots, software. Other actions pass untouched. A start or resume whose run already holds a
 // slot (planned.holdsSlot) skips slots and software and does not count in their totals, but
-// counts for memory. The starts are tested against the brake after subtracting the slots the
+// counts for memory and cpu. The starts are tested against the brake after subtracting the slots the
 // closes in ps free (freed); b itself stays the measurement.
 func (b *Brake) apply(ps []planned) []planned {
 	out := make([]planned, 0, len(ps))
@@ -169,6 +172,9 @@ func (b *Brake) closed(p planned, passed, admitted, admittedSoftware int, admitt
 	}
 	if b.MaxMemPressurePct > 0 && b.MemPressurePct != nil && *b.MemPressurePct >= b.MaxMemPressurePct {
 		return fmt.Sprintf("memory: pressure full avg60 %.1f %% >= %.1f %%", *b.MemPressurePct, b.MaxMemPressurePct)
+	}
+	if b.MaxCPUPressurePct > 0 && b.CPUPressurePct != nil && *b.CPUPressurePct >= b.MaxCPUPressurePct {
+		return fmt.Sprintf("cpu: pressure some avg60 %.1f %% >= %.1f %%", *b.CPUPressurePct, b.MaxCPUPressurePct)
 	}
 	if p.holdsSlot {
 		return ""

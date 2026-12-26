@@ -14,6 +14,9 @@ import (
 	"github.com/CorneeldH/lighthouse/internal/repoconfig"
 )
 
+// perRepoCalls is how many calls of one repo may be in flight at once through the gate.
+const perRepoCalls = 8
+
 // forgeOpener opens the forge of each repo with that repo's token, and shares the http client
 // and the token login of forges with the same kind, host, base URL and token.
 type forgeOpener struct {
@@ -27,6 +30,11 @@ type forgeOpener struct {
 	open          func(forge.Config) (forge.Forge, error) // forge.Open; tests replace it
 	http          *http.Client
 	cache         *forgecache.Lazy // the GitHub ETag cache, opened on the first GitHub forRepo
+	// gate caps the calls in flight per repo and over all repos, and gives each call callTimeout
+	// (waiting for a slot does not count). nil leaves o.http as the client: a tick and
+	// `lighthouse forge` keep their 30 s.
+	gate        *forge.Gate
+	callTimeout time.Duration
 	// enrichMemo sets forge.GitHub.EnrichMemo on each GitHub client it opens. Only openForges
 	// sets it: its clients live one tick; serve, the pusher and postartefact read fresh.
 	enrichMemo bool
@@ -64,7 +72,7 @@ func (o *forgeOpener) forRepo(ctx context.Context, repo repoconfig.Repo) (repoFo
 	if err != nil {
 		return repoForge{}, err
 	}
-	cfg := forgeConfig(repo, token, o.http)
+	cfg := forgeConfig(repo, token, o.clientFor(repo.Slug))
 	switch cfg.Kind {
 	case "", "github":
 		cfg.BaseURL = o.githubURL
@@ -88,6 +96,15 @@ func (o *forgeOpener) forRepo(ctx context.Context, repo repoconfig.Repo) (repoFo
 	}
 	o.mu.Unlock()
 	return repoForge{Forge: f, who: func() (string, error) { return l.get(ctx, f) }}, nil
+}
+
+// clientFor is the http client of the repo with slug: o.http, or with a gate its own client whose
+// transport takes per-repo and shared slots and carries the call timeout instead of a client Timeout.
+func (o *forgeOpener) clientFor(slug string) *http.Client {
+	if o.gate == nil {
+		return o.http
+	}
+	return &http.Client{Transport: o.gate.Transport(o.http.Transport, slug, perRepoCalls, o.callTimeout)}
 }
 
 // resolveToken is the token of repo from the environment, else from tokenFallback. A token that

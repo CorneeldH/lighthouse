@@ -257,6 +257,22 @@
  },
  {
   "args": [
+   "ci.test_duration_warn_minutes"
+  ],
+  "rc": 0,
+  "stdout": "6\n",
+  "stderr": ""
+ },
+ {
+  "args": [
+   "ci.test_job_names"
+  ],
+  "rc": 0,
+  "stdout": "go\nnode\n",
+  "stderr": ""
+ },
+ {
+  "args": [
    "codex_usage.halt_pct_session"
   ],
   "rc": 0,

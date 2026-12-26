@@ -1,4 +1,5 @@
 import type { InboxData, InboxItem } from './api'
+import { sourcesSettled } from './sourcePoll'
 
 export interface EmptyText {
   what: string
@@ -13,9 +14,12 @@ export interface StackView {
 }
 
 export interface InboxView {
-  // Every repo of the answer, sorted: of both stacks and of the hidden counts.
+  // Every repo the server reports, in its order: also one without items, or switched off.
   repos: string[]
+  // The repos read: every repo except the switched-off ones.
   selected: Set<string>
+  // Whether the reader can choose: more than one repo, or a repo switched off.
+  filter: boolean
   action: StackView
   session: StackView
 }
@@ -26,6 +30,19 @@ const FILTERED: EmptyText = { what: 'Nothing in the selected repos.', next: 'Swi
 const ACTION_EMPTY: EmptyText = {
   what: 'Nothing needs your action.',
   next: 'An open question an agent asks on its issue, or an issue handed back for you to do, appears here.',
+}
+
+// What an empty stack says while the server reports no repo at all.
+const NO_REPOS: EmptyText = { what: 'No repos configured.', next: 'Add repos under [dispatch] in host.toml, then reload the page.' }
+
+// What an empty stack says when every repo is switched off.
+const NONE: EmptyText = { what: 'No repo selected.', next: 'Switch on a repo in the Repos filter above.' }
+
+// What an empty stack says while a requested repo loads, refreshes or failed: the stack may not be
+// empty for long, so it never says that nothing needs you.
+const PENDING: EmptyText = {
+  what: 'Nothing yet in the repos read so far.',
+  next: 'A repo that is still loading or failed to refresh is named above the stacks.',
 }
 
 const SESSION_EMPTY: EmptyText = {
@@ -45,35 +62,40 @@ function outsideNote(n: number): string | undefined {
   return `${n} more outside the milestone focus: a repo with prioritised milestones shows only theirs, a repo with milestones but no priority only issues in a milestone.`
 }
 
-// Every repo of an answer, sorted: of both stacks and of the hidden counts.
-function reposOf(data: InboxData | undefined): string[] {
-  const items = [...(data?.needs_action ?? []), ...(data?.needs_session ?? [])]
-  return [...new Set(items.map((i) => i.repo).concat((data?.needs_session_hidden ?? []).map((h) => h.repo)))].sort()
+// The text of an empty stack before its own: none when every requested repo is ready and current.
+function sharedEmpty(data: InboxData | undefined, selected: ReadonlySet<string>): EmptyText | undefined {
+  const sources = data?.sources ?? []
+  if (sources.length === 0) return NO_REPOS
+  if (selected.size === 0) return NONE
+  return sourcesSettled(sources, selected) ? undefined : PENDING
 }
 
-// The stacks as the reader sees them with the repos in `off` switched off. A repo with only hidden
-// needs_session issues is an option too, so its count can be switched off. An empty stack that only
-// the filter emptied says so, never "nothing needs you".
+// The empty texts of both stacks. A filter makes the stack point at the filter, the milestone focus
+// of Needs session says more than that: the selected repos do have issues, outside the focus.
+function emptyTexts(data: InboxData | undefined, selected: ReadonlySet<string>, filtering: boolean, outside: number): { action: EmptyText; session: EmptyText } {
+  const shared = sharedEmpty(data, selected)
+  if (shared !== undefined) return { action: shared, session: shared }
+  const own = filtering ? FILTERED : undefined
+  return { action: own ?? ACTION_EMPTY, session: outside > 0 ? OUTSIDE : (own ?? SESSION_EMPTY) }
+}
+
+// The stacks as the reader sees them with the repos in `off` switched off. The repos come from the
+// sources, so a repo without items or switched off stays an option. The server leaves a switched-off
+// repo out; the items are filtered here too, for the earlier answer shown while the new one loads.
+// An empty stack says "nothing needs you" only when every requested repo is ready and current and
+// no repo is switched off, since the stack cannot know what a switched-off repo holds.
 export function inboxView(data: InboxData | undefined, off: ReadonlySet<string>): InboxView {
-  const action = data?.needs_action
-  const session = data?.needs_session
-  const counts = data?.needs_session_hidden ?? []
-  const repos = reposOf(data)
-  // With one repo there is no filter to show, so a choice stored for it never hides anything.
-  const selected = new Set(repos.length > 1 ? repos.filter((r) => !off.has(r)) : repos)
+  const repos = (data?.sources ?? []).map((s) => s.slug)
+  const selected = new Set(repos.filter((r) => !off.has(r)))
   const filtering = selected.size < repos.length
   const keep = (items: InboxItem[] | undefined) => (items && filtering ? items.filter((i) => selected.has(i.repo)) : items)
-  const emptied = (items: InboxItem[] | undefined) => filtering && (items?.length ?? 0) > 0
-  const outside = counts.filter((h) => selected.has(h.repo)).reduce((n, h) => n + h.count, 0)
+  const outside = (data?.needs_session_hidden ?? []).filter((h) => selected.has(h.repo)).reduce((n, h) => n + h.count, 0)
+  const empty = emptyTexts(data, selected, filtering, outside)
   return {
     repos,
     selected,
-    action: { items: keep(action), empty: emptied(action) ? FILTERED : ACTION_EMPTY },
-    session: {
-      items: keep(session),
-      // The focus says more than the filter: the selected repos do have issues, outside the focus.
-      empty: outside > 0 ? OUTSIDE : emptied(session) ? FILTERED : SESSION_EMPTY,
-      note: outsideNote(outside),
-    },
+    filter: repos.length > 1 || filtering,
+    action: { items: keep(data?.needs_action), empty: empty.action },
+    session: { items: keep(data?.needs_session), empty: empty.session, note: outsideNote(outside) },
   }
 }
