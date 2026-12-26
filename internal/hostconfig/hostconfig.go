@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io/fs"
 	"maps"
+	"math"
 	"net"
 	"net/url"
 	"os"
@@ -721,8 +722,8 @@ func setNonNegativeFloat(key string, v *float64, dst *float64) error {
 	if v == nil {
 		return nil
 	}
-	if *v < 0 {
-		return fmt.Errorf("%s: %v is negative", key, *v)
+	if math.IsNaN(*v) || math.IsInf(*v, 0) || *v < 0 {
+		return fmt.Errorf("%s: %v is not a finite number >= 0", key, *v)
 	}
 	*dst = *v
 	return nil

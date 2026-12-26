@@ -126,6 +126,8 @@ func TestLoadDispatchInvalid(t *testing.T) {
 		{"min_mem_available_gb = -1", "dispatch.min_mem_available_gb"},
 		{"reserve_per_run_gb = -2", "dispatch.reserve_per_run_gb"},
 		{"max_mem_pressure_pct = -1", "dispatch.max_mem_pressure_pct"},
+		{"max_mem_pressure_pct = nan", "dispatch.max_mem_pressure_pct"},
+		{"max_mem_pressure_pct = inf", "dispatch.max_mem_pressure_pct"},
 		{`night = "21-08"`, "dispatch.night"},
 		{`night = "25:00-08:00"`, "dispatch.night"},
 		{`max_wait = "soon"`, "dispatch.max_wait"},
