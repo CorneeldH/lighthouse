@@ -1043,6 +1043,9 @@
           },
           "url": {
             "type": "string"
+          },
+          "wait": {
+            "$ref": "#/components/schemas/Wait"
           }
         },
         "required": [
@@ -2824,6 +2827,22 @@
           "tokens",
           "cost",
           "cost_kind"
+        ],
+        "type": "object"
+      },
+      "Wait": {
+        "additionalProperties": false,
+        "properties": {
+          "date": {
+            "type": "string"
+          },
+          "form": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "form",
+          "date"
         ],
         "type": "object"
       },

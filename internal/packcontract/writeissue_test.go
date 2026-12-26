@@ -509,3 +509,17 @@ func TestWriteIssueAcceptanceCriterionNamesAResultNotAnAction(t *testing.T) {
 		})
 	}
 }
+
+// Classification: fails when the skill stops naming the two dated forms of `blocked_external`
+// or loses the rule for which date takes which option.
+func TestWriteIssueNamesUntilAndCheckOn(t *testing.T) {
+	for variant, body := range variants(t, writeIssue) {
+		t.Run(variant, func(t *testing.T) {
+			f := flat(section(t, body, "`lighthouse state label <nr> <key>` makes that move", "A blocking label and the board"))
+			wantAll(t, f,
+				"`lighthouse state label <nr> blocked_external --until <date>` when the date is fixed (a closure, a freeze): the tick removes `labels.blocked_external` from the day after the date, with a comment.",
+				"`lighthouse state label <nr> blocked_external --check-on <date>` when the date is an estimate (a supplier, a review): `labels.blocked_external` stays and the tick adds `labels.needs_action` on the date, so the issue lands in the inbox.",
+				"Both only with `blocked_external`; a date in the past or both options is exit 2.")
+		})
+	}
+}

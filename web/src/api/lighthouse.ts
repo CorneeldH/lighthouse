@@ -450,6 +450,11 @@ export interface MilestoneRef {
   url: string;
 }
 
+export interface Wait {
+  date: string;
+  form: string;
+}
+
 export interface Issue {
   /** @nullable */
   blocked_by: Blocker[] | null;
@@ -464,6 +469,7 @@ export interface Issue {
   status: string;
   title: string;
   url: string;
+  wait?: Wait;
 }
 
 export interface LevelLogOutputBody {
