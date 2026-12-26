@@ -102,6 +102,9 @@ type Env struct {
 	// JudgeAdopt judges whether a candidate of a scheduled job's decision issue becomes an issue
 	// (KindAdoptDecide); nil, an error or an unknown answer is human.
 	JudgeAdopt func(ctx context.Context, in AdoptInput) (AdoptVerdict, error)
+	// JudgeDesign judges whether a brainstorm run may work out an issue's design without a human;
+	// nil, an error or an unknown answer is human.
+	JudgeDesign func(ctx context.Context, in DesignInput) (DesignVerdict, error)
 	// WorkPaths are paths.specs and paths.plans of a repo: a start whose handoff names a file
 	// under them puts it back from its chain in the issue (EnsureWorkFile). nil is no such check.
 	WorkPaths func(repo string) WorkPaths
