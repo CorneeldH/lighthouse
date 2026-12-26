@@ -885,6 +885,13 @@ vaste volgorde: `active`, `human`, `usage`, `ci_review`, `pickup` en, als die er
 `measured`, `estimate` of `running` (het traject loopt nog). Een `active`-regel die CI- en
 reviewtijd kan bevatten eindigt op `incl. ci_review`.
 
+Na de oorzaken staat een sectie `Clocks`: de acht klokken van het issue (menselijke vormgeving,
+menselijke ingrepen, menselijke verificatie, agenttijd, agentkosten en drie doorlooptijden), elk met
+waarde, status en reden. De klokken worden nooit opgeteld. Een klok zonder waarde is
+`not_measurable` of `not_applicable` met een reden, nooit 0. De opdracht slaat de klokken ook op in
+de lokale `lighthouse.db` (tabel `trajectory_clocks`); die tabel wordt niet gesynchroniseerd. Zie
+[de architectuur van de server](architecture/server.md).
+
 Exit: 0 uitvoer geprint | 1 een config-, forge- of databasefout, of `no trajectory for issue <N>`
 | 2 verkeerd gebruik (geen of geen geldig issuenummer, onbekende vlag).
 

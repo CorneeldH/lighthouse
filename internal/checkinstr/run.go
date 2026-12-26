@@ -33,8 +33,11 @@ const (
 // CouldNotCheck prints why the command as a whole cannot measure and returns its exit code, 3.
 func CouldNotCheck(errOut io.Writer, reason string) int {
 	_, _ = fmt.Fprintf(errOut, "check-instructions: COULD NOT CHECK — %s\n", reason)
-	return 3 // COULD NOT CHECK
+	return couldNotCheck
 }
+
+// couldNotCheck is the exit code of a command that cannot measure.
+const couldNotCheck = 3
 
 // repo is what every check reads: the paths and the two config values.
 type repo struct {
@@ -51,27 +54,67 @@ type repo struct {
 type report struct {
 	out      io.Writer
 	findings int
+	// failures and skips keep every FAIL and SKIPPED message, for Collect. A failure holds its
+	// detail lines behind a newline.
+	failures, skips []string
 }
 
 func (r *report) ok(msg string) { _, _ = fmt.Fprintf(r.out, "ok    %s\n", msg) }
 
-func (r *report) skip(msg string) { _, _ = fmt.Fprintf(r.out, "SKIPPED  %s\n", msg) }
+func (r *report) skip(msg string) {
+	r.skips = append(r.skips, msg)
+	_, _ = fmt.Fprintf(r.out, "SKIPPED  %s\n", msg)
+}
 
 func (r *report) fail(msg string) {
 	_, _ = fmt.Fprintf(r.out, "FAIL  %s\n", msg)
 	r.findings++
+	r.failures = append(r.failures, msg)
 }
 
 // line prints text as is: the detail under a FAIL.
-func (r *report) line(text string) { _, _ = io.WriteString(r.out, text) }
+func (r *report) line(text string) {
+	_, _ = io.WriteString(r.out, text)
+	if n := len(r.failures); n > 0 {
+		r.failures[n-1] += "\n" + strings.TrimSuffix(text, "\n")
+	}
+}
+
+// Result is what Collect measured: the FAIL messages (a detail follows the head behind a newline),
+// the SKIPPED messages, and, when the exit is 3, why the check could not run.
+type Result struct {
+	Findings []string
+	Skipped  []string
+	Reason   string
+}
 
 // Run runs checks 1, 2, 3, 11, 4, 5, 7, 8, 14, 15 and 10, in that order, on the repo at root.
 // personal is the directory of the personal skills (check 5). Exit 1 on at least one FAIL,
 // 2 when the repo cannot be measured at all.
 func Run(root, personal string, out, errOut io.Writer) int {
-	rp, code := open(root, personal, errOut)
-	if code != 0 {
-		return code
+	res, code := runSteps(root, personal, out, errOut)
+	if code == couldNotCheck {
+		return CouldNotCheck(errOut, res.Reason)
+	}
+	return code
+}
+
+// Collect runs the same checks as Run and returns what they found instead of printing it. On
+// exit 3 it writes the COULD NOT CHECK line to errOut, as Run does, and the reason is in Reason.
+func Collect(root, personal string, errOut io.Writer) (Result, int) {
+	res, code := runSteps(root, personal, io.Discard, errOut)
+	if code == couldNotCheck {
+		CouldNotCheck(errOut, res.Reason)
+	}
+	return res, code
+}
+
+// runSteps is the one list of checks behind Run and Collect. It never prints the COULD NOT CHECK
+// line; the reason is in the Result.
+func runSteps(root, personal string, out, errOut io.Writer) (Result, int) {
+	rp, reason := openRepo(root, personal)
+	if reason != "" {
+		return Result{Reason: reason}, couldNotCheck
 	}
 	r := &report{out: out}
 	checkDuplicateName(rp, r)
@@ -85,11 +128,12 @@ func Run(root, personal string, out, errOut io.Writer) int {
 	checkHookNames(rp, r)
 	checkLists(rp, r)
 	checkSize(rp, r)
+	res := Result{Findings: r.failures, Skipped: r.skips}
 	if r.findings > 0 {
 		_, _ = fmt.Fprintf(out, "\n%d finding(s).\n", r.findings)
-		return 1
+		return res, 1
 	}
-	return 0
+	return res, 0
 }
 
 // PrintMirrorExceptions prints the current mirror differences in the form of
@@ -109,13 +153,22 @@ func PrintMirrorExceptions(root string, out, errOut io.Writer) int {
 	return 0
 }
 
-// open checks the root and reads both config values before any output: every outcome after a
-// broken config would rest on a guess.
+// open is openRepo that prints the reason and returns the exit code 3.
 func open(root, personal string, errOut io.Writer) (*repo, int) {
-	if !isDir(root) {
-		return nil, CouldNotCheck(errOut, fmt.Sprintf("repository root '%s' is not a directory", root))
+	rp, reason := openRepo(root, personal)
+	if reason != "" {
+		return nil, CouldNotCheck(errOut, reason)
 	}
-	rp := &repo{
+	return rp, 0
+}
+
+// openRepo checks the root and reads both config values before any output: every outcome after a
+// broken config would rest on a guess. A non-empty reason says why the repo cannot be measured.
+func openRepo(root, personal string) (rp *repo, reason string) {
+	if !isDir(root) {
+		return nil, fmt.Sprintf("repository root '%s' is not a directory", root)
+	}
+	rp = &repo{
 		root:         root,
 		claudeSkills: root + "/.claude/skills",
 		agentsSkills: root + "/.agents/skills",
@@ -127,23 +180,23 @@ func open(root, personal string, errOut io.Writer) (*repo, int) {
 	}
 	c, err := config.Load(path)
 	if err != nil {
-		return nil, CouldNotCheck(errOut, "config: "+err.Error())
+		return nil, "config: " + err.Error()
 	}
 	ceiling, _, err := configValue(c, ceilingKey)
 	if err != nil {
-		return nil, CouldNotCheck(errOut, "config: "+err.Error())
+		return nil, "config: " + err.Error()
 	}
 	if rp.ceiling, err = strconv.Atoi(ceiling); err != nil {
-		return nil, CouldNotCheck(errOut, fmt.Sprintf("config: %s is %q, not a whole number", ceilingKey, ceiling))
+		return nil, fmt.Sprintf("config: %s is %q, not a whole number", ceilingKey, ceiling)
 	}
 	mirror, set, err := configValue(c, mirrorKey)
 	if err != nil {
-		return nil, CouldNotCheck(errOut, "config: "+err.Error())
+		return nil, "config: " + err.Error()
 	}
 	if set {
 		rp.mirrorExceptions = exceptionsPath(root, mirror)
 	}
-	return rp, 0
+	return rp, ""
 }
 
 // exceptionsPath resolves the configured exceptions file against root. An absolute value

@@ -39,7 +39,7 @@ const (
 var counterAxes = []Axis{Cyclomatic, Cognitive, RepeatedStrings}
 
 // missingRepeatedHint is the hint for a baseline section without the repeated_strings key.
-const missingRepeatedHint = "no baseline for %s.repeated_strings: run lighthouse init --upgrade, then lighthouse complexity tighten\n"
+const missingRepeatedHint = "no baseline for %s.repeated_strings: run lighthouse init --upgrade, then lighthouse complexity tighten"
 
 func counterKey(a Axis) string {
 	switch a {
@@ -103,7 +103,7 @@ func open(o Options, env Env) (s session, code int, ok bool) {
 		root, err = filepath.EvalSymlinks(root)
 	}
 	if err != nil {
-		return s, couldNotCheck(env.Stderr, err), false
+		return s, couldNotCheck(env, err), false
 	}
 	env = env.withDefaults(root)
 	env.deadline = time.Now().Add(execTimeout)
@@ -113,7 +113,7 @@ func open(o Options, env Env) (s session, code int, ok bool) {
 		return s, exitGreen, false
 	}
 	if err != nil {
-		return s, couldNotCheck(env.Stderr, err), false
+		return s, couldNotCheck(env, err), false
 	}
 	s = session{root: root, env: env, langs: langs}
 	for _, l := range langs {
@@ -131,8 +131,10 @@ func open(o Options, env Env) (s session, code int, ok bool) {
 	return s, exitGreen, true
 }
 
-func couldNotCheck(w io.Writer, err error) int {
-	_, _ = fmt.Fprintln(w, uncheckedPrefix+err.Error())
+// couldNotCheck writes the reason to stderr, keeps it in the sink and returns exit 3.
+func couldNotCheck(env Env, err error) int {
+	_, _ = fmt.Fprintln(env.Stderr, uncheckedPrefix+err.Error())
+	env.Sink.addUnchecked(err.Error())
 	return gate.Unchecked
 }
 
@@ -280,7 +282,9 @@ func (s session) reportUnchecked() bool {
 		if u.Axis != "" {
 			axes = string(u.Axis) + " axis"
 		}
-		_, _ = fmt.Fprintf(s.env.Stderr, "%s%s %s: %s\n", uncheckedPrefix, u.Lang, axes, u.Reason)
+		reason := fmt.Sprintf("%s %s: %s", u.Lang, axes, u.Reason)
+		_, _ = fmt.Fprintln(s.env.Stderr, uncheckedPrefix+reason)
+		s.env.Sink.addUnchecked(reason)
 	}
 	return len(s.unchecked) > 0
 }
@@ -358,13 +362,13 @@ func (s session) showLine(l Lang, a Axis, measured, base Counts, hasBase bool) s
 // is not measured: COULD NOT CHECK speaks for it then.
 func (s session) hintMissingRepeated(l Lang, base Counts) { // lighthouse: allow-language
 	if !base.HasRepeatedStrings && !s.notMeasured(l, RepeatedStrings) {
-		_, _ = fmt.Fprintf(s.env.Stdout, missingRepeatedHint, l)
+		s.hint(missingRepeatedHint, l)
 	}
 }
 
-// printRepeated writes the repeated strings of lang that fill the counter: per finding the file,
-// the first line, the quoted value and the number of occurrences, at most maxHard of them.
-func (s session) printRepeated(l Lang) { // lighthouse: allow-language
+// repeatedLines are the repeated strings of lang that fill the counter: per finding the file,
+// the first line, the quoted value and the number of occurrences.
+func (s session) repeatedLines(l Lang) []string { // lighthouse: allow-language
 	var found []Score
 	for _, sc := range s.scores {
 		if sc.Lang == l && sc.Axis == RepeatedStrings {
@@ -381,13 +385,34 @@ func (s session) printRepeated(l Lang) { // lighthouse: allow-language
 		}
 		return a.Func < b.Func
 	})
-	for i, sc := range found {
+	lines := make([]string, 0, len(found))
+	for _, sc := range found {
+		lines = append(lines, fmt.Sprintf("%s:%d: %s %s — %d occurrences", sc.File, sc.Line, sc.Axis, sc.Func, sc.Score))
+	}
+	return lines
+}
+
+// printLines writes at most maxHard lines and a line for the rest.
+func printLines(w io.Writer, lines []string) {
+	for i, line := range lines {
 		if i == maxHard {
-			_, _ = fmt.Fprintf(s.env.Stdout, "… and %d more\n", len(found)-maxHard)
+			_, _ = fmt.Fprintf(w, "… and %d more\n", len(lines)-maxHard)
 			return
 		}
-		_, _ = fmt.Fprintf(s.env.Stdout, "%s:%d: %s %s — %d occurrences\n", sc.File, sc.Line, sc.Axis, sc.Func, sc.Score)
+		_, _ = fmt.Fprintln(w, line)
 	}
+}
+
+// rise writes the counter-rise line of axis a of lang, followed by the repeated strings behind
+// a rise of repeated_strings, and keeps it in the sink.
+func (s session) rise(b Baseline, l Lang, a Axis, measured, base Counts) { // lighthouse: allow-language
+	f := counterFinding(b, l, a, measured, base)
+	_, _ = fmt.Fprintf(s.env.Stdout, "%s:%d: counter-rise %s — %s %d > %d\n", BaselineFile, f.Line, f.Counter, a, f.Measured, f.Baseline)
+	if a == RepeatedStrings {
+		f.Repeated = s.repeatedLines(l)
+		printLines(s.env.Stdout, f.Repeated)
+	}
+	s.env.Sink.addRise(f)
 }
 
 // counterRises writes a counter-rise line for every measured axis above its baseline and says
@@ -406,11 +431,7 @@ func (s session) counterRises(b Baseline) bool {
 				continue
 			}
 			rose = true
-			_, _ = fmt.Fprintf(s.env.Stdout, "%s:%d: counter-rise %s.%s — %s %d > %d\n",
-				BaselineFile, baselineLine(b, l, a), l, counterKey(a), a, measured.get(a), base.get(a))
-			if a == RepeatedStrings {
-				s.printRepeated(l)
-			}
+			s.rise(b, l, a, measured, base)
 		}
 	}
 	return rose
@@ -423,7 +444,7 @@ func (s session) counterHints(b Baseline) bool {
 	for _, l := range s.langs {
 		base, ok := b.Sections[l]
 		if !ok {
-			_, _ = fmt.Fprintf(s.env.Stdout, "no baseline for %s: run lighthouse complexity tighten --init\n", l)
+			s.hint("no baseline for %s: run lighthouse complexity tighten --init", l)
 			continue
 		}
 		measured := CountOver(s.scores, l)
@@ -431,12 +452,17 @@ func (s session) counterHints(b Baseline) bool {
 		for _, a := range counterAxes {
 			if base.has(a) && !s.notMeasured(l, a) && measured.get(a) < base.get(a) {
 				dropped = true
-				_, _ = fmt.Fprintf(s.env.Stdout, "%s.%s dropped from %d to %d: run lighthouse complexity tighten\n",
-					l, counterKey(a), base.get(a), measured.get(a))
+				s.drop(b, l, a, measured, base)
 			}
 		}
 	}
 	return dropped
+}
+
+// drop writes the hint for axis a of lang that dropped below its baseline and keeps it in the sink.
+func (s session) drop(b Baseline, l Lang, a Axis, measured, base Counts) { // lighthouse: allow-language
+	s.hint("%s.%s dropped from %d to %d: run lighthouse complexity tighten", l, counterKey(a), base.get(a), measured.get(a))
+	s.env.Sink.addDrop(counterFinding(b, l, a, measured, base))
 }
 
 // Run is the check: the hard limit always, the counter against the baseline where there is one.
@@ -447,11 +473,12 @@ func Run(o Options, env Env) int {
 	}
 	hard := hardScores(s.scores)
 	printHard(s.env.Stdout, hard)
+	s.env.Sink.addHard(hard)
 	unchecked := s.reportUnchecked()
 	red := len(hard) > 0
 	b, _, err := LoadBaseline(s.root)
 	if err != nil {
-		couldNotCheck(s.env.Stderr, err)
+		couldNotCheck(s.env, err)
 		unchecked = true
 	} else {
 		red = s.counterRises(b) || red
@@ -480,15 +507,18 @@ func Show(o Options, env Env) int {
 		base, hasBase := b.Sections[l]
 		for _, a := range counterAxes {
 			_, _ = fmt.Fprintln(s.env.Stdout, s.showLine(l, a, measured, base, hasBase))
+			s.env.Sink.addCounter(s.counterRow(l, a, measured, base, hasBase))
 		}
 		if hasBase {
 			s.hintMissingRepeated(l, base)
 		}
 	}
-	printHard(s.env.Stdout, hardScores(s.scores))
+	hard := hardScores(s.scores)
+	printHard(s.env.Stdout, hard)
+	s.env.Sink.addHard(hard)
 	unchecked := s.reportUnchecked()
 	if err != nil {
-		return couldNotCheck(s.env.Stderr, err)
+		return couldNotCheck(s.env, err)
 	}
 	if unchecked {
 		return gate.Unchecked
@@ -513,10 +543,10 @@ func Tighten(o Options, env Env, init bool) int {
 		return s.initBaseline(b, err)
 	}
 	if err != nil {
-		return couldNotCheck(s.env.Stderr, err)
+		return couldNotCheck(s.env, err)
 	}
 	if !found {
-		return couldNotCheck(s.env.Stderr, fmt.Errorf("no %s: run lighthouse complexity tighten --init", BaselineFile))
+		return couldNotCheck(s.env, fmt.Errorf("no %s: run lighthouse complexity tighten --init", BaselineFile))
 	}
 	if s.missingSections(b) {
 		return gate.Unchecked
@@ -539,7 +569,7 @@ func (s session) initBaseline(b Baseline, loadErr error) int {
 		sections[l] = CountOver(s.scores, l)
 	}
 	if err := WriteBaseline(s.root, Baseline{Sections: sections}); err != nil {
-		return couldNotCheck(s.env.Stderr, err)
+		return couldNotCheck(s.env, err)
 	}
 	_, _ = fmt.Fprintf(s.env.Stdout, "wrote %s\n", BaselineFile)
 	return exitGreen
@@ -591,7 +621,7 @@ func (s session) lowerBaseline(b Baseline) int {
 		return exitGreen
 	}
 	if err := WriteBaseline(s.root, b); err != nil {
-		return couldNotCheck(s.env.Stderr, err)
+		return couldNotCheck(s.env, err)
 	}
 	return exitGreen
 }

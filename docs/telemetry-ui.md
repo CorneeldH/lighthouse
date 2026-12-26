@@ -94,6 +94,26 @@ zijn:
   aantal geïndexeerde bevindingen;
 - Codex en OpenCode als harness: geen bron tot Explore/exploit.
 
+## Werktijd en wachttijd van de mens
+
+`lighthouse trajectory` en `lighthouse telemetry clocks collect` leggen per issue acht klokken vast
+(tabel `trajectory_clocks`). Drie ervan gaan over de mens, en ze zijn niet hetzelfde:
+
+- **Werktijd van de mens** is de *shapetijd* en het aantal ingrepen. De shapetijd (`dev_shape`) is
+  de tijd dat sessies aan het issue gekoppeld waren, vóór de eerste run. Het is open-sessietijd en
+  dus een bovengrens: een open sessie bewijst niet dat iemand werkt. Zonder run of zonder gekoppelde
+  sessie is de klok *not measured* (`no_run`, `no_linked_session`). De ingrepen
+  (`dev_interventions`) zijn een telling: de vragen aan de mens plus de keren dat een run
+  interactief moest worden.
+- **Wachttijd van de mens** is `Human` in de timeline: een open vraag en de teruggave. Dit is de
+  tijd dat het traject op de mens wacht, niet de tijd dat de mens werkt.
+- `dev_verification` (de verificatietijd van de developer) heeft nog geen bron: de klok staat op
+  *not measured* met reden `no_source`.
+
+Beide staan los van de agenttijd (`Active`, klok `agent_active`) en van de doorlooptijd (de
+`lead_*`-klokken), en worden nooit opgeteld: er is geen totaal. De meting is individueel, voor de
+developer zelf; er is geen aggregatie per persoon.
+
 ## Wat het tabblad vult
 
 Drie opdrachten schrijven wat het tabblad leest; geen ervan draait vanuit het tabblad. De

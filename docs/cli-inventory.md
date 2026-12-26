@@ -21,7 +21,7 @@ Generated from the cobra tree by `TestCLIInventory`; do not edit by hand. Each c
 
 | command | hidden | json | example | exit | stdin |
 |---|---|---|---|---|---|
-| `agent-audit` | no | → #988 | yes | yes | none |
+| `agent-audit` | no | flag | yes | yes | none |
 | `architecture` | no | group | group | group | group |
 | `architecture affected` | no | flag | yes | yes | none |
 | `architecture check` | no | flag | yes | yes | none |
@@ -33,8 +33,8 @@ Generated from the cobra tree by `TestCLIInventory`; do not edit by hand. Each c
 | `brake faults` | no | flag | yes | yes | none |
 | `brake seen` | no | it writes files or forge state and prints one confirmation line; the exit code is the result | yes | the exit codes are in the help of the parent command | none |
 | `channel` | no | it prints one word, release or dev, that a script reads as is | yes | yes | none |
-| `check-hooks` | no | → #988 | yes | yes | none |
-| `check-instructions` | no | → #988 | yes | yes | none |
+| `check-hooks` | no | flag | yes | yes | none |
+| `check-instructions` | no | flag | yes | yes | none |
 | `checkpoint-scan` | yes | a parent command: without a subcommand it only reports a usage error | a parent command: the examples belong to its subcommands | yes | none |
 | `checkpoint-scan entire-remote` | no | plumbing of the pre-push hook: it prints the lines the hook script reads | yes | yes | none |
 | `checkpoint-scan push` | no | a step of the git pre-push hook: git shows its output to the person who pushes | yes | yes | none |
@@ -47,9 +47,9 @@ Generated from the cobra tree by `TestCLIInventory`; do not edit by hand. Each c
 | `codex-usage read` | no | default | yes | yes | none |
 | `compare-reviewers` | yes | flag | yes | yes | none |
 | `complexity` | no | a parent command: without a subcommand it only reports a usage error | a parent command: the examples belong to its subcommands | yes | none |
-| `complexity check` | no | → #988 | yes | yes | none |
+| `complexity check` | no | flag | yes | yes | none |
 | `complexity roots` | no | it prints one Node root per line for the script that installs them | yes | yes | none |
-| `complexity show` | no | → #988 | yes | yes | none |
+| `complexity show` | no | flag | yes | yes | none |
 | `complexity tighten` | no | it writes the baseline file; the file is the result | yes | yes | none |
 | `config` | no | flag | yes | yes | none |
 | `config discard` | no | it writes files or forge state and prints one confirmation line; the exit code is the result | yes | yes | none |
@@ -63,9 +63,9 @@ Generated from the cobra tree by `TestCLIInventory`; do not edit by hand. Each c
 | `direction check` | no | flag | yes | yes | none |
 | `direction refs` | no | flag | yes | yes | none |
 | `evidence` | no | a parent command: without a subcommand it only reports a usage error | a parent command: the examples belong to its subcommands | yes | none |
-| `evidence check` | no | → #988 | yes | yes | none |
+| `evidence check` | no | flag | yes | yes | none |
 | `evidence publish` | no | it writes files or forge state and prints one confirmation line; the exit code is the result | yes | yes | none |
-| `evidence run` | no | → #988 | yes | yes | none |
+| `evidence run` | no | flag | yes | yes | none |
 | `forge` | no | a parent command: without a subcommand it only reports a usage error | a parent command: the examples belong to its subcommands | yes | none |
 | `forge advisory` | no | a parent command: without a subcommand it only reports a usage error | a parent command: the examples belong to its subcommands | yes | none |
 | `forge advisory create` | no | flag | yes | yes | none |
@@ -183,6 +183,8 @@ Generated from the cobra tree by `TestCLIInventory`; do not edit by hand. Each c
 | `state show` | no | flag | yes | the exit codes are in the help of the parent command | none |
 | `steer` | no | flag | yes | yes | none |
 | `telemetry` | no | group | group | group | group |
+| `telemetry clocks` | no | group | group | group | group |
+| `telemetry clocks collect` | no | it writes to lighthouse.db and prints one summary line; a skipped issue is a line on stderr | yes | yes | none |
 | `telemetry collect` | no | it writes to lighthouse.db and prints one line per transcript it skipped | yes | yes | none |
 | `telemetry compare` | no | flag | yes | yes | none |
 | `telemetry components` | no | default | yes | yes | none |
