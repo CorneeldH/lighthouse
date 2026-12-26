@@ -50,10 +50,9 @@ func (l architectureLane) steps() []complexityStep {
 	return nil
 }
 
-// Classification: fails when the check step can go green on a failure (continue-on-error, an if,
-// `|| true`, `set +e`), runs another command, or a trigger, a pin or a placeholder goes.
-func TestArchitectureCheckWorkflowRunsCheckAndKeepsExitCodes(t *testing.T) {
-	lane := architectureFilled(t)
+// checkArchitectureTriggers fails when the pull_request or push trigger goes, or a job masks a failure.
+func checkArchitectureTriggers(t *testing.T, lane architectureLane) {
+	t.Helper()
 	for _, ev := range []string{"pull_request", "push"} {
 		if _, ok := lane.On[ev]; !ok {
 			t.Errorf("no %s trigger in %v", ev, lane.On)
@@ -67,6 +66,11 @@ func TestArchitectureCheckWorkflowRunsCheckAndKeepsExitCodes(t *testing.T) {
 			t.Errorf("the job has continue-on-error")
 		}
 	}
+}
+
+// checkArchitectureStep fails when no step runs exactly the check, or that step can mask a failure.
+func checkArchitectureStep(t *testing.T, lane architectureLane) {
+	t.Helper()
 	found := false
 	for _, s := range lane.steps() {
 		if s.Run == "lighthouse architecture check" {
@@ -79,6 +83,14 @@ func TestArchitectureCheckWorkflowRunsCheckAndKeepsExitCodes(t *testing.T) {
 	if !found {
 		t.Errorf("no step that runs exactly `lighthouse architecture check`")
 	}
+}
+
+// Classification: fails when the check step can go green on a failure (continue-on-error, an if,
+// `|| true`, `set +e`), runs another command, or a trigger, a pin or a placeholder goes.
+func TestArchitectureCheckWorkflowRunsCheckAndKeepsExitCodes(t *testing.T) {
+	lane := architectureFilled(t)
+	checkArchitectureTriggers(t, lane)
+	checkArchitectureStep(t, lane)
 	if strings.Contains(lane.raw, "set +e") {
 		t.Errorf("set +e in the workflow")
 	}
