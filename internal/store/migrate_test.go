@@ -78,8 +78,8 @@ func TestMigrateTwice(t *testing.T) {
 	if !reflect.DeepEqual(schema1, schema2) || v1 != v2 {
 		t.Errorf("schema changed on second open:\n%v (v%d)\n%v (v%d)", schema1, v1, schema2, v2)
 	}
-	if v2 != 40 {
-		t.Errorf("user_version = %d, want 40", v2)
+	if v2 != 41 {
+		t.Errorf("user_version = %d, want 41", v2)
 	}
 	assertTwiceTables(t, s.DB)
 	assertTwiceColumns(t, s.DB)
@@ -1822,8 +1822,8 @@ func TestMigrate0033KeepsSessions(t *testing.T) {
 	if err := migrate(ctx, db, migrationFS); err != nil {
 		t.Fatalf("migrate to 33: %v", err)
 	}
-	if v := userVersion(t, db); v != 40 {
-		t.Fatalf("user_version = %d, want 40", v)
+	if v := userVersion(t, db); v != 41 {
+		t.Fatalf("user_version = %d, want 41", v)
 	}
 	if got := queryInt(t, db, `SELECT count(*) FROM sessions`); got != 2 {
 		t.Fatalf("sessions = %d, want 2", got)
@@ -1922,9 +1922,9 @@ func TestMigrate0038RunsResume(t *testing.T) {
 	}
 }
 
-// TestMigrationTrajectoryClocks0040 proves the trajectory_clocks table: a measured clock needs a
+// TestMigrationTrajectoryClocks0041 proves the trajectory_clocks table: a measured clock needs a
 // value, a clock that is not measurable needs a reason, and one row per (trajectory, clock).
-func TestMigrationTrajectoryClocks0040(t *testing.T) {
+func TestMigrationTrajectoryClocks0041(t *testing.T) {
 	db := bareDB(t)
 	if err := migrate(context.Background(), db, migrationFS); err != nil {
 		t.Fatalf("migrate: %v", err)
