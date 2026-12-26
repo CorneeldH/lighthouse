@@ -14,11 +14,6 @@ const (
 	annStdin   = "agent.stdin"   // payload, prompt or passthrough; none without the annotation
 )
 
-// The findings of the inventory that became issues of milestone 25.
-const (
-	todoCheckJSON = "→ #988" // --json for the findings of the check commands
-)
-
 // Reasons that several commands share.
 const (
 	whyParentJSON    = "a parent command: without a subcommand it only reports a usage error"
