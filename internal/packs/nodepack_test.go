@@ -40,14 +40,18 @@ func TestNodePackStopGates(t *testing.T) {
 	if !strings.Contains(block, "lighthouse imports check") {
 		t.Errorf("the instruction block does not name `lighthouse imports check`:\n%s", block)
 	}
-	var npx []string
+	// The complexity check installs its measurement set with npm and runs nothing through npx.
+	needed := map[string]string{}
 	for _, r := range p.Requires {
-		if r.Tool == "npx" {
-			npx = r.NeededBy
-		}
+		needed[r.Tool] = strings.Join(r.NeededBy, ",")
 	}
-	if got := strings.Join(npx, ","); got != "lighthouse imports check,lighthouse complexity check" {
-		t.Errorf("npx is needed by %v, want [lighthouse imports check lighthouse complexity check]", npx)
+	for tool, want := range map[string]string{
+		"npx": "lighthouse imports check",
+		"npm": "lighthouse gate node,lighthouse complexity check",
+	} {
+		if needed[tool] != want {
+			t.Errorf("%s is needed by [%s], want [%s]", tool, needed[tool], want)
+		}
 	}
 }
 
