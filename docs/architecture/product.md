@@ -3,6 +3,7 @@ area: product
 summary: The lighthouse binary and its command line, self-update, releases, the website and the documentation for users.
 packages:
   - cmd/lighthouse
+  - internal/checkjson
   - internal/cli
   - internal/direction
   - internal/prompt
@@ -42,6 +43,7 @@ paths:
 | Unit | Description |
 |---|---|
 | [cmd/lighthouse](../../cmd/lighthouse) | Command lighthouse installs the lighthouse packages into a repository. |
+| [internal/checkjson](../../internal/checkjson) | Package checkjson holds the shared envelope for the JSON output of the checks. |
 | [internal/cli](../../internal/cli) | Package cli defines the lighthouse command line. |
 | [internal/direction](../../internal/direction) | Package direction checks the shape of the direction documents of a repo: the strategy, the tenets and one area file per area label. |
 | [internal/prompt](../../internal/prompt) | Package prompt reads answers and payloads from a shared input stream. |

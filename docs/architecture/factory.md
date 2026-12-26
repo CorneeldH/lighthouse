@@ -30,7 +30,7 @@ repo_only:
 | [init](init.md) | 18 packages: internal/agentaudit, internal/agentsmd, internal/agentsview, internal/config, internal/created, internal/deps, internal/hostconfig, internal/initcmd, internal/labelmigrate, internal/labels, internal/localinstall, internal/manifest, internal/packs, internal/projectconfig, internal/reconcile, internal/settings, internal/versionskew, pack |
 | [meta](meta.md) | 3 packages: internal/architecture, internal/kpi, internal/maps |
 | [packs](packs.md) | 5 packages: internal/complexity, internal/gate, internal/importcheck, internal/importparse, internal/lintcheck |
-| [product](product.md) | 7 packages: cmd/lighthouse, internal/cli, internal/direction, internal/prompt, internal/redcause, internal/selfupdate, internal/version |
+| [product](product.md) | 8 packages: cmd/lighthouse, internal/checkjson, internal/cli, internal/direction, internal/prompt, internal/redcause, internal/selfupdate, internal/version |
 | [server](server.md) | 12 packages: internal/forgecache, internal/hubsync, internal/inbox, internal/overview, internal/priorities, internal/prioweight, internal/report, internal/server, internal/steer, internal/store, internal/telemetry/report, internal/web |
 | [settings](settings.md) | 1 packages: internal/settingspr |
 | [usage](usage.md) | 3 packages: internal/park, internal/usage, internal/usageguard |

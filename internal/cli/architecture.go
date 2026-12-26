@@ -10,6 +10,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/CorneeldH/lighthouse/internal/architecture"
+	"github.com/CorneeldH/lighthouse/internal/checkjson"
 	"github.com/CorneeldH/lighthouse/internal/config"
 )
 
@@ -26,11 +27,14 @@ func newArchitectureCommand() *cobra.Command {
 // architectureConfig resolves the repo root and config of one subcommand. done is true when the
 // command is finished: opted out (nil error) or COULD NOT CHECK (exit 3).
 func architectureConfig(cmd *cobra.Command, sub string) (root string, cfg architecture.Config, done bool, err error) {
+	return architectureConfigJSON(cmd, sub, false)
+}
+
+// architectureConfigJSON is architectureConfig for a command with --json: under asJSON the
+// COULD NOT CHECK envelope and the off envelope (status ok, no findings) go to stdout.
+func architectureConfigJSON(cmd *cobra.Command, sub string, asJSON bool) (root string, cfg architecture.Config, done bool, err error) {
 	errOut := cmd.ErrOrStderr()
-	couldNot := func(reason string) error {
-		_, _ = fmt.Fprintf(errOut, "architecture %s: COULD NOT CHECK — %s\n", sub, reason)
-		return &exitError{code: exitCouldNotCheck}
-	}
+	couldNot := func(reason string) error { return architectureCouldNot(cmd, sub, asJSON, reason) }
 	root, rerr := config.RepoRoot()
 	if rerr != nil {
 		return "", cfg, true, couldNot("no repository root: LIGHTHOUSE_REPO_ROOT is not set and git rev-parse --show-toplevel failed")
@@ -41,9 +45,40 @@ func architectureConfig(cmd *cobra.Command, sub string) (root string, cfg archit
 	}
 	if cfg.Dir == "" {
 		_, _ = fmt.Fprintf(errOut, "architecture %s: off: [paths] architecture is not set in lighthouse.toml\n", sub)
+		if asJSON {
+			return "", cfg, true, writeCheckJSON(cmd, checkjson.New(nil, nil))
+		}
 		return "", cfg, true, nil
 	}
 	return root, cfg, false, nil
+}
+
+// architectureCouldNot reports COULD NOT CHECK on stderr, as an envelope on stdout under --json,
+// and returns the exit 3 error.
+func architectureCouldNot(cmd *cobra.Command, sub string, asJSON bool, reason string) error {
+	_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "architecture %s: COULD NOT CHECK — %s\n", sub, reason)
+	if asJSON {
+		if err := writeCheckJSON(cmd, checkjson.CouldNotCheck(reason, nil)); err != nil {
+			return err
+		}
+	}
+	return &exitError{code: exitCouldNotCheck}
+}
+
+// architectureFindings prints the findings as text or as one envelope and returns the exit 1
+// error when there is a finding.
+func architectureFindings(cmd *cobra.Command, asJSON bool, lines []string) error {
+	if asJSON {
+		if err := writeCheckJSON(cmd, checkjson.New(directionFindings("architecture.check", lines), nil)); err != nil {
+			return err
+		}
+	} else {
+		printLines(cmd.OutOrStdout(), lines)
+	}
+	if len(lines) > 0 {
+		return &exitError{code: 1}
+	}
+	return nil
 }
 
 func newArchitectureGenerateCommand() *cobra.Command {
@@ -87,11 +122,11 @@ func printLines(w io.Writer, lines []string) {
 }
 
 func newArchitectureCheckCommand() *cobra.Command {
-	return scriptCommand(&cobra.Command{
-		Annotations: agentNotes(annJSON, todoCheckJSON),
-		Use:         "check",
-		Short:       "Check the architecture docs against the repo",
-		Example:     "  lighthouse architecture check",
+	var asJSON bool
+	cmd := scriptCommand(&cobra.Command{
+		Use:     "check",
+		Short:   "Check the architecture docs against the repo",
+		Example: "  lighthouse architecture check",
 		Long: "Prints each finding as path:line: message; notes (the (no test yet) counts) go to stderr.\n" +
 			"go list runs only when a go.mod is tracked; factory.md is required in the lighthouse repo (go.mod and cmd/lighthouse).\n" +
 			"A tracked file under a directory of [paths] retired is a finding, in every repo.\n" +
@@ -99,27 +134,20 @@ func newArchitectureCheckCommand() *cobra.Command {
 			"3 COULD NOT CHECK (no repo root, unparsable lighthouse.toml or front matter, go list or\n" +
 			"git ls-files failed).",
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			root, cfg, done, err := architectureConfig(cmd, "check")
+			root, cfg, done, err := architectureConfigJSON(cmd, "check", asJSON)
 			if done {
 				return err
 			}
 			res, cerr := architecture.Check(root, cfg)
 			if cerr != nil {
-				_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "architecture check: COULD NOT CHECK — %v\n", cerr)
-				return &exitError{code: exitCouldNotCheck}
+				return architectureCouldNot(cmd, "check", asJSON, cerr.Error())
 			}
-			for _, f := range res.Findings {
-				_, _ = fmt.Fprintln(cmd.OutOrStdout(), f)
-			}
-			for _, n := range res.Notes {
-				_, _ = fmt.Fprintln(cmd.ErrOrStderr(), n)
-			}
-			if len(res.Findings) > 0 {
-				return &exitError{code: 1}
-			}
-			return nil
+			printLines(cmd.ErrOrStderr(), res.Notes)
+			return architectureFindings(cmd, asJSON, res.Findings)
 		},
 	})
+	addCheckJSONFlag(cmd, &asJSON)
+	return cmd
 }
 
 func newArchitectureClosesCommand() *cobra.Command {

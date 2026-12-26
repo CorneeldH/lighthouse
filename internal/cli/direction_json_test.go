@@ -6,7 +6,6 @@ import (
 	"testing"
 )
 
-// runDirectionJSON runs `lighthouse direction <args>` and returns the exit code and both streams.
 const (
 	dirCheckArg   = "check"
 	dirRefsArg    = "refs"
@@ -17,6 +16,7 @@ const (
 	dirCouldNot   = "could not check"
 )
 
+// runDirectionJSON runs `lighthouse direction <args>` and returns the exit code and both streams.
 func runDirectionJSON(t *testing.T, args ...string) (code int, out, errOut string) {
 	t.Helper()
 	var o, e bytes.Buffer
