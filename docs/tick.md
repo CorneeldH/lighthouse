@@ -889,7 +889,7 @@ groen is.
   behalve `allow` of `human`) geeft een Besluit `human` met `COULD NOT CHECK` (de fout zelf alleen in de
   log) en de Vraag van regel 16 aan de mens; een Besluit dat niet te plaatsen is laat de run onaangeroerd en
   hervat niets; mislukt een stap na het Besluit, dan vraagt de volgende tick de mens en oordeelt nooit een
-  tweede keer, want de sleutel staat al op de rij. De beoordelaar ziet de tool, het pad, de worktree, de
+  tweede keer, want de sleutel staat al op de rij. De beoordelaar ziet de tool, het opgeloste pad, de opgeloste worktree, de
   issue-tekst en de nieuwste vertrouwde spec en plan, en komt uit dezelfde `[dispatch.question_judge]`
   als bij `question` en `resume` (`internal/cli/permission_judge.go`); hij draait alleen door tick, nooit via
   `lighthouse run`. Op `workplace = "local"` doet het punt niets: in `-p` wordt een permissie geweigerd in

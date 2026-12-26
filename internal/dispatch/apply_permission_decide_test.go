@@ -97,6 +97,22 @@ func TestPermissionDecideAllowThenResume(t *testing.T) {
 	wantAllowResume(t, h, id)
 }
 
+// The judge reads the resolved worktree, as the path it reads is resolved: a note whose worktree
+// is spelled through a link gives the judge the real root. Red when the action carries the
+// worktree of the note unresolved.
+func TestPermissionDecideJudgeReadsResolvedWorktree(t *testing.T) {
+	h, j, id := permissionHarness(t, VerdictAllow, nil)
+	in := permissionTickInput(t, h, id)
+	p := in.Repos[0].Runs[id].Permission
+	p.Worktree = "/link/wt"
+	if _, err := Apply(context.Background(), h.env, Decide(in)); err != nil {
+		t.Fatal(err)
+	}
+	if len(j.inputs) != 1 || j.inputs[0].Worktree != permWt {
+		t.Errorf("judge inputs %+v, want worktree %s", j.inputs, permWt)
+	}
+}
+
 // wantAllowClosed checks tick N of an allow: the agent's Decision allow before the stop, and the
 // row closed as returned with the key, the rule and the resume prompt.
 func wantAllowClosed(t *testing.T, h *harness) {
