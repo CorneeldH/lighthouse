@@ -148,6 +148,16 @@ Anders dan `refresh` en `tick` schrijft dit commando niets: geen alarm, geen cac
   available (N, first expires <tijd>)`). De beslissing verandert daar niet door: Lighthouse zet een
   reset nooit zelf in. De drempels komen uit `[codex_usage] review_pct_session` (90) en `review_pct_week` (95).
   Bij een configfout staat `codex-usage: config: <fout>` op stderr en is de uitkomst `not_measurable`.
+- **Hostgrens.** Een host kan de drempels voor elke repo op die host begrenzen met `[codex_usage]
+  review_pct_session` en `review_pct_week` in `host.toml`. Per sleutel telt de laagste van host en
+  repo: de repo kan alleen strenger zijn dan de host, nooit soepeler. Bij `fallback` sluit `reason`
+  af met ` (limit from host)` of ` (limit from repo)`: de bron van de grens van het venster dat
+  besliste. Een grens van 0 geeft altijd `fallback`. In een devcontainer-run leest `budget` de
+  hostgrens uit `<LIGHTHOUSE_STATE_DIR>/codex-usage-limits.toml`, dat de tick schrijft. Bestaat
+  een hostbron maar is hij onleesbaar of ongeldig, dan is de uitkomst `fallback` met `reason`
+  `host limit unreadable: <fout>`, zonder meting; ontbreekt hij, dan telt alleen de repo. Alleen de
+  tick van de controller schrijft dat bestand (en haalt het weg zodra `host.toml` geen
+  `[codex_usage]` meer heeft): een run op een andere node ziet de hostgrens van de controller niet.
 - Een gebruiksfout (onbekend subcommando, extra argument) is exitcode 2.
 
 ## Rapport
