@@ -445,3 +445,30 @@ func TestArchitectureClosesNoLighthouseExitsZero(t *testing.T) {
 func TestArchitectureClosesMissingFactoryInLighthouse(t *testing.T) {
 	TestArchitectureClosesCouldNot(t)
 }
+
+// Classification: cli-output. Fails when a tracked file under [paths] retired stops giving exit 1 with
+// path:1: on stdout in a repo without go.mod, or a repo without such a file stops giving exit 0.
+func TestArchitectureCheckRetiredWithoutGoMod(t *testing.T) {
+	toml := "[project]\nlanguage = \"en\"\n\n[paths]\narchitecture = \"docs/architecture\"\nretired = [\"docs/specs/\"]\n"
+	directionRepo(t, map[string]string{
+		tomlFile:          toml,
+		readmeDoc:         readmeBody,
+		"docs/specs/a.md": "old\n",
+	})
+	isolateGit(t)
+	gitStageAll(t)
+	code, out, errOut := runArchitecture(t, archCheck)
+	if code != 1 || !strings.Contains(out, "docs/specs/a.md:1: ") {
+		t.Errorf(outFmt, code, out, errOut)
+	}
+	if err := os.Remove("docs/specs/a.md"); err != nil {
+		t.Fatal(err)
+	}
+	gitStageAll(t)
+	if code, out, errOut := runArchitecture(t, archGenerate); code != 0 {
+		t.Fatalf("generate: "+outFmt, code, out, errOut)
+	}
+	if code, out, errOut := runArchitecture(t, archCheck); code != 0 || out != "" {
+		t.Errorf(outFmt, code, out, errOut)
+	}
+}

@@ -56,9 +56,7 @@ func Check(root string, cfg Config) (Result, error) {
 	checkPackages(r, owners, readme, add)
 	checkSkills(r, owners, readme, add)
 	checkMultiOwned(owners, areas, add)
-	if r.IsLighthouse() {
-		checkRetiredDir(r, add)
-	}
+	checkRetiredDir(r, add)
 
 	if system == nil {
 		add(readme, 1, "system doc is missing")
@@ -123,14 +121,14 @@ func checkSkills(r *Repo, owners map[string][]string, readme string, add addFunc
 	}
 }
 
-// retiredDir is the map of old specs and plans, removed in #835: it must not come back.
-const retiredDir = "docs/developer/planning/"
-
-// checkRetiredDir reports each tracked file under the retired planning directory.
+// checkRetiredDir reports each tracked file under a directory of [paths] retired.
 func checkRetiredDir(r *Repo, add addFunc) {
-	for _, t := range r.Tracked {
-		if strings.HasPrefix(t, retiredDir) {
-			add(t, 1, "file under %s: the directory is retired, specs and plans live in .lighthouse/work/ and the issue", retiredDir)
+	for _, dir := range r.Config.Retired {
+		prefix := path.Clean(strings.ReplaceAll(dir, "\\", "/")) + "/"
+		for _, t := range r.Tracked {
+			if strings.HasPrefix(t, prefix) {
+				add(t, 1, "file under %s: the directory is retired (see [paths] retired in lighthouse.toml)", prefix)
+			}
 		}
 	}
 }

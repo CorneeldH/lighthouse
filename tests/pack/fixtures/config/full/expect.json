@@ -81,6 +81,14 @@
  },
  {
   "args": [
+   "paths.retired"
+  ],
+  "rc": 0,
+  "stdout": "r\ns t\n",
+  "stderr": ""
+ },
+ {
+  "args": [
    "paths.mirror_exceptions"
   ],
   "rc": 0,

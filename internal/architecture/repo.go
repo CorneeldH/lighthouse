@@ -24,9 +24,10 @@ import (
 
 // Config is the part of lighthouse.toml this package reads.
 type Config struct {
-	Dir      string // [paths] architecture, slash-separated, relative to root; "" means off
-	AreasDir string // [paths] areas
-	Repo     string // [forge] repo, "owner/name"; "" when unset
+	Dir      string   // [paths] architecture, slash-separated, relative to root; "" means off
+	AreasDir string   // [paths] areas
+	Repo     string   // [forge] repo, "owner/name"; "" when unset
+	Retired  []string // [paths] retired: directories where no tracked file may exist, relative to root
 }
 
 // Package is one Go package of the module.
@@ -54,13 +55,14 @@ type Repo struct {
 	Tracked  []string  // git ls-files, sorted
 }
 
-// ReadConfig reads [paths] architecture and areas and [forge] repo; a missing lighthouse.toml is an empty
+// ReadConfig reads [paths] architecture, areas and retired and [forge] repo; a missing lighthouse.toml is an empty
 // config, an unparsable one an error.
 func ReadConfig(root string) (Config, error) {
 	var raw struct {
 		Paths struct {
-			Architecture string `toml:"architecture"`
-			Areas        string `toml:"areas"`
+			Architecture string   `toml:"architecture"`
+			Areas        string   `toml:"areas"`
+			Retired      []string `toml:"retired"`
 		} `toml:"paths"`
 		Forge struct {
 			Repo string `toml:"repo"`
@@ -69,7 +71,7 @@ func ReadConfig(root string) (Config, error) {
 	if _, err := toml.DecodeFile(filepath.Join(root, "lighthouse.toml"), &raw); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return Config{}, err
 	}
-	cfg := Config{Dir: raw.Paths.Architecture, AreasDir: raw.Paths.Areas, Repo: raw.Forge.Repo}
+	cfg := Config{Dir: raw.Paths.Architecture, AreasDir: raw.Paths.Areas, Repo: raw.Forge.Repo, Retired: raw.Paths.Retired}
 	if err := cfg.validate(); err != nil {
 		return Config{}, err
 	}
@@ -78,7 +80,12 @@ func ReadConfig(root string) (Config, error) {
 
 // validate rejects a configured directory that is absolute or does not stay inside the repo.
 func (c Config) validate() error {
-	for key, p := range map[string]string{"architecture": c.Dir, "areas": c.AreasDir} {
+	paths := []struct{ key, p string }{{"architecture", c.Dir}, {"areas", c.AreasDir}}
+	for _, p := range c.Retired {
+		paths = append(paths, struct{ key, p string }{"retired", p})
+	}
+	for _, kp := range paths {
+		key, p := kp.key, kp.p
 		if p == "" {
 			continue
 		}
