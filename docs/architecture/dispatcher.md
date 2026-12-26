@@ -269,13 +269,11 @@ The `adopt` point (#1083): the action is repo-level, with no issue and no slot. 
 - `SwapFree` or `some` pressure as the memory-pressure signal: swap at 98 % with PSI 0.0 is a calm host, and `full` is the time all tasks stall; `avg60` follows a sustained state where `avg10` jumps on a spike and `avg300` reacts late. The 10.1 of the issue fixture is an assumed value and the default 5.0 a chosen one, not derived from measurements. Ruling AC4: a host with PSI above 5.0 and no key stops starting; the brake is on by default where PSI is readable.
 - A memory brake on another node: forge reports no memory per node, so `slots` is the rule.
 - The ACP lane or a push channel for a remote run: a failed push looks like silence, and the argument contract would depend on forge.
-- A timer or process per scheduled job: it bypasses the workplace and the brake.
+- A timer or process per scheduled job: it bypasses the workplace and the brake. Fix-pr or a resume for a scheduled run: a fresh start next period is simpler.
 - A second store for reflect lessons, or a fixed finding key Go counts: the decision issue is all a round keeps, and a key list would become a second taxonomy; the agent clusters, Go counts trajectories.
-- Fix-pr or a resume for a scheduled run: a fresh start next period is simpler.
 - Freeing a slot only after a successful stop: it couples every start to its closing run.
 - The pusher inline in the tick: a review takes minutes and the token would live in the tick.
-- The tick spotting unpushed workflow commits itself: guesswork; `next: push-workflows` is explicit.
-- A run declaring that a workflow fits the intent: the run would judge its own work.
+- The tick spotting unpushed workflow commits itself: guesswork; `next: push-workflows` is explicit. A run declaring that a workflow fits the intent: the run would judge its own work.
 - The answer classifier before the git check: `ok` on a pushed SHA would run the pusher for nothing.
 - Stored waiting-time columns per trajectory: a second store of what `runs` already knows.
 - Reading a run's cause back from its stored prompt: the prompt text would become a storage format.

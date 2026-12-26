@@ -73,7 +73,7 @@ Regels voor wijzigen, omdat oude records geldig moeten blijven:
 
 `lighthouse telemetry mutation --package <pad> --report <gremlins-rapport> [--repo-dir <dir>] [--db <pad>] [--json]` leest het
 JSON-rapport van `gremlins unleash` (gepind, zie [pins.md](pins.md)) voor één Go-package en schrijft één score-record.
-`0043_mutation_scores.sql` registreert de naam als `numeric` met bereik 0 tot 1, onderwerpsoort `cli_run` en het package
+`0044_mutation_scores.sql` registreert de naam als `numeric` met bereik 0 tot 1, onderwerpsoort `cli_run` en het package
 (bijvoorbeeld `internal/pusher`) als verplichte dimensie. De bron is `mutation`, de beoordelaar code.
 
 De waarde is `KILLED / (KILLED + LIVED)`: alleen gedode en overlevende mutanten tellen; `NOT COVERED`, `RUN TIMED OUT` en
