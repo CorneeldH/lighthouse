@@ -728,7 +728,7 @@ func TestLoadTelemetry(t *testing.T) {
 
 func TestLoadTelemetryOtelDir(t *testing.T) {
 	dir := t.TempDir()
-	got, err := LoadTelemetry(writeHost(t, "[telemetry]\notel_dir = \""+dir+"\"\n"))
+	got, err := LoadTelemetry(writeHost(t, "[telemetry]\notel_dir = '"+dir+"'\n"))
 	if err != nil || got.OtelDir != dir {
 		t.Errorf("absolute: LoadTelemetry = %+v, %v; want OtelDir %q", got, err, dir)
 	}

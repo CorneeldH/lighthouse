@@ -2,6 +2,7 @@ package otel
 
 import (
 	"encoding/json"
+	"math"
 	"strconv"
 	"strings"
 	"time"
@@ -131,6 +132,9 @@ func translateResource(rl resourceLogs) (events []Event, untranslatable int) {
 // smallInt reads a resource attribute as an int; non-numeric or absent is 0.
 func smallInt(a attrs, key string) int {
 	n, _ := a.int(key)
+	if n < math.MinInt32 || n > math.MaxInt32 {
+		return 0
+	}
 	return int(n)
 }
 
