@@ -212,9 +212,30 @@ func decodePayload(t *testing.T, tmp string, now time.Time, event, matcher strin
 }
 
 // checkEditWritePayload checks the file_path of an Edit|Write payload.
+// toolName is the tool_name of a decoded payload; "" when it has none.
+func toolName(m map[string]any) string {
+	name, _ := m["tool_name"].(string)
+	return name
+}
+
+// toolInput is the tool_input of a decoded payload; nil when it has none.
+func toolInput(m map[string]any) map[string]any {
+	input, _ := m["tool_input"].(map[string]any)
+	return input
+}
+
+// checkSkillPayload fails unless m is a Skill call that names a skill.
+func checkSkillPayload(t *testing.T, m map[string]any) {
+	t.Helper()
+	input := toolInput(m)
+	if toolName(m) != "Skill" || input["skill"] == "" || input["skill"] == nil {
+		t.Fatalf("PreToolUse Skill: tool_name %v, tool_input %v; want Skill and a skill name", toolName(m), input)
+	}
+}
+
 func checkEditWritePayload(t *testing.T, m map[string]any) {
 	t.Helper()
-	input, _ := m["tool_input"].(map[string]any)
+	input := toolInput(m)
 	path, _ := input["file_path"].(string)
 	if path == "" || strings.HasSuffix(path, ".md") || !filepath.IsAbs(path) {
 		t.Fatalf("Edit|Write: file_path %q, want an absolute path without .md", path)
@@ -256,15 +277,13 @@ func TestPayloadPerEvent(t *testing.T) {
 
 	for _, event := range []string{"PreToolUse", "PostToolUse", "PostToolUseFailure"} {
 		m := decodePayload(t, tmp, now, event, "Bash")
-		input, _ := m["tool_input"].(map[string]any)
-		if m["tool_name"] != "Bash" || input["command"] != "true" {
-			t.Fatalf("%s Bash: tool_name %v, tool_input %v; want Bash and command \"true\"", event, m["tool_name"], input)
+		input := toolInput(m)
+		if toolName(m) != "Bash" || input["command"] != "true" {
+			t.Fatalf("%s Bash: tool_name %v, tool_input %v; want Bash and command \"true\"", event, toolName(m), input)
 		}
 	}
 
-	if name, input := toolCall("Skill", tmp); name != "Skill" || input["skill"] == "" {
-		t.Fatalf("Skill matcher: tool %q, input %v; want Skill and a skill name", name, input)
-	}
+	checkSkillPayload(t, decodePayload(t, tmp, now, "PreToolUse", "Skill"))
 	checkEditWritePayload(t, decodePayload(t, tmp, now, "PostToolUse", "Edit|Write"))
 
 	for _, c := range []struct{ event, matcher string }{
