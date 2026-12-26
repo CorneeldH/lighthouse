@@ -266,3 +266,21 @@ func TestReadTranscriptsKeepsFirstOccurrencePerToolUseID(t *testing.T) {
 		t.Fatalf("ids = %v, want %v", ids, want)
 	}
 }
+
+// Red when a root with glob syntax in its name (a CI TMPDIR such as `lh link\x`) finds no transcript.
+func TestReadTranscriptsRootWithGlobSyntax(t *testing.T) {
+	root := filepath.Join(t.TempDir(), `lh [link]\x*`)
+	if err := os.MkdirAll(filepath.Join(root, "p"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "p", "a.jsonl"), []byte(askLine("toolu_X", "Q?")), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	items, err := ReadTranscripts(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(items) != 1 {
+		t.Fatalf("items = %d, want 1", len(items))
+	}
+}

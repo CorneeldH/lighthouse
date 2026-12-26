@@ -13,8 +13,6 @@ packages:
   - internal/nodeapi
   - internal/nodeserve
   - internal/pusher
-  - internal/questionright
-  - internal/questionstat
   - internal/repoconfig
   - internal/review/compare
   - internal/runs
@@ -51,8 +49,6 @@ packages:
 | [internal/nodeapi](../../internal/nodeapi) | Package nodeapi is the wire contract between the tick and lighthouse serve on a kenn-forge node: the route paths, the version and the bodies both sides share. |
 | [internal/nodeserve](../../internal/nodeserve) | Package nodeserve is the node-API of lighthouse serve on a kenn-forge node: what the tick does locally on self, serve does here for a run on this node. |
 | [internal/pusher](../../internal/pusher) | Package pusher is the deterministic step that pushes workflow changes for a controller run: the run's worktree is untrusted input, so every check reads the pusher's own bare clone. |
-| [internal/questionright](../../internal/questionright) | Package questionright holds the decision right per question kind: who answers a question of a given kind, the human (ask) or the agent itself (self). |
-| [internal/questionstat](../../internal/questionstat) | Package questionstat measures how often the recommended choice of a question wins, per kind of question. |
 | [internal/repoconfig](../../internal/repoconfig) | Package repoconfig reads the parts of a served repository's lighthouse.toml that lighthouse tick needs: the forge slug, the board, and the [controller] table. |
 | [internal/review/compare](../../internal/review/compare) | Package compare reads the review records for the first comparison of #573: what the second reviewer adds to the first. |
 | [internal/runs](../../internal/runs) | Package runs keeps the run state of the dispatcher: which issue or schedule has an open run, and how often a trigger has been tried. |
@@ -157,7 +153,6 @@ The `adopt` point (#1083): the action is repo-level, with no issue and no slot. 
 - **The widening watch.** The tick measures per merge candidate of its own repo (`dispatch.MergeCandidate`) whether it widens `[decisions]` (`forge.PR.WidensDecisions`, `widens`): a point whose decider has a higher `decision.Rank` on the head than on the merge-base. A git failure before the tick knows whether `lighthouse.toml` is touched is unknown (`forge.PR.WideningUnknown`): no route merges the PR that tick, nothing is asked or refused (`wideningGate`, `mergeNow`), and the tick saves no fingerprint for the repo (`mustRegather`), so the next tick measures again. Once `lighthouse.toml` is touched the measurement fails closed: a read or parse error counts as widening. `mergeReady` and the merge-pusher gate hold such a PR with a decisions-change Question until a human yes, on every merge route; a scheduled job refuses it with `PR #<n> widens [decisions]`.
 - **Binding of an answer.** A human answer counts only against the row that asked: the newest asking row of this issue (by `StartedAt`) with a record of that point on that object. A comment of the login of the lighthouse token is never read as an answer to a merge or decisions-change Question, so the token must be a login other than the human who answers. Without an asking row the issue goes back with `reason_answer_no_object`.
 - **Shadow measurement.** When a human decides, `decision.shadow` records the advice of the asking row as a score (`apply_shadow.go`; see [scores.md](../scores.md)); it never blocks an action.
-- **Decision right per question kind (#877).** `internal/questionright` reads `[question_rights]` (`ask` or `self` per kind `technical`, `interaction`, `model`; unset or invalid is `ask`). `internal/questionstat` reads the AskUserQuestion calls of transcripts and the controller Questions, classifies each sub-question by kind and counts how often the recommended choice wins; it also builds the scores `question.recommendation` and `question.answer`. The dispatcher writes them continuously: `decide` puts the labels of a human answer on the resume (`AnswerScores`, kind from the `kind:` header of the Question) and `apply_question_score.go` records them after the claim; a log line on error, never a failed action. `lighthouse questions measure --write-scores` writes the history with the same `source_id`, so a sub-question is never scored twice. See [scores.md](../scores.md#de-scores-questionrecommendation-en-questionanswer-877).
 
 ## Invariants
 

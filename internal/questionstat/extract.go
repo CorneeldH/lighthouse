@@ -93,11 +93,10 @@ type transcriptLine struct {
 // per sub-question of every AskUserQuestion call, paired with its toolUseResult.answers. The first occurrence of a tool_use id counts, across files and within one. A
 // line that is not JSON, or a result without toolUseResult, is skipped; the question then has no answer.
 func ReadTranscripts(root string) ([]Item, error) {
-	files, err := filepath.Glob(filepath.Join(root, "*", "*.jsonl"))
+	files, err := TranscriptFiles(root)
 	if err != nil {
 		return nil, err
 	}
-	slices.Sort(files)
 	var items []Item
 	seen := map[string]bool{}
 	for _, f := range files {
@@ -108,6 +107,33 @@ func ReadTranscripts(root string) ([]Item, error) {
 		items = append(items, got...)
 	}
 	return items, nil
+}
+
+// TranscriptFiles lists root/*/*.jsonl in sorted order. It reads the directories itself instead of
+// using filepath.Glob: Glob takes `\`, `[` and `*` in root for pattern syntax, so a root such as
+// `lh link\x` matched nothing and the measurement silently saw no transcript.
+func TranscriptFiles(root string) ([]string, error) {
+	dirs, err := os.ReadDir(root)
+	if err != nil {
+		return nil, err
+	}
+	var files []string
+	for _, d := range dirs {
+		if !d.IsDir() {
+			continue
+		}
+		sub, err := os.ReadDir(filepath.Join(root, d.Name()))
+		if err != nil {
+			continue // an unreadable project directory holds no transcript we can count
+		}
+		for _, e := range sub {
+			if strings.HasSuffix(e.Name(), ".jsonl") {
+				files = append(files, filepath.Join(root, d.Name(), e.Name()))
+			}
+		}
+	}
+	slices.Sort(files)
+	return files, nil
 }
 
 // FileError names the file by its base name only: the full path and the project directory of a

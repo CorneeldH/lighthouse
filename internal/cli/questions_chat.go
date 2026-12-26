@@ -5,8 +5,6 @@ import (
 	"encoding/json"
 	"io"
 	"os"
-	"path/filepath"
-	"slices"
 	"strings"
 
 	"github.com/CorneeldH/lighthouse/internal/questionstat"
@@ -44,11 +42,10 @@ func sampleFiles(files []string, n int) []string {
 // readChatShare counts, in n transcripts of root (root/*/*.jsonl) chosen with the fixed
 // sampleSeed, the assistant messages with text and those that state a preference without asking.
 func readChatShare(root string, n int) (chatShare, error) {
-	files, err := filepath.Glob(filepath.Join(root, "*", "*.jsonl"))
+	files, err := questionstat.TranscriptFiles(root)
 	if err != nil {
 		return chatShare{}, err
 	}
-	slices.Sort(files)
 	files = sampleFiles(files, n)
 	share := chatShare{Transcripts: len(files)}
 	for _, f := range files {
