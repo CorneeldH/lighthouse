@@ -37,7 +37,7 @@ tag_prefix = "rust-v"   # standaard "v"
 
 Een tool kan een binary zijn die zijn versie alleen via ldflags kent: `gremlins` (mutatiemeting, #620) staat niet
 in `go.mod` en wordt niet gebundeld. Een kale `go install github.com/go-gremlins/gremlins/cmd/gremlins@v0.10.2`
-geeft versie `dev`, dus installeer de release-binary: download `gremlins_0.10.2_linux_amd64.tar.gz` van de
+geeft versie `dev`, dus installeer de release-binary: download de asset voor je platform van de gepinde versie van de
 GitHub-release, controleer hem tegen `checksums.txt` en zet `gremlins` op het pad. `gremlins --version` toont dan
 `gremlins version 0.10.2 linux/amd64`, en de pin heeft `version_args = ["--version"]`.
 
