@@ -291,10 +291,13 @@ line on stderr, and the command still exits 0 with the remaining repos, as `serv
 `GH_TOKEN`/`GITHUB_TOKEN`, these commands (and `inbox` and `priorities`) first fall back on the token
 of `gh auth token` (glab for a GitLab repo), so a logged-in `gh` is enough.
 
-`GET /api/inbox` joins that overview with the priorities `serve` also keeps in memory: it makes no
-forge call of its own, and it answers 502 when either of the two failed (503 without repositories or token), never half a stack.
-`lighthouse inbox` prints the same two stacks (`--json`: the body of the endpoint); like
-`lighthouse questions` it reads the forge fresh, with the same repositories, flags and exit codes.
+`GET /api/inbox` and `GET /api/priorities` read per repository (see [priorities](priorities.md#laden-per-repo)): `serve` builds
+the overview and the priorities of a repository only while someone asks for it (a request keeps it awake for 10 minutes), and a request
+makes no forge call and never waits. A repository whose build fails keeps its last good data and shows the error and the time of that
+data on the page (`sources` in the body); the other repositories are not affected. 503 only without any configured repository.
+The forge calls of `serve` are capped at 8 at once per repository and 16 in total, each at most 10 s.
+`lighthouse inbox` prints the same two stacks (`--json`: the body of the endpoint, with `sources`); like
+`lighthouse questions` it reads the forge fresh, repositories in parallel (60 s per repository), with the same flags and exit codes.
 
 A new question or return is on the page within one tick interval (3 minutes) of its comment. The
 worst case is 90 s until the next build starts, 60 s for that build and 15 s until the page polls:

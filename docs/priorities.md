@@ -48,9 +48,35 @@ met de queries waar ze over gingen.
 `lighthouse serve` toont naast de overview een tabblad Priorities (`#priorities`) met drie
 weergaven: een afhankelijkhedengraaf van open issues, een milestone-weergave met voortgang
 (`Done` van `Done + Open`, waarbij `Open` het aantal open issues is uit de lijst open issues van `Planning.Issues`, per milestone geteld) en, als laatste rij daarvan, de *Backlog*: de open issues zonder milestone, of in een gesloten milestone. De Backlog is ingeklapt en toont dan alleen de tellingen; een klik op *Backlog* klapt hem uit, en de browser onthoudt dat. Heeft geen enkele repo in beeld een open milestone, dan staan dezelfde issues open onder de naam *Open issues*, zonder in- en uitklappen. De blokjes van de Backlog hebben een vaste breedte met het nummer erin en lopen door over zoveel regels als nodig; ze staan in dezelfde volgorde als het open werk in een milestone-balk. De schakelaar *Blocks* kiest die volgorde voor alle rijen: *State* (de standaard, zie *Toestand van een issue*) of *Number*, met de gesloten issues voorop en daarna op nummer; de browser onthoudt de keuze. De tooltip noemt de titel, een gesloten milestone (`<milestonetitel> (closed)`) en, met meer dan één repo in beeld, de repo. Een bewaarde oude voorkeur voor de tab *Backlog* of *Without milestone* opent Milestones. De derde weergave, *Status*, is een kanban met een kolom per toestand, van links naar rechts: needs session, to do, active, needs action, done. *Blocked* is geen kolom: een geblokkeerd issue staat in de kolom van zijn toestand, met het kruis over het statusblokje en eronder waarop het wacht: `waits on <nr>` (de laagste open blocker, zonder `#`), `waits on external` bij `blocked_external`, of `waits on issue` bij een `blocked_issue` zonder `blocked_by`-relatie (GitLab Free). Elke kaart heeft een kleurstrook in de kleur van de milestone (grijs voor een issue zonder milestone of in een gesloten milestone), het nummer (onderstreept bij needs session en needs action), de titel en, alleen bij een lopende run of status Controller, het label `controller`, of bij status In progress het label `interactive`. Binnen een kolom staan eerst de kaarten die nergens op wachten, dan die op een issue wachten (`waits on <nr>` en `waits on issue`) en dan die op een derde wachten (`waits on external`); daarbinnen op prio-gewicht aflopend en dan op nummer oplopend (in *active* zakt het werk van de controller, in *needs action* gaat een kaart met een open vraag eerst); de kolom *done* bevat alleen gesloten issues van open milestones en staat op nummer aflopend en toont er 5, met een knop `+ N more` voor de rest. Een filter met een chip per milestone, plus *Without milestone*, bepaalt welke issues in beeld zijn; de keuze staat per browser in `localStorage` onder `lighthouse.priorities`, veld `milestones`. Een tweede filter, *Waits*, heeft een chip per soort wachten: *not waiting*, *waits on issue* en *waits on external*; die keuze staat in het veld `waits` (`null` is alles aan), en ook de kolom *done* telt als *not waiting*. Op Status staat dit filter op de plek van de legenda: de kolommen noemen de toestand al. Het getal op de tab is het aantal open issues in beeld na beide filters, zonder de kolom *done*. De server bouwt de
-gegevens in een eigen refresher, los van de overview, elke **300 s** (`PrioritiesInterval`) en
+gegevens per repo, in een eigen refresher los van de overview, elke **300 s** (`PrioritiesInterval`) en
 levert ze op `/api/priorities`. De pagina leest, op één plek na: de rang van een milestone
 (zie het volgende kopje).
+
+## Laden per repo
+
+`lighthouse serve` houdt per repo één `RepoCache` met twee refreshers: overview (90 s) en planning
+(300 s). Ze bouwen alleen voor een repo die iemand heeft gevraagd (`OnDemand`): een vraag houdt de
+repo 10 minuten wakker, de pagina vraagt elke 15 s. Een request leest alleen het geheugen en wacht
+nooit op de forge. Een mislukte bouw laat de laatste goede waarde staan; de repo staat dan als
+`failed` in `sources`, met `error` en `built_at` van die waarde.
+
+- **`sources`.** `/api/priorities` en `/api/inbox` geven een regel per geconfigureerde repo, in
+  configuratievolgorde: `state` (`off`, `failed`, `loading`, `ready`), `refreshing`, `built_at` en
+  `error`. `off` is een repo die de aanvraag niet vraagt; een repo die niet opent (geen token,
+  laadfout, dubbele slug; dan staat het configuratiepad als slug) is `failed`, behalve als hij
+  ook niet gevraagd is: dan `off`. Zonder enige geconfigureerde repo is het antwoord 503.
+- **Parameters.** `/api/priorities?repos=a/b,c/d` vraagt alleen die repo's; alleen de letterlijke
+  waarde `none` betekent geen enkele, een lege lijst betekent alle. `/api/inbox?hidden=a/b` vraagt
+  alle repo's behalve die. Een onbekende slug wordt genegeerd.
+- **Forge-aanroepen.** In `serve` een plafond van 8 gelijktijdige aanroepen per repo en 16 samen,
+  10 s per aanroep inclusief de body; in de CLI en de tick 30 s per aanroep. Een bouw heeft 60 s
+  per repo en soort (`BuildTimeout`). Elke afgeronde bouw schrijft een logregel (repo, soort, duur,
+  aanroepen, fout).
+- **Streng.** `/api/questions` en `/api/returned` blijven één strenge lezing (`Cache.Strict`):
+  502 bij een mislukte overview, 503 zonder forge. De rang van een milestone schrijft
+  `PatchPlanning` in de planning van die ene repo.
+- **CLI.** `lighthouse priorities --json` en `lighthouse inbox --json` hebben dezelfde `sources`;
+  de CLI leest de repo's parallel, met 60 s per repo.
 
 ## De rang van een milestone schrijven
 

@@ -13,7 +13,11 @@ controller.
 - Een fout gaat vóór oude data, en een fout of lege lijst is nooit een leeg vlak; elk blok toont data,
   een lege-melding of een foutmelding
   ([forge-blokken cache](https://github.com/CorneeldH/lighthouse/issues/307),
-  [UI voor M1](https://github.com/CorneeldH/lighthouse/pull/109)).
+  [UI voor M1](https://github.com/CorneeldH/lighthouse/pull/109)). Uitzondering voor Priorities en
+  Inbox: een repo waarvan de bouw faalt houdt zijn laatste goede data, mits de pagina de fout en het
+  tijdstip van die data erbij toont (`sources` met `error` en `built_at`), zodat één falende repo
+  de andere niet verbergt ([#1137](https://github.com/CorneeldH/lighthouse/issues/1137)).
+  `/api/questions` en `/api/returned` blijven onverkort: een mislukte bouw geeft 502, geen oude data.
 - Wat niet meetbaar is, ziet er niet uit als 0%: de UI stuurt op de toestand, niet op een getal
   ([UI voor M1](https://github.com/CorneeldH/lighthouse/pull/109)).
 - De UI leidt geen eigen status af die afwijkt van wat tick en triage beslissen; regel en weergave
