@@ -118,7 +118,10 @@ test('no token: serve names the repo it cannot read, even when the test process 
     }
   }
 
-  await expect(page.getByRole('region', { name: 'Inbox' }).getByRole('alert')).toContainText(/^test\/repo: no GitHub token: set GH_TOKEN or GITHUB_TOKEN/)
+  // No retry recovers a repo serve could not open, so the line does not promise one.
+  const line = page.getByRole('region', { name: 'Inbox' }).getByRole('alert')
+  await expect(line).toContainText(/^test\/repo: no GitHub token: set GH_TOKEN or GITHUB_TOKEN/)
+  await expect(line).not.toContainText('retries')
   for (const name of STACKS) {
     await expect(page.getByRole('region', { name })).not.toContainText('Nothing needs')
   }

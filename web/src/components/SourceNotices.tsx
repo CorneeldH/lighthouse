@@ -3,7 +3,9 @@ import type { JSX } from 'react'
 import type { SourceStatus } from '@/api/lighthouse'
 import { formatClock } from '@/lib/format'
 
-// The next step of a failed line (UI-16): the page polls a failed repo again by itself.
+// The next step of a failed refresh (UI-16): the page polls a failed repo again by itself. Only a
+// repo with data gets it: a repo without data may be one serve could not open (no token, a load
+// error), which no retry recovers.
 const RETRY = '. The page retries by itself.'
 
 // The text of one source, or null when it asks for no line.
@@ -13,8 +15,8 @@ function noticeText(s: SourceStatus): string | null {
     // names the repo already.
     const own = `${s.slug}: `
     const error = s.error?.startsWith(own) ? s.error.slice(own.length) : s.error
-    const cause = (error || 'refresh failed').replace(/\.$/, '')
-    return s.built_at ? `${s.slug}: refresh failed, showing data from ${formatClock(s.built_at)}. ${cause}` : `${s.slug}: ${cause}`
+    if (!s.built_at) return `${s.slug}: ${(error || 'refresh failed').replace(/\.$/, '')}.`
+    return `${s.slug}: refresh failed, showing data from ${formatClock(s.built_at)}. ${(error || 'unknown error').replace(/\.$/, '')}`
   }
   if (s.state === 'loading') return `${s.slug}: loading…`
   if (s.refreshing) {
@@ -39,7 +41,7 @@ export function SourceNotices({ sources, requested }: { sources: SourceStatus[];
             <CircleExclamationPoint aria-hidden className="mt-0.5 size-4 flex-none text-error-mark" />
             <span>
               {text}
-              <span className="text-on-surface-variant">{RETRY}</span>
+              {source.built_at && <span className="text-on-surface-variant">{RETRY}</span>}
             </span>
           </p>
         ) : (

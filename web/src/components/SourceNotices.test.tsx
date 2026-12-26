@@ -22,16 +22,19 @@ describe('SourceNotices', () => {
     expect(line.textContent).toMatch(/retries by itself/)
   })
 
-  it('[UI-16] a failed repo without data shows only the error, no time', () => {
+  it('[UI-16] a failed repo without data shows only the error: no time, and no retry serve will not make', () => {
     renderNotices([src('o/p', 'failed', { error: 'no token' })], ['o/p'])
-    const line = screen.getByRole('alert')
-    expect(line.textContent).toMatch(/^o\/p: no token\./)
-    expect(line.textContent).not.toMatch(/showing data from/)
+    expect(screen.getByRole('alert').textContent).toBe('o/p: no token.')
+  })
+
+  it('a failed repo with data but without an error never repeats refresh failed', () => {
+    renderNotices([src('o/p', 'failed', { built_at: AT })], ['o/p'])
+    expect(screen.getByRole('alert').textContent).toBe('o/p: refresh failed, showing data from 08:14. unknown error. The page retries by itself.')
   })
 
   it('names the repo once when the error already starts with it', () => {
     renderNotices([src('o/p', 'failed', { error: 'o/p: forge GET: status 500' })], ['o/p'])
-    expect(screen.getByRole('alert').textContent).toMatch(/^o\/p: forge GET: status 500\./)
+    expect(screen.getByRole('alert').textContent).toBe('o/p: forge GET: status 500.')
   })
 
   it('[UI-27] a loading repo gets a status line', () => {
