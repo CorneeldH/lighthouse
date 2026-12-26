@@ -15,6 +15,7 @@ import (
 
 	"github.com/CorneeldH/lighthouse/internal/config"
 	"github.com/CorneeldH/lighthouse/internal/forge"
+	"github.com/CorneeldH/lighthouse/internal/issuestate"
 	"github.com/CorneeldH/lighthouse/internal/runs"
 	"github.com/CorneeldH/lighthouse/internal/scheduled"
 )
@@ -158,12 +159,18 @@ func ensureLabel(ctx context.Context, f forge.Forge) error {
 	return nil
 }
 
+// putOnBoard adds issue number to the board at Controller, behind the block gate: with an active
+// blocker the item stays on the board without a status, and the error names the blockers for the
+// tick's log. A failed board read lets the move through (fail-open).
 func putOnBoard(ctx context.Context, f forge.Forge, number int) error {
 	item, err := f.AddToBoard(ctx, number)
-	if err == nil {
-		err = f.SetStatus(ctx, item, config.ControllerStatusOption)
-	}
 	if err != nil {
+		return fmt.Errorf("#%d: put on the board: %w", number, err)
+	}
+	if ok, bs, _ := issuestate.MayMoveTo(ctx, f, item, config.ControllerStatusOption); !ok {
+		return fmt.Errorf("#%d: not moved to %s: it waits on %s", number, config.ControllerStatusOption, issuestate.BlockerRefs(bs, item.Repo))
+	}
+	if err := f.SetStatus(ctx, item, config.ControllerStatusOption); err != nil {
 		return fmt.Errorf("#%d: put on the board: %w", number, err)
 	}
 	return nil

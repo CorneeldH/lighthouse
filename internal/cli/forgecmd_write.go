@@ -14,6 +14,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/CorneeldH/lighthouse/internal/forge"
+	"github.com/CorneeldH/lighthouse/internal/issuestate"
 	"github.com/CorneeldH/lighthouse/internal/protocol"
 	"github.com/CorneeldH/lighthouse/internal/repoconfig"
 )
@@ -347,6 +348,15 @@ func newForgeIssueStatusCommand(env *forgeEnv) *cobra.Command {
 		Annotations: agentNotes(annOutput, "json"),
 		Example:     "  lighthouse forge issue status 123 \"In progress\"",
 		Use:         "status <number> [<status>]", Short: "Read an issue's board status, or move it to one (adding it to the board first)", Args: forgeArgsRange(1, 2),
+		Long: "With one argument: print {board, on_board, status} of the issue.\n" +
+			"With a status: add the issue to the board when it is not on it, then set the status.\n\n" +
+			"Controller and In progress pass the block gate first: an issue with an active blocker (open,\n" +
+			"no merged PR) stays put and the command exits 1 naming the blockers. The blockers come from the\n" +
+			"board read; a lone blocker at Controller on the board lets the move through (#1004), the\n" +
+			"open-run branch of that exception does not apply here. An issue the board read does not list\n" +
+			"has no known blockers, and a failed board read lets the move through with a warning.\n" +
+			"Every other status, To do above all, is never refused.\n\n" +
+			"Exit: 0 ok | 1 forge error or refused by the block gate | 2 wrong usage.",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			n, err := forgeNumber(cmd, args[0])
 			if err != nil {
@@ -359,20 +369,40 @@ func newForgeIssueStatusCommand(env *forgeEnv) *cobra.Command {
 			if names := env.statusNames(); names != nil && !slices.Contains(names, status) {
 				return forgeUsage(cmd, fmt.Sprintf("unknown status %q; valid: %s", status, strings.Join(names, ", ")))
 			}
-			return env.write(cmd, func(f forge.Forge) error {
-				item, ok, err := f.IssueItem(cmd.Context(), n)
-				if err != nil {
-					return err
-				}
-				if !ok {
-					if item, err = f.AddToBoard(cmd.Context(), n); err != nil {
-						return err
-					}
-				}
-				return f.SetStatus(cmd.Context(), item, status)
-			})
+			return env.write(cmd, func(f forge.Forge) error { return env.setIssueStatus(cmd, f, n, status) })
 		},
 	}
+}
+
+// setIssueStatus moves issue n to status, adding it to the board first, behind the block gate.
+func (e *forgeEnv) setIssueStatus(cmd *cobra.Command, f forge.Forge, n int, status string) error {
+	item, ok, err := f.IssueItem(cmd.Context(), n)
+	if err != nil {
+		return err
+	}
+	if !ok {
+		if item, err = f.AddToBoard(cmd.Context(), n); err != nil {
+			return err
+		}
+	}
+	if err := e.blockGate(cmd, f, item, status); err != nil {
+		return err
+	}
+	return f.SetStatus(cmd.Context(), item, status)
+}
+
+// blockGate refuses a move of item to Controller or In progress while an active blocker holds
+// it. A failed board read lets the move through with a warning on stderr (fail-open).
+func (e *forgeEnv) blockGate(cmd *cobra.Command, f forge.Forge, item forge.BoardItem, status string) error {
+	ok, bs, err := issuestate.MayMoveTo(cmd.Context(), f, item, status)
+	if err != nil {
+		_, _ = fmt.Fprintf(e.stderr(cmd), "%s: warning: blockers not checked: %v\n", cmd.CommandPath(), err)
+		return nil
+	}
+	if !ok {
+		return fmt.Errorf("#%d stays put, not moved to %s: it waits on %s", item.Issue, status, issuestate.BlockerRefs(bs, item.Repo))
+	}
+	return nil
 }
 
 // readIssueStatus prints {"board", "on_board", "status"}. Without [forge.board] (and outside label

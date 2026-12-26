@@ -48,12 +48,13 @@ func configIn(t *testing.T, text string) func() (*config.Config, error) {
 }
 
 // call is one forge call board-start must make, in order, and the forge's answer to it.
-// want is "IssueItem <number>" or "SetStatus <item ID> <status>".
+// want is "IssueItem <number>", "BoardItems" or "SetStatus <item ID> <status>".
 type call struct {
-	want string
-	item forge.BoardItem // IssueItem's item
-	ok   bool            // IssueItem's ok
-	err  error
+	want  string
+	item  forge.BoardItem   // IssueItem's item
+	ok    bool              // IssueItem's ok
+	items []forge.BoardItem // BoardItems' items
+	err   error
 }
 
 // scriptedForge answers IssueItem and SetStatus from calls, in order, and fails the test on
@@ -83,6 +84,11 @@ func (f *scriptedForge) IssueItem(_ context.Context, number int) (forge.BoardIte
 	return c.item, c.ok, c.err
 }
 
+func (f *scriptedForge) BoardItems(context.Context) ([]forge.BoardItem, error) {
+	c := f.next("BoardItems")
+	return c.items, c.err
+}
+
 func (f *scriptedForge) SetStatus(_ context.Context, item forge.BoardItem, status string) error {
 	return f.next(fmt.Sprintf("SetStatus %s %s", item.ItemID, status)).err
 }
@@ -102,6 +108,9 @@ func unmapped(optionID, raw string) forge.BoardItem {
 func issueItem(item forge.BoardItem) call { return call{want: "IssueItem 7", item: item, ok: true} }
 
 var setsInProgress = call{want: "SetStatus PVTI_a In progress"}
+
+// noBlockers is the board read of the block gate that finds no blocker of issue 7.
+var noBlockers = call{want: "BoardItems"}
 
 // errAPI is a forge error as the GitHub client words a failed request.
 var errAPI = errors.New("forge POST https://api.github.com/graphql: 502 Bad Gateway")
@@ -152,10 +161,10 @@ func TestBoardStartCases(t *testing.T) {
 	otherRepo := strings.NewReplacer("Owner/repo", "Other/repo", "PVT_test", "PVT_other", "FIELD_test", "FIELD_other").Replace(boardConfig)
 	for _, c := range []boardCase{
 		{name: "test_pickable_becomes_in_progress[To do]", argv: []string{"7"}, config: boardConfig,
-			calls: []call{issueItem(itemAt("To do")), setsInProgress},
+			calls: []call{issueItem(itemAt("To do")), noBlockers, setsInProgress},
 			want:  "board: #7 To do → In progress\n"},
 		{name: "test_pickable_becomes_in_progress[On hold]", argv: []string{"7"}, config: boardConfig,
-			calls: []call{issueItem(itemAt("On hold")), setsInProgress},
+			calls: []call{issueItem(itemAt("On hold")), noBlockers, setsInProgress},
 			want:  "board: #7 On hold → In progress\n"},
 		{name: "test_other_status_stays[Controller]", argv: []string{"7"}, config: boardConfig,
 			calls: []call{issueItem(itemAt("Controller"))}, want: "board: #7 stays at Controller\n"},
@@ -177,7 +186,7 @@ func TestBoardStartCases(t *testing.T) {
 		{name: "test_no_argument", argv: nil, config: boardConfig,
 			want: "board: usage: lighthouse board-start <nr>\n"},
 		{name: "test_reopen_done_becomes_in_progress", argv: []string{"--reopen", "7"}, config: boardConfig,
-			calls: []call{issueItem(itemAt("Done")), setsInProgress, issueItem(itemAt("In progress"))},
+			calls: []call{issueItem(itemAt("Done")), noBlockers, setsInProgress, issueItem(itemAt("In progress"))},
 			want:  "board: #7 Done → In progress\n"},
 		{name: "test_reopen_already_in_progress", argv: []string{"--reopen", "7"}, config: boardConfig,
 			calls: []call{issueItem(itemAt("In progress"))}, want: "board: #7 is already In progress\n"},
@@ -193,11 +202,11 @@ func TestBoardStartCases(t *testing.T) {
 			calls: []call{{want: "IssueItem 7", err: errAPI}},
 			want:  "board: ERROR — forge POST https://api.github.com/graphql: 502 Bad Gateway\n", code: 1},
 		{name: "test_reopen_edit_error_fails", argv: []string{"--reopen", "7"}, config: boardConfig,
-			calls: []call{issueItem(itemAt("Done")), {want: "SetStatus PVTI_a In progress",
+			calls: []call{issueItem(itemAt("Done")), noBlockers, {want: "SetStatus PVTI_a In progress",
 				err: fmt.Errorf("forge POST https://api.github.com/graphql: %w", context.DeadlineExceeded)}},
 			want: "board: ERROR — forge POST https://api.github.com/graphql: context deadline exceeded\n", code: 1},
 		{name: "test_reopen_read_back_mismatch_fails", argv: []string{"--reopen", "7"}, config: boardConfig,
-			calls: []call{issueItem(itemAt("Done")), setsInProgress, issueItem(itemAt("Done"))},
+			calls: []call{issueItem(itemAt("Done")), noBlockers, setsInProgress, issueItem(itemAt("Done"))},
 			want:  "board: ERROR — #7 is at Done after the edit\n", code: 1},
 		{name: "test_reopen_not_on_board", argv: []string{"--reopen", "7"}, config: boardConfig,
 			calls: []call{{want: "IssueItem 7", ok: false}}, want: "board: ERROR — #7 is not on the board\n", code: 1},
@@ -210,7 +219,7 @@ func TestBoardStartCases(t *testing.T) {
 		// Owner, name and board IDs reach the forge through the opener (repoconfig), not
 		// through board-start: TestBoardStartOpensTheForgeOfLighthouseToml in internal/cli.
 		{name: "test_other_repo_sends_own_owner_name_and_board", argv: []string{"7"}, config: otherRepo,
-			calls: []call{issueItem(itemAt("To do")), setsInProgress},
+			calls: []call{issueItem(itemAt("To do")), noBlockers, setsInProgress},
 			want:  "board: #7 To do → In progress\n"},
 		{name: "test_no_board_default_mode", argv: []string{"7"}, config: "[forge]\nrepo = \"Owner/repo\"\n",
 			want: "board: skipped — no [forge.board] configured\n"},
@@ -221,10 +230,10 @@ func TestBoardStartCases(t *testing.T) {
 		// The reply's JSON is the forge's to parse; a reply with a trailing newline is an
 		// item like any other.
 		{name: "test_graphql_reply_with_trailing_newline", argv: []string{"7"}, config: boardConfig,
-			calls: []call{issueItem(itemAt("To do")), setsInProgress},
+			calls: []call{issueItem(itemAt("To do")), noBlockers, setsInProgress},
 			want:  "board: #7 To do → In progress\n"},
 		{name: "test_edit_failure_does_not_block", argv: []string{"7"}, config: boardConfig,
-			calls: []call{issueItem(itemAt("To do")), {want: "SetStatus PVTI_a In progress", err: errAPI}},
+			calls: []call{issueItem(itemAt("To do")), noBlockers, {want: "SetStatus PVTI_a In progress", err: errAPI}},
 			want:  "board: skipped (forge POST https://api.github.com/graphql: 502 Bad Gateway)\n"},
 		{name: "test_invalid_json_is_skipped", argv: []string{"7"}, config: boardConfig,
 			calls: []call{{want: "IssueItem 7",
@@ -241,6 +250,78 @@ func TestBoardStartCases(t *testing.T) {
 			calls: []call{issueItem(itemAt("Controller"))}, want: "board: #7 stays at Controller\n"},
 		{name: "test_reopen_without_board_node_status_name_empty", argv: []string{"--reopen", "7"}, config: boardConfig,
 			calls: []call{issueItem(itemAt(""))}, want: "board: ERROR — #7 is without status, not at Done\n", code: 1},
+	} {
+		t.Run(c.name, c.run)
+	}
+}
+
+// blockedBy is the board read that lists issue 7 of Owner/repo blocked by bs, next to extra.
+func blockedBy(bs []forge.Blocker, extra ...forge.BoardItem) call {
+	own := itemAt("To do")
+	own.BlockedBy = bs
+	return call{want: "BoardItems", items: append([]forge.BoardItem{own}, extra...)}
+}
+
+var (
+	open12   = forge.Blocker{Repo: "Owner/repo", Issue: 12, State: "OPEN"}
+	openLib3 = forge.Blocker{Repo: "Other/lib", Issue: 3, State: "OPEN"}
+)
+
+// Classification: logic. Fails when pickUp or reopen set In progress past an active blocker,
+// when the refusal is not exit 0 with one line naming every blocker, or when a cross-repo
+// blocker loses its repo in that line.
+func TestBoardStartKeepsToDoWhenBlocked(t *testing.T) {
+	for _, c := range []boardCase{
+		{name: "pick up at To do", argv: []string{"7"}, config: boardConfig,
+			calls: []call{issueItem(itemAt("To do")), blockedBy([]forge.Blocker{open12})},
+			want:  "board: #7 stays at To do (waits on #12)\n"},
+		{name: "pick up, two blockers, one at Controller", argv: []string{"7"}, config: boardConfig,
+			calls: []call{issueItem(itemAt("On hold")), blockedBy([]forge.Blocker{open12, openLib3},
+				forge.BoardItem{Repo: "Other/lib", Issue: 3, Status: "Controller"})},
+			want: "board: #7 stays at On hold (waits on #12, Other/lib#3)\n"},
+		{name: "reopen at Done", argv: []string{"--reopen", "7"}, config: boardConfig,
+			calls: []call{issueItem(itemAt("Done")), blockedBy([]forge.Blocker{openLib3})},
+			want:  "board: #7 stays at Done (waits on Other/lib#3)\n"},
+	} {
+		t.Run(c.name, c.run)
+	}
+}
+
+// Classification: logic. Fails when the #1004 exception is dropped (a lone blocker at Controller
+// refuses), when the blocker's status is looked up by number alone, or when a blocker whose PR
+// merged on the board still counts as active.
+func TestBoardStartPickUpSoleActiveBlockerAllowed(t *testing.T) {
+	merged := open12
+	merged.MergedPR = true
+	for _, c := range []boardCase{
+		{name: "lone blocker at Controller, cross-repo", argv: []string{"7"}, config: boardConfig,
+			calls: []call{issueItem(itemAt("To do")), blockedBy([]forge.Blocker{openLib3},
+				forge.BoardItem{Repo: "Other/lib", Issue: 3, Status: "Controller"},
+				forge.BoardItem{Repo: "Owner/repo", Issue: 3, Status: "To do"}), setsInProgress},
+			want: "board: #7 To do → In progress\n"},
+		{name: "lone blocker at To do, same number at Controller in own repo", argv: []string{"7"}, config: boardConfig,
+			calls: []call{issueItem(itemAt("To do")), blockedBy([]forge.Blocker{openLib3},
+				forge.BoardItem{Repo: "Other/lib", Issue: 3, Status: "To do"},
+				forge.BoardItem{Repo: "Owner/repo", Issue: 3, Status: "Controller"})},
+			want: "board: #7 stays at To do (waits on Other/lib#3)\n"},
+		{name: "blocker with merged PR", argv: []string{"7"}, config: boardConfig,
+			calls: []call{issueItem(itemAt("To do")), blockedBy([]forge.Blocker{merged}), setsInProgress},
+			want:  "board: #7 To do → In progress\n"},
+	} {
+		t.Run(c.name, c.run)
+	}
+}
+
+// Classification: io. Fails when a failed board read stops pickUp (it never fails, so it lets the
+// move through), or when reopen, which is fail-closed, lets it through.
+func TestBoardStartBoardReadError(t *testing.T) {
+	for _, c := range []boardCase{
+		{name: "pick up goes on", argv: []string{"7"}, config: boardConfig,
+			calls: []call{issueItem(itemAt("To do")), {want: "BoardItems", err: errAPI}, setsInProgress},
+			want:  "board: #7 To do → In progress\n"},
+		{name: "reopen fails", argv: []string{"--reopen", "7"}, config: boardConfig,
+			calls: []call{issueItem(itemAt("Done")), {want: "BoardItems", err: errAPI}},
+			want:  "board: ERROR — forge POST https://api.github.com/graphql: 502 Bad Gateway\n", code: 1},
 	} {
 		t.Run(c.name, c.run)
 	}
@@ -298,18 +379,18 @@ func TestUsageLinesAreTheNewNames(t *testing.T) {
 func TestBoardStartStatusNameDecides(t *testing.T) {
 	for _, c := range []boardCase{
 		{name: "On hold outside status_options is picked up", argv: []string{"7"}, config: boardConfig,
-			calls: []call{issueItem(unmapped("opt-hold-new", "On hold")), setsInProgress},
+			calls: []call{issueItem(unmapped("opt-hold-new", "On hold")), noBlockers, setsInProgress},
 			want:  "board: #7 On hold → In progress\n"},
 		{name: "an unknown option stays at its raw name", argv: []string{"7"}, config: boardConfig,
 			calls: []call{issueItem(unmapped("opt-review", "Review"))}, want: "board: #7 stays at Review\n"},
 		{name: "reopen from Done outside status_options", argv: []string{"--reopen", "7"}, config: boardConfig,
-			calls: []call{issueItem(unmapped("opt-done-new", "Done")), setsInProgress, issueItem(itemAt("In progress"))},
+			calls: []call{issueItem(unmapped("opt-done-new", "Done")), noBlockers, setsInProgress, issueItem(itemAt("In progress"))},
 			want:  "board: #7 Done → In progress\n"},
 		{name: "reopen refuses an unknown option by its raw name", argv: []string{"--reopen", "7"}, config: boardConfig,
 			calls: []call{issueItem(unmapped("opt-review", "Review"))},
 			want:  "board: ERROR — #7 is at Review, not at Done\n", code: 1},
 		{name: "read back In progress outside status_options", argv: []string{"--reopen", "7"}, config: boardConfig,
-			calls: []call{issueItem(itemAt("Done")), setsInProgress, issueItem(unmapped("opt-progress-new", "In progress"))},
+			calls: []call{issueItem(itemAt("Done")), noBlockers, setsInProgress, issueItem(unmapped("opt-progress-new", "In progress"))},
 			want:  "board: #7 Done → In progress\n"},
 	} {
 		t.Run(c.name, c.run)
