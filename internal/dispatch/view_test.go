@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/CorneeldH/lighthouse/internal/forge"
 	"github.com/CorneeldH/lighthouse/internal/runs"
 	"github.com/CorneeldH/lighthouse/internal/store"
 	"github.com/CorneeldH/lighthouse/internal/workplace"
@@ -131,7 +132,7 @@ func TestSaveRunViewRoundTrip(t *testing.T) {
 	if err := SaveRunView(ctx, st.DB, "o/b", []RunView{{Issue: 1, State: "open"}}, now); err != nil {
 		t.Fatal(err)
 	}
-	got, _, err := LoadView(ctx, st.DB, []string{"o/b", "o/a"})
+	got, _, _, err := LoadView(ctx, st.DB, []string{"o/b", "o/a"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -147,7 +148,7 @@ func TestSaveRunViewRoundTrip(t *testing.T) {
 			t.Errorf("view %d = %+v, want %s #%d at %v", i, got[i], w.repo, w.issue, now.UTC())
 		}
 	}
-	got, _, err = LoadView(ctx, st.DB, []string{"o/a"})
+	got, _, _, err = LoadView(ctx, st.DB, []string{"o/a"})
 	if err == nil && len(got) == 2 {
 		if v := got[1]; v.Phase != "sdd" || v.Task != 3 || v.Tasks != 4 || v.Step != "review" {
 			t.Errorf("progress did not round-trip: %+v", v)
@@ -168,7 +169,7 @@ func TestSaveRunViewEmptyClears(t *testing.T) {
 	if err := SaveRunView(ctx, st.DB, "o/a", nil, now); err != nil {
 		t.Fatal(err)
 	}
-	r, d, err := LoadView(ctx, st.DB, []string{"o/a"})
+	r, d, _, err := LoadView(ctx, st.DB, []string{"o/a"})
 	if err != nil || r == nil || d == nil || len(r) != 0 || len(d) != 0 {
 		t.Errorf("LoadView = %#v, %#v, %v, want empty non-nil slices", r, d, err)
 	}
@@ -182,7 +183,7 @@ func TestLoadViewDeferred(t *testing.T) {
 	if err := SaveDeferred(ctx, st.DB, "o/a", []Action{act}, map[int]string{4: "Vier"}, now); err != nil {
 		t.Fatal(err)
 	}
-	_, d, err := LoadView(ctx, st.DB, []string{"o/a"})
+	_, d, _, err := LoadView(ctx, st.DB, []string{"o/a"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -198,7 +199,7 @@ func TestLoadViewBadValue(t *testing.T) {
 	if _, err := st.DB.ExecContext(ctx, `INSERT INTO tick_state (repo, kind, key, value, updated_at) VALUES ('o/a', 'run', '12', '{', '2026-11-01T12:00:00Z')`); err != nil {
 		t.Fatal(err)
 	}
-	_, _, err := LoadView(ctx, st.DB, []string{"o/a"})
+	_, _, _, err := LoadView(ctx, st.DB, []string{"o/a"})
 	if err == nil || !strings.Contains(err.Error(), "o/a") || !strings.Contains(err.Error(), "12") {
 		t.Errorf("err = %v, want one naming o/a and key 12", err)
 	}
@@ -256,7 +257,7 @@ func TestSaveRunViewScheduledRuns(t *testing.T) {
 	if want := []string{"3", "scheduled:codebase-map", "scheduled:reflect"}; !slices.Equal(keys, want) {
 		t.Errorf("run keys = %q, want %q", keys, want)
 	}
-	got, _, err := LoadView(ctx, st.DB, []string{"o/a"})
+	got, _, _, err := LoadView(ctx, st.DB, []string{"o/a"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -288,7 +289,7 @@ func TestLoadViewDeferredScheduled(t *testing.T) {
 	if err := st.DB.QueryRowContext(ctx, `SELECT count(*) FROM tick_state WHERE repo = 'o/a' AND kind = 'deferred' AND key = 'scheduled:nightly'`).Scan(&n); err != nil || n != 1 {
 		t.Errorf("deferred rows keyed scheduled:nightly = %d, %v; want 1", n, err)
 	}
-	_, d, err := LoadView(ctx, st.DB, []string{"o/a"})
+	_, d, _, err := LoadView(ctx, st.DB, []string{"o/a"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -311,11 +312,11 @@ func TestRunViewsFoldsOnlyIssueRuns(t *testing.T) {
 }
 
 func TestNewRunsDocNilListsAreEmpty(t *testing.T) {
-	b, err := json.Marshal(NewRunsDoc(nil, nil, "", ""))
+	b, err := json.Marshal(NewRunsDoc(nil, nil, nil, "", ""))
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := `{"runs":[],"deferred":[],"workspace_url":"","night":""}`
+	want := `{"runs":[],"deferred":[],"waiting":[],"workspace_url":"","night":""}`
 	if string(b) != want {
 		t.Errorf("NewRunsDoc(nil, nil) = %s, want %s", b, want)
 	}
@@ -332,8 +333,11 @@ func TestLoadRunsDocMatchesLoadView(t *testing.T) {
 	if err := SaveDeferred(ctx, st.DB, "o/a", []Action{act}, map[int]string{4: "Vier"}, now); err != nil {
 		t.Fatal(err)
 	}
+	if err := SaveWaiting(ctx, st.DB, "o/a", []WaitingView{{Issue: 5, Title: "Vijf", On: "issue", Numbers: []int{401}}}, now); err != nil {
+		t.Fatal(err)
+	}
 	slugs := []string{"o/a"}
-	wantRuns, wantDeferred, err := LoadView(ctx, st.DB, slugs)
+	wantRuns, wantDeferred, wantWaiting, err := LoadView(ctx, st.DB, slugs)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -341,11 +345,128 @@ func TestLoadRunsDocMatchesLoadView(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(wantRuns) != 1 || len(wantDeferred) != 1 {
-		t.Fatalf("LoadView = %+v, %+v, want one run and one deferred", wantRuns, wantDeferred)
+	if len(wantRuns) != 1 || len(wantDeferred) != 1 || len(wantWaiting) != 1 {
+		t.Fatalf("LoadView = %+v, %+v, %+v, want one of each", wantRuns, wantDeferred, wantWaiting)
 	}
-	want := RunsDoc{Runs: wantRuns, Deferred: wantDeferred, WorkspaceURL: "u", Night: "n"}
+	want := RunsDoc{Runs: wantRuns, Deferred: wantDeferred, Waiting: wantWaiting, WorkspaceURL: "u", Night: "n"}
 	if !reflect.DeepEqual(doc, want) {
 		t.Errorf("doc = %+v, want %+v", doc, want)
+	}
+}
+
+func waitingPre(items ...Item) Pre {
+	pre := Pre{Items: items, ToDo: map[int]ToDoMark{}}
+	pre.Repo.Labels.BlockedIssue = "blocked_issue"
+	return pre
+}
+
+func openBlocker(n int) []forge.Blocker {
+	return []forge.Blocker{{Repo: "o/r", Issue: n, State: "OPEN"}}
+}
+
+func TestWaitingViews(t *testing.T) {
+	pre := waitingPre(
+		// parked by the tick: Controller, blocked_issue, an active blocker, no run
+		Item{Issue: 7, Title: "Parked", Status: "Controller", Labels: []string{"blocked_issue"}, BlockedBy: openBlocker(401)},
+		// open run: the run is already reported, so not in the list
+		Item{Issue: 8, Title: "Running", Status: "Controller", Labels: []string{"blocked_issue"}, BlockedBy: openBlocker(402)},
+		// no active blocker: a merged blocker does not hold
+		Item{Issue: 9, Title: "Free", Status: "Controller", Labels: []string{"blocked_issue"},
+			BlockedBy: []forge.Blocker{{Repo: "o/r", Issue: 403, State: "OPEN", MergedPR: true}}},
+		// Controller without the label: not parked by the tick
+		Item{Issue: 10, Title: "Unlabelled", Status: "Controller", BlockedBy: openBlocker(404)},
+		// legacy: To do with the tick's own Parked
+		Item{Issue: 11, Title: "Legacy", Status: "To do", BlockedBy: append(openBlocker(405), openBlocker(406)...)},
+		// To do without its own Parked: not ours
+		Item{Issue: 12, Title: "Foreign", Status: "To do", BlockedBy: openBlocker(407)},
+	)
+	pre.ToDo[11] = ToDoMark{OwnParked: true}
+	pre.ToDo[12] = ToDoMark{}
+	open := []runs.Brief{{ID: 1, Issue: 8}}
+	want := []WaitingView{
+		{Issue: 7, Title: "Parked", On: "issue", Numbers: []int{401}},
+		{Issue: 11, Title: "Legacy", On: "issue", Numbers: []int{405, 406}},
+	}
+	got := WaitingViews(pre, open)
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("WaitingViews = %+v, want %+v", got, want)
+	}
+	if got := WaitingViews(Pre{}, nil); got == nil || len(got) != 0 {
+		t.Errorf("WaitingViews(empty) = %#v, want empty non-nil", got)
+	}
+}
+
+func TestSaveWaitingReplacesRowsOfRepo(t *testing.T) {
+	ctx := context.Background()
+	st := openViewStore(t)
+	now := time.Date(2026, 11, 1, 12, 0, 0, 0, time.FixedZone("CET", 3600))
+	w := func(n int) WaitingView { return WaitingView{Issue: n, Title: "t", On: "issue", Numbers: []int{401}} }
+	if err := SaveWaiting(ctx, st.DB, "o/b", []WaitingView{w(1)}, now); err != nil {
+		t.Fatal(err)
+	}
+	if err := SaveWaiting(ctx, st.DB, "o/a", []WaitingView{w(8), w(7)}, now); err != nil {
+		t.Fatal(err)
+	}
+	_, _, got, err := LoadView(ctx, st.DB, []string{"o/a", "o/b"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []WaitingView{
+		{Repo: "o/a", Issue: 7, Title: "t", On: "issue", Numbers: []int{401}, At: now.UTC()},
+		{Repo: "o/a", Issue: 8, Title: "t", On: "issue", Numbers: []int{401}, At: now.UTC()},
+		{Repo: "o/b", Issue: 1, Title: "t", On: "issue", Numbers: []int{401}, At: now.UTC()},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("LoadView waiting = %+v, want %+v", got, want)
+	}
+}
+
+func TestSaveWaitingTwiceKeepsLastListAndOtherRepo(t *testing.T) {
+	ctx := context.Background()
+	st := openViewStore(t)
+	now := time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)
+	w := func(n int) []WaitingView {
+		return []WaitingView{{Issue: n, Title: "t", On: "issue", Numbers: []int{401}}}
+	}
+	for _, save := range []struct {
+		repo  string
+		views []WaitingView
+	}{{"o/b", w(1)}, {"o/a", w(7)}, {"o/a", w(8)}} {
+		if err := SaveWaiting(ctx, st.DB, save.repo, save.views, now); err != nil {
+			t.Fatal(err)
+		}
+	}
+	_, _, got, err := LoadView(ctx, st.DB, []string{"o/a", "o/b"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if issues := waitingIssues(got); !reflect.DeepEqual(issues, []string{"o/a#8", "o/b#1"}) {
+		t.Errorf("after replace = %v, want o/a#8 and o/b#1", issues)
+	}
+	if err := SaveWaiting(ctx, st.DB, "o/a", nil, now); err != nil {
+		t.Fatal(err)
+	}
+	_, _, got, _ = LoadView(ctx, st.DB, []string{"o/a", "o/b"})
+	if issues := waitingIssues(got); !reflect.DeepEqual(issues, []string{"o/b#1"}) {
+		t.Errorf("after empty save = %v, want only o/b#1", issues)
+	}
+}
+
+func waitingIssues(ws []WaitingView) []string {
+	out := []string{}
+	for _, w := range ws {
+		out = append(out, fmt.Sprintf("%s#%d", w.Repo, w.Issue))
+	}
+	return out
+}
+
+func TestNewRunsDocCarriesWaiting(t *testing.T) {
+	b, err := json.Marshal(NewRunsDoc(nil, nil, nil, "", ""))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := `{"runs":[],"deferred":[],"waiting":[],"workspace_url":"","night":""}`
+	if string(b) != want {
+		t.Errorf("NewRunsDoc = %s, want %s", b, want)
 	}
 }

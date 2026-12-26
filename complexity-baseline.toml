@@ -9,4 +9,4 @@ repeated_strings = 4876
 [node]
 cyclomatic_over_10 = 16
 cognitive_over_15 = 3
-repeated_strings = 51
+repeated_strings = 48

@@ -1,4 +1,4 @@
-import { Hourglass, Moon, Play, PauseCircle } from 'lucide-react'
+import { Hourglass, Link2, Moon, Play, PauseCircle } from 'lucide-react'
 import type { JSX } from 'react'
 import type { DeferredView } from '@/api/lighthouse'
 import { ApiError, RELOAD, SERVER_DOWN } from '@/lib/api'
@@ -160,5 +160,34 @@ export function NightBlock(): JSX.Element {
       }}
       badges={false}
     />
+  )
+}
+
+// What a waiting issue waits on: `waits on 401`, `waits on 401, 402`, `waits on PR 12`.
+function waitsOn(on: string, numbers: number[]): string {
+  const target = on === 'pr' ? 'PR' : 'issue'
+  return numbers.length === 0 ? `waits on ${target}` : `waits on ${on === 'pr' ? 'PR ' : ''}${numbers.join(', ')}`
+}
+
+export function WaitingBlock(): JSX.Element {
+  const { data, error, isPending } = useRuns()
+  const items = data?.waiting
+  return (
+    <Panel id="waiting" title="Waiting on issue" icon={Link2} count={items?.length} announceCount error={error} errorText={shortErrorText} loading={isPending && !error}>
+      {items && items.length > 0 && (
+        <ul className="space-y-4">
+          {items.map((w) => (
+            <li key={subjectKey(w.repo, w.issue)} className="space-y-1">
+              <p>
+                <RunSubject repo={w.repo} issue={w.issue} /> {w.title !== '' && <span>{w.title}</span>}
+              </p>
+              <p>
+                <span className={`rounded-full ${roleClass('wait')} px-2 py-0.5 text-xs font-medium`}>{waitsOn(w.on, w.numbers ?? [])}</span>
+              </p>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Panel>
   )
 }

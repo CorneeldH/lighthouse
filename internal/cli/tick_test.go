@@ -1358,6 +1358,11 @@ func TestTickParksControllerIssueWithoutHandoff(t *testing.T) {
 	}
 }
 
+// closeBlockers closes the blockers o/r#5 and o/r#6 of the first board item.
+func closeBlockers(srv *forgetest.Server) {
+	srv.BoardNodes[0]["content"].(map[string]any)["blockedBy"] = blockedBy(blockerNode(5, "CLOSED"), blockerNode(6, "CLOSED"))
+}
+
 // A Controller issue the tick parked starts once its blockers close: the unpark puts it back on
 // Controller, and its own Geparkeerd does not stop newIssue.
 func TestTickStartsAfterParkAndUnpark(t *testing.T) {
@@ -1366,7 +1371,7 @@ func TestTickStartsAfterParkAndUnpark(t *testing.T) {
 	if err := tick(context.Background(), env, db, &errOut); err != nil {
 		t.Fatalf("park tick = %v\n%s", err, errOut.String())
 	}
-	srv.BoardNodes[0]["content"].(map[string]any)["blockedBy"] = blockedBy(blockerNode(5, "CLOSED"), blockerNode(6, "CLOSED"))
+	closeBlockers(srv)
 	for _, name := range []string{"unpark", "start"} {
 		errOut.Reset()
 		if err := tick(context.Background(), env, db, &errOut); err != nil {
@@ -1385,6 +1390,32 @@ func TestTickStartsAfterParkAndUnpark(t *testing.T) {
 	}
 	if strings.Contains(errOut.String(), "reason_no_rule") {
 		t.Errorf("errOut = %q, want no reason_no_rule", errOut.String())
+	}
+}
+
+// An issue the tick parked is in the waiting list from the next tick on (the tick that parks
+// reads the board before it parks), and the row goes once the blockers are closed.
+func TestTickSavesWaitingForParkedIssue(t *testing.T) {
+	env, db, srv := controllerBlocked(t)
+	var errOut bytes.Buffer
+	tickOnce := func(name string) {
+		t.Helper()
+		errOut.Reset()
+		if err := tick(context.Background(), env, db, &errOut); err != nil {
+			t.Fatalf("%s tick = %v\n%s", name, err, errOut.String())
+		}
+	}
+	tickOnce("park")
+	tickOnce("after park")
+	wv := loadWaiting(t, db)
+	if len(wv) != 1 || wv[0].Issue != 7 || wv[0].Title == "" || wv[0].On != "issue" ||
+		!reflect.DeepEqual(wv[0].Numbers, []int{5, 6}) || wv[0].At.IsZero() {
+		t.Fatalf("waiting = %+v, want #7 waiting on issues 5 and 6", wv)
+	}
+	closeBlockers(srv)
+	tickOnce("unpark")
+	if wv := loadWaiting(t, db); len(wv) != 0 {
+		t.Errorf("waiting = %+v after the blockers closed, want none", wv)
 	}
 }
 
@@ -1539,14 +1570,28 @@ func TestTickPausedStartsNothingAndRegathersAfterOff(t *testing.T) {
 	}
 }
 
-// loadView is the run and deferred views of repo o/r as the UI reads them.
-func loadView(t *testing.T, db string) ([]dispatch.RunView, []dispatch.DeferredView) {
+// loadViews is the run, deferred and waiting views of repo o/r as the UI reads them.
+func loadViews(t *testing.T, db string) ([]dispatch.RunView, []dispatch.DeferredView, []dispatch.WaitingView) {
 	t.Helper()
-	rv, dv, err := dispatch.LoadView(context.Background(), openStore(t, db), []string{"o/r"})
+	rv, dv, wv, err := dispatch.LoadView(context.Background(), openStore(t, db), []string{"o/r"})
 	if err != nil {
 		t.Fatal(err)
 	}
+	return rv, dv, wv
+}
+
+// loadView is the run and deferred views of repo o/r as the UI reads them.
+func loadView(t *testing.T, db string) ([]dispatch.RunView, []dispatch.DeferredView) {
+	t.Helper()
+	rv, dv, _ := loadViews(t, db)
 	return rv, dv
+}
+
+// loadWaiting is the waiting list of repo o/r as the UI reads it.
+func loadWaiting(t *testing.T, db string) []dispatch.WaitingView {
+	t.Helper()
+	_, _, wv := loadViews(t, db)
+	return wv
 }
 
 // A tick writes one run view per open run: the board title, the measured stand and the command.

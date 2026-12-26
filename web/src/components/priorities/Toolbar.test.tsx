@@ -4,7 +4,7 @@ import { Toolbar } from './Toolbar'
 
 afterEach(cleanup)
 
-function renderToolbar(view: 'deps' | 'milestones' | 'status', onHighlight = vi.fn()) {
+function renderToolbar(view: 'deps' | 'milestones' | 'status', extra: { hasController?: boolean; onHighlight?: () => void } = {}) {
   render(
     <Toolbar
       view={view}
@@ -25,7 +25,8 @@ function renderToolbar(view: 'deps' | 'milestones' | 'status', onHighlight = vi.
       depsOrder="prio"
       onDepsOrder={vi.fn()}
       highlight={null}
-      onHighlight={onHighlight}
+      onHighlight={extra.onHighlight ?? vi.fn()}
+      hasController={extra.hasController ?? false}
       waitsSelected={new Set(['none', 'issue', 'external', 'dated'])}
       onToggleWaits={vi.fn()}
       onAllWaits={vi.fn()}
@@ -57,7 +58,7 @@ describe('Toolbar legend', () => {
   // Dated is a kind of blockade, so it stands right after blocked, on the same empty shape.
   it('has a dated button after blocked that lights up the dated issues', () => {
     const onHighlight = vi.fn()
-    renderToolbar('deps', onHighlight)
+    renderToolbar('deps', { onHighlight })
     const buttons = within(screen.getByRole('list', { name: 'Legend' })).getAllByRole('button')
     expect(buttons.slice(-2).map((b) => b.getAttribute('aria-label'))).toEqual(['blocked', 'dated'])
     const dated = buttons[buttons.length - 1]
@@ -65,6 +66,23 @@ describe('Toolbar legend', () => {
     expect(within(dated).getByTestId('legend-dated').className.split(' ')).toEqual(expect.arrayContaining(['bg-surface', 'border', 'border-outline']))
     fireEvent.click(dated)
     expect(onHighlight).toHaveBeenCalledWith('dated')
+  })
+})
+
+describe('Toolbar controller item', () => {
+  const names = () => within(screen.getByRole('list', { name: 'Legend' })).getAllByRole('button').map((b) => b.getAttribute('aria-label'))
+  it('stands last, after blocked and dated, only when an issue lies with the controller', () => {
+    renderToolbar('deps')
+    expect(names()).not.toContain('controller')
+    cleanup()
+    renderToolbar('deps', { hasController: true })
+    expect(names()).toEqual(['needs session', 'to do', 'active', 'needs action', 'done', 'blocked', 'dated', 'controller'])
+  })
+  it('highlights controller on a click', () => {
+    const onHighlight = vi.fn()
+    renderToolbar('deps', { hasController: true, onHighlight })
+    fireEvent.click(screen.getByRole('button', { name: 'controller' }))
+    expect(onHighlight).toHaveBeenCalledWith('controller')
   })
 })
 

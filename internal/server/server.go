@@ -47,7 +47,7 @@ type Deps struct {
 	// PriorityForges is the forge per repo slug the milestone-rank endpoint writes to; nil
 	// leaves that endpoint out.
 	PriorityForges map[string]forge.Forge
-	Runs           func(context.Context) ([]dispatch.RunView, []dispatch.DeferredView, error)
+	Runs           func(context.Context) ([]dispatch.RunView, []dispatch.DeferredView, []dispatch.WaitingView, error)
 	RunsMeta       RunsMeta
 	Node           http.Handler // the node-API under /api/node/; nil without [node] in host.toml
 	// Telemetry serves the telemetry endpoints; nil leaves them out.
