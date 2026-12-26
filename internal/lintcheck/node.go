@@ -19,6 +19,7 @@ import (
 type NodeChecker struct{}
 
 const (
+	nodeRootDir  = "."
 	eslintLinter = "eslint"
 	biomeLinter  = "biome"
 	biomePackage = "@biomejs/biome"
@@ -85,10 +86,7 @@ func (NodeChecker) Check(dir string, env Env) ([]Finding, []string, error) {
 			Msg: "no linter found; lighthouse proposes Biome (" + biomePackage + ", " + biomeConfigFiles[0] + ", a CI step)",
 		})
 	}
-	if len(findings) > 0 {
-		return findings, nil, nil
-	}
-	return nil, wired, nil
+	return findings, wired, nil
 }
 
 // nodeScripts gives the scripts of the package.json in a directory, for `npm run <script>`.
@@ -176,7 +174,10 @@ func checkBiome(dir string, env Env, pkg packageJSON, steps []Step, cfgFile stri
 	// --config-path names a directory or file: only the root's own config keeps the check valid
 	cfgNarrows := func(d, cfgPath string) bool {
 		p := path.Clean(cfgPath)
-		return !(p == "." || (path.Dir(p) == "." && contains(biomeConfigFiles, p)))
+		if p == nodeRootDir {
+			return false
+		}
+		return path.Dir(p) != nodeRootDir || !contains(biomeConfigFiles, p)
 	}
 	return append(findings, ciFinding(dir, biomeLinter, env, rootCalls(dir, biomeLinter, env, steps, cfgNarrows))...), nil
 }

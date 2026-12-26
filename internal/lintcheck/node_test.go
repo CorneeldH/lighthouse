@@ -349,6 +349,12 @@ func TestNodeMultiRootOutput(t *testing.T) {
 	}
 }
 
+const (
+	webPackageJSON  = "web/package.json"
+	webBiomeJSON    = "web/biome.json"
+	webEslintConfig = "web/eslint.config.js"
+)
+
 const biomePkg = `{
   "name": "web",
   "scripts": {"lint": "biome ci ."},
@@ -360,9 +366,9 @@ const biomePkg = `{
 func biomeRepo(t *testing.T, over map[string]string) string {
 	t.Helper()
 	m := map[string]string{
-		"web/package.json": biomePkg,
-		"web/biome.json":   "{}\n",
-		wf + "ci.yml":      nodeWorkflow("npm ci", "npx biome ci ."),
+		webPackageJSON: biomePkg,
+		webBiomeJSON:   "{}\n",
+		wf + "ci.yml":  nodeWorkflow("npm ci", "npx biome ci ."),
 	}
 	for k, v := range over {
 		m[k] = v
@@ -372,8 +378,8 @@ func biomeRepo(t *testing.T, over map[string]string) string {
 
 // mergeDelete marks the eslint defaults of nodeRepo as deleted unless m sets them.
 func mergeDelete(m map[string]string) map[string]string {
-	if _, ok := m["web/eslint.config.js"]; !ok {
-		m["web/eslint.config.js"] = nodeDelete
+	if _, ok := m[webEslintConfig]; !ok {
+		m[webEslintConfig] = nodeDelete
 	}
 	return m
 }
@@ -394,11 +400,11 @@ func TestNodeCheckerBiomeMissingParts(t *testing.T) {
 		over map[string]string
 		want string
 	}{
-		{"pin missing", map[string]string{"web/package.json": `{"scripts": {"lint": "biome ci ."}}`},
+		{"pin missing", map[string]string{webPackageJSON: `{"scripts": {"lint": "biome ci ."}}`},
 			"web/package.json: biome — pin missing in devDependencies"},
-		{"pin not exact", map[string]string{"web/package.json": strings.Replace(biomePkg, `"1.9.4"`, `"^1.9.4"`, 1)},
+		{"pin not exact", map[string]string{webPackageJSON: strings.Replace(biomePkg, `"1.9.4"`, `"^1.9.4"`, 1)},
 			"web/package.json: biome — devDependencies @biomejs/biome ^1.9.4 is not an exact version"},
-		{"config missing", map[string]string{"web/biome.json": nodeDelete},
+		{"config missing", map[string]string{webBiomeJSON: nodeDelete},
 			"web/biome.json: biome — config missing"},
 		{"CI step missing", map[string]string{wf + "ci.yml": nodeWorkflow("npm ci", "npm test")},
 			".github/workflows: biome — no CI step runs biome in web"},
@@ -417,25 +423,26 @@ func TestNodeCheckerBiomeMissingParts(t *testing.T) {
 }
 
 func TestNodeCheckerBiomeJSONCConfig(t *testing.T) {
-	got, wired, err := checkNode(t, biomeRepo(t, map[string]string{"web/biome.json": nodeDelete, "web/biome.jsonc": "{}\n"}), "web")
+	got, wired, err := checkNode(t, biomeRepo(t, map[string]string{webBiomeJSON: nodeDelete, "web/biome.jsonc": "{}\n"}), "web")
 	if err != nil || len(got) != 0 || !reflect.DeepEqual(wired, []string{"biome"}) {
 		t.Fatalf("findings %q wired %v err %v", got, wired, err)
 	}
 }
 
 func TestNodeCheckerBothLinters(t *testing.T) {
-	// eslint fully wired, Biome pinned without a config: findings only for biome
+	// eslint fully wired, Biome pinned and configured but without a CI step: findings only for biome,
+	// eslint stays in wired
 	over := map[string]string{
-		"web/package.json":     `{"scripts": {"lint": "eslint ."}, "devDependencies": {"eslint": "10.13.0", "@biomejs/biome": "1.9.4"}}`,
-		"web/eslint.config.js": nodeConfig,
-		wf + "ci.yml":          nodeWorkflow("npm ci", "npm run lint"),
+		webPackageJSON:  `{"scripts": {"lint": "eslint ."}, "devDependencies": {"eslint": "10.13.0", "@biomejs/biome": "1.9.4"}}`,
+		webEslintConfig: nodeConfig,
+		wf + "ci.yml":   nodeWorkflow("npm ci", "npm run lint"),
 	}
 	got, wired, err := checkNode(t, biomeRepo(t, over), "web")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(wired) != 0 {
-		t.Fatalf("wired with findings: %v", wired)
+	if !reflect.DeepEqual(wired, []string{"eslint"}) {
+		t.Fatalf("want only eslint wired, got %v", wired)
 	}
 	for _, line := range got {
 		if !strings.Contains(line, ": biome — ") {
@@ -449,9 +456,9 @@ func TestNodeCheckerBothLinters(t *testing.T) {
 
 func TestNodeCheckerBothWired(t *testing.T) {
 	over := map[string]string{
-		"web/package.json":     `{"devDependencies": {"eslint": "10.13.0", "@biomejs/biome": "1.9.4"}}`,
-		"web/eslint.config.js": nodeConfig,
-		wf + "ci.yml":          nodeWorkflow("npm ci", "npx eslint .", "npx biome ci ."),
+		webPackageJSON:  `{"devDependencies": {"eslint": "10.13.0", "@biomejs/biome": "1.9.4"}}`,
+		webEslintConfig: nodeConfig,
+		wf + "ci.yml":   nodeWorkflow("npm ci", "npx eslint .", "npx biome ci ."),
 	}
 	got, wired, err := checkNode(t, biomeRepo(t, over), "web")
 	if err != nil || len(got) != 0 || !reflect.DeepEqual(wired, []string{"eslint", "biome"}) {
@@ -461,9 +468,9 @@ func TestNodeCheckerBothWired(t *testing.T) {
 
 func TestNodeCheckerNoLinterSuggestsBiome(t *testing.T) {
 	over := map[string]string{
-		"web/package.json": `{"name": "web"}`,
-		"web/biome.json":   nodeDelete,
-		wf + "ci.yml":      nodeWorkflow("npm ci"),
+		webPackageJSON: `{"name": "web"}`,
+		webBiomeJSON:   nodeDelete,
+		wf + "ci.yml":  nodeWorkflow("npm ci"),
 	}
 	repo := biomeRepo(t, over)
 	got, wired, err := checkNode(t, repo, "web")

@@ -19,7 +19,7 @@ func pinned(linter string, steps ...Step) []Step {
 		install = "go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0"
 	case "shellcheck":
 		install = "curl -sSL https://github.com/koalaman/shellcheck/releases/download/v0.11.0/shellcheck-v0.11.0.linux.x86_64.tar.xz | tar xJ"
-	case "eslint", "biome":
+	case eslintLinter, biomeLinter:
 		install = "npm ci"
 	}
 	first := ghStep(install)
@@ -35,7 +35,6 @@ func TestCallsRecognition(t *testing.T) {
 	scripts := map[string]map[string]string{
 		".":   {"lint": "eslint .", "build": "tsc", "version": "eslint --version", "lint:fix": "eslint . --fix", "masked": "eslint . || true"},
 		"web": {"lint": "expo lint"},
-		"bio": {"lint": "biome check .", "version": "biome --version", "fmt": "biome format ."},
 	}
 	cases := []struct {
 		name   string
@@ -626,14 +625,17 @@ func TestGitLabInheritDefault(t *testing.T) {
 
 // A package.json script that runs biome is followed like one that runs eslint.
 func TestCallsBiomeScript(t *testing.T) {
-	scripts := map[string]string{"lint": "biome check .", "version": "biome --version", "fmt": "biome format ."}
-	for script, want := range map[string]int{"npm run lint": 1, "pnpm lint": 1, "npm run version": 0, "npm run fmt": 0} {
-		got := Calls(pinned("biome", ghStep(script)), "biome", func(string) map[string]string { return scripts }, nil, nil)
-		if len(got) != want {
-			t.Fatalf("%s: want %d calls, got %+v", script, want, got)
+	scripts := map[string]string{"check": "biome check .", "probe": "biome --version", "format": "biome format ."}
+	for _, c := range []struct {
+		script string
+		want   int
+	}{{"npm run check", 1}, {"pnpm check", 1}, {"npm run probe", 0}, {"npm run format", 0}} {
+		got := Calls(pinned("biome", ghStep(c.script)), "biome", func(string) map[string]string { return scripts }, nil, nil)
+		if len(got) != c.want {
+			t.Fatalf("%s: want %d calls, got %+v", c.script, c.want, got)
 		}
-		if want == 1 && got[0].Verdict != Valid {
-			t.Fatalf("%s: verdict %v (%s)", script, got[0].Verdict, got[0].Reason)
+		if c.want == 1 && got[0].Verdict != Valid {
+			t.Fatalf("%s: verdict %v (%s)", c.script, got[0].Verdict, got[0].Reason)
 		}
 	}
 	// without a lockfile install the call is Unpinned, as for eslint
