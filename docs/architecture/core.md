@@ -257,7 +257,7 @@ of shell, so one chain works on GitHub and GitLab and the scripts can be tested.
 - Every file that reads a git path imports `internal/gitpath`, `internal/gitpath/guard_test.go:TestEveryGitPathReadUsesGitpath`.
 - `ParseArtefactMeta` keeps unknown metadata keys in `Extra` in line order, also past a renamed legacy key, `internal/protocol/artefact_extra_order_test.go:TestParseArtefactMetaKeepsExtraOrder`.
 - `ArtefactVersionByHash` finds the highest complete version of a spec or plan chain by its hash, also an older one that `CurrentArtefact` no longer returns; the realized judge reads the text a finding was decided on through it, `internal/protocol/artefact_test.go:TestArtefactVersionByHash`.
-- The forge clients keep one contract, GitHub and GitLab alike, `internal/forge/github_contract_test.go` and `internal/forge/gitlab_contract_test.go`.
+- The forge clients keep one contract, GitHub and GitLab alike, `internal/forge/github_contract_test.go` and `internal/forge/gitlab_contract_test.go`. Label events (#852) are the exception: `forge.LabelEventer` (`internal/forge/labelevents.go`) lists the labelings and unlabelings of an issue with their times, only `(*GitHub).LabelEvents` implements it (a paged GraphQL `timelineItems` query), and it sits beside `forge.Forge`, so GitLab and the contract suite stay as they are.
 - Only a comment of an author that `dispatch.Trust` accepts counts in a spec or plan chain, in `fetch`, the dispatcher and the pusher alike, `internal/postartefact/fetch_test.go:TestFetchWithoutTrustFailsClosed`.
 - A work file is never read from the worktree by the pusher; its intent review gets the issue chain and the branch commit only,
   `internal/pusher/intent_test.go:TestIntentDocsNeverReadsWorktreeFile`.

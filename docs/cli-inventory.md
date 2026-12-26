@@ -183,6 +183,8 @@ Generated from the cobra tree by `TestCLIInventory`; do not edit by hand. Each c
 | `state show` | no | flag | yes | the exit codes are in the help of the parent command | none |
 | `steer` | no | flag | yes | yes | none |
 | `telemetry` | no | group | group | group | group |
+| `telemetry clocks` | no | group | group | group | group |
+| `telemetry clocks collect` | no | it writes to lighthouse.db and prints one summary line; a skipped issue is a line on stderr | yes | yes | none |
 | `telemetry collect` | no | it writes to lighthouse.db and prints one line per transcript it skipped | yes | yes | none |
 | `telemetry compare` | no | flag | yes | yes | none |
 | `telemetry components` | no | default | yes | yes | none |

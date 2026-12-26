@@ -78,8 +78,8 @@ func TestMigrateTwice(t *testing.T) {
 	if !reflect.DeepEqual(schema1, schema2) || v1 != v2 {
 		t.Errorf("schema changed on second open:\n%v (v%d)\n%v (v%d)", schema1, v1, schema2, v2)
 	}
-	if v2 != 40 {
-		t.Errorf("user_version = %d, want 40", v2)
+	if v2 != 41 {
+		t.Errorf("user_version = %d, want 41", v2)
 	}
 	assertTwiceTables(t, s.DB)
 	assertTwiceColumns(t, s.DB)
@@ -107,7 +107,7 @@ func assertTwiceTables(t *testing.T, db *sql.DB) {
 		tables = append(tables, name)
 	}
 	_ = rows.Close()
-	if want := []string{"action_failures", "brake_faults", "findings", "hub_levellog", "hub_machines", "hub_origin", "hub_traj_attr", "meta", "recoveries", "recovery_items", "review_runs", "runs", "schedule_slots", "scheduled_seen", "score_config_labels", "score_config_subjects", "score_configs", "scores", "sessions", "setup_switches", "setups", "source_compare", "source_diff", "source_status", "sync_counter", "sync_tombstones", "tick_state", "trajectories", "trajectory_events", "usage"}; !reflect.DeepEqual(tables, want) {
+	if want := []string{"action_failures", "brake_faults", "findings", "hub_levellog", "hub_machines", "hub_origin", "hub_traj_attr", "meta", "recoveries", "recovery_items", "review_runs", "runs", "schedule_slots", "scheduled_seen", "score_config_labels", "score_config_subjects", "score_configs", "scores", "sessions", "setup_switches", "setups", "source_compare", "source_diff", "source_status", "sync_counter", "sync_tombstones", "tick_state", "trajectories", "trajectory_clocks", "trajectory_events", "usage"}; !reflect.DeepEqual(tables, want) {
 		t.Errorf("tables = %v, want %v", tables, want)
 	}
 }
@@ -1822,8 +1822,8 @@ func TestMigrate0033KeepsSessions(t *testing.T) {
 	if err := migrate(ctx, db, migrationFS); err != nil {
 		t.Fatalf("migrate to 33: %v", err)
 	}
-	if v := userVersion(t, db); v != 40 {
-		t.Fatalf("user_version = %d, want 40", v)
+	if v := userVersion(t, db); v != 41 {
+		t.Fatalf("user_version = %d, want 41", v)
 	}
 	if got := queryInt(t, db, `SELECT count(*) FROM sessions`); got != 2 {
 		t.Fatalf("sessions = %d, want 2", got)
@@ -1920,4 +1920,26 @@ func TestMigrate0038RunsResume(t *testing.T) {
 	if _, err := db.Exec(`DELETE FROM runs WHERE id = 41`); err == nil {
 		t.Error("run with child rows deleted: foreign keys not enforced after 0038")
 	}
+}
+
+// TestMigrationTrajectoryClocks0041 proves the trajectory_clocks table: a measured clock needs a
+// value, a clock that is not measurable needs a reason, and one row per (trajectory, clock).
+func TestMigrationTrajectoryClocks0041(t *testing.T) {
+	db := bareDB(t)
+	if err := migrate(context.Background(), db, migrationFS); err != nil {
+		t.Fatalf("migrate: %v", err)
+	}
+	mustExec(t, db, `INSERT INTO trajectories (id, repo, issue, created_at) VALUES (1, 'o/r', 1, 't0')`)
+	mustExec(t, db, `INSERT INTO trajectory_clocks (trajectory_id, clock, value, state, measured_at)
+		VALUES (1, 'dev_shape', 120.5, 'measured', 't1')`)
+	wantFail(t, db, "not_measurable without reason", `INSERT INTO trajectory_clocks (trajectory_id, clock, state, measured_at)
+		VALUES (1, 'agent_cost', 'not_measurable', 't1')`)
+	wantFail(t, db, "measured without value", `INSERT INTO trajectory_clocks (trajectory_id, clock, state, measured_at)
+		VALUES (1, 'agent_active', 'measured', 't1')`)
+	wantFail(t, db, "unknown clock", `INSERT INTO trajectory_clocks (trajectory_id, clock, value, state, measured_at)
+		VALUES (1, 'bogus', 1, 'measured', 't1')`)
+	wantFail(t, db, "duplicate (trajectory_id, clock)", `INSERT INTO trajectory_clocks (trajectory_id, clock, value, state, measured_at)
+		VALUES (1, 'dev_shape', 5, 'measured', 't2')`)
+	mustExec(t, db, `INSERT INTO trajectory_clocks (trajectory_id, clock, reason, state, measured_at)
+		VALUES (1, 'agent_cost', 'no transcript', 'not_measurable', 't1')`)
 }
