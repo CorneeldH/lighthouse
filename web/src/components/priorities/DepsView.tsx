@@ -1,16 +1,16 @@
 import { type CSSProperties, type JSX, type MouseEvent, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { EmptyState } from '@/components/EmptyState'
-import { type GNode, type NodeKey, depsInView } from '@/lib/priorities/derive'
-import { NO_MILESTONE_COLOR } from '@/lib/priorities/palette'
+import { ChevronDown, ChevronRight } from 'lucide-react'
+import { type GNode, type NodeKey, depsSplit } from '@/lib/priorities/derive'
 import { matchesHighlight } from '@/lib/priorities/highlight'
 import { STATE_LABEL } from '@/lib/priorities/stateLabel'
 import { type DepsInteraction, DepsGraph } from './DepsGraph'
-import { NODE_W, orderKey } from './layout'
-import { NodeCard } from './NodeCard'
 import type { ViewProps } from './types'
 
-const columnName = (depth: number): string =>
-  depth === 0 ? 'Can start now' : `Waits on ${depth} ${depth === 1 ? 'step' : 'steps'}`
+// The column is the chain depth over the whole graph; only the name of the first one differs.
+const waitsOn = (depth: number): string => `Waits on ${depth} ${depth === 1 ? 'step' : 'steps'}`
+const readyColumn = (depth: number): string => (depth === 0 ? 'Ready to go' : waitsOn(depth))
+const stuckColumn = (depth: number): string => (depth === 0 ? 'Blocked external' : waitsOn(depth))
 
 // Every node reachable over the edges in one direction, the start node excluded.
 function reach(start: NodeKey, next: Map<NodeKey, NodeKey[]>): Set<NodeKey> {
@@ -52,7 +52,9 @@ function tipStyle(rect: DOMRect): CSSProperties {
   return below ? { left, top: rect.bottom + TIP_GAP, maxWidth } : { left, bottom: vh - rect.top + TIP_GAP, maxWidth }
 }
 
-export function DepsView({ graph, repos, selected, colors, depsOrder, highlight }: ViewProps): JSX.Element {
+export function DepsView({ graph, repos, selected, colors, depsOrder, highlight, milestoneFilter }: ViewProps): JSX.Element {
+  // Blocked external starts folded on every load.
+  const [open, setOpen] = useState(false)
   const [hover, setHover] = useState<NodeKey | null>(null)
   const [tip, setTip] = useState<Tip | null>(null)
   const tipId = useId()
@@ -88,23 +90,27 @@ export function DepsView({ graph, repos, selected, colors, depsOrder, highlight 
 
   const model = useMemo(() => {
     const all = [...graph.nodes.values()]
-    const { related, blockedExternal: waiting } = depsInView(repos, graph, selected)
-    const inView = new Set(related.map((n) => n.key))
-    // Dependents come from the filtered repos only; their blockers come along wherever they live.
-    const edges = graph.edges.filter((e) => inView.has(e.to))
-    const shown = new Set<NodeKey>(inView)
-    for (const e of edges) shown.add(e.from)
-    const nodes = all.filter((n) => shown.has(n.key))
-    const key = orderKey(depsOrder ?? 'crossings')
-    const blockedExternal = [...waiting].sort((a, b) => key(a, b) || a.number - b.number)
+    const { ready, stuck } = depsSplit(repos, graph, selected, milestoneFilter)
+    // One panel: its members in colour, and the direct blockers of each member, wherever they live
+    // and whatever the filter says, as grey cards beside them.
+    const panel = (list: GNode[]) => {
+      const members = new Set(list.map((n) => n.key))
+      const edges = graph.edges.filter((e) => members.has(e.to))
+      const shown = new Set<NodeKey>(members)
+      for (const e of edges) shown.add(e.from)
+      return { nodes: all.filter((n) => shown.has(n.key)), edges, members }
+    }
+    const top = panel(ready)
+    const below = panel(stuck)
+    // A chain runs across both panels: the edges of the two together.
     const down = new Map<NodeKey, NodeKey[]>()
     const up = new Map<NodeKey, NodeKey[]>()
-    for (const e of edges) {
+    for (const e of [...top.edges, ...below.edges]) {
       down.set(e.from, [...(down.get(e.from) ?? []), e.to])
       up.set(e.to, [...(up.get(e.to) ?? []), e.from])
     }
-    return { nodes, edges, blockedExternal, down, up }
-  }, [graph, repos, selected, depsOrder])
+    return { top, below, stuckCount: stuck.length, down, up }
+  }, [graph, repos, selected, milestoneFilter])
 
   const focus = pinned ?? hover
   const chain = useMemo(
@@ -118,11 +124,7 @@ export function DepsView({ graph, repos, selected, colors, depsOrder, highlight 
     return n === undefined || matchesHighlight(highlight, n)
   }
   const prefix = selected.size > 1
-  const members = useMemo(
-    () => new Set(model.nodes.filter((n) => !n.external && selected.has(n.repo)).map((n) => n.key)),
-    [model, selected],
-  )
-  const { blockedExternal } = model
+  const { top, below, stuckCount } = model
 
   const showTip = (node: GNode, color: string) => (e: { currentTarget: Element }) =>
     setTip({ node, color, rect: e.currentTarget.getBoundingClientRect() })
@@ -152,52 +154,42 @@ export function DepsView({ graph, repos, selected, colors, depsOrder, highlight 
     describedBy: (key) => (tip?.node.key === key ? tipId : undefined),
   }
 
+  const shared = { depsOrder, colors, prefix, isLit, chain, focus, interaction }
+  const ExtIcon = open ? ChevronDown : ChevronRight
+
   return (
     <div data-testid="view-deps" className="space-y-4">
-      {model.nodes.length === 0 ? (
-        <EmptyState what="No open dependencies between these issues." next="Mark an issue as blocked by another on the forge and the link appears here." />
+      {top.nodes.length === 0 && stuckCount === 0 ? (
+        <EmptyState what="No open issues in view." next="Open an issue on the forge, or widen the repo or milestone filter." />
+      ) : top.nodes.length === 0 ? (
+        <p className="text-muted-foreground">Nothing in view can start now.</p>
       ) : (
-        <DepsGraph
-          nodes={model.nodes}
-          edges={model.edges}
-          members={members}
-          columnName={columnName}
-          testIdPrefix="node"
-          depsOrder={depsOrder}
-          colors={colors}
-          prefix={prefix}
-          isLit={isLit}
-          chain={chain}
-          focus={focus}
-          interaction={interaction}
-        />
+        <DepsGraph nodes={top.nodes} edges={top.edges} members={top.members} columnName={readyColumn} testIdPrefix="node" {...shared} />
       )}
-      {blockedExternal.length > 0 && (
+      {stuckCount > 0 && (
         <div className="border-t border-border pt-3">
-          <h4 className="mb-2 text-compact font-semibold">Blocked external ({blockedExternal.length})</h4>
-          <div className="grid gap-2.5" style={{ gridTemplateColumns: `repeat(auto-fill, ${NODE_W}px)` }}>
-            {blockedExternal.map((n) => {
-              const color = n.milestone ? (colors.get(`${n.repo}#m${n.milestone.number}`) ?? NO_MILESTONE_COLOR) : NO_MILESTONE_COLOR
-              return (
-                <NodeCard
-                  key={n.key}
-                  node={n}
-                  color={color}
-                  grey={false}
-                  label={prefix ? `${n.repo} ${n.number}` : String(n.number)}
-                  testId={`blocked-external-${n.key}`}
-                  dimmed={!matchesHighlight(highlight, n)}
-                  highlighted={false}
-                  depsOrder={depsOrder}
-                  onMouseEnter={showTip(n, color)}
-                  onMouseLeave={hideTip}
-                  onFocus={showTip(n, color)}
-                  onBlur={hideTip}
-                  describedBy={tip?.node.key === n.key ? tipId : undefined}
-                />
-              )
-            })}
-          </div>
+          <h4 className="mb-2 text-compact font-semibold">
+            <button
+              type="button"
+              aria-expanded={open}
+              className="inline-flex min-h-6 items-center gap-1 rounded hover:underline pointer-coarse:min-h-11"
+              onClick={() => setOpen(!open)}
+            >
+              {`Blocked external (${stuckCount})`}
+              <ExtIcon aria-hidden className="size-3.5" />
+            </button>
+          </h4>
+          {open && (
+            <DepsGraph
+              nodes={below.nodes}
+              edges={below.edges}
+              members={below.members}
+              columnName={stuckColumn}
+              testIdPrefix="blocked-external"
+              scrollTestId="graph-scroll-blocked"
+              {...shared}
+            />
+          )}
         </div>
       )}
       {tip && <NodeTip id={tipId} node={tip.node} color={tip.color} prefix={prefix} style={tipStyle(tip.rect)} />}

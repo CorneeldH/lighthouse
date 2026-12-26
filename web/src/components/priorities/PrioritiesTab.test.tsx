@@ -235,7 +235,7 @@ describe('PrioritiesTab', () => {
 
     // The empty text each view gives when it has nothing: a claim that is false while a repo loads.
     const viewEmpty: Record<string, () => boolean> = {
-      deps: () => screen.queryByText('No open dependencies between these issues.') !== null,
+      deps: () => screen.queryByText('No open issues in view.') !== null,
       milestones: () => screen.queryByText('No open milestones.') !== null,
       status: () => screen.queryAllByTestId('status-empty').length > 0,
     }
@@ -306,11 +306,14 @@ describe('PrioritiesTab', () => {
     }
     const legend = () => screen.getByRole('list', { name: 'Legend' })
     const strip = (key: string) => (within(screen.getByTestId(key)).getByTestId('card-strip') as HTMLElement).style.background
+    // Blocked external starts folded: its cards render once it is open.
+    const openExt = () => fireEvent.click(screen.getByRole('button', { name: /^Blocked external/ }))
 
     it('colours each card by its milestone, Without milestone grey', async () => {
       stub(() => json(TWO))
       renderTab()
       await screen.findByRole('button', { name: 'a/x' })
+      openExt()
       expect(strip('blocked-external-a/x#1')).toBe('var(--data-1)')
       expect(strip('blocked-external-a/y#1')).toBe('var(--data-2)')
     })
@@ -319,6 +322,7 @@ describe('PrioritiesTab', () => {
       stub(() => json(TWO))
       renderTab()
       fireEvent.click(await screen.findByRole('button', { name: 'a/x' }))
+      openExt()
       expect(screen.queryByTestId('blocked-external-a/x#1')).toBeNull()
       expect(strip('blocked-external-a/y#1')).toBe('var(--data-1)')
     })
@@ -359,7 +363,8 @@ describe('PrioritiesTab', () => {
     it('names the milestone of a Blocked external card too, the only cards when no relation is in view', async () => {
       stub(() => json(TWO))
       renderTab()
-      const card = await screen.findByTestId('blocked-external-a/y#1')
+      fireEvent.click(await screen.findByRole('button', { name: /^Blocked external/ }))
+      const card = screen.getByTestId('blocked-external-a/y#1')
       fireEvent.mouseEnter(card)
       expect(screen.getByRole('tooltip').textContent).toContain('a/y · Beta')
       fireEvent.mouseLeave(card)
@@ -450,6 +455,8 @@ describe('PrioritiesTab', () => {
     const litCards = () => lit('[data-testid^="node-"], [data-testid^="blocked-external-"]', (el) => (el.getAttribute('data-testid') ?? '').split('#')[1])
     const litRows = (testId: string) => lit(`[data-testid="${testId}"]`, (el) => el.getAttribute('data-number'))
     const litBacklog = () => lit('[data-testid="backlog"] [data-testid="block"]', (el) => el.textContent)
+    // Blocked external starts folded; #4 (blocked_external) is its only card.
+    const openExt = () => fireEvent.click(screen.getByRole('button', { name: 'Blocked external (1)' }))
     const litBlocks = () => lit('[data-testid="bar"] [data-testid="block"]', (el) => (el.getAttribute('title') ?? '').split(' ')[0])
 
     async function open() {
@@ -476,6 +483,7 @@ describe('PrioritiesTab', () => {
 
     it('lights every blocked issue whatever its state', async () => {
       await open()
+      openExt()
       fireEvent.click(button('blocked'))
       expect(litCards()).toEqual(['2', '4'])
       show(/^Milestones/)
@@ -518,6 +526,7 @@ describe('PrioritiesTab', () => {
 
     it('replaces the choice with another shape, and drops it on a second click', async () => {
       await open()
+      openExt()
       expect(pressed()).toEqual([])
       fireEvent.click(button('to do'))
       fireEvent.click(button('active'))
@@ -525,7 +534,8 @@ describe('PrioritiesTab', () => {
       expect(litCards()).toEqual(['5'])
       fireEvent.click(button('active'))
       expect(pressed()).toEqual([])
-      expect(litCards()).toEqual(['1', '2', '4', '5'])
+      // #3 (needs action, no relation) is a Ready to go card; #4 sits in the open Blocked external.
+      expect(litCards()).toEqual(['1', '2', '3', '4', '5'])
     })
 
     it('drops the choice on Escape', async () => {
