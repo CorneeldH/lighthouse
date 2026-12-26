@@ -496,3 +496,93 @@ func TestAskNeedRejectsOld(t *testing.T) {
 		}
 	}
 }
+
+// kindedQuestion is oneQuestion with --kind after it.
+func kindedQuestion(kind string) []string {
+	return append(append([]string{}, oneQuestion...), "--kind", kind)
+}
+
+func TestAskKindSelfPostsNothing(t *testing.T) {
+	srv, env, dir := askFixture(t)
+	toml := "[forge]\nrepo = \"o/r\"\n\n[project]\nlanguage = \"nl\"\n\n[question_rights]\ntechnical = \"self\"\n"
+	if err := os.WriteFile(filepath.Join(dir, "lighthouse.toml"), []byte(toml), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	code, _, errOut := runAsk(env, askArgs(kindedQuestion("technical")...)...)
+	want := `nothing posted: kind technical is decided by the agent; record it under "Zelf beslist" in the spec`
+	if code != 1 || !strings.Contains(errOut, want) {
+		t.Errorf("exit %d, stderr %q, want it to contain %q", code, errOut, want)
+	}
+	if len(srv.Posts) != 0 {
+		t.Errorf("%d POSTs, want none", len(srv.Posts))
+	}
+	// One self sub-question among others also refuses the whole call.
+	args := askArgs(append(kindedQuestion("model"), kindedQuestion("technical")...)...)
+	if code, _, errOut := runAsk(env, args...); code != 1 || !strings.Contains(errOut, "kind technical is decided by the agent") {
+		t.Errorf("bundle: exit %d, stderr %q", code, errOut)
+	}
+	if len(srv.Posts) != 0 {
+		t.Errorf("%d POSTs, want none", len(srv.Posts))
+	}
+}
+
+func TestAskKindAskPostsAsBefore(t *testing.T) {
+	srv, env, dir := askFixture(t)
+	toml := "[forge]\nrepo = \"o/r\"\n\n[project]\nlanguage = \"nl\"\n\n[question_rights]\ntechnical = \"self\"\n"
+	if err := os.WriteFile(filepath.Join(dir, "lighthouse.toml"), []byte(toml), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if code, _, errOut := runAsk(env, askArgs(kindedQuestion("interaction")...)...); code != 0 {
+		t.Fatalf("exit %d, stderr %q", code, errOut)
+	}
+	got, ok := protocol.ParseQuestion(bodies(srv, 42)[0])
+	if !ok || got.Kind != "interaction" || len(got.Questions) != 1 || len(got.Questions[0].Options) != 2 {
+		t.Errorf("parsed %+v (ok %v)", got, ok)
+	}
+}
+
+// Several kinds in one bundle give mixed; the same kind twice gives that kind.
+func TestAskKindBundleHeader(t *testing.T) {
+	for _, tc := range []struct{ a, b, want string }{{"model", "interaction", "mixed"}, {"model", "model", "model"}} {
+		srv, env, _ := askFixture(t)
+		args := askArgs(append(kindedQuestion(tc.a), kindedQuestion(tc.b)...)...)
+		if code, _, errOut := runAsk(env, args...); code != 0 {
+			t.Fatalf("%v: exit %d, stderr %q", tc, code, errOut)
+		}
+		if got, _ := protocol.ParseQuestion(bodies(srv, 42)[0]); got.Kind != tc.want || len(got.Questions) != 2 {
+			t.Errorf("%v: Kind %q with %d questions, want %q and 2", tc, got.Kind, len(got.Questions), tc.want)
+		}
+	}
+}
+
+func TestAskWithoutKindUnchanged(t *testing.T) {
+	srv, env, _ := askFixture(t)
+	if code, _, errOut := runAsk(env, askArgs(oneQuestion...)...); code != 0 {
+		t.Fatalf("exit %d, stderr %q", code, errOut)
+	}
+	body := bodies(srv, 42)[0]
+	if strings.Contains(body, "kind:") {
+		t.Errorf("header has a kind line:\n%s", body)
+	}
+	if got, _ := protocol.ParseQuestion(body); got.Kind != "" {
+		t.Errorf("Kind = %q, want empty", got.Kind)
+	}
+}
+
+func TestAskBadKindUsageError(t *testing.T) {
+	srv, env, _ := askFixture(t)
+	for _, args := range [][]string{
+		kindedQuestion("foo"),
+		kindedQuestion("self"),
+		append(kindedQuestion("model"), "--kind", "technical"),
+		{"--kind", "model"},
+	} {
+		code, _, errOut := runAsk(env, askArgs(args...)...)
+		if code != 1 || !strings.Contains(errOut, "--kind") || !strings.HasSuffix(strings.TrimSpace(errOut), "nothing posted") {
+			t.Errorf("%v: exit %d, stderr %q", args, code, errOut)
+		}
+	}
+	if len(srv.Posts) != 0 {
+		t.Errorf("%d POSTs, want none", len(srv.Posts))
+	}
+}
