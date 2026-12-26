@@ -4,6 +4,7 @@ package telemetry
 
 import (
 	"context"
+	"fmt"
 	"time"
 
 	"github.com/CorneeldH/lighthouse/internal/forge"
@@ -39,7 +40,7 @@ func ForgeClockTimes(f ClockForge, needsMindLabel, inProgressLabel string) func(
 		}
 		events, err := le.LabelEvents(ctx, number)
 		if err != nil {
-			return ClockTimes{}, err
+			return ClockTimes{}, fmt.Errorf("label events of issue %d: %w", number, err)
 		}
 		out.LabelEventsKnown = true
 		out.NeedsMindAt = firstAdded(events, needsMindLabel)

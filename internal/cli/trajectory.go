@@ -116,7 +116,7 @@ func runTrajectory(ctx context.Context, env trajectoryEnv, dir, dbPath string, i
 	}
 	times, err := forgeClockSource(f, repo)(ctx, issue)
 	if err != nil {
-		return fmt.Errorf("trajectory: read issue %d: %w", issue, err)
+		return fmt.Errorf("trajectory: read forge times of issue %d: %w", issue, err)
 	}
 	tl, clocks, err := measureClocks(ctx, st.DB, id, times, env.Now())
 	if err != nil {

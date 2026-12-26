@@ -3,6 +3,7 @@ package telemetry
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -65,7 +66,8 @@ func TestForgeClockTimesWithoutLabelEventer(t *testing.T) {
 func TestForgeClockTimesEventError(t *testing.T) {
 	boom := errors.New("boom")
 	f := fakeLabelClockForge{fakeClockForge{err: boom}}
-	if _, err := ForgeClockTimes(f, needsMind, inProgress)(context.Background(), 7); !errors.Is(err, boom) {
-		t.Fatalf("err = %v", err)
+	_, err := ForgeClockTimes(f, needsMind, inProgress)(context.Background(), 7)
+	if !errors.Is(err, boom) || err == nil || !strings.Contains(err.Error(), "label events of issue 7") {
+		t.Fatalf("err = %v; want it to wrap boom and name the label events of issue 7", err)
 	}
 }

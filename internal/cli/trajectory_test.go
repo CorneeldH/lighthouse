@@ -23,13 +23,11 @@ var trT0 = time.Date(2026, 11, 20, 9, 0, 0, 0, time.UTC)
 
 func trAt(m int) time.Time { return trT0.Add(time.Duration(m) * time.Minute) }
 
-// trFake is a forge with label events. issues answers per number before issue; failIssue fails
-// that one number.
+// trFake is a forge with label events. failIssue fails that one number.
 type trFake struct {
 	issue     forge.Issue
 	err       error
 	calls     int
-	issues    map[int]forge.Issue
 	failIssue int
 	labels    []forge.LabelEvent
 }
@@ -38,9 +36,6 @@ func (f *trFake) Issue(_ context.Context, n int) (forge.Issue, error) {
 	f.calls++
 	if n == f.failIssue {
 		return forge.Issue{}, errors.New("forge down for this issue")
-	}
-	if is, ok := f.issues[n]; ok {
-		return is, nil
 	}
 	return f.issue, f.err
 }
