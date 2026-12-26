@@ -121,6 +121,56 @@ describe('TimelineView closed and recovered', () => {
     expect(row?.textContent).toBe('2026-01-1230')
     expect(table.textContent).toContain('not measured')
   })
+
+  // Weekly Mondays from `from`; `n` weeks, all quiet.
+  const quietWeeks = (from: string, n: number) =>
+    Array.from({ length: n }, (_, i) => {
+      const [y, m, day] = from.split('-').map(Number)
+      const d = new Date(Date.UTC(y, m - 1, day + 7 * i))
+      return { start: d.toISOString().slice(0, 10), cost: 0, questions: null, closed: null, recovered: null }
+    })
+  const active = (start: string, closed: number | null = null) => ({ start, cost: 1, questions: null, closed, recovered: null })
+  // 2025-12-29 is ISO week 1 of 2026; 30 quiet weeks from 2026-01-05 are weeks 2-31; 2026-08-03 follows.
+  const longQuiet = (): TimelineReport => ({
+    weeks: [active('2025-12-29'), ...quietWeeks('2026-01-05', 30), active('2026-08-03')],
+    markers: [],
+    machines: [],
+  })
+
+  it('collapses a long quiet period into one summary row', async () => {
+    renderWith(longQuiet(), <TimelineView filter={{}} />)
+    const table = await screen.findByRole('table', { name: 'Closed and recovered per week' })
+    expect(table.querySelectorAll('tbody tr').length).toBe(3)
+    expect(table.textContent).toContain('wk 2–31: no activity')
+  })
+
+  it('keeps a week with one closed trajectory visible inside a quiet period', async () => {
+    const quiet = (start: string) => ({ start, cost: null, questions: null, closed: null, recovered: null })
+    const body: TimelineReport = {
+      weeks: [quiet('2026-01-05'), quiet('2026-01-12'), { ...quiet('2026-01-19'), closed: 1 }, quiet('2026-01-26'), quiet('2026-02-02')],
+      markers: [],
+      machines: [],
+    }
+    renderWith(body, <TimelineView filter={{}} />)
+    const table = await screen.findByRole('table', { name: 'Closed and recovered per week' })
+    const rows = Array.from(table.querySelectorAll('tbody tr'))
+    expect(rows.length).toBe(3)
+    const shown = rows.find((r) => r.textContent?.startsWith('2026-01-19'))
+    expect(shown?.querySelector('td')?.textContent).toBe('1')
+    expect(rows.filter((r) => r.textContent?.includes('no activity')).length).toBe(2)
+  })
+
+  it('keeps all weeks in the sr-only table', async () => {
+    const { container } = renderWith(longQuiet(), <TimelineView filter={{}} />)
+    await screen.findByRole('img')
+    expect(container.querySelectorAll('table.sr-only tbody tr').length).toBe(32)
+  })
+
+  it('does not cap the chart width', async () => {
+    const { container } = renderWith(longQuiet(), <TimelineView filter={{}} />)
+    await screen.findByRole('img')
+    expect(container.querySelector('svg')?.getAttribute('class')).not.toContain('max-w-')
+  })
 })
 
 describe('CoverageView', () => {
