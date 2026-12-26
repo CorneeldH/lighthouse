@@ -57,7 +57,8 @@ func TestOriginCoveragePerMonth(t *testing.T) {
 	for range 3 {
 		f.originSession("o/a", oct, otel)
 	}
-	f.originSession("o/a", time.Date(2026, 9, 1, 9, 0, 0, 0, time.UTC), nil) // month without usage
+	f.originSession("o/a", time.Date(2026, 9, 1, 9, 0, 0, 0, time.UTC), nil)        // month without usage
+	f.originSession("o/a", time.Date(2026, 8, 1, 9, 0, 0, 0, time.UTC), transcript) // fallback only
 
 	a := coverage(t, db, "o/a")
 	wantCount(t, a, "sessions_otel_2026-12", 3)
@@ -87,14 +88,17 @@ func TestOriginCoveragePerMonth(t *testing.T) {
 		t.Errorf("incomplete 2026-10 reason = %q; want the measured-over suffix", got)
 	}
 
+	wantCount(t, a, "sessions_fallback_2026-08", 1)
+	wantCount(t, a, "sessions_otel_incomplete_2026-08", 0)
+
 	var months []string
 	for _, l := range a.Lines {
 		if strings.HasPrefix(l.Key, "sessions_otel_2026") {
 			months = append(months, strings.TrimPrefix(l.Key, "sessions_otel_"))
 		}
 	}
-	if strings.Join(months, ",") != "2026-10,2026-11,2026-12" {
-		t.Errorf("months = %v; want 2026-10,2026-11,2026-12 ascending, none for a month without usage", months)
+	if strings.Join(months, ",") != "2026-08,2026-10,2026-11,2026-12" {
+		t.Errorf("months = %v; want 2026-08,2026-10,2026-11,2026-12 ascending, none for a month without usage", months)
 	}
 
 	all := coverage(t, db, "")

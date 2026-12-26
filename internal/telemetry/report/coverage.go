@@ -155,19 +155,27 @@ func Coverage(ctx context.Context, d *Dataset, db *sql.DB, repo string) (Coverag
 		{Key: "test_gate", Reason: "test_gate: " + ReasonNoSource, Note: NoteNotMeasured},
 		{Key: "review_costs", Reason: "review costs: not recorded", Note: NoteNotMeasured},
 	}
-	harness, err := harnessCoverage(ctx, db, &q, repo)
+	sourced, err := sourceCoverage(ctx, db, &q, repo)
 	if err != nil {
 		return CoverageReport{}, err
+	}
+	return CoverageReport{Lines: append(append(lines, unmeasured...), sourced...)}, nil
+}
+
+// sourceCoverage gives the harness lines and then the origin lines of repo.
+func sourceCoverage(ctx context.Context, db *sql.DB, q *querier, repo string) ([]CoverageLine, error) {
+	harness, err := harnessCoverage(ctx, db, q, repo)
+	if err != nil {
+		return nil, err
 	}
 	if q.err != nil {
-		return CoverageReport{}, q.err
+		return nil, q.err
 	}
-	origin, err := originCoverage(ctx, db, &q, repo)
+	origin, err := originCoverage(ctx, db, q, repo)
 	if err != nil {
-		return CoverageReport{}, err
+		return nil, err
 	}
-	lines = append(append(append(lines, unmeasured...), harness...), origin...)
-	return CoverageReport{Lines: lines}, nil
+	return append(harness, origin...), nil
 }
 
 func countOf(ts []*Trajectory, match func(*Trajectory) bool) int {

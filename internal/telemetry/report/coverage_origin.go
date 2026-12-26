@@ -47,8 +47,21 @@ func originCoverage(_ context.Context, _ *sql.DB, q *querier, repo string) ([]Co
 	if q.err != nil {
 		return nil, q.err
 	}
+	var lines []CoverageLine
+	for _, p := range originMonths(otel, fallback) {
+		lines = append(lines,
+			CoverageLine{Key: "sessions_otel_" + p, Reason: p + ": sessions from OTel (usage from OTel)", Count: countPtr(otel[p])},
+			CoverageLine{Key: "sessions_fallback_" + p,
+				Reason: p + ": sessions from the fallback (usage from a transcript or agentsview, no OTel)", Count: countPtr(fallback[p])},
+			incompleteLine(p, measured[p], otel[p], incomplete[p]))
+	}
+	return lines, nil
+}
+
+// originMonths lists the months of every map, ascending and each once.
+func originMonths(ms ...map[string]int) []string {
 	var months []string
-	for _, m := range []map[string]int{otel, fallback} {
+	for _, m := range ms {
 		for p := range m {
 			if !slices.Contains(months, p) {
 				months = append(months, p)
@@ -56,26 +69,23 @@ func originCoverage(_ context.Context, _ *sql.DB, q *querier, repo string) ([]Co
 		}
 	}
 	slices.Sort(months)
-
-	var lines []CoverageLine
-	count := func(n int) *int { return &n }
-	for _, p := range months {
-		lines = append(lines,
-			CoverageLine{Key: "sessions_otel_" + p, Reason: p + ": sessions from OTel (usage from OTel)", Count: count(otel[p])},
-			CoverageLine{Key: "sessions_fallback_" + p,
-				Reason: p + ": sessions from the fallback (usage from a transcript or agentsview, no OTel)", Count: count(fallback[p])})
-		inc := CoverageLine{Key: "sessions_otel_incomplete_" + p,
-			Reason: p + ": OTel sessions that started before the first OTel event (usage can be too low; only visible when a transcript or agentsview also read the session)"}
-		switch n, m := measured[p], otel[p]; {
-		case m > 0 && n == 0:
-			inc.Note = noteNoOtelEvents
-		case n < m:
-			inc.Reason += fmt.Sprintf(" (measured over %d of %d OTel sessions)", n, m)
-			inc.Count = count(incomplete[p])
-		default:
-			inc.Count = count(incomplete[p])
-		}
-		lines = append(lines, inc)
-	}
-	return lines, nil
+	return months
 }
+
+// incompleteLine is the incomplete-OTel line of month p: n of the m OTel sessions have events and
+// incomplete of those n started before their first event.
+func incompleteLine(p string, n, m, incomplete int) CoverageLine {
+	l := CoverageLine{Key: "sessions_otel_incomplete_" + p,
+		Reason: p + ": OTel sessions that started before the first OTel event (usage can be too low; only visible when a transcript or agentsview also read the session)"}
+	if m > 0 && n == 0 {
+		l.Note = noteNoOtelEvents
+		return l
+	}
+	if n < m {
+		l.Reason += fmt.Sprintf(" (measured over %d of %d OTel sessions)", n, m)
+	}
+	l.Count = countPtr(incomplete)
+	return l
+}
+
+func countPtr(n int) *int { return &n }

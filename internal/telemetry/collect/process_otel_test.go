@@ -279,24 +279,57 @@ func TestSecondRunChangesNothing(t *testing.T) {
 	}
 }
 
+// lateOtelSess is otelSess with every timestamp 9 minutes later: its first message lies 10
+// minutes after the start of transcriptS.
+func lateOtelSess() Source {
+	src := otelSess(otelSID, "claude-code", otelModel, 0)
+	shift := func(at time.Time) time.Time { return at.Add(9 * time.Minute) }
+	for i := range src.Reading.Entries {
+		src.Reading.Entries[i].At = shift(src.Reading.Entries[i].At)
+	}
+	for i := range src.Reading.Messages {
+		src.Reading.Messages[i].At = shift(src.Reading.Messages[i].At)
+	}
+	src.Reading.Started, src.Reading.Ended = shift(src.Reading.Started), shift(src.Reading.Ended)
+	return src
+}
+
+// coverageOf is report.Coverage over every repo of db.
+func coverageOf(t *testing.T, db *sql.DB) report.CoverageReport {
+	t.Helper()
+	ctx := context.Background()
+	d, err := report.Load(ctx, db, base.Add(5*time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, err := report.Coverage(ctx, d, db, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return r
+}
+
+// wantCoverageCounts checks the count of every key of want in r.
+func wantCoverageCounts(t *testing.T, r report.CoverageReport, want map[string]int) {
+	t.Helper()
+	got := map[string]*int{}
+	for _, l := range r.Lines {
+		got[l.Key] = l.Count
+	}
+	for key, n := range want {
+		if c, ok := got[key]; !ok || c == nil || *c != n {
+			t.Errorf("coverage line %s = %v (present %v); want count %d", key, c, ok, n)
+		}
+	}
+}
+
 // Red when a session whose transcript starts 10 minutes before its first OTel event does not show
 // in coverage as an OTel session and as an incomplete one, in either order of the two passes.
 func TestIncompleteOtelVisibleInCoverage(t *testing.T) {
-	late := func() Source {
-		src := otelSess(otelSID, "claude-code", otelModel, 0)
-		shift := func(at time.Time) time.Time { return at.Add(9 * time.Minute) }
-		for i := range src.Reading.Entries {
-			src.Reading.Entries[i].At = shift(src.Reading.Entries[i].At)
-		}
-		for i := range src.Reading.Messages {
-			src.Reading.Messages[i].At = shift(src.Reading.Messages[i].At)
-		}
-		src.Reading.Started, src.Reading.Ended = shift(src.Reading.Started), shift(src.Reading.Ended)
-		return src
-	}
+	transcript := func() Source { return transcriptS("main") }
 	orders := map[string][]func() Source{
-		"otel_first":       {late, func() Source { return transcriptS("main") }},
-		"transcript_first": {func() Source { return transcriptS("main") }, late},
+		"otel_first":       {lateOtelSess, transcript},
+		"transcript_first": {transcript, lateOtelSess},
 	}
 	for name, passes := range orders {
 		t.Run(name, func(t *testing.T) {
@@ -309,29 +342,8 @@ func TestIncompleteOtelVisibleInCoverage(t *testing.T) {
 				VALUES ('e1', 'claude-code', ?, ?, ?)`, otelSID, base.Add(10*time.Minute).Format(time.RFC3339), otelModel); err != nil {
 				t.Fatal(err)
 			}
-			ctx := context.Background()
-			d, err := report.Load(ctx, db, base.Add(5*time.Hour))
-			if err != nil {
-				t.Fatal(err)
-			}
-			r, err := report.Coverage(ctx, d, db, "")
-			if err != nil {
-				t.Fatal(err)
-			}
-			want := map[string]int{"sessions_otel_2026-11": 1, "sessions_otel_incomplete_2026-11": 1, "sessions_fallback_2026-11": 0}
-			for _, l := range r.Lines {
-				n, ok := want[l.Key]
-				if !ok {
-					continue
-				}
-				delete(want, l.Key)
-				if l.Count == nil || *l.Count != n {
-					t.Errorf("%s = %+v; want count %d", l.Key, l, n)
-				}
-			}
-			if len(want) > 0 {
-				t.Errorf("coverage lacks %v", want)
-			}
+			wantCoverageCounts(t, coverageOf(t, db), map[string]int{
+				"sessions_otel_2026-11": 1, "sessions_otel_incomplete_2026-11": 1, "sessions_fallback_2026-11": 0})
 		})
 	}
 }
