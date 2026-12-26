@@ -64,33 +64,42 @@ func SetLabel(current []string, wantKey string, l repoconfig.Labels) (LabelEdit,
 	if !ok {
 		return LabelEdit{}, keyError(wantKey)
 	}
-	// drop adds the label of key to Remove when current has it under another name than want.
-	var e LabelEdit
-	drop := func(key string) bool {
-		n, ok := Name(key, l)
-		if !ok || n == want || !slices.Contains(current, n) || slices.Contains(e.Remove, n) {
-			return false
-		}
-		e.Remove = append(e.Remove, n)
-		return true
-	}
-	switch wantKey {
-	case "needs_action":
-		drop("blocked_issue")
-		drop("blocked_external")
-	case "blocked_issue":
-		drop("blocked_external")
-		e.SavedAction = drop("needs_action")
-	case "blocked_external":
-		e.SavedAction = drop("needs_action")
-		if n, ok := Name("blocked_issue", l); ok && slices.Contains(current, n) {
-			return e, nil
-		}
+	e := removals(current, wantKey, want, l)
+	if wantKey == "blocked_external" && hasKey(current, "blocked_issue", l) {
+		return e, nil
 	}
 	if !slices.Contains(current, want) {
 		e.Add = []string{want}
 	}
 	return e, nil
+}
+
+// hasKey reports whether current holds the label of key.
+func hasKey(current []string, key string, l repoconfig.Labels) bool {
+	n, ok := Name(key, l)
+	return ok && slices.Contains(current, n)
+}
+
+// losers is, per wanted key, the keys whose labels it removes, in Remove order.
+var losers = map[string][]string{
+	"needs_action":     {"blocked_issue", "blocked_external"},
+	"blocked_issue":    {"blocked_external", "needs_action"},
+	"blocked_external": {"needs_action"},
+}
+
+// removals is the Remove part of the edit for wantKey (label name want). A loser that shares
+// its name with want is never removed. SavedAction is set when needs_action is removed.
+func removals(current []string, wantKey, want string, l repoconfig.Labels) LabelEdit {
+	var e LabelEdit
+	for _, key := range losers[wantKey] {
+		n, _ := Name(key, l)
+		if n == want || !hasKey(current, key, l) || slices.Contains(e.Remove, n) {
+			continue
+		}
+		e.Remove = append(e.Remove, n)
+		e.SavedAction = e.SavedAction || key == "needs_action"
+	}
+	return e
 }
 
 // Apply reads issue nr, applies SetLabel and sends one EditIssue with Add and Remove, or none

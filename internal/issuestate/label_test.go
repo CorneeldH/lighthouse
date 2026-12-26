@@ -46,7 +46,6 @@ func TestSetLabel(t *testing.T) {
 	}
 }
 
-// Two keys may share one label name: the shared label is one label, never removed as its own loser.
 func TestSetLabelExclusion(t *testing.T) {
 	tests := []struct {
 		name    string
@@ -81,6 +80,7 @@ func TestSetLabelExclusion(t *testing.T) {
 	}
 }
 
+// Two keys may share one label name: the shared label is one label, never removed as its own loser.
 func TestSetLabelWithTwoKeysOnOneName(t *testing.T) {
 	l := keyLabels
 	l.NeedsSession, l.NeedsAction = "help", "help"
