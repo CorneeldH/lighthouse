@@ -164,7 +164,7 @@ func hasGeneratedHeader(file string) bool {
 	if err != nil {
 		return false
 	}
-	defer h.Close()
+	defer func() { _ = h.Close() }()
 	buf := make([]byte, 1024)
 	n, _ := h.Read(buf)
 	for _, m := range generatedMarkers {
