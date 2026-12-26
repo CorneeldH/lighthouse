@@ -94,6 +94,18 @@ func uninstall(o Options) error {
 	if err := applyAll(root, plan, paths, uninstallApply); err != nil {
 		return err
 	}
+	if err := cleanAfterApply(o, root, f, plan); err != nil {
+		return err
+	}
+	_, _ = fmt.Fprintf(o.Out, "Changed %d file(s).\n", len(paths))
+	report(o, root, f, seeded, notes)
+	return nil
+}
+
+// cleanAfterApply removes what applyAll leaves behind: the directories of units that were
+// already gone, the pre-push block and, in local mode, the exclude block (the whole block,
+// whatever created.toml recorded; the user's lines stay).
+func cleanAfterApply(o Options, root string, f files, plan map[string]*planned) error {
 	// A unit that was already gone left its directory behind; it is lighthouse's too.
 	for rel, p := range plan {
 		if p.delete && !p.existed {
@@ -103,8 +115,9 @@ func uninstall(o Options) error {
 		}
 	}
 	removePrePushBlock(root, o)
-	_, _ = fmt.Fprintf(o.Out, "Changed %d file(s).\n", len(paths))
-	report(o, root, seeded, notes)
+	if f.local {
+		return removeExclude(root)
+	}
 	return nil
 }
 
@@ -140,7 +153,7 @@ func seededPaths(root string) []string {
 // report writes the closing lines of an uninstall to o.Err, one per case: seeded files that
 // still exist, runtime directories left under .lighthouse, the notes of revertCreated, and
 // what uninstall never touches.
-func report(o Options, root string, seeded, notes []string) {
+func report(o Options, root string, f files, seeded, notes []string) {
 	line := func(format string, a ...any) { _, _ = fmt.Fprintf(o.Err, format+"\n", a...) }
 	for _, rel := range seeded {
 		if _, err := os.Stat(filepath.Join(root, filepath.FromSlash(rel))); err == nil {
@@ -148,9 +161,13 @@ func report(o Options, root string, seeded, notes []string) {
 		}
 	}
 	entries, _ := os.ReadDir(filepath.Join(root, ".lighthouse"))
+	suffix := ""
+	if f.local {
+		suffix = "; untracked now visible in git status"
+	}
 	for _, e := range entries {
 		if e.IsDir() {
-			line("kept: .lighthouse/%s (runtime state, not installed by init)", e.Name())
+			line("kept: .lighthouse/%s (runtime state, not installed by init)%s", e.Name(), suffix)
 		}
 	}
 	for _, n := range notes {
@@ -194,7 +211,7 @@ func uninstallPlan(root string, f files, changes []reconcile.Change) (map[string
 	}
 	var notes []string
 	if found {
-		notes, err = revertCreated(root, c, plan, load)
+		notes, err = revertCreated(root, f, c, plan, load)
 	} else {
 		notes, err = leftBehind(load)
 	}
@@ -337,7 +354,7 @@ func removeEmptyDirs(root, rel string) error {
 // Recorded things are not under the conflict gate: what changed since init stays and
 // gets a note. The exception is lighthouse.toml, which goes even when edited: without
 // lighthouse it has no reader.
-func revertCreated(root string, c created.Created, plan map[string]*planned, load func(string) (*planned, error)) (notes []string, err error) {
+func revertCreated(root string, f files, c created.Created, plan map[string]*planned, load func(string) (*planned, error)) (notes []string, err error) {
 	inFiles := func(rel string) bool { return slices.Contains(c.Files, rel) }
 
 	notes, err = revertConfig(inFiles(configPath), load)
@@ -387,11 +404,34 @@ func revertCreated(root string, c created.Created, plan map[string]*planned, loa
 	}
 	notes = append(notes, seedNotes...)
 
-	settingsNotes, err := revertSettings(c, inFiles(settingsPath), load)
+	// The settings file of the run: settings.local.json of a local install, never the tracked one.
+	settingsNotes, err := revertSettings(c, f.settings(), inFiles(f.settings()) || slices.Contains(c.LocalFiles, f.settings()), load)
 	if err != nil {
 		return nil, err
 	}
-	return append(notes, settingsNotes...), nil
+	notes = append(notes, settingsNotes...)
+	localNotes, err := revertLocalInstructions(f, c, load)
+	if err != nil {
+		return nil, err
+	}
+	return append(notes, localNotes...), nil
+}
+
+// revertLocalInstructions plans CLAUDE.local.md of a local install after its blocks are out: it
+// goes when init created it and nothing is left, otherwise the user's content stays.
+func revertLocalInstructions(f files, c created.Created, load func(string) (*planned, error)) ([]string, error) {
+	if !f.local || !slices.Contains(c.LocalFiles, f.instructions()) {
+		return nil, nil
+	}
+	p, err := load(f.instructions())
+	if err != nil || !p.existed {
+		return nil, err
+	}
+	if len(bytes.TrimSpace(p.new)) == 0 {
+		p.delete = true
+		return nil, nil
+	}
+	return []string{keptOther(f.instructions())}, nil
 }
 
 // revertSeeds plans the removal of each seeded file that still has the content init wrote
@@ -502,14 +542,14 @@ func revertRules(rel string, rules []string, created bool, load func(string) (*p
 }
 
 // revertSettings removes the "language" and the emptied containers that created.toml
-// records from .claude/settings.json, and the file itself when init created it and
-// nothing is left. A settings.json that does not exist is not touched.
-func revertSettings(c created.Created, inFiles bool, load func(string) (*planned, error)) (notes []string, err error) {
+// records from the settings file rel (settings.local.json of a local install), and the file
+// itself when init created it and nothing is left. A file that does not exist is not touched.
+func revertSettings(c created.Created, rel string, inFiles bool, load func(string) (*planned, error)) (notes []string, err error) {
 	containers := settingsContainers(c, inFiles)
 	if c.SettingsLanguage == "" && !containers["hooks"] && !containers["permissions"] && !containers["permissions.allow"] && !containers["autoMemoryEnabled"] && !containers[pluginSettingsKey] {
 		return nil, nil
 	}
-	p, err := load(settingsPath)
+	p, err := load(rel)
 	if err != nil || !p.existed {
 		return nil, err
 	}
@@ -518,7 +558,7 @@ func revertSettings(c created.Created, inFiles bool, load func(string) (*planned
 		return nil, err
 	}
 
-	notes = revertLanguage(doc, c.SettingsLanguage)
+	notes = revertLanguage(rel, doc, c.SettingsLanguage)
 	dropAutoMemory(doc, containers)
 	dropPlugin(doc, containers)
 	dropAutoModeSetup(doc, containers)
@@ -530,7 +570,7 @@ func revertSettings(c created.Created, inFiles bool, load func(string) (*planned
 		return notes, nil
 	}
 	if inFiles {
-		notes = append(notes, fmt.Sprintf("kept: %s (init created it; it holds other content now)", settingsPath))
+		notes = append(notes, fmt.Sprintf("kept: %s (init created it; it holds other content now)", rel))
 	}
 	out, err := orderedjson.Marshal(doc)
 	if err != nil {
@@ -559,7 +599,7 @@ func settingsContainers(c created.Created, inFiles bool) map[string]bool {
 
 // revertLanguage removes "language" from doc when it is still the value init set, and
 // returns a note when the project changed it.
-func revertLanguage(doc *orderedjson.Object, language string) []string {
+func revertLanguage(rel string, doc *orderedjson.Object, language string) []string {
 	if language == "" {
 		return nil
 	}
@@ -572,7 +612,7 @@ func revertLanguage(doc *orderedjson.Object, language string) []string {
 		return nil
 	}
 	got, _ := orderedjson.Canonical(v)
-	return []string{fmt.Sprintf("kept: %s \"language\" is %s; init set %q", settingsPath, got, language)}
+	return []string{fmt.Sprintf("kept: %s \"language\" is %s; init set %q", rel, got, language)}
 }
 
 // dropAutoMemory removes "autoMemoryEnabled": false when init recorded it.

@@ -1,9 +1,11 @@
 package initcmd
 
 import (
+	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -481,5 +483,140 @@ func TestLocalUpgradeRestoresExclude(t *testing.T) {
 	wantUpgradeNoChanges(t, root)
 	if got := read(t, root, ".git/info/exclude"); !strings.HasPrefix(got, "# mine\n") {
 		t.Errorf("own line lost:\n%s", got)
+	}
+}
+
+// excludeText is info/exclude of root, "" when it does not exist.
+func excludeText(t *testing.T, root string) string {
+	t.Helper()
+	b, err := os.ReadFile(excludeFile(t, root))
+	if err != nil && !os.IsNotExist(err) {
+		t.Fatal(err)
+	}
+	return string(b)
+}
+
+// Class: filesystem. At risk: uninstall that leaves the exclude block, a lighthouse block or
+// key in the local files, deletes a file with user content, or keeps one that init created and
+// is empty now.
+func TestUninstallLocalRestoresExcludeAndLocalFiles(t *testing.T) {
+	t.Run("user content stays", func(t *testing.T) {
+		root := committedRepo(t, nil)
+		writeExclude(t, root, "# mine\n*.swp\n")
+		write(t, root, "CLAUDE.local.md", "# Mine\n\nOwn text.\n")
+		write(t, root, ".claude/settings.local.json", "{\n  \"env\": {\n    \"MINE\": \"1\"\n  }\n}\n")
+		exBefore := excludeText(t, root)
+		mdBefore := read(t, root, "CLAUDE.local.md")
+		setBefore := read(t, root, ".claude/settings.local.json")
+		if r := run(t, root, "", localOpt); r.code != 0 {
+			t.Fatalf("init: rc %d\n%s", r.code, r.err)
+		}
+		if r := runUninstall(t, root); r.code != 0 {
+			t.Fatalf("uninstall: rc %d\n%s\n%s", r.code, r.out, r.err)
+		}
+		if got := excludeText(t, root); got != exBefore {
+			t.Errorf("info/exclude = %q, want %q", got, exBefore)
+		}
+		if got := read(t, root, "CLAUDE.local.md"); strings.TrimSpace(got) != strings.TrimSpace(mdBefore) {
+			t.Errorf("CLAUDE.local.md = %q, want %q", got, mdBefore)
+		}
+		var gotSet, wantSet any
+		if err := json.Unmarshal([]byte(read(t, root, ".claude/settings.local.json")), &gotSet); err != nil {
+			t.Fatal(err)
+		}
+		_ = json.Unmarshal([]byte(setBefore), &wantSet)
+		if !reflect.DeepEqual(gotSet, wantSet) {
+			t.Errorf("settings.local.json = %v, want %v", gotSet, wantSet)
+		}
+	})
+	t.Run("files init created go", func(t *testing.T) {
+		root := committedRepo(t, nil)
+		if r := run(t, root, "", localOpt); r.code != 0 {
+			t.Fatalf("init: rc %d\n%s", r.code, r.err)
+		}
+		if r := runUninstall(t, root); r.code != 0 {
+			t.Fatalf("uninstall: rc %d\n%s\n%s", r.code, r.out, r.err)
+		}
+		for _, rel := range []string{"CLAUDE.local.md", ".claude/settings.local.json", "lighthouse.toml"} {
+			if exists(root, rel) {
+				t.Errorf("%s survived", rel)
+			}
+		}
+		if got := excludeText(t, root); strings.Contains(got, "lighthouse") {
+			t.Errorf("info/exclude keeps lighthouse lines:\n%s", got)
+		}
+		if got := gitStatus(t, root); got != "" {
+			t.Errorf("git status after uninstall:\n%s", got)
+		}
+	})
+}
+
+// Class: filesystem. At risk: local uninstall that edits the tracked settings.json or
+// CLAUDE.md/AGENTS.md: it reverts a "language" it finds there, which init wrote in the local file.
+func TestUninstallLocalLeavesTrackedFiles(t *testing.T) {
+	const shared = "{\n  \"language\": \"dutch\"\n}\n"
+	root := committedRepo(t, map[string]string{
+		".claude/settings.json": shared,
+		agentsMDPath:            "# Rules\n",
+		"CLAUDE.md":             "# Claude\n",
+	})
+	write(t, root, "lighthouse.toml", "[project]\nlanguage = \"nl\"\n")
+	if r := run(t, root, "", localOpt); r.code != 0 {
+		t.Fatalf("init: rc %d\n%s", r.code, r.err)
+	}
+	if !strings.Contains(read(t, root, ".claude/settings.local.json"), `"language"`) {
+		t.Fatal("init wrote no language key into settings.local.json; the test proves nothing")
+	}
+	if r := runUninstall(t, root); r.code != 0 {
+		t.Fatalf("uninstall: rc %d\n%s\n%s", r.code, r.out, r.err)
+	}
+	if got := read(t, root, ".claude/settings.json"); got != shared {
+		t.Errorf("tracked settings.json changed:\n%s", got)
+	}
+	if got := read(t, root, agentsMDPath); got != "# Rules\n" {
+		t.Errorf("AGENTS.md changed:\n%s", got)
+	}
+	if got := read(t, root, "CLAUDE.md"); got != "# Claude\n" {
+		t.Errorf("CLAUDE.md changed:\n%s", got)
+	}
+	if exists(root, ".claude/settings.local.json") {
+		t.Errorf("settings.local.json survived:\n%s", read(t, root, ".claude/settings.local.json"))
+	}
+}
+
+// Class: cli-output plus filesystem. At risk: a kept runtime directory that is silently visible
+// in git status after uninstall, or an exclude block that stays.
+func TestUninstallLocalRemovesBlockNotesKept(t *testing.T) {
+	root := committedRepo(t, nil)
+	if r := run(t, root, "", localOpt); r.code != 0 {
+		t.Fatalf("init: rc %d\n%s", r.code, r.err)
+	}
+	write(t, root, ".lighthouse/work/x", "x\n")
+	r := runUninstall(t, root)
+	if r.code != 0 {
+		t.Fatalf("uninstall: rc %d\n%s\n%s", r.code, r.out, r.err)
+	}
+	if got := excludeText(t, root); strings.Contains(got, "lighthouse") {
+		t.Errorf("info/exclude keeps the block:\n%s", got)
+	}
+	want := "kept: .lighthouse/work (runtime state, not installed by init); untracked now visible in git status"
+	if !strings.Contains(r.err, want) {
+		t.Errorf("stderr lacks %q:\n%s", want, r.err)
+	}
+	if got := gitStatus(t, root); got != "?? .lighthouse/work/x\n" {
+		t.Errorf("git status = %q, want only .lighthouse/work/x", got)
+	}
+}
+
+// Class: cli-output. At risk: the local warning leaking into a normal uninstall.
+func TestUninstallNormalKeptLineHasNoLocalWarning(t *testing.T) {
+	root := newRepo(t)
+	if r := run(t, root, "", yes); r.code != 0 {
+		t.Fatalf("init: %d %s", r.code, r.err)
+	}
+	write(t, root, ".lighthouse/work/x", "x\n")
+	r := runUninstall(t, root)
+	if strings.Contains(r.err, "visible in git status") || !strings.Contains(r.err, "kept: .lighthouse/work") {
+		t.Errorf("stderr:\n%s", r.err)
 	}
 }
