@@ -27,6 +27,8 @@ func loadOrder() []orderFragment {
 		{"max_software", "max_software = 0\n", "", "dispatch.max_software"},
 		{"min_mem_available_gb", "min_mem_available_gb = -1\n", "", "dispatch.min_mem_available_gb"},
 		{"reserve_per_run_gb", "reserve_per_run_gb = -1\n", "", "dispatch.reserve_per_run_gb"},
+		{"max_mem_pressure_pct", "max_mem_pressure_pct = -1\n", "", "dispatch.max_mem_pressure_pct"},
+		{"max_cpu_pressure_pct", "max_cpu_pressure_pct = -1\n", "", "dispatch.max_cpu_pressure_pct"},
 		{"night", "night = \"x\"\n", "", "dispatch.night"},
 		{"max_runtime", "max_runtime = \"0s\"\n", "", "dispatch.max_runtime"},
 		{"max_wait", "max_wait = \"0s\"\n", "", "dispatch.max_wait"},
@@ -131,7 +133,7 @@ func TestLoadDispatchEverySection(t *testing.T) {
 	testpath.SetHome(t, t.TempDir())
 	repo, tok, serveTok := testpath.Abs("r"), testpath.Abs("forge-token"), testpath.Abs("serve-token")
 	d, err := LoadDispatch(writeHost(t, "[dispatch]\nrepos = ["+lit(repo)+"]\nworkplace = \"local\"\nslots = 7\nmax_software = 5\n"+
-		"min_mem_available_gb = 0\nreserve_per_run_gb = 9\nnight = \"22:00-06:00\"\nmax_runtime = \"3h\"\nmax_wait = \"5m\"\nfault_alert_after = \"10m\"\n"+
+		"min_mem_available_gb = 0\nreserve_per_run_gb = 9\nmax_mem_pressure_pct = 0\nmax_cpu_pressure_pct = 0\nnight = \"22:00-06:00\"\nmax_runtime = \"3h\"\nmax_wait = \"5m\"\nfault_alert_after = \"10m\"\n"+
 		"answer_permissions = [\"admin\"]\ntranscript_url = \"https://t/{session}\"\n"+
 		"[dispatch.forge]\nurl = \"http://f:1\"\nweb_url = \"http://w:2\"\ntoken_file = "+lit(tok)+"\nunit_prefix = \"u-\"\n"+
 		"[dispatch.profiles.p]\ntarget_key = \"k\"\nmcp_config = \"m\"\nnode = \"a\"\n"+

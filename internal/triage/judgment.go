@@ -371,16 +371,16 @@ func checkRouteNeedsSession(gate int, sub string, f Facts, c Context) error {
 	return nil
 }
 
-// withOpenBlockers returns the route line; an issue with an open blocker, where Go found no gate 0 stop,
+// withOpenBlockers returns the route line; an issue with an active blocker, where Go found no gate 0 stop,
 // says so whatever its route: Go adds what the model left out. reason is the reason part of the route line.
 func withOpenBlockers(routeLine, reason string, f Facts) string {
-	open := issuestate.OpenBlockers(f.Blockers)
-	if len(open) == 0 {
+	active := issuestate.ActiveBlockers(f.Blockers)
+	if len(active) == 0 {
 		return routeLine
 	}
-	refs := make([]string, len(open))
-	for i, n := range open {
-		refs[i] = "#" + strconv.Itoa(n)
+	refs := make([]string, len(active))
+	for i, b := range active {
+		refs[i] = "#" + strconv.Itoa(b.Issue)
 	}
 	if want := "blocker " + strings.Join(refs, ", ") + " open"; !strings.Contains(reason, want) {
 		routeLine += " — " + want

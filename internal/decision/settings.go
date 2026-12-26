@@ -64,9 +64,11 @@ func parsePoint(md toml.MetaData, name string, prim toml.Primitive) (DeciderKind
 }
 
 // Effective is the decider of a point. A fault in the setting of the point (or an agent without
-// reviewers) gives KindHuman and an error naming the point. Without a setting the default
-// applies; for workflow-push it is derived from host.toml: agent under review=enforce, else human.
-func Effective(point string, s Settings, host *hostconfig.WorkflowPush) (DeciderKind, error) {
+// reviewers, or a question agent without a judge) gives KindHuman and an error naming the point.
+// Without a setting the default applies; for workflow-push it is derived from host.toml: agent
+// under review=enforce, else human.
+func Effective(point string, s Settings, host *hostconfig.WorkflowPush,
+	judge *hostconfig.QuestionJudge) (DeciderKind, error) {
 	p, ok := Lookup(point)
 	if !ok {
 		return KindHuman, fmt.Errorf("%s: unknown decision point", point)
@@ -75,8 +77,10 @@ func Effective(point string, s Settings, host *hostconfig.WorkflowPush) (Decider
 		return KindHuman, err
 	}
 	if kind, set := s.Deciders[point]; set {
-		if kind == KindAgent && (host == nil || len(host.Reviewers) == 0) {
-			return KindHuman, fmt.Errorf("%s: decider agent needs reviewers in host.toml", point)
+		if kind == KindAgent {
+			if err := agentProvider(point, host, judge); err != nil {
+				return KindHuman, err
+			}
 		}
 		return kind, nil
 	}
@@ -87,6 +91,21 @@ func Effective(point string, s Settings, host *hostconfig.WorkflowPush) (Decider
 		return KindAgent, nil
 	}
 	return KindHuman, nil
+}
+
+// agentProvider checks that an agent decider of point has what runs it: the question judge for
+// the question point, the reviewers of host.toml for every other point.
+func agentProvider(point string, host *hostconfig.WorkflowPush, judge *hostconfig.QuestionJudge) error {
+	if point == PointQuestion {
+		if judge == nil {
+			return fmt.Errorf("%s: decider agent needs [dispatch.question_judge] in host.toml", point)
+		}
+		return nil
+	}
+	if host == nil || len(host.Reviewers) == 0 {
+		return fmt.Errorf("%s: decider agent needs reviewers in host.toml", point)
+	}
+	return nil
 }
 
 // ReviewConflict reports a workflow-push setting that contradicts host.toml review=enforce, which

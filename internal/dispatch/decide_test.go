@@ -19,6 +19,7 @@ import (
 
 	"github.com/CorneeldH/lighthouse/internal/decision"
 	"github.com/CorneeldH/lighthouse/internal/forge"
+	"github.com/CorneeldH/lighthouse/internal/issuestate"
 	"github.com/CorneeldH/lighthouse/internal/protocol"
 	"github.com/CorneeldH/lighthouse/internal/runs"
 )
@@ -1334,6 +1335,7 @@ func TestReturnLabelKeyTable(t *testing.T) {
 		"reason_pusher_no_handoff": "needs_action", "reason_pusher_red": "needs_action", "reason_pusher_red_ceiling": "needs_action", "reason_repeat_handoff": "needs_action",
 		"reason_answer_no_session": "needs_action", "reason_answer_no_run": "needs_action", "reason_pr_closed_unmerged": "needs_action", "reason_park_marker_gone": "needs_action", "reason_no_rule": "needs_action", "reason_investigate_wrote": "needs_action",
 		"reason_answer_no_object": "needs_action", "reason_decision_no": "needs_action", "reason_decision_no_ceiling": "needs_action",
+		"reason_ci_rerun_red": "needs_action", "reason_ci_rerun_red_ceiling": "needs_action", "reason_ci_rerun_ceiling": "needs_action", "reason_ci_rerun_failed": "needs_action",
 	}
 	var headings map[string]map[string]string
 	if _, err := toml.DecodeFile(filepath.Join("..", "..", "pack", "core", "headings.toml"), &headings); err != nil {
@@ -2210,5 +2212,76 @@ func TestDecisionPostFailedHandsBack(t *testing.T) {
 	}
 	if s := summary(Decide(decisionPostFailedInput(t, ""))); !reflect.DeepEqual(s, []string{"idle::"}) {
 		t.Errorf("without the Returned: %q, want only the idle count", s)
+	}
+}
+
+func TestActiveBlockersMatchesDispatch(t *testing.T) {
+	bs := []forge.Blocker{
+		{Repo: "o/r", Issue: 1, State: "OPEN", Status: "Todo"},
+		{Repo: "o/r", Issue: 2, State: "OPEN", MergedPR: true},
+		{Repo: "o/r", Issue: 3, State: "CLOSED"},
+		{Repo: "o/r", Issue: 4, State: "OPEN"},
+	}
+	var want []string
+	for _, b := range issuestate.ActiveBlockers(bs) {
+		name := b.Repo + "#" + strconv.Itoa(b.Issue)
+		if b.Status != "" {
+			name += " (" + b.Status + ")"
+		}
+		want = append(want, name)
+	}
+	if got := activeBlockers(Item{BlockedBy: bs}); !reflect.DeepEqual(got, want) {
+		t.Errorf("activeBlockers = %v, want the set of issuestate.ActiveBlockers %v", got, want)
+	}
+	if want[0] != "o/r#1 (Todo)" || len(want) != 2 {
+		t.Errorf("unexpected set %v", want)
+	}
+}
+
+// Classification: pure-logic. Fails when reservesSlot reserves for milestone work, a P0, a
+// weighted item, a fix-pr start, a usage resume or a resume, or stops reserving for a plain
+// start in a repo with milestones (also on a handoff trigger, P1 and P2).
+func TestPlannedReserve(t *testing.T) {
+	base := Item{RepoMilestones: true}
+	with := func(f func(*Item)) Item { it := base; f(&it); return it }
+	tests := []struct {
+		name string
+		it   Item
+		a    Action
+		hold bool
+		want bool
+	}{
+		{"plain start", base, Action{Kind: KindStart}, false, true},
+		{"handoff trigger", base, Action{Kind: KindStart, Trigger: triggerHandoff}, false, true},
+		{"P1", with(func(i *Item) { i.Priority = "P1" }), Action{Kind: KindStart}, false, true},
+		{"P2", with(func(i *Item) { i.Priority = "P2" }), Action{Kind: KindStart}, false, true},
+		{"open milestone", with(func(i *Item) { i.OpenMilestone = true }), Action{Kind: KindStart}, false, false},
+		{"prio weight", with(func(i *Item) { i.PrioWeight = 2 }), Action{Kind: KindStart}, false, false},
+		{"P0", with(func(i *Item) { i.Priority = "P0" }), Action{Kind: KindStart}, false, false},
+		{"repo without milestones", Item{}, Action{Kind: KindStart}, false, false},
+		{"fix-pr trigger", base, Action{Kind: KindStart, Trigger: triggerFixPR}, false, false},
+		{"usage holds slot", base, Action{Kind: KindStart, Trigger: triggerUsage}, true, false},
+		{"resume", base, Action{Kind: KindResume}, false, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := (issueCtx{it: tt.it}).reservesSlot(tt.a, tt.hold); got != tt.want {
+				t.Errorf("reservesSlot = %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
+
+// Classification: pure-logic. Fails when planned stops carrying reservesSlot into planned.reserve.
+func TestPlannedCarriesReserve(t *testing.T) {
+	c := placementCtx(nil, nil)
+	c.base = Action{Repo: "o/r", Issue: 7}
+	c.it.RepoMilestones = true
+	if p := c.planned(Action{Kind: KindStart, Repo: "o/r", Issue: 7}, c.now); p.Kind != KindStart || !p.reserve {
+		t.Errorf("planned = %+v, want a start with reserve", p)
+	}
+	c.it.OpenMilestone = true
+	if p := c.planned(Action{Kind: KindStart, Repo: "o/r", Issue: 7}, c.now); p.reserve {
+		t.Errorf("planned = %+v, want no reserve for milestone work", p)
 	}
 }

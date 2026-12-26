@@ -5,13 +5,19 @@ package priorities
 import (
 	"context"
 	"fmt"
+	"os"
+	"slices"
 
 	"github.com/CorneeldH/lighthouse/internal/forge"
 	"github.com/CorneeldH/lighthouse/internal/issuestate"
 	"github.com/CorneeldH/lighthouse/internal/overview"
 	"github.com/CorneeldH/lighthouse/internal/prioweight"
 	"github.com/CorneeldH/lighthouse/internal/repoconfig"
+	"github.com/CorneeldH/lighthouse/internal/waitdate"
 )
+
+// keyBlockedExternal is the `[labels]` key of the label that carries a wait date.
+const keyBlockedExternal = "blocked_external"
 
 // Source is one repository to read: its slug, its forge and its blocking label names.
 type Source struct {
@@ -52,9 +58,19 @@ type Issue struct {
 	// QuestionNeed is the kind of that question, "decide" or "do"; "" without a question.
 	QuestionNeed string `json:"question_need"`
 	// PrioWeight is the priority weight of the issue (rule of #445), see package prioweight.
-	PrioWeight int `json:"prio_weight"`
+	PrioWeight float64 `json:"prio_weight"`
 	// Factor is the own milestone factor of the issue, 0 without a ranked milestone.
 	Factor int `json:"factor"`
+	// Wait is the trusted wait date of a blocked_external issue; nil without one, then absent
+	// from the JSON.
+	Wait *Wait `json:"wait,omitempty"`
+}
+
+// Wait is the current trusted wait date of a blocked_external issue. Form is "until" or
+// "check_on", Date is YYYY-MM-DD.
+type Wait struct {
+	Form string `json:"form"`
+	Date string `json:"date"`
 }
 
 // ClosedIssue is an issue of a milestone that counts as done.
@@ -91,60 +107,128 @@ type Run struct {
 	Phase string `json:"phase"`
 }
 
-// Result is what the prioritisation endpoint returns; neither list is ever nil.
+// Result is what the prioritisation endpoint returns; no list is ever nil. Sources is the
+// state of every configured repo, in configuration order (see Assemble).
 type Result struct {
-	Repos []Repo `json:"repos"`
-	Runs  []Run  `json:"runs"`
+	Repos   []Repo         `json:"repos"`
+	Runs    []Run          `json:"runs"`
+	Sources []SourceStatus `json:"sources"`
 }
 
-// Build reads Planning of every source, one after the other, and joins the board Status and the
-// open questions from ov in memory: it never reads a board. Without sources it returns forge.ErrNotConfigured.
-// A repo that fails fails the whole build, naming the repo; there is no partial result.
+// Build reads Planning of every source at once (overview.EachRepo: each with its own deadline),
+// in the order given, and joins the board Status and the open questions from ov in memory: it
+// never reads a board. Without sources it returns forge.ErrNotConfigured. The first repo that
+// fails in time fails the whole build, naming the repo, and cancels the others; there is no
+// partial result.
 func Build(ctx context.Context, srcs []Source, ov overview.Overview) ([]Repo, error) {
 	if len(srcs) == 0 {
 		return nil, forge.ErrNotConfigured
 	}
-	status := make(map[string]string, len(ov.Statuses))
-	for _, s := range ov.Statuses {
-		status[key(s.Repo, s.Issue)] = s.Status
-	}
-	asked := make(map[string]string, len(ov.Questions))
-	for _, q := range ov.Questions {
-		asked[key(q.Repo, q.Number)] = q.Need
-	}
-	repos := make([]Repo, 0, len(srcs))
-	for _, s := range srcs {
-		p, err := s.Src.Planning(ctx)
+	return overview.EachRepo(ctx, srcs, func(ctx context.Context, s Source) (Repo, error) {
+		r, err := Plan(ctx, s)
 		if err != nil {
-			return nil, fmt.Errorf("%s: %w", s.Slug, err)
+			return Repo{}, err
 		}
-		r := Repo{Slug: s.Slug, Issues: make([]Issue, 0, len(p.Issues)), Milestones: make([]Milestone, 0, len(p.Milestones))}
-		for _, pi := range p.Issues {
-			i := Issue{Number: pi.Number, Title: pi.Title, URL: pi.URL, BlockedBy: make([]Blocker, 0, len(pi.BlockedBy)),
-				Status: status[key(s.Slug, pi.Number)], Labels: marks(pi.Labels, s.Labels)}
-			if need, ok := asked[key(s.Slug, pi.Number)]; ok {
-				i.OpenQuestion, i.QuestionNeed = true, need
-			}
-			if m := pi.Milestone; m != nil {
-				i.Milestone = &MilestoneRef{Number: m.Number, Title: m.Title, State: m.State, URL: m.URL}
-			}
-			for _, b := range pi.BlockedBy {
-				i.BlockedBy = append(i.BlockedBy, Blocker{Repo: b.Repo, Issue: b.Issue})
-			}
-			r.Issues = append(r.Issues, i)
-		}
-		for _, m := range p.Milestones {
-			closed := make([]ClosedIssue, 0, len(m.Closed))
-			for _, c := range m.Closed {
-				closed = append(closed, ClosedIssue{Number: c.Number, Title: c.Title, URL: c.URL})
-			}
-			r.Milestones = append(r.Milestones, Milestone{Number: m.Number, Title: m.Title, Description: m.Description,
-				URL: m.URL, Open: m.Open, Done: m.Done, Closed: closed})
-		}
-		applyWeights(&r)
-		repos = append(repos, r)
+		return Join(r, ov), nil
+	})
+}
+
+// Plan reads Planning of one source: no Status and no open question on any issue, the weights
+// applied. Join adds those from an overview. A failure names the repo.
+func Plan(ctx context.Context, s Source) (Repo, error) {
+	p, err := s.Src.Planning(ctx)
+	if err != nil {
+		return Repo{}, fmt.Errorf("%s: %w", s.Slug, err)
 	}
-	return repos, nil
+	r := Repo{Slug: s.Slug, Issues: make([]Issue, 0, len(p.Issues)), Milestones: make([]Milestone, 0, len(p.Milestones))}
+	for _, pi := range p.Issues {
+		r.Issues = append(r.Issues, planIssue(pi, s.Labels))
+	}
+	fillWaits(ctx, s, &r)
+	for _, m := range p.Milestones {
+		r.Milestones = append(r.Milestones, planMilestone(m))
+	}
+	applyWeights(&r)
+	return r, nil
+}
+
+// fillWaits sets Wait on every issue of r that carries blocked_external. It reads the comments
+// of those issues only. A failed read leaves Wait nil for that issue, with one log line: the
+// serve token may not read collaborator permissions, and the view must not fail on that.
+func fillWaits(ctx context.Context, s Source, r *Repo) {
+	var trust *waitdate.Trust
+	for k := range r.Issues {
+		i := &r.Issues[k]
+		if !slices.Contains(i.Labels, keyBlockedExternal) {
+			continue
+		}
+		if trust == nil {
+			trust = waitdate.NewTrust(s.Src)
+		}
+		w, err := issueWait(ctx, s.Src, i.Number, trust)
+		if err != nil {
+			_, _ = fmt.Fprintf(os.Stderr, "lighthouse: wait date %s#%d: %v\n", s.Slug, i.Number, err)
+			continue
+		}
+		i.Wait = w
+	}
+}
+
+func issueWait(ctx context.Context, f forge.Forge, nr int, trust *waitdate.Trust) (*Wait, error) {
+	trusted, err := waitdate.TrustedComments(ctx, f, nr, trust)
+	if err != nil {
+		return nil, err
+	}
+	w, _, ok := waitdate.Current(trusted)
+	if !ok || w.Form == waitdate.FormNone {
+		return nil, nil
+	}
+	return &Wait{Form: string(w.Form), Date: w.Date}, nil
+}
+
+func planIssue(pi forge.PlanIssue, l repoconfig.Labels) Issue {
+	i := Issue{Number: pi.Number, Title: pi.Title, URL: pi.URL, BlockedBy: make([]Blocker, 0, len(pi.BlockedBy)), Labels: marks(pi.Labels, l)}
+	if m := pi.Milestone; m != nil {
+		i.Milestone = &MilestoneRef{Number: m.Number, Title: m.Title, State: m.State, URL: m.URL}
+	}
+	for _, b := range pi.BlockedBy {
+		i.BlockedBy = append(i.BlockedBy, Blocker{Repo: b.Repo, Issue: b.Issue})
+	}
+	return i
+}
+
+func planMilestone(m forge.MilestoneCount) Milestone {
+	closed := make([]ClosedIssue, 0, len(m.Closed))
+	for _, c := range m.Closed {
+		closed = append(closed, ClosedIssue{Number: c.Number, Title: c.Title, URL: c.URL})
+	}
+	return Milestone{Number: m.Number, Title: m.Title, Description: m.Description,
+		URL: m.URL, Open: m.Open, Done: m.Done, Closed: closed}
+}
+
+// Join returns a copy of r with the board Status from ov.Statuses and the open question from
+// ov.Questions on its issues; only items of r.Slug count. It does not change r.
+func Join(r Repo, ov overview.Overview) Repo {
+	status := make(map[int]string, len(ov.Statuses))
+	for _, s := range ov.Statuses {
+		if s.Repo == r.Slug {
+			status[s.Issue] = s.Status
+		}
+	}
+	asked := make(map[int]string, len(ov.Questions))
+	for _, q := range ov.Questions {
+		if q.Repo == r.Slug {
+			asked[q.Number] = q.Need
+		}
+	}
+	out := r
+	out.Issues = slices.Clone(r.Issues)
+	for k := range out.Issues {
+		i := &out.Issues[k]
+		i.Status = status[i.Number]
+		i.QuestionNeed, i.OpenQuestion = asked[i.Number]
+	}
+	return out
 }
 
 // applyWeights sets PrioWeight and Factor on every issue of r from the ranks in the milestone
@@ -161,7 +245,7 @@ func applyWeights(r *Repo) {
 	factors := prioweight.Factors(ranks)
 	in := make([]prioweight.Issue, 0, len(r.Issues))
 	for _, i := range r.Issues {
-		pi := prioweight.Issue{Number: i.Number}
+		pi := prioweight.Issue{Number: i.Number, External: slices.Contains(i.Labels, "blocked_external")}
 		if i.Milestone != nil {
 			pi.Milestone = i.Milestone.Number
 		}
@@ -182,8 +266,6 @@ func applyWeights(r *Repo) {
 		}
 	}
 }
-
-func key(repo string, issue int) string { return fmt.Sprintf("%s#%d", repo, issue) }
 
 // marks is the keys of issuestate.Marks, never nil. Planning lists only open issues, so a
 // closed issue never reaches it and carries no labels.

@@ -12,6 +12,7 @@ packages:
   - internal/initcmd
   - internal/labelmigrate
   - internal/labels
+  - internal/localinstall
   - internal/manifest
   - internal/packs
   - internal/projectconfig
@@ -38,6 +39,7 @@ skills:
 | [internal/initcmd](../../internal/initcmd) | Package initcmd runs `lighthouse init` and `lighthouse init --upgrade`: load the packages, decide per unit against the manifest, show a diff per file, ask, write. |
 | [internal/labelmigrate](../../internal/labelmigrate) | Package labelmigrate migrates a repository from the labels needs_mind and needs_hands to needs_session and needs_action, by renaming them in place on the forge. |
 | [internal/labels](../../internal/labels) | Package labels creates the labels of the taxonomy file on the forge (GitHub or GitLab), or prints the commands that would. |
+| [internal/localinstall](../../internal/localinstall) | Package localinstall knows the files of a local install (`lighthouse init --local`, #1065): lighthouse keeps git status clean there, so it writes the hook registrations and the instruction blocks to the files Claude Code reads but git does not track. |
 | [internal/manifest](../../internal/manifest) | Package manifest reads and writes .lighthouse/manifest.toml, the source of truth for what `lighthouse init` installed (spec, Versiemarker en manifest). |
 | [internal/packs](../../internal/packs) | Package packs turns a package directory into units: the files, the managed block in AGENTS.md and the hook registrations that `lighthouse init` installs. |
 | [internal/projectconfig](../../internal/projectconfig) | Package projectconfig fills in lighthouse.toml without rewriting it (spec, init punt 2). |
@@ -80,22 +82,20 @@ uses (`lighthouse.toml`, `host.toml`).
   `internal/settings` merges the hook registrations into `.claude/settings.json`, and
   `internal/projectconfig` appends the missing tables of `lighthouse.toml` without rewriting it.
   `internal/created` records what init created outside the units, so that uninstall can undo it.
-- **Superpowers plugin.** `internal/settings` sets `enabledPlugins."superpowers@superpowers-dev"` to
-  `true` in `.claude/settings.json`; an existing value, `false` included, stays, and the key goes into
-  `settings_keys` of `created.toml` so uninstall reverts only what init set. Init installs no plugin.
+- **Superpowers plugin.** `internal/settings` sets `enabledPlugins."superpowers@superpowers-dev"` to `true` in `.claude/settings.json`; an existing value stays. Init installs no plugin.
+- **Auto-mode dialog.** `internal/settings` sets `skillOverrides."auto-mode-setup"` to `"off"` so a headless controller run never opens its dialog (#1196); why: [workplace.md](../workplace.md).
 - **Work files.** Next to the rules of the worktree root, init plans the `.gitignore` rule
   `/.lighthouse/work/` and, in `lighthouse.toml`, `paths.specs = ".lighthouse/work/specs"` and
   `paths.plans = ".lighthouse/work/plans"` (`internal/projectconfig`). Only init writes them: the
   defaults of the config readers stay the old docs folders, and a `paths.*` the repo already sets
   is never overwritten. Git decides whether a rule is needed (`git check-ignore`), and uninstall
   removes the rule init added.
-- **Headings.** `pack/core/headings.toml` carries the heading of each protocol kind in both languages,
-  among them `kind_handled` and `triage_blocked_note`.
+- **Headings.** `pack/core/headings.toml` carries each protocol kind's heading in both languages.
 - **Labels.** `internal/labels` creates the labels of the taxonomy on GitHub or GitLab;
   `internal/labelmigrate` moves a repo off the old human labels.
 - **Configuration.** `internal/config` reads `lighthouse.toml` (with the UI evidence keys
   `evidence.ui_*`, [ui-evidence.md](../ui-evidence.md)) and `host.toml`; `internal/hostconfig`
-  finds `host.toml` outside the repository. `[dispatch] memory_max_gb` (non-negative, `0` or absent: no limit) is the memory limit of a run's unit (`dispatch.MemoryMaxGB`).
+  finds `host.toml` outside the repository. `[dispatch] memory_max_gb` (non-negative, `0` or absent: no limit) is the memory limit of a run's unit (`dispatch.MemoryMaxGB`). `[dispatch.question_judge]` (`hostconfig.QuestionJudge`: `settings`, a Claude settings file, and `env`, the variables the judge may see) is optional; without it the `question` decision point cannot use `agent` ([tick.md](../tick.md#dispatchquestion_judge)).
 - **Unknown keys and version skew.** The strict readers (`config.Load` and `internal/repoconfig` for `lighthouse.toml`, the complexity
   reader for `complexity-baseline.toml`, through `config.UnknownKeyError`) refuse a key the
   binary does not know, with rc 2. `internal/versionskew` compares the version in
@@ -123,6 +123,7 @@ uses (`lighthouse.toml`, `host.toml`).
   read at runtime only; init writes nothing of it to `components.toml`.
 - **Worktree-only run.** `Options.WorktreeOnly` writes nothing outside the worktree (no shared git
   dir, `host.toml`, labels or forge settings); `internal/settingspr` uses it. See [server](server.md).
+- **Local mode.** `init --local` (`[init] local`, read by [localinstall](../../internal/localinstall)) keeps `git status` empty: the core block goes to CLAUDE.local.md (with `@AGENTS.md` when only AGENTS.md exists), the hooks to settings.local.json, a `# lighthouse:begin/end` block to `<git-common-dir>/info/exclude`; no workflows, seeds, ignore files or forge security settings; it refuses tracked targets, `--labels`, `--direction` and a normal install, and uninstall undoes it (also when lighthouse.toml is gone: created.toml records the exclude lines). A new linked worktree has none of the ignored files: `init` there (seedWorktree, `internal/initcmd/local.go`) copies lighthouse.toml, the manifest and created.toml byte for byte from the checkout with a local install, runs as an `--upgrade`, and treats a unit the manifest lists but the worktree lacks as a replace, not a conflict (a block edited by hand stays one); the exclude block is in the common git dir already. `lighthouse-start-issue` runs `lighthouse init --upgrade --yes` in a new worktree without lighthouse.toml. Not yet: Codex, OpenCode. Term: [glossary](../woordenlijst.md).
 - **Files outside the units.** Init seeds `.github/dependabot.yml` (one block per ecosystem it
   finds), the labels file (`--labels`) and the direction documents (`--direction`) once, adds the
   `.gitattributes` rules, and proposes `~/.config/lighthouse/host.toml` only when `tailscale ip -4`
@@ -196,6 +197,7 @@ uses (`lighthouse.toml`, `host.toml`).
   `internal/projectconfig/projectconfig_test.go:TestAppendKeepsEverything`,
   `internal/initcmd/gitignore_test.go:TestInitKeepsExistingPathsValues` and
   `internal/initcmd/gitignore_test.go:TestInitIsIdempotent`.
+- A local install never writes or changes a tracked path, and uninstall of it leaves them byte-identical, `internal/initcmd/local_test.go:TestUninstallLocalLeavesTrackedFiles`, `internal/initcmd/local_test.go:TestUninstallLocalWithoutConfigStaysLocal` and `internal/initcmd/roundtrip_property_test.go:TestPropertyLocalRoundTrip`.
 - Init writes the work paths and the ignore rule on a fresh repo,
   `internal/initcmd/gitignore_test.go:TestInitSetsWorkPathsAndIgnoreRule`.
 - The manifest is written deterministically,
@@ -287,10 +289,8 @@ uses (`lighthouse.toml`, `host.toml`).
 
 ## Known pitfalls
 
-- A binary older than the manifest, or a `dev` build, gives no sensible comparison: the `upgrade`
-  skill stops and the tick stays silent.
-- `init` rewrites `.claude/settings.json` through `orderedjson`, so non-canonical formatting is
-  lost; the round-trip tests compare JSON content, not bytes.
+- A binary older than the manifest, or a `dev` build, gives no sensible comparison: the `upgrade` skill stops and the tick stays silent.
+- `init` rewrites `.claude/settings.json` through `orderedjson`, so non-canonical formatting is lost; the round-trip tests compare JSON content, not bytes.
 - A piped `y` (`echo y | lighthouse init`) is a typed answer and sets the GitHub security settings
   with the admin token of the user; init cannot tell a terminal from a pipe.
 - Hook scripts with CRLF line endings fail open (a `run.sh` with CRLF does not start). Git for

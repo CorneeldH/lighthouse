@@ -112,11 +112,24 @@ func (c *GitHub) Planning(ctx context.Context) (Planning, error) {
 	if err != nil {
 		return Planning{}, err
 	}
-	counts := []MilestoneCount{}
-	for _, m := range milestones {
+	counts, err := c.milestoneCounts(ctx, milestones, open)
+	if err != nil {
+		return Planning{}, err
+	}
+	// REST lists milestones by due date; the view wants a stable order.
+	slices.SortFunc(counts, func(a, b MilestoneCount) int { return a.Number - b.Number })
+	return Planning{Issues: issues, Milestones: counts}, nil
+}
+
+// milestoneCounts reads the closed issues of every milestone at once and counts them. The result
+// keeps the order of milestones.
+func (c *GitHub) milestoneCounts(ctx context.Context, milestones []Milestone, open map[int]int) ([]MilestoneCount, error) {
+	counts := make([]MilestoneCount, len(milestones))
+	err := parallel(ctx, len(milestones), func(ctx context.Context, i int) error {
+		m := milestones[i]
 		closed, err := c.ClosedInMilestone(ctx, m, time.Time{})
 		if err != nil {
-			return Planning{}, fmt.Errorf("forge: milestone %q of %s: %w", m.Title, c.Repo, err)
+			return fmt.Errorf("forge: milestone %q of %s: %w", m.Title, c.Repo, err)
 		}
 		m.OpenIssues, m.ClosedIssues = 0, 0 // they count pull requests too; Open and Done below do not
 		done := []ClosedIssue{}
@@ -126,17 +139,17 @@ func (c *GitHub) Planning(ctx context.Context) (Planning, error) {
 			}
 		}
 		slices.SortFunc(done, func(a, b ClosedIssue) int { return a.Number - b.Number })
-		counts = append(counts, MilestoneCount{Milestone: m, Open: open[m.Number], Done: len(done), Closed: done})
-	}
-	// REST lists milestones by due date; the view wants a stable order.
-	slices.SortFunc(counts, func(a, b MilestoneCount) int { return a.Number - b.Number })
-	return Planning{Issues: issues, Milestones: counts}, nil
+		counts[i] = MilestoneCount{Milestone: m, Open: open[m.Number], Done: len(done), Closed: done}
+		return nil
+	})
+	return counts, err
 }
 
 // planIssues lists the open issues, oldest first and without pull requests, and counts them per
-// milestone number. An issue is asked for its blockers unless its dependency summary says none.
+// milestone number. The pages are read one after the other; the blockers of the issues, which
+// are asked for unless the dependency summary says none, are read at once.
 func (c *GitHub) planIssues(ctx context.Context) ([]PlanIssue, map[int]int, error) {
-	out := []PlanIssue{}
+	var items []issueItem
 	open := map[int]int{}
 	url := c.openIssuesURL()
 	for url != "" {
@@ -146,30 +159,35 @@ func (c *GitHub) planIssues(ctx context.Context) ([]PlanIssue, map[int]int, erro
 			return nil, nil, err
 		}
 		for _, it := range page {
-			if it.PullRequest != nil {
-				continue
+			if it.PullRequest == nil {
+				items = append(items, it)
 			}
-			pi, err := c.planOpenIssue(ctx, it, open)
-			if err != nil {
-				return nil, nil, err
-			}
-			out = append(out, pi)
 		}
 		url = next
+	}
+	out := make([]PlanIssue, len(items))
+	err := parallel(ctx, len(items), func(ctx context.Context, i int) error {
+		pi, err := c.planOpenIssue(ctx, items[i])
+		out[i] = pi
+		return err
+	})
+	if err != nil {
+		return nil, nil, err
+	}
+	for _, pi := range out {
+		if pi.Milestone != nil {
+			open[pi.Milestone.Number]++
+		}
 	}
 	return out, open, nil
 }
 
-// planOpenIssue is open issue it as a PlanIssue, counted in open under its milestone, with its
-// open blockers.
-func (c *GitHub) planOpenIssue(ctx context.Context, it issueItem, open map[int]int) (PlanIssue, error) {
+// planOpenIssue is open issue it as a PlanIssue with its open blockers.
+func (c *GitHub) planOpenIssue(ctx context.Context, it issueItem) (PlanIssue, error) {
 	is := it.issue()
 	pi := PlanIssue{Number: is.Number, Title: is.Title, URL: is.URL, Milestone: is.Milestone, Labels: is.Labels}
 	if pi.Labels == nil {
 		pi.Labels = []string{}
-	}
-	if is.Milestone != nil {
-		open[is.Milestone.Number]++
 	}
 	if it.DependenciesSummary == nil || it.DependenciesSummary.TotalBlockedBy > 0 {
 		blockers, err := c.blockedBy(ctx, c.Repo, it.Number)

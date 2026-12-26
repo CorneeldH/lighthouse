@@ -53,6 +53,7 @@ import {
   type Report,
   type Returned,
   type Run,
+  type SourceStatus,
   type RunView,
 } from '@/api/lighthouse'
 
@@ -183,6 +184,7 @@ export interface PriorityRepo {
 export interface PrioritiesData {
   repos: PriorityRepo[]
   runs: Run[]
+  sources: SourceStatus[]
 }
 
 // An inbox item with `blocked_by` always an array.
@@ -193,25 +195,30 @@ export interface InboxData {
   needs_session: InboxItem[]
   // The needs_session issues per repo that fall outside its milestone focus; never null.
   needs_session_hidden: HiddenCount[]
+  sources: SourceStatus[]
 }
 
 function inboxItems(items: GeneratedInboxItem[] | null | undefined): InboxItem[] {
   return (items ?? []).map((i) => ({ ...i, blocked_by: i.blocked_by ?? [] }))
 }
 
-export async function fetchInbox(signal?: AbortSignal): Promise<InboxData> {
-  const res = await call(() => getInbox({ signal }))
+// `hidden` are the repos not to read; none = every repo.
+export async function fetchInbox(hidden: string[], signal?: AbortSignal): Promise<InboxData> {
+  const res = await call(() => getInbox(hidden.length === 0 ? undefined : { hidden: hidden.join(',') }, { signal }))
   const body = res.data as InboxBody
   return {
     needs_action: inboxItems(body.needs_action),
     needs_session: inboxItems(body.needs_session),
     needs_session_hidden: body.needs_session_hidden ?? [],
+    sources: body.sources ?? [],
   }
 }
 
-export async function fetchPriorities(signal?: AbortSignal): Promise<PrioritiesData> {
-  const res = await call(() => getPriorities({ signal }))
-  const body = res.data as { repos: Repo[] | null; runs: Run[] | null }
+// `repos` null = every repo (no parameter), [] = no repo (`none`).
+export async function fetchPriorities(repos: string[] | null, signal?: AbortSignal): Promise<PrioritiesData> {
+  const params = repos === null ? undefined : { repos: repos.length === 0 ? 'none' : repos.join(',') }
+  const res = await call(() => getPriorities(params, { signal }))
+  const body = res.data as { repos: Repo[] | null; runs: Run[] | null; sources?: SourceStatus[] | null }
   return {
     repos: (body.repos ?? []).map((r) => ({
       slug: r.slug,
@@ -219,6 +226,7 @@ export async function fetchPriorities(signal?: AbortSignal): Promise<PrioritiesD
       milestones: r.milestones ?? [],
     })),
     runs: body.runs ?? [],
+    sources: body.sources ?? [],
   }
 }
 

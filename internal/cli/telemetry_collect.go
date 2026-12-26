@@ -170,7 +170,8 @@ func runCollect(ctx context.Context, env collectEnv, opts collectOpts) (collectS
 		out, err := collectOne(ctx, env, st, f, procOpt)
 		sum.record(f, out, err, opts.DryRun)
 	}
-	collectAgentsview(ctx, env, st, repo, roots, procOpt, &sum)
+	status, client := collectAgentsview(ctx, env, st, repo, roots, procOpt, &sum)
+	compareClaude(ctx, env, client, status, st, repo, found, procOpt, &sum)
 	if !opts.DryRun {
 		if err := repriceUsage(ctx, st, &sum); err != nil {
 			return sum, err

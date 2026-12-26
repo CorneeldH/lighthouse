@@ -1,6 +1,6 @@
+import { blockTitle } from '@/lib/priorities/blockTitle'
 import type { CSSProperties, FocusEventHandler, JSX, MouseEventHandler, PointerEventHandler } from 'react'
 import { issueHref } from '@/lib/issueHref'
-import { HUMAN_TURN_CLASS } from '@/components/linkClass'
 import { roleClass } from '@/components/role'
 import type { GNode } from '@/lib/priorities/derive'
 import { Block } from './Block'
@@ -32,9 +32,10 @@ interface Props {
   describedBy?: string
 }
 
-// The number the pill shows for a sort order; 0 means no pill.
+// The number the pill shows for a sort order; 0 means no pill. The prio-weight is a float: the UI
+// rounds it, the sort (layout.ts) keeps the exact value.
 function pillValue(node: GNode, order: DepsOrder): number {
-  if (order === 'prio') return node.prioWeight
+  if (order === 'prio') return Math.round(node.prioWeight)
   if (order === 'weight') return node.weight
   return node.waiting >= 2 ? node.waiting : 0
 }
@@ -61,7 +62,6 @@ export function NodeCard({
   describedBy,
 }: Props): JSX.Element {
   const pill = pillValue(node, depsOrder ?? 'crossings')
-  const underlined = node.state === 'needs_session' || node.state === 'needs_action'
   return (
     <a
       href={issueHref(node.repo, node.number, node.url)}
@@ -94,13 +94,8 @@ export function NodeCard({
       aria-describedby={describedBy}
     >
       <span data-testid="card-strip" className="w-1.5 flex-none self-stretch" style={{ background: color }} />
-      {!grey && <Block testId="card-status" className="size-3.5 flex-none" state={node.state} blocked={node.blocked} color={color} title={node.title} />}
-      <span
-        data-underlined={underlined && !grey ? 'true' : undefined}
-        className={`flex-none text-compact font-semibold${underlined && !grey ? ` ${HUMAN_TURN_CLASS}` : ''}`}
-      >
-        {label}
-      </span>
+      {!grey && <Block testId="card-status" className="size-3.5 flex-none" state={node.state} blocked={node.blocked} color={color} title={blockTitle(`${node.number} ${node.title}`, node)} />}
+      <span className="flex-none text-compact font-semibold">{label}</span>
       <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground" title={node.title}>
         {node.title}
       </span>
@@ -108,7 +103,7 @@ export function NodeCard({
       {pill > 0 && (
         <span
           data-testid="card-pill"
-          title={`${node.waiting} wait · weight ${node.weight} · factor ${node.factor} · prio-weight ${node.prioWeight}`}
+          title={`${node.waiting} wait · weight ${node.weight} · factor ${node.factor} · prio-weight ${Math.round(node.prioWeight)}`}
           className={`flex-none rounded-full ${roleClass('neutral')} px-1.5 text-xs font-semibold`}
         >
           {pill}

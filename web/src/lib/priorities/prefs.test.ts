@@ -8,24 +8,31 @@ afterEach(() => {
 
 describe('prefs', () => {
   it('returns the defaults when nothing is stored', () => {
-    expect(loadPrefs()).toEqual({ view: 'deps', repos: null, msOrder: 'computed', depsOrder: 'prio', milestones: null, waits: null, blockOrder: 'state', backlogOpen: false })
+    expect(loadPrefs()).toEqual({ view: 'deps', repos: null, msOrder: 'computed', depsOrder: 'prio', hiddenMilestones: [], waits: null, blockOrder: 'state', backlogOpen: false })
   })
 
   it('round-trips view and repos', () => {
-    savePrefs({ view: 'milestones', repos: ['a/x'], msOrder: 'priority', depsOrder: 'prio', milestones: null, waits: null, blockOrder: 'state', backlogOpen: false })
-    expect(loadPrefs()).toEqual({ view: 'milestones', repos: ['a/x'], msOrder: 'priority', depsOrder: 'prio', milestones: null, waits: null, blockOrder: 'state', backlogOpen: false })
+    savePrefs({ view: 'milestones', repos: ['a/x'], msOrder: 'priority', depsOrder: 'prio', hiddenMilestones: [], waits: null, blockOrder: 'state', backlogOpen: false })
+    expect(loadPrefs()).toEqual({ view: 'milestones', repos: ['a/x'], msOrder: 'priority', depsOrder: 'prio', hiddenMilestones: [], waits: null, blockOrder: 'state', backlogOpen: false })
   })
 
   it('falls back to the defaults on garbage or an unknown view', () => {
     localStorage.setItem('lighthouse.priorities', '{nope')
-    expect(loadPrefs()).toEqual({ view: 'deps', repos: null, msOrder: 'computed', depsOrder: 'prio', milestones: null, waits: null, blockOrder: 'state', backlogOpen: false })
+    expect(loadPrefs()).toEqual({ view: 'deps', repos: null, msOrder: 'computed', depsOrder: 'prio', hiddenMilestones: [], waits: null, blockOrder: 'state', backlogOpen: false })
     localStorage.setItem('lighthouse.priorities', JSON.stringify({ view: 'zzz', repos: 'x' }))
-    expect(loadPrefs()).toEqual({ view: 'deps', repos: null, msOrder: 'computed', depsOrder: 'prio', milestones: null, waits: null, blockOrder: 'state', backlogOpen: false })
+    expect(loadPrefs()).toEqual({ view: 'deps', repos: null, msOrder: 'computed', depsOrder: 'prio', hiddenMilestones: [], waits: null, blockOrder: 'state', backlogOpen: false })
   })
 
   it('falls back to computed for an unknown msOrder and keeps a valid view', () => {
     localStorage.setItem('lighthouse.priorities', JSON.stringify({ view: 'milestones', msOrder: 'zzz' }))
-    expect(loadPrefs()).toEqual({ view: 'milestones', repos: null, msOrder: 'computed', depsOrder: 'prio', milestones: null, waits: null, blockOrder: 'state', backlogOpen: false })
+    expect(loadPrefs()).toEqual({ view: 'milestones', repos: null, msOrder: 'computed', depsOrder: 'prio', hiddenMilestones: [], waits: null, blockOrder: 'state', backlogOpen: false })
+  })
+
+  it('keeps a stored Waits set from before dated, and accepts dated', () => {
+    localStorage.setItem('lighthouse.priorities', JSON.stringify({ waits: ['none', 'external'] }))
+    expect(loadPrefs().waits).toEqual(['none', 'external'])
+    localStorage.setItem('lighthouse.priorities', JSON.stringify({ waits: ['dated'] }))
+    expect(loadPrefs().waits).toEqual(['dated'])
   })
 
   it('does not throw when localStorage throws', () => {
@@ -35,8 +42,8 @@ describe('prefs', () => {
     vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
       throw new Error('denied')
     })
-    expect(loadPrefs()).toEqual({ view: 'deps', repos: null, msOrder: 'computed', depsOrder: 'prio', milestones: null, waits: null, blockOrder: 'state', backlogOpen: false })
-    expect(() => savePrefs({ view: 'milestones', repos: null, msOrder: 'computed', depsOrder: 'prio', milestones: null, waits: null, blockOrder: 'state', backlogOpen: false })).not.toThrow()
+    expect(loadPrefs()).toEqual({ view: 'deps', repos: null, msOrder: 'computed', depsOrder: 'prio', hiddenMilestones: [], waits: null, blockOrder: 'state', backlogOpen: false })
+    expect(() => savePrefs({ view: 'milestones', repos: null, msOrder: 'computed', depsOrder: 'prio', hiddenMilestones: [], waits: null, blockOrder: 'state', backlogOpen: false })).not.toThrow()
   })
 
   it('opens Milestones, which holds the backlog, for a stored view of the old Backlog tab', () => {
@@ -52,7 +59,7 @@ describe('prefs', () => {
 
   it('een opgeslagen weight of crossings wordt teruggelezen', () => {
     for (const depsOrder of ['weight', 'crossings'] as const) {
-      savePrefs({ view: 'deps', repos: null, msOrder: 'computed', depsOrder, milestones: null, waits: null, blockOrder: 'state', backlogOpen: false })
+      savePrefs({ view: 'deps', repos: null, msOrder: 'computed', depsOrder, hiddenMilestones: [], waits: null, blockOrder: 'state', backlogOpen: false })
       expect(loadPrefs().depsOrder).toBe(depsOrder)
     }
   })
@@ -78,17 +85,31 @@ describe('prefs', () => {
     expect(loadPrefs().view).toBe('status')
   })
 
-  it('defaults the milestone filter to null (all on)', () => {
-    expect(loadPrefs().milestones).toBeNull()
+  it('defaults the hidden milestones to none', () => {
+    expect(loadPrefs().hiddenMilestones).toEqual([])
   })
 
-  it('loads a stored milestone filter', () => {
-    savePrefs({ view: 'status', repos: null, msOrder: 'computed', depsOrder: 'prio', milestones: ['a/x#1'], waits: null, blockOrder: 'state', backlogOpen: false })
-    expect(loadPrefs().milestones).toEqual(['a/x#1'])
+  it('loads stored hidden milestones', () => {
+    savePrefs({ ...loadPrefs(), view: 'status', hiddenMilestones: ['a/x#1'] })
+    expect(loadPrefs().hiddenMilestones).toEqual(['a/x#1'])
+  })
+
+  it('still reads a stored hiddenMilestones list', () => {
+    localStorage.setItem('lighthouse.priorities', JSON.stringify({ view: 'deps', hiddenMilestones: ['a/x#m1', 'backlog'] }))
+    expect(loadPrefs().hiddenMilestones).toEqual(['a/x#m1', 'backlog'])
+  })
+
+  it('ignores the old milestones field and drops it on the next save', () => {
+    localStorage.setItem('lighthouse.priorities', JSON.stringify({ view: 'status', milestones: ['a/x#1'] }))
+    const p = loadPrefs()
+    expect(p.hiddenMilestones).toEqual([])
+    expect('milestones' in p).toBe(false)
+    savePrefs(p)
+    expect(JSON.parse(localStorage.getItem('lighthouse.priorities') ?? '{}')).not.toHaveProperty('milestones')
   })
 
   it('loads a stored Waits filter and ignores an unknown kind', () => {
-    savePrefs({ view: 'status', repos: null, msOrder: 'computed', depsOrder: 'prio', milestones: null, waits: ['external'], blockOrder: 'state', backlogOpen: false })
+    savePrefs({ view: 'status', repos: null, msOrder: 'computed', depsOrder: 'prio', hiddenMilestones: [], waits: ['external'], blockOrder: 'state', backlogOpen: false })
     expect(loadPrefs().waits).toEqual(['external'])
     for (const bad of ['none', ['later'], [1]]) {
       localStorage.setItem('lighthouse.priorities', JSON.stringify({ waits: bad }))
@@ -96,10 +117,10 @@ describe('prefs', () => {
     }
   })
 
-  it('ignores a milestone filter that is not a string array', () => {
+  it('ignores hidden milestones that are not a string array', () => {
     for (const bad of ['x', 3, [1], ['a', 2]]) {
-      localStorage.setItem('lighthouse.priorities', JSON.stringify({ milestones: bad }))
-      expect(loadPrefs().milestones).toBeNull()
+      localStorage.setItem('lighthouse.priorities', JSON.stringify({ hiddenMilestones: bad }))
+      expect(loadPrefs().hiddenMilestones).toEqual([])
     }
   })
 

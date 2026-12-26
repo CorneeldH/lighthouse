@@ -10,11 +10,12 @@ import (
 // A run that exists keeps its place: a resume goes where its session ran, a retry where its
 // failed start went, whatever the issue's labels say now. A new run follows the location
 // label once the repo has [controller.locations]: no label is the repo's own profile, one
-// label a profile of [controller.locations], more than one or an unknown value a deferral.
+// label a profile of [controller.locations], more than one or an unknown value a deferral. The
+// judge of a Vraag (KindQuestionDecide) is placed as the resume it may become.
 // Without the table the label is ignored. The node is the one the profile has in host.toml;
 // "" is this host.
 func (c issueCtx) placement(a Action) (profile, node, deferReason string) {
-	if a.Kind == KindResume {
+	if a.Kind == KindResume || a.Kind == KindQuestionDecide {
 		for _, row := range c.repo.History {
 			if row.SessionID == a.SessionID {
 				return c.rowPlacement(row)

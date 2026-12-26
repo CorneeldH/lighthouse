@@ -189,6 +189,7 @@ type Action struct {
 	PRURL      string       `json:"pr_url,omitempty"`
 	PR         int          `json:"pr,omitempty"`       // merge: the PR number
 	HeadSHA    string       `json:"head_sha,omitempty"` // merge: the head the merge is for
+	Job        string       `json:"job,omitempty"`      // ci-rerun: the name of the red job
 	Language   string       `json:"language,omitempty"`
 	Stop       bool         `json:"stop,omitempty"`       // stop the session of run RunID
 	End        bool         `json:"end,omitempty"`        // end only the claude of run RunID
@@ -199,6 +200,10 @@ type Action struct {
 	PermitSHA  string       `json:"permit_sha,omitempty"` // push: the SHA a user's answer allowed
 	Decider    string       `json:"decider,omitempty"`    // push: the effective decider of the point, "" when [decisions] does not name it
 	Approved   bool         `json:"approved,omitempty"`   // merge push: a human already said yes
+	// QuestionID and Fields are of a question_decide: the comment id of the 🤖 Vraag the judge
+	// decides on, and its parsed fields.
+	QuestionID int64                   `json:"question_id,omitempty"`
+	Fields     protocol.QuestionFields `json:"fields,omitzero"`
 	// Decision is a human decision apply posts as a 🤖 Decision before the kind's own work (and
 	// records on the claimed row); a failed post executes nothing. A push on the answer `push`.
 	Decision *decision.Decision `json:"decision,omitempty"`
@@ -384,7 +389,7 @@ type planned struct {
 	Action
 	// band is the PriorityBand of the item; weight its prio weight, the higher the earlier.
 	band   int
-	weight int
+	weight float64
 	at     time.Time
 	// software: the run's profile is "software"; of a start or resume the run that comes, of a
 	// close the run that closes.
@@ -401,6 +406,8 @@ type planned struct {
 	// usage resume of a parked run, or a fix-pr start on the node and profile of the run settle
 	// closes in this tick.
 	holdsSlot bool
+	// reserve: the start must leave one slot free for milestone work (Brake.closed).
+	reserve bool
 	// fixReason and fixReasonArg are the cause of the fix-pr start a fix-pr close stands for.
 	fixReason    string
 	fixReasonArg string
@@ -410,10 +417,10 @@ type planned struct {
 }
 
 // group places an action in the output: 0 without a start or resume (a park, hold or unpark
-// too), 1 a defer, 2 a start, resume or scheduled start.
+// too), 1 a defer, 2 a start, resume or scheduled start, and the judge of a Vraag, which may resume.
 func (p planned) group() int {
 	switch p.Kind {
-	case KindStart, KindResume, KindPush, KindScheduledStart:
+	case KindStart, KindResume, KindPush, KindScheduledStart, KindQuestionDecide:
 		return 2
 	case KindDefer:
 		return 1
@@ -860,12 +867,14 @@ type runCtx struct {
 	decisionsDown bool
 	// labelStatus is RepoInput.LabelStatus: the status of the repo is a label.
 	labelStatus bool
+	// deciders is RepoInput.Deciders: a point it does not name keeps its rule.
+	deciders map[string]decision.DeciderKind
 }
 
 func newRunCtx(in Input, repo RepoInput, it Item, row runs.Row, base Action) runCtx {
 	c := runCtx{in: in, it: it, row: row, base: base, markers: repo.Markers, unreadable: repo.Unreadable, history: repo.History,
 		trunk: repo.DefaultBranch, pushTimeout: repo.PushTimeout, workflowPush: repo.WorkflowPush, labelStatus: repo.LabelStatus,
-		decisionsDown: repo.DecisionsErr != ""}
+		decisionsDown: repo.DecisionsErr != "", deciders: repo.Deciders}
 	for _, o := range repo.Snapshot.OpenRuns {
 		if o.ID == row.ID {
 			c.open = o
@@ -1281,8 +1290,9 @@ func (c runCtx) prDraft() (Action, bool) {
 	return a, found
 }
 
-// fixPR settles a Done run whose own open PR (ownOpenPR) has a cause for a fix-pr run; the
-// first cause wins: red checks, a merge conflict, a merge refused on this head (with GitHub's
+// fixPR settles a Done run whose own open PR (ownOpenPR) has a cause for a fix-pr run. A red job
+// the ci-rerun decider human is to judge (ciRerunRequest) goes first: the run closes on the
+// ci-rerun Question about it (askCIRerun). Else the first cause wins: red checks, a merge conflict, a merge refused on this head (with GitHub's
 // message as argument), or an open roborev review on a mergeable, green PR. Only the own PR gets
 // a fix-pr start: anyone can link a PR to a public issue with "Closes #N", and a fix-pr session
 // reads the PR's text and logs. At the ceiling of maxFixPRRuns fix-pr runs it hands the issue
@@ -1296,6 +1306,9 @@ func (c runCtx) fixPR() (Action, bool, *fixPRStart) {
 		return Action{}, false, nil
 	}
 	if pr, ok := c.ownOpenPR(); ok {
+		if a, ok := c.ciRerun(pr); ok {
+			return a, true, nil
+		}
 		if reason, arg, ok := c.fixCause(pr); ok {
 			key := fixPRKey(pr.Number, pr.HeadSHA)
 			switch {
@@ -1341,7 +1354,7 @@ func (c runCtx) withRoborev(a Action, reason string, pr forge.PR) Action {
 func (c runCtx) fixCause(pr forge.PR) (string, string, bool) {
 	switch {
 	case redChecks(pr):
-		return "reason_pr_red", "", true
+		return reasonPRRed, "", true
 	case pr.Mergeable == "CONFLICTING":
 		return "reason_pr_conflict", "", true
 	case c.row.MergeSHA != "" && c.row.MergeSHA == pr.HeadSHA:
@@ -1480,17 +1493,32 @@ const unitGraceAge = time.Minute
 // running, while the forge still has no Done for the session (#1159). It does not wait for
 // max_wait: the slot is free after this tick. A run that is only slow, or waits on a human or on a
 // permission prompt, has a running unit and never counts; an unmeasured unit (nil: another node,
-// the software profile, a failed read) says nothing. When the unit stopped on the memory limit
-// (Result oom-kill) the reason names it and the limit.
+// a failed read) says nothing. When the unit stopped on the memory limit (Result oom-kill) the
+// reason names it and the limit.
+//
+// A software run (a shared unit, #1207) counts only when the forge, read in the same tick, also
+// names no running session of the workspace: neither read proves it alone. Such a run that already
+// has a Handoff, which here always ends the chain (settle closes any other one), closes as handoff
+// and that Handoff starts; the other profiles never reach this with a Handoff, as before.
 func (c runCtx) unitGone() (Action, bool) {
-	u := c.state.Unit
-	if u == nil || u.Active || c.done() || c.handoff || c.state.Gone || c.open.WorkplaceSession == "" || c.age() < unitGraceAge {
+	if !c.unitStoppedForRun() {
 		return Action{}, false
 	}
+	if c.handoff {
+		return c.closed(runs.Handoff), c.state.Unit.Shared
+	}
+	u := c.state.Unit
 	reason, arg := unitReason(*u)
 	a := c.returned(reason, arg)
 	a.Stop = true
 	return a, true
+}
+
+// unitStoppedForRun reports whether the unit of the run says its agent is gone and the run may be
+// judged on it: the unit stopped (RunState.UnitStopped), no Done, a workspace that still exists, a
+// session, and an age past the grace.
+func (c runCtx) unitStoppedForRun() bool {
+	return c.state.UnitStopped() && !c.done() && !c.state.Gone && c.open.WorkplaceSession != "" && c.age() >= unitGraceAge
 }
 
 // unitReason is the reason of the return of a run whose unit stopped, with its argument: the
@@ -1843,7 +1871,7 @@ type issueCtx struct {
 // back an issue no other rule moves.
 func (c issueCtx) next() (planned, bool) {
 	for _, rule := range []func() (planned, bool){c.retry, c.investigate, c.finishReturn, c.finishInvestigated, c.usageResume, c.parkMarkerGone, c.pushedByHand,
-		c.answer, c.permissionResume, c.repairResume, c.closeCheck, c.dependabotStart, c.newIssue, c.handoff, c.idle} {
+		c.answer, c.questionDecide, c.permissionResume, c.repairResume, c.closeCheck, c.dependabotStart, c.newIssue, c.handoff, c.idle} {
 		if p, ok := rule(); ok {
 			return p, true
 		}
@@ -2274,8 +2302,8 @@ func validQuestionTarget(h protocol.Header) bool {
 // answer resumes the session of the last turn when that is a Question with a session and an
 // answer follows it. A session no run of this issue has resumes nothing: a Question carrying
 // another issue's session never resumes that run, and neither does a Question without a session
-// that is not the pusher's: both go back once. A Question on workflow-merge or decisions-change
-// goes to answerDecision first, whatever its fields: it never resumes a session.
+// that is not the pusher's: both go back once. A Question on workflow-merge, decisions-change or
+// ci-rerun goes to answerDecision first, whatever its fields: it never resumes a session.
 func (c issueCtx) answer() (planned, bool) {
 	q := lastTurn(c.hs)
 	if q == nil || q.Header.Kind != protocol.KindQuestion {
@@ -2285,7 +2313,7 @@ func (c issueCtx) answer() (planned, bool) {
 	if !ok {
 		return planned{}, false
 	}
-	if mergeQuestion(q.Header) || decisionsQuestion(q.Header) {
+	if mergeQuestion(q.Header) || decisionsQuestion(q.Header) || ciRerunQuestion(q.Header) {
 		return c.answerDecision(q)
 	}
 	if reason := q.Header.Fields["reason"]; reason != "" {
@@ -2772,12 +2800,18 @@ func (c issueCtx) startedBefore(t time.Time) bool {
 	return false
 }
 
-// newIssue starts an issue without any protocol comment on its own branch. A dependabot-repair
-// issue with a marker dependabotStart can read is that rule's, also once its key is spent.
+// newIssue starts an issue without any protocol comment on its own branch; a Parked or Rebased
+// is a status note and does not count, so an issue the tick parked starts once it is unparked.
+// An active blocker parks the issue instead, or only holds it when its own Parked already
+// stands. A dependabot-repair issue with a marker dependabotStart can read is that rule's, also
+// once its key is spent.
 func (c issueCtx) newIssue() (planned, bool) {
 	key := "start:" + strconv.Itoa(c.it.Issue)
-	if _, claimed := c.repairMarker(); claimed || len(c.hs) > 0 || c.spent(key) {
+	if _, claimed := c.repairMarker(); claimed || !onlyStatusNotes(c.hs) || c.spent(key) {
 		return planned{}, false
+	}
+	if c.active() {
+		return c.parkOrHold(), true
 	}
 	a := c.fresh(triggerHandoff, key, cmdStartIssue+" "+strconv.Itoa(c.it.Issue), c.issueBranch())
 	return c.planned(a, c.it.ItemUpdatedAt), true
@@ -2879,12 +2913,7 @@ func (c issueCtx) handoffGuards(p *parsed, ho protocol.Handoff, j Judgement) (_ 
 		return c.deferred("night"), true, true
 	}
 	if !SpecPhase(j.Command) && c.active() {
-		if c.ownParked() {
-			return planned{Action: c.board(KindHold)}, true, true
-		}
-		a := c.board(KindPark)
-		a.Blockers = c.activeBlockers()
-		return planned{Action: a}, true, true
+		return c.parkOrHold(), true, true
 	}
 	if Executing(j.Command) && c.repeatsHandoff(p) {
 		return c.returned("reason_repeat_handoff", ""), true, true
@@ -3069,10 +3098,7 @@ func (c issueCtx) activeBlockers() []string { return activeBlockers(c.it) }
 // "<repo>#<n> (<status>)", or "<repo>#<n>" for a blocker that is not on the board.
 func activeBlockers(it Item) []string {
 	var out []string
-	for _, b := range it.BlockedBy {
-		if b.State != "OPEN" || b.MergedPR {
-			continue
-		}
+	for _, b := range issuestate.ActiveBlockers(it.BlockedBy) {
 		name := b.Repo + "#" + strconv.Itoa(b.Issue)
 		if b.Status != "" {
 			name += " (" + b.Status + ")"
@@ -3102,6 +3128,24 @@ func lastProtocol(hs []parsed) *parsed {
 		}
 	}
 	return nil
+}
+
+// onlyStatusNotes reports whether hs holds no protocol comment besides a Parked or a Rebased.
+func onlyStatusNotes(hs []parsed) bool {
+	return !slices.ContainsFunc(hs, func(p parsed) bool {
+		return p.Header.Kind != protocol.KindParked && p.Header.Kind != protocol.KindRebased
+	})
+}
+
+// parkOrHold parks the item for its active blockers, or only holds it when its own Parked
+// already stands.
+func (c issueCtx) parkOrHold() planned {
+	if c.ownParked() {
+		return planned{Action: c.board(KindHold)}
+	}
+	a := c.board(KindPark)
+	a.Blockers = c.activeBlockers()
+	return planned{Action: a}
 }
 
 // lastTurn returns the last protocol comment that is a turn: a Rebased, a Parked or a Decision
@@ -3188,7 +3232,16 @@ func (c issueCtx) planned(a Action, at time.Time) planned {
 	a.Profile, a.Node = profile, node
 	p := c.ordered(a, at)
 	p.software, p.node, p.holdsSlot = a.Profile == ProfileSoftware, a.Node, a.Trigger == triggerUsage
+	p.reserve = c.reservesSlot(a, p.holdsSlot)
 	return p
+}
+
+// reservesSlot reports whether the start a must leave one slot free for milestone work: a start
+// of an item that is no milestone work, no P0 and has no prio weight, in a repo with milestones.
+// A fix-pr start and a start that already holds its slot never reserve.
+func (c issueCtx) reservesSlot(a Action, holdsSlot bool) bool {
+	return a.Kind == KindStart && a.Trigger != triggerFixPR && !holdsSlot &&
+		c.it.RepoMilestones && !c.it.OpenMilestone && c.it.PrioWeight <= 0 && PriorityBand(c.it.Priority) != 0
 }
 
 // ordered is a with what orders it among the starts: the band of the item's Priority, its prio

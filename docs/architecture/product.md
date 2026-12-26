@@ -3,6 +3,7 @@ area: product
 summary: The lighthouse binary and its command line, self-update, releases, the website and the documentation for users.
 packages:
   - cmd/lighthouse
+  - internal/checkjson
   - internal/cli
   - internal/direction
   - internal/prompt
@@ -42,6 +43,7 @@ paths:
 | Unit | Description |
 |---|---|
 | [cmd/lighthouse](../../cmd/lighthouse) | Command lighthouse installs the lighthouse packages into a repository. |
+| [internal/checkjson](../../internal/checkjson) | Package checkjson holds the shared envelope for the JSON output of the checks. |
 | [internal/cli](../../internal/cli) | Package cli defines the lighthouse command line. |
 | [internal/direction](../../internal/direction) | Package direction checks the shape of the direction documents of a repo: the strategy, the tenets and one area file per area label. |
 | [internal/prompt](../../internal/prompt) | Package prompt reads answers and payloads from a shared input stream. |
@@ -89,12 +91,12 @@ direction IDs a spec or plan cites, and the CLA gate on contributions.
   `architecture closes` (factory.md). `internal/cli/map.go` adds `map check` (catalog and views against the code; exit 1,
   or 3 for `COULD NOT CHECK`) and `map generate` (missing items, never a human's text; [meta.md](meta.md)).
   `handle-return <nr> [--note]` (`internal/cli/handlereturn.go`) posts a `🤖 Afgehandeld` under the
-  last `🤖 Teruggegeven`, for a trusted token login only. `compare-reviewers` is `Hidden: true`.
-  With `forge.status = "labels"`, `internal/cli/forges.go` opens the forge without a board; `forge issue status`, `triage`, `serve` and `tick` keep the status in a label ([dispatcher.md](dispatcher.md)).
+  last `🤖 Teruggegeven`, for a trusted token login only. `compare-reviewers` is `Hidden: true`. `lighthouse tick` builds the judge of the `question` decision point from `[dispatch.question_judge]` (`internal/cli/question_judge.go`); `lighthouse run` never calls it ([dispatcher.md](dispatcher.md#decision-points)).
+  With `forge.status = "labels"`, `internal/cli/forges.go` opens the forge without a board; `forge issue status`, `triage`, `serve` and `tick` keep the status in a label ([dispatcher.md](dispatcher.md)). `tick` also reads the failed jobs of an open red PR (`internal/cli/ci_rerun_jobs.go`, `withFailedJobs`) when the decider of `ci-rerun` is not the default rule, so the decision point has a job to name ([dispatcher.md](dispatcher.md)).
 - **CLI first (tenet H).** Every API operation of `serve` has a CLI command that calls the same Go
   function and prints the same JSON, read fresh with no running `serve`: `inbox`, `questions`, `returned`, `priorities`
   (with no token variable they fall back on `gh auth token`, see [server.md](server.md); the text form of `inbox` ends with a line `not shown, outside the milestone focus: <repo> (<n>), …` when the milestone focus of *Needs session* leaves issues out), `telemetry components|coverage|timeline|trajectories [id]`, `level` and `steer` (`internal/cli/steer.go`, the report behind the *Steer* tab).
-  `telemetry collect` reads Codex and OpenCode through agentsview ([telemetry-bronnen](../telemetry-bronnen.md)). Exceptions: `get-health` and `get-latest-comment`; `internal/cli/api_parity_test.go` holds it.
+  `telemetry collect` reads Codex and OpenCode through agentsview and compares Claude Code with it ([telemetry-bronnen](../telemetry-bronnen.md)); `telemetry compare` shows that comparison and is a CLI command only, with no `serve` endpoint ([server.md](server.md)). Exceptions: `get-health` and `get-latest-comment`; `internal/cli/api_parity_test.go` holds it.
 - **Version and self-update.** `internal/version` reports the build-time version and reads `vcs.revision` and `vcs.modified` from the build info;
   `lighthouse version` adds `ui: <commit> (<status>)`, the commit and status (`ok`, `stale`, `unknown`, `release`) of the embedded UI from `internal/web`. `internal/selfupdate`
   replaces the binary with the newest release of its channel (checksum verified, no downgrade).
@@ -134,7 +136,7 @@ direction IDs a spec or plan cites, and the CLA gate on contributions.
 
 ## Invariants
 
-- `lighthouse roborev-gate record --security <text>` stores the security-review outcome, and the body line shows it only after a `done` review, `internal/cli/roborev_fixture_test.go:TestRoborevRecordSecurityFlag`.
+- `lighthouse roborev-gate record --security <text>` stores the security-review outcome, and the body line shows it only after a `done` review, `internal/cli/roborev_fixture_test.go:TestRoborevRecordSecurityFlag`. `lighthouse serve` opens a forge client per repo through one shared `forge.Gate` (8 calls per repo, with a call timeout instead of a client `Timeout`); the commands without a repo choice (`lighthouse priorities`, `lighthouse inbox`) keep reading every repo, `internal/cli/forges_test.go:TestForRepoUsesOwnGatePerRepo`.
 - A `done` `lighthouse roborev-gate record` also writes a review record under the data directory and indexes it, keyed to
   the trajectory of `forge.repo`; without `forge.repo` it writes none, `internal/roborev/reviewrecord_test.go`.
 - Self-update keeps the old binary on a bad checksum and never downgrades,
@@ -150,11 +152,7 @@ direction IDs a spec or plan cites, and the CLA gate on contributions.
 - `architecture affected` exits 0 when every touched area has its doc in the diff, 1 when one is untouched and 3 when it
   cannot measure, `internal/cli/architecture_test.go:TestAffectedUntouchedExits1` and
   `internal/cli/architecture_test.go:TestAffectedEmptyDiffExits3`.
-- `COULD NOT CHECK` also exits 3 in `architecture`, `agent-audit`, `check-instructions`, `check-hooks`, `direction
-  check|refs`, `map check|generate`, `pins lane` and `checkpoint-scan`; the last keeps 2 for BLOCKED, a memory-ceiling
-  abort and a failed `git push` (outcomes, not tool errors),
-  `internal/checkpointscan/push_test.go:TestPushCouldNotCheckPushesNothing`,
-  `internal/cli/direction_test.go:TestDirectionCheckCommand` and `internal/cli/map_test.go:TestMapBrokenConfig`.
+- `COULD NOT CHECK` also exits 3 in `architecture`, `agent-audit`, `check-instructions`, `check-hooks`, `direction check|refs`, `map check|generate`, `pins lane` and `checkpoint-scan`; the last keeps 2 for BLOCKED, a memory-ceiling abort and a failed `git push` (outcomes, not tool errors); where the command has `--json` (`direction check|refs`, `architecture check`) the text line stays on stderr and stdout gets the envelope below, `internal/checkpointscan/push_test.go:TestPushCouldNotCheckPushesNothing`, `internal/cli/direction_test.go:TestDirectionCheckCommand` and `internal/cli/map_test.go:TestMapBrokenConfig`.
 - `post-artefact fetch` writes only what a trusted author posted,
   `internal/postartefact/fetch_test.go:TestFetchWithoutTrustFailsClosed`.
 - A command that fails exits with its own code, not a generic one, `internal/cli/root_test.go:TestExecuteExitError`. A usage error cobra finds itself (an unknown flag, a wrong argument count) exits 2 via `usageExit`/`usageSelf`/`usageArgs` in `internal/cli/usageerrors.go`; `execute()` keeps 1 as its default. Only `hook` and `route-mark` keep 1; `TestEveryFlagCommandIsExit2OrKept` in `internal/cli/usageerrors_family_test.go` catches a new command without it.
@@ -171,14 +169,8 @@ direction IDs a spec or plan cites, and the CLA gate on contributions.
   `internal/cli/jsonout_test.go:TestWriteJSON`; shapes: `Test{MeasureStartIssue,MeasureFixPR,CompareReviewers,Trajectory,WorktreeAudit,Report,DesignMetricsMeasure,DesignMetricsReport}JSON` in `internal/cli`.
 - `state show`, `run`, `tick` and `triage` have `--json` with the fields of their golden tests (`run` outcome: `started`, `not_accepted`, `pusher_next_tick`, `paused`, `deferred`, `failed` or `nothing_to_start`); exit codes are as without `--json`, a `state show` error stays plain text,
   `internal/cli/state_json_test.go:TestStateShowJSON_Golden`, `internal/cli/run_json_test.go:TestRunJSON_Golden`, `internal/cli/tick_json_test.go:TestTickJSON_Golden`, `internal/cli/triage_json_test.go:TestTriageJSON_Golden` and `internal/cli/triage_json_test.go:TestTriageExitCodesUnchangedWithJSON`.
-- The 13 `forge` write commands have `--json` and print one object: `issue create`/`edit` the issue as `forge issue view --json`, `issue comment` and `pr comment` `id`, `author`, `body`, `created_at` and `url`, `pr create` the change as `forge pr view --json` (after a partial failure the same object on stdout, `created …` on stderr, exit code unchanged),
-  `milestone create`/`edit` the milestone plus `url`, `advisory create` `id` and `url`. `issue close`, `issue reopen`,
-  `issue block` and `label create` give a minimal object because the forge returns nothing; `visibility` wraps its value.
-  Text output and exit codes stay as they were, `internal/cli/forgecmd_write_json_test.go:TestIssueWriteJSONGolden`,
-  `internal/cli/forgecmd_write_json_test.go:TestCommentJSONGolden`, `internal/cli/forgecmd_write_json_test.go:TestPRCreateJSONGolden`,
-  `internal/cli/forgecmd_write_json_test.go:TestPRCreateJSONPartialFailure`, `internal/cli/forgecmd_write_json_test.go:TestMilestoneWriteJSONGolden`,
-  `internal/cli/forgecmd_write_json_test.go:TestMiscWriteJSONGolden`, `internal/cli/forgecmd_write_json_test.go:TestIssueWriteTextUnchanged`
-  and `internal/cli/forgecmd_write_json_test.go:TestMiscWriteTextUnchanged`.
+- The check commands share one JSON envelope (`internal/checkjson`, printed by `--json` through `writeJSON`): `status` (`ok`, `findings` or `could_not_check`), `findings` (an array, never `null`, each with `key`, `path`, `line` and `message`; `line` 0 and `path` "" when there is none), `details` (an object per command, only when set) and `reason` (only at `could_not_check`, whose envelope goes to stdout while the text line stays on stderr). Exit codes are as without `--json`. The `key` is `direction.check`, `direction.refs` or `architecture.check`; `direction refs` puts what it skipped in `details.skipped`, and `architecture check` without `[paths] architecture` prints `ok` with no findings. Golden tests: `internal/cli/direction_json_test.go:TestDirectionCheckJSON_Golden`, `internal/cli/direction_json_test.go:TestDirectionRefsJSON_Golden`, `internal/cli/direction_json_test.go:TestDirectionCheckJSONExitCodesUnchanged`, `internal/cli/architecture_json_test.go:TestArchitectureCheckJSON_Golden` and `internal/cli/architecture_json_test.go:TestArchitectureCheckJSONExitCodesUnchanged`.
+- The 13 `forge` write commands have `--json` and print one object: `issue create`/`edit` the issue as `forge issue view --json`, `issue comment` and `pr comment` `id`, `author`, `body`, `created_at` and `url`, `pr create` the change as `forge pr view --json` (after a partial failure the same object on stdout, `created …` on stderr, exit code unchanged), `milestone create`/`edit` the milestone plus `url`, `advisory create` `id` and `url`. `issue close`, `issue reopen`, `issue block` and `label create` give a minimal object because the forge returns nothing; `visibility` wraps its value. Text output and exit codes stay as they were, `internal/cli/forgecmd_write_json_test.go:TestIssueWriteJSONGolden`, `internal/cli/forgecmd_write_json_test.go:TestCommentJSONGolden`, `internal/cli/forgecmd_write_json_test.go:TestPRCreateJSONGolden`, `internal/cli/forgecmd_write_json_test.go:TestPRCreateJSONPartialFailure`, `internal/cli/forgecmd_write_json_test.go:TestMilestoneWriteJSONGolden`, `internal/cli/forgecmd_write_json_test.go:TestMiscWriteJSONGolden`, `internal/cli/forgecmd_write_json_test.go:TestIssueWriteTextUnchanged` and `internal/cli/forgecmd_write_json_test.go:TestMiscWriteTextUnchanged`.
 - `self-update` skips only the literal version `dev`, refuses native Windows, sends the GitHub token to the API only
   (never to the asset and checksum downloads) and replaces the target of a symlink, not the link,
   `internal/selfupdate/selfupdate_test.go:TestRunSkipsDevBuild`, `internal/selfupdate/selfupdate_test.go:TestRunRejectsWindows`,
@@ -238,8 +230,8 @@ direction IDs a spec or plan cites, and the CLA gate on contributions.
 - A PR that only edits a direction document still runs the Go checks, because those documents are Go domain input,
   `ci/domains/domains_test.go:TestClassify`.
 - `lighthouse runs` and `lighthouse cleanup` read `lighthouse.db` fresh, with no `serve` running,
-  and with `--json` print the document of `/api/runs` and `/api/cleanup`, a leftover's `recovery` too,
-  `internal/cli/runscmd_test.go:TestRunsAndCleanupMatchEndpoint` `internal/cli/runscmd_test.go:TestCleanupHumanNamesRecovery`.
+  and with `--json` print the document of `/api/runs` and `/api/cleanup`, a leftover's `recovery` too, `internal/cli/runscmd_test.go:TestRunsAndCleanupMatchEndpoint` `internal/cli/runscmd_test.go:TestCleanupHumanNamesRecovery`.
+- `lighthouse state restore <nr>` is recovery: it puts back a saved `needs_action` only with an open marker and no block label left, and writes nothing otherwise, `internal/cli/state_test.go:TestStateRestore`.
 
 ## Where to start reading
 

@@ -328,7 +328,7 @@ func setPrioWeights(ctx context.Context, g *repoGather, cands []tri.Facts) error
 	for _, it := range g.board {
 		board = append(board, it)
 	}
-	weights := dispatch.Weights(in, dispatch.BlockerGraph(board, g.repo.Slug))
+	weights := dispatch.Weights(in, dispatch.BlockerGraph(board, g.repo.Slug), dispatch.ExternalIssues(board, g.repo.Slug, g.repo.Labels))
 	for i := range cands {
 		cands[i].PrioWeight = weights[cands[i].Number]
 	}
@@ -542,14 +542,15 @@ func (r *round) issue(ctx context.Context, g *repoGather, f tri.Facts, jc tri.Co
 		r.issueError(slug, f.Number, "runs", err, n)
 		return true
 	}
-	o := tri.Choose(f, devs, g0, j, l, tri.Target{Language: repo.Language, Worktree: repo.Dir,
-		DefaultBranch: repo.DefaultBranch, WaitForNight: repo.Triage.WaitForNight, Repo: slug, OpenRunIssues: ids})
+	target := tri.Target{Language: repo.Language, Worktree: repo.Dir,
+		DefaultBranch: repo.DefaultBranch, WaitForNight: repo.Triage.WaitForNight, Repo: slug, OpenRunIssues: ids}
+	o := tri.Choose(f, devs, g0, j, l, target)
 	if r.opts.DryRun {
 		r.route(slug, f.Number, j)
 		n.count(o.Row)
 		return true
 	}
-	if step, err := r.apply(ctx, g, f, o); err != nil {
+	if step, err := r.apply(ctx, g, f, o, target); err != nil {
 		if step == "" {
 			n.skipped++
 			_, _ = fmt.Fprintf(r.errOut, "lighthouse: triage %s#%d: changed since gather, skipped\n", slug, f.Number)
@@ -596,10 +597,18 @@ func openRunIssues(ctx context.Context, g *repoGather) (map[int]bool, error) {
 // errChanged is the recheck finding a change: apply then writes nothing.
 var errChanged = errors.New("changed since gather")
 
+// errBlocked is the status gate refusing a forward: the issue has an active blocker, so apply
+// writes nothing.
+var errBlocked = errors.New("active blocker")
+
 // apply rechecks issue f and writes outcome o: the comment, the handoff, the label of o (when
 // it has one), and for a forwarded issue the board item and the Controller status, in that order (spec "Volgorde per issue").
 // step names the step that failed; it is "" for errChanged.
-func (r *round) apply(ctx context.Context, g *repoGather, f tri.Facts, o tri.Outcome) (step string, err error) {
+func (r *round) apply(ctx context.Context, g *repoGather, f tri.Facts, o tri.Outcome, t tri.Target) (step string, err error) {
+	// The gate comes first: a forward past an active blocker writes neither comment nor handoff.
+	if err := forwardGate(f, o, t); err != nil {
+		return "blocked", err
+	}
 	after, err := g.recheck(ctx, f.Number)
 	if err != nil {
 		return "gather", err
@@ -633,6 +642,27 @@ func (r *round) apply(ctx context.Context, g *repoGather, f tri.Facts, o tri.Out
 		return "status", err
 	}
 	return "", nil
+}
+
+// forwardGate is the status gate for outcome o of issue f: nil unless o forwards the issue past an
+// active blocker the exception of #1004 does not cover.
+func forwardGate(f tri.Facts, o tri.Outcome, t tri.Target) error {
+	if o.Row != tri.RowForward {
+		return nil
+	}
+	if ok, active := issuestate.MayActivate(f.Blockers, t.SoleActive); !ok {
+		return fmt.Errorf("%w: %s", errBlocked, blockerRefs(active))
+	}
+	return nil
+}
+
+// blockerRefs lists the blockers as "#5, #6" for a refusal message.
+func blockerRefs(bs []forge.Blocker) string {
+	refs := make([]string, len(bs))
+	for i, b := range bs {
+		refs[i] = "#" + strconv.Itoa(b.Issue)
+	}
+	return strings.Join(refs, ", ")
 }
 
 // count adds an applied outcome to the summary.

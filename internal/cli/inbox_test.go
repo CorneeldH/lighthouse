@@ -3,31 +3,39 @@ package cli
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
+	"slices"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/spf13/cobra"
 
 	"github.com/CorneeldH/lighthouse/internal/forge"
+	"github.com/CorneeldH/lighthouse/internal/inbox"
 	"github.com/CorneeldH/lighthouse/internal/overview"
+	"github.com/CorneeldH/lighthouse/internal/priorities"
 	"github.com/CorneeldH/lighthouse/internal/protocol"
 	"github.com/CorneeldH/lighthouse/internal/repoconfig"
 )
 
 // Classification: cli-output and io (forge). These tests fail when `lighthouse inbox` prints
-// other lines than the two stacks, shows an empty stack on a failed overview or planning read,
+// other lines than the three groups, shows an empty stack on a failed overview or planning read,
 // or exits with another code than 0, 1 or 2.
 
 const (
-	inboxSlug       = "o/r"
-	inboxQuestionNr = 7
-	inboxReturnedNr = 8
-	inboxBlockedNr  = 9
+	inboxSlug        = "o/r"
+	inboxQuestionNr  = 7
+	inboxReturnedNr  = 8
+	inboxBlockedNr   = 9
+	inboxMilestoneNr = 5
 )
 
 // inboxFake is a forge with an open question on 7, a returned needs_action issue on 8 and a
-// blocked needs_session issue on 9; empty serves no issue at all. overviewErr fails the issue
+// blocked needs_session issue on 9, and milestone #5 (Open 0, Done 1) served by Planning; empty
+// serves no issue at all. overviewErr fails the issue
 // list, planningErr only the planning.
 type inboxFake struct {
 	forge.Forge
@@ -68,13 +76,23 @@ func (f *inboxFake) Planning(context.Context) (forge.Planning, error) {
 		return forge.Planning{}, nil
 	}
 	l := repoconfig.DefaultLabels()
-	var milestones []forge.MilestoneCount
+	// Milestone #5 is open, unranked and has no open issue; the blocked issue 9 sits in it, so it
+	// stays in the focus until a ranked milestone is added.
+	empty := forge.MilestoneCount{
+		Milestone: forge.Milestone{Number: inboxMilestoneNr, Title: "Pad B", URL: "https://h/m/5", State: "open",
+			Description: "### Definition of Done\n- [ ] HR chain runs"},
+		Open: 0, Done: 1, Closed: []forge.ClosedIssue{{Number: 1}},
+	}
+	milestones := []forge.MilestoneCount{empty}
 	if f.ranked {
-		milestones = []forge.MilestoneCount{{Milestone: forge.Milestone{Number: 1, Title: "Now", State: "open", Description: "Priority: 1"}, Closed: []forge.ClosedIssue{}}}
+		milestones = append(milestones, forge.MilestoneCount{
+			Milestone: forge.Milestone{Number: 1, Title: "Now", State: "open", Description: "Priority: 1"},
+			Closed:    []forge.ClosedIssue{}})
 	}
 	return forge.Planning{Milestones: milestones, Issues: []forge.PlanIssue{
 		{Number: inboxReturnedNr, Title: "Too big", URL: "https://h/8", Labels: []string{l.NeedsAction}},
 		{Number: inboxBlockedNr, Title: "Blocked work", URL: "https://h/9", Labels: []string{l.NeedsSession},
+			Milestone: &forge.Milestone{Number: inboxMilestoneNr, Title: "Pad B", State: "open"},
 			BlockedBy: []forge.Blocker{{Repo: inboxSlug, Issue: 3, State: "OPEN"}}},
 	}}, nil
 }
@@ -88,7 +106,7 @@ func inboxSources(f forge.Forge) []overview.RepoSource {
 func inboxTestEnv(t *testing.T, f forge.Forge) overviewEnv {
 	t.Helper()
 	env := overviewTestEnv(t, "t")
-	env.Sources = func(string, string, io.Writer) ([]overview.RepoSource, error) { return inboxSources(f), nil }
+	env.Sources = func(string, string, io.Writer) (serveForge, error) { return serveForge{sources: inboxSources(f)}, nil }
 	return env
 }
 
@@ -114,14 +132,20 @@ func TestInboxCommandText(t *testing.T) {
 			"o/r#7 Pick one ? A of B?\n" +
 			"o/r#8 Too big returned: too big\n" +
 			"Needs session (1)\n" +
-			"o/r#9 Blocked work\n"},
-		{"empty", &inboxFake{empty: true}, "Needs action (0)\nno items\nNeeds session (0)\nno items\n"},
+			"o/r#9 Blocked work\n" +
+			"Milestones without open issues (1)\n" +
+			"o/r milestone #5 Pad B https://h/m/5\n" +
+			"  - HR chain runs\n"},
+		{"empty", &inboxFake{empty: true}, "Needs action (0)\nno items\nNeeds session (0)\nno items\nMilestones without open issues (0)\nno items\n"},
 		{"outside the milestone focus", &inboxFake{ranked: true}, "Needs action (2)\n" +
 			"o/r#7 Pick one ? A of B?\n" +
 			"o/r#8 Too big returned: too big\n" +
 			"Needs session (0)\n" +
 			"no items\n" +
-			"not shown, outside the milestone focus: o/r (1)\n"},
+			"not shown, outside the milestone focus: o/r (1)\n" +
+			"Milestones without open issues (1)\n" +
+			"o/r milestone #5 Pad B https://h/m/5\n" +
+			"  - HR chain runs\n"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -167,5 +191,72 @@ func TestInboxCommandUsageExit2(t *testing.T) {
 		if _, _, code := runInbox(inboxTestEnv(t, &inboxFake{}), args...); code != 2 {
 			t.Errorf("inbox %v = %d, want 2", args, code)
 		}
+	}
+}
+
+// githubInbox is an inboxFake that says it is GitHub, as forRepo asks.
+type githubInbox struct{ *inboxFake }
+
+func (githubInbox) Kind() string { return "github" }
+
+func TestInboxJSONHasSourcesWithUnopenableRepoAsFailed(t *testing.T) {
+	broken := repoDir(t, "[forge")
+	good := repoDir(t, "[forge]\nrepo = \""+inboxSlug+"\"\n")
+	host := hostToml(t, broken, good)
+	env := overviewTestEnv(t, "t")
+	env.Sources = func(_, _ string, errOut io.Writer) (serveForge, error) {
+		o := newForgeOpener(env.Getenv, "")
+		o.open = func(forge.Config) (forge.Forge, error) { return githubInbox{&inboxFake{}}, nil }
+		return servedReposWith(host, "", o, errOut)
+	}
+	before := time.Now()
+	out, errOut, code := runInbox(env, "--json")
+	after := time.Now()
+	if code != 0 {
+		t.Fatalf("inbox --json = %d, stderr %q; want 0 with the broken repo skipped", code, errOut)
+	}
+	if skip := "lighthouse: skip " + broken + ": "; !strings.HasPrefix(errOut, skip) {
+		t.Errorf("stderr = %q, want the line %q…", errOut, skip)
+	}
+	requireSources(t, out, before, after,
+		wantSource{broken, priorities.StateFailed, "lighthouse.toml"}, wantSource{inboxSlug, priorities.StateReady, ""})
+}
+
+func TestWriteInboxMilestones(t *testing.T) {
+	filled := inbox.InboxBody{EmptyMilestones: []inbox.InboxMilestone{
+		{Repo: "o/r", Number: 7, Title: "Pad B", URL: "https://x/7", DoD: []string{"HR chain runs"}}}}
+	var out bytes.Buffer
+	if err := writeInbox(&out, filled); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"Milestones without open issues (1)\n", "o/r milestone #7 Pad B https://x/7\n", "  - HR chain runs\n"} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("output %q lacks %q", out.String(), want)
+		}
+	}
+	out.Reset()
+	if err := writeInbox(&out, inbox.InboxBody{}); err != nil {
+		t.Fatal(err)
+	}
+	if want := "Milestones without open issues (0)\nno items\n"; !strings.HasSuffix(out.String(), want) {
+		t.Errorf("empty output %q lacks suffix %q", out.String(), want)
+	}
+}
+
+func TestInboxCommandJSONHasEmptyMilestones(t *testing.T) {
+	out, errOut, code := runInbox(inboxTestEnv(t, &inboxFake{}), "--json")
+	if code != 0 {
+		t.Fatalf("inbox --json = %d, %q (stderr %q)", code, out, errOut)
+	}
+	var body inbox.InboxBody
+	if err := json.Unmarshal([]byte(out), &body); err != nil {
+		t.Fatalf("decode %q: %v", out, err)
+	}
+	if len(body.EmptyMilestones) != 1 {
+		t.Fatalf("empty_milestones = %+v, want one", body.EmptyMilestones)
+	}
+	m := body.EmptyMilestones[0]
+	if m.Number != inboxMilestoneNr || m.Title != "Pad B" || !slices.Equal(m.DoD, []string{"HR chain runs"}) {
+		t.Errorf("milestone = %+v, want #5 Pad B with dod [HR chain runs]", m)
 	}
 }

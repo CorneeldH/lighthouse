@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io/fs"
 	"maps"
+	"math"
 	"net"
 	"net/url"
 	"os"
@@ -51,6 +52,8 @@ type Dispatch struct {
 	MinMemAvailableGB int      // free memory below which no run starts
 	ReservePerRunGB   int      // memory reserved per running run
 	MemoryMaxGB       int      // memory limit of the unit of a run, in GiB; 0 passes none
+	MaxMemPressurePct float64  // PSI memory "full" avg60 percentage above which no run starts; 0 is off
+	MaxCPUPressurePct float64  // PSI cpu "some" avg60 percentage above which no run starts; 0 is off
 	Night             string   // night window as "HH:MM-HH:MM"
 	MaxRuntime        time.Duration
 	MaxWait           time.Duration
@@ -62,6 +65,15 @@ type Dispatch struct {
 	Profiles          map[string]Profile
 	Nodes             map[string]Node // [dispatch.nodes.<name>]; nil without nodes
 	WorkflowPush      *WorkflowPush   // [dispatch.workflow_push]; nil switches the route off
+	QuestionJudge     *QuestionJudge  // [dispatch.question_judge]; nil without the table
+}
+
+// QuestionJudge is [dispatch.question_judge]: how the judge of the question decision point runs.
+// Settings is the path of a Claude settings file (a leading ~ expanded), Env the names of the
+// environment variables the judge may see. Both are optional.
+type QuestionJudge struct {
+	Settings string
+	Env      []string
 }
 
 // Review modes of [dispatch.workflow_push] review.
@@ -198,6 +210,8 @@ func DefaultDispatch() Dispatch {
 		MaxSoftware:       2,
 		MinMemAvailableGB: 8,
 		ReservePerRunGB:   3,
+		MaxMemPressurePct: 5.0,
+		MaxCPUPressurePct: 25.0,
 		Night:             "21:00-08:00",
 		MaxRuntime:        8 * time.Hour,
 		MaxWait:           time.Hour,
@@ -221,6 +235,8 @@ type rawDispatch struct {
 	MinMemAvailableGB *int     `toml:"min_mem_available_gb"`
 	ReservePerRunGB   *int     `toml:"reserve_per_run_gb"`
 	MemoryMaxGB       *int     `toml:"memory_max_gb"`
+	MaxMemPressurePct *float64 `toml:"max_mem_pressure_pct"`
+	MaxCPUPressurePct *float64 `toml:"max_cpu_pressure_pct"`
 	Night             *string  `toml:"night"`
 	MaxRuntime        *string  `toml:"max_runtime"`
 	MaxWait           *string  `toml:"max_wait"`
@@ -237,7 +253,14 @@ type rawDispatch struct {
 	Profiles map[string]Profile `toml:"profiles"`
 	Nodes    map[string]rawNode `toml:"nodes"`
 
-	WorkflowPush *rawWorkflowPush `toml:"workflow_push"`
+	WorkflowPush  *rawWorkflowPush  `toml:"workflow_push"`
+	QuestionJudge *rawQuestionJudge `toml:"question_judge"`
+}
+
+// rawQuestionJudge is the [dispatch.question_judge] table as decoded.
+type rawQuestionJudge struct {
+	Settings *string  `toml:"settings"`
+	Env      []string `toml:"env"`
 }
 
 // rawNode is one [dispatch.nodes.<name>] table as decoded.
@@ -303,7 +326,7 @@ func LoadDispatch(path string) (Dispatch, error) {
 func applyDispatch(d *Dispatch, r rawDispatch) error {
 	steps := []func(*Dispatch, rawDispatch) error{
 		loadRepos, loadWorkplace, loadLimits, loadNight, loadDurations, loadAnswerPermissions,
-		loadTranscriptURL, loadForge, loadNodes, loadProfiles, loadWorkflowPush,
+		loadTranscriptURL, loadForge, loadNodes, loadProfiles, loadWorkflowPush, loadQuestionJudge,
 	}
 	for _, step := range steps {
 		if err := step(d, r); err != nil {
@@ -348,7 +371,13 @@ func loadLimits(d *Dispatch, r rawDispatch) error {
 	if err := setNonNegative("dispatch.reserve_per_run_gb", r.ReservePerRunGB, &d.ReservePerRunGB); err != nil {
 		return err
 	}
-	return setNonNegative("dispatch.memory_max_gb", r.MemoryMaxGB, &d.MemoryMaxGB)
+	if err := setNonNegative("dispatch.memory_max_gb", r.MemoryMaxGB, &d.MemoryMaxGB); err != nil {
+		return err
+	}
+	if err := setNonNegativeFloat("dispatch.max_mem_pressure_pct", r.MaxMemPressurePct, &d.MaxMemPressurePct); err != nil {
+		return err
+	}
+	return setNonNegativeFloat("dispatch.max_cpu_pressure_pct", r.MaxCPUPressurePct, &d.MaxCPUPressurePct)
 }
 
 func loadNight(d *Dispatch, r rawDispatch) error {
@@ -522,6 +551,23 @@ func loadWorkflowPush(d *Dispatch, r rawDispatch) error {
 		return err
 	}
 	d.WorkflowPush = wp
+	return nil
+}
+
+func loadQuestionJudge(d *Dispatch, r rawDispatch) error {
+	q := r.QuestionJudge
+	if q == nil {
+		return nil
+	}
+	qj := &QuestionJudge{Env: q.Env}
+	if q.Settings != nil {
+		home, err := os.UserHomeDir()
+		if err != nil || home == "" {
+			return fmt.Errorf("dispatch.question_judge.settings: home directory unknown, cannot expand ~: %v", err)
+		}
+		qj.Settings = expandHome(*q.Settings, home)
+	}
+	d.QuestionJudge = qj
 	return nil
 }
 
@@ -711,6 +757,17 @@ func setNonNegative(key string, v *int, dst *int) error {
 	}
 	if *v < 0 {
 		return fmt.Errorf("%s: %d is negative", key, *v)
+	}
+	*dst = *v
+	return nil
+}
+
+func setNonNegativeFloat(key string, v *float64, dst *float64) error {
+	if v == nil {
+		return nil
+	}
+	if math.IsNaN(*v) || math.IsInf(*v, 0) || *v < 0 {
+		return fmt.Errorf("%s: %v is not a finite number >= 0", key, *v)
 	}
 	*dst = *v
 	return nil

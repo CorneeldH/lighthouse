@@ -10,20 +10,28 @@ import (
 	"github.com/CorneeldH/lighthouse/internal/repoconfig"
 )
 
-// Keys are the label keys of the state commands, in the order Marks lists them. Only
-// blocked_issue outranks another key (blocked_external); the others stand apart.
-var Keys = []string{"needs_session", "blocked_issue", "blocked_external", "needs_action"}
+// The label keys of the state commands.
+const (
+	keyNeedsSession    = "needs_session"
+	keyBlockedIssue    = "blocked_issue"
+	keyBlockedExternal = "blocked_external"
+	keyNeedsAction     = "needs_action"
+)
+
+// Keys are the label keys of the state commands, in the order Marks lists them. blocked_issue
+// outranks blocked_external, and needs_action excludes both blocks; needs_session stands apart.
+var Keys = []string{keyNeedsSession, keyBlockedIssue, keyBlockedExternal, keyNeedsAction}
 
 // Name is the label name of key in l; ok is false for an unknown key or an empty name.
 func Name(key string, l repoconfig.Labels) (name string, ok bool) {
 	switch key {
-	case "needs_session":
+	case keyNeedsSession:
 		name = l.NeedsSession
-	case "blocked_issue":
+	case keyBlockedIssue:
 		name = l.BlockedIssue
-	case "blocked_external":
+	case keyBlockedExternal:
 		name = l.BlockedExternal
-	case "needs_action":
+	case keyNeedsAction:
 		name = l.NeedsAction
 	}
 	return name, name != ""
@@ -46,43 +54,74 @@ func Marks(names []string, l repoconfig.Labels) []string {
 	return keys
 }
 
-// LabelEdit is the edit of the blocking labels of an issue, in label names.
+// LabelEdit is the edit of the blocking labels of an issue, in label names. SavedAction is true
+// when Remove holds needs_action because a block replaces it: the caller then marks the saved action.
 type LabelEdit struct {
 	Add, Remove []string
+	SavedAction bool
 }
 
-// SetLabel applies the rank rule per axis. needs_session and needs_action only add their label and
-// remove nothing. blocked_issue adds its label and removes only blocked_external; blocked_external
-// adds nothing when blocked_issue is already there. Add is empty when current already has the
-// label. An unknown key or a key without a name is an error.
+// SetLabel applies the exclusion and rank rules. needs_session only adds its label. needs_action
+// removes every blocked_issue and blocked_external label. blocked_issue and blocked_external remove
+// needs_action (SavedAction); blocked_issue also removes blocked_external, and blocked_external adds
+// nothing when blocked_issue is already there. Add is empty when current already has the label.
+// A label that shares its name with the wanted one is never removed. An unknown key or a key
+// without a name is an error.
 func SetLabel(current []string, wantKey string, l repoconfig.Labels) (LabelEdit, error) {
 	want, ok := Name(wantKey, l)
 	if !ok {
 		return LabelEdit{}, keyError(wantKey)
 	}
-	has := func(key string) bool {
-		n, ok := Name(key, l)
-		return ok && slices.Contains(current, n)
-	}
-	var e LabelEdit
-	if wantKey == "blocked_external" && has("blocked_issue") {
+	e := removals(current, wantKey, want, l)
+	if wantKey == keyBlockedExternal && hasKey(current, keyBlockedIssue, l) {
 		return e, nil
 	}
 	if !slices.Contains(current, want) {
 		e.Add = []string{want}
 	}
-	if wantKey == "blocked_issue" {
-		if n, ok := Name("blocked_external", l); ok && n != want && slices.Contains(current, n) {
-			e.Remove = []string{n}
-		}
-	}
 	return e, nil
 }
 
+// hasKey reports whether current holds the label of key.
+func hasKey(current []string, key string, l repoconfig.Labels) bool {
+	n, ok := Name(key, l)
+	return ok && slices.Contains(current, n)
+}
+
+// losers is, per wanted key, the keys whose labels it removes, in Remove order.
+var losers = map[string][]string{
+	keyNeedsAction:     {keyBlockedIssue, keyBlockedExternal},
+	keyBlockedIssue:    {keyBlockedExternal, keyNeedsAction},
+	keyBlockedExternal: {keyNeedsAction},
+}
+
+// removals is the Remove part of the edit for wantKey (label name want). A loser that shares
+// its name with want is never removed. SavedAction is set when needs_action is removed.
+func removals(current []string, wantKey, want string, l repoconfig.Labels) LabelEdit {
+	var e LabelEdit
+	for _, key := range losers[wantKey] {
+		n, _ := Name(key, l)
+		if n == want || !hasKey(current, key, l) || slices.Contains(e.Remove, n) {
+			continue
+		}
+		e.Remove = append(e.Remove, n)
+		e.SavedAction = e.SavedAction || key == keyNeedsAction
+	}
+	return e
+}
+
 // Apply reads issue nr, applies SetLabel and sends one EditIssue with Add and Remove, or none
-// when both are empty. On an EditIssue error it returns the intended LabelEdit with the error;
-// a second Apply with the same key finishes a half-written edit.
+// when both are empty. Before the edit it writes the pending marker the edit needs
+// (settlePending): a block that replaces needs_action saves the action in a marker comment, and
+// needs_action closes an open one. On an error it returns the intended LabelEdit with the error;
+// a second Apply with the same key finishes a half-written edit and posts no second marker.
 func Apply(ctx context.Context, f forge.Forge, nr int, wantKey string, l repoconfig.Labels) (LabelEdit, error) {
+	return apply(ctx, f, nr, wantKey, l, false)
+}
+
+// apply is Apply; with discard a needs_action the edit removes is not saved: SavedAction stays
+// false and no pending marker is written. Label passes it for the needs_action a check_on fire set.
+func apply(ctx context.Context, f forge.Forge, nr int, wantKey string, l repoconfig.Labels, discard bool) (LabelEdit, error) {
 	if _, ok := Name(wantKey, l); !ok {
 		return LabelEdit{}, keyError(wantKey)
 	}
@@ -93,6 +132,10 @@ func Apply(ctx context.Context, f forge.Forge, nr int, wantKey string, l repocon
 	e, err := SetLabel(is.Labels, wantKey, l)
 	if err != nil {
 		return LabelEdit{}, err
+	}
+	e.SavedAction = e.SavedAction && !discard
+	if err := settlePending(ctx, f, nr, wantKey, e); err != nil {
+		return e, err
 	}
 	if len(e.Add) == 0 && len(e.Remove) == 0 {
 		return e, nil

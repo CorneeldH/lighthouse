@@ -15,7 +15,6 @@ const FULL: FakeIssue[] = [
   { number: 13, title: 'Handed back', comments: [RETURNED], labels: ['needs-action'] },
 ]
 
-const NOT_CONFIGURED = 'Forge not configured — set GH_TOKEN, and --repo or [dispatch] repos in host.toml'
 const STACKS = ['Needs action', 'Needs session']
 
 test('full: the stacks and the usage windows', async ({ page, github, lighthouse }) => {
@@ -90,17 +89,22 @@ test('empty: no issues and an old Claude cache', async ({ page, github, lighthou
   await expect(page.getByRole('group', { name: 'Claude session' })).toContainText('stale')
 })
 
-test('502: the forge answers 500', async ({ page, github, lighthouse }) => {
+// A failing repo is no 502 any more: one line names it above the stacks, which never say that
+// nothing needs you.
+test('the forge answers 500: a line above the stacks names the repo and the failure', async ({ page, github, lighthouse }) => {
   github.set({ status: 500 })
   await page.goto(await lighthouse.start({ token: true, cache: 'none' }))
 
+  await expect(page.getByRole('region', { name: 'Inbox' }).getByRole('alert')).toContainText(/^test\/repo: forge GET .*status 500/, { timeout: 10_000 })
   for (const name of STACKS) {
-    await expect(page.getByRole('region', { name }).getByRole('alert')).toContainText('Forge unreachable')
+    await expect(page.getByRole('region', { name }).getByRole('alert')).toHaveCount(0)
+    await expect(page.getByRole('region', { name })).not.toContainText('Nothing needs')
   }
   await expect(page.getByRole('group', { name: 'Claude session' })).toContainText('not measurable')
 })
 
-test('503: serve has no token, even when the test process has one', async ({ page, github, lighthouse }) => {
+// A repo serve cannot open is a failed source with the reason, not a 503 of the whole Inbox.
+test('no token: serve names the repo it cannot read, even when the test process has one', async ({ page, github, lighthouse }) => {
   github.set({ issues: FULL })
   const saved = { GITHUB_TOKEN: process.env.GITHUB_TOKEN, GH_TOKEN: process.env.GH_TOKEN }
   process.env.GITHUB_TOKEN = 'x'
@@ -114,8 +118,12 @@ test('503: serve has no token, even when the test process has one', async ({ pag
     }
   }
 
+  // No retry recovers a repo serve could not open, so the line does not promise one.
+  const line = page.getByRole('region', { name: 'Inbox' }).getByRole('alert')
+  await expect(line).toContainText(/^test\/repo: no GitHub token: set GH_TOKEN or GITHUB_TOKEN/)
+  await expect(line).not.toContainText('retries')
   for (const name of STACKS) {
-    await expect(page.getByRole('region', { name }).getByRole('alert')).toHaveText(NOT_CONFIGURED)
+    await expect(page.getByRole('region', { name })).not.toContainText('Nothing needs')
   }
 })
 
@@ -138,8 +146,9 @@ test('refresh: a new question appears without a reload', async ({ page, github, 
   expect(await page.evaluate(() => (globalThis as unknown as Record<string, unknown>).e2eSamePage)).toBe(true)
 })
 
-// A stack never shows old data beside an error: a stale list would read as all there is.
-test('a failed refresh shows the error instead of the old stack', async ({ page, github, lighthouse }) => {
+// The last good stack stays after a failed refresh, under a line with the failure and the time of
+// that data, so it never reads as current.
+test('a failed refresh keeps the last good stack under a line with the time of its data', async ({ page, github, lighthouse }) => {
   github.set({ issues: FULL })
   await page.goto(await lighthouse.start({ token: true, cache: 'fresh' }))
   const action = page.getByRole('region', { name: 'Needs action' })
@@ -149,9 +158,9 @@ test('a failed refresh shows the error instead of the old stack', async ({ page,
   // As above: click until the failed background rebuild reaches the page.
   await expect(async () => {
     await page.getByRole('button', { name: 'Refresh' }).click()
-    await expect(action.getByRole('alert')).toContainText('Forge unreachable', { timeout: 500 })
+    await expect(page.getByRole('region', { name: 'Inbox' }).getByRole('alert')).toContainText(/^test\/repo: refresh failed, showing data from \d\d:\d\d\./, { timeout: 500 })
   }).toPass()
-  await expect(action.getByText('Kies A of B?')).toHaveCount(0)
+  await expect(action.getByText('Kies A of B?')).toBeVisible()
 })
 
 // The colours of each theme are measured by design.e2e.ts and the token tests; here only the choice.
@@ -289,13 +298,47 @@ test('priorities: shows every issue state', async ({ page, github, lighthouse })
     [26, 'needs_action'],
     [27, 'needs_session'],
     [28, 'ready'],
-    [29, 'ready'],
+    [29, 'needs_action'],
     [31, 'active'],
     [23, 'done'],
   ]
   for (const [nr, state] of expected) {
     const card = page.locator(`[data-testid="status-card"][data-number="${nr}"] [data-state]`)
     await expect(card, `issue ${nr}`).toHaveAttribute('data-state', state)
+  }
+})
+
+// [UI-20] A block clips its content (overflow-hidden), so the clipped-text detector cannot see a
+// number cut off inside it: the widths of the blocks come from font metrics (labelWidth), and the
+// widest chips are a four-digit number in the pill of needs action and in the extra bold of needs
+// session. The fixture has both, in the milestone bar, the outside column and the Backlog, and a
+// five-digit number in the Backlog.
+test('milestones: no block cuts off its number', async ({ page, github, lighthouse }) => {
+  github.set(PLANNED)
+  const url = await lighthouse.start({ token: true, cache: 'fresh', telemetry: true })
+  await page.goto(`${url}/#priorities`)
+  await page.getByRole('group', { name: 'View', exact: true }).getByRole('button', { name: /^Milestones/ }).click()
+  await page.getByTestId('backlog').getByRole('button', { name: /Backlog/ }).click()
+  await expect(page.getByTestId('backlog-blocks')).toBeVisible()
+  for (const width of [1280, 320]) {
+    await page.setViewportSize({ width, height: 800 })
+    await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))))
+    const blocks = page.locator('[data-testid="view-milestones"] :is([data-testid="block"], [data-testid="outside"])')
+    const clipped = await blocks.evaluateAll((els) =>
+      els.flatMap((el) => {
+        const chip = el.querySelector('span')
+        if (chip === null) return []
+        const b = el.getBoundingClientRect()
+        const c = chip.getBoundingClientRect()
+        const inside = c.left >= b.left - 0.5 && c.right <= b.right + 0.5 && c.top >= b.top - 0.5 && c.bottom <= b.bottom + 0.5
+        return el.scrollWidth <= el.clientWidth && inside ? [] : [`${chip.textContent} (${el.getAttribute('data-state')})`]
+      }),
+    )
+    const numbers = await blocks.evaluateAll((els) => els.map((el) => el.querySelector('span')?.textContent))
+    // At 320 px the bar may drop its numbers; the outside column and the Backlog keep theirs.
+    const shown = width === 320 ? ['1151', '1152', '12345'] : ['1151', '1152', '1153', '1154', '12345']
+    for (const nr of shown) expect(numbers, `issue ${nr} shows its number at ${width} px`).toContain(nr)
+    expect(clipped, `[UI-20] a block cuts off its number at ${width} px`).toEqual([])
   }
 })
 
@@ -334,6 +377,9 @@ test('every tab shows its content: an error message fails the gate', async ({ pa
   await page.goto(url)
   // Every region is there, so only the error text can fail the check.
   await expectPresent(page, 'inbox', 10_000)
-  await expect(page.getByRole('region', { name: 'Needs action' }).getByRole('alert')).toBeVisible()
+  // A failing repo is one line above the stacks; the stacks stay and never say that nothing needs you.
+  await expect(page.getByRole('region', { name: 'Inbox' }).getByRole('alert').filter({ hasText: /^test\/repo: / })).toBeVisible({ timeout: 10_000 })
+  await expect(page.getByRole('region', { name: 'Needs action' }).getByRole('alert')).toHaveCount(0)
+  await expect(page.getByRole('region', { name: 'Needs action' })).not.toContainText('Nothing needs')
   await expect(expectRegions(page, 'inbox', 1_000)).rejects.toThrow(ERROR_TEXT_FAILURE)
 })

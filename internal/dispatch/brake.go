@@ -24,6 +24,12 @@ type Brake struct {
 	MemAvailableGiB   *float64 `json:"mem_available_gib"` // nil: not measured
 	MinMemAvailableGB int      `json:"min_mem_available_gb"`
 	ReservePerRunGB   int      `json:"reserve_per_run_gb"`
+	// MemPressurePct is PSI full avg60 in percent; nil: not measured, which leaves the brake open.
+	MemPressurePct    *float64 `json:"mem_pressure_pct"`
+	MaxMemPressurePct float64  `json:"max_mem_pressure_pct"` // 0: pressure brake off
+	// CPUPressurePct is CPU PSI some avg60 in percent; nil: not measured, which leaves the brake open.
+	CPUPressurePct    *float64 `json:"cpu_pressure_pct"`
+	MaxCPUPressurePct float64  `json:"max_cpu_pressure_pct"` // 0: CPU pressure brake off
 	Slots             int      `json:"slots"`
 	MaxSoftware       int      `json:"max_software"`
 	InUse             int      `json:"in_use"`          // open plus parked runs on the host
@@ -43,11 +49,11 @@ type NodeSlots struct {
 }
 
 // apply walks the starts and resumes of ps in order and lets each through, drops it (pause)
-// or turns it into a defer with the text of the first closed brake: pause, usage, memory,
-// slots, software. Other actions pass untouched. A start or resume whose run already holds a
-// slot (planned.holdsSlot) skips slots and software and does not count in their totals, but
-// counts for memory. The starts are tested against the brake after subtracting the slots the
-// closes in ps free (freed); b itself stays the measurement.
+// or turns it into a defer with the text of the first closed brake: pause, usage, memory, cpu,
+// slots, milestone, software. Other actions pass untouched. A start or resume whose run already
+// holds a slot (planned.holdsSlot) skips slots, milestone and software and does not count in their
+// totals, but counts for memory and cpu. The starts are tested against the brake after subtracting
+// the slots the closes in ps free (freed); b itself stays the measurement.
 func (b *Brake) apply(ps []planned) []planned {
 	out := make([]planned, 0, len(ps))
 	eff := b.freed(ps)
@@ -164,16 +170,40 @@ func (b *Brake) closed(p planned, passed, admitted, admittedSoftware int, admitt
 		return fmt.Sprintf("memory: MemAvailable %.1f GiB - %d x %d GiB < %d GiB",
 			*b.MemAvailableGiB, passed, b.ReservePerRunGB, b.MinMemAvailableGB)
 	}
+	if b.MaxMemPressurePct > 0 && b.MemPressurePct != nil && *b.MemPressurePct >= b.MaxMemPressurePct {
+		return fmt.Sprintf("memory: pressure full avg60 %.1f %% >= %.1f %%", *b.MemPressurePct, b.MaxMemPressurePct)
+	}
+	if b.MaxCPUPressurePct > 0 && b.CPUPressurePct != nil && *b.CPUPressurePct >= b.MaxCPUPressurePct {
+		return fmt.Sprintf("cpu: pressure some avg60 %.1f %% >= %.1f %%", *b.CPUPressurePct, b.MaxCPUPressurePct)
+	}
 	if p.holdsSlot {
 		return ""
 	}
 	if b.InUse+admitted >= b.Slots {
 		return fmt.Sprintf("slots: %d of %d in use", b.InUse+admitted, b.Slots)
 	}
+	if reason := milestoneClosed(p.reserve, b.Slots, b.InUse+admitted, ""); reason != "" {
+		return reason
+	}
 	if p.software && b.SoftwareInUse+admittedSoftware >= b.MaxSoftware {
 		return fmt.Sprintf("software: %d of %d in use", b.SoftwareInUse+admittedSoftware, b.MaxSoftware)
 	}
 	return ""
+}
+
+// milestoneClosed is the defer text of a start (reserve) that must keep one slot free for
+// milestone work: it is closed when exactly one slot is free. A single-slot pool never holds
+// one back (the start would never run), and two or more free leave one over. name is the node
+// ("" is this host).
+func milestoneClosed(reserve bool, slots, inUse int, name string) string {
+	if !reserve || slots <= 1 || slots-inUse >= 2 {
+		return ""
+	}
+	reason := fmt.Sprintf("milestone: %d of %d slots free, one kept for milestone work", slots-inUse, slots)
+	if name != "" {
+		reason += " on " + name
+	}
+	return reason
 }
 
 // blind is closed for a run on a node whose markers were not readable this tick: an unknown
@@ -198,6 +228,9 @@ func (b *Brake) nodeClosed(p planned, admitted, admittedSoftware int) string {
 	}
 	if n.InUse+admitted >= n.Slots {
 		return fmt.Sprintf("slots: %d of %d in use on %s", n.InUse+admitted, n.Slots, n.Name)
+	}
+	if reason := milestoneClosed(p.reserve, n.Slots, n.InUse+admitted, n.Name); reason != "" {
+		return reason
 	}
 	if p.software && b.SoftwareInUse+admittedSoftware >= b.MaxSoftware {
 		return fmt.Sprintf("software: %d of %d in use", b.SoftwareInUse+admittedSoftware, b.MaxSoftware)

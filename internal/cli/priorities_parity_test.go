@@ -6,12 +6,15 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"regexp"
 	"strings"
 	"testing"
 	"testing/fstest"
+	"time"
 
 	"github.com/CorneeldH/lighthouse/internal/dispatch"
 	"github.com/CorneeldH/lighthouse/internal/forge"
+	"github.com/CorneeldH/lighthouse/internal/overview"
 	"github.com/CorneeldH/lighthouse/internal/priorities"
 	"github.com/CorneeldH/lighthouse/internal/server"
 	"github.com/CorneeldH/lighthouse/internal/store"
@@ -44,9 +47,50 @@ func serveRequest(h http.Handler, method, path, body string) *httptest.ResponseR
 	return rec
 }
 
+// builtAtPattern is the built_at of a source in a compact body: the CLI has the time of its
+// read, serve the start of its build, so a parity test gives both sides one value.
+var builtAtPattern = regexp.MustCompile(`"built_at":"[^"]*"`)
+
+// sameBuiltAt is body with every built_at set to one value; the rest of sources stays.
+func sameBuiltAt(body string) string { return builtAtPattern.ReplaceAllString(body, `"built_at":"T"`) }
+
+// readyCache sets on d a running RepoCache over repos, stopped at the end of the test.
+func readyCache(t *testing.T, d *server.Deps, repos []overview.RepoSource) {
+	t.Helper()
+	c := server.NewRepoCache(repos, nil, server.RepoCacheOptions{})
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { defer close(done); c.Run(ctx) }()
+	t.Cleanup(func() { cancel(); <-done })
+	d.Cache = c
+}
+
+// readyRequest sends GET path to h until every source in the body is ready: the cache then
+// finished its first builds. It fails after 5 s.
+func readyRequest(t *testing.T, h http.Handler, path string) *httptest.ResponseRecorder {
+	t.Helper()
+	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		rec := serveRequest(h, http.MethodGet, path, "")
+		var body struct {
+			Sources []priorities.SourceStatus `json:"sources"`
+		}
+		_ = json.Unmarshal(rec.Body.Bytes(), &body)
+		ready := rec.Code == http.StatusOK && len(body.Sources) > 0
+		for _, s := range body.Sources {
+			ready = ready && s.State == priorities.StateReady
+		}
+		if ready {
+			return rec
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("%s not ready after 5s: %d %s", path, rec.Code, rec.Body)
+		}
+	}
+}
+
 func TestPrioritiesCommandMatchesEndpoint(t *testing.T) {
 	env := prioritiesTestEnv(t, &prioritiesFake{})
-	repos, slugs, err := env.Repos(nil)
+	served, err := env.Repos(nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -55,16 +99,13 @@ func TestPrioritiesCommandMatchesEndpoint(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Open: %v", err)
 	}
-	h := server.New(fstest.MapFS{}, server.Deps{
-		Priorities: func(ctx context.Context) ([]priorities.Repo, error) { return buildPriorities(ctx, repos) },
+	d := server.Deps{
 		Runs: func(ctx context.Context) ([]dispatch.RunView, []dispatch.DeferredView, error) {
-			return dispatch.LoadView(ctx, st.DB, slugs)
+			return dispatch.LoadView(ctx, st.DB, served.slugs)
 		},
-	})
-	rec := serveRequest(h, http.MethodGet, "/api/priorities", "")
-	if rec.Code != http.StatusOK {
-		t.Fatalf("endpoint status %d: %s", rec.Code, rec.Body)
 	}
+	readyCache(t, &d, served.sources)
+	rec := readyRequest(t, server.New(fstest.MapFS{}, d), "/api/priorities")
 	// The command takes the database lock itself, so release it first.
 	if err := st.Close(); err != nil {
 		t.Fatal(err)
@@ -73,7 +114,7 @@ func TestPrioritiesCommandMatchesEndpoint(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("exit %d, stderr %q", code, errOut)
 	}
-	got, want := mustCompactJSON(t, out), mustCompactJSON(t, rec.Body.String())
+	got, want := sameBuiltAt(mustCompactJSON(t, out)), sameBuiltAt(mustCompactJSON(t, rec.Body.String()))
 	if got != want {
 		t.Errorf("command %s\nendpoint %s", got, want)
 	}
@@ -86,10 +127,9 @@ func TestSetRankCommandMatchesEndpoint(t *testing.T) {
 	viaEndpoint := &rankFake{desc: map[int]string{3: rankDescOne}}
 	viaCommand := &rankFake{desc: map[int]string{3: rankDescOne}}
 	h := server.New(fstest.MapFS{}, server.Deps{
-		Priorities:      func(context.Context) ([]priorities.Repo, error) { return nil, nil },
-		Runs:            func(context.Context) ([]dispatch.RunView, []dispatch.DeferredView, error) { return nil, nil, nil },
-		PriorityForges:  map[string]forge.Forge{prioSlug: viaEndpoint},
-		PatchPriorities: func(func([]priorities.Repo) []priorities.Repo) bool { return true },
+		Runs:           func(context.Context) ([]dispatch.RunView, []dispatch.DeferredView, error) { return nil, nil, nil },
+		PriorityForges: map[string]forge.Forge{prioSlug: viaEndpoint},
+		Cache:          server.NewRepoCache(nil, nil, server.RepoCacheOptions{}),
 	})
 	rec := serveRequest(h, http.MethodPost, "/api/priorities/milestone-ranks",
 		`{"repo":"o/r","changes":[{"number":3,"from":1,"to":2}]}`)

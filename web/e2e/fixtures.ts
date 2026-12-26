@@ -21,9 +21,17 @@ export const PLANNED: Extract<Scenario, { issues: unknown }> = {
     { number: 26, title: LONG_TITLE, comments: [], milestone: 1, labels: ['needs-action'] },
     { number: 27, title: 'Session and external block', comments: [], milestone: 1, labels: ['needs-session', 'blocked-external'] },
     { number: 28, title: 'Blocked by an issue', comments: [], milestone: 1, labels: ['blocked-issue'] },
-    { number: 29, title: 'Needs an action, externally blocked', comments: [], milestone: 1, labels: ['needs-action', 'blocked-external'] },
+    { number: 29, title: 'Needs an action, with a stale external block', comments: [], milestone: 1, labels: ['needs-action', 'blocked-external'] },
     // The number of the open run seedController gives test/repo: a live run makes the issue active.
     { number: 31, title: 'Has a live run', comments: [], milestone: 1 },
+    // Four-digit numbers in the widest chips (needs action in a pill, needs session in extra bold):
+    // in the milestone bar, and as blockers from outside the milestone in its outside column.
+    { number: 1151, title: 'Outside blocker that needs an action', comments: [], labels: ['needs-action'] },
+    { number: 1152, title: 'Outside blocker that needs a session', comments: [], labels: ['needs-session'] },
+    { number: 1153, title: 'Needs an action, four digits', comments: [], milestone: 1, labels: ['needs-action'], blockedBy: [1151, 1152] },
+    { number: 1154, title: 'Needs a session, four digits', comments: [], milestone: 1, labels: ['needs-session'] },
+    // Five digits in the Backlog, past the fixed width of its blocks.
+    { number: 12345, title: 'Needs a session, five digits', comments: [], labels: ['needs-session'] },
   ],
   milestones: [{ number: 1, title: 'First milestone', description: '' }],
 }

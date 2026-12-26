@@ -55,6 +55,8 @@ func TestLoadDispatchDefaults(t *testing.T) {
 		MaxSoftware:       2,
 		MinMemAvailableGB: 8,
 		ReservePerRunGB:   3,
+		MaxMemPressurePct: 5.0,
+		MaxCPUPressurePct: 25.0,
 		Night:             "21:00-08:00",
 		MaxRuntime:        8 * time.Hour,
 		MaxWait:           time.Hour,
@@ -125,6 +127,11 @@ func TestLoadDispatchInvalid(t *testing.T) {
 		{"min_mem_available_gb = -1", "dispatch.min_mem_available_gb"},
 		{"reserve_per_run_gb = -2", "dispatch.reserve_per_run_gb"},
 		{"memory_max_gb = -1", "dispatch.memory_max_gb"},
+		{"max_mem_pressure_pct = -1", "dispatch.max_mem_pressure_pct"},
+		{"max_mem_pressure_pct = nan", "dispatch.max_mem_pressure_pct"},
+		{"max_mem_pressure_pct = inf", "dispatch.max_mem_pressure_pct"},
+		{"max_cpu_pressure_pct = -1", "dispatch.max_cpu_pressure_pct"},
+		{"max_cpu_pressure_pct = nan", "dispatch.max_cpu_pressure_pct"},
 		{`night = "21-08"`, "dispatch.night"},
 		{`night = "25:00-08:00"`, "dispatch.night"},
 		{`max_wait = "soon"`, "dispatch.max_wait"},
@@ -143,6 +150,24 @@ func TestLoadDispatchInvalid(t *testing.T) {
 			}
 			if !strings.Contains(err.Error(), c.key) {
 				t.Errorf("error %q lacks key %q", err, c.key)
+			}
+		})
+	}
+}
+
+func TestLoadDispatchMaxMemPressurePct(t *testing.T) {
+	for body, want := range map[string]float64{
+		"max_mem_pressure_pct = 12.5": 12.5,
+		"max_mem_pressure_pct = 0":    0,
+		"max_mem_pressure_pct = 7":    7,
+	} {
+		t.Run(body, func(t *testing.T) {
+			got, err := LoadDispatch(writeHost(t, "[dispatch]\n"+body+"\n"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got.MaxMemPressurePct != want {
+				t.Errorf("MaxMemPressurePct = %v, want %v", got.MaxMemPressurePct, want)
 			}
 		})
 	}
@@ -810,6 +835,59 @@ func TestLoadDispatchWorkflowPushTokenFilesInvalid(t *testing.T) {
 			_, err := LoadDispatch(writeHost(t, body))
 			if err == nil || !strings.Contains(err.Error(), "dispatch.workflow_push.token_files") {
 				t.Errorf("err = %v, want it to name dispatch.workflow_push.token_files", err)
+			}
+		})
+	}
+}
+
+func TestLoadDispatchQuestionJudgeAbsent(t *testing.T) {
+	d, err := LoadDispatch(writeHost(t, "[dispatch]\nslots = 2\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d.QuestionJudge != nil {
+		t.Errorf("QuestionJudge = %+v, want nil", d.QuestionJudge)
+	}
+}
+
+func TestLoadDispatchQuestionJudgeValid(t *testing.T) {
+	home := t.TempDir()
+	testpath.SetHome(t, home)
+	body := "[dispatch.question_judge]\nsettings = \"~/judge.json\"\nenv = [\"ANTHROPIC_API_KEY\"]\n"
+	d, err := LoadDispatch(writeHost(t, body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := &QuestionJudge{Settings: filepath.Join(home, "judge.json"), Env: []string{"ANTHROPIC_API_KEY"}}
+	if !reflect.DeepEqual(d.QuestionJudge, want) {
+		t.Errorf("QuestionJudge = %+v, want %+v", d.QuestionJudge, want)
+	}
+	d, err = LoadDispatch(writeHost(t, "[dispatch.question_judge]\n"))
+	if err != nil || d.QuestionJudge == nil {
+		t.Errorf("empty table = %+v, %v; want a non-nil judge", d.QuestionJudge, err)
+	}
+}
+
+func TestLoadDispatchQuestionJudgeUnknownKey(t *testing.T) {
+	_, err := LoadDispatch(writeHost(t, "[dispatch.question_judge]\nmodel = \"x\"\n"))
+	if err == nil || !strings.Contains(err.Error(), "question_judge") {
+		t.Errorf("err = %v, want an unknown key error naming question_judge", err)
+	}
+}
+
+func TestLoadDispatchMaxCPUPressurePct(t *testing.T) {
+	for body, want := range map[string]float64{
+		"max_cpu_pressure_pct = 40":   40,
+		"max_cpu_pressure_pct = 0":    0,
+		"max_cpu_pressure_pct = 12.5": 12.5,
+	} {
+		t.Run(body, func(t *testing.T) {
+			got, err := LoadDispatch(writeHost(t, "[dispatch]\n"+body+"\n"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got.MaxCPUPressurePct != want {
+				t.Errorf("MaxCPUPressurePct = %v, want %v", got.MaxCPUPressurePct, want)
 			}
 		})
 	}

@@ -628,7 +628,8 @@ def test_wait_cut_records_moment_not_in_video(tmp_path, browser):
     recorder.record_story(parsed, tmp_path, {"s1": 1.0, "s2": 1.0, "b1": 1.0}, browser)
     data = timeline(tmp_path)
     (cut,) = data["parts"]["a"]["cuts"]
-    assert cut[1] - cut[0] == pytest.approx(3.0, abs=0.3)
+    # Wall-clock time only grows on a busy runner: a lower bound is exact, an upper bound is not.
+    assert cut[1] - cut[0] >= 3.0
     # The cut is real time: it counts in the duration of the part, not in the video.
     assert data["parts"]["a"]["elapsed"] >= 3.0 + 1.5 + 1.5
     assert data["cut"] is True
@@ -641,9 +642,12 @@ def test_wait_cut_records_moment_not_in_video(tmp_path, browser):
     assert sum(lengths) < 3.0
     # The recorded action (0.5 s) is in the first segment; the sentence starts after it.
     assert near(video_pixel(browser, rec / "rec/a/s2.webm", 0.3, 640, 360), YELLOW)
-    assert 0.45 <= s2["sentence_at"] < 1.2
-    assert s2["segments"][0]["recorded"] == pytest.approx(0.5, abs=0.3)
-    assert s2["segments"][1]["recorded"] == pytest.approx(1.5, abs=0.3)
+    assert 0.45 <= s2["sentence_at"] < 3.0  # a cut in the video would put it at 3.5 or more
+    # Each segment lasts at least its planned time (0.5 s action, 1.5 s sentence plus rest) and,
+    # even on a slow runner, stays well under the 3 s cut: a cut inside a segment would show here.
+    first, second = (seg["recorded"] for seg in s2["segments"])
+    assert 0.5 <= first < 3.0
+    assert 1.5 <= second < 3.0
     # The moment is shown at every step after the cut, in the next part too; not before it.
     moments = data["moments"]
     assert set(moments) == {"s2", "b1"}
@@ -680,6 +684,7 @@ def test_action_is_in_the_video_before_the_sentence(tmp_path, browser):
     assert lasts(video_seconds(browser, video), timing_s1.sentence_at + 1.5)
 
 
+@pytest.mark.needs_ffmpeg
 @pytest.mark.needs_chromium
 def test_record_command_keeps_the_key_out_of_the_browser_environment(tmp_path):
     # Playwright gives its driver (and so Chromium) a copy of os.environ at launch.

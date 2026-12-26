@@ -60,7 +60,7 @@ func upToCall(c Call, s Step, p position) bool {
 	return p.cmd == at.cmd
 }
 
-// Calls returns every call of linter ("ruff", "golangci-lint", "shellcheck" or "eslint") in steps,
+// Calls returns every call of linter ("ruff", "golangci-lint", "shellcheck", "eslint" or "biome") in steps,
 // each with its verdict. pkgJSON gives the scripts of the package.json in a directory, for
 // `npm run <script>` (one level); floor are the floor codes; cfgNarrows asks the checker whether a
 // `--config <file>` (relative to dir) misses the floor or makes no choice. A step that never runs
@@ -288,7 +288,7 @@ func (r resolver) match(words []string, dir string, follow bool) []match {
 	}
 	name := binName(argv[0])
 	switch r.linter {
-	case "eslint":
+	case eslintLinter, biomeLinter:
 		if script, extra, sdir, ok := scriptRun(argv, dir); ok {
 			if !follow {
 				return nil
@@ -312,7 +312,8 @@ func (r resolver) direct(argv []string) ([]string, bool) {
 	switch {
 	case r.linter == "ruff" && name == "ruff" && sub == "check",
 		r.linter == "golangci-lint" && name == "golangci-lint" && sub == "run",
-		r.linter == "eslint" && name == "expo" && sub == "lint":
+		r.linter == "eslint" && name == "expo" && sub == "lint",
+		r.linter == biomeLinter && name == biomeLinter && contains(biomeLintCommands, sub):
 		return argv[2:], true
 	case r.linter == "shellcheck" && (name == "shellcheck" || name == "shellcheck-repo.sh"),
 		r.linter == "eslint" && name == "eslint":
@@ -321,12 +322,16 @@ func (r resolver) direct(argv []string) ([]string, bool) {
 	return nil, false
 }
 
+// biomeLintCommands are the biome subcommands that lint; `biome format` does not.
+var biomeLintCommands = []string{"check", "lint", "ci"}
+
 // infoFlags are the options with which a linter prints information and lints nothing.
 var infoFlags = map[string][]string{
 	"ruff":          {"--help", "-h", "--show-settings", "--show-files"},
 	"golangci-lint": {"--help", "-h"},
 	"shellcheck":    {"--help", "--version", "-V", "--check-floor"}, // --check-floor: shellcheck-repo.sh probes the floor
 	"eslint":        {"--version", "-v", "--help", "-h", "--print-config", "--env-info", "--init"},
+	biomeLinter:     {"--version", "-v", "--help", "-h"},
 }
 
 func infoOnly(linter string, args []string) bool {
@@ -708,6 +713,8 @@ func (r resolver) judgeArgs(args []string, dir string, env map[string]string) (V
 		return r.judgeShellcheck(args, dir)
 	case "eslint":
 		return r.judgeEslint(args, dir)
+	case biomeLinter:
+		return r.judgeBiome(args, dir)
 	}
 	return Unrecognised, "step not recognised: unknown linter " + r.linter
 }
@@ -737,7 +744,7 @@ func (r resolver) judgeRuff(args []string, dir string) (Verdict, string) {
 
 func (r resolver) ruffFlag(f flag, dir string) (Verdict, string) {
 	switch f.name {
-	case "--exit-zero", "-e", "--fix", "--fix-only", "--diff", "--add-noqa", "--watch", "-w":
+	case "--exit-zero", "-e", fixFlag, "--fix-only", "--diff", "--add-noqa", "--watch", "-w":
 		return Unrecognised, "step not recognised: " + f.name + " hides findings from the exit status"
 	case "--isolated":
 		return Narrowed, "CI flag --isolated drops the config"
@@ -932,6 +939,10 @@ func (r resolver) shellcheckSeverity(f flag) (Verdict, string) {
 	return Valid, ""
 }
 
+// fixFlag writes fixes in ruff, eslint and Biome alike, which hides the fixed findings from the
+// exit status.
+const fixFlag = "--fix"
+
 func (r resolver) judgeEslint(args []string, dir string) (Verdict, string) {
 	takes := map[string]bool{"--config": true, "-c": true, "--ignore-pattern": true, "--max-warnings": true,
 		"--format": true, "-f": true, "--rule": true, "--ext": true, "--output-file": true, "-o": true}
@@ -944,7 +955,7 @@ func (r resolver) judgeEslint(args []string, dir string) (Verdict, string) {
 	}
 	for _, f := range flags {
 		switch f.name {
-		case "--fix":
+		case fixFlag:
 			return Unrecognised, "step not recognised: --fix hides fixable findings from the exit status"
 		case "--no-config-lookup", "--no-eslintrc":
 			if !ownConfig {
@@ -953,6 +964,33 @@ func (r resolver) judgeEslint(args []string, dir string) (Verdict, string) {
 		case "--config", "-c":
 			if r.cfgNarrows(dir, f.value) {
 				return Narrowed, "CI config " + f.value + " makes no choice"
+			}
+		}
+	}
+	return Valid, ""
+}
+
+// judgeBiome judges the arguments after `biome check|lint|ci`: turning the linter off, or limiting
+// it to some rules or away from others, or pointing at another config, narrows what runs; writing
+// fixes hides the fixed findings from the exit status, as eslint's --fix does.
+func (r resolver) judgeBiome(args []string, dir string) (Verdict, string) {
+	// only --linter-enabled, --config-path, --only, --skip and the fix flags are judged; the rest
+	// keep their values from being read as paths
+	takes := map[string]bool{"--config-path": true, "--only": true, "--skip": true, "--max-diagnostics": true,
+		"--diagnostic-level": true, "--log-level": true, "--log-kind": true, "--reporter": true}
+	for _, f := range parseFlags(args, takes) {
+		switch f.name {
+		case "--write", fixFlag, "--apply", "--apply-unsafe":
+			return Unrecognised, "step not recognised: " + f.name + " hides fixable findings from the exit status"
+		case "--linter-enabled":
+			if f.value == "false" {
+				return Narrowed, "CI flag --linter-enabled=false turns the linter off"
+			}
+		case "--only", "--skip":
+			return Narrowed, "CI flag " + f.name + " " + f.value + " limits the rules"
+		case "--config-path":
+			if r.cfgNarrows(dir, f.value) {
+				return Narrowed, "CI config " + f.value + " is not the config of the root"
 			}
 		}
 	}
@@ -1051,7 +1089,7 @@ func (r resolver) pinProof(words, pipe []string, dir, callDir string) bool {
 		}
 		p := strings.Join(pipe, " ")
 		return strings.Contains(p, "shellcheck") && versionNumber.MatchString(p)
-	case "eslint":
+	case eslintLinter, biomeLinter:
 		return lockfileInstall(words, dir) == callDir
 	}
 	return false

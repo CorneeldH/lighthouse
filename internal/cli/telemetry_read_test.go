@@ -18,6 +18,7 @@ import (
 
 	"github.com/CorneeldH/lighthouse/internal/server"
 	"github.com/CorneeldH/lighthouse/internal/store"
+	"github.com/CorneeldH/lighthouse/internal/telemetry"
 	telreport "github.com/CorneeldH/lighthouse/internal/telemetry/report"
 	"github.com/CorneeldH/lighthouse/internal/web"
 )
@@ -376,5 +377,111 @@ func TestTelemetryComponentsWithoutScoresTable(t *testing.T) {
 	}
 	if err := json.Unmarshal([]byte(out), &list); err != nil || len(list.Trajectories) != 2 {
 		t.Errorf("want the two trajectories on a version-26 database, got %s (%v)", out, err)
+	}
+}
+
+const cmpTestRepo = "o/a"
+
+// seedCompare compares one session 20 days before tgNow with one unexplained and one explained difference.
+func (r *tgRig) seedCompare() {
+	r.t.Helper()
+	ctx := context.Background()
+	st, err := store.OpenShared(ctx, r.db)
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	defer func() { _ = st.Close() }()
+	diffs := []telemetry.SourceDiff{
+		{Field: "model_tokens", Parser: "10", Agentsview: "12"},
+		{Field: "branch", Parser: "main", Agentsview: "", Explanation: "agentsview keeps no branch"},
+	}
+	err = telemetry.InTransaction(ctx, st.DB, func(tx *telemetry.Tx) error {
+		return tx.SetSourceDiffs(ctx, cmpTestRepo, "s1", diffs, tgNow().AddDate(0, 0, -20))
+	})
+	if err != nil {
+		r.t.Fatal(err)
+	}
+}
+
+func TestTelemetryCompareJSONIsTheReport(t *testing.T) {
+	r := newTGRig(t)
+	r.seedCompare()
+	code, out, errOut := r.run("compare", "--repo", cmpTestRepo, "--json")
+	if code != 0 {
+		t.Fatalf("exit %d, stderr %q", code, errOut)
+	}
+	var got telreport.CompareReport
+	if err := json.Unmarshal([]byte(out), &got); err != nil {
+		t.Fatalf("not JSON: %v\n%s", err, out)
+	}
+	if got.Sessions != 1 || got.Open != 2 || got.Unexplained != 1 || got.DaysCovered != 20 || got.ReadyToSwitch || len(got.Diffs) != 2 {
+		t.Errorf("report %+v", got)
+	}
+	if !strings.Contains(out, `"ready_to_switch": false`) {
+		t.Errorf("no ready_to_switch key:\n%s", out)
+	}
+}
+
+func TestTelemetryCompareTableByDefault(t *testing.T) {
+	r := newTGRig(t)
+	r.seedCompare()
+	code, out, errOut := r.run("compare", "--repo", cmpTestRepo)
+	if code != 0 {
+		t.Fatalf("exit %d, stderr %q", code, errOut)
+	}
+	for _, want := range []string{"FIELD", "PARSER", "AGENTSVIEW", "EXPLANATION", "model_tokens", "agentsview keeps no branch", "1 unexplained", "not ready"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("table lacks %q:\n%s", want, out)
+		}
+	}
+	if json.Valid([]byte(out)) {
+		t.Errorf("default output is JSON:\n%s", out)
+	}
+}
+
+// A resolved unexplained difference within the window still blocks: the table lists it, marked
+// with the day it went away; one resolved before the window is left out.
+func TestTelemetryCompareTableListsBlockingResolved(t *testing.T) {
+	r := newTGRig(t)
+	ctx := context.Background()
+	st, err := store.OpenShared(ctx, r.db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = telemetry.InTransaction(ctx, st.DB, func(tx *telemetry.Tx) error {
+		for key, days := range map[string]int{"recent": -3, "old": -16} {
+			diff := []telemetry.SourceDiff{{Field: key + "_field", Parser: "1", Agentsview: "2"}}
+			if serr := tx.SetSourceDiffs(ctx, cmpTestRepo, key, diff, tgNow().AddDate(0, 0, -20)); serr != nil {
+				return serr
+			}
+			if serr := tx.SetSourceDiffs(ctx, cmpTestRepo, key, nil, tgNow().AddDate(0, 0, days)); serr != nil {
+				return serr
+			}
+		}
+		return nil
+	})
+	_ = st.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, out, _ := r.run("compare", "--repo", cmpTestRepo)
+	if !strings.Contains(out, "RESOLVED") || !strings.Contains(out, "recent_field") || !strings.Contains(out, "2026-03-07") || strings.Contains(out, "old_field") {
+		t.Errorf("want the recent resolved row with its day and not the old one:\n%s", out)
+	}
+}
+
+func TestTelemetryCompareNeedsRepo(t *testing.T) {
+	r := newTGRig(t)
+	r.seedCompare()
+	if code, _, errOut := r.run("compare"); code != 2 || !strings.Contains(errOut, "--repo") {
+		t.Errorf("exit %d, stderr %q, want 2 naming --repo", code, errOut)
+	}
+}
+
+func TestTelemetryCompareMissingDB(t *testing.T) {
+	r := newTGRig(t)
+	code, out, errOut := r.run("compare", "--repo", cmpTestRepo)
+	if code != 1 || out != "" || !strings.Contains(errOut, "lighthouse telemetry collect") {
+		t.Errorf("exit %d, stdout %q, stderr %q", code, out, errOut)
 	}
 }

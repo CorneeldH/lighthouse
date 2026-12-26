@@ -149,6 +149,14 @@
    "str"
   ],
   [
+   "ci.test_duration_warn_minutes",
+   "int|inf"
+  ],
+  [
+   "ci.test_job_names",
+   "list[str]"
+  ],
+  [
    "codex_usage.halt_pct_session",
    "int"
   ],
@@ -301,6 +309,10 @@
    "bool"
   ],
   [
+   "init.local",
+   "bool"
+  ],
+  [
    "demo_video.dir",
    "str"
   ],
@@ -335,6 +347,8 @@
   "test_gate.unchecked_exit_codes": [],
   "test_gate.evidence_test_dir": "tests/",
   "ci.runs_on": "ubuntu-latest",
+  "ci.test_duration_warn_minutes": 4,
+  "ci.test_job_names": [],
   "codex_usage.halt_pct_session": 85,
   "codex_usage.vraag_pct_week": 80,
   "codex_usage.app_server_timeout_seconds": 20,

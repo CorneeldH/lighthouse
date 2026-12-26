@@ -73,7 +73,7 @@ func levelInputs(o Options, root string, initialized bool) (level, fileLevel str
 // init or a switch. It decides before the plan is built, so it validates nothing: a bad
 // level or override is reported by resolveLevels. Any doubt is false, never an error.
 func levelSetsLabels(o Options, root string, initialized bool, files map[string]levels.File) bool {
-	if len(files) == 0 {
+	if len(files) == 0 || o.files.local {
 		return false
 	}
 	level, _, overrides, err := levelInputs(o, root, initialized)

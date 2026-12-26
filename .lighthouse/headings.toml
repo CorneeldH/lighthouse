@@ -898,9 +898,21 @@ en = "May the pusher merge this PR, even though it changes `.github/workflows/`?
 nl = "Mag deze PR de instelling `[decisions]` wijzigen?"
 en = "May this PR change the `[decisions]` setting?"
 
+[decision_question_ci_rerun]
+nl = "Is deze rode CI-job flaky (één keer opnieuw draaien) of echt rood?"
+en = "Is this red CI job flaky (run it again once) or really red?"
+
+[decision_question_question]
+nl = "Mag de aanbeveling van de run voor elke deelvraag worden overgenomen?"
+en = "May the run's recommendation be adopted for every sub-question?"
+
 [decision_answer_hint]
 nl = "Antwoord met `yes`, of met `no <reden>`."
 en = "Answer with `yes`, or with `no <reason>`."
+
+[decision_answer_hint_ci_rerun]
+nl = "Antwoord met `flaky` of `red`, eventueel gevolgd door een reden."
+en = "Answer with `flaky` or `red`, optionally followed by a reason."
 
 [decision_advice]
 nl = "Advies van de reviewers"
@@ -913,6 +925,22 @@ en = "decision: do not"
 [reason_decision_no_ceiling]
 nl = "besluit: niet doen, het plafond is bereikt"
 en = "decision: do not, the ceiling is reached"
+
+[reason_ci_rerun_ceiling]
+nl = "CI opnieuw draaien: het plafond is bereikt"
+en = "CI rerun: the ceiling is reached"
+
+[reason_ci_rerun_failed]
+nl = "CI opnieuw draaien is mislukt"
+en = "CI rerun failed"
+
+[reason_ci_rerun_red]
+nl = "besluit: CI is echt rood"
+en = "decision: CI is really red"
+
+[reason_ci_rerun_red_ceiling]
+nl = "besluit: CI is echt rood, het plafond is bereikt"
+en = "decision: CI is really red, the ceiling is reached"
 
 [note_decision_post_failed]
 nl = "Het Besluit is niet geplaatst; er is niets gedaan en het issue gaat terug naar een mens."

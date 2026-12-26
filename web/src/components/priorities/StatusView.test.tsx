@@ -1,8 +1,9 @@
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, describe, expect, it } from 'vitest'
 import type { Issue, Repo } from '@/api/lighthouse'
-import { buildGraph } from '@/lib/priorities/derive'
+import { buildGraph, type WaitKind } from '@/lib/priorities/derive'
 import { NO_MILESTONE_COLOR } from '@/lib/priorities/palette'
+import { LINK_CLASS } from '@/components/linkClass'
 import { roleClass } from '@/components/role'
 import { StatusView } from './StatusView'
 
@@ -37,7 +38,7 @@ const repo = (slug: string, issues: Issue[], doneNrs: number[] = [], msNr = 1): 
 
 function view(
   repos: Repo[],
-  opts: { selected?: string[]; colors?: Map<string, string>; milestoneFilter?: ReadonlySet<string> | null } = {},
+  opts: { selected?: string[]; colors?: Map<string, string>; milestoneFilter?: ReadonlySet<string> | null; waitFilter?: ReadonlySet<WaitKind> | null } = {},
 ) {
   const graph = buildGraph(repos, [])
   return render(
@@ -47,6 +48,7 @@ function view(
       selected={new Set(opts.selected ?? [A])}
       colors={opts.colors ?? new Map()}
       milestoneFilter={opts.milestoneFilter}
+      waitFilter={opts.waitFilter}
     />,
   )
 }
@@ -85,29 +87,22 @@ describe('StatusView', () => {
     expect(cls).not.toContain('border')
   })
 
-  it('underlines the number only for needs_session and needs_action', () => {
+  it('shows every number as a plain link, also for a human turn', () => {
     view([repo(A, [iss(5), iss(6, { labels: ['needs_session'] }), iss(7, { labels: ['needs_action'] })])])
     const num = (n: number) => within(cardOf(n)).getByRole('link', { name: String(n) })
-    expect(num(5).getAttribute('data-underlined')).toBeNull()
-    expect(num(6).getAttribute('data-underlined')).toBe('true')
-    expect(num(7).getAttribute('data-underlined')).toBe('true')
+    for (const n of [5, 6, 7]) {
+      expect(num(n).className).toBe(`shrink-0 font-semibold ${LINK_CLASS}`)
+      expect(num(n).className).not.toContain('decoration-act-mark')
+    }
   })
 
-  it('underlines every number as a link and marks a human turn in the act colour', () => {
-    view([repo(A, [iss(5), iss(6, { labels: ['needs_session'] })])])
-    const num = (n: number) => within(cardOf(n)).getByRole('link', { name: String(n) })
-    expect(num(5).className).toContain('underline')
-    expect(num(5).className).toContain('text-link')
-    expect(num(5).className).not.toContain('decoration-act-mark')
-    expect(num(6).className).toContain('decoration-act-mark')
-    expect(num(6).className).toContain('decoration-2')
-    expect(num(6).className).not.toContain('decoration-1')
-  })
-
-  it('marks the column heading of a human turn in the act colour', () => {
-    view([repo(A, [iss(6, { labels: ['needs_session'] })])])
-    const heading = screen.getByText('needs session')
-    expect(heading.className).toContain('decoration-act-mark')
+  it('underlines no column heading of a human turn', () => {
+    view([repo(A, [iss(6, { labels: ['needs_session'] }), iss(7, { labels: ['needs_action'] })])])
+    for (const label of ['needs session', 'needs action']) {
+      const heading = screen.getByText(label)
+      expect(heading.className).not.toContain('underline')
+      expect(heading.className).not.toContain('decoration-act-mark')
+    }
   })
 
   it('shows a blocked card in its own column with a cross and what it waits on', () => {
@@ -127,6 +122,23 @@ describe('StatusView', () => {
     expect(within(cardOf(1)).queryByTestId('status-waits')).toBeNull()
     expect(cardOf(2).querySelector('svg')).not.toBeNull()
     expect(cardOf(1).querySelector('svg')).toBeNull()
+  })
+
+  it('names the date of a dated blockade on the card, and hides it without dated in the filter', () => {
+    const dated = [
+      iss(1, { labels: ['blocked_external'], wait: { form: 'until', date: '2027-01-13' } }),
+      iss(2, { labels: ['blocked_external'], wait: { form: 'check_on', date: '2027-01-13' } }),
+      iss(3, { labels: ['blocked_external'] }),
+    ]
+    view([repo(A, dated)])
+    expect(within(cardOf(1)).getByTestId('status-waits').textContent).toBe('waits until 2027-01-13')
+    expect(within(cardOf(2)).getByTestId('status-waits').textContent).toBe('check on 2027-01-13')
+    cleanup()
+    view([repo(A, dated)], { waitFilter: new Set<WaitKind>(['none', 'issue', 'external']) })
+    expect(screen.getAllByTestId('status-card').map((c) => c.getAttribute('data-number'))).toEqual(['3'])
+    cleanup()
+    view([repo(A, dated)], { waitFilter: new Set<WaitKind>(['external']) })
+    expect(screen.getAllByTestId('status-card').map((c) => c.getAttribute('data-number'))).toEqual(['3'])
   })
 
   it('shows the runner, or none', () => {

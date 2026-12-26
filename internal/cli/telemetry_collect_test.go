@@ -31,6 +31,8 @@ type tcRig struct {
 	db    string
 	state string
 	now   time.Time
+	// clock, when set, is the time of the pass instead of now.
+	clock func() time.Time
 	after func()
 	// hostToml is the host config of the pass; "" is none.
 	hostToml string
@@ -95,7 +97,12 @@ func (r *tcRig) env() collectEnv {
 		},
 		HostToml:   r.hostToml,
 		HubTimeout: r.hubTimeout,
-		Now:        func() time.Time { return r.now },
+		Now: func() time.Time {
+			if r.clock != nil {
+				return r.clock()
+			}
+			return r.now
+		},
 		AfterMeasure: func() {
 			if r.after != nil {
 				r.after()
@@ -524,7 +531,8 @@ func TestCollectDryRunDoesNotSend(t *testing.T) {
 }
 
 // Classification: cli-output; the surface is the whole output of collect apart from the
-// agentsview status line (a host.toml that won't parse rightly makes that status unknown). It
+// agentsview status line and the comparison's skipped line that follows from it (a host.toml
+// that won't parse rightly makes that status unknown). It
 // fails when a host.toml whose [hub] has no url (the hub itself) changes the output of the same pass.
 func TestCollectWithoutHubUnchanged(t *testing.T) {
 	pass := func(hostBody string) string {
@@ -539,7 +547,7 @@ func TestCollectWithoutHubUnchanged(t *testing.T) {
 		}
 		var kept []string
 		for _, ln := range strings.Split(out, "\n") {
-			if !strings.HasPrefix(ln, "agentsview: ") {
+			if !strings.HasPrefix(ln, "agentsview: ") && !strings.HasPrefix(ln, "compare: skipped (") {
 				kept = append(kept, ln)
 			}
 		}

@@ -164,10 +164,10 @@ SHA. A manual merge by a person bypasses it.
   that shows only on macOS or Windows turns red on Linux, on the PR (`go-race`: after the merge),
   `internal/repopins/workflows_test.go:TestCIGoTestStepsRunUnderAHostileTmpdir`, `TestGoRaceWorkflowRunsRaceOnMain`.
 - `go-test` on a PR runs without `-race`; `go-race.yml` runs `go test -race -shuffle=on ./...`
-  after every push to `main` and holds up no PR. `secret-scan`, `canary`, `go-e2e` and the local
-  gate keep `-race`, so nothing is tested less (N3 of `docs/developer/areas/meta.md`),
-  `internal/repopins/workflows_test.go:TestCIPRGoTestRunsWithoutRace` and
-  `TestGoRaceWorkflowRunsRaceOnMain`.
+  after every push to `main` and holds up no PR. Measured on #1175: `go-test` takes 151 s without
+  `-race`, against 509 to 879 s with it. `secret-scan`, `canary`, `go-e2e` and the local gate keep
+  `-race`, so nothing is tested less (N3 of `docs/developer/areas/meta.md`),
+  `internal/repopins/workflows_test.go:TestCIPRGoTestRunsWithoutRace` and `TestGoRaceWorkflowRunsRaceOnMain`.
 - Windows and macOS run only the platform-sensitive Go tests, listed in `ci/platform-tests.sh`,
   without `-race`. A package with a `*_windows.go`, `*_darwin.go` or `*_unix.go` file, or a test
   file that needs one of those platforms, must be in a list, and a listed test name must exist,

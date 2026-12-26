@@ -37,7 +37,7 @@ const (
 // same host. A git failure before touching is known is widensUnknown, which holds the merge this
 // tick; any failure once the PR touches lighthouse.toml fails closed as widensYes.
 func widens(ctx context.Context, run workplace.Runner, repoDir, defaultBranch string, pr forge.PR,
-	host *hostconfig.WorkflowPush) (widening, string) {
+	host *hostconfig.WorkflowPush, judge *hostconfig.QuestionJudge) (widening, string) {
 	touched, why := touchesToml(ctx, run, repoDir, defaultBranch, pr)
 	switch {
 	case why != "":
@@ -46,7 +46,7 @@ func widens(ctx context.Context, run workplace.Runner, repoDir, defaultBranch st
 		return widensNot, ""
 	}
 	head, base := readDecisionSettings(ctx, run, repoDir, pr.HeadSHA), readDecisionSettings(ctx, run, repoDir, touched)
-	if wider(head, base, host) {
+	if wider(head, base, host, judge) {
 		return widensYes, failedRead(head, base)
 	}
 	return widensNot, ""
@@ -98,7 +98,7 @@ func failedRead(head, base decisionsAt) string {
 
 // wider reports whether head sets [decisions] wider than base under host: a read that failed on
 // either side, or a fault in any point of head, counts as wider.
-func wider(head, base decisionsAt, host *hostconfig.WorkflowPush) bool {
+func wider(head, base decisionsAt, host *hostconfig.WorkflowPush, judge *hostconfig.QuestionJudge) bool {
 	if head.err != nil || base.err != nil || len(head.settings.Errs) > 0 {
 		return true
 	}
@@ -106,8 +106,8 @@ func wider(head, base decisionsAt, host *hostconfig.WorkflowPush) bool {
 		if !p.Settable {
 			continue
 		}
-		h, _ := decision.Effective(p.Name, head.settings, host)
-		b, _ := decision.Effective(p.Name, base.settings, host)
+		h, _ := decision.Effective(p.Name, head.settings, host, judge)
+		b, _ := decision.Effective(p.Name, base.settings, host, judge)
 		if decision.Rank(h) > decision.Rank(b) {
 			return true
 		}
@@ -154,7 +154,7 @@ func (e tickEnv) withWidening(ctx context.Context, cfg hostconfig.Dispatch, repo
 // waits a tick) or fails closed (the PR counts as wider).
 func (e tickEnv) measureWidening(ctx context.Context, cfg hostconfig.Dispatch, repo repoconfig.Repo, pr forge.PR,
 	report io.Writer) widening {
-	w, why := widens(ctx, e.runner(), repo.Dir, repo.DefaultBranch, pr, cfg.WorkflowPush)
+	w, why := widens(ctx, e.runner(), repo.Dir, repo.DefaultBranch, pr, cfg.WorkflowPush, cfg.QuestionJudge)
 	switch {
 	case w == widensUnknown:
 		_, _ = fmt.Fprintf(report, "lighthouse: decisions %s: PR #%d: %s: no merge this tick\n", repo.Slug, pr.Number, why)

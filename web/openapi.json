@@ -843,6 +843,15 @@
       "InboxBody": {
         "additionalProperties": false,
         "properties": {
+          "empty_milestones": {
+            "items": {
+              "$ref": "#/components/schemas/InboxMilestone"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "needs_action": {
             "items": {
               "$ref": "#/components/schemas/InboxItem"
@@ -869,12 +878,23 @@
               "array",
               "null"
             ]
+          },
+          "sources": {
+            "items": {
+              "$ref": "#/components/schemas/SourceStatus"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
           }
         },
         "required": [
           "needs_action",
           "needs_session",
-          "needs_session_hidden"
+          "needs_session_hidden",
+          "empty_milestones",
+          "sources"
         ],
         "type": "object"
       },
@@ -904,8 +924,8 @@
             "type": "integer"
           },
           "prio_weight": {
-            "format": "int64",
-            "type": "integer"
+            "format": "double",
+            "type": "number"
           },
           "question": {
             "type": "string"
@@ -935,6 +955,41 @@
           "blocked",
           "blocked_by",
           "prio_weight"
+        ],
+        "type": "object"
+      },
+      "InboxMilestone": {
+        "additionalProperties": false,
+        "properties": {
+          "dod": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "number": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "repo": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "repo",
+          "number",
+          "title",
+          "url",
+          "dod"
         ],
         "type": "object"
       },
@@ -974,8 +1029,8 @@
             "type": "boolean"
           },
           "prio_weight": {
-            "format": "int64",
-            "type": "integer"
+            "format": "double",
+            "type": "number"
           },
           "question_need": {
             "type": "string"
@@ -988,6 +1043,9 @@
           },
           "url": {
             "type": "string"
+          },
+          "wait": {
+            "$ref": "#/components/schemas/Wait"
           }
         },
         "required": [
@@ -1891,11 +1949,21 @@
               "array",
               "null"
             ]
+          },
+          "sources": {
+            "items": {
+              "$ref": "#/components/schemas/SourceStatus"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
           }
         },
         "required": [
           "repos",
-          "runs"
+          "runs",
+          "sources"
         ],
         "type": "object"
       },
@@ -2411,6 +2479,39 @@
         ],
         "type": "object"
       },
+      "SourceStatus": {
+        "additionalProperties": false,
+        "properties": {
+          "built_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "error": {
+            "type": "string"
+          },
+          "refreshing": {
+            "type": "boolean"
+          },
+          "slug": {
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "off",
+              "failed",
+              "loading",
+              "ready"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "slug",
+          "state",
+          "refreshing"
+        ],
+        "type": "object"
+      },
       "SteerEntry": {
         "additionalProperties": false,
         "properties": {
@@ -2726,6 +2827,22 @@
           "tokens",
           "cost",
           "cost_kind"
+        ],
+        "type": "object"
+      },
+      "Wait": {
+        "additionalProperties": false,
+        "properties": {
+          "date": {
+            "type": "string"
+          },
+          "form": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "form",
+          "date"
         ],
         "type": "object"
       },
@@ -3048,6 +3165,18 @@
     "/api/inbox": {
       "get": {
         "operationId": "get-inbox",
+        "parameters": [
+          {
+            "description": "Comma-separated repo slugs not to read; every other repo is read, so a new repo shows. An unknown slug is ignored.",
+            "explode": false,
+            "in": "query",
+            "name": "hidden",
+            "schema": {
+              "description": "Comma-separated repo slugs not to read; every other repo is read, so a new repo shows. An unknown slug is ignored.",
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
@@ -3292,6 +3421,18 @@
     "/api/priorities": {
       "get": {
         "operationId": "get-priorities",
+        "parameters": [
+          {
+            "description": "Comma-separated repo slugs to read; absent or empty is every repo, none is no repo. An unknown slug is ignored.",
+            "explode": false,
+            "in": "query",
+            "name": "repos",
+            "schema": {
+              "description": "Comma-separated repo slugs to read; absent or empty is every repo, none is no repo. An unknown slug is ignored.",
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {

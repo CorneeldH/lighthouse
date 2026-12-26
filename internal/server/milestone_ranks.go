@@ -49,17 +49,17 @@ type ranksOutput struct {
 
 // registerMilestoneRanks adds the endpoint that writes the `Priority: N` line of milestones
 // on the forge of one repo. It reads every milestone fresh and writes nothing when one rank
-// differs from its From (409); it patches the cache after every write and on a 409, so the
-// page shows what the forge holds without waiting for a build.
+// differs from its From (409); it patches the cached planning of that repo alone (patch) after
+// every write and on a 409, so the page shows what the forge holds without waiting for a build.
 func registerMilestoneRanks(api huma.API, forges map[string]forge.Forge,
-	patch func(func([]priorities.Repo) []priorities.Repo) bool) {
+	patch func(slug string, fn func(priorities.Repo) priorities.Repo) bool) {
 	huma.Register(api, huma.Operation{
 		OperationID: "post-milestone-ranks",
 		Method:      http.MethodPost,
 		Path:        "/api/priorities/milestone-ranks",
 		Errors:      []int{403, 404, 409, 415, 502, 503},
 	}, func(ctx context.Context, in *ranksInput) (*ranksOutput, error) {
-		res, err := priorities.Rank(ctx, forges, in.Body, patch)
+		res, err := priorities.Rank(ctx, forges, in.Body, priorities.RepoPatch(in.Body.Repo, patch))
 		if err != nil {
 			return nil, rankHTTPError(err)
 		}

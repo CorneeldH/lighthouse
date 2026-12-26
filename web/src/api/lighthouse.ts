@@ -388,6 +388,15 @@ export interface HubLevelReport {
   machines: MachineSeen[] | null;
 }
 
+export interface InboxMilestone {
+  /** @nullable */
+  dod: string[] | null;
+  number: number;
+  repo: string;
+  title: string;
+  url: string;
+}
+
 export interface InboxItem {
   answer_url: string;
   blocked: boolean;
@@ -403,13 +412,35 @@ export interface InboxItem {
   url: string;
 }
 
+export type SourceStatusState = typeof SourceStatusState[keyof typeof SourceStatusState];
+
+
+export const SourceStatusState = {
+  off: 'off',
+  failed: 'failed',
+  loading: 'loading',
+  ready: 'ready',
+} as const;
+
+export interface SourceStatus {
+  built_at?: string;
+  error?: string;
+  refreshing: boolean;
+  slug: string;
+  state: SourceStatusState;
+}
+
 export interface InboxBody {
+  /** @nullable */
+  empty_milestones: InboxMilestone[] | null;
   /** @nullable */
   needs_action: InboxItem[] | null;
   /** @nullable */
   needs_session: InboxItem[] | null;
   /** @nullable */
   needs_session_hidden: HiddenCount[] | null;
+  /** @nullable */
+  sources: SourceStatus[] | null;
 }
 
 export interface MilestoneRef {
@@ -417,6 +448,11 @@ export interface MilestoneRef {
   state: string;
   title: string;
   url: string;
+}
+
+export interface Wait {
+  date: string;
+  form: string;
 }
 
 export interface Issue {
@@ -433,6 +469,7 @@ export interface Issue {
   status: string;
   title: string;
   url: string;
+  wait?: Wait;
 }
 
 export interface LevelLogOutputBody {
@@ -605,6 +642,8 @@ export interface Result {
   repos: Repo[] | null;
   /** @nullable */
   runs: Run[] | null;
+  /** @nullable */
+  sources: SourceStatus[] | null;
 }
 
 export interface Returned {
@@ -800,6 +839,11 @@ export type GetHubLevelParams = {
   repo: string;
 };
 
+export type GetInboxParams = {
+  /** Comma-separated repo slugs not to read; every other repo is read, so a new repo shows. An unknown slug is ignored. */
+  hidden?: string;
+};
+
 export type GetLatestCommentParams = {
   /** Slug of a served repo, owner/name */
   repo: string;
@@ -829,6 +873,11 @@ export type GetLevelLogParams = {
    * @maximum 5000
    */
   limit?: number;
+};
+
+export type GetPrioritiesParams = {
+  /** Comma-separated repo slugs to read; absent or empty is every repo, none is no repo. An unknown slug is ignored. */
+  repos?: string;
 };
 
 export type GetSettingsParams = {
@@ -1256,20 +1305,27 @@ export type getInboxResponseError = (getInboxResponseDefault) & {
 
 export type getInboxResponse = (getInboxResponseSuccess | getInboxResponseError)
 
-export const getGetInboxUrl = () => {
+export const getGetInboxUrl = (params?: GetInboxParams,) => {
+  const normalizedParams = new URLSearchParams();
 
+  Object.entries(params || {}).forEach(([key, value]) => {
 
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
 
+  const stringifiedParams = normalizedParams.toString();
 
-  return `/api/inbox`
+  return stringifiedParams.length > 0 ? `/api/inbox?${stringifiedParams}` : `/api/inbox`
 }
 
 /**
  * @summary Get API inbox
  */
-export const getInbox = async ( options?: RequestInit): Promise<getInboxResponse> => {
+export const getInbox = async (params?: GetInboxParams, options?: RequestInit): Promise<getInboxResponse> => {
 
-  const res = await fetch(getGetInboxUrl(),
+  const res = await fetch(getGetInboxUrl(params),
   {
     ...options,
     method: 'GET'
@@ -1525,20 +1581,27 @@ export type getPrioritiesResponseError = (getPrioritiesResponseDefault) & {
 
 export type getPrioritiesResponse = (getPrioritiesResponseSuccess | getPrioritiesResponseError)
 
-export const getGetPrioritiesUrl = () => {
+export const getGetPrioritiesUrl = (params?: GetPrioritiesParams,) => {
+  const normalizedParams = new URLSearchParams();
 
+  Object.entries(params || {}).forEach(([key, value]) => {
 
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
 
+  const stringifiedParams = normalizedParams.toString();
 
-  return `/api/priorities`
+  return stringifiedParams.length > 0 ? `/api/priorities?${stringifiedParams}` : `/api/priorities`
 }
 
 /**
  * @summary Get API priorities
  */
-export const getPriorities = async ( options?: RequestInit): Promise<getPrioritiesResponse> => {
+export const getPriorities = async (params?: GetPrioritiesParams, options?: RequestInit): Promise<getPrioritiesResponse> => {
 
-  const res = await fetch(getGetPrioritiesUrl(),
+  const res = await fetch(getGetPrioritiesUrl(params),
   {
     ...options,
     method: 'GET'

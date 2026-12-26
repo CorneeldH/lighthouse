@@ -115,6 +115,8 @@ func openBrake(t *testing.T, env *tickEnv) {
 	if err := os.WriteFile(env.MemInfo, []byte("MemTotal: 67108864 kB\nMemAvailable:   33554432 kB\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	env.Pressure = filepath.Join(t.TempDir(), "no-psi")
+	env.CPUPressure = filepath.Join(t.TempDir(), "no-cpu-psi")
 	setUsage(t, *env, 10, 10)
 }
 
@@ -1272,10 +1274,7 @@ func parkable(t *testing.T) (tickEnv, string, *forgetest.Server) {
 	env, db := tickFixture(t, repoDir(t, "[project]\nlanguage = \"nl\"\n\n"+completeRepo))
 	srv, _ := startable(t, &env)
 	srv.BoardNodes = []map[string]any{boardNode("I7", "c1", issueContent(7, "Issue", map[string]any{
-		"blockedBy": map[string]any{"nodes": []any{map[string]any{
-			"number": 5, "state": "OPEN", "repository": map[string]any{"nameWithOwner": "o/r"},
-			"closedByPullRequestsReferences": map[string]any{"nodes": []any{}},
-		}}},
+		"blockedBy": blockedBy(blockerNode(5, "OPEN")),
 	}))}
 	srv.Comments = map[int][]map[string]any{7: {handoffComment("/superpowers:subagent-driven-development /work/issue-7-issue/plans/plan.md", "now")}}
 	return env, db, srv
@@ -1309,6 +1308,83 @@ func TestTickParksBlockedHandoff(t *testing.T) {
 	}
 	if rows := history(t, openStore(t, db), "o/r"); len(rows) != 0 {
 		t.Errorf("runs = %+v, want none: a parked issue starts nothing", rows)
+	}
+}
+
+// blockerNode is a blocked_by node of the issue o/r#n in state, closed by no pull request.
+func blockerNode(n int, state string) map[string]any {
+	return map[string]any{
+		"number": n, "state": state, "repository": map[string]any{"nameWithOwner": "o/r"},
+		"closedByPullRequestsReferences": map[string]any{"nodes": []any{}},
+	}
+}
+
+// blockedBy is the blockedBy connection of an issue with these nodes.
+func blockedBy(nodes ...map[string]any) map[string]any {
+	out := make([]any, 0, len(nodes))
+	for _, n := range nodes {
+		out = append(out, n)
+	}
+	return map[string]any{"nodes": out}
+}
+
+// controllerBlocked is startable with issue 7 on Controller, blocked by the open issues o/r#5 and
+// o/r#6, without any protocol comment, and Dutch artefacts (srdp-hhs-demo#278).
+func controllerBlocked(t *testing.T) (tickEnv, string, *forgetest.Server) {
+	t.Helper()
+	env, db := tickFixture(t, repoDir(t, "[project]\nlanguage = \"nl\"\n\n"+completeRepo))
+	srv, _ := startable(t, &env)
+	srv.BoardNodes = []map[string]any{boardNode("I7", "c1", issueContent(7, "Issue", map[string]any{
+		"blockedBy": blockedBy(blockerNode(5, "OPEN"), blockerNode(6, "OPEN")),
+	}))}
+	return env, db, srv
+}
+
+func TestTickParksControllerIssueWithoutHandoff(t *testing.T) {
+	env, db, srv := controllerBlocked(t)
+	var errOut bytes.Buffer
+	if err := tick(context.Background(), env, db, &errOut); err != nil {
+		t.Fatalf("tick = %v\n%s", err, errOut.String())
+	}
+	posted := bodies(srv, 7)
+	if len(posted) != 1 || posted[0] != "🤖 Geparkeerd\nblocked_by: o/r#5, o/r#6" {
+		t.Errorf("comments on #7 = %q, want one Geparkeerd naming o/r#5 and o/r#6", posted)
+	}
+	if got, want := statusSets(srv), []string{"I7 t1"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("status sets = %q, want %q", got, want)
+	}
+	if rows := history(t, openStore(t, db), "o/r"); len(rows) != 0 {
+		t.Errorf("runs = %+v, want none: a blocked Controller issue starts nothing", rows)
+	}
+}
+
+// A Controller issue the tick parked starts once its blockers close: the unpark puts it back on
+// Controller, and its own Geparkeerd does not stop newIssue.
+func TestTickStartsAfterParkAndUnpark(t *testing.T) {
+	env, db, srv := controllerBlocked(t)
+	var errOut bytes.Buffer
+	if err := tick(context.Background(), env, db, &errOut); err != nil {
+		t.Fatalf("park tick = %v\n%s", err, errOut.String())
+	}
+	srv.BoardNodes[0]["content"].(map[string]any)["blockedBy"] = blockedBy(blockerNode(5, "CLOSED"), blockerNode(6, "CLOSED"))
+	for _, name := range []string{"unpark", "start"} {
+		errOut.Reset()
+		if err := tick(context.Background(), env, db, &errOut); err != nil {
+			t.Fatalf("%s tick = %v\n%s", name, err, errOut.String())
+		}
+	}
+	if got, want := statusSets(srv), []string{"I7 t1", "I7 c1"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("status sets = %q, want %q (park to To do, unpark to Controller)", got, want)
+	}
+	rows := history(t, openStore(t, db), "o/r")
+	if len(rows) != 1 || rows[0].TriggerKey != "start:7" || rows[0].Reason == "reason_no_rule" {
+		t.Errorf("runs = %+v, want the one start:7 run", rows)
+	}
+	if posted := bodies(srv, 7); len(posted) != 2 || !strings.HasPrefix(posted[1], "🤖 Gestart\n") {
+		t.Errorf("comments on #7 = %q, want the Geparkeerd and then one Gestart", posted)
+	}
+	if strings.Contains(errOut.String(), "reason_no_rule") {
+		t.Errorf("errOut = %q, want no reason_no_rule", errOut.String())
 	}
 }
 
@@ -1870,10 +1946,7 @@ func TestTickSweepKeepsWorkplaceOfParkedToDo(t *testing.T) {
 			env, db := tickFixture(t, repo945(t))
 			srv, w := sweepable(t, &env, "t1", &gitState{ahead: "0"})
 			srv.BoardNodes = []map[string]any{boardNode("I945", "t1", issueContent(945, "Immich smart search", map[string]any{
-				"blockedBy": map[string]any{"nodes": []any{map[string]any{
-					"number": 5, "state": "OPEN", "repository": map[string]any{"nameWithOwner": "o/r"},
-					"closedByPullRequestsReferences": map[string]any{"nodes": []any{}},
-				}}},
+				"blockedBy": blockedBy(blockerNode(5, "OPEN")),
 			}))}
 			body := "een notitie"
 			if tc.parked {
@@ -2530,5 +2603,68 @@ func decisionsRunner() workplace.Runner {
 			return out, code, nil
 		}
 		return real(ctx, d, name, args...)
+	}
+}
+
+// unitWorkplace is a measureWorkplace that also reads units: a UnitReader whose answer per
+// workspace is fixed, and a workspace without an entry fails the read.
+type unitWorkplace struct {
+	*measureWorkplace
+	units map[string]workplace.UnitState
+}
+
+func (w unitWorkplace) Unit(_ context.Context, workspaceID string) (workplace.UnitState, error) {
+	u, ok := w.units[workspaceID]
+	if !ok {
+		return workplace.UnitState{}, errors.New("systemctl down")
+	}
+	return u, nil
+}
+
+// For a shared unit (software profile) measure says whether the forge names a session that is
+// still working or waiting (#1207); for any other unit, or none, it never sets NoSession.
+func TestTickMeasuresNoSessionOfSharedUnit(t *testing.T) {
+	updated := time.Date(2026, 10, 31, 11, 40, 0, 0, time.UTC)
+	w := unitWorkplace{
+		measureWorkplace: &measureWorkplace{
+			sessions: map[string][]workplace.Session{
+				"ws-dead":   {{Key: "k1", WorkspaceID: "ws-dead", State: "done", UpdatedAt: updated}},
+				"ws-live":   {{Key: "k2", WorkspaceID: "ws-live", State: "working", UpdatedAt: updated}},
+				"ws-idle":   {{Key: "k3", WorkspaceID: "ws-idle", State: "idle", UpdatedAt: updated}},
+				"ws-plain":  {},
+				"ws-nounit": {},
+				"ws-empty":  {},
+			},
+			dirs: map[string]string{},
+		},
+		units: map[string]workplace.UnitState{
+			"ws-dead":  {Shared: true},
+			"ws-live":  {Shared: true},
+			"ws-idle":  {Shared: true},
+			"ws-empty": {Shared: true},
+			"ws-plain": {},
+		},
+	}
+	env := tickEnv{StateDir: t.TempDir(), Workplace: func(repoconfig.Repo, string, string) workplace.Workplace { return w }}
+	open := []runs.OpenRun{
+		{ID: 1, Issue: 1, SessionID: sidMeasured, WorkspaceID: "ws-dead", WorkplaceSession: "k1"},
+		{ID: 2, Issue: 2, SessionID: sidGone, WorkspaceID: "ws-live", WorkplaceSession: "k2"},
+		{ID: 3, Issue: 3, SessionID: sidUncertain, WorkspaceID: "ws-idle", WorkplaceSession: "k3"},
+		{ID: 4, Issue: 4, SessionID: sidDown, WorkspaceID: "ws-plain", WorkplaceSession: "k4"},
+		{ID: 5, Issue: 5, SessionID: sidNoFile, WorkspaceID: "ws-nounit", WorkplaceSession: "k5"},
+		{ID: 6, Issue: 6, SessionID: "66666666-6666-4666-8666-666666666666", WorkspaceID: "ws-empty", WorkplaceSession: "k6"},
+	}
+	_, got, err := measure(context.Background(), env, hostconfig.Dispatch{}, repoconfig.Repo{Slug: "o/r"}, open, &bytes.Buffer{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[int64]bool{1: true, 2: false, 3: false, 4: false, 5: false, 6: true}
+	for id, noSession := range want {
+		if got[id].NoSession != noSession {
+			t.Errorf("run %d NoSession = %v, want %v", id, got[id].NoSession, noSession)
+		}
+	}
+	if got[5].Unit != nil {
+		t.Errorf("a failed unit read must leave Unit nil, got %+v", got[5].Unit)
 	}
 }

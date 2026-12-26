@@ -458,11 +458,20 @@ func TestValidateFixedBlockNamesBlocker(t *testing.T) {
 	f.Blockers = []forge.Blocker{{Issue: 5, State: "OPEN"}}
 	c := ctxNL()
 	c.Gate0 = nil
-	for _, tt := range []struct{ name, line, want string }{
-		{"left out", "#7 Poort 4b: writing-plans — volgorde ligt vast", "#7 Poort 4b: writing-plans — volgorde ligt vast — blocker #5 open"},
-		{"already there", "#7 Poort 4b: writing-plans — blocker #5 open", "#7 Poort 4b: writing-plans — blocker #5 open"},
+	lapsed := []forge.Blocker{{Issue: 5, State: "OPEN", MergedPR: true}}
+	for _, tt := range []struct {
+		name, line, want string
+		blockers         []forge.Blocker // nil keeps the open blocker #5
+	}{
+		{"left out", "#7 Poort 4b: writing-plans — volgorde ligt vast", "#7 Poort 4b: writing-plans — volgorde ligt vast — blocker #5 open", nil},
+		{"already there", "#7 Poort 4b: writing-plans — blocker #5 open", "#7 Poort 4b: writing-plans — blocker #5 open", nil},
+		// A blocker that lapsed (open, with a merged PR) is no block: the line stays as it is.
+		{"lapsed", "#7 Poort 4b: writing-plans — volgorde ligt vast", "#7 Poort 4b: writing-plans — volgorde ligt vast", lapsed},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
+			if tt.blockers != nil {
+				f.Blockers = tt.blockers
+			}
 			j, err := Validate(envelope(t, verdict(map[string]any{
 				"route_line": tt.line, "gate": 4, "sub": "b",
 			})), f, c)

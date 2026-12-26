@@ -38,7 +38,7 @@ import (
 // tickEnv is what tick and gather read from the machine: the environment, the path of
 // host.toml, the GitHub API root, the clock, the forge workplace, the state directory, the
 // usage meter, the meminfo file and the subprocess runner. Only tests set ForgeURL, Now,
-// Workplace, StateDir, Meter, MemInfo and Run.
+// Workplace, StateDir, Meter, MemInfo, Pressure, CPUPressure and Run.
 type tickEnv struct {
 	Getenv   func(string) string
 	HostToml string
@@ -53,6 +53,10 @@ type tickEnv struct {
 	Meter *usage.Meter
 	// MemInfo is the meminfo file of the memory brake; "" is /proc/meminfo.
 	MemInfo string
+	// Pressure is the PSI file of the memory-pressure brake; "" is /proc/pressure/memory.
+	Pressure string
+	// CPUPressure is the PSI file of the CPU-pressure brake; "" is /proc/pressure/cpu.
+	CPUPressure string
 	// Run runs git for the workplace and the sweep; nil is workplace.ExecRunner.
 	Run workplace.Runner
 	// LsRemote is the sha of refs/heads/<branch> on origin as git sees it in dir, the measure of an
@@ -231,6 +235,8 @@ func tickWith(ctx context.Context, env tickEnv, dbPath string, out, errOut io.Wr
 	}
 	defer func() { _ = lock.Close() }()
 
+	// Before LoadDispatch: a host.toml it refuses must still leave the marker for the runs.
+	codexFailed := syncCodexLimits(env, errOut)
 	cfg, err := hostconfig.LoadDispatch(env.HostToml)
 	if err != nil {
 		return err
@@ -267,7 +273,7 @@ func tickWith(ctx context.Context, env tickEnv, dbPath string, out, errOut io.Wr
 	if err != nil {
 		return err
 	}
-	failed = failed || planFailed || faultFailed
+	failed = failed || planFailed || faultFailed || codexFailed
 	if saveRunViews(ctx, env, st.DB, g.viewed, errOut) {
 		failed = true
 	}
@@ -358,7 +364,7 @@ func gatherRepos(ctx context.Context, env tickEnv, db *sql.DB, cfg hostconfig.Di
 }
 
 // runTickTail runs what follows the run views: the collection of transcripts, the version
-// changes, the pack upgrades, the repo sweeps and the node sweeps. A failed step never holds the next back: it only
+// changes, the pack upgrades, the wait dates, the repo sweeps and the node sweeps. A failed step never holds the next back: it only
 // turns the tick red, which failed reports.
 func runTickTail(ctx context.Context, env tickEnv, db *sql.DB, cfg hostconfig.Dispatch, loaded []repoconfig.Loaded, g tickGather, errOut io.Writer) (failed bool) {
 	// The transcripts of runs go first: the sweeps remove the workspaces and mirrors they come from.
@@ -374,6 +380,9 @@ func runTickTail(ctx context.Context, env tickEnv, db *sql.DB, cfg hostconfig.Di
 		failed = true
 	}
 	if proposePackUpgrades(ctx, env, loadedRepos(loaded), g.ticked, errOut) {
+		failed = true
+	}
+	if sweepWaitDates(ctx, env, loadedRepos(loaded), g.ticked, errOut) {
 		failed = true
 	}
 	if sweepRepos(ctx, env, db, cfg, g.ticked, g.checked, errOut) {
@@ -728,6 +737,7 @@ func applyActions(ctx context.Context, env tickEnv, db *sql.DB, cfg hostconfig.D
 		StartPusher:    env.startPusher(dir),
 		RepoDir:        func(slug string) string { return repos[slug].Dir },
 		ClassifyAnswer: env.lazyClassifier(),
+		JudgeQuestion:  env.lazyQuestionJudge(cfg.QuestionJudge),
 		WorkPaths: func(slug string) dispatch.WorkPaths {
 			return dispatch.WorkPaths{Specs: repos[slug].SpecsDir, Plans: repos[slug].PlansDir}
 		},
@@ -808,6 +818,7 @@ func gatherRepo(ctx context.Context, env tickEnv, db *sql.DB, cfg hostconfig.Dis
 	}
 	env.withDecisions(ctx, cfg, repo, &ri, errOut)
 	env.withWidening(ctx, cfg, repo, &ri, errOut)
+	withFailedJobs(ctx, rf.Forge, repo, &ri, errOut)
 	_, _ = fmt.Fprintf(errOut, "lighthouse: gathered %s: %d items (%s)\n", repo.Slug, len(ri.Snapshot.Items), reason)
 	return &ri, fp, &pre, nil
 }
@@ -1011,10 +1022,19 @@ func (m *runProbe) measure(ctx context.Context, r runs.OpenRun) (stand workplace
 		return 0, false, dispatch.RunState{}, err
 	}
 	s.Unit = m.unit(ctx, r, s.Gone)
+	s.NoSession = noRunningSession(s.Unit, sessions)
 	if s.PostFailed, err = m.postFailed(ctx, r); err != nil {
 		return 0, false, dispatch.RunState{}, err
 	}
 	return stand, measured, s, nil
+}
+
+// noRunningSession reports whether the forge names no session that is still working or waiting.
+// Only a shared unit (software profile) needs it, and its sessions read held: a failed read never
+// gets here. A run without such a unit leaves it false (#1207).
+func noRunningSession(u *workplace.UnitState, sessions []workplace.Session) bool {
+	return u != nil && u.Shared &&
+		!slices.ContainsFunc(sessions, func(ses workplace.Session) bool { return ses.Stand() != workplace.Done })
 }
 
 // unit is the state of the run's process unit, nil when it is not measurable: a workplace without

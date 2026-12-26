@@ -44,7 +44,7 @@ Binding for the migration of the existing UI.
 | relation pill in `StatusView.tsx` | `--lh-blue` with white | `neutral` |
 | version pill in `Header.tsx` | yellow on navy | `neutral` |
 | `ThemeToggle.tsx` | white on navy | `on-surface` on the new header |
-| links (`LINK_CLASS`), the `--link` role | blue | text ink, always underlined; inside a panel with a meaning (`data-panel-role`) the `-mark` of that meaning, except `error` and `neutral`, which stay ink. A person's turn (`HUMAN_TURN_CLASS`) is marked in `act-mark` |
+| links (`LINK_CLASS`), the `--link` role | blue | text ink, always underlined; inside a panel with a meaning (`data-panel-role`) the `-mark` of that meaning, except `error` and `neutral`, which stay ink |
 | milestone bar, dependency graph, series in `TimelineView.tsx` | `--ms-color`, `palette.ts`, navy/sky/amber | data colours (`--data-*`); the name beside it is the legend (UI-21). In Priorities there is no separate milestone legend: the row names its milestone (Milestones), the tooltip of a card does (Dependencies) and the filter chip does (Status) |
 
 ## Example from lighthouse

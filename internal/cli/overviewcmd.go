@@ -20,7 +20,7 @@ type overviewEnv struct {
 	HostToml string              // the host.toml with [dispatch] repos
 	Getenv   func(string) string // the tokens and the defaults of --repo and --forge-url
 	// Sources replaces the read of host.toml and the flags when set; a test serves a fake forge.
-	Sources func(repo, forgeURL string, errOut io.Writer) ([]overview.RepoSource, error)
+	Sources func(repo, forgeURL string, errOut io.Writer) (serveForge, error)
 	// TokenFallback is the last-resort token of a repo whose variable is empty (`gh auth token`
 	// for GitHub); nil is none.
 	TokenFallback func(ctx context.Context, kind, host string) string
@@ -33,14 +33,13 @@ func defaultOverviewEnv() overviewEnv {
 // notConfiguredText is the message of forge.ErrNotConfigured on the command line.
 const notConfiguredText = "forge not configured: set [dispatch] repos in host.toml or pass --repo owner/name, and check GH_TOKEN/GITHUB_TOKEN or run gh auth login"
 
-// overviewSources are the sources serve would show, read from the host.toml and the flags; a
-// repo that is skipped gets one line on stderr.
-func overviewSources(cmd *cobra.Command, env overviewEnv, repo, forgeURL string) ([]overview.RepoSource, error) {
+// overviewSources are the repos serve would show, read from the host.toml and the flags; a
+// repo that is skipped gets one line on stderr and is in unopenable.
+func overviewSources(cmd *cobra.Command, env overviewEnv, repo, forgeURL string) (serveForge, error) {
 	if env.Sources != nil {
 		return env.Sources(repo, forgeURL, cmd.ErrOrStderr())
 	}
-	sources, _, err := forgeReposFallback(env.HostToml, repo, forgeURL, env.Getenv, env.TokenFallback, cmd.ErrOrStderr())
-	return sources, err
+	return forgeReposFallback(env.HostToml, repo, forgeURL, env.Getenv, env.TokenFallback, cmd.ErrOrStderr())
 }
 
 // overviewError maps an error of the forge to the exit error of the command: always exit 1.
@@ -54,8 +53,8 @@ func overviewError(err error) error {
 func newQuestionsCommand(env overviewEnv) *cobra.Command {
 	return newOverviewCommand(env, "questions", "List the open questions of the served repos",
 		"The same list as GET /api/questions, read from the forge without a running serve.",
-		func(ctx context.Context, repos []overview.RepoSource, out io.Writer, asJSON bool) error {
-			body, err := overview.ReadQuestions(ctx, repos)
+		func(ctx context.Context, served serveForge, out io.Writer, asJSON bool) error {
+			body, err := overview.ReadQuestions(ctx, served.sources)
 			if err != nil {
 				return err
 			}
@@ -78,8 +77,8 @@ func newQuestionsCommand(env overviewEnv) *cobra.Command {
 func newReturnedCommand(env overviewEnv) *cobra.Command {
 	return newOverviewCommand(env, "returned", "List the issues that were handed back",
 		"The same list as GET /api/returned, read from the forge without a running serve.",
-		func(ctx context.Context, repos []overview.RepoSource, out io.Writer, asJSON bool) error {
-			body, err := overview.ReadReturned(ctx, repos)
+		func(ctx context.Context, served serveForge, out io.Writer, asJSON bool) error {
+			body, err := overview.ReadReturned(ctx, served.sources)
 			if err != nil {
 				return err
 			}
@@ -100,7 +99,7 @@ func newReturnedCommand(env overviewEnv) *cobra.Command {
 }
 
 func newOverviewCommand(env overviewEnv, name, short, long string,
-	run func(context.Context, []overview.RepoSource, io.Writer, bool) error) *cobra.Command {
+	run func(context.Context, serveForge, io.Writer, bool) error) *cobra.Command {
 	var repo, forgeURL string
 	var asJSON bool
 	cmd := &cobra.Command{

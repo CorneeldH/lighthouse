@@ -103,6 +103,9 @@ type Pre struct {
 	// Blockers is the blocker graph of the prio weight (BlockerGraph of the whole board of the
 	// repo, not only the items). Complete reads the weights with it; the fingerprint does not.
 	Blockers map[int][]int
+	// External is the issues of the repo that carry blocked_external (ExternalIssues), the stuck
+	// work of the prio weight. Complete reads it with Blockers; the fingerprint does not.
+	External map[int]bool
 	// PushedIncomplete is whether a forge error left an item's PushedQuestion unread: no start of
 	// a push by hand in this tick, and the caller does not save the fingerprint, so the next tick
 	// reads it again.
@@ -172,7 +175,7 @@ func Prepare(ctx context.Context, f forge.Forge, repo repoconfig.Repo, open []ru
 		return Pre{}, err
 	}
 	return Pre{Repo: repo, Items: items, Statuses: statuses, OpenRuns: open, ScheduledPRs: scheduledPRs, ToDo: toDo,
-		Blockers: BlockerGraph(board, repo.Slug), PushedIncomplete: pushedIncomplete, Closed: closedLabelled(board, repo)}, nil
+		Blockers: BlockerGraph(board, repo.Slug), External: ExternalIssues(board, repo.Slug, repo.Labels), PushedIncomplete: pushedIncomplete, Closed: closedLabelled(board, repo)}, nil
 }
 
 // addRunItems adds to board the issue of each open run that is not on it.
@@ -349,15 +352,23 @@ func pushedQuestion(ctx context.Context, f forge.Forge, issue int, trust *Trust)
 // is not an open issue, counts for nothing. Only Complete reads it, so a tick that is not due
 // reads no weights. Without items it reads nothing; a failing PrioInputs is the error of
 // Complete, never a weight of 0.
-func prioWeights(ctx context.Context, f forge.Forge, pre Pre) (map[int]int, error) {
+func prioWeights(ctx context.Context, f forge.Forge, pre Pre) (prioRead, error) {
 	if len(pre.Items) == 0 {
-		return map[int]int{}, nil
+		return prioRead{weights: map[int]float64{}}, nil
 	}
 	in, err := f.PrioInputs(ctx)
 	if err != nil {
-		return nil, err
+		return prioRead{}, err
 	}
-	return Weights(in, pre.Blockers), nil
+	repoHas, open := MilestoneFacts(in)
+	return prioRead{weights: Weights(in, pre.Blockers, pre.External), repoMilestones: repoHas, openMilestone: open}, nil
+}
+
+// prioRead is what one PrioInputs read gives: the weights and the milestone facts of the issues.
+type prioRead struct {
+	weights        map[int]float64
+	repoMilestones bool
+	openMilestone  map[int]bool
 }
 
 // toDoCandidate reports whether bi is an open To do item of repo that the tick may have parked:
@@ -520,7 +531,7 @@ func trustedComments(ctx context.Context, f forge.Forge, slug string, issue int,
 // comments, on GitHub only; the PRs of Pre stay untouched. Every item gets its PrioWeight here
 // (prioWeights), not in Prepare: a tick that is not due never reads the weights.
 func Complete(ctx context.Context, f forge.Forge, pre Pre, trust *Trust, tokenLogin string, log io.Writer, now time.Time) (Snapshot, error) {
-	weights, err := prioWeights(ctx, f, pre)
+	prio, err := prioWeights(ctx, f, pre)
 	if err != nil {
 		return Snapshot{}, err
 	}
@@ -532,7 +543,8 @@ func Complete(ctx context.Context, f forge.Forge, pre Pre, trust *Trust, tokenLo
 		}
 	}
 	for _, it := range pre.Items {
-		it.PrioWeight = weights[it.Issue]
+		it.PrioWeight = prio.weights[it.Issue]
+		it.OpenMilestone, it.RepoMilestones = prio.openMilestone[it.Issue], prio.repoMilestones
 		if hasRun[it.Issue] {
 			it.PRs = slices.Clone(it.PRs)
 			if err := setRoborev(ctx, f, it.PRs, trust); err != nil {

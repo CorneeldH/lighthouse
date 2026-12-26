@@ -22,6 +22,7 @@ import (
 	"github.com/CorneeldH/lighthouse/internal/decision"
 	"github.com/CorneeldH/lighthouse/internal/experiment"
 	"github.com/CorneeldH/lighthouse/internal/forge"
+	"github.com/CorneeldH/lighthouse/internal/issuestate"
 	"github.com/CorneeldH/lighthouse/internal/protocol"
 	"github.com/CorneeldH/lighthouse/internal/repoconfig"
 	"github.com/CorneeldH/lighthouse/internal/runs"
@@ -72,6 +73,8 @@ type fakeForge struct {
 	rocketErr error
 	mergeErr  error
 	merges    []string // "<pr> <sha>" per MergePR
+	reruns    []string // "<pr> <head> <job>" per RerunJob
+	rerunErr  error
 	created   []string // "<branch> <title>" per CreatePR
 	prBodies  []string // the body per CreatePR
 	createErr error
@@ -91,9 +94,11 @@ type fakeForge struct {
 	labels      []string
 	status      string
 	editErr     error
+	issueErr    error // fails Issue
 	// The comments of every issue and the role per login, for a chain a start reads.
-	comments []protocol.Comment
-	roles    map[string]string
+	comments  []protocol.Comment
+	issueBody string // the body Issue gives
+	roles     map[string]string
 }
 
 func (p *fakeForge) Comments(context.Context, int) ([]protocol.Comment, error) {
@@ -107,11 +112,15 @@ func (p *fakeForge) Role(_ context.Context, login string) (string, error) {
 
 func (p *fakeForge) Issue(_ context.Context, number int) (forge.Issue, error) {
 	p.log.add("Issue")
+	if p.issueErr != nil {
+		return forge.Issue{}, p.issueErr
+	}
 	state := "open"
 	if p.closedIssue {
 		state = "closed"
 	}
-	return forge.Issue{Number: number, Title: "Bouw de keten", URL: "https://github.com/o/r/issues/7", State: state, Labels: slices.Clone(p.labels)}, nil
+	return forge.Issue{Number: number, Title: "Bouw de keten", URL: "https://github.com/o/r/issues/7", State: state,
+		Body: p.issueBody, Labels: slices.Clone(p.labels)}, nil
 }
 
 func (p *fakeForge) EditIssue(_ context.Context, number int, e forge.IssueEdit) (forge.Issue, error) {
@@ -156,6 +165,12 @@ func (p *fakeForge) MergePR(_ context.Context, number int, sha string) error {
 	p.log.add("MergePR")
 	p.merges = append(p.merges, fmt.Sprintf("%d %s", number, sha))
 	return p.mergeErr
+}
+
+func (p *fakeForge) RerunJob(_ context.Context, number int, head, job string) error {
+	p.log.add("RerunJob")
+	p.reruns = append(p.reruns, fmt.Sprintf("%d %s %s", number, head, job))
+	return p.rerunErr
 }
 
 func (p *fakeForge) CreatePR(_ context.Context, in forge.NewPR) (forge.PR, error) {
@@ -1310,7 +1325,7 @@ func TestApplyReturnRunPostsThenStopsThenCloses(t *testing.T) {
 	if _, err := Apply(context.Background(), h.env, []Action{a}); err != nil {
 		t.Fatalf("Apply: %v", err)
 	}
-	if got, want := h.log.all(), append(append([]string{"CreateComment"}, giveBackCalls...), "Stop"); !reflect.DeepEqual(got, want) {
+	if got, want := h.log.all(), append(append([]string{"CreateComment"}, needsActionGiveBackCalls...), "Stop"); !reflect.DeepEqual(got, want) {
 		t.Errorf("calls = %q, want %q", got, want)
 	}
 	if want := []string{"ws-1 " + oldSession}; !reflect.DeepEqual(h.wp.stopped, want) {
@@ -1319,6 +1334,66 @@ func TestApplyReturnRunPostsThenStopsThenCloses(t *testing.T) {
 	rows := h.history(t)
 	if rows[0].Open || rows[0].Outcome != runs.Returned || rows[0].Reason != "geen activiteit in max_wait" {
 		t.Errorf("row = %+v, want closed as returned with the reason text", rows[0])
+	}
+}
+
+func closecheckReturn(id int64) Action {
+	a := returnRun(id)
+	a.Reason = "reason_closecheck_open"
+	a.Stop = true
+	return a
+}
+
+// The issue closed between the gather and the apply: the close check proved its criteria, so
+// the run ends as done and no Returned goes on the closed issue (#1192).
+func TestApplyCloseCheckReturnOnIssueClosedSinceGatherEndsDone(t *testing.T) {
+	h := newHarness(t)
+	id := h.seedWorkplace(t, "ws-1", "key-1")
+	h.poster(applyRepo).closedIssue = true
+	if _, err := Apply(context.Background(), h.env, []Action{closecheckReturn(id)}); err != nil {
+		t.Fatalf("Apply: %v", err)
+	}
+	if got := h.poster(applyRepo).bodies; len(got) != 0 {
+		t.Errorf("posted %q, want no Returned", got)
+	}
+	if rows := h.history(t); rows[0].Open || rows[0].Outcome != runs.Done {
+		t.Errorf("row = %+v, want closed as done", rows[0])
+	}
+}
+
+// A close check that ended while the issue is open still gives back: criteria open.
+func TestApplyCloseCheckReturnOnOpenIssueStillReturns(t *testing.T) {
+	h := newHarness(t)
+	id := h.seedWorkplace(t, "ws-1", "key-1")
+	if _, err := Apply(context.Background(), h.env, []Action{closecheckReturn(id)}); err != nil {
+		t.Fatalf("Apply: %v", err)
+	}
+	if got := h.poster(applyRepo).bodies; len(got) != 1 || !strings.Contains(got[0], "🤖 Teruggegeven") {
+		t.Errorf("posted %q, want one Returned", got)
+	}
+	if rows := h.history(t); rows[0].Open || rows[0].Outcome != runs.Returned {
+		t.Errorf("row = %+v, want closed as returned", rows[0])
+	}
+}
+
+// Without a fresh read of the issue the tick does not give it back: the run stays open and the
+// action is deferred to the next tick.
+func TestApplyCloseCheckReturnWithUnreadableIssueWaits(t *testing.T) {
+	h := newHarness(t)
+	id := h.seedWorkplace(t, "ws-1", "key-1")
+	h.poster(applyRepo).issueErr = errors.New("forge down")
+	res, err := Apply(context.Background(), h.env, []Action{closecheckReturn(id)})
+	if err != nil {
+		t.Fatalf("Apply: %v, want no action error", err)
+	}
+	if got := h.poster(applyRepo).bodies; len(got) != 0 {
+		t.Errorf("posted %q, want no Returned", got)
+	}
+	if rows := h.history(t); !rows[0].Open {
+		t.Errorf("row = %+v, want still open", rows[0])
+	}
+	if len(res.Deferred) != 1 {
+		t.Errorf("Deferred = %q, want one entry", res.Deferred)
 	}
 }
 
@@ -1349,7 +1424,7 @@ func TestApplyReturnRunDiscard(t *testing.T) {
 	if _, err := Apply(context.Background(), h.env, []Action{a}); err != nil {
 		t.Fatalf("Apply: %v", err)
 	}
-	if got, want := h.log.all(), append(append([]string{"CreateComment"}, giveBackCalls...), "Discard"); !reflect.DeepEqual(got, want) {
+	if got, want := h.log.all(), append(append([]string{"CreateComment"}, needsActionGiveBackCalls...), "Discard"); !reflect.DeepEqual(got, want) {
 		t.Errorf("calls = %q, want %q", got, want)
 	}
 	if want := []string{"ws-1"}; !reflect.DeepEqual(h.wp.forgot, want) {
@@ -1757,8 +1832,8 @@ func TestApplyUnparkRemovesLabelSetsController(t *testing.T) {
 		labels, want []string
 		calls        []string
 	}{
-		{"label on", []string{"blocked_issue", "2-loc:mac"}, []string{"2-loc:mac"}, []string{"Issue", "EditIssue", "SetStatus"}},
-		{"label already off", []string{"2-loc:mac"}, []string{"2-loc:mac"}, []string{"Issue", "SetStatus"}},
+		{"label on", []string{"blocked_issue", "2-loc:mac"}, []string{"2-loc:mac"}, []string{"Issue", "EditIssue", "Issue", "Comments", "SetStatus"}},
+		{"label already off", []string{"2-loc:mac"}, []string{"2-loc:mac"}, []string{"Issue", "Issue", "Comments", "SetStatus"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			h := newHarness(t)
@@ -1777,6 +1852,50 @@ func TestApplyUnparkRemovesLabelSetsController(t *testing.T) {
 				t.Errorf("status sets = %q, want %q", p.sets, want)
 			}
 		})
+	}
+}
+
+// An unpark puts back the needs_action a block saved (issuestate.Restore), after the label is
+// off, and then moves the item to To do, not Controller: the human acts first. That holds for
+// a To do item and for a legacy On hold one. Dropping the Restore call, or ignoring what it
+// restored, turns this red.
+func TestApplyUnparkRestoresTheSavedAction(t *testing.T) {
+	for _, status := range []string{statusToDo, statusOnHold} {
+		t.Run(status, func(t *testing.T) {
+			h := newHarness(t)
+			p := h.poster(applyRepo)
+			p.labels, p.status = []string{"blocked_issue"}, status
+			p.comments = []protocol.Comment{{ID: 1, Body: issuestate.PendingMarker()}}
+			if _, err := Apply(context.Background(), h.env, []Action{{Kind: KindUnpark, Repo: applyRepo, Issue: 7, ItemID: "I7"}}); err != nil {
+				t.Fatalf("Apply: %v", err)
+			}
+			if want := []string{"needs_action"}; !reflect.DeepEqual(p.labels, want) {
+				t.Errorf("labels = %q, want %q", p.labels, want)
+			}
+			if len(p.bodies) != 1 || !strings.Contains(p.bodies[0], "pending_action_restored") {
+				t.Errorf("posts = %q, want one restored marker", p.bodies)
+			}
+			if want := []string{"I7 To do"}; !reflect.DeepEqual(p.sets, want) {
+				t.Errorf("status sets = %q, want %q", p.sets, want)
+			}
+		})
+	}
+}
+
+// A failed restore is logged and leaves the unpark itself green.
+func TestApplyUnparkLogsAFailedRestore(t *testing.T) {
+	h := newHarness(t)
+	p := h.poster(applyRepo)
+	p.labels, p.status, p.postErr = []string{"blocked_issue"}, statusToDo, errors.New("comment refused")
+	p.comments = []protocol.Comment{{ID: 1, Body: issuestate.PendingMarker()}}
+	if _, err := Apply(context.Background(), h.env, []Action{{Kind: KindUnpark, Repo: applyRepo, Issue: 7, ItemID: "I7"}}); err != nil {
+		t.Fatalf("Apply: %v", err)
+	}
+	if want := []string{"I7 Controller"}; !reflect.DeepEqual(p.sets, want) {
+		t.Errorf("status sets = %q, want %q", p.sets, want)
+	}
+	if got := h.out.String(); !strings.Contains(got, "#7: needs_action not restored: comment refused") {
+		t.Errorf("log = %q, want the restore error", got)
 	}
 }
 
@@ -2771,6 +2890,10 @@ func TestApplyRepostFailureDefers(t *testing.T) {
 // issuestate.Return (the label edit, the board item, the move to To do).
 var giveBackCalls = []string{"Issue", "Issue", "EditIssue", "IssueItem", "SetStatus"}
 
+// needsActionGiveBackCalls are giveBackCalls for needs_action: issuestate.Apply first reads the
+// comments, to close an open pending marker (the action a block saved).
+var needsActionGiveBackCalls = []string{"Issue", "Issue", "Comments", "EditIssue", "IssueItem", "SetStatus"}
+
 // wantGivenBack checks that issue 7 carries exactly label and moved to To do once. The board
 // Priority is never written: fakeForge has no SetPriority, so a write would panic.
 func wantGivenBack(t *testing.T, p *fakeForge, label string) {
@@ -2790,11 +2913,12 @@ func TestApplyReturnSetsToDoWithLabel(t *testing.T) {
 		reason  string
 		blocked bool
 		label   string
+		calls   []string
 	}{
-		{"reason_needs_brainstorm", false, "needs_session"},
-		{"reason_interactive", false, "needs_session"},
-		{"reason_pr_red", true, "blocked_issue"},
-		{"reason_silent", false, "needs_action"},
+		{"reason_needs_brainstorm", false, "needs_session", giveBackCalls},
+		{"reason_interactive", false, "needs_session", giveBackCalls},
+		{"reason_pr_red", true, "blocked_issue", giveBackCalls},
+		{"reason_silent", false, "needs_action", needsActionGiveBackCalls},
 	}
 	for _, tt := range tests {
 		t.Run(tt.label, func(t *testing.T) {
@@ -2804,7 +2928,7 @@ func TestApplyReturnSetsToDoWithLabel(t *testing.T) {
 			if _, err := Apply(context.Background(), h.env, []Action{a}); err != nil {
 				t.Fatalf("Apply: %v", err)
 			}
-			want := append(append([]string{"CreateComment"}, giveBackCalls...), "Stop")
+			want := append(append([]string{"CreateComment"}, tt.calls...), "Stop")
 			if got := h.log.all(); !reflect.DeepEqual(got, want) {
 				t.Errorf("calls = %q, want %q", got, want)
 			}

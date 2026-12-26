@@ -21,7 +21,7 @@ export interface ViewProps {
   depsOrder?: DepsOrder
   // Repos with a rank write in flight: their buttons are off.
   pendingRepos?: Set<string>
-  // StatusView only: keys of milestoneKey() and 'backlog'; null or absent = everything on.
+  // StatusView and DepsView: keys of milestoneKey() and 'backlog'; null or absent = everything on.
   milestoneFilter?: ReadonlySet<string> | null
   // StatusView only: the kinds of wait to show; null or absent = every kind.
   waitFilter?: ReadonlySet<WaitKind> | null

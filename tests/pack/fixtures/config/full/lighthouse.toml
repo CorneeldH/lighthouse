@@ -62,6 +62,8 @@ runs_on = "macos-latest"
 bot_client_id_var = "ID"
 bot_private_key_secret = "KEY"
 bot_login = "bot[bot]"
+test_duration_warn_minutes = 6
+test_job_names = ["go", "node"]
 [codex_usage]
 halt_pct_session = 1
 vraag_pct_week = 2
@@ -108,3 +110,4 @@ issue = "evidence"
 
 [init]
 dependabot = false
+local = true

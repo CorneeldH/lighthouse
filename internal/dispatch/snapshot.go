@@ -38,7 +38,11 @@ type Item struct {
 	Status   string `json:"status"`   // "Controller", "On hold" or "To do"; any with an open run
 	Priority string `json:"priority"` // option name, "" when unset
 	// PrioWeight is the priority weight of #445 (milestone rank and blockers); 0 for none.
-	PrioWeight     int             `json:"prio_weight,omitempty"`
+	PrioWeight float64 `json:"prio_weight,omitempty"`
+	// OpenMilestone: the issue has a milestone that is open (milestone work).
+	OpenMilestone bool `json:"open_milestone,omitempty"`
+	// RepoMilestones: the repo has at least one open milestone.
+	RepoMilestones bool            `json:"repo_milestones,omitempty"`
 	ItemUpdatedAt  time.Time       `json:"item_updated_at"`
 	IssueUpdatedAt time.Time       `json:"issue_updated_at"`
 	Labels         []string        `json:"labels,omitempty"` // label names of the issue

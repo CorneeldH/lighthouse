@@ -2,9 +2,13 @@ package forge
 
 import (
 	"fmt"
+	"net/http"
 	"reflect"
 	"slices"
+	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/CorneeldH/lighthouse/internal/forge/forgetest"
 )
@@ -513,4 +517,65 @@ func TestGitHubPlanIssuesFailures(t *testing.T) {
 			t.Errorf("planIssues = %v, %v, %v; want the error and no result", issues, open, err)
 		}
 	})
+}
+
+// slowTransport delays every request whose path contains match by delay and records the most
+// requests that matched at once.
+type slowTransport struct {
+	next  http.RoundTripper
+	match string
+	delay time.Duration
+	mu    sync.Mutex
+	cur   int
+	peak  int
+}
+
+func (s *slowTransport) RoundTrip(r *http.Request) (*http.Response, error) {
+	if !strings.Contains(r.URL.String(), s.match) {
+		return s.next.RoundTrip(r)
+	}
+	s.mu.Lock()
+	s.cur++
+	s.peak = max(s.peak, s.cur)
+	s.mu.Unlock()
+	defer func() { s.mu.Lock(); s.cur--; s.mu.Unlock() }()
+	select {
+	case <-time.After(s.delay):
+	case <-r.Context().Done():
+		return nil, r.Context().Err()
+	}
+	return s.next.RoundTrip(r)
+}
+
+const blockedByPath = "/dependencies/blocked_by"
+
+// Classification: logic. Fails when Planning reads the blockers one after the other, returns the
+// issues in the order the reads finish, or does not stop at the first failed read.
+func TestPlanningReadsBlockersInParallel(t *testing.T) {
+	srv, c := boardClient(t)
+	slow := &slowTransport{next: http.DefaultTransport, match: blockedByPath, delay: 100 * time.Millisecond}
+	c.HTTP = &http.Client{Transport: slow}
+	srv.Issues = map[int]map[string]any{}
+	srv.BlockedBy = map[int][]map[string]any{}
+	for n := 1; n <= 6; n++ {
+		srv.Issues[n] = planIssue(n, nil)
+		srv.BlockedBy[n] = []map[string]any{planBlocker(srv, "o/r", 100+n, "open")}
+	}
+	got, err := c.Planning(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if slow.peak < 2 {
+		t.Errorf("blocker reads at once = %d, want more than 1", slow.peak)
+	}
+	for i, pi := range got.Issues {
+		if pi.Number != i+1 || len(pi.BlockedBy) != 1 || pi.BlockedBy[0].Issue != 101+i {
+			t.Errorf("Issues[%d] = %+v, want #%d with blocker #%d (list order, own blocker)", i, pi, i+1, 101+i)
+		}
+	}
+
+	srv.Fail = map[string]int{"GET /repos/o/r/issues/3" + blockedByPath: http.StatusInternalServerError}
+	if _, err := c.Planning(t.Context()); err == nil || !strings.Contains(err.Error(), "500") {
+		t.Errorf("Planning with a failing blocker read = %v, want that 500 as the error", err)
+	}
 }

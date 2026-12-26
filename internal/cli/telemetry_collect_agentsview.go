@@ -29,6 +29,8 @@ const (
 	unlinkedHarness = "harness_not_linked"
 	stateOK         = "ok"
 	stateUnknown    = "unknown"
+	// stateNoCodexSource is an agentsview that answers but reads no Codex.
+	stateNoCodexSource = "no_codex_source"
 )
 
 // agentsviewHarnesses are the harnesses collect reads through agentsview in step 1 (#793);
@@ -47,28 +49,36 @@ type avPass struct {
 // collectAgentsview reads the Codex and OpenCode sessions of the repo from agentsview, one
 // session per root session (a child counts in its root), and stores the status of the source;
 // a dry run stores nothing. Every agentsview failure is a status line, never a failed transcript
-// and never an error: the Claude Code route does not depend on agentsview.
-func collectAgentsview(ctx context.Context, env collectEnv, st *store.Store, repo repoconfig.Repo, roots []string, opt collect.Options, sum *collectSummary) {
+// and never an error: the Claude Code route does not depend on agentsview. It returns the status
+// and the client of the pass, nil when agentsview is not configured or off, for the comparison.
+func collectAgentsview(ctx context.Context, env collectEnv, st *store.Store, repo repoconfig.Repo, roots []string, opt collect.Options, sum *collectSummary) (telemetry.SourceStatus, *agentsview.Client) {
 	checked := env.Now()
-	status := readAgentsview(ctx, avPass{env: env, st: st, opt: opt, sum: sum}, repo, roots)
+	status, client := readAgentsview(ctx, avPass{env: env, st: st, opt: opt, sum: sum}, repo, roots)
 	status.Repo, status.Source, status.CheckedAt = repo.Slug, agentsviewSource, checked
 	sum.addf("%s", statusLine(status))
 	if opt.DryRun {
-		return
+		return status, client
 	}
 	err := telemetry.InTransaction(ctx, st.DB, func(tx *telemetry.Tx) error { return tx.SetSourceStatus(ctx, status) })
 	if err != nil {
 		sum.addf("agentsview: status not stored: %v", err)
 	}
+	return status, client
 }
 
-// readAgentsview runs the pass and returns the state it ends in, without repo, source and time.
-func readAgentsview(ctx context.Context, p avPass, repo repoconfig.Repo, roots []string) telemetry.SourceStatus {
+// readAgentsview runs the pass and returns the state it ends in, without repo, source and time,
+// and the client once agentsview is configured.
+func readAgentsview(ctx context.Context, p avPass, repo repoconfig.Repo, roots []string) (telemetry.SourceStatus, *agentsview.Client) {
 	cfg, err := hostconfig.LoadAgentsView(p.env.HostToml)
 	if s, done := configStatus(cfg, err); done {
-		return s
+		return s, nil
 	}
 	p.client = agentsview.Client{BaseURL: cfg.URL, HTTP: &http.Client{Timeout: agentsviewTimeout}}
+	return p.read(ctx, repo, roots), &p.client
+}
+
+// read pings agentsview, lists the sessions and processes each root session of the repo.
+func (p avPass) read(ctx context.Context, repo repoconfig.Repo, roots []string) telemetry.SourceStatus {
 	if state, err := p.client.Ping(ctx); state != agentsview.StateOK {
 		return pingStatus(state, err)
 	}
@@ -135,7 +145,7 @@ func agentsviewSince(ctx context.Context, db *sql.DB, repo string, sinceLast boo
 		return time.Time{}
 	}
 	s, found, err := telemetry.ReadSourceStatus(ctx, db, repo, agentsviewSource)
-	if err != nil || !found || (s.State != stateOK && s.State != "no_codex_source") {
+	if err != nil || !found || !agentsviewAnswers(s.State) {
 		return time.Time{}
 	}
 	return s.CheckedAt.Add(-collect.CloseAfter)
@@ -191,17 +201,10 @@ func topOf(s agentsview.Session, byID map[string]agentsview.Session) agentsview.
 // line of its own, like a transcript's.
 func (p avPass) session(ctx context.Context, root agentsview.Session, children []agentsview.Session) error {
 	recorded := p.env.Now()
-	own, err := p.client.Messages(ctx, root.ID)
+	rd, err := avReading(ctx, p.client, root, children)
 	if err != nil {
 		return err
 	}
-	kids := map[string][]agentsview.Message{}
-	for _, c := range children {
-		if kids[c.ID], err = p.client.Messages(ctx, c.ID); err != nil {
-			return err
-		}
-	}
-	rd := collect.ReadingFromAgentsview(root, own, kids)
 	label := agentsviewSource + ":" + root.ID
 	out, err := collect.Process(ctx, p.st.DB, collect.Source{
 		SessionID: cmp.Or(root.SourceSessionID, root.ID), TranscriptPath: label, Reading: &rd,
@@ -211,6 +214,26 @@ func (p avPass) session(ctx context.Context, root agentsview.Session, children [
 	p.sum.Found++
 	p.sum.record(transcripts.Session{Path: label}, out, err, p.opt.DryRun)
 	return nil
+}
+
+// avReading reads the messages of root and its children and turns them into one reading.
+func avReading(ctx context.Context, c agentsview.Client, root agentsview.Session, children []agentsview.Session) (reading.Reading, error) {
+	own, err := c.Messages(ctx, root.ID)
+	if err != nil {
+		return reading.Reading{}, err
+	}
+	kids := map[string][]agentsview.Message{}
+	for _, k := range children {
+		if kids[k.ID], err = c.Messages(ctx, k.ID); err != nil {
+			return reading.Reading{}, err
+		}
+	}
+	return collect.ReadingFromAgentsview(root, own, kids), nil
+}
+
+// agentsviewAnswers reports whether state is one of a pass in which agentsview answered.
+func agentsviewAnswers(state string) bool {
+	return state == stateOK || state == stateNoCodexSource
 }
 
 // lastActivity is the mtime of an agentsview session: its last message, else its end, else its
@@ -241,7 +264,7 @@ func codexStatus(ctx context.Context, db *sql.DB, window []agentsview.Session, s
 	case err != nil:
 		return telemetry.SourceStatus{State: stateOK, Detail: "codex reviews not checked: " + err.Error()}
 	case reviewed:
-		return telemetry.SourceStatus{State: "no_codex_source", Detail: "a codex review in the window, no codex session"}
+		return telemetry.SourceStatus{State: stateNoCodexSource, Detail: "a codex review in the window, no codex session"}
 	}
 	return telemetry.SourceStatus{State: stateOK}
 }

@@ -1,0 +1,9 @@
+{
+  "name": "biome-only",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "devDependencies": {
+    "@biomejs/biome": "2.3.10"
+  }
+}

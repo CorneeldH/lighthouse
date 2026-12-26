@@ -36,6 +36,15 @@ import (
 const (
 	defaultAddr     = "127.0.0.1:8127"
 	shutdownTimeout = 10 * time.Second
+	// sharedForgeCalls is how many forge calls serve, or one read command, has in flight over all
+	// repos together.
+	sharedForgeCalls = 16
+	// serveCallTimeout is the time of one forge call of serve, its body included; waiting for a
+	// slot does not count.
+	serveCallTimeout = 10 * time.Second
+	// readCallTimeout is the time of one forge call of a read command (priorities, inbox,
+	// questions, returned): the 30 s of the plain client the tick keeps.
+	readCallTimeout = 30 * time.Second
 )
 
 func newServeCommand() *cobra.Command {
@@ -56,7 +65,7 @@ func newServeCommand() *cobra.Command {
 			}
 			ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM)
 			defer stop()
-			repos, slugs, err := forgeRepos(hostconfig.Path(), repo, forgeURL, os.Getenv, cmd.ErrOrStderr())
+			served, err := servedReposWith(hostconfig.Path(), repo, serveOpener(os.Getenv, forgeURL), cmd.ErrOrStderr())
 			if err != nil {
 				return err
 			}
@@ -71,7 +80,7 @@ func newServeCommand() *cobra.Command {
 			}
 			hub := loadHub(cmd.ErrOrStderr())
 			roots := repoRoots(cfg.Repos, repo)
-			return serve(ctx, addr, dbPath, repos, slugs, meta, brakeSettings{threshold: cfg.FaultAlertAfter, names: nodeNames(cfg)}, node, newLevelReader(cfg, repo), hub, roots, overviewInterval, server.PrioritiesInterval, cmd.ErrOrStderr())
+			return serve(ctx, addr, dbPath, served, meta, brakeSettings{threshold: cfg.FaultAlertAfter, names: nodeNames(cfg)}, node, newLevelReader(cfg, repo), hub, roots, overviewInterval, server.PrioritiesInterval, cmd.ErrOrStderr())
 		},
 	}
 	cmd.Flags().StringVar(&addr, "addr", defaultAddr, "address to listen on")
@@ -128,15 +137,48 @@ func envOr(key, def string) string {
 // that does not load is an error; a served repo that does not load, has a duplicate slug or
 // has no forge (no token, an Open error) gets one line on errOut and is skipped.
 func forgeRepos(hostToml, repo, forgeURL string, getenv func(string) string, errOut io.Writer) (sources []overview.RepoSource, slugs []string, err error) {
-	return forgeReposFallback(hostToml, repo, forgeURL, getenv, nil, errOut)
+	served, err := forgeReposFallback(hostToml, repo, forgeURL, getenv, nil, errOut)
+	return served.sources, served.slugs, err
 }
 
 // forgeReposFallback is forgeRepos with a token fallback (nil is none) for a repo whose token the
-// environment does not hold.
-func forgeReposFallback(hostToml, repo, forgeURL string, getenv func(string) string, fallback func(ctx context.Context, kind, host string) string, errOut io.Writer) (sources []overview.RepoSource, slugs []string, err error) {
-	o := newForgeOpener(getenv, forgeURL)
+// environment does not hold, for the read commands: their forges share one gate of
+// sharedForgeCalls and give each call readCallTimeout. The commands skip a repo that does not
+// open; its line is on errOut and it is in unopenable, for the sources of --json.
+func forgeReposFallback(hostToml, repo, forgeURL string, getenv func(string) string, fallback func(ctx context.Context, kind, host string) string, errOut io.Writer) (serveForge, error) {
+	o := gatedOpener(getenv, forgeURL, readCallTimeout)
 	o.tokenFallback = fallback
-	return forgeReposWith(hostToml, repo, o, errOut)
+	return servedReposWith(hostToml, repo, o, errOut)
+}
+
+// serveForge is what serve, or a read command, reads of the forge: the repos that open, the ones
+// that do not (with their reason), the slugs whose runs /api/runs shows, and the forge calls of a
+// repo so far.
+type serveForge struct {
+	sources    []overview.RepoSource
+	unopenable []server.Unopenable
+	slugs      []string
+	calls      func(slug string) int64 // nil counts nothing
+}
+
+// serveOpener is the opener of serve: one gate of sharedForgeCalls for all repos, and
+// serveCallTimeout per call.
+func serveOpener(getenv func(string) string, forgeURL string) *forgeOpener {
+	return gatedOpener(getenv, forgeURL, serveCallTimeout)
+}
+
+// gatedOpener is an opener whose forges share one gate of sharedForgeCalls and give each call
+// callTimeout.
+func gatedOpener(getenv func(string) string, forgeURL string, callTimeout time.Duration) *forgeOpener {
+	o := newForgeOpener(getenv, forgeURL)
+	o.gate, o.callTimeout = forge.NewGate(sharedForgeCalls), callTimeout
+	return o
+}
+
+// servedReposWith is forgeReposWith with the calls of the gate of o (gatedOpener).
+func servedReposWith(hostToml, repo string, o *forgeOpener, errOut io.Writer) (serveForge, error) {
+	sources, unopenable, slugs, err := forgeReposWith(hostToml, repo, o, errOut)
+	return serveForge{sources: sources, unopenable: unopenable, slugs: slugs, calls: o.gate.Calls}, err
 }
 
 // newTrusted is the NewTrusted of one overview source: every Build gets a fresh Trust, which is
@@ -146,28 +188,32 @@ func newTrusted(f forge.Forge, allowed []string) func() overview.Trusted {
 }
 
 // forgeReposWith is forgeRepos with the opener given, so a test can point the GitLab repos at
-// a fake through gitlabURL. The GitHub URL is o.githubURL, for GitHub repos only; production leaves gitlabURL empty.
-func forgeReposWith(hostToml, repo string, o *forgeOpener, errOut io.Writer) (sources []overview.RepoSource, slugs []string, err error) {
+// a fake through gitlabURL. The GitHub URL is o.githubURL, for GitHub repos only; production
+// leaves gitlabURL empty. It also returns each repo that does not open, at its place in the
+// configuration, with the reason of its line on errOut; its Slug is the configured path when the
+// repo did not load (the slug is then unknown or a duplicate).
+func forgeReposWith(hostToml, repo string, o *forgeOpener, errOut io.Writer) (sources []overview.RepoSource, unopenable []server.Unopenable, slugs []string, err error) {
 	cfg, err := hostconfig.LoadDispatch(hostToml)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	// serve never asks the token login, so no ctx of a request reaches the opener.
 	ctx := context.Background()
-	skip := func(path string, err error) {
+	skip := func(slug, path string, err error) {
 		_, _ = fmt.Fprintf(errOut, "lighthouse: skip %s: %s\n", path, oneLine(err))
+		unopenable = append(unopenable, server.Unopenable{Slug: slug, Reason: oneLine(err), Pos: len(sources) + len(unopenable)})
 	}
 	if len(cfg.Repos) == 0 {
 		if repo == "" {
-			return nil, nil, nil
+			return nil, nil, nil, nil
 		}
 		rf, err := o.forRepo(ctx, repoconfig.Repo{Slug: repo, Kind: "github"})
 		if err != nil {
-			skip(repo, err)
-			return nil, []string{repo}, nil
+			skip(repo, repo, err)
+			return nil, unopenable, []string{repo}, nil
 		}
 		return []overview.RepoSource{{Slug: repo, Src: rf.Forge, Labels: repoconfig.DefaultLabels(),
-			NewTrusted: newTrusted(rf.Forge, cfg.AnswerPermissions)}}, []string{repo}, nil
+			NewTrusted: newTrusted(rf.Forge, cfg.AnswerPermissions)}}, nil, []string{repo}, nil
 	}
 	for _, l := range repoconfig.LoadAll(cfg.Repos) {
 		path, r := l.Path, l.Repo
@@ -175,26 +221,32 @@ func forgeReposWith(hostToml, repo string, o *forgeOpener, errOut io.Writer) (so
 			slugs = append(slugs, r.Slug)
 		}
 		if l.Err != nil {
-			skip(path, l.Err)
+			skip(path, path, l.Err)
 			continue
 		}
 		rf, err := o.forRepo(ctx, r)
 		if err != nil {
-			skip(path, err)
+			skip(r.Slug, path, err)
 			continue
 		}
-		src := overview.RepoSource{Slug: r.Slug, Src: rf.Forge, Labels: r.Labels, Board: r.Board != nil || r.LabelStatus(),
-			NewTrusted: newTrusted(rf.Forge, cfg.AnswerPermissions),
-			Controller: r.LabelStatus() || r.Board != nil && r.Board.StatusOptions["Controller"] != ""}
-		if src.Board && !src.Controller {
-			_, _ = fmt.Fprintf(errOut, "lighthouse: %s: missing forge.board.status_options.Controller: overview shows every open issue\n", path)
-		}
-		sources = append(sources, src)
+		sources = append(sources, dispatchSource(r, rf, cfg.AnswerPermissions, path, errOut))
 	}
 	if repo != "" && !slices.Contains(slugs, repo) {
 		_, _ = fmt.Fprintf(errOut, "lighthouse: --repo %s ignored: serving the repos of [dispatch]\n", repo)
 	}
-	return sources, slugs, nil
+	return sources, unopenable, slugs, nil
+}
+
+// dispatchSource is the overview source of repo r of [dispatch] at path, narrowed to the issues
+// in Controller when its board has that option; a board without it gets one line on errOut.
+func dispatchSource(r repoconfig.Repo, rf repoForge, allowed []string, path string, errOut io.Writer) overview.RepoSource {
+	src := overview.RepoSource{Slug: r.Slug, Src: rf.Forge, Labels: r.Labels, Board: r.Board != nil || r.LabelStatus(),
+		NewTrusted: newTrusted(rf.Forge, allowed),
+		Controller: r.LabelStatus() || r.Board != nil && r.Board.StatusOptions["Controller"] != ""}
+	if src.Board && !src.Controller {
+		_, _ = fmt.Fprintf(errOut, "lighthouse: %s: missing forge.board.status_options.Controller: overview shows every open issue\n", path)
+	}
+	return src
 }
 
 // nodeRoutes returns the node-API handler when the host.toml at hostToml has [node], and nil
@@ -230,10 +282,11 @@ func nodeRoutes(hostToml string, cfg hostconfig.Dispatch, getenv func(string) st
 }
 
 // serve opens the store, listens on addr and serves until ctx is done, then shuts down
-// within shutdownTimeout. An empty dbPath means the default path. repos feed the forge endpoints,
-// and slugs pick the rows of the tick state that /api/runs shows. node, when not nil, is the
+// within shutdownTimeout. An empty dbPath means the default path. The repos of rs feed the forge
+// endpoints through one RepoCache (interval and prioInterval its build intervals), and its slugs
+// pick the rows of the tick state that /api/runs shows. node, when not nil, is the
 // node-API under /api/node/. levels, when not nil, serves the level endpoints. brake is read at startup: a changed fault_alert_after needs a restart.
-func serve(ctx context.Context, addr, dbPath string, repos []overview.RepoSource, slugs []string, meta server.RunsMeta, brake brakeSettings, node http.Handler, levels server.LevelReader, hub hostconfig.Hub, roots map[string]string,
+func serve(ctx context.Context, addr, dbPath string, rs serveForge, meta server.RunsMeta, brake brakeSettings, node http.Handler, levels server.LevelReader, hub hostconfig.Hub, roots map[string]string,
 	interval, prioInterval time.Duration, errOut io.Writer) error {
 	if dbPath == "" {
 		p, err := store.DefaultPath()
@@ -277,20 +330,22 @@ func serve(ctx context.Context, addr, dbPath string, repos []overview.RepoSource
 	rep := usage.DefaultReporter()
 	refreshCtx, cancelRefresh := context.WithCancel(ctx)
 	defer cancelRefresh()
-	read, _, stopped := startOverview(refreshCtx, repos, interval)
-	prioSrcs, prioForges := prioritySources(repos)
-	prioRead, prioPatch, prioStopped := startPriorities(refreshCtx, prioSrcs, read, prioInterval)
+	cache := server.NewRepoCache(rs.sources, rs.unopenable, cacheOptions(interval, prioInterval, rs.calls, errOut))
+	cacheStopped := make(chan struct{})
+	go func() {
+		defer close(cacheStopped)
+		cache.Run(refreshCtx)
+	}()
+	_, prioForges := prioritySources(rs.sources)
 	settingsAPI, settingsStopped := startSettings(refreshCtx, levels, prioForges, errOut)
+	slugs := rs.slugs
 	srv := &http.Server{Handler: server.New(web.FS(), server.Deps{
-		UI:         ui,
-		Report:     rep.Report,
-		Forge:      repos,
-		Overview:   read,
-		Priorities: prioRead,
-		Inbox:      serveInbox(repos, read, prioRead),
-		// Both are set together: the rank endpoint needs the forges and the cache patch.
-		PriorityForges:  prioForges,
-		PatchPriorities: prioPatch,
+		UI:             ui,
+		Report:         rep.Report,
+		Forge:          rs.sources,
+		Overview:       cache.Strict,
+		Cache:          cache,
+		PriorityForges: prioForges,
 		Leftovers: func(ctx context.Context) ([]workplace.Leftover, error) {
 			return workplace.Leftovers(ctx, st.DB)
 		},
@@ -333,10 +388,9 @@ func serve(ctx context.Context, addr, dbPath string, repos []overview.RepoSource
 			runErr = err
 		}
 	}
-	// The refresher stops before the store closes, also when serve ended on a serve error.
+	// The refreshers stop before the store closes, also when serve ended on a serve error.
 	cancelRefresh()
-	stopped()
-	prioStopped()
+	<-cacheStopped
 	settingsStopped()
 	if err := closeStores(); err != nil && runErr == nil {
 		runErr = err
@@ -344,14 +398,18 @@ func serve(ctx context.Context, addr, dbPath string, repos []overview.RepoSource
 	return runErr
 }
 
-// startOverview returns the reader of the forge overview. Without repos it builds on every read
-// (which reports forge.ErrNotConfigured), starts nothing and stopped is a no-op. With repos it
-// starts a Refresher on ctx that builds every interval, and retries a failed build after
-// server.RefreshRetry or interval, whichever is shorter; stopped blocks until its goroutine has
-// returned. patch is the Refresher's Modify; the overview has no use for it.
-func startOverview(ctx context.Context, repos []overview.RepoSource, interval time.Duration) (read func(context.Context) (overview.Overview, error), patch func(func(overview.Overview) overview.Overview) bool, stopped func()) {
-	build := func(ctx context.Context) (overview.Overview, error) { return overview.BuildAll(ctx, repos) }
-	return startRefresher(ctx, len(repos) > 0, build, interval, server.RefreshRetry)
+// cacheOptions are the RepoCache timings of serve: interval and prioInterval between builds,
+// each retry no longer than its interval, and one line on errOut per finished build.
+func cacheOptions(interval, prioInterval time.Duration, calls func(string) int64, errOut io.Writer) server.RepoCacheOptions {
+	return server.RepoCacheOptions{
+		RefreshInterval:    interval,
+		RefreshRetry:       min(server.RefreshRetry, interval),
+		PrioritiesInterval: prioInterval,
+		// A failed planning read costs API points, so it retries at PrioritiesRetry, not RefreshRetry.
+		PrioritiesRetry: min(server.PrioritiesRetry, prioInterval),
+		Log:             func(line string) { _, _ = fmt.Fprintln(errOut, line) },
+		Calls:           calls,
+	}
 }
 
 // prioritySources maps the overview sources to the prioritisation sources and to the forge of
@@ -378,44 +436,6 @@ func buildPriorities(ctx context.Context, repos []overview.RepoSource) ([]priori
 		return nil, err
 	}
 	return priorities.Build(ctx, srcs, ov)
-}
-
-// startPriorities returns the reader of the prioritisation lists, built by its own Refresher
-// so a slow planning read never delays the overview. Each build reads the overview through
-// overviewRead for the board statuses and passes its error on, and then calls priorities.Build.
-// Without srcs it builds on every read (which reports forge.ErrNotConfigured), starts nothing
-// and stopped is a no-op; otherwise it behaves as startOverview. patch changes the cached
-// lists in place, and does nothing (false) without a refresher.
-func startPriorities(ctx context.Context, srcs []priorities.Source, overviewRead func(context.Context) (overview.Overview, error),
-	interval time.Duration) (read func(context.Context) ([]priorities.Repo, error), patch func(func([]priorities.Repo) []priorities.Repo) bool, stopped func()) {
-	build := func(ctx context.Context) ([]priorities.Repo, error) {
-		if len(srcs) == 0 {
-			return nil, forge.ErrNotConfigured
-		}
-		ov, err := overviewRead(ctx)
-		if err != nil {
-			return nil, err
-		}
-		return priorities.Build(ctx, srcs, ov)
-	}
-	// A failed planning read costs API points, so it retries at PrioritiesRetry, not RefreshRetry.
-	return startRefresher(ctx, len(srcs) > 0, build, interval, server.PrioritiesRetry)
-}
-
-// startRefresher starts a Refresher of build on ctx when enabled, and returns its reader, its
-// patch (Modify; a no-op returning false when disabled) and a stopped that blocks until its
-// goroutine has returned. Disabled, the reader builds on every read and stopped is a no-op.
-func startRefresher[T any](ctx context.Context, enabled bool, build server.BuildFunc[T], interval, retry time.Duration) (read func(context.Context) (T, error), patch func(func(T) T) bool, stopped func()) {
-	if !enabled {
-		return build, func(func(T) T) bool { return false }, func() {}
-	}
-	r := server.NewRefresher(build, interval, min(retry, interval), server.BuildTimeout)
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		r.Run(ctx)
-	}()
-	return r.Latest, r.Modify, func() { <-done }
 }
 
 // nonNil returns slugs, nil as an empty list: serve without served repos shows no repo, where

@@ -452,3 +452,31 @@ func ApplyPlugin(doc *orderedjson.Object, name string) (changed bool) {
 	plugins.Set(name, true)
 	return true
 }
+
+// AutoModeSetupSkill is the key of Claude Code's auto-mode-setup skill in "skillOverrides".
+const AutoModeSetupSkill = "auto-mode-setup"
+
+// ApplyAutoModeSetupOff sets "skillOverrides"."auto-mode-setup" to "off", only when that key
+// is absent: Claude Code then never opens the "Teach auto mode about your environment?"
+// dialog, which blocks a headless run for as long as it is open. An existing value is the
+// project's own choice and stays, and so does every other key under "skillOverrides". The
+// object is created when missing or null (last in doc when the key is new); a
+// "skillOverrides" of another type is left alone. changed reports whether doc was modified.
+func ApplyAutoModeSetupOff(doc *orderedjson.Object) (changed bool) {
+	v, ok := doc.Get("skillOverrides")
+	if !ok || v == nil {
+		overrides := orderedjson.NewObject()
+		overrides.Set(AutoModeSetupSkill, "off")
+		doc.Set("skillOverrides", overrides)
+		return true
+	}
+	overrides, isObj := v.(*orderedjson.Object)
+	if !isObj {
+		return false
+	}
+	if _, has := overrides.Get(AutoModeSetupSkill); has {
+		return false
+	}
+	overrides.Set(AutoModeSetupSkill, "off")
+	return true
+}

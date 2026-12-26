@@ -8,7 +8,9 @@
 # that build: it runs on the previous checkout binary, or on `lighthouse` from the PATH.
 # Without any binary, or when the binary does not know the hook, the hooks in `blocking`
 # block (exit 2, message on stderr) and the others pass with a systemMessage.
-# Once the binary runs, its stdout, stderr and exit code pass through untouched.
+# Once the binary runs, its stdout, stderr and exit code pass through untouched, with one
+# exception: a checkout binary that stops on a key of lighthouse.toml it does not know (a merge
+# of main brought the key in before the rebuild) is retried once with `lighthouse` on the PATH.
 
 # Parameter expansion, not dirname: a hook on a PATH without tooling must still find itself.
 case $0 in
@@ -121,6 +123,7 @@ start_build() {
 }
 
 LH=
+checkout=false
 if [ "$dev" = true ] && [ ! -e "$bin/use-path" ] && command -v go >/dev/null 2>&1; then
   head=$(git -C "$root" rev-parse HEAD 2>/dev/null)
   if [ -n "$head" ] && { [ ! -x "$bin/lighthouse" ] || [ "$(cat "$bin/stamp" 2>/dev/null)" != "$head" ]; }; then
@@ -128,6 +131,7 @@ if [ "$dev" = true ] && [ ! -e "$bin/use-path" ] && command -v go >/dev/null 2>&
   fi
   if [ -x "$bin/lighthouse" ]; then
     LH="$bin/lighthouse"
+    checkout=true
   fi
 fi
 if [ -z "$LH" ]; then
@@ -141,7 +145,8 @@ LIGHTHOUSE_REPO_ROOT="${LIGHTHOUSE_REPO_ROOT:-$root}"
 export LIGHTHOUSE_REPO_ROOT
 
 err=
-trap 'rm -f "$err"' EXIT
+in=
+trap 'rm -f "$err" "$in"' EXIT
 trap 'exit 129' HUP
 trap 'exit 130' INT
 trap 'exit 143' TERM
@@ -156,8 +161,36 @@ if [ -z "$err" ]; then
   fi
   exit "$rc"
 fi
-"$LH" hook "$@" 2>"$err"
+# A checkout binary may have to be retried, so its payload is kept: stdin can be read only once.
+if [ "$checkout" = true ]; then
+  in=$(mktemp "${TMPDIR:-/tmp}/lighthouse-run.XXXXXX" 2>/dev/null) || in=
+  [ -n "$in" ] && cat >"$in"
+fi
+if [ -n "$in" ]; then
+  "$LH" hook "$@" 2>"$err" <"$in"
+else
+  "$LH" hook "$@" 2>"$err"
+fi
 rc=$?
+# A key in lighthouse.toml the checkout binary does not know: the file is newer than the binary,
+# as after a merge of main before the rebuild. `lighthouse` on the PATH may know it; if it does
+# not either, the hook still blocks, and the message names the binary, the key and the way out.
+if [ "$rc" -eq 2 ] && [ -n "$in" ] && grep -Eq ': unknown key [A-Za-z0-9_.-]+$' "$err"; then
+  stuck=true
+  key=$(sed -n 's/.*: unknown key \([A-Za-z0-9_.-]*\)$/\1/p' "$err" | head -n 1)
+  path_lh=$(command -v lighthouse 2>/dev/null)
+  if [ -n "$path_lh" ] && [ "$path_lh" != "$LH" ]; then
+    LH=$path_lh
+    "$LH" hook "$@" 2>"$err" <"$in"
+    rc=$?
+    grep -Eq ': unknown key [A-Za-z0-9_.-]+$' "$err" || stuck=false
+  fi
+  if [ "$stuck" = true ] && [ "$rc" -eq 2 ]; then
+    cat "$err" >&2
+    printf '%s\n' "COULD NOT CHECK: $LH does not know the key $key of lighthouse.toml (the config is newer than that binary) — run go install ./cmd/lighthouse, or create .lighthouse/bin/use-path to use the lighthouse on the PATH, which must know the key" >&2
+    exit 2
+  fi
+fi
 # An unknown hook: the binary is older than the registration. At dev that is the checkout
 # binary of the previous HEAD, or the PATH binary while the first build runs: warn, never block.
 if [ "$rc" -eq 3 ]; then

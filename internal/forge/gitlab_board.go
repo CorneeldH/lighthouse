@@ -377,6 +377,12 @@ func (g *GitLab) BoardItems(ctx context.Context) ([]BoardItem, error) {
 	return append(out, closed...), nil
 }
 
+// BoardStatuses is BoardItems: GitLab reads the blockers and closing MRs in the same two
+// queries, so there is no per-issue call to skip.
+func (g *GitLab) BoardStatuses(ctx context.Context) ([]BoardItem, error) {
+	return g.BoardItems(ctx)
+}
+
 // workItems reads every page of gitlabBoardItemsQuery with filter as its variables.
 func (g *GitLab) workItems(ctx context.Context, b *repoconfig.Board, filter map[string]any) ([]BoardItem, error) {
 	var out []BoardItem

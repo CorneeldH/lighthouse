@@ -26,9 +26,10 @@ commit, PR bodies with evidence and, with `codex`, adversarial reviews.
 | `go` | go | `go-lint-gate`, `go-imports-gate` (`go mod tidy -diff`) | `go-lint-gate` and `go-imports-gate` report `COULD NOT CHECK` at Stop; nothing was checked. |
 | `gofmt` | go | `gofmt-check` after every edit | `gofmt-check` blocks with `COULD NOT CHECK`. |
 | `golangci-lint` | go | `go-lint-gate` | `go-lint-gate` reports `COULD NOT CHECK` at Stop; nothing was linted. |
-| `npx` | node | `node-imports-gate` (knip), `node-complexity-gate` (eslint) | `node-imports-gate` and `node-complexity-gate` report `COULD NOT CHECK` at Stop; nothing was checked. |
+| `npx` | node | `node-imports-gate` (knip) | `node-imports-gate` reports `COULD NOT CHECK` at Stop; nothing was checked. |
 | `node` | node | the test gate `lighthouse gate node` | `lighthouse gate node` reports `COULD NOT CHECK` (exit 3); with 3 in `unchecked_exit_codes` the gate reports the commit as not tested. |
 | `npm` | node | the web checks of `lighthouse gate node` (`npm run …`) | As for `node`. |
+| `node` and `npm` (complexity) | node | `node-complexity-gate`: measures with its own pinned eslint, installed once into the lighthouse cache directory (`$XDG_CACHE_HOME/lighthouse` when that is an absolute path, else `~/.cache/lighthouse`, under `node-measure/`) with `npm ci --include=dev --ignore-scripts`; needs no eslint or `npm ci` in your repo | `node-complexity-gate` reports `COULD NOT CHECK` at Stop, with the reason (no `node`, no `npm`, install failed); nothing was measured. |
 | `osv-scanner` | go, python, node, expo | `vuln-scan`, the scan for vulnerable dependencies | The scan reports `COULD NOT CHECK`; no dependency was checked. |
 | `pwsh` | powershell | `powershell-lint-check` runs PSScriptAnalyzer in it | `powershell-lint-check` blocks with `COULD NOT CHECK` on every `.ps1` or `.psm1` file you edit. |
 | `PSScriptAnalyzer` (PowerShell module) | powershell | the rules of `powershell-lint-check` | As for `pwsh`. Install it with `Install-Module PSScriptAnalyzer -Scope CurrentUser` (or `-Scope AllUsers`, which needs admin rights); the hook sees either. |
@@ -140,6 +141,12 @@ and goes on (see [Requirements](#requirements)).
 - `lighthouse init --upgrade` replaces what an earlier `init` installed. A second `init`
   without `--upgrade` refuses. A unit you changed locally makes the whole run refuse, and nothing
   is written, unless you add `--force`.
+- `lighthouse init --local` installs without a trace in `git status`: the lighthouse block goes
+  to `CLAUDE.local.md`, the hooks to `.claude/settings.local.json`, and everything else is
+  excluded through `.git/info/exclude`. It writes no workflows, seeds or forge settings, refuses
+  with `--labels`, `--create-labels` or `--direction`, and does not convert a normal install.
+  Not yet covered: new linked worktrees, Codex and OpenCode. See
+  [local mode](architecture/init.md).
 - `lighthouse init --upgrade --audit` also shows the agent-audit summary that the first `init`
   shows after it wrote: conflicts between your hooks and permissions and lighthouse's, and
   project hooks that may do what a lighthouse hook does. It changes nothing; see

@@ -485,7 +485,7 @@ gemergde of gesloten PR van vóór `started_at` niet. `max_wait` en `max_runtime
 
 Een run met trigger `investigate` gaat niet door deze regels maar door een eigen afsluiting: zie *Het onderzoek van een Teruggegeven*.
 
-Regel 14: een nacontrole die op een ander issue wacht, eindigt in een Handoff naar zichzelf (`next: /lighthouse-close-issue <nr>`). Tick parkeert dat issue (zie *Blokkades*) en start de nacontrole opnieuw zodra de voorganger gesloten is. Een nacontrole waarvan elk open criterium code of docs in deze repo is, vinkt de afgeronde criteria af en eindigt zonder vraag in een Handoff `next: /lighthouse-start-issue <nr>` (#889); ook die run sluit als `handoff`, niet via regel 14. Eindigt een nacontrole zonder Handoff of Vraag, dan zijn de criteria open gebleven en geeft regel 14 die eigen reden. Ook een start-issue-run in een controller-run die vindt dat het werk al op de standaardbranch staat (`already done? likely`) eindigt in een Handoff `next: /lighthouse-close-issue <nr>` (rij 13c start die nacontrole), of in een Vraag bij twijfel of een mislukte fetch (`not measurable`). Eindigt ze zonder beide, dan geeft regel 14 *geen handoff of vraag*.
+Regel 14: een nacontrole die op een ander issue wacht, eindigt in een Handoff naar zichzelf (`next: /lighthouse-close-issue <nr>`). Tick parkeert dat issue (zie *Blokkades*) en start de nacontrole opnieuw zodra de voorganger gesloten is. Een nacontrole waarvan elk open criterium code of docs in deze repo is, vinkt de afgeronde criteria af en eindigt zonder vraag in een Handoff `next: /lighthouse-start-issue <nr>` (#889); ook die run sluit als `handoff`, niet via regel 14. Eindigt een nacontrole zonder Handoff of Vraag, dan zijn de criteria open gebleven en geeft regel 14 die eigen reden. De gather las het issue vóór het einde van de sessie, dus apply leest het issue opnieuw voordat het die Teruggegeven plaatst: is het issue intussen gesloten, dan sluit de run als `done` en komt er geen Teruggegeven (#1192). Kan apply het issue niet lezen, dan geeft deze tick het niet terug: de actie wordt uitgesteld en de run blijft open voor de volgende tick. Ook een start-issue-run in een controller-run die vindt dat het werk al op de standaardbranch staat (`already done? likely`) eindigt in een Handoff `next: /lighthouse-close-issue <nr>` (rij 13c start die nacontrole), of in een Vraag bij twijfel of een mislukte fetch (`not measurable`). Eindigt ze zonder beide, dan geeft regel 14 *geen handoff of vraag*.
 
 Regel 13: houdt de rem de fix-pr-start tegen (uitstel of weigering), dan vervalt de afsluiting van de run: ze blijft open en de volgende tick vindt dezelfde oorzaak opnieuw. Alleen een actieve blokkade (de issue-blokkade van de start), een al gebruikte sleutel of het plafond geeft Teruggegeven.
 
@@ -629,7 +629,8 @@ die met *wacht op permissie* (16) is teruggegeven laat zo geen claude achter die
 
 Een reden die alleen een handeling van een mens vraagt (en daarna kan hetzelfde werk door) post de
 controller als 🤖 Vraag met `need: do`, niet als Teruggegeven. Het issue blijft op `Controller`,
-zonder label; de status volgt de Vraag (`needs_action`, ook bij een blokkade). De redenen:
+zonder label; de status volgt de Vraag (`needs_action`, ook bij een blokkade, en dan zonder
+blokkadevlag). De redenen:
 
 | Reden | Waar | Wat de mens doet | Na "gedaan" |
 |---|---|---|---|
@@ -785,7 +786,7 @@ geen sessie, ook niet terwijl de rij op CI wacht.
 
 ### Beslispunten
 
-Drie momenten van de workflow-route zijn een *beslispunt* (zie de [woordenlijst](woordenlijst.md)): een vaste vraag,
+Vier momenten van de route en het antwoord op een Vraag van een run zijn een *beslispunt* (zie de [woordenlijst](woordenlijst.md)): een vaste vraag,
 vaste antwoorden en een vaste lijst van toegestane beslissers. De vloer van de pusher (worktree, policy, lint,
 sandbox, token) blijft staan: een besluit heft nooit een vloer op, en het punt wordt pas gevraagd als de vloer
 groen is.
@@ -795,15 +796,33 @@ groen is.
 | `workflow-push` | Mag de pusher deze wijziging van `.github/workflows/` pushen? | `yes` pusht; `no` geeft een Herstel | `rule`, `agent`, `human` | `agent` bij `review = "enforce"` in `host.toml`, anders `human` |
 | `workflow-merge` | Mag de pusher deze PR mergen, ook al wijzigt hij `.github/workflows/`? | `yes` merget; `no` start een fix-pr-run | `rule`, `agent`, `human` | `rule`: de merge van nu, zonder Vraag |
 | `decisions-change` | Mag deze PR de instelling `[decisions]` wijzigen? | `yes` laat de merge door; `no` start een fix-pr-run | alleen `human` | `human`, niet instelbaar |
+| `ci-rerun` | Is deze rode CI-job flaky (één keer opnieuw draaien) of echt rood? | `flaky` draait de job één keer opnieuw; `red` start een fix-pr-run; elk ander antwoord (ook `human`) laat de Vraag open | `rule`, `human` | `rule`: antwoord `red`, de fix-pr-route van nu |
+| `question` | Mag de aanbeveling van de run voor elke deelvraag worden overgenomen? | `recommended` hervat de run met de aanbevolen opties; `human` laat de Vraag bij de mens | `agent`, `human` | `human` |
 
-- **De instelling.** `[decisions.<punt>] decider = "rule" | "agent" | "human"` in `lighthouse.toml`, alleen voor
-  `workflow-push` en `workflow-merge` (zie [install.md](install.md#decisions-in-lighthousetoml)). Tick leest
+- **De instelling.** `[decisions.<punt>] decider = "rule" | "agent" | "human"` in `lighthouse.toml`, voor
+  `workflow-push`, `workflow-merge`, `ci-rerun` en `question` (zie [install.md](install.md#decisions-in-lighthousetoml)). Tick leest
   die tabel uit `origin/<default branch>` (na een `git fetch`; mislukt die fetch, dan geldt de laatst gehaalde ref), nooit uit de
   worktree van een run. Een fout in één punt (onbekend punt, onbekende of niet-toegestane beslisser, `agent` zonder
   reviewers in `host.toml`) laat dat punt terugvallen op `human`, niet op zijn standaard; de andere punten blijven gelden.
   Een `workflow-push` die iets anders zegt dan `review = "enforce"` in `host.toml` is één regel in het tick-log.
   Kan tick `origin/<default branch>` helemaal niet lezen, dan houdt het de push- en merge-pusherroutes van die repo
   deze tick vast: er start niets en er komt niets bij, de volgende tick probeert het opnieuw.
+- **`question`: de aanbeveling van de run.** Een 🤖 Vraag van een run met opties waarvan één per deelvraag als
+  aanbevolen staat, kan met `[decisions.question] decider = "agent"` zonder mens worden beantwoord. Antwoorden
+  `recommended` en `human`, standaard `human`; het object is `question:<comment-id>`. De *vloer*: een deelvraag
+  zonder of met meer dan één aanbevolen optie, een Vraag met `--command` en een Vraag met `need: do` (een
+  handeling van de mens) gaan ongeoordeeld naar de mens. Het *plafond*: tien machine-antwoorden per issue (geteld
+  uit de `runs`-rijen met dit besluit); de elfde Vraag gaat naar de mens. De *uitvoerder* is tick: de planner-regel
+  plant het oordeel, de applier roept de beoordelaar (`Env.JudgeQuestion`) en plaatst een 🤖 Besluit met de
+  regels `question:` en `taken:` (vraag en overgenomen opties) vóór de hervatting; daarna hervat tick de sessie
+  zoals bij de regel `answer`, dus via plaatsing en slots. Een oordeel `human`, een fout van de beoordelaar of
+  het ontbreken ervan laat de Vraag open bij de mens, met een gesloten rij zonder proces. Bij een fout of een
+  ontbrekende beoordelaar zegt het Besluit `COULD NOT CHECK` (de fout zelf staat alleen in het tick-log); bij een
+  bewust oordeel `human` heeft het geen toelichting. De beoordelaar ziet de Vraag, de issue-tekst en de nieuwste vertrouwde spec en plan, en kan alleen
+  `recommended` of `human` zeggen; hij kiest nooit een andere optie. Hij komt uit `[dispatch.question_judge]` in
+  `host.toml` (zie hieronder); zonder die tabel is `agent` een fout van het punt en geldt `human`. Anders dan bij
+  `workflow-push` vraagt `agent` hier geen reviewers. De beoordelaar draait alleen door tick, nooit via
+  `lighthouse run`.
 - **Zonder `[decisions]`** geeft tick de pusher geen `--decider`: alleen een punt dat de tabel noemt (ook met een
   fout, dan als `human`) krijgt er een. Zonder `--decider` op `lighthouse push-workflows` gedraagt de pusher zich als
   voorheen: geen 🤖 Besluit vóór een push, een merge zonder beslisveld in de 🤖 Klaar, en een push-Vraag zonder de
@@ -834,6 +853,26 @@ groen is.
 - **`no` op `workflow-merge` of `decisions-change`** start een fix-pr-run (sleutel `fixpr:<pr>:<gevraagde head>`) met de
   reden als oorzaak (`reason_decision_no`); bij het plafond van 3 fix-pr-runs gaat het issue terug met
   `reason_decision_no_ceiling`. Een `no` op een gesloten PR geeft het issue terug.
+- **`ci-rerun`.** Een rode eigen PR (open, geen fork, niet de default branch) met een falende job wordt alleen
+  een verzoek als de beslisser `human` is. Tick vraagt dan per rode job (kop `🤖 Vraag`, veld `point: ci-rerun`, veld
+  `job`, object `job:<pr>@<head>:<job>`) en wacht op `flaky` of `red`; de rij onder die sleutel is de
+  bron. Onder `rule` (de standaard) is het antwoord `red`: geen Vraag, de fix-pr-route van nu. `agent` is voor dit
+  punt niet toegestaan en valt terug op `human`, met een regel in het tick-log.
+  - **`flaky`** laat de tick zelf één rerun van die job doen op de head van het besluit: eerst het 🤖 Besluit, dan
+    `RerunJob(pr, head, job)` (GitHub: `POST /actions/jobs/{id}/rerun`, die alleen die ene job opnieuw draait; GitLab: het retry-eindpunt van de job). Staat de PR
+    dan op een andere head, dan doet een `flaky` niets en vraagt de volgende tick opnieuw op de nieuwe head.
+  - **`red`** start een fix-pr-run met `reason_ci_rerun_red`; bij het plafond van fix-pr-runs gaat het issue terug met
+    `reason_ci_rerun_red_ceiling`.
+  - **Overige antwoorden.** Vrije tekst en het antwoord `human` tellen onder de beslisser `human` niet als antwoord: de
+    Vraag blijft open tot `flaky` of `red`.
+  - **Plafond.** Per head telt `maxRerunsPerHead = 3` besluiten. Is het plafond bereikt en is er nog een rode job
+    zonder besluit, dan gaat het issue terug naar een mens met `reason_ci_rerun_ceiling`, niet de rode route. Zijn
+    alle rode jobs al besloten of gevraagd, dan volgt de rode route.
+  - **Geweigerde rerun.** Antwoordt de forge met 403 of 404 (of staat de head na de claim al ergens anders), dan
+    sluit de rij als `returned` met een reden die met `rerun refused: ` begint; de volgende tick geeft het issue
+    terug met `reason_ci_rerun_failed`.
+  - **Bekende beperking.** Direct na een geslaagde rerun kan de forge nog de oude rode run tonen; een fix-pr-run kan
+    dan starten voordat de uitslag van de rerun binnen is (de verouderd-rood-race, bewust niet opgelost).
 - **Het Besluit.** Elke beslissing staat als één veld `runs.decision` op de rij. Een beslissing van een mens of van
   `agent` is daarnaast één 🤖 Besluit-comment (punt, object, antwoord, beslisser, wie, link naar de Vraag); een `yes`
   van `rule` krijgt geen eigen Besluit, maar staat met punt, object, antwoord en beslisser in de push-notitie of de
@@ -860,7 +899,7 @@ groen is.
 - **Bekende grenzen.** Een `lighthouse run` met de hand leest `[decisions]` niet. Een oude (voor de migratie) Vraag van
   `workflow-push` geeft toestemming via het veld `sha` van de comment (niet aan de schrijver gebonden; zo was het al). Een `yes` op
   een Vraag van `decisions-change` voor een PR die niet meer open is, doet niets; het issue komt terug via de
-  idle-regel. Slaagt een Besluit-post en mislukt daarna de claim, dan kan er een tweede Besluit komen.
+  idle-regel. Slaagt een Besluit-post en mislukt daarna de claim, dan kan er een tweede Besluit komen. Bij `question` bereidt de applier de hervatting eerst voor (werkplek en bezet-controle) en vraagt pas daarna de beoordelaar; het Besluit komt direct vóór de claim. Een bezette werkplek of een mislukte voorbereiding stelt het oordeel dus uit zonder Besluit, en de volgende tick oordeelt opnieuw. Alleen een claim die na een geslaagde Besluit-post mislukt (een andere run nam de sleutel of het issue), laat een Besluit zonder rij achter; de volgende tick kan dan een tweede Besluit plaatsen.
 
 ### Een run waarvan de unit weg is
 
@@ -870,15 +909,28 @@ gemeten en niet actief, terwijl het forge nog geen `Done` voor de sessie meldt, 
 run in die tick terug en komt zijn slot vrij. De run moet minstens een minuut oud zijn en mag geen
 Handoff hebben: een unit die na een afgeronde run stopt, valt onder de gewone regels.
 
+**Het Software-profiel (#1207).** Daar draait claude in de gedeelde devcontainer, buiten de cgroup van
+de unit. De unit voert `devcontainer exec` uit en leeft zolang claude in de container leeft, dus de tick
+leest hem ook, maar markeert hem als gedeeld. Een gestopte unit alleen bewijst dan niets:
+`systemd-run --collect` ruimt een gestopte unit op, en een mislukte lezing ziet er hetzelfde uit. De run
+is pas dood als beide lezingen in dezelfde tick slagen en samen zeggen dat er niets meer loopt: de unit is
+gemeten en niet actief, en kenn-forge is met succes gelezen en noemt voor de werkplek geen sessie die nog
+`working` of `waiting` is. Een van beide alleen is niet genoeg: een actieve unit, een sessie die kenn-forge
+nog noemt, een mislukte lezing van een van beide, of een run jonger dan een minuut laat de run open. Heeft
+de run dan al een Handoff die de keten eindigt, dan sluit hij als `handoff` en start die Handoff; anders
+komt het issue terug met `reason_unit_gone`. Voor de andere profielen en voor een run op een node verandert
+er niets.
+
 | Wat de unit zegt | Reden in de 🤖 Teruggegeven |
 |---|---|
 | `Result=oom-kill` | `reason_unit_oom`, met de limiet van de unit (`MemoryMax=8G`) |
 | anders gestopt of onbekend | `reason_unit_gone`, met het `Result` van systemd |
 | actief, ook bij een lange of wachtende run | niets: alleen de tijdregels gelden |
-| niet te meten (andere node, Software-profiel, geen `unit_prefix`, een mislukte lezing) | niets |
+| niet te meten (andere node, geen `unit_prefix`, een mislukte lezing) | niets |
+| Software-profiel: unit gestopt, kenn-forge noemt geen lopende sessie | `reason_unit_gone`, of sluiten als `handoff` bij een Handoff die de keten eindigt |
+| Software-profiel: unit gestopt, maar kenn-forge noemt nog een sessie (of de lezing mislukte) | niets |
 
-Op een node en met het Software-profiel (claude draait dan buiten de cgroup van de unit) zegt een
-onbekende unit niets. De `memory_max_gb` van `host.toml` gaat alleen mee in de carrier van runs op deze
+Op een node zegt een onbekende unit niets. De `memory_max_gb` van `host.toml` gaat alleen mee in de carrier van runs op deze
 host. `OOMPolicy=stop` is de standaard van systemd: de kernel doodt één proces en systemd stopt daarna de
 hele unit. Of `OOMPolicy=continue` beter is, is niet getest en blijft aan het doel (`forge_agent.sh`).
 
@@ -1572,7 +1624,10 @@ vervallen. Een issue is *uitvoerend* als zijn laatste Handoff een `next` heeft b
 - **Terugzetten.** Een To do-item dat `OPEN` is, waarvan de laatste 🤖-comment (Rebased niet
   meegeteld) een eigen Geparkeerd is (auteur is de login van het token) en dat geen actieve voorganger
   meer heeft, gaat terug naar Controller (`unpark`): het label `blocked_issue` gaat eraf (ook als de
-  unblock-lane het al weghaalde) en de status wordt Controller. Dat geldt ook voor een voorganger in
+  unblock-lane het al weghaalde), een `needs_action` die de blokkade bewaarde komt terug (zie
+  [developer/labels.md](developer/labels.md), *3- — de blokkade*; een mislukte terugzet is een
+  logregel, geen mislukte `unpark`) en de status wordt Controller, of To do als `needs_action` terugkwam:
+  dan handelt eerst de mens. Dat geldt ook voor een voorganger in
   een andere repo. De volgende tick start de laatste Handoff. Een To do-item met een `needs_*`-label of
   `blocked_external` wordt niet teruggezet.
 - **Menselijk To do.** Een To do-item zonder eigen Geparkeerd als laatste protocol-comment (of met een
@@ -1718,7 +1773,7 @@ milestone (`Priority: N` in de beschrijving van een open milestone; bij M milest
 de factor M min de plaats, vanaf 0, waarop die rang voor het eerst staat in de oplopend gesorteerde
 rangen, zodat gelijke rangen een factor delen en een gat geen factor kost: rangen 1, 2, 5 geven 3, 2,
 1 en rangen 1, 1, 3 geven 3, 3, 1) plus, per issue dat op dit issue wacht, diens factor maal
-2^(k-1), met k de langste afstand; een cyclus telt als één groep. De tick leest daarvoor
+2^(k-1), met k de langste afstand, maal het aandeel van dit issue in het wachtende issue (dat deelt zijn waarde in gelijke delen over zijn blockers; vastzittend werk, `blocked_external` direct of via een keten, geeft alles aan zijn vastzittende blockers en niets aan gewone); een cyclus telt als één groep. De tick leest daarvoor
 `PrioInputs` (open issues met hun milestone en de open milestones) en leest geen
 `ClosedInMilestone` en geen `blocked_by`. Op GitHub gaat dat via de ETag-transport, zodat een
 ongewijzigde pagina een `304` is; GitLab heeft die transport niet en leest de pagina's elke keer
@@ -1740,10 +1795,51 @@ host. Per kandidaat, in deze volgorde; de eerste dichte rem geeft de uitstelteks
 | Pauze | de pauzevlag geldt (zie *Pauze*) | geen: de start valt weg, zonder defer |
 | Usage | niet gemeten, of `session_pct` >= `halt_pct_session`, of `week_pct` >= `halt_pct_week` | `usage: not measured`, met een bekende fout `usage: not measured (since 16:05: no session window in /usage output)`, of `usage: session 87%, week 40%` |
 | Geheugen | `MemAvailable` niet gemeten, of `MemAvailable - n x reserve_per_run_gb < min_mem_available_gb` | `memory: MemAvailable not measured` of `memory: MemAvailable 9.5 GiB - 1 x 3 GiB < 8 GiB` |
+| Geheugendruk | PSI `full` `avg60` (uit `/proc/pressure/memory`) >= `max_mem_pressure_pct`; `0` = uit; niet gemeten = open | `memory: pressure full avg60 10.1 % >= 5.0 %` |
+| CPU-druk | PSI `some` `avg60` (uit `/proc/pressure/cpu`) >= `max_cpu_pressure_pct`; `0` = uit; niet gemeten = open | `cpu: pressure some avg60 30.0 % >= 25.0 %` |
 | Plekken | `in_use` plus de al toegelaten starts >= `slots` | `slots: 4 of 4 in use` |
+| Milestone-plek | de start is van een issue zonder open milestone, de repo heeft minstens één open milestone, en na de al toegelaten starts is er nog maar één plek vrij (of minder) | `milestone: 1 of 3 slots free, one kept for milestone work` |
 | Software | profiel `software`, en `software_in_use` plus de al toegelaten software-starts >= `max_software` | `software: 2 of 2 in use` |
 
 - Triage gebruikt dezelfde uitsteltekst voor de usage-rem.
+- **Milestone-plek.** Wie met milestones werkt, zegt daarmee wat belangrijk is; de volgorde helpt
+  alleen tussen starts die tegelijk klaarstaan, niet als de plekken al vol zitten met werk zonder
+  milestone. Daarom houdt de rem de laatste vrije plek vrij: een start van een issue zonder open
+  milestone wacht zolang er nog maar één plek vrij is, in een repo met minstens één open milestone.
+  Er is geen instelling voor. Grenzen: een prio-gewicht boven 0 telt als werk met prioriteit, en
+  `P0` gaat voor de regel; een run die al een plek heeft, een hervatting en elke fix-pr-start vallen erbuiten; bij één
+  plek in totaal geldt de regel niet; op een node telt hij per node. Heeft de repo geen open
+  milestones, dan verandert er niets. Een milestone zonder `Priority: N` telt wel als milestone. De
+  reden staat bij het issue in de Queue.
+- **Geheugendruk.** De rem stelt een start of hervatting uit als de geheugendruk van de host hoog is,
+  ook als `MemAvailable` ruim genoeg is. Hij leest niet de regel `some`, maar alleen de regel `full` van
+  `/proc/pressure/memory` (PSI): het deel van de tijd dat alle taken tegelijk op geheugen wachten. Reden
+  voor `full` boven `SwapFree`: swap die voor 98 % vol staat bij PSI 0.0 is een host die rustig loopt,
+  en die mag de rem niet sluiten; de druk zelf is wat de host vertraagt. Reden voor `avg60` boven
+  `avg10` of `avg300`: `avg10` springt op een korte piek (een build die even aanzwelt) en `avg300`
+  reageert te laat; een minuut volgt een aanhoudende toestand en negeert een piek. Dezelfde rem geldt
+  niet voor een handmatige start, een run op een node, een lopende run (die wordt nooit gestopt) of een
+  close- of post-actie. Een niet gemeten druk laat de rem open: een ontbrekend `/proc/pressure/memory`
+  (een kernel zonder PSI) zonder melding, een onleesbaar of niet te ontleden bestand met één
+  regel op stderr. Dat is een bewuste uitzondering op "niet gemeten sluit de rem" voor de andere
+  remmen, omdat een host zonder PSI anders nooit meer start. De waarde 10.1 in de fixture van het
+  issue is een aangenomen waarde en de standaard 5.0 is een gekozen waarde, niet afgeleid uit metingen.
+- **Ruling AC4.** Een host met PSI boven 5.0 en zonder sleutel `max_mem_pressure_pct` stopt met
+  starten: de rem staat standaard aan waar PSI leesbaar is. Wie dat niet wil, zet de sleutel op `0`.
+- **CPU-druk.** De rem stelt een start of hervatting uit als de CPU-druk van de host hoog is, ook
+  als het geheugen ruim genoeg is. Hij leest de regel `some` van `/proc/pressure/cpu` (PSI), niet
+  `full`: bij een hele host komt `full` voor CPU zelden voor, en `some` is het deel van de tijd dat
+  minstens één taak op CPU wacht. Reden voor `avg60`: een minuut volgt een aanhoudende toestand en
+  negeert een korte piek, net als bij geheugendruk. De standaard 25.0 ligt ruim boven de 3,4 % van
+  11:44 en is een gekozen waarde, niet afgeleid uit metingen. De rem geldt niet voor een handmatige
+  start, een run op een node of een lopende run. Een niet gemeten druk laat de rem open, zoals bij
+  geheugendruk, zodat macOS zich gedraagt als nu.
+- **Ruling CPU-druk.** De rem staat standaard aan waar PSI leesbaar is; `max_cpu_pressure_pct = 0`
+  zet hem uit. De rem houdt alleen nieuwe starts tegen en remt een lopende run niet af. Een
+  CPU-grens per run (CPUWeight/CPUQuota) valt buiten dit issue, omdat software-runs in de cgroup
+  van de gedeelde container draaien.
+- **Verband met `slots`.** Met een rem op CPU- en geheugendruk kan `slots` hoger staan, omdat de
+  rem de pieken opvangt; `slots` zelf verandert niet.
 - Een run op een node (zie *Nodes* hieronder) kent een eigen rem: geen geheugentoets (het geheugen is
   niet van deze host) en de plekken van die node in plaats van `slots`. De pauze, usage en software
   gelden voor elke run. Uitstelteksten: `slots: 2 of 2 in use on <naam>` en, als het profiel zijn node
@@ -1775,8 +1871,8 @@ host. Per kandidaat, in deze volgorde; de eerste dichte rem geeft de uitstelteks
   de stop van een sessie, dan draait er één tick een run boven `slots` of `max_software`. De
   volgende tick telt beide, laat geen start door en stopt de sessie alsnog (na een Teruggegeven via
   regel 4).
-- Een usage-hervatting (de geparkeerde run na de reset, trigger `usage`) slaat Plekken en Software
-  over en telt er niet in mee: de run zit al in `in_use`. Hij telt wel mee in `n` van Geheugen.
+- Een usage-hervatting (de geparkeerde run na de reset, trigger `usage`) slaat Plekken, de milestone-plek
+  en Software over en telt er niet in mee: de run zit al in `in_use`. Hij telt wel mee in `n` van Geheugen.
 - Hetzelfde geldt voor de fix-pr-start van regel 13, als hij op de node en met het profiel van de
   run komt die in dezelfde tick sluit: die run zit al in `in_use` (of in de plekken van zijn
   node). Telde hij als nieuwe run, dan hielden open runs die op een rode PR wachten bij volle
@@ -1793,8 +1889,8 @@ host. Per kandidaat, in deze volgorde; de eerste dichte rem geeft de uitstelteks
   `deferred`, sleutel het issuenummer of `scheduled:<naam>`); de blokken *Queue* (elke reden behalve `night`) en *Night* tonen ze. Bij een
   pauze valt de start weg zonder defer, zodat tick zijn vingerafdruk bewaart; de pauzevlag zit zelf
   in de vingerafdruk.
-- [`lighthouse run`](#lighthouse-run) toetst alleen Pauze en Usage. Geheugen, Plekken en Software
-  slaat het over: wie een issue met de hand start, beslist zelf.
+- [`lighthouse run`](#lighthouse-run) toetst alleen Pauze en Usage. Geheugen, Plekken, de milestone-plek
+  en Software slaat het over: wie een issue met de hand start, beslist zelf.
 
 De markers en de pauzevlag staan beschreven in [usage-gate.md](usage-gate.md) (*Contract*).
 
@@ -1884,6 +1980,8 @@ repos = ["/home/me/repositories/lighthouse"]  # absolute paden van de main check
 slots = 4                    # lopende plus geparkeerde runs op de host
 max_software = 2             # runs tegelijk in het Software-profiel
 min_mem_available_gb = 8     # rem: MemAvailable - n x reserve >= min
+max_mem_pressure_pct = 5.0   # rem: PSI full avg60 < dit percentage; 0 = uit
+max_cpu_pressure_pct = 25.0  # rem: PSI some avg60 (CPU) < dit percentage; 0 = uit
 reserve_per_run_gb = 3       # reserve per lopende run
 memory_max_gb = 0            # geheugenlimiet van de unit van een run (MemoryMax), in GiB; 0 geeft er geen mee
 night = "21:00-08:00"        # venster voor `when: night`, lokale tijd
@@ -1935,6 +2033,21 @@ melding komt. Geldig is een positieve duur. Ook hier geldt: een oudere binary ke
 stopt elke tick op `dispatch.fault_alert_after: unknown key`; zet hem pas na de nieuwe binary en haal
 hem weg vóór je een oudere terugzet. `lighthouse serve` leest hem bij het opstarten, dus herstart serve
 na een wijziging.
+
+### `[dispatch.question_judge]`
+
+De beoordelaar van het beslispunt `question` (zie *Beslispunten*). Zonder deze tabel is `decider = "agent"` voor
+dat punt een fout en geldt `human`.
+
+```toml
+[dispatch.question_judge]
+settings = "~/.config/lighthouse/question-judge.json"   # pad van een Claude-instellingenbestand
+env      = ["ANTHROPIC_API_KEY"]                          # namen van variabelen die de beoordelaar mag zien
+```
+
+- `settings` krijgt `~` uitgebreid; tick leest het bestand bij het eerste oordeel. Een leesfout geeft per Vraag een
+  oordeel dat mislukt, dus `human`, en laat tick niet falen.
+- `env` noemt de variabelen die de beoordelaar van de omgeving van tick meekrijgt, voor zover gezet.
 
 ### `[dispatch.workflow_push]`
 
@@ -2062,7 +2175,7 @@ dat tijdens een run wijzigt, verplaatst die run dus niet. Een locatielabel dat n
 `locatie <waarde> onbekend` en `meer dan één locatielabel`. `[controller.locations]` zonder
 `[controller]` is een fout.
 
-`slots` en `max_software` zijn minstens 1, `min_mem_available_gb`, `reserve_per_run_gb` en `memory_max_gb` minstens 0.
+`slots` en `max_software` zijn minstens 1, `min_mem_available_gb`, `reserve_per_run_gb`, `memory_max_gb`, `max_mem_pressure_pct` en `max_cpu_pressure_pct` minstens 0 (een negatieve waarde is een fout; `max_mem_pressure_pct = 0` en `max_cpu_pressure_pct = 0` zetten de drukrem uit).
 
 **Geheugenlimiet, reserve en slots** (#1159). Drie getallen horen bij elkaar. `memory_max_gb` is wat één run
 echt mag gebruiken: de controller zet het als `memory_max` in de carrier, en een doel dat dat veld kent zet
@@ -2073,6 +2186,7 @@ limiet dekt: zet `reserve_per_run_gb` op `memory_max_gb` of hoger, anders mag de
 meer vraagt dan hij heeft gereserveerd. Het slechtste geval is `slots x memory_max_gb`; houd dat onder het
 geheugen van de host min `min_mem_available_gb`. Een run waarvan de unit door de kernel is gestopt omdat hij
 de limiet haalde, komt terug met `reason_unit_oom` en noemt die limiet (zie *Een run waarvan de unit weg is*).
+
 `repos` mag alleen absolute paden bevatten. Per rechtenprofiel kan `[dispatch.profiles.<naam>]` staan;
 de spec beschrijft de sleutels.
 
@@ -2214,3 +2328,56 @@ iemand die niet mag antwoorden (`answer_permissions`) blijft als open vraag in
 `GET /api/questions` staan: een onvertrouwd antwoord beantwoordt niet.
 
 De uitkomst en de reden van een gesloten geplande run staan in de runrij (`outcome`, `reason`).
+
+## Job `ci-test-duration`
+
+De job meldt een CI-testjob die te traag wordt (#1131): per testjob één issue zodra de mediaan van de
+laatste duren boven de grens ligt. Het `[[schedule]]`-blok noemt `job = "ci-test-duration"`; er zijn geen
+`params`. De grens en de namen staan in `lighthouse.toml`, niet in het blok.
+
+```toml
+[[schedule]]
+name = "ci-test-duration"
+job  = "ci-test-duration"
+cron = "0 6 * * *"
+```
+
+```toml
+[ci]
+test_duration_warn_minutes = 4          # standaard 4; "inf" zet de bewaking uit
+test_job_names = ["go", "node"]         # standaard leeg: elke job met "test" in de naam
+```
+
+**Zonder agent.** Zoals `measure-recovery` draait de job in het proces van de controller
+(`scheduled.Direct`): geen werkplek, geen branch, geen PR. Hij raakt geen check en geen bord en maakt
+nooit een check rood; het enige resultaat is een issue.
+
+**De poort.** De poort slaat over bij `monitoring off (inf)` en op GitLab altijd
+(`no job durations on gitlab`). Een fout bij het lezen van `lighthouse.toml` is een fout van de poort,
+geen skip.
+
+**De meting.** De job leest de job-duren van de laatste 5 geslaagde workflow-runs op de standaardbranch.
+Met `ci.test_job_names` tellen alleen die exacte namen; zonder telt elke job met `test` in de naam, in
+elke hoofdletter. Een job met minder dan 3 runs krijgt geen issue (te weinig meetpunten). De mediaan
+(bij een even aantal het gemiddelde van de twee middelste) moet strikt boven
+`ci.test_duration_warn_minutes` liggen; gelijk aan de grens is geen overschrijding. Heeft de
+standaardbranch geen enkele passende job, dan valt de job terug op de `pull_request`-runs van
+gemergede PR's; de tekst van het issue zegt dat. Die terugval geldt alleen als de standaardbranch geen
+enkele gekozen job heeft, niet bij een job met te weinig runs. Een run van een fork-PR waarvan de
+headbranch `main` heet kan meetellen. Per aanroep leest de job hoogstens 50 runs (en 5 pagina's).
+
+**Het issue per job.** Voor elke job boven de grens zonder open issue maakt de job er één met het label
+`ci-test-duration` (de job maakt het label zelf aan als het ontbreekt) en schrijft op regel 1 van de body
+een marker `<!-- lighthouse: {"kind":"ci-test-duration","version":1,"job":"…"} -->` met de jobnaam. Per
+jobnaam is er hoogstens één open issue: loopt de job opnieuw over de grens, dan overschrijft hij de body
+en de titel (die de mediaan draagt) van dat issue en maakt geen tweede. Hij vindt het issue aan het label
+`ci-test-duration` (hoofdlettergevoelig) plus de marker op regel 1; haalt iemand het label weg of verplaatst
+de marker, dan opent de volgende overschrijding een nieuw issue. Sluit een mens het issue, dan opent die
+ook een nieuw. De job sluit zelf niets.
+
+**De langzaamste tests.** Staat in het log van de nieuwste run een pytest-blok `slowest … durations`,
+dan noemt het issue de vijf langzaamste regels eruit. Zonder zo'n blok (geen pytest, geen
+`--durations`) of zonder log blijft dat deel weg; dat is geen fout.
+
+**Fouten.** Een fout bij één job (lezen van het log, schrijven van het issue) wordt verzameld en na de
+andere jobs gemeld; ze stopt de rest niet.
