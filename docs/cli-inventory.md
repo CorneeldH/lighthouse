@@ -47,9 +47,9 @@ Generated from the cobra tree by `TestCLIInventory`; do not edit by hand. Each c
 | `codex-usage read` | no | default | yes | yes | none |
 | `compare-reviewers` | yes | flag | yes | yes | none |
 | `complexity` | no | a parent command: without a subcommand it only reports a usage error | a parent command: the examples belong to its subcommands | yes | none |
-| `complexity check` | no | → #988 | yes | yes | none |
+| `complexity check` | no | flag | yes | yes | none |
 | `complexity roots` | no | it prints one Node root per line for the script that installs them | yes | yes | none |
-| `complexity show` | no | → #988 | yes | yes | none |
+| `complexity show` | no | flag | yes | yes | none |
 | `complexity tighten` | no | it writes the baseline file; the file is the result | yes | yes | none |
 | `config` | no | flag | yes | yes | none |
 | `config discard` | no | it writes files or forge state and prints one confirmation line; the exit code is the result | yes | yes | none |
