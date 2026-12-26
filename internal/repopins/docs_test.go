@@ -652,3 +652,14 @@ func TestGettingStartedInstallCommandsPerOS(t *testing.T) {
 func TestInstallHasUnblockLaneSection(t *testing.T) {
 	section(t, read(t, "docs", "install.md"), "Opt-in: the unblock lane")
 }
+
+// TestInstallNamesAgentsviewSources guards the agentsview section of docs/install.md: it names the
+// sources agentsview has to read for Codex and OpenCode (#1085).
+func TestInstallNamesAgentsviewSources(t *testing.T) {
+	body := read(t, "docs", "install.md")
+	for _, want := range []string{"~/.codex", "~/.codex-specreview", "$CODEX_SPECREVIEW_HOME", "OpenCode"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("docs/install.md does not name the agentsview source %q", want)
+		}
+	}
+}
