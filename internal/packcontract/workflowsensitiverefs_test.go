@@ -19,6 +19,7 @@ const (
 	sensitiveRefsCheckRun  = "lighthouse sensitive-refs check"
 	sensitiveRefsSecretEnv = "LIGHTHOUSE_SENSITIVE_REFS"
 	installGitleaksStep    = "install gitleaks"
+	sha256Env              = "SHA256"
 )
 
 type sensitiveRefsFile struct {
@@ -67,11 +68,12 @@ func TestSensitiveRefsWorkflowPinMatchesBinary(t *testing.T) {
 	if got := step.Env["VERSION"]; got != secretscan.GitleaksVersion {
 		t.Errorf("workflow VERSION %q, secretscan.GitleaksVersion %q", got, secretscan.GitleaksVersion)
 	}
-	if !regexp.MustCompile(`^[0-9a-f]{64}$`).MatchString(step.Env["SHA256"]) {
-		t.Errorf("SHA256 %q is no 64 hex characters", step.Env["SHA256"])
+	sha := step.Env[sha256Env]
+	if !regexp.MustCompile(`^[0-9a-f]{64}$`).MatchString(sha) {
+		t.Errorf("SHA256 %q is no 64 hex characters", sha)
 	}
-	if want := secretScanStepNamed(t, installGitleaksStep).Env["SHA256"]; step.Env["SHA256"] != want {
-		t.Errorf("SHA256 %q, secret-scan.yml checks %q", step.Env["SHA256"], want)
+	if want := secretScanStepNamed(t, installGitleaksStep).Env[sha256Env]; sha != want {
+		t.Errorf("SHA256 %q, secret-scan.yml checks %q", sha, want)
 	}
 	wantAll(t, step.Run, "sha256sum -c", `>> "$GITHUB_PATH"`)
 }
