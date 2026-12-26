@@ -93,6 +93,15 @@ type Env struct {
 	// JudgeQuestion judges whether the recommended options of a 🤖 Question may answer it
 	// (KindQuestionDecide); nil, an error or another verdict is human.
 	JudgeQuestion func(ctx context.Context, in QuestionInput) (QuestionVerdict, error)
+	// JudgeResume judges whether the work on an issue may continue without a human after its own
+	// 🤖 Investigated with needs_session (KindResumeDecide); nil, an error or another verdict is human.
+	JudgeResume func(ctx context.Context, in ResumeInput) (ResumeVerdict, error)
+	// JudgePermission judges whether a run may get the allow rule for the one tool and path of a
+	// permission prompt (KindPermissionDecide); nil, an error or another verdict is human.
+	JudgePermission func(ctx context.Context, in PermissionInput) (PermissionVerdict, error)
+	// JudgeAdopt judges whether a candidate of a scheduled job's decision issue becomes an issue
+	// (KindAdoptDecide); nil, an error or an unknown answer is human.
+	JudgeAdopt func(ctx context.Context, in AdoptInput) (AdoptVerdict, error)
 	// WorkPaths are paths.specs and paths.plans of a repo: a start whose handoff names a file
 	// under them puts it back from its chain in the issue (EnsureWorkFile). nil is no such check.
 	WorkPaths func(repo string) WorkPaths
@@ -389,14 +398,15 @@ func (ap applier) applyClose(ctx context.Context, a Action) error {
 	return nil
 }
 
-// closeAs closes run a.RunID with a.Outcome; the close of a permission stop keeps its resume prompt
-// on the row, as returned, for the next tick's permissionResume. A run another process already
-// closed is no error.
+// closeAs closes run a.RunID with a.Outcome; the close of a permission stop or decision keeps its
+// resume prompt, decision key and allow rule on the row for the next tick's permissionResume and
+// permissionSpent. A run another process already closed is no error.
 func (ap applier) closeAs(ctx context.Context, a Action) error {
-	if a.PermissionPrompt == "" {
+	p := runs.PermissionClose{Prompt: a.PermissionPrompt, Decision: a.PermissionDecision, AllowRule: a.AllowRule}
+	if p == (runs.PermissionClose{}) {
 		return ap.closeRun(ctx, a.RunID, a.Outcome, closeReason(a))
 	}
-	err := runs.ReleasePermission(ctx, ap.env.DB, a.RunID, closeReason(a), a.PermissionPrompt, ap.env.Now())
+	err := runs.ReleasePermissionAs(ctx, ap.env.DB, a.RunID, a.Outcome, closeReason(a), p, ap.env.Now())
 	if errors.Is(err, runs.ErrNotOpen) {
 		ap.logf("run %d: already closed", a.RunID)
 		return nil
@@ -788,7 +798,7 @@ func (ap applier) prepareStart(ctx context.Context, a Action, res *Result, now t
 		// A resume continues the session that made this work in this workspace: it is never
 		// handed back for it, whatever origin did meanwhile (#356). An investigation looks at
 		// that work, so it takes the workspace as it is (#546).
-		if a.Kind == KindResume || p.investigate {
+		if keepsOwnWork(a, p.investigate) {
 			p.own = nil
 		}
 	}
@@ -815,6 +825,13 @@ func (ap applier) prepareStart(ctx context.Context, a Action, res *Result, now t
 		return p, true, err
 	}
 	return p, false, nil
+}
+
+// keepsOwnWork reports whether a start takes the own work in its workspace as it is: a resume
+// continues the session that made it, an investigation looks at it, and the start of a resume
+// decision (trigger resume) continues the work of the run that gave the issue back.
+func keepsOwnWork(a Action, investigate bool) bool {
+	return a.Kind == KindResume || investigate || a.Trigger == triggerResume
 }
 
 // claimStart picks the session, relocates the handoff path and claims the run. done means start
@@ -926,6 +943,9 @@ func (ap applier) launchStart(ctx context.Context, a Action, res *Result, p star
 		Repo: a.Repo, Issue: a.Issue, SessionID: session, Mode: a.Mode, Profile: a.Profile,
 		Prompt: prompt, Native: a.Native, InstructionsFile: file, MCPConfig: env.MCPConfig(a.Profile),
 		MemoryMaxGB: env.MemoryMaxGB,
+		// The start of a resume decision continues on the own work of the run that gave back.
+		AcceptOwnWork: a.Trigger == triggerResume,
+		Allow:         a.Allow,
 	}
 	if env.PermissionMode != nil {
 		spec.PermissionMode = env.PermissionMode(a.Profile)

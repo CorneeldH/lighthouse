@@ -5,10 +5,13 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+
+	"github.com/CorneeldH/lighthouse/internal/telemetry/reading"
 )
 
 var (
 	commandArgsRe = regexp.MustCompile(`(?s)<command-args>(.*?)</command-args>`)
+	ignoreMarkRe  = regexp.MustCompile(`(?i)\bpre-?existing\b|\bpre existing\b|\balready (broken|failing)\b|\bunrelated\b|\bbestond al\b|\bbestaande (fout|storing|probleem)\b|\bniet door (deze|mijn) wijziging\b`)
 	leadingNum    = regexp.MustCompile(`^\s*#?(\d+)(?:\s|$)`)
 )
 
@@ -67,4 +70,48 @@ func toolTraffic(content json.RawMessage) (writes, asks, results []string) {
 		}
 	}
 	return writes, asks, results
+}
+
+const (
+	handoffSkill = "lighthouse-write-handoff"
+	blockToolUse = "tool_use"
+	blockText    = "text"
+	toolSkill    = "Skill"
+	toolBash     = "Bash"
+)
+
+func isHandoff(b blockJSON) bool {
+	return b.Type == blockToolUse && b.Name == toolSkill && strings.TrimPrefix(b.Input.Skill, "/") == handoffSkill
+}
+
+func isNewIssue(b blockJSON) bool {
+	if b.Type != blockToolUse || b.Name != toolBash {
+		return false
+	}
+	return strings.Contains(b.Input.Command, "lighthouse forge issue create") || strings.Contains(b.Input.Command, "gh issue create")
+}
+
+func isIgnoreMark(b blockJSON) bool {
+	return b.Type == blockText && ignoreMarkRe.MatchString(b.Text)
+}
+
+// scopeSignals counts handoff skill uses, issue-create commands and text blocks
+// that mark a failure as pre-existing, on an assistant line. Only numbers are kept.
+func scopeSignals(typ string, content json.RawMessage) reading.ScopeSignals {
+	var s reading.ScopeSignals
+	if typ != "assistant" {
+		return s
+	}
+	for _, b := range contentBlocks(content) {
+		if isHandoff(b) {
+			s.Handoffs++
+		}
+		if isNewIssue(b) {
+			s.NewIssues++
+		}
+		if isIgnoreMark(b) {
+			s.IgnoreMarks++
+		}
+	}
+	return s
 }

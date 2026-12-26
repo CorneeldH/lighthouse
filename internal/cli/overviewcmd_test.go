@@ -77,7 +77,7 @@ const (
 func TestQuestionsJSON(t *testing.T) {
 	fake := overviewFake(t, questionBody)
 	out, errOut, code := runOverview(t, overviewTestEnv(t, "t"), "questions", "--repo", "o/r", "--forge-url", fake.URL, "--json")
-	want := `{"questions":[{"repo":"o/r","number":7,"title":"T","url":"https://h/7","question":"A of B?","answer_url":"https://h/7#c1","need":"decide"}]}` + "\n"
+	want := `{"questions":[{"repo":"o/r","number":7,"title":"T","url":"https://h/7","question":"A of B?","answer_url":"https://h/7#c1","need":"decide","id":0,"options":[]}]}` + "\n"
 	if code != 0 || out != want {
 		t.Fatalf("questions --json = %d, %q (stderr %q); want 0, %q", code, out, errOut, want)
 	}

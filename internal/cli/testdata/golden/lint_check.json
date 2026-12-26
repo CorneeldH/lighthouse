@@ -1,0 +1,1 @@
+{"status":"findings","findings":[{"key":"shellcheck","path":".github/workflows","line":0,"message":"no CI step runs shellcheck"}]}

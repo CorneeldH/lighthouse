@@ -1,0 +1,1 @@
+{"status":"findings","findings":[{"key":"GO1","path":"new.go","line":1,"message":"bar — undeclared"}],"details":{"baseline":[{"key":"GO1","path":"old.go","line":3,"message":"foo — undeclared"}]}}

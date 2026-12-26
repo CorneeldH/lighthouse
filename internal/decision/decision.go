@@ -28,6 +28,9 @@ const (
 	PointDecisionsChange = "decisions-change"
 	PointCIRerun         = "ci-rerun"
 	PointQuestion        = "question"
+	PointResume          = "resume"
+	PointAdopt           = "adopt"
+	PointPermission      = "permission"
 )
 
 // The two answers every point has.
@@ -47,7 +50,24 @@ const (
 	AnswerRecommended = "recommended"
 )
 
-// AnswerHuman is the answer that leaves a Question to the human, at ci-rerun and question.
+// The answers of the resume point.
+const (
+	AnswerResume = "resume"
+)
+
+// The answers of the adopt point.
+const (
+	AnswerAdopt  = "adopt"
+	AnswerReject = "reject"
+)
+
+// The answers of the permission point.
+const (
+	AnswerAllow = "allow"
+)
+
+// AnswerHuman is the answer that leaves a Question to the human, at ci-rerun, question, resume,
+// adopt and permission.
 const (
 	AnswerHuman = "human"
 )
@@ -60,6 +80,9 @@ const (
 	ObjectPRHead
 	ObjectJob
 	ObjectQuestion
+	ObjectInvestigated
+	ObjectCandidate
+	ObjectPermission
 )
 
 // Answer is one answer of a point; Executes is true when the route carries the action out.
@@ -91,6 +114,7 @@ type Decision struct {
 	Request string      `json:"request,omitempty"` // URL of the Question; comment only
 	Advice  string      `json:"advice,omitempty"`  // "yes", "no" or ""; row only
 	Session string      `json:"session,omitempty"` // session of the run that owned the PR; row only (decisions-change)
+	Round   string      `json:"round,omitempty"`   // id of the scheduled round the decision fell in; row only (adopt)
 	// Question is the URL (or id) of the 🤖 Question the question point decided, and Option the
 	// adopted options of its sub-questions on one line ("<n>. <option> | ..."); comment only.
 	Question string `json:"question,omitempty"`
@@ -128,6 +152,21 @@ func Points() []Point {
 		{
 			Name: PointQuestion, Question: "decision_question_question", Object: ObjectQuestion,
 			Answers: []Answer{{ID: AnswerRecommended, Executes: true}, {ID: AnswerHuman}},
+			Allowed: []DeciderKind{KindAgent, KindHuman}, Default: KindHuman, Settable: true,
+		},
+		{
+			Name: PointResume, Question: "decision_question_resume", Object: ObjectInvestigated,
+			Answers: []Answer{{ID: AnswerResume, Executes: true}, {ID: AnswerHuman}},
+			Allowed: []DeciderKind{KindAgent, KindHuman}, Default: KindHuman, Settable: true,
+		},
+		{
+			Name: PointAdopt, Question: "decision_question_adopt", Object: ObjectCandidate,
+			Answers: []Answer{{ID: AnswerAdopt, Executes: true}, {ID: AnswerReject, Executes: true}, {ID: AnswerHuman}},
+			Allowed: []DeciderKind{KindAgent, KindHuman}, Default: KindHuman, Settable: true,
+		},
+		{
+			Name: PointPermission, Question: "decision_question_permission", Object: ObjectPermission,
+			Answers: []Answer{{ID: AnswerAllow, Executes: true}, {ID: AnswerHuman}},
 			Allowed: []DeciderKind{KindAgent, KindHuman}, Default: KindHuman, Settable: true,
 		},
 	}
@@ -206,6 +245,39 @@ func ParseObjectJob(obj string) (pr int, head, job string, ok bool) {
 
 // ObjectQuestionOf names a Question comment as the object of a decision.
 func ObjectQuestionOf(commentID int64) string { return "question:" + strconv.FormatInt(commentID, 10) }
+
+// ObjectInvestigatedOf names an investigated hand-back comment as the object of a decision.
+func ObjectInvestigatedOf(commentID int64) string {
+	return "investigated:" + strconv.FormatInt(commentID, 10)
+}
+
+// ObjectCandidateOf names a candidate of a scheduled job's form in decision issue issue as the
+// object of a decision.
+func ObjectCandidateOf(job string, issue int, key string) string {
+	return fmt.Sprintf("candidate:%s:%d:%s", job, issue, key)
+}
+
+// ParseObjectCandidate is the inverse of ObjectCandidateOf; the job has no colon and the key is
+// the rest, so it may contain colons. ok is false for any other shape.
+func ParseObjectCandidate(obj string) (job string, issue int, key string, ok bool) {
+	rest, found := strings.CutPrefix(obj, "candidate:")
+	if !found {
+		return "", 0, "", false
+	}
+	job, rest, found = strings.Cut(rest, ":")
+	if !found || job == "" {
+		return "", 0, "", false
+	}
+	num, key, found := strings.Cut(rest, ":")
+	if !found || key == "" {
+		return "", 0, "", false
+	}
+	issue, err := strconv.Atoi(num)
+	if err != nil || issue <= 0 {
+		return "", 0, "", false
+	}
+	return job, issue, key, true
+}
 
 // ParseObjectQuestion is the inverse of ObjectQuestionOf; ok is false for any other shape.
 func ParseObjectQuestion(obj string) (id int64, ok bool) {

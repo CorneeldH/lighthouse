@@ -284,3 +284,119 @@ func TestAgentAnswerPromptNamesTheDecision(t *testing.T) {
 		t.Errorf("footer or human label left in %q", got)
 	}
 }
+
+func answerFields() QuestionFields {
+	return QuestionFields{Questions: []Question{
+		{Question: "Which db?", Options: []Option{{Text: "sqlite"}, {Text: "postgres"}}},
+		{Question: "Ship it?", Options: []Option{{Text: "yes"}, {Text: "no"}}},
+	}}
+}
+
+func TestRenderAnswerFixed(t *testing.T) {
+	got, err := RenderAnswer(answerFields(), []int{0, 1}, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "1. Which db? → sqlite\n2. Ship it? → no"
+	if got != want {
+		t.Fatalf("RenderAnswer = %q, want %q", got, want)
+	}
+}
+
+// Classification: logic. Red when a single sub-question is answered in the numbered form, which
+// tick does not read as the option of a hands Question ("geef terug" would count as done).
+func TestRenderAnswerSingleIsBareOption(t *testing.T) {
+	f := QuestionFields{Questions: []Question{{Question: "Pusher aan?", Options: []Option{{Text: "gedaan"}, {Text: "geef terug"}}}}}
+	got, err := RenderAnswer(f, []int{1}, "")
+	if err != nil || got != "geef terug" {
+		t.Fatalf("RenderAnswer = %q, %v; want %q", got, err, "geef terug")
+	}
+}
+
+func TestRenderAnswerRejects(t *testing.T) {
+	noOptions := QuestionFields{Questions: []Question{{Question: "Why?"}}}
+	cases := map[string]struct {
+		f      QuestionFields
+		choice []int
+		free   string
+	}{
+		"choice too high": {answerFields(), []int{0, 2}, ""},
+		"choice negative": {answerFields(), []int{-1, 0}, ""},
+		"too few choices": {answerFields(), []int{0}, ""},
+		"empty free":      {noOptions, nil, "  "},
+		"robot free":      {noOptions, nil, Robot + " Decision"},
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			if got, err := RenderAnswer(c.f, c.choice, c.free); err == nil {
+				t.Fatalf("RenderAnswer = %q, want an error", got)
+			}
+		})
+	}
+}
+
+func TestRenderAnswerFree(t *testing.T) {
+	f := QuestionFields{Questions: []Question{{Question: "Continue?"}}}
+	got, err := RenderAnswer(f, nil, "ja, door")
+	if err != nil || got != "ja, door" {
+		t.Fatalf("RenderAnswer = %q, %v; want %q", got, err, "ja, door")
+	}
+}
+
+// questionHeader is a 🤖 Question header with the given session and fields.
+func questionHeader(session string, fields map[string]string) Header {
+	return Header{Kind: KindQuestion, Session: session, Fields: fields}
+}
+
+// onPoint is the fields of a Question on point about PR 1 on head abc, plus extra.
+func onPoint(point string, extra map[string]string) map[string]string {
+	f := map[string]string{"point": point, "pr": "1", "head": "abc"}
+	for k, v := range extra {
+		f[k] = v
+	}
+	return f
+}
+
+func TestGrantsRights(t *testing.T) {
+	sha := map[string]string{"sha": "abc"}
+	cases := map[string]struct {
+		h    Header
+		want bool
+	}{
+		"pusher sha no session": {questionHeader("", sha), true},
+		"merge point":           {questionHeader("", onPoint(PointWorkflowMerge, nil)), true},
+		"decisions point":       {questionHeader("", onPoint(PointDecisionsChange, nil)), true},
+		"ci-rerun point":        {questionHeader("", onPoint(PointCIRerun, map[string]string{"job": "build"})), false},
+		"plain session":         {questionHeader("s1", nil), false},
+		"sha with session":      {questionHeader("s1", sha), false},
+		"merge without pr":      {questionHeader("", map[string]string{"point": PointWorkflowMerge}), false},
+		"not a question":        {Header{Kind: KindDecision, Fields: sha}, false},
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			if got := GrantsRights(c.h); got != c.want {
+				t.Fatalf("GrantsRights = %v, want %v", got, c.want)
+			}
+		})
+	}
+}
+
+func TestIsPointQuestion(t *testing.T) {
+	cases := map[string]struct {
+		fields map[string]string
+		want   bool
+	}{
+		"merge":                {onPoint(PointWorkflowMerge, nil), true},
+		"decisions":            {onPoint(PointDecisionsChange, nil), true},
+		"ci-rerun with job":    {onPoint(PointCIRerun, map[string]string{"job": "build"}), true},
+		"ci-rerun without job": {onPoint(PointCIRerun, nil), false},
+		"pusher":               {map[string]string{"sha": "abc"}, false},
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			if got := IsPointQuestion(questionHeader("", c.fields)); got != c.want {
+				t.Fatalf("IsPointQuestion = %v, want %v", got, c.want)
+			}
+		})
+	}
+}

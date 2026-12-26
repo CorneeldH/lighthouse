@@ -1,0 +1,1 @@
+{"status":"findings","findings":[{"key":"vuln-scan","path":"","line":0,"message":".github/workflows/lighthouse-vuln-scan.yml is missing: vuln-scan does not run in CI"}],"details":{"unchecked":["hook shell-lint-check.sh is not installed"]}}

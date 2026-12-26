@@ -19,7 +19,7 @@ uv run --script .lighthouse/scripts/demo_video/demo_video.py <command> <video di
 ```
 
 The commands are `check`, `voice` (`--estimate` shows the cost only), `record` (`--part <key>`,
-repeatable, re-records one part), `build` (`--silent` makes a silent video) and `verify`. Each
+repeatable, re-records one part), `build` (`--silent` makes a silent video), `verify` and `scan` (fails with exit 1 when the ElevenLabs key stands in any file of the video directory). Each
 can run on its own and skips what is still current. Exit 0 is good, 1 rejected, 2 wrong usage,
 3 could not be run; [references/fallbacks.md](references/fallbacks.md) says what to do on each.
 
@@ -82,6 +82,11 @@ subtitles (they are separate tracks, so the frames do not show them).
 
 ### 7. Delivery
 
+First run `scan`: it must exit 0, so the ElevenLabs key stands in no file of the video directory.
+Exit 2 with the line `geen sleutel ingesteld, niets te scannen` (a silent video: no key exists)
+means there is nothing to scan for: delivery may go on. Any other exit 2 (`geen bruikbare sleutel`:
+an unusable key file or a key shorter than 8 characters) means a key exists and was not scanned:
+fix the key first, do not deliver.
 Report duration, number of subtitles in each language, voice or silent, every fallback used, and
 the paths of `output/<name>.mp4`, the subtitle files, `index.html` and `report.md` (the report
 holds the numbers too). Publish only when the user asks: read

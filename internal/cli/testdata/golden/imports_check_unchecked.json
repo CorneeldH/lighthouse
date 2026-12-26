@@ -1,0 +1,1 @@
+{"status":"findings","findings":[{"key":"GO1","path":"x.go","line":3,"message":"foo — undeclared"}],"details":{"unchecked":["no venv"]}}

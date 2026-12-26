@@ -1,0 +1,181 @@
+{
+ "schema_version": 1,
+ "go_module": "github.com/CorneeldH/lighthouse",
+ "files": [
+  {
+   "file_name": "decide.go",
+   "mutations": [
+    {
+     "id": "internal/pusher/decide.go:decisionPostWaits:ARITHMETIC_BASE#1",
+     "package": "github.com/CorneeldH/lighthouse/internal/pusher",
+     "function": "decisionPostWaits",
+     "type": "ARITHMETIC_BASE",
+     "status": "LIVED",
+     "original": "var decisionPostWaits = []time.Duration{0, 2 * time.Second, 10 * time.Second}",
+     "mutated": "var decisionPostWaits = []time.Duration{0, 2 / time.Second, 10 * time.Second}",
+     "elapsed": 33.469974757,
+     "timeout_used": 91.476,
+     "line": 24,
+     "column": 46,
+     "end_line": 24,
+     "end_column": 47
+    },
+    {
+     "id": "internal/pusher/decide.go:push.decider:CONDITIONALS_NEGATION#1",
+     "package": "github.com/CorneeldH/lighthouse/internal/pusher",
+     "function": "push.decider",
+     "type": "CONDITIONALS_NEGATION",
+     "status": "KILLED",
+     "original": "\t\tif p.req.Config.Review == hostconfig.ReviewEnforce {",
+     "mutated": "\t\tif p.req.Config.Review != hostconfig.ReviewEnforce {",
+     "tests_run": [
+      "github.com/CorneeldH/lighthouse/internal/pusher.TestAnswerToMovedQuestionDoesNotPush",
+      "github.com/CorneeldH/lighthouse/internal/pusher.TestAttachmentRefusesASymlinkedDir",
+      "github.com/CorneeldH/lighthouse/internal/pusher.TestDecidePushNoDeciderKeepsToday"
+     ],
+     "killed_by": [
+      "github.com/CorneeldH/lighthouse/internal/pusher.TestRedQuestionRowCarriesObject"
+     ],
+     "elapsed": 0.527553621,
+     "timeout_used": 60,
+     "line": 34,
+     "column": 26,
+     "end_line": 34,
+     "end_column": 28
+    },
+    {
+     "id": "internal/pusher/decide.go:push.decidePush:CONDITIONALS_NEGATION#1",
+     "package": "github.com/CorneeldH/lighthouse/internal/pusher",
+     "function": "push.decidePush",
+     "type": "CONDITIONALS_NEGATION",
+     "status": "KILLED",
+     "original": "\tif kind == decision.KindRule {",
+     "mutated": "\tif kind != decision.KindRule {",
+     "tests_run": [
+      "github.com/CorneeldH/lighthouse/internal/pusher.TestAnswerToMovedQuestionDoesNotPush",
+      "github.com/CorneeldH/lighthouse/internal/pusher.TestAttachmentRefusesASymlinkedDir",
+      "github.com/CorneeldH/lighthouse/internal/pusher.TestDecidePushAgentIntentRejectAsks"
+     ],
+     "killed_by": [
+      "github.com/CorneeldH/lighthouse/internal/pusher.TestDecidePushAgentIntentRejectAsks"
+     ],
+     "elapsed": 0.555852154,
+     "timeout_used": 69.341516031,
+     "line": 53,
+     "column": 10,
+     "end_line": 53,
+     "end_column": 12
+    },
+    {
+     "id": "internal/pusher/decide.go:push.decidePush:CONDITIONALS_NEGATION#2",
+     "package": "github.com/CorneeldH/lighthouse/internal/pusher",
+     "function": "push.decidePush",
+     "type": "CONDITIONALS_NEGATION",
+     "status": "KILLED",
+     "original": "\tq = questionInput{sha: c.SHA, diff: diff, hint: hintPermit, point: p.req.Decider != \"\",",
+     "mutated": "\tq = questionInput{sha: c.SHA, diff: diff, hint: hintPermit, point: p.req.Decider == \"\",",
+     "tests_run": [
+      "github.com/CorneeldH/lighthouse/internal/pusher.TestAnswerToMovedQuestionDoesNotPush",
+      "github.com/CorneeldH/lighthouse/internal/pusher.TestAttachmentRefusesASymlinkedDir",
+      "github.com/CorneeldH/lighthouse/internal/pusher.TestDecidePushAgentIntentRejectAsks"
+     ],
+     "killed_by": [
+      "github.com/CorneeldH/lighthouse/internal/pusher.TestDecidePushAgentNoAsks"
+     ],
+     "elapsed": 1.307689632,
+     "timeout_used": 66.968603655,
+     "line": 56,
+     "column": 83,
+     "end_line": 56,
+     "end_column": 85
+    },
+    {
+     "id": "internal/pusher/decide.go:push.reviewRed:CONDITIONALS_NEGATION#1",
+     "package": "github.com/CorneeldH/lighthouse/internal/pusher",
+     "function": "push.reviewRed",
+     "type": "CONDITIONALS_NEGATION",
+     "status": "KILLED",
+     "original": "\tcase kind == decision.KindAgent:",
+     "mutated": "\tcase kind != decision.KindAgent:",
+     "killed_by": [
+      "github.com/CorneeldH/lighthouse/internal/pusher.TestQuestionRowCarriesObjectWithoutDecider"
+     ],
+     "elapsed": 2.15173121,
+     "timeout_used": 91.476,
+     "line": 87,
+     "column": 12,
+     "end_line": 87,
+     "end_column": 14
+    },
+    {
+     "id": "internal/pusher/decide.go:push.machineYes:CONDITIONALS_NEGATION#4",
+     "package": "github.com/CorneeldH/lighthouse/internal/pusher",
+     "function": "push.machineYes",
+     "type": "CONDITIONALS_NEGATION",
+     "status": "LIVED",
+     "original": "\tif d.By == TopicIntent {",
+     "mutated": "\tif d.By != TopicIntent {",
+     "tests_run": [
+      "github.com/CorneeldH/lighthouse/internal/pusher.TestDecidePushAgentYes",
+      "github.com/CorneeldH/lighthouse/internal/pusher.TestDecidePushHumanIntentApproves",
+      "github.com/CorneeldH/lighthouse/internal/pusher.TestDecidePushMachineYesStoresDecision"
+     ],
+     "elapsed": 1.432386502,
+     "timeout_used": 60,
+     "line": 142,
+     "column": 10,
+     "end_line": 142,
+     "end_column": 12
+    },
+    {
+     "id": "internal/pusher/decide.go:sleepCtx:CONDITIONALS_BOUNDARY#1",
+     "package": "github.com/CorneeldH/lighthouse/internal/pusher",
+     "function": "sleepCtx",
+     "type": "CONDITIONALS_BOUNDARY",
+     "status": "LIVED",
+     "original": "\tif d <= 0 {",
+     "mutated": "\tif d < 0 {",
+     "tests_run": [
+      "github.com/CorneeldH/lighthouse/internal/pusher.TestDecidePushAgentYes",
+      "github.com/CorneeldH/lighthouse/internal/pusher.TestDecidePushHumanIntentApproves",
+      "github.com/CorneeldH/lighthouse/internal/pusher.TestDecidePushMachineYesStoresDecision"
+     ],
+     "elapsed": 1.385371607,
+     "timeout_used": 60,
+     "line": 196,
+     "column": 7,
+     "end_line": 196,
+     "end_column": 9
+    }
+   ]
+  }
+ ],
+ "test_efficacy": 57.142857142857146,
+ "mutations_coverage": 100,
+ "mutants_total": 7,
+ "mutants_killed": 4,
+ "mutants_lived": 3,
+ "mutants_not_viable": 0,
+ "mutants_not_covered": 0,
+ "mutants_timed_out": 0,
+ "mutants_run_timed_out": 0,
+ "mutants_errored": 0,
+ "mutants_flaky": 0,
+ "mutants_skipped": 0,
+ "mutants_runnable": 0,
+ "elapsed_time": 75.595263573,
+ "mutator_statistics": {},
+ "baseline_verified": true,
+ "verdict": {
+  "pass": true,
+  "tested": 7,
+  "matched_files": 1
+ },
+ "test_map": {
+  "tests": 203,
+  "mapped": 203,
+  "reused": 203
+ },
+ "config": {},
+ "timeout": 92.642230977
+}

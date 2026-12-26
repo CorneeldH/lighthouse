@@ -5,6 +5,7 @@ import { inboxView } from '@/lib/inboxView'
 import { useInbox } from '@/lib/queries'
 import { MultiFilter } from '../filter'
 import { SourceNotices } from '../SourceNotices'
+import { AnswerRoleNotice } from './AnswerControls'
 import { Contradictions, UncheckedNotices } from './Contradictions'
 import { Stack } from './Stack'
 
@@ -52,8 +53,13 @@ export function Stacks(): JSX.Element {
         />
       )}
       {/* An error hides the earlier answer in the stacks, so its lines go too. */}
-      {data !== undefined && !error && <SourceNotices sources={data.sources} requested={selected} />}
-      {data !== undefined && !error && <UncheckedNotices items={contradictions.unchecked} />}
+      {data !== undefined && !error && (
+        <>
+          <SourceNotices sources={data.sources} requested={selected} />
+          <AnswerRoleNotice role={data.answer_role} />
+          <UncheckedNotices items={contradictions.unchecked} />
+        </>
+      )}
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
         <Stack
           id="needs-action"
@@ -63,6 +69,7 @@ export function Stacks(): JSX.Element {
           error={error}
           loading={loading}
           empty={action.empty}
+          answer={data?.answer_role?.ok === true}
         />
         <div className="space-y-6">
           <Stack

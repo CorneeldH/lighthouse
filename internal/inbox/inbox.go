@@ -21,8 +21,9 @@ import (
 	"github.com/CorneeldH/lighthouse/internal/repoconfig"
 )
 
-// InboxItem is one issue in a stack. Question, Need and AnswerURL are set for an open question,
-// Returned for an issue that was handed back; BlockedBy is never nil.
+// InboxItem is one issue in a stack. Question, Need, AnswerURL, QuestionID and Options are set
+// for an open question, Confirm only when an answer to it grants rights; Returned for an issue
+// that was handed back. BlockedBy and Options are never nil.
 type InboxItem struct {
 	Repo       string               `json:"repo"`
 	Number     int                  `json:"number"`
@@ -35,6 +36,27 @@ type InboxItem struct {
 	Blocked    bool                 `json:"blocked"`
 	BlockedBy  []priorities.Blocker `json:"blocked_by"`
 	PrioWeight float64              `json:"prio_weight"`
+	// QuestionID is the comment id of the open question, which an answer names; 0 without one.
+	QuestionID int64 `json:"question_id"`
+	// Options are the option texts per sub-question (index = choice); empty for a free answer.
+	Options [][]string `json:"options"`
+	// Confirm asks a second click before the answer goes: it grants rights on SHA and PR.
+	Confirm *InboxConfirm `json:"confirm,omitempty"`
+}
+
+// InboxConfirm is what an answer that grants rights grants them on: a commit and a PR (0 when
+// the question names none).
+type InboxConfirm struct {
+	SHA string `json:"sha"`
+	PR  int    `json:"pr"`
+}
+
+// InboxRole is whether the token of serve may answer a question: OK with its Login, or the Dutch
+// Reason why not.
+type InboxRole struct {
+	OK     bool   `json:"ok"`
+	Login  string `json:"login"`
+	Reason string `json:"reason"`
 }
 
 // InboxMilestone is an open milestone with no open issue and at least one done. DoD holds the
@@ -63,6 +85,9 @@ type InboxBody struct {
 	EmptyMilestones    []InboxMilestone `json:"empty_milestones"`
 	// Sources is the state of every configured repo (see priorities.Assemble).
 	Sources []priorities.SourceStatus `json:"sources"`
+	// AnswerRole is whether this server may answer questions; set by the endpoint of a server
+	// with the answer actions, absent elsewhere (the CLI, a server without them: answering off).
+	AnswerRole *InboxRole `json:"answer_role,omitempty"`
 	// Contradictions are the open issues that contradict themselves; the caller fills them.
 	Contradictions          []contradiction.Finding   `json:"contradictions"`
 	ContradictionsUnchecked []contradiction.Unchecked `json:"contradictions_unchecked"`
@@ -183,7 +208,8 @@ func (b *builder) orphans(ov overview.Overview, seen map[ref]bool) {
 // needs_session issue outside the milestone focus (focused false) is counted, not listed.
 func (b *builder) place(repo string, nr int, title, url string, blockedBy []priorities.Blocker, weight float64, names []string, focused bool) {
 	l := b.labels[repo]
-	it := InboxItem{Repo: repo, Number: nr, Title: title, URL: url, BlockedBy: []priorities.Blocker{}, PrioWeight: weight}
+	it := InboxItem{Repo: repo, Number: nr, Title: title, URL: url, BlockedBy: []priorities.Blocker{}, PrioWeight: weight,
+		Options: [][]string{}}
 	it.BlockedBy = append(it.BlockedBy, blockedBy...)
 	in := issuestate.Input{Labels: names}
 	for _, bl := range blockedBy {
@@ -212,7 +238,13 @@ func (b *builder) joinQuestion(it *InboxItem, in *issuestate.Input) {
 		return
 	}
 	in.OpenQuestion = true
-	it.Question, it.Need, it.AnswerURL = q.Question, q.Need, q.AnswerURL
+	it.Question, it.Need, it.AnswerURL, it.QuestionID = q.Question, q.Need, q.AnswerURL, q.ID
+	if q.Options != nil {
+		it.Options = q.Options
+	}
+	if q.Rights != nil {
+		it.Confirm = &InboxConfirm{SHA: q.Rights.SHA, PR: q.Rights.PR}
+	}
 	if it.Title == "" {
 		it.Title, it.URL = q.Title, q.URL
 	}

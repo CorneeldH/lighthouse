@@ -13,6 +13,7 @@ import (
 	"github.com/CorneeldH/lighthouse/internal/dispatch"
 	"github.com/CorneeldH/lighthouse/internal/forge"
 	"github.com/CorneeldH/lighthouse/internal/hubsync"
+	"github.com/CorneeldH/lighthouse/internal/inboxact"
 	"github.com/CorneeldH/lighthouse/internal/overview"
 	"github.com/CorneeldH/lighthouse/internal/runs"
 	"github.com/CorneeldH/lighthouse/internal/usage"
@@ -73,6 +74,16 @@ type Deps struct {
 	HubLevel func(context.Context, string) (hubsync.HubLevelReport, error)
 	// Settings serves the settings endpoints; nil leaves them out.
 	Settings SettingsAPI
+	// AnswerInbox answers the open question of an issue of repo (inboxact.Answer, with the role
+	// checked again); an *inboxact.Refusal refuses it. nil, or a nil DoneInbox, leaves the inbox
+	// action endpoints out.
+	AnswerInbox func(ctx context.Context, repo string, req inboxact.AnswerRequest) (inboxact.Result, error)
+	// DoneInbox reports an issue of repo done (inboxact.Done): questionID its open question, 0 its
+	// needs_action label.
+	DoneInbox func(ctx context.Context, repo string, nr int, questionID int64) (inboxact.Result, error)
+	// AnswerRole is the role of the token checked at the start of serve, which /api/inbox
+	// reports; nil leaves it out of the body (answering off).
+	AnswerRole func(context.Context) InboxRole
 }
 
 // New returns the handler: the JSON API under /api/ and site as SPA elsewhere, behind the Host check.
@@ -102,7 +113,10 @@ func New(site fs.FS, d Deps) http.Handler {
 	registerCleanup(api, d.Leftovers)
 	registerRuns(api, d.Runs, d.RunsMeta)
 	registerPriorities(api, d.Cache, d.Runs)
-	registerInbox(api, d.Cache)
+	registerInbox(api, d.Cache, d.AnswerRole)
+	if d.AnswerInbox != nil && d.DoneInbox != nil {
+		registerInboxActions(api, inboxActions{answer: d.AnswerInbox, done: d.DoneInbox, cache: d.Cache})
+	}
 	if d.PriorityForges != nil && d.Cache != nil {
 		registerMilestoneRanks(api, d.PriorityForges, d.Cache.PatchPlanning)
 	}

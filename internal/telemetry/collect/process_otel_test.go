@@ -1,0 +1,210 @@
+package collect
+
+import (
+	"database/sql"
+	"testing"
+	"time"
+
+	"github.com/CorneeldH/lighthouse/internal/telemetry"
+	"github.com/CorneeldH/lighthouse/internal/telemetry/reading"
+)
+
+const (
+	otelSID   = "sess-claude-1"
+	otelModel = known + "-2026"
+)
+
+// otelSess is the reading an OTel pass hands over for session sid: a user entry, then one
+// assistant message of model with a reported cost. issue is the lighthouse.issue attribute, 0
+// for none; the harness is claude-code unless harness says otherwise.
+func otelSess(sid, harness, model string, issue int) Source {
+	cost := 0.25
+	rd := reading.Reading{Harness: harness}
+	rd.Entries = []reading.Entry{
+		{At: base.Add(time.Minute), Type: "user", Issue: issue},
+		{At: base.Add(2 * time.Minute), Type: "assistant", Version: "2.1.0"},
+	}
+	rd.Messages = []reading.Message{{At: base.Add(2 * time.Minute), Model: model, Cost: &cost,
+		Tokens: telemetry.Tokens{Input: 7, Output: 70}}}
+	rd.Started, rd.Ended = base.Add(time.Minute), base.Add(2*time.Minute)
+	src := Source{
+		SessionID: sid, TranscriptPath: "otel:" + sid, Reading: &rd, Name: "otel", Harness: harness,
+		KeepLink: true, MTime: base.Add(4 * time.Hour), Recorded: base.Add(4 * time.Hour),
+	}
+	if issue == 0 {
+		src.Unlinked = "no_issue_number"
+	}
+	return src
+}
+
+// transcriptS is a transcript session otelSID with a skill load and one known-model message.
+func transcriptS(branch string) Source {
+	skill := `[{"type":"text","text":"Base directory for this skill: /home/u/.claude/plugins/cache/x/superpowers/5.1.0/skills/subagent-driven-development\nbody\nARGUMENTS: 7"}]`
+	return source(otelSID, base.Add(4*time.Hour),
+		tline{min: 0, branch: branch},
+		tline{min: 0, branch: branch, extra: skill},
+		tline{min: 1, branch: branch, id: "m1", model: known, out: 50})
+}
+
+func otelOpts(t *testing.T) Options { return opts(t.TempDir(), base.Add(5*time.Hour)) }
+
+// usageOf lists "source model cost_kind" of the usage rows of the session, ordered.
+func usageOf(t *testing.T, db *sql.DB, sid string) []string {
+	t.Helper()
+	rows, err := db.Query(`SELECT u.source || ' ' || u.model || ' ' || ifnull(u.cost_kind, '-') FROM usage u
+		JOIN sessions s ON s.id = u.session_id WHERE s.session_key = ? ORDER BY u.id`, sid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = rows.Close() }()
+	var out []string
+	for rows.Next() {
+		var s string
+		if err := rows.Scan(&s); err != nil {
+			t.Fatal(err)
+		}
+		out = append(out, s)
+	}
+	return out
+}
+
+// setupOf is "source skills_hash" of the one setup of the session.
+func setupOf(t *testing.T, db *sql.DB, sid string) string {
+	t.Helper()
+	var s string
+	if err := db.QueryRow(`SELECT st.source || ' ' || ifnull(st.skills_hash, '-') FROM setups st
+		JOIN sessions s ON s.id = st.session_id WHERE s.session_key = ?`, sid).Scan(&s); err != nil {
+		t.Fatal(err)
+	}
+	return s
+}
+
+func addSwitch(t *testing.T, db *sql.DB) {
+	t.Helper()
+	if _, err := db.Exec(`INSERT INTO setup_switches (setup_id, at, field, from_value, to_value)
+		SELECT id, '2026-11-24T10:01:00Z', 'model', 'a', 'b' FROM setups`); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func equalStrings(got []string, want ...string) bool {
+	if len(got) != len(want) {
+		return false
+	}
+	for i := range got {
+		if got[i] != want[i] {
+			return false
+		}
+	}
+	return true
+}
+
+func TestOtelOverridesTranscript(t *testing.T) {
+	db := openDB(t)
+	opt := otelOpts(t)
+	process(t, db, transcriptS("main"), opt)
+	addSwitch(t, db)
+	setupBefore := setupOf(t, db, otelSID)
+	process(t, db, otelSess(otelSID, "claude-code", otelModel, 0), opt)
+	if got, want := usageOf(t, db, otelSID), []string{"otel " + otelModel + " reported"}; !equalStrings(got, want...) {
+		t.Errorf("usage = %v, want %v", got, want)
+	}
+	if got := setupOf(t, db, otelSID); got != setupBefore || got == "transcript -" {
+		t.Errorf("setup = %q, want unchanged %q with skills", got, setupBefore)
+	}
+	if n := count(t, db, `SELECT count(*) FROM setup_switches`); n != 1 {
+		t.Errorf("%d setup switches, want 1", n)
+	}
+}
+
+func TestTranscriptDoesNotOverrideOtel(t *testing.T) {
+	db := openDB(t)
+	opt := otelOpts(t)
+	process(t, db, otelSess(otelSID, "claude-code", otelModel, 0), opt)
+	process(t, db, transcriptS("main"), opt)
+	if got, want := usageOf(t, db, otelSID), []string{"otel " + otelModel + " reported"}; !equalStrings(got, want...) {
+		t.Errorf("usage = %v, want %v", got, want)
+	}
+	if got := setupOf(t, db, otelSID); got[:4] != "otel" {
+		t.Errorf("setup = %q, want the one of otel kept", got)
+	}
+}
+
+func TestTranscriptSetupFillsWhenOtelHasNone(t *testing.T) {
+	db := openDB(t)
+	opt := otelOpts(t)
+	process(t, db, otelSess(otelSID, "claude-code", otelModel, 0), opt)
+	if _, err := db.Exec(`DELETE FROM setups`); err != nil {
+		t.Fatal(err)
+	}
+	process(t, db, transcriptS("main"), opt)
+	if got := setupOf(t, db, otelSID); got[:10] != "transcript" || got == "transcript -" {
+		t.Errorf("setup = %q, want one from the transcript with skills", got)
+	}
+	if got, want := usageOf(t, db, otelSID), []string{"otel " + otelModel + " reported"}; !equalStrings(got, want...) {
+		t.Errorf("usage = %v, want %v", got, want)
+	}
+}
+
+func TestOtelChainPartStored(t *testing.T) {
+	db := openDB(t)
+	src := otelSess(otelSID, "claude-code", otelModel, 7)
+	src.ChainPart = "plan_review"
+	process(t, db, src, otelOpts(t))
+	var part string
+	if err := db.QueryRow(`SELECT chain_part FROM sessions WHERE session_key = ?`, otelSID).Scan(&part); err != nil || part != "plan_review" {
+		t.Errorf("chain_part = %q, %v; want plan_review", part, err)
+	}
+}
+
+func TestAgentsviewAfterOtelKeepsLink(t *testing.T) {
+	db := openDB(t)
+	opt := otelOpts(t)
+	process(t, db, otelSess("raw-1", "codex", otelModel, 7), opt)
+	process(t, db, avSource("raw-1", "main", base.Add(4*time.Hour), rdMsg{1, 50}), opt)
+	if n := count(t, db, `SELECT count(*) FROM sessions WHERE session_key = 'raw-1' AND trajectory_id IS NOT NULL`); n != 1 {
+		t.Errorf("%d linked sessions, want the link kept", n)
+	}
+	if got, want := usageOf(t, db, "raw-1"), []string{"otel " + otelModel + " reported"}; !equalStrings(got, want...) {
+		t.Errorf("usage = %v, want only otel", got)
+	}
+}
+
+func TestOtelWithoutAttributesKeepsLink(t *testing.T) {
+	db := openDB(t)
+	opt := otelOpts(t)
+	process(t, db, transcriptS("issue-5-x"), opt)
+	process(t, db, otelSess(otelSID, "claude-code", otelModel, 0), opt)
+	if n := count(t, db, `SELECT count(*) FROM sessions s JOIN trajectories t ON t.id = s.trajectory_id
+		WHERE s.session_key = ? AND t.issue = 5`, otelSID); n != 1 {
+		t.Errorf("%d sessions linked to issue 5, want the transcript link kept", n)
+	}
+}
+
+func TestOtelIssueAttributeLinks(t *testing.T) {
+	db := openDB(t)
+	opt := otelOpts(t)
+	process(t, db, otelSess("new-1", "claude-code", otelModel, 7), opt)
+	process(t, db, transcriptS("main"), opt)
+	process(t, db, otelSess(otelSID, "claude-code", otelModel, 7), opt)
+	for _, sid := range []string{"new-1", otelSID} {
+		var basis, branch string
+		err := db.QueryRow(`SELECT s.link_basis, s.branch FROM sessions s JOIN trajectories t ON t.id = s.trajectory_id
+			WHERE s.session_key = ? AND t.issue = 7`, sid).Scan(&basis, &branch)
+		if err != nil || basis != "transcript" || branch != "" {
+			t.Errorf("session %s: basis %q branch %q err %v; want transcript without branch on issue 7", sid, basis, branch, err)
+		}
+	}
+}
+
+func TestOtelRunSession(t *testing.T) {
+	db := openDB(t)
+	takeRun(t, db, 7, otelSID, "k1", 0, 60)
+	out := process(t, db, otelSess(otelSID, "claude-code", otelModel, 7), otelOpts(t))
+	if out.Kind != outcomeRun {
+		t.Fatalf("outcome %+v, want a run", out)
+	}
+	if n := count(t, db, `SELECT count(*) FROM usage WHERE run_id IS NOT NULL AND source = 'otel' AND cost_kind = 'reported'`); n != 1 {
+		t.Errorf("%d otel usage rows on the run, want 1", n)
+	}
+}

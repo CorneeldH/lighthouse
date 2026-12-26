@@ -44,6 +44,7 @@ type Forge struct {
 	IssueErr      map[int]error
 	IssueCalls    int
 	CommCalls     int
+	CommErr       error
 	// ReopenList is served per issue by Reopens; ReopenCalls counts the calls.
 	ReopenList  map[int][]forge.Reopen
 	ReopenCalls int
@@ -61,6 +62,9 @@ func (f *Forge) Issue(_ context.Context, n int) (forge.Issue, error) {
 // Comments serves IssueComments for every issue.
 func (f *Forge) Comments(context.Context, int) ([]protocol.Comment, error) {
 	f.CommCalls++
+	if f.CommErr != nil {
+		return nil, f.CommErr
+	}
 	return f.IssueComments, nil
 }
 

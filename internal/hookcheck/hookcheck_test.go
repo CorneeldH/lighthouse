@@ -482,3 +482,32 @@ func TestRunLocalInstallReadsSettingsLocal(t *testing.T) {
 		}
 	}
 }
+
+// Red when Collect returns an empty Result for a repo where Run prints a FAIL, or when its exit
+// code differs from Run's.
+func TestCollectMatchesRunOutput(t *testing.T) {
+	withoutSmoke(t)
+	root := newFixture(t, "v1.0.0")
+	settings := readFile(t, root, ".claude/settings.json")
+	cut := strings.Replace(settings, "run.sh main-commit-gate", "run.sh main-commit-gate-renamed", 1)
+	if cut == settings {
+		t.Fatal("fixture has no main-commit-gate registration")
+	}
+	writeFile(t, root, ".claude/settings.json", cut)
+	env := testEnv(t, root)
+
+	runCode, out, _ := run(env)
+	var errOut bytes.Buffer
+	res, code := Collect(env, &errOut)
+	if runCode != 1 || code != runCode || len(res.Findings) == 0 || errOut.Len() != 0 {
+		t.Fatalf("Run exit %d, Collect exit %d, result %+v, stderr %q", runCode, code, res, errOut.String())
+	}
+	for _, f := range res.Findings {
+		if !strings.Contains(out, "FAIL  "+f) {
+			t.Errorf("finding %q is not a FAIL line of Run:\n%s", f, out)
+		}
+	}
+	if got := strings.Count(out, "FAIL  "); got != len(res.Findings) {
+		t.Errorf("Run printed %d FAIL lines, Collect has %d findings", got, len(res.Findings))
+	}
+}
