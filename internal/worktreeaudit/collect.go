@@ -103,7 +103,7 @@ var verbChecks = map[string]func(rest []string) bool{
 	"worktree": func(rest []string) bool { return len(rest) >= 1 && rest[0] == "list" },
 	"branch": func(rest []string) bool {
 		for _, a := range rest {
-			if !strings.HasPrefix(a, "-") || !(readonlyBranchFlags[a] || strings.HasPrefix(a, "--format=") || strings.HasPrefix(a, "--sort=")) {
+			if !strings.HasPrefix(a, "-") || (!readonlyBranchFlags[a] && !strings.HasPrefix(a, "--format=") && !strings.HasPrefix(a, "--sort=")) {
 				return false
 			}
 		}
