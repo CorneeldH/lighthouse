@@ -30,6 +30,8 @@ import stage
 import story
 import voice
 
+from tests.pack.demo_video import evidence
+
 ENGINE = Path(recorder.__file__).resolve().parent
 SCRIPT = ENGINE / "demo_video.py"
 EXAMPLE = ENGINE / "example"
@@ -407,7 +409,14 @@ def test_platform_without_key_is_silent_and_passes_verify(recorded_platform, tmp
     assert "alle negen regels kloppen" in ok(cli("verify", video))
     assert_streams(video, voiced=False)
     assert_every_sentence_in_subtitles(video, closing=True)
-    assert (video / "output" / f"{video.name}.mp4").is_file()
+    mp4 = video / "output" / f"{video.name}.mp4"
+    srt = video / "output" / f"{video.name}.srt"
+    assert mp4.is_file() and srt.is_file() and mp4.stem == srt.stem
+    assert all(s["codec_type"] != "audio" for s in streams(video))
+    if target := os.environ.get("DEMO_VIDEO_EVIDENCE_DIR"):
+        folder = evidence.write(video, Path(target) / "stil")
+        for frame in ("frame-begin.png", "frame-midden.png", "frame-einde.png"):
+            assert (folder / frame).is_file()
 
 
 @pytest.mark.needs_ffmpeg
