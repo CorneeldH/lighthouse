@@ -17,6 +17,15 @@ import (
 // Classification: this is a hook/gate change; the likely regression surface is the
 // permission.json a controller run gets (fields, mode, place) and the COULD NOT CHECK line.
 
+const (
+	bashTool             = "Bash"
+	inputCommand         = "command"
+	inputFilePath        = "file_path"
+	noteWorktree         = "worktree"
+	noteResolvedPath     = "resolved_path"
+	noteResolvedWorktree = "resolved_worktree"
+)
+
 const permMessage = "Claude needs your permission to use Write"
 
 func toolUse(tool string, input map[string]any, stamp string) map[string]any {
@@ -317,6 +326,98 @@ func TestPermissionExistingPathIsNotMissing(t *testing.T) {
 		if m := readNote(t, state); m["missing"] != nil || m["worktree"] != dir {
 			t.Errorf("%s: note %v, want no missing field and worktree %s", name, m, dir)
 		}
+	}
+}
+
+// Red when the note does not follow symlinks: a link inside the worktree that points outside it
+// must give a resolved_path outside the worktree; a new file under a real directory resolves to
+// that directory plus the rest; a path with .. or a relative path without a base gives none, and
+// so does an existing directory (also through a link), whose rule may cover the whole subtree.
+func TestPermissionNotesTheResolvedPath(t *testing.T) {
+	root := t.TempDir()
+	if r, err := filepath.EvalSymlinks(root); err == nil {
+		root = r
+	}
+	worktree := filepath.Join(root, "wt")
+	outside := filepath.Join(root, "outside")
+	writeFile(t, filepath.Join(outside, "secret.txt"), "x")
+	writeFile(t, filepath.Join(worktree, "real", "a.go"), "package a\n")
+	if err := os.Symlink(outside, filepath.Join(worktree, "link")); err != nil {
+		t.Skip("no symlinks:", err)
+	}
+	cases := map[string]struct{ tool, path, want string }{
+		"link to outside":     {"Edit", filepath.Join(worktree, "link", "secret.txt"), filepath.Join(outside, "secret.txt")},
+		"new file under link": {"Write", filepath.Join(worktree, "link", "new", "n.txt"), filepath.Join(outside, "new", "n.txt")},
+		"plain file":          {"Edit", filepath.Join(worktree, "real", "a.go"), filepath.Join(worktree, "real", "a.go")},
+		"new file":            {"Write", filepath.Join(worktree, "real", "new", "b.go"), filepath.Join(worktree, "real", "new", "b.go")},
+		"relative":            {"Edit", "real/a.go", filepath.Join(worktree, "real", "a.go")},
+		"dotdot":              {"Edit", worktree + "/link/../wt/real/a.go", ""},
+		"bash":                {"Bash", "cat x", ""},
+		"edit directory":      {"Edit", filepath.Join(worktree, "real"), ""},
+		"read directory":      {"Read", filepath.Join(worktree, "real"), ""},
+		"link to directory":   {"Read", filepath.Join(worktree, "link"), ""},
+	}
+	for name, c := range cases {
+		if got := resolvedNoteOf(t, worktree, c.tool, c.path); got != c.want {
+			t.Errorf("%s: resolved_path = %q, want %q", name, got, c.want)
+		}
+	}
+	// An empty base: a relative path has no resolution.
+	if got := resolvedNoteOf(t, "", "Edit", "real/a.go"); got != "" {
+		t.Errorf("relative path without a base: resolved_path = %q, want none", got)
+	}
+}
+
+// inputKey is the input field that holds the path or command of a tool.
+func inputKey(tool string) string {
+	if tool == bashTool {
+		return inputCommand
+	}
+	return inputFilePath
+}
+
+// resolvedNoteOf runs the hook for a prompt of tool on path in base and returns the resolved_path of the note.
+func resolvedNoteOf(t *testing.T, base, tool, path string) string {
+	t.Helper()
+	state := permEnv(t)
+	tr := transcript(t, filepath.Join(t.TempDir(), "t.jsonl"),
+		toolUse(tool, map[string]any{inputKey(tool): path}, "2026-11-01T10:00:05Z"))
+	if res := callAt(t, base, permPayload(tr, "permission_prompt")); res.Code != 0 || res.Stderr != "" {
+		t.Fatalf("%s: %+v", tool, res)
+	}
+	got, _ := readNote(t, state)[noteResolvedPath].(string)
+	return got
+}
+
+// Red when the note does not give the resolved worktree: a worktree reached through a symlink
+// notes the real directory, a worktree that cannot be resolved notes none.
+func TestPermissionNotesTheResolvedWorktree(t *testing.T) {
+	root := t.TempDir()
+	if r, err := filepath.EvalSymlinks(root); err == nil {
+		root = r
+	}
+	real := filepath.Join(root, "real")
+	writeFile(t, filepath.Join(real, "a.go"), "package a\n")
+	link := filepath.Join(root, "link")
+	if err := os.Symlink(real, link); err != nil {
+		t.Skip("no symlinks:", err)
+	}
+	state := permEnv(t)
+	tr := transcript(t, filepath.Join(t.TempDir(), "t.jsonl"),
+		toolUse("Edit", map[string]any{inputFilePath: filepath.Join(link, "a.go")}, "2026-11-01T10:00:05Z"))
+	if res := callAt(t, link, permPayload(tr, "permission_prompt")); res.Code != 0 || res.Stderr != "" {
+		t.Fatalf("%+v", res)
+	}
+	m := readNote(t, state)
+	if m[noteWorktree] != link || m[noteResolvedWorktree] != real || m[noteResolvedPath] != filepath.Join(real, "a.go") {
+		t.Errorf("note %v, want worktree %s, resolved_worktree and resolved_path under %s", m, link, real)
+	}
+	state = permEnv(t)
+	if res := callAt(t, filepath.Join(root, "gone"), permPayload(tr, "permission_prompt")); res.Code != 0 {
+		t.Fatalf("%+v", res)
+	}
+	if m := readNote(t, state); m[noteResolvedWorktree] != nil {
+		t.Errorf("unresolvable worktree: note %v, want no resolved_worktree", m)
 	}
 }
 

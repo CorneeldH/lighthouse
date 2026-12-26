@@ -224,17 +224,32 @@ func insertRun(ctx context.Context, tx *sql.Tx, c Claim, issue, schedule, trajec
 // parked and returned only for an issue run. An outcome of the other kind is an error and the
 // run stays open.
 func Release(ctx context.Context, db *sql.DB, id int64, o Outcome, reason string, now time.Time) error {
-	return release(ctx, db, id, o, reason, "", now)
+	return release(ctx, db, id, o, reason, PermissionClose{}, now)
 }
 
-// ReleasePermission closes an open issue run as returned, like Release, and keeps prompt in
-// permission_prompt: the resume prompt the next tick resumes its session with (#942).
-func ReleasePermission(ctx context.Context, db *sql.DB, id int64, reason, prompt string, now time.Time) error {
-	return release(ctx, db, id, Returned, reason, prompt, now)
+// PermissionClose is what the close of a run stopped on a permission prompt keeps on its row:
+// Prompt, the resume prompt the next tick resumes its session with (#942); Decision, the decision
+// key of the permission point the agent judged (#1082); AllowRule, the allow rule that resume
+// launches with. An empty field leaves its column NULL.
+type PermissionClose struct {
+	Prompt, Decision, AllowRule string
 }
 
-// release is Release with the permission prompt; "" leaves permission_prompt NULL.
-func release(ctx context.Context, db *sql.DB, id int64, o Outcome, reason, prompt string, now time.Time) error {
+// ReleasePermission closes an open issue run as returned, like Release, and keeps p in
+// permission_prompt, permission_decision and allow_rule.
+func ReleasePermission(ctx context.Context, db *sql.DB, id int64, reason string, p PermissionClose, now time.Time) error {
+	return release(ctx, db, id, Returned, reason, p, now)
+}
+
+// ReleasePermissionAs is ReleasePermission with outcome o: the human question of the permission
+// point closes as question and keeps its decision key all the same (#1082).
+func ReleasePermissionAs(ctx context.Context, db *sql.DB, id int64, o Outcome, reason string, p PermissionClose, now time.Time) error {
+	return release(ctx, db, id, o, reason, p, now)
+}
+
+// release is Release with the permission columns of p. A decision key already on the open row
+// (SetPermissionDecision) stays when p carries none: settle may close the run with a plain Release.
+func release(ctx context.Context, db *sql.DB, id int64, o Outcome, reason string, p PermissionClose, now time.Time) error {
 	var kind, want string // kind narrows the UPDATE; want names the run kind the outcome is for
 	switch o {
 	case Done:
@@ -245,8 +260,9 @@ func release(ctx context.Context, db *sql.DB, id int64, o Outcome, reason, promp
 	default:
 		return fmt.Errorf("runs: unknown outcome %q", o)
 	}
-	res, err := db.ExecContext(ctx, `UPDATE runs SET outcome = ?, reason = ?, ended_at = ?, permission_prompt = nullif(?, '')
-		WHERE id = ? AND ended_at IS NULL`+kind, string(o), reason, stamp(now), prompt, id)
+	res, err := db.ExecContext(ctx, `UPDATE runs SET outcome = ?, reason = ?, ended_at = ?, permission_prompt = nullif(?, ''),
+		permission_decision = coalesce(nullif(?, ''), permission_decision), allow_rule = nullif(?, '')
+		WHERE id = ? AND ended_at IS NULL`+kind, string(o), reason, stamp(now), p.Prompt, p.Decision, p.AllowRule, id)
 	if err != nil {
 		return fmt.Errorf("runs: release: %w", err)
 	}
@@ -279,6 +295,14 @@ func SetWorkplace(ctx context.Context, db *sql.DB, id int64, workspaceID, branch
 // SetSession records the workplace session key of an open run.
 func SetSession(ctx context.Context, db *sql.DB, id int64, key string) error {
 	return setOpen(ctx, db, id, `UPDATE runs SET workplace_session = ?
+		WHERE id = ? AND ended_at IS NULL`, key, id)
+}
+
+// SetPermissionDecision records the permission decision key on an open run as soon as its 🤖
+// Decision is posted (#1082), so a failure before the close cannot let a later tick judge the same
+// tool and path again; a closed or unknown run is ErrNotOpen.
+func SetPermissionDecision(ctx context.Context, db *sql.DB, id int64, key string) error {
+	return setOpen(ctx, db, id, `UPDATE runs SET permission_decision = ?
 		WHERE id = ? AND ended_at IS NULL`, key, id)
 }
 
