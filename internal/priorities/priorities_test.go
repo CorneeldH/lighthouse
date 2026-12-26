@@ -286,13 +286,18 @@ type waitForge struct {
 	comments map[int][]protocol.Comment
 	roles    map[string]string
 	roleErr  error
-	calls    []int
+	// commentsErr is the error of Comments per issue number.
+	commentsErr map[int]error
+	calls       []int
 }
 
 func (f *waitForge) Planning(context.Context) (forge.Planning, error) { return f.planning, nil }
 
 func (f *waitForge) Comments(_ context.Context, nr int) ([]protocol.Comment, error) {
 	f.calls = append(f.calls, nr)
+	if err := f.commentsErr[nr]; err != nil {
+		return nil, err
+	}
 	return f.comments[nr], nil
 }
 
@@ -353,6 +358,26 @@ func TestPlanRoleErrorDegradesToNoWait(t *testing.T) {
 	issues := buildWait(t, f)
 	if issues[0].Wait != nil {
 		t.Errorf("wait = %+v, want nil after a Role error", issues[0].Wait)
+	}
+}
+
+// Red when a failed Comments read fails the build or stops the next issue's wait date.
+func TestPlanCommentsErrorDegradesToNoWait(t *testing.T) {
+	f := &waitForge{
+		planning: forge.Planning{Issues: []forge.PlanIssue{
+			{Number: 1, Labels: []string{"blocked-external"}},
+			{Number: 2, Labels: []string{"blocked-external"}},
+		}},
+		comments:    map[int][]protocol.Comment{2: {waitComment("maint", checkOnMarker)}},
+		roles:       map[string]string{"maint": "write"},
+		commentsErr: map[int]error{1: errors.New("502")},
+	}
+	issues := buildWait(t, f)
+	if issues[0].Wait != nil {
+		t.Errorf("issue 1 wait = %+v, want nil after a Comments error", issues[0].Wait)
+	}
+	if issues[1].Wait == nil {
+		t.Error("issue 2 wait = nil, want the check_on date: one error must not stop the next")
 	}
 }
 
