@@ -702,6 +702,12 @@
           "adopted": {
             "$ref": "#/components/schemas/Measure"
           },
+          "adopted_realized": {
+            "$ref": "#/components/schemas/Measure"
+          },
+          "adopted_unknown": {
+            "$ref": "#/components/schemas/Measure"
+          },
           "by_severity": {
             "additionalProperties": {
               "format": "int64",
@@ -762,6 +768,8 @@
           "findings",
           "by_severity",
           "adopted",
+          "adopted_realized",
+          "adopted_unknown",
           "left_open",
           "undecided",
           "cost",

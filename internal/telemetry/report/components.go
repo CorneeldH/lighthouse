@@ -63,22 +63,27 @@ type Measure struct {
 // Cost, Questions, Active and HumanWait are medians. Cost and the outcome
 // measures cover only the closed trajectories of the group.
 type Group struct {
-	Name          string         `json:"name"`
-	Trajectories  int            `json:"trajectories"`
-	Reviews       int            `json:"reviews"`
-	Found         Measure        `json:"found"`
-	Findings      int            `json:"findings"`
-	BySeverity    map[string]int `json:"by_severity"`
-	Adopted       Measure        `json:"adopted"`
-	LeftOpen      int            `json:"left_open"`
-	Undecided     int            `json:"undecided"`
-	Cost          Measure        `json:"cost"`
-	CostKind      string         `json:"cost_kind"`
-	Recovered     Measure        `json:"recovered"`
-	RecoveryItems Measure        `json:"recovery_items"`
-	Questions     Measure        `json:"questions"`
-	Active        Measure        `json:"active"`
-	HumanWait     Measure        `json:"human_wait"`
+	Name         string         `json:"name"`
+	Trajectories int            `json:"trajectories"`
+	Reviews      int            `json:"reviews"`
+	Found        Measure        `json:"found"`
+	Findings     int            `json:"findings"`
+	BySeverity   map[string]int `json:"by_severity"`
+	Adopted      Measure        `json:"adopted"`
+	// AdoptedRealized is yes / (yes + no) over the adopted findings with an
+	// adopted_realized verdict; AdoptedUnknown is the share of those verdicts
+	// that are unknown or not_measurable.
+	AdoptedRealized Measure `json:"adopted_realized"`
+	AdoptedUnknown  Measure `json:"adopted_unknown"`
+	LeftOpen        int     `json:"left_open"`
+	Undecided       int     `json:"undecided"`
+	Cost            Measure `json:"cost"`
+	CostKind        string  `json:"cost_kind"`
+	Recovered       Measure `json:"recovered"`
+	RecoveryItems   Measure `json:"recovery_items"`
+	Questions       Measure `json:"questions"`
+	Active          Measure `json:"active"`
+	HumanWait       Measure `json:"human_wait"`
 }
 
 // Kinds of a block.
@@ -136,6 +141,7 @@ const (
 	ReasonNotApplicable = "not applicable"
 	ReasonNoReviews     = "no reviews"
 	ReasonNoDecisions   = "no findings with a decision"
+	ReasonNoRealized    = "no adopted findings with a realized verdict"
 	ReasonNoCost        = "no closed trajectories with a priced cost"
 	ReasonNoClosed      = "no closed trajectories"
 	ReasonNoTimeline    = "no closed trajectories with a run or session"
@@ -290,6 +296,8 @@ func group(name string, ts []*Trajectory, component string) Group {
 	g := Group{Name: name, Trajectories: len(ts), BySeverity: map[string]int{}}
 	g.Found = missing(0, ReasonNotApplicable)
 	g.Adopted = missing(0, ReasonNotApplicable)
+	g.AdoptedRealized = missing(0, ReasonNotApplicable)
+	g.AdoptedUnknown = missing(0, ReasonNotApplicable)
 	if component != "" {
 		reviewMeasures(&g, ts, component)
 	}
@@ -347,6 +355,7 @@ func group(name string, ts []*Trajectory, component string) Group {
 // Aborted reviews count.
 func reviewMeasures(g *Group, ts []*Trajectory, component string) {
 	found, adopted, decided := 0, 0, 0
+	yes, no, unknown := 0, 0, 0
 	for _, t := range ts {
 		for _, r := range t.Reviews {
 			if r.Component != component {
@@ -371,6 +380,14 @@ func reviewMeasures(g *Group, ts []*Trajectory, component string) {
 			case "adopted":
 				adopted++
 				decided++
+				switch f.Realized {
+				case "yes":
+					yes++
+				case "no":
+					no++
+				case "unknown", "not_measurable":
+					unknown++
+				}
 			default:
 				decided++
 			}
@@ -378,6 +395,8 @@ func reviewMeasures(g *Group, ts []*Trajectory, component string) {
 	}
 	g.Found = ratio(found, g.Reviews, ReasonNoReviews)
 	g.Adopted = ratio(adopted, decided, ReasonNoDecisions)
+	g.AdoptedRealized = ratio(yes, yes+no, ReasonNoRealized)
+	g.AdoptedUnknown = ratio(unknown, yes+no+unknown, ReasonNoRealized)
 }
 
 func missing(n int, reason string) Measure { return Measure{N: n, Reason: reason} }
