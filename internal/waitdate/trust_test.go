@@ -10,6 +10,14 @@ import (
 	"github.com/CorneeldH/lighthouse/internal/protocol"
 )
 
+const (
+	loginAdmin    = "a"
+	loginMaintain = "m"
+	loginWrite    = "w"
+	loginRead     = "r"
+	loginTriage   = "t"
+)
+
 type fakeForge struct {
 	forge.Forge
 	roles    map[string]string
@@ -32,10 +40,10 @@ func (f *fakeForge) Comments(_ context.Context, _ int) ([]protocol.Comment, erro
 
 func TestTrusted(t *testing.T) {
 	f := &fakeForge{roles: map[string]string{
-		"a": "admin", "m": "maintain", "w": "write", "r": "read", "t": "triage",
+		loginAdmin: "admin", loginMaintain: "maintain", loginWrite: "write", loginRead: "read", loginTriage: "triage",
 	}}
 	tr := NewTrust(f)
-	cases := map[string]bool{"a": true, "m": true, "w": true, "r": false, "t": false, "unknown": false, "": false}
+	cases := map[string]bool{loginAdmin: true, loginMaintain: true, loginWrite: true, loginRead: false, loginTriage: false, "unknown": false, "": false}
 	for login, want := range cases {
 		got, err := tr.Trusted(context.Background(), login)
 		if err != nil || got != want {
@@ -46,10 +54,10 @@ func TestTrusted(t *testing.T) {
 		t.Error("empty login must not reach the forge")
 	}
 	for i := 0; i < 3; i++ {
-		_, _ = tr.Trusted(context.Background(), "a")
+		_, _ = tr.Trusted(context.Background(), loginAdmin)
 	}
-	if f.calls["a"] != 1 {
-		t.Errorf("Role calls for a = %d, want 1", f.calls["a"])
+	if f.calls[loginAdmin] != 1 {
+		t.Errorf("Role calls for a = %d, want 1", f.calls[loginAdmin])
 	}
 }
 
@@ -63,9 +71,9 @@ func TestTrustedRoleError(t *testing.T) {
 
 func TestTrustedComments(t *testing.T) {
 	f := &fakeForge{
-		roles: map[string]string{"a": "admin", "w": "write", "r": "read"},
+		roles: map[string]string{loginAdmin: "admin", loginWrite: "write", loginRead: "read"},
 		comments: []protocol.Comment{
-			{ID: 1, Author: "a"}, {ID: 2, Author: "r"}, {ID: 3, Author: ""}, {ID: 4, Author: "w"}, {ID: 5, Author: "ghost"},
+			{ID: 1, Author: loginAdmin}, {ID: 2, Author: loginRead}, {ID: 3, Author: ""}, {ID: 4, Author: loginWrite}, {ID: 5, Author: "ghost"},
 		},
 	}
 	got, err := TrustedComments(context.Background(), f, 7, NewTrust(f))
@@ -82,7 +90,7 @@ func TestTrustedComments(t *testing.T) {
 }
 
 func TestTrustedCommentsRoleError(t *testing.T) {
-	f := &fakeForge{roleErr: errors.New("boom"), comments: []protocol.Comment{{ID: 1, Author: "a"}}}
+	f := &fakeForge{roleErr: errors.New("boom"), comments: []protocol.Comment{{ID: 1, Author: loginAdmin}}}
 	if _, err := TrustedComments(context.Background(), f, 7, NewTrust(f)); err == nil {
 		t.Error("want error")
 	}

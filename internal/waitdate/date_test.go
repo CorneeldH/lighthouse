@@ -12,9 +12,9 @@ func TestToday(t *testing.T) {
 		loc  *time.Location
 		want string
 	}{
-		{"utc", time.UTC, "2027-01-13"},
+		{"utc", time.UTC, testDate},
 		{"east of utc rolls over", time.FixedZone("east", 2*3600), "2027-01-14"},
-		{"west of utc", time.FixedZone("west", -5*3600), "2027-01-13"},
+		{"west of utc", time.FixedZone("west", -5*3600), testDate},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -26,14 +26,14 @@ func TestToday(t *testing.T) {
 }
 
 func TestParseDate(t *testing.T) {
-	const today = "2027-01-13"
+	const today = testDate
 	cases := []struct {
 		name, in string
 		want     string
 		wantErr  bool
 	}{
-		{"today is valid", "2027-01-13", "2027-01-13", false},
-		{"future is valid", "2027-02-01", "2027-02-01", false},
+		{"today is valid", testDate, testDate, false},
+		{"future is valid", testDate2, testDate2, false},
 		{"past", "2027-01-12", "", true},
 		{"wrong order", "13-01-2027", "", true},
 		{"unpadded", "2027-1-3", "", true},
@@ -54,7 +54,7 @@ func TestParseDate(t *testing.T) {
 }
 
 func TestValidate(t *testing.T) {
-	const today = "2027-01-13"
+	const today = testDate
 	cases := []struct {
 		name               string
 		until, checkOn     string
@@ -65,14 +65,14 @@ func TestValidate(t *testing.T) {
 	}{
 		{"neither set", "", "", false, false, "blocked_external", Wait{}, false, false},
 		{"neither set other key", "", "", false, false, "needs_session", Wait{}, false, false},
-		{"until", "2027-02-01", "", true, false, "blocked_external", Wait{FormUntil, "2027-02-01"}, true, false},
-		{"check-on", "", "2027-02-01", false, true, "blocked_external", Wait{FormCheckOn, "2027-02-01"}, true, false},
-		{"today ok", "2027-01-13", "", true, false, "blocked_external", Wait{FormUntil, "2027-01-13"}, true, false},
+		{"until", testDate2, "", true, false, "blocked_external", Wait{FormUntil, testDate2}, true, false},
+		{"check-on", "", testDate2, false, true, "blocked_external", Wait{FormCheckOn, testDate2}, true, false},
+		{"today ok", testDate, "", true, false, "blocked_external", Wait{FormUntil, testDate}, true, false},
 		{"empty until set", "", "", true, false, "blocked_external", Wait{}, false, true},
 		{"empty check-on set", "", "", false, true, "blocked_external", Wait{}, false, true},
-		{"both", "2027-02-01", "2027-02-02", true, true, "blocked_external", Wait{}, false, true},
-		{"needs_session with until", "2027-02-01", "", true, false, "needs_session", Wait{}, false, true},
-		{"needs_session with check-on", "", "2027-02-01", false, true, "needs_session", Wait{}, false, true},
+		{"both", testDate2, "2027-02-02", true, true, "blocked_external", Wait{}, false, true},
+		{"needs_session with until", testDate2, "", true, false, "needs_session", Wait{}, false, true},
+		{"needs_session with check-on", "", testDate2, false, true, "needs_session", Wait{}, false, true},
 		{"past", "2027-01-12", "", true, false, "blocked_external", Wait{}, false, true},
 		{"bad format", "13-01-2027", "", true, false, "blocked_external", Wait{}, false, true},
 	}
