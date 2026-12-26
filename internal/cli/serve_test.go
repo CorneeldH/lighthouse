@@ -950,6 +950,8 @@ type planningSource struct {
 	description string
 }
 
+func (p *planningSource) Kind() string { return "github" }
+
 func (p *planningSource) Planning(context.Context) (forge.Planning, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()

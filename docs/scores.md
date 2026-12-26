@@ -82,7 +82,7 @@ De score meet of een machinebeslisser dezelfde keuze zou maken als de mens, voor
 ## De scores `scope.*` (#855)
 
 `lighthouse telemetry scope [--since <duur>] [--dry-run] [--json]` meet per traject (onderwerpsoort `trajectory`) met een
-gemergede PR binnen `--since` hoeveel werk buiten het plan viel. `0038_scope_scores.sql` registreert de namen; de bron is
+gemergede PR binnen `--since` hoeveel werk buiten het plan viel. `0039_scope_scores.sql` registreert de namen; de bron is
 `scope`, de beoordelaar code. De namen:
 
 - `scope.files_outside_plan` (numeriek): de bestanden van de PR-diff die plan en spec niet noemen. Changelogfragmenten, het

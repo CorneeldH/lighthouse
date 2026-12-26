@@ -2,8 +2,10 @@ package cli
 
 import (
 	"reflect"
+	"strings"
 	"testing"
 	"testing/fstest"
+	"time"
 
 	"github.com/CorneeldH/lighthouse/internal/server"
 )
@@ -19,6 +21,7 @@ func TestInboxCLIMatchesEndpoint(t *testing.T) {
 	}{
 		{"filled", &inboxFake{}},
 		{"empty", &inboxFake{empty: true}},
+		{"contradiction", &inboxFake{contradict: true}},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -29,6 +32,9 @@ func TestInboxCLIMatchesEndpoint(t *testing.T) {
 			}
 			if !c.fake.empty {
 				requireFilledStacks(t, api)
+			}
+			if c.fake.contradict {
+				requireFindings(t, api)
 			}
 			cli := decodeMap(t, "CLI output", sameBuiltAt(out))
 			if !reflect.DeepEqual(api, cli) {
@@ -44,7 +50,15 @@ func inboxEndpoint(t *testing.T, f *inboxFake) map[string]any {
 	t.Helper()
 	var d server.Deps
 	readyCache(t, &d, inboxSources(f))
-	rec := readyRequest(t, server.New(fstest.MapFS{}, d), "/api/inbox")
+	h := server.New(fstest.MapFS{}, d)
+	rec := readyRequest(t, h, "/api/inbox")
+	for deadline := time.Now().Add(5 * time.Second); strings.Contains(rec.Body.String(), "nog niet gelezen"); {
+		if time.Now().After(deadline) {
+			t.Fatalf("contradictions not built after 5s: %s", rec.Body)
+		}
+		time.Sleep(10 * time.Millisecond)
+		rec = readyRequest(t, h, "/api/inbox")
+	}
 	return decodeMap(t, "API body", sameBuiltAt(rec.Body.String()))
 }
 
@@ -55,5 +69,13 @@ func requireFilledStacks(t *testing.T, api map[string]any) {
 		if list, _ := api[key].([]any); len(list) == 0 {
 			t.Fatalf("endpoint %s = %v, want at least 1 item", key, api[key])
 		}
+	}
+}
+
+// requireFindings fails unless the endpoint shows the finding: no vacuous empty-stack pass.
+func requireFindings(t *testing.T, api map[string]any) {
+	t.Helper()
+	if list, _ := api["contradictions"].([]any); len(list) != 1 {
+		t.Fatalf("endpoint contradictions = %v, want 1 finding", api["contradictions"])
 	}
 }

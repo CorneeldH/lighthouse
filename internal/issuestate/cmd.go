@@ -139,7 +139,7 @@ func Show(ctx context.Context, env Env, nrArg string, out io.Writer, emit func(S
 // showWait is the current trusted wait date of an issue that carries blocked_external. show is
 // read-only, so a failed Role read degrades to no date instead of failing it.
 func (t target) showWait(ctx context.Context, in Input, comments []protocol.Comment) (waitdate.Wait, bool) {
-	if !hasKey(in.Labels, keyBlockedExternal, t.labels) {
+	if !hasKey(in.Labels, KeyBlockedExternal, t.labels) {
 		return waitdate.Wait{}, false
 	}
 	trust := waitdate.NewTrust(t.f)

@@ -53,7 +53,7 @@ func TestLabelWithUntilPostsOneMarkerComment(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := waitFake(nil)
-			code, out := runLabel(t, f, keyBlockedExternal, tc.opt)
+			code, out := runLabel(t, f, KeyBlockedExternal, tc.opt)
 			if code != 0 || !strings.HasSuffix(strings.TrimSpace(out), tc.line) {
 				t.Errorf("Label = %d, %q; want 0 and suffix %q", code, out, tc.line)
 			}
@@ -80,12 +80,12 @@ func TestLabelRefusesBadOptionsBeforeTheForge(t *testing.T) {
 		key  string
 		opt  LabelOptions
 	}{
-		{"invalid", keyBlockedExternal, LabelOptions{Until: "13-01-2027", UntilSet: true}},
-		{"past", keyBlockedExternal, LabelOptions{Until: "2020-01-01", UntilSet: true}},
-		{"both", keyBlockedExternal, LabelOptions{Until: untilDate, CheckOn: untilDate, UntilSet: true, CheckOnSet: true}},
+		{"invalid", KeyBlockedExternal, LabelOptions{Until: "13-01-2027", UntilSet: true}},
+		{"past", KeyBlockedExternal, LabelOptions{Until: "2020-01-01", UntilSet: true}},
+		{"both", KeyBlockedExternal, LabelOptions{Until: untilDate, CheckOn: untilDate, UntilSet: true, CheckOnSet: true}},
 		{"until on needs_action", keyNeedsAction, LabelOptions{Until: untilDate, UntilSet: true}},
-		{"check-on on blocked_issue", keyBlockedIssue, LabelOptions{CheckOn: untilDate, CheckOnSet: true}},
-		{"empty value", keyBlockedExternal, LabelOptions{UntilSet: true}},
+		{"check-on on blocked_issue", KeyBlockedIssue, LabelOptions{CheckOn: untilDate, CheckOnSet: true}},
+		{"empty value", KeyBlockedExternal, LabelOptions{UntilSet: true}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := waitFake(nil)
@@ -108,12 +108,12 @@ func TestLabelWithoutOptions(t *testing.T) {
 		comments []protocol.Comment
 		want     int
 	}{
-		{"no earlier marker", keyBlockedExternal, nil, 0},
-		{"earlier trusted marker", keyBlockedExternal, []protocol.Comment{old}, 1},
-		{"earlier untrusted marker", keyBlockedExternal,
+		{"no earlier marker", KeyBlockedExternal, nil, 0},
+		{"earlier trusted marker", KeyBlockedExternal, []protocol.Comment{old}, 1},
+		{"earlier untrusted marker", KeyBlockedExternal,
 			[]protocol.Comment{markerComment(strangerLogin, waitdate.Wait{Form: waitdate.FormUntil, Date: untilDate})}, 0},
 		{"needs_session keeps the marker", keyNeedsSession, []protocol.Comment{old}, 0},
-		{"blocked_issue keeps the marker", keyBlockedIssue, []protocol.Comment{old}, 0},
+		{"blocked_issue keeps the marker", KeyBlockedIssue, []protocol.Comment{old}, 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := waitFake(nil, tc.comments...)
@@ -144,7 +144,7 @@ func TestLabelPlainBlockedExternalReadFailureChangesNothing(t *testing.T) {
 	for _, opt := range []LabelOptions{{}, {Until: untilDate, UntilSet: true}} {
 		f := waitFake(nil)
 		f.commentsErr = errors.New("boom")
-		code, out := runLabel(t, f, keyBlockedExternal, opt)
+		code, out := runLabel(t, f, KeyBlockedExternal, opt)
 		if code != 1 || !strings.Contains(out, "nothing was changed") || strings.Contains(out, "run it again") {
 			t.Errorf("Label(%+v) = %d, %q; want 1 and a nothing-changed line", opt, code, out)
 		}
@@ -158,7 +158,7 @@ func TestLabelPlainBlockedExternalReadFailureChangesNothing(t *testing.T) {
 func TestLabelCommentFailureHasNoDateSuffix(t *testing.T) {
 	f := waitFake(nil)
 	f.commentErr = errors.New("boom")
-	code, out := runLabel(t, f, keyBlockedExternal, LabelOptions{Until: untilDate, UntilSet: true})
+	code, out := runLabel(t, f, KeyBlockedExternal, LabelOptions{Until: untilDate, UntilSet: true})
 	if code != 1 || strings.Contains(out, ", until") || !strings.Contains(out, "run it again") {
 		t.Errorf("Label = %d, %q; want 1, no date suffix, a rerun hint", code, out)
 	}
@@ -168,7 +168,7 @@ func TestLabelCommentFailureHasNoDateSuffix(t *testing.T) {
 func TestLabelNewDateOverEarlierMarkerWritesOnlyTheNewMarker(t *testing.T) {
 	old := markerComment(trustedLogin, waitdate.Wait{Form: waitdate.FormUntil, Date: "2027-01-02"})
 	f := waitFake(nil, old)
-	if code, out := runLabel(t, f, keyBlockedExternal, LabelOptions{Until: untilDate, UntilSet: true}); code != 0 {
+	if code, out := runLabel(t, f, KeyBlockedExternal, LabelOptions{Until: untilDate, UntilSet: true}); code != 0 {
 		t.Fatalf("Label = %d, %q", code, out)
 	}
 	if len(f.comments) != 2 {
@@ -195,7 +195,7 @@ func firedComments(firstID int64) []protocol.Comment {
 // as the sweep does on release and runs Restore.
 func labelThenRelease(t *testing.T, f *fakeForge) bool {
 	t.Helper()
-	if code, out := runLabel(t, f, keyBlockedExternal, LabelOptions{Until: untilDate, UntilSet: true}); code != 0 {
+	if code, out := runLabel(t, f, KeyBlockedExternal, LabelOptions{Until: untilDate, UntilSet: true}); code != 0 {
 		t.Fatalf("Label = %d, %q", code, out)
 	}
 	f.labels = slices.DeleteFunc(f.labels, func(s string) bool { return s == defaultLabels.BlockedExternal })
@@ -233,7 +233,7 @@ func TestLabelAfterAFireKeepsAnEarlierSavedAction(t *testing.T) {
 // Red when a date is still posted or printed while blocked_issue keeps blocked_external off.
 func TestLabelDateWithBlockedIssueSetsNoDate(t *testing.T) {
 	f := waitFake([]string{defaultLabels.BlockedIssue})
-	code, out := runLabel(t, f, keyBlockedExternal, LabelOptions{Until: untilDate, UntilSet: true})
+	code, out := runLabel(t, f, KeyBlockedExternal, LabelOptions{Until: untilDate, UntilSet: true})
 	if code != 0 || strings.Contains(out, ", until") || !strings.Contains(out, "krijgt geen datum") {
 		t.Errorf("Label = %d, %q; want 0, no date suffix, a no-date line", code, out)
 	}

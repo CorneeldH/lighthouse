@@ -94,9 +94,9 @@ func Effective(point string, s Settings, host *hostconfig.WorkflowPush,
 }
 
 // agentProvider checks that an agent decider of point has what runs it: the question judge for
-// the question point, the reviewers of host.toml for every other point.
+// the question and resume points, the reviewers of host.toml for every other point.
 func agentProvider(point string, host *hostconfig.WorkflowPush, judge *hostconfig.QuestionJudge) error {
-	if point == PointQuestion {
+	if point == PointQuestion || point == PointResume {
 		if judge == nil {
 			return fmt.Errorf("%s: decider agent needs [dispatch.question_judge] in host.toml", point)
 		}

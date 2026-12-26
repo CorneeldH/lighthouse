@@ -26,6 +26,7 @@ const (
 	cacheDown    = "forge down"
 	kindOverview = "overview"
 	kindPlanning = "planning"
+	kindContr    = "contradictions"
 )
 
 // cacheForge is a counting forge for one repo: OpenIssues feeds the overview and Planning the
@@ -53,6 +54,8 @@ func (f *cacheForge) wait(ctx context.Context, d time.Duration) error {
 		return ctx.Err()
 	}
 }
+
+func (f *cacheForge) Kind() string { return "github" }
 
 func (f *cacheForge) OpenIssues(ctx context.Context) ([]forge.Issue, error) {
 	if err := f.wait(ctx, f.ovDelay); err != nil {
@@ -313,11 +316,12 @@ func TestRepoCacheLogsOneLinePerBuild(t *testing.T) {
 		stop()
 		mu.Lock()
 		defer mu.Unlock()
-		if len(lines) != 2 {
-			t.Fatalf("lines = %q, want two", lines)
+		if len(lines) != 3 {
+			t.Fatalf("lines = %q, want three", lines)
 		}
 		checkLine(t, lines, kindOverview, "")
 		checkLine(t, lines, kindPlanning, cacheDown)
+		checkLine(t, lines, kindContr, cacheDown)
 	})
 }
 
@@ -328,14 +332,14 @@ func checkLine(t *testing.T, lines []string, kind, errText string) {
 		if !strings.Contains(l, kind) {
 			continue
 		}
-		// Overview and planning ran at the same time, each with one call of 7 counts: their
-		// calls overlap, so the count is 7 or 14.
+		// The three builds ran at the same time, each with one call of 7 counts: their calls
+		// overlap, so the count is 7, 14 or 21.
 		for _, part := range []string{cacheA, "2s", "calls"} {
 			if !strings.Contains(l, part) {
 				t.Errorf("line %q lacks %q", l, part)
 			}
 		}
-		if !strings.Contains(l, " 7 calls") && !strings.Contains(l, " 14 calls") {
+		if !strings.Contains(l, " 7 calls") && !strings.Contains(l, " 14 calls") && !strings.Contains(l, " 21 calls") {
 			t.Errorf("line %q lacks the calls of the gate", l)
 		}
 		if hasErr := strings.Contains(l, "error"); hasErr != (errText != "") || !strings.Contains(l, errText) {
