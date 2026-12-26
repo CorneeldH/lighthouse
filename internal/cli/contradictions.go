@@ -181,7 +181,7 @@ func writeContradictions(out io.Writer, res contradiction.Result, asJSON bool) e
 		}
 	}
 	for _, u := range res.Unchecked {
-		if _, err := fmt.Fprintf(out, "niet gecontroleerd: %s%s — %s\n", repoPrefix(u.Repo, multi), u.Rule, u.Reason); err != nil {
+		if _, err := fmt.Fprintf(out, "niet gecontroleerd: %s%s — %s\n", uncheckedPrefix(u.Repo, multi), u.Rule, u.Reason); err != nil {
 			return err
 		}
 	}
@@ -203,6 +203,14 @@ func multiRepo(res contradiction.Result) bool {
 func repoPrefix(repo string, multi bool) string {
 	if multi {
 		return repo
+	}
+	return ""
+}
+
+// uncheckedPrefix is the repo in front of the rule of an unchecked line, with a separator.
+func uncheckedPrefix(repo string, multi bool) string {
+	if multi {
+		return repo + ": "
 	}
 	return ""
 }

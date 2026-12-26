@@ -183,3 +183,18 @@ func TestContradictionSourcesRuns(t *testing.T) {
 		t.Errorf("OpenRuns on an empty db = %v, %v", m, err)
 	}
 }
+
+func TestWriteContradictionsTextTwoRepos(t *testing.T) {
+	res := contradiction.Result{
+		Findings:  []contradiction.Finding{{Rule: "r1", Issue: 5, Repo: "o/a", Reason: "why", Fix: "do it"}},
+		Unchecked: []contradiction.Unchecked{{Repo: "o/b", Rule: "r3", Reason: "no"}},
+	}
+	var out bytes.Buffer
+	if err := writeContradictions(&out, res, false); err != nil {
+		t.Fatal(err)
+	}
+	want := "o/a#5  r1  why\n       herstel: do it\nniet gecontroleerd: o/b: r3 — no\n"
+	if out.String() != want {
+		t.Errorf("text = %q, want %q", out.String(), want)
+	}
+}
