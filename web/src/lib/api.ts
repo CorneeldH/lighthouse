@@ -54,6 +54,8 @@ import {
   type Report,
   type Returned,
   type Run,
+  type Waiting,
+  type WaitingView,
   type SourceStatus,
   type RunView,
   type Unchecked,
@@ -144,6 +146,7 @@ export async function markBrakeFaultSeen(r: BrakeSeenRequest): Promise<BrakeFaul
 export interface RunsData {
   runs: RunView[]
   deferred: DeferredView[]
+  waiting: WaitingView[]
   workspaceUrl: string
   night: string
 }
@@ -153,12 +156,14 @@ export async function fetchRuns(signal?: AbortSignal): Promise<RunsData> {
   const body = res.data as {
     runs: RunView[] | null
     deferred: DeferredView[] | null
+    waiting?: WaitingView[] | null
     workspace_url?: string
     night?: string
   }
   return {
     runs: body.runs ?? [],
     deferred: body.deferred ?? [],
+    waiting: (body.waiting ?? []).map((w) => ({ ...w, numbers: w.numbers ?? [] })),
     workspaceUrl: body.workspace_url ?? '',
     night: body.night ?? '',
   }
@@ -186,6 +191,8 @@ export interface PriorityRepo {
 export interface PrioritiesData {
   repos: PriorityRepo[]
   runs: Run[]
+  // The issues the controller parked because they wait on others; never null.
+  waiting: Waiting[]
   sources: SourceStatus[]
 }
 
@@ -228,7 +235,7 @@ export async function fetchInbox(hidden: string[], signal?: AbortSignal): Promis
 export async function fetchPriorities(repos: string[] | null, signal?: AbortSignal): Promise<PrioritiesData> {
   const params = repos === null ? undefined : { repos: repos.length === 0 ? 'none' : repos.join(',') }
   const res = await call(() => getPriorities(params, { signal }))
-  const body = res.data as { repos: Repo[] | null; runs: Run[] | null; sources?: SourceStatus[] | null }
+  const body = res.data as { repos: Repo[] | null; runs: Run[] | null; waiting?: Waiting[] | null; sources?: SourceStatus[] | null }
   return {
     repos: (body.repos ?? []).map((r) => ({
       slug: r.slug,
@@ -236,6 +243,7 @@ export async function fetchPriorities(repos: string[] | null, signal?: AbortSign
       milestones: r.milestones ?? [],
     })),
     runs: body.runs ?? [],
+    waiting: (body.waiting ?? []).map((w) => ({ ...w, numbers: w.numbers ?? [] })),
     sources: body.sources ?? [],
   }
 }

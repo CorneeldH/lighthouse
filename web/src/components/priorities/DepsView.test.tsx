@@ -15,6 +15,7 @@ const iss = (number: number, by: Array<[string, number]> = [], extra: Partial<Is
   status: 'To do',
   labels: [],
   open_question: false,
+  open_pr: false,
   question_need: '',
   prio_weight: 0,
   factor: 0,
@@ -69,12 +70,11 @@ describe('DepsView', () => {
     expect(within(node(`${A}#1`)).queryByText(/#/)).toBeNull()
   })
 
-  it('marks a Controller issue without a run as active', () => {
+  it('marks a Controller issue without a run or open PR as to do', () => {
     view([repo(A, [iss(1, [], { status: 'Controller' }), iss(2, [[A, 1]])])], [A])
-    expect(node(`${A}#1`).getAttribute('data-state')).toBe('active')
-    expect(within(node(`${A}#1`)).getByTestId('card-status').getAttribute('data-state')).toBe('active')
+    expect(node(`${A}#1`).getAttribute('data-state')).toBe('ready')
+    expect(within(node(`${A}#1`)).getByTestId('card-status').getAttribute('data-state')).toBe('ready')
     expect(within(node(`${A}#1`)).getByTestId('card-strip').classList.contains('stripe')).toBe(false)
-    expect(within(node(`${A}#1`)).queryByText('picked up')).toBeNull()
   })
 
   it('marks an In progress issue as active', () => {
@@ -302,6 +302,18 @@ describe('DepsView', () => {
     for (const k of [1, 2, 4]) expect(node(`${A}#${k}`).getAttribute('data-dimmed')).toBe('false')
     fireEvent.mouseLeave(node(`${A}#2`))
     expect(node(`${A}#3`).getAttribute('data-dimmed')).toBe('false')
+  })
+
+  it('keeps exactly the dated issues lit when dated is highlighted, in the graph and the block under it', () => {
+    const wait = { form: 'until', date: '2027-01-13' }
+    const repos = [repo(A, [iss(1), iss(2, [[A, 1]], { labels: ['blocked_external'], wait }), iss(3, [[A, 1]], BLOCKED_EXT), iss(4, [], { labels: ['blocked_external'], wait }), iss(5, [], BLOCKED_EXT)])]
+    const graph = buildGraph(repos, [])
+    render(<DepsView graph={graph} repos={repos} selected={new Set([A])} colors={new Map()} highlight="dated" />)
+    const dimmed = (el: HTMLElement) => el.getAttribute('data-dimmed')
+    expect(dimmed(node(`${A}#1`))).toBe('true')
+    // #2 to #5 carry blocked_external or wait on it: all stuck, so in the block under the graph.
+    openExt()
+    expect([2, 3, 4, 5].map((k) => dimmed(ext(`${A}#${k}`)))).toEqual(['false', 'true', 'false', 'true'])
   })
 
   it('opens the issue at its newest comment', () => {

@@ -148,6 +148,12 @@ comes off. `lighthouse state label <nr> <key>` makes that move: a block that rep
 once no wait label is left. `lighthouse state label <nr> needs_action` lifts a wait label; a wait
 label removed by hand restores nothing, and `lighthouse state restore <nr>` puts the saved action back.
 
+A `labels.blocked_external` with a date: `lighthouse state label <nr> blocked_external --until <date>` when the date is
+fixed (a closure, a freeze): the tick removes `labels.blocked_external` from the day after the date, with a comment.
+`lighthouse state label <nr> blocked_external --check-on <date>` when the date is an estimate (a supplier, a review):
+`labels.blocked_external` stays and the tick adds `labels.needs_action` on the date, so the issue lands in the inbox.
+Both only with `blocked_external`; a date in the past or both options is exit 2.
+
 A blocking label and the board go together (only if a board is configured): an issue that
 carries a `needs_*` label or `labels.blocked_issue` stands on `To do`, never on `Controller` (if
 present); the tick and triage put it there. The label is the whole signal: `needs_*` means "pick

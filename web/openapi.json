@@ -1074,6 +1074,9 @@
             "format": "int64",
             "type": "integer"
           },
+          "open_pr": {
+            "type": "boolean"
+          },
           "open_question": {
             "type": "boolean"
           },
@@ -1092,6 +1095,9 @@
           },
           "url": {
             "type": "string"
+          },
+          "wait": {
+            "$ref": "#/components/schemas/Wait"
           }
         },
         "required": [
@@ -1104,7 +1110,8 @@
           "open_question",
           "question_need",
           "prio_weight",
-          "factor"
+          "factor",
+          "open_pr"
         ],
         "type": "object"
       },
@@ -2004,11 +2011,21 @@
               "array",
               "null"
             ]
+          },
+          "waiting": {
+            "items": {
+              "$ref": "#/components/schemas/Waiting"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
           }
         },
         "required": [
           "repos",
           "runs",
+          "waiting",
           "sources"
         ],
         "type": "object"
@@ -2332,6 +2349,15 @@
               "null"
             ]
           },
+          "waiting": {
+            "items": {
+              "$ref": "#/components/schemas/WaitingView"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "workspace_url": {
             "type": "string"
           }
@@ -2339,6 +2365,7 @@
         "required": [
           "runs",
           "deferred",
+          "waiting",
           "workspace_url",
           "night"
         ],
@@ -2893,6 +2920,95 @@
           "tokens",
           "cost",
           "cost_kind"
+        ],
+        "type": "object"
+      },
+      "Wait": {
+        "additionalProperties": false,
+        "properties": {
+          "date": {
+            "type": "string"
+          },
+          "form": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "form",
+          "date"
+        ],
+        "type": "object"
+      },
+      "Waiting": {
+        "additionalProperties": false,
+        "properties": {
+          "issue": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "numbers": {
+            "items": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "on": {
+            "type": "string"
+          },
+          "repo": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "repo",
+          "issue",
+          "on",
+          "numbers"
+        ],
+        "type": "object"
+      },
+      "WaitingView": {
+        "additionalProperties": false,
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "issue": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "numbers": {
+            "items": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "on": {
+            "type": "string"
+          },
+          "repo": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "repo",
+          "issue",
+          "title",
+          "on",
+          "numbers",
+          "at"
         ],
         "type": "object"
       },

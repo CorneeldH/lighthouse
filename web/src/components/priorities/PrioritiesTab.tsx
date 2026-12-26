@@ -81,7 +81,7 @@ export function PrioritiesTab(): JSX.Element {
   }, [prefs.hiddenMilestones, msKeys])
   // null = every kind on.
   const waitsSelected = useMemo(() => new Set<WaitKind>(prefs.waits ?? WAIT_ORDER), [prefs.waits])
-  const graph = useMemo(() => buildGraph(repos, data?.runs ?? []), [repos, data])
+  const graph = useMemo(() => buildGraph(repos, data?.runs ?? [], data?.waiting ?? []), [repos, data])
   const derived = useMemo(() => {
     const inView = repos.filter((r) => selected.has(r.slug))
     const rows = milestoneRows(inView, graph)
@@ -171,6 +171,7 @@ export function PrioritiesTab(): JSX.Element {
     const changes = planMove(own, row.repo, row.number, dir)
     if (changes !== null && changes.length > 0) ranks.mutate({ repo: row.repo, changes })
   }
+  const hasController = [...graph.nodes.values()].some((n) => n.controller && selected.has(n.repo))
   const pendingRepos = new Set(slugs.filter(ranks.isPending))
 
   const props = { graph, repos, selected, colors, order: prefs.msOrder, blockOrder: prefs.blockOrder, backlogOpen: prefs.backlogOpen,
@@ -206,6 +207,7 @@ export function PrioritiesTab(): JSX.Element {
               onDepsOrder={(depsOrder) => update({ ...prefs, depsOrder })}
               highlight={highlight}
               onHighlight={(h) => setHighlight(h === highlight ? null : h)}
+              hasController={hasController}
               waitsSelected={waitsSelected}
               onToggleWaits={toggleWaits}
               onAllWaits={(on) => storeWaits(new Set(on ? WAIT_ORDER : []))}

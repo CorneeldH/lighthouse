@@ -24,7 +24,7 @@ Generated from the cobra tree by `TestCLIInventory`; do not edit by hand. Each c
 | `agent-audit` | no | → #988 | yes | yes | none |
 | `architecture` | no | group | group | group | group |
 | `architecture affected` | no | → #988 | yes | yes | none |
-| `architecture check` | no | → #988 | yes | yes | none |
+| `architecture check` | no | flag | yes | yes | none |
 | `architecture closes` | no | → #988 | yes | yes | payload |
 | `architecture generate` | no | it writes the generated blocks into the architecture docs; the files are the result | yes | yes | none |
 | `ask` | no | it posts one comment and prints its URL, or with --dry-run the question for a person to read | yes | yes | none |
@@ -60,8 +60,8 @@ Generated from the cobra tree by `TestCLIInventory`; do not edit by hand. Each c
 | `design-metrics measure` | no | flag | yes | yes | none |
 | `design-metrics report` | no | flag | yes | yes | none |
 | `direction` | no | group | group | group | group |
-| `direction check` | no | → #988 | yes | yes | none |
-| `direction refs` | no | → #988 | yes | yes | none |
+| `direction check` | no | flag | yes | yes | none |
+| `direction refs` | no | flag | yes | yes | none |
 | `evidence` | no | a parent command: without a subcommand it only reports a usage error | a parent command: the examples belong to its subcommands | yes | none |
 | `evidence check` | no | → #988 | yes | yes | none |
 | `evidence publish` | no | it writes files or forge state and prints one confirmation line; the exit code is the result | yes | yes | none |

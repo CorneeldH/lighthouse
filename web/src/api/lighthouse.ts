@@ -468,6 +468,11 @@ export interface MilestoneRef {
   url: string;
 }
 
+export interface Wait {
+  date: string;
+  form: string;
+}
+
 export interface Issue {
   /** @nullable */
   blocked_by: Blocker[] | null;
@@ -476,12 +481,14 @@ export interface Issue {
   labels: string[] | null;
   milestone?: MilestoneRef;
   number: number;
+  open_pr: boolean;
   open_question: boolean;
   prio_weight: number;
   question_need: string;
   status: string;
   title: string;
   url: string;
+  wait?: Wait;
 }
 
 export interface LevelLogOutputBody {
@@ -649,6 +656,14 @@ export interface Run {
   state: string;
 }
 
+export interface Waiting {
+  issue: number;
+  /** @nullable */
+  numbers: number[] | null;
+  on: string;
+  repo: string;
+}
+
 export interface Result {
   /** @nullable */
   repos: Repo[] | null;
@@ -656,6 +671,8 @@ export interface Result {
   runs: Run[] | null;
   /** @nullable */
   sources: SourceStatus[] | null;
+  /** @nullable */
+  waiting: Waiting[] | null;
 }
 
 export interface Returned {
@@ -706,12 +723,24 @@ export interface RunView {
   workspace_id: string;
 }
 
+export interface WaitingView {
+  at: string;
+  issue: number;
+  /** @nullable */
+  numbers: number[] | null;
+  on: string;
+  repo: string;
+  title: string;
+}
+
 export interface RunsOutputBody {
   /** @nullable */
   deferred: DeferredView[] | null;
   night: string;
   /** @nullable */
   runs: RunView[] | null;
+  /** @nullable */
+  waiting: WaitingView[] | null;
   workspace_url: string;
 }
 

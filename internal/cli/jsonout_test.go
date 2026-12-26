@@ -7,6 +7,9 @@ import (
 	"testing"
 	"testing/fstest"
 
+	"github.com/spf13/cobra"
+
+	"github.com/CorneeldH/lighthouse/internal/checkjson"
 	"github.com/CorneeldH/lighthouse/internal/dispatch"
 	"github.com/CorneeldH/lighthouse/internal/server"
 )
@@ -24,6 +27,28 @@ func TestWriteJSON(t *testing.T) {
 	}
 }
 
+// Fails when writeCheckJSON escapes <, > or &, writes more than one line, or writes to anything but
+// the command's stdout; and when addCheckJSONFlag changes the flag name or help text.
+func TestWriteCheckJSON(t *testing.T) {
+	cmd := &cobra.Command{Use: "x"}
+	var asJSON bool
+	addCheckJSONFlag(cmd, &asJSON)
+	f := cmd.Flags().Lookup("json")
+	if f == nil || f.Usage != "Print the findings as JSON (one shared shape)" {
+		t.Fatalf("json flag = %+v", f)
+	}
+	var buf bytes.Buffer
+	cmd.SetOut(&buf)
+	env := checkjson.New([]checkjson.Finding{{Key: "k", Path: "a.go", Line: 3, Message: "a<&>b"}}, nil)
+	if err := writeCheckJSON(cmd, env); err != nil {
+		t.Fatal(err)
+	}
+	want := `{"status":"findings","findings":[{"key":"k","path":"a.go","line":3,"message":"a<&>b"}]}` + "\n"
+	if buf.String() != want {
+		t.Errorf("writeCheckJSON = %q, want %q", buf.String(), want)
+	}
+}
+
 // Fails when `lighthouse priorities --json` is not byte-equal to the endpoint for a title with <, > and &.
 func TestPrioritiesEscapeParity(t *testing.T) {
 	env := prioritiesTestEnv(t, &prioritiesFake{})
@@ -32,8 +57,8 @@ func TestPrioritiesEscapeParity(t *testing.T) {
 		t.Fatal(err)
 	}
 	d := server.Deps{
-		Runs: func(context.Context) ([]dispatch.RunView, []dispatch.DeferredView, error) {
-			return nil, nil, nil
+		Runs: func(context.Context) ([]dispatch.RunView, []dispatch.DeferredView, []dispatch.WaitingView, error) {
+			return nil, nil, nil, nil
 		},
 	}
 	readyCache(t, &d, served.sources)
