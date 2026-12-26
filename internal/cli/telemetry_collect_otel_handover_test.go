@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -32,7 +33,7 @@ func TestOtelTakesOverAgentsviewSessionWithoutRepoHint(t *testing.T) {
 		sessions: []avSess{{id: "codex:conv-codex-1", agent: "codex", cwd: r.repo, active: tcBase, source: "conv-codex-1"}},
 		out:      map[string][]int64{"codex:conv-codex-1": {40}},
 	})
-	r.write(r.hostToml, "[agentsview]\nurl = \""+srv.URL+"\"\n[telemetry]\notel_dir = \""+r.dir+"\"\n")
+	r.write(r.hostToml, "[agentsview]\nurl = \""+srv.URL+"\"\n[telemetry]\notel_dir = "+strconv.Quote(r.dir)+"\n")
 	out := r.mustRun(r.base("--since-last")...)
 	if got := r.query(`SELECT u.source || ' ' || u.output_tokens FROM usage u JOIN sessions s ON s.id = u.session_id
 		WHERE s.session_key = 'conv-codex-1'`); strings.Join(got, ",") != "agentsview 40" {

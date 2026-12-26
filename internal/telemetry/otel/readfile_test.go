@@ -121,6 +121,9 @@ func TestReadNewReplacedFile(t *testing.T) {
 	p := newPath(t)
 	writeFile(t, p, lineA+"\n")
 	_, next := readNew(t, p, FileState{}, false)
+	if next.Inode == 0 {
+		t.Skip("no inode on this platform: a replaced file is only seen when it shrinks")
+	}
 	// Keep the old inode occupied so the replacement cannot reuse it.
 	old := p + ".old"
 	if err := os.Rename(p, old); err != nil {

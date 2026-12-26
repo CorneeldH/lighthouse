@@ -479,7 +479,7 @@ func TestAgentsviewSkipsOtelSession(t *testing.T) {
 		out: map[string][]int64{"codex:conv-codex-1": {40}, avRaw: {40}},
 	}
 	srv := r.withAgentsview(f)
-	r.write(r.hostToml, "[agentsview]\nurl = \""+srv.URL+"\"\n[telemetry]\notel_dir = \""+r.dir+"\"\n")
+	r.write(r.hostToml, "[agentsview]\nurl = \""+srv.URL+"\"\n[telemetry]\notel_dir = "+strconv.Quote(r.dir)+"\n")
 	r.mustRun(r.base()...)
 	if !slices.Contains(f.fetched, avRaw) || slices.Contains(f.fetched, "codex:conv-codex-1") {
 		t.Errorf("messages fetched for %v, want %s and not the session OTel knows", f.fetched, avRaw)

@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -35,7 +36,7 @@ func newOtelRig(t *testing.T) *otelRig {
 	t.Helper()
 	r := &otelRig{tcRig: newTCRig(t), dir: t.TempDir()}
 	r.hostToml = filepath.Join(t.TempDir(), "host.toml")
-	r.write(r.hostToml, "[telemetry]\notel_dir = "+`"`+r.dir+`"`+"\n")
+	r.write(r.hostToml, "[telemetry]\notel_dir = "+strconv.Quote(r.dir)+"\n")
 	return r
 }
 
@@ -184,7 +185,7 @@ func TestCollectOtelUntranslated(t *testing.T) {
 func TestCollectOtelMissingDir(t *testing.T) {
 	r := newOtelRig(t)
 	missing := filepath.Join(r.dir, "nope")
-	r.write(r.hostToml, "[telemetry]\notel_dir = \""+missing+"\"\n")
+	r.write(r.hostToml, "[telemetry]\notel_dir = "+strconv.Quote(missing)+"\n")
 	out := r.collect()
 	if got := r.query(otelStatusQuery); len(got) != 1 || !strings.HasPrefix(got[0], "unknown|") {
 		t.Errorf("otel status = %v, want unknown", got)
