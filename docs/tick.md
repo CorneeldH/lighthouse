@@ -1062,7 +1062,7 @@ beëindigt ook wat een klare claude achterliet, zoals een dev-server (zie [workp
 Naast issue-runs start de tick runs op een vast schema, zonder issue: een *geplande run* (#121). Het
 ontwerp staat in [architecture/dispatcher.md](architecture/dispatcher.md).
 Het run-model, de planner en de afloop zijn er; van de jobs is `map-refresh` er (zie
-[Job `map-refresh`](#job-map-refresh)), `reflect` ook (zie [Job `reflect`](#job-reflect)), `map-planned` ook (zie [Job `map-planned`](#job-map-planned)), `architecture-scan` ook (zie [Job `architecture-scan`](#job-architecture-scan)), `measure-recovery` ook (zie [Job `measure-recovery`](#job-measure-recovery)), `design-metrics` ook (zie [Job `design-metrics`](#job-design-metrics)), `map-review` ook (zie [Job `map-review`](#job-map-review)), `dependabot-repair` ook (zie [Job `dependabot-repair`](#job-dependabot-repair)). Een `[[schedule]]`-blok
+[Job `map-refresh`](#job-map-refresh)), `reflect` ook (zie [Job `reflect`](#job-reflect)), `map-planned` ook (zie [Job `map-planned`](#job-map-planned)), `architecture-scan` ook (zie [Job `architecture-scan`](#job-architecture-scan)), `measure-recovery` ook (zie [Job `measure-recovery`](#job-measure-recovery)), `design-metrics` ook (zie [Job `design-metrics`](#job-design-metrics)), `coconut-audit` ook (zie [Job `coconut-audit`](#job-coconut-audit)), `map-review` ook (zie [Job `map-review`](#job-map-review)), `dependabot-repair` ook (zie [Job `dependabot-repair`](#job-dependabot-repair)). Een `[[schedule]]`-blok
 met een job zonder registratie geeft bij elke gather van de repo
 `lighthouse: <repo> scheduled:<naam>:<slot>: no job <job>`. Dat is een regel, geen fout: de tick
 eindigt met exitcode 0, bewaart zijn tick-state en start niets.
@@ -1574,6 +1574,41 @@ bijgewerkt en gaat de vorige body als comment. Een as die `stable_rounds` rondes
 (change amplification telt maanden: `stable_rounds` maanden), komt met de vraag of hij een ratel wordt,
 één keer per as (machineregel `ratchet_proposed`). De ratel zelf maakt een mens, de job nooit.
 Zonder forge schrijft de job alleen de records en blijft de ronde open.
+
+## Job `coconut-audit`
+
+De job draait per bediende repo de kokosnootaudit: ze bouwt het rapport van `lighthouse coconut-audit` (`coconut.Build`) in haar eigen proces, zie
+[architecture/product.md](architecture/product.md), en opent één beslisissue met de onderdelen die voorstellen
+om gesnoeid te worden (#853). Het `[[schedule]]`-blok noemt `job = "coconut-audit"`; de job heeft geen
+`params`.
+
+```toml
+[[schedule]]
+name = "coconut-audit"
+job  = "coconut-audit"
+cron = "0 6 2 1,4,7,10 *"
+```
+
+**Zonder agent.** Zoals `design-metrics` heeft de job geen poort die overslaat en geen agent: de controller
+draait de audit synchroon in zijn eigen proces, zonder werkplek, branch of PR. De job faalt bij een fout in
+de audit zelf en bij een mislukte publicatie van het beslisissue. Heeft de repo geen logboek, is het rapport
+*niet gemeten* (`Unmeasured`), is er geen kandidaat of is er geen forge, dan doet de job niets en komt er
+geen issue.
+
+**Kandidaten.** Een onderdeel is kandidaat als de audit er `candidate_off` voor voorstelt: een gemeten nul op de
+beslissende maat, pas na `MinMeasuredDays` (28) gemeten dagen. Een preventief onderdeel voorkomt iets en
+wordt met die reden genoemd. De job stelt alleen voor.
+
+**Beslisissue.** Het issue (`Kokosnootaudit: kandidaten om te snoeien`) krijgt het label uit
+`labels.needs_session`. Per kandidaat staat er één blok met soort, stand, wat het draaide, ving en voorkomt,
+de vraag `Wat doen we? uitzetten op light / opheffen / houden.` en één machineregel `candidate_proposed` met de naam. Eén kandidaat komt in hooguit één issue voor: staat de
+naam al in een open issue van de job, dan wordt hij niet opnieuw genoemd, en een gesloten issue onderdrukt de
+kandidaat voorgoed (de mens besliste). Staat er een open issue, dan wordt dat bijgewerkt en gaat de vorige
+body als comment; na een update blijven alleen de machineregels van eerdere voorstellen in de body staan; hun blok staat in de comment `Vorige ronde`. Een body boven de grens
+(60000 tekens) is een fout, geen afgekapt issue.
+
+**Wat de job niet doet.** Niets uitzetten, opheffen of aanpassen: dat beslist een mens, de strategie staat
+in `strategie/S6`. Deel 2 van #853 volgt.
 
 ## Job `map-review`
 

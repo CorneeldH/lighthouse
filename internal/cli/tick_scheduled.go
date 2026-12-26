@@ -18,6 +18,7 @@ import (
 	"github.com/CorneeldH/lighthouse/internal/scheduled"
 	_ "github.com/CorneeldH/lighthouse/internal/scheduled/archscan"         // registers job architecture-scan
 	_ "github.com/CorneeldH/lighthouse/internal/scheduled/citestduration"   // registers job ci-test-duration
+	_ "github.com/CorneeldH/lighthouse/internal/scheduled/coconutaudit"     // registers job coconut-audit
 	_ "github.com/CorneeldH/lighthouse/internal/scheduled/dependabotrepair" // registers job dependabot-repair
 	_ "github.com/CorneeldH/lighthouse/internal/scheduled/designmetrics"    // registers job design-metrics
 	_ "github.com/CorneeldH/lighthouse/internal/scheduled/mapplanned"       // registers job map-planned
