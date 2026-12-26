@@ -103,7 +103,7 @@ func sourcesOf(c *RepoCache, wanted ...string) map[string]priorities.SourceStatu
 	for _, s := range wanted {
 		w[s] = true
 	}
-	_, _, srcs := priorities.Assemble(time.Now(), priorities.ForPriorities, c.Inputs(c.Slugs(), w))
+	_, _, srcs := priorities.Assemble(time.Now(), priorities.ForPriorities, priorities.DefaultStaleAfter, c.Inputs(c.Slugs(), w))
 	out := map[string]priorities.SourceStatus{}
 	for _, s := range srcs {
 		out[s.Slug] = s
@@ -173,7 +173,7 @@ func TestRepoCacheFailureKeepsLastGoodWithBuiltAt(t *testing.T) {
 		c.Want([]string{cacheA})
 		time.Sleep(2 * time.Second)
 		w := map[string]bool{cacheA: true}
-		repos, _, srcs := priorities.Assemble(time.Now(), priorities.ForPriorities, c.Inputs(c.Slugs(), w))
+		repos, _, srcs := priorities.Assemble(time.Now(), priorities.ForPriorities, priorities.DefaultStaleAfter, c.Inputs(c.Slugs(), w))
 		s := srcs[0]
 		if s.State != priorities.StateFailed || !strings.Contains(s.Error, cacheDown) {
 			t.Fatalf("source = %+v, want failed with %q", s, cacheDown)
@@ -379,6 +379,34 @@ func TestRepoCacheStaleThresholdsMatchIntervals(t *testing.T) {
 	}
 }
 
+// Production change that turns it red: read assembling with the default thresholds instead of
+// the interval of the cache plus its build timeout, so a repo with a longer interval (serve
+// --overview-interval) shows as refreshing part of every cycle.
+func TestRepoCacheReadThresholdsFollowCustomInterval(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		const interval = 5 * time.Minute
+		fakes := map[string]*cacheForge{cacheA: {ovDelay: time.Second, plDelay: time.Second}}
+		// A short wake window: no build comes on its own after the one a read starts.
+		c := cacheOf([]string{cacheA}, fakes, nil, RepoCacheOptions{RefreshInterval: interval, Wake: time.Second})
+		stop := running(c)
+		defer stop()
+		c.Want([]string{cacheA})
+		time.Sleep(2 * time.Second)
+		// 200 s old: past the default 150 s, within 300 s + BuildTimeout.
+		time.Sleep(200 * time.Second)
+		_, _, srcs := c.read(priorities.ForPriorities, []string{cacheA})
+		if s := srcs[0]; s.State != priorities.StateReady || s.Refreshing {
+			t.Errorf("source = %+v, want ready and not refreshing with interval %v", s, interval)
+		}
+		// Past 300 s + BuildTimeout without a new build: refreshing.
+		time.Sleep(interval + BuildTimeout - 200*time.Second)
+		_, _, srcs = c.read(priorities.ForPriorities, []string{cacheA})
+		if s := srcs[0]; !s.Refreshing {
+			t.Errorf("source = %+v, want refreshing past %v", s, interval+BuildTimeout)
+		}
+	})
+}
+
 // Production change that turns it red: Slugs, Inputs or the sources listing the repos that
 // open first and the unopenable ones after, instead of the configuration order.
 func TestRepoCacheKeepsConfigurationOrder(t *testing.T) {
@@ -391,7 +419,7 @@ func TestRepoCacheKeepsConfigurationOrder(t *testing.T) {
 	if got := c.Slugs(); !slices.Equal(got, want) {
 		t.Fatalf("Slugs = %v, want %v", got, want)
 	}
-	_, _, srcs := priorities.Assemble(time.Now(), priorities.ForInbox, c.Inputs(c.Slugs(), nil))
+	_, _, srcs := priorities.Assemble(time.Now(), priorities.ForInbox, priorities.DefaultStaleAfter, c.Inputs(c.Slugs(), nil))
 	got := make([]string, 0, len(srcs))
 	for _, s := range srcs {
 		got = append(got, s.Slug)

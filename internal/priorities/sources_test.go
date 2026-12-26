@@ -118,7 +118,7 @@ func assembleCases() []assembleCase {
 func TestAssembleSourcesTable(t *testing.T) {
 	for _, c := range assembleCases() {
 		t.Run(c.name, func(t *testing.T) {
-			repos, ov, srcs := Assemble(srcNow, c.kind, []RepoInput{c.in})
+			repos, ov, srcs := Assemble(srcNow, c.kind, DefaultStaleAfter, []RepoInput{c.in})
 			if len(srcs) != 1 {
 				t.Fatalf("sources = %+v, want one", srcs)
 			}
@@ -171,6 +171,20 @@ func checkData(t *testing.T, c assembleCase, repos []Repo, ov overview.Overview)
 	}
 }
 
+// Production change that turns it red: Assemble comparing with the default thresholds instead
+// of the ones it is given, so a cache with longer intervals shows its repos refreshing early.
+func TestAssembleUsesGivenThresholds(t *testing.T) {
+	in := []RepoInput{wanted(ovPart(true, 200*time.Second, nil), planPart(true, 400*time.Second, nil))}
+	long := StaleAfter{Overview: 360 * time.Second, Planning: 600 * time.Second}
+	if _, _, srcs := Assemble(srcNow, ForPriorities, long, in); srcs[0].Refreshing {
+		t.Errorf("source = %+v, want not refreshing under %+v", srcs[0], long)
+	}
+	short := StaleAfter{Overview: 360 * time.Second, Planning: 399 * time.Second}
+	if _, _, srcs := Assemble(srcNow, ForPriorities, short, in); !srcs[0].Refreshing {
+		t.Errorf("source = %+v, want refreshing: planning past %v", srcs[0], short.Planning)
+	}
+}
+
 // Production change that turns it red: sources or repos in another order than the input, for
 // example sorted by slug.
 func TestAssembleKeepsInputOrder(t *testing.T) {
@@ -181,7 +195,7 @@ func TestAssembleKeepsInputOrder(t *testing.T) {
 			Overview: Part[overview.Overview]{Has: true, BuiltAt: srcNow},
 			Planning: Part[Repo]{Has: true, BuiltAt: srcNow, Val: Repo{Slug: s, Issues: []Issue{}, Milestones: []Milestone{}}}})
 	}
-	repos, _, srcs := Assemble(srcNow, ForPriorities, in)
+	repos, _, srcs := Assemble(srcNow, ForPriorities, DefaultStaleAfter, in)
 	for k, s := range slugs {
 		if srcs[k].Slug != s || repos[k].Slug != s {
 			t.Fatalf("order: sources %+v repos %+v, want %v", srcs, repos, slugs)
@@ -195,7 +209,7 @@ func TestAssembleListsAreNeverNil(t *testing.T) {
 	in := []RepoInput{{Slug: srcSlug, Wanted: true,
 		Overview: Part[overview.Overview]{Has: true, BuiltAt: srcNow},
 		Planning: Part[Repo]{Has: true, BuiltAt: srcNow, Val: Repo{Slug: srcSlug}}}}
-	repos, ov, srcs := Assemble(srcNow, ForInbox, in)
+	repos, ov, srcs := Assemble(srcNow, ForInbox, DefaultStaleAfter, in)
 	b, err := json.Marshal(map[string]any{"repos": repos, "q": ov.Questions, "r": ov.Returned, "s": ov.Statuses, "src": srcs})
 	if err != nil {
 		t.Fatal(err)
@@ -203,7 +217,7 @@ func TestAssembleListsAreNeverNil(t *testing.T) {
 	if strings.Contains(string(b), "null") {
 		t.Fatalf("json = %s, want no null", b)
 	}
-	_, _, none := Assemble(srcNow, ForInbox, nil)
+	_, _, none := Assemble(srcNow, ForInbox, DefaultStaleAfter, nil)
 	if none == nil {
 		t.Fatal("sources = nil, want []")
 	}

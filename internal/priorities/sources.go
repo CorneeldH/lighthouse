@@ -27,12 +27,21 @@ const (
 	StateReady   = "ready"
 )
 
-// Shown data older than these is refreshing: the build interval plus the build timeout of the
-// server (RefreshInterval + BuildTimeout and PrioritiesInterval + BuildTimeout).
+// The default thresholds of StaleAfter: the default build interval plus the build timeout of
+// the server (RefreshInterval + BuildTimeout and PrioritiesInterval + BuildTimeout).
 const (
 	OverviewStaleAfter = 150 * time.Second
 	PlanningStaleAfter = 360 * time.Second
 )
+
+// StaleAfter is the age beyond which shown data is refreshing, per kind: the build interval of
+// the cache plus its build timeout. DefaultStaleAfter holds the defaults.
+type StaleAfter struct {
+	Overview, Planning time.Duration
+}
+
+// DefaultStaleAfter is StaleAfter for the default intervals of the server.
+var DefaultStaleAfter = StaleAfter{Overview: OverviewStaleAfter, Planning: PlanningStaleAfter}
 
 // Part is what a cache holds of one kind of data of a repo: the last good value (Has, and
 // BuiltAt the start of its build) and the error of the last build when it failed.
@@ -64,9 +73,9 @@ type SourceStatus struct {
 }
 
 // Assemble applies the two tables of the spec to in, in that order: per repo its source status,
-// and the data the endpoint kind shows. A planning is shown only with an overview, joined with
+// refreshing past the thresholds of stale, and the data the endpoint kind shows. A planning is shown only with an overview, joined with
 // it; the Inbox also shows an overview without a planning. No list is ever nil.
-func Assemble(now time.Time, kind Endpoint, in []RepoInput) (repos []Repo, ov overview.Overview, sources []SourceStatus) {
+func Assemble(now time.Time, kind Endpoint, stale StaleAfter, in []RepoInput) (repos []Repo, ov overview.Overview, sources []SourceStatus) {
 	repos, sources = []Repo{}, make([]SourceStatus, 0, len(in))
 	ov = overview.Overview{Questions: []overview.Question{}, Returned: []overview.Returned{}, Statuses: []overview.IssueStatus{}}
 	for _, r := range in {
@@ -79,7 +88,7 @@ func Assemble(now time.Time, kind Endpoint, in []RepoInput) (repos []Repo, ov ov
 		}
 		s := SourceStatus{Slug: r.Slug, BuiltAt: r.builtAt(showOv, showPlan)}
 		s.State, s.Error = r.state()
-		s.Refreshing = s.State != StateFailed && r.stale(now, showOv, showPlan)
+		s.Refreshing = s.State != StateFailed && r.stale(now, stale, showOv, showPlan)
 		sources = append(sources, s)
 	}
 	return repos, ov, sources
@@ -132,10 +141,10 @@ func (r RepoInput) builtAt(showOv, showPlan bool) *time.Time {
 	return &t
 }
 
-// stale reports whether shown data is older than its threshold.
-func (r RepoInput) stale(now time.Time, showOv, showPlan bool) bool {
-	return showOv && now.Sub(r.Overview.BuiltAt) > OverviewStaleAfter ||
-		showPlan && now.Sub(r.Planning.BuiltAt) > PlanningStaleAfter
+// stale reports whether shown data is older than its threshold in after.
+func (r RepoInput) stale(now time.Time, after StaleAfter, showOv, showPlan bool) bool {
+	return showOv && now.Sub(r.Overview.BuiltAt) > after.Overview ||
+		showPlan && now.Sub(r.Planning.BuiltAt) > after.Planning
 }
 
 // addOverview appends the lists of o to all.

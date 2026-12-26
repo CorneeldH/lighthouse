@@ -456,7 +456,7 @@ func TestOfNeedsSessionFocusPerRepo(t *testing.T) {
 func assembled(ov priorities.Part[overview.Overview], pl priorities.Part[priorities.Repo]) InboxBody {
 	now := time.Date(2026, 12, 26, 8, 0, 0, 0, time.UTC)
 	in := []priorities.RepoInput{{Slug: slug, Wanted: true, Overview: ov, Planning: pl}}
-	repos, o, _ := priorities.Assemble(now, priorities.ForInbox, in)
+	repos, o, _ := priorities.Assemble(now, priorities.ForInbox, priorities.DefaultStaleAfter, in)
 	return Of(repos, o, realLabels)
 }
 

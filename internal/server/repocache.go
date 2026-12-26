@@ -53,6 +53,11 @@ func (o RepoCacheOptions) withDefaults() RepoCacheOptions {
 	return o
 }
 
+// staleAfter is the refreshing threshold per kind: the interval plus the build timeout.
+func (o RepoCacheOptions) staleAfter() priorities.StaleAfter {
+	return priorities.StaleAfter{Overview: o.RefreshInterval + o.BuildTimeout, Planning: o.PrioritiesInterval + o.BuildTimeout}
+}
+
 // cachedRepo holds the two refreshers of one repo.
 type cachedRepo struct {
 	slug     string
@@ -184,14 +189,15 @@ func (c *RepoCache) configured() bool {
 }
 
 // read keeps the repos of wanted awake and assembles at once what c holds of every configured
-// repo for kind: the repos and overview to show and the sources.
+// repo for kind: the repos and overview to show and the sources, refreshing past the
+// intervals of c plus its build timeout.
 func (c *RepoCache) read(kind priorities.Endpoint, wanted []string) ([]priorities.Repo, overview.Overview, []priorities.SourceStatus) {
 	c.Want(wanted)
 	set := make(map[string]bool, len(wanted))
 	for _, s := range wanted {
 		set[s] = true
 	}
-	return priorities.Assemble(time.Now(), kind, c.Inputs(c.Slugs(), set))
+	return priorities.Assemble(time.Now(), kind, c.opts.staleAfter(), c.Inputs(c.Slugs(), set))
 }
 
 // labels maps the slug of every repo that opens to its blocking label names.
