@@ -16,7 +16,6 @@ ontstaan.
 
 ```mermaid
 stateDiagram-v2
-    [*] --> ToDo: nieuw issue
     ToDo --> Controller: triage - internal/cli/triage.go:632 [TEGENSTRIJDIG]
     ToDo --> Controller: dependabot-repair putOnBoard - dependabotrepair.go:161-165 [TEGENSTRIJDIG]
     ToDo --> InProgress: board-start pickUp - boardstart.go:114 [TEGENSTRIJDIG]
@@ -24,17 +23,14 @@ stateDiagram-v2
     ToDo --> Controller: forge issue status - forgecmd_write.go:372 [TEGENSTRIJDIG]
     ToDo --> InProgress: forge issue status - forgecmd_write.go:372 [TEGENSTRIJDIG]
     Controller --> Controller: tick start newIssue zonder Handoff - decide.go:2788-2795 [TEGENSTRIJDIG]
-    Controller --> ToDo: tick park/hold - apply.go:407-415,465-472
+    Controller --> ToDo: tick park/hold - apply.go:407-415,465-472 (verwacht na #1156: blijft op Controller)
     Controller --> ToDo: tick KindToDo (needs_*) - decide.go:590-597, apply.go:269-270
     ToDo --> Controller: tick unpark - apply.go:478-491, decide.go:646-651
     ToDo --> ToDo: tick unpark bij hersteld needs_action - apply.go:487-489
     Controller --> ToDo: state return - giveback.go:24-43
     Controller --> ToDo: pack-behind - tick_packbehind.go:293
-    Controller --> Controller: mens op GitHub (alles, niet te weigeren) [TEGENSTRIJDIG]
-    note right of Controller
-        Verwacht na #1156: park blijft op Controller
-        (gemarkeerd, zie tabel hieronder).
-    end note
+    ToDo --> Controller: mens op GitHub (niet te weigeren) [TEGENSTRIJDIG]
+    ToDo --> InProgress: mens op GitHub (niet te weigeren) [TEGENSTRIJDIG]
     Controller --> Done: issue gesloten
     InProgress --> Done: issue gesloten
 ```
@@ -63,22 +59,23 @@ Alle schrijvers van `Controller`, `In progress` en `To do`, nagelopen met Grep o
 | mens op GitHub | alles, niet te weigeren | niet af te dwingen | n.v.t. |
 
 Overige `SetStatus`-plekken die geen overgang naar deze drie statussen maken: de statusopruiming
-van een gesloten issue (`internal/dispatch/statuscleanup.go`, naar `Done`) en de labeledit
+van een gesloten issue (`cleanStatus`, `internal/dispatch/statuscleanup.go:59-62`, naar `Done`) en de labeledit
 `SetStatusEdit` (`internal/issuestate/status.go:56`, de schrijver van de statuslabels in
 labelmodus).
 
 ## Gemarkeerde overgangen
 
 Elke overgang met `[TEGENSTRIJDIG]` kan `Controller` of `In progress` samen met `blocked_issue`
-geven. Taak 2 tot en met 7 van het plan sluiten ze; de toewijzing per overgang hieronder is bij
-Taak 1 nog niet vastgelegd en wordt door de controller ingevuld.
+geven. Taak 3 tot en met 6 van het plan sluiten ze. Taak 7 zet de kolom daarna om in
+"gesloten door <functie>" met `bestand:regel`.
 
 | Gemarkeerde overgang | Route naar tegenstrijdigheid | Gesloten door taak |
 |---|---|---|
-| triage naar `Controller` | `internal/cli/triage.go:632` zonder blockercheck | nog toe te wijzen (2-7) |
-| `forge issue status` | `internal/cli/forgecmd_write.go:372` naar elke status | nog toe te wijzen (2-7) |
-| `board-start` pickUp en reopen | `internal/boardstart/boardstart.go:114,173` | nog toe te wijzen (2-7) |
-| tick start `newIssue` | `internal/dispatch/decide.go:2788-2795` zonder `active()` | nog toe te wijzen (2-7) |
-| dependabot-repair `putOnBoard` | `internal/scheduled/dependabotrepair/dependabotrepair.go:161-165` | nog toe te wijzen (2-7) |
-| mens op GitHub | niet te weigeren; alleen te herstellen bij de volgende tick | nog toe te wijzen (2-7) |
-| park blijft op `Controller` | verwacht na #1156: park zet dan geen `To do` meer (`apply.go:465-472`) | nog toe te wijzen (2-7) |
+| triage naar `Controller` | `internal/cli/triage.go:632` zonder blockercheck | taak 3 |
+| `forge issue status` | `internal/cli/forgecmd_write.go:372` naar elke status | taak 4 |
+| `board-start` pickUp en reopen | `internal/boardstart/boardstart.go:114,173` | taak 4 |
+| dependabot-repair `putOnBoard` | `internal/scheduled/dependabotrepair/dependabotrepair.go:161-165` | taak 4 |
+| tick start `newIssue` (`Controller` zonder Handoff) | `internal/dispatch/decide.go:2788-2795` zonder `active()` | taak 5 |
+| `blocked_issue` op een `In progress`-issue (label erbij, status blijft) | `internal/issuestate/cmd.go:225-244`, `internal/cli/forgecmd_write.go:182-190` | taak 6 |
+| mens op GitHub | niet te weigeren | bekende rest, opgevangen door de tick (taak 5) |
+| park blijft op `Controller` | verwacht na #1156: park zet dan geen `To do` meer (`apply.go:465-472`) | volgt #1156 |
