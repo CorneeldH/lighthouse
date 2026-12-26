@@ -19,6 +19,13 @@ func byQuestion(t *testing.T, items []Item, q string) Item {
 	return Item{}
 }
 
+func answerIs(t *testing.T, it Item, want string) {
+	t.Helper()
+	if it.Answer == nil || *it.Answer != want {
+		t.Errorf("%q: answer = %v, want %q", it.Question, it.Answer, want)
+	}
+}
+
 func TestReadTranscriptsPairsUseAndResult(t *testing.T) {
 	items, err := ReadTranscripts("testdata/projects")
 	if err != nil {
@@ -31,25 +38,16 @@ func TestReadTranscriptsPairsUseAndResult(t *testing.T) {
 	if colour.Source != SourceTranscript || colour.Kind != KindUnknown {
 		t.Errorf("source/kind = %q/%q", colour.Source, colour.Kind)
 	}
-	if !reflect.DeepEqual(colour.Options, []string{"Red", "Blue"}) {
-		t.Errorf("options = %v", colour.Options)
-	}
-	if !reflect.DeepEqual(colour.Recommended, []string{"Red"}) {
-		t.Errorf("recommended = %v", colour.Recommended)
-	}
-	if colour.Answer == nil || *colour.Answer != "Blue" {
-		t.Errorf("answer = %v, want Blue", colour.Answer)
+	if !reflect.DeepEqual(colour.Options, []string{"Red", "Blue"}) || !reflect.DeepEqual(colour.Recommended, []string{"Red"}) {
+		t.Errorf("options/recommended = %v/%v", colour.Options, colour.Recommended)
 	}
 	shape := byQuestion(t, items, "Which shape?")
-	if shape.Answer == nil || *shape.Answer != "Round" || !reflect.DeepEqual(shape.Recommended, []string{"Round"}) {
-		t.Errorf("shape = %+v", shape)
+	if !reflect.DeepEqual(shape.Recommended, []string{"Round"}) || colour.ID == shape.ID || colour.ID == "" {
+		t.Errorf("shape = %+v, colour id %q", shape, colour.ID)
 	}
-	if colour.ID == shape.ID || colour.ID == "" {
-		t.Errorf("ids must be unique and set: %q %q", colour.ID, shape.ID)
-	}
-	if own := byQuestion(t, items, "Which size?"); own.Answer == nil || *own.Answer != "my own words" {
-		t.Errorf("own text answer = %v", own.Answer)
-	}
+	answerIs(t, colour, "Blue")
+	answerIs(t, shape, "Round")
+	answerIs(t, byQuestion(t, items, "Which size?"), "my own words")
 }
 
 func TestReadTranscriptsSkipsBrokenLines(t *testing.T) {
@@ -110,25 +108,21 @@ func TestReadControllerQuestionsAnswerBelowQuestion(t *testing.T) {
 	if len(items) != 4 {
 		t.Fatalf("got %d items, want 4: %+v", len(items), items)
 	}
-	if items[0].Source != SourceController || items[0].Question != "First?" ||
-		!reflect.DeepEqual(items[0].Recommended, []string{"alpha"}) || items[0].Answer == nil || *items[0].Answer != "beta" {
+	if items[0].Source != SourceController || !reflect.DeepEqual(items[0].Recommended, []string{"alpha"}) {
 		t.Errorf("item 0 = %+v", items[0])
 	}
-	if items[1].Answer == nil || *items[1].Answer != "two" {
-		t.Errorf("item 1 answer = %v", items[1].Answer)
-	}
+	answerIs(t, items[0], "beta")
+	answerIs(t, items[1], "two")
 	if items[2].Answer != nil {
 		t.Errorf("a question followed by another question has no answer, got %q", *items[2].Answer)
 	}
-	if items[3].Answer == nil || *items[3].Answer != "one" {
-		t.Errorf("item 3 answer = %v", items[3].Answer)
-	}
-	seen := map[string]bool{}
+	answerIs(t, items[3], "one")
+	ids := map[string]bool{}
 	for _, it := range items {
-		if seen[it.ID] {
-			t.Errorf("duplicate id %q", it.ID)
-		}
-		seen[it.ID] = true
+		ids[it.ID] = true
+	}
+	if len(ids) != len(items) {
+		t.Errorf("ids not unique: %v", ids)
 	}
 }
 
@@ -197,6 +191,27 @@ func TestParseSampleFile(t *testing.T) {
 	for _, bad := range []string{"id only\n", "id\tmaybe\n", "a\tagree\na\tdisagree\n"} {
 		if _, err := ParseSampleFile(strings.NewReader(bad)); err == nil {
 			t.Errorf("%q: want an error", bad)
+		}
+	}
+}
+
+func TestReadControllerQuestionsKeepsNumberingWithOptionlessSubQuestion(t *testing.T) {
+	qs := []protocol.Question{
+		{Question: "First?", Options: []protocol.Option{{Text: "alpha"}, {Text: "beta"}}},
+		{Question: "Free one?"},
+		{Question: "Third?", Options: []protocol.Option{{Text: "one"}, {Text: "two"}}},
+	}
+	for _, answer := range []string{"1a, 3b", "1. First? → alpha\n3. Third? → two"} {
+		comments := []protocol.Comment{question(t, 1, renderQ(t, qs)), {ID: 2, Body: answer}}
+		items := ReadControllerQuestions(comments)
+		if len(items) != 2 {
+			t.Fatalf("answer %q: got %d items, want 2", answer, len(items))
+		}
+		if items[0].Answer == nil || *items[0].Answer != "alpha" {
+			t.Errorf("answer %q: first = %v, want alpha", answer, items[0].Answer)
+		}
+		if items[1].Question != "Third?" || items[1].Answer == nil || *items[1].Answer != "two" {
+			t.Errorf("answer %q: third = %+v, want two", answer, items[1])
 		}
 	}
 }

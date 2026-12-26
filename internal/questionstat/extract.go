@@ -141,23 +141,33 @@ func readLine(line []byte, file string, items []Item, pending map[string][]int) 
 		return items // content is a plain string, or absent
 	}
 	for _, b := range blocks {
-		switch {
-		case b.Type == "tool_use" && b.Name == "AskUserQuestion":
-			for i, q := range b.Input.Questions {
-				items = append(items, newTranscriptItem(file, b.ID, i, q))
-				pending[b.ID] = append(pending[b.ID], len(items)-1)
-			}
-		case b.Type == "tool_result" && l.ToolUseResult != nil:
-			for _, idx := range pending[b.ToolUseID] {
-				if a, ok := l.ToolUseResult.Answers[items[idx].Question]; ok {
-					clean, _ := stripRecommended(a)
-					items[idx].Answer = &clean
-				}
-			}
-			delete(pending, b.ToolUseID)
+		if b.Type == "tool_use" && b.Name == "AskUserQuestion" {
+			items = addAsk(items, pending, file, b)
+		} else if b.Type == "tool_result" && l.ToolUseResult != nil {
+			applyAnswers(items, pending, b.ToolUseID, l.ToolUseResult.Answers)
 		}
 	}
 	return items
+}
+
+// addAsk adds one Item per sub-question of an AskUserQuestion call and notes them as pending.
+func addAsk(items []Item, pending map[string][]int, file string, b contentBlock) []Item {
+	for i, q := range b.Input.Questions {
+		items = append(items, newTranscriptItem(file, b.ID, i, q))
+		pending[b.ID] = append(pending[b.ID], len(items)-1)
+	}
+	return items
+}
+
+// applyAnswers gives the pending Items of toolUseID their answer, looked up by question text.
+func applyAnswers(items []Item, pending map[string][]int, toolUseID string, answers map[string]string) {
+	for _, idx := range pending[toolUseID] {
+		if a, ok := answers[items[idx].Question]; ok {
+			clean, _ := stripRecommended(a)
+			items[idx].Answer = &clean
+		}
+	}
+	delete(pending, toolUseID)
 }
 
 func newTranscriptItem(file, toolUseID string, i int, q askQuestion) Item {
@@ -187,49 +197,67 @@ func newTranscriptItem(file, toolUseID string, i int, q askQuestion) Item {
 func ReadControllerQuestions(comments []protocol.Comment) []Item {
 	var items []Item
 	for i, c := range comments {
-		fields, ok := protocol.ParseQuestion(c.Body)
-		if !ok {
-			continue
-		}
-		var options [][]string
-		var qs []protocol.Question
-		for _, q := range fields.Questions {
-			if len(q.Options) > 0 {
-				qs = append(qs, q)
-				texts := make([]string, len(q.Options))
-				for j, o := range q.Options {
-					texts[j] = o.Text
-				}
-				options = append(options, texts)
-			}
-		}
-		if len(qs) == 0 {
-			continue
-		}
-		choices := answerBelow(comments[i+1:], options)
-		for j, q := range qs {
-			it := Item{
-				Kind:     KindUnknown,
-				ID:       fmt.Sprintf("c:%d:%d", c.ID, j),
-				Question: q.Question,
-				Options:  options[j],
-				Source:   SourceController,
-			}
-			for _, o := range q.Options {
-				if o.Recommended {
-					it.Recommended = append(it.Recommended, o.Text)
-				}
-			}
-			if len(it.Recommended) != 1 {
-				it.Recommended = nil
-			}
-			if choices != nil {
-				it.Answer = answerText(choices.choices[j], options[j], choices.text)
-			}
-			items = append(items, it)
+		if fields, ok := protocol.ParseQuestion(c.Body); ok {
+			items = append(items, questionItems(c.ID, fields.Questions, comments[i+1:])...)
 		}
 	}
 	return items
+}
+
+// questionItems is the Items of one Question comment. Sub-questions without options keep their
+// place in the numbering (an answer's `2b` counts them) but give no Item.
+func questionItems(commentID int64, qs []protocol.Question, below []protocol.Comment) []Item {
+	options := make([][]string, len(qs))
+	withOptions := false
+	for j, q := range qs {
+		options[j] = optionTexts(q)
+		withOptions = withOptions || len(q.Options) > 0
+	}
+	if !withOptions {
+		return nil
+	}
+	found := answerBelow(below, options)
+	var items []Item
+	for j, q := range qs {
+		if len(q.Options) == 0 {
+			continue
+		}
+		it := Item{
+			Kind:        KindUnknown,
+			ID:          fmt.Sprintf("c:%d:%d", commentID, j),
+			Question:    q.Question,
+			Options:     options[j],
+			Recommended: recommendedOf(q),
+			Source:      SourceController,
+		}
+		if found != nil {
+			it.Answer = answerText(found.choices[j], options[j], found.text)
+		}
+		items = append(items, it)
+	}
+	return items
+}
+
+func optionTexts(q protocol.Question) []string {
+	texts := make([]string, len(q.Options))
+	for i, o := range q.Options {
+		texts[i] = o.Text
+	}
+	return texts
+}
+
+// recommendedOf is the one marked option; none or several marked give no recommendation.
+func recommendedOf(q protocol.Question) []string {
+	var marked []string
+	for _, o := range q.Options {
+		if o.Recommended {
+			marked = append(marked, o.Text)
+		}
+	}
+	if len(marked) != 1 {
+		return nil
+	}
+	return marked
 }
 
 type foundAnswer struct {
@@ -252,7 +280,8 @@ func answerBelow(rest []protocol.Comment, options [][]string) *foundAnswer {
 func answerText(c Choice, options []string, literal string) *string {
 	switch c.Kind {
 	case ChoiceOption:
-		return &options[c.Index]
+		text := options[c.Index]
+		return &text
 	case ChoiceOwnText:
 		return &literal
 	}
