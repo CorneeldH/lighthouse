@@ -130,6 +130,7 @@ direction IDs a spec or plan cites, and the CLA gate on contributions.
   environment and unknown, 1 on an error, 2 on a usage or config error. Blind spots: `go.work`,
   `vendor/modules.txt`, cgo, CI config changes.
 - **Contributions.** `tools/check_cla` checks that every identity in a pull request is signed.
+- **demo-video on the website and in the docs.** The pack is listed in `docs/site/data/packs.json` and `docs/site/data/config.json`, with the user guide in `docs/demo-video.md`; the site tests (`docs/site/test/packs.test.mjs`) cover the new pack entry.
 
 ## Invariants
 

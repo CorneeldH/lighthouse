@@ -154,6 +154,7 @@ uses (`lighthouse.toml`, `host.toml`).
   `To do`; the upgrade itself runs through `/lighthouse-upgrade`.
 - **Upgrading a repo.** The `upgrade` skill runs `init --upgrade` in a worktree and commits only
   what it wrote.
+- **The voluntary pack `demo-video`.** `init --pack demo-video` installs the skill `demo-video` and its Python engine under `.lighthouse/scripts/demo_video/` (script owner `base`, tracked in the manifest like any file unit); no other pack proposes it (`proposed_when: only with --pack demo-video`). The keys `demo_video.dir`, `demo_video.voice_id` and `demo_video.model_id` live in `internal/config`; the ElevenLabs key itself is never config: it comes from `ELEVENLABS_API_KEY`.
 
 ## Invariants
 

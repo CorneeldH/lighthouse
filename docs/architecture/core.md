@@ -236,6 +236,7 @@ of shell, so one chain works on GitHub and GitLab and the scripts can be tested.
 - **Proving the gates.** `internal/canary` runs the real hooks on one canary case per blocking rule;
   `internal/packcontract` holds the contract tests on the skill text, and `internal/scriptcase` with
   `internal/procrun` replays the `gh` and `git` calls of the skill commands.
+- **Code language of the demo-video pack.** `internal/codelang` still checks `pack/**`; the Dutch example stories of `pack/demo-video` are the one exempt path (`code_language_exempt` in `lighthouse.toml`), and `internal/codelang/corpus_test.go` covers the pack's Python.
 
 ## Invariants
 
