@@ -19,6 +19,16 @@ import (
 	"github.com/CorneeldH/lighthouse/internal/worktreeroot"
 )
 
+// Git verbs and arguments the allowlist and its callers share.
+const (
+	verbSymbolicRef = "symbolic-ref"
+	verbRemote      = "remote"
+	verbDiff        = "diff"
+	verbRevList     = "rev-list"
+	flagCount       = "--count"
+	argGetURL       = "get-url"
+)
+
 // Timeouts: one git call 60 s, one forge lookup 300 s.
 const (
 	GitTimeout   = 60 * time.Second
@@ -57,7 +67,7 @@ type Audit struct {
 // The read-only git allowlist: exactly the verbs this command issues. A verb outside it is a
 // refusal, never an execution.
 var (
-	readonlyVerbs       = set([]string{"worktree", "branch", "status", "rev-list", "diff", "symbolic-ref", "remote"})
+	readonlyVerbs       = set([]string{"worktree", "branch", "status", verbRevList, verbDiff, verbSymbolicRef, verbRemote})
 	readonlyBranchFlags = set([]string{"-a", "--all", "-r", "--remotes", "-v", "-vv", "--verbose", "--show-current"})
 )
 
@@ -71,33 +81,38 @@ func assertReadonly(args []string) error {
 	if !readonlyVerbs[verb] {
 		return fmt.Errorf("git %s: read-only commands only", verb)
 	}
-	switch verb {
-	case "worktree":
-		if len(args) < 2 || args[1] != "list" {
-			sub := "<none>"
-			if len(args) > 1 {
-				sub = args[1]
-			}
-			return fmt.Errorf("git worktree %s: read-only commands only", sub)
-		}
-	case "branch":
-		for _, a := range args[1:] {
-			ok := strings.HasPrefix(a, "-") &&
-				(readonlyBranchFlags[a] || strings.HasPrefix(a, "--format=") || strings.HasPrefix(a, "--sort="))
-			if !ok {
-				return errors.New("git branch: read-only commands only")
-			}
-		}
-	case "symbolic-ref":
-		if len(args) != 4 || args[1] != "--short" || args[2] != "-q" || args[3] != "HEAD" {
-			return errors.New("git symbolic-ref: read-only commands only")
-		}
-	case "remote":
-		if len(args) < 2 || (args[1] != "get-url" && args[1] != "-v") {
-			return errors.New("git remote: read-only commands only")
-		}
+	if check, ok := verbChecks[verb]; ok && !check(args[1:]) {
+		return fmt.Errorf("git %s: read-only commands only", subOf(verb, args))
 	}
 	return nil
+}
+
+// subOf names the part of the refused call: the subcommand of `worktree` and `remote`, else the verb.
+func subOf(verb string, args []string) string {
+	if verb != "worktree" {
+		return verb
+	}
+	if len(args) > 1 {
+		return verb + " " + args[1]
+	}
+	return verb + " <none>"
+}
+
+// verbChecks holds, per verb, what its arguments may be; a verb without an entry takes any.
+var verbChecks = map[string]func(rest []string) bool{
+	"worktree": func(rest []string) bool { return len(rest) >= 1 && rest[0] == "list" },
+	"branch": func(rest []string) bool {
+		for _, a := range rest {
+			if !strings.HasPrefix(a, "-") || !(readonlyBranchFlags[a] || strings.HasPrefix(a, "--format=") || strings.HasPrefix(a, "--sort=")) {
+				return false
+			}
+		}
+		return true
+	},
+	verbSymbolicRef: func(rest []string) bool {
+		return len(rest) == 3 && rest[0] == "--short" && rest[1] == "-q" && rest[2] == "HEAD"
+	},
+	verbRemote: func(rest []string) bool { return len(rest) >= 1 && (rest[0] == argGetURL || rest[0] == "-v") },
 }
 
 // collector carries one run of Collect.
@@ -448,15 +463,15 @@ func (c *collector) probe(wt *WorktreeInfo, root, ref string, merged *PullInfo, 
 	if wt != nil {
 		p.Dirty = dirtyOf(c.git(wt.Path, "status", "--porcelain"))
 	}
-	p.Unpushed = countOf(c.git(root, "rev-list", "--count", ref, "--not", "--remotes"))
-	p.TipCommittedAt, p.RootCommit = parseTipShape(c.git(root, "rev-list", "-1", "--timestamp", "--parents", ref))
+	p.Unpushed = countOf(c.git(root, verbRevList, flagCount, ref, "--not", "--remotes"))
+	p.TipCommittedAt, p.RootCommit = parseTipShape(c.git(root, verbRevList, "-1", "--timestamp", "--parents", ref))
 	if merged != nil {
 		p.AfterMerge, p.AfterMergeUnknown = c.afterMerge(root, merged.HeadSHA, append([]string{ref}, otherRefs...))
 		return p
 	}
 	base := c.policy.DefaultBranch
-	p.OwnCommits = countOf(c.git(root, "rev-list", "--count", base+".."+ref))
-	if changed := c.git(root, "diff", "--name-only", "--no-renames", base+"..."+ref); changed != nil {
+	p.OwnCommits = countOf(c.git(root, verbRevList, flagCount, base+".."+ref))
+	if changed := c.git(root, verbDiff, "--name-only", "--no-renames", base+"..."+ref); changed != nil {
 		p.UniqueFiles = c.differing(root, base, ref, pytext.SplitLines(*changed, false))
 	}
 	return p
@@ -470,7 +485,7 @@ func (c *collector) afterMerge(root, head string, refs []string) (*int, bool) {
 	}
 	most := 0
 	for _, ref := range refs {
-		n := countOf(c.git(root, "rev-list", "--count", head+".."+ref))
+		n := countOf(c.git(root, verbRevList, flagCount, head+".."+ref))
 		if n == nil {
 			return nil, true
 		}
@@ -496,7 +511,7 @@ func (c *collector) differing(root, base, ref string, changed []string) []string
 	unique := []string{}
 	for start := 0; start < len(paths); start += differingChunk {
 		chunk := paths[start:min(start+differingChunk, len(paths))]
-		args := []string{"diff", "--name-only", "--no-renames", base, ref, "--"}
+		args := []string{verbDiff, "--name-only", "--no-renames", base, ref, "--"}
 		for _, path := range chunk {
 			args = append(args, ":(literal)"+path)
 		}
@@ -593,18 +608,18 @@ func (c *collector) branchSessions(root string, worktrees []WorktreeInfo, sessio
 	if len(outside) == 0 {
 		return out
 	}
-	own := c.git(root, "remote", "get-url", "origin")
+	own := c.git(root, verbRemote, argGetURL, "origin")
 	for _, s := range outside {
 		if c.env.Alive != nil {
 			if state := c.env.Alive(s.PID); state != nil && !*state {
 				continue
 			}
 		}
-		there := c.git(s.Cwd, "remote", "get-url", "origin")
+		there := c.git(s.Cwd, verbRemote, argGetURL, "origin")
 		if there == nil || (own != nil && pytext.Strip(*own) != pytext.Strip(*there)) {
 			continue
 		}
-		branch := c.git(s.Cwd, "symbolic-ref", "--short", "-q", "HEAD")
+		branch := c.git(s.Cwd, verbSymbolicRef, "--short", "-q", "HEAD")
 		if branch == nil || pytext.Strip(*branch) == "" {
 			continue
 		}
