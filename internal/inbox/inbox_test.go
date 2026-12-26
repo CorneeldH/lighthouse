@@ -254,8 +254,8 @@ func TestOfBlocked(t *testing.T) {
 		t.Fatalf("items = %v", by)
 	}
 	checkBlocked(t, by[1], true, []priorities.Blocker{{Repo: "x/y", Issue: 8}})
-	checkBlocked(t, by[2], true, []priorities.Blocker{}) // label only: never nil, never "#0"
-	checkBlocked(t, by[3], true, []priorities.Blocker{{Repo: slug, Issue: 9}})
+	checkBlocked(t, by[2], true, []priorities.Blocker{})                        // label only: never nil, never "#0"
+	checkBlocked(t, by[3], false, []priorities.Blocker{{Repo: slug, Issue: 9}}) // needs_action shows no blockade flag
 	checkBlocked(t, by[4], false, []priorities.Blocker{})
 	if want := []int{3}; !reflect.DeepEqual(nums(got.NeedsAction), want) {
 		t.Errorf("NeedsAction = %v, want %v (question + blocker)", nums(got.NeedsAction), want)

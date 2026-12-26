@@ -653,8 +653,8 @@ describe('statusBoard', () => {
     expect(card(b2, 3)?.waits).toBe('waits on issue')
     expect(card(b2, 4)).toMatchObject({ state: 'needs_session', blocked: true, waits: 'waits on external' })
     expect(card(b2, 5)).toMatchObject({ state: 'needs_action', blocked: false, waits: null })
-    // A blockade wins over needs_action; the lowest open blocker is named.
-    expect(card(b2, 6)).toMatchObject({ state: 'ready', blocked: true, waits: 'waits on 2' })
+    // needs_action shows without a blockade flag, also with an open blocker.
+    expect(card(b2, 6)).toMatchObject({ state: 'needs_action', blocked: false, waits: null })
   })
 
   it('sinks blocked_external in to do, the controller in active and keeps needs_session apart from needs_action', () => {

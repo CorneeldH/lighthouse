@@ -97,8 +97,8 @@ func TestStateShow(t *testing.T) {
 		want             string
 	}{
 		{name: "In progress is active", optionID: "opt-progress", status: "In progress", want: "state: #7 active\n"},
-		{name: "open blocker keeps needs_action from showing", labels: []string{"3-needs-action"}, optionID: "opt-todo", status: "To do",
-			blockers: []map[string]any{{"number": 5, "state": "open"}}, want: "state: #7 ready, blocked\n"},
+		{name: "open blocker does not keep needs_action from showing", labels: []string{"3-needs-action"}, optionID: "opt-todo", status: "To do",
+			blockers: []map[string]any{{"number": 5, "state": "open"}}, want: "state: #7 needs_action\n"},
 		{name: "open blocker on an active issue", optionID: "opt-ctrl", status: "Controller",
 			blockers: []map[string]any{{"number": 5, "state": "open"}}, want: "state: #7 active, blocked\n"},
 		{name: "parked run is active", optionID: "opt-todo", status: "To do",
