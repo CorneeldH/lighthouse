@@ -429,6 +429,24 @@ func TestSkillsStaySilentWithoutDirectionKeys(t *testing.T) {
 	}
 }
 
+// Classification: fails when a repair that takes a wait label off by hand (3e "lapsed / unlinked"
+// and "Nothing blocks any more") stops running `lighthouse state restore <nr>` after it, so a
+// needs_action that the block saved stays lost, or when the old instruction to lift it with
+// `lighthouse state label <nr> needs_action` comes back.
+func TestWriteIssueWaitLabelRepairRestores(t *testing.T) {
+	for variant, body := range variants(t, writeIssue) {
+		t.Run(variant, func(t *testing.T) {
+			wantAll(t, flat(section(t, body, "#### 3e.", "#### 3f.")),
+				`BLOCKED=$(lighthouse config labels.blocked_issue) && lighthouse forge issue edit <nr> --remove-label "$BLOCKED" && lighthouse state restore <nr>`)
+			s := flat(section(t, body, "## An existing issue", "## A defect in an external tool"))
+			wantAll(t, s,
+				`OLD=$(lighthouse config labels.<old key>) && lighthouse forge issue edit <nr> --remove-label "$OLD" && lighthouse state restore <nr>`,
+				"`lighthouse state restore <nr>` puts back a `labels.needs_action` that the wait label replaced (3c)")
+			wantNone(t, s, "comes off with `lighthouse state label <nr> needs_action`")
+		})
+	}
+}
+
 // Classification: fails when write-issue 3c goes back to one rank table (a `needs_session` label is
 // then dropped by a blocking one), when 3c loses the question "can the human do this now?" or lets
 // `needs_action` stand next to a wait label again, when the way to lift a saved action

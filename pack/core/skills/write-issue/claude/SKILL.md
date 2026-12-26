@@ -208,7 +208,7 @@ The invariant, per open issue (label names from `[labels]`):
 | no label or another one | 0 | **holds**, outside this invariant |
 
 `labels.blocked_external` falls outside it: it waits on something outside the repo. Repair:
-label off is `BLOCKED=$(lighthouse config labels.blocked_issue) && lighthouse forge issue edit <nr> --remove-label "$BLOCKED"`, setting the relation is step 2 below.
+label off is `BLOCKED=$(lighthouse config labels.blocked_issue) && lighthouse forge issue edit <nr> --remove-label "$BLOCKED" && lighthouse state restore <nr>`, setting the relation is step 2 below.
 
 A `blocked_by` relation between two issues the controller runs (only if present) is also their
 stacking order: spec yes, plan and execution wait for a merged PR of the predecessor. Outside the
@@ -359,10 +359,10 @@ as what it names is done. Read first what stands: the labels, and for `labels.bl
 `blocked_by` list from 3e step 3. Then one of two paths:
 
 - **Nothing blocks any more**: label off, nothing on.
-  `OLD=$(lighthouse config labels.<old key>) && lighthouse forge issue edit <nr> --remove-label "$OLD"`.
+  `OLD=$(lighthouse config labels.<old key>) && lighthouse forge issue edit <nr> --remove-label "$OLD" && lighthouse state restore <nr>`.
   For `labels.blocked_issue` only when the 3e invariant says **lapsed** or **unlinked**: with an
-  open blocker the label holds. A wait label that replaced `labels.needs_action` (3c) comes off
-  with `lighthouse state label <nr> needs_action`: removed by hand it restores nothing.
+  open blocker the label holds. `lighthouse state restore <nr>` puts back a `labels.needs_action`
+  that the wait label replaced (3c); without one it writes nothing.
 - **Another label takes over** (a decision is taken, but now the issue waits on another one):
   choose the new label with the axis rule from 3c: it replaces the old one only within its axis,
   and `labels.needs_action` and a wait label replace each other. A move that involves
