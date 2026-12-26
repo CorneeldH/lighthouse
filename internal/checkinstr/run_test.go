@@ -42,3 +42,28 @@ func TestCollectFoldsDetailIntoFinding(t *testing.T) {
 		t.Errorf("code %d, reason %q, stderr %q", code, res.Reason, errOut.String())
 	}
 }
+
+// Red when Collect returns an empty Result for a repo where Run prints a FAIL and a SKIPPED, or
+// when its exit code differs from Run's.
+func TestCollectMatchesRunOutput(t *testing.T) {
+	files := emptySkillRoots().with(
+		tree{".claude/skills/a/SKILL.md": skillText("same", "first", nil, "body")},
+		tree{".claude/skills/b/SKILL.md": skillText("same", "second", nil, "body")},
+	)
+	ran := check(t, files, runOptions{})
+	if ran.code != 1 || !strings.Contains(ran.stdout, "FAIL") || !strings.Contains(ran.stdout, "SKIPPED") {
+		t.Fatalf("setup: exit %d, want 1 with a FAIL and a SKIPPED:\n%s", ran.code, ran.stdout)
+	}
+	res, code := Collect(ran.root, ran.personal, io.Discard)
+	if code != ran.code || len(res.Findings) == 0 || len(res.Skipped) == 0 {
+		t.Fatalf("Collect: code %d, result %+v; Run: code %d\n%s", code, res, ran.code, ran.stdout)
+	}
+	for _, f := range res.Findings {
+		if !strings.Contains(ran.stdout, "FAIL  "+f) {
+			t.Errorf("finding %q is not a FAIL line of Run:\n%s", f, ran.stdout)
+		}
+	}
+	if !strings.Contains(ran.stdout, "SKIPPED  "+res.Skipped[0]) {
+		t.Errorf("skip %q is not a SKIPPED line of Run:\n%s", res.Skipped[0], ran.stdout)
+	}
+}

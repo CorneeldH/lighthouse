@@ -3,6 +3,7 @@ package cli
 import (
 	"bytes"
 	"io"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -96,5 +97,30 @@ func TestCheckHooksUsageErrorJSON_Golden(t *testing.T) {
 				t.Errorf("usage error differs without --json: %d %q %q", plainCode, plainOut, plainErr)
 			}
 		})
+	}
+}
+
+// Red when `check-hooks --json` without a repo root prints no envelope, moves the text line off
+// stderr, or changes the exit code of the text form.
+func TestCheckHooksJSONNoRepoRoot(t *testing.T) {
+	run := func(args ...string) (int, string, string) {
+		t.Setenv("LIGHTHOUSE_REPO_ROOT", "")
+		dir := t.TempDir()
+		t.Chdir(dir)
+		t.Setenv("GIT_CEILING_DIRECTORIES", filepath.Dir(dir))
+		var out, errOut bytes.Buffer
+		root := NewRoot(strings.NewReader(""), &out, &errOut)
+		root.SetArgs(append([]string{"check-hooks"}, args...))
+		code := execute(root, &errOut)
+		return code, out.String(), errOut.String()
+	}
+	plainCode, plainOut, plainErr := run()
+	code, out, errOut := run("--json")
+	if code != exitCouldNotCheck || plainCode != code || plainOut != "" || errOut != plainErr ||
+		!strings.Contains(errOut, "COULD NOT CHECK — no repository root") {
+		t.Fatalf(outFmt, code, out, errOut)
+	}
+	if strings.Count(out, "\n") != 1 || !strings.Contains(out, `"status":"could_not_check"`) {
+		t.Errorf("no envelope on stdout: %q", out)
 	}
 }
