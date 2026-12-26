@@ -100,22 +100,22 @@ type Result struct {
 	Sources []SourceStatus `json:"sources"`
 }
 
-// Build reads Planning of every source, one after the other, and joins the board Status and the
-// open questions from ov in memory: it never reads a board. Without sources it returns forge.ErrNotConfigured.
-// A repo that fails fails the whole build, naming the repo; there is no partial result.
+// Build reads Planning of every source at once (overview.EachRepo: each with its own deadline),
+// in the order given, and joins the board Status and the open questions from ov in memory: it
+// never reads a board. Without sources it returns forge.ErrNotConfigured. The first repo that
+// fails in time fails the whole build, naming the repo, and cancels the others; there is no
+// partial result.
 func Build(ctx context.Context, srcs []Source, ov overview.Overview) ([]Repo, error) {
 	if len(srcs) == 0 {
 		return nil, forge.ErrNotConfigured
 	}
-	repos := make([]Repo, 0, len(srcs))
-	for _, s := range srcs {
+	return overview.EachRepo(ctx, srcs, func(ctx context.Context, s Source) (Repo, error) {
 		r, err := Plan(ctx, s)
 		if err != nil {
-			return nil, err
+			return Repo{}, err
 		}
-		repos = append(repos, Join(r, ov))
-	}
-	return repos, nil
+		return Join(r, ov), nil
+	})
 }
 
 // Plan reads Planning of one source: no Status and no open question on any issue, the weights

@@ -82,21 +82,22 @@ type RepoSource struct {
 // Trusted reports whether login may steer the dispatcher; an error fails the overview.
 type Trusted func(ctx context.Context, login string) (bool, error)
 
-// BuildAll runs Build per repo, in the order given, and sets Repo on every item. The first
-// failure fails the whole overview and names its repo; with no repos it returns
-// forge.ErrNotConfigured. The board is read once per repo with Board set. A failing read fails
-// the overview only with Controller set: without it the overview never needed the board, so the
-// repo just has no statuses.
+// BuildAll runs BuildRepo for every repo at once (EachRepo: each with its own deadline of
+// RepoTimeout), joins them in the order given and sets Repo on every item. The first failure in
+// time fails the whole overview, names its repo and cancels the other repos; with no repos it
+// returns forge.ErrNotConfigured. The board is read once per repo with Board set. A failing read
+// fails the overview only with Controller set: without it the overview never needed the board,
+// so the repo just has no statuses.
 func BuildAll(ctx context.Context, repos []RepoSource) (Overview, error) {
 	if len(repos) == 0 {
 		return Overview{}, forge.ErrNotConfigured
 	}
+	built, err := EachRepo(ctx, repos, BuildRepo)
+	if err != nil {
+		return Overview{}, err
+	}
 	all := Overview{Questions: []Question{}, Returned: []Returned{}, Statuses: []IssueStatus{}}
-	for _, r := range repos {
-		o, err := BuildRepo(ctx, r)
-		if err != nil {
-			return Overview{}, err
-		}
+	for _, o := range built {
 		all.Questions = append(all.Questions, o.Questions...)
 		all.Returned = append(all.Returned, o.Returned...)
 		all.Statuses = append(all.Statuses, o.Statuses...)
