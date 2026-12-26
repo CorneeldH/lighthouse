@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -59,6 +60,9 @@ type permissionNote struct {
 	Message  string `json:"message"`
 	Missing  bool   `json:"missing,omitempty"`
 	Worktree string `json:"worktree,omitempty"`
+	// ResolvedPath is Path made absolute with its symlinks followed, for the permission floor;
+	// empty when the path cannot be resolved (a bad tool, no base, a ".." element).
+	ResolvedPath string `json:"resolved_path,omitempty"`
 }
 
 // notePermission writes the note for a permission prompt; any other payload writes nothing.
@@ -100,6 +104,8 @@ func notePermission(target, worktree string, raw []byte, now time.Time) error {
 		Message:  message,
 		Missing:  missingPath(found.tool, found.path, worktree),
 		Worktree: worktree,
+
+		ResolvedPath: resolvedPath(found.tool, found.path, worktree),
 	})
 }
 
@@ -127,6 +133,40 @@ func missingPath(tool, path, base string) bool {
 	}
 	_, err := os.Stat(path)
 	return errors.Is(err, fs.ErrNotExist)
+}
+
+// resolvedPath is the absolute path of a file tool with every symlink followed: the longest
+// existing prefix goes through EvalSymlinks, the rest (a file the tool will make) is appended. It
+// is "" for another tool, an empty path, a relative path without base, a path with a ".." element
+// (lexical cleaning would hide where a link leads) and a prefix that cannot be resolved.
+func resolvedPath(tool, path, base string) string {
+	if !fileTools[tool] || path == "" {
+		return ""
+	}
+	if !filepath.IsAbs(path) {
+		if base == "" {
+			return ""
+		}
+		path = filepath.Join(base, path)
+	}
+	if slices.Contains(strings.Split(filepath.ToSlash(path), "/"), "..") {
+		return ""
+	}
+	path = filepath.Clean(path)
+	rest := ""
+	for prefix := path; ; prefix = filepath.Dir(prefix) {
+		if _, err := os.Lstat(prefix); err == nil {
+			real, err := filepath.EvalSymlinks(prefix)
+			if err != nil {
+				return ""
+			}
+			return filepath.Join(real, rest)
+		}
+		if prefix == filepath.Dir(prefix) {
+			return ""
+		}
+		rest = filepath.Join(filepath.Base(prefix), rest)
+	}
 }
 
 type toolUseAt struct {

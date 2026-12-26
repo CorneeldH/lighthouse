@@ -320,6 +320,54 @@ func TestPermissionExistingPathIsNotMissing(t *testing.T) {
 	}
 }
 
+// Red when the note does not follow symlinks: a link inside the worktree that points outside it
+// must give a resolved_path outside the worktree; a new file under a real directory resolves to
+// that directory plus the rest; a path with .. or a relative path without a base gives none.
+func TestPermissionNotesTheResolvedPath(t *testing.T) {
+	root := t.TempDir()
+	if r, err := filepath.EvalSymlinks(root); err == nil {
+		root = r
+	}
+	worktree := filepath.Join(root, "wt")
+	outside := filepath.Join(root, "outside")
+	writeFile(t, filepath.Join(outside, "secret.txt"), "x")
+	writeFile(t, filepath.Join(worktree, "real", "a.go"), "package a\n")
+	if err := os.Symlink(outside, filepath.Join(worktree, "link")); err != nil {
+		t.Skip("no symlinks:", err)
+	}
+	cases := map[string]struct{ tool, path, want string }{
+		"link to outside":     {"Edit", filepath.Join(worktree, "link", "secret.txt"), filepath.Join(outside, "secret.txt")},
+		"new file under link": {"Write", filepath.Join(worktree, "link", "new", "n.txt"), filepath.Join(outside, "new", "n.txt")},
+		"plain file":          {"Edit", filepath.Join(worktree, "real", "a.go"), filepath.Join(worktree, "real", "a.go")},
+		"new file":            {"Write", filepath.Join(worktree, "real", "new", "b.go"), filepath.Join(worktree, "real", "new", "b.go")},
+		"relative":            {"Edit", "real/a.go", filepath.Join(worktree, "real", "a.go")},
+		"dotdot":              {"Edit", worktree + "/link/../wt/real/a.go", ""},
+		"bash":                {"Bash", "cat x", ""},
+	}
+	for name, c := range cases {
+		state := permEnv(t)
+		tr := transcript(t, filepath.Join(t.TempDir(), "t.jsonl"),
+			toolUse(c.tool, map[string]any{"file_path": c.path, "command": c.path}, "2026-11-01T10:00:05Z"))
+		if res := callAt(t, worktree, permPayload(tr, "permission_prompt")); res.Code != 0 || res.Stderr != "" {
+			t.Fatalf("%s: %+v", name, res)
+		}
+		got, _ := readNote(t, state)["resolved_path"].(string)
+		if got != c.want {
+			t.Errorf("%s: resolved_path = %q, want %q", name, got, c.want)
+		}
+	}
+	// An empty base: a relative path has no resolution.
+	state := permEnv(t)
+	tr := transcript(t, filepath.Join(t.TempDir(), "t.jsonl"),
+		toolUse("Edit", map[string]any{"file_path": "real/a.go"}, "2026-11-01T10:00:05Z"))
+	if res := callAt(t, "", permPayload(tr, "permission_prompt")); res.Code != 0 {
+		t.Fatalf("%+v", res)
+	}
+	if got, _ := readNote(t, state)["resolved_path"].(string); got != "" {
+		t.Errorf("relative path without a base: resolved_path = %q, want none", got)
+	}
+}
+
 // A Write into a directory that does not exist is missing: the directory is what is wrong.
 func TestPermissionWriteIntoAMissingDirectoryIsMissing(t *testing.T) {
 	state := permEnv(t)

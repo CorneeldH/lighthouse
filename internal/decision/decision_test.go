@@ -12,8 +12,8 @@ const sha40 = "0123456789abcdef0123456789abcdef01234567"
 // or lists classifier.
 func TestPointsTable(t *testing.T) {
 	pts := Points()
-	if len(pts) != 6 {
-		t.Fatalf("len(Points()) = %d, want 6", len(pts))
+	if len(pts) != 7 {
+		t.Fatalf("len(Points()) = %d, want 7", len(pts))
 	}
 	all := []DeciderKind{KindRule, KindAgent, KindHuman}
 	want := []Point{
@@ -30,6 +30,9 @@ func TestPointsTable(t *testing.T) {
 		{Name: PointResume, Question: "decision_question_resume", Object: ObjectInvestigated,
 			Allowed: []DeciderKind{KindAgent, KindHuman}, Default: KindHuman, Settable: true,
 			Answers: []Answer{{ID: AnswerResume, Executes: true}, {ID: AnswerHuman}}},
+		{Name: PointPermission, Question: "decision_question_permission", Object: ObjectPermission,
+			Allowed: []DeciderKind{KindAgent, KindHuman}, Default: KindHuman, Settable: true,
+			Answers: []Answer{{ID: AnswerAllow, Executes: true}, {ID: AnswerHuman}}},
 	}
 	for i, w := range want {
 		checkPoint(t, pts[i], w)

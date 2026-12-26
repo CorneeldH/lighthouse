@@ -29,6 +29,7 @@ const (
 	PointCIRerun         = "ci-rerun"
 	PointQuestion        = "question"
 	PointResume          = "resume"
+	PointPermission      = "permission"
 )
 
 // The two answers every point has.
@@ -53,7 +54,13 @@ const (
 	AnswerResume = "resume"
 )
 
-// AnswerHuman is the answer that leaves a Question to the human, at ci-rerun, question and resume.
+// The answers of the permission point.
+const (
+	AnswerAllow = "allow"
+)
+
+// AnswerHuman is the answer that leaves a Question to the human, at ci-rerun, question, resume and
+// permission.
 const (
 	AnswerHuman = "human"
 )
@@ -67,6 +74,7 @@ const (
 	ObjectJob
 	ObjectQuestion
 	ObjectInvestigated
+	ObjectPermission
 )
 
 // Answer is one answer of a point; Executes is true when the route carries the action out.
@@ -140,6 +148,11 @@ func Points() []Point {
 		{
 			Name: PointResume, Question: "decision_question_resume", Object: ObjectInvestigated,
 			Answers: []Answer{{ID: AnswerResume, Executes: true}, {ID: AnswerHuman}},
+			Allowed: []DeciderKind{KindAgent, KindHuman}, Default: KindHuman, Settable: true,
+		},
+		{
+			Name: PointPermission, Question: "decision_question_permission", Object: ObjectPermission,
+			Answers: []Answer{{ID: AnswerAllow, Executes: true}, {ID: AnswerHuman}},
 			Allowed: []DeciderKind{KindAgent, KindHuman}, Default: KindHuman, Settable: true,
 		},
 	}

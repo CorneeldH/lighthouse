@@ -187,3 +187,16 @@ func TestResumeAgentNeedsQuestionJudge(t *testing.T) {
 		t.Errorf("judge: %s, %v; want agent, nil", got, err)
 	}
 }
+
+// Red when the permission point checks the reviewers instead of the question judge.
+func TestPermissionAgentNeedsQuestionJudge(t *testing.T) {
+	s := mustSettings(t, "[decisions.permission]\ndecider = \"agent\"\n")
+	got, err := Effective(PointPermission, s, hostWith(hostconfig.ReviewShadow, 1), nil)
+	const fault = "permission: decider agent needs [dispatch.question_judge] in host.toml"
+	if got != KindHuman || err == nil || err.Error() != fault {
+		t.Errorf("no judge: %s, %v; want human, %q", got, err, fault)
+	}
+	if got, err := Effective(PointPermission, Settings{}, nil, nil); got != KindHuman || err != nil {
+		t.Errorf("unset: %s, %v; want human, nil", got, err)
+	}
+}
