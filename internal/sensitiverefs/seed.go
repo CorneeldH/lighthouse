@@ -24,9 +24,11 @@ id = "tailnet-name"
 description = "Tailscale tailnet name"
 regex = '''(?i)\b[a-z0-9-]+(?:\.[a-z0-9-]+)*\.ts\.net\b'''
 
-# A home directory with the name of its account.
+# A home directory with the name of its account, at the start or after a character that is no
+# letter, digit, underscore, dot or hyphen: a
+# directory named home inside a path is no hit.
 [[rules]]
 id = "home-path"
 description = "Home directory path"
-regex = '''/home/[A-Za-z0-9_][A-Za-z0-9._-]*'''
+regex = '''(?:^|[^A-Za-z0-9_.-])/home/[A-Za-z0-9_][A-Za-z0-9._-]*'''
 `

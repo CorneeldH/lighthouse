@@ -59,3 +59,12 @@ func TestCheck_RuleRegexGoCannotCompileIsError(t *testing.T) {
 		t.Error("gitleaks ran with a rule Go cannot compile")
 	}
 }
+
+// An ordinary directory named home is no home path: the seed rule needs /home/ at the start or
+// after a character that cannot end a path segment.
+func TestCheck_SeedHomeRuleSkipsHomeDirectory(t *testing.T) {
+	for _, rel := range []string{"app/home/page.tsx", "internal/home/x.go"} {
+		s := seededScan(t, map[string]string{rel: "plain\n"})
+		wantFindings(t, s.check(t, nil))
+	}
+}

@@ -17,7 +17,7 @@ regels vuren, geen geheimregel van gitleaks. De seed bevat drie regels:
 |---|---|
 | `ipv4` | een IPv4-adres; toegestaan zijn de documentatiebereiken van RFC 5737 (`192.0.2.x`, `198.51.100.x`, `203.0.113.x`) en loopback (`127.x.x.x`) |
 | `tailnet-name` | een machinenaam op een tailnet (`....ts.net`) |
-| `home-path` | een thuismap met accountnaam (`/home/<naam>`) |
+| `home-path` | een thuismap met accountnaam (`/home/<naam>`) aan het begin of na een teken dat geen pad voortzet; een map `home` midden in een pad (`app/home/page.tsx`) telt niet |
 
 De IPv4-regel meldt ook een versienummer met vier delen zoals `1.2.3.4`: het is een patroon, geen
 oordeel. Zet zo'n plek in de allowlist van de regel of laat er `gitleaks:allow` op staan. Het

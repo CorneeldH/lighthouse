@@ -139,11 +139,12 @@ const ipFile = "a.txt"
 func TestRealGitleaks_SeedFlagsWhatItShould(t *testing.T) {
 	root, cfg := realRepoWith(t, SeedConfig, map[string]string{
 		"hit.md": "host 10.1.2.3\nnode build-01.tail1234.ts.net\nsee /home/alice/src\n",
-		"doc.md": "examples 192.0.2.10 198.51.100.7 203.0.113.5\nlocal 127.0.0.1\n",
+		"doc.md": "examples 192.0.2.10 198.51.100.7 203.0.113.5\nlocal 127.0.0.1\nopen app/home/page.tsx\n",
+		"abs.md": "/home/someone/x\n",
 	})
 	got, err := Check(DefaultDeps(), root, cfg, []string{"."}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	wantFindings(t, got, "hit.md:1: ipv4", "hit.md:2: tailnet-name", "hit.md:3: home-path")
+	wantFindings(t, got, "abs.md:1: home-path", "hit.md:1: ipv4", "hit.md:2: tailnet-name", "hit.md:3: home-path")
 }
