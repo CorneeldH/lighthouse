@@ -31,7 +31,8 @@ function OptionGroup({ label, options, off, picked, onPick }: OptionGroupProps):
   return (
     <div role="group" aria-label={label} className={ROW}>
       {options.map((o, i) => (
-        <button key={o} type="button" className={picked === i ? PICKED : TONAL} disabled={off} aria-pressed={picked === undefined ? undefined : picked === i} onClick={() => onPick(i)}>
+        // By position: two options may share a text.
+        <button key={i} type="button" className={picked === i ? PICKED : TONAL} disabled={off} aria-pressed={picked === undefined ? undefined : picked === i} onClick={() => onPick(i)}>
           {o}
         </button>
       ))}
@@ -156,6 +157,13 @@ function QuestionPart({ item, off, onAnswer }: QuestionPartProps): JSX.Element {
   return <AnswerForm options={item.options} off={off} onSubmit={(d) => (confirm ? setArmed(d) : onAnswer(d, false))} />
 }
 
+// What an armed or half-picked answer was given for. A refetch that brings another question, other
+// options or another commit to grant rights on remounts the answer part, so no draft of the old
+// question is ever sent under the new question id.
+function questionKey(item: InboxItem): string {
+  return JSON.stringify([item.question_id, item.options, item.confirm?.sha ?? ''])
+}
+
 export function AnswerControls({ item, enabled }: AnswerControlsProps): JSX.Element {
   const { send, pending, error } = useInboxAction()
   const off = !enabled || pending
@@ -163,7 +171,7 @@ export function AnswerControls({ item, enabled }: AnswerControlsProps): JSX.Elem
   const answer = (d: Draft, confirm: boolean) => send({ kind: 'answer', req: { ...target, ...d, ...(confirm && { confirm }) } })
   return (
     <div className="space-y-2">
-      {item.question_id > 0 && <QuestionPart item={item} off={off} onAnswer={answer} />}
+      {item.question_id > 0 && <QuestionPart key={questionKey(item)} item={item} off={off} onAnswer={answer} />}
       {offersDone(item) && (
         <button type="button" className={`${TONAL} inline-flex items-center gap-1`} disabled={off} onClick={() => send({ kind: 'done', req: target })}>
           <Check aria-hidden className="size-4" />

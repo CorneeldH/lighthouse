@@ -193,6 +193,58 @@ describe('AnswerControls', () => {
     expect(fetch).toHaveBeenCalledTimes(1)
   })
 
+  it.each([
+    ['a new question id', { question_id: 81 }],
+    ['new options', { options: [['push', 'stop', 'wait']] }],
+    ['a new commit to grant rights on', { confirm: { sha: 'fff999', pr: 12 } }],
+  ])('an armed answer is dropped when the question changes to %s', async (_n, change) => {
+    const fetch = stubPost()
+    const old = { ...item, options: [['push', 'stop']], confirm: { sha: 'abc1234', pr: 12 } }
+    const client = newQueryClient()
+    clients.push(client)
+    const view = (it: InboxItem) => (
+      <QueryClientProvider client={client}>
+        <AnswerControls item={it} enabled />
+      </QueryClientProvider>
+    )
+    const { rerender } = render(view(old))
+    fireEvent.click(button('stop'))
+    expect(screen.getByRole('group', { name: 'Bevestigen' })).toBeTruthy()
+    rerender(view({ ...old, ...change }))
+    expect(screen.queryByRole('group', { name: 'Bevestigen' })).toBeNull()
+    fireEvent.click(button('push'))
+    fireEvent.click(button(CONFIRM))
+    await waitFor(() => expect(fetch).toHaveBeenCalledTimes(1))
+    expect(posts(fetch)[0]?.body.choice).toEqual([0])
+  })
+
+  it('half-picked sub-questions and free text are dropped when the question changes', () => {
+    stubPost()
+    const client = newQueryClient()
+    clients.push(client)
+    const view = (it: InboxItem) => (
+      <QueryClientProvider client={client}>
+        <AnswerControls item={it} enabled />
+      </QueryClientProvider>
+    )
+    const multi = { ...item, options: [['A', 'B'], ['X', 'Y']] }
+    const { rerender } = render(view(multi))
+    fireEvent.click(button('B'))
+    rerender(view({ ...multi, question_id: 81 }))
+    expect(button('B').getAttribute('aria-pressed')).toBe('false')
+    const free = { ...item, options: [] }
+    rerender(view(free))
+    fireEvent.change(screen.getByRole('textbox', { name: 'Antwoord' }), { target: { value: 'old' } })
+    rerender(view({ ...free, question_id: 82 }))
+    expect((screen.getByRole('textbox', { name: 'Antwoord' }) as HTMLTextAreaElement).value).toBe('')
+  })
+
+  it('two options with the same text both render as buttons', () => {
+    stubPost()
+    renderControls({ ...item, options: [['ja', 'ja']] })
+    expect(screen.getAllByRole('button', { name: 'ja' })).toHaveLength(2)
+  })
+
   it('refreshes the inbox after a landed answer', async () => {
     stubPost()
     const client = renderControls(item)
