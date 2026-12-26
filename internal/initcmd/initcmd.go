@@ -194,14 +194,8 @@ func execute(o Options) error {
 	if err != nil {
 		return err
 	}
-	local, err := localMode(o, root)
-	if err != nil {
+	if err := checkLocal(o, root); err != nil {
 		return err
-	}
-	if local {
-		if err := refuseTracked(root, localTargets()); err != nil {
-			return err
-		}
 	}
 	all, err := loadAll(o.Packs, o.Version)
 	if err != nil {
@@ -335,14 +329,8 @@ func openRepo(o Options) (root string, m manifest.Manifest, initialized bool, er
 	} else if err != nil {
 		return "", m, false, err
 	}
-	if o.Local && initialized {
-		was, lerr := localMode(Options{Dir: o.Dir}, root)
-		if lerr != nil {
-			return "", m, false, lerr
-		}
-		if !was {
-			return "", m, false, errors.New("this repository has a normal install; --local does not convert it: run `lighthouse uninstall` first, then `lighthouse init --local`")
-		}
+	if err := refuseConversion(o, root, initialized); err != nil {
+		return "", m, false, err
 	}
 	switch {
 	case o.Upgrade && !initialized:

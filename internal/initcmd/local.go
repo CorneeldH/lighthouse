@@ -71,3 +71,32 @@ func refuseTracked(root string, paths []string) error {
 	}
 	return fmt.Errorf("--local would write paths git already tracks: %s; remove them from git first (git rm --cached), or install without --local", strings.Join(tracked, ", "))
 }
+
+// refuseConversion refuses --local on an initialized repository whose install is not local: it
+// does not convert a normal install. It runs inside openRepo, before the "already initialized"
+// check, so that this refusal is the one the user sees.
+func refuseConversion(o Options, root string, initialized bool) error {
+	if !o.Local || !initialized {
+		return nil
+	}
+	was, err := localMode(Options{}, root)
+	if err != nil {
+		return err
+	}
+	if !was {
+		return errors.New("this repository has a normal install; --local does not convert it: run `lighthouse uninstall` first, then `lighthouse init --local`")
+	}
+	return nil
+}
+
+// checkLocal runs the checks of a local run before the plan is built. Without --local the
+// config only decides whether this is a local run: an unreadable lighthouse.toml is no reason
+// to fail here, later steps report it as before.
+func checkLocal(o Options, root string) error {
+	if !o.Local {
+		if on, err := localMode(o, root); err != nil || !on {
+			return nil
+		}
+	}
+	return refuseTracked(root, localTargets())
+}
