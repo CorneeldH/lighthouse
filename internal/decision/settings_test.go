@@ -118,25 +118,32 @@ func TestEffectiveExplicitDecider(t *testing.T) {
 // Red when the question point checks the reviewers instead of the question judge, loses its
 // fault line, or when workflow-push and workflow-merge stop needing reviewers.
 func TestEffectiveQuestionAgentNeedsJudge(t *testing.T) {
-	agent := mustSettings(t, "[decisions.question]\ndecider = \"agent\"\n")
 	judge := &hostconfig.QuestionJudge{}
-	if got, err := Effective(PointQuestion, agent, hostWith(hostconfig.ReviewShadow, 0), judge); got != KindAgent || err != nil {
-		t.Errorf("with judge = %s, %v; want agent", got, err)
+	const fault = "question: decider agent needs [dispatch.question_judge] in host.toml"
+	cases := []struct {
+		name, point, toml string
+		host              *hostconfig.WorkflowPush
+		judge             *hostconfig.QuestionJudge
+		want              DeciderKind
+		wantErr           string // "" means no error; "any" means some error
+	}{
+		{"with judge", PointQuestion, "question", hostWith(hostconfig.ReviewShadow, 0), judge, KindAgent, ""},
+		{"nil host no judge", PointQuestion, "question", nil, nil, KindHuman, fault},
+		{"reviewers only", PointQuestion, "question", hostWith(hostconfig.ReviewShadow, 1), nil, KindHuman, fault},
+		{"push with only a judge", PointWorkflowPush, "workflow-push", nil, judge, KindHuman, "any"},
+		{"merge with only a judge", PointWorkflowMerge, "workflow-merge", nil, judge, KindHuman, "any"},
+		{"no setting", PointQuestion, "", nil, nil, KindHuman, ""},
 	}
-	const want = "question: decider agent needs [dispatch.question_judge] in host.toml"
-	for name, host := range map[string]*hostconfig.WorkflowPush{"nil host": nil, "reviewers only": hostWith(hostconfig.ReviewShadow, 1)} {
-		got, err := Effective(PointQuestion, agent, host, nil)
-		if got != KindHuman || err == nil || err.Error() != want {
-			t.Errorf("%s without judge = %s, %v; want human and %q", name, got, err, want)
+	for _, c := range cases {
+		var s Settings
+		if c.toml != "" {
+			s = mustSettings(t, "[decisions."+c.toml+"]\ndecider = \"agent\"\n")
 		}
-	}
-	for _, point := range []string{PointWorkflowPush, PointWorkflowMerge} {
-		s := mustSettings(t, "[decisions."+point+"]\ndecider = \"agent\"\n")
-		if got, err := Effective(point, s, nil, judge); got != KindHuman || err == nil {
-			t.Errorf("%s with only a judge = %s, %v; want human and an error", point, got, err)
+		got, err := Effective(c.point, s, c.host, c.judge)
+		bad := got != c.want || (c.wantErr == "") != (err == nil) ||
+			(c.wantErr != "" && c.wantErr != "any" && err.Error() != c.wantErr)
+		if bad {
+			t.Errorf("%s: Effective = %s, %v; want %s, error %q", c.name, got, err, c.want, c.wantErr)
 		}
-	}
-	if got, err := Effective(PointQuestion, Settings{}, nil, nil); got != KindHuman || err != nil {
-		t.Errorf("no setting = %s, %v; want human", got, err)
 	}
 }
