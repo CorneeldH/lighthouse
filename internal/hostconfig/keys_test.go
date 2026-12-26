@@ -21,6 +21,7 @@ func TestKeyListsMatchLoaders(t *testing.T) {
 			"dispatch.reserve_per_run_gb":           "int",
 			"dispatch.memory_max_gb":                "int",
 			"dispatch.max_mem_pressure_pct":         "float",
+			"dispatch.max_cpu_pressure_pct":         "float",
 			"dispatch.night":                        "str",
 			"dispatch.max_runtime":                  "str",
 			"dispatch.max_wait":                     "str",
