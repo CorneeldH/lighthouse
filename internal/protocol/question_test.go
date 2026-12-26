@@ -284,3 +284,98 @@ func TestAgentAnswerPromptNamesTheDecision(t *testing.T) {
 		t.Errorf("footer or human label left in %q", got)
 	}
 }
+
+func answerFields() QuestionFields {
+	return QuestionFields{Questions: []Question{
+		{Question: "Which db?", Options: []Option{{Text: "sqlite"}, {Text: "postgres"}}},
+		{Question: "Ship it?", Options: []Option{{Text: "yes"}, {Text: "no"}}},
+	}}
+}
+
+func TestRenderAnswerFixed(t *testing.T) {
+	got, err := RenderAnswer(answerFields(), []int{0, 1}, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "1. Which db? → sqlite\n2. Ship it? → no"
+	if got != want {
+		t.Fatalf("RenderAnswer = %q, want %q", got, want)
+	}
+}
+
+func TestRenderAnswerRejects(t *testing.T) {
+	noOptions := QuestionFields{Questions: []Question{{Question: "Why?"}}}
+	cases := map[string]struct {
+		f      QuestionFields
+		choice []int
+		free   string
+	}{
+		"choice too high": {answerFields(), []int{0, 2}, ""},
+		"choice negative": {answerFields(), []int{-1, 0}, ""},
+		"too few choices": {answerFields(), []int{0}, ""},
+		"empty free":      {noOptions, nil, "  "},
+		"robot free":      {noOptions, nil, Robot + " Decision"},
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			if got, err := RenderAnswer(c.f, c.choice, c.free); err == nil {
+				t.Fatalf("RenderAnswer = %q, want an error", got)
+			}
+		})
+	}
+}
+
+func TestRenderAnswerFree(t *testing.T) {
+	f := QuestionFields{Questions: []Question{{Question: "Continue?"}}}
+	got, err := RenderAnswer(f, nil, "ja, door")
+	if err != nil || got != "ja, door" {
+		t.Fatalf("RenderAnswer = %q, %v; want %q", got, err, "ja, door")
+	}
+}
+
+func TestGrantsRights(t *testing.T) {
+	q := func(session string, fields map[string]string) Header {
+		return Header{Kind: KindQuestion, Session: session, Fields: fields}
+	}
+	cases := []struct {
+		name string
+		h    Header
+		want bool
+	}{
+		{"pusher sha no session", q("", map[string]string{"sha": "abc"}), true},
+		{"merge point", q("", map[string]string{"point": PointWorkflowMerge, "pr": "1", "head": "abc"}), true},
+		{"decisions point", q("", map[string]string{"point": PointDecisionsChange, "pr": "1", "head": "abc"}), true},
+		{"plain session question", q("s1", map[string]string{}), false},
+		{"sha with session", q("s1", map[string]string{"sha": "abc"}), false},
+		{"merge without pr", q("", map[string]string{"point": PointWorkflowMerge}), false},
+		{"not a question", Header{Kind: KindDecision, Fields: map[string]string{"sha": "abc"}}, false},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			if got := GrantsRights(c.h); got != c.want {
+				t.Fatalf("GrantsRights = %v, want %v", got, c.want)
+			}
+		})
+	}
+}
+
+func TestIsPointQuestion(t *testing.T) {
+	q := func(f map[string]string) Header { return Header{Kind: KindQuestion, Fields: f} }
+	for point, extra := range map[string]map[string]string{
+		PointWorkflowMerge: {}, PointDecisionsChange: {}, PointCIRerun: {"job": "build"},
+	} {
+		f := map[string]string{"point": point, "pr": "1", "head": "abc"}
+		for k, v := range extra {
+			f[k] = v
+		}
+		if !IsPointQuestion(q(f)) {
+			t.Errorf("IsPointQuestion(%s) = false", point)
+		}
+	}
+	if IsPointQuestion(q(map[string]string{"point": PointCIRerun, "pr": "1", "head": "abc"})) {
+		t.Error("ci-rerun without job counts")
+	}
+	if IsPointQuestion(q(map[string]string{"sha": "abc"})) {
+		t.Error("pusher question counts")
+	}
+}

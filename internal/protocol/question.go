@@ -407,3 +407,72 @@ func truncateUTF8(s string, n int) string {
 	}
 	return s[:n]
 }
+
+// The `point` values of a 🤖 Question that the dispatcher answers without a session. They repeat
+// decision.PointWorkflowMerge, decision.PointDecisionsChange and decision.PointCIRerun, which
+// protocol cannot import (decision imports protocol); a guard test in package protocol_test keeps
+// them equal.
+const (
+	PointWorkflowMerge   = "workflow-merge"
+	PointDecisionsChange = "decisions-change"
+	PointCIRerun         = "ci-rerun"
+)
+
+// pointQuestion reports whether h is a 🤖 Question on point about a PR on a head.
+func pointQuestion(h Header, point string) bool {
+	return h.Kind == KindQuestion && h.Fields["point"] == point && h.Fields["pr"] != "" && h.Fields["head"] != ""
+}
+
+// IsPointQuestion reports whether h is a 🤖 Question on a point the dispatcher answers itself:
+// workflow-merge, decisions-change or ci-rerun (which also names the red job).
+func IsPointQuestion(h Header) bool {
+	return pointQuestion(h, PointWorkflowMerge) || pointQuestion(h, PointDecisionsChange) ||
+		(pointQuestion(h, PointCIRerun) && h.Fields["job"] != "")
+}
+
+// GrantsRights reports whether an answer to h carries rights: the pusher's Question (a sha and no
+// session) and the Questions on workflow-merge and decisions-change. Only a human may answer those.
+func GrantsRights(h Header) bool {
+	pusher := h.Kind == KindQuestion && h.Session == "" && h.Fields["sha"] != ""
+	return pusher || pointQuestion(h, PointWorkflowMerge) || pointQuestion(h, PointDecisionsChange)
+}
+
+// RenderAnswer is the text of an answer given from the UI. With options, choice holds one option
+// index per sub-question and the text is one line per sub-question, "<n>. <question> → <option>";
+// without options free is the answer. The result must pass IsAnswer, otherwise it is an error.
+func RenderAnswer(f QuestionFields, choice []int, free string) (string, error) {
+	var text string
+	if hasOptions(f) {
+		if len(choice) != len(f.Questions) {
+			return "", fmt.Errorf("%d choices for %d questions", len(choice), len(f.Questions))
+		}
+		lines := make([]string, 0, len(f.Questions))
+		for i, q := range f.Questions {
+			c := choice[i]
+			if c < 0 || c >= len(q.Options) {
+				return "", fmt.Errorf("choice %d of question %d is out of range", c, i+1)
+			}
+			lines = append(lines, fmt.Sprintf("%d. %s → %s", i+1, q.Question, q.Options[c].Text))
+		}
+		text = strings.Join(lines, "\n")
+	} else {
+		text = strings.TrimSpace(free)
+		if text == "" {
+			return "", fmt.Errorf("an answer without options needs text")
+		}
+	}
+	if !IsAnswer(text) {
+		return "", fmt.Errorf("the answer cannot be posted as an answer: %q", text)
+	}
+	return text, nil
+}
+
+// hasOptions reports whether any sub-question of f offers options.
+func hasOptions(f QuestionFields) bool {
+	for _, q := range f.Questions {
+		if len(q.Options) > 0 {
+			return true
+		}
+	}
+	return false
+}
