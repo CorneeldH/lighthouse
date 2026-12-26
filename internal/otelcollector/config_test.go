@@ -212,12 +212,31 @@ func TestGenerate_PrivacyProcessorsPropagateErrors(t *testing.T) {
 	}
 }
 
+// wantFilter is the exact drop condition: every branch (event.name, body, event.kind) guards
+// against nil and a non-string value before it compares, so an odd record is not kept by error.
+const wantFilter = `not (` +
+	`((attributes["event.name"] != nil and IsString(attributes["event.name"]) and IsMatch(attributes["event.name"], "^(claude_code\\.)?api_request$"))` +
+	` or (body != nil and IsString(body) and IsMatch(body.string, "^(claude_code\\.)?api_request$")))` +
+	` or (((attributes["event.name"] != nil and IsString(attributes["event.name"]) and attributes["event.name"] == "codex.sse_event")` +
+	` or (body != nil and IsString(body) and body.string == "codex.sse_event"))` +
+	` and attributes["event.kind"] != nil and attributes["event.kind"] == "response.completed"))`
+
 func TestGenerate_FilterGuardsNilAndNonString(t *testing.T) {
 	out, _ := gen(t, Options{})
-	for _, want := range []string{`attributes["event.name"] != nil`, "IsString(body)"} {
-		if !strings.Contains(out, want) {
-			t.Errorf("filter lacks guard %q", want)
-		}
+	var cfg struct {
+		Processors struct {
+			Filter struct {
+				Logs struct {
+					LogRecord []string `yaml:"log_record"`
+				} `yaml:"logs"`
+			} `yaml:"filter/lighthouse"`
+		} `yaml:"processors"`
+	}
+	if err := yaml.Unmarshal([]byte(out), &cfg); err != nil {
+		t.Fatal(err)
+	}
+	if got := cfg.Processors.Filter.Logs.LogRecord; len(got) != 1 || got[0] != wantFilter {
+		t.Errorf("filter condition = %q\nwant %q", got, wantFilter)
 	}
 }
 
