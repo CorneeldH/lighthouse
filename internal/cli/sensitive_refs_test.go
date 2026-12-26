@@ -343,3 +343,14 @@ func TestCheck_ListHintShowsHomeAsTilde(t *testing.T) {
 	}
 }
 
+// Classification: [sensitive_refs] paths that is not a list must refuse, not scan everything.
+func TestCheck_PathsNotAListExit3(t *testing.T) {
+	e := newSREnv(t, map[string]string{srNotes: "clean\n"})
+	srWrite(t, filepath.Join(e.repo, "lighthouse.toml"),
+		"[forge]\nkind = \"github\"\nrepo = \""+srRepoName+"\"\n\n[project]\nlanguage = \"en\"\n\n[sensitive_refs]\npaths = \"docs\"\n")
+	e.list(t, "client: "+srName+"\n")
+
+	code, out, errOut := runSR(t, srFakeDeps("[]"), "check")
+
+	wantSR(t, code, out, errOut, 3, "")
+}

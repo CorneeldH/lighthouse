@@ -171,7 +171,12 @@ func srSettings(toplevel string) (repo string, paths []string, err error) {
 	if err != nil {
 		return "", nil, err
 	}
-	list, _ := v.([]any)
+	// config.Load already rejects a paths that is not a list of strings (kStrs), and an unset
+	// key gives the default ["."]; this check keeps a failed assertion from scanning everything.
+	list, ok := v.([]any)
+	if !ok {
+		return "", nil, fmt.Errorf("sensitive_refs.paths holds %T, not a list", v)
+	}
 	for _, p := range list {
 		s, ok := p.(string)
 		if !ok {
