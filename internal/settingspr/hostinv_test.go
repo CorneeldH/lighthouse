@@ -68,6 +68,7 @@ func TestHostInventoryCoversReaders(t *testing.T) {
 		"node":       hostconfig.NodeKeys(),
 		"host":       config.HostKeys(),
 		"usage":      usage.ConfigKeys(),
+		"codex":      usage.CodexLimitKeys(),
 	}
 	for name, keys := range lists {
 		if len(keys) == 0 {
@@ -83,6 +84,25 @@ func TestHostInventoryCoversReaders(t *testing.T) {
 				t.Errorf("%s: row %s = kind %q layer %q, want kind %q layer host.toml", name, key, r.Kind, r.Layer, kind)
 			}
 		}
+	}
+}
+
+// The review limits of [codex_usage] are read by the tick, so the settings view lists them as
+// read-only keys of their kind, not as unknown.
+func TestHostCodexLimitKeysAreKnownReadOnly(t *testing.T) {
+	data := []byte("[codex_usage]\nreview_pct_session = 80\n")
+	rows := rowsByKey(HostRows(data))
+	for _, key := range []string{"codex_usage.review_pct_session", "codex_usage.review_pct_week"} {
+		r, ok := rows[key]
+		if !ok {
+			t.Fatalf("%s missing from the rows", key)
+		}
+		if r.Kind != "int" || r.Editable {
+			t.Errorf("%s row = %+v, want read-only int", key, r)
+		}
+	}
+	if got := rows["codex_usage.review_pct_session"].Active; got != int64(80) {
+		t.Errorf("review_pct_session Active = %#v, want 80", got)
 	}
 }
 

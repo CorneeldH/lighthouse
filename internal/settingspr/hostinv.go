@@ -50,12 +50,13 @@ var forbiddenKeys = map[string]string{
 }
 
 // hostInventory is every key a reader of host.toml decodes, with its kind: the loaders of
-// internal/hostconfig, [host] of internal/config and [usage] of internal/usage.
+// internal/hostconfig, [host] of internal/config and [usage] and the [codex_usage] review limits of internal/usage.
 func hostInventory() map[string]string {
 	inv := map[string]string{}
 	for _, keys := range []map[string]string{
 		hostconfig.DispatchKeys(), hostconfig.HubKeys(), hostconfig.TelemetryKeys(),
 		hostconfig.AgentsViewKeys(), hostconfig.NodeKeys(), config.HostKeys(), usage.ConfigKeys(),
+		usage.CodexLimitKeys(),
 	} {
 		maps.Copy(inv, keys)
 	}
