@@ -1,4 +1,4 @@
 ---
-type: changed
+type: internal
 ---
-`docs/architecture/packs.md` legt vast waarom `init` voor een Node-root zonder linter Biome voorstelt: één binary voor linter en formatter, `recommended`-regels en één `biome.json`.
+`docs/architecture/packs.md` records why `init` proposes Biome for a Node root without a linter: one binary for linter and formatter, `recommended` rules and one `biome.json`.
