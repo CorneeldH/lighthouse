@@ -47,6 +47,26 @@ describe('Block chip', () => {
   })
 })
 
+describe('Block controller border', () => {
+  const bordered = () => block().className.split(' ').includes('border-on-surface')
+  it.each(['ready', 'active'] as IssueStateName[])('draws the 2px on-surface border on %s', (state) => {
+    render(<Block state={state} color="#2f5bd8" title="t" controller />)
+    expect(bordered()).toBe(true)
+    expect(block().className.split(' ')).toContain('border-2')
+  })
+  it.each(['needs_session', 'needs_action', 'done'] as IssueStateName[])('draws none on %s', (state) => {
+    render(<Block state={state} color="#2f5bd8" title="t" controller />)
+    expect(bordered()).toBe(false)
+  })
+  it('draws none without controller, and none on an outside block', () => {
+    render(<Block state="ready" color="#2f5bd8" title="t" />)
+    expect(bordered()).toBe(false)
+    cleanup()
+    render(<Block state="ready" color="#2f5bd8" title="t" controller borderColor="#123456" />)
+    expect(bordered()).toBe(false)
+  })
+})
+
 describe('Block shapes', () => {
   it.each(STATES)('sets data-state and no data-needs-human (%s)', (state) => {
     render(<Block state={state} color="#2f5bd8" title="t" label={7} />)

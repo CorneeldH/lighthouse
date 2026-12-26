@@ -1,6 +1,6 @@
 import type { CSSProperties, JSX } from 'react'
 import type { IssueStateName } from '@/lib/priorities/derive'
-import { showsCross } from '@/lib/priorities/highlight'
+import { showsControllerBorder, showsCross } from '@/lib/priorities/highlight'
 import { DIMMED_CLASS } from './dimmed'
 
 export type BlockState = IssueStateName
@@ -9,6 +9,8 @@ interface BlockProps {
   state: BlockState
   // A blockade lies on the issue: the cross over the shape.
   blocked?: boolean
+  // The issue lies with the controller: a 2px border, on to do and active blocks only.
+  controller?: boolean
   // Milestone colour: fill of a done block, stripe colour of an active one.
   color: string
   title: string
@@ -84,6 +86,7 @@ export function Cross({ onHuman = false }: { onHuman?: boolean }): JSX.Element {
 export function Block({
   state,
   blocked = false,
+  controller = false,
   color,
   title,
   href,
@@ -102,7 +105,9 @@ export function Block({
   }
   const cross = showsCross({ state, blocked })
   const pill = shape.pill ? { ['--ms-color' as string]: color } : undefined
-  const cls = `${cross ? 'relative ' : ''}flex items-center justify-center overflow-hidden rounded-sm text-2xs font-bold ${shape.className} ${className}${dimmed ? ` ${DIMMED_CLASS}` : ''}`
+  // An outside block (borderColor) keeps its own border. border-box keeps the number where it was.
+  const ring = controller && !borderColor && showsControllerBorder({ state, controller }) ? 'box-border border-2 border-on-surface ' : ''
+  const cls = `${ring}${cross ? 'relative ' : ''}flex items-center justify-center overflow-hidden rounded-sm text-2xs font-bold ${shape.className} ${className}${dimmed ? ` ${DIMMED_CLASS}` : ''}`
   const chip =
     label === undefined ? null : (
       <span className={`relative ${shape.chip}`} style={pill}>

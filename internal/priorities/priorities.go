@@ -61,6 +61,8 @@ type Issue struct {
 	PrioWeight float64 `json:"prio_weight"`
 	// Factor is the own milestone factor of the issue, 0 without a ranked milestone.
 	Factor int `json:"factor"`
+	// OpenPR is true when the issue stands in Status Controller and has an open PR on its branch.
+	OpenPR bool `json:"open_pr"`
 	// Wait is the trusted wait date of a blocked_external issue; nil without one, then absent
 	// from the JSON.
 	Wait *Wait `json:"wait,omitempty"`
@@ -107,11 +109,21 @@ type Run struct {
 	Phase string `json:"phase"`
 }
 
+// Waiting is an issue the dispatcher parked because it waits on others, as the view shows it.
+// On is "issue" or "pr"; Numbers are the issues or PRs it waits on, never nil.
+type Waiting struct {
+	Repo    string `json:"repo"`
+	Issue   int    `json:"issue"`
+	On      string `json:"on"`
+	Numbers []int  `json:"numbers"`
+}
+
 // Result is what the prioritisation endpoint returns; no list is ever nil. Sources is the
 // state of every configured repo, in configuration order (see Assemble).
 type Result struct {
 	Repos   []Repo         `json:"repos"`
 	Runs    []Run          `json:"runs"`
+	Waiting []Waiting      `json:"waiting"`
 	Sources []SourceStatus `json:"sources"`
 }
 
@@ -209,10 +221,10 @@ func planMilestone(m forge.MilestoneCount) Milestone {
 // Join returns a copy of r with the board Status from ov.Statuses and the open question from
 // ov.Questions on its issues; only items of r.Slug count. It does not change r.
 func Join(r Repo, ov overview.Overview) Repo {
-	status := make(map[int]string, len(ov.Statuses))
+	status := make(map[int]overview.IssueStatus, len(ov.Statuses))
 	for _, s := range ov.Statuses {
 		if s.Repo == r.Slug {
-			status[s.Issue] = s.Status
+			status[s.Issue] = s
 		}
 	}
 	asked := make(map[int]string, len(ov.Questions))
@@ -225,7 +237,7 @@ func Join(r Repo, ov overview.Overview) Repo {
 	out.Issues = slices.Clone(r.Issues)
 	for k := range out.Issues {
 		i := &out.Issues[k]
-		i.Status = status[i.Number]
+		i.Status, i.OpenPR = status[i.Number].Status, status[i.Number].OpenPR
 		i.QuestionNeed, i.OpenQuestion = asked[i.Number]
 	}
 	return out
