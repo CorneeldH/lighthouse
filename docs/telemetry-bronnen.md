@@ -9,8 +9,8 @@ neutrale `Reading` die beide routes vullen, en `internal/cli/telemetry_collect_a
 pas die de sessies van een repo opvraagt, een kindsessie in zijn wortelsessie samenvoegt en elke
 sessie als `collect.Source` aan `collect` geeft.
 
-De bedoelde voorrang van bronnen is OTel, dan agentsview, dan de parser; stap 1 bouwt alleen de
-laatste twee (OTel is #821). Alleen de harnesses `codex` en `opencode` van de allowlist worden via
+De voorrang van bronnen is OTel, dan agentsview, dan de parser; stap 1 bouwde de laatste twee, OTel
+volgt in [stap 3](#stap-3-otel-821). Alleen de harnesses `codex` en `opencode` van de allowlist worden via
 agentsview gelezen.
 
 Een sessie van die harnesses wordt als *ongekoppeld* bewaard (`unlinked_reason`
@@ -41,6 +41,79 @@ mee aan de vergelijking.
 als er geen onverklaard verschil is (open, of binnen de laatste twee weken opgelost) en de
 vergelijking minstens 14 dagen beslaat. Omschakelen naar agentsview als bron van Claude Code
 (criterium 3 van #1086) staat nog open: dit is alleen het bewijs dat het kan.
+
+## Stap 3: OTel (#821)
+
+De bron `otel` leest de eigen telemetrie van de harnesses: de OTLP/JSON-bestanden die een lokale
+OpenTelemetry-collector wegschrijft. `lighthouse telemetry collect` doet dat in een eigen pas
+(`internal/cli/telemetry_collect_otel.go`), direct na de transcriptpas en vóór de agentsview-pas, en
+alleen met `[telemetry] otel_dir` in `host.toml`: een absoluut pad naar de map met de bestanden. Zonder
+die sleutel leest en schrijft de pas niets en drukt ze geen regel af. Met `--dry-run` drukt de pas
+alleen `otel: dry run, N files would be read` af en bewaart ze niets.
+
+**Bestandsformaat.** De map wordt niet recursief gelezen; alleen `*.jsonl` en `*.json` tellen, een
+symlink naar een map niet. Elke regel is één OTLP/JSON-batch (`internal/telemetry/otel/readfile.go`).
+Per bestand bewaart `otel_files` de offset, zodat een volgende pas alleen de nieuwe regels leest. NUL-bytes
+worden weggelaten. Een bestand met een andere inode, of dat kleiner werd dan de offset, wordt opnieuw
+vanaf 0 gelezen. Een laatste regel zonder newline blijft ongelezen tot hij compleet is. Een vertaalde
+regel wordt een rij in `otel_events`, met een `source_id` waaraan de rij herkenbaar is, zodat een
+tweede lezing niets dubbel telt. Die `source_id` eindigt op de `timeUnixNano` van het record:
+`claude-code:<session.id>:<event.sequence>:<timeUnixNano>` en
+`codex:<conversation.id>:<spanId>:<timeUnixNano>` (zonder `spanId`:
+`codex:<conversation.id>:<timeUnixNano>`). Zo blijven twee records met hetzelfde volgnummer (na een
+resume) of dezelfde span twee events, en geeft herlezen dezelfde id.
+
+**Vertaling.** Eén bestand, `internal/telemetry/otel/translate.go`, legt de attribuutnamen vast, tegen de
+gepinde `SemconvVersion` (`1.37.0`).
+
+| Harness | Regel met gebruik | Sessiesleutel | Model | Tokens | Kosten |
+| --- | --- | --- | --- | --- | --- |
+| Claude Code (`service.name` `claude-code`) | `api_request` (ook `claude_code.api_request`) met `event.sequence`; een record zonder `event.sequence` is onvertaalbaar | `session.id` | `model` | `input_tokens`, `output_tokens`, `cache_read_tokens`, `cache_creation_tokens` | `cost_usd`, kostensoort `reported` |
+| Codex (`codex`, `codex_cli_rs`) | `codex.sse_event` met `event.kind` `response.completed`; een ander `event.kind` wordt stil overgeslagen | `conversation.id` | `gen_ai.request.model`, anders `model` | `gen_ai.usage.input_tokens`, `gen_ai.usage.output_tokens`, `gen_ai.usage.cache_read.input_tokens` | geen; `prices.toml` kent nu geen Codex-model, dus voorlopig geen kosten (zie de limieten) |
+
+Bekende regels zonder gebruik (`user_prompt`, `tool_result`, ...) worden overgeslagen. Een regel van
+een andere harness, een onbekende regel of een regel zonder wat de vertaling nodig heeft is
+*onvertaalbaar*: de pas telt ze in `otel_files` en meldt toestand `untranslated` met het aantal. Die
+teller is cumulatief per bestand: `untranslated` blijft elke pas staan tot het bestand opnieuw vanaf 0
+gelezen wordt.
+OpenCode is onvertaalbaar: er is geen vertaling voor. Een batch van een ander signaal (metrics,
+traces) wordt als genegeerd geteld.
+
+**Voorrang per eigenaar.** Het gebruik van één eigenaar (een run of een sessie) komt van één bron.
+Heeft OTel gebruik voor een eigenaar, dan claimt de OTel-pas die (`ClaimOwner`) en verwijdert ze het gebruik
+van de andere bronnen; agentsview en de parser schrijven daarna voor die eigenaar geen gebruik meer
+(`OwnedBySource`). De setup blijft één rij: de eerste bron die er een schrijft is er eigenaar van en
+ververst hem bij een volgende pas (`SetupSource`); een andere bron laat hem staan. De agentsview-pas
+slaat een sessie over waarvan OTel het gebruik al bezit (`SessionOwnedBySource`); een sessie die alleen
+events in `otel_events` heeft, wordt wel gelezen (zie *Repofilter*).
+
+**Kostensoorten.** `reported`: de harness gaf zelf de kosten op elk bericht van dat model (Claude Code,
+`cost_usd`); `estimate`: lighthouse rekende met `prices.toml`. Zie ook de [woordenlijst](woordenlijst.md).
+
+**Koppeling.** Een OTel-sessie koppelt niet via een transcript maar via resource-attributen:
+`lighthouse.issue` bepaalt het traject, `lighthouse.chain_part` komt in `sessions.chain_part`.
+Zonder `lighthouse.issue` is de sessie ongekoppeld met `no_issue_number`. Heeft de sessie al een
+traject, dan blijft dat behouden (`KeepLink`): een OTel-pas wijzigt geen traject dat al bestaat. Een
+sessie zonder traject krijgt wel de koppeling van deze pas.
+
+**Repofilter.** De bron kent geen repo van zichzelf. De collector-config of de launcher zet het
+resource-attribuut `lighthouse.repo` (de slug, bijvoorbeeld `owner/repo`); een sessie van een andere repo wordt
+overgeslagen en geteld. Zonder dat attribuut hoort een sessie bij de repo als ze al een sessierij heeft of de
+sessie van een run (`runs.session_id`) van die repo is. Zo'n sessie (bijvoorbeeld een interactieve
+Codex-sessie) telt bij de eerste pas als andere repo; agentsview of de parser schrijft dan haar rij.
+De bestanden worden voor alle repo's tegelijk gelezen: de pas van repo A leest ook de events van repo B
+en slaat die sessie over. Onder `--since-last` leest de OTel-pas daarom naast de sessies met nieuwe
+events ook elke sessie van de repo waarvan OTel het gebruik nog niet bezit, op een sessierij of een run:
+haar laatste repo-attribuut is de repo, of ze heeft er geen en een sessierij of run van de repo kent
+haar. Zo neemt de pas van repo B haar sessie alsnog, en neemt OTel een sessie zonder repo-attribuut over
+van agentsview of de parser, zonder nieuwe events. Een sessie waarvan elke run pas na haar laatste event
+begon, valt erbuiten: die zou elke pas opnieuw overgeslagen worden.
+
+**Statusregel.** De pas eindigt met één regel `otel: <toestand>` (`ok`, `untranslated`, `unknown`) en
+bewaart die in `source_status` met bron `otel`. Elke fout is een statusregel, nooit een mislukte collect.
+
+**Opslag.** `otel_files` en `otel_events` worden niet naar de hub gesynchroniseerd; ook `chain_part` blijft
+buiten de hub (`Excluded` in `internal/hubsync/tables.go`).
 
 ## Bekende limieten
 
@@ -75,3 +148,31 @@ vergelijking minstens 14 dagen beslaat. Omschakelen naar agentsview als bron van
 - De tabel van `telemetry compare` toont de open verschillen en de opgeloste die nog blokkeren
   (kolom `RESOLVED` met de dag van oplossen); de overige opgeloste staan alleen in `--json`.
 - De eerste `--since-last`-pas na de upgrade vergelijkt elk transcript eenmaal.
+
+### OTel (#821)
+
+- De agentsview-skip en het behouden van de koppeling werken alleen als de agentsview-sessiesleutel
+  gelijk is aan de OTel-`conversation.id` (Codex). Dat is zonder echte data niet geverifieerd: de
+  fixtures zijn synthetisch. Bij een andere sleutel telt agentsview het gebruik naast OTel dubbel. Niet
+  opgelost.
+- Een transcript- of agentsview-pas op een sessie die van OTel is, behoudt alleen een traject dat al
+  bestaat (`keepsLink`). Een OTel-sessie zonder traject (`no_issue_number`) kan daarna nog door de
+  transcriptpas gekoppeld worden, via de branch van het transcript.
+- Onder `--since-last` wordt een sessie waarvan `collect.Process` mislukte niet opnieuw geprobeerd tot
+  ze nieuwe events krijgt of een volledige pas zonder `--since-last` draait.
+- Een bestand dat met `copytruncate` geleegd wordt en vóór de volgende lezing weer voorbij de bewaarde
+  offset groeit, verliest zijn nieuwe begin: de pas leest vanaf de oude offset verder. Dat hoort bij de
+  offset-aanpak.
+- `prices.toml` kent geen Codex-modellen: Codex-gebruik uit OTel blijft ongeprijsd (geen kosten) tot er
+  prijzen zijn. Claude Code geeft zelf zijn kosten (`reported`).
+- De Codex-attribuutnamen en `SemconvVersion = "1.37.0"` komen uit met de hand geschreven fixtures; de
+  eerste echte collector-bestanden bevestigen de vorm.
+- Een `host.toml` die niet parset geeft in de OTel-pas geen regel (de plek waar hij gelezen wordt meldt
+  het); een relatieve `otel_dir` geeft een regel `otel: unknown`. Omdat `LoadTelemetry` dan als geheel
+  faalt, meldt `tick` die fout met het voorvoegsel `version change:` (`lighthouse: version change:
+  telemetry.otel_dir: ... is not an absolute path`) en doet die tick geen versievoorstellen: `proposals_repo` wordt genegeerd.
+- Een bestand dat mislukt telt als fout en geeft toestand `unknown`; de andere bestanden en sessies
+  worden wel verwerkt. Een mislukt bestand wordt elke pas opnieuw gelezen.
+- `tick` leest OTel niet zelf; alleen `collect` doet het.
+- `lighthouse.run_id` koppelt niet: de koppeling met een run loopt via `runs.session_id`.
+- `otel_files`, `otel_events` en `chain_part` gaan niet naar de hub.

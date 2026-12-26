@@ -847,11 +847,15 @@ type Telemetry struct {
 	// ProposalsRepo is the owner/name of the repo that gets one issue per version change; ""
 	// is off. It must be a repo of [dispatch] repos, which the tick checks.
 	ProposalsRepo string
+	// OtelDir is the absolute directory of the OTLP/JSON files that `lighthouse telemetry
+	// collect` reads; "" is off.
+	OtelDir string
 }
 
 // rawTelemetry is the [telemetry] table as decoded.
 type rawTelemetry struct {
 	ProposalsRepo *string `toml:"proposals_repo"`
+	OtelDir       *string `toml:"otel_dir"`
 }
 
 // LoadTelemetry reads the [telemetry] table of the host.toml at path. A missing file, an empty
@@ -884,7 +888,25 @@ func LoadTelemetry(path string) (Telemetry, error) {
 		}
 		t.ProposalsRepo = *p
 	}
+	if t.OtelDir, err = absoluteOtelDir(raw.Telemetry.OtelDir); err != nil {
+		return Telemetry{}, err
+	}
 	return t, nil
+}
+
+// ErrOtelDir is the error of a telemetry.otel_dir that is not an absolute path; its text is the
+// key.
+var ErrOtelDir = errors.New("telemetry.otel_dir")
+
+// absoluteOtelDir is the otel_dir value, "" when absent; a relative path is an error.
+func absoluteOtelDir(d *string) (string, error) {
+	if d == nil || *d == "" {
+		return "", nil
+	}
+	if !filepath.IsAbs(*d) {
+		return "", fmt.Errorf("%w: %q is not an absolute path", ErrOtelDir, *d)
+	}
+	return *d, nil
 }
 
 // Hub is the [hub] table of host.toml: how a work machine sends to the hub, or, on the hub, which

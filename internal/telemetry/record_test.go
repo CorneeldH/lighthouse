@@ -918,3 +918,128 @@ func TestRecordSessionUnlinkedHarness(t *testing.T) {
 		t.Fatalf("second RecordSession: %v, new %v", err, isNew)
 	}
 }
+
+func TestRecordUsageReported(t *testing.T) {
+	ctx := context.Background()
+	db := openDB(t)
+	runID := takeRun(t, db, "o/r", 5, "start:5", "start")
+	cost := 1.25
+	id, _, err := RecordUsage(ctx, db, UsageRecord{Origin: Origin{Source: "otel", SourceID: "otel:a:opus", RecordedAt: t0},
+		RunID: runID, Model: "opus", InputTokens: 1, Cost: &cost, CostKind: "reported"})
+	if err != nil {
+		t.Fatalf("RecordUsage reported: %v", err)
+	}
+	var kind string
+	if err := db.QueryRow(`SELECT cost_kind FROM usage WHERE id = ?`, id).Scan(&kind); err != nil || kind != "reported" {
+		t.Errorf("cost_kind = %q, err %v; want reported", kind, err)
+	}
+}
+
+func TestRecordSessionKeepLink(t *testing.T) {
+	ctx := context.Background()
+	db := openDB(t)
+	id, _, err := RecordSession(ctx, db, session("s1", Line{Branch: "issue-5-x"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	keep := session("s1")
+	keep.KeepLink = true
+	keep.RecordedAt = t0.Add(time.Hour)
+	end := t0.Add(2 * time.Hour)
+	keep.EndedAt = &end
+	if _, isNew, err := RecordSession(ctx, db, keep); err != nil || isNew {
+		t.Fatalf("keep: new %v, err %v", isNew, err)
+	}
+	got := readSession(t, db, id)
+	want := trajectoryID(t, db, "o/r", 5)
+	if got.TrajectoryID.Int64 != want || got.Branch != "issue-5-x" || got.LinkBasis.String != "branch" {
+		t.Errorf("keep: %+v; want trajectory %d kept", got, want)
+	}
+	if got.EndedAt.String != "2026-11-19T12:00:00Z" || got.RecordedAt != "2026-11-19T11:00:00Z" {
+		t.Errorf("keep: %+v; want ended_at and recorded_at updated", got)
+	}
+}
+
+func TestRecordSessionWithoutKeepLinkUnlinks(t *testing.T) {
+	ctx := context.Background()
+	db := openDB(t)
+	id, _, err := RecordSession(ctx, db, session("s1", Line{Branch: "issue-5-x"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := RecordSession(ctx, db, session("s1")); err != nil {
+		t.Fatal(err)
+	}
+	if got := readSession(t, db, id); got.TrajectoryID.Valid || got.UnlinkedReason.String != "no_issue_number" {
+		t.Errorf("without KeepLink: %+v; want unlinked", got)
+	}
+}
+
+func TestRecordSessionKeepLinkLinksUnlinked(t *testing.T) {
+	ctx := context.Background()
+	db := openDB(t)
+	id, _, err := RecordSession(ctx, db, session("s2", Line{Branch: "main"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := readSession(t, db, id); got.UnlinkedReason.String != "main_only" {
+		t.Fatalf("s2 = %+v; want main_only", got)
+	}
+	link := session("s2", Line{Issue: 7})
+	link.KeepLink = true
+	if _, _, err := RecordSession(ctx, db, link); err != nil {
+		t.Fatal(err)
+	}
+	if got := readSession(t, db, id); got.TrajectoryID.Int64 != trajectoryID(t, db, "o/r", 7) || got.UnlinkedReason.Valid {
+		t.Errorf("s2 after link = %+v; want trajectory 7", got)
+	}
+}
+
+func TestRecordSessionChainPart(t *testing.T) {
+	ctx := context.Background()
+	db := openDB(t)
+	s := session("s1")
+	s.ChainPart = "part-1"
+	id, _, err := RecordSession(ctx, db, s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	chain := func() (v sql.NullString) {
+		if err := db.QueryRow(`SELECT chain_part FROM sessions WHERE id = ?`, id).Scan(&v); err != nil {
+			t.Fatal(err)
+		}
+		return v
+	}
+	if got := chain(); got.String != "part-1" {
+		t.Fatalf("chain_part = %v, want part-1", got)
+	}
+	if _, _, err := RecordSession(ctx, db, session("s1")); err != nil {
+		t.Fatal(err)
+	}
+	if got := chain(); got.String != "part-1" {
+		t.Errorf("empty value wiped chain_part: %v", got)
+	}
+	s.ChainPart = "part-2"
+	if _, _, err := RecordSession(ctx, db, s); err != nil {
+		t.Fatal(err)
+	}
+	if got := chain(); got.String != "part-2" {
+		t.Errorf("chain_part = %v, want part-2", got)
+	}
+}
+
+func TestRecordSessionKeepLinkCreatesNoTrajectory(t *testing.T) {
+	ctx := context.Background()
+	db := openDB(t)
+	if _, _, err := RecordSession(ctx, db, session("s1", Line{Branch: "issue-5-x"})); err != nil {
+		t.Fatal(err)
+	}
+	keep := session("s1", Line{Issue: 8})
+	keep.KeepLink = true
+	if _, _, err := RecordSession(ctx, db, keep); err != nil {
+		t.Fatal(err)
+	}
+	if n := count(t, db, `SELECT count(*) FROM trajectories`); n != 1 {
+		t.Errorf("trajectories = %d, want 1 (no orphan for issue 8)", n)
+	}
+}

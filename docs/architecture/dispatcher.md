@@ -21,6 +21,7 @@ packages:
   - internal/telemetry
   - internal/telemetry/collect
   - internal/telemetry/compare
+  - internal/telemetry/otel
   - internal/telemetry/reading
   - internal/telemetry/realized
   - internal/telemetry/recovery/...
@@ -67,6 +68,7 @@ packages:
 | [internal/telemetry](../../internal/telemetry) | Package telemetry holds the data model logic for run and session telemetry. |
 | [internal/telemetry/collect](../../internal/telemetry/collect) | Package collect assigns transcript lines to runs and keeps the per-session sidecar of lighthouse and pack versions that the SessionStart hook writes and the collector reads. |
 | [internal/telemetry/compare](../../internal/telemetry/compare) | Package compare holds the pure comparison of two readings of one session: the own transcript parser against agentsview. |
+| [internal/telemetry/otel](../../internal/telemetry/otel) | Package otel reads the OTLP files that a harness writes and keeps track of how far each file has been read. |
 | [internal/telemetry/reading](../../internal/telemetry/reading) | Package reading holds the source-neutral shape of one session as collect reads it: entries, messages and the folds over them (usage, set-up, lines, written files, questions). |
 | [internal/telemetry/realized](../../internal/telemetry/realized) | Package realized judges whether a review finding was processed: whether the artefact section it names changed between the reviewed and the last version, or whether the decision refers to another issue. |
 | [internal/telemetry/recovery](../../internal/telemetry/recovery) | Package recovery measures the recovery after merge of the PRs of a repo and records the traits of their trajectories. |

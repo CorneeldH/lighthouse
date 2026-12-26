@@ -12,7 +12,7 @@ set -uo pipefail
 whole=(
   ./internal/flock/ ./internal/stubbin/ ./internal/bashwrites/ ./internal/config/
   ./internal/checkpointscan/ ./internal/deadline/ ./internal/procrun/ ./internal/runs/
-  ./internal/shellcmd/
+  ./internal/shellcmd/ ./internal/telemetry/otel/
 )
 
 targeted=(

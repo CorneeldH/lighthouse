@@ -53,7 +53,7 @@ func TestKeyListsMatchLoaders(t *testing.T) {
 			"hub.machine":    "str",
 			"hub.machines":   "table",
 		}},
-		{"telemetry", TelemetryKeys(), map[string]string{"telemetry.proposals_repo": "str"}},
+		{"telemetry", TelemetryKeys(), map[string]string{"telemetry.proposals_repo": "str", "telemetry.otel_dir": "str"}},
 		{"agentsview", AgentsViewKeys(), map[string]string{"agentsview.url": "str", "agentsview.enabled": "bool"}},
 		{"node", NodeKeys(), map[string]string{"node.token_file": "str"}},
 	}

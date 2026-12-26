@@ -78,8 +78,8 @@ func TestMigrateTwice(t *testing.T) {
 	if !reflect.DeepEqual(schema1, schema2) || v1 != v2 {
 		t.Errorf("schema changed on second open:\n%v (v%d)\n%v (v%d)", schema1, v1, schema2, v2)
 	}
-	if v2 != 41 {
-		t.Errorf("user_version = %d, want 41", v2)
+	if v2 != 42 {
+		t.Errorf("user_version = %d, want 42", v2)
 	}
 	assertTwiceTables(t, s.DB)
 	assertTwiceColumns(t, s.DB)
@@ -107,7 +107,7 @@ func assertTwiceTables(t *testing.T, db *sql.DB) {
 		tables = append(tables, name)
 	}
 	_ = rows.Close()
-	if want := []string{"action_failures", "brake_faults", "findings", "hub_levellog", "hub_machines", "hub_origin", "hub_traj_attr", "meta", "recoveries", "recovery_items", "review_runs", "runs", "schedule_slots", "scheduled_seen", "score_config_labels", "score_config_subjects", "score_configs", "scores", "sessions", "setup_switches", "setups", "source_compare", "source_diff", "source_status", "sync_counter", "sync_tombstones", "tick_state", "trajectories", "trajectory_clocks", "trajectory_events", "usage"}; !reflect.DeepEqual(tables, want) {
+	if want := []string{"action_failures", "brake_faults", "findings", "hub_levellog", "hub_machines", "hub_origin", "hub_traj_attr", "meta", "otel_events", "otel_files", "recoveries", "recovery_items", "review_runs", "runs", "schedule_slots", "scheduled_seen", "score_config_labels", "score_config_subjects", "score_configs", "scores", "sessions", "setup_switches", "setups", "source_compare", "source_diff", "source_status", "sync_counter", "sync_tombstones", "tick_state", "trajectories", "trajectory_clocks", "trajectory_events", "usage"}; !reflect.DeepEqual(tables, want) {
 		t.Errorf("tables = %v, want %v", tables, want)
 	}
 }
@@ -803,6 +803,10 @@ func TestTelemetryConstraints(t *testing.T) {
 		{"usage cost without kind", `INSERT INTO usage (source, source_id, recorded_at, run_id, model, cost) VALUES ('w', 'a', 'r', 1, 'm', 1.5)`, false},
 		{"usage kind without cost", `INSERT INTO usage (source, source_id, recorded_at, run_id, model, cost_kind) VALUES ('w', 'b', 'r', 1, 'm', 'actual')`, false},
 		{"usage cost and kind", `INSERT INTO usage (source, source_id, recorded_at, run_id, model, cost, cost_kind) VALUES ('w', 'c', 'r', 1, 'm', 1.5, 'actual')`, true},
+		{"usage cost reported", `INSERT INTO usage (source, source_id, recorded_at, run_id, model, cost, cost_kind) VALUES ('w', 'e', 'r', 1, 'm', 1.5, 'reported')`, true},
+		{"usage cost bogus kind", `INSERT INTO usage (source, source_id, recorded_at, run_id, model, cost, cost_kind) VALUES ('w', 'f', 'r', 1, 'm', 1.5, 'bogus')`, false},
+		{"source_status untranslated", `INSERT INTO source_status (repo, source, state, checked_at) VALUES ('o/r', 'otel', 'untranslated', 't')`, true},
+		{"source_status bogus", `INSERT INTO source_status (repo, source, state, checked_at) VALUES ('o/r', 'otel', 'bogus', 't')`, false},
 		{"usage neither run nor session", `INSERT INTO usage (source, source_id, recorded_at, model) VALUES ('w', 'd', 'r', 'm')`, false},
 		{"findings decision maybe", `INSERT INTO findings (source, source_id, recorded_at, trajectory_id, component, finding_key, record_path, record_sum, decision)
 			VALUES ('w', 'a', 'r', 1, 'plan_review', 'r1-f1', '/p', 'x', 'maybe')`, false},
@@ -956,7 +960,7 @@ func TestTelemetrySchemaHasNoContentColumns(t *testing.T) {
 			"lane", "prompt_hashes", "controller_settings", "sync_seq"},
 		"setup_switches": {"id", "setup_id", "at", "field", "from_value", "to_value"},
 		"sessions": {"id", "source", "source_id", "recorded_at", "repo", "harness", "session_key", "transcript_path",
-			"branch", "trajectory_id", "link_basis", "unlinked_reason", "assignment", "started_at", "ended_at", "sync_seq"},
+			"branch", "trajectory_id", "link_basis", "unlinked_reason", "assignment", "started_at", "ended_at", "sync_seq", "chain_part"},
 	}
 	for table, cols := range want {
 		if got := tableColumns(t, db, table); !reflect.DeepEqual(got, cols) {
@@ -1822,8 +1826,8 @@ func TestMigrate0033KeepsSessions(t *testing.T) {
 	if err := migrate(ctx, db, migrationFS); err != nil {
 		t.Fatalf("migrate to 33: %v", err)
 	}
-	if v := userVersion(t, db); v != 41 {
-		t.Fatalf("user_version = %d, want 41", v)
+	if v := userVersion(t, db); v != 42 {
+		t.Fatalf("user_version = %d, want 42", v)
 	}
 	if got := queryInt(t, db, `SELECT count(*) FROM sessions`); got != 2 {
 		t.Fatalf("sessions = %d, want 2", got)
@@ -1841,6 +1845,31 @@ func TestMigrate0033KeepsSessions(t *testing.T) {
 	}
 	assertChildren0033(t, db)
 	assertSchema0033(t, db, counterBefore)
+}
+
+// TestMigrate0042OtelSource proves the OTel source schema: chain_part, the two OTel tables, the
+// primary key of otel_events and the tombstone a deleted usage row leaves.
+func TestMigrate0042OtelSource(t *testing.T) {
+	db := openTelemetryDB(t)
+	mustExec(t, db, `SELECT chain_part FROM sessions`)
+	for table, cols := range map[string][]string{
+		"otel_files":  {"path", "inode", "size", "offset", "untranslated", "ignored", "checked_at"},
+		"otel_events": {"source_id", "harness", "session_key", "at", "model", "input_tokens", "output_tokens", "cache_read_tokens", "cache_write_tokens", "cost", "issue", "run_id", "chain_part", "version", "repo_hint"},
+	} {
+		mustExec(t, db, `SELECT `+strings.Join(cols, ", ")+` FROM `+table)
+	}
+	if got := queryInt(t, db, `SELECT count(*) FROM sqlite_master WHERE name = 'otel_events_session'`); got != 1 {
+		t.Error("index otel_events_session missing")
+	}
+	ev := `INSERT INTO otel_events (source_id, harness, session_key, at, model) VALUES ('e1', 'claude', 'k', 't', 'm')`
+	mustExec(t, db, ev)
+	wantFail(t, db, "duplicate otel_events source_id", ev)
+
+	mustExec(t, db, `INSERT INTO usage (source, source_id, recorded_at, run_id, model) VALUES ('w', 'del', 'r', 1, 'm')`)
+	mustExec(t, db, `DELETE FROM usage WHERE source_id = 'del'`)
+	if got := queryInt(t, db, `SELECT count(*) FROM sync_tombstones WHERE tbl = 'usage' AND source = 'w' AND source_id = 'del'`); got != 1 {
+		t.Errorf("usage tombstones = %d, want 1", got)
+	}
 }
 
 // migrationsBelow returns the migrations whose file name sorts before prefix.
