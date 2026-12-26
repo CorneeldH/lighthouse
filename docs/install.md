@@ -1003,8 +1003,9 @@ max_size_mb = 50          # standaard 50
 max_age_days = 7          # standaard 7
 ```
 
-Een `forward` dat naar de eigen ontvanger van de collector wijst (lus) of geen http(s)-URL is,
-wordt geweigerd. Een `enabled = false` legt het nee vast, zodat init niet opnieuw vraagt.
+Een `forward` dat naar de eigen ontvanger van de collector wijst (lus), geen http(s)-URL is of
+gegevens (`user:wachtwoord@`), een query of een fragment bevat, wordt geweigerd; de foutmelding noemt de
+waarde niet. Zet een token in `headers`, niet in de URL. Een `enabled = false` legt het nee vast, zodat init niet opnieuw vraagt.
 
 **Headers.** `OTEL_EXPORTER_OTLP_HEADERS` bevat waarden die geheim kunnen zijn. Init neemt daarvan
 alleen de namen over in `headers`; de config verwijst per header naar de omgevingsvariabele
@@ -1014,7 +1015,11 @@ laadt dat bestand (optioneel), want een systemd-dienst erft de omgeving van je s
 
 **Bestanden.** Naast `host.toml` schrijft init `~/.config/lighthouse/otelcol.yaml` (0600) en maakt
 het `otel_dir` aan (0700); de collector schrijft zijn bestanden met `UMask=0077`. Het bestand
-roteert op `max_size_mb` en `max_age_days`, met hooguit drie oude bestanden.
+roteert alleen op `max_size_mb`; `max_age_days` is de bewaartijd van de hooguit drie oude bestanden en
+geen rotatietrigger. Elke `lighthouse init` (zonder `--upgrade`) genereert `otelcol.yaml` opnieuw uit
+`[otel_collector]` en `[telemetry] otel_dir`, zodat een aanpassing in `host.toml` (forward,
+`max_size_mb`, headers) de collector bereikt; herstart de unit daarna. Een ongewijzigde config blijft
+onaangeroerd.
 
 **Starten.** Met een draaiende `systemctl --user` schrijft init de unit
 `~/.config/systemd/user/lighthouse-otelcol.service` en toont het commando; het start niets zelf:
@@ -1036,7 +1041,7 @@ stopt geen run.
 
 **Grenzen.** Het bestand bevat alleen wat de ingest leest. Een host zonder collector, of met
 `enabled = false`, leest niets, ook niet via een ander pad dan `otel_dir`. `init --upgrade` vraagt
-niets en noteert alleen dat de tabel ontbreekt. De bewijzen (geen persoonsgegevens in het bestand,
+niets en noteert alleen dat de tabel ontbreekt, of dat `lighthouse init` `otelcol.yaml` kan vernieuwen. De bewijzen (geen persoonsgegevens in het bestand,
 ongewijzigd forward, rechten, rotatie) staan in `internal/otelcollector/proof_test.go`; ze draaien
 met `LIGHTHOUSE_OTELCOL_BIN` op een host met de binary en worden anders overgeslagen.
 

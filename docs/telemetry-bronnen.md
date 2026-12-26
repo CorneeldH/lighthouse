@@ -55,9 +55,12 @@ alleen `otel: dry run, N files would be read` af en bewaart ze niets.
 [install](install.md#otel-collector-en-fan-out)) schrijft `lighthouse-logs.jsonl` in `otel_dir`, met 0700 op de map en
 0600-rechten (`UMask=0077`). Het bevat alleen de logrecords die deze pas leest (`api_request`,
 Codex `response.completed`) en alleen de attributen die ze nodig heeft: `user.*` en `organization.id`
-komen er niet in, metrics en spans nooit. Het bestand roteert op grootte (standaard 50 MB) en leeftijd
-(standaard 7 dagen), met drie oude bestanden; omdat de pas per bestand een offset bewaart, leest
-ze een geroteerd bestand niet dubbel (`source_id`). De doorgestuurde kopie naar een ander endpoint
+komen er niet in, metrics en spans nooit. Het bestand roteert alleen op grootte (`max_size_mb`, standaard 50 MB); `max_age_days`
+(standaard 7) is de bewaartijd van geroteerde bestanden en geen rotatietrigger, en er blijven hooguit drie
+oude bestanden. Schrijft de collector tussen twee `collect`-runs meer dan drie keer `max_size_mb`, dan
+verdwijnt een oud bestand voordat het gelezen is. Een geroteerd bestand heeft een ander pad en wordt
+opnieuw vanaf het begin gelezen; dubbel tellen voorkomt `ON CONFLICT(source_id) DO NOTHING` in de store
+(`internal/telemetry/otel/store.go`), niet de offset. De doorgestuurde kopie naar een ander endpoint
 is ongewijzigd en staat hier buiten.
 
 **Bestandsformaat.** De map wordt niet recursief gelezen; alleen `*.jsonl` en `*.json` tellen, een
