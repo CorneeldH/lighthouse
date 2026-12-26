@@ -78,8 +78,8 @@ func TestMigrateTwice(t *testing.T) {
 	if !reflect.DeepEqual(schema1, schema2) || v1 != v2 {
 		t.Errorf("schema changed on second open:\n%v (v%d)\n%v (v%d)", schema1, v1, schema2, v2)
 	}
-	if v2 != 43 {
-		t.Errorf("user_version = %d, want 43", v2)
+	if v2 != 45 {
+		t.Errorf("user_version = %d, want 45", v2)
 	}
 	assertTwiceTables(t, s.DB)
 	assertTwiceColumns(t, s.DB)
@@ -1826,8 +1826,8 @@ func TestMigrate0033KeepsSessions(t *testing.T) {
 	if err := migrate(ctx, db, migrationFS); err != nil {
 		t.Fatalf("migrate to 33: %v", err)
 	}
-	if v := userVersion(t, db); v != 43 {
-		t.Fatalf("user_version = %d, want 43", v)
+	if v := userVersion(t, db); v != 45 {
+		t.Fatalf("user_version = %d, want 45", v)
 	}
 	if got := queryInt(t, db, `SELECT count(*) FROM sessions`); got != 2 {
 		t.Fatalf("sessions = %d, want 2", got)
@@ -1951,19 +1951,19 @@ func TestMigrate0038RunsResume(t *testing.T) {
 	}
 }
 
-// TestMigrate0043KeepsScores proves the rebuild of scores and score_config_subjects: a score row
+// TestMigrate0045KeepsScores proves the rebuild of scores and score_config_subjects: a score row
 // and a subject-config row survive with the same id and values, both indexes exist again, and the
 // new subject kind 'question' is accepted.
-func TestMigrate0043KeepsScores(t *testing.T) {
+func TestMigrate0045KeepsScores(t *testing.T) {
 	ctx := context.Background()
 	db := bareDB(t)
-	if err := migrate(ctx, db, migrationsBelow(t, "0043")); err != nil {
-		t.Fatalf("migrate to 42: %v", err)
+	if err := migrate(ctx, db, migrationsBelow(t, "0045")); err != nil {
+		t.Fatalf("migrate to 44: %v", err)
 	}
 	mustExec(t, db, `INSERT INTO scores (id, source, source_id, recorded_at, repo, name, dimension, subject_kind, subject_id, value, label, annotator_kind)
 		VALUES (7, 'src', 'sid', '2026-01-01T00:00:00Z', 'o/r', 'adopted_realized', 'none', 'finding', 'f-1', NULL, 'yes', 'CODE')`)
 	if err := migrate(ctx, db, migrationFS); err != nil {
-		t.Fatalf("migrate to 43: %v", err)
+		t.Fatalf("migrate to 45: %v", err)
 	}
 	var source, sourceID, recorded, repo, name, dim, kind, subject, label, annotator string
 	var value sql.NullFloat64
@@ -2008,4 +2008,28 @@ func TestMigrationTrajectoryClocks0041(t *testing.T) {
 		VALUES (1, 'dev_shape', 5, 'measured', 't2')`)
 	mustExec(t, db, `INSERT INTO trajectory_clocks (trajectory_id, clock, reason, state, measured_at)
 		VALUES (1, 'agent_cost', 'no transcript', 'not_measurable', 't1')`)
+}
+
+// 0043 adds the nullable permission_decision and allow_rule to runs: a run from before it keeps
+// its row with NULL in both, and values written after it read back. Red without the migration.
+func TestMigrate0043RunsPermissionDecision(t *testing.T) {
+	ctx := context.Background()
+	db := bareDB(t)
+	if err := migrate(ctx, db, migrationsBelow(t, "0043")); err != nil {
+		t.Fatalf("migrate to 0042: %v", err)
+	}
+	mustExec(t, db, `INSERT INTO runs (id, repo, issue, session_id, mode, trigger, trigger_key, attempt, started_at, permission_prompt)
+		VALUES (5, 'o/r', 7, 's1', 'start', 'handoff', 'start:7', 1, 't0', 'p')`)
+	if err := migrate(ctx, db, migrationFS); err != nil {
+		t.Fatalf("migrate to latest: %v", err)
+	}
+	var key, rule, prompt sql.NullString
+	const sel = `SELECT permission_decision, allow_rule, permission_prompt FROM runs WHERE id = 5`
+	if err := db.QueryRow(sel).Scan(&key, &rule, &prompt); err != nil || key.Valid || rule.Valid || prompt.String != "p" {
+		t.Errorf("old run = %v/%v/%v (err %v), want NULL/NULL/p", key, rule, prompt, err)
+	}
+	mustExec(t, db, `UPDATE runs SET permission_decision = 'decision:permission:s1:Edit:x', allow_rule = 'Edit(//w/x)' WHERE id = 5`)
+	if err := db.QueryRow(sel).Scan(&key, &rule, &prompt); err != nil || key.String != "decision:permission:s1:Edit:x" || rule.String != "Edit(//w/x)" {
+		t.Errorf("written run = %v/%v (err %v)", key, rule, err)
+	}
 }

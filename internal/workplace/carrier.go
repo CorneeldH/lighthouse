@@ -83,6 +83,36 @@ func carrierMemoryMax(gb int) (string, error) {
 	return fmt.Sprintf("%dG", gb), nil
 }
 
+// carrierUnset is names sorted without doubles; a name that is no environment variable name is an
+// error.
+func carrierUnset(names []string) ([]string, error) {
+	var unset []string
+	for _, name := range names {
+		if !envNamePattern.MatchString(name) {
+			return nil, fmt.Errorf("carrier: unset %q is no environment variable name", name)
+		}
+		unset = append(unset, name)
+	}
+	slices.Sort(unset)
+	return slices.Compact(unset), nil
+}
+
+// carrierAllow is the --allowedTools flag of the allow rules: none without rules, else one flag
+// joined with "=" and commas like --disallowedTools, beside pluginCacheReadRule (two flags both
+// apply; a joined list too, proven for #1082). A rule that is empty or holds a comma or a NUL byte
+// would split or widen the rule once joined: an error.
+func carrierAllow(rules []string) ([]string, error) {
+	if len(rules) == 0 {
+		return nil, nil
+	}
+	for _, r := range rules {
+		if r == "" || strings.ContainsAny(r, ",\x00") {
+			return nil, fmt.Errorf("carrier: allow rule %q is empty or holds a comma or NUL byte", r)
+		}
+	}
+	return []string{"--allowedTools=" + strings.Join(rules, ",")}, nil
+}
+
 // NewCarrier validates l and builds the carrier for it.
 func NewCarrier(l LaunchSpec, stateDir string, now time.Time) (Carrier, error) {
 	if !uuidPattern.MatchString(l.SessionID) {
@@ -111,16 +141,15 @@ func NewCarrier(l LaunchSpec, stateDir string, now time.Time) (Carrier, error) {
 	if err != nil {
 		return Carrier{}, err
 	}
-	var unset []string
-	for _, name := range l.Unset {
-		if !envNamePattern.MatchString(name) {
-			return Carrier{}, fmt.Errorf("carrier: unset %q is no environment variable name", name)
-		}
-		unset = append(unset, name)
+	unset, err := carrierUnset(l.Unset)
+	if err != nil {
+		return Carrier{}, err
 	}
-	slices.Sort(unset)
-	unset = slices.Compact(unset)
-	args := []string{"--permission-mode", mode, "--strict-mcp-config", pluginCacheReadRule}
+	allow, err := carrierAllow(l.Allow)
+	if err != nil {
+		return Carrier{}, err
+	}
+	args := append([]string{"--permission-mode", mode, "--strict-mcp-config", pluginCacheReadRule}, allow...)
 	if len(l.Tools) > 0 {
 		// Evidence, claude 2.1.316: the CLI accepts --tools (`claude --tools=Read --help` runs, an
 		// unknown flag fails with "unknown option"), and `claude --help` printed "--tools <tools...>

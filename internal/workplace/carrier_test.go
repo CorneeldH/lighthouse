@@ -475,3 +475,40 @@ func TestNewCarrierMemoryMax(t *testing.T) {
 		t.Error("a negative limit must be refused")
 	}
 }
+
+// The allow rule of a permission decision (#1082) travels as one extra --allowedTools flag, joined
+// with "=" and commas, next to the fixed plugin cache rule, which keeps applying: two flags both
+// apply (proven in task 1 of the plan). Red when Allow is dropped, merged into the plugin rule or
+// placed after the prompt.
+func TestNewCarrierAllowIsOneExtraFlag(t *testing.T) {
+	l := baseSpec()
+	l.Mode, l.MCPConfig, l.Native = "resume", "", false
+	l.Allow = []string{"Edit(//w/x.go)", "Read(//w/y.go)"}
+	c, err := NewCarrier(l, testState, testNow)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{
+		"--permission-mode", "auto", "--strict-mcp-config",
+		"--allowedTools=Read(~/.claude/plugins/cache/**)",
+		"--allowedTools=Edit(//w/x.go),Read(//w/y.go)",
+		"--append-system-prompt-file", testInstr,
+		"--resume", testUUID,
+		"do the thing",
+	}
+	if !reflect.DeepEqual(c.Args, want) {
+		t.Errorf("args:\n got %q\nwant %q", c.Args, want)
+	}
+}
+
+// An allow rule that is empty or holds a comma would widen or split the one rule the decision
+// granted once joined: the carrier refuses it. Red when such a rule reaches the flag.
+func TestNewCarrierAllowRefusesAWiderRule(t *testing.T) {
+	for _, bad := range []string{"", "Edit(//w/a.go),Bash", "Edit(//w/a.go)\x00"} {
+		l := baseSpec()
+		l.Allow = []string{bad}
+		if _, err := NewCarrier(l, testState, testNow); err == nil || !strings.Contains(err.Error(), "allow") {
+			t.Errorf("Allow %q: err = %v, want a refusal", bad, err)
+		}
+	}
+}

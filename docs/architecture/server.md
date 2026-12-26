@@ -117,7 +117,7 @@ no status of its own; it shows what the tick, triage and the board decide. The p
   which holds a run in every state and, in the Priorities fixtures, issues 21 to 29 and 31 (31 is
   `active` and carries telemetry): no state of a run or an issue is unreachable.
 - **The report.** `internal/report` builds the day, week or month report of a repository from the forge, and returns it as a `Doc` (`Report.Doc()`) for `report --json`.
-- **Question scores (#877).** Migration 0043 adds the subject kind `question` and the scores `question.recommendation` and `question.answer` (categorical, dimension the question kind); it rebuilds `scores` and `score_config_subjects` to widen the `subject_kind` CHECK, as 0038 did ([scores.md](../scores.md#de-scores-questionrecommendation-en-questionanswer-877)).
+- **Question scores (#877).** Migration 0045 adds the subject kind `question` and the scores `question.recommendation` and `question.answer` (categorical, dimension the question kind); it rebuilds `scores` and `score_config_subjects` to widen the `subject_kind` CHECK, as 0038 did ([scores.md](../scores.md#de-scores-questionrecommendation-en-questionanswer-877)).
 
 ## Invariants
 

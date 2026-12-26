@@ -67,7 +67,7 @@ Regels voor wijzigen, omdat oude records geldig moeten blijven:
 
 ## De scores `question.recommendation` en `question.answer` (#877)
 
-Per beantwoorde deelvraag van een 🤖 Vraag twee records, onderwerpsoort `question` (het id van de deelvraag) en als verplichte dimensie de soort vraag (`technical`, `interaction` of `model`, zie [soort vraag](woordenlijst.md)). `0043_question_scores.sql` registreert beide als `categorical`. `question.recommendation` heeft beoordelaar `AGENT` (wat de agent aanbeval), `question.answer` beoordelaar `HUMAN` (wat de mens koos).
+Per beantwoorde deelvraag van een 🤖 Vraag twee records, onderwerpsoort `question` (het id van de deelvraag) en als verplichte dimensie de soort vraag (`technical`, `interaction` of `model`, zie [soort vraag](woordenlijst.md)). `0045_question_scores.sql` registreert beide als `categorical`. `question.recommendation` heeft beoordelaar `AGENT` (wat de agent aanbeval), `question.answer` beoordelaar `HUMAN` (wat de mens koos).
 
 **Labels.** `a` tot en met `f` is de letter van de gekozen of aanbevolen optie. `own_text` is een antwoord dat de mens zelf typte. `none` bij `question.recommendation` is een vraag zonder aanbeveling. `no_answer` is geregistreerd, maar geen schrijver schrijft het: een deelvraag zonder antwoord krijgt geen record, en een aanbeveling die geen optie `a` tot `f` is ook niet.
 
@@ -81,7 +81,19 @@ Beide schrijven met bron `lighthouse` en `source_id` `<repo>:c:<commentID>:<j>:<
 ## Besluit over #385 en #620
 
 - **#385 schrijft score-records.** Zijn metingen zijn kengetallen per onderwerp met een vast type: een geplande ronde als `run`, een handmatige als `cli_run`, een maand als `period`. Een trendtabel ernaast is de eigen tabel die deze vorm wil voorkomen. Detailregels (top-tien klonen, hotspots, paren) zijn geen score en blijven buiten de db. #385 brengt een migratie met zijn namen mee: `0030_design_metrics.sql` registreert de namen `design.change_amp.{n,mean,median,p90,share_over_5,covered}`, `design.hotspots.{top10,pairs}`, `design.axis.status`, `design.round.tree` en `design.round.decision` (`0031_design_duplication.sql` registreert `design.duplication.{ratio,lines,clones}`, `0032_design_imports.sql` registreert `design.imports.violations` met de contractnaam als verplichte dimensie). De maand van change amplification staat als onderwerp `period` met dimensie `none`; alleen `design.change_amp.covered` (een `run`) draagt de maand (`YYYY-MM`) als dimensie.
-- **#620 schrijft score-records, als het een meting wordt.** Een mutatiescore is een getal tussen 0 en 1, berekend door code, over een `pr` of een `run`. Valt #620 af, dan vervalt dit. De naam en het bereik besluit #620 zelf.
+- **#620 schrijft score-records.** Het is een meting geworden, met de naam `test.mutation.score`. Reden: #907 sloot zonder flinch-integratie, dus niets anders meet de testwaarde. Een mutatiescore is een getal tussen 0 en 1, berekend door code, over een `cli_run`.
+
+## De score `test.mutation.score` (#620)
+
+`lighthouse telemetry mutation --package <pad> --report <gremlins-rapport> [--repo-dir <dir>] [--db <pad>] [--json]` leest het
+JSON-rapport van `gremlins unleash` (gepind, zie [pins.md](pins.md)) voor één Go-package en schrijft één score-record.
+`0044_mutation_scores.sql` registreert de naam als `numeric` met bereik 0 tot 1, onderwerpsoort `cli_run` en het package
+(bijvoorbeeld `internal/pusher`) als verplichte dimensie. De bron is `mutation`, de beoordelaar code.
+
+De waarde is `KILLED / (KILLED + LIVED)`: alleen gedode en overlevende mutanten tellen; `NOT COVERED`, `RUN TIMED OUT` en
+andere uitkomsten staan buiten de score. De `source_id` is `<repo-slug>:<datum>:test.mutation.score:<package>`: een tweede run
+op dezelfde dag schrijft niets nieuws. Het is een meting, geen poort. De detaillijst (tests zonder eigen mutant, de kill matrix)
+is geen score en staat in de proefuitkomst, niet in de db; `killed_by` is een ondergrens omdat gremlins met `-failfast` draait.
 
 ## De score `decision.shadow` (#812)
 

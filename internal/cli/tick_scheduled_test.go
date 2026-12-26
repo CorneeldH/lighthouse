@@ -670,6 +670,18 @@ func TestScheduledRegistryHasArchitectureScan(t *testing.T) {
 	}
 }
 
+// Classification: wiring. Fails if the blank import of coconutaudit is missing from the CLI: the
+// tick then logs `no job coconut-audit`, or would start an agent for it.
+func TestCoconutAuditJobRegistered(t *testing.T) {
+	j, ok := scheduled.Lookup("coconut-audit")
+	if !ok || j.Name() != "coconut-audit" {
+		t.Fatal("job coconut-audit is not registered")
+	}
+	if _, direct := j.(scheduled.Direct); !direct {
+		t.Errorf("job coconut-audit %T is no scheduled.Direct", j)
+	}
+}
+
 // Classification: wiring. Fails if the blank import of measurerecovery is missing from the CLI:
 // the tick then logs `no job measure-recovery`, or would start an agent for it.
 func TestScheduledRegistryHasMeasureRecovery(t *testing.T) {
