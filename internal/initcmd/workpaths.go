@@ -1,10 +1,12 @@
 package initcmd
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"os/exec"
 	"path"
+	"path/filepath"
 
 	"github.com/CorneeldH/lighthouse/internal/packs"
 )
@@ -20,8 +22,12 @@ var workPathKeys = []struct{ key, work string }{
 // that cannot run and the work-file value itself stay silent.
 func warnTrackedWorkPaths(w io.Writer, root string, lookup packs.Lookup) {
 	for _, k := range workPathKeys {
-		dir, ok, err := lookup(k.key)
-		if err != nil || !ok || dir == "" || dir == k.work {
+		raw, ok, err := lookup(k.key)
+		if err != nil || !ok || raw == "" {
+			continue
+		}
+		dir := path.Clean(filepath.ToSlash(raw))
+		if dir == k.work {
 			continue
 		}
 		if notIgnored(root, dir) {
@@ -33,6 +39,6 @@ func warnTrackedWorkPaths(w io.Writer, root string, lookup packs.Lookup) {
 // notIgnored reports whether git says an imaginary file under dir is not ignored (exit 1).
 func notIgnored(root, dir string) bool {
 	err := exec.Command("git", "-C", root, "check-ignore", "-q", path.Join(dir, "x")).Run()
-	ee, isExit := err.(*exec.ExitError)
-	return isExit && ee.ExitCode() == 1
+	var ee *exec.ExitError
+	return errors.As(err, &ee) && ee.ExitCode() == 1
 }
