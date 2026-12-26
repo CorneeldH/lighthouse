@@ -50,6 +50,7 @@ type Dispatch struct {
 	MaxSoftware       int      // maximum concurrent software runs
 	MinMemAvailableGB int      // free memory below which no run starts
 	ReservePerRunGB   int      // memory reserved per running run
+	MaxMemPressurePct float64  // PSI memory "full" avg60 percentage above which no run starts; 0 is off
 	Night             string   // night window as "HH:MM-HH:MM"
 	MaxRuntime        time.Duration
 	MaxWait           time.Duration
@@ -197,6 +198,7 @@ func DefaultDispatch() Dispatch {
 		MaxSoftware:       2,
 		MinMemAvailableGB: 8,
 		ReservePerRunGB:   3,
+		MaxMemPressurePct: 5.0,
 		Night:             "21:00-08:00",
 		MaxRuntime:        8 * time.Hour,
 		MaxWait:           time.Hour,
@@ -219,6 +221,7 @@ type rawDispatch struct {
 	MaxSoftware       *int     `toml:"max_software"`
 	MinMemAvailableGB *int     `toml:"min_mem_available_gb"`
 	ReservePerRunGB   *int     `toml:"reserve_per_run_gb"`
+	MaxMemPressurePct *float64 `toml:"max_mem_pressure_pct"`
 	Night             *string  `toml:"night"`
 	MaxRuntime        *string  `toml:"max_runtime"`
 	MaxWait           *string  `toml:"max_wait"`
@@ -343,7 +346,10 @@ func loadLimits(d *Dispatch, r rawDispatch) error {
 	if err := setNonNegative("dispatch.min_mem_available_gb", r.MinMemAvailableGB, &d.MinMemAvailableGB); err != nil {
 		return err
 	}
-	return setNonNegative("dispatch.reserve_per_run_gb", r.ReservePerRunGB, &d.ReservePerRunGB)
+	if err := setNonNegative("dispatch.reserve_per_run_gb", r.ReservePerRunGB, &d.ReservePerRunGB); err != nil {
+		return err
+	}
+	return setNonNegativeFloat("dispatch.max_mem_pressure_pct", r.MaxMemPressurePct, &d.MaxMemPressurePct)
 }
 
 func loadNight(d *Dispatch, r rawDispatch) error {
@@ -706,6 +712,17 @@ func setNonNegative(key string, v *int, dst *int) error {
 	}
 	if *v < 0 {
 		return fmt.Errorf("%s: %d is negative", key, *v)
+	}
+	*dst = *v
+	return nil
+}
+
+func setNonNegativeFloat(key string, v *float64, dst *float64) error {
+	if v == nil {
+		return nil
+	}
+	if *v < 0 {
+		return fmt.Errorf("%s: %v is negative", key, *v)
 	}
 	*dst = *v
 	return nil
