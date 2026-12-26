@@ -62,6 +62,9 @@ type ghWorkflowRun struct {
 // "pull_request" reads the runs of recently merged pull requests against branch instead. A job
 // without completed_at, or with a duration of zero or less, is left out.
 func (c *GitHub) JobRuns(ctx context.Context, branch, event string, limit int) ([]JobRun, error) {
+	if limit <= 0 {
+		return nil, nil
+	}
 	if err := c.configured(); err != nil {
 		return nil, err
 	}

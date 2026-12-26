@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 )
@@ -81,17 +82,20 @@ func ghJob(id int, name string, start, end string) map[string]any {
 func TestGitHubJobRuns(t *testing.T) {
 	var runs []map[string]any
 	jobs := map[int][]map[string]any{}
-	for i := 1; i <= 5; i++ { // other workflows first: one push yields many runs
+	// Non-matching runs carry a slow test job and come first (newest first): a dropped filter
+	// would sample them before the matching runs.
+	runs = append(runs, ghRun(13, "other", evPush, "s"), ghRun(14, brMain, "workflow_dispatch", "s"))
+	for i := 1; i <= 5; i++ { // other workflows next: one push yields many runs
 		runs = append(runs, ghRun(i, brMain, evPush, "s"))
 		jobs[i] = []map[string]any{ghJob(i, "lint", tStart, tEnd30)}
 	}
 	runs = append(runs,
-		ghRun(10, brMain, evPush, "s"), ghRun(11, brMain, evPush, "s"), ghRun(12, brMain, evPush, "s"),
-		ghRun(13, "other", evPush, "s"), ghRun(14, brMain, "workflow_dispatch", "s"))
+		ghRun(10, brMain, evPush, "s"), ghRun(11, brMain, evPush, "s"), ghRun(12, brMain, evPush, "s"))
 	for _, id := range []int{10, 11, 12} {
 		jobs[id] = []map[string]any{
 			ghJob(id*10, jobTest, tStart, tEnd3),
 			ghJob(id*10+1, "unfinished", tStart, ""),
+			ghJob(id*10+2, "backwards", tEnd3, tStart),
 		}
 	}
 	jobs[13] = []map[string]any{ghJob(130, jobTest, tStart, tEnd9)}
@@ -104,8 +108,8 @@ func TestGitHubJobRuns(t *testing.T) {
 	}
 	var tests []JobRun
 	for _, j := range got {
-		if j.Name == "unfinished" {
-			t.Errorf("job without completed_at kept: %+v", j)
+		if j.Name == "unfinished" || j.Name == "backwards" {
+			t.Errorf("job without a positive duration kept: %+v", j)
 		}
 		if j.Name == jobTest {
 			tests = append(tests, j)
@@ -151,5 +155,52 @@ func TestGitLabJobRuns(t *testing.T) {
 	_, g := glClient(t)
 	if _, err := g.JobRuns(context.Background(), brMain, "", 3); !errors.Is(err, ErrNotSupported) {
 		t.Errorf("JobRuns err = %v, want ErrNotSupported", err)
+	}
+}
+
+func TestGitHubJobRunsHTTPError(t *testing.T) {
+	c := jobRunsServer(t, []map[string]any{ghRun(1, brMain, evPush, "s")}, nil, nil)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/jobs") {
+			http.Error(w, "boom", http.StatusInternalServerError)
+			return
+		}
+		writeTestJSON(t, w, map[string]any{kRuns: []map[string]any{ghRun(1, brMain, evPush, "s")}})
+	}))
+	t.Cleanup(srv.Close)
+	c.BaseURL = srv.URL
+	c.retryWait = func(context.Context) error { return nil }
+	if got, err := c.JobRuns(context.Background(), brMain, evPush, 3); err == nil {
+		t.Errorf("JobRuns = %+v, nil; want the 500 as an error", got)
+	}
+}
+
+func TestGitHubJobRunsLimitZero(t *testing.T) {
+	got, err := (&GitHub{}).JobRuns(context.Background(), brMain, evPush, 0)
+	if got != nil || err != nil {
+		t.Errorf("JobRuns(limit 0) = %+v, %v; want nil, nil", got, err)
+	}
+}
+
+// Classification: fails when JobRuns follows more than five pages, or none beyond the first.
+func TestGitHubJobRunsPagesAreBounded(t *testing.T) {
+	var pages int
+	var srv *httptest.Server
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /repos/o/r/actions/runs", func(w http.ResponseWriter, r *http.Request) {
+		pages++
+		w.Header().Set("Link", fmt.Sprintf(`<%s/repos/o/r/actions/runs?page=%d>; rel="next"`, srv.URL, pages+1))
+		writeTestJSON(t, w, map[string]any{kRuns: []map[string]any{ghRun(pages, brMain, evPush, "s")}})
+	})
+	mux.HandleFunc("GET /repos/o/r/actions/runs/{id}/jobs", func(w http.ResponseWriter, r *http.Request) {
+		writeTestJSON(t, w, map[string]any{"jobs": []map[string]any{ghJob(1, jobTest, tStart, tEnd3)}})
+	})
+	srv = httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+	c := New("o/r", "secret-token")
+	c.BaseURL = srv.URL
+	got, err := c.JobRuns(context.Background(), brMain, evPush, 100)
+	if err != nil || pages != 5 || len(got) != 5 {
+		t.Errorf("JobRuns = %d samples, %v after %d pages; want 5 samples after 5 pages", len(got), err, pages)
 	}
 }
