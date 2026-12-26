@@ -38,7 +38,7 @@ import (
 // tickEnv is what tick and gather read from the machine: the environment, the path of
 // host.toml, the GitHub API root, the clock, the forge workplace, the state directory, the
 // usage meter, the meminfo file and the subprocess runner. Only tests set ForgeURL, Now,
-// Workplace, StateDir, Meter, MemInfo and Run.
+// Workplace, StateDir, Meter, MemInfo, Pressure and Run.
 type tickEnv struct {
 	Getenv   func(string) string
 	HostToml string
@@ -53,6 +53,8 @@ type tickEnv struct {
 	Meter *usage.Meter
 	// MemInfo is the meminfo file of the memory brake; "" is /proc/meminfo.
 	MemInfo string
+	// Pressure is the PSI file of the memory-pressure brake; "" is /proc/pressure/memory.
+	Pressure string
 	// Run runs git for the workplace and the sweep; nil is workplace.ExecRunner.
 	Run workplace.Runner
 	// LsRemote is the sha of refs/heads/<branch> on origin as git sees it in dir, the measure of an

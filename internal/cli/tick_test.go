@@ -115,6 +115,7 @@ func openBrake(t *testing.T, env *tickEnv) {
 	if err := os.WriteFile(env.MemInfo, []byte("MemTotal: 67108864 kB\nMemAvailable:   33554432 kB\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	env.Pressure = filepath.Join(t.TempDir(), "no-psi")
 	setUsage(t, *env, 10, 10)
 }
 
