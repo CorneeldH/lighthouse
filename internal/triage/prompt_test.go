@@ -65,6 +65,11 @@ func TestPrompt(t *testing.T) {
 	if p := Prompt(noBlock, c); strings.Contains(p, "the open blockers below hold the issue off Controller") {
 		t.Error("open blocker sentence without an open blocker")
 	}
+	lapsed := promptFacts()
+	lapsed.Blockers = []forge.Blocker{{Issue: 4, State: "OPEN", MergedPR: true}}
+	if p := Prompt(lapsed, c); strings.Contains(p, "the open blockers below hold the issue off Controller") {
+		t.Error("open blocker sentence for a blocker that lapsed (open, merged PR)")
+	}
 	c.Gate0 = &Gate0{Blockers: []int{5}}
 	p = Prompt(promptFacts(), c)
 	if !strings.Contains(p, "Gate 0 is already decided by Go") {

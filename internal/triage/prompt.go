@@ -29,7 +29,7 @@ func gate0Note(f Facts, c Context) string {
 	switch {
 	case c.Gate0 != nil:
 		return "Gate 0 is already decided by Go; only redundancy and headless of your judgment count, Go writes the rest."
-	case len(issuestate.OpenBlockers(f.Blockers)) > 0:
+	case len(issuestate.ActiveBlockers(f.Blockers)) > 0:
 		return "Gate 0 was checked by Go: the open blockers below hold the issue off Controller, not out of the triage; judge gates 1 to 4."
 	}
 	return "Gate 0 was checked by Go: there is no open block."

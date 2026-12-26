@@ -131,7 +131,7 @@ func repoSlugs(t *testing.T, rec *httptest.ResponseRecorder) []string {
 }
 
 // cacheDeps serves c with runs as the runs of the tick state.
-func cacheDeps(c *RepoCache, runs func(context.Context) ([]dispatch.RunView, []dispatch.DeferredView, error)) Deps {
+func cacheDeps(c *RepoCache, runs func(context.Context) ([]dispatch.RunView, []dispatch.DeferredView, []dispatch.WaitingView, error)) Deps {
 	d := testDeps(populated(), nil)
 	d.Cache = c
 	d.Runs = runs
@@ -216,11 +216,11 @@ func TestPrioritiesNoForgeConfiguredIs503(t *testing.T) {
 }
 
 func TestPrioritiesRunsComeFromRunsDep(t *testing.T) {
-	runs := func(context.Context) ([]dispatch.RunView, []dispatch.DeferredView, error) {
+	runs := func(context.Context) ([]dispatch.RunView, []dispatch.DeferredView, []dispatch.WaitingView, error) {
 		return []dispatch.RunView{
 			{Repo: "o/r", Issue: 3, State: "open", Phase: "build", Title: "ignored"},
 			{Repo: "o/s", Issue: 4, State: "parked", Phase: "plan"},
-		}, nil, nil
+		}, nil, nil, nil
 	}
 	c, _ := seededCache(t, seed{slug: seedSlug})
 	rec := get(New(testSite(), cacheDeps(c, runs)), pathPriorities)
@@ -240,8 +240,8 @@ func TestPrioritiesRunsComeFromRunsDep(t *testing.T) {
 }
 
 func TestPrioritiesRunsErrorIs500(t *testing.T) {
-	runs := func(context.Context) ([]dispatch.RunView, []dispatch.DeferredView, error) {
-		return nil, nil, errors.New("db closed")
+	runs := func(context.Context) ([]dispatch.RunView, []dispatch.DeferredView, []dispatch.WaitingView, error) {
+		return nil, nil, nil, errors.New("db closed")
 	}
 	c, _ := seededCache(t, seed{slug: seedSlug})
 	rec := get(New(testSite(), cacheDeps(c, runs)), pathPriorities)

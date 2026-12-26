@@ -20,9 +20,12 @@ const (
 )
 
 // The comments of the pending markers: the marker on line 1, then one sentence for the reader.
+// clearedComment closes the marker as restoredComment does, for a done report (ClearAction).
 const (
+	restoredLine    = `<!-- lighthouse: {"kind":"pending_action_restored"} -->`
 	pendingComment  = `<!-- lighthouse: {"kind":"pending_action","key":"needs_action"} -->` + "\nDe handeling blijft bewaard; needs_action komt terug zodra de blokkade weg is."
-	restoredComment = `<!-- lighthouse: {"kind":"pending_action_restored"} -->` + "\nDe bewaarde handeling is afgesloten; needs_action staat weer op het issue of is door een mens gezet."
+	restoredComment = restoredLine + "\nDe bewaarde handeling is afgesloten; needs_action staat weer op het issue of is door een mens gezet."
+	clearedComment  = restoredLine + "\nDe bewaarde handeling is afgesloten; needs_action is als gedaan gemeld en van het issue gehaald."
 )
 
 // pendingLine is the marker line, the same `<!-- lighthouse: {json} -->` form as an artefact.
@@ -82,6 +85,16 @@ func settlePending(ctx context.Context, f forge.Forge, nr int, wantKey string, e
 	return err
 }
 
+// closePending posts closing when the pending marker of issue nr is open, and nothing otherwise.
+func closePending(ctx context.Context, f forge.Forge, nr int, closing string) error {
+	cs, err := f.Comments(ctx, nr)
+	if err != nil || !PendingOpen(cs) {
+		return err
+	}
+	_, err = f.CreateComment(ctx, nr, closing)
+	return err
+}
+
 // Restore puts needs_action back on issue nr when its pending marker is open and neither block
 // label is there; it then closes the marker. Only the labels count: an open blocked_by relation
 // does not keep the action away. restored is false, with no write, when there is nothing to do.
@@ -93,7 +106,7 @@ func Restore(ctx context.Context, f forge.Forge, nr int, l repoconfig.Labels) (r
 		return false, keyError(keyNeedsAction)
 	}
 	is, err := f.Issue(ctx, nr)
-	if err != nil || hasKey(is.Labels, keyBlockedIssue, l) || hasKey(is.Labels, keyBlockedExternal, l) {
+	if err != nil || hasKey(is.Labels, KeyBlockedIssue, l) || hasKey(is.Labels, KeyBlockedExternal, l) {
 		return false, err
 	}
 	cs, err := f.Comments(ctx, nr)

@@ -28,6 +28,14 @@ type Entry struct {
 	Writes    []string // file_path of Write and Edit tool uses
 	Asks      []string // ids of AskUserQuestion tool uses
 	Results   []string // tool_use_ids of tool results
+	Signals   ScopeSignals
+}
+
+// ScopeSignals are counts of scope-drift signs on a line or a session; no text is kept.
+type ScopeSignals struct {
+	Handoffs    int // lighthouse-write-handoff skill uses
+	NewIssues   int // issue create commands
+	IgnoreMarks int // text blocks that call a failure pre-existing or unrelated
 }
 
 // Message is one unique API message (by message.id, else requestId, else line).
@@ -106,4 +114,15 @@ func (r Reading) Questions() []Question {
 		}
 	}
 	return out
+}
+
+// ScopeSignals sums the signals of all entries.
+func (r Reading) ScopeSignals() ScopeSignals {
+	var s ScopeSignals
+	for _, e := range r.Entries {
+		s.Handoffs += e.Signals.Handoffs
+		s.NewIssues += e.Signals.NewIssues
+		s.IgnoreMarks += e.Signals.IgnoreMarks
+	}
+	return s
 }

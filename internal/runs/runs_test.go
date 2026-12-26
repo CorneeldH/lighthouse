@@ -873,3 +873,17 @@ func decisionOf(t *testing.T, db *sql.DB, id int64) string {
 	t.Fatalf("run %d not in history", id)
 	return ""
 }
+
+func TestTakeAcceptsTriggerResume(t *testing.T) {
+	db := openDB(t)
+	c := claim("owner/a", 7, "resume:7")
+	c.Trigger = TriggerResume
+	r, err := Take(context.Background(), db, c)
+	if err != nil {
+		t.Fatalf("Take with trigger resume: %v", err)
+	}
+	var got string
+	if err := db.QueryRow(`SELECT trigger FROM runs WHERE id = ?`, r.ID).Scan(&got); err != nil || got != TriggerResume {
+		t.Errorf("stored trigger = %q, %v; want %q", got, err, TriggerResume)
+	}
+}

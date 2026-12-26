@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"io/fs"
 	"os"
@@ -14,8 +15,9 @@ import (
 	"github.com/CorneeldH/lighthouse/internal/store"
 )
 
-// newStateCommand is `lighthouse state show|label|return|restore`: the state of an issue, its
-// blocking label with the rank rule, giving it back to To do, and restoring a saved needs_action.
+// newStateCommand is `lighthouse state show|label|return|restore|answer|done`: the state of an issue, its
+// blocking label with the rank rule, giving it back to To do, restoring a saved needs_action,
+// and answering or reporting done an open 🤖 Vraag.
 func newStateCommand() *cobra.Command {
 	return newStateCommandWith(newDefaultForgeOpener(), dbRunState(""))
 }
@@ -31,10 +33,12 @@ func newStateCommandWith(o *forgeOpener, run func(context.Context, string, int) 
 		return &exitError{code: code, err: errSilent}
 	}
 	var asJSON bool
+	act := newInboxEnv(o, env)
 	cmd := &cobra.Command{
 		Use:   "state",
-		Short: "Show the state of an issue, set its blocking label, or give it back to To do",
+		Short: "Show the state of an issue, set its blocking label, give it back to To do, or answer its open Vraag",
 		Long: "Keys: needs_session, blocked_issue, blocked_external, needs_action (blocked_issue outranks blocked_external; needs_action and a block label exclude each other, a block saves the action and it comes back once no block label is left; needs_session stands apart).\n" +
+			"answer and done act on the open 🤖 Vraag after a live check of the role in [dispatch] answer_permissions: a refusal prints its reason on stdout, exits 1 and writes nothing.\n" +
 			"Exit 1 on a wrong issue number or key (no forge call) and on a forge error; exit 2 on wrong usage (an unknown flag, a wrong number of arguments), a config error or a missing token.",
 	}
 	show := &cobra.Command{
@@ -54,16 +58,7 @@ func newStateCommandWith(o *forgeOpener, run func(context.Context, string, int) 
 	show.Flags().BoolVar(&asJSON, "json", false, "print the state as one JSON object: issue, state, blocked")
 	cmd.AddCommand(
 		show,
-		&cobra.Command{
-			Annotations: agentNotes(annJSON, whyWritesJSON, annExit, whyParentExit),
-			Use:         "label <nr> <key>",
-			Example:     "  lighthouse state label 123 needs_session",
-			Short:       "Set label <key> on issue <nr>; blocked_issue also removes blocked_external, a block removes needs_action and needs_action removes both blocks",
-			Args:        cobra.ExactArgs(2),
-			RunE: func(c *cobra.Command, args []string) error {
-				return exit(issuestate.Label(c.Context(), env, args[0], args[1], c.OutOrStdout()))
-			},
-		},
+		newStateLabel(env, exit),
 		&cobra.Command{
 			Annotations: agentNotes(annJSON, whyWritesJSON, annExit, whyParentExit),
 			Use:         "return <nr> <key>",
@@ -85,6 +80,7 @@ func newStateCommandWith(o *forgeOpener, run func(context.Context, string, int) 
 			},
 		},
 	)
+	cmd.AddCommand(newStateAnswerCommand(act), newStateDoneCommand(act))
 	return usageExit(cmd)
 }
 
@@ -112,7 +108,15 @@ func dbRunState(path string) func(ctx context.Context, repo string, nr int) (str
 			return "", err
 		}
 		defer func() { _ = st.Close() }()
-		runs, _, err := dispatch.LoadView(ctx, st.DB, []string{repo})
+		return runStateIn(st.DB)(ctx, repo, nr)
+	}
+}
+
+// runStateIn reads the state of the run of an issue from db, as dbRunState does; serve passes
+// the database it holds open.
+func runStateIn(db *sql.DB) func(ctx context.Context, repo string, nr int) (string, error) {
+	return func(ctx context.Context, repo string, nr int) (string, error) {
+		runs, _, _, err := dispatch.LoadView(ctx, db, []string{repo})
 		if err != nil {
 			return "", err
 		}
@@ -123,4 +127,28 @@ func dbRunState(path string) func(ctx context.Context, repo string, nr int) (str
 		}
 		return "", nil
 	}
+}
+
+// newStateLabel is `state label`, with the wait-date flags of blocked_external.
+func newStateLabel(env issuestate.Env, exit func(int) error) *cobra.Command {
+	var opt issuestate.LabelOptions
+	cmd := &cobra.Command{
+		Annotations: agentNotes(annJSON, whyWritesJSON, annExit, whyParentExit),
+		Use:         "label <nr> <key>",
+		Example:     "  lighthouse state label 123 needs_session\n  lighthouse state label 123 blocked_external --until 2027-01-13",
+		Short:       "Set label <key> on issue <nr>; blocked_issue also removes blocked_external, a block removes needs_action and needs_action removes both blocks; blocked_external takes --until or --check-on",
+		Long: "Set label <key> on issue <nr>. blocked_external takes one date, as YYYY-MM-DD and not in the past: " +
+			"--until <date> (the block lapses after that date) or --check-on <date> (the tick then asks to check how it stands); " +
+			"the date goes in a marker comment, and setting blocked_external without a date lets an earlier date lapse. " +
+			"Exit 2 on an invalid date, both flags, or a flag with another key, before any forge call.",
+		Args: cobra.ExactArgs(2),
+		RunE: func(c *cobra.Command, args []string) error {
+			opt.UntilSet = c.Flags().Changed("until")
+			opt.CheckOnSet = c.Flags().Changed("check-on")
+			return exit(issuestate.Label(c.Context(), env, args[0], args[1], opt, c.OutOrStdout()))
+		},
+	}
+	cmd.Flags().StringVar(&opt.Until, "until", "", "blocked_external: the block lapses after this date (YYYY-MM-DD)")
+	cmd.Flags().StringVar(&opt.CheckOn, "check-on", "", "blocked_external: ask to check how it stands on this date (YYYY-MM-DD)")
+	return cmd
 }

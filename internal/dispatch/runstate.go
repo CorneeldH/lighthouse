@@ -23,15 +23,27 @@ type RunState struct {
 	// then proves nothing: claude may have ended its turn for a background task.
 	TranscriptUnmeasurable bool        `json:"transcript_unmeasurable,omitempty"`
 	Permission             *Permission `json:"permission,omitempty"`
-	// Unit is the process unit of the run's agent (#1159); nil: not measurable (another node, the
-	// software profile, a workplace without units, or a read that failed). Only a measured,
-	// inactive unit says the agent is gone.
-	Unit       *workplace.UnitState `json:"unit,omitempty"`
-	PostFailed *PostFailed          `json:"post_failed,omitempty"` // the note of a failed post
+	// Unit is the process unit of the run's agent (#1159); nil: not measurable (another node, a
+	// workplace without units, or a read that failed). Only a measured, inactive unit says the
+	// agent is gone; the software profile's unit is Shared and needs NoSession as well (#1207).
+	Unit *workplace.UnitState `json:"unit,omitempty"`
+	// NoSession is true when the forge was read in this tick and names no session of the run's
+	// workspace that is still working or waiting (#1207). It says nothing alone: with a shared
+	// unit (the software profile) it proves the agent gone only together with a stopped unit.
+	NoSession  bool        `json:"no_session,omitempty"`
+	PostFailed *PostFailed `json:"post_failed,omitempty"` // the note of a failed post
 	// After is the measure of the workspace of an investigation run (trigger investigate) in this
 	// tick, which settle compares with the measure of its start (spec §B3, AC2); nil for any
 	// other run, and for an investigation run nothing could be measured of.
 	After *Measure `json:"after,omitempty"`
+}
+
+// UnitStopped reports whether the unit of the run was measured and says the agent is gone: not
+// running, and for a shared unit (software profile) also with no running session in the forge.
+// An unmeasured unit, or one of two reads that did not both hold, says nothing.
+func (s RunState) UnitStopped() bool {
+	u := s.Unit
+	return u != nil && !u.Active && (!u.Shared || s.NoSession)
 }
 
 // Measure is what the controller measured of the workspace of an investigation run: whether it is

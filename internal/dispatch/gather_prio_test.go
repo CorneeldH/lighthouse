@@ -185,3 +185,34 @@ func TestCompleteWeightsStuckWork(t *testing.T) {
 		t.Errorf("PrioWeight per item = %v, want %v", got, want)
 	}
 }
+
+// Classification: pure-logic with a fake forge. Fails when Complete stops setting OpenMilestone
+// or RepoMilestones, sets OpenMilestone for an issue without an open milestone, or sets either
+// when the repo has no milestones.
+func TestCompleteSetsMilestoneFacts(t *testing.T) {
+	type facts struct{ open, repo bool }
+	read := func(f *prioFake) map[int]facts {
+		snap, err := prioComplete(f)
+		if err != nil {
+			t.Fatalf("gather: %v", err)
+		}
+		got := map[int]facts{}
+		for _, it := range snap.Items {
+			got[it.Issue] = facts{it.OpenMilestone, it.RepoMilestones}
+		}
+		return got
+	}
+	got := read(prioBoard())
+	// #1 and #2 are in open milestones, #3 and #5 are in none.
+	want := map[int]facts{1: {true, true}, 2: {true, true}, 3: {false, true}, 5: {false, true}}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("facts with milestones = %v, want %v", got, want)
+	}
+	f := prioBoard()
+	f.in = forge.PrioInputs{Issues: map[int]int{1: 0, 2: 0, 3: 0, 5: 0, 6: 0}, Milestones: []forge.Milestone{}}
+	got = read(f)
+	want = map[int]facts{1: {}, 2: {}, 3: {}, 5: {}}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("facts without milestones = %v, want %v", got, want)
+	}
+}

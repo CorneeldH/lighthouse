@@ -681,8 +681,8 @@ func TestCILiteralGrepRunsTwiceInGoJob(t *testing.T) {
 // slipped in unnoticed. TestEveryWorkflowPinsActionsBySHA checks each one for its SHA.
 func TestCIPinsEveryActionCount(t *testing.T) {
 	uses := regexp.MustCompile(`(?m)^\s*(?:- )?uses: (\S+)`).FindAllStringSubmatch(ciText(t), -1)
-	if len(uses) != 37 {
-		t.Errorf("ci.yml has %d actions, want 37", len(uses))
+	if len(uses) != 38 {
+		t.Errorf("ci.yml has %d actions, want 38", len(uses))
 	}
 }
 

@@ -32,7 +32,8 @@ type fakeForge struct {
 	checks    map[int][]forge.Check
 	issues    []forge.Issue
 	labels    []string
-	board     map[int]string // issue number to status
+	board     map[int]string          // issue number to status
+	blockers  map[int][]forge.Blocker // issue number to its blockers, as the board read gives them
 	listErr   error
 	created   []forge.NewIssue
 	closed    map[int]string // issue number to comment
@@ -107,6 +108,13 @@ func (f *fakeForge) IssueItem(_ context.Context, n int) (forge.BoardItem, bool, 
 func (f *fakeForge) AddToBoard(_ context.Context, n int) (forge.BoardItem, error) {
 	f.board[n] = ""
 	return forge.BoardItem{ItemID: "item", Issue: n}, nil
+}
+func (f *fakeForge) BoardItems(context.Context) ([]forge.BoardItem, error) {
+	var out []forge.BoardItem
+	for n, s := range f.board {
+		out = append(out, forge.BoardItem{ItemID: "item", Issue: n, Status: s, BlockedBy: f.blockers[n]})
+	}
+	return out, nil
 }
 func (f *fakeForge) SetStatus(_ context.Context, it forge.BoardItem, s string) error {
 	f.board[it.Issue] = s
@@ -340,6 +348,25 @@ func TestRunPutsIssueOffBoardBackOnBoard(t *testing.T) {
 	}
 	if f.board[101] != "Controller" {
 		t.Errorf("board status = %q, want Controller", f.board[101])
+	}
+}
+
+// Classification: logic. Fails when putOnBoard sets Controller past an active blocker, or when
+// the refusal is silent (no error naming the blocker for the tick's log).
+func TestRunLeavesBlockedIssueOffController(t *testing.T) {
+	f := newFake()
+	f.addRed(7, "sha1")
+	if err := job(t).Run(context.Background(), nil, env(f, "nl")); err != nil {
+		t.Fatal(err)
+	}
+	delete(f.board, 101)
+	f.blockers = map[int][]forge.Blocker{101: {{Issue: 55, State: "OPEN"}}}
+	err := job(t).Run(context.Background(), nil, env(f, "nl"))
+	if err == nil || !strings.Contains(err.Error(), "#55") {
+		t.Errorf("Run = %v, want an error naming #55", err)
+	}
+	if s, ok := f.board[101]; !ok || s != "" {
+		t.Errorf("board status = %q (on board %v), want on the board without status", s, ok)
 	}
 }
 

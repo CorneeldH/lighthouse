@@ -193,7 +193,7 @@ func sessionBoundaries(d hostconfig.Dispatch, r runs.OpenRun, s RunState) []time
 	if s.Permission != nil {
 		out = append(out, s.Permission.At.Add(d.MaxWait))
 	}
-	if s.Unit != nil && !s.Unit.Active {
+	if s.UnitStopped() {
 		// An inactive unit measured within its first minute counts only after unitGraceAge.
 		out = append(out, r.StartedAt.Add(unitGraceAge))
 	}

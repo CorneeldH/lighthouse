@@ -4,6 +4,8 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+
+	"github.com/CorneeldH/lighthouse/internal/localinstall"
 )
 
 // pySpace is Python's `\s` on str: RE2's `\s` is ASCII only and has no `\v`.
@@ -62,7 +64,7 @@ func hooksObject(settings map[string]any) (map[string]any, error) {
 // SubagentStop. Only commands under `.claude/hooks/lighthouse/` count: a hook of the project
 // itself is not ours to name.
 func checkHookNames(rp *repo, r *report) {
-	settingsPath := rp.root + "/.claude/settings.json"
+	settingsPath := rp.root + "/" + localinstall.SettingsPath(rp.root)
 	if !isFile(settingsPath) {
 		r.skip("hook-names: '" + settingsPath + "' does not exist, so hook names cannot be checked here")
 		return

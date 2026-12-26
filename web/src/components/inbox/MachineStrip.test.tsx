@@ -108,6 +108,8 @@ function stubAll() {
   })
 }
 
+const waitingRow = (issue: number, on: string, numbers: number[]) => ({ repo: 'o/a', issue, title: `Waiting ${issue}`, on, numbers, at: '2026-11-01T09:05:00Z' })
+
 const LABELS = ['Brake faults', 'Running', 'Parked', 'Queue', 'Night', 'To clean up', 'Scheduled failures']
 
 function strip(): HTMLElement {
@@ -125,6 +127,37 @@ function count(label: string): HTMLElement {
 async function settled() {
   await waitFor(() => expect(within(strip()).queryAllByText('unavailable')).toHaveLength(0))
 }
+
+describe('MachineStrip waiting on issue', () => {
+  const withWaiting = (waiting: unknown) => stub({ runs: () => reply({ ...runsBody, waiting }) })
+
+  it('shows the block between Queue and Night with one line per waiting row', async () => {
+    withWaiting([waitingRow(345, 'issue', [401]), waitingRow(346, 'pr', [12])])
+    renderStrip()
+    await waitFor(() => expect(button('Waiting on issue')).toBeTruthy())
+    expect(count('Waiting on issue').textContent).toBe('2')
+    const labels = buttons().map((b) => b.textContent?.replace(/^[\d–]+/, ''))
+    expect(labels.slice(3, 6)).toEqual(['Queue', 'Waiting on issue', 'Night'])
+    fireEvent.click(button('Waiting on issue'))
+    const region = screen.getByRole('region', { name: 'Waiting on issue' })
+    expect(within(region).getByText('o/a#345').closest('li')?.textContent).toMatch(/Waiting 345.*waits on 401/)
+    expect(within(region).getByText('o/a#346').closest('li')?.textContent).toMatch(/waits on PR 12/)
+  })
+
+  it('has no block without waiting rows', async () => {
+    withWaiting([])
+    renderStrip()
+    await waitFor(() => expect(count('Queue').textContent).toBe('2'))
+    expect(within(strip()).queryByRole('button', { name: /Waiting on issue/ })).toBeNull()
+  })
+
+  it('does not count waiting rows in Queue', async () => {
+    withWaiting([waitingRow(345, 'issue', [401])])
+    renderStrip()
+    await waitFor(() => expect(count('Waiting on issue').textContent).toBe('1'))
+    expect(count('Queue').textContent).toBe('2')
+  })
+})
 
 describe('MachineStrip', () => {
   it('shows seven buttons in a fixed order, each with the count of its endpoint', async () => {

@@ -12,8 +12,8 @@
 //
 // Output contract, as in internal/checkinstr: `ok    <text>` or `FAIL  <text>` with the remedy,
 // exit 1 on at least one FAIL. When the repository cannot be measured at all (no root, no
-// .claude/settings.json, one that does not read), `check-hooks: COULD NOT CHECK — <reason>` goes
-// to stderr and the exit is 3.
+// .claude/settings.json, or settings.local.json in a local install, one that does not read),
+// `check-hooks: COULD NOT CHECK — <reason>` goes to stderr and the exit is 3.
 package hookcheck
 
 import (
@@ -31,6 +31,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/CorneeldH/lighthouse/internal/localinstall"
 	"github.com/CorneeldH/lighthouse/internal/manifest"
 	"github.com/CorneeldH/lighthouse/internal/orderedjson"
 	"github.com/CorneeldH/lighthouse/internal/packs"
@@ -38,10 +39,8 @@ import (
 )
 
 const (
-	settingsPath      = ".claude/settings.json"
-	localSettingsPath = ".claude/settings.local.json"
-	gitBashVar        = "CLAUDE_CODE_GIT_BASH_PATH"
-	upgradeRemedy     = "run `lighthouse init --upgrade`"
+	gitBashVar    = "CLAUDE_CODE_GIT_BASH_PATH"
+	upgradeRemedy = "run `lighthouse init --upgrade`"
 )
 
 // Env is the machine the check runs on. Every field is a seam for the tests; DefaultEnv fills
@@ -108,7 +107,7 @@ func (r *report) fail(msg string) {
 	r.findings++
 }
 
-// registration is one command hook of .claude/settings.json.
+// registration is one command hook of the settings file of the install.
 type registration struct {
 	Event, Matcher, Command string
 	// Timeout is the `timeout` of the entry; 0 when it has none.
@@ -123,6 +122,8 @@ func Run(env Env, out, errOut io.Writer) int {
 	if info, err := os.Stat(env.Root); err != nil || !info.IsDir() {
 		return CouldNotCheck(errOut, fmt.Sprintf("repository root '%s' is not a directory", env.Root))
 	}
+	// A local install (#1065) registers its hooks in settings.local.json.
+	settingsPath := localinstall.SettingsPath(env.Root)
 	doc, err := readJSON(filepath.Join(env.Root, filepath.FromSlash(settingsPath)))
 	if err != nil {
 		return CouldNotCheck(errOut, err.Error())
@@ -142,8 +143,8 @@ func Run(env Env, out, errOut io.Writer) int {
 		bash = checkGitBash(env, r)
 	}
 	checkCRLF(env.Root, r)
-	checkRegistered(env.Root, all, r)
-	checkDisabled(env, doc, r)
+	checkRegistered(env.Root, settingsPath, all, r)
+	checkDisabled(env, settingsPath, doc, r)
 	smokeStep(env, all, bash, r)
 	if r.findings > 0 {
 		_, _ = fmt.Fprintf(out, "\n%d finding(s).\n", r.findings)
@@ -314,8 +315,8 @@ func checkCRLF(root string, r *report) {
 }
 
 // checkRegistered is the first half of step 2b: every hook unit of the manifest has its
-// registration in .claude/settings.json.
-func checkRegistered(root string, regs []registration, r *report) {
+// registration in settingsPath, the settings file of the install.
+func checkRegistered(root, settingsPath string, regs []registration, r *report) {
 	m, err := manifest.Read(root)
 	if err != nil {
 		r.fail(fmt.Sprintf("%v — %s", err, upgradeRemedy))
@@ -339,14 +340,19 @@ func checkRegistered(root string, regs []registration, r *report) {
 }
 
 // checkDisabled is the second half of step 2b: disableAllHooks in the project, local or user
-// settings turns every hook off. Managed settings are not read.
-func checkDisabled(env Env, project *orderedjson.Object, r *report) {
+// settings turns every hook off. Managed settings are not read. project is settingsPath, the
+// settings file of the install; the other one of the repository is read next to it.
+func checkDisabled(env Env, settingsPath string, project *orderedjson.Object, r *report) {
 	type source struct {
 		path string
 		doc  *orderedjson.Object
 	}
+	other := localinstall.Settings
+	if settingsPath == localinstall.Settings {
+		other = localinstall.SharedSettings
+	}
 	sources := []source{{path: filepath.Join(env.Root, filepath.FromSlash(settingsPath)), doc: project}}
-	others := []string{filepath.Join(env.Root, filepath.FromSlash(localSettingsPath))}
+	others := []string{filepath.Join(env.Root, filepath.FromSlash(other))}
 	if env.Home != "" {
 		others = append(others, filepath.Join(env.Home, ".claude", "settings.json"))
 	}

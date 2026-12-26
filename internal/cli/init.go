@@ -94,6 +94,7 @@ func newInitCommand() *cobra.Command {
 	cmd.Flags().BoolVar(&o.AuditOnUpgrade, "audit", false, "with --upgrade: also run the agent audit; init runs it after the first init anyway")
 	cmd.Flags().BoolVar(&o.Force, "force", false, "overwrite locally changed units")
 	cmd.Flags().BoolVar(&o.Yes, "yes", false, "approve every change without asking")
+	cmd.Flags().BoolVar(&o.Local, "local", false, "install so that git status shows nothing: files stay untracked and are excluded locally; a normal install is not converted")
 	cmd.Flags().BoolVar(&o.Labels, "labels", false, "propose a label taxonomy, [labels] and [paths] labels")
 	cmd.Flags().BoolVar(&o.Direction, "direction", false, "seed the missing direction documents (strategy, tenets, one file per area label) and their [paths] keys")
 	cmd.Flags().BoolVar(&o.CreateLabels, "create-labels", false, "with --labels: create the missing labels on the remote; this flag is the approval")

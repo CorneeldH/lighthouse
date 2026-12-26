@@ -9,6 +9,8 @@ package issuestate
 
 import (
 	"slices"
+	"strconv"
+	"strings"
 
 	"github.com/CorneeldH/lighthouse/internal/forge"
 	"github.com/CorneeldH/lighthouse/internal/repoconfig"
@@ -43,12 +45,20 @@ type Input struct {
 	// QuestionNeed is the kind of the open question, protocol.NeedDecide or protocol.NeedDo;
 	// "" without an open question. Of does not read it.
 	QuestionNeed string
+	// OpenPR is true when the issue has an open pull request.
+	OpenPR bool
+	// Waiting is true when the issue is in the `waiting` list of the tick (parked behind another
+	// issue or a pull request).
+	Waiting bool
 }
 
 // Result is the state of an issue and whether a blockade lies on it.
 type Result struct {
 	State   State
 	Blocked bool
+	// Controller is true for a ready or active issue that lies with the controller: board Status
+	// Controller, an open or parked run, or a place in the tick's waiting list.
+	Controller bool
 }
 
 // Of is the state of an issue: the first row that fits.
@@ -58,14 +68,19 @@ type Result struct {
 //     Input.QuestionNeed plays no part.
 //  3. the needs_session label (also with a blockade): needs_session.
 //  4. the needs_action label (also with a blockade): needs_action, never Blocked.
-//  5. an open or parked run, board Status Controller, or Status In progress without a blockade: active.
-//  6. else ready.
+//  5. an open or parked run: active.
+//  6. board Status Controller with an open pull request and without a blockade: active.
+//  7. Status In progress without a blockade: active.
+//  8. else ready; so is Controller that waits on a place, the night, the tick or another issue.
 //
 // A blockade is a blocked_issue or blocked_external label or an open blocker. Blocked is true
 // for a blockade, except on a closed issue and on needs_action (open question or label): that
 // state is the hand-off to a human and shows without a blockade flag. A blockade does not change
-// the state of needs_session, of a run or of Controller; it only keeps In progress without a run
-// from showing.
+// the state of needs_session or of a run; it keeps Controller (row 6) and In progress (row 7)
+// without a run from being active.
+//
+// Controller is true for ready and active when the issue lies with the controller: Status
+// Controller, an open or parked run, or Input.Waiting. It is never set on the other states.
 func Of(in Input, l repoconfig.Labels) Result {
 	has := func(names ...string) bool {
 		for _, n := range names {
@@ -79,7 +94,8 @@ func Of(in Input, l repoconfig.Labels) Result {
 		return Result{State: Done}
 	}
 	blocked := has(l.BlockedIssue, l.BlockedExternal) || len(OpenBlockers(in.Blockers)) > 0
-	live := in.Run == "open" || in.Run == "parked" || in.Status == statusController
+	run := in.Run == "open" || in.Run == "parked"
+	controller := run || in.Status == statusController || in.Waiting
 	switch {
 	case in.OpenQuestion:
 		return Result{State: NeedsAction}
@@ -87,10 +103,12 @@ func Of(in Input, l repoconfig.Labels) Result {
 		return Result{State: NeedsSession, Blocked: blocked}
 	case has(l.NeedsAction):
 		return Result{State: NeedsAction}
-	case live || (in.Status == statusInProgress && !blocked):
-		return Result{State: Active, Blocked: blocked}
+	case run,
+		in.Status == statusController && in.OpenPR && !blocked,
+		in.Status == statusInProgress && !blocked:
+		return Result{State: Active, Blocked: blocked, Controller: controller}
 	}
-	return Result{State: Ready, Blocked: blocked}
+	return Result{State: Ready, Blocked: blocked, Controller: controller}
 }
 
 // Stop is the route-issue gate 0 stop: a fixed stop, a blocked_external label or a blocked_issue
@@ -130,4 +148,11 @@ func OpenBlockers(bs []forge.Blocker) []int {
 		}
 	}
 	return out
+}
+
+// OnIssueBranch reports whether a PR head branch belongs to issue nr: issue-<nr> or
+// issue-<nr>-…. Only the branch name counts; the repo of the head is not known.
+func OnIssueBranch(nr int, headRef string) bool {
+	branch := "issue-" + strconv.Itoa(nr)
+	return headRef == branch || strings.HasPrefix(headRef, branch+"-")
 }

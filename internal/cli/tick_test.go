@@ -1274,10 +1274,7 @@ func parkable(t *testing.T) (tickEnv, string, *forgetest.Server) {
 	env, db := tickFixture(t, repoDir(t, "[project]\nlanguage = \"nl\"\n\n"+completeRepo))
 	srv, _ := startable(t, &env)
 	srv.BoardNodes = []map[string]any{boardNode("I7", "c1", issueContent(7, "Issue", map[string]any{
-		"blockedBy": map[string]any{"nodes": []any{map[string]any{
-			"number": 5, "state": "OPEN", "repository": map[string]any{"nameWithOwner": "o/r"},
-			"closedByPullRequestsReferences": map[string]any{"nodes": []any{}},
-		}}},
+		"blockedBy": blockedBy(blockerNode(5, "OPEN")),
 	}))}
 	srv.Comments = map[int][]map[string]any{7: {handoffComment("/superpowers:subagent-driven-development /work/issue-7-issue/plans/plan.md", "now")}}
 	return env, db, srv
@@ -1311,6 +1308,114 @@ func TestTickParksBlockedHandoff(t *testing.T) {
 	}
 	if rows := history(t, openStore(t, db), "o/r"); len(rows) != 0 {
 		t.Errorf("runs = %+v, want none: a parked issue starts nothing", rows)
+	}
+}
+
+// blockerNode is a blocked_by node of the issue o/r#n in state, closed by no pull request.
+func blockerNode(n int, state string) map[string]any {
+	return map[string]any{
+		"number": n, "state": state, "repository": map[string]any{"nameWithOwner": "o/r"},
+		"closedByPullRequestsReferences": map[string]any{"nodes": []any{}},
+	}
+}
+
+// blockedBy is the blockedBy connection of an issue with these nodes.
+func blockedBy(nodes ...map[string]any) map[string]any {
+	out := make([]any, 0, len(nodes))
+	for _, n := range nodes {
+		out = append(out, n)
+	}
+	return map[string]any{"nodes": out}
+}
+
+// controllerBlocked is startable with issue 7 on Controller, blocked by the open issues o/r#5 and
+// o/r#6, without any protocol comment, and Dutch artefacts (srdp-hhs-demo#278).
+func controllerBlocked(t *testing.T) (tickEnv, string, *forgetest.Server) {
+	t.Helper()
+	env, db := tickFixture(t, repoDir(t, "[project]\nlanguage = \"nl\"\n\n"+completeRepo))
+	srv, _ := startable(t, &env)
+	srv.BoardNodes = []map[string]any{boardNode("I7", "c1", issueContent(7, "Issue", map[string]any{
+		"blockedBy": blockedBy(blockerNode(5, "OPEN"), blockerNode(6, "OPEN")),
+	}))}
+	return env, db, srv
+}
+
+func TestTickParksControllerIssueWithoutHandoff(t *testing.T) {
+	env, db, srv := controllerBlocked(t)
+	var errOut bytes.Buffer
+	if err := tick(context.Background(), env, db, &errOut); err != nil {
+		t.Fatalf("tick = %v\n%s", err, errOut.String())
+	}
+	posted := bodies(srv, 7)
+	if len(posted) != 1 || posted[0] != "🤖 Geparkeerd\nblocked_by: o/r#5, o/r#6" {
+		t.Errorf("comments on #7 = %q, want one Geparkeerd naming o/r#5 and o/r#6", posted)
+	}
+	if got, want := statusSets(srv), []string{"I7 t1"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("status sets = %q, want %q", got, want)
+	}
+	if rows := history(t, openStore(t, db), "o/r"); len(rows) != 0 {
+		t.Errorf("runs = %+v, want none: a blocked Controller issue starts nothing", rows)
+	}
+}
+
+// closeBlockers closes the blockers o/r#5 and o/r#6 of the first board item.
+func closeBlockers(srv *forgetest.Server) {
+	srv.BoardNodes[0]["content"].(map[string]any)["blockedBy"] = blockedBy(blockerNode(5, "CLOSED"), blockerNode(6, "CLOSED"))
+}
+
+// A Controller issue the tick parked starts once its blockers close: the unpark puts it back on
+// Controller, and its own Geparkeerd does not stop newIssue.
+func TestTickStartsAfterParkAndUnpark(t *testing.T) {
+	env, db, srv := controllerBlocked(t)
+	var errOut bytes.Buffer
+	if err := tick(context.Background(), env, db, &errOut); err != nil {
+		t.Fatalf("park tick = %v\n%s", err, errOut.String())
+	}
+	closeBlockers(srv)
+	for _, name := range []string{"unpark", "start"} {
+		errOut.Reset()
+		if err := tick(context.Background(), env, db, &errOut); err != nil {
+			t.Fatalf("%s tick = %v\n%s", name, err, errOut.String())
+		}
+	}
+	if got, want := statusSets(srv), []string{"I7 t1", "I7 c1"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("status sets = %q, want %q (park to To do, unpark to Controller)", got, want)
+	}
+	rows := history(t, openStore(t, db), "o/r")
+	if len(rows) != 1 || rows[0].TriggerKey != "start:7" || rows[0].Reason == "reason_no_rule" {
+		t.Errorf("runs = %+v, want the one start:7 run", rows)
+	}
+	if posted := bodies(srv, 7); len(posted) != 2 || !strings.HasPrefix(posted[1], "🤖 Gestart\n") {
+		t.Errorf("comments on #7 = %q, want the Geparkeerd and then one Gestart", posted)
+	}
+	if strings.Contains(errOut.String(), "reason_no_rule") {
+		t.Errorf("errOut = %q, want no reason_no_rule", errOut.String())
+	}
+}
+
+// An issue the tick parked is in the waiting list from the next tick on (the tick that parks
+// reads the board before it parks), and the row goes once the blockers are closed.
+func TestTickSavesWaitingForParkedIssue(t *testing.T) {
+	env, db, srv := controllerBlocked(t)
+	var errOut bytes.Buffer
+	tickOnce := func(name string) {
+		t.Helper()
+		errOut.Reset()
+		if err := tick(context.Background(), env, db, &errOut); err != nil {
+			t.Fatalf("%s tick = %v\n%s", name, err, errOut.String())
+		}
+	}
+	tickOnce("park")
+	tickOnce("after park")
+	wv := loadWaiting(t, db)
+	if len(wv) != 1 || wv[0].Issue != 7 || wv[0].Title == "" || wv[0].On != "issue" ||
+		!reflect.DeepEqual(wv[0].Numbers, []int{5, 6}) || wv[0].At.IsZero() {
+		t.Fatalf("waiting = %+v, want #7 waiting on issues 5 and 6", wv)
+	}
+	closeBlockers(srv)
+	tickOnce("unpark")
+	if wv := loadWaiting(t, db); len(wv) != 0 {
+		t.Errorf("waiting = %+v after the blockers closed, want none", wv)
 	}
 }
 
@@ -1465,14 +1570,28 @@ func TestTickPausedStartsNothingAndRegathersAfterOff(t *testing.T) {
 	}
 }
 
-// loadView is the run and deferred views of repo o/r as the UI reads them.
-func loadView(t *testing.T, db string) ([]dispatch.RunView, []dispatch.DeferredView) {
+// loadViews is the run, deferred and waiting views of repo o/r as the UI reads them.
+func loadViews(t *testing.T, db string) ([]dispatch.RunView, []dispatch.DeferredView, []dispatch.WaitingView) {
 	t.Helper()
-	rv, dv, err := dispatch.LoadView(context.Background(), openStore(t, db), []string{"o/r"})
+	rv, dv, wv, err := dispatch.LoadView(context.Background(), openStore(t, db), []string{"o/r"})
 	if err != nil {
 		t.Fatal(err)
 	}
+	return rv, dv, wv
+}
+
+// loadView is the run and deferred views of repo o/r as the UI reads them.
+func loadView(t *testing.T, db string) ([]dispatch.RunView, []dispatch.DeferredView) {
+	t.Helper()
+	rv, dv, _ := loadViews(t, db)
 	return rv, dv
+}
+
+// loadWaiting is the waiting list of repo o/r as the UI reads it.
+func loadWaiting(t *testing.T, db string) []dispatch.WaitingView {
+	t.Helper()
+	_, _, wv := loadViews(t, db)
+	return wv
 }
 
 // A tick writes one run view per open run: the board title, the measured stand and the command.
@@ -1872,10 +1991,7 @@ func TestTickSweepKeepsWorkplaceOfParkedToDo(t *testing.T) {
 			env, db := tickFixture(t, repo945(t))
 			srv, w := sweepable(t, &env, "t1", &gitState{ahead: "0"})
 			srv.BoardNodes = []map[string]any{boardNode("I945", "t1", issueContent(945, "Immich smart search", map[string]any{
-				"blockedBy": map[string]any{"nodes": []any{map[string]any{
-					"number": 5, "state": "OPEN", "repository": map[string]any{"nameWithOwner": "o/r"},
-					"closedByPullRequestsReferences": map[string]any{"nodes": []any{}},
-				}}},
+				"blockedBy": blockedBy(blockerNode(5, "OPEN")),
 			}))}
 			body := "een notitie"
 			if tc.parked {
@@ -2532,5 +2648,68 @@ func decisionsRunner() workplace.Runner {
 			return out, code, nil
 		}
 		return real(ctx, d, name, args...)
+	}
+}
+
+// unitWorkplace is a measureWorkplace that also reads units: a UnitReader whose answer per
+// workspace is fixed, and a workspace without an entry fails the read.
+type unitWorkplace struct {
+	*measureWorkplace
+	units map[string]workplace.UnitState
+}
+
+func (w unitWorkplace) Unit(_ context.Context, workspaceID string) (workplace.UnitState, error) {
+	u, ok := w.units[workspaceID]
+	if !ok {
+		return workplace.UnitState{}, errors.New("systemctl down")
+	}
+	return u, nil
+}
+
+// For a shared unit (software profile) measure says whether the forge names a session that is
+// still working or waiting (#1207); for any other unit, or none, it never sets NoSession.
+func TestTickMeasuresNoSessionOfSharedUnit(t *testing.T) {
+	updated := time.Date(2026, 10, 31, 11, 40, 0, 0, time.UTC)
+	w := unitWorkplace{
+		measureWorkplace: &measureWorkplace{
+			sessions: map[string][]workplace.Session{
+				"ws-dead":   {{Key: "k1", WorkspaceID: "ws-dead", State: "done", UpdatedAt: updated}},
+				"ws-live":   {{Key: "k2", WorkspaceID: "ws-live", State: "working", UpdatedAt: updated}},
+				"ws-idle":   {{Key: "k3", WorkspaceID: "ws-idle", State: "idle", UpdatedAt: updated}},
+				"ws-plain":  {},
+				"ws-nounit": {},
+				"ws-empty":  {},
+			},
+			dirs: map[string]string{},
+		},
+		units: map[string]workplace.UnitState{
+			"ws-dead":  {Shared: true},
+			"ws-live":  {Shared: true},
+			"ws-idle":  {Shared: true},
+			"ws-empty": {Shared: true},
+			"ws-plain": {},
+		},
+	}
+	env := tickEnv{StateDir: t.TempDir(), Workplace: func(repoconfig.Repo, string, string) workplace.Workplace { return w }}
+	open := []runs.OpenRun{
+		{ID: 1, Issue: 1, SessionID: sidMeasured, WorkspaceID: "ws-dead", WorkplaceSession: "k1"},
+		{ID: 2, Issue: 2, SessionID: sidGone, WorkspaceID: "ws-live", WorkplaceSession: "k2"},
+		{ID: 3, Issue: 3, SessionID: sidUncertain, WorkspaceID: "ws-idle", WorkplaceSession: "k3"},
+		{ID: 4, Issue: 4, SessionID: sidDown, WorkspaceID: "ws-plain", WorkplaceSession: "k4"},
+		{ID: 5, Issue: 5, SessionID: sidNoFile, WorkspaceID: "ws-nounit", WorkplaceSession: "k5"},
+		{ID: 6, Issue: 6, SessionID: "66666666-6666-4666-8666-666666666666", WorkspaceID: "ws-empty", WorkplaceSession: "k6"},
+	}
+	_, got, err := measure(context.Background(), env, hostconfig.Dispatch{}, repoconfig.Repo{Slug: "o/r"}, open, &bytes.Buffer{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[int64]bool{1: true, 2: false, 3: false, 4: false, 5: false, 6: true}
+	for id, noSession := range want {
+		if got[id].NoSession != noSession {
+			t.Errorf("run %d NoSession = %v, want %v", id, got[id].NoSession, noSession)
+		}
+	}
+	if got[5].Unit != nil {
+		t.Errorf("a failed unit read must leave Unit nil, got %+v", got[5].Unit)
 	}
 }

@@ -100,7 +100,7 @@ func TestPrioritiesCommandMatchesEndpoint(t *testing.T) {
 		t.Fatalf("Open: %v", err)
 	}
 	d := server.Deps{
-		Runs: func(ctx context.Context) ([]dispatch.RunView, []dispatch.DeferredView, error) {
+		Runs: func(ctx context.Context) ([]dispatch.RunView, []dispatch.DeferredView, []dispatch.WaitingView, error) {
 			return dispatch.LoadView(ctx, st.DB, served.slugs)
 		},
 	}
@@ -127,7 +127,9 @@ func TestSetRankCommandMatchesEndpoint(t *testing.T) {
 	viaEndpoint := &rankFake{desc: map[int]string{3: rankDescOne}}
 	viaCommand := &rankFake{desc: map[int]string{3: rankDescOne}}
 	h := server.New(fstest.MapFS{}, server.Deps{
-		Runs:           func(context.Context) ([]dispatch.RunView, []dispatch.DeferredView, error) { return nil, nil, nil },
+		Runs: func(context.Context) ([]dispatch.RunView, []dispatch.DeferredView, []dispatch.WaitingView, error) {
+			return nil, nil, nil, nil
+		},
 		PriorityForges: map[string]forge.Forge{prioSlug: viaEndpoint},
 		Cache:          server.NewRepoCache(nil, nil, server.RepoCacheOptions{}),
 	})

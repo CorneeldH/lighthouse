@@ -38,6 +38,10 @@ type forgeOpener struct {
 	// enrichMemo sets forge.GitHub.EnrichMemo on each GitHub client it opens. Only openForges
 	// sets it: its clients live one tick; serve, the pusher and postartefact read fresh.
 	enrichMemo bool
+	// retryLogin keeps only a token login that succeeded, so a failed GET /user is asked again on
+	// the next who. Only serve sets it: it lives for days and checks the role at every write; a
+	// tick asks GET /user once per token, also when it fails.
+	retryLogin bool
 	mu         sync.Mutex // guards logins
 	logins     map[loginKey]*tokenLoginOnce
 }
@@ -91,7 +95,7 @@ func (o *forgeOpener) forRepo(ctx context.Context, repo repoconfig.Repo) (repoFo
 	o.mu.Lock()
 	l, ok := o.logins[key]
 	if !ok {
-		l = &tokenLoginOnce{}
+		l = &tokenLoginOnce{retry: o.retryLogin}
 		o.logins[key] = l
 	}
 	o.mu.Unlock()
@@ -138,9 +142,11 @@ func (o *forgeOpener) markFallbackTried(te *forge.TokenError, host string) {
 
 // tokenLoginOnce is the token login of one loginKey, asked once and then kept, a failure too.
 // Only a failure while the ctx of the asker is done is not kept: it says nothing of the token,
-// and an opener that outlives one request (serve) must not keep it for the next.
+// and an opener that outlives one request (serve) must not keep it for the next. With retry no
+// failure is kept (forgeOpener.retryLogin).
 type tokenLoginOnce struct {
 	mu    sync.Mutex
+	retry bool
 	done  bool
 	login string
 	err   error
@@ -153,7 +159,7 @@ func (l *tokenLoginOnce) get(ctx context.Context, f forge.Forge) (string, error)
 		return l.login, l.err
 	}
 	login, err := tokenLogin(ctx, f)
-	if err != nil && ctx.Err() != nil {
+	if err != nil && (l.retry || ctx.Err() != nil) {
 		return "", err
 	}
 	l.done, l.login, l.err = true, login, err

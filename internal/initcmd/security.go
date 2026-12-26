@@ -262,6 +262,16 @@ type securityRun struct {
 	forge    forge.Forge
 }
 
+// securityFor is readSecurity of the run. A local install reads and proposes nothing: the forge
+// is not its own, so no state is read, no setting is set and the dependency review unit is
+// not added.
+func securityFor(o Options, root, kind, repo string, names []string, lookup packs.Lookup) (securityRun, error) {
+	if o.files.local {
+		return securityRun{}, nil
+	}
+	return readSecurity(o, root, kind, repo, names, lookup)
+}
+
 // readSecurity validates security.github, reads the security state through o.SecurityForge
 // when the forge is GitHub and something is chosen, decides, and writes the notes to o.Err.
 // Only an unknown value in security.github is an error; a lookup that fails is a passing problem,

@@ -194,7 +194,7 @@ type Action struct {
 	Stop       bool         `json:"stop,omitempty"`       // stop the session of run RunID
 	End        bool         `json:"end,omitempty"`        // end only the claude of run RunID
 	Discard    bool         `json:"discard,omitempty"`    // forget the launch of run RunID
-	ItemID     string       `json:"item_id,omitempty"`    // park, hold, unpark: the board item
+	ItemID     string       `json:"item_id,omitempty"`    // park, hold, unpark, resume_decide: the board item
 	Blockers   []string     `json:"blockers,omitempty"`   // park: "<repo>#<n> (<status>)" per active blocker
 	Worktree   string       `json:"worktree,omitempty"`   // push: the worktree of the run that asked for the push; hands_question: the run's worktree, candidate for a missing path
 	PermitSHA  string       `json:"permit_sha,omitempty"` // push: the SHA a user's answer allowed
@@ -204,6 +204,9 @@ type Action struct {
 	// decides on, and its parsed fields.
 	QuestionID int64                   `json:"question_id,omitempty"`
 	Fields     protocol.QuestionFields `json:"fields,omitzero"`
+	// InvestigatedID is of a resume_decide: the comment id of the own 🤖 Investigated (label
+	// needs_session) the judge decides on; Prompt is then the prompt of the session it may start.
+	InvestigatedID int64 `json:"investigated_id,omitempty"`
 	// Decision is a human decision apply posts as a 🤖 Decision before the kind's own work (and
 	// records on the claimed row); a failed post executes nothing. A push on the answer `push`.
 	Decision *decision.Decision `json:"decision,omitempty"`
@@ -406,6 +409,8 @@ type planned struct {
 	// usage resume of a parked run, or a fix-pr start on the node and profile of the run settle
 	// closes in this tick.
 	holdsSlot bool
+	// reserve: the start must leave one slot free for milestone work (Brake.closed).
+	reserve bool
 	// fixReason and fixReasonArg are the cause of the fix-pr start a fix-pr close stands for.
 	fixReason    string
 	fixReasonArg string
@@ -415,10 +420,11 @@ type planned struct {
 }
 
 // group places an action in the output: 0 without a start or resume (a park, hold or unpark
-// too), 1 a defer, 2 a start, resume or scheduled start, and the judge of a Vraag, which may resume.
+// too), 1 a defer, 2 a start, resume or scheduled start, and the judge of a Vraag or of the resume
+// point, which may start or resume a run.
 func (p planned) group() int {
 	switch p.Kind {
-	case KindStart, KindResume, KindPush, KindScheduledStart, KindQuestionDecide:
+	case KindStart, KindResume, KindPush, KindScheduledStart, KindQuestionDecide, KindResumeDecide:
 		return 2
 	case KindDefer:
 		return 1
@@ -497,10 +503,7 @@ func decideIssue(in Input, repo RepoInput, it Item) []planned {
 func (c issueCtx) rules(in Input) []planned {
 	repo, it, hs, base := c.repo, c.it, c.hs, c.base
 	if it.Status == statusToDo && !hasOpenRun(repo.History, it.Issue) {
-		if p, ok := c.unparkToDo(); ok {
-			return []planned{p}
-		}
-		return nil
+		return c.toDoRule()
 	}
 	var out []planned
 	a, orphaned := orphan(repo.History, hs, base)
@@ -636,6 +639,20 @@ func (c issueCtx) fixPRStartPlanned(fix *fixPRStart, fixRow runs.Row) planned {
 	p.holdsSlot = p.Kind == KindStart && !processless(fixRow) && p.node == fixRow.Node &&
 		p.software == (fixRow.Profile == ProfileSoftware)
 	return p
+}
+
+// toDoRule is the one action of a To do item without an open run: the judge of the resume point
+// after an investigation that asked for needs_session (resumeDecide), else the unpark of an item
+// the tick parked (unparkToDo). A needs_session item reaches no other rule: controllerRule only
+// moves a labelled Controller item to To do, and next never runs for it.
+func (c issueCtx) toDoRule() []planned {
+	if p, ok := c.resumeDecide(); ok {
+		return []planned{p}
+	}
+	if p, ok := c.unparkToDo(); ok {
+		return []planned{p}
+	}
+	return nil
 }
 
 // unparkToDo is the unpark of an open To do item the tick parked itself (its last protocol
@@ -1491,17 +1508,32 @@ const unitGraceAge = time.Minute
 // running, while the forge still has no Done for the session (#1159). It does not wait for
 // max_wait: the slot is free after this tick. A run that is only slow, or waits on a human or on a
 // permission prompt, has a running unit and never counts; an unmeasured unit (nil: another node,
-// the software profile, a failed read) says nothing. When the unit stopped on the memory limit
-// (Result oom-kill) the reason names it and the limit.
+// a failed read) says nothing. When the unit stopped on the memory limit (Result oom-kill) the
+// reason names it and the limit.
+//
+// A software run (a shared unit, #1207) counts only when the forge, read in the same tick, also
+// names no running session of the workspace: neither read proves it alone. Such a run that already
+// has a Handoff, which here always ends the chain (settle closes any other one), closes as handoff
+// and that Handoff starts; the other profiles never reach this with a Handoff, as before.
 func (c runCtx) unitGone() (Action, bool) {
-	u := c.state.Unit
-	if u == nil || u.Active || c.done() || c.handoff || c.state.Gone || c.open.WorkplaceSession == "" || c.age() < unitGraceAge {
+	if !c.unitStoppedForRun() {
 		return Action{}, false
 	}
+	if c.handoff {
+		return c.closed(runs.Handoff), c.state.Unit.Shared
+	}
+	u := c.state.Unit
 	reason, arg := unitReason(*u)
 	a := c.returned(reason, arg)
 	a.Stop = true
 	return a, true
+}
+
+// unitStoppedForRun reports whether the unit of the run says its agent is gone and the run may be
+// judged on it: the unit stopped (RunState.UnitStopped), no Done, a workspace that still exists, a
+// session, and an age past the grace.
+func (c runCtx) unitStoppedForRun() bool {
+	return c.state.UnitStopped() && !c.done() && !c.state.Gone && c.open.WorkplaceSession != "" && c.age() >= unitGraceAge
 }
 
 // unitReason is the reason of the return of a run whose unit stopped, with its argument: the
@@ -2783,12 +2815,18 @@ func (c issueCtx) startedBefore(t time.Time) bool {
 	return false
 }
 
-// newIssue starts an issue without any protocol comment on its own branch. A dependabot-repair
-// issue with a marker dependabotStart can read is that rule's, also once its key is spent.
+// newIssue starts an issue without any protocol comment on its own branch; a Parked or Rebased
+// is a status note and does not count, so an issue the tick parked starts once it is unparked.
+// An active blocker parks the issue instead, or only holds it when its own Parked already
+// stands. A dependabot-repair issue with a marker dependabotStart can read is that rule's, also
+// once its key is spent.
 func (c issueCtx) newIssue() (planned, bool) {
 	key := "start:" + strconv.Itoa(c.it.Issue)
-	if _, claimed := c.repairMarker(); claimed || len(c.hs) > 0 || c.spent(key) {
+	if _, claimed := c.repairMarker(); claimed || !onlyStatusNotes(c.hs) || c.spent(key) {
 		return planned{}, false
+	}
+	if c.active() {
+		return c.parkOrHold(), true
 	}
 	a := c.fresh(triggerHandoff, key, cmdStartIssue+" "+strconv.Itoa(c.it.Issue), c.issueBranch())
 	return c.planned(a, c.it.ItemUpdatedAt), true
@@ -2890,12 +2928,7 @@ func (c issueCtx) handoffGuards(p *parsed, ho protocol.Handoff, j Judgement) (_ 
 		return c.deferred("night"), true, true
 	}
 	if !SpecPhase(j.Command) && c.active() {
-		if c.ownParked() {
-			return planned{Action: c.board(KindHold)}, true, true
-		}
-		a := c.board(KindPark)
-		a.Blockers = c.activeBlockers()
-		return planned{Action: a}, true, true
+		return c.parkOrHold(), true, true
 	}
 	if Executing(j.Command) && c.repeatsHandoff(p) {
 		return c.returned("reason_repeat_handoff", ""), true, true
@@ -3080,10 +3113,7 @@ func (c issueCtx) activeBlockers() []string { return activeBlockers(c.it) }
 // "<repo>#<n> (<status>)", or "<repo>#<n>" for a blocker that is not on the board.
 func activeBlockers(it Item) []string {
 	var out []string
-	for _, b := range it.BlockedBy {
-		if b.State != "OPEN" || b.MergedPR {
-			continue
-		}
+	for _, b := range issuestate.ActiveBlockers(it.BlockedBy) {
 		name := b.Repo + "#" + strconv.Itoa(b.Issue)
 		if b.Status != "" {
 			name += " (" + b.Status + ")"
@@ -3113,6 +3143,24 @@ func lastProtocol(hs []parsed) *parsed {
 		}
 	}
 	return nil
+}
+
+// onlyStatusNotes reports whether hs holds no protocol comment besides a Parked or a Rebased.
+func onlyStatusNotes(hs []parsed) bool {
+	return !slices.ContainsFunc(hs, func(p parsed) bool {
+		return p.Header.Kind != protocol.KindParked && p.Header.Kind != protocol.KindRebased
+	})
+}
+
+// parkOrHold parks the item for its active blockers, or only holds it when its own Parked
+// already stands.
+func (c issueCtx) parkOrHold() planned {
+	if c.ownParked() {
+		return planned{Action: c.board(KindHold)}
+	}
+	a := c.board(KindPark)
+	a.Blockers = c.activeBlockers()
+	return planned{Action: a}
 }
 
 // lastTurn returns the last protocol comment that is a turn: a Rebased, a Parked or a Decision
@@ -3199,7 +3247,16 @@ func (c issueCtx) planned(a Action, at time.Time) planned {
 	a.Profile, a.Node = profile, node
 	p := c.ordered(a, at)
 	p.software, p.node, p.holdsSlot = a.Profile == ProfileSoftware, a.Node, a.Trigger == triggerUsage
+	p.reserve = c.reservesSlot(a, p.holdsSlot)
 	return p
+}
+
+// reservesSlot reports whether the start a must leave one slot free for milestone work: a start
+// of an item that is no milestone work, no P0 and has no prio weight, in a repo with milestones.
+// A fix-pr start and a start that already holds its slot never reserve.
+func (c issueCtx) reservesSlot(a Action, holdsSlot bool) bool {
+	return a.Kind == KindStart && a.Trigger != triggerFixPR && !holdsSlot &&
+		c.it.RepoMilestones && !c.it.OpenMilestone && c.it.PrioWeight <= 0 && PriorityBand(c.it.Priority) != 0
 }
 
 // ordered is a with what orders it among the starts: the band of the item's Priority, its prio

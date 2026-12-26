@@ -100,6 +100,23 @@ green and pink, each full and as a lighter mix. After eight the series repeats. 
 data, never for UI surfaces. A data hue may equal a meaning hue: data is a full fill with its name
 beside it, meaning is a pastel label with text, and that keeps them apart (UI-02, UI-21).
 
+A block on *Priorities* where a person is at turn (*needs session*, *needs action*) is a light
+shape in both themes: `--human-surface` with `--on-human-surface` for its number, white in light and
+an off-white in dark. *Needs action* sets its number in `.human-pill` (a dot when the block is too
+narrow): the light value of the milestone's data colour, mixed 80% with `--human-pill-shade`
+(black), with `--on-human-pill` (white) on it. The 20% black is what lets a white number reach
+4.5:1 (UI-05) on every data colour: unmixed, `data-5` to `data-8` reach only 3.8 to 4.2:1, and the
+dark values are pastel and too light for white text. The pill and the dot are pinned to the light scheme, so a dark
+page does not switch them.
+
+A *to do* or *active* block of an issue that lies with the controller (status Controller, a live run
+or a place in the waiting list) has a 2px solid `--on-surface` border, in both themes: no new
+token, and `--on-surface` reaches 3:1 (UI-06) on every surface a block sits on. The border is
+`box-border`, so it takes room from the inside and the number does not move. Other states and the
+outside blockers left of the bar never have it. The legend lists `needs session · to do · active ·
+needs action · done | blocked · controller`; the *controller* item (a to do block with the border)
+exists only while an issue of a loaded repo lies with the controller, and lights those issues.
+
 ### Role pairs
 
 The list of role pairs that must reach contrast (text pairs for UI-05, the non-text pairs for

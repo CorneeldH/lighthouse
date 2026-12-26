@@ -364,7 +364,7 @@ func gatherRepos(ctx context.Context, env tickEnv, db *sql.DB, cfg hostconfig.Di
 }
 
 // runTickTail runs what follows the run views: the collection of transcripts, the version
-// changes, the pack upgrades, the repo sweeps and the node sweeps. A failed step never holds the next back: it only
+// changes, the pack upgrades, the wait dates, the repo sweeps and the node sweeps. A failed step never holds the next back: it only
 // turns the tick red, which failed reports.
 func runTickTail(ctx context.Context, env tickEnv, db *sql.DB, cfg hostconfig.Dispatch, loaded []repoconfig.Loaded, g tickGather, errOut io.Writer) (failed bool) {
 	// The transcripts of runs go first: the sweeps remove the workspaces and mirrors they come from.
@@ -380,6 +380,9 @@ func runTickTail(ctx context.Context, env tickEnv, db *sql.DB, cfg hostconfig.Di
 		failed = true
 	}
 	if proposePackUpgrades(ctx, env, loadedRepos(loaded), g.ticked, errOut) {
+		failed = true
+	}
+	if sweepWaitDates(ctx, env, loadedRepos(loaded), g.ticked, errOut) {
 		failed = true
 	}
 	if sweepRepos(ctx, env, db, cfg, g.ticked, g.checked, errOut) {
@@ -528,7 +531,10 @@ func saveRunView(ctx context.Context, env tickEnv, db *sql.DB, cr checkedRepo, p
 	if err != nil {
 		return err
 	}
-	return dispatch.SaveRunView(ctx, db, cr.repo.Slug, dispatch.RunViews(cr.pre, open, briefs), env.now())
+	if err := dispatch.SaveRunView(ctx, db, cr.repo.Slug, dispatch.RunViews(cr.pre, open, briefs), env.now()); err != nil {
+		return err
+	}
+	return dispatch.SaveWaiting(ctx, db, cr.repo.Slug, dispatch.WaitingViews(cr.pre, open), env.now())
 }
 
 // sweepRepos runs workplace.Sweep for each repo: the workspaces of issues the controller no
@@ -735,6 +741,7 @@ func applyActions(ctx context.Context, env tickEnv, db *sql.DB, cfg hostconfig.D
 		RepoDir:        func(slug string) string { return repos[slug].Dir },
 		ClassifyAnswer: env.lazyClassifier(),
 		JudgeQuestion:  env.lazyQuestionJudge(cfg.QuestionJudge),
+		JudgeResume:    env.lazyResumeJudge(cfg.QuestionJudge),
 		WorkPaths: func(slug string) dispatch.WorkPaths {
 			return dispatch.WorkPaths{Specs: repos[slug].SpecsDir, Plans: repos[slug].PlansDir}
 		},
@@ -1019,10 +1026,19 @@ func (m *runProbe) measure(ctx context.Context, r runs.OpenRun) (stand workplace
 		return 0, false, dispatch.RunState{}, err
 	}
 	s.Unit = m.unit(ctx, r, s.Gone)
+	s.NoSession = noRunningSession(s.Unit, sessions)
 	if s.PostFailed, err = m.postFailed(ctx, r); err != nil {
 		return 0, false, dispatch.RunState{}, err
 	}
 	return stand, measured, s, nil
+}
+
+// noRunningSession reports whether the forge names no session that is still working or waiting.
+// Only a shared unit (software profile) needs it, and its sessions read held: a failed read never
+// gets here. A run without such a unit leaves it false (#1207).
+func noRunningSession(u *workplace.UnitState, sessions []workplace.Session) bool {
+	return u != nil && u.Shared &&
+		!slices.ContainsFunc(sessions, func(ses workplace.Session) bool { return ses.Stand() != workplace.Done })
 }
 
 // unit is the state of the run's process unit, nil when it is not measurable: a workplace without

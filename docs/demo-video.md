@@ -31,6 +31,7 @@ uv run --script .lighthouse/scripts/demo_video/demo_video.py <opdracht> <videoma
 | `record` | Neemt de delen op; `--part <sleutel>` (herhaalbaar) neemt één deel opnieuw op |
 | `build` | Monteert alles naar `output/`; `--silent` maakt een video zonder stem |
 | `verify` | Controleert het resultaat tegen de regels |
+| `scan` | Zoekt de ElevenLabs-sleutel in alle bestanden van de videomap |
 
 Een opdracht slaat over wat nog actueel is. Exit 0 is goed, 1 afgekeurd, 2 verkeerd gebruik en 3 kon
 niet draaien. Het bestandsformaat van het verhaal staat in
@@ -43,6 +44,13 @@ De sleutel is nooit configuratie. `voice` leest `ELEVENLABS_API_KEY`, anders het
 modus 0600 hebben: kunnen groep of anderen erbij, dan weigert `voice`. De sleutel wordt niet
 getoond, niet weggeschreven en niet doorgegeven; staat hij toch in een geschreven bestand, dan
 wordt dat bestand verwijderd en faalt de opdracht.
+
+`scan` is de controle vóór oplevering: staat de sleutel in een bestand van de videomap, dan geeft het de
+bestanden en exit 1. Is er helemaal geen sleutel (regel `geen sleutel ingesteld, niets te scannen`), dan is het exit 2
+en kan de oplevering doorgaan (stille video). Bij een onbruikbaar sleutelbestand of een sleutel
+korter dan 8 tekens (regel `geen bruikbare sleutel`) is het ook exit 2, maar dan bestaat er een
+sleutel die niet is gescand: herstel eerst de sleutel. Ontbreekt `output/` of is een bestand niet
+te lezen, dan exit 3.
 
 Instellingen in `lighthouse.toml`: `demo_video.dir` (standaard `demo-videos`), `demo_video.voice_id`
 en `demo_video.model_id`.
@@ -76,6 +84,16 @@ engine. Verandert een van die dingen, dan is de opname verouderd en stopt `build
 - Het kader wordt alleen tegen het venster van 1280 bij 720 gecontroleerd. Een element dat een
   scrollcontainer afknipt, komt door de controle; kijk daarom zelf naar de beelden in
   `output/frames/`.
+
+## Bewijs en echte omgeving
+
+De stille testrun (`tests/pack/demo_video/test_end_to_end.py`) bewaart zijn resultaat als bewijs
+wanneer de omgevingsvariabele `DEMO_VIDEO_EVIDENCE_DIR` is gezet: de `.mp4`, de `.srt`, drie beelden
+(`frame-begin.png`, `frame-midden.png`, `frame-einde.png`) en `summary.md` met duur en aantal
+ondertitels. In CI (job `pack-python` van `ci.yml`) staat die map als artefact `demo-video-evidence`,
+14 dagen bewaard. De test `test_real_environment.py` neemt een stille video op tegen een echte
+omgeving: `lighthouse serve` van deze checkout, met `data: real` en `build --silent`. Er wordt niets
+gepubliceerd.
 
 ## Platformen
 

@@ -352,15 +352,23 @@ func pushedQuestion(ctx context.Context, f forge.Forge, issue int, trust *Trust)
 // is not an open issue, counts for nothing. Only Complete reads it, so a tick that is not due
 // reads no weights. Without items it reads nothing; a failing PrioInputs is the error of
 // Complete, never a weight of 0.
-func prioWeights(ctx context.Context, f forge.Forge, pre Pre) (map[int]float64, error) {
+func prioWeights(ctx context.Context, f forge.Forge, pre Pre) (prioRead, error) {
 	if len(pre.Items) == 0 {
-		return map[int]float64{}, nil
+		return prioRead{weights: map[int]float64{}}, nil
 	}
 	in, err := f.PrioInputs(ctx)
 	if err != nil {
-		return nil, err
+		return prioRead{}, err
 	}
-	return Weights(in, pre.Blockers, pre.External), nil
+	repoHas, open := MilestoneFacts(in)
+	return prioRead{weights: Weights(in, pre.Blockers, pre.External), repoMilestones: repoHas, openMilestone: open}, nil
+}
+
+// prioRead is what one PrioInputs read gives: the weights and the milestone facts of the issues.
+type prioRead struct {
+	weights        map[int]float64
+	repoMilestones bool
+	openMilestone  map[int]bool
 }
 
 // toDoCandidate reports whether bi is an open To do item of repo that the tick may have parked:
@@ -406,6 +414,12 @@ func markToDo(ctx context.Context, f forge.Forge, repo repoconfig.Repo, board []
 // 🤖 Parked of login, as decide would see it (ownParkedBy): a protocol comment of an untrusted
 // author drops out, as in Complete. Only a protocol comment of another author costs a trust check.
 func readOwnParked(ctx context.Context, f forge.Forge, issue int, login string, trust *Trust) (bool, error) {
+	return OwnParked(ctx, f, issue, login, trust.Trusted)
+}
+
+// OwnParked is readOwnParked for a caller that holds a trust check as a function (the server's
+// overview.Trusted) and not a *Trust.
+func OwnParked(ctx context.Context, f forge.Forge, issue int, login string, trusted func(ctx context.Context, login string) (bool, error)) (bool, error) {
 	all, err := f.Comments(ctx, issue)
 	if err != nil {
 		return false, err
@@ -416,7 +430,7 @@ func readOwnParked(ctx context.Context, f forge.Forge, issue int, login string, 
 			continue
 		}
 		if pc.Author != login {
-			ok, err := trust.Trusted(ctx, pc.Author)
+			ok, err := trusted(ctx, pc.Author)
 			if err != nil {
 				return false, err
 			}
@@ -523,7 +537,7 @@ func trustedComments(ctx context.Context, f forge.Forge, slug string, issue int,
 // comments, on GitHub only; the PRs of Pre stay untouched. Every item gets its PrioWeight here
 // (prioWeights), not in Prepare: a tick that is not due never reads the weights.
 func Complete(ctx context.Context, f forge.Forge, pre Pre, trust *Trust, tokenLogin string, log io.Writer, now time.Time) (Snapshot, error) {
-	weights, err := prioWeights(ctx, f, pre)
+	prio, err := prioWeights(ctx, f, pre)
 	if err != nil {
 		return Snapshot{}, err
 	}
@@ -535,7 +549,8 @@ func Complete(ctx context.Context, f forge.Forge, pre Pre, trust *Trust, tokenLo
 		}
 	}
 	for _, it := range pre.Items {
-		it.PrioWeight = weights[it.Issue]
+		it.PrioWeight = prio.weights[it.Issue]
+		it.OpenMilestone, it.RepoMilestones = prio.openMilestone[it.Issue], prio.repoMilestones
 		if hasRun[it.Issue] {
 			it.PRs = slices.Clone(it.PRs)
 			if err := setRoborev(ctx, f, it.PRs, trust); err != nil {

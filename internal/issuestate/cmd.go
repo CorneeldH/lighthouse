@@ -8,16 +8,18 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/CorneeldH/lighthouse/internal/config"
 	"github.com/CorneeldH/lighthouse/internal/forge"
 	"github.com/CorneeldH/lighthouse/internal/procrun"
 	"github.com/CorneeldH/lighthouse/internal/protocol"
 	"github.com/CorneeldH/lighthouse/internal/repoconfig"
+	"github.com/CorneeldH/lighthouse/internal/waitdate"
 )
 
 // usage is the line for a wrong number or key; exit 1, without a forge call.
-const usage = "state: usage: lighthouse state show <nr> | label <nr> <key> | return <nr> <key> | restore <nr>; key is one of "
+const usage = "state: usage: lighthouse state show <nr> | label <nr> <key> [--until|--check-on <date>] | return <nr> <key> | restore <nr> | answer <nr> --question <id> [--choice 0,1] [--text \"...\"] [--confirm] | done <nr> [--question <id>]; key is one of "
 
 // boardSkipped is the board line of return in a repo without [forge.board].
 const boardSkipped = "board: skipped — no [forge.board] configured"
@@ -39,33 +41,45 @@ type target struct {
 	f      forge.Forge
 }
 
-// open loads the config and the labels and opens the forge. It writes the error line and
+// open loads the config and the labels and opens the forge (load). It writes the error line and
 // returns the exit code: 2 for a config error, 1 for a forge error.
 func open(ctx context.Context, env Env, out io.Writer) (target, int) {
+	t, code, err := load(ctx, env)
+	if err != nil {
+		fail(out, err, "")
+		return target{}, code
+	}
+	return t, 0
+}
+
+// configError is a config problem as the error line names it.
+func configError(msg string) error {
+	return errors.New(procrun.PyName(&procrun.ConfigError{Msg: msg}))
+}
+
+// load loads the config and the labels and opens the forge. On an error it returns the exit code
+// that goes with it: 2 for a config or token error, 1 for another forge error.
+func load(ctx context.Context, env Env) (target, int, error) {
 	cfg, err := env.Config()
 	if err != nil {
-		_, _ = fmt.Fprintf(out, "state: ERROR — %s\n", procrun.PyName(&procrun.ConfigError{Msg: err.Error()}))
-		return target{}, 2
+		return target{}, 2, configError(err.Error())
 	}
 	repo, err := repoconfig.LoadFile(cfg.Path)
 	if err != nil {
-		_, _ = fmt.Fprintf(out, "state: ERROR — %s\n", procrun.PyName(&procrun.ConfigError{Msg: err.Error()}))
-		return target{}, 2
+		return target{}, 2, configError(err.Error())
 	}
 	if cfg.Board != nil && cfg.Repo == "" {
-		_, _ = fmt.Fprintf(out, "state: ERROR — %s\n", procrun.PyName(&procrun.ConfigError{Msg: cfg.Path + ": [forge.board] needs forge.repo"}))
-		return target{}, 2
+		return target{}, 2, configError(cfg.Path + ": [forge.board] needs forge.repo")
 	}
 	f, err := env.Forge(ctx)
 	var te *forge.TokenError
 	if errors.As(err, &te) {
-		fail(out, err, "")
-		return target{}, 2
+		return target{}, 2, err
 	}
 	if err != nil {
-		return target{}, fail(out, err, "")
+		return target{}, 1, err
 	}
-	return target{cfg: cfg, labels: repo.Labels, f: f}, 0
+	return target{cfg: cfg, labels: repo.Labels, f: f}, 0, nil
 }
 
 // fail writes the error line with hint appended and returns exit 1.
@@ -90,6 +104,10 @@ type ShowDoc struct {
 	Issue   int    `json:"issue"`
 	State   string `json:"state"`
 	Blocked bool   `json:"blocked"`
+	// WaitForm and WaitDate are the form ("until" or "check_on") and date of the trusted marker
+	// of a blocked_external issue; both are empty without one.
+	WaitForm string `json:"wait_form,omitempty"`
+	WaitDate string `json:"wait_date,omitempty"`
 }
 
 // Show writes the state of issue nrArg: `state: #<nr> <state>`. With emit set it hands the
@@ -103,13 +121,18 @@ func Show(ctx context.Context, env Env, nrArg string, out io.Writer, emit func(S
 	if code != 0 {
 		return code
 	}
-	in, err := t.input(ctx, env, nr)
+	in, comments, err := t.input(ctx, env, nr)
 	if err != nil {
 		return fail(out, err, "")
 	}
 	r := Of(in, t.labels)
+	w, hasWait := t.showWait(ctx, in, comments)
 	if emit != nil {
-		if err := emit(ShowDoc{Issue: nr, State: string(r.State), Blocked: r.Blocked}); err != nil {
+		doc := ShowDoc{Issue: nr, State: string(r.State), Blocked: r.Blocked}
+		if hasWait {
+			doc.WaitForm, doc.WaitDate = string(w.Form), w.Date
+		}
+		if err := emit(doc); err != nil {
 			return fail(out, err, "")
 		}
 		return 0
@@ -118,8 +141,32 @@ func Show(ctx context.Context, env Env, nrArg string, out io.Writer, emit func(S
 	if r.Blocked {
 		suffix = ", blocked"
 	}
+	if hasWait {
+		suffix += waitSuffix(w)
+	}
 	_, _ = fmt.Fprintf(out, "state: #%d %s%s\n", nr, r.State, suffix)
 	return 0
+}
+
+// showWait is the current trusted wait date of an issue that carries blocked_external. show is
+// read-only, so a failed Role read degrades to no date instead of failing it.
+func (t target) showWait(ctx context.Context, in Input, comments []protocol.Comment) (waitdate.Wait, bool) {
+	if !hasKey(in.Labels, KeyBlockedExternal, t.labels) {
+		return waitdate.Wait{}, false
+	}
+	trust := waitdate.NewTrust(t.f)
+	var trusted []protocol.Comment
+	for _, c := range comments {
+		ok, err := trust.Trusted(ctx, c.Author)
+		if err != nil {
+			return waitdate.Wait{}, false
+		}
+		if ok {
+			trusted = append(trusted, c)
+		}
+	}
+	w, _, ok := waitdate.Current(trusted)
+	return w, ok && w.Form != waitdate.FormNone
 }
 
 // hasStatus reports whether the repo has a status to read and set: a board, or label mode
@@ -129,27 +176,35 @@ func (t target) hasStatus() bool {
 }
 
 // input reads the Input of issue nr from the forge, the board (when configured) and the runs.
-func (t target) input(ctx context.Context, env Env, nr int) (Input, error) {
+// It also returns the comments it read.
+func (t target) input(ctx context.Context, env Env, nr int) (Input, []protocol.Comment, error) {
+	return t.read(ctx, env, nr, nil)
+}
+
+// read is input over the comments filter returns, and returns those comments too; a nil filter
+// keeps every comment.
+func (t target) read(ctx context.Context, env Env, nr int, filter Filter) (Input, []protocol.Comment, error) {
 	is, err := t.f.Issue(ctx, nr)
 	if err != nil {
-		return Input{}, err
+		return Input{}, nil, err
 	}
 	in := Input{Closed: is.State == "closed", Labels: is.Labels}
 	if in.Blockers, err = t.f.BlockedBy(ctx, nr); err != nil {
-		return Input{}, err
+		return Input{}, nil, err
 	}
 	if t.hasStatus() {
 		it, ok, err := t.f.IssueItem(ctx, nr)
 		if err != nil {
-			return Input{}, err
+			return Input{}, nil, err
 		}
 		if ok {
 			in.Status = it.EffectiveStatus()
 		}
 	}
-	comments, err := t.f.Comments(ctx, nr)
+	in.OpenPR = t.controllerOpenPR(ctx, nr, in.Status)
+	comments, err := keptComments(ctx, t.f, nr, filter)
 	if err != nil {
-		return Input{}, err
+		return Input{}, nil, err
 	}
 	if st := protocol.Classify(comments); st.State == protocol.StateQuestion {
 		in.OpenQuestion = true
@@ -157,9 +212,23 @@ func (t target) input(ctx context.Context, env Env, nr int) (Input, error) {
 		in.QuestionNeed = protocol.NeedOf(fields)
 	}
 	if in.Run, err = env.Run(ctx, t.cfg.Repo, nr); err != nil {
-		return Input{}, err
+		return Input{}, nil, err
 	}
-	return in, nil
+	return in, comments, nil
+}
+
+// controllerOpenPR reports whether issue nr in Status Controller has an open PR on its branch
+// (OnIssueBranch). It reads the open PRs only for that status; a failing read is false, as in the
+// overview: show is read-only and must not fail on it.
+func (t target) controllerOpenPR(ctx context.Context, nr int, status string) bool {
+	if status != statusController {
+		return false
+	}
+	prs, err := t.f.OpenPRs(ctx)
+	if err != nil {
+		return false
+	}
+	return slices.ContainsFunc(prs, func(p forge.OpenPR) bool { return OnIssueBranch(nr, p.HeadRef) })
 }
 
 // refuseClosed reads only the issue and, when it is closed, writes the error line and returns
@@ -221,11 +290,38 @@ func labelFailure(out io.Writer, e LabelEdit, err error) int {
 	return fail(out, err, "")
 }
 
-// Label sets blocking label keyArg on issue nrArg with the rank rule.
-func Label(ctx context.Context, env Env, nrArg, keyArg string, out io.Writer) int {
+// LabelOptions are the wait-date options of Label. UntilSet and CheckOnSet say that the flag was
+// given at all (cobra's Changed), so an empty value is an error and not "not given". Now is the
+// clock; nil is time.Now.
+type LabelOptions struct {
+	Until, CheckOn       string
+	UntilSet, CheckOnSet bool
+	Now                  func() time.Time
+}
+
+// wait validates the options for key against today's date.
+func (o LabelOptions) wait(key string) (waitdate.Wait, bool, error) {
+	now := time.Now
+	if o.Now != nil {
+		now = o.Now
+	}
+	today := waitdate.Today(now(), time.Local)
+	return waitdate.Validate(o.Until, o.CheckOn, o.UntilSet, o.CheckOnSet, key, today)
+}
+
+// Label sets blocking label keyArg on issue nrArg with the rank rule. With --until or --check-on
+// on blocked_external it also posts the wait marker comment, unless blocked_issue keeps
+// blocked_external off; an invalid option is exit 2 before any forge call. A needs_action that a
+// check_on fire set is not saved (planWait).
+func Label(ctx context.Context, env Env, nrArg, keyArg string, opt LabelOptions, out io.Writer) int {
 	nr, ok := parse(nrArg, keyArg, true, out)
 	if !ok {
 		return 1
+	}
+	w, set, err := opt.wait(keyArg)
+	if err != nil {
+		_, _ = fmt.Fprintf(out, "state: ERROR — %s\n", strings.TrimPrefix(err.Error(), "waitdate: "))
+		return 2
 	}
 	t, code := open(ctx, env, out)
 	if code != 0 {
@@ -235,11 +331,27 @@ func Label(ctx context.Context, env Env, nrArg, keyArg string, out io.Writer) in
 	if code != 0 {
 		return code
 	}
-	e, err := Apply(ctx, t.f, nr, keyArg, t.labels)
+	plan, err := t.planWait(ctx, nr, keyArg, before, w, set)
+	if err != nil {
+		return fail(out, err, "")
+	}
+	e, err := apply(ctx, t.f, nr, keyArg, t.labels, plan.discard)
 	if err != nil {
 		return labelFailure(out, e, err)
 	}
-	_, _ = fmt.Fprintln(out, labelLine(nr, afterEdit(before, e), e, t.labels))
+	line := labelLine(nr, afterEdit(before, e), e, t.labels)
+	suffix, err := t.postWait(ctx, nr, plan, w, set)
+	_, _ = fmt.Fprintln(out, line+suffix)
+	if err != nil {
+		return fail(out, err, "; run it again to write the date comment")
+	}
+	moved, err := DemoteIfInProgress(ctx, t.f, nr, keyArg, t.labels, t.hasStatus())
+	if err != nil {
+		return fail(out, err, "")
+	}
+	if moved {
+		_, _ = fmt.Fprintf(out, "board: #%d %s → %s\n", nr, statusInProgress, ToDo)
+	}
 	return 0
 }
 

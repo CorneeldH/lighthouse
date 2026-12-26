@@ -393,6 +393,8 @@ for (const theme of THEMES) {
     await expect(button).toHaveAttribute('aria-pressed', 'true')
     expect(await width(), 'the pressed item keeps its width').toBe(before)
     // 21 and 22 are in the graph, 27 (needs session, blocked external) in the block under it.
+    // The block is folded on every load: open it, or 27 is not in the page.
+    await page.getByRole('button', { name: /^Blocked external/ }).click()
     const card = (nr: number) => page.locator(`[data-testid="node-test/repo#${nr}"], [data-testid="blocked-external-test/repo#${nr}"]`)
     await expect(card(27)).toHaveCSS('opacity', '1')
     await expect(card(21)).toHaveCSS('opacity', '0.25')
@@ -402,6 +404,8 @@ for (const theme of THEMES) {
     expectClean(await contrastFindings(page, 'ul[aria-label="Legend"]'), ctx, '[UI-05] text contrast of the legend, highlight on')
     expectClean(await axeFindings(page), ctx, '[UI-23] axe, highlight on')
     // [UI-26] focus from the keyboard brings a dimmed issue back, ring included.
+    // The click moved focus below the graph; the Tab walk starts from the legend again.
+    await button.focus()
     const link = card(21)
     for (let step = 0; step < 20 && !(await link.evaluate((el) => el === document.activeElement)); step++) await page.keyboard.press('Tab')
     await expect(link).toBeFocused()

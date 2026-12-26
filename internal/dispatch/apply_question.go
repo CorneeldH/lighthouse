@@ -96,17 +96,30 @@ func (ap applier) judgeQuestion(ctx context.Context, in QuestionInput) (Question
 
 // questionInput gathers what the judge reads about a: the issue body and the newest trusted chains.
 func (ap applier) questionInput(ctx context.Context, a Action) (QuestionInput, error) {
+	ic, err := ap.issueContext(ctx, a)
+	if err != nil {
+		return QuestionInput{}, err
+	}
+	return QuestionInput{Repo: a.Repo, Issue: a.Issue, Question: a.Prompt, IssueBody: ic.body,
+		Spec: ic.spec, Plan: ic.plan}, nil
+}
+
+// judgeContext is what every judge reads of an issue: its body and the content of its newest
+// complete trusted spec and plan chain ("" when it has none).
+type judgeContext struct{ body, spec, plan string }
+
+// issueContext reads the judgeContext of a's issue.
+func (ap applier) issueContext(ctx context.Context, a Action) (judgeContext, error) {
 	f := ap.env.Forge(a.Repo)
 	issue, err := f.Issue(ctx, a.Issue)
 	if err != nil {
-		return QuestionInput{}, fmt.Errorf("issue: %w", err)
+		return judgeContext{}, fmt.Errorf("issue: %w", err)
 	}
 	chains, _, err := postartefact.Chains(ctx, f, a.Issue, "", ap.trustOf(ctx, a.Repo))
 	if err != nil {
-		return QuestionInput{}, fmt.Errorf("chains: %w", err)
+		return judgeContext{}, fmt.Errorf("chains: %w", err)
 	}
-	return QuestionInput{Repo: a.Repo, Issue: a.Issue, Question: a.Prompt, IssueBody: issue.Body,
-		Spec: newestChain(chains, "spec"), Plan: newestChain(chains, "plan")}, nil
+	return judgeContext{body: issue.Body, spec: newestChain(chains, "spec"), plan: newestChain(chains, "plan")}, nil
 }
 
 // trustOf is the trust of repo as Chains asks it; without Env.Trust (or with a nil one) nobody is

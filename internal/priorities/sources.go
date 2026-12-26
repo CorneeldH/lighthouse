@@ -38,10 +38,12 @@ const (
 // the cache plus its build timeout. DefaultStaleAfter holds the defaults.
 type StaleAfter struct {
 	Overview, Planning time.Duration
+	// Contradictions is the age beyond which a failing contradictions stack is no longer shown.
+	Contradictions time.Duration
 }
 
 // DefaultStaleAfter is StaleAfter for the default intervals of the server.
-var DefaultStaleAfter = StaleAfter{Overview: OverviewStaleAfter, Planning: PlanningStaleAfter}
+var DefaultStaleAfter = StaleAfter{Overview: OverviewStaleAfter, Planning: PlanningStaleAfter, Contradictions: PlanningStaleAfter}
 
 // Part is what a cache holds of one kind of data of a repo: the last good value (Has, and
 // BuiltAt the start of its build) and the error of the last build when it failed.

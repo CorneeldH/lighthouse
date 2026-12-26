@@ -2,10 +2,12 @@
 package overview
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"slices"
 	"sort"
+	"strconv"
 	"sync"
 
 	"github.com/CorneeldH/lighthouse/internal/forge"
@@ -16,6 +18,9 @@ import (
 
 // maxConcurrent caps the comment fetches that run at the same time.
 const maxConcurrent = 8
+
+// statusController is the board Status of an issue the controller works on.
+const statusController = "Controller"
 
 // Question is an open question on an issue.
 type Question struct {
@@ -31,6 +36,20 @@ type Question struct {
 	// Need is how the human answers the question: protocol.NeedDecide (also when the header says
 	// nothing or an old mind) or protocol.NeedDo (also for an old hands).
 	Need string `json:"need"`
+	// ID is the id of the question comment, which an answer from the UI names.
+	ID int64 `json:"id"`
+	// Options holds the option texts per sub-question, the index of a text is its choice; empty
+	// when no sub-question has options (the answer is free text). Never nil.
+	Options [][]string `json:"options"`
+	// Rights is set only when an answer grants rights (protocol.GrantsRights).
+	Rights *Rights `json:"rights,omitempty"`
+}
+
+// Rights names what an answer that grants rights grants them on: the commit (sha, else the
+// head of a point question) and the PR, 0 when the question names none.
+type Rights struct {
+	SHA string `json:"sha"`
+	PR  int    `json:"pr"`
 }
 
 // Returned is an issue that was handed back, with the reason from its header.
@@ -46,11 +65,13 @@ type Returned struct {
 	Needs string `json:"needs"`
 }
 
-// IssueStatus is the board Status of one issue; "" when it has none.
+// IssueStatus is the board Status of one issue; "" when it has none. OpenPR is true for an issue
+// in Status Controller that has an open pull request on its issue branch.
 type IssueStatus struct {
 	Repo   string `json:"repo"`
 	Issue  int    `json:"issue"`
 	Status string `json:"status"`
+	OpenPR bool   `json:"open_pr"`
 }
 
 // Overview holds the lists; none is ever nil.
@@ -198,13 +219,33 @@ func readBoard(ctx context.Context, r RepoSource) (statuses []IssueStatus, in, b
 		statuses = append(statuses, IssueStatus{Repo: r.Slug, Issue: it.Issue, Status: it.Status})
 		switch {
 		case !r.Controller:
-		case it.Status == "Controller":
+		case it.Status == statusController:
 			in[it.Issue] = true
 		case it.Status == issuestate.ToDo:
 			back[it.Issue] = true
 		}
 	}
+	markOpenPRs(ctx, r.Src, statuses)
 	return statuses, in, back, nil
+}
+
+// markOpenPRs sets OpenPR on the statuses in Status Controller that have an open PR on the branch
+// of the issue (issuestate.OnIssueBranch). It reads the open PRs once, and only when such a status exists; a
+// failing read leaves every OpenPR false, because a partial answer must not hide an issue.
+func markOpenPRs(ctx context.Context, src forge.Forge, statuses []IssueStatus) {
+	if !slices.ContainsFunc(statuses, func(s IssueStatus) bool { return s.Status == statusController }) {
+		return
+	}
+	prs, err := src.OpenPRs(ctx)
+	if err != nil {
+		return
+	}
+	for k := range statuses {
+		s := &statuses[k]
+		s.OpenPR = s.Status == statusController && slices.ContainsFunc(prs, func(p forge.OpenPR) bool {
+			return issuestate.OnIssueBranch(s.Issue, p.HeadRef)
+		})
+	}
 }
 
 // entry is one result with the sort key of the comment that put it on the list.
@@ -329,6 +370,9 @@ func classify(issues []forge.Issue, statuses []protocol.Status, returnedOnly []b
 				Question:  protocol.QuestionText(status.Comment.Body),
 				AnswerURL: answerURL,
 				Need:      protocol.NeedOf(fields),
+				ID:        status.Comment.ID,
+				Options:   optionTexts(fields),
+				Rights:    rightsOf(status.Header),
 			}})
 		case protocol.StateReturned:
 			returned = append(returned, entry[Returned]{issue.Number, status.Comment.CreatedAt, Returned{
@@ -341,6 +385,34 @@ func classify(issues []forge.Issue, statuses []protocol.Status, returnedOnly []b
 		}
 	}
 	return questions, returned
+}
+
+// optionTexts is the option texts of every sub-question of f, or an empty list when no
+// sub-question has options.
+func optionTexts(f protocol.QuestionFields) [][]string {
+	out := make([][]string, 0, len(f.Questions))
+	some := false
+	for _, q := range f.Questions {
+		texts := make([]string, 0, len(q.Options))
+		for _, o := range q.Options {
+			texts = append(texts, o.Text)
+		}
+		some = some || len(texts) > 0
+		out = append(out, texts)
+	}
+	if !some {
+		return [][]string{}
+	}
+	return out
+}
+
+// rightsOf is what an answer to h grants rights on, nil when it grants none.
+func rightsOf(h protocol.Header) *Rights {
+	if !protocol.GrantsRights(h) {
+		return nil
+	}
+	pr, _ := strconv.Atoi(h.Fields["pr"])
+	return &Rights{SHA: cmp.Or(h.Fields["sha"], h.Fields["head"]), PR: pr}
 }
 
 // needsKey is the key of the needs label of labels that issueLabels carries, "" for none.

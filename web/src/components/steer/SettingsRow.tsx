@@ -1,6 +1,8 @@
 import { Check, Hourglass, Pencil, X, type LucideIcon } from 'lucide-react'
-import { useState, type JSX } from 'react'
+import type { JSX } from 'react'
 import type { Row } from '@/api/lighthouse'
+import { BUTTON, TONAL } from '@/components/buttonStyles'
+import { CopyCommand } from '@/components/CopyCommand'
 import { roleClass, type Role } from '@/components/role'
 import { editText, formatValue, parseValue, rowId, type Edit } from '@/lib/settings'
 import { confirmTabSwitch } from '@/lib/unsavedGuard'
@@ -9,8 +11,6 @@ import { confirmTabSwitch } from '@/lib/unsavedGuard'
 // and either the editor or the reason why the UI does not edit it.
 
 const INT = 'int'
-export const BUTTON = 'min-h-6 rounded-full px-3 py-1 text-sm font-medium transition-colors duration-(--duration-short) ease-(--easing-standard) disabled:cursor-not-allowed disabled:opacity-50 pointer-coarse:min-h-11'
-export const TONAL = `${BUTTON} bg-surface-container-high text-on-surface hover:bg-surface-container enabled:active:bg-surface-container-low`
 const TEXT_BUTTON = `${BUTTON} text-on-surface-variant hover:bg-surface-container hover:text-on-surface`
 const FIELD = 'min-h-6 rounded-md border border-outline bg-surface px-2 py-1 text-sm aria-invalid:border-error-mark pointer-coarse:min-h-11'
 
@@ -37,26 +37,6 @@ function Proposed({ row }: { row: Row }): JSX.Element | null {
   )
 }
 
-function CopyButton({ text }: { text: string }): JSX.Element {
-  const [copied, setCopied] = useState<'' | 'Copied' | 'Copy failed: select the command'>('')
-  const copy = () => {
-    navigator.clipboard.writeText(text).then(
-      () => setCopied('Copied'),
-      () => setCopied('Copy failed: select the command'),
-    )
-  }
-  return (
-    <>
-      <button type="button" className={TONAL} onClick={copy}>
-        Copy command
-      </button>
-      <span role="status" className="text-xs text-on-surface-variant">
-        {copied}
-      </span>
-    </>
-  )
-}
-
 // Why the UI does not edit the row, and the command that does when there is one.
 function ReadOnly({ row }: { row: Row }): JSX.Element {
   return (
@@ -65,12 +45,7 @@ function ReadOnly({ row }: { row: Row }): JSX.Element {
         {row.reason}
         {row.key.endsWith('token_file') && ' · path only'}
       </p>
-      {row.cli !== '' && (
-        <div className="flex flex-wrap items-center gap-2">
-          <code className="break-all rounded bg-surface-container px-1 text-on-surface">{row.cli}</code>
-          <CopyButton text={row.cli} />
-        </div>
-      )}
+      {row.cli !== '' && <CopyCommand text={row.cli} />}
     </div>
   )
 }

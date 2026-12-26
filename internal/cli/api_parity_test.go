@@ -23,6 +23,8 @@ var parityCommands = map[string]string{
 	"get-questions":              "questions",
 	"get-returned":               "returned",
 	"get-inbox":                  "inbox",
+	"post-inbox-answer":          "state answer",
+	"post-inbox-done":            "state done",
 	"get-priorities":             "priorities",
 	"post-milestone-ranks":       "priorities set-rank",
 	"get-steer":                  "steer",

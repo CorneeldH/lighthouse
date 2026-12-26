@@ -40,6 +40,8 @@ type prioritiesFake struct {
 	planningErr error
 }
 
+func (f *prioritiesFake) Kind() string { return "github" }
+
 func (f *prioritiesFake) Planning(context.Context) (forge.Planning, error) {
 	if f.planningErr != nil {
 		return forge.Planning{}, f.planningErr
@@ -88,8 +90,8 @@ func TestPrioritiesJSONShape(t *testing.T) {
 		t.Fatalf("output %q is no JSON object: %v", out, err)
 	}
 	repos, runs := got["repos"], got["runs"]
-	if len(got) != 3 || repos == nil || runs == nil || got["sources"] == nil {
-		t.Fatalf("keys = %v, want exactly repos, runs and sources", got)
+	if len(got) != 4 || repos == nil || runs == nil || got["waiting"] == nil || got["sources"] == nil {
+		t.Fatalf("keys = %v, want exactly repos, runs, waiting and sources", got)
 	}
 	if !strings.Contains(string(repos), prioTitle) {
 		t.Errorf("repos = %s, want the milestone %q", repos, prioTitle)

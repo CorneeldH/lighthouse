@@ -28,6 +28,13 @@ describe('prefs', () => {
     expect(loadPrefs()).toEqual({ view: 'milestones', repos: null, msOrder: 'computed', depsOrder: 'prio', hiddenMilestones: [], waits: null, blockOrder: 'state', backlogOpen: false })
   })
 
+  it('keeps a stored Waits set from before dated, and accepts dated', () => {
+    localStorage.setItem('lighthouse.priorities', JSON.stringify({ waits: ['none', 'external'] }))
+    expect(loadPrefs().waits).toEqual(['none', 'external'])
+    localStorage.setItem('lighthouse.priorities', JSON.stringify({ waits: ['dated'] }))
+    expect(loadPrefs().waits).toEqual(['dated'])
+  })
+
   it('does not throw when localStorage throws', () => {
     vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
       throw new Error('denied')
@@ -85,6 +92,11 @@ describe('prefs', () => {
   it('loads stored hidden milestones', () => {
     savePrefs({ ...loadPrefs(), view: 'status', hiddenMilestones: ['a/x#1'] })
     expect(loadPrefs().hiddenMilestones).toEqual(['a/x#1'])
+  })
+
+  it('still reads a stored hiddenMilestones list', () => {
+    localStorage.setItem('lighthouse.priorities', JSON.stringify({ view: 'deps', hiddenMilestones: ['a/x#m1', 'backlog'] }))
+    expect(loadPrefs().hiddenMilestones).toEqual(['a/x#m1', 'backlog'])
   })
 
   it('ignores the old milestones field and drops it on the next save', () => {

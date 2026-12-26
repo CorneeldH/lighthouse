@@ -125,6 +125,47 @@ func assertTomlLeft(t *testing.T, root string, c roundTripCase, r result) {
 	}
 }
 
+// assertLocalRoundTrip runs a local init, its upgrade (no changes) and uninstall: the tree and
+// info/exclude come back as before init, the tracked files are never touched.
+func assertLocalRoundTrip(t *testing.T, c roundTripCase) {
+	t.Helper()
+	root, before := newRoundTripRepo(t, c)
+	exBefore := excludeText(t, root)
+	if r := initLevels(t, root, "", localOpt); r.code != 0 {
+		t.Fatalf("init --local: rc %d\n%s%s\ntoml:\n%s", r.code, r.out, r.err, c.toml)
+	}
+	r := initLevels(t, root, "", func(o *Options) { o.Upgrade = true })
+	if r.code != 0 || r.out != "No changes.\n" {
+		t.Errorf("upgrade: rc %d, out %q\n%s\ntoml:\n%s", r.code, r.out, r.err, c.toml)
+	}
+	r = runUninstall(t, root, func(o *Options) { o.Packs = levelPacks() })
+	if r.code != 0 {
+		t.Fatalf("uninstall: rc %d\n%s%s\ntoml:\n%s", r.code, r.out, r.err, c.toml)
+	}
+	for _, p := range diffSnapshots(before, treeSnapshot(t, root), "lighthouse.toml") {
+		t.Errorf("differs: %s\ntoml:\n%s", p, c.toml)
+	}
+	if got := excludeText(t, root); got != exBefore {
+		t.Errorf("info/exclude = %q, want %q\ntoml:\n%s", got, exBefore, c.toml)
+	}
+}
+
+// Red if a local install leaves a file, key or exclude line after uninstall, or touches a tracked
+// file, for any level and component overrides.
+func TestPropertyLocalRoundTrip(t *testing.T) {
+	levelNames, components := roundTripLevels(t)
+	r := rand.New(rand.NewSource(roundTripSeed))
+	for _, level := range levelNames {
+		for i := 0; i < roundTripSets; i++ {
+			c := roundTripCase{
+				toml:       fmt.Sprintf("level = %q\n", level) + genOverrides(r, components),
+				ownContent: r.Intn(2) == 0,
+			}
+			t.Run(fmt.Sprintf("%s/%d", level, i), func(t *testing.T) { assertLocalRoundTrip(t, c) })
+		}
+	}
+}
+
 // Red if `init --upgrade` rewrites a file init just wrote, or if uninstall leaves a unit,
 // removes project content or leaves a directory, for any level and component overrides.
 // A lighthouse.toml that existed before init stays outside the round trip: init adds

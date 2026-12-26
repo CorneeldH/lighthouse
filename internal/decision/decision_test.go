@@ -12,8 +12,8 @@ const sha40 = "0123456789abcdef0123456789abcdef01234567"
 // or lists classifier.
 func TestPointsTable(t *testing.T) {
 	pts := Points()
-	if len(pts) != 5 {
-		t.Fatalf("len(Points()) = %d, want 5", len(pts))
+	if len(pts) != 6 {
+		t.Fatalf("len(Points()) = %d, want 6", len(pts))
 	}
 	all := []DeciderKind{KindRule, KindAgent, KindHuman}
 	want := []Point{
@@ -27,6 +27,9 @@ func TestPointsTable(t *testing.T) {
 		{Name: PointQuestion, Question: "decision_question_question", Object: ObjectQuestion,
 			Allowed: []DeciderKind{KindAgent, KindHuman}, Default: KindHuman, Settable: true,
 			Answers: []Answer{{ID: AnswerRecommended, Executes: true}, {ID: AnswerHuman}}},
+		{Name: PointResume, Question: "decision_question_resume", Object: ObjectInvestigated,
+			Allowed: []DeciderKind{KindAgent, KindHuman}, Default: KindHuman, Settable: true,
+			Answers: []Answer{{ID: AnswerResume, Executes: true}, {ID: AnswerHuman}}},
 	}
 	for i, w := range want {
 		checkPoint(t, pts[i], w)
@@ -204,5 +207,32 @@ func TestKeyQuestion(t *testing.T) {
 	point, obj, ok := ParseKey(Key(PointQuestion, ObjectQuestionOf(77)))
 	if point != "question" || obj != "question:77" || !ok {
 		t.Errorf("ParseKey = %q, %q, %v", point, obj, ok)
+	}
+}
+
+// Red when the resume row changes its answers, deciders, default, Settable or heading key.
+func TestResumePointDefaultsToHuman(t *testing.T) {
+	p, ok := Lookup(PointResume)
+	if !ok {
+		t.Fatal("Lookup(resume) not found")
+	}
+	if p.Question != "decision_question_resume" || p.Object != ObjectInvestigated {
+		t.Errorf("point = %+v", p)
+	}
+	if want := []Answer{{ID: AnswerResume, Executes: true}, {ID: AnswerHuman}}; !slices.Equal(p.Answers, want) {
+		t.Errorf("Answers = %v, want %v", p.Answers, want)
+	}
+	if want := []DeciderKind{KindAgent, KindHuman}; !slices.Equal(p.Allowed, want) {
+		t.Errorf("Allowed = %v, want %v", p.Allowed, want)
+	}
+	if p.Default != KindHuman || !p.Settable {
+		t.Errorf("Default = %q, Settable = %v", p.Default, p.Settable)
+	}
+}
+
+// Red when ObjectInvestigatedOf changes its shape.
+func TestObjectInvestigatedOf(t *testing.T) {
+	if got := ObjectInvestigatedOf(77); got != "investigated:77" {
+		t.Errorf("ObjectInvestigatedOf(77) = %q", got)
 	}
 }

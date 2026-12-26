@@ -127,3 +127,29 @@ func TestMergeSeedsReplacesHash(t *testing.T) {
 		t.Error("receiver mutated")
 	}
 }
+
+func TestCreatedLocalFieldsRoundTrip(t *testing.T) {
+	c := Created{ExcludeLines: []string{"/lighthouse.toml", "/.lighthouse/"}, LocalFiles: []string{"CLAUDE.local.md"}}
+	if c.Empty() {
+		t.Fatal("Empty() true with local fields set")
+	}
+	root := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(root, ".lighthouse"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, filepath.FromSlash(Path)), Encode(c), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	got, found, err := Read(root)
+	if err != nil || !found {
+		t.Fatalf("read: found=%v err=%v", found, err)
+	}
+	if !reflect.DeepEqual(got, c) {
+		t.Errorf("round trip = %+v, want %+v", got, c)
+	}
+	merged := c.Merge(Created{ExcludeLines: []string{"/.lighthouse/", "/x"}, LocalFiles: []string{"a"}})
+	if !reflect.DeepEqual(merged.ExcludeLines, []string{"/lighthouse.toml", "/.lighthouse/", "/x"}) ||
+		!reflect.DeepEqual(merged.LocalFiles, []string{"CLAUDE.local.md", "a"}) {
+		t.Errorf("merge = %+v", merged)
+	}
+}

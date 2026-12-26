@@ -48,7 +48,7 @@ PLAN>>>
 // fenceBreaker breaks up a copy of a fence marker, so no data can close or reopen a block.
 var fenceBreaker = func() *strings.Replacer {
 	var pairs []string
-	for _, m := range []string{"QUESTION", "ISSUE", "SPEC", "PLAN"} {
+	for _, m := range []string{"QUESTION", "ISSUE", "SPEC", "PLAN", "RETURNED", "INVESTIGATED", "HANDOFF"} {
 		pairs = append(pairs, m+">>>", m+"> > >", "<<<"+m, "< < <"+m)
 	}
 	return strings.NewReplacer(pairs...)
@@ -65,19 +65,24 @@ func questionPromptOf(in dispatch.QuestionInput) string {
 func (e tickEnv) judgeQuestion(cfg judgeConfig) func(context.Context, dispatch.QuestionInput) (dispatch.QuestionVerdict, error) {
 	spec := judgeSpec{Model: tri.Model, Tools: "", Schema: questionSchema, Env: e.cleanJudgeEnv}
 	return func(ctx context.Context, in dispatch.QuestionInput) (dispatch.QuestionVerdict, error) {
-		dir, err := os.MkdirTemp("", "lighthouse-question-")
-		if err != nil {
-			return "", err
-		}
-		defer func() { _ = os.RemoveAll(dir) }()
-		sp := spec
-		sp.Timeout = answerTimeout
-		out, err := execJudge(ctx, dir, questionPromptOf(in), cfg, sp)
+		out, err := judgeInEmptyDir(ctx, "lighthouse-question-", questionPromptOf(in), cfg, spec)
 		if err != nil {
 			return "", err
 		}
 		return decodeQuestionVerdict(out)
 	}
+}
+
+// judgeInEmptyDir is one execJudge of prompt in a new empty temporary directory named after
+// prefix, which it removes afterwards, with answerTimeout as its timeout.
+func judgeInEmptyDir(ctx context.Context, prefix, prompt string, cfg judgeConfig, spec judgeSpec) ([]byte, error) {
+	dir, err := os.MkdirTemp("", prefix)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = os.RemoveAll(dir) }()
+	spec.Timeout = answerTimeout
+	return execJudge(ctx, dir, prompt, cfg, spec)
 }
 
 // decodeQuestionVerdict reads the envelope of claude's JSON output strictly: no is_error, a
@@ -119,23 +124,30 @@ func (e tickEnv) questionJudgeConfig(cfg judgeConfig, names []string) judgeConfi
 // the first call; nil without the table (the question then goes to a human). A read error is
 // returned at every call, so the question is reported unjudged and tick does not fail.
 func (e tickEnv) lazyQuestionJudge(qj *hostconfig.QuestionJudge) func(context.Context, dispatch.QuestionInput) (dispatch.QuestionVerdict, error) {
+	return lazyJudge(e, qj, e.judgeQuestion)
+}
+
+// lazyJudge is the judge build makes, with the settings file of qj read at the first call; nil
+// without qj. A read error is returned at every call.
+func lazyJudge[In, Out any](e tickEnv, qj *hostconfig.QuestionJudge, build func(judgeConfig) func(context.Context, In) (Out, error)) func(context.Context, In) (Out, error) {
 	if qj == nil {
 		return nil
 	}
 	var (
 		once sync.Once
-		fn   func(context.Context, dispatch.QuestionInput) (dispatch.QuestionVerdict, error)
+		fn   func(context.Context, In) (Out, error)
 		lerr error
 	)
-	return func(ctx context.Context, in dispatch.QuestionInput) (dispatch.QuestionVerdict, error) {
+	return func(ctx context.Context, in In) (Out, error) {
 		once.Do(func() {
 			var cfg judgeConfig
 			if cfg, lerr = loadJudgeConfig(qj.Settings); lerr == nil {
-				fn = e.judgeQuestion(e.questionJudgeConfig(cfg, qj.Env))
+				fn = build(e.questionJudgeConfig(cfg, qj.Env))
 			}
 		})
 		if lerr != nil {
-			return "", lerr
+			var zero Out
+			return zero, lerr
 		}
 		return fn(ctx, in)
 	}

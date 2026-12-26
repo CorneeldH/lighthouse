@@ -9,6 +9,14 @@ import (
 	"testing"
 )
 
+// Paths of the two settings files and lighthouse.toml of a local install (#1065), in the tests of
+// the checks that read hook registrations.
+const (
+	sharedSettingsFile = ".claude/settings.json"
+	localSettingsFile  = ".claude/settings.local.json"
+	localInstallTOML   = "[init]\nlocal = true\n"
+)
+
 // tree is a repo as files: path under the repo root -> content. A path that ends in "/" is an
 // empty directory.
 type tree map[string]string

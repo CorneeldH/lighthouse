@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"io"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -197,5 +198,19 @@ func TestInitLintHeadingPerExit(t *testing.T) {
 		if code != 0 || !strings.Contains(errOut, heading+"LINTMARK") {
 			t.Errorf("lint rc %d: init rc %d, stderr %q, want heading %q", rc, code, errOut, heading)
 		}
+	}
+}
+
+// Fails when the --local flag is not wired to initcmd.Options.Local: init then writes no
+// `[init] local = true` into lighthouse.toml.
+func TestInitLocalFlagIsWired(t *testing.T) {
+	stubAudit(t, func(agentaudit.Env, agentaudit.Options, io.Writer, io.Writer) int { return 0 })
+	code, _, errOut := runInit(t, "--yes", "--local")
+	if code != 0 {
+		t.Fatalf("exit %d, stderr %q", code, errOut)
+	}
+	b, err := os.ReadFile("lighthouse.toml")
+	if err != nil || !strings.Contains(string(b), "local = true") {
+		t.Errorf("lighthouse.toml = %q, %v; want [init] local = true", b, err)
 	}
 }

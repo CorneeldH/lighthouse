@@ -65,6 +65,8 @@
     --color-surface-container: var(--surface-container);
     --color-surface-container-high: var(--surface-container-high);
     --color-surface-raised: var(--surface-raised);
+    --color-human-surface: var(--human-surface);
+    --color-on-human-surface: var(--on-human-surface);
     --color-on-surface: var(--on-surface);
     --color-on-surface-variant: var(--on-surface-variant);
     --color-outline-variant: var(--outline-variant);
@@ -185,4 +187,12 @@
 /* Hatched block of the milestone bar. --ms-color is set on the element by the component. */
 .stripe {
   background: repeating-linear-gradient(135deg, var(--ms-color) 0 4px, transparent 4px 8px);
+}
+
+/* A person is at turn: the number of a needs action block, or its dot. The light data colours in
+   both themes, darkened so the number reaches 4.5:1. --ms-color is set by the component. */
+.human-pill {
+  color-scheme: light;
+  background: color-mix(in srgb, var(--ms-color) 80%, var(--human-pill-shade));
+  color: var(--on-human-pill);
 }

@@ -42,6 +42,22 @@ func Weights(in forge.PrioInputs, blockers map[int][]int, external map[int]bool)
 	return prioweight.Compute(issues, prioweight.Factors(ranks))
 }
 
+// MilestoneFacts reads from in whether the repo has open milestones, and which open issues sit in
+// one. A milestone counts with or without a `Priority:` rank.
+func MilestoneFacts(in forge.PrioInputs) (repoHas bool, open map[int]bool) {
+	numbers := make(map[int]bool, len(in.Milestones))
+	for _, m := range in.Milestones {
+		numbers[m.Number] = true
+	}
+	open = map[int]bool{}
+	for n, ms := range in.Issues {
+		if numbers[ms] {
+			open[n] = true
+		}
+	}
+	return len(in.Milestones) > 0, open
+}
+
 // BlockerGraph is the blockers map of Weights: for every board item of repo slug the issues of
 // the same repo it waits on. A blocker of another repo is dropped.
 func BlockerGraph(board []forge.BoardItem, slug string) map[int][]int {

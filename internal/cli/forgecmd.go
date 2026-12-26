@@ -83,20 +83,30 @@ func forgeOpenFrom(o *forgeOpener, cwd string) func(context.Context) (forge.Forg
 // forgeOpenWith opens the forge of the repo that load reads, with its token_env. A load error
 // and a missing token are an *exitError of exit 2 that carries the message.
 func forgeOpenWith(o *forgeOpener, load func() (repoconfig.Repo, error)) func(context.Context) (forge.Forge, error) {
+	open := repoForgeOpenWith(o, load)
 	return func(ctx context.Context) (forge.Forge, error) {
-		repo, err := load()
-		if err != nil {
-			return nil, &exitError{code: forgeExitUsage, err: err}
-		}
-		rf, err := o.forRepo(ctx, repo)
-		var te *forge.TokenError
-		if errors.As(err, &te) {
-			return nil, &exitError{code: forgeExitUsage, err: err}
-		}
+		rf, err := open(ctx)
 		if err != nil {
 			return nil, err
 		}
 		return rf.Forge, nil
+	}
+}
+
+// repoForgeOpenWith is forgeOpenWith with the login of the token: the same errors, the whole
+// repoForge.
+func repoForgeOpenWith(o *forgeOpener, load func() (repoconfig.Repo, error)) func(context.Context) (repoForge, error) {
+	return func(ctx context.Context) (repoForge, error) {
+		repo, err := load()
+		if err != nil {
+			return repoForge{}, &exitError{code: forgeExitUsage, err: err}
+		}
+		rf, err := o.forRepo(ctx, repo)
+		var te *forge.TokenError
+		if errors.As(err, &te) {
+			return repoForge{}, &exitError{code: forgeExitUsage, err: err}
+		}
+		return rf, err
 	}
 }
 

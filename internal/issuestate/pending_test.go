@@ -61,24 +61,24 @@ func TestPendingOpenReadsOnlyPendingMarkers(t *testing.T) {
 // (a) and (b): a block swaps needs_action for itself and posts one marker, a second block none.
 func TestApplyBlockSavesTheActionOnce(t *testing.T) {
 	f := &fakeForge{labels: []string{keyNeedsAction}}
-	e, err := Apply(context.Background(), f, 7, keyBlockedExternal, keyLabels)
+	e, err := Apply(context.Background(), f, 7, KeyBlockedExternal, keyLabels)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !e.SavedAction || !reflect.DeepEqual(f.labels, []string{keyBlockedExternal}) {
+	if !e.SavedAction || !reflect.DeepEqual(f.labels, []string{KeyBlockedExternal}) {
 		t.Errorf("Apply = %#v, labels %v; want saved and only blocked_external", e, f.labels)
 	}
 	if got := pendingKinds(f.comments); !reflect.DeepEqual(got, []string{kindPending}) {
 		t.Fatalf("comments = %v, want one pending marker", got)
 	}
 	f.labels = append(f.labels, keyNeedsAction) // a human sets needs_action next to the block by hand
-	if _, err := Apply(context.Background(), f, 7, keyBlockedIssue, keyLabels); err != nil {
+	if _, err := Apply(context.Background(), f, 7, KeyBlockedIssue, keyLabels); err != nil {
 		t.Fatal(err)
 	}
 	if len(f.comments) != 1 {
 		t.Errorf("comments = %d after the second block, want 1", len(f.comments))
 	}
-	if !reflect.DeepEqual(f.labels, []string{keyBlockedIssue}) {
+	if !reflect.DeepEqual(f.labels, []string{KeyBlockedIssue}) {
 		t.Errorf("labels = %v, want only blocked_issue", f.labels)
 	}
 }
@@ -86,17 +86,17 @@ func TestApplyBlockSavesTheActionOnce(t *testing.T) {
 // (g) A failed marker leaves needs_action; a second Apply posts it and swaps the label.
 func TestApplyMarkerFailureKeepsNeedsAction(t *testing.T) {
 	f := &fakeForge{labels: []string{keyNeedsAction}, commentErr: errors.New("down")}
-	if _, err := Apply(context.Background(), f, 7, keyBlockedExternal, keyLabels); err == nil {
+	if _, err := Apply(context.Background(), f, 7, KeyBlockedExternal, keyLabels); err == nil {
 		t.Fatal("Apply did not fail")
 	}
 	if len(f.edits) != 0 || !reflect.DeepEqual(f.labels, []string{keyNeedsAction}) {
 		t.Fatalf("edits %v, labels %v; want no edit and needs_action", f.edits, f.labels)
 	}
 	f.commentErr = nil
-	if _, err := Apply(context.Background(), f, 7, keyBlockedExternal, keyLabels); err != nil {
+	if _, err := Apply(context.Background(), f, 7, KeyBlockedExternal, keyLabels); err != nil {
 		t.Fatal(err)
 	}
-	if !reflect.DeepEqual(f.labels, []string{keyBlockedExternal}) || len(f.comments) != 1 {
+	if !reflect.DeepEqual(f.labels, []string{KeyBlockedExternal}) || len(f.comments) != 1 {
 		t.Errorf("labels %v, comments %d; want blocked_external and one marker", f.labels, len(f.comments))
 	}
 }
@@ -104,21 +104,21 @@ func TestApplyMarkerFailureKeepsNeedsAction(t *testing.T) {
 // A failed label edit after the marker: the second Apply posts no second marker and finishes.
 func TestApplyEditFailureAfterTheMarker(t *testing.T) {
 	f := &fakeForge{labels: []string{keyNeedsAction}, editErr: errors.New("down")}
-	if _, err := Apply(context.Background(), f, 7, keyBlockedExternal, keyLabels); err == nil {
+	if _, err := Apply(context.Background(), f, 7, KeyBlockedExternal, keyLabels); err == nil {
 		t.Fatal("Apply did not fail")
 	}
 	f.editErr = nil
-	if _, err := Apply(context.Background(), f, 7, keyBlockedExternal, keyLabels); err != nil {
+	if _, err := Apply(context.Background(), f, 7, KeyBlockedExternal, keyLabels); err != nil {
 		t.Fatal(err)
 	}
-	if !reflect.DeepEqual(f.labels, []string{keyBlockedExternal}) || len(f.comments) != 1 {
+	if !reflect.DeepEqual(f.labels, []string{KeyBlockedExternal}) || len(f.comments) != 1 {
 		t.Errorf("labels %v, comments %d; want blocked_external and one marker", f.labels, len(f.comments))
 	}
 }
 
 // (c) Restore puts needs_action back once the block is gone, for either block.
 func TestRestoreAfterTheBlock(t *testing.T) {
-	for _, block := range []string{keyBlockedIssue, keyBlockedExternal} {
+	for _, block := range []string{KeyBlockedIssue, KeyBlockedExternal} {
 		t.Run(block, func(t *testing.T) { restoreAfter(t, block) })
 	}
 }
@@ -155,8 +155,8 @@ func TestRestoreNothingToDo(t *testing.T) {
 		comments []protocol.Comment
 	}{
 		{"no marker", nil, nil},
-		{"blocked_issue still there", []string{keyBlockedIssue}, []protocol.Comment{{Body: PendingMarker()}}},
-		{"blocked_external still there", []string{keyBlockedExternal}, []protocol.Comment{{Body: PendingMarker()}}},
+		{"blocked_issue still there", []string{KeyBlockedIssue}, []protocol.Comment{{Body: PendingMarker()}}},
+		{"blocked_external still there", []string{KeyBlockedExternal}, []protocol.Comment{{Body: PendingMarker()}}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -174,7 +174,7 @@ func TestRestoreNothingToDo(t *testing.T) {
 
 // (h) A human who sets needs_action closes the marker: a later Restore does nothing.
 func TestApplyNeedsActionClosesTheMarker(t *testing.T) {
-	f := &fakeForge{labels: []string{keyBlockedExternal}, comments: []protocol.Comment{{Body: PendingMarker()}}}
+	f := &fakeForge{labels: []string{KeyBlockedExternal}, comments: []protocol.Comment{{Body: PendingMarker()}}}
 	if _, err := Apply(context.Background(), f, 7, keyNeedsAction, keyLabels); err != nil {
 		t.Fatal(err)
 	}

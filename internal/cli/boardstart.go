@@ -26,6 +26,12 @@ func newBoardStartCommandWith(o *forgeOpener) *cobra.Command {
 			"prints one line and still exits 0.\n" +
 			"With --reopen: Done becomes In progress, fail-closed (any deviation is a failure).\n" +
 			"Without [forge.board] both print `board: skipped` and exit 0.\n\n" +
+			"Both pass the block gate before In progress: an issue with an active blocker (open, no merged\n" +
+			"PR) keeps its status and prints `board: #<nr> stays at <status> (waits on #<x>)`, exit 0, with\n" +
+			"--reopen too (a refusal is no failure). The blockers come from the board read; a lone blocker\n" +
+			"at Controller on the board lets it through (#1004). board-start reads no run database, so the\n" +
+			"open-run branch of that exception does not apply. A failed board read lets the default mode\n" +
+			"through and fails --reopen.\n\n" +
 			"Exit: 0 ok or skipped | 1 --reopen failed (wrong usage or any deviation) | 2 broken config.",
 		DisableFlagParsing: true,
 		RunE: func(cmd *cobra.Command, args []string) error {

@@ -2,6 +2,7 @@
 area: packs
 summary: "The language packs (Go, Python, Shell, Node, PowerShell, Expo) and their gates: lint, imports, complexity, tests."
 packages:
+  - contract/gate
   - internal/complexity
   - internal/gate
   - internal/importcheck
@@ -36,6 +37,7 @@ paths:
 <!-- lighthouse:begin architecture -->
 | Unit | Description |
 |---|---|
+| [contract/gate](../../contract/gate) | Package gate_test is the flinch Contract suite of internal/gate: it proves the obligations in README.md through the exported API only (Go, Node, GoPackages, NodeTouches, Env). |
 | [internal/complexity](../../internal/complexity) | Package complexity measures the per-function complexity of the code in a repository. |
 | [internal/gate](../../internal/gate) | Package gate holds the test-gate selectors: they map the files of a commit to what a test command should run, and run it. |
 | [internal/importcheck](../../internal/importcheck) | Package importcheck is the gate on undeclared direct imports: it finds the projects of a repository per language, hands each to a Checker and combines the results into one exit code. |
@@ -64,10 +66,9 @@ paths:
 A language pack installs, per language, the gates an unattended run relies on: a linter and a
 formatter check on what a turn wrote, a gate on undeclared direct imports, and a selector that
 lets the test gate run only the tests a commit touches. The gates are bash hooks around the
-tool of the language, pinned and with a checked license; the Go side of lighthouse supplies the
-commands they call (`lighthouse gate`, `lighthouse imports check`, `lighthouse lint check`). A
-gate is made reliable by proof, a canary per rule, never by loosening its configuration until it
-is green.
+tool of the language, pinned and with a checked license; the Go side supplies the commands they
+call (`lighthouse gate`, `lighthouse imports check`, `lighthouse lint check`). A gate is made
+reliable by proof, a canary per rule, never by loosening its configuration until it is green. `contract/gate/` is a one-off flinch trial (#907): black-box tests of `internal/gate`, run by `go test ./...`; the flinch tool is not in go.mod, pack or CI.
 
 ## Main flows
 
@@ -97,7 +98,7 @@ is green.
   opt-out. The pins of deptry and knip live in `internal/importcheck/pins.go`. Details:
   [test-gate.md](../test-gate.md). The per-file Go import parse is `internal/importparse`, shared
   by `internal/importcheck` and `internal/designmetrics` (its import-layer axis), so both read
-  imports from one source.
+  imports from one source. `Check` returns a `Result` that `Run` prints; the CLI builds `--json` from it.
 - **Imports baseline.** `internal/importcheck/baseline.go` reads the `imports-baseline.toml` file in `.lighthouse`:
   one `[[finding]]` per language, file, rule and import, without a line number. With the file
   present every finding of `lighthouse imports check` ends in `[baseline]` or `[new]` and only a
@@ -109,11 +110,10 @@ is green.
   step are in place in a repo, and computes the floor: the blocking rules of the hook minus the
   rules that are not linter rules (`NON_LINTER_RULES` in the hook). A CI step it does not
   recognise is red, and lighthouse's own CI runs it as job `lint-check`. Details:
-  [lint-check.md](../lint-check.md).
-- **Node linters.** A Node root is wired with eslint or Biome (`@biomejs/biome` pinned exactly,
-  `biome.json(c)`, a CI step `biome check|lint|ci`); both present must both be wired. No linter
-  gives a finding proposing Biome (one binary for linter and formatter, `recommended` rules, one
-  `biome.json`; eslint needs a plugin choice first); `init` writes no config. `web/` stays eslint.
+  [lint-check.md](../lint-check.md). `Check` returns a `Result` that `Run` prints; the CLI builds `--json` from it.
+- **Node linters.** A Node root is wired with eslint or Biome (`@biomejs/biome` pinned exactly, `biome.json(c)`,
+  a CI step `biome check|lint|ci`); both present must both be wired. No linter gives a finding
+  proposing Biome (`recommended` rules, one `biome.json`); `init` writes none. `web/` stays eslint.
 - **Lint gates.** Go lints once per turn at Stop, only the checkouts in which the turn touched a
   Go path (`lighthouse turn-roots --match`); gofmt is the per-edit gate. The floor is read from
   the effective result (`golangci-lint linters --json`, `shellcheck-repo.sh --check-floor`),
@@ -225,7 +225,7 @@ is green.
   (N3).
   Exception: `pack/demo-video` ships its own Python (the engine of the demo-video skill). The pack
   is voluntary: only whoever turns it on needs `uv`, and the hooks and gates stay free of new
-  Python.
+  Python. The pack can also record a real environment (`lighthouse serve`) instead of mock data; `tests/pack/demo_video/test_real_environment.py` covers it.
 - A stand-alone `go vet` in the Go Stop hook: it ignores `.golangci.yml` and would block on old
   debt that `issues.new-from-rev` hides. Go lints once per turn, not per edit, because a package
   often does not compile halfway through a change.
