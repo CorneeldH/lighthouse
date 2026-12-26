@@ -26,15 +26,15 @@ func (t *Tx) ClaimOwner(ctx context.Context, runID, sessionID int64, source stri
 	return nil
 }
 
-// HasSetup reports whether the run or session has a setups row of any source.
-func (t *Tx) HasSetup(ctx context.Context, runID, sessionID int64) (bool, error) {
+// SetupSource is the source of the setups row of the run or session; "" when it has none.
+func (t *Tx) SetupSource(ctx context.Context, runID, sessionID int64) (string, error) {
 	o := byOwner(runID, sessionID, "")
-	var has bool
-	if err := t.tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM setups WHERE `+o.where+`)`, o.args...).
-		Scan(&has); err != nil {
-		return false, fmt.Errorf("telemetry: has setup: %w", err)
+	var src string
+	err := t.tx.QueryRowContext(ctx, `SELECT ifnull((SELECT source FROM setups WHERE `+o.where+` LIMIT 1), '')`, o.args...).Scan(&src)
+	if err != nil {
+		return "", fmt.Errorf("telemetry: setup source: %w", err)
 	}
-	return has, nil
+	return src, nil
 }
 
 // SessionOwnedBySource reports whether the session (harness, session key) has at least one usage

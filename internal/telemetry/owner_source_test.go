@@ -88,3 +88,47 @@ func TestClaimOwnerDeleteTombstone(t *testing.T) {
 		t.Errorf("%d tombstones of the kept otel row, want 0", n)
 	}
 }
+
+func TestSetupSource(t *testing.T) {
+	ctx := context.Background()
+	db := openDB(t)
+	sid := seedClaimOwner(t, db)
+	other, _, err := RecordSession(ctx, db, session("s2", Line{Branch: "main"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for owner, want := range map[int64]string{sid: "transcript", other: ""} {
+		var got string
+		err := InTransaction(ctx, db, func(tx *Tx) (err error) {
+			got, err = tx.SetupSource(ctx, 0, owner)
+			return err
+		})
+		if err != nil || got != want {
+			t.Errorf("SetupSource(session %d) = %q, %v; want %q", owner, got, err, want)
+		}
+	}
+}
+
+func TestSessionOwnedBySource(t *testing.T) {
+	ctx := context.Background()
+	db := openDB(t)
+	seedClaimOwner(t, db)
+	h := session("s1", Line{}).Harness
+	for _, c := range []struct {
+		key, source string
+		want        bool
+	}{
+		{"s1", "otel", true},
+		{"s1", "agentsview", false},
+		{"missing", "otel", false},
+	} {
+		var got bool
+		err := InTransaction(ctx, db, func(tx *Tx) (err error) {
+			got, err = tx.SessionOwnedBySource(ctx, h, c.key, c.source)
+			return err
+		})
+		if err != nil || got != c.want {
+			t.Errorf("SessionOwnedBySource(%s, %s) = %v, %v; want %v", c.key, c.source, got, err, c.want)
+		}
+	}
+}

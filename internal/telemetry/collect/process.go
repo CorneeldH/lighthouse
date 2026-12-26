@@ -447,8 +447,8 @@ const otelSource = "otel"
 
 // writeSetupAndUsage is the part the run path and the session path share. One source owns the
 // usage of an owner: OTel wins, so an owner with OTel usage gets no usage of another source, and
-// an OTel pass first removes the usage of the others. The setup stays a single row, written by
-// the first source that has one.
+// an OTel pass first removes the usage of the others. The setup stays a single row: the first
+// source that writes one owns it and refreshes it on later passes; another source leaves it alone.
 func writeSetupAndUsage(ctx context.Context, tx *telemetry.Tx, w writing) error {
 	setup, usage, err := w.decide(ctx, tx)
 	if err != nil {
@@ -465,21 +465,23 @@ func writeSetupAndUsage(ctx context.Context, tx *telemetry.Tx, w writing) error 
 	return writeUsage(ctx, tx, w)
 }
 
-// decide says what the source writes for the owner: its setup and its usage. An OTel pass claims
-// the usage of the owner; any other source leaves the usage of an owner that OTel owns alone.
+// decide says what the source writes for the owner: its setup when the owner has none or the
+// setup is its own, and its usage. An OTel pass claims the usage of the owner; any other source
+// leaves the usage of an owner that OTel owns alone.
 func (w writing) decide(ctx context.Context, tx *telemetry.Tx) (setup, usage bool, err error) {
-	has, err := tx.HasSetup(ctx, w.runID, w.sessionID)
+	setupSrc, err := tx.SetupSource(ctx, w.runID, w.sessionID)
 	if err != nil {
 		return false, false, err
 	}
+	setup = setupSrc == "" || setupSrc == w.source
 	if w.source == otelSource {
-		return !has, true, tx.ClaimOwner(ctx, w.runID, w.sessionID, otelSource)
+		return setup, true, tx.ClaimOwner(ctx, w.runID, w.sessionID, otelSource)
 	}
 	owned, err := tx.OwnedBySource(ctx, w.runID, w.sessionID, otelSource)
 	if err != nil {
 		return false, false, err
 	}
-	return !owned || !has, !owned, nil
+	return setup, !owned, nil
 }
 
 func writeSetup(ctx context.Context, tx *telemetry.Tx, w writing) error {
