@@ -78,8 +78,8 @@ func TestMigrateTwice(t *testing.T) {
 	if !reflect.DeepEqual(schema1, schema2) || v1 != v2 {
 		t.Errorf("schema changed on second open:\n%v (v%d)\n%v (v%d)", schema1, v1, schema2, v2)
 	}
-	if v2 != 42 {
-		t.Errorf("user_version = %d, want 42", v2)
+	if v2 != 43 {
+		t.Errorf("user_version = %d, want 43", v2)
 	}
 	assertTwiceTables(t, s.DB)
 	assertTwiceColumns(t, s.DB)
@@ -107,7 +107,7 @@ func assertTwiceTables(t *testing.T, db *sql.DB) {
 		tables = append(tables, name)
 	}
 	_ = rows.Close()
-	if want := []string{"action_failures", "brake_faults", "findings", "hub_levellog", "hub_machines", "hub_origin", "hub_traj_attr", "meta", "otel_events", "otel_files", "recoveries", "recovery_items", "review_runs", "runs", "schedule_slots", "scheduled_seen", "score_config_labels", "score_config_subjects", "score_configs", "scores", "sessions", "setup_switches", "setups", "source_compare", "source_diff", "source_status", "sync_counter", "sync_tombstones", "tick_state", "trajectories", "trajectory_clocks", "trajectory_events", "usage"}; !reflect.DeepEqual(tables, want) {
+	if want := []string{"action_failures", "brake_faults", "findings", "hub_levellog", "hub_machines", "hub_origin", "hub_traj_attr", "meta", "otel_events", "otel_files", "recoveries", "recovery_items", "review_runs", "runs", "schedule_slots", "scheduled_seen", "score_config_labels", "score_config_subjects", "score_configs", "scores", "sessions", "setup_switches", "setups", "source_compare", "source_diff", "source_status", "sync_counter", "sync_tombstones", "tick_state", "trajectories", "trajectory_clocks", "trajectory_events", "triage_estimates", "usage"}; !reflect.DeepEqual(tables, want) {
 		t.Errorf("tables = %v, want %v", tables, want)
 	}
 }
@@ -1826,8 +1826,8 @@ func TestMigrate0033KeepsSessions(t *testing.T) {
 	if err := migrate(ctx, db, migrationFS); err != nil {
 		t.Fatalf("migrate to 33: %v", err)
 	}
-	if v := userVersion(t, db); v != 42 {
-		t.Fatalf("user_version = %d, want 42", v)
+	if v := userVersion(t, db); v != 43 {
+		t.Fatalf("user_version = %d, want 43", v)
 	}
 	if got := queryInt(t, db, `SELECT count(*) FROM sessions`); got != 2 {
 		t.Fatalf("sessions = %d, want 2", got)
@@ -1971,4 +1971,23 @@ func TestMigrationTrajectoryClocks0041(t *testing.T) {
 		VALUES (1, 'dev_shape', 5, 'measured', 't2')`)
 	mustExec(t, db, `INSERT INTO trajectory_clocks (trajectory_id, clock, reason, state, measured_at)
 		VALUES (1, 'agent_cost', 'no transcript', 'not_measurable', 't1')`)
+}
+
+const insertEstimate = `INSERT INTO triage_estimates
+	(repo, issue, version, clock, size, reason, model, triage_version, estimated_at)
+	VALUES ('o/r', 1, ?, ?, ?, ?, 'opus', 1, 't1')`
+
+func TestMigrationTriageEstimates0043(t *testing.T) {
+	db := bareDB(t)
+	if err := migrate(context.Background(), db, migrationFS); err != nil {
+		t.Fatalf("migrate: %v", err)
+	}
+	mustExec(t, db, insertEstimate, 1, "dev", "M", "")
+	mustExec(t, db, insertEstimate, 1, "agent", "unknown", "no facts")
+	wantFail(t, db, "unknown clock", insertEstimate, 1, "bogus", "M", "")
+	wantFail(t, db, "unknown size", insertEstimate, 1, "lead", "XXL", "")
+	wantFail(t, db, "unknown without reason", insertEstimate, 1, "lead", "unknown", "")
+	wantFail(t, db, "known size with reason", insertEstimate, 1, "lead", "S", "why")
+	wantFail(t, db, "duplicate key", insertEstimate, 1, "dev", "L", "")
+	mustExec(t, db, insertEstimate, 2, "dev", "L", "")
 }
