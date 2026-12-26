@@ -44,6 +44,11 @@ type Row struct {
 	// Decision is the JSON of the decision.Decision of the run, "" when it has none and
 	// LegacyDecision on every row from before migration 0033.
 	Decision string
+	// PermissionDecision is the decision key of the permission point the agent judged for the
+	// prompt the run stopped on (ReleasePermission), "" for every other run. AllowRule is the allow
+	// rule the resume of its session launches with after an allow, "" otherwise.
+	PermissionDecision string
+	AllowRule          string
 }
 
 // LegacyDecision marks a run row from before migration 0033: no decision was taken for it.
@@ -75,7 +80,7 @@ const rowColumns = `id, coalesce(issue, 0), coalesce(schedule, ''), session_id, 
 	command, prompt, branch, profile, node, started_at, coalesce(ended_at, ''), ended_at IS NULL, coalesce(outcome, ''), coalesce(reason, ''),
 	merge_sha, merge_error, pushed_sha, start_sha, verdict, coalesce(pr_at, ''),
 	measure_dirty, measure_unpushed, coalesce(measure_remote_sha, ''), cause,
-	coalesce(permission_prompt, ''), decision`
+	coalesce(permission_prompt, ''), decision, coalesce(permission_decision, ''), coalesce(allow_rule, '')`
 
 // scanRow reads a row selected with rowColumns, after any lead destinations
 // for columns selected before them.
@@ -85,7 +90,8 @@ func scanRow(rows interface{ Scan(...any) error }, lead ...any) (Row, error) {
 	var dirty, unpushed sql.NullBool
 	dest := append(lead, &r.ID, &r.Issue, &r.Schedule, &r.SessionID, &r.Mode, &r.Trigger, &r.TriggerKey, &r.Attempt,
 		&r.Command, &r.Prompt, &r.Branch, &r.Profile, &r.Node, &started, &ended, &r.Open, &outcome, &r.Reason, &r.MergeSHA, &r.MergeError, &r.PushedSHA,
-		&r.StartSHA, &r.Verdict, &prAt, &dirty, &unpushed, &r.MeasureRemoteSHA, &r.Cause, &r.PermissionPrompt, &r.Decision)
+		&r.StartSHA, &r.Verdict, &prAt, &dirty, &unpushed, &r.MeasureRemoteSHA, &r.Cause, &r.PermissionPrompt, &r.Decision,
+		&r.PermissionDecision, &r.AllowRule)
 	if err := rows.Scan(dest...); err != nil {
 		return Row{}, fmt.Errorf("runs: scan history row: %w", err)
 	}

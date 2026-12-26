@@ -142,7 +142,7 @@ func TestLoadTimelinePermissionStopIsNoTakeover(t *testing.T) {
 	ctx := context.Background()
 	db := openDB(t)
 	stop := takeRun(t, db, "o/r", 7, "start:7", "start")
-	if err := runs.ReleasePermission(ctx, db, stop, "permission", "resume prompt", mins(30)); err != nil {
+	if err := runs.ReleasePermission(ctx, db, stop, "permission", runs.PermissionClose{Prompt: "resume prompt"}, mins(30)); err != nil {
 		t.Fatalf("ReleasePermission: %v", err)
 	}
 	back, err := runs.Take(ctx, db, takeAt(t, "o/r", 7, "answer", "answer:9", mins(40)))

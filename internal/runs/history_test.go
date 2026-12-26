@@ -66,7 +66,7 @@ func TestReleasePermissionKeepsPrompt(t *testing.T) {
 	db := openDB(t)
 	const prompt = "Het pad bestaat niet.\n\n`/w/x.go`"
 	stopped := takeAndClose(t, db, "start:7", func(id int64) error {
-		return ReleasePermission(ctx, db, id, "wacht op permissie", prompt, time.Now())
+		return ReleasePermission(ctx, db, id, "wacht op permissie", PermissionClose{Prompt: prompt}, time.Now())
 	})
 	takeAndClose(t, db, "answer:9", func(id int64) error { return Release(ctx, db, id, Returned, "x", time.Now()) })
 	got, err := History(ctx, db, "owner/a")
@@ -79,8 +79,32 @@ func TestReleasePermissionKeepsPrompt(t *testing.T) {
 	if got[1].PermissionPrompt != "" {
 		t.Errorf("plain row PermissionPrompt = %q, want empty", got[1].PermissionPrompt)
 	}
-	if err := ReleasePermission(ctx, db, stopped, "again", "other", time.Now()); !errors.Is(err, ErrNotOpen) {
+	if err := ReleasePermission(ctx, db, stopped, "again", PermissionClose{Prompt: "other"}, time.Now()); !errors.Is(err, ErrNotOpen) {
 		t.Errorf("second ReleasePermission = %v, want ErrNotOpen", err)
+	}
+}
+
+// ReleasePermission keeps the decision key and the allow rule of the permission point next to the
+// prompt, and History reads all three back; a plain Release leaves both empty. Red when the close
+// writer, rowColumns or the scan dest drops either column.
+func TestReleasePermissionKeepsDecisionAndRule(t *testing.T) {
+	ctx := context.Background()
+	db := openDB(t)
+	want := PermissionClose{Prompt: "ga door", Decision: "decision:permission:s:Edit:%2Fw%2Fx.go", AllowRule: "Edit(//w/x.go)"}
+	takeAndClose(t, db, "start:7", func(id int64) error {
+		return ReleasePermission(ctx, db, id, "permissie", want, time.Now())
+	})
+	takeAndClose(t, db, "answer:9", func(id int64) error { return Release(ctx, db, id, Returned, "x", time.Now()) })
+	got, err := History(ctx, db, "owner/a")
+	if err != nil || len(got) != 2 {
+		t.Fatalf("History = %+v (err %v), want two rows", got, err)
+	}
+	r := got[0]
+	if r.PermissionPrompt != want.Prompt || r.PermissionDecision != want.Decision || r.AllowRule != want.AllowRule {
+		t.Errorf("stopped row = %q/%q/%q, want %+v", r.PermissionPrompt, r.PermissionDecision, r.AllowRule, want)
+	}
+	if got[1].PermissionDecision != "" || got[1].AllowRule != "" {
+		t.Errorf("plain row = %q/%q, want empty", got[1].PermissionDecision, got[1].AllowRule)
 	}
 }
 

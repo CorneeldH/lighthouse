@@ -399,7 +399,7 @@ func (ap applier) closeAs(ctx context.Context, a Action) error {
 	if a.PermissionPrompt == "" {
 		return ap.closeRun(ctx, a.RunID, a.Outcome, closeReason(a))
 	}
-	err := runs.ReleasePermission(ctx, ap.env.DB, a.RunID, closeReason(a), a.PermissionPrompt, ap.env.Now())
+	err := runs.ReleasePermission(ctx, ap.env.DB, a.RunID, closeReason(a), runs.PermissionClose{Prompt: a.PermissionPrompt}, ap.env.Now())
 	if errors.Is(err, runs.ErrNotOpen) {
 		ap.logf("run %d: already closed", a.RunID)
 		return nil
