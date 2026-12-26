@@ -70,7 +70,7 @@ vergelijking minstens 14 dagen beslaat. Omschakelen naar agentsview als bron van
   regel `compare: skipped session <id> (<fout>)`); is agentsview onbereikbaar of vraagt het om
   authenticatie, dan worden de al vergeleken sessies bewaard en stopt de pas met
   `compare: skipped (<toestand>)`. De volgende ronde probeert de rest opnieuw.
-- `not_configured` en `disabled` drukken geen compare-regel af; elke andere toestand dan `ok`
-  drukt `compare: skipped (<toestand>)`.
+- `not_configured` en `disabled` drukken geen compare-regel af; `no_codex_source` vergelijkt
+  gewoon, want agentsview antwoordde. Elke andere toestand drukt `compare: skipped (<toestand>)`.
 - De tabel van `telemetry compare` toont alleen open verschillen; opgeloste staan in `--json`.
 - De eerste `--since-last`-pas na de upgrade vergelijkt elk transcript eenmaal.
