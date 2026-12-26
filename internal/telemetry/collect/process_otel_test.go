@@ -2,6 +2,7 @@ package collect
 
 import (
 	"database/sql"
+	"fmt"
 	"testing"
 	"time"
 
@@ -206,5 +207,72 @@ func TestOtelRunSession(t *testing.T) {
 	}
 	if n := count(t, db, `SELECT count(*) FROM usage WHERE run_id IS NOT NULL AND source = 'otel' AND cost_kind = 'reported'`); n != 1 {
 		t.Errorf("%d otel usage rows on the run, want 1", n)
+	}
+}
+
+func TestSessionInBothSourcesCountsOnce(t *testing.T) {
+	const onlySID = "sess-transcript-only"
+	orders := map[string]func(t *testing.T, db *sql.DB, opt Options){
+		"transcript_first": func(t *testing.T, db *sql.DB, opt Options) {
+			process(t, db, transcriptS("main"), opt)
+			process(t, db, otelSess(otelSID, "claude-code", otelModel, 0), opt)
+		},
+		"otel_first": func(t *testing.T, db *sql.DB, opt Options) {
+			process(t, db, otelSess(otelSID, "claude-code", otelModel, 0), opt)
+			process(t, db, transcriptS("main"), opt)
+		},
+	}
+	for name, run := range orders {
+		t.Run(name, func(t *testing.T) {
+			db := openDB(t)
+			opt := otelOpts(t)
+			run(t, db, opt)
+			if n := count(t, db, `SELECT count(*) FROM sessions WHERE session_key = '`+otelSID+`'`); n != 1 {
+				t.Errorf("%d sessions, want 1", n)
+			}
+			if n := count(t, db, `SELECT count(*) FROM usage u JOIN sessions s ON s.id = u.session_id WHERE s.session_key = '`+otelSID+`'`); n != 1 {
+				t.Errorf("%d usage rows, want 1 (one model)", n)
+			}
+			if got, want := usageOf(t, db, otelSID), []string{"otel " + otelModel + " reported"}; !equalStrings(got, want...) {
+				t.Errorf("usage = %v, want %v", got, want)
+			}
+		})
+	}
+
+	t.Run("transcript_only_keeps_origin", func(t *testing.T) {
+		db := openDB(t)
+		process(t, db, source(onlySID, base.Add(4*time.Hour),
+			tline{min: 0, branch: "main"},
+			tline{min: 1, branch: "main", id: "m1", model: known, out: 50}), otelOpts(t))
+		if got, want := usageOf(t, db, onlySID), []string{"transcript " + known + " estimate"}; !equalStrings(got, want...) {
+			t.Errorf("usage = %v, want %v", got, want)
+		}
+	})
+}
+
+func TestSecondRunChangesNothing(t *testing.T) {
+	snapshot := func(db *sql.DB) [4]string {
+		var sum sql.NullString
+		if err := db.QueryRow(`SELECT group_concat(source || model || input_tokens || output_tokens || ifnull(cost,''), '|') FROM (SELECT * FROM usage ORDER BY id)`).Scan(&sum); err != nil {
+			t.Fatal(err)
+		}
+		return [4]string{
+			fmt.Sprint(count(t, db, `SELECT count(*) FROM sessions`)),
+			fmt.Sprint(count(t, db, `SELECT count(*) FROM usage`)),
+			fmt.Sprint(count(t, db, `SELECT count(*) FROM setups`)),
+			sum.String,
+		}
+	}
+	db := openDB(t)
+	opt := otelOpts(t)
+	pass := func() {
+		process(t, db, transcriptS("main"), opt)
+		process(t, db, otelSess(otelSID, "claude-code", otelModel, 0), opt)
+	}
+	pass()
+	before := snapshot(db)
+	pass()
+	if after := snapshot(db); after != before {
+		t.Errorf("second run changed the database: before %v, after %v", before, after)
 	}
 }
