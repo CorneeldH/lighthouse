@@ -68,7 +68,7 @@ formatter check on what a turn wrote, a gate on undeclared direct imports, and a
 lets the test gate run only the tests a commit touches. The gates are bash hooks around the
 tool of the language, pinned and with a checked license; the Go side supplies the commands they
 call (`lighthouse gate`, `lighthouse imports check`, `lighthouse lint check`). A gate is made
-reliable by proof, a canary per rule, never by loosening its configuration until it is green. `contract/gate/` is a one-off flinch trial (#907): the contract of `internal/gate` with black-box tests, not in go.mod, pack or CI.
+reliable by proof, a canary per rule, never by loosening its configuration until it is green. `contract/gate/` is a one-off flinch trial (#907): the contract of `internal/gate` with black-box tests that run with `go test ./...`; the flinch tool itself is not in go.mod, pack or CI.
 
 ## Main flows
 

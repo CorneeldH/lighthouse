@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	"github.com/CorneeldH/lighthouse/internal/gate"
+	"github.com/CorneeldH/lighthouse/internal/stubbin"
 )
 
 // Contract: gate/A1
@@ -113,7 +114,7 @@ func goModule(t *testing.T) string {
 	}
 	write("go.mod", "module example.com/m\n\ngo 1.21\n")
 	write("a/a.go", "package a\n")
-	write("b/b.go", "package b\n")
+	write("b/b.go", "package b\n\nimport _ \"example.com/m/a\"\n")
 	return dir
 }
 
@@ -180,6 +181,7 @@ func TestGoPackagesMissingFileDeepUnderSymlink(t *testing.T) {
 
 // Contract: gate/A5
 func TestGoWithoutFilesRunsAll(t *testing.T) {
+	stubbin.RequirePOSIX(t, "runs echo, false or sh as the command")
 	rc, out, _ := runGo(t, t.TempDir(), "", "--", "echo")
 	if rc != 0 || out != "./...\n" {
 		t.Errorf("rc=%d out=%q, want 0 and ./...", rc, out)
@@ -192,6 +194,7 @@ func TestGoWithoutFilesRunsAll(t *testing.T) {
 
 // Contract: gate/A6
 func TestGoTouchedPackageIsSelected(t *testing.T) {
+	stubbin.RequirePOSIX(t, "runs echo, false or sh as the command")
 	dir := goModule(t)
 	rc, out, errOut := runGo(t, dir, filesList(t, dir, "a/a.go"), "--", "echo")
 	if rc != 0 {
@@ -201,10 +204,15 @@ func TestGoTouchedPackageIsSelected(t *testing.T) {
 	if want := "gate-go: example.com/m/a\nexample.com/m/a\n"; out != want {
 		t.Errorf("stdout = %q, want %q", out, want)
 	}
+	// b imports a, yet touching only a must not select b (importers are not selected).
+	if strings.Contains(out, "example.com/m/b") {
+		t.Errorf("importer b was selected: %q", out)
+	}
 }
 
 // Contract: gate/A6
 func TestGoSeveralPackagesAreSelectedInOrder(t *testing.T) {
+	stubbin.RequirePOSIX(t, "runs echo, false or sh as the command")
 	dir := goModule(t)
 	rc, out, errOut := runGo(t, dir, filesList(t, dir, "b/b.go", "a/a.go"), "--", "echo")
 	if rc != 0 {
@@ -217,6 +225,7 @@ func TestGoSeveralPackagesAreSelectedInOrder(t *testing.T) {
 
 // Contract: gate/A6
 func TestGoSymlinkedCwdSelectsPackage(t *testing.T) {
+	stubbin.RequirePOSIX(t, "runs echo, false or sh as the command")
 	dir := goModule(t)
 	link := filepath.Join(t.TempDir(), "link")
 	if err := os.Symlink(dir, link); err != nil {
@@ -230,6 +239,7 @@ func TestGoSymlinkedCwdSelectsPackage(t *testing.T) {
 
 // Contract: gate/A7
 func TestGoNothingTouchedIsSkipped(t *testing.T) {
+	stubbin.RequirePOSIX(t, "runs echo, false or sh as the command")
 	dir := goModule(t)
 	rc, out, _ := runGo(t, dir, filesList(t, dir, "README.md"), "--", "false")
 	if rc != 0 || out != "gate-go: skipped — the commit touches no Go package\n" {
@@ -239,6 +249,7 @@ func TestGoNothingTouchedIsSkipped(t *testing.T) {
 
 // Contract: gate/A8
 func TestGoCommandExitCodePassesThrough(t *testing.T) {
+	stubbin.RequirePOSIX(t, "runs echo, false or sh as the command")
 	dir := goModule(t)
 	rc, _, _ := runGo(t, dir, filesList(t, dir, "a/a.go"), "--", "sh", "-c", "exit 7")
 	if rc != 7 {
@@ -248,6 +259,7 @@ func TestGoCommandExitCodePassesThrough(t *testing.T) {
 
 // Contract: gate/A8
 func TestGoSignalledCommandIsRed(t *testing.T) {
+	stubbin.RequirePOSIX(t, "runs echo, false or sh as the command")
 	if runtime.GOOS == "windows" {
 		t.Skip("Windows has no POSIX signals")
 	}
@@ -259,6 +271,7 @@ func TestGoSignalledCommandIsRed(t *testing.T) {
 
 // Contract: gate/A9
 func TestGoListFailureKeepsItsStderr(t *testing.T) {
+	stubbin.RequirePOSIX(t, "runs echo, false or sh as the command")
 	dir := goModule(t)
 	if err := os.WriteFile(filepath.Join(dir, "a", "a.go"), []byte("package a\nimport (\n"), 0o644); err != nil {
 		t.Fatal(err)
@@ -289,6 +302,7 @@ func TestGoUsageErrorIsUnchecked(t *testing.T) {
 
 // Contract: gate/A9
 func TestGoMissingFilesListIsUnchecked(t *testing.T) {
+	stubbin.RequirePOSIX(t, "runs echo, false or sh as the command")
 	dir := goModule(t)
 	rc, out, errOut := runGo(t, dir, filepath.Join(dir, "nope.txt"), "--", "echo")
 	if rc != gate.Unchecked || !strings.Contains(errOut, "cannot read the changed files") || out != "" {
@@ -298,6 +312,7 @@ func TestGoMissingFilesListIsUnchecked(t *testing.T) {
 
 // Contract: gate/A9
 func TestGoMissingGoIsUnchecked(t *testing.T) {
+	stubbin.RequirePOSIX(t, "runs echo, false or sh as the command")
 	dir := t.TempDir()
 	files := filesList(t, dir, "a/a.go")
 	t.Setenv("PATH", t.TempDir())

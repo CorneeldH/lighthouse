@@ -460,6 +460,7 @@ func TestNodeUnreadableListIsUnchecked(t *testing.T) {
 //
 // Contract: gate/A16
 func TestNodeMissingModulesHintQuotesTheDir(t *testing.T) {
+	stubbin.RequirePOSIX(t, "runs the fix hint through bash")
 	// Without node_modules Node returns unchecked before npm runs, so the stubs only need to exist.
 	root, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
