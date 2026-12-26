@@ -12,6 +12,7 @@ package prioweight
 
 import (
 	"math"
+	"slices"
 	"sort"
 )
 
@@ -93,30 +94,31 @@ func newGraph(issues []Issue) *graph {
 	for _, bs := range g.blockers {
 		sort.Ints(bs)
 	}
-	g.stuck = make([]bool, ncomp)
-	done := make([]bool, ncomp)
-	var isStuck func(c int) bool
-	isStuck = func(c int) bool {
+	g.stuck = stuckComponents(issues, g.members, g.blockers)
+	return g
+}
+
+// stuckComponents marks the components that are stuck: one with an External member, or waiting on a
+// stuck component. blockers is the acyclic graph of the condensed components.
+func stuckComponents(issues []Issue, members, blockers [][]int) []bool {
+	stuck := make([]bool, len(members))
+	done := make([]bool, len(members))
+	var visit func(c int)
+	visit = func(c int) {
 		if done[c] {
-			return g.stuck[c]
+			return
 		}
 		done[c] = true
-		for _, m := range g.members[c] {
-			if issues[m].External {
-				g.stuck[c] = true
-			}
+		stuck[c] = slices.ContainsFunc(members[c], func(m int) bool { return issues[m].External })
+		for _, b := range blockers[c] {
+			visit(b)
+			stuck[c] = stuck[c] || stuck[b]
 		}
-		for _, b := range g.blockers[c] {
-			if isStuck(b) {
-				g.stuck[c] = true
-			}
-		}
-		return g.stuck[c]
 	}
-	for c := range g.stuck {
-		isStuck(c)
+	for c := range stuck {
+		visit(c)
 	}
-	return g
+	return stuck
 }
 
 // counting returns the blockers of component d whose share is counted: all of them, or when d is

@@ -24,9 +24,10 @@ func PriorityBand(priority string) int {
 
 // Weights is the prio weight of #445 of every open issue in in: the factor of its milestone,
 // from the `Priority: N` rank in the descriptions of the open milestones, plus the factors of
-// the issues that wait on it, shared among their blockers (see package prioweight). external marks the
-// issues that carry blocked_external (ExternalIssues): stuck work. blockers maps an issue to the issues of the same repo it waits on;
-// a blocker that is not an open issue of in counts for nothing.
+// the issues that wait on it, shared among their blockers (see package prioweight).
+// blockers maps an issue to the issues of the same repo it waits on; a blocker that is not an
+// open issue of in counts for nothing. external marks the issues that carry blocked_external
+// (ExternalIssues): stuck work.
 func Weights(in forge.PrioInputs, blockers map[int][]int, external map[int]bool) map[int]float64 {
 	ranks := make(map[int]int, len(in.Milestones))
 	for _, m := range in.Milestones {
@@ -59,7 +60,9 @@ func BlockerGraph(board []forge.BoardItem, slug string) map[int][]int {
 }
 
 // ExternalIssues is the external map of Weights: the issues of repo slug on board that carry the
-// blocked_external label, by the name configured in l. A repo without that name has none.
+// blocked_external label, by the name configured in l. A repo without that name has none. Tick and
+// triage take it from the board items only, so an off-board issue with blocked_external counts as
+// stuck in /api/priorities but not there: the same board-only divergence as BlockerGraph.
 func ExternalIssues(board []forge.BoardItem, slug string, l repoconfig.Labels) map[int]bool {
 	external := map[int]bool{}
 	if l.BlockedExternal == "" {

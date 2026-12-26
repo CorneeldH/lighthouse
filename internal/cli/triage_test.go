@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -1636,18 +1637,6 @@ func TestTriageOrdersByPrioWeight(t *testing.T) {
 			fx.onBoard(8, "t1", nil)
 			fx.onBoard(9, "c1", blockedBy("o/r", 8)) // #9 waits on #8: #8 weighs more
 		}, 8},
-		{"blocked_external issue waiting on #8 gives it nothing", func(fx *triageFix) {
-			fx.srv.Milestones = []map[string]any{{"number": 1, "title": "M1", "state": "open", "description": "Priority: 1"}}
-			for _, n := range []int{7, 8} {
-				fx.issue(n, "2-area:cli")["milestone"] = fx.srv.Milestones[0]
-			}
-			fx.issue(9, "3-blocked-external")["milestone"] = fx.srv.Milestones[0]
-			fx.onBoard(7, "t1", nil)
-			fx.onBoard(8, "t1", nil)
-			stuck := blockedBy("o/r", 8)
-			stuck["labels"] = map[string]any{"nodes": []any{map[string]any{"name": "3-blocked-external"}}}
-			fx.onBoard(9, "c1", stuck) // stuck work counts only stuck blockers: equal weights
-		}, 7},
 		{"board blocker of another repo", func(fx *triageFix) {
 			fx.srv.Milestones = []map[string]any{{"number": 1, "title": "M1", "state": "open", "description": "Priority: 1"}}
 			for _, n := range []int{7, 8, 9} {
@@ -1674,9 +1663,45 @@ func TestTriageOrdersByPrioWeight(t *testing.T) {
 	}
 }
 
+// Classification: contract. Fails when triage does not pass blocked_external (by the configured
+// label name) to the prio weight: #9 carries it and waits on #8, so #8 gets nothing from #9 and
+// ties with #7, which is judged first (lowest number). Without it #8 would weigh more and go first.
+func TestTriageStuckWaiterGivesItsBlockerNothing(t *testing.T) {
+	fx := triageFixture(t, withTriage("max_forwarded = 1\n"))
+	ms := `{"number": 1, "title": "M1", "state": "open", "description": "Priority: 1"}`
+	fx.srv.Milestones = []map[string]any{jsonObject(t, ms)}
+	for n, label := range map[int]string{7: "2-area:cli", 8: "2-area:cli", 9: "3-blocked-external"} {
+		maps.Copy(fx.issue(n, label), jsonObject(t, `{"milestone": `+ms+`}`))
+	}
+	fx.onBoard(7, "t1", nil)
+	fx.onBoard(8, "t1", nil)
+	stuck := jsonObject(t, `{"blockedBy": {"nodes": [{"number": 8, "state": "OPEN", "repository": {"nameWithOwner": "o/r"}}]},
+		"labels": {"nodes": [{"name": "3-blocked-external"}]}}`)
+	fx.onBoard(9, "c1", stuck)
+	for _, n := range []int{7, 8} {
+		fx.judge.answers[n] = forward(n)
+	}
+	if _, errOut, err := fx.run(triageOpts{}); err != nil {
+		t.Fatalf("triage = %v\n%s", err, errOut)
+	}
+	if got := fx.judge.called(); !slices.Equal(got, []int{7}) {
+		t.Errorf("judged %v, want [7]", got)
+	}
+}
+
 // Classification: logic. Fails when label mode still demands a board in --dry-run.
 func TestBoardReadyLabelMode(t *testing.T) {
 	if err := boardReady(repoconfig.Repo{Kind: "github", StatusMode: "labels"}); err != nil {
 		t.Errorf("boardReady in label mode = %v, want nil", err)
 	}
+}
+
+// jsonObject decodes a JSON object literal of a test.
+func jsonObject(t *testing.T, doc string) map[string]any {
+	t.Helper()
+	var m map[string]any
+	if err := json.Unmarshal([]byte(doc), &m); err != nil {
+		t.Fatalf("bad test JSON %s: %v", doc, err)
+	}
+	return m
 }
