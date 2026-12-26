@@ -120,7 +120,7 @@ type execCall struct {
 }
 
 func fakeEnv(root string, calls *[]execCall, out []byte, code int) Env {
-	return Env{Root: root, LookPath: npxFound, Exec: func(dir string, argv []string, _ []string) ([]byte, []byte, int, error) {
+	return Env{Root: root, CacheDir: os.TempDir(), LookPath: npxFound, Exec: func(dir string, argv []string, _ []string) ([]byte, []byte, int, error) {
 		*calls = append(*calls, execCall{dir, argv})
 		return out, nil, code, nil
 	}}
