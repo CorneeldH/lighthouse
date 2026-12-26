@@ -42,6 +42,7 @@ Generated from the cobra tree by `TestCLIInventory`; do not edit by hand. Each c
 | `checkpoint-scan run-bounded` | no | it runs another command and passes its output through | yes | yes | none |
 | `checkpoint-scan scan` | no | a step of the git pre-push hook: git shows its output to the person who pushes | yes | yes | none |
 | `cleanup` | no | flag | yes | yes | none |
+| `coconut-audit` | no | flag | yes | yes | none |
 | `codex-usage` | no | a parent command: without a subcommand it only reports a usage error | a parent command: the examples belong to its subcommands | yes | none |
 | `codex-usage budget` | no | default | yes | yes | none |
 | `codex-usage read` | no | default | yes | yes | none |
