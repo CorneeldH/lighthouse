@@ -8,8 +8,6 @@ import (
 	"github.com/CorneeldH/lighthouse/internal/protocol"
 )
 
-func strp(s string) *string { return &s }
-
 func byQuestion(t *testing.T, items []Item, q string) Item {
 	t.Helper()
 	for _, it := range items {

@@ -112,7 +112,7 @@ func readTranscript(path string) ([]Item, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 	file := strings.TrimSuffix(filepath.Base(path), ".jsonl")
 	var items []Item
 	pending := map[string][]int{} // tool_use id -> indexes in items
