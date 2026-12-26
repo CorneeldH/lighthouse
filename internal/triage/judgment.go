@@ -492,27 +492,34 @@ func shortenHeadlessReason(j *Judgment) {
 func checkEstimate(j *Judgment, raw rawJudgment) {
 	raws := map[ClockKind]rawEstimate{ClockDev: raw.EstimateDev, ClockAgent: raw.EstimateAgent, ClockLead: raw.EstimateLead}
 	for _, k := range ClockKinds {
-		r := raws[k]
-		ce := ClockEstimate{Clock: k}
-		size, ok := ParseSize(r.Size)
-		reason := strings.TrimSpace(r.Reason)
-		switch {
-		case !ok:
-			j.Notes = append(j.Notes, fmt.Sprintf("estimate_%s: size %q is not a known size, the clock is unknown", k, r.Size))
-			ce.Size, ce.Reason = SizeUnknown, invalidEstimateReason
-		case size == SizeUnknown && reason == "":
-			j.Notes = append(j.Notes, fmt.Sprintf("estimate_%s: unknown without a reason, the clock stays unknown", k))
-			ce.Size, ce.Reason = SizeUnknown, invalidEstimateReason
-		case size == SizeUnknown:
-			ce.Size, ce.Reason = size, reason
-			if n := utf8.RuneCountInString(reason); n > MaxEstimateReasonRunes {
-				ce.Reason = truncateAtWord(reason, MaxEstimateReasonRunes)
-				j.Notes = append(j.Notes, fmt.Sprintf("estimate_%s: reason was %d characters, shortened to %d", k, n,
-					utf8.RuneCountInString(ce.Reason)))
-			}
-		default:
-			ce.Size = size // the reason of a known size is dropped
-		}
+		ce, note := clockEstimate(k, raws[k])
 		j.Estimate = append(j.Estimate, ce)
+		if note != "" {
+			j.Notes = append(j.Notes, "estimate_"+string(k)+": "+note)
+		}
 	}
+}
+
+// clockEstimate checks one raw estimate; note is non-empty when it corrected the estimate.
+func clockEstimate(k ClockKind, r rawEstimate) (ce ClockEstimate, note string) {
+	ce = ClockEstimate{Clock: k}
+	size, ok := ParseSize(r.Size)
+	reason := strings.TrimSpace(r.Reason)
+	switch {
+	case !ok:
+		note = fmt.Sprintf("size %q is not a known size, the clock is unknown", truncateAtWord(r.Size, 20))
+	case size == SizeUnknown && reason == "":
+		note = "unknown without a reason, the clock stays unknown"
+	case size == SizeUnknown:
+		ce.Size, ce.Reason = size, truncateAtWord(reason, MaxEstimateReasonRunes)
+		if n := utf8.RuneCountInString(reason); n > MaxEstimateReasonRunes {
+			note = fmt.Sprintf("reason was %d characters, shortened to %d", n, utf8.RuneCountInString(ce.Reason))
+		}
+		return ce, note
+	default:
+		ce.Size = size // the reason of a known size is dropped
+		return ce, ""
+	}
+	ce.Size, ce.Reason = SizeUnknown, invalidEstimateReason
+	return ce, note
 }

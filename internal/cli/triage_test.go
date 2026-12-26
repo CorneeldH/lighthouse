@@ -264,13 +264,16 @@ func answer(route string, gate int, sub string) string {
 	return answerWith(route, gate, sub, nil)
 }
 
+// estimateOf is a valid estimate field of the given size.
+func estimateOf(size string) map[string]any { return map[string]any{"size": size, "reason": ""} }
+
 func answerWith(route string, gate int, sub string, extra map[string]any) string {
 	m := map[string]any{"route_line": route, "gate": gate, "sub": sub, "redundancy": "none",
 		"redundancy_issue": 0, "redundancy_evidence": "", "headless": true, "headless_reason": "",
 		"design_questions": []any{},
-		"estimate_dev":     map[string]any{"size": "S", "reason": ""},
-		"estimate_agent":   map[string]any{"size": "XS", "reason": ""},
-		"estimate_lead":    map[string]any{"size": "M", "reason": ""}}
+		"estimate_dev":     estimateOf("S"),
+		"estimate_agent":   estimateOf("XS"),
+		"estimate_lead":    estimateOf("M")}
 	for k, v := range extra {
 		m[k] = v
 	}

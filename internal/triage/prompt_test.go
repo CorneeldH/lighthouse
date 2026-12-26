@@ -147,8 +147,12 @@ func TestPromptTitlesInsideDataBlock(t *testing.T) {
 func TestPromptNamesBands(t *testing.T) {
 	p := Prompt(promptFacts(), ctxNL())
 	for _, b := range Bands {
-		if !strings.Contains(p, string(b.Size)) || (b.MaxDays != 0 && !strings.Contains(p, fmt.Sprintf("%g", b.MaxDays))) {
-			t.Errorf("prompt lacks band %+v", b)
+		line := fmt.Sprintf("- %s: more than %g", b.Size, b.MinDays)
+		if b.MaxDays != 0 {
+			line += fmt.Sprintf(" up to %g days", b.MaxDays)
+		}
+		if !strings.Contains(p, line) {
+			t.Errorf("prompt lacks band line %q", line)
 		}
 	}
 	for _, want := range []string{"estimate_dev, estimate_agent, estimate_lead",

@@ -96,13 +96,7 @@ func Prompt(f Facts, c Context) string {
 	w("Estimate the work in days per clock: dev (developer time: shaping, interventions, verification), agent (agent working time), lead (lead time from pick-up to close).\n")
 	w("Fields estimate_dev, estimate_agent, estimate_lead: {size, reason}. Use one size; use unknown with a reason when you cannot judge it.\n")
 	w("Never a guess, never hours. The sizes in working days:\n")
-	for _, bd := range Bands {
-		if bd.MaxDays == 0 {
-			w("- %s: more than %g days\n", bd.Size, bd.MinDays)
-			continue
-		}
-		w("- %s: more than %g up to %g days\n", bd.Size, bd.MinDays, bd.MaxDays)
-	}
+	b.WriteString(bandLines())
 	w("The reason of a known size is ignored; estimate reason at most %d.\n", MaxEstimateReasonRunes)
 	w("Prose in redundancy_evidence or a longer field makes the whole judgment invalid.\n\n")
 
@@ -177,4 +171,17 @@ func refs(rs []Ref) string {
 		lines[i] = fmt.Sprintf("#%d %s", r.Number, safe(r.Title))
 	}
 	return strings.Join(lines, "\n")
+}
+
+// bandLines lists every size with its band in working days, read from Bands.
+func bandLines() string {
+	var b strings.Builder
+	for _, bd := range Bands {
+		fmt.Fprintf(&b, "- %s: more than %g", bd.Size, bd.MinDays)
+		if bd.MaxDays != 0 {
+			fmt.Fprintf(&b, " up to %g", bd.MaxDays)
+		}
+		b.WriteString(" days\n")
+	}
+	return b.String()
 }
