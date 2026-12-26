@@ -72,6 +72,7 @@ reliable by proof, a canary per rule, never by loosening its configuration until
 
 ## Main flows
 
+- **Mutation measurement (#620).** A measurement, not a gate, first for Go; the pack for Python (mutmut) and JS/TS (Stryker) follows after the trial. `gremlins` is pinned (`[pins.gremlins]`, v0.10.2, release binary, not in `go.mod`); `lighthouse telemetry mutation` (`internal/mutation`) writes `test.mutation.score` per package, see [scores.md](../scores.md#de-score-testmutationscore-620). The tests without a mutant of their own are no score: they live in the trial outcome (precedent #385). Trial on `internal/pusher`: 661 mutants, 80.0%, about 29 minutes; the list is candidates only, nothing was removed.
 - **Test selection.** `[test_gate] command` calls `lighthouse gate go` or `lighthouse gate node`
   (`internal/gate`), and for Python `pack/python/scripts/gate_python.py`. The fragment of `pack/python` sets
   `[test_gate] command` to `python3 .lighthouse/scripts/gate_python.py -- uv run pytest -q`, and
@@ -293,8 +294,7 @@ reliable by proof, a canary per rule, never by loosening its configuration until
   stops. `docs/levels.md` is checked against it and the *Steer* tab shows it ([core](core.md)).
 - PowerShell: the helper `psscriptanalyzer-repo.ps1` needs `#!/usr/bin/env pwsh` or it installs
   as 0644, the hook normalises Windows backslash paths to find the repo of the edited file, and
-  the canary harness strips every `LIGHTHOUSE_*` variable, so a test passes
-  `LIGHTHOUSE_PSSA_VERSION` explicitly.
+  the canary harness strips every `LIGHTHOUSE_*` variable: a test passes `LIGHTHOUSE_PSSA_VERSION`.
 - The pre-push block of the vulnerability scan lives in the shared git dir and the binary per
   checkout; a checkout whose binary does not know `vuln-scan` ends in `COULD NOT CHECK`. Details:
   [vuln-scan.md](../vuln-scan.md).
