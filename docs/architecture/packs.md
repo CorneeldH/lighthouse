@@ -68,7 +68,7 @@ formatter check on what a turn wrote, a gate on undeclared direct imports, and a
 lets the test gate run only the tests a commit touches. The gates are bash hooks around the
 tool of the language, pinned and with a checked license; the Go side supplies the commands they
 call (`lighthouse gate`, `lighthouse imports check`, `lighthouse lint check`). A gate is made
-reliable by proof, a canary per rule, never by loosening its configuration until it is green. `contract/gate/` is a one-off flinch trial (#907): the contract of `internal/gate` with black-box tests that run with `go test ./...`; the flinch tool itself is not in go.mod, pack or CI.
+reliable by proof, a canary per rule, never by loosening its configuration until it is green. `contract/gate/` is a one-off flinch trial (#907): black-box tests of `internal/gate`, run by `go test ./...`; the flinch tool is not in go.mod, pack or CI.
 
 ## Main flows
 
@@ -111,10 +111,9 @@ reliable by proof, a canary per rule, never by loosening its configuration until
   rules that are not linter rules (`NON_LINTER_RULES` in the hook). A CI step it does not
   recognise is red, and lighthouse's own CI runs it as job `lint-check`. Details:
   [lint-check.md](../lint-check.md). `Check` returns a `Result` that `Run` prints; the CLI builds `--json` from it.
-- **Node linters.** A Node root is wired with eslint or Biome (`@biomejs/biome` pinned exactly,
-  `biome.json(c)`, a CI step `biome check|lint|ci`); both present must both be wired. No linter
-  gives a finding proposing Biome (one binary for linter and formatter, `recommended` rules, one
-  `biome.json`; eslint needs a plugin choice first); `init` writes none. `web/` stays eslint.
+- **Node linters.** A Node root is wired with eslint or Biome (`@biomejs/biome` pinned exactly, `biome.json(c)`,
+  a CI step `biome check|lint|ci`); both present must both be wired. No linter gives a finding
+  proposing Biome (`recommended` rules, one `biome.json`); `init` writes none. `web/` stays eslint.
 - **Lint gates.** Go lints once per turn at Stop, only the checkouts in which the turn touched a
   Go path (`lighthouse turn-roots --match`); gofmt is the per-edit gate. The floor is read from
   the effective result (`golangci-lint linters --json`, `shellcheck-repo.sh --check-floor`),
