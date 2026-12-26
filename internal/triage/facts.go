@@ -40,7 +40,7 @@ type Facts struct {
 	Blockers                       []forge.Blocker // blocked_by, open and closed: BoardItem.BlockedBy, or forge.BlockedBy off the board
 	Comments                       []Comment       // oldest first
 	Work                           []string        // running work found, e.g. "PR #12", "branch origin/issue-7-x", "worktree /p", "run 31"
-	PrioWeight                     int             // the prio weight of #445, set by the triage round before Sort
+	PrioWeight                     float64         // the prio weight of #445, set by the triage round before Sort
 	GitLog                         string
 	GitShas                        []string // full shas of the commits in GitLog
 	MilestoneOpen, MilestoneClosed []Ref

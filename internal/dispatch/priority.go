@@ -1,9 +1,12 @@
 package dispatch
 
 import (
+	"slices"
+
 	"github.com/CorneeldH/lighthouse/internal/forge"
 	"github.com/CorneeldH/lighthouse/internal/priorities"
 	"github.com/CorneeldH/lighthouse/internal/prioweight"
+	"github.com/CorneeldH/lighthouse/internal/repoconfig"
 )
 
 // PriorityBand is the band of a board Priority, the manual override on the prio weight: 0 for
@@ -21,9 +24,10 @@ func PriorityBand(priority string) int {
 
 // Weights is the prio weight of #445 of every open issue in in: the factor of its milestone,
 // from the `Priority: N` rank in the descriptions of the open milestones, plus the factors of
-// the issues that wait on it. blockers maps an issue to the issues of the same repo it waits on;
+// the issues that wait on it, shared among their blockers (see package prioweight). external marks the
+// issues that carry blocked_external (ExternalIssues): stuck work. blockers maps an issue to the issues of the same repo it waits on;
 // a blocker that is not an open issue of in counts for nothing.
-func Weights(in forge.PrioInputs, blockers map[int][]int) map[int]int {
+func Weights(in forge.PrioInputs, blockers map[int][]int, external map[int]bool) map[int]float64 {
 	ranks := make(map[int]int, len(in.Milestones))
 	for _, m := range in.Milestones {
 		if rank, ok := priorities.ParseRank(m.Description); ok {
@@ -32,7 +36,7 @@ func Weights(in forge.PrioInputs, blockers map[int][]int) map[int]int {
 	}
 	issues := make([]prioweight.Issue, 0, len(in.Issues))
 	for n, ms := range in.Issues {
-		issues = append(issues, prioweight.Issue{Number: n, Milestone: ms, BlockedBy: blockers[n]})
+		issues = append(issues, prioweight.Issue{Number: n, Milestone: ms, BlockedBy: blockers[n], External: external[n]})
 	}
 	return prioweight.Compute(issues, prioweight.Factors(ranks))
 }
@@ -52,4 +56,19 @@ func BlockerGraph(board []forge.BoardItem, slug string) map[int][]int {
 		}
 	}
 	return blockers
+}
+
+// ExternalIssues is the external map of Weights: the issues of repo slug on board that carry the
+// blocked_external label, by the name configured in l. A repo without that name has none.
+func ExternalIssues(board []forge.BoardItem, slug string, l repoconfig.Labels) map[int]bool {
+	external := map[int]bool{}
+	if l.BlockedExternal == "" {
+		return external
+	}
+	for _, bi := range board {
+		if bi.Repo == slug && bi.Issue > 0 && slices.Contains(bi.Labels, l.BlockedExternal) {
+			external[bi.Issue] = true
+		}
+	}
+	return external
 }

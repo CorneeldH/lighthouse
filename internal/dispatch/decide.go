@@ -384,7 +384,7 @@ type planned struct {
 	Action
 	// band is the PriorityBand of the item; weight its prio weight, the higher the earlier.
 	band   int
-	weight int
+	weight float64
 	at     time.Time
 	// software: the run's profile is "software"; of a start or resume the run that comes, of a
 	// close the run that closes.

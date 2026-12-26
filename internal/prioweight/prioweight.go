@@ -1,10 +1,19 @@
-// Package prioweight computes the priority weight of an issue (rule of #445):
-// its own milestone factor plus, for every issue waiting on it, directly or
-// transitively, the factor of that issue times 2^(k-1), with k the longest
-// distance in steps.
+// Package prioweight computes the priority weight of an issue (rule of #445, refined in #1153):
+// its own milestone factor plus, for every issue waiting on it, directly or transitively, the
+// factor of that issue times 2^(k-1), with k the longest distance in steps, times the share
+// of this issue in the waiting one.
+//
+// A waiting issue hands its value to its blockers, one share each: the value is split evenly
+// over its counting blockers and passed on along their own blockers. Work is stuck when it is
+// blocked_external itself or waits on stuck work; a stuck issue counts only its stuck blockers,
+// so an ordinary blocker of stuck work gets nothing from it and the stuck work gets all.
+// Weights are rounded to three decimals.
 package prioweight
 
-import "sort"
+import (
+	"math"
+	"sort"
+)
 
 // Issue is the input of Compute. Milestone is the milestone number, 0 without
 // one. BlockedBy holds only issue numbers of the same repo.
@@ -12,6 +21,8 @@ type Issue struct {
 	Number    int
 	Milestone int
 	BlockedBy []int
+	// External is true when the issue carries blocked_external (stuck work).
+	External bool
 }
 
 // Factors turns milestone number -> rank (only milestones with a rank) into
@@ -40,22 +51,107 @@ func Factors(ranks map[int]int) map[int]int {
 // Compute returns issue number -> priority weight for every given issue. A
 // milestone without a factor counts as 0; a blocker outside issues is ignored;
 // a cycle is condensed to one group whose members wait on each other at
-// distance 1.
-func Compute(issues []Issue, factors map[int]int) map[int]int {
-	waiters := waitersOf(issues)
-	comp, ncomp := scc(waiters)
-	members := make([][]int, ncomp)
-	for i, c := range comp {
-		members[c] = append(members[c], i)
-	}
-	longest := longestDistances(componentEdges(waiters, comp, ncomp))
-
-	factor := func(i int) int { return factors[issues[i].Milestone] }
-	out := make(map[int]int, len(issues))
-	for i, is := range issues {
-		out[is.Number] = weightOf(i, comp, members, longest, factor)
+// distance 1 (without sharing) and is stuck as a whole when one member is.
+func Compute(issues []Issue, factors map[int]int) map[int]float64 {
+	// Sorted by number, so the order of summing never depends on the order of the input.
+	sorted := append([]Issue(nil), issues...)
+	sort.SliceStable(sorted, func(a, b int) bool { return sorted[a].Number < sorted[b].Number })
+	g := newGraph(sorted)
+	factor := func(i int) int { return factors[sorted[i].Milestone] }
+	out := make(map[int]float64, len(sorted))
+	for i, is := range sorted {
+		out[is.Number] = math.Round(g.weightOf(i, factor)*1000) / 1000
 	}
 	return out
+}
+
+// graph is the condensed blocker graph of a set of issues.
+type graph struct {
+	comp     []int   // component per issue index
+	members  [][]int // issue indexes per component, ascending
+	longest  func(c int) map[int]int
+	blockers [][]int // per component, the components it waits on, ascending
+	stuck    []bool
+	memo     map[[2]int]float64
+}
+
+func newGraph(issues []Issue) *graph {
+	waiters := waitersOf(issues)
+	comp, ncomp := scc(waiters)
+	g := &graph{comp: comp, members: make([][]int, ncomp), memo: map[[2]int]float64{}}
+	for i, c := range comp {
+		g.members[c] = append(g.members[c], i)
+	}
+	next := componentEdges(waiters, comp, ncomp)
+	g.longest = longestDistances(next)
+	g.blockers = make([][]int, ncomp)
+	for c, es := range next {
+		for e := range es {
+			g.blockers[e] = append(g.blockers[e], c)
+		}
+	}
+	for _, bs := range g.blockers {
+		sort.Ints(bs)
+	}
+	g.stuck = make([]bool, ncomp)
+	done := make([]bool, ncomp)
+	var isStuck func(c int) bool
+	isStuck = func(c int) bool {
+		if done[c] {
+			return g.stuck[c]
+		}
+		done[c] = true
+		for _, m := range g.members[c] {
+			if issues[m].External {
+				g.stuck[c] = true
+			}
+		}
+		for _, b := range g.blockers[c] {
+			if isStuck(b) {
+				g.stuck[c] = true
+			}
+		}
+		return g.stuck[c]
+	}
+	for c := range g.stuck {
+		isStuck(c)
+	}
+	return g
+}
+
+// counting returns the blockers of component d whose share is counted: all of them, or when d is
+// stuck only the stuck ones.
+func (g *graph) counting(d int) []int {
+	if !g.stuck[d] {
+		return g.blockers[d]
+	}
+	var out []int
+	for _, b := range g.blockers[d] {
+		if g.stuck[b] {
+			out = append(out, b)
+		}
+	}
+	return out
+}
+
+// share is the part of the value of waiting component d that reaches component c: d splits its value evenly over its
+// counting blockers, and each of them passes its part on along its own blockers.
+func (g *graph) share(c, d int) float64 {
+	key := [2]int{c, d}
+	if v, ok := g.memo[key]; ok {
+		return v
+	}
+	cb := g.counting(d)
+	var v float64
+	for _, b := range cb {
+		part := g.share(c, b)
+		if b == c {
+			part++
+		}
+		v += part / float64(len(cb))
+	}
+	g.memo[key] = v
+	return v
 }
 
 // waitersOf returns, per issue index, the indexes of the issues that wait on it (the
@@ -119,17 +215,26 @@ func longestDistances(next []map[int]bool) func(c int) map[int]int {
 }
 
 // weightOf is the weight of issue i: its own factor, the factors of the other members of its
-// cycle, and for every waiting component the factor of each member times 2^(k-1).
-func weightOf(i int, comp []int, members [][]int, longest func(int) map[int]int, factor func(int) int) int {
-	w := factor(i)
-	for _, m := range members[comp[i]] {
+// cycle, and for every waiting component the factor of each member times 2^(k-1) times the
+// share of the component of i in it. The components are summed in ascending order.
+func (g *graph) weightOf(i int, factor func(int) int) float64 {
+	c := g.comp[i]
+	w := float64(factor(i))
+	for _, m := range g.members[c] {
 		if m != i {
-			w += factor(m)
+			w += float64(factor(m))
 		}
 	}
-	for d, k := range longest(comp[i]) {
-		for _, m := range members[d] {
-			w += factor(m) << (k - 1)
+	dist := g.longest(c)
+	ds := make([]int, 0, len(dist))
+	for d := range dist {
+		ds = append(ds, d)
+	}
+	sort.Ints(ds)
+	for _, d := range ds {
+		s := g.share(c, d) * math.Ldexp(1, dist[d]-1)
+		for _, m := range g.members[d] {
+			w += float64(factor(m)) * s
 		}
 	}
 	return w

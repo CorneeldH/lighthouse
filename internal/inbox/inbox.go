@@ -32,7 +32,7 @@ type InboxItem struct {
 	Returned   string               `json:"returned"`
 	Blocked    bool                 `json:"blocked"`
 	BlockedBy  []priorities.Blocker `json:"blocked_by"`
-	PrioWeight int                  `json:"prio_weight"`
+	PrioWeight float64              `json:"prio_weight"`
 }
 
 // HiddenCount is how many needs_session issues of one repo fall outside its milestone focus.
@@ -159,7 +159,7 @@ func (b *builder) orphans(ov overview.Overview, seen map[ref]bool) {
 
 // place joins one issue with what the overview knows of it and puts it on its stack, if any. A
 // needs_session issue outside the milestone focus (focused false) is counted, not listed.
-func (b *builder) place(repo string, nr int, title, url string, blockedBy []priorities.Blocker, weight int, names []string, focused bool) {
+func (b *builder) place(repo string, nr int, title, url string, blockedBy []priorities.Blocker, weight float64, names []string, focused bool) {
 	l := b.labels[repo]
 	it := InboxItem{Repo: repo, Number: nr, Title: title, URL: url, BlockedBy: []priorities.Blocker{}, PrioWeight: weight}
 	it.BlockedBy = append(it.BlockedBy, blockedBy...)

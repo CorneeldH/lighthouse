@@ -89,11 +89,11 @@ func TestCompleteSetsPrioWeight(t *testing.T) {
 	if err != nil {
 		t.Fatalf("gather: %v", err)
 	}
-	got := map[int]int{}
+	got := map[int]float64{}
 	for _, it := range snap.Items {
 		got[it.Issue] = it.PrioWeight
 	}
-	if want := map[int]int{1: 2, 2: 3, 3: 5, 5: 2}; !reflect.DeepEqual(got, want) {
+	if want := map[int]float64{1: 2, 2: 3, 3: 5, 5: 2}; !reflect.DeepEqual(got, want) {
 		t.Errorf("PrioWeight per item = %v, want %v", got, want)
 	}
 	if f.calls != 1 {
@@ -129,9 +129,9 @@ func TestWeights(t *testing.T) {
 		Issues:     map[int]int{1: 10, 2: 20, 3: 0},
 		Milestones: []forge.Milestone{{Number: 10, Description: "Priority: 1"}, {Number: 20, Description: "Priority: 2"}, {Number: 30}},
 	}
-	got := Weights(in, map[int][]int{1: {2}, 2: {9}})
+	got := Weights(in, map[int][]int{1: {2}, 2: {9}}, nil)
 	// #2: 1 + #1's 2; #9 is not an open issue and counts for nothing.
-	if want := map[int]int{1: 2, 2: 3, 3: 0}; !reflect.DeepEqual(got, want) {
+	if want := map[int]float64{1: 2, 2: 3, 3: 0}; !reflect.DeepEqual(got, want) {
 		t.Errorf("Weights = %v, want %v", got, want)
 	}
 }

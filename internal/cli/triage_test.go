@@ -1636,6 +1636,18 @@ func TestTriageOrdersByPrioWeight(t *testing.T) {
 			fx.onBoard(8, "t1", nil)
 			fx.onBoard(9, "c1", blockedBy("o/r", 8)) // #9 waits on #8: #8 weighs more
 		}, 8},
+		{"blocked_external issue waiting on #8 gives it nothing", func(fx *triageFix) {
+			fx.srv.Milestones = []map[string]any{{"number": 1, "title": "M1", "state": "open", "description": "Priority: 1"}}
+			for _, n := range []int{7, 8} {
+				fx.issue(n, "2-area:cli")["milestone"] = fx.srv.Milestones[0]
+			}
+			fx.issue(9, "3-blocked-external")["milestone"] = fx.srv.Milestones[0]
+			fx.onBoard(7, "t1", nil)
+			fx.onBoard(8, "t1", nil)
+			stuck := blockedBy("o/r", 8)
+			stuck["labels"] = map[string]any{"nodes": []any{map[string]any{"name": "3-blocked-external"}}}
+			fx.onBoard(9, "c1", stuck) // stuck work counts only stuck blockers: equal weights
+		}, 7},
 		{"board blocker of another repo", func(fx *triageFix) {
 			fx.srv.Milestones = []map[string]any{{"number": 1, "title": "M1", "state": "open", "description": "Priority: 1"}}
 			for _, n := range []int{7, 8, 9} {

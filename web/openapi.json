@@ -904,8 +904,8 @@
             "type": "integer"
           },
           "prio_weight": {
-            "format": "int64",
-            "type": "integer"
+            "format": "double",
+            "type": "number"
           },
           "question": {
             "type": "string"
@@ -974,8 +974,8 @@
             "type": "boolean"
           },
           "prio_weight": {
-            "format": "int64",
-            "type": "integer"
+            "format": "double",
+            "type": "number"
           },
           "question_need": {
             "type": "string"
