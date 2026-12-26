@@ -60,7 +60,7 @@ func loadPaths(t *testing.T, root string) map[string]string {
 	var v struct {
 		Paths map[string]string `toml:"paths"`
 	}
-	if _, err := toml.Decode(read(t, root, "lighthouse.toml"), &v); err != nil {
+	if _, err := toml.Decode(read(t, root, tomlName), &v); err != nil {
 		t.Fatalf("lighthouse.toml: %v", err)
 	}
 	return v.Paths
@@ -68,7 +68,7 @@ func loadPaths(t *testing.T, root string) map[string]string {
 
 func TestInitSetsWorkPathsAndIgnoreRule(t *testing.T) {
 	root := newRepo(t)
-	write(t, root, "lighthouse.toml", "# my comment\n[project]\nlanguage = \"nl\"\n\n[paths]\nlabels = \"x.md\"\n")
+	write(t, root, tomlName, "# my comment\n[project]\nlanguage = \"nl\"\n\n[paths]\nlabels = \"x.md\"\n")
 	initYes(t, root)
 	r := run(t, root, "", all(yes, upgrade))
 	if r.code != 0 {
@@ -81,7 +81,7 @@ func TestInitSetsWorkPathsAndIgnoreRule(t *testing.T) {
 	if p["labels"] != "x.md" {
 		t.Errorf("paths.labels changed: %v", p)
 	}
-	if got := read(t, root, "lighthouse.toml"); !strings.HasPrefix(got, "# my comment\n[project]\nlanguage = \"nl\"\n") {
+	if got := read(t, root, tomlName); !strings.HasPrefix(got, "# my comment\n[project]\nlanguage = \"nl\"\n") {
 		t.Errorf("rest of lighthouse.toml touched:\n%s", got)
 	}
 	if got := read(t, root, ".gitignore"); !strings.Contains(got, "\n/.lighthouse/work/\n") {
@@ -92,11 +92,17 @@ func TestInitSetsWorkPathsAndIgnoreRule(t *testing.T) {
 	}
 }
 
+// upgradeRun runs init --upgrade --yes without input on root.
+func upgradeRun(t *testing.T, root string) result {
+	t.Helper()
+	return run(t, root, "", all(yes, upgrade))
+}
+
 func TestInitKeepsExistingPathsValues(t *testing.T) {
 	root := newRepo(t)
-	write(t, root, "lighthouse.toml", "[paths]\nspecs = \"notes/my-specs\"\n")
+	write(t, root, tomlName, "[paths]\nspecs = \"notes/my-specs\"\n")
 	initYes(t, root)
-	r := run(t, root, "", all(yes, upgrade))
+	r := upgradeRun(t, root)
 	if strings.Count(r.err, "paths.specs") > 1 {
 		t.Errorf("more than one note for paths.specs:\n%s", r.err)
 	}
@@ -143,19 +149,27 @@ func noteLines(stderr, key string) []string {
 	return out
 }
 
+const (
+	keySpecs  = "paths.specs"
+	keyPlans  = "paths.plans"
+	dirSpecs  = "docs/specs"
+	tomlName  = "lighthouse.toml"
+	workSpecs = ".lighthouse/work/specs"
+)
+
 func TestInitWarnsWhenSpecsPathIsTracked(t *testing.T) {
 	root := newRepo(t)
-	write(t, root, "lighthouse.toml", "[paths]\nspecs = \"docs/specs\"\n")
+	write(t, root, tomlName, "[paths]\nspecs = \""+dirSpecs+"\"\n")
 	initYes(t, root)
-	r := run(t, root, "", all(yes, upgrade))
+	r := upgradeRun(t, root)
 	if r.code != 0 {
 		t.Fatalf("upgrade: %s", r.err)
 	}
-	lines := noteLines(r.err, "paths.specs")
-	if len(lines) != 1 || !strings.Contains(lines[0], "docs/specs") || !strings.Contains(lines[0], ".lighthouse/work/specs") {
+	lines := noteLines(r.err, keySpecs)
+	if len(lines) != 1 || !strings.Contains(lines[0], dirSpecs) || !strings.Contains(lines[0], workSpecs) {
 		t.Errorf("want one note for paths.specs, got %q", lines)
 	}
-	if got := loadPaths(t, root)["specs"]; got != "docs/specs" {
+	if got := loadPaths(t, root)[strings.TrimPrefix(keySpecs, "paths.")]; got != dirSpecs {
 		t.Errorf("paths.specs changed to %q", got)
 	}
 }
@@ -163,21 +177,21 @@ func TestInitWarnsWhenSpecsPathIsTracked(t *testing.T) {
 func TestInitSilentForWorkSpecsPath(t *testing.T) {
 	root := newRepo(t)
 	initYes(t, root)
-	r := run(t, root, "", all(yes, upgrade))
-	if got := append(noteLines(r.err, "paths.specs"), noteLines(r.err, "paths.plans")...); len(got) != 0 {
+	r := upgradeRun(t, root)
+	if got := append(noteLines(r.err, keySpecs), noteLines(r.err, keyPlans)...); len(got) != 0 {
 		t.Errorf("unexpected notes: %q", got)
 	}
 }
 
 func TestInitWarnsForPlansAndSpecsSeparately(t *testing.T) {
 	root := newRepo(t)
-	write(t, root, "lighthouse.toml", "[paths]\nspecs = \"docs/specs\"\nplans = \"docs/plans\"\n")
+	write(t, root, tomlName, "[paths]\nspecs = \""+dirSpecs+"\"\nplans = \"docs/plans\"\n")
 	initYes(t, root)
-	r := run(t, root, "", all(yes, upgrade))
-	if n := len(noteLines(r.err, "paths.specs")); n != 1 {
+	r := upgradeRun(t, root)
+	if n := len(noteLines(r.err, keySpecs)); n != 1 {
 		t.Errorf("paths.specs notes = %d:\n%s", n, r.err)
 	}
-	if n := len(noteLines(r.err, "paths.plans")); n != 1 {
+	if n := len(noteLines(r.err, keyPlans)); n != 1 {
 		t.Errorf("paths.plans notes = %d:\n%s", n, r.err)
 	}
 }
