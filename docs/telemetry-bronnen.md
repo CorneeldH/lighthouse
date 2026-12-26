@@ -25,7 +25,22 @@ De coverage-regels van Codex en OpenCode (`internal/telemetry/report/coverage_so
 daaruit afgeleid: een aantal bij `ok`, anders de redentekst van de toestand. Het rapport opent geen
 verbinding. Elke agentsview-fout is een statusregel, nooit een mislukt Claude-transcript.
 
-Stap 2 volgt: een vergelijking van beide routes, de omschakeling en de vraag over de marker.
+## Stap 2: vergelijking (#1086)
+
+Na de agentsview-pas leest `collect` elke Claude Code-sessie van de repo een tweede keer via
+agentsview (agentnaam `claude`) en legt die lezing naast die van de parser
+(`internal/telemetry/compare`, de pas in `internal/cli/telemetry_compare_collect.go`). Elk veld dat
+verschilt wordt een rij in `source_diff` (`internal/telemetry/source_diff.go`), met een uitleg als
+het verschil een bekende oorzaak heeft; `source_compare` bewaart per sessie wanneer die voor het
+laatst vergeleken is. De vergelijking is alleen een meting: de parser blijft de enige schrijver van
+`setups`, `usage` en de rest, en agentsview schrijft voor Claude Code niets. De skill-marker en de
+antwoordtijd komen uit het transcriptbestand zelf, want agentsview geeft ze niet; ze doen dus niet
+mee aan de vergelijking.
+
+`lighthouse telemetry compare --repo <repo> [--json]` toont het resultaat. `ReadyToSwitch` is waar
+als er geen onverklaard verschil is (open, of binnen de laatste twee weken opgelost) en de
+vergelijking minstens 14 dagen beslaat. Omschakelen naar agentsview als bron van Claude Code
+(criterium 3 van #1086) staat nog open: dit is alleen het bewijs dat het kan.
 
 ## Bekende limieten
 
@@ -42,3 +57,15 @@ Stap 2 volgt: een vergelijking van beide routes, de omschakeling en de vraag ove
   informatie per bronmap.
 - De bronstatus wordt niet naar de hub gesynchroniseerd: een hub toont voor Codex en OpenCode
   `onbekend`, nooit een nul.
+- De agentnaam `claude` is afgeleid van het OpenAPI-document, niet live bevestigd.
+- Controller-runs (`tick_collect`) vallen buiten de vergelijking.
+- Onder `--since-last` wordt een sessie pas opnieuw vergeleken als haar transcript na
+  `last_compared` veranderde. Een verschil door indexeringsvertraging van agentsview op het moment
+  van vergelijken kan dus als blijvende onverklaarde rij blijven staan; een volledige collect
+  zonder `--since-last` vergelijkt opnieuw.
+- Een mislukte `Messages`-read van agentsview breekt de vergelijkingspas van die ronde af (een regel
+  `compare: skipped`); de volgende ronde probeert het opnieuw.
+- `not_configured` en `disabled` drukken geen compare-regel af; elke andere toestand dan `ok`
+  drukt `compare: skipped (<toestand>)`.
+- De tabel van `telemetry compare` toont alleen open verschillen; opgeloste staan in `--json`.
+- De eerste `--since-last`-pas na de upgrade vergelijkt elk transcript eenmaal.
