@@ -271,6 +271,17 @@ describe('DepsView', () => {
     expect(screen.queryByTestId('node-a/y#5')).toBeNull()
   })
 
+  it('names no state in the tooltip of an external placeholder node', () => {
+    view([repo(A, [iss(2, [['z/q', 9]])])], [A])
+    fireEvent.mouseEnter(node('z/q#9'))
+    const facts = screen.getByTestId('deps-tip').lastElementChild!.textContent!
+    expect(facts).not.toMatch(/to do|active|needs|done/)
+    expect(facts).not.toMatch(/^ · | · $/)
+    fireEvent.mouseLeave(node('z/q#9'))
+    fireEvent.mouseEnter(node(`${A}#2`))
+    expect(screen.getByTestId('deps-tip').lastElementChild!.textContent).toBe('to do · waits on 9')
+  })
+
   it('dims every node outside the chain on hover, and undims on leave', () => {
     view(CHAIN, [A])
     // The chain of #2 is 1 -> 2 -> 4; #3 is a sibling, on neither side of it.
