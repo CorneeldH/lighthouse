@@ -202,7 +202,11 @@ func (e *forgeEnv) demoteBlocked(cmd *cobra.Command, f forge.Forge, n int, added
 	if err != nil || r.Labels.BlockedIssue == "" || !slices.Contains(added, r.Labels.BlockedIssue) {
 		return nil
 	}
-	_, err = issuestate.DemoteIfInProgress(cmd.Context(), f, n, issuestate.BlockedIssueKey, r.Labels, r.Board != nil || r.LabelStatus())
+	moved, err := issuestate.DemoteIfInProgress(cmd.Context(), f, n, issuestate.BlockedIssueKey, r.Labels, r.Board != nil || r.LabelStatus())
+	if err == nil && moved {
+		// On stderr, so that --json keeps stdout one document.
+		_, _ = fmt.Fprintf(e.stderr(cmd), "board: #%d In progress → %s\n", n, issuestate.ToDo)
+	}
 	return err
 }
 

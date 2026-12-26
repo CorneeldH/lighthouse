@@ -778,13 +778,31 @@ func TestForgeIssueEditAddBlockedLabelDemotes(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			w := &writeForge{onBoard: true, item: forge.BoardItem{ItemID: "I1", Status: tt.status}}
-			code, _, errOut := runForgeEnv(blockedEnv(w, tt.noConfig), "issue", "edit", "7", "--add-label", tt.label)
-			if code != 0 || errOut != "" {
-				t.Fatalf("code %d err %q", code, errOut)
+			code, out, errOut := runForgeEnv(blockedEnv(w, tt.noConfig), "issue", "edit", "7", "--add-label", tt.label)
+			if code != 0 || out != "" {
+				t.Fatalf("code %d out %q err %q", code, out, errOut)
 			}
 			if w.statusSet != tt.want {
 				t.Errorf("status set = %q, want %q", w.statusSet, tt.want)
 			}
+			// The move is told on stderr, like `state label` tells it, and only when it happened.
+			wantErr := ""
+			if tt.want != "" {
+				wantErr = "board: #7 In progress → To do\n"
+			}
+			if errOut != wantErr {
+				t.Errorf("stderr = %q, want %q", errOut, wantErr)
+			}
 		})
+	}
+}
+
+// Classification: contract. Fails when the board line of a demotion lands on stdout: with --json
+// stdout must stay one JSON document.
+func TestForgeIssueEditDemoteKeepsJSONClean(t *testing.T) {
+	w := &writeForge{onBoard: true, item: forge.BoardItem{ItemID: "I1", Status: "In progress"}}
+	code, out, errOut := runForgeEnv(blockedEnv(w, false), "issue", "edit", "7", "--add-label", "blocked_issue", "--json")
+	if code != 0 || strings.Contains(out, "board:") || !strings.Contains(errOut, "board: #7 In progress → To do") {
+		t.Errorf("code %d out %q err %q", code, out, errOut)
 	}
 }
