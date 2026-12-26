@@ -53,7 +53,7 @@ func TestPermissionFloorRefuses(t *testing.T) {
 		{"sibling prefix", toolEdit, "/w2/a.go"},
 		{"dotdot", toolEdit, "/w/../x"},
 		{"worktree itself", toolEdit, floorRoot},
-		{"git", toolEdit, "/w/.git/config"},
+		{"dot git", toolEdit, "/w/.git/config"},
 		{"nested git", toolEdit, "/w/sub/.git/config"},
 		{"claude", toolEdit, "/w/.claude/settings.json"},
 		{"workflows", toolEdit, "/w/.github/workflows/ci.yml"},
@@ -110,7 +110,7 @@ func TestPermissionFloorAllows(t *testing.T) {
 	for _, c := range []floorCase{
 		{"existing", toolEdit, "/w/internal/x.go"},
 		{"new", toolWrite, "/w/internal/new/file.go"},
-		{"read", toolRead, "/w/docs/a.md"},
+		{"read", toolRead, "/w/notes/a.md"},
 		{"resolved root", toolEdit, "/var/home/me/wt/a.go"},
 	} {
 		root := floorRoot
