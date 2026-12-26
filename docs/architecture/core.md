@@ -237,6 +237,7 @@ of shell, so one chain works on GitHub and GitLab and the scripts can be tested.
 - **Proving the gates.** `internal/canary` runs the real hooks on one canary case per blocking rule;
   `internal/packcontract` holds the contract tests on the skill text, and `internal/scriptcase` with
   `internal/procrun` replays the `gh` and `git` calls of the skill commands.
+- **Code language of the demo-video pack.** `internal/codelang` still checks `pack/**`; the Dutch example stories of `pack/demo-video` are the one exempt path (`code_language_exempt` in `lighthouse.toml`), and `internal/codelang/corpus_test.go` covers the pack's Python.
 
 ## Invariants
 
@@ -394,8 +395,7 @@ of shell, so one chain works on GitHub and GitLab and the scripts can be tested.
   itself, so the hash key of the existing logbooks stays put.
 - A gate's output goes to a temp file, never a pipe: `exec.Cmd.Wait` on a pipe waits for every
   grandchild: `internal/deadline/deadline_test.go:TestRunCaptureDoesNotWaitForAGrandchild`.
-- `mergeable: null` from GitHub (still computing) reads as `UNKNOWN`, never `CONFLICTING`:
-  `internal/forge/pr_test.go:TestMergeable`.
+- `mergeable: null` from GitHub (still computing) reads as `UNKNOWN`, never `CONFLICTING`: `internal/forge/pr_test.go:TestMergeable`.
 - gitleaks exits 0 on `fatal: Invalid revision range`, so the secret-scan workflow checks every
   endpoint itself (`git cat-file -e`) and falls back to `origin/<default>..<after>`, never to an
   empty range, `internal/packcontract/workflowsecretscan_test.go:TestSecretScanWorkflowPushRangeFallsBack`.

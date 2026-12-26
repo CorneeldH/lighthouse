@@ -44,6 +44,7 @@ The stands come from the `levels.toml` file of each package under `pack/`.
 | Standard skills of the language packs (`go-standard`, `python-standard`, `shell-standard`) | off | on | on | They follow their hooks: their text describes lint and format hooks that are off on `light`. | A language skill whose rules the agent has not read before it writes code. |
 | Skills `start-issue`, `route-issue`, `forge`, `write-pr`, `close-issue`, `write-handoff`, `place-instruction`, `upgrade`, `migrate-memory` | on | on | on | The chain from issue to PR to a closed issue, plus the way up. | Work that starts without the chain of issue, worktree, board status and PR. |
 | Skills `write-issue`, `fix-pr`, `audit-worktrees`, `audit-agent-config`, `test-standard` | off | on | on | Maintenance of the chain. | Issues, PRs and branches that rot, with no skill to repair or audit them. |
+| Skill `demo-video` (demo-video pack) | on | on | on | The one component of the demo-video pack; no level switches it. | A demo video made by hand, with a voice, subtitles and an AI label that nobody can reproduce or check. |
 | Skill `refresh-expo-lockfiles` (expo pack) | on | on | on | The one component of the expo pack; no level switches it. | A stale Expo lockfile. |
 | Skill `map-planned` | off | on | on | Places planned issues on their map; part of issue management. | Planned issues that are on no map. |
 | Skill `architecture-scan` | off | on | on | Proposes deepening candidates; the scheduled job of the same name runs it. | Shallow modules that nobody proposes to deepen. |

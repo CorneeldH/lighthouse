@@ -138,6 +138,7 @@ SHA. A manual merge by a person bypasses it.
   version over HTTP (`internal/pins`, `MeasureToolHTTP`) instead of `<command> version`, as
   `[pins.agentsview]` does for a containerised agentsview. `[agentsview] url` in `host.toml`
   (`hostconfig.LoadAgentsView`) outranks `version_url`; `enabled = false` skips it; `init` skips it.
+- **demo-video in CI.** `ci/domains` sorts `pack/demo-video/` and `tests/pack/demo_video/` into the pack-python domain, so its pytest suite runs in that job; the example stories under `pack/demo-video/scripts/demo_video/example/` are exempt from `code_language_paths` because they hold Dutch story text.
 
 ## Invariants
 
@@ -299,5 +300,4 @@ SHA. A manual merge by a person bypasses it.
   decodes entities (`decodeEntities` in `docs/site/test/helpers.mjs`).
 - A package with only test files has no `go list` `.Doc`; the package comment is read from the
   test files (`e2e/`, `internal/repopins`), `internal/architecture/repo_test.go:TestListPackagesTestOnlyDoc`.
-- In the macOS job the e2e and `pack-python` steps carry `if: ${{ !cancelled() }}`, so one red
-  step does not hide the rest, `internal/repopins/workflows_test.go:TestMacOSIsOneJob`.
+- In the macOS job the e2e and `pack-python` steps carry `if: ${{ !cancelled() }}`, so one red step does not hide the rest, `internal/repopins/workflows_test.go:TestMacOSIsOneJob`.

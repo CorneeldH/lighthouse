@@ -34,7 +34,7 @@ repo_only:
 | [server](server.md) | 12 packages: internal/forgecache, internal/hubsync, internal/inbox, internal/overview, internal/priorities, internal/prioweight, internal/report, internal/server, internal/steer, internal/store, internal/telemetry/report, internal/web |
 | [settings](settings.md) | 1 packages: internal/settingspr |
 | [usage](usage.md) | 3 packages: internal/park, internal/usage, internal/usageguard |
-| [packs](packs.md) | 7 packs: core, expo, go, node, powershell, python, shell; 7 workflows |
+| [packs](packs.md) | 8 packs: core, demo-video, expo, go, node, powershell, python, shell; 7 workflows |
 
 ## This repo only
 

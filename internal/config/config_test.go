@@ -1029,3 +1029,30 @@ func TestEvidenceUIKeysAreKnown(t *testing.T) {
 		t.Errorf("Lookup without [evidence] = %v, want ErrNotSet", err)
 	}
 }
+
+func TestDemoVideoKeysDefaultAndOverride(t *testing.T) {
+	c, err := Parse([]byte("[project]\nlanguage = \"nl\"\n"), "lighthouse.toml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for key, want := range map[string]string{
+		"demo_video.dir":      "demo-videos",
+		"demo_video.voice_id": "gCJROUe9eMZaWlhNj1z0",
+		"demo_video.model_id": "eleven_v4",
+	} {
+		if got, err := Lookup(c, key); err != nil || got != want {
+			t.Errorf("Lookup(%s) = %v, %v; want %q", key, got, err, want)
+		}
+	}
+	c, err = Parse([]byte("[demo_video]\ndir = \"v\"\n"), "lighthouse.toml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := Lookup(c, "demo_video.dir"); err != nil || got != "v" {
+		t.Errorf("Lookup(demo_video.dir) = %v, %v; want v", got, err)
+	}
+	_, err = Parse([]byte("[demo_video]\nnope = 1\n"), "lighthouse.toml")
+	if err == nil || err.Error() != "lighthouse.toml: unknown key demo_video.nope" {
+		t.Errorf("Parse error = %v, want the unknown-key error naming demo_video.nope", err)
+	}
+}
