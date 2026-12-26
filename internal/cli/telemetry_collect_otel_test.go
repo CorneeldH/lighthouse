@@ -134,12 +134,7 @@ func TestCollectOtelSinceLastAfterTranscript(t *testing.T) {
 func TestCollectOtelOtherRepoSkipped(t *testing.T) {
 	r := newOtelRig(t)
 	r.fixture(otelClaudeFile, false) // lighthouse.repo is another repo
-	raw, err := os.ReadFile(filepath.Join("..", "telemetry", "otel", "testdata", otelCodexFile))
-	if err != nil {
-		t.Fatal(err)
-	}
-	// the same file without the repo attribute, and no stored session to take it from
-	r.write(filepath.Join(r.dir, otelCodexFile), strings.ReplaceAll(string(raw), `"lighthouse.repo"`, `"lighthouse.nothing"`))
+	r.fixtureNoRepo(otelCodexFile)   // no repo attribute, and no stored session to take it from
 	r.collect()
 	if got := r.count("sessions"); got != "0" {
 		t.Errorf("sessions = %s, want 0", got)
@@ -230,11 +225,7 @@ func TestCollectOtelRunSessionBelongsWithoutRepoHint(t *testing.T) {
 		Mode: "start", Trigger: "handoff", TriggerKey: "start:7", Now: otelEventTime.Add(-time.Hour)}); err != nil {
 		t.Fatal(err)
 	}
-	raw, err := os.ReadFile(filepath.Join("..", "telemetry", "otel", "testdata", otelClaudeFile))
-	if err != nil {
-		t.Fatal(err)
-	}
-	r.write(filepath.Join(r.dir, otelClaudeFile), strings.ReplaceAll(string(raw), `"lighthouse.repo"`, `"lighthouse.nothing"`))
+	r.fixtureNoRepo(otelClaudeFile)
 	r.collect()
 	if got := r.query(otelStatusQuery); len(got) != 1 || got[0] != "ok|2 events, 1 files" {
 		t.Errorf("otel status = %v, want [ok|2 events, 1 files]", got)

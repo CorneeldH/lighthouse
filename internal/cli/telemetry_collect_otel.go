@@ -180,12 +180,9 @@ func translateOtelLines(lines [][]byte) (events []otel.Event, bad, ignored int64
 // transcript pass of this collect has written its rows before it, and a session that comes here
 // has new events, so --since-last must not skip it.
 func processOtelSessions(ctx context.Context, env collectEnv, st *store.Store, repo repoconfig.Repo, opt collect.Options, sum *collectSummary, stats *otelStats) error {
-	refs := stats.touched
-	if !opt.SinceLast {
-		var err error
-		if refs, err = otel.AllSessions(ctx, st.DB); err != nil {
-			return err
-		}
+	refs, err := otelSessionsToProcess(ctx, st, repo.Slug, opt.SinceLast, stats.touched)
+	if err != nil {
+		return err
 	}
 	now := env.Now()
 	for _, ref := range refs {
@@ -225,6 +222,53 @@ func processOtelSession(ctx context.Context, st *store.Store, repo repoconfig.Re
 	sum.Found++
 	sum.record(transcripts.Session{Path: src.TranscriptPath}, out, nil, opt.DryRun)
 	return true, nil
+}
+
+// otelSessionsToProcess lists every session with events without --since-last. With it, the
+// sessions with new events, plus the unclaimed ones: a session whose events name no repo was
+// skipped as another repo's until a transcript or agentsview row, or a run, tied it to this repo,
+// and it has no new events to bring it back.
+func otelSessionsToProcess(ctx context.Context, st *store.Store, slug string, sinceLast bool, touched []otel.SessionRef) ([]otel.SessionRef, error) {
+	if !sinceLast {
+		return otel.AllSessions(ctx, st.DB)
+	}
+	unclaimed, err := otelUnclaimed(ctx, st, slug)
+	if err != nil {
+		return nil, err
+	}
+	refs := slices.Clone(touched)
+	for _, ref := range unclaimed {
+		if !slices.Contains(refs, ref) {
+			refs = append(refs, ref)
+		}
+	}
+	return refs, nil
+}
+
+// otelUnclaimed lists the sessions whose events name no repo, that a session row or a run of the
+// repo knows and whose usage OTel does not own yet: the ones otelBelongs accepts now and a pass
+// without new events would not reach.
+func otelUnclaimed(ctx context.Context, st *store.Store, slug string) ([]otel.SessionRef, error) {
+	rows, err := st.DB.QueryContext(ctx, `SELECT DISTINCT e.harness, e.session_key FROM otel_events e
+		WHERE NOT EXISTS (SELECT 1 FROM otel_events x WHERE x.harness = e.harness AND x.session_key = e.session_key AND x.repo_hint <> '')
+		AND (EXISTS (SELECT 1 FROM sessions s WHERE s.repo = ? AND s.harness = e.harness AND s.session_key = e.session_key
+				AND NOT EXISTS (SELECT 1 FROM usage u WHERE u.session_id = s.id AND u.source = ?))
+			OR EXISTS (SELECT 1 FROM runs r WHERE r.repo = ? AND r.session_id = e.session_key
+				AND NOT EXISTS (SELECT 1 FROM usage u WHERE u.run_id = r.id AND u.source = ?)))
+		ORDER BY e.harness, e.session_key`, slug, otelSource, slug, otelSource)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	var out []otel.SessionRef
+	for rows.Next() {
+		var ref otel.SessionRef
+		if err := rows.Scan(&ref.Harness, &ref.SessionKey); err != nil {
+			return nil, err
+		}
+		out = append(out, ref)
+	}
+	return out, rows.Err()
 }
 
 // otelBelongs decides that a session belongs to the repo: its events name the repo, or they

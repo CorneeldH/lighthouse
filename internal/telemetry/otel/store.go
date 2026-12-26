@@ -105,16 +105,6 @@ func AllSessions(ctx context.Context, db *sql.DB) ([]SessionRef, error) {
 	return out, rows.Err()
 }
 
-// HasSession reports whether otel_events holds events of the session.
-func HasSession(ctx context.Context, db *sql.DB, harness, key string) (bool, error) {
-	var one int
-	err := db.QueryRowContext(ctx, `SELECT 1 FROM otel_events WHERE harness = ? AND session_key = ? LIMIT 1`, harness, key).Scan(&one)
-	if err == sql.ErrNoRows {
-		return false, nil
-	}
-	return err == nil, err
-}
-
 // Reading builds the source-neutral reading of one session from its stored events.
 func Reading(ctx context.Context, db *sql.DB, ref SessionRef) (r reading.Reading, attrs Attrs, err error) {
 	events, err := loadEvents(ctx, db, ref)

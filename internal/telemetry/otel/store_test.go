@@ -85,20 +85,6 @@ func TestAllSessions(t *testing.T) {
 	}
 }
 
-func TestHasSession(t *testing.T) {
-	db := openDB(t)
-	mustSave(t, db, []Event{ev("a", harnessCC, "s1", 0)})
-	for _, c := range []struct {
-		harness, key string
-		want         bool
-	}{{harnessCC, "s1", true}, {"codex", "s1", false}, {harnessCC, "zz", false}} {
-		got, err := HasSession(context.Background(), db, c.harness, c.key)
-		if err != nil || got != c.want {
-			t.Errorf("HasSession(%s,%s) = %v, %v; want %v", c.harness, c.key, got, err, c.want)
-		}
-	}
-}
-
 func TestFileStateRoundTrip(t *testing.T) {
 	db := openDB(t)
 	ctx := context.Background()

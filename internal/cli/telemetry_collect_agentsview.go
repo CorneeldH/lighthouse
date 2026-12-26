@@ -15,7 +15,6 @@ import (
 	"github.com/CorneeldH/lighthouse/internal/store"
 	"github.com/CorneeldH/lighthouse/internal/telemetry"
 	"github.com/CorneeldH/lighthouse/internal/telemetry/collect"
-	"github.com/CorneeldH/lighthouse/internal/telemetry/otel"
 	"github.com/CorneeldH/lighthouse/internal/telemetry/reading"
 	"github.com/CorneeldH/lighthouse/internal/transcripts"
 )
@@ -201,7 +200,7 @@ func topOf(s agentsview.Session, byID map[string]agentsview.Session) agentsview.
 // collect.Process. An agentsview error is returned; what Process does, a failure included, is a
 // line of its own, like a transcript's.
 func (p avPass) session(ctx context.Context, root agentsview.Session, children []agentsview.Session) error {
-	if skip, err := p.hasOtel(ctx, root); skip || err != nil {
+	if skip, err := p.otelOwned(ctx, root); skip || err != nil {
 		return err
 	}
 	recorded := p.env.Now()
@@ -220,11 +219,17 @@ func (p avPass) session(ctx context.Context, root agentsview.Session, children [
 	return nil
 }
 
-// hasOtel reports whether the OTel pass already holds events of the session: it owns the usage,
-// and a second source would count the session twice. The key is the one session() stores.
-func (p avPass) hasOtel(ctx context.Context, root agentsview.Session) (bool, error) {
+// otelOwned reports whether OTel already owns the usage of the session: a second source would
+// add nothing, so its messages are not fetched. A session that only has OTel events, without a
+// session row of OTel, is read: its events may name no repo, and then this row is the one a later
+// OTel pass takes over. The key is the one session() stores.
+func (p avPass) otelOwned(ctx context.Context, root agentsview.Session) (owned bool, err error) {
 	harness := strings.ToLower(strings.TrimSpace(root.Agent))
-	return otel.HasSession(ctx, p.st.DB, harness, cmp.Or(root.SourceSessionID, root.ID))
+	err = telemetry.InTransaction(ctx, p.st.DB, func(tx *telemetry.Tx) (err error) {
+		owned, err = tx.SessionOwnedBySource(ctx, harness, cmp.Or(root.SourceSessionID, root.ID), otelSource)
+		return err
+	})
+	return owned, err
 }
 
 // avReading reads the messages of root and its children and turns them into one reading.
