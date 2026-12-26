@@ -439,6 +439,37 @@ func TestTelemetryCompareTableByDefault(t *testing.T) {
 	}
 }
 
+// A resolved unexplained difference within the window still blocks: the table lists it, marked
+// with the day it went away; one resolved before the window is left out.
+func TestTelemetryCompareTableListsBlockingResolved(t *testing.T) {
+	r := newTGRig(t)
+	ctx := context.Background()
+	st, err := store.OpenShared(ctx, r.db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = telemetry.InTransaction(ctx, st.DB, func(tx *telemetry.Tx) error {
+		for key, days := range map[string]int{"recent": -3, "old": -16} {
+			diff := []telemetry.SourceDiff{{Field: key + "_field", Parser: "1", Agentsview: "2"}}
+			if serr := tx.SetSourceDiffs(ctx, cmpTestRepo, key, diff, tgNow().AddDate(0, 0, -20)); serr != nil {
+				return serr
+			}
+			if serr := tx.SetSourceDiffs(ctx, cmpTestRepo, key, nil, tgNow().AddDate(0, 0, days)); serr != nil {
+				return serr
+			}
+		}
+		return nil
+	})
+	_ = st.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, out, _ := r.run("compare", "--repo", cmpTestRepo)
+	if !strings.Contains(out, "RESOLVED") || !strings.Contains(out, "recent_field") || !strings.Contains(out, "2026-03-07") || strings.Contains(out, "old_field") {
+		t.Errorf("want the recent resolved row with its day and not the old one:\n%s", out)
+	}
+}
+
 func TestTelemetryCompareNeedsRepo(t *testing.T) {
 	r := newTGRig(t)
 	r.seedCompare()

@@ -42,7 +42,7 @@ func CompareView(ctx context.Context, s Source, repo string, now time.Time) (Com
 		if d.ResolvedAt == nil {
 			rep.Open++
 		}
-		if blocks(d, now) {
+		if Blocks(d, now) {
 			rep.Unexplained++
 		}
 	}
@@ -53,10 +53,10 @@ func CompareView(ctx context.Context, s Source, repo string, now time.Time) (Com
 	return rep, nil
 }
 
-// blocks is whether d keeps the parser from replacing agentsview: an unexplained difference that
+// Blocks is whether d keeps the parser from replacing agentsview: an unexplained difference that
 // is open (whatever its LastSeen: a finished session is not compared again) or that was resolved
 // within the window.
-func blocks(d telemetry.SourceDiff, now time.Time) bool {
+func Blocks(d telemetry.SourceDiff, now time.Time) bool {
 	if d.Explanation != "" {
 		return false
 	}

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"text/tabwriter"
+	"time"
 
 	"github.com/spf13/cobra"
 
@@ -22,7 +23,8 @@ func newTelemetryCompareCommand(env telemetryReadEnv) *cobra.Command {
 		Example: "  lighthouse telemetry compare --repo owner/name\n" +
 			"  lighthouse telemetry compare --repo owner/name --json",
 		Long: "Compare what the transcript parser and agentsview read from the Claude Code sessions of a repo.\n\n" +
-			"Prints a table of the differences (field, parser, agentsview, explanation) and whether the parser\n" +
+			"Prints a table of the open differences and of the resolved ones that still block (field, parser,\n" +
+			"agentsview, explanation, the day it was resolved) and whether the parser\n" +
 			"is ready to replace agentsview: no unexplained difference, open or resolved within 14 days, and\n" +
 			"the comparison covers at least 14 days. With --json the whole report, as one JSON object.\n" +
 			"The database is read live and never written.\n\n" +
@@ -45,7 +47,7 @@ func newTelemetryCompareCommand(env telemetryReadEnv) *cobra.Command {
 				if asJSON {
 					return printJSON(cmd.OutOrStdout(), rep)
 				}
-				return printCompareTable(cmd.OutOrStdout(), rep)
+				return printCompareTable(cmd.OutOrStdout(), rep, env.Now())
 			})
 		},
 	}
@@ -56,14 +58,20 @@ func newTelemetryCompareCommand(env telemetryReadEnv) *cobra.Command {
 	return cmd
 }
 
-func printCompareTable(w io.Writer, rep telreport.CompareReport) error {
+// printCompareTable lists every difference that keeps the parser from replacing agentsview or is
+// still open; RESOLVED is the day a blocking difference went away, empty while it is open.
+func printCompareTable(w io.Writer, rep telreport.CompareReport, now time.Time) error {
 	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
-	_, _ = fmt.Fprintln(tw, "SESSION\tFIELD\tPARSER\tAGENTSVIEW\tEXPLANATION")
+	_, _ = fmt.Fprintln(tw, "SESSION\tFIELD\tPARSER\tAGENTSVIEW\tEXPLANATION\tRESOLVED")
 	for _, d := range rep.Diffs {
-		if d.ResolvedAt != nil {
+		if d.ResolvedAt != nil && !telreport.Blocks(d, now) {
 			continue
 		}
-		_, _ = fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\n", d.SessionKey, d.Field, d.Parser, d.Agentsview, d.Explanation)
+		resolved := ""
+		if d.ResolvedAt != nil {
+			resolved = d.ResolvedAt.Format(time.DateOnly)
+		}
+		_, _ = fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\n", d.SessionKey, d.Field, d.Parser, d.Agentsview, d.Explanation, resolved)
 	}
 	if err := tw.Flush(); err != nil {
 		return err

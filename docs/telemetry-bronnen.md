@@ -72,5 +72,6 @@ vergelijking minstens 14 dagen beslaat. Omschakelen naar agentsview als bron van
   `compare: skipped (<toestand>)`. De volgende ronde probeert de rest opnieuw.
 - `not_configured` en `disabled` drukken geen compare-regel af; `no_codex_source` vergelijkt
   gewoon, want agentsview antwoordde. Elke andere toestand drukt `compare: skipped (<toestand>)`.
-- De tabel van `telemetry compare` toont alleen open verschillen; opgeloste staan in `--json`.
+- De tabel van `telemetry compare` toont de open verschillen en de opgeloste die nog blokkeren
+  (kolom `RESOLVED` met de dag van oplossen); de overige opgeloste staan alleen in `--json`.
 - De eerste `--since-last`-pas na de upgrade vergelijkt elk transcript eenmaal.
