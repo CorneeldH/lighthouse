@@ -155,6 +155,7 @@ Decision comment plus that row: the comment is posted before the action, and a f
 - A start claims before it posts, and a failure before the launch releases the claim as `start_failed`, `internal/dispatch/apply_test.go:TestApplyClaimLostPostsNothing`.
 - A launch that may have started an agent (a timeout) is never repeated and gets no Returned, `internal/workplace/kennforge/adapter_test.go:TestSpawnTimeoutNeverRespawns`.
 - Starts go by priority band (`P0`, then `P1` or unknown, `P2` last), then weight, then time, `internal/dispatch/decide_order_test.go:TestStartOrderP2LastDespiteWeight`.
+- The weight of that order shares the value of a waiting issue over its blockers, and stuck work (`blocked_external`, directly or through a chain) gives all of it to its stuck blockers only; the tick reads the stuck issues from the board items, `internal/dispatch/priority_external_test.go:TestWeightsExternalTable`.
 - An unreadable `components.toml` makes a repo not dispatchable, never a silent review knob, `internal/repoconfig/repoconfig_test.go:TestLoadBrokenComponentsSetsControllerErr`.
 - An unmeasured brake reading keeps the brake closed, also for a node with unreadable markers, `internal/dispatch/brake_test.go:TestBrakeClosesNodeWithUnmeasuredMarkers`.
 - A usage resume of a parked run takes no slot and posts nothing, but counts for memory, `internal/dispatch/brake_test.go:TestBrakeParkedResume`.
