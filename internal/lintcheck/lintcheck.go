@@ -122,15 +122,7 @@ func uncheckedLine(err error) string {
 // Run checks every language in scope. It returns 0 (all wired), 1 (a finding) or gate.Unchecked
 // (something could not be checked and nothing was found); 1 wins over 3, 3 over 0.
 func Run(o Options, env Env) int {
-	if env.Root == "" {
-		env.Root = o.Root
-	}
-	if env.Stdout == nil {
-		env.Stdout = io.Discard
-	}
-	if env.Stderr == nil {
-		env.Stderr = io.Discard
-	}
+	env = withDefaults(env, o.Root)
 	res, err := Check(o, env)
 	if err != nil {
 		PrintCouldNotCheck(env.Stderr, err)
@@ -140,12 +132,23 @@ func Run(o Options, env Env) int {
 	return res.Code()
 }
 
+func withDefaults(env Env, root string) Env {
+	if env.Root == "" {
+		env.Root = root
+	}
+	if env.Stdout == nil {
+		env.Stdout = io.Discard
+	}
+	if env.Stderr == nil {
+		env.Stderr = io.Discard
+	}
+	return env
+}
+
 // Check is Run without the printing. The error means the run could not start (the manifest is
 // unreadable); a directory that cannot be checked is in Result.Unchecked.
 func Check(o Options, env Env) (Result, error) {
-	if env.Root == "" {
-		env.Root = o.Root
-	}
+	env = withDefaults(env, o.Root)
 	languages := o.Langs
 	if len(languages) == 0 {
 		var err error

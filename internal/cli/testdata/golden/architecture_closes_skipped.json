@@ -1,1 +1,1 @@
-{"status":"ok","findings":[],"details":{"skipped":"not the lighthouse repo (no package cmd/lighthouse)"}}
+{"status":"ok","findings":[],"details":{"skipped":["not the lighthouse repo (no package cmd/lighthouse)"]}}

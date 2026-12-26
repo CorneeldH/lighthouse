@@ -108,3 +108,48 @@ func TestImportsBaselineJSON_Golden(t *testing.T) {
 func TestImportsBaselineJSONExitCodesUnchanged(t *testing.T) {
 	testImportsJSONExitCodes(t, importsBaselineJSONCases)
 }
+
+var importsUsageJSONCases = []struct {
+	name, golden string
+	args         []string
+}{
+	{"check extra argument", "imports_check_usage_arg.json", []string{checkCmd, "--json", "extra"}},
+	{"check bad flag", "imports_check_usage_flag.json", []string{checkCmd, "--json", "--bogus"}},
+	{"baseline extra argument", "imports_baseline_usage_arg.json", []string{baselineCmd, "--json", "extra"}},
+	{"baseline bad flag", "imports_baseline_usage_flag.json", []string{baselineCmd, "--json", "--bogus"}},
+}
+
+// Red when a usage or flag error under `--json` prints no envelope, or changes exit code or stderr.
+func TestImportsUsageErrorJSON_Golden(t *testing.T) {
+	for _, tc := range importsUsageJSONCases {
+		var out string
+		ok := t.Run(tc.name, func(t *testing.T) {
+			newImportsRepo(t, "", importsJSONFiles())
+			code, o, errOut := runImports(t, nil, tc.args...)
+			if code != exitCouldNotCheck || !strings.HasPrefix(errOut, "imports: COULD NOT CHECK — ") || strings.Count(o, "\n") != 1 {
+				t.Fatalf(outFmt, code, o, errOut)
+			}
+			out = o
+		})
+		if ok {
+			compareGolden(t, tc.golden, out)
+		}
+	}
+}
+
+// Red when `imports check` with --json and a baseline file hides a new finding or the baseline ones.
+func TestImportsCheckJSONBaselineAndNew(t *testing.T) {
+	tc := importsJSONCase{name: "baseline and new", golden: "imports_check_baseline_new.json", files: importsJSONFiles(),
+		tune:   tuneGo(namedFinding{[]importcheck.Finding{oldFinding}}),
+		before: []string{baselineCmd, langFlag, goKind}}
+	newImportsRepo(t, "", tc.files)
+	if code, _, errOut := runImports(t, tc.tune, tc.before...); code != 0 {
+		t.Fatalf("baseline: %d %q", code, errOut)
+	}
+	tune := tuneGo(namedFinding{[]importcheck.Finding{oldFinding, newFinding}})
+	code, out, errOut := runImports(t, tune, checkCmd, langFlag, goKind, "--json")
+	if code != 1 || strings.Count(out, "\n") != 1 {
+		t.Fatalf(outFmt, code, out, errOut)
+	}
+	compareGolden(t, tc.golden, out)
+}

@@ -63,3 +63,29 @@ func TestLintCheckJSONExitCodesUnchanged(t *testing.T) {
 		})
 	}
 }
+
+var lintUsageJSONCases = []struct {
+	name, golden string
+	args         []string
+}{
+	{"extra argument", "lint_check_usage_arg.json", []string{"check", "--json", "extra"}},
+	{"bad flag", "lint_check_usage_flag.json", []string{"check", "--json", "--bogus"}},
+}
+
+// Red when a usage or flag error under `--json` prints no envelope, or changes exit code or stderr.
+func TestLintUsageErrorJSON_Golden(t *testing.T) {
+	for _, tc := range lintUsageJSONCases {
+		var out string
+		ok := t.Run(tc.name, func(t *testing.T) {
+			newImportsRepo(t, "", lintJSONFiles(""))
+			code, o, errOut := runLint(t, tc.args...)
+			if code != exitCouldNotCheck || !strings.HasPrefix(errOut, "lint check: COULD NOT CHECK — ") || strings.Count(o, "\n") != 1 {
+				t.Fatalf(outFmt, code, o, errOut)
+			}
+			out = o
+		})
+		if ok {
+			compareGolden(t, tc.golden, out)
+		}
+	}
+}

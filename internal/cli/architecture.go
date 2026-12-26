@@ -177,7 +177,7 @@ func newArchitectureClosesCommand() *cobra.Command {
 				const reason = "not the lighthouse repo (no package cmd/lighthouse)"
 				_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "architecture closes: skipped — %s\n", reason)
 				if asJSON {
-					return writeCheckJSON(cmd, checkjson.New(nil, map[string]string{"skipped": reason}))
+					return writeCheckJSON(cmd, checkjson.New(nil, map[string][]string{"skipped": {reason}}))
 				}
 				return nil
 			}

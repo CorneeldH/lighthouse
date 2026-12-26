@@ -54,7 +54,7 @@ func newImportsCommand() *cobra.Command {
 		Example: "  lighthouse imports check --lang go\n  lighthouse imports check --files internal/cli/imports.go",
 		Args: func(cmd *cobra.Command, args []string) error {
 			if len(args) > 0 {
-				return importsUnchecked(cmd, fmt.Errorf("unexpected argument %q", args[0]))
+				return importsUncheckedJSON(cmd, fmt.Errorf("unexpected argument %q", args[0]), asJSON)
 			}
 			return nil
 		},
@@ -65,7 +65,7 @@ func newImportsCommand() *cobra.Command {
 	check.Flags().StringArrayVar(&selected, "lang", nil, "language to check: python, go or node (default: the packs of the manifest)")
 	check.Flags().StringArrayVar(&files, "files", nil, "check only the projects these files belong to (repo-relative, or absolute under the root)")
 	addCheckJSONFlag(check, &asJSON)
-	check.SetFlagErrorFunc(func(cmd *cobra.Command, err error) error { return importsUnchecked(cmd, err) })
+	check.SetFlagErrorFunc(func(cmd *cobra.Command, err error) error { return importsUncheckedJSON(cmd, err, asJSON) })
 	imports.SetFlagErrorFunc(check.FlagErrorFunc())
 	imports.AddCommand(check)
 	imports.AddCommand(newImportsBaselineCommand())
@@ -87,7 +87,7 @@ func newImportsBaselineCommand() *cobra.Command {
 		Example: "  lighthouse imports baseline\n  lighthouse imports baseline --lang python",
 		Args: func(cmd *cobra.Command, args []string) error {
 			if len(args) > 0 {
-				return importsUnchecked(cmd, fmt.Errorf("unexpected argument %q", args[0]))
+				return importsUncheckedJSON(cmd, fmt.Errorf("unexpected argument %q", args[0]), asJSON)
 			}
 			return nil
 		},
@@ -97,7 +97,7 @@ func newImportsBaselineCommand() *cobra.Command {
 	}
 	baseline.Flags().StringArrayVar(&selected, "lang", nil, "language to record: python, go or node (default: the packs of the manifest)")
 	addCheckJSONFlag(baseline, &asJSON)
-	baseline.SetFlagErrorFunc(func(cmd *cobra.Command, err error) error { return importsUnchecked(cmd, err) })
+	baseline.SetFlagErrorFunc(func(cmd *cobra.Command, err error) error { return importsUncheckedJSON(cmd, err, asJSON) })
 	return baseline
 }
 

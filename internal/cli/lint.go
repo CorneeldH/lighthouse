@@ -193,7 +193,7 @@ func newLintCommand() *cobra.Command {
 		Example: "  lighthouse lint check --lang go",
 		Args: func(cmd *cobra.Command, args []string) error {
 			if len(args) > 0 {
-				return lintUnchecked(cmd, fmt.Errorf("unexpected argument %q", args[0]))
+				return lintUncheckedJSON(cmd, fmt.Errorf("unexpected argument %q", args[0]), asJSON)
 			}
 			return nil
 		},
@@ -204,7 +204,7 @@ func newLintCommand() *cobra.Command {
 	check.Flags().StringArrayVar(&selected, "lang", nil, "language to check: python, go, node or shell (default: the packs of the manifest)")
 	check.Flags().StringArrayVar(&dirs, "dir", nil, "Node root to check (repo-relative; default: every Node root of the repository)")
 	addCheckJSONFlag(check, &asJSON)
-	check.SetFlagErrorFunc(func(cmd *cobra.Command, err error) error { return lintUnchecked(cmd, err) })
+	check.SetFlagErrorFunc(func(cmd *cobra.Command, err error) error { return lintUncheckedJSON(cmd, err, asJSON) })
 	lint.SetFlagErrorFunc(check.FlagErrorFunc())
 	lint.AddCommand(check)
 	return lint
