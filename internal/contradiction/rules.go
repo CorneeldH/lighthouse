@@ -20,6 +20,8 @@ type ctx struct {
 	parked bool
 	// soleActive is the exception of #1004: the blocker is a controller or has an open run.
 	soleActive issuestate.SoleActive
+	// cycle is the shortest wait cycle through the issue, nil outside one.
+	cycle []int
 }
 
 func newCtx(in Input, is Issue, l repoconfig.Labels) ctx {
@@ -56,6 +58,7 @@ var rules = []struct {
 	{"action-with-block", ruleActionWithBlock},
 	{"active-status-with-block", ruleActiveStatusWithBlock},
 	{"closed-milestone", ruleClosedMilestone},
+	{"wait-cycle", ruleWaitCycle},
 }
 
 func removeWait(is Issue, c ctx) string {

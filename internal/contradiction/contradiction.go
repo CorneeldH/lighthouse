@@ -70,8 +70,10 @@ func Check(in Input, l repoconfig.Labels) Result {
 	}
 	issues := append([]Issue(nil), in.Issues...)
 	sort.SliceStable(issues, func(i, j int) bool { return issues[i].Number < issues[j].Number })
+	inCycle := cycleMembers(in)
 	for _, is := range issues {
 		c := newCtx(in, is, l)
+		c.cycle = inCycle[is.Number]
 		for _, r := range rules {
 			if _, off := unmeasured[r.key]; off {
 				continue
