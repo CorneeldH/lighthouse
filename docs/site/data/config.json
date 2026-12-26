@@ -1135,7 +1135,8 @@
               "default": 90,
               "about": "The Codex 5-hour usage percentage at or above which a spec or plan review runs without Codex.",
               "readers": [
-                "internal/usage/codex_budget.go"
+                "internal/usage/codex_budget.go",
+                "internal/usage/codex_limits.go"
               ]
             },
             {
@@ -1145,7 +1146,8 @@
               "default": 95,
               "about": "The Codex week usage percentage at or above which a spec or plan review runs without Codex.",
               "readers": [
-                "internal/usage/codex_budget.go"
+                "internal/usage/codex_budget.go",
+                "internal/usage/codex_limits.go"
               ]
             },
             {
