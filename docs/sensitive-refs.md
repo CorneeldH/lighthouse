@@ -52,8 +52,9 @@ verbergt ook `variables.go`); in de inhoud telt alleen een heel woord.
 Gitleaks 8.30.1 leest altijd `.gitleaksignore` in de repo-root, ook als `--gitleaks-ignore-path`
 elders naar wijst. Staat daarin een regel voor een regel-id uit `.sensitive-refs.toml`, dan
 weigert lighthouse te scannen (COULD NOT CHECK, met regelnummer en regel-id): zo'n regel zou een
-treffer stil laten verdwijnen. Regels voor andere regel-id's (de secret-scan) mogen blijven. De
-`.gitleaksignore` van de werkmap telt niet: lighthouse wijst `--gitleaks-ignore-path` naar een lege map.
+treffer stil laten verdwijnen. Regels voor andere regel-id's (de secret-scan) mogen blijven. Een
+`.gitleaksignore` in de huidige map telt niet: lighthouse wijst `--gitleaks-ignore-path` naar een lege
+map. Het bestand in de repo-root wordt geweigerd bij een regel voor een eigen regel-id en anders gewoon gelezen.
 
 Een commentaar `gitleaks:allow` op de regel zelf laat de treffer wel vallen; dat blijft zo, en is
 in de diff zichtbaar. De weigering geldt voor de regels van `.sensitive-refs.toml` zelf; regel-id's die
@@ -67,9 +68,11 @@ via gitleaks `[extend]` binnenkomen, vallen er niet onder.
 | 1 | minstens één treffer |
 | 3 | `COULD NOT CHECK`: de check kon niet draaien, en een check die niet draait slaagt nooit |
 
-`COULD NOT CHECK` komt bij een ontbrekende of lege lijst (met de plek waar de lijst hoort), een
+`COULD NOT CHECK` komt o.a. bij een ontbrekende of lege lijst (met de plek waar de lijst hoort), een
 ontbrekende of ongeldige `.sensitive-refs.toml`, gitleaks die ontbreekt of een andere versie dan
-de pin heeft, een onleesbare `.gitleaksignore` en een scan die niet af is.
+de pin heeft, een onleesbare `.gitleaksignore`, een `forge.repo` dat in `lighthouse.toml` ontbreekt, een onleesbare
+`lighthouse.toml` of `[sensitive_refs] paths`, een aanroep buiten een werkmap van git en een scan of
+`git ls-files` die faalt.
 
 ## In de pre-push-hook en in CI
 
@@ -87,7 +90,6 @@ komt. Een PR uit een fork krijgt geen secrets, en een PR van Dependabot ook niet
 lijst, geeft de check exit 3 en is de job rood, nooit overgeslagen. Voor Dependabot moet het
 secret daarnaast als Dependabot-secret bestaan om de lijst te zien.
 
-
 ## Bereik en bekende kost
 
 Alleen getrackte bestanden (`git ls-files`) tellen. Gitleaks (`gitleaks dir`) scant echter de
@@ -95,4 +97,5 @@ hele repo-root, ook ongetrackte bomen zoals worktrees onder `.claude/worktrees`;
 filtert de treffers daarna tegen de getrackte set. Een root met veel ongetrackte bestanden maakt
 de scan dus trager zonder dat die bestanden ooit in de uitvoer komen.
 
-Een getrackt bestand dat in de werkmap ontbreekt, of een submodule, slaat de namencheck over.
+Een getrackt bestand dat in de werkmap ontbreekt, of een submodule, slaat alleen de inhoudscheck op
+namen over; de check op een naam in het pad loopt gewoon (een treffer op regel `0`).
