@@ -43,11 +43,12 @@ const (
 	flushWait      = 1500 * time.Millisecond
 )
 
-// personalKeys are the attribute keys that must never reach <otel_dir>.
-var personalKeys = []string{"user.email", "user.account_uuid", "user.account_id", "user.id", "organization.id"}
+// personalKeys are the attribute keys that must never reach <otel_dir>; user.phone is on no list
+// anywhere: it proves the strip is an allowlist, not a denylist of known keys.
+var personalKeys = []string{"user.email", "user.account_uuid", "user.account_id", "user.id", "organization.id", "user.phone"}
 
 // personalValues are the artificial values of those keys in the fixtures.
-var personalValues = []string{artificialMail, "00000000-0000-4000-8000-000000000001", "account-artificial-1", "user-artificial-1", "org-artificial-1"}
+var personalValues = []string{artificialMail, "00000000-0000-4000-8000-000000000001", "account-artificial-1", "user-artificial-1", "org-artificial-1", "phone-artificial-1"}
 
 func requireBin(t *testing.T) string {
 	t.Helper()

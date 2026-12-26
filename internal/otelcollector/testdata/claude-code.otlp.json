@@ -7,7 +7,8 @@
       {"key": "lighthouse.run_id", "value": {"stringValue": "42"}},
       {"key": "lighthouse.chain_part", "value": {"stringValue": "plan_review"}},
       {"key": "lighthouse.repo", "value": {"stringValue": "example/repo"}},
-      {"key": "user.email", "value": {"stringValue": "person@example.invalid"}}
+      {"key": "user.email", "value": {"stringValue": "person@example.invalid"}},
+      {"key": "user.phone", "value": {"stringValue": "phone-artificial-1"}}
     ]},
     "scopeLogs": [{
       "scope": {"name": "com.anthropic.claude_code.events"},
@@ -23,6 +24,7 @@
           {"key": "user.account_id", "value": {"stringValue": "account-artificial-1"}},
           {"key": "user.id", "value": {"stringValue": "user-artificial-1"}},
           {"key": "organization.id", "value": {"stringValue": "org-artificial-1"}},
+          {"key": "user.phone", "value": {"stringValue": "phone-artificial-1"}},
           {"key": "model", "value": {"stringValue": "claude-sonnet-5-5"}},
           {"key": "cost_usd", "value": {"doubleValue": 0.0123}},
           {"key": "input_tokens", "value": {"intValue": "100"}},
