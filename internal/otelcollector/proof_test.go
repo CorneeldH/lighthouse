@@ -29,6 +29,9 @@ import (
 // Without the variable they skip by name; the fixture tests at the bottom always run.
 
 const (
+	pathLogs       = "/v1/logs"
+	pathTraces     = "/v1/traces"
+	pathMetrics    = "/v1/metrics"
 	binEnv         = "LIGHTHOUSE_OTELCOL_BIN"
 	claudeFixture  = "testdata/claude-code.otlp.json"
 	codexFixture   = "testdata/codex.otlp.json"
@@ -157,7 +160,7 @@ func signals(t *testing.T, fixture string) map[string][]byte {
 	if err := json.Unmarshal(raw, &parts); err != nil {
 		t.Fatal(err)
 	}
-	paths := map[string]string{sigLogsKey: "/v1/logs", sigSpansKey: "/v1/traces", sigMetricsKey: "/v1/metrics"}
+	paths := map[string]string{sigLogsKey: pathLogs, sigSpansKey: pathTraces, sigMetricsKey: pathMetrics}
 	out := map[string][]byte{}
 	for key, path := range paths {
 		part, ok := parts[key]
@@ -315,7 +318,7 @@ func TestProof_ForwardKeepsAttributesUnchanged(t *testing.T) {
 	mu.Lock()
 	defer mu.Unlock()
 	// The exporter sends protobuf: strings are raw bytes in it, so the keys and values are searchable.
-	logs := got["/v1/logs"]
+	logs := got[pathLogs]
 	if len(logs) == 0 {
 		t.Fatalf("forward received no logs; paths: %v", keysOf(got))
 	}
@@ -324,7 +327,7 @@ func TestProof_ForwardKeepsAttributesUnchanged(t *testing.T) {
 			t.Errorf("forwarded logs lack %q", needle)
 		}
 	}
-	for _, path := range []string{"/v1/metrics", "/v1/traces"} {
+	for _, path := range []string{pathMetrics, pathTraces} {
 		if !bytes.Contains(got[path], []byte(artificialMail)) {
 			t.Errorf("forwarded %s lacks the untouched user.email", path)
 		}
@@ -339,6 +342,20 @@ func keysOf(m map[string][]byte) []string {
 	return out
 }
 
+// assertFileLacks fails for each banned string that the file at path contains.
+func assertFileLacks(t *testing.T, path string, banned ...string) {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, b := range banned {
+		if bytes.Contains(data, []byte(b)) {
+			t.Errorf("file contains %q", b)
+		}
+	}
+}
+
 func TestProof_CodexFileHasOnlyWhatIngestReads(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "otel")
 	c := startCollector(t, otelcollector.Options{OtelDir: dir})
@@ -349,15 +366,7 @@ func TestProof_CodexFileHasOnlyWhatIngestReads(t *testing.T) {
 	if len(files) != 1 || filepath.Base(files[0]) != "lighthouse-logs.jsonl" {
 		t.Fatalf("files in otel_dir = %v, want only lighthouse-logs.jsonl (no traces or metrics file)", files)
 	}
-	data, err := os.ReadFile(files[0])
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, banned := range []string{"delta", "auth", "fs.read", "append_items", "span.outside.every.list", "resourceSpans", "resourceMetrics"} {
-		if bytes.Contains(data, []byte(banned)) {
-			t.Errorf("file contains %q", banned)
-		}
-	}
+	assertFileLacks(t, files[0], "delta", "auth", "fs.read", "append_items", "span.outside.every.list", "resourceSpans", "resourceMetrics")
 	// The delta event is in the same batch as the completed one: when the filter errored
 	// on it (error_mode propagate) the whole batch would be gone and this would be 0.
 	events, bad, ignored := translateAll(t, files)
@@ -429,7 +438,7 @@ func TestProof_RotationCollectorWritesNoDuplicateSourceIDs(t *testing.T) {
 	c := startCollector(t, otelcollector.Options{OtelDir: dir, MaxSizeMB: 1})
 	const batches, perBatch = 120, 100
 	for b := 0; b < batches; b++ {
-		c.post(t, "/v1/logs", rotationBatch(b*perBatch, perBatch))
+		c.post(t, pathLogs, rotationBatch(b*perBatch, perBatch))
 		time.Sleep(300 * time.Millisecond) // longer than the batch processor's 200 ms timeout
 	}
 	time.Sleep(flushWait)
@@ -467,7 +476,7 @@ func TestProof_RotationCollectorWritesNoDuplicateSourceIDs(t *testing.T) {
 
 func TestFixtures_ClaudeCodeIngestReadsOneEventAndIgnoresTheRest(t *testing.T) {
 	sig := signals(t, claudeFixture)
-	events, bad, ignored, err := otel.Translate(sig["/v1/logs"])
+	events, bad, ignored, err := otel.Translate(sig[pathLogs])
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -477,7 +486,13 @@ func TestFixtures_ClaudeCodeIngestReadsOneEventAndIgnoresTheRest(t *testing.T) {
 	if e := events[0]; e.SessionKey != "sess-claude-1" || e.Issue != 7 || e.Tokens.Input != 100 {
 		t.Errorf("event = %+v", e)
 	}
-	for _, path := range []string{"/v1/metrics", "/v1/traces"} {
+	assertIgnoredSignals(t, sig, pathMetrics, pathTraces)
+}
+
+// assertIgnoredSignals fails for each path whose payload the ingest does not skip as one ignored signal.
+func assertIgnoredSignals(t *testing.T, sig map[string][]byte, paths ...string) {
+	t.Helper()
+	for _, path := range paths {
 		events, bad, ignored, _ := otel.Translate(sig[path])
 		if len(events) != 0 || bad != 0 || ignored != 1 {
 			t.Errorf("%s: events=%d untranslatable=%d ignored=%d, want 0, 0, 1", path, len(events), bad, ignored)
@@ -499,7 +514,7 @@ func TestFixtures_ClaudeCodeCarriesEveryPersonalKey(t *testing.T) {
 
 func TestFixtures_CodexHasOneUsageEventAndNoiseTheFilterMustDrop(t *testing.T) {
 	sig := signals(t, codexFixture)
-	events, bad, ignored, err := otel.Translate(sig["/v1/logs"])
+	events, bad, ignored, err := otel.Translate(sig[pathLogs])
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -507,17 +522,23 @@ func TestFixtures_CodexHasOneUsageEventAndNoiseTheFilterMustDrop(t *testing.T) {
 	if len(events) != 1 || bad != 0 || ignored != 0 || events[0].SessionKey != "conv-codex-1" {
 		t.Fatalf("logs: events=%+v untranslatable=%d ignored=%d", events, bad, ignored)
 	}
-	logs := string(sig["/v1/logs"])
+	logs := string(sig[pathLogs])
 	if strings.Count(logs, "response.output_text.delta") != 1 || strings.Count(logs, "response.completed") != 1 {
 		t.Error("the fixture must hold one delta record and one completed record")
 	}
-	spans := string(sig["/v1/traces"])
+	assertCodexSpans(t, sig[pathTraces])
+}
+
+// assertCodexSpans checks the span payload holds each noise span and that the ingest skips it.
+func assertCodexSpans(t *testing.T, payload []byte) {
+	t.Helper()
+	spans := string(payload)
 	for _, name := range []string{`"auth"`, `"fs.read"`, `"append_items"`, "span.outside.every.list"} {
 		if !strings.Contains(spans, name) {
 			t.Errorf("fixture lacks span %s", name)
 		}
 	}
-	if _, _, ign, _ := otel.Translate(sig["/v1/traces"]); ign != 1 {
+	if _, _, ign, _ := otel.Translate(payload); ign != 1 {
 		t.Errorf("spans ignored = %d, want 1", ign)
 	}
 }

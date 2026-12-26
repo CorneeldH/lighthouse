@@ -966,9 +966,9 @@ func TestLoadDispatchJudgesUnknownSubkey(t *testing.T) {
 
 func TestLoadOtelCollectorAbsent(t *testing.T) {
 	for name, path := range map[string]string{
-		"no path":      "",
-		"missing file": filepath.Join(t.TempDir(), "nope.toml"),
-		"no table":     writeHost(t, "[dispatch]\nslots = 2\n"),
+		"empty path":   "",
+		"absent file":  filepath.Join(t.TempDir(), "nope.toml"),
+		"absent table": writeHost(t, "[dispatch]\nslots = 2\n"),
 	} {
 		got, err := LoadOtelCollector(path)
 		if err != nil || !reflect.DeepEqual(got, OtelCollector{}) {
