@@ -3,7 +3,7 @@ import { useId, useState, type JSX } from 'react'
 import type { InboxAnswerRequest, InboxConfirm, InboxRole } from '@/api/lighthouse'
 import { ApiError, type InboxItem } from '@/lib/api'
 import { useInboxAction } from '@/lib/queries'
-import { BUTTON, TONAL } from '../steer/SettingsRow'
+import { BUTTON, TONAL } from '@/components/buttonStyles'
 
 // The controls under an item of Needs action: buttons for the options of an open question, a
 // text field when it has none, a second click for an answer that grants rights, and Gedaan.
