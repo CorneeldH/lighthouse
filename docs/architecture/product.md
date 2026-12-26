@@ -91,6 +91,7 @@ direction IDs a spec or plan cites, and the CLA gate on contributions.
   `handle-return <nr> [--note]` (`internal/cli/handlereturn.go`) posts a `🤖 Afgehandeld` under the
   last `🤖 Teruggegeven`, for a trusted token login only. `compare-reviewers` is `Hidden: true`.
   With `forge.status = "labels"`, `internal/cli/forges.go` opens the forge without a board; `forge issue status`, `triage`, `serve` and `tick` keep the status in a label ([dispatcher.md](dispatcher.md)).
+  `tick` also reads the failed jobs of an open red PR (`internal/cli/ci_rerun_jobs.go`, `withFailedJobs`) when the decider of `ci-rerun` is not the default rule, so the decision point has a job to name ([dispatcher.md](dispatcher.md)).
 - **CLI first (tenet H).** Every API operation of `serve` has a CLI command that calls the same Go
   function and prints the same JSON, read fresh with no running `serve`: `inbox`, `questions`, `returned`, `priorities`
   (with no token variable they fall back on `gh auth token`, see [server.md](server.md); the text form of `inbox` ends with a line `not shown, outside the milestone focus: <repo> (<n>), …` when the milestone focus of *Needs session* leaves issues out), `telemetry components|coverage|timeline|trajectories [id]`, `level` and `steer` (`internal/cli/steer.go`, the report behind the *Steer* tab).
