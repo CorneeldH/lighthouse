@@ -15,8 +15,8 @@ import (
 // an until date that has passed releases the issue, a check_on date that has come asks for a look.
 // It runs on every tick for every repo with a forge, not through the dispatcher: a repo that is not
 // due this tick still has its date go off on time. A repo without a forge this tick is skipped (the
-// tick said why); each action or error is a line on errOut, and failed reports an error. A repo that fails never holds
-// the next back.
+// tick said why); each action or error is a line on errOut, and failed reports an error, not a passing
+// outage of the forge (waitsweep.Sweep). A repo that fails never holds the next back.
 func sweepWaitDates(ctx context.Context, env tickEnv, repos []repoconfig.Repo, ticked map[string]forge.Forge, errOut io.Writer) (failed bool) {
 	for _, repo := range repos {
 		f, ok := ticked[repo.Slug]

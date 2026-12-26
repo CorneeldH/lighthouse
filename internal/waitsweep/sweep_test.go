@@ -1,6 +1,7 @@
 package waitsweep
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"slices"
@@ -9,6 +10,7 @@ import (
 	"time"
 
 	"github.com/CorneeldH/lighthouse/internal/forge"
+	"github.com/CorneeldH/lighthouse/internal/forge/forgetest"
 	"github.com/CorneeldH/lighthouse/internal/issuestate"
 	"github.com/CorneeldH/lighthouse/internal/protocol"
 	"github.com/CorneeldH/lighthouse/internal/repoconfig"
@@ -38,7 +40,10 @@ type fakeForge struct {
 	comments    map[int][]protocol.Comment
 	roles       map[string]string
 	failComment map[int]bool
-	failAdd     bool // EditIssue with AddLabels fails
+	failAdd     bool  // EditIssue with AddLabels fails
+	addErr      error // the error of a failing add; nil is a plain error
+	listErr     error // returned by ListIssues
+	commentsErr map[int]error
 	anyLabel    bool // ListIssues ignores the label filter, as a forge that does not apply it
 	nextID      int64
 	posted      []int // issue numbers of every CreateComment
@@ -62,12 +67,18 @@ func (f *fakeForge) Role(_ context.Context, u string) (string, error) {
 	return f.roles[u], nil
 }
 func (f *fakeForge) Comments(_ context.Context, nr int) ([]protocol.Comment, error) {
+	if err := f.commentsErr[nr]; err != nil {
+		return nil, err
+	}
 	return f.comments[nr], nil
 }
 func (f *fakeForge) Issue(_ context.Context, nr int) (forge.Issue, error) {
 	return forge.Issue{Number: nr, Labels: slices.Clone(f.labels[nr])}, nil
 }
 func (f *fakeForge) ListIssues(_ context.Context, flt forge.IssueFilter) ([]forge.Issue, error) {
+	if f.listErr != nil {
+		return nil, f.listErr
+	}
 	var out []forge.Issue
 	for nr, ls := range f.labels {
 		if flt.Label == "" || f.anyLabel || slices.Contains(ls, flt.Label) {
@@ -87,7 +98,7 @@ func (f *fakeForge) CreateComment(_ context.Context, nr int, body string) (proto
 }
 func (f *fakeForge) EditIssue(_ context.Context, nr int, e forge.IssueEdit) (forge.Issue, error) {
 	if f.failAdd && len(e.AddLabels) > 0 {
-		return forge.Issue{}, errors.New("no add")
+		return forge.Issue{}, cmp.Or(f.addErr, errors.New("no add"))
 	}
 	f.edits = append(f.edits, e)
 	ls := f.labels[nr]
@@ -370,5 +381,65 @@ func TestCheckOnSameDateNewMarkerFiresAgain(t *testing.T) {
 	run(f, day(14, 8, 0))
 	if len(f.posted) != before+1 {
 		t.Errorf("comments %d, want %d", len(f.posted), before+1)
+	}
+}
+
+// transientErr is a real 503 of the GitHub client, so forge.IsTransient says yes to it.
+func transientErr(t *testing.T) error {
+	t.Helper()
+	old := forge.RetryBackoff
+	forge.RetryBackoff = 0
+	t.Cleanup(func() { forge.RetryBackoff = old })
+	srv := forgetest.New(t)
+	srv.Fail = map[string]int{"GET /repos/o/r/issues/9": 503}
+	gh, err := forge.Open(forge.Config{Repo: "o/r", Token: "t", BaseURL: srv.URL()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = gh.Issue(context.Background(), 9)
+	if !forge.IsTransient(err) {
+		t.Fatalf("err = %v, want a transient one", err)
+	}
+	return err
+}
+
+// Red when a passing outage of the forge turns the tick red: the next tick reads it again.
+func TestTransientErrorIsOnlyALine(t *testing.T) {
+	outage := transientErr(t)
+	f := newForge()
+	f.listErr = outage
+	if lines, failed := run(f, day(14, 9, 0)); failed || len(lines) != 1 {
+		t.Errorf("list outage: lines %v failed %v; want one line, not failed", lines, failed)
+	}
+	g := newForge()
+	for _, nr := range []int{1, 2} {
+		g.labels[nr] = []string{labelExternal}
+		g.add(nr, userAdmin, marker(waitdate.FormUntil, "2027-01-13"))
+	}
+	g.commentsErr = map[int]error{1: outage}
+	lines, failed := run(g, day(14, 9, 0))
+	if failed || len(lines) != 2 || !strings.HasPrefix(lines[0], "#1:") || slices.Contains(g.labels[2], labelExternal) {
+		t.Errorf("comments outage: lines %v failed %v labels %v", lines, failed, g.labels)
+	}
+}
+
+// Red when a non-transient list error stops counting as a failure.
+func TestListErrorFails(t *testing.T) {
+	f := newForge()
+	f.listErr = errors.New("boom")
+	if _, failed := run(f, day(14, 9, 0)); !failed {
+		t.Error("failed = false, want true")
+	}
+}
+
+// Red when an outage while giving the action back stops being red: no next tick retries it.
+func TestTransientRestoreFailureStillFails(t *testing.T) {
+	f := newForge()
+	f.labels[1] = []string{labelExternal}
+	f.failAdd, f.addErr = true, transientErr(t)
+	f.add(1, userAdmin, marker(waitdate.FormUntil, "2027-01-13"))
+	f.add(1, userBot, issuestate.PendingMarker())
+	if lines, failed := run(f, day(14, 9, 0)); !failed || len(lines) != 1 {
+		t.Errorf("lines %v failed %v; want one failed line", lines, failed)
 	}
 }

@@ -17,7 +17,9 @@ import (
 )
 
 // Sweep applies the wait dates of the open issues that carry blocked_external. Lines are one per
-// action or error; failed reports an error. Each issue is handled alone: an error never stops the next.
+// action or error; failed reports an error. A passing outage of the forge (forge.IsTransient) is
+// only a line: the next tick reads the issue again. Each issue is handled alone: an error never
+// stops the next.
 func Sweep(ctx context.Context, f forge.Forge, l repoconfig.Labels, now time.Time) (lines []string, failed bool) {
 	return sweep(ctx, f, l, now, time.Local)
 }
@@ -29,7 +31,7 @@ func sweep(ctx context.Context, f forge.Forge, l repoconfig.Labels, now time.Tim
 	}
 	issues, err := f.ListIssues(ctx, forge.IssueFilter{State: "open", Label: l.BlockedExternal})
 	if err != nil {
-		return []string{fmt.Sprintf("issues met %s niet gelezen: %s", l.BlockedExternal, err)}, true
+		return []string{fmt.Sprintf("issues met %s niet gelezen: %s", l.BlockedExternal, err)}, !forge.IsTransient(err)
 	}
 	s := &sweeper{ctx: ctx, f: f, l: l, today: waitdate.Today(now, loc), trust: waitdate.NewTrust(f)}
 	for _, is := range issues {
@@ -41,7 +43,7 @@ func sweep(ctx context.Context, f forge.Forge, l repoconfig.Labels, now time.Tim
 		switch {
 		case err != nil:
 			lines = append(lines, fmt.Sprintf("#%d: %s", is.Number, err))
-			failed = true
+			failed = failed || !forge.IsTransient(err)
 		case line != "":
 			lines = append(lines, fmt.Sprintf("#%d: %s", is.Number, line))
 		}
@@ -99,7 +101,8 @@ func (s *sweeper) release(nr int, date string) (string, error) {
 	restored, err := issuestate.Restore(s.ctx, s.f, nr, s.l)
 	if err != nil {
 		// The label is off, so the issue is no longer listed: only this hint recovers the action.
-		return "", fmt.Errorf("vrijgegeven na %s, maar needs_action niet teruggezet: %w; run `lighthouse state restore %d`", date, err, nr)
+		// %v, not %w: a passing outage here is still red, since no next tick retries it.
+		return "", fmt.Errorf("vrijgegeven na %s, maar needs_action niet teruggezet: %v; run `lighthouse state restore %d`", date, err, nr)
 	}
 	if restored {
 		return fmt.Sprintf("vrijgegeven na %s, needs_action terug", date), nil
