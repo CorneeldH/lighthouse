@@ -243,7 +243,8 @@ func TestLevelCountsOnlyInstalledPackages(t *testing.T) {
 			}
 			return in
 		}(), "13"},
-		{"strict", &levels.Installed{Level: "strict", Since: "2026-03-01T10:00:00Z", Components: map[string]levels.Stand{}}, "35"},
+		// A real strict install holds sensitive-refs off (levels.toml sets it off at every level).
+		{"strict", &levels.Installed{Level: "strict", Since: "2026-03-01T10:00:00Z", Components: map[string]levels.Stand{"sensitive-refs": levels.StandOff}}, "34"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			root := levelRepo(t, tc.in, "")
