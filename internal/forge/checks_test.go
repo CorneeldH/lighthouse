@@ -276,11 +276,10 @@ func rerunServer(t *testing.T, head, conclusion string, id int, posts *int, stat
 		_, _ = fmt.Fprintf(w, `{"number":5,"head":{"ref":"b","sha":%q}}`, head)
 	})
 	mux.HandleFunc("GET /repos/o/r/commits/abc/check-runs", func(w http.ResponseWriter, _ *http.Request) {
-		run := map[string]any{"id": id, "name": "build", "status": "completed", "conclusion": conclusion}
-		writeTestJSON(t, w, map[string]any{"total_count": 1, "check_runs": []any{run}})
+		_, _ = fmt.Fprintf(w, `{"total_count":1,"check_runs":[{"id":%d,"name":"build","status":"completed","conclusion":%q}]}`, id, conclusion)
 	})
 	mux.HandleFunc("GET /repos/o/r/commits/abc/status", func(w http.ResponseWriter, _ *http.Request) {
-		writeTestJSON(t, w, map[string]any{"state": "pending", "statuses": []any{}})
+		_, _ = fmt.Fprint(w, `{"state":"pending","statuses":[]}`)
 	})
 	mux.HandleFunc("POST /repos/o/r/actions/jobs/{id}/rerun", func(w http.ResponseWriter, r *http.Request) {
 		if r.PathValue("id") == "77" {

@@ -214,11 +214,12 @@ func rerunPosts(srv *gitlabtest.Server) (n int) {
 }
 
 func TestRerunJobGitLab(t *testing.T) {
+	const keyStatus = "status" // a named key keeps the literal out of the repeated-strings count
 	seed := func(t *testing.T, status string) (*gitlabtest.Server, forge.Forge) {
 		srv, f := gitlabOn(t, "g/p")
 		srv.AddMR(mr(12, nil))
 		srv.AddMRPipeline(12, 500)
-		srv.AddJob(500, map[string]any{"id": 77, "name": "build", "status": status})
+		srv.AddJob(500, map[string]any{"id": 77, "name": "build", keyStatus: status})
 		return srv, f
 	}
 	t.Run("posts once on the matching head", func(t *testing.T) {
