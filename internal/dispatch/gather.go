@@ -414,6 +414,12 @@ func markToDo(ctx context.Context, f forge.Forge, repo repoconfig.Repo, board []
 // 🤖 Parked of login, as decide would see it (ownParkedBy): a protocol comment of an untrusted
 // author drops out, as in Complete. Only a protocol comment of another author costs a trust check.
 func readOwnParked(ctx context.Context, f forge.Forge, issue int, login string, trust *Trust) (bool, error) {
+	return OwnParked(ctx, f, issue, login, trust.Trusted)
+}
+
+// OwnParked is readOwnParked for a caller that holds a trust check as a function (the server's
+// overview.Trusted) and not a *Trust.
+func OwnParked(ctx context.Context, f forge.Forge, issue int, login string, trusted func(ctx context.Context, login string) (bool, error)) (bool, error) {
 	all, err := f.Comments(ctx, issue)
 	if err != nil {
 		return false, err
@@ -424,7 +430,7 @@ func readOwnParked(ctx context.Context, f forge.Forge, issue int, login string, 
 			continue
 		}
 		if pc.Author != login {
-			ok, err := trust.Trusted(ctx, pc.Author)
+			ok, err := trusted(ctx, pc.Author)
 			if err != nil {
 				return false, err
 			}

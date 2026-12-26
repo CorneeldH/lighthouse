@@ -1,0 +1,1 @@
+{"status":"findings","findings":[{"key":"map.check","path":"docs/site/data/catalog.json","line":0,"message":"skill:alpha: not in the catalog (run: lighthouse map generate)"}]}

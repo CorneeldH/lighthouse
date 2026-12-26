@@ -1,6 +1,6 @@
 import cases from '../../../../tests/pack/fixtures/issue-state/cases.json'
 import { describe, expect, it } from 'vitest'
-import type { Issue, Repo, Run } from '../../api/lighthouse'
+import type { Issue, Repo, Run, Waiting } from '../../api/lighthouse'
 import {
   backlogBlocks,
   buildGraph,
@@ -30,6 +30,7 @@ const iss = (
   status: 'To do',
   labels: [],
   open_question: false,
+  open_pr: false,
   question_need: '',
   prio_weight: 0,
   factor: 0,
@@ -226,7 +227,25 @@ describe('buildGraph', () => {
     })
     it('marks status Controller as controller', () => {
       const g = buildGraph([repo(R, [iss(1, [], { status: 'Controller' })])], [])
-      expect(n(g, `${R}#1`).runner).toBe('controller')
+      expect(n(g, `${R}#1`)).toMatchObject({ runner: 'controller', controller: true, state: 'ready', active: false })
+    })
+    it('gives Controller with needs_session or needs_action no runner (controller is false there)', () => {
+      for (const label of ['needs_session', 'needs_action']) {
+        const g = buildGraph([repo(R, [iss(1, [], { status: 'Controller', labels: [label] })])], [])
+        expect(n(g, `${R}#1`)).toMatchObject({ runner: null, controller: false })
+      }
+    })
+    it('takes open_pr: Controller with only an open PR is active and a controller issue', () => {
+      const g = buildGraph([repo(R, [iss(1, [], { status: 'Controller', open_pr: true }), iss(2, [], { status: 'Controller' })])], [])
+      expect(n(g, `${R}#1`)).toMatchObject({ state: 'active', controller: true, runner: 'controller' })
+      expect(n(g, `${R}#2`)).toMatchObject({ state: 'ready', controller: true })
+    })
+    it('takes the waiting list of its own repo: a waiting issue is ready and a controller issue', () => {
+      const wait = (repoSlug: string): Waiting[] => [{ repo: repoSlug, issue: 1, on: 'issue', numbers: [9] }]
+      const own = buildGraph([repo(R, [iss(1)])], [], wait(R))
+      expect(n(own, `${R}#1`)).toMatchObject({ state: 'ready', controller: true, runner: 'controller' })
+      const other = buildGraph([repo(R, [iss(1)])], [], wait('b/y'))
+      expect(n(other, `${R}#1`)).toMatchObject({ controller: false, runner: null })
     })
     it('marks In progress without a run as interactive', () => {
       const g = buildGraph([repo(R, [iss(1, [], { status: 'In progress' })])], [])
@@ -259,7 +278,9 @@ interface StateCase {
   blockers?: Array<{ issue: number; state: string }>
   open_question?: boolean
   question_need?: string
-  want: { state: string; blocked: boolean }
+  open_pr?: boolean
+  waiting?: boolean
+  want: { state: string; blocked: boolean; controller: boolean }
 }
 
 describe('issueState follows the shared state fixture', () => {
@@ -274,18 +295,19 @@ describe('issueState follows the shared state fixture', () => {
       blocked_by: open.length > 0 ? open.map((b) => ({ repo: R, issue: b.issue })) : null,
     })
     const runs: Run[] = c.run ? [{ repo: R, issue: 1, state: c.run, phase: 'sdd' }] : []
-    expect(issueState(issue, runs, R)).toEqual(c.want)
+    const waiting = new Set<number>(c.waiting ? [1] : [])
+    expect(issueState(issue, runs, R, waiting, c.open_pr ?? false)).toEqual(c.want)
   })
 })
 
 describe('issueState / isUphill', () => {
   const run = (state: string, phase: string): Run => ({ repo: R, issue: 1, state, phase })
   it('a done run does not make an issue active', () => {
-    expect(issueState(iss(1), [run('done', 'sdd')], R).state).toBe('ready')
+    expect(issueState(iss(1), [run('done', 'sdd')], R, new Set(), false).state).toBe('ready')
   })
   it('a run of another issue does not make an issue active', () => {
     const other: Run = { repo: R, issue: 2, state: 'open', phase: 'sdd' }
-    expect(issueState(iss(1), [other], R).state).toBe('ready')
+    expect(issueState(iss(1), [other], R, new Set(), false).state).toBe('ready')
   })
   it('unknown phase is downhill, spec-review is uphill', () => {
     expect(isUphill(undefined)).toBe(false)
@@ -432,7 +454,7 @@ describe('milestoneRows blocks', () => {
       iss(3, [], { milestone: ref }),
       iss(4, [], { milestone: ref, status: 'In progress', labels: ['needs_action'] }),
       iss(5, [[R, 3]], { milestone: ref }),
-      iss(6, [], { milestone: ref, status: 'Controller' }),
+      iss(6, [], { milestone: ref, status: 'In progress' }),
       iss(9, [], { milestone: ref }),
     ])
     expect(row.blocks.map((b) => [b.nr, b.state])).toEqual([
@@ -461,6 +483,7 @@ describe('milestoneRows blocks', () => {
       url: 'u20',
       state: 'done',
       blocked: false,
+      controller: false,
       waits: null,
       dated: false,
     })
@@ -703,7 +726,7 @@ describe('statusBoard', () => {
     expect(card(b2, 7)).toMatchObject({ state: 'ready', blocked: true, waits: 'waits on 2' })
   })
 
-  it('sinks blocked_external in to do, the controller in active and keeps needs_session apart from needs_action', () => {
+  it('sinks blocked_external in to do, keeps a Controller issue without run or PR in to do and keeps needs_session apart from needs_action', () => {
     const rs = [
       repo(R, [
         iss(1, [], { labels: ['blocked_external'], prio_weight: 9 }),
@@ -716,8 +739,8 @@ describe('statusBoard', () => {
       ]),
     ]
     const b = statusBoard(rs, buildGraph(rs, []), null)
-    expect(nums(b, 'ready')).toEqual([2, 1])
-    expect(nums(b, 'active')).toEqual([4, 3])
+    expect(nums(b, 'ready')).toEqual([3, 2, 1])
+    expect(nums(b, 'active')).toEqual([4])
     // An open question of any kind is a Doen item; needs_session alone stays shaping.
     expect(nums(b, 'needs_action')).toEqual([6, 7])
     expect(nums(b, 'needs_session')).toEqual([5])

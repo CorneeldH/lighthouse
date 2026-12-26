@@ -98,7 +98,7 @@ reliable by proof, a canary per rule, never by loosening its configuration until
   opt-out. The pins of deptry and knip live in `internal/importcheck/pins.go`. Details:
   [test-gate.md](../test-gate.md). The per-file Go import parse is `internal/importparse`, shared
   by `internal/importcheck` and `internal/designmetrics` (its import-layer axis), so both read
-  imports from one source.
+  imports from one source. `Check` returns a `Result` that `Run` prints; the CLI builds `--json` from it.
 - **Imports baseline.** `internal/importcheck/baseline.go` reads the `imports-baseline.toml` file in `.lighthouse`:
   one `[[finding]]` per language, file, rule and import, without a line number. With the file
   present every finding of `lighthouse imports check` ends in `[baseline]` or `[new]` and only a
@@ -109,7 +109,8 @@ reliable by proof, a canary per rule, never by loosening its configuration until
 - **Lint wiring.** `internal/lintcheck` checks per language that the linter, its pin and the CI
   step are in place in a repo, and computes the floor: the blocking rules of the hook minus the
   rules that are not linter rules (`NON_LINTER_RULES` in the hook). A CI step it does not
-  recognise is red; lighthouse's own CI runs it as job `lint-check`. See [lint-check.md](../lint-check.md).
+  recognise is red, and lighthouse's own CI runs it as job `lint-check`. Details:
+  [lint-check.md](../lint-check.md). `Check` returns a `Result` that `Run` prints; the CLI builds `--json` from it.
 - **Node linters.** A Node root is wired with eslint or Biome (`@biomejs/biome` pinned exactly,
   `biome.json(c)`, a CI step `biome check|lint|ci`); both present must both be wired. No linter
   gives a finding proposing Biome (one binary for linter and formatter, `recommended` rules, one
@@ -225,7 +226,7 @@ reliable by proof, a canary per rule, never by loosening its configuration until
   (N3).
   Exception: `pack/demo-video` ships its own Python (the engine of the demo-video skill). The pack
   is voluntary: only whoever turns it on needs `uv`, and the hooks and gates stay free of new
-  Python.
+  Python. The pack can also record a real environment (`lighthouse serve`) instead of mock data; `tests/pack/demo_video/test_real_environment.py` covers it.
 - A stand-alone `go vet` in the Go Stop hook: it ignores `.golangci.yml` and would block on old
   debt that `issues.new-from-rev` hides. Go lints once per turn, not per edit, because a package
   often does not compile halfway through a change.

@@ -364,6 +364,14 @@ export interface Failure {
   slot: string;
 }
 
+export interface Finding {
+  fix: string;
+  issue: number;
+  reason: string;
+  repo: string;
+  rule: string;
+}
+
 export interface Flag {
   name: string;
   value: boolean;
@@ -386,6 +394,12 @@ export interface HubLevelReport {
   counts: HubLevelReportCounts;
   /** @nullable */
   machines: MachineSeen[] | null;
+}
+
+export interface Unchecked {
+  reason: string;
+  repo: string;
+  rule: string;
 }
 
 export interface InboxMilestone {
@@ -432,6 +446,10 @@ export interface SourceStatus {
 
 export interface InboxBody {
   /** @nullable */
+  contradictions: Finding[] | null;
+  /** @nullable */
+  contradictions_unchecked: Unchecked[] | null;
+  /** @nullable */
   empty_milestones: InboxMilestone[] | null;
   /** @nullable */
   needs_action: InboxItem[] | null;
@@ -463,6 +481,7 @@ export interface Issue {
   labels: string[] | null;
   milestone?: MilestoneRef;
   number: number;
+  open_pr: boolean;
   open_question: boolean;
   prio_weight: number;
   question_need: string;
@@ -637,6 +656,14 @@ export interface Run {
   state: string;
 }
 
+export interface Waiting {
+  issue: number;
+  /** @nullable */
+  numbers: number[] | null;
+  on: string;
+  repo: string;
+}
+
 export interface Result {
   /** @nullable */
   repos: Repo[] | null;
@@ -644,6 +671,8 @@ export interface Result {
   runs: Run[] | null;
   /** @nullable */
   sources: SourceStatus[] | null;
+  /** @nullable */
+  waiting: Waiting[] | null;
 }
 
 export interface Returned {
@@ -694,12 +723,24 @@ export interface RunView {
   workspace_id: string;
 }
 
+export interface WaitingView {
+  at: string;
+  issue: number;
+  /** @nullable */
+  numbers: number[] | null;
+  on: string;
+  repo: string;
+  title: string;
+}
+
 export interface RunsOutputBody {
   /** @nullable */
   deferred: DeferredView[] | null;
   night: string;
   /** @nullable */
   runs: RunView[] | null;
+  /** @nullable */
+  waiting: WaitingView[] | null;
   workspace_url: string;
 }
 
