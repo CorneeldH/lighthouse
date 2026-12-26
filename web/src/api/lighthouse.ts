@@ -16,6 +16,8 @@ export type GroupBySeverity = {[key: string]: number};
 export interface Group {
   active: Measure;
   adopted: Measure;
+  adopted_realized: Measure;
+  adopted_unknown: Measure;
   by_severity: GroupBySeverity;
   cost: Measure;
   cost_kind: string;
