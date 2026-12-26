@@ -270,3 +270,46 @@ describe('InboxTab', () => {
     expect(machine.compareDocumentPosition(action) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   })
 })
+
+describe('Needs session outside the milestone focus', () => {
+  const session = (repo: string, number: number, title: string) => ({ ...base, repo, number, title })
+
+  it('counts what the focus leaves out under the stack', async () => {
+    stubInbox({ needs_action: [], needs_session: [session('o/a', 1, 'In focus')], needs_session_hidden: [{ repo: 'o/a', count: 4 }] })
+    renderStacks()
+    await loaded()
+    expect(within(region(SESSION)).getByText(/^4 more outside the milestone focus/)).toBeTruthy()
+    expect(within(region(SESSION)).getByTitle('1 item')).toBeTruthy()
+  })
+
+  it('shows no note when nothing is left out', async () => {
+    stubInbox({ needs_action: [], needs_session: [session('o/a', 1, 'In focus')], needs_session_hidden: [] })
+    renderStacks()
+    await loaded()
+    expect(within(region(SESSION)).queryByText(/outside the milestone focus/)).toBeNull()
+  })
+
+  it('[UI-16] a stack the focus emptied says so, never that nothing needs a session', async () => {
+    stubInbox({ needs_action: [], needs_session: [], needs_session_hidden: [{ repo: 'o/a', count: 2 }] })
+    renderStacks()
+    await loaded()
+    expectEmptyState(region(SESSION), { what: /milestones in focus/, next: /priority/ })
+    expect(region(SESSION).textContent).not.toMatch(/^Nothing needs a session\.$/m)
+  })
+
+  it('the repo filter offers a repo with only hidden issues and leaves its count out when off', async () => {
+    stubInbox({
+      needs_action: [],
+      needs_session: [session('o/a', 1, 'A')],
+      needs_session_hidden: [
+        { repo: 'o/a', count: 1 },
+        { repo: 'o/b', count: 3 },
+      ],
+    })
+    renderStacks()
+    await loaded()
+    expect(within(region(SESSION)).getByText(/^4 more/)).toBeTruthy()
+    fireEvent.click(within(screen.getByRole('group', { name: 'Repos' })).getByRole('button', { name: 'o/b' }))
+    expect(within(region(SESSION)).getByText(/^1 more/)).toBeTruthy()
+  })
+})
