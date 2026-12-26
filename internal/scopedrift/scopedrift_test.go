@@ -6,8 +6,8 @@ import (
 )
 
 func TestPlanPathsNormalises(t *testing.T) {
-	got := PlanPaths("edit ./a/b.go and `a/c.go:12` plus d/e\\f.md, then prose.")
-	want := []string{"a/b.go", "a/c.go", "d/e/f.md"}
+	got := PlanPaths("edit ./a/b.go and `a/c.go:12` plus d/e\\f.md, then prose. See a/r.go:12-14, x.go and a/l.go:12:3.")
+	want := []string{"a/b.go", "a/c.go", "a/l.go", "a/r.go", "d/e/f.md", "x.go"}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("PlanPaths = %v, want %v", got, want)
 	}
@@ -37,8 +37,8 @@ func TestOutsideDirPrefix(t *testing.T) {
 }
 
 func TestOutsideDirectTestSibling(t *testing.T) {
-	diff := []string{"a/x_test.go", "a/test_y.py", "a/z.test.ts", "a/other_test.go"}
-	named := []string{"a/x.go", "a/y.py", "a/z.ts"}
+	diff := []string{"a/x_test.go", "a/test_y.py", "a/z.test.ts", "a/w.test.tsx", "a/other_test.go"}
+	named := []string{"a/x.go", "a/y.py", "a/z.ts", "a/w.tsx"}
 	got := Outside(diff, named, Options{})
 	want := []string{"a/other_test.go"}
 	if !reflect.DeepEqual(got, want) {

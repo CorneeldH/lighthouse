@@ -23,7 +23,7 @@ var pathExtensions = []string{".go", ".md", ".sql", ".toml", ".yml", ".yaml", ".
 var byproducts = []string{"changelog.d/", "docs/architecture/", ".claude/", ".agents/", ".lighthouse/"}
 
 var (
-	lineSuffix = regexp.MustCompile(`(:\d+)+$`)
+	lineSuffix = regexp.MustCompile(`(:\d+(-\d+)?)+$`)
 	tokenSplit = regexp.MustCompile("[\\s`]+")
 )
 
