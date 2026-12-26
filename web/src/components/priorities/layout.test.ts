@@ -17,6 +17,7 @@ const node = (nr: number, depth: number, extra: Partial<GNode> = {}): GNode => (
   state: 'ready',
   blocked: false,
   dated: false,
+  waitForm: null,
   uphill: false,
   depth,
   waiting: 0,
