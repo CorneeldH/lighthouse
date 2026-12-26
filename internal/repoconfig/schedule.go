@@ -36,7 +36,7 @@ type rawSchedule struct {
 }
 
 // scheduleJobs are the jobs a schedule can name.
-var scheduleJobs = []string{"architecture-scan", "dependabot-repair", "design-metrics", "map-planned", "map-refresh", "map-review", "measure-recovery", "reflect"}
+var scheduleJobs = []string{"architecture-scan", "ci-test-duration", "dependabot-repair", "design-metrics", "map-planned", "map-refresh", "map-review", "measure-recovery", "reflect"}
 
 // scheduleName is a branch-name-safe key.
 var scheduleName = regexp.MustCompile(`^[a-z0-9-]+$`)

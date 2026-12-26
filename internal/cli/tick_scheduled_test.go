@@ -720,3 +720,26 @@ cron = "0 4 * * *"
 		t.Errorf("scheduled runs = %+v, want none", rows)
 	}
 }
+
+// Classification: wiring (real registry, fake forge). Fails if the blank import of citestduration
+// is missing from the CLI, or if its gate stops skipping a slot when monitoring is off: the tick
+// then logs `no job ci-test-duration` or goes to the forge.
+func TestTickScheduledCITestDurationSkipsWhenMonitoringOff(t *testing.T) {
+	// The gate loads the whole lighthouse.toml, which needs every status option.
+	toml := strings.Replace(completeRepo, `"To do" = "t1"`, "\"To do\" = \"t1\"\n\"In progress\" = \"p1\"\n\"Done\" = \"d1\"", 1) + `
+[ci]
+test_duration_warn_minutes = "inf"
+
+[[schedule]]
+name = "ci-test-duration"
+job  = "ci-test-duration"
+cron = "0 4 * * *"
+`
+	s := newScheduledTickWith(t, toml, "")
+	s.env.Jobs = nil // the real registry
+	out := s.tick(t)
+	line := "lighthouse: o/r scheduled:ci-test-duration:" + tickSlot + ": skipped: monitoring off (inf)\n"
+	if !strings.Contains(out, line) {
+		t.Errorf("errOut = %q, want the line %q", out, line)
+	}
+}
