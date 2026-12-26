@@ -1,6 +1,8 @@
 package questionstat
 
 import (
+	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -230,5 +232,37 @@ func TestControllerItemIDMatchesItems(t *testing.T) {
 	}
 	if got := ScoreSourceID("o/r", "c:42:0", "question.answer"); got != "o/r:c:42:0:question.answer" {
 		t.Errorf("ScoreSourceID = %q", got)
+	}
+}
+
+func askLine(id, q string) string {
+	return `{"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","id":"` + id +
+		`","name":"AskUserQuestion","input":{"questions":[{"question":"` + q + `","options":[{"label":"A"},{"label":"B"}]}]}}]}}` + "\n"
+}
+
+func TestReadTranscriptsKeepsFirstOccurrencePerToolUseID(t *testing.T) {
+	root := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(root, "p"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	write := func(name, body string) {
+		if err := os.WriteFile(filepath.Join(root, "p", name), []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// the same id twice in one file, and again in a resumed session file
+	write("a.jsonl", askLine("toolu_X", "Q one?")+askLine("toolu_X", "Q one?")+askLine("toolu_Y", "Q two?"))
+	write("b.jsonl", askLine("toolu_X", "Q one?")+askLine("toolu_Z", "Q three?"))
+	items, err := ReadTranscripts(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ids []string
+	for _, it := range items {
+		ids = append(ids, it.ID)
+	}
+	want := []string{"t:a:toolu_X:0", "t:a:toolu_Y:0", "t:b:toolu_Z:0"}
+	if !reflect.DeepEqual(ids, want) {
+		t.Fatalf("ids = %v, want %v", ids, want)
 	}
 }

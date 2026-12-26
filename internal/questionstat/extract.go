@@ -88,8 +88,8 @@ type transcriptLine struct {
 }
 
 // ReadTranscripts reads root/*/*.jsonl (the layout of ~/.claude/projects) and returns one Item
-// per sub-question of every AskUserQuestion call, paired with its toolUseResult.answers. A line
-// that is not JSON, or a result without toolUseResult, is skipped; the question then has no answer.
+// per sub-question of every AskUserQuestion call, paired with its toolUseResult.answers. The first occurrence of a tool_use id counts, across files and within one. A
+// line that is not JSON, or a result without toolUseResult, is skipped; the question then has no answer.
 func ReadTranscripts(root string) ([]Item, error) {
 	files, err := filepath.Glob(filepath.Join(root, "*", "*.jsonl"))
 	if err != nil {
@@ -97,8 +97,9 @@ func ReadTranscripts(root string) ([]Item, error) {
 	}
 	slices.Sort(files)
 	var items []Item
+	seen := map[string]bool{}
 	for _, f := range files {
-		got, err := readTranscript(f)
+		got, err := readTranscript(f, seen)
 		if err != nil {
 			return nil, err
 		}
@@ -107,7 +108,7 @@ func ReadTranscripts(root string) ([]Item, error) {
 	return items, nil
 }
 
-func readTranscript(path string) ([]Item, error) {
+func readTranscript(path string, seen map[string]bool) ([]Item, error) {
 	f, err := os.Open(path)
 	if err != nil {
 		return nil, err
@@ -120,7 +121,7 @@ func readTranscript(path string) ([]Item, error) {
 	for {
 		line, err := r.ReadBytes('\n')
 		if len(line) > 0 {
-			items = readLine(line, file, items, pending)
+			items = readLine(line, file, items, pending, seen)
 		}
 		if err == io.EOF {
 			return items, nil
@@ -131,7 +132,7 @@ func readTranscript(path string) ([]Item, error) {
 	}
 }
 
-func readLine(line []byte, file string, items []Item, pending map[string][]int) []Item {
+func readLine(line []byte, file string, items []Item, pending map[string][]int, seen map[string]bool) []Item {
 	var l transcriptLine
 	if json.Unmarshal(line, &l) != nil {
 		return items
@@ -142,6 +143,10 @@ func readLine(line []byte, file string, items []Item, pending map[string][]int) 
 	}
 	for _, b := range blocks {
 		if b.Type == "tool_use" && b.Name == "AskUserQuestion" {
+			if seen[b.ID] {
+				continue // a resumed session copies history: the first occurrence counts
+			}
+			seen[b.ID] = true
 			items = addAsk(items, pending, file, b)
 		} else if b.Type == "tool_result" && l.ToolUseResult != nil {
 			applyAnswers(items, pending, b.ToolUseID, l.ToolUseResult.Answers)
