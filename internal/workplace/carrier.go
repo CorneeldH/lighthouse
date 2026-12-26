@@ -72,6 +72,17 @@ func carrierPermissionMode(l LaunchSpec) (string, error) {
 	return "", fmt.Errorf("carrier: permission mode %q is neither auto nor bypassPermissions", l.PermissionMode)
 }
 
+// carrierMemoryMax is the systemd size of a limit in GiB: "" for none (0), an error for a negative one.
+func carrierMemoryMax(gb int) (string, error) {
+	switch {
+	case gb < 0:
+		return "", fmt.Errorf("carrier: memory limit %d GiB is negative", gb)
+	case gb == 0:
+		return "", nil
+	}
+	return fmt.Sprintf("%dG", gb), nil
+}
+
 // NewCarrier validates l and builds the carrier for it.
 func NewCarrier(l LaunchSpec, stateDir string, now time.Time) (Carrier, error) {
 	if !uuidPattern.MatchString(l.SessionID) {
@@ -145,12 +156,9 @@ func NewCarrier(l LaunchSpec, stateDir string, now time.Time) (Carrier, error) {
 	if len(unset) > 0 {
 		version = CarrierVersionUnset
 	}
-	memoryMax := ""
-	if l.MemoryMaxGB < 0 {
-		return Carrier{}, fmt.Errorf("carrier: memory limit %d GiB is negative", l.MemoryMaxGB)
-	}
-	if l.MemoryMaxGB > 0 {
-		memoryMax = fmt.Sprintf("%dG", l.MemoryMaxGB)
+	memoryMax, err := carrierMemoryMax(l.MemoryMaxGB)
+	if err != nil {
+		return Carrier{}, err
 	}
 	return Carrier{
 		Version: version, Repo: l.Repo, Issue: l.Issue,
