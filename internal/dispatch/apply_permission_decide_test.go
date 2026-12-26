@@ -307,6 +307,11 @@ func TestAllowRule(t *testing.T) {
 		{"Edit", "/w/(x).go", ""},
 		{"Edit", "/w/a\\b.go", ""},
 		{"Edit", "/w/a\nb.go", ""},
+		{"Edit", "/w/x.go ", ""},
+		{"Edit", "/w/ x.go", ""},
+		{"Edit", "/w /x.go", ""},
+		{"Edit", "/w/\tx.go", ""},
+		{"Edit", "/w/a b/c d.go", "Edit(//w/a b/c d.go)"},
 	} {
 		if got := allowRule(c.tool, c.path); got != c.want {
 			t.Errorf("allowRule(%q, %q) = %q, want %q", c.tool, c.path, got, c.want)
@@ -319,5 +324,87 @@ func TestAllowRule(t *testing.T) {
 func TestFreesSlotPermissionDecide(t *testing.T) {
 	if !freesSlot(Action{Kind: KindPermissionDecide, RunID: 5, Outcome: runs.Returned}) {
 		t.Error("a permission_decide must free the slot of its run")
+	}
+}
+
+// decisions is the number of 🤖 Decision comments among bodies.
+func decisions(bodies []string) int {
+	n := 0
+	for _, b := range bodies {
+		if h, ok := protocol.ParseHeader(b); ok && h.Kind == protocol.KindDecision {
+			n++
+		}
+	}
+	return n
+}
+
+// failSecondPost makes every post of h after the first fail.
+func failSecondPost(h *harness) {
+	p := h.poster(applyRepo)
+	n := 0
+	p.onPost = func() {
+		if n++; n > 1 {
+			p.postErr = errors.New("forge down")
+		}
+	}
+}
+
+// A posted human Decision whose hands question fails to post leaves the run open with the decision
+// key already on it: the next tick asks the human through rule 16 without judging again and
+// without a second Decision. Red when the key waits for the close (the next tick judges anew).
+func TestPermissionDecideQuestionFailsNoSecondJudgment(t *testing.T) {
+	h, j, id := permissionHarness(t, VerdictPermissionHuman, nil)
+	failSecondPost(h)
+	if _, err := permissionTick(t, h, id); err == nil {
+		t.Fatal("tick N: no error, want the failed question")
+	}
+	if r := h.history(t)[0]; !r.Open || r.PermissionDecision != permKey() {
+		t.Fatalf("row = %+v, want open with the key", r)
+	}
+	p := h.poster(applyRepo)
+	p.onPost, p.postErr = nil, nil
+	actions, err := permissionTick(t, h, id)
+	if err != nil || !slices.Equal(kinds(actions), []Kind{KindHandsQuestion}) {
+		t.Fatalf("tick N+1: %q, %v; want the hands question", kinds(actions), err)
+	}
+	if len(j.inputs) != 1 || decisions(p.bodies) != 1 {
+		t.Errorf("%d judgments, %d Decisions; want one each", len(j.inputs), decisions(p.bodies))
+	}
+}
+
+// A posted allow Decision whose stop fails leaves the run open with the key on it. The allow is not
+// completed later: fail closed, the next tick asks the human (rule 16) without a new judgment, and
+// no tick resumes the session with the rule. Red when the next tick judges again or a resume
+// carries Allow.
+func TestPermissionDecideAllowStopFailsGoesToHuman(t *testing.T) {
+	h, j, id := permissionHarness(t, VerdictAllow, nil)
+	h.wp.stopErr = errors.New("workplace down")
+	if _, err := permissionTick(t, h, id); err == nil {
+		t.Fatal("tick N: no error, want the failed stop")
+	}
+	if r := h.history(t)[0]; !r.Open || r.PermissionDecision != permKey() || r.AllowRule != "" {
+		t.Fatalf("row = %+v, want open with the key and no rule", r)
+	}
+	h.wp.stopErr = nil
+	actions, err := permissionTick(t, h, id)
+	if err != nil || !slices.Equal(kinds(actions), []Kind{KindHandsQuestion}) {
+		t.Fatalf("tick N+1: %q, %v; want the hands question", kinds(actions), err)
+	}
+	wantNoAllowLater(t, h, j)
+}
+
+// wantNoAllowLater checks that the run closed as question without a rule and that one more tick
+// neither judges, posts a Decision nor launches anything.
+func wantNoAllowLater(t *testing.T, h *harness, j *permissionJudgeCalls) {
+	t.Helper()
+	if r := h.history(t)[0]; r.Open || r.Outcome != runs.Question || r.AllowRule != "" {
+		t.Errorf("row = %+v, want closed as question without a rule", r)
+	}
+	if _, err := h.tick(t); err != nil {
+		t.Fatal(err)
+	}
+	if len(j.inputs) != 1 || decisions(h.poster(applyRepo).bodies) != 1 || len(h.wp.spawned) != 0 {
+		t.Errorf("%d judgments, %d Decisions, spawned %+v; want one, one, none", len(j.inputs),
+			decisions(h.poster(applyRepo).bodies), h.wp.spawned)
 	}
 }

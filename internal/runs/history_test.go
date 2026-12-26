@@ -108,6 +108,34 @@ func TestReleasePermissionKeepsDecisionAndRule(t *testing.T) {
 	}
 }
 
+// The permission decision key written on an open row (right after its 🤖 Decision posted) shows in
+// History while the row is open and survives a plain close by settle; a closed or unknown run is
+// ErrNotOpen. Red when SetPermissionDecision writes nothing, or Release blanks the key.
+func TestSetPermissionDecisionSurvivesPlainClose(t *testing.T) {
+	ctx := context.Background()
+	db := openDB(t)
+	const key = "decision:permission:s:Edit:%2Fw%2Fx.go"
+	r, err := Take(ctx, db, claim("owner/a", 7, "start:7"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := SetPermissionDecision(ctx, db, r.ID, key); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := History(ctx, db, "owner/a"); len(got) != 1 || !got[0].Open || got[0].PermissionDecision != key {
+		t.Fatalf("open history = %+v, want the open row with the key", got)
+	}
+	if err := Release(ctx, db, r.ID, Question, "x", time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := History(ctx, db, "owner/a"); got[0].Open || got[0].PermissionDecision != key {
+		t.Errorf("closed row = %+v, want the key kept", got[0])
+	}
+	if err := SetPermissionDecision(ctx, db, r.ID, key); !errors.Is(err, ErrNotOpen) {
+		t.Errorf("closed run: err = %v, want ErrNotOpen", err)
+	}
+}
+
 // takeAndClose claims a run of issue 7 in owner/a under key and closes it with release.
 func takeAndClose(t *testing.T, db *sql.DB, key string, release func(id int64) error) int64 {
 	t.Helper()

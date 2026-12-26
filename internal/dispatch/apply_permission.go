@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"path"
+	"slices"
 	"strings"
 
 	"github.com/CorneeldH/lighthouse/internal/decision"
@@ -90,15 +91,22 @@ func (ap applier) permissionHuman(ctx context.Context, a Action, reason string) 
 }
 
 // postPermissionDecision posts the agent's Decision with answer on the prompt of a, reason as its
-// prose. The object comes from a.TriggerKey, so the comment, the key on the row and the rule
-// name the same session, tool and resolved path.
+// prose, then writes the decision key on the still open row at once: a stop, question or close
+// that fails afterwards leaves the key in the history, so the next tick asks the human through
+// rule 16 (permissionSpent) instead of judging again. The object comes from a.TriggerKey, so the
+// comment, the key on the row and the rule name the same session, tool and resolved path.
 func (ap applier) postPermissionDecision(ctx context.Context, a Action, answer, reason string) error {
 	_, object, _ := decision.ParseKey(a.TriggerKey)
 	d := decision.Decision{Point: decision.PointPermission, Object: object, Answer: answer, Decider: decision.KindAgent}
 	if _, err := ap.env.Forge(a.Repo).CreateComment(ctx, a.Issue, decision.RenderComment(d, reason, "", a.Language)); err != nil {
 		return fmt.Errorf("%s#%d: post decision: %w", a.Repo, a.Issue, err)
 	}
-	return nil
+	err := runs.SetPermissionDecision(ctx, ap.env.DB, a.RunID, a.TriggerKey)
+	if errors.Is(err, runs.ErrNotOpen) {
+		ap.logf("run %d: already closed", a.RunID)
+		return nil
+	}
+	return err
 }
 
 // permissionInput gathers what the judge reads about the prompt of a: tool, path and worktree of
@@ -131,6 +139,13 @@ func (ap applier) judgePermission(ctx context.Context, in PermissionInput) (Perm
 	return verdict, ""
 }
 
+// paddedSegment reports whether a segment of file starts or ends with white space: a matcher of
+// gitignore style strips trailing spaces, so the rule would name another file. An inner space is
+// kept.
+func paddedSegment(file string) bool {
+	return slices.ContainsFunc(strings.Split(file, "/"), func(seg string) bool { return seg != strings.TrimSpace(seg) })
+}
+
 // allowRuleTools maps a tool of a prompt to the tool of its allow rule: an Edit rule covers the
 // Write tool too, and a Write rule does not work (both proven for #1082).
 var allowRuleTools = map[string]string{"Edit": "Edit", "Write": "Edit", "Read": "Read"}
@@ -138,11 +153,13 @@ var allowRuleTools = map[string]string{"Edit": "Edit", "Write": "Edit", "Read": 
 // allowRule is the permission rule for tool on exactly file: Edit(//abs/path) or Read(//abs/path),
 // the double slash the CLI takes for an absolute path. Any other tool, and a file that is not
 // absolute and clean (a trailing slash, a "..") or holds a character a rule reads as a pattern, an
-// escape or a list separator, gives "": no rule, the prompt goes to the human.
+// escape or a list separator, or has a segment padded with white space, gives "": no rule, the
+// prompt goes to the human.
 // The rule is a slash path on every OS: the session runs on Linux.
 func allowRule(tool, file string) string {
 	name, ok := allowRuleTools[tool]
-	if !ok || !strings.HasPrefix(file, "/") || path.Clean(file) != file || strings.ContainsAny(file, "*?[]{},()\\\x00\n\r") {
+	if !ok || !strings.HasPrefix(file, "/") || path.Clean(file) != file || strings.ContainsAny(file, "*?[]{},()\\\x00\n\r") ||
+		paddedSegment(file) {
 		return ""
 	}
 	return name + "(/" + file + ")"

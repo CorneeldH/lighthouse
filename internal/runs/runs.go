@@ -247,7 +247,8 @@ func ReleasePermissionAs(ctx context.Context, db *sql.DB, id int64, o Outcome, r
 	return release(ctx, db, id, o, reason, p, now)
 }
 
-// release is Release with the permission columns of p.
+// release is Release with the permission columns of p. A decision key already on the open row
+// (SetPermissionDecision) stays when p carries none: settle may close the run with a plain Release.
 func release(ctx context.Context, db *sql.DB, id int64, o Outcome, reason string, p PermissionClose, now time.Time) error {
 	var kind, want string // kind narrows the UPDATE; want names the run kind the outcome is for
 	switch o {
@@ -260,7 +261,7 @@ func release(ctx context.Context, db *sql.DB, id int64, o Outcome, reason string
 		return fmt.Errorf("runs: unknown outcome %q", o)
 	}
 	res, err := db.ExecContext(ctx, `UPDATE runs SET outcome = ?, reason = ?, ended_at = ?, permission_prompt = nullif(?, ''),
-		permission_decision = nullif(?, ''), allow_rule = nullif(?, '')
+		permission_decision = coalesce(nullif(?, ''), permission_decision), allow_rule = nullif(?, '')
 		WHERE id = ? AND ended_at IS NULL`+kind, string(o), reason, stamp(now), p.Prompt, p.Decision, p.AllowRule, id)
 	if err != nil {
 		return fmt.Errorf("runs: release: %w", err)
@@ -294,6 +295,14 @@ func SetWorkplace(ctx context.Context, db *sql.DB, id int64, workspaceID, branch
 // SetSession records the workplace session key of an open run.
 func SetSession(ctx context.Context, db *sql.DB, id int64, key string) error {
 	return setOpen(ctx, db, id, `UPDATE runs SET workplace_session = ?
+		WHERE id = ? AND ended_at IS NULL`, key, id)
+}
+
+// SetPermissionDecision records the permission decision key on an open run as soon as its 🤖
+// Decision is posted (#1082), so a failure before the close cannot let a later tick judge the same
+// tool and path again; a closed or unknown run is ErrNotOpen.
+func SetPermissionDecision(ctx context.Context, db *sql.DB, id int64, key string) error {
+	return setOpen(ctx, db, id, `UPDATE runs SET permission_decision = ?
 		WHERE id = ? AND ended_at IS NULL`, key, id)
 }
 
