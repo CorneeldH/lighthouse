@@ -12,6 +12,7 @@ packages:
   - internal/initcmd
   - internal/labelmigrate
   - internal/labels
+  - internal/localinstall
   - internal/manifest
   - internal/packs
   - internal/projectconfig
@@ -38,6 +39,7 @@ skills:
 | [internal/initcmd](../../internal/initcmd) | Package initcmd runs `lighthouse init` and `lighthouse init --upgrade`: load the packages, decide per unit against the manifest, show a diff per file, ask, write. |
 | [internal/labelmigrate](../../internal/labelmigrate) | Package labelmigrate migrates a repository from the labels needs_mind and needs_hands to needs_session and needs_action, by renaming them in place on the forge. |
 | [internal/labels](../../internal/labels) | Package labels creates the labels of the taxonomy file on the forge (GitHub or GitLab), or prints the commands that would. |
+| [internal/localinstall](../../internal/localinstall) | Package localinstall knows the files of a local install (`lighthouse init --local`, #1065): lighthouse keeps git status clean there, so it writes the hook registrations and the instruction blocks to the files Claude Code reads but git does not track. |
 | [internal/manifest](../../internal/manifest) | Package manifest reads and writes .lighthouse/manifest.toml, the source of truth for what `lighthouse init` installed (spec, Versiemarker en manifest). |
 | [internal/packs](../../internal/packs) | Package packs turns a package directory into units: the files, the managed block in AGENTS.md and the hook registrations that `lighthouse init` installs. |
 | [internal/projectconfig](../../internal/projectconfig) | Package projectconfig fills in lighthouse.toml without rewriting it (spec, init punt 2). |
@@ -80,10 +82,8 @@ uses (`lighthouse.toml`, `host.toml`).
   `internal/settings` merges the hook registrations into `.claude/settings.json`, and
   `internal/projectconfig` appends the missing tables of `lighthouse.toml` without rewriting it.
   `internal/created` records what init created outside the units, so that uninstall can undo it.
-- **Superpowers plugin.** `internal/settings` sets `enabledPlugins."superpowers@superpowers-dev"` to `true`
-  in `.claude/settings.json`; an existing value stays. Init installs no plugin.
-- **Auto-mode dialog.** `internal/settings` sets `skillOverrides."auto-mode-setup"` to `"off"` so a headless
-  controller run never opens its dialog (#1196); why: [workplace.md](../workplace.md).
+- **Superpowers plugin.** `internal/settings` sets `enabledPlugins."superpowers@superpowers-dev"` to `true` in `.claude/settings.json`; an existing value stays. Init installs no plugin.
+- **Auto-mode dialog.** `internal/settings` sets `skillOverrides."auto-mode-setup"` to `"off"` so a headless controller run never opens its dialog (#1196); why: [workplace.md](../workplace.md).
 - **Work files.** Next to the rules of the worktree root, init plans the `.gitignore` rule
   `/.lighthouse/work/` and, in `lighthouse.toml`, `paths.specs = ".lighthouse/work/specs"` and
   `paths.plans = ".lighthouse/work/plans"` (`internal/projectconfig`). Only init writes them: the

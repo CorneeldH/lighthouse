@@ -16,6 +16,7 @@ import (
 	"github.com/CorneeldH/lighthouse/internal/agentsmd"
 	"github.com/CorneeldH/lighthouse/internal/created"
 	"github.com/CorneeldH/lighthouse/internal/hostconfig"
+	"github.com/CorneeldH/lighthouse/internal/localinstall"
 	"github.com/CorneeldH/lighthouse/internal/manifest"
 	"github.com/CorneeldH/lighthouse/internal/orderedjson"
 	"github.com/CorneeldH/lighthouse/internal/packs"
@@ -53,7 +54,11 @@ func uninstall(o Options) error {
 	if err != nil {
 		return err
 	}
-	cur, err := current(root, nil, m)
+	// Read before planning: lighthouse.toml goes in this run. One that cannot be read counts as
+	// a normal install, as for every other reader of the settings file.
+	local, _ := localinstall.Enabled(root)
+	f := files{local: local}
+	cur, err := current(root, f, nil, m)
 	if err != nil {
 		return err
 	}
@@ -76,7 +81,7 @@ func uninstall(o Options) error {
 
 	// Read before planning: lighthouse.toml goes in this run.
 	seeded := seededPaths(root)
-	plan, notes, err := uninstallPlan(root, changes)
+	plan, notes, err := uninstallPlan(root, f, changes)
 	if err != nil {
 		return err
 	}
@@ -158,7 +163,7 @@ func report(o Options, root string, seeded, notes []string) {
 // uninstallPlan plans the removal of every unit in changes, the undoing of what
 // created.toml records, and the manifest and created.toml themselves. The notes are
 // for the report after a successful run.
-func uninstallPlan(root string, changes []reconcile.Change) (map[string]*planned, []string, error) {
+func uninstallPlan(root string, f files, changes []reconcile.Change) (map[string]*planned, []string, error) {
 	plan := map[string]*planned{}
 	load := func(rel string) (*planned, error) {
 		if p, ok := plan[rel]; ok {
@@ -173,12 +178,12 @@ func uninstallPlan(root string, changes []reconcile.Change) (map[string]*planned
 		return p, nil
 	}
 
-	hooksTouched, allowDrop, err := planUnits(changes, load)
+	hooksTouched, allowDrop, err := planUnits(f, changes, load)
 	if err != nil {
 		return nil, nil, err
 	}
 	if hooksTouched || len(allowDrop) > 0 {
-		if err := planSettingsRemoval(root, hooksTouched, allowDrop, load); err != nil {
+		if err := planSettingsRemoval(root, f, hooksTouched, allowDrop, load); err != nil {
 			return nil, nil, err
 		}
 	}
@@ -209,7 +214,8 @@ func uninstallPlan(root string, changes []reconcile.Change) (map[string]*planned
 
 // planUnits plans the removal of the files and blocks in changes, and reports whether a
 // hook is among them and which lighthouse permission rules to drop.
-func planUnits(changes []reconcile.Change, load func(string) (*planned, error)) (hooksTouched bool, allowDrop []string, err error) {
+// The blocks come out of the instruction file of f.
+func planUnits(f files, changes []reconcile.Change, load func(string) (*planned, error)) (hooksTouched bool, allowDrop []string, err error) {
 	for _, c := range changes {
 		switch c.Key.Kind {
 		case packs.KindFile:
@@ -219,7 +225,7 @@ func planUnits(changes []reconcile.Change, load func(string) (*planned, error)) 
 			}
 			p.delete = true
 		case packs.KindBlock:
-			p, err := load(agentsMDPath)
+			p, err := load(f.instructions())
 			if err != nil {
 				return false, nil, err
 			}
@@ -238,14 +244,14 @@ func planUnits(changes []reconcile.Change, load func(string) (*planned, error)) 
 	return hooksTouched, allowDrop, nil
 }
 
-// planSettingsRemoval removes the hooks and the permission rules allowDrop from
-// settings.json. Without settings.json there is nothing to remove from; it is not created.
-func planSettingsRemoval(root string, hooksTouched bool, allowDrop []string, load func(string) (*planned, error)) error {
-	doc, _, err := readSettings(root)
+// planSettingsRemoval removes the hooks and the permission rules allowDrop from the settings
+// file of f. Without that file there is nothing to remove from; it is not created.
+func planSettingsRemoval(root string, f files, hooksTouched bool, allowDrop []string, load func(string) (*planned, error)) error {
+	doc, _, err := readSettings(root, f.settings())
 	if err != nil || doc == nil {
 		return err
 	}
-	p, err := load(settingsPath)
+	p, err := load(f.settings())
 	if err != nil {
 		return err
 	}

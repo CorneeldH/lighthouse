@@ -70,6 +70,9 @@ type Options struct {
 	// tracked tree. It is written to lighthouse.toml as `[init] local = true`, which a later
 	// --upgrade follows without the flag.
 	Local bool
+	// files are the files of this run that a local install moves; execute and uninstall set it
+	// from Local and lighthouse.toml.
+	files files
 	// WorktreeOnly writes nothing outside the worktree root. It skips every write that reaches
 	// beyond root: the secret-scan block in the pre-push hook of the shared git dir
 	// (reconcilePrePush), host.toml in the home directory (offerHost, offerAgentsview), the
@@ -194,9 +197,11 @@ func execute(o Options) error {
 	if err != nil {
 		return err
 	}
-	if err := checkLocal(o, root); err != nil {
+	local, err := checkLocal(o, root)
+	if err != nil {
 		return err
 	}
+	o = localOptions(o, local)
 	all, err := loadAll(o.Packs, o.Version)
 	if err != nil {
 		return err
@@ -208,6 +213,7 @@ func execute(o Options) error {
 	names, desired, reqs, chosenPacks := collectChosen(all, chosen)
 	corePack := all["core"]
 	reportPacks(o, all, chosen, m, initialized, notes)
+	reportLocalSkips(o, initialized)
 	// A level with the labels flag acts as --labels on a first init or a switch;
 	// --create-labels is never implied.
 	lvFiles := levelFiles(chosenPacks)
@@ -227,7 +233,7 @@ func execute(o Options) error {
 		return err
 	}
 	lookup := lookupOf(o, root, tables)
-	sec, err := readSecurity(o, root, kind, repo, names, lookup)
+	sec, err := securityFor(o, root, kind, repo, names, lookup)
 	if err != nil {
 		return err
 	}
@@ -242,19 +248,14 @@ func execute(o Options) error {
 		return err
 	}
 	reportMissingDeps(o, reqs, kind)
-
-	cur, err := current(root, desired, m)
+	changes, err := unitChanges(o, root, desired, m)
 	if err != nil {
-		return err
-	}
-	changes := forgiveIgnoredMissing(root, reconcile.Plan(desired, m, cur))
-	if err := refuseConflicts(o, changes); err != nil {
 		return err
 	}
 
 	scanStand, blockStand, scanBlock, scanShipped := secretScanSetup(o.Packs, resolved)
 	dep := readDependabotKey(lookup, kind)
-	seeds := seeding{labelsPath: labelsPath, labelsTemplate: corePack.LabelsTemplate, direction: direction, dependabot: kind == "github", dependabotOff: dep.off, dependabotUnreadable: dep.unreadable, directionTemplates: corePack.DirectionTemplates, writeLevel: writeLevel, memoryStand: resolved.Stand("memory-gate"), worktreeValue: worktreeValue(lookup), secretScanStand: scanStand, glossary: glossary, glossaryTemplate: corePack.GlossaryTemplate}
+	seeds := seeding{exclude: localExclude(o, desired, worktreeValue(lookup)), labelsPath: labelsPath, labelsTemplate: corePack.LabelsTemplate, direction: direction, dependabot: kind == "github", dependabotOff: dep.off, dependabotUnreadable: dep.unreadable, directionTemplates: corePack.DirectionTemplates, writeLevel: writeLevel, memoryStand: resolved.Stand("memory-gate"), worktreeValue: worktreeValue(lookup), secretScanStand: scanStand, glossary: glossary, glossaryTemplate: corePack.GlossaryTemplate}
 	plan, err := buildPlan(o, root, names, desired, changes, tables, haveRepo, seeds)
 	if err != nil {
 		return err
@@ -269,6 +270,9 @@ func execute(o Options) error {
 	if err != nil {
 		return err
 	}
+	if err := writeLocalExclude(o, root, seeds.exclude); err != nil {
+		return err
+	}
 	// The block is no file of the plan (.git/hooks is not tracked): it follows the plan, applied or empty.
 	installBlock(o, root, scanShipped, blockStand, scanBlock)
 	reportAfterWrite(o, root, lookup, desired, plan)
@@ -276,6 +280,20 @@ func execute(o Options) error {
 	runImportsBaseline(o, root, initialized, len(paths))
 	syncLabels(o, root)
 	return finishOffers(o, in, noChanges)
+}
+
+// unitChanges decides per unit against the manifest and the files of the run, and refuses a
+// tracked unit file of a local run and every locally modified unit (unless --force).
+func unitChanges(o Options, root string, desired []packs.Unit, m manifest.Manifest) ([]reconcile.Change, error) {
+	if err := refuseTrackedUnits(o, root, desired); err != nil {
+		return nil, err
+	}
+	cur, err := current(root, o.files, desired, m)
+	if err != nil {
+		return nil, err
+	}
+	changes := forgiveIgnoredMissing(root, reconcile.Plan(desired, m, cur))
+	return changes, refuseConflicts(o, changes)
 }
 
 // finishOffers asks the host and agentsview questions and, when nothing changed and nothing
@@ -366,6 +384,9 @@ func labelsPathFor(o Options, root string) (string, error) {
 // fillInstalledWorkflows drops the units of the other forge, places the PR template and
 // fills the workflow placeholders, keeping the installed copy of a unit the manifest lists.
 func fillInstalledWorkflows(o Options, root string, m manifest.Manifest, desired []packs.Unit, kind string, lookup packs.Lookup) []packs.Unit {
+	if o.files.local {
+		return dropForgeFiles(desired)
+	}
 	return fillWorkflows(o.Err, placePRTemplate(dropWorkflows(desired, kind), kind), lookup, installedFile(root, m))
 }
 
@@ -565,11 +586,14 @@ func skipDiffForLabels(o Options, root, labelsPath string) bool {
 // reportAfterWrite prints the warnings and notes that follow a run, written or not.
 func reportAfterWrite(o Options, root string, lookup packs.Lookup, desired []packs.Unit, plan map[string]*planned) {
 	warnSyncFolder(o.Err, root, lookup)
-	warnMissingScripts(o.Err, root)
+	warnMissingScripts(o.Err, root, o.files.settings())
 	if cmd, ok, err := lookup("test_gate.command"); err == nil && ok {
 		warnPytestGate(o.Err, root, cmd)
 	}
-	warnIgnored(o.Err, root, desired, plan)
+	if !o.files.local {
+		// A local install is ignored on purpose: the exclude block hides every path it writes.
+		warnIgnored(o.Err, root, desired, plan)
+	}
 	warnTrackedWorkPaths(o.Err, root, lookup)
 	reportPins(o, root)
 	noteFoundMemory(o.Err, root)
@@ -735,7 +759,8 @@ func writes(a reconcile.Action, force bool) bool {
 
 // seeding is what buildPlan seeds besides the units: files that are the project's once written.
 type seeding struct {
-	labelsPath           string // "" without --labels
+	exclude              []string // the lines of the exclude block of a local install, nil for a normal one
+	labelsPath           string   // "" without --labels
 	labelsTemplate       []byte
 	direction            bool   // wantsDirection
 	dependabot           bool   // the forge is github
@@ -773,24 +798,13 @@ func buildPlan(o Options, root string, names []string, desired []packs.Unit, cha
 	if err := planSettings(o, root, load, desired, wants, seeds.memoryStand, &add); err != nil {
 		return nil, err
 	}
-	if err := planClaudeMD(o, plan, load); err != nil {
-		return nil, err
-	}
 	if err := planConfig(o, load, desired, tables, haveRepo, seeds.writeLevel); err != nil {
 		return nil, err
 	}
-	if err := planGitFiles(root, load, seeds.worktreeValue, &add); err != nil {
+	if err := planProjectFiles(o, root, plan, load, desired, seeds, &add); err != nil {
 		return nil, err
 	}
-	if err := planSeeds(root, o, desired, load, seeds, &add); err != nil {
-		return nil, err
-	}
-
-	for _, rel := range []string{configPath, agentsMDPath, claudeMDPath, settingsPath, gitattributesPath, gitignorePath} {
-		if p := plan[rel]; p != nil && !p.existed && p.new != nil {
-			add.Files = append(add.Files, rel)
-		}
-	}
+	recordCreatedFiles(o, plan, seeds, &add)
 	if err := planCreated(root, load, add); err != nil {
 		return nil, err
 	}
@@ -798,6 +812,43 @@ func buildPlan(o Options, root string, names []string, desired []packs.Unit, cha
 		return nil, err
 	}
 	return plan, nil
+}
+
+// planProjectFiles plans the files of the project a normal install writes besides the units:
+// CLAUDE.md, .gitattributes, .gitignore and the seeds. A local install writes none of them.
+func planProjectFiles(o Options, root string, plan map[string]*planned, load func(string) (*planned, error), desired []packs.Unit, seeds seeding, add *created.Created) error {
+	if o.files.local {
+		return nil
+	}
+	if err := planClaudeMD(o, plan, load); err != nil {
+		return err
+	}
+	if err := planGitFiles(root, load, seeds.worktreeValue, add); err != nil {
+		return err
+	}
+	return planSeeds(root, o, desired, load, seeds, add)
+}
+
+// recordCreatedFiles records in add the files this run creates outside the units, so uninstall
+// removes them: those of a normal install in Files, the local files of a local install in
+// LocalFiles, with the lines of its exclude block.
+func recordCreatedFiles(o Options, plan map[string]*planned, seeds seeding, add *created.Created) {
+	isNew := func(rel string) bool { p := plan[rel]; return p != nil && !p.existed && p.new != nil }
+	shared := []string{configPath, agentsMDPath, claudeMDPath, settingsPath, gitattributesPath, gitignorePath}
+	if o.files.local {
+		shared = []string{configPath}
+		for _, rel := range []string{o.files.instructions(), o.files.settings()} {
+			if isNew(rel) {
+				add.LocalFiles = append(add.LocalFiles, rel)
+			}
+		}
+		add.ExcludeLines = seeds.exclude
+	}
+	for _, rel := range shared {
+		if isNew(rel) {
+			add.Files = append(add.Files, rel)
+		}
+	}
 }
 
 // settingsWants is what the changes ask of settings.json: whether a hook changed, and the
@@ -859,9 +910,9 @@ func planFileChange(o Options, root string, load func(string) (*planned, error),
 	return nil
 }
 
-// planBlockChange sets or removes one block of AGENTS.md.
+// planBlockChange sets or removes one block of AGENTS.md, or of CLAUDE.local.md in a local install.
 func planBlockChange(o Options, load func(string) (*planned, error), c reconcile.Change) error {
-	p, err := load(agentsMDPath)
+	p, err := load(o.files.instructions())
 	if err != nil {
 		return err
 	}
@@ -874,15 +925,17 @@ func planBlockChange(o Options, load func(string) (*planned, error), c reconcile
 	return err
 }
 
-// planSettings brings settings.json to the hooks, permissions, language and auto-memory
-// setting of this run, and records in add which keys init created.
+// planSettings brings settings.json (settings.local.json in a local install) to the hooks,
+// permissions, language and auto-memory setting of this run, and records in add which keys init
+// created.
 func planSettings(o Options, root string, load func(string) (*planned, error), desired []packs.Unit, w settingsWants, memoryStand levels.Stand, add *created.Created) error {
 	replyLanguage := settings.ResponseLanguage(projectLanguage(root))
-	p, err := load(settingsPath)
+	rel := o.files.settings()
+	p, err := load(rel)
 	if err != nil {
 		return err
 	}
-	doc, _, err := readSettings(root)
+	doc, _, err := readSettings(root, rel)
 	if err != nil {
 		return err
 	}
@@ -905,7 +958,7 @@ func planSettings(o Options, root string, load func(string) (*planned, error), d
 		return err
 	}
 	if kept := settings.ApplyLanguage(doc, replyLanguage); kept != "" {
-		_, _ = fmt.Fprintf(o.Err, "warning: %s has language %q; [project] language asks for %q, so it stays as it is\n", settingsPath, kept, replyLanguage)
+		_, _ = fmt.Fprintf(o.Err, "warning: %s has language %q; [project] language asks for %q, so it stays as it is\n", rel, kept, replyLanguage)
 	}
 	changed, kept := settings.ApplyAutoMemory(doc, string(memoryStand))
 	noteAutoMemory(o, changed, kept)
@@ -926,9 +979,9 @@ func planSettings(o Options, root string, load func(string) (*planned, error), d
 func noteAutoMemory(o Options, changed bool, kept any) {
 	switch {
 	case changed && kept != nil:
-		_, _ = fmt.Fprintf(o.Err, "note: %s had autoMemoryEnabled %v; memory-gate is on, so it is now false\n", settingsPath, kept)
+		_, _ = fmt.Fprintf(o.Err, "note: %s had autoMemoryEnabled %v; memory-gate is on, so it is now false\n", o.files.settings(), kept)
 	case kept != nil:
-		_, _ = fmt.Fprintf(o.Err, "warning: %s has autoMemoryEnabled %v; memory-gate is at log, so it stays and auto-memory stays on\n", settingsPath, kept)
+		_, _ = fmt.Fprintf(o.Err, "warning: %s has autoMemoryEnabled %v; memory-gate is at log, so it stays and auto-memory stays on\n", o.files.settings(), kept)
 	}
 }
 
@@ -1484,8 +1537,8 @@ func removeEmptyParents(root, rel string) error {
 
 // warnMissingScripts reports each hook command that runs a script under the project
 // directory that does not exist.
-func warnMissingScripts(w io.Writer, root string) {
-	doc, _, err := readSettings(root)
+func warnMissingScripts(w io.Writer, root, rel string) {
+	doc, _, err := readSettings(root, rel)
 	if err != nil || doc == nil {
 		return
 	}
@@ -1505,7 +1558,7 @@ func warnMissingScripts(w io.Writer, root string) {
 		}
 		script, _, _ := strings.Cut(rest, " ")
 		if _, err := os.Stat(filepath.Join(root, filepath.FromSlash(script))); err != nil {
-			_, _ = fmt.Fprintf(w, "warning: %s: a hook runs %s, which does not exist\n", settingsPath, script)
+			_, _ = fmt.Fprintf(w, "warning: %s: a hook runs %s, which does not exist\n", rel, script)
 		}
 	}
 }

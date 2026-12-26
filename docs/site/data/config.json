@@ -1298,7 +1298,8 @@
               ],
               "readers": [
                 "internal/initcmd/initcmd.go",
-                "internal/initcmd/local.go"
+                "internal/initcmd/local.go",
+                "internal/localinstall/localinstall.go"
               ]
             }
           ]
