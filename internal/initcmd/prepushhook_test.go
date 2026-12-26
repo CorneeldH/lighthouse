@@ -6,9 +6,12 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"testing/fstest"
 
+	"github.com/CorneeldH/lighthouse/internal/levels"
 	"github.com/CorneeldH/lighthouse/internal/manifest"
 	"github.com/CorneeldH/lighthouse/internal/secretscan"
+	"github.com/CorneeldH/lighthouse/internal/sensitiverefs"
 )
 
 const (
@@ -237,7 +240,7 @@ func TestInitRemovesPrePushItCreatedWhenStandOff(t *testing.T) {
 }
 
 // Red when packs without the block template (an older pack/ of another branch) touch the shared pre-push hook or
-// seed .gitleaks.toml: the scan is not applicable there, not off.
+// seed .gitleaks.toml or .sensitive-refs.toml: the scan is not applicable there, not off.
 func TestInitWithoutTemplateLeavesPrePushAlone(t *testing.T) {
 	block, err := secretscan.Template()
 	if err != nil {
@@ -255,6 +258,9 @@ func TestInitWithoutTemplateLeavesPrePushAlone(t *testing.T) {
 		}
 		if exists(root, ".gitleaks.toml") {
 			t.Errorf("%s: .gitleaks.toml seeded without the template", name)
+		}
+		if exists(root, ".sensitive-refs.toml") {
+			t.Errorf("%s: .sensitive-refs.toml seeded without the template", name)
 		}
 		if strings.Contains(r.err, blockPrefix) {
 			t.Errorf("%s: stderr = %q", name, r.err)
@@ -293,5 +299,103 @@ func TestPrePushBlockRemovedWhenBothOff(t *testing.T) {
 	}
 	if !strings.Contains(r.err, blockRemoved) {
 		t.Errorf("stderr = %q", r.err)
+	}
+}
+
+// The components of the shared pre-push block.
+const (
+	ssComp = "secret-scan"
+	vsComp = "vuln-scan"
+	srComp = "sensitive-refs"
+)
+
+// sensitiveRefsCall is the line of the block that runs the sensitive-refs check.
+const sensitiveRefsCall = `"$_lh_bin" sensitive-refs check --pre-push`
+
+// Red when .sensitive-refs.toml is not seeded with sensitive-refs on, is overwritten when present (also with
+// --force), or enters the manifest.
+func TestSensitiveRefsPlan_SeedsOnce(t *testing.T) {
+	root := newRepo(t)
+	write(t, root, "lighthouse.toml", "[components]\nsensitive-refs = \"on\"\n")
+	mustRun(t, root, all(yes, realPacks, level("standard")))
+	got := read(t, root, ".sensitive-refs.toml")
+	if !strings.HasSuffix(got, sensitiverefs.SeedConfig) || !strings.Contains(got, "sensitive-refs.md in the lighthouse documentation") {
+		t.Errorf(".sensitive-refs.toml = %q", got)
+	}
+	if strings.Contains(read(t, root, manifest.Path), "sensitive-refs.toml") {
+		t.Error(".sensitive-refs.toml is in the manifest")
+	}
+	const own = "[[rules]]\nid = \"own\"\nregex = '''x'''\n"
+	write(t, root, ".sensitive-refs.toml", own)
+	mustRun(t, root, all(yes, realPacks, upgrade, force))
+	if got := read(t, root, ".sensitive-refs.toml"); got != own {
+		t.Errorf("existing .sensitive-refs.toml changed: %q", got)
+	}
+}
+
+// Red when sensitive-refs alone does not turn the block on, the block does not call it, or a scan that is off gets
+// its config seeded.
+func TestBlock_RunsSensitiveRefsWhenOnlyItIsOn(t *testing.T) {
+	root := newRepo(t)
+	write(t, root, "lighthouse.toml", "[components]\nsecret-scan = \"off\"\nvuln-scan = \"off\"\nsensitive-refs = \"on\"\n")
+	r := mustRun(t, root, all(yes, realPacks, level("light")))
+	hook := readHook(t, root)
+	if !secretscan.Has(hook) || !strings.Contains(hook, sensitiveRefsCall) {
+		t.Errorf("pre-push = %q\nstderr %q", hook, r.err)
+	}
+	if exists(root, ".gitleaks.toml") {
+		t.Error(".gitleaks.toml seeded although secret-scan is off")
+	}
+	if !exists(root, ".sensitive-refs.toml") {
+		t.Error(".sensitive-refs.toml not seeded with sensitive-refs on")
+	}
+}
+
+// Red when the block of a repo with sensitive-refs off calls it, or differs from the block without the section:
+// with the component off, push behaves as before.
+func TestBlock_NoSensitiveRefsCallWhenOff(t *testing.T) {
+	root := newRepo(t)
+	mustRun(t, root, all(yes, realPacks, level("standard")))
+	tpl, err := secretscan.Template()
+	if err != nil {
+		t.Fatal(err)
+	}
+	off, _ := secretscan.Render(tpl, false)
+	if got, want := readHook(t, root), secretscan.Upsert("", off); got != want {
+		t.Errorf("pre-push =\n%s\nwant\n%s", got, want)
+	}
+	if exists(root, ".sensitive-refs.toml") {
+		t.Error(".sensitive-refs.toml seeded with sensitive-refs off")
+	}
+}
+
+// Red when a component no level names counts as on for the block: only a stand on that the packs name adds the
+// call, so packs that do not know sensitive-refs, or a template without the section, change nothing.
+func TestSecretScanSetupSensitiveRefsOnlyWhenNamedOn(t *testing.T) {
+	tpl, err := secretscan.Template()
+	if err != nil {
+		t.Fatal(err)
+	}
+	off, _ := secretscan.Render(tpl, false)
+	for name, tc := range map[string]struct {
+		template string
+		stands   map[string]levels.Stand
+		wantCall bool
+	}{
+		"named on":   {tpl, map[string]levels.Stand{ssComp: levels.StandOff, vsComp: levels.StandOff, srComp: levels.StandOn}, true},
+		"named off":  {tpl, map[string]levels.Stand{srComp: levels.StandOff}, false},
+		"not named":  {tpl, map[string]levels.Stand{ssComp: levels.StandOff, vsComp: levels.StandOff}, false},
+		"no section": {off, map[string]levels.Stand{srComp: levels.StandOn}, false},
+	} {
+		s := secretScanSetup(fstest.MapFS{secretScanTemplate: {Data: []byte(tc.template)}}, levels.Resolved{Components: tc.stands})
+		if got := strings.Contains(s.template, sensitiveRefsCall); got != tc.wantCall {
+			t.Errorf("%s: call in block = %v, want %v", name, got, tc.wantCall)
+		}
+		if on := s.sensitiveRefs == levels.StandOn; on != tc.wantCall {
+			t.Errorf("%s: sensitiveRefs = %q", name, s.sensitiveRefs)
+		}
+		if wantBlock := tc.wantCall || tc.stands[ssComp] != levels.StandOff; (s.block == levels.StandOn) != wantBlock {
+			t.Errorf("%s: block = %q, want on %v", name, s.block, wantBlock)
+		}
 	}
 }

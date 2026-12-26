@@ -141,3 +141,44 @@ func TestUnterminatedBlockKeepsRest(t *testing.T) {
 		}
 	}
 }
+
+// Red when Render keeps the sensitive-refs lines with the component off, drops a line outside them, or changes the
+// block with the component on.
+func TestRenderDropsSensitiveRefsSectionOnlyWhenOff(t *testing.T) {
+	block := BlockBegin + "\necho a\n" + SensitiveRefsBegin + "\necho sr\n" + SensitiveRefsEnd + "\necho b\n" + BlockEnd + "\n"
+	if got, ok := Render(block, false); !ok || got != BlockBegin+"\necho a\necho b\n"+BlockEnd+"\n" {
+		t.Errorf("off: Render = %q, %v", got, ok)
+	}
+	if got, ok := Render(block, true); !ok || got != block {
+		t.Errorf("on: Render = %q, %v; want the block unchanged", got, ok)
+	}
+	if got, ok := Render(testBlock, true); ok || got != testBlock {
+		t.Errorf("no section: Render = %q, %v; want the block unchanged and false", got, ok)
+	}
+	half := BlockBegin + "\n" + SensitiveRefsBegin + "\necho sr\n" + BlockEnd + "\n"
+	if got, ok := Render(half, false); ok || got != half {
+		t.Errorf("no end marker: Render = %q, %v; want the block unchanged and false", got, ok)
+	}
+}
+
+// Red when the template of pack/core has no sensitive-refs section, or the block without it still names
+// sensitive-refs: with the component off the hook must not call it.
+func TestTemplateSensitiveRefsSectionIsTheOnlyCall(t *testing.T) {
+	tpl, err := Template()
+	if err != nil {
+		t.Fatal(err)
+	}
+	off, ok := Render(tpl, false)
+	if !ok {
+		t.Fatal("template has no sensitive-refs section")
+	}
+	if strings.Contains(off, "sensitive-refs") {
+		t.Errorf("block without the section still names sensitive-refs:\n%s", off)
+	}
+	if !strings.Contains(tpl, `"$_lh_bin" sensitive-refs check --pre-push`) {
+		t.Error("template does not call sensitive-refs check --pre-push")
+	}
+	if !Has(Upsert("", off)) {
+		t.Error("block without the section lost its markers")
+	}
+}

@@ -32,6 +32,12 @@ regex = '''/home/[a-z][a-z0-9_-]*'''
 // set: then it fails.
 func realRepo(t *testing.T, files map[string]string) (root, cfg string) {
 	t.Helper()
+	return realRepoWith(t, testPatterns, files)
+}
+
+// realRepoWith is realRepo with patterns as the pattern config.
+func realRepoWith(t *testing.T, patterns string, files map[string]string) (root, cfg string) {
+	t.Helper()
 	if _, err := exec.LookPath("gitleaks"); err != nil {
 		if os.Getenv("LIGHTHOUSE_REQUIRE_GITLEAKS") != "" {
 			t.Fatal("gitleaks is not installed but LIGHTHOUSE_REQUIRE_GITLEAKS is set")
@@ -40,7 +46,7 @@ func realRepo(t *testing.T, files map[string]string) (root, cfg string) {
 	}
 	root = t.TempDir()
 	cfg = filepath.Join(root, ".sensitive-refs.toml")
-	writeFile(t, cfg, testPatterns)
+	writeFile(t, cfg, patterns)
 	for rel, content := range files {
 		writeFile(t, filepath.Join(root, rel), content)
 	}
@@ -127,3 +133,17 @@ func TestRealGitleaks_WorkingDirIgnoreFileHasNoEffect(t *testing.T) {
 
 // ipFile is the tracked file with an IPv4 in the ignore tests.
 const ipFile = "a.txt"
+
+// Red when the seed init writes misses an IPv4, a tailnet name or a home path, flags a documentation or
+// loopback address, or flags itself.
+func TestRealGitleaks_SeedFlagsWhatItShould(t *testing.T) {
+	root, cfg := realRepoWith(t, SeedConfig, map[string]string{
+		"hit.md": "host 10.1.2.3\nnode build-01.tail1234.ts.net\nsee /home/alice/src\n",
+		"doc.md": "examples 192.0.2.10 198.51.100.7 203.0.113.5\nlocal 127.0.0.1\n",
+	})
+	got, err := Check(DefaultDeps(), root, cfg, []string{"."}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantFindings(t, got, "hit.md:1: ipv4", "hit.md:2: tailnet-name", "hit.md:3: home-path")
+}

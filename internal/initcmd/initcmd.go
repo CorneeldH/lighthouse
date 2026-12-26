@@ -245,9 +245,9 @@ func execute(o Options) error {
 		return err
 	}
 
-	scanStand, blockStand, scanBlock, scanShipped := secretScanSetup(o.Packs, resolved)
+	scan := secretScanSetup(o.Packs, resolved)
 	dep := readDependabotKey(lookup, kind)
-	seeds := seeding{labelsPath: labelsPath, labelsTemplate: corePack.LabelsTemplate, direction: direction, dependabot: kind == "github", dependabotOff: dep.off, dependabotUnreadable: dep.unreadable, directionTemplates: corePack.DirectionTemplates, writeLevel: writeLevel, memoryStand: resolved.Stand("memory-gate"), worktreeValue: worktreeValue(lookup), secretScanStand: scanStand, glossary: glossary, glossaryTemplate: corePack.GlossaryTemplate}
+	seeds := seeding{labelsPath: labelsPath, labelsTemplate: corePack.LabelsTemplate, direction: direction, dependabot: kind == "github", dependabotOff: dep.off, dependabotUnreadable: dep.unreadable, directionTemplates: corePack.DirectionTemplates, writeLevel: writeLevel, memoryStand: resolved.Stand("memory-gate"), worktreeValue: worktreeValue(lookup), secretScanStand: scan.scan, sensitiveRefsStand: scan.sensitiveRefs, glossary: glossary, glossaryTemplate: corePack.GlossaryTemplate}
 	plan, err := buildPlan(o, root, names, desired, changes, tables, haveRepo, seeds)
 	if err != nil {
 		return err
@@ -263,7 +263,7 @@ func execute(o Options) error {
 		return err
 	}
 	// The block is no file of the plan (.git/hooks is not tracked): it follows the plan, applied or empty.
-	installBlock(o, root, scanShipped, blockStand, scanBlock)
+	installBlock(o, root, scan.shipped, scan.block, scan.template)
 	reportAfterWrite(o, root, lookup, desired, plan)
 	runAudit(o, root, initialized, len(paths))
 	runImportsBaseline(o, root, initialized, len(paths))
@@ -736,6 +736,7 @@ type seeding struct {
 	memoryStand          levels.Stand // the stand of memory-gate; on when no level names it
 	worktreeValue        string       // `[worktree] root` as configured, "" for the default
 	secretScanStand      levels.Stand // the stand of secret-scan; on seeds .gitleaks.toml, "" when the packs do not ship it
+	sensitiveRefsStand   levels.Stand // the stand of sensitive-refs; on seeds .sensitive-refs.toml, "" when the packs do not ship it
 	glossary             bool         // the glossary component is on and the core package ships the template
 	glossaryTemplate     []byte
 }
@@ -1013,10 +1014,7 @@ func planSeeds(root string, o Options, desired []packs.Unit, load func(string) (
 			return err
 		}
 	}
-	if seeds.secretScanStand == levels.StandOn {
-		return gitleaksPlan(load)
-	}
-	return nil
+	return scanSeedsPlan(seeds, load)
 }
 
 // planManifest plans the manifest of what this run installs.

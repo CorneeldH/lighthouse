@@ -61,6 +61,26 @@ case "$_lh_rc" in
     exit 1
     ;;
 esac
+# >>> lighthouse sensitive-refs >>>
+# Init keeps these lines only while the sensitive-refs component is on. The check scans the work
+# tree, not the refs: exit 1 is a finding, 3 a check that could not run.
+"$_lh_bin" sensitive-refs check --pre-push < /dev/null || _lh_rc=$?
+case "$_lh_rc" in
+  0) ;;
+  1)
+    printf '%s\n' "pre-push: BLOCKED — sensitive-refs found a reference to a specific party, machine or account (path:line: kind above); remove it, or allow it in .sensitive-refs.toml. An \"unknown command\" above instead means this lighthouse is too old: $_lh_remedy" >&2
+    exit 1
+    ;;
+  3)
+    printf '%s\n' "pre-push: COULD NOT CHECK — sensitive-refs check could not run (reason above); the push is refused" >&2
+    exit 1
+    ;;
+  *)
+    printf '%s\n' "pre-push: COULD NOT CHECK — $_lh_bin sensitive-refs check exited $_lh_rc (does this lighthouse know sensitive-refs?); $_lh_remedy" >&2
+    exit 1
+    ;;
+esac
+# <<< lighthouse sensitive-refs <<<
 exec < "$_lh_refs"
 rm -f "$_lh_refs"
 trap - EXIT INT TERM HUP
