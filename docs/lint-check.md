@@ -37,8 +37,9 @@ root aanwezig is, aan een pin in `devDependencies` of een configbestand:
 - **Rode redenen** bij Biome: `pin missing in devDependencies`, `devDependencies @biomejs/biome <v> is
   not an exact version`, `config missing`, en de redenen van de CI-stap (geen CI-stap die Biome draait,
   `CI version not pinned`, een vlag die de linter uitzet of versmalt).
-- **Geen linter in de root**: de check is rood met één regel, `no linter found; lighthouse proposes
-  Biome (@biomejs/biome, biome.json, a CI step)`. Biome is dan de suggestie: één binary voor linter en
+- **Geen linter in de root**: de check is rood met de eslint-bevindingen (`pin missing in
+  devDependencies`, `config missing`, geen CI-stap) en als laatste bevinding de suggestie `no linter
+  found; lighthouse proposes Biome (@biomejs/biome, biome.json, a CI step)`. Biome is dan de suggestie: één binary voor linter en
   formatter, zinnige `recommended`-regels en één `biome.json`, waar eslint eerst een keuze van plugins
   vraagt. `init` schrijft de configuratie niet; het is een melding na `init`, en een bestaande
   eslint-opzet blijft geldig.

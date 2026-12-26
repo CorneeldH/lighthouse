@@ -314,7 +314,8 @@ losse `- run:`-stap is niet meer nodig.
 
 - Beide workflows halen de lighthouse-versie van `.lighthouse/manifest.toml`.
 - De Node-workflow draait `npm ci` in elke root die `lighthouse complexity roots --lang node` noemt, en eist
-  daar een `package-lock.json`. Node draait op `lts/*`. Een adopter met een eigen
+  daar een `package-lock.json`. Voor de meting zelf is dat niet meer nodig, want die installeert haar
+  eigen meetset (zie [Node en Expo](#node-en-expo)); alleen de workflow doet het nog. Node draait op `lts/*`. Een adopter met een eigen
   Node-eis kan dat in de geïnstalleerde kopie niet aanpassen, want `init` overschrijft die.
 - Op GitLab installeert init geen workflows; daar zet de adopter de CI-job zelf op: de lighthouse-binary
   installeren, voor Node `npm ci` draaien in elke Node-root, en dan `lighthouse complexity check --lang go|node`.
