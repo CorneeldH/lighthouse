@@ -26,7 +26,7 @@ paths:
 |---|---|
 | [internal/forgecache](../../internal/forgecache) | Package forgecache is the persistent store behind the forge's ETag cache: one SQLite file next to the state database, shared by every lighthouse process. |
 | [internal/hubsync](../../internal/hubsync) | Package hubsync is the wire protocol between a work machine and the hub: what a record looks like on the line, which columns travel, and how paths and log lines are made safe to send. |
-| [internal/inbox](../../internal/inbox) | Package inbox is the landing view of what waits on the human: the issues in the state needs_action and needs_session, one list each. |
+| [internal/inbox](../../internal/inbox) | Package inbox is the landing view of what waits on the human: the issues in the state needs_action and needs_session, one list each, and a third group of open milestones without an open issue. |
 | [internal/overview](../../internal/overview) | Package overview builds the lists of open questions and returned issues from the forge. |
 | [internal/priorities](../../internal/priorities) | Package priorities builds the data of the prioritisation view: per repository the open issues with milestone, open blockers and board Status, and the open milestones with counts. |
 | [internal/prioweight](../../internal/prioweight) | Package prioweight computes the priority weight of an issue (rule of #445): its own milestone factor plus, for every issue waiting on it, directly or transitively, the factor of that issue times 2^(k-1), with k the longest distance in steps. |
@@ -78,7 +78,7 @@ no status of its own; it shows what the tick, triage and the board decide. The p
   `🤖 Afgehandeld` does not settle a Returned), `internal/priorities` the prioritisation view, ordered
   by `internal/prioweight`; `refresher.go` rebuilds both on an interval, `internal/forgecache` backs
   the ETag cache. `internal/inbox` joins the two cached results into the stacks *Needs action* and
-  *Needs session* (`GET /api/inbox`, `lighthouse inbox`), split by `issuestate.Of` alone; *Needs session* keeps only the milestone focus of each repo (the prioritised open milestones, else every open milestone, else every issue) and counts the rest per repo in `needs_session_hidden`, never an issue the planning does not know.
+  *Needs session* (`GET /api/inbox`, `lighthouse inbox`), split by `issuestate.Of` alone; *Needs session* keeps only the milestone focus of each repo (the prioritised open milestones, else every open milestone, else every issue) and counts the rest per repo in `needs_session_hidden`, never an issue the planning does not know. A third group comes from the cached planning: open milestones with `Open == 0 && Done >= 1`, so none closed as completed (also all `not_planned`) stays out (`internal/inbox/milestones_test.go:TestOfEmptyMilestones`).
 - **The database.** `internal/store` opens the SQLite database that serve, tick and run share; a test package with many fresh databases sets `store.FreshFromTemplate` in its `TestMain` (`internal/cli` does), so it migrates once instead of per database, which costs about 0.3 s under `-race` (#1031); a seeded database has the schema and `user_version` of a migrated one and never overwrites a file (`internal/store/template_test.go`).
 - **Telemetry.** `internal/telemetry/report` loads the dataset of the Telemetry tab and holds its
   classification and labelling rules; `.../e2efixture` seeds a database for `web/e2e`.
