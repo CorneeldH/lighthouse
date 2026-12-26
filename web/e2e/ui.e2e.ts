@@ -311,7 +311,8 @@ test('priorities: shows every issue state', async ({ page, github, lighthouse })
 // [UI-20] A block clips its content (overflow-hidden), so the clipped-text detector cannot see a
 // number cut off inside it: the widths of the blocks come from font metrics (labelWidth), and the
 // widest chips are a four-digit number in the pill of needs action and in the extra bold of needs
-// session. The fixture has both, in the milestone bar, the outside column and the Backlog.
+// session. The fixture has both, in the milestone bar, the outside column and the Backlog, and a
+// five-digit number in the Backlog.
 test('milestones: no block cuts off its number', async ({ page, github, lighthouse }) => {
   github.set(PLANNED)
   const url = await lighthouse.start({ token: true, cache: 'fresh', telemetry: true })
@@ -335,7 +336,7 @@ test('milestones: no block cuts off its number', async ({ page, github, lighthou
     )
     const numbers = await blocks.evaluateAll((els) => els.map((el) => el.querySelector('span')?.textContent))
     // At 320 px the bar may drop its numbers; the outside column and the Backlog keep theirs.
-    const shown = width === 320 ? ['1151', '1152'] : ['1151', '1152', '1153', '1154']
+    const shown = width === 320 ? ['1151', '1152', '12345'] : ['1151', '1152', '1153', '1154', '12345']
     for (const nr of shown) expect(numbers, `issue ${nr} shows its number at ${width} px`).toContain(nr)
     expect(clipped, `[UI-20] a block cuts off its number at ${width} px`).toEqual([])
   }

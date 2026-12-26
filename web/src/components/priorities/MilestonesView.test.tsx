@@ -387,6 +387,15 @@ describe('MilestonesView', () => {
       expect(screen.getByTestId('view-milestones').lastElementChild).toBe(screen.getByTestId('backlog'))
     })
 
+    it('widens a block for a five-digit number and keeps the fixed width below that', () => {
+      view([repo(A, [iss(7, null), iss(12345, null, [], { labels: ['needs_session'] })], [])])
+      const blocks = backlog().getAllByTestId('block')
+      expect(blocks.map((b) => b.style.minWidth)).toEqual(['44px', '44px'])
+      cleanup()
+      view([repo(A, [iss(7, null), iss(1234, null)], [])])
+      for (const b of backlog().getAllByTestId('block')) expect(b.className.split(' ')).toContain('w-10')
+    })
+
     it('keeps the numbers and wraps when the blocks do not fit on one line', () => {
       barWidth = 20
       view([repo(A, Array.from({ length: 30 }, (_, i) => iss(i + 1, null)), [])])

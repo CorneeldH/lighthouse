@@ -313,7 +313,7 @@ function BacklogTitle({ fold }: { fold?: Fold }): JSX.Element {
 }
 
 // The open issues without an open milestone. There is no progress to show, so its blocks have one
-// fixed width with a number and wrap over as many lines as they need. Next to milestones the row
+// width with a number (wider only for a number of five digits or more) and wrap over as many lines as they need. Next to milestones the row
 // folds; without any milestone it is all there is, so it has no fold and stays open.
 function BacklogRow({
   blocks,
@@ -334,6 +334,8 @@ function BacklogRow({
   outsideWidth: number
 }): JSX.Element {
   const open = fold === undefined || fold.open
+  // The fixed width holds four digits; a longer number widens every block to its widest chip.
+  const blockStyle = { minWidth: minLabelWidth(blocks.map((b) => ({ nr: b.nr }))) }
   const titleOf = (b: BacklogBlock) =>
     blockTitle(`${prefix ? `${b.repo} ` : ''}${b.nr} ${b.title}`, b) +
     (b.closedMilestone === null ? '' : ` · ${b.closedMilestone} (closed)`)
@@ -365,6 +367,7 @@ function BacklogRow({
                 label={b.nr}
                 dimmed={!matchesHighlight(highlight, b)}
                 className="h-[18px] w-10"
+                style={blockStyle}
               />
             ))}
           </div>

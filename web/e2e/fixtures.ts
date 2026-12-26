@@ -30,6 +30,8 @@ export const PLANNED: Extract<Scenario, { issues: unknown }> = {
     { number: 1152, title: 'Outside blocker that needs a session', comments: [], labels: ['needs-session'] },
     { number: 1153, title: 'Needs an action, four digits', comments: [], milestone: 1, labels: ['needs-action'], blockedBy: [1151, 1152] },
     { number: 1154, title: 'Needs a session, four digits', comments: [], milestone: 1, labels: ['needs-session'] },
+    // Five digits in the Backlog, past the fixed width of its blocks.
+    { number: 12345, title: 'Needs a session, five digits', comments: [], labels: ['needs-session'] },
   ],
   milestones: [{ number: 1, title: 'First milestone', description: '' }],
 }
