@@ -119,6 +119,9 @@ func TestJobIsRegisteredDirect(t *testing.T) {
 	if !ok || Name != "coconut-audit" {
 		t.Fatal("job coconut-audit is not registered")
 	}
+	if j.Name() != Name {
+		t.Fatalf("Name() = %q, want %q", j.Name(), Name)
+	}
 	if _, direct := j.(scheduled.Direct); !direct {
 		t.Fatalf("%T is no scheduled.Direct", j)
 	}

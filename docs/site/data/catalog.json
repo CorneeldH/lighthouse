@@ -893,7 +893,7 @@
       "ref": {
         "path": "internal/scheduled/coconutaudit"
       },
-      "what": "A scheduled job that runs the coconut audit every quarter and leaves one decision issue with the gates, hooks, sections and skills that caught nothing and propose to be pruned; it switches nothing off.",
+      "what": "A scheduled job that runs the coconut audit every quarter and leaves one decision issue with the gates, hooks, sections and skills that caught or ran nothing and propose to be pruned; it switches nothing off.",
       "why": "Without it a component that never catches anything stays for good, because nobody measures what it costs."
     },
     {

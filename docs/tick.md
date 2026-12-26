@@ -1532,8 +1532,8 @@ Zonder forge schrijft de job alleen de records en blijft de ronde open.
 
 ## Job `coconut-audit`
 
-De job draait per bediende repo de kokosnootaudit (`lighthouse coconut-audit`, zie
-[architecture/product.md](architecture/product.md)) en opent één beslisissue met de onderdelen die voorstellen
+De job draait per bediende repo de kokosnootaudit: ze bouwt het rapport van `lighthouse coconut-audit` (`coconut.Build`) in haar eigen proces, zie
+[architecture/product.md](architecture/product.md), en opent één beslisissue met de onderdelen die voorstellen
 om gesnoeid te worden (#853). Het `[[schedule]]`-blok noemt `job = "coconut-audit"`; de job heeft geen
 `params`.
 
@@ -1556,10 +1556,10 @@ wordt met die reden genoemd. De job stelt alleen voor.
 
 **Beslisissue.** Het issue (`Kokosnootaudit: kandidaten om te snoeien`) krijgt het label uit
 `labels.needs_session`. Per kandidaat staat er één blok met soort, stand, wat het draaide, ving en voorkomt,
-en één machineregel `candidate_proposed` met de naam. Eén kandidaat komt in hooguit één issue voor: staat de
+de vraag `Wat doen we? uitzetten op light / opheffen / houden.` en één machineregel `candidate_proposed` met de naam. Eén kandidaat komt in hooguit één issue voor: staat de
 naam al in een open issue van de job, dan wordt hij niet opnieuw genoemd, en een gesloten issue onderdrukt de
 kandidaat voorgoed (de mens besliste). Staat er een open issue, dan wordt dat bijgewerkt en gaat de vorige
-body als comment; een update vergeet geen eerder gedane voorstellen. Een body boven de grens
+body als comment; na een update blijven alleen de machineregels van eerdere voorstellen in de body staan; hun blok staat in de comment `Vorige ronde`. Een body boven de grens
 (60000 tekens) is een fout, geen afgekapt issue.
 
 **Wat de job niet doet.** Niets uitzetten, opheffen of aanpassen: dat beslist een mens, de strategie staat
