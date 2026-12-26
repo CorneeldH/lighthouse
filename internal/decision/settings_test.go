@@ -199,4 +199,16 @@ func TestPermissionAgentNeedsQuestionJudge(t *testing.T) {
 	if got, err := Effective(PointPermission, Settings{}, nil, nil); got != KindHuman || err != nil {
 		t.Errorf("unset: %s, %v; want human, nil", got, err)
 	}
+	if got, err := Effective(PointPermission, s, nil, &hostconfig.QuestionJudge{}); got != KindAgent || err != nil {
+		t.Errorf("judge: %s, %v; want agent, nil", got, err)
+	}
+}
+
+// Red when the permission point accepts a rule decider.
+func TestPermissionRuleDeciderIsRefused(t *testing.T) {
+	s := mustSettings(t, "[decisions.permission]\ndecider = \"rule\"\n")
+	got, err := Effective(PointPermission, s, nil, &hostconfig.QuestionJudge{})
+	if got != KindHuman || err == nil || !strings.Contains(err.Error(), "permission: decider \"rule\" is not one of") {
+		t.Errorf("rule: %s, %v; want human and a refusal", got, err)
+	}
 }
