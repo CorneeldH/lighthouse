@@ -1,6 +1,7 @@
 package transcript
 
 import (
+	"encoding/json"
 	"fmt"
 	"testing"
 
@@ -106,5 +107,49 @@ func TestWrittenFilesChronological(t *testing.T) {
 		if got[i].Path != want[i].Path || !got[i].At.Equal(want[i].At) {
 			t.Fatalf("WrittenFiles = %+v, want %+v", got, want)
 		}
+	}
+}
+
+func TestScopeSignalsHandoffSkill(t *testing.T) {
+	for _, skill := range []string{"lighthouse-write-handoff", "/lighthouse-write-handoff"} {
+		content := json.RawMessage(`[{"type":"tool_use","name":"Skill","id":"a","input":{"skill":"` + skill + `"}}]`)
+		if got := scopeSignals("assistant", content); got.Handoffs != 1 {
+			t.Errorf("skill %q: Handoffs = %d, want 1", skill, got.Handoffs)
+		}
+	}
+	other := json.RawMessage(`[{"type":"tool_use","name":"Skill","id":"a","input":{"skill":"lighthouse-write-pr"}}]`)
+	if got := scopeSignals("assistant", other); got.Handoffs != 0 {
+		t.Errorf("other skill: Handoffs = %d, want 0", got.Handoffs)
+	}
+}
+
+func TestScopeSignalsNewIssueBash(t *testing.T) {
+	for _, cmd := range []string{"lighthouse forge issue create --title x", "gh issue create -t y"} {
+		content := json.RawMessage(`[{"type":"tool_use","name":"Bash","id":"a","input":{"command":"` + cmd + `"}}]`)
+		if got := scopeSignals("assistant", content); got.NewIssues != 1 {
+			t.Errorf("command %q: NewIssues = %d, want 1", cmd, got.NewIssues)
+		}
+	}
+	list := json.RawMessage(`[{"type":"tool_use","name":"Bash","id":"a","input":{"command":"gh issue list"}}]`)
+	if got := scopeSignals("assistant", list); got.NewIssues != 0 {
+		t.Errorf("gh issue list: NewIssues = %d, want 0", got.NewIssues)
+	}
+}
+
+func TestScopeSignalsIgnoreMarkOnlyInText(t *testing.T) {
+	notText := json.RawMessage(`[{"type":"tool_use","name":"Bash","id":"a","input":{"command":"echo pre-existing"}},{"type":"tool_result","tool_use_id":"a","content":"pre-existing failure"}]`)
+	if got := scopeSignals("assistant", notText); got.IgnoreMarks != 0 {
+		t.Errorf("tool blocks: IgnoreMarks = %d, want 0", got.IgnoreMarks)
+	}
+	text := json.RawMessage(`[{"type":"text","text":"This failure is pre-existing and unrelated."},{"type":"text","text":"Dit bestond al."}]`)
+	if got := scopeSignals("assistant", text); got.IgnoreMarks != 2 {
+		t.Errorf("text blocks: IgnoreMarks = %d, want 2 (one per block)", got.IgnoreMarks)
+	}
+}
+
+func TestScopeSignalsUserLineIsZero(t *testing.T) {
+	content := json.RawMessage(`[{"type":"text","text":"pre-existing"},{"type":"tool_use","name":"Skill","id":"a","input":{"skill":"lighthouse-write-handoff"}}]`)
+	if got := scopeSignals("user", content); got != (reading.ScopeSignals{}) {
+		t.Errorf("user line = %+v, want zero", got)
 	}
 }
