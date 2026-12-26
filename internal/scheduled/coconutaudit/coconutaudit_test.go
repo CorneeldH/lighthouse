@@ -3,6 +3,7 @@ package coconutaudit
 import (
 	"context"
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -12,15 +13,21 @@ import (
 	"github.com/CorneeldH/lighthouse/internal/designmetrics/designmetricstest"
 	"github.com/CorneeldH/lighthouse/internal/forge"
 	"github.com/CorneeldH/lighthouse/internal/forge/forgetest"
+	"github.com/CorneeldH/lighthouse/internal/levellog"
 	"github.com/CorneeldH/lighthouse/internal/repoconfig"
 	"github.com/CorneeldH/lighthouse/internal/scheduled"
 	"github.com/CorneeldH/lighthouse/internal/workplace"
 )
 
 const (
+	stateClosed  = "closed"
+	keyBody      = "body"
+	keyState     = "state"
 	slug         = "o/r"
 	wantQuestion = "Wat doen we? uitzetten op light / opheffen / houden."
 )
+
+var closedAt = "2027-01-05T05:00:00Z"
 
 var t0 = time.Date(2026, 12, 7, 5, 0, 0, 0, time.UTC)
 
@@ -77,7 +84,7 @@ func (h *harness) mustRun() {
 func (h *harness) body() string {
 	h.t.Helper()
 	for _, it := range h.srv.Issues {
-		return it["body"].(string)
+		return it[keyBody].(string)
 	}
 	h.t.Fatal("no issue on the forge")
 	return ""
@@ -145,7 +152,7 @@ func TestRun_PublishesOneDecisionIssue(t *testing.T) {
 		t.Fatalf("issues = %d, want 1", len(h.srv.Issues))
 	}
 	for _, it := range h.srv.Issues {
-		if st, _ := it["state"].(string); st == "closed" {
+		if st, _ := it[keyState].(string); st == stateClosed {
 			t.Error("issue is closed")
 		}
 		if !strings.Contains(fmt.Sprint(it["labels"]), h.repo.Labels.NeedsSession) {
@@ -187,7 +194,7 @@ func TestRun_ClosedIssueSuppressesCandidate(t *testing.T) {
 	h := newHarness(t, part("gate:a", "voorkomt A", "candidate_off"))
 	h.mustRun()
 	for _, it := range h.srv.Issues {
-		it["state"], it["closed_at"] = "closed", "2027-01-05T05:00:00Z"
+		it[keyState], it["closed_at"] = stateClosed, closedAt
 	}
 	h.report.Parts = []coconut.Part{part("gate:a", "voorkomt A", "candidate_off"), part("gate:b", "voorkomt B", "candidate_off")}
 	h.mustRun()
@@ -196,8 +203,8 @@ func TestRun_ClosedIssueSuppressesCandidate(t *testing.T) {
 	}
 	var fresh string
 	for _, it := range h.srv.Issues {
-		if st, _ := it["state"].(string); st != "closed" {
-			fresh = it["body"].(string)
+		if st, _ := it[keyState].(string); st != stateClosed {
+			fresh = it[keyBody].(string)
 		}
 	}
 	mustContain(t, fresh, "gate:b")
@@ -208,7 +215,7 @@ func TestRun_ClosedIssueSuppressesCandidate(t *testing.T) {
 	h2 := newHarness(t, part("gate:a", "", "candidate_off"))
 	h2.mustRun()
 	for _, it := range h2.srv.Issues {
-		it["state"], it["closed_at"] = "closed", "2027-01-05T05:00:00Z"
+		it[keyState], it["closed_at"] = stateClosed, closedAt
 	}
 	h2.mustRun()
 	if len(h2.srv.Issues) != 1 {
@@ -235,7 +242,7 @@ func TestRun_SecondRoundUpdatesOpenIssue(t *testing.T) {
 	}
 	for _, it := range h.srv.Issues {
 		for _, c := range h.srv.IssueComments(int(it["number"].(int))) {
-			mustContain(t, c["body"].(string), first)
+			mustContain(t, c[keyBody].(string), first)
 		}
 	}
 	mustContain(t, h.body(), "gate:b", candidateLine("gate:a"), candidateLine("gate:b"))
@@ -262,15 +269,15 @@ func TestRun_BodyOverLimitFails(t *testing.T) {
 		parts = append(parts, part(fmt.Sprintf("gate:%03d", i), strings.Repeat("x", 200), "candidate_off"))
 	}
 	h := newHarness(t, parts...)
-	if err := h.run(); err == nil {
-		t.Error("Run = nil, want the over-limit error")
+	if err := h.run(); err == nil || !strings.Contains(err.Error(), "limit") {
+		t.Errorf("Run = %v, want an error about the body limit", err)
 	}
 	if len(h.srv.Issues) != 0 {
 		t.Errorf("issues = %d, want 0", len(h.srv.Issues))
 	}
 }
 
-// Classification: wiring. Fails if a run without a forge panics or returns an error.
+// Classification: guard. Fails if a run without a forge panics or returns an error.
 func TestRun_NoForgeIsNoop(t *testing.T) {
 	h := newHarness(t, part("gate:a", "", "candidate_off"))
 	env := scheduled.Env{Repo: h.repo, Now: t0, Run: workplace.ExecRunner(), RunID: "1"}
@@ -287,6 +294,30 @@ func TestRun_MissingLogbookIsUnmeasured(t *testing.T) {
 	h.mustRun()
 	if len(h.srv.Issues) != 0 {
 		t.Errorf("issues = %d, want 0", len(h.srv.Issues))
+	}
+}
+
+// Classification: io. Fails if the default logbook check is false for a repo whose logbook file exists.
+func TestDefaultLogbookExists_File(t *testing.T) {
+	state := t.TempDir()
+	t.Setenv("XDG_STATE_HOME", state)
+	rig := designmetricstest.NewRig(t)
+	dir, err := levellog.Dir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	key, err := levellog.FileKey(rig.Dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, key+".jsonl"), []byte("{}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if !defaultLogbookExists(rig.Dir) {
+		t.Error("logbook file exists but defaultLogbookExists is false")
 	}
 }
 
