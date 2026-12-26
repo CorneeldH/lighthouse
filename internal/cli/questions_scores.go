@@ -62,7 +62,7 @@ func questionScores(repo string, kind questionstat.Kind, it questionstat.Item, n
 func writeQuestionScores(ctx context.Context, open func(context.Context) (*store.Store, error), repo string,
 	items []questionstat.Item, kinds map[string]questionstat.Kind, now time.Time) (int, error) {
 	if repo == "" {
-		return 0, fmt.Errorf("--write-scores needs [forge] repo in lighthouse.toml")
+		return 0, fmt.Errorf("--write-scores needs the repo name of lighthouse.toml")
 	}
 	var scores []telemetry.ScoreRecord
 	for _, it := range items {
