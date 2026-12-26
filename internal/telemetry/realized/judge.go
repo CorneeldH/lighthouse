@@ -37,13 +37,42 @@ var (
 // name starts with "Task <n>", the heading that starts with that token wins.
 func Section(markdown, name string) (string, bool) {
 	want := strings.ToLower(strings.TrimSpace(name))
-	if text, ok := findSection(markdown, func(h string) bool { return strings.Contains(h, want) }); ok {
+	if want == "" {
+		return "", false
+	}
+	markdown = strings.ReplaceAll(markdown, "\r\n", "\n")
+	if text, ok := findSection(markdown, func(h string) bool { return containsToken(h, want) }); ok {
 		return text, true
 	}
 	if tok := taskRe.FindString(want); tok != "" {
-		return findSection(markdown, func(h string) bool { return strings.HasPrefix(h, tok) })
+		return findSection(markdown, func(h string) bool {
+			return strings.HasPrefix(h, tok) && endsAtToken(h, len(tok))
+		})
 	}
 	return "", false
+}
+
+// endsAtToken reports that s does not continue with a digit at index end, so
+// "task 2" does not match "task 20".
+func endsAtToken(s string, end int) bool {
+	return end >= len(s) || s[end] < '0' || s[end] > '9'
+}
+
+// containsToken is strings.Contains where a name ending in a digit must not be
+// followed by another digit.
+func containsToken(h, want string) bool {
+	last := want[len(want)-1]
+	for from := 0; ; {
+		i := strings.Index(h[from:], want)
+		if i < 0 {
+			return false
+		}
+		end := from + i + len(want)
+		if last < '0' || last > '9' || endsAtToken(h, end) {
+			return true
+		}
+		from += i + 1
+	}
 }
 
 type heading struct {
@@ -55,18 +84,57 @@ type heading struct {
 // headings lists the headings outside fenced code blocks.
 func headings(lines []string) []heading {
 	var out []heading
-	inFence := false
+	var open fence
 	for i, line := range lines {
-		trimmed := strings.TrimSpace(line)
-		if strings.HasPrefix(trimmed, "```") || strings.HasPrefix(trimmed, "~~~") {
-			inFence = !inFence
+		if open.char != 0 {
+			if open.closedBy(line) {
+				open = fence{}
+			}
 			continue
 		}
-		if m := headingRe.FindStringSubmatch(strings.TrimRight(line, "\r\n")); m != nil && !inFence {
+		if f := openingFence(line); f.char != 0 {
+			open = f
+			continue
+		}
+		if m := headingRe.FindStringSubmatch(strings.TrimRight(line, "\n")); m != nil {
 			out = append(out, heading{i, len(m[1]), strings.ToLower(numberRe.ReplaceAllString(m[2], ""))})
 		}
 	}
 	return out
+}
+
+// fence is an opening code fence: its character and run length.
+type fence struct {
+	char byte
+	n    int
+}
+
+// fenceRun returns the fence character and run length of a line indented by
+// fewer than four spaces, and the rest of the line after the run.
+func fenceRun(line string) (fence, string) {
+	t := strings.TrimRight(line, "\n")
+	indent := len(t) - len(strings.TrimLeft(t, " "))
+	t = t[indent:]
+	if indent >= 4 || t == "" || (t[0] != '`' && t[0] != '~') {
+		return fence{}, ""
+	}
+	n := len(t) - len(strings.TrimLeft(t, t[:1]))
+	if n < 3 {
+		return fence{}, ""
+	}
+	return fence{t[0], n}, t[n:]
+}
+
+func openingFence(line string) fence {
+	f, _ := fenceRun(line)
+	return f
+}
+
+// closedBy reports that line closes the fence: same character, at least as
+// long, and no info string.
+func (f fence) closedBy(line string) bool {
+	c, rest := fenceRun(line)
+	return c.char == f.char && c.n >= f.n && strings.TrimSpace(rest) == ""
 }
 
 func findSection(markdown string, match func(heading string) bool) (string, bool) {
@@ -110,6 +178,9 @@ func Judge(section, _ string, decisionReason, reviewed, final string, issue int)
 	rev, okRev := Section(reviewed, section)
 	fin, okFin := Section(final, section)
 	if !okRev || !okFin {
+		if len(references(decisionReason, issue)) > 0 {
+			return Verdict{LabelYes, "decision refers to another issue"}
+		}
 		return Verdict{LabelUnknown, "section " + strconv.Quote(section) + " not found in both versions"}
 	}
 	if strings.TrimSpace(rev) != strings.TrimSpace(fin) {
