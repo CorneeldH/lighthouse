@@ -1347,7 +1347,7 @@ func TestTickParksControllerIssueWithoutHandoff(t *testing.T) {
 		t.Fatalf("tick = %v\n%s", err, errOut.String())
 	}
 	posted := bodies(srv, 7)
-	if len(posted) != 1 || posted[0] != "🤖 Geparkeerd\nblocked_by: o/r#5, o/r#6" {
+	if len(posted) != 1 || posted[0] != "🤖 Geparkeerd\nblocked_by: o/r#5, o/r#6\nstays: controller" {
 		t.Errorf("comments on #7 = %q, want one Geparkeerd naming o/r#5 and o/r#6", posted)
 	}
 	if got, want := statusSets(srv), []string{"I7 t1"}; !reflect.DeepEqual(got, want) {

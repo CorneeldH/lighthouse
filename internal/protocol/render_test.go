@@ -85,7 +85,7 @@ func TestFooterLeavesOutEmptyExtras(t *testing.T) {
 
 func TestRenderParked(t *testing.T) {
 	got := RenderParked([]string{"o/r#5 (In progress)", "x/y#9"}, "nl")
-	want := "🤖 Geparkeerd\nblocked_by: o/r#5 (In progress), x/y#9"
+	want := "🤖 Geparkeerd\nblocked_by: o/r#5 (In progress), x/y#9\nstays: controller"
 	if got != want {
 		t.Errorf("RenderParked = %q, want %q", got, want)
 	}
@@ -179,5 +179,20 @@ func TestRenderHandledLeavesOutEmptyReturnedAndFoldsNote(t *testing.T) {
 	}
 	if !strings.Contains(got, Footer(testSession)) {
 		t.Errorf("footer missing: %q", got)
+	}
+}
+
+func TestRenderParkedStaysOnController(t *testing.T) {
+	got := RenderParked([]string{"o/r#5 (In progress)"}, "nl")
+	if !strings.HasSuffix(got, "\nstays: controller") {
+		t.Errorf("RenderParked = %q, want suffix stays: controller", got)
+	}
+	h, ok := ParseHeader(got)
+	if !ok || !ParkedStaysOnController(h) {
+		t.Errorf("ParkedStaysOnController(%+v) = false, want true", h)
+	}
+	legacy, ok := ParseHeader("🤖 Geparkeerd\nblocked_by: o/r#5")
+	if !ok || ParkedStaysOnController(legacy) {
+		t.Errorf("legacy comment: ParkedStaysOnController(%+v) = true, want false", legacy)
 	}
 }
