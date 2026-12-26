@@ -114,10 +114,14 @@ De SPA leidt deze begrippen af in `web/src/lib/priorities/derive.ts`; de server 
   [architecture/server.md](architecture/server.md)).
 - **Toestand van een issue.** `issueState` kiest de eerste passende regel: een gesloten issue is
   *done*; een open vraag geeft *needs action*; het label `needs_session` geeft *needs session*;
-  `needs_action` zonder blokkade geeft *needs action*; een live run, bordstatus `Controller` of `In progress` zonder
+  het label `needs_action` geeft *needs action*; een live run, bordstatus `Controller` of `In progress` zonder
   blokkade geeft *active*; de rest is *to do* (intern `ready`). Een blokkade (label
   `blocked_issue` of `blocked_external`, of een open blocker) is geen toestand maar een vlag
-  (`blocked`): het kruis over de vorm. Een gesloten issue is nooit geblokkeerd. De
+  (`blocked`): het kruis over de vorm. Een gesloten issue is nooit geblokkeerd, en *needs action*
+  (open vraag of label) evenmin: die toestand is de overdracht aan een mens. De labels
+  `needs_action` en `blocked_*` staan nooit samen op een issue (zie
+  [developer/labels.md](developer/labels.md), *3- — de blokkade*); een open blocker naast
+  `needs_action` mag wel. De
   milestone-balk groepeert de blokjes per toestand, van links naar rechts: done, needs action,
   active, to do (eerst zonder kruis), needs session. Binnen een groep staat eerst wat het minst diep
   in een keten van blokkades zit, dan op repo (telt alleen in de Backlog, die repo's kan mengen) en

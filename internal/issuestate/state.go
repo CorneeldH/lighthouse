@@ -54,17 +54,18 @@ type Result struct {
 // Of is the state of an issue: the first row that fits.
 //
 //  1. closed: done.
-//  2. an open question of any kind (also with a blockade): needs_action. Input.QuestionNeed
-//     plays no part.
+//  2. an open question of any kind (also with a blockade): needs_action, never Blocked.
+//     Input.QuestionNeed plays no part.
 //  3. the needs_session label (also with a blockade): needs_session.
-//  4. the needs_action label without a blockade: needs_action.
+//  4. the needs_action label (also with a blockade): needs_action, never Blocked.
 //  5. an open or parked run, board Status Controller, or Status In progress without a blockade: active.
 //  6. else ready.
 //
 // A blockade is a blocked_issue or blocked_external label or an open blocker. Blocked is true
-// for a blockade, except on a closed issue. A blockade does not change the state of needs_session,
-// of an open question, of a run or of Controller; it only keeps the needs_action label and
-// In progress without a run from showing.
+// for a blockade, except on a closed issue and on needs_action (open question or label): that
+// state is the hand-off to a human and shows without a blockade flag. A blockade does not change
+// the state of needs_session, of a run or of Controller; it only keeps In progress without a run
+// from showing.
 func Of(in Input, l repoconfig.Labels) Result {
 	has := func(names ...string) bool {
 		for _, n := range names {
@@ -81,10 +82,10 @@ func Of(in Input, l repoconfig.Labels) Result {
 	live := in.Run == "open" || in.Run == "parked" || in.Status == statusController
 	switch {
 	case in.OpenQuestion:
-		return Result{State: NeedsAction, Blocked: blocked}
+		return Result{State: NeedsAction}
 	case has(l.NeedsSession):
 		return Result{State: NeedsSession, Blocked: blocked}
-	case has(l.NeedsAction) && !blocked:
+	case has(l.NeedsAction):
 		return Result{State: NeedsAction}
 	case live || (in.Status == statusInProgress && !blocked):
 		return Result{State: Active, Blocked: blocked}
