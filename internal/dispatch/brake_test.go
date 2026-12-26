@@ -351,7 +351,8 @@ func TestBrakeMemPressure(t *testing.T) {
 
 func TestBrakeMemPressureCases(t *testing.T) {
 	start := planned{Action: Action{Kind: KindStart, Repo: "o/a", Issue: 1}}
-	nodeStart := planned{Action: Action{Kind: KindStart, Repo: "o/a", Issue: 1}, node: "node-a"}
+	const nodeName = "node-a"
+	nodeStart := planned{Action: Action{Kind: KindStart, Repo: "o/a", Issue: 1}, node: nodeName}
 	cases := []struct {
 		name  string
 		brake *Brake
@@ -371,7 +372,7 @@ func TestBrakeMemPressureCases(t *testing.T) {
 		}(), start, KindStart},
 		{"node run skips it", func() *Brake {
 			b := pressureBrake(ptrFloat(50), 5.0)
-			b.Nodes = map[string]NodeSlots{"node-a": {Name: "a", Slots: 2}}
+			b.Nodes = map[string]NodeSlots{nodeName: {Name: "a", Slots: 2}}
 			return b
 		}(), nodeStart, KindStart},
 	}
