@@ -12,7 +12,7 @@ set -uo pipefail
 whole=(
   ./internal/flock/ ./internal/stubbin/ ./internal/bashwrites/ ./internal/config/
   ./internal/checkpointscan/ ./internal/deadline/ ./internal/procrun/ ./internal/runs/
-  ./internal/shellcmd/
+  ./internal/shellcmd/ ./internal/sensitiverefs/
 )
 
 targeted=(
@@ -33,6 +33,7 @@ tests=(
   TestOwnPidIsAlive TestEPERMCountsAsAlive TestOnlyESRCHIsDead TestOtherErrnoIsNotMeasurable
   TestPidBeyondCIntIsNotMeasurable TestNonPositivePidIsNotMeasurable TestWindowsPidIsNotMeasurable
   TestFindWindowsCwd TestRepoOfWindowsPath TestExistingAncestorStopsAtTheDriveRoot
+  TestCheck_ExampleValueExit0 TestCheck_HomePathExit1 TestCheck_RealPatternExit1
 )
 
 case "${1:-}" in

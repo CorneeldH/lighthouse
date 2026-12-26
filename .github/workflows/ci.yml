@@ -144,7 +144,7 @@ jobs:
       # The go-test and go-e2e jobs have no gitleaks: here these tests run hard instead of
       # skipping. The block tests in e2e/ build the lighthouse of this checkout themselves and
       # install the block with its `init`.
-      - run: go test -race -shuffle=on ./internal/checkpointscan/... ./internal/cli/ ./internal/secretscan/...
+      - run: go test -race -shuffle=on ./internal/checkpointscan/... ./internal/cli/ ./internal/secretscan/... ./internal/sensitiverefs/...
         env:
           TMPDIR: '${{ runner.temp }}/lh link\x'
           GOTMPDIR: '${{ runner.temp }}/lh link\x'
