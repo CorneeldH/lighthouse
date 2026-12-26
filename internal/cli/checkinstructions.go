@@ -32,14 +32,7 @@ func newCheckInstructionsCommand() *cobra.Command {
 			}
 			root, err := config.RepoRoot()
 			if err != nil {
-				const reason = "no repository root: LIGHTHOUSE_REPO_ROOT is not set and git rev-parse --show-toplevel failed"
-				code := checkinstr.CouldNotCheck(errOut, reason)
-				if asJSON {
-					if err := writeCheckJSON(cmd, checkjson.CouldNotCheck(reason, nil)); err != nil {
-						return err
-					}
-				}
-				return &exitError{code: code}
+				return noRepoRoot(cmd, asJSON)
 			}
 			if asJSON {
 				return checkInstructionsJSON(cmd, root)
@@ -62,6 +55,19 @@ func newCheckInstructionsCommand() *cobra.Command {
 	return cmd
 }
 
+// noRepoRoot is the COULD NOT CHECK of a missing repository root; under --json it also prints the
+// envelope.
+func noRepoRoot(cmd *cobra.Command, asJSON bool) error {
+	const reason = "no repository root: LIGHTHOUSE_REPO_ROOT is not set and git rev-parse --show-toplevel failed"
+	code := checkinstr.CouldNotCheck(cmd.ErrOrStderr(), reason)
+	if asJSON {
+		if err := writeCheckJSON(cmd, checkjson.CouldNotCheck(reason, nil)); err != nil {
+			return err
+		}
+	}
+	return &exitError{code: code}
+}
+
 // instructionsRun is the text form of the instruction check; a test replaces it.
 var instructionsRun = checkinstr.Run
 
@@ -78,6 +84,18 @@ func checkInstructionsJSON(cmd *cobra.Command, root string) error {
 		}
 		return &exitError{code: code}
 	}
+	if err := writeCheckJSON(cmd, instructionsEnvelope(res)); err != nil {
+		return err
+	}
+	if code != 0 {
+		return &exitError{code: code}
+	}
+	return nil
+}
+
+// instructionsEnvelope is the envelope of a measured result: FAIL messages as findings, the
+// SKIPPED messages as details.
+func instructionsEnvelope(res checkinstr.Result) checkjson.Envelope {
 	findings := make([]checkjson.Finding, 0, len(res.Findings))
 	for _, msg := range res.Findings {
 		findings = append(findings, checkjson.Finding{Key: "check-instructions", Message: msg})
@@ -86,13 +104,7 @@ func checkInstructionsJSON(cmd *cobra.Command, root string) error {
 	if len(res.Skipped) > 0 {
 		details = map[string]any{"skipped": res.Skipped}
 	}
-	if err := writeCheckJSON(cmd, checkjson.New(findings, details)); err != nil {
-		return err
-	}
-	if len(findings) > 0 {
-		return &exitError{code: 1}
-	}
-	return nil
+	return checkjson.New(findings, details)
 }
 
 // personalSkills is CHECK_INSTRUCTIONS_PERSONAL, else $HOME/.claude/skills.
