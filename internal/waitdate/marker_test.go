@@ -42,13 +42,14 @@ func TestRenderParseRoundTrip(t *testing.T) {
 func TestParseRejects(t *testing.T) {
 	cases := map[string]string{
 		"triage":       protocol.RenderTriageMarker(protocol.TriageMarker{Gate: "1"}),
-		"version 2":    `<!-- lighthouse: {"kind":"wait_date","version":2,"form":"until","date":testDate} -->`,
-		"unknown form": `<!-- lighthouse: {"kind":"wait_date","version":1,"form":"later","date":testDate} -->`,
+		"version 2":    `<!-- lighthouse: {"kind":"wait_date","version":2,"form":"until","date":"2027-01-13"} -->`,
+		"unknown form": `<!-- lighthouse: {"kind":"wait_date","version":1,"form":"later","date":"2027-01-13"} -->`,
 		"bad date":     `<!-- lighthouse: {"kind":"wait_date","version":1,"form":"until","date":"2027-13-40"} -->`,
 		"date + time":  `<!-- lighthouse: {"kind":"wait_date","version":1,"form":"until","date":"2027-01-13T10:00:00Z"} -->`,
-		"not line 1":   "intro\n" + `<!-- lighthouse: {"kind":"wait_date","version":1,"form":"until","date":testDate} -->`,
+		"not line 1":   "intro\n" + `<!-- lighthouse: {"kind":"wait_date","version":1,"form":"until","date":"2027-01-13"} -->`,
 		"empty date":   `<!-- lighthouse: {"kind":"wait_date","version":1,"form":"until","date":""} -->`,
 		"fired":        RenderFired(testDate),
+		"none + date":  `<!-- lighthouse: {"kind":"wait_date","version":1,"form":"none","date":"2027-01-13"} -->`,
 	}
 	for name, body := range cases {
 		if w, ok := Parse(body); ok {
