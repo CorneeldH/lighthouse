@@ -17,6 +17,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/CorneeldH/lighthouse/internal/dispatch"
@@ -104,12 +105,18 @@ func startServe(t *testing.T) (addr string, stop func() error) {
 // startServeRepos is startServe with repos feeding the forge endpoints.
 func startServeRepos(t *testing.T, repos []overview.RepoSource) (addr string, stop func() error) {
 	t.Helper()
+	return startServeInterval(t, repos, server.RefreshInterval)
+}
+
+// startServeInterval is startServeRepos with interval between two overview builds.
+func startServeInterval(t *testing.T, repos []overview.RepoSource, interval time.Duration) (addr string, stop func() error) {
+	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
 	errOut := &syncBuf{}
 	done := make(chan error, 1)
 	go func() {
-		done <- serve(ctx, "127.0.0.1:0", filepath.Join(t.TempDir(), "l.db"), repos, nil, server.RunsMeta{}, brakeSettings{}, nil, nil, hostconfig.Hub{}, nil, server.RefreshInterval, server.PrioritiesInterval, errOut)
+		done <- serve(ctx, "127.0.0.1:0", filepath.Join(t.TempDir(), "l.db"), serveForge{sources: repos}, server.RunsMeta{}, brakeSettings{}, nil, nil, hostconfig.Hub{}, nil, interval, server.PrioritiesInterval, errOut)
 	}()
 
 	addr = waitListening(t, errOut, done)
@@ -590,27 +597,13 @@ func (c *countingSource) Comments(context.Context, int) ([]protocol.Comment, err
 	return nil, nil
 }
 
-func TestStartOverviewNoReposIsNotConfigured(t *testing.T) {
-	read, _, stopped := startOverview(context.Background(), nil, server.RefreshInterval)
-	if _, err := read(context.Background()); !errors.Is(err, forge.ErrNotConfigured) {
-		t.Fatalf("err = %v, want forge.ErrNotConfigured", err)
-	}
-	done := make(chan struct{})
-	go func() { stopped(); close(done) }()
-	select {
-	case <-done:
-	case <-time.After(time.Second):
-		t.Fatal("stopped() blocked without repos")
-	}
-}
-
-func TestStartOverviewRebuildsOnTheInterval(t *testing.T) {
+// Production change that turns it red: serve leaving --overview-interval out of the cache, so
+// an awake repo rebuilds only every server.RefreshInterval.
+func TestServeRebuildsOnTheOverviewInterval(t *testing.T) {
 	src := &countingSource{}
-	ctx, cancel := context.WithCancel(context.Background())
-	read, _, stopped := startOverview(ctx, []overview.RepoSource{{Slug: "o/r", Src: src}}, 20*time.Millisecond)
-	defer func() { cancel(); stopped() }()
-	if _, err := read(ctx); err != nil {
-		t.Fatalf("read: %v", err)
+	addr, stop := startServeInterval(t, []overview.RepoSource{{Slug: "o/r", Src: src}}, 20*time.Millisecond)
+	if code, body := getBody(t, addr, "/api/questions"); code != http.StatusOK {
+		t.Fatalf("questions = %d %s, want 200", code, body)
 	}
 	deadline := time.Now().Add(5 * time.Second)
 	for src.calls.Load() < 3 {
@@ -618,6 +611,9 @@ func TestStartOverviewRebuildsOnTheInterval(t *testing.T) {
 			t.Fatalf("OpenIssues calls = %d after 5s at a 20ms interval, want at least 3", src.calls.Load())
 		}
 		time.Sleep(5 * time.Millisecond)
+	}
+	if err := stop(); err != nil {
+		t.Fatalf("serve = %v", err)
 	}
 }
 
@@ -630,31 +626,6 @@ func TestServeRefusesANonPositiveOverviewInterval(t *testing.T) {
 		if err := root.ExecuteContext(context.Background()); err == nil || !strings.Contains(err.Error(), "--overview-interval must be positive") {
 			t.Errorf("%s: err = %v, want the positive-interval refusal", v, err)
 		}
-	}
-}
-
-func TestStartOverviewBuildsOnceAndStops(t *testing.T) {
-	src := &countingSource{}
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	read, _, stopped := startOverview(ctx, []overview.RepoSource{{Slug: "o/r", Src: src}}, server.RefreshInterval)
-	ov, err := read(ctx)
-	if err != nil {
-		t.Fatalf("read: %v", err)
-	}
-	if ov.Questions == nil || len(ov.Questions) != 0 || ov.Returned == nil || len(ov.Returned) != 0 {
-		t.Fatalf("overview = %+v, want empty non-nil lists", ov)
-	}
-	if n := src.calls.Load(); n != 1 {
-		t.Fatalf("OpenIssues calls = %d, want 1", n)
-	}
-	cancel()
-	done := make(chan struct{})
-	go func() { stopped(); close(done) }()
-	select {
-	case <-done:
-	case <-time.After(time.Second):
-		t.Fatal("stopped() did not return within 1s of cancel")
 	}
 }
 
@@ -909,7 +880,7 @@ repo = "g/sub/p"
 	o := newForgeOpener(func(k string) string { return vars[k] }, github.URL)
 	o.gitlabURL = srv.URL()
 	var errOut bytes.Buffer
-	repos, slugs, err := forgeReposWith(hostToml(t, dir), "", o, &errOut)
+	repos, _, slugs, err := forgeReposWith(hostToml(t, dir), "", o, &errOut)
 	if err != nil || len(repos) != 1 || len(slugs) != 1 || slugs[0] != "g/sub/p" {
 		t.Fatalf("forgeReposWith = %v, %v, %v; want the one GitLab repo", repos, slugs, err)
 	}
@@ -952,7 +923,7 @@ repo = "g/sub/p"
 	vars := map[string]string{"GITLAB_TOKEN": "gl-secret"}
 	o := newForgeOpener(func(k string) string { return vars[k] }, "http://127.0.0.1:1")
 	o.gitlabURL = srv.URL()
-	repos, _, err := forgeReposWith(hostToml(t, dir), "", o, io.Discard)
+	repos, _, _, err := forgeReposWith(hostToml(t, dir), "", o, io.Discard)
 	if err != nil || len(repos) != 1 {
 		t.Fatalf("forgeReposWith = %v, %v; want the one repo", repos, err)
 	}
@@ -968,35 +939,6 @@ repo = "g/sub/p"
 	ov, err = overview.BuildAll(t.Context(), repos)
 	if err != nil || len(ov.Questions) != 0 {
 		t.Errorf("BuildAll = %+v, %v; want no question after an answer of an admin", ov, err)
-	}
-}
-
-func TestStartPrioritiesWithoutReposReportsNotConfigured(t *testing.T) {
-	overviewRead := func(context.Context) (overview.Overview, error) {
-		t.Error("overview read without sources")
-		return overview.Overview{}, nil
-	}
-	read, _, stopped := startPriorities(context.Background(), nil, overviewRead, server.PrioritiesInterval)
-	if _, err := read(context.Background()); !errors.Is(err, forge.ErrNotConfigured) {
-		t.Fatalf("err = %v, want forge.ErrNotConfigured", err)
-	}
-	done := make(chan struct{})
-	go func() { stopped(); close(done) }()
-	select {
-	case <-done:
-	case <-time.After(time.Second):
-		t.Fatal("stopped() blocked without sources")
-	}
-}
-
-func TestStartPrioritiesFailedOverviewFailsBuild(t *testing.T) {
-	boom := errors.New("overview down")
-	overviewRead := func(context.Context) (overview.Overview, error) { return overview.Overview{}, boom }
-	ctx, cancel := context.WithCancel(context.Background())
-	read, _, stopped := startPriorities(ctx, []priorities.Source{{Slug: "o/r", Src: &countingSource{}}}, overviewRead, server.PrioritiesInterval)
-	defer func() { cancel(); stopped() }()
-	if _, err := read(ctx); !errors.Is(err, boom) {
-		t.Fatalf("err = %v, want the overview error", err)
 	}
 }
 
@@ -1031,41 +973,6 @@ func (p *planningSource) EditMilestone(_ context.Context, number int, _, descrip
 	return forge.Milestone{Number: number, Title: "M", State: "open", Description: p.description}, nil
 }
 
-func TestStartPrioritiesPatchChangesTheCachedValue(t *testing.T) {
-	overviewRead := func(context.Context) (overview.Overview, error) { return overview.Overview{}, nil }
-	ctx, cancel := context.WithCancel(context.Background())
-	src := &planningSource{description: "Priority: 1"}
-	read, patch, stopped := startPriorities(ctx, []priorities.Source{{Slug: "o/r", Src: src}}, overviewRead, server.PrioritiesInterval)
-	defer func() { cancel(); stopped() }()
-	if _, err := read(ctx); err != nil {
-		t.Fatalf("read: %v", err)
-	}
-	if !patch(func(repos []priorities.Repo) []priorities.Repo {
-		return priorities.WithDescription(repos, "o/r", 3, "Priority: 2")
-	}) {
-		t.Fatal("patch = false, want true after a successful build")
-	}
-	got, err := read(ctx)
-	if err != nil {
-		t.Fatalf("read after patch: %v", err)
-	}
-	if len(got) != 1 || len(got[0].Milestones) != 1 || got[0].Milestones[0].Description != "Priority: 2" {
-		t.Errorf("read = %+v, want the patched description Priority: 2 without a new build", got)
-	}
-}
-
-func TestStartPrioritiesWithoutSourcesPatchIsANoOp(t *testing.T) {
-	read, patch, stopped := startPriorities(context.Background(), nil, nil, server.PrioritiesInterval)
-	defer stopped()
-	called := false
-	if patch(func(r []priorities.Repo) []priorities.Repo { called = true; return r }) || called {
-		t.Errorf("patch ran or returned true without a refresher (called=%v)", called)
-	}
-	if _, err := read(context.Background()); !errors.Is(err, forge.ErrNotConfigured) {
-		t.Errorf("err = %v, want forge.ErrNotConfigured", err)
-	}
-}
-
 // The rank endpoint writes to the forge and the cache shows the new description at once, with
 // no build in between (the refresh interval is far longer than the test).
 func TestServeMilestoneRankEndToEnd(t *testing.T) {
@@ -1080,8 +987,10 @@ func TestServeMilestoneRankEndToEnd(t *testing.T) {
 		b, _ := io.ReadAll(resp.Body)
 		return string(b)
 	}
-	if body := get(); !strings.Contains(body, "Priority: 1") {
-		t.Fatalf("before = %s, want Priority: 1", body)
+	for deadline := time.Now().Add(5 * time.Second); !strings.Contains(get(), "Priority: 1"); time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatalf("before = %s, want Priority: 1", get())
+		}
 	}
 	req, err := http.NewRequest(http.MethodPost, "http://"+addr+"/api/priorities/milestone-ranks",
 		strings.NewReader(`{"repo":"o/r","changes":[{"number":3,"from":1,"to":2}]}`))
@@ -1123,22 +1032,6 @@ func servePriorities(t *testing.T, hostPath string, fake *forgetest.Server) map[
 	go func() { done <- root.ExecuteContext(ctx) }()
 	addr := waitListening(t, errOut, done)
 
-	var body []byte
-	for deadline := time.Now().Add(5 * time.Second); ; {
-		resp, err := http.Get("http://" + addr + "/api/priorities")
-		if err != nil {
-			t.Fatal(err)
-		}
-		body, _ = io.ReadAll(resp.Body)
-		_ = resp.Body.Close()
-		if resp.StatusCode == http.StatusOK {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("priorities = %d: %s", resp.StatusCode, body)
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
 	var got struct {
 		Repos []struct {
 			Issues []struct {
@@ -1147,8 +1040,12 @@ func servePriorities(t *testing.T, hostPath string, fake *forgetest.Server) map[
 			} `json:"issues"`
 		} `json:"repos"`
 	}
-	if err := json.Unmarshal(body, &got); err != nil || len(got.Repos) != 1 {
-		t.Fatalf("body = %s, err %v", body, err)
+	// The first request wakes the repo; its planning shows once both builds are done.
+	for deadline := time.Now().Add(5 * time.Second); len(got.Repos) != 1; time.Sleep(20 * time.Millisecond) {
+		code, body := getBody(t, addr, "/api/priorities")
+		if err := json.Unmarshal([]byte(body), &got); err != nil || time.Now().After(deadline) {
+			t.Fatalf("priorities = %d %s, err %v; want one repo within 5s", code, body, err)
+		}
 	}
 	keys := map[int][]string{}
 	for _, i := range got.Repos[0].Issues {
@@ -1423,5 +1320,110 @@ func TestForgeReposWithoutFallbackSkipsRepo(t *testing.T) {
 	}
 	if want := "lighthouse: skip " + without + ": no GitHub token: set GH_TOKEN or GITHUB_TOKEN\n"; errOut.String() != want {
 		t.Errorf("errOut = %q, want %q", errOut.String(), want)
+	}
+}
+
+// sourcesOf is the sources of GET path on addr by slug, in order.
+func sourcesOf(t *testing.T, addr, path string) ([]priorities.SourceStatus, string) {
+	t.Helper()
+	code, body := getBody(t, addr, path)
+	var got struct {
+		Sources []priorities.SourceStatus `json:"sources"`
+	}
+	if err := json.Unmarshal([]byte(body), &got); err != nil || code != http.StatusOK {
+		t.Fatalf("%s = %d %s, err %v; want 200", path, code, body, err)
+	}
+	return got.Sources, body
+}
+
+// Production change that turns it red: a repo without a token left out of the RepoCache, so the
+// page shows nothing of it; or the reason dropped.
+func TestServeRepoWithoutTokenIsFailedSource(t *testing.T) {
+	t.Setenv("GH_TOKEN", "")
+	t.Setenv("GITHUB_TOKEN", "")
+	t.Setenv("LIGHTHOUSE_HOST_TOML", hostToml(t, repoDir(t, completeRepo)))
+	addr, stop := startServeCommand(t, "--db", filepath.Join(t.TempDir(), "l.db"))
+	defer func() { _ = stop() }()
+	for _, path := range []string{"/api/priorities", "/api/inbox"} {
+		got, body := sourcesOf(t, addr, path)
+		if len(got) != 1 || got[0].Slug != prioSlug || got[0].State != priorities.StateFailed ||
+			got[0].Error != "no GitHub token: set GH_TOKEN or GITHUB_TOKEN" {
+			t.Errorf("%s: sources = %s, want o/r failed with the token reason", path, body)
+		}
+	}
+}
+
+// Production change that turns it red: a duplicate slug shown under that slug (the two repos
+// then collide), or an unopenable repo put after the repos that open instead of at its place.
+func TestServeDuplicateSlugShowsConfigPath(t *testing.T) {
+	first, other, second := repoDir(t, "[forge]\nrepo = \"o/r\"\n"), repoDir(t, "[forge]\nrepo = \"o/s\"\n"), repoDir(t, "[forge]\nrepo = \"o/r\"\n")
+	t.Setenv("GH_TOKEN", "t")
+	t.Setenv("LIGHTHOUSE_HOST_TOML", hostToml(t, first, other, second))
+	addr, stop := startServeCommand(t, "--db", filepath.Join(t.TempDir(), "l.db"), "--forge-url", "http://127.0.0.1:1")
+	defer func() { _ = stop() }()
+	got, body := sourcesOf(t, addr, "/api/priorities")
+	slugs := []string{}
+	for _, s := range got {
+		slugs = append(slugs, s.Slug)
+	}
+	if !slices.Equal(slugs, []string{first, "o/s", second}) {
+		t.Fatalf("source slugs = %q, want the two paths around o/s", slugs)
+	}
+	for _, s := range []priorities.SourceStatus{got[0], got[2]} {
+		if s.State != priorities.StateFailed || !strings.Contains(s.Error, "is also the repo of") {
+			t.Errorf("source %s = %+v in %s, want failed as a duplicate", s.Slug, s, body)
+		}
+	}
+}
+
+// hangTransport answers no request: each waits until its context ends.
+type hangTransport struct{}
+
+func (hangTransport) RoundTrip(r *http.Request) (*http.Response, error) {
+	<-r.Context().Done()
+	return nil, r.Context().Err()
+}
+
+// Production change that turns it red: serve opening its forges without the gate or with
+// another call timeout, so a hanging call lasts the 30 s of the plain client.
+func TestServeUsesTenSecondCallTimeout(t *testing.T) {
+	dir := repoDir(t, "[forge]\nkind = \"gitlab\"\nrepo = \"g/p\"\n")
+	host := hostToml(t, dir)
+	synctest.Test(t, func(t *testing.T) {
+		o := serveOpener(func(string) string { return "gl" }, "")
+		o.gitlabURL = "http://gitlab.invalid"
+		o.http.Transport = hangTransport{}
+		served, err := servedReposWith(host, "", o, io.Discard)
+		if err != nil || len(served.sources) != 1 {
+			t.Fatalf("servedReposWith = %+v, %v; want the one repo", served, err)
+		}
+		start := time.Now()
+		if _, err := served.sources[0].Src.OpenIssues(context.Background()); err == nil {
+			t.Fatal("OpenIssues = nil error, want the call timeout")
+		}
+		if took := time.Since(start); took != 10*time.Second {
+			t.Errorf("hanging call took %s, want 10s", took)
+		}
+		if n := served.calls("g/p"); n < 1 {
+			t.Errorf("gate calls of g/p = %d, want the call counted", n)
+		}
+	})
+}
+
+// Production change that turns it red: the build line of the cache not reaching errOut, the
+// calls of the gate left out, or a retry longer than a short (test) interval.
+func TestCacheOptionsOfServe(t *testing.T) {
+	var errOut bytes.Buffer
+	calls := func(string) int64 { return 7 }
+	o := cacheOptions(time.Second, 2*time.Second, calls, &errOut)
+	o.Log("lighthouse: o/r overview build")
+	if errOut.String() != "lighthouse: o/r overview build\n" {
+		t.Errorf("errOut = %q, want the build line", errOut.String())
+	}
+	if o.Calls == nil || o.Calls("o/r") != 7 {
+		t.Error("Calls is not the calls given")
+	}
+	if o.RefreshInterval != time.Second || o.RefreshRetry != time.Second || o.PrioritiesInterval != 2*time.Second || o.PrioritiesRetry != 2*time.Second {
+		t.Errorf("options = %+v, want the intervals given and each retry no longer than its interval", o)
 	}
 }

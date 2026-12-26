@@ -48,7 +48,7 @@ paths:
 
 `lighthouse serve` shows what the chain does: the Inbox (what waits on the human, plus a Machine strip
 of runs), the usage windows, the priorities and the telemetry of trajectories. It is an HTTP handler over the shared SQLite database and the forge, with the built single-page app embedded in the binary. Speed comes from a refresher and an ETag cache, but never at the cost of the truth: a
-failure wins over older data, and an empty list or an error is never an empty pane. The server derives
+failure wins over older data (Priorities and Inbox may keep the last good data next to a visible error and its time, #1137), and an empty list or an error is never an empty pane. The server derives
 no status of its own; it shows what the tick, triage and the board decide. The periodic report of a repository
 (`lighthouse report`) is built from the same forge reads.
 
@@ -76,9 +76,8 @@ no status of its own; it shows what the tick, triage and the board decide. The p
   10 s, closes the database and exits 0, also when the deadline cut connections.
 - **Forge blocks.** `internal/overview` builds the open questions and returned issues (an untrusted
   `🤖 Afgehandeld` does not settle a Returned), `internal/priorities` the prioritisation view, ordered
-  by `internal/prioweight`; `refresher.go` rebuilds both on an interval, `internal/forgecache` backs
-  the ETag cache. `internal/inbox` joins the two cached results into the stacks *Needs action* and
-  *Needs session* (`GET /api/inbox`, `lighthouse inbox`), split by `issuestate.Of` alone; *Needs session* keeps only the milestone focus of each repo (the prioritised open milestones, else every open milestone, else every issue) and counts the rest per repo in `needs_session_hidden`, never an issue the planning does not know. A third group comes from the cached planning: open milestones with `Open == 0 && Done >= 1`, so none closed as completed (also all `not_planned`) stays out (`internal/inbox/milestones_test.go:TestOfEmptyMilestones`).
+  by `internal/prioweight`; `repocache.go` keeps one `RepoCache` entry per repo with two `Refresher`s (overview, planning) on an `OnDemand` wake window of 10 min, `internal/forgecache` backs the ETag cache. `internal/inbox` joins the per-repo results into the stacks *Needs action* and
+  *Needs session* (`GET /api/inbox`, `lighthouse inbox`), split by `issuestate.Of` alone; *Needs session* keeps only the milestone focus of each repo (the prioritised open milestones, else every open milestone, else every issue) and counts the rest per repo in `needs_session_hidden`, never an issue the planning does not know. A third group comes from the planning of the repo: open milestones with `Open == 0 && Done >= 1`, so none closed as completed (also all `not_planned`) stays out (`internal/inbox/milestones_test.go:TestOfEmptyMilestones`).
 - **The database.** `internal/store` opens the SQLite database that serve, tick and run share; a test package with many fresh databases sets `store.FreshFromTemplate` in its `TestMain` (`internal/cli` does), so it migrates once instead of per database, which costs about 0.3 s under `-race` (#1031); a seeded database has the schema and `user_version` of a migrated one and never overwrites a file (`internal/store/template_test.go`).
 - **Telemetry.** `internal/telemetry/report` loads the dataset of the Telemetry tab and holds its
   classification and labelling rules; `.../e2efixture` seeds a database for `web/e2e`.
@@ -124,9 +123,9 @@ no status of its own; it shows what the tick, triage and the board decide. The p
 
 ## Invariants
 
-- A failed build wins over an older overview: the API answers with the error, not stale data, `internal/server/refresher_test.go:TestRefresherFailureWinsOverOlderOverview`.
+- `/api/questions` and `/api/returned` stay strict (`RepoCache.Strict`): a failed build wins over an older overview and the API answers with the error, `internal/server/forge_test.go:TestQuestionsReturnsBadGatewayAfterGoodThenFailedBuild` and `internal/server/repocache_test.go:TestRepoCacheStrictIgnoresOldDataAfterError`; Priorities and Inbox keep the last good value of a repo with a visible error and `built_at` in `sources`, `internal/server/repocache_test.go:TestRepoCacheFailureKeepsLastGoodWithBuiltAt`.
 - An empty list is an array, never null, `internal/server/forge_test.go:TestEmptyListIsArray` and `internal/server/priorities_test.go:TestPrioritiesEmptyListsAreArrays`.
-- One failing build does not take the other endpoints down, `internal/server/priorities_test.go:TestPrioritiesBuildFailureIs502AndOthersStillServe`.
+- A failing repo is a `failed` source, never a 502 for the others; a hanging repo delays no other, `internal/server/priorities_test.go:TestPrioritiesFailedRepoIsNot502AndOtherRepoShows` and `internal/server/repocache_test.go:TestRepoCacheHangingRepoDoesNotDelayOther`.
 - Only allowed hosts reach the API,
   `internal/server/host_test.go:TestHostRefused`.
 - The seen-write refuses a body that is not `application/json` (415), an `Origin` that differs from
@@ -156,12 +155,11 @@ no status of its own; it shows what the tick, triage and the board decide. The p
 - `/api/questions` and `/api/returned` apply `overview.QuestionsOf` and `overview.ReturnedOf` to the
   cached overview; `lighthouse questions` and `lighthouse returned` read fresh through the same functions
   and print the same body, `internal/cli/overview_parity_test.go:TestOverviewCLIMatchesEndpoint`.
-- `/api/inbox` reads only the cached overview and priorities, `lighthouse inbox` reads both fresh through
-  `inbox.Load`; same body, and a failure of either read fails it whole, `internal/cli/inbox_parity_test.go:TestInboxCLIMatchesEndpoint`, `internal/inbox/inbox_test.go:TestLoadErrors`.
+- `/api/priorities?repos=` (`none` means no repo, an empty list all) and `/api/inbox?hidden=` read only memory, never wait on the forge and answer `sources` per repo (`off`, `failed`, `loading`, `ready`, `refreshing`, `built_at`, `error`); `lighthouse inbox` and `priorities` read fresh, parallel with 60 s per repo, and print the same body, `internal/cli/inbox_parity_test.go:TestInboxCLIMatchesEndpoint`, `internal/server/priorities_test.go:TestEndpointsNeverWaitForTheForge`, `internal/server/priorities_test.go:TestEmptyRepoListIsEveryRepo`.
 - The questions and the returned list come from one forge build; a request makes no forge call, `internal/server/forge_test.go:TestEndpointsShareOneBuild`.
-- No served repo or no token at all is a 503, a forge that fails is a 502, and neither carries a list,
-  `internal/server/forge_test.go:TestEndpointNotConfigured` and
-  `internal/server/forge_test.go:TestEndpointForgeDown`.
+- `/api/questions` and `/api/returned`: no served repo or no token at all is a 503, a forge that fails is a 502, and neither carries a list; Priorities and Inbox answer 503 only without any configured repo and show an unopenable repo (no token, load error, duplicate slug) as a `failed` source,
+  `internal/server/forge_test.go:TestEndpointNotConfigured`, `internal/server/forge_test.go:TestEndpointForgeDown`
+  and `internal/cli/serve_test.go:TestServeRepoWithoutTokenIsFailedSource`.
 - One failed issue read fails the whole build: never a list of 49 out of 50,
   `internal/overview/overview_test.go:TestBuildFailsWhole` and
   `internal/overview/overview_test.go:TestBuildAllFailsWhole`.
@@ -195,11 +193,11 @@ no status of its own; it shows what the tick, triage and the board decide. The p
   forge is not touched, `internal/server/milestone_ranks_test.go:TestMilestoneRanksNoOrigin`,
   `internal/server/milestone_ranks_test.go:TestMilestoneRanksWrongOrigin` and
   `internal/server/milestone_ranks_test.go:TestMilestoneRanksNotJSON`.
-- A rank write patches the cached priorities in place and never rebuilds: a build that started
-  before the patch is discarded, a failed last build is not patched, a 409 stores the fresh
+- A rank write patches the planning of its own repo in place (`PatchPlanning`) and never rebuilds: a build that started
+  before the patch is discarded, a patch after a failed build still lands on the last good value, a 409 stores the fresh
   descriptions so the retry succeeds, and a write that fails halfway names what was written, without
   rollback, `internal/server/refresher_test.go:TestRefresherModifyDuringBuildKeepsModified`,
-  `internal/server/refresher_test.go:TestRefresherModifyIgnoredOnFailedBuild`,
+  `internal/server/refresher_test.go:TestRefresherModifyWorksAfterFailedBuild`,
   `internal/server/milestone_ranks_test.go:TestMilestoneRanksStale409` and
   `internal/server/milestone_ranks_test.go:TestMilestoneRanksPartialFailure`.
 - The first click on a milestone list with ties or gaps in its ranks renumbers them to `1..k` and
@@ -213,7 +211,8 @@ no status of its own; it shows what the tick, triage and the board decide. The p
   `internal/prioweight/prioweight_test.go:TestComputeExamplesFrom445` and
   `web/src/lib/priorities/derive.test.ts`.
 - The priorities build never reads a board: the board Status and the open questions come from the
-  overview snapshot, joined in memory, and a repo that fails fails the whole build with its slug,
+  overview snapshot, joined in memory. In the CLI (`priorities.Build`) a repo that fails fails the
+  whole build with its slug; in `serve` it is only a `failed` source (see above),
   `internal/priorities/priorities_test.go:TestBuildNeverCallsBoardItems` and
   `internal/priorities/priorities_test.go:TestBuildFailsNamingTheRepoWhenOneRepoFails`.
 - An issue carries every blocking and human label it has, per axis (`needs_session` stays next to
@@ -223,6 +222,7 @@ no status of its own; it shows what the tick, triage and the board decide. The p
 - The page derives the state of an issue (`done`, `needs_session`, `needs_action`, `active`, `ready`, plus the blocked flag,
   which `needs_action` from an open question or the label never carries) by the rule of `issuestate.Of`, both tested against one file,
   `internal/issuestate/state_test.go:TestOfCases` and `web/src/lib/priorities/derive.test.ts`.
+- The Dependencies tab shows two graphs split by *blocked external* (#1154): the upper one holds every open issue in view that is not stuck, first column *Ready to go*, loose issues included; the lower, collapsed one (*Blocked external (n)*) holds every stuck issue (carrying `blocked_external`, or waiting on one that does, directly or through a chain). The page derives the split; a blocker outside the repo or milestone filter is a grey card and counts nowhere, and the filter never changes whether an issue is stuck. The milestone filter is shared with Status and saved in `lighthouse.priorities`, field `milestones`, `web/src/lib/priorities/derive.test.ts` and `web/src/components/priorities/DepsView.test.tsx`.
 - The status board has five columns (needs session, to do, active, needs action, done); blocked is a
   cross on the card, never a column, `web/src/components/priorities/StatusView.test.tsx`.
 - The telemetry endpoints read through a live read-only connection (`mode=ro`, never `immutable`, no

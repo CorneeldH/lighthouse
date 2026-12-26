@@ -18,7 +18,7 @@ func TestLoadEmptyListsAreArrays(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got, want := string(b), `{"repos":[],"runs":[]}`; got != want {
+	if got, want := string(b), `{"repos":[],"runs":[],"sources":[]}`; got != want {
 		t.Errorf("json = %s, want %s", got, want)
 	}
 }
@@ -54,5 +54,23 @@ func TestLoadRunsErrorIsRunsError(t *testing.T) {
 	}
 	if err.Error() != "state unreadable" {
 		t.Errorf("Error() = %q, want the cause text", err.Error())
+	}
+}
+
+// Production change that turns it red: WithRuns dropping the sources or the repos it is given,
+// or not wrapping a runs error in *RunsError.
+func TestWithRunsKeepsReposAndSources(t *testing.T) {
+	sources := []SourceStatus{{Slug: "a/b", State: StateOff}}
+	res, err := WithRuns(context.Background(), []Repo{{Slug: "a/b"}}, sources,
+		func(context.Context) ([]Run, error) { return nil, nil })
+	if err != nil {
+		t.Fatalf("WithRuns: %v", err)
+	}
+	if len(res.Repos) != 1 || len(res.Sources) != 1 || res.Sources[0].State != StateOff || res.Runs == nil {
+		t.Errorf("result = %+v, want the repo, the source and runs []", res)
+	}
+	_, err = WithRuns(context.Background(), nil, nil, func(context.Context) ([]Run, error) { return nil, errors.New("db") })
+	if !errors.As(err, new(*RunsError)) {
+		t.Errorf("err = %v, want *RunsError", err)
 	}
 }

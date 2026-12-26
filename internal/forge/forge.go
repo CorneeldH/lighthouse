@@ -92,6 +92,9 @@ type Forge interface {
 	// repo or without a mention in its body is returned too, for the caller to judge.
 	IssueClosingHeads(ctx context.Context, number int) ([]ClosingHead, error)
 	BoardItems(ctx context.Context) ([]BoardItem, error)
+	// BoardStatuses lists the same items as BoardItems with Repo, Issue and Status filled and
+	// without a call per item. BlockedBy and ClosingPRs are not guaranteed filled.
+	BoardStatuses(ctx context.Context) ([]BoardItem, error)
 	// IssueItem reads the board item of issue number. ok is false for an issue that exists but
 	// is not on the board. An issue that does not exist is an error wrapping ErrIssueNotFound.
 	IssueItem(ctx context.Context, number int) (item BoardItem, ok bool, err error)
@@ -142,6 +145,10 @@ type Forge interface {
 	RefChecks(ctx context.Context, ref, name string) (*Check, error)
 	// JobLog is the raw log of a check's job; an error wrapping ErrNoJobLog when there is none.
 	JobLog(ctx context.Context, job int64) (string, error)
+	// JobRuns lists finished jobs of successful workflow runs, newest first, until every job name
+	// has limit samples. event "" means every event; "pull_request" is the fallback for a branch
+	// without the job. GitLab returns ErrNotSupported.
+	JobRuns(ctx context.Context, branch, event string, limit int) ([]JobRun, error)
 	CreateChangeComment(ctx context.Context, number int, body string) (protocol.Comment, error)
 	// Milestones lists the milestones in state "open", "closed" or "all"; "" is open.
 	Milestones(ctx context.Context, state string) ([]Milestone, error)

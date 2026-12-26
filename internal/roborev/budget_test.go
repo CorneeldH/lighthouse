@@ -22,6 +22,8 @@ func budgetEnv(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("LIGHTHOUSE_TOML", toml)
+	t.Setenv("LIGHTHOUSE_HOST_TOML", filepath.Join(t.TempDir(), "no-host.toml"))
+	t.Setenv("LIGHTHOUSE_STATE_DIR", "")
 	testpath.SetHome(t, filepath.Join(dir, "home"))
 	t.Setenv("CODEX_HOME", filepath.Join(dir, "codex-home"))
 	t.Setenv("PATH", dir)

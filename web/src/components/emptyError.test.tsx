@@ -16,7 +16,7 @@ import { UsagePanel } from './UsagePanel'
 // UI-16 per panel and tab: the empty case and the error case each name the thing and the next step.
 
 const EMPTY: Record<string, unknown> = {
-  '/api/inbox': { needs_action: [], needs_session: [] },
+  '/api/inbox': { needs_action: [], needs_session: [], sources: [{ slug: 'o/r', state: 'ready', refreshing: false }] },
   '/api/questions': { questions: [] },
   '/api/returned': { returned: [] },
   '/api/cleanup': { cleanup: [] },
@@ -45,7 +45,9 @@ const stubOneRepo = () =>
   vi.stubGlobal(
     'fetch',
     vi.fn().mockImplementation((url: string) =>
-      url === '/api/priorities' ? reply({ repos: [{ slug: 'a/x', issues: [], milestones: [] }], runs: [] }) : new Promise<Response>(() => {}),
+      url.startsWith('/api/priorities')
+        ? reply({ repos: [{ slug: 'a/x', issues: [], milestones: [] }], runs: [], sources: [{ slug: 'a/x', state: 'ready', refreshing: false }] })
+        : new Promise<Response>(() => {}),
     ),
   )
 const stubStatus = (status: number, detail = 'db closed') =>
@@ -236,7 +238,7 @@ describe('tabs [UI-16]', () => {
   })
 
   it.each([
-    ['deps', /No open dependencies between these issues/, /Mark an issue as blocked by another/],
+    ['deps', /No open issues in view/, /Open an issue on the forge, or widen the repo or milestone filter/],
     ['milestones', /No open milestones/, /Create a milestone on the forge/],
     ['status', /No issues\./, /by setting its status on the board/],
   ])('Priorities: the empty %s view says what belongs there and the next step', async (view, what, next) => {

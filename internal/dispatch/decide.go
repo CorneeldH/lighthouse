@@ -406,6 +406,8 @@ type planned struct {
 	// usage resume of a parked run, or a fix-pr start on the node and profile of the run settle
 	// closes in this tick.
 	holdsSlot bool
+	// reserve: the start must leave one slot free for milestone work (Brake.closed).
+	reserve bool
 	// fixReason and fixReasonArg are the cause of the fix-pr start a fix-pr close stands for.
 	fixReason    string
 	fixReasonArg string
@@ -3215,7 +3217,16 @@ func (c issueCtx) planned(a Action, at time.Time) planned {
 	a.Profile, a.Node = profile, node
 	p := c.ordered(a, at)
 	p.software, p.node, p.holdsSlot = a.Profile == ProfileSoftware, a.Node, a.Trigger == triggerUsage
+	p.reserve = c.reservesSlot(a, p.holdsSlot)
 	return p
+}
+
+// reservesSlot reports whether the start a must leave one slot free for milestone work: a start
+// of an item that is no milestone work, no P0 and has no prio weight, in a repo with milestones.
+// A fix-pr start and a start that already holds its slot never reserve.
+func (c issueCtx) reservesSlot(a Action, holdsSlot bool) bool {
+	return a.Kind == KindStart && a.Trigger != triggerFixPR && !holdsSlot &&
+		c.it.RepoMilestones && !c.it.OpenMilestone && c.it.PrioWeight <= 0 && PriorityBand(c.it.Priority) != 0
 }
 
 // ordered is a with what orders it among the starts: the band of the item's Priority, its prio

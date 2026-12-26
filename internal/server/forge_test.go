@@ -8,17 +8,15 @@ import (
 	"net/http"
 	"reflect"
 	"strings"
-	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/CorneeldH/lighthouse/internal/brakefaults"
 	"github.com/CorneeldH/lighthouse/internal/dispatch"
 	"github.com/CorneeldH/lighthouse/internal/forge"
 	"github.com/CorneeldH/lighthouse/internal/hubsync"
-	"github.com/CorneeldH/lighthouse/internal/inbox"
 	"github.com/CorneeldH/lighthouse/internal/overview"
-	"github.com/CorneeldH/lighthouse/internal/priorities"
 	"github.com/CorneeldH/lighthouse/internal/protocol"
 	"github.com/CorneeldH/lighthouse/internal/runs"
 	"github.com/CorneeldH/lighthouse/internal/workplace"
@@ -45,11 +43,10 @@ func testDeps(src forge.Forge, board *fakeBoard) Deps {
 		Overview:  func(ctx context.Context) (overview.Overview, error) { return overview.BuildAll(ctx, repos) },
 		Leftovers: noLeftovers,
 		Runs:      noRuns,
-		// Set so the OpenAPI snapshot includes the inbox endpoint.
-		Inbox: func(context.Context) (inbox.InboxBody, error) { return inbox.InboxBody{}, nil },
-		// Set so the OpenAPI snapshot includes the milestone-rank endpoint.
-		PriorityForges:  map[string]forge.Forge{},
-		PatchPriorities: func(func([]priorities.Repo) []priorities.Repo) bool { return true },
+		// Not running: a test that reads it seeds or runs its own. Set so the OpenAPI snapshot
+		// includes the milestone-rank endpoint.
+		Cache:          NewRepoCache(repos, nil, RepoCacheOptions{}),
+		PriorityForges: map[string]forge.Forge{},
 		// Set so the OpenAPI snapshot includes the telemetry endpoints.
 		Telemetry: &fakeTelemetry{},
 		// Set so the OpenAPI snapshot includes the level endpoints.
@@ -257,6 +254,10 @@ type boardedSource struct {
 	b *fakeBoard
 }
 
+func (s boardedSource) BoardStatuses(ctx context.Context) ([]forge.BoardItem, error) {
+	return s.BoardItems(ctx)
+}
+
 func (s boardedSource) BoardItems(context.Context) ([]forge.BoardItem, error) {
 	items := []forge.BoardItem{}
 	for _, n := range s.b.controller {
@@ -458,69 +459,81 @@ func TestRunsError(t *testing.T) {
 	}
 }
 
-// countingSource counts OpenIssues calls and otherwise serves populated().
-type countingSource struct {
-	fakeSource
-	calls atomic.Int32
-}
-
-func (c *countingSource) OpenIssues(ctx context.Context) ([]forge.Issue, error) {
-	c.calls.Add(1)
-	return c.fakeSource.OpenIssues(ctx)
-}
-
+// Production change that turns it red: the strict endpoints building per request instead of
+// reading the overview refresher of the cache.
 func TestEndpointsShareOneBuild(t *testing.T) {
-	src := &countingSource{fakeSource: populated()}
-	repos := []overview.RepoSource{{Slug: "o/r", Src: src}}
-	r := NewRefresher(func(ctx context.Context) (overview.Overview, error) {
-		return overview.BuildAll(ctx, repos)
-	}, time.Hour, time.Hour, time.Minute)
-	r.refresh(context.Background())
-
-	// d.Forge shares the counting source, so a handler that builds per request is counted too.
-	d := testDeps(src, nil)
-	d.Overview = r.Latest
-	h := New(testSite(), d)
-	for _, path := range []string{"/api/questions", "/api/returned", "/api/questions", "/api/returned"} {
-		rec := get(h, path)
-		if rec.Code != 200 {
-			t.Fatalf("%s: status %d, body %s", path, rec.Code, rec.Body)
-		}
-	}
-	rec := get(h, "/api/questions")
-	if !strings.Contains(rec.Body.String(), "Which port?") {
-		t.Errorf("questions body lacks the question: %s", rec.Body)
-	}
-	if got := src.calls.Load(); got != 1 {
-		t.Errorf("OpenIssues calls = %d, want 1", got)
-	}
-}
-
-func TestEndpointFailureAfterSuccessIs502(t *testing.T) {
-	builds := 0
-	r := NewRefresher(func(context.Context) (overview.Overview, error) {
-		builds++
-		if builds == 1 {
-			return overview.Overview{Questions: []overview.Question{{}}}, nil
-		}
-		return overview.Overview{}, errors.New("dial tcp: connection refused")
-	}, time.Hour, time.Hour, time.Minute)
-	r.refresh(context.Background())
-	r.refresh(context.Background())
-
-	d := testDeps(populated(), nil)
-	d.Overview = r.Latest
-	h := New(testSite(), d)
-	for _, path := range []string{"/api/questions", "/api/returned"} {
-		rec := get(h, path)
-		if rec.Code != 502 {
-			t.Errorf("%s: status %d, want 502", path, rec.Code)
-		}
-		body := decode(t, rec.Body.Bytes())
-		for _, key := range []string{"questions", "returned"} {
-			if _, ok := body[key]; ok {
-				t.Errorf("%s: body has %q: %s", path, key, rec.Body)
+	synctest.Test(t, func(t *testing.T) {
+		fakes := map[string]*cacheForge{cacheA: {ovDelay: time.Second}}
+		c := cacheOf([]string{cacheA}, fakes, nil, RepoCacheOptions{})
+		stop := running(c)
+		defer stop()
+		d := testDeps(stubSource{}, nil)
+		d.Overview = c.Strict
+		h := New(testSite(), d)
+		for _, path := range []string{"/api/questions", "/api/returned", "/api/questions", "/api/returned"} {
+			if rec := get(h, path); rec.Code != 200 {
+				t.Fatalf("%s: status %d, body %s", path, rec.Code, rec.Body)
 			}
 		}
-	}
+		if got := fakes[cacheA].calls.Load(); got != 1 {
+			t.Errorf("forge calls = %d, want 1", got)
+		}
+	})
+}
+
+// Production change that turns it red: Strict giving the last good overview after a failed
+// build, as /api/priorities may.
+func TestQuestionsReturnsBadGatewayAfterGoodThenFailedBuild(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		fakes := map[string]*cacheForge{cacheA: {ovDelay: time.Second}}
+		c := cacheOf([]string{cacheA}, fakes, nil, RepoCacheOptions{})
+		stop := running(c)
+		defer stop()
+		d := testDeps(stubSource{}, nil)
+		d.Overview = c.Strict
+		h := New(testSite(), d)
+		for _, route := range listRoutes {
+			if rec := get(h, route.path); rec.Code != 200 {
+				t.Fatalf("%s: status %d before the failure, body %s", route.path, rec.Code, rec.Body)
+			}
+		}
+		fakes[cacheA].ovFail.Store(true)
+		time.Sleep(RefreshInterval + 2*time.Second)
+		for _, route := range listRoutes {
+			rec := get(h, route.path)
+			if rec.Code != 502 {
+				t.Errorf("%s: status %d, want 502", route.path, rec.Code)
+			}
+			if _, ok := decode(t, rec.Body.Bytes())[route.key]; ok {
+				t.Errorf("%s: body has %q: %s", route.path, route.key, rec.Body)
+			}
+		}
+	})
+}
+
+// Production change that turns it red: Strict reading the snapshot without waiting, so a repo
+// that slept past its wake window answers with old data.
+func TestQuestionsWaitsForBuildWhenOlderThanIntervalPlusTimeout(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		const build = 5 * time.Second
+		fakes := map[string]*cacheForge{cacheA: {ovDelay: build}}
+		c := cacheOf([]string{cacheA}, fakes, nil, RepoCacheOptions{})
+		stop := running(c)
+		defer stop()
+		d := testDeps(stubSource{}, nil)
+		d.Overview = c.Strict
+		h := New(testSite(), d)
+		get(h, "/api/questions")
+		time.Sleep(WakeWindow + RefreshInterval + BuildTimeout)
+		before, start := fakes[cacheA].calls.Load(), time.Now()
+		if rec := get(h, "/api/questions"); rec.Code != 200 {
+			t.Fatalf("status %d, body %s", rec.Code, rec.Body)
+		}
+		if waited := time.Since(start); waited != build {
+			t.Errorf("waited %s, want the %s of a new build", waited, build)
+		}
+		if n := fakes[cacheA].calls.Load() - before; n != 1 {
+			t.Errorf("forge calls = %d, want 1 new build", n)
+		}
+	})
 }

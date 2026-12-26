@@ -5,13 +5,10 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-function stubResponse(body: string, status: number, contentType: string): void {
-  vi.stubGlobal(
-    'fetch',
-    vi.fn().mockResolvedValue(
-      new Response(body, { status, headers: { 'Content-Type': contentType } }),
-    ),
-  )
+function stubResponse(body: string, status: number, contentType: string) {
+  const f = vi.fn().mockResolvedValue(new Response(body, { status, headers: { 'Content-Type': contentType } }))
+  vi.stubGlobal('fetch', f)
+  return f
 }
 
 describe('fetchQuestions', () => {
@@ -72,7 +69,7 @@ describe('fetchPriorities', () => {
       200,
       'application/json',
     )
-    expect(await fetchPriorities()).toEqual({
+    expect(await fetchPriorities(null)).toEqual({
       repos: [
         {
           slug: 'o/r',
@@ -81,17 +78,37 @@ describe('fetchPriorities', () => {
         },
       ],
       runs: [{ repo: 'o/r', issue: 1, state: 'open', phase: 'build' }],
+      sources: [],
     })
   })
 
   it('returns empty lists when the API sends null', async () => {
     stubResponse('{"repos":null,"runs":null}', 200, 'application/json')
-    expect(await fetchPriorities()).toEqual({ repos: [], runs: [] })
+    expect(await fetchPriorities(null)).toEqual({ repos: [], runs: [], sources: [] })
   })
 
   it('throws an ApiError with status and detail on 502', async () => {
     stubResponse('{"detail":"github: 500"}', 502, 'application/problem+json')
-    await expect(fetchPriorities()).rejects.toMatchObject({ status: 502, detail: 'github: 500' })
+    await expect(fetchPriorities(null)).rejects.toMatchObject({ status: 502, detail: 'github: 500' })
+  })
+})
+
+describe('repo choice in the URL', () => {
+  it.each([
+    [null, '/api/priorities'],
+    [[], '/api/priorities?repos=none'],
+    [['a/x', 'b/y'], '/api/priorities?repos=a%2Fx%2Cb%2Fy'],
+  ])('fetchPriorities(%j) asks %s', async (repos, url) => {
+    const f = stubResponse('{"repos":[],"runs":[]}', 200, 'application/json')
+    await fetchPriorities(repos)
+    expect(f.mock.calls[0][0]).toBe(url)
+  })
+
+  it('fetchInbox sends the hidden repos and keeps the sources', async () => {
+    const f = stubResponse('{"needs_action":[],"needs_session":[],"sources":[{"slug":"a/x","state":"failed","refreshing":false,"error":"boom"}]}', 200, 'application/json')
+    const inbox = await fetchInbox(['a/x'])
+    expect(f.mock.calls[0][0]).toBe('/api/inbox?hidden=a%2Fx')
+    expect(inbox.sources).toEqual([{ slug: 'a/x', state: 'failed', refreshing: false, error: 'boom' }])
   })
 })
 
@@ -148,7 +165,7 @@ describe('fetchInbox', () => {
       200,
       'application/json',
     )
-    const inbox = await fetchInbox()
+    const inbox = await fetchInbox([])
     expect(inbox.needs_session).toEqual([])
     expect(inbox.needs_action).toHaveLength(1)
     expect(inbox.needs_action[0].blocked_by).toEqual([])
@@ -156,8 +173,8 @@ describe('fetchInbox', () => {
 
   it('returns empty lists when every list is null or missing', async () => {
     stubResponse('{"needs_action":null,"needs_session":null,"needs_session_hidden":null}', 200, 'application/json')
-    expect(await fetchInbox()).toEqual({ needs_action: [], needs_session: [], needs_session_hidden: [] })
+    expect(await fetchInbox([])).toEqual({ needs_action: [], needs_session: [], needs_session_hidden: [], sources: [] })
     stubResponse('{"needs_action":[],"needs_session":[]}', 200, 'application/json')
-    expect(await fetchInbox()).toEqual({ needs_action: [], needs_session: [], needs_session_hidden: [] })
+    expect(await fetchInbox([])).toEqual({ needs_action: [], needs_session: [], needs_session_hidden: [], sources: [] })
   })
 })

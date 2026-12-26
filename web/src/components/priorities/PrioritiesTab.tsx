@@ -2,10 +2,12 @@ import { ListOrdered } from 'lucide-react'
 import { type JSX, useEffect, useMemo, useState } from 'react'
 import { EmptyState } from '@/components/EmptyState'
 import { Panel } from '@/components/Panel'
+import { SourceNotices } from '@/components/SourceNotices'
 import { useMilestoneRanks, usePriorities } from '@/lib/queries'
+import { sourcesSettled } from '@/lib/sourcePoll'
 import {
   buildGraph,
-  depsInView,
+  depsSplit,
   MILESTONE_FILTER_BACKLOG,
   milestoneKey,
   milestoneRows,
@@ -25,9 +27,24 @@ import { MilestonesView } from './MilestonesView'
 import { Toolbar } from './Toolbar'
 import { StatusView } from './StatusView'
 
+// The chosen repos among `slugs`: null = every repo; a stored slug that no longer exists is ignored.
+function chosenRepos(stored: string[] | null, slugs: string[]): Set<string> {
+  return new Set(stored === null ? slugs : slugs.filter((s) => stored.includes(s)))
+}
+
+// What the tab says while none of the selected repos has data to show and one of them still loads,
+// refreshes or failed: the views would claim an emptiness that may not hold (UI-16).
+const PENDING = { what: 'Nothing yet in the repos read so far.', next: 'A repo that is still loading or failed to refresh is named above.' }
+
+// Whether a stored choice names only slugs the server no longer knows: it then counts as all on.
+function onlyStale(stored: string[] | null, slugs: string[]): boolean {
+  return slugs.length > 0 && stored !== null && stored.length > 0 && !stored.some((s) => slugs.includes(s))
+}
+
 export function PrioritiesTab(): JSX.Element {
-  const { data, error, isPending } = usePriorities()
   const [prefs, setPrefs] = useState(loadPrefs)
+  // The server reads only the chosen repos; null = every repo, [] = none.
+  const { data, error, isPending } = usePriorities(prefs.repos)
   // A passing look, like the lit chain of the graph: it outlives a change of view, not of page.
   const [highlight, setHighlight] = useState<Highlight | null>(null)
   // On window, after every listener on document: an open menu or a lit chain takes Escape first and
@@ -41,18 +58,17 @@ export function PrioritiesTab(): JSX.Element {
     return () => window.removeEventListener('keydown', clear)
   }, [prefs.view])
   const ranks = useMilestoneRanks()
+  // The repos in the answer: the chosen ones that have an overview.
   const repos = useMemo(() => data?.repos ?? [], [data])
-  const slugs = useMemo(() => repos.map((r) => r.slug), [repos])
-  // null = every repo on; a stored slug that no longer exists is ignored.
-  const selected = useMemo(
-    () => {
-      const valid = prefs.repos === null ? [] : slugs.filter((s) => prefs.repos?.includes(s))
-      return new Set(valid.length === 0 && prefs.repos?.length !== 0 ? slugs : valid)
-    },
-    [prefs.repos, slugs],
-  )
-  // Every open milestone of every repo (also hidden ones) plus the backlog key: a hidden repo
-  // keeps its choices. null = all on; a stored key that no longer exists is ignored.
+  // Every configured repo, from the sources: a repo switched off or without items stays a chip.
+  const sources = useMemo(() => data?.sources ?? [], [data])
+  const slugs = useMemo(() => sources.map((s) => s.slug), [sources])
+  // Adjusting the state here, during render, reads every repo at once instead of showing none first.
+  if (onlyStale(prefs.repos, slugs)) setPrefs({ ...prefs, repos: null })
+  const selected = useMemo(() => chosenRepos(prefs.repos, slugs), [prefs.repos, slugs])
+  // Every open milestone of every repo in the answer plus the backlog key. A stored key of a repo
+  // outside the answer is kept, so that repo keeps its choices; one of a milestone that no longer
+  // exists is ignored.
   const msKeys = useMemo(
     () => [
       ...repos.flatMap((r) => (r.milestones ?? []).map((m) => milestoneKey(r.slug, m.number))),
@@ -61,29 +77,30 @@ export function PrioritiesTab(): JSX.Element {
     [repos],
   )
   const milestoneSelected = useMemo(() => {
-    const valid = prefs.milestones === null ? [] : msKeys.filter((k) => prefs.milestones?.includes(k))
-    return new Set(valid.length === 0 && prefs.milestones?.length !== 0 ? msKeys : valid)
-  }, [prefs.milestones, msKeys])
+    return new Set(msKeys.filter((k) => !prefs.hiddenMilestones.includes(k)))
+  }, [prefs.hiddenMilestones, msKeys])
   // null = every kind on.
   const waitsSelected = useMemo(() => new Set<WaitKind>(prefs.waits ?? WAIT_ORDER), [prefs.waits])
   const graph = useMemo(() => buildGraph(repos, data?.runs ?? []), [repos, data])
   const derived = useMemo(() => {
     const inView = repos.filter((r) => selected.has(r.slug))
     const rows = milestoneRows(inView, graph)
-    // The issues in view on the Dependencies tab: in the graph, or in the Blocked external block.
-    const { related, blockedExternal } = depsInView(inView, graph, selected)
-    const nodes = [...related, ...blockedExternal]
+    const statusMilestones = inView.flatMap((r) => (r.milestones ?? []).map((m) => ({ repo: r.slug, number: m.number, title: m.title, url: m.url })))
+    // The issues in view on the Dependencies tab: ready and stuck, through the milestone filter.
+    // Stuck is computed over every repo in the answer, not only the chosen ones.
+    const { ready, stuck } = depsSplit(repos, graph, selected, milestoneSelected)
     return {
       counts: {
-        deps: nodes.length,
+        deps: ready.length + stuck.length,
         milestones: rows.length,
         status: statusBoard(inView, graph, milestoneSelected, waitsSelected).open,
       } satisfies Record<ViewId, number>,
-      // Milestones that get a colour, per view: nodes shown in the graph, or the rows shown.
+      // Milestones that get a colour, per view: Dependencies and Status share the milestones of the
+      // repos in view, so a colour does not change while the filter narrows; Milestones its rows.
       inViewMilestones: {
-        deps: nodes.flatMap((n) => (n.milestone ? [{ repo: n.repo, number: n.milestone.number, title: n.milestone.title, url: n.milestone.url }] : [])),
+        deps: statusMilestones,
         milestones: rows.map((m) => ({ repo: m.repo, number: m.number, title: m.title, url: m.url })),
-        status: inView.flatMap((r) => (r.milestones ?? []).map((m) => ({ repo: r.slug, number: m.number, title: m.title, url: m.url }))),
+        status: statusMilestones,
       } satisfies Record<ViewId, Array<{ repo: string; number: number; title: string; url: string }>>,
     }
   }, [repos, graph, selected, milestoneSelected, waitsSelected])
@@ -105,9 +122,11 @@ export function PrioritiesTab(): JSX.Element {
   const allRepos = (on: boolean) => update({ ...prefs, repos: on ? null : [] })
 
   const storeMilestones = (set: ReadonlySet<string>) => {
-    const next = msKeys.filter((k) => set.has(k))
-    // All on is stored as null so milestones that appear later start on.
-    update({ ...prefs, milestones: next.length === msKeys.length ? null : next })
+    // Only the switched-off ones are stored, so milestones that appear later start on. A click
+    // changes only keys of repos in the answer; the keys of other repos stay as they were.
+    const inAnswer = (k: string) => k === MILESTONE_FILTER_BACKLOG || repos.some((r) => k.startsWith(`${r.slug}#`))
+    const kept = prefs.hiddenMilestones.filter((k) => !inAnswer(k))
+    update({ ...prefs, hiddenMilestones: [...kept, ...msKeys.filter((k) => !set.has(k))] })
   }
   const toggleMilestone = (key: string) => {
     const set = new Set(milestoneSelected)
@@ -158,7 +177,8 @@ export function PrioritiesTab(): JSX.Element {
     onBacklogOpen: (backlogOpen: boolean) => update({ ...prefs, backlogOpen }), depsOrder: prefs.depsOrder, onMove, pendingRepos, milestoneFilter: milestoneSelected, waitFilter: waitsSelected,
     // Status shows no legend, so nothing is dimmed there; the choice waits for the other views.
     highlight: prefs.view === 'status' ? null : highlight }
-  const empty = data !== undefined && repos.length === 0
+  const empty = data !== undefined && slugs.length === 0
+  const pending = !repos.some((r) => selected.has(r.slug)) && !sourcesSettled(sources, selected)
   const View = prefs.view === 'deps' ? DepsView : prefs.view === 'milestones' ? MilestonesView : StatusView
   return (
     <div className="w-full">
@@ -190,12 +210,19 @@ export function PrioritiesTab(): JSX.Element {
               onToggleWaits={toggleWaits}
               onAllWaits={(on) => storeWaits(new Set(on ? WAIT_ORDER : []))}
             />
+            <SourceNotices sources={sources} requested={selected} />
             {ranks.error !== null && (
               <p role="alert" className="text-sm font-medium text-destructive">
                 {ranks.error}
               </p>
             )}
-            {selected.size === 0 ? <EmptyState what="No repo selected." next="Pick a repo in the toolbar to see its issues." /> : <View {...props} />}
+            {selected.size === 0 ? (
+              <EmptyState what="No repo selected." next="Pick a repo in the toolbar to see its issues." />
+            ) : pending ? (
+              <EmptyState {...PENDING} />
+            ) : (
+              <View {...props} />
+            )}
           </>
         )}
       </Panel>

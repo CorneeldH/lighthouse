@@ -103,7 +103,7 @@ func classByKind(key, kind string) class {
 	switch kind {
 	case "str", "int", "bool":
 		return class{kind: kind, editable: true}
-	case "list[str]", "list[int]":
+	case "list[str]", "list[int]", "int|inf":
 		return class{kind: kind, reason: reasonNotHere, cli: cliFor("", key, kind)}
 	}
 	return class{kind: "unknown", reason: reasonUnknownKey}
