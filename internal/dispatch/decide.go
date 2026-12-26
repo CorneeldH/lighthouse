@@ -271,6 +271,14 @@ type Action struct {
 	// tool named it) of the prompt the judge decides on.
 	PermissionTool string `json:"permission_tool,omitempty"`
 	PermissionPath string `json:"permission_path,omitempty"`
+	// PermissionDecision and AllowRule are of the close apply makes of a permission_decide: the
+	// decision key it spent and, for allow, the rule the next tick resumes the session with. Both
+	// ride on the closed row (runs.ReleasePermissionAs); apply sets them, never Decide.
+	PermissionDecision string `json:"permission_decision,omitempty"`
+	AllowRule          string `json:"allow_rule,omitempty"`
+	// Allow are the allow rules of a launch (workplace.LaunchSpec.Allow): the one rule of a resume
+	// after an allow decision (permissionResume), nil for every other launch.
+	Allow []string `json:"allow,omitempty"`
 	// CleanStatus marks a merge in label mode of a PR that closes the issue: apply removes the
 	// status label after the merge. A PR that does not close it (Refs #N) leaves the label, so the
 	// open issue stays in Controller for its close-issue run.
@@ -481,7 +489,9 @@ func freesSlot(a Action) bool {
 		return a.Outcome != runs.Parked
 	case KindReturn, KindHandsQuestion, KindFinishInvestigated, KindDecisionQuestion:
 		return a.RunID != 0
-	case KindDone:
+	case KindDone, KindPermissionDecide:
+		// A permission_decide closes its run whatever the verdict: as returned for allow, as the
+		// question for human.
 		return true
 	}
 	return false
@@ -619,7 +629,10 @@ func (c issueCtx) controllerRule(out []planned, fix *fixPRStart, fixRow runs.Row
 }
 
 // settlesTurn reports whether p gives the issue back or asks a human: a Returned, a hands or
-// decisions-change Question, an investigation's verdict.
+// decisions-change Question, an investigation's verdict. A permission_decide is deliberately not
+// one: only apply knows its verdict, and its allow keeps the issue in Controller, like the close of
+// permissionStop. Its run row is still open in the history next reads, so no rule of next acts on
+// the issue in this tick either way.
 func settlesTurn(p planned) bool {
 	switch p.Kind {
 	case KindReturn, KindHandsQuestion, KindFinishInvestigated, KindDecisionQuestion:
@@ -2603,6 +2616,10 @@ func (c issueCtx) permissionResume() (planned, bool) {
 	a.TriggerKey = triggerPermission + ":" + strconv.FormatInt(last.ID, 10)
 	a.SessionID, a.Command, a.Branch, a.Cause = last.SessionID, last.Command, last.Branch, last.Cause
 	a.Prompt = last.PermissionPrompt
+	if last.AllowRule != "" {
+		// The rule of an allow decision rides on this one launch only (#1082).
+		a.Allow = []string{last.AllowRule}
+	}
 	return c.planned(a, last.EndedAt), true
 }
 

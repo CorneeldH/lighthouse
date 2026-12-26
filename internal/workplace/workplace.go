@@ -82,6 +82,11 @@ type LaunchSpec struct {
 	// Bash(git commit:*). They are a refusal in the permission layer, not a removed tool: Bash
 	// stays available for what the rules do not name.
 	Deny []string
+	// Allow are permission rules the agent may use without a prompt (--allowedTools), such as
+	// Edit(//abs/path): the allow rule a permission decision granted this one launch (#1082). They
+	// sit next to the fixed plugin cache rule and are never written to disk, so a later launch
+	// without them does not inherit them.
+	Allow []string
 	// PermissionMode is "" (the default, same as "auto") or "bypassPermissions". Bypass comes only
 	// from the permission_mode of the host profile and is never combined with Deny.
 	PermissionMode string

@@ -37,7 +37,8 @@ func (c runCtx) permissionDecide(p *Permission) (Action, bool) {
 	a.Kind, a.Stop, a.TriggerKey, a.Decider = KindPermissionDecide, true, key, string(decision.KindAgent)
 	a.Reason, a.ReasonArg = reasonPermission, permissionArg(p)
 	a.SessionID, a.Worktree = c.row.SessionID, p.Worktree
-	a.PermissionTool, a.PermissionPath = p.Tool, p.Path
+	// The resolved path, as in the key: the 🤖 Decision, the key and the allow rule name one file.
+	a.PermissionTool, a.PermissionPath = p.Tool, p.ResolvedPath
 	return a, true
 }
 

@@ -241,6 +241,12 @@ func ReleasePermission(ctx context.Context, db *sql.DB, id int64, reason string,
 	return release(ctx, db, id, Returned, reason, p, now)
 }
 
+// ReleasePermissionAs is ReleasePermission with outcome o: the human question of the permission
+// point closes as question and keeps its decision key all the same (#1082).
+func ReleasePermissionAs(ctx context.Context, db *sql.DB, id int64, o Outcome, reason string, p PermissionClose, now time.Time) error {
+	return release(ctx, db, id, o, reason, p, now)
+}
+
 // release is Release with the permission columns of p.
 func release(ctx context.Context, db *sql.DB, id int64, o Outcome, reason string, p PermissionClose, now time.Time) error {
 	var kind, want string // kind narrows the UPDATE; want names the run kind the outcome is for

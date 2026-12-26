@@ -117,12 +117,16 @@ func TestPermissionDecideFloorAsksHuman(t *testing.T) {
 }
 
 // The floor compares the resolved path with the resolved worktree: a worktree reached through a
-// symlink is judged on its resolved root, not on the spelling of the note.
+// symlink is judged on its resolved root, not on the spelling of the note. The action carries the
+// resolved path too, so the Decision, the key and the allow rule name one file.
 func TestPermissionDecideComparesResolvedWorktree(t *testing.T) {
 	in := permissionAgentInput(t)
 	p := permissionNote(in)
 	p.Worktree, p.ResolvedPath, p.ResolvedWorktree = "/link/wt", "/real/wt/x.go", "/real/wt"
-	permissionDecideOf(t, Decide(in), permissionKey(session5, "Edit", "/real/wt/x.go"))
+	a := permissionDecideOf(t, Decide(in), permissionKey(session5, "Edit", "/real/wt/x.go"))
+	if a.PermissionPath != "/real/wt/x.go" {
+		t.Errorf("PermissionPath %q, want the resolved path of the key, not %q", a.PermissionPath, p.Path)
+	}
 	p.ResolvedWorktree = ""
 	humanPermission(t, Decide(in))
 }
