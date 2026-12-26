@@ -120,7 +120,7 @@ Generated from the cobra tree by `TestCLIInventory`; do not edit by hand. Each c
 | `lint` | no | a parent command: without a subcommand it only reports a usage error | a parent command: the examples belong to its subcommands | yes | none |
 | `lint check` | no | → #988 | yes | yes | none |
 | `map` | no | group | group | group | group |
-| `map check` | no | → #988 | yes | yes | none |
+| `map check` | no | flag | yes | yes | none |
 | `map generate` | no | it writes files or forge state and prints one confirmation line; the exit code is the result | yes | yes | none |
 | `measure-fix-pr-kpi` | no | flag | yes | yes | none |
 | `measure-recovery` | no | it stores the measurement in lighthouse.db and prints only the traits it could not record | yes | yes | none |
