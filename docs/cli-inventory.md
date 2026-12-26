@@ -187,6 +187,7 @@ Generated from the cobra tree by `TestCLIInventory`; do not edit by hand. Each c
 | `telemetry compare` | no | flag | yes | yes | none |
 | `telemetry components` | no | default | yes | yes | none |
 | `telemetry coverage` | no | default | yes | yes | none |
+| `telemetry scope` | no | flag | yes | yes | none |
 | `telemetry timeline` | no | default | yes | yes | none |
 | `telemetry trajectories` | no | default | yes | yes | none |
 | `tick` | no | flag | yes | yes | none |

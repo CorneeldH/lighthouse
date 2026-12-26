@@ -192,3 +192,15 @@ func TestGitLabChangeFiles(t *testing.T) {
 		t.Errorf("failing page 2: ChangeFiles = %d paths, nil; want an error", len(got))
 	}
 }
+
+// ChangedPaths gives a renamed file under its new path only and a deleted file under its old one.
+func TestGitLabChangedPathsRenameGivesNewPathOnly(t *testing.T) {
+	srv, g := glClient(t)
+	srv.AddMRDiff(3, glDiff("a.go", "a.go"))
+	srv.AddMRDiff(3, glDiff("", "gone.md"))
+	srv.AddMRDiff(3, glDiff("notes/x.md", "src/x.go"))
+	got, err := g.ChangedPaths(context.Background(), 3)
+	if want := []string{"a.go", "gone.md", "notes/x.md"}; err != nil || !slices.Equal(got, want) {
+		t.Errorf("ChangedPaths = %v, %v; want %v", got, err, want)
+	}
+}

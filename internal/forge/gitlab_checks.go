@@ -157,22 +157,48 @@ func (g *GitLab) RefChecks(ctx context.Context, ref, name string) (*Check, error
 	return nil, nil
 }
 
-// ChangeFiles lists the paths of the diff of merge request number, every page. It reads /diffs,
-// not the truncated /changes. A renamed file counts under both its new and its old path.
-func (g *GitLab) ChangeFiles(ctx context.Context, number int) ([]string, error) {
+// glDiffPaths is one file of a merge request: a deleted file has no new path.
+type glDiffPaths struct {
+	NewPath string `json:"new_path"`
+	OldPath string `json:"old_path"`
+}
+
+// mrDiffs reads every page of /diffs, not the truncated /changes.
+func (g *GitLab) mrDiffs(ctx context.Context, number int) ([]glDiffPaths, error) {
 	if err := g.configured(); err != nil {
 		return nil, err
 	}
-	diffs, err := getAll[struct {
-		NewPath string `json:"new_path"`
-		OldPath string `json:"old_path"`
-	}](ctx, g, g.projectPath("/merge_requests/"+strconv.Itoa(number)+"/diffs"), nil)
+	return getAll[glDiffPaths](ctx, g, g.projectPath("/merge_requests/"+strconv.Itoa(number)+"/diffs"), nil)
+}
+
+// ChangeFiles lists the paths of the diff of merge request number, every page. A renamed file
+// counts under both its new and its old path.
+func (g *GitLab) ChangeFiles(ctx context.Context, number int) ([]string, error) {
+	diffs, err := g.mrDiffs(ctx, number)
 	if err != nil {
 		return nil, err
 	}
 	out := newPathSet()
 	for _, d := range diffs {
 		out.add(d.NewPath, d.OldPath)
+	}
+	return out.paths, nil
+}
+
+// ChangedPaths is ChangeFiles with a renamed file under its new path only; a deleted file is
+// listed under its old path.
+func (g *GitLab) ChangedPaths(ctx context.Context, number int) ([]string, error) {
+	diffs, err := g.mrDiffs(ctx, number)
+	if err != nil {
+		return nil, err
+	}
+	out := newPathSet()
+	for _, d := range diffs {
+		if d.NewPath != "" {
+			out.add(d.NewPath)
+		} else {
+			out.add(d.OldPath)
+		}
 	}
 	return out.paths, nil
 }
