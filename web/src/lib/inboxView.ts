@@ -59,8 +59,9 @@ export function inboxView(data: InboxData | undefined, off: ReadonlySet<string>)
   const session = data?.needs_session
   const counts = data?.needs_session_hidden ?? []
   const repos = reposOf(data)
-  const selected = new Set(repos.filter((r) => !off.has(r)))
-  const filtering = repos.length > 1 && selected.size < repos.length
+  // With one repo there is no filter to show, so a choice stored for it never hides anything.
+  const selected = new Set(repos.length > 1 ? repos.filter((r) => !off.has(r)) : repos)
+  const filtering = selected.size < repos.length
   const keep = (items: InboxItem[] | undefined) => (items && filtering ? items.filter((i) => selected.has(i.repo)) : items)
   const emptied = (items: InboxItem[] | undefined) => filtering && (items?.length ?? 0) > 0
   const outside = counts.filter((h) => selected.has(h.repo)).reduce((n, h) => n + h.count, 0)
@@ -70,7 +71,8 @@ export function inboxView(data: InboxData | undefined, off: ReadonlySet<string>)
     action: { items: keep(action), empty: emptied(action) ? FILTERED : ACTION_EMPTY },
     session: {
       items: keep(session),
-      empty: emptied(session) ? FILTERED : outside > 0 ? OUTSIDE : SESSION_EMPTY,
+      // The focus says more than the filter: the selected repos do have issues, outside the focus.
+      empty: outside > 0 ? OUTSIDE : emptied(session) ? FILTERED : SESSION_EMPTY,
       note: outsideNote(outside),
     },
   }

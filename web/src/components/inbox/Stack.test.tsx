@@ -312,4 +312,26 @@ describe('Needs session outside the milestone focus', () => {
     fireEvent.click(within(screen.getByRole('group', { name: 'Repos' })).getByRole('button', { name: 'o/b' }))
     expect(within(region(SESSION)).getByText(/^1 more/)).toBeTruthy()
   })
+
+  it('a stored choice for the only repo left never hides its count', async () => {
+    localStorage.setItem('lighthouse.inbox', JSON.stringify({ hidden: ['o/a'] }))
+    stubInbox({ needs_action: [], needs_session: [], needs_session_hidden: [{ repo: 'o/a', count: 2 }] })
+    renderStacks()
+    await loaded()
+    expect(within(region(SESSION)).getByText(/^2 more outside the milestone focus/)).toBeTruthy()
+    expectEmptyState(region(SESSION), { what: /milestones in focus/, next: /priority/ })
+  })
+
+  it('[UI-16] a selected repo with only issues outside the focus gets the focus text, not the filter text', async () => {
+    stubInbox({
+      needs_action: [],
+      needs_session: [session('o/b', 2, 'B')],
+      needs_session_hidden: [{ repo: 'o/a', count: 3 }],
+    })
+    renderStacks()
+    await loaded()
+    fireEvent.click(within(screen.getByRole('group', { name: 'Repos' })).getByRole('button', { name: 'o/b' }))
+    expectEmptyState(region(SESSION), { what: /milestones in focus/, next: /priority/ })
+    expect(region(SESSION).textContent).not.toMatch(/Nothing in the selected repos/)
+  })
 })
