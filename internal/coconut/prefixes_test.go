@@ -33,6 +33,12 @@ func TestTranscriptPrefixes(t *testing.T) {
 			[]string{"/home/u/code/repo"}},
 		{"worktree root is home", "/home/u", nil,
 			[]string{"/home/u/code/repo"}},
+		{"absolute worktree root outside the main checkout", "/home/u/worktrees", nil,
+			[]string{"/home/u/code/repo"}},
+		{"worktree root is the main checkout", "/home/u/code/repo", nil,
+			[]string{"/home/u/code/repo"}},
+		{"worktree root inside the main checkout", "/home/u/code/repo/wt", nil,
+			[]string{"/home/u/code/repo", "/home/u/code/repo/wt"}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

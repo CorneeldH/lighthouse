@@ -131,11 +131,15 @@ func worktreeRootValue(root string) (string, error) {
 }
 
 // transcriptPrefixes are the paths whose project directories belong to this repo: the main
-// checkout, the worktree root and the parent of each linked worktree. A path that is, or lies
-// above, the parent of the main checkout, or that is $HOME or lies above it, is left out: such a
-// prefix would sweep in every repo beside this one. Sorted, without duplicates.
+// checkout, the worktree root when it is or lies inside the main checkout (an absolute root
+// outside it may be shared by several repos), and the parent of each linked worktree. A path that
+// is, or lies above, the parent of the main checkout, or that is $HOME or lies above it, is left
+// out: such a prefix would sweep in every repo beside this one. Sorted, without duplicates.
 func transcriptPrefixes(main, wtRoot, home string, linked []string) []string {
-	candidates := []string{main, wtRoot}
+	candidates := []string{main}
+	if coversOrIs(main, wtRoot) {
+		candidates = append(candidates, wtRoot)
+	}
 	for _, wt := range linked {
 		candidates = append(candidates, filepath.Dir(wt))
 	}

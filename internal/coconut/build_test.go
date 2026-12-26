@@ -1,6 +1,8 @@
 package coconut_test
 
 import (
+	"errors"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -102,6 +104,26 @@ func TestBuildMissingTranscriptDir(t *testing.T) {
 	p := part(t, r, skillComp)
 	if got, want := unmeasured(t, p.Ran), "no transcript directory on this machine"; got != want {
 		t.Errorf("ran reason = %q, want %q", got, want)
+	}
+}
+
+// Class: io/filesystem. At risk: an unreadable transcript directory shown as "no transcript
+// directory" instead of failing the audit.
+func TestBuildReturnsUnreadableTranscriptDirError(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root reads a directory without permissions")
+	}
+	base := machine(t)
+	root := installedRepo(t, filepath.Join(base, "code", "repo"))
+	dir := filepath.Join(base, "transcripts")
+	session(t, dir, "2026-12-10T10:00:00Z")
+	if err := os.Chmod(dir, 0o000); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(dir, 0o755) })
+	_, err := coconut.Build(root, coconut.Options{TranscriptDir: dir}, now)
+	if !errors.Is(err, fs.ErrPermission) {
+		t.Fatalf("err = %v, want a permission error", err)
 	}
 }
 
