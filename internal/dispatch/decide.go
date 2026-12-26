@@ -1487,19 +1487,26 @@ func (c runCtx) unitGone() (Action, bool) {
 	if u == nil || u.Active || c.done() || c.handoff || c.state.Gone || c.open.WorkplaceSession == "" || c.age() < unitGraceAge {
 		return Action{}, false
 	}
-	reason, arg := "reason_unit_gone", ""
-	if u.Result != "" && u.Result != "success" {
-		arg = "result " + u.Result
-	}
-	if u.Result == "oom-kill" {
-		reason, arg = "reason_unit_oom", ""
-		if u.MemoryMax > 0 {
-			arg = "MemoryMax=" + formatBytes(u.MemoryMax)
-		}
-	}
+	reason, arg := unitReason(*u)
 	a := c.returned(reason, arg)
 	a.Stop = true
 	return a, true
+}
+
+// unitReason is the reason of the return of a run whose unit stopped, with its argument: the
+// Result of systemd, and for an OOM kill the memory limit of the unit.
+func unitReason(u workplace.UnitState) (string, string) {
+	arg := ""
+	if u.Result != "" && u.Result != "success" {
+		arg = "result " + u.Result
+	}
+	if u.Result != "oom-kill" {
+		return "reason_unit_gone", arg
+	}
+	if u.MemoryMax > 0 {
+		return "reason_unit_oom", "MemoryMax=" + formatBytes(u.MemoryMax)
+	}
+	return "reason_unit_oom", ""
 }
 
 // formatBytes writes n in the largest whole GiB or MiB unit systemd uses for MemoryMax.

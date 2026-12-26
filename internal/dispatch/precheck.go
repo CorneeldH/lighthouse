@@ -164,21 +164,7 @@ func Boundaries(d hostconfig.Dispatch, open []runs.OpenRun, states map[int64]Run
 			out = append(out, at)
 			continue
 		}
-		out = append(out, runLimit(d, r), r.StartedAt.Add(d.MaxWait))
-		s := states[r.ID]
-		switch {
-		case s.Transcript != nil:
-			out = append(out, s.Transcript.LastEvent.Add(d.MaxWait))
-		case !s.SessionAt.IsZero():
-			out = append(out, s.SessionAt.Add(d.MaxWait))
-		}
-		if s.Permission != nil {
-			out = append(out, s.Permission.At.Add(d.MaxWait))
-		}
-		if s.Unit != nil && !s.Unit.Active {
-			// An inactive unit measured within its first minute counts only after unitGraceAge.
-			out = append(out, r.StartedAt.Add(unitGraceAge))
-		}
+		out = append(out, sessionBoundaries(d, r, states[r.ID])...)
 	}
 	for _, m := range markers {
 		if reset, ok := m.Reset(); ok {
@@ -190,6 +176,26 @@ func Boundaries(d hostconfig.Dispatch, open []runs.OpenRun, states map[int64]Run
 		for _, back := range []int{0, 1} {
 			out = append(out, time.Date(y, m, day-back, start.h, start.m, 0, 0, now.Location()))
 		}
+	}
+	return out
+}
+
+// sessionBoundaries are the moments of one session run: its time limit, MaxWait after its start,
+// its last activity and its permission prompt, and the end of the grace age of an inactive unit.
+func sessionBoundaries(d hostconfig.Dispatch, r runs.OpenRun, s RunState) []time.Time {
+	out := []time.Time{runLimit(d, r), r.StartedAt.Add(d.MaxWait)}
+	switch {
+	case s.Transcript != nil:
+		out = append(out, s.Transcript.LastEvent.Add(d.MaxWait))
+	case !s.SessionAt.IsZero():
+		out = append(out, s.SessionAt.Add(d.MaxWait))
+	}
+	if s.Permission != nil {
+		out = append(out, s.Permission.At.Add(d.MaxWait))
+	}
+	if s.Unit != nil && !s.Unit.Active {
+		// An inactive unit measured within its first minute counts only after unitGraceAge.
+		out = append(out, r.StartedAt.Add(unitGraceAge))
 	}
 	return out
 }
