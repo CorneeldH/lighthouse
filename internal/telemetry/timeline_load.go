@@ -28,21 +28,75 @@ func FindTrajectoryID(ctx context.Context, db *sql.DB, repo string, issue int) (
 	return id, true, nil
 }
 
+// TrajectoryRef is one trajectory: its id and its issue.
+type TrajectoryRef struct {
+	ID    int64
+	Issue int
+}
+
+// RepoTrajectories lists the trajectories of repo with an issue, comparing repo without case,
+// ordered by issue.
+func RepoTrajectories(ctx context.Context, db *sql.DB, repo string) ([]TrajectoryRef, error) {
+	rows, err := db.QueryContext(ctx, `SELECT id, issue FROM trajectories WHERE repo = ? COLLATE NOCASE
+		AND issue > 0 ORDER BY issue, id`, repo)
+	if err != nil {
+		return nil, fmt.Errorf("telemetry: list trajectories: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	var out []TrajectoryRef
+	for rows.Next() {
+		var r TrajectoryRef
+		if err := rows.Scan(&r.ID, &r.Issue); err != nil {
+			return nil, fmt.Errorf("telemetry: scan trajectory: %w", err)
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
 // LoadTimeline reads the runs, sessions and events of one trajectory and
 // returns its timeline at now. closedAt zero means the issue is not closed.
 func LoadTimeline(ctx context.Context, db *sql.DB, trajectoryID int64, closedAt, now time.Time) (TrajectoryTimeline, error) {
-	in := TimelineInput{ClosedAt: closedAt}
-	var err error
-	if in.Runs, err = loadRuns(ctx, db, trajectoryID); err != nil {
-		return TrajectoryTimeline{}, err
-	}
-	if in.Sessions, err = loadSessions(ctx, db, trajectoryID); err != nil {
-		return TrajectoryTimeline{}, err
-	}
-	if in.Events, err = loadEvents(ctx, db, trajectoryID); err != nil {
+	in, err := loadTimelineInput(ctx, db, trajectoryID, closedAt)
+	if err != nil {
 		return TrajectoryTimeline{}, err
 	}
 	return Timeline(in, now), nil
+}
+
+// LoadClockSource reads the database side of the clocks of one trajectory: the timeline of its
+// runs and linked sessions, the same timeline over the runs alone, the sessions linked to it and
+// the start of its first run. Only sessions whose trajectory_id is this trajectory are read, so
+// an unlinked session counts in no clock. The forge times and Cost are left to the caller;
+// ClosedAt is closedAt as given.
+func LoadClockSource(ctx context.Context, db *sql.DB, trajectoryID int64, closedAt, now time.Time) (ClockInput, error) {
+	in, err := loadTimelineInput(ctx, db, trajectoryID, closedAt)
+	if err != nil {
+		return ClockInput{}, err
+	}
+	runsOnly := in
+	runsOnly.Sessions = nil
+	out := ClockInput{Timeline: Timeline(in, now), RunTimeline: Timeline(runsOnly, now),
+		Sessions: in.Sessions, ClosedAt: closedAt}
+	if len(in.Runs) > 0 {
+		out.FirstRunAt = in.Runs[0].StartedAt // loadRuns orders by started_at
+	}
+	return out, nil
+}
+
+func loadTimelineInput(ctx context.Context, db *sql.DB, trajectoryID int64, closedAt time.Time) (TimelineInput, error) {
+	in := TimelineInput{ClosedAt: closedAt}
+	var err error
+	if in.Runs, err = loadRuns(ctx, db, trajectoryID); err != nil {
+		return TimelineInput{}, err
+	}
+	if in.Sessions, err = loadSessions(ctx, db, trajectoryID); err != nil {
+		return TimelineInput{}, err
+	}
+	if in.Events, err = loadEvents(ctx, db, trajectoryID); err != nil {
+		return TimelineInput{}, err
+	}
+	return in, nil
 }
 
 func parseStamp(what, s string) (time.Time, error) {

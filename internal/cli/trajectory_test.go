@@ -23,15 +23,30 @@ var trT0 = time.Date(2026, 11, 20, 9, 0, 0, 0, time.UTC)
 
 func trAt(m int) time.Time { return trT0.Add(time.Duration(m) * time.Minute) }
 
+// trFake is a forge with label events. issues answers per number before issue; failIssue fails
+// that one number.
 type trFake struct {
-	issue forge.Issue
-	err   error
-	calls int
+	issue     forge.Issue
+	err       error
+	calls     int
+	issues    map[int]forge.Issue
+	failIssue int
+	labels    []forge.LabelEvent
 }
 
-func (f *trFake) Issue(context.Context, int) (forge.Issue, error) {
+func (f *trFake) Issue(_ context.Context, n int) (forge.Issue, error) {
 	f.calls++
+	if n == f.failIssue {
+		return forge.Issue{}, errors.New("forge down for this issue")
+	}
+	if is, ok := f.issues[n]; ok {
+		return is, nil
+	}
 	return f.issue, f.err
+}
+
+func (f *trFake) LabelEvents(context.Context, int) ([]forge.LabelEvent, error) {
+	return f.labels, nil
 }
 
 type trRig struct {
@@ -92,21 +107,29 @@ func newTRRig(t *testing.T, answered bool) *trRig {
 	return r
 }
 
-func (r *trRig) run(args ...string) (int, string, string) {
-	r.t.Helper()
-	env := trajectoryEnv{
+func (r *trRig) env() trajectoryEnv {
+	return trajectoryEnv{
 		Getenv: func(string) string { return "" },
 		Now:    func() time.Time { return r.now },
 		Open: func(context.Context, repoconfig.Repo) (trajectoryForge, error) {
 			return r.fake, nil
 		},
 	}
+}
+
+func (r *trRig) run(args ...string) (int, string, string) {
+	r.t.Helper()
+	return r.exec(newTrajectoryCommand(r.env()), append([]string{"trajectory"}, args...))
+}
+
+func (r *trRig) exec(cmd *cobra.Command, args []string) (int, string, string) {
+	r.t.Helper()
 	var out, errOut bytes.Buffer
 	root := &cobra.Command{Use: "lighthouse", SilenceUsage: true, SilenceErrors: true}
-	root.AddCommand(newTrajectoryCommand(env))
+	root.AddCommand(cmd)
 	root.SetOut(&out)
 	root.SetErr(&errOut)
-	root.SetArgs(append([]string{"trajectory"}, args...))
+	root.SetArgs(args)
 	return execute(root, &errOut), out.String(), errOut.String()
 }
 
@@ -275,7 +298,16 @@ func TestTrajectoryJSON(t *testing.T) {
 		`"answers":[],"takeovers":[],` +
 		`"by_cause":[` +
 		`{"cause":"active","duration":1800,"estimate":false,"running":false,"inclusive_ci_review":false},` +
-		`{"cause":"human","duration":10200,"estimate":false,"running":true,"inclusive_ci_review":false}]}` + "\n"
+		`{"cause":"human","duration":10200,"estimate":false,"running":true,"inclusive_ci_review":false}],` +
+		`"clocks":[` +
+		`{"name":"dev_shape","state":"not_measurable","value":null,"reason":"no_linked_session"},` +
+		`{"name":"dev_interventions","state":"measured","value":1,"reason":""},` +
+		`{"name":"dev_verification","state":"not_measurable","value":null,"reason":"no_source"},` +
+		`{"name":"agent_active","state":"measured","value":1800,"reason":""},` +
+		`{"name":"agent_cost","state":"not_measurable","value":null,"reason":"no_usage"},` +
+		`{"name":"lead_from_created","state":"not_measurable","value":null,"reason":"no_created_time"},` +
+		`{"name":"lead_from_needs_mind","state":"not_applicable","value":null,"reason":"never_needs_mind"},` +
+		`{"name":"lead_from_todo","state":"running","value":12000,"reason":""}]}` + "\n"
 	if out != want {
 		t.Errorf("json =\n%s\nwant\n%s", out, want)
 	}
@@ -302,7 +334,7 @@ func TestTrajectoryDocFlagsAndOrder(t *testing.T) {
 		},
 	}
 	var b bytes.Buffer
-	if err := writeJSON(&b, newTrajectoryDoc(tl)); err != nil {
+	if err := writeJSON(&b, newTrajectoryDoc(tl, nil)); err != nil {
 		t.Fatal(err)
 	}
 	want := `{"window":{"start":"2026-11-20T09:00:00Z","end":"2026-11-20T12:00:00Z"},` +
@@ -312,7 +344,8 @@ func TestTrajectoryDocFlagsAndOrder(t *testing.T) {
 		`"takeovers":[{"at":"2026-11-20T11:00:00Z","session_id":2,"estimate":false,"reason":"session"}],` +
 		`"by_cause":[` +
 		`{"cause":"active","duration":3630,"estimate":false,"running":false,"inclusive_ci_review":true},` +
-		`{"cause":"pickup","duration":300,"estimate":true,"running":false,"inclusive_ci_review":false}]}` + "\n"
+		`{"cause":"pickup","duration":300,"estimate":true,"running":false,"inclusive_ci_review":false}],` +
+		`"clocks":[]}` + "\n"
 	if b.String() != want {
 		t.Errorf("json =\n%s\nwant\n%s", b.String(), want)
 	}

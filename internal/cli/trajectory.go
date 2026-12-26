@@ -56,7 +56,7 @@ func newTrajectoryCommand(env trajectoryEnv) *cobra.Command {
 	cmd := &cobra.Command{
 		Example: "  lighthouse trajectory 123",
 		Use:     "trajectory <issue> [--repo-dir <path>] [--db <path>] [--json]",
-		Short:   "Show the questions, answers, takeovers and wait time of one trajectory",
+		Short:   "Show the questions, answers, takeovers, wait time and clocks of one trajectory",
 		Long: "Show, for the trajectory of an issue, when each question, answer and takeover was and how\n" +
 			"the time of the trajectory divides over its causes: active, human, usage, ci_review,\n" +
 			"pickup and, when present, unexplained. A moment derived from a run instead of stored\n" +
@@ -65,6 +65,12 @@ func newTrajectoryCommand(env trajectoryEnv) *cobra.Command {
 			"so. The repo comes from the lighthouse.toml in --repo-dir (default .); the issue is read\n" +
 			"from the forge for its closing time. With --json it prints one line of JSON with the same\n" +
 			"moments and causes (durations in seconds, causes in the order above) instead.\n\n" +
+			"Under the heading Clocks follow the eight clocks of the issue, each with its value and unit\n" +
+			"or its state and reason: dev_shape, dev_interventions, dev_verification, agent_active,\n" +
+			"agent_cost, lead_from_created, lead_from_needs_mind and lead_from_todo. They are separate\n" +
+			"measurements and are never added together. Each call stores them in lighthouse.db\n" +
+			"(trajectory_clocks); the JSON has them as clocks: name, state, value (seconds, a count for\n" +
+			"dev_interventions, dollars for agent_cost; null when not measured) and reason.\n\n" +
 			"Exit: 0 printed | 1 a config, forge or database error, or no trajectory for the issue |\n" +
 			"2 wrong usage.",
 		Args: func(cmd *cobra.Command, args []string) error {
@@ -92,16 +98,7 @@ func newTrajectoryCommand(env trajectoryEnv) *cobra.Command {
 }
 
 func runTrajectory(ctx context.Context, env trajectoryEnv, dir, dbPath string, issue int, asJSON bool, out io.Writer) error {
-	repo, err := repoconfig.Load(dir)
-	if err != nil {
-		return err
-	}
-	if dbPath == "" {
-		if dbPath, err = store.DefaultPath(); err != nil {
-			return err
-		}
-	}
-	st, err := store.OpenShared(ctx, dbPath)
+	repo, st, err := openTrajectoryStore(ctx, dir, dbPath)
 	if err != nil {
 		return err
 	}
@@ -117,19 +114,38 @@ func runTrajectory(ctx context.Context, env trajectoryEnv, dir, dbPath string, i
 	if err != nil {
 		return err
 	}
-	is, err := f.Issue(ctx, issue)
+	times, err := forgeClockSource(f, repo)(ctx, issue)
 	if err != nil {
 		return fmt.Errorf("trajectory: read issue %d: %w", issue, err)
 	}
-	tl, err := telemetry.LoadTimeline(ctx, st.DB, id, is.ClosedAt, env.Now())
+	tl, clocks, err := measureClocks(ctx, st.DB, id, times, env.Now())
 	if err != nil {
 		return err
 	}
 	if asJSON {
-		return writeJSON(out, newTrajectoryDoc(tl))
+		return writeJSON(out, newTrajectoryDoc(tl, clocks))
 	}
-	_, err = io.WriteString(out, formatTimeline(tl))
+	_, err = io.WriteString(out, formatTimeline(tl)+formatClocks(clocks))
 	return err
+}
+
+// openTrajectoryStore loads the repo config of dir and opens the database (default the
+// lighthouse.db of the state directory).
+func openTrajectoryStore(ctx context.Context, dir, dbPath string) (repoconfig.Repo, *store.Store, error) {
+	repo, err := repoconfig.Load(dir)
+	if err != nil {
+		return repoconfig.Repo{}, nil, err
+	}
+	if dbPath == "" {
+		if dbPath, err = store.DefaultPath(); err != nil {
+			return repoconfig.Repo{}, nil, err
+		}
+	}
+	st, err := store.OpenShared(ctx, dbPath)
+	if err != nil {
+		return repoconfig.Repo{}, nil, err
+	}
+	return repo, st, nil
 }
 
 // trajectoryDoc is the --json form of the timeline. It is not the /api/telemetry/trajectories/{id}
@@ -142,6 +158,17 @@ type trajectoryDoc struct {
 	Answers   []trajectoryMoment   `json:"answers"`
 	Takeovers []trajectoryMoment   `json:"takeovers"`
 	ByCause   []trajectoryCauseDoc `json:"by_cause"`
+	Clocks    []trajectoryClockDoc `json:"clocks"`
+}
+
+// trajectoryClockDoc is one clock. Value is null unless the clock is measured or running:
+// seconds, a count for dev_interventions, dollars for agent_cost. The clocks are separate
+// measurements; the document holds no figure that adds them together.
+type trajectoryClockDoc struct {
+	Name   telemetry.ClockName  `json:"name"`
+	State  telemetry.ClockState `json:"state"`
+	Value  *float64             `json:"value"`
+	Reason string               `json:"reason"`
 }
 
 type trajectoryWindowDoc struct {
@@ -175,13 +202,22 @@ type trajectoryCauseDoc struct {
 	InclusiveCIReview bool            `json:"inclusive_ci_review"`
 }
 
-func newTrajectoryDoc(tl telemetry.TrajectoryTimeline) trajectoryDoc {
+func newTrajectoryDoc(tl telemetry.TrajectoryTimeline, clocks []telemetry.Clock) trajectoryDoc {
 	d := trajectoryDoc{
 		Window:    trajectoryWindowDoc{Start: tl.Window.Start.UTC(), End: tl.Window.End.UTC()},
 		Questions: make([]trajectoryQuestion, 0, len(tl.Questions)),
 		Answers:   trajectoryMoments(tl.Answers),
 		Takeovers: trajectoryMoments(tl.Takeovers),
 		ByCause:   []trajectoryCauseDoc{},
+		Clocks:    make([]trajectoryClockDoc, 0, len(clocks)),
+	}
+	for _, c := range clocks {
+		cd := trajectoryClockDoc{Name: c.Name, State: c.State, Reason: c.Reason}
+		if clockHasValue(c) {
+			v := c.Value
+			cd.Value = &v
+		}
+		d.Clocks = append(d.Clocks, cd)
 	}
 	for _, m := range tl.Questions {
 		d.Questions = append(d.Questions, trajectoryQuestion{At: m.At.UTC(), RunID: m.RunID,
@@ -250,4 +286,37 @@ func formatTimeline(tl telemetry.TrajectoryTimeline) string {
 		b.WriteByte('\n')
 	}
 	return b.String()
+}
+
+// clocksHeader heads the clock lines: the clocks are separate measurements.
+const clocksHeader = "Clocks (separate measurements, never added together)\n"
+
+func clockHasValue(c telemetry.Clock) bool {
+	return c.State == telemetry.ClockMeasured || c.State == telemetry.ClockRunning
+}
+
+// formatClocks prints the heading and one line per clock: its value with unit and state, or
+// its state and reason.
+func formatClocks(clocks []telemetry.Clock) string {
+	var b strings.Builder
+	b.WriteString(clocksHeader)
+	for _, c := range clocks {
+		if !clockHasValue(c) {
+			fmt.Fprintf(&b, "%s %s %s\n", c.Name, c.State, c.Reason)
+			continue
+		}
+		fmt.Fprintf(&b, "%s %s %s\n", c.Name, clockValue(c), c.State)
+	}
+	return b.String()
+}
+
+// clockValue is the value of a measured clock with its unit.
+func clockValue(c telemetry.Clock) string {
+	switch c.Name {
+	case telemetry.ClockDevInterventions:
+		return plural(int(c.Value), "intervention")
+	case telemetry.ClockAgentCost:
+		return fmt.Sprintf("%.2f USD", c.Value)
+	}
+	return (time.Duration(c.Value * float64(time.Second))).Round(time.Second).String()
 }
