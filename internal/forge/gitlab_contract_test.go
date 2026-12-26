@@ -289,6 +289,9 @@ func (g *gitlabFixture) AddPullHead(_ *testing.T, h forge.PullHead) {
 	}
 	m := map[string]any{"iid": h.Number, "state": mrState[h.State], "source_branch": h.HeadRef,
 		"source_project_id": source, "target_project_id": 1}
+	if h.HeadSHA != "" {
+		m["sha"] = h.HeadSHA
+	}
 	if h.MergedAt != "" {
 		m["merged_at"] = h.MergedAt
 	}

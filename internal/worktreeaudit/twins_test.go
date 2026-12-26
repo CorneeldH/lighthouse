@@ -72,7 +72,11 @@ func (f *gitFake) called(args ...string) bool {
 func probeWith(policy Policy, answer func([]string) *string, ref string, skip bool) (BranchProbe, *gitFake) {
 	f := &gitFake{answer: answer}
 	c := &collector{ctx: context.Background(), env: Env{Run: f.run}, policy: policy}
-	return c.probe(nil, "/repo", ref, skip), f
+	var merged *PullInfo
+	if skip {
+		merged = &PullInfo{HeadSHA: "abc123"}
+	}
+	return c.probe(nil, "/repo", ref, merged), f
 }
 
 var mainPolicy = Policy{DefaultBranch: "main"}
@@ -93,7 +97,7 @@ func TestProbeMeasuresTheRefNotTheBareName(t *testing.T) {
 	}
 	for _, want := range [][]string{
 		{"rev-list", "--count", "origin/feat-x", "--not", "--remotes"},
-		{"diff", "--name-only", "main...origin/feat-x"},
+		{"diff", "--name-only", "--no-renames", "main...origin/feat-x"},
 	} {
 		if !f.called(want...) {
 			t.Errorf("no call %v in %v", want, f.calls)
@@ -174,7 +178,7 @@ func TestProbeMeasuresAgainstTheDefaultBranch(t *testing.T) {
 		}
 		return ptr("")
 	}, "feat-x", false)
-	for _, want := range [][]string{{"rev-list", "--count", "trunk..feat-x"}, {"diff", "--name-only", "trunk...feat-x"}} {
+	for _, want := range [][]string{{"rev-list", "--count", "trunk..feat-x"}, {"diff", "--name-only", "--no-renames", "trunk...feat-x"}} {
 		if !f.called(want...) {
 			t.Errorf("no call %v in %v", want, f.calls)
 		}
@@ -388,7 +392,7 @@ func TestLatestTranscriptOfAMissingDirIsNone(t *testing.T) {
 
 // Review focus 5: no `~/.claude/sessions` is no sessions, not an error.
 func TestMissingSessionsDirIsNoSessions(t *testing.T) {
-	if got := loadSessions(filepath.Join(t.TempDir(), "missing")); len(got) != 0 {
+	if got, ok := loadSessions(filepath.Join(t.TempDir(), "missing")); len(got) != 0 || !ok {
 		t.Fatalf("sessions = %v, want none", got)
 	}
 }
@@ -418,7 +422,7 @@ func TestBrokenSessionJSONIsSkipped(t *testing.T) {
 		"/wt/d": {14, "d", "/wt/d"},
 		"/wt/h": {16, "h", "/wt/h"},
 	}
-	if got := loadSessions(dir); !reflect.DeepEqual(got, want) {
+	if got, ok := loadSessions(dir); !reflect.DeepEqual(got, want) || ok {
 		t.Fatalf("sessions = %v, want %v", got, want)
 	}
 }
