@@ -472,6 +472,7 @@ func slotBrake(slots, inUse int) *Brake {
 func TestBrakeMilestoneReserve(t *testing.T) {
 	const (
 		nodeName     = "node-a"
+		nodeLabel    = "a"
 		hostReason   = "milestone: 1 of 3 slots free, one kept for milestone work"
 		nodeReason   = "milestone: 1 of 3 slots free, one kept for milestone work on a"
 		slotsReason  = "slots: 3 of 3 in use"
@@ -482,7 +483,7 @@ func TestBrakeMilestoneReserve(t *testing.T) {
 	held := planned{Action: Action{Kind: KindResume, Repo: "o/a", Issue: 1, Trigger: triggerUsage}, holdsSlot: true, reserve: true}
 	nodeStart := planned{Action: Action{Kind: KindStart, Repo: "o/a", Issue: 1}, node: nodeName, reserve: true}
 	onNode := func(b *Brake, slots, inUse int) *Brake {
-		b.Nodes = map[string]NodeSlots{nodeName: {Name: "a", Slots: slots, InUse: inUse}}
+		b.Nodes = map[string]NodeSlots{nodeName: {Name: nodeLabel, Slots: slots, InUse: inUse}}
 		return b
 	}
 	cases := []struct {
