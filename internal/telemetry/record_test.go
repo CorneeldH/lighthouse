@@ -942,8 +942,6 @@ func TestRecordSessionKeepLink(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := trajectoryID(t, db, "o/r", 5)
-
 	keep := session("s1")
 	keep.KeepLink = true
 	keep.RecordedAt = t0.Add(time.Hour)
@@ -953,25 +951,38 @@ func TestRecordSessionKeepLink(t *testing.T) {
 		t.Fatalf("keep: new %v, err %v", isNew, err)
 	}
 	got := readSession(t, db, id)
-	if got.TrajectoryID.Int64 != want || got.Branch != "issue-5-x" || got.LinkBasis.String != "branch" ||
-		got.EndedAt.String != "2026-11-19T12:00:00Z" || got.RecordedAt != "2026-11-19T11:00:00Z" {
-		t.Errorf("keep: %+v; want trajectory %d kept, ended_at and recorded_at updated", got, want)
+	want := trajectoryID(t, db, "o/r", 5)
+	if got.TrajectoryID.Int64 != want || got.Branch != "issue-5-x" || got.LinkBasis.String != "branch" {
+		t.Errorf("keep: %+v; want trajectory %d kept", got, want)
 	}
+	if got.EndedAt.String != "2026-11-19T12:00:00Z" || got.RecordedAt != "2026-11-19T11:00:00Z" {
+		t.Errorf("keep: %+v; want ended_at and recorded_at updated", got)
+	}
+}
 
-	// Without KeepLink the session is unlinked (existing behaviour).
+func TestRecordSessionWithoutKeepLinkUnlinks(t *testing.T) {
+	ctx := context.Background()
+	db := openDB(t)
+	id, _, err := RecordSession(ctx, db, session("s1", Line{Branch: "issue-5-x"}))
+	if err != nil {
+		t.Fatal(err)
+	}
 	if _, _, err := RecordSession(ctx, db, session("s1")); err != nil {
 		t.Fatal(err)
 	}
 	if got := readSession(t, db, id); got.TrajectoryID.Valid || got.UnlinkedReason.String != "no_issue_number" {
 		t.Errorf("without KeepLink: %+v; want unlinked", got)
 	}
+}
 
-	// An existing unlinked session is linked by an issue line, also with KeepLink.
-	id2, _, err := RecordSession(ctx, db, session("s2", Line{Branch: "main"}))
+func TestRecordSessionKeepLinkLinksUnlinked(t *testing.T) {
+	ctx := context.Background()
+	db := openDB(t)
+	id, _, err := RecordSession(ctx, db, session("s2", Line{Branch: "main"}))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := readSession(t, db, id2); got.UnlinkedReason.String != "main_only" {
+	if got := readSession(t, db, id); got.UnlinkedReason.String != "main_only" {
 		t.Fatalf("s2 = %+v; want main_only", got)
 	}
 	link := session("s2", Line{Issue: 7})
@@ -979,7 +990,7 @@ func TestRecordSessionKeepLink(t *testing.T) {
 	if _, _, err := RecordSession(ctx, db, link); err != nil {
 		t.Fatal(err)
 	}
-	if got := readSession(t, db, id2); got.TrajectoryID.Int64 != trajectoryID(t, db, "o/r", 7) || got.UnlinkedReason.Valid {
+	if got := readSession(t, db, id); got.TrajectoryID.Int64 != trajectoryID(t, db, "o/r", 7) || got.UnlinkedReason.Valid {
 		t.Errorf("s2 after link = %+v; want trajectory 7", got)
 	}
 }
@@ -1014,5 +1025,21 @@ func TestRecordSessionChainPart(t *testing.T) {
 	}
 	if got := chain(); got.String != "part-2" {
 		t.Errorf("chain_part = %v, want part-2", got)
+	}
+}
+
+func TestRecordSessionKeepLinkCreatesNoTrajectory(t *testing.T) {
+	ctx := context.Background()
+	db := openDB(t)
+	if _, _, err := RecordSession(ctx, db, session("s1", Line{Branch: "issue-5-x"})); err != nil {
+		t.Fatal(err)
+	}
+	keep := session("s1", Line{Issue: 8})
+	keep.KeepLink = true
+	if _, _, err := RecordSession(ctx, db, keep); err != nil {
+		t.Fatal(err)
+	}
+	if n := count(t, db, `SELECT count(*) FROM trajectories`); n != 1 {
+		t.Errorf("trajectories = %d, want 1 (no orphan for issue 8)", n)
 	}
 }

@@ -303,8 +303,10 @@ func recordSessionTx(ctx context.Context, tx *sql.Tx, s SessionRecord) (int64, b
 	if err != nil {
 		return 0, false, err
 	}
-	keep := found && s.KeepLink && existing.trajectory.Valid
-	if found && !keep {
+	if found && s.KeepLink && existing.trajectory.Valid {
+		return keepSession(ctx, tx, existing.id, s)
+	}
+	if found {
 		if err := checkRetarget(ctx, tx, existing, repo, link.Issue); err != nil {
 			return 0, false, err
 		}
@@ -326,14 +328,6 @@ func recordSessionTx(ctx context.Context, tx *sql.Tx, s SessionRecord) (int64, b
 		ended = stamp(*s.EndedAt)
 	}
 
-	if keep {
-		if _, err := tx.ExecContext(ctx, `UPDATE sessions SET ended_at = ?, recorded_at = ?,
-				chain_part = COALESCE(NULLIF(?, ''), chain_part) WHERE id = ?`,
-			ended, stamp(s.RecordedAt), s.ChainPart, existing.id); err != nil {
-			return 0, false, fmt.Errorf("telemetry: update session: %w", err)
-		}
-		return existing.id, false, nil
-	}
 	if found {
 		if _, err := tx.ExecContext(ctx, `UPDATE sessions SET branch = ?, trajectory_id = ?, link_basis = ?,
 				unlinked_reason = ?, ended_at = ?, recorded_at = ?,
@@ -356,6 +350,20 @@ func recordSessionTx(ctx context.Context, tx *sql.Tx, s SessionRecord) (int64, b
 		return 0, false, fmt.Errorf("telemetry: insert session: %w", err)
 	}
 	return id, true, nil
+}
+
+// keepSession is the update of KeepLink: only ended_at, recorded_at and a given chain_part move.
+func keepSession(ctx context.Context, tx *sql.Tx, id int64, s SessionRecord) (int64, bool, error) {
+	var ended any
+	if s.EndedAt != nil {
+		ended = stamp(*s.EndedAt)
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE sessions SET ended_at = ?, recorded_at = ?,
+			chain_part = COALESCE(NULLIF(?, ''), chain_part) WHERE id = ?`,
+		ended, stamp(s.RecordedAt), s.ChainPart, id); err != nil {
+		return 0, false, fmt.Errorf("telemetry: update session: %w", err)
+	}
+	return id, false, nil
 }
 
 func (s SessionRecord) validate() error {
