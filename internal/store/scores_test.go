@@ -239,3 +239,11 @@ func TestScopeScoresRegistered(t *testing.T) {
 		checkDesignGroup(t, db, w.name, "label", "score_config_labels", w.labels)
 	}
 }
+
+func TestAdoptedRealizedIsRegistered(t *testing.T) {
+	db := openScoreDB(t)
+	w := designWant{"adopted_realized", "categorical", "none", false, nil, nil, "finding", "no,not_measurable,unknown,yes"}
+	checkDesignConfig(t, db, w)
+	checkDesignGroup(t, db, w.name, "subject_kind", "score_config_subjects", w.subjects)
+	checkDesignGroup(t, db, w.name, "label", "score_config_labels", w.labels)
+}

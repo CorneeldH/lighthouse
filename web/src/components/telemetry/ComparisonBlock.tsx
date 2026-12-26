@@ -59,7 +59,13 @@ export function ComparisonBlock({ block }: { block: Block }): JSX.Element {
               <tr>
                 <th scope="col">Group</th>
                 <th scope="col">Found</th>
-                <th scope="col">Adopted</th>
+                <th scope="col">Adopted (besluit)</th>
+                <th scope="col">
+                  Adopted (verwerkt)
+                  <span className="block text-xs font-normal text-muted-foreground">
+                    A changed section does not prove the finding is resolved.
+                  </span>
+                </th>
                 <th scope="col">Cost</th>
                 <th scope="col">Recovered</th>
                 <th scope="col">Recovery items</th>
@@ -77,6 +83,12 @@ export function ComparisonBlock({ block }: { block: Block }): JSX.Element {
                   </th>
                   <td><MeasureCell measure={g.found} format={percent} unit="reviews" /></td>
                   <td><MeasureCell measure={g.adopted} format={percent} unit="decided findings" /></td>
+                  <td>
+                    <MeasureCell measure={g.adopted_realized} format={percent} unit="adopted findings" />
+                    {g.adopted_unknown.value !== null && (
+                      <span className="block text-xs text-muted-foreground">{percent(g.adopted_unknown.value)} unknown</span>
+                    )}
+                  </td>
                   <td>
                     <MeasureCell measure={g.cost} format={money} />
                     <span className="block text-xs text-muted-foreground">

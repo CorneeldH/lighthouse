@@ -18,11 +18,14 @@ volle filter geldt voor Components en Trajectories; Timeline en Coverage nemen a
 - **Components.** Eén vergelijkingsblok per onderdeel: `plan_review` en `spec_review` (met en
   zonder review), `lane` (`sdd` tegen `native`), `model` en `harness` (een groep per waarde). Per
   groep het aantal trajecten (in een reviewblok ook het aantal reviews), en: *Found* (aandeel
-  reviews met minstens één bevinding), *Adopted* (overgenomen bevindingen van die met een besluit),
+  reviews met minstens één bevinding), *Adopted (besluit)* (overgenomen bevindingen van die met een
+  besluit), *Adopted (verwerkt)* (van de overgenomen plan- en spec-bevindingen met een oordeel: het
+  aandeel `yes` tegen `yes` plus `no`; eronder het aandeel *unknown* over alle oordelen, `not_measurable`
+  inbegrepen; de definitie staat in [scores.md](scores.md#de-score-adopted_realized-831)),
   *Cost* (mediaan van de trajectkosten, met `cost_kind`), *Recovered* (aandeel hersteld),
   *Recovery items* (gemiddeld aantal herstelacties), *Questions* (mediaan, alleen over trajecten
   met een run of sessie), *Active* en *Human wait* (mediaan in uren; de API levert seconden).
-  Found en Adopted gelden alleen in een reviewblok; elders staan ze als *n/a*. Kosten en afloop
+  Found en de twee Adopted-kolommen gelden alleen in een reviewblok; elders staan ze als *n/a*. Kosten en afloop
   tellen alleen over afgeronde trajecten: minstens één herstelmeting en geen met een open venster.
   Onder een reviewblok staat per groep het aantal bevindingen met de verdeling naar ernst, en
   hoeveel er open zijn gelaten (`left_open`) of nog geen besluit hebben (`undecided`).
@@ -79,7 +82,7 @@ gaten.
 Een maat zonder waarde heet *not measured*, nooit 0: er is geen bron, of geen enkel traject in de
 groep levert de waarde. De reden staat erbij (als tooltip in een cel, als tekst in Coverage). Een
 maat over minder dan vijf eenheden staat grijs met *too few* en de eenheid: *trajectories*, of
-*reviews* bij Found en *decided findings* bij Adopted. Vast *not measured*
+*reviews* bij Found, *decided findings* bij Adopted (besluit) en *adopted findings* bij Adopted (verwerkt). Vast *not measured*
 zijn:
 
 - de **reviewkosten**: een review legt zijn tokens niet apart vast, dus wat een plan- of
