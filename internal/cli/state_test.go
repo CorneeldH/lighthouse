@@ -3,7 +3,6 @@ package cli
 import (
 	"bytes"
 	"context"
-	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -344,7 +343,7 @@ const (
 
 // answerState is a fake GitHub with issue 7 in needs_action over an open need: do Vraag
 // (comment id 1, by "bot"), a host.toml that trusts the admin role, and "bot" as the token login.
-func answerState(t *testing.T) *forgetest.Server {
+func answerState(t *testing.T, question ...string) *forgetest.Server {
 	t.Helper()
 	hostToml := filepath.Join(t.TempDir(), "host.toml")
 	if err := os.WriteFile(hostToml, []byte("[dispatch]\nanswer_permissions = [\"admin\"]\n"), 0o600); err != nil {
@@ -355,7 +354,11 @@ func answerState(t *testing.T) *forgetest.Server {
 	srv := stateServer(t, []string{stateActionLbl}, "", "")
 	srv.Login = "bot"
 	srv.Roles = map[string]string{"bot": "admin"}
-	srv.AddComment(7, "bot", stateDoQuestion) // the first comment of the fake: id 1
+	body := stateDoQuestion
+	if len(question) > 0 {
+		body = question[0]
+	}
+	srv.AddComment(7, "bot", body) // the first comment of the fake: id 1
 	return srv
 }
 
@@ -404,13 +407,9 @@ func TestStateDoneRemovesLabel(t *testing.T) {
 	if code != 0 || errOut != "" {
 		t.Fatalf("state done = %d, %q, stderr %q; want 0", code, out, errOut)
 	}
-	if got := stateWrites(srv); len(got) != 1 || strings.Contains(got[0], "comments") {
-		t.Errorf("writes = %v, want one label write", got)
-	}
-	for _, p := range srv.Posts {
-		if strings.Contains(fmt.Sprint(p.Body), stateActionLbl) {
-			t.Errorf("write %s %s still names needs_action", p.Method, p.Path)
-		}
+	// Only needs_action is deleted: 2-area:x is neither deleted nor rewritten.
+	if got, want := stateWrites(srv), []string{"DELETE /repos/Owner/repo/issues/7/labels/" + stateActionLbl}; !reflect.DeepEqual(got, want) {
+		t.Errorf("writes = %v, want %v", got, want)
 	}
 }
 
@@ -422,5 +421,67 @@ func TestStateDoneQuestionPostsGedaan(t *testing.T) {
 	}
 	if got := lastBody(srv); got != "gedaan" {
 		t.Errorf("posted body = %q, want gedaan", got)
+	}
+}
+
+const (
+	stateChoiceQuestion = "🤖 Vraag · #7 · fase p · taak t\n\n**Vraag 1:** Welke kleur?\n- **1a)** Rood\n- **1b)** Blauw\n\n" +
+		"**Vraag 2:** Welke maat?\n- **2a)** Klein\n- **2b)** Groot\n\n**Max 1 comment als reactie.**"
+	statePusherQuestion = "🤖 Vraag\nneed: do\nsha: abc123\n\nMag de workflow mee?"
+)
+
+// Classification: logic. Red when --choice, --confirm or --text is dropped from the request, or
+// a refusal writes: each row is one answer to a Vraag and what lands (a comment, or a refusal
+// with exit 1 and nothing written).
+func TestStateAnswerFlags(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		question string
+		args     []string
+		code     int
+		posted   string // the comment body that lands; "" when nothing may
+	}{
+		{"choice", stateChoiceQuestion, []string{"--choice", "1,0"}, 0, "1. Welke kleur? → Blauw\n2. Welke maat? → Klein"},
+		{"choice out of range", stateChoiceQuestion, []string{"--choice", "1,5"}, 1, ""},
+		{"rights without confirm", statePusherQuestion, []string{"--text", "ja"}, 1, ""},
+		{"rights with confirm", statePusherQuestion, []string{"--text", "ja", "--confirm"}, 0, "ja"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			srv := answerState(t, tc.question)
+			code, out, _ := runState(t, srv, nil, append([]string{"answer", "7", "--question", "1"}, tc.args...)...)
+			if code != tc.code {
+				t.Fatalf("state answer = %d, %q; want %d", code, out, tc.code)
+			}
+			if tc.posted == "" {
+				if got := stateWrites(srv); got != nil || out == "" {
+					t.Errorf("writes = %v, stdout %q; want no write and a reason", got, out)
+				}
+				return
+			}
+			if got := lastBody(srv); got != tc.posted {
+				t.Errorf("posted body = %q, want %q", got, tc.posted)
+			}
+		})
+	}
+}
+
+// Classification: logic. Red when a config error stops being exit 2, before any forge call.
+func TestStateAnswerConfigErrorExit2(t *testing.T) {
+	for _, tc := range []struct{ name, toml string }{
+		{"missing lighthouse.toml", filepath.Join(t.TempDir(), "none.toml")},
+		{"empty label name", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			srv := answerState(t)
+			if tc.toml != "" {
+				t.Setenv("LIGHTHOUSE_TOML", tc.toml)
+			} else {
+				stateToml(t, "\n[labels]\nneeds_action = \"\"\n", false)
+			}
+			code, out, errOut := runState(t, srv, nil, "answer", "7", "--question", "1", "--text", "klaar")
+			if code != 2 || len(srv.Posts) != 0 {
+				t.Errorf("state answer = %d, %q, stderr %q, posts %v; want 2 and no write", code, out, errOut, srv.Posts)
+			}
+		})
 	}
 }

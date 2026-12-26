@@ -128,6 +128,7 @@ func newStateAnswerCommand(e *inboxEnv) *cobra.Command {
 		Annotations: agentNotes(annJSON, whyWritesJSON, annExit, whyParentExit),
 		Use:         "answer <nr> --question <id> [--choice 0,1] [--text \"...\"] [--confirm]",
 		Example:     "  lighthouse state answer 123 --question 456 --choice 0,1",
+		Long:        "--choice counts options from 0 per sub-question (0 is option a), while the posted answer numbers the sub-questions from 1.",
 		Short:       "Answer the open 🤖 Vraag with comment id <id> on issue <nr>; a refusal prints its reason and writes nothing",
 		Args:        cobra.ExactArgs(1),
 		RunE: func(c *cobra.Command, args []string) error {
@@ -142,7 +143,7 @@ func newStateAnswerCommand(e *inboxEnv) *cobra.Command {
 		},
 	}
 	cmd.Flags().Int64Var(&question, "question", 0, "comment id of the open Vraag")
-	cmd.Flags().IntSliceVar(&choice, "choice", nil, "with options: the option index (from 0) per sub-question, e.g. 0,1")
+	cmd.Flags().IntSliceVar(&choice, "choice", nil, "with options: the option index per sub-question, counted from 0 (0 is option a), e.g. 0,1; the posted answer numbers the sub-questions from 1")
 	cmd.Flags().StringVar(&text, "text", "", "without options: the answer in text")
 	cmd.Flags().BoolVar(&confirm, "confirm", false, "confirm an answer that grants rights")
 	_ = cmd.MarkFlagRequired("question")
