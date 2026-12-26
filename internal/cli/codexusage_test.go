@@ -42,6 +42,8 @@ func writeCodexConfig(t *testing.T, body string) {
 		t.Fatal(err)
 	}
 	t.Setenv("LIGHTHOUSE_TOML", path)
+	t.Setenv("LIGHTHOUSE_HOST_TOML", filepath.Join(t.TempDir(), "no-host.toml"))
+	t.Setenv("LIGHTHOUSE_STATE_DIR", "")
 }
 
 func codexReading(session, week int) usage.CodexState {

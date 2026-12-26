@@ -423,6 +423,8 @@ func writeConfig(t *testing.T, body string) {
 		t.Fatal(err)
 	}
 	t.Setenv("LIGHTHOUSE_TOML", path)
+	t.Setenv("LIGHTHOUSE_HOST_TOML", filepath.Join(t.TempDir(), "no-host.toml"))
+	t.Setenv("LIGHTHOUSE_STATE_DIR", "")
 }
 
 // readOf returns a read function for ReadBudget that records the timeout it was given.
@@ -528,5 +530,69 @@ func TestReadBudgetConfigUnreadable(t *testing.T) {
 		!strings.HasPrefix(out.Reason, "not measurable: config: ") || !strings.Contains(out.Reason, gone) ||
 		stderr != "codex-usage: "+strings.TrimPrefix(out.Reason, "not measurable: ")+"\n" {
 		t.Errorf("code = %d, outcome = %+v, stderr = %q", code, out, stderr)
+	}
+}
+
+// setHostLimits points the host config at a file with the given [codex_usage] body.
+func setHostLimits(t *testing.T, body string) {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "host.toml")
+	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("LIGHTHOUSE_HOST_TOML", path)
+}
+
+func TestLoadBudgetConfigHostLower(t *testing.T) {
+	writeConfig(t, "[codex_usage]\nreview_pct_session = 90\n")
+	setHostLimits(t, "[codex_usage]\nreview_pct_session = 0\n")
+	cfg, err := LoadBudgetConfig()
+	if err != nil || cfg.ReviewSession != 0 || cfg.SessionSource != "host" || cfg.WeekSource != "repo" {
+		t.Errorf("cfg = %+v, err = %v", cfg, err)
+	}
+}
+
+func TestLoadBudgetConfigRepoLower(t *testing.T) {
+	writeConfig(t, "[codex_usage]\nreview_pct_week = 40\n")
+	setHostLimits(t, "[codex_usage]\nreview_pct_week = 95\n")
+	cfg, err := LoadBudgetConfig()
+	if err != nil || cfg.ReviewWeek != 40 || cfg.WeekSource != "repo" {
+		t.Errorf("cfg = %+v, err = %v", cfg, err)
+	}
+}
+
+func TestLoadBudgetConfigTie(t *testing.T) {
+	writeConfig(t, "[codex_usage]\nreview_pct_week = 60\n")
+	setHostLimits(t, "[codex_usage]\nreview_pct_week = 60\n")
+	cfg, err := LoadBudgetConfig()
+	if err != nil || cfg.ReviewWeek != 60 || cfg.WeekSource != "repo" {
+		t.Errorf("cfg = %+v, err = %v", cfg, err)
+	}
+}
+
+func TestLoadBudgetConfigNoHost(t *testing.T) {
+	writeConfig(t, "")
+	for name, setup := range map[string]func(){
+		"no file":  func() {},
+		"no table": func() { setHostLimits(t, "[usage]\nhalt_pct_session = 90\n") },
+	} {
+		setup()
+		cfg, err := LoadBudgetConfig()
+		if err != nil || cfg.SessionSource != "repo" || cfg.WeekSource != "repo" {
+			t.Errorf("%s: cfg = %+v, err = %v", name, cfg, err)
+		}
+	}
+}
+
+func TestLoadBudgetConfigHostErrorKeepsTimeout(t *testing.T) {
+	writeConfig(t, "[codex_usage]\napp_server_timeout_seconds = 7\nreview_pct_week = 40\n")
+	setHostLimits(t, "[codex_usage]\nreview_pct_week = 500\n")
+	cfg, err := LoadBudgetConfig()
+	var hostErr *HostLimitError
+	if !errors.As(err, &hostErr) {
+		t.Fatalf("err = %v, want *HostLimitError", err)
+	}
+	if cfg.Timeout != 7*time.Second || cfg.ReviewWeek != 40 || cfg.WeekSource != "repo" {
+		t.Errorf("cfg = %+v", cfg)
 	}
 }

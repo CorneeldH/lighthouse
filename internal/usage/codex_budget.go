@@ -3,9 +3,11 @@ package usage
 import (
 	"context"
 	"fmt"
+	"os"
 	"time"
 
 	"github.com/CorneeldH/lighthouse/internal/config"
+	"github.com/CorneeldH/lighthouse/internal/hostconfig"
 )
 
 // BudgetThresholds are the review thresholds in percent, as `budget` printed them.
@@ -100,7 +102,16 @@ type BudgetConfig struct {
 	Timeout       time.Duration // app_server_timeout_seconds, per home
 	ReviewSession int           // review_pct_session
 	ReviewWeek    int           // review_pct_week
+	// SessionSource and WeekSource say where the limit came from: "host" or "repo".
+	SessionSource, WeekSource string
 }
+
+// HostLimitError is a host limit source that is present but unreadable or invalid. The
+// BudgetConfig returned with it holds the repo values.
+type HostLimitError struct{ Err error }
+
+func (e *HostLimitError) Error() string { return "host limit: " + e.Err.Error() }
+func (e *HostLimitError) Unwrap() error { return e.Err }
 
 // LoadBudgetConfig reads [codex_usage] from lighthouse.toml, with the defaults of the config
 // reader. The error says what is wrong with the file or a key.
@@ -126,7 +137,23 @@ func LoadBudgetConfig() (BudgetConfig, error) {
 		}
 		n[i] = int(got)
 	}
-	return BudgetConfig{Timeout: time.Duration(n[0]) * time.Second, ReviewSession: n[1], ReviewWeek: n[2]}, nil
+	cfg := BudgetConfig{
+		Timeout: time.Duration(n[0]) * time.Second, ReviewSession: n[1], ReviewWeek: n[2],
+		SessionSource: "repo", WeekSource: "repo",
+	}
+	host, present, err := ResolveHostLimits(hostconfig.Path(), os.Getenv("LIGHTHOUSE_STATE_DIR"))
+	if err != nil {
+		return cfg, &HostLimitError{Err: err}
+	}
+	if present {
+		if host.Session != nil && *host.Session < cfg.ReviewSession {
+			cfg.ReviewSession, cfg.SessionSource = *host.Session, "host"
+		}
+		if host.Week != nil && *host.Week < cfg.ReviewWeek {
+			cfg.ReviewWeek, cfg.WeekSource = *host.Week, "host"
+		}
+	}
+	return cfg, nil
 }
 
 // ReadBudget reads the config and the reading, and decides. read gets the time per home. The
