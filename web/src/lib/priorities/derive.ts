@@ -370,6 +370,54 @@ export function depsInView(
   }
 }
 
+// Every issue that cannot move: it carries blocked_external, or it waits (directly or through a
+// chain, following edges from blocker to blocked) on such an issue. The ordinary blocker of a stuck
+// issue is not stuck. Breadth-first with a visited set, so a cycle ends.
+export function stuckKeys(repos: Repo[], graph: Graph): Set<NodeKey> {
+  const out = new Map<NodeKey, NodeKey[]>()
+  for (const e of graph.edges) {
+    const l = out.get(e.from)
+    if (l) l.push(e.to)
+    else out.set(e.from, [e.to])
+  }
+  const stuck = new Set<NodeKey>(
+    repos.flatMap((r) =>
+      (r.issues ?? []).filter((i) => i.labels?.includes('blocked_external')).map((i) => keyOf(r.slug, i.number)),
+    ),
+  )
+  const queue = [...stuck]
+  for (let i = 0; i < queue.length; i++) {
+    for (const to of out.get(queue[i]) ?? []) {
+      if (stuck.has(to)) continue
+      stuck.add(to)
+      queue.push(to)
+    }
+  }
+  return stuck
+}
+
+// What the Dependencies tab shows of the selected repos, in two lists: stuck (the issue carries
+// blocked_external or waits on one that is stuck, see stuckKeys) and ready (the rest in view). In
+// view = not an external grey card, repo selected, and its milestone key in milestoneFilter (null or
+// absent = all; a closed milestone counts as backlog, like statusBoard). The stuck set is computed
+// on the whole graph, so a stuck issue stays stuck when its blocker falls outside the filter.
+export function depsSplit(
+  repos: Repo[],
+  graph: Graph,
+  selected: ReadonlySet<string>,
+  milestoneFilter: ReadonlySet<string> | null = null,
+): { ready: GNode[]; stuck: GNode[] } {
+  const stuck = stuckKeys(repos, graph)
+  const inView = [...graph.nodes.values()].filter((n) => {
+    if (n.external || !selected.has(n.repo)) return false
+    if (milestoneFilter == null) return true
+    const key =
+      n.milestone && isOpenMilestone(n.milestone) ? milestoneKey(n.repo, n.milestone.number) : MILESTONE_FILTER_BACKLOG
+    return milestoneFilter.has(key)
+  })
+  return { ready: inView.filter((n) => !stuck.has(n.key)), stuck: inView.filter((n) => stuck.has(n.key)) }
+}
+
 export function isShaping(description: string, issueCount: number): boolean {
   if (issueCount === 0) return true
   return description.split(/\r?\n/).some((l) => l.trim().toLowerCase() === 'status: shaping')
