@@ -50,6 +50,7 @@ type Dispatch struct {
 	MaxSoftware       int      // maximum concurrent software runs
 	MinMemAvailableGB int      // free memory below which no run starts
 	ReservePerRunGB   int      // memory reserved per running run
+	MemoryMaxGB       int      // memory limit of the unit of a run, in GiB; 0 passes none
 	Night             string   // night window as "HH:MM-HH:MM"
 	MaxRuntime        time.Duration
 	MaxWait           time.Duration
@@ -219,6 +220,7 @@ type rawDispatch struct {
 	MaxSoftware       *int     `toml:"max_software"`
 	MinMemAvailableGB *int     `toml:"min_mem_available_gb"`
 	ReservePerRunGB   *int     `toml:"reserve_per_run_gb"`
+	MemoryMaxGB       *int     `toml:"memory_max_gb"`
 	Night             *string  `toml:"night"`
 	MaxRuntime        *string  `toml:"max_runtime"`
 	MaxWait           *string  `toml:"max_wait"`
@@ -343,7 +345,10 @@ func loadLimits(d *Dispatch, r rawDispatch) error {
 	if err := setNonNegative("dispatch.min_mem_available_gb", r.MinMemAvailableGB, &d.MinMemAvailableGB); err != nil {
 		return err
 	}
-	return setNonNegative("dispatch.reserve_per_run_gb", r.ReservePerRunGB, &d.ReservePerRunGB)
+	if err := setNonNegative("dispatch.reserve_per_run_gb", r.ReservePerRunGB, &d.ReservePerRunGB); err != nil {
+		return err
+	}
+	return setNonNegative("dispatch.memory_max_gb", r.MemoryMaxGB, &d.MemoryMaxGB)
 }
 
 func loadNight(d *Dispatch, r rawDispatch) error {
