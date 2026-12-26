@@ -55,22 +55,31 @@ func Measure(ctx context.Context, db *sql.DB, comments []protocol.Comment, repo 
 			rec = readRecord(f.recPath)
 			records[f.recPath] = rec
 		}
-		v := rec.judge(f, comments, issue)
-		line := fmt.Sprintf("realized #%d %s: %s — %s", issue, f.key, v.Label, v.Reason)
-		err = telemetry.RecordScore(ctx, db, telemetry.ScoreRecord{
-			Origin: telemetry.Origin{Source: scoreSource, SourceID: sourceID, RecordedAt: now},
-			Repo:   repo, Name: scoreName, Label: v.Label,
-			SubjectKind: telemetry.SubjectFinding, SubjectID: strconv.FormatInt(f.id, 10),
-			Annotator: telemetry.AnnotatorCode,
-		})
-		if err != nil {
-			line += fmt.Sprintf(" (not recorded: %s)", oneLine(err.Error()))
-		}
-		if _, err := fmt.Fprintln(out, line); err != nil {
+		if _, err := fmt.Fprintln(out, judgeAndRecord(ctx, db, rec, f, comments, repo, issue, now)); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// judgeAndRecord judges one finding, writes its score and returns the output line. A record that
+// cannot be read now may be readable later: no verdict, so a later run tries again.
+func judgeAndRecord(ctx context.Context, db *sql.DB, rec *recordDoc, f adopted, comments []protocol.Comment, repo string, issue int, now time.Time) string {
+	if rec.retry != "" {
+		return fmt.Sprintf("realized #%d %s: not judged, tries again later — %s", issue, f.key, rec.retry)
+	}
+	v := rec.judge(f, comments, issue)
+	line := fmt.Sprintf("realized #%d %s: %s — %s", issue, f.key, v.Label, v.Reason)
+	id := strconv.FormatInt(f.id, 10)
+	err := telemetry.RecordScore(ctx, db, telemetry.ScoreRecord{
+		Origin: telemetry.Origin{Source: scoreSource, SourceID: repo + ":" + id + ":" + scoreName, RecordedAt: now},
+		Repo:   repo, Name: scoreName, Label: v.Label,
+		SubjectKind: telemetry.SubjectFinding, SubjectID: id, Annotator: telemetry.AnnotatorCode,
+	})
+	if err != nil {
+		line += fmt.Sprintf(" (not recorded: %s)", oneLine(err.Error()))
+	}
+	return line
 }
 
 // adoptedWhere selects the adopted findings of the plan and spec reviews of one trajectory
@@ -129,16 +138,16 @@ type recordDoc struct {
 	file      string // the reviewed file, the file of its chain
 	artefacts []any  // hash per round, null for a round without a snapshot
 	hasArte   bool
-	err       string // the record cannot be read
+	err       string // the record is no usable JSON: a permanent not_measurable
+	retry     string // record.json or <kind>.md cannot be read: no verdict, a later run retries
 	final     string // content of <kind>.md next to the record
-	finalErr  string
 }
 
 func readRecord(path string) *recordDoc {
 	d := &recordDoc{dir: filepath.Dir(path)}
 	data, err := os.ReadFile(path)
 	if err != nil {
-		d.err = "record unreadable: " + oneLine(err.Error())
+		d.retry = "record unreadable: " + oneLine(err.Error())
 		return d
 	}
 	var raw map[string]any
@@ -156,7 +165,7 @@ func readRecord(path string) *recordDoc {
 	if body, err := os.ReadFile(filepath.Join(d.dir, d.kind+".md")); err == nil {
 		d.final = string(body)
 	} else {
-		d.finalErr = d.kind + ".md next to the record is unreadable"
+		d.retry = d.kind + ".md next to the record is unreadable: " + oneLine(err.Error())
 	}
 	return d
 }
@@ -175,9 +184,6 @@ func (d *recordDoc) judge(f adopted, cs []protocol.Comment, issue int) Verdict {
 	reviewed, nm := d.reviewed(cs, round)
 	if nm != "" {
 		return Verdict{LabelNotMeasurable, nm}
-	}
-	if d.finalErr != "" {
-		return Verdict{LabelNotMeasurable, d.finalErr}
 	}
 	if d.file == "" {
 		return Verdict{LabelNotMeasurable, "record names no " + d.kind + " file"}

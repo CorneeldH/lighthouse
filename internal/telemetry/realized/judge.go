@@ -1,6 +1,8 @@
-// Package realized judges, without I/O, whether a review finding was processed:
-// whether the artefact section it names changed between the reviewed and the
-// last version, or whether the decision refers to another issue.
+// Package realized judges whether a review finding was processed: whether the
+// artefact section it names changed between the reviewed and the last version,
+// or whether the decision refers to another issue. Judge and Section are pure;
+// Measure reads the database, the record files and the issue comments, and
+// writes the scores.
 package realized
 
 import (
@@ -26,7 +28,7 @@ type Verdict struct {
 var (
 	headingRe = regexp.MustCompile(`^(#{1,6})[ \t]+(.*?)[ \t]*#*[ \t]*$`)
 	numberRe  = regexp.MustCompile(`^\d+(\.\d+)*\.?[ \t]+`)
-	taskRe    = regexp.MustCompile(`(?i)^task\s+\d+`)
+	taskRe    = regexp.MustCompile(`(?i)^(task|taak)\s+\d+`)
 	// The boundary keeps colour codes such as #1f2937 and entities out.
 	refRe = regexp.MustCompile(`(^|[^\w&])#([1-9][0-9]*)\b`)
 )
@@ -34,7 +36,7 @@ var (
 // Section returns the text of the section whose heading (levels 1-6, outside
 // code blocks) contains name, case-insensitive and without heading numbering,
 // up to the next heading of equal or higher level. When nothing matches and
-// name starts with "Task <n>", the heading that starts with that token wins.
+// name starts with "Task <n>" or "Taak <n>", the heading that starts with that token wins.
 func Section(markdown, name string) (string, bool) {
 	want := strings.ToLower(strings.TrimSpace(name))
 	if want == "" {

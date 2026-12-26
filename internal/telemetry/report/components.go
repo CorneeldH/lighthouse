@@ -142,6 +142,7 @@ const (
 	ReasonNoReviews     = "no reviews"
 	ReasonNoDecisions   = "no findings with a decision"
 	ReasonNoRealized    = "no adopted findings with a realized verdict"
+	ReasonOnlyUnknown   = "adopted findings judged, none with a yes or no verdict"
 	ReasonNoCost        = "no closed trajectories with a priced cost"
 	ReasonNoClosed      = "no closed trajectories"
 	ReasonNoTimeline    = "no closed trajectories with a run or session"
@@ -388,12 +389,20 @@ func reviewMeasures(g *Group, ts []*Trajectory, component string) {
 	}
 	g.Found = ratio(found, g.Reviews, ReasonNoReviews)
 	g.Adopted = ratio(adopted, decided, ReasonNoDecisions)
-	g.AdoptedRealized = ratio(verdicts.yes, verdicts.yes+verdicts.no, ReasonNoRealized)
+	g.AdoptedRealized = ratio(verdicts.yes, verdicts.yes+verdicts.no, verdicts.emptyReason())
 	g.AdoptedUnknown = ratio(verdicts.unknown, verdicts.yes+verdicts.no+verdicts.unknown, ReasonNoRealized)
 }
 
 // realizedTally counts the adopted_realized verdicts of adopted findings.
 type realizedTally struct{ yes, no, unknown int }
+
+// emptyReason is why the yes/no rate has no value: no verdict at all, or only unknown ones.
+func (t *realizedTally) emptyReason() string {
+	if t.unknown > 0 {
+		return ReasonOnlyUnknown
+	}
+	return ReasonNoRealized
+}
 
 func (t *realizedTally) add(label string) {
 	switch label {

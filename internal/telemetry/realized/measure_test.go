@@ -18,8 +18,9 @@ import (
 )
 
 const (
-	testRepo = "o/r"
-	testFile = ".lighthouse/work/plans/p.md"
+	keyArtefacts = "round_artefacts"
+	testRepo     = "o/r"
+	testFile     = ".lighthouse/work/plans/p.md"
 )
 
 var testNow = time.Date(2026, 12, 26, 12, 0, 0, 0, time.UTC)
@@ -76,7 +77,7 @@ func newAttempt(t *testing.T, final string, reviewed ...string) *attempt {
 	for i, c := range reviewed {
 		hashes[i] = protocol.ArtefactHash([]byte(c))
 	}
-	a.rec = map[string]any{"kind": "plan", "plan": testFile, "round_artefacts": hashes}
+	a.rec = map[string]any{"kind": "plan", "plan": testFile, keyArtefacts: hashes}
 	if err := os.WriteFile(filepath.Join(a.dir, "plan.md"), []byte(final), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -138,6 +139,13 @@ func scores(t *testing.T, db *sql.DB) []scoreRow {
 	return out
 }
 
+func wantNotMeasurable(t *testing.T, db *sql.DB) {
+	t.Helper()
+	if got := scores(t, db); len(got) != 1 || got[0].Label != LabelNotMeasurable {
+		t.Fatalf("scores %+v, want one not_measurable", got)
+	}
+}
+
 func measure(t *testing.T, db *sql.DB, cs []protocol.Comment, issue int) string {
 	t.Helper()
 	var out bytes.Buffer
@@ -197,15 +205,13 @@ func TestMeasureIsIdempotent(t *testing.T) {
 func TestMeasureRecordWithoutRoundArtefacts(t *testing.T) {
 	db := openDB(t)
 	a := newAttempt(t, planDoc("a", "b"))
-	delete(a.rec, "round_artefacts")
+	delete(a.rec, keyArtefacts)
 	a.round(t, 1, "Task 1")
 	addFinding(t, db, 7, "r1-f1", "adopted", a.write(t))
 
 	out := measure(t, db, nil, 7)
 
-	if got := scores(t, db); len(got) != 1 || got[0].Label != "not_measurable" {
-		t.Fatalf("scores %+v, want one not_measurable", got)
-	}
+	wantNotMeasurable(t, db)
 	if !strings.Contains(out, "realized #7 r1-f1: not_measurable — record has no round_artefacts") {
 		t.Errorf("output %q does not name round_artefacts", out)
 	}
@@ -215,15 +221,13 @@ func TestMeasureRecordWithoutRoundArtefacts(t *testing.T) {
 func TestMeasureNullRoundEntry(t *testing.T) {
 	db := openDB(t)
 	a := newAttempt(t, planDoc("a", "b"))
-	a.rec["round_artefacts"] = []any{nil}
+	a.rec[keyArtefacts] = []any{nil}
 	a.round(t, 1, "Task 1")
 	addFinding(t, db, 7, "r1-f1", "adopted", a.write(t))
 
 	measure(t, db, nil, 7)
 
-	if got := scores(t, db); len(got) != 1 || got[0].Label != "not_measurable" {
-		t.Fatalf("scores %+v, want one not_measurable", got)
-	}
+	wantNotMeasurable(t, db)
 }
 
 // A finding of round 2 is compared with the version round 2 read, not with the one of round 1.
@@ -321,4 +325,69 @@ func TestHasAdopted(t *testing.T) {
 			t.Errorf("HasAdopted(#%d) = %v, %v; want %v", issue, got, err, want)
 		}
 	}
+}
+
+// A record that cannot be read gives no score, only a line, so a later run retries; once it can
+// be read the verdict is written. Red when an unreadable record writes a permanent not_measurable.
+func TestMeasureUnreadableRecordWritesNoScore(t *testing.T) {
+	db := openDB(t)
+	reviewed, final := planDoc("old", "b"), planDoc("new", "b")
+	a := newAttempt(t, final, reviewed)
+	a.round(t, 1, "Task 1")
+	path := a.write(t)
+	addFinding(t, db, 7, "r1-f1", "adopted", path)
+	moved := path + ".moved"
+	if err := os.Rename(path, moved); err != nil {
+		t.Fatal(err)
+	}
+	cs := []protocol.Comment{version(t, 1, reviewed), version(t, 2, final)}
+
+	out := measure(t, db, cs, 7)
+
+	if got := scores(t, db); len(got) != 0 {
+		t.Fatalf("scores %+v, want none", got)
+	}
+	if !strings.Contains(out, "realized #7 r1-f1: not judged") || !strings.Contains(out, "record unreadable") {
+		t.Errorf("output %q does not say why", out)
+	}
+	if err := os.Rename(moved, path); err != nil {
+		t.Fatal(err)
+	}
+	measure(t, db, cs, 7)
+	if got := scores(t, db); len(got) != 1 || got[0].Label != LabelYes {
+		t.Errorf("after the record is back: scores %+v, want one yes", got)
+	}
+}
+
+// The copy of the document next to the record that cannot be read also gives no score.
+func TestMeasureUnreadableDocumentWritesNoScore(t *testing.T) {
+	db := openDB(t)
+	a := newAttempt(t, planDoc("a", "b"), planDoc("a", "b"))
+	a.round(t, 1, "Task 1")
+	path := a.write(t)
+	addFinding(t, db, 7, "r1-f1", "adopted", path)
+	if err := os.Remove(filepath.Join(a.dir, "plan.md")); err != nil {
+		t.Fatal(err)
+	}
+
+	out := measure(t, db, nil, 7)
+
+	if got := scores(t, db); len(got) != 0 {
+		t.Fatalf("scores %+v, want none", got)
+	}
+	if !strings.Contains(out, "plan.md next to the record is unreadable") {
+		t.Errorf("output %q does not say why", out)
+	}
+}
+
+// A readable record whose version is not in the chain stays a genuine not_measurable score.
+func TestMeasureVersionNotInChainIsStored(t *testing.T) {
+	db := openDB(t)
+	a := newAttempt(t, planDoc("a", "b"), planDoc("a", "b"))
+	a.round(t, 1, "Task 1")
+	addFinding(t, db, 7, "r1-f1", "adopted", a.write(t))
+
+	measure(t, db, nil, 7)
+
+	wantNotMeasurable(t, db)
 }

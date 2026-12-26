@@ -59,6 +59,8 @@ func TestJudgeColourCodeIsNoReference(t *testing.T) {
 	}
 }
 
+const sectionBody = "body\n"
+
 func TestSection(t *testing.T) {
 	doc := "# Spec\n\n## 3. Ontwerp\nregel een\n```\n# geen kop\n```\n### Detail\nonder\n\n## 4. Tests\nandere\n"
 	tests := []struct {
@@ -71,6 +73,9 @@ func TestSection(t *testing.T) {
 		{"missing heading", doc, "Rollout", "", false},
 		{"hash in code block is no heading", doc, "geen kop", "", false},
 		{"task token fallback", "## Task 2: Zuivere functie\nbody\n## Task 3: Ander\nx\n", "Task 2", "body\n", true},
+		{"taak token fallback with a line suffix", "### Taak 2: Foo\nbody\n### Taak 3: Bar\nx\n", "Taak 2 regel dev_shape", sectionBody, true},
+		{"taak 2 does not find taak 20", "### Taak 20: Foo\nbody\n", "Taak 2 regel x", "", false},
+		{"taak token with a step suffix", "### Taak 5: Foo\nbody\n", "Taak 5 Stap 2", sectionBody, true},
 		{"task token needs prefix", "## Intro Task 2\nbody\n", "Task 2 extra", "", false},
 	}
 	for _, tc := range tests {

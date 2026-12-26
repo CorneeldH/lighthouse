@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -341,10 +343,18 @@ func addAdopted(t *testing.T, r *rig) {
 		t.Fatal(err)
 	}
 	defer func() { _ = st.Close() }()
+	// A readable record without round_artefacts: a genuine not_measurable verdict.
+	rec := filepath.Join(t.TempDir(), "record.json")
+	if err := os.WriteFile(rec, []byte(`{"kind":"plan","plan":"p.md"}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(filepath.Dir(rec), "plan.md"), []byte("# P\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	_, _, err = telemetry.RecordFinding(context.Background(), st.DB, telemetry.FindingRecord{
 		Origin: telemetry.Origin{Source: "index", SourceID: "3:r1-f1", RecordedAt: r.now},
 		Repo:   "o/r", Issue: 3, Component: "plan_review", FindingKey: "r1-f1", Severity: "MAJOR",
-		Decision: "adopted", RecordPath: "/nonexistent/record.json", RecordSum: "x",
+		Decision: "adopted", RecordPath: rec, RecordSum: "x",
 	})
 	if err != nil {
 		t.Fatal(err)

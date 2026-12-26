@@ -45,7 +45,8 @@ func stamp(d time.Duration) string { return t0.Add(d).UTC().Format(time.RFC3339)
 
 const source = "e2efixture"
 
-// seed writes the fixture rows into db in one transaction.
+// seed writes the fixture rows into db in one transaction; the adopted_realized score goes in
+// after it commits.
 func seed(ctx context.Context, db *sql.DB) error {
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {

@@ -579,3 +579,23 @@ func TestAdoptedRealizedEmptyHasReasonNotZero(t *testing.T) {
 		t.Errorf("reason %q; want %q", g.AdoptedRealized.Reason, ReasonNoRealized)
 	}
 }
+
+// Only unknown verdicts: the share is 100% unknown, so the realized rate says why it is empty and
+// not that there are no verdicts. Red when the reason is the one of no verdicts at all.
+func TestAdoptedRealizedOnlyUnknownHasItsOwnReason(t *testing.T) {
+	db, f := newFixture(t)
+	a := f.addTrajectory("o/r", 1, withPlan(2))
+	_, path := f.addReview(a, "plan_review", at(0), 2)
+	for i, label := range []string{"unknown", "not_measurable"} {
+		key := fmt.Sprintf("k%d", i)
+		f.addFinding(a, "plan_review", key, "high", "adopted", path)
+		f.addRealized(key, label)
+	}
+
+	g := groupOf(t, blockOf(t, Components(load(t, db), Filter{}), "plan_review"), "with")
+	wantNull(t, "realized", g.AdoptedRealized, 0)
+	if g.AdoptedRealized.Reason != ReasonOnlyUnknown {
+		t.Errorf("reason %q; want %q", g.AdoptedRealized.Reason, ReasonOnlyUnknown)
+	}
+	wantValue(t, "unknown share", g.AdoptedUnknown, 1, 2)
+}

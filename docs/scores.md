@@ -107,7 +107,15 @@ verwijzing is `#<nr>` met `<nr>` ongelijk aan het issue zelf.
 Een `finding_key` die niet de vorm `r<n>-f<m>` heeft, of een ronde zonder sectie voor de bevinding, geeft `unknown` met reden.
 `not_measurable` volgt als een versie ontbreekt: geen keten, `round_artefacts` ontbreekt of de entry is leeg, de gereviewde of
 laatste hash staat niet als complete versie in de keten, of `<kind>.md` ontbreekt naast het record. De reden staat in de
-uitvoerregel van de meting (`realized #<issue> <key>: <label> — <reden>`); een mislukte schrijf is een logregel en blokkeert niets.
+uitvoerregel van de meting (`realized #<issue> <key>: <label> — <reden>`). Die regel zie je alleen bij een handmatige
+`lighthouse measure-recovery`; het geplande pad gooit de uitvoer weg, dus daar blijft alleen het label over. Een mislukte schrijf is
+een logregel en blokkeert niets.
+
+**Wat niet beoordeeld wordt.** Een `record.json` of `<kind>.md` dat niet te lezen is (een verplaatste dataroot, een hub-rij met een
+vreemd of leeg `record_path`) geeft geen score maar alleen een uitvoerregel `not judged, tries again later`; een latere meting
+probeert het opnieuw. Alleen merges in het meetvenster, of met een open herstelrij, worden beoordeeld: de historie wordt niet
+bijgevuld. De terugval op `Task <n>` of `Taak <n>` vergelijkt de héle taaksectie, dus elke wijziging in die taak geeft `yes` voor
+elke bevinding die die taak noemt.
 
 **Bij het cijfer.** Een gewijzigde sectie bewijst niet dat de bevinding is opgelost. In de Components-tab telt *Adopted (verwerkt)*
 `yes / (yes + no)` over de overgenomen bevindingen met een oordeel; `unknown` en `not_measurable` staan apart als aandeel *unknown*
