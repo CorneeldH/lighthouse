@@ -39,7 +39,7 @@ func TestEffectiveDefaults(t *testing.T) {
 		{PointDecisionsChange, nil, KindHuman},
 	}
 	for _, c := range cases {
-		got, err := Effective(c.point, s, c.host)
+		got, err := Effective(c.point, s, c.host, nil)
 		if got != c.want || err != nil {
 			t.Errorf("Effective(%s) = %s, %v; want %s", c.point, got, err, c.want)
 		}
@@ -50,7 +50,7 @@ func TestEffectiveDefaults(t *testing.T) {
 func TestEffectiveSettingWins(t *testing.T) {
 	s := mustSettings(t, "[decisions.workflow-push]\ndecider = \"rule\"\n")
 	host := hostWith(hostconfig.ReviewEnforce, 1)
-	if got, err := Effective(PointWorkflowPush, s, host); got != KindRule || err != nil {
+	if got, err := Effective(PointWorkflowPush, s, host, nil); got != KindRule || err != nil {
 		t.Errorf("Effective = %s, %v; want rule", got, err)
 	}
 	msg, ok := ReviewConflict(s, host)
@@ -80,14 +80,14 @@ func TestEffectivePointErrorFallsBackToHuman(t *testing.T) {
 		"unknown point": {"[decisions.unknown]\ndecider = \"rule\"\n", "unknown", nil},
 	}
 	for name, c := range cases {
-		got, err := Effective(c.point, mustSettings(t, c.toml), c.host)
+		got, err := Effective(c.point, mustSettings(t, c.toml), c.host, nil)
 		if got != KindHuman || err == nil || !strings.Contains(err.Error(), c.point) {
 			t.Errorf("%s: Effective = %s, %v; want human and an error naming %s", name, got, err, c.point)
 		}
 	}
 	// One bad point must not hide a good one.
 	s := mustSettings(t, "[decisions.workflow-merge]\ndecider = \"robot\"\n[decisions.workflow-push]\ndecider = \"rule\"\n")
-	if got, err := Effective(PointWorkflowPush, s, nil); got != KindRule || err != nil {
+	if got, err := Effective(PointWorkflowPush, s, nil, nil); got != KindRule || err != nil {
 		t.Errorf("good point = %s, %v", got, err)
 	}
 }
@@ -106,11 +106,37 @@ func TestParseSettingsBadToml(t *testing.T) {
 // Red when Effective rejects a valid explicit agent (with reviewers) or human, or rewrites it.
 func TestEffectiveExplicitDecider(t *testing.T) {
 	agent := mustSettings(t, "[decisions.workflow-merge]\ndecider = \"agent\"\n")
-	if got, err := Effective(PointWorkflowMerge, agent, hostWith(hostconfig.ReviewShadow, 1)); got != KindAgent || err != nil {
+	if got, err := Effective(PointWorkflowMerge, agent, hostWith(hostconfig.ReviewShadow, 1), nil); got != KindAgent || err != nil {
 		t.Errorf("agent = %s, %v", got, err)
 	}
 	human := mustSettings(t, "[decisions.workflow-merge]\ndecider = \"human\"\n")
-	if got, err := Effective(PointWorkflowMerge, human, nil); got != KindHuman || err != nil {
+	if got, err := Effective(PointWorkflowMerge, human, nil, nil); got != KindHuman || err != nil {
 		t.Errorf("human = %s, %v", got, err)
+	}
+}
+
+// Red when the question point checks the reviewers instead of the question judge, loses its
+// fault line, or when workflow-push and workflow-merge stop needing reviewers.
+func TestEffectiveQuestionAgentNeedsJudge(t *testing.T) {
+	agent := mustSettings(t, "[decisions.question]\ndecider = \"agent\"\n")
+	judge := &hostconfig.QuestionJudge{}
+	if got, err := Effective(PointQuestion, agent, hostWith(hostconfig.ReviewShadow, 0), judge); got != KindAgent || err != nil {
+		t.Errorf("with judge = %s, %v; want agent", got, err)
+	}
+	const want = "question: decider agent needs [dispatch.question_judge] in host.toml"
+	for name, host := range map[string]*hostconfig.WorkflowPush{"nil host": nil, "reviewers only": hostWith(hostconfig.ReviewShadow, 1)} {
+		got, err := Effective(PointQuestion, agent, host, nil)
+		if got != KindHuman || err == nil || err.Error() != want {
+			t.Errorf("%s without judge = %s, %v; want human and %q", name, got, err, want)
+		}
+	}
+	for _, point := range []string{PointWorkflowPush, PointWorkflowMerge} {
+		s := mustSettings(t, "[decisions."+point+"]\ndecider = \"agent\"\n")
+		if got, err := Effective(point, s, nil, judge); got != KindHuman || err == nil {
+			t.Errorf("%s with only a judge = %s, %v; want human and an error", point, got, err)
+		}
+	}
+	if got, err := Effective(PointQuestion, Settings{}, nil, nil); got != KindHuman || err != nil {
+		t.Errorf("no setting = %s, %v; want human", got, err)
 	}
 }

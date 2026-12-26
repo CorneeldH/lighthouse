@@ -813,3 +813,38 @@ func TestLoadDispatchWorkflowPushTokenFilesInvalid(t *testing.T) {
 		})
 	}
 }
+
+func TestLoadDispatchQuestionJudgeAbsent(t *testing.T) {
+	d, err := LoadDispatch(writeHost(t, "[dispatch]\nslots = 2\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d.QuestionJudge != nil {
+		t.Errorf("QuestionJudge = %+v, want nil", d.QuestionJudge)
+	}
+}
+
+func TestLoadDispatchQuestionJudgeValid(t *testing.T) {
+	home := t.TempDir()
+	testpath.SetHome(t, home)
+	body := "[dispatch.question_judge]\nsettings = \"~/judge.json\"\nenv = [\"ANTHROPIC_API_KEY\"]\n"
+	d, err := LoadDispatch(writeHost(t, body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := &QuestionJudge{Settings: filepath.Join(home, "judge.json"), Env: []string{"ANTHROPIC_API_KEY"}}
+	if !reflect.DeepEqual(d.QuestionJudge, want) {
+		t.Errorf("QuestionJudge = %+v, want %+v", d.QuestionJudge, want)
+	}
+	d, err = LoadDispatch(writeHost(t, "[dispatch.question_judge]\n"))
+	if err != nil || d.QuestionJudge == nil {
+		t.Errorf("empty table = %+v, %v; want a non-nil judge", d.QuestionJudge, err)
+	}
+}
+
+func TestLoadDispatchQuestionJudgeUnknownKey(t *testing.T) {
+	_, err := LoadDispatch(writeHost(t, "[dispatch.question_judge]\nmodel = \"x\"\n"))
+	if err == nil || !strings.Contains(err.Error(), "question_judge") {
+		t.Errorf("err = %v, want an unknown key error naming question_judge", err)
+	}
+}

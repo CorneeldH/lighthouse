@@ -26,6 +26,7 @@ const (
 	PointWorkflowPush    = "workflow-push"
 	PointWorkflowMerge   = "workflow-merge"
 	PointDecisionsChange = "decisions-change"
+	PointQuestion        = "question"
 )
 
 // The two answers every point has.
@@ -34,12 +35,19 @@ const (
 	AnswerNo  = "no"
 )
 
+// The answers of the question point.
+const (
+	AnswerRecommended = "recommended"
+	AnswerHuman       = "human"
+)
+
 // ObjectKind is what a decision point decides about.
 type ObjectKind int
 
 const (
 	ObjectSHA ObjectKind = iota
 	ObjectPRHead
+	ObjectQuestion
 )
 
 // Answer is one answer of a point; Executes is true when the route carries the action out.
@@ -93,6 +101,11 @@ func Points() []Point {
 			Name: PointDecisionsChange, Question: "decision_question_decisions_change", Object: ObjectPRHead,
 			Answers: answers(), Allowed: []DeciderKind{KindHuman}, Default: KindHuman,
 		},
+		{
+			Name: PointQuestion, Question: "decision_question_question", Object: ObjectQuestion,
+			Answers: []Answer{{ID: AnswerRecommended, Executes: true}, {ID: AnswerHuman}},
+			Allowed: []DeciderKind{KindAgent, KindHuman}, Default: KindHuman, Settable: true,
+		},
 	}
 }
 
@@ -140,6 +153,22 @@ func ParseObjectPR(obj string) (pr int, head string, ok bool) {
 		return 0, "", false
 	}
 	return pr, head, true
+}
+
+// ObjectQuestionOf names a Question comment as the object of a decision.
+func ObjectQuestionOf(commentID int64) string { return "question:" + strconv.FormatInt(commentID, 10) }
+
+// ParseObjectQuestion is the inverse of ObjectQuestionOf; ok is false for any other shape.
+func ParseObjectQuestion(obj string) (id int64, ok bool) {
+	rest, found := strings.CutPrefix(obj, "question:")
+	if !found {
+		return 0, false
+	}
+	id, err := strconv.ParseInt(rest, 10, 64)
+	if err != nil || id <= 0 {
+		return 0, false
+	}
+	return id, true
 }
 
 const keyPrefix = "decision:"

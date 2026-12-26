@@ -61,6 +61,15 @@ type Dispatch struct {
 	Profiles          map[string]Profile
 	Nodes             map[string]Node // [dispatch.nodes.<name>]; nil without nodes
 	WorkflowPush      *WorkflowPush   // [dispatch.workflow_push]; nil switches the route off
+	QuestionJudge     *QuestionJudge  // [dispatch.question_judge]; nil without the table
+}
+
+// QuestionJudge is [dispatch.question_judge]: how the judge of the question decision point runs.
+// Settings is the path of a Claude settings file (a leading ~ expanded), Env the names of the
+// environment variables the judge may see. Both are optional.
+type QuestionJudge struct {
+	Settings string
+	Env      []string
 }
 
 // Review modes of [dispatch.workflow_push] review.
@@ -235,7 +244,14 @@ type rawDispatch struct {
 	Profiles map[string]Profile `toml:"profiles"`
 	Nodes    map[string]rawNode `toml:"nodes"`
 
-	WorkflowPush *rawWorkflowPush `toml:"workflow_push"`
+	WorkflowPush  *rawWorkflowPush  `toml:"workflow_push"`
+	QuestionJudge *rawQuestionJudge `toml:"question_judge"`
+}
+
+// rawQuestionJudge is the [dispatch.question_judge] table as decoded.
+type rawQuestionJudge struct {
+	Settings *string  `toml:"settings"`
+	Env      []string `toml:"env"`
 }
 
 // rawNode is one [dispatch.nodes.<name>] table as decoded.
@@ -301,7 +317,7 @@ func LoadDispatch(path string) (Dispatch, error) {
 func applyDispatch(d *Dispatch, r rawDispatch) error {
 	steps := []func(*Dispatch, rawDispatch) error{
 		loadRepos, loadWorkplace, loadLimits, loadNight, loadDurations, loadAnswerPermissions,
-		loadTranscriptURL, loadForge, loadNodes, loadProfiles, loadWorkflowPush,
+		loadTranscriptURL, loadForge, loadNodes, loadProfiles, loadWorkflowPush, loadQuestionJudge,
 	}
 	for _, step := range steps {
 		if err := step(d, r); err != nil {
@@ -517,6 +533,23 @@ func loadWorkflowPush(d *Dispatch, r rawDispatch) error {
 		return err
 	}
 	d.WorkflowPush = wp
+	return nil
+}
+
+func loadQuestionJudge(d *Dispatch, r rawDispatch) error {
+	q := r.QuestionJudge
+	if q == nil {
+		return nil
+	}
+	qj := &QuestionJudge{Env: q.Env}
+	if q.Settings != nil {
+		home, err := os.UserHomeDir()
+		if err != nil || home == "" {
+			return fmt.Errorf("dispatch.question_judge.settings: home directory unknown, cannot expand ~: %v", err)
+		}
+		qj.Settings = expandHome(*q.Settings, home)
+	}
+	d.QuestionJudge = qj
 	return nil
 }
 
