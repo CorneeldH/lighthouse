@@ -47,7 +47,7 @@ jobs:
 
       # The binary of the release the manifest names, checked against SHA256SUMS; a runner
       # that is not Linux or macOS on x64 or arm64, or a `dev` manifest without the source to
-      # build, is an error: a lane that runs nothing leaves the labels on. The release is
+      # build, is an error: a check that runs nothing is no check. The release is
       # public, so GITHUB_TOKEN is enough.
       - name: Get lighthouse
         env:

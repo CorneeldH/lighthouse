@@ -727,7 +727,7 @@
               "key": "paths.retired",
               "level": "advanced",
               "required": "no",
-              "about": "Directories where no tracked file may exist any more; `lighthouse architecture check` reports each file under them.",
+              "about": "Directories where no tracked file may exist any more; `lighthouse architecture check` reports each file under them, once `[paths] architecture` is set.",
               "example": [
                 "docs/specs/"
               ],

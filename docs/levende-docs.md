@@ -8,8 +8,8 @@ en elke push naar de default branch met `lighthouse architecture check`; de stan
 
 ## Een oude map weigeren: `[paths] retired`
 
-`[paths] retired` is een lijst mappen die niet meer terug mogen komen. `lighthouse architecture
-check` weigert elk bestand dat git volgt onder zo'n map, ook in een repo zonder `go.mod`.
+`[paths] retired` is een lijst mappen die niet meer terug mogen komen. `lighthouse architecture check` weigert elk bestand dat git volgt onder zo'n map, ook in een repo
+zonder `go.mod`, zodra `[paths] architecture` staat.
 `init` meldt op stderr een `paths.specs` of `paths.plans` die git nog volgt.
 
 ## Stappen voor een bestaande repo
