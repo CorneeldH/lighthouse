@@ -645,6 +645,7 @@ describe('statusBoard', () => {
         iss(4, [], { labels: ['needs_session', 'blocked_external'] }),
         iss(5, [], { labels: ['needs_action'] }),
         iss(6, [[R, 5], [R, 2]], { labels: ['needs_action'] }),
+        iss(7, [[R, 5], [R, 2]]),
       ]),
     ]
     const b2 = statusBoard(rs2, buildGraph(rs2, []), null)
@@ -655,6 +656,8 @@ describe('statusBoard', () => {
     expect(card(b2, 5)).toMatchObject({ state: 'needs_action', blocked: false, waits: null })
     // needs_action shows without a blockade flag, also with an open blocker.
     expect(card(b2, 6)).toMatchObject({ state: 'needs_action', blocked: false, waits: null })
+    // Without needs_action the same blockers name the lowest open one.
+    expect(card(b2, 7)).toMatchObject({ state: 'ready', blocked: true, waits: 'waits on 2' })
   })
 
   it('sinks blocked_external in to do, the controller in active and keeps needs_session apart from needs_action', () => {
