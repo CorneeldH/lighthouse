@@ -17,12 +17,13 @@ import (
 const KindPermissionDecide Kind = "permission_decide"
 
 // permissionDecide plans the judge of the permission point for prompt p of the run: only with the
-// agent deciding the point and [decisions] readable, when the floor lets the prompt pass on the
+// agent deciding the point and [decisions] readable, for a run on this host (a node launch carries
+// no allow rule, so an allow there would be untrue), when the floor lets the prompt pass on the
 // path the hook resolved (compared with the resolved worktree), and when the session got no
 // decision on this tool and path before (permissionSpent). Otherwise ok is false and rule 16 asks
 // the human as before.
 func (c runCtx) permissionDecide(p *Permission) (Action, bool) {
-	if c.deciders[decision.PointPermission] != decision.KindAgent || c.decisionsDown {
+	if !c.permissionJudged() {
 		return Action{}, false
 	}
 	prompt := decision.PermissionPrompt{Tool: p.Tool, Path: p.ResolvedPath, Missing: p.Missing, Resolved: p.ResolvedPath != ""}
@@ -40,6 +41,13 @@ func (c runCtx) permissionDecide(p *Permission) (Action, bool) {
 	// The resolved path, as in the key: the 🤖 Decision, the key and the allow rule name one file.
 	a.PermissionTool, a.PermissionPath = p.Tool, p.ResolvedPath
 	return a, true
+}
+
+// permissionJudged reports whether the permission point may go to its judge for this run: the
+// agent decides it, [decisions] is readable, and the run is on self. nodeapi.LaunchRequest has no
+// allow rule, so the resume of a node run would come without the rule the 🤖 Decision promised.
+func (c runCtx) permissionJudged() bool {
+	return c.deciders[decision.PointPermission] == decision.KindAgent && !c.decisionsDown && c.row.Node == ""
 }
 
 // permissionSpent reports whether a run row already carries the permission decision key: the

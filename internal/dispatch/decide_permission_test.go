@@ -80,6 +80,14 @@ func TestPermissionDecideDecisionsDown(t *testing.T) {
 	humanPermission(t, Decide(in))
 }
 
+// A run on a node: rule 16 as before, no judge. A node launch carries no allow rule, so an allow
+// would be untrue. Red without the Node check in permissionJudged.
+func TestPermissionDecideNodeRunAsksHuman(t *testing.T) {
+	in := permissionAgentInput(t)
+	in.Repos[0].History[0].Node = "pi"
+	humanPermission(t, Decide(in))
+}
+
 // (c) A missing path never reaches the judge: the first prompt stops for the resume with the path
 // (permissionStop), the prompt of that resume asks the human with hands_permission_missing.
 func TestPermissionDecideMissingNeverJudged(t *testing.T) {

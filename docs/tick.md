@@ -891,7 +891,10 @@ groen is.
   issue-tekst en de nieuwste vertrouwde spec en plan, en komt uit dezelfde `[dispatch.question_judge]`
   als bij `question` en `resume` (`internal/cli/permission_judge.go`); hij draait alleen door tick, nooit via
   `lighthouse run`. Op `workplace = "local"` doet het punt niets: in `-p` wordt een permissie geweigerd in
-  plaats van gevraagd, dus regel 16 vuurt er niet. Het punt staat niet aan in de eigen `lighthouse.toml`
+  plaats van gevraagd, dus regel 16 vuurt er niet. Ook voor een run op een node doet het punt niets: het
+  werkt alleen voor runs op de eigen host van de controller, want een start op een node neemt geen
+  allow-regel mee (`nodeapi.LaunchRequest`), dus een `allow` zou daar niet waar zijn; regel 16 vraagt
+  de mens zoals voorheen, zonder beoordelaar en zonder Besluit. Het punt staat niet aan in de eigen `lighthouse.toml`
   van lighthouse; de standaard is `human`. *Vorm van de regel* (gemeten met `claude -p` 2.1.332 in modus
   `default`): een absoluut pad heeft een dubbele slash, `Edit(//abs/pad)` en `Read(//abs/pad)`; één slash
   is relatief aan de projectwortel en past niet. De `Edit`-regel dekt ook de tool `Write` (een `Write(...)`-regel
