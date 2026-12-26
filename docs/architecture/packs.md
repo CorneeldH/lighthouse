@@ -104,8 +104,7 @@ is green.
   `[new]` one gives exit 1; without it nothing is labelled and every finding blocks. The imports
   gates stay `on` at every level (they have no stand, so not in `components.toml`); the baseline
   is what keeps `light` soft. A broken file is `COULD NOT CHECK`, never an empty baseline.
-  `lighthouse imports baseline` writes it and keeps the entries of the languages it did not
-  record. Details: [levels.md](../levels.md#the-imports-gate-and-its-baseline).
+  `lighthouse imports baseline` writes it, keeping the entries of other languages. Details: [levels.md](../levels.md#the-imports-gate-and-its-baseline).
 - **Lint wiring.** `internal/lintcheck` checks per language that the linter, its pin and the CI
   step are in place in a repo, and computes the floor: the blocking rules of the hook minus the
   rules that are not linter rules (`NON_LINTER_RULES` in the hook). A CI step it does not
@@ -113,7 +112,8 @@ is green.
   [lint-check.md](../lint-check.md).
 - **Node linters.** A Node root is wired with eslint or Biome (`@biomejs/biome` pinned exactly,
   `biome.json(c)`, a CI step `biome check|lint|ci`); both present must both be wired. No linter
-  gives a finding proposing Biome; `init` writes no config. `web/` stays on eslint.
+  gives a finding proposing Biome (one binary for linter and formatter, `recommended` rules, one
+  `biome.json`; eslint needs a plugin choice first); `init` writes no config. `web/` stays eslint.
 - **Lint gates.** Go lints once per turn at Stop, only the checkouts in which the turn touched a
   Go path (`lighthouse turn-roots --match`); gofmt is the per-edit gate. The floor is read from
   the effective result (`golangci-lint linters --json`, `shellcheck-repo.sh --check-floor`),
