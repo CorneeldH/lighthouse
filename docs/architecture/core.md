@@ -393,8 +393,7 @@ of shell, so one chain works on GitHub and GitLab and the scripts can be tested.
 - The gitpath guard checks one import per file: a second raw git-path read in a file that imports
   `internal/gitpath` passes it. `internal/levellog` is allowlisted: it cleans `--git-common-dir`
   itself, so the hash key of the existing logbooks stays put.
-- A gate's output goes to a temp file, never a pipe: `exec.Cmd.Wait` on a pipe waits for every
-  grandchild: `internal/deadline/deadline_test.go:TestRunCaptureDoesNotWaitForAGrandchild`.
+- A gate's output goes to a temp file, never a pipe: `exec.Cmd.Wait` on a pipe waits for every grandchild: `internal/deadline/deadline_test.go:TestRunCaptureDoesNotWaitForAGrandchild`.
 - `mergeable: null` from GitHub (still computing) reads as `UNKNOWN`, never `CONFLICTING`: `internal/forge/pr_test.go:TestMergeable`.
 - gitleaks exits 0 on `fatal: Invalid revision range`, so the secret-scan workflow checks every
   endpoint itself (`git cat-file -e`) and falls back to `origin/<default>..<after>`, never to an
