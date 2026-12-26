@@ -468,20 +468,25 @@ func slotBrake(slots, inUse int) *Brake {
 	return b
 }
 
+// Classification: pure logic. These tests fail if the brake stops deferring a start that must
+// keep one slot free for milestone work, defers it with two slots free, or stops counting the
+// starts it already admitted this tick.
 // A start that must keep one slot free for milestone work defers on the last free slot.
 func TestBrakeMilestoneReserve(t *testing.T) {
 	const (
 		nodeName     = "node-a"
 		nodeLabel    = "a"
 		hostReason   = "milestone: 1 of 3 slots free, one kept for milestone work"
-		nodeReason   = "milestone: 1 of 3 slots free, one kept for milestone work on a"
 		slotsReason  = "slots: 3 of 3 in use"
+		nodeReason   = hostReason + " on " + nodeLabel
 		memoryReason = "memory: pressure full avg60 10.0 % >= 5.0 %"
 	)
 	reserveStart := planned{Action: Action{Kind: KindStart, Repo: "o/a", Issue: 1}, reserve: true}
+	reserveStart2 := planned{Action: Action{Kind: KindStart, Repo: "o/a", Issue: 3}, reserve: true}
 	plainStart := planned{Action: Action{Kind: KindStart, Repo: "o/a", Issue: 2}}
 	held := planned{Action: Action{Kind: KindResume, Repo: "o/a", Issue: 1, Trigger: triggerUsage}, holdsSlot: true, reserve: true}
 	nodeStart := planned{Action: Action{Kind: KindStart, Repo: "o/a", Issue: 1}, node: nodeName, reserve: true}
+	nodeStart2 := planned{Action: Action{Kind: KindStart, Repo: "o/a", Issue: 3}, node: nodeName, reserve: true}
 	onNode := func(b *Brake, slots, inUse int) *Brake {
 		b.Nodes = map[string]NodeSlots{nodeName: {Name: nodeLabel, Slots: slots, InUse: inUse}}
 		return b
@@ -509,6 +514,8 @@ func TestBrakeMilestoneReserve(t *testing.T) {
 		}(), []planned{reserveStart}, []Kind{KindDefer}, []string{memoryReason}},
 		{"node with one free defers", onNode(slotBrake(3, 0), 3, 2), []planned{nodeStart}, []Kind{KindDefer}, []string{nodeReason}},
 		{"node with two free starts", onNode(slotBrake(3, 2), 3, 1), []planned{nodeStart}, []Kind{KindStart}, []string{""}},
+		{"admitted start counts on the host", slotBrake(3, 1), []planned{reserveStart, reserveStart2}, []Kind{KindStart, KindDefer}, []string{"", hostReason}},
+		{"admitted start counts on the node", onNode(slotBrake(3, 0), 3, 1), []planned{nodeStart, nodeStart2}, []Kind{KindStart, KindDefer}, []string{"", nodeReason}},
 		{"single slot node starts", onNode(slotBrake(3, 2), 1, 0), []planned{nodeStart}, []Kind{KindStart}, []string{""}},
 	}
 	for _, c := range cases {

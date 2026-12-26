@@ -192,8 +192,9 @@ func (b *Brake) closed(p planned, passed, admitted, admittedSoftware int, admitt
 }
 
 // milestoneClosed is the defer text of a start (reserve) that must keep one slot free for
-// milestone work: it is closed when exactly one slot is free. A single-slot pool never holds one back (the
-// start would never run), and two or more free leave one over. name is the node ("" is this host).
+// milestone work: it is closed when exactly one slot is free. A single-slot pool never holds
+// one back (the start would never run), and two or more free leave one over. name is the node
+// ("" is this host).
 func milestoneClosed(reserve bool, slots, inUse int, name string) string {
 	if !reserve || slots <= 1 || slots-inUse >= 2 {
 		return ""

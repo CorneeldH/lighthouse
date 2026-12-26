@@ -1794,7 +1794,7 @@ host. Per kandidaat, in deze volgorde; de eerste dichte rem geeft de uitstelteks
   milestone. Daarom houdt de rem de laatste vrije plek vrij: een start van een issue zonder open
   milestone wacht zolang er nog maar één plek vrij is, in een repo met minstens één open milestone.
   Er is geen instelling voor. Grenzen: een prio-gewicht boven 0 telt als werk met prioriteit, en
-  `P0` gaat voor de regel; een run die al een plek heeft en een hervatting vallen erbuiten; bij één
+  `P0` gaat voor de regel; een run die al een plek heeft, een hervatting en elke fix-pr-start vallen erbuiten; bij één
   plek in totaal geldt de regel niet; op een node telt hij per node. Heeft de repo geen open
   milestones, dan verandert er niets. Een milestone zonder `Priority: N` telt wel als milestone. De
   reden staat bij het issue in de Queue.
@@ -1858,8 +1858,8 @@ host. Per kandidaat, in deze volgorde; de eerste dichte rem geeft de uitstelteks
   de stop van een sessie, dan draait er één tick een run boven `slots` of `max_software`. De
   volgende tick telt beide, laat geen start door en stopt de sessie alsnog (na een Teruggegeven via
   regel 4).
-- Een usage-hervatting (de geparkeerde run na de reset, trigger `usage`) slaat Plekken en Software
-  over en telt er niet in mee: de run zit al in `in_use`. Hij telt wel mee in `n` van Geheugen.
+- Een usage-hervatting (de geparkeerde run na de reset, trigger `usage`) slaat Plekken, de milestone-plek
+  en Software over en telt er niet in mee: de run zit al in `in_use`. Hij telt wel mee in `n` van Geheugen.
 - Hetzelfde geldt voor de fix-pr-start van regel 13, als hij op de node en met het profiel van de
   run komt die in dezelfde tick sluit: die run zit al in `in_use` (of in de plekken van zijn
   node). Telde hij als nieuwe run, dan hielden open runs die op een rode PR wachten bij volle
@@ -1876,8 +1876,8 @@ host. Per kandidaat, in deze volgorde; de eerste dichte rem geeft de uitstelteks
   `deferred`, sleutel het issuenummer of `scheduled:<naam>`); de blokken *Queue* (elke reden behalve `night`) en *Night* tonen ze. Bij een
   pauze valt de start weg zonder defer, zodat tick zijn vingerafdruk bewaart; de pauzevlag zit zelf
   in de vingerafdruk.
-- [`lighthouse run`](#lighthouse-run) toetst alleen Pauze en Usage. Geheugen, Plekken en Software
-  slaat het over: wie een issue met de hand start, beslist zelf.
+- [`lighthouse run`](#lighthouse-run) toetst alleen Pauze en Usage. Geheugen, Plekken, de milestone-plek
+  en Software slaat het over: wie een issue met de hand start, beslist zelf.
 
 De markers en de pauzevlag staan beschreven in [usage-gate.md](usage-gate.md) (*Contract*).
 
