@@ -740,6 +740,14 @@ geldt pas als er een uitkomst is: een hik terwijl de run werkt sluit niets.
 blokkadelabel, dan zet deze regel label en To do opnieuw, ook als een mens het label verwijderde. Het
 vangnet (`idle`) telt zo'n issue niet.
 
+**Het beslispunt `resume`.** Na een Onderzocht met `needs_session` wacht het issue in To do op een mens,
+tenzij `[decisions.resume] decider = "agent"` staat (#1081). De vraag is: kan het werk na deze teruggave
+zonder mens verder? De antwoorden zijn `resume` (start een verse sessie onder trigger `resume`) en `human`;
+de standaard is `human`, dus het gedrag van nu. Het plafond is twee `resume`-besluiten per issue zonder
+tussenliggend mensantwoord of merge. De uitvoerder is tick, die het 🤖 Besluit vóór de claim post. Een
+Onderzocht met `needs_action` en een Teruggegeven zonder onderzoek bereiken het punt nooit. Alles staat
+onder *Beslispunten*, bij `resume`.
+
 ### Afloop van een push-rij
 
 Een push-rij (command `push-workflows`) heeft geen werkplek en geen transcript. De regels die daarop
