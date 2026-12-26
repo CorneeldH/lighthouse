@@ -2,10 +2,13 @@ package cli
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
+	"path"
 	"path/filepath"
 	"strings"
 	"time"
@@ -47,6 +50,8 @@ type mutationResult struct {
 	Score         *float64 `json:"score"`
 	SourceID      string   `json:"source_id,omitempty"`
 	SubjectID     string   `json:"subject_id,omitempty"`
+	// Written is false when the day already had a record: Score is then the stored value.
+	Written bool `json:"written"`
 }
 
 // newTelemetryMutationCommand is `lighthouse telemetry mutation --package <path> --report <file> [--json]`.
@@ -59,7 +64,7 @@ func newTelemetryMutationCommand(env mutationEnv) *cobra.Command {
 		Short: "Write the mutation score of one Go package to lighthouse.db",
 		Long: "Read a gremlins JSON report of one package and write test.mutation.score (killed / (killed +\n" +
 			"lived), 0 to 1) with the package as dimension, under the subject cli-<repo-slug>-<time>. The\n" +
-			"report must cover that one package. Running again on the same day writes nothing new.\n\n" +
+			"report must cover that one package. Running again on the same day writes nothing new and prints the stored value, marked al gemeten.\n\n" +
 			"One line: <package>: test.mutation.score=<score> (schema_version <n>), or <package>: niets te\n" +
 			"meten (schema_version <n>) when no mutant was killed or lived (no record is written). A\n" +
 			"schema_version other than 1 adds a line starting with waarschuwing. --json prints one JSON\n" +
@@ -93,6 +98,7 @@ func newTelemetryMutationCommand(env mutationEnv) *cobra.Command {
 
 // runMutation reads the report and, when it has a score, records it.
 func runMutation(ctx context.Context, env mutationEnv, opts mutationOpts) (mutationResult, error) {
+	opts.Package = path.Clean(filepath.ToSlash(opts.Package))
 	res := mutationResult{Package: opts.Package}
 	f, err := os.Open(opts.Report)
 	if err != nil {
@@ -120,11 +126,11 @@ func runMutation(ctx context.Context, env mutationEnv, opts mutationOpts) (mutat
 	res.Score = &score
 	res.SourceID = repo.Slug + ":" + now.UTC().Format(time.DateOnly) + ":" + mutationScoreName + ":" + opts.Package
 	res.SubjectID = "cli-" + repo.Slug + "-" + now.UTC().Format(time.RFC3339)
-	return res, storeMutationScore(ctx, env, opts, res, repo.Slug, now)
+	return res, storeMutationScore(ctx, env, opts, &res, repo.Slug, now)
 }
 
 // storeMutationScore writes the score of res as one record.
-func storeMutationScore(ctx context.Context, env mutationEnv, opts mutationOpts, res mutationResult, slug string, now time.Time) error {
+func storeMutationScore(ctx context.Context, env mutationEnv, opts mutationOpts, res *mutationResult, slug string, now time.Time) error {
 	path := opts.DB
 	if path == "" {
 		p, err := env.DBPath()
@@ -138,6 +144,13 @@ func storeMutationScore(ctx context.Context, env mutationEnv, opts mutationOpts,
 		return err
 	}
 	defer func() { _ = st.Close() }()
+	if stored, found, err := storedMutationScore(ctx, st, res.SourceID); err != nil {
+		return err
+	} else if found {
+		res.Score = &stored
+		return nil
+	}
+	res.Written = true
 	return telemetry.RecordScore(ctx, st.DB, telemetry.ScoreRecord{
 		Origin:      telemetry.Origin{Source: mutationSource, SourceID: res.SourceID, RecordedAt: now},
 		Repo:        slug,
@@ -150,6 +163,16 @@ func storeMutationScore(ctx context.Context, env mutationEnv, opts mutationOpts,
 	})
 }
 
+// storedMutationScore is the value already recorded under sourceID, if any.
+func storedMutationScore(ctx context.Context, st *store.Store, sourceID string) (float64, bool, error) {
+	var v float64
+	err := st.DB.QueryRowContext(ctx, `SELECT value FROM scores WHERE source = ? AND source_id = ?`, mutationSource, sourceID).Scan(&v)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, false, nil
+	}
+	return v, err == nil, err
+}
+
 func writeMutationResult(w io.Writer, res mutationResult, asJSON bool) error {
 	if asJSON {
 		enc := json.NewEncoder(w)
@@ -157,9 +180,12 @@ func writeMutationResult(w io.Writer, res mutationResult, asJSON bool) error {
 		return enc.Encode(res)
 	}
 	var sb strings.Builder
-	if res.Score == nil {
+	switch {
+	case res.Score == nil:
 		fmt.Fprintf(&sb, "%s: niets te meten (schema_version %d)\n", res.Package, res.SchemaVersion)
-	} else {
+	case !res.Written:
+		fmt.Fprintf(&sb, "%s: al gemeten: %s=%.4f (opgeslagen waarde, schema_version %d)\n", res.Package, mutationScoreName, *res.Score, res.SchemaVersion)
+	default:
 		fmt.Fprintf(&sb, "%s: %s=%.4f (schema_version %d)\n", res.Package, mutationScoreName, *res.Score, res.SchemaVersion)
 	}
 	if res.SchemaVersion != mutationSchemaVersion {

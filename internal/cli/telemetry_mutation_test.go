@@ -243,3 +243,68 @@ func TestTelemetryMutation_RequiresFlags(t *testing.T) {
 		t.Errorf("no --report: exit %d, want 2", code)
 	}
 }
+
+func TestTelemetryMutation_SecondDayRunKeepsStoredValue(t *testing.T) {
+	r := newMutationRig(t)
+	first := r.report(1, mutation.StatusKilled, mutation.StatusKilled, mutation.StatusKilled, mutation.StatusLived)
+	second := r.report(1, mutation.StatusKilled, mutation.StatusLived)
+	if code, out, errOut := r.run(mutationDay(10), "--package", mutationPackage, "--report", first); code != 0 || strings.Contains(out, "al gemeten") {
+		t.Fatalf("first: exit %d, %q, %q", code, out, errOut)
+	}
+	code, out, errOut := r.run(mutationDay(12), "--package", mutationPackage, "--report", second)
+	if code != 0 {
+		t.Fatalf("second: exit %d, %q", code, errOut)
+	}
+	if !strings.Contains(out, "al gemeten") || !strings.Contains(out, "0.7500") || strings.Contains(out, "0.5000") {
+		t.Errorf("text does not show the stored 0.7500 as al gemeten: %q", out)
+	}
+	var v float64
+	r.query(`SELECT value FROM scores WHERE name = '`+mutationName+`'`, &v)
+	if v != 0.75 {
+		t.Errorf("stored value = %v, want 0.75", v)
+	}
+}
+
+func TestTelemetryMutation_SameDayJSONShowsStoredValue(t *testing.T) {
+	r := newMutationRig(t)
+	first := r.report(1, mutation.StatusKilled, mutation.StatusKilled, mutation.StatusKilled, mutation.StatusLived)
+	second := r.report(1, mutation.StatusKilled, mutation.StatusLived)
+	r.run(mutationDay(10), "--package", mutationPackage, "--report", first)
+	_, js, _ := r.run(mutationDay(13), "--package", mutationPackage, "--report", second, "--json")
+	var got struct {
+		Score   float64 `json:"score"`
+		Written bool    `json:"written"`
+	}
+	if err := json.Unmarshal([]byte(js), &got); err != nil {
+		t.Fatal(err)
+	}
+	if got.Score != 0.75 || got.Written {
+		t.Errorf("json = %+v, want stored 0.75 and written false", got)
+	}
+}
+
+func TestTelemetryMutation_JSONWrittenTrueOnNewRecord(t *testing.T) {
+	r := newMutationRig(t)
+	_, out, _ := r.run(mutationDay(10), "--package", mutationPackage, "--report", mutationFixture, "--json")
+	var got struct {
+		Written bool `json:"written"`
+	}
+	if err := json.Unmarshal([]byte(out), &got); err != nil || !got.Written {
+		t.Errorf("written = %v, err %v, out %s", got.Written, err, out)
+	}
+}
+
+func TestTelemetryMutation_NormalizesPackage(t *testing.T) {
+	r := newMutationRig(t)
+	for _, pkg := range []string{"./internal/pusher", "internal/pusher/", mutationPackage} {
+		if code, _, errOut := r.run(mutationDay(10), "--package", pkg, "--report", mutationFixture); code != 0 {
+			t.Fatalf("%s: exit %d, %q", pkg, code, errOut)
+		}
+	}
+	var n int
+	var dim string
+	r.query(`SELECT COUNT(*), MIN(dimension) FROM scores WHERE name = '`+mutationName+`'`, &n, &dim)
+	if n != 1 || dim != mutationPackage {
+		t.Errorf("records %d, dimension %q; want 1 series %q", n, dim, mutationPackage)
+	}
+}
