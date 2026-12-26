@@ -809,11 +809,10 @@ func TestEnrichNewHeadAsksAgain(t *testing.T) {
 // statuses than BoardItems.
 func TestBoardStatusesMakesNoPerItemCalls(t *testing.T) {
 	srv, c := projectServer(t)
-	blockers := []any{
-		map[string]any{"number": 4, "state": "OPEN", "repository": map[string]any{"nameWithOwner": "o/r"}},
-		map[string]any{"number": 3, "state": "OPEN", "repository": map[string]any{"nameWithOwner": "o/r"}},
-	}
-	open := []any{map[string]any{"number": 16, "state": "OPEN", "headRefName": "issue-7-x", "headRefOid": "abc", "mergeable": "MERGEABLE"}}
+	blockers := jsonList(t, `[
+		{"number": 4, "state": "OPEN", "repository": {"nameWithOwner": "o/r"}},
+		{"number": 3, "state": "OPEN", "repository": {"nameWithOwner": "o/r"}}]`)
+	open := jsonList(t, `[{"number": 16, "state": "OPEN", "headRefName": "issue-7-x", "headRefOid": "abc", "mergeable": "MERGEABLE"}]`)
 	srv.BoardNodes = []map[string]any{
 		restIssue("PVTI_7", 7, "o/r", open, blockers),
 		restIssue("PVTI_8", 8, "o/r", nil, nil),
@@ -842,4 +841,14 @@ func TestBoardStatusesMakesNoPerItemCalls(t *testing.T) {
 			t.Errorf("item %d: statuses %+v, items %+v", i, statuses[i], items[i])
 		}
 	}
+}
+
+// jsonList decodes a JSON array literal of a test fixture.
+func jsonList(t *testing.T, doc string) []any {
+	t.Helper()
+	var out []any
+	if err := json.Unmarshal([]byte(doc), &out); err != nil {
+		t.Fatal(err)
+	}
+	return out
 }

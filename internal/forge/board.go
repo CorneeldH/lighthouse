@@ -223,10 +223,8 @@ func (c *GitHub) projectBoardItems(ctx context.Context, full bool) ([]BoardItem,
 		if r.issue() && !strings.EqualFold(it.IssueState, "CLOSED") {
 			total = r.Content.Summary.TotalBlockedBy
 		}
-		if full {
-			if err := c.complete(ctx, &it, total, pulls, merged); err != nil {
-				return nil, fmt.Errorf("forge: board item %s: %w", it.ItemID, err)
-			}
+		if err := c.completeIf(ctx, full, &it, total, pulls, merged); err != nil {
+			return nil, err
 		}
 		out = append(out, it)
 	}
@@ -246,6 +244,17 @@ func mergedIssues(items []restItem, p project, b *repoconfig.Board) map[issueKey
 		}
 	}
 	return out
+}
+
+// completeIf is complete when full is true; an error names the item.
+func (c *GitHub) completeIf(ctx context.Context, full bool, it *BoardItem, total int, pulls []restPull, merged map[issueKey]bool) error {
+	if !full {
+		return nil
+	}
+	if err := c.complete(ctx, it, total, pulls, merged); err != nil {
+		return fmt.Errorf("forge: board item %s: %w", it.ItemID, err)
+	}
+	return nil
 }
 
 // complete reads the blockers of it (only when total, the total_blocked_by, is above 0) and
