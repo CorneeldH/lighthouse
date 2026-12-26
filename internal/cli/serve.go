@@ -163,10 +163,13 @@ type serveForge struct {
 	actors []inboxActor
 }
 
-// serveOpener is the opener of serve: one gate of sharedForgeCalls for all repos, and
-// serveCallTimeout per call.
+// serveOpener is the opener of serve: one gate of sharedForgeCalls for all repos,
+// serveCallTimeout per call, and a token login asked again after a failure, so one failed GET
+// /user at the role check of the start does not fail every later write.
 func serveOpener(getenv func(string) string, forgeURL string) *forgeOpener {
-	return gatedOpener(getenv, forgeURL, serveCallTimeout)
+	o := gatedOpener(getenv, forgeURL, serveCallTimeout)
+	o.retryLogin = true
+	return o
 }
 
 // gatedOpener is an opener whose forges share one gate of sharedForgeCalls and give each call

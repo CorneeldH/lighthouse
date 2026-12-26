@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"path/filepath"
 	"strings"
 	"sync/atomic"
@@ -14,6 +15,7 @@ import (
 
 	"github.com/CorneeldH/lighthouse/internal/forge/gitlabtest"
 	"github.com/CorneeldH/lighthouse/internal/inboxact"
+	"github.com/CorneeldH/lighthouse/internal/repoconfig"
 	"github.com/CorneeldH/lighthouse/internal/server"
 )
 
@@ -177,4 +179,47 @@ func TestServeReportsTheRoleOfItsStart(t *testing.T) {
 		}
 	}
 	t.Errorf("answer_role = %s, want %s", got, want)
+}
+
+// Production change that turns it red: the serve opener keeping a failed token login, so one
+// failing GET /user at the role check of the start fails every later write for good.
+func TestServeLoginRetriesAfterFailure(t *testing.T) {
+	var up atomic.Bool
+	var asked atomic.Int32
+	gh := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/user" {
+			t.Errorf("unexpected %s %s", r.Method, r.URL)
+			http.NotFound(w, r)
+			return
+		}
+		asked.Add(1)
+		if !up.Load() {
+			http.Error(w, `{"message":"bad gateway"}`, http.StatusBadGateway)
+			return
+		}
+		_, _ = w.Write([]byte(`{"login":"lh-bot"}`))
+	}))
+	defer gh.Close()
+	o := serveOpener(func(k string) string { return map[string]string{"GH_TOKEN": "tok"}[k] }, gh.URL)
+	rf, err := o.forRepo(context.Background(), repoconfig.Repo{Slug: "o/r", Kind: "github"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	login := newInboxActor(repoconfig.Repo{Slug: "o/r", Dir: t.TempDir()}, rf, nil).env(nil).Login
+	if _, err := login(t.Context()); err == nil {
+		t.Fatal("login while GET /user fails = nil error, want the failure")
+	}
+	up.Store(true)
+	before := asked.Load()
+	if got, err := login(t.Context()); err != nil || got != "lh-bot" {
+		t.Errorf("login after the failure = %q, %v; want lh-bot", got, err)
+	}
+	if asked.Load() == before {
+		t.Error("GET /user not asked again after the failure")
+	}
+	// A login that succeeded is kept: no more GET /user.
+	n := asked.Load()
+	if got, _ := login(t.Context()); got != "lh-bot" || asked.Load() != n {
+		t.Errorf("second login = %q with %d new requests, want lh-bot from the kept login", got, asked.Load()-n)
+	}
 }
