@@ -120,7 +120,7 @@ func TestEffectiveDecidersReportsConflictOnce(t *testing.T) {
 	}
 	host := &hostconfig.WorkflowPush{Review: hostconfig.ReviewEnforce, Reviewers: []hostconfig.Reviewer{{}}}
 	var report strings.Builder
-	got := effectiveDeciders(s, host, &report, "o/r")
+	got := effectiveDeciders(s, host, nil, &report, "o/r")
 	if lines := strings.Count(report.String(), "\n"); lines != 1 || !strings.Contains(report.String(), "review") {
 		t.Errorf("report = %q, want exactly one conflict line", report.String())
 	}
@@ -150,7 +150,7 @@ func TestReadDecisionsCatFileExecErrorIsAnError(t *testing.T) {
 func TestEffectiveDecidersEmptyWithoutDecisions(t *testing.T) {
 	host := &hostconfig.WorkflowPush{Review: hostconfig.ReviewEnforce, Reviewers: []hostconfig.Reviewer{{}}}
 	var report strings.Builder
-	if got := effectiveDeciders(decision.Settings{}, host, &report, "o/r"); len(got) != 0 {
+	if got := effectiveDeciders(decision.Settings{}, host, nil, &report, "o/r"); len(got) != 0 {
 		t.Errorf("deciders = %v, want none without [decisions]", got)
 	}
 	if report.Len() != 0 {
@@ -167,7 +167,7 @@ func TestEffectiveDecidersOnlyNamedPoints(t *testing.T) {
 		t.Fatal(err)
 	}
 	var report strings.Builder
-	got := effectiveDeciders(s, nil, &report, "o/r")
+	got := effectiveDeciders(s, nil, nil, &report, "o/r")
 	want := map[string]decision.DeciderKind{decision.PointWorkflowPush: decision.KindHuman}
 	if len(got) != 1 || got[decision.PointWorkflowPush] != want[decision.PointWorkflowPush] {
 		t.Errorf("deciders = %v, want %v", got, want)
@@ -205,5 +205,57 @@ func TestNoDecisionsStartsPusherWithoutDecider(t *testing.T) {
 		if slices.Contains(args, "--decider") {
 			t.Errorf("%s: args %q carry --decider, want none without [decisions]", point, args)
 		}
+	}
+}
+
+const (
+	ciRerunHeader = "[decisions.ci-rerun]\n"
+	ciRerunOwner  = "o/r"
+)
+
+// The ci-rerun point follows [decisions]: no table leaves it out (behaviour rule), human is kept,
+// and agent is reported as a setting fault of this point and falls back to human. Red when the
+// point drops out of decision.Points(), or effectiveDeciders fills it unset or lets agent through.
+func TestDecisionsCIRerunSettings(t *testing.T) {
+	tests := []ciRerunSettingsCase{
+		{name: "no table", toml: "", wantAbsent: true},
+		{name: "human", toml: ciRerunHeader + "decider = \"human\"\n", want: decision.KindHuman},
+		{name: "agent", toml: ciRerunHeader + "decider = \"agent\"\n", want: decision.KindHuman,
+			wantReport: []string{decision.PointCIRerun, "agent", "[rule human]"}},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, tc.check)
+	}
+}
+
+// ciRerunSettingsCase is one [decisions] text and the effective ci-rerun decider and report it
+// gives.
+type ciRerunSettingsCase struct {
+	name       string
+	toml       string
+	want       decision.DeciderKind
+	wantAbsent bool
+	wantReport []string
+}
+
+// check fails unless effectiveDeciders gives tc's decider (or none) and report for tc.toml.
+func (tc ciRerunSettingsCase) check(t *testing.T) {
+	s, err := decision.ParseSettings([]byte(tc.toml))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var report strings.Builder
+	got := effectiveDeciders(s, nil, nil, &report, ciRerunOwner)
+	kind, present := got[decision.PointCIRerun]
+	if present == tc.wantAbsent || (present && kind != tc.want) {
+		t.Errorf("deciders = %v, want %v (absent %v)", got, tc.want, tc.wantAbsent)
+	}
+	for _, part := range tc.wantReport {
+		if !strings.Contains(report.String(), part) {
+			t.Errorf("report = %q, want it to contain %q", report.String(), part)
+		}
+	}
+	if len(tc.wantReport) == 0 && report.Len() != 0 {
+		t.Errorf("report = %q, want nothing", report.String())
 	}
 }

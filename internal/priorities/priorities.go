@@ -53,7 +53,7 @@ type Issue struct {
 	// QuestionNeed is the kind of that question, "decide" or "do"; "" without a question.
 	QuestionNeed string `json:"question_need"`
 	// PrioWeight is the priority weight of the issue (rule of #445), see package prioweight.
-	PrioWeight int `json:"prio_weight"`
+	PrioWeight float64 `json:"prio_weight"`
 	// Factor is the own milestone factor of the issue, 0 without a ranked milestone.
 	Factor int `json:"factor"`
 }
@@ -195,7 +195,7 @@ func applyWeights(r *Repo) {
 	factors := prioweight.Factors(ranks)
 	in := make([]prioweight.Issue, 0, len(r.Issues))
 	for _, i := range r.Issues {
-		pi := prioweight.Issue{Number: i.Number}
+		pi := prioweight.Issue{Number: i.Number, External: slices.Contains(i.Labels, "blocked_external")}
 		if i.Milestone != nil {
 			pi.Milestone = i.Milestone.Number
 		}

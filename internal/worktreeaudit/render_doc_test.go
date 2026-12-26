@@ -60,7 +60,8 @@ func TestDocListsAreNeverNil(t *testing.T) {
 func TestIssueWithoutMergedPRIsNotCleanableInTheDoc(t *testing.T) {
 	zero := 0
 	row := NewRow("issue-9-x")
-	row.Local, row.Unpushed, row.UniqueFiles, row.OwnCommits = true, &zero, []string{}, &zero
+	one := 1
+	row.Local, row.Unpushed, row.UniqueFiles, row.OwnCommits = true, &zero, []string{}, &one
 	dirty := false
 	row.Dirty = &dirty
 	v := View{Policy: Policy{DefaultBranch: "main"}, Alive: func(int) *bool { return nil }}
@@ -103,7 +104,8 @@ func TestRowDocSafeExcludesLockedRows(t *testing.T) {
 	zero := 0
 	base := func(name string) Row {
 		r := NewRow(name)
-		r.Local, r.Unpushed, r.UniqueFiles, r.OwnCommits = true, &zero, []string{}, &zero
+		one := 1
+		r.Local, r.Unpushed, r.UniqueFiles, r.OwnCommits = true, &zero, []string{}, &one
 		return r
 	}
 	stale, srv, free := base("a-stale"), base("b-server"), base("c-free")

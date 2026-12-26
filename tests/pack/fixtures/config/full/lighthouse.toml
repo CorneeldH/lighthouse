@@ -37,6 +37,7 @@ strategy = "s"
 glossary = "g"
 labels = "l"
 search_dirs = ["x", "y z"]
+retired = ["r", "s t"]
 mirror_exceptions = "m"
 [labels]
 blocked_issue = "bi"

@@ -298,7 +298,7 @@ test('priorities: shows every issue state', async ({ page, github, lighthouse })
     [26, 'needs_action'],
     [27, 'needs_session'],
     [28, 'ready'],
-    [29, 'ready'],
+    [29, 'needs_action'],
     [31, 'active'],
     [23, 'done'],
   ]

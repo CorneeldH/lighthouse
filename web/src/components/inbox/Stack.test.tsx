@@ -154,10 +154,11 @@ describe('Stacks', () => {
     ['a label-only block', true, [], ['blocked']],
     ['no block', false, [], []],
   ])('%s gives the blocked tags %j', async (_n, blocked, blocked_by, tags) => {
-    stubInbox({ needs_action: [{ ...base, blocked, blocked_by }], needs_session: [] })
+    // Only a needs_session item can still be blocked: needs_action and a block exclude each other.
+    stubInbox({ needs_action: [], needs_session: [{ ...base, blocked, blocked_by }] })
     renderStacks()
     await loaded()
-    const stack = region(ACTION)
+    const stack = region(SESSION)
     const found = within(stack)
       .queryAllByText(/^blocked/)
       .map((e) => e.textContent)

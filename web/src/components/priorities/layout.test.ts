@@ -122,6 +122,13 @@ describe('layoutGraph sorteermodus', () => {
     expect(order(nodes, 'prio')).not.toEqual(order(nodes, 'crossings'))
   })
 
+  it('prio: sorts on the exact prioWeight, not on the rounded one', () => {
+    const [a, b, c, d] = dagreOrder()
+    // 2.4 and 2.2 both round to 2 and 2.6 to 3; a is first in dagre but lowest.
+    const pw: Record<number, number> = { [a]: 2.2, [b]: 2.4, [c]: 2.6, [d]: 0 }
+    expect(order(col((nr) => ({ prioWeight: pw[nr] })), 'prio')).toEqual([c, b, a, d])
+  })
+
   it('weight: kolom staat op weight aflopend, bij gelijk gewicht in dagre-volgorde', () => {
     const [a, b, c, d] = dagreOrder()
     const w: Record<number, number> = { [a]: 2, [b]: 2, [c]: 7, [d]: 2 }

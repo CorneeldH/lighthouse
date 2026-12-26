@@ -388,6 +388,15 @@ export interface HubLevelReport {
   machines: MachineSeen[] | null;
 }
 
+export interface InboxMilestone {
+  /** @nullable */
+  dod: string[] | null;
+  number: number;
+  repo: string;
+  title: string;
+  url: string;
+}
+
 export interface InboxItem {
   answer_url: string;
   blocked: boolean;
@@ -422,6 +431,8 @@ export interface SourceStatus {
 }
 
 export interface InboxBody {
+  /** @nullable */
+  empty_milestones: InboxMilestone[] | null;
   /** @nullable */
   needs_action: InboxItem[] | null;
   /** @nullable */

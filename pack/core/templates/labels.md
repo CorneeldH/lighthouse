@@ -9,8 +9,10 @@ off again afterwards.
 The test: can this simply be said to the agent? If so, there is no label, however much work it
 is. No label means the issue can be picked up.
 
-Three axes. `needs-session` and `needs-action` stand apart: each can sit next to any other label. On
-the wait axis at most one label stands, and `blocked-issue` wins only over `blocked-external`.
+Three axes. `needs-session` stands apart: it can sit next to any other label. On the wait axis at
+most one label stands, and `blocked-issue` wins only over `blocked-external`. `needs-action` and a
+wait label exclude each other: the question is whether the human can do this now. If so,
+`needs-action` only, even when a `blocked_by` relation stays open; if not, the wait label only.
 
 | Axis | Label | Color | Binds when |
 |---|---|---|---|

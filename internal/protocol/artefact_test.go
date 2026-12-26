@@ -402,3 +402,18 @@ func TestArtefactRoundTripHashesToMetaHash(t *testing.T) {
 		t.Error("ArtefactContent accepted a body without a header")
 	}
 }
+
+// The pending marker of issuestate (the saved needs_action) shares the `<!-- lighthouse:` prefix
+// but is no artefact: post-artefact fetch, through CurrentArtefact, never returns it.
+func TestPendingMarkerIsNoArtefact(t *testing.T) {
+	pending := `<!-- lighthouse: {"kind":"pending_action","key":"needs_action"} -->` + "\nDe handeling blijft bewaard."
+	if _, ok := ParseArtefactMeta(pending); ok {
+		t.Fatal("the pending marker parsed as an artefact")
+	}
+	spec := `<!-- lighthouse: {"kind":"spec","version":1,"part":1,"parts":1,"file":"w/x.md","hash":"0123456789ab","replaces":null} -->` + "\nhead\n\nbody"
+	cs := []Comment{{ID: 1, Body: spec}, {ID: 2, Body: pending}}
+	got := CurrentArtefact(cs, "spec", "w/x.md")
+	if len(got) != 1 || got[0].ID != 1 {
+		t.Errorf("CurrentArtefact = %+v, want only the spec comment", got)
+	}
+}

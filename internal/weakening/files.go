@@ -19,7 +19,7 @@ var (
 		"complexity-baseline.toml": true,
 		".golangci.yml":            true, ".golangci.yaml": true, ".golangci.toml": true, ".golangci.json": true,
 		"ruff.toml": true, ".ruff.toml": true, ".flake8": true, "mypy.ini": true, ".pylintrc": true,
-		"biome.json": true,
+		"biome.json": true, "biome.jsonc": true,
 		// Only the sections of ruff, mypy, pylint and flake8 count; the caller checks the section.
 		"pyproject.toml": true, "setup.cfg": true,
 	}

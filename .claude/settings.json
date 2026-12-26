@@ -301,5 +301,8 @@
     }
   },
   "language": "dutch",
-  "autoMemoryEnabled": false
+  "autoMemoryEnabled": false,
+  "skillOverrides": {
+    "auto-mode-setup": "off"
+  }
 }

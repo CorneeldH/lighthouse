@@ -188,8 +188,8 @@ of shell, so one chain works on GitHub and GitLab and the scripts can be tested.
 
 ## Main flows
 
-- **A hook call.** Claude Code runs `run.sh <hook>`, which runs `lighthouse hook <hook>`.
-  `internal/hook` reads the stand of the component from the levels (`internal/levels`), skips an
+- **Living docs in CI.** `pack/core/workflows/architecture-check.yml` runs `lighthouse architecture check` on a PR and on a push to the default branch; exit 1 and exit 3 make the job red, and without `[paths] architecture` the command prints `off` and stays green. The component `architecture-check` is off on `light`, on from `standard`; lighthouse itself keeps the step in `ci.yml` and turns the component off ([levende-docs.md](../levende-docs.md)).
+- **A hook call.** Claude Code runs `run.sh <hook>`, which runs `lighthouse hook <hook>`. `internal/hook` reads the stand of the component from the levels (`internal/levels`), skips an
   `off` hook, writes a `log` hook's verdict to `internal/levellog` (`Entries`, `ParseMoment` read
   it back) and turns the verdict into an exit code: 0 passes, 2 blocks, 3 is `COULD NOT CHECK`, which `run.sh` turns into a block for
   every hook in `pack/core/hooks/blocking`. The hooks themselves live in `internal/hooks`, with the
@@ -213,7 +213,7 @@ of shell, so one chain works on GitHub and GitLab and the scripts can be tested.
   `internal/forge` (GitHub over REST, GitLab, contract in `internal/forge/forgesuite`, fakes in
   `internal/forge/forgetest` and `internal/forge/gitlabtest`). With `[forge] status = "labels"` (see [labelstatus](../woordenlijst.md)) the four board methods of `forge.Forge` read and write one status label per issue instead of a board (`internal/repoconfig` `Labels.StatusEdit` computes the edit, `internal/config` holds `forge.status` and the `labels.status_*` keys), and a `[forge.board]` table beside it is a config error. `internal/boardstart` moves the board status, `internal/issuestate`
   holds the status model, `internal/protocol` renders the `🤖` comments (among them `🤖 Afgehandeld`, `RenderHandled`: a Returned settled by a human without a label), `internal/postartefact`
-  posts a spec or plan, `internal/unblock` releases waiting issues after a close. `forge.Forge` has `ChangeFiles` and `RefChecks` for `lighthouse red-cause` (`product.md`).
+  posts a spec or plan, `internal/unblock` releases waiting issues after a close. `forge.Forge` has `ChangeFiles` and `RefChecks` for `lighthouse red-cause` (`product.md`). `forge.Forge.RerunJob` runs one failed job of a PR again, only while the head is still the given SHA (`ErrHeadMoved` otherwise); the tick calls it for the `ci-rerun` decision point ([dispatcher.md](dispatcher.md)).
 - **Forge calls through a gate.** `forge.Gate` (`internal/forge/gate.go`) caps the calls in flight per repo and over all repos, and gives each call its own timeout that starts only once the call has its slot and also covers reading the body; `forge.Parallel` (`internal/forge/parallel.go`) runs the per-item `blocked_by` and PR reads of a board in parallel. `lighthouse serve` gives each repo its own client through the gate; a tick and `lighthouse forge` keep one client with the 30 s timeout. `internal/forge/gate_test.go:TestGateCapsPerRepoAndShared`.
 - **Work files.** A spec or plan is a work file that git ignores. `post-artefact <nr> <file>`
   posts it as a version chain without a commit, and `post-artefact fetch` writes it back from the
@@ -231,12 +231,13 @@ of shell, so one chain works on GitHub and GitLab and the scripts can be tested.
 - **UI evidence.** `lighthouse evidence publish` commits a UI row's screenshot to the orphan branch
   `lighthouse-evidence`; `evidence run` checks its provenance ([details](../ui-evidence.md)).
 - **Review findings.** `roborev-gate record --done` writes a roborev record next to its state (`internal/roborev/reviewrecord.go`, `<data>/roborev-review/<chain>/<attempt>/record.json`, one chain per round), and `review-index` (`internal/review/index.go`) puts it in `findings` next to the plan and spec records, as `pr_review` with `reviewer_source = roborev` and no `review_runs` row; the text stays in the records, where the scheduled job `reflect` reads it ([dispatcher](dispatcher.md), [review-index.md](../review-index.md)).
-- **Audits.** `internal/worktreeaudit` judges worktrees and branches (rows as data: `RowDoc`), `internal/checkinstr` checks the
+- **Audits.** `internal/worktreeaudit` judges worktrees and branches (rows as data: `RowDoc`; a merged PR is compared on its head commit, `forge.PullHead.HeadSHA`, unique work on file content, a session counts from a subdirectory and from another clone with the same `origin`), `internal/checkinstr` checks the
   instruction layer, `internal/hookcheck` checks every installed hook runs (with `Env.Quiet`, as `init` runs it: only deviations and one summary line; its CRLF step skips binary files and files `git check-ignore` names, such as `__pycache__/*.pyc`), and
   `internal/history` with `internal/transcripts` reads the Claude Code transcripts of a repo.
 - **Proving the gates.** `internal/canary` runs the real hooks on one canary case per blocking rule;
   `internal/packcontract` holds the contract tests on the skill text, and `internal/scriptcase` with
   `internal/procrun` replays the `gh` and `git` calls of the skill commands.
+- **Code language of the demo-video pack.** `internal/codelang` still checks `pack/**`; the Dutch example stories of `pack/demo-video` are the one exempt path (`code_language_exempt` in `lighthouse.toml`), and `internal/codelang/corpus_test.go` covers the pack's Python.
 
 ## Invariants
 
@@ -284,8 +285,8 @@ of shell, so one chain works on GitHub and GitLab and the scripts can be tested.
   `e2e/prepushscan_test.go:TestPrePushScanOtherGitleaksVersionRefuses` and
   `e2e/prepushscan_test.go:TestPrePushScanWithoutGitleaksRefusesEveryRemote`.
 - An unreadable Codex budget skips the roborev review; only a measured `fallback` turns to Claude, `internal/roborev/agent_test.go:TestReviewAgentKeepsUnreadableAsSkip`.
-- In a `version = "dev"` checkout `run.sh` builds the branch binary detached, never waits, and runs the previous binary meanwhile,
-  `e2e/runsh_test.go:TestRunShBuildsOnceAndNeverWaits` and `e2e/runsh_test.go:TestRunShRunsThePreviousBinaryDuringTheBuild`.
+- In a `version = "dev"` checkout `run.sh` builds the branch binary detached, never waits, and runs the previous binary meanwhile, `e2e/runsh_test.go:TestRunShBuildsOnceAndNeverWaits` and `e2e/runsh_test.go:TestRunShRunsThePreviousBinaryDuringTheBuild`.
+- A checkout binary that stops on a key of `lighthouse.toml` it does not know (a merge of main before the rebuild) is retried once with `lighthouse` on the PATH; when that binary does not know the key either, the hook blocks and names the binary, the key and the `use-path` marker, `e2e/runsh_unknownkey_test.go:TestRunShUnknownKeyRetriesWithThePathBinary` and `e2e/runsh_unknownkey_test.go:TestRunShUnknownKeyUnknownToBothBlocks`.
 - A binary of another version than the manifest still checks and notes it once per session, not COULD NOT CHECK,
   `internal/hook/hook_test.go:TestVersionNoticeOncePerSession`.
 - Without the `lighthouse` binary a blocking hook still blocks: `run.sh` says `COULD NOT CHECK: lighthouse not on PATH` (exit 2) for
@@ -325,9 +326,9 @@ of shell, so one chain works on GitHub and GitLab and the scripts can be tested.
 - A budget check that does not start, prints no JSON or panics never stops a review round: `review-run` writes a synthetic
   `not_measurable` decision and Codex runs on, `internal/review/runner_ports_test.go:TestBudgetSeamAnswer`.
 - `unblock-dependents` releases only on `completed` (an empty close reason counts as completed on GitLab) and reads, edits or reports
-  only what carries the blocking label and lives in this repo. Comments come before the label, so a failed comment leaves the label and a
-  restart catches it, `internal/unblock/unblock_test.go:TestNotCompletedReleasesNothing` and
-  `internal/unblock/unblock_test.go:TestFailingCommentLeavesTheLabel`.
+  only what carries the blocking label and lives in this repo (a dependent without it only gets its saved action restored). Comments come before the label, so a failed comment leaves the label and a
+  restart catches it, `internal/unblock/unblock_test.go:TestNotCompletedReleasesNothing` and `internal/unblock/unblock_test.go:TestFailingCommentLeavesTheLabel`.
+- `issuestate.Apply` never leaves `needs_action` next to a `blocked_issue` or `blocked_external` label: a block that replaces it first posts one `pending_action` marker comment, and `issuestate.Restore` puts `needs_action` back only when no block label is left (an open `blocked_by` relation does not count). `unblock-dependents` restores after a release and for a dependent without the label (a rerun); a failed restore is a summary line and a red run, `internal/issuestate/label_test.go:TestSetLabelExclusion`, `internal/issuestate/pending_test.go:TestApplyBlockSavesTheActionOnce`, `internal/issuestate/pending_test.go:TestRestoreIgnoresAnOpenRelation` and `internal/unblock/unblock_test.go:TestReleaseRestoresTheSavedAction` and `internal/unblock/unblock_test.go:TestRerunRestoresADependentWithoutTheLabel`.
 - `lighthouse route-mark <nr> <gate>` is telemetry, not a gate: it marks only a route that runs and skips a repeat of the newest marker's
   gate; `start-issue` goes on whatever it prints. A marker without a stop makes `triage` skip the issue, so it never lands on
   `Controller`, `internal/routemark/routemark_test.go:TestRunSkipsSameGate` and
@@ -340,7 +341,7 @@ of shell, so one chain works on GitHub and GitLab and the scripts can be tested.
 - `lighthouse forge advisory create` never falls back to an ordinary issue: denied or unavailable it exits non-zero and prints no ID, so
   a finding of a public repo stays in the chat, `internal/cli/forgecmd_write_test.go:TestAdvisoryCreateDeniedFailsWithoutOutput`.
 - A roborev record that cannot be written is a warning, never an error of `roborev-gate record`; a branch without `issue-<nr>-` writes none, and the record gives no `review_runs` row, `internal/roborev/record_test.go:TestRecordReviewRecordFailureIsWarning`, `internal/roborev/reviewrecord_test.go:TestNoTrajectoryNoRecord` and `internal/review/index_test.go:TestIndexRoborevNoReviewRun`.
-- The heading `transcript_none` in `pack/core/headings.toml` is the line a 🤖 Teruggegeven carries when a run on a node has no transcript link; `internal/protocol/render.go` writes it (no test yet).
+- The heading `transcript_none` in `pack/core/headings.toml` is the line a 🤖 Teruggegeven carries when a run on a node has no transcript link; `internal/protocol/render.go` writes it (no test yet). The heading `decision_question_question` in `pack/core/headings.toml` is the question of the `question` decision point; `internal/protocol/question.go` (`AgentAnswerPrompt`) renders the resume prompt after the agent adopted the recommended options, `internal/protocol/question_test.go:TestAgentAnswerPromptNamesTheDecision`.
 - No PR body crashes `prbody`, and a `Closes #N` line is found in any text around it (fuzz in CI, see [meta](meta.md)),
   `internal/prbody/fuzz_test.go:FuzzCheckBody`, `FuzzClosesTargetsFindsEmbedded`.
 
@@ -394,8 +395,7 @@ of shell, so one chain works on GitHub and GitLab and the scripts can be tested.
   itself, so the hash key of the existing logbooks stays put.
 - A gate's output goes to a temp file, never a pipe: `exec.Cmd.Wait` on a pipe waits for every
   grandchild: `internal/deadline/deadline_test.go:TestRunCaptureDoesNotWaitForAGrandchild`.
-- `mergeable: null` from GitHub (still computing) reads as `UNKNOWN`, never `CONFLICTING`:
-  `internal/forge/pr_test.go:TestMergeable`.
+- `mergeable: null` from GitHub (still computing) reads as `UNKNOWN`, never `CONFLICTING`: `internal/forge/pr_test.go:TestMergeable`.
 - gitleaks exits 0 on `fatal: Invalid revision range`, so the secret-scan workflow checks every
   endpoint itself (`git cat-file -e`) and falls back to `origin/<default>..<after>`, never to an
   empty range, `internal/packcontract/workflowsecretscan_test.go:TestSecretScanWorkflowPushRangeFallsBack`.

@@ -36,6 +36,9 @@ type Env struct {
 	MCPConfig func(profile string) string // the mcp_config of a profile; "" is none
 	// PermissionMode is the permission_mode of a profile; "" is auto. nil is auto too.
 	PermissionMode func(profile string) string
+	// MemoryMaxGB is host.toml [dispatch] memory_max_gb, handed to the target in the carrier of a
+	// run; 0 passes none.
+	MemoryMaxGB int
 	// ScheduledJob is the job of schedule in repo with the scheduled.Env it runs in (Dir
 	// empty); a scheduled start needs it. Its Run runs git in the workplace.
 	ScheduledJob func(repo, schedule string) (scheduled.Job, scheduled.Env, error)
@@ -87,6 +90,9 @@ type Env struct {
 	IsAncestor func(ctx context.Context, worktree, sha, tip string, env []string) (bool, error)
 	// ClassifyAnswer reads a user's answer to a pusher question in plain language; nil is no classifier.
 	ClassifyAnswer func(ctx context.Context, in AnswerInput) (AnswerVerdict, error)
+	// JudgeQuestion judges whether the recommended options of a 🤖 Question may answer it
+	// (KindQuestionDecide); nil, an error or another verdict is human.
+	JudgeQuestion func(ctx context.Context, in QuestionInput) (QuestionVerdict, error)
 	// WorkPaths are paths.specs and paths.plans of a repo: a start whose handoff names a file
 	// under them puts it back from its chain in the issue (EnsureWorkFile). nil is no such check.
 	WorkPaths func(repo string) WorkPaths
@@ -212,7 +218,7 @@ func (ap applier) apply(ctx context.Context, a Action, res *Result) error {
 	case KindScheduledClose:
 		return ap.closeScheduled(ctx, a)
 	case KindReturn:
-		return ap.applyReturn(ctx, a)
+		return ap.applyReturn(ctx, a, res)
 	case KindHandsQuestion:
 		return ap.applyHandsQuestion(ctx, a)
 	case KindFinishReturn:
@@ -266,10 +272,39 @@ func (ap applier) applyOther(ctx context.Context, a Action, res *Result) error {
 		ap.removeMarker(a)
 		return nil
 	}
-	return ap.applyDecision(ctx, a)
+	return ap.applyDecision(ctx, a, res)
 }
 
-func (ap applier) applyReturn(ctx context.Context, a Action) error {
+// closeCheckOpen is the reason of a close run that ended without Handoff or Question: its
+// criteria stayed open, as far as the gather could see.
+const closeCheckOpen = "reason_closecheck_open"
+
+// closedSinceGather reads the issue of a close-check return again, because the gather read it
+// before the session ended: a close run that closed its own issue in between ended as done, not
+// with open criteria (#1192). An issue the apply cannot read is not given back in this tick:
+// the action is deferred and the run stays open for the next tick.
+func (ap applier) closedSinceGather(ctx context.Context, a Action, res *Result) (closed, wait bool) {
+	if a.Reason != closeCheckOpen {
+		return false, false
+	}
+	is, err := ap.env.Forge(a.Repo).Issue(ctx, a.Issue)
+	if err != nil {
+		res.postpone(a, fmt.Sprintf("issue #%d not readable before the return of run %d: %s", a.Issue, a.RunID, logLine(err.Error())))
+		return false, true
+	}
+	return strings.EqualFold(is.State, "closed"), false
+}
+
+func (ap applier) applyReturn(ctx context.Context, a Action, res *Result) error {
+	if closed, wait := ap.closedSinceGather(ctx, a, res); wait {
+		return nil
+	} else if closed {
+		// The issue is closed: no Returned on it, the run ends as done.
+		if err := ap.release(ctx, a); err != nil {
+			return err
+		}
+		return ap.closeRun(ctx, a.RunID, runs.Done, "")
+	}
 	// The Returned first, then the label and To do, then the run: a failed give-back leaves
 	// the run open, settle closes it on its own Returned, and finishReturn finishes the rest.
 	// A Returned that awaits its investigation (decide judged it) sets neither label nor
@@ -435,23 +470,38 @@ func (ap applier) hold(ctx context.Context, a Action) error {
 }
 
 // unpark takes the blocked_issue label off issue a.Issue when it is there (the unblock lane may
-// have taken it off already), then moves the item to Controller, where the next tick resumes its
-// last Handoff. The label goes first: a failed board change leaves a To do item without the
-// label, which the tick unparks again.
+// have taken it off already), puts back the needs_action a block saved (issuestate.Restore),
+// then moves the item to Controller, where the next tick resumes its last Handoff. When the
+// restore put needs_action back the item goes to To do instead: the human acts first. The label
+// goes first: a failed board change leaves a To do item without the label, which the tick
+// unparks again. A failed restore is a log line, never a failed unpark.
 func (ap applier) unpark(ctx context.Context, a Action) error {
 	f := ap.env.Forge(a.Repo)
-	if name := ap.env.Labels(a.Repo).BlockedIssue; name != "" {
-		is, err := f.Issue(ctx, a.Issue)
-		if err != nil {
-			return fmt.Errorf("label: %w", err)
-		}
-		if slices.Contains(is.Labels, name) {
-			if _, err := f.EditIssue(ctx, a.Issue, forge.IssueEdit{RemoveLabels: []string{name}}); err != nil {
-				return fmt.Errorf("label: %w", err)
-			}
-		}
+	l := ap.env.Labels(a.Repo)
+	if err := removeLabel(ctx, f, a.Issue, l.BlockedIssue); err != nil {
+		return fmt.Errorf("label: %w", err)
+	}
+	restored, err := issuestate.Restore(ctx, f, a.Issue, l)
+	if err != nil {
+		ap.logf("unpark: #%d: needs_action not restored: %s", a.Issue, logLine(err.Error()))
+	}
+	if restored {
+		return ap.setStatus(ctx, a, issuestate.ToDo)
 	}
 	return ap.setStatus(ctx, a, statusController)
+}
+
+// removeLabel takes label name off issue nr when it is there; an empty name does nothing.
+func removeLabel(ctx context.Context, f forge.Forge, nr int, name string) error {
+	if name == "" {
+		return nil
+	}
+	is, err := f.Issue(ctx, nr)
+	if err != nil || !slices.Contains(is.Labels, name) {
+		return err
+	}
+	_, err = f.EditIssue(ctx, nr, forge.IssueEdit{RemoveLabels: []string{name}})
+	return err
 }
 
 // giveBack gives issue a.Issue back to a human after its 🤖 Returned: the blocking label of key
@@ -689,6 +739,13 @@ func (ap applier) start(ctx context.Context, a Action, res *Result) error {
 	if done {
 		return err
 	}
+	return ap.claimAndLaunch(ctx, a, res, p, now)
+}
+
+// claimAndLaunch is the rest of start after prepareStart: the claim, what follows it and the
+// launch. The judge of a Question (questionDecide) prepares first and posts its Decision just
+// before this, so a busy workplace posts no Decision.
+func (ap applier) claimAndLaunch(ctx context.Context, a Action, res *Result, p startPrep, now time.Time) error {
 	c, done, err := ap.claimStart(ctx, &a, p, now)
 	if done {
 		return err
@@ -868,6 +925,7 @@ func (ap applier) launchStart(ctx context.Context, a Action, res *Result, p star
 	spec := workplace.LaunchSpec{
 		Repo: a.Repo, Issue: a.Issue, SessionID: session, Mode: a.Mode, Profile: a.Profile,
 		Prompt: prompt, Native: a.Native, InstructionsFile: file, MCPConfig: env.MCPConfig(a.Profile),
+		MemoryMaxGB: env.MemoryMaxGB,
 	}
 	if env.PermissionMode != nil {
 		spec.PermissionMode = env.PermissionMode(a.Profile)
@@ -995,13 +1053,14 @@ func (ap applier) postDecision(ctx context.Context, a Action, d *decision.Decisi
 	return nil
 }
 
-// rowJSON is d as runs.decision holds it, without the request (the comment's only); "" for nil.
+// rowJSON is d as runs.decision holds it, without the request, the question and the taken options
+// (the comment's only); "" for nil.
 func rowJSON(d *decision.Decision) string {
 	if d == nil {
 		return ""
 	}
 	r := *d
-	r.Request = ""
+	r.Request, r.Question, r.Option = "", "", ""
 	return r.JSON()
 }
 

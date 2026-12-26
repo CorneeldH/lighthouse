@@ -89,11 +89,11 @@ func TestCompleteSetsPrioWeight(t *testing.T) {
 	if err != nil {
 		t.Fatalf("gather: %v", err)
 	}
-	got := map[int]int{}
+	got := map[int]float64{}
 	for _, it := range snap.Items {
 		got[it.Issue] = it.PrioWeight
 	}
-	if want := map[int]int{1: 2, 2: 3, 3: 5, 5: 2}; !reflect.DeepEqual(got, want) {
+	if want := map[int]float64{1: 2, 2: 3, 3: 5, 5: 2}; !reflect.DeepEqual(got, want) {
 		t.Errorf("PrioWeight per item = %v, want %v", got, want)
 	}
 	if f.calls != 1 {
@@ -129,9 +129,9 @@ func TestWeights(t *testing.T) {
 		Issues:     map[int]int{1: 10, 2: 20, 3: 0},
 		Milestones: []forge.Milestone{{Number: 10, Description: "Priority: 1"}, {Number: 20, Description: "Priority: 2"}, {Number: 30}},
 	}
-	got := Weights(in, map[int][]int{1: {2}, 2: {9}})
+	got := Weights(in, map[int][]int{1: {2}, 2: {9}}, nil)
 	// #2: 1 + #1's 2; #9 is not an open issue and counts for nothing.
-	if want := map[int]int{1: 2, 2: 3, 3: 0}; !reflect.DeepEqual(got, want) {
+	if want := map[int]float64{1: 2, 2: 3, 3: 0}; !reflect.DeepEqual(got, want) {
 		t.Errorf("Weights = %v, want %v", got, want)
 	}
 }
@@ -143,5 +143,45 @@ func TestFingerprintIgnoresPrioWeight(t *testing.T) {
 	b := Pre{Items: []Item{{Issue: 1, Status: "Controller", PrioWeight: 7}}}
 	if Fingerprint(a) != Fingerprint(b) {
 		t.Error("PrioWeight changed the fingerprint")
+	}
+}
+
+// Classification: contract. Fails when Prepare/Complete stop passing blocked_external (by the
+// repo's label name) from the board items to Weights: #2 carries it, #3 waits on #1 and #2, #4 on
+// #1, so #2 gets all of #3's value and #1 nothing of it (table of TestWeightsExternalTable).
+func TestCompleteWeightsStuckWork(t *testing.T) {
+	blocker := func(n int) forge.Blocker { return forge.Blocker{Repo: "o/r", Issue: n, State: "OPEN"} }
+	item := func(n int, labels []string, blockers ...forge.Blocker) forge.BoardItem {
+		return forge.BoardItem{ItemID: "I", Repo: "o/r", Issue: n, Title: "Issue", IssueState: "OPEN",
+			Status: "Controller", BlockedBy: blockers, Labels: labels}
+	}
+	f := &prioFake{
+		board: []forge.BoardItem{
+			item(1, nil),
+			item(2, []string{testLabels.BlockedExternal}),
+			item(3, nil, blocker(1), blocker(2)),
+			item(4, nil, blocker(1)),
+		},
+		in: forge.PrioInputs{
+			Issues:     map[int]int{1: 10, 2: 10, 3: 10, 4: 10},
+			Milestones: []forge.Milestone{{Number: 10, Title: "M10", State: "open", Description: "Priority: 1"}},
+		},
+	}
+	repo := testRepo
+	repo.Labels = testLabels
+	pre, err := Prepare(context.Background(), f, repo, nil, nil, nil, ToDoProbe{})
+	if err != nil {
+		t.Fatalf("Prepare: %v", err)
+	}
+	snap, err := Complete(context.Background(), f, pre, NewTrust(f, nil), "lh-bot", io.Discard, time.Time{})
+	if err != nil {
+		t.Fatalf("Complete: %v", err)
+	}
+	got := map[int]float64{}
+	for _, it := range snap.Items {
+		got[it.Issue] = it.PrioWeight
+	}
+	if want := map[int]float64{1: 2, 2: 2, 3: 1, 4: 1}; !reflect.DeepEqual(got, want) {
+		t.Errorf("PrioWeight per item = %v, want %v", got, want)
 	}
 }

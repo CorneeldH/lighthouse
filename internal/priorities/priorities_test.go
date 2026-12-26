@@ -248,3 +248,31 @@ func TestJoinDoesNotMutateInput(t *testing.T) {
 		t.Errorf("input issue status = %q, want empty", r.Issues[0].Status)
 	}
 }
+
+// Classification: pure-logic. Fails when applyWeights ignores the blocked_external key: #3 waits
+// on #1 (ordinary) and #2 (stuck), so #2 gets all of its value and #1 nothing (same table as
+// dispatch TestWeightsExternalTable, with the configured label name).
+func TestBuildWeightsStuckWork(t *testing.T) {
+	ms := &forge.Milestone{Number: 10, Title: "M", State: "open", Description: "Priority: 1"}
+	blocker := func(n int) forge.Blocker { return forge.Blocker{Repo: "o/a", Issue: n, State: "OPEN"} }
+	src := &fakeForge{t: t, planning: forge.Planning{
+		Milestones: []forge.MilestoneCount{{Milestone: *ms}},
+		Issues: []forge.PlanIssue{
+			{Number: 1, Milestone: ms},
+			{Number: 2, Milestone: ms, Labels: []string{"stuck-elsewhere"}},
+			{Number: 3, Milestone: ms, BlockedBy: []forge.Blocker{blocker(1), blocker(2)}},
+			{Number: 4, Milestone: ms, BlockedBy: []forge.Blocker{blocker(1)}},
+		}}}
+	labels := repoconfig.Labels{BlockedExternal: "stuck-elsewhere"}
+	got, err := Build(context.Background(), []Source{{Slug: "o/a", Src: src, Labels: labels}}, overview.Overview{})
+	if err != nil {
+		t.Fatalf("Build: %v", err)
+	}
+	weights := map[int]float64{}
+	for _, i := range got[0].Issues {
+		weights[i.Number] = i.PrioWeight
+	}
+	if want := map[int]float64{1: 2, 2: 2, 3: 1, 4: 1}; !reflect.DeepEqual(weights, want) {
+		t.Errorf("weights = %v, want %v", weights, want)
+	}
+}

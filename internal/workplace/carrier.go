@@ -50,8 +50,11 @@ type Carrier struct {
 	Env       map[string]string `json:"env"`
 	// Unset are the variables the target removes from the agent's environment before it starts
 	// it, sorted; absent for a run that removes none.
-	Unset     []string `json:"unset,omitempty"`
-	CreatedAt string   `json:"created_at"`
+	Unset []string `json:"unset,omitempty"`
+	// MemoryMax is the memory limit of the agent's unit as a systemd size ("8G"); absent when
+	// host.toml sets none. A target that does not know the field ignores it.
+	MemoryMax string `json:"memory_max,omitempty"`
+	CreatedAt string `json:"created_at"`
 }
 
 // carrierPermissionMode returns the --permission-mode value of l: auto, or bypassPermissions
@@ -67,6 +70,17 @@ func carrierPermissionMode(l LaunchSpec) (string, error) {
 		return l.PermissionMode, nil
 	}
 	return "", fmt.Errorf("carrier: permission mode %q is neither auto nor bypassPermissions", l.PermissionMode)
+}
+
+// carrierMemoryMax is the systemd size of a limit in GiB: "" for none (0), an error for a negative one.
+func carrierMemoryMax(gb int) (string, error) {
+	switch {
+	case gb < 0:
+		return "", fmt.Errorf("carrier: memory limit %d GiB is negative", gb)
+	case gb == 0:
+		return "", nil
+	}
+	return fmt.Sprintf("%dG", gb), nil
 }
 
 // NewCarrier validates l and builds the carrier for it.
@@ -142,6 +156,10 @@ func NewCarrier(l LaunchSpec, stateDir string, now time.Time) (Carrier, error) {
 	if len(unset) > 0 {
 		version = CarrierVersionUnset
 	}
+	memoryMax, err := carrierMemoryMax(l.MemoryMaxGB)
+	if err != nil {
+		return Carrier{}, err
+	}
 	return Carrier{
 		Version: version, Repo: l.Repo, Issue: l.Issue,
 		SessionID: l.SessionID, Mode: l.Mode, Profile: l.Profile,
@@ -151,6 +169,7 @@ func NewCarrier(l LaunchSpec, stateDir string, now time.Time) (Carrier, error) {
 			"LIGHTHOUSE_STATE_DIR":      stateDir,
 		},
 		Unset:     unset,
+		MemoryMax: memoryMax,
 		CreatedAt: now.UTC().Format(time.RFC3339),
 	}, nil
 }

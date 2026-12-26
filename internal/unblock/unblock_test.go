@@ -10,6 +10,8 @@ import (
 	"github.com/CorneeldH/lighthouse/internal/forge"
 	"github.com/CorneeldH/lighthouse/internal/forge/forgetest"
 	"github.com/CorneeldH/lighthouse/internal/forge/gitlabtest"
+	"github.com/CorneeldH/lighthouse/internal/issuestate"
+	"github.com/CorneeldH/lighthouse/internal/repoconfig"
 )
 
 // world is one forge on its fake server, seeded through neutral words. Each test runs on
@@ -35,6 +37,11 @@ type world interface {
 }
 
 const label = "blocked-issue"
+
+// testLabels are the labels of a run that releases lbl; needs_action is needs-action.
+func testLabels(lbl string) repoconfig.Labels {
+	return repoconfig.Labels{BlockedIssue: lbl, BlockedExternal: "blocked-external", NeedsAction: "needs-action"}
+}
 
 // ghWorld is GitHub on forgetest, repo Owner/repo.
 type ghWorld struct {
@@ -215,7 +222,7 @@ func onBoth(t *testing.T, body func(t *testing.T, w world)) {
 
 func run(t *testing.T, w world, nr int, lbl string, dryRun bool) (int, string) {
 	t.Helper()
-	code, lines := Run(t.Context(), w.forge(), w.repo(), nr, lbl, dryRun)
+	code, lines := Run(t.Context(), w.forge(), w.repo(), nr, testLabels(lbl), dryRun)
 	return code, strings.Join(lines, "\n") + "\n"
 }
 
@@ -636,5 +643,88 @@ func TestOnlyAnotherRepositoryWritesNothing(t *testing.T) {
 		w.addBlocking(1, "other/repo", 9)
 		code, out := run(t, w, 1, label, false)
 		check(t, w, code, out, 0, "## Release lane for #1\n\n- other/repo#9: in another repository, not released\n")
+	})
+}
+
+// A released dependent whose needs_action a block saved gets it back after the label came off,
+// with the restored marker; its summary line says so.
+func TestReleaseRestoresTheSavedAction(t *testing.T) {
+	onBoth(t, func(t *testing.T, w world) {
+		closedWithDependent(w, label)
+		if _, err := w.forge().CreateComment(t.Context(), 2, issuestate.PendingMarker()); err != nil {
+			t.Fatal(err)
+		}
+		code, out := run(t, w, 1, label, false)
+		want := released + "- #2: needs_action back (the action a block saved)\n"
+		if code != 0 || out != want {
+			t.Errorf("Run = %d,\n%s\nwant 0,\n%s", code, out, want)
+		}
+		if got := labels(t, w, 2); !slices.Equal(got, []string{"2-area:x", "needs-action"}) {
+			t.Errorf("labels #2 = %q, want [2-area:x needs-action]", got)
+		}
+		cs, err := w.forge().Comments(t.Context(), 2)
+		if err != nil || issuestate.PendingOpen(cs) {
+			t.Errorf("marker still open after the release (err %v)", err)
+		}
+	})
+}
+
+// A failed restore is reported and makes the run red: the release itself is done, a rerun
+// restores.
+func TestReleaseReportsAFailedRestore(t *testing.T) {
+	w := newGitHub(t).(*ghWorld)
+	closedWithDependent(w, label)
+	if _, err := w.forge().CreateComment(t.Context(), 2, issuestate.PendingMarker()); err != nil {
+		t.Fatal(err)
+	}
+	w.fail("POST /repos/Owner/repo/issues/2/labels")
+	code, out := run(t, w, 1, label, false)
+	if code != 1 || !strings.HasPrefix(out, released+"- #2: needs_action not restored: ") ||
+		!strings.HasSuffix(out, "; run `lighthouse state restore 2`\n") {
+		t.Errorf("Run = %d,\n%s\nwant 1 and a restore error line", code, out)
+	}
+	if got := labels(t, w, 2); !slices.Equal(got, []string{"2-area:x"}) {
+		t.Errorf("labels #2 = %q, want the release done", got)
+	}
+}
+
+// A dependent without the label whose saved action is still open (a release whose restore
+// failed) gets it back on a rerun; it stays out of the reply comment.
+func TestRerunRestoresADependentWithoutTheLabel(t *testing.T) {
+	onBoth(t, func(t *testing.T, w world) {
+		w.addIssue(1, "closed", "completed")
+		w.addIssue(2, "open", "", "2-area:x")
+		w.block(2, 1)
+		if _, err := w.forge().CreateComment(t.Context(), 2, issuestate.PendingMarker()); err != nil {
+			t.Fatal(err)
+		}
+		code, out := run(t, w, 1, label, false)
+		want := "## Release lane for #1\n\n- #2: does not carry `blocked-issue`, nothing to do\n" +
+			"- #2: needs_action back (the action a block saved)\n"
+		if code != 0 || out != want {
+			t.Errorf("Run = %d,\n%s\nwant 0,\n%s", code, out, want)
+		}
+		if got := labels(t, w, 2); !slices.Equal(got, []string{"2-area:x", "needs-action"}) {
+			t.Errorf("labels #2 = %q, want [2-area:x needs-action]", got)
+		}
+		if got := comments(t, w, 1); len(got) != 0 {
+			t.Errorf("comments #1 = %q, want none", got)
+		}
+	})
+}
+
+// A dry run restores nothing, also not for a dependent without the label.
+func TestDryRunRestoresNothing(t *testing.T) {
+	onBoth(t, func(t *testing.T, w world) {
+		w.addIssue(1, "closed", "completed")
+		w.addIssue(2, "open", "", "2-area:x")
+		w.block(2, 1)
+		if _, err := w.forge().CreateComment(t.Context(), 2, issuestate.PendingMarker()); err != nil {
+			t.Fatal(err)
+		}
+		_, _ = run(t, w, 1, label, true)
+		if got := labels(t, w, 2); !slices.Equal(got, []string{"2-area:x"}) {
+			t.Errorf("labels #2 = %q, want untouched", got)
+		}
 	})
 }

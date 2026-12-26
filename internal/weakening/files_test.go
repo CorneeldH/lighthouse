@@ -78,6 +78,8 @@ func TestIsConfigFile(t *testing.T) {
 		"eslint.config.js":         true,
 		"eslint.config.mjs":        true,
 		"biome.json":               true,
+		"biome.jsonc":              true,
+		"web/biome.jsonc":          true,
 		"pyproject.toml":           true,
 		"setup.cfg":                true,
 		"web/.eslintrc.json":       true,

@@ -340,3 +340,47 @@ func TestApplyPluginWrongType(t *testing.T) {
 		t.Errorf("doc %s changed %v, want %s changed false", got, changed, in)
 	}
 }
+
+// Red if init stops turning the auto-mode-setup dialog off in a settings.json without the key.
+func TestApplyAutoModeSetupOffAbsent(t *testing.T) {
+	doc := parse(t, `{"a":1}`)
+	changed := ApplyAutoModeSetupOff(doc)
+	want := `{"a":1,"skillOverrides":{"auto-mode-setup":"off"}}`
+	if got := compact(t, doc); got != want || !changed {
+		t.Errorf("doc %s changed %v, want %s changed true", got, changed, want)
+	}
+}
+
+// Red if init overrides a value the project set for auto-mode-setup, false positive "on" included.
+func TestApplyAutoModeSetupOffKeepsExistingValue(t *testing.T) {
+	for _, v := range []string{`"on"`, `"off"`, `"name-only"`} {
+		in := `{"skillOverrides":{"auto-mode-setup":` + v + `}}`
+		doc := parse(t, in)
+		changed := ApplyAutoModeSetupOff(doc)
+		if got := compact(t, doc); got != in || changed {
+			t.Errorf("doc %s changed %v, want %s changed false", got, changed, in)
+		}
+	}
+}
+
+// Red if init drops or reorders another skill override of the project.
+func TestApplyAutoModeSetupOffKeepsOtherOverrides(t *testing.T) {
+	doc := parse(t, `{"skillOverrides":{"x":"on"},"b":2}`)
+	changed := ApplyAutoModeSetupOff(doc)
+	want := `{"skillOverrides":{"x":"on","auto-mode-setup":"off"},"b":2}`
+	if got := compact(t, doc); got != want || !changed {
+		t.Errorf("doc %s changed %v, want %s changed true", got, changed, want)
+	}
+}
+
+func TestApplyAutoModeSetupOffNullAndWrongType(t *testing.T) {
+	doc := parse(t, `{"skillOverrides":null}`)
+	if !ApplyAutoModeSetupOff(doc) || compact(t, doc) != `{"skillOverrides":{"auto-mode-setup":"off"}}` {
+		t.Errorf("null: doc %s", compact(t, doc))
+	}
+	in := `{"skillOverrides":"nope"}`
+	doc = parse(t, in)
+	if ApplyAutoModeSetupOff(doc) || compact(t, doc) != in {
+		t.Errorf("wrong type: doc %s", compact(t, doc))
+	}
+}

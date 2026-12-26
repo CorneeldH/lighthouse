@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/CorneeldH/lighthouse/internal/forge"
+	"github.com/CorneeldH/lighthouse/internal/protocol"
 	"github.com/CorneeldH/lighthouse/internal/repoconfig"
 )
 
@@ -26,12 +27,46 @@ func TestSetLabel(t *testing.T) {
 		{"needs_session keeps needs_action", []string{"needs_action"}, "needs_session", LabelEdit{Add: []string{"needs_session"}}},
 		{"needs_action keeps needs_session", []string{"needs_session"}, "needs_action", LabelEdit{Add: []string{"needs_action"}}},
 		{"same label is no edit", []string{"needs_action"}, "needs_action", LabelEdit{}},
-		{"blocked_issue removes only blocked_external, keeps the rest",
+		{"blocked_issue removes blocked_external and needs_action, keeps the rest",
 			[]string{"needs_action", "2-area:x", "blocked_external"}, "blocked_issue",
-			LabelEdit{Add: []string{"blocked_issue"}, Remove: []string{"blocked_external"}}},
+			LabelEdit{Add: []string{"blocked_issue"}, Remove: []string{"blocked_external", "needs_action"}, SavedAction: true}},
 		{"blocked_external loses to blocked_issue", []string{"blocked_issue"}, "blocked_external", LabelEdit{}},
 		{"blocked_external is added without blocked_issue", []string{"needs_session"}, "blocked_external",
 			LabelEdit{Add: []string{"blocked_external"}}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := SetLabel(tt.current, tt.want, keyLabels)
+			if err != nil {
+				t.Fatalf("SetLabel: %v", err)
+			}
+			if !reflect.DeepEqual(got, tt.edit) {
+				t.Errorf("SetLabel = %#v, want %#v", got, tt.edit)
+			}
+		})
+	}
+}
+
+func TestSetLabelExclusion(t *testing.T) {
+	tests := []struct {
+		name    string
+		current []string
+		want    string
+		edit    LabelEdit
+	}{
+		{"blocked_external replaces needs_action", []string{keyNeedsAction}, keyBlockedExternal,
+			LabelEdit{Add: []string{keyBlockedExternal}, Remove: []string{keyNeedsAction}, SavedAction: true}},
+		{"needs_action replaces blocked_external", []string{keyBlockedExternal}, keyNeedsAction,
+			LabelEdit{Add: []string{keyNeedsAction}, Remove: []string{keyBlockedExternal}}},
+		{"needs_action replaces blocked_issue", []string{keyBlockedIssue}, keyNeedsAction,
+			LabelEdit{Add: []string{keyNeedsAction}, Remove: []string{keyBlockedIssue}}},
+		{"legacy both: needs_action wins on a needs_action call", []string{keyBlockedIssue, keyNeedsAction}, keyNeedsAction,
+			LabelEdit{Remove: []string{keyBlockedIssue}}},
+		{"legacy both: blocked_external drops needs_action", []string{keyBlockedIssue, keyNeedsAction}, keyBlockedExternal,
+			LabelEdit{Remove: []string{keyNeedsAction}, SavedAction: true}},
+		{"needs_session leaves a block alone", []string{keyNeedsSession, keyBlockedIssue}, keyNeedsSession, LabelEdit{}},
+		{"blocked_issue replaces needs_action", []string{keyNeedsAction}, keyBlockedIssue,
+			LabelEdit{Add: []string{keyBlockedIssue}, Remove: []string{keyNeedsAction}, SavedAction: true}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -92,6 +127,9 @@ type fakeForge struct {
 	editErr error // returned by EditIssue after it applied AddLabels
 	setErr  error // returned by SetStatus
 	closed  bool  // Issue reports state closed
+	// comments are the comments of the issue; CreateComment appends unless commentErr is set.
+	comments   []protocol.Comment
+	commentErr error
 
 	edits     []forge.IssueEdit
 	itemCalls int
@@ -120,6 +158,25 @@ func (f *fakeForge) EditIssue(_ context.Context, nr int, e forge.IssueEdit) (for
 	}
 	f.labels = slices.DeleteFunc(f.labels, func(s string) bool { return slices.Contains(e.RemoveLabels, s) })
 	return forge.Issue{Number: 7, Labels: slices.Clone(f.labels)}, nil
+}
+
+func (f *fakeForge) Comments(_ context.Context, nr int) ([]protocol.Comment, error) {
+	if nr != 7 {
+		return nil, errors.New("unexpected issue")
+	}
+	return slices.Clone(f.comments), nil
+}
+
+func (f *fakeForge) CreateComment(_ context.Context, nr int, body string) (protocol.Comment, error) {
+	if nr != 7 {
+		return protocol.Comment{}, errors.New("unexpected issue")
+	}
+	if f.commentErr != nil {
+		return protocol.Comment{}, f.commentErr
+	}
+	c := protocol.Comment{ID: int64(len(f.comments) + 1), Body: body}
+	f.comments = append(f.comments, c)
+	return c, nil
 }
 
 func (f *fakeForge) IssueItem(_ context.Context, nr int) (forge.BoardItem, bool, error) {
@@ -208,7 +265,7 @@ func TestSetLabelBlockedIssueKeepsHumanLabels(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := (LabelEdit{Add: []string{"blocked-issue"}, Remove: []string{"blocked-external"}}); !reflect.DeepEqual(got, want) {
+	if want := (LabelEdit{Add: []string{"blocked-issue"}, Remove: []string{"blocked-external", "needs-action"}, SavedAction: true}); !reflect.DeepEqual(got, want) {
 		t.Errorf("SetLabel = %#v, want %#v", got, want)
 	}
 }

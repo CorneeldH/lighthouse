@@ -21,6 +21,9 @@ pack/node/workflows/node-complexity.yml:              --repo CorneeldH/lighthous
 # The repository the vuln-scan workflow downloads the lighthouse binary from (#615).
 pack/core/workflows/vuln-scan.yml:              --repo CorneeldH/lighthouse \
 
+# The repository the architecture-check workflow downloads the lighthouse binary from (#1172).
+pack/core/workflows/architecture-check.yml:              --repo CorneeldH/lighthouse \
+
 # Absolute links to the lighthouse docs: pack/ ships no docs/ directory, so a target repo needs the
 # full URL (#896). Pinned by internal/packcontract/packfiles_test.go::TestPackHasNoRelativeLighthouseDocsRefs.
 pack/core/skills/forge/gitlab.md:server. The token is `GITLAB_TOKEN` (or the variable in `lighthouse config forge.token_env`); without it (or the `token_env` variable), the interactive commands and hooks try the credential helper of glab (its `auth git-credential get` subcommand) and then `git credential fill` for `[forge] host` (gitlab.com when empty). Tick, serve and the workflow pusher do not try this. The agent of a scheduled run gets no token variable, but on a local workplace its own `lighthouse` calls can still find a token this way, as with `gh auth token` on GitHub (see `https://github.com/CorneeldH/lighthouse/blob/main/docs/workplace.md`).

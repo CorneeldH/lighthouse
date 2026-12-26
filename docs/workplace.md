@@ -98,6 +98,23 @@ starten. Het contract:
   7. `--model sonnet`, alleen op de native lane
   8. de prompt als laatste argument. Hij mag niet met `-` beginnen (claude zou hem als vlag lezen) en
      geen NUL-byte bevatten; anders weigert `Spawn`.
+- **De dialoog "Teach auto mode about your environment?" staat niet in `args`, maar in
+  `.claude/settings.json` (#1196).** Claude Code opent die dialoog in een sessie met
+  `--permission-mode auto` zolang `skillOverrides["auto-mode-setup"]` niet `"off"` is en
+  `autoMode.environment` leeg is. Een controller-run kan hem niet beantwoorden: de sessie
+  verwerkt geen meldingen zolang hij openstaat, een subagent-rapport blijft in de wachtrij en de tick
+  ziet een stille sessie tot `max_wait`. Een tweede `--settings` in `args` kan de sleutel niet
+  meegeven: Claude Code 2.1.332 gebruikt van meerdere `--settings` alleen de laatste (proef: een
+  SessionStart-hook in de eerste schreef met één `--settings` een marker en met twee niet), zodat de
+  hooks uit de `--settings` van het doel verloren gaan. De `args` blijven dus ongewijzigd, en `init`
+  zet de sleutel in `.claude/settings.json`; de run start in de worktree en leest hem daar.
+  - **Gevolg:** de dialoog blijft ook weg voor een gebruiker van de repo. Wie hem voor zichzelf
+    terug wil, zet in `.claude/settings.local.json` (gitignored)
+    `{"skillOverrides": {"auto-mode-setup": "on"}}`. Dat wint van de projectwaarde, en de andere
+    sleutels van `skillOverrides` blijven (proef met Claude Code 2.1.332).
+  - **Bestaande waarde wint:** `init` zet de sleutel alleen als hij ontbreekt; een waarde die het
+    project al heeft, ook `"on"`, en andere sleutels onder `skillOverrides` blijven staan. De sleutel
+    staat in `settings_keys` van `created.toml`, zodat `uninstall` hem weer weghaalt.
 - **`env`:** precies `LIGHTHOUSE_CONTROLLER_RUN` (de session-id van de run) en `LIGHTHOUSE_STATE_DIR`. Met die twee schrijft de hook
   `permission-check` een permissie-prompt van de sessie naar `<statemap>/runs/<sessie>/permission.json`;
   de tick leest dat bestand (zie *Afloop* in [tick.md](tick.md)).

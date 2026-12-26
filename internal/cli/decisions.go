@@ -64,14 +64,14 @@ func originDecisions(ctx context.Context, run workplace.Runner, repoDir, default
 // the table does not name has no entry: the pusher then gets no --decider and behaves as before
 // the decision points (spec §5.9). A fault in the setting of a point falls back to human and is
 // one report line; so is a workflow-push setting that contradicts host.toml.
-func effectiveDeciders(s decision.Settings, host *hostconfig.WorkflowPush, report io.Writer,
-	slug string) map[string]decision.DeciderKind {
+func effectiveDeciders(s decision.Settings, host *hostconfig.WorkflowPush,
+	judge *hostconfig.QuestionJudge, report io.Writer, slug string) map[string]decision.DeciderKind {
 	out := map[string]decision.DeciderKind{}
 	for _, p := range decision.Points() {
 		if !named(s, p.Name) {
 			continue
 		}
-		kind, err := decision.Effective(p.Name, s, host)
+		kind, err := decision.Effective(p.Name, s, host, judge)
 		if err != nil {
 			_, _ = fmt.Fprintf(report, "lighthouse: decisions %s: %s\n", slug, oneLine(err))
 		}
@@ -101,5 +101,5 @@ func (e tickEnv) withDecisions(ctx context.Context, cfg hostconfig.Dispatch, rep
 		_, _ = fmt.Fprintf(report, "lighthouse: decisions %s: %s: no decision this tick\n", repo.Slug, in.DecisionsErr)
 		return
 	}
-	in.Deciders = effectiveDeciders(s, cfg.WorkflowPush, report, repo.Slug)
+	in.Deciders = effectiveDeciders(s, cfg.WorkflowPush, cfg.QuestionJudge, report, repo.Slug)
 }

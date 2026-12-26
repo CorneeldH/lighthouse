@@ -39,13 +39,18 @@ func needTool(t *testing.T, name string) {
 // when the packages that init reports do not start with wantPackages.
 func packRepo(t *testing.T, bin string, trigger map[string]string, wantPackages string) string {
 	t.Helper()
+	start := time.Now()
 	repo := freshRepo(t)
+	freshDone := time.Since(start)
 	for rel, content := range trigger {
 		writeFile(t, repo, rel, content)
 	}
+	initStart := time.Now()
 	if out := run(t, repo, bin, "init", "--yes", "--level", "strict"); !strings.HasPrefix(out, wantPackages) {
 		t.Fatalf("init: want output starting with %q, got:\n%s", wantPackages, out)
 	}
+	// The split of a Windows subtest (#1126): git repository, then `init`.
+	t.Logf("packRepo: freshRepo %s, init %s", freshDone.Round(time.Millisecond), time.Since(initStart).Round(time.Millisecond))
 	return repo
 }
 
@@ -95,6 +100,8 @@ func registeredHook(t *testing.T, repo, event, matcher, script string) (string, 
 // on exactly one missing tool.
 func toolDir(t *testing.T, bin string, tools []string, drop string, stubs map[string]string) string {
 	t.Helper()
+	start := time.Now()
+	defer func() { t.Logf("toolDir: %d tools in %s", len(tools), time.Since(start).Round(time.Millisecond)) }()
 	dir := t.TempDir()
 	for _, tool := range tools {
 		if tool == drop || tool == "lighthouse" {

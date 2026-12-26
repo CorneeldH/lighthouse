@@ -189,6 +189,7 @@ type Action struct {
 	PRURL      string       `json:"pr_url,omitempty"`
 	PR         int          `json:"pr,omitempty"`       // merge: the PR number
 	HeadSHA    string       `json:"head_sha,omitempty"` // merge: the head the merge is for
+	Job        string       `json:"job,omitempty"`      // ci-rerun: the name of the red job
 	Language   string       `json:"language,omitempty"`
 	Stop       bool         `json:"stop,omitempty"`       // stop the session of run RunID
 	End        bool         `json:"end,omitempty"`        // end only the claude of run RunID
@@ -199,6 +200,10 @@ type Action struct {
 	PermitSHA  string       `json:"permit_sha,omitempty"` // push: the SHA a user's answer allowed
 	Decider    string       `json:"decider,omitempty"`    // push: the effective decider of the point, "" when [decisions] does not name it
 	Approved   bool         `json:"approved,omitempty"`   // merge push: a human already said yes
+	// QuestionID and Fields are of a question_decide: the comment id of the 🤖 Vraag the judge
+	// decides on, and its parsed fields.
+	QuestionID int64                   `json:"question_id,omitempty"`
+	Fields     protocol.QuestionFields `json:"fields,omitzero"`
 	// Decision is a human decision apply posts as a 🤖 Decision before the kind's own work (and
 	// records on the claimed row); a failed post executes nothing. A push on the answer `push`.
 	Decision *decision.Decision `json:"decision,omitempty"`
@@ -384,7 +389,7 @@ type planned struct {
 	Action
 	// band is the PriorityBand of the item; weight its prio weight, the higher the earlier.
 	band   int
-	weight int
+	weight float64
 	at     time.Time
 	// software: the run's profile is "software"; of a start or resume the run that comes, of a
 	// close the run that closes.
@@ -410,10 +415,10 @@ type planned struct {
 }
 
 // group places an action in the output: 0 without a start or resume (a park, hold or unpark
-// too), 1 a defer, 2 a start, resume or scheduled start.
+// too), 1 a defer, 2 a start, resume or scheduled start, and the judge of a Vraag, which may resume.
 func (p planned) group() int {
 	switch p.Kind {
-	case KindStart, KindResume, KindPush, KindScheduledStart:
+	case KindStart, KindResume, KindPush, KindScheduledStart, KindQuestionDecide:
 		return 2
 	case KindDefer:
 		return 1
@@ -860,12 +865,14 @@ type runCtx struct {
 	decisionsDown bool
 	// labelStatus is RepoInput.LabelStatus: the status of the repo is a label.
 	labelStatus bool
+	// deciders is RepoInput.Deciders: a point it does not name keeps its rule.
+	deciders map[string]decision.DeciderKind
 }
 
 func newRunCtx(in Input, repo RepoInput, it Item, row runs.Row, base Action) runCtx {
 	c := runCtx{in: in, it: it, row: row, base: base, markers: repo.Markers, unreadable: repo.Unreadable, history: repo.History,
 		trunk: repo.DefaultBranch, pushTimeout: repo.PushTimeout, workflowPush: repo.WorkflowPush, labelStatus: repo.LabelStatus,
-		decisionsDown: repo.DecisionsErr != ""}
+		decisionsDown: repo.DecisionsErr != "", deciders: repo.Deciders}
 	for _, o := range repo.Snapshot.OpenRuns {
 		if o.ID == row.ID {
 			c.open = o
@@ -891,7 +898,7 @@ func (c runCtx) outcome() (Action, bool, *fixPRStart) {
 		noStart(c.parked), noStart(c.merged), noStart(c.closedIssue), c.mergeReady, noStart(c.green),
 		noStart(c.gone), noStart(c.unknownCommand), noStart(c.didNothing), noStart(c.prClosed), noStart(c.prDraft),
 		c.fixPR, noStart(c.endNoPR), noStart(c.postFailed), noStart(c.markerUnreadable), noStart(c.noHandoff), noStart(c.uncertain),
-		noStart(c.permission), noStart(c.silent), noStart(c.silentForge), noStart(c.timeout),
+		noStart(c.unitGone), noStart(c.permission), noStart(c.silent), noStart(c.silentForge), noStart(c.timeout),
 	}
 	for _, rule := range rules {
 		if a, ok, fix := rule(); ok {
@@ -1281,8 +1288,9 @@ func (c runCtx) prDraft() (Action, bool) {
 	return a, found
 }
 
-// fixPR settles a Done run whose own open PR (ownOpenPR) has a cause for a fix-pr run; the
-// first cause wins: red checks, a merge conflict, a merge refused on this head (with GitHub's
+// fixPR settles a Done run whose own open PR (ownOpenPR) has a cause for a fix-pr run. A red job
+// the ci-rerun decider human is to judge (ciRerunRequest) goes first: the run closes on the
+// ci-rerun Question about it (askCIRerun). Else the first cause wins: red checks, a merge conflict, a merge refused on this head (with GitHub's
 // message as argument), or an open roborev review on a mergeable, green PR. Only the own PR gets
 // a fix-pr start: anyone can link a PR to a public issue with "Closes #N", and a fix-pr session
 // reads the PR's text and logs. At the ceiling of maxFixPRRuns fix-pr runs it hands the issue
@@ -1296,6 +1304,9 @@ func (c runCtx) fixPR() (Action, bool, *fixPRStart) {
 		return Action{}, false, nil
 	}
 	if pr, ok := c.ownOpenPR(); ok {
+		if a, ok := c.ciRerun(pr); ok {
+			return a, true, nil
+		}
 		if reason, arg, ok := c.fixCause(pr); ok {
 			key := fixPRKey(pr.Number, pr.HeadSHA)
 			switch {
@@ -1341,7 +1352,7 @@ func (c runCtx) withRoborev(a Action, reason string, pr forge.PR) Action {
 func (c runCtx) fixCause(pr forge.PR) (string, string, bool) {
 	switch {
 	case redChecks(pr):
-		return "reason_pr_red", "", true
+		return reasonPRRed, "", true
 	case pr.Mergeable == "CONFLICTING":
 		return "reason_pr_conflict", "", true
 	case c.row.MergeSHA != "" && c.row.MergeSHA == pr.HeadSHA:
@@ -1470,6 +1481,52 @@ func (c runCtx) uncertain() (Action, bool) {
 	a := c.returned("reason_start_uncertain", "")
 	a.Discard = true
 	return a, true
+}
+
+// unitGraceAge is how old a run must be before an inactive unit counts: systemd may not have
+// started the unit yet right after the spawn.
+const unitGraceAge = time.Minute
+
+// unitGone returns a run whose agent is provably gone: its process unit was measured and is not
+// running, while the forge still has no Done for the session (#1159). It does not wait for
+// max_wait: the slot is free after this tick. A run that is only slow, or waits on a human or on a
+// permission prompt, has a running unit and never counts; an unmeasured unit (nil: another node,
+// the software profile, a failed read) says nothing. When the unit stopped on the memory limit
+// (Result oom-kill) the reason names it and the limit.
+func (c runCtx) unitGone() (Action, bool) {
+	u := c.state.Unit
+	if u == nil || u.Active || c.done() || c.handoff || c.state.Gone || c.open.WorkplaceSession == "" || c.age() < unitGraceAge {
+		return Action{}, false
+	}
+	reason, arg := unitReason(*u)
+	a := c.returned(reason, arg)
+	a.Stop = true
+	return a, true
+}
+
+// unitReason is the reason of the return of a run whose unit stopped, with its argument: the
+// Result of systemd, and for an OOM kill the memory limit of the unit.
+func unitReason(u workplace.UnitState) (string, string) {
+	arg := ""
+	if u.Result != "" && u.Result != "success" {
+		arg = "result " + u.Result
+	}
+	if u.Result != "oom-kill" {
+		return "reason_unit_gone", arg
+	}
+	if u.MemoryMax > 0 {
+		return "reason_unit_oom", "MemoryMax=" + formatBytes(u.MemoryMax)
+	}
+	return "reason_unit_oom", ""
+}
+
+// formatBytes writes n in the largest whole GiB or MiB unit systemd uses for MemoryMax.
+func formatBytes(n int64) string {
+	const mib, gib = int64(1) << 20, int64(1) << 30
+	if n%gib == 0 {
+		return fmt.Sprintf("%dG", n/gib)
+	}
+	return fmt.Sprintf("%dM", n/mib)
 }
 
 // permission asks a human for an allow rule for the prompt that has waited max_wait; the session
@@ -1797,7 +1854,7 @@ type issueCtx struct {
 // back an issue no other rule moves.
 func (c issueCtx) next() (planned, bool) {
 	for _, rule := range []func() (planned, bool){c.retry, c.investigate, c.finishReturn, c.finishInvestigated, c.usageResume, c.parkMarkerGone, c.pushedByHand,
-		c.answer, c.permissionResume, c.repairResume, c.closeCheck, c.dependabotStart, c.newIssue, c.handoff, c.idle} {
+		c.answer, c.questionDecide, c.permissionResume, c.repairResume, c.closeCheck, c.dependabotStart, c.newIssue, c.handoff, c.idle} {
 		if p, ok := rule(); ok {
 			return p, true
 		}
@@ -2228,8 +2285,8 @@ func validQuestionTarget(h protocol.Header) bool {
 // answer resumes the session of the last turn when that is a Question with a session and an
 // answer follows it. A session no run of this issue has resumes nothing: a Question carrying
 // another issue's session never resumes that run, and neither does a Question without a session
-// that is not the pusher's: both go back once. A Question on workflow-merge or decisions-change
-// goes to answerDecision first, whatever its fields: it never resumes a session.
+// that is not the pusher's: both go back once. A Question on workflow-merge, decisions-change or
+// ci-rerun goes to answerDecision first, whatever its fields: it never resumes a session.
 func (c issueCtx) answer() (planned, bool) {
 	q := lastTurn(c.hs)
 	if q == nil || q.Header.Kind != protocol.KindQuestion {
@@ -2239,7 +2296,7 @@ func (c issueCtx) answer() (planned, bool) {
 	if !ok {
 		return planned{}, false
 	}
-	if mergeQuestion(q.Header) || decisionsQuestion(q.Header) {
+	if mergeQuestion(q.Header) || decisionsQuestion(q.Header) || ciRerunQuestion(q.Header) {
 		return c.answerDecision(q)
 	}
 	if reason := q.Header.Fields["reason"]; reason != "" {

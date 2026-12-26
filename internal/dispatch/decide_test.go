@@ -1328,12 +1328,13 @@ func TestReturnLabelKeyTable(t *testing.T) {
 		"reason_merge_failed_ceiling": "needs_action", "reason_no_handoff": "needs_action", "reason_closecheck_open": "needs_action",
 		"reason_park_marker_unreadable": "needs_action", "reason_post_failed": "needs_action", "reason_post_failed_unreadable": "needs_action",
 		"reason_start_uncertain": "needs_action", "reason_permission": "needs_action", "reason_silent": "needs_action",
-		"reason_silent_forge": "needs_action", "reason_timeout": "needs_action", "reason_pusher_off": "needs_action",
+		"reason_silent_forge": "needs_action", "reason_unit_gone": "needs_action", "reason_unit_oom": "needs_action", "reason_timeout": "needs_action", "reason_pusher_off": "needs_action",
 		"reason_pusher_answer_unknown": "needs_action", "reason_pusher_answer_moved": "needs_action", "reason_pusher_no_after": "needs_action", "reason_pusher_git_failed": "needs_action",
 		"reason_pusher_node": "needs_action", "reason_pusher_silent": "needs_action",
 		"reason_pusher_no_handoff": "needs_action", "reason_pusher_red": "needs_action", "reason_pusher_red_ceiling": "needs_action", "reason_repeat_handoff": "needs_action",
 		"reason_answer_no_session": "needs_action", "reason_answer_no_run": "needs_action", "reason_pr_closed_unmerged": "needs_action", "reason_park_marker_gone": "needs_action", "reason_no_rule": "needs_action", "reason_investigate_wrote": "needs_action",
 		"reason_answer_no_object": "needs_action", "reason_decision_no": "needs_action", "reason_decision_no_ceiling": "needs_action",
+		"reason_ci_rerun_red": "needs_action", "reason_ci_rerun_red_ceiling": "needs_action", "reason_ci_rerun_ceiling": "needs_action", "reason_ci_rerun_failed": "needs_action",
 	}
 	var headings map[string]map[string]string
 	if _, err := toml.DecodeFile(filepath.Join("..", "..", "pack", "core", "headings.toml"), &headings); err != nil {

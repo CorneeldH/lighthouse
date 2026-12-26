@@ -37,11 +37,11 @@ func pkgByDir(t *testing.T, r *Repo, dir string) Package {
 func TestReadConfigOff(t *testing.T) {
 	root := fixtureRepo(t, map[string]string{"lighthouse.toml": "[project]\nlanguage = \"en\"\n"})
 	cfg, err := ReadConfig(root)
-	if err != nil || cfg != (Config{}) {
+	if err != nil || !reflect.DeepEqual(cfg, Config{}) {
 		t.Fatalf("got %+v, %v", cfg, err)
 	}
 	cfg, err = ReadConfig(t.TempDir())
-	if err != nil || cfg != (Config{}) {
+	if err != nil || !reflect.DeepEqual(cfg, Config{}) {
 		t.Fatalf("missing file: got %+v, %v", cfg, err)
 	}
 }
@@ -49,7 +49,7 @@ func TestReadConfigOff(t *testing.T) {
 func TestReadConfigSet(t *testing.T) {
 	root := fixtureRepo(t, map[string]string{"lighthouse.toml": "[paths]\narchitecture = \"docs/architecture\"\nareas = \"docs/areas\"\n"})
 	cfg, err := ReadConfig(root)
-	if err != nil || cfg != (Config{Dir: fxArchDir, AreasDir: "docs/areas"}) {
+	if err != nil || !reflect.DeepEqual(cfg, Config{Dir: fxArchDir, AreasDir: "docs/areas"}) {
 		t.Fatalf("got %+v, %v", cfg, err)
 	}
 }
@@ -274,5 +274,35 @@ func TestReadConfigReadsForgeRepo(t *testing.T) {
 	cfg, err := ReadConfig(root)
 	if err != nil || cfg.Repo != "o/r" {
 		t.Fatalf("got %+v, %v", cfg, err)
+	}
+}
+
+// Classification: logic. Fails when ReadConfig stops reading [paths] retired.
+func TestReadConfigRetired(t *testing.T) {
+	root := t.TempDir()
+	toml := "[paths]\narchitecture = \"docs/architecture\"\nretired = [\"docs/specs/\", \"old\"]\n"
+	if err := os.WriteFile(filepath.Join(root, "lighthouse.toml"), []byte(toml), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := ReadConfig(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(cfg.Retired, ","); got != "docs/specs/,old" {
+		t.Errorf("Retired = %q", got)
+	}
+}
+
+// Classification: logic. Fails when an absolute or escaping [paths] retired entry is accepted.
+func TestRetiredRejectsAbsoluteAndEscapingPaths(t *testing.T) {
+	for _, bad := range []string{"/etc", "../x"} {
+		root := t.TempDir()
+		toml := "[paths]\nretired = [\"" + bad + "\"]\n"
+		if err := os.WriteFile(filepath.Join(root, "lighthouse.toml"), []byte(toml), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := ReadConfig(root); err == nil || !strings.Contains(err.Error(), "[paths] retired") {
+			t.Errorf("%s: err = %v", bad, err)
+		}
 	}
 }

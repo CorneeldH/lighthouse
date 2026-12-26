@@ -16,8 +16,8 @@ import (
 )
 
 func newInboxCommand(env overviewEnv) *cobra.Command {
-	return newOverviewCommand(env, "inbox", "List the issues that wait on you: needs action and needs session",
-		"The same two stacks as GET /api/inbox, read from the forge without a running serve. A failed\n"+
+	return newOverviewCommand(env, "inbox", "List what waits on you: needs action, needs session and milestones without open issues",
+		"The same three groups as GET /api/inbox, read from the forge without a running serve. A failed\n"+
 			"read of the overview or of the planning fails the command: it never prints an empty stack\n"+
 			"for half of the data.",
 		func(ctx context.Context, served serveForge, out io.Writer, asJSON bool) error {
@@ -60,7 +60,7 @@ func loadInbox(ctx context.Context, served serveForge) (inbox.InboxBody, error) 
 	return body, nil
 }
 
-// writeInbox prints each stack under a heading with its count, one line per issue, and
+// writeInbox prints each group under a heading with its count, one line per issue, and
 // "no items" for an empty stack; under Needs session one line with the repos whose
 // needs_session issues fall outside their milestone focus, when there are any.
 func writeInbox(out io.Writer, body inbox.InboxBody) error {
@@ -70,15 +70,47 @@ func writeInbox(out io.Writer, body inbox.InboxBody) error {
 	if err := writeStack(out, "Needs session", body.NeedsSession); err != nil {
 		return err
 	}
-	if len(body.NeedsSessionHidden) == 0 {
+	if err := writeHidden(out, body.NeedsSessionHidden); err != nil {
+		return err
+	}
+	return writeMilestones(out, body.EmptyMilestones)
+}
+
+// writeHidden prints one line with the repos whose needs_session issues the milestone focus
+// left out; nothing when there are none.
+func writeHidden(out io.Writer, hidden []inbox.HiddenCount) error {
+	if len(hidden) == 0 {
 		return nil
 	}
-	parts := make([]string, 0, len(body.NeedsSessionHidden))
-	for _, h := range body.NeedsSessionHidden {
+	parts := make([]string, 0, len(hidden))
+	for _, h := range hidden {
 		parts = append(parts, fmt.Sprintf("%s (%d)", h.Repo, h.Count))
 	}
 	_, err := fmt.Fprintln(out, "not shown, outside the milestone focus: "+strings.Join(parts, ", "))
 	return err
+}
+
+// writeMilestones prints the open milestones without an open issue: one line each, then its
+// Definition of Done points.
+func writeMilestones(out io.Writer, items []inbox.InboxMilestone) error {
+	if _, err := fmt.Fprintf(out, "Milestones without open issues (%d)\n", len(items)); err != nil {
+		return err
+	}
+	if len(items) == 0 {
+		_, err := fmt.Fprintln(out, "no items")
+		return err
+	}
+	for _, m := range items {
+		if _, err := fmt.Fprintf(out, "%s milestone #%d %s %s\n", m.Repo, m.Number, m.Title, m.URL); err != nil {
+			return err
+		}
+		for _, p := range m.DoD {
+			if _, err := fmt.Fprintf(out, "  - %s\n", p); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 func writeStack(out io.Writer, heading string, items []inbox.InboxItem) error {

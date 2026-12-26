@@ -61,6 +61,10 @@ type Forge interface {
 	// MergePR squash-merges pull request number, only while its head is still sha. It fails
 	// with ErrHeadMoved when the head moved, and with *MergeRefused when the forge declines.
 	MergePR(ctx context.Context, number int, sha string) error
+	// RerunJob runs the failed job named job of pull request number again, only while its head
+	// is still head. It fails with ErrHeadMoved when the head moved, and with an error when head
+	// has no failed job of that name; no write call is made in either case.
+	RerunJob(ctx context.Context, number int, head, job string) error
 	// DeleteBranch deletes branch; a branch that is already gone is not an error.
 	DeleteBranch(ctx context.Context, branch string) error
 	// Security reads the visibility, the admin right and the state of the security features.

@@ -126,9 +126,10 @@ again (see "An existing issue").
 The test: **can I just say this to the agent?** If so → no label, however much work it is. No
 label means it can be picked up; that is the ready queue.
 
-Three axes. `labels.needs_session` and `labels.needs_action` stand apart: each can sit next to any other
-label. On the wait axis at most one label stands, and `labels.blocked_issue` wins only over
-`labels.blocked_external`. The names come from `[labels]` (`lighthouse config labels.<key>`):
+Three axes. `labels.needs_session` stands apart: it can sit next to any other label. On the wait
+axis at most one label stands, and `labels.blocked_issue` wins only over `labels.blocked_external`.
+`labels.needs_action` and a wait label exclude each other. The names come from `[labels]`
+(`lighthouse config labels.<key>`):
 
 | Axis | Key | Binds when |
 |---|---|---|
@@ -139,6 +140,14 @@ label. On the wait axis at most one label stands, and `labels.blocked_issue` win
 
 `labels.needs_action` is **setting up, entering, connecting, running** or **testing and verifying that something works as
 meant**. The technical test the agent has done already; what remains is human judgement.
+
+Between `labels.needs_action` and a wait label the question is: **can the human do this now?** If
+so → `labels.needs_action`, and no wait label, even when a `blocked_by` relation stays open. If not,
+because the step waits on another issue or a third party → the wait label, and `labels.needs_action`
+comes off. `lighthouse state label <nr> <key>` makes that move: a block that replaces
+`labels.needs_action` saves the action in a marker comment, and `labels.needs_action` comes back
+once no wait label is left. `lighthouse state label <nr> needs_action` lifts a wait label; a wait
+label removed by hand restores nothing, and `lighthouse state restore <nr>` puts the saved action back.
 
 A blocking label and the board go together (only if a board is configured): an issue that
 carries a `needs_*` label or `labels.blocked_issue` stands on `To do`, never on `Controller` (if
@@ -195,11 +204,12 @@ The invariant, per open issue (label names from `[labels]`):
 | `labels.blocked_issue` | 0, but closed relations | **lapsed**: label off |
 | `labels.blocked_issue` | no relation | **unlinked**: set the relation, or label off |
 | `labels.needs_session` | ≥ 1 | **label missing** while `labels.blocked_issue` is absent: it goes on, `labels.needs_session` stays on |
-| no wait label, or `labels.blocked_external` | ≥ 1 | **label missing**: `labels.blocked_issue` on (`labels.blocked_external` off) |
+| `labels.needs_action` | ≥ 1 | **holds**: the human can do this step now (3c); no wait label goes on |
+| no wait label, or `labels.blocked_external` | ≥ 1 | **label missing**: `labels.blocked_issue` on (`labels.blocked_external` off), except next to `labels.needs_action` (row above) |
 | no label or another one | 0 | **holds**, outside this invariant |
 
 `labels.blocked_external` falls outside it: it waits on something outside the repo. Repair:
-label off is `lighthouse forge issue edit <nr> --remove-label "$BLOCKED"`, setting the relation is step 2 below.
+label off is `BLOCKED=$(lighthouse config labels.blocked_issue) && lighthouse forge issue edit <nr> --remove-label "$BLOCKED" && lighthouse state restore <nr>`, setting the relation is step 2 below.
 
 A `blocked_by` relation between two issues the controller runs (only if present) is also their
 stacking order: spec yes, plan and execution wait for a merged PR of the predecessor. Outside the
@@ -226,18 +236,16 @@ controller the same holds (`lighthouse-start-issue` step 4, *Blocked?*). The inv
    lighthouse forge issue blockers <nr> | jq '.[].number'
    ```
 
-4. **Only then the label.** `labels.needs_session` stays on, and so does `labels.needs_action`: they sit
-   on another axis. `labels.blocked_issue` beats `labels.blocked_external`, so when the issue has
-   `labels.blocked_external` it comes off in the same edit:
+4. **Only then the label.** `labels.needs_session` stays on: it sits on another axis.
+   `labels.blocked_issue` beats `labels.blocked_external`, and it excludes `labels.needs_action`,
+   so both come off in the same edit and the action is saved (3c):
 
    ```bash
-   BLOCKED=$(lighthouse config labels.blocked_issue) || exit 2
-   EXTERNAL=$(lighthouse config labels.blocked_external) || exit 2
-   lighthouse forge issue edit <nr> --add-label "$BLOCKED" --remove-label "$EXTERNAL"
+   lighthouse state label <nr> blocked_issue
    ```
 
 5. **Final check**: the list from step 3 and `lighthouse forge issue view <nr> --field labels`.
-   Only when relation and `labels.blocked_issue` stand there together, with `labels.blocked_external` gone, report success.
+   Only when relation and `labels.blocked_issue` stand there together, with `labels.blocked_external` and `labels.needs_action` gone, report success.
 
 At every error you never derive the state from which step failed: you read it and report what
 *really* stands, with the command that repairs the invariant. Never remove a relation to
@@ -248,7 +256,7 @@ compensate; a relation without a label is caught by the sweep as **label missing
 | `lighthouse forge issue create` fails or gives no URL | `lighthouse forge issue search '<title>'` | exactly one hit with the same title, `created_at` after the noted start time (the literal ISO value from step 1, not `$START`) and the same body: go on with that number. No hit: error, stop. More than one, an older one, another body, or the search call fails: **unknown** + the search call, stop before every mutation. Never create again blindly |
 | `issue block` fails | the list from step 3 | the relation stands: on to the label. It does not: one retry, then "#N stands without relation and without label" + the `issue block` command |
 | the verification misses the blocker | the same | as above; the summary does not count |
-| setting the label fails | the label command from step 5 | the label stands: go on. It does not: "relation stands, label missing" + `lighthouse forge issue edit <nr> --add-label "$BLOCKED"` |
+| setting the label fails | the label command from step 5 | the label stands: go on. It does not: "relation stands, label missing" + `lighthouse state label <nr> blocked_issue` |
 | the final check differs, or a read fails | — | the real state, or **unknown** with the read command. Never success |
 
 #### 3f. Free labels with a document
@@ -352,11 +360,14 @@ as what it names is done. Read first what stands: the labels, and for `labels.bl
 `blocked_by` list from 3e step 3. Then one of two paths:
 
 - **Nothing blocks any more**: label off, nothing on.
-  `OLD=$(lighthouse config labels.<old key>) && lighthouse forge issue edit <nr> --remove-label "$OLD"`.
+  `OLD=$(lighthouse config labels.<old key>) && lighthouse forge issue edit <nr> --remove-label "$OLD" && lighthouse state restore <nr>`.
   For `labels.blocked_issue` only when the 3e invariant says **lapsed** or **unlinked**: with an
-  open blocker the label holds.
+  open blocker the label holds. `lighthouse state restore <nr>` puts back a `labels.needs_action`
+  that the wait label replaced (3c); without one it writes nothing.
 - **Another label takes over** (a decision is taken, but now the issue waits on another one):
-  choose the new label with the axis rule from 3c: it replaces the old one only within its axis. If it is `labels.blocked_issue`, set the relation
+  choose the new label with the axis rule from 3c: it replaces the old one only within its axis,
+  and `labels.needs_action` and a wait label replace each other. A move that involves
+  `labels.needs_action` goes through `lighthouse state label <nr> <new key>`, so the saved action is kept. If it is `labels.blocked_issue`, set the relation
   first with 3e steps 2–3. Then the move in one edit, so the issue never stands for a moment
   without a blocking label (the ready queue) or with two on the same axis:
 

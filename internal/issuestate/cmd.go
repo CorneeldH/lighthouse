@@ -17,7 +17,7 @@ import (
 )
 
 // usage is the line for a wrong number or key; exit 1, without a forge call.
-const usage = "state: usage: lighthouse state show <nr> | label <nr> <key> | return <nr> <key>; key is one of "
+const usage = "state: usage: lighthouse state show <nr> | label <nr> <key> | return <nr> <key> | restore <nr>; key is one of "
 
 // boardSkipped is the board line of return in a repo without [forge.board].
 const boardSkipped = "board: skipped — no [forge.board] configured"
@@ -278,5 +278,29 @@ func GiveBack(ctx context.Context, env Env, nrArg, keyArg string, out io.Writer)
 		}
 		_, _ = fmt.Fprintf(out, "board: #%d %s → %s\n", nr, from, ToDo)
 	}
+	return 0
+}
+
+// RestoreAction puts back the needs_action a block saved on issue nrArg (Restore):
+// `restore: #<nr> needs_action terug`, or `restore: #<nr> niets te doen` when there is nothing
+// to restore.
+func RestoreAction(ctx context.Context, env Env, nrArg string, out io.Writer) int {
+	nr, ok := parse(nrArg, "", false, out)
+	if !ok {
+		return 1
+	}
+	t, code := open(ctx, env, out)
+	if code != 0 {
+		return code
+	}
+	restored, err := Restore(ctx, t.f, nr, t.labels)
+	if err != nil {
+		return fail(out, err, "")
+	}
+	result := "niets te doen"
+	if restored {
+		result = "needs_action terug"
+	}
+	_, _ = fmt.Fprintf(out, "restore: #%d %s\n", nr, result)
 	return 0
 }

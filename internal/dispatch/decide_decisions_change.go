@@ -10,8 +10,9 @@ import (
 )
 
 const (
-	// KindDecisionQuestion posts the decisions-change Question about PR on HeadSHA (need: do, no
-	// session) and closes run RunID as question, with ReasonArg (decisionsArg) as its reason and
+	// KindDecisionQuestion posts the Question of Decision.Point about PR on HeadSHA (need: do, no
+	// session): decisions-change, or ci-rerun about Job. It closes run RunID as question, with
+	// ReasonArg (decisionsArg, ciRerunArg) as its reason and
 	// Decision (the asked record, with the session of the run) on its row. End ends the claude of a
 	// session run, as for any question close.
 	KindDecisionQuestion Kind = "decision_question"
@@ -19,6 +20,11 @@ const (
 	// decision row (Command cmdDecision) under TriggerKey for SessionID on Branch: no workspace,
 	// no process. A failed post claims nothing.
 	KindClaimDecision Kind = "claim_decision"
+	// KindRerunJob posts Decision, a human flaky, as the 🤖 Decision, opens the processless decision
+	// row under TriggerKey for SessionID on Branch as KindClaimDecision does, and then runs the red
+	// job Job of PR again, only while its head is still HeadSHA. A failed post reruns nothing; a
+	// rerun the forge refuses closes the row as returned, its reason starting with rerunRefused.
+	KindRerunJob Kind = "rerun_job"
 )
 
 // decisionsArg is the close reason of a run that asked the decisions-change Question about PR pr

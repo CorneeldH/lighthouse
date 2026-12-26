@@ -362,17 +362,7 @@ const answerHeadMax = 2000
 // An answer that would bring the prompt over PromptLimit goes in as its begin only, followed by
 // a pointer to the comment (answerRef: its URL or id) that holds it whole.
 func AnswerPrompt(question, answer, answerRef string) string {
-	forHuman := append(Variants("question_close"), Variants("question_bundle_hint")...)
-	var kept []string
-	for _, line := range strings.Split(strings.TrimSpace(question), "\n") {
-		if strings.HasPrefix(line, "<sub>") || contains(forHuman, strings.TrimSpace(line)) {
-			continue
-		}
-		kept = append(kept, line)
-	}
-	posted := strings.TrimSpace(strings.Join(kept, "\n"))
-	head := "Your question stands on the issue like this; the controller added the option letters:\n\n" +
-		posted + "\n\nThe user's answer:\n\n"
+	head := postedQuestion(question) + "\n\nThe user's answer:\n\n"
 	answer = strings.TrimSpace(answer)
 	if len(head)+len(answer) <= PromptLimit {
 		return head + answer
@@ -381,6 +371,30 @@ func AnswerPrompt(question, answer, answerRef string) string {
 	room := PromptLimit - len(head) - len(pointer) - len(answerRef)
 	room = min(room, answerHeadMax)
 	return head + truncateUTF8(answer, max(room, 0)) + fmt.Sprintf(pointer, answerRef)
+}
+
+// AgentAnswerPrompt is the resume prompt after the controller's agent answered the question: the
+// question as posted, then the 🤖 Decision of the agent as the answer, with the recommended options
+// it adopted (taken, one line per sub-question).
+func AgentAnswerPrompt(question, taken string) string {
+	return postedQuestion(question) + "\n\nNo human answered it. The controller's agent adopted the " +
+		"recommended option of every sub-question, in a 🤖 Decision on the issue (answer: recommended). " +
+		"That Decision is your answer:\n\n" + strings.TrimSpace(taken)
+}
+
+// postedQuestion is the head of a resume prompt: the question as posted, without the footer and
+// the close lines, which are for the human.
+func postedQuestion(question string) string {
+	forHuman := append(Variants("question_close"), Variants("question_bundle_hint")...)
+	var kept []string
+	for _, line := range strings.Split(strings.TrimSpace(question), "\n") {
+		if strings.HasPrefix(line, "<sub>") || contains(forHuman, strings.TrimSpace(line)) {
+			continue
+		}
+		kept = append(kept, line)
+	}
+	return "Your question stands on the issue like this; the controller added the option letters:\n\n" +
+		strings.TrimSpace(strings.Join(kept, "\n"))
 }
 
 // truncateUTF8 cuts s to at most n bytes without splitting a rune.
