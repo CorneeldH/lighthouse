@@ -889,7 +889,7 @@ Na de oorzaken staat een sectie `Clocks`: de acht klokken van het issue (menseli
 menselijke ingrepen, menselijke verificatie, agenttijd, agentkosten en drie doorlooptijden), elk met
 waarde, status en reden. De klokken worden nooit opgeteld. Een klok zonder waarde is
 `not_measurable` of `not_applicable` met een reden, nooit 0. De opdracht slaat de klokken ook op in
-de lokale `lighthouse.db` (tabel `trajectory_clocks`); die tabel wordt niet gesynchroniseerd. Zie
+de lokale `lighthouse.db` (tabellen `trajectory_clocks` en `triage_estimates`); die tabellen worden niet gesynchroniseerd. Zie
 [de architectuur van de server](architecture/server.md).
 
 Exit: 0 uitvoer geprint | 1 een config-, forge- of databasefout, of `no trajectory for issue <N>`
