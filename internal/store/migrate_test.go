@@ -1921,3 +1921,40 @@ func TestMigrate0038RunsResume(t *testing.T) {
 		t.Error("run with child rows deleted: foreign keys not enforced after 0038")
 	}
 }
+
+// TestMigrate0040KeepsScores proves the rebuild of scores and score_config_subjects: a score row
+// and a subject-config row survive with the same id and values, both indexes exist again, and the
+// new subject kind 'question' is accepted.
+func TestMigrate0040KeepsScores(t *testing.T) {
+	ctx := context.Background()
+	db := bareDB(t)
+	if err := migrate(ctx, db, migrationsBelow(t, "0040")); err != nil {
+		t.Fatalf("migrate to 39: %v", err)
+	}
+	mustExec(t, db, `INSERT INTO scores (id, source, source_id, recorded_at, repo, name, dimension, subject_kind, subject_id, value, label, annotator_kind)
+		VALUES (7, 'src', 'sid', '2026-01-01T00:00:00Z', 'o/r', 'adopted_realized', 'none', 'finding', 'f-1', NULL, 'yes', 'CODE')`)
+	if err := migrate(ctx, db, migrationFS); err != nil {
+		t.Fatalf("migrate to 40: %v", err)
+	}
+	var source, sourceID, recorded, repo, name, dim, kind, subject, label, annotator string
+	var value sql.NullFloat64
+	if err := db.QueryRow(`SELECT source, source_id, recorded_at, repo, name, dimension, subject_kind, subject_id, value, label, annotator_kind
+		FROM scores WHERE id = 7`).Scan(&source, &sourceID, &recorded, &repo, &name, &dim, &kind, &subject, &value, &label, &annotator); err != nil {
+		t.Fatalf("score 7 lost: %v", err)
+	}
+	got := []string{source, sourceID, recorded, repo, name, dim, kind, subject, label, annotator}
+	want := []string{"src", "sid", "2026-01-01T00:00:00Z", "o/r", "adopted_realized", "none", "finding", "f-1", "yes", "CODE"}
+	if !reflect.DeepEqual(got, want) || value.Valid {
+		t.Errorf("score 7 = %v value=%v, want %v NULL", got, value, want)
+	}
+	if n := queryInt(t, db, `SELECT count(*) FROM score_config_subjects WHERE name = 'adopted_realized' AND subject_kind = 'finding'`); n != 1 {
+		t.Errorf("subject config of adopted_realized lost: %d", n)
+	}
+	for _, idx := range []string{"scores_subject", "scores_series"} {
+		if n := queryInt(t, db, `SELECT count(*) FROM sqlite_master WHERE type = 'index' AND name = ?`, idx); n != 1 {
+			t.Errorf("index %s missing after the rebuild", idx)
+		}
+	}
+	mustExec(t, db, `INSERT INTO scores (source, source_id, recorded_at, repo, name, dimension, subject_kind, subject_id, value, label, annotator_kind)
+		VALUES ('src', 'sid2', 't', 'o/r', 'question.answer', 'technical', 'question', 'c:1:0', NULL, 'a', 'HUMAN')`)
+}
