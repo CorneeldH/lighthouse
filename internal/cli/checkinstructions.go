@@ -1,24 +1,25 @@
 package cli
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 
 	"github.com/spf13/cobra"
 
 	"github.com/CorneeldH/lighthouse/internal/checkinstr"
+	"github.com/CorneeldH/lighthouse/internal/checkjson"
 	"github.com/CorneeldH/lighthouse/internal/config"
 )
 
 // newCheckInstructionsCommand is `lighthouse check-instructions`, the port of
 // the former check-instructions.sh script.
 func newCheckInstructionsCommand() *cobra.Command {
-	var printExceptions bool
+	var printExceptions, asJSON bool
 	cmd := scriptCommand(&cobra.Command{
-		Annotations: agentNotes(annJSON, todoCheckJSON),
-		Use:         "check-instructions",
-		Short:       "Run the deterministic checks over the instruction layer of this repo",
-		Example:     "  lighthouse check-instructions",
+		Use:     "check-instructions",
+		Short:   "Run the deterministic checks over the instruction layer of this repo",
+		Example: "  lighthouse check-instructions",
 		Long: "Checks 1, 2, 3, 4, 5, 7, 8, 10, 11, 14 and 15, one line each: ok, FAIL or SKIPPED.\n" +
 			"Exit: 0 no finding | 1 at least one FAIL | 2 wrong usage | 3 COULD NOT CHECK (no repo root,\n" +
 			"broken lighthouse.toml) | 4 --print-mirror-exceptions could not compare a pair.\n" +
@@ -26,16 +27,28 @@ func newCheckInstructionsCommand() *cobra.Command {
 			"CHECK_INSTRUCTIONS_PERSONAL, else $HOME/.claude/skills.",
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			out, errOut := cmd.OutOrStdout(), cmd.ErrOrStderr()
+			if asJSON && printExceptions {
+				return usageErr(errors.New("check-instructions: --json cannot be combined with --print-mirror-exceptions"))
+			}
 			root, err := config.RepoRoot()
 			if err != nil {
-				return &exitError{code: checkinstr.CouldNotCheck(errOut,
-					"no repository root: LIGHTHOUSE_REPO_ROOT is not set and git rev-parse --show-toplevel failed")}
+				const reason = "no repository root: LIGHTHOUSE_REPO_ROOT is not set and git rev-parse --show-toplevel failed"
+				code := checkinstr.CouldNotCheck(errOut, reason)
+				if asJSON {
+					if err := writeCheckJSON(cmd, checkjson.CouldNotCheck(reason, nil)); err != nil {
+						return err
+					}
+				}
+				return &exitError{code: code}
+			}
+			if asJSON {
+				return checkInstructionsJSON(cmd, root)
 			}
 			var code int
 			if printExceptions {
 				code = checkinstr.PrintMirrorExceptions(root, out, errOut)
 			} else {
-				code = checkinstr.Run(root, personalSkills(), out, errOut)
+				code = instructionsRun(root, personalSkills(), out, errOut)
 			}
 			if code != 0 {
 				return &exitError{code: code}
@@ -45,7 +58,41 @@ func newCheckInstructionsCommand() *cobra.Command {
 	})
 	cmd.Flags().BoolVar(&printExceptions, "print-mirror-exceptions", false,
 		"print the current mirror differences in the form of the mirror exceptions file")
+	addCheckJSONFlag(cmd, &asJSON)
 	return cmd
+}
+
+// instructionsRun is the text form of the instruction check; a test replaces it.
+var instructionsRun = checkinstr.Run
+
+// instructionsCollect is the instruction check behind `check-instructions --json`; a test replaces it.
+var instructionsCollect = checkinstr.Collect
+
+// checkInstructionsJSON runs the instruction checks and prints their findings as the shared
+// envelope. The exit code is the one of the text form; the COULD NOT CHECK line stays on stderr.
+func checkInstructionsJSON(cmd *cobra.Command, root string) error {
+	res, code := instructionsCollect(root, personalSkills(), cmd.ErrOrStderr())
+	if code == exitCouldNotCheck {
+		if err := writeCheckJSON(cmd, checkjson.CouldNotCheck(res.Reason, nil)); err != nil {
+			return err
+		}
+		return &exitError{code: code}
+	}
+	findings := make([]checkjson.Finding, 0, len(res.Findings))
+	for _, msg := range res.Findings {
+		findings = append(findings, checkjson.Finding{Key: "check-instructions", Message: msg})
+	}
+	var details any
+	if len(res.Skipped) > 0 {
+		details = map[string]any{"skipped": res.Skipped}
+	}
+	if err := writeCheckJSON(cmd, checkjson.New(findings, details)); err != nil {
+		return err
+	}
+	if len(findings) > 0 {
+		return &exitError{code: 1}
+	}
+	return nil
 }
 
 // personalSkills is CHECK_INSTRUCTIONS_PERSONAL, else $HOME/.claude/skills.
