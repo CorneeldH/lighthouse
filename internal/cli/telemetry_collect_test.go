@@ -524,7 +524,8 @@ func TestCollectDryRunDoesNotSend(t *testing.T) {
 }
 
 // Classification: cli-output; the surface is the whole output of collect apart from the
-// agentsview status line (a host.toml that won't parse rightly makes that status unknown). It
+// agentsview status line and the comparison's skipped line that follows from it (a host.toml
+// that won't parse rightly makes that status unknown). It
 // fails when a host.toml whose [hub] has no url (the hub itself) changes the output of the same pass.
 func TestCollectWithoutHubUnchanged(t *testing.T) {
 	pass := func(hostBody string) string {
@@ -539,7 +540,7 @@ func TestCollectWithoutHubUnchanged(t *testing.T) {
 		}
 		var kept []string
 		for _, ln := range strings.Split(out, "\n") {
-			if !strings.HasPrefix(ln, "agentsview: ") {
+			if !strings.HasPrefix(ln, "agentsview: ") && !strings.HasPrefix(ln, "compare: skipped (") {
 				kept = append(kept, ln)
 			}
 		}
