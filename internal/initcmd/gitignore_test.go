@@ -200,6 +200,7 @@ func TestInitWarnsForPlansAndSpecsSeparately(t *testing.T) {
 func TestInitNormalisesWorkPathBeforeNote(t *testing.T) {
 	for _, tc := range []struct{ name, value, want string }{
 		{"trailing slash", dirSpecs + "/", `"` + dirSpecs + `"`},
+		{"leading dash", "-odd", `"-odd"`},
 		{"missing directory", "nope/specs", `"nope/specs"`},
 		{"work value with slash", workSpecs + "/", ""},
 	} {

@@ -38,7 +38,7 @@ func warnTrackedWorkPaths(w io.Writer, root string, lookup packs.Lookup) {
 
 // notIgnored reports whether git says an imaginary file under dir is not ignored (exit 1).
 func notIgnored(root, dir string) bool {
-	err := exec.Command("git", "-C", root, "check-ignore", "-q", path.Join(dir, "x")).Run()
+	err := exec.Command("git", "-C", root, "check-ignore", "-q", "--", path.Join(dir, "x")).Run()
 	var ee *exec.ExitError
 	return errors.As(err, &ee) && ee.ExitCode() == 1
 }
