@@ -602,6 +602,19 @@ func TestRetiredDirMatchesOnDirectoryBoundary(t *testing.T) {
 	wantFindings(t, checkFindingsWith(t, root, cfg), [2]string{"docs/old/x.md:1", "docs/old/"})
 }
 
+// Classification: logic. Fails when a backslash in a retired entry is read as a path separator on Unix.
+func TestRetiredDirKeepsBackslashLiteral(t *testing.T) {
+	if filepath.Separator == '\\' {
+		t.Skip("a backslash is a separator here")
+	}
+	root, cfg := retiredRepo(t, false)
+	cfg.Retired = []string{`docs\old`}
+	edit(t, root, "docs/old/x.md", "x\n")
+	if got := checkFindingsWith(t, root, cfg); len(got) != 0 {
+		t.Fatalf("want none, got %v", got)
+	}
+}
+
 // Classification: logic. Fails when a configured AreasDir stops requiring a direction doc per area.
 func TestCheckAreaWithAreasDirStillNeedsDirectionDoc(t *testing.T) {
 	files := noGoFiles()

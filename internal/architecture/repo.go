@@ -89,7 +89,7 @@ func (c Config) validate() error {
 		if p == "" {
 			continue
 		}
-		q := path.Clean(filepath.ToSlash(p))
+		q := normRetired(p)
 		if path.IsAbs(q) || filepath.IsAbs(p) || q == "." || q == ".." || strings.HasPrefix(q, "../") {
 			return fmt.Errorf("[paths] %s = %q must be a relative path inside the repository", key, p)
 		}
@@ -343,4 +343,9 @@ func skillDescription(file string) (string, error) {
 		return "", fmt.Errorf("front matter: %w", err)
 	}
 	return strings.TrimSpace(fm.Description), nil
+}
+
+// normRetired is the one normalisation of a [paths] entry, shared by validate and the retired-directory check.
+func normRetired(p string) string {
+	return path.Clean(filepath.ToSlash(p))
 }

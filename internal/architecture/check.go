@@ -124,7 +124,7 @@ func checkSkills(r *Repo, owners map[string][]string, readme string, add addFunc
 // checkRetiredDir reports each tracked file under a directory of [paths] retired.
 func checkRetiredDir(r *Repo, add addFunc) {
 	for _, dir := range r.Config.Retired {
-		prefix := path.Clean(strings.ReplaceAll(dir, "\\", "/")) + "/"
+		prefix := normRetired(dir) + "/"
 		for _, t := range r.Tracked {
 			if strings.HasPrefix(t, prefix) {
 				add(t, 1, "file under %s: the directory is retired (see [paths] retired in lighthouse.toml)", prefix)
