@@ -117,6 +117,7 @@ type scopeReader struct {
 	ctx     context.Context
 	env     scopeEnv
 	f       forge.Forge
+	trust   func(login string) (bool, error)
 	repo    repoconfig.Repo
 	dir     string
 	merged  map[string]forge.Change
@@ -127,7 +128,7 @@ type scopeReader struct {
 
 func newScopeReader(ctx context.Context, env scopeEnv, f forge.Forge, repo repoconfig.Repo, dir string, merged map[string]forge.Change) *scopeReader {
 	reviews, _ := collectDeployment(env.Getenv, env.HostToml, repo)
-	return &scopeReader{ctx: ctx, env: env, f: f, repo: repo, dir: dir, merged: merged, reviews: reviews,
+	return &scopeReader{ctx: ctx, env: env, f: f, trust: env.Trust(f), repo: repo, dir: dir, merged: merged, reviews: reviews,
 		sess: map[int64][]scopeSession{}, notes: map[int64]string{}}
 }
 
@@ -190,7 +191,7 @@ func (r *scopeReader) plan(ctx context.Context, t scopedrift.Trajectory) (string
 // the trust function and never written to a work file. No chain is not found; a chain that cannot
 // be read is an error, never a silent gap.
 func (r *scopeReader) chainText(ctx context.Context, issue int, kind string) (string, bool, error) {
-	chains, _, err := postartefact.Chains(ctx, r.f, issue, kind, r.env.Trust)
+	chains, _, err := postartefact.Chains(ctx, r.f, issue, kind, r.trust)
 	if err != nil {
 		return "", false, err
 	}

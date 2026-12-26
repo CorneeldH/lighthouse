@@ -76,6 +76,8 @@ type scopeRig struct {
 	db      string
 	repoDir string
 	forge   *scopeForge
+	// trustForge is the forge the trust function was built over.
+	trustForge forge.Forge
 }
 
 func newScopeRig(t *testing.T) *scopeRig {
@@ -157,7 +159,10 @@ func (r *scopeRig) run(args ...string) (int, string, string) {
 		DBPath: func() (string, error) { return r.db, nil },
 		Now:    scopeNow,
 		Forge:  func(context.Context, string) (forge.Forge, error) { return r.forge, nil },
-		Trust:  func(string) (bool, error) { return true, nil },
+		Trust: func(f forge.Forge) func(string) (bool, error) {
+			r.trustForge = f
+			return func(string) (bool, error) { return true, nil }
+		},
 		Getenv: func(string) string { return "" },
 	}
 	var out, errOut bytes.Buffer
@@ -368,5 +373,15 @@ func TestScopeCommandNewestMergeOfASharedBranchDecides(t *testing.T) {
 	r.mustRun("--dry-run")
 	if len(r.forge.asked) != 1 || r.forge.asked[0] != 12 {
 		t.Errorf("asked the files of %v, want only 12", r.forge.asked)
+	}
+}
+
+// The trust of the plan and spec chains is built over the forge of --repo-dir, not of the cwd.
+func TestScopeCommandBuildsTrustOverRepoDirForge(t *testing.T) {
+	r := newScopeRig(t)
+	r.trajectory(1, true, r.transcript(scopeHandoff))
+	r.mustRun("--dry-run")
+	if r.trustForge != forge.Forge(r.forge) {
+		t.Errorf("trust built over %v, want the forge of --repo-dir", r.trustForge)
 	}
 }

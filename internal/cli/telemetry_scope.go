@@ -12,6 +12,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/CorneeldH/lighthouse/internal/dispatch"
 	"github.com/CorneeldH/lighthouse/internal/forge"
 	"github.com/CorneeldH/lighthouse/internal/hostconfig"
 	"github.com/CorneeldH/lighthouse/internal/repoconfig"
@@ -26,8 +27,9 @@ type scopeEnv struct {
 	Now    func() time.Time
 	// Forge opens the forge of the repo in repoDir.
 	Forge func(ctx context.Context, repoDir string) (forge.Forge, error)
-	// Trust says whether a comment author may steer; the plan and spec chains are read through it.
-	Trust    func(login string) (bool, error)
+	// Trust builds, over the forge of the measured repo, the function that says whether a comment
+	// author may steer; the plan and spec chains are read through it.
+	Trust    func(f forge.Forge) func(login string) (bool, error)
 	Getenv   func(string) string
 	HostToml string
 }
@@ -39,9 +41,25 @@ func defaultScopeEnv() scopeEnv {
 		Forge: func(ctx context.Context, repoDir string) (forge.Forge, error) {
 			return forgeOpenFrom(newDefaultForgeOpener(), repoDir)(ctx)
 		},
-		Trust:    fetchTrust(defaultPostArtefactEnv()),
+		Trust:    scopeTrust,
 		Getenv:   os.Getenv,
 		HostToml: hostconfig.Path(),
+	}
+}
+
+// scopeTrust is dispatch.Trust on [dispatch] answer_permissions of the host configuration, over f.
+// The configuration is read at the first author.
+func scopeTrust(f forge.Forge) func(string) (bool, error) {
+	var trust *dispatch.Trust
+	return func(login string) (bool, error) {
+		if trust == nil {
+			cfg, err := hostconfig.LoadDispatch(hostconfig.Path())
+			if err != nil {
+				return false, err
+			}
+			trust = dispatch.NewTrust(f, cfg.AnswerPermissions)
+		}
+		return trust.Trusted(context.Background(), login)
 	}
 }
 
