@@ -15,6 +15,7 @@ const (
 	MaxRouteRunes          = 80
 	MaxRouteReasonRunes    = 200
 	MaxHeadlessReasonRunes = 300
+	MaxEstimateReasonRunes = 200
 	MaxQuestionRunes       = 300
 	MaxOptionRunes         = 150
 	// MaxEvidenceRunes is the spec's limit of redundancy_evidence. No separate check enforces it:

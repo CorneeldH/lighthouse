@@ -21,6 +21,12 @@ import (
 	"github.com/CorneeldH/lighthouse/internal/repoconfig"
 )
 
+// Version is the version of prompt and schema together; raise it when either changes.
+const Version = 1
+
+// invalidEstimateReason is the fixed reason of a clock whose estimate the model got wrong.
+const invalidEstimateReason = "invalid estimate from the model"
+
 // Model is the model of the judgment (spec: the builder section).
 const Model = "opus"
 
@@ -54,6 +60,8 @@ type Judgment struct {
 	Headless           bool
 	HeadlessReason     string
 	Questions          []Question // only at 4c
+	// Estimate holds one entry per clock, in the order of ClockKinds, after Validate.
+	Estimate Estimate
 	// Notes are the corrections Validate made instead of rejecting the judgment; the caller
 	// reports them.
 	Notes []string
@@ -238,6 +246,11 @@ type rawQuestion struct {
 	Recommended int      `json:"recommended"`
 }
 
+type rawEstimate struct {
+	Size   string `json:"size"`
+	Reason string `json:"reason"`
+}
+
 type rawJudgment struct {
 	RouteLine          string        `json:"route_line"`
 	Gate               int           `json:"gate"`
@@ -248,6 +261,9 @@ type rawJudgment struct {
 	Headless           bool          `json:"headless"`
 	HeadlessReason     string        `json:"headless_reason"`
 	DesignQuestions    []rawQuestion `json:"design_questions"`
+	EstimateDev        rawEstimate   `json:"estimate_dev"`
+	EstimateAgent      rawEstimate   `json:"estimate_agent"`
+	EstimateLead       rawEstimate   `json:"estimate_lead"`
 }
 
 // Validate reads the claude --output-format json envelope and checks it against the whole contract.
@@ -278,6 +294,7 @@ func Validate(envelope []byte, f Facts, c Context) (Judgment, error) {
 		Headless:           raw.Headless, HeadlessReason: strings.TrimSpace(raw.HeadlessReason),
 	}
 	shortenHeadlessReason(&j)
+	checkEstimate(&j, raw)
 	if c.Gate0 != nil {
 		j.RouteLine = gate0Line(f.Number, *c.Gate0, c.Language)
 	} else if err := checkRoute(&j, raw, f, c); err != nil {
@@ -467,4 +484,35 @@ func shortenHeadlessReason(j *Judgment) {
 	j.HeadlessReason = truncateAtWord(j.HeadlessReason, MaxHeadlessReasonRunes)
 	j.Notes = append(j.Notes, fmt.Sprintf("headless_reason was %d characters, shortened to %d", n,
 		utf8.RuneCountInString(j.HeadlessReason)))
+}
+
+// checkEstimate fills j.Estimate from the raw fields. An estimate defect never rejects the
+// judgment: the clock becomes unknown with a fixed reason and a note, so a defect in the
+// estimate does not block the triage of the issue.
+func checkEstimate(j *Judgment, raw rawJudgment) {
+	raws := map[ClockKind]rawEstimate{ClockDev: raw.EstimateDev, ClockAgent: raw.EstimateAgent, ClockLead: raw.EstimateLead}
+	for _, k := range ClockKinds {
+		r := raws[k]
+		ce := ClockEstimate{Clock: k}
+		size, ok := ParseSize(r.Size)
+		reason := strings.TrimSpace(r.Reason)
+		switch {
+		case !ok:
+			j.Notes = append(j.Notes, fmt.Sprintf("estimate_%s: size %q is not a known size, the clock is unknown", k, r.Size))
+			ce.Size, ce.Reason = SizeUnknown, invalidEstimateReason
+		case size == SizeUnknown && reason == "":
+			j.Notes = append(j.Notes, fmt.Sprintf("estimate_%s: unknown without a reason, the clock stays unknown", k))
+			ce.Size, ce.Reason = SizeUnknown, invalidEstimateReason
+		case size == SizeUnknown:
+			ce.Size, ce.Reason = size, reason
+			if n := utf8.RuneCountInString(reason); n > MaxEstimateReasonRunes {
+				ce.Reason = truncateAtWord(reason, MaxEstimateReasonRunes)
+				j.Notes = append(j.Notes, fmt.Sprintf("estimate_%s: reason was %d characters, shortened to %d", k, n,
+					utf8.RuneCountInString(ce.Reason)))
+			}
+		default:
+			ce.Size = size // the reason of a known size is dropped
+		}
+		j.Estimate = append(j.Estimate, ce)
+	}
 }

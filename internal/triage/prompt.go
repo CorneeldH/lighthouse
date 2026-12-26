@@ -66,7 +66,7 @@ func Prompt(f Facts, c Context) string {
 	}
 	w("\n")
 
-	w("Fields: route_line, gate (0, 1, 2 or 4), sub (a, b or c, only at gate 4), redundancy, headless, design_questions.\n")
+	w("Fields: route_line, gate (0, 1, 2 or 4), sub (a, b or c, only at gate 4), redundancy, headless, design_questions, estimate_dev, estimate_agent, estimate_lead.\n")
 	w("redundancy: \"duplicate\" (with redundancy_issue, the number of the other issue) or \"done\" (with\n")
 	w("redundancy_evidence) when the work exists elsewhere or is finished;\n")
 	w("otherwise \"none\". Weigh the facts below (the git log for this number, the other issues of the milestone) and what\n")
@@ -93,6 +93,17 @@ func Prompt(f Facts, c Context) string {
 		MaxRouteRunes, MaxRouteReasonRunes, MaxHeadlessReasonRunes)
 	w("design question at most %d, option at most %d, redundancy_evidence at most %d.\n",
 		MaxQuestionRunes, MaxOptionRunes, MaxEvidenceRunes)
+	w("Estimate the work in days per clock: dev (developer time: shaping, interventions, verification), agent (agent working time), lead (lead time from pick-up to close).\n")
+	w("Fields estimate_dev, estimate_agent, estimate_lead: {size, reason}. Use one size; use unknown with a reason when you cannot judge it.\n")
+	w("Never a guess, never hours. The sizes in working days:\n")
+	for _, bd := range Bands {
+		if bd.MaxDays == 0 {
+			w("- %s: more than %g days\n", bd.Size, bd.MinDays)
+			continue
+		}
+		w("- %s: more than %g up to %g days\n", bd.Size, bd.MinDays, bd.MaxDays)
+	}
+	w("The reason of a known size is ignored; estimate reason at most %d.\n", MaxEstimateReasonRunes)
 	w("Prose in redundancy_evidence or a longer field makes the whole judgment invalid.\n\n")
 
 	w("%s\n\n", gate0Note(f, c))

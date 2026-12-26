@@ -267,7 +267,10 @@ func answer(route string, gate int, sub string) string {
 func answerWith(route string, gate int, sub string, extra map[string]any) string {
 	m := map[string]any{"route_line": route, "gate": gate, "sub": sub, "redundancy": "none",
 		"redundancy_issue": 0, "redundancy_evidence": "", "headless": true, "headless_reason": "",
-		"design_questions": []any{}}
+		"design_questions": []any{},
+		"estimate_dev":     map[string]any{"size": "S", "reason": ""},
+		"estimate_agent":   map[string]any{"size": "XS", "reason": ""},
+		"estimate_lead":    map[string]any{"size": "M", "reason": ""}}
 	for k, v := range extra {
 		m[k] = v
 	}

@@ -23,7 +23,8 @@ func TestSchemaIsValidJSON(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := []string{"route_line", "gate", "sub", "redundancy", "redundancy_issue",
-		"redundancy_evidence", "headless", "headless_reason", "design_questions"}
+		"redundancy_evidence", "headless", "headless_reason", "design_questions",
+		"estimate_dev", "estimate_agent", "estimate_lead"}
 	if !reflect.DeepEqual(s.Required, want) || s.AdditionalProperties {
 		t.Errorf("required = %v additional = %v", s.Required, s.AdditionalProperties)
 	}
@@ -169,6 +170,15 @@ func envelope(t *testing.T, out map[string]any) []byte {
 	return b
 }
 
+// estimateJSON is the three estimate fields of a valid judgment.
+func estimateJSON() map[string]any {
+	return map[string]any{
+		"estimate_dev":   map[string]any{"size": "S", "reason": "ignored"},
+		"estimate_agent": map[string]any{"size": "XS", "reason": ""},
+		"estimate_lead":  map[string]any{"size": "M", "reason": ""},
+	}
+}
+
 func verdict(over map[string]any) map[string]any {
 	m := map[string]any{
 		"route_line": "#7 Poort 4b: writing-plans — de AC leggen het HOE vast",
@@ -176,6 +186,9 @@ func verdict(over map[string]any) map[string]any {
 		"redundancy": "none", "redundancy_issue": 0, "redundancy_evidence": "",
 		"headless": true, "headless_reason": "",
 		"design_questions": []any{},
+	}
+	for k, v := range estimateJSON() {
+		m[k] = v
 	}
 	for k, v := range over {
 		m[k] = v
@@ -525,5 +538,82 @@ func TestValidateKeepsShortHeadlessReason(t *testing.T) {
 	j := validateReason(t, "kort")
 	if j.HeadlessReason != "kort" || len(j.Notes) != 0 {
 		t.Errorf("short reason changed: %+v", j)
+	}
+}
+
+func est(size, reason string) map[string]any {
+	return map[string]any{"size": size, "reason": reason}
+}
+
+func TestValidateEstimate(t *testing.T) {
+	long := strings.Repeat("woord ", 60)
+	tests := []struct {
+		name      string
+		over      map[string]any
+		want      [3]Size // dev, agent, lead
+		reasons   [3]string
+		wantNotes int
+	}{
+		{"three valid sizes", nil, [3]Size{SizeS, SizeXS, SizeM}, [3]string{"", "", ""}, 0},
+		{"unknown with reason", map[string]any{"estimate_agent": est("unknown", " no data ")},
+			[3]Size{SizeS, SizeUnknown, SizeM}, [3]string{"", "no data", ""}, 0},
+		{"unknown without reason", map[string]any{"estimate_agent": est("unknown", "  ")},
+			[3]Size{SizeS, SizeUnknown, SizeM}, [3]string{"", invalidEstimateReason, ""}, 1},
+		{"size XXL", map[string]any{"estimate_lead": est("XXL", "big")},
+			[3]Size{SizeS, SizeXS, SizeUnknown}, [3]string{"", "", invalidEstimateReason}, 1},
+		{"lower case size", map[string]any{"estimate_dev": est("xs", "")},
+			[3]Size{SizeUnknown, SizeXS, SizeM}, [3]string{invalidEstimateReason, "", ""}, 1},
+		{"reason over limit", map[string]any{"estimate_dev": est("unknown", long)},
+			[3]Size{SizeUnknown, SizeXS, SizeM}, [3]string{"", "", ""}, 1},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			j, err := Validate(envelope(t, verdict(tc.over)), facts7(), ctxNL())
+			if err != nil {
+				t.Fatalf("an estimate defect made the judgment invalid: %v", err)
+			}
+			if len(j.Estimate) != len(ClockKinds) {
+				t.Fatalf("estimate = %+v", j.Estimate)
+			}
+			for i, ce := range j.Estimate {
+				if ce.Clock != ClockKinds[i] || ce.Size != tc.want[i] {
+					t.Errorf("clock %d = %+v, want %s %s", i, ce, ClockKinds[i], tc.want[i])
+				}
+				if tc.reasons[i] != "" && ce.Reason != tc.reasons[i] {
+					t.Errorf("clock %d reason = %q, want %q", i, ce.Reason, tc.reasons[i])
+				}
+				if tc.reasons[i] == "" && tc.name != "reason over limit" && ce.Reason != "" {
+					t.Errorf("clock %d reason = %q, want empty", i, ce.Reason)
+				}
+			}
+			if len(j.Notes) != tc.wantNotes {
+				t.Errorf("notes = %v, want %d", j.Notes, tc.wantNotes)
+			}
+		})
+	}
+}
+
+func TestValidateEstimateShortensReason(t *testing.T) {
+	j, err := Validate(envelope(t, verdict(map[string]any{
+		"estimate_dev": est("unknown", strings.Repeat("woord ", 60))})), facts7(), ctxNL())
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := j.Estimate[0].Reason
+	if utf8.RuneCountInString(r) > MaxEstimateReasonRunes || !strings.HasSuffix(r, "…") {
+		t.Errorf("reason = %q", r)
+	}
+}
+
+func TestValidateEstimateMissingFieldIsUnknown(t *testing.T) {
+	out := verdict(nil)
+	delete(out, "estimate_lead")
+	// a missing field decodes to an empty size: a defect of the estimate, never of the judgment
+	j, err := Validate(envelope(t, out), facts7(), ctxNL())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if j.Estimate[2].Size != SizeUnknown || len(j.Notes) != 1 {
+		t.Errorf("got %+v notes %v", j.Estimate, j.Notes)
 	}
 }

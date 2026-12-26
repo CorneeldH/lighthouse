@@ -143,3 +143,18 @@ func TestPromptTitlesInsideDataBlock(t *testing.T) {
 		t.Errorf("terminator appears %d times", n)
 	}
 }
+
+func TestPromptNamesBands(t *testing.T) {
+	p := Prompt(promptFacts(), ctxNL())
+	for _, b := range Bands {
+		if !strings.Contains(p, string(b.Size)) || (b.MaxDays != 0 && !strings.Contains(p, fmt.Sprintf("%g", b.MaxDays))) {
+			t.Errorf("prompt lacks band %+v", b)
+		}
+	}
+	for _, want := range []string{"estimate_dev, estimate_agent, estimate_lead",
+		fmt.Sprintf("estimate reason at most %d", MaxEstimateReasonRunes)} {
+		if !strings.Contains(p, want) {
+			t.Errorf("prompt lacks %q", want)
+		}
+	}
+}
