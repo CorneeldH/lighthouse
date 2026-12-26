@@ -38,29 +38,46 @@ const (
 	VerdictHuman       QuestionVerdict = "human"
 )
 
+// judgeUnavailable is the prose of a human Besluit when the judge could not judge. The fault itself
+// goes only to the log: a judge's error may carry its stderr or a settings path.
+const judgeUnavailable = "COULD NOT CHECK: question judge unavailable; the question stays with the human."
+
 // questionDecide asks the judge about the Question a.QuestionID (Fields, body in Prompt) and acts
-// on its verdict. Recommended resumes the session through start, which posts the agent's Decision
-// before it claims the resume as an answer under a.TriggerKey. Human posts the Decision and leaves a
-// closed decision row under the key. A Question below the floor goes to the human unjudged.
+// on its verdict. It prepares the resume first (prepareStart: workspace and busy check): a busy or
+// failing workplace defers or fails before the judge is asked and before any Decision, so a tick
+// that cannot resume posts nothing and the next one judges anew. Recommended then posts the agent's
+// Decision and, only when that post succeeded, claims the resume as an answer under a.TriggerKey
+// with the Decision on the row. Human posts the Decision and leaves a closed decision row under the
+// key. A Question below the floor goes to the human unjudged.
 func (ap applier) questionDecide(ctx context.Context, a Action, res *Result) error {
 	taken, floor := recommendedAnswer(a.Fields)
-	verdict, reason := VerdictHuman, ""
-	if floor {
-		in, err := ap.questionInput(ctx, a)
-		if err != nil {
-			return err
-		}
-		verdict, reason = ap.judgeQuestion(ctx, in)
+	if !floor {
+		return ap.leaveToHuman(ctx, a, questionDecision(a, decision.AnswerHuman, ""), "")
 	}
-	if verdict == VerdictRecommended {
-		d := questionDecision(a, decision.AnswerRecommended, takenOptions(a.Fields))
-		return ap.start(ctx, agentResume(a, d, taken), res)
+	r, now := agentResume(a, taken), ap.env.Now()
+	p, done, err := ap.prepareStart(ctx, r, res, now)
+	if done {
+		return err
 	}
-	return ap.leaveToHuman(ctx, a, questionDecision(a, decision.AnswerHuman, ""), reason)
+	in, err := ap.questionInput(ctx, a)
+	if err != nil {
+		return err
+	}
+	verdict, reason := ap.judgeQuestion(ctx, in)
+	if verdict != VerdictRecommended {
+		return ap.leaveToHuman(ctx, a, questionDecision(a, decision.AnswerHuman, ""), reason)
+	}
+	d := questionDecision(a, decision.AnswerRecommended, takenOptions(a.Fields))
+	r.Decision = &d
+	if err := ap.postDecision(ctx, r, &d); err != nil {
+		return err
+	}
+	return ap.claimAndLaunch(ctx, r, res, p, now)
 }
 
 // judgeQuestion is the verdict of Env.JudgeQuestion on in. A missing judge, an error or another
-// verdict is human, with the fault as reason and log line; a deliberate human has no reason.
+// verdict is human, with the fault in the log line and judgeUnavailable as reason; a deliberate
+// human has no reason.
 func (ap applier) judgeQuestion(ctx context.Context, in QuestionInput) (QuestionVerdict, string) {
 	var verdict QuestionVerdict
 	err := errors.New("no judge")
@@ -71,9 +88,8 @@ func (ap applier) judgeQuestion(ctx context.Context, in QuestionInput) (Question
 		err = fmt.Errorf("unknown verdict %q", verdict)
 	}
 	if err != nil {
-		reason := "COULD NOT CHECK: question judge: " + logLine(err.Error())
-		ap.logf("%s#%d: %s", in.Repo, in.Issue, reason)
-		return VerdictHuman, reason
+		ap.logf("%s#%d: COULD NOT CHECK: question judge: %s", in.Repo, in.Issue, logLine(err.Error()))
+		return VerdictHuman, judgeUnavailable
 	}
 	return verdict, ""
 }
@@ -141,14 +157,13 @@ func takenOptions(f protocol.QuestionFields) string {
 	return strings.Join(parts, " | ")
 }
 
-// agentResume is the resume of a's session on the agent's Decision d, shaped as resumeAnswer shapes
+// agentResume is the resume of a's session on the agent's Decision, shaped as resumeAnswer shapes
 // the resume on a human answer: an answer under the decision key, on a's place, with the prompt
-// that names the Decision as the answer (taken is the answer text).
-func agentResume(a Action, d decision.Decision, taken string) Action {
+// that names the Decision as the answer (taken is the answer text). questionDecide sets Decision.
+func agentResume(a Action, taken string) Action {
 	r := a
 	r.Kind, r.Mode, r.Trigger, r.Attempt = KindResume, modeResume, triggerAnswer, 1
 	r.Prompt = protocol.AgentAnswerPrompt(a.Prompt, taken)
-	r.Decision = &d
 	return r
 }
 

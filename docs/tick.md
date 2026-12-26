@@ -814,8 +814,9 @@ groen is.
   plant het oordeel, de applier roept de beoordelaar (`Env.JudgeQuestion`) en plaatst een 🤖 Besluit met de
   regels `question:` en `taken:` (vraag en overgenomen opties) vóór de hervatting; daarna hervat tick de sessie
   zoals bij de regel `answer`, dus via plaatsing en slots. Een oordeel `human`, een fout van de beoordelaar of
-  het ontbreken ervan laat de Vraag open bij de mens: het Besluit noemt de reden en de rij is gesloten en zonder
-  proces. De beoordelaar ziet de Vraag, de issue-tekst en de nieuwste vertrouwde spec en plan, en kan alleen
+  het ontbreken ervan laat de Vraag open bij de mens, met een gesloten rij zonder proces. Bij een fout of een
+  ontbrekende beoordelaar zegt het Besluit `COULD NOT CHECK` (de fout zelf staat alleen in het tick-log); bij een
+  bewust oordeel `human` heeft het geen toelichting. De beoordelaar ziet de Vraag, de issue-tekst en de nieuwste vertrouwde spec en plan, en kan alleen
   `recommended` of `human` zeggen; hij kiest nooit een andere optie. Hij komt uit `[dispatch.question_judge]` in
   `host.toml` (zie hieronder); zonder die tabel is `agent` een fout van het punt en geldt `human`. Anders dan bij
   `workflow-push` vraagt `agent` hier geen reviewers. De beoordelaar draait alleen door tick, nooit via
@@ -876,7 +877,7 @@ groen is.
 - **Bekende grenzen.** Een `lighthouse run` met de hand leest `[decisions]` niet. Een oude (voor de migratie) Vraag van
   `workflow-push` geeft toestemming via het veld `sha` van de comment (niet aan de schrijver gebonden; zo was het al). Een `yes` op
   een Vraag van `decisions-change` voor een PR die niet meer open is, doet niets; het issue komt terug via de
-  idle-regel. Slaagt een Besluit-post en mislukt daarna de claim, dan kan er een tweede Besluit komen. Dat geldt ook voor `question`: stopt een `recommended`-hervatting vóór de claim (bezette werkplek, mislukte voorbereiding), dan oordeelt de volgende tick opnieuw en kan er een tweede Besluit komen; alleen het plafond begrenst dat, zodra er een hervattingsrij is.
+  idle-regel. Slaagt een Besluit-post en mislukt daarna de claim, dan kan er een tweede Besluit komen. Bij `question` bereidt de applier de hervatting eerst voor (werkplek en bezet-controle) en vraagt pas daarna de beoordelaar; het Besluit komt direct vóór de claim. Een bezette werkplek of een mislukte voorbereiding stelt het oordeel dus uit zonder Besluit, en de volgende tick oordeelt opnieuw. Alleen een claim die na een geslaagde Besluit-post mislukt (een andere run nam de sleutel of het issue), laat een Besluit zonder rij achter; de volgende tick kan dan een tweede Besluit plaatsen.
 
 ### Afloop met de lokale werkplek
 

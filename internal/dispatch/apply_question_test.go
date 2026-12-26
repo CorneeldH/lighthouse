@@ -9,6 +9,7 @@ import (
 	"github.com/CorneeldH/lighthouse/internal/decision"
 	"github.com/CorneeldH/lighthouse/internal/protocol"
 	"github.com/CorneeldH/lighthouse/internal/runs"
+	"github.com/CorneeldH/lighthouse/internal/workplace"
 )
 
 const questionURL63 = "https://github.com/o/r/issues/7#issuecomment-63"
@@ -208,19 +209,23 @@ func TestQuestionJudgeFaultIsHuman(t *testing.T) {
 			if _, err := Apply(context.Background(), h.env, []Action{questionAction()}); err != nil {
 				t.Fatalf("Apply: %v", err)
 			}
-			checkFault(t, h, "COULD NOT CHECK: question judge: "+c.fault)
+			checkFault(t, h, "COULD NOT CHECK: question judge: "+c.fault, c.fault)
 		})
 	}
 }
 
-// checkFault fails unless h posted one human Besluit whose prose is line, logged line, left a
-// closed decision row with an untouched advice, and resumed nothing.
-func checkFault(t *testing.T, h *harness, line string) {
+// checkFault fails unless h posted one human Besluit whose prose is the fixed judgeUnavailable
+// line without the detail fault, logged line, left a closed decision row with an untouched advice,
+// and resumed nothing.
+func checkFault(t *testing.T, h *harness, line, fault string) {
 	t.Helper()
 	bodies := h.poster(applyRepo).bodies
 	want := agentDecision(decision.AnswerHuman, "")
-	if got := postedDecision(t, bodies); got != want || !strings.Contains(bodies[0], "\n\n"+line) {
-		t.Errorf("Besluit %+v in %q, want %+v with prose %q", got, bodies[0], want, line)
+	if got := postedDecision(t, bodies); got != want || !strings.HasSuffix(bodies[0], "\n\n"+judgeUnavailable) {
+		t.Errorf("Besluit %+v in %q, want %+v with prose %q", got, bodies[0], want, judgeUnavailable)
+	}
+	if strings.Contains(bodies[0], fault) {
+		t.Errorf("Besluit %q leaks the judge's fault %q", bodies[0], fault)
 	}
 	if !strings.Contains(h.out.String(), line) {
 		t.Errorf("log %q, want %q", h.out.String(), line)
@@ -303,4 +308,27 @@ func chainComment(t *testing.T, id int64, author, kind, file string, v int, cont
 		t.Fatal(err)
 	}
 	return protocol.Comment{ID: id, Author: author, Body: body}
+}
+
+// A recommended verdict on a busy workplace defers before the judge is asked: no Besluit, no row.
+// Once the workplace is free, the next apply asks the judge once, posts exactly one Besluit and
+// resumes. So two applies give one judge call and one Besluit. Red when the Besluit (or the
+// judge) comes before the busy check, so every busy tick posts another Besluit.
+func TestQuestionBusyPostsNoDecision(t *testing.T) {
+	h, j := questionHarness(t, VerdictRecommended, nil)
+	h.wp.sessions = []workplace.Session{{Key: "other", WorkspaceID: "ws-issue-7-x", State: "working", SessionID: "x"}}
+	res, err := Apply(context.Background(), h.env, []Action{questionAction()})
+	if err != nil || len(res.Deferred) != 1 {
+		t.Fatalf("busy Apply = %+v, %v; want one deferral", res, err)
+	}
+	if p := h.poster(applyRepo); len(p.bodies) != 0 || len(j.inputs) != 0 || len(h.history(t)) != 0 {
+		t.Fatalf("busy: posted %q, judge calls %d, rows %d; want none", p.bodies, len(j.inputs), len(h.history(t)))
+	}
+	h.wp.sessions = nil
+	if res, err := Apply(context.Background(), h.env, []Action{questionAction()}); err != nil || res.Started != 1 {
+		t.Fatalf("free Apply = %+v, %v; want one resume", res, err)
+	}
+	if got := postedDecision(t, h.poster(applyRepo).bodies); got.Answer != decision.AnswerRecommended || len(j.inputs) != 1 {
+		t.Errorf("Besluit %+v after %d judge calls, want one recommended after one call", got, len(j.inputs))
+	}
 }

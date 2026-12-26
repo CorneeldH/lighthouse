@@ -692,6 +692,13 @@ func (ap applier) start(ctx context.Context, a Action, res *Result) error {
 	if done {
 		return err
 	}
+	return ap.claimAndLaunch(ctx, a, res, p, now)
+}
+
+// claimAndLaunch is the rest of start after prepareStart: the claim, what follows it and the
+// launch. The judge of a Question (questionDecide) prepares first and posts its Decision just
+// before this, so a busy workplace posts no Decision.
+func (ap applier) claimAndLaunch(ctx context.Context, a Action, res *Result, p startPrep, now time.Time) error {
 	c, done, err := ap.claimStart(ctx, &a, p, now)
 	if done {
 		return err
