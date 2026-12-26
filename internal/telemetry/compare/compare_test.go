@@ -159,3 +159,24 @@ func TestCompareCacheSplitWithDifferentTotalUnexplained(t *testing.T) {
 		t.Fatalf("tokens diff = %+v, want unexplained", d)
 	}
 }
+
+// An empty agentsview side is no subset: a field agentsview did not supply has no known cause.
+func TestExplainEmptyAgentsviewUnexplained(t *testing.T) {
+	for _, f := range []string{fieldVersions, fieldBranches, fieldWrittenFiles} {
+		if got := Explain(f, "1,2", ""); got != "" {
+			t.Errorf("Explain(%s, \"1,2\", \"\") = %q, want unexplained", f, got)
+		}
+	}
+}
+
+// agentsview keeps one version and branch per session: two values of its own are no such cause.
+func TestExplainTwoAgentsviewVersionsUnexplained(t *testing.T) {
+	for _, f := range []string{fieldVersions, fieldBranches} {
+		if got := Explain(f, "1,2,3", "1,2"); got != "" {
+			t.Errorf("Explain(%s, \"1,2,3\", \"1,2\") = %q, want unexplained", f, got)
+		}
+	}
+	if got := Explain(fieldWrittenFiles, "/a,/b,/c", "/a,/b"); got == "" {
+		t.Error("written_files with two agentsview paths of three is not explained")
+	}
+}

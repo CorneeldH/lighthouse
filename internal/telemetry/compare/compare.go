@@ -138,14 +138,15 @@ func mainFingerprint(rd reading.Reading) Fingerprint {
 }
 
 // Explain names the known cause of a difference that shows from the two values alone,
-// or "" when there is none: the 1h cache split, a version or branch kept per session,
-// or a write tool agentsview does not know.
+// or "" when there is none: the 1h cache split, a version or branch kept per session (one
+// agentsview value within the parser's), or a write tool agentsview does not know. An empty
+// agentsview side is never explained.
 func Explain(field, parser, av string) string {
 	switch {
 	case strings.HasPrefix(field, tokensPrefix):
 		return explainTokens(parser, av)
 	case field == fieldVersions || field == fieldBranches:
-		if isStrictSubset(av, parser) {
+		if !strings.Contains(av, setSep) && isStrictSubset(av, parser) {
 			return "agentsview keeps one version and branch per session, the parser one per line"
 		}
 	case field == fieldWrittenFiles:
@@ -156,8 +157,9 @@ func Explain(field, parser, av string) string {
 	return ""
 }
 
+// isStrictSubset reports whether the non-empty set sub lies within super and differs from it.
 func isStrictSubset(sub, super string) bool {
-	if sub == super {
+	if sub == "" || sub == super {
 		return false
 	}
 	have := map[string]bool{}
