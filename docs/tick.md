@@ -634,7 +634,7 @@ blokkadevlag). De redenen:
 
 | Reden | Waar | Wat de mens doet | Na "gedaan" |
 |---|---|---|---|
-| `reason_permission` | regel 16 | de permissie als allow-regel in de settings zetten. Bestond het pad niet, dan komt deze Vraag pas bij de tweede prompt in de run die de eerste al hervatte (`hands_permission_missing`); een allow-regel helpt dan niet: "gedaan" antwoorden met het juiste pad of een aanwijzing in de tekst (ligt het pad naast de worktree van de run, dan noemt de Vraag die worktree als kandidaat) | de sessie hervat met `--resume`; de tekst van het antwoord gaat mee in de hervatting |
+| `reason_permission` | regel 16 | de permissie als allow-regel in de settings zetten. Bestond het pad niet, dan komt deze Vraag pas bij de tweede prompt in de run die de eerste al hervatte (`hands_permission_missing`); een allow-regel helpt dan niet: "gedaan" antwoorden met het juiste pad of een aanwijzing in de tekst (ligt het pad naast de worktree van de run, dan noemt de Vraag die worktree als kandidaat). Met `[decisions.permission] decider = "agent"` kan een beoordelaar één tool op één bestaand pad in de worktree vooraf toestaan, vóór deze Vraag (zie *Beslispunten*, `permission`) | de sessie hervat met `--resume`; de tekst van het antwoord gaat mee in de hervatting |
 | `reason_pr_draft` | regel 12 | de PR uit draft halen | de sessie hervat |
 | `reason_own_work` | claim van de werkplek | het eigen werk pushen of opruimen | de geclaimde actie opnieuw (kan dat niet, zonder sleutel, dan de oude Teruggegeven) |
 | `reason_skill_missing` | beoordeling van een Handoff | de skill installeren in de repo-checkout van de controller | de Handoff opnieuw door `Judge` |
@@ -807,9 +807,10 @@ groen is.
 | `ci-rerun` | Is deze rode CI-job flaky (één keer opnieuw draaien) of echt rood? | `flaky` draait de job één keer opnieuw; `red` start een fix-pr-run; elk ander antwoord (ook `human`) laat de Vraag open | `rule`, `human` | `rule`: antwoord `red`, de fix-pr-route van nu |
 | `question` | Mag de aanbeveling van de run voor elke deelvraag worden overgenomen? | `recommended` hervat de run met de aanbevolen opties; `human` laat de Vraag bij de mens | `agent`, `human` | `human` |
 | `resume` | Kan het werk na deze teruggave zonder mens verder? | `resume` start een verse sessie; `human` laat het issue bij de mens | `agent`, `human` | `human` |
+| `permission` | Mag de run deze ene tool op dit ene pad in haar worktree zonder prompt gebruiken? | `allow` hervat de sessie met een allow-regel voor dat pad; `human` laat de Vraag van regel 16 bij de mens | `agent`, `human` | `human` |
 
 - **De instelling.** `[decisions.<punt>] decider = "rule" | "agent" | "human"` in `lighthouse.toml`, voor
-  `workflow-push`, `workflow-merge`, `ci-rerun`, `question` en `resume` (zie [install.md](install.md#decisions-in-lighthousetoml)). Tick leest
+  `workflow-push`, `workflow-merge`, `ci-rerun`, `question`, `resume` en `permission` (zie [install.md](install.md#decisions-in-lighthousetoml)). Tick leest
   die tabel uit `origin/<default branch>` (na een `git fetch`; mislukt die fetch, dan geldt de laatst gehaalde ref), nooit uit de
   worktree van een run. Een fout in één punt (onbekend punt, onbekende of niet-toegestane beslisser, `agent` zonder
   reviewers in `host.toml`) laat dat punt terugvallen op `human`, niet op zijn standaard; de andere punten blijven gelden.
@@ -859,6 +860,44 @@ groen is.
   (`AcceptOwnWork`). De beoordelaar ziet de Teruggegeven, het Onderzocht, de laatste Handoff, de issue-tekst
   en de nieuwste vertrouwde spec en plan, en komt uit `[dispatch.question_judge]` (dezelfde als bij
   `question`; de code is `internal/cli/resume_judge.go`). Termen staan in de [woordenlijst](woordenlijst.md).
+- **`permission`: één pad zonder prompt (regel 16).** Met `[decisions.permission] decider = "agent"` beslist
+  een beoordelaar of een run die op een permissie-prompt wacht, die ene tool op dat ene pad mag gebruiken.
+  Antwoorden `allow` en `human`, standaard `human`; het object is `<sessie>:<tool>:<pad>` (elk deel
+  percent-gecodeerd), de sleutel `decision:permission:<sessie-id>:<tool>:<pad>`. De vraag staat onder het
+  kopje `decision_question_permission`. De *plaats*: regel 16, nadat de prompt `max_wait` heeft gewacht
+  (`permission()` in `internal/dispatch/decide.go`, de planner in `internal/dispatch/decide_permission.go`);
+  de volgorde is vloer, dan beslisser, dan mens. De *vloer* (`decision.PermissionFloor`, zuiver en lexicaal)
+  stuurt zonder oordeel naar de mens: een tool anders dan `Edit`, `Write` of `Read`; een pad dat niet bestond
+  (`Missing`: dat blijft het pad van `hands_permission_missing`, een allow-regel helpt daar niet); een pad dat
+  de hook niet kon oplossen (symlinks); een pad buiten de worktree van de run, een relatief pad of een pad met
+  `..`; een map (slot `/`) of een teken dat een regel als patroon leest (`* ? [ ] { } , ( )`); en elk pad dat
+  de eigen hooks, rechten of CI van de run wijzigt: elk segment `.git` of `.claude`, `.github/workflows`, en
+  in de wortel `lighthouse.toml`, `.mcp.json`, `.gitmodules`, `AGENTS.md` en `CLAUDE.md`. Ook een prompt zonder
+  smalle regel (de applier maakt er geen) gaat ongeoordeeld naar de mens. Het *plafond*: één besluit per
+  tool en pad per *sessie*, dus voor de hele keten van runs op één sessie (een resume is een nieuwe rij op
+  dezelfde sessie); de sleutel blijft ook staan na een mensoordeel, en een tweede prompt voor hetzelfde pad
+  gaat naar de mens. Een ander pad of een andere tool krijgt een nieuw oordeel. De *vorm van de run*: in tick
+  N sluit de planner de runrij als teruggegeven met stop, de applier laat de beoordelaar oordelen, plaatst
+  een 🤖 Besluit en zet de sleutel (`permission_decision`) op de nog open rij; bij `allow` sluit de rij met de
+  regel (`allow_rule`) en de hervattekst `prompt_usage_resume`, en in tick N+1 hervat `permissionResume` de
+  sessie met die regel. Dat kan niet in dezelfde tick: de open rij houdt het issue vast. De *uitvoerder* is
+  alleen tick: de regel gaat als één extra `--allowedTools=<regel>` mee naast de vaste pin van de
+  plugin-cache, alleen voor die ene hervatting, en er komt niets op schijf; een latere `--resume` zonder
+  de vlag heeft de regel niet meer. *Fail-closed*: geen beoordelaar, een fout of een onbekend oordeel (alles
+  behalve `allow` of `human`) geeft een Besluit `human` met `COULD NOT CHECK` (de fout zelf alleen in de
+  log) en de Vraag van regel 16 aan de mens; een Besluit dat niet te plaatsen is laat de run onaangeroerd en
+  hervat niets; mislukt een stap na het Besluit, dan vraagt de volgende tick de mens en oordeelt nooit een
+  tweede keer, want de sleutel staat al op de rij. De beoordelaar ziet de tool, het pad, de worktree, de
+  issue-tekst en de nieuwste vertrouwde spec en plan, en komt uit dezelfde `[dispatch.question_judge]`
+  als bij `question` en `resume` (`internal/cli/permission_judge.go`); hij draait alleen door tick, nooit via
+  `lighthouse run`. Op `workplace = "local"` doet het punt niets: in `-p` wordt een permissie geweigerd in
+  plaats van gevraagd, dus regel 16 vuurt er niet. Het punt staat niet aan in de eigen `lighthouse.toml`
+  van lighthouse; de standaard is `human`. *Vorm van de regel* (gemeten met `claude -p` 2.1.332 in modus
+  `default`): een absoluut pad heeft een dubbele slash, `Edit(//abs/pad)` en `Read(//abs/pad)`; één slash
+  is relatief aan de projectwortel en past niet. De `Edit`-regel dekt ook de tool `Write` (een `Write(...)`-regel
+  werkte niet), dus `Edit` en `Write` geven beide `Edit(//abs/pad)`. De regel geldt per pad, naast de vaste
+  pin gelden beide, en een latere `--resume` zonder de vlag erft hem niet. In modus `auto` liet die omgeving
+  alles door, dus alleen `default` bewees het onderscheid. Termen staan in de [woordenlijst](woordenlijst.md).
 - **Zonder `[decisions]`** geeft tick de pusher geen `--decider`: alleen een punt dat de tabel noemt (ook met een
   fout, dan als `human`) krijgt er een. Zonder `--decider` op `lighthouse push-workflows` gedraagt de pusher zich als
   voorheen: geen 🤖 Besluit vóór een push, een merge zonder beslisveld in de 🤖 Klaar, en een push-Vraag zonder de
