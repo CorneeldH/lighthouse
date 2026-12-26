@@ -3,6 +3,7 @@ area: dispatcher
 summary: "The tick: gathers, decides and applies runs per repo, in workplaces, within the brake, and merges deterministically."
 packages:
   - internal/brakefaults
+  - internal/contradiction
   - internal/cron
   - internal/decision
   - internal/designmetrics/...
@@ -32,6 +33,7 @@ packages:
 | Unit | Description |
 |---|---|
 | [internal/brakefaults](../../internal/brakefaults) | Package brakefaults records the periods in which a brake stayed closed because a measurement failed, and tells a human which of them to look at. |
+| [internal/contradiction](../../internal/contradiction) | Package contradiction reports open issues that contradict themselves, by fixed rules and without a model. |
 | [internal/cron](../../internal/cron) | Package cron parses five-field cron expressions and finds the most recent scheduled slot at or before a moment, optionally thinned to every n-th week. |
 | [internal/decision](../../internal/decision) | Package decision holds the decision points of the workflow route: the fixed question, the fixed answers and the allowed deciders of each point, the keys and objects that name a decision, and the parser of a human answer. |
 | [internal/designmetrics](../../internal/designmetrics) | Package designmetrics measures design axes of a repository over time (duplication, imports, change amplification, hotspots) and writes the scores to lighthouse.db. |
@@ -83,6 +85,7 @@ The dispatcher is the controller of `lighthouse tick`: it starts, resumes, merge
 ## Main flows
 
 - **Gather, decide, apply.** `internal/dispatch` turns forge reads into a snapshot (`gather.go`, `snapshot.go`), decides per repo (`decide.go` and its `decide_*` siblings) and applies the actions (`apply.go`). The brake lives in `brake.go`, fed by the usage alarm and the PAUSE flag (usage area) and by `internal/meminfo`, and it keeps one slot free for milestone work. `internal/repoconfig` strictly reads the `[controller]` table of each served repo, with `config.UnknownKeyError` for an unknown key.
+- **Contradictions.** `internal/contradiction` measures, read-only and without a model, which open issues contradict themselves (eight fixed rules, see *Tegenspraken* in [tick.md](../tick.md#tegenspraken)). `Load` reads one `Planning` and one `BoardItems` per repo, `Check` is pure over that input, and a rule that cannot be measured is an `Unchecked`, never a silent pass. The tick does not read it: `lighthouse contradictions`, `lighthouse inbox` and the contradictions `Refresher` of `lighthouse serve` (`internal/server/contradictions.go`) do. It writes nothing (`internal/contradiction/readonly_test.go:TestLayer1WritesNothing`).
 - **The claim.** `internal/runs` keeps the run rows in the shared SQLite database: an open row is the claim, a trigger counts its attempts, and a run without run state is given back.
 - **Workplaces** (see the [glossary](../woordenlijst.md)). `internal/workplace` is the one contract, kept by `internal/workplace/workplacetest`; `internal/workplace/local` and `internal/workplace/kennforge` are the adapters. On a kenn-forge node `internal/nodeserve` serves the node API that `internal/nodeapi` defines, so a tick can act on a remote node.
 - **The permission mode of a run.** `permission_mode` in `[dispatch.profiles.<name>]` of `host.toml` (`""` for auto, or `bypassPermissions`; the loader normalizes an explicit `"auto"` to `""`) reaches the carrier as `dispatch.Env.PermissionMode(profile)` → `LaunchSpec.PermissionMode` → `--permission-mode` in `NewCarrier`, which refuses any other value and `bypassPermissions` with a deny list. Only an issue-run takes it from its profile; an investigation run (it sets a deny list) and a scheduled run stay auto. The Dependabot repair run (`dependabotStart`, `/lighthouse-fix-pr` on a `dependabot/*` branch) takes the same start path, so it is no exception and runs in bypass on a bypass profile. On a node it travels as `permission_mode` in `nodeapi.LaunchRequest`, and `internal/nodeserve` answers 400 unless the node's own profile of that name also has `bypassPermissions`. The risk: [workplace.md](../workplace.md).
