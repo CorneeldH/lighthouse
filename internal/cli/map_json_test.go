@@ -33,7 +33,7 @@ var mapJSONCases = []mapJSONCase{
 func TestMapCheckJSON_Golden(t *testing.T) {
 	for _, tc := range mapJSONCases {
 		var out string
-		t.Run(tc.name, func(t *testing.T) {
+		ok := t.Run(tc.name, func(t *testing.T) {
 			mapRepo(t, tc.toml, tc.catalog)
 			code, o, errOut := runMapJSON(t, "--json")
 			if code != tc.wantCode || !strings.Contains(errOut, tc.wantStderr) || strings.Count(o, "\n") != 1 {
@@ -41,7 +41,7 @@ func TestMapCheckJSON_Golden(t *testing.T) {
 			}
 			out = o
 		})
-		if !t.Failed() {
+		if ok {
 			compareGolden(t, tc.golden, out)
 		}
 	}

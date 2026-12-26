@@ -184,30 +184,35 @@ func newArchitectureClosesCommand() *cobra.Command {
 			if cerr != nil {
 				return architectureCouldNot(cmd, "closes", asJSON, cerr.Error())
 			}
-			var findings []checkjson.Finding
-			for _, h := range hits {
-				msg := fmt.Sprintf("#%d is still on the way in: remove the line for %s from %s/factory.md; "+
-					"or correct the body when it names the wrong issue; push a new commit with that change, because editing only the PR body does not clear this check on the tick",
-					h.Issue, h.Path, cfg.Dir)
-				if asJSON {
-					findings = append(findings, checkjson.Finding{Key: "architecture.closes", Path: h.Path, Message: msg})
-				} else {
-					_, _ = fmt.Fprintln(cmd.OutOrStdout(), msg)
-				}
-			}
-			if asJSON {
-				if err := writeCheckJSON(cmd, checkjson.New(findings, nil)); err != nil {
-					return err
-				}
-			}
-			if len(hits) > 0 {
-				return &exitError{code: 1}
-			}
-			return nil
+			return architectureClosesReport(cmd, asJSON, cfg.Dir, hits)
 		},
 	})
 	addCheckJSONFlag(cmd, &asJSON)
 	return cmd
+}
+
+// architectureClosesReport prints the hits as text or as one envelope and returns the exit 1
+// error when there is a hit.
+func architectureClosesReport(cmd *cobra.Command, asJSON bool, dir string, hits []architecture.CloseHit) error {
+	var findings []checkjson.Finding
+	for _, h := range hits {
+		msg := fmt.Sprintf("#%d is still on the way in: remove the line for %s from %s/factory.md; "+
+			"or correct the body when it names the wrong issue; push a new commit with that change, because editing only the PR body does not clear this check on the tick",
+			h.Issue, h.Path, dir)
+		findings = append(findings, checkjson.Finding{Key: "architecture.closes", Path: h.Path, Message: msg})
+		if !asJSON {
+			_, _ = fmt.Fprintln(cmd.OutOrStdout(), msg)
+		}
+	}
+	if asJSON {
+		if err := writeCheckJSON(cmd, checkjson.New(findings, nil)); err != nil {
+			return err
+		}
+	}
+	if len(hits) > 0 {
+		return &exitError{code: 1}
+	}
+	return nil
 }
 
 func newArchitectureAffectedCommand() *cobra.Command {
@@ -238,36 +243,42 @@ func newArchitectureAffectedCommand() *cobra.Command {
 			if aerr != nil {
 				return architectureCouldNot(cmd, "affected", asJSON, aerr.Error())
 			}
-			code := 0
-			var findings []checkjson.Finding
-			areas := []affectedArea{}
-			for _, s := range statuses {
-				word := "touched"
-				if !s.Touched {
-					word, code = "untouched", 1
-					findings = append(findings, checkjson.Finding{Key: "architecture.affected", Path: s.DocPath,
-						Message: fmt.Sprintf("area %s is affected by the diff but its doc %s is not in it", s.Area, s.DocPath)})
-				}
-				areas = append(areas, affectedArea{Area: s.Area, Doc: s.DocPath, Touched: s.Touched})
-				if !asJSON {
-					_, _ = fmt.Fprintf(cmd.OutOrStdout(), "%s %s %s\n", s.Area, s.DocPath, word)
-				}
-			}
-			if asJSON {
-				if err := writeCheckJSON(cmd, checkjson.New(findings, map[string][]affectedArea{"areas": areas})); err != nil {
-					return err
-				}
-			}
-			if code != 0 {
-				return &exitError{code: code}
-			}
-			return nil
+			return architectureAffectedReport(cmd, asJSON, statuses)
 		},
 	}
 	cmd.Flags().StringVar(&commit, "commit", "", "use the files of this commit instead of the diff against the merge-base")
 	cmd.Flags().StringArrayVar(&except, "except", nil, "leave this area out (repeatable)")
 	addCheckJSONFlag(cmd, &asJSON)
 	return scriptCommand(cmd)
+}
+
+// architectureAffectedReport prints the area statuses as text lines or as one envelope and
+// returns the exit 1 error when an area is untouched.
+func architectureAffectedReport(cmd *cobra.Command, asJSON bool, statuses []architecture.AreaStatus) error {
+	code := 0
+	var findings []checkjson.Finding
+	areas := []affectedArea{}
+	for _, s := range statuses {
+		word := "touched"
+		if !s.Touched {
+			word, code = "untouched", 1
+			findings = append(findings, checkjson.Finding{Key: "architecture.affected", Path: s.DocPath,
+				Message: fmt.Sprintf("area %s is affected by the diff but its doc %s is not in it", s.Area, s.DocPath)})
+		}
+		areas = append(areas, affectedArea{Area: s.Area, Doc: s.DocPath, Touched: s.Touched})
+		if !asJSON {
+			_, _ = fmt.Fprintf(cmd.OutOrStdout(), "%s %s %s\n", s.Area, s.DocPath, word)
+		}
+	}
+	if asJSON {
+		if err := writeCheckJSON(cmd, checkjson.New(findings, map[string][]affectedArea{"areas": areas})); err != nil {
+			return err
+		}
+	}
+	if code != 0 {
+		return &exitError{code: code}
+	}
+	return nil
 }
 
 // affectedArea is one entry of details.areas of `architecture affected --json`.

@@ -130,7 +130,7 @@ func archCaseGolden(t *testing.T, cases []archCase) {
 	t.Helper()
 	for _, tc := range cases {
 		var out string
-		t.Run(tc.name, func(t *testing.T) {
+		ok := t.Run(tc.name, func(t *testing.T) {
 			tc.setup(t)
 			code, o, errOut := tc.run(t, archJSONFlag)
 			if code != tc.wantCode || !strings.Contains(errOut, tc.wantStderr) || strings.Count(o, "\n") != 1 {
@@ -138,7 +138,7 @@ func archCaseGolden(t *testing.T, cases []archCase) {
 			}
 			out = o
 		})
-		if !t.Failed() {
+		if ok {
 			compareGolden(t, tc.golden, out)
 		}
 	}
