@@ -19,6 +19,7 @@ packages:
   - internal/scheduled/...
   - internal/scopedrift
   - internal/telemetry
+  - internal/telemetry/chainparts
   - internal/telemetry/collect
   - internal/telemetry/compare
   - internal/telemetry/otel
@@ -66,6 +67,7 @@ packages:
 | [internal/scheduled/scheduledtest](../../internal/scheduled/scheduledtest) | Package scheduledtest is test support for packages that exercise scheduled runs. |
 | [internal/scopedrift](../../internal/scopedrift) | Package scopedrift classifies the files of a diff that fall outside what the plan and the spec name, the raw material of the scope.* scores. |
 | [internal/telemetry](../../internal/telemetry) | Package telemetry holds the data model logic for run and session telemetry. |
+| [internal/telemetry/chainparts](../../internal/telemetry/chainparts) | Package chainparts is the one place that links a skill to the chain part (ketenonderdeel) it runs. |
 | [internal/telemetry/collect](../../internal/telemetry/collect) | Package collect assigns transcript lines to runs and keeps the per-session sidecar of lighthouse and pack versions that the SessionStart hook writes and the collector reads. |
 | [internal/telemetry/compare](../../internal/telemetry/compare) | Package compare holds the pure comparison of two readings of one session: the own transcript parser against agentsview. |
 | [internal/telemetry/otel](../../internal/telemetry/otel) | Package otel reads the OTLP files that a harness writes and keeps track of how far each file has been read. |
