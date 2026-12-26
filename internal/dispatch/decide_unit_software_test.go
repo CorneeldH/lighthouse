@@ -76,28 +76,23 @@ func TestSoftwareRunStaysOpen(t *testing.T) {
 		"unit active":       softwareInput(t, &workplace.UnitState{Shared: true, Active: true}, true),
 		"forge has session": softwareInput(t, &workplace.UnitState{Shared: true}, false),
 		"unit unreadable":   softwareInput(t, nil, true),
-		"too young": func() Input {
-			in := softwareInput(t, &workplace.UnitState{Shared: true}, true)
-			in.Now = in.Repos[0].History[0].StartedAt.Add(30 * time.Second)
-			rs := in.Repos[0].Runs[5]
-			rs.SessionAt = in.Now
-			in.Repos[0].Runs[5] = rs
-			return in
-		}(),
+		"too young":         youngSoftwareInput(t),
 	}
 	for name, in := range cases {
 		t.Run(name, func(t *testing.T) {
-			for _, a := range Decide(withEndingHandoff(in)) {
-				if a.Kind == KindClose || a.Kind == KindReturn {
-					t.Fatalf("run must stay open: %+v", a)
-				}
-			}
-			for _, a := range Decide(in) {
-				if a.Kind == KindClose || a.Kind == KindReturn {
-					t.Fatalf("run must stay open: %+v", a)
-				}
-			}
+			requireOpen(t, Decide(withEndingHandoff(in)))
+			requireOpen(t, Decide(in))
 		})
+	}
+}
+
+// requireOpen fails on any action that closes or returns a run.
+func requireOpen(t *testing.T, got []Action) {
+	t.Helper()
+	for _, a := range got {
+		if a.Kind == KindClose || a.Kind == KindReturn {
+			t.Fatalf("run must stay open: %+v", a)
+		}
 	}
 }
 
@@ -125,4 +120,16 @@ func TestSoftwareUnitStopWakesTickOnlyWithNoSession(t *testing.T) {
 	if Fingerprint(pre(stopped, true)) == Fingerprint(pre(stopped, false)) {
 		t.Error("fingerprint unchanged after the forge named no session")
 	}
+}
+
+// youngSoftwareInput is a software run with a stopped unit and no session, 30 seconds after its
+// start: younger than unitGraceAge.
+func youngSoftwareInput(t *testing.T) Input {
+	t.Helper()
+	in := softwareInput(t, &workplace.UnitState{Shared: true}, true)
+	in.Now = in.Repos[0].History[0].StartedAt.Add(30 * time.Second)
+	rs := in.Repos[0].Runs[5]
+	rs.SessionAt = in.Now
+	in.Repos[0].Runs[5] = rs
+	return in
 }

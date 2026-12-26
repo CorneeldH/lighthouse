@@ -1499,17 +1499,24 @@ const unitGraceAge = time.Minute
 // has a Handoff, which here always ends the chain (settle closes any other one), closes as handoff
 // and that Handoff starts; the other profiles never reach this with a Handoff, as before.
 func (c runCtx) unitGone() (Action, bool) {
-	u := c.state.Unit
-	if !c.state.UnitStopped() || c.done() || c.state.Gone || c.open.WorkplaceSession == "" || c.age() < unitGraceAge {
+	if !c.unitStoppedForRun() {
 		return Action{}, false
 	}
 	if c.handoff {
-		return c.closed(runs.Handoff), u.Shared
+		return c.closed(runs.Handoff), c.state.Unit.Shared
 	}
+	u := c.state.Unit
 	reason, arg := unitReason(*u)
 	a := c.returned(reason, arg)
 	a.Stop = true
 	return a, true
+}
+
+// unitStoppedForRun reports whether the unit of the run says its agent is gone and the run may be
+// judged on it: the unit stopped (RunState.UnitStopped), no Done, a workspace that still exists, a
+// session, and an age past the grace.
+func (c runCtx) unitStoppedForRun() bool {
+	return c.state.UnitStopped() && !c.done() && !c.state.Gone && c.open.WorkplaceSession != "" && c.age() >= unitGraceAge
 }
 
 // unitReason is the reason of the return of a run whose unit stopped, with its argument: the

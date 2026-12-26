@@ -1019,14 +1019,19 @@ func (m *runProbe) measure(ctx context.Context, r runs.OpenRun) (stand workplace
 		return 0, false, dispatch.RunState{}, err
 	}
 	s.Unit = m.unit(ctx, r, s.Gone)
-	// Only a shared unit (software profile) needs the sessions, and its read held here: a failed
-	// one returned above. No session that is still working or waiting means none runs (#1207).
-	s.NoSession = s.Unit != nil && s.Unit.Shared &&
-		!slices.ContainsFunc(sessions, func(ses workplace.Session) bool { return ses.Stand() != workplace.Done })
+	s.NoSession = noRunningSession(s.Unit, sessions)
 	if s.PostFailed, err = m.postFailed(ctx, r); err != nil {
 		return 0, false, dispatch.RunState{}, err
 	}
 	return stand, measured, s, nil
+}
+
+// noRunningSession reports whether the forge names no session that is still working or waiting.
+// Only a shared unit (software profile) needs it, and its sessions read held: a failed read never
+// gets here. A run without such a unit leaves it false (#1207).
+func noRunningSession(u *workplace.UnitState, sessions []workplace.Session) bool {
+	return u != nil && u.Shared &&
+		!slices.ContainsFunc(sessions, func(ses workplace.Session) bool { return ses.Stand() != workplace.Done })
 }
 
 // unit is the state of the run's process unit, nil when it is not measurable: a workplace without
