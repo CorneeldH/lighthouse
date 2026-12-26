@@ -304,6 +304,14 @@ route 4a: report that (`#<nr> … 4a: <reason>`) and stop, with no build in the 
 report also says that the human removes `labels.needs_session` (or approves that), so that the next
 pickup routes 4a instead of 4c again.
 
+Also tell `superpowers:brainstorming` to read `lighthouse questions rights` before its first
+question: it prints `<kind> ask|self` per question kind (`technical`, `interaction`, `model`). A kind
+on `self` is decided by the agent itself, with no question to the human, and recorded under the
+fixed section `Zelf beslist` of the spec with a reason per choice, so the human sees it and can
+revoke it at the spec review. A kind on `ask` goes to the human through `lighthouse ask --kind
+<kind>`, which refuses a `self` kind. This changes nothing about the controller rule above (if present):
+brainstorming itself is never run in a controller run.
+
 **Gate 4c: from spec to plan.** Once the user has approved the spec, call
 `/lighthouse-review-spec <absolute spec path>` (if installed) in this session, without a question:
 the user does not have to ask for the review. Without that skill `/lighthouse-write-handoff`
