@@ -38,11 +38,13 @@ type avFake struct {
 	out      map[string][]int64
 	status   int      // when set, every request answers it
 	queries  []string // the query of every sessions request
+	requests int      // every request, whatever its path
 }
 
 func (f *avFake) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	f.requests++
 	if f.status != 0 {
 		http.Error(w, http.StatusText(f.status), f.status)
 		return
@@ -398,5 +400,10 @@ func TestCollectAgentsviewDisabled(t *testing.T) {
 	}
 	if !r.empty(`SELECT count(*) FROM sessions WHERE harness = 'codex'`) {
 		t.Errorf("a Codex session was read while agentsview is off:\n%s", out)
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.requests != 0 {
+		t.Errorf("%d requests reached agentsview, want none while it is off", f.requests)
 	}
 }
