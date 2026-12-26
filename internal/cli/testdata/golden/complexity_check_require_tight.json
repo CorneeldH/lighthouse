@@ -1,0 +1,1 @@
+{"status":"findings","findings":[{"key":"complexity.counter-drop","path":"complexity-baseline.toml","line":3,"message":"go.cognitive_over_15 dropped from 1 to 0: run lighthouse complexity tighten"}],"details":{"hints":["go.cognitive_over_15 dropped from 1 to 0: run lighthouse complexity tighten"]}}
