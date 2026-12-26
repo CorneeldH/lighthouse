@@ -74,14 +74,17 @@ type adoptForge struct {
 	issues     map[int]*forge.Issue
 	comments   map[int][]string
 	status     map[int]string
+	onBoard    map[int]bool
 	next       int
 	failBoard  int
 	failUpdate int
+	failStatus int
 	failPost   bool
 }
 
 func newAdoptForge() *adoptForge {
-	return &adoptForge{issues: map[int]*forge.Issue{}, comments: map[int][]string{}, status: map[int]string{}, next: 100}
+	return &adoptForge{issues: map[int]*forge.Issue{}, comments: map[int][]string{}, status: map[int]string{},
+		onBoard: map[int]bool{}, next: 100}
 }
 
 // addDecision puts an open decision issue nr with body on the forge, by the bot, with needs_session.
@@ -138,11 +141,21 @@ func (f *adoptForge) AddToBoard(_ context.Context, nr int) (forge.BoardItem, err
 		f.failBoard--
 		return forge.BoardItem{}, errors.New("board down")
 	}
+	f.onBoard[nr] = true
 	return forge.BoardItem{ItemID: fmt.Sprintf("PVTI_%d", nr), Repo: applyRepo, Issue: nr}, nil
+}
+
+func (f *adoptForge) IssueItem(_ context.Context, nr int) (forge.BoardItem, bool, error) {
+	return forge.BoardItem{ItemID: fmt.Sprintf("PVTI_%d", nr), Repo: applyRepo, Issue: nr, Status: f.status[nr]},
+		f.onBoard[nr], nil
 }
 
 func (f *adoptForge) SetStatus(_ context.Context, item forge.BoardItem, status string) error {
 	f.calls = append(f.calls, "SetStatus "+item.ItemID+" "+status)
+	if f.failStatus > 0 {
+		f.failStatus--
+		return errors.New("status refused")
+	}
 	f.status[item.Issue] = status
 	return nil
 }
@@ -400,6 +413,9 @@ func TestAdoptRejectWithoutReasonIsHuman(t *testing.T) {
 	}
 	if d := postedDecision(t, r.f.comments[7]); d.Answer != decision.AnswerHuman {
 		t.Errorf("Decision %+v, want human", d)
+	}
+	if !strings.Contains(r.f.comments[7][0], adoptRejectWithoutReason) {
+		t.Errorf("Decision %q lacks the prose %q", r.f.comments[7][0], adoptRejectWithoutReason)
 	}
 	if r.f.issues[7].Body != body || r.f.count("CreateIssue") != 0 {
 		t.Errorf("a reject without reason changed the body or made an issue")
@@ -692,4 +708,83 @@ func TestAdoptCeilingIsPerDecisionIssue(t *testing.T) {
 	if rec := r.onlyRecord(t, adoptKey(jobReflect, 9, "les-9")); rec.Answer != decision.AnswerAdopt {
 		t.Errorf("record of #9 %+v, want adopt", rec)
 	}
+}
+
+// rescanned is a rig whose architecture-scan decision issue #8 adopted candidate first as #100 in
+// round 1, and was then rewritten by a new scan of round 2 in the same issue: first is back, open,
+// without its still-open line.
+func rescanned(t *testing.T) *adoptRig {
+	t.Helper()
+	r := newAdoptRig(t, AdoptVerdict{Answer: decision.AnswerAdopt})
+	r.f.addDecision(8, archscanBody(adoptRun1))
+	if err := r.tick(jobArchscan); err != nil {
+		t.Fatal(err)
+	}
+	r.f.issues[8].Body = archscanBody(adoptRun2)
+	r.f.calls = nil
+	return r
+}
+
+// An adopted issue that moved on keeps its board status when its candidate comes back in a new
+// round of the same decision issue; the candidate is marked again with the same number, without a
+// new Decision. Red when the reuse path resets the status to To do.
+func TestAdoptRescanKeepsProgressedIssue(t *testing.T) {
+	r := rescanned(t)
+	r.f.status[100] = "In progress"
+	if err := r.tick(jobArchscan); err != nil {
+		t.Fatal(err)
+	}
+	if got := r.f.writes(); !slices.Equal(got, []string{"UpdateIssueBody #8"}) {
+		t.Errorf("writes %q, want only the mark", got)
+	}
+	if r.f.status[100] != "In progress" || len(r.judge.inputs) != 1 {
+		t.Errorf("status %q, judge %d; want In progress and no second judge", r.f.status[100], len(r.judge.inputs))
+	}
+	if !strings.Contains(r.f.issues[8].Body, "- #100 — First") {
+		t.Errorf("not marked again: %q", r.f.issues[8].Body)
+	}
+}
+
+// A closed adopted issue is neither put on the board nor written under still open when its
+// candidate comes back; the body stays readable by the job. Red when the reuse path boards or marks
+// a closed issue.
+func TestAdoptRescanLeavesClosedIssue(t *testing.T) {
+	r := rescanned(t)
+	r.f.issues[100].State = "closed"
+	if err := r.tick(jobArchscan); err != nil {
+		t.Fatal(err)
+	}
+	if got := r.f.writes(); len(got) != 0 {
+		t.Errorf("writes %q, want none", got)
+	}
+	body := r.f.issues[8].Body
+	if body != archscanBody(adoptRun2) {
+		t.Errorf("body changed: %q", body)
+	}
+	a, _ := scheduled.AdopterOf(jobArchscan)
+	if _, err := a.Open(body, scheduled.Env{Dir: r.dir}); err != nil {
+		t.Errorf("body no longer parses: %v", err)
+	}
+	if !strings.Contains(r.h.out.String(), "#100 of first is closed") {
+		t.Errorf("log %q names no closed issue", r.h.out.String())
+	}
+}
+
+// The status fails after the issue went on the board: the next tick finds the item without a
+// status and sets To do, without a second AddToBoard. Red when the reuse path skips an item
+// without a status.
+func TestAdoptStatusFailsThenRetry(t *testing.T) {
+	r := newAdoptRig(t, AdoptVerdict{Answer: decision.AnswerAdopt})
+	r.f.addDecision(7, reflectBody(adoptRun1, "les-1"))
+	r.f.failStatus = 1
+	if err := r.tick(jobReflect); err == nil {
+		t.Fatal("tick with a failing status: no error")
+	}
+	if err := r.tick(jobReflect); err != nil {
+		t.Fatal(err)
+	}
+	if a, c := r.f.count("AddToBoard"), r.f.count("CreateIssue"); a != 1 || c != 1 {
+		t.Errorf("AddToBoard %d, CreateIssue %d; want 1 each", a, c)
+	}
+	checkAdopted(t, r.f, 100, 7, jobReflect, "les-1")
 }

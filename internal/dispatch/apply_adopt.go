@@ -42,6 +42,9 @@ type AdoptVerdict struct {
 // fault itself goes only to the log.
 const adoptJudgeUnavailable = "COULD NOT CHECK: adopt judge unavailable; the candidate stays with the human."
 
+// adoptRejectWithoutReason is the prose of a human Besluit when the judge rejected without a reason.
+const adoptRejectWithoutReason = "The adopt judge rejected without a reason; the candidate stays with the human."
+
 // adoptScope is one decision issue of a job as the executor works on it.
 type adoptScope struct {
 	repo, language, job string
@@ -164,14 +167,14 @@ func (ap applier) adoptCandidate(ctx context.Context, s *adoptScope, c scheduled
 	}
 	answer, err := ap.adoptDecideOne(ctx, s, c, key)
 	if err != nil || (answer != decision.AnswerAdopt && answer != decision.AnswerReject) {
-		return cmpOutcome(answer, err), err
+		return stepOutcome(answer, err), err
 	}
 	return answer, ap.adoptExecute(ctx, s, c, answer)
 }
 
-// cmpOutcome is the outcome name of a decision step: "failed" on an error, else the answer
-// ("skipped" when no row was claimed).
-func cmpOutcome(answer string, err error) string {
+// stepOutcome names what a decision step did for the log counts: "failed" on an error, else the
+// answer ("skipped" when no row was claimed).
+func stepOutcome(answer string, err error) string {
 	if err != nil {
 		return "failed"
 	}
@@ -245,7 +248,7 @@ func (ap applier) claimAdopt(ctx context.Context, a Action, d decision.Decision)
 
 // judgeAdopt is the answer of Env.JudgeAdopt on in and the prose of the Decision. A missing judge,
 // an error or an unknown answer is human with adoptJudgeUnavailable (the fault only in the log); a
-// reject without a reason is human too.
+// reject without a reason is human with adoptRejectWithoutReason.
 func (ap applier) judgeAdopt(ctx context.Context, in AdoptInput) (answer, reason string) {
 	var v AdoptVerdict
 	err := errors.New("no judge")
@@ -261,22 +264,23 @@ func (ap applier) judgeAdopt(ctx context.Context, in AdoptInput) (answer, reason
 	}
 	if v.Answer == decision.AnswerReject && strings.TrimSpace(v.Reason) == "" {
 		ap.logf("%s#%d: adopt judge rejected %s without a reason; human", in.Repo, in.Issue, in.Key)
-		return decision.AnswerHuman, ""
+		return decision.AnswerHuman, adoptRejectWithoutReason
 	}
 	return v.Answer, v.Reason
 }
 
 // adoptExecute carries out answer on c: reject ticks the candidate in the decision issue, adopt
 // finds or creates its issue, puts it on To do and marks the candidate with its number. Every step
-// is idempotent, so a retry finishes what a failed step left.
+// is idempotent, so a retry finishes what a failed step left. An adopted issue that is closed
+// already leaves the body as it is (see adoptedIssue).
 func (ap applier) adoptExecute(ctx context.Context, s *adoptScope, c scheduled.AdoptCandidate, answer string) error {
 	if answer == decision.AnswerReject {
 		return ap.adoptMark(ctx, s, func(body string) (string, error) {
 			return s.adopter.MarkRejected(body, c.Key, s.env)
 		})
 	}
-	nr, err := ap.adoptedIssue(ctx, s, c)
-	if err != nil {
+	nr, mark, err := ap.adoptedIssue(ctx, s, c)
+	if err != nil || !mark {
 		return err
 	}
 	return ap.adoptMark(ctx, s, func(body string) (string, error) {
@@ -304,31 +308,59 @@ func (ap applier) adoptMark(ctx context.Context, s *adoptScope, mark func(string
 	return nil
 }
 
-// adoptedIssue is the number of the issue of c: the one its marker finds, else a new one. Either
-// way the issue goes on the board on To do, so a board failure after the create is repaired by the
-// next tick on the reuse path.
-func (ap applier) adoptedIssue(ctx context.Context, s *adoptScope, c scheduled.AdoptCandidate) (int, error) {
+// adoptedIssue is the number of the issue of c and whether the candidate is to be marked with it.
+// Without an issue it creates one and puts it on To do. An issue its marker finds is reused: the
+// same candidate key comes back when a new scan rewrites the decision issue. An open one goes on To
+// do only while it has no board status yet (the repair of a failed board step); one that moved on
+// keeps its status. A closed one is left alone and the candidate is not marked: a still-open line
+// for a closed issue is a line the job's own check refuses, so the candidate stays with the human.
+func (ap applier) adoptedIssue(ctx context.Context, s *adoptScope, c scheduled.AdoptCandidate) (nr int, mark bool, err error) {
 	marker := adoptedMarker(s.issue.Number, s.job, c.Key)
-	nr, err := findAdopted(ctx, s.f, marker)
+	found, err := findAdopted(ctx, s.f, marker)
 	if err != nil {
-		return 0, err
+		return 0, false, err
 	}
-	if nr == 0 {
+	switch {
+	case found.Number == 0:
 		is, err := s.f.CreateIssue(ctx, forge.NewIssue{Title: c.Name,
 			Body: adoptedIssueBody(marker, s.issue.URL, c.Text, s.language)})
 		if err != nil {
-			return 0, fmt.Errorf("create issue: %w", err)
+			return 0, false, fmt.Errorf("create issue: %w", err)
 		}
-		nr = is.Number
+		return is.Number, true, toDo(ctx, s.f, forge.BoardItem{}, false, is.Number)
+	case found.State == "closed":
+		ap.logf("%s#%d: adopt: issue #%d of %s is closed; the candidate stays with the human",
+			s.repo, s.issue.Number, found.Number, c.Key)
+		return found.Number, false, nil
 	}
-	item, err := s.f.AddToBoard(ctx, nr)
+	return found.Number, true, ap.repairBoard(ctx, s.f, found.Number)
+}
+
+// repairBoard puts open issue nr on To do when it is not on the board or has no status there; a
+// status it has already stays.
+func (ap applier) repairBoard(ctx context.Context, f forge.Forge, nr int) error {
+	item, ok, err := f.IssueItem(ctx, nr)
 	if err != nil {
-		return 0, fmt.Errorf("board: #%d: %w", nr, err)
+		return fmt.Errorf("board: #%d: %w", nr, err)
 	}
-	if err := s.f.SetStatus(ctx, item, statusToDo); err != nil {
-		return 0, fmt.Errorf("board: #%d: %w", nr, err)
+	if ok && item.Status != "" {
+		return nil
 	}
-	return nr, nil
+	return toDo(ctx, f, item, ok, nr)
+}
+
+// toDo sets issue nr to To do, adding it to the board first unless onBoard (item is its item then).
+func toDo(ctx context.Context, f forge.Forge, item forge.BoardItem, onBoard bool, nr int) error {
+	if !onBoard {
+		var err error
+		if item, err = f.AddToBoard(ctx, nr); err != nil {
+			return fmt.Errorf("board: #%d: %w", nr, err)
+		}
+	}
+	if err := f.SetStatus(ctx, item, statusToDo); err != nil {
+		return fmt.Errorf("board: #%d: %w", nr, err)
+	}
+	return nil
 }
 
 // adoptedMarker is line 1 of the issue that adopts candidate key of decision issue source of job.
@@ -346,28 +378,28 @@ func adoptedMarker(source int, job, key string) string {
 	return "<!-- lighthouse: " + string(b) + " -->"
 }
 
-// findAdopted is the lowest number of an issue (not a PR) by the token's user whose line 1 is
-// marker; 0 when there is none.
-func findAdopted(ctx context.Context, f forge.Forge, marker string) (int, error) {
+// findAdopted is the issue (not a PR) with the lowest number by the token's user whose line 1 is
+// marker; Number 0 when there is none.
+func findAdopted(ctx context.Context, f forge.Forge, marker string) (forge.Item, error) {
 	login, err := f.Login(ctx)
 	if err != nil {
-		return 0, fmt.Errorf("login: %w", err)
+		return forge.Item{}, fmt.Errorf("login: %w", err)
 	}
 	items, err := f.FindByMarker(ctx, marker)
 	if err != nil {
-		return 0, fmt.Errorf("find adopted issue: %w", err)
+		return forge.Item{}, fmt.Errorf("find adopted issue: %w", err)
 	}
-	nr := 0
+	var best forge.Item
 	for _, it := range items {
 		line, _, _ := strings.Cut(it.Body, "\n")
 		if it.IsPR || it.Author != login || strings.TrimSuffix(line, "\r") != marker {
 			continue
 		}
-		if nr == 0 || it.Number < nr {
-			nr = it.Number
+		if best.Number == 0 || it.Number < best.Number {
+			best = it
 		}
 	}
-	return nr, nil
+	return best, nil
 }
 
 // adoptedIssueBody is the body of the issue that adopts a candidate: the marker, the source, and

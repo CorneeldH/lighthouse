@@ -162,3 +162,34 @@ func TestAdoptMarkAdoptedWithoutStillOpenSectionFails(t *testing.T) {
 		t.Errorf("MarkAdopted = %q, %v, want an error and no body", out, err)
 	}
 }
+
+func TestCarryAdoptedKeepsTheMarkerOfAStillOpenIssue(t *testing.T) {
+	// Fails if a new scan's body loses the marker of an adopted issue it still lists, puts a marker
+	// on a line of another issue, or keeps one for an issue the scan dropped.
+	env, h := adoptEnv(t), testHeadings(t)
+	live, err := adopter{}.MarkAdopted(adoptBody(), keyFirst, 31, env)
+	if err != nil {
+		t.Fatal(err)
+	}
+	live, err = adopter{}.MarkAdopted(live, keySecond, 40, env)
+	if err != nil {
+		t.Fatal(err)
+	}
+	merged := resultDoc(candidate("Eerste", keyFirst, false)+candidate("Tweede", keySecond, false), "- #12 — Oude kandidaat\n- #31 — Eerste\n") // lighthouse: allow-language
+	out := carryAdopted(live, merged, h)
+	if !strings.Contains(out, "- #31 — Eerste "+candidateMarker(keyFirst)) || strings.Contains(out, candidateMarker(keySecond)) { // lighthouse: allow-language
+		t.Errorf("carried body = %q", out)
+	}
+	if strings.Contains(out, "#12 — Oude kandidaat <!--") { // lighthouse: allow-language
+		t.Errorf("marker on another issue: %q", out)
+	}
+	if got, _ := (adopter{}).Open(out, env); keysOf(got) != keySecond {
+		t.Errorf("Open after carry = %q, want %s", keysOf(got), keySecond)
+	}
+	if again := carryAdopted(live, out, h); again != out {
+		t.Errorf("a second carry changed the body")
+	}
+	if _, err := parseResult([]byte(out), h); err != nil {
+		t.Error(err)
+	}
+}

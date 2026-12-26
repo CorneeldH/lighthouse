@@ -134,3 +134,46 @@ func (a adopter) MarkRejected(body, key string, env scheduled.Env) (string, erro
 	}
 	return res.WithCheckboxes(map[string]bool{key: true}), nil
 }
+
+// carryAdopted is merged with the candidate marker of every adopted line of the still-open section
+// of live put back on the line of the same issue number in the still-open section of merged. A new
+// scan rewrites the body and keeps an open issue under still open, but not the hidden marker; without
+// it the candidate would be open for adopt again. An issue the scan no longer lists (closed) loses
+// its marker, and an unreadable still-open heading leaves merged as it is: the executor of adopt
+// then finds the issue by its own marker and does not adopt it twice.
+func carryAdopted(live, merged string, h headings) string {
+	names, err := h.Variants("scan_still_open")
+	if err != nil {
+		return merged
+	}
+	marks := adoptedLines(strings.Split(live, "\n"), names)
+	lines := strings.Split(merged, "\n")
+	start, end, ok := stillOpenSpan(lines, names)
+	if !ok || len(marks) == 0 {
+		return merged
+	}
+	for i := start + 1; i < end; i++ {
+		m := stillOpenRE.FindStringSubmatch(lines[i])
+		if m == nil || candidateMarkerRE.MatchString(lines[i]) || marks[m[1]] == "" {
+			continue
+		}
+		lines[i] = strings.TrimRight(lines[i], " \t\r") + " " + marks[m[1]]
+	}
+	return strings.Join(lines, "\n")
+}
+
+// adoptedLines maps the issue number of every still-open line of lines that carries a candidate
+// marker to that marker.
+func adoptedLines(lines, names []string) map[string]string {
+	out := map[string]string{}
+	start, end, ok := stillOpenSpan(lines, names)
+	if !ok {
+		return out
+	}
+	for _, l := range lines[start+1 : end] {
+		if m, k := stillOpenRE.FindStringSubmatch(l), candidateMarkerRE.FindString(l); m != nil && k != "" {
+			out[m[1]] = k
+		}
+	}
+	return out
+}

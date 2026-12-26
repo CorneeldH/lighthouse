@@ -514,7 +514,7 @@ func (j *Job) Finish(ctx context.Context, env scheduled.Env, dir string, v sched
 		Now:          env.Now,
 		Body:         res.Body,
 		MaxBody:      maxBody,
-		Merge:        func(live string) string { return res.WithCheckboxes(RejectedKeys(live)) },
+		Merge:        func(live string) string { return carryAdopted(live, res.WithCheckboxes(RejectedKeys(live)), h) },
 		CommentTitle: scanOf + " " + scanDate(prev.Run, prev.First),
 	})
 	return err
