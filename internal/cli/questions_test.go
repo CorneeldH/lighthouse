@@ -80,30 +80,107 @@ func TestMeasureOutputHasOnlyCounts(t *testing.T) {
 	}
 }
 
-// Red when a second --write-scores adds rows, or when an item without recommendation or answer,
-// or of kind unknown, is written.
-func TestMeasureWriteScoresIdempotent(t *testing.T) {
+func controllerQuestionComments(t *testing.T, qs []protocol.Question, answer string) [][]protocol.Comment {
+	t.Helper()
+	body := protocol.RenderQuestion(protocol.QuestionMeta{Issue: 1, Session: "s"}, protocol.QuestionFields{
+		Phase: "p", Task: "t", Where: "w", What: "x", Questions: qs}, "en")
+	cs := []protocol.Comment{{ID: 7, Body: body}}
+	if answer != "" {
+		cs = append(cs, protocol.Comment{ID: 8, Body: answer})
+	}
+	return [][]protocol.Comment{cs}
+}
+
+func scoreLabels(t *testing.T, dbPath string) map[string]string {
+	t.Helper()
+	st, err := store.Open(context.Background(), dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = st.Close() }()
+	rows, err := st.DB.Query(`SELECT source_id, label FROM scores WHERE subject_kind = 'question'`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = rows.Close() }()
+	got := map[string]string{}
+	for rows.Next() {
+		var id, label string
+		if err := rows.Scan(&id, &label); err != nil {
+			t.Fatal(err)
+		}
+		got[id] = label
+	}
+	return got
+}
+
+func writeScoresEnv(t *testing.T, qs []protocol.Question, answer string) (questionsEnv, string) {
+	t.Helper()
 	cwd := t.TempDir()
 	if err := os.WriteFile(filepath.Join(cwd, "lighthouse.toml"), []byte("[forge]\nrepo = \"o/r\"\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	env, dbPath := testQuestionsEnv(t, cwd)
+	env.IssueComments = func(context.Context, string) ([][]protocol.Comment, error) {
+		return controllerQuestionComments(t, qs, answer), nil
+	}
+	return env, dbPath
+}
+
+// Red when a second --write-scores adds rows, a transcript item is written, or an item of kind
+// unknown is written. The ids are the canonical ones of questionstat.
+func TestMeasureWriteScoresIdempotent(t *testing.T) {
+	qs := []protocol.Question{{Question: "Q?", Options: []protocol.Option{{Text: "Alpha", Recommended: true}, {Text: "Beta"}}}}
+	env, dbPath := writeScoresEnv(t, qs, "1b")
 	for i := 0; i < 2; i++ {
-		if _, _, err := runQuestions(t, env, "--transcripts", fixtureProjects, "--write-scores"); err != nil {
+		// the fixture transcripts hold answered questions too: they must not be written.
+		if _, _, err := runQuestions(t, env, "--transcripts", fixtureProjects, "--issue-comments", "--write-scores"); err != nil {
 			t.Fatalf("run %d: %v", i, err)
 		}
 	}
-	// colour and shape have a recommendation and an answer: two scores each.
-	if n := scoreRows(t, dbPath); n != 4 {
-		t.Errorf("scores = %d, want 4", n)
+	want := map[string]string{
+		questionstat.ScoreSourceID("o/r", questionstat.ControllerItemID(7, 0), "question.recommendation"): "a",
+		questionstat.ScoreSourceID("o/r", questionstat.ControllerItemID(7, 0), "question.answer"):         "b",
 	}
-	unknown, dbPath2 := testQuestionsEnv(t, cwd)
+	got := scoreLabels(t, dbPath)
+	if len(got) != 2 {
+		t.Fatalf("scores = %v, want %v", got, want)
+	}
+	for k, v := range want {
+		if got[k] != v {
+			t.Errorf("score %s = %q, want %q (all: %v)", k, got[k], v, got)
+		}
+	}
+	unknown, dbPath2 := writeScoresEnv(t, qs, "1b")
 	unknown.Classifier = constClassifier(questionstat.KindUnknown)
-	if _, _, err := runQuestions(t, unknown, "--transcripts", fixtureProjects, "--write-scores"); err != nil {
+	if _, _, err := runQuestions(t, unknown, "--transcripts", t.TempDir(), "--issue-comments", "--write-scores"); err != nil {
 		t.Fatal(err)
 	}
 	if n := scoreRows(t, dbPath2); n != 0 {
 		t.Errorf("scores of unknown kind = %d, want 0", n)
+	}
+}
+
+// Red when a question without answer is written, or one without recommendation is skipped or
+// not labelled none.
+func TestMeasureWriteScoresLabelRules(t *testing.T) {
+	noRec := []protocol.Question{{Question: "Q?", Options: []protocol.Option{{Text: "Alpha"}, {Text: "Beta"}}}}
+	env, dbPath := writeScoresEnv(t, noRec, "1b")
+	if _, _, err := runQuestions(t, env, "--transcripts", t.TempDir(), "--issue-comments", "--write-scores"); err != nil {
+		t.Fatal(err)
+	}
+	got := scoreLabels(t, dbPath)
+	rec := questionstat.ScoreSourceID("o/r", questionstat.ControllerItemID(7, 0), "question.recommendation")
+	if len(got) != 2 || got[rec] != "none" {
+		t.Errorf("no recommendation: scores = %v, want recommendation none and an answer", got)
+	}
+	unanswered := []protocol.Question{{Question: "Q?", Options: []protocol.Option{{Text: "Alpha", Recommended: true}, {Text: "Beta"}}}}
+	env2, dbPath2 := writeScoresEnv(t, unanswered, "")
+	if _, _, err := runQuestions(t, env2, "--transcripts", t.TempDir(), "--issue-comments", "--write-scores"); err != nil {
+		t.Fatal(err)
+	}
+	if n := scoreRows(t, dbPath2); n != 0 {
+		t.Errorf("no answer: scores = %d, want 0", n)
 	}
 }
 

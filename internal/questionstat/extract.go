@@ -191,6 +191,18 @@ func newTranscriptItem(file, toolUseID string, i int, q askQuestion) Item {
 	return it
 }
 
+// ControllerItemID is the canonical id of sub-question j (its index in the Question comment) of
+// the Question comment commentID. Every writer of a question score uses it, so one Question is
+// never scored twice.
+func ControllerItemID(commentID int64, j int) string {
+	return fmt.Sprintf("c:%d:%d", commentID, j)
+}
+
+// ScoreSourceID is the source_id of one question score: `<repo>:<itemID>:<score>`.
+func ScoreSourceID(repo, itemID, score string) string {
+	return repo + ":" + itemID + ":" + score
+}
+
 // ReadControllerQuestions returns one Item per sub-question (with options) of every 🤖 Question in
 // comments, oldest first. The answer is the first answer comment below the question, unless
 // another Question comes first; it is read with ParseAnswer.
@@ -224,7 +236,7 @@ func questionItems(commentID int64, qs []protocol.Question, below []protocol.Com
 		}
 		it := Item{
 			Kind:        KindUnknown,
-			ID:          fmt.Sprintf("c:%d:%d", commentID, j),
+			ID:          ControllerItemID(commentID, j),
 			Question:    q.Question,
 			Options:     options[j],
 			Recommended: recommendedOf(q),

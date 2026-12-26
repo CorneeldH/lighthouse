@@ -75,7 +75,7 @@ const sampleSeed = 877
 func newQuestionsMeasureCommand(env questionsEnv) *cobra.Command {
 	var f measureFlags
 	cmd := &cobra.Command{
-		Annotations: agentNotes(annJSON, "it prints counts per kind and outcome as plain text; the verdict is a word per kind"),
+		Annotations: agentNotes(annJSON, "it prints counts per kind and outcome as plain text; the verdict is a word per kind; --write-scores writes only controller questions"),
 		Use:         "measure [--transcripts DIR] [--issue-comments] [--sample N] [--chat-sample N] [--sample-file F] [--write-scores]",
 		Short:       "Measure how often the recommended choice of a question wins, per kind of question",
 		Example:     "  lighthouse questions measure --transcripts ~/.claude/projects --issue-comments --sample 20",
@@ -87,7 +87,8 @@ func newQuestionsMeasureCommand(env questionsEnv) *cobra.Command {
 			"option or an answer. --sample N lists N own_text rows to check by hand; --sample-file F\n" +
 			"holds the verdicts (`<id><TAB>agree|disagree`); --chat-sample N counts preference phrases in\n" +
 			"N transcripts; --write-scores records the scores question.recommendation and question.answer\n" +
-			"(idempotent).\n\n" +
+			"(idempotent; only controller questions, which belong to this repo, are written, never transcript\n" +
+			"questions, which may belong to another repo).\n\n" +
 			"Exit: 0 measured | 1 a read, forge, classifier or database error | 2 wrong usage.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {

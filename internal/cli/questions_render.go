@@ -44,6 +44,10 @@ func renderSample(out io.Writer, r questionstat.Report, items []questionstat.Ite
 	for _, row := range r.OwnText {
 		rowOf[row.ID] = row.Row
 	}
+	idOf := map[int]string{}
+	for id, row := range rowOf {
+		idOf[row] = id
+	}
 	for _, it := range items {
 		if _, ok := rowOf[it.ID]; ok {
 			own = append(own, it)
@@ -59,7 +63,7 @@ func renderSample(out io.Writer, r questionstat.Report, items []questionstat.Ite
 		return err
 	}
 	for _, row := range rows {
-		if _, err := fmt.Fprintf(out, "sample row %d id %s\n", row, r.OwnText[row-1].ID); err != nil {
+		if _, err := fmt.Fprintf(out, "sample row %d id %s\n", row, idOf[row]); err != nil {
 			return err
 		}
 	}

@@ -16,6 +16,7 @@ const (
 	// maxOptionLetters is how many options a letter label (a..f) can name.
 	maxOptionLetters = 6
 	labelOwnText     = "own_text"
+	labelNone        = "none"
 )
 
 // optionLetter is the letter a..f of text among options, "" when it is none of them.
@@ -28,16 +29,19 @@ func optionLetter(options []string, text string) string {
 	return ""
 }
 
-// questionScores are the two scores of one item: what the agent recommended and what the human
-// answered. None when the item has no recommendation or no answer, or the recommendation is no
-// option a..f.
+// questionScores are the two scores of one item, written only when it has an answer: what the
+// agent recommended (the letter a..f, or none without a recommendation) and what the human
+// answered (a letter, or own_text). None for an item without an answer, and for a recommendation
+// that is no option a..f.
 func questionScores(repo string, kind questionstat.Kind, it questionstat.Item, now time.Time) []telemetry.ScoreRecord {
-	if len(it.Recommended) == 0 || it.Answer == nil {
+	if it.Answer == nil {
 		return nil
 	}
-	rec := optionLetter(it.Options, it.Recommended[0])
-	if rec == "" {
-		return nil
+	rec := labelNone
+	if len(it.Recommended) > 0 {
+		if rec = optionLetter(it.Options, it.Recommended[0]); rec == "" {
+			return nil
+		}
 	}
 	ans := optionLetter(it.Options, *it.Answer)
 	if ans == "" {
@@ -45,7 +49,7 @@ func questionScores(repo string, kind questionstat.Kind, it questionstat.Item, n
 	}
 	mk := func(name, label string, a telemetry.AnnotatorKind) telemetry.ScoreRecord {
 		return telemetry.ScoreRecord{
-			Origin: telemetry.Origin{Source: questionScoreSource, SourceID: repo + ":" + it.ID + ":" + name, RecordedAt: now},
+			Origin: telemetry.Origin{Source: questionScoreSource, SourceID: questionstat.ScoreSourceID(repo, it.ID, name), RecordedAt: now},
 			Repo:   repo, Name: name, Dimension: string(kind), Label: label,
 			SubjectKind: telemetry.SubjectQuestion, SubjectID: it.ID, Annotator: a,
 		}
@@ -56,8 +60,10 @@ func questionScores(repo string, kind questionstat.Kind, it questionstat.Item, n
 	}
 }
 
-// writeQuestionScores records the scores of every item with a known kind, recommendation and
-// answer. A second run adds no rows: the source_id of a score is repo:id:score. It returns the
+// writeQuestionScores records the scores of every controller item (a Question of this repo; a
+// transcript item may belong to another repo and is never written) with a known kind and an
+// answer. A second run adds no rows: the source_id of a score is repo:id:score, and a row that
+// exists is not changed, so a new classification does not change its dimension. It returns the
 // number of scores offered.
 func writeQuestionScores(ctx context.Context, open func(context.Context) (*store.Store, error), repo string,
 	items []questionstat.Item, kinds map[string]questionstat.Kind, now time.Time) (int, error) {
@@ -66,7 +72,7 @@ func writeQuestionScores(ctx context.Context, open func(context.Context) (*store
 	}
 	var scores []telemetry.ScoreRecord
 	for _, it := range items {
-		if k := kinds[it.ID]; k != "" && k != questionstat.KindUnknown {
+		if k := kinds[it.ID]; it.Source == questionstat.SourceController && k != "" && k != questionstat.KindUnknown {
 			scores = append(scores, questionScores(repo, k, it, now)...)
 		}
 	}

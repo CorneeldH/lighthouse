@@ -215,3 +215,20 @@ func TestReadControllerQuestionsKeepsNumberingWithOptionlessSubQuestion(t *testi
 		}
 	}
 }
+
+// Red when the id of a controller Item differs from ControllerItemID: other writers of a
+// question score rely on it.
+func TestControllerItemIDMatchesItems(t *testing.T) {
+	qs := []protocol.Question{
+		{Question: "A?", Options: []protocol.Option{{Text: "x"}}},
+		{Question: "B?"},
+		{Question: "C?", Options: []protocol.Option{{Text: "y"}}},
+	}
+	items := ReadControllerQuestions([]protocol.Comment{question(t, 42, renderQ(t, qs))})
+	if len(items) != 2 || items[0].ID != ControllerItemID(42, 0) || items[1].ID != ControllerItemID(42, 2) {
+		t.Errorf("ids = %+v", items)
+	}
+	if got := ScoreSourceID("o/r", "c:42:0", "question.answer"); got != "o/r:c:42:0:question.answer" {
+		t.Errorf("ScoreSourceID = %q", got)
+	}
+}

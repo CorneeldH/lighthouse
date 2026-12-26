@@ -10,7 +10,8 @@ import (
 	"strings"
 )
 
-// preferencePhrases mark a chat message in which the assistant states a preference in plain text.
+// preferencePhrases are match data, not code language: Dutch and English on purpose, because
+// the transcripts hold both. They mark a chat message in which the assistant states a preference in plain text.
 var preferencePhrases = []string{"mijn voorkeur", "i recommend"}
 
 // chatShare is the count of a chat sample: no text of any message.
