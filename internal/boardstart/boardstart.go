@@ -14,7 +14,15 @@
 // `board: skipped — no [forge.board] configured` and exit 0; a broken config prints
 // `board: ERROR — ConfigError: <cause>` and exits 2.
 //
-// It talks to the board through forge.Forge (IssueItem, SetStatus), on GitHub and GitLab alike.
+// Both modes run the block gate (issuestate.MayMoveTo) before they set `In progress`: an issue
+// with an active blocker keeps its status and gets one line `board: #<nr> stays <at status>
+// (waits on #<x>)`, exit 0, also with `--reopen`. The blockers come from the board read, with
+// the exception of #1004 only for a lone blocker at `Controller`: board-start reads no run
+// database, so the open-run branch does not apply. A failed board read lets the default mode
+// through and fails `--reopen`.
+//
+// It talks to the board through forge.Forge (IssueItem, BoardItems, SetStatus), on GitHub and
+// GitLab alike.
 package boardstart
 
 import (
@@ -26,6 +34,7 @@ import (
 
 	"github.com/CorneeldH/lighthouse/internal/config"
 	"github.com/CorneeldH/lighthouse/internal/forge"
+	"github.com/CorneeldH/lighthouse/internal/issuestate"
 	"github.com/CorneeldH/lighthouse/internal/procrun"
 )
 
@@ -90,6 +99,7 @@ func oneLine(err error) string {
 }
 
 // reopen sets `Done` to `In progress` and reads it back; any deviation is exit 1 (fail-closed).
+// A refusal of the block gate is no deviation: the status stays at Done, exit 0.
 // In label mode the issue is open already (Done is a closed issue there): any other status label
 // is replaced by `In progress`, and a closed issue is an error.
 func reopen(ctx context.Context, f forge.Forge, nr int, labels bool, out io.Writer) int {
@@ -111,25 +121,38 @@ func reopen(ctx context.Context, f forge.Forge, nr int, labels bool, out io.Writ
 		_, _ = fmt.Fprintf(out, "board: #%d is already In progress\n", nr)
 		return 0
 	}
-	if err := f.SetStatus(ctx, it, inProgress); err != nil {
-		return fail("%s", oneLine(err))
-	}
-	back, ok, err := f.IssueItem(ctx, nr)
+	held, err := heldByBlocker(ctx, f, it, nr, out)
 	if err != nil {
 		return fail("%s", oneLine(err))
 	}
-	after := ""
-	if ok {
-		after = back.EffectiveStatus()
+	if held {
+		return 0
+	}
+	if err := f.SetStatus(ctx, it, inProgress); err != nil {
+		return fail("%s", oneLine(err))
+	}
+	after, err := statusAfter(ctx, f, nr)
+	if err != nil {
+		return fail("%s", oneLine(err))
 	}
 	if after != inProgress {
-		if after == "" {
-			after = "no status"
-		}
 		return fail("#%d is at %s after the edit", nr, after)
 	}
 	_, _ = fmt.Fprintf(out, "board: #%d %s → In progress\n", nr, from(it, labels))
 	return 0
+}
+
+// statusAfter reads the status of issue nr back after the edit: "no status" without one, and
+// for an issue that is off the board.
+func statusAfter(ctx context.Context, f forge.Forge, nr int) (string, error) {
+	back, ok, err := f.IssueItem(ctx, nr)
+	if err != nil {
+		return "", err
+	}
+	if s := back.EffectiveStatus(); ok && s != "" {
+		return s, nil
+	}
+	return "no status", nil
 }
 
 // reopenGuard decides whether reopen has nothing to set: done with an error message (fail-closed)
@@ -157,6 +180,18 @@ func from(it forge.BoardItem, labels bool) string {
 	return "no status"
 }
 
+// heldByBlocker runs the block gate on a move of it to In progress. When an active blocker keeps
+// it at its status it prints the one line `board: #<nr> stays <at status> (waits on <blockers>)`
+// and reports held. err is a failed board read, after which held is false.
+func heldByBlocker(ctx context.Context, f forge.Forge, it forge.BoardItem, nr int, out io.Writer) (held bool, err error) {
+	ok, bs, err := issuestate.MayMoveTo(ctx, f, it, inProgress)
+	if err != nil || ok {
+		return false, err
+	}
+	_, _ = fmt.Fprintf(out, "board: #%d stays %s (waits on %s)\n", nr, at(it.EffectiveStatus()), issuestate.BlockerRefs(bs, it.Repo))
+	return true, nil
+}
+
 // pickUp moves an item at `To do` or `On hold` to `In progress`; never a failing exit code.
 func pickUp(ctx context.Context, f forge.Forge, nr int, out io.Writer) int {
 	it, ok, err := f.IssueItem(ctx, nr)
@@ -168,6 +203,10 @@ func pickUp(ctx context.Context, f forge.Forge, nr int, out io.Writer) int {
 	if err == nil {
 		if status != "To do" && status != "On hold" {
 			_, _ = fmt.Fprintf(out, "board: #%d stays %s\n", nr, at(status))
+			return 0
+		}
+		// A failed board read lets the pick-up through: pickUp never fails.
+		if held, _ := heldByBlocker(ctx, f, it, nr, out); held {
 			return 0
 		}
 		err = f.SetStatus(ctx, it, inProgress)

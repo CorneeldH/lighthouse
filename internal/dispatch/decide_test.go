@@ -19,6 +19,7 @@ import (
 
 	"github.com/CorneeldH/lighthouse/internal/decision"
 	"github.com/CorneeldH/lighthouse/internal/forge"
+	"github.com/CorneeldH/lighthouse/internal/issuestate"
 	"github.com/CorneeldH/lighthouse/internal/protocol"
 	"github.com/CorneeldH/lighthouse/internal/runs"
 )
@@ -2211,6 +2212,29 @@ func TestDecisionPostFailedHandsBack(t *testing.T) {
 	}
 	if s := summary(Decide(decisionPostFailedInput(t, ""))); !reflect.DeepEqual(s, []string{"idle::"}) {
 		t.Errorf("without the Returned: %q, want only the idle count", s)
+	}
+}
+
+func TestActiveBlockersMatchesDispatch(t *testing.T) {
+	bs := []forge.Blocker{
+		{Repo: "o/r", Issue: 1, State: "OPEN", Status: "Todo"},
+		{Repo: "o/r", Issue: 2, State: "OPEN", MergedPR: true},
+		{Repo: "o/r", Issue: 3, State: "CLOSED"},
+		{Repo: "o/r", Issue: 4, State: "OPEN"},
+	}
+	var want []string
+	for _, b := range issuestate.ActiveBlockers(bs) {
+		name := b.Repo + "#" + strconv.Itoa(b.Issue)
+		if b.Status != "" {
+			name += " (" + b.Status + ")"
+		}
+		want = append(want, name)
+	}
+	if got := activeBlockers(Item{BlockedBy: bs}); !reflect.DeepEqual(got, want) {
+		t.Errorf("activeBlockers = %v, want the set of issuestate.ActiveBlockers %v", got, want)
+	}
+	if want[0] != "o/r#1 (Todo)" || len(want) != 2 {
+		t.Errorf("unexpected set %v", want)
 	}
 }
 

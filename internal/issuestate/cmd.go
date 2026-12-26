@@ -240,6 +240,13 @@ func Label(ctx context.Context, env Env, nrArg, keyArg string, out io.Writer) in
 		return labelFailure(out, e, err)
 	}
 	_, _ = fmt.Fprintln(out, labelLine(nr, afterEdit(before, e), e, t.labels))
+	moved, err := DemoteIfInProgress(ctx, t.f, nr, keyArg, t.labels, t.hasStatus())
+	if err != nil {
+		return fail(out, err, "")
+	}
+	if moved {
+		_, _ = fmt.Fprintf(out, "board: #%d %s → %s\n", nr, statusInProgress, ToDo)
+	}
 	return 0
 }
 
