@@ -74,10 +74,23 @@ function FreeAnswer({ off, onSubmit }: { off: boolean; onSubmit: (d: Draft) => v
   )
 }
 
+// A question that mixes sub-questions with and without options: serve cannot post one answer for
+// both kinds, so the next step is the forge (UI-16).
+function ForgeOnly({ part }: { part: number }): JSX.Element {
+  return (
+    <p role="status" className="flex items-start gap-2 text-sm text-on-surface-variant">
+      <Info aria-hidden className="mt-0.5 size-4 flex-none" />
+      <span>Deelvraag {part + 1} heeft geen opties: beantwoord deze Vraag op de forge met de link answer.</span>
+    </p>
+  )
+}
+
 // The answer form that fits the options: a click sends a single sub-question at once.
 function AnswerForm({ options, off, onSubmit }: { options: string[][]; off: boolean; onSubmit: (d: Draft) => void }): JSX.Element {
   const [only] = options
   if (only === undefined) return <FreeAnswer off={off} onSubmit={onSubmit} />
+  const bare = options.findIndex((opts) => opts.length === 0)
+  if (bare >= 0) return <ForgeOnly part={bare} />
   if (options.length === 1) return <OptionGroup label="Antwoord" options={only} off={off} onPick={(i) => onSubmit({ choice: [i] })} />
   return <MultiChoice options={options} off={off} onSubmit={onSubmit} />
 }

@@ -109,6 +109,26 @@ describe('AnswerControls', () => {
     expect(posts(fetch)[0]?.body.choice).toEqual([0, 1])
   })
 
+  it('a sub-question without options next to one with options points to the forge and sends nothing', () => {
+    const fetch = stubPost()
+    renderControls({ ...item, options: [['A', 'B'], []] })
+    expect(screen.queryByRole('button', { name: SEND })).toBeNull()
+    expect(screen.getByRole('status').textContent).toMatch(/Deelvraag 2 heeft geen opties/)
+    expect(fetch).not.toHaveBeenCalled()
+  })
+
+  it('more sub-questions with rights at stake: the send arms the choices, the confirmation sends them', async () => {
+    const fetch = stubPost()
+    renderControls({ ...item, options: [['A', 'B'], ['X', 'Y']], confirm: { sha: 'abc1234', pr: 12 } })
+    fireEvent.click(button('B'))
+    fireEvent.click(button('X'))
+    fireEvent.click(button(SEND))
+    expect(fetch).not.toHaveBeenCalled()
+    fireEvent.click(button(CONFIRM))
+    await waitFor(() => expect(fetch).toHaveBeenCalledTimes(1))
+    expect(posts(fetch)[0]?.body).toEqual({ repo: 'o/r', issue: 7, question_id: 80, choice: [1, 0], confirm: true })
+  })
+
   it('an answer that grants rights sends nothing on the first click and confirm: true on the second', async () => {
     const fetch = stubPost()
     renderControls({ ...item, options: [['push', 'stop']], confirm: { sha: 'abc1234def5678', pr: 12 } })
