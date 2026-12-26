@@ -10,14 +10,23 @@ import (
 	"github.com/CorneeldH/lighthouse/internal/repoconfig"
 )
 
+const (
+	ruleActive = "active-status-with-block"
+	stateOpen  = "OPEN"
+	testRepo   = "o/r"
+	lblWait    = "blocked_issue"
+	lblExt     = "blocked_external"
+	lblAction  = "needs_action"
+)
+
 var testLabels = repoconfig.Labels{
 	BlockedIssue: "blocked_issue", BlockedExternal: "blocked_external", NeedsAction: "needs_action",
 }
 
-func open(n int) forge.Blocker   { return forge.Blocker{Repo: "o/r", Issue: n, State: "OPEN"} }
-func closed(n int) forge.Blocker { return forge.Blocker{Repo: "o/r", Issue: n, State: "CLOSED"} }
+func open(n int) forge.Blocker   { return forge.Blocker{Repo: testRepo, Issue: n, State: stateOpen} }
+func closed(n int) forge.Blocker { return forge.Blocker{Repo: testRepo, Issue: n, State: "CLOSED"} }
 func merged(n int) forge.Blocker {
-	return forge.Blocker{Repo: "o/r", Issue: n, State: "CLOSED", MergedPR: true}
+	return forge.Blocker{Repo: testRepo, Issue: n, State: "CLOSED", MergedPR: true}
 }
 
 type ruleCase struct {
@@ -40,7 +49,7 @@ func checkRuleCase(t *testing.T, tc ruleCase) {
 	if tc.openRuns == nil {
 		tc.openRuns = map[int]bool{} // read, and empty
 	}
-	res := Check(Input{Repo: "o/r", Issues: []Issue{tc.issue}, OpenRunIssues: tc.openRuns}, testLabels)
+	res := Check(Input{Repo: testRepo, Issues: []Issue{tc.issue}, OpenRunIssues: tc.openRuns}, testLabels)
 	if tc.rule == "" {
 		if len(res.Findings) != 0 {
 			t.Fatalf("want no findings, got %+v", res.Findings)
@@ -60,7 +69,7 @@ func checkRuleCase(t *testing.T, tc ruleCase) {
 }
 
 func checkFinding(t *testing.T, tc ruleCase, f Finding) {
-	if f.Issue != 7 || f.Repo != "o/r" || f.Reason == "" {
+	if f.Issue != 7 || f.Repo != testRepo || f.Reason == "" {
 		t.Errorf("bad finding %+v", f)
 	}
 	if tc.fixExact != "" && f.Fix != tc.fixExact {
@@ -73,12 +82,12 @@ func checkFinding(t *testing.T, tc ruleCase, f Finding) {
 
 func TestRulesBlocked(t *testing.T) {
 	runRuleCases(t, []ruleCase{
-		{name: "blocked-without-relation violates", issue: Issue{Number: 7, Labels: []string{"blocked_issue"}},
+		{name: "blocked-without-relation violates", issue: Issue{Number: 7, Labels: []string{lblWait}},
 			rule: "blocked-without-relation", fixExact: "lighthouse forge issue edit 7 --remove-label blocked_issue"},
-		{name: "blocked with active relation is fine", issue: Issue{Number: 7, Labels: []string{"blocked_issue"}, Blockers: []forge.Blocker{open(3)}}},
-		{name: "blocked-lapsed closed without merge", issue: Issue{Number: 7, Labels: []string{"blocked_issue"}, Blockers: []forge.Blocker{closed(3)}},
+		{name: "blocked with active relation is fine", issue: Issue{Number: 7, Labels: []string{lblWait}, Blockers: []forge.Blocker{open(3)}}},
+		{name: "blocked-lapsed closed without merge", issue: Issue{Number: 7, Labels: []string{lblWait}, Blockers: []forge.Blocker{closed(3)}},
 			rule: "blocked-lapsed", fixExact: "lighthouse forge issue edit 7 --remove-label blocked_issue"},
-		{name: "blocked-lapsed closed with merged PR", issue: Issue{Number: 7, Labels: []string{"blocked_issue"}, Blockers: []forge.Blocker{merged(3)}},
+		{name: "blocked-lapsed closed with merged PR", issue: Issue{Number: 7, Labels: []string{lblWait}, Blockers: []forge.Blocker{merged(3)}},
 			rule: "blocked-lapsed", fixExact: "lighthouse forge issue edit 7 --remove-label blocked_issue"},
 	})
 }
@@ -87,71 +96,71 @@ func TestRulesRelation(t *testing.T) {
 	runRuleCases(t, []ruleCase{
 		{name: "relation-without-label violates", issue: Issue{Number: 7, Blockers: []forge.Blocker{open(3)}},
 			rule: "relation-without-label", fixExact: "lighthouse forge issue edit 7 --add-label blocked_issue"},
-		{name: "relation with wait label is fine", issue: Issue{Number: 7, Labels: []string{"blocked_issue"}, Blockers: []forge.Blocker{open(3)}}},
-		{name: "relation with ext label is fine", issue: Issue{Number: 7, Labels: []string{"blocked_external"}, Blockers: []forge.Blocker{open(3)}}},
+		{name: "relation with wait label is fine", issue: Issue{Number: 7, Labels: []string{lblWait}, Blockers: []forge.Blocker{open(3)}}},
+		{name: "relation with ext label is fine", issue: Issue{Number: 7, Labels: []string{lblExt}, Blockers: []forge.Blocker{open(3)}}},
 		{name: "lapsed relation without label is fine", issue: Issue{Number: 7, Blockers: []forge.Blocker{closed(3), merged(4)}}},
-		{name: "sole active blocker on Controller is allowed (#1004)", issue: Issue{Number: 7, Blockers: []forge.Blocker{{Repo: "o/r", Issue: 3, State: "OPEN", Status: "Controller"}}}},
+		{name: "sole active blocker on Controller is allowed (#1004)", issue: Issue{Number: 7, Blockers: []forge.Blocker{{Repo: testRepo, Issue: 3, State: stateOpen, Status: statusController}}}},
 		{name: "sole active blocker with open run is allowed (#1004)", issue: Issue{Number: 7, Blockers: []forge.Blocker{open(3)}}, openRuns: map[int]bool{3: true}},
-		{name: "two active blockers one on Controller still violates", issue: Issue{Number: 7, Blockers: []forge.Blocker{{Repo: "o/r", Issue: 3, State: "OPEN", Status: "Controller"}, open(4)}},
+		{name: "two active blockers one on Controller still violates", issue: Issue{Number: 7, Blockers: []forge.Blocker{{Repo: testRepo, Issue: 3, State: stateOpen, Status: statusController}, open(4)}},
 			rule: "relation-without-label", fixExact: "lighthouse forge issue edit 7 --add-label blocked_issue"},
-		{name: "two-wait-labels with active blocker", issue: Issue{Number: 7, Labels: []string{"blocked_issue", "blocked_external"}, Blockers: []forge.Blocker{open(3)}},
+		{name: "two-wait-labels with active blocker", issue: Issue{Number: 7, Labels: []string{lblWait, lblExt}, Blockers: []forge.Blocker{open(3)}},
 			rule: "two-wait-labels", fix: "--add-label blocked_issue --remove-label blocked_external"},
-		{name: "two-wait-labels without active blocker", issue: Issue{Number: 7, Labels: []string{"blocked_issue", "blocked_external"}, Blockers: []forge.Blocker{closed(3)}},
+		{name: "two-wait-labels without active blocker", issue: Issue{Number: 7, Labels: []string{lblWait, lblExt}, Blockers: []forge.Blocker{closed(3)}},
 			rule: "two-wait-labels", fixExact: "lighthouse forge issue edit 7 --remove-label blocked_issue"},
-		{name: "only ext label is fine", issue: Issue{Number: 7, Labels: []string{"blocked_external"}}},
+		{name: "only ext label is fine", issue: Issue{Number: 7, Labels: []string{lblExt}}},
 	})
 }
 
 func onController(repo string, n int) forge.Blocker {
-	return forge.Blocker{Repo: repo, Issue: n, State: "OPEN", Status: "Controller"}
+	return forge.Blocker{Repo: repo, Issue: n, State: stateOpen, Status: statusController}
 }
 
 const toDoFix = `lighthouse forge issue status 7 "To do"`
 
 func TestActiveStatusWithBlock(t *testing.T) {
 	runRuleCases(t, []ruleCase{
-		{name: "In progress with wait label", issue: Issue{Number: 7, Status: "In progress", Labels: []string{"blocked_issue"}, Blockers: []forge.Blocker{open(3)}},
-			rule: "active-status-with-block", fixExact: toDoFix},
-		{name: "In progress with unlabelled active blocker", issue: Issue{Number: 7, Status: "In progress", Blockers: []forge.Blocker{open(3)}},
-			rule: "active-status-with-block", fixExact: toDoFix},
-		{name: "To do with block is fine", issue: Issue{Number: 7, Status: "To do", Labels: []string{"blocked_issue"}, Blockers: []forge.Blocker{open(3)}}},
-		{name: "In progress without block is fine", issue: Issue{Number: 7, Status: "In progress", Blockers: []forge.Blocker{closed(3)}}},
+		{name: "In progress with wait label", issue: Issue{Number: 7, Status: statusInProgress, Labels: []string{lblWait}, Blockers: []forge.Blocker{open(3)}},
+			rule: ruleActive, fixExact: toDoFix},
+		{name: "In progress with unlabelled active blocker", issue: Issue{Number: 7, Status: statusInProgress, Blockers: []forge.Blocker{open(3)}},
+			rule: ruleActive, fixExact: toDoFix},
+		{name: "To do with block is fine", issue: Issue{Number: 7, Status: "To do", Labels: []string{lblWait}, Blockers: []forge.Blocker{open(3)}}},
+		{name: "In progress without block is fine", issue: Issue{Number: 7, Status: statusInProgress, Blockers: []forge.Blocker{closed(3)}}},
 	})
 }
 
 func TestActiveStatusControllerPark(t *testing.T) {
-	wait := []string{"blocked_issue"}
+	wait := []string{lblWait}
 	runRuleCases(t, []ruleCase{
-		{name: "half park reported", issue: Issue{Number: 7, Status: "Controller", Labels: wait, Blockers: []forge.Blocker{open(3)}},
-			rule: "active-status-with-block", fixExact: toDoFix},
-		{name: "full park is fine", issue: Issue{Number: 7, Status: "Controller", Labels: wait, ParkedByTick: true, Blockers: []forge.Blocker{open(3)}}},
-		{name: "wait label beats the exception", issue: Issue{Number: 7, Status: "Controller", Labels: wait, Blockers: []forge.Blocker{onController("o/r", 3)}},
-			rule: "active-status-with-block", fixExact: toDoFix},
+		{name: "half park reported", issue: Issue{Number: 7, Status: statusController, Labels: wait, Blockers: []forge.Blocker{open(3)}},
+			rule: ruleActive, fixExact: toDoFix},
+		{name: "full park is fine", issue: Issue{Number: 7, Status: statusController, Labels: wait, ParkedByTick: true, Blockers: []forge.Blocker{open(3)}}},
+		{name: "wait label beats the exception", issue: Issue{Number: 7, Status: statusController, Labels: wait, Blockers: []forge.Blocker{onController(testRepo, 3)}},
+			rule: ruleActive, fixExact: toDoFix},
 	})
 }
 
 func TestSoleActiveException(t *testing.T) {
 	runRuleCases(t, []ruleCase{
-		{name: "blocker on Controller in another repo", issue: Issue{Number: 7, Status: "Controller", Blockers: []forge.Blocker{onController("o/other", 3)}}},
-		{name: "blocker on Controller in this repo", issue: Issue{Number: 7, Status: "Controller", Blockers: []forge.Blocker{onController("o/r", 3)}}},
-		{name: "blocker with open run", issue: Issue{Number: 7, Status: "Controller", Blockers: []forge.Blocker{open(3)}}, openRuns: map[int]bool{3: true}},
-		{name: "open run in another repo does not count", issue: Issue{Number: 7, Status: "Controller", Blockers: []forge.Blocker{{Repo: "o/other", Issue: 3, State: "OPEN"}}}, openRuns: map[int]bool{3: true},
-			rule: "active-status-with-block", fixExact: toDoFix},
-		{name: "two active blockers", issue: Issue{Number: 7, Status: "Controller", Blockers: []forge.Blocker{onController("o/r", 3), open(4)}},
-			rule: "active-status-with-block", fixExact: toDoFix},
+		{name: "blocker on Controller in another repo", issue: Issue{Number: 7, Status: statusController, Blockers: []forge.Blocker{onController("o/other", 3)}}},
+		{name: "blocker on Controller in this repo", issue: Issue{Number: 7, Status: statusController, Blockers: []forge.Blocker{onController(testRepo, 3)}}},
+		{name: "blocker with open run", issue: Issue{Number: 7, Status: statusController, Blockers: []forge.Blocker{open(3)}}, openRuns: map[int]bool{3: true}},
+		{name: "open run in another repo does not count", issue: Issue{Number: 7, Status: statusController, Blockers: []forge.Blocker{{Repo: "o/other", Issue: 3, State: stateOpen}}}, openRuns: map[int]bool{3: true},
+			rule: ruleActive, fixExact: toDoFix},
+		{name: "two active blockers", issue: Issue{Number: 7, Status: statusController, Blockers: []forge.Blocker{onController(testRepo, 3), open(4)}},
+			rule: ruleActive, fixExact: toDoFix},
 	})
 }
 
 func TestOpenRunsUnreadable(t *testing.T) {
-	in := Input{Repo: "o/r", Issues: []Issue{{Number: 7, Status: "In progress", Labels: []string{"blocked_issue"}, Blockers: []forge.Blocker{open(3)}},
+	in := Input{Repo: testRepo, Issues: []Issue{{Number: 7, Status: statusInProgress, Labels: []string{lblWait}, Blockers: []forge.Blocker{open(3)}},
 		{Number: 8, Blockers: []forge.Blocker{open(3)}}}}
 	res := Check(in, testLabels)
 	if len(res.Findings) != 0 {
 		t.Fatalf("unreadable open runs must not give findings: %+v", res.Findings)
 	}
 	want := []Unchecked{
-		{Repo: "o/r", Rule: "active-status-with-block", Reason: "open runs niet te lezen"},
-		{Repo: "o/r", Rule: "relation-without-label", Reason: "open runs niet te lezen"},
+		{Repo: testRepo, Rule: ruleActive, Reason: "open runs niet te lezen"},
+		{Repo: testRepo, Rule: "relation-without-label", Reason: "open runs niet te lezen"},
 	}
 	if !slices.Equal(res.Unchecked, want) {
 		t.Fatalf("unchecked = %+v, want %+v", res.Unchecked, want)
@@ -160,11 +169,11 @@ func TestOpenRunsUnreadable(t *testing.T) {
 
 func TestRulesActionAndMilestone(t *testing.T) {
 	runRuleCases(t, []ruleCase{
-		{name: "action-with-block wait", issue: Issue{Number: 7, Labels: []string{"needs_action", "blocked_issue"}, Blockers: []forge.Blocker{open(3)}},
+		{name: "action-with-block wait", issue: Issue{Number: 7, Labels: []string{lblAction, lblWait}, Blockers: []forge.Blocker{open(3)}},
 			rule: "action-with-block", fixExact: "lighthouse state label 7 blocked_issue"},
-		{name: "action-with-block ext", issue: Issue{Number: 7, Labels: []string{"needs_action", "blocked_external"}},
+		{name: "action-with-block ext", issue: Issue{Number: 7, Labels: []string{lblAction, lblExt}},
 			rule: "action-with-block", fixExact: "lighthouse state label 7 blocked_issue"},
-		{name: "action alone is fine", issue: Issue{Number: 7, Labels: []string{"needs_action"}}},
+		{name: "action alone is fine", issue: Issue{Number: 7, Labels: []string{lblAction}}},
 		{name: "closed-milestone violates", issue: Issue{Number: 7, MilestoneState: "closed"},
 			rule: "closed-milestone", fix: "--milestone <open milestone>"},
 		{name: "open milestone is fine", issue: Issue{Number: 7, MilestoneState: "open"}},
@@ -173,13 +182,13 @@ func TestRulesActionAndMilestone(t *testing.T) {
 }
 
 func TestCheckOrderAndNeverNil(t *testing.T) {
-	res := Check(Input{Repo: "o/r"}, testLabels)
+	res := Check(Input{Repo: testRepo}, testLabels)
 	if res.Findings == nil || res.Unchecked == nil {
 		t.Fatal("Findings and Unchecked must never be nil")
 	}
-	res = Check(Input{Repo: "o/r", Issues: []Issue{
+	res = Check(Input{Repo: testRepo, Issues: []Issue{
 		{Number: 9, MilestoneState: "closed"},
-		{Number: 2, Labels: []string{"blocked_issue", "needs_action"}},
+		{Number: 2, Labels: []string{lblWait, lblAction}},
 	}}, testLabels)
 	var order []string
 	for _, f := range res.Findings {
@@ -193,15 +202,15 @@ func TestCheckOrderAndNeverNil(t *testing.T) {
 
 func TestEmptyLabelNameNeverPresent(t *testing.T) {
 	l := repoconfig.Labels{}
-	res := Check(Input{Repo: "o/r", Issues: []Issue{{Number: 1, Labels: []string{""}}}}, l)
+	res := Check(Input{Repo: testRepo, Issues: []Issue{{Number: 1, Labels: []string{""}}}}, l)
 	if len(res.Findings) != 0 {
 		t.Fatalf("empty label name must not count as present: %+v", res.Findings)
 	}
 }
 
 func TestUnmeasuredGivesUncheckedNotFindings(t *testing.T) {
-	in := Input{Repo: "o/r", OpenRunIssues: map[int]bool{},
-		Issues: []Issue{{Number: 7, Labels: []string{"blocked_issue"}}},
+	in := Input{Repo: testRepo, OpenRunIssues: map[int]bool{},
+		Issues: []Issue{{Number: 7, Labels: []string{lblWait}}},
 		Unmeasured: map[string]string{
 			"wait-cycle":               "gitlab: niet leesbaar",
 			"blocked-without-relation": "gitlab: niet leesbaar",
@@ -212,9 +221,9 @@ func TestUnmeasuredGivesUncheckedNotFindings(t *testing.T) {
 		t.Fatalf("unmeasured rule must not give findings: %+v", res.Findings)
 	}
 	want := []Unchecked{
-		{Repo: "o/r", Rule: "blocked-without-relation", Reason: "gitlab: niet leesbaar"},
-		{Repo: "o/r", Rule: "unknown-rule", Reason: "reden"},
-		{Repo: "o/r", Rule: "wait-cycle", Reason: "gitlab: niet leesbaar"},
+		{Repo: testRepo, Rule: "blocked-without-relation", Reason: "gitlab: niet leesbaar"},
+		{Repo: testRepo, Rule: "unknown-rule", Reason: "reden"},
+		{Repo: testRepo, Rule: "wait-cycle", Reason: "gitlab: niet leesbaar"},
 	}
 	if !slices.Equal(res.Unchecked, want) {
 		t.Fatalf("unchecked = %+v, want %+v", res.Unchecked, want)

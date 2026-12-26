@@ -32,12 +32,17 @@ func newCtx(in Input, is Issue, l repoconfig.Labels) ctx {
 		parked: is.ParkedByTick,
 		all:    is.Blockers,
 		active: issuestate.ActiveBlockers(is.Blockers),
-		// Same expression as triage.Target.SoleActive (internal/triage/outcome.go).
+		// Same expression as triage.Target.SoleActive (internal/triage/outcome.go:207-209).
 		soleActive: func(b forge.Blocker) bool {
-			return b.Status == "Controller" || (b.Repo == in.Repo && in.OpenRunIssues[b.Issue])
+			return b.Status == statusController || (b.Repo == in.Repo && in.OpenRunIssues[b.Issue])
 		},
 	}
 }
+
+const (
+	statusController = "Controller"
+	statusInProgress = "In progress"
+)
 
 // rules lists the rules in report order.
 var rules = []struct {
@@ -134,14 +139,14 @@ func ruleClosedMilestone(is Issue, c ctx) *Finding {
 // is blocked. A lone active blocker without a block label may stay on Controller (#1004), and an
 // issue the tick parked is on Controller on purpose.
 func ruleActiveStatusWithBlock(is Issue, c ctx) *Finding {
-	if c.status != "Controller" && c.status != "In progress" {
+	if c.status != statusController && c.status != statusInProgress {
 		return nil
 	}
 	labelled := c.has(c.labels.BlockedIssue) || c.has(c.labels.BlockedExternal)
 	if !labelled && len(c.active) == 0 {
 		return nil
 	}
-	if c.status == "Controller" && (c.parked || (!labelled && c.mayActivate())) {
+	if c.status == statusController && (c.parked || (!labelled && c.mayActivate())) {
 		return nil
 	}
 	return &Finding{
