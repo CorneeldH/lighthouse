@@ -6,6 +6,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/CorneeldH/lighthouse/internal/overview"
@@ -331,17 +332,34 @@ func TestRefresherModifyAdjustsLatest(t *testing.T) {
 	}
 }
 
-func TestRefresherModifyIgnoredOnFailedBuild(t *testing.T) {
+func TestRefresherModifyWorksAfterFailedBuild(t *testing.T) {
 	boom := errors.New("boom")
-	r := NewRefresher(func(context.Context) (int, error) { return 7, boom }, time.Hour, time.Hour, time.Minute)
+	var call atomic.Int32
+	r := NewRefresher(func(context.Context) (int, error) {
+		if call.Add(1) == 1 {
+			return 1, nil
+		}
+		return 7, boom
+	}, time.Hour, time.Hour, time.Minute)
+	r.refresh(context.Background())
 	r.refresh(context.Background())
 
-	if r.Modify(func(v int) int { return v + 1 }) {
-		t.Error("Modify = true after a failed build, want false")
+	if !r.Modify(func(v int) int { return v + 1 }) {
+		t.Fatal("Modify = false after a failed build with a good value, want true")
 	}
-	got, err := r.Latest(context.Background())
-	if !errors.Is(err, boom) || got != 7 {
-		t.Errorf("Latest = %d, %v; want 7, boom", got, err)
+	if s := r.Snapshot(); s.Val != 2 || !errors.Is(s.Err, boom) {
+		t.Errorf("Snapshot = %+v; want Val 2 and Err boom", s)
+	}
+	if got, err := r.Latest(context.Background()); !errors.Is(err, boom) || got != 0 {
+		t.Errorf("Latest = %d, %v; want 0, boom", got, err)
+	}
+}
+
+func TestRefresherModifyFalseWithoutGoodValue(t *testing.T) {
+	r := NewRefresher(func(context.Context) (int, error) { return 7, errors.New("boom") }, time.Hour, time.Hour, time.Minute)
+	r.refresh(context.Background())
+	if r.Modify(func(v int) int { return v + 1 }) {
+		t.Error("Modify = true while no build ever succeeded, want false")
 	}
 }
 
@@ -381,4 +399,227 @@ func TestRefresherModifyDuringBuildKeepsModified(t *testing.T) {
 	if err != nil || got != 2 {
 		t.Errorf("Latest = %d, %v; want the modified 2, nil", got, err)
 	}
+}
+
+// errBoom is the failure the synctest builders below return.
+var errBoom = errors.New("boom")
+
+// countingBuild returns a BuildFunc that counts its calls, sleeps d (fake time inside a
+// synctest bubble) and then returns fn of the call number.
+func countingBuild(d time.Duration, fn func(call int) (int, error)) (BuildFunc[int], *atomic.Int32) {
+	var calls atomic.Int32
+	return func(ctx context.Context) (int, error) {
+		n := int(calls.Add(1))
+		select {
+		case <-time.After(d):
+		case <-ctx.Done():
+			return 0, ctx.Err()
+		}
+		return fn(n)
+	}, &calls
+}
+
+// okThenFail succeeds on the first call with value 1 and fails on every later one.
+func okThenFail(call int) (int, error) {
+	if call == 1 {
+		return 1, nil
+	}
+	return 0, errBoom
+}
+
+func alwaysOK(call int) (int, error) { return call, nil }
+
+func alwaysFail(int) (int, error) { return 0, errBoom }
+
+// startRun runs r in the background until the test ends.
+func startRun(t *testing.T, r *Refresher[int]) {
+	t.Helper()
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { r.Run(ctx); close(done) }()
+	t.Cleanup(func() { cancel(); <-done })
+}
+
+func wantCalls(t *testing.T, calls *atomic.Int32, want int32) {
+	t.Helper()
+	synctest.Wait()
+	if n := calls.Load(); n != want {
+		t.Fatalf("build calls = %d at %v, want %d", n, time.Now(), want)
+	}
+}
+
+func TestRefresherKeepsLastGoodAfterFailure(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		build, _ := countingBuild(0, okThenFail)
+		r := NewRefresher(build, time.Hour, time.Hour, time.Minute)
+		first := time.Now()
+		r.refresh(context.Background())
+		time.Sleep(5 * time.Second)
+		failedAt := time.Now()
+		r.refresh(context.Background())
+
+		s := r.Snapshot()
+		if !s.Has || s.Val != 1 || !s.BuiltAt.Equal(first) {
+			t.Errorf("Snapshot = %+v; want the good value 1 built at %v", s, first)
+		}
+		if !errors.Is(s.Err, errBoom) || !s.ErrAt.Equal(failedAt) {
+			t.Errorf("Snapshot error = %v at %v; want boom at %v", s.Err, s.ErrAt, failedAt)
+		}
+		if got, err := r.Latest(context.Background()); !errors.Is(err, errBoom) || got != 0 {
+			t.Errorf("Latest = %d, %v; want 0, boom", got, err)
+		}
+	})
+}
+
+func TestRefresherModifyDiscardsRunningBuildAfterFailure(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		build, _ := countingBuild(time.Second, func(call int) (int, error) {
+			if call == 3 {
+				return 100, nil
+			}
+			return okThenFail(call)
+		})
+		r := NewRefresher(build, time.Hour, time.Hour, time.Minute)
+		r.refresh(context.Background())
+		r.refresh(context.Background())
+
+		done := make(chan struct{})
+		go func() { r.refresh(context.Background()); close(done) }()
+		synctest.Wait()
+		if !r.Modify(func(v int) int { return v + 1 }) {
+			t.Fatal("Modify = false during a build after a failure, want true")
+		}
+		<-done
+		if s := r.Snapshot(); s.Val != 2 {
+			t.Errorf("Snapshot.Val = %d; want the modified 2, the running build discarded", s.Val)
+		}
+	})
+}
+
+func TestRefresherOnDemandBuildsNothingWithoutWant(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		build, calls := countingBuild(0, alwaysOK)
+		r := NewRefresher(build, 90*time.Second, 20*time.Second, time.Minute)
+		r.OnDemand(10 * time.Minute)
+		startRun(t, r)
+		time.Sleep(time.Hour)
+		wantCalls(t, calls, 0)
+	})
+}
+
+func TestRefresherWantWakesStaleRepoAtOnce(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		build, calls := countingBuild(0, alwaysOK)
+		r := NewRefresher(build, 90*time.Second, 20*time.Second, time.Minute)
+		r.OnDemand(time.Minute)
+		startRun(t, r)
+		r.Want()
+		wantCalls(t, calls, 1)
+
+		time.Sleep(200 * time.Second)
+		wantCalls(t, calls, 1)
+		before := time.Now()
+		r.Want()
+		wantCalls(t, calls, 2)
+		if !time.Now().Equal(before) {
+			t.Errorf("build started after %v, want within the same tick", time.Since(before))
+		}
+	})
+}
+
+func TestRefresherWantDuringBuildStartsNoSecondBuild(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		build, calls := countingBuild(30*time.Second, alwaysOK)
+		r := NewRefresher(build, 90*time.Second, 20*time.Second, time.Minute)
+		r.OnDemand(10 * time.Minute)
+		startRun(t, r)
+		r.Want()
+		for range 14 {
+			time.Sleep(2 * time.Second)
+			r.Want()
+		}
+		wantCalls(t, calls, 1)
+	})
+}
+
+func TestRefresherWantAfterFailureWaitsForRetry(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		build, calls := countingBuild(0, alwaysFail)
+		r := NewRefresher(build, 90*time.Second, 20*time.Second, time.Minute)
+		r.OnDemand(10 * time.Minute)
+		startRun(t, r)
+		r.Want()
+		for range 9 {
+			time.Sleep(2 * time.Second)
+			r.Want()
+		}
+		wantCalls(t, calls, 1)
+		time.Sleep(2 * time.Second)
+		wantCalls(t, calls, 2)
+	})
+}
+
+func TestRefresherSleepsAfterWindow(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		build, calls := countingBuild(0, alwaysOK)
+		r := NewRefresher(build, 90*time.Second, 20*time.Second, time.Minute)
+		r.OnDemand(10 * time.Minute)
+		startRun(t, r)
+		r.Want()
+		time.Sleep(11 * time.Minute)
+		synctest.Wait()
+		asleep := calls.Load()
+		if asleep < 2 {
+			t.Fatalf("build calls = %d within the window, want the interval to rebuild", asleep)
+		}
+		time.Sleep(time.Hour)
+		wantCalls(t, calls, asleep)
+		r.Want()
+		wantCalls(t, calls, asleep+1)
+	})
+}
+
+func TestFreshWaitsForNewBuildWhenStale(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		build, _ := countingBuild(5*time.Second, alwaysOK)
+		r := NewRefresher(build, 90*time.Second, 20*time.Second, time.Minute)
+		r.OnDemand(time.Minute)
+		startRun(t, r)
+		r.Want()
+		time.Sleep(200 * time.Second)
+
+		before := time.Now()
+		got, err := r.Fresh(context.Background(), 90*time.Second)
+		if err != nil || got != 2 {
+			t.Fatalf("Fresh = %d, %v; want the new build 2", got, err)
+		}
+		if waited := time.Since(before); waited != 5*time.Second {
+			t.Errorf("Fresh waited %v, want the 5s of the new build", waited)
+		}
+		before = time.Now()
+		if got, err := r.Fresh(context.Background(), 90*time.Second); err != nil || got != 2 || !time.Now().Equal(before) {
+			t.Errorf("Fresh on fresh data = %d, %v after %v; want 2 at once", got, err, time.Since(before))
+		}
+	})
+}
+
+func TestFreshReturnsErrorNotOldValue(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		build, _ := countingBuild(0, okThenFail)
+		r := NewRefresher(build, 90*time.Second, 20*time.Second, time.Minute)
+		r.refresh(context.Background())
+		time.Sleep(time.Second)
+		r.refresh(context.Background())
+		time.Sleep(time.Second)
+
+		// The good value is now stale and no Run is building: only the error can come back.
+		before := time.Now()
+		got, err := r.Fresh(context.Background(), 0)
+		if !errors.Is(err, errBoom) || got != 0 {
+			t.Errorf("Fresh = %d, %v; want 0, boom", got, err)
+		}
+		if !time.Now().Equal(before) {
+			t.Errorf("Fresh waited %v, want the error at once", time.Since(before))
+		}
+	})
 }
