@@ -1108,9 +1108,15 @@ decider = "agent"     # rule | agent | human
 decider = "human"     # rule | agent | human
 ```
 
-- **Points.** Only `workflow-push`, `workflow-merge`, `ci-rerun`, `question` and `resume` can be set. Without an entry `workflow-push` is `agent`
+- **Points.** Only `workflow-push`, `workflow-merge`, `ci-rerun`, `question`, `resume` and `adopt` can be set. Without an entry `workflow-push` is `agent`
   under `review = "enforce"` in `host.toml` and `human` otherwise, and `workflow-merge` is `rule`: the merge
   as it is today. `question` is `human`, and `agent` needs `[dispatch.question_judge]` in `host.toml` (see [tick.md](tick.md#dispatchquestion_judge)); it lets a run's own recommendation answer a 🤖 Question. `resume` is `human` too, and `agent` needs the same `[dispatch.question_judge]`; it lets an agent continue the work after a 🤖 Investigated with `needs_session` (see [tick.md](tick.md#beslispunten)). `decisions-change` is always `human`.
+- **`adopt`.** `[decisions.adopt]` takes `decider` (`agent` or `human`, default `human`) and `kinds`, the scheduled jobs whose candidates the agent may decide: `reflect` (lessons only) and `architecture-scan`. `agent` without `kinds` is a fault of the point. The judge comes from `[dispatch.judges.adopt]` in `host.toml`, else from `[dispatch.question_judge]`; the same fallback holds for `question` and `resume` (`[dispatch.judges.<point>]`, see [tick.md](tick.md#dispatchjudgespunt)). Lighthouse itself does not enable this point.
+  ```toml
+  [decisions.adopt]
+  decider = "agent"
+  kinds   = ["reflect", "architecture-scan"]
+  ```
 - **`ci-rerun`.** Allows `rule` (default: answer `red`, the fix-pr route as today) and `human` (the tick asks per red
   job of an own PR whether to rerun it once). `agent` is not allowed and falls back to `human`. A rerun needs the
   token permission *Actions: read and write* on GitHub (the GitLab token uses the job retry endpoint). A 403 or 404

@@ -807,9 +807,10 @@ groen is.
 | `ci-rerun` | Is deze rode CI-job flaky (één keer opnieuw draaien) of echt rood? | `flaky` draait de job één keer opnieuw; `red` start een fix-pr-run; elk ander antwoord (ook `human`) laat de Vraag open | `rule`, `human` | `rule`: antwoord `red`, de fix-pr-route van nu |
 | `question` | Mag de aanbeveling van de run voor elke deelvraag worden overgenomen? | `recommended` hervat de run met de aanbevolen opties; `human` laat de Vraag bij de mens | `agent`, `human` | `human` |
 | `resume` | Kan het werk na deze teruggave zonder mens verder? | `resume` start een verse sessie; `human` laat het issue bij de mens | `agent`, `human` | `human` |
+| `adopt` | Mag deze kandidaat uit het beslisissue van een geplande job een issue worden? | `adopt` maakt het issue; `reject` wijst de kandidaat af; `human` laat hem bij de mens | `agent`, `human` | `human` |
 
 - **De instelling.** `[decisions.<punt>] decider = "rule" | "agent" | "human"` in `lighthouse.toml`, voor
-  `workflow-push`, `workflow-merge`, `ci-rerun`, `question` en `resume` (zie [install.md](install.md#decisions-in-lighthousetoml)). Tick leest
+  `workflow-push`, `workflow-merge`, `ci-rerun`, `question`, `resume` en `adopt` (zie [install.md](install.md#decisions-in-lighthousetoml)). Tick leest
   die tabel uit `origin/<default branch>` (na een `git fetch`; mislukt die fetch, dan geldt de laatst gehaalde ref), nooit uit de
   worktree van een run. Een fout in één punt (onbekend punt, onbekende of niet-toegestane beslisser, `agent` zonder
   reviewers in `host.toml`) laat dat punt terugvallen op `human`, niet op zijn standaard; de andere punten blijven gelden.
@@ -859,6 +860,25 @@ groen is.
   (`AcceptOwnWork`). De beoordelaar ziet de Teruggegeven, het Onderzocht, de laatste Handoff, de issue-tekst
   en de nieuwste vertrouwde spec en plan, en komt uit `[dispatch.question_judge]` (dezelfde als bij
   `question`; de code is `internal/cli/resume_judge.go`). Termen staan in de [woordenlijst](woordenlijst.md).
+- **`adopt`: een kandidaat uit een beslisissue.** Met `[decisions.adopt] decider = "agent"` beslist een
+  beoordelaar per open kandidaat in het beslisissue van een geplande job. Antwoorden `adopt`, `reject` en
+  `human`, standaard `human`; het object is `candidate:<job>:<issue>:<sleutel>`. Ook `reject` wordt
+  uitgevoerd: de kandidaat gaat dan als afgewezen uit het beslisissue, met de reden in het Besluit. De
+  *subsoorten* staan in `kinds` (`[decisions.adopt] kinds = [...]`, verplicht bij `agent`): nu `reflect`
+  (alleen de lessen) en `architecture-scan`. `design-metrics` en `map-review` doen niet mee, en een
+  `ratchet_proposed` blijft mensenwerk. Het *plafond*: drie `adopt`-besluiten per beslisissue per ronde,
+  waarbij de ronde de `Run` van de marker van het beslisissue is; de rest van de kandidaten blijft open
+  voor de mens. De *uitvoerder* is tick: de regel `adoptDecide` draait aan het einde van elke tick, dus ook
+  direct na een `Finish` die het beslisissue net bijwerkte. De volgorde in apply is: de beoordelaar roept,
+  het 🤖 Besluit komt op het beslisissue vóór de uitvoering (mislukt de post, dan gebeurt er niets), en bij
+  `adopt` komt er een issue op `To do` met het beslisissue als bron en de kandidaattekst als omrande data,
+  nooit als instructie. Daarna zet tick de markering in de vorm van de job (`scheduled.Adopter`). Een
+  kandidaat wordt hooguit één keer een issue: mislukt de markering, dan maakt de volgende tick haar af zonder
+  tweede issue. Een fout of een onbekend oordeel van de beoordelaar geeft een Besluit `human` met `COULD NOT
+  CHECK`; de kandidaat blijft open. De beoordelaar komt uit `[dispatch.judges.adopt]` in `host.toml`, anders
+  uit `[dispatch.question_judge]` (zie hieronder); zonder beide is `agent` een fout van het punt en geldt
+  `human`. De code staat in `internal/cli/adopt_judge.go`. Lighthouse zet dit punt in de eigen
+  `lighthouse.toml` niet aan.
 - **Zonder `[decisions]`** geeft tick de pusher geen `--decider`: alleen een punt dat de tabel noemt (ook met een
   fout, dan als `human`) krijgt er een. Zonder `--decider` op `lighthouse push-workflows` gedraagt de pusher zich als
   voorheen: geen 🤖 Besluit vóór een push, een merge zonder beslisveld in de 🤖 Klaar, en een push-Vraag zonder de
@@ -2158,6 +2178,19 @@ env      = ["ANTHROPIC_API_KEY"]                          # namen van variabelen
 - `settings` krijgt `~` uitgebreid; tick leest het bestand bij het eerste oordeel. Een leesfout geeft per Vraag een
   oordeel dat mislukt, dus `human`, en laat tick niet falen.
 - `env` noemt de variabelen die de beoordelaar van de omgeving van tick meekrijgt, voor zover gezet.
+
+### `[dispatch.judges.<punt>]`
+
+Een eigen beoordelaar per beslispunt: `[dispatch.judges.question]`, `[dispatch.judges.resume]` of
+`[dispatch.judges.adopt]`, met dezelfde sleutels als `[dispatch.question_judge]`. Zonder eigen tabel valt het punt
+terug op `[dispatch.question_judge]`; zonder beide is `decider = "agent"` een fout van het punt. Een andere
+subsleutel onder `dispatch.judges` wordt geweigerd.
+
+```toml
+[dispatch.judges.adopt]
+settings = "~/.config/lighthouse/adopt-judge.json"
+env      = ["ANTHROPIC_API_KEY"]
+```
 
 ### `[dispatch.workflow_push]`
 
