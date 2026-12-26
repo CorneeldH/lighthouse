@@ -330,7 +330,9 @@ func serve(ctx context.Context, addr, dbPath string, rs serveForge, meta server.
 	rep := usage.DefaultReporter()
 	refreshCtx, cancelRefresh := context.WithCancel(ctx)
 	defer cancelRefresh()
-	cache := server.NewRepoCache(rs.sources, rs.unopenable, cacheOptions(interval, prioInterval, rs.calls, errOut))
+	cacheOpts := cacheOptions(interval, prioInterval, rs.calls, errOut)
+	cacheOpts.DB = st.DB // the contradiction rules read the open runs from it
+	cache := server.NewRepoCache(rs.sources, rs.unopenable, cacheOpts)
 	cacheStopped := make(chan struct{})
 	go func() {
 		defer close(cacheStopped)

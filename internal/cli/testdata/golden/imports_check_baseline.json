@@ -1,0 +1,1 @@
+{"status":"ok","findings":[],"details":{"baseline":[{"key":"GO1","path":"old.go","line":3,"message":"foo — undeclared"}]}}

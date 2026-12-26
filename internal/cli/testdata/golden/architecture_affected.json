@@ -1,0 +1,1 @@
+{"status":"findings","findings":[{"key":"architecture.affected","path":"docs/architecture/x.md","line":0,"message":"area x is affected by the diff but its doc docs/architecture/x.md is not in it"}],"details":{"areas":[{"area":"x","doc":"docs/architecture/x.md","touched":false}]}}

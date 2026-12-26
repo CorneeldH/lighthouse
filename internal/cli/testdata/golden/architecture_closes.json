@@ -1,0 +1,1 @@
+{"status":"findings","findings":[{"key":"architecture.closes","path":"b/","line":0,"message":"#891 is still on the way in: remove the line for b/ from docs/architecture/factory.md; or correct the body when it names the wrong issue; push a new commit with that change, because editing only the PR body does not clear this check on the tick"}]}

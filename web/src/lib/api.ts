@@ -40,6 +40,7 @@ import {
   type Blocker,
   type HealthOutputBody,
   type InboxBody,
+  type Finding,
   type HiddenCount,
   type InboxItem as GeneratedInboxItem,
   type LevelRepo,
@@ -57,6 +58,7 @@ import {
   type WaitingView,
   type SourceStatus,
   type RunView,
+  type Unchecked,
 } from '@/api/lighthouse'
 
 export class ApiError extends Error {
@@ -194,6 +196,8 @@ export interface PrioritiesData {
   sources: SourceStatus[]
 }
 
+export type { Finding, Unchecked }
+
 // An inbox item with `blocked_by` always an array.
 export type InboxItem = Omit<GeneratedInboxItem, 'blocked_by'> & { blocked_by: Blocker[] }
 
@@ -202,6 +206,10 @@ export interface InboxData {
   needs_session: InboxItem[]
   // The needs_session issues per repo that fall outside its milestone focus; never null.
   needs_session_hidden: HiddenCount[]
+  // The issues a rule of the controller flags as contradicting themselves; never null.
+  contradictions: Finding[]
+  // What a rule could not check; never null.
+  contradictions_unchecked: Unchecked[]
   sources: SourceStatus[]
 }
 
@@ -217,6 +225,8 @@ export async function fetchInbox(hidden: string[], signal?: AbortSignal): Promis
     needs_action: inboxItems(body.needs_action),
     needs_session: inboxItems(body.needs_session),
     needs_session_hidden: body.needs_session_hidden ?? [],
+    contradictions: body.contradictions ?? [],
+    contradictions_unchecked: body.contradictions_unchecked ?? [],
     sources: body.sources ?? [],
   }
 }

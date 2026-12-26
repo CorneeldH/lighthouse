@@ -649,6 +649,35 @@
         ],
         "type": "object"
       },
+      "Finding": {
+        "additionalProperties": false,
+        "properties": {
+          "fix": {
+            "type": "string"
+          },
+          "issue": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "repo": {
+            "type": "string"
+          },
+          "rule": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "rule",
+          "issue",
+          "repo",
+          "reason",
+          "fix"
+        ],
+        "type": "object"
+      },
       "FindingRow": {
         "additionalProperties": false,
         "properties": {
@@ -843,6 +872,24 @@
       "InboxBody": {
         "additionalProperties": false,
         "properties": {
+          "contradictions": {
+            "items": {
+              "$ref": "#/components/schemas/Finding"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "contradictions_unchecked": {
+            "items": {
+              "$ref": "#/components/schemas/Unchecked"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "empty_milestones": {
             "items": {
               "$ref": "#/components/schemas/InboxMilestone"
@@ -894,7 +941,9 @@
           "needs_session",
           "needs_session_hidden",
           "empty_milestones",
-          "sources"
+          "sources",
+          "contradictions",
+          "contradictions_unchecked"
         ],
         "type": "object"
       },
@@ -2822,6 +2871,26 @@
         "required": [
           "trajectories",
           "machines"
+        ],
+        "type": "object"
+      },
+      "Unchecked": {
+        "additionalProperties": false,
+        "properties": {
+          "reason": {
+            "type": "string"
+          },
+          "repo": {
+            "type": "string"
+          },
+          "rule": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "repo",
+          "rule",
+          "reason"
         ],
         "type": "object"
       },

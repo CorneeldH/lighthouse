@@ -273,14 +273,15 @@ func checkBlocked(t *testing.T, it InboxItem, blocked bool, by []priorities.Bloc
 // Production change that turns it red: returning nil slices, which encode as null.
 func TestOfEmptyListsAreNotNil(t *testing.T) {
 	got := Of(nil, overview.Overview{}, nil)
-	if got.NeedsAction == nil || got.NeedsSession == nil || got.NeedsSessionHidden == nil || got.EmptyMilestones == nil || got.Sources == nil {
+	if got.NeedsAction == nil || got.NeedsSession == nil || got.NeedsSessionHidden == nil || got.EmptyMilestones == nil || got.Sources == nil ||
+		got.Contradictions == nil || got.ContradictionsUnchecked == nil {
 		t.Fatalf("nil list: %+v", got)
 	}
 	b, err := json.Marshal(got)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := `{"needs_action":[],"needs_session":[],"needs_session_hidden":[],"empty_milestones":[],"sources":[]}`; string(b) != want {
+	if want := `{"needs_action":[],"needs_session":[],"needs_session_hidden":[],"empty_milestones":[],"sources":[],"contradictions":[],"contradictions_unchecked":[]}`; string(b) != want {
 		t.Errorf("json = %s, want %s", b, want)
 	}
 }

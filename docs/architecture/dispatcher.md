@@ -3,6 +3,7 @@ area: dispatcher
 summary: "The tick: gathers, decides and applies runs per repo, in workplaces, within the brake, and merges deterministically."
 packages:
   - internal/brakefaults
+  - internal/contradiction
   - internal/cron
   - internal/decision
   - internal/designmetrics/...
@@ -34,6 +35,7 @@ packages:
 | Unit | Description |
 |---|---|
 | [internal/brakefaults](../../internal/brakefaults) | Package brakefaults records the periods in which a brake stayed closed because a measurement failed, and tells a human which of them to look at. |
+| [internal/contradiction](../../internal/contradiction) | Package contradiction reports open issues that contradict themselves, by fixed rules and without a model. |
 | [internal/cron](../../internal/cron) | Package cron parses five-field cron expressions and finds the most recent scheduled slot at or before a moment, optionally thinned to every n-th week. |
 | [internal/decision](../../internal/decision) | Package decision holds the decision points of the workflow route: the fixed question, the fixed answers and the allowed deciders of each point, the keys and objects that name a decision, and the parser of a human answer. |
 | [internal/designmetrics](../../internal/designmetrics) | Package designmetrics measures design axes of a repository over time (duplication, imports, change amplification, hotspots) and writes the scores to lighthouse.db. |
@@ -87,6 +89,7 @@ The dispatcher is the controller of `lighthouse tick`: it starts, resumes, merge
 ## Main flows
 
 - **Gather, decide, apply.** `internal/dispatch` turns forge reads into a snapshot (`gather.go`, `snapshot.go`), decides per repo (`decide.go` and its `decide_*` siblings) and applies the actions (`apply.go`). The brake lives in `brake.go`, fed by the usage alarm and the PAUSE flag (usage area) and by `internal/meminfo`, and it keeps one slot free for milestone work. `internal/repoconfig` strictly reads the `[controller]` table of each served repo, with `config.UnknownKeyError` for an unknown key.
+- **Contradictions.** `internal/contradiction` measures, read-only and without a model, which open issues contradict themselves (eight fixed rules, see *Tegenspraken* in [tick.md](../tick.md#tegenspraken)). `Load` reads one `Planning` and one `BoardItems` per repo, `Check` is pure over that input, and a rule that cannot be measured is an `Unchecked`, never a silent pass. The tick does not read it: `lighthouse contradictions`, `lighthouse inbox` and the contradictions `Refresher` of `lighthouse serve` (`internal/server/contradictions.go`) do. It writes nothing (`internal/contradiction/readonly_test.go:TestLayer1WritesNothing`).
 - **The clocks of a trajectory (#852).** `telemetry.Clocks` (`internal/telemetry/clocks.go`) is a pure function from a `ClockInput` (the timeline of runs and sessions, the first run, the issue's creation, `needs-mind` and todo-pickup times, the close and the cost) to exactly eight `Clock` values; it reads no database and the clocks have no sum. `telemetry.ForgeClockTimes` fills the forge times from `forge.LabelEventer`, so a forge without label events gives `no_label_events` instead of an error.
 - **The claim.** `internal/runs` keeps the run rows in the shared SQLite database: an open row is the claim, a trigger counts its attempts, and a run without run state is given back.
 - **Workplaces** (see the [glossary](../woordenlijst.md)). `internal/workplace` is the one contract, kept by `internal/workplace/workplacetest`; `internal/workplace/local` and `internal/workplace/kennforge` are the adapters. On a kenn-forge node `internal/nodeserve` serves the node API that `internal/nodeapi` defines, so a tick can act on a remote node.
@@ -130,6 +133,9 @@ Decision comment plus that row: the comment is posted before the action, and a f
 | `decisions-change` | `human` | `human`, not settable | a fix-pr run, same ceiling |
 | `ci-rerun` | `rule`, `human` | `rule` (answer `red`: today's fix-pr route); `agent` falls back to `human` | `red`: a fix-pr run (`reason_ci_rerun_red`, at the ceiling `reason_ci_rerun_red_ceiling`); any other answer, `human` included, leaves the Question open; `flaky`: one rerun |
 | `question` | `agent`, `human` | `human` | `human` leaves the Question to the human; `recommended` resumes the run |
+| `resume` | `agent`, `human` | `human` | `human` leaves the issue at `To do` for a human; `resume` starts a fresh session (trigger `resume`) |
+
+The `resume` point (#1081) is asked only after a 🤖 Investigated with label `needs_session`; `needs_action` and a Returned without investigation never reach the decider (plan ceilings, `reason_repeat_handoff` and the other hand-back routes stay as they are). The planner rule `resumeDecide` (`internal/dispatch/decide_resume.go`) sits in the To do block before `unparkToDo`, calls no forge, and counts at most two `resume` decisions per issue since the last human answer or real merge; the third stays with the human, and a `resume` never resets a counter of another loop. The applier (`internal/dispatch/apply_resume.go`) calls `Env.JudgeResume` (production judge `internal/cli/resume_judge.go`; an unknown verdict is an error, so `human`), sets the board status before the label, posts the Decision before the claim, and starts the run with trigger `resume` (migration 0038 widens the CHECK on `runs.trigger`). Detail: [tick.md](../tick.md), *Beslispunten*.
 
 `ci-rerun` is asked per red job of an own PR (object `job:<pr>@<head>:<job>`, `fixPR` in `internal/dispatch/decide.go` calls `ciRerun` in `internal/dispatch/decide_ci_rerun.go`) only under `human`. The executor is the tick: on `flaky` it posts the Decision, then calls `RerunJob(pr, head, job)` on the head of the decision (`KindRerunJob`). At most `maxRerunsPerHead = 3` decisions per head; beyond that the issue goes to a human (`reason_ci_rerun_ceiling`). A refused rerun closes the row as returned with a reason starting `rerun refused: `, and the next tick hands the issue back (`reason_ci_rerun_failed`). Known limit: right after a rerun the forge may still show the old red run, so a fix-pr run can start before the rerun result is in.
 

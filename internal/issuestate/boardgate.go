@@ -32,19 +32,36 @@ func BoardBlockers(ctx context.Context, f forge.Forge, it forge.BoardItem) ([]fo
 	if err != nil {
 		return nil, err
 	}
-	status := make(map[boardRef]string, len(items))
 	var own []forge.Blocker
 	for _, x := range items {
-		status[boardRef{x.Repo, x.Issue}] = x.EffectiveStatus()
 		if x.Repo == it.Repo && x.Issue == it.Issue {
 			own = x.BlockedBy
 		}
 	}
-	out := slices.Clone(own)
-	for i := range out {
-		out[i].Status = status[boardRef{out[i].Repo, out[i].Issue}]
+	return NewBlockerStatus(items).Blockers(own), nil
+}
+
+// BlockerStatus is the board status of every item of one BoardItems read, of every repo on the
+// board.
+type BlockerStatus map[boardRef]string
+
+// NewBlockerStatus maps every item of items to its EffectiveStatus.
+func NewBlockerStatus(items []forge.BoardItem) BlockerStatus {
+	status := make(BlockerStatus, len(items))
+	for _, x := range items {
+		status[boardRef{x.Repo, x.Issue}] = x.EffectiveStatus()
 	}
-	return out, nil
+	return status
+}
+
+// Blockers returns a copy of bs in which each blocker has the board status of its own item, ""
+// when it is not on the board; bs stays untouched and nil stays nil.
+func (s BlockerStatus) Blockers(bs []forge.Blocker) []forge.Blocker {
+	out := slices.Clone(bs)
+	for i := range out {
+		out[i].Status = s[boardRef{out[i].Repo, out[i].Issue}]
+	}
+	return out
 }
 
 // controllerBlocker is the exception of #1004 as far as the board shows it: the lone active

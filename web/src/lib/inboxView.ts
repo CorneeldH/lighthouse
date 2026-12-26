@@ -1,4 +1,4 @@
-import type { InboxData, InboxItem } from './api'
+import type { Finding, InboxData, InboxItem, Unchecked } from './api'
 import { sourcesSettled } from './sourcePoll'
 
 export interface EmptyText {
@@ -13,6 +13,13 @@ export interface StackView {
   note?: string
 }
 
+// The Klopt niet stack: there is no empty text, since the stack is absent without findings.
+export interface ContradictionsView {
+  items: Finding[]
+  // What a rule could not check, for the repos read.
+  unchecked: Unchecked[]
+}
+
 export interface InboxView {
   // Every repo the server reports, in its order: also one without items, or switched off.
   repos: string[]
@@ -22,6 +29,7 @@ export interface InboxView {
   filter: boolean
   action: StackView
   session: StackView
+  contradictions: ContradictionsView
 }
 
 // What an empty stack says when the repo filter hid its items: the next step is the filter (UI-16).
@@ -79,6 +87,14 @@ function emptyTexts(data: InboxData | undefined, selected: ReadonlySet<string>, 
   return { action: own ?? ACTION_EMPTY, session: outside > 0 ? OUTSIDE : (own ?? SESSION_EMPTY) }
 }
 
+// The findings and unchecked lines of the repos read; a null list is an empty one.
+function contradictionsView(data: InboxData | undefined, selected: ReadonlySet<string>): ContradictionsView {
+  return {
+    items: (data?.contradictions ?? []).filter((f) => selected.has(f.repo)),
+    unchecked: (data?.contradictions_unchecked ?? []).filter((u) => selected.has(u.repo)),
+  }
+}
+
 // The stacks as the reader sees them with the repos in `off` switched off. The repos come from the
 // sources, so a repo without items or switched off stays an option. The server leaves a switched-off
 // repo out; the items are filtered here too, for the earlier answer shown while the new one loads.
@@ -97,5 +113,6 @@ export function inboxView(data: InboxData | undefined, off: ReadonlySet<string>)
     filter: repos.length > 1 || filtering,
     action: { items: keep(data?.needs_action), empty: empty.action },
     session: { items: keep(data?.needs_session), empty: empty.session, note: outsideNote(outside) },
+    contradictions: contradictionsView(data, selected),
   }
 }
