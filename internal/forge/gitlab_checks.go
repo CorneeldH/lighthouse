@@ -28,6 +28,29 @@ func glJobBucket(status string, allowFailure bool) string {
 	}
 }
 
+// glPipeline is a merge request pipeline as GitLab lists it.
+type glPipeline struct {
+	ID     int    `json:"id"`
+	SHA    string `json:"sha"`
+	Status string `json:"status"`
+	WebURL string `json:"web_url"`
+}
+
+// latestMRPipeline is the newest pipeline of merge request number; ID 0 when it has none.
+func (g *GitLab) latestMRPipeline(ctx context.Context, number int) (glPipeline, error) {
+	pipelines, err := getAll[glPipeline](ctx, g, g.projectPath("/merge_requests/"+strconv.Itoa(number)+"/pipelines"), nil)
+	if err != nil {
+		return glPipeline{}, err
+	}
+	var latest glPipeline
+	for _, p := range pipelines {
+		if p.ID > latest.ID {
+			latest = p
+		}
+	}
+	return latest, nil
+}
+
 // Checks reads the jobs of the newest pipeline of merge request number. A merge request without
 // a pipeline has no checks; a newest pipeline without jobs that did not succeed is one check
 // named "pipeline".
@@ -35,20 +58,9 @@ func (g *GitLab) Checks(ctx context.Context, number int) ([]Check, error) {
 	if err := g.configured(); err != nil {
 		return nil, err
 	}
-	type pipeline struct {
-		ID     int    `json:"id"`
-		Status string `json:"status"`
-		WebURL string `json:"web_url"`
-	}
-	pipelines, err := getAll[pipeline](ctx, g, g.projectPath("/merge_requests/"+strconv.Itoa(number)+"/pipelines"), nil)
+	latest, err := g.latestMRPipeline(ctx, number)
 	if err != nil {
 		return nil, err
-	}
-	var latest pipeline
-	for _, p := range pipelines {
-		if p.ID > latest.ID {
-			latest = p
-		}
 	}
 	if latest.ID == 0 {
 		return []Check{}, nil
@@ -63,6 +75,41 @@ func (g *GitLab) Checks(ctx context.Context, number int) ([]Check, error) {
 		out = append(out, Check{Name: "pipeline", Bucket: glJobBucket(latest.Status, false), Link: latest.WebURL})
 	}
 	return out, nil
+}
+
+// RerunJob retries the failed job named job of merge request number, only while the merge
+// request head is still head. A newest pipeline that names another sha than head has no job of
+// this head. See Forge.RerunJob.
+func (g *GitLab) RerunJob(ctx context.Context, number int, head, job string) error {
+	if err := g.configured(); err != nil {
+		return err
+	}
+	var mr struct {
+		SHA string `json:"sha"`
+	}
+	if _, err := g.get(ctx, g.projectPath("/merge_requests/"+strconv.Itoa(number)), nil, &mr); err != nil {
+		return err
+	}
+	if mr.SHA != head {
+		return ErrHeadMoved
+	}
+	latest, err := g.latestMRPipeline(ctx, number)
+	if err != nil {
+		return err
+	}
+	var found *Check
+	if latest.ID != 0 && (latest.SHA == "" || latest.SHA == head) {
+		jobs, err := g.pipelineJobs(ctx, latest.ID)
+		if err != nil {
+			return err
+		}
+		found = failedJob(jobs, job)
+	}
+	if found == nil {
+		return fmt.Errorf("forge: no failed job named %q on %s", job, head)
+	}
+	_, err = g.do(ctx, http.MethodPost, g.projectPath("/jobs/"+strconv.FormatInt(found.Job, 10)+"/retry"), nil, nil, nil)
+	return err
 }
 
 // pipelineJobs reads the jobs of pipeline id as checks, every page.
