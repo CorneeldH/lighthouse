@@ -785,7 +785,7 @@ geen sessie, ook niet terwijl de rij op CI wacht.
 
 ### Beslispunten
 
-Drie momenten van de workflow-route zijn een *beslispunt* (zie de [woordenlijst](woordenlijst.md)): een vaste vraag,
+Drie momenten van de workflow-route en het antwoord op een Vraag van een run zijn een *beslispunt* (zie de [woordenlijst](woordenlijst.md)): een vaste vraag,
 vaste antwoorden en een vaste lijst van toegestane beslissers. De vloer van de pusher (worktree, policy, lint,
 sandbox, token) blijft staan: een besluit heft nooit een vloer op, en het punt wordt pas gevraagd als de vloer
 groen is.
@@ -795,15 +795,31 @@ groen is.
 | `workflow-push` | Mag de pusher deze wijziging van `.github/workflows/` pushen? | `yes` pusht; `no` geeft een Herstel | `rule`, `agent`, `human` | `agent` bij `review = "enforce"` in `host.toml`, anders `human` |
 | `workflow-merge` | Mag de pusher deze PR mergen, ook al wijzigt hij `.github/workflows/`? | `yes` merget; `no` start een fix-pr-run | `rule`, `agent`, `human` | `rule`: de merge van nu, zonder Vraag |
 | `decisions-change` | Mag deze PR de instelling `[decisions]` wijzigen? | `yes` laat de merge door; `no` start een fix-pr-run | alleen `human` | `human`, niet instelbaar |
+| `question` | Mag de aanbeveling van de run voor elke deelvraag worden overgenomen? | `recommended` hervat de run met de aanbevolen opties; `human` laat de Vraag bij de mens | `agent`, `human` | `human` |
 
-- **De instelling.** `[decisions.<punt>] decider = "rule" | "agent" | "human"` in `lighthouse.toml`, alleen voor
-  `workflow-push` en `workflow-merge` (zie [install.md](install.md#decisions-in-lighthousetoml)). Tick leest
+- **De instelling.** `[decisions.<punt>] decider = "rule" | "agent" | "human"` in `lighthouse.toml`, voor
+  `workflow-push`, `workflow-merge` en `question` (zie [install.md](install.md#decisions-in-lighthousetoml)). Tick leest
   die tabel uit `origin/<default branch>` (na een `git fetch`; mislukt die fetch, dan geldt de laatst gehaalde ref), nooit uit de
   worktree van een run. Een fout in één punt (onbekend punt, onbekende of niet-toegestane beslisser, `agent` zonder
   reviewers in `host.toml`) laat dat punt terugvallen op `human`, niet op zijn standaard; de andere punten blijven gelden.
   Een `workflow-push` die iets anders zegt dan `review = "enforce"` in `host.toml` is één regel in het tick-log.
   Kan tick `origin/<default branch>` helemaal niet lezen, dan houdt het de push- en merge-pusherroutes van die repo
   deze tick vast: er start niets en er komt niets bij, de volgende tick probeert het opnieuw.
+- **`question`: de aanbeveling van de run.** Een 🤖 Vraag van een run met opties waarvan één per deelvraag als
+  aanbevolen staat, kan met `[decisions.question] decider = "agent"` zonder mens worden beantwoord. Antwoorden
+  `recommended` en `human`, standaard `human`; het object is `question:<comment-id>`. De *vloer*: een deelvraag
+  zonder of met meer dan één aanbevolen optie, een Vraag met `--command` en een Vraag met `need: do` (een
+  handeling van de mens) gaan ongeoordeeld naar de mens. Het *plafond*: tien machine-antwoorden per issue (geteld
+  uit de `runs`-rijen met dit besluit); de elfde Vraag gaat naar de mens. De *uitvoerder* is tick: de planner-regel
+  plant het oordeel, de applier roept de beoordelaar (`Env.JudgeQuestion`) en plaatst een 🤖 Besluit met de
+  regels `question:` en `taken:` (vraag en overgenomen opties) vóór de hervatting; daarna hervat tick de sessie
+  zoals bij de regel `answer`, dus via plaatsing en slots. Een oordeel `human`, een fout van de beoordelaar of
+  het ontbreken ervan laat de Vraag open bij de mens: het Besluit noemt de reden en de rij is gesloten en zonder
+  proces. De beoordelaar ziet de Vraag, de issue-tekst en de nieuwste vertrouwde spec en plan, en kan alleen
+  `recommended` of `human` zeggen; hij kiest nooit een andere optie. Hij komt uit `[dispatch.question_judge]` in
+  `host.toml` (zie hieronder); zonder die tabel is `agent` een fout van het punt en geldt `human`. Anders dan bij
+  `workflow-push` vraagt `agent` hier geen reviewers. De beoordelaar draait alleen door tick, nooit via
+  `lighthouse run`.
 - **Zonder `[decisions]`** geeft tick de pusher geen `--decider`: alleen een punt dat de tabel noemt (ook met een
   fout, dan als `human`) krijgt er een. Zonder `--decider` op `lighthouse push-workflows` gedraagt de pusher zich als
   voorheen: geen 🤖 Besluit vóór een push, een merge zonder beslisveld in de 🤖 Klaar, en een push-Vraag zonder de
@@ -860,7 +876,7 @@ groen is.
 - **Bekende grenzen.** Een `lighthouse run` met de hand leest `[decisions]` niet. Een oude (voor de migratie) Vraag van
   `workflow-push` geeft toestemming via het veld `sha` van de comment (niet aan de schrijver gebonden; zo was het al). Een `yes` op
   een Vraag van `decisions-change` voor een PR die niet meer open is, doet niets; het issue komt terug via de
-  idle-regel. Slaagt een Besluit-post en mislukt daarna de claim, dan kan er een tweede Besluit komen.
+  idle-regel. Slaagt een Besluit-post en mislukt daarna de claim, dan kan er een tweede Besluit komen. Dat geldt ook voor `question`: stopt een `recommended`-hervatting vóór de claim (bezette werkplek, mislukte voorbereiding), dan oordeelt de volgende tick opnieuw en kan er een tweede Besluit komen; alleen het plafond begrenst dat, zodra er een hervattingsrij is.
 
 ### Afloop met de lokale werkplek
 
@@ -1914,6 +1930,21 @@ melding komt. Geldig is een positieve duur. Ook hier geldt: een oudere binary ke
 stopt elke tick op `dispatch.fault_alert_after: unknown key`; zet hem pas na de nieuwe binary en haal
 hem weg vóór je een oudere terugzet. `lighthouse serve` leest hem bij het opstarten, dus herstart serve
 na een wijziging.
+
+### `[dispatch.question_judge]`
+
+De beoordelaar van het beslispunt `question` (zie *Beslispunten*). Zonder deze tabel is `decider = "agent"` voor
+dat punt een fout en geldt `human`.
+
+```toml
+[dispatch.question_judge]
+settings = "~/.config/lighthouse/question-judge.json"   # pad van een Claude-instellingenbestand
+env      = ["ANTHROPIC_API_KEY"]                          # namen van variabelen die de beoordelaar mag zien
+```
+
+- `settings` krijgt `~` uitgebreid; tick leest het bestand bij het eerste oordeel. Een leesfout geeft per Vraag een
+  oordeel dat mislukt, dus `human`, en laat tick niet falen.
+- `env` noemt de variabelen die de beoordelaar van de omgeving van tick meekrijgt, voor zover gezet.
 
 ### `[dispatch.workflow_push]`
 

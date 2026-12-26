@@ -1077,9 +1077,9 @@ decider = "agent"     # rule | agent | human
 decider = "human"     # rule | agent | human
 ```
 
-- **Points.** Only `workflow-push` and `workflow-merge` can be set. Without an entry `workflow-push` is `agent`
+- **Points.** Only `workflow-push`, `workflow-merge` and `question` can be set. Without an entry `workflow-push` is `agent`
   under `review = "enforce"` in `host.toml` and `human` otherwise, and `workflow-merge` is `rule`: the merge
-  as it is today. `decisions-change` is always `human`.
+  as it is today. `question` is `human`, and `agent` needs `[dispatch.question_judge]` in `host.toml` (see [tick.md](tick.md#dispatchquestion_judge)); it lets a run's own recommendation answer a 🤖 Question. `decisions-change` is always `human`.
 - **`agent` needs reviewers.** It needs `[[dispatch.workflow_push.reviewers]]` in `host.toml`; without them the point
   falls back to `human`. A `workflow-push` setting that is not `agent` while `host.toml` says `review = "enforce"`
   is one line in the tick log.
