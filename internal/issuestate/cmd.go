@@ -277,7 +277,8 @@ func (o LabelOptions) wait(key string) (waitdate.Wait, bool, error) {
 }
 
 // Label sets blocking label keyArg on issue nrArg with the rank rule. With --until or --check-on
-// on blocked_external it also posts the wait marker comment; an invalid option is exit 2 before any forge call. A needs_action that a
+// on blocked_external it also posts the wait marker comment, unless blocked_issue keeps
+// blocked_external off; an invalid option is exit 2 before any forge call. A needs_action that a
 // check_on fire set is not saved (planWait).
 func Label(ctx context.Context, env Env, nrArg, keyArg string, opt LabelOptions, out io.Writer) int {
 	nr, ok := parse(nrArg, keyArg, true, out)
@@ -297,7 +298,7 @@ func Label(ctx context.Context, env Env, nrArg, keyArg string, opt LabelOptions,
 	if code != 0 {
 		return code
 	}
-	plan, err := t.planWait(ctx, nr, keyArg, w, set)
+	plan, err := t.planWait(ctx, nr, keyArg, before, w, set)
 	if err != nil {
 		return fail(out, err, "")
 	}

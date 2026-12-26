@@ -29,19 +29,22 @@ func waitSuffix(w waitdate.Wait) string {
 
 // waitPlan is what Label decides before the label edit. body is the comment to post after it
 // ("" for none). discard says that the needs_action on the issue was set by a check_on fire and
-// is not saved.
+// is not saved. skipped says that blocked_issue keeps blocked_external off, so no date is set.
 type waitPlan struct {
-	body    string
-	discard bool
+	body             string
+	discard, skipped bool
 }
 
-// planWait decides, before the label edit, what goes with it. Only blocked_external has a plan,
-// and it reads the comments: a
+// planWait decides, before the label edit, what goes with it. Only blocked_external has a plan;
+// with blocked_issue on the issue (before) it is skipped. Otherwise it reads the comments: a
 // fired check_on prompt is discarded (firedPrompt), and the comment is the marker of w when a
 // date is set, FormNone over an earlier trusted date, otherwise none. A failed read changes nothing.
-func (t target) planWait(ctx context.Context, nr int, key string, w waitdate.Wait, set bool) (waitPlan, error) {
+func (t target) planWait(ctx context.Context, nr int, key string, before []string, w waitdate.Wait, set bool) (waitPlan, error) {
 	if key != keyBlockedExternal {
 		return waitPlan{}, nil
+	}
+	if hasKey(before, keyBlockedIssue, t.labels) {
+		return waitPlan{skipped: true}, nil
 	}
 	all, trusted, err := t.readComments(ctx, nr)
 	if err != nil {
@@ -87,9 +90,15 @@ func firedPrompt(all, trusted []protocol.Comment) bool {
 	})
 }
 
+// skippedLine is the notice when a date was asked for but blocked_issue keeps blocked_external off.
+const skippedLine = "\nlabel: #%d krijgt geen datum: blocked_external is niet gezet, want blocked_issue staat erop"
+
 // postWait writes the planned comment after the label edit; it returns the output suffix for w
-// only once the comment is written.
+// only once the comment is written, or the skipped notice when a date was asked for in vain.
 func (t target) postWait(ctx context.Context, nr int, p waitPlan, w waitdate.Wait, set bool) (string, error) {
+	if p.skipped && set {
+		return fmt.Sprintf(skippedLine, nr), nil
+	}
 	if p.body == "" {
 		return "", nil
 	}

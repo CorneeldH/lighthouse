@@ -229,3 +229,15 @@ func TestLabelAfterAFireKeepsAnEarlierSavedAction(t *testing.T) {
 		t.Errorf("labels %v, want needs_action", f.labels)
 	}
 }
+
+// Red when a date is still posted or printed while blocked_issue keeps blocked_external off.
+func TestLabelDateWithBlockedIssueSetsNoDate(t *testing.T) {
+	f := waitFake([]string{defaultLabels.BlockedIssue})
+	code, out := runLabel(t, f, keyBlockedExternal, LabelOptions{Until: untilDate, UntilSet: true})
+	if code != 0 || strings.Contains(out, ", until") || !strings.Contains(out, "krijgt geen datum") {
+		t.Errorf("Label = %d, %q; want 0, no date suffix, a no-date line", code, out)
+	}
+	if len(f.comments) != 0 || len(f.edits) != 0 {
+		t.Errorf("comments %d, edits %d; want none", len(f.comments), len(f.edits))
+	}
+}
