@@ -56,7 +56,8 @@ func newCodexUsageCommand(read func(context.Context, time.Duration) (usage.Codex
 		Long: "Print one JSON object (decision, reason, window, reset_at, session_pct, week_pct, source,\n" +
 			"lower_bound, thresholds, reset_credits). It writes no marker and asks no question. A broken config\n" +
 			"is not_measurable, with a line on stderr, and still exits 0. A host limit that cannot be read is a\n" +
-			"fallback (exit 6): the reason names the limit source (host or repo).\n\n" +
+			"fallback (exit 6) with the reason \"host limit unreadable: <err>\" and no \"(limit from ...)\" suffix; otherwise\n" +
+			"the reason of a fallback ends in the limit source (host or repo).\n\n" +
 			"Exit: 0 codex, or not measurable | 2 wrong usage | 6 fallback.",
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			outcome, code, stderr := usage.ReadBudget(cmd.Context(), read)

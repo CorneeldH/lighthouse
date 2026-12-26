@@ -679,6 +679,8 @@ func TestRoborevGateProductionBudgetNotMeasurable(t *testing.T) {
 	r := newGateRun(t, gateCase{})
 	testpath.SetHome(t, filepath.Join(r.tmp, "home"))
 	t.Setenv("CODEX_HOME", filepath.Join(r.tmp, "codex-home"))
+	t.Setenv("LIGHTHOUSE_HOST_TOML", filepath.Join(r.tmp, "no-host.toml"))
+	t.Setenv("LIGHTHOUSE_STATE_DIR", "")
 	t.Chdir(r.repo)
 	var out, errOut bytes.Buffer
 	cmd := &cobra.Command{Use: "lighthouse", SilenceUsage: true, SilenceErrors: true}

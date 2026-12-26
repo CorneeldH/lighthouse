@@ -62,6 +62,8 @@ func reviewSandbox(t *testing.T) reviewEnv {
 	t.Setenv("LIGHTHOUSE_TOML", "")
 	t.Setenv("LIGHTHOUSE_CONTROLLER_RUN", "")
 	t.Setenv("LIGHTHOUSE_CODEX_BUDGET_CMD", "")
+	t.Setenv("LIGHTHOUSE_HOST_TOML", filepath.Join(tmp, "no-host.toml"))
+	t.Setenv("LIGHTHOUSE_STATE_DIR", "")
 	t.Setenv("CAPTURE", filepath.Join(tmp, "capture"))
 	return reviewEnv{repo: repo, out: filepath.Join(tmp, "out", "round-1.json"), capture: filepath.Join(tmp, "capture")}
 }

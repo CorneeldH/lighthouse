@@ -579,16 +579,25 @@ func TestLoadBudgetConfigTie(t *testing.T) {
 
 func TestLoadBudgetConfigNoHost(t *testing.T) {
 	for _, tc := range []struct {
-		name string
-		host string // body of the host.toml; "" for no file
+		name  string
+		host  string // body of the host.toml; "" for no file
+		state string // body of the state file in LIGHTHOUSE_STATE_DIR; "" for none
 	}{
-		{"no file", ""},
-		{"no table", "[usage]\nhalt_pct_session = 90\n"},
+		{"no file", "", ""},
+		{"no table", "[usage]\nhalt_pct_session = 90\n", ""},
+		{"no table, state file with a limit", "[usage]\nhalt_pct_session = 90\n", "[codex_usage]\nreview_pct_session = 0\n"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			writeConfig(t, "")
 			if tc.host != "" {
 				setHostLimits(t, tc.host)
+			}
+			if tc.state != "" {
+				dir := t.TempDir()
+				if err := os.WriteFile(filepath.Join(dir, CodexLimitsFile), []byte(tc.state), 0o600); err != nil {
+					t.Fatal(err)
+				}
+				t.Setenv("LIGHTHOUSE_STATE_DIR", dir)
 			}
 			cfg, err := LoadBudgetConfig()
 			if err != nil || cfg.SessionSource != sourceRepo || cfg.WeekSource != sourceRepo {
