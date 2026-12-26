@@ -111,6 +111,26 @@ describe('buildGraph weight, factor and prioWeight', () => {
   })
 })
 
+describe('buildGraph wait and waits', () => {
+  const wait = (issue: Issue, others: Issue[] = []) => {
+    const g = buildGraph([repo(R, [...others, issue])], [])
+    const node = n(g, `${R}#${issue.number}`)
+    return { wait: node.wait, waits: node.waits }
+  }
+  it('names the lowest open blocker', () => {
+    expect(wait(iss(9, [[R, 5], [R, 3]]), [iss(5), iss(3)])).toEqual({ wait: 'issue', waits: 'waits on 3' })
+  })
+  it('waits on external for blocked_external alone', () => {
+    expect(wait(iss(9, [], { labels: ['blocked_external'] }))).toEqual({ wait: 'external', waits: 'waits on external' })
+  })
+  it('waits on issue for a blocked_issue label without a relation', () => {
+    expect(wait(iss(9, [], { labels: ['blocked_issue'] }))).toEqual({ wait: 'issue', waits: 'waits on issue' })
+  })
+  it('waits on nothing without a blockade', () => {
+    expect(wait(iss(9))).toEqual({ wait: 'none', waits: null })
+  })
+})
+
 describe('buildGraph', () => {
   it('chain A->B->C has depth 0,1,2 and waiting 2,1,0', () => {
     const g = buildGraph([repo(R, [iss(1), iss(2, [[R, 1]]), iss(3, [[R, 2]])])], [])
@@ -441,6 +461,7 @@ describe('milestoneRows blocks', () => {
       url: 'u20',
       state: 'done',
       blocked: false,
+      waits: null,
     })
   })
 

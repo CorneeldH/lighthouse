@@ -34,11 +34,13 @@ function renderToolbar(view: 'deps' | 'milestones' | 'status') {
 }
 
 describe('Toolbar legend', () => {
-  it('marks the human-turn states in the act colour', () => {
+  it('underlines no word in the legend and draws needs action with a dot', () => {
     renderToolbar('deps')
-    const marked = document.querySelectorAll('[data-underlined]')
-    expect(marked.length).toBeGreaterThan(0)
-    for (const m of Array.from(marked)) expect(m.className).toContain('decoration-act-mark')
+    for (const li of Array.from(screen.getAllByTestId('legend-state'))) {
+      for (const el of Array.from(li.querySelectorAll('span'))) expect(el.className).not.toContain('underline')
+    }
+    const action = screen.getAllByTestId('legend-block').find((b) => b.getAttribute('data-state') === 'needs_action')!
+    expect(within(action).getByTestId('human-dot')).toBeTruthy()
   })
 
   // Blocked can lie on every state, so it stands apart and its cross is on no state's shape.

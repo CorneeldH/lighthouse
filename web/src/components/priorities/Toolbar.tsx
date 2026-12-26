@@ -1,10 +1,9 @@
 import type { JSX, ReactNode } from 'react'
 import { Labeled, MultiFilter } from '@/components/filter'
-import { HUMAN_TURN_CLASS } from '@/components/linkClass'
 import { roleClass } from '@/components/role'
 import type { ViewId } from '@/lib/priorities/prefs'
 import type { DepsOrder } from './layout'
-import { STATUS_ORDER, type BlockOrder, type IssueStateName, type WaitKind } from '@/lib/priorities/derive'
+import { STATUS_ORDER, type BlockOrder, type WaitKind } from '@/lib/priorities/derive'
 import type { Highlight } from '@/lib/priorities/highlight'
 import { STATE_LABEL } from '@/lib/priorities/stateLabel'
 import { Block, Cross } from './Block'
@@ -49,8 +48,6 @@ const WAITS: Array<{ key: WaitKind; label: string }> = [
   { key: 'issue', label: 'waits on issue' },
   { key: 'external', label: 'waits on external' },
 ]
-
-const UNDERLINED: ReadonlySet<IssueStateName> = new Set(['needs_session', 'needs_action'])
 
 const VIEWS: Array<{ id: ViewId; label: string }> = [
   { id: 'deps', label: 'Dependencies' },
@@ -248,12 +245,7 @@ function ShapeLegend(props: LegendProps): JSX.Element {
         <li key={state} data-testid="legend-state">
           <LegendButton id={state} label={STATE_LABEL[state]} {...props}>
             <Block testId="legend-block" state={state} color="var(--neutral-mark)" title={STATE_LABEL[state]} className="size-3.5" />
-            <span
-              data-underlined={UNDERLINED.has(state) ? 'true' : undefined}
-              className={UNDERLINED.has(state) ? HUMAN_TURN_CLASS : undefined}
-            >
-              {STATE_LABEL[state]}
-            </span>
+            <span>{STATE_LABEL[state]}</span>
           </LegendButton>
         </li>
       ))}
