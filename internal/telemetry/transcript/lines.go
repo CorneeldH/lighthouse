@@ -72,6 +72,29 @@ func toolTraffic(content json.RawMessage) (writes, asks, results []string) {
 	return writes, asks, results
 }
 
+const (
+	handoffSkill = "lighthouse-write-handoff"
+	blockToolUse = "tool_use"
+	blockText    = "text"
+	toolSkill    = "Skill"
+	toolBash     = "Bash"
+)
+
+func isHandoff(b blockJSON) bool {
+	return b.Type == blockToolUse && b.Name == toolSkill && strings.TrimPrefix(b.Input.Skill, "/") == handoffSkill
+}
+
+func isNewIssue(b blockJSON) bool {
+	if b.Type != blockToolUse || b.Name != toolBash {
+		return false
+	}
+	return strings.Contains(b.Input.Command, "lighthouse forge issue create") || strings.Contains(b.Input.Command, "gh issue create")
+}
+
+func isIgnoreMark(b blockJSON) bool {
+	return b.Type == blockText && ignoreMarkRe.MatchString(b.Text)
+}
+
 // scopeSignals counts handoff skill uses, issue-create commands and text blocks
 // that mark a failure as pre-existing, on an assistant line. Only numbers are kept.
 func scopeSignals(typ string, content json.RawMessage) reading.ScopeSignals {
@@ -80,13 +103,13 @@ func scopeSignals(typ string, content json.RawMessage) reading.ScopeSignals {
 		return s
 	}
 	for _, b := range contentBlocks(content) {
-		switch {
-		case b.Type == "tool_use" && b.Name == "Skill" && strings.TrimPrefix(b.Input.Skill, "/") == "lighthouse-write-handoff":
+		if isHandoff(b) {
 			s.Handoffs++
-		case b.Type == "tool_use" && b.Name == "Bash" &&
-			(strings.Contains(b.Input.Command, "lighthouse forge issue create") || strings.Contains(b.Input.Command, "gh issue create")):
+		}
+		if isNewIssue(b) {
 			s.NewIssues++
-		case b.Type == "text" && ignoreMarkRe.MatchString(b.Text):
+		}
+		if isIgnoreMark(b) {
 			s.IgnoreMarks++
 		}
 	}
