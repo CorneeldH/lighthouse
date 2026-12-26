@@ -78,3 +78,25 @@ het punt vroeg (`runs.decision.advice`); zonder advies (een reviewer die niet ko
 is de rij die het besluit uitvoert, of bij een `no` de rij die vroeg. Alleen besluiten van een mens tellen, nooit die van een
 machine. De `source_id` is `<repo>:<run>:decision.shadow:<punt>`; een mislukte schrijf is een logregel en blokkeert niets.
 De score meet of een machinebeslisser dezelfde keuze zou maken als de mens, voor je `[decisions]` verruimt.
+
+## De scores `scope.*` (#855)
+
+`lighthouse telemetry scope [--since <duur>] [--dry-run] [--json]` meet per traject (onderwerpsoort `trajectory`) met een
+gemergede PR binnen `--since` hoeveel werk buiten het plan viel. `0037_scope_scores.sql` registreert de namen; de bron is
+`scope`, de beoordelaar code. De namen:
+
+- `scope.files_outside_plan` (numeriek): de bestanden van de PR-diff die plan en spec niet noemen. Changelogfragmenten, het
+  gebiedsdocument en de geïnstalleerde packkopie tellen niet mee.
+- `scope.handoffs` (numeriek): de keren dat een sessie het werk aan de gebruiker overdroeg.
+- `scope.new_issues` (numeriek): de nieuwe issues die de sessies aanmaakten.
+- `scope.ignore_candidates` (numeriek): de mislukkingen die een sessie als al bestaand markeerde, geteld in een sessie
+  zonder overdracht of nieuw issue.
+- `scope.unmeasurable` (categorisch): waarom een traject niet te meten is, met het label `no_plan` (geen plan gevonden),
+  `unreadable_plan` (het planpad is er, de tekst niet te lezen), `no_pr` (geen gemergede PR met de branch van het traject) of
+  `no_session` (geen leesbaar transcript; een `workplace:`- of `agentsview:`-sessie is geen bestand).
+
+Een traject krijgt de vier getallen, of één `scope.unmeasurable`, nooit beide. De `source_id` is `<repo>:<issue>:<naam>`,
+voor `scope.unmeasurable` `<repo>:<issue>:scope.unmeasurable:<label>`. Een nieuwe run schrijft niets opnieuw: een traject met
+een numeriek record wordt overgeslagen. Verandert het label tussen twee runs (het plan is er inmiddels), dan komt er een
+tweede record naast het eerste. Een traject zonder gemergede PR binnen `--since` staat niet in de lijst. `--dry-run` schrijft
+niets en opent de database alleen-lezen. Een mislukte meting van één traject geeft exitcode 1 en stopt de rest niet.
