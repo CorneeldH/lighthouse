@@ -12,7 +12,6 @@ import (
 	"regexp"
 	"sort"
 	"strings"
-	"syscall"
 
 	"github.com/BurntSushi/toml"
 
@@ -328,9 +327,13 @@ func (s *scan) pathKinds(rel string) []string {
 }
 
 func (s *scan) addContentNames(rel string) error {
-	raw, err := s.d.ReadFile(filepath.Join(s.root, filepath.FromSlash(rel)))
-	if errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.EISDIR) {
-		return nil // deleted in the worktree, or a submodule
+	path := filepath.Join(s.root, filepath.FromSlash(rel))
+	if info, err := os.Stat(path); err == nil && info.IsDir() {
+		return nil // a submodule
+	}
+	raw, err := s.d.ReadFile(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil // deleted in the worktree, or a submodule not checked out
 	}
 	if err != nil {
 		return fmt.Errorf("cannot read %s: %v", s.shown(rel), cause(err))

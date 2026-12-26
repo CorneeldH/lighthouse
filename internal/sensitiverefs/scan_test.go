@@ -386,3 +386,39 @@ func TestCheck_ConfigNotTOMLIsError(t *testing.T) {
 		t.Errorf("want an error without the config text, got %v", err)
 	}
 }
+
+// A gitlink (submodule) is tracked but is a directory, or absent, in the worktree; the
+// content check skips it without an error.
+func TestCheck_GitlinkIsSkipped(t *testing.T) {
+	for _, withDir := range []bool{true, false} {
+		s := newFakeScan(t, map[string]string{"readme.md": "plain\n"})
+		gitRun(t, s.root, "init", "-q")
+		gitRun(t, s.root, "add", "readme.md")
+		gitRun(t, s.root, "commit", "-q", "-m", "a")
+		gitRun(t, s.root, "update-index", "--add", "--cacheinfo", "160000,"+headSHA(t, s.root)+",sub")
+		if withDir {
+			if err := os.Mkdir(filepath.Join(s.root, "sub"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if files, err := DefaultDeps().ListFiles(s.root, nil); err != nil || !containsStr(files, "sub") {
+			t.Fatalf("the gitlink is not tracked: %q, %v", files, err)
+		}
+		d := s.deps()
+		d.ListFiles = DefaultDeps().ListFiles
+		got, err := Check(d, s.root, s.cfg, nil, []Name{{"client", "Zyxcorp"}})
+		if err != nil {
+			t.Fatalf("dir %v: %v", withDir, err)
+		}
+		wantFindings(t, got)
+	}
+}
+
+func headSHA(t *testing.T, dir string) string {
+	t.Helper()
+	out, err := exec.Command("git", "-C", dir, "rev-parse", "HEAD").Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return strings.TrimSpace(string(out))
+}
