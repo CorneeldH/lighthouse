@@ -6,8 +6,8 @@ import (
 	"github.com/CorneeldH/lighthouse/internal/protocol"
 )
 
-// RenderComment renders the 🤖 Decision comment of d: the header fields in a fixed order, the
-// reason as prose and the findings in a details block (left out when empty). It carries no
+// RenderComment renders the 🤖 Decision comment of d: the header fields in a fixed order (question
+// and taken after request, only when set), the reason as prose and the findings in a details block (left out when empty). It carries no
 // session footer, since no session wrote it.
 func RenderComment(d Decision, reason, findings, language string) string {
 	lines := []string{
@@ -19,6 +19,8 @@ func RenderComment(d Decision, reason, findings, language string) string {
 		"by: " + d.By,
 		"request: " + d.Request,
 	}
+	lines = appendSet(lines, "question: ", d.Question)
+	lines = appendSet(lines, "taken: ", d.Option)
 	text := strings.Join(lines, "\n")
 	if r := strings.TrimSpace(reason); r != "" {
 		text += "\n\n" + r
@@ -30,6 +32,14 @@ func RenderComment(d Decision, reason, findings, language string) string {
 	return text
 }
 
+// appendSet appends the header line prefix+value when value is set; a value is one line.
+func appendSet(lines []string, prefix, value string) []string {
+	if value == "" {
+		return lines
+	}
+	return append(lines, prefix+strings.Join(strings.Fields(value), " "))
+}
+
 // ParseComment reads the record of a 🤖 Decision header; ok is false for another kind or a
 // header without point, object or answer.
 func ParseComment(h protocol.Header) (Decision, bool) {
@@ -37,12 +47,14 @@ func ParseComment(h protocol.Header) (Decision, bool) {
 		return Decision{}, false
 	}
 	d := Decision{
-		Point:   h.Fields["point"],
-		Object:  h.Fields["object"],
-		Answer:  h.Fields["answer"],
-		Decider: DeciderKind(h.Fields["decider"]),
-		By:      h.Fields["by"],
-		Request: h.Fields["request"],
+		Point:    h.Fields["point"],
+		Object:   h.Fields["object"],
+		Answer:   h.Fields["answer"],
+		Decider:  DeciderKind(h.Fields["decider"]),
+		By:       h.Fields["by"],
+		Request:  h.Fields["request"],
+		Question: h.Fields["question"],
+		Option:   h.Fields["taken"],
 	}
 	if d.Point == "" || d.Object == "" || d.Answer == "" {
 		return Decision{}, false

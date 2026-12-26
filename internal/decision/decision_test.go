@@ -12,8 +12,8 @@ const sha40 = "0123456789abcdef0123456789abcdef01234567"
 // or lists classifier.
 func TestPointsTable(t *testing.T) {
 	pts := Points()
-	if len(pts) != 4 {
-		t.Fatalf("len(Points()) = %d, want 4", len(pts))
+	if len(pts) != 5 {
+		t.Fatalf("len(Points()) = %d, want 5", len(pts))
 	}
 	all := []DeciderKind{KindRule, KindAgent, KindHuman}
 	want := []Point{
@@ -24,6 +24,9 @@ func TestPointsTable(t *testing.T) {
 		{Name: PointCIRerun, Question: "decision_question_ci_rerun", Object: ObjectJob,
 			Allowed: []DeciderKind{KindRule, KindHuman}, Default: KindRule, Settable: true,
 			Answers: []Answer{{ID: AnswerFlaky, Executes: true}, {ID: AnswerRed}, {ID: AnswerHuman}}},
+		{Name: PointQuestion, Question: "decision_question_question", Object: ObjectQuestion,
+			Allowed: []DeciderKind{KindAgent, KindHuman}, Default: KindHuman, Settable: true,
+			Answers: []Answer{{ID: AnswerRecommended, Executes: true}, {ID: AnswerHuman}}},
 	}
 	for i, w := range want {
 		checkPoint(t, pts[i], w)
@@ -161,5 +164,45 @@ func TestParseChoice(t *testing.T) {
 		if a != c.answer || r != c.reason || ok != c.ok {
 			t.Errorf("ParseChoice(%q) = %q, %q, %v", c.body, a, r, ok)
 		}
+	}
+}
+
+// Red when the question row changes its answers, deciders, default or heading key.
+func TestPointsQuestionRow(t *testing.T) {
+	p, ok := Lookup("question")
+	if !ok {
+		t.Fatal("Lookup(question) not found")
+	}
+	if p.Name != PointQuestion || p.Question != "decision_question_question" || p.Object != ObjectQuestion {
+		t.Errorf("point = %+v", p)
+	}
+	if want := []Answer{{ID: AnswerRecommended, Executes: true}, {ID: AnswerHuman}}; !slices.Equal(p.Answers, want) {
+		t.Errorf("Answers = %v, want %v", p.Answers, want)
+	}
+	if want := []DeciderKind{KindAgent, KindHuman}; !slices.Equal(p.Allowed, want) {
+		t.Errorf("Allowed = %v, want %v", p.Allowed, want)
+	}
+	if p.Default != KindHuman || !p.Settable {
+		t.Errorf("Default = %q, Settable = %v", p.Default, p.Settable)
+	}
+}
+
+// Red when ObjectQuestionOf and ParseObjectQuestion stop being inverse or accept another shape.
+func TestObjectQuestionRoundTrip(t *testing.T) {
+	if id, ok := ParseObjectQuestion(ObjectQuestionOf(77)); id != 77 || !ok {
+		t.Errorf("round trip = %d, %v", id, ok)
+	}
+	for _, bad := range []string{"question:", "question:x", "question:-1", "pr:1@a"} {
+		if _, ok := ParseObjectQuestion(bad); ok {
+			t.Errorf("ParseObjectQuestion(%q) is ok", bad)
+		}
+	}
+}
+
+// Red when the key of a question decision stops round-tripping.
+func TestKeyQuestion(t *testing.T) {
+	point, obj, ok := ParseKey(Key(PointQuestion, ObjectQuestionOf(77)))
+	if point != "question" || obj != "question:77" || !ok {
+		t.Errorf("ParseKey = %q, %q, %v", point, obj, ok)
 	}
 }

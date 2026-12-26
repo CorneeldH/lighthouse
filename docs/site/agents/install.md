@@ -62,7 +62,8 @@ Read, do not change, and do not ask yet. Find out:
 | `superpowers` | core, expo | The skills cannot hand off worktrees, specs, plans and debugging. |
 | `codex` (optional) | core | The two adversarial reviews stop with `CODEX_MISSING`. |
 | `roborev` (optional) | core | Optional. With `[review] roborev = "local"`, `/lighthouse-write-pr` skips its local review and says so in the PR body ([Opt-in: roborev](https://github.com/CorneeldH/lighthouse/blob/main/docs/install.md#opt-in-roborev)). |
-| `uv` | python | The test gate `uv run pytest -q` and `ty-gate` cannot start. |
+| `uv` | python, demo-video | The `demo-video` engine cannot start. The test gate `uv run pytest -q` and `ty-gate` cannot start. |
+| `ffmpeg`, `ffprobe` | demo-video | The `demo-video` engine cannot mix or measure a video. Only needed with `--pack demo-video`. |
 | `go`, `gofmt`, `golangci-lint` | go | Go code is not formatted or linted. |
 | `node`, `npm` | node | The node test gate reports `COULD NOT CHECK`. |
 | `npx` | node | `node-imports-gate` and `node-complexity-gate` report `COULD NOT CHECK`; nothing was checked for undeclared imports or complex functions. |

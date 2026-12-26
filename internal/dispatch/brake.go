@@ -24,6 +24,9 @@ type Brake struct {
 	MemAvailableGiB   *float64 `json:"mem_available_gib"` // nil: not measured
 	MinMemAvailableGB int      `json:"min_mem_available_gb"`
 	ReservePerRunGB   int      `json:"reserve_per_run_gb"`
+	// MemPressurePct is PSI full avg60 in percent; nil: not measured, which leaves the brake open.
+	MemPressurePct    *float64 `json:"mem_pressure_pct"`
+	MaxMemPressurePct float64  `json:"max_mem_pressure_pct"` // 0: pressure brake off
 	Slots             int      `json:"slots"`
 	MaxSoftware       int      `json:"max_software"`
 	InUse             int      `json:"in_use"`          // open plus parked runs on the host
@@ -163,6 +166,9 @@ func (b *Brake) closed(p planned, passed, admitted, admittedSoftware int, admitt
 	if *b.MemAvailableGiB-float64(passed*b.ReservePerRunGB) < float64(b.MinMemAvailableGB) {
 		return fmt.Sprintf("memory: MemAvailable %.1f GiB - %d x %d GiB < %d GiB",
 			*b.MemAvailableGiB, passed, b.ReservePerRunGB, b.MinMemAvailableGB)
+	}
+	if b.MaxMemPressurePct > 0 && b.MemPressurePct != nil && *b.MemPressurePct >= b.MaxMemPressurePct {
+		return fmt.Sprintf("memory: pressure full avg60 %.1f %% >= %.1f %%", *b.MemPressurePct, b.MaxMemPressurePct)
 	}
 	if p.holdsSlot {
 		return ""

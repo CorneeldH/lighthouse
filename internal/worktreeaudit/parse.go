@@ -84,7 +84,8 @@ func ParsePulls(payload []any) (map[string]PullInfo, error) {
 		if head, present := pull["head"]; present && head == nil {
 			return nil, fmt.Errorf("pull %v has a null head", pull["number"])
 		}
-		ref, _ := object(pull["head"])["ref"].(string)
+		headObj := object(pull["head"])
+		ref, _ := headObj["ref"].(string)
 		if ref == "" {
 			continue
 		}
@@ -103,7 +104,8 @@ func ParsePulls(payload []any) (map[string]PullInfo, error) {
 		if !known {
 			return nil, fmt.Errorf("pull #%d has an unknown state %q", number, state)
 		}
-		info := PullInfo{Number: number, State: state, MergedAt: epoch(pull["merged_at"])}
+		sha, _ := headObj["sha"].(string)
+		info := PullInfo{Number: number, State: state, MergedAt: epoch(pull["merged_at"]), HeadSHA: sha}
 		cur, seen := best[ref]
 		curRank, _ := prRank(cur.State)
 		if !seen || rank < curRank || (rank == curRank && number > cur.Number) {

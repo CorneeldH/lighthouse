@@ -785,7 +785,7 @@ geen sessie, ook niet terwijl de rij op CI wacht.
 
 ### Beslispunten
 
-Vier momenten van de route zijn een *beslispunt* (zie de [woordenlijst](woordenlijst.md)): een vaste vraag,
+Vier momenten van de route en het antwoord op een Vraag van een run zijn een *beslispunt* (zie de [woordenlijst](woordenlijst.md)): een vaste vraag,
 vaste antwoorden en een vaste lijst van toegestane beslissers. De vloer van de pusher (worktree, policy, lint,
 sandbox, token) blijft staan: een besluit heft nooit een vloer op, en het punt wordt pas gevraagd als de vloer
 groen is.
@@ -796,15 +796,32 @@ groen is.
 | `workflow-merge` | Mag de pusher deze PR mergen, ook al wijzigt hij `.github/workflows/`? | `yes` merget; `no` start een fix-pr-run | `rule`, `agent`, `human` | `rule`: de merge van nu, zonder Vraag |
 | `decisions-change` | Mag deze PR de instelling `[decisions]` wijzigen? | `yes` laat de merge door; `no` start een fix-pr-run | alleen `human` | `human`, niet instelbaar |
 | `ci-rerun` | Is deze rode CI-job flaky (één keer opnieuw draaien) of echt rood? | `flaky` draait de job één keer opnieuw; `red` start een fix-pr-run; elk ander antwoord (ook `human`) laat de Vraag open | `rule`, `human` | `rule`: antwoord `red`, de fix-pr-route van nu |
+| `question` | Mag de aanbeveling van de run voor elke deelvraag worden overgenomen? | `recommended` hervat de run met de aanbevolen opties; `human` laat de Vraag bij de mens | `agent`, `human` | `human` |
 
-- **De instelling.** `[decisions.<punt>] decider = "rule" | "agent" | "human"` in `lighthouse.toml`, alleen voor
-  `workflow-push`, `workflow-merge` en `ci-rerun` (zie [install.md](install.md#decisions-in-lighthousetoml)). Tick leest
+- **De instelling.** `[decisions.<punt>] decider = "rule" | "agent" | "human"` in `lighthouse.toml`, voor
+  `workflow-push`, `workflow-merge`, `ci-rerun` en `question` (zie [install.md](install.md#decisions-in-lighthousetoml)). Tick leest
   die tabel uit `origin/<default branch>` (na een `git fetch`; mislukt die fetch, dan geldt de laatst gehaalde ref), nooit uit de
   worktree van een run. Een fout in één punt (onbekend punt, onbekende of niet-toegestane beslisser, `agent` zonder
   reviewers in `host.toml`) laat dat punt terugvallen op `human`, niet op zijn standaard; de andere punten blijven gelden.
   Een `workflow-push` die iets anders zegt dan `review = "enforce"` in `host.toml` is één regel in het tick-log.
   Kan tick `origin/<default branch>` helemaal niet lezen, dan houdt het de push- en merge-pusherroutes van die repo
   deze tick vast: er start niets en er komt niets bij, de volgende tick probeert het opnieuw.
+- **`question`: de aanbeveling van de run.** Een 🤖 Vraag van een run met opties waarvan één per deelvraag als
+  aanbevolen staat, kan met `[decisions.question] decider = "agent"` zonder mens worden beantwoord. Antwoorden
+  `recommended` en `human`, standaard `human`; het object is `question:<comment-id>`. De *vloer*: een deelvraag
+  zonder of met meer dan één aanbevolen optie, een Vraag met `--command` en een Vraag met `need: do` (een
+  handeling van de mens) gaan ongeoordeeld naar de mens. Het *plafond*: tien machine-antwoorden per issue (geteld
+  uit de `runs`-rijen met dit besluit); de elfde Vraag gaat naar de mens. De *uitvoerder* is tick: de planner-regel
+  plant het oordeel, de applier roept de beoordelaar (`Env.JudgeQuestion`) en plaatst een 🤖 Besluit met de
+  regels `question:` en `taken:` (vraag en overgenomen opties) vóór de hervatting; daarna hervat tick de sessie
+  zoals bij de regel `answer`, dus via plaatsing en slots. Een oordeel `human`, een fout van de beoordelaar of
+  het ontbreken ervan laat de Vraag open bij de mens, met een gesloten rij zonder proces. Bij een fout of een
+  ontbrekende beoordelaar zegt het Besluit `COULD NOT CHECK` (de fout zelf staat alleen in het tick-log); bij een
+  bewust oordeel `human` heeft het geen toelichting. De beoordelaar ziet de Vraag, de issue-tekst en de nieuwste vertrouwde spec en plan, en kan alleen
+  `recommended` of `human` zeggen; hij kiest nooit een andere optie. Hij komt uit `[dispatch.question_judge]` in
+  `host.toml` (zie hieronder); zonder die tabel is `agent` een fout van het punt en geldt `human`. Anders dan bij
+  `workflow-push` vraagt `agent` hier geen reviewers. De beoordelaar draait alleen door tick, nooit via
+  `lighthouse run`.
 - **Zonder `[decisions]`** geeft tick de pusher geen `--decider`: alleen een punt dat de tabel noemt (ook met een
   fout, dan als `human`) krijgt er een. Zonder `--decider` op `lighthouse push-workflows` gedraagt de pusher zich als
   voorheen: geen 🤖 Besluit vóór een push, een merge zonder beslisveld in de 🤖 Klaar, en een push-Vraag zonder de
@@ -881,7 +898,27 @@ groen is.
 - **Bekende grenzen.** Een `lighthouse run` met de hand leest `[decisions]` niet. Een oude (voor de migratie) Vraag van
   `workflow-push` geeft toestemming via het veld `sha` van de comment (niet aan de schrijver gebonden; zo was het al). Een `yes` op
   een Vraag van `decisions-change` voor een PR die niet meer open is, doet niets; het issue komt terug via de
-  idle-regel. Slaagt een Besluit-post en mislukt daarna de claim, dan kan er een tweede Besluit komen.
+  idle-regel. Slaagt een Besluit-post en mislukt daarna de claim, dan kan er een tweede Besluit komen. Bij `question` bereidt de applier de hervatting eerst voor (werkplek en bezet-controle) en vraagt pas daarna de beoordelaar; het Besluit komt direct vóór de claim. Een bezette werkplek of een mislukte voorbereiding stelt het oordeel dus uit zonder Besluit, en de volgende tick oordeelt opnieuw. Alleen een claim die na een geslaagde Besluit-post mislukt (een andere run nam de sleutel of het issue), laat een Besluit zonder rij achter; de volgende tick kan dan een tweede Besluit plaatsen.
+
+### Een run waarvan de unit weg is
+
+Een run waarvan het proces weg is, wacht niet meer op `max_wait` (#1159). De tick leest per open run op
+deze host de systemd-unit van de agent (`systemctl --user show`, de naam uit `unit_prefix`). Is die unit
+gemeten en niet actief, terwijl het forge nog geen `Done` voor de sessie meldt, dan geeft `unitGone` de
+run in die tick terug en komt zijn slot vrij. De run moet minstens een minuut oud zijn en mag geen
+Handoff hebben: een unit die na een afgeronde run stopt, valt onder de gewone regels.
+
+| Wat de unit zegt | Reden in de 🤖 Teruggegeven |
+|---|---|
+| `Result=oom-kill` | `reason_unit_oom`, met de limiet van de unit (`MemoryMax=8G`) |
+| anders gestopt of onbekend | `reason_unit_gone`, met het `Result` van systemd |
+| actief, ook bij een lange of wachtende run | niets: alleen de tijdregels gelden |
+| niet te meten (andere node, Software-profiel, geen `unit_prefix`, een mislukte lezing) | niets |
+
+Op een node en met het Software-profiel (claude draait dan buiten de cgroup van de unit) zegt een
+onbekende unit niets. De `memory_max_gb` van `host.toml` gaat alleen mee in de carrier van runs op deze
+host. `OOMPolicy=stop` is de standaard van systemd: de kernel doodt één proces en systemd stopt daarna de
+hele unit. Of `OOMPolicy=continue` beter is, is niet getest en blijft aan het doel (`forge_agent.sh`).
 
 ### Afloop met de lokale werkplek
 
@@ -1741,10 +1778,26 @@ host. Per kandidaat, in deze volgorde; de eerste dichte rem geeft de uitstelteks
 | Pauze | de pauzevlag geldt (zie *Pauze*) | geen: de start valt weg, zonder defer |
 | Usage | niet gemeten, of `session_pct` >= `halt_pct_session`, of `week_pct` >= `halt_pct_week` | `usage: not measured`, met een bekende fout `usage: not measured (since 16:05: no session window in /usage output)`, of `usage: session 87%, week 40%` |
 | Geheugen | `MemAvailable` niet gemeten, of `MemAvailable - n x reserve_per_run_gb < min_mem_available_gb` | `memory: MemAvailable not measured` of `memory: MemAvailable 9.5 GiB - 1 x 3 GiB < 8 GiB` |
+| Geheugendruk | PSI `full` `avg60` (uit `/proc/pressure/memory`) >= `max_mem_pressure_pct`; `0` = uit; niet gemeten = open | `memory: pressure full avg60 10.1 % >= 5.0 %` |
 | Plekken | `in_use` plus de al toegelaten starts >= `slots` | `slots: 4 of 4 in use` |
 | Software | profiel `software`, en `software_in_use` plus de al toegelaten software-starts >= `max_software` | `software: 2 of 2 in use` |
 
 - Triage gebruikt dezelfde uitsteltekst voor de usage-rem.
+- **Geheugendruk.** De rem stelt een start of hervatting uit als de geheugendruk van de host hoog is,
+  ook als `MemAvailable` ruim genoeg is. Hij leest niet de regel `some`, maar alleen de regel `full` van
+  `/proc/pressure/memory` (PSI): het deel van de tijd dat alle taken tegelijk op geheugen wachten. Reden
+  voor `full` boven `SwapFree`: swap die voor 98 % vol staat bij PSI 0.0 is een host die rustig loopt,
+  en die mag de rem niet sluiten; de druk zelf is wat de host vertraagt. Reden voor `avg60` boven
+  `avg10` of `avg300`: `avg10` springt op een korte piek (een build die even aanzwelt) en `avg300`
+  reageert te laat; een minuut volgt een aanhoudende toestand en negeert een piek. Dezelfde rem geldt
+  niet voor een handmatige start, een run op een node, een lopende run (die wordt nooit gestopt) of een
+  close- of post-actie. Een niet gemeten druk laat de rem open: een ontbrekend `/proc/pressure/memory`
+  (een kernel zonder PSI) zonder melding, een onleesbaar of niet te ontleden bestand met één
+  regel op stderr. Dat is een bewuste uitzondering op "niet gemeten sluit de rem" voor de andere
+  remmen, omdat een host zonder PSI anders nooit meer start. De waarde 10.1 in de fixture van het
+  issue is een aangenomen waarde en de standaard 5.0 is een gekozen waarde, niet afgeleid uit metingen.
+- **Ruling AC4.** Een host met PSI boven 5.0 en zonder sleutel `max_mem_pressure_pct` stopt met
+  starten: de rem staat standaard aan waar PSI leesbaar is. Wie dat niet wil, zet de sleutel op `0`.
 - Een run op een node (zie *Nodes* hieronder) kent een eigen rem: geen geheugentoets (het geheugen is
   niet van deze host) en de plekken van die node in plaats van `slots`. De pauze, usage en software
   gelden voor elke run. Uitstelteksten: `slots: 2 of 2 in use on <naam>` en, als het profiel zijn node
@@ -1885,7 +1938,9 @@ repos = ["/home/me/repositories/lighthouse"]  # absolute paden van de main check
 slots = 4                    # lopende plus geparkeerde runs op de host
 max_software = 2             # runs tegelijk in het Software-profiel
 min_mem_available_gb = 8     # rem: MemAvailable - n x reserve >= min
+max_mem_pressure_pct = 5.0   # rem: PSI full avg60 < dit percentage; 0 = uit
 reserve_per_run_gb = 3       # reserve per lopende run
+memory_max_gb = 0            # geheugenlimiet van de unit van een run (MemoryMax), in GiB; 0 geeft er geen mee
 night = "21:00-08:00"        # venster voor `when: night`, lokale tijd
 max_runtime = "8h"           # bovengrens per run
 max_wait = "1h"              # grens voor een stille run, een onzekere start of een permissie-prompt zonder antwoord
@@ -1935,6 +1990,21 @@ melding komt. Geldig is een positieve duur. Ook hier geldt: een oudere binary ke
 stopt elke tick op `dispatch.fault_alert_after: unknown key`; zet hem pas na de nieuwe binary en haal
 hem weg vóór je een oudere terugzet. `lighthouse serve` leest hem bij het opstarten, dus herstart serve
 na een wijziging.
+
+### `[dispatch.question_judge]`
+
+De beoordelaar van het beslispunt `question` (zie *Beslispunten*). Zonder deze tabel is `decider = "agent"` voor
+dat punt een fout en geldt `human`.
+
+```toml
+[dispatch.question_judge]
+settings = "~/.config/lighthouse/question-judge.json"   # pad van een Claude-instellingenbestand
+env      = ["ANTHROPIC_API_KEY"]                          # namen van variabelen die de beoordelaar mag zien
+```
+
+- `settings` krijgt `~` uitgebreid; tick leest het bestand bij het eerste oordeel. Een leesfout geeft per Vraag een
+  oordeel dat mislukt, dus `human`, en laat tick niet falen.
+- `env` noemt de variabelen die de beoordelaar van de omgeving van tick meekrijgt, voor zover gezet.
 
 ### `[dispatch.workflow_push]`
 
@@ -2062,7 +2132,18 @@ dat tijdens een run wijzigt, verplaatst die run dus niet. Een locatielabel dat n
 `locatie <waarde> onbekend` en `meer dan één locatielabel`. `[controller.locations]` zonder
 `[controller]` is een fout.
 
-`slots` en `max_software` zijn minstens 1, `min_mem_available_gb` en `reserve_per_run_gb` minstens 0.
+`slots` en `max_software` zijn minstens 1, `min_mem_available_gb`, `reserve_per_run_gb`, `memory_max_gb` en `max_mem_pressure_pct` minstens 0 (een negatieve waarde is een fout; `max_mem_pressure_pct = 0` zet de drukrem uit).
+
+**Geheugenlimiet, reserve en slots** (#1159). Drie getallen horen bij elkaar. `memory_max_gb` is wat één run
+echt mag gebruiken: de controller zet het als `memory_max` in de carrier, en een doel dat dat veld kent zet
+het als `MemoryMax` op de unit van de agent. Zonder de sleutel (of met 0) staat er geen veld in de carrier en
+houdt het doel zijn eigen limiet. `reserve_per_run_gb` is wat de rem per lopende run van `MemAvailable`
+aftrekt, en `slots` is hoeveel runs tegelijk mogen lopen. De rem is alleen zinvol als de reserve minstens de
+limiet dekt: zet `reserve_per_run_gb` op `memory_max_gb` of hoger, anders mag de rem een run starten die
+meer vraagt dan hij heeft gereserveerd. Het slechtste geval is `slots x memory_max_gb`; houd dat onder het
+geheugen van de host min `min_mem_available_gb`. Een run waarvan de unit door de kernel is gestopt omdat hij
+de limiet haalde, komt terug met `reason_unit_oom` en noemt die limiet (zie *Een run waarvan de unit weg is*).
+
 `repos` mag alleen absolute paden bevatten. Per rechtenprofiel kan `[dispatch.profiles.<naam>]` staan;
 de spec beschrijft de sleutels.
 

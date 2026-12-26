@@ -27,6 +27,7 @@ const (
 	PointWorkflowMerge   = "workflow-merge"
 	PointDecisionsChange = "decisions-change"
 	PointCIRerun         = "ci-rerun"
+	PointQuestion        = "question"
 )
 
 // The two answers every point has.
@@ -39,6 +40,15 @@ const (
 const (
 	AnswerFlaky = "flaky"
 	AnswerRed   = "red"
+)
+
+// The answers of the question point.
+const (
+	AnswerRecommended = "recommended"
+)
+
+// AnswerHuman is the answer that leaves a Question to the human, at ci-rerun and question.
+const (
 	AnswerHuman = "human"
 )
 
@@ -49,6 +59,7 @@ const (
 	ObjectSHA ObjectKind = iota
 	ObjectPRHead
 	ObjectJob
+	ObjectQuestion
 )
 
 // Answer is one answer of a point; Executes is true when the route carries the action out.
@@ -80,6 +91,10 @@ type Decision struct {
 	Request string      `json:"request,omitempty"` // URL of the Question; comment only
 	Advice  string      `json:"advice,omitempty"`  // "yes", "no" or ""; row only
 	Session string      `json:"session,omitempty"` // session of the run that owned the PR; row only (decisions-change)
+	// Question is the URL (or id) of the 🤖 Question the question point decided, and Option the
+	// adopted options of its sub-questions on one line ("<n>. <option> | ..."); comment only.
+	Question string `json:"question,omitempty"`
+	Option   string `json:"option,omitempty"`
 }
 
 func answers() []Answer {
@@ -109,6 +124,11 @@ func Points() []Point {
 		{
 			Name: PointCIRerun, Question: "decision_question_ci_rerun", Object: ObjectJob,
 			Answers: ciRerunAnswers(), Allowed: []DeciderKind{KindRule, KindHuman}, Default: KindRule, Settable: true,
+		},
+		{
+			Name: PointQuestion, Question: "decision_question_question", Object: ObjectQuestion,
+			Answers: []Answer{{ID: AnswerRecommended, Executes: true}, {ID: AnswerHuman}},
+			Allowed: []DeciderKind{KindAgent, KindHuman}, Default: KindHuman, Settable: true,
 		},
 	}
 }
@@ -182,6 +202,22 @@ func ParseObjectJob(obj string) (pr int, head, job string, ok bool) {
 		return 0, "", "", false
 	}
 	return pr, head, job, true
+}
+
+// ObjectQuestionOf names a Question comment as the object of a decision.
+func ObjectQuestionOf(commentID int64) string { return "question:" + strconv.FormatInt(commentID, 10) }
+
+// ParseObjectQuestion is the inverse of ObjectQuestionOf; ok is false for any other shape.
+func ParseObjectQuestion(obj string) (id int64, ok bool) {
+	rest, found := strings.CutPrefix(obj, "question:")
+	if !found {
+		return 0, false
+	}
+	id, err := strconv.ParseInt(rest, 10, 64)
+	if err != nil || id <= 0 {
+		return 0, false
+	}
+	return id, true
 }
 
 const keyPrefix = "decision:"

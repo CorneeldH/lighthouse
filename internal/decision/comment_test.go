@@ -75,3 +75,37 @@ func TestQuestionLine(t *testing.T) {
 		t.Error("unknown point gives a line")
 	}
 }
+
+// Red when RenderComment drops question or taken, writes taken over more than one line, or
+// ParseComment does not read them back whole.
+func TestCommentRoundTripQuestion(t *testing.T) {
+	d := Decision{
+		Point: PointQuestion, Object: ObjectQuestionOf(63), Answer: AnswerRecommended, Decider: KindAgent,
+		Request:  "https://example.test/c/63",
+		Question: "https://example.test/c/63", Option: "1. Left | 2. Slow",
+	}
+	body := RenderComment(d, "", "", "en")
+	h, ok := protocol.ParseHeader(body)
+	if !ok {
+		t.Fatalf("header of %q not parsed", body)
+	}
+	if got, ok := ParseComment(h); !ok || got != d {
+		t.Errorf("ParseComment = %+v, %v; want %+v", got, ok, d)
+	}
+	lines := strings.Split(body, "\n")
+	for i, want := range []string{"request: " + d.Request, "question: " + d.Question, "taken: " + d.Option} {
+		if lines[6+i] != want {
+			t.Errorf("line %d = %q, want %q", 7+i, lines[6+i], want)
+		}
+	}
+}
+
+// Red when a Decision without question and option gets a question or taken line: the header of
+// every existing 🤖 Decision stays as it was.
+func TestCommentWithoutQuestionUnchanged(t *testing.T) {
+	d := Decision{Point: PointWorkflowPush, Object: ObjectSHAOf("abc"), Answer: AnswerYes, Decider: KindRule}
+	want := "🤖 Decision\npoint: workflow-push\nobject: sha:abc\nanswer: yes\ndecider: rule\nby: \nrequest: "
+	if got := RenderComment(d, "", "", "en"); got != want {
+		t.Errorf("RenderComment = %q, want %q", got, want)
+	}
+}

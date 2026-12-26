@@ -36,6 +36,7 @@ on = [
 "agents/gsd-codebase-mapper.md" = "skill:gsd-map-codebase"
 "scripts/secret-scan-block.sh" = "secret-scan"
 "workflows/vuln-scan.yml" = "vuln-scan"
+"workflows/architecture-check.yml" = "architecture-check"
 
 # The real handovers: a step of the skill calls the other skill as its follow-up. A skill that is
 # on may only call skills that are on; a mere mention is no entry.
@@ -51,6 +52,7 @@ commit-test-gate = "off"
 test-weakening-check = "log"
 secret-scan = "off"
 vuln-scan = "off"
+architecture-check = "off"
 memory-gate = "log"
 "skill:map-planned" = "off"
 "skill:architecture-scan" = "off"
@@ -107,6 +109,7 @@ md-link-check = "Dead or absolute links in docs."
 code-language-check = "Names and comments in the wrong language."
 secret-scan = "A secret that reaches the remote in a push."
 vuln-scan = "A known vulnerable dependency that enters the repo unnoticed."
+architecture-check = "Living docs that drift from the code, or retired directories that come back."
 glossary = "A project whose agents have no glossary of the domain terms to read."
 labels = "Issues without the labels that issue management relies on."
 "skill:start-issue" = "Work that starts without the chain of issue, worktree, board status and PR."

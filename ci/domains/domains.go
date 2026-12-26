@@ -98,12 +98,13 @@ func isNotGo(path string) bool {
 	return notGo[path]
 }
 
-// What the pack-python job reads: the pytest suite and the Python of the pack, the packs and Go
+// What the pack-python job reads: the pytest suite and the Python of the packs (python and
+// demo-video), the packs and Go
 // sources whose built binary the suite runs, pack/go/ and pack/node/ (test_imports_gate_hooks.py
 // installs and runs their imports gates), e2e/ (the uv e2e tests run in that job) and the
 // inputs of the job itself: the Python lock files, ci.yml (the job's own definition) and
 // go.mod/go.sum (the inputs of the binary the job builds).
-var packPythonPrefixes = []string{"pack/python/", "tests/pack/python/", "pack/core/", "pack/go/", "pack/node/", "cmd/", "internal/", "e2e/"}
+var packPythonPrefixes = []string{"pack/python/", "tests/pack/python/", "pack/demo-video/", "tests/pack/demo_video/", "pack/core/", "pack/go/", "pack/node/", "cmd/", "internal/", "e2e/"}
 var packPythonFiles = map[string]bool{"pyproject.toml": true, "uv.lock": true, ".github/workflows/ci.yml": true, "go.mod": true, "go.sum": true}
 
 func isPackPython(path string) bool {

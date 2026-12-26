@@ -94,8 +94,9 @@ type fakeForge struct {
 	status      string
 	editErr     error
 	// The comments of every issue and the role per login, for a chain a start reads.
-	comments []protocol.Comment
-	roles    map[string]string
+	comments  []protocol.Comment
+	issueBody string // the body Issue gives
+	roles     map[string]string
 }
 
 func (p *fakeForge) Comments(context.Context, int) ([]protocol.Comment, error) {
@@ -113,7 +114,8 @@ func (p *fakeForge) Issue(_ context.Context, number int) (forge.Issue, error) {
 	if p.closedIssue {
 		state = "closed"
 	}
-	return forge.Issue{Number: number, Title: "Bouw de keten", URL: "https://github.com/o/r/issues/7", State: state, Labels: slices.Clone(p.labels)}, nil
+	return forge.Issue{Number: number, Title: "Bouw de keten", URL: "https://github.com/o/r/issues/7", State: state,
+		Body: p.issueBody, Labels: slices.Clone(p.labels)}, nil
 }
 
 func (p *fakeForge) EditIssue(_ context.Context, number int, e forge.IssueEdit) (forge.Issue, error) {

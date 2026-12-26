@@ -1,4 +1,5 @@
-// Package meminfo reads available memory from a /proc/meminfo-shaped file.
+// Package meminfo reads available memory from a /proc/meminfo-shaped file and
+// the memory pressure (PSI full avg60) from a /proc/pressure/memory-shaped file.
 package meminfo
 
 import (

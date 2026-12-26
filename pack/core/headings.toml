@@ -218,6 +218,14 @@ en = "no activity in max_wait"
 nl = "geen activiteit in max_wait (forge-stand; transcript niet meetbaar)"
 en = "no activity in max_wait (forge state; transcript not measurable)"
 
+[reason_unit_gone]
+nl = "het proces van de run is weg (unit gestopt)"
+en = "the process of the run is gone (unit stopped)"
+
+[reason_unit_oom]
+nl = "gestopt door geheugengebrek (OOM-kill op de unit)"
+en = "stopped by memory exhaustion (OOM kill on the unit)"
+
 [reason_timeout]
 nl = "time-out (max_runtime)"
 en = "timeout (max_runtime)"
@@ -893,6 +901,10 @@ en = "May this PR change the `[decisions]` setting?"
 [decision_question_ci_rerun]
 nl = "Is deze rode CI-job flaky (één keer opnieuw draaien) of echt rood?"
 en = "Is this red CI job flaky (run it again once) or really red?"
+
+[decision_question_question]
+nl = "Mag de aanbeveling van de run voor elke deelvraag worden overgenomen?"
+en = "May the run's recommendation be adopted for every sub-question?"
 
 [decision_answer_hint]
 nl = "Antwoord met `yes`, of met `no <reden>`."

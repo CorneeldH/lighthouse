@@ -85,7 +85,10 @@ test("detect matches detect.toml", () => {
     const file = path.join(PACK, entry.name, "detect.toml");
     if (!fs.existsSync(file)) {
       assert.deepEqual(entry.detect, [], entry.name);
-      assert.equal(entry.proposed_when, "always", entry.name);
+      // Only core has no detect.toml and is always proposed; another pack without one is
+      // installed only by `init --pack <name>`.
+      const want = entry.name === "core" ? "always" : `only with --pack ${entry.name}`;
+      assert.equal(entry.proposed_when, want, entry.name);
       continue;
     }
     const spec = parseDetect(read(entry.name, "detect.toml"));

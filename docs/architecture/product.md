@@ -80,8 +80,8 @@ direction IDs a spec or plan cites, and the CLA gate on contributions.
 
 ## Main flows
 
-- **The command line.** `cmd/lighthouse/main.go` calls `internal/cli`, whose `root.go` adds every
-  subcommand; to find where a command works, open its file in `internal/cli` and follow the call.
+- **The command line.** `cmd/lighthouse/main.go` calls `internal/cli`, whose `root.go` adds every subcommand; to find where a command works, open its file in `internal/cli` and follow the call.
+- **Retired directories.** `internal/cli/architecture.go` passes `[paths] retired` to `architecture check`, which reports every tracked file under such a directory in any repo, with or without `go.mod` ([levende-docs.md](../levende-docs.md)).
 - **Evidence publish.** `internal/cli/evidence.go`: `lighthouse evidence publish <png> --issue <nr> --command <cell>` prints a UI Evidence screenshot link ([ui-evidence.md](../ui-evidence.md)).
 - **Work file and docs subcommands.** `internal/cli/postartefact.go` adds `post-artefact fetch`
   (restores a spec or plan work file from the chain on the issue, trusted authors only) and `internal/cli/architecture.go`
@@ -89,7 +89,7 @@ direction IDs a spec or plan cites, and the CLA gate on contributions.
   `architecture closes` (factory.md). `internal/cli/map.go` adds `map check` (catalog and views against the code; exit 1,
   or 3 for `COULD NOT CHECK`) and `map generate` (missing items, never a human's text; [meta.md](meta.md)).
   `handle-return <nr> [--note]` (`internal/cli/handlereturn.go`) posts a `🤖 Afgehandeld` under the
-  last `🤖 Teruggegeven`, for a trusted token login only. `compare-reviewers` is `Hidden: true`.
+  last `🤖 Teruggegeven`, for a trusted token login only. `compare-reviewers` is `Hidden: true`. `lighthouse tick` builds the judge of the `question` decision point from `[dispatch.question_judge]` (`internal/cli/question_judge.go`); `lighthouse run` never calls it ([dispatcher.md](dispatcher.md#decision-points)).
   With `forge.status = "labels"`, `internal/cli/forges.go` opens the forge without a board; `forge issue status`, `triage`, `serve` and `tick` keep the status in a label ([dispatcher.md](dispatcher.md)).
   `tick` also reads the failed jobs of an open red PR (`internal/cli/ci_rerun_jobs.go`, `withFailedJobs`) when the decider of `ci-rerun` is not the default rule, so the decision point has a job to name ([dispatcher.md](dispatcher.md)).
 - **CLI first (tenet H).** Every API operation of `serve` has a CLI command that calls the same Go
@@ -131,6 +131,7 @@ direction IDs a spec or plan cites, and the CLA gate on contributions.
   environment and unknown, 1 on an error, 2 on a usage or config error. Blind spots: `go.work`,
   `vendor/modules.txt`, cgo, CI config changes.
 - **Contributions.** `tools/check_cla` checks that every identity in a pull request is signed.
+- **demo-video on the website and in the docs.** The pack is listed in `docs/site/data/packs.json` and `docs/site/data/config.json`, with the user guide in `docs/demo-video.md`; the site tests (`docs/site/test/packs.test.mjs`) cover the new pack entry.
 
 ## Invariants
 
@@ -294,8 +295,7 @@ direction IDs a spec or plan cites, and the CLA gate on contributions.
   without it no workflow is installed and the golden silently drops that place.
 - In the repo map `--force` is all-or-nothing: one edited unit makes the whole `init --upgrade`
   refuse. The chip marks rows that can cause the refusal, not rows that are protected.
-- A tag built from a dirty tree reports `dev`. `build.yml` builds from a clean checkout of exactly
-  the tag, with the output outside the tree.
+- A tag built from a dirty tree reports `dev`. `build.yml` builds from a clean checkout of exactly the tag, output outside the tree.
 - `sort -V` ranks `0.29.0` before `0.29.0-rc.2`; compare versions with `lighthouse version compare`.
 - Dogfood copies (`.claude/skills/…`) are not readers of a config key: readers on the config map
   live under `pack/`, `internal/` or `cmd/`.

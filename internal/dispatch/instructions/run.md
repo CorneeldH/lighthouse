@@ -42,6 +42,8 @@ session for one phase of an issue. Most likely nobody is watching.
   every command literally and completely in a fenced code block of its own (```` ```bash ````);
   do not only describe it in words. Pass every such command with `--command`: `lighthouse ask`
   puts it unchanged in the question.
+  A question whose answer is a human action (every `--command` case) is asked with `--need do`: pass `--need do`;
+  a decision keeps the default `--need decide`.
 - If the plan holds steps the user has to carry out (a command, a login, a reboot), collect them
   at the start of the execution, before the first task, in one question via `lighthouse ask`:
   numbered per task, every command with `--command`, options *done* and *otherwise*. Start only

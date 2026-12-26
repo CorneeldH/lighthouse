@@ -12,8 +12,8 @@ type inboxOutput struct {
 	Body inbox.InboxBody
 }
 
-// registerInbox adds the endpoint that serves the two inbox stacks. A failed read maps as
-// forgeError does, a nil read leaves the endpoint out, a nil stack is served as [], and it touches no other endpoint.
+// registerInbox adds the endpoint that serves the three inbox groups. A failed read maps as
+// forgeError does, a nil read leaves the endpoint out, a nil group is served as [], and it touches no other endpoint.
 func registerInbox(api huma.API, read func(context.Context) (inbox.InboxBody, error)) {
 	if read == nil {
 		return
@@ -31,6 +31,9 @@ func registerInbox(api huma.API, read func(context.Context) (inbox.InboxBody, er
 		}
 		if body.NeedsSessionHidden == nil {
 			body.NeedsSessionHidden = []inbox.HiddenCount{}
+		}
+		if body.EmptyMilestones == nil {
+			body.EmptyMilestones = []inbox.InboxMilestone{}
 		}
 		return &inboxOutput{Body: body}, nil
 	}, func(op *huma.Operation) { op.OperationID = "get-inbox" })

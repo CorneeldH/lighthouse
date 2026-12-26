@@ -81,7 +81,7 @@ func widenRepo(t *testing.T, baseToml, headToml, after string) (string, forge.PR
 func measureWidens(t *testing.T, baseToml, headToml, after string) bool {
 	t.Helper()
 	clone, pr := widenRepo(t, baseToml, headToml, after)
-	w, _ := widens(context.Background(), workplace.ExecRunner(), clone, "main", pr, reviewed)
+	w, _ := widens(context.Background(), workplace.ExecRunner(), clone, "main", pr, reviewed, nil)
 	return w == widensYes
 }
 
@@ -134,7 +134,7 @@ func TestWidensUnreadableHeadCounts(t *testing.T) {
 		"[decisions.x]": tomlMergeRule + "\n[decisions.x]\ndecider = \"rule\"\n",
 	} {
 		clone, pr := widenRepo(t, tomlMergeRule, head, "")
-		if w, why := widens(context.Background(), workplace.ExecRunner(), clone, "main", pr, reviewed); w != widensYes || why == "" {
+		if w, why := widens(context.Background(), workplace.ExecRunner(), clone, "main", pr, reviewed, nil); w != widensYes || why == "" {
 			t.Errorf("%s on head: %v %q, want widensYes with why", name, w, why)
 		}
 	}
@@ -156,7 +156,7 @@ func TestWidensGitFailureBeforeTouchIsUnknown(t *testing.T) {
 			}
 			return "", 0, nil
 		}
-		if w, why := widens(context.Background(), run, "/r", "main", pr, nil); w != widensUnknown || why == "" {
+		if w, why := widens(context.Background(), run, "/r", "main", pr, nil, nil); w != widensUnknown || why == "" {
 			t.Errorf("%s fails: %v %q, want widensUnknown with why", step, w, why)
 		}
 	}
@@ -173,7 +173,7 @@ func TestWidensSkipsFetchWhenHeadIsHere(t *testing.T) {
 		fetched = fetched || slices.Contains(args, "fetch")
 		return real(ctx, d, name, args...)
 	}
-	if w, _ := widens(context.Background(), run, clone, "main", pr, reviewed); w != widensYes || fetched {
+	if w, _ := widens(context.Background(), run, clone, "main", pr, reviewed, nil); w != widensYes || fetched {
 		t.Errorf("widens = %v, fetched %v; want widensYes without a fetch", w, fetched)
 	}
 }
