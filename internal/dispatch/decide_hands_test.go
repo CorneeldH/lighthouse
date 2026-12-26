@@ -1,9 +1,12 @@
 package dispatch
 
 import (
+	"reflect"
 	"strconv"
 	"testing"
 	"time"
+
+	"github.com/CorneeldH/lighthouse/internal/protocol"
 )
 
 // handsOf is the one KindHandsQuestion of actions, and fails when there is not exactly one.
@@ -109,5 +112,47 @@ func TestDecideDraftQuestionNamesThePR(t *testing.T) {
 	got := handsOf(t, Decide(in))
 	if want := "#" + strconv.Itoa(pr12(&in).Number); got.Reason != "reason_pr_draft" || got.ReasonArg != want {
 		t.Errorf("hands question = reason %q arg %q, want reason_pr_draft with %q", got.Reason, got.ReasonArg, want)
+	}
+}
+
+// uiHandsAnswered appends a hands Question of the controller, rendered as postHandsQuestion
+// renders it, as comment 80 and the UI's answer to it (protocol.RenderAnswer of choice) as 81.
+func uiHandsAnswered(t *testing.T, in *Input, choice int) {
+	t.Helper()
+	h := func(key string) string { return protocol.Heading(key, "nl") }
+	meta := protocol.QuestionMeta{Issue: 7, Title: "t", IssueURL: "u", Need: protocol.NeedDo,
+		Reason: "reason_pusher_off", Restart: "handoff:63"}
+	fields := protocol.QuestionFields{Where: "w", What: "x", Questions: []protocol.Question{{
+		Question: "Zet de pusher aan.",
+		Options:  []protocol.Option{{Text: h("choice_done"), Recommended: true}, {Text: h("choice_give_back")}},
+	}}}
+	body := protocol.RenderQuestion(meta, fields, "nl")
+	parsed, ok := protocol.ParseQuestion(body)
+	if !ok {
+		t.Fatalf("hands question does not parse:\n%s", body)
+	}
+	answer, err := protocol.RenderAnswer(parsed, []int{choice}, "")
+	if err != nil {
+		t.Fatalf("RenderAnswer: %v", err)
+	}
+	item7(in).Comments = append(item7(in).Comments,
+		Comment{ID: 80, Author: "lh-bot", CreatedAt: "2026-10-31T12:10:00Z", Body: body},
+		Comment{ID: 81, Author: "owner", CreatedAt: "2026-10-31T12:20:00Z", Body: answer})
+	in.Now = time.Date(2026, 10, 31, 12, 30, 0, 0, time.UTC)
+}
+
+// Classification: logic. Red when the UI's answer to a hands Question is not what tick reads as
+// the chosen option: give back read as done restarts the push the human declined, and done read
+// as give back hands back a push the human cleared.
+func TestDecideUIAnswerToHandsQuestion(t *testing.T) {
+	in := pushHandoff(t, "when: now")
+	uiHandsAnswered(t, &in, 1)
+	if got := summary(withoutRocket(Decide(in))); !reflect.DeepEqual(got, []string{"return:reason_pusher_off:"}) {
+		t.Errorf("geef terug = %q, want the Returned with the original reason", got)
+	}
+	in = pushHandoff(t, "when: now")
+	uiHandsAnswered(t, &in, 0)
+	if a := onePush(t, in); a.TriggerKey != "push:63" {
+		t.Errorf("gedaan = %+v, want the push of the Handoff", a)
 	}
 }

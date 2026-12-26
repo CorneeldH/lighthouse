@@ -11,8 +11,10 @@ de richting in [server/N3](developer/areas/server.md).
 `inboxact` leest het issue en de comments opnieuw van de forge (`issuestate.Read`, met het
 vertrouwensfilter van `answer_permissions`) voordat het iets schrijft. Een verouderde Inbox kan dus
 geen Vraag beantwoorden die weg is of al een antwoord heeft. Van de 🚀-reacties telt alleen die van
-de login van het token. Een antwoord is de tekst van `protocol.RenderAnswer`; `Done` haalt
-`needs_action` weg met `issuestate.ClearAction`.
+de login van het token. Een antwoord is de tekst van `protocol.RenderAnswer`: per deelvraag een
+regel `<n>. <vraag> → <optie>`, en bij één deelvraag alleen de tekst van de optie, de vorm die de
+tick leest op een handen-Vraag (`gedaan`, `geef terug`). `Done` haalt `needs_action` weg met
+`issuestate.ClearAction`.
 
 ## Weigeringen
 

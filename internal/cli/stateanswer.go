@@ -128,7 +128,7 @@ func newStateAnswerCommand(e *inboxEnv) *cobra.Command {
 		Annotations: agentNotes(annJSON, whyWritesJSON, annExit, whyParentExit),
 		Use:         "answer <nr> --question <id> [--choice 0,1] [--text \"...\"] [--confirm]",
 		Example:     "  lighthouse state answer 123 --question 456 --choice 0,1",
-		Long:        "--choice counts options from 0 per sub-question (0 is option a), while the posted answer numbers the sub-questions from 1.",
+		Long:        "--choice counts options from 0 per sub-question (0 is option a), while the posted answer numbers the sub-questions from 1; a question with one sub-question gets the bare option text.",
 		Short:       "Answer the open 🤖 Vraag with comment id <id> on issue <nr>; a refusal prints its reason and writes nothing",
 		Args:        cobra.ExactArgs(1),
 		RunE: func(c *cobra.Command, args []string) error {

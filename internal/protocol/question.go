@@ -439,7 +439,9 @@ func GrantsRights(h Header) bool {
 
 // RenderAnswer is the text of an answer given from the UI. With options, choice holds one option
 // index per sub-question and the text is one line per sub-question, "<n>. <question> → <option>";
-// without options free is the answer. The result must pass IsAnswer, otherwise it is an error.
+// with a single sub-question it is the bare option text, the form tick reads on a hands Question
+// (`gedaan`, `geef terug`) and the pusher's Question (`push`). Without options free is the answer.
+// The result must pass IsAnswer, otherwise it is an error.
 func RenderAnswer(f QuestionFields, choice []int, free string) (string, error) {
 	var text string
 	if hasOptions(f) {
@@ -455,6 +457,9 @@ func RenderAnswer(f QuestionFields, choice []int, free string) (string, error) {
 			lines = append(lines, fmt.Sprintf("%d. %s → %s", i+1, q.Question, q.Options[c].Text))
 		}
 		text = strings.Join(lines, "\n")
+		if len(f.Questions) == 1 {
+			text = f.Questions[0].Options[choice[0]].Text
+		}
 	} else {
 		text = strings.TrimSpace(free)
 		if text == "" {

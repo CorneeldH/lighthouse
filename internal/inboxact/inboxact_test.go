@@ -34,6 +34,10 @@ const (
 		"**Vraag 2:** Welke maat?\n- **2a)** Klein\n- **2b)** Groot\n\n**Max 1 comment als reactie.**"
 	// A 🤖 Vraag that asks for an act, without options.
 	doQuestion = "🤖 Vraag\nneed: do\n\nZet de secret DEPLOY_KEY."
+	// The controller's hands 🤖 Vraag, as postHandsQuestion writes it: a reason and one question.
+	handsQuestion = "🤖 Vraag · #7 t ([link](u)) · fase ?\nneed: do\nreason: reason_pusher_off\nrestart: handoff:63\n\n" +
+		"**Waar het staat:** w\n**Wat er speelt:** x\n**Vraag:** Zet de pusher aan.\n- **a)** gedaan *(aanbevolen)*\n- **b)** geef terug\n\n" +
+		"**Max 1 comment als reactie.**"
 	// The pusher's 🤖 Vraag: a sha and no session footer.
 	pusherQuestion = "🤖 Vraag\nneed: do\nsha: abc123\n\nMag de workflow mee?"
 )
@@ -192,6 +196,16 @@ func TestAnswerPostsFixedAnswer(t *testing.T) {
 	f := open(question(choiceQuestion))
 	res, err := Answer(context.Background(), testEnv(t, f, alice), answerReq([]int{1, 0}, "", false))
 	wantPosted(t, f, res, err, "1. Welke kleur? → Blauw\n2. Welke maat? → Klein")
+}
+
+// Classification: logic. Red when the answer to the controller's hands question is anything but
+// the bare option text tick matches: a numbered line with the give-back option is read as done.
+func TestAnswerHandsQuestionPostsBareOption(t *testing.T) {
+	for choice, want := range []string{"gedaan", "geef terug"} {
+		f := open(question(handsQuestion))
+		res, err := Answer(context.Background(), testEnv(t, f, alice), answerReq([]int{choice}, "", false))
+		wantPosted(t, f, res, err, want)
+	}
 }
 
 // Classification: logic. Red when Answer posts an answer that does not fit the question: too few

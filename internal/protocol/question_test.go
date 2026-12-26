@@ -303,6 +303,16 @@ func TestRenderAnswerFixed(t *testing.T) {
 	}
 }
 
+// Classification: logic. Red when a single sub-question is answered in the numbered form, which
+// tick does not read as the option of a hands Question ("geef terug" would count as done).
+func TestRenderAnswerSingleIsBareOption(t *testing.T) {
+	f := QuestionFields{Questions: []Question{{Question: "Pusher aan?", Options: []Option{{Text: "gedaan"}, {Text: "geef terug"}}}}}
+	got, err := RenderAnswer(f, []int{1}, "")
+	if err != nil || got != "geef terug" {
+		t.Fatalf("RenderAnswer = %q, %v; want %q", got, err, "geef terug")
+	}
+}
+
 func TestRenderAnswerRejects(t *testing.T) {
 	noOptions := QuestionFields{Questions: []Question{{Question: "Why?"}}}
 	cases := map[string]struct {
