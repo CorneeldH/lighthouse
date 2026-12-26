@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"strconv"
 	"strings"
 	"time"
@@ -30,7 +31,7 @@ func defaultTelemetryReadEnv() telemetryReadEnv {
 // of the matching endpoint.
 type telemetryRead func(ctx context.Context, src telreport.Source) (any, error)
 
-// newTelemetryReadCommands are `lighthouse telemetry components|coverage|timeline|trajectories`:
+// newTelemetryReadCommands are `lighthouse telemetry components|coverage|timeline|trajectories|compare`:
 // the reports of the telemetry endpoints, as the same JSON.
 func newTelemetryReadCommands(env telemetryReadEnv) []*cobra.Command {
 	return []*cobra.Command{
@@ -48,6 +49,7 @@ func newTelemetryReadCommands(env telemetryReadEnv) []*cobra.Command {
 			}),
 		newTelemetryReadCommand(env, "trajectories [id]", "Print the trajectory list, or one trajectory by id, as JSON", false, true,
 			readTrajectories),
+		newTelemetryCompareCommand(env),
 	}
 }
 
@@ -158,6 +160,25 @@ func addFilterFlags(cmd *cobra.Command, f *telreport.Filter, withComponent bool)
 
 // runTelemetryRead opens the database for this one call, computes the report and prints it.
 func runTelemetryRead(cmd *cobra.Command, env telemetryReadEnv, db string, read telemetryRead) error {
+	return withTelemetrySource(cmd, env, db, func(ctx context.Context, src telreport.Source) error {
+		v, err := read(ctx, src)
+		if err != nil {
+			return err
+		}
+		return printJSON(cmd.OutOrStdout(), v)
+	})
+}
+
+func printJSON(w io.Writer, v any) error {
+	enc := json.NewEncoder(w)
+	enc.SetIndent("", "  ")
+	enc.SetEscapeHTML(false) // the bytes of the endpoint, which does not escape either
+	return enc.Encode(v)
+}
+
+// withTelemetrySource opens the database for this one call and runs use on its report source; an
+// error of use that is not an exitError becomes exit code 1.
+func withTelemetrySource(cmd *cobra.Command, env telemetryReadEnv, db string, use func(context.Context, telreport.Source) error) error {
 	ctx := cmd.Context()
 	if ctx == nil {
 		ctx = context.Background()
@@ -174,16 +195,12 @@ func runTelemetryRead(cmd *cobra.Command, env telemetryReadEnv, db string, read 
 		return &exitError{code: 1, err: fmt.Errorf("%w: run `lighthouse telemetry collect` first", err)}
 	}
 	defer func() { _ = st.Close() }()
-	v, err := read(ctx, telreport.NewReader(st.DB, env.Now))
-	if err != nil {
+	if err := use(ctx, telreport.NewReader(st.DB, env.Now)); err != nil {
 		var ee *exitError
 		if errors.As(err, &ee) {
 			return err
 		}
 		return &exitError{code: 1, err: err}
 	}
-	enc := json.NewEncoder(cmd.OutOrStdout())
-	enc.SetIndent("", "  ")
-	enc.SetEscapeHTML(false) // the bytes of the endpoint, which does not escape either
-	return enc.Encode(v)
+	return nil
 }
