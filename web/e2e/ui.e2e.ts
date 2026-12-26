@@ -308,6 +308,39 @@ test('priorities: shows every issue state', async ({ page, github, lighthouse })
   }
 })
 
+// [UI-20] A block clips its content (overflow-hidden), so the clipped-text detector cannot see a
+// number cut off inside it: the widths of the blocks come from font metrics (labelWidth), and the
+// widest chips are a four-digit number in the pill of needs action and in the extra bold of needs
+// session. The fixture has both, in the milestone bar, the outside column and the Backlog.
+test('milestones: no block cuts off its number', async ({ page, github, lighthouse }) => {
+  github.set(PLANNED)
+  const url = await lighthouse.start({ token: true, cache: 'fresh', telemetry: true })
+  await page.goto(`${url}/#priorities`)
+  await page.getByRole('group', { name: 'View', exact: true }).getByRole('button', { name: /^Milestones/ }).click()
+  await page.getByTestId('backlog').getByRole('button', { name: /Backlog/ }).click()
+  await expect(page.getByTestId('backlog-blocks')).toBeVisible()
+  for (const width of [1280, 320]) {
+    await page.setViewportSize({ width, height: 800 })
+    await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))))
+    const blocks = page.locator('[data-testid="view-milestones"] :is([data-testid="block"], [data-testid="outside"])')
+    const clipped = await blocks.evaluateAll((els) =>
+      els.flatMap((el) => {
+        const chip = el.querySelector('span')
+        if (chip === null) return []
+        const b = el.getBoundingClientRect()
+        const c = chip.getBoundingClientRect()
+        const inside = c.left >= b.left - 0.5 && c.right <= b.right + 0.5 && c.top >= b.top - 0.5 && c.bottom <= b.bottom + 0.5
+        return el.scrollWidth <= el.clientWidth && inside ? [] : [`${chip.textContent} (${el.getAttribute('data-state')})`]
+      }),
+    )
+    const numbers = await blocks.evaluateAll((els) => els.map((el) => el.querySelector('span')?.textContent))
+    // At 320 px the bar may drop its numbers; the outside column and the Backlog keep theirs.
+    const shown = width === 320 ? ['1151', '1152'] : ['1151', '1152', '1153', '1154']
+    for (const nr of shown) expect(numbers, `issue ${nr} shows its number at ${width} px`).toContain(nr)
+    expect(clipped, `[UI-20] a block cuts off its number at ${width} px`).toEqual([])
+  }
+})
+
 // Every run state of the Machine strip, scoped to the seeded rows (the labels are also in other regions' vocabulary).
 test('inbox: the machine strip shows a run in every state', async ({ page, github, lighthouse }) => {
   github.set(PLANNED)

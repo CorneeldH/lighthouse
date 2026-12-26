@@ -24,6 +24,12 @@ export const PLANNED: Extract<Scenario, { issues: unknown }> = {
     { number: 29, title: 'Needs an action, with a stale external block', comments: [], milestone: 1, labels: ['needs-action', 'blocked-external'] },
     // The number of the open run seedController gives test/repo: a live run makes the issue active.
     { number: 31, title: 'Has a live run', comments: [], milestone: 1 },
+    // Four-digit numbers in the widest chips (needs action in a pill, needs session in extra bold):
+    // in the milestone bar, and as blockers from outside the milestone in its outside column.
+    { number: 1151, title: 'Outside blocker that needs an action', comments: [], labels: ['needs-action'] },
+    { number: 1152, title: 'Outside blocker that needs a session', comments: [], labels: ['needs-session'] },
+    { number: 1153, title: 'Needs an action, four digits', comments: [], milestone: 1, labels: ['needs-action'], blockedBy: [1151, 1152] },
+    { number: 1154, title: 'Needs a session, four digits', comments: [], milestone: 1, labels: ['needs-session'] },
   ],
   milestones: [{ number: 1, title: 'First milestone', description: '' }],
 }
