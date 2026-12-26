@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, describe, expect, it } from 'vitest'
 import type { Issue, Repo, Run } from '@/api/lighthouse'
-import { buildGraph } from '@/lib/priorities/derive'
+import { buildGraph, milestoneKey } from '@/lib/priorities/derive'
 import { assignColors } from '@/lib/priorities/palette'
 import { DepsView } from './DepsView'
 import type { DepsOrder } from './layout'
@@ -23,27 +23,38 @@ const iss = (number: number, by: Array<[string, number]> = [], extra: Partial<Is
 })
 const repo = (slug: string, issues: Issue[]): Repo => ({ slug, issues, milestones: [] })
 
-function view(repos: Repo[], selected: string[], runs: Run[] = [], depsOrder?: DepsOrder) {
+function view(
+  repos: Repo[],
+  selected: string[],
+  runs: Run[] = [],
+  depsOrder?: DepsOrder,
+  milestoneFilter: ReadonlySet<string> | null = null,
+) {
   const graph = buildGraph(repos, runs)
   const nodes = [...graph.nodes.values()].filter((n) => selected.includes(n.repo))
   const colors = assignColors(
     nodes.flatMap((n) => (n.milestone ? [{ repo: n.repo, number: n.milestone.number }] : [])),
   )
   const sel = new Set(selected)
-  const result = render(<DepsView graph={graph} repos={repos} selected={sel} colors={colors} depsOrder={depsOrder} />)
+  const result = render(
+    <DepsView graph={graph} repos={repos} selected={sel} colors={colors} depsOrder={depsOrder} milestoneFilter={milestoneFilter} />,
+  )
   return { ...result, graph, colors, selected: sel }
 }
 const node = (key: string) => screen.getByTestId(`node-${key}`)
 const ext = (key: string) => screen.getByTestId(`blocked-external-${key}`)
+const extButton = () => screen.getByRole('button', { name: /^Blocked external \(\d+\)$/ })
+const openExt = () => fireEvent.click(extButton())
 const BLOCKED_EXT: Partial<Issue> = { labels: ['blocked_external'] }
 
 const A = 'a/x'
 const CHAIN = [repo(A, [iss(1), iss(2, [[A, 1]]), iss(3, [[A, 1]]), iss(4, [[A, 2], [A, 3]]), iss(5)])]
 
 describe('DepsView', () => {
-  it('names the columns after how many steps a node waits', () => {
+  it('names the first column Ready to go', () => {
     view([repo(A, [iss(1), iss(2, [[A, 1]]), iss(3, [[A, 2]]), iss(4, [[A, 1]])])], [A])
-    expect(screen.getByText('Can start now')).toBeTruthy()
+    expect(screen.getByText('Ready to go')).toBeTruthy()
+    expect(screen.queryByText('Can start now')).toBeNull()
     expect(screen.getByText('Waits on 1 step')).toBeTruthy()
     expect(screen.getByText('Waits on 2 steps')).toBeTruthy()
   })
@@ -101,7 +112,7 @@ describe('DepsView', () => {
     }
   })
 
-  it('underlines the number for needs session and needs action only, without a hash', () => {
+  it('underlines no number, also not for needs session and needs action, and shows no hash', () => {
     view(
       [
         repo(A, [
@@ -114,17 +125,13 @@ describe('DepsView', () => {
       ],
       [A],
     )
-    for (const k of [3, 4, 5]) {
-      const n = within(node(`${A}#${k}`)).getByText(String(k))
-      expect(n.getAttribute('data-underlined')).toBe('true')
-      expect(n.className).toContain('underline')
-      expect(n.className).toContain('decoration-act-mark')
-    }
+    expect(node(`${A}#3`).getAttribute('data-state')).toBe('needs_session')
+    expect(node(`${A}#4`).getAttribute('data-state')).toBe('needs_action')
     expect(node(`${A}#5`).getAttribute('data-state')).toBe('needs_action')
-    for (const k of [1, 6]) {
+    for (const k of [1, 3, 4, 5, 6]) {
       const n = within(node(`${A}#${k}`)).getByText(String(k))
-      expect(n.getAttribute('data-underlined')).toBeNull()
       expect(n.className).not.toContain('underline')
+      expect(n.className).not.toContain('decoration-act-mark')
     }
   })
 
@@ -213,6 +220,7 @@ describe('DepsView', () => {
 
   it('een kaart in Blocked external toont het prio-gewicht bij Prio-weight', () => {
     view([repo(A, [iss(1, [], { prio_weight: 7, labels: ['blocked_external'] })])], [A], [], 'prio')
+    openExt()
     expect(pillText(ext(`${A}#1`))).toBe('7')
   })
 
@@ -265,7 +273,6 @@ describe('DepsView', () => {
     expect(ext.className).not.toContain('border-dashed')
     expect(ext.getAttribute('data-external')).toBe('true')
     expect(within(ext).queryByTestId('card-status')).toBeNull()
-    expect(ext.querySelector('[data-underlined]')).toBeNull()
     expect(within(ext).getByText('a/y 9').className).not.toContain('underline')
     expect(ext.style.outline).toBe('')
     expect(ext.hasAttribute('data-needs-human')).toBe(false)
@@ -274,6 +281,17 @@ describe('DepsView', () => {
   it('does not show a dependent that lives in a filtered-out repo', () => {
     view([repo(A, [iss(1)]), repo('a/y', [iss(5, [[A, 1]])])], [A])
     expect(screen.queryByTestId('node-a/y#5')).toBeNull()
+  })
+
+  it('names no state in the tooltip of an external placeholder node', () => {
+    view([repo(A, [iss(2, [['z/q', 9]])])], [A])
+    fireEvent.mouseEnter(node('z/q#9'))
+    const facts = screen.getByTestId('deps-tip').lastElementChild!.textContent!
+    expect(facts).not.toMatch(/to do|active|needs|done/)
+    expect(facts).not.toMatch(/^ · | · $/)
+    fireEvent.mouseLeave(node('z/q#9'))
+    fireEvent.mouseEnter(node(`${A}#2`))
+    expect(screen.getByTestId('deps-tip').lastElementChild!.textContent).toBe('to do · waits on 9')
   })
 
   it('dims every node outside the chain on hover, and undims on leave', () => {
@@ -292,8 +310,10 @@ describe('DepsView', () => {
     const graph = buildGraph(repos, [])
     render(<DepsView graph={graph} repos={repos} selected={new Set([A])} colors={new Map()} highlight="dated" />)
     const dimmed = (el: HTMLElement) => el.getAttribute('data-dimmed')
-    expect([1, 2, 3].map((k) => dimmed(node(`${A}#${k}`)))).toEqual(['true', 'false', 'true'])
-    expect([4, 5].map((k) => dimmed(ext(`${A}#${k}`)))).toEqual(['false', 'true'])
+    expect(dimmed(node(`${A}#1`))).toBe('true')
+    // #2 to #5 carry blocked_external or wait on it: all stuck, so in the block under the graph.
+    openExt()
+    expect([2, 3, 4, 5].map((k) => dimmed(ext(`${A}#${k}`)))).toEqual(['false', 'true', 'false', 'true'])
   })
 
   it('opens the issue at its newest comment', () => {
@@ -352,55 +372,25 @@ describe('DepsView', () => {
     })
   })
 
-  it('lists the blocked_external issues without a relation under the graph, with their count', () => {
+  it('lists the stuck issues under the graph, with their count, once the block is open', () => {
     view([repo(A, [...(CHAIN[0].issues ?? []), iss(6, [], BLOCKED_EXT), iss(8, [], BLOCKED_EXT)])], [A])
-    expect(screen.getByText('Blocked external (2)')).toBeTruthy()
+    openExt()
+    expect(screen.getByRole('button', { name: 'Blocked external (2)' })).toBeTruthy()
     expect(ext(`${A}#6`).textContent).toContain('6title-6')
     expect(ext(`${A}#8`).textContent).toContain('8title-8')
   })
 
-  it('shows a loose issue without blocked_external nowhere on the tab', () => {
-    view([repo(A, [...(CHAIN[0].issues ?? []), iss(6, [], BLOCKED_EXT)])], [A])
-    expect(screen.queryByText('title-5')).toBeNull()
-    expect(screen.queryByTestId(`blocked-external-${A}#5`)).toBeNull()
-  })
-
-  it('keeps a blocked_external issue with a relation in the graph only', () => {
-    view([repo(A, [iss(1), iss(2, [[A, 1]], BLOCKED_EXT), iss(3, [], BLOCKED_EXT), iss(4, [[A, 3]])])], [A])
-    expect(node(`${A}#2`)).toBeTruthy()
-    expect(node(`${A}#3`)).toBeTruthy()
-    expect(screen.queryByTestId(`blocked-external-${A}#2`)).toBeNull()
-    expect(screen.queryByTestId(`blocked-external-${A}#3`)).toBeNull()
-    expect(screen.queryByText(/^Blocked external/)).toBeNull()
-  })
-
-  it('lists only the blocked_external issues of the filtered repos', () => {
+  it('lists only the stuck issues of the filtered repos', () => {
     view([repo(A, [iss(1, [], BLOCKED_EXT)]), repo('a/y', [iss(9, [], BLOCKED_EXT)])], [A])
-    expect(screen.getByText('Blocked external (1)')).toBeTruthy()
+    expect(extButton().textContent).toContain('Blocked external (1)')
+    openExt()
     expect(ext(`${A}#1`)).toBeTruthy()
     expect(screen.queryByTestId('blocked-external-a/y#9')).toBeNull()
   })
 
-  it('orders the Blocked external cards by the chosen sort, then by number', () => {
-    const repos = [
-      repo(A, [
-        iss(3, [], { ...BLOCKED_EXT, prio_weight: 5 }),
-        iss(1, [], BLOCKED_EXT),
-        iss(4, [], { ...BLOCKED_EXT, prio_weight: 5, factor: 2 }),
-        iss(2, [], { ...BLOCKED_EXT, prio_weight: 9 }),
-      ]),
-    ]
-    const order = () =>
-      screen.getAllByTestId(/^blocked-external-/).map((el) => el.getAttribute('data-testid'))
-    view(repos, [A], [], 'prio')
-    expect(order()).toEqual([`blocked-external-${A}#2`, `blocked-external-${A}#4`, `blocked-external-${A}#3`, `blocked-external-${A}#1`])
-    cleanup()
-    view(repos, [A], [], 'crossings')
-    expect(order()).toEqual([`blocked-external-${A}#1`, `blocked-external-${A}#2`, `blocked-external-${A}#3`, `blocked-external-${A}#4`])
-  })
-
   it('shows a Blocked external issue as a full card with number, title, strip and size', () => {
     view([repo(A, [iss(1, [], BLOCKED_EXT)])], [A])
+    openExt()
     const card = ext(`${A}#1`)
     expect(within(card).getByText('1')).toBeTruthy()
     expect(within(card).getByText('title-1').getAttribute('title')).toBe('title-1')
@@ -411,6 +401,7 @@ describe('DepsView', () => {
 
   it('keeps a card with a blocked_external label to do', () => {
     view([repo(A, [iss(1, [], BLOCKED_EXT)])], [A])
+    openExt()
     const card = ext(`${A}#1`)
     expect(card.getAttribute('data-state')).toBe('ready')
     expect(within(card).getByTestId('card-status').getAttribute('data-state')).toBe('ready')
@@ -418,6 +409,7 @@ describe('DepsView', () => {
 
   it('draws the cross in the status block of a blocked card, also for needs_session', () => {
     view([repo(A, [iss(1, [], BLOCKED_EXT), iss(2, [], { labels: ['needs_session', 'blocked_external'] }), iss(3), iss(4, [[A, 3]])])], [A])
+    openExt()
     const cross = (el: HTMLElement) => within(el).getByTestId('card-status').querySelector('svg')
     expect(cross(ext(`${A}#1`))).not.toBeNull()
     expect(cross(ext(`${A}#2`))).not.toBeNull()
@@ -432,22 +424,161 @@ describe('DepsView', () => {
     expect(card.style.top).not.toBe('')
   })
 
-  it('leaves a Blocked external card in the grid flow, not absolute', () => {
+  it('shows a loose issue in Ready to go among the connected ones, in the order of the sort', () => {
+    const repos = [repo(A, [iss(1, [], { prio_weight: 5 }), iss(2, [[A, 1]]), iss(3, [], { prio_weight: 9 })])]
+    const top = (k: number) => Number.parseFloat(node(`${A}#${k}`).style.top)
+    view(repos, [A], [], 'prio')
+    expect(node(`${A}#3`).getAttribute('data-depth')).toBe('0')
+    expect(node(`${A}#1`).getAttribute('data-depth')).toBe('0')
+    expect(node(`${A}#3`).getAttribute('data-external')).toBe('false')
+    // prio-weight 9 above 5: the loose card goes first.
+    expect(top(3)).toBeLessThan(top(1))
+    cleanup()
+    // By weight the connected #1 (one waiting) goes first and the loose #3 (none) under it.
+    view(repos, [A], [], 'weight')
+    expect(top(1)).toBeLessThan(top(3))
+  })
+
+  it('shows an active issue with nothing waiting on it in Ready to go', () => {
+    view([repo(A, [iss(1, [], { status: 'In progress' })])], [A])
+    expect(screen.getByText('Ready to go')).toBeTruthy()
+    expect(node(`${A}#1`).getAttribute('data-state')).toBe('active')
+    expect(node(`${A}#1`).getAttribute('data-depth')).toBe('0')
+    expect(screen.queryByText('No open issues in view.')).toBeNull()
+  })
+
+  it('shows a blocked_issue label without relation in Ready to go with the cross', () => {
+    view([repo(A, [iss(1, [], { labels: ['blocked_issue'] })])], [A])
+    const card = node(`${A}#1`)
+    expect(card.getAttribute('data-depth')).toBe('0')
+    expect(within(card).getByTestId('card-status').querySelector('svg')).not.toBeNull()
+    expect(screen.queryByRole('button', { name: /^Blocked external/ })).toBeNull()
+  })
+
+  it('keeps a stuck issue out of the top graph and in Blocked external (n) with an arrow from its blocker', () => {
+    const { container } = view([repo(A, [iss(1, [], BLOCKED_EXT), iss(2, [[A, 1]]), iss(3)])], [A])
+    expect(extButton().textContent).toContain('Blocked external (2)')
+    openExt()
+    expect(screen.queryByTestId(`node-${A}#1`)).toBeNull()
+    expect(screen.queryByTestId(`node-${A}#2`)).toBeNull()
+    expect(ext(`${A}#1`).getAttribute('data-external')).toBe('false')
+    expect(ext(`${A}#2`).getAttribute('data-external')).toBe('false')
+    const below = screen.getByTestId('graph-scroll-blocked')
+    expect(below.querySelector(`path[data-from="${A}#1"][data-to="${A}#2"]`)).not.toBeNull()
+    expect(within(screen.getByTestId('graph-scroll')).queryByTestId(`blocked-external-${A}#1`)).toBeNull()
+    expect(container.querySelectorAll(`[data-testid="graph-scroll"] path[data-from]`)).toHaveLength(0)
+  })
+
+  it('shows the ordinary blocker of a stuck issue as a grey card below and does not count it in n', () => {
+    // #3 waits on the ordinary #1 and on a/y#9, which carries blocked_external in a repo not in view.
+    view([repo(A, [iss(1), iss(3, [[A, 1], ['a/y', 9]])]), repo('a/y', [iss(9, [], BLOCKED_EXT)])], [A])
+    expect(extButton().textContent).toContain('Blocked external (1)')
+    openExt()
+    expect(ext(`${A}#3`).getAttribute('data-external')).toBe('false')
+    expect(ext(`${A}#1`).getAttribute('data-external')).toBe('true')
+    expect(ext('a/y#9').getAttribute('data-external')).toBe('true')
+    expect(screen.queryByTestId(`node-${A}#3`)).toBeNull()
+    // The ordinary blocker itself can start: it stays in Ready to go, in colour.
+    expect(node(`${A}#1`).getAttribute('data-external')).toBe('false')
+  })
+
+  it('shows a blocked_external issue that waits on an ordinary issue only below, with that blocker grey', () => {
+    view([repo(A, [iss(1), iss(2, [[A, 1]], BLOCKED_EXT)])], [A])
+    expect(extButton().textContent).toContain('Blocked external (1)')
+    openExt()
+    expect(screen.queryByTestId(`node-${A}#2`)).toBeNull()
+    expect(ext(`${A}#2`).getAttribute('data-external')).toBe('false')
+    expect(ext(`${A}#1`).getAttribute('data-external')).toBe('true')
+    expect(screen.getByTestId('graph-scroll-blocked').querySelector(`path[data-from="${A}#1"][data-to="${A}#2"]`)).not.toBeNull()
+  })
+
+  it('folds Blocked external on load and opens it by mouse and by keyboard', () => {
     view([repo(A, [iss(1, [], BLOCKED_EXT)])], [A])
-    const card = ext(`${A}#1`)
-    expect(card.style.position).not.toBe('absolute')
-    expect(card.className.split(/\s+/)).not.toContain('absolute')
+    const btn = extButton()
+    expect(btn.tagName).toBe('BUTTON')
+    expect(btn.getAttribute('type')).toBe('button')
+    expect(btn.getAttribute('aria-expanded')).toBe('false')
+    expect(screen.queryByTestId(`blocked-external-${A}#1`)).toBeNull()
+    fireEvent.click(btn)
+    expect(btn.getAttribute('aria-expanded')).toBe('true')
+    expect(ext(`${A}#1`)).toBeTruthy()
+    fireEvent.click(btn)
+    expect(btn.getAttribute('aria-expanded')).toBe('false')
+    expect(screen.queryByTestId(`blocked-external-${A}#1`)).toBeNull()
+    // Keyboard: a native button takes focus, and Enter or Space on it fires its click.
+    btn.focus()
+    expect(document.activeElement).toBe(btn)
+    fireEvent.click(document.activeElement as HTMLElement)
+    expect(btn.getAttribute('aria-expanded')).toBe('true')
+    expect(ext(`${A}#1`)).toBeTruthy()
   })
 
-  it('says so in one sentence and draws no svg without any relation', () => {
-    const { container } = view([repo(A, [iss(1), iss(2)])], [A])
-    expect(screen.getByText('No open dependencies between these issues.')).toBeTruthy()
-    expect(container.querySelector('svg')).toBeNull()
-  })
-
-  it('draws no Blocked external heading without such issues', () => {
+  it('draws no Blocked external block without stuck issues', () => {
     view(CHAIN, [A])
+    expect(screen.queryByRole('button', { name: /^Blocked external/ })).toBeNull()
     expect(screen.queryByText(/^Blocked external/)).toBeNull()
+    expect(screen.queryByTestId('graph-scroll-blocked')).toBeNull()
+  })
+
+  it('treats a blocker outside the milestone filter as grey and keeps its dependent below', () => {
+    const m = (number: number) => ({ milestone: { number, title: `M${number}`, state: 'open', url: `https://forge/m${number}` } })
+    const repos = [
+      repo(A, [
+        iss(1, [], m(2)),
+        iss(2, [[A, 1]], m(1)),
+        iss(3, [], { ...m(2), ...BLOCKED_EXT }),
+        iss(4, [[A, 3]], m(1)),
+      ]),
+    ]
+    view(repos, [A], [], undefined, new Set([milestoneKey(A, 1)]))
+    // Top: #2 in colour, its blocker #1 (milestone 2, filtered out) grey and not in view itself.
+    expect(node(`${A}#2`).getAttribute('data-external')).toBe('false')
+    expect(node(`${A}#1`).getAttribute('data-external')).toBe('true')
+    // Below: #4 is stuck on #3, which is outside the filter: #4 counts, #3 is a grey card.
+    expect(extButton().textContent).toContain('Blocked external (1)')
+    openExt()
+    expect(ext(`${A}#4`).getAttribute('data-external')).toBe('false')
+    expect(ext(`${A}#3`).getAttribute('data-external')).toBe('true')
+    expect(screen.queryByTestId(`node-${A}#4`)).toBeNull()
+  })
+
+  it('shows the Blocked external column in a stuck chain as Waits on 1 step', () => {
+    view([repo(A, [iss(1, [], BLOCKED_EXT), iss(2, [[A, 1]])])], [A])
+    openExt()
+    const below = screen.getByTestId('graph-scroll-blocked')
+    expect(within(below).getByText('Blocked external')).toBeTruthy()
+    expect(within(below).getByText('Waits on 1 step')).toBeTruthy()
+    expect(within(below).queryByText('Ready to go')).toBeNull()
+  })
+
+  it('says so in one line when the top graph is empty but Blocked external is not', () => {
+    view([repo(A, [iss(1, [], BLOCKED_EXT)])], [A])
+    expect(screen.getByText('Nothing in view can start now.')).toBeTruthy()
+    expect(screen.queryByTestId('graph-scroll')).toBeNull()
+    expect(screen.queryByText('No open issues in view.')).toBeNull()
+    expect(extButton()).toBeTruthy()
+  })
+
+  it('says so in one sentence when nothing is in view', () => {
+    const { container } = view([repo(A, [])], [A])
+    expect(screen.getByText('No open issues in view.')).toBeTruthy()
+    expect(screen.getByText('Open an issue on the forge, or widen the repo or milestone filter.')).toBeTruthy()
+    expect(container.querySelector('svg')).toBeNull()
+    expect(screen.queryByRole('button', { name: /^Blocked external/ })).toBeNull()
+  })
+
+  it('lights a chain across both graphs', () => {
+    // #3 waits on the ordinary #1 and on the stuck a/y#9; #2 has nothing to do with it.
+    view([repo(A, [iss(1), iss(2), iss(3, [[A, 1], ['a/y', 9]])]), repo('a/y', [iss(9, [], BLOCKED_EXT)])], [A])
+    openExt()
+    fireEvent.mouseEnter(ext(`${A}#3`))
+    expect(node(`${A}#1`).getAttribute('data-dimmed')).toBe('false')
+    expect(node(`${A}#2`).getAttribute('data-dimmed')).toBe('true')
+    expect(ext('a/y#9').getAttribute('data-dimmed')).toBe('false')
+    fireEvent.mouseLeave(ext(`${A}#3`))
+    fireEvent.mouseEnter(node(`${A}#1`))
+    expect(ext(`${A}#3`).getAttribute('data-dimmed')).toBe('false')
+    expect(node(`${A}#2`).getAttribute('data-dimmed')).toBe('true')
   })
 
   it('scrolls the graph horizontally in its own container', () => {

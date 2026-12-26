@@ -94,6 +94,11 @@ describe('prefs', () => {
     expect(loadPrefs().hiddenMilestones).toEqual(['a/x#1'])
   })
 
+  it('still reads a stored hiddenMilestones list', () => {
+    localStorage.setItem('lighthouse.priorities', JSON.stringify({ view: 'deps', hiddenMilestones: ['a/x#m1', 'backlog'] }))
+    expect(loadPrefs().hiddenMilestones).toEqual(['a/x#m1', 'backlog'])
+  })
+
   it('ignores the old milestones field and drops it on the next save', () => {
     localStorage.setItem('lighthouse.priorities', JSON.stringify({ view: 'status', milestones: ['a/x#1'] }))
     const p = loadPrefs()

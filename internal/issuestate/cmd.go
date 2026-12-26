@@ -312,6 +312,13 @@ func Label(ctx context.Context, env Env, nrArg, keyArg string, opt LabelOptions,
 	if err != nil {
 		return fail(out, err, "; run it again to write the date comment")
 	}
+	moved, err := DemoteIfInProgress(ctx, t.f, nr, keyArg, t.labels, t.hasStatus())
+	if err != nil {
+		return fail(out, err, "")
+	}
+	if moved {
+		_, _ = fmt.Fprintf(out, "board: #%d %s → %s\n", nr, statusInProgress, ToDo)
+	}
 	return 0
 }
 

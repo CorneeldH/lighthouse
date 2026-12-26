@@ -34,11 +34,13 @@ function renderToolbar(view: 'deps' | 'milestones' | 'status', onHighlight = vi.
 }
 
 describe('Toolbar legend', () => {
-  it('marks the human-turn states in the act colour', () => {
+  it('underlines no word in the legend and draws needs action with a dot', () => {
     renderToolbar('deps')
-    const marked = document.querySelectorAll('[data-underlined]')
-    expect(marked.length).toBeGreaterThan(0)
-    for (const m of Array.from(marked)) expect(m.className).toContain('decoration-act-mark')
+    for (const li of Array.from(screen.getAllByTestId('legend-state'))) {
+      for (const el of Array.from(li.querySelectorAll('span'))) expect(el.className).not.toContain('underline')
+    }
+    const action = screen.getAllByTestId('legend-block').find((b) => b.getAttribute('data-state') === 'needs_action')!
+    expect(within(action).getByTestId('human-dot')).toBeTruthy()
   })
 
   // Blocked can lie on every state, so it stands apart and its cross is on no state's shape.
@@ -91,6 +93,38 @@ describe('Toolbar on the Milestones view', () => {
     cleanup()
     renderToolbar('deps')
     expect(screen.queryByRole('group', { name: 'Blocks' })).toBeNull()
+  })
+})
+
+describe('Toolbar order', () => {
+  const before = (a: HTMLElement, b: HTMLElement) => Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING)
+
+  it('shows Repos, Milestone filter and Sort left to right on Dependencies', () => {
+    renderToolbar('deps')
+    const repos = screen.getByRole('group', { name: 'Repos' })
+    const filter = screen.getByRole('group', { name: 'Milestone filter' })
+    const sort = screen.getByRole('group', { name: 'Sort' })
+    expect(before(repos, filter)).toBe(true)
+    expect(before(filter, sort)).toBe(true)
+    // The upper row, right under the view tabs, holds all three.
+    const row = screen.getByRole('group', { name: 'View' }).nextElementSibling as HTMLElement
+    for (const g of [repos, filter, sort]) expect(row.contains(g)).toBe(true)
+  })
+
+  it('shows Repos left of Order on Milestones', () => {
+    renderToolbar('milestones')
+    expect(before(screen.getByRole('group', { name: 'Repos' }), screen.getByRole('group', { name: 'Order' }))).toBe(true)
+    expect(screen.queryByRole('group', { name: 'Milestone filter' })).toBeNull()
+  })
+
+  it('keeps the Milestone filter in the lower block on Status', () => {
+    renderToolbar('status')
+    const repos = screen.getByRole('group', { name: 'Repos' })
+    const filter = screen.getByRole('group', { name: 'Milestone filter' })
+    expect(before(repos, filter)).toBe(true)
+    const row = screen.getByRole('group', { name: 'View' }).nextElementSibling as HTMLElement
+    expect(row.contains(repos)).toBe(true)
+    expect(row.contains(filter)).toBe(false)
   })
 })
 

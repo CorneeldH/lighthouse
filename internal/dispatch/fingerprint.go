@@ -92,7 +92,7 @@ func Fingerprint(pre Pre) string {
 		if stand, ok := pre.Stands[r.ID]; ok {
 			f.Stand = &stand
 		}
-		if u := pre.Runs[r.ID].Unit; u != nil && !u.Active {
+		if pre.Runs[r.ID].UnitStopped() {
 			f.UnitGone = true
 		}
 		runsIn = append(runsIn, f)

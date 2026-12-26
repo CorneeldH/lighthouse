@@ -14,6 +14,8 @@ import {
   milestoneKey,
   sortMilestoneRows,
   statusBoard,
+  stuckKeys,
+  depsSplit,
 } from './derive'
 
 const R = 'a/x'
@@ -106,6 +108,26 @@ describe('buildGraph weight, factor and prioWeight', () => {
   it('factor en prioWeight komen uit issue.factor en issue.prio_weight zonder herberekening', () => {
     const g = buildGraph([repo(R, [iss(1, [], { prio_weight: 10, factor: 3 }), iss(2, [[R, 1]])])], [])
     expect(n(g, `${R}#1`)).toMatchObject({ prioWeight: 10, factor: 3 })
+  })
+})
+
+describe('buildGraph wait and waits', () => {
+  const wait = (issue: Issue, others: Issue[] = []) => {
+    const g = buildGraph([repo(R, [...others, issue])], [])
+    const node = n(g, `${R}#${issue.number}`)
+    return { wait: node.wait, waits: node.waits }
+  }
+  it('names the lowest open blocker', () => {
+    expect(wait(iss(9, [[R, 5], [R, 3]]), [iss(5), iss(3)])).toEqual({ wait: 'issue', waits: 'waits on 3' })
+  })
+  it('waits on external for blocked_external alone', () => {
+    expect(wait(iss(9, [], { labels: ['blocked_external'] }))).toEqual({ wait: 'external', waits: 'waits on external' })
+  })
+  it('waits on issue for a blocked_issue label without a relation', () => {
+    expect(wait(iss(9, [], { labels: ['blocked_issue'] }))).toEqual({ wait: 'issue', waits: 'waits on issue' })
+  })
+  it('waits on nothing without a blockade', () => {
+    expect(wait(iss(9))).toEqual({ wait: 'none', waits: null })
   })
 })
 
@@ -439,6 +461,7 @@ describe('milestoneRows blocks', () => {
       url: 'u20',
       state: 'done',
       blocked: false,
+      waits: null,
       dated: false,
     })
   })
@@ -848,5 +871,84 @@ describe('milestoneRows characterization', () => {
       [3, false],
       [1, true],
     ])
+  })
+})
+
+describe('stuckKeys and depsSplit', () => {
+  const EXT = { labels: ['blocked_external'] }
+  const mstone = (number: number, state: string) => ({ milestone: { number, title: `M${number}`, state, url: `u-m${number}` } })
+  const k = (nr: number) => `${R}#${nr}`
+  const split = (rs: Repo[], sel: ReadonlySet<string> = new Set([R]), f: ReadonlySet<string> | null = null) => {
+    const s = depsSplit(rs, buildGraph(rs, []), sel, f)
+    return { ready: s.ready.map((x) => x.number).sort((a, b) => a - b), stuck: s.stuck.map((x) => x.number).sort((a, b) => a - b) }
+  }
+
+  it('stuckKeys marks an issue that carries blocked_external', () => {
+    const rs = [repo(R, [iss(1, [], EXT), iss(2)])]
+    expect([...stuckKeys(rs, buildGraph(rs, []))]).toEqual([k(1)])
+  })
+
+  it('stuckKeys marks every issue that waits on a stuck issue, directly or through a chain', () => {
+    const rs = [repo(R, [iss(1, [], EXT), iss(2, [[R, 1]]), iss(3, [[R, 2]]), iss(4)])]
+    expect([...stuckKeys(rs, buildGraph(rs, []))].sort()).toEqual([k(1), k(2), k(3)])
+  })
+
+  it('stuckKeys does not mark the ordinary blocker of a stuck issue', () => {
+    const rs = [repo(R, [iss(1), iss(2, [], EXT), iss(3, [[R, 1], [R, 2]])])]
+    const set = stuckKeys(rs, buildGraph(rs, []))
+    expect(set.has(k(1))).toBe(false)
+    expect(set.has(k(3))).toBe(true)
+  })
+
+  it('stuckKeys ends on a cycle that holds a blocked_external issue', () => {
+    const rs = [repo(R, [iss(1, [[R, 2]], EXT), iss(2, [[R, 1]])])]
+    expect([...stuckKeys(rs, buildGraph(rs, []))].sort()).toEqual([k(1), k(2)])
+  })
+
+  it('depsSplit puts a loose issue without relation in ready', () => {
+    expect(split([repo(R, [iss(1)])])).toEqual({ ready: [1], stuck: [] })
+  })
+
+  it('depsSplit puts an active issue and an issue nothing waits on in ready', () => {
+    const rs = [repo(R, [iss(1, [], { labels: ['needs_session'] }), iss(2, [[R, 1]]), iss(3)])]
+    expect(split(rs)).toEqual({ ready: [1, 2, 3], stuck: [] })
+  })
+
+  it('depsSplit keeps a blocked_issue label without relation in ready', () => {
+    expect(split([repo(R, [iss(1, [], { labels: ['blocked_issue'] })])])).toEqual({ ready: [1], stuck: [] })
+  })
+
+  it('depsSplit puts a blocked_external issue that also waits on an ordinary issue in stuck only', () => {
+    const rs = [repo(R, [iss(1), iss(2, [[R, 1]], EXT)])]
+    expect(split(rs)).toEqual({ ready: [1], stuck: [2] })
+  })
+
+  it('depsSplit puts an issue that waits on an ordinary and a stuck issue in stuck only', () => {
+    const rs = [repo(R, [iss(1), iss(2, [], EXT), iss(3, [[R, 1], [R, 2]])])]
+    expect(split(rs)).toEqual({ ready: [1], stuck: [2, 3] })
+  })
+
+  it('depsSplit leaves a stuck issue in stuck when its blocker falls outside the milestone filter', () => {
+    const rs = [repo(R, [iss(1, [], { ...EXT, ...mstone(1, 'open') }), iss(2, [[R, 1]], mstone(2, 'open'))])]
+    expect(split(rs, new Set([R]), new Set([milestoneKey(R, 2)]))).toEqual({ ready: [], stuck: [2] })
+  })
+
+  it('depsSplit counts an issue without milestone only when the backlog key is on', () => {
+    const rs = [repo(R, [iss(1), iss(2, [], mstone(1, 'open'))])]
+    expect(split(rs, new Set([R]), new Set([MILESTONE_FILTER_BACKLOG]))).toEqual({ ready: [1], stuck: [] })
+    expect(split(rs, new Set([R]), new Set([milestoneKey(R, 1)]))).toEqual({ ready: [2], stuck: [] })
+  })
+
+  it('depsSplit lets a repo outside selected out of both lists', () => {
+    const rs = [repo(R, [iss(1), iss(2, [], EXT)]), repo('b/y', [iss(1), iss(2, [], EXT)])]
+    const s = depsSplit(rs, buildGraph(rs, []), new Set([R]))
+    expect([...s.ready, ...s.stuck].every((x) => x.repo === R)).toBe(true)
+    expect(s.ready.length + s.stuck.length).toBe(2)
+  })
+
+  it('depsSplit counts an issue in a closed milestone as backlog, in ready or stuck', () => {
+    const rs = [repo(R, [iss(1, [], mstone(1, 'closed')), iss(2, [], { ...EXT, ...mstone(1, 'closed') })])]
+    expect(split(rs, new Set([R]), new Set([MILESTONE_FILTER_BACKLOG]))).toEqual({ ready: [1], stuck: [2] })
+    expect(split(rs, new Set([R]), new Set([milestoneKey(R, 1)]))).toEqual({ ready: [], stuck: [] })
   })
 })

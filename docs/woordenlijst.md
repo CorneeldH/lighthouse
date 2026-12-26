@@ -23,6 +23,7 @@ Een rij met "afwijkend" heeft twee namen of twee betekenissen voor één term; d
 | beslisser | `decision.DeciderKind` (`rule`, `agent`, `human`, `classifier`) | Wie bij een beslispunt beslist: een regel, de reviewers (agent), een mens of de classifier van een mensantwoord. Per punt ingesteld in `[decisions]` van `lighthouse.toml`. | [install.md](install.md#decisions-in-lighthousetoml) |
 | besluit | `decision.Decision` (rij `runs.decision`, comment 🤖 Besluit) | De vastgelegde uitkomst van een beslispunt: punt, object, antwoord, beslisser en wie. Eerst de comment, dan de actie; de uitvoerder leest de rij, nooit de comment. | [tick.md](tick.md#beslispunten) |
 | uitvoerder | de pusher, de merge-pusher of de tick | Wie een besluit uitvoert (pushen, mergen, een fix-pr-run starten). Hij beslist niet en leest het besluit uit `runs.decision`. | [architecture/dispatcher.md](architecture/dispatcher.md) |
+| local-modus | `initcmd.Options.Local`, sleutel `[init] local` (`internal/localinstall`) | Een installatie met `lighthouse init --local` waarbij `git status` leeg blijft: het blok staat in `CLAUDE.local.md`, de hooks in `.claude/settings.local.json` en de rest staat in `info/exclude`. Een gewone installatie wordt niet omgezet. | [architecture/init.md](architecture/init.md) |
 
 ## Consequent gebruik
 

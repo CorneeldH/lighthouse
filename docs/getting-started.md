@@ -141,6 +141,12 @@ and goes on (see [Requirements](#requirements)).
 - `lighthouse init --upgrade` replaces what an earlier `init` installed. A second `init`
   without `--upgrade` refuses. A unit you changed locally makes the whole run refuse, and nothing
   is written, unless you add `--force`.
+- `lighthouse init --local` installs without a trace in `git status`: the lighthouse block goes
+  to `CLAUDE.local.md`, the hooks to `.claude/settings.local.json`, and everything else is
+  excluded through `.git/info/exclude`. It writes no workflows, seeds or forge settings, refuses
+  with `--labels`, `--create-labels` or `--direction`, and does not convert a normal install.
+  Not yet covered: new linked worktrees, Codex and OpenCode. See
+  [local mode](architecture/init.md).
 - `lighthouse init --upgrade --audit` also shows the agent-audit summary that the first `init`
   shows after it wrote: conflicts between your hooks and permissions and lighthouse's, and
   project hooks that may do what a lighthouse hook does. It changes nothing; see

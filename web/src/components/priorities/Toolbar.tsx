@@ -1,11 +1,10 @@
 import { Clock } from 'lucide-react'
 import type { JSX, ReactNode } from 'react'
 import { Labeled, MultiFilter } from '@/components/filter'
-import { HUMAN_TURN_CLASS } from '@/components/linkClass'
 import { roleClass } from '@/components/role'
 import type { ViewId } from '@/lib/priorities/prefs'
 import type { DepsOrder } from './layout'
-import { STATUS_ORDER, type BlockOrder, type IssueStateName, type WaitKind } from '@/lib/priorities/derive'
+import { STATUS_ORDER, type BlockOrder, type WaitKind } from '@/lib/priorities/derive'
 import type { Highlight } from '@/lib/priorities/highlight'
 import { STATE_LABEL } from '@/lib/priorities/stateLabel'
 import { Block, Cross } from './Block'
@@ -51,8 +50,6 @@ const WAITS: Array<{ key: WaitKind; label: string }> = [
   { key: 'external', label: 'waits on external' },
   { key: 'dated', label: 'waits until date' },
 ]
-
-const UNDERLINED: ReadonlySet<IssueStateName> = new Set(['needs_session', 'needs_action'])
 
 const VIEWS: Array<{ id: ViewId; label: string }> = [
   { id: 'deps', label: 'Dependencies' },
@@ -155,6 +152,17 @@ export function Toolbar({
   onToggleWaits,
   onAllWaits,
 }: ToolbarProps): JSX.Element {
+  // Shown in the row of the Dependencies view, and in the lower block of Status.
+  const milestoneFilter = (
+    <MultiFilter
+      label="Milestone filter"
+      options={milestoneChips.map((c) => ({ key: c.key, label: c.label, swatch: c.color }))}
+      selected={milestoneSelected}
+      onToggle={onToggleMilestone}
+      onSelectAll={() => onAllMilestones(true)}
+      onSelectNone={() => onAllMilestones(false)}
+    />
+  )
   return (
     <div className="space-y-3">
       <div role="group" aria-label="View" className="flex flex-wrap gap-1 border-b border-outline-variant">
@@ -168,9 +176,6 @@ export function Toolbar({
         })}
       </div>
       <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
-        {view === 'milestones' && <Segments label="Order" options={ORDERS} value={msOrder} onChange={onMsOrder} />}
-        {view === 'milestones' && <Segments label="Blocks" options={BLOCK_ORDERS} value={blockOrder} onChange={onBlockOrder} />}
-        {view === 'deps' && <Segments label="Sort" options={SORTS} value={depsOrder} onChange={onDepsOrder} />}
         <MultiFilter
           label="Repos"
           options={repos.map((slug) => ({ key: slug, label: slug }))}
@@ -179,18 +184,15 @@ export function Toolbar({
           onSelectAll={() => onAllRepos(true)}
           onSelectNone={() => onAllRepos(false)}
         />
+        {view === 'deps' && milestoneFilter}
+        {view === 'deps' && <Segments label="Sort" options={SORTS} value={depsOrder} onChange={onDepsOrder} />}
+        {view === 'milestones' && <Segments label="Order" options={ORDERS} value={msOrder} onChange={onMsOrder} />}
+        {view === 'milestones' && <Segments label="Blocks" options={BLOCK_ORDERS} value={blockOrder} onChange={onBlockOrder} />}
       </div>
       {/* On Status the columns name the state, so the legend gives way to the Waits filter. */}
       {view === 'status' ? (
         <>
-          <MultiFilter
-            label="Milestone filter"
-            options={milestoneChips.map((c) => ({ key: c.key, label: c.label, swatch: c.color }))}
-            selected={milestoneSelected}
-            onToggle={onToggleMilestone}
-            onSelectAll={() => onAllMilestones(true)}
-            onSelectNone={() => onAllMilestones(false)}
-          />
+          {milestoneFilter}
           <MultiFilter
             label="Waits"
             options={WAITS}
@@ -249,12 +251,7 @@ function ShapeLegend(props: LegendProps): JSX.Element {
         <li key={state} data-testid="legend-state">
           <LegendButton id={state} label={STATE_LABEL[state]} {...props}>
             <Block testId="legend-block" state={state} color="var(--neutral-mark)" title={STATE_LABEL[state]} className="size-3.5" />
-            <span
-              data-underlined={UNDERLINED.has(state) ? 'true' : undefined}
-              className={UNDERLINED.has(state) ? HUMAN_TURN_CLASS : undefined}
-            >
-              {STATE_LABEL[state]}
-            </span>
+            <span>{STATE_LABEL[state]}</span>
           </LegendButton>
         </li>
       ))}

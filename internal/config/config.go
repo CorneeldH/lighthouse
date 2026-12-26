@@ -180,6 +180,7 @@ var schema = []struct{ key, kind string }{
 	{"pr_gate.issue", kStr},
 	{"security.github", kStrs},
 	{"init.dependabot", kBool},
+	{"init.local", kBool},
 	{"demo_video.dir", kStr},
 	{"demo_video.voice_id", kStr},
 	{"demo_video.model_id", kStr},

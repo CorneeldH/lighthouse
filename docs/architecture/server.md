@@ -208,8 +208,7 @@ no status of its own; it shows what the tick, triage and the board decide. The p
   issue in the waiting one: a waiting issue splits its value over its blockers and stuck work
   (`blocked_external`) counts only its stuck blockers (#1153); a cycle is one group, a blocker
   outside the repo is ignored. The page reads `prio_weight` and `factor` from the API, no recompute,
-  `internal/prioweight/prioweight_test.go:TestComputeExamplesFrom445` and
-  `web/src/lib/priorities/derive.test.ts`.
+  `internal/prioweight/prioweight_test.go:TestComputeExamplesFrom445`, `web/src/lib/priorities/derive.test.ts`.
 - A `blocked_external` issue with a valid wait marker carries `Issue.wait` (form and date; `fillWaits` in `internal/priorities`, trusted comments only; read serially, one Comments call per such issue plus one Role call per author not seen before in the build, and a failed read leaves that issue without a date, never a failed build). The web derives a `dated` wait kind from it: the card says `waits until <date>` or `check on <date>`, and the Waits filter and legend have a `dated` chip; an undated `blocked_external` stays `waits on external`. A saved Waits filter from before has no `dated`, so it hides dated cards until the chip is turned on, `web/src/lib/priorities/derive.test.ts`.
 - The priorities build never reads a board: the board Status and the open questions come from the
   overview snapshot, joined in memory. In the CLI (`priorities.Build`) a repo that fails fails the
@@ -223,6 +222,7 @@ no status of its own; it shows what the tick, triage and the board decide. The p
 - The page derives the state of an issue (`done`, `needs_session`, `needs_action`, `active`, `ready`, plus the blocked flag,
   which `needs_action` from an open question or the label never carries) by the rule of `issuestate.Of`, both tested against one file,
   `internal/issuestate/state_test.go:TestOfCases` and `web/src/lib/priorities/derive.test.ts`.
+- The Dependencies tab shows two graphs split by *blocked external* (#1154): the upper one holds every open issue in view that is not stuck, first column *Ready to go*, loose issues included; the lower, collapsed one (*Blocked external (n)*) holds every stuck issue (carrying `blocked_external`, or waiting on one that does, directly or through a chain). The page derives the split; a blocker outside the repo or milestone filter is a grey card and counts nowhere, and the filter never changes whether an issue is stuck. The milestone filter is shared with Status and saved in `lighthouse.priorities`, field `milestones`, `web/src/lib/priorities/derive.test.ts` and `web/src/components/priorities/DepsView.test.tsx`.
 - The status board has five columns (needs session, to do, active, needs action, done); blocked is a
   cross on the card, never a column, `web/src/components/priorities/StatusView.test.tsx`.
 - The telemetry endpoints read through a live read-only connection (`mode=ro`, never `immutable`, no

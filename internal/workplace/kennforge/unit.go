@@ -13,9 +13,10 @@ import (
 var _ workplace.UnitReader = (*Adapter)(nil)
 
 // Unit reads the systemd unit of the agent of a workspace: whether it still runs, and why it
-// stopped when it does not. Only this host can answer it: on another node, or with the software
-// profile (claude then runs in the shared devcontainer, outside the cgroup of the unit), or
-// without unit_prefix, it is workplace.ErrNotMeasurable, never "gone".
+// stopped when it does not. Only this host can answer it: on another node, or without unit_prefix,
+// it is workplace.ErrNotMeasurable, never "gone". With the software profile claude runs in the
+// shared devcontainer, outside the cgroup of the unit: the unit runs `devcontainer exec` and lives
+// as long as claude does, so it is read too, but marked Shared (#1207).
 func (a *Adapter) Unit(ctx context.Context, workspaceID string) (workplace.UnitState, error) {
 	if err := notForge(workspaceID); err != nil {
 		return workplace.UnitState{}, err
@@ -24,7 +25,7 @@ func (a *Adapter) Unit(ctx context.Context, workspaceID string) (workplace.UnitS
 	if err != nil {
 		return workplace.UnitState{}, err
 	}
-	if n != nil || a.Profile == "software" || a.UnitPrefix == "" {
+	if n != nil || a.UnitPrefix == "" {
 		return workplace.UnitState{}, workplace.ErrNotMeasurable
 	}
 	w, err := a.readWorkspace(ctx, workspaceID)
@@ -40,7 +41,9 @@ func (a *Adapter) Unit(ctx context.Context, workspaceID string) (workplace.UnitS
 	if code != 0 {
 		return workplace.UnitState{}, fmt.Errorf("systemctl show %s: exit %d: %w", unit, code, workplace.ErrNotMeasurable)
 	}
-	return ParseUnitShow(out)
+	st, err := ParseUnitShow(out)
+	st.Shared = a.Profile == "software"
+	return st, err
 }
 
 // ParseUnitShow reads the `key=value` lines of `systemctl show`. A unit that systemd does not

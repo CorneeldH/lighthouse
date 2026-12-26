@@ -20,13 +20,21 @@
   color-scheme: dark;
 }
 
-:root {
+/* The build turns light-dark() into variables that color-scheme switches, and a token resolves
+   where it is declared. An element that pins its own color-scheme (.human-pill, .scheme-light) so
+   declares the tokens again, or it would inherit the values of the page theme. */
+:root,
+.human-pill,
+.scheme-light {
   /* Surfaces: depth comes from levels, not from shadow. */
   --surface: light-dark(#EDE6DA, #17140F);
   --surface-container-low: light-dark(#E8E0D3, #1E1A14);
   --surface-container: light-dark(#E3DACB, #25201A);
   --surface-container-high: light-dark(#DCD2C1, #332C23);
   --surface-raised: light-dark(#FAF7F1, #24201A);
+  /* The light shape of a needs session block, white in both themes, and its number. */
+  --human-surface: light-dark(#FFFFFF, #F4EFE6);
+  --on-human-surface: light-dark(#1F1B16, #1C1A16);
 
   /* Text on any surface. Lowest ratio over all five surfaces. */
   --on-surface: light-dark(#1F1B16, #EFE9DF); /* 11.44 / 11.40 on surface-container-high */
@@ -75,6 +83,10 @@
   --neutral-container: var(--surface-container-high);
   --on-neutral-container: var(--on-surface-variant); /* 4.75 / 5.22 */
   --neutral-mark: light-dark(#645C51, #9C9284); /* 5.31 / 6.00 on surface, 6.15 / 5.29 on raised, 5.02 / 5.65 on container-low */
+
+  /* The pill of a needs action block: its number, and the shade that darkens the milestone colour. */
+  --on-human-pill: light-dark(#FFFFFF, #FFFFFF);
+  --human-pill-shade: light-dark(#000000, #000000);
 
   /* Data: series in charts and the milestone bar, never UI surfaces. Blue, orange, green, pink,
      full and then lighter; after eight the series repeats. Ratio on surface. */

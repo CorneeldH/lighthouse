@@ -7,7 +7,7 @@ import { useMilestoneRanks, usePriorities } from '@/lib/queries'
 import { sourcesSettled } from '@/lib/sourcePoll'
 import {
   buildGraph,
-  depsInView,
+  depsSplit,
   MILESTONE_FILTER_BACKLOG,
   milestoneKey,
   milestoneRows,
@@ -85,20 +85,22 @@ export function PrioritiesTab(): JSX.Element {
   const derived = useMemo(() => {
     const inView = repos.filter((r) => selected.has(r.slug))
     const rows = milestoneRows(inView, graph)
-    // The issues in view on the Dependencies tab: in the graph, or in the Blocked external block.
-    const { related, blockedExternal } = depsInView(inView, graph, selected)
-    const nodes = [...related, ...blockedExternal]
+    const statusMilestones = inView.flatMap((r) => (r.milestones ?? []).map((m) => ({ repo: r.slug, number: m.number, title: m.title, url: m.url })))
+    // The issues in view on the Dependencies tab: ready and stuck, through the milestone filter.
+    // Stuck is computed over every repo in the answer, not only the chosen ones.
+    const { ready, stuck } = depsSplit(repos, graph, selected, milestoneSelected)
     return {
       counts: {
-        deps: nodes.length,
+        deps: ready.length + stuck.length,
         milestones: rows.length,
         status: statusBoard(inView, graph, milestoneSelected, waitsSelected).open,
       } satisfies Record<ViewId, number>,
-      // Milestones that get a colour, per view: nodes shown in the graph, or the rows shown.
+      // Milestones that get a colour, per view: Dependencies and Status share the milestones of the
+      // repos in view, so a colour does not change while the filter narrows; Milestones its rows.
       inViewMilestones: {
-        deps: nodes.flatMap((n) => (n.milestone ? [{ repo: n.repo, number: n.milestone.number, title: n.milestone.title, url: n.milestone.url }] : [])),
+        deps: statusMilestones,
         milestones: rows.map((m) => ({ repo: m.repo, number: m.number, title: m.title, url: m.url })),
-        status: inView.flatMap((r) => (r.milestones ?? []).map((m) => ({ repo: r.slug, number: m.number, title: m.title, url: m.url }))),
+        status: statusMilestones,
       } satisfies Record<ViewId, Array<{ repo: string; number: number; title: string; url: string }>>,
     }
   }, [repos, graph, selected, milestoneSelected, waitsSelected])

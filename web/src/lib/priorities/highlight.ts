@@ -11,7 +11,13 @@ export function matchesHighlight(
   issue: { state: IssueStateName; blocked: boolean; dated?: boolean },
 ): boolean {
   if (highlight === null || highlight === undefined) return true
-  if (highlight === 'blocked') return issue.blocked
+  if (highlight === 'blocked') return showsCross(issue)
   if (highlight === 'dated') return issue.dated === true
   return issue.state === highlight
+}
+
+// Whether a blocked issue shows the cross. A needs action issue does not: that step can be taken
+// now, whatever the issue waits on.
+export function showsCross(issue: { state: IssueStateName; blocked: boolean }): boolean {
+  return issue.blocked && issue.state !== 'needs_action'
 }

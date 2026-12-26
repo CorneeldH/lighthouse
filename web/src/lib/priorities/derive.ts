@@ -15,8 +15,13 @@ export interface GNode {
   runner: 'controller' | 'interactive' | null
   state: IssueStateName
   blocked: boolean
+  // What the blockade waits on, as in StatusCard; 'none' and null without one.
+  wait: WaitKind
+  waits: string | null
   // A blocked_external with a valid wait marker (the server sends `wait` only then).
   dated: boolean
+  // The form of that marker; null without one.
+  waitForm: WaitForm | null
   uphill: boolean
   depth: number
   waiting: number
@@ -155,7 +160,10 @@ function blankNode(key: NodeKey, repo: string, number: number): GNode {
     runner: null,
     state: 'ready',
     blocked: false,
+    wait: 'none',
+    waits: null,
     dated: false,
+    waitForm: null,
     uphill: false,
     depth: 0,
     waiting: 0,
@@ -193,7 +201,6 @@ function issueNode(repo: Repo, issue: Issue, runs: Run[]): GNode {
     runner: runnerOf(run, issue),
     state,
     blocked,
-    dated: waitFormOf(issue.wait) !== null,
     uphill: active && isUphill(run),
     factor: issue.factor,
     prioWeight: issue.prio_weight,
@@ -312,6 +319,28 @@ function computeWeight(
   return weight
 }
 
+// What a node waits on: a date (blocked_external with a wait marker, whatever else it carries),
+// nothing, a blocker (lowest open number), blocked_external alone, or a blocked_issue label without
+// a relation.
+function waitOf(
+  node: GNode,
+  edges: Graph['edges'],
+  nodes: Map<NodeKey, GNode>,
+  labels: string[],
+  marker: Wait | undefined,
+): Pick<GNode, 'wait' | 'waits' | 'dated' | 'waitForm'> {
+  const form = waitFormOf(marker)
+  if (form !== null && marker) {
+    return { wait: 'dated', waits: `${WAIT_FORM_TEXT[form]} ${marker.date}`, dated: true, waitForm: form }
+  }
+  const none = { dated: false, waitForm: null }
+  if (!node.blocked) return { wait: 'none', waits: null, ...none }
+  const blockers = edges.filter((e) => e.to === node.key).map((e) => nodes.get(e.from) as GNode)
+  if (blockers.length > 0) return { wait: 'issue', waits: `waits on ${Math.min(...blockers.map((b) => b.number))}`, ...none }
+  if (labels.includes('blocked_external') && !labels.includes('blocked_issue')) return { wait: 'external', waits: 'waits on external', ...none }
+  return { wait: 'issue', waits: 'waits on issue', ...none }
+}
+
 export function buildGraph(repos: Repo[], runs: Run[]): Graph {
   const nodes = makeNodes(repos, runs)
   const edges = linkEdges(repos, nodes)
@@ -336,8 +365,15 @@ export function buildGraph(repos: Repo[], runs: Run[]): Graph {
   const waiting = computeWaiting(count, cadj, members)
   const weight = computeWeight(count, cadj, members, queue)
 
+  const labels = new Map<NodeKey, string[]>(
+    repos.flatMap((r) => (r.issues ?? []).map((i) => [keyOf(r.slug, i.number), i.labels ?? []] as const)),
+  )
+  const markers = new Map<NodeKey, Wait>(
+    repos.flatMap((r) => (r.issues ?? []).filter((i) => i.wait).map((i) => [keyOf(r.slug, i.number), i.wait as Wait] as const)),
+  )
   keys.forEach((k, i) => {
     const node = nodes.get(k) as GNode
+    Object.assign(node, waitOf(node, edges, nodes, labels.get(k) ?? [], markers.get(k)))
     const c = comp[i]
     node.component = c
     node.depth = depth[c]
@@ -348,30 +384,52 @@ export function buildGraph(repos: Repo[], runs: Run[]): Graph {
   return { nodes, edges }
 }
 
-// What the Dependencies view shows of the selected repos: the issues in view with a relation, and
-// the issues in view without one that carry blocked_external (the block under the graph). The
-// marking comes from the labels per axis of /api/priorities. Blockers outside the view are left
-// out: the graph adds them as grey cards.
-export function depsInView(
-  repos: Repo[],
-  graph: Graph,
-  selected: ReadonlySet<string>,
-): { related: GNode[]; blockedExternal: GNode[] } {
-  const linked = new Set<NodeKey>()
+// Every issue that cannot move: it carries blocked_external, or it waits (directly or through a
+// chain, following edges from blocker to blocked) on such an issue. The ordinary blocker of a stuck
+// issue is not stuck. Breadth-first with a visited set, so a cycle ends.
+export function stuckKeys(repos: Repo[], graph: Graph): Set<NodeKey> {
+  const out = new Map<NodeKey, NodeKey[]>()
   for (const e of graph.edges) {
-    linked.add(e.from)
-    linked.add(e.to)
+    const l = out.get(e.from)
+    if (l) l.push(e.to)
+    else out.set(e.from, [e.to])
   }
-  const external = new Set(
+  const stuck = new Set<NodeKey>(
     repos.flatMap((r) =>
       (r.issues ?? []).filter((i) => i.labels?.includes('blocked_external')).map((i) => keyOf(r.slug, i.number)),
     ),
   )
-  const inView = [...graph.nodes.values()].filter((n) => selected.has(n.repo) && !n.external)
-  return {
-    related: inView.filter((n) => linked.has(n.key)),
-    blockedExternal: inView.filter((n) => !linked.has(n.key) && external.has(n.key)),
+  const queue = [...stuck]
+  for (let i = 0; i < queue.length; i++) {
+    for (const to of out.get(queue[i]) ?? []) {
+      if (stuck.has(to)) continue
+      stuck.add(to)
+      queue.push(to)
+    }
   }
+  return stuck
+}
+
+// What the Dependencies tab shows of the selected repos, in two lists: stuck (the issue carries
+// blocked_external or waits on one that is stuck, see stuckKeys) and ready (the rest in view). In
+// view = not an external grey card, repo selected, and its milestone key in milestoneFilter (null or
+// absent = all; a closed milestone counts as backlog, like statusBoard). The stuck set is computed
+// on the whole graph, so a stuck issue stays stuck when its blocker falls outside the filter.
+export function depsSplit(
+  repos: Repo[],
+  graph: Graph,
+  selected: ReadonlySet<string>,
+  milestoneFilter: ReadonlySet<string> | null = null,
+): { ready: GNode[]; stuck: GNode[] } {
+  const stuck = stuckKeys(repos, graph)
+  const inView = [...graph.nodes.values()].filter((n) => {
+    if (n.external || !selected.has(n.repo)) return false
+    if (milestoneFilter == null) return true
+    const key =
+      n.milestone && isOpenMilestone(n.milestone) ? milestoneKey(n.repo, n.milestone.number) : MILESTONE_FILTER_BACKLOG
+    return milestoneFilter.has(key)
+  })
+  return { ready: inView.filter((n) => !stuck.has(n.key)), stuck: inView.filter((n) => stuck.has(n.key)) }
 }
 
 export function isShaping(description: string, issueCount: number): boolean {
@@ -386,6 +444,7 @@ export interface Block {
   url: string
   state: IssueStateName
   blocked: boolean
+  waits: string | null
   dated: boolean
 }
 
@@ -470,6 +529,7 @@ const toBlock = (n: GNode): Block => ({
   url: n.url,
   state: n.state,
   blocked: n.blocked,
+  waits: n.waits,
   dated: n.dated,
 })
 
@@ -484,6 +544,7 @@ function doneBlocksOf(m: RepoMilestone, repoSlug: string): Block[] {
       url: c.url,
       state: 'done',
       blocked: false,
+      waits: null,
       dated: false,
     }))
 }
@@ -692,24 +753,6 @@ export const milestoneKey = (repo: string, number: number): string => `${repo}#m
 // cross on the card.
 export const STATUS_ORDER: IssueStateName[] = ['needs_session', 'ready', 'active', 'needs_action', 'done']
 
-type CardWait = Pick<StatusCard, 'wait' | 'waits' | 'dated' | 'waitForm'>
-
-const NO_WAIT: CardWait = { wait: 'none', waits: null, dated: false, waitForm: null }
-
-function waitOf(node: GNode, graph: Graph, issue: Issue | undefined): CardWait {
-  const form = waitFormOf(issue?.wait)
-  if (form !== null && issue?.wait) return { wait: 'dated', waits: `${WAIT_FORM_TEXT[form]} ${issue.wait.date}`, dated: true, waitForm: form }
-  return { ...undatedWait(node, graph, issue?.labels ?? []), dated: false, waitForm: null }
-}
-
-function undatedWait(node: GNode, graph: Graph, labels: string[]): Pick<StatusCard, 'wait' | 'waits'> {
-  if (!node.blocked) return { wait: 'none', waits: null }
-  const blockers = graph.edges.filter((e) => e.to === node.key).map((e) => graph.nodes.get(e.from) as GNode)
-  if (blockers.length > 0) return { wait: 'issue', waits: `waits on ${Math.min(...blockers.map((b) => b.number))}` }
-  if (labels.includes('blocked_external') && !labels.includes('blocked_issue')) return { wait: 'external', waits: 'waits on external' }
-  return { wait: 'issue', waits: 'waits on issue' }
-}
-
 // The tier of a card inside its column, sorted after the wait and before the weight: in active the
 // controller's own work sinks, and in needs action an open question comes first and a needs_action
 // label alone last; the other columns have no tier.
@@ -745,8 +788,7 @@ export function statusBoard(
     if (node.external || !slugs.has(node.repo) || !isOpenState(node.state)) continue
     const ms = isOpenMilestone(node.milestone) ? node.milestone : null
     if (!keep(ms ? milestoneKey(node.repo, ms.number) : MILESTONE_FILTER_BACKLOG)) continue
-    const wait = waitOf(node, graph, issues.get(node.key))
-    if (!keepWait(wait.wait)) continue
+    if (!keepWait(node.wait)) continue
     weight.set(node.key, node.prioWeight)
     columns.get(node.state)?.push({
       key: node.key,
@@ -758,7 +800,10 @@ export function statusBoard(
       runner: node.runner,
       state: node.state,
       blocked: node.blocked,
-      ...wait,
+      wait: node.wait,
+      waits: node.waits,
+      dated: node.dated,
+      waitForm: node.waitForm,
     })
   }
 
@@ -777,7 +822,10 @@ export function statusBoard(
           milestone: { number: m.number, title: m.title, state: 'open', url: m.url },
           runner: null,
           state: 'done',
-          ...NO_WAIT,
+          wait: 'none',
+          waits: null,
+          dated: false,
+          waitForm: null,
           blocked: false,
         })
       }

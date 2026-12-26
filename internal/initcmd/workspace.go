@@ -27,19 +27,20 @@ func readFile(root, rel string) ([]byte, bool, error) {
 	return b, true, nil
 }
 
-// readSettings parses .claude/settings.json; nil when it does not exist.
-func readSettings(root string) (*orderedjson.Object, []byte, error) {
-	b, ok, err := readFile(root, settingsPath)
+// readSettings parses the settings file rel (.claude/settings.json, or settings.local.json in a
+// local install); nil when it does not exist.
+func readSettings(root, rel string) (*orderedjson.Object, []byte, error) {
+	b, ok, err := readFile(root, rel)
 	if err != nil || !ok {
 		return nil, nil, err
 	}
 	v, err := orderedjson.Parse(b)
 	if err != nil {
-		return nil, nil, fmt.Errorf("%s: %w", settingsPath, err)
+		return nil, nil, fmt.Errorf("%s: %w", rel, err)
 	}
 	obj, isObj := v.(*orderedjson.Object)
 	if !isObj {
-		return nil, nil, fmt.Errorf("%s: not a JSON object", settingsPath)
+		return nil, nil, fmt.Errorf("%s: not a JSON object", rel)
 	}
 	if _, err := settings.Registrations(obj); err != nil {
 		return nil, nil, err
@@ -47,8 +48,9 @@ func readSettings(root string) (*orderedjson.Object, []byte, error) {
 	return obj, b, nil
 }
 
-// current reads the content of every unit in desired or in the manifest.
-func current(root string, desired []packs.Unit, m manifest.Manifest) (map[packs.Key]reconcile.Current, error) {
+// current reads the content of every unit in desired or in the manifest, the blocks and the
+// settings from the files of f.
+func current(root string, f files, desired []packs.Unit, m manifest.Manifest) (map[packs.Key]reconcile.Current, error) {
 	keys := map[packs.Key]bool{}
 	for _, u := range desired {
 		keys[u.Key()] = true
@@ -56,11 +58,11 @@ func current(root string, desired []packs.Unit, m manifest.Manifest) (map[packs.
 	for _, e := range m.Units {
 		keys[e.Key()] = true
 	}
-	agents, _, err := readFile(root, agentsMDPath)
+	agents, _, err := readFile(root, f.instructions())
 	if err != nil {
 		return nil, err
 	}
-	doc, _, err := readSettings(root)
+	doc, _, err := readSettings(root, f.settings())
 	if err != nil {
 		return nil, err
 	}
