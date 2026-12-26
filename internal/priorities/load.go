@@ -16,6 +16,13 @@ func Load(ctx context.Context, read func(context.Context) ([]Repo, error),
 	if err != nil {
 		return Result{}, err
 	}
+	return WithRuns(ctx, repos, nil, runs)
+}
+
+// WithRuns reads the runs and joins them with repos and sources, which are already there, into
+// a Result whose lists are never nil. An error from runs is wrapped in *RunsError.
+func WithRuns(ctx context.Context, repos []Repo, sources []SourceStatus,
+	runs func(context.Context) ([]Run, error)) (Result, error) {
 	rs, err := runs(ctx)
 	if err != nil {
 		return Result{}, &RunsError{Err: err}
@@ -26,5 +33,8 @@ func Load(ctx context.Context, read func(context.Context) ([]Repo, error),
 	if rs == nil {
 		rs = []Run{}
 	}
-	return Result{Repos: repos, Runs: rs, Sources: []SourceStatus{}}, nil
+	if sources == nil {
+		sources = []SourceStatus{}
+	}
+	return Result{Repos: repos, Runs: rs, Sources: sources}, nil
 }

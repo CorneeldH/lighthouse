@@ -144,3 +144,22 @@ func TestRankNilPatchIsFine(t *testing.T) {
 		t.Errorf("res=%v err=%v", res, err)
 	}
 }
+
+// Production change that turns it red: RepoPatch patching another slug than its own, or
+// dropping the change fn makes.
+func TestRepoPatchChangesOnlyItsRepo(t *testing.T) {
+	var gotSlug string
+	planning := Repo{Slug: testRepo, Milestones: []Milestone{{Number: 3, Description: descPrio1}}}
+	patch := RepoPatch(testRepo, func(slug string, fn func(Repo) Repo) bool {
+		gotSlug = slug
+		planning = fn(planning)
+		return true
+	})
+	ok := patch(func(repos []Repo) []Repo { return WithDescription(repos, testRepo, 3, "Priority: 2") })
+	if !ok || gotSlug != testRepo {
+		t.Fatalf("patch = %v on %q, want true on %q", ok, gotSlug, testRepo)
+	}
+	if planning.Milestones[0].Description != "Priority: 2" {
+		t.Errorf("description = %q, want Priority: 2", planning.Milestones[0].Description)
+	}
+}
