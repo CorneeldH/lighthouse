@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/CorneeldH/lighthouse/internal/store"
+	"github.com/CorneeldH/lighthouse/internal/telemetry"
 	"github.com/CorneeldH/lighthouse/internal/telemetry/report"
 )
 
@@ -67,6 +68,10 @@ func (f *fakeTelemetry) Coverage(_ context.Context, repo string) (report.Coverag
 	f.repo = repo
 	f.mu.Unlock()
 	return f.coverage, f.err
+}
+
+func (f *fakeTelemetry) Compare(context.Context, string) ([]telemetry.SourceDiff, int, *time.Time, error) {
+	return nil, 0, nil, f.err
 }
 
 func (f *fakeTelemetry) Machines(context.Context) ([]report.MachineSeen, error) {

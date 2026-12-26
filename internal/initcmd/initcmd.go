@@ -560,6 +560,7 @@ func reportAfterWrite(o Options, root string, lookup packs.Lookup, desired []pac
 		warnPytestGate(o.Err, root, cmd)
 	}
 	warnIgnored(o.Err, root, desired, plan)
+	warnTrackedWorkPaths(o.Err, root, lookup)
 	reportPins(o, root)
 	noteFoundMemory(o.Err, root)
 	if o.CheckHooks != nil {

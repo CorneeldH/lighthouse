@@ -1,0 +1,70 @@
+<!doctype html>
+<!--
+  Local test page of the example application demo: a fictional timetable app with a start
+  page and a planner. The part of the URL after `#` picks the screen, for example
+  `#view=plan`. Every name on it is fictional.
+-->
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fictieve roosterapp</title>
+<style>
+  :root { --ink: #1b2430; --paper: #ffffff; --band: #24553f; --line: #c8d0dc; --free: #e3f4e8; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 24px/1.4 system-ui, sans-serif; color: var(--ink); background: #eef3f0; }
+  header { background: var(--band); color: #ffffff; padding: 18px 400px 18px 280px; font-size: 28px; }
+  main { padding: 32px 400px 0 80px; }
+  section[hidden] { display: none; }
+  table { border-collapse: collapse; background: var(--paper); }
+  th, td { border: 1px solid var(--line); padding: 10px 18px; text-align: left; }
+  td.free { background: var(--free); font-weight: 700; }
+  .card { background: var(--paper); border: 1px solid var(--line); border-radius: 8px; padding: 20px 28px; }
+  label { display: block; margin: 10px 0 4px; }
+  select, button { font: inherit; padding: 6px 12px; }
+  button { margin-top: 16px; border: 0; border-radius: 6px; background: var(--band); color: #ffffff; }
+  ul { padding-left: 28px; }
+</style>
+</head>
+<body>
+<header>Roosterapp, Hogeschool Fictief</header>
+<main>
+  <section data-view="home" hidden>
+    <table aria-label="weekrooster">
+      <thead><tr><th>lokaal</th><th>maandag</th><th>dinsdag</th><th>woensdag</th></tr></thead>
+      <tbody>
+        <tr><th>A1</th><td>Recht</td><td>Economie</td><td>Recht</td></tr>
+        <tr><th>B2</th><td>Wiskunde</td><td class="free">B2 vrij</td><td>Taal</td></tr>
+        <tr><th>C3</th><td>Taal</td><td>Wiskunde</td><td>Economie</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <section data-view="plan" hidden>
+    <div class="card">
+      <label for="subject">Vak</label>
+      <select id="subject"><option>Recht</option><option>Statistiek</option><option>Taal</option></select>
+      <label for="room">Lokaal</label>
+      <select id="room"><option>A1</option><option>B2</option><option>C3</option></select>
+      <div><button id="save">Opslaan</button></div>
+    </div>
+    <ul aria-label="lessen"><li>Recht · lokaal A1 · 2 uur</li></ul>
+  </section>
+</main>
+<script>
+  // The screen comes from the part of the URL after `#`.
+  const params = new URLSearchParams(location.hash.slice(1));
+  const view = params.get("view") || "home";
+  document.querySelector(`section[data-view="${view}"]`).hidden = false;
+
+  // Planner: saving adds the class to the list.
+  document.getElementById("save").addEventListener("click", () => {
+    const item = document.createElement("li");
+    const subject = document.getElementById("subject").value;
+    const room = document.getElementById("room").value;
+    item.textContent = `${subject} · lokaal ${room} · 3 uur`;
+    document.querySelector('ul[aria-label="lessen"]').append(item);
+  });
+</script>
+</body>
+</html>

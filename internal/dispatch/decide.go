@@ -199,6 +199,10 @@ type Action struct {
 	PermitSHA  string       `json:"permit_sha,omitempty"` // push: the SHA a user's answer allowed
 	Decider    string       `json:"decider,omitempty"`    // push: the effective decider of the point, "" when [decisions] does not name it
 	Approved   bool         `json:"approved,omitempty"`   // merge push: a human already said yes
+	// QuestionID and Fields are of a question_decide: the comment id of the 🤖 Vraag the judge
+	// decides on, and its parsed fields.
+	QuestionID int64                   `json:"question_id,omitempty"`
+	Fields     protocol.QuestionFields `json:"fields,omitzero"`
 	// Decision is a human decision apply posts as a 🤖 Decision before the kind's own work (and
 	// records on the claimed row); a failed post executes nothing. A push on the answer `push`.
 	Decision *decision.Decision `json:"decision,omitempty"`
@@ -410,10 +414,10 @@ type planned struct {
 }
 
 // group places an action in the output: 0 without a start or resume (a park, hold or unpark
-// too), 1 a defer, 2 a start, resume or scheduled start.
+// too), 1 a defer, 2 a start, resume or scheduled start, and the judge of a Vraag, which may resume.
 func (p planned) group() int {
 	switch p.Kind {
-	case KindStart, KindResume, KindPush, KindScheduledStart:
+	case KindStart, KindResume, KindPush, KindScheduledStart, KindQuestionDecide:
 		return 2
 	case KindDefer:
 		return 1
@@ -891,7 +895,7 @@ func (c runCtx) outcome() (Action, bool, *fixPRStart) {
 		noStart(c.parked), noStart(c.merged), noStart(c.closedIssue), c.mergeReady, noStart(c.green),
 		noStart(c.gone), noStart(c.unknownCommand), noStart(c.didNothing), noStart(c.prClosed), noStart(c.prDraft),
 		c.fixPR, noStart(c.endNoPR), noStart(c.postFailed), noStart(c.markerUnreadable), noStart(c.noHandoff), noStart(c.uncertain),
-		noStart(c.permission), noStart(c.silent), noStart(c.silentForge), noStart(c.timeout),
+		noStart(c.unitGone), noStart(c.permission), noStart(c.silent), noStart(c.silentForge), noStart(c.timeout),
 	}
 	for _, rule := range rules {
 		if a, ok, fix := rule(); ok {
@@ -1472,6 +1476,52 @@ func (c runCtx) uncertain() (Action, bool) {
 	return a, true
 }
 
+// unitGraceAge is how old a run must be before an inactive unit counts: systemd may not have
+// started the unit yet right after the spawn.
+const unitGraceAge = time.Minute
+
+// unitGone returns a run whose agent is provably gone: its process unit was measured and is not
+// running, while the forge still has no Done for the session (#1159). It does not wait for
+// max_wait: the slot is free after this tick. A run that is only slow, or waits on a human or on a
+// permission prompt, has a running unit and never counts; an unmeasured unit (nil: another node,
+// the software profile, a failed read) says nothing. When the unit stopped on the memory limit
+// (Result oom-kill) the reason names it and the limit.
+func (c runCtx) unitGone() (Action, bool) {
+	u := c.state.Unit
+	if u == nil || u.Active || c.done() || c.handoff || c.state.Gone || c.open.WorkplaceSession == "" || c.age() < unitGraceAge {
+		return Action{}, false
+	}
+	reason, arg := unitReason(*u)
+	a := c.returned(reason, arg)
+	a.Stop = true
+	return a, true
+}
+
+// unitReason is the reason of the return of a run whose unit stopped, with its argument: the
+// Result of systemd, and for an OOM kill the memory limit of the unit.
+func unitReason(u workplace.UnitState) (string, string) {
+	arg := ""
+	if u.Result != "" && u.Result != "success" {
+		arg = "result " + u.Result
+	}
+	if u.Result != "oom-kill" {
+		return "reason_unit_gone", arg
+	}
+	if u.MemoryMax > 0 {
+		return "reason_unit_oom", "MemoryMax=" + formatBytes(u.MemoryMax)
+	}
+	return "reason_unit_oom", ""
+}
+
+// formatBytes writes n in the largest whole GiB or MiB unit systemd uses for MemoryMax.
+func formatBytes(n int64) string {
+	const mib, gib = int64(1) << 20, int64(1) << 30
+	if n%gib == 0 {
+		return fmt.Sprintf("%dG", n/gib)
+	}
+	return fmt.Sprintf("%dM", n/mib)
+}
+
 // permission asks a human for an allow rule for the prompt that has waited max_wait; the session
 // stops, so no second process runs on it. For a path that does not exist an allow rule does not
 // help. The first such prompt of a run asks no one: permissionStop stops the session and the next
@@ -1797,7 +1847,7 @@ type issueCtx struct {
 // back an issue no other rule moves.
 func (c issueCtx) next() (planned, bool) {
 	for _, rule := range []func() (planned, bool){c.retry, c.investigate, c.finishReturn, c.finishInvestigated, c.usageResume, c.parkMarkerGone, c.pushedByHand,
-		c.answer, c.permissionResume, c.repairResume, c.closeCheck, c.dependabotStart, c.newIssue, c.handoff, c.idle} {
+		c.answer, c.questionDecide, c.permissionResume, c.repairResume, c.closeCheck, c.dependabotStart, c.newIssue, c.handoff, c.idle} {
 		if p, ok := rule(); ok {
 			return p, true
 		}

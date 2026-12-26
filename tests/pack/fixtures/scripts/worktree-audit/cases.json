@@ -206,7 +206,8 @@
       "state": "closed",
       "merged_at": "2099-01-01T00:00:00Z",
       "head": {
-       "ref": "issue-9-x"
+       "ref": "issue-9-x",
+       "sha": "{rev:.:issue-9-x}"
       }
      }
     ]
@@ -248,7 +249,8 @@
       "state": "closed",
       "merged_at": "2099-01-01T00:00:00Z",
       "head": {
-       "ref": "issue-9-x"
+       "ref": "issue-9-x",
+       "sha": "{rev:.:issue-9-x}"
       }
      }
     ]
@@ -326,7 +328,8 @@
       "state": "closed",
       "merged_at": "2099-01-01T00:00:00Z",
       "head": {
-       "ref": "issue-9-x"
+       "ref": "issue-9-x",
+       "sha": "{rev:.:issue-9-x}"
       }
      }
     ]
@@ -393,7 +396,8 @@
       "state": "closed",
       "merged_at": "2099-01-01T00:00:00Z",
       "head": {
-       "ref": "issue-9-x"
+       "ref": "issue-9-x",
+       "sha": "{rev:.:issue-9-x}"
       }
      }
     ]
@@ -475,7 +479,8 @@
       "state": "closed",
       "merged_at": "2099-01-01T00:00:00Z",
       "head": {
-       "ref": "issue-9-x"
+       "ref": "issue-9-x",
+       "sha": "{rev:.:issue-9-x}"
       }
      }
     ]
@@ -522,7 +527,8 @@
       "state": "closed",
       "merged_at": "2099-01-01T00:00:00Z",
       "head": {
-       "ref": "issue-9-x"
+       "ref": "issue-9-x",
+       "sha": "{rev:.:issue-9-x}"
       }
      }
     ]
@@ -530,7 +536,7 @@
   ],
   "expect": {
    "stdout": "| last session | live? | worktree | resume | verdict |\n|---|---|---|---|---|\n| — | — | — | no sessions found | — |\n",
-   "stderr": "",
+   "stderr": "worktree-audit: a session file could not be read — a branch may have a session that this audit does not see, so no row is safe\n",
    "code": 0
   }
  },
@@ -578,7 +584,8 @@
       "state": "closed",
       "merged_at": "2099-01-01T00:00:00Z",
       "head": {
-       "ref": "issue-9-x"
+       "ref": "issue-9-x",
+       "sha": "{rev:.:issue-9-x}"
       }
      },
      {
@@ -627,7 +634,8 @@
       "state": "closed",
       "merged_at": "2099-01-01T00:00:00Z",
       "head": {
-       "ref": "issue-9-x"
+       "ref": "issue-9-x",
+       "sha": "{rev:.:issue-9-x}"
       }
      }
     ]
@@ -668,7 +676,8 @@
       "state": "closed",
       "merged_at": "2099-01-01T00:00:00Z",
       "head": {
-       "ref": "issue-9-x"
+       "ref": "issue-9-x",
+       "sha": "{rev:.:issue-9-x}"
       }
      }
     ]
@@ -711,7 +720,8 @@
       "state": "closed",
       "merged_at": "2099-01-01T00:00:00Z",
       "head": {
-       "ref": "issue-9-x"
+       "ref": "issue-9-x",
+       "sha": "{rev:.:issue-9-x}"
       }
      }
     ]
@@ -795,7 +805,8 @@
       "state": "closed",
       "merged_at": "2099-01-01T00:00:00Z",
       "head": {
-       "ref": "fix-y"
+       "ref": "fix-y",
+       "sha": "{rev:.:fix-y}"
       }
      }
     ]
@@ -873,7 +884,8 @@
       "state": "closed",
       "merged_at": "2099-01-01T00:00:00Z",
       "head": {
-       "ref": "fix-y"
+       "ref": "fix-y",
+       "sha": "{rev:.:fix-y}"
       }
      }
     ]
@@ -953,7 +965,8 @@
       "state": "closed",
       "merged_at": "2099-01-01T00:00:00Z",
       "head": {
-       "ref": "fix-y"
+       "ref": "fix-y",
+       "sha": "{rev:.:fix-y}"
       }
      }
     ]
@@ -1044,7 +1057,8 @@
       "state": "closed",
       "merged_at": "2099-01-01T00:00:00Z",
       "head": {
-       "ref": "fix-y"
+       "ref": "fix-y",
+       "sha": "{rev:.:fix-y}"
       }
      }
     ]
@@ -1124,7 +1138,8 @@
       "state": "closed",
       "merged_at": "2099-01-01T00:00:00Z",
       "head": {
-       "ref": "fix-y"
+       "ref": "fix-y",
+       "sha": "{rev:.:fix-y}"
       }
      }
     ]

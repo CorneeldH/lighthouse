@@ -188,8 +188,8 @@ of shell, so one chain works on GitHub and GitLab and the scripts can be tested.
 
 ## Main flows
 
-- **A hook call.** Claude Code runs `run.sh <hook>`, which runs `lighthouse hook <hook>`.
-  `internal/hook` reads the stand of the component from the levels (`internal/levels`), skips an
+- **Living docs in CI.** `pack/core/workflows/architecture-check.yml` runs `lighthouse architecture check` on a PR and on a push to the default branch; exit 1 and exit 3 make the job red, and without `[paths] architecture` the command prints `off` and stays green. The component `architecture-check` is off on `light`, on from `standard`; lighthouse itself keeps the step in `ci.yml` and turns the component off ([levende-docs.md](../levende-docs.md)).
+- **A hook call.** Claude Code runs `run.sh <hook>`, which runs `lighthouse hook <hook>`. `internal/hook` reads the stand of the component from the levels (`internal/levels`), skips an
   `off` hook, writes a `log` hook's verdict to `internal/levellog` (`Entries`, `ParseMoment` read
   it back) and turns the verdict into an exit code: 0 passes, 2 blocks, 3 is `COULD NOT CHECK`, which `run.sh` turns into a block for
   every hook in `pack/core/hooks/blocking`. The hooks themselves live in `internal/hooks`, with the
@@ -230,12 +230,13 @@ of shell, so one chain works on GitHub and GitLab and the scripts can be tested.
 - **UI evidence.** `lighthouse evidence publish` commits a UI row's screenshot to the orphan branch
   `lighthouse-evidence`; `evidence run` checks its provenance ([details](../ui-evidence.md)).
 - **Review findings.** `roborev-gate record --done` writes a roborev record next to its state (`internal/roborev/reviewrecord.go`, `<data>/roborev-review/<chain>/<attempt>/record.json`, one chain per round), and `review-index` (`internal/review/index.go`) puts it in `findings` next to the plan and spec records, as `pr_review` with `reviewer_source = roborev` and no `review_runs` row; the text stays in the records, where the scheduled job `reflect` reads it ([dispatcher](dispatcher.md), [review-index.md](../review-index.md)).
-- **Audits.** `internal/worktreeaudit` judges worktrees and branches (rows as data: `RowDoc`), `internal/checkinstr` checks the
+- **Audits.** `internal/worktreeaudit` judges worktrees and branches (rows as data: `RowDoc`; a merged PR is compared on its head commit, `forge.PullHead.HeadSHA`, unique work on file content, a session counts from a subdirectory and from another clone with the same `origin`), `internal/checkinstr` checks the
   instruction layer, `internal/hookcheck` checks every installed hook runs (with `Env.Quiet`, as `init` runs it: only deviations and one summary line; its CRLF step skips binary files and files `git check-ignore` names, such as `__pycache__/*.pyc`), and
   `internal/history` with `internal/transcripts` reads the Claude Code transcripts of a repo.
 - **Proving the gates.** `internal/canary` runs the real hooks on one canary case per blocking rule;
   `internal/packcontract` holds the contract tests on the skill text, and `internal/scriptcase` with
   `internal/procrun` replays the `gh` and `git` calls of the skill commands.
+- **Code language of the demo-video pack.** `internal/codelang` still checks `pack/**`; the Dutch example stories of `pack/demo-video` are the one exempt path (`code_language_exempt` in `lighthouse.toml`), and `internal/codelang/corpus_test.go` covers the pack's Python.
 
 ## Invariants
 
@@ -283,8 +284,8 @@ of shell, so one chain works on GitHub and GitLab and the scripts can be tested.
   `e2e/prepushscan_test.go:TestPrePushScanOtherGitleaksVersionRefuses` and
   `e2e/prepushscan_test.go:TestPrePushScanWithoutGitleaksRefusesEveryRemote`.
 - An unreadable Codex budget skips the roborev review; only a measured `fallback` turns to Claude, `internal/roborev/agent_test.go:TestReviewAgentKeepsUnreadableAsSkip`.
-- In a `version = "dev"` checkout `run.sh` builds the branch binary detached, never waits, and runs the previous binary meanwhile,
-  `e2e/runsh_test.go:TestRunShBuildsOnceAndNeverWaits` and `e2e/runsh_test.go:TestRunShRunsThePreviousBinaryDuringTheBuild`.
+- In a `version = "dev"` checkout `run.sh` builds the branch binary detached, never waits, and runs the previous binary meanwhile, `e2e/runsh_test.go:TestRunShBuildsOnceAndNeverWaits` and `e2e/runsh_test.go:TestRunShRunsThePreviousBinaryDuringTheBuild`.
+- A checkout binary that stops on a key of `lighthouse.toml` it does not know (a merge of main before the rebuild) is retried once with `lighthouse` on the PATH; when that binary does not know the key either, the hook blocks and names the binary, the key and the `use-path` marker, `e2e/runsh_unknownkey_test.go:TestRunShUnknownKeyRetriesWithThePathBinary` and `e2e/runsh_unknownkey_test.go:TestRunShUnknownKeyUnknownToBothBlocks`.
 - A binary of another version than the manifest still checks and notes it once per session, not COULD NOT CHECK,
   `internal/hook/hook_test.go:TestVersionNoticeOncePerSession`.
 - Without the `lighthouse` binary a blocking hook still blocks: `run.sh` says `COULD NOT CHECK: lighthouse not on PATH` (exit 2) for
@@ -339,7 +340,7 @@ of shell, so one chain works on GitHub and GitLab and the scripts can be tested.
 - `lighthouse forge advisory create` never falls back to an ordinary issue: denied or unavailable it exits non-zero and prints no ID, so
   a finding of a public repo stays in the chat, `internal/cli/forgecmd_write_test.go:TestAdvisoryCreateDeniedFailsWithoutOutput`.
 - A roborev record that cannot be written is a warning, never an error of `roborev-gate record`; a branch without `issue-<nr>-` writes none, and the record gives no `review_runs` row, `internal/roborev/record_test.go:TestRecordReviewRecordFailureIsWarning`, `internal/roborev/reviewrecord_test.go:TestNoTrajectoryNoRecord` and `internal/review/index_test.go:TestIndexRoborevNoReviewRun`.
-- The heading `transcript_none` in `pack/core/headings.toml` is the line a 🤖 Teruggegeven carries when a run on a node has no transcript link; `internal/protocol/render.go` writes it (no test yet).
+- The heading `transcript_none` in `pack/core/headings.toml` is the line a 🤖 Teruggegeven carries when a run on a node has no transcript link; `internal/protocol/render.go` writes it (no test yet). The heading `decision_question_question` in `pack/core/headings.toml` is the question of the `question` decision point; `internal/protocol/question.go` (`AgentAnswerPrompt`) renders the resume prompt after the agent adopted the recommended options, `internal/protocol/question_test.go:TestAgentAnswerPromptNamesTheDecision`.
 - No PR body crashes `prbody`, and a `Closes #N` line is found in any text around it (fuzz in CI, see [meta](meta.md)),
   `internal/prbody/fuzz_test.go:FuzzCheckBody`, `FuzzClosesTargetsFindsEmbedded`.
 
@@ -393,8 +394,7 @@ of shell, so one chain works on GitHub and GitLab and the scripts can be tested.
   itself, so the hash key of the existing logbooks stays put.
 - A gate's output goes to a temp file, never a pipe: `exec.Cmd.Wait` on a pipe waits for every
   grandchild: `internal/deadline/deadline_test.go:TestRunCaptureDoesNotWaitForAGrandchild`.
-- `mergeable: null` from GitHub (still computing) reads as `UNKNOWN`, never `CONFLICTING`:
-  `internal/forge/pr_test.go:TestMergeable`.
+- `mergeable: null` from GitHub (still computing) reads as `UNKNOWN`, never `CONFLICTING`: `internal/forge/pr_test.go:TestMergeable`.
 - gitleaks exits 0 on `fatal: Invalid revision range`, so the secret-scan workflow checks every
   endpoint itself (`git cat-file -e`) and falls back to `origin/<default>..<after>`, never to an
   empty range, `internal/packcontract/workflowsecretscan_test.go:TestSecretScanWorkflowPushRangeFallsBack`.

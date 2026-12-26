@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"net/http"
@@ -24,25 +25,44 @@ const (
 )
 
 // avSess is one session the fake agentsview lists; active is its last activity, which the
-// active_since filter compares.
+// active_since filter compares. version is its source_version and source its source_session_id
+// ("" is the id without the agent prefix); tok, when set, is the model and the token usage of
+// each of its messages, else gpt-5 with 10 input tokens.
 type avSess struct {
-	id, agent, cwd, parent string
-	active                 time.Time
+	id, agent, cwd, parent, version, source string
+	active                                  time.Time
+	tok                                     *avTok
 }
+
+// avTok is the model and the token usage of a message besides its output tokens.
+type avTok struct {
+	model                           string
+	input, cacheRead, cacheCreation int64
+}
+
+// avDefaultTok is the usage of a message of a session without tok.
+var avDefaultTok = &avTok{model: "gpt-5", input: 10}
 
 // avFake is agentsview: out holds per session id an assistant message per entry (its output
 // tokens), each at the session's active time.
 type avFake struct {
-	mu       sync.Mutex
-	sessions []avSess
-	out      map[string][]int64
-	status   int      // when set, every request answers it
-	queries  []string // the query of every sessions request
+	mu        sync.Mutex
+	sessions  []avSess
+	out       map[string][]int64
+	status    int      // when set, every request answers it
+	failAgent string   // when set, a sessions request for this agent answers 500
+	queries   []string // the query of every sessions request
+	requests  int      // every request, whatever its path
+	// failMessages maps a session id to the status its messages request answers.
+	failMessages map[string]int
+	// onMessages, when set, runs at every messages request, before the answer.
+	onMessages func()
 }
 
 func (f *avFake) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	f.requests++
 	if f.status != 0 {
 		http.Error(w, http.StatusText(f.status), f.status)
 		return
@@ -54,13 +74,32 @@ func (f *avFake) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write([]byte(`{"api_version":57}`))
 	case p == "/api/v1/sessions":
 		f.queries = append(f.queries, r.URL.RawQuery)
+		if f.failAgent != "" && r.URL.Query().Get("agent") == f.failAgent {
+			http.Error(w, "down", http.StatusInternalServerError)
+			return
+		}
 		_ = json.NewEncoder(w).Encode(map[string]any{"sessions": f.list(r)})
 	case strings.HasSuffix(p, "/messages"):
 		id := strings.TrimSuffix(strings.TrimPrefix(p, "/api/v1/sessions/"), "/messages")
+		if f.messagesFail(w, id) {
+			return
+		}
 		_ = json.NewEncoder(w).Encode(map[string]any{"messages": f.messages(r, id)})
 	default:
 		http.NotFound(w, r)
 	}
+}
+
+// messagesFail runs onMessages and answers the failing status of id, if it has one.
+func (f *avFake) messagesFail(w http.ResponseWriter, id string) bool {
+	if f.onMessages != nil {
+		f.onMessages()
+	}
+	code := f.failMessages[id]
+	if code != 0 {
+		http.Error(w, http.StatusText(code), code)
+	}
+	return code != 0
 }
 
 func (f *avFake) list(r *http.Request) []map[string]any {
@@ -73,9 +112,9 @@ func (f *avFake) list(r *http.Request) []map[string]any {
 		if s.agent != r.URL.Query().Get("agent") || s.active.Before(since) {
 			continue
 		}
-		raw := strings.TrimPrefix(s.id, s.agent+":")
+		raw := cmp.Or(s.source, strings.TrimPrefix(s.id, s.agent+":"))
 		out = append(out, map[string]any{"id": s.id, "source_session_id": raw, "agent": s.agent,
-			"cwd": s.cwd, "git_branch": "main", "started_at": s.active.Add(-time.Minute).Format(time.RFC3339),
+			"cwd": s.cwd, "git_branch": "main", "source_version": s.version, "started_at": s.active.Add(-time.Minute).Format(time.RFC3339),
 			"ended_at": s.active.Format(time.RFC3339), "parent_session_id": s.parent})
 	}
 	return out
@@ -84,9 +123,10 @@ func (f *avFake) list(r *http.Request) []map[string]any {
 func (f *avFake) messages(r *http.Request, id string) []map[string]any {
 	from, _ := strconv.Atoi(r.URL.Query().Get("from"))
 	var at time.Time
+	tok := avDefaultTok
 	for _, s := range f.sessions {
 		if s.id == id {
-			at = s.active
+			at, tok = s.active, cmp.Or(s.tok, avDefaultTok)
 		}
 	}
 	out := []map[string]any{}
@@ -95,8 +135,9 @@ func (f *avFake) messages(r *http.Request, id string) []map[string]any {
 			continue
 		}
 		out = append(out, map[string]any{"id": len(id)*1000 + i, "ordinal": i, "role": "assistant",
-			"model": "gpt-5", "timestamp": at.Format(time.RFC3339), "output_tokens": n,
-			"token_usage": map[string]any{"input_tokens": 10}})
+			"model": tok.model, "timestamp": at.Format(time.RFC3339), "output_tokens": n,
+			"token_usage": map[string]any{"input_tokens": tok.input, "cache_read_input_tokens": tok.cacheRead,
+				"cache_creation_input_tokens": tok.cacheCreation}})
 	}
 	return out
 }
@@ -197,6 +238,9 @@ func TestCollectAgentsview401(t *testing.T) {
 	agentsviewFailure(t, &avFake{status: http.StatusUnauthorized}, false, "auth_required")
 }
 
+// Claude Code is never collected through agentsview: its session comes from the transcript
+// alone. The collect pass lists Codex and OpenCode only; the one Claude listing is the
+// comparison (#1086), which writes no session.
 func TestCollectAgentsviewIgnoresClaude(t *testing.T) {
 	r := newTCRig(t)
 	f := &avFake{
@@ -204,14 +248,25 @@ func TestCollectAgentsviewIgnoresClaude(t *testing.T) {
 		out:      map[string][]int64{"claude:c1": {40}},
 	}
 	r.withAgentsview(f)
+	touch(t, r.project("-repo", "c1", r.repo, tcLine("c1", r.repo, 0, ""), tcLine("c1", r.repo, 1, "m1")), tcBase) // settled, so compared
 	r.mustRun(r.base()...)
-	if !r.empty(`SELECT count(*) FROM sessions`) {
-		t.Errorf("sessions = %v, want none: Claude Code is not read through agentsview in step 1", r.query(`SELECT count(*) FROM sessions`))
+	if got := r.query(`SELECT source || ' ' || harness FROM sessions`); strings.Join(got, ",") != "transcript claude-code" {
+		t.Errorf("sessions = %v, want only the transcript session: Claude Code is not read through agentsview", got)
 	}
+	if !r.empty(`SELECT count(*) FROM usage WHERE source = 'agentsview'`) {
+		t.Errorf("usage from agentsview = %v, want none", r.query(`SELECT count(*) FROM usage WHERE source = 'agentsview'`))
+	}
+	claude := 0
 	for _, q := range f.queries {
-		if !strings.Contains(q, "agent=codex") && !strings.Contains(q, "agent=opencode") {
+		switch {
+		case strings.Contains(q, "agent=claude"):
+			claude++
+		case !strings.Contains(q, "agent=codex") && !strings.Contains(q, "agent=opencode"):
 			t.Errorf("sessions request %q asks for another harness", q)
 		}
+	}
+	if claude != 1 {
+		t.Errorf("%d Claude listings, want 1 (the comparison only): %v", claude, f.queries)
 	}
 }
 
@@ -375,5 +430,34 @@ func TestCollectAgentsviewNoCodexSource(t *testing.T) {
 	}
 	if !strings.Contains(out, "agentsview leest geen Codex") {
 		t.Errorf("output lacks the reason:\n%s", out)
+	}
+}
+
+// `[agentsview] enabled = false` is its own state: the Claude session is still collected, no
+// request goes to the server and the status is disabled, not not_configured.
+func TestCollectAgentsviewDisabled(t *testing.T) {
+	const claudeKey = "s1"
+	r := newTCRig(t)
+	f := &avFake{
+		sessions: []avSess{{id: avRaw, agent: strings.SplitN(avRaw, ":", 2)[0], cwd: r.repo, active: tcBase}},
+		out:      map[string][]int64{avRaw: {40}},
+	}
+	srv := r.withAgentsview(f)
+	r.write(r.hostToml, "[agentsview]\nurl = \""+srv.URL+"\"\nenabled = false\n")
+	r.project("-repo", claudeKey, r.repo, tcLine(claudeKey, r.repo, 0, ""), tcLine(claudeKey, r.repo, 1, "m1"))
+	out := r.mustRun(r.base()...)
+	if s := r.status(); s != "disabled" {
+		t.Errorf("status %q, want disabled\n%s", s, out)
+	}
+	if got := r.query(`SELECT session_key FROM sessions`); len(got) != 1 || got[0] != claudeKey {
+		t.Errorf("sessions = %v, want only the Claude session s1", got)
+	}
+	if !r.empty(`SELECT count(*) FROM sessions WHERE harness = 'codex'`) {
+		t.Errorf("a Codex session was read while agentsview is off:\n%s", out)
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.requests != 0 {
+		t.Errorf("%d requests reached agentsview, want none while it is off", f.requests)
 	}
 }

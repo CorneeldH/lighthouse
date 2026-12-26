@@ -38,7 +38,7 @@ import (
 // tickEnv is what tick and gather read from the machine: the environment, the path of
 // host.toml, the GitHub API root, the clock, the forge workplace, the state directory, the
 // usage meter, the meminfo file and the subprocess runner. Only tests set ForgeURL, Now,
-// Workplace, StateDir, Meter, MemInfo and Run.
+// Workplace, StateDir, Meter, MemInfo, Pressure and Run.
 type tickEnv struct {
 	Getenv   func(string) string
 	HostToml string
@@ -53,6 +53,8 @@ type tickEnv struct {
 	Meter *usage.Meter
 	// MemInfo is the meminfo file of the memory brake; "" is /proc/meminfo.
 	MemInfo string
+	// Pressure is the PSI file of the memory-pressure brake; "" is /proc/pressure/memory.
+	Pressure string
 	// Run runs git for the workplace and the sweep; nil is workplace.ExecRunner.
 	Run workplace.Runner
 	// LsRemote is the sha of refs/heads/<branch> on origin as git sees it in dir, the measure of an
@@ -707,14 +709,14 @@ func applyActions(ctx context.Context, env tickEnv, db *sql.DB, cfg hostconfig.D
 		Workplace:      func(slug, node, profile string) workplace.Workplace { return places(repos[slug], node, profile) },
 		Run:            env.runner(),
 		MCPConfig:      func(profile string) string { return cfg.Profiles[profile].MCPConfig },
-		PermissionMode: permissionModeOf(cfg),
-		ScheduledJob:   scheduledJob(env, db, cfg, forges, repos),
-		Remote:         scheduledRemote(env, dir, repos),
-		RoundLimit:     func(slug string) string { return repos[slug].Controller.AtRoundLimit },
-		Labels:         func(slug string) repoconfig.Labels { return repos[slug].Labels },
-		Experiments:    declaredExperiments(repos),
-		StateDir:       dir,
-		MarkerDir:      markerDirs[0],
+		PermissionMode: permissionModeOf(cfg), MemoryMaxGB: cfg.MemoryMaxGB,
+		ScheduledJob: scheduledJob(env, db, cfg, forges, repos),
+		Remote:       scheduledRemote(env, dir, repos),
+		RoundLimit:   func(slug string) string { return repos[slug].Controller.AtRoundLimit },
+		Labels:       func(slug string) repoconfig.Labels { return repos[slug].Labels },
+		Experiments:  declaredExperiments(repos),
+		StateDir:     dir,
+		MarkerDir:    markerDirs[0],
 		RemoveMarker: func(session, key string) error {
 			return env.removeMarker(ctx, cfg, markerDirs, markerNode[session], session, key)
 		},
@@ -728,6 +730,7 @@ func applyActions(ctx context.Context, env tickEnv, db *sql.DB, cfg hostconfig.D
 		StartPusher:    env.startPusher(dir),
 		RepoDir:        func(slug string) string { return repos[slug].Dir },
 		ClassifyAnswer: env.lazyClassifier(),
+		JudgeQuestion:  env.lazyQuestionJudge(cfg.QuestionJudge),
 		WorkPaths: func(slug string) dispatch.WorkPaths {
 			return dispatch.WorkPaths{Specs: repos[slug].SpecsDir, Plans: repos[slug].PlansDir}
 		},
@@ -1010,10 +1013,26 @@ func (m *runProbe) measure(ctx context.Context, r runs.OpenRun) (stand workplace
 	if s.Permission, err = m.permission(ctx, r); err != nil {
 		return 0, false, dispatch.RunState{}, err
 	}
+	s.Unit = m.unit(ctx, r, s.Gone)
 	if s.PostFailed, err = m.postFailed(ctx, r); err != nil {
 		return 0, false, dispatch.RunState{}, err
 	}
 	return stand, measured, s, nil
+}
+
+// unit is the state of the run's process unit, nil when it is not measurable: a workplace without
+// units, a gone workspace, a run on a node, or a read that failed. A failed read never says
+// "gone": the run then stays as it was, and only the time rules apply.
+func (m *runProbe) unit(ctx context.Context, r runs.OpenRun, gone bool) *workplace.UnitState {
+	ur, ok := m.w.(workplace.UnitReader)
+	if !ok || gone || r.Node != "" || r.WorkplaceSession == "" {
+		return nil
+	}
+	st, err := ur.Unit(ctx, r.WorkspaceID)
+	if err != nil {
+		return nil
+	}
+	return &st
 }
 
 // postFailed is the post-failed note of the run, nil without one. It reads like permission: on a

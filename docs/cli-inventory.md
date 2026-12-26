@@ -180,6 +180,7 @@ Generated from the cobra tree by `TestCLIInventory`; do not edit by hand. Each c
 | `steer` | no | flag | yes | yes | none |
 | `telemetry` | no | group | group | group | group |
 | `telemetry collect` | no | it writes to lighthouse.db and prints one line per transcript it skipped | yes | yes | none |
+| `telemetry compare` | no | flag | yes | yes | none |
 | `telemetry components` | no | default | yes | yes | none |
 | `telemetry coverage` | no | default | yes | yes | none |
 | `telemetry timeline` | no | default | yes | yes | none |

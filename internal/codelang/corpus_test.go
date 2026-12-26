@@ -118,6 +118,9 @@ func TestCorpusHooksEnglish(t *testing.T) {
 
 func TestCorpusPackMarkdownEnglish(t *testing.T) {
 	files := walk(t, filepath.Join(repoRoot, "pack"), ".md")
+	// The example stories of the demo-video pack are Dutch on purpose (lighthouse.toml code_language_exempt).
+	examples := filepath.Join(repoRoot, "pack", "demo-video", "scripts", "demo_video", "example") + string(filepath.Separator)
+	files = slices.DeleteFunc(files, func(f string) bool { return strings.HasPrefix(f, examples) })
 	if found := scanFiles(t, "markdown", files); len(found) != 0 {
 		t.Errorf("findings:\n%s", strings.Join(found, "\n"))
 	}

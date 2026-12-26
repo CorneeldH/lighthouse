@@ -114,7 +114,7 @@ func branchVerdict(r Row, mods []string) Verdict {
 	case r.PRState != nil && *r.PRState == "open":
 		return Verdict{5, "⏸️", "PR #" + pyRepr(r.PRNumber) + " open", mods}
 	case r.PRState != nil && *r.PRState == "merged":
-		return Verdict{6, "✅", "safe to remove", mods}
+		return mergedVerdict(r, mods)
 	case !r.PRLookupOK:
 		return Verdict{7, "⚠️", "PR status unknown — check", mods}
 	case r.UniqueFiles == nil:
@@ -122,9 +122,23 @@ func branchVerdict(r Row, mods []string) Verdict {
 	case len(r.UniqueFiles) > 0:
 		return Verdict{7, "⚠️", fmt.Sprintf("unique work — review (%d files)", len(r.UniqueFiles)), mods}
 	case r.OwnCommits != nil && *r.OwnCommits == 0:
-		return Verdict{8, "✅", "empty — no own commits", mods}
+		// A branch of an issue that just started is empty too: it is never in the paste block.
+		return Verdict{7, "⚠️", "empty — no own commits, the issue may still be open — check", mods}
 	}
 	return Verdict{8, "✅", "safe to remove", mods}
+}
+
+// mergedVerdict is rank 6 for a merged PR whose head holds the whole branch. The PR is found by
+// branch name, so a commit pushed to the branch after the merge must show: its work is in no
+// merged PR. A head that could not be compared is unknown, never clean.
+func mergedVerdict(r Row, mods []string) Verdict {
+	switch {
+	case r.AfterMergeUnknown:
+		return Verdict{7, "⚠️", "merged PR head not comparable — check", mods}
+	case r.AfterMerge != nil && *r.AfterMerge > 0:
+		return Verdict{7, "⚠️", fmt.Sprintf("%d commits after the merge — review", *r.AfterMerge), mods}
+	}
+	return Verdict{6, "✅", "safe to remove", mods}
 }
 
 // squashArtefact explains an unpushed count that only reflects a squash-merge: the tip was
@@ -163,6 +177,14 @@ func unpushedVerdict(r Row, mods []string) (*Verdict, []string) {
 // Judge is the ladder of worktree_audit.judge: first hit wins, safety on top. Rank 3 and 4 sit
 // above rank 6, so a merged branch with a dirty tree or unpushed commits is never safe.
 func (p Policy) Judge(r Row, alive Alive) Verdict {
+	v := p.ladder(r, alive)
+	if r.SessionsUnknown && v.Safe() {
+		return Verdict{7, "⚠️", "session files unreadable — check", v.Modifiers}
+	}
+	return v
+}
+
+func (p Policy) ladder(r Row, alive Alive) Verdict {
 	if p.isProtected(r) {
 		return Verdict{1, "🔒", "never touch", nil}
 	}
