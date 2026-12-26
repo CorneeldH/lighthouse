@@ -100,7 +100,7 @@ func ruleTwoWaitLabels(is Issue, c ctx) *Finding {
 }
 
 func ruleActionWithBlock(is Issue, c ctx) *Finding {
-	if !c.has(c.labels.NeedsAction) || !(c.has(c.labels.BlockedIssue) || c.has(c.labels.BlockedExternal)) {
+	if !c.has(c.labels.NeedsAction) || (!c.has(c.labels.BlockedIssue) && !c.has(c.labels.BlockedExternal)) {
 		return nil
 	}
 	// The fix names blocked_issue, else blocked_external (the wait key of the repo).
