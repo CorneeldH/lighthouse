@@ -188,6 +188,7 @@ of shell, so one chain works on GitHub and GitLab and the scripts can be tested.
 
 ## Main flows
 
+- **Living docs in CI.** `pack/core/workflows/architecture-check.yml` runs `lighthouse architecture check` on a PR and on a push to the default branch; exit 1 and exit 3 make the job red, and without `[paths] architecture` the command prints `off` and stays green. The component `architecture-check` is off on `light`, on from `standard`; lighthouse itself keeps the step in `ci.yml` and turns the component off ([levende-docs.md](../levende-docs.md)).
 - **A hook call.** Claude Code runs `run.sh <hook>`, which runs `lighthouse hook <hook>`.
   `internal/hook` reads the stand of the component from the levels (`internal/levels`), skips an
   `off` hook, writes a `log` hook's verdict to `internal/levellog` (`Entries`, `ParseMoment` read
