@@ -69,6 +69,8 @@ type Lesson struct {
 	Issue                                        int
 	Again                                        bool
 	Note                                         string
+	// Raw is the block as written, heading to the line before the next heading.
+	Raw string
 	// carried is set by Check on a lesson of the open issue: its ids are those of the issue.
 	carried bool
 }
@@ -152,6 +154,7 @@ type block struct {
 	rejected, again    bool
 	issue              int
 	fields             map[string][]string
+	raw                []string
 }
 
 // resultParser is the state of one pass over the lines of a result.
@@ -188,6 +191,7 @@ func (p *resultParser) line(n int, line string) {
 		return
 	}
 	if p.cur != nil {
+		p.cur.raw = append(p.cur.raw, line)
 		p.blockLine(line)
 	}
 }
@@ -205,7 +209,7 @@ func (p *resultParser) open(n int, line string) {
 	} else {
 		p.keys[id] = true
 	}
-	p.cur = &block{section: p.section, name: m[1], key: m[2], line: n + 1, fields: map[string][]string{}}
+	p.cur = &block{section: p.section, name: m[1], key: m[2], line: n + 1, fields: map[string][]string{}, raw: []string{line}}
 }
 
 func (p *resultParser) blockLine(line string) {
@@ -241,6 +245,7 @@ func (p *resultParser) flush() {
 		return
 	}
 	l, err := lessonOf(b)
+	l.Raw = strings.TrimRight(strings.Join(b.raw, "\n"), "\n")
 	if err != nil {
 		p.fail("line %d: lesson %s: %w", b.line, b.key, err)
 	}

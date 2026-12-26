@@ -340,3 +340,18 @@ func TestFinishBodyErrorFailsRunWithOneComment(t *testing.T) {
 		t.Fatalf("%d comments, want 1", n)
 	}
 }
+
+func TestFinishCarriesTheAdoptMarker(t *testing.T) {
+	// Fails if a new scan in the open scan issue drops the candidate marker of an adopted issue that
+	// the new result still lists under still open, so the candidate would be open for adopt again.
+	r := scanRig(t)
+	r.seedScan(7, "open", "2026-08-01T05:00:00Z", "", scheduled.Marker{Run: "scan-20261001T0600", Base: "abc", First: "2026-08-01", Scans: 1},
+		resultDoc(candidate("A", "a", false), "- #31 — A "+candidateMarker("a")+"\n"))
+	r.writeResult(resultDoc(candidate("A", "a", false), "- #31 — A\n"))
+	if err := finish(t, r); err != nil {
+		t.Fatalf("Finish: %v", err)
+	}
+	if body := liveBody(t, r, 7); !strings.Contains(body, "- #31 — A "+candidateMarker("a")) {
+		t.Fatalf("body = %q, want the marker carried", body)
+	}
+}

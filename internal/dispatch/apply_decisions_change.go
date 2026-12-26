@@ -20,6 +20,8 @@ func (ap applier) applyDecision(ctx context.Context, a Action, res *Result) erro
 		return ap.questionDecide(ctx, a, res)
 	case KindResumeDecide:
 		return ap.resumeDecide(ctx, a, res)
+	case KindAdoptDecide:
+		return ap.adoptDecide(ctx, a, res)
 	case KindDecisionQuestion:
 		return ap.decisionQuestion(ctx, a)
 	case KindClaimDecision:

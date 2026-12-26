@@ -35,6 +35,7 @@ func TestKeyListsMatchLoaders(t *testing.T) {
 			"dispatch.forge.unit_prefix":            "str",
 			"dispatch.profiles":                     "table",
 			"dispatch.nodes":                        "table",
+			"dispatch.judges":                       "table",
 			"dispatch.question_judge.settings":      "str",
 			"dispatch.question_judge.env":           "list[str]",
 			"dispatch.workflow_push.token_file":     "str",

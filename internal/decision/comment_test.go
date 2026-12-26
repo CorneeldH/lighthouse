@@ -109,3 +109,14 @@ func TestCommentWithoutQuestionUnchanged(t *testing.T) {
 		t.Errorf("RenderComment = %q, want %q", got, want)
 	}
 }
+
+// Red when RenderComment prints the row-only Round.
+func TestCommentOmitsRound(t *testing.T) {
+	d := Decision{Point: PointAdopt, Object: ObjectCandidateOf("reflect", 7, "k"), Answer: AnswerAdopt, Decider: KindAgent, Round: "R1"}
+	text := RenderComment(d, "", "", "en")
+	for _, s := range []string{"R1", "round"} {
+		if strings.Contains(text, s) {
+			t.Errorf("comment contains %q:\n%s", s, text)
+		}
+	}
+}

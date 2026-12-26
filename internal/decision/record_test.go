@@ -6,7 +6,7 @@ import "testing"
 func TestRecordRoundTrip(t *testing.T) {
 	d := Decision{
 		Point: PointWorkflowMerge, Object: ObjectPR(57, "abc"), Answer: AnswerYes, Decider: KindHuman,
-		By: "someone", Request: "https://example.test/c/1", Advice: AnswerNo, Session: "s1",
+		By: "someone", Request: "https://example.test/c/1", Advice: AnswerNo, Session: "s1", Round: "R1",
 	}
 	got, ok := ParseRecord(d.JSON())
 	if !ok || got != d {
@@ -16,5 +16,14 @@ func TestRecordRoundTrip(t *testing.T) {
 		if _, ok := ParseRecord(bad); ok {
 			t.Errorf("ParseRecord(%q) ok", bad)
 		}
+	}
+}
+
+// Red when a record without "round" stops parsing to an empty Round.
+func TestParseRecordWithoutRound(t *testing.T) {
+	got, ok := ParseRecord(`{"point":"adopt","object":"o","answer":"adopt","decider":"agent"}`)
+	want := Decision{Point: PointAdopt, Object: "o", Answer: AnswerAdopt, Decider: KindAgent}
+	if !ok || got != want {
+		t.Errorf("ParseRecord = %+v, %v; want %+v", got, ok, want)
 	}
 }

@@ -60,24 +60,24 @@ func originDecisions(ctx context.Context, run workplace.Runner, repoDir, default
 	return at.settings, at.err
 }
 
-// effectiveDeciders is the decider of every point that [decisions] sets in s under host. A point
-// the table does not name has no entry: the pusher then gets no --decider and behaves as before
-// the decision points (spec §5.9). A fault in the setting of a point falls back to human and is
-// one report line; so is a workflow-push setting that contradicts host.toml.
-func effectiveDeciders(s decision.Settings, host *hostconfig.WorkflowPush,
-	judge *hostconfig.QuestionJudge, report io.Writer, slug string) map[string]decision.DeciderKind {
+// effectiveDeciders is the decider of every point that [decisions] sets in s under cfg (reviewers
+// and the judge of each point). A point the table does not name has no entry: the pusher then gets
+// no --decider and behaves as before the decision points (spec §5.9). A fault in the setting of a
+// point falls back to human and is one report line; so is a workflow-push setting that
+// contradicts host.toml.
+func effectiveDeciders(s decision.Settings, cfg hostconfig.Dispatch, report io.Writer, slug string) map[string]decision.DeciderKind {
 	out := map[string]decision.DeciderKind{}
 	for _, p := range decision.Points() {
 		if !named(s, p.Name) {
 			continue
 		}
-		kind, err := decision.Effective(p.Name, s, host, judge)
+		kind, err := decision.Effective(p.Name, s, cfg.WorkflowPush, cfg.JudgeOf(p.Name))
 		if err != nil {
 			_, _ = fmt.Fprintf(report, "lighthouse: decisions %s: %s\n", slug, oneLine(err))
 		}
 		out[p.Name] = kind
 	}
-	if msg, ok := decision.ReviewConflict(s, host); ok {
+	if msg, ok := decision.ReviewConflict(s, cfg.WorkflowPush); ok {
 		_, _ = fmt.Fprintf(report, "lighthouse: decisions %s: %s\n", slug, msg)
 	}
 	return out
@@ -101,5 +101,6 @@ func (e tickEnv) withDecisions(ctx context.Context, cfg hostconfig.Dispatch, rep
 		_, _ = fmt.Fprintf(report, "lighthouse: decisions %s: %s: no decision this tick\n", repo.Slug, in.DecisionsErr)
 		return
 	}
-	in.Deciders = effectiveDeciders(s, cfg.WorkflowPush, cfg.QuestionJudge, report, repo.Slug)
+	in.Deciders = effectiveDeciders(s, cfg, report, repo.Slug)
+	in.AdoptKinds = s.AdoptKinds
 }
