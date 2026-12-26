@@ -1783,6 +1783,7 @@ host. Per kandidaat, in deze volgorde; de eerste dichte rem geeft de uitstelteks
 | Usage | niet gemeten, of `session_pct` >= `halt_pct_session`, of `week_pct` >= `halt_pct_week` | `usage: not measured`, met een bekende fout `usage: not measured (since 16:05: no session window in /usage output)`, of `usage: session 87%, week 40%` |
 | Geheugen | `MemAvailable` niet gemeten, of `MemAvailable - n x reserve_per_run_gb < min_mem_available_gb` | `memory: MemAvailable not measured` of `memory: MemAvailable 9.5 GiB - 1 x 3 GiB < 8 GiB` |
 | Geheugendruk | PSI `full` `avg60` (uit `/proc/pressure/memory`) >= `max_mem_pressure_pct`; `0` = uit; niet gemeten = open | `memory: pressure full avg60 10.1 % >= 5.0 %` |
+| CPU-druk | PSI `some` `avg60` (uit `/proc/pressure/cpu`) >= `max_cpu_pressure_pct`; `0` = uit; niet gemeten = open | `cpu: pressure some avg60 30.0 % >= 25.0 %` |
 | Plekken | `in_use` plus de al toegelaten starts >= `slots` | `slots: 4 of 4 in use` |
 | Software | profiel `software`, en `software_in_use` plus de al toegelaten software-starts >= `max_software` | `software: 2 of 2 in use` |
 
@@ -1802,6 +1803,20 @@ host. Per kandidaat, in deze volgorde; de eerste dichte rem geeft de uitstelteks
   issue is een aangenomen waarde en de standaard 5.0 is een gekozen waarde, niet afgeleid uit metingen.
 - **Ruling AC4.** Een host met PSI boven 5.0 en zonder sleutel `max_mem_pressure_pct` stopt met
   starten: de rem staat standaard aan waar PSI leesbaar is. Wie dat niet wil, zet de sleutel op `0`.
+- **CPU-druk.** De rem stelt een start of hervatting uit als de CPU-druk van de host hoog is, ook
+  als het geheugen ruim genoeg is. Hij leest de regel `some` van `/proc/pressure/cpu` (PSI), niet
+  `full`: bij een hele host komt `full` voor CPU zelden voor, en `some` is het deel van de tijd dat
+  minstens één taak op CPU wacht. Reden voor `avg60`: een minuut volgt een aanhoudende toestand en
+  negeert een korte piek, net als bij geheugendruk. De standaard 25.0 ligt ruim boven de 3,4 % van
+  11:44 en is een gekozen waarde, niet afgeleid uit metingen. De rem geldt niet voor een handmatige
+  start, een run op een node of een lopende run. Een niet gemeten druk laat de rem open, zoals bij
+  geheugendruk, zodat macOS zich gedraagt als nu.
+- **Ruling CPU-druk.** De rem staat standaard aan waar PSI leesbaar is; `max_cpu_pressure_pct = 0`
+  zet hem uit. De rem houdt alleen nieuwe starts tegen en remt een lopende run niet af. Een
+  CPU-grens per run (CPUWeight/CPUQuota) valt buiten dit issue, omdat software-runs in de cgroup
+  van de gedeelde container draaien.
+- **Verband met `slots`.** Met een rem op CPU- en geheugendruk kan `slots` hoger staan, omdat de
+  rem de pieken opvangt; `slots` zelf verandert niet.
 - Een run op een node (zie *Nodes* hieronder) kent een eigen rem: geen geheugentoets (het geheugen is
   niet van deze host) en de plekken van die node in plaats van `slots`. De pauze, usage en software
   gelden voor elke run. Uitstelteksten: `slots: 2 of 2 in use on <naam>` en, als het profiel zijn node
@@ -1943,6 +1958,7 @@ slots = 4                    # lopende plus geparkeerde runs op de host
 max_software = 2             # runs tegelijk in het Software-profiel
 min_mem_available_gb = 8     # rem: MemAvailable - n x reserve >= min
 max_mem_pressure_pct = 5.0   # rem: PSI full avg60 < dit percentage; 0 = uit
+max_cpu_pressure_pct = 25.0  # rem: PSI some avg60 (CPU) < dit percentage; 0 = uit
 reserve_per_run_gb = 3       # reserve per lopende run
 memory_max_gb = 0            # geheugenlimiet van de unit van een run (MemoryMax), in GiB; 0 geeft er geen mee
 night = "21:00-08:00"        # venster voor `when: night`, lokale tijd
@@ -2136,7 +2152,7 @@ dat tijdens een run wijzigt, verplaatst die run dus niet. Een locatielabel dat n
 `locatie <waarde> onbekend` en `meer dan één locatielabel`. `[controller.locations]` zonder
 `[controller]` is een fout.
 
-`slots` en `max_software` zijn minstens 1, `min_mem_available_gb`, `reserve_per_run_gb`, `memory_max_gb` en `max_mem_pressure_pct` minstens 0 (een negatieve waarde is een fout; `max_mem_pressure_pct = 0` zet de drukrem uit).
+`slots` en `max_software` zijn minstens 1, `min_mem_available_gb`, `reserve_per_run_gb`, `memory_max_gb`, `max_mem_pressure_pct` en `max_cpu_pressure_pct` minstens 0 (een negatieve waarde is een fout; `max_mem_pressure_pct = 0` en `max_cpu_pressure_pct = 0` zetten de drukrem uit).
 
 **Geheugenlimiet, reserve en slots** (#1159). Drie getallen horen bij elkaar. `memory_max_gb` is wat één run
 echt mag gebruiken: de controller zet het als `memory_max` in de carrier, en een doel dat dat veld kent zet

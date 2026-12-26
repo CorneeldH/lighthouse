@@ -1,6 +1,8 @@
 package meminfo
 
 import (
+	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"testing"
@@ -34,6 +36,42 @@ func TestPressureFullAvg60(t *testing.T) {
 				t.Fatalf("got %v, want %v", got, tc.want)
 			}
 		})
+	}
+}
+
+func TestPressureAvg60Some(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "cpu")
+	content := "some avg10=1.00 avg60=3.40 avg300=2.00 total=1\nfull avg10=0.00 avg60=7.25 avg300=2.00 total=2\n"
+	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	got, err := PressureAvg60(path, "some")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != 3.4 {
+		t.Fatalf("got %v, want 3.4", got)
+	}
+}
+
+func TestPressureAvg60SomeOnly(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "cpu")
+	if err := os.WriteFile(path, []byte("some avg10=1.00 avg60=3.40 avg300=2.00 total=1\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	got, err := PressureAvg60(path, "some")
+	if err != nil || got != 3.4 {
+		t.Fatalf("some: got %v, err %v, want 3.4", got, err)
+	}
+	if _, err := PressureAvg60(path, "full"); err == nil {
+		t.Fatal("full on a some-only file: want an error")
+	}
+}
+
+func TestPressureAvg60Missing(t *testing.T) {
+	_, err := PressureAvg60(filepath.Join(t.TempDir(), "absent"), "some")
+	if !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("err = %v, want fs.ErrNotExist", err)
 	}
 }
 

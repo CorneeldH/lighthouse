@@ -69,6 +69,14 @@ func (e tickEnv) pressure() string {
 	return "/proc/pressure/memory"
 }
 
+// cpuPressure is CPUPressure, or /proc/pressure/cpu.
+func (e tickEnv) cpuPressure() string {
+	if e.CPUPressure != "" {
+		return e.CPUPressure
+	}
+	return "/proc/pressure/cpu"
+}
+
 // measureMemPressure sets b.MemPressurePct from the PSI file. A missing file (a kernel without PSI)
 // is silent; any other failure leaves it nil with one line on errOut. Both keep the brake open.
 func measureMemPressure(path string, b *dispatch.Brake, errOut io.Writer) {
@@ -81,14 +89,26 @@ func measureMemPressure(path string, b *dispatch.Brake, errOut io.Writer) {
 	}
 }
 
-// readHostFacts reads the pause flag, the usage, the free memory, the memory pressure, the runs
+// measureCPUPressure sets b.CPUPressurePct from the PSI cpu file ("some" line). A missing file is
+// silent; any other failure leaves it nil with one line on errOut. Both keep the brake open.
+func measureCPUPressure(path string, b *dispatch.Brake, errOut io.Writer) {
+	pct, err := meminfo.PressureAvg60(path, "some")
+	switch {
+	case err == nil:
+		b.CPUPressurePct = &pct
+	case !errors.Is(err, fs.ErrNotExist):
+		_, _ = fmt.Fprintf(errOut, "lighthouse: cpu pressure not measured: %s\n", oneLine(err))
+	}
+}
+
+// readHostFacts reads the pause flag, the usage, the free memory, the memory and CPU pressure, the runs
 // and the resume markers, those of this host and those of every node (GET markers through env's
 // serve clients). A run counts once: open, or parked (a controller marker whose last run is
 // resumable). A marker whose session has no run counts for nothing. An unreadable meter, marker
 // directory or database is an error, because the brake cannot check; a missing meminfo is not, it
 // only closes the memory brake. A missing PSI file leaves the pressure brake open without a word;
 // an unreadable or unparsable one leaves it open with one line on errOut. The pressure reading is
-// the explicit exception to "unmeasured keeps the brake closed". A node whose markers do not read
+// the explicit exception to "unmeasured keeps the brake closed", for memory and CPU alike. A node whose markers do not read
 // is not an error either: it gets a line on errOut and NodeSlots.Unmeasured, which closes its
 // brake for tick and lighthouse run alike.
 func readHostFacts(ctx context.Context, env tickEnv, db *sql.DB, cfg hostconfig.Dispatch, errOut io.Writer) (hostFacts, error) {
@@ -118,9 +138,11 @@ func readHostFacts(ctx context.Context, env tickEnv, db *sql.DB, cfg hostconfig.
 		Paused: paused, HaltPctSession: meter.Config.HaltPctSession, HaltPctWeek: meter.Config.HaltPctWeek,
 		MinMemAvailableGB: cfg.MinMemAvailableGB, ReservePerRunGB: cfg.ReservePerRunGB,
 		Slots: cfg.Slots, MaxSoftware: cfg.MaxSoftware, MaxMemPressurePct: cfg.MaxMemPressurePct,
+		MaxCPUPressurePct: cfg.MaxCPUPressurePct,
 	}
 	measureUsage(meter, &b)
 	measureMemPressure(env.pressure(), &b, errOut)
+	measureCPUPressure(env.cpuPressure(), &b, errOut)
 	if gib, err := meminfo.AvailableGiB(env.memInfo()); err == nil {
 		b.MemAvailableGiB = &gib
 	}
