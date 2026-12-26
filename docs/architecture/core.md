@@ -284,10 +284,8 @@ of shell, so one chain works on GitHub and GitLab and the scripts can be tested.
   `e2e/prepushscan_test.go:TestPrePushScanOtherGitleaksVersionRefuses` and
   `e2e/prepushscan_test.go:TestPrePushScanWithoutGitleaksRefusesEveryRemote`.
 - An unreadable Codex budget skips the roborev review; only a measured `fallback` turns to Claude, `internal/roborev/agent_test.go:TestReviewAgentKeepsUnreadableAsSkip`.
-- In a `version = "dev"` checkout `run.sh` builds the branch binary detached, never waits, and runs the previous binary meanwhile,
-  `e2e/runsh_test.go:TestRunShBuildsOnceAndNeverWaits` and `e2e/runsh_test.go:TestRunShRunsThePreviousBinaryDuringTheBuild`.
-- A checkout binary that stops on a key of `lighthouse.toml` it does not know (a merge of main before the rebuild) is retried once with `lighthouse` on the PATH; when that binary does not know the key either, the hook blocks and the message names the binary, the key and `.lighthouse/bin/use-path`,
-  `e2e/runsh_unknownkey_test.go:TestRunShUnknownKeyRetriesWithThePathBinary` and `e2e/runsh_unknownkey_test.go:TestRunShUnknownKeyUnknownToBothBlocks`.
+- In a `version = "dev"` checkout `run.sh` builds the branch binary detached, never waits, and runs the previous binary meanwhile, `e2e/runsh_test.go:TestRunShBuildsOnceAndNeverWaits` and `e2e/runsh_test.go:TestRunShRunsThePreviousBinaryDuringTheBuild`.
+- A checkout binary that stops on a key of `lighthouse.toml` it does not know (a merge of main before the rebuild) is retried once with `lighthouse` on the PATH; when that binary does not know the key either, the hook blocks and names the binary, the key and the `use-path` marker, `e2e/runsh_unknownkey_test.go:TestRunShUnknownKeyRetriesWithThePathBinary` and `e2e/runsh_unknownkey_test.go:TestRunShUnknownKeyUnknownToBothBlocks`.
 - A binary of another version than the manifest still checks and notes it once per session, not COULD NOT CHECK,
   `internal/hook/hook_test.go:TestVersionNoticeOncePerSession`.
 - Without the `lighthouse` binary a blocking hook still blocks: `run.sh` says `COULD NOT CHECK: lighthouse not on PATH` (exit 2) for
