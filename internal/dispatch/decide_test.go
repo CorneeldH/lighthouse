@@ -2213,3 +2213,51 @@ func TestDecisionPostFailedHandsBack(t *testing.T) {
 		t.Errorf("without the Returned: %q, want only the idle count", s)
 	}
 }
+
+// Classification: pure-logic. Fails when reservesSlot reserves for milestone work, a P0, a
+// weighted item, a fix-pr start, a usage resume or a resume, or stops reserving for a plain
+// start in a repo with milestones (also on a handoff trigger, P1 and P2).
+func TestPlannedReserve(t *testing.T) {
+	base := Item{RepoMilestones: true}
+	with := func(f func(*Item)) Item { it := base; f(&it); return it }
+	tests := []struct {
+		name string
+		it   Item
+		a    Action
+		hold bool
+		want bool
+	}{
+		{"plain start", base, Action{Kind: KindStart}, false, true},
+		{"handoff trigger", base, Action{Kind: KindStart, Trigger: triggerHandoff}, false, true},
+		{"P1", with(func(i *Item) { i.Priority = "P1" }), Action{Kind: KindStart}, false, true},
+		{"P2", with(func(i *Item) { i.Priority = "P2" }), Action{Kind: KindStart}, false, true},
+		{"open milestone", with(func(i *Item) { i.OpenMilestone = true }), Action{Kind: KindStart}, false, false},
+		{"prio weight", with(func(i *Item) { i.PrioWeight = 2 }), Action{Kind: KindStart}, false, false},
+		{"P0", with(func(i *Item) { i.Priority = "P0" }), Action{Kind: KindStart}, false, false},
+		{"repo without milestones", Item{}, Action{Kind: KindStart}, false, false},
+		{"fix-pr trigger", base, Action{Kind: KindStart, Trigger: triggerFixPR}, false, false},
+		{"usage holds slot", base, Action{Kind: KindStart, Trigger: triggerUsage}, true, false},
+		{"resume", base, Action{Kind: KindResume}, false, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := (issueCtx{it: tt.it}).reservesSlot(tt.a, tt.hold); got != tt.want {
+				t.Errorf("reservesSlot = %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
+
+// Classification: pure-logic. Fails when planned stops carrying reservesSlot into planned.reserve.
+func TestPlannedCarriesReserve(t *testing.T) {
+	c := placementCtx(nil, nil)
+	c.base = Action{Repo: "o/r", Issue: 7}
+	c.it.RepoMilestones = true
+	if p := c.planned(Action{Kind: KindStart, Repo: "o/r", Issue: 7}, c.now); p.Kind != KindStart || !p.reserve {
+		t.Errorf("planned = %+v, want a start with reserve", p)
+	}
+	c.it.OpenMilestone = true
+	if p := c.planned(Action{Kind: KindStart, Repo: "o/r", Issue: 7}, c.now); p.reserve {
+		t.Errorf("planned = %+v, want no reserve for milestone work", p)
+	}
+}
