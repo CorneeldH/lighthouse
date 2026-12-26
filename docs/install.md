@@ -970,6 +970,76 @@ bij *Inzet, kosten en tokens*, de herleiding van het traject van een reviewrecor
 [`review-index.md`](review-index.md). De indeling van trajecten die nog geen experiment kennen blijft
 `standard`; `runs.assignment` volgt het traject.
 
+## OTel-collector en fan-out
+
+Claude Code en Codex sturen hun eigen telemetrie (tokens, kosten) als OTLP naar een endpoint. De
+bron `otel` van [telemetry collect](telemetry-bronnen.md#stap-3-otel-821) leest die telemetrie uit
+bestanden; de lokale OTel-collector (`otelcol-contrib`) schrijft ze. Hij heeft niets te maken met
+de `telemetry collect`-pas zelf. `lighthouse init` stelt hem voor, na de vraag over agentsview, en
+de vraag komt alleen als `host.toml` nog geen `[otel_collector]`-tabel heeft.
+
+**Wat hij doet.** De collector luistert op `127.0.0.1:4317` (gRPC) en `127.0.0.1:4318` (HTTP) en
+schrijft één bestand, `lighthouse-logs.jsonl` in `[telemetry] otel_dir` (bij het ja ontbreekt die
+sleutel? dan stelt init `<state>/otel` voor en zet hem in `host.toml`). Daarin komen alleen de
+logrecords die de ingest leest: `api_request` van Claude Code en `codex.sse_event` met
+`response.completed` van Codex. De ruis van Codex gaat eruit. Van elk record blijven alleen de
+attributen over die de ingest leest; metrics en spans bereiken het bestand nooit. `user.*` en
+`organization.id` verdwijnen dus uit het bestand van lighthouse. Faalt een filter- of
+stripstatement, dan valt de batch weg in plaats van ongestript door te gaan.
+
+**Fan-out.** Voor wie al een endpoint gebruikt (een eigen collector, een observability-dienst)
+verandert er niets in wat daar aankomt. De collector heeft naast de lighthouse-pijplijn een tweede
+pijplijn per signaal (logs, traces, metrics) die de stroom ongewijzigd doorstuurt, met alle
+attributen. Init leest het huidige `OTEL_EXPORTER_OTLP_ENDPOINT` uit `settings.json` en vraagt of
+het als `forward` moet dienen; met `--yes` wordt nooit doorgestuurd. Het staat dan in `host.toml`:
+
+```toml
+[otel_collector]
+enabled = true            # zonder deze sleutel telt een lege tabel als ja
+forward = "https://otel.example.invalid:4318"
+forward_protocol = "http" # of "grpc"; standaard http
+headers = ["Authorization"]   # alleen namen
+max_size_mb = 50          # standaard 50
+max_age_days = 7          # standaard 7
+```
+
+Een `forward` dat naar de eigen ontvanger van de collector wijst (lus) of geen http(s)-URL is,
+wordt geweigerd. Een `enabled = false` legt het nee vast, zodat init niet opnieuw vraagt.
+
+**Headers.** `OTEL_EXPORTER_OTLP_HEADERS` bevat waarden die geheim kunnen zijn. Init neemt daarvan
+alleen de namen over in `headers`; de config verwijst per header naar de omgevingsvariabele
+`LIGHTHOUSE_OTEL_FORWARD_<NAAM>` (hoofdletters, `-` wordt `_`). Init toont per header welke
+variabele je zelf in `~/.config/lighthouse/otelcol.env` zet; het schrijft nooit een waarde. De unit
+laadt dat bestand (optioneel), want een systemd-dienst erft de omgeving van je shell niet.
+
+**Bestanden.** Naast `host.toml` schrijft init `~/.config/lighthouse/otelcol.yaml` (0600) en maakt
+het `otel_dir` aan (0700); de collector schrijft zijn bestanden met `UMask=0077`. Het bestand
+roteert op `max_size_mb` en `max_age_days`, met hooguit drie oude bestanden.
+
+**Starten.** Met een draaiende `systemctl --user` schrijft init de unit
+`~/.config/systemd/user/lighthouse-otelcol.service` en toont het commando; het start niets zelf:
+
+```bash
+systemctl --user enable --now lighthouse-otelcol.service
+```
+
+Zonder systemd schrijft init geen unit en toont het `otelcol-contrib --config=<pad naar otelcol.yaml>`
+om zelf te starten. De binary moet op het `PATH` staan; `otelcol-contrib` is in `lighthouse.toml`
+gepind (`[pins.otelcol-contrib]`) en de unit verwijst naar het pad dat init vond. Init schrijft
+`settings.json` nooit: het toont de regel die je zelf onder `env` zet,
+`OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4318` (4317 bij gRPC). Zet bij een bestaand endpoint
+eerst `forward` en daarna pas die regel, anders ontvangt het oude endpoint niets meer.
+
+**Waarschuwing.** `lighthouse host-check` en de tick melden op stderr één regel als
+`[otel_collector]` aan staat en niets luistert op `127.0.0.1:4317`. Dat verandert geen exitcode en
+stopt geen run.
+
+**Grenzen.** Het bestand bevat alleen wat de ingest leest. Een host zonder collector, of met
+`enabled = false`, leest niets, ook niet via een ander pad dan `otel_dir`. `init --upgrade` vraagt
+niets en noteert alleen dat de tabel ontbreekt. De bewijzen (geen persoonsgegevens in het bestand,
+ongewijzigd forward, rechten, rotatie) staan in `internal/otelcollector/proof_test.go`; ze draaien
+met `LIGHTHOUSE_OTELCOL_BIN` op een host met de binary en worden anders overgeslagen.
+
 ## Send to a hub
 
 A work machine (the laptop where sessions run) can send its level log and its telemetry to the hub, the

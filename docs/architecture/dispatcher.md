@@ -12,6 +12,7 @@ packages:
   - internal/meminfo
   - internal/nodeapi
   - internal/nodeserve
+  - internal/otelcollector
   - internal/pusher
   - internal/repoconfig
   - internal/review/compare
@@ -48,6 +49,7 @@ packages:
 | [internal/meminfo](../../internal/meminfo) | Package meminfo reads available memory from a /proc/meminfo-shaped file and the memory pressure (PSI full avg60) from a /proc/pressure/memory-shaped file. |
 | [internal/nodeapi](../../internal/nodeapi) | Package nodeapi is the wire contract between the tick and lighthouse serve on a kenn-forge node: the route paths, the version and the bodies both sides share. |
 | [internal/nodeserve](../../internal/nodeserve) | Package nodeserve is the node-API of lighthouse serve on a kenn-forge node: what the tick does locally on self, serve does here for a run on this node. |
+| [internal/otelcollector](../../internal/otelcollector) | Package otelcollector generates the configuration of the local OpenTelemetry collector (otelcol-contrib) that receives the harness telemetry, strips it down to what the ingest reads and writes it to <otel_dir>. |
 | [internal/pusher](../../internal/pusher) | Package pusher is the deterministic step that pushes workflow changes for a controller run: the run's worktree is untrusted input, so every check reads the pusher's own bare clone. |
 | [internal/repoconfig](../../internal/repoconfig) | Package repoconfig reads the parts of a served repository's lighthouse.toml that lighthouse tick needs: the forge slug, the board, and the [controller] table. |
 | [internal/review/compare](../../internal/review/compare) | Package compare reads the review records for the first comparison of #573: what the second reviewer adds to the first. |
@@ -270,12 +272,10 @@ The `adopt` point (#1083): the action is repo-level, with no issue and no slot. 
 - A second store for reflect lessons, or a fixed finding key Go counts: the decision issue is all a round keeps, and a key list would become a second taxonomy; the agent clusters, Go counts trajectories.
 - Fix-pr or a resume for a scheduled run: a fresh start next period is simpler.
 - Freeing a slot only after a successful stop: it couples every start to its closing run.
-- The pusher inline in the tick: a review takes minutes and the token would live in the tick.
-- The tick spotting unpushed workflow commits itself: guesswork; `next: push-workflows` is explicit.
+- The pusher inline in the tick: a review takes minutes and the token would live in the tick. The tick spotting unpushed workflow commits itself: guesswork; `next: push-workflows` is explicit.
 - A run declaring that a workflow fits the intent: the run would judge its own work.
 - The answer classifier before the git check: `ok` on a pushed SHA would run the pusher for nothing.
-- Stored waiting-time columns per trajectory: a second store of what `runs` already knows.
-- Reading a run's cause back from its stored prompt: the prompt text would become a storage format.
+- Stored waiting-time columns per trajectory (a second store of what `runs` already knows), or reading a run's cause back from its stored prompt (the prompt text would become a storage format).
 - A `seen_at` column or notification table for failed scheduled runs: a forgotten close path would fail silently; the unseen list is a query over `runs`.
 - Workspace cleanup inside the pure decide: decide runs only for a due repo.
 

@@ -165,7 +165,7 @@ version = "0.52.0"
 tag_prefix = "v"
 version_url = "http://127.0.0.1:8080/api/v1/version"
 
-# otelcol-contrib draait als lokale OTel-collector (docs/architecture/otelcollector.md). Alleen de
+# otelcol-contrib draait als lokale OTel-collector (docs/install.md, OTel-collector en fan-out). Alleen de
 # tags `v<versie>` tellen; de releases-repo draagt ook `cmd/builder/v...`. Zonder binary op het PATH
 # geeft `pins check` lokaal een foutrij `is not on PATH`.
 [pins.otelcol-contrib]
