@@ -118,7 +118,7 @@ Generated from the cobra tree by `TestCLIInventory`; do not edit by hand. Each c
 | `level` | no | flag | yes | yes | none |
 | `level log` | no | flag | yes | yes | none |
 | `lint` | no | a parent command: without a subcommand it only reports a usage error | a parent command: the examples belong to its subcommands | yes | none |
-| `lint check` | no | → #988 | yes | yes | none |
+| `lint check` | no | flag | yes | yes | none |
 | `map` | no | group | group | group | group |
 | `map check` | no | flag | yes | yes | none |
 | `map generate` | no | it writes files or forge state and prints one confirmation line; the exit code is the result | yes | yes | none |

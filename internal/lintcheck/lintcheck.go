@@ -65,6 +65,60 @@ type Options struct {
 	Checkers map[Lang]Checker
 }
 
+// Event is one line of a run in the order it is reported: a stdout line (a finding or a wired
+// linter), or the stderr line of something that could not be checked (Err set).
+type Event struct {
+	Line string
+	Err  bool
+}
+
+// Result is what Check found: the findings, the linters that are fully wired ("go", or
+// "node (web)" for a Node root), the reasons something could not be checked, and the lines in the
+// order Print writes them.
+type Result struct {
+	Findings  []Finding
+	Wired     []string
+	Unchecked []string
+	Events    []Event
+}
+
+func (r *Result) addUnchecked(err error) {
+	r.Unchecked = append(r.Unchecked, err.Error())
+	r.Events = append(r.Events, Event{Line: uncheckedLine(err), Err: true})
+}
+
+// Code is the exit code of the run: 1 for a finding, gate.Unchecked when something could not be
+// checked and nothing was found, else 0.
+func (r Result) Code() int {
+	switch {
+	case len(r.Findings) > 0:
+		return 1
+	case len(r.Unchecked) > 0:
+		return gate.Unchecked
+	}
+	return 0
+}
+
+// Print writes the lines of the run: stdout lines to stdout, the unchecked lines to stderr.
+func (r Result) Print(stdout, stderr io.Writer) {
+	for _, e := range r.Events {
+		w := stdout
+		if e.Err {
+			w = stderr
+		}
+		_, _ = fmt.Fprintln(w, e.Line)
+	}
+}
+
+// PrintCouldNotCheck writes the stderr line of a run that could not start.
+func PrintCouldNotCheck(w io.Writer, err error) {
+	_, _ = fmt.Fprintln(w, uncheckedLine(err))
+}
+
+func uncheckedLine(err error) string {
+	return fmt.Sprintf("lint check: COULD NOT CHECK — %v", err)
+}
+
 // Run checks every language in scope. It returns 0 (all wired), 1 (a finding) or gate.Unchecked
 // (something could not be checked and nothing was found); 1 wins over 3, 3 over 0.
 func Run(o Options, env Env) int {
@@ -77,51 +131,54 @@ func Run(o Options, env Env) int {
 	if env.Stderr == nil {
 		env.Stderr = io.Discard
 	}
+	res, err := Check(o, env)
+	if err != nil {
+		PrintCouldNotCheck(env.Stderr, err)
+		return gate.Unchecked
+	}
+	res.Print(env.Stdout, env.Stderr)
+	return res.Code()
+}
+
+// Check is Run without the printing. The error means the run could not start (the manifest is
+// unreadable); a directory that cannot be checked is in Result.Unchecked.
+func Check(o Options, env Env) (Result, error) {
+	if env.Root == "" {
+		env.Root = o.Root
+	}
 	languages := o.Langs
 	if len(languages) == 0 {
 		var err error
 		if languages, err = manifestLanguages(o.Root); err != nil {
-			unchecked(env, err)
-			return gate.Unchecked
+			return Result{}, err
 		}
 	}
-	found, notChecked := false, false
+	var res Result
 	for _, l := range languages {
-		f, n := checkLanguage(o, env, l)
-		found, notChecked = found || f, notChecked || n
+		checkLanguage(o, env, l, &res)
 	}
-	switch {
-	case found:
-		return 1
-	case notChecked:
-		return gate.Unchecked
-	}
-	return 0
+	return res, nil
 }
 
-// checkLanguage checks every directory of one language and prints what it finds; found is true for a
-// finding, notChecked for a directory that could not be checked.
-func checkLanguage(o Options, env Env, l Lang) (found, notChecked bool) {
+// checkLanguage checks every directory of one language into res.
+func checkLanguage(o Options, env Env, l Lang, res *Result) {
 	dirs, err := dirsOf(o, l)
 	if err != nil {
-		unchecked(env, err)
-		return false, true
+		res.addUnchecked(err)
+		return
 	}
 	for _, d := range dirs {
 		findings, wired, err := checkOne(o.Checkers[l], l, d, env)
 		if err != nil {
-			unchecked(env, err)
-			notChecked = true
+			res.addUnchecked(err)
 			continue
 		}
-		found = printDir(env, d, findings, wired) || found
+		addDir(res, d, findings, wired)
 	}
-	return found, notChecked
 }
 
-// printDir prints the findings of one directory in file and line order, then the linters wired
-// there; it reports whether there was a finding.
-func printDir(env Env, d string, findings []Finding, wired []string) bool {
+// addDir adds the findings of one directory in file and line order, then the linters wired there.
+func addDir(res *Result, d string, findings []Finding, wired []string) {
 	sort.SliceStable(findings, func(i, j int) bool {
 		if findings[i].File != findings[j].File {
 			return findings[i].File < findings[j].File
@@ -130,24 +187,26 @@ func printDir(env Env, d string, findings []Finding, wired []string) bool {
 	})
 	missing := map[string]bool{}
 	for _, f := range findings {
-		_, _ = fmt.Fprintln(env.Stdout, FormatFinding(f))
+		res.Findings = append(res.Findings, f)
+		res.Events = append(res.Events, Event{Line: FormatFinding(f)})
 		missing[f.Linter] = true
 	}
 	for _, w := range wired {
 		if missing[w] {
 			continue // a linter with a finding in this directory is not wired here
 		}
-		if nd := path.Clean(filepath.ToSlash(d)); nd == "." {
-			_, _ = fmt.Fprintf(env.Stdout, "%s: wired\n", w)
-		} else {
-			_, _ = fmt.Fprintf(env.Stdout, "%s: wired (%s)\n", w, nd)
-		}
+		addWired(res, w, path.Clean(filepath.ToSlash(d)))
 	}
-	return len(findings) > 0
 }
 
-func unchecked(env Env, err error) {
-	_, _ = fmt.Fprintf(env.Stderr, "lint check: COULD NOT CHECK — %v\n", err)
+func addWired(res *Result, linter, dir string) {
+	if dir == "." {
+		res.Wired = append(res.Wired, linter)
+		res.Events = append(res.Events, Event{Line: linter + ": wired"})
+		return
+	}
+	res.Wired = append(res.Wired, fmt.Sprintf("%s (%s)", linter, dir))
+	res.Events = append(res.Events, Event{Line: fmt.Sprintf("%s: wired (%s)", linter, dir)})
 }
 
 func dirsOf(o Options, l Lang) ([]string, error) {
