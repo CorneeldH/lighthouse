@@ -473,7 +473,7 @@ func TestReadBudgetFallbackCarriesWindowAndThresholds(t *testing.T) {
 	writeConfig(t, "")
 	out, code, _ := ReadBudget(context.Background(), readOf(farState(92, 41), nil, nil))
 	want := BudgetOutcome{
-		Decision: "fallback", Reason: "5h 92% ≥ 90%", Window: str("codex-5h"), ResetAt: str(farS),
+		Decision: "fallback", Reason: "5h 92% ≥ 90% " + fromRepo, Window: str("codex-5h"), ResetAt: str(farS),
 		SessionPct: pctp(92), WeekPct: pctp(41), Source: str("app-server"), LowerBound: new(bool),
 		Thresholds: &BudgetThresholds{Session: 90, Week: 95},
 	}
@@ -498,7 +498,7 @@ func TestReadBudgetUsesTheConfiguredValues(t *testing.T) {
 	writeConfig(t, "[codex_usage]\nreview_pct_session = 50\nreview_pct_week = 60\napp_server_timeout_seconds = 7\n")
 	var timeout time.Duration
 	out, code, _ := ReadBudget(context.Background(), readOf(farState(55, 10), nil, &timeout))
-	if code != 6 || out.Reason != "5h 55% ≥ 50%" || *out.Thresholds != (BudgetThresholds{Session: 50, Week: 60}) {
+	if code != 6 || out.Reason != "5h 55% ≥ 50% "+fromRepo || *out.Thresholds != (BudgetThresholds{Session: 50, Week: 60}) {
 		t.Errorf("code = %d, got %+v", code, out)
 	}
 	if timeout != 7*time.Second {
@@ -608,5 +608,94 @@ func TestLoadBudgetConfigHostErrorKeepsTimeout(t *testing.T) {
 	}
 	if cfg.Timeout != 7*time.Second || cfg.ReviewWeek != 40 || cfg.WeekSource != sourceRepo {
 		t.Errorf("cfg = %+v", cfg)
+	}
+}
+
+const (
+	hostLimitPrefix       = "host limit: "
+	decisionFallback      = "fallback"
+	decisionNotMeasurable = "not_measurable"
+	fromHost              = "(limit from host)"
+	fromRepo              = "(limit from repo)"
+)
+
+const brokenHostLimit = "[codex_usage]\nreview_pct_week = 500\n"
+
+func TestReadBudgetHostZeroFallsBack(t *testing.T) {
+	writeConfig(t, sessionKey+"90\n")
+	setHostLimits(t, sessionKey+"0\n")
+	out, code, stderr := ReadBudget(context.Background(), readOf(farState(12, 10), nil, nil))
+	if code != 6 || out.Decision != decisionFallback || !strings.HasSuffix(out.Reason, fromHost) || stderr != "" {
+		t.Errorf("code = %d, outcome = %+v, stderr = %q", code, out, stderr)
+	}
+}
+
+func TestReadBudgetRepoLimitNamedInReason(t *testing.T) {
+	writeConfig(t, sessionKey+"10\n")
+	setHostLimits(t, sessionKey+"95\n")
+	out, code, _ := ReadBudget(context.Background(), readOf(farState(12, 10), nil, nil))
+	if code != 6 || !strings.HasSuffix(out.Reason, fromRepo) {
+		t.Errorf("code = %d, outcome = %+v", code, out)
+	}
+}
+
+func TestReadBudgetWeekWindowNamesItsOwnSource(t *testing.T) {
+	writeConfig(t, sessionKey+"90\nreview_pct_week = 95\n")
+	setHostLimits(t, weekKey+"20\n")
+	out, _, _ := ReadBudget(context.Background(), readOf(farState(10, 30), nil, nil))
+	if out.Decision != decisionFallback || !strings.HasSuffix(out.Reason, fromHost) {
+		t.Errorf("outcome = %+v", out)
+	}
+}
+
+func TestReadBudgetHostBrokenIsFallback(t *testing.T) {
+	writeConfig(t, sessionKey+"90\n")
+	setHostLimits(t, brokenHostLimit)
+	called := false
+	read := func(context.Context, time.Duration) (CodexState, error) { called = true; return CodexState{}, nil }
+	out, code, stderr := ReadBudget(context.Background(), read)
+	if code != 6 || out.Decision != decisionFallback || out.Thresholds == nil || out.Thresholds.Session != 90 {
+		t.Errorf("code = %d, outcome = %+v", code, out)
+	}
+	if !strings.HasPrefix(out.Reason, "host limit unreadable: ") || strings.Contains(out.Reason, hostLimitPrefix) {
+		t.Errorf("reason = %q", out.Reason)
+	}
+	if !strings.HasPrefix(stderr, "codex-usage: "+hostLimitPrefix) || strings.Count(stderr, "host limit") != 1 {
+		t.Errorf("stderr = %q", stderr)
+	}
+	if called {
+		t.Error("read was called with a broken host limit")
+	}
+}
+
+func TestReadBudgetRepoConfigBrokenStillNotMeasurable(t *testing.T) {
+	writeConfig(t, "[codex_usage]\nreview_pct_week = \"x\"\n")
+	setHostLimits(t, brokenHostLimit)
+	out, code, _ := ReadBudget(context.Background(), readOf(farState(10, 10), nil, nil))
+	if code != 0 || out.Decision != decisionNotMeasurable {
+		t.Errorf("code = %d, outcome = %+v", code, out)
+	}
+}
+
+func TestReadBudgetNoHostUnchanged(t *testing.T) {
+	writeConfig(t, "")
+	out, code, _ := ReadBudget(context.Background(), readOf(farState(92, 41), nil, nil))
+	if code != 6 || out.Reason != "5h 92% ≥ 90% "+fromRepo {
+		t.Errorf("code = %d, outcome = %+v", code, out)
+	}
+}
+
+func TestReadCodexHostBrokenKeepsRepoTimeout(t *testing.T) {
+	writeConfig(t, "[codex_usage]\napp_server_timeout_seconds = 7\n")
+	setHostLimits(t, brokenHostLimit)
+	if got := configuredTimeout(); got != 7*time.Second {
+		t.Errorf("timeout = %v, want 7s", got)
+	}
+}
+
+func TestReadCodexRepoConfigBrokenUsesDefaultTimeout(t *testing.T) {
+	writeConfig(t, "[codex_usage]\nreview_pct_week = \"x\"\n")
+	if got := configuredTimeout(); got != codexTimeout {
+		t.Errorf("timeout = %v, want default", got)
 	}
 }

@@ -96,8 +96,8 @@ func TestReviewRunBudgetUsesTheThresholdsOfTheRepoConfig(t *testing.T) {
 		budget  string
 		runs    bool
 	}{
-		{"above the session threshold", 50, 6, "CODEX_BUDGET: fallback — 5h 50% ≥ 40%\n",
-			`{"decision":"fallback","reason":"5h 50% ≥ 40%","window":"codex-5h","reset_at":"2099-01-01T05:00:00Z",` +
+		{"above the session threshold", 50, 6, "CODEX_BUDGET: fallback — 5h 50% ≥ 40% (limit from repo)\n",
+			`{"decision":"fallback","reason":"5h 50% ≥ 40% (limit from repo)","window":"codex-5h","reset_at":"2099-01-01T05:00:00Z",` +
 				`"session_pct":50,"week_pct":1,"source":"app-server","lower_bound":false,"thresholds":{"session":40,"week":95},"reset_credits":null}` + "\n", false},
 		{"below the session threshold", 10, 0, "",
 			`{"decision":"codex","reason":"ok: 5h 10%, week 1%","window":null,"reset_at":null,` +

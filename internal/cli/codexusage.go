@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"time"
@@ -39,7 +40,8 @@ func newCodexUsageCommand(read func(context.Context, time.Duration) (usage.Codex
 			return printCodex(cmd.Context(), cmd.OutOrStdout(), cmd.ErrOrStderr(),
 				func(ctx context.Context) (usage.CodexState, error) {
 					cfg, err := usage.LoadBudgetConfig()
-					if err != nil {
+					var hostErr *usage.HostLimitError
+					if err != nil && !errors.As(err, &hostErr) {
 						return usage.CodexState{}, fmt.Errorf("config: %w", err)
 					}
 					return read(ctx, cfg.Timeout)
@@ -53,7 +55,8 @@ func newCodexUsageCommand(read func(context.Context, time.Duration) (usage.Codex
 		Short:       "Decide before a review round: codex or fallback (exit 0/6)",
 		Long: "Print one JSON object (decision, reason, window, reset_at, session_pct, week_pct, source,\n" +
 			"lower_bound, thresholds, reset_credits). It writes no marker and asks no question. A broken config\n" +
-			"is not_measurable, with a line on stderr, and still exits 0.\n\n" +
+			"is not_measurable, with a line on stderr, and still exits 0. A host limit that cannot be read is a\n" +
+			"fallback (exit 6): the reason names the limit source (host or repo).\n\n" +
 			"Exit: 0 codex, or not measurable | 2 wrong usage | 6 fallback.",
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			outcome, code, stderr := usage.ReadBudget(cmd.Context(), read)

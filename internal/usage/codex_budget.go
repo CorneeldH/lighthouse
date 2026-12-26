@@ -2,6 +2,7 @@ package usage
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"time"
@@ -168,6 +169,10 @@ func (c BudgetConfig) withHostLimits() (BudgetConfig, error) {
 // A broken config gives not_measurable, a stderr line and no read.
 func ReadBudget(ctx context.Context, read func(context.Context, time.Duration) (CodexState, error)) (outcome BudgetOutcome, code int, stderr string) {
 	cfg, err := LoadBudgetConfig()
+	var hostErr *HostLimitError
+	if errors.As(err, &hostErr) {
+		return hostFallback(cfg, hostErr), 6, fmt.Sprintf("codex-usage: %v\n", hostErr)
+	}
 	if err != nil {
 		// The 0/6 contract stays, but a broken config must not be only in the JSON.
 		return BudgetOutcome{Decision: "not_measurable", Reason: fmt.Sprintf("not measurable: config: %v", err)},
@@ -187,6 +192,25 @@ func ReadBudget(ctx context.Context, read func(context.Context, time.Duration) (
 	}
 	if outcome.Decision == "fallback" {
 		code = 6
+		outcome.Reason += " (limit from " + limitSource(cfg, outcome.Window) + ")"
 	}
 	return outcome, code, ""
+}
+
+// hostFallback is the outcome for a host limit that cannot be read: the repo limits stand
+// in the thresholds, and the reading is not taken.
+func hostFallback(cfg BudgetConfig, err *HostLimitError) BudgetOutcome {
+	return BudgetOutcome{
+		Decision:   "fallback",
+		Reason:     "host limit unreadable: " + err.Err.Error(),
+		Thresholds: &BudgetThresholds{Session: cfg.ReviewSession, Week: cfg.ReviewWeek},
+	}
+}
+
+// limitSource names where the limit of the window that decided came from.
+func limitSource(cfg BudgetConfig, window *string) string {
+	if window != nil && *window == "codex-week" {
+		return cfg.WeekSource
+	}
+	return cfg.SessionSource
 }

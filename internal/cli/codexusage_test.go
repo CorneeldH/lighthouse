@@ -139,7 +139,7 @@ func TestCodexUsageBudgetOneLineAndExitCode(t *testing.T) {
 func TestCodexUsageBudgetPrintsRawUTF8(t *testing.T) {
 	writeCodexConfig(t, "")
 	got := runCodexUsage(t, readOK(codexReading(92, 41)), "budget")
-	if !strings.Contains(got.stdout, `"reason":"5h 92% ≥ 90%"`) {
+	if !strings.Contains(got.stdout, `"reason":"5h 92% ≥ 90% (limit from repo)"`) {
 		t.Errorf("stdout = %q", got.stdout)
 	}
 }
@@ -182,5 +182,47 @@ func TestCodexUsageIsRegistered(t *testing.T) {
 	root := NewRoot(strings.NewReader(""), &bytes.Buffer{}, &bytes.Buffer{})
 	if cmd, _, err := root.Find([]string{"codex-usage", "budget"}); err != nil || cmd.Name() != "budget" {
 		t.Errorf("Find = %v, %v", cmd, err)
+	}
+}
+
+func writeHostToml(t *testing.T, body string) {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "host.toml")
+	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("LIGHTHOUSE_HOST_TOML", path)
+}
+
+func TestCodexUsageBudgetHostZeroExit6(t *testing.T) {
+	writeCodexConfig(t, "[codex_usage]\nreview_pct_session = 90\n")
+	writeHostToml(t, "[codex_usage]\nreview_pct_session = 0\n")
+	got := runCodexUsage(t, readOK(codexReading(12, 10)), "budget")
+	if got.code != 6 || !strings.Contains(got.stdout, `"decision":"fallback"`) || !strings.Contains(got.stdout, "limit from host") {
+		t.Errorf("got %+v", got)
+	}
+}
+
+func TestCodexUsageBudgetStateDirOnly(t *testing.T) {
+	writeCodexConfig(t, "[codex_usage]\nreview_pct_session = 90\n")
+	dir := t.TempDir()
+	t.Setenv("LIGHTHOUSE_STATE_DIR", dir)
+	if got := runCodexUsage(t, readOK(codexReading(12, 10)), "budget"); got.code != 0 {
+		t.Errorf("without file: %+v", got)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "codex-usage-limits.toml"), []byte("[codex_usage]\nreview_pct_session = 0\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := runCodexUsage(t, readOK(codexReading(12, 10)), "budget"); got.code != 6 {
+		t.Errorf("with file: %+v", got)
+	}
+}
+
+func TestCodexUsageReadHostBrokenStillReads(t *testing.T) {
+	writeCodexConfig(t, "")
+	writeHostToml(t, "[codex_usage]\nreview_pct_week = 500\n")
+	got := runCodexUsage(t, readOK(codexReading(1, 1)), "read")
+	if got.code != 0 || strings.Contains(got.stderr, "config:") {
+		t.Errorf("got %+v", got)
 	}
 }
