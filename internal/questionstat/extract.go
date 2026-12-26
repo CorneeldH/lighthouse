@@ -6,8 +6,10 @@ package questionstat
 import (
 	"bufio"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"math/rand/v2"
 	"os"
 	"path/filepath"
@@ -101,11 +103,21 @@ func ReadTranscripts(root string) ([]Item, error) {
 	for _, f := range files {
 		got, err := readTranscript(f, seen)
 		if err != nil {
-			return nil, err
+			return nil, FileError(f, err)
 		}
 		items = append(items, got...)
 	}
 	return items, nil
+}
+
+// FileError names the file by its base name only: the full path and the project directory of a
+// transcript do not reach an error message. The path of an *fs.PathError is dropped too.
+func FileError(path string, err error) error {
+	var pe *fs.PathError
+	if errors.As(err, &pe) {
+		err = pe.Err
+	}
+	return fmt.Errorf("%s: %w", filepath.Base(path), err)
 }
 
 func readTranscript(path string, seen map[string]bool) ([]Item, error) {
@@ -441,19 +453,36 @@ func parseLetters(text string, options [][]string, out []Choice) bool {
 	return true
 }
 
+// SampleIndexes is n of the indexes 0..total-1, chosen at random with a fixed seed, ascending. n at
+// or above total gives all of them.
+func SampleIndexes(total, n int, seed int64) []int {
+	if n >= total {
+		idx := make([]int, total)
+		for i := range idx {
+			idx[i] = i
+		}
+		return idx
+	}
+	if n <= 0 {
+		return nil
+	}
+	rng := rand.New(rand.NewPCG(uint64(seed), 0))
+	idx := rng.Perm(total)[:n]
+	slices.Sort(idx)
+	return idx
+}
+
 // ChatSample is n items chosen at random, with a fixed seed, in their original order: the sample
 // the human checks by hand. n at or above len(items) gives all of them; items is not changed.
 func ChatSample(items []Item, n int, seed int64) []Item {
 	if n >= len(items) {
 		return slices.Clone(items)
 	}
-	if n <= 0 {
+	idx := SampleIndexes(len(items), n, seed)
+	if len(idx) == 0 {
 		return nil
 	}
-	rng := rand.New(rand.NewPCG(uint64(seed), 0))
-	idx := rng.Perm(len(items))[:n]
-	slices.Sort(idx)
-	out := make([]Item, n)
+	out := make([]Item, len(idx))
 	for i, j := range idx {
 		out[i] = items[j]
 	}

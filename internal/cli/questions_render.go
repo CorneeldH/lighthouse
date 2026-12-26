@@ -13,6 +13,9 @@ var measureKinds = []questionstat.Kind{questionstat.KindTechnical, questionstat.
 // renderMeasure prints counts and row numbers only: never the text of a question, an option or an
 // answer.
 func renderMeasure(out io.Writer, r questionstat.Report, items []questionstat.Item, sampleN int) error {
+	if _, err := fmt.Fprintf(out, "prompt_version: %s\n", questionstat.PromptVersion); err != nil {
+		return err
+	}
 	for _, k := range measureKinds {
 		kr := r.Kinds[k]
 		line := fmt.Sprintf("kind %s:", k)

@@ -3,8 +3,10 @@ package cli
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -238,7 +240,7 @@ func TestRightsDefaultsAsk(t *testing.T) {
 	}
 }
 
-// Red when the share counts a message with an AskUserQuestion, ignores the limit N, or prints text.
+// Red when the share counts a message with an AskUserQuestion, or prints text (the limit N is tested by sampleFiles).
 func TestChatSampleShare(t *testing.T) {
 	root := t.TempDir()
 	dir := filepath.Join(root, "proj-x")
@@ -259,11 +261,11 @@ func TestChatSampleShare(t *testing.T) {
 		t.Fatal(err)
 	}
 	env, _ := testQuestionsEnv(t, t.TempDir())
-	out, _, err := runQuestions(t, env, "--transcripts", root, "--chat-sample", "1")
+	out, _, err := runQuestions(t, env, "--transcripts", root, "--chat-sample", "2")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(out, "chat_sample: transcripts=1 messages=4 preference=2 share=50%") {
+	if !strings.Contains(out, "chat_sample: transcripts=2 messages=5 preference=3 share=60%") {
 		t.Errorf("output = %s", out)
 	}
 	for _, leak := range []string{"voorkeur", "option B", "proj-x"} {
@@ -297,5 +299,55 @@ func TestMeasureSampleRows(t *testing.T) {
 		if strings.Contains(out, leak) {
 			t.Errorf("output contains %q", leak)
 		}
+	}
+}
+
+// Red when the measure output omits the version of the classifier prompt.
+func TestMeasurePrintsPromptVersion(t *testing.T) {
+	root := t.TempDir()
+	env, _ := testQuestionsEnv(t, t.TempDir())
+	out, _, err := runQuestions(t, env, "--transcripts", root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out, "prompt_version: "+questionstat.PromptVersion+"\n") {
+		t.Errorf("output = %s", out)
+	}
+}
+
+// Red when a read error carries the full path or the project directory name to stderr.
+func TestMeasureReadErrorNamesOnlyTheFile(t *testing.T) {
+	root := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(root, "proj-secret", "bad.jsonl"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	env, _ := testQuestionsEnv(t, t.TempDir())
+	_, errOut, err := runQuestions(t, env, "--transcripts", root)
+	if err == nil {
+		t.Fatal("want an error for an unreadable transcript")
+	}
+	if !strings.Contains(errOut, "bad.jsonl") || strings.Contains(errOut, "proj-secret") || strings.Contains(errOut, root) {
+		t.Errorf("stderr = %q, want the base name only", errOut)
+	}
+}
+
+// Red when --chat-sample takes the alphabetical prefix, or picks differently on a second run.
+func TestSampleFilesIsSeededNotThePrefix(t *testing.T) {
+	var files []string
+	for i := 0; i < 20; i++ {
+		files = append(files, fmt.Sprintf("p/f%02d.jsonl", i))
+	}
+	got := sampleFiles(files, 5)
+	if len(got) != 5 || !slices.Equal(got, sampleFiles(files, 5)) {
+		t.Fatalf("not deterministic or wrong size: %v", got)
+	}
+	if slices.Equal(got, files[:5]) {
+		t.Errorf("sample is the alphabetical prefix: %v", got)
+	}
+	if !slices.IsSorted(got) {
+		t.Errorf("sample not in file order: %v", got)
+	}
+	if all := sampleFiles(files, 99); !slices.Equal(all, files) {
+		t.Errorf("n above the count must give all files")
 	}
 }

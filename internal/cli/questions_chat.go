@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+
+	"github.com/CorneeldH/lighthouse/internal/questionstat"
 )
 
 // preferencePhrases are match data, not code language: Dutch and English on purpose, because
@@ -29,21 +31,29 @@ func (c chatShare) Percent() int {
 	return c.Preference * 100 / c.Messages
 }
 
-// readChatShare counts, in the first n transcripts of root (root/*/*.jsonl, by name), the
-// assistant messages with text and those that state a preference without asking.
+// sampleFiles is n of the files chosen with the fixed sampleSeed, in file order: the same files give
+// the same sample, and it is not the alphabetical prefix.
+func sampleFiles(files []string, n int) []string {
+	var out []string
+	for _, i := range questionstat.SampleIndexes(len(files), n, sampleSeed) {
+		out = append(out, files[i])
+	}
+	return out
+}
+
+// readChatShare counts, in n transcripts of root (root/*/*.jsonl) chosen with the fixed
+// sampleSeed, the assistant messages with text and those that state a preference without asking.
 func readChatShare(root string, n int) (chatShare, error) {
 	files, err := filepath.Glob(filepath.Join(root, "*", "*.jsonl"))
 	if err != nil {
 		return chatShare{}, err
 	}
 	slices.Sort(files)
-	if n < len(files) {
-		files = files[:max(n, 0)]
-	}
+	files = sampleFiles(files, n)
 	share := chatShare{Transcripts: len(files)}
 	for _, f := range files {
 		if err := countChatFile(f, &share); err != nil {
-			return chatShare{}, err
+			return chatShare{}, questionstat.FileError(f, err)
 		}
 	}
 	return share, nil
