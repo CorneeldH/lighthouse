@@ -1,6 +1,6 @@
 import cases from '../../../../tests/pack/fixtures/issue-state/cases.json'
 import { describe, expect, it } from 'vitest'
-import type { Issue, Repo, Run } from '../../api/lighthouse'
+import type { Issue, Repo, Run, Waiting } from '../../api/lighthouse'
 import {
   backlogBlocks,
   buildGraph,
@@ -30,6 +30,7 @@ const iss = (
   status: 'To do',
   labels: [],
   open_question: false,
+  open_pr: false,
   question_need: '',
   prio_weight: 0,
   factor: 0,
@@ -226,7 +227,25 @@ describe('buildGraph', () => {
     })
     it('marks status Controller as controller', () => {
       const g = buildGraph([repo(R, [iss(1, [], { status: 'Controller' })])], [])
-      expect(n(g, `${R}#1`).runner).toBe('controller')
+      expect(n(g, `${R}#1`)).toMatchObject({ runner: 'controller', controller: true, state: 'ready', active: false })
+    })
+    it('gives Controller with needs_session or needs_action no runner (controller is false there)', () => {
+      for (const label of ['needs_session', 'needs_action']) {
+        const g = buildGraph([repo(R, [iss(1, [], { status: 'Controller', labels: [label] })])], [])
+        expect(n(g, `${R}#1`)).toMatchObject({ runner: null, controller: false })
+      }
+    })
+    it('takes open_pr: Controller with only an open PR is active and a controller issue', () => {
+      const g = buildGraph([repo(R, [iss(1, [], { status: 'Controller', open_pr: true }), iss(2, [], { status: 'Controller' })])], [])
+      expect(n(g, `${R}#1`)).toMatchObject({ state: 'active', controller: true, runner: 'controller' })
+      expect(n(g, `${R}#2`)).toMatchObject({ state: 'ready', controller: true })
+    })
+    it('takes the waiting list of its own repo: a waiting issue is ready and a controller issue', () => {
+      const wait = (repoSlug: string): Waiting[] => [{ repo: repoSlug, issue: 1, on: 'issue', numbers: [9] }]
+      const own = buildGraph([repo(R, [iss(1)])], [], wait(R))
+      expect(n(own, `${R}#1`)).toMatchObject({ state: 'ready', controller: true, runner: 'controller' })
+      const other = buildGraph([repo(R, [iss(1)])], [], wait('b/y'))
+      expect(n(other, `${R}#1`)).toMatchObject({ controller: false, runner: null })
     })
     it('marks In progress without a run as interactive', () => {
       const g = buildGraph([repo(R, [iss(1, [], { status: 'In progress' })])], [])
@@ -259,7 +278,9 @@ interface StateCase {
   blockers?: Array<{ issue: number; state: string }>
   open_question?: boolean
   question_need?: string
-  want: { state: string; blocked: boolean }
+  open_pr?: boolean
+  waiting?: boolean
+  want: { state: string; blocked: boolean; controller: boolean }
 }
 
 describe('issueState follows the shared state fixture', () => {
@@ -274,18 +295,19 @@ describe('issueState follows the shared state fixture', () => {
       blocked_by: open.length > 0 ? open.map((b) => ({ repo: R, issue: b.issue })) : null,
     })
     const runs: Run[] = c.run ? [{ repo: R, issue: 1, state: c.run, phase: 'sdd' }] : []
-    expect(issueState(issue, runs, R)).toEqual(c.want)
+    const waiting = new Set<number>(c.waiting ? [1] : [])
+    expect(issueState(issue, runs, R, waiting, c.open_pr ?? false)).toEqual(c.want)
   })
 })
 
 describe('issueState / isUphill', () => {
   const run = (state: string, phase: string): Run => ({ repo: R, issue: 1, state, phase })
   it('a done run does not make an issue active', () => {
-    expect(issueState(iss(1), [run('done', 'sdd')], R).state).toBe('ready')
+    expect(issueState(iss(1), [run('done', 'sdd')], R, new Set(), false).state).toBe('ready')
   })
   it('a run of another issue does not make an issue active', () => {
     const other: Run = { repo: R, issue: 2, state: 'open', phase: 'sdd' }
-    expect(issueState(iss(1), [other], R).state).toBe('ready')
+    expect(issueState(iss(1), [other], R, new Set(), false).state).toBe('ready')
   })
   it('unknown phase is downhill, spec-review is uphill', () => {
     expect(isUphill(undefined)).toBe(false)
@@ -432,7 +454,7 @@ describe('milestoneRows blocks', () => {
       iss(3, [], { milestone: ref }),
       iss(4, [], { milestone: ref, status: 'In progress', labels: ['needs_action'] }),
       iss(5, [[R, 3]], { milestone: ref }),
-      iss(6, [], { milestone: ref, status: 'Controller' }),
+      iss(6, [], { milestone: ref, status: 'In progress' }),
       iss(9, [], { milestone: ref }),
     ])
     expect(row.blocks.map((b) => [b.nr, b.state])).toEqual([
@@ -461,7 +483,9 @@ describe('milestoneRows blocks', () => {
       url: 'u20',
       state: 'done',
       blocked: false,
+      controller: false,
       waits: null,
+      dated: false,
     })
   })
 
@@ -525,6 +549,25 @@ describe('sortMilestoneRows', () => {
   it('ties end on repo, then number', () => {
     const sorted = sortMilestoneRows([row(2, 0, 0, true, 'b/x'), row(9, 0, 0, true, 'a/x'), row(1, 0, 0, true, 'b/x')])
     expect(sorted.map((r) => `${r.repo}#${r.number}`)).toEqual(['a/x#9', 'b/x#1', 'b/x#2'])
+  })
+})
+
+describe('dated', () => {
+  const wait = { form: 'until', date: '2027-01-13' }
+
+  it('sets dated on the node of an issue with a wait date, and on its block', () => {
+    const rs = [repo(R, [iss(1, [], { labels: ['blocked_external'], wait }), iss(2, [], { labels: ['blocked_external'] })])]
+    const g = buildGraph(rs, [])
+    expect([n(g, `${R}#1`).dated, n(g, `${R}#2`).dated]).toEqual([true, false])
+    const blocks = backlogBlocks(g, new Set([R])).map((b) => [b.nr, b.dated]).sort((a, b) => Number(a[0]) - Number(b[0]))
+    expect(blocks).toEqual([[1, true], [2, false]])
+  })
+
+  it('sets dated on a block of a milestone bar', () => {
+    const ref = { number: 1, title: 'M1', state: 'open', url: 'u-m1' }
+    const rs = [repo(R, [iss(1, [], { milestone: ref, labels: ['blocked_external'], wait }), iss(2, [], { milestone: ref })], [{ number: 1, title: 'M1', done: 0, open: 2, description: '', url: 'u-m1', closed: [] }])]
+    const [row] = milestoneRows(rs, buildGraph(rs, []))
+    expect(row.blocks.map((b) => [b.nr, b.dated]).sort((a, b) => Number(a[0]) - Number(b[0]))).toEqual([[1, true], [2, false]])
   })
 })
 
@@ -683,7 +726,7 @@ describe('statusBoard', () => {
     expect(card(b2, 7)).toMatchObject({ state: 'ready', blocked: true, waits: 'waits on 2' })
   })
 
-  it('sinks blocked_external in to do, the controller in active and keeps needs_session apart from needs_action', () => {
+  it('sinks blocked_external in to do, keeps a Controller issue without run or PR in to do and keeps needs_session apart from needs_action', () => {
     const rs = [
       repo(R, [
         iss(1, [], { labels: ['blocked_external'], prio_weight: 9 }),
@@ -696,8 +739,8 @@ describe('statusBoard', () => {
       ]),
     ]
     const b = statusBoard(rs, buildGraph(rs, []), null)
-    expect(nums(b, 'ready')).toEqual([2, 1])
-    expect(nums(b, 'active')).toEqual([4, 3])
+    expect(nums(b, 'ready')).toEqual([3, 2, 1])
+    expect(nums(b, 'active')).toEqual([4])
     // An open question of any kind is a Doen item; needs_session alone stays shaping.
     expect(nums(b, 'needs_action')).toEqual([6, 7])
     expect(nums(b, 'needs_session')).toEqual([5])
@@ -721,13 +764,40 @@ describe('statusBoard', () => {
     expect([1, 2, 3, 4].map(wait)).toEqual(['external', 'issue', 'none', 'issue'])
   })
 
+  it('names a dated blockade by its date, also with an open blocker, and keeps external without one', () => {
+    const until = { form: 'until', date: '2027-01-13' }
+    const rs = [
+      repo(R, [
+        iss(1, [], { labels: ['blocked_external'], wait: until }),
+        iss(2, [], { labels: ['blocked_external'], wait: { form: 'check_on', date: '2027-01-13' } }),
+        iss(3, [], { labels: ['blocked_external'] }),
+        iss(4, [[R, 3]], { labels: ['blocked_external', 'blocked_issue'], wait: until }),
+      ]),
+    ]
+    const b = statusBoard(rs, buildGraph(rs, []), null)
+    const card = (nr: number) => b.columns.flatMap((c) => c.cards).find((c) => c.number === nr)
+    expect(card(1)).toMatchObject({ wait: 'dated', waits: 'waits until 2027-01-13', dated: true, waitForm: 'until' })
+    expect(card(2)).toMatchObject({ wait: 'dated', waits: 'check on 2027-01-13', dated: true, waitForm: 'check_on' })
+    expect(card(3)).toMatchObject({ wait: 'external', waits: 'waits on external', dated: false, waitForm: null })
+    expect(card(4)).toMatchObject({ wait: 'dated', waits: 'waits until 2027-01-13' })
+    // Dated sorts after external inside a column.
+    expect(nums(b, 'ready')).toEqual([3, 1, 2, 4])
+  })
+
+  it('leaves a dated card out of a filter without dated, also with external on', () => {
+    const rs = [repo(R, [iss(1, [], { labels: ['blocked_external'], wait: { form: 'until', date: '2027-01-13' } }), iss(2, [], { labels: ['blocked_external'] })])]
+    const g = buildGraph(rs, [])
+    expect(nums(statusBoard(rs, g, null, new Set(['external'])), 'ready')).toEqual([2])
+    expect(nums(statusBoard(rs, g, null, new Set(['dated'])), 'ready')).toEqual([1])
+  })
+
   it('filters on what a card waits on and counts only the cards shown', () => {
     const { rs, g } = setup()
     const b = statusBoard(rs, g, null, new Set(['issue']))
     expect(nums(b, 'ready')).toEqual([7])
     expect(nums(b, 'done')).toEqual([])
     expect(b.open).toBe(1)
-    const all = statusBoard(rs, g, null, new Set(['none', 'issue', 'external']))
+    const all = statusBoard(rs, g, null, new Set(['none', 'issue', 'external', 'dated']))
     expect(all.columns).toEqual(statusBoard(rs, g, null).columns)
   })
 

@@ -59,3 +59,41 @@ func TestActiveBlockers(t *testing.T) {
 		t.Errorf("ActiveBlockers = %v, want nil", got)
 	}
 }
+
+// SoleActiveIn is the one #1004 exception of triage and contradiction: Controller in any repo, an
+// open run only in the item's own repo.
+func TestSoleActiveIn(t *testing.T) {
+	sole := SoleActiveIn("o/r", map[int]bool{7: true})
+	tests := []struct {
+		name string
+		b    forge.Blocker
+		want bool
+	}{
+		{"controller other repo", forge.Blocker{Repo: "o/x", Issue: 1, Status: "Controller"}, true},
+		{"open run own repo", forge.Blocker{Repo: "o/r", Issue: 7, Status: "To do"}, true},
+		{"open run number in other repo", forge.Blocker{Repo: "o/x", Issue: 7}, false},
+		{"neither", forge.Blocker{Repo: "o/r", Issue: 8, Status: "To do"}, false},
+	}
+	for _, tc := range tests {
+		if got := sole(tc.b); got != tc.want {
+			t.Errorf("%s: SoleActiveIn = %v, want %v", tc.name, got, tc.want)
+		}
+	}
+	if SoleActiveIn("o/r", nil)(forge.Blocker{Repo: "o/r", Issue: 7}) {
+		t.Error("nil open runs knows an open run")
+	}
+}
+
+// NewBlockerStatus gives each blocker the status of its own item, cross-repo too, and leaves the
+// input untouched.
+func TestBlockerStatusBlockers(t *testing.T) {
+	items := []forge.BoardItem{{Repo: "o/x", Issue: 3, Status: "Controller"}}
+	in := []forge.Blocker{{Repo: "o/x", Issue: 3}, {Repo: "o/r", Issue: 3}}
+	out := NewBlockerStatus(items).Blockers(in)
+	if out[0].Status != "Controller" || out[1].Status != "" || in[0].Status != "" {
+		t.Fatalf("out = %+v, in = %+v", out, in)
+	}
+	if NewBlockerStatus(items).Blockers(nil) != nil {
+		t.Fatal("nil blockers became non-nil")
+	}
+}

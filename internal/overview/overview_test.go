@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -23,6 +24,9 @@ type fakeSource struct {
 	listErr     error
 	comments    map[int][]protocol.Comment
 	failNumbers map[int]error
+	prs         []forge.OpenPR
+	prsErr      error
+	prsCalls    atomic.Int32
 
 	mu     sync.Mutex
 	called []int
@@ -30,6 +34,11 @@ type fakeSource struct {
 
 func (f *fakeSource) OpenIssues(context.Context) ([]forge.Issue, error) {
 	return f.issues, f.listErr
+}
+
+func (f *fakeSource) OpenPRs(context.Context) ([]forge.OpenPR, error) {
+	f.prsCalls.Add(1)
+	return f.prs, f.prsErr
 }
 
 func (f *fakeSource) Comments(_ context.Context, number int) ([]protocol.Comment, error) {
@@ -394,7 +403,7 @@ func TestBuildAllReadsBoardOncePerRepo(t *testing.T) {
 	if len(got.Questions) != 1 || got.Questions[0].Number != 1 {
 		t.Errorf("questions = %+v, want only 1", got.Questions)
 	}
-	want := []IssueStatus{{"o/r", 1, "Controller"}, {"o/r", 2, "In progress"}, {"o/r", 3, ""}}
+	want := []IssueStatus{{Repo: "o/r", Issue: 1, Status: "Controller"}, {Repo: "o/r", Issue: 2, Status: "In progress"}, {Repo: "o/r", Issue: 3}}
 	if !slices.Equal(got.Statuses, want) {
 		t.Errorf("statuses = %+v, want %+v", got.Statuses, want)
 	}
@@ -871,5 +880,61 @@ func TestBuildQuestionIDOptionsAndRights(t *testing.T) {
 		if v := (view{q.ID, string(opts), string(rights)}); v != want[q.Number] {
 			t.Errorf("#%d = %+v, want %+v", q.Number, v, want[q.Number])
 		}
+	}
+}
+
+// controllerItems has the issues 7, 70 and 8 on Controller.
+func controllerItems() []forge.BoardItem {
+	return []forge.BoardItem{
+		{Repo: "o/r", Issue: 7, Status: "Controller"},
+		{Repo: "o/r", Issue: 70, Status: "Controller"},
+		{Repo: "o/r", Issue: 8, Status: "Controller"},
+	}
+}
+
+func openPRStatuses(t *testing.T, src *fakeSource) map[int]bool {
+	t.Helper()
+	got, err := BuildAll(context.Background(), []RepoSource{
+		{Slug: "o/r", Src: boardSource{src, &fakeBoard{items: controllerItems()}}, Board: true, Controller: true}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	open := map[int]bool{}
+	for _, s := range got.Statuses {
+		open[s.Issue] = s.OpenPR
+	}
+	return open
+}
+
+// Classification: pure (fake forge). Fails when the match is a plain prefix: #7 would match
+// issue-70-y, and #70 would not match its own branch.
+func TestBuildAllOpenPRMatchesIssueBranchOnly(t *testing.T) {
+	src := &fakeSource{prs: []forge.OpenPR{{Number: 1, HeadRef: "issue-7-x"}, {Number: 2, HeadRef: "fix-z"}, {Number: 3, HeadRef: "issue-8"}}}
+	got := openPRStatuses(t, src)
+	want := map[int]bool{7: true, 70: false, 8: true}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("open_pr = %v, want %v", got, want)
+	}
+}
+
+// Classification: pure (fake forge). Fails when a failing OpenPRs breaks the list or marks a PR.
+func TestBuildAllOpenPRsErrorKeepsStatuses(t *testing.T) {
+	src := &fakeSource{prsErr: errors.New("forge down")}
+	got := openPRStatuses(t, src)
+	if len(got) != 3 || got[7] || got[70] || got[8] {
+		t.Errorf("open_pr = %v, want three statuses, none with an open PR", got)
+	}
+}
+
+// Classification: pure (fake forge). Fails when OpenPRs is read for a repo without Controller items.
+func TestBuildAllNoControllerItemsNoOpenPRsRead(t *testing.T) {
+	src := &fakeSource{}
+	got, err := BuildAll(context.Background(), []RepoSource{
+		{Slug: "o/r", Src: boardSource{src, &fakeBoard{items: []forge.BoardItem{{Repo: "o/r", Issue: 1, Status: "Ready"}}}}, Board: true}})
+	if err != nil || len(got.Statuses) != 1 {
+		t.Fatalf("got %+v, %v", got, err)
+	}
+	if n := src.prsCalls.Load(); n != 0 {
+		t.Errorf("OpenPRs calls = %d, want 0", n)
 	}
 }

@@ -157,6 +157,8 @@ const PAIRS: Pair[] = [
   // A -mark is an inked title, so text: 4.5:1 on the surfaces it is drawn on. --brand-mark (the logo dot) is no text.
   ...ROLES.flatMap((r) => ['surface', 'surface-raised', 'surface-container-low'].map((s) => text(`${r}-mark`, s))),
   nonText('outline', 'surface'),
+  // The border of a block that lies with the controller (Block.tsx, border-on-surface), on the surfaces a block sits on.
+  ...['surface', 'surface-raised', 'surface-container-low', 'surface-container-high'].map((s) => nonText('on-surface', s)),
   nonText('outline', 'surface-raised'),
   // The meter of RunRow: done steps and the current step against the track.
   nonText('done-mark', 'surface-container-high'),

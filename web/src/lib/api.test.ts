@@ -53,7 +53,7 @@ describe('fetchQuestions', () => {
 describe('fetchRuns', () => {
   it('returns empty lists when the API sends null', async () => {
     stubResponse('{"runs":null,"deferred":null}', 200, 'application/json')
-    expect(await fetchRuns()).toEqual({ runs: [], deferred: [], workspaceUrl: '', night: '' })
+    expect(await fetchRuns()).toEqual({ runs: [], deferred: [], waiting: [], workspaceUrl: '', night: '' })
   })
 
   it('passes the workspace url and the night window on', async () => {
@@ -65,7 +65,7 @@ describe('fetchRuns', () => {
 describe('fetchPriorities', () => {
   it('returns the repos and runs on 200', async () => {
     stubResponse(
-      '{"repos":[{"slug":"o/r","issues":[{"number":1,"title":"t","url":"u","status":"","blocked_by":null}],"milestones":null}],"runs":[{"repo":"o/r","issue":1,"state":"open","phase":"build"}]}',
+      '{"repos":[{"slug":"o/r","issues":[{"number":1,"title":"t","url":"u","status":"","blocked_by":null}],"milestones":null}],"runs":[{"repo":"o/r","issue":1,"state":"open","phase":"build"}],"waiting":[{"repo":"o/r","issue":2,"on":"issue","numbers":null}]}',
       200,
       'application/json',
     )
@@ -78,13 +78,14 @@ describe('fetchPriorities', () => {
         },
       ],
       runs: [{ repo: 'o/r', issue: 1, state: 'open', phase: 'build' }],
+      waiting: [{ repo: 'o/r', issue: 2, on: 'issue', numbers: [] }],
       sources: [],
     })
   })
 
   it('returns empty lists when the API sends null', async () => {
     stubResponse('{"repos":null,"runs":null}', 200, 'application/json')
-    expect(await fetchPriorities(null)).toEqual({ repos: [], runs: [], sources: [] })
+    expect(await fetchPriorities(null)).toEqual({ repos: [], runs: [], waiting: [], sources: [] })
   })
 
   it('throws an ApiError with status and detail on 502', async () => {
@@ -172,9 +173,9 @@ describe('fetchInbox', () => {
   })
 
   it('returns empty lists when every list is null or missing', async () => {
-    stubResponse('{"needs_action":null,"needs_session":null,"needs_session_hidden":null}', 200, 'application/json')
-    expect(await fetchInbox([])).toEqual({ needs_action: [], needs_session: [], needs_session_hidden: [], sources: [] })
+    stubResponse('{"needs_action":null,"needs_session":null,"needs_session_hidden":null,"contradictions":null,"contradictions_unchecked":null}', 200, 'application/json')
+    expect(await fetchInbox([])).toEqual({ needs_action: [], needs_session: [], needs_session_hidden: [], contradictions: [], contradictions_unchecked: [], sources: [] })
     stubResponse('{"needs_action":[],"needs_session":[]}', 200, 'application/json')
-    expect(await fetchInbox([])).toEqual({ needs_action: [], needs_session: [], needs_session_hidden: [], sources: [] })
+    expect(await fetchInbox([])).toEqual({ needs_action: [], needs_session: [], needs_session_hidden: [], contradictions: [], contradictions_unchecked: [], sources: [] })
   })
 })

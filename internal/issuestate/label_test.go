@@ -54,19 +54,19 @@ func TestSetLabelExclusion(t *testing.T) {
 		want    string
 		edit    LabelEdit
 	}{
-		{"blocked_external replaces needs_action", []string{keyNeedsAction}, keyBlockedExternal,
-			LabelEdit{Add: []string{keyBlockedExternal}, Remove: []string{keyNeedsAction}, SavedAction: true}},
-		{"needs_action replaces blocked_external", []string{keyBlockedExternal}, keyNeedsAction,
-			LabelEdit{Add: []string{keyNeedsAction}, Remove: []string{keyBlockedExternal}}},
-		{"needs_action replaces blocked_issue", []string{keyBlockedIssue}, keyNeedsAction,
-			LabelEdit{Add: []string{keyNeedsAction}, Remove: []string{keyBlockedIssue}}},
-		{"legacy both: needs_action wins on a needs_action call", []string{keyBlockedIssue, keyNeedsAction}, keyNeedsAction,
-			LabelEdit{Remove: []string{keyBlockedIssue}}},
-		{"legacy both: blocked_external drops needs_action", []string{keyBlockedIssue, keyNeedsAction}, keyBlockedExternal,
+		{"blocked_external replaces needs_action", []string{keyNeedsAction}, KeyBlockedExternal,
+			LabelEdit{Add: []string{KeyBlockedExternal}, Remove: []string{keyNeedsAction}, SavedAction: true}},
+		{"needs_action replaces blocked_external", []string{KeyBlockedExternal}, keyNeedsAction,
+			LabelEdit{Add: []string{keyNeedsAction}, Remove: []string{KeyBlockedExternal}}},
+		{"needs_action replaces blocked_issue", []string{KeyBlockedIssue}, keyNeedsAction,
+			LabelEdit{Add: []string{keyNeedsAction}, Remove: []string{KeyBlockedIssue}}},
+		{"legacy both: needs_action wins on a needs_action call", []string{KeyBlockedIssue, keyNeedsAction}, keyNeedsAction,
+			LabelEdit{Remove: []string{KeyBlockedIssue}}},
+		{"legacy both: blocked_external drops needs_action", []string{KeyBlockedIssue, keyNeedsAction}, KeyBlockedExternal,
 			LabelEdit{Remove: []string{keyNeedsAction}, SavedAction: true}},
-		{"needs_session leaves a block alone", []string{keyNeedsSession, keyBlockedIssue}, keyNeedsSession, LabelEdit{}},
-		{"blocked_issue replaces needs_action", []string{keyNeedsAction}, keyBlockedIssue,
-			LabelEdit{Add: []string{keyBlockedIssue}, Remove: []string{keyNeedsAction}, SavedAction: true}},
+		{"needs_session leaves a block alone", []string{keyNeedsSession, KeyBlockedIssue}, keyNeedsSession, LabelEdit{}},
+		{"blocked_issue replaces needs_action", []string{keyNeedsAction}, KeyBlockedIssue,
+			LabelEdit{Add: []string{KeyBlockedIssue}, Remove: []string{keyNeedsAction}, SavedAction: true}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -128,15 +128,25 @@ type fakeForge struct {
 	setErr  error // returned by SetStatus
 	closed  bool  // Issue reports state closed
 	// comments are the comments of the issue; CreateComment appends unless commentErr is set.
-	comments   []protocol.Comment
-	commentErr error
+	comments    []protocol.Comment
+	commentErr  error
+	commentsErr error // returned by Comments
+
+	roles map[string]string // login → repository role, for Role
 
 	edits     []forge.IssueEdit
 	itemCalls int
 	statuses  []string
+	calls     int // every forge call, whatever the method
+}
+
+func (f *fakeForge) Role(_ context.Context, user string) (string, error) {
+	f.calls++
+	return f.roles[user], nil
 }
 
 func (f *fakeForge) Issue(_ context.Context, nr int) (forge.Issue, error) {
+	f.calls++
 	if nr != 7 {
 		return forge.Issue{}, errors.New("unexpected issue")
 	}
@@ -148,6 +158,7 @@ func (f *fakeForge) Issue(_ context.Context, nr int) (forge.Issue, error) {
 }
 
 func (f *fakeForge) EditIssue(_ context.Context, nr int, e forge.IssueEdit) (forge.Issue, error) {
+	f.calls++
 	if nr != 7 || e.Title != nil || e.Body != nil || e.Milestone != nil {
 		return forge.Issue{}, errors.New("unexpected edit")
 	}
@@ -161,13 +172,18 @@ func (f *fakeForge) EditIssue(_ context.Context, nr int, e forge.IssueEdit) (for
 }
 
 func (f *fakeForge) Comments(_ context.Context, nr int) ([]protocol.Comment, error) {
+	f.calls++
 	if nr != 7 {
 		return nil, errors.New("unexpected issue")
+	}
+	if f.commentsErr != nil {
+		return nil, f.commentsErr
 	}
 	return slices.Clone(f.comments), nil
 }
 
 func (f *fakeForge) CreateComment(_ context.Context, nr int, body string) (protocol.Comment, error) {
+	f.calls++
 	if nr != 7 {
 		return protocol.Comment{}, errors.New("unexpected issue")
 	}
@@ -180,6 +196,7 @@ func (f *fakeForge) CreateComment(_ context.Context, nr int, body string) (proto
 }
 
 func (f *fakeForge) IssueItem(_ context.Context, nr int) (forge.BoardItem, bool, error) {
+	f.calls++
 	f.itemCalls++
 	if nr != 7 {
 		return forge.BoardItem{}, false, errors.New("unexpected issue")
@@ -188,6 +205,7 @@ func (f *fakeForge) IssueItem(_ context.Context, nr int) (forge.BoardItem, bool,
 }
 
 func (f *fakeForge) SetStatus(_ context.Context, it forge.BoardItem, status string) error {
+	f.calls++
 	if it.ItemID != f.item.ItemID {
 		return errors.New("unexpected item")
 	}

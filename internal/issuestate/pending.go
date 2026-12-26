@@ -106,7 +106,7 @@ func Restore(ctx context.Context, f forge.Forge, nr int, l repoconfig.Labels) (r
 		return false, keyError(keyNeedsAction)
 	}
 	is, err := f.Issue(ctx, nr)
-	if err != nil || hasKey(is.Labels, keyBlockedIssue, l) || hasKey(is.Labels, keyBlockedExternal, l) {
+	if err != nil || hasKey(is.Labels, KeyBlockedIssue, l) || hasKey(is.Labels, KeyBlockedExternal, l) {
 		return false, err
 	}
 	cs, err := f.Comments(ctx, nr)

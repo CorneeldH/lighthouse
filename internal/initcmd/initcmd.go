@@ -193,6 +193,12 @@ func execute(o Options) error {
 	if err := checkInitFlags(o); err != nil {
 		return err
 	}
+	if !o.WorktreeOnly {
+		var err error
+		if o, err = seedWorktree(o); err != nil {
+			return err
+		}
+	}
 	root, m, initialized, err := openRepo(o)
 	if err != nil {
 		return err
@@ -290,6 +296,7 @@ func unitChanges(o Options, root string, desired []packs.Unit, m manifest.Manife
 		return nil, err
 	}
 	changes := forgiveIgnoredMissing(root, reconcile.Plan(desired, m, cur))
+	changes = forgiveLocalWorktree(o, root, changes)
 	return changes, refuseConflicts(o, changes)
 }
 

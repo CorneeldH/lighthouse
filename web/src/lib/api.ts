@@ -42,6 +42,7 @@ import {
   type Blocker,
   type HealthOutputBody,
   type InboxBody,
+  type Finding,
   type InboxAnswerRequest,
   type InboxDoneRequest,
   type InboxRole,
@@ -58,8 +59,11 @@ import {
   type Report,
   type Returned,
   type Run,
+  type Waiting,
+  type WaitingView,
   type SourceStatus,
   type RunView,
+  type Unchecked,
 } from '@/api/lighthouse'
 
 export class ApiError extends Error {
@@ -147,6 +151,7 @@ export async function markBrakeFaultSeen(r: BrakeSeenRequest): Promise<BrakeFaul
 export interface RunsData {
   runs: RunView[]
   deferred: DeferredView[]
+  waiting: WaitingView[]
   workspaceUrl: string
   night: string
 }
@@ -156,12 +161,14 @@ export async function fetchRuns(signal?: AbortSignal): Promise<RunsData> {
   const body = res.data as {
     runs: RunView[] | null
     deferred: DeferredView[] | null
+    waiting?: WaitingView[] | null
     workspace_url?: string
     night?: string
   }
   return {
     runs: body.runs ?? [],
     deferred: body.deferred ?? [],
+    waiting: (body.waiting ?? []).map((w) => ({ ...w, numbers: w.numbers ?? [] })),
     workspaceUrl: body.workspace_url ?? '',
     night: body.night ?? '',
   }
@@ -189,8 +196,12 @@ export interface PriorityRepo {
 export interface PrioritiesData {
   repos: PriorityRepo[]
   runs: Run[]
+  // The issues the controller parked because they wait on others; never null.
+  waiting: Waiting[]
   sources: SourceStatus[]
 }
+
+export type { Finding, Unchecked }
 
 // An inbox item with `blocked_by` and `options` (and each sub-question in it) always an array.
 export type InboxItem = Omit<GeneratedInboxItem, 'blocked_by' | 'options'> & { blocked_by: Blocker[]; options: string[][] }
@@ -200,6 +211,10 @@ export interface InboxData {
   needs_session: InboxItem[]
   // The needs_session issues per repo that fall outside its milestone focus; never null.
   needs_session_hidden: HiddenCount[]
+  // The issues a rule of the controller flags as contradicting themselves; never null.
+  contradictions: Finding[]
+  // What a rule could not check; never null.
+  contradictions_unchecked: Unchecked[]
   sources: SourceStatus[]
   // The role of the token serve writes with; absent (an older server) means answering is off.
   answer_role?: InboxRole
@@ -217,6 +232,8 @@ export async function fetchInbox(hidden: string[], signal?: AbortSignal): Promis
     needs_action: inboxItems(body.needs_action),
     needs_session: inboxItems(body.needs_session),
     needs_session_hidden: body.needs_session_hidden ?? [],
+    contradictions: body.contradictions ?? [],
+    contradictions_unchecked: body.contradictions_unchecked ?? [],
     sources: body.sources ?? [],
     answer_role: body.answer_role,
   }
@@ -237,7 +254,7 @@ export async function doneInbox(req: InboxDoneRequest): Promise<void> {
 export async function fetchPriorities(repos: string[] | null, signal?: AbortSignal): Promise<PrioritiesData> {
   const params = repos === null ? undefined : { repos: repos.length === 0 ? 'none' : repos.join(',') }
   const res = await call(() => getPriorities(params, { signal }))
-  const body = res.data as { repos: Repo[] | null; runs: Run[] | null; sources?: SourceStatus[] | null }
+  const body = res.data as { repos: Repo[] | null; runs: Run[] | null; waiting?: Waiting[] | null; sources?: SourceStatus[] | null }
   return {
     repos: (body.repos ?? []).map((r) => ({
       slug: r.slug,
@@ -245,6 +262,7 @@ export async function fetchPriorities(repos: string[] | null, signal?: AbortSign
       milestones: r.milestones ?? [],
     })),
     runs: body.runs ?? [],
+    waiting: (body.waiting ?? []).map((w) => ({ ...w, numbers: w.numbers ?? [] })),
     sources: body.sources ?? [],
   }
 }

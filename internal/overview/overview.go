@@ -19,6 +19,9 @@ import (
 // maxConcurrent caps the comment fetches that run at the same time.
 const maxConcurrent = 8
 
+// statusController is the board Status of an issue the controller works on.
+const statusController = "Controller"
+
 // Question is an open question on an issue.
 type Question struct {
 	// Repo is the slug of the repository the issue belongs to; set by BuildAll.
@@ -62,11 +65,13 @@ type Returned struct {
 	Needs string `json:"needs"`
 }
 
-// IssueStatus is the board Status of one issue; "" when it has none.
+// IssueStatus is the board Status of one issue; "" when it has none. OpenPR is true for an issue
+// in Status Controller that has an open pull request on its issue branch.
 type IssueStatus struct {
 	Repo   string `json:"repo"`
 	Issue  int    `json:"issue"`
 	Status string `json:"status"`
+	OpenPR bool   `json:"open_pr"`
 }
 
 // Overview holds the lists; none is ever nil.
@@ -214,13 +219,33 @@ func readBoard(ctx context.Context, r RepoSource) (statuses []IssueStatus, in, b
 		statuses = append(statuses, IssueStatus{Repo: r.Slug, Issue: it.Issue, Status: it.Status})
 		switch {
 		case !r.Controller:
-		case it.Status == "Controller":
+		case it.Status == statusController:
 			in[it.Issue] = true
 		case it.Status == issuestate.ToDo:
 			back[it.Issue] = true
 		}
 	}
+	markOpenPRs(ctx, r.Src, statuses)
 	return statuses, in, back, nil
+}
+
+// markOpenPRs sets OpenPR on the statuses in Status Controller that have an open PR on the branch
+// of the issue (issuestate.OnIssueBranch). It reads the open PRs once, and only when such a status exists; a
+// failing read leaves every OpenPR false, because a partial answer must not hide an issue.
+func markOpenPRs(ctx context.Context, src forge.Forge, statuses []IssueStatus) {
+	if !slices.ContainsFunc(statuses, func(s IssueStatus) bool { return s.Status == statusController }) {
+		return
+	}
+	prs, err := src.OpenPRs(ctx)
+	if err != nil {
+		return
+	}
+	for k := range statuses {
+		s := &statuses[k]
+		s.OpenPR = s.Status == statusController && slices.ContainsFunc(prs, func(p forge.OpenPR) bool {
+			return issuestate.OnIssueBranch(s.Issue, p.HeadRef)
+		})
+	}
 }
 
 // entry is one result with the sort key of the comment that put it on the list.

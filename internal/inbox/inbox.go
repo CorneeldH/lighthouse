@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"slices"
 
+	"github.com/CorneeldH/lighthouse/internal/contradiction"
 	"github.com/CorneeldH/lighthouse/internal/forge"
 	"github.com/CorneeldH/lighthouse/internal/issuestate"
 	"github.com/CorneeldH/lighthouse/internal/overview"
@@ -75,8 +76,8 @@ type HiddenCount struct {
 }
 
 // InboxBody holds the two stacks, the needs_session issues the focus left out per repo (sorted
-// by repo, only repos with a count above 0) and the milestones without an open issue; no list
-// is ever nil.
+// by repo, only repos with a count above 0), the milestones without an open issue and the stack
+// "Klopt niet" (the contradictions, and the rules that could not be measured); no list is ever nil.
 type InboxBody struct {
 	NeedsAction        []InboxItem      `json:"needs_action"`
 	NeedsSession       []InboxItem      `json:"needs_session"`
@@ -87,6 +88,9 @@ type InboxBody struct {
 	// AnswerRole is whether this server may answer questions; set by the endpoint of a server
 	// with the answer actions, absent elsewhere (the CLI, a server without them: answering off).
 	AnswerRole *InboxRole `json:"answer_role,omitempty"`
+	// Contradictions are the open issues that contradict themselves; the caller fills them.
+	Contradictions          []contradiction.Finding   `json:"contradictions"`
+	ContradictionsUnchecked []contradiction.Unchecked `json:"contradictions_unchecked"`
 }
 
 // ref is the key of an issue across the overview and the planning.
@@ -141,7 +145,8 @@ func Of(repos []priorities.Repo, ov overview.Overview, labels map[string]repocon
 		returned:  make(map[ref]overview.Returned, len(ov.Returned)),
 		hidden:    make(map[string]int),
 		body: InboxBody{NeedsAction: []InboxItem{}, NeedsSession: []InboxItem{}, NeedsSessionHidden: []HiddenCount{},
-			EmptyMilestones: []InboxMilestone{}, Sources: []priorities.SourceStatus{}},
+			EmptyMilestones: []InboxMilestone{}, Sources: []priorities.SourceStatus{},
+			Contradictions: []contradiction.Finding{}, ContradictionsUnchecked: []contradiction.Unchecked{}},
 	}
 	for _, q := range ov.Questions {
 		b.questions[ref{q.Repo, q.Number}] = q

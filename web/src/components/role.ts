@@ -24,6 +24,7 @@ const PANEL_MEANING: Record<string, Role> = {
   'needs-action': 'act',
   'needs-session': 'think',
   running: 'think',
+  contradictions: 'error',
   parked: 'wait',
   queue: 'wait',
   cleanup: 'wait',

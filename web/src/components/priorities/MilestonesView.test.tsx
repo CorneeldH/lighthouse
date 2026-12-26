@@ -48,6 +48,7 @@ const iss = (
   status: 'To do',
   labels: [],
   open_question: false,
+  open_pr: false,
   question_need: '',
   prio_weight: 0,
   factor: 0,
@@ -253,6 +254,24 @@ describe('MilestonesView', () => {
     expect(outsideOf('needs_action')).toEqual({ blocks: ['false', 'true'], more: 'true' })
     cleanup()
     expect(outsideOf('needs_action', { labels: ['needs_action'] })).toEqual({ blocks: ['false', 'true'], more: 'false' })
+  })
+
+  // The controller mark shows only where its border shows; an outside block draws its own border instead.
+  it('leaves controller out of the tooltip and highlight of an outside blocker and its +N', () => {
+    expect(outsideOf('controller', { status: 'Controller' })).toEqual({ blocks: ['true', 'true'], more: 'true' })
+    cleanup()
+    view([repo(A, [iss(1, 1, [[A, 2]]), iss(2, 2, [], { status: 'Controller' })], [ms(1, 0, 1), ms(2, 0, 1)])])
+    expect(within(row(`${A}#m1`)).getByTestId('outside').getAttribute('title')).toBe('2 title-2 · to do')
+    expect(blocks(`${A}#m2`)[0].getAttribute('title')).toBe('2 title-2 · to do · controller')
+  })
+
+  it('keeps exactly the dated issues lit when dated is highlighted, in a bar and in the backlog', () => {
+    const dated = { labels: ['blocked_external'], wait: { form: 'until', date: '2027-01-13' } }
+    const blocked = { labels: ['blocked_external'] }
+    view([repo(A, [iss(1, 1, [], dated), iss(2, 1, [], blocked), iss(7, null, [], dated), iss(8, null, [], blocked)], [ms(1, 0, 2)])], [A], [], 'dated', { backlogOpen: true })
+    const lit = (el: HTMLElement) => within(el).getAllByTestId('block').map((b) => [b.textContent, b.getAttribute('data-dimmed')]).sort()
+    expect(lit(row(`${A}#m1`))).toEqual([['1', 'false'], ['2', 'true']])
+    expect(lit(screen.getByTestId('backlog'))).toEqual([['7', 'false'], ['8', 'true']])
   })
 
   it('dims the numbers after "to do:" along with their blocks', () => {
