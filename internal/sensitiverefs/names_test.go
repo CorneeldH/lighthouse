@@ -128,6 +128,8 @@ func TestMatch_WholeWordCaseInsensitive(t *testing.T) {
 		{"c++", "c++11", false},
 		{"a.b", "axb", false},
 		{"Acme", "", false},
+		{"", "a b", false},
+		{"", "", false},
 	}
 	for _, c := range cases {
 		if got := (Name{"x", c.name}).Match(c.line); got != c.want {

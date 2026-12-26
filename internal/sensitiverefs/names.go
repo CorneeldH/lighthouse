@@ -90,9 +90,21 @@ func LoadList(hostDir, repo, ciSecret string) ([]Name, error) {
 	return names, nil
 }
 
+// errEmptyValue: a name without a value would match at every word boundary.
+var errEmptyValue = errors.New("name list: an entry has an empty name")
+
 // Match reports whether line holds the name as a whole word, ignoring case. A word boundary
-// is a non-letter, non-digit, non-underscore rune (Unicode-aware, unlike \b).
+// is a non-letter, non-digit, non-underscore rune (Unicode-aware, unlike \b). An empty name
+// matches nothing. Check compiles each name once through matcher instead.
 func (n Name) Match(line string) bool {
-	re, err := regexp.Compile(`(?i)(?:^|[^\p{L}\p{N}_])` + regexp.QuoteMeta(n.Value) + `(?:[^\p{L}\p{N}_]|$)`)
+	re, err := n.matcher()
 	return err == nil && re.MatchString(line)
+}
+
+// matcher compiles the whole-word pattern of n; it refuses an empty value.
+func (n Name) matcher() (*regexp.Regexp, error) {
+	if n.Value == "" {
+		return nil, errEmptyValue
+	}
+	return regexp.Compile(`(?i)(?:^|[^\p{L}\p{N}_])` + regexp.QuoteMeta(n.Value) + `(?:[^\p{L}\p{N}_]|$)`)
 }

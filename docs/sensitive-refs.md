@@ -1,0 +1,21 @@
+# Gevoelige verwijzingen
+
+`lighthouse sensitive-refs check` meldt verwijzingen naar concrete partijen, machines en
+accounts in getrackte bestanden: patronen uit `.sensitive-refs.toml` in de repo-root (via
+gitleaks) en namen uit een lijst buiten de repo.
+
+## Wat de uitvoer toont
+
+Per treffer één regel `pad:regel: soort`, nooit de waarde of de regel zelf. Bevat het pad een
+naam uit de lijst (in de bestandsnaam of in een map), dan staat er `(path hidden)` in plaats van
+het pad, op elke treffer in dat bestand, patroontreffers incluis. Een treffer op het pad zelf
+heeft regel `0`.
+
+## Bereik en bekende kost
+
+Alleen getrackte bestanden (`git ls-files`) tellen. Gitleaks (`gitleaks dir`) scant echter de
+hele repo-root, ook ongetrackte bomen zoals worktrees onder `.claude/worktrees`; lighthouse
+filtert de treffers daarna tegen de getrackte set. Een root met veel ongetrackte bestanden maakt
+de scan dus trager zonder dat die bestanden ooit in de uitvoer komen.
+
+Een getrackt bestand dat in de werkmap ontbreekt, of een submodule, slaat de namencheck over.

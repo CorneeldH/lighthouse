@@ -1,0 +1,287 @@
+package sensitiverefs
+
+import (
+	"bytes"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"sort"
+	"strings"
+	"syscall"
+
+	"github.com/CorneeldH/lighthouse/internal/secretscan"
+)
+
+// Deps is what Check reaches outside the process for; tests pass fakes.
+type Deps struct {
+	LookGitleaks       func() (string, error)
+	RunGitleaksVersion func() (string, error)
+	// RunGitleaks runs argv with its output discarded. Exit 0 and 1 (findings) are nil.
+	RunGitleaks func(argv []string) error
+	// ListFiles returns the tracked files under paths, relative to root in slash form.
+	ListFiles func(root string, paths []string) ([]string, error)
+	ReadFile  func(string) ([]byte, error)
+}
+
+// DefaultDeps runs the real gitleaks and git.
+func DefaultDeps() Deps {
+	return Deps{
+		LookGitleaks: func() (string, error) { return exec.LookPath("gitleaks") },
+		RunGitleaksVersion: func() (string, error) {
+			out, err := exec.Command("gitleaks", "version").Output()
+			return string(out), err
+		},
+		RunGitleaks: runDiscarded,
+		ListFiles:   gitLsFiles,
+		ReadFile:    os.ReadFile,
+	}
+}
+
+// runDiscarded runs argv with stdout and stderr to io.Discard: gitleaks prints what it found.
+func runDiscarded(argv []string) error {
+	cmd := exec.Command(argv[0], argv[1:]...)
+	cmd.Stdout, cmd.Stderr = io.Discard, io.Discard
+	err := cmd.Run()
+	var exit *exec.ExitError
+	switch {
+	case err == nil:
+		return nil
+	case errors.As(err, &exit) && exit.ExitCode() == 1:
+		return nil
+	case errors.As(err, &exit):
+		return fmt.Errorf("gitleaks exited with %d", exit.ExitCode())
+	default:
+		return fmt.Errorf("gitleaks did not run: %w", err)
+	}
+}
+
+func gitLsFiles(root string, paths []string) ([]string, error) {
+	args := append([]string{"-C", root, "ls-files", "-z", "--"}, paths...)
+	out, err := exec.Command("git", args...).Output()
+	if err != nil {
+		// An ExitError prints only its status, never git's stderr.
+		return nil, fmt.Errorf("git ls-files failed: %v", err)
+	}
+	var files []string
+	for _, f := range strings.Split(string(out), "\x00") {
+		if f != "" {
+			files = append(files, f)
+		}
+	}
+	return files, nil
+}
+
+// matcher is a name with its whole-word pattern compiled once.
+type matcher struct {
+	kind string
+	re   *regexp.Regexp
+}
+
+func compileNames(names []Name) ([]matcher, error) {
+	ms := make([]matcher, 0, len(names))
+	for i, n := range names {
+		re, err := n.matcher()
+		if err != nil {
+			// Neither the value nor the compile error, which would quote it.
+			return nil, fmt.Errorf("name list: entry %d cannot be used", i+1)
+		}
+		ms = append(ms, matcher{kind: n.Kind, re: re})
+	}
+	return ms, nil
+}
+
+// Check scans the tracked files under paths in root: the patterns of cfg through gitleaks,
+// and names line by line and on the path. A finding in a path that holds a name has
+// PathHidden set. No error holds a name, a line or a path that holds a name.
+func Check(d Deps, root, cfg string, paths []string, names []Name) ([]Finding, error) {
+	ms, err := compileNames(names)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := os.Stat(cfg); err != nil {
+		return nil, fmt.Errorf("pattern config %s not found", filepath.Base(cfg))
+	}
+	bin, err := checkGitleaks(d)
+	if err != nil {
+		return nil, err
+	}
+	absRoot, err := filepath.Abs(root)
+	if err != nil {
+		return nil, fmt.Errorf("cannot resolve the repository root: %w", err)
+	}
+	entries, err := runScan(d, bin, absRoot, cfg)
+	if err != nil {
+		return nil, err
+	}
+	tracked, err := d.ListFiles(absRoot, paths)
+	if err != nil {
+		return nil, err
+	}
+	s := &scan{d: d, root: absRoot, names: ms, hidden: map[string]bool{}}
+	if err := s.addPatterns(entries, tracked); err != nil {
+		return nil, err
+	}
+	if err := s.addNames(tracked); err != nil {
+		return nil, err
+	}
+	return s.result(), nil
+}
+
+// checkGitleaks returns the gitleaks binary once it is installed at the pinned version.
+func checkGitleaks(d Deps) (string, error) {
+	bin, err := d.LookGitleaks()
+	if err != nil {
+		return "", fmt.Errorf("gitleaks is not installed (%s is pinned): https://github.com/gitleaks/gitleaks#installing", secretscan.GitleaksVersion)
+	}
+	version, err := d.RunGitleaksVersion()
+	if err != nil {
+		return "", fmt.Errorf("'gitleaks version' failed: %v; %s is pinned", err, secretscan.GitleaksVersion)
+	}
+	if err := secretscan.CheckVersion(version); err != nil {
+		return "", err
+	}
+	return bin, nil
+}
+
+// runScan runs gitleaks over root with a JSON report in a temp dir it removes afterwards.
+func runScan(d Deps, bin, root, cfg string) ([]reportEntry, error) {
+	dir, err := os.MkdirTemp("", "sensitive-refs-")
+	if err != nil {
+		return nil, fmt.Errorf("cannot create a temp dir for the report: %w", err)
+	}
+	defer func() { _ = os.RemoveAll(dir) }()
+	report := filepath.Join(dir, "report.json")
+	argv := []string{bin, "dir", root, "--config", cfg, "--no-banner",
+		"--report-format", "json", "--report-path", report, "--exit-code", "1"}
+	if err := d.RunGitleaks(argv); err != nil {
+		return nil, err
+	}
+	raw, err := os.ReadFile(report)
+	if err != nil {
+		return nil, errors.New("gitleaks wrote no report")
+	}
+	return parseReport(raw)
+}
+
+// scan collects the findings of one Check.
+type scan struct {
+	d        Deps
+	root     string
+	names    []matcher
+	findings []Finding
+	hidden   map[string]bool
+}
+
+// addPatterns keeps the gitleaks findings in tracked files.
+func (s *scan) addPatterns(entries []reportEntry, tracked []string) error {
+	set := make(map[string]bool, len(tracked))
+	for _, f := range tracked {
+		set[f] = true
+	}
+	for _, e := range entries {
+		rel, err := s.rel(e.File)
+		if err != nil {
+			return err
+		}
+		if set[rel] {
+			s.findings = append(s.findings, Finding{Path: rel, Line: e.StartLine, Kind: e.RuleID})
+		}
+	}
+	return nil
+}
+
+// rel makes a report path relative to root in slash form; gitleaks reports an absolute path
+// for an absolute root. The error leaves the path out: it may hold a name.
+func (s *scan) rel(file string) (string, error) {
+	if !filepath.IsAbs(file) {
+		file = filepath.Join(s.root, file)
+	}
+	rel, err := filepath.Rel(s.root, file)
+	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return "", errors.New("gitleaks reported a file outside the repository root")
+	}
+	return filepath.ToSlash(rel), nil
+}
+
+// addNames matches every name on each tracked path and on each line of its content.
+func (s *scan) addNames(tracked []string) error {
+	if len(s.names) == 0 {
+		return nil
+	}
+	for _, rel := range tracked {
+		s.addPathNames(rel)
+		if err := s.addContentNames(rel); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (s *scan) addPathNames(rel string) {
+	for _, m := range s.names {
+		if m.re.MatchString(rel) {
+			s.hidden[rel] = true
+			s.findings = append(s.findings, Finding{Path: rel, Kind: m.kind})
+		}
+	}
+}
+
+func (s *scan) addContentNames(rel string) error {
+	raw, err := s.d.ReadFile(filepath.Join(s.root, filepath.FromSlash(rel)))
+	if errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.EISDIR) {
+		return nil // deleted in the worktree, or a submodule
+	}
+	if err != nil {
+		return fmt.Errorf("cannot read %s: %v", s.shown(rel), cause(err))
+	}
+	for i, line := range bytes.Split(raw, []byte("\n")) {
+		for _, m := range s.names {
+			if m.re.Match(line) {
+				s.findings = append(s.findings, Finding{Path: rel, Line: i + 1, Kind: m.kind})
+			}
+		}
+	}
+	return nil
+}
+
+// shown is rel, or "(path hidden)" when rel holds a name.
+func (s *scan) shown(rel string) string {
+	for _, m := range s.names {
+		if m.re.MatchString(rel) {
+			return "(path hidden)"
+		}
+	}
+	return rel
+}
+
+// cause strips the path from a *fs.PathError.
+func cause(err error) error {
+	var pe *fs.PathError
+	if errors.As(err, &pe) {
+		return pe.Err
+	}
+	return err
+}
+
+// result sets PathHidden on every finding of a hidden path and sorts by path, line and kind.
+func (s *scan) result() []Finding {
+	for i := range s.findings {
+		s.findings[i].PathHidden = s.hidden[s.findings[i].Path]
+	}
+	sort.Slice(s.findings, func(i, j int) bool {
+		a, b := s.findings[i], s.findings[j]
+		if a.Path != b.Path {
+			return a.Path < b.Path
+		}
+		if a.Line != b.Line {
+			return a.Line < b.Line
+		}
+		return a.Kind < b.Kind
+	})
+	return s.findings
+}
