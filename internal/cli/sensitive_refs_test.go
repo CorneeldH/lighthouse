@@ -326,3 +326,20 @@ func TestSensitiveRefsUsageIsExit3(t *testing.T) {
 		}
 	}
 }
+
+// Classification: the hint for a missing list names its place with the home directory as ~,
+// so no account name lands in a CI log or a transcript.
+func TestCheck_ListHintShowsHomeAsTilde(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	newSREnv(t, map[string]string{srNotes: "clean\n"})
+	t.Setenv("LIGHTHOUSE_HOST_TOML", filepath.Join(home, "cfg", "lighthouse", "host.toml"))
+
+	code, _, errOut := runSR(t, srFakeDeps("[]"), "check")
+
+	want := filepath.Join("~", "cfg", "lighthouse", "sensitive-refs", "example__widgets.txt")
+	if code != 3 || !strings.Contains(errOut, want) || strings.Contains(errOut, home) {
+		t.Errorf("code %d stderr %q: want %q without %q", code, errOut, want, home)
+	}
+}
+

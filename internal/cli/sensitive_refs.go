@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/spf13/cobra"
 
@@ -138,9 +139,23 @@ func srStart(prePush bool) (toplevel string, run bool, err error) {
 func srNames(repo string) ([]sensitiverefs.Name, error) {
 	names, err := sensitiverefs.LoadList(sensitiverefs.HostDir(), repo, os.Getenv(srSecretEnv))
 	if errors.Is(err, sensitiverefs.ErrMissing) || errors.Is(err, sensitiverefs.ErrEmpty) {
-		return nil, fmt.Errorf("%w: write %s, or set %s in CI", err, sensitiverefs.ListPath(sensitiverefs.HostDir(), repo), srSecretEnv)
+		return nil, fmt.Errorf("%w: write %s, or set %s in CI", err, srTilde(sensitiverefs.ListPath(sensitiverefs.HostDir(), repo)), srSecretEnv)
 	}
 	return names, err
+}
+
+// srTilde shows path with the home directory as ~, so the account name stays out of a log.
+// Only for display: the lookup uses the full path.
+func srTilde(path string) string {
+	home, err := os.UserHomeDir()
+	if err != nil || home == "" {
+		return path
+	}
+	home = filepath.Clean(home)
+	if path == home || strings.HasPrefix(path, home+string(filepath.Separator)) {
+		return "~" + path[len(home):]
+	}
+	return path
 }
 
 // srSettings reads forge.repo and [sensitive_refs] paths from the lighthouse.toml of toplevel.
