@@ -143,6 +143,31 @@ func TestCIPRGoTestRunsWithoutRace(t *testing.T) {
 	assertNotContains(t, "job go-test", job, "-race")
 }
 
+// A production change that fails this test: go-race.yml loses its single `go test -race -shuffle=on ./...` run, the
+// gate flags, the push-to-main or workflow_dispatch trigger, the 30 minute timeout or the hostile TMPDIR; or it
+// gains a pull_request trigger (the race suite would block PRs again) or `-tags e2e` (#1118).
+func TestGoRaceWorkflowRunsRaceOnMain(t *testing.T) {
+	const run = "go test -race -shuffle=on ./..."
+	assertGateFlags(t, "go-race.yml", 1)
+	if got := goTestCommands(t, "go-race.yml"); len(got) != 1 || got[0] != run {
+		t.Errorf("go-race.yml runs %q, want exactly %q", got, run)
+	}
+	text := stripComments(read(t, ".github", "workflows", "go-race.yml"))
+	assertContains(t, "go-race.yml", text, "push:", "branches: [main]", "workflow_dispatch:", "timeout-minutes: 30",
+		`          TMPDIR: '${{ runner.temp }}/lh link\x'`, `          GOTMPDIR: '${{ runner.temp }}/lh link\x'`)
+	assertNotContains(t, "go-race.yml", text, "pull_request", "-tags e2e")
+	body, ok := jobs(text)["race"]
+	if !ok {
+		t.Fatal("go-race.yml has no job \"race\"")
+	}
+	steps := stepsOf(body)
+	at := stepIndex(steps, "- run: "+run)
+	if at < 0 {
+		t.Fatalf("race: no step %q", run)
+	}
+	assertHostileLinkBefore(t, "race", steps[:at])
+}
+
 // A production change that fails this test: a `-fuzz` run in ci.yml loses its `-fuzztime=` (the engine then fuzzes
 // until the job times out), or the four fuzz runs of the parsers (#856) drop out of ci.yml.
 func TestCIFuzzRunsAreBounded(t *testing.T) {

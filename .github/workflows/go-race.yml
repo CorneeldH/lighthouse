@@ -1,0 +1,43 @@
+# The Go race suite of lighthouse (#1118): `go test -race -shuffle=on ./...` after every push to main.
+# The pull request job go-test in ci.yml runs the same suite without -race, so this job holds up
+# no pull request. A data race shows up here as a red run on main, a signal after the merge.
+# Start it by hand (workflow_dispatch) on a branch to look for a race before the merge.
+name: go-race
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - cmd/**
+      - internal/**
+      - pack/**
+      - e2e/**
+      - go.mod
+      - go.sum
+      - .github/workflows/go-race.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  race:
+    runs-on: ubuntu-latest
+    # The race suite takes 9m26 to 9m54 on ubuntu-latest (internal/cli alone 340 s, #985); go test's own
+    # per-package timeout of 10 minutes stops a real hang, with a goroutine dump, well before this limit.
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      # The name says it: TMPDIR and GOTMPDIR of the go test step below point at a symlink whose path holds a space
+      # and a backslash, so a test that breaks on such a temp path fails here (spec 2026-12-06-vijandige-tmpdir-design, #651).
+      - name: hostile TMPDIR
+        run: mkdir "$RUNNER_TEMP/real" && ln -s real "$RUNNER_TEMP/lh link\\x"
+      - run: go test -race -shuffle=on ./...
+        env:
+          TMPDIR: '${{ runner.temp }}/lh link\x'
+          GOTMPDIR: '${{ runner.temp }}/lh link\x'
