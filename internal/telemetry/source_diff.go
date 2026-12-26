@@ -12,9 +12,15 @@ import (
 
 // SourceDiff is one field on which the parser and agentsview disagree for one session.
 type SourceDiff struct {
-	Repo, SessionKey, Field, Parser, Agentsview, Explanation string
-	FirstSeen, LastSeen                                      time.Time
-	ResolvedAt                                               *time.Time
+	Repo        string     `json:"repo"`
+	SessionKey  string     `json:"session_key"`
+	Field       string     `json:"field"`
+	Parser      string     `json:"parser"`
+	Agentsview  string     `json:"agentsview"`
+	Explanation string     `json:"explanation"`
+	FirstSeen   time.Time  `json:"first_seen"`
+	LastSeen    time.Time  `json:"last_seen"`
+	ResolvedAt  *time.Time `json:"resolved_at"`
 }
 
 // SetSourceDiffs stores the set of differences of one session and marks the session as compared.

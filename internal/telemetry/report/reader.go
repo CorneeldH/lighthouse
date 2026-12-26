@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/CorneeldH/lighthouse/internal/store"
+	"github.com/CorneeldH/lighthouse/internal/telemetry"
 )
 
 // Reader serves the telemetry reports of the UI from db, loading a fresh
@@ -87,4 +88,17 @@ func (r *Reader) Coverage(ctx context.Context, repo string) (CoverageReport, err
 		return CoverageReport{}, err
 	}
 	return Coverage(ctx, d, r.db, repo)
+}
+
+// Compare reads the parser/agentsview differences and the compared sessions of repo.
+func (r *Reader) Compare(ctx context.Context, repo string) ([]telemetry.SourceDiff, int, *time.Time, error) {
+	diffs, err := telemetry.ReadSourceDiffs(ctx, r.db, repo)
+	if err != nil {
+		return nil, 0, nil, err
+	}
+	sessions, first, err := telemetry.ReadCompared(ctx, r.db, repo)
+	if err != nil {
+		return nil, 0, nil, err
+	}
+	return diffs, sessions, first, nil
 }
