@@ -26,9 +26,9 @@ func TestSetLabel(t *testing.T) {
 		{"needs_session keeps needs_action", []string{"needs_action"}, "needs_session", LabelEdit{Add: []string{"needs_session"}}},
 		{"needs_action keeps needs_session", []string{"needs_session"}, "needs_action", LabelEdit{Add: []string{"needs_action"}}},
 		{"same label is no edit", []string{"needs_action"}, "needs_action", LabelEdit{}},
-		{"blocked_issue removes only blocked_external, keeps the rest",
+		{"blocked_issue removes blocked_external and needs_action, keeps the rest",
 			[]string{"needs_action", "2-area:x", "blocked_external"}, "blocked_issue",
-			LabelEdit{Add: []string{"blocked_issue"}, Remove: []string{"blocked_external"}}},
+			LabelEdit{Add: []string{"blocked_issue"}, Remove: []string{"blocked_external", "needs_action"}, SavedAction: true}},
 		{"blocked_external loses to blocked_issue", []string{"blocked_issue"}, "blocked_external", LabelEdit{}},
 		{"blocked_external is added without blocked_issue", []string{"needs_session"}, "blocked_external",
 			LabelEdit{Add: []string{"blocked_external"}}},
@@ -47,6 +47,40 @@ func TestSetLabel(t *testing.T) {
 }
 
 // Two keys may share one label name: the shared label is one label, never removed as its own loser.
+func TestSetLabelExclusion(t *testing.T) {
+	tests := []struct {
+		name    string
+		current []string
+		want    string
+		edit    LabelEdit
+	}{
+		{"blocked_external replaces needs_action", []string{"needs_action"}, "blocked_external",
+			LabelEdit{Add: []string{"blocked_external"}, Remove: []string{"needs_action"}, SavedAction: true}},
+		{"needs_action replaces blocked_external", []string{"blocked_external"}, "needs_action",
+			LabelEdit{Add: []string{"needs_action"}, Remove: []string{"blocked_external"}}},
+		{"needs_action replaces blocked_issue", []string{"blocked_issue"}, "needs_action",
+			LabelEdit{Add: []string{"needs_action"}, Remove: []string{"blocked_issue"}}},
+		{"legacy both: needs_action wins on a needs_action call", []string{"blocked_issue", "needs_action"}, "needs_action",
+			LabelEdit{Remove: []string{"blocked_issue"}}},
+		{"legacy both: blocked_external drops needs_action", []string{"blocked_issue", "needs_action"}, "blocked_external",
+			LabelEdit{Remove: []string{"needs_action"}, SavedAction: true}},
+		{"needs_session leaves a block alone", []string{"needs_session", "blocked_issue"}, "needs_session", LabelEdit{}},
+		{"blocked_issue replaces needs_action", []string{"needs_action"}, "blocked_issue",
+			LabelEdit{Add: []string{"blocked_issue"}, Remove: []string{"needs_action"}, SavedAction: true}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := SetLabel(tt.current, tt.want, keyLabels)
+			if err != nil {
+				t.Fatalf("SetLabel: %v", err)
+			}
+			if !reflect.DeepEqual(got, tt.edit) {
+				t.Errorf("SetLabel = %#v, want %#v", got, tt.edit)
+			}
+		})
+	}
+}
+
 func TestSetLabelWithTwoKeysOnOneName(t *testing.T) {
 	l := keyLabels
 	l.NeedsSession, l.NeedsAction = "help", "help"
@@ -208,7 +242,7 @@ func TestSetLabelBlockedIssueKeepsHumanLabels(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := (LabelEdit{Add: []string{"blocked-issue"}, Remove: []string{"blocked-external"}}); !reflect.DeepEqual(got, want) {
+	if want := (LabelEdit{Add: []string{"blocked-issue"}, Remove: []string{"blocked-external", "needs-action"}, SavedAction: true}); !reflect.DeepEqual(got, want) {
 		t.Errorf("SetLabel = %#v, want %#v", got, want)
 	}
 }

@@ -10,8 +10,8 @@ import (
 	"github.com/CorneeldH/lighthouse/internal/repoconfig"
 )
 
-// Keys are the label keys of the state commands, in the order Marks lists them. Only
-// blocked_issue outranks another key (blocked_external); the others stand apart.
+// Keys are the label keys of the state commands, in the order Marks lists them. blocked_issue
+// outranks blocked_external, and needs_action excludes both blocks; needs_session stands apart.
 var Keys = []string{"needs_session", "blocked_issue", "blocked_external", "needs_action"}
 
 // Name is the label name of key in l; ok is false for an unknown key or an empty name.
@@ -46,35 +46,49 @@ func Marks(names []string, l repoconfig.Labels) []string {
 	return keys
 }
 
-// LabelEdit is the edit of the blocking labels of an issue, in label names.
+// LabelEdit is the edit of the blocking labels of an issue, in label names. SavedAction is true
+// when Remove holds needs_action because a block replaces it: the caller then marks the saved action.
 type LabelEdit struct {
 	Add, Remove []string
+	SavedAction bool
 }
 
-// SetLabel applies the rank rule per axis. needs_session and needs_action only add their label and
-// remove nothing. blocked_issue adds its label and removes only blocked_external; blocked_external
-// adds nothing when blocked_issue is already there. Add is empty when current already has the
-// label. An unknown key or a key without a name is an error.
+// SetLabel applies the exclusion and rank rules. needs_session only adds its label. needs_action
+// removes every blocked_issue and blocked_external label. blocked_issue and blocked_external remove
+// needs_action (SavedAction); blocked_issue also removes blocked_external, and blocked_external adds
+// nothing when blocked_issue is already there. Add is empty when current already has the label.
+// A label that shares its name with the wanted one is never removed. An unknown key or a key
+// without a name is an error.
 func SetLabel(current []string, wantKey string, l repoconfig.Labels) (LabelEdit, error) {
 	want, ok := Name(wantKey, l)
 	if !ok {
 		return LabelEdit{}, keyError(wantKey)
 	}
-	has := func(key string) bool {
-		n, ok := Name(key, l)
-		return ok && slices.Contains(current, n)
-	}
+	// drop adds the label of key to Remove when current has it under another name than want.
 	var e LabelEdit
-	if wantKey == "blocked_external" && has("blocked_issue") {
-		return e, nil
+	drop := func(key string) bool {
+		n, ok := Name(key, l)
+		if !ok || n == want || !slices.Contains(current, n) || slices.Contains(e.Remove, n) {
+			return false
+		}
+		e.Remove = append(e.Remove, n)
+		return true
+	}
+	switch wantKey {
+	case "needs_action":
+		drop("blocked_issue")
+		drop("blocked_external")
+	case "blocked_issue":
+		drop("blocked_external")
+		e.SavedAction = drop("needs_action")
+	case "blocked_external":
+		e.SavedAction = drop("needs_action")
+		if n, ok := Name("blocked_issue", l); ok && slices.Contains(current, n) {
+			return e, nil
+		}
 	}
 	if !slices.Contains(current, want) {
 		e.Add = []string{want}
-	}
-	if wantKey == "blocked_issue" {
-		if n, ok := Name("blocked_external", l); ok && n != want && slices.Contains(current, n) {
-			e.Remove = []string{n}
-		}
 	}
 	return e, nil
 }
