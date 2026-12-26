@@ -26,7 +26,7 @@ func ReadNew(path string, state FileState, known bool) (lines [][]byte, next Fil
 	if err != nil {
 		return nil, FileState{}, err
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 	info, err := f.Stat()
 	if err != nil {
 		return nil, FileState{}, err
