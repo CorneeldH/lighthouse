@@ -190,18 +190,9 @@ var defaultMeasure = map[Lang]func(root string, env Env) ([]Score, []UncheckedEr
 // measureGoRepo measures the Go files git tracks in root, and the new files git does not
 // ignore: an agent that wrote a file without `git add` is measured too.
 func measureGoRepo(root string, env Env) ([]Score, []UncheckedError, error) {
-	stdout, stderr, code, err := env.exec(root, []string{"git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"}, nil)
-	if err == nil && code != 0 {
-		err = fmt.Errorf("exit %d: %s", code, firstLine(stderr))
-	}
+	tracked, err := gitFiles(root, env)
 	if err != nil {
-		return nil, nil, fmt.Errorf("git ls-files: %w", err)
-	}
-	var tracked []string
-	for _, f := range strings.Split(string(stdout), "\x00") {
-		if f != "" {
-			tracked = append(tracked, f)
-		}
+		return nil, nil, err
 	}
 	present, err := existingFiles(root, GoFiles(tracked))
 	if err != nil {
@@ -209,6 +200,25 @@ func measureGoRepo(root string, env Env) ([]Score, []UncheckedError, error) {
 	}
 	scores, err := MeasureGo(root, present)
 	return scores, nil, err
+}
+
+// gitFiles lists the files git tracks in dir and the new ones it does not ignore, relative to dir
+// and slash-separated.
+func gitFiles(dir string, env Env) ([]string, error) {
+	stdout, stderr, code, err := env.exec(dir, []string{"git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"}, nil)
+	if err == nil && code != 0 {
+		err = fmt.Errorf("exit %d: %s", code, firstLine(stderr))
+	}
+	if err != nil {
+		return nil, fmt.Errorf("git ls-files: %w", err)
+	}
+	var files []string
+	for _, f := range strings.Split(string(stdout), "\x00") {
+		if f != "" {
+			files = append(files, f)
+		}
+	}
+	return files, nil
 }
 
 // existingFiles drops the files that are gone from disk, such as a tracked file deleted without

@@ -5,15 +5,13 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"path"
 	"path/filepath"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
-
-	"github.com/CorneeldH/lighthouse/internal/lintcheck"
 )
-
-const sonarjsPlugin = "eslint-plugin-sonarjs"
 
 var (
 	cyclomaticMessage = regexp.MustCompile(`has a complexity of (\d+)`)
@@ -33,70 +31,33 @@ var (
 //go:embed eslint/runner.mjs eslint/repeated-strings.mjs
 var runnerFiles embed.FS
 
-// runnerTooOld is the exit code of the runner for an eslint that is too old: its stderr line
-// is the reason, and the measurement falls back to the eslint CLI.
-const runnerTooOld = 3
-
 // repeatedStringsRule is the ID of the embedded rule.
 const repeatedStringsRule = "lighthouse/repeated-strings"
 
-// MeasureNode measures the functions of the Node project in dir (relative to the root) with eslint.
-// Without node_modules or eslint nothing is measurable; without an exactly pinned
-// eslint-plugin-sonarjs only the cognitive axis is not. The runner (node) measures all three
-// axes in one run; an eslint too old for it falls back to the eslint CLI, which cannot measure
-// repeated strings.
+// MeasureNode measures the functions of the Node project in dir (relative to the root) with the
+// eslint of the measurement set that lighthouse brings, not with the linter of the repository: a
+// root that lints with Biome, or has nothing installed, is measured all the same. The runner
+// (node) measures all three axes in one run. Only a missing node, a failed install of the
+// measurement set or a failed run leaves the root unchecked.
 func MeasureNode(dir string, env Env) ([]Score, []UncheckedError, error) {
 	env = env.withDefaults("")
 	projectDir := filepath.Join(env.Root, filepath.FromSlash(dir))
-	if reason := nodeNotMeasurable(dir, projectDir, env); reason != "" {
+	if reason := nodeNotMeasurable(dir, env); reason != "" {
 		return nil, []UncheckedError{{Lang: LangNode, Reason: reason}}, nil
 	}
-	cognitive := sonarjsPinned(projectDir)
-	var unchecked []UncheckedError
-	if !cognitive {
-		unchecked = append(unchecked, UncheckedError{Lang: LangNode, Axis: Cognitive, Reason: fmt.Sprintf(
-			"%s is not pinned to an exact version in %s/package.json", sonarjsPlugin, dir)})
+	setDir, err := ensureMeasureSet(env)
+	if err != nil {
+		return nil, []UncheckedError{{Lang: LangNode, Reason: err.Error()}}, nil
 	}
-	run, err := runNodeRunner(projectDir, cognitive, env)
+	run, err := runNodeRunner(projectDir, setDir, env)
 	if err != nil {
 		return nil, nil, err
 	}
-	if run.code == runnerTooOld {
-		return measureNodeFallback(dir, projectDir, cognitive, tooOldReason(run.stderr), env, unchecked)
-	}
-	return readNodeRun(dir, env.Root, run, unchecked)
+	return readNodeRun(dir, env.Root, run)
 }
 
-// tooOldReason is the first stderr line of a runner that found its eslint too old, or a default
-// when it said nothing.
-func tooOldReason(stderr []byte) string {
-	if line := firstLine(stderr); line != "" {
-		return line
-	}
-	return "eslint is too old for the lighthouse runner"
-}
-
-// measureNodeFallback measures with the eslint CLI when the runner says the eslint of the root is
-// too old (reason is its line): complexity is measured, repeated strings is not.
-func measureNodeFallback(dir, projectDir string, cognitive bool, reason string, env Env, unchecked []UncheckedError) ([]Score, []UncheckedError, error) {
-	if _, err := env.LookPath("npx"); err != nil {
-		return nil, []UncheckedError{{Lang: LangNode, Reason: fmt.Sprintf(
-			"npx is not on PATH, needed for the Node root %s; install Node.js", dir)}}, nil
-	}
-	run, err := runESLintCLI(projectDir, cognitive, env)
-	if err != nil {
-		return nil, nil, err
-	}
-	unchecked = append(unchecked, UncheckedError{Lang: LangNode, Axis: RepeatedStrings, Reason: reason})
-	return readNodeRun(dir, env.Root, run, unchecked)
-}
-
-// nodeNotMeasurable says why the Node project cannot be run at all, or "" when it can. The
-// fallback needs npx, but only when it runs: measureNodeFallback checks that itself.
-func nodeNotMeasurable(dir, projectDir string, env Env) string {
-	if _, err := os.Stat(filepath.Join(projectDir, "node_modules", "eslint")); err != nil {
-		return fmt.Sprintf("eslint is not installed in %s; run npm ci there", dir)
-	}
+// nodeNotMeasurable says why the Node project cannot be run at all, or "" when it can.
+func nodeNotMeasurable(dir string, env Env) string {
 	if _, err := env.LookPath("node"); err != nil {
 		return fmt.Sprintf("node is not on PATH, needed for the Node root %s; install Node.js", dir)
 	}
@@ -110,8 +71,8 @@ type eslintRun struct {
 }
 
 // runNodeRunner writes the runner and the rule to a temporary directory, runs the runner with
-// node in projectDir and removes the directory again.
-func runNodeRunner(projectDir string, cognitive bool, env Env) (eslintRun, error) {
+// node in projectDir against the measurement set in setDir and removes the directory again.
+func runNodeRunner(projectDir, setDir string, env Env) (eslintRun, error) {
 	tmp, err := os.MkdirTemp("", "lighthouse-eslint-")
 	if err != nil {
 		return eslintRun{}, err
@@ -126,26 +87,102 @@ func runNodeRunner(projectDir string, cognitive bool, env Env) (eslintRun, error
 			return eslintRun{}, err
 		}
 	}
-	argv := []string{"node", filepath.Join(tmp, "runner.mjs")}
-	if cognitive {
-		argv = append(argv, "--cognitive")
+	argv := []string{"node", filepath.Join(tmp, "runner.mjs"), "--measure-dir", setDir}
+	list, err := nodeFileList(projectDir, tmp, env)
+	if err != nil {
+		return eslintRun{}, err
+	}
+	if list != "" {
+		argv = append(argv, "--files", list)
 	}
 	return execRun(env, projectDir, argv)
 }
 
-// runESLintCLI runs the eslint CLI through npx: complexity and, with cognitive, the cognitive
-// complexity of sonarjs.
-func runESLintCLI(projectDir string, cognitive bool, env Env) (eslintRun, error) {
-	argv := []string{"npx", "--no-install", "eslint", "--no-inline-config"}
-	if cognitive {
-		argv = append(argv, "--plugin", "sonarjs")
+// nodeSkippedDirs are the directories the runner never measures, also when git does not ignore them.
+var nodeSkippedDirs = map[string]bool{"node_modules": true, "dist": true, "build": true, "coverage": true, ".next": true}
+
+// nodeSourceExt are the extensions the runner measures.
+var nodeSourceExt = map[string]bool{
+	".js": true, ".jsx": true, ".mjs": true, ".cjs": true, ".ts": true, ".tsx": true, ".mts": true, ".cts": true,
+}
+
+// nodeFileList writes the source files of projectDir that git tracks or does not ignore to a JSON
+// file in tmp and returns its path, so build output in .gitignore (out/, .expo/, .turbo/) is not
+// measured. Outside a git repository, or when git fails, it returns "": the runner then walks the
+// directory itself.
+func nodeFileList(projectDir, tmp string, env Env) (string, error) {
+	listed, gitErr := gitFiles(projectDir, env)
+	if gitErr != nil {
+		return "", nil // not a git repository, or git failed: the runner walks the directory
 	}
-	argv = append(argv, "--rule", "complexity: [error, 10]")
-	if cognitive {
-		argv = append(argv, "--rule", "sonarjs/cognitive-complexity: [error, 15]")
+	present, err := existingFiles(projectDir, nodeSources(listed))
+	if err != nil {
+		return "", err
 	}
-	argv = append(argv, "--format", "json", ".")
-	return execRun(env, projectDir, argv)
+	data, err := json.Marshal(append([]string{}, withoutGenerated(projectDir, present)...))
+	if err != nil {
+		return "", err
+	}
+	listFile := filepath.Join(tmp, "files.json")
+	return listFile, os.WriteFile(listFile, data, 0o600)
+}
+
+// nodeSources keeps the files with a measured extension outside the skipped directories, sorted
+// and without duplicates.
+func nodeSources(files []string) []string {
+	seen := map[string]bool{}
+	var out []string
+	for _, f := range files {
+		if seen[f] || !nodeSourceExt[path.Ext(f)] || inSkippedDir(f) {
+			continue
+		}
+		seen[f] = true
+		out = append(out, f)
+	}
+	sort.Strings(out)
+	return out
+}
+
+// generatedMarkers are the header phrases of generated code (orval, protobuf, graphql codegen):
+// nobody refactors those by hand, so they are not measured.
+var generatedMarkers = []string{"@generated", "Do not edit manually", "DO NOT EDIT"}
+
+// withoutGenerated drops the files whose first 1 KiB carries a generated-code marker. A file that
+// cannot be read stays: the runner reports it itself.
+func withoutGenerated(projectDir string, files []string) []string {
+	out := make([]string, 0, len(files))
+	for _, f := range files {
+		if !hasGeneratedHeader(filepath.Join(projectDir, filepath.FromSlash(f))) {
+			out = append(out, f)
+		}
+	}
+	return out
+}
+
+func hasGeneratedHeader(file string) bool {
+	h, err := os.Open(file)
+	if err != nil {
+		return false
+	}
+	defer func() { _ = h.Close() }()
+	buf := make([]byte, 1024)
+	n, _ := h.Read(buf)
+	for _, m := range generatedMarkers {
+		if strings.Contains(string(buf[:n]), m) {
+			return true
+		}
+	}
+	return false
+}
+
+func inSkippedDir(file string) bool {
+	segs := strings.Split(file, "/")
+	for _, seg := range segs[:len(segs)-1] {
+		if nodeSkippedDirs[seg] {
+			return true
+		}
+	}
+	return false
 }
 
 func execRun(env Env, dir string, argv []string) (eslintRun, error) {
@@ -155,13 +192,12 @@ func execRun(env Env, dir string, argv []string) (eslintRun, error) {
 
 // readNodeRun turns the outcome of a run into scores. Any exit but 0 and 1 is a failure of the
 // whole root; so is output that is not eslint's JSON.
-func readNodeRun(dir, root string, run eslintRun, unchecked []UncheckedError) ([]Score, []UncheckedError, error) {
+func readNodeRun(dir, root string, run eslintRun) ([]Score, []UncheckedError, error) {
 	if run.code != 0 && run.code != 1 {
 		return nil, []UncheckedError{{Lang: LangNode, Reason: fmt.Sprintf(
 			"eslint failed in %s (exit %d): %s", dir, run.code, firstLine(run.stderr))}}, nil
 	}
-	scores, fatal, err := parseESLint(root, run.stdout)
-	unchecked = append(unchecked, fatal...)
+	scores, unchecked, err := parseESLint(root, run.stdout)
 	if err != nil {
 		unchecked = append(unchecked, UncheckedError{Lang: LangNode, Reason: fmt.Sprintf(
 			"cannot read the eslint output in %s: %v; %s", dir, err, firstLine(run.stderr))})
@@ -173,25 +209,6 @@ func readNodeRun(dir, root string, run eslintRun, unchecked []UncheckedError) ([
 func firstLine(b []byte) string {
 	line, _, _ := strings.Cut(strings.TrimSpace(string(b)), "\n")
 	return strings.TrimSpace(line)
-}
-
-func sonarjsPinned(projectDir string) bool {
-	data, err := os.ReadFile(filepath.Join(projectDir, "package.json"))
-	if err != nil {
-		return false
-	}
-	var pkg struct {
-		Dependencies    map[string]string `json:"dependencies"`
-		DevDependencies map[string]string `json:"devDependencies"`
-	}
-	if json.Unmarshal(data, &pkg) != nil {
-		return false
-	}
-	v, ok := pkg.DevDependencies[sonarjsPlugin]
-	if !ok {
-		v, ok = pkg.Dependencies[sonarjsPlugin]
-	}
-	return ok && lintcheck.ExactVersion(v)
 }
 
 type eslintFile struct {
