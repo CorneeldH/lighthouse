@@ -36,7 +36,14 @@ const reply = (body: unknown, status = 200) =>
   )
 
 type Source = { slug: string; state: 'off' | 'failed' | 'loading' | 'ready'; refreshing: boolean; built_at?: string; error?: string }
-type Body = { needs_action: Array<{ repo: string }>; needs_session: Array<{ repo: string }>; needs_session_hidden?: Array<{ repo: string }>; sources?: Source[] }
+type Role = { ok: boolean; login: string; reason: string }
+type Body = {
+  needs_action: Array<{ repo: string }>
+  needs_session: Array<{ repo: string }>
+  needs_session_hidden?: Array<{ repo: string }>
+  sources?: Source[]
+  answer_role?: Role
+}
 
 // Answers as the server does: `sources` names every repo (by default every repo of the items,
 // ready), and a repo in ?hidden= is `off` and left out of the items.
@@ -50,6 +57,7 @@ function answer(body: Body, url: string): Body {
     needs_session: keep(body.needs_session) ?? [],
     needs_session_hidden: keep(body.needs_session_hidden),
     sources: sources.map((s) => (hidden.has(s.slug) ? { slug: s.slug, state: 'off', refreshing: false } : s)),
+    answer_role: body.answer_role,
   }
 }
 
@@ -468,5 +476,54 @@ describe('Needs session outside the milestone focus', () => {
     fireEvent.click(within(screen.getByRole('group', { name: 'Repos' })).getByRole('button', { name: 'o/b' }))
     expectEmptyState(region(SESSION), { what: /milestones in focus/, next: /priority/ })
     expect(region(SESSION).textContent).not.toMatch(/Nothing in the selected repos/)
+  })
+})
+
+describe('Stacks answering', () => {
+  const ROLE_OFF = /^Antwoorden vanuit de UI staat uit/
+  const question = { ...base, number: 7, question: 'A or B?', question_id: 80, need: 'decide', options: [['A', 'B']] }
+  const notice = () => screen.queryByText(ROLE_OFF)
+
+  it('with the role a question in Needs action gets enabled answer buttons and no notice', async () => {
+    stubInbox({ needs_action: [question], needs_session: [], answer_role: { ok: true, login: 'bot', reason: '' } })
+    renderStacks()
+    await loaded()
+    expect(within(region(ACTION)).getByRole('button', { name: 'A' }).hasAttribute('disabled')).toBe(false)
+    expect(notice()).toBeNull()
+  })
+
+  it('[UI-16] without the role a notice above the stacks gives the reason and every answer button is disabled', async () => {
+    stubInbox({ needs_action: [question], needs_session: [], answer_role: { ok: false, login: 'bot', reason: 'de rol van de token wordt nog gecontroleerd' } })
+    renderStacks()
+    await loaded()
+    const line = await screen.findByText(ROLE_OFF)
+    expect(line.closest('[role="status"]')?.textContent).toMatch(/de rol van de token wordt nog gecontroleerd/)
+    expect(line.compareDocumentPosition(region(ACTION)) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(within(region(ACTION)).getByRole('button', { name: 'A' }).hasAttribute('disabled')).toBe(true)
+  })
+
+  it('an answer without answer_role counts as answering off', async () => {
+    stubInbox({ needs_action: [question], needs_session: [] })
+    renderStacks()
+    await loaded()
+    expect(await screen.findByText(ROLE_OFF)).toBeTruthy()
+    expect(within(region(ACTION)).getByRole('button', { name: 'A' }).hasAttribute('disabled')).toBe(true)
+  })
+
+  it('a role that comes in later switches the buttons on', async () => {
+    stubInbox({ needs_action: [question], needs_session: [], answer_role: { ok: false, login: '', reason: 'de rol van de token wordt nog gecontroleerd' } })
+    const client = renderStacks()
+    await screen.findByText(ROLE_OFF)
+    stubInbox({ needs_action: [question], needs_session: [], answer_role: { ok: true, login: 'bot', reason: '' } })
+    await act(() => client.refetchQueries({ queryKey: queryKeys.inbox }))
+    await waitFor(() => expect(notice()).toBeNull())
+    expect(within(region(ACTION)).getByRole('button', { name: 'A' }).hasAttribute('disabled')).toBe(false)
+  })
+
+  it('Needs session gets no answer controls', async () => {
+    stubInbox({ needs_action: [], needs_session: [{ ...base, title: 'Plain' }], answer_role: { ok: true, login: 'bot', reason: '' } })
+    renderStacks()
+    await loaded()
+    expect(within(region(SESSION)).queryByRole('button')).toBeNull()
   })
 })

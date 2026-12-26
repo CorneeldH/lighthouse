@@ -23,6 +23,8 @@ import {
   getSteer,
   getUsage,
   postBrakeSeen,
+  postInboxAnswer,
+  postInboxDone,
   postMilestoneRanks,
   postScheduledSeen,
   postSettings,
@@ -40,6 +42,9 @@ import {
   type Blocker,
   type HealthOutputBody,
   type InboxBody,
+  type InboxAnswerRequest,
+  type InboxDoneRequest,
+  type InboxRole,
   type HiddenCount,
   type InboxItem as GeneratedInboxItem,
   type LevelRepo,
@@ -187,8 +192,8 @@ export interface PrioritiesData {
   sources: SourceStatus[]
 }
 
-// An inbox item with `blocked_by` always an array.
-export type InboxItem = Omit<GeneratedInboxItem, 'blocked_by'> & { blocked_by: Blocker[] }
+// An inbox item with `blocked_by` and `options` (and each sub-question in it) always an array.
+export type InboxItem = Omit<GeneratedInboxItem, 'blocked_by' | 'options'> & { blocked_by: Blocker[]; options: string[][] }
 
 export interface InboxData {
   needs_action: InboxItem[]
@@ -196,10 +201,12 @@ export interface InboxData {
   // The needs_session issues per repo that fall outside its milestone focus; never null.
   needs_session_hidden: HiddenCount[]
   sources: SourceStatus[]
+  // The role of the token serve writes with; absent (an older server) means answering is off.
+  answer_role?: InboxRole
 }
 
 function inboxItems(items: GeneratedInboxItem[] | null | undefined): InboxItem[] {
-  return (items ?? []).map((i) => ({ ...i, blocked_by: i.blocked_by ?? [] }))
+  return (items ?? []).map((i) => ({ ...i, blocked_by: i.blocked_by ?? [], options: (i.options ?? []).map((o) => o ?? []) }))
 }
 
 // `hidden` are the repos not to read; none = every repo.
@@ -211,7 +218,19 @@ export async function fetchInbox(hidden: string[], signal?: AbortSignal): Promis
     needs_session: inboxItems(body.needs_session),
     needs_session_hidden: body.needs_session_hidden ?? [],
     sources: body.sources ?? [],
+    answer_role: body.answer_role,
   }
+}
+
+// Posts an answer to an open question; a refusal comes back as ApiError(422) with its reason. The
+// browser sets the Origin header the server checks; never set it here.
+export async function answerInbox(req: InboxAnswerRequest): Promise<void> {
+  await call(() => postInboxAnswer(req))
+}
+
+// Reports a needs_action, or an open `need: do` question, done; a refusal is ApiError(422).
+export async function doneInbox(req: InboxDoneRequest): Promise<void> {
+  await call(() => postInboxDone(req))
 }
 
 // `repos` null = every repo (no parameter), [] = no repo (`none`).
