@@ -28,6 +28,7 @@ const (
 	PointDecisionsChange = "decisions-change"
 	PointCIRerun         = "ci-rerun"
 	PointQuestion        = "question"
+	PointResume          = "resume"
 )
 
 // The two answers every point has.
@@ -47,7 +48,12 @@ const (
 	AnswerRecommended = "recommended"
 )
 
-// AnswerHuman is the answer that leaves a Question to the human, at ci-rerun and question.
+// The answers of the resume point.
+const (
+	AnswerResume = "resume"
+)
+
+// AnswerHuman is the answer that leaves a Question to the human, at ci-rerun, question and resume.
 const (
 	AnswerHuman = "human"
 )
@@ -60,6 +66,7 @@ const (
 	ObjectPRHead
 	ObjectJob
 	ObjectQuestion
+	ObjectInvestigated
 )
 
 // Answer is one answer of a point; Executes is true when the route carries the action out.
@@ -128,6 +135,11 @@ func Points() []Point {
 		{
 			Name: PointQuestion, Question: "decision_question_question", Object: ObjectQuestion,
 			Answers: []Answer{{ID: AnswerRecommended, Executes: true}, {ID: AnswerHuman}},
+			Allowed: []DeciderKind{KindAgent, KindHuman}, Default: KindHuman, Settable: true,
+		},
+		{
+			Name: PointResume, Question: "decision_question_resume", Object: ObjectInvestigated,
+			Answers: []Answer{{ID: AnswerResume, Executes: true}, {ID: AnswerHuman}},
 			Allowed: []DeciderKind{KindAgent, KindHuman}, Default: KindHuman, Settable: true,
 		},
 	}
@@ -206,6 +218,11 @@ func ParseObjectJob(obj string) (pr int, head, job string, ok bool) {
 
 // ObjectQuestionOf names a Question comment as the object of a decision.
 func ObjectQuestionOf(commentID int64) string { return "question:" + strconv.FormatInt(commentID, 10) }
+
+// ObjectInvestigatedOf names an investigated hand-back comment as the object of a decision.
+func ObjectInvestigatedOf(commentID int64) string {
+	return "investigated:" + strconv.FormatInt(commentID, 10)
+}
 
 // ParseObjectQuestion is the inverse of ObjectQuestionOf; ok is false for any other shape.
 func ParseObjectQuestion(obj string) (id int64, ok bool) {

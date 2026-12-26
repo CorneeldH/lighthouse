@@ -303,7 +303,7 @@ slash-commando's.
   die de handoff schreef (trigger `repair`, sleutel `repair:<comment-id>`, bij de claim `answer`) met
   een prompt die de stap, de reden en de URL van de Herstel noemt. De volgorde van `next` is
   `retry, investigate, finishReturn, finishInvestigated, usageResume, parkMarkerGone, pushedByHand,
-  answer, permissionResume, repairResume, closeCheck, dependabotStart, newIssue, handoff, idle` (zie *Het onderzoek van een Teruggegeven*). Het plafond is
+  answer, permissionResume, repairResume, closeCheck, dependabotStart, newIssue, handoff, idle` (zie *Het onderzoek van een Teruggegeven*). Het To do-blok van `rules()` (`resumeDecide`, daarna `unparkToDo`) staat buiten die lijst (zie *Beslispunten*). Het plafond is
   twee rondes: de derde aaneengesloten Herstel geeft het issue terug met een Teruggegeven
   (`reason_pusher_red_ceiling`). De telling begint opnieuw bij een groene doorgang (een push of een
   Vraag) en bij elke Teruggegeven van de token-login, ook een die voor een geweigerde start is
@@ -740,6 +740,14 @@ geldt pas als er een uitkomst is: een hik terwijl de run werkt sluit niets.
 blokkadelabel, dan zet deze regel label en To do opnieuw, ook als een mens het label verwijderde. Het
 vangnet (`idle`) telt zo'n issue niet.
 
+**Het beslispunt `resume`.** Na een Onderzocht met `needs_session` wacht het issue in To do op een mens,
+tenzij `[decisions.resume] decider = "agent"` staat (#1081). De vraag is: kan het werk na deze teruggave
+zonder mens verder? De antwoorden zijn `resume` (start een verse sessie onder trigger `resume`) en `human`;
+de standaard is `human`, dus het gedrag van nu. Het plafond is twee `resume`-besluiten per issue zonder
+tussenliggend mensantwoord of merge. De uitvoerder is tick, die het 🤖 Besluit vóór de claim post. Een
+Onderzocht met `needs_action` en een Teruggegeven zonder onderzoek bereiken het punt nooit. Alles staat
+onder *Beslispunten*, bij `resume`.
+
 ### Afloop van een push-rij
 
 Een push-rij (command `push-workflows`) heeft geen werkplek en geen transcript. De regels die daarop
@@ -798,9 +806,10 @@ groen is.
 | `decisions-change` | Mag deze PR de instelling `[decisions]` wijzigen? | `yes` laat de merge door; `no` start een fix-pr-run | alleen `human` | `human`, niet instelbaar |
 | `ci-rerun` | Is deze rode CI-job flaky (één keer opnieuw draaien) of echt rood? | `flaky` draait de job één keer opnieuw; `red` start een fix-pr-run; elk ander antwoord (ook `human`) laat de Vraag open | `rule`, `human` | `rule`: antwoord `red`, de fix-pr-route van nu |
 | `question` | Mag de aanbeveling van de run voor elke deelvraag worden overgenomen? | `recommended` hervat de run met de aanbevolen opties; `human` laat de Vraag bij de mens | `agent`, `human` | `human` |
+| `resume` | Kan het werk na deze teruggave zonder mens verder? | `resume` start een verse sessie; `human` laat het issue bij de mens | `agent`, `human` | `human` |
 
 - **De instelling.** `[decisions.<punt>] decider = "rule" | "agent" | "human"` in `lighthouse.toml`, voor
-  `workflow-push`, `workflow-merge`, `ci-rerun` en `question` (zie [install.md](install.md#decisions-in-lighthousetoml)). Tick leest
+  `workflow-push`, `workflow-merge`, `ci-rerun`, `question` en `resume` (zie [install.md](install.md#decisions-in-lighthousetoml)). Tick leest
   die tabel uit `origin/<default branch>` (na een `git fetch`; mislukt die fetch, dan geldt de laatst gehaalde ref), nooit uit de
   worktree van een run. Een fout in één punt (onbekend punt, onbekende of niet-toegestane beslisser, `agent` zonder
   reviewers in `host.toml`) laat dat punt terugvallen op `human`, niet op zijn standaard; de andere punten blijven gelden.
@@ -823,6 +832,33 @@ groen is.
   `host.toml` (zie hieronder); zonder die tabel is `agent` een fout van het punt en geldt `human`. Anders dan bij
   `workflow-push` vraagt `agent` hier geen reviewers. De beoordelaar draait alleen door tick, nooit via
   `lighthouse run`.
+- **`resume`: het werk gaat zonder mens verder.** Met `[decisions.resume] decider = "agent"` beslist een
+  beoordelaar na een 🤖 Onderzocht met label `needs_session` of het werk zonder mens verder kan. Antwoorden
+  `resume` en `human`, standaard `human`; het object is `investigated:<comment-id>`. De *plaats*: alleen een
+  eigen 🤖 Onderzocht met `needs_session` op een open To do-item met dat label en zonder open run, na een
+  Teruggegeven van de token-login met een runrij van het issue op een bruikbare branch (`investigationOf`).
+  Een Onderzocht met `needs_action` en elke Teruggegeven zonder onderzoek bereiken dit punt niet. De regel
+  `resumeDecide` staat in `rules()` in het To do-blok, vóór `unparkToDo`; ze roept geen forge aan. Het
+  *plafond*: twee resumes per issue; het derde besluit wordt niet gepland en het issue blijft bij de mens.
+  De teller begint alleen opnieuw bij een mensantwoord (een `answer:<id>`-rij op een mensencomment) of een
+  echte merge: een merge-pusherrij die als `done` sloot en waarvan de PR (nummer en head uit de sleutel) in
+  de PR-momentopname van het item `MERGED` is. Een merge die tick zelf doet (`mergeReady`) en een merge
+  waarvan de PR niet in de momentopname staat zetten niets terug (dat valt naar de mens uit). Een Herstel-,
+  permissie- of pushed-rij en een antwoord van een agent zetten nooit terug, en een resume zet geen teller
+  van een andere lus terug. De *uitvoerder* is tick; de volgorde in apply is: voorbereiden
+  (werkplek en bezetting), beoordelen, 🤖 Besluit posten, het bordstatus op Controller zetten, het label
+  `needs_session` weghalen, en dan pas claimen en starten. Het Besluit komt dus vóór de claim; mislukt een
+  stap vóór de claim, dan claimt tick niets en herstelt het issue zich bij de volgende tick (een mislukte
+  bordwijziging laat To do met `needs_session`, een mislukte labelwissel laat Controller met het label, dat
+  `controllerRule` terugzet). Geen beoordelaar, een fout van de beoordelaar of een onbekend oordeel (alles
+  behalve `resume` of `human`, ook leeg) geeft een Besluit `human` met `COULD NOT CHECK`, met de fout alleen
+  in de log; het issue blijft `needs_session`. Een resume start een verse sessie (trigger `resume`, sleutel
+  het besluit) met de Teruggegeven, de `cause` en de laatste Handoff in de prompt, op de branch en de plaats
+  (profiel en node) van de run die het issue teruggaf; de sessie van die run bepaalt alleen die plaats
+  (en staat bij `human` op de gesloten besluitrij). Eigen werk in de werkplek blijft staan
+  (`AcceptOwnWork`). De beoordelaar ziet de Teruggegeven, het Onderzocht, de laatste Handoff, de issue-tekst
+  en de nieuwste vertrouwde spec en plan, en komt uit `[dispatch.question_judge]` (dezelfde als bij
+  `question`; de code is `internal/cli/resume_judge.go`). Termen staan in de [woordenlijst](woordenlijst.md).
 - **Zonder `[decisions]`** geeft tick de pusher geen `--decider`: alleen een punt dat de tabel noemt (ook met een
   fout, dan als `human`) krijgt er een. Zonder `--decider` op `lighthouse push-workflows` gedraagt de pusher zich als
   voorheen: geen 🤖 Besluit vóór een push, een merge zonder beslisveld in de 🤖 Klaar, en een push-Vraag zonder de

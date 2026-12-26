@@ -194,7 +194,7 @@ type Action struct {
 	Stop       bool         `json:"stop,omitempty"`       // stop the session of run RunID
 	End        bool         `json:"end,omitempty"`        // end only the claude of run RunID
 	Discard    bool         `json:"discard,omitempty"`    // forget the launch of run RunID
-	ItemID     string       `json:"item_id,omitempty"`    // park, hold, unpark: the board item
+	ItemID     string       `json:"item_id,omitempty"`    // park, hold, unpark, resume_decide: the board item
 	Blockers   []string     `json:"blockers,omitempty"`   // park: "<repo>#<n> (<status>)" per active blocker
 	Worktree   string       `json:"worktree,omitempty"`   // push: the worktree of the run that asked for the push; hands_question: the run's worktree, candidate for a missing path
 	PermitSHA  string       `json:"permit_sha,omitempty"` // push: the SHA a user's answer allowed
@@ -204,6 +204,9 @@ type Action struct {
 	// decides on, and its parsed fields.
 	QuestionID int64                   `json:"question_id,omitempty"`
 	Fields     protocol.QuestionFields `json:"fields,omitzero"`
+	// InvestigatedID is of a resume_decide: the comment id of the own 🤖 Investigated (label
+	// needs_session) the judge decides on; Prompt is then the prompt of the session it may start.
+	InvestigatedID int64 `json:"investigated_id,omitempty"`
 	// Decision is a human decision apply posts as a 🤖 Decision before the kind's own work (and
 	// records on the claimed row); a failed post executes nothing. A push on the answer `push`.
 	Decision *decision.Decision `json:"decision,omitempty"`
@@ -417,10 +420,11 @@ type planned struct {
 }
 
 // group places an action in the output: 0 without a start or resume (a park, hold or unpark
-// too), 1 a defer, 2 a start, resume or scheduled start, and the judge of a Vraag, which may resume.
+// too), 1 a defer, 2 a start, resume or scheduled start, and the judge of a Vraag or of the resume
+// point, which may start or resume a run.
 func (p planned) group() int {
 	switch p.Kind {
-	case KindStart, KindResume, KindPush, KindScheduledStart, KindQuestionDecide:
+	case KindStart, KindResume, KindPush, KindScheduledStart, KindQuestionDecide, KindResumeDecide:
 		return 2
 	case KindDefer:
 		return 1
@@ -499,10 +503,7 @@ func decideIssue(in Input, repo RepoInput, it Item) []planned {
 func (c issueCtx) rules(in Input) []planned {
 	repo, it, hs, base := c.repo, c.it, c.hs, c.base
 	if it.Status == statusToDo && !hasOpenRun(repo.History, it.Issue) {
-		if p, ok := c.unparkToDo(); ok {
-			return []planned{p}
-		}
-		return nil
+		return c.toDoRule()
 	}
 	var out []planned
 	a, orphaned := orphan(repo.History, hs, base)
@@ -638,6 +639,20 @@ func (c issueCtx) fixPRStartPlanned(fix *fixPRStart, fixRow runs.Row) planned {
 	p.holdsSlot = p.Kind == KindStart && !processless(fixRow) && p.node == fixRow.Node &&
 		p.software == (fixRow.Profile == ProfileSoftware)
 	return p
+}
+
+// toDoRule is the one action of a To do item without an open run: the judge of the resume point
+// after an investigation that asked for needs_session (resumeDecide), else the unpark of an item
+// the tick parked (unparkToDo). A needs_session item reaches no other rule: controllerRule only
+// moves a labelled Controller item to To do, and next never runs for it.
+func (c issueCtx) toDoRule() []planned {
+	if p, ok := c.resumeDecide(); ok {
+		return []planned{p}
+	}
+	if p, ok := c.unparkToDo(); ok {
+		return []planned{p}
+	}
+	return nil
 }
 
 // unparkToDo is the unpark of an open To do item the tick parked itself (its last protocol
