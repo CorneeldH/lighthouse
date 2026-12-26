@@ -7,6 +7,7 @@ packages:
   - ci/loop_roadmap
   - e2e
   - internal/architecture
+  - internal/coconut
   - internal/kpi
   - internal/maps
   - internal/pins/...
@@ -52,6 +53,7 @@ paths:
 | [ci/loop_roadmap](../../ci/loop_roadmap) | Command loop_roadmap checks that the roadmap layer of the loop map matches the issues labelled `loop`. |
 | [e2e](../../e2e) | Package e2e proves the DoD of M0 (a) on a fresh repository: `lighthouse init --yes` installs main-commit-gate, the command registered in .claude/settings.json (`run.sh main-commit-gate`, which runs the lighthouse on the PATH: the binary built here) blocks a commit on main, and `lighthouse init --upgrade` right after gives an empty diff. |
 | [internal/architecture](../../internal/architecture) | Package architecture generates and checks the architecture docs: one system doc and one doc per area, whose code-derived parts come from the code itself. |
+| [internal/coconut](../../internal/coconut) | Package coconut assesses the gates, hooks and skills of a repo for the coconut audit: per part what it ran, caught and cost over a period, a reason where that is not measurable, and a proposal to turn it off only when the measurement is long enough. |
 | [internal/kpi](../../internal/kpi) | Package kpi measures how well the lighthouse-start-issue and lighthouse-fix-pr skills behave, from the Claude Code session transcripts on disk. |
 | [internal/maps](../../internal/maps) | Package maps checks and generates the catalog of a repo and the views that refer to it. |
 | [internal/pins](../../internal/pins) | Package pins holds what the pin checks share about SKILL.md files. |
@@ -113,15 +115,12 @@ SHA. A manual merge by a person bypasses it.
 - **Pins.** `internal/pins` measures each `[pins.*]` upstream and locally; `internal/pins/lane`
   writes what the weekly lane asks for: a draft PR for a behind skill, file, plugin or tool; an issue
   for a conflict or an error; a third track: one check issue per PR of an `integration_check` pin.
-- **Pinned files.** `internal/repopins` is a test-only package that pins workflows, instruction
-  files, pack sources and docs of this repo against each other.
+- **Pinned files.** `internal/repopins` is a test-only package that pins workflows, instruction files, pack sources and docs of this repo against each other.
 - **Architecture docs.** `internal/architecture` generates the blocks of these docs and
   checks the docs against the code (`lighthouse architecture generate` and `check`). It works in every repo: Go packages only with a tracked `go.mod`, areas from the `*.md` of this folder without `[paths] areas`; `factory.md` and the retired planning map count only in the lighthouse repo (package `cmd/lighthouse`).
-- **Test support.** `internal/stubbin` writes fake executables for the PATH of a test,
-  `internal/testpath` gives absolute paths and home directories that behave the same on every
-  platform, and `e2e` (build tag `e2e`) proves the built binary end to end.
+- **Test support.** `internal/stubbin` writes fake executables for the PATH of a test, `internal/testpath` gives absolute paths and home directories that behave the same on every platform, and `e2e` (build tag `e2e`) proves the built binary end to end.
 - **Measuring the skills.** `internal/kpi` measures `start-issue` and `fix-pr` from the session
-  transcripts; `kpi` builds the table, `cli` writes it with `writeJSON`, `Table.MarshalJSON` keeps key order.
+  transcripts; `kpi` builds the table, `cli` writes it with `writeJSON`, `Table.MarshalJSON` keeps key order. `internal/coconut` builds on it for `coconut-audit` (`kpi.SkillLoads` counts the skill loads; the audit itself is described in [product.md](product.md)).
 - **Work files and living docs.** A spec or plan is a work file in `.lighthouse/work/{specs,plans}/`
   (git ignores it, `init --upgrade` writes the rule and `paths.specs`/`paths.plans`) and never
   lands in a commit. `lighthouse post-artefact` posts it after every review round as a new version
