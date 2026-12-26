@@ -803,3 +803,43 @@ func TestEnrichNewHeadAsksAgain(t *testing.T) {
 		t.Fatalf("branch PR head %s checks %s; want sha-new with PENDING", branch.HeadSHA, branch.Checks)
 	}
 }
+
+// Classification: io. Fails when BoardStatuses reads the dependencies route of an item with
+// blockers or the pull request of an open closing PR (a call per item), or lists other issues or
+// statuses than BoardItems.
+func TestBoardStatusesMakesNoPerItemCalls(t *testing.T) {
+	srv, c := projectServer(t)
+	blockers := []any{
+		map[string]any{"number": 4, "state": "OPEN", "repository": map[string]any{"nameWithOwner": "o/r"}},
+		map[string]any{"number": 3, "state": "OPEN", "repository": map[string]any{"nameWithOwner": "o/r"}},
+	}
+	open := []any{map[string]any{"number": 16, "state": "OPEN", "headRefName": "issue-7-x", "headRefOid": "abc", "mergeable": "MERGEABLE"}}
+	srv.BoardNodes = []map[string]any{
+		restIssue("PVTI_7", 7, "o/r", open, blockers),
+		restIssue("PVTI_8", 8, "o/r", nil, nil),
+	}
+	c.Board = restBoard()
+	ctx := context.Background()
+	statuses, err := c.BoardStatuses(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := srv.Count("/repos/o/r/issues/7/dependencies/blocked_by"); n != 0 {
+		t.Errorf("Count(blocked_by of 7) = %d, want 0", n)
+	}
+	if n := srv.Count("/repos/o/r/pulls/16"); n != 0 {
+		t.Errorf("Count(pulls/16) = %d, want 0", n)
+	}
+	items, err := c.BoardItems(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(statuses) != 2 || len(items) != 2 {
+		t.Fatalf("statuses = %d, items = %d, want 2 each", len(statuses), len(items))
+	}
+	for i := range items {
+		if statuses[i].Repo != items[i].Repo || statuses[i].Issue != items[i].Issue || statuses[i].Status != items[i].Status {
+			t.Errorf("item %d: statuses %+v, items %+v", i, statuses[i], items[i])
+		}
+	}
+}

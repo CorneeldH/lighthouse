@@ -180,13 +180,22 @@ func optionName(options map[string]string, id string) string {
 // the Status of their status label; see labelBoardItems.
 func (c *GitHub) BoardItems(ctx context.Context) ([]BoardItem, error) {
 	if c.LabelStatus != nil {
-		return c.labelBoardItems(ctx)
+		return c.labelBoardItems(ctx, true)
 	}
-	return c.projectBoardItems(ctx)
+	return c.projectBoardItems(ctx, true)
 }
 
-// projectBoardItems is BoardItems for a Projects v2 board.
-func (c *GitHub) projectBoardItems(ctx context.Context) ([]BoardItem, error) {
+// BoardStatuses lists the same items as BoardItems with Repo, Issue and Status filled, but
+// without BlockedBy and ClosingPRs: it makes no call per item (no blockers, no PR details).
+func (c *GitHub) BoardStatuses(ctx context.Context) ([]BoardItem, error) {
+	if c.LabelStatus != nil {
+		return c.labelBoardItems(ctx, false)
+	}
+	return c.projectBoardItems(ctx, false)
+}
+
+// projectBoardItems is BoardItems for a Projects v2 board; with full false it skips complete.
+func (c *GitHub) projectBoardItems(ctx context.Context, full bool) ([]BoardItem, error) {
 	if err := c.configured(); err != nil {
 		return nil, err
 	}
@@ -214,8 +223,10 @@ func (c *GitHub) projectBoardItems(ctx context.Context) ([]BoardItem, error) {
 		if r.issue() && !strings.EqualFold(it.IssueState, "CLOSED") {
 			total = r.Content.Summary.TotalBlockedBy
 		}
-		if err := c.complete(ctx, &it, total, pulls, merged); err != nil {
-			return nil, fmt.Errorf("forge: board item %s: %w", it.ItemID, err)
+		if full {
+			if err := c.complete(ctx, &it, total, pulls, merged); err != nil {
+				return nil, fmt.Errorf("forge: board item %s: %w", it.ItemID, err)
+			}
 		}
 		out = append(out, it)
 	}

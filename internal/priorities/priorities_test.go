@@ -31,6 +31,10 @@ func (f *fakeForge) BoardItems(context.Context) ([]forge.BoardItem, error) {
 	return nil, nil
 }
 
+func (f *fakeForge) BoardStatuses(ctx context.Context) ([]forge.BoardItem, error) {
+	return f.BoardItems(ctx)
+}
+
 func TestBuildJoinsStatusInMemory(t *testing.T) {
 	src := &fakeForge{t: t, planning: forge.Planning{
 		Issues: []forge.PlanIssue{

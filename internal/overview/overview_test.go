@@ -330,6 +330,11 @@ func (f *fakeBoard) BoardItems(_ context.Context) ([]forge.BoardItem, error) {
 	return f.items, f.err
 }
 
+// BoardStatuses is what the overview reads; it counts as the one board read.
+func (f *fakeBoard) BoardStatuses(ctx context.Context) ([]forge.BoardItem, error) {
+	return f.BoardItems(ctx)
+}
+
 // boardSource is a fakeSource that also serves a board.
 type boardSource struct {
 	*fakeSource
@@ -338,6 +343,22 @@ type boardSource struct {
 
 func (b boardSource) BoardItems(ctx context.Context) ([]forge.BoardItem, error) {
 	return b.board.BoardItems(ctx)
+}
+
+func (b boardSource) BoardStatuses(ctx context.Context) ([]forge.BoardItem, error) {
+	return b.board.BoardStatuses(ctx)
+}
+
+// statusesOnlySource is a boardSource whose BoardItems fails the test: the overview needs no
+// blockers or PR details, so it must read BoardStatuses.
+type statusesOnlySource struct {
+	boardSource
+	t *testing.T
+}
+
+func (s statusesOnlySource) BoardItems(context.Context) ([]forge.BoardItem, error) {
+	s.t.Error("BoardItems called; the overview must read BoardStatuses")
+	return nil, nil
 }
 
 // threeIssues has an open question on each of 1, 2 and 3.
@@ -781,5 +802,18 @@ func TestReturnedCarriesNeedsKey(t *testing.T) {
 		if r.Needs != want[r.Number] {
 			t.Errorf("issue %d: Needs = %q, want %q", r.Number, r.Needs, want[r.Number])
 		}
+	}
+}
+
+// Classification: pure (fake forge). Fails when readBoard reads BoardItems instead of BoardStatuses.
+func TestBuildAllReadsBoardStatusesNotBoardItems(t *testing.T) {
+	board := &fakeBoard{items: threeItems()}
+	got, err := BuildAll(context.Background(), []RepoSource{
+		{Slug: "o/r", Src: statusesOnlySource{boardSource{threeIssues(), board}, t}, Board: true}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Statuses) != 3 {
+		t.Errorf("statuses = %+v, want 3", got.Statuses)
 	}
 }

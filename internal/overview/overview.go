@@ -169,7 +169,7 @@ func readBoard(ctx context.Context, r RepoSource) (statuses []IssueStatus, in, b
 	if !r.Board {
 		return nil, nil, nil, nil
 	}
-	items, err := r.Src.BoardItems(ctx)
+	items, err := r.Src.BoardStatuses(ctx)
 	if err != nil {
 		if r.Controller {
 			return nil, nil, nil, fmt.Errorf("%s: %w", r.Slug, err)

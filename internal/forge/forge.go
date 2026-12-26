@@ -88,6 +88,9 @@ type Forge interface {
 	// repo or without a mention in its body is returned too, for the caller to judge.
 	IssueClosingHeads(ctx context.Context, number int) ([]ClosingHead, error)
 	BoardItems(ctx context.Context) ([]BoardItem, error)
+	// BoardStatuses lists the same items as BoardItems with Repo, Issue and Status filled and
+	// without a call per item. BlockedBy and ClosingPRs are not guaranteed filled.
+	BoardStatuses(ctx context.Context) ([]BoardItem, error)
 	// IssueItem reads the board item of issue number. ok is false for an issue that exists but
 	// is not on the board. An issue that does not exist is an error wrapping ErrIssueNotFound.
 	IssueItem(ctx context.Context, number int) (item BoardItem, ok bool, err error)

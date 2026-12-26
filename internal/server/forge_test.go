@@ -257,6 +257,10 @@ type boardedSource struct {
 	b *fakeBoard
 }
 
+func (s boardedSource) BoardStatuses(ctx context.Context) ([]forge.BoardItem, error) {
+	return s.BoardItems(ctx)
+}
+
 func (s boardedSource) BoardItems(context.Context) ([]forge.BoardItem, error) {
 	items := []forge.BoardItem{}
 	for _, n := range s.b.controller {
