@@ -117,12 +117,16 @@ type execCall struct {
 type execFunc = func(dir string, argv []string, extraEnv []string) ([]byte, []byte, int, error)
 
 // withMeasureSet wraps run so that the npm ci of the measurement set succeeds, as the real one
-// does, without being passed to run: run sees only the runner.
+// does, and git runs for real (listing the files of the root), neither passed to run: run sees
+// only the runner.
 func withMeasureSet(run execFunc) execFunc {
 	install := npmFake(new([]execCall), 0, "", true)
 	return func(dir string, argv []string, extraEnv []string) ([]byte, []byte, int, error) {
-		if argv[0] == "npm" {
+		switch argv[0] {
+		case "npm":
 			return install(dir, argv, extraEnv)
+		case "git":
+			return defaultExec(execTimeout, dir, argv, extraEnv)
 		}
 		return run(dir, argv, extraEnv)
 	}
@@ -294,6 +298,72 @@ func TestMeasureNodeRunnerArgv(t *testing.T) {
 	}
 	if _, err := os.Stat(probe.script); err == nil {
 		t.Error("the runner script was not cleaned up")
+	}
+}
+
+// filesProbe is a runner Exec that reads the --files list while the runner runs; files stays nil
+// when the runner got no list (the directory walk).
+type filesProbe struct {
+	t     *testing.T
+	files []string
+	argv  []string
+}
+
+func (p *filesProbe) exec(_ string, argv []string, _ []string) ([]byte, []byte, int, error) {
+	p.argv = argv
+	for i, a := range argv {
+		if a == "--files" && i+1 < len(argv) {
+			data, err := os.ReadFile(argv[i+1])
+			if err != nil {
+				p.t.Errorf("the file list is gone during the run: %v", err)
+			} else if err := json.Unmarshal(data, &p.files); err != nil {
+				p.t.Errorf("file list %q: %v", data, err)
+			}
+		}
+	}
+	return []byte("[]"), nil, 0, nil
+}
+
+// TestMeasureNodeRespectsGitignore fails when the runner is handed a file git ignores (build
+// output such as out/), a dropped directory (dist/), a file it does not measure, a tracked file
+// gone from disk, or misses a new file that is not ignored; the paths are relative to the root.
+func TestMeasureNodeRespectsGitignore(t *testing.T) {
+	src := "export const f = 1;\n"
+	repo := nodeGitRepo(t, map[string]string{
+		".gitignore":       "out/\n",
+		"web/package.json": `{}`,
+		"web/src/a.ts":     src,
+		"web/src/gone.ts":  src,
+		"web/dist/d.js":    src,
+		"web/README.md":    "x",
+	})
+	for name, content := range map[string]string{"web/out/x.js": src, "web/src/new.jsx": src} {
+		writeTestFile(t, filepath.Join(repo, filepath.FromSlash(name)), content)
+	}
+	if err := os.Remove(filepath.Join(repo, "web", "src", "gone.ts")); err != nil {
+		t.Fatal(err)
+	}
+	probe := &filesProbe{t: t}
+	env := Env{Root: repo, CacheDir: t.TempDir(), LookPath: npxFound, Exec: withMeasureSet(probe.exec)}
+	if _, unchecked, err := MeasureNode("web", env); err != nil || len(unchecked) != 0 {
+		t.Fatalf("err %v, unchecked %+v", err, unchecked)
+	}
+	if want := []string{"src/a.ts", "src/new.jsx"}; !reflect.DeepEqual(probe.files, want) {
+		t.Errorf("files = %q, want %q (argv %v)", probe.files, want, probe.argv)
+	}
+}
+
+// TestMeasureNodeOutsideGitWalksTheDirectory fails when a root outside a git repository is not
+// measured by the directory walk of the runner (no --files) but left unchecked or empty.
+func TestMeasureNodeOutsideGitWalksTheDirectory(t *testing.T) {
+	root := nodeRoot(t, `{}`)
+	probe := &filesProbe{t: t}
+	env := Env{Root: root, CacheDir: t.TempDir(), LookPath: npxFound, Exec: withMeasureSet(probe.exec)}
+	if _, unchecked, err := MeasureNode(".", env); err != nil || len(unchecked) != 0 {
+		t.Fatalf("err %v, unchecked %+v", err, unchecked)
+	}
+	if len(probe.argv) != 4 || probe.files != nil {
+		t.Errorf("argv = %v; want the runner without --files", probe.argv)
 	}
 }
 

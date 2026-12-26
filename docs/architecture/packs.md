@@ -288,8 +288,9 @@ is green.
   permanent `COULD NOT CHECK`; the hook shows the `tighten --init` hint. The Node measurement no
   longer depends on the repo: it needs `node` and, on first use, `npm` and network access for the
   measurement set, not the repo's eslint or an `npm ci` there. The repo's eslint config (ignores,
-  parser) no longer applies; the embedded set ignores only `node_modules`, `dist`, `build`,
-  `coverage` and `.next`.
+  parser) no longer applies. In a git repository the runner measures only what git tracks or does
+  not ignore, so `.gitignore` still keeps build output out; outside git it walks the root. Either
+  way it skips `node_modules`, `dist`, `build`, `coverage` and `.next`.
 - Run `lighthouse init --upgrade` before `lighthouse complexity tighten`: a key written by a
   newer binary is rejected as unknown by CI on an older manifest version. A Node finding for a
   cognitive-only report has no function name (`<anonymous>@<line>`).

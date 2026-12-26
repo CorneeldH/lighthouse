@@ -5,8 +5,10 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"path"
 	"path/filepath"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 )
@@ -85,7 +87,70 @@ func runNodeRunner(projectDir, setDir string, env Env) (eslintRun, error) {
 			return eslintRun{}, err
 		}
 	}
-	return execRun(env, projectDir, []string{"node", filepath.Join(tmp, "runner.mjs"), "--measure-dir", setDir})
+	argv := []string{"node", filepath.Join(tmp, "runner.mjs"), "--measure-dir", setDir}
+	list, err := nodeFileList(projectDir, tmp, env)
+	if err != nil {
+		return eslintRun{}, err
+	}
+	if list != "" {
+		argv = append(argv, "--files", list)
+	}
+	return execRun(env, projectDir, argv)
+}
+
+// nodeSkippedDirs are the directories the runner never measures, also when git does not ignore them.
+var nodeSkippedDirs = map[string]bool{"node_modules": true, "dist": true, "build": true, "coverage": true, ".next": true}
+
+// nodeSourceExt are the extensions the runner measures.
+var nodeSourceExt = map[string]bool{
+	".js": true, ".jsx": true, ".mjs": true, ".cjs": true, ".ts": true, ".tsx": true, ".mts": true, ".cts": true,
+}
+
+// nodeFileList writes the source files of projectDir that git tracks or does not ignore to a JSON
+// file in tmp and returns its path, so build output in .gitignore (out/, .expo/, .turbo/) is not
+// measured. Outside a git repository, or when git fails, it returns "": the runner then walks the
+// directory itself.
+func nodeFileList(projectDir, tmp string, env Env) (string, error) {
+	listed, gitErr := gitFiles(projectDir, env)
+	if gitErr != nil {
+		return "", nil // not a git repository, or git failed: the runner walks the directory
+	}
+	present, err := existingFiles(projectDir, nodeSources(listed))
+	if err != nil {
+		return "", err
+	}
+	data, err := json.Marshal(append([]string{}, present...))
+	if err != nil {
+		return "", err
+	}
+	listFile := filepath.Join(tmp, "files.json")
+	return listFile, os.WriteFile(listFile, data, 0o600)
+}
+
+// nodeSources keeps the files with a measured extension outside the skipped directories, sorted
+// and without duplicates.
+func nodeSources(files []string) []string {
+	seen := map[string]bool{}
+	var out []string
+	for _, f := range files {
+		if seen[f] || !nodeSourceExt[path.Ext(f)] || inSkippedDir(f) {
+			continue
+		}
+		seen[f] = true
+		out = append(out, f)
+	}
+	sort.Strings(out)
+	return out
+}
+
+func inSkippedDir(file string) bool {
+	segs := strings.Split(file, "/")
+	for _, seg := range segs[:len(segs)-1] {
+		if nodeSkippedDirs[seg] {
+			return true
+		}
+	}
+	return false
 }
 
 func execRun(env Env, dir string, argv []string) (eslintRun, error) {

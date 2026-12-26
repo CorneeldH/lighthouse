@@ -7,6 +7,7 @@ package complexity
 
 import (
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"testing"
 )
@@ -115,6 +116,33 @@ func TestNodeBiomeOnlyRealESLint(t *testing.T) {
 		if !over[a] {
 			t.Errorf("no %s finding in %+v", a, scores)
 		}
+	}
+}
+
+// TestNodeMeasureRespectsGitignoreRealESLint: in a git repository the real runner measures what
+// git tracks or does not ignore, a new file with glob characters in its name included, and not the
+// build output in .gitignore.
+func TestNodeMeasureRespectsGitignoreRealESLint(t *testing.T) {
+	needTool(t, "node")
+	needTool(t, "npm")
+	needTool(t, "git")
+	repo := t.TempDir()
+	thrice := func(v string) string {
+		return "export const f = (s) => s === \"" + v + "\" || s === \"" + v + "\" || s === \"" + v + "\";\n"
+	}
+	writeFile(t, filepath.Join(repo, "package.json"), "{}\n")
+	writeFile(t, filepath.Join(repo, ".gitignore"), "out/\n")
+	mustRun(t, repo, "git", "init", "-q")
+	mustRun(t, repo, "git", "add", "-A")
+	writeFile(t, filepath.Join(repo, "src", "[slug].js"), thrice("new"))
+	writeFile(t, filepath.Join(repo, "out", "x.js"), thrice("built"))
+	scores, unchecked, err := MeasureNode(".", Env{Root: repo, CacheDir: t.TempDir()})
+	if err != nil || len(unchecked) > 0 {
+		t.Fatalf("err %v, unchecked %v", err, unchecked)
+	}
+	want := []Score{{Lang: LangNode, File: "src/[slug].js", Line: 1, Func: `"new"`, Axis: RepeatedStrings, Score: 3}}
+	if !reflect.DeepEqual(scores, want) {
+		t.Errorf("scores = %+v, want %+v", scores, want)
 	}
 }
 

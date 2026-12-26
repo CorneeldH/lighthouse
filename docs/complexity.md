@@ -199,8 +199,11 @@ Daarna schrijft lighthouse een klein runner-script naar een tijdelijke map en dr
 de Node-root, tegen de meetset. Het script zet de regel erbij met `allowInlineConfig: false` en leest
 de uitkomst. Dezelfde run meet ook `complexity` en `sonarjs/cognitive-complexity`, zodat er één
 eslint-run per root is. De runner gebruikt geen config van de adopter: een eigen parser voor
-TypeScript en JSX zit erin, en alleen `node_modules`, `dist`, `build`, `coverage` en `.next` worden
-overgeslagen.
+TypeScript en JSX zit erin. In een git-repository meet de runner alleen de bestanden die git volgt of
+niet negeert (`git ls-files --cached --others --exclude-standard`), zodat build-uitvoer uit
+`.gitignore` (`out/`, `.expo/`, `.turbo/`) buiten de meting blijft en een nieuw, nog niet toegevoegd
+bestand er wel in zit. Buiten git, of als git faalt, loopt de runner zelf door de root. In beide
+gevallen worden `node_modules`, `dist`, `build`, `coverage` en `.next` overgeslagen.
 
 Mislukt de installatie van de meetset (geen `npm` op PATH, geen netwerk, een `npm ci` die faalt), dan
 is de Node-root `COULD NOT CHECK`, voor alle assen, met de reden erbij. Dat geldt ook voor `tighten`,

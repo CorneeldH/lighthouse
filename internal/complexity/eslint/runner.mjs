@@ -1,7 +1,10 @@
 // The runner of lighthouse complexity check for a Node root: one eslint run that measures
 // complexity, cognitive complexity and the lighthouse/repeated-strings rule. It runs in the Node
 // root with the eslint of the measurement set in --measure-dir, never with the linter or the
-// config of the repository, and prints eslint's JSON on stdout. Any failure exits 2.
+// config of the repository, and prints eslint's JSON on stdout. With --files <list.json> it measures
+// only those files (relative to the root: what git tracks or does not ignore); without it, it walks
+// the root. Any failure exits 2.
+import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { pathToFileURL } from "node:url";
 import path from "node:path";
@@ -11,8 +14,11 @@ process.on("uncaughtException", (error) => {
   process.exit(2);
 });
 
-const flag = process.argv.indexOf("--measure-dir");
-const measureDir = flag === -1 ? undefined : process.argv[flag + 1];
+const arg = (name) => {
+  const i = process.argv.indexOf(name);
+  return i === -1 ? undefined : process.argv[i + 1];
+};
+const measureDir = arg("--measure-dir");
 if (!measureDir) {
   console.error("usage: runner.mjs --measure-dir <dir>");
   process.exit(2);
@@ -37,6 +43,8 @@ const eslint = new ESLint({
   allowInlineConfig: false,
   // A root without any source is nothing to measure, not a failure of the run.
   errorOnUnmatchedPattern: false,
+  // A listed file in an ignored directory is skipped without a warning.
+  warnIgnored: false,
   overrideConfig: [
     { ignores: ["**/node_modules/**", "**/dist/**", "**/build/**", "**/coverage/**", "**/.next/**"] },
     // JSX in .js too: React and Expo write it there.
@@ -53,5 +61,7 @@ const eslint = new ESLint({
     },
   ],
 });
-const results = await eslint.lintFiles(["."]);
+const listFile = arg("--files");
+const files = listFile === undefined ? ["."] : JSON.parse(readFileSync(listFile, "utf8"));
+const results = files.length === 0 ? [] : await eslint.lintFiles(files);
 process.stdout.write(JSON.stringify(results.map((r) => ({ filePath: r.filePath, messages: r.messages }))));
