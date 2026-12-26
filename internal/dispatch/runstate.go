@@ -23,9 +23,9 @@ type RunState struct {
 	// then proves nothing: claude may have ended its turn for a background task.
 	TranscriptUnmeasurable bool        `json:"transcript_unmeasurable,omitempty"`
 	Permission             *Permission `json:"permission,omitempty"`
-	// Unit is the process unit of the run's agent (#1159); nil: not measurable (another node, the
-	// software profile, a workplace without units, or a read that failed). Only a measured,
-	// inactive unit says the agent is gone.
+	// Unit is the process unit of the run's agent (#1159); nil: not measurable (another node, a
+	// workplace without units, or a read that failed). Only a measured, inactive unit says the
+	// agent is gone; the software profile's unit is Shared and needs NoSession as well (#1207).
 	Unit *workplace.UnitState `json:"unit,omitempty"`
 	// NoSession is true when the forge was read in this tick and names no session of the run's
 	// workspace that is still working or waiting (#1207). It says nothing alone: with a shared
