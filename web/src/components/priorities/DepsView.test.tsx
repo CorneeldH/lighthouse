@@ -15,6 +15,7 @@ const iss = (number: number, by: Array<[string, number]> = [], extra: Partial<Is
   status: 'To do',
   labels: [],
   open_question: false,
+  open_pr: false,
   question_need: '',
   prio_weight: 0,
   factor: 0,

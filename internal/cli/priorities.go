@@ -85,12 +85,12 @@ func loadPriorities(ctx context.Context, env prioritiesEnv, errOut io.Writer) (p
 	at := time.Now().UTC()
 	res, err := priorities.Load(ctx,
 		func(ctx context.Context) ([]priorities.Repo, error) { return buildPriorities(ctx, served.sources) },
-		func(ctx context.Context) ([]priorities.Run, error) {
-			views, _, _, err := dispatch.LoadView(ctx, st.DB, served.slugs)
+		func(ctx context.Context) ([]priorities.Run, []priorities.Waiting, error) {
+			views, _, waiting, err := dispatch.LoadView(ctx, st.DB, served.slugs)
 			if err != nil {
-				return nil, err
+				return nil, nil, err
 			}
-			return dispatch.PriorityRuns(views), nil
+			return dispatch.PriorityRuns(views), dispatch.PriorityWaiting(waiting), nil
 		})
 	if err != nil {
 		return priorities.Result{}, &exitError{code: 1, err: prioritiesFailure(err, path)}

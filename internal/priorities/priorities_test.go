@@ -276,3 +276,14 @@ func TestBuildWeightsStuckWork(t *testing.T) {
 		t.Errorf("weights = %v, want %v", weights, want)
 	}
 }
+
+// Classification: pure-logic. Fails when Join drops OpenPR or takes it from another repo.
+func TestJoinSetsOpenPROfOwnRepoOnly(t *testing.T) {
+	r, _ := Plan(context.Background(), Source{Slug: planRepo, Src: planFixture(t)})
+	ov := overview.Overview{Statuses: []overview.IssueStatus{
+		{Repo: planRepo, Issue: 1, Status: planStatus, OpenPR: true}, {Repo: "o/b", Issue: 2, OpenPR: true}}}
+	got := Join(r, ov)
+	if !got.Issues[0].OpenPR || got.Issues[1].OpenPR {
+		t.Errorf("open_pr = %v, %v; want true, false", got.Issues[0].OpenPR, got.Issues[1].OpenPR)
+	}
+}

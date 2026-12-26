@@ -75,6 +75,8 @@ type fakeSource struct {
 
 func (f fakeSource) OpenIssues(context.Context) ([]forge.Issue, error) { return f.issues, f.err }
 
+func (f fakeSource) OpenPRs(context.Context) ([]forge.OpenPR, error) { return nil, nil }
+
 func (f fakeSource) Comments(_ context.Context, n int) ([]protocol.Comment, error) {
 	return f.comments[n], nil
 }

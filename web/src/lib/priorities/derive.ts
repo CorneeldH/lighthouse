@@ -1,4 +1,4 @@
-import type { Issue, MilestoneRef, Repo, Run } from '../../api/lighthouse'
+import type { Issue, MilestoneRef, Repo, Run, Waiting } from '../../api/lighthouse'
 import { parseRank } from './rank'
 
 export type NodeKey = string
@@ -184,10 +184,9 @@ function runnerOf(run: Run | undefined, issue: Issue, controller: boolean): GNod
 }
 
 // The node of one issue in view, its phase fields (depth, waiting, ...) still blank.
-function issueNode(repo: Repo, issue: Issue, runs: Run[]): GNode {
+function issueNode(repo: Repo, issue: Issue, runs: Run[], waiting: Set<number>): GNode {
   const run = liveRun(runs, repo.slug, issue.number)
-  // `waiting` and `openPr` come with the API types (task 4); until then none.
-  const { state, blocked, controller } = issueState(issue, runs, repo.slug, new Set<number>(), false)
+  const { state, blocked, controller } = issueState(issue, runs, repo.slug, waiting, issue.open_pr)
   // `active` = the issue is being worked on, whatever its final status (needs_action and
   // needs_session can hold for an issue with a live run).
   const active = run !== undefined || issue.status === 'In progress'
@@ -210,11 +209,12 @@ function issueNode(repo: Repo, issue: Issue, runs: Run[]): GNode {
 }
 
 // One node per issue in view, in repo and issue order.
-function makeNodes(repos: Repo[], runs: Run[]): Map<NodeKey, GNode> {
+function makeNodes(repos: Repo[], runs: Run[], waiting: Waiting[]): Map<NodeKey, GNode> {
   const nodes = new Map<NodeKey, GNode>()
   for (const repo of repos) {
+    const waits = new Set(waiting.filter((w) => w.repo === repo.slug).map((w) => w.issue))
     for (const issue of repo.issues ?? []) {
-      const node = issueNode(repo, issue, runs)
+      const node = issueNode(repo, issue, runs, waits)
       nodes.set(node.key, node)
     }
   }
@@ -336,8 +336,8 @@ function waitOf(
   return { wait: 'issue', waits: 'waits on issue' }
 }
 
-export function buildGraph(repos: Repo[], runs: Run[]): Graph {
-  const nodes = makeNodes(repos, runs)
+export function buildGraph(repos: Repo[], runs: Run[], parked: Waiting[] = []): Graph {
+  const nodes = makeNodes(repos, runs, parked)
   const edges = linkEdges(repos, nodes)
 
   const keys = [...nodes.keys()]

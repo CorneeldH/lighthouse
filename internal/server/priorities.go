@@ -30,9 +30,9 @@ func registerPriorities(api huma.API, cache *RepoCache,
 			return nil, forgeError(forge.ErrNotConfigured)
 		}
 		repos, _, sources := cache.read(priorities.ForPriorities, askedRepos(in.Repos, cache.Slugs()))
-		res, err := priorities.WithRuns(ctx, repos, sources, func(ctx context.Context) ([]priorities.Run, error) {
-			views, _, _, err := runs(ctx)
-			return dispatch.PriorityRuns(views), err
+		res, err := priorities.WithRuns(ctx, repos, sources, func(ctx context.Context) ([]priorities.Run, []priorities.Waiting, error) {
+			views, _, waiting, err := runs(ctx)
+			return dispatch.PriorityRuns(views), dispatch.PriorityWaiting(waiting), err
 		})
 		if err != nil { // only a *priorities.RunsError
 			return nil, huma.Error500InternalServerError(err.Error())

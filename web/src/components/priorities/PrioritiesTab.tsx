@@ -81,7 +81,7 @@ export function PrioritiesTab(): JSX.Element {
   }, [prefs.hiddenMilestones, msKeys])
   // null = every kind on.
   const waitsSelected = useMemo(() => new Set<WaitKind>(prefs.waits ?? WAIT_ORDER), [prefs.waits])
-  const graph = useMemo(() => buildGraph(repos, data?.runs ?? []), [repos, data])
+  const graph = useMemo(() => buildGraph(repos, data?.runs ?? [], data?.waiting ?? []), [repos, data])
   const derived = useMemo(() => {
     const inView = repos.filter((r) => selected.has(r.slug))
     const rows = milestoneRows(inView, graph)

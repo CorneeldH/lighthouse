@@ -14,9 +14,9 @@ const PRIORITIES = {
     {
       slug: 'a/x',
       issues: [
-        { number: 1, title: 't1', url: 'u1', status: 'To do', labels: [], open_question: false, blocked_by: null, milestone: M },
-        { number: 2, title: 't2', url: 'u2', status: 'To do', labels: [], open_question: false, blocked_by: [{ repo: 'a/x', issue: 1 }], milestone: M },
-        { number: 3, title: 't3', url: 'u3', status: 'To do', labels: [], open_question: false, blocked_by: null },
+        { number: 1, title: 't1', url: 'u1', status: 'To do', labels: [], open_question: false, open_pr: false, blocked_by: null, milestone: M },
+        { number: 2, title: 't2', url: 'u2', status: 'To do', labels: [], open_question: false, open_pr: false, blocked_by: [{ repo: 'a/x', issue: 1 }], milestone: M },
+        { number: 3, title: 't3', url: 'u3', status: 'To do', labels: [], open_question: false, open_pr: false, blocked_by: null },
       ],
       milestones: [{ number: 1, title: 'Alpha', description: '', done: 0, open: 2, url: 'https://forge/m1', closed: [] }],
     },
@@ -283,8 +283,8 @@ describe('PrioritiesTab', () => {
     it('a blocker in a repo switched off becomes the grey card without a title', async () => {
       const blocked = {
         repos: [
-          { slug: 'a/x', issues: [{ number: 1, title: 't1', url: 'u1', status: 'To do', labels: [], open_question: false, blocked_by: [{ repo: 'a/y', issue: 4 }] }], milestones: [] },
-          { slug: 'a/y', issues: [{ number: 4, title: 'Hidden title', url: 'u4', status: 'To do', labels: [], open_question: false, blocked_by: null }], milestones: [] },
+          { slug: 'a/x', issues: [{ number: 1, title: 't1', url: 'u1', status: 'To do', labels: [], open_question: false, open_pr: false, blocked_by: [{ repo: 'a/y', issue: 4 }] }], milestones: [] },
+          { slug: 'a/y', issues: [{ number: 4, title: 'Hidden title', url: 'u4', status: 'To do', labels: [], open_question: false, open_pr: false, blocked_by: null }], milestones: [] },
         ],
         runs: [],
       }
@@ -300,7 +300,7 @@ describe('PrioritiesTab', () => {
   describe('legend and colours', () => {
     // blocked_external keeps an issue without a relation on the Dependencies tab, in its block.
     const iss = (n: number, ms: { number: number; title: string } | null) => ({
-      number: n, title: `t${n}`, url: `u${n}`, status: 'To do', labels: ['blocked_external'], open_question: false, blocked_by: null,
+      number: n, title: `t${n}`, url: `u${n}`, status: 'To do', labels: ['blocked_external'], open_question: false, open_pr: false, blocked_by: null,
       ...(ms ? { milestone: { ...ms, state: 'open', url: `https://forge/m${ms.number}` } } : {}),
     })
     const ms = (number: number, title: string) => ({ number, title, description: '', done: 0, open: 1, url: `https://forge/m${number}`, closed: [] })
@@ -448,7 +448,7 @@ describe('PrioritiesTab', () => {
   // Click a shape of the legend: its issues stay lit, every other issue is dimmed in place.
   describe('legend highlight', () => {
     const I = (number: number, extra: Record<string, unknown> = {}) => ({
-      number, title: `t${number}`, url: `u${number}`, status: 'To do', labels: [] as string[], open_question: false, blocked_by: null, ...extra,
+      number, title: `t${number}`, url: `u${number}`, status: 'To do', labels: [] as string[], open_question: false, open_pr: false, blocked_by: null, ...extra,
     })
     const ms = (number: number, title: string) => ({ number, title, description: '', done: 0, open: 1, url: `https://forge/m${number}`, closed: [] })
     // 1 to do, 2 to do and blocked, 3 needs action, 4 needs session and blocked, 5 active, 6 done.
@@ -608,7 +608,7 @@ describe('PrioritiesTab', () => {
 
   describe('deps sort switch', () => {
     const I = (number: number, by: number[], prio_weight = 0) => ({
-      number, title: `t${number}`, url: `u${number}`, status: 'To do', labels: [], open_question: false,
+      number, title: `t${number}`, url: `u${number}`, status: 'To do', labels: [], open_question: false, open_pr: false,
       prio_weight, factor: 0, blocked_by: by.length ? by.map((issue) => ({ repo: 'a/x', issue })) : null,
     })
     // Column 0: 1, 2, 3. Weights: 3 blocks two issues (2), 1 and 2 one each. Prio-weights run the other way round.
@@ -758,7 +758,7 @@ describe('PrioritiesTab', () => {
   describe('PrioritiesTab status tab', () => {
     const B = { number: 2, state: 'open', title: 'Beta', url: 'u-m2' }
     const mk = (n: number, milestone?: typeof M) => ({
-      number: n, title: `t${n}`, url: `u${n}`, status: 'To do', labels: [], open_question: false, blocked_by: null, ...(milestone ? { milestone } : {}),
+      number: n, title: `t${n}`, url: `u${n}`, status: 'To do', labels: [], open_question: false, open_pr: false, blocked_by: null, ...(milestone ? { milestone } : {}),
     })
     const DATA = {
       repos: [

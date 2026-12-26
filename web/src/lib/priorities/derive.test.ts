@@ -1,6 +1,6 @@
 import cases from '../../../../tests/pack/fixtures/issue-state/cases.json'
 import { describe, expect, it } from 'vitest'
-import type { Issue, Repo, Run } from '../../api/lighthouse'
+import type { Issue, Repo, Run, Waiting } from '../../api/lighthouse'
 import {
   backlogBlocks,
   buildGraph,
@@ -30,6 +30,7 @@ const iss = (
   status: 'To do',
   labels: [],
   open_question: false,
+  open_pr: false,
   question_need: '',
   prio_weight: 0,
   factor: 0,
@@ -233,6 +234,18 @@ describe('buildGraph', () => {
         const g = buildGraph([repo(R, [iss(1, [], { status: 'Controller', labels: [label] })])], [])
         expect(n(g, `${R}#1`)).toMatchObject({ runner: null, controller: false })
       }
+    })
+    it('takes open_pr: Controller with only an open PR is active and a controller issue', () => {
+      const g = buildGraph([repo(R, [iss(1, [], { status: 'Controller', open_pr: true }), iss(2, [], { status: 'Controller' })])], [])
+      expect(n(g, `${R}#1`)).toMatchObject({ state: 'active', controller: true, runner: 'controller' })
+      expect(n(g, `${R}#2`)).toMatchObject({ state: 'ready', controller: true })
+    })
+    it('takes the waiting list of its own repo: a waiting issue is ready and a controller issue', () => {
+      const wait = (repoSlug: string): Waiting[] => [{ repo: repoSlug, issue: 1, on: 'issue', numbers: [9] }]
+      const own = buildGraph([repo(R, [iss(1)])], [], wait(R))
+      expect(n(own, `${R}#1`)).toMatchObject({ state: 'ready', controller: true, runner: 'controller' })
+      const other = buildGraph([repo(R, [iss(1)])], [], wait('b/y'))
+      expect(n(other, `${R}#1`)).toMatchObject({ controller: false, runner: null })
     })
     it('marks In progress without a run as interactive', () => {
       const g = buildGraph([repo(R, [iss(1, [], { status: 'In progress' })])], [])

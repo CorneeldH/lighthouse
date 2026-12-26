@@ -458,6 +458,7 @@ export interface Issue {
   labels: string[] | null;
   milestone?: MilestoneRef;
   number: number;
+  open_pr: boolean;
   open_question: boolean;
   prio_weight: number;
   question_need: string;
@@ -631,6 +632,14 @@ export interface Run {
   state: string;
 }
 
+export interface Waiting {
+  issue: number;
+  /** @nullable */
+  numbers: number[] | null;
+  on: string;
+  repo: string;
+}
+
 export interface Result {
   /** @nullable */
   repos: Repo[] | null;
@@ -638,6 +647,8 @@ export interface Result {
   runs: Run[] | null;
   /** @nullable */
   sources: SourceStatus[] | null;
+  /** @nullable */
+  waiting: Waiting[] | null;
 }
 
 export interface Returned {
