@@ -39,7 +39,8 @@ func TestEnsureMeasureSetInstallsOnce(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"npm", "ci", "--ignore-scripts", "--no-audit", "--no-fund"}
+	// --include=dev: the pins are devDependencies, which NODE_ENV=production or omit=dev would skip.
+	want := []string{"npm", "ci", "--include=dev", "--ignore-scripts", "--no-audit", "--no-fund"}
 	if len(calls) != 1 || strings.Join(calls[0].argv, " ") != strings.Join(want, " ") {
 		t.Fatalf("calls = %+v", calls)
 	}

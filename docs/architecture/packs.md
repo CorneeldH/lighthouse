@@ -246,7 +246,7 @@ is green.
   `depguard`): deptry, `go mod tidy -diff` and knip already know it. The gate installs no
   `node_modules` in the user's repo. Lighthouse does install its own pinned measurement set
   (eslint, `eslint-plugin-sonarjs`, `typescript`, `typescript-eslint`) for the complexity
-  check, once, into `<cache>/node-measure/<lockhash>` with `npm ci --ignore-scripts`; the cache is
+  check, once, into `<cache>/node-measure/<lockhash>` with `npm ci --include=dev --ignore-scripts`; the cache is
   `$XDG_CACHE_HOME/lighthouse` or `~/.cache/lighthouse`. A failed install (no `npm`, no network)
   is `COULD NOT CHECK` with the reason, never a silent green.
 - golangci-lint for Go complexity: it always honours `//nolint` and needs build tags from

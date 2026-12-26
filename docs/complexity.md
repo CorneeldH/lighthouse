@@ -191,7 +191,7 @@ meet een Node-root met een **eigen, vastgepinde meetset**, niet met de linter of
 repo: een root die met Biome lint, of waar niets is geïnstalleerd, wordt dus net zo gemeten. De
 meetset is eslint, `eslint-plugin-sonarjs`, `typescript` en `typescript-eslint`, met exacte versies
 in het binary (dezelfde als de devDependencies van `web/`). Lighthouse installeert hem bij het eerste
-gebruik met `npm ci --ignore-scripts` in `<cache>/node-measure/<hash van de lockfile>`, met `<cache>`
+gebruik met `npm ci --include=dev --ignore-scripts` in `<cache>/node-measure/<hash van de lockfile>`, met `<cache>`
 gelijk aan `$XDG_CACHE_HOME/lighthouse` of anders `~/.cache/lighthouse`. Daarna is het een cache-treffer.
 Een halve installatie wordt nooit gebruikt: het bestand `.complete` komt pas na een geslaagde `npm ci`.
 

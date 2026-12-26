@@ -98,14 +98,15 @@ func promoteMeasureSet(tmp, dir string) error {
 }
 
 // installMeasureSet writes the manifest and lockfile into dir, runs npm ci there and, only after
-// exit 0, writes the marker.
+// exit 0, writes the marker. --include=dev installs the pins, which are devDependencies, also under
+// NODE_ENV=production or omit=dev in the user's npmrc.
 func installMeasureSet(env Env, dir string) error {
 	for name, data := range map[string][]byte{"package.json": measurePackage, "package-lock.json": measureLock} {
 		if err := os.WriteFile(filepath.Join(dir, name), data, 0o644); err != nil {
 			return err
 		}
 	}
-	_, stderr, code, err := env.exec(dir, []string{"npm", "ci", "--ignore-scripts", "--no-audit", "--no-fund"}, nil)
+	_, stderr, code, err := env.exec(dir, []string{"npm", "ci", "--include=dev", "--ignore-scripts", "--no-audit", "--no-fund"}, nil)
 	if err != nil {
 		return fmt.Errorf("installing the measurement set: %w", err)
 	}
