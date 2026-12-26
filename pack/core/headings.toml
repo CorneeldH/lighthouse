@@ -898,6 +898,10 @@ en = "May the pusher merge this PR, even though it changes `.github/workflows/`?
 nl = "Mag deze PR de instelling `[decisions]` wijzigen?"
 en = "May this PR change the `[decisions]` setting?"
 
+[decision_question_question]
+nl = "Mag de aanbeveling van de run voor elke deelvraag worden overgenomen?"
+en = "May the run's recommendation be adopted for every sub-question?"
+
 [decision_answer_hint]
 nl = "Antwoord met `yes`, of met `no <reden>`."
 en = "Answer with `yes`, or with `no <reason>`."
