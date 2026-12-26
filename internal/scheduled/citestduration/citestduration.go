@@ -26,10 +26,10 @@ const Label = "ci-test-duration"
 
 const labelColor = "fbca04"
 
-// WarnMinutesKey is the config key with the minutes a test job may take, or "inf" for no limit.
+// WarnMinutesKey is the config key (named here so the site-map `readers` check finds the reader) with the minutes a test job may take, or "inf" for no limit.
 const WarnMinutesKey = "ci.test_duration_warn_minutes"
 
-// JobNamesKey is the config key with the names of the CI jobs that count as test jobs.
+// JobNamesKey is the config key (named here for the same `readers` check) with the names of the CI jobs that count as test jobs.
 const JobNamesKey = "ci.test_job_names"
 
 func init() { scheduled.Register(New()) }
@@ -158,7 +158,7 @@ func report(ctx context.Context, env scheduled.Env, open []forge.Issue, o overru
 		return ok && m.Job == o.Name
 	})
 	if idx >= 0 {
-		_, err = env.Forge.EditIssue(ctx, open[idx].Number, forge.IssueEdit{Body: &body})
+		_, err = env.Forge.EditIssue(ctx, open[idx].Number, forge.IssueEdit{Title: &title, Body: &body})
 	} else {
 		_, err = env.Forge.CreateIssue(ctx, forge.NewIssue{Title: title, Body: body, Labels: []string{Label}})
 	}

@@ -31,6 +31,7 @@ type fakeForge struct {
 	labels      []string
 	created     []forge.NewIssue
 	edited      map[int]string
+	editedTitle map[int]string
 	log         string
 	logErr      error
 	checkCalls  int
@@ -40,7 +41,7 @@ type fakeForge struct {
 }
 
 func newFake() *fakeForge {
-	return &fakeForge{kind: "github", runs: map[string][]forge.JobRun{}, edited: map[int]string{}, nextIssue: 100}
+	return &fakeForge{kind: "github", runs: map[string][]forge.JobRun{}, edited: map[int]string{}, editedTitle: map[int]string{}, nextIssue: 100}
 }
 
 func (f *fakeForge) Kind() string                          { return f.kind }
@@ -78,6 +79,9 @@ func (f *fakeForge) CreateIssue(_ context.Context, in forge.NewIssue) (forge.Iss
 }
 func (f *fakeForge) EditIssue(_ context.Context, n int, e forge.IssueEdit) (forge.Issue, error) {
 	f.edited[n] = *e.Body
+	if e.Title != nil {
+		f.editedTitle[n] = *e.Title
+	}
 	for i := range f.issues {
 		if f.issues[i].Number == n {
 			f.issues[i].Body = *e.Body
@@ -193,15 +197,33 @@ func TestDutchText(t *testing.T) {
 	}
 }
 
+// assertTitlesCarry fails unless titles holds exactly one title and it contains want.
+func assertTitlesCarry(t *testing.T, titles map[int]string, want string) {
+	t.Helper()
+	if len(titles) != 1 {
+		t.Errorf("edited titles = %v, want the title of the one update", titles)
+	}
+	for _, title := range titles {
+		if !strings.Contains(title, want) {
+			t.Errorf("updated title %q does not carry the new median %s", title, want)
+		}
+	}
+}
+
 func TestSecondOverrunUpdatesNotCreates(t *testing.T) {
 	f := newFake()
 	f.addRuns("", "test", 5, 6*time.Minute)
 	e := env(t, f, "en", fourMinutes)
-	for range 2 {
+	for i := range 2 {
 		if err := job(t).Run(context.Background(), nil, e); err != nil {
 			t.Fatal(err)
 		}
+		if i == 0 { // the job got slower: the title carries the median, so it must follow
+			f.runs = map[string][]forge.JobRun{}
+			f.addRuns("", "test", 5, 8*time.Minute)
+		}
 	}
+	assertTitlesCarry(t, f.editedTitle, "8.0")
 	if len(f.created) != 1 || len(f.edited) != 1 {
 		t.Fatalf("created %d, edited %d; want 1 and 1", len(f.created), len(f.edited))
 	}
