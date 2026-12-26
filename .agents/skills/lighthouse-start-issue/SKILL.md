@@ -309,8 +309,8 @@ Also tell `superpowers:brainstorming` to read `lighthouse questions rights` befo
 question: it prints `<kind> ask|self` per question kind (`technical`, `interaction`, `model`). A kind
 on `self` is decided by the agent itself, with no question to the human, and recorded under the
 fixed section `Zelf beslist` of the spec with a reason per choice, so the human sees it and can
-revoke it at the spec review. A kind on `ask` goes to the human through `lighthouse ask --kind
-<kind>`, which refuses a `self` kind. This changes nothing about the controller rule above (if present):
+revoke it at the spec review. A kind on `ask` is asked of the human as usual (in a controller
+run, `lighthouse ask --kind <kind>` carries the kind and refuses a `self` kind). This changes nothing about the controller rule above (if present):
 brainstorming itself is never run in a controller run.
 
 **Gate 4c: from spec to plan.** Once the user has approved the spec, call
