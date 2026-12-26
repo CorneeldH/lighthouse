@@ -785,7 +785,7 @@ geen sessie, ook niet terwijl de rij op CI wacht.
 
 ### Beslispunten
 
-Drie momenten van de workflow-route zijn een *beslispunt* (zie de [woordenlijst](woordenlijst.md)): een vaste vraag,
+Vier momenten van de route zijn een *beslispunt* (zie de [woordenlijst](woordenlijst.md)): een vaste vraag,
 vaste antwoorden en een vaste lijst van toegestane beslissers. De vloer van de pusher (worktree, policy, lint,
 sandbox, token) blijft staan: een besluit heft nooit een vloer op, en het punt wordt pas gevraagd als de vloer
 groen is.
@@ -795,9 +795,10 @@ groen is.
 | `workflow-push` | Mag de pusher deze wijziging van `.github/workflows/` pushen? | `yes` pusht; `no` geeft een Herstel | `rule`, `agent`, `human` | `agent` bij `review = "enforce"` in `host.toml`, anders `human` |
 | `workflow-merge` | Mag de pusher deze PR mergen, ook al wijzigt hij `.github/workflows/`? | `yes` merget; `no` start een fix-pr-run | `rule`, `agent`, `human` | `rule`: de merge van nu, zonder Vraag |
 | `decisions-change` | Mag deze PR de instelling `[decisions]` wijzigen? | `yes` laat de merge door; `no` start een fix-pr-run | alleen `human` | `human`, niet instelbaar |
+| `ci-rerun` | Is deze rode job flaky: mag hij één keer opnieuw draaien? | `flaky` draait de job één keer opnieuw; `red` start een fix-pr-run; `human` geeft het issue terug | `rule`, `human` | `rule`: antwoord `red`, de fix-pr-route van nu |
 
 - **De instelling.** `[decisions.<punt>] decider = "rule" | "agent" | "human"` in `lighthouse.toml`, alleen voor
-  `workflow-push` en `workflow-merge` (zie [install.md](install.md#decisions-in-lighthousetoml)). Tick leest
+  `workflow-push`, `workflow-merge` en `ci-rerun` (zie [install.md](install.md#decisions-in-lighthousetoml)). Tick leest
   die tabel uit `origin/<default branch>` (na een `git fetch`; mislukt die fetch, dan geldt de laatst gehaalde ref), nooit uit de
   worktree van een run. Een fout in één punt (onbekend punt, onbekende of niet-toegestane beslisser, `agent` zonder
   reviewers in `host.toml`) laat dat punt terugvallen op `human`, niet op zijn standaard; de andere punten blijven gelden.
@@ -834,6 +835,23 @@ groen is.
 - **`no` op `workflow-merge` of `decisions-change`** start een fix-pr-run (sleutel `fixpr:<pr>:<gevraagde head>`) met de
   reden als oorzaak (`reason_decision_no`); bij het plafond van 3 fix-pr-runs gaat het issue terug met
   `reason_decision_no_ceiling`. Een `no` op een gesloten PR geeft het issue terug.
+- **`ci-rerun`.** Een rode eigen PR (open, geen fork, niet de default branch) met een falende job wordt alleen
+  een verzoek als de beslisser `human` is. Tick vraagt dan per rode job (kop `🤖 Vraag`, veld `point: ci-rerun`, veld
+  `job`, object `job:<pr>@<head>:<job>`) en wacht op `flaky`, `red` of `human`; de rij onder die sleutel is de
+  bron. Onder `rule` (de standaard) is het antwoord `red`: geen Vraag, de fix-pr-route van nu. `agent` is voor dit
+  punt niet toegestaan en valt terug op `human`, met een regel in het tick-log.
+  - **`flaky`** laat de tick zelf één rerun van die job doen op de head van het besluit: eerst het 🤖 Besluit, dan
+    `RerunJob(pr, head, job)` (GitHub: de rerun-failed-jobs-route, GitLab: het retry-eindpunt van de job). Staat de PR
+    dan op een andere head, dan doet een `flaky` niets en vraagt de volgende tick opnieuw op de nieuwe head.
+  - **`red`** start een fix-pr-run met `reason_ci_rerun_red`; `human` geeft het issue terug.
+  - **Plafond.** Per head telt `maxRerunsPerHead = 3` besluiten. Is het plafond bereikt en is er nog een rode job
+    zonder besluit, dan gaat het issue terug naar een mens met `reason_ci_rerun_ceiling`, niet de rode route. Zijn
+    alle rode jobs al besloten of gevraagd, dan volgt de rode route.
+  - **Geweigerde rerun.** Antwoordt de forge met 403 of 404 (of staat de head na de claim al ergens anders), dan
+    sluit de rij als `returned` met een reden die met `rerun refused: ` begint; de volgende tick geeft het issue
+    terug met `reason_ci_rerun_failed`.
+  - **Bekende beperking.** Direct na een geslaagde rerun kan de forge nog de oude rode run tonen; een fix-pr-run kan
+    dan starten voordat de uitslag van de rerun binnen is (de verouderd-rood-race, bewust niet opgelost).
 - **Het Besluit.** Elke beslissing staat als één veld `runs.decision` op de rij. Een beslissing van een mens of van
   `agent` is daarnaast één 🤖 Besluit-comment (punt, object, antwoord, beslisser, wie, link naar de Vraag); een `yes`
   van `rule` krijgt geen eigen Besluit, maar staat met punt, object, antwoord en beslisser in de push-notitie of de

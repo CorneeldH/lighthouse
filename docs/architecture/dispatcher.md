@@ -99,7 +99,7 @@ The dispatcher is the controller of `lighthouse tick`: it starts, resumes, merge
 ### Decision points
 
 The workflow route has three decision points (#812, on the contract of #417): `workflow-push`,
-`workflow-merge` and `decisions-change`. `internal/decision` is the leaf that holds them: the table
+`workflow-merge` and `decisions-change`; a fourth, `ci-rerun` (#1035), sits on the red-PR route. `internal/decision` is the leaf that holds them: the table
 (`Points`), the keys and objects (`Key`, `ObjectSHAOf`, `ObjectPR`), the parser of a human answer, the
 `[decisions]` settings (`ParseSettings`, `Effective`) and the Decision record. `decide` reads no file; every
 git measurement happens in the `internal/cli` layer (`decisions.go`, `decisions_widen.go`).
@@ -116,6 +116,9 @@ Decision comment plus that row: the comment is posted before the action, and a f
 | `workflow-push` | `rule`, `agent`, `human` | `agent` under `review = "enforce"`, else `human` | a Herstel, counted toward the repair ceiling |
 | `workflow-merge` | `rule`, `agent`, `human` | `rule` (today's merge) | a fix-pr run, ceiling `reason_decision_no_ceiling` |
 | `decisions-change` | `human` | `human`, not settable | a fix-pr run, same ceiling |
+| `ci-rerun` | `rule`, `human` | `rule` (answer `red`: today's fix-pr route); `agent` falls back to `human` | `red`: a fix-pr run (`reason_ci_rerun_red`); `flaky`: one rerun |
+
+`ci-rerun` is asked per red job of an own PR (object `job:<pr>@<head>:<job>`, `fixPR` in `internal/dispatch/decide_ci_rerun.go`) only under `human`. The executor is the tick: on `flaky` it posts the Decision, then calls `RerunJob(pr, head, job)` on the head of the decision (`KindRerunJob`). At most `maxRerunsPerHead = 3` decisions per head; beyond that the issue goes to a human (`reason_ci_rerun_ceiling`). A refused rerun closes the row as returned with a reason starting `rerun refused: `, and the next tick hands the issue back (`reason_ci_rerun_failed`). Known limit: right after a rerun the forge may still show the old red run, so a fix-pr run can start before the rerun result is in.
 
 - **The setting.** `[decisions.<point>] decider` in `lighthouse.toml`, read each tick from `origin/<default branch>` (never a worktree). A fault in one point makes that point `human`; an unreadable `origin/<default branch>` holds the push and merge-pusher routes of the repo for that tick (`RepoInput.DecisionsErr`); the tick then saves no fingerprint for the repo (`mustRegather`), so the next tick gathers and decides again. A point `[decisions]` does not name gets no `--decider` (`effectiveDeciders`), and no flag keeps today's behaviour, apart from the Decision on a human answer, `no` as Herstel or fix-pr run, and the watch below. The manual `lighthouse run` does not read `[decisions]`.
 - **Row keys.** `push:<id>`, `pushanswer:<id>`, `pushed:<id>` and `merge:<pr>:<head>` stay. A human yes on a merge Question runs under `decision:workflow-merge:pr:<n>@<head>` (`Approved`, no new Question); a yes on a decisions-change Question opens a processless row under `decision:decisions-change:pr:<n>@<head>` that the merge rules then read (`decided`).

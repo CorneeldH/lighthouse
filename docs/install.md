@@ -1077,9 +1077,13 @@ decider = "agent"     # rule | agent | human
 decider = "human"     # rule | agent | human
 ```
 
-- **Points.** Only `workflow-push` and `workflow-merge` can be set. Without an entry `workflow-push` is `agent`
+- **Points.** Only `workflow-push`, `workflow-merge` and `ci-rerun` can be set. Without an entry `workflow-push` is `agent`
   under `review = "enforce"` in `host.toml` and `human` otherwise, and `workflow-merge` is `rule`: the merge
   as it is today. `decisions-change` is always `human`.
+- **`ci-rerun`.** Allows `rule` (default: answer `red`, the fix-pr route as today) and `human` (the tick asks per red
+  job of an own PR whether to rerun it once). `agent` is not allowed and falls back to `human`. A rerun needs the
+  token permission *Actions: read and write* on GitHub (the GitLab token uses the job retry endpoint). A 403 or 404
+  gives the issue back with `reason_ci_rerun_failed`.
 - **`agent` needs reviewers.** It needs `[[dispatch.workflow_push.reviewers]]` in `host.toml`; without them the point
   falls back to `human`. A `workflow-push` setting that is not `agent` while `host.toml` says `review = "enforce"`
   is one line in the tick log.
