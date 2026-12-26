@@ -795,7 +795,7 @@ groen is.
 | `workflow-push` | Mag de pusher deze wijziging van `.github/workflows/` pushen? | `yes` pusht; `no` geeft een Herstel | `rule`, `agent`, `human` | `agent` bij `review = "enforce"` in `host.toml`, anders `human` |
 | `workflow-merge` | Mag de pusher deze PR mergen, ook al wijzigt hij `.github/workflows/`? | `yes` merget; `no` start een fix-pr-run | `rule`, `agent`, `human` | `rule`: de merge van nu, zonder Vraag |
 | `decisions-change` | Mag deze PR de instelling `[decisions]` wijzigen? | `yes` laat de merge door; `no` start een fix-pr-run | alleen `human` | `human`, niet instelbaar |
-| `ci-rerun` | Is deze rode job flaky: mag hij één keer opnieuw draaien? | `flaky` draait de job één keer opnieuw; `red` start een fix-pr-run; elk ander antwoord (ook `human`) laat de Vraag open | `rule`, `human` | `rule`: antwoord `red`, de fix-pr-route van nu |
+| `ci-rerun` | Is deze rode CI-job flaky (één keer opnieuw draaien) of echt rood? | `flaky` draait de job één keer opnieuw; `red` start een fix-pr-run; elk ander antwoord (ook `human`) laat de Vraag open | `rule`, `human` | `rule`: antwoord `red`, de fix-pr-route van nu |
 
 - **De instelling.** `[decisions.<punt>] decider = "rule" | "agent" | "human"` in `lighthouse.toml`, alleen voor
   `workflow-push`, `workflow-merge` en `ci-rerun` (zie [install.md](install.md#decisions-in-lighthousetoml)). Tick leest
@@ -841,7 +841,7 @@ groen is.
   bron. Onder `rule` (de standaard) is het antwoord `red`: geen Vraag, de fix-pr-route van nu. `agent` is voor dit
   punt niet toegestaan en valt terug op `human`, met een regel in het tick-log.
   - **`flaky`** laat de tick zelf één rerun van die job doen op de head van het besluit: eerst het 🤖 Besluit, dan
-    `RerunJob(pr, head, job)` (GitHub: de rerun-failed-jobs-route, GitLab: het retry-eindpunt van de job). Staat de PR
+    `RerunJob(pr, head, job)` (GitHub: `POST /actions/jobs/{id}/rerun`, die alleen die ene job opnieuw draait; GitLab: het retry-eindpunt van de job). Staat de PR
     dan op een andere head, dan doet een `flaky` niets en vraagt de volgende tick opnieuw op de nieuwe head.
   - **`red`** start een fix-pr-run met `reason_ci_rerun_red`; bij het plafond van fix-pr-runs gaat het issue terug met
     `reason_ci_rerun_red_ceiling`.

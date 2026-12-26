@@ -891,8 +891,8 @@ nl = "Mag deze PR de instelling `[decisions]` wijzigen?"
 en = "May this PR change the `[decisions]` setting?"
 
 [decision_question_ci_rerun]
-nl = "Is deze rode CI-job flaky (opnieuw draaien), echt rood, of moet een mens kijken?"
-en = "Is this red CI job flaky (run it again), really red, or does a human need to look?"
+nl = "Is deze rode CI-job flaky (één keer opnieuw draaien) of echt rood?"
+en = "Is this red CI job flaky (run it again once) or really red?"
 
 [decision_answer_hint]
 nl = "Antwoord met `yes`, of met `no <reden>`."
