@@ -377,3 +377,26 @@ func TestCollectAgentsviewNoCodexSource(t *testing.T) {
 		t.Errorf("output lacks the reason:\n%s", out)
 	}
 }
+
+// `[agentsview] enabled = false` is its own state: the Claude session is still collected, no
+// request goes to the server and the status is disabled, not not_configured.
+func TestCollectAgentsviewDisabled(t *testing.T) {
+	r := newTCRig(t)
+	f := &avFake{
+		sessions: []avSess{{id: avRaw, agent: "codex", cwd: r.repo, active: tcBase}},
+		out:      map[string][]int64{avRaw: {40}},
+	}
+	srv := r.withAgentsview(f)
+	r.write(r.hostToml, "[agentsview]\nurl = \""+srv.URL+"\"\nenabled = false\n")
+	r.project("-repo", "s1", r.repo, tcLine("s1", r.repo, 0, ""), tcLine("s1", r.repo, 1, "m1"))
+	out := r.mustRun(r.base()...)
+	if s := r.status(); s != "disabled" {
+		t.Errorf("status %q, want disabled\n%s", s, out)
+	}
+	if got := r.query(`SELECT session_key FROM sessions`); strings.Join(got, ",") != "s1" {
+		t.Errorf("sessions = %v, want only the Claude session s1", got)
+	}
+	if !r.empty(`SELECT count(*) FROM sessions WHERE harness = 'codex'`) {
+		t.Errorf("a Codex session was read while agentsview is off:\n%s", out)
+	}
+}
