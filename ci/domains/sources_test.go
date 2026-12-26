@@ -165,6 +165,8 @@ var exemptions = []exemption{
 	// docs/site/data/catalog.json is the catalog the map-review job reviews in the work tree of its
 	// run (a temp repo in tests), never this repo's.
 	{prefix: "internal/scheduled/mapreview/", strip: []string{"docs/"}},
+	// docs/architecture/x.md is a fixture file the test writes in its own temp repo, never this repo's.
+	{exact: []string{"internal/cli/architecture_json_test.go"}, strip: []string{"docs/architecture/x.md"}},
 }
 
 // withoutExemptions blanks the text that a Go file may name although classify keeps the path out

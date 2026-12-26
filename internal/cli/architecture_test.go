@@ -371,11 +371,11 @@ func TestArchitectureGoListFailsExitsThree(t *testing.T) {
 
 const closesFactory = "---\non_the_way:\n  - path: b/\n    issue: 891\n    summary: B is coming.\nrepo_only:\n  - path: c/\n    issue: 893\n    reason: C is local.\n---\n# Factory\n"
 
-func runCloses(t *testing.T, stdin string) (code int, out, errOut string) {
+func runCloses(t *testing.T, stdin string, flags ...string) (code int, out, errOut string) {
 	t.Helper()
 	var o, e bytes.Buffer
 	root := NewRoot(strings.NewReader(stdin), &o, &e)
-	root.SetArgs([]string{"architecture", "closes"})
+	root.SetArgs(append([]string{"architecture", "closes"}, flags...))
 	code = execute(root, &e)
 	return code, o.String(), e.String()
 }

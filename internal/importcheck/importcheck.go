@@ -85,18 +85,90 @@ func FormatFinding(f Finding) string {
 	return fmt.Sprintf("%s:%d: %s %s — %s", f.File, f.Line, f.ID, f.Import, f.Reason)
 }
 
+// Event is one line of a run in the order it is reported: a finding with its label, or the reason
+// a project could not be checked (Reason set, the finding unused).
+type Event struct {
+	Finding Finding
+	Label   string
+	Reason  string
+}
+
+// Result is what Check found. New are the blocking findings (all of them without a baseline),
+// Baseline the findings the baseline already holds, Unchecked the reasons something could not be
+// checked and Events everything in the order Print replays it.
+type Result struct {
+	New, Baseline []Finding
+	Unchecked     []string
+	Events        []Event
+}
+
+func (r *Result) addFinding(f Finding, label string) {
+	r.Events = append(r.Events, Event{Finding: f, Label: label})
+}
+
+func (r *Result) addUnchecked(err error) {
+	r.Unchecked = append(r.Unchecked, err.Error())
+	r.Events = append(r.Events, Event{Reason: err.Error()})
+}
+
+// Code is the exit code of the run: 1 for a new finding, gate.Unchecked when something could not
+// be checked and nothing new was found, else 0.
+func (r Result) Code() int {
+	switch {
+	case len(r.New) > 0:
+		return 1
+	case len(r.Unchecked) > 0:
+		return gate.Unchecked
+	}
+	return 0
+}
+
+// Print writes the findings to stdout and the reasons that something could not be checked to
+// stderr, in the order they were found.
+func (r Result) Print(stdout, stderr io.Writer) {
+	for _, e := range r.Events {
+		if e.Reason != "" {
+			_, _ = fmt.Fprintf(stderr, couldNotCheckFormat, e.Reason)
+			continue
+		}
+		line := FormatFinding(e.Finding)
+		if e.Label != "" {
+			line += " " + e.Label
+		}
+		_, _ = fmt.Fprintln(stdout, line)
+	}
+}
+
+// PrintCouldNotCheck writes the stderr line of a run that could not start.
+func PrintCouldNotCheck(w io.Writer, err error) {
+	_, _ = fmt.Fprintf(w, couldNotCheckFormat, err)
+}
+
 // Run checks every project in scope. It returns 0 (clean, or only findings of the baseline),
 // 1 (a new finding) or gate.Unchecked (something could not be checked and nothing new was found);
 // new findings win over unchecked. With a baseline file every printed finding ends in [new] or
 // [baseline]; a finding of the baseline is reported and never blocks.
 func Run(o Options, env Env) int {
 	env = withDefaults(env, o.Root)
+	res, err := Check(o, env)
+	if err != nil {
+		PrintCouldNotCheck(env.Stderr, err)
+		return gate.Unchecked
+	}
+	res.Print(env.Stdout, env.Stderr)
+	return res.Code()
+}
+
+// Check is Run without the printing: it returns what was found. The error means the run could
+// not start (the manifest or the baseline is unreadable); a project that cannot be checked is
+// in Result.Unchecked.
+func Check(o Options, env Env) (Result, error) {
+	env = withDefaults(env, o.Root)
 	languages := o.Langs
 	if len(languages) == 0 {
 		var err error
 		if languages, err = manifestLanguages(o.Root); err != nil {
-			_, _ = fmt.Fprintf(env.Stderr, couldNotCheckFormat, err)
-			return gate.Unchecked
+			return Result{}, err
 		}
 	}
 	// Recording never reads the baseline: a broken one must be replaceable.
@@ -104,52 +176,38 @@ func Run(o Options, env Env) int {
 	if o.record == nil {
 		var err error
 		if baseline, err = LoadBaseline(o.Root); err != nil {
-			_, _ = fmt.Fprintf(env.Stderr, couldNotCheckFormat, err)
-			return gate.Unchecked
+			return Result{}, err
 		}
 	}
-	found, unchecked := false, false
+	var res Result
 	for _, l := range languages {
-		langFound, langUnchecked := runLanguage(o, l, env, baseline)
-		found = found || langFound
-		unchecked = unchecked || langUnchecked
+		runLanguage(o, l, env, baseline, &res)
 	}
-	switch {
-	case found:
-		return 1
-	case unchecked:
-		return gate.Unchecked
-	}
-	return 0
+	return res, nil
 }
 
-// runLanguage checks every project of one language; it reports whether it found anything and
-// whether something could not be checked.
-func runLanguage(o Options, l Lang, env Env, baseline Baseline) (found, unchecked bool) {
+// runLanguage checks every project of one language into res.
+func runLanguage(o Options, l Lang, env Env, baseline Baseline, res *Result) {
 	projects, err := Discover(o.Root, l)
 	if err != nil {
-		_, _ = fmt.Fprintf(env.Stderr, couldNotCheckFormat, err)
-		return false, true
+		res.addUnchecked(err)
+		return
 	}
 	for _, p := range projects {
-		projectFound, projectUnchecked := runProject(o, l, p, projects, env, baseline)
-		found = found || projectFound
-		unchecked = unchecked || projectUnchecked
+		runProject(o, l, p, projects, env, baseline, res)
 	}
-	return found, unchecked
 }
 
-// runProject checks one project in scope and prints its findings; it reports whether it found
-// anything and whether the project could not be checked.
-func runProject(o Options, l Lang, p Project, projects []Project, env Env, baseline Baseline) (found, unchecked bool) {
+// runProject checks one project in scope into res.
+func runProject(o Options, l Lang, p Project, projects []Project, env Env, baseline Baseline, res *Result) {
 	all, touched := InScope(p, ownFiles(p, projects, o.Files))
 	if len(o.Files) > 0 && !all && !touched {
-		return false, false
+		return
 	}
 	findings, err := checkOne(o.Checkers[l], l, p, env)
 	if err != nil {
-		_, _ = fmt.Fprintf(env.Stderr, couldNotCheckFormat, err)
-		return false, true
+		res.addUnchecked(err)
+		return
 	}
 	if len(o.Files) > 0 && !all {
 		findings = onlyFiles(findings, o.Files)
@@ -160,29 +218,26 @@ func runProject(o Options, l Lang, p Project, projects []Project, env Env, basel
 		}
 		return findings[i].Line < findings[j].Line
 	})
-	return report(o, l, findings, env, baseline), false
+	report(o, l, findings, baseline, res)
 }
 
-// report prints the findings of one project, or records them, and says whether one of them is new.
-func report(o Options, l Lang, findings []Finding, env Env, baseline Baseline) (found bool) {
+// report records the findings of one project into res, or into the record of a baseline run.
+func report(o Options, l Lang, findings []Finding, baseline Baseline, res *Result) {
 	for _, f := range findings {
-		if o.record != nil {
-			*o.record = append(*o.record, Recorded{Lang: l, Finding: f})
-			continue
-		}
-		line := FormatFinding(f)
 		switch {
+		case o.record != nil:
+			*o.record = append(*o.record, Recorded{Lang: l, Finding: f})
 		case baseline == nil:
-			found = true
+			res.New = append(res.New, f)
+			res.addFinding(f, "")
 		case baseline.Has(f):
-			line += " " + LabelBaseline
+			res.Baseline = append(res.Baseline, f)
+			res.addFinding(f, LabelBaseline)
 		default:
-			line += " " + LabelNew
-			found = true
+			res.New = append(res.New, f)
+			res.addFinding(f, LabelNew)
 		}
-		_, _ = fmt.Fprintln(env.Stdout, line)
 	}
-	return found
 }
 
 func checkOne(c Checker, l Lang, p Project, env Env) ([]Finding, error) {
