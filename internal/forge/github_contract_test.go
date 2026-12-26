@@ -360,7 +360,11 @@ func (g *githubFixture) AddPullHead(_ *testing.T, h forge.PullHead) {
 	if h.CrossRepo {
 		head = "fork/r"
 	}
-	p := map[string]any{"number": h.Number, "state": state, "head": side(h.HeadRef, head), "base": side("main", g.Repo())}
+	hd := side(h.HeadRef, head)
+	if h.HeadSHA != "" {
+		hd["sha"] = h.HeadSHA
+	}
+	p := map[string]any{"number": h.Number, "state": state, "head": hd, "base": side("main", g.Repo())}
 	if h.MergedAt != "" {
 		p["merged_at"] = h.MergedAt
 	}

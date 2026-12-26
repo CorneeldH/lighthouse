@@ -3,6 +3,7 @@ package collect
 import (
 	"database/sql"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -190,5 +191,91 @@ func TestProcessClaudeUnchanged(t *testing.T) {
 	}
 	if n := count(t, db, `SELECT count(*) FROM trajectories WHERE issue = 7`); n != 1 {
 		t.Errorf("%d trajectories of issue 7, want the Claude session linked", n)
+	}
+	if n := count(t, db, `SELECT count(*) FROM setups WHERE session_id = ? AND source = 'transcript'
+		AND source_id = 'transcript:c1' AND harness = 'claude-code'`, out.SessionID); n != 1 {
+		t.Errorf("%d setups rows, want 1 with source transcript and harness claude-code", n)
+	}
+	// The fixed transcript: m1 is a known model (50 output tokens), m2 an unpriced one (30).
+	rows, err := db.Query(`SELECT source || '|' || source_id || '|' || input_tokens || '|' || output_tokens || '|' ||
+		cache_read_tokens || '|' || cache_write_tokens || '|' || (cost IS NOT NULL) FROM usage
+		WHERE session_id = ? ORDER BY source_id`, out.SessionID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = rows.Close() }()
+	var got []string
+	for rows.Next() {
+		var s string
+		if err := rows.Scan(&s); err != nil {
+			t.Fatal(err)
+		}
+		got = append(got, s)
+	}
+	want := []string{
+		"transcript|transcript:c1:" + known + "|10|50|100|20|1",
+		"transcript|transcript:c1:mystery-model|10|30|100|20|0",
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("usage rows %v, want %v", got, want)
+	}
+}
+
+// trajectoryFacts is what a trajectory shows of its sessions: the harnesses of its linked
+// sessions and their usage rows with cost.
+func trajectoryFacts(t *testing.T, db *sql.DB) (harnesses, usage string) {
+	t.Helper()
+	q := func(query string) string {
+		rows, err := db.Query(query)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = rows.Close() }()
+		var out []string
+		for rows.Next() {
+			var s string
+			if err := rows.Scan(&s); err != nil {
+				t.Fatal(err)
+			}
+			out = append(out, s)
+		}
+		return strings.Join(out, ",")
+	}
+	harnesses = q(`SELECT DISTINCT harness FROM sessions WHERE trajectory_id IS NOT NULL ORDER BY 1`)
+	usage = q(`SELECT u.source_id || ':' || u.output_tokens || ':' || ifnull(u.cost, 'nil') FROM usage u
+		JOIN sessions s ON s.id = u.session_id WHERE s.trajectory_id IS NOT NULL ORDER BY 1`)
+	return harnesses, usage
+}
+
+// A Codex session on the branch of a trajectory with a Claude Code lane leaves the trajectory
+// as it was: same harness (not mixed), same usage and cost; the Codex session stays unlinked.
+func TestProcessAgentsviewSameBranchKeepsTrajectory(t *testing.T) {
+	db := openDB(t)
+	dir := t.TempDir()
+	now := base.Add(5 * time.Hour)
+	o := opts(dir, now)
+	process(t, db, source("c1", now.Add(-10*time.Minute), sessionBranchLines()...), o)
+	wantH, wantU := trajectoryFacts(t, db)
+	if wantH != "claude-code" || wantU == "" {
+		t.Fatalf("before: harnesses %q usage %q, want a Claude trajectory with usage", wantH, wantU)
+	}
+	if n := count(t, db, `SELECT count(*) FROM trajectories`); n != 1 {
+		t.Fatalf("%d trajectories, want 1", n)
+	}
+
+	out := process(t, db, avSource("raw-5", "issue-7-x", now.Add(-10*time.Minute), rdMsg{1, 50}), o)
+	if out.Kind != outcomeSess {
+		t.Fatalf("Codex session on the issue branch: outcome %+v", out)
+	}
+	gotH, gotU := trajectoryFacts(t, db)
+	if gotH != wantH || gotU != wantU {
+		t.Errorf("trajectory changed: harnesses %q usage %q, want %q and %q", gotH, gotU, wantH, wantU)
+	}
+	if n := count(t, db, `SELECT count(*) FROM sessions WHERE harness = 'codex' AND trajectory_id IS NULL
+		AND unlinked_reason = 'harness_not_linked'`); n != 1 {
+		t.Errorf("%d unlinked Codex sessions, want 1", n)
+	}
+	if n := count(t, db, `SELECT count(*) FROM trajectories`); n != 1 {
+		t.Errorf("%d trajectories, want still 1", n)
 	}
 }

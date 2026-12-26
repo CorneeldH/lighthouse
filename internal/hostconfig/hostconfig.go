@@ -51,6 +51,7 @@ type Dispatch struct {
 	MaxSoftware       int      // maximum concurrent software runs
 	MinMemAvailableGB int      // free memory below which no run starts
 	ReservePerRunGB   int      // memory reserved per running run
+	MemoryMaxGB       int      // memory limit of the unit of a run, in GiB; 0 passes none
 	MaxMemPressurePct float64  // PSI memory "full" avg60 percentage above which no run starts; 0 is off
 	Night             string   // night window as "HH:MM-HH:MM"
 	MaxRuntime        time.Duration
@@ -222,6 +223,7 @@ type rawDispatch struct {
 	MaxSoftware       *int     `toml:"max_software"`
 	MinMemAvailableGB *int     `toml:"min_mem_available_gb"`
 	ReservePerRunGB   *int     `toml:"reserve_per_run_gb"`
+	MemoryMaxGB       *int     `toml:"memory_max_gb"`
 	MaxMemPressurePct *float64 `toml:"max_mem_pressure_pct"`
 	Night             *string  `toml:"night"`
 	MaxRuntime        *string  `toml:"max_runtime"`
@@ -348,6 +350,9 @@ func loadLimits(d *Dispatch, r rawDispatch) error {
 		return err
 	}
 	if err := setNonNegative("dispatch.reserve_per_run_gb", r.ReservePerRunGB, &d.ReservePerRunGB); err != nil {
+		return err
+	}
+	if err := setNonNegative("dispatch.memory_max_gb", r.MemoryMaxGB, &d.MemoryMaxGB); err != nil {
 		return err
 	}
 	return setNonNegativeFloat("dispatch.max_mem_pressure_pct", r.MaxMemPressurePct, &d.MaxMemPressurePct)

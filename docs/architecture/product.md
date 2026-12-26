@@ -80,8 +80,8 @@ direction IDs a spec or plan cites, and the CLA gate on contributions.
 
 ## Main flows
 
-- **The command line.** `cmd/lighthouse/main.go` calls `internal/cli`, whose `root.go` adds every
-  subcommand; to find where a command works, open its file in `internal/cli` and follow the call.
+- **The command line.** `cmd/lighthouse/main.go` calls `internal/cli`, whose `root.go` adds every subcommand; to find where a command works, open its file in `internal/cli` and follow the call.
+- **Retired directories.** `internal/cli/architecture.go` passes `[paths] retired` to `architecture check`, which reports every tracked file under such a directory in any repo, with or without `go.mod` ([levende-docs.md](../levende-docs.md)).
 - **Evidence publish.** `internal/cli/evidence.go`: `lighthouse evidence publish <png> --issue <nr> --command <cell>` prints a UI Evidence screenshot link ([ui-evidence.md](../ui-evidence.md)).
 - **Work file and docs subcommands.** `internal/cli/postartefact.go` adds `post-artefact fetch`
   (restores a spec or plan work file from the chain on the issue, trusted authors only) and `internal/cli/architecture.go`
@@ -130,6 +130,7 @@ direction IDs a spec or plan cites, and the CLA gate on contributions.
   environment and unknown, 1 on an error, 2 on a usage or config error. Blind spots: `go.work`,
   `vendor/modules.txt`, cgo, CI config changes.
 - **Contributions.** `tools/check_cla` checks that every identity in a pull request is signed.
+- **demo-video on the website and in the docs.** The pack is listed in `docs/site/data/packs.json` and `docs/site/data/config.json`, with the user guide in `docs/demo-video.md`; the site tests (`docs/site/test/packs.test.mjs`) cover the new pack entry.
 
 ## Invariants
 
@@ -207,8 +208,8 @@ direction IDs a spec or plan cites, and the CLA gate on contributions.
   exists in `init`, and the failure messages and `No changes.` are the ones `init` prints,
   `internal/repopins/docs_test.go:TestAgentGuideInitFlagsExist` and
   `internal/repopins/docs_test.go:TestAgentGuideFailureMessagesArePrinted`.
-- `docs/install.md` has a section for each opt-in (roborev, the unblock lane, the board), and the "not installed" message
-  of `init` names the unblock section, so its heading is held, `internal/repopins/docs_test.go:TestInstallHasUnblockLaneSection`.
+- `docs/install.md` has a section per opt-in (roborev, unblock lane, board), and the "not installed" message of `init` names the unblock one, `internal/repopins/docs_test.go:TestInstallHasUnblockLaneSection`;
+  its agentsview section names the Codex and OpenCode sources (#1085, order: [server.md](server.md)), `internal/repopins/docs_test.go:TestInstallNamesAgentsviewSources`.
 - One `y` on stdin approves the `init` diff and leaves `host.toml` unwritten,
   `internal/initcmd/initcmd_test.go:TestOneApprovalLineSkipsHostTOML`.
 - The install blocks check the checksum before the binary is moved or run, chain every step with
@@ -293,8 +294,7 @@ direction IDs a spec or plan cites, and the CLA gate on contributions.
   without it no workflow is installed and the golden silently drops that place.
 - In the repo map `--force` is all-or-nothing: one edited unit makes the whole `init --upgrade`
   refuse. The chip marks rows that can cause the refusal, not rows that are protected.
-- A tag built from a dirty tree reports `dev`. `build.yml` builds from a clean checkout of exactly
-  the tag, with the output outside the tree.
+- A tag built from a dirty tree reports `dev`. `build.yml` builds from a clean checkout of exactly the tag, output outside the tree.
 - `sort -V` ranks `0.29.0` before `0.29.0-rc.2`; compare versions with `lighthouse version compare`.
 - Dogfood copies (`.claude/skills/…`) are not readers of a config key: readers on the config map
   live under `pack/`, `internal/` or `cmd/`.

@@ -1,0 +1,93 @@
+"""The `voice` command of `demo_video.py`: wiring of config, key and options."""
+
+import json
+
+import demo_video
+import voice
+
+STORY = """---
+title: Titel
+title_en: Title
+summary: Samenvatting.
+summary_en: Summary.
+type: application
+data: fictional
+---
+
+## deel: Het deel
+
+### s1
+nl: Een zin.
+en: A sentence.
+"""
+
+
+def prepare(tmp_path, monkeypatch, home):
+    (tmp_path / "story.md").write_text(STORY)
+    monkeypatch.delenv("ELEVENLABS_API_KEY", raising=False)
+    monkeypatch.setattr(demo_video.Path, "home", lambda: home)
+    monkeypatch.setattr(demo_video, "read_config", lambda key, cwd=None: key.rsplit(".", 1)[1])
+
+
+def test_voice_without_key_is_silent_exit_0(tmp_path, monkeypatch):
+    prepare(tmp_path, monkeypatch, tmp_path / "home")
+    assert demo_video.main(["voice", str(tmp_path)]) == 0
+    state = json.loads((tmp_path / "work" / "state.json").read_text())
+    assert state == {"voice": "silent-no-key"}
+
+
+def test_voice_estimate_needs_no_key(tmp_path, monkeypatch, capsys):
+    prepare(tmp_path, monkeypatch, tmp_path / "home")
+    assert demo_video.main(["voice", str(tmp_path), "--estimate"]) == 0
+    assert "8 tekens" in capsys.readouterr().out
+    assert not (tmp_path / "work").exists()
+
+
+def test_voice_refuses_readable_key_file(tmp_path, monkeypatch, capsys):
+    home = tmp_path / "home"
+    path = home / ".config" / "lighthouse" / "elevenlabs.env"
+    path.parent.mkdir(parents=True)
+    path.write_text("ELEVENLABS_API_KEY=sk-test-123\n")
+    path.chmod(0o644)
+    prepare(tmp_path, monkeypatch, home)
+    assert demo_video.main(["voice", str(tmp_path)]) == 1
+    captured = capsys.readouterr()
+    assert "sk-test-123" not in captured.out + captured.err
+    assert not (tmp_path / "work").exists()
+
+
+def test_voice_refuses_non_ascii_key_exit_1(tmp_path, monkeypatch, capsys):
+    prepare(tmp_path, monkeypatch, tmp_path / "home")
+    monkeypatch.setenv("ELEVENLABS_API_KEY", "sk-tëst-123")
+    assert demo_video.main(["voice", str(tmp_path)]) == 1
+    captured = capsys.readouterr()
+    assert "sk-tëst-123" not in captured.out + captured.err
+    assert not (tmp_path / "work").exists()
+
+
+def test_voice_config_missing_is_exit_3(tmp_path, monkeypatch):
+    prepare(tmp_path, monkeypatch, tmp_path / "home")
+    def missing(key, cwd=None):
+        raise demo_video.ConfigError(f"lighthouse config {key} geeft geen waarde; te oud?")
+
+    monkeypatch.setattr(demo_video, "read_config", missing)
+    assert demo_video.main(["voice", str(tmp_path)]) == 3
+
+
+def test_read_config_strips_key_from_environment(monkeypatch):
+    seen = {}
+
+    class Done:
+        returncode = 0
+        stdout = "value\n"
+
+    def fake_run(command, **kwargs):
+        seen.update(command=command, env=kwargs["env"])
+        return Done()
+
+    monkeypatch.setenv("ELEVENLABS_API_KEY", "sk-test-123")
+    monkeypatch.setattr(demo_video.subprocess, "run", fake_run)
+    assert demo_video.read_config("demo_video.voice_id") == "value"
+    assert seen["command"] == ["lighthouse", "config", "demo_video.voice_id"]
+    assert "ELEVENLABS_API_KEY" not in seen["env"]
+    assert voice.KEY_VARIABLE == "ELEVENLABS_API_KEY"

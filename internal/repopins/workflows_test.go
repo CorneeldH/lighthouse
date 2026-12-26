@@ -69,8 +69,21 @@ func goTestLines(t *testing.T, workflow string) []string {
 
 func assertGateFlags(t *testing.T, workflow string, want int) {
 	t.Helper()
+	assertGateFlagsExcept(t, workflow, want, "")
+}
+
+// assertGateFlagsExcept is assertGateFlags without the runs that equal skip. With a skip, that run must occur exactly
+// once; with skip == "" nothing is excepted and nothing is counted.
+func assertGateFlagsExcept(t *testing.T, workflow string, want int, skip string) {
+	t.Helper()
 	flags := gateGoFlags(t)
 	runs := goTestCommands(t, workflow)
+	if skip != "" {
+		if n := slices.Index(runs, skip); n < 0 || slices.Index(runs[n+1:], skip) >= 0 {
+			t.Fatalf("%s must hold the run %q exactly once, got %q", workflow, skip, runs)
+		}
+		runs = slices.DeleteFunc(runs, func(r string) bool { return r == skip })
+	}
 	if len(runs) != want {
 		t.Fatalf("%s has %d `go test` runs, want %d: %q", workflow, len(runs), want, runs)
 	}
@@ -113,8 +126,48 @@ func TestGolangciPinMatchesCI(t *testing.T) {
 }
 
 // A `go test` step without a flag of the gate runs a weaker test than the commit gate does.
+//
+// The PR step of go-test deliberately deviates from the gate (no -race, #1118): TestCIPRGoTestRunsWithoutRace and
+// TestGoRaceWorkflowRunsRaceOnMain guard the rest.
 func TestEveryCIGoTestHasGateFlags(t *testing.T) {
-	assertGateFlags(t, "ci.yml", 8) // unit, e2e, the uv e2e of pack-python, the three canary steps, checkpointscan and the hook e2e with gitleaks
+	assertGateFlagsExcept(t, "ci.yml", 7, prGoTestRun) // e2e, the uv e2e of pack-python, the three canary steps, checkpointscan and the hook e2e with gitleaks
+}
+
+// prGoTestRun is the unit-test step of the PR job go-test: the race suite runs on main after the merge (#1118).
+const prGoTestRun = "go test -shuffle=on ./..."
+
+// A production change that fails this test: -race returns to the PR job go-test without this rule changing.
+func TestCIPRGoTestRunsWithoutRace(t *testing.T) {
+	job := ciJob(t, "go-test")
+	assertContains(t, "job go-test", job, "- run: "+prGoTestRun)
+	assertNotContains(t, "job go-test", job, "-race")
+}
+
+// A production change that fails this test: go-race.yml loses its single `go test -race -shuffle=on ./...` run, the
+// gate flags, the push-to-main or workflow_dispatch trigger (or gains a `paths:` filter), the 30 minute timeout or the hostile TMPDIR; or it
+// gains a pull_request trigger (the race suite would block PRs again) or `-tags e2e` (#1118).
+func TestGoRaceWorkflowRunsRaceOnMain(t *testing.T) {
+	const run = "go test -race -shuffle=on ./..."
+	assertGateFlags(t, "go-race.yml", 1)
+	if got := goTestCommands(t, "go-race.yml"); len(got) != 1 || got[0] != run {
+		t.Errorf("go-race.yml runs %q, want exactly %q", got, run)
+	}
+	text := stripComments(read(t, ".github", "workflows", "go-race.yml"))
+	assertContains(t, "go-race.yml", text, "push:", "branches: [main]", "workflow_dispatch:", "timeout-minutes: 30",
+		"- run: "+run)
+	// No paths filter: ./... also tests ci/** and tools/**, so a filter would miss a race caused by a push there.
+	assertNotContains(t, "go-race.yml", text, "pull_request", "-tags e2e", "paths:")
+	body, ok := jobs(text)["race"]
+	if !ok {
+		t.Fatal("go-race.yml has no job \"race\"")
+	}
+	steps := stepsOf(body)
+	at := stepIndex(steps, "- run: "+run)
+	if at < 0 {
+		t.Fatalf("race: no step %q", run)
+	}
+	assertContains(t, "race", steps[at], `          TMPDIR: '${{ runner.temp }}/lh link\x'`, `          GOTMPDIR: '${{ runner.temp }}/lh link\x'`)
+	assertHostileLinkBefore(t, "race", steps[:at])
 }
 
 // A production change that fails this test: a `-fuzz` run in ci.yml loses its `-fuzztime=` (the engine then fuzzes
@@ -169,7 +222,7 @@ func TestMacOSIsOneJob(t *testing.T) {
 		}
 	}
 	inOrder(t, "macos.yml platform", job, "run: ci/platform-tests.sh",
-		"go test -shuffle=on -tags e2e ./e2e/ -v", "uv run pytest -n auto tests/pack/python/")
+		"go test -shuffle=on -tags e2e ./e2e/ -v", "uv run pytest -n auto tests/pack/python/ tests/pack/demo_video/")
 	for _, run := range []string{"go test -shuffle=on -tags e2e", "uv run pytest -n auto"} {
 		mustMatch(t, "macos.yml step with "+run, stepUsing(t, job, run), `^\s+(- )?if: \$\{\{ !cancelled\(\) \}\}\s*$`)
 	}
@@ -417,7 +470,7 @@ func TestCIPackPythonIsOnePytestRun(t *testing.T) {
 			t.Errorf("pack-python contains %q:\n%s", bad, job)
 		}
 	}
-	assertMatches(t, "pack-python", job, `(?m)^      - run: uv run pytest [^\n]*tests/pack/python/\s*$`)
+	assertMatches(t, "pack-python", job, `(?m)^      - run: uv run pytest [^\n]*tests/pack/python/( tests/pack/demo_video/)?\s*$`)
 }
 
 // A production change that fails this test: a PR job runs on macOS again; macOS is the gate before the release (#337).
@@ -497,7 +550,7 @@ func TestCIGoLintGatesStayInGoJobs(t *testing.T) {
 		"- run: CGO_ENABLED=0 go build ./...",
 		"- run: GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build ./...",
 		"- run: GOOS=darwin GOARCH=arm64 CGO_ENABLED=0 go build ./...",
-		"- run: go test -race -shuffle=on ./...",
+		"- run: go test -shuffle=on ./...",
 		"- run: go test -race -shuffle=on -tags e2e ./e2e/ -skip ",
 		"name: installed pack/core matches pack/")
 }
@@ -512,7 +565,7 @@ func TestCIGoTestStepsRunUnderAHostileTmpdir(t *testing.T) {
 		job, run string
 		gitleaks bool
 	}{
-		{"go-test", "- run: go test -race -shuffle=on ./...", false},
+		{"go-test", "- run: go test -shuffle=on ./...", false},
 		{"secret-scan", "- run: go test -race -shuffle=on ./internal/checkpointscan/...", true},
 		{"go-e2e", "- run: go test -race -shuffle=on -tags e2e ./e2e/ -skip ", false},
 	}
@@ -548,21 +601,21 @@ func assertHostileLinkBefore(t *testing.T, job string, before []string) {
 	}
 }
 
-// A production change that fails this test: the e2e run moves back into the job of the race tests, which made that job
-// the slowest.
-func TestCIE2ERunsApartFromRaceTests(t *testing.T) {
+// A production change that fails this test: the e2e run moves back into the job of the unit tests (go-test), which made
+// that job the slowest.
+func TestCIE2ERunsApartFromUnitTests(t *testing.T) {
 	goJobs := ciGoJobs(t)
-	var race, e2e []string
+	var unit, e2e []string
 	for name, body := range goJobs {
-		if strings.Contains(body, "- run: go test -race -shuffle=on ./...") {
-			race = append(race, name)
+		if strings.Contains(body, "- run: go test -shuffle=on ./...") {
+			unit = append(unit, name)
 		}
 		if strings.Contains(body, "- run: go test -race -shuffle=on -tags e2e ./e2e/ -skip ") {
 			e2e = append(e2e, name)
 		}
 	}
-	if len(race) != 1 || len(e2e) != 1 || race[0] == e2e[0] {
-		t.Fatalf("want the race tests and the e2e in two different jobs, got race %q, e2e %q", race, e2e)
+	if len(unit) != 1 || len(e2e) != 1 || unit[0] == e2e[0] {
+		t.Fatalf("want the unit tests and the e2e in two different jobs, got unit %q, e2e %q", unit, e2e)
 	}
 }
 

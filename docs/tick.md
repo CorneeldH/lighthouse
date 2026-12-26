@@ -862,6 +862,26 @@ groen is.
   een Vraag van `decisions-change` voor een PR die niet meer open is, doet niets; het issue komt terug via de
   idle-regel. Slaagt een Besluit-post en mislukt daarna de claim, dan kan er een tweede Besluit komen.
 
+### Een run waarvan de unit weg is
+
+Een run waarvan het proces weg is, wacht niet meer op `max_wait` (#1159). De tick leest per open run op
+deze host de systemd-unit van de agent (`systemctl --user show`, de naam uit `unit_prefix`). Is die unit
+gemeten en niet actief, terwijl het forge nog geen `Done` voor de sessie meldt, dan geeft `unitGone` de
+run in die tick terug en komt zijn slot vrij. De run moet minstens een minuut oud zijn en mag geen
+Handoff hebben: een unit die na een afgeronde run stopt, valt onder de gewone regels.
+
+| Wat de unit zegt | Reden in de 🤖 Teruggegeven |
+|---|---|
+| `Result=oom-kill` | `reason_unit_oom`, met de limiet van de unit (`MemoryMax=8G`) |
+| anders gestopt of onbekend | `reason_unit_gone`, met het `Result` van systemd |
+| actief, ook bij een lange of wachtende run | niets: alleen de tijdregels gelden |
+| niet te meten (andere node, Software-profiel, geen `unit_prefix`, een mislukte lezing) | niets |
+
+Op een node en met het Software-profiel (claude draait dan buiten de cgroup van de unit) zegt een
+onbekende unit niets. De `memory_max_gb` van `host.toml` gaat alleen mee in de carrier van runs op deze
+host. `OOMPolicy=stop` is de standaard van systemd: de kernel doodt één proces en systemd stopt daarna de
+hele unit. Of `OOMPolicy=continue` beter is, is niet getest en blijft aan het doel (`forge_agent.sh`).
+
 ### Afloop met de lokale werkplek
 
 Decide verandert niet, maar `claude -p` loopt anders dan een interactieve claude. Bij
@@ -1882,6 +1902,7 @@ max_software = 2             # runs tegelijk in het Software-profiel
 min_mem_available_gb = 8     # rem: MemAvailable - n x reserve >= min
 max_mem_pressure_pct = 5.0   # rem: PSI full avg60 < dit percentage; 0 = uit
 reserve_per_run_gb = 3       # reserve per lopende run
+memory_max_gb = 0            # geheugenlimiet van de unit van een run (MemoryMax), in GiB; 0 geeft er geen mee
 night = "21:00-08:00"        # venster voor `when: night`, lokale tijd
 max_runtime = "8h"           # bovengrens per run
 max_wait = "1h"              # grens voor een stille run, een onzekere start of een permissie-prompt zonder antwoord
@@ -2058,7 +2079,18 @@ dat tijdens een run wijzigt, verplaatst die run dus niet. Een locatielabel dat n
 `locatie <waarde> onbekend` en `meer dan één locatielabel`. `[controller.locations]` zonder
 `[controller]` is een fout.
 
-`slots` en `max_software` zijn minstens 1, `min_mem_available_gb`, `reserve_per_run_gb` en `max_mem_pressure_pct` minstens 0 (een negatieve waarde is een fout; `max_mem_pressure_pct = 0` zet de drukrem uit).
+`slots` en `max_software` zijn minstens 1, `min_mem_available_gb`, `reserve_per_run_gb`, `memory_max_gb` en `max_mem_pressure_pct` minstens 0 (een negatieve waarde is een fout; `max_mem_pressure_pct = 0` zet de drukrem uit).
+
+**Geheugenlimiet, reserve en slots** (#1159). Drie getallen horen bij elkaar. `memory_max_gb` is wat één run
+echt mag gebruiken: de controller zet het als `memory_max` in de carrier, en een doel dat dat veld kent zet
+het als `MemoryMax` op de unit van de agent. Zonder de sleutel (of met 0) staat er geen veld in de carrier en
+houdt het doel zijn eigen limiet. `reserve_per_run_gb` is wat de rem per lopende run van `MemAvailable`
+aftrekt, en `slots` is hoeveel runs tegelijk mogen lopen. De rem is alleen zinvol als de reserve minstens de
+limiet dekt: zet `reserve_per_run_gb` op `memory_max_gb` of hoger, anders mag de rem een run starten die
+meer vraagt dan hij heeft gereserveerd. Het slechtste geval is `slots x memory_max_gb`; houd dat onder het
+geheugen van de host min `min_mem_available_gb`. Een run waarvan de unit door de kernel is gestopt omdat hij
+de limiet haalde, komt terug met `reason_unit_oom` en noemt die limiet (zie *Een run waarvan de unit weg is*).
+
 `repos` mag alleen absolute paden bevatten. Per rechtenprofiel kan `[dispatch.profiles.<naam>]` staan;
 de spec beschrijft de sleutels.
 

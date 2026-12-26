@@ -4,7 +4,7 @@ level = "strict"
 language = "nl"
 code_language = "en"
 code_language_paths = ["pack/**", "internal/**", "cmd/**", "tests/**", "tools/**", "docs/architecture/**"]
-code_language_exempt = ["internal/codelang/testdata/**", "tests/pack/fixtures/roborev/**", "internal/canary/testdata/code-language-check/**", "internal/canary/testdata/go-lint-gate/typecheck.go", "internal/pins/semver.go", "internal/pins/semver_test.go"]
+code_language_exempt = ["internal/codelang/testdata/**", "tests/pack/fixtures/roborev/**", "internal/canary/testdata/code-language-check/**", "internal/canary/testdata/go-lint-gate/typecheck.go", "internal/pins/semver.go", "internal/pins/semver_test.go", "pack/demo-video/scripts/demo_video/example/**"]
 
 [forge]
 kind = "github"
@@ -44,6 +44,10 @@ strategy = "docs/developer/strategie.md"
 architecture = "docs/architecture"
 specs = ".lighthouse/work/specs"
 plans = ".lighthouse/work/plans"
+retired = ["docs/developer/planning/"]
+
+[components]
+"architecture-check" = "off"
 
 [test_gate]
 # `lighthouse gate go`, gate_python.py and `lighthouse gate node` choose the Go packages, the

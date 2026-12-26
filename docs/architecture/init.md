@@ -95,7 +95,7 @@ uses (`lighthouse.toml`, `host.toml`).
   `internal/labelmigrate` moves a repo off the old human labels.
 - **Configuration.** `internal/config` reads `lighthouse.toml` (with the UI evidence keys
   `evidence.ui_*`, [ui-evidence.md](../ui-evidence.md)) and `host.toml`; `internal/hostconfig`
-  finds `host.toml` outside the repository.
+  finds `host.toml` outside the repository. `[dispatch] memory_max_gb` (non-negative, `0` or absent: no limit) is the memory limit of a run's unit (`dispatch.MemoryMaxGB`).
 - **Unknown keys and version skew.** The strict readers (`config.Load` and `internal/repoconfig` for `lighthouse.toml`, the complexity
   reader for `complexity-baseline.toml`, through `config.UnknownKeyError`) refuse a key the
   binary does not know, with rc 2. `internal/versionskew` compares the version in
@@ -154,6 +154,7 @@ uses (`lighthouse.toml`, `host.toml`).
   `To do`; the upgrade itself runs through `/lighthouse-upgrade`.
 - **Upgrading a repo.** The `upgrade` skill runs `init --upgrade` in a worktree and commits only
   what it wrote.
+- **The voluntary pack `demo-video`.** `init --pack demo-video` installs the skill `demo-video` and its Python engine under `.lighthouse/scripts/` (folder `demo_video`) (script owner `base`, tracked in the manifest like any file unit); no other pack proposes it (`proposed_when: only with --pack demo-video`). The keys `demo_video.dir`, `demo_video.voice_id` and `demo_video.model_id` live in `internal/config`; the ElevenLabs key itself is never config: it comes from `ELEVENLABS_API_KEY`.
 
 ## Invariants
 
@@ -217,7 +218,7 @@ uses (`lighthouse.toml`, `host.toml`).
   `internal/initcmd/security_init_test.go:TestSecurityInitPrivateRemovesInstalledUnit`.
 - The hook check init runs after writing prints to stderr and is quiet (one summary line), so stdout stays `No changes.`
   and that is the last line; the audit reads only, `internal/initcmd/initcmd_test.go:TestCheckHooksRunsOnNoChanges`,
-  `internal/agentaudit/run_test.go:TestRunWritesNothing` and [init-report.md](../init-report.md).
+  `internal/agentaudit/run_test.go:TestRunWritesNothing` and [init-report.md](../init-report.md). The note for a `paths.specs` or `paths.plans` that git tracks (`warnTrackedWorkPaths`) goes there too.
 - The word budget of the instruction blocks is a warning: init still writes above the ceiling,
   `internal/initcmd/budget_test.go:TestBudgetWarnsOverCeilingAndStillWrites`.
 - A repo whose `lighthouse.toml` has no `level` behaves as `strict`, and `--upgrade` does not write
@@ -296,5 +297,4 @@ uses (`lighthouse.toml`, `host.toml`).
   Windows checks files out as CRLF, which is why reconcile ignores CRLF and init adds the
   `.gitattributes` rules. `lighthouse check-hooks` skips binary files (a NUL byte) and files that
   `git check-ignore` names (such as `__pycache__/*.pyc`): `\r\n` is plain data there.
-- On native Windows without Git Bash a `sh` hook silently blocks nothing; `lighthouse check-hooks`
-  is the check for that (see [core](core.md)).
+- On native Windows without Git Bash a `sh` hook silently blocks nothing; `lighthouse check-hooks` is the check for that (see [core](core.md)).

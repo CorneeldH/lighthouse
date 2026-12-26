@@ -125,6 +125,7 @@ func TestLoadDispatchInvalid(t *testing.T) {
 		{"max_software = 0", "dispatch.max_software"},
 		{"min_mem_available_gb = -1", "dispatch.min_mem_available_gb"},
 		{"reserve_per_run_gb = -2", "dispatch.reserve_per_run_gb"},
+		{"memory_max_gb = -1", "dispatch.memory_max_gb"},
 		{"max_mem_pressure_pct = -1", "dispatch.max_mem_pressure_pct"},
 		{"max_mem_pressure_pct = nan", "dispatch.max_mem_pressure_pct"},
 		{"max_mem_pressure_pct = inf", "dispatch.max_mem_pressure_pct"},
