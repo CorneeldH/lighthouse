@@ -228,6 +228,12 @@ describe('buildGraph', () => {
       const g = buildGraph([repo(R, [iss(1, [], { status: 'Controller' })])], [])
       expect(n(g, `${R}#1`)).toMatchObject({ runner: 'controller', controller: true, state: 'ready', active: false })
     })
+    it('gives Controller with needs_session or needs_action no runner (controller is false there)', () => {
+      for (const label of ['needs_session', 'needs_action']) {
+        const g = buildGraph([repo(R, [iss(1, [], { status: 'Controller', labels: [label] })])], [])
+        expect(n(g, `${R}#1`)).toMatchObject({ runner: null, controller: false })
+      }
+    })
     it('marks In progress without a run as interactive', () => {
       const g = buildGraph([repo(R, [iss(1, [], { status: 'In progress' })])], [])
       expect(n(g, `${R}#1`).runner).toBe('interactive')

@@ -73,6 +73,7 @@ describe('DepsView', () => {
     view([repo(A, [iss(1, [], { status: 'Controller' }), iss(2, [[A, 1]])])], [A])
     expect(node(`${A}#1`).getAttribute('data-state')).toBe('ready')
     expect(within(node(`${A}#1`)).getByTestId('card-status').getAttribute('data-state')).toBe('ready')
+    expect(within(node(`${A}#1`)).getByTestId('card-strip').classList.contains('stripe')).toBe(false)
   })
 
   it('marks an In progress issue as active', () => {
