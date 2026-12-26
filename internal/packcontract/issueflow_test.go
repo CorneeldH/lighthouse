@@ -864,13 +864,15 @@ func TestRouteIssueNeedsSessionWithBlockadeAndNarrowSpec(t *testing.T) {
 }
 
 // Classification: fails when the repair command of route-issue for **label missing** adds
-// `labels.blocked_issue` without removing `labels.blocked_external` (two labels on the wait axis).
+// `labels.blocked_issue` without removing `labels.blocked_external` (two labels on the wait axis),
+// or when an open blocker next to `labels.needs_action` counts as **label missing** again.
 func TestRouteIssueLabelMissingRepairDropsExternal(t *testing.T) {
 	for variant, body := range variants(t, routeIssue) {
 		t.Run(variant, func(t *testing.T) {
 			para := flat(section(t, body, "**Without that label, but with an open blocker",
 				"`labels.needs_session` with a blockade"))
 			wantAll(t, para, "**label missing**",
+				"not when it carries `labels.needs_action`: the human can do that step now",
 				`BLOCKED=$(lighthouse config labels.blocked_issue) || exit 2 EXTERNAL=$(lighthouse config labels.blocked_external) || exit 2 lighthouse forge issue edit <nr> --add-label "$BLOCKED" --remove-label "$EXTERNAL"`)
 		})
 	}

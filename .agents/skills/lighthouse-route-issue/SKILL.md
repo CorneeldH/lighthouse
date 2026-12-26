@@ -123,7 +123,7 @@ added — **unknown** stays a stop, and a failed read, or one without output, is
 (that puts the user on the wrong track of a `--remove-label`).
 
 **Without that label, but with an open blocker in the `issue blockers` list** (already in the
-answer of the read call; an issue from context without that list costs the one call above): if the issue does not carry `labels.blocked_issue`, report **label missing** (also when it carries `labels.needs_session`) with the repair
+answer of the read call; an issue from context without that list costs the one call above): if the issue does not carry `labels.blocked_issue`, report **label missing** (also when it carries `labels.needs_session`; not when it carries `labels.needs_action`: the human can do that step now, see `lighthouse-write-issue` 3c, if installed) with the repair
 command from `lighthouse-write-issue` 3e, if installed, after the line:
 
 ```bash

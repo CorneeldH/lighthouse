@@ -327,6 +327,13 @@ of shell, so one chain works on GitHub and GitLab and the scripts can be tested.
   only what carries the blocking label and lives in this repo. Comments come before the label, so a failed comment leaves the label and a
   restart catches it, `internal/unblock/unblock_test.go:TestNotCompletedReleasesNothing` and
   `internal/unblock/unblock_test.go:TestFailingCommentLeavesTheLabel`.
+- `issuestate.Apply` never leaves `needs_action` next to a `blocked_issue` or `blocked_external` label: a block that replaces it
+  first posts one `pending_action` marker comment, and `issuestate.Restore` puts `needs_action` back only when no block label is
+  left (an open `blocked_by` relation does not count). `unblock-dependents` restores after a release; a failed restore is a summary
+  line, never a red run, `internal/issuestate/label_test.go:TestSetLabelExclusion`,
+  `internal/issuestate/pending_test.go:TestApplyBlockSavesTheActionOnce`,
+  `internal/issuestate/pending_test.go:TestRestoreIgnoresAnOpenRelation` and
+  `internal/unblock/unblock_test.go:TestReleaseRestoresTheSavedAction`.
 - `lighthouse route-mark <nr> <gate>` is telemetry, not a gate: it marks only a route that runs and skips a repeat of the newest marker's
   gate; `start-issue` goes on whatever it prints. A marker without a stop makes `triage` skip the issue, so it never lands on
   `Controller`, `internal/routemark/routemark_test.go:TestRunSkipsSameGate` and

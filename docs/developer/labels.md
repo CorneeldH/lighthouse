@@ -151,9 +151,9 @@ bereikt en gaat er weer af.
 De toets: **kan ik dit gewoon tegen de agent zeggen?** Zo ja → geen label, ongeacht hoeveel
 werk het is. Geen label betekent oppakbaar.
 
-Drie assen. `needs_session` en `needs_action` staan los van alles: elk kan naast elk ander label
-staan. Op de wachtas staat hoogstens één label, en `blocked_issue` wint alleen van
-`blocked_external`.
+Drie assen. `needs_session` staat los van alles: het kan naast elk ander label staan. Op de
+wachtas staat hoogstens één label, en `blocked_issue` wint alleen van `blocked_external`.
+`needs_action` en een wachtlabel sluiten elkaar uit.
 
 | As | Label | Kleur | Bindt wanneer |
 |---|---|---|---|
@@ -165,14 +165,32 @@ staan. Op de wachtas staat hoogstens één label, en `blocked_issue` wint alleen
 Amber = de bal ligt bij Corneel, rood = buiten.
 
 `lighthouse state label <nr> <key>` past de regel per as toe: `needs_session` zetten laat een
-blokkadelabel staan; `blocked_issue` zetten laat `needs_session` en `needs_action` staan en haalt alleen
-`blocked_external` weg. `<key>` is de sleutel uit `[labels]`, zoals `needs_action`. De uitvoerregel
+blokkadelabel staan; `blocked_issue` zetten laat `needs_session` staan en haalt `blocked_external`
+en `needs_action` weg; `blocked_external` zetten haalt `needs_action` weg, en zet niets bij een
+issue dat `blocked_issue` al draagt; `needs_action` zetten haalt beide blokkadelabels weg. `<key>` is de sleutel uit `[labels]`, zoals `needs_action`. De uitvoerregel
 `label: #<nr> …` noemt alle blokkade- en mens-labels die na de wijziging op het issue staan.
 `lighthouse state return <nr> <key>` doet hetzelfde en zet het issue daarna op `To do`.
 
-Een blokkade haalt `needs_action` niet weg: het label blijft staan, zodat de handeling niet
-vergeten wordt als de voorganger dicht gaat. De status laat de blokkade winnen, zie
-[priorities.md](../priorities.md#afgeleide-begrippen), *Toestand van een issue*.
+Wie `needs_action` of een blokkadelabel zet, kiest met de vraag **kan de mens dit nu doen?**
+
+| Antwoord | Label | Toestand |
+|---|---|---|
+| Ja | alleen `needs_action`; een `blocked_by`-relatie voor de uitvoering mag blijven staan | *needs action*, zonder kruis |
+| Nee, de stap wacht op een ander issue of een derde | alleen het blokkadelabel | *to do*, met kruis |
+| Open vraag van een run | geen verandering aan de labels | *needs action*, zonder kruis |
+
+Alleen de labels sluiten elkaar uit; een open `blocked_by` naast `needs_action` is geen *label
+missing*. Zie [priorities.md](../priorities.md#afgeleide-begrippen), *Toestand van een issue*.
+
+Vervangt een blokkade `needs_action`, dan bewaart `lighthouse state label` de handeling in een
+marker-comment (`pending_action`) vóór de labelwijziging; een tweede keer hetzelfde label zetten
+plaatst geen tweede marker. Is er geen blokkadelabel meer, dan zet `Restore` `needs_action` terug en
+sluit het de marker af met een `pending_action_restored`-comment. Dat gebeurt vanzelf als de
+unblock-lane een `blocked_issue` vrijgeeft, en als de tick een geparkeerd issue weer oppakt. Een
+`blocked_external` heft je op met `lighthouse state label <nr> needs_action`: dat haalt het label
+weg en sluit de marker. Haal je een blokkadelabel met de hand weg, dan komt er niets vanzelf terug;
+`lighthouse state restore <nr>` zet de bewaarde handeling dan alsnog terug, en doet niets zolang er
+nog een blokkadelabel staat of er geen open marker is.
 
 Een `needs_*`-label betekent: interactief oppakken. De tick start er geen run voor en triage stuurt
 het issue niet naar `Controller`; staat zo'n issue op `Controller`, dan zet de tick het op `To do` en

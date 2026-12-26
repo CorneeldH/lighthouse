@@ -34,7 +34,7 @@ func newStateCommandWith(o *forgeOpener, run func(context.Context, string, int) 
 	cmd := &cobra.Command{
 		Use:   "state",
 		Short: "Show the state of an issue, set its blocking label, or give it back to To do",
-		Long: "Keys: needs_session, blocked_issue, blocked_external, needs_action (blocked_issue outranks blocked_external; the session and action labels stand apart).\n" +
+		Long: "Keys: needs_session, blocked_issue, blocked_external, needs_action (blocked_issue outranks blocked_external; needs_action and a block label exclude each other, a block saves the action and it comes back once no block label is left; needs_session stands apart).\n" +
 			"Exit 1 on a wrong issue number or key (no forge call) and on a forge error; exit 2 on wrong usage (an unknown flag, a wrong number of arguments), a config error or a missing token.",
 	}
 	show := &cobra.Command{
@@ -58,7 +58,7 @@ func newStateCommandWith(o *forgeOpener, run func(context.Context, string, int) 
 			Annotations: agentNotes(annJSON, whyWritesJSON, annExit, whyParentExit),
 			Use:         "label <nr> <key>",
 			Example:     "  lighthouse state label 123 needs_session",
-			Short:       "Set label <key> on issue <nr>; blocked_issue also removes blocked_external, the rest stay",
+			Short:       "Set label <key> on issue <nr>; blocked_issue also removes blocked_external, a block removes needs_action and needs_action removes both blocks",
 			Args:        cobra.ExactArgs(2),
 			RunE: func(c *cobra.Command, args []string) error {
 				return exit(issuestate.Label(c.Context(), env, args[0], args[1], c.OutOrStdout()))

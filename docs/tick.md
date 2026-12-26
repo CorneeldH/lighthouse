@@ -629,7 +629,8 @@ die met *wacht op permissie* (16) is teruggegeven laat zo geen claude achter die
 
 Een reden die alleen een handeling van een mens vraagt (en daarna kan hetzelfde werk door) post de
 controller als 🤖 Vraag met `need: do`, niet als Teruggegeven. Het issue blijft op `Controller`,
-zonder label; de status volgt de Vraag (`needs_action`, ook bij een blokkade). De redenen:
+zonder label; de status volgt de Vraag (`needs_action`, ook bij een blokkade, en dan zonder
+blokkadevlag). De redenen:
 
 | Reden | Waar | Wat de mens doet | Na "gedaan" |
 |---|---|---|---|
@@ -1552,7 +1553,9 @@ vervallen. Een issue is *uitvoerend* als zijn laatste Handoff een `next` heeft b
 - **Terugzetten.** Een To do-item dat `OPEN` is, waarvan de laatste 🤖-comment (Rebased niet
   meegeteld) een eigen Geparkeerd is (auteur is de login van het token) en dat geen actieve voorganger
   meer heeft, gaat terug naar Controller (`unpark`): het label `blocked_issue` gaat eraf (ook als de
-  unblock-lane het al weghaalde) en de status wordt Controller. Dat geldt ook voor een voorganger in
+  unblock-lane het al weghaalde), een `needs_action` die de blokkade bewaarde komt terug (zie
+  [developer/labels.md](developer/labels.md), *3- — de blokkade*; een mislukte terugzet is een
+  logregel, geen mislukte `unpark`) en de status wordt Controller. Dat geldt ook voor een voorganger in
   een andere repo. De volgende tick start de laatste Handoff. Een To do-item met een `needs_*`-label of
   `blocked_external` wordt niet teruggezet.
 - **Menselijk To do.** Een To do-item zonder eigen Geparkeerd als laatste protocol-comment (of met een

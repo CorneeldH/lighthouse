@@ -206,6 +206,7 @@ Decision comment plus that row: the comment is posted before the action, and a f
 - A missing skill fails the gate of `reflect` and `map-refresh` with `COULD NOT CHECK`, never a skip, `internal/scheduled/reflect/window_test.go:TestGateMissingSkillIsErrorNotSkip` and `internal/scheduled/maprefresh/maprefresh_test.go:TestGateMissingSkillIsErrorNotSkip`; every schedule of this repo binds, `internal/cli/schedule_self_test.go:TestOwnSchedulesBind`.
 - A new reflect lesson needs findings of this repo from at least `min_trajectories` trajectories, and a finding of another repo never reaches the corpus, `internal/scheduled/reflect/check_test.go:TestCheckRejectsTooFewTrajectories`, `internal/scheduled/reflect/check_test.go:TestCheckRejectsOtherRepoID` and `internal/scheduled/reflect/findings_test.go:TestLoadFindingsOtherRepoExcluded`.
 - A reflect round with nothing to decide posts nothing, yet its window moves on, `internal/scheduled/reflect/finish_test.go:TestFinishEmptyResultNoIssueButWindowAdvances`.
+- `unpark` takes `blocked_issue` off and then puts back the `needs_action` a block saved (`issuestate.Restore`); a failed restore is a log line, never a failed unpark, `internal/dispatch/apply_test.go:TestApplyUnparkRestoresTheSavedAction` and `internal/dispatch/apply_test.go:TestApplyUnparkLogsAFailedRestore`.
 
 ## Where to start reading
 

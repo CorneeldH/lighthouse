@@ -26,15 +26,14 @@ func TestWriteIssueSetsRelationBeforeLabel(t *testing.T) {
 	for variant, body := range variants(t, writeIssue) {
 		t.Run(variant, func(t *testing.T) {
 			s := section(t, body, "#### 3e. Set a block", "#### 3f.")
-			wantOrder(t, s, "lighthouse forge issue block <nr> --by <blocker-nr>", `--add-label "$BLOCKED"`)
-			wantAll(t, s, `--remove-label "$EXTERNAL"`)
+			wantOrder(t, s, "lighthouse forge issue block <nr> --by <blocker-nr>", "lighthouse state label <nr> blocked_issue")
 			f := flat(s)
 			wantAll(t, f,
 				"The relation comes **before** the label, so that a half failure never leaves a label without a relation.",
 				"**Verify with the list, not from the summary**",
 				"`created_at` after the noted start time",
 				"**unknown** + the search call, stop before every mutation. Never create again blindly",
-				"Only when relation and `labels.blocked_issue` stand there together, with `labels.blocked_external` gone, report success.")
+				"Only when relation and `labels.blocked_issue` stand there together, with `labels.blocked_external` and `labels.needs_action` gone, report success.")
 			for _, verdict := range []string{"holds", "lapsed", "unlinked", "label missing"} {
 				wantAll(t, s, "**"+verdict+"**")
 			}
@@ -42,16 +41,18 @@ func TestWriteIssueSetsRelationBeforeLabel(t *testing.T) {
 	}
 }
 
-// Classification: fails when 3e names the blocked-issue label literally instead of through its
-// config key, a blocking key disappears, or the rank table of 3c changes its order.
+// Classification: fails when 3e sets the blocked-issue label with a raw label edit instead of
+// `lighthouse state label` (which removes needs_action and saves it), a blocking key disappears,
+// or the rank table of 3c changes its order.
 func TestWriteIssueBlockingLabelsComeFromConfigInRankOrder(t *testing.T) {
 	keys := []string{"labels.needs_session", "labels.blocked_issue",
 		"labels.blocked_external", "labels.needs_action"}
 	axes := []string{"think", "wait", "wait", "do"}
 	for variant, body := range variants(t, writeIssue) {
 		t.Run(variant, func(t *testing.T) {
-			wantAll(t, flat(section(t, body, "#### 3e. Set a block", "### 4.")),
-				`BLOCKED=$(lighthouse config labels.blocked_issue) || exit 2 EXTERNAL=$(lighthouse config labels.blocked_external) || exit 2 lighthouse forge issue edit <nr> --add-label "$BLOCKED" --remove-label "$EXTERNAL"`)
+			e := flat(section(t, body, "#### 3e. Set a block", "### 4."))
+			wantAll(t, e, "lighthouse state label <nr> blocked_issue")
+			wantNone(t, e, `--add-label "$BLOCKED"`)
 			rank := section(t, body, "#### 3c.", "#### 3d.")
 			var rows []string
 			for i, key := range keys {
@@ -428,20 +429,30 @@ func TestSkillsStaySilentWithoutDirectionKeys(t *testing.T) {
 	}
 }
 
-// Classification: fails when write-issue 3c goes back to one rank table (a `needs_session` or
-// `needs_action` label is then dropped by a blocking one), or when 3e lets `needs_session` hold an
-// open `blocked_by` back from `labels.blocked_issue` instead of calling it *label missing*.
+// Classification: fails when write-issue 3c goes back to one rank table (a `needs_session` label is
+// then dropped by a blocking one), when 3c loses the question "can the human do this now?" or lets
+// `needs_action` stand next to a wait label again, when the way to lift a saved action
+// (`lighthouse state label <nr> needs_action`, recovery `lighthouse state restore <nr>`) goes, or
+// when 3e lets `needs_session` hold an open `blocked_by` back from `labels.blocked_issue` instead of
+// calling it *label missing*, or keeps `needs_action` on next to the new block.
 func TestWriteIssueLabelAxesAndNeedsSessionWithBlocker(t *testing.T) {
 	for variant, body := range variants(t, writeIssue) {
 		t.Run(variant, func(t *testing.T) {
 			c := flat(section(t, body, "#### 3c.", "#### 3d."))
-			wantAll(t, c, "Three axes", "`labels.needs_session` and `labels.needs_action` stand apart",
-				"`labels.blocked_issue` wins only over `labels.blocked_external`")
-			wantNone(t, c, "lowest rank", "| Rank |")
+			wantAll(t, c, "Three axes", "`labels.needs_session` stands apart",
+				"`labels.blocked_issue` wins only over `labels.blocked_external`",
+				"`labels.needs_action` and a wait label exclude each other",
+				"the question is: **can the human do this now?**",
+				"`lighthouse state label <nr> needs_action` lifts a wait label",
+				"a wait label removed by hand restores nothing, and `lighthouse state restore <nr>` puts the saved action back")
+			wantNone(t, c, "lowest rank", "| Rank |", "`labels.needs_action` stand apart",
+				"each can sit next to any other label")
 			e := flat(section(t, body, "#### 3e.", "#### 3f."))
 			wantAll(t, e, "| `labels.needs_session` | ≥ 1 | **label missing**",
-				"`labels.needs_session` stays on")
-			wantNone(t, e, "the lower label wins", "that label wins and the blocked-issue label does not go on")
+				"`labels.needs_session` stays on",
+				"| `labels.needs_action` | ≥ 1 | **holds**: the human can do this step now (3c)")
+			wantNone(t, e, "the lower label wins", "that label wins and the blocked-issue label does not go on",
+				"and so does `labels.needs_action`")
 			wantAll(t, flat(section(t, body, "## An existing issue", "## A defect in an external tool")),
 				"only within its axis")
 		})

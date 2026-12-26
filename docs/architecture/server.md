@@ -221,7 +221,8 @@ no status of its own; it shows what the tick, triage and the board decide. The p
   `internal/priorities/priorities_test.go:TestBuildLabelsNeedsSessionBesideBlockedExternal` and
   `internal/priorities/priorities_test.go:TestBuildClosedIssueCarriesNoLabels`.
 - The page derives the state of an issue (`done`, `needs_session`, `needs_action`, `active`, `ready`,
-  plus the blocked flag) by the rule of `issuestate.Of`, both tested against one file,
+  plus the blocked flag, which `needs_action` from an open question or the label never carries) by
+  the rule of `issuestate.Of`, both tested against one file,
   `internal/issuestate/state_test.go:TestOfCases` and `web/src/lib/priorities/derive.test.ts`.
 - The status board has five columns (needs session, to do, active, needs action, done); blocked is a
   cross on the card, never a column, `web/src/components/priorities/StatusView.test.tsx`.
