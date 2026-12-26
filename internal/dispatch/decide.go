@@ -1491,12 +1491,20 @@ const unitGraceAge = time.Minute
 // running, while the forge still has no Done for the session (#1159). It does not wait for
 // max_wait: the slot is free after this tick. A run that is only slow, or waits on a human or on a
 // permission prompt, has a running unit and never counts; an unmeasured unit (nil: another node,
-// the software profile, a failed read) says nothing. When the unit stopped on the memory limit
-// (Result oom-kill) the reason names it and the limit.
+// a failed read) says nothing. When the unit stopped on the memory limit (Result oom-kill) the
+// reason names it and the limit.
+//
+// A software run (a shared unit, #1207) counts only when the forge, read in the same tick, also
+// names no running session of the workspace: neither read proves it alone. Such a run that already
+// has a Handoff, which here always ends the chain (settle closes any other one), closes as handoff
+// and that Handoff starts; the other profiles never reach this with a Handoff, as before.
 func (c runCtx) unitGone() (Action, bool) {
 	u := c.state.Unit
-	if u == nil || u.Active || c.done() || c.handoff || c.state.Gone || c.open.WorkplaceSession == "" || c.age() < unitGraceAge {
+	if !c.state.UnitStopped() || c.done() || c.state.Gone || c.open.WorkplaceSession == "" || c.age() < unitGraceAge {
 		return Action{}, false
+	}
+	if c.handoff {
+		return c.closed(runs.Handoff), u.Shared
 	}
 	reason, arg := unitReason(*u)
 	a := c.returned(reason, arg)

@@ -166,9 +166,13 @@ type (
 	// UnitState is what the host knows of the unit of an agent. Active is false for a unit that
 	// is inactive, failed or not found: its processes are gone. Result is the systemd Result of a
 	// stopped unit ("oom-kill", "exit-code", "success", ...), "" for an active unit. MemoryMax is
-	// the limit of the unit in bytes, 0 for none or unknown.
+	// the limit of the unit in bytes, 0 for none or unknown. Shared is true for the software
+	// profile: the unit runs `devcontainer exec` and claude lives in the shared devcontainer, so a
+	// stopped unit alone says little and only counts together with a forge that names no running
+	// session (RunState.NoSession).
 	UnitState struct {
 		Active    bool   `json:"active"`
+		Shared    bool   `json:"shared,omitempty"`
 		Result    string `json:"result,omitempty"`
 		MemoryMax int64  `json:"memory_max,omitempty"`
 	}

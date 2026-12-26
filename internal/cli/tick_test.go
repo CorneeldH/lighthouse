@@ -2534,3 +2534,66 @@ func decisionsRunner() workplace.Runner {
 		return real(ctx, d, name, args...)
 	}
 }
+
+// unitWorkplace is a measureWorkplace that also reads units: a UnitReader whose answer per
+// workspace is fixed, and a workspace without an entry fails the read.
+type unitWorkplace struct {
+	*measureWorkplace
+	units map[string]workplace.UnitState
+}
+
+func (w unitWorkplace) Unit(_ context.Context, workspaceID string) (workplace.UnitState, error) {
+	u, ok := w.units[workspaceID]
+	if !ok {
+		return workplace.UnitState{}, errors.New("systemctl down")
+	}
+	return u, nil
+}
+
+// For a shared unit (software profile) measure says whether the forge names a session that is
+// still working or waiting (#1207); for any other unit, or none, it never sets NoSession.
+func TestTickMeasuresNoSessionOfSharedUnit(t *testing.T) {
+	updated := time.Date(2026, 10, 31, 11, 40, 0, 0, time.UTC)
+	w := unitWorkplace{
+		measureWorkplace: &measureWorkplace{
+			sessions: map[string][]workplace.Session{
+				"ws-dead":   {{Key: "k1", WorkspaceID: "ws-dead", State: "done", UpdatedAt: updated}},
+				"ws-live":   {{Key: "k2", WorkspaceID: "ws-live", State: "working", UpdatedAt: updated}},
+				"ws-idle":   {{Key: "k3", WorkspaceID: "ws-idle", State: "idle", UpdatedAt: updated}},
+				"ws-plain":  {},
+				"ws-nounit": {},
+				"ws-empty":  {},
+			},
+			dirs: map[string]string{},
+		},
+		units: map[string]workplace.UnitState{
+			"ws-dead":  {Shared: true},
+			"ws-live":  {Shared: true},
+			"ws-idle":  {Shared: true},
+			"ws-empty": {Shared: true},
+			"ws-plain": {},
+		},
+	}
+	env := tickEnv{StateDir: t.TempDir(), Workplace: func(repoconfig.Repo, string, string) workplace.Workplace { return w }}
+	open := []runs.OpenRun{
+		{ID: 1, Issue: 1, SessionID: sidMeasured, WorkspaceID: "ws-dead", WorkplaceSession: "k1"},
+		{ID: 2, Issue: 2, SessionID: sidGone, WorkspaceID: "ws-live", WorkplaceSession: "k2"},
+		{ID: 3, Issue: 3, SessionID: sidUncertain, WorkspaceID: "ws-idle", WorkplaceSession: "k3"},
+		{ID: 4, Issue: 4, SessionID: sidDown, WorkspaceID: "ws-plain", WorkplaceSession: "k4"},
+		{ID: 5, Issue: 5, SessionID: sidNoFile, WorkspaceID: "ws-nounit", WorkplaceSession: "k5"},
+		{ID: 6, Issue: 6, SessionID: "66666666-6666-4666-8666-666666666666", WorkspaceID: "ws-empty", WorkplaceSession: "k6"},
+	}
+	_, got, err := measure(context.Background(), env, hostconfig.Dispatch{}, repoconfig.Repo{Slug: "o/r"}, open, &bytes.Buffer{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[int64]bool{1: true, 2: false, 3: false, 4: false, 5: false, 6: true}
+	for id, noSession := range want {
+		if got[id].NoSession != noSession {
+			t.Errorf("run %d NoSession = %v, want %v", id, got[id].NoSession, noSession)
+		}
+	}
+	if got[5].Unit != nil {
+		t.Errorf("a failed unit read must leave Unit nil, got %+v", got[5].Unit)
+	}
+}
