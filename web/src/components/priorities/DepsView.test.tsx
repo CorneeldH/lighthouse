@@ -69,12 +69,10 @@ describe('DepsView', () => {
     expect(within(node(`${A}#1`)).queryByText(/#/)).toBeNull()
   })
 
-  it('marks a Controller issue without a run as active', () => {
+  it('marks a Controller issue without a run or open PR as to do', () => {
     view([repo(A, [iss(1, [], { status: 'Controller' }), iss(2, [[A, 1]])])], [A])
-    expect(node(`${A}#1`).getAttribute('data-state')).toBe('active')
-    expect(within(node(`${A}#1`)).getByTestId('card-status').getAttribute('data-state')).toBe('active')
-    expect(within(node(`${A}#1`)).getByTestId('card-strip').classList.contains('stripe')).toBe(false)
-    expect(within(node(`${A}#1`)).queryByText('picked up')).toBeNull()
+    expect(node(`${A}#1`).getAttribute('data-state')).toBe('ready')
+    expect(within(node(`${A}#1`)).getByTestId('card-status').getAttribute('data-state')).toBe('ready')
   })
 
   it('marks an In progress issue as active', () => {
