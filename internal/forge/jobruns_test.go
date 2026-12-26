@@ -75,6 +75,9 @@ func ghRun(id int, branch, event, sha string) map[string]any {
 
 func ghJob(id int, name string, start, end string) map[string]any {
 	j := map[string]any{"id": id, "name": name, "started_at": start}
+	if start == "" {
+		j["started_at"] = nil
+	}
 	if end != "" {
 		j["completed_at"] = end
 	}
@@ -100,6 +103,7 @@ func TestGitHubJobRuns(t *testing.T) {
 			ghJob(id*10, jobTest, tStart, tEnd3),
 			ghJob(id*10+1, "unfinished", tStart, ""),
 			ghJob(id*10+2, "backwards", tEnd3, tStart),
+			ghJob(id*10+3, "nostart", "", tEnd3),
 		}
 	}
 	jobs[13] = []map[string]any{ghJob(130, jobTest, tStart, tEnd9)}
@@ -113,7 +117,7 @@ func TestGitHubJobRuns(t *testing.T) {
 	}
 	var tests []JobRun
 	for _, j := range got {
-		if j.Name == "unfinished" || j.Name == "backwards" {
+		if j.Name == "unfinished" || j.Name == "backwards" || j.Name == "nostart" {
 			t.Errorf("job without a positive duration kept: %+v", j)
 		}
 		if j.Name == jobTest {

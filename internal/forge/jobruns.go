@@ -166,7 +166,7 @@ func (c *GitHub) sampleRuns(ctx context.Context, runs []ghWorkflowRun, s *jobSam
 			Jobs []struct {
 				ID          int64      `json:"id"`
 				Name        string     `json:"name"`
-				StartedAt   time.Time  `json:"started_at"`
+				StartedAt   *time.Time `json:"started_at"`
 				CompletedAt *time.Time `json:"completed_at"`
 			} `json:"jobs"`
 		}
@@ -175,13 +175,18 @@ func (c *GitHub) sampleRuns(ctx context.Context, runs []ghWorkflowRun, s *jobSam
 			return err
 		}
 		for _, j := range out.Jobs {
-			if j.CompletedAt == nil {
-				continue
-			}
-			if d := j.CompletedAt.Sub(j.StartedAt); d > 0 {
+			if d := jobDuration(j.StartedAt, j.CompletedAt); d > 0 {
 				s.add(JobRun{Name: j.Name, RunURL: r.HTMLURL, Job: j.ID, Duration: d})
 			}
 		}
 	}
 	return nil
+}
+
+// jobDuration is the time between start and end, 0 when either is missing.
+func jobDuration(start, end *time.Time) time.Duration {
+	if start == nil || end == nil || start.IsZero() || end.IsZero() {
+		return 0
+	}
+	return end.Sub(*start)
 }
