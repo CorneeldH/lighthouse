@@ -14,6 +14,7 @@ import (
 	"github.com/CorneeldH/lighthouse/internal/repoconfig"
 	"github.com/CorneeldH/lighthouse/internal/store"
 	"github.com/CorneeldH/lighthouse/internal/telemetry"
+	"github.com/CorneeldH/lighthouse/internal/telemetry/realized"
 	"github.com/CorneeldH/lighthouse/internal/telemetry/recovery"
 	"github.com/CorneeldH/lighthouse/internal/telemetry/recovery/recoverytest"
 )
@@ -377,6 +378,33 @@ func TestRealizedScoredAtMergeOnce(t *testing.T) {
 	}
 	if n := r.Count(`SELECT count(*) FROM scores WHERE name = 'adopted_realized'`); n != 1 {
 		t.Errorf("scores = %d after second run, want 1", n)
+	}
+}
+
+// With every adopted finding already scored, the merge fetches no comments for them: the calls
+// equal those of an issue without adopted findings. Red when the pre-check counts scored findings.
+func TestRealizedFetchesNoCommentsWhenAllScored(t *testing.T) {
+	control := newRig(t)
+	control.Fake.Merged = []forge.PRSummary{{Number: 7, MergedAt: recoverytest.Merge7}}
+	control.mustMeasure(t, 14)
+
+	r := newRig(t)
+	addAdopted(t, r)
+	st, err := store.OpenShared(context.Background(), r.DB)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := realized.Measure(context.Background(), st.DB, nil, "o/r", 3, r.now, &bytes.Buffer{}); err != nil {
+		t.Fatal(err)
+	}
+	_ = st.Close()
+	r.mustMeasure(t, 14)
+
+	if r.Fake.CommCalls != control.Fake.CommCalls {
+		t.Errorf("Comments calls = %d, want %d: no extra fetch for scored findings", r.Fake.CommCalls, control.Fake.CommCalls)
+	}
+	if n := r.Count(`SELECT count(*) FROM scores WHERE name = 'adopted_realized'`); n != 1 {
+		t.Errorf("scores = %d, want the one written before", n)
 	}
 }
 

@@ -131,7 +131,7 @@ func realizedPass(ctx context.Context, db *sql.DB, f Forge, slug string, issue i
 		_, werr := fmt.Fprintf(out, "realized #%d: %s: %s\n", issue, what, strings.Join(strings.Fields(err.Error()), " "))
 		return werr
 	}
-	has, err := realized.HasAdopted(ctx, db, slug, issue)
+	has, err := realized.HasUnscored(ctx, db, slug, issue)
 	if err != nil {
 		return fail("read findings", err)
 	}

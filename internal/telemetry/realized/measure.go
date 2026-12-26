@@ -87,12 +87,15 @@ func judgeAndRecord(ctx context.Context, db *sql.DB, rec *recordDoc, f adopted, 
 const adoptedWhere = `t.repo = ? COLLATE NOCASE AND t.issue = ? AND f.decision = 'adopted'
 	  AND f.component IN ('plan_review', 'spec_review')`
 
-// HasAdopted reports that the trajectory has an adopted finding of a plan or spec review, so
-// that Measure has something to judge.
-func HasAdopted(ctx context.Context, db *sql.DB, repo string, issue int) (bool, error) {
+// HasUnscored reports that the trajectory has an adopted finding of a plan or spec review without
+// an adopted_realized score, so that Measure has something to judge. The source id is the one
+// Measure looks up.
+func HasUnscored(ctx context.Context, db *sql.DB, repo string, issue int) (bool, error) {
 	var n int
 	err := db.QueryRowContext(ctx, `SELECT COUNT(*) FROM findings f JOIN trajectories t ON t.id = f.trajectory_id
-		WHERE `+adoptedWhere, repo, issue).Scan(&n)
+		WHERE `+adoptedWhere+` AND NOT EXISTS (SELECT 1 FROM scores s
+			WHERE s.source = ? AND s.source_id = ? || ':' || f.id || ':' || ?)`,
+		repo, issue, scoreSource, repo, scoreName).Scan(&n)
 	if err != nil {
 		return false, fmt.Errorf("realized: read findings: %w", err)
 	}
@@ -196,7 +199,7 @@ func (d *recordDoc) judge(f adopted, cs []protocol.Comment, issue int) Verdict {
 	if why != "" {
 		return Verdict{LabelUnknown, why}
 	}
-	return Judge(section, "", d.reason(round, f.key), reviewed, last, issue)
+	return Judge(section, d.reason(round, f.key), reviewed, last, issue)
 }
 
 // reviewed is the content of the version that the round read; a non-empty reason says why not.

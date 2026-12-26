@@ -33,7 +33,7 @@ func TestJudge(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			got := Judge("ontwerp", "", tc.reason, tc.reviewed, tc.final, 831)
+			got := Judge("ontwerp", tc.reason, tc.reviewed, tc.final, 831)
 			if got.Label != tc.want {
 				t.Fatalf("Label = %q, want %q (reason %q)", got.Label, tc.want, got.Reason)
 			}
@@ -47,14 +47,14 @@ func TestJudge(t *testing.T) {
 func TestJudgeReferenceInFinalSection(t *testing.T) {
 	reviewed := "## Ontwerp\nEen kolom.\n"
 	final := "## Ontwerp\nEen kolom. Zie #900.\n"
-	if got := Judge("ontwerp", "", "", reviewed, final, 831); got.Label != "yes" {
+	if got := Judge("ontwerp", "", reviewed, final, 831); got.Label != "yes" {
 		t.Errorf("Label = %q, want yes", got.Label)
 	}
 }
 
 func TestJudgeColourCodeIsNoReference(t *testing.T) {
 	doc := "## Ontwerp\nKleur #1f2937 en &#123;.\n"
-	if got := Judge("ontwerp", "", "Kleur #1f2937", doc, doc, 831); got.Label != "no" {
+	if got := Judge("ontwerp", "Kleur #1f2937", doc, doc, 831); got.Label != "no" {
 		t.Errorf("Label = %q, want no", got.Label)
 	}
 }
@@ -108,7 +108,7 @@ func TestJudgeEdgeCases(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := Judge(tc.section, "", tc.reason, tc.reviewed, tc.final, 831); got.Label != tc.want {
+			if got := Judge(tc.section, tc.reason, tc.reviewed, tc.final, 831); got.Label != tc.want {
 				t.Errorf("Label = %q, want %q (reason %q)", got.Label, tc.want, got.Reason)
 			}
 		})

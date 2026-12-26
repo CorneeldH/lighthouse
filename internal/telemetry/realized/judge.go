@@ -171,9 +171,8 @@ func references(text string, issue int) map[string]bool {
 
 // Judge decides whether the finding about section was processed. reviewed and
 // final are the complete markdown of the reviewed and the last version (empty
-// means missing). The issueRef argument is accepted for the caller's
-// convenience and not used: only references to issues other than issue count.
-func Judge(section, _ string, decisionReason, reviewed, final string, issue int) Verdict {
+// means missing). Only references to issues other than issue count.
+func Judge(section, decisionReason, reviewed, final string, issue int) Verdict {
 	if strings.TrimSpace(reviewed) == "" || strings.TrimSpace(final) == "" {
 		return Verdict{LabelNotMeasurable, "a version of the artefact is missing"}
 	}

@@ -313,16 +313,19 @@ func TestMeasureReadsTheDecisionReason(t *testing.T) {
 	}
 }
 
-// HasAdopted is true only for an adopted finding of a plan or spec review of that issue.
-func TestHasAdopted(t *testing.T) {
+// HasUnscored is true only for an adopted finding of a plan or spec review of that issue that has
+// no adopted_realized score yet. Red when a scored finding still counts, or a rejected one does.
+func TestHasUnscored(t *testing.T) {
 	db := openDB(t)
 	a := newAttempt(t, planDoc("a", "b"))
 	addFinding(t, db, 7, "r1-f1", "rejected", a.write(t))
 	addFinding(t, db, 8, "r1-f1", "adopted", a.write(t))
-	for issue, want := range map[int]bool{7: false, 8: true, 9: false} {
-		got, err := HasAdopted(context.Background(), db, testRepo, issue)
+	addFinding(t, db, 10, "r1-f1", "adopted", a.write(t))
+	measure(t, db, nil, 10) // scores the finding of #10 (not_measurable)
+	for issue, want := range map[int]bool{7: false, 8: true, 9: false, 10: false} {
+		got, err := HasUnscored(context.Background(), db, testRepo, issue)
 		if err != nil || got != want {
-			t.Errorf("HasAdopted(#%d) = %v, %v; want %v", issue, got, err, want)
+			t.Errorf("HasUnscored(#%d) = %v, %v; want %v", issue, got, err, want)
 		}
 	}
 }
