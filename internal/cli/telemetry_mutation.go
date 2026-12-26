@@ -131,15 +131,15 @@ func runMutation(ctx context.Context, env mutationEnv, opts mutationOpts) (mutat
 
 // storeMutationScore writes the score of res as one record.
 func storeMutationScore(ctx context.Context, env mutationEnv, opts mutationOpts, res *mutationResult, slug string, now time.Time) error {
-	path := opts.DB
-	if path == "" {
+	dbPath := opts.DB
+	if dbPath == "" {
 		p, err := env.DBPath()
 		if err != nil {
 			return err
 		}
-		path = p
+		dbPath = p
 	}
-	st, err := store.OpenShared(ctx, path)
+	st, err := store.OpenShared(ctx, dbPath)
 	if err != nil {
 		return err
 	}

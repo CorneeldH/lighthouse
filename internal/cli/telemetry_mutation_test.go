@@ -244,7 +244,7 @@ func TestTelemetryMutation_RequiresFlags(t *testing.T) {
 	}
 }
 
-func TestTelemetryMutation_SecondDayRunKeepsStoredValue(t *testing.T) {
+func TestTelemetryMutation_SameDayRerunKeepsStoredValue(t *testing.T) {
 	r := newMutationRig(t)
 	first := r.report(1, mutation.StatusKilled, mutation.StatusKilled, mutation.StatusKilled, mutation.StatusLived)
 	second := r.report(1, mutation.StatusKilled, mutation.StatusLived)
