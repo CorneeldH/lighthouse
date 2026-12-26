@@ -247,7 +247,8 @@ is green.
   `node_modules` in the user's repo. Lighthouse does install its own pinned measurement set
   (eslint, `eslint-plugin-sonarjs`, `typescript`, `typescript-eslint`) for the complexity
   check, once, into `<cache>/node-measure/<lockhash>` with `npm ci --include=dev --ignore-scripts`; the cache is
-  `$XDG_CACHE_HOME/lighthouse` or `~/.cache/lighthouse`. A failed install (no `npm`, no network)
+  `$XDG_CACHE_HOME/lighthouse` (only an absolute one: a relative value is invalid by the XDG spec)
+  or `~/.cache/lighthouse`. A failed install (no `npm`, no network)
   is `COULD NOT CHECK` with the reason, never a silent green.
 - golangci-lint for Go complexity: it always honours `//nolint` and needs build tags from
   somewhere. Biome as the *measuring tool* for Node complexity: it has no score per function. (Biome as the

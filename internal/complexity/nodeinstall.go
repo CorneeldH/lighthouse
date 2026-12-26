@@ -22,18 +22,19 @@ var (
 const completeMarker = ".complete"
 
 // cacheRoot is the lighthouse cache directory: Env.CacheDir, else $XDG_CACHE_HOME/lighthouse,
-// else $HOME/.cache/lighthouse.
+// else $HOME/.cache/lighthouse. A relative XDG_CACHE_HOME is invalid by the XDG spec and ignored:
+// it would put the cache in the working directory, often the user's repo.
 func cacheRoot(env Env) (string, error) {
 	if env.CacheDir != "" {
 		return env.CacheDir, nil
 	}
-	if x := os.Getenv("XDG_CACHE_HOME"); x != "" {
+	if x := os.Getenv("XDG_CACHE_HOME"); filepath.IsAbs(x) {
 		return filepath.Join(x, "lighthouse"), nil
 	}
 	if h := os.Getenv("HOME"); h != "" {
 		return filepath.Join(h, ".cache", "lighthouse"), nil
 	}
-	return "", errors.New("no cache directory: set XDG_CACHE_HOME or HOME")
+	return "", errors.New("no cache directory: set XDG_CACHE_HOME (an absolute path) or HOME")
 }
 
 // measureSetComplete says that dir holds a finished install, not only a marker.

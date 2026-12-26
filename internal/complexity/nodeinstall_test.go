@@ -153,22 +153,27 @@ func TestMeasureSetPinsMatchWeb(t *testing.T) {
 	}
 }
 
+// TestCacheRootXDG fails when a relative XDG_CACHE_HOME is used (the XDG spec calls it invalid, and
+// the cache would land in the cwd, often the user's repo) instead of falling back to $HOME/.cache.
 func TestCacheRootXDG(t *testing.T) {
-	t.Setenv("XDG_CACHE_HOME", "rel/cache")
-	t.Setenv("HOME", "/h")
-	got, err := cacheRoot(Env{})
-	if err != nil || got != filepath.Join("rel/cache", "lighthouse") {
-		t.Errorf("got %q, %v", got, err)
+	abs := filepath.Join(t.TempDir(), "cache")
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CACHE_HOME", abs)
+	if got, err := cacheRoot(Env{}); err != nil || got != filepath.Join(abs, "lighthouse") {
+		t.Errorf("absolute XDG_CACHE_HOME: got %q, %v", got, err)
 	}
-	t.Setenv("XDG_CACHE_HOME", "")
-	if got, err = cacheRoot(Env{}); err != nil || got != filepath.Join("/h", ".cache", "lighthouse") {
-		t.Errorf("got %q, %v", got, err)
+	for _, x := range []string{"rel/cache", ""} {
+		t.Setenv("XDG_CACHE_HOME", x)
+		if got, err := cacheRoot(Env{}); err != nil || got != filepath.Join(home, ".cache", "lighthouse") {
+			t.Errorf("XDG_CACHE_HOME %q: got %q, %v; want the HOME fallback", x, got, err)
+		}
 	}
 	t.Setenv("HOME", "")
-	if _, err = cacheRoot(Env{}); err == nil {
-		t.Error("want an error without XDG_CACHE_HOME and HOME")
+	if _, err := cacheRoot(Env{}); err == nil {
+		t.Error("want an error without a usable XDG_CACHE_HOME and HOME")
 	}
-	if got, err = cacheRoot(Env{CacheDir: "/x"}); err != nil || got != "/x" {
+	if got, err := cacheRoot(Env{CacheDir: "/x"}); err != nil || got != "/x" {
 		t.Errorf("CacheDir: got %q, %v", got, err)
 	}
 }
