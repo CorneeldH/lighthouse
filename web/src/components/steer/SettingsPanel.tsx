@@ -5,7 +5,8 @@ import { ApiError, RELOAD, SERVER_DOWN } from '@/lib/api'
 import { useSaveSetting, useSettings, useSettingsRound } from '@/lib/queries'
 import { changesText, localChanges, type Edit } from '@/lib/settings'
 import { useUnsavedGuard } from '@/lib/unsavedGuard'
-import { BUTTON, SettingsRow, TONAL, type EditProps } from './SettingsRow'
+import { BUTTON, TONAL } from '../buttonStyles'
+import { SettingsRow, type EditProps } from './SettingsRow'
 
 // The settings of one repo in three layers (spec of #873, UI in Steer). A change to
 // lighthouse.toml or the stand lands on the settings branch and becomes a PR; a change to
