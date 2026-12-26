@@ -177,6 +177,10 @@ func TestCheckOnFiresOnTheDate(t *testing.T) {
 	if d, ok := waitdate.ParseFired(last.Body); !ok || d != "2027-01-13" {
 		t.Errorf("fired comment = %q", last.Body)
 	}
+	// The needs_action the fire sets keeps the issue in the inbox, so the text names both labels.
+	if !strings.Contains(last.Body, "`"+labelExternal+"`") || !strings.Contains(last.Body, "`"+labelAction+"`") {
+		t.Errorf("fired comment %q does not name both labels", last.Body)
+	}
 	if !slices.Contains(f.labels[1], labelExternal) {
 		t.Error("blocked_external was removed")
 	}

@@ -51,6 +51,9 @@ func sweep(ctx context.Context, f forge.Forge, l repoconfig.Labels, now time.Tim
 	return lines, failed
 }
 
+// keyBlockedExternal is the label key the state command takes, whatever the label is named.
+const keyBlockedExternal = "blocked_external"
+
 type sweeper struct {
 	ctx   context.Context
 	f     forge.Forge
@@ -121,12 +124,21 @@ func (s *sweeper) fire(is forge.Issue, date string, marker protocol.Comment, all
 			return "", fmt.Errorf("label niet gezet: %w", err)
 		}
 	}
-	body := waitdate.RenderFired(date) + "\n\n" +
-		fmt.Sprintf("De controledatum %s is aangebroken. Kijk na hoe het ervoor staat: is de blokkade weg, haal dan `%s` weg; zo niet, zet een nieuwe datum.", date, s.l.BlockedExternal)
-	if _, err := s.f.CreateComment(s.ctx, is.Number, body); err != nil {
+	if _, err := s.f.CreateComment(s.ctx, is.Number, s.firedBody(is.Number, date)); err != nil {
 		return "", fmt.Errorf("comment niet geplaatst: %w", err)
 	}
 	return "controle gevraagd voor " + date, nil
+}
+
+// firedBody is the comment of a fire: the fired marker on line 1, then what the human does. Both
+// labels are named, since the needs_action the fire set keeps the issue in the inbox.
+func (s *sweeper) firedBody(nr int, date string) string {
+	text := fmt.Sprintf("De controledatum %s is aangebroken. Kijk na hoe het ervoor staat: is de blokkade weg, haal dan `%s` weg; zo niet, zet een nieuwe datum met `lighthouse state label %d %s --until <JJJJ-MM-DD>` of `--check-on <JJJJ-MM-DD>`.",
+		date, s.l.BlockedExternal, nr, keyBlockedExternal)
+	if name := s.l.NeedsAction; name != "" {
+		text += fmt.Sprintf(" `%s` staat erop zodat het issue in de inbox komt: haal het weg zodra je dit hebt afgehandeld (een nieuwe datum doet dat vanzelf).", name)
+	}
+	return waitdate.RenderFired(date) + "\n\n" + text
 }
 
 // alreadyFired reports whether a fired marker for date stands after the wait marker, written by
