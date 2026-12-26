@@ -43,6 +43,10 @@ type PermissionPrompt struct {
 // floorTools are the tools whose prompt an allow rule of one path can cover.
 var floorTools = map[string]bool{"Edit": true, "Write": true, "Read": true}
 
+// ruleChars are the characters a path may not hold: glob characters of an allow rule and the
+// separators of a rule list.
+const ruleChars = "*?[]{},()"
+
 // protectedNames are the files, at the root of the worktree, with which a run changes its own
 // hooks, rights or CI.
 var protectedNames = []string{"lighthouse.toml", ".mcp.json", ".gitmodules", "AGENTS.md", "CLAUDE.md"}
@@ -50,38 +54,54 @@ var protectedNames = []string{"lighthouse.toml", ".mcp.json", ".gitmodules", "AG
 // PermissionFloor is the part of the permission decision that never goes to a judge: ok is false,
 // with the reason in why, when the prompt must go to the human. It is lexical and pure: symlinks
 // are the hook's to resolve (Resolved), and it cannot tell a directory from a file, only a path
-// that ends in a slash.
+// that ends in a slash. When Resolved is true, worktree must be the resolved worktree too (the
+// ResolvedWorktree of the note, else the same spelling): a path and a root spelled through
+// different symlinks never match.
 func PermissionFloor(p PermissionPrompt, worktree string) (ok bool, why string) {
-	switch {
-	case p.Missing:
-		return false, "the path does not exist"
-	case !floorTools[p.Tool]:
-		return false, "tool " + p.Tool + " has no single path"
-	case p.Path == "":
-		return false, "the prompt has no path"
-	case strings.ContainsAny(p.Path, "*?[]{},()"):
-		return false, "the path has a glob or rule character"
-	case strings.HasSuffix(p.Path, "/"):
-		return false, "the path is a directory"
-	case !p.Resolved:
-		return false, "the path is not resolved"
-	case worktree == "" || !filepath.IsAbs(worktree) || !filepath.IsAbs(p.Path):
-		return false, "the worktree or the path is not absolute"
-	case containsDotDot(p.Path):
-		return false, "the path has .."
+	if why := refusePrompt(p); why != "" {
+		return false, why
 	}
-	rel, err := filepath.Rel(filepath.Clean(worktree), filepath.Clean(p.Path))
-	if err != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
-		return false, "the path is outside the worktree"
-	}
-	if protectedPath(rel) {
-		return false, "the path changes hooks, rights or CI of the run"
+	if why := refuseLocation(p.Path, worktree); why != "" {
+		return false, why
 	}
 	return true, ""
 }
 
-func containsDotDot(path string) bool {
-	return slices.Contains(strings.Split(path, "/"), "..")
+// refusePrompt is the reason the tool or the shape of the path is refused, else "".
+func refusePrompt(p PermissionPrompt) string {
+	switch {
+	case p.Missing:
+		return "the path does not exist"
+	case !floorTools[p.Tool]:
+		return "tool " + p.Tool + " has no single path"
+	case p.Path == "":
+		return "the prompt has no path"
+	case strings.ContainsAny(p.Path, ruleChars):
+		return "the path has a glob or rule character"
+	case strings.HasSuffix(p.Path, "/"):
+		return "the path is a directory"
+	case !p.Resolved:
+		return "the path is not resolved"
+	}
+	return ""
+}
+
+// refuseLocation is the reason the path is not a plain file inside the worktree, else "".
+func refuseLocation(path, worktree string) string {
+	if worktree == "" || !filepath.IsAbs(worktree) || !filepath.IsAbs(path) {
+		return "the worktree or the path is not absolute"
+	}
+	if slices.Contains(strings.Split(path, "/"), "..") {
+		return "the path has .."
+	}
+	rel, err := filepath.Rel(filepath.Clean(worktree), filepath.Clean(path))
+	if err != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return "the path is outside the worktree"
+	}
+	if protectedPath(rel) {
+		return "the path changes hooks, rights or CI of the run"
+	}
+	return ""
 }
 
 // protectedPath reports whether rel, slash-separated and inside the worktree, is a path a run
@@ -89,18 +109,16 @@ func containsDotDot(path string) bool {
 func protectedPath(rel string) bool {
 	rel = filepath.ToSlash(rel)
 	segs := strings.Split(rel, "/")
-	for _, s := range segs {
-		if strings.EqualFold(s, ".git") || strings.EqualFold(s, ".claude") {
-			return true
-		}
+	if slices.ContainsFunc(segs, isControlDir) {
+		return true
 	}
 	if len(segs) >= 2 && strings.EqualFold(segs[0], ".github") && strings.EqualFold(segs[1], "workflows") {
 		return true
 	}
-	for _, n := range protectedNames {
-		if strings.EqualFold(rel, n) {
-			return true
-		}
-	}
-	return false
+	return slices.ContainsFunc(protectedNames, func(n string) bool { return strings.EqualFold(rel, n) })
+}
+
+// isControlDir reports whether a path segment is a directory that holds git or Claude Code control files.
+func isControlDir(seg string) bool {
+	return strings.EqualFold(seg, ".git") || strings.EqualFold(seg, ".claude")
 }

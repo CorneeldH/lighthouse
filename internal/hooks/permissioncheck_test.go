@@ -17,6 +17,15 @@ import (
 // Classification: this is a hook/gate change; the likely regression surface is the
 // permission.json a controller run gets (fields, mode, place) and the COULD NOT CHECK line.
 
+const (
+	bashTool             = "Bash"
+	inputCommand         = "command"
+	inputFilePath        = "file_path"
+	noteWorktree         = "worktree"
+	noteResolvedPath     = "resolved_path"
+	noteResolvedWorktree = "resolved_worktree"
+)
+
 const permMessage = "Claude needs your permission to use Write"
 
 func toolUse(tool string, input map[string]any, stamp string) map[string]any {
@@ -345,26 +354,66 @@ func TestPermissionNotesTheResolvedPath(t *testing.T) {
 		"bash":                {"Bash", "cat x", ""},
 	}
 	for name, c := range cases {
-		state := permEnv(t)
-		tr := transcript(t, filepath.Join(t.TempDir(), "t.jsonl"),
-			toolUse(c.tool, map[string]any{"file_path": c.path, "command": c.path}, "2026-11-01T10:00:05Z"))
-		if res := callAt(t, worktree, permPayload(tr, "permission_prompt")); res.Code != 0 || res.Stderr != "" {
-			t.Fatalf("%s: %+v", name, res)
-		}
-		got, _ := readNote(t, state)["resolved_path"].(string)
-		if got != c.want {
+		if got := resolvedNoteOf(t, worktree, c.tool, c.path); got != c.want {
 			t.Errorf("%s: resolved_path = %q, want %q", name, got, c.want)
 		}
 	}
 	// An empty base: a relative path has no resolution.
+	if got := resolvedNoteOf(t, "", "Edit", "real/a.go"); got != "" {
+		t.Errorf("relative path without a base: resolved_path = %q, want none", got)
+	}
+}
+
+// inputKey is the input field that holds the path or command of a tool.
+func inputKey(tool string) string {
+	if tool == bashTool {
+		return inputCommand
+	}
+	return inputFilePath
+}
+
+// resolvedNoteOf runs the hook for a prompt of tool on path in base and returns the resolved_path of the note.
+func resolvedNoteOf(t *testing.T, base, tool, path string) string {
+	t.Helper()
 	state := permEnv(t)
 	tr := transcript(t, filepath.Join(t.TempDir(), "t.jsonl"),
-		toolUse("Edit", map[string]any{"file_path": "real/a.go"}, "2026-11-01T10:00:05Z"))
-	if res := callAt(t, "", permPayload(tr, "permission_prompt")); res.Code != 0 {
+		toolUse(tool, map[string]any{inputKey(tool): path}, "2026-11-01T10:00:05Z"))
+	if res := callAt(t, base, permPayload(tr, "permission_prompt")); res.Code != 0 || res.Stderr != "" {
+		t.Fatalf("%s: %+v", tool, res)
+	}
+	got, _ := readNote(t, state)[noteResolvedPath].(string)
+	return got
+}
+
+// Red when the note does not give the resolved worktree: a worktree reached through a symlink
+// notes the real directory, a worktree that cannot be resolved notes none.
+func TestPermissionNotesTheResolvedWorktree(t *testing.T) {
+	root := t.TempDir()
+	if r, err := filepath.EvalSymlinks(root); err == nil {
+		root = r
+	}
+	real := filepath.Join(root, "real")
+	writeFile(t, filepath.Join(real, "a.go"), "package a\n")
+	link := filepath.Join(root, "link")
+	if err := os.Symlink(real, link); err != nil {
+		t.Skip("no symlinks:", err)
+	}
+	state := permEnv(t)
+	tr := transcript(t, filepath.Join(t.TempDir(), "t.jsonl"),
+		toolUse("Edit", map[string]any{inputFilePath: filepath.Join(link, "a.go")}, "2026-11-01T10:00:05Z"))
+	if res := callAt(t, link, permPayload(tr, "permission_prompt")); res.Code != 0 || res.Stderr != "" {
 		t.Fatalf("%+v", res)
 	}
-	if got, _ := readNote(t, state)["resolved_path"].(string); got != "" {
-		t.Errorf("relative path without a base: resolved_path = %q, want none", got)
+	m := readNote(t, state)
+	if m[noteWorktree] != link || m[noteResolvedWorktree] != real || m[noteResolvedPath] != filepath.Join(real, "a.go") {
+		t.Errorf("note %v, want worktree %s, resolved_worktree and resolved_path under %s", m, link, real)
+	}
+	state = permEnv(t)
+	if res := callAt(t, filepath.Join(root, "gone"), permPayload(tr, "permission_prompt")); res.Code != 0 {
+		t.Fatalf("%+v", res)
+	}
+	if m := readNote(t, state); m[noteResolvedWorktree] != nil {
+		t.Errorf("unresolvable worktree: note %v, want no resolved_worktree", m)
 	}
 }
 

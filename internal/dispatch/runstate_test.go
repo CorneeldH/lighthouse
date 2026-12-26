@@ -152,8 +152,8 @@ func TestBoundariesActivity(t *testing.T) {
 // Red when ParsePermission drops resolved_path, the path the hook resolved for the permission floor.
 func TestParsePermissionReadsResolvedPath(t *testing.T) {
 	got, err := ParsePermission([]byte(`{"version": 1, "at": "2026-10-24T09:05:01Z", "tool": "Edit", ` +
-		`"path": "/w/link/a.go", "resolved_path": "/real/a.go", "worktree": "/w"}`))
-	if err != nil || got == nil || got.ResolvedPath != "/real/a.go" {
+		`"path": "/w/link/a.go", "resolved_path": "/real/a.go", "worktree": "/w", "resolved_worktree": "/real"}`))
+	if err != nil || got == nil || got.ResolvedPath != "/real/a.go" || got.ResolvedWorktree != "/real" {
 		t.Errorf("ParsePermission = %+v, %v; want ResolvedPath /real/a.go", got, err)
 	}
 }

@@ -70,6 +70,8 @@ type Permission struct {
 	// ResolvedPath is Path made absolute with its symlinks followed, as the hook resolved it where
 	// the path lives; empty in an older note or when the hook could not resolve it.
 	ResolvedPath string `json:"resolved_path,omitempty"`
+	// ResolvedWorktree is Worktree with its symlinks followed: the root ResolvedPath is compared with.
+	ResolvedWorktree string `json:"resolved_worktree,omitempty"`
 	// Candidates are the files in the run's worktree that FindInWorktree gives for Path: measured
 	// by the controller (gather), never written by the hook. Empty is "no hit" on self, and also
 	// "not measured" for a run on a node (its worktree is on the node): Decide must not read an
