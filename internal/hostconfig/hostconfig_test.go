@@ -935,3 +935,14 @@ func TestLoadDispatchJudgesUnknownPoint(t *testing.T) {
 		}
 	}
 }
+
+// Red when an unknown subkey of [dispatch.judges.<point>] loads silently, as one of
+// [dispatch.question_judge] does not.
+func TestLoadDispatchJudgesUnknownSubkey(t *testing.T) {
+	for _, table := range []string{"dispatch.judges.adopt", "dispatch.question_judge"} {
+		_, err := LoadDispatch(writeHost(t, "["+table+"]\nsetings = \"/x/judge.json\"\n"))
+		if err == nil || !strings.Contains(err.Error(), "setings") {
+			t.Errorf("%s: err = %v, want it to name the unknown key", table, err)
+		}
+	}
+}
