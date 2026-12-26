@@ -383,6 +383,7 @@ func TestCollectAgentsviewNoCodexSource(t *testing.T) {
 // `[agentsview] enabled = false` is its own state: the Claude session is still collected, no
 // request goes to the server and the status is disabled, not not_configured.
 func TestCollectAgentsviewDisabled(t *testing.T) {
+	const claudeKey = "s1"
 	r := newTCRig(t)
 	f := &avFake{
 		sessions: []avSess{{id: avRaw, agent: strings.SplitN(avRaw, ":", 2)[0], cwd: r.repo, active: tcBase}},
@@ -390,12 +391,12 @@ func TestCollectAgentsviewDisabled(t *testing.T) {
 	}
 	srv := r.withAgentsview(f)
 	r.write(r.hostToml, "[agentsview]\nurl = \""+srv.URL+"\"\nenabled = false\n")
-	r.project("-repo", "s1", r.repo, tcLine("s1", r.repo, 0, ""), tcLine("s1", r.repo, 1, "m1"))
+	r.project("-repo", claudeKey, r.repo, tcLine(claudeKey, r.repo, 0, ""), tcLine(claudeKey, r.repo, 1, "m1"))
 	out := r.mustRun(r.base()...)
 	if s := r.status(); s != "disabled" {
 		t.Errorf("status %q, want disabled\n%s", s, out)
 	}
-	if got := r.query(`SELECT session_key FROM sessions`); len(got) != 1 || got[0] != "s1" {
+	if got := r.query(`SELECT session_key FROM sessions`); len(got) != 1 || got[0] != claudeKey {
 		t.Errorf("sessions = %v, want only the Claude session s1", got)
 	}
 	if !r.empty(`SELECT count(*) FROM sessions WHERE harness = 'codex'`) {
