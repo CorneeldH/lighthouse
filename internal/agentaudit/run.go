@@ -76,17 +76,49 @@ func Summary(env Env, o Options, out, errOut io.Writer) int {
 	return r.exitCode(o)
 }
 
-// render writes the sections o shows, in the order of spec §7.
-func (r *result) render(o Options, out io.Writer) {
-	w := &report{out: out}
-	w.sources(r.statuses)
+// Data is what an audit shows for an Options: the sources, and the conflicts, overlap
+// candidates and stale ignore keys of the shown parts.
+type Data struct {
+	Conflicts, Overlap []Finding
+	Statuses           []Status
+	Stale              []string
+}
+
+// Audit measures env like Run does and returns what Run would show, with its exit code. The
+// error is the cause of a COULD NOT CHECK of the audit as a whole (exit 3).
+func Audit(env Env, o Options) (Data, int, error) {
+	r, err := measure(env, o)
+	if err != nil {
+		return Data{}, 3, err // COULD NOT CHECK
+	}
+	return r.shown(o), r.exitCode(o), nil
+}
+
+// shown is the data of the parts o shows: the one filter of render and Audit.
+func (r *result) shown(o Options) Data {
+	d := Data{Statuses: r.statuses}
 	if o.shows(PartConflicts) {
-		w.findings("Conflicts", r.conflicts)
+		d.Conflicts = r.conflicts
 	}
 	if o.shows(PartOverlap) {
-		w.findings("Overlap candidates", r.overlap)
+		d.Overlap = r.overlap
 	}
-	w.stale(slices.DeleteFunc(slices.Clone(r.stale), func(key string) bool { return !o.shows(keyPart(key)) }))
+	d.Stale = slices.DeleteFunc(slices.Clone(r.stale), func(key string) bool { return !o.shows(keyPart(key)) })
+	return d
+}
+
+// render writes the sections o shows, in the order of spec §7.
+func (r *result) render(o Options, out io.Writer) {
+	d := r.shown(o)
+	w := &report{out: out}
+	w.sources(d.Statuses)
+	if o.shows(PartConflicts) {
+		w.findings("Conflicts", d.Conflicts)
+	}
+	if o.shows(PartOverlap) {
+		w.findings("Overlap candidates", d.Overlap)
+	}
+	w.stale(d.Stale)
 	if o.shows(PartSurface) {
 		w.surface(r.surface, o.MaxDesc)
 	}

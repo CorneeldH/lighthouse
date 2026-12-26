@@ -96,6 +96,9 @@ type Env struct {
 	// JudgeResume judges whether the work on an issue may continue without a human after its own
 	// 🤖 Investigated with needs_session (KindResumeDecide); nil, an error or another verdict is human.
 	JudgeResume func(ctx context.Context, in ResumeInput) (ResumeVerdict, error)
+	// JudgeAdopt judges whether a candidate of a scheduled job's decision issue becomes an issue
+	// (KindAdoptDecide); nil, an error or an unknown answer is human.
+	JudgeAdopt func(ctx context.Context, in AdoptInput) (AdoptVerdict, error)
 	// WorkPaths are paths.specs and paths.plans of a repo: a start whose handoff names a file
 	// under them puts it back from its chain in the issue (EnsureWorkFile). nil is no such check.
 	WorkPaths func(repo string) WorkPaths

@@ -7,6 +7,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/CorneeldH/lighthouse/internal/checkjson"
 	"github.com/CorneeldH/lighthouse/internal/evidence"
 )
 
@@ -68,12 +69,12 @@ func newEvidenceCommand() *cobra.Command {
 // cell is allowed, exit 1 with the reason on stdout when not, exit 3 when the configuration
 // cannot be read.
 func newEvidenceCheckCommand() *cobra.Command {
-	return &cobra.Command{
-		Annotations: agentNotes(annJSON, todoCheckJSON),
-		Use:         "check <cell>",
-		Short:       "Check one Command cell against the allowlist",
-		Long:        "Exit: 0 allowed | 1 not allowed, the reason on stdout | 2 wrong usage | 3 COULD NOT CHECK (the configuration cannot be read).",
-		Example:     "  lighthouse evidence check \"uv run pytest tests/test_x.py\"",
+	var asJSON bool
+	cmd := &cobra.Command{
+		Use:     "check <cell>",
+		Short:   "Check one Command cell against the allowlist",
+		Long:    "Exit: 0 allowed | 1 not allowed, the reason on stdout | 2 wrong usage | 3 COULD NOT CHECK (the configuration cannot be read).",
+		Example: "  lighthouse evidence check \"uv run pytest tests/test_x.py\"",
 		Args: func(cmd *cobra.Command, args []string) error {
 			switch {
 			case len(args) == 0:
@@ -84,22 +85,88 @@ func newEvidenceCheckCommand() *cobra.Command {
 			return nil
 		},
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if asJSON {
+				return evidenceCheckJSON(cmd, args[0])
+			}
 			return evidenceExit(evidence.CheckCell(args[0], cmd.OutOrStdout()))
 		},
 	}
+	addCheckJSONFlag(cmd, &asJSON)
+	return cmd
+}
+
+// evidenceCheckJSON is `evidence check --json`: the envelope on stdout, a COULD NOT CHECK line
+// on stderr, the exit code of the text form.
+func evidenceCheckJSON(cmd *cobra.Command, cell string) error {
+	reason, code, err := evidence.CheckData(cell)
+	env := checkjson.New(nil, nil)
+	switch {
+	case err != nil:
+		env = evidenceCouldNotCheck(cmd, err.Error())
+	case code == 1:
+		env = checkjson.New([]checkjson.Finding{{Key: "evidence.check", Message: reason}}, nil)
+	}
+	return evidenceJSONExit(cmd, env, code)
+}
+
+// evidenceCouldNotCheck writes the COULD NOT CHECK line on stderr and returns its envelope.
+func evidenceCouldNotCheck(cmd *cobra.Command, reason string) checkjson.Envelope {
+	_, _ = fmt.Fprintln(cmd.ErrOrStderr(), "COULD NOT CHECK: "+reason)
+	return checkjson.CouldNotCheck(reason, nil)
+}
+
+// evidenceJSONExit writes env on stdout and returns the error of exit code.
+func evidenceJSONExit(cmd *cobra.Command, env checkjson.Envelope, code int) error {
+	if err := writeCheckJSON(cmd, env); err != nil {
+		return err
+	}
+	return evidenceExit(code)
+}
+
+// evidenceRow is one Evidence row in the details of `evidence run --json`.
+type evidenceRow struct {
+	AC      string `json:"ac"`
+	Outcome string `json:"outcome"`
+	Detail  string `json:"detail"`
+}
+
+// evidenceRunEnvelope is the envelope of a measured `evidence run`: the rows in details, every
+// row that fails, is invalid or is not measurable a finding; exit 2 the no-block finding.
+func evidenceRunEnvelope(rep evidence.Report, code int) checkjson.Envelope {
+	if code == 2 {
+		return checkjson.New([]checkjson.Finding{{Key: "evidence.run.no-block", Message: rep.Message}}, nil)
+	}
+	rows := make([]evidenceRow, 0, len(rep.Rows))
+	var findings []checkjson.Finding
+	for _, r := range rep.Rows {
+		rows = append(rows, evidenceRow{AC: r.AC, Outcome: r.Outcome, Detail: r.Detail})
+		if r.Outcome == evidence.Fails || r.Outcome == evidence.Invalid || r.Outcome == evidence.Unmeasurable {
+			findings = append(findings, checkjson.Finding{Key: "evidence.run", Message: r.AC + ": " + r.Detail})
+		}
+	}
+	return checkjson.New(findings, map[string]any{"rows": rows})
+}
+
+// evidenceRunJSON is `evidence run --json`: the envelope on stdout, a COULD NOT CHECK line on
+// stderr, the exit code of the text form.
+func evidenceRunJSON(cmd *cobra.Command, issue int, bodyFile, cwd string, beforePR bool) error {
+	rep, code := evidence.RunData(issue, bodyFile, cwd, beforePR)
+	if code == 3 {
+		return evidenceJSONExit(cmd, evidenceCouldNotCheck(cmd, rep.Message), code)
+	}
+	return evidenceJSONExit(cmd, evidenceRunEnvelope(rep, code), code)
 }
 
 // newEvidenceRunCommand is `lighthouse evidence run --issue N --body-file PATH --cwd DIR
 // [--before-pr]`: the Evidence rows as a table on stdout, with the exit codes of evidence.Run.
 func newEvidenceRunCommand() *cobra.Command {
 	var issue, bodyFile, cwd string
-	var beforePR bool
+	var beforePR, asJSON bool
 	cmd := &cobra.Command{
-		Annotations: agentNotes(annJSON, todoCheckJSON),
-		Use:         "run --issue N --body-file PATH --cwd DIR [--before-pr]",
-		Short:       "Run the Evidence rows of a PR body",
-		Long:        "Exit: 0 every row holds | 1 a row fails or is invalid | 2 wrong usage, or no Evidence block for the issue | 3 COULD NOT CHECK | 4 a row is not measurable.",
-		Example:     "  lighthouse evidence run --issue 123 --body-file pr-body.md --cwd .",
+		Use:     "run --issue N --body-file PATH --cwd DIR [--before-pr]",
+		Short:   "Run the Evidence rows of a PR body",
+		Long:    "Exit: 0 every row holds | 1 a row fails or is invalid | 2 wrong usage, or no Evidence block for the issue | 3 COULD NOT CHECK | 4 a row is not measurable.",
+		Example: "  lighthouse evidence run --issue 123 --body-file pr-body.md --cwd .",
 		Args: func(cmd *cobra.Command, args []string) error {
 			if len(args) > 0 {
 				return usageError(cmd, evidenceRunUsage, "unrecognized arguments: "+strings.Join(args, " "))
@@ -114,6 +181,9 @@ func newEvidenceRunCommand() *cobra.Command {
 			if !ok {
 				return usageError(cmd, evidenceRunUsage, fmt.Sprintf("argument --issue: invalid int value: '%s'", issue))
 			}
+			if asJSON {
+				return evidenceRunJSON(cmd, nr, bodyFile, cwd, beforePR)
+			}
 			return evidenceExit(evidence.Run(nr, bodyFile, cwd, beforePR, cmd.OutOrStdout()))
 		},
 	}
@@ -122,6 +192,7 @@ func newEvidenceRunCommand() *cobra.Command {
 	flags.StringVar(&bodyFile, "body-file", "", "the PR body")
 	flags.StringVar(&cwd, "cwd", "", "the directory the rows run in")
 	flags.BoolVar(&beforePR, "before-pr", false, "do not run a row whose Result waits on the PR")
+	addCheckJSONFlag(cmd, &asJSON)
 	return cmd
 }
 

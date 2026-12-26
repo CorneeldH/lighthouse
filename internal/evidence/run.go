@@ -593,78 +593,113 @@ func afterPRResult(row prbody.Row) (result, error) {
 	}
 }
 
-// writeTable writes the Markdown table of results to stdout and returns the outcomes it holds.
-func writeTable(results []result, heading func(string) (string, error), stdout io.Writer) (map[string]bool, error) {
+// renderTable is the Markdown table of results and the outcomes it holds.
+func renderTable(results []result, heading func(string) (string, error)) (string, map[string]bool, error) {
 	head, err := heading("evidence_table_head")
 	if err != nil {
-		return nil, err
+		return "", nil, err
 	}
 	lines := []string{head, "|---|---|---|"}
 	seen := map[string]bool{}
 	for _, r := range results {
 		text, err := heading(r.outcome)
 		if err != nil {
-			return nil, err
+			return "", nil, err
 		}
 		lines = append(lines, "| "+cell(r.row.AC)+" | "+text+" | "+cell(r.detail)+" |")
 		seen[r.outcome] = true
 	}
-	_, _ = io.WriteString(stdout, strings.Join(lines, "\n")+"\n")
-	return seen, nil
+	return strings.Join(lines, "\n") + "\n", seen, nil
 }
 
-// run is Run with the configuration error that Python's main turns into exit 3.
-func run(issue int, bodyFile, cwd string, beforePR bool, stdout io.Writer) (int, error) {
+// RowReport is one measured Evidence row; Outcome is one of the outcome keys.
+type RowReport struct {
+	AC, Outcome, Detail string
+}
+
+// Report is what `evidence run` measured. Message is the heading plus the reason at exit 2, or
+// the reason at exit 3; Rows is set at exit 0, 1 and 4.
+type Report struct {
+	Rows    []RowReport
+	Message string
+	// text is the text form on stdout.
+	text string
+}
+
+// rowReports is results as RowReports.
+func rowReports(results []result) []RowReport {
+	rows := make([]RowReport, 0, len(results))
+	for _, r := range results {
+		rows = append(rows, RowReport{AC: r.row.AC, Outcome: r.outcome, Detail: r.detail})
+	}
+	return rows
+}
+
+// tableCode is the exit code of a table with the outcomes seen.
+func tableCode(seen map[string]bool) int {
+	switch {
+	case seen[Fails] || seen[Invalid]:
+		return 1
+	case seen[Unmeasurable]:
+		return 4
+	}
+	return 0
+}
+
+// couldNotCheckReport is the Report of exit 3 with reason.
+func couldNotCheckReport(reason string) Report {
+	return Report{Message: reason, text: "COULD NOT CHECK: " + reason + "\n"}
+}
+
+// run is RunData with the configuration error that Python's main turns into exit 3.
+func run(issue int, bodyFile, cwd string, beforePR bool) (Report, int, error) {
 	text, problem := readBody(bodyFile)
 	if problem != "" {
-		_, _ = fmt.Fprintln(stdout, "COULD NOT CHECK: "+problem)
-		return 3, nil
+		return couldNotCheckReport(problem), 3, nil
 	}
 	if info, err := os.Stat(cwd); err != nil || !info.IsDir() {
-		_, _ = fmt.Fprintf(stdout, "COULD NOT CHECK: --cwd %s is not a directory\n", cwd)
-		return 3, nil
+		return couldNotCheckReport("--cwd " + cwd + " is not a directory"), 3, nil
 	}
 	path, err := config.Path()
 	if err != nil {
-		return 0, err
+		return Report{}, 0, err
 	}
 	c, err := config.Load(path)
 	if err != nil {
-		return 0, err
+		return Report{}, 0, err
 	}
 	heading := func(key string) (string, error) { return config.Heading(key, c.Language) }
 	rows, reason := prbody.EvidenceRows(text, issue)
 	if reason != "" {
-		head, err := heading("evidence_closes_without_block")
-		if err != nil {
-			return 0, err
-		}
-		_, _ = fmt.Fprintln(stdout, head+" "+reason)
-		return 2, nil
+		return noBlockReport(heading, reason)
 	}
 	ghOK, err := anyGHReachable(rows, beforePR)
 	if err != nil {
-		return 0, err
+		return Report{}, 0, err
 	}
 	rc, err := newRowContext(c, issue, cwd, beforePR)
 	if err != nil {
-		return 0, err
+		return Report{}, 0, err
 	}
 	results, err := runRows(rows, cwd, beforePR, ghOK, rc)
 	if err != nil {
-		return 0, err
+		return Report{}, 0, err
 	}
-	seen, err := writeTable(results, heading, stdout)
+	table, seen, err := renderTable(results, heading)
 	if err != nil {
-		return 0, err
+		return Report{}, 0, err
 	}
-	switch {
-	case seen[Fails] || seen[Invalid]:
-		return 1, nil
-	case seen[Unmeasurable]:
-		return 4, nil
+	return Report{Rows: rowReports(results), text: table}, tableCode(seen), nil
+}
+
+// noBlockReport is the Report of exit 2: the body has no Evidence block for the issue.
+func noBlockReport(heading func(string) (string, error), reason string) (Report, int, error) {
+	head, err := heading("evidence_closes_without_block")
+	if err != nil {
+		return Report{}, 0, err
 	}
-	return 0, nil
+	msg := head + " " + reason
+	return Report{Message: msg, text: msg + "\n"}, 2, nil
 }
 
 // couldNotCheck prints a configuration error as Python's main does: exit 3.
@@ -673,30 +708,48 @@ func couldNotCheck(stdout io.Writer, err error) int {
 	return 3
 }
 
+// RunData measures `evidence run` without printing: the Report and the exit code of Run.
+func RunData(issue int, bodyFile, cwd string, beforePR bool) (Report, int) {
+	rep, code, err := run(issue, bodyFile, cwd, beforePR)
+	if err != nil {
+		return couldNotCheckReport(err.Error()), 3
+	}
+	return rep, code
+}
+
 // Run is `evidence run`: the Evidence rows of #issue in bodyFile, run in cwd, as a table on
 // stdout. Exit 0 all hold, 1 a row fails or is invalid, 2 no Evidence block, 3 could not check,
 // 4 a row is not measurable. With beforePR a row with an after-PR Result does not run.
 func Run(issue int, bodyFile, cwd string, beforePR bool, stdout io.Writer) int {
-	rc, err := run(issue, bodyFile, cwd, beforePR, stdout)
-	if err != nil {
-		return couldNotCheck(stdout, err)
+	rep, code := RunData(issue, bodyFile, cwd, beforePR)
+	_, _ = io.WriteString(stdout, rep.text)
+	return code
+}
+
+// CheckData is `evidence check` without printing: exit 0 when the Command cell is allowed,
+// exit 1 with the reason when it is not, and the configuration error with exit 3.
+func CheckData(cell string) (reason string, code int, err error) {
+	argv, reason := SplitCommand(cell)
+	if reason == "" {
+		if reason, err = check(argv, configTestDir, loadUI); err != nil {
+			return "", 3, err
+		}
 	}
-	return rc
+	if reason == "" {
+		return "", 0, nil
+	}
+	return reason, 1, nil
 }
 
 // CheckCell is `evidence check`: exit 0 without output when the Command cell is allowed, exit 1
 // with the reason on stdout when it is not, exit 3 when the configuration cannot be read.
 func CheckCell(cell string, stdout io.Writer) int {
-	argv, reason := SplitCommand(cell)
-	if reason == "" {
-		var err error
-		if reason, err = check(argv, configTestDir, loadUI); err != nil {
-			return couldNotCheck(stdout, err)
-		}
+	reason, code, err := CheckData(cell)
+	switch {
+	case err != nil:
+		return couldNotCheck(stdout, err)
+	case code == 1:
+		_, _ = fmt.Fprintln(stdout, reason)
 	}
-	if reason == "" {
-		return 0
-	}
-	_, _ = fmt.Fprintln(stdout, reason)
-	return 1
+	return code
 }
