@@ -16,19 +16,45 @@ import (
 )
 
 const (
-	defaultGRPC       = "127.0.0.1:4317"
-	defaultHTTP       = "127.0.0.1:4318"
+	defaultGRPC       = hostLoopback + ":4317"
+	defaultHTTP       = hostLoopback + ":4318"
 	defaultMaxSizeMB  = 50
 	defaultMaxAgeDays = 7
 	maxBackups        = 3
 	logsFile          = "lighthouse-logs.jsonl"
 	forwardEnvPrefix  = "LIGHTHOUSE_OTEL_FORWARD_"
+
+	// errorMode is "propagate" on the privacy processors: when an OTTL statement fails, the
+	// batch is dropped with an error instead of passing on unstripped. Data loss over a leak.
+	errorMode = "propagate"
+
+	keyEventName   = "event.name"
+	keyEventKind   = "event.kind"
+	protoHTTP      = schemeHTTP
+	protoGRPC      = "grpc"
+	exporterNop    = "nop"
+	exporterFile   = "file/logs"
+	exporterHTTPFw = "otlphttp/forward"
+	exporterGRPCFw = "otlp/forward"
+	hostLoopback   = "127.0.0.1"
+	sigLogs        = "logs"
+	sigTraces      = "traces"
+	sigMetrics     = "metrics"
+	keyReceivers   = "receivers"
+	keyProcessors  = "processors"
+	keyExporters   = "exporters"
+	keyStatements  = "statements"
+	keyContext     = "context"
+	keyEndpoint    = "endpoint"
+	procBatch      = "batch"
+	suffixLH       = "/lighthouse"
+	schemeHTTP     = "http"
 )
 
 // allowedAttributes are the log-record attributes the ingest reads
 // (internal/telemetry/otel ReadLogAttributes); everything else is dropped by transform/strip.
 var allowedAttributes = []string{
-	"event.name", "event.sequence", "session.id", "model", "event.kind", "cost_usd", "conversation.id",
+	keyEventName, "event.sequence", "session.id", "model", keyEventKind, "cost_usd", "conversation.id",
 	"gen_ai.request.model",
 	"input_tokens", "output_tokens", "cache_read_tokens", "cache_creation_tokens",
 	"gen_ai.usage.input_tokens", "gen_ai.usage.output_tokens", "gen_ai.usage.cache_read.input_tokens",
@@ -92,20 +118,44 @@ func keepPattern(keys []string) string {
 // the name taken from event.name or from the body.
 func filterCondition() string {
 	api := `^(claude_code\\.)?api_request$`
-	return `not (IsMatch(attributes["event.name"], "` + api + `") or IsMatch(body.string, "` + api + `")` +
-		` or ((attributes["event.name"] == "codex.sse_event" or body.string == "codex.sse_event")` +
-		` and attributes["event.kind"] == "response.completed"))`
+	name, kind := `attributes["`+keyEventName+`"]`, `attributes["`+keyEventKind+`"]`
+	// A nil or non-string value must not error: guard each test, so the record falls through
+	// to "not matched" and is dropped.
+	isName := func(want string) string {
+		return `((` + name + ` != nil and IsString(` + name + `) and ` + name + ` == "` + want + `") or (body != nil and IsString(body) and body.string == "` + want + `"))`
+	}
+	matchAPI := `((` + name + ` != nil and IsString(` + name + `) and IsMatch(` + name + `, "` + api + `")) or (body != nil and IsString(body) and IsMatch(body.string, "` + api + `")))`
+	return `not (` + matchAPI + ` or (` + isName("codex.sse_event") + ` and ` + kind + ` != nil and ` + kind + ` == "response.completed"))`
+}
+
+// validate checks the options that Generate cannot repair.
+func validate(o Options) error {
+	if !filepath.IsAbs(o.OtelDir) {
+		return fmt.Errorf("otelcollector: otel_dir %q is not an absolute path", o.OtelDir)
+	}
+	if o.MaxSizeMB < 0 || o.MaxAgeDays < 0 {
+		return fmt.Errorf("otelcollector: rotation limits must not be negative (max size %d MB, max age %d days)", o.MaxSizeMB, o.MaxAgeDays)
+	}
+	return nil
+}
+
+// strip is the transform/strip processor: an allowlist per context.
+func strip() m {
+	keep := func(ctx string, keys []string) m {
+		return m{keyContext: ctx, keyStatements: []string{`keep_matching_keys(attributes, "` + keepPattern(keys) + `")`}}
+	}
+	return m{"error_mode": errorMode, "log_statements": []m{keep("log", allowedAttributes), keep("resource", allowedResourceAttributes)}}
 }
 
 // Generate returns the YAML configuration for otelcol-contrib.
 func Generate(o Options) (string, error) {
-	o = Defaults(o)
-	if !filepath.IsAbs(o.OtelDir) {
-		return "", fmt.Errorf("otelcollector: otel_dir %q is not an absolute path", o.OtelDir)
+	if err := validate(o); err != nil {
+		return "", err
 	}
+	o = Defaults(o)
 	exporters := m{
-		"nop": m{},
-		"file/logs": m{
+		exporterNop: m{},
+		exporterFile: m{
 			"path":                  filepath.Join(o.OtelDir, logsFile),
 			"format":                "json",
 			"create_directory":      true,
@@ -115,9 +165,9 @@ func Generate(o Options) (string, error) {
 	}
 	recv := []string{"otlp"}
 	pipelines := m{
-		"logs/lighthouse":    m{"receivers": recv, "processors": []string{"filter/lighthouse", "transform/strip", "batch"}, "exporters": []string{"file/logs"}},
-		"traces/lighthouse":  m{"receivers": recv, "exporters": []string{"nop"}},
-		"metrics/lighthouse": m{"receivers": recv, "exporters": []string{"nop"}},
+		sigLogs + suffixLH:    m{keyReceivers: recv, keyProcessors: []string{"filter/lighthouse", "transform/strip", procBatch}, keyExporters: []string{exporterFile}},
+		sigTraces + suffixLH:  m{keyReceivers: recv, keyExporters: []string{exporterNop}},
+		sigMetrics + suffixLH: m{keyReceivers: recv, keyExporters: []string{exporterNop}},
 	}
 	if o.Forward != nil {
 		name, exp, err := forwardExporter(o)
@@ -125,22 +175,19 @@ func Generate(o Options) (string, error) {
 			return "", err
 		}
 		exporters[name] = exp
-		for _, sig := range []string{"logs", "traces", "metrics"} {
-			pipelines[sig+"/forward"] = m{"receivers": recv, "processors": []string{"batch"}, "exporters": []string{name}}
+		for _, sig := range []string{sigLogs, sigTraces, sigMetrics} {
+			pipelines[sig+"/forward"] = m{keyReceivers: recv, keyProcessors: []string{procBatch}, keyExporters: []string{name}}
 		}
 	}
 	cfg := m{
-		"receivers": m{"otlp": m{"protocols": m{"grpc": m{"endpoint": o.ReceiverGRPC}, "http": m{"endpoint": o.ReceiverHTTP}}}},
-		"processors": m{
-			"batch":             m{},
-			"filter/lighthouse": m{"error_mode": "ignore", "logs": m{"log_record": []string{filterCondition()}}},
-			"transform/strip": m{"error_mode": "ignore", "log_statements": []m{
-				{"context": "log", "statements": []string{`keep_matching_keys(attributes, "` + keepPattern(allowedAttributes) + `")`}},
-				{"context": "resource", "statements": []string{`keep_matching_keys(attributes, "` + keepPattern(allowedResourceAttributes) + `")`}},
-			}},
+		keyReceivers: m{"otlp": m{"protocols": m{protoGRPC: m{keyEndpoint: o.ReceiverGRPC}, protoHTTP: m{keyEndpoint: o.ReceiverHTTP}}}},
+		keyProcessors: m{
+			procBatch:           m{},
+			"filter/lighthouse": m{"error_mode": errorMode, sigLogs: m{"log_record": []string{filterCondition()}}},
+			"transform/strip":   strip(),
 		},
-		"exporters": exporters,
-		"service":   m{"pipelines": pipelines},
+		keyExporters: exporters,
+		"service":    m{"pipelines": pipelines},
 	}
 	out, err := yaml.Marshal(cfg)
 	if err != nil {
@@ -149,33 +196,54 @@ func Generate(o Options) (string, error) {
 	return string(out), nil
 }
 
-// forwardExporter validates o.Forward and returns the exporter name and body.
-func forwardExporter(o Options) (string, m, error) {
-	f := o.Forward
-	u, err := url.Parse(f.Endpoint)
-	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" || strings.ContainsAny(f.Endpoint, " \t\r\n") {
-		return "", nil, fmt.Errorf("otelcollector: forward endpoint %q is not an http(s) URL", f.Endpoint)
+// parseEndpoint returns the URL of a forward endpoint, or an error when it is no http(s) URL.
+func parseEndpoint(endpoint string) (*url.URL, error) {
+	u, err := url.Parse(endpoint)
+	if err != nil || strings.ContainsAny(endpoint, " \t\r\n") {
+		return nil, fmt.Errorf("otelcollector: forward endpoint %q is not an http(s) URL", endpoint)
 	}
-	if loopsToSelf(u, o.ReceiverGRPC, o.ReceiverHTTP) {
-		return "", nil, fmt.Errorf("otelcollector: forward endpoint %q is the collector's own receiver", f.Endpoint)
+	if (u.Scheme != schemeHTTP && u.Scheme != "https") || u.Hostname() == "" {
+		return nil, fmt.Errorf("otelcollector: forward endpoint %q is not an http(s) URL", endpoint)
 	}
+	return u, nil
+}
+
+// forwardHeaders maps each header name to the env reference of its value.
+func forwardHeaders(names []string) (m, error) {
 	headers := m{}
-	for _, h := range f.HeaderNames {
+	for _, h := range names {
 		if !headerName.MatchString(h) {
-			return "", nil, fmt.Errorf("otelcollector: forward header name %q is invalid", h)
+			return nil, fmt.Errorf("otelcollector: forward header name %q is invalid", h)
 		}
 		env := forwardEnvPrefix + strings.ToUpper(strings.ReplaceAll(h, "-", "_"))
 		headers[h] = "${env:" + env + "}"
 	}
-	exp := m{"endpoint": f.Endpoint}
+	return headers, nil
+}
+
+// forwardExporter validates o.Forward and returns the exporter name and body.
+func forwardExporter(o Options) (string, m, error) {
+	f := o.Forward
+	u, err := parseEndpoint(f.Endpoint)
+	if err != nil {
+		return "", nil, err
+	}
+	if loopsToSelf(u, o.ReceiverGRPC, o.ReceiverHTTP) {
+		return "", nil, fmt.Errorf("otelcollector: forward endpoint %q is the collector's own receiver", f.Endpoint)
+	}
+	headers, err := forwardHeaders(f.HeaderNames)
+	if err != nil {
+		return "", nil, err
+	}
+	exp := m{keyEndpoint: f.Endpoint}
 	if len(headers) > 0 {
 		exp["headers"] = headers
 	}
 	switch f.Protocol {
-	case "", "http":
-		return "otlphttp/forward", exp, nil
-	case "grpc":
-		return "otlp/forward", exp, nil
+	case "", protoHTTP:
+		return exporterHTTPFw, exp, nil
+	case protoGRPC:
+		return exporterGRPCFw, exp, nil
 	}
 	return "", nil, fmt.Errorf("otelcollector: forward protocol %q is not http or grpc", f.Protocol)
 }
@@ -184,7 +252,7 @@ func forwardExporter(o Options) (string, m, error) {
 func loopsToSelf(u *url.URL, receivers ...string) bool {
 	port := u.Port()
 	if port == "" {
-		port = map[string]string{"http": "80", "https": "443"}[u.Scheme]
+		port = map[string]string{schemeHTTP: "80", "https": "443"}[u.Scheme]
 	}
 	host := normalizeHost(u.Hostname())
 	for _, r := range receivers {
@@ -200,7 +268,7 @@ func normalizeHost(h string) string {
 	h = strings.ToLower(h)
 	switch h {
 	case "localhost", "::1", "0.0.0.0", "::", "":
-		return "127.0.0.1"
+		return hostLoopback
 	}
 	return h
 }

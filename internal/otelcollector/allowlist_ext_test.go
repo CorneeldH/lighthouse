@@ -11,17 +11,18 @@ import (
 	"github.com/CorneeldH/lighthouse/internal/telemetry/otel"
 )
 
-func TestAllowedAttributesCoverTranslate(t *testing.T) {
+// keepRegexps returns the compiled keep patterns of the generated transform/strip: log
+// attributes first, resource attributes second.
+func keepRegexps(t *testing.T) []*regexp.Regexp {
+	t.Helper()
 	out, err := otelcollector.Generate(otelcollector.Options{OtelDir: "/x"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The generated keep patterns are the contract: each key the ingest reads must match one.
 	var cfg struct {
 		Processors struct {
 			Strip struct {
 				LogStatements []struct {
-					Context    string   `yaml:"context"`
 					Statements []string `yaml:"statements"`
 				} `yaml:"log_statements"`
 			} `yaml:"transform/strip"`
@@ -31,24 +32,39 @@ func TestAllowedAttributesCoverTranslate(t *testing.T) {
 		t.Fatal(err)
 	}
 	keep := regexp.MustCompile(`^keep_matching_keys\(attributes, "(.*)"\)$`)
-	var pats [][]string
+	var res []*regexp.Regexp
 	for _, ls := range cfg.Processors.Strip.LogStatements {
 		for _, st := range ls.Statements {
 			m := keep.FindStringSubmatch(st)
 			if m == nil {
 				t.Fatalf("statement %q is no keep_matching_keys", st)
 			}
-			pats = append(pats, m)
+			res = append(res, regexp.MustCompile(strings.ReplaceAll(m[1], `\\`, `\`))) // undo the OTTL string escape
 		}
 	}
-	if len(pats) != 2 {
-		t.Fatalf("found %d keep patterns, want 2", len(pats))
+	if len(res) != 2 {
+		t.Fatalf("found %d keep patterns, want 2", len(res))
 	}
+	return res
+}
+
+func TestAllowedAttributesCoverTranslate(t *testing.T) {
+	res := keepRegexps(t)
 	for i, keys := range [][]string{otel.ReadLogAttributes, otel.ReadResourceAttributes} {
-		re := regexp.MustCompile(strings.ReplaceAll(pats[i][1], `\\`, `\`)) // undo the OTTL string escape
 		for _, k := range keys {
-			if !re.MatchString(k) {
+			if !res[i].MatchString(k) {
 				t.Errorf("pattern %d does not keep %q", i, k)
+			}
+		}
+	}
+}
+
+func TestKeepPatternsRejectUnknownKeys(t *testing.T) {
+	unknown := []string{"user.phone", "user.email", "user.id", "organization.id", "event_name", "xevent.name", "event.name.x", "eventXname"}
+	for i, re := range keepRegexps(t) {
+		for _, k := range unknown {
+			if re.MatchString(k) {
+				t.Errorf("pattern %d keeps %q", i, k)
 			}
 		}
 	}

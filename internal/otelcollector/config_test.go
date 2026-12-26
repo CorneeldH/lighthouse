@@ -7,7 +7,18 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
+const (
+	testDir      = "/var/state/otel"
+	testEndpoint = "https://otel.example.invalid:4318"
+	lighthouseP  = "/lighthouse"
+	forwardP     = "/forward"
+	fileLogs     = "file/logs"
+)
+
 type parsed struct {
+	Processors map[string]struct {
+		ErrorMode string `yaml:"error_mode"`
+	} `yaml:"processors"`
 	Exporters map[string]map[string]any `yaml:"exporters"`
 	Service   struct {
 		Pipelines map[string]struct {
@@ -21,7 +32,7 @@ type parsed struct {
 func gen(t *testing.T, o Options) (string, parsed) {
 	t.Helper()
 	if o.OtelDir == "" {
-		o.OtelDir = "/var/state/otel"
+		o.OtelDir = testDir
 	}
 	out, err := Generate(o)
 	if err != nil {
@@ -36,14 +47,14 @@ func gen(t *testing.T, o Options) (string, parsed) {
 
 func TestGenerate_LighthousePipelinesHaveStripAndFilter(t *testing.T) {
 	_, p := gen(t, Options{})
-	logs := p.Service.Pipelines["logs/lighthouse"]
+	logs := p.Service.Pipelines["logs"+lighthouseP]
 	if got := strings.Join(logs.Processors, ","); got != "filter/lighthouse,transform/strip,batch" {
 		t.Errorf("logs processors = %s", got)
 	}
-	if got := strings.Join(logs.Exporters, ","); got != "file/logs" {
+	if got := strings.Join(logs.Exporters, ","); got != fileLogs {
 		t.Errorf("logs exporters = %s", got)
 	}
-	for _, name := range []string{"traces/lighthouse", "metrics/lighthouse"} {
+	for _, name := range []string{"traces" + lighthouseP, "metrics" + lighthouseP} {
 		if got := strings.Join(p.Service.Pipelines[name].Exporters, ","); got != "nop" {
 			t.Errorf("%s exporters = %q, want nop only", name, got)
 		}
@@ -51,9 +62,9 @@ func TestGenerate_LighthousePipelinesHaveStripAndFilter(t *testing.T) {
 }
 
 func TestGenerate_NoFileExporterForTracesAndMetrics(t *testing.T) {
-	_, p := gen(t, Options{Forward: &Forward{Endpoint: "https://otel.example.invalid:4318"}})
+	_, p := gen(t, Options{Forward: &Forward{Endpoint: testEndpoint}})
 	for name := range p.Exporters {
-		if strings.HasPrefix(name, "file") && name != "file/logs" {
+		if strings.HasPrefix(name, "file") && name != fileLogs {
 			t.Errorf("unexpected file exporter %s", name)
 		}
 	}
@@ -61,9 +72,9 @@ func TestGenerate_NoFileExporterForTracesAndMetrics(t *testing.T) {
 
 func TestGenerate_ForwardPipelinesAreUntouched(t *testing.T) {
 	for proto, want := range map[string]string{"": "otlphttp/forward", "http": "otlphttp/forward", "grpc": "otlp/forward"} {
-		_, p := gen(t, Options{Forward: &Forward{Endpoint: "https://otel.example.invalid:4318", Protocol: proto}})
+		_, p := gen(t, Options{Forward: &Forward{Endpoint: testEndpoint, Protocol: proto}})
 		for _, sig := range []string{"logs", "traces", "metrics"} {
-			pl, ok := p.Service.Pipelines[sig+"/forward"]
+			pl, ok := p.Service.Pipelines[sig+forwardP]
 			if !ok {
 				t.Fatalf("%s: no %s/forward pipeline", proto, sig)
 			}
@@ -72,9 +83,12 @@ func TestGenerate_ForwardPipelinesAreUntouched(t *testing.T) {
 			}
 		}
 	}
+}
+
+func TestGenerate_NoForwardWithoutOption(t *testing.T) {
 	out, p := gen(t, Options{})
 	for name := range p.Service.Pipelines {
-		if strings.HasSuffix(name, "/forward") {
+		if strings.HasSuffix(name, forwardP) {
 			t.Errorf("pipeline %s without Forward", name)
 		}
 	}
@@ -85,11 +99,11 @@ func TestGenerate_ForwardPipelinesAreUntouched(t *testing.T) {
 
 func TestGenerate_RejectsLoopToOwnReceiver(t *testing.T) {
 	for _, ep := range []string{"http://127.0.0.1:4318", "http://localhost:4318", "http://localhost:4317", "https://LOCALHOST:4318/v1"} {
-		if _, err := Generate(Options{OtelDir: "/x", Forward: &Forward{Endpoint: ep}}); err == nil {
+		if _, err := Generate(Options{OtelDir: testDir, Forward: &Forward{Endpoint: ep}}); err == nil {
 			t.Errorf("endpoint %s accepted", ep)
 		}
 	}
-	o := Options{OtelDir: "/x", ReceiverHTTP: "127.0.0.1:5000", Forward: &Forward{Endpoint: "http://localhost:5000"}}
+	o := Options{OtelDir: testDir, ReceiverHTTP: "127.0.0.1:5000", Forward: &Forward{Endpoint: "http://localhost:5000"}}
 	if _, err := Generate(o); err == nil {
 		t.Error("custom receiver loop accepted")
 	}
@@ -98,7 +112,7 @@ func TestGenerate_RejectsLoopToOwnReceiver(t *testing.T) {
 func TestGenerate_NeverContainsHeaderValue(t *testing.T) {
 	const token = "Bearer test-token-not-real"
 	t.Setenv("LIGHTHOUSE_OTEL_FORWARD_AUTHORIZATION", token)
-	out, p := gen(t, Options{Forward: &Forward{Endpoint: "https://otel.example.invalid:4318", HeaderNames: []string{"Authorization", "x-api-key"}}})
+	out, p := gen(t, Options{Forward: &Forward{Endpoint: testEndpoint, HeaderNames: []string{"Authorization", "x-api-key"}}})
 	headers, _ := p.Exporters["otlphttp/forward"]["headers"].(map[string]any)
 	if headers["Authorization"] != "${env:LIGHTHOUSE_OTEL_FORWARD_AUTHORIZATION}" || headers["x-api-key"] != "${env:LIGHTHOUSE_OTEL_FORWARD_X_API_KEY}" {
 		t.Errorf("headers = %v", headers)
@@ -109,7 +123,7 @@ func TestGenerate_NeverContainsHeaderValue(t *testing.T) {
 }
 
 func TestGenerate_RejectsBadHeaderName(t *testing.T) {
-	if _, err := Generate(Options{OtelDir: "/x", Forward: &Forward{Endpoint: "https://o.example.invalid", HeaderNames: []string{"a b"}}}); err == nil {
+	if _, err := Generate(Options{OtelDir: testDir, Forward: &Forward{Endpoint: "https://o.example.invalid", HeaderNames: []string{"a b"}}}); err == nil {
 		t.Error("bad header name accepted")
 	}
 }
@@ -136,22 +150,26 @@ func TestGenerate_AllowlistSizes(t *testing.T) {
 	}
 }
 
-func TestGenerate_FileExporterAndDefaults(t *testing.T) {
-	out, p := gen(t, Options{OtelDir: "/state/otel"})
-	f := p.Exporters["file/logs"]
+func TestGenerate_FileExporter(t *testing.T) {
+	_, p := gen(t, Options{OtelDir: "/state/otel"})
+	f := p.Exporters[fileLogs]
 	if f["path"] != "/state/otel/lighthouse-logs.jsonl" || f["format"] != "json" || f["create_directory"] != true || f["directory_permissions"] != "0700" {
-		t.Errorf("file/logs = %v", f)
+		t.Errorf("%s = %v", fileLogs, f)
 	}
 	rot, _ := f["rotation"].(map[string]any)
 	if rot["max_megabytes"] != 50 || rot["max_days"] != 7 || rot["max_backups"] != 3 {
 		t.Errorf("rotation = %v", rot)
 	}
+}
+
+func TestGenerate_ReceiversAndDeterminism(t *testing.T) {
+	out, _ := gen(t, Options{OtelDir: testDir})
 	for _, want := range []string{"127.0.0.1:4317", "127.0.0.1:4318"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("missing %s", want)
 		}
 	}
-	again, _ := Generate(Options{OtelDir: "/state/otel"})
+	again, _ := Generate(Options{OtelDir: testDir})
 	if again != out {
 		t.Error("output not deterministic")
 	}
@@ -176,11 +194,37 @@ func TestGenerate_RejectsRelativeOtelDir(t *testing.T) {
 
 func TestGenerate_RejectsBadEndpoint(t *testing.T) {
 	for _, ep := range []string{"", "ftp://x.example.invalid", "otel.example.invalid:4318", "http://a b.example.invalid", "http://"} {
-		if _, err := Generate(Options{OtelDir: "/x", Forward: &Forward{Endpoint: ep}}); err == nil {
+		if _, err := Generate(Options{OtelDir: testDir, Forward: &Forward{Endpoint: ep}}); err == nil {
 			t.Errorf("endpoint %q accepted", ep)
 		}
 	}
-	if _, err := Generate(Options{OtelDir: "/x", Forward: &Forward{Endpoint: "https://o.example.invalid", Protocol: "udp"}}); err == nil {
+	if _, err := Generate(Options{OtelDir: testDir, Forward: &Forward{Endpoint: "https://o.example.invalid", Protocol: "udp"}}); err == nil {
 		t.Error("protocol udp accepted")
+	}
+}
+
+func TestGenerate_PrivacyProcessorsPropagateErrors(t *testing.T) {
+	_, p := gen(t, Options{})
+	for _, name := range []string{"filter/lighthouse", "transform/strip"} {
+		if got := p.Processors[name].ErrorMode; got != "propagate" {
+			t.Errorf("%s error_mode = %q, want propagate (an OTTL error must drop, not leak)", name, got)
+		}
+	}
+}
+
+func TestGenerate_FilterGuardsNilAndNonString(t *testing.T) {
+	out, _ := gen(t, Options{})
+	for _, want := range []string{`attributes["event.name"] != nil`, "IsString(body)"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("filter lacks guard %q", want)
+		}
+	}
+}
+
+func TestGenerate_RejectsNegativeRotation(t *testing.T) {
+	for _, o := range []Options{{OtelDir: testDir, MaxSizeMB: -1}, {OtelDir: testDir, MaxAgeDays: -1}} {
+		if _, err := Generate(o); err == nil {
+			t.Errorf("%+v accepted", o)
+		}
 	}
 }
