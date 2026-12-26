@@ -77,7 +77,7 @@ func measureMemPressure(path string, b *dispatch.Brake, errOut io.Writer) {
 	case err == nil:
 		b.MemPressurePct = &pct
 	case !errors.Is(err, fs.ErrNotExist):
-		_, _ = fmt.Fprintf(errOut, "memory pressure not measured: %v\n", err)
+		_, _ = fmt.Fprintf(errOut, "lighthouse: memory pressure not measured: %s\n", oneLine(err))
 	}
 }
 
