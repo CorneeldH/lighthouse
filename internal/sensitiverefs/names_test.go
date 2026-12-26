@@ -46,37 +46,55 @@ func TestParseList_BadLineNamesLineNumberOnly(t *testing.T) {
 	}
 }
 
-func TestLoadList_MissingEmptyUnreadable(t *testing.T) {
+func writeList(t *testing.T, dir, content string) {
+	t.Helper()
+	p := ListPath(dir, "o/r")
+	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(p, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestLoadList_Missing(t *testing.T) {
 	dir := t.TempDir()
 	if _, err := LoadList(dir, "o/r", ""); !errors.Is(err, ErrMissing) {
 		t.Errorf("missing: got %v", err)
 	}
-	p := ListPath(dir, "o/r")
+}
+
+func TestLoadList_ListPath(t *testing.T) {
+	p := ListPath(t.TempDir(), "o/r")
 	if filepath.Base(p) != "o__r.txt" || filepath.Base(filepath.Dir(p)) != "sensitive-refs" {
 		t.Errorf("ListPath = %q", p)
 	}
-	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(p, []byte("# only comment\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+}
+
+func TestLoadList_EmptyFileBeatsSecret(t *testing.T) {
+	dir := t.TempDir()
+	writeList(t, dir, "# only comment\n")
 	if _, err := LoadList(dir, "o/r", "person: Bob"); !errors.Is(err, ErrEmpty) {
 		t.Errorf("empty file must win over the secret: got %v", err)
 	}
-	if err := os.WriteFile(p, []byte("person: Alice\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+}
+
+func TestLoadList_FileBeatsSecret(t *testing.T) {
+	dir := t.TempDir()
+	writeList(t, dir, "person: Alice\n")
 	got, err := LoadList(dir, "o/r", "person: Bob")
 	if err != nil || len(got) != 1 || got[0].Value != "Alice" {
 		t.Errorf("file first: got %v, %v", got, err)
 	}
-	// Unreadable: the path is a directory.
-	dir2 := t.TempDir()
-	if err := os.MkdirAll(ListPath(dir2, "o/r"), 0o755); err != nil {
+}
+
+func TestLoadList_Unreadable(t *testing.T) {
+	dir := t.TempDir()
+	// The path is a directory.
+	if err := os.MkdirAll(ListPath(dir, "o/r"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	_, err = LoadList(dir2, "o/r", "person: Bob")
+	_, err := LoadList(dir, "o/r", "person: Bob")
 	if err == nil || errors.Is(err, ErrMissing) || errors.Is(err, ErrEmpty) {
 		t.Errorf("unreadable: got %v", err)
 	}
