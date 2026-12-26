@@ -97,15 +97,6 @@ def streams(video: Path) -> list[dict]:
     return json.loads(done.stdout)["streams"]
 
 
-def files_holding(root: Path, needle: str) -> list[str]:
-    data = needle.encode()
-    return [
-        str(path.relative_to(root))
-        for path in root.rglob("*")
-        if path.is_file() and data in path.read_bytes()
-    ]
-
-
 @dataclass
 class FakeElevenLabs:
     """Answers each text-to-dialogue request with a real mp3 as long as the sentence needs."""
@@ -315,7 +306,9 @@ def test_platform_with_voice(voiced_platform):
     assert sorted(p.name for p in (output / "frames").iterdir())
     report = (output / "report.md").read_text(encoding="utf-8")
     assert VOICE_ID in report
-    assert files_holding(video, KEY) == []
+    assert "sleutel nergens gevonden" in ok(cli("scan", video))
+    for name, text in flow.outputs.items():
+        assert KEY not in text, name
 
 
 @pytest.mark.needs_ffmpeg

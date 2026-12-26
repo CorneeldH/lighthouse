@@ -5,7 +5,7 @@
 #     "playwright>=1.59",
 # ]
 # ///
-"""Make a demo video: `demo_video.py <check|voice|record|build|verify> <video dir>`.
+"""Make a demo video: `demo_video.py <check|voice|record|build|verify|scan> <video dir>`.
 
 Exit codes: 0 good, 1 rejected, 2 wrong usage, 3 could not be run.
 """
@@ -34,7 +34,7 @@ import voice  # noqa: E402
 # The `lighthouse config` keys the engine reads (the config reference lists this file as reader).
 CONFIG_KEYS = ("demo_video.dir", "demo_video.voice_id", "demo_video.model_id")
 
-COMMANDS = ("check", "voice", "record", "build", "verify")
+COMMANDS = ("check", "voice", "record", "build", "verify", "scan")
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -401,6 +401,27 @@ def command_verify(video_dir: Path) -> int:
     return 1 if failures else 0
 
 
+def command_scan(video_dir: Path) -> int:
+    """Fail when the ElevenLabs key stands in any file of the video directory."""
+    try:
+        key = voice.load_key(os.environ, Path.home())
+    except voice.VoiceError as error:
+        print(f"geen bruikbare sleutel: {error}", file=sys.stderr)
+        return 2
+    if not key or len(key) < 8:
+        print("geen bruikbare sleutel om op te scannen", file=sys.stderr)
+        return 2
+    if not (video_dir / "output").is_dir():
+        print(f"output/ ontbreekt in {video_dir}", file=sys.stderr)
+        return 3
+    found = voice.files_holding_key(video_dir, key)
+    if found:
+        print(f"sleutel gevonden in: {', '.join(found)}")
+        return 1
+    print("sleutel nergens gevonden")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     if not args.video_dir.is_dir():
@@ -416,6 +437,8 @@ def main(argv: list[str] | None = None) -> int:
         return command_record(args.video_dir, args.part)
     if args.command == "build":
         return command_build(args.video_dir, args.silent)
+    if args.command == "scan":
+        return command_scan(args.video_dir)
     return command_verify(args.video_dir)
 
 
