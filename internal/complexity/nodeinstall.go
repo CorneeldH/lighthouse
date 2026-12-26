@@ -74,7 +74,13 @@ func ensureMeasureSet(env Env) (string, error) {
 	if err := installMeasureSet(env, tmp); err != nil {
 		return "", err
 	}
-	return dir, promoteMeasureSet(tmp, dir)
+	if err := promoteMeasureSet(tmp, dir); err != nil {
+		return "", err
+	}
+	if !measureSetComplete(dir) {
+		return "", fmt.Errorf("the measurement set in %s is incomplete after npm ci; remove it and retry", dir)
+	}
+	return dir, nil
 }
 
 // promoteMeasureSet renames the finished install tmp to dir. An incomplete dir from an earlier

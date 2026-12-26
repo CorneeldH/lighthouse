@@ -119,8 +119,8 @@ type execCall struct {
 	argv []string
 }
 
-func fakeEnv(root string, calls *[]execCall, out []byte, code int) Env {
-	return Env{Root: root, CacheDir: os.TempDir(), LookPath: npxFound, Exec: func(dir string, argv []string, _ []string) ([]byte, []byte, int, error) {
+func fakeEnv(t *testing.T, root string, calls *[]execCall, out []byte, code int) Env {
+	return Env{Root: root, CacheDir: t.TempDir(), LookPath: npxFound, Exec: func(dir string, argv []string, _ []string) ([]byte, []byte, int, error) {
 		*calls = append(*calls, execCall{dir, argv})
 		return out, nil, code, nil
 	}}
@@ -134,7 +134,7 @@ func npxFound(name string) (string, error) { return "/usr/bin/" + name, nil }
 func TestMeasureNodeNodeMissing(t *testing.T) {
 	root := nodeRoot(t, `{"devDependencies":{"eslint-plugin-sonarjs":"4.2.3"}}`, true)
 	var calls []execCall
-	env := fakeEnv(root, &calls, nil, 0)
+	env := fakeEnv(t, root, &calls, nil, 0)
 	env.LookPath = func(name string) (string, error) {
 		if name == "node" {
 			return "", exec.ErrNotFound
@@ -175,7 +175,7 @@ func TestMeasureNodeNpxMissingOnFallback(t *testing.T) {
 func TestMeasureNodeWithoutNodeModules(t *testing.T) {
 	root := nodeRoot(t, `{"devDependencies":{"eslint-plugin-sonarjs":"4.2.3"}}`, false)
 	var calls []execCall
-	scores, unchecked, err := MeasureNode(".", fakeEnv(root, &calls, nil, 0))
+	scores, unchecked, err := MeasureNode(".", fakeEnv(t, root, &calls, nil, 0))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -196,7 +196,7 @@ func TestMeasureNodeWithoutPinnedPlugin(t *testing.T) {
 			root := nodeRoot(t, pkg, true)
 			var calls []execCall
 			out := []byte(`[{"filePath":` + jsonString(t, filepath.Join(root, "a.ts")) + `,"messages":[{"ruleId":"complexity","message":"Function 'f' has a complexity of 12. Maximum allowed is 10.","line":2}]}]`)
-			scores, unchecked, err := MeasureNode(".", fakeEnv(root, &calls, out, 1))
+			scores, unchecked, err := MeasureNode(".", fakeEnv(t, root, &calls, out, 1))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -221,7 +221,7 @@ func TestMeasureNodeWithoutPinnedPlugin(t *testing.T) {
 // TestMeasureNodeArgv pins the argv of the fallback run, the eslint CLI through npx.
 func TestMeasureNodeArgv(t *testing.T) {
 	var calls []execCall
-	env := fakeEnv(t.TempDir(), &calls, fixture(t), 1)
+	env := fakeEnv(t, t.TempDir(), &calls, fixture(t), 1)
 	if _, err := runESLintCLI("/p", true, env); err != nil {
 		t.Fatal(err)
 	}
@@ -393,7 +393,7 @@ func TestMeasureNodeFatalMessageIsUnchecked(t *testing.T) {
 	root := nodeRoot(t, `{"devDependencies":{"eslint-plugin-sonarjs":"4.2.3"}}`, true)
 	out := []byte(`[{"filePath":` + jsonString(t, filepath.Join(root, "src", "bad.tsx")) + `,"messages":[{"ruleId":null,"fatal":true,"severity":2,"message":"Parsing error: Unexpected token","line":7}]}]`)
 	var calls []execCall
-	scores, unchecked, err := MeasureNode(".", fakeEnv(root, &calls, out, 1))
+	scores, unchecked, err := MeasureNode(".", fakeEnv(t, root, &calls, out, 1))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -413,7 +413,7 @@ func TestMeasureNodeNonFatalNullRuleIsNotUnchecked(t *testing.T) {
 		`{"ruleId":null,"severity":1,"message":"'/*eslint-disable*/' has no effect because you have 'noInlineConfig' setting in your config.","line":1},` +
 		`{"ruleId":"complexity","severity":2,"message":"Function 'f' has a complexity of 12. Maximum allowed is 10.","line":3}]}]`)
 	var calls []execCall
-	scores, unchecked, err := MeasureNode(".", fakeEnv(root, &calls, out, 1))
+	scores, unchecked, err := MeasureNode(".", fakeEnv(t, root, &calls, out, 1))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -428,7 +428,7 @@ func TestMeasureNodeNonFatalNullRuleIsNotUnchecked(t *testing.T) {
 func TestMeasureNodeBadJSONKeepsOtherUnchecked(t *testing.T) {
 	root := nodeRoot(t, `{}`, true)
 	var calls []execCall
-	_, unchecked, err := MeasureNode(".", fakeEnv(root, &calls, []byte("not json"), 1))
+	_, unchecked, err := MeasureNode(".", fakeEnv(t, root, &calls, []byte("not json"), 1))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -454,7 +454,7 @@ func TestMeasureNodeRepoStopsWhenBudgetIsSpent(t *testing.T) {
 	root := nodeRoot(t, `{"name":"x"}`, true)
 	gitIn(t, root, []string{"init", "-q"}, []string{"add", "package.json"})
 	var calls []execCall
-	env := fakeEnv(root, &calls, []byte("[]"), 0)
+	env := fakeEnv(t, root, &calls, []byte("[]"), 0)
 	env.deadline = time.Now().Add(-time.Second)
 	_, unchecked, err := measureNodeRepo(root, env)
 	if err != nil || len(calls) != 0 || len(unchecked) != 1 || !strings.Contains(unchecked[0].Reason, "time budget") {
@@ -514,7 +514,7 @@ func TestMeasureNodeRepoOneRootFailsOneSucceeds(t *testing.T) {
 	out := []byte(`[{"filePath":` + jsonString(t, filepath.Join(root, "b", "x.js")) + `,"messages":[` +
 		`{"ruleId":"complexity","message":"Function 'f' has a complexity of 12. Maximum allowed is 10.","line":3}]}]`)
 	var calls []execCall
-	scores, unchecked, err := measureNodeRepo(root, fakeEnv(root, &calls, out, 1))
+	scores, unchecked, err := measureNodeRepo(root, fakeEnv(t, root, &calls, out, 1))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -534,7 +534,7 @@ func TestMeasureNodeRepoOneRootFailsOneSucceeds(t *testing.T) {
 func TestMeasureNodeRepoZeroRoots(t *testing.T) {
 	root := nodeGitRepo(t, map[string]string{"README.md": "x"})
 	var calls []execCall
-	scores, unchecked, err := measureNodeRepo(root, fakeEnv(root, &calls, nil, 0))
+	scores, unchecked, err := measureNodeRepo(root, fakeEnv(t, root, &calls, nil, 0))
 	if err != nil || len(scores) != 0 || len(unchecked) != 0 || len(calls) != 0 {
 		t.Errorf("scores %v, unchecked %v, err %v, calls %v; want nothing at all", scores, unchecked, err, calls)
 	}

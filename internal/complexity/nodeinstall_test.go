@@ -171,3 +171,39 @@ func TestCacheRootXDG(t *testing.T) {
 		t.Errorf("CacheDir: got %q, %v", got, err)
 	}
 }
+
+// An npm that exits 0 without installing eslint must not end as a usable measurement set.
+func TestEnsureMeasureSetFailsWithoutEslintAfterInstall(t *testing.T) {
+	var calls []execCall
+	env := installEnv(t, &calls, 0, "", false)
+	if dir, err := ensureMeasureSet(env); err == nil {
+		t.Errorf("dir %q, err nil; want an incomplete-install error", dir)
+	}
+}
+
+// A complete dir placed by a concurrent run wins: the rename fails and is not an error.
+func TestPromoteMeasureSetKeepsConcurrentDir(t *testing.T) {
+	base := t.TempDir()
+	dir := filepath.Join(base, "final")
+	tmp := filepath.Join(base, "tmp")
+	for _, d := range []string{dir, tmp} {
+		if err := os.MkdirAll(filepath.Join(d, "node_modules", "eslint"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		for _, f := range []string{completeMarker, "node_modules/eslint/package.json"} {
+			if err := os.WriteFile(filepath.Join(d, f), nil, 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if err := os.WriteFile(filepath.Join(tmp, "package.json"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "marker-from-first"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := promoteMeasureSet(tmp, dir); err != nil {
+		t.Fatalf("err = %v; want the concurrent dir kept", err)
+	}
+	requireFiles(t, dir, "marker-from-first")
+}
