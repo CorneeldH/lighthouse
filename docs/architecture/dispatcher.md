@@ -37,7 +37,7 @@ packages:
 | [internal/designmetrics/designmetricstest](../../internal/designmetrics/designmetricstest) | Package designmetricstest builds git fixtures for the design-metrics tests: a bare origin and a clone of it, with commits at fixed dates. |
 | [internal/dispatch](../../internal/dispatch) | Package dispatch turns forge reads into the per-repo snapshot a tick decides on. |
 | [internal/experiment](../../internal/experiment) | Package experiment decides whether a trajectory (repo + issue) takes part in an explore/exploit experiment. |
-| [internal/meminfo](../../internal/meminfo) | Package meminfo reads available memory from a /proc/meminfo-shaped file. |
+| [internal/meminfo](../../internal/meminfo) | Package meminfo reads available memory from a /proc/meminfo-shaped file and the memory pressure (PSI full avg60) from a /proc/pressure/memory-shaped file. |
 | [internal/nodeapi](../../internal/nodeapi) | Package nodeapi is the wire contract between the tick and lighthouse serve on a kenn-forge node: the route paths, the version and the bodies both sides share. |
 | [internal/nodeserve](../../internal/nodeserve) | Package nodeserve is the node-API of lighthouse serve on a kenn-forge node: what the tick does locally on self, serve does here for a run on this node. |
 | [internal/pusher](../../internal/pusher) | Package pusher is the deterministic step that pushes workflow changes for a controller run: the run's worktree is untrusted input, so every check reads the pusher's own bare clone. |
@@ -156,7 +156,8 @@ Decision comment plus that row: the comment is posted before the action, and a f
 - A launch that may have started an agent (a timeout) is never repeated and gets no Returned, `internal/workplace/kennforge/adapter_test.go:TestSpawnTimeoutNeverRespawns`.
 - Starts go by priority band (`P0`, then `P1` or unknown, `P2` last), then weight, then time, `internal/dispatch/decide_order_test.go:TestStartOrderP2LastDespiteWeight`.
 - An unreadable `components.toml` makes a repo not dispatchable, never a silent review knob, `internal/repoconfig/repoconfig_test.go:TestLoadBrokenComponentsSetsControllerErr`.
-- An unmeasured brake reading keeps the brake closed, also for a node with unreadable markers, `internal/dispatch/brake_test.go:TestBrakeClosesNodeWithUnmeasuredMarkers`.
+- An unmeasured brake reading keeps the brake closed (except the memory pressure, see below), also for a node with unreadable markers, `internal/dispatch/brake_test.go:TestBrakeClosesNodeWithUnmeasuredMarkers`.
+- A start or resume is deferred while PSI `full` avg60 is at or above `dispatch.max_mem_pressure_pct` (default 5.0, `0` = off), and an unmeasured pressure keeps the brake open: the explicit exception to the previous rule, `internal/dispatch/brake_test.go:TestBrakeMemPressure`.
 - A usage resume of a parked run takes no slot and posts nothing, but counts for memory, `internal/dispatch/brake_test.go:TestBrakeParkedResume`.
 - A closing run frees its slot in the same tick only when the next tick would no longer count it, `internal/dispatch/decide_freed_test.go:TestFreesSlot`.
 - A bad location label defers the start instead of falling back to the default profile, and a resume stays on its node, `internal/dispatch/placement_test.go:TestPlacementResumeKeepsNode`.
@@ -225,6 +226,7 @@ Decision comment plus that row: the comment is posted before the action, and a f
 - Deny rules or a git worktree as the triage read boundary: a denylist is never complete and a worktree reads as running work; a throwaway export is the boundary.
 - An interactive claude in tmux for the local adapter: it needs a pty, a state hook and a trust edit; a detached `claude -p` is `working` while alive.
 - PR comments in the GraphQL board query: the cost multiplies by every PR of every item.
+- `SwapFree` or `some` pressure as the memory-pressure signal: swap at 98 % with PSI 0.0 is a calm host, and `full` is the time all tasks stall; `avg60` follows a sustained state where `avg10` jumps on a spike and `avg300` reacts late. The 10.1 of the issue fixture is an assumed value and the default 5.0 a chosen one, not derived from measurements. Ruling AC4: a host with PSI above 5.0 and no key stops starting; the brake is on by default where PSI is readable.
 - A memory brake on another node: forge reports no memory per node, so `slots` is the rule.
 - The ACP lane or a push channel for a remote run: a failed push looks like silence, and the argument contract would depend on forge.
 - A timer or process per scheduled job: it bypasses the workplace and the brake.

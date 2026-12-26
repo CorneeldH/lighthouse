@@ -1720,10 +1720,26 @@ host. Per kandidaat, in deze volgorde; de eerste dichte rem geeft de uitstelteks
 | Pauze | de pauzevlag geldt (zie *Pauze*) | geen: de start valt weg, zonder defer |
 | Usage | niet gemeten, of `session_pct` >= `halt_pct_session`, of `week_pct` >= `halt_pct_week` | `usage: not measured`, met een bekende fout `usage: not measured (since 16:05: no session window in /usage output)`, of `usage: session 87%, week 40%` |
 | Geheugen | `MemAvailable` niet gemeten, of `MemAvailable - n x reserve_per_run_gb < min_mem_available_gb` | `memory: MemAvailable not measured` of `memory: MemAvailable 9.5 GiB - 1 x 3 GiB < 8 GiB` |
+| Geheugendruk | PSI `full` `avg60` (uit `/proc/pressure/memory`) >= `max_mem_pressure_pct`; `0` = uit; niet gemeten = open | `memory: pressure full avg60 10.1 % >= 5.0 %` |
 | Plekken | `in_use` plus de al toegelaten starts >= `slots` | `slots: 4 of 4 in use` |
 | Software | profiel `software`, en `software_in_use` plus de al toegelaten software-starts >= `max_software` | `software: 2 of 2 in use` |
 
 - Triage gebruikt dezelfde uitsteltekst voor de usage-rem.
+- **Geheugendruk.** De rem stelt een start of hervatting uit als de geheugendruk van de host hoog is,
+  ook als `MemAvailable` ruim genoeg is. Hij meet `some`/`full` niet maar alleen de regel `full` van
+  `/proc/pressure/memory` (PSI): het deel van de tijd dat alle taken tegelijk op geheugen wachten. Reden
+  voor `full` boven `SwapFree`: swap die voor 98 % vol staat bij PSI 0.0 is een host die rustig loopt,
+  en die mag de rem niet sluiten; de druk zelf is wat de host vertraagt. Reden voor `avg60` boven
+  `avg10` of `avg300`: `avg10` springt op een korte piek (een build die even aanzwelt) en `avg300`
+  reageert te laat; een minuut volgt een aanhoudende toestand en negeert een piek. Dezelfde rem geldt
+  niet voor een handmatige start, een run op een node, een lopende run (die wordt nooit gestopt) of een
+  close- of post-actie. Een niet gemeten druk laat de rem open: een ontbrekend `/proc/pressure/memory`
+  (een kernel zonder PSI) zonder melding, een onleesbaar of onleesbaar-te-ontleden bestand met één
+  regel op stderr. Dat is een bewuste uitzondering op "niet gemeten sluit de rem" voor de andere
+  remmen, omdat een host zonder PSI anders nooit meer start. De waarde 10.1 in de fixture van het
+  issue is een aangenomen waarde en de standaard 5.0 is een gekozen waarde, niet afgeleid uit metingen.
+- **Ruling AC4.** Een host met PSI boven 5.0 en zonder sleutel `max_mem_pressure_pct` stopt met
+  starten: de rem staat standaard aan waar PSI leesbaar is. Wie dat niet wil, zet de sleutel op `0`.
 - Een run op een node (zie *Nodes* hieronder) kent een eigen rem: geen geheugentoets (het geheugen is
   niet van deze host) en de plekken van die node in plaats van `slots`. De pauze, usage en software
   gelden voor elke run. Uitstelteksten: `slots: 2 of 2 in use on <naam>` en, als het profiel zijn node
@@ -1864,6 +1880,7 @@ repos = ["/home/me/repositories/lighthouse"]  # absolute paden van de main check
 slots = 4                    # lopende plus geparkeerde runs op de host
 max_software = 2             # runs tegelijk in het Software-profiel
 min_mem_available_gb = 8     # rem: MemAvailable - n x reserve >= min
+max_mem_pressure_pct = 5.0   # rem: PSI full avg60 < dit percentage; 0 = uit
 reserve_per_run_gb = 3       # reserve per lopende run
 night = "21:00-08:00"        # venster voor `when: night`, lokale tijd
 max_runtime = "8h"           # bovengrens per run
@@ -2041,7 +2058,7 @@ dat tijdens een run wijzigt, verplaatst die run dus niet. Een locatielabel dat n
 `locatie <waarde> onbekend` en `meer dan één locatielabel`. `[controller.locations]` zonder
 `[controller]` is een fout.
 
-`slots` en `max_software` zijn minstens 1, `min_mem_available_gb` en `reserve_per_run_gb` minstens 0.
+`slots` en `max_software` zijn minstens 1, `min_mem_available_gb`, `reserve_per_run_gb` en `max_mem_pressure_pct` minstens 0 (een negatieve waarde is een fout; `max_mem_pressure_pct = 0` zet de drukrem uit).
 `repos` mag alleen absolute paden bevatten. Per rechtenprofiel kan `[dispatch.profiles.<naam>]` staan;
 de spec beschrijft de sleutels.
 
