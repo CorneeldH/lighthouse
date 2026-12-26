@@ -414,7 +414,11 @@ def command_scan(video_dir: Path) -> int:
     if not (video_dir / "output").is_dir():
         print(f"output/ ontbreekt in {video_dir}", file=sys.stderr)
         return 3
-    found = voice.files_holding_key(video_dir, key)
+    try:
+        found = voice.files_holding_key(video_dir, key)
+    except OSError as error:
+        print(f"kon {error.filename or video_dir} niet lezen: {error.strerror}", file=sys.stderr)
+        return 3
     if found:
         print(f"sleutel gevonden in: {', '.join(found)}")
         return 1

@@ -48,6 +48,7 @@ def write(video: Path, target: Path) -> Path:
     seconds = duration(mp4)
     picture = video_duration(mp4)
     for filename, fraction in FRAMES:
+        (target / filename).unlink(missing_ok=True)
         moment = max(picture - 0.1, 0.0) if fraction is None else picture * fraction
         subprocess.run(
             ["ffmpeg", "-v", "error", "-y", "-ss", f"{moment:.3f}", "-i", str(mp4)]

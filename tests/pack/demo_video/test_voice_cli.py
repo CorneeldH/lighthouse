@@ -1,6 +1,9 @@
 """The `voice` command of `demo_video.py`: wiring of config, key and options."""
 
 import json
+import os
+
+import pytest
 
 import demo_video
 import voice
@@ -161,7 +164,9 @@ def test_scan_never_prints_the_key(tmp_path, monkeypatch, capsys):
 def test_scan_reads_key_from_key_file(tmp_path, monkeypatch, capsys):
     video = scan_video(tmp_path, monkeypatch)
     monkeypatch.delenv("ELEVENLABS_API_KEY")
-    path = tmp_path / "home" / ".config" / "lighthouse" / "elevenlabs.env"
+    home = tmp_path.parent / f"{tmp_path.name}-home"
+    monkeypatch.setattr(demo_video.Path, "home", lambda: home)
+    path = home / ".config" / "lighthouse" / "elevenlabs.env"
     path.parent.mkdir(parents=True)
     path.write_text(f"ELEVENLABS_API_KEY={SCAN_KEY}\n")
     path.chmod(0o600)
@@ -170,3 +175,23 @@ def test_scan_reads_key_from_key_file(tmp_path, monkeypatch, capsys):
     seen = capsys.readouterr()
     assert "output/nl.srt" in seen.out
     assert SCAN_KEY not in seen.out + seen.err
+
+
+def test_scan_key_length_boundary(tmp_path, monkeypatch):
+    video = scan_video(tmp_path, monkeypatch, key="a" * 7)
+    assert demo_video.main(["scan", str(video)]) == 2
+    monkeypatch.setenv("ELEVENLABS_API_KEY", "a" * 8)
+    assert demo_video.main(["scan", str(video)]) == 0
+
+
+@pytest.mark.skipif(os.name == "nt" or os.geteuid() == 0, reason="needs a file that cannot be read")
+def test_scan_exit_3_when_a_file_cannot_be_read(tmp_path, monkeypatch, capsys):
+    video = scan_video(tmp_path, monkeypatch)
+    secret = video / "output" / "locked.bin"
+    secret.write_bytes(b"x")
+    secret.chmod(0)
+    try:
+        assert demo_video.main(["scan", str(video)]) == 3
+    finally:
+        secret.chmod(0o600)
+    assert "locked.bin" in capsys.readouterr().err
