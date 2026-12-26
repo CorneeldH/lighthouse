@@ -17,7 +17,7 @@ import (
 )
 
 // usage is the line for a wrong number or key; exit 1, without a forge call.
-const usage = "state: usage: lighthouse state show <nr> | label <nr> <key> | return <nr> <key> | restore <nr>; key is one of "
+const usage = "state: usage: lighthouse state show <nr> | label <nr> <key> | return <nr> <key> | restore <nr> | answer <nr> --question <id> | done <nr>; key is one of "
 
 // boardSkipped is the board line of return in a repo without [forge.board].
 const boardSkipped = "board: skipped — no [forge.board] configured"

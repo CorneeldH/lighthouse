@@ -3,6 +3,7 @@ package cli
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -333,5 +334,93 @@ func TestStateRestore(t *testing.T) {
 				t.Errorf("writes = %v, want %v", got, tc.writes)
 			}
 		})
+	}
+}
+
+const (
+	stateDoQuestion = "🤖 Vraag\nneed: do\n\nZet de secret DEPLOY_KEY."
+	stateActionLbl  = "3-needs-action"
+)
+
+// answerState is a fake GitHub with issue 7 in needs_action over an open need: do Vraag
+// (comment id 1, by "bot"), a host.toml that trusts the admin role, and "bot" as the token login.
+func answerState(t *testing.T) *forgetest.Server {
+	t.Helper()
+	hostToml := filepath.Join(t.TempDir(), "host.toml")
+	if err := os.WriteFile(hostToml, []byte("[dispatch]\nanswer_permissions = [\"admin\"]\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("LIGHTHOUSE_HOST_TOML", hostToml)
+	stateToml(t, stateLabels, false)
+	srv := stateServer(t, []string{stateActionLbl}, "", "")
+	srv.Login = "bot"
+	srv.Roles = map[string]string{"bot": "admin"}
+	srv.AddComment(7, "bot", stateDoQuestion) // the first comment of the fake: id 1
+	return srv
+}
+
+// lastBody is the body of the last comment on issue 7.
+func lastBody(srv *forgetest.Server) string {
+	posted := bodies(srv, 7)
+	return posted[len(posted)-1]
+}
+
+// Classification: logic. Red when `state answer` posts no comment, or another text than the
+// answer to the open Vraag.
+func TestStateAnswerPostsComment(t *testing.T) {
+	srv := answerState(t)
+	code, out, errOut := runState(t, srv, nil, "answer", "7", "--question", "1", "--text", "klaar")
+	if code != 0 || errOut != "" {
+		t.Fatalf("state answer = %d, %q, stderr %q; want 0", code, out, errOut)
+	}
+	if got, want := stateWrites(srv), []string{"POST /repos/Owner/repo/issues/7/comments"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("writes = %v, want %v", got, want)
+	}
+	if got := lastBody(srv); got != "klaar" {
+		t.Errorf("posted body = %q, want %q", got, "klaar")
+	}
+}
+
+// Classification: logic. Red when a refusal does not print its reason on stdout with exit 1, or
+// writes anything.
+func TestStateAnswerRefusalExit1(t *testing.T) {
+	srv := answerState(t)
+	code, out, _ := runState(t, srv, nil, "answer", "7", "--question", "2", "--text", "klaar")
+	if want := "de Vraag op #7 is niet meer de open Vraag: laad de inbox opnieuw\n"; code != 1 || out != want {
+		t.Errorf("state answer = %d, %q; want 1, %q", code, out, want)
+	}
+	if got := stateWrites(srv); got != nil {
+		t.Errorf("writes = %v, want none", got)
+	}
+}
+
+// Classification: logic. Red when `state done` with a question does not post `gedaan`, or
+// `state done` without one does not take needs_action off and keep the rest.
+func TestStateDoneRemovesLabel(t *testing.T) {
+	srv := answerState(t)
+	srv.Comments = nil
+	srv.Issues = stateServer(t, []string{stateActionLbl, "2-area:x"}, "", "").Issues
+	code, out, errOut := runState(t, srv, nil, "done", "7")
+	if code != 0 || errOut != "" {
+		t.Fatalf("state done = %d, %q, stderr %q; want 0", code, out, errOut)
+	}
+	if got := stateWrites(srv); len(got) != 1 || strings.Contains(got[0], "comments") {
+		t.Errorf("writes = %v, want one label write", got)
+	}
+	for _, p := range srv.Posts {
+		if strings.Contains(fmt.Sprint(p.Body), stateActionLbl) {
+			t.Errorf("write %s %s still names needs_action", p.Method, p.Path)
+		}
+	}
+}
+
+func TestStateDoneQuestionPostsGedaan(t *testing.T) {
+	srv := answerState(t)
+	code, out, errOut := runState(t, srv, nil, "done", "7", "--question", "1")
+	if code != 0 {
+		t.Fatalf("state done = %d, %q, stderr %q; want 0", code, out, errOut)
+	}
+	if got := lastBody(srv); got != "gedaan" {
+		t.Errorf("posted body = %q, want gedaan", got)
 	}
 }
