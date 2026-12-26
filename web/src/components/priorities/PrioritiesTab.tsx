@@ -4,6 +4,7 @@ import { EmptyState } from '@/components/EmptyState'
 import { Panel } from '@/components/Panel'
 import { SourceNotices } from '@/components/SourceNotices'
 import { useMilestoneRanks, usePriorities } from '@/lib/queries'
+import { sourcesSettled } from '@/lib/sourcePoll'
 import {
   buildGraph,
   depsInView,
@@ -30,6 +31,10 @@ import { StatusView } from './StatusView'
 function chosenRepos(stored: string[] | null, slugs: string[]): Set<string> {
   return new Set(stored === null ? slugs : slugs.filter((s) => stored.includes(s)))
 }
+
+// What the tab says while none of the selected repos has data to show and one of them still loads,
+// refreshes or failed: the views would claim an emptiness that may not hold (UI-16).
+const PENDING = { what: 'Nothing yet in the repos read so far.', next: 'A repo that is still loading or failed to refresh is named above.' }
 
 // Whether a stored choice names only slugs the server no longer knows: it then counts as all on.
 function onlyStale(stored: string[] | null, slugs: string[]): boolean {
@@ -171,6 +176,7 @@ export function PrioritiesTab(): JSX.Element {
     // Status shows no legend, so nothing is dimmed there; the choice waits for the other views.
     highlight: prefs.view === 'status' ? null : highlight }
   const empty = data !== undefined && slugs.length === 0
+  const pending = !repos.some((r) => selected.has(r.slug)) && !sourcesSettled(sources, selected)
   const View = prefs.view === 'deps' ? DepsView : prefs.view === 'milestones' ? MilestonesView : StatusView
   return (
     <div className="w-full">
@@ -208,7 +214,13 @@ export function PrioritiesTab(): JSX.Element {
                 {ranks.error}
               </p>
             )}
-            {selected.size === 0 ? <EmptyState what="No repo selected." next="Pick a repo in the toolbar to see its issues." /> : <View {...props} />}
+            {selected.size === 0 ? (
+              <EmptyState what="No repo selected." next="Pick a repo in the toolbar to see its issues." />
+            ) : pending ? (
+              <EmptyState {...PENDING} />
+            ) : (
+              <View {...props} />
+            )}
           </>
         )}
       </Panel>

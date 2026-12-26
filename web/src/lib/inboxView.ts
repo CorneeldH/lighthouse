@@ -1,4 +1,5 @@
 import type { InboxData, InboxItem } from './api'
+import { sourcesSettled } from './sourcePoll'
 
 export interface EmptyText {
   what: string
@@ -66,8 +67,7 @@ function sharedEmpty(data: InboxData | undefined, selected: ReadonlySet<string>)
   const sources = data?.sources ?? []
   if (sources.length === 0) return NO_REPOS
   if (selected.size === 0) return NONE
-  const settled = sources.filter((s) => selected.has(s.slug)).every((s) => s.state === 'ready' && !s.refreshing)
-  return settled ? undefined : PENDING
+  return sourcesSettled(sources, selected) ? undefined : PENDING
 }
 
 // The empty texts of both stacks. A filter makes the stack point at the filter, the milestone focus

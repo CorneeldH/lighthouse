@@ -12,3 +12,9 @@ export function sourcePollInterval(sources: readonly SourceStatus[], requested: 
   if (mine.some((s) => s.state === 'failed')) return FAILED_POLL_MS
   return normalMs
 }
+
+// Whether every requested repo is ready and current: until then an empty page may only be empty
+// for now, so it never claims that nothing is there.
+export function sourcesSettled(sources: readonly SourceStatus[], requested: ReadonlySet<string>): boolean {
+  return sources.filter((s) => requested.has(s.slug)).every((s) => s.state === 'ready' && !s.refreshing)
+}

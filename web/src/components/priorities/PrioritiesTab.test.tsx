@@ -233,6 +233,46 @@ describe('PrioritiesTab', () => {
       expect(screen.queryByText('a/y: loading…')).toBeNull()
     })
 
+    // The empty text each view gives when it has nothing: a claim that is false while a repo loads.
+    const viewEmpty: Record<string, () => boolean> = {
+      deps: () => screen.queryByText('No open dependencies between these issues.') !== null,
+      milestones: () => screen.queryByText('No open milestones.') !== null,
+      status: () => screen.queryAllByTestId('status-empty').length > 0,
+    }
+    const unsettled: Record<string, Source> = {
+      loading: { slug: 'a/x', state: 'loading', refreshing: false },
+      failed: { slug: 'a/x', state: 'failed', refreshing: false, error: 'forge GET: deadline exceeded' },
+      refreshing: { slug: 'a/x', state: 'ready', refreshing: true },
+    }
+    for (const view of Object.keys(viewEmpty)) {
+      for (const [state, source] of Object.entries(unsettled)) {
+        it(`[UI-16] ${view}: nothing to show while a/x is ${state} gives the pending text, not the empty view`, async () => {
+          localStorage.setItem('lighthouse.priorities', JSON.stringify({ view }))
+          stub(() => json({ repos: [], runs: [], sources: [source] }))
+          renderTab()
+          expect(await within(await screen.findByRole('region', { name: 'Priorities' })).findByText('Nothing yet in the repos read so far.')).toBeTruthy()
+          expect(screen.getByText('A repo that is still loading or failed to refresh is named above.')).toBeTruthy()
+          expect(viewEmpty[view]()).toBe(false)
+        })
+      }
+
+      it(`[UI-16] ${view}: every repo ready and nothing to show keeps the empty text of the view`, async () => {
+        localStorage.setItem('lighthouse.priorities', JSON.stringify({ view }))
+        stub(() => json({ repos: [{ slug: 'a/x', issues: [], milestones: [] }], runs: [], sources: [ready('a/x')] }))
+        renderTab()
+        await screen.findByTestId(`view-${view}`)
+        expect(viewEmpty[view]()).toBe(true)
+        expect(screen.queryByText('Nothing yet in the repos read so far.')).toBeNull()
+      })
+    }
+
+    it('a repo with data shows its view while another repo still loads', async () => {
+      stub(() => json({ ...PRIORITIES, repos: [PRIORITIES.repos[0]], sources: [ready('a/x'), { slug: 'a/y', state: 'loading', refreshing: false }] }))
+      renderTab()
+      expect(await screen.findByTestId('view-deps')).toBeTruthy()
+      expect(screen.queryByText('Nothing yet in the repos read so far.')).toBeNull()
+    })
+
     it('a blocker in a repo switched off becomes the grey card without a title', async () => {
       const blocked = {
         repos: [
