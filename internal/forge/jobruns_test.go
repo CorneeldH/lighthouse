@@ -19,6 +19,8 @@ const (
 	runURLFmt, runURL10, runURL11, runURL12    = "https://x/run/%d", "https://x/run/10", "https://x/run/11", "https://x/run/12"
 	runURL20, runURL21, sha2, sha3             = "https://x/run/20", "https://x/run/21", "sha2", "sha3"
 	kRuns, kMerged, kHead, kSHA, kNumber       = "workflow_runs", "merged_at", "head", "sha", "number"
+	tokenX, kJobs, stClosed                    = "secret-token", "jobs", "closed"
+	routeJobs, routeRuns                       = "GET /repos/o/r/actions/runs/{id}/jobs", "GET /repos/o/r/actions/runs"
 	kStatus, kHeadSHA                          = "status", "head_sha"
 )
 
@@ -27,7 +29,7 @@ const (
 func jobRunsServer(t *testing.T, runs []map[string]any, jobs map[int][]map[string]any, prs []map[string]any) *GitHub {
 	t.Helper()
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /repos/o/r/actions/runs", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc(routeRuns, func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()
 		out := []map[string]any{}
 		for _, run := range runs {
@@ -37,13 +39,13 @@ func jobRunsServer(t *testing.T, runs []map[string]any, jobs map[int][]map[strin
 		}
 		writeTestJSON(t, w, map[string]any{kRuns: out})
 	})
-	mux.HandleFunc("GET /repos/o/r/actions/runs/{id}/jobs", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc(routeJobs, func(w http.ResponseWriter, r *http.Request) {
 		var id int
 		_, _ = fmt.Sscan(r.PathValue("id"), &id)
-		writeTestJSON(t, w, map[string]any{"jobs": jobs[id]})
+		writeTestJSON(t, w, map[string]any{kJobs: jobs[id]})
 	})
 	mux.HandleFunc("GET /repos/o/r/pulls", func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Query().Get("state") != "closed" || r.URL.Query().Get("base") != brMain {
+		if r.URL.Query().Get("state") != stClosed || r.URL.Query().Get("base") != brMain {
 			http.Error(w, "bad query", http.StatusBadRequest)
 			return
 		}
@@ -51,7 +53,7 @@ func jobRunsServer(t *testing.T, runs []map[string]any, jobs map[int][]map[strin
 	})
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
-	c := New("o/r", "secret-token")
+	c := New("o/r", tokenX)
 	c.BaseURL = srv.URL
 	return c
 }
@@ -84,7 +86,9 @@ func TestGitHubJobRuns(t *testing.T) {
 	jobs := map[int][]map[string]any{}
 	// Non-matching runs carry a slow test job and come first (newest first): a dropped filter
 	// would sample them before the matching runs.
-	runs = append(runs, ghRun(13, "other", evPush, "s"), ghRun(14, brMain, "workflow_dispatch", "s"))
+	failed := ghRun(15, brMain, evPush, "s")
+	failed["conclusion"] = "failure"
+	runs = append(runs, failed, ghRun(13, "other", evPush, "s"), ghRun(14, brMain, "workflow_dispatch", "s"))
 	for i := 1; i <= 5; i++ { // other workflows next: one push yields many runs
 		runs = append(runs, ghRun(i, brMain, evPush, "s"))
 		jobs[i] = []map[string]any{ghJob(i, "lint", tStart, tEnd30)}
@@ -100,6 +104,7 @@ func TestGitHubJobRuns(t *testing.T) {
 	}
 	jobs[13] = []map[string]any{ghJob(130, jobTest, tStart, tEnd9)}
 	jobs[14] = []map[string]any{ghJob(140, jobTest, tStart, tEnd9)}
+	jobs[15] = []map[string]any{ghJob(150, jobTest, tStart, tEnd9)}
 	c := jobRunsServer(t, runs, jobs, nil)
 
 	got, err := c.JobRuns(context.Background(), brMain, evPush, 3)
@@ -128,11 +133,11 @@ func TestGitHubJobRuns(t *testing.T) {
 func TestGitHubJobRunsPullRequestFallback(t *testing.T) {
 	merged := tStart
 	prs := []map[string]any{
-		{kNumber: 1, kMerged: nil, kHead: map[string]any{kSHA: "closed"}},
+		{kNumber: 1, kMerged: nil, kHead: map[string]any{kSHA: stClosed}},
 		{kNumber: 2, kMerged: merged, kHead: map[string]any{kSHA: sha2}},
 		{kNumber: 3, kMerged: merged, kHead: map[string]any{kSHA: sha3}},
 	}
-	runs := []map[string]any{ghRun(20, brFeat, evPR, sha2), ghRun(21, brFeat, evPR, sha3), ghRun(22, brFeat, evPR, "closed")}
+	runs := []map[string]any{ghRun(20, brFeat, evPR, sha2), ghRun(21, brFeat, evPR, sha3), ghRun(22, brFeat, evPR, stClosed)}
 	jobs := map[int][]map[string]any{
 		20: {ghJob(200, jobTest, tStart, tEnd2)},
 		21: {ghJob(210, jobTest, tStart, tEnd4)},
@@ -159,7 +164,6 @@ func TestGitLabJobRuns(t *testing.T) {
 }
 
 func TestGitHubJobRunsHTTPError(t *testing.T) {
-	c := jobRunsServer(t, []map[string]any{ghRun(1, brMain, evPush, "s")}, nil, nil)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasSuffix(r.URL.Path, "/jobs") {
 			http.Error(w, "boom", http.StatusInternalServerError)
@@ -168,6 +172,7 @@ func TestGitHubJobRunsHTTPError(t *testing.T) {
 		writeTestJSON(t, w, map[string]any{kRuns: []map[string]any{ghRun(1, brMain, evPush, "s")}})
 	}))
 	t.Cleanup(srv.Close)
+	c := New("o/r", tokenX)
 	c.BaseURL = srv.URL
 	c.retryWait = func(context.Context) error { return nil }
 	if got, err := c.JobRuns(context.Background(), brMain, evPush, 3); err == nil {
@@ -187,20 +192,92 @@ func TestGitHubJobRunsPagesAreBounded(t *testing.T) {
 	var pages int
 	var srv *httptest.Server
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /repos/o/r/actions/runs", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc(routeRuns, func(w http.ResponseWriter, r *http.Request) {
 		pages++
 		w.Header().Set("Link", fmt.Sprintf(`<%s/repos/o/r/actions/runs?page=%d>; rel="next"`, srv.URL, pages+1))
 		writeTestJSON(t, w, map[string]any{kRuns: []map[string]any{ghRun(pages, brMain, evPush, "s")}})
 	})
-	mux.HandleFunc("GET /repos/o/r/actions/runs/{id}/jobs", func(w http.ResponseWriter, r *http.Request) {
-		writeTestJSON(t, w, map[string]any{"jobs": []map[string]any{ghJob(1, jobTest, tStart, tEnd3)}})
+	mux.HandleFunc(routeJobs, func(w http.ResponseWriter, r *http.Request) {
+		writeTestJSON(t, w, map[string]any{kJobs: []map[string]any{ghJob(1, jobTest, tStart, tEnd3)}})
 	})
 	srv = httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
-	c := New("o/r", "secret-token")
+	c := New("o/r", tokenX)
 	c.BaseURL = srv.URL
 	got, err := c.JobRuns(context.Background(), brMain, evPush, 100)
 	if err != nil || pages != 5 || len(got) != 5 {
 		t.Errorf("JobRuns = %d samples, %v after %d pages; want 5 samples after 5 pages", len(got), err, pages)
+	}
+}
+
+// requestLog serves JobRuns with n successful runs of job name (finished only when finished is
+// set), spread over pages of 30, and counts the requests to the runs and jobs endpoints.
+func requestLog(t *testing.T, n int, finished bool) (c *GitHub, runReqs, jobReqs *int) {
+	t.Helper()
+	runReqs, jobReqs = new(int), new(int)
+	var srv *httptest.Server
+	mux := http.NewServeMux()
+	mux.HandleFunc(routeRuns, func(w http.ResponseWriter, r *http.Request) {
+		page := 1
+		_, _ = fmt.Sscan(r.URL.Query().Get("page"), &page)
+		*runReqs++
+		var runs []map[string]any
+		for i := (page - 1) * 30; i < min(page*30, n); i++ {
+			runs = append(runs, ghRun(i+1, brMain, evPush, "s"))
+		}
+		if page*30 < n {
+			w.Header().Set("Link", fmt.Sprintf(`<%s/repos/o/r/actions/runs?page=%d>; rel="next"`, srv.URL, page+1))
+		}
+		writeTestJSON(t, w, map[string]any{kRuns: runs})
+	})
+	mux.HandleFunc(routeJobs, func(w http.ResponseWriter, r *http.Request) {
+		*jobReqs++
+		end := ""
+		if finished {
+			end = tEnd3
+		}
+		writeTestJSON(t, w, map[string]any{kJobs: []map[string]any{ghJob(1, jobTest, tStart, end)}})
+	})
+	srv = httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+	c = New("o/r", tokenX)
+	c.BaseURL = srv.URL
+	return c, runReqs, jobReqs
+}
+
+// Classification: fails when the walk goes on after every job name has its samples.
+func TestGitHubJobRunsStopsWhenSamplesAreFull(t *testing.T) {
+	c, runReqs, jobReqs := requestLog(t, 90, true)
+	got, err := c.JobRuns(context.Background(), brMain, "", 3)
+	if err != nil || len(got) != 3 {
+		t.Fatalf("JobRuns = %d samples, %v; want 3", len(got), err)
+	}
+	if *jobReqs != jobRunsMinInspect || *runReqs != 1 {
+		t.Errorf("%d jobs requests and %d run pages, want %d and 1", *jobReqs, *runReqs, jobRunsMinInspect)
+	}
+}
+
+// Classification: fails when a branch without the job costs more than jobRunsMaxInspect requests.
+func TestGitHubJobRunsInspectCap(t *testing.T) {
+	c, _, jobReqs := requestLog(t, 90, false)
+	got, err := c.JobRuns(context.Background(), brMain, "", 3)
+	if err != nil || len(got) != 0 {
+		t.Fatalf("JobRuns = %+v, %v; want none", got, err)
+	}
+	if *jobReqs != jobRunsMaxInspect {
+		t.Errorf("%d jobs requests, want the cap %d", *jobReqs, jobRunsMaxInspect)
+	}
+}
+
+// Classification: fails when event "" still sends an event filter.
+func TestGitHubJobRunsAnyEvent(t *testing.T) {
+	runs := []map[string]any{ghRun(1, brMain, evPush, "s"), ghRun(2, brMain, "workflow_dispatch", "s")}
+	jobs := map[int][]map[string]any{
+		1: {ghJob(10, jobTest, tStart, tEnd3)},
+		2: {ghJob(20, jobTest, tStart, tEnd3)},
+	}
+	got, err := jobRunsServer(t, runs, jobs, nil).JobRuns(context.Background(), brMain, "", 5)
+	if err != nil || len(got) != 2 {
+		t.Errorf("JobRuns = %+v, %v; want the jobs of both events", got, err)
 	}
 }

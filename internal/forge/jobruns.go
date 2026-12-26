@@ -13,6 +13,12 @@ const (
 	jobRunsMaxPages = 5
 	// jobRunsMaxPRs caps the merged pull requests the pull_request fallback looks at.
 	jobRunsMaxPRs = 10
+	// jobRunsMaxInspect caps the runs whose jobs one JobRuns call reads: a branch without the
+	// job costs at most this many requests.
+	jobRunsMaxInspect = 50
+	// jobRunsMinInspect is how many runs are read before every name having limit samples ends
+	// the walk: one push yields 5-10 runs of other workflows, so a job name can show up late.
+	jobRunsMinInspect = 10
 )
 
 // JobRun is one finished job of a workflow run.
@@ -27,6 +33,14 @@ type jobSamples struct {
 	limit int
 	count map[string]int
 	out   []JobRun
+	// inspected counts the runs whose jobs were read.
+	inspected int
+}
+
+// done reports that the walk may end: the inspect cap is reached, or enough runs were read and
+// every name found has limit samples.
+func (s *jobSamples) done() bool {
+	return s.inspected >= jobRunsMaxInspect || (s.inspected >= jobRunsMinInspect && s.full())
 }
 
 // add keeps j while its name has fewer than limit samples.
@@ -88,7 +102,7 @@ func (c *GitHub) branchJobRuns(ctx context.Context, branch, event string, s *job
 		q.Set("event", event)
 	}
 	url := c.repoURL("/actions/runs") + "?" + q.Encode()
-	for page := 0; url != "" && page < jobRunsMaxPages && !s.full(); page++ {
+	for page := 0; url != "" && page < jobRunsMaxPages && !s.done(); page++ {
 		var out struct {
 			Runs []ghWorkflowRun `json:"workflow_runs"`
 		}
@@ -122,7 +136,7 @@ func (c *GitHub) mergedPRJobRuns(ctx context.Context, base string, s *jobSamples
 		if pr.MergedAt == nil {
 			continue
 		}
-		if seen == jobRunsMaxPRs || s.full() {
+		if seen == jobRunsMaxPRs || s.done() {
 			return nil
 		}
 		seen++
@@ -140,11 +154,14 @@ func (c *GitHub) mergedPRJobRuns(ctx context.Context, base string, s *jobSamples
 	return nil
 }
 
-// sampleRuns reads the jobs of each run into s. It does not stop when s is full: the runs of one
-// push are mostly other workflows, so a name seen late would be missed. Callers check full()
-// between pages.
+// sampleRuns reads the jobs of each run into s until s is done (see jobRunsMinInspect for why
+// a full s alone does not end it at once).
 func (c *GitHub) sampleRuns(ctx context.Context, runs []ghWorkflowRun, s *jobSamples) error {
 	for _, r := range runs {
+		if s.done() {
+			return nil
+		}
+		s.inspected++
 		var out struct {
 			Jobs []struct {
 				ID          int64      `json:"id"`
