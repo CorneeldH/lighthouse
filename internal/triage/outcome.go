@@ -104,7 +104,7 @@ func chooseRow(row Row, f Facts, devs []Deviation, g0 *Gate0, j *Judgment, l rep
 		o.Row = RowDesign
 		o.Marker = protocol.TriageMarker{Gate: "4c"}
 		o.Label = "needs_session"
-		open := issuestate.OpenBlockers(f.Blockers)
+		open := activeNumbers(f.Blockers)
 		// The marker keeps the needs_session label (never the blocked one) as its stop, so it still
 		// holds when the blockers close while the issue waits for a session.
 		if name := l.NeedsSession; name != "" && (len(open) > 0 || slices.Contains(f.Labels, name)) {
@@ -117,7 +117,7 @@ func chooseRow(row Row, f Facts, devs []Deviation, g0 *Gate0, j *Judgment, l rep
 		body = append(body, h("triage_stop_note"), questionLines(j.Questions, h("triage_design_questions"), h("question_recommended")))
 	case RowBlocked:
 		o.Row = RowBlocked
-		o.Marker = protocol.TriageMarker{Gate: gateOf(j, g0), Blockers: issuestate.OpenBlockers(f.Blockers), Stop: true}
+		o.Marker = protocol.TriageMarker{Gate: gateOf(j, g0), Blockers: activeNumbers(f.Blockers), Stop: true}
 		route = routeLine(j, g0)
 		body = append(body, h("triage_blocked_note"))
 	case RowInteractive:
@@ -146,7 +146,7 @@ func chooseRow(row Row, f Facts, devs []Deviation, g0 *Gate0, j *Judgment, l rep
 
 // forwardText is the handoff (when there is one) and the paragraph of a forwarded issue.
 func forwardText(f Facts, t Target, h func(string) string) (handoff, text string) {
-	blocked := len(issuestate.OpenBlockers(f.Blockers)) > 0
+	blocked := len(issuestate.ActiveBlockers(f.Blockers)) > 0
 	if t.WaitForNight || blocked {
 		handoff = RenderHandoff(f.Number, t.Worktree, t.DefaultBranch, t.WaitForNight)
 	}
@@ -160,7 +160,7 @@ func forwardText(f Facts, t Target, h func(string) string) (handoff, text string
 }
 
 // judgedRow is the row of a valid judgment, never RowInvariant: the first that fits wins.
-// An open blocker keeps an issue off Controller as RowBlocked, after RowDesign (gate 4c keeps
+// An active blocker keeps an issue off Controller as RowBlocked, after RowDesign (gate 4c keeps
 // its questions) and before the headless and author checks. An issue that carries a needs_*
 // label is never forwarded: a human owns it, so it ends as RowInteractive, before the author check.
 func judgedRow(j *Judgment, g0 *Gate0, f Facts, l repoconfig.Labels) Row {
@@ -171,7 +171,7 @@ func judgedRow(j *Judgment, g0 *Gate0, f Facts, l repoconfig.Labels) Row {
 		return RowStop
 	case j.Gate == 4 && j.Sub == "c":
 		return RowDesign
-	case len(issuestate.OpenBlockers(f.Blockers)) > 0:
+	case len(issuestate.ActiveBlockers(f.Blockers)) > 0:
 		return RowBlocked
 	case needsHuman(j, f, l):
 		return RowInteractive
@@ -196,16 +196,26 @@ func forwardableGate(j *Judgment) bool {
 	return j.Gate == 2 || (j.Gate == 4 && (j.Sub == "a" || j.Sub == "b"))
 }
 
-// activeSoleBlocker is true when exactly one blocker is open and it is on Controller or has an
-// open run in this repo.
+// activeSoleBlocker is true when the status gate lets the issue activate: no active blocker, or
+// exactly one that is on Controller or has an open run in this repo (the exception of #1004).
 func activeSoleBlocker(bs []forge.Blocker, t Target) bool {
-	var open []forge.Blocker
-	for _, b := range bs {
-		if b.State == "OPEN" {
-			open = append(open, b)
-		}
+	ok, _ := issuestate.MayActivate(bs, t.SoleActive)
+	return ok
+}
+
+// SoleActive is the exception of #1004 for issuestate.MayActivate: a lone active blocker is on
+// Controller or has an open run in this repo.
+func (t Target) SoleActive(b forge.Blocker) bool {
+	return b.Status == "Controller" || (b.Repo == t.Repo && t.OpenRunIssues[b.Issue])
+}
+
+// activeNumbers are the issue numbers of the active blockers in bs, nil when there are none.
+func activeNumbers(bs []forge.Blocker) []int {
+	var out []int
+	for _, b := range issuestate.ActiveBlockers(bs) {
+		out = append(out, b.Issue)
 	}
-	return len(open) == 1 && (open[0].Status == "Controller" || (open[0].Repo == t.Repo && t.OpenRunIssues[open[0].Issue]))
+	return out
 }
 
 // forwardedRow is judgedRow, except that a blocked issue whose only blocker is already active goes on.
