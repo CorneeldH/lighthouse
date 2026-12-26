@@ -35,6 +35,7 @@ De records staan in `scores`:
 | `pr` | PR-nummer, decimaal, binnen `repo` | alleen de vorm |
 | `finding` | `findings.id`, decimaal | rij bestaat, traject heeft dezelfde `repo` |
 | `period` | kalendermaand `YYYY-MM` | alleen de vorm |
+| `question` | vrije tekst van de producent, bijvoorbeeld het `tool_use`-id van de vraag (#877) | alleen niet leeg |
 
 Er is geen FK op het onderwerp: één vorm voor zeven soorten kan dat niet. Afspraak, door schema noch schrijver afgedwongen: een naam onder `period` hoort dimensie `none` te hebben, want de maand staat al in `subject_id`.
 
