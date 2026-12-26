@@ -33,6 +33,7 @@ type otelPlan struct {
 	addDir   bool   // otel_dir is not in host.toml yet
 	forward  *otelcollector.Forward
 	protocol string // the protocol of the user env, as read
+	endpoint string // the endpoint found in the user env, "" when none
 }
 
 // offerOtelCollector proposes the local OTel collector in host.toml, after offerAgentsview.
@@ -53,7 +54,11 @@ func offerOtelCollector(o Options, in *prompt.Reader) error {
 	case answerYes:
 		return enableOtelCollector(o, in, content)
 	case answerNo:
-		return writeOtelHost(o, content, appendTable(content, otelTable+"\nenabled = false\n"))
+		merged := appendTable(content, otelTable+"\nenabled = false\n")
+		if !mergeChecked(o, content, merged) {
+			return nil
+		}
+		return writeOtelHost(o, merged)
 	case answerUnknown:
 		_, _ = fmt.Fprintln(o.Err, "note: antwoord niet herkend; er is niets gewijzigd")
 	}
@@ -92,7 +97,7 @@ const (
 func otelAnswer(o Options, in *prompt.Reader) answer {
 	reply := "y"
 	if !o.Yes {
-		reply = in.Line(o.Out, "Schakel de lokale OTel-collector in (ontvangt de telemetrie op 127.0.0.1 en schrijft alleen wat lighthouse leest)? [y/N] ")
+		reply = in.Line(o.Out, "Schakel de lokale OTel-collector in (ontvangt de telemetrie op 127.0.0.1 en schrijft alleen wat lighthouse leest)? [y/n, Enter beslist niets] ")
 	}
 	switch strings.ToLower(reply) {
 	case "y", "yes":
@@ -113,27 +118,32 @@ func enableOtelCollector(o Options, in *prompt.Reader, content []byte) error {
 		return nil
 	}
 	merged := mergeOtelCollector(content, plan)
-	if err := checkMerge(content, merged); err != nil {
-		_, _ = fmt.Fprintf(o.Err, "note: %s is niet veilig aan te vullen (%v); er is niets gewijzigd\n", hostLabel(o.HostTOML), err)
+	if !mergeChecked(o, content, merged) {
 		return nil
 	}
 	_, _ = fmt.Fprint(o.Out, unified(content, merged, hostLabel(o.HostTOML), hostLabel(o.HostTOML)))
-	if err := writeOtelHost(o, content, merged); err != nil {
+	// The files first: a failed write must not leave host.toml enabled without a config.
+	if err := writeOtelFiles(o, plan); err != nil {
 		return err
 	}
-	if err := writeOtelFiles(o, plan); err != nil {
+	if err := writeOtelHost(o, merged); err != nil {
 		return err
 	}
 	showOtelHints(o, plan)
 	return nil
 }
 
-// writeOtelHost writes merged over host.toml after the merge is checked.
-func writeOtelHost(o Options, content, merged []byte) error {
-	if err := checkMerge(content, merged); err != nil {
+// mergeChecked reports whether merged is a safe addition to content; when not, it prints one note.
+func mergeChecked(o Options, content, merged []byte) bool {
+	err := checkMerge(content, merged)
+	if err != nil {
 		_, _ = fmt.Fprintf(o.Err, "note: %s is niet veilig aan te vullen (%v); er is niets gewijzigd\n", hostLabel(o.HostTOML), err)
-		return nil
 	}
+	return err == nil
+}
+
+// writeOtelHost writes the checked merged content over host.toml.
+func writeOtelHost(o Options, merged []byte) error {
 	if err := replaceFile(o.HostTOML, merged); err != nil {
 		return err
 	}
@@ -148,7 +158,7 @@ func planOtelCollector(o Options, in *prompt.Reader) (otelPlan, error) {
 		return otelPlan{}, err
 	}
 	endpoint, protocol, names := readOtelEnv(o)
-	plan := otelPlan{dir: dir, addDir: add, protocol: protocol}
+	plan := otelPlan{dir: dir, addDir: add, protocol: protocol, endpoint: endpoint}
 	plan.forward = confirmForward(o, in, plan, endpoint, names)
 	return plan, nil
 }
@@ -277,6 +287,9 @@ func showOtelHints(o Options, plan otelPlan) {
 	}
 	_, _ = fmt.Fprintf(o.Out, "Zet in ~/.claude/settings.json onder `env`: %s=http://127.0.0.1:%s (het protocol blijft zoals het is).\n", envOTLPEndpoint, port)
 	if plan.forward == nil {
+		if plan.endpoint != "" {
+			_, _ = fmt.Fprintf(o.Out, "Let op: je huidige endpoint %s ontvangt niets meer zodra je dat doet, tot `forward = %q` in %s van host.toml staat; zet eerst forward, daarna pas de regel in settings.json.\n", plan.endpoint, plan.endpoint, otelTable)
+		}
 		return
 	}
 	_, _ = fmt.Fprintf(o.Out, "Het oude endpoint %s is nu `forward`: de collector stuurt de ongewijzigde stroom daarheen.\n", plan.forward.Endpoint)

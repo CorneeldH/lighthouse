@@ -346,3 +346,18 @@ func TestOfferOtelCollector_EmptyAnswerRecordsNothing(t *testing.T) {
 		t.Errorf("questions = %d, want 2 (asked again)", r.questions())
 	}
 }
+
+func TestOfferOtelCollector_UnconfirmedForwardWarnsOldEndpointGetsNothing(t *testing.T) {
+	r := newOT(t, hostBase)
+	r.offer(t, "", func(o *Options) { o.Yes = true; o.ReadUserEnv = userEnv(otelForwardURL, "") })
+	mustContain(t, "output", r.out.String(), "Let op", otelForwardURL+" ontvangt niets", "forward = ")
+}
+
+func TestOfferOtelCollector_MissingHostTomlTouchesNothing(t *testing.T) {
+	r := newOT(t, "")
+	r.offer(t, "", func(o *Options) {
+		o.Yes = true
+		o.ReadUserEnv = func() (string, string, []string, error) { t.Fatal("user env read"); return "", "", nil, nil }
+		o.StateDir = func() (string, error) { t.Fatal("state dir read"); return "", nil }
+	})
+}

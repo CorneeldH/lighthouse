@@ -1455,6 +1455,12 @@ func TestInitLeavesExistingHostTOML(t *testing.T) {
 	if b, _ := os.ReadFile(host); !strings.HasPrefix(string(b), "[host]\nname = \"mine\"\n") || strings.Contains(string(b), "tailscale_ip") {
 		t.Fatalf("host.toml = %q", b)
 	}
+	b, _ := os.ReadFile(host)
+	for _, want := range []string{"[otel_collector]", "otel_dir = "} {
+		if !strings.Contains(string(b), want) {
+			t.Errorf("Run with --yes did not offer the collector: host.toml lacks %q:\n%s", want, b)
+		}
+	}
 }
 
 // Finding 1: an installed workflow survives an upgrade that cannot fill it.
