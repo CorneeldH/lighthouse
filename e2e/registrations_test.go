@@ -193,9 +193,13 @@ const minimalToml = "[project]\nlanguage = \"en\"\n\n[forge]\nkind = \"github\"\
 
 // editPayload is the payload of a hook on an Edit of path.
 func editPayload(event, path, cwd string) map[string]any {
+	return toolPayload(event, "Edit", cwd, map[string]string{"file_path": path})
+}
+
+// toolPayload is the payload of a tool event: session s1, the tool and its input.
+func toolPayload(event, tool, cwd string, input map[string]string) map[string]any {
 	return map[string]any{
-		"hook_event_name": event, "tool_name": "Edit", "cwd": cwd,
-		"tool_input": map[string]string{"file_path": path},
+		"hook_event_name": event, "session_id": "s1", "tool_name": tool, "cwd": cwd, "tool_input": input,
 	}
 }
 
@@ -207,10 +211,7 @@ func editPayload(event, path, cwd string) map[string]any {
 func minimalPayload(t *testing.T, r registration, project, worktree string) map[string]any {
 	t.Helper()
 	bash := func(command string) map[string]any {
-		return map[string]any{
-			"hook_event_name": r.event, "session_id": "s1", "tool_name": "Bash", "cwd": worktree,
-			"tool_input": map[string]string{"command": command},
-		}
+		return toolPayload(r.event, "Bash", worktree, map[string]string{"command": command})
 	}
 	switch hook := r.hook(); hook {
 	case "worktree-check":
@@ -242,14 +243,9 @@ func minimalPayload(t *testing.T, r registration, project, worktree string) map[
 		}
 	case "main-commit-gate", "commit-test-gate", "no-verify-check", "test-weakening-check":
 		return bash("git commit -m x")
-	case "level-check", "telemetry-collect-check":
-		return map[string]any{"hook_event_name": r.event, "session_id": "s1", "cwd": worktree, "source": "startup"}
-	case "session-chain-check":
+	case "level-check", "telemetry-collect-check", "session-chain-check":
 		if r.event == "PreToolUse" {
-			return map[string]any{
-				"hook_event_name": r.event, "session_id": "s1", "tool_name": "Skill", "cwd": worktree,
-				"tool_input": map[string]string{"skill": "lighthouse-review-spec"},
-			}
+			return toolPayload(r.event, "Skill", worktree, map[string]string{"skill": "lighthouse-review-spec"})
 		}
 		return map[string]any{"hook_event_name": r.event, "session_id": "s1", "cwd": worktree, "source": "startup"}
 	case "workflow-push-gate":

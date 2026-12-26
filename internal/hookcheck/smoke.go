@@ -226,6 +226,19 @@ func Payload(event, matcher string, now time.Time, tmp string) ([]byte, error) {
 	return payload(event, matcher, now, tmp, "")
 }
 
+// toolCall is the tool name and input a tool event of matcher carries: a Skill call, a Write
+// outside the project, or a Bash call.
+func toolCall(matcher, tmp string) (string, map[string]any) {
+	switch {
+	case matcher == "Skill":
+		return "Skill", map[string]any{"skill": "check-hooks"}
+	case editMatcher(matcher):
+		return "Write", map[string]any{"file_path": filepath.Join(tmp, "absent", "check-hooks.txt"), "content": ""}
+	default:
+		return "Bash", map[string]any{"command": "true", "description": prompt}
+	}
+}
+
 // payload is Payload with the cwd Claude Code sends; "" leaves it out.
 func payload(event, matcher string, now time.Time, tmp, cwd string) ([]byte, error) {
 	transcript, err := writeTranscript(now, tmp, cwd)
@@ -242,16 +255,7 @@ func payload(event, matcher string, now time.Time, tmp, cwd string) ([]byte, err
 	}
 	switch event {
 	case "PreToolUse", "PostToolUse", "PostToolUseFailure":
-		if matcher == "Skill" {
-			p["tool_name"] = "Skill"
-			p["tool_input"] = map[string]any{"skill": "check-hooks"}
-		} else if editMatcher(matcher) {
-			p["tool_name"] = "Write"
-			p["tool_input"] = map[string]any{"file_path": filepath.Join(tmp, "absent", "check-hooks.txt"), "content": ""}
-		} else {
-			p["tool_name"] = "Bash"
-			p["tool_input"] = map[string]any{"command": "true", "description": prompt}
-		}
+		p["tool_name"], p["tool_input"] = toolCall(matcher, tmp)
 		switch event {
 		case "PostToolUse":
 			p["tool_response"] = map[string]any{"stdout": "", "stderr": "", "interrupted": false}
