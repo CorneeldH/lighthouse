@@ -194,7 +194,7 @@ type Action struct {
 	Stop       bool         `json:"stop,omitempty"`       // stop the session of run RunID
 	End        bool         `json:"end,omitempty"`        // end only the claude of run RunID
 	Discard    bool         `json:"discard,omitempty"`    // forget the launch of run RunID
-	ItemID     string       `json:"item_id,omitempty"`    // park, hold, unpark: the board item
+	ItemID     string       `json:"item_id,omitempty"`    // park, hold, unpark, resume_decide: the board item
 	Blockers   []string     `json:"blockers,omitempty"`   // park: "<repo>#<n> (<status>)" per active blocker
 	Worktree   string       `json:"worktree,omitempty"`   // push: the worktree of the run that asked for the push; hands_question: the run's worktree, candidate for a missing path
 	PermitSHA  string       `json:"permit_sha,omitempty"` // push: the SHA a user's answer allowed

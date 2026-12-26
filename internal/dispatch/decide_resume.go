@@ -14,7 +14,8 @@ import (
 // KindResumeDecide asks the judge whether the work on the issue can continue without a human
 // after the own 🤖 Investigated InvestigatedID with label needs_session. Apply records the verdict
 // under TriggerKey: resume starts a fresh session with Prompt on the place of the run that gave
-// the issue back (SessionID, Branch), human leaves the issue as the investigation left it.
+// the issue back (SessionID, Branch) and moves the board item ItemID to Controller, human leaves the
+// issue as the investigation left it.
 const KindResumeDecide Kind = "resume_decide"
 
 // triggerResume is the trigger of the run a resume decision starts.
@@ -50,7 +51,7 @@ func (c issueCtx) resumeDecide() (planned, bool) {
 	}
 	a := c.base
 	a.Kind, a.TriggerKey, a.Decider, a.InvestigatedID = KindResumeDecide, key, string(decision.KindAgent), inv.Comment.ID
-	a.SessionID, a.Branch = where.row.SessionID, where.branch
+	a.SessionID, a.Branch, a.ItemID = where.row.SessionID, where.branch, c.it.ItemID
 	a.Prompt = resumePrompt(c.it.Issue, ret, inv, handoff)
 	return c.planned(a, inv.Time), true
 }

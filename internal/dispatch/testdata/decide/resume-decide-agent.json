@@ -148,6 +148,7 @@
       "kind": "resume_decide",
       "repo": "o/r",
       "issue": 7,
+      "item_id": "I7",
       "trigger_key": "decision:resume:investigated:65",
       "session_id": "11111111-2222-4333-8444-555555555555",
       "prompt": "continue the work on issue #7 after its return (controller-run)\nreturned: https://github.com/o/r/issues/7#issuecomment-63\nreason: geen handoff of vraag\ninvestigated: https://github.com/o/r/issues/7#issuecomment-65\ncause: de tests hingen op een race\nlast handoff:\n🤖 Handoff\nissue: #7\nworktree: /home/u/r/.claude/worktrees/issue-7-bouw-de-keten\nbranch: issue-7-bouw-de-keten\nanchor: 3f2a1bc\nnext: /lighthouse-start-issue 7\nwhen: now\n\n```\nWorktree: /home/u/r/.claude/worktrees/issue-7-bouw-de-keten\nBranch: issue-7-bouw-de-keten\nDoel: de keten afmaken.\nEerste stap: /lighthouse-start-issue 7\n```",
