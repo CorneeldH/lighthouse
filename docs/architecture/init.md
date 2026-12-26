@@ -83,6 +83,11 @@ uses (`lighthouse.toml`, `host.toml`).
 - **Superpowers plugin.** `internal/settings` sets `enabledPlugins."superpowers@superpowers-dev"` to
   `true` in `.claude/settings.json`; an existing value, `false` included, stays, and the key goes into
   `settings_keys` of `created.toml` so uninstall reverts only what init set. Init installs no plugin.
+- **Auto-mode dialog.** `internal/settings` sets `skillOverrides."auto-mode-setup"` to `"off"` in
+  `.claude/settings.json` so Claude Code never opens "Teach auto mode about your environment?" in
+  a headless controller run (#1196). An existing value and other `skillOverrides` keys stay; the key
+  goes into `settings_keys` of `created.toml` and uninstall removes it while it is still `"off"`.
+  Why it is not a carrier argument: [workplace.md](../workplace.md).
 - **Work files.** Next to the rules of the worktree root, init plans the `.gitignore` rule
   `/.lighthouse/work/` and, in `lighthouse.toml`, `paths.specs = ".lighthouse/work/specs"` and
   `paths.plans = ".lighthouse/work/plans"` (`internal/projectconfig`). Only init writes them: the
