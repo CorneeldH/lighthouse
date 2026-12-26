@@ -73,3 +73,18 @@ func TestClaimOwner(t *testing.T) {
 		}
 	}
 }
+
+func TestClaimOwnerDeleteTombstone(t *testing.T) {
+	ctx := context.Background()
+	db := openDB(t)
+	sid := seedClaimOwner(t, db)
+	if err := InTransaction(ctx, db, func(tx *Tx) error { return tx.ClaimOwner(ctx, 0, sid, "otel") }); err != nil {
+		t.Fatal(err)
+	}
+	if n := count(t, db, `SELECT count(*) FROM sync_tombstones WHERE tbl = 'usage' AND source = 'transcript' AND source_id = 'transcript:s1:opus'`); n != 1 {
+		t.Errorf("%d usage tombstones of the removed transcript row, want 1", n)
+	}
+	if n := count(t, db, `SELECT count(*) FROM sync_tombstones WHERE source = 'otel'`); n != 0 {
+		t.Errorf("%d tombstones of the kept otel row, want 0", n)
+	}
+}

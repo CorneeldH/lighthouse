@@ -15,6 +15,7 @@ import (
 	"github.com/CorneeldH/lighthouse/internal/store"
 	"github.com/CorneeldH/lighthouse/internal/telemetry"
 	"github.com/CorneeldH/lighthouse/internal/telemetry/collect"
+	"github.com/CorneeldH/lighthouse/internal/telemetry/otel"
 	"github.com/CorneeldH/lighthouse/internal/telemetry/reading"
 	"github.com/CorneeldH/lighthouse/internal/transcripts"
 )
@@ -200,6 +201,9 @@ func topOf(s agentsview.Session, byID map[string]agentsview.Session) agentsview.
 // collect.Process. An agentsview error is returned; what Process does, a failure included, is a
 // line of its own, like a transcript's.
 func (p avPass) session(ctx context.Context, root agentsview.Session, children []agentsview.Session) error {
+	if skip, err := p.hasOtel(ctx, root); skip || err != nil {
+		return err
+	}
 	recorded := p.env.Now()
 	rd, err := avReading(ctx, p.client, root, children)
 	if err != nil {
@@ -214,6 +218,13 @@ func (p avPass) session(ctx context.Context, root agentsview.Session, children [
 	p.sum.Found++
 	p.sum.record(transcripts.Session{Path: label}, out, err, p.opt.DryRun)
 	return nil
+}
+
+// hasOtel reports whether the OTel pass already holds events of the session: it owns the usage,
+// and a second source would count the session twice. The key is the one session() stores.
+func (p avPass) hasOtel(ctx context.Context, root agentsview.Session) (bool, error) {
+	harness := strings.ToLower(strings.TrimSpace(root.Agent))
+	return otel.HasSession(ctx, p.st.DB, harness, cmp.Or(root.SourceSessionID, root.ID))
 }
 
 // avReading reads the messages of root and its children and turns them into one reading.
