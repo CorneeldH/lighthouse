@@ -244,27 +244,36 @@ func worktreeSource(root string) (string, error) {
 		return "", fmt.Errorf("git worktree list: %w", err)
 	}
 	for _, block := range strings.Split(string(out), "\n\n") {
-		var dir string
-		bare := false
-		for _, line := range strings.Split(block, "\n") {
-			switch {
-			case strings.HasPrefix(line, "worktree "):
-				dir = filepath.Clean(strings.TrimPrefix(line, "worktree "))
-			case line == "bare":
-				bare = true
-			}
-		}
-		if dir == "" || bare || sameDir(dir, root) {
-			continue
-		}
-		if _, err := manifest.Read(dir); err != nil {
-			continue
-		}
-		if on, err := localMode(Options{}, dir); err == nil && on {
+		dir := worktreeDir(block)
+		if dir != "" && !sameDir(dir, root) && hasLocalInstall(dir) {
 			return dir, nil
 		}
 	}
 	return "", nil
+}
+
+// worktreeDir is the directory of one block of `git worktree list --porcelain`; "" for a bare
+// repository, which has no checkout.
+func worktreeDir(block string) string {
+	dir := ""
+	for _, line := range strings.Split(block, "\n") {
+		if line == "bare" {
+			return ""
+		}
+		if v, ok := strings.CutPrefix(line, "worktree "); ok {
+			dir = filepath.Clean(v)
+		}
+	}
+	return dir
+}
+
+// hasLocalInstall reports whether dir holds a manifest and runs in local mode.
+func hasLocalInstall(dir string) bool {
+	if _, err := manifest.Read(dir); err != nil {
+		return false
+	}
+	on, err := localMode(Options{}, dir)
+	return err == nil && on
 }
 
 // sameDir reports whether a and b are one directory, symlinks resolved.

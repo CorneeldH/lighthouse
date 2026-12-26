@@ -704,25 +704,33 @@ func TestExcludeCollapsesLighthouseDir(t *testing.T) {
 
 // localWithWorktree gives a local install in a committed main checkout and a fresh linked
 // worktree of it (the files a local install adds are ignored, so the worktree lacks them).
+const statusInWorktree = "git status in worktree:\n%s"
+
 func localWithWorktree(t *testing.T) (main, wt string) {
 	t.Helper()
 	main = committedRepo(t, nil)
 	if r := run(t, main, "", all(realCore, strict, localOpt)); r.code != 0 {
 		t.Fatalf("local init: %d %s", r.code, r.err)
 	}
-	wt = filepath.Join(t.TempDir(), "wt")
+	return main, addWorktree(t, main)
+}
+
+// addWorktree adds a linked worktree on a new branch to main and returns its resolved path.
+func addWorktree(t *testing.T, main string) string {
+	t.Helper()
+	wt := filepath.Join(t.TempDir(), "wt")
 	gitIn(t, main, "worktree", "add", "-q", "-b", "feature", wt)
 	if r, err := filepath.EvalSymlinks(wt); err == nil {
 		wt = r
 	}
-	return main, wt
+	return wt
 }
 
 // Class: filesystem plus git. At risk: a fresh worktree of a local install that has no hooks,
 // skills or blocks (ignored files never reach a worktree), or that shows them in git status.
 func TestLocalWorktreeInstallsMissingFiles(t *testing.T) {
 	main, wt := localWithWorktree(t)
-	for _, rel := range []string{"lighthouse.toml", localinstall.Settings, localinstall.Instructions} {
+	for _, rel := range []string{configPath, localinstall.Settings, localinstall.Instructions} {
 		if exists(wt, rel) {
 			t.Fatalf("precondition: a fresh worktree has %s", rel)
 		}
@@ -731,16 +739,16 @@ func TestLocalWorktreeInstallsMissingFiles(t *testing.T) {
 	if r.code != 0 {
 		t.Fatalf("init in worktree: rc %d out %q err %q", r.code, r.out, r.err)
 	}
-	for _, rel := range []string{"lighthouse.toml", localinstall.Settings, localinstall.Instructions, ".claude/hooks/lighthouse/run.sh"} {
+	for _, rel := range []string{configPath, localinstall.Settings, localinstall.Instructions, ".claude/hooks/lighthouse/run.sh"} {
 		if !exists(wt, rel) {
 			t.Errorf("worktree lacks %s", rel)
 		}
 	}
 	if got := gitStatus(t, wt); got != "" {
-		t.Errorf("git status in worktree:\n%s", got)
+		t.Errorf(statusInWorktree, got)
 	}
-	a, _ := os.ReadFile(filepath.Join(main, "lighthouse.toml"))
-	b, _ := os.ReadFile(filepath.Join(wt, "lighthouse.toml"))
+	a, _ := os.ReadFile(filepath.Join(main, configPath))
+	b, _ := os.ReadFile(filepath.Join(wt, configPath))
 	if string(a) != string(b) {
 		t.Errorf("lighthouse.toml differs from the main checkout:\n%s\n---\n%s", a, b)
 	}
@@ -757,7 +765,7 @@ func TestLocalWorktreeUpgradeNoConflict(t *testing.T) {
 		t.Errorf("second upgrade: rc %d out %q err %q", r.code, r.out, r.err)
 	}
 	if got := gitStatus(t, wt); got != "" {
-		t.Errorf("git status in worktree:\n%s", got)
+		t.Errorf(statusInWorktree, got)
 	}
 
 	// A block edited by hand in the worktree stays a conflict.
@@ -778,8 +786,7 @@ func TestLocalWorktreeOfNormalInstallUnchanged(t *testing.T) {
 	if r := run(t, main, "", yes); r.code != 0 {
 		t.Fatalf("init: %d %s", r.code, r.err)
 	}
-	wt := filepath.Join(t.TempDir(), "wt")
-	gitIn(t, main, "worktree", "add", "-q", "-b", "feature", wt)
+	wt := addWorktree(t, main)
 	r := run(t, wt, "", yes)
 	if r.code != 0 {
 		t.Fatalf("init in worktree: rc %d err %q", r.code, r.err)
