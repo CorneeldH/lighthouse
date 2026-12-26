@@ -2,10 +2,12 @@
 package overview
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"slices"
 	"sort"
+	"strconv"
 	"sync"
 
 	"github.com/CorneeldH/lighthouse/internal/forge"
@@ -31,6 +33,20 @@ type Question struct {
 	// Need is how the human answers the question: protocol.NeedDecide (also when the header says
 	// nothing or an old mind) or protocol.NeedDo (also for an old hands).
 	Need string `json:"need"`
+	// ID is the id of the question comment, which an answer from the UI names.
+	ID int64 `json:"id"`
+	// Options holds the option texts per sub-question, the index of a text is its choice; empty
+	// when no sub-question has options (the answer is free text). Never nil.
+	Options [][]string `json:"options"`
+	// Rights is set only when an answer grants rights (protocol.GrantsRights).
+	Rights *Rights `json:"rights,omitempty"`
+}
+
+// Rights names what an answer that grants rights grants them on: the commit (sha, else the
+// head of a point question) and the PR, 0 when the question names none.
+type Rights struct {
+	SHA string `json:"sha"`
+	PR  int    `json:"pr"`
 }
 
 // Returned is an issue that was handed back, with the reason from its header.
@@ -329,6 +345,9 @@ func classify(issues []forge.Issue, statuses []protocol.Status, returnedOnly []b
 				Question:  protocol.QuestionText(status.Comment.Body),
 				AnswerURL: answerURL,
 				Need:      protocol.NeedOf(fields),
+				ID:        status.Comment.ID,
+				Options:   optionTexts(fields),
+				Rights:    rightsOf(status.Header),
 			}})
 		case protocol.StateReturned:
 			returned = append(returned, entry[Returned]{issue.Number, status.Comment.CreatedAt, Returned{
@@ -341,6 +360,34 @@ func classify(issues []forge.Issue, statuses []protocol.Status, returnedOnly []b
 		}
 	}
 	return questions, returned
+}
+
+// optionTexts is the option texts of every sub-question of f, or an empty list when no
+// sub-question has options.
+func optionTexts(f protocol.QuestionFields) [][]string {
+	out := make([][]string, 0, len(f.Questions))
+	some := false
+	for _, q := range f.Questions {
+		texts := make([]string, 0, len(q.Options))
+		for _, o := range q.Options {
+			texts = append(texts, o.Text)
+		}
+		some = some || len(texts) > 0
+		out = append(out, texts)
+	}
+	if !some {
+		return [][]string{}
+	}
+	return out
+}
+
+// rightsOf is what an answer to h grants rights on, nil when it grants none.
+func rightsOf(h protocol.Header) *Rights {
+	if !protocol.GrantsRights(h) {
+		return nil
+	}
+	pr, _ := strconv.Atoi(h.Fields["pr"])
+	return &Rights{SHA: cmp.Or(h.Fields["sha"], h.Fields["head"]), PR: pr}
 }
 
 // needsKey is the key of the needs label of labels that issueLabels carries, "" for none.

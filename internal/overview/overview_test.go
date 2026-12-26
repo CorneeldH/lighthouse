@@ -827,3 +827,49 @@ func TestBuildRepoSetsRepoOnItems(t *testing.T) {
 		t.Errorf("Questions = %+v, want one of o/a#1", got.Questions)
 	}
 }
+
+// Production change that turns it red: the question id not taken from the comment, the option
+// texts dropped or put in the wrong sub-question, or Rights set for a question that grants none.
+func TestBuildQuestionIDOptionsAndRights(t *testing.T) {
+	const (
+		choice = "🤖 Question\n\n**Question 1:** Which colour?\n- **1a)** Red\n- **1b)** Blue\n\n" +
+			"**Question 2:** Which size?\n- **2a)** Small\n- **2b)** Large"
+		pusher = "🤖 Question\nneed: do\nsha: abc123\n\nMay the workflow go along?"
+		merge  = "🤖 Question\npoint: workflow-merge\npr: 12\nhead: def456\n\nMerge the workflow?"
+	)
+	at := "2026-01-01T10:00:00Z"
+	src := &fakeSource{
+		issues: []forge.Issue{issue(1), issue(2), issue(3), issue(4)},
+		comments: map[int][]protocol.Comment{
+			1: {{ID: 101, Body: choice, CreatedAt: at}},
+			2: {{ID: 102, Body: pusher, CreatedAt: at}},
+			3: {{ID: 103, Body: merge, CreatedAt: at}},
+			4: {{ID: 104, Body: "🤖 Question\n\nWhy?", CreatedAt: at}},
+		},
+	}
+	got, err := Build(context.Background(), src, nil, nil, repoconfig.Labels{}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	type view struct {
+		ID      int64
+		Options string
+		Rights  string
+	}
+	want := map[int]view{
+		1: {101, `[["Red","Blue"],["Small","Large"]]`, "null"},
+		2: {102, `[]`, `{"sha":"abc123","pr":0}`},
+		3: {103, `[]`, `{"sha":"def456","pr":12}`},
+		4: {104, `[]`, "null"},
+	}
+	if len(got.Questions) != len(want) {
+		t.Fatalf("questions = %+v, want %d", got.Questions, len(want))
+	}
+	for _, q := range got.Questions {
+		opts, _ := json.Marshal(q.Options)
+		rights, _ := json.Marshal(q.Rights)
+		if v := (view{q.ID, string(opts), string(rights)}); v != want[q.Number] {
+			t.Errorf("#%d = %+v, want %+v", q.Number, v, want[q.Number])
+		}
+	}
+}

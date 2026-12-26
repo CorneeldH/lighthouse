@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"io/fs"
 	"os"
@@ -116,7 +117,15 @@ func dbRunState(path string) func(ctx context.Context, repo string, nr int) (str
 			return "", err
 		}
 		defer func() { _ = st.Close() }()
-		runs, _, err := dispatch.LoadView(ctx, st.DB, []string{repo})
+		return runStateIn(st.DB)(ctx, repo, nr)
+	}
+}
+
+// runStateIn reads the state of the run of an issue from db, as dbRunState does; serve passes
+// the database it holds open.
+func runStateIn(db *sql.DB) func(ctx context.Context, repo string, nr int) (string, error) {
+	return func(ctx context.Context, repo string, nr int) (string, error) {
+		runs, _, err := dispatch.LoadView(ctx, db, []string{repo})
 		if err != nil {
 			return "", err
 		}

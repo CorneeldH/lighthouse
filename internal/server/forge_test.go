@@ -16,6 +16,7 @@ import (
 	"github.com/CorneeldH/lighthouse/internal/dispatch"
 	"github.com/CorneeldH/lighthouse/internal/forge"
 	"github.com/CorneeldH/lighthouse/internal/hubsync"
+	"github.com/CorneeldH/lighthouse/internal/inboxact"
 	"github.com/CorneeldH/lighthouse/internal/overview"
 	"github.com/CorneeldH/lighthouse/internal/protocol"
 	"github.com/CorneeldH/lighthouse/internal/runs"
@@ -62,6 +63,12 @@ func testDeps(src forge.Forge, board *fakeBoard) Deps {
 		HubLevel:  func(context.Context, string) (hubsync.HubLevelReport, error) { return hubsync.HubLevelReport{}, nil },
 		// Set so the OpenAPI snapshot includes the settings endpoints.
 		Settings: &fakeSettings{},
+		// Set so the OpenAPI snapshot includes the inbox action endpoints.
+		AnswerInbox: func(context.Context, string, inboxact.AnswerRequest) (inboxact.Result, error) {
+			return inboxact.Result{}, nil
+		},
+		DoneInbox:  func(context.Context, string, int, int64) (inboxact.Result, error) { return inboxact.Result{}, nil },
+		AnswerRole: func(context.Context) InboxRole { return InboxRole{} },
 	}
 }
 

@@ -176,7 +176,7 @@ func TestOfQuestionWithoutPlanningIssue(t *testing.T) {
 		t.Fatalf("stacks = %+v", got)
 	}
 	want := InboxItem{Repo: slug, Number: 99, Title: "From question", URL: "https://x/99", Question: "why?",
-		Need: needDo, AnswerURL: "https://x/99#c", BlockedBy: []priorities.Blocker{}}
+		Need: needDo, AnswerURL: "https://x/99#c", BlockedBy: []priorities.Blocker{}, Options: [][]string{}}
 	if !reflect.DeepEqual(got.NeedsAction[0], want) {
 		t.Errorf("item = %+v, want %+v", got.NeedsAction[0], want)
 	}
@@ -481,4 +481,25 @@ func TestOfOverviewOnlyRepoStillGivesQuestionsAndReturned(t *testing.T) {
 	got := assembled(ov, priorities.Part[priorities.Repo]{})
 	wantNums(t, "NeedsAction", got.NeedsAction, []int{1})
 	wantNums(t, "NeedsSession", got.NeedsSession, []int{2})
+}
+
+// Production change that turns it red: the question id, the option texts or the rights of the
+// overview question not copied onto the item, or a Confirm set for a question without rights.
+func TestOfCopiesQuestionIDOptionsAndConfirm(t *testing.T) {
+	ov := overview.Overview{Questions: []overview.Question{
+		{Repo: slug, Number: 1, ID: 501, Options: [][]string{{"Red", "Blue"}}},
+		{Repo: slug, Number: 2, ID: 502, Options: [][]string{}, Rights: &overview.Rights{SHA: "abc123", PR: 12}},
+	}}
+	got := Of(nil, ov, realLabels)
+	by := map[int]InboxItem{}
+	for _, it := range got.NeedsAction {
+		by[it.Number] = it
+	}
+	one, two := by[1], by[2]
+	if one.QuestionID != 501 || !reflect.DeepEqual(one.Options, [][]string{{"Red", "Blue"}}) || one.Confirm != nil {
+		t.Errorf("#1 = %+v, want id 501, options [[Red Blue]], no confirm", one)
+	}
+	if two.QuestionID != 502 || len(two.Options) != 0 || two.Confirm == nil || *two.Confirm != (InboxConfirm{SHA: "abc123", PR: 12}) {
+		t.Errorf("#2 = %+v (confirm %v), want id 502, confirm abc123/12", two, two.Confirm)
+	}
 }
