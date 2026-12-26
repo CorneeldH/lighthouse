@@ -10,6 +10,7 @@ packages:
   - internal/dispatch
   - internal/experiment
   - internal/meminfo
+  - internal/mutation
   - internal/nodeapi
   - internal/nodeserve
   - internal/pusher
@@ -46,6 +47,7 @@ packages:
 | [internal/dispatch](../../internal/dispatch) | Package dispatch turns forge reads into the per-repo snapshot a tick decides on. |
 | [internal/experiment](../../internal/experiment) | Package experiment decides whether a trajectory (repo + issue) takes part in an explore/exploit experiment. |
 | [internal/meminfo](../../internal/meminfo) | Package meminfo reads available memory from a /proc/meminfo-shaped file and the memory pressure (PSI full avg60) from a /proc/pressure/memory-shaped file. |
+| [internal/mutation](../../internal/mutation) | Package mutation reads a gremlins mutation report and derives the score and the kill matrix from it. |
 | [internal/nodeapi](../../internal/nodeapi) | Package nodeapi is the wire contract between the tick and lighthouse serve on a kenn-forge node: the route paths, the version and the bodies both sides share. |
 | [internal/nodeserve](../../internal/nodeserve) | Package nodeserve is the node-API of lighthouse serve on a kenn-forge node: what the tick does locally on self, serve does here for a run on this node. |
 | [internal/pusher](../../internal/pusher) | Package pusher is the deterministic step that pushes workflow changes for a controller run: the run's worktree is untrusted input, so every check reads the pusher's own bare clone. |
@@ -270,10 +272,8 @@ The `adopt` point (#1083): the action is repo-level, with no issue and no slot. 
 - The ACP lane or a push channel for a remote run: a failed push looks like silence, and the argument contract would depend on forge.
 - A second store for reflect lessons, or a fixed finding key Go counts: the decision issue is all a round keeps, and a key list would become a second taxonomy; the agent clusters, Go counts trajectories.
 - A timer or process per scheduled job: it bypasses the workplace and the brake. Fix-pr or a resume for a scheduled run: a fresh start next period is simpler.
-- Freeing a slot only after a successful stop: it couples every start to its closing run.
-- The pusher inline in the tick: a review takes minutes and the token would live in the tick.
-- The tick spotting unpushed workflow commits itself: guesswork; `next: push-workflows` is explicit.
-- A run declaring that a workflow fits the intent: the run would judge its own work.
+- Freeing a slot only after a successful stop: it couples every start to its closing run. The pusher inline in the tick: a review takes minutes and the token would live in the tick.
+- The tick spotting unpushed workflow commits itself: guesswork; `next: push-workflows` is explicit. A run declaring that a workflow fits the intent: the run would judge its own work.
 - The answer classifier before the git check: `ok` on a pushed SHA would run the pusher for nothing.
 - Stored waiting-time columns per trajectory: a second store of what `runs` already knows.
 - Reading a run's cause back from its stored prompt: the prompt text would become a storage format.

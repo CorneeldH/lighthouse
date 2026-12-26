@@ -150,6 +150,14 @@ repo = "roborev-dev/roborev"
 version = "0.79.0"
 version_args = ["version"]
 
+# gremlins (mutatiemeting, #620) staat niet in go.mod en wordt niet gebundeld: het is een los gereedschap.
+# Installeer de release-binary (een kale `go install` geeft versie `dev`), zie docs/pins.md.
+[pins.gremlins]
+kind = "tool"
+repo = "go-gremlins/gremlins"
+version = "0.10.2"
+version_args = ["--version"]
+
 [pins.codex]
 kind = "tool"
 repo = "openai/codex"
