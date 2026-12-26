@@ -123,7 +123,7 @@ no status of its own; it shows what the tick, triage and the board decide. The p
 
 ## Invariants
 
-- `/api/questions` and `/api/returned` stay strict (`Cache.Strict`): a failed build wins over an older overview and the API answers with the error, `internal/server/refresher_test.go:TestRefresherFailureWinsOverOlderOverview`; Priorities and Inbox keep the last good value of a repo with a visible error and `built_at` in `sources`, `internal/server/repocache_test.go:TestRepoCacheFailureKeepsLastGoodWithBuiltAt`.
+- `/api/questions` and `/api/returned` stay strict (`RepoCache.Strict`): a failed build wins over an older overview and the API answers with the error, `internal/server/forge_test.go:TestQuestionsReturnsBadGatewayAfterGoodThenFailedBuild` and `internal/server/repocache_test.go:TestRepoCacheStrictIgnoresOldDataAfterError`; Priorities and Inbox keep the last good value of a repo with a visible error and `built_at` in `sources`, `internal/server/repocache_test.go:TestRepoCacheFailureKeepsLastGoodWithBuiltAt`.
 - An empty list is an array, never null, `internal/server/forge_test.go:TestEmptyListIsArray` and `internal/server/priorities_test.go:TestPrioritiesEmptyListsAreArrays`.
 - A failing repo is a `failed` source, never a 502 for the others; a hanging repo delays no other, `internal/server/priorities_test.go:TestPrioritiesFailedRepoIsNot502AndOtherRepoShows` and `internal/server/repocache_test.go:TestRepoCacheHangingRepoDoesNotDelayOther`.
 - Only allowed hosts reach the API,
@@ -211,7 +211,8 @@ no status of its own; it shows what the tick, triage and the board decide. The p
   `internal/prioweight/prioweight_test.go:TestComputeCycle` and
   `web/src/lib/priorities/derive.test.ts`.
 - The priorities build never reads a board: the board Status and the open questions come from the
-  overview snapshot, joined in memory, and a repo that fails fails the whole build with its slug,
+  overview snapshot, joined in memory. In the CLI (`priorities.Build`) a repo that fails fails the
+  whole build with its slug; in `serve` it is only a `failed` source (see above),
   `internal/priorities/priorities_test.go:TestBuildNeverCallsBoardItems` and
   `internal/priorities/priorities_test.go:TestBuildFailsNamingTheRepoWhenOneRepoFails`.
 - An issue carries every blocking and human label it has, per axis (`needs_session` stays next to
