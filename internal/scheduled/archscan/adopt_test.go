@@ -105,7 +105,7 @@ func TestAdoptMarkAdoptedKeepsTheStillOpenLineBeforeTheNextSection(t *testing.T)
 		t.Fatal(err)
 	}
 	i, j, k := strings.Index(out, "## Nog open"), strings.Index(out, "- #40"), strings.Index(out, "## Methode") // lighthouse: allow-language
-	if !(i < j && j < k) {
+	if i >= j || j >= k {
 		t.Errorf("order wrong: heading %d, line %d, next section %d", i, j, k)
 	}
 }
@@ -150,5 +150,15 @@ func TestStillOpenMarkerDoesNotBreakTheParserOrTheCheck(t *testing.T) {
 		if m == nil || m[1] != "31" {
 			t.Errorf("stillOpenRE on %q = %v, want 31", line, m)
 		}
+	}
+}
+
+func TestAdoptMarkAdoptedWithoutStillOpenSectionFails(t *testing.T) {
+	// Fails if a body without the still-open section is accepted and the line lands outside any
+	// section instead of an error.
+	body := strings.Replace(adoptBody(), "## Nog open uit eerdere scans", "## Iets anders", 1) // lighthouse: allow-language
+	out, err := adopter{}.MarkAdopted(body, keyFirst, 31, adoptEnv(t))
+	if err == nil || out != "" {
+		t.Errorf("MarkAdopted = %q, %v, want an error and no body", out, err)
 	}
 }

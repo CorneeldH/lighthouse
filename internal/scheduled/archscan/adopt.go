@@ -1,6 +1,7 @@
 package archscan
 
 import (
+	"errors"
 	"fmt"
 	"regexp"
 	"slices"
@@ -108,7 +109,10 @@ func (a adopter) MarkAdopted(body, key string, issue int, env scheduled.Env) (st
 	if adoptedKeys(lines, names)[key] {
 		return body, nil
 	}
-	start, end, _ := stillOpenSpan(lines, names)
+	start, end, found := stillOpenSpan(lines, names)
+	if !found {
+		return "", errors.New("decision issue body has no still-open section")
+	}
 	at := start + 1
 	for i := start + 1; i < end; i++ {
 		if strings.TrimSpace(lines[i]) != "" {

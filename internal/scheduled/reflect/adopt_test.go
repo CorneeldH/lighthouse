@@ -128,3 +128,21 @@ func TestAdoptMarkUnknownKey(t *testing.T) {
 		}
 	}
 }
+
+func TestAdoptMarkAdoptedOnABlockEndingInTheBox(t *testing.T) {
+	// Fails if the issue line is lost or misplaced when the box is the very last line of the body.
+	env := adoptEnv(t)
+	body := strings.TrimRight(doc("", valid("les-last")), "\n")
+	if !strings.HasSuffix(body, box(false)) {
+		t.Fatalf("fixture does not end in the box: %q", body)
+	}
+	out, err := adopter{}.MarkAdopted(body, "les-last", 21, env)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lb, _ := loadLabels(packHeadings(t))
+	res, errs := parseBody(out, lb)
+	if l, _ := res.lesson("les-last"); len(errs) > 0 || l.Issue != 21 {
+		t.Errorf("Issue = %d, errs = %v, want 21", l.Issue, errs)
+	}
+}
