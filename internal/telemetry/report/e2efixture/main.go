@@ -1,7 +1,7 @@
 // Command e2efixture seeds a lighthouse.db for the Playwright tests of the
 // Telemetry and Controller tabs (web/e2e): it migrates the database at the
 // given path and writes one closed trajectory with a run, its setup and usage, a plan
-// review with one adopted finding, a question and a recovered PR. It also
+// review with one adopted finding and its adopted_realized verdict, a question and a recovered PR. It also
 // writes what the Controller tab reads for repo test/repo: runs in every
 // stand, a parked run, a queued start, an empty night and one open brake fault.
 //
