@@ -50,7 +50,7 @@ type NodeSlots struct {
 
 // apply walks the starts and resumes of ps in order and lets each through, drops it (pause)
 // or turns it into a defer with the text of the first closed brake: pause, usage, memory, cpu,
-// slots, software. Other actions pass untouched. A start or resume whose run already holds a
+// slots, milestone, software. Other actions pass untouched. A start or resume whose run already holds a
 // slot (planned.holdsSlot) skips slots and software and does not count in their totals, but
 // counts for memory and cpu. The starts are tested against the brake after subtracting the slots the
 // closes in ps free (freed); b itself stays the measurement.
@@ -182,10 +182,29 @@ func (b *Brake) closed(p planned, passed, admitted, admittedSoftware int, admitt
 	if b.InUse+admitted >= b.Slots {
 		return fmt.Sprintf("slots: %d of %d in use", b.InUse+admitted, b.Slots)
 	}
+	if p.reserve {
+		if reason := milestoneClosed(b.Slots, b.InUse+admitted, ""); reason != "" {
+			return reason
+		}
+	}
 	if p.software && b.SoftwareInUse+admittedSoftware >= b.MaxSoftware {
 		return fmt.Sprintf("software: %d of %d in use", b.SoftwareInUse+admittedSoftware, b.MaxSoftware)
 	}
 	return ""
+}
+
+// milestoneClosed is the defer text of a start that must keep one slot free for milestone work:
+// it is closed when exactly one slot is free. A single-slot pool never holds one back (the
+// start would never run), and two or more free leave one over. name is the node ("" is this host).
+func milestoneClosed(slots, inUse int, name string) string {
+	if slots <= 1 || slots-inUse >= 2 {
+		return ""
+	}
+	reason := fmt.Sprintf("milestone: %d of %d slots free, one kept for milestone work", slots-inUse, slots)
+	if name != "" {
+		reason += " on " + name
+	}
+	return reason
 }
 
 // blind is closed for a run on a node whose markers were not readable this tick: an unknown
@@ -210,6 +229,11 @@ func (b *Brake) nodeClosed(p planned, admitted, admittedSoftware int) string {
 	}
 	if n.InUse+admitted >= n.Slots {
 		return fmt.Sprintf("slots: %d of %d in use on %s", n.InUse+admitted, n.Slots, n.Name)
+	}
+	if p.reserve {
+		if reason := milestoneClosed(n.Slots, n.InUse+admitted, n.Name); reason != "" {
+			return reason
+		}
 	}
 	if p.software && b.SoftwareInUse+admittedSoftware >= b.MaxSoftware {
 		return fmt.Sprintf("software: %d of %d in use", b.SoftwareInUse+admittedSoftware, b.MaxSoftware)
