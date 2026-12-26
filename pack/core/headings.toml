@@ -910,6 +910,10 @@ en = "May the run's recommendation be adopted for every sub-question?"
 nl = "Kan het werk na deze teruggave zonder mens verder?"
 en = "Can the work continue after this return without a human?"
 
+[decision_question_permission]
+nl = "Mag deze run deze tool op dit pad gebruiken?"
+en = "May this run use this tool on this path?"
+
 [decision_answer_hint]
 nl = "Antwoord met `yes`, of met `no <reden>`."
 en = "Answer with `yes`, or with `no <reason>`."
