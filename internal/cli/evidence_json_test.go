@@ -3,6 +3,7 @@ package cli
 import (
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -97,7 +98,9 @@ func runEvidenceJSONGolden(t *testing.T, cases []evidenceJSONCase) {
 			if code != tc.code || strings.Count(o, "\n") != 1 {
 				t.Fatalf(outFmt, code, o, errOut)
 			}
-			out = strings.ReplaceAll(o, root, "<root>")
+			// A root with a backslash (a TMPDIR such as "lh link\x") is escaped in the JSON.
+			escaped := strings.Trim(strconv.Quote(root), `"`)
+			out = strings.ReplaceAll(strings.ReplaceAll(o, escaped, "<root>"), root, "<root>")
 		})
 		if ok {
 			compareGolden(t, tc.golden, out)
