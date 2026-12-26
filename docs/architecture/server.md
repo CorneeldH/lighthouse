@@ -78,7 +78,7 @@ no status of its own; it shows what the tick, triage and the board decide. The p
   `🤖 Afgehandeld` does not settle a Returned), `internal/priorities` the prioritisation view, ordered
   by `internal/prioweight`; `refresher.go` rebuilds both on an interval, `internal/forgecache` backs
   the ETag cache. `internal/inbox` joins the two cached results into the stacks *Needs action* and
-  *Needs session* (`GET /api/inbox`, `lighthouse inbox`), split by `issuestate.Of` alone, plus a third group from the cached planning: open milestones with `Open == 0 && Done >= 1`, so none closed as completed (also all `not_planned`) stays out (`internal/inbox/milestones_test.go:TestOfEmptyMilestones`).
+  *Needs session* (`GET /api/inbox`, `lighthouse inbox`), split by `issuestate.Of` alone; *Needs session* keeps only the milestone focus of each repo (the prioritised open milestones, else every open milestone, else every issue) and counts the rest per repo in `needs_session_hidden`, never an issue the planning does not know. A third group comes from the cached planning: open milestones with `Open == 0 && Done >= 1`, so none closed as completed (also all `not_planned`) stays out (`internal/inbox/milestones_test.go:TestOfEmptyMilestones`).
 - **The database.** `internal/store` opens the SQLite database that serve, tick and run share; a test package with many fresh databases sets `store.FreshFromTemplate` in its `TestMain` (`internal/cli` does), so it migrates once instead of per database, which costs about 0.3 s under `-race` (#1031); a seeded database has the schema and `user_version` of a migrated one and never overwrites a file (`internal/store/template_test.go`).
 - **Telemetry.** `internal/telemetry/report` loads the dataset of the Telemetry tab and holds its
   classification and labelling rules; `.../e2efixture` seeds a database for `web/e2e`.
@@ -172,6 +172,7 @@ no status of its own; it shows what the tick, triage and the board decide. The p
   `internal/server/refresher_test.go:TestRefresherOverviewWaitsForFirstBuild`.
 - A `--forge-url` override applies to GitHub repos only; a GitLab repo gets its own host and its
   own token, `internal/cli/forges_test.go:TestOpenerOverrideOnlyForGitHub`.
+- The read commands `inbox`, `questions`, `returned` and `priorities` (not `tick`, `serve`) fall back on `gh auth token` (glab on GitLab) when the token variable is empty, `internal/cli/ghfallback_test.go:TestInboxFallsBackToGhAuthToken` and `internal/cli/ghfallback_test.go:TestOverviewTokenEnvWinsOverGh`.
 - A served repo without a token or with a duplicate slug is skipped with one line; the others keep
   serving, `internal/cli/serve_test.go:TestServeSkipsRepoWithoutToken` and
   `internal/repoconfig/repoconfig_test.go:TestLoadAllRefusesDuplicateSlug`.

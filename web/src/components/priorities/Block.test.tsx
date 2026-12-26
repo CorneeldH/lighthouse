@@ -49,11 +49,19 @@ describe('Block shapes', () => {
     expect(block().style.border).toBe('1.5px solid rgb(18, 52, 86)')
   })
 
-  it('draws needs_action as stripes with an inset 2px foreground shadow', () => {
-    render(<Block state="needs_action" color="#2f5bd8" title="t" />)
+  it('draws active as stripes in the milestone colour', () => {
+    render(<Block state="active" color="#2f5bd8" title="t" />)
     expect(block().className).toContain('stripe')
-    expect(block().style.boxShadow).toBe('inset 0 0 0 2px var(--foreground)')
     expect(block().style.getPropertyValue('--ms-color')).toBe('#2f5bd8')
+  })
+
+  it('draws needs_action as an empty shape with an inset 2px foreground line, kept next to a solid border', () => {
+    render(<Block state="needs_action" color="#2f5bd8" title="t" borderColor="rgb(18, 52, 86)" />)
+    expect(block().className.split(' ')).toContain('bg-surface')
+    // Stripes mean active: work that has started.
+    expect(block().className).not.toContain('stripe')
+    expect(block().style.boxShadow).toBe('inset 0 0 0 2px var(--foreground)')
+    expect(block().style.border).toBe('1.5px solid rgb(18, 52, 86)')
   })
 
   it('draws a blockade as a vector cross that stretches with the block', () => {

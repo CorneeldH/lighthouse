@@ -67,3 +67,17 @@ func withFactory(files map[string]string) map[string]string {
 	files["docs/architecture/zbin.md"] = "---\narea: zbin\nsummary: The binary.\npackages: [cmd/lighthouse]\n---\n# Zbin\n" + sixHeadings()
 	return files
 }
+
+// pathWithOnlyGit sets PATH to a temp dir holding only a symlink to git, so go is not found.
+func pathWithOnlyGit(t *testing.T) {
+	t.Helper()
+	git, err := exec.LookPath("git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	if err := os.Symlink(git, filepath.Join(dir, "git")); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir)
+}

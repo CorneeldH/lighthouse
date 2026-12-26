@@ -56,7 +56,9 @@ func Check(root string, cfg Config) (Result, error) {
 	checkPackages(r, owners, readme, add)
 	checkSkills(r, owners, readme, add)
 	checkMultiOwned(owners, areas, add)
-	checkRetiredDir(r, add)
+	if r.IsLighthouse() {
+		checkRetiredDir(r, add)
+	}
 
 	if system == nil {
 		add(readme, 1, "system doc is missing")
@@ -68,11 +70,13 @@ func Check(root string, cfg Config) (Result, error) {
 		fs = append(fs, checkBlock(d, AreaBlock(r, areas, d), areaLimit(areaName(d)))...)
 	}
 
-	ff, err := checkFactoryDoc(root, cfg, r, areas, add)
-	if err != nil {
-		return Result{}, err
+	if r.IsLighthouse() {
+		ff, err := checkFactoryDoc(root, cfg, r, areas, add)
+		if err != nil {
+			return Result{}, err
+		}
+		fs = append(fs, ff...)
 	}
-	fs = append(fs, ff...)
 
 	notes, err := checkProse(r, system, areas, func(p string, line int, msg string) {
 		fs = append(fs, finding{p, line, msg})
@@ -150,7 +154,7 @@ func checkMultiOwned(owners map[string][]string, areas []*Doc, add addFunc) {
 // checkArea reports what is wrong with the name, the units and the summary of one area doc.
 func checkArea(r *Repo, d *Doc, cfg Config, add addFunc) {
 	name := areaName(d)
-	if !contains(r.Areas, name) {
+	if cfg.AreasDir != "" && !contains(r.Areas, name) {
 		add(d.Path, 1, "area %s has no direction doc %s/%s.md", name, cfg.AreasDir, name)
 	}
 	if d.Front.Area != name {

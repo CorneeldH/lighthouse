@@ -1,5 +1,5 @@
 import { ListOrdered } from 'lucide-react'
-import { type JSX, useMemo, useState } from 'react'
+import { type JSX, useEffect, useMemo, useState } from 'react'
 import { EmptyState } from '@/components/EmptyState'
 import { Panel } from '@/components/Panel'
 import { useMilestoneRanks, usePriorities } from '@/lib/queries'
@@ -12,21 +12,34 @@ import {
   priorityOrder,
   sortMilestoneRows,
   statusBoard,
-  withoutMilestone,
+  WAIT_ORDER,
   type MilestoneRow,
+  type WaitKind,
 } from '@/lib/priorities/derive'
+import type { Highlight } from '@/lib/priorities/highlight'
 import { planMove } from '@/lib/priorities/moves'
 import { assignColors, NO_MILESTONE_COLOR } from '@/lib/priorities/palette'
 import { loadPrefs, savePrefs, type ViewId } from '@/lib/priorities/prefs'
 import { DepsView } from './DepsView'
 import { MilestonesView } from './MilestonesView'
 import { Toolbar } from './Toolbar'
-import { BacklogView } from './BacklogView'
 import { StatusView } from './StatusView'
 
 export function PrioritiesTab(): JSX.Element {
   const { data, error, isPending } = usePriorities()
   const [prefs, setPrefs] = useState(loadPrefs)
+  // A passing look, like the lit chain of the graph: it outlives a change of view, not of page.
+  const [highlight, setHighlight] = useState<Highlight | null>(null)
+  // On window, after every listener on document: an open menu or a lit chain takes Escape first and
+  // marks it as handled. Status shows no legend, so Escape there leaves the hidden choice alone.
+  useEffect(() => {
+    if (prefs.view === 'status') return
+    const clear = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !e.defaultPrevented) setHighlight(null)
+    }
+    window.addEventListener('keydown', clear)
+    return () => window.removeEventListener('keydown', clear)
+  }, [prefs.view])
   const ranks = useMilestoneRanks()
   const repos = useMemo(() => data?.repos ?? [], [data])
   const slugs = useMemo(() => repos.map((r) => r.slug), [repos])
@@ -51,11 +64,12 @@ export function PrioritiesTab(): JSX.Element {
     const valid = prefs.milestones === null ? [] : msKeys.filter((k) => prefs.milestones?.includes(k))
     return new Set(valid.length === 0 && prefs.milestones?.length !== 0 ? msKeys : valid)
   }, [prefs.milestones, msKeys])
+  // null = every kind on.
+  const waitsSelected = useMemo(() => new Set<WaitKind>(prefs.waits ?? WAIT_ORDER), [prefs.waits])
   const graph = useMemo(() => buildGraph(repos, data?.runs ?? []), [repos, data])
   const derived = useMemo(() => {
     const inView = repos.filter((r) => selected.has(r.slug))
     const rows = milestoneRows(inView, graph)
-    const unassigned = withoutMilestone(inView, graph).filter((r) => selected.has(r.node.repo))
     // The issues in view on the Dependencies tab: in the graph, or in the Blocked external block.
     const { related, blockedExternal } = depsInView(inView, graph, selected)
     const nodes = [...related, ...blockedExternal]
@@ -63,21 +77,16 @@ export function PrioritiesTab(): JSX.Element {
       counts: {
         deps: nodes.length,
         milestones: rows.length,
-        backlog: unassigned.length,
-        status: statusBoard(inView, graph, milestoneSelected).open,
+        status: statusBoard(inView, graph, milestoneSelected, waitsSelected).open,
       } satisfies Record<ViewId, number>,
-      // Milestones that get a colour, per view: nodes shown in the graph, the rows shown, the
-      // closed milestones named on the rows without an open milestone.
+      // Milestones that get a colour, per view: nodes shown in the graph, or the rows shown.
       inViewMilestones: {
         deps: nodes.flatMap((n) => (n.milestone ? [{ repo: n.repo, number: n.milestone.number, title: n.milestone.title, url: n.milestone.url }] : [])),
         milestones: rows.map((m) => ({ repo: m.repo, number: m.number, title: m.title, url: m.url })),
-        backlog: unassigned.flatMap((r) =>
-          r.node.milestone ? [{ repo: r.node.repo, number: r.node.milestone.number, title: r.node.milestone.title, url: r.node.milestone.url }] : [],
-        ),
         status: inView.flatMap((r) => (r.milestones ?? []).map((m) => ({ repo: r.slug, number: m.number, title: m.title, url: m.url }))),
       } satisfies Record<ViewId, Array<{ repo: string; number: number; title: string; url: string }>>,
     }
-  }, [repos, graph, selected, milestoneSelected])
+  }, [repos, graph, selected, milestoneSelected, waitsSelected])
   const prefix = selected.size > 1
   const shown = derived.inViewMilestones[prefs.view]
   const colors = useMemo(() => assignColors(shown), [shown])
@@ -124,6 +133,18 @@ export function PrioritiesTab(): JSX.Element {
     storeMilestones(set)
   }
 
+  // All on is stored as null, as on first load.
+  const storeWaits = (set: ReadonlySet<WaitKind>) => {
+    const next = WAIT_ORDER.filter((k) => set.has(k))
+    update({ ...prefs, waits: next.length === WAIT_ORDER.length ? null : next })
+  }
+  const toggleWaits = (kind: WaitKind) => {
+    const set = new Set(waitsSelected)
+    if (set.has(kind)) set.delete(kind)
+    else set.add(kind)
+    storeWaits(set)
+  }
+
   // planMove needs every milestone of the repo in its current priority order, so the rows are
   // built from the unfiltered repo, independent of what the view shows.
   const onMove = (row: MilestoneRow, dir: 'up' | 'down') => {
@@ -133,9 +154,12 @@ export function PrioritiesTab(): JSX.Element {
   }
   const pendingRepos = new Set(slugs.filter(ranks.isPending))
 
-  const props = { graph, repos, selected, colors, order: prefs.msOrder, depsOrder: prefs.depsOrder, onMove, pendingRepos, milestoneFilter: milestoneSelected }
+  const props = { graph, repos, selected, colors, order: prefs.msOrder, blockOrder: prefs.blockOrder, backlogOpen: prefs.backlogOpen,
+    onBacklogOpen: (backlogOpen: boolean) => update({ ...prefs, backlogOpen }), depsOrder: prefs.depsOrder, onMove, pendingRepos, milestoneFilter: milestoneSelected, waitFilter: waitsSelected,
+    // Status shows no legend, so nothing is dimmed there; the choice waits for the other views.
+    highlight: prefs.view === 'status' ? null : highlight }
   const empty = data !== undefined && repos.length === 0
-  const View = prefs.view === 'deps' ? DepsView : prefs.view === 'milestones' ? MilestonesView : prefs.view === 'backlog' ? BacklogView : StatusView
+  const View = prefs.view === 'deps' ? DepsView : prefs.view === 'milestones' ? MilestonesView : StatusView
   return (
     <div className="w-full">
       <Panel id="priorities" title="Priorities" icon={ListOrdered} error={error} loading={isPending && !error}>
@@ -156,8 +180,15 @@ export function PrioritiesTab(): JSX.Element {
               onAllMilestones={allMilestones}
               msOrder={prefs.msOrder}
               onMsOrder={(msOrder) => update({ ...prefs, msOrder })}
+              blockOrder={prefs.blockOrder}
+              onBlockOrder={(blockOrder) => update({ ...prefs, blockOrder })}
               depsOrder={prefs.depsOrder}
               onDepsOrder={(depsOrder) => update({ ...prefs, depsOrder })}
+              highlight={highlight}
+              onHighlight={(h) => setHighlight(h === highlight ? null : h)}
+              waitsSelected={waitsSelected}
+              onToggleWaits={toggleWaits}
+              onAllWaits={(on) => storeWaits(new Set(on ? WAIT_ORDER : []))}
             />
             {ranks.error !== null && (
               <p role="alert" className="text-sm font-medium text-destructive">

@@ -843,3 +843,27 @@ func TestMergeFetchesDefaultOnlyForDiff(t *testing.T) {
 		}
 	}
 }
+
+// A merge for a repo whose owner has its own entry in token_files reads that owner's token file.
+func TestMergeReadsTheTokenOfTheRepoOwner(t *testing.T) {
+	m := newMergeFix(t)
+	pushed := m.commitWorkflow("ci.yml", preMergeWF)
+	m.recordPush(pushed)
+	head := m.commit("fragments/396.md", "- fragment\n")
+	m.originAt(head)
+	m.startMerge(head)
+	owner := filepath.Join(m.dir, "owner.token")
+	if err := os.WriteFile(owner, []byte(workflowTok+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	m.cfg.TokenFiles = map[string]string{"O": owner}
+	var read []string
+	m.deps.ReadToken = func(path string) (string, error) {
+		read = append(read, path)
+		return ReadTokenFile(path)
+	}
+	m.merge(head)
+	if strings.Join(read, ",") != owner {
+		t.Errorf("token files read = %q, want only %s", read, owner)
+	}
+}

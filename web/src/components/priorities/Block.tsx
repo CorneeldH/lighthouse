@@ -1,6 +1,7 @@
 import type { CSSProperties, JSX } from 'react'
 import { HUMAN_TURN_CLASS } from '@/components/linkClass'
 import type { IssueStateName } from '@/lib/priorities/derive'
+import { DIMMED_CLASS } from './dimmed'
 
 export type BlockState = IssueStateName
 
@@ -16,6 +17,8 @@ interface BlockProps {
   label?: number | string
   // Outside blockers: solid border in the colour of their own milestone.
   borderColor?: string
+  // Set where the block itself is the issue (the milestone bar); a card dims as a whole instead.
+  dimmed?: boolean
   testId?: string
   className?: string
 }
@@ -25,21 +28,16 @@ interface BlockProps {
 const DASHED_OUTLINE =
   'outline-[1.5px] outline-dashed outline-foreground outline-offset-[-1.5px] focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-focus-ring focus-visible:outline-offset-2'
 
-const STRIPES = { className: 'stripe', style: (c: string): CSSProperties => ({ ['--ms-color' as string]: c }) }
-
 const SHAPE: Record<BlockState, { className: string; style: (color: string) => CSSProperties }> = {
   done: { className: '', style: (c) => ({ background: c }) },
-  active: STRIPES,
+  active: { className: 'stripe', style: (c) => ({ ['--ms-color' as string]: c }) },
   ready: { className: 'bg-surface-container-high', style: () => ({}) },
   needs_session: { className: `bg-surface ${DASHED_OUTLINE}`, style: () => ({}) },
-  needs_action: {
-    className: STRIPES.className,
-    style: (c) => ({ ...STRIPES.style(c), boxShadow: 'inset 0 0 0 2px var(--foreground)' }),
-  },
+  needs_action: { className: 'bg-surface', style: () => ({ boxShadow: 'inset 0 0 0 2px var(--foreground)' }) },
 }
 
 // A vector cross corner to corner: it stretches with the block and keeps its stroke width.
-function Cross(): JSX.Element {
+export function Cross(): JSX.Element {
   return (
     <svg
       aria-hidden
@@ -63,6 +61,7 @@ export function Block({
   href,
   label,
   borderColor,
+  dimmed,
   testId = 'block',
   className = '',
 }: BlockProps): JSX.Element {
@@ -71,7 +70,7 @@ export function Block({
     ...shape.style(color),
     ...(borderColor ? { border: `1.5px solid ${borderColor}` } : {}),
   }
-  const cls = `${blocked ? 'relative ' : ''}flex items-center justify-center overflow-hidden rounded-sm text-2xs font-bold ${shape.className} ${className}`
+  const cls = `${blocked ? 'relative ' : ''}flex items-center justify-center overflow-hidden rounded-sm text-2xs font-bold ${shape.className} ${className}${dimmed ? ` ${DIMMED_CLASS}` : ''}`
   const underlined = state === 'needs_session' || state === 'needs_action'
   const chip =
     label === undefined ? null : (
@@ -91,6 +90,7 @@ export function Block({
   const common = {
     'data-testid': testId,
     'data-state': state,
+    'data-dimmed': dimmed,
     title,
     className: cls,
     style,

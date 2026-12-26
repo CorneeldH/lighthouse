@@ -375,6 +375,11 @@ export interface HealthOutputBody {
   version: string;
 }
 
+export interface HiddenCount {
+  count: number;
+  repo: string;
+}
+
 export type HubLevelReportCounts = {[key: string]: {[key: string]: number}};
 
 export interface HubLevelReport {
@@ -414,6 +419,8 @@ export interface InboxBody {
   needs_action: InboxItem[] | null;
   /** @nullable */
   needs_session: InboxItem[] | null;
+  /** @nullable */
+  needs_session_hidden: HiddenCount[] | null;
 }
 
 export interface MilestoneRef {

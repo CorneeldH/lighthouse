@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"strings"
 
 	"github.com/spf13/cobra"
 
@@ -65,7 +66,8 @@ func serveInbox(repos []overview.RepoSource, read func(context.Context) (overvie
 }
 
 // writeInbox prints each group under a heading with its count, one line per issue, and
-// "no items" for an empty stack.
+// "no items" for an empty stack; under Needs session one line with the repos whose
+// needs_session issues fall outside their milestone focus, when there are any.
 func writeInbox(out io.Writer, body inbox.InboxBody) error {
 	if err := writeStack(out, "Needs action", body.NeedsAction); err != nil {
 		return err
@@ -73,7 +75,24 @@ func writeInbox(out io.Writer, body inbox.InboxBody) error {
 	if err := writeStack(out, "Needs session", body.NeedsSession); err != nil {
 		return err
 	}
+	if err := writeHidden(out, body.NeedsSessionHidden); err != nil {
+		return err
+	}
 	return writeMilestones(out, body.EmptyMilestones)
+}
+
+// writeHidden prints one line with the repos whose needs_session issues the milestone focus
+// left out; nothing when there are none.
+func writeHidden(out io.Writer, hidden []inbox.HiddenCount) error {
+	if len(hidden) == 0 {
+		return nil
+	}
+	parts := make([]string, 0, len(hidden))
+	for _, h := range hidden {
+		parts = append(parts, fmt.Sprintf("%s (%d)", h.Repo, h.Count))
+	}
+	_, err := fmt.Fprintln(out, "not shown, outside the milestone focus: "+strings.Join(parts, ", "))
+	return err
 }
 
 // writeMilestones prints the open milestones without an open issue: one line each, then its

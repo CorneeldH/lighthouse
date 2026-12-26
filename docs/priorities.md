@@ -45,9 +45,9 @@ met de queries waar ze over gingen.
 
 ## Wat het tabblad toont
 
-`lighthouse serve` toont naast de overview een tabblad Priorities (`#priorities`) met vier
+`lighthouse serve` toont naast de overview een tabblad Priorities (`#priorities`) met drie
 weergaven: een afhankelijkhedengraaf van open issues, een milestone-weergave met voortgang
-(`Done` van `Done + Open`, waarbij `Open` het aantal open issues is uit de lijst open issues van `Planning.Issues`, per milestone geteld) en een weergave Backlog met de open issues zonder milestone, of in een gesloten milestone. Elke regel van Backlog heeft een statusblokje (de vijf toestanden, met het kruis bij een blokkade, in de kleur van de milestone of grijs), het nummer, de titel en, waar het past, de relatie (`blocks <nr>` of `waits on <nr>`) en `<milestonetitel> · closed`. Een bewaarde oude voorkeur voor de tab *Without milestone* opent Backlog. De vierde weergave, *Status*, is een kanban met een kolom per toestand, van links naar rechts: needs session, to do, active, needs action, done. *Blocked* is geen kolom: een geblokkeerd issue staat in de kolom van zijn toestand, met het kruis over het statusblokje en eronder waarop het wacht: `waits on <nr>` (de laagste open blocker, zonder `#`), `waits: external` bij `blocked_external`, of `waits: issue` bij een `blocked_issue` zonder `blocked_by`-relatie (GitLab Free). Elke kaart heeft een kleurstrook in de kleur van de milestone (grijs voor een issue zonder milestone of in een gesloten milestone), het nummer (onderstreept bij needs session en needs action), de titel en, alleen bij een lopende run of status Controller, het label `controller`, of bij status In progress het label `interactive`. Binnen een kolom staan de kaarten op prio-gewicht aflopend en dan op nummer oplopend (in *needs action* gaat een kaart met een open vraag eerst); de kolom *done* bevat alleen gesloten issues van open milestones en staat op nummer aflopend en toont er 5, met een knop `+ N more` voor de rest. Een filter met een chip per milestone, plus *Without milestone*, bepaalt welke issues in beeld zijn; de keuze staat per browser in `localStorage` onder `lighthouse.priorities`, veld `milestones`. Het getal op de tab is het aantal open issues in beeld, zonder de kolom *done*. De server bouwt de
+(`Done` van `Done + Open`, waarbij `Open` het aantal open issues is uit de lijst open issues van `Planning.Issues`, per milestone geteld) en, als laatste rij daarvan, de *Backlog*: de open issues zonder milestone, of in een gesloten milestone. De Backlog is ingeklapt en toont dan alleen de tellingen; een klik op *Backlog* klapt hem uit, en de browser onthoudt dat. Heeft geen enkele repo in beeld een open milestone, dan staan dezelfde issues open onder de naam *Open issues*, zonder in- en uitklappen. De blokjes van de Backlog hebben een vaste breedte met het nummer erin en lopen door over zoveel regels als nodig; ze staan in dezelfde volgorde als het open werk in een milestone-balk. De schakelaar *Blocks* kiest die volgorde voor alle rijen: *State* (de standaard, zie *Toestand van een issue*) of *Number*, met de gesloten issues voorop en daarna op nummer; de browser onthoudt de keuze. De tooltip noemt de titel, een gesloten milestone (`<milestonetitel> (closed)`) en, met meer dan één repo in beeld, de repo. Een bewaarde oude voorkeur voor de tab *Backlog* of *Without milestone* opent Milestones. De derde weergave, *Status*, is een kanban met een kolom per toestand, van links naar rechts: needs session, to do, active, needs action, done. *Blocked* is geen kolom: een geblokkeerd issue staat in de kolom van zijn toestand, met het kruis over het statusblokje en eronder waarop het wacht: `waits on <nr>` (de laagste open blocker, zonder `#`), `waits on external` bij `blocked_external`, of `waits on issue` bij een `blocked_issue` zonder `blocked_by`-relatie (GitLab Free). Elke kaart heeft een kleurstrook in de kleur van de milestone (grijs voor een issue zonder milestone of in een gesloten milestone), het nummer (onderstreept bij needs session en needs action), de titel en, alleen bij een lopende run of status Controller, het label `controller`, of bij status In progress het label `interactive`. Binnen een kolom staan eerst de kaarten die nergens op wachten, dan die op een issue wachten (`waits on <nr>` en `waits on issue`) en dan die op een derde wachten (`waits on external`); daarbinnen op prio-gewicht aflopend en dan op nummer oplopend (in *active* zakt het werk van de controller, in *needs action* gaat een kaart met een open vraag eerst); de kolom *done* bevat alleen gesloten issues van open milestones en staat op nummer aflopend en toont er 5, met een knop `+ N more` voor de rest. Een filter met een chip per milestone, plus *Without milestone*, bepaalt welke issues in beeld zijn; de keuze staat per browser in `localStorage` onder `lighthouse.priorities`, veld `milestones`. Een tweede filter, *Waits*, heeft een chip per soort wachten: *not waiting*, *waits on issue* en *waits on external*; die keuze staat in het veld `waits` (`null` is alles aan), en ook de kolom *done* telt als *not waiting*. Op Status staat dit filter op de plek van de legenda: de kolommen noemen de toestand al. Het getal op de tab is het aantal open issues in beeld na beide filters, zonder de kolom *done*. De server bouwt de
 gegevens in een eigen refresher, los van de overview, elke **300 s** (`PrioritiesInterval`) en
 levert ze op `/api/priorities`. De pagina leest, op één plek na: de rang van een milestone
 (zie het volgende kopje).
@@ -56,7 +56,9 @@ levert ze op `/api/priorities`. De pagina leest, op één plek na: de rang van e
 
 De weergave Milestones heeft een schakelaar `Computed` / `Priority`. In `Computed` geldt de
 berekende volgorde. In `Priority` staan milestones met een rang bovenaan, op rang, en de
-milestones zonder rang daaronder in de berekende volgorde. De knoppen `Up` en `Down` wijzigen
+milestones zonder rang daaronder in de berekende volgorde, onder het kopje *No priority yet*, met
+de Backlog als laatste rij. In `Computed` scheidt een lijn de Backlog van de milestones. Heeft nog geen milestone een rang,
+dan is er geen kopje en geen lijn: de Backlog staat als gewone laatste rij onder de milestones. De knoppen `Up` en `Down` wijzigen
 de rang.
 
 - **De regel.** De rang staat in de beschrijving van de milestone, als een regel
@@ -117,7 +119,10 @@ De SPA leidt deze begrippen af in `web/src/lib/priorities/derive.ts`; de server 
   `blocked_issue` of `blocked_external`, of een open blocker) is geen toestand maar een vlag
   (`blocked`): het kruis over de vorm. Een gesloten issue is nooit geblokkeerd. De
   milestone-balk groepeert de blokjes per toestand, van links naar rechts: done, needs action,
-  active, to do (eerst zonder kruis), needs session. `lighthouse state show` drukt dezelfde status
+  active, to do (eerst zonder kruis), needs session. Binnen een groep staat eerst wat het minst diep
+  in een keten van blokkades zit, dan op repo (telt alleen in de Backlog, die repo's kan mengen) en
+  dan op nummer; issues in dezelfde cyclus van blokkades blijven bij elkaar. Een laag nummer dat op
+  een lange keten wacht, staat dus achter een hoger nummer dat op één issue wacht. `lighthouse state show` drukt dezelfde status
   af (`state: #<nr> <status>`, met `, blocked` erachter bij een blokkade). De API levert daarvoor
   per issue `labels` (de sleutels van de `needs_*`- en `blocked_*`-labels op het issue, nooit
   `null` bij de server), `open_question`, `prio_weight` en `factor` (zie *Prio-gewicht*), en per
@@ -134,20 +139,31 @@ De SPA leidt deze begrippen af in `web/src/lib/priorities/derive.ts`; de server 
   kolommen mee (zie *Sortering van de graaf*).
 - **Vormentaal van de graaf.** De graaf tekent de status van een issue met dezelfde vormen als de
   balk, in een blokje van 14 bij 14 px vóór het nummer: een stippelrand van 1,5 px in de
-  voorgrondkleur bij *needs session*, effen bij *to do* en *done*, alleen strepen bij *active*, strepen
-  en een dichte rand (`inset 0 0 0 2px` in de voorgrondkleur) bij *needs action*. Een blokkade is het
+  voorgrondkleur bij *needs session*, effen bij *to do* en *done*, strepen bij *active*, een leeg
+  vlak met een dichte rand (`inset 0 0 0 2px` in de voorgrondkleur) bij *needs action*. Een blokkade is het
   kruis (vectorlijnen die in elk blok glad blijven) over de vorm heen, dus ook over *to do*. Het
   nummer is onderstreept bij *needs session* en *needs action*, nergens anders, en staat zonder `#`. De
-  legenda heeft drie koppen: *Milestones*, *Progress* (to do, active, done) en *Labels* (needs session,
-  blocked, needs action). De kleurstrook links is altijd effen in de kleur van de milestone.
+  legenda is één rij zonder koppen, in de volgorde van het statusbord: needs session, to do, active,
+  needs action, done. Na een dun lijntje staat *blocked* apart, als kruis op een leeg vlak met een
+  dunne grijze rand, omdat een blokkade op elke toestand kan liggen. De kleurstrook links is altijd effen in de kleur van de milestone.
   Een externe kaart (andere repo of buiten het filter) heeft geen statusblokje en een doorgetrokken
   grijze rand. Zie [architecture/server.md](architecture/server.md).
+- **Oplichten vanuit de legenda.** Een klik op een vorm in de legenda dimt in Dependencies en
+  Milestones, ook in een uitgeklapte Backlog, alle issues die niet passen; Status heeft geen legenda en dimt niets; er verdwijnt of verspringt niets, en de tellingen blijven gelijk. De regel
+  staat in `matchesHighlight` (`web/src/lib/priorities/highlight.ts`): een toestand past op de
+  toestand, ook bij een blokkade, en *blocked* past op elke blokkade, ongeacht de toestand. Er is één
+  keuze tegelijk. Een andere vorm vervangt haar; dezelfde vorm of Escape zet haar uit. Een open
+  filtermenu of een opgelichte keten in de graaf neemt Escape eerst. De keuze blijft staan bij het
+  wisselen van weergave, ook via Status, en wordt niet bewaard: na herladen is ze weg. In de graaf blijft een lijn staan
+  als beide issues oplichten, en gaat een aangewezen of vastgezette keten voor zolang hij oplicht. In
+  *Milestones* telt een buitenblokkade op haar eigen toestand, en blijft `+N` staan zolang een van de
+  ingeklapte issues past. Een gedimd issue komt terug onder de muis en bij toetsenbordfocus.
 - **Blocked external.** Onder de graaf staat het blok *Blocked external (n)*: elk open issue in
   beeld (filter op repo) dat de markering `blocked_external` draagt en geen edge in de getoonde
   graaf heeft, als dezelfde kaart in een raster, in de volgorde van de gekozen sortering en daarna
   op nummer. De markering komt uit `labels` per as van `/api/priorities`. Een issue met
   `blocked_external` én een edge staat alleen in de graaf. Zonder zulke issues is er geen blok. Een
-  los issue zonder die markering staat niet op deze tab: dat zie je op *Status* en *Backlog*.
+  los issue zonder die markering staat niet op deze tab: dat zie je op *Status* en *Milestones*.
 - **Bergop / bergaf.** Een actief issue is bergop als de fase van zijn run een van
   `brainstorming`, `start-issue`, `spec-review`, `writing-plans` of `plan-review` is: het
   denkwerk vóór de uitvoering. Elke andere fase, of een issue dat alleen op het bord actief is,
@@ -190,7 +206,7 @@ van `Planning` (milestones, dependencies) nog niet en is zonder wijziging van de
 ## Bekende beperkingen
 
 - GitLab-groepsmilestones worden niet opgesomd (alleen projectmilestones). Zulke issues
-  verdwijnen uit Milestones en uit Backlog.
+  verdwijnen uit Milestones, ook uit de rij Backlog.
 - GitLab leest de gesloten issues van een milestone op milestonetitel (`/issues?state=closed&milestone=<titel>`).
 - Lange pijlen in de graaf delen één baan per overgeslagen kolom.
 - De kaartvorm van de graaf (kleurstrook links en een statusblokje van 14 bij 14 px vóór het nummer) is alleen met jsdom getest, niet in een browser bekeken.

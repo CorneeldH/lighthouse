@@ -2,6 +2,7 @@ import { type CSSProperties, type JSX, type MouseEvent, useEffect, useId, useMem
 import { EmptyState } from '@/components/EmptyState'
 import { type GNode, type NodeKey, depsInView } from '@/lib/priorities/derive'
 import { NO_MILESTONE_COLOR } from '@/lib/priorities/palette'
+import { matchesHighlight } from '@/lib/priorities/highlight'
 import { STATE_LABEL } from '@/lib/priorities/stateLabel'
 import { COL_GAP, NODE_W, edgePath, layoutGraph, orderKey } from './layout'
 import { NodeCard } from './NodeCard'
@@ -50,7 +51,7 @@ function tipStyle(rect: DOMRect): CSSProperties {
   return below ? { left, top: rect.bottom + TIP_GAP, maxWidth } : { left, bottom: vh - rect.top + TIP_GAP, maxWidth }
 }
 
-export function DepsView({ graph, repos, selected, colors, depsOrder }: ViewProps): JSX.Element {
+export function DepsView({ graph, repos, selected, colors, depsOrder, highlight }: ViewProps): JSX.Element {
   const [hover, setHover] = useState<NodeKey | null>(null)
   const [tip, setTip] = useState<Tip | null>(null)
   const tipId = useId()
@@ -60,11 +61,14 @@ export function DepsView({ graph, repos, selected, colors, depsOrder }: ViewProp
 
   // A click on the graph background or Escape drops the touch pin; Escape also closes the tooltip
   // of a hovered or focused card (WCAG 1.4.13). A node click stops propagation, so it never
-  // reaches this listener.
+  // reaches this listener. An Escape that closes something here is marked as handled, so the legend
+  // choice only goes with the next one.
+  const engaged = pinned !== null || hover !== null || tip !== null
   useEffect(() => {
     const unpin = (e: Event) => {
       const escape = e instanceof KeyboardEvent && e.key === 'Escape'
       if (escape) {
+        if (engaged) e.preventDefault()
         setHover(null)
         setTip(null)
       }
@@ -80,7 +84,7 @@ export function DepsView({ graph, repos, selected, colors, depsOrder }: ViewProp
       document.removeEventListener('keydown', unpin)
       window.removeEventListener('scroll', drop, true)
     }
-  }, [])
+  }, [engaged])
 
   const model = useMemo(() => {
     const all = [...graph.nodes.values()]
@@ -107,6 +111,12 @@ export function DepsView({ graph, repos, selected, colors, depsOrder }: ViewProp
     () => (focus === null ? null : new Set([focus, ...reach(focus, model.down), ...reach(focus, model.up)])),
     [focus, model],
   )
+  // A pointed-at or pinned chain goes before the legend choice; without a chain the choice counts.
+  const isLit = (key: NodeKey): boolean => {
+    if (chain !== null) return chain.has(key)
+    const n = graph.nodes.get(key)
+    return n === undefined || matchesHighlight(highlight, n)
+  }
   const prefix = selected.size > 1
   const pos = new Map(model.laid.nodes.map((n) => [n.key, n]))
   const depths = [...new Set(model.nodes.map((n) => n.depth))].sort((a, b) => a - b)
@@ -162,7 +172,7 @@ export function DepsView({ graph, repos, selected, colors, depsOrder }: ViewProp
                 ))}
               </defs>
               {model.laid.edges.map((e) => {
-                const on = chain === null || (chain.has(e.from) && chain.has(e.to))
+                const on = isLit(e.from) && isLit(e.to)
                 return (
                   <path
                     key={`${e.from}>${e.to}`}
@@ -184,7 +194,6 @@ export function DepsView({ graph, repos, selected, colors, depsOrder }: ViewProp
               if (!p) return null
               const grey = n.external || !selected.has(n.repo)
               const color = colorOf(n)
-              const dimmed = chain !== null && !chain.has(n.key)
               return (
                 <NodeCard
                   key={n.key}
@@ -193,7 +202,7 @@ export function DepsView({ graph, repos, selected, colors, depsOrder }: ViewProp
                   grey={grey}
                   label={prefix || grey ? `${n.repo} ${n.number}` : String(n.number)}
                   testId={`node-${n.key}`}
-                  dimmed={dimmed}
+                  dimmed={!isLit(n.key)}
                   highlighted={chain?.has(n.key) === true && n.key !== focus}
                   depsOrder={depsOrder}
                   style={{ position: 'absolute', left: p.x, top: p.y }}
@@ -242,7 +251,7 @@ export function DepsView({ graph, repos, selected, colors, depsOrder }: ViewProp
                   grey={false}
                   label={prefix ? `${n.repo} ${n.number}` : String(n.number)}
                   testId={`blocked-external-${n.key}`}
-                  dimmed={false}
+                  dimmed={!matchesHighlight(highlight, n)}
                   highlighted={false}
                   depsOrder={depsOrder}
                   onMouseEnter={showTip(n, color)}

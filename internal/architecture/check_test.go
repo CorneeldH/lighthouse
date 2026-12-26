@@ -478,16 +478,104 @@ func TestCheckFactoryMissingDoc(t *testing.T) {
 	}
 }
 
+// Classification: logic. Fails when factory.md is demanded or read again in a repo without cmd/lighthouse.
 func TestCheckFactoryNoBinary(t *testing.T) {
+	// Deliberate reversal (#1163): without the binary there is no factory doc to check, so a
+	// factory.md that is on disk is left alone instead of failing the run.
 	files := checkFiles()
 	delete(files, fixtureMainFile)
+	delete(files, "docs/architecture/zbin.md")
+	delete(files, "docs/areas/zbin.md")
+	root := cleanRoot(t, files)
+	before := readRel(t, root, fxFactoryDoc)
+	if got := checkFindings(t, root); len(got) != 0 {
+		t.Errorf("Check: want none, got:\n%s", strings.Join(got, "\n"))
+	}
+	if _, err := Generate(root, genCfg); err != nil {
+		t.Errorf("Generate: %v", err)
+	}
+	if after := readRel(t, root, fxFactoryDoc); after != before {
+		t.Errorf("Generate changed factory.md:\n%s", after)
+	}
+}
+
+// noGoFiles is a repo without go.mod, factory doc and direction docs: one area doc over src/.
+func noGoFiles() map[string]string {
+	return map[string]string{
+		"src/index.html":              "<html></html>\n",
+		"docs/architecture/README.md": "# System\n",
+		"docs/architecture/web.md": "---\narea: web\nsummary: Web does things.\npaths:\n  - path: src/\n    summary: The sources.\n---\n# Web\n" +
+			sixHeadings(),
+	}
+}
+
+var noAreasCfg = Config{Dir: "docs/architecture", Repo: "o/r"}
+
+// Classification: logic. Fails when check demands factory.md, a direction doc or a Go package in a repo without Go.
+func TestCheckNoGoNoFactoryNoAreas(t *testing.T) {
+	root := fixtureRepo(t, noGoFiles())
+	if _, err := Generate(root, noAreasCfg); err != nil {
+		t.Fatal(err)
+	}
+	res, err := Check(root, noAreasCfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Findings) != 0 {
+		t.Fatalf("want none, got:\n%s", strings.Join(res.Findings, "\n"))
+	}
+}
+
+// Classification: logic. Fails when the missing factory doc stops being a finding in the lighthouse repo.
+func TestCheckMissingFactoryStaysFindingInLighthouse(t *testing.T) {
+	files := checkFiles()
+	delete(files, fxFactoryDoc)
 	root := fixtureRepo(t, files)
-	if _, err := Check(root, genCfg); err == nil {
-		t.Error("Check: want an error")
+	if got := checkFindings(t, root); !hasFinding(got, "factory doc is missing") {
+		t.Errorf("no missing-doc finding: %v", got)
 	}
-	if _, err := Generate(root, genCfg); err == nil {
-		t.Error("Generate: want an error")
+}
+
+// Classification: logic. Fails when the retired planning directory is reported outside the lighthouse repo.
+func TestCheckRetiredDirOnlyInLighthouse(t *testing.T) {
+	const retired = "docs/developer/planning/x.md"
+	root := cleanRoot(t, checkFiles())
+	edit(t, root, retired, "old\n")
+	if got := checkFindings(t, root); !hasFinding(got, retired+":1") {
+		t.Errorf("in lighthouse: want a finding, got %v", got)
 	}
+	plain := fixtureRepo(t, noGoFiles())
+	if _, err := Generate(plain, noAreasCfg); err != nil {
+		t.Fatal(err)
+	}
+	edit(t, plain, retired, "old\n")
+	res, err := Check(plain, noAreasCfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Findings) != 0 {
+		t.Errorf("without cmd/lighthouse: want none, got %v", res.Findings)
+	}
+}
+
+// Classification: logic. Fails when a configured AreasDir stops requiring a direction doc per area.
+func TestCheckAreaWithAreasDirStillNeedsDirectionDoc(t *testing.T) {
+	files := noGoFiles()
+	files["docs/areas/other.md"] = "other\n"
+	root := fixtureRepo(t, files)
+	if got := checkFindings0(t, root, Config{Dir: "docs/architecture", AreasDir: "docs/areas", Repo: "o/r"}); !hasFinding(got, "has no direction doc docs/areas/web.md") {
+		t.Errorf("want the direction-doc finding, got %v", got)
+	}
+}
+
+// checkFindings0 is the findings of Check with the given config.
+func checkFindings0(t *testing.T, root string, cfg Config) []string {
+	t.Helper()
+	res, err := Check(root, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return res.Findings
 }
 
 func TestCheckFactoryUnknownKey(t *testing.T) {

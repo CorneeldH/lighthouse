@@ -38,6 +38,7 @@ const (
 type inboxFake struct {
 	forge.Forge
 	empty       bool
+	ranked      bool // a ranked milestone, so the needs_session issue without one falls outside the focus
 	overviewErr error
 	planningErr error
 }
@@ -73,13 +74,23 @@ func (f *inboxFake) Planning(context.Context) (forge.Planning, error) {
 		return forge.Planning{}, nil
 	}
 	l := repoconfig.DefaultLabels()
-	return forge.Planning{Milestones: []forge.MilestoneCount{{
-		Milestone: forge.Milestone{Number: inboxMilestoneNr, Title: "Pad B", URL: "https://h/m/5",
+	// Milestone #5 is open, unranked and has no open issue; the blocked issue 9 sits in it, so it
+	// stays in the focus until a ranked milestone is added.
+	empty := forge.MilestoneCount{
+		Milestone: forge.Milestone{Number: inboxMilestoneNr, Title: "Pad B", URL: "https://h/m/5", State: "open",
 			Description: "### Definition of Done\n- [ ] HR chain runs"},
 		Open: 0, Done: 1, Closed: []forge.ClosedIssue{{Number: 1}},
-	}}, Issues: []forge.PlanIssue{
+	}
+	milestones := []forge.MilestoneCount{empty}
+	if f.ranked {
+		milestones = append(milestones, forge.MilestoneCount{
+			Milestone: forge.Milestone{Number: 1, Title: "Now", State: "open", Description: "Priority: 1"},
+			Closed:    []forge.ClosedIssue{}})
+	}
+	return forge.Planning{Milestones: milestones, Issues: []forge.PlanIssue{
 		{Number: inboxReturnedNr, Title: "Too big", URL: "https://h/8", Labels: []string{l.NeedsAction}},
 		{Number: inboxBlockedNr, Title: "Blocked work", URL: "https://h/9", Labels: []string{l.NeedsSession},
+			Milestone: &forge.Milestone{Number: inboxMilestoneNr, Title: "Pad B", State: "open"},
 			BlockedBy: []forge.Blocker{{Repo: inboxSlug, Issue: 3, State: "OPEN"}}},
 	}}, nil
 }
@@ -124,6 +135,15 @@ func TestInboxCommandText(t *testing.T) {
 			"o/r milestone #5 Pad B https://h/m/5\n" +
 			"  - HR chain runs\n"},
 		{"empty", &inboxFake{empty: true}, "Needs action (0)\nno items\nNeeds session (0)\nno items\nMilestones without open issues (0)\nno items\n"},
+		{"outside the milestone focus", &inboxFake{ranked: true}, "Needs action (2)\n" +
+			"o/r#7 Pick one ? A of B?\n" +
+			"o/r#8 Too big returned: too big\n" +
+			"Needs session (0)\n" +
+			"no items\n" +
+			"not shown, outside the milestone focus: o/r (1)\n" +
+			"Milestones without open issues (1)\n" +
+			"o/r milestone #5 Pad B https://h/m/5\n" +
+			"  - HR chain runs\n"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

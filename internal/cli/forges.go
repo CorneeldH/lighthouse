@@ -60,18 +60,7 @@ func newForgeOpener(getenv func(string) string, githubURL string) *forgeOpener {
 // tokenFallback gave nothing. The login of the forge is asked once per loginKey,
 // on the first call of who, with ctx; see tokenLoginOnce for a cancelled ctx.
 func (o *forgeOpener) forRepo(ctx context.Context, repo repoconfig.Repo) (repoForge, error) {
-	token, err := forge.Token(repo.Kind, repo.TokenEnv, o.getenv)
-	var te *forge.TokenError
-	if errors.As(err, &te) {
-		if o.tokenFallback != nil {
-			if t := o.tokenFallback(ctx, te.Kind, repo.Host); t != "" {
-				token, err = t, nil
-			}
-		}
-		if err != nil && te.Kind == "gitlab" && o.tokenFallback != nil {
-			te.Host = cmp.Or(repo.Host, forge.DefaultGitLabHost)
-		}
-	}
+	token, err := o.resolveToken(ctx, repo)
 	if err != nil {
 		return repoForge{}, err
 	}
@@ -99,6 +88,35 @@ func (o *forgeOpener) forRepo(ctx context.Context, repo repoconfig.Repo) (repoFo
 	}
 	o.mu.Unlock()
 	return repoForge{Forge: f, who: func() (string, error) { return l.get(ctx, f) }}, nil
+}
+
+// resolveToken is the token of repo from the environment, else from tokenFallback. A token that
+// is not set is a *forge.TokenError that records the fallback that was tried.
+func (o *forgeOpener) resolveToken(ctx context.Context, repo repoconfig.Repo) (string, error) {
+	token, err := forge.Token(repo.Kind, repo.TokenEnv, o.getenv)
+	var te *forge.TokenError
+	if !errors.As(err, &te) {
+		return token, err
+	}
+	if o.tokenFallback != nil {
+		if t := o.tokenFallback(ctx, te.Kind, repo.Host); t != "" {
+			return t, nil
+		}
+	}
+	o.markFallbackTried(te, repo.Host)
+	return "", err
+}
+
+// markFallbackTried records on te that tokenFallback was tried and gave nothing, and for GitLab
+// the host whose logins would have worked. Without tokenFallback it changes nothing.
+func (o *forgeOpener) markFallbackTried(te *forge.TokenError, host string) {
+	if o.tokenFallback == nil {
+		return
+	}
+	te.Fallback = true
+	if te.Kind == "gitlab" {
+		te.Host = cmp.Or(host, forge.DefaultGitLabHost)
+	}
 }
 
 // tokenLoginOnce is the token login of one loginKey, asked once and then kept, a failure too.

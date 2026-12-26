@@ -12,6 +12,13 @@ import (
 const (
 	archGenerate = "generate"
 	closesBody   = "Closes #891"
+	archCheck    = "check"
+	tomlFile     = "lighthouse.toml"
+	readmeDoc    = "docs/architecture/README.md"
+	readmeBody   = "# System\n"
+	aSrc         = "a/a.go"
+	errFmt       = "code %d err %q"
+	outFmt       = "code %d out %q err %q"
 )
 
 const architectureTOML = "[project]\nlanguage = \"en\"\n\n[paths]\narchitecture = \"docs/architecture\"\nareas = \"docs/areas\"\n"
@@ -20,22 +27,19 @@ const architectureTOML = "[project]\nlanguage = \"en\"\n\n[paths]\narchitecture 
 func architectureRepo(t *testing.T, toml, areaDoc string) {
 	t.Helper()
 	directionRepo(t, map[string]string{
-		"lighthouse.toml":             toml,
-		"go.mod":                      "module example.com/fx\n\ngo 1.21\n",
-		"a/a.go":                      "// Package a does A.\npackage a\n",
-		"cmd/lighthouse/main.go":      "// Command lighthouse is the binary.\npackage main\n\nimport _ \"example.com/fx/a\"\n\nfunc main() {}\n",
-		"docs/areas/x.md":             "x\n",
-		"docs/architecture/README.md": "# System\n",
-		architectureFactory:           "# Factory\n",
-		"docs/architecture/x.md":      areaDoc,
+		tomlFile:                 toml,
+		"go.mod":                 "module example.com/fx\n\ngo 1.21\n",
+		aSrc:                     "// Package a does A.\npackage a\n",
+		"cmd/lighthouse/main.go": "// Command lighthouse is the binary.\npackage main\n\nimport _ \"example.com/fx/a\"\n\nfunc main() {}\n",
+		"docs/areas/x.md":        "x\n",
+		readmeDoc:                readmeBody,
+		architectureFactory:      "# Factory\n",
+		"docs/architecture/x.md": areaDoc,
 	})
 	t.Setenv("GOWORK", "off")
 	t.Setenv("GOFLAGS", "")
-	t.Setenv("GIT_CONFIG_GLOBAL", "/dev/null")
-	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
-	if out, err := exec.Command("git", "add", "-A").CombinedOutput(); err != nil {
-		t.Fatalf("git add: %v\n%s", err, out)
-	}
+	isolateGit(t)
+	gitStageAll(t)
 }
 
 const architectureFactory = "docs/architecture/factory.md"
@@ -58,9 +62,9 @@ const architectureOff = "architecture check: off: [paths] architecture is not se
 // line on stderr with exit 0 and no stdout.
 func TestArchitectureCheckOff(t *testing.T) {
 	architectureRepo(t, "[project]\nlanguage = \"en\"\n", architectureArea)
-	code, out, errOut := runArchitecture(t, "check")
+	code, out, errOut := runArchitecture(t, archCheck)
 	if code != 0 || out != "" || errOut != architectureOff {
-		t.Errorf("code %d out %q err %q", code, out, errOut)
+		t.Errorf(outFmt, code, out, errOut)
 	}
 }
 
@@ -68,28 +72,28 @@ func TestArchitectureCheckOff(t *testing.T) {
 func TestArchitectureCheckClean(t *testing.T) {
 	architectureRepo(t, architectureTOML, architectureArea)
 	if code, out, errOut := runArchitecture(t, archGenerate); code != 0 {
-		t.Fatalf("generate: code %d out %q err %q", code, out, errOut)
+		t.Fatalf("generate: "+outFmt, code, out, errOut)
 	}
-	if code, out, errOut := runArchitecture(t, "check"); code != 0 || out != "" {
-		t.Errorf("code %d out %q err %q", code, out, errOut)
+	if code, out, errOut := runArchitecture(t, archCheck); code != 0 || out != "" {
+		t.Errorf(outFmt, code, out, errOut)
 	}
 }
 
 // Classification: cli-output. Fails when a stale block stops giving exit 1 and path:line: on stdout.
 func TestArchitectureCheckFinding(t *testing.T) {
 	architectureRepo(t, architectureTOML, architectureArea)
-	code, out, errOut := runArchitecture(t, "check")
+	code, out, errOut := runArchitecture(t, archCheck)
 	if code != 1 || !strings.HasPrefix(out, "docs/architecture/") {
-		t.Errorf("code %d out %q err %q", code, out, errOut)
+		t.Errorf(outFmt, code, out, errOut)
 	}
 }
 
 // Classification: cli-output. Fails when unparsable front matter stops giving exit 3 with COULD NOT CHECK.
 func TestArchitectureCheckCouldNot(t *testing.T) {
 	architectureRepo(t, architectureTOML, "---\narea: [x\n---\n# X\n")
-	code, out, errOut := runArchitecture(t, "check")
+	code, out, errOut := runArchitecture(t, archCheck)
 	if code != 3 || out != "" || !strings.Contains(errOut, "architecture check: COULD NOT CHECK") {
-		t.Errorf("code %d out %q err %q", code, out, errOut)
+		t.Errorf(outFmt, code, out, errOut)
 	}
 }
 
@@ -102,7 +106,7 @@ func TestArchitectureGenerateMissingFactoryExitsOne(t *testing.T) {
 	}
 	code, _, errOut := runArchitecture(t, archGenerate)
 	if code != 1 || !strings.Contains(errOut, "factory.md") {
-		t.Errorf("code %d err %q", code, errOut)
+		t.Errorf(errFmt, code, errOut)
 	}
 	if _, err := os.Stat(architectureFactory); !os.IsNotExist(err) {
 		t.Errorf("generate created factory.md: %v", err)
@@ -114,7 +118,7 @@ func TestArchitectureGenerateOff(t *testing.T) {
 	architectureRepo(t, "[project]\nlanguage = \"en\"\n", architectureArea)
 	code, out, errOut := runArchitecture(t, archGenerate)
 	if code != 0 || out != "" || errOut != strings.Replace(architectureOff, "check", archGenerate, 1) {
-		t.Errorf("code %d out %q err %q", code, out, errOut)
+		t.Errorf(outFmt, code, out, errOut)
 	}
 	if b, err := os.ReadFile("docs/architecture/x.md"); err != nil || string(b) != architectureArea {
 		t.Errorf("doc changed or unreadable: %v %q", err, b)
@@ -131,15 +135,26 @@ func gitCLI(t *testing.T, args ...string) string {
 	return string(out)
 }
 
+func gitStageAll(t *testing.T) {
+	t.Helper()
+	gitCLI(t, "add", "-A")
+}
+
+// commitAsOrigin commits the staged files and makes that commit origin/main.
+func commitAsOrigin(t *testing.T) {
+	t.Helper()
+	gitCLI(t, "commit", "-q", "-m", "base")
+	gitCLI(t, "update-ref", "refs/remotes/origin/main", "HEAD")
+}
+
 // affectedRepo commits the architectureRepo files as origin/main; with change it then commits an
 // edit of a/a.go on top, with nothing it leaves HEAD at the merge-base.
 func affectedRepo(t *testing.T, toml string, change bool) {
 	t.Helper()
 	architectureRepo(t, toml, architectureArea)
-	gitCLI(t, "commit", "-q", "-m", "base")
-	gitCLI(t, "update-ref", "refs/remotes/origin/main", "HEAD")
+	commitAsOrigin(t)
 	if change {
-		if err := os.WriteFile("a/a.go", []byte("// Package a does A.\npackage a\n\nconst X = 1\n"), 0o644); err != nil {
+		if err := os.WriteFile(aSrc, []byte("// Package a does A.\npackage a\n\nconst X = 1\n"), 0o644); err != nil {
 			t.Fatal(err)
 		}
 		gitCLI(t, "commit", "-q", "-am", "change a")
@@ -160,7 +175,7 @@ func TestAffectedUntouchedExits1(t *testing.T) {
 	affectedRepo(t, architectureTOML, true)
 	code, out, errOut := runAffected(t)
 	if code != 1 || out != "x docs/architecture/x.md untouched\n" {
-		t.Errorf("code %d out %q err %q", code, out, errOut)
+		t.Errorf(outFmt, code, out, errOut)
 	}
 }
 
@@ -169,7 +184,7 @@ func TestAffectedExceptDropsArea(t *testing.T) {
 	affectedRepo(t, architectureTOML, true)
 	code, out, errOut := runAffected(t, "--except", "x")
 	if code != 0 || out != "" {
-		t.Errorf("code %d out %q err %q", code, out, errOut)
+		t.Errorf(outFmt, code, out, errOut)
 	}
 }
 
@@ -178,7 +193,7 @@ func TestAffectedEmptyDiffExits3(t *testing.T) {
 	affectedRepo(t, architectureTOML, false)
 	code, out, errOut := runAffected(t)
 	if code != 3 || out != "" || !strings.Contains(errOut, "COULD NOT CHECK — empty diff") {
-		t.Errorf("code %d out %q err %q", code, out, errOut)
+		t.Errorf(outFmt, code, out, errOut)
 	}
 }
 
@@ -187,7 +202,7 @@ func TestAffectedOffWithoutArchitecturePath(t *testing.T) {
 	affectedRepo(t, "[project]\nlanguage = \"en\"\n", true)
 	code, out, errOut := runAffected(t)
 	if code != 0 || out != "" || errOut != strings.Replace(architectureOff, "check", "affected", 1) {
-		t.Errorf("code %d out %q err %q", code, out, errOut)
+		t.Errorf(outFmt, code, out, errOut)
 	}
 }
 
@@ -202,7 +217,7 @@ func TestAffectedCommitFlagUsesThatCommit(t *testing.T) {
 	}
 	code, out, errOut := runAffected(t, "--commit", sha)
 	if code != 1 || out != "x docs/architecture/x.md untouched\n" {
-		t.Errorf("code %d out %q err %q", code, out, errOut)
+		t.Errorf(outFmt, code, out, errOut)
 	}
 }
 
@@ -215,7 +230,7 @@ func TestAffectedEmptyCommitNamesTheCommit(t *testing.T) {
 	code, out, errOut := runAffected(t, "--commit", sha)
 	if code != 3 || out != "" || !strings.Contains(errOut, "commit "+sha+" has no changed files") ||
 		strings.Contains(errOut, "pass --commit") {
-		t.Errorf("code %d out %q err %q", code, out, errOut)
+		t.Errorf(outFmt, code, out, errOut)
 	}
 }
 
@@ -226,27 +241,126 @@ func TestAffectedRefusesOptionAsCommit(t *testing.T) {
 	target := filepath.Join(t.TempDir(), "out")
 	code, out, errOut := runAffected(t, "--commit=--output="+target)
 	if code != 2 || out != "" || !strings.Contains(errOut, "is not a commit") {
-		t.Errorf("code %d out %q err %q", code, out, errOut)
+		t.Errorf(outFmt, code, out, errOut)
 	}
 	if _, err := os.Stat(target); err == nil {
 		t.Errorf("%s was created", target)
 	}
 }
 
-// Classification: cli-output. Fails when the hidden architecture command stops running generate
-// and check (exit 0, empty stdout) or stops being hidden.
-func TestHiddenArchitectureStillRuns(t *testing.T) {
+// Classification: cli-output. Fails when architecture stops running generate and check (exit 0,
+// empty stdout) in a repo with Go.
+func TestArchitectureStillRuns(t *testing.T) {
 	architectureRepo(t, architectureTOML, architectureArea)
-	var o, e bytes.Buffer
-	cmd, _, err := NewRoot(strings.NewReader(""), &o, &e).Find([]string{"architecture"})
-	if err != nil || !cmd.Hidden {
-		t.Fatalf("architecture: err %v, hidden %v", err, cmd != nil && cmd.Hidden)
-	}
 	if code, out, errOut := runArchitecture(t, archGenerate); code != 0 {
-		t.Fatalf("generate: code %d out %q err %q", code, out, errOut)
+		t.Fatalf("generate: "+outFmt, code, out, errOut)
 	}
-	if code, out, errOut := runArchitecture(t, "check"); code != 0 || out != "" {
-		t.Errorf("check: code %d out %q err %q", code, out, errOut)
+	if code, out, errOut := runArchitecture(t, archCheck); code != 0 || out != "" {
+		t.Errorf("check: "+outFmt, code, out, errOut)
+	}
+}
+
+const (
+	noGoTOML = "[paths]\narchitecture = \"docs/architecture\"\n"
+	noGoDoc  = "---\narea: web\nsummary: Web.\npaths:\n  - path: src/\n    summary: Web\n---\n# Web\n" +
+		"\n## What it does\n\n## Main flows\n\n## Invariants\n\n## Where to start reading\n\n## Rejected approaches\n\n## Known pitfalls\n"
+	noGoWebDoc = "docs/architecture/web.md"
+	noGoAppSrc = "src/app.py"
+)
+
+// pathWithOnlyGit sets PATH to a temp dir holding only git, so go is not found.
+func pathWithOnlyGit(t *testing.T) {
+	t.Helper()
+	git, err := exec.LookPath("git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	if err := os.Symlink(git, filepath.Join(dir, "git")); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir)
+}
+
+// noGoRepo is a committed repo without go.mod: one area (web) with a paths entry, as origin/main.
+func noGoRepo(t *testing.T) {
+	t.Helper()
+	directionRepo(t, map[string]string{
+		tomlFile:   noGoTOML,
+		readmeDoc:  readmeBody,
+		noGoWebDoc: noGoDoc,
+		noGoAppSrc: "print('hi')\n",
+	})
+	isolateGit(t)
+	gitStageAll(t)
+	commitAsOrigin(t)
+	pathWithOnlyGit(t)
+}
+
+// Classification: cli-output. Fails when a repo without Go stops giving untouched (exit 1) for a
+// source change without its doc, or touched (exit 0) with it.
+func TestArchitectureAffectedNoGo(t *testing.T) {
+	noGoRepo(t)
+	if err := os.WriteFile(noGoAppSrc, []byte("print('changed')\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	gitCLI(t, "commit", "-q", "-am", "change app")
+	code, out, errOut := runAffected(t)
+	if code != 1 || !strings.Contains(out, "web docs/architecture/web.md untouched") {
+		t.Errorf("untouched: code %d out %q err %q", code, out, errOut)
+	}
+	if err := os.WriteFile(noGoWebDoc, []byte(noGoDoc+"\nmore\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	gitCLI(t, "commit", "-q", "-am", "doc")
+	code, out, errOut = runAffected(t)
+	if code != 0 || !strings.Contains(out, "web docs/architecture/web.md touched") {
+		t.Errorf("touched: code %d out %q err %q", code, out, errOut)
+	}
+}
+
+// Classification: cli-output. Fails when generate in a repo without Go stops being idempotent, check
+// stops passing after it, or the docs get a Depends on, Used by or mermaid block.
+func TestArchitectureGenerateCheckNoGo(t *testing.T) {
+	noGoRepo(t)
+	if code, out, errOut := runArchitecture(t, archGenerate); code != 0 {
+		t.Fatalf("generate: "+outFmt, code, out, errOut)
+	}
+	if code, out, errOut := runArchitecture(t, archGenerate); code != 0 || out != "" {
+		t.Errorf("second generate: code %d out %q err %q", code, out, errOut)
+	}
+	if code, out, errOut := runArchitecture(t, archCheck); code != 0 {
+		t.Errorf("check: "+outFmt, code, out, errOut)
+	}
+	for _, f := range []string{noGoWebDoc, readmeDoc} {
+		b, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, bad := range []string{"Depends on", "Used by", "mermaid"} {
+			if strings.Contains(string(b), bad) {
+				t.Errorf("%s contains %q", f, bad)
+			}
+		}
+	}
+}
+
+// Classification: cli-output. Fails when a go list failure in a repo with go.mod stops giving exit 3
+// with COULD NOT CHECK.
+func TestArchitectureGoListFailsExitsThree(t *testing.T) {
+	directionRepo(t, map[string]string{
+		tomlFile:  noGoTOML,
+		"go.mod":  "this is not a go.mod\n",
+		aSrc:      "package a\n",
+		readmeDoc: readmeBody,
+	})
+	t.Setenv("GOWORK", "off")
+	t.Setenv("GOFLAGS", "")
+	isolateGit(t)
+	gitStageAll(t)
+	code, _, errOut := runArchitecture(t, archCheck)
+	if code != 3 || !strings.Contains(errOut, "COULD NOT CHECK") {
+		t.Errorf(errFmt, code, errOut)
 	}
 }
 
@@ -277,7 +391,7 @@ func TestArchitectureClosesHit(t *testing.T) {
 	code, out, errOut := runCloses(t, closesBody)
 	want := "#891 is still on the way in: remove the line for b/ from docs/architecture/factory.md"
 	if code != 1 || !strings.HasPrefix(out, want) || !strings.Contains(out, "push a new commit") || !strings.Contains(out, "names the wrong issue") {
-		t.Errorf("code %d out %q err %q", code, out, errOut)
+		t.Errorf(outFmt, code, out, errOut)
 	}
 }
 
@@ -300,7 +414,7 @@ func TestArchitectureClosesCouldNot(t *testing.T) {
 	}
 	code, _, errOut := runCloses(t, closesBody)
 	if code != 3 || !strings.Contains(errOut, "architecture closes: COULD NOT CHECK") {
-		t.Errorf("code %d err %q", code, errOut)
+		t.Errorf(errFmt, code, errOut)
 	}
 }
 
@@ -314,4 +428,20 @@ func TestArchitectureBrokenTOMLExits3(t *testing.T) {
 	if code, _, errOut := runCloses(t, closesBody); code != 3 || !strings.Contains(errOut, "architecture closes: COULD NOT CHECK") {
 		t.Errorf("closes: code %d err %q", code, errOut)
 	}
+}
+
+// Classification: cli-output. Fails when closes in a repo without cmd/lighthouse stops giving exit 0
+// with an empty stdout and the skip line on stderr.
+func TestArchitectureClosesNoLighthouseExitsZero(t *testing.T) {
+	noGoRepo(t)
+	code, out, errOut := runCloses(t, "Closes #5")
+	if code != 0 || out != "" || !strings.Contains(errOut, "architecture closes:") || !strings.Contains(errOut, "not the lighthouse repo") {
+		t.Errorf(outFmt, code, out, errOut)
+	}
+}
+
+// Classification: cli-output. Fails when a lighthouse repo (cmd/lighthouse) without factory.md stops
+// giving exit 3 on closes.
+func TestArchitectureClosesMissingFactoryInLighthouse(t *testing.T) {
+	TestArchitectureClosesCouldNot(t)
 }

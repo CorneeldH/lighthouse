@@ -29,6 +29,9 @@ func registerInbox(api huma.API, read func(context.Context) (inbox.InboxBody, er
 		if body.NeedsSession == nil {
 			body.NeedsSession = []inbox.InboxItem{}
 		}
+		if body.NeedsSessionHidden == nil {
+			body.NeedsSessionHidden = []inbox.HiddenCount{}
+		}
 		if body.EmptyMilestones == nil {
 			body.EmptyMilestones = []inbox.InboxMilestone{}
 		}

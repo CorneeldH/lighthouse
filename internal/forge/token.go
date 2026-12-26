@@ -14,6 +14,9 @@ type TokenError struct {
 	// Host is set by a caller that also tried a credential fallback for this GitLab host; the
 	// message then points at the logins that would have worked.
 	Host string
+	// Fallback is set by a caller that tried a credential fallback and got nothing; for GitHub the
+	// message then also points at gh auth login.
+	Fallback bool
 }
 
 func (e *TokenError) Error() string {
@@ -24,6 +27,9 @@ func (e *TokenError) Error() string {
 	msg := "no " + label + " token: set " + strings.Join(e.Vars, " or ")
 	if e.Kind == "gitlab" && e.Host != "" {
 		msg += ", or log in with glab auth login or a git credential helper for " + e.Host
+	}
+	if e.Kind == "github" && e.Fallback {
+		msg += ", or log in with gh auth login"
 	}
 	return msg
 }

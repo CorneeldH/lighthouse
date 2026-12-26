@@ -58,11 +58,13 @@ interface StackProps {
   loading: boolean
   // What the empty stack says (UI-16).
   empty: { what: string; next: string }
+  // A line under the list, shown only with a current list.
+  note?: string
 }
 
 // One stack of the Inbox. An error wins over old data: a failed read never shows as an empty or
 // stale stack, and the count is left out while there is no current list.
-export function Stack({ id, title, icon, items, error, loading, empty }: StackProps): JSX.Element {
+export function Stack({ id, title, icon, items, error, loading, empty, note }: StackProps): JSX.Element {
   const hasError = error !== null && error !== undefined
   const shown = hasError ? undefined : items
   return (
@@ -75,6 +77,7 @@ export function Stack({ id, title, icon, items, error, loading, empty }: StackPr
           ))}
         </ul>
       )}
+      {shown && note !== undefined && <p className="mt-4 text-sm text-on-surface-variant">{note}</p>}
     </Panel>
   )
 }

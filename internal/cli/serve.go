@@ -128,7 +128,15 @@ func envOr(key, def string) string {
 // that does not load is an error; a served repo that does not load, has a duplicate slug or
 // has no forge (no token, an Open error) gets one line on errOut and is skipped.
 func forgeRepos(hostToml, repo, forgeURL string, getenv func(string) string, errOut io.Writer) (sources []overview.RepoSource, slugs []string, err error) {
-	return forgeReposWith(hostToml, repo, newForgeOpener(getenv, forgeURL), errOut)
+	return forgeReposFallback(hostToml, repo, forgeURL, getenv, nil, errOut)
+}
+
+// forgeReposFallback is forgeRepos with a token fallback (nil is none) for a repo whose token the
+// environment does not hold.
+func forgeReposFallback(hostToml, repo, forgeURL string, getenv func(string) string, fallback func(ctx context.Context, kind, host string) string, errOut io.Writer) (sources []overview.RepoSource, slugs []string, err error) {
+	o := newForgeOpener(getenv, forgeURL)
+	o.tokenFallback = fallback
+	return forgeReposWith(hostToml, repo, o, errOut)
 }
 
 // newTrusted is the NewTrusted of one overview source: every Build gets a fresh Trust, which is

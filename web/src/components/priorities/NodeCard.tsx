@@ -4,6 +4,7 @@ import { HUMAN_TURN_CLASS } from '@/components/linkClass'
 import { roleClass } from '@/components/role'
 import type { GNode } from '@/lib/priorities/derive'
 import { Block } from './Block'
+import { DIMMED_CLASS } from './dimmed'
 import { NODE_H, NODE_W, type DepsOrder } from './layout'
 
 interface Props {
@@ -75,7 +76,7 @@ export function NodeCard({
       className={[
         'flex items-center gap-2 overflow-hidden rounded-lg bg-surface-raised pr-2.5 text-on-surface no-underline transition-opacity',
         grey ? 'border border-outline' : '',
-        dimmed ? 'opacity-25' : '',
+        dimmed ? DIMMED_CLASS : '',
         highlighted ? 'ring-2 ring-on-surface' : '',
       ].join(' ')}
       style={{

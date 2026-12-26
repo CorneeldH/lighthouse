@@ -16,9 +16,8 @@ import (
 // newArchitectureCommand is `lighthouse architecture`, the commands on the architecture docs.
 func newArchitectureCommand() *cobra.Command {
 	cmd := &cobra.Command{
-		Use:    "architecture",
-		Short:  "Generate and check the architecture docs (lighthouse repo only)",
-		Hidden: true,
+		Use:   "architecture",
+		Short: "Generate and check the architecture docs",
 	}
 	cmd.AddCommand(newArchitectureGenerateCommand(), newArchitectureCheckCommand(), newArchitectureAffectedCommand(), newArchitectureClosesCommand())
 	return usageSelf(cmd)
@@ -54,8 +53,9 @@ func newArchitectureGenerateCommand() *cobra.Command {
 		Short:       "Write the generated blocks of the architecture docs",
 		Example:     "  lighthouse architecture generate",
 		Long: "Rewrites the block between the architecture markers of each doc under [paths] architecture\n" +
-			"and prints each changed path. Nothing outside the markers is touched. factory.md is written\n" +
-			"by hand: generate never creates it.\n" +
+			"and prints each changed path. Nothing outside the markers is touched. go list runs only when a\n" +
+			"go.mod is tracked. factory.md is required, and a file in the retired planning folder is a\n" +
+			"finding, only in the lighthouse repo (go.mod and cmd/lighthouse); generate never creates factory.md.\n" +
 			"Exit: 0 done or off ([paths] architecture not set) | 1 factory.md is missing (the other\n" +
 			"blocks are written) | 3 COULD NOT CHECK (no repo root,\n" +
 			"unparsable lighthouse.toml, go list or git ls-files failed, unparsable front matter).",
@@ -94,6 +94,8 @@ func newArchitectureCheckCommand() *cobra.Command {
 		Short:       "Check the architecture docs against the repo",
 		Example:     "  lighthouse architecture check",
 		Long: "Prints each finding as path:line: message; notes (the (no test yet) counts) go to stderr.\n" +
+			"go list runs only when a go.mod is tracked; factory.md is required, and a file in the retired planning folder is a\n" +
+			"finding, only in the lighthouse repo (go.mod and cmd/lighthouse).\n" +
 			"Exit: 0 no finding or off ([paths] architecture not set) | 1 at least one finding |\n" +
 			"3 COULD NOT CHECK (no repo root, unparsable lighthouse.toml or front matter, go list or\n" +
 			"git ls-files failed).",
@@ -128,8 +130,10 @@ func newArchitectureClosesCommand() *cobra.Command {
 		Short:       "Check that a PR body closes no issue that is still on the way in",
 		Example:     "  gh pr view 123 --json body --jq .body | lighthouse architecture closes",
 		Long: "Reads the PR body from stdin. Prints one line per `<keyword> #N` that names the issue of an\n" +
-			"on_the_way line of factory.md, with what to do about it.\n" +
-			"Exit: 0 no hit or off ([paths] architecture not set) | 1 at least one hit | 3 COULD NOT CHECK\n" +
+			"on_the_way line of factory.md, with what to do about it. factory.md exists only in the lighthouse\n" +
+			"repo (go.mod and cmd/lighthouse): in any other repo closes prints a skip line to stderr and\n" +
+			"exits 0.\n" +
+			"Exit: 0 no hit, off ([paths] architecture not set) or not the lighthouse repo | 1 at least one hit | 3 COULD NOT CHECK\n" +
 			"(no repo root, unparsable lighthouse.toml or front matter, factory.md missing, stdin unreadable).",
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			root, cfg, done, err := architectureConfig(cmd, "closes")
@@ -142,6 +146,10 @@ func newArchitectureClosesCommand() *cobra.Command {
 				return &exitError{code: exitCouldNotCheck}
 			}
 			hits, cerr := architecture.ClosesOnTheWay(root, cfg, string(body))
+			if errors.Is(cerr, architecture.ErrNoFactoryRepo) {
+				_, _ = fmt.Fprintln(cmd.ErrOrStderr(), "architecture closes: skipped — not the lighthouse repo (no package cmd/lighthouse)")
+				return nil
+			}
 			if cerr != nil {
 				_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "architecture closes: COULD NOT CHECK — %v\n", cerr)
 				return &exitError{code: exitCouldNotCheck}

@@ -2,6 +2,8 @@
 // needs_action and needs_session, one list each, and a third group of open milestones without an
 // open issue. The split is issuestate.Of, nothing else; the open questions and the returned
 // issues come from the overview, the labels, blockers and priority weights from the planning.
+// The needs_session list keeps only the issues in the milestone focus of their repo (see focus);
+// the rest is counted per repo, not listed.
 package inbox
 
 import (
@@ -44,11 +46,20 @@ type InboxMilestone struct {
 	DoD    []string `json:"dod"`
 }
 
-// InboxBody holds the three groups; none is ever nil.
+// HiddenCount is how many needs_session issues of one repo fall outside its milestone focus.
+type HiddenCount struct {
+	Repo  string `json:"repo"`
+	Count int    `json:"count"`
+}
+
+// InboxBody holds the two stacks, the needs_session issues the focus left out per repo (sorted
+// by repo, only repos with a count above 0) and the milestones without an open issue; no list
+// is ever nil.
 type InboxBody struct {
-	NeedsAction     []InboxItem      `json:"needs_action"`
-	NeedsSession    []InboxItem      `json:"needs_session"`
-	EmptyMilestones []InboxMilestone `json:"empty_milestones"`
+	NeedsAction        []InboxItem      `json:"needs_action"`
+	NeedsSession       []InboxItem      `json:"needs_session"`
+	NeedsSessionHidden []HiddenCount    `json:"needs_session_hidden"`
+	EmptyMilestones    []InboxMilestone `json:"empty_milestones"`
 }
 
 // ref is the key of an issue across the overview and the planning.
@@ -62,10 +73,37 @@ type builder struct {
 	labels    map[string]repoconfig.Labels
 	questions map[ref]overview.Question
 	returned  map[ref]overview.Returned
+	hidden    map[string]int
 	body      InboxBody
 }
 
-// Of builds the three groups. labels are the blocking label names per repo slug. An open question
+// focus is the set of milestones whose needs_session issues a repo shows. With ranked open
+// milestones (a Priority line) only those; with open milestones but none ranked, every open
+// milestone; without open milestones, nil: every issue, as before milestones existed.
+func focus(r priorities.Repo) map[int]bool {
+	if len(r.Milestones) == 0 {
+		return nil
+	}
+	all := make(map[int]bool, len(r.Milestones))
+	ranked := make(map[int]bool)
+	for _, m := range r.Milestones {
+		all[m.Number] = true
+		if _, ok := priorities.ParseRank(m.Description); ok {
+			ranked[m.Number] = true
+		}
+	}
+	if len(ranked) > 0 {
+		return ranked
+	}
+	return all
+}
+
+// inFocus reports whether an issue of a repo with focus f shows on the needs_session stack.
+func inFocus(f map[int]bool, is priorities.Issue) bool {
+	return f == nil || (is.Milestone != nil && f[is.Milestone.Number])
+}
+
+// Of builds the groups. labels are the blocking label names per repo slug. An open question
 // counts only when the overview holds it; a returned issue counts through the needs key of the
 // overview, also when the planning does not know the label yet. An issue the planning does not
 // know is built from the overview alone, without blockers.
@@ -74,7 +112,9 @@ func Of(repos []priorities.Repo, ov overview.Overview, labels map[string]repocon
 		labels:    labels,
 		questions: make(map[ref]overview.Question, len(ov.Questions)),
 		returned:  make(map[ref]overview.Returned, len(ov.Returned)),
-		body:      InboxBody{NeedsAction: []InboxItem{}, NeedsSession: []InboxItem{}, EmptyMilestones: []InboxMilestone{}},
+		hidden:    make(map[string]int),
+		body: InboxBody{NeedsAction: []InboxItem{}, NeedsSession: []InboxItem{}, NeedsSessionHidden: []HiddenCount{},
+			EmptyMilestones: []InboxMilestone{}},
 	}
 	for _, q := range ov.Questions {
 		b.questions[ref{q.Repo, q.Number}] = q
@@ -87,6 +127,10 @@ func Of(repos []priorities.Repo, ov overview.Overview, labels map[string]repocon
 	b.milestones(repos)
 	slices.SortStableFunc(b.body.NeedsAction, compareItems)
 	slices.SortStableFunc(b.body.NeedsSession, compareSession)
+	for repo, n := range b.hidden {
+		b.body.NeedsSessionHidden = append(b.body.NeedsSessionHidden, HiddenCount{Repo: repo, Count: n})
+	}
+	slices.SortFunc(b.body.NeedsSessionHidden, func(x, y HiddenCount) int { return cmp.Compare(x.Repo, y.Repo) })
 	return b.body
 }
 
@@ -95,6 +139,7 @@ func (b *builder) planned(repos []priorities.Repo) map[ref]bool {
 	seen := make(map[ref]bool)
 	for _, repo := range repos {
 		l := b.labels[repo.Slug]
+		f := focus(repo)
 		for _, is := range repo.Issues {
 			seen[ref{repo.Slug, is.Number}] = true
 			var names []string
@@ -103,7 +148,7 @@ func (b *builder) planned(repos []priorities.Repo) map[ref]bool {
 					names = append(names, name)
 				}
 			}
-			b.place(repo.Slug, is.Number, is.Title, is.URL, is.BlockedBy, is.PrioWeight, names)
+			b.place(repo.Slug, is.Number, is.Title, is.URL, is.BlockedBy, is.PrioWeight, names, inFocus(f, is))
 		}
 	}
 	return seen
@@ -121,13 +166,15 @@ func (b *builder) orphans(ov overview.Overview, seen map[ref]bool) {
 	for _, k := range extra {
 		if !seen[k] {
 			seen[k] = true
-			b.place(k.repo, k.nr, "", "", nil, 0, nil)
+			// The planning does not know the issue, so neither its milestone: it is never hidden.
+			b.place(k.repo, k.nr, "", "", nil, 0, nil, true)
 		}
 	}
 }
 
-// place joins one issue with what the overview knows of it and puts it on its stack, if any.
-func (b *builder) place(repo string, nr int, title, url string, blockedBy []priorities.Blocker, weight int, names []string) {
+// place joins one issue with what the overview knows of it and puts it on its stack, if any. A
+// needs_session issue outside the milestone focus (focused false) is counted, not listed.
+func (b *builder) place(repo string, nr int, title, url string, blockedBy []priorities.Blocker, weight int, names []string, focused bool) {
 	l := b.labels[repo]
 	it := InboxItem{Repo: repo, Number: nr, Title: title, URL: url, BlockedBy: []priorities.Blocker{}, PrioWeight: weight}
 	it.BlockedBy = append(it.BlockedBy, blockedBy...)
@@ -143,6 +190,10 @@ func (b *builder) place(repo string, nr int, title, url string, blockedBy []prio
 	case issuestate.NeedsAction:
 		b.body.NeedsAction = append(b.body.NeedsAction, it)
 	case issuestate.NeedsSession:
+		if !focused {
+			b.hidden[repo]++
+			return
+		}
 		b.body.NeedsSession = append(b.body.NeedsSession, it)
 	}
 }

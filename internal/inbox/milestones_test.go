@@ -34,19 +34,19 @@ func TestDoDPoints(t *testing.T) {
 	}
 }
 
-func ms(nr int, open, done int, desc string) priorities.Milestone {
+func msCount(nr int, open, done int, desc string) priorities.Milestone {
 	return priorities.Milestone{Number: nr, Title: "M", Description: desc, Open: open, Done: done, URL: "u", Closed: []priorities.ClosedIssue{}}
 }
 
 // Production change that turns it red: a wrong rule on Open/Done, no sorting, or a lost field.
 func TestOfEmptyMilestones(t *testing.T) {
 	repos := []priorities.Repo{
-		{Slug: "z/b", Milestones: []priorities.Milestone{ms(9, 0, 1, "")}},
+		{Slug: "z/b", Milestones: []priorities.Milestone{msCount(9, 0, 1, "")}},
 		{Slug: "a/a", Milestones: []priorities.Milestone{
-			ms(5, 0, 2, "### Definition of Done\n- X"),
-			ms(3, 1, 2, ""),
-			ms(4, 0, 0, ""),
-			ms(2, 0, 3, ""),
+			msCount(5, 0, 2, "### Definition of Done\n- X"),
+			msCount(3, 1, 2, ""),
+			msCount(4, 0, 0, ""),
+			msCount(2, 0, 3, ""),
 		}},
 	}
 	got := Of(repos, overview.Overview{}, nil).EmptyMilestones
@@ -66,10 +66,10 @@ func TestOfEmptyMilestoneDisappears(t *testing.T) {
 	in := func(m ...priorities.Milestone) []priorities.Repo {
 		return []priorities.Repo{{Slug: slug, Milestones: m}}
 	}
-	if got := Of(in(ms(1, 0, 1, "")), overview.Overview{}, nil).EmptyMilestones; len(got) != 1 {
+	if got := Of(in(msCount(1, 0, 1, "")), overview.Overview{}, nil).EmptyMilestones; len(got) != 1 {
 		t.Fatalf("precondition: want 1, got %+v", got)
 	}
-	if got := Of(in(ms(1, 1, 1, "")), overview.Overview{}, nil).EmptyMilestones; len(got) != 0 {
+	if got := Of(in(msCount(1, 1, 1, "")), overview.Overview{}, nil).EmptyMilestones; len(got) != 0 {
 		t.Errorf("with an open issue: %+v", got)
 	}
 	if got := Of(in(), overview.Overview{}, nil).EmptyMilestones; len(got) != 0 {

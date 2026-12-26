@@ -41,7 +41,7 @@ Binding for the migration of the existing UI.
 | counter of `NodeCard` | navy pill | `neutral` |
 | label pill in `ComparisonBlock.tsx` | navy | `neutral` |
 | warning in `ComparisonBlock.tsx`, wait reason in `RunBlocks.tsx`, stale label in `UsageWindow.tsx` | amber/yellow | `wait` |
-| relation pill in `BacklogView.tsx` and `StatusView.tsx` | `--lh-blue` with white | `neutral` |
+| relation pill in `StatusView.tsx` | `--lh-blue` with white | `neutral` |
 | version pill in `Header.tsx` | yellow on navy | `neutral` |
 | `ThemeToggle.tsx` | white on navy | `on-surface` on the new header |
 | links (`LINK_CLASS`), the `--link` role | blue | text ink, always underlined; inside a panel with a meaning (`data-panel-role`) the `-mark` of that meaning, except `error` and `neutral`, which stay ink. A person's turn (`HUMAN_TURN_CLASS`) is marked in `act-mark` |
