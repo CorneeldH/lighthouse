@@ -228,6 +228,9 @@ no status of its own; it shows what the tick, triage and the board decide. The p
   `internal/store/store_test.go:TestOpenReadOnlyLiveRefusesWrites`,
   `internal/store/store_test.go:TestOpenReadOnlyLiveSeesLaterWrites` and
   `internal/server/telemetry_test.go:TestTelemetryUnmigratedDatabaseIsCoverageNotError`.
+- Coverage shows the origin per month (#827), from `sessions` rows only: `sessions_otel_YYYY-MM`, `sessions_fallback_YYYY-MM` and `sessions_otel_incomplete_YYYY-MM`, never `0` without `otel_events` ([telemetry-bronnen](../telemetry-bronnen.md)),
+  `internal/telemetry/report/coverage_origin_test.go:TestOriginCoveragePerMonth` and
+  `internal/telemetry/collect/process_otel_test.go:TestIncompleteOtelVisibleInCoverage`.
 - Every telemetry endpoint reads the same filters (repo, route, size, PR size, area, model, harness),
   `internal/server/telemetry_test.go:TestTelemetryFiltersAreParsedOnEveryEndpoint`.
 - A measurement that is missing is `null` and shown as "not measured", never `0`: an unpriced usage

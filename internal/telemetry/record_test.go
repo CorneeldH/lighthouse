@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"path/filepath"
 	"testing"
 	"time"
@@ -1041,5 +1042,53 @@ func TestRecordSessionKeepLinkCreatesNoTrajectory(t *testing.T) {
 	}
 	if n := count(t, db, `SELECT count(*) FROM trajectories`); n != 1 {
 		t.Errorf("trajectories = %d, want 1 (no orphan for issue 8)", n)
+	}
+}
+
+func TestRecordSessionFillsMissingFields(t *testing.T) {
+	for _, keep := range []bool{false, true} {
+		t.Run(fmt.Sprintf("keepLink=%v", keep), func(t *testing.T) {
+			ctx := context.Background()
+			db := openDB(t)
+			first := session("k1", Line{Branch: "issue-5-x"})
+			first.Source, first.TranscriptPath, first.StartedAt = "otel", "otel:k1", t0.Add(10*time.Minute)
+			id, _, err := RecordSession(ctx, db, first)
+			if err != nil {
+				t.Fatal(err)
+			}
+			second := session("k1", Line{Branch: "issue-5-x"})
+			second.Source, second.TranscriptPath, second.StartedAt = "transcript", "/t/k1.jsonl", t0
+			second.KeepLink = keep
+			if _, isNew, err := RecordSession(ctx, db, second); err != nil || isNew {
+				t.Fatalf("second: new %v, err %v", isNew, err)
+			}
+			if n := count(t, db, `SELECT count(*) FROM sessions`); n != 1 {
+				t.Errorf("sessions = %d, want 1", n)
+			}
+			got := readSession(t, db, id)
+			if got.StartedAt != stamp(t0) || got.TranscriptPath != "/t/k1.jsonl" || got.Source != "otel" {
+				t.Errorf("row = %+v; want started_at %s, transcript /t/k1.jsonl, source otel", got, stamp(t0))
+			}
+		})
+	}
+}
+
+func TestRecordSessionNeverMovesStartLater(t *testing.T) {
+	ctx := context.Background()
+	db := openDB(t)
+	first := session("k1")
+	first.TranscriptPath = "/t/k1.jsonl"
+	id, _, err := RecordSession(ctx, db, first)
+	if err != nil {
+		t.Fatal(err)
+	}
+	second := session("k1")
+	second.TranscriptPath, second.StartedAt = "otel:k1", t0.Add(time.Hour)
+	if _, _, err := RecordSession(ctx, db, second); err != nil {
+		t.Fatal(err)
+	}
+	got := readSession(t, db, id)
+	if got.StartedAt != stamp(t0) || got.TranscriptPath != "/t/k1.jsonl" {
+		t.Errorf("row = %+v; want started_at %s and transcript kept", got, stamp(t0))
 	}
 }
