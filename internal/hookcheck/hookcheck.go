@@ -87,6 +87,8 @@ type report struct {
 	oks   int
 	// skipped says the smoke test did not run, so the summary must not claim hooks passed.
 	skipped bool
+	// failures and skips keep every FAIL and SKIPPED message, for Collect.
+	failures, skips []string
 }
 
 func (r *report) ok(msg string) {
@@ -99,12 +101,14 @@ func (r *report) ok(msg string) {
 // skip says a step did not run here; it is no finding.
 func (r *report) skip(msg string) {
 	r.skipped = true
+	r.skips = append(r.skips, msg)
 	_, _ = fmt.Fprintf(r.out, "SKIPPED  %s\n", msg)
 }
 
 func (r *report) fail(msg string) {
 	_, _ = fmt.Fprintf(r.out, "FAIL  %s\n", msg)
 	r.findings++
+	r.failures = append(r.failures, msg)
 }
 
 // registration is one command hook of the settings file of the install.
@@ -117,20 +121,49 @@ type registration struct {
 // smokeStep is step 3; a test of the earlier steps replaces it.
 var smokeStep = smoke
 
+// Result is what Collect measured: the FAIL messages, the SKIPPED messages, and, when the exit
+// is 3, why the check could not run.
+type Result struct {
+	Findings []string
+	Skipped  []string
+	Reason   string
+}
+
 // Run checks the repository at env.Root: steps 1, 2, 2b and 3, in that order.
 func Run(env Env, out, errOut io.Writer) int {
+	res, code := runSteps(env, out)
+	if code == 3 {
+		return CouldNotCheck(errOut, res.Reason)
+	}
+	return code
+}
+
+// Collect runs the same steps as Run and returns what they found instead of printing it. On
+// exit 3 it writes the COULD NOT CHECK line to errOut, as Run does, and the reason is in Reason.
+func Collect(env Env, errOut io.Writer) (Result, int) {
+	res, code := runSteps(env, io.Discard)
+	if code == 3 {
+		CouldNotCheck(errOut, res.Reason)
+	}
+	return res, code
+}
+
+// runSteps is the one list of steps behind Run and Collect. It prints the outcome lines to out and
+// never prints the COULD NOT CHECK line; the reason is in the Result.
+func runSteps(env Env, out io.Writer) (Result, int) {
+	couldNot := func(reason string) (Result, int) { return Result{Reason: reason}, 3 }
 	if info, err := os.Stat(env.Root); err != nil || !info.IsDir() {
-		return CouldNotCheck(errOut, fmt.Sprintf("repository root '%s' is not a directory", env.Root))
+		return couldNot(fmt.Sprintf("repository root '%s' is not a directory", env.Root))
 	}
 	// A local install (#1065) registers its hooks in settings.local.json.
 	settingsPath := localinstall.SettingsPath(env.Root)
 	doc, err := readJSON(filepath.Join(env.Root, filepath.FromSlash(settingsPath)))
 	if err != nil {
-		return CouldNotCheck(errOut, err.Error())
+		return couldNot(err.Error())
 	}
 	regs, err := settings.Registrations(doc)
 	if err != nil {
-		return CouldNotCheck(errOut, err.Error())
+		return couldNot(err.Error())
 	}
 	all := make([]registration, 0, len(regs))
 	for _, reg := range regs {
@@ -146,9 +179,10 @@ func Run(env Env, out, errOut io.Writer) int {
 	checkRegistered(env.Root, settingsPath, all, r)
 	checkDisabled(env, settingsPath, doc, r)
 	smokeStep(env, all, bash, r)
+	res := Result{Findings: r.failures, Skipped: r.skips}
 	if r.findings > 0 {
 		_, _ = fmt.Fprintf(out, "\n%d finding(s).\n", r.findings)
-		return 1
+		return res, 1
 	}
 	if env.Quiet {
 		what := "hooks, registration, line endings"
@@ -157,7 +191,7 @@ func Run(env Env, out, errOut io.Writer) int {
 		}
 		_, _ = fmt.Fprintf(out, "ok    %d checks passed (%s)\n", r.oks, what)
 	}
-	return 0
+	return res, 0
 }
 
 // readJSON reads one settings file as an object. The error names the path.

@@ -73,3 +73,11 @@ func TestSourceReason(t *testing.T) {
 		}
 	}
 }
+
+func TestSourceStatusUntranslated(t *testing.T) {
+	db := openDB(t)
+	setSourceStatus(t, db, "untranslated", "3 regels", t0)
+	if got := SourceReason("untranslated"); got != "regels niet vertaald" {
+		t.Errorf("SourceReason = %q", got)
+	}
+}
