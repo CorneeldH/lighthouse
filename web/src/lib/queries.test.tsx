@@ -183,9 +183,7 @@ describe('usePriorities', () => {
 
     await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1))
     expect(fetchMock.mock.calls[0][0]).toBe('/api/priorities')
-    const query = client.getQueryCache().find({ queryKey: ['priorities', null] })
-    const interval = query?.observers[0].options.refetchInterval
-    expect(typeof interval === 'function' ? interval(query as never) : interval).toBe(FORGE_INTERVAL_MS)
+    expect(intervalOf(client, ['priorities', null])).toBe(FORGE_INTERVAL_MS)
   })
 
   it('polls fast while a requested repo still loads, and not for another repo', async () => {
@@ -199,12 +197,23 @@ describe('usePriorities', () => {
     const interval = async (repos: string[]) => {
       const view = renderHook(() => usePriorities(repos), { wrapper })
       await vi.waitFor(() => expect(view.result.current.isSuccess).toBe(true))
-      const query = client.getQueryCache().find({ queryKey: ['priorities', repos] })
-      const fn = query?.observers[0].options.refetchInterval
-      return typeof fn === 'function' ? fn(query as never) : fn
+      return intervalOf(client, ['priorities', repos])
     }
     expect(await interval(['a/x'])).toBe(2000)
     expect(await interval(['a/y'])).toBe(FORGE_INTERVAL_MS)
+    client.clear()
+  })
+
+  it('polls fast for every repo while it reads them all and one still loads', async () => {
+    const body = { repos: [], runs: [], sources: [{ slug: 'a/x', state: 'loading', refreshing: false }, { slug: 'a/y', state: 'ready', refreshing: false }] }
+    vi.stubGlobal('fetch', vi.fn().mockImplementation(() => Promise.resolve(json(body))))
+    const client = newQueryClient()
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    )
+    const view = renderHook(() => usePriorities(null), { wrapper })
+    await vi.waitFor(() => expect(view.result.current.isSuccess).toBe(true))
+    expect(intervalOf(client, ['priorities', null])).toBe(2000)
     client.clear()
   })
 
@@ -261,9 +270,32 @@ describe('useInbox', () => {
     expect(fetchMock.mock.calls[0][0]).toBe('/api/inbox?hidden=x')
     client.clear()
   })
+
+  it('polls fast for a loading repo, but not when that repo is hidden', async () => {
+    const body = { needs_action: [], needs_session: [], sources: [{ slug: 'a/x', state: 'loading', refreshing: false }, { slug: 'a/y', state: 'ready', refreshing: false }] }
+    vi.stubGlobal('fetch', vi.fn().mockImplementation(() => Promise.resolve(json(body))))
+    const client = newQueryClient()
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    )
+    for (const [hidden, want] of [[[], 2000], [['a/x'], QUESTIONS_INTERVAL_MS]] as const) {
+      const view = renderHook(() => useInbox([...hidden]), { wrapper })
+      await vi.waitFor(() => expect(view.result.current.isSuccess).toBe(true))
+      expect(intervalOf(client, ['inbox', [...hidden]])).toBe(want)
+      view.unmount()
+    }
+    client.clear()
+  })
 })
 
 const ALL = [...queryKeys.priorities, null]
+
+// The refetch interval the observer of a query computes from its current state.
+function intervalOf(client: ReturnType<typeof newQueryClient>, queryKey: unknown[]) {
+  const query = client.getQueryCache().find({ queryKey, exact: true })
+  const fn = query?.observers[0]?.options.refetchInterval
+  return typeof fn === 'function' ? fn(query as never) : fn
+}
 
 function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
