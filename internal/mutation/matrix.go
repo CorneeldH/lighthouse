@@ -11,7 +11,8 @@ type KillMatrix map[string]map[string]bool
 
 // Build derives the matrix from KilledBy of each killed mutant of one run, and
 // adds an empty row for every test in TestsRun. KilledBy is a lower bound
-// because of -failfast.
+// because of -failfast. A report must cover one package: mutant keys use the
+// file basename, so equal names in two packages would collide.
 func Build(r Report) KillMatrix {
 	m := KillMatrix{}
 	row := func(test string) map[string]bool {
@@ -37,6 +38,19 @@ func Build(r Report) KillMatrix {
 // WithoutOwnKill lists, sorted, the tests that kill no mutant that no other
 // test also kills.
 func (m KillMatrix) WithoutOwnKill() []string {
+	killers := m.killerCounts()
+	out := []string{}
+	for test, row := range m {
+		if !hasOwnKill(row, killers) {
+			out = append(out, test)
+		}
+	}
+	sort.Strings(out)
+	return out
+}
+
+// killerCounts counts, per mutant key, how many tests killed it.
+func (m KillMatrix) killerCounts() map[string]int {
 	killers := map[string]int{}
 	for _, row := range m {
 		for k, killed := range row {
@@ -45,29 +59,26 @@ func (m KillMatrix) WithoutOwnKill() []string {
 			}
 		}
 	}
-	out := []string{}
-	for test, row := range m {
-		own := false
-		for k, killed := range row {
-			if killed && killers[k] == 1 {
-				own = true
-				break
-			}
-		}
-		if !own {
-			out = append(out, test)
-		}
-	}
-	sort.Strings(out)
-	return out
+	return killers
 }
 
-// MarkGuards is true for each group whose name contains a guard pattern.
+// hasOwnKill reports whether the row kills a mutant that no other test kills.
+func hasOwnKill(row map[string]bool, killers map[string]int) bool {
+	for k, killed := range row {
+		if killed && killers[k] == 1 {
+			return true
+		}
+	}
+	return false
+}
+
+// MarkGuards is true for each group whose name contains a guard pattern. An
+// empty pattern is skipped: it would make every group a guard.
 func MarkGuards(groups []string, guardPatterns []string) map[string]bool {
 	out := make(map[string]bool, len(groups))
 	for _, g := range groups {
 		for _, p := range guardPatterns {
-			if strings.Contains(g, p) {
+			if p != "" && strings.Contains(g, p) {
 				out[g] = true
 				break
 			}

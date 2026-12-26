@@ -45,7 +45,8 @@ type Mutant struct {
 	TestsRun []string
 }
 
-// Key identifies the mutant as file:line:col:type.
+// Key identifies the mutant as file:line:col:type. The file is a basename, so
+// a report must cover one package for the key to be unique.
 func (m Mutant) Key() string {
 	return fmt.Sprintf("%s:%d:%d:%s", m.File, m.Line, m.Column, m.Type)
 }

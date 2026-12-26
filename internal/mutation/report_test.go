@@ -1,21 +1,24 @@
 package mutation
 
 import (
+	"bytes"
 	"encoding/json"
 	"math"
 	"os"
+	"reflect"
 	"strings"
 	"testing"
 )
 
+const fixturePath = "testdata/gremlins-report.json"
+
 func fixture(t *testing.T) Report {
 	t.Helper()
-	f, err := os.Open("testdata/gremlins-report.json")
+	data, err := os.ReadFile(fixturePath)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer f.Close()
-	r, err := ParseReport(f)
+	r, err := ParseReport(bytes.NewReader(data))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -28,15 +31,16 @@ func TestParseReport_Fixture(t *testing.T) {
 	for _, m := range r.Mutants {
 		counts[m.Status]++
 	}
-	if counts[StatusKilled] != 4 || counts[StatusLived] != 3 || len(r.Mutants) != 7 {
-		t.Fatalf("counts = %v, want 4 KILLED 3 LIVED", counts)
+	want := map[string]int{StatusKilled: 4, StatusLived: 3}
+	if !reflect.DeepEqual(counts, want) {
+		t.Fatalf("counts = %v, want %v", counts, want)
 	}
 	if r.SchemaVersion != 1 || r.Module != "github.com/CorneeldH/lighthouse" {
 		t.Fatalf("schema %d module %q", r.SchemaVersion, r.Module)
 	}
-	first := r.Mutants[0]
-	if first.File != "decide.go" || first.Line != 24 || first.Column != 46 || first.Type != "ARITHMETIC_BASE" {
-		t.Fatalf("first mutant = %+v", first)
+	wantFirst := Mutant{File: "decide.go", Line: 24, Column: 46, Type: "ARITHMETIC_BASE", Status: StatusLived}
+	if !reflect.DeepEqual(r.Mutants[0], wantFirst) {
+		t.Fatalf("first mutant = %+v, want %+v", r.Mutants[0], wantFirst)
 	}
 }
 
@@ -47,7 +51,7 @@ func TestEfficacy_MatchesGremlinsTestEfficacy(t *testing.T) {
 	if !ok {
 		t.Fatal("ok = false")
 	}
-	data, err := os.ReadFile("testdata/gremlins-report.json")
+	data, err := os.ReadFile(fixturePath)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -74,7 +78,7 @@ func TestEfficacy_NothingMeasurable(t *testing.T) {
 }
 
 func TestEfficacy_EmptyReport(t *testing.T) {
-	r, err := ParseReport(strings.NewReader(`{"schema_version":1,"files":[]}`))
+	r, err := ParseReport(strings.NewReader(`{"schema_version":1,"files":[],"x":0}`))
 	if err != nil {
 		t.Fatal(err)
 	}
