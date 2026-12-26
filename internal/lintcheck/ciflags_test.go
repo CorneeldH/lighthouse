@@ -356,6 +356,13 @@ func TestCallsFlags(t *testing.T) {
 		{"biome lint only one rule", "biome", run("biome", "biome lint --only=suspicious/noDebugger ."), Narrowed},
 		{"biome check skip a rule", "biome", run("biome", "biome check --skip=style/useConst ."), Narrowed},
 		{"biome files scope is no narrowing", "biome", run("biome", "biome ci --max-diagnostics=50 src"), Valid},
+		{"biome check --write", "biome", run("biome", "biome check --write ."), Unrecognised},
+		{"biome check --fix", "biome", run("biome", "biome check --fix ."), Unrecognised},
+		{"biome check --apply", "biome", run("biome", "biome check --apply ."), Unrecognised},
+		{"biome check --apply-unsafe", "biome", run("biome", "biome check --apply-unsafe ."), Unrecognised},
+		{"biome lint --write", "biome", run("biome", "biome lint --write ."), Unrecognised},
+		{"biome lint --fix", "biome", run("biome", "biome lint --fix ."), Unrecognised},
+		{"biome check --write --unsafe", "biome", run("biome", "biome check --write --unsafe ."), Unrecognised},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

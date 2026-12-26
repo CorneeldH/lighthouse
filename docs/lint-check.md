@@ -240,6 +240,7 @@ als laatste commando.
 Vlaggen die bevindingen uit de exitstatus halen, maken de stap ook niet herkend: `--exit-zero`,
 `-e`, `--fix`, `--fix-only`, `--diff`, `--add-noqa` en `--watch` (`-w`) bij ruff,
 `--issues-exit-code=0` en de ratelvlaggen `--new` (`-n`), `--new-from-rev`, `--new-from-merge-base`
-en `--new-from-patch` bij golangci-lint, en `--fix` bij eslint. Een actie (`uses:`) telt zonder
+en `--new-from-patch` bij golangci-lint, `--fix` bij eslint, en `--write`, `--fix`, `--apply` en
+`--apply-unsafe` bij `biome check` en `biome lint`. Een actie (`uses:`) telt zonder
 `continue-on-error`, zonder zo'n vlag in `args:` en, bij `golangci/golangci-lint-action`, zonder
 `only-new-issues` (alleen letterlijk `false` mag).

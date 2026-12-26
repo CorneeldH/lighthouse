@@ -744,7 +744,7 @@ func (r resolver) judgeRuff(args []string, dir string) (Verdict, string) {
 
 func (r resolver) ruffFlag(f flag, dir string) (Verdict, string) {
 	switch f.name {
-	case "--exit-zero", "-e", "--fix", "--fix-only", "--diff", "--add-noqa", "--watch", "-w":
+	case "--exit-zero", "-e", fixFlag, "--fix-only", "--diff", "--add-noqa", "--watch", "-w":
 		return Unrecognised, "step not recognised: " + f.name + " hides findings from the exit status"
 	case "--isolated":
 		return Narrowed, "CI flag --isolated drops the config"
@@ -939,6 +939,10 @@ func (r resolver) shellcheckSeverity(f flag) (Verdict, string) {
 	return Valid, ""
 }
 
+// fixFlag writes fixes in ruff, eslint and Biome alike, which hides the fixed findings from the
+// exit status.
+const fixFlag = "--fix"
+
 func (r resolver) judgeEslint(args []string, dir string) (Verdict, string) {
 	takes := map[string]bool{"--config": true, "-c": true, "--ignore-pattern": true, "--max-warnings": true,
 		"--format": true, "-f": true, "--rule": true, "--ext": true, "--output-file": true, "-o": true}
@@ -951,7 +955,7 @@ func (r resolver) judgeEslint(args []string, dir string) (Verdict, string) {
 	}
 	for _, f := range flags {
 		switch f.name {
-		case "--fix":
+		case fixFlag:
 			return Unrecognised, "step not recognised: --fix hides fixable findings from the exit status"
 		case "--no-config-lookup", "--no-eslintrc":
 			if !ownConfig {
@@ -967,13 +971,17 @@ func (r resolver) judgeEslint(args []string, dir string) (Verdict, string) {
 }
 
 // judgeBiome judges the arguments after `biome check|lint|ci`: turning the linter off, or limiting
-// it to some rules or away from others, or pointing at another config, narrows what runs.
+// it to some rules or away from others, or pointing at another config, narrows what runs; writing
+// fixes hides the fixed findings from the exit status, as eslint's --fix does.
 func (r resolver) judgeBiome(args []string, dir string) (Verdict, string) {
-	// only --config-path, --only and --skip are judged; the rest keep their values from being read as paths
+	// only --linter-enabled, --config-path, --only, --skip and the fix flags are judged; the rest
+	// keep their values from being read as paths
 	takes := map[string]bool{"--config-path": true, "--only": true, "--skip": true, "--max-diagnostics": true,
 		"--diagnostic-level": true, "--log-level": true, "--log-kind": true, "--reporter": true}
 	for _, f := range parseFlags(args, takes) {
 		switch f.name {
+		case "--write", fixFlag, "--apply", "--apply-unsafe":
+			return Unrecognised, "step not recognised: " + f.name + " hides fixable findings from the exit status"
 		case "--linter-enabled":
 			if f.value == "false" {
 				return Narrowed, "CI flag --linter-enabled=false turns the linter off"
