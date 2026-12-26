@@ -1796,26 +1796,61 @@ func TestMigrate0033KeepsSessions(t *testing.T) {
 	assertSchema0033(t, db, counterBefore)
 }
 
-// 0037 widens the trigger CHECK of runs with 'resume' by the same rebuild as 0020: every row,
-// column value, index and foreign key of runs must survive, and an unknown trigger stays refused.
-func TestMigrate0037RunsResume(t *testing.T) {
-	ctx := context.Background()
-	db := bareDB(t)
-	before := fstest.MapFS{}
+// migrationsBelow returns the migrations whose file name sorts before prefix.
+func migrationsBelow(t *testing.T, prefix string) fstest.MapFS {
+	t.Helper()
+	out := fstest.MapFS{}
 	entries, err := fs.ReadDir(migrationFS, ".")
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, e := range entries {
-		if e.Name() >= "0037" {
+		if e.Name() >= prefix {
 			continue
 		}
 		b, err := fs.ReadFile(migrationFS, e.Name())
 		if err != nil {
 			t.Fatal(err)
 		}
-		before[e.Name()] = &fstest.MapFile{Data: b}
+		out[e.Name()] = &fstest.MapFile{Data: b}
 	}
+	return out
+}
+
+// assertTriggersAccepted0037 checks that every older trigger stays valid on run 41 and that an
+// unknown trigger is still refused.
+func assertTriggersAccepted0037(t *testing.T, db *sql.DB) {
+	t.Helper()
+	for _, tr := range []string{"handoff", "answer", "usage", "closecheck", "manual", "fixpr", "scheduled", "investigate"} {
+		if _, err := db.Exec(`UPDATE runs SET trigger = ? WHERE id = 41`, tr); err != nil {
+			t.Errorf("trigger %s refused after 0037: %v", tr, err)
+		}
+	}
+	if _, err := db.Exec(`UPDATE runs SET trigger = 'bogus'`); err == nil {
+		t.Error("unknown trigger accepted after 0037")
+	}
+}
+
+// assertRunKept0037 checks that the single run of the fixture survived the rebuild with its
+// column values.
+func assertRunKept0037(t *testing.T, db *sql.DB) {
+	t.Helper()
+	var n int
+	var cause, prompt, decision, pushed string
+	if err := db.QueryRow(`SELECT count(*), cause, permission_prompt, decision, pushed_sha FROM runs`).Scan(&n, &cause, &prompt, &decision, &pushed); err != nil {
+		t.Fatal(err)
+	}
+	if n != 1 || cause != "red check" || prompt != "p" || decision != `{"x":1}` || pushed != "abc" {
+		t.Errorf("run after 0037 = %d/%q/%q/%q/%q", n, cause, prompt, decision, pushed)
+	}
+}
+
+// 0037 widens the trigger CHECK of runs with 'resume' by the same rebuild as 0020: every row,
+// column value, index and foreign key of runs must survive, and an unknown trigger stays refused.
+func TestMigrate0037RunsResume(t *testing.T) {
+	ctx := context.Background()
+	db := bareDB(t)
+	before := migrationsBelow(t, "0037")
 	if err := migrate(ctx, db, before); err != nil {
 		t.Fatalf("migrate to 0036: %v", err)
 	}
@@ -1829,26 +1864,12 @@ func TestMigrate0037RunsResume(t *testing.T) {
 	if err := migrate(ctx, db, migrationFS); err != nil {
 		t.Fatalf("migrate to latest: %v", err)
 	}
-	var n int
-	var cause, prompt, decision, pushed string
-	if err := db.QueryRow(`SELECT count(*), cause, permission_prompt, decision, pushed_sha FROM runs`).Scan(&n, &cause, &prompt, &decision, &pushed); err != nil {
-		t.Fatal(err)
-	}
-	if n != 1 || cause != "red check" || prompt != "p" || decision != `{"x":1}` || pushed != "abc" {
-		t.Errorf("run after 0037 = %d/%q/%q/%q/%q", n, cause, prompt, decision, pushed)
-	}
+	assertRunKept0037(t, db)
 	assertForeignKeysAndIndexes0020(t, db)
 	if _, err := db.Exec(`UPDATE runs SET trigger = 'resume' WHERE id = 41`); err != nil {
 		t.Errorf("trigger resume refused after 0037: %v", err)
 	}
-	for _, tr := range []string{"handoff", "answer", "usage", "closecheck", "manual", "fixpr", "scheduled", "investigate"} {
-		if _, err := db.Exec(`UPDATE runs SET trigger = ? WHERE id = 41`, tr); err != nil {
-			t.Errorf("trigger %s refused after 0037: %v", tr, err)
-		}
-	}
-	if _, err := db.Exec(`UPDATE runs SET trigger = 'bogus'`); err == nil {
-		t.Error("unknown trigger accepted after 0037")
-	}
+	assertTriggersAccepted0037(t, db)
 	if _, err := db.Exec(`DELETE FROM runs WHERE id = 41`); err == nil {
 		t.Error("run with child rows deleted: foreign keys not enforced after 0037")
 	}
