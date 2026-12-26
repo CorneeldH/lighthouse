@@ -606,10 +606,8 @@ var errBlocked = errors.New("active blocker")
 // step names the step that failed; it is "" for errChanged.
 func (r *round) apply(ctx context.Context, g *repoGather, f tri.Facts, o tri.Outcome, t tri.Target) (step string, err error) {
 	// The gate comes first: a forward past an active blocker writes neither comment nor handoff.
-	if o.Row == tri.RowForward {
-		if ok, active := issuestate.MayActivate(f.Blockers, t.SoleActive); !ok {
-			return "blocked", fmt.Errorf("%w: %s", errBlocked, blockerRefs(active))
-		}
+	if err := forwardGate(f, o, t); err != nil {
+		return "blocked", err
 	}
 	after, err := g.recheck(ctx, f.Number)
 	if err != nil {
@@ -644,6 +642,18 @@ func (r *round) apply(ctx context.Context, g *repoGather, f tri.Facts, o tri.Out
 		return "status", err
 	}
 	return "", nil
+}
+
+// forwardGate is the status gate for outcome o of issue f: nil unless o forwards the issue past an
+// active blocker the exception of #1004 does not cover.
+func forwardGate(f tri.Facts, o tri.Outcome, t tri.Target) error {
+	if o.Row != tri.RowForward {
+		return nil
+	}
+	if ok, active := issuestate.MayActivate(f.Blockers, t.SoleActive); !ok {
+		return fmt.Errorf("%w: %s", errBlocked, blockerRefs(active))
+	}
+	return nil
 }
 
 // blockerRefs lists the blockers as "#5, #6" for a refusal message.
