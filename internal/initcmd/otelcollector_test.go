@@ -154,7 +154,7 @@ func TestOfferOtelCollector_ConfirmedEndpointIsForward(t *testing.T) {
 func TestOfferOtelCollector_HeaderValueNeverReachesOutput(t *testing.T) {
 	cfg := t.TempDir()
 	t.Setenv("CLAUDE_CONFIG_DIR", cfg)
-	body := `{"env":{"OTEL_EXPORTER_OTLP_ENDPOINT":"` + otelForwardURL + `","OTEL_EXPORTER_OTLP_HEADERS":"` + otelHeaderName + `=` + otelSentinel + `"}}`
+	body := `{"env":{"OTEL_EXPORTER_OTLP_ENDPOINT":"` + otelForwardURL + `",envOTLPHeaders:"` + otelHeaderName + `=` + otelSentinel + `"}}`
 	if err := os.WriteFile(filepath.Join(cfg, "settings.json"), []byte(body), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -297,7 +297,7 @@ func TestOfferOtelCollector_NeverTouchesUserSettings(t *testing.T) {
 	cfg := t.TempDir()
 	t.Setenv("CLAUDE_CONFIG_DIR", cfg)
 	settings := filepath.Join(cfg, "settings.json")
-	const body = `{"env":{"OTEL_EXPORTER_OTLP_ENDPOINT":"` + otelForwardURL + `","OTEL_EXPORTER_OTLP_HEADERS":"Authorization=` + otelSentinel + `"}}`
+	const body = `{"env":{"OTEL_EXPORTER_OTLP_ENDPOINT":"` + otelForwardURL + `",envOTLPHeaders:"Authorization=` + otelSentinel + `"}}`
 	if err := os.WriteFile(settings, []byte(body), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -336,11 +336,11 @@ func TestParseOtelEnv(t *testing.T) {
 		{"empty", nil, "", "", ""},
 		{"all", map[string]string{
 			"OTEL_EXPORTER_OTLP_ENDPOINT": otelForwardURL, "OTEL_EXPORTER_OTLP_PROTOCOL": "grpc",
-			"OTEL_EXPORTER_OTLP_HEADERS": "Authorization=" + strings.ReplaceAll(otelSentinel, " ", "%20") + ", x-api-key=k=1",
+			envOTLPHeaders: "Authorization=" + strings.ReplaceAll(otelSentinel, " ", "%20") + ", x-api-key=k=1",
 		}, otelForwardURL, "grpc", "Authorization,x-api-key"},
-		{"no equals sign", map[string]string{"OTEL_EXPORTER_OTLP_HEADERS": "broken,=x"}, "", "", ""},
-		{"comma in a value is no name", map[string]string{"OTEL_EXPORTER_OTLP_HEADERS": "Authorization=Basic a,b=c"}, "", "", "Authorization"},
-		{"invalid name skipped", map[string]string{"OTEL_EXPORTER_OTLP_HEADERS": "bad name=1,ok=2"}, "", "", "ok"},
+		{"no equals sign", map[string]string{envOTLPHeaders: "broken,=x"}, "", "", ""},
+		{"comma in a value is no name", map[string]string{envOTLPHeaders: "Authorization=Basic a,b=c"}, "", "", "Authorization"},
+		{"invalid name skipped", map[string]string{envOTLPHeaders: "bad name=1,ok=2"}, "", "", "ok"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ep, proto, names := parseOtelEnv(tc.env)
