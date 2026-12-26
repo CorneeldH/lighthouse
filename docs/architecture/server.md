@@ -5,6 +5,7 @@ packages:
   - internal/forgecache
   - internal/hubsync
   - internal/inbox
+  - internal/inboxact
   - internal/overview
   - internal/priorities
   - internal/prioweight
@@ -27,6 +28,7 @@ paths:
 | [internal/forgecache](../../internal/forgecache) | Package forgecache is the persistent store behind the forge's ETag cache: one SQLite file next to the state database, shared by every lighthouse process. |
 | [internal/hubsync](../../internal/hubsync) | Package hubsync is the wire protocol between a work machine and the hub: what a record looks like on the line, which columns travel, and how paths and log lines are made safe to send. |
 | [internal/inbox](../../internal/inbox) | Package inbox is the landing view of what waits on the human: the issues in the state needs_action and needs_session, one list each, and a third group of open milestones without an open issue. |
+| [internal/inboxact](../../internal/inboxact) | Package inboxact carries out what a human does with an item of the inbox outside the forge: answer a 🤖 Vraag, or report it or a needs_action label done. |
 | [internal/overview](../../internal/overview) | Package overview builds the lists of open questions and returned issues from the forge. |
 | [internal/priorities](../../internal/priorities) | Package priorities builds the data of the prioritisation view: per repository the open issues with milestone, open blockers and board Status, and the open milestones with counts. |
 | [internal/prioweight](../../internal/prioweight) | Package prioweight computes the priority weight of an issue (rule of #445, refined in #1153): its own milestone factor plus, for every issue waiting on it, directly or transitively, the factor of that issue times 2^(k-1), with k the longest distance in steps, times the share of this issue in the waiting one. |
@@ -90,14 +92,9 @@ no status of its own; it shows what the tick, triage and the board decide. The p
   (`server.LevelReader`); `newLevelReader` (`internal/cli/serve_levels.go`) maps each slug of
   `[dispatch] repos` to its checkout. No path or git repo: `available: false` plus `reason`, 200; unknown slug 404, bad moment 422. Tab *Steer* (`#levels` redirects): `GET /api/steer`, `internal/steer`.
 - **Machine sync.** A work machine sends its records to the hub: *source → `collect` → local `lighthouse.db` → `hub send` → hub* and *hook → level log → `hub send` → hub*; route, tables, protocol and quarantine in [hub-sync](../hub-sync.md).
-- **Writing.** The only write to the forge from the UI is the rank of a milestone
-  (`milestone_ranks.go`), refused when the ranks moved in between. Two writes go to `lighthouse.db`,
-  not to the forge: `POST /api/scheduled/seen` (`scheduled.go`) marks the failed runs of a scheduled
-  job as seen (`runs.MarkSeen`; `GET /api/scheduled/failures` reads the unseen ones over the same
-  repositories as `/api/runs`), and `POST /api/brake/seen` marks a brake fault (a brake closed by a
-  missing measurement, `internal/brakefaults`) as seen (`GET /api/brake/faults` reads the ones past
-  `dispatch.fault_alert_after`, read once at startup).
+- **Writing.** The UI writes to the forge for the rank of a milestone (`milestone_ranks.go`, refused when the ranks moved in between), an answer to a 🤖 Question and a done report. Two writes go to `lighthouse.db`, not to the forge: `POST /api/scheduled/seen` (`scheduled.go`) marks the failed runs of a scheduled job as seen (`runs.MarkSeen`; `GET /api/scheduled/failures` reads the unseen ones over the same repositories as `/api/runs`), and `POST /api/brake/seen` marks a brake fault (`internal/brakefaults`) as seen (`GET /api/brake/faults` reads the ones past `dispatch.fault_alert_after`, read once at startup).
   Settings round: see [settings](settings.md).
+  Answering a Question and reporting done (#871): see [inbox-acties](../inbox-acties.md).
 - **Design system.** One source of values, one rulebook. The tokens live in
   [`web/src/styles/tokens.css`](../../web/src/styles/tokens.css) (surfaces, state roles `act`,
   `think`, `done`, `wait`, `error` and the data colours, each a `light-dark()` pair, except the neutral

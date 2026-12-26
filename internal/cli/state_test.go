@@ -338,6 +338,156 @@ func TestStateRestore(t *testing.T) {
 	}
 }
 
+const (
+	stateDoQuestion = "🤖 Vraag\nneed: do\n\nZet de secret DEPLOY_KEY."
+	stateActionLbl  = "3-needs-action"
+)
+
+// answerState is a fake GitHub with issue 7 in needs_action over an open need: do Vraag
+// (comment id 1, by "bot"), a host.toml that trusts the admin role, and "bot" as the token login.
+func answerState(t *testing.T, question ...string) *forgetest.Server {
+	t.Helper()
+	hostToml := filepath.Join(t.TempDir(), "host.toml")
+	if err := os.WriteFile(hostToml, []byte("[dispatch]\nanswer_permissions = [\"admin\"]\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("LIGHTHOUSE_HOST_TOML", hostToml)
+	stateToml(t, stateLabels, false)
+	srv := stateServer(t, []string{stateActionLbl}, "", "")
+	srv.Login = "bot"
+	srv.Roles = map[string]string{"bot": "admin"}
+	body := stateDoQuestion
+	if len(question) > 0 {
+		body = question[0]
+	}
+	srv.AddComment(7, "bot", body) // the first comment of the fake: id 1
+	return srv
+}
+
+// lastBody is the body of the last comment on issue 7.
+func lastBody(srv *forgetest.Server) string {
+	posted := bodies(srv, 7)
+	return posted[len(posted)-1]
+}
+
+// Classification: logic. Red when `state answer` posts no comment, or another text than the
+// answer to the open Vraag.
+func TestStateAnswerPostsComment(t *testing.T) {
+	srv := answerState(t)
+	code, out, errOut := runState(t, srv, nil, "answer", "7", "--question", "1", "--text", "klaar")
+	if code != 0 || errOut != "" {
+		t.Fatalf("state answer = %d, %q, stderr %q; want 0", code, out, errOut)
+	}
+	if got, want := stateWrites(srv), []string{"POST /repos/Owner/repo/issues/7/comments"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("writes = %v, want %v", got, want)
+	}
+	if got := lastBody(srv); got != "klaar" {
+		t.Errorf("posted body = %q, want %q", got, "klaar")
+	}
+}
+
+// Classification: logic. Red when a refusal does not print its reason on stdout with exit 1, or
+// writes anything.
+func TestStateAnswerRefusalExit1(t *testing.T) {
+	srv := answerState(t)
+	code, out, _ := runState(t, srv, nil, "answer", "7", "--question", "2", "--text", "klaar")
+	if want := "de Vraag op #7 is niet meer de open Vraag: laad de inbox opnieuw\n"; code != 1 || out != want {
+		t.Errorf("state answer = %d, %q; want 1, %q", code, out, want)
+	}
+	if got := stateWrites(srv); got != nil {
+		t.Errorf("writes = %v, want none", got)
+	}
+}
+
+// Classification: logic. Red when `state done` with a question does not post `gedaan`, or
+// `state done` without one does not take needs_action off and keep the rest.
+func TestStateDoneRemovesLabel(t *testing.T) {
+	srv := answerState(t)
+	srv.Comments = nil
+	srv.Issues = stateServer(t, []string{stateActionLbl, "2-area:x"}, "", "").Issues
+	code, out, errOut := runState(t, srv, nil, "done", "7")
+	if code != 0 || errOut != "" {
+		t.Fatalf("state done = %d, %q, stderr %q; want 0", code, out, errOut)
+	}
+	// Only needs_action is deleted: 2-area:x is neither deleted nor rewritten.
+	if got, want := stateWrites(srv), []string{"DELETE /repos/Owner/repo/issues/7/labels/" + stateActionLbl}; !reflect.DeepEqual(got, want) {
+		t.Errorf("writes = %v, want %v", got, want)
+	}
+}
+
+func TestStateDoneQuestionPostsGedaan(t *testing.T) {
+	srv := answerState(t)
+	code, out, errOut := runState(t, srv, nil, "done", "7", "--question", "1")
+	if code != 0 {
+		t.Fatalf("state done = %d, %q, stderr %q; want 0", code, out, errOut)
+	}
+	if got := lastBody(srv); got != "gedaan" {
+		t.Errorf("posted body = %q, want gedaan", got)
+	}
+}
+
+const (
+	stateChoiceQuestion = "🤖 Vraag · #7 · fase p · taak t\n\n**Vraag 1:** Welke kleur?\n- **1a)** Rood\n- **1b)** Blauw\n\n" +
+		"**Vraag 2:** Welke maat?\n- **2a)** Klein\n- **2b)** Groot\n\n**Max 1 comment als reactie.**"
+	statePusherQuestion = "🤖 Vraag\nneed: do\nsha: abc123\n\nMag de workflow mee?"
+)
+
+// Classification: logic. Red when --choice, --confirm or --text is dropped from the request, or
+// a refusal writes: each row is one answer to a Vraag and what lands (a comment, or a refusal
+// with exit 1 and nothing written).
+func TestStateAnswerFlags(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		question string
+		args     []string
+		code     int
+		posted   string // the comment body that lands; "" when nothing may
+	}{
+		{"choice", stateChoiceQuestion, []string{"--choice", "1,0"}, 0, "1. Welke kleur? → Blauw\n2. Welke maat? → Klein"},
+		{"choice out of range", stateChoiceQuestion, []string{"--choice", "1,5"}, 1, ""},
+		{"rights without confirm", statePusherQuestion, []string{"--text", "ja"}, 1, ""},
+		{"rights with confirm", statePusherQuestion, []string{"--text", "ja", "--confirm"}, 0, "ja"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			srv := answerState(t, tc.question)
+			code, out, _ := runState(t, srv, nil, append([]string{"answer", "7", "--question", "1"}, tc.args...)...)
+			if code != tc.code {
+				t.Fatalf("state answer = %d, %q; want %d", code, out, tc.code)
+			}
+			if tc.posted == "" {
+				if got := stateWrites(srv); got != nil || out == "" {
+					t.Errorf("writes = %v, stdout %q; want no write and a reason", got, out)
+				}
+				return
+			}
+			if got := lastBody(srv); got != tc.posted {
+				t.Errorf("posted body = %q, want %q", got, tc.posted)
+			}
+		})
+	}
+}
+
+// Classification: logic. Red when a config error stops being exit 2, before any forge call.
+func TestStateAnswerConfigErrorExit2(t *testing.T) {
+	for _, tc := range []struct{ name, toml string }{
+		{"missing lighthouse.toml", filepath.Join(t.TempDir(), "none.toml")},
+		{"empty label name", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			srv := answerState(t)
+			if tc.toml != "" {
+				t.Setenv("LIGHTHOUSE_TOML", tc.toml)
+			} else {
+				stateToml(t, "\n[labels]\nneeds_action = \"\"\n", false)
+			}
+			code, out, errOut := runState(t, srv, nil, "answer", "7", "--question", "1", "--text", "klaar")
+			if code != 2 || len(srv.Posts) != 0 {
+				t.Errorf("state answer = %d, %q, stderr %q, posts %v; want 2 and no write", code, out, errOut, srv.Posts)
+			}
+		})
+	}
+}
+
 // stateLabelCommand is the `label` subcommand of `state`.
 func stateLabelCommand(t *testing.T) *cobra.Command {
 	t.Helper()

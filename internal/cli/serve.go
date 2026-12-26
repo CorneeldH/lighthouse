@@ -159,12 +159,17 @@ type serveForge struct {
 	unopenable []server.Unopenable
 	slugs      []string
 	calls      func(slug string) int64 // nil counts nothing
+	// actors are the repos of [dispatch] that open, which the inbox actions act on.
+	actors []inboxActor
 }
 
-// serveOpener is the opener of serve: one gate of sharedForgeCalls for all repos, and
-// serveCallTimeout per call.
+// serveOpener is the opener of serve: one gate of sharedForgeCalls for all repos,
+// serveCallTimeout per call, and a token login asked again after a failure, so one failed GET
+// /user at the role check of the start does not fail every later write.
 func serveOpener(getenv func(string) string, forgeURL string) *forgeOpener {
-	return gatedOpener(getenv, forgeURL, serveCallTimeout)
+	o := gatedOpener(getenv, forgeURL, serveCallTimeout)
+	o.retryLogin = true
+	return o
 }
 
 // gatedOpener is an opener whose forges share one gate of sharedForgeCalls and give each call
@@ -177,8 +182,9 @@ func gatedOpener(getenv func(string) string, forgeURL string, callTimeout time.D
 
 // servedReposWith is forgeReposWith with the calls of the gate of o (gatedOpener).
 func servedReposWith(hostToml, repo string, o *forgeOpener, errOut io.Writer) (serveForge, error) {
-	sources, unopenable, slugs, err := forgeReposWith(hostToml, repo, o, errOut)
-	return serveForge{sources: sources, unopenable: unopenable, slugs: slugs, calls: o.gate.Calls}, err
+	served, err := openServed(hostToml, repo, o, errOut)
+	served.calls = o.gate.Calls
+	return served, err
 }
 
 // newTrusted is the NewTrusted of one overview source: every Build gets a fresh Trust, which is
@@ -193,11 +199,22 @@ func newTrusted(f forge.Forge, allowed []string) func() overview.Trusted {
 // configuration, with the reason of its line on errOut; its Slug is the configured path when the
 // repo did not load (the slug is then unknown or a duplicate).
 func forgeReposWith(hostToml, repo string, o *forgeOpener, errOut io.Writer) (sources []overview.RepoSource, unopenable []server.Unopenable, slugs []string, err error) {
+	served, err := openServed(hostToml, repo, o, errOut)
+	return served.sources, served.unopenable, served.slugs, err
+}
+
+// openServed is forgeReposWith with the inbox actor of every repo of [dispatch] that opens. The
+// repo of --repo without [dispatch] repos has no lighthouse.toml, so no actor.
+func openServed(hostToml, repo string, o *forgeOpener, errOut io.Writer) (serveForge, error) {
+	var sources []overview.RepoSource
+	var unopenable []server.Unopenable
+	var slugs []string
+	var actors []inboxActor
 	cfg, err := hostconfig.LoadDispatch(hostToml)
 	if err != nil {
-		return nil, nil, nil, err
+		return serveForge{}, err
 	}
-	// serve never asks the token login, so no ctx of a request reaches the opener.
+	// No ctx of a request reaches the opener: the token login (rf.who) of the inbox actions takes none.
 	ctx := context.Background()
 	skip := func(slug, path string, err error) {
 		_, _ = fmt.Fprintf(errOut, "lighthouse: skip %s: %s\n", path, oneLine(err))
@@ -205,15 +222,15 @@ func forgeReposWith(hostToml, repo string, o *forgeOpener, errOut io.Writer) (so
 	}
 	if len(cfg.Repos) == 0 {
 		if repo == "" {
-			return nil, nil, nil, nil
+			return serveForge{}, nil
 		}
 		rf, err := o.forRepo(ctx, repoconfig.Repo{Slug: repo, Kind: "github"})
 		if err != nil {
 			skip(repo, repo, err)
-			return nil, unopenable, []string{repo}, nil
+			return serveForge{unopenable: unopenable, slugs: []string{repo}}, nil
 		}
-		return []overview.RepoSource{{Slug: repo, Src: rf.Forge, Labels: repoconfig.DefaultLabels(),
-			NewTrusted: newTrusted(rf.Forge, cfg.AnswerPermissions)}}, nil, []string{repo}, nil
+		return serveForge{sources: []overview.RepoSource{{Slug: repo, Src: rf.Forge, Labels: repoconfig.DefaultLabels(),
+			NewTrusted: newTrusted(rf.Forge, cfg.AnswerPermissions)}}, slugs: []string{repo}}, nil
 	}
 	for _, l := range repoconfig.LoadAll(cfg.Repos) {
 		path, r := l.Path, l.Repo
@@ -230,11 +247,12 @@ func forgeReposWith(hostToml, repo string, o *forgeOpener, errOut io.Writer) (so
 			continue
 		}
 		sources = append(sources, dispatchSource(r, rf, cfg.AnswerPermissions, path, errOut))
+		actors = append(actors, newInboxActor(r, rf, cfg.AnswerPermissions))
 	}
 	if repo != "" && !slices.Contains(slugs, repo) {
 		_, _ = fmt.Fprintf(errOut, "lighthouse: --repo %s ignored: serving the repos of [dispatch]\n", repo)
 	}
-	return sources, unopenable, slugs, nil
+	return serveForge{sources: sources, unopenable: unopenable, slugs: slugs, actors: actors}, nil
 }
 
 // dispatchSource is the overview source of repo r of [dispatch] at path, narrowed to the issues
@@ -341,6 +359,15 @@ func serve(ctx context.Context, addr, dbPath string, rs serveForge, meta server.
 	_, prioForges := prioritySources(rs.sources)
 	settingsAPI, settingsStopped := startSettings(refreshCtx, levels, prioForges, errOut)
 	slugs := rs.slugs
+	acts := newInboxActs(rs.actors, runStateIn(st.DB))
+	// The role is checked once at the start, in the background so the forge never holds up the
+	// first page; every write checks it again.
+	role := newRoleCheck()
+	roleChecked := make(chan struct{})
+	go func() {
+		defer close(roleChecked)
+		role.run(refreshCtx, acts)
+	}()
 	srv := &http.Server{Handler: server.New(web.FS(), server.Deps{
 		UI:             ui,
 		Report:         rep.Report,
@@ -373,6 +400,9 @@ func serve(ctx context.Context, addr, dbPath string, rs serveForge, meta server.
 		MarkBrakeFault: func(ctx context.Context, id int64) ([]brakefaults.Fault, error) {
 			return brake.markSeen(ctx, st.DB, id, time.Now())
 		},
+		AnswerInbox: acts.answer,
+		DoneInbox:   acts.done,
+		AnswerRole:  role.get,
 	}), ReadHeaderTimeout: 10 * time.Second}
 	serveErr := make(chan error, 1)
 	go func() { serveErr <- srv.Serve(ln) }()
@@ -393,6 +423,7 @@ func serve(ctx context.Context, addr, dbPath string, rs serveForge, meta server.
 	// The refreshers stop before the store closes, also when serve ended on a serve error.
 	cancelRefresh()
 	<-cacheStopped
+	<-roleChecked
 	settingsStopped()
 	if err := closeStores(); err != nil && runErr == nil {
 		runErr = err
