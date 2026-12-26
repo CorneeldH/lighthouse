@@ -182,6 +182,14 @@ describe('PrioritiesTab', () => {
       expect(fetch.mock.calls[0][0]).toBe('/api/priorities?repos=a%2Fx')
     })
 
+    it('orders the repo chips as the sources, the configuration order, not alphabetically', async () => {
+      stub(() => json({ ...PRIORITIES, sources: [ready('a/z'), ready('a/x'), ready('a/y')] }))
+      renderTab()
+      await screen.findByRole('button', { name: 'a/z' })
+      const names = within(screen.getByRole('group', { name: 'Repos' })).getAllByRole('button').map((b) => b.textContent)
+      expect(names.filter((n) => n?.startsWith('a/'))).toEqual(['a/z', 'a/x', 'a/y'])
+    })
+
     it('a repo without an overview, only in the sources, is a chip and the page does not break', async () => {
       stub(() => json({ ...PRIORITIES, sources: [ready('a/x'), ready('a/y'), { slug: 'a/z', state: 'loading', refreshing: false }] }))
       renderTab()

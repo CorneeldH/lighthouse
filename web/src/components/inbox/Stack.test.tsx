@@ -284,6 +284,14 @@ describe('Stacks per repo', () => {
   const chip = (name: string) => within(screen.getByRole('group', { name: 'Repos' })).getByRole('button', { name })
   const nothingNeedsYou = () => [region(ACTION), region(SESSION)].some((r) => /Nothing needs (your action|a session)\./.test(r.textContent ?? ''))
 
+  it('orders the chips as the sources, the configuration order, not alphabetically', async () => {
+    stubInbox({ needs_action: [], needs_session: [], sources: [ready('o/z'), ready('o/a'), ready('o/m')] })
+    renderStacks()
+    await loaded()
+    const names = within(screen.getByRole('group', { name: 'Repos' })).getAllByRole('button').map((b) => b.textContent)
+    expect(names.filter((n) => n?.startsWith('o/'))).toEqual(['o/z', 'o/a', 'o/m'])
+  })
+
   it('offers every repo of the sources, also one without items', async () => {
     stubInbox({ needs_action: [{ ...base, repo: 'o/a' }], needs_session: [], sources: [ready('o/a'), ready('o/b')] })
     renderStacks()
