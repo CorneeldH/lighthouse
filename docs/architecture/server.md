@@ -5,6 +5,7 @@ packages:
   - internal/forgecache
   - internal/hubsync
   - internal/inbox
+  - internal/inboxact
   - internal/overview
   - internal/priorities
   - internal/prioweight
@@ -27,6 +28,7 @@ paths:
 | [internal/forgecache](../../internal/forgecache) | Package forgecache is the persistent store behind the forge's ETag cache: one SQLite file next to the state database, shared by every lighthouse process. |
 | [internal/hubsync](../../internal/hubsync) | Package hubsync is the wire protocol between a work machine and the hub: what a record looks like on the line, which columns travel, and how paths and log lines are made safe to send. |
 | [internal/inbox](../../internal/inbox) | Package inbox is the landing view of what waits on the human: the issues in the state needs_action and needs_session, one list each, and a third group of open milestones without an open issue. |
+| [internal/inboxact](../../internal/inboxact) | Package inboxact carries out what a human does with an item of the inbox outside the forge: answer a 🤖 Vraag, or report it or a needs_action label done. |
 | [internal/overview](../../internal/overview) | Package overview builds the lists of open questions and returned issues from the forge. |
 | [internal/priorities](../../internal/priorities) | Package priorities builds the data of the prioritisation view: per repository the open issues with milestone, open blockers and board Status, and the open milestones with counts. |
 | [internal/prioweight](../../internal/prioweight) | Package prioweight computes the priority weight of an issue (rule of #445, refined in #1153): its own milestone factor plus, for every issue waiting on it, directly or transitively, the factor of that issue times 2^(k-1), with k the longest distance in steps, times the share of this issue in the waiting one. |
