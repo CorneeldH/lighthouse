@@ -25,7 +25,18 @@ func localMode(o Options, root string) (bool, error) {
 	if o.Local {
 		return true, nil
 	}
-	return localinstall.Enabled(root)
+	on, err := localinstall.Enabled(root)
+	if err != nil || on {
+		return on, err
+	}
+	return recordedLocal(root)
+}
+
+// recordedLocal reports whether created.toml records the exclude block that every local run
+// writes: a local install stays local when its lighthouse.toml, with the key, is gone.
+func recordedLocal(root string) (bool, error) {
+	c, found, err := created.Read(root)
+	return found && len(c.ExcludeLines) > 0, err
 }
 
 // files are the files of one run that a local install moves out of the tracked tree: the

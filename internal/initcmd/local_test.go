@@ -620,3 +620,49 @@ func TestUninstallNormalKeptLineHasNoLocalWarning(t *testing.T) {
 		t.Errorf("stderr:\n%s", r.err)
 	}
 }
+
+// Class: filesystem. At risk: a local install whose lighthouse.toml is gone is uninstalled as a
+// normal one: the tracked settings.json changes and the exclude block and local hooks stay.
+func TestUninstallLocalWithoutConfigStaysLocal(t *testing.T) {
+	const shared = "{\n  \"language\": \"dutch\"\n}\n"
+	root := committedRepo(t, map[string]string{".claude/settings.json": shared})
+	writeExclude(t, root, "# mine\n*.swp\n")
+	exBefore := excludeText(t, root)
+	write(t, root, "lighthouse.toml", "[project]\nlanguage = \"nl\"\n")
+	if r := run(t, root, "", localOpt); r.code != 0 {
+		t.Fatalf("init: rc %d\n%s", r.code, r.err)
+	}
+	if err := os.Remove(filepath.Join(root, "lighthouse.toml")); err != nil {
+		t.Fatal(err)
+	}
+	if r := runUninstall(t, root); r.code != 0 {
+		t.Fatalf("uninstall: rc %d\n%s\n%s", r.code, r.out, r.err)
+	}
+	if got := read(t, root, ".claude/settings.json"); got != shared {
+		t.Errorf("tracked settings.json changed:\n%s", got)
+	}
+	if got := excludeText(t, root); got != exBefore {
+		t.Errorf("info/exclude = %q, want %q", got, exBefore)
+	}
+	if exists(root, ".claude/settings.local.json") || exists(root, "CLAUDE.local.md") {
+		t.Error("local files survived")
+	}
+}
+
+// Class: filesystem. At risk: `--upgrade --force` after the key is removed converts a local
+// install into a normal one that writes the tracked files.
+func TestUpgradeLocalWithoutConfigStaysLocal(t *testing.T) {
+	root := committedRepo(t, nil)
+	if r := run(t, root, "", localOpt); r.code != 0 {
+		t.Fatalf("init: rc %d\n%s", r.code, r.err)
+	}
+	if err := os.Remove(filepath.Join(root, "lighthouse.toml")); err != nil {
+		t.Fatal(err)
+	}
+	run(t, root, "", func(o *Options) { o.Upgrade, o.Yes, o.Force = true, true, true })
+	for _, rel := range []string{".claude/settings.json", "AGENTS.md", ".gitignore"} {
+		if exists(root, rel) {
+			t.Errorf("%s written by a run that must stay local", rel)
+		}
+	}
+}

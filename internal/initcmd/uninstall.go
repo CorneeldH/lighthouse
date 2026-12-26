@@ -16,7 +16,6 @@ import (
 	"github.com/CorneeldH/lighthouse/internal/agentsmd"
 	"github.com/CorneeldH/lighthouse/internal/created"
 	"github.com/CorneeldH/lighthouse/internal/hostconfig"
-	"github.com/CorneeldH/lighthouse/internal/localinstall"
 	"github.com/CorneeldH/lighthouse/internal/manifest"
 	"github.com/CorneeldH/lighthouse/internal/orderedjson"
 	"github.com/CorneeldH/lighthouse/internal/packs"
@@ -54,9 +53,12 @@ func uninstall(o Options) error {
 	if err != nil {
 		return err
 	}
-	// Read before planning: lighthouse.toml goes in this run. One that cannot be read counts as
-	// a normal install, as for every other reader of the settings file.
-	local, _ := localinstall.Enabled(root)
+	// Read before planning: lighthouse.toml goes in this run, and a local install whose
+	// lighthouse.toml is gone is recognised by created.toml.
+	local, err := localMode(Options{}, root)
+	if err != nil {
+		return err
+	}
 	f := files{local: local}
 	cur, err := current(root, f, nil, m)
 	if err != nil {
