@@ -19,6 +19,8 @@ import {
   fetchTelemetryTrajectory,
   type TelemetryFilter,
   fetchInbox,
+  answerInbox,
+  doneInbox,
   fetchQuestions,
   fetchReturned,
   fetchRuns,
@@ -33,7 +35,7 @@ import {
   type PrioritiesData,
   saveMilestoneRanks,
 } from './api'
-import type { SettingRequest, Settings, SourceStatus } from '@/api/lighthouse'
+import type { InboxAnswerRequest, InboxDoneRequest, SettingRequest, Settings, SourceStatus } from '@/api/lighthouse'
 import { sourcePollInterval } from './sourcePoll'
 import type { RankChange } from './priorities/moves'
 import { setRank } from './priorities/rank'
@@ -72,6 +74,35 @@ export function useInbox(hidden: string[]) {
     staleTime: QUESTIONS_INTERVAL_MS,
     placeholderData: keepPreviousData,
   })
+}
+
+// One write from the Inbox: an answer to an open question, or a needs_action reported done.
+export type InboxAction = { kind: 'answer'; req: InboxAnswerRequest } | { kind: 'done'; req: InboxDoneRequest }
+
+const sendInboxAction = (a: InboxAction) => (a.kind === 'answer' ? answerInbox(a.req) : doneInbox(a.req))
+
+// Sends one Inbox write at a time per caller. `busy` takes the call synchronously, so a double
+// click in the same tick sends once; it stays taken until the refetch of the inbox after a
+// landed write is done, so the item never shows its buttons enabled between the two.
+export function useInboxAction() {
+  const client = useQueryClient()
+  const busy = useRef(false)
+  const { mutate, isPending, error } = useMutation({
+    mutationFn: sendInboxAction,
+    onSuccess: () => client.invalidateQueries({ queryKey: queryKeys.inbox }),
+    onSettled: () => {
+      busy.current = false
+    },
+  })
+  const send = useCallback(
+    (a: InboxAction) => {
+      if (busy.current) return
+      busy.current = true
+      mutate(a)
+    },
+    [mutate],
+  )
+  return { send, pending: isPending, error }
 }
 
 export function useQuestions() {

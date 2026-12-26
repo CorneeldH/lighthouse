@@ -31,7 +31,7 @@ repo_only:
 | [meta](meta.md) | 3 packages: internal/architecture, internal/kpi, internal/maps |
 | [packs](packs.md) | 5 packages: internal/complexity, internal/gate, internal/importcheck, internal/importparse, internal/lintcheck |
 | [product](product.md) | 8 packages: cmd/lighthouse, internal/checkjson, internal/cli, internal/direction, internal/prompt, internal/redcause, internal/selfupdate, internal/version |
-| [server](server.md) | 12 packages: internal/forgecache, internal/hubsync, internal/inbox, internal/overview, internal/priorities, internal/prioweight, internal/report, internal/server, internal/steer, internal/store, internal/telemetry/report, internal/web |
+| [server](server.md) | 13 packages: internal/forgecache, internal/hubsync, internal/inbox, internal/inboxact, internal/overview, internal/priorities, internal/prioweight, internal/report, internal/server, internal/steer, internal/store, internal/telemetry/report, internal/web |
 | [settings](settings.md) | 1 packages: internal/settingspr |
 | [usage](usage.md) | 3 packages: internal/park, internal/usage, internal/usageguard |
 | [packs](packs.md) | 8 packs: core, demo-video, expo, go, node, powershell, python, shell; 7 workflows |
@@ -42,6 +42,7 @@ repo_only:
 |---|---|
 | [core](core.md) | 6 packages: internal/canary, internal/fixturesetup, internal/forge/forgesuite, internal/gitenvscrub, internal/packcontract, internal/scriptcase |
 | [meta](meta.md) | 6 packages: ci/changelog, ci/domains, ci/loop_roadmap, e2e, internal/repopins, internal/stubbin; 4 workflows |
+| [packs](packs.md) | 1 packages: contract/gate |
 | [product](product.md) | 2 packages: tools/check_cla, tools/servedir; 9 workflows |
 | [server](server.md) | 1 packages: internal/telemetry/report/e2efixture |
 | — | internal/**/…test (8) |

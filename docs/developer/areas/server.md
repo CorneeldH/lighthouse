@@ -47,15 +47,23 @@ controller.
   `POST /api/hub/ingest` vraagt wel een bearer-token, omdat een werkmachine er schrijft. Dat is
   machine-tot-machine; de UI en de overige API-routes blijven zonder authenticatie, en de tailnet
   blijft hun toegangsgrens. Zonder `[hub.machines]` in `host.toml` bestaat de route niet.
-- **N3** Schrijven naar de forge vanuit de UI, op de rang van een milestone na; ook die heeft een
-  CLI-tegenhanger
+- **N3** Schrijven naar de forge vanuit de UI, voor vier dingen: de rang van een milestone, een
+  antwoord-comment op een 🤖 Vraag, `needs_action` weghalen (gedaan melden) en, uitzondering
+  (#873), een instellingen-PR. Elk heeft een CLI-tegenhanger op dezelfde functies:
+  `lighthouse priorities set-rank`, `lighthouse state answer`, `lighthouse state done` en
+  `lighthouse config set|pr|discard`
   ([statusmodel](https://github.com/CorneeldH/lighthouse/pull/441),
   [milestoneprioriteit](https://github.com/CorneeldH/lighthouse/pull/468),
   [CLI eerst](https://github.com/CorneeldH/lighthouse/pull/772)).
-  Uitzondering (#873): instellingen. Een wijziging in `lighthouse.toml` of in de stand (`level`,
-  `components.*`) wordt nooit direct geschreven maar een branch en PR (`settings/serve-*`), met
-  `lighthouse config set|pr|discard` als CLI-tegenhanger op dezelfde functies; alleen `host.toml`
+  Instellingen (#873): een wijziging in `lighthouse.toml` of in de stand (`level`, `components.*`)
+  wordt nooit direct geschreven maar een branch en PR (`settings/serve-*`); alleen `host.toml`
   van deze machine wordt direct geschreven, en vanuit de UI alleen voor sleutels op de allowlist.
+  Antwoorden (#871): ook een antwoord dat rechten geeft (zoals een pusher-sha) gaat vanuit de UI,
+  met een tweede klik als bevestiging. De tailnet blijft de grens (zie `server/N2`); de rolcheck
+  van de token-login van `serve` is de enige extra toets: die login moet de rol hebben om te
+  antwoorden, bij de start en bij elke actie. Een Vraag naar één punt (`workflow-merge`,
+  `decisions-change`, `ci-rerun`) is vanuit de UI nog niet te beantwoorden, tot vaststaat hoe de
+  dispatcher een UI-antwoord behandelt.
   Ontwerp: [architectuur van server](../../architecture/server.md), *Writing*.
 - **N4** Modelsuggesties op het Priorities-tabblad zonder de richting van een repo als bron
   ([prioritering](https://github.com/CorneeldH/lighthouse/pull/405),

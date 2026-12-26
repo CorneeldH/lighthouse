@@ -78,3 +78,45 @@ het punt vroeg (`runs.decision.advice`); zonder advies (een reviewer die niet ko
 is de rij die het besluit uitvoert, of bij een `no` de rij die vroeg. Alleen besluiten van een mens tellen, nooit die van een
 machine. De `source_id` is `<repo>:<run>:decision.shadow:<punt>`; een mislukte schrijf is een logregel en blokkeert niets.
 De score meet of een machinebeslisser dezelfde keuze zou maken als de mens, voor je `[decisions]` verruimt.
+
+## De score `adopted_realized` (#831)
+
+*Overgenomen* zegt dat een mens een bevinding van een plan- of spec-review heeft aangenomen; `adopted_realized` zegt of het
+artefact daarna ook veranderd is. `0039_adopted_realized.sql` registreert de naam als `categorical` met de labels `yes`, `no`,
+`unknown` en `not_measurable`, onderwerpsoort `finding`, zonder dimensie. Termen als bevinding en besluit staan in de
+[woordenlijst](woordenlijst.md). De annotator is `code`, de `source_id` is `<repo>:<finding.id>:adopted_realized`.
+
+**Moment.** Bij de eerste meting van de gemergde PR van het issue (`lighthouse measure-recovery`, PR met kop `issue-<nr>-…`),
+voor elke overgenomen bevinding van `plan_review` en `spec_review` zonder oordeel. Het oordeel is eenmalig: een bevinding met een
+oordeel wordt overgeslagen. Spec en plan staan als versieketen in de issue-comments; die ketens zijn de bron.
+
+**Vergeleken versies.** *Gereviewd* is de complete versie in de keten van het gereviewde bestand waarvan de hash gelijk is aan de
+entry van de ronde in `round_artefacts` van `record.json`. *Laatste* is de versie aan het einde van de reviewlus: de hash van
+`<kind>.md` naast `record.json`, niet de versie na de bouw (die telt afgevinkte stappen als wijziging).
+
+**Actielijst**, eerste treffer wint. De sectie is de `spec_section` of `plan_section` van de bevinding in `round-<n>.json`; een
+verwijzing is `#<nr>` met `<nr>` ongelijk aan het issue zelf.
+
+1. De sectie is in beide versies gevonden en verschilt: `yes`.
+2. De sectie ontbreekt in een van beide versies en de reden van het besluit (`round-<n>.decisions.json`) verwijst naar een ander
+   issue: `yes`. Zonder zo'n verwijzing: `unknown`, want een kop die ontbreekt of vrije tekst valt buiten de regels.
+3. De sectie is in beide gevonden en gelijk, en de reden van het besluit verwijst naar een ander issue: `yes`.
+4. De laatste sectie bevat een verwijzing die de gereviewde niet had: `yes`.
+5. Anders: `no`. Een antwoord zonder wijziging of verwijzing telt niet.
+
+Een `finding_key` die niet de vorm `r<n>-f<m>` heeft, of een ronde zonder sectie voor de bevinding, geeft `unknown` met reden.
+`not_measurable` volgt als een versie ontbreekt: geen keten, `round_artefacts` ontbreekt of de entry is leeg, de gereviewde of
+laatste hash staat niet als complete versie in de keten, of `<kind>.md` ontbreekt naast het record. De reden staat in de
+uitvoerregel van de meting (`realized #<issue> <key>: <label> — <reden>`). Die regel zie je alleen bij een handmatige
+`lighthouse measure-recovery`; het geplande pad gooit de uitvoer weg, dus daar blijft alleen het label over. Een mislukte schrijf is
+een logregel en blokkeert niets.
+
+**Wat niet beoordeeld wordt.** Een `record.json` of `<kind>.md` dat niet te lezen is (een verplaatste dataroot, een hub-rij met een
+vreemd of leeg `record_path`) geeft geen score maar alleen een uitvoerregel `not judged, tries again later`; een latere meting
+probeert het opnieuw. Alleen merges in het meetvenster, of met een open herstelrij, worden beoordeeld: de historie wordt niet
+bijgevuld. De terugval op `Task <n>` of `Taak <n>` vergelijkt de héle taaksectie, dus elke wijziging in die taak geeft `yes` voor
+elke bevinding die die taak noemt.
+
+**Bij het cijfer.** Een gewijzigde sectie bewijst niet dat de bevinding is opgelost. In de Components-tab telt *Adopted (verwerkt)*
+`yes / (yes + no)` over de overgenomen bevindingen met een oordeel; `unknown` en `not_measurable` staan apart als aandeel *unknown*
+([telemetry-ui.md](telemetry-ui.md)). Een rechter die `unknown` beoordeelt is nog niet gebouwd; zijn oordelen komen niet in dit cijfer.

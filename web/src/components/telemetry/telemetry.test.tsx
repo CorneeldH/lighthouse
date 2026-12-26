@@ -15,6 +15,8 @@ function group(name: string): Group {
     name,
     active: m(3, 12),
     adopted: m(0.5, 12),
+    adopted_realized: m(0.5, 8),
+    adopted_unknown: m(0.25, 8),
     by_severity: {},
     cost: m(1.5, 12),
     cost_kind: 'estimated',
@@ -42,6 +44,20 @@ function block(over: Partial<Block>): Block {
     ...over,
   }
 }
+
+describe('ComparisonBlock adopted columns', () => {
+  it('shows Adopted (besluit) and Adopted (verwerkt) side by side, with the caveat and the unknown share', () => {
+    render(<ComparisonBlock block={block({})} />)
+    const heads = screen.getAllByRole('columnheader').map((h) => h.textContent ?? '')
+    const decided = heads.findIndex((t) => t.startsWith('Adopted (besluit)'))
+    expect(decided).toBeGreaterThanOrEqual(0)
+    expect(heads[decided + 1]).toContain('Adopted (verwerkt)')
+    expect(heads[decided + 1]).toContain('does not prove')
+    const cell = screen.getByText('n=8').closest('td') as HTMLElement
+    expect(within(cell).getByText(/unknown/)).toBeTruthy()
+    expect(within(cell).getByText(/25%/)).toBeTruthy()
+  })
+})
 
 describe('MeasureCell', () => {
   it('shows not measured with the reason as title, never 0', () => {

@@ -5,6 +5,7 @@ packages:
   - internal/forgecache
   - internal/hubsync
   - internal/inbox
+  - internal/inboxact
   - internal/overview
   - internal/priorities
   - internal/prioweight
@@ -27,6 +28,7 @@ paths:
 | [internal/forgecache](../../internal/forgecache) | Package forgecache is the persistent store behind the forge's ETag cache: one SQLite file next to the state database, shared by every lighthouse process. |
 | [internal/hubsync](../../internal/hubsync) | Package hubsync is the wire protocol between a work machine and the hub: what a record looks like on the line, which columns travel, and how paths and log lines are made safe to send. |
 | [internal/inbox](../../internal/inbox) | Package inbox is the landing view of what waits on the human: the issues in the state needs_action and needs_session, one list each, and a third group of open milestones without an open issue. |
+| [internal/inboxact](../../internal/inboxact) | Package inboxact carries out what a human does with an item of the inbox outside the forge: answer a 🤖 Vraag, or report it or a needs_action label done. |
 | [internal/overview](../../internal/overview) | Package overview builds the lists of open questions and returned issues from the forge. |
 | [internal/priorities](../../internal/priorities) | Package priorities builds the data of the prioritisation view: per repository the open issues with milestone, open blockers and board Status, and the open milestones with counts. |
 | [internal/prioweight](../../internal/prioweight) | Package prioweight computes the priority weight of an issue (rule of #445, refined in #1153): its own milestone factor plus, for every issue waiting on it, directly or transitively, the factor of that issue times 2^(k-1), with k the longest distance in steps, times the share of this issue in the waiting one. |
@@ -35,7 +37,7 @@ paths:
 | [internal/steer](../../internal/steer) | Package steer builds the Steer report: per component the stand, the log of every machine and what it prevents. |
 | [internal/store](../../internal/store) | Package store opens the SQLite database that serve, tick and run share. |
 | [internal/telemetry/report](../../internal/telemetry/report) | Package report holds the classification and labelling rules of the telemetry UI and loads its dataset. |
-| [internal/telemetry/report/e2efixture](../../internal/telemetry/report/e2efixture) | Command e2efixture seeds a lighthouse.db for the Playwright tests of the Telemetry and Controller tabs (web/e2e): it migrates the database at the given path and writes one closed trajectory with a run, its setup and usage, a plan review with one adopted finding, a question and a recovered PR. |
+| [internal/telemetry/report/e2efixture](../../internal/telemetry/report/e2efixture) | Command e2efixture seeds a lighthouse.db for the Playwright tests of the Telemetry and Controller tabs (web/e2e): it migrates the database at the given path and writes one closed trajectory with a run, its setup and usage, a plan review with one adopted finding and its adopted_realized verdict, a question and a recovered PR. |
 | [internal/web](../../internal/web) | Package web embeds the built single-page app, or a placeholder when it is not built. |
 | [web/](../../web) | The single-page app (React, Vite) that the binary embeds once it is built. |
 
@@ -84,20 +86,15 @@ no status of its own; it shows what the tick, triage and the board decide. The p
   Its `report.*View` functions build each endpoint's JSON; the handlers in `internal/server/telemetry.go`
   are thin shells around them, and `lighthouse telemetry components|coverage|timeline|trajectories`
   (`internal/cli/telemetry_read.go`) is the second shell, printing the same JSON from a live
-  read-only connection without a running `serve`. `lighthouse telemetry compare --repo <repo> [--json]` (`internal/cli/telemetry_compare.go`, `report.CompareView`) prints whether the transcript parser may replace agentsview for Claude Code ([telemetry-bronnen](../telemetry-bronnen.md)). `Dataset.Scores` and `Trajectory.Scores` carry the score records ([scores.md](../scores.md)); `ScoresFor`, `RecentSubjects` and `ScoreSeries` read them without `Load`. A database without the `scores` table lands in `Dataset.MissingOptional`, not `Missing`.
+  read-only connection without a running `serve`. `lighthouse telemetry compare --repo <repo> [--json]` (`internal/cli/telemetry_compare.go`, `report.CompareView`) prints whether the transcript parser may replace agentsview for Claude Code ([telemetry-bronnen](../telemetry-bronnen.md)). `report.Group` carries `Adopted` (the decision), `AdoptedRealized` (yes / (yes + no) over the adopted findings with an `adopted_realized` verdict) and `AdoptedUnknown` (the share of `unknown` and `not_measurable` among all verdicts), only in a review block ([scores.md](../scores.md#de-score-adopted_realized-831)). `Dataset.Scores` and `Trajectory.Scores` carry the score records ([scores.md](../scores.md)); `ScoresFor`, `RecentSubjects` and `ScoreSeries` read them without `Load`. A database without the `scores` table lands in `Dataset.MissingOptional`, not `Missing`.
 - **Telemetry sources (#793).** Three sources, in this order of precedence: OTel (the harnesses' own telemetry, #821), then agentsview (transcripts of Codex and OpenCode, `internal/agentsview`), then the own transcript parser (`internal/telemetry/transcript`, Claude Code only). A source lower in the list fills in only what the ones above it do not deliver. The parser is frozen: no new harness, no new fields, bugs still get fixed; it stays as the safety net for Claude Code on a host without agentsview. Only `codex` and `opencode` are read through agentsview. The stored `source_status` and the coverage lines derived from it show per repo what a pass found; an agentsview error is a status line, never a failed Claude transcript. The OTel pass of `collect` (`internal/cli/telemetry_collect_otel.go`, package `internal/telemetry/otel`) runs only with `[telemetry] otel_dir` in `host.toml`: it reads the OTLP/JSON files of a local collector offset-aware, keeps them in `otel_files` and `otel_events` (neither synced to the hub) and hands each session to `collect`. Precedence holds per owner (run or session): an owner with OTel usage gets usage from OTel alone, then agentsview, then the parser; the setup row stays with the source that wrote it first. Decision and known limits in [telemetry-bronnen](../telemetry-bronnen.md).
 - **Levels and Steer.** `/api/levels/repos`, `/api/levels` and `/api/levels/log` read `Deps.Levels`
   (`server.LevelReader`); `newLevelReader` (`internal/cli/serve_levels.go`) maps each slug of
   `[dispatch] repos` to its checkout. No path or git repo: `available: false` plus `reason`, 200; unknown slug 404, bad moment 422. Tab *Steer* (`#levels` redirects): `GET /api/steer`, `internal/steer`.
 - **Machine sync.** A work machine sends its records to the hub: *source → `collect` → local `lighthouse.db` → `hub send` → hub* and *hook → level log → `hub send` → hub*; route, tables, protocol and quarantine in [hub-sync](../hub-sync.md).
-- **Writing.** The only write to the forge from the UI is the rank of a milestone
-  (`milestone_ranks.go`), refused when the ranks moved in between. Two writes go to `lighthouse.db`,
-  not to the forge: `POST /api/scheduled/seen` (`scheduled.go`) marks the failed runs of a scheduled
-  job as seen (`runs.MarkSeen`; `GET /api/scheduled/failures` reads the unseen ones over the same
-  repositories as `/api/runs`), and `POST /api/brake/seen` marks a brake fault (a brake closed by a
-  missing measurement, `internal/brakefaults`) as seen (`GET /api/brake/faults` reads the ones past
-  `dispatch.fault_alert_after`, read once at startup).
+- **Writing.** The UI writes to the forge for the rank of a milestone (`milestone_ranks.go`, refused when the ranks moved in between), an answer to a 🤖 Question and a done report. Two writes go to `lighthouse.db`, not to the forge: `POST /api/scheduled/seen` (`scheduled.go`) marks the failed runs of a scheduled job as seen (`runs.MarkSeen`; `GET /api/scheduled/failures` reads the unseen ones over the same repositories as `/api/runs`), and `POST /api/brake/seen` marks a brake fault (`internal/brakefaults`) as seen (`GET /api/brake/faults` reads the ones past `dispatch.fault_alert_after`, read once at startup).
   Settings round: see [settings](settings.md).
+  Answering a Question and reporting done (#871): see [inbox-acties](../inbox-acties.md).
 - **Design system.** One source of values, one rulebook. The tokens live in
   [`web/src/styles/tokens.css`](../../web/src/styles/tokens.css) (surfaces, state roles `act`,
   `think`, `done`, `wait`, `error` and the data colours, each a `light-dark()` pair, except the neutral

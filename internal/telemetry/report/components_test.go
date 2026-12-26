@@ -1,9 +1,12 @@
 package report
 
 import (
+	"context"
 	"fmt"
 	"slices"
 	"testing"
+
+	"github.com/CorneeldH/lighthouse/internal/telemetry"
 )
 
 func blockOf(t *testing.T, r ComponentsReport, name string) Block {
@@ -526,4 +529,73 @@ func TestPrReviewBlockCountsDecisions(t *testing.T) {
 	if g.Adopted.Value == nil || *g.Adopted.Value != 2.0/3.0 {
 		t.Errorf("adopted = %s; want 2 of 3", fmtMeasure(g.Adopted))
 	}
+}
+
+// addRealized records an adopted_realized verdict on the finding with key.
+func (f *fixture) addRealized(key, label string) {
+	f.t.Helper()
+	var id int64
+	if err := f.db.QueryRow(`SELECT id FROM findings WHERE finding_key = ?`, key).Scan(&id); err != nil {
+		f.t.Fatalf("finding %s: %v", key, err)
+	}
+	err := telemetry.RecordScore(context.Background(), f.db, telemetry.ScoreRecord{
+		Origin: telemetry.Origin{Source: "realized", SourceID: f.sourceID(), RecordedAt: t0},
+		Repo:   "o/r", Name: "adopted_realized", SubjectKind: telemetry.SubjectFinding, SubjectID: idOf(id),
+		Label: label, Annotator: telemetry.AnnotatorCode,
+	})
+	if err != nil {
+		f.t.Fatalf("RecordScore: %v", err)
+	}
+}
+
+func TestAdoptedRealizedCountsOnlyYesAndNo(t *testing.T) {
+	db, f := newFixture(t)
+	a := f.addTrajectory("o/r", 1, withPlan(2))
+	_, path := f.addReview(a, "plan_review", at(0), 6)
+	for i, label := range []string{"yes", "yes", "yes", "no", "unknown", "not_measurable"} {
+		key := fmt.Sprintf("k%d", i)
+		f.addFinding(a, "plan_review", key, "high", "adopted", path)
+		f.addRealized(key, label)
+	}
+	f.addFinding(a, "plan_review", "k9", "high", "adopted", path) // no verdict: not counted
+	f.addFinding(a, "plan_review", "k10", "high", "rejected", path)
+
+	g := groupOf(t, blockOf(t, Components(load(t, db), Filter{}), "plan_review"), "with")
+	wantValue(t, "AdoptedRealized", g.AdoptedRealized, 0.75, 4)
+	wantValue(t, "AdoptedUnknown", g.AdoptedUnknown, 2.0/6.0, 6)
+	wantValue(t, "Adopted", g.Adopted, 7.0/8.0, 8)
+}
+
+func TestAdoptedRealizedEmptyHasReasonNotZero(t *testing.T) {
+	db, f := newFixture(t)
+	a := f.addTrajectory("o/r", 1, withPlan(2))
+	_, path := f.addReview(a, "plan_review", at(0), 1)
+	f.addFinding(a, "plan_review", "k1", "high", "adopted", path)
+
+	g := groupOf(t, blockOf(t, Components(load(t, db), Filter{}), "plan_review"), "with")
+	wantNull(t, "AdoptedRealized", g.AdoptedRealized, 0)
+	wantNull(t, "AdoptedUnknown", g.AdoptedUnknown, 0)
+	if g.AdoptedRealized.Reason != ReasonNoRealized {
+		t.Errorf("reason %q; want %q", g.AdoptedRealized.Reason, ReasonNoRealized)
+	}
+}
+
+// Only unknown verdicts: the share is 100% unknown, so the realized rate says why it is empty and
+// not that there are no verdicts. Red when the reason is the one of no verdicts at all.
+func TestAdoptedRealizedOnlyUnknownHasItsOwnReason(t *testing.T) {
+	db, f := newFixture(t)
+	a := f.addTrajectory("o/r", 1, withPlan(2))
+	_, path := f.addReview(a, "plan_review", at(0), 2)
+	for i, label := range []string{"unknown", "not_measurable"} {
+		key := fmt.Sprintf("k%d", i)
+		f.addFinding(a, "plan_review", key, "high", "adopted", path)
+		f.addRealized(key, label)
+	}
+
+	g := groupOf(t, blockOf(t, Components(load(t, db), Filter{}), "plan_review"), "with")
+	wantNull(t, "realized", g.AdoptedRealized, 0)
+	if g.AdoptedRealized.Reason != ReasonOnlyUnknown {
+		t.Errorf("reason %q; want %q", g.AdoptedRealized.Reason, ReasonOnlyUnknown)
+	}
+	wantValue(t, "unknown share", g.AdoptedUnknown, 1, 2)
 }
