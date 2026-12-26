@@ -1,0 +1,81 @@
+{
+  "resourceLogs": [{
+    "resource": {"attributes": [
+      {"key": "service.name", "value": {"stringValue": "claude-code"}},
+      {"key": "service.version", "value": {"stringValue": "2.0.0"}},
+      {"key": "lighthouse.issue", "value": {"stringValue": "7"}},
+      {"key": "lighthouse.run_id", "value": {"stringValue": "42"}},
+      {"key": "lighthouse.chain_part", "value": {"stringValue": "plan_review"}},
+      {"key": "lighthouse.repo", "value": {"stringValue": "example/repo"}},
+      {"key": "user.email", "value": {"stringValue": "person@example.invalid"}}
+    ]},
+    "scopeLogs": [{
+      "scope": {"name": "com.anthropic.claude_code.events"},
+      "logRecords": [{
+        "timeUnixNano": "1766700000000000000",
+        "body": {"stringValue": "claude_code.api_request"},
+        "attributes": [
+          {"key": "event.name", "value": {"stringValue": "api_request"}},
+          {"key": "session.id", "value": {"stringValue": "sess-claude-1"}},
+          {"key": "event.sequence", "value": {"intValue": "1"}},
+          {"key": "user.email", "value": {"stringValue": "person@example.invalid"}},
+          {"key": "user.account_uuid", "value": {"stringValue": "00000000-0000-4000-8000-000000000001"}},
+          {"key": "user.account_id", "value": {"stringValue": "account-artificial-1"}},
+          {"key": "user.id", "value": {"stringValue": "user-artificial-1"}},
+          {"key": "organization.id", "value": {"stringValue": "org-artificial-1"}},
+          {"key": "model", "value": {"stringValue": "claude-sonnet-5-5"}},
+          {"key": "cost_usd", "value": {"doubleValue": 0.0123}},
+          {"key": "input_tokens", "value": {"intValue": "100"}},
+          {"key": "output_tokens", "value": {"intValue": "50"}},
+          {"key": "cache_read_tokens", "value": {"intValue": "20"}},
+          {"key": "cache_creation_tokens", "value": {"intValue": "10"}}
+        ]
+      }]
+    }]
+  }],
+  "resourceMetrics": [{
+    "resource": {"attributes": [
+      {"key": "service.name", "value": {"stringValue": "claude-code"}},
+      {"key": "lighthouse.issue", "value": {"stringValue": "7"}}
+    ]},
+    "scopeMetrics": [{
+      "scope": {"name": "com.anthropic.claude_code"},
+      "metrics": [{
+        "name": "claude_code.token.usage",
+        "unit": "tokens",
+        "sum": {
+          "aggregationTemporality": 2,
+          "isMonotonic": true,
+          "dataPoints": [{
+            "startTimeUnixNano": "1766700000000000000",
+            "timeUnixNano": "1766700001000000000",
+            "asInt": "100",
+            "attributes": [
+              {"key": "user.email", "value": {"stringValue": "person@example.invalid"}},
+              {"key": "type", "value": {"stringValue": "input"}}
+            ]
+          }]
+        }
+      }]
+    }]
+  }],
+  "resourceSpans": [{
+    "resource": {"attributes": [
+      {"key": "service.name", "value": {"stringValue": "claude-code"}}
+    ]},
+    "scopeSpans": [{
+      "scope": {"name": "com.anthropic.claude_code"},
+      "spans": [{
+        "traceId": "5b8efff798038103d269b633813fc60c",
+        "spanId": "eee19b7ec3c1b174",
+        "name": "claude_code.interaction",
+        "kind": 1,
+        "startTimeUnixNano": "1766700000000000000",
+        "endTimeUnixNano": "1766700001000000000",
+        "attributes": [
+          {"key": "user.email", "value": {"stringValue": "person@example.invalid"}}
+        ]
+      }]
+    }]
+  }]
+}
