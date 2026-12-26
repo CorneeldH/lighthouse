@@ -162,7 +162,12 @@ func Coverage(ctx context.Context, d *Dataset, db *sql.DB, repo string) (Coverag
 	if q.err != nil {
 		return CoverageReport{}, q.err
 	}
-	return CoverageReport{Lines: append(append(lines, unmeasured...), harness...)}, nil
+	origin, err := originCoverage(ctx, db, &q, repo)
+	if err != nil {
+		return CoverageReport{}, err
+	}
+	lines = append(append(append(lines, unmeasured...), harness...), origin...)
+	return CoverageReport{Lines: lines}, nil
 }
 
 func countOf(ts []*Trajectory, match func(*Trajectory) bool) int {
@@ -215,6 +220,34 @@ func (q *querier) unpricedModels(repo string) string {
 		return ""
 	}
 	return "models without a price: " + strings.Join(parts, ", ")
+}
+
+// rows reads a two-column result (a key and a count) into a map; nil after an error.
+func (q *querier) rows(query string, args ...any) map[string]int {
+	if q.err != nil {
+		return nil
+	}
+	rows, err := q.db.QueryContext(q.ctx, query, args...)
+	if err != nil {
+		q.err = fmt.Errorf("report: coverage: %w", err)
+		return nil
+	}
+	defer func() { _ = rows.Close() }()
+	m := map[string]int{}
+	for rows.Next() {
+		var key string
+		var n int
+		if err := rows.Scan(&key, &n); err != nil {
+			q.err = fmt.Errorf("report: coverage: %w", err)
+			return nil
+		}
+		m[key] = n
+	}
+	if err := rows.Err(); err != nil {
+		q.err = fmt.Errorf("report: coverage: %w", err)
+		return nil
+	}
+	return m
 }
 
 func (q *querier) count(query string, args ...any) int {

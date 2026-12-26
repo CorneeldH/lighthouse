@@ -1,6 +1,7 @@
 package collect
 
 import (
+	"context"
 	"database/sql"
 	"fmt"
 	"testing"
@@ -8,6 +9,7 @@ import (
 
 	"github.com/CorneeldH/lighthouse/internal/telemetry"
 	"github.com/CorneeldH/lighthouse/internal/telemetry/reading"
+	"github.com/CorneeldH/lighthouse/internal/telemetry/report"
 )
 
 const (
@@ -274,5 +276,62 @@ func TestSecondRunChangesNothing(t *testing.T) {
 	pass()
 	if after := snapshot(db); after != before {
 		t.Errorf("second run changed the database: before %v, after %v", before, after)
+	}
+}
+
+// Red when a session whose transcript starts 10 minutes before its first OTel event does not show
+// in coverage as an OTel session and as an incomplete one, in either order of the two passes.
+func TestIncompleteOtelVisibleInCoverage(t *testing.T) {
+	late := func() Source {
+		src := otelSess(otelSID, "claude-code", otelModel, 0)
+		shift := func(at time.Time) time.Time { return at.Add(9 * time.Minute) }
+		for i := range src.Reading.Entries {
+			src.Reading.Entries[i].At = shift(src.Reading.Entries[i].At)
+		}
+		for i := range src.Reading.Messages {
+			src.Reading.Messages[i].At = shift(src.Reading.Messages[i].At)
+		}
+		src.Reading.Started, src.Reading.Ended = shift(src.Reading.Started), shift(src.Reading.Ended)
+		return src
+	}
+	orders := map[string][]func() Source{
+		"otel_first":       {late, func() Source { return transcriptS("main") }},
+		"transcript_first": {func() Source { return transcriptS("main") }, late},
+	}
+	for name, passes := range orders {
+		t.Run(name, func(t *testing.T) {
+			db := openDB(t)
+			opt := otelOpts(t)
+			for _, p := range passes {
+				process(t, db, p(), opt)
+			}
+			if _, err := db.Exec(`INSERT INTO otel_events (source_id, harness, session_key, at, model)
+				VALUES ('e1', 'claude-code', ?, ?, ?)`, otelSID, base.Add(10*time.Minute).Format(time.RFC3339), otelModel); err != nil {
+				t.Fatal(err)
+			}
+			ctx := context.Background()
+			d, err := report.Load(ctx, db, base.Add(5*time.Hour))
+			if err != nil {
+				t.Fatal(err)
+			}
+			r, err := report.Coverage(ctx, d, db, "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := map[string]int{"sessions_otel_2026-11": 1, "sessions_otel_incomplete_2026-11": 1, "sessions_fallback_2026-11": 0}
+			for _, l := range r.Lines {
+				n, ok := want[l.Key]
+				if !ok {
+					continue
+				}
+				delete(want, l.Key)
+				if l.Count == nil || *l.Count != n {
+					t.Errorf("%s = %+v; want count %d", l.Key, l, n)
+				}
+			}
+			if len(want) > 0 {
+				t.Errorf("coverage lacks %v", want)
+			}
+		})
 	}
 }
