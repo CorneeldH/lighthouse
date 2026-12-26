@@ -160,7 +160,7 @@ func TestExcludePaths(t *testing.T) {
 		{Kind: packs.KindFile, Path: ".claude/agents/lighthouse-x.md"},
 		{Kind: packs.KindFile, Path: ".agents/skills/lighthouse-write-pr/SKILL.md"},
 		{Kind: packs.KindFile, Path: ".claude/hooks/lighthouse/run.sh"},
-		{Kind: packs.KindFile, Path: "docs/extra.md"},
+		{Kind: packs.KindFile, Path: "notes/extra.md"},
 		{Kind: packs.KindBlock, Path: "AGENTS.md", ID: "core"},
 	}
 	got := excludePaths(desired, []string{"/.claude/worktrees/", "", "/.lighthouse/work/"})
@@ -174,8 +174,8 @@ func TestExcludePaths(t *testing.T) {
 		"/.lighthouse/",
 		"/.lighthouse/work/",
 		"/CLAUDE.local.md",
-		"/docs/extra.md",
 		"/lighthouse.toml",
+		"/notes/extra.md",
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("excludePaths =\n%v\nwant\n%v", got, want)
