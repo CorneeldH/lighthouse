@@ -26,7 +26,8 @@ const (
 	reasonStale        = "de Vraag op #%d is niet meer de open Vraag: laad de inbox opnieuw"
 	reasonAnswered     = "de Vraag op #%d is al beantwoord"
 	reasonPoint        = "op deze Vraag op #%d leest de dispatcher alleen een antwoord van de forge: beantwoord deze Vraag op de forge, tot #417"
-	reasonBadAnswer    = "het antwoord past niet bij de Vraag op #%d: %v"
+	reasonBadChoice    = "het antwoord past niet bij de Vraag op #%d: kies per deelvraag één van de opties"
+	reasonBadFree      = "het antwoord past niet bij de Vraag op #%d: geef een antwoord in tekst dat niet met 🤖 of een lighthouse-marker begint"
 	reasonRights       = "een antwoord op #%d geeft rechten op commit %s: bevestig het antwoord"
 	reasonDoneRights   = "een antwoord op #%d geeft rechten: geef het via beantwoorden en bevestig het"
 	reasonDoneDecide   = "de Vraag op #%d vraagt een keuze, geen gedaan: beantwoord hem"
@@ -106,7 +107,7 @@ func begin(ctx context.Context, env Env, nr int) (live, string, error) {
 	if !ok {
 		return live{}, fmt.Sprintf(reasonNoRole, login), nil
 	}
-	snap, err := issuestate.Read(ctx, env.State, nr, env.Trusted)
+	snap, err := issuestate.Read(ctx, env.State, nr, counted(env, login))
 	if err != nil {
 		return live{}, "", err
 	}
@@ -114,6 +115,42 @@ func begin(ctx context.Context, env Env, nr int) (live, string, error) {
 		return live{}, fmt.Sprintf(reasonClosed, nr), nil
 	}
 	return live{snap: snap, status: protocol.Classify(snap.Comments)}, "", nil
+}
+
+// counted is the comments the dispatcher counts (dispatch.trustedComments): those of trusted
+// authors, with a 🚀 only where token, the login that writes, put one. Classify treats a reply
+// with any 🚀 as processed; a 🚀 of someone else must not hide an answer that tick still reads.
+func counted(env Env, token string) issuestate.Filter {
+	return func(ctx context.Context, f forge.Forge, nr int, all []protocol.Comment) ([]protocol.Comment, error) {
+		out := make([]protocol.Comment, 0, len(all))
+		for _, c := range all {
+			ok, err := env.Trusted(ctx, c.Author)
+			if err != nil {
+				return nil, err
+			}
+			if !ok {
+				continue
+			}
+			if c.Rockets, err = tokenRockets(ctx, f, nr, c, token); err != nil {
+				return nil, err
+			}
+			out = append(out, c)
+		}
+		return out, nil
+	}
+}
+
+// tokenRockets is 1 when token put a 🚀 on comment c of issue nr, else 0; it asks the forge only
+// for a comment with a 🚀.
+func tokenRockets(ctx context.Context, f forge.Forge, nr int, c protocol.Comment, token string) (int, error) {
+	if c.Rockets == 0 {
+		return 0, nil
+	}
+	logins, err := f.Acknowledgers(ctx, nr, c.ID)
+	if err != nil || !slices.Contains(logins, token) {
+		return 0, err
+	}
+	return 1, nil
 }
 
 // question checks that the open question of issue nr is the one with comment id and that the UI
@@ -155,7 +192,7 @@ func Answer(ctx context.Context, env Env, req AnswerRequest) (Result, error) {
 	fields, _ := protocol.ParseQuestion(l.status.Comment.Body)
 	text, err := protocol.RenderAnswer(fields, req.Choice, req.Free)
 	if err != nil {
-		return refused(fmt.Sprintf(reasonBadAnswer, req.Issue, err))
+		return refused(fmt.Sprintf(badAnswer(fields), req.Issue))
 	}
 	if protocol.GrantsRights(l.status.Header) && !req.Confirm {
 		return refused(fmt.Sprintf(reasonRights, req.Issue, l.status.Header.Fields["sha"]))
@@ -211,6 +248,17 @@ func (l live) doneGate(nr int, questionID int64) string {
 		return fmt.Sprintf(reasonDoneDecide, nr)
 	}
 	return ""
+}
+
+// badAnswer is the reason format for an answer RenderAnswer refuses on fields: the protocol error
+// is English, the reason a human reads is Dutch. A question with options wants a choice each.
+func badAnswer(fields protocol.QuestionFields) string {
+	for _, q := range fields.Questions {
+		if len(q.Options) > 0 {
+			return reasonBadChoice
+		}
+	}
+	return reasonBadFree
 }
 
 // post posts body on issue nr and reports it posted.

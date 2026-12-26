@@ -45,6 +45,10 @@ type fakeForge struct {
 	closed   bool
 	labels   []string
 	comments []protocol.Comment
+	// acks are the logins that put a 🚀 on a comment, by comment id.
+	acks map[int64][]string
+	// fail is returned by every write, ackErr by Acknowledgers.
+	fail, ackErr error
 
 	posted []string
 	edits  []forge.IssueEdit
@@ -73,8 +77,25 @@ func (f *fakeForge) Comments(_ context.Context, nr int) ([]protocol.Comment, err
 	return slices.Clone(f.comments), f.check(nr)
 }
 
+func (f *fakeForge) Acknowledgers(_ context.Context, nr int, id int64) ([]string, error) {
+	if err := cmpOr(f.check(nr), f.ackErr); err != nil {
+		return nil, err
+	}
+	return f.acks[id], nil
+}
+
+// cmpOr is the first non-nil error.
+func cmpOr(errs ...error) error {
+	for _, err := range errs {
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func (f *fakeForge) CreateComment(_ context.Context, nr int, body string) (protocol.Comment, error) {
-	if err := f.check(nr); err != nil {
+	if err := cmpOr(f.check(nr), f.fail); err != nil {
 		return protocol.Comment{}, err
 	}
 	f.posted = append(f.posted, body)
@@ -84,7 +105,7 @@ func (f *fakeForge) CreateComment(_ context.Context, nr int, body string) (proto
 }
 
 func (f *fakeForge) EditIssue(_ context.Context, nr int, e forge.IssueEdit) (forge.Issue, error) {
-	if err := f.check(nr); err != nil {
+	if err := cmpOr(f.check(nr), f.fail); err != nil {
 		return forge.Issue{}, err
 	}
 	f.edits = append(f.edits, e)
@@ -176,20 +197,28 @@ func TestAnswerPostsFixedAnswer(t *testing.T) {
 // Classification: logic. Red when Answer posts an answer that does not fit the question: too few
 // choices for the sub-questions, a choice out of range, or an empty free answer.
 func TestAnswerRefusesBadAnswer(t *testing.T) {
+	const (
+		choiceReason = "het antwoord past niet bij de Vraag op #7: kies per deelvraag één van de opties"
+		freeReason   = "het antwoord past niet bij de Vraag op #7: geef een antwoord in tekst dat niet met 🤖 of een lighthouse-marker begint"
+	)
 	for name, tc := range map[string]struct {
 		body   string
 		choice []int
 		free   string
+		want   string
 	}{
-		"one choice for two questions": {choiceQuestion, []int{1}, ""},
-		"choice out of range":          {choiceQuestion, []int{0, 2}, ""},
-		"empty free answer":            {doQuestion, nil, "  "},
-		"free answer is a header":      {doQuestion, nil, "🤖 Klaar"},
+		"one choice for two questions": {choiceQuestion, []int{1}, "", choiceReason},
+		"choice out of range":          {choiceQuestion, []int{0, 2}, "", choiceReason},
+		"empty free answer":            {doQuestion, nil, "  ", freeReason},
+		"free answer is a header":      {doQuestion, nil, "🤖 Klaar", freeReason},
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := open(question(tc.body))
 			res, err := Answer(context.Background(), testEnv(t, f, alice), answerReq(tc.choice, tc.free, false))
 			wantRefused(t, f, res, err)
+			if res.Reason != tc.want {
+				t.Errorf("Reason = %q; want %q", res.Reason, tc.want)
+			}
 		})
 	}
 }
@@ -354,3 +383,62 @@ func TestDoneRefusesNotInStack(t *testing.T) {
 		})
 	}
 }
+
+// rocketed is a reply by alice that carries one 🚀.
+func rocketed() protocol.Comment {
+	c := reply(81, alice, "klaar")
+	c.Rockets = 1
+	return c
+}
+
+// Classification: logic. Red when a 🚀 of someone other than the token's login hides an answer:
+// tick still reads that answer, so a second one must be refused. A 🚀 of the token's login (alice
+// here) marks the reply processed, as tick reads it, and the question stays open.
+func TestAnswerCountsOnlyTheTokensRocket(t *testing.T) {
+	third := open(question(doQuestion), rocketed())
+	third.acks = map[int64][]string{81: {mallory}}
+	res, err := Answer(context.Background(), testEnv(t, third, alice), answerReq(nil, "nog eens", false))
+	wantRefused(t, third, res, err, "al beantwoord")
+
+	token := open(question(doQuestion), rocketed())
+	token.acks = map[int64][]string{81: {mallory, alice}}
+	res, err = Answer(context.Background(), testEnv(t, token, alice), answerReq(nil, "nog eens", false))
+	wantPosted(t, token, res, err, "nog eens")
+}
+
+var errBoom = errors.New("boom")
+
+// Classification: logic. Red when a failed login, trust check, 🚀 read or write is swallowed or
+// turned into a refusal instead of coming back as the error.
+func TestActionsReturnForgeErrors(t *testing.T) {
+	for name, tc := range map[string]struct {
+		f   *fakeForge
+		env func(*Env)
+		act func(context.Context, Env) (Result, error)
+	}{
+		"login":         {open(question(doQuestion)), func(e *Env) { e.Login = func(context.Context) (string, error) { return "", errBoom } }, doneQuestion},
+		"trust":         {open(question(doQuestion)), func(e *Env) { e.Trusted = func(context.Context, string) (bool, error) { return false, errBoom } }, doneQuestion},
+		"acknowledgers": {&fakeForge{labels: []string{labelAction}, comments: []protocol.Comment{question(doQuestion), rocketed()}, ackErr: errBoom}, nil, doneQuestion},
+		"comment":       {&fakeForge{labels: []string{labelAction}, comments: []protocol.Comment{question(doQuestion)}, fail: errBoom}, nil, doneQuestion},
+		"label":         {&fakeForge{labels: []string{labelAction}, fail: errBoom}, nil, doneLabel},
+	} {
+		t.Run(name, func(t *testing.T) {
+			env := testEnv(t, tc.f, alice)
+			if tc.env != nil {
+				tc.env(&env)
+			}
+			res, err := tc.act(context.Background(), env)
+			if !errors.Is(err, errBoom) || errors.Is(err, ErrRefused) || res.Posted {
+				t.Errorf("= %+v, %v; want the error %v, not posted", res, err, errBoom)
+			}
+		})
+	}
+}
+
+// doneQuestion reports the question with id questionID on issue 7 done.
+func doneQuestion(ctx context.Context, env Env) (Result, error) {
+	return Done(ctx, env, issueNr, questionID)
+}
+
+// doneLabel reports issue 7 done without a question.
+func doneLabel(ctx context.Context, env Env) (Result, error) { return Done(ctx, env, issueNr, 0) }

@@ -2,6 +2,7 @@ package issuestate
 
 import (
 	"context"
+	"slices"
 	"testing"
 
 	"github.com/CorneeldH/lighthouse/internal/forge"
@@ -15,11 +16,13 @@ func (c commentForge) Comments(ctx context.Context, nr int) ([]protocol.Comment,
 	return c.fakeForge.Comments(ctx, nr)
 }
 
-// onlyBot trusts the login bot and nobody else.
-func onlyBot(_ context.Context, login string) (bool, error) { return login == "bot", nil }
+// onlyBot keeps the comments of the login bot and drops the rest.
+func onlyBot(_ context.Context, _ forge.Forge, _ int, cs []protocol.Comment) ([]protocol.Comment, error) {
+	return slices.DeleteFunc(cs, func(c protocol.Comment) bool { return c.Author != "bot" }), nil
+}
 
-// Classification: logic. Red when Read classifies the comments before it drops those of an
-// untrusted author: the stranger's reply then answers the question and the issue leaves
+// Classification: logic. Red when Read classifies the comments before the filter drops those of
+// an untrusted author: the stranger's reply then answers the question and the issue leaves
 // needs_action.
 func TestReadDropsUntrustedComments(t *testing.T) {
 	f := commentForge{inputForge{&fakeForge{comments: []protocol.Comment{
@@ -31,7 +34,7 @@ func TestReadDropsUntrustedComments(t *testing.T) {
 	env.Run = func(context.Context, string, int) (string, error) { return "", nil }
 	for _, tc := range []struct {
 		name     string
-		keep     Keep
+		filter   Filter
 		open     bool
 		comments int
 	}{
@@ -39,7 +42,7 @@ func TestReadDropsUntrustedComments(t *testing.T) {
 		{"everyone", nil, false, 2},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			s, err := Read(context.Background(), env, 7, tc.keep)
+			s, err := Read(context.Background(), env, 7, tc.filter)
 			if err != nil {
 				t.Fatal(err)
 			}

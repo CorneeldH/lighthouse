@@ -146,9 +146,9 @@ func (t target) input(ctx context.Context, env Env, nr int) (Input, error) {
 	return in, err
 }
 
-// read is input over the comments that keep accepts, and returns those comments too; a nil keep
-// accepts every comment.
-func (t target) read(ctx context.Context, env Env, nr int, keep Keep) (Input, []protocol.Comment, error) {
+// read is input over the comments filter returns, and returns those comments too; a nil filter
+// keeps every comment.
+func (t target) read(ctx context.Context, env Env, nr int, filter Filter) (Input, []protocol.Comment, error) {
 	is, err := t.f.Issue(ctx, nr)
 	if err != nil {
 		return Input{}, nil, err
@@ -166,7 +166,7 @@ func (t target) read(ctx context.Context, env Env, nr int, keep Keep) (Input, []
 			in.Status = it.EffectiveStatus()
 		}
 	}
-	comments, err := keptComments(ctx, t.f, nr, keep)
+	comments, err := keptComments(ctx, t.f, nr, filter)
 	if err != nil {
 		return Input{}, nil, err
 	}
