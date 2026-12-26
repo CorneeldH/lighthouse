@@ -154,7 +154,7 @@ func TestOfferOtelCollector_ConfirmedEndpointIsForward(t *testing.T) {
 func TestOfferOtelCollector_HeaderValueNeverReachesOutput(t *testing.T) {
 	cfg := t.TempDir()
 	t.Setenv("CLAUDE_CONFIG_DIR", cfg)
-	body := `{"env":{"OTEL_EXPORTER_OTLP_ENDPOINT":"` + otelForwardURL + `",envOTLPHeaders:"` + otelHeaderName + `=` + otelSentinel + `"}}`
+	body := `{"env":{"OTEL_EXPORTER_OTLP_ENDPOINT":"` + otelForwardURL + `","` + envOTLPHeaders + `":"` + otelHeaderName + `=` + otelSentinel + `"}}`
 	if err := os.WriteFile(filepath.Join(cfg, "settings.json"), []byte(body), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -297,7 +297,7 @@ func TestOfferOtelCollector_NeverTouchesUserSettings(t *testing.T) {
 	cfg := t.TempDir()
 	t.Setenv("CLAUDE_CONFIG_DIR", cfg)
 	settings := filepath.Join(cfg, "settings.json")
-	const body = `{"env":{"OTEL_EXPORTER_OTLP_ENDPOINT":"` + otelForwardURL + `",envOTLPHeaders:"Authorization=` + otelSentinel + `"}}`
+	const body = `{"env":{"OTEL_EXPORTER_OTLP_ENDPOINT":"` + otelForwardURL + `","` + envOTLPHeaders + `":"Authorization=` + otelSentinel + `"}}`
 	if err := os.WriteFile(settings, []byte(body), 0o600); err != nil {
 		t.Fatal(err)
 	}
