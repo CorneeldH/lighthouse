@@ -44,6 +44,7 @@ repo_only:
 | [meta](meta.md) | 6 packages: ci/changelog, ci/domains, ci/loop_roadmap, e2e, internal/repopins, internal/stubbin; 4 workflows |
 | [product](product.md) | 2 packages: tools/check_cla, tools/servedir; 9 workflows |
 | [server](server.md) | 1 packages: internal/telemetry/report/e2efixture |
+| — | 1 packages: internal/telemetry/otel |
 | — | internal/**/…test (8) |
 | — | 6 installed copies of pack workflows |
 
