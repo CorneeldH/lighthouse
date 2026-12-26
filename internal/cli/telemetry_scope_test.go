@@ -39,6 +39,9 @@ type scopeForge struct {
 	pathsErr  map[int]error
 	asked     []int
 	listState string
+
+	comments    []protocol.Comment
+	commentsErr error
 }
 
 func (f *scopeForge) ListChanges(_ context.Context, state string) ([]forge.Change, error) {
@@ -51,8 +54,22 @@ func (f *scopeForge) ChangedPaths(_ context.Context, n int) ([]string, error) {
 	return f.paths[n], f.pathsErr[n]
 }
 
-// Comments is an issue without comments: no plan or spec chain.
-func (f *scopeForge) Comments(context.Context, int) ([]protocol.Comment, error) { return nil, nil }
+// Comments are the comments of every issue; commentsErr, when set, fails the read.
+func (f *scopeForge) Comments(context.Context, int) ([]protocol.Comment, error) {
+	return f.comments, f.commentsErr
+}
+
+// scopeChain is a spec or plan chain of one comment by a trusted author.
+func scopeChain(t *testing.T, kind, content string) protocol.Comment {
+	t.Helper()
+	m := protocol.ArtefactMeta{Kind: kind, Version: 1, Part: 1, Parts: 1, File: kind + ".md",
+		Hash: protocol.ArtefactHash([]byte(content))}
+	body, err := protocol.RenderArtefactAt(m, content, "en", protocol.Source{Repo: scopeRepo})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return protocol.Comment{Author: "owner", Body: body}
+}
 
 type scopeRig struct {
 	t       *testing.T
@@ -303,5 +320,53 @@ func TestScopeCommandLeavesOldMergesOut(t *testing.T) {
 	}
 	if out := r.mustRun("--since", "1000h"); !strings.Contains(out, "#7") {
 		t.Errorf("--since 1000h did not reach the merge:\n%s", out)
+	}
+}
+
+func TestScopeCommandChainReadErrorIsFailureNotAGap(t *testing.T) {
+	r := newScopeRig(t)
+	r.trajectory(1, true, r.transcript(scopeHandoff))
+	r.forge.commentsErr = errors.New("comments down")
+	code, out, _ := r.run()
+	if code == 0 || !strings.Contains(out, "#7: fout: ") || !strings.Contains(out, "comments down") {
+		t.Errorf("exit %d, want a fout line:\n%s", code, out)
+	}
+	if n := r.scores(); n != 0 {
+		t.Errorf("%d scores written for a failed trajectory", n)
+	}
+}
+
+func TestScopeCommandChainErrorLeavesOtherTrajectoriesAlone(t *testing.T) {
+	r := newScopeRig(t)
+	r.trajectory(1, true, r.transcript(scopeHandoff))
+	r.forge.commentsErr = errors.New("comments down")
+	r.exec(`INSERT INTO trajectories (id, repo, issue, created_at) VALUES (2, ?, 8, '2026-03-01T09:00:00Z')`, scopeRepo)
+	_, out, _ := r.run()
+	if !strings.Contains(out, "#7: fout: ") || !strings.Contains(out, "totaal: 0 gemeten, 0 niet te meten, 1 fout") {
+		t.Errorf("unexpected output:\n%s", out)
+	}
+}
+
+func TestScopeCommandSpecChainNamesTheExtraFile(t *testing.T) {
+	r := newScopeRig(t)
+	r.trajectory(1, true, r.transcript(scopeHandoff))
+	r.forge.comments = []protocol.Comment{scopeChain(t, "spec", "Also change `b.go`.\n")}
+	out := r.mustRun("--dry-run")
+	if !strings.Contains(out, "#7: files_outside_plan=0 handoffs=1") {
+		t.Errorf("spec chain did not cover b.go:\n%s", out)
+	}
+}
+
+func TestScopeCommandNewestMergeOfASharedBranchDecides(t *testing.T) {
+	r := newScopeRig(t)
+	r.trajectory(1, true, r.transcript(scopeHandoff))
+	r.forge.changes = []forge.Change{
+		{Number: 20, HeadRef: scopeBranch, MergedAt: scopeNow().Add(-48 * time.Hour)},
+		{Number: 12, HeadRef: scopeBranch, MergedAt: scopeNow().Add(-24 * time.Hour)},
+		{Number: 21, HeadRef: scopeBranch, MergedAt: scopeNow().Add(-72 * time.Hour)},
+	}
+	r.mustRun("--dry-run")
+	if len(r.forge.asked) != 1 || r.forge.asked[0] != 12 {
+		t.Errorf("asked the files of %v, want only 12", r.forge.asked)
 	}
 }

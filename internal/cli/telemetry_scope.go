@@ -200,7 +200,7 @@ func mergedByBranch(ctx context.Context, f forge.Forge, cutoff time.Time) (map[s
 	}
 	out := map[string]forge.Change{}
 	for _, c := range changes {
-		if c.HeadRef != "" && c.MergedAt.After(cutoff) {
+		if prev, dup := out[c.HeadRef]; c.HeadRef != "" && c.MergedAt.After(cutoff) && (!dup || c.MergedAt.After(prev.MergedAt)) {
 			out[c.HeadRef] = c
 		}
 	}

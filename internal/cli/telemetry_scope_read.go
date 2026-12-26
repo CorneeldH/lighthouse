@@ -163,7 +163,11 @@ func (r *scopeReader) planTexts(ctx context.Context, t scopedrift.Trajectory) ([
 		return nil, false, err
 	}
 	texts := []string{plan}
-	if spec, found := r.chainText(ctx, t.Issue, kindSpec); found {
+	spec, found, err := r.chainText(ctx, t.Issue, kindSpec)
+	if err != nil {
+		return nil, false, err
+	}
+	if found {
 		texts = append(texts, spec)
 	}
 	return texts, true, nil
@@ -179,16 +183,19 @@ func (r *scopeReader) plan(ctx context.Context, t scopedrift.Trajectory) (string
 			return text, ok, err
 		}
 	}
-	text, ok := r.chainText(ctx, t.Issue, kindPlan)
-	return text, ok, nil
+	return r.chainText(ctx, t.Issue, kindPlan)
 }
 
 // chainText is the newest complete chain of kind in the comments of the issue, read only through
-// the trust function and never written to a work file. A chain that cannot be read is no chain.
-func (r *scopeReader) chainText(ctx context.Context, issue int, kind string) (string, bool) {
+// the trust function and never written to a work file. No chain is not found; a chain that cannot
+// be read is an error, never a silent gap.
+func (r *scopeReader) chainText(ctx context.Context, issue int, kind string) (string, bool, error) {
 	chains, _, err := postartefact.Chains(ctx, r.f, issue, kind, r.env.Trust)
-	if err != nil || len(chains) == 0 {
-		return "", false
+	if err != nil {
+		return "", false, err
+	}
+	if len(chains) == 0 {
+		return "", false, nil
 	}
 	newest := chains[0]
 	for _, c := range chains[1:] {
@@ -196,7 +203,7 @@ func (r *scopeReader) chainText(ctx context.Context, issue int, kind string) (st
 			newest = c
 		}
 	}
-	return string(newest.Content), true
+	return string(newest.Content), true, nil
 }
 
 func (r *scopeReader) prFiles(ctx context.Context, branch string) ([]string, int, bool, error) {
