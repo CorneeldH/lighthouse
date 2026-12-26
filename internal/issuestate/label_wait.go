@@ -3,7 +3,9 @@ package issuestate
 import (
 	"context"
 	"fmt"
+	"slices"
 
+	"github.com/CorneeldH/lighthouse/internal/protocol"
 	"github.com/CorneeldH/lighthouse/internal/waitdate"
 )
 
@@ -25,34 +27,73 @@ func waitSuffix(w waitdate.Wait) string {
 	return ", until " + w.Date
 }
 
-// planWait decides, before the label edit, which comment goes with it: the marker of w when a
-// date is set, FormNone when blocked_external is set without a date over an earlier trusted
-// date, otherwise none (""). Only the last case reads the comments.
-func (t target) planWait(ctx context.Context, nr int, key string, w waitdate.Wait, set bool) (string, error) {
-	if set {
-		name, _ := Name(key, t.labels)
-		return waitdate.Render(w) + "\n\n" + waitSentence(w, name), nil
-	}
+// waitPlan is what Label decides before the label edit. body is the comment to post after it
+// ("" for none). discard says that the needs_action on the issue was set by a check_on fire and
+// is not saved.
+type waitPlan struct {
+	body    string
+	discard bool
+}
+
+// planWait decides, before the label edit, what goes with it. Only blocked_external has a plan,
+// and it reads the comments: a
+// fired check_on prompt is discarded (firedPrompt), and the comment is the marker of w when a
+// date is set, FormNone over an earlier trusted date, otherwise none. A failed read changes nothing.
+func (t target) planWait(ctx context.Context, nr int, key string, w waitdate.Wait, set bool) (waitPlan, error) {
 	if key != keyBlockedExternal {
-		return "", nil
+		return waitPlan{}, nil
 	}
-	trusted, err := waitdate.TrustedComments(ctx, t.f, nr, waitdate.NewTrust(t.f))
+	all, trusted, err := t.readComments(ctx, nr)
 	if err != nil {
-		return "", fmt.Errorf("could not check an earlier date, nothing was changed: %w", err)
+		return waitPlan{}, fmt.Errorf("could not check an earlier date, nothing was changed: %w", err)
 	}
-	if _, _, ok := waitdate.Current(trusted); !ok {
-		return "", nil
+	p := waitPlan{discard: firedPrompt(all, trusted)}
+	_, _, current := waitdate.Current(trusted)
+	switch {
+	case set:
+		name, _ := Name(key, t.labels)
+		p.body = waitdate.Render(w) + "\n\n" + waitSentence(w, name)
+	case current:
+		p.body = waitdate.Render(waitdate.Wait{Form: waitdate.FormNone}) + "\n\n" + noDateSentence
 	}
-	return waitdate.Render(waitdate.Wait{Form: waitdate.FormNone}) + "\n\n" + noDateSentence, nil
+	return p, nil
+}
+
+// readComments reads every comment of issue nr and the trusted ones among them.
+func (t target) readComments(ctx context.Context, nr int) (all, trusted []protocol.Comment, err error) {
+	all, err = t.f.Comments(ctx, nr)
+	if err != nil {
+		return nil, nil, fmt.Errorf("comments of #%d: %w", nr, err)
+	}
+	trusted, err = waitdate.NewTrust(t.f).Filter(ctx, all)
+	return all, trusted, err
+}
+
+// firedPrompt reports whether the newest trusted wait marker is a check_on that the tick has
+// fired (a fired marker for its date after it): the needs_action on the issue is then the prompt
+// of that fire, not an action to save. Discarding only skips a new pending marker: one that was
+// open before the fire stays open, so Restore still brings its action back. The fired marker
+// counts whoever wrote it, since the tick login is not known here; a forged one can only keep
+// a new marker from being written.
+func firedPrompt(all, trusted []protocol.Comment) bool {
+	w, marker, ok := waitdate.Current(trusted)
+	if !ok || w.Form != waitdate.FormCheckOn {
+		return false
+	}
+	i := slices.IndexFunc(all, func(c protocol.Comment) bool { return c.ID == marker.ID })
+	return i >= 0 && slices.ContainsFunc(all[i+1:], func(c protocol.Comment) bool {
+		d, ok := waitdate.ParseFired(c.Body)
+		return ok && d == w.Date
+	})
 }
 
 // postWait writes the planned comment after the label edit; it returns the output suffix for w
 // only once the comment is written.
-func (t target) postWait(ctx context.Context, nr int, body string, w waitdate.Wait, set bool) (string, error) {
-	if body == "" {
+func (t target) postWait(ctx context.Context, nr int, p waitPlan, w waitdate.Wait, set bool) (string, error) {
+	if p.body == "" {
 		return "", nil
 	}
-	if _, err := t.f.CreateComment(ctx, nr, body); err != nil {
+	if _, err := t.f.CreateComment(ctx, nr, p.body); err != nil {
 		return "", err
 	}
 	if set {

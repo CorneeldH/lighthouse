@@ -4,11 +4,13 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/CorneeldH/lighthouse/internal/protocol"
+	"github.com/CorneeldH/lighthouse/internal/repoconfig"
 	"github.com/CorneeldH/lighthouse/internal/waitdate"
 )
 
@@ -136,16 +138,19 @@ func assertFormNone(t *testing.T, body string) {
 	}
 }
 
-// Red when the earlier date is read after the label edit: a failed read then leaves the label set.
+// Red when the comments are read after the label edit: a failed read then leaves the label set.
+// With a date too, since the read decides whether a fired prompt is saved.
 func TestLabelPlainBlockedExternalReadFailureChangesNothing(t *testing.T) {
-	f := waitFake(nil)
-	f.commentsErr = errors.New("boom")
-	code, out := runLabel(t, f, keyBlockedExternal, LabelOptions{})
-	if code != 1 || !strings.Contains(out, "nothing was changed") || strings.Contains(out, "run it again") {
-		t.Errorf("Label = %d, %q; want 1 and a nothing-changed line", code, out)
-	}
-	if len(f.edits) != 0 || len(f.comments) != 0 {
-		t.Errorf("edits %d, comments %d; want none", len(f.edits), len(f.comments))
+	for _, opt := range []LabelOptions{{}, {Until: untilDate, UntilSet: true}} {
+		f := waitFake(nil)
+		f.commentsErr = errors.New("boom")
+		code, out := runLabel(t, f, keyBlockedExternal, opt)
+		if code != 1 || !strings.Contains(out, "nothing was changed") || strings.Contains(out, "run it again") {
+			t.Errorf("Label(%+v) = %d, %q; want 1 and a nothing-changed line", opt, code, out)
+		}
+		if len(f.edits) != 0 || len(f.comments) != 0 {
+			t.Errorf("edits %d, comments %d; want none", len(f.edits), len(f.comments))
+		}
 	}
 }
 
@@ -171,5 +176,56 @@ func TestLabelNewDateOverEarlierMarkerWritesOnlyTheNewMarker(t *testing.T) {
 	}
 	if w, _ := waitdate.Parse(f.comments[1].Body); w.Date != untilDate {
 		t.Errorf("new marker %+v, want date %s", w, untilDate)
+	}
+}
+
+const firedDate = "2026-12-20"
+
+// defaultLabels are the label names Label uses in these tests (a lighthouse.toml without labels).
+var defaultLabels = repoconfig.DefaultLabels()
+
+// firedComments is a trusted check_on marker for firedDate and, after it, the tick's fired marker.
+func firedComments(firstID int64) []protocol.Comment {
+	checkOn := markerComment(trustedLogin, waitdate.Wait{Form: waitdate.FormCheckOn, Date: firedDate})
+	checkOn.ID = firstID
+	return []protocol.Comment{checkOn, {ID: firstID + 1, Author: "bot", Body: waitdate.RenderFired(firedDate) + "\n\nx"}}
+}
+
+// labelThenRelease runs `state label 7 blocked_external --until`, then takes blocked_external off
+// as the sweep does on release and runs Restore.
+func labelThenRelease(t *testing.T, f *fakeForge) bool {
+	t.Helper()
+	if code, out := runLabel(t, f, keyBlockedExternal, LabelOptions{Until: untilDate, UntilSet: true}); code != 0 {
+		t.Fatalf("Label = %d, %q", code, out)
+	}
+	f.labels = slices.DeleteFunc(f.labels, func(s string) bool { return s == defaultLabels.BlockedExternal })
+	restored, err := Restore(context.Background(), f, 7, defaultLabels)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return restored
+}
+
+// Red when Label saves the needs_action a check_on fire set: the release then brings the old
+// prompt back into the inbox.
+func TestLabelAfterAFireDoesNotSaveThePrompt(t *testing.T) {
+	f := waitFake([]string{defaultLabels.BlockedExternal, defaultLabels.NeedsAction}, firedComments(1)...)
+	if labelThenRelease(t, f) {
+		t.Error("Restore = true, want the fired prompt not restored")
+	}
+	if slices.Contains(pendingKinds(f.comments), kindPending) || slices.Contains(f.labels, defaultLabels.NeedsAction) {
+		t.Errorf("pending kinds %v, labels %v; want no pending marker and no needs_action", pendingKinds(f.comments), f.labels)
+	}
+}
+
+// Red when the fix also drops an action saved before the fire: that one must come back.
+func TestLabelAfterAFireKeepsAnEarlierSavedAction(t *testing.T) {
+	saved := protocol.Comment{ID: 1, Author: trustedLogin, Body: PendingMarker()}
+	f := waitFake([]string{defaultLabels.BlockedExternal, defaultLabels.NeedsAction}, append([]protocol.Comment{saved}, firedComments(2)...)...)
+	if !labelThenRelease(t, f) {
+		t.Error("Restore = false, want the earlier saved action back")
+	}
+	if !slices.Contains(f.labels, defaultLabels.NeedsAction) {
+		t.Errorf("labels %v, want needs_action", f.labels)
 	}
 }

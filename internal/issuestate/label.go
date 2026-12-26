@@ -116,6 +116,12 @@ func removals(current []string, wantKey, want string, l repoconfig.Labels) Label
 // needs_action closes an open one. On an error it returns the intended LabelEdit with the error;
 // a second Apply with the same key finishes a half-written edit and posts no second marker.
 func Apply(ctx context.Context, f forge.Forge, nr int, wantKey string, l repoconfig.Labels) (LabelEdit, error) {
+	return apply(ctx, f, nr, wantKey, l, false)
+}
+
+// apply is Apply; with discard a needs_action the edit removes is not saved: SavedAction stays
+// false and no pending marker is written. Label passes it for the needs_action a check_on fire set.
+func apply(ctx context.Context, f forge.Forge, nr int, wantKey string, l repoconfig.Labels, discard bool) (LabelEdit, error) {
 	if _, ok := Name(wantKey, l); !ok {
 		return LabelEdit{}, keyError(wantKey)
 	}
@@ -127,6 +133,7 @@ func Apply(ctx context.Context, f forge.Forge, nr int, wantKey string, l repocon
 	if err != nil {
 		return LabelEdit{}, err
 	}
+	e.SavedAction = e.SavedAction && !discard
 	if err := settlePending(ctx, f, nr, wantKey, e); err != nil {
 		return e, err
 	}

@@ -45,6 +45,11 @@ func TrustedComments(ctx context.Context, f forge.Forge, nr int, t *Trust) ([]pr
 	if err != nil {
 		return nil, fmt.Errorf("waitdate: comments of #%d: %w", nr, err)
 	}
+	return t.Filter(ctx, all)
+}
+
+// Filter keeps the comments of all whose author is trusted, in their order.
+func (t *Trust) Filter(ctx context.Context, all []protocol.Comment) ([]protocol.Comment, error) {
 	var out []protocol.Comment
 	for _, c := range all {
 		ok, err := t.Trusted(ctx, c.Author)

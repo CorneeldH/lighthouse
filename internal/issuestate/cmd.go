@@ -277,8 +277,8 @@ func (o LabelOptions) wait(key string) (waitdate.Wait, bool, error) {
 }
 
 // Label sets blocking label keyArg on issue nrArg with the rank rule. With --until or --check-on
-// on blocked_external it also posts the wait marker comment; an invalid option is exit 2 before
-// any forge call.
+// on blocked_external it also posts the wait marker comment; an invalid option is exit 2 before any forge call. A needs_action that a
+// check_on fire set is not saved (planWait).
 func Label(ctx context.Context, env Env, nrArg, keyArg string, opt LabelOptions, out io.Writer) int {
 	nr, ok := parse(nrArg, keyArg, true, out)
 	if !ok {
@@ -297,16 +297,16 @@ func Label(ctx context.Context, env Env, nrArg, keyArg string, opt LabelOptions,
 	if code != 0 {
 		return code
 	}
-	body, err := t.planWait(ctx, nr, keyArg, w, set)
+	plan, err := t.planWait(ctx, nr, keyArg, w, set)
 	if err != nil {
 		return fail(out, err, "")
 	}
-	e, err := Apply(ctx, t.f, nr, keyArg, t.labels)
+	e, err := apply(ctx, t.f, nr, keyArg, t.labels, plan.discard)
 	if err != nil {
 		return labelFailure(out, e, err)
 	}
 	line := labelLine(nr, afterEdit(before, e), e, t.labels)
-	suffix, err := t.postWait(ctx, nr, body, w, set)
+	suffix, err := t.postWait(ctx, nr, plan, w, set)
 	_, _ = fmt.Fprintln(out, line+suffix)
 	if err != nil {
 		return fail(out, err, "; run it again to write the date comment")
