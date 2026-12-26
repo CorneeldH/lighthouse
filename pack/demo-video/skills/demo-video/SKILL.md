@@ -82,6 +82,7 @@ subtitles (they are separate tracks, so the frames do not show them).
 
 ### 7. Delivery
 
+First run `scan`: it must exit 0, so the ElevenLabs key stands in no file of the video directory.
 Report duration, number of subtitles in each language, voice or silent, every fallback used, and
 the paths of `output/<name>.mp4`, the subtitle files, `index.html` and `report.md` (the report
 holds the numbers too). Publish only when the user asks: read
