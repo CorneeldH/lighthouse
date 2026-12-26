@@ -7,7 +7,7 @@ INSERT INTO score_configs (name, data_type, integer_only, min_value, max_value, 
   ('scope.files_outside_plan', 'numeric', 1, 0, NULL, 'none', 'Aantal bestanden in de diff van het traject dat niet in het plan staat'),
   ('scope.handoffs', 'numeric', 1, 0, NULL, 'none', 'Aantal overdrachten aan de gebruiker in de sessie van het traject'),
   ('scope.new_issues', 'numeric', 1, 0, NULL, 'none', 'Aantal nieuwe issues dat het traject aanmaakte'),
-  ('scope.ignore_candidates', 'numeric', 1, 0, NULL, 'none', 'Aantal bestanden buiten het plan dat een regel in een ignore-bestand kan zijn'),
+  ('scope.ignore_candidates', 'numeric', 1, 0, NULL, 'none', 'Aantal tekstblokken die een fout als al bestaand of ongerelateerd markeren, in sessies zonder overdracht of nieuw issue'),
   ('scope.unmeasurable', 'categorical', 0, NULL, NULL, 'none', 'Waarom de scope van het traject niet te meten was');
 
 INSERT INTO score_config_labels (name, label) VALUES
