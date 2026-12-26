@@ -79,6 +79,10 @@ type Decision struct {
 	Request string      `json:"request,omitempty"` // URL of the Question; comment only
 	Advice  string      `json:"advice,omitempty"`  // "yes", "no" or ""; row only
 	Session string      `json:"session,omitempty"` // session of the run that owned the PR; row only (decisions-change)
+	// Question is the URL (or id) of the 🤖 Question the question point decided, and Option the
+	// adopted options of its sub-questions on one line ("<n>. <option> | ..."); comment only.
+	Question string `json:"question,omitempty"`
+	Option   string `json:"option,omitempty"`
 }
 
 func answers() []Answer {

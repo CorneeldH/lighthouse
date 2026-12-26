@@ -204,3 +204,38 @@ func TestRecommendedAnswer(t *testing.T) {
 		}
 	}
 }
+
+// The judge's action carries what its resume needs: the Vraag body as Prompt, and the place of the
+// session's run (profile and node), as a resume of that session gets it. Red when the rule plans
+// it unplaced or without the Vraag.
+func TestQuestionDecidePlacedLikeResume(t *testing.T) {
+	in := questionInput(t, judgeFields(), meta7(), "")
+	in.Repos[0].History[0].Profile, in.Repos[0].History[0].Node = "writing", "node-mac"
+	a := only(t, Decide(in))
+	if a.Kind != KindQuestionDecide || a.Profile != "writing" || a.Node != "node-mac" {
+		t.Fatalf("got %+v, want question_decide on profile writing, node node-mac", a)
+	}
+	if a.Prompt != item7(&in).Comments[1].Body {
+		t.Errorf("Prompt %q, want the Vraag body", a.Prompt)
+	}
+}
+
+// A recommended verdict resumes a session, so the judge's action takes a slot like a resume: with
+// every slot in use it defers and the judge is not asked. Red when the brake lets it pass
+// uncounted.
+func TestQuestionDecideCountsForTheBrake(t *testing.T) {
+	in := questionInput(t, judgeFields(), meta7(), "")
+	in.Brake = openBrake()
+	in.Brake.InUse = in.Brake.Slots
+	got := Decide(in)
+	if _, ok := questionDecides(got); ok {
+		t.Fatalf("got %+v, want no question_decide with every slot in use", got)
+	}
+	if a := only(t, got); a.Kind != KindDefer || !strings.HasPrefix(a.Reason, "slots:") {
+		t.Errorf("got %+v, want a slots defer", a)
+	}
+	in.Brake.InUse = 0
+	if _, ok := questionDecides(Decide(in)); !ok {
+		t.Error("no question_decide with a free slot")
+	}
+}

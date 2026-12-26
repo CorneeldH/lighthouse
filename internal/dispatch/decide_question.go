@@ -21,7 +21,9 @@ const questionCeiling = 10
 // questionDecide plans the judge on the last turn when that is an unanswered Vraag of a run
 // session, the question point is the agent's, the Vraag meets the floor (recommendedAnswer), its
 // session has a run of this issue, its decision key is unspent and the issue is under the
-// ceiling. It calls no forge: the applier calls the judge.
+// ceiling. It calls no forge: the applier calls the judge. The action carries the Vraag body as
+// Prompt and is placed like a resume of the session (planned), so the brake counts it for the slot
+// its resume takes.
 func (c issueCtx) questionDecide() (planned, bool) {
 	q, ok := c.judgeableQuestion()
 	if !ok {
@@ -38,9 +40,9 @@ func (c issueCtx) questionDecide() (planned, bool) {
 	}
 	a := c.base
 	a.Kind, a.TriggerKey, a.Decider = KindQuestionDecide, key, string(decision.KindAgent)
-	a.QuestionID, a.Fields, a.QuestionURL = q.Comment.ID, f, q.Comment.URL
+	a.QuestionID, a.Fields, a.QuestionURL, a.Prompt = q.Comment.ID, f, q.Comment.URL, q.Comment.Body
 	a.SessionID, a.Command, a.Branch = q.Header.Session, run.Command, run.Branch
-	return c.ordered(a, q.Time), true
+	return c.planned(a, q.Time), true
 }
 
 // judgeableQuestion is the last turn when the judge may take it: a session Vraag (sessionQuestion)

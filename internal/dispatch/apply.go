@@ -87,6 +87,9 @@ type Env struct {
 	IsAncestor func(ctx context.Context, worktree, sha, tip string, env []string) (bool, error)
 	// ClassifyAnswer reads a user's answer to a pusher question in plain language; nil is no classifier.
 	ClassifyAnswer func(ctx context.Context, in AnswerInput) (AnswerVerdict, error)
+	// JudgeQuestion judges whether the recommended options of a 🤖 Question may answer it
+	// (KindQuestionDecide); nil, an error or another verdict is human.
+	JudgeQuestion func(ctx context.Context, in QuestionInput) (QuestionVerdict, error)
 	// WorkPaths are paths.specs and paths.plans of a repo: a start whose handoff names a file
 	// under them puts it back from its chain in the issue (EnsureWorkFile). nil is no such check.
 	WorkPaths func(repo string) WorkPaths
@@ -266,7 +269,7 @@ func (ap applier) applyOther(ctx context.Context, a Action, res *Result) error {
 		ap.removeMarker(a)
 		return nil
 	}
-	return ap.applyDecision(ctx, a)
+	return ap.applyDecision(ctx, a, res)
 }
 
 func (ap applier) applyReturn(ctx context.Context, a Action) error {
@@ -995,13 +998,14 @@ func (ap applier) postDecision(ctx context.Context, a Action, d *decision.Decisi
 	return nil
 }
 
-// rowJSON is d as runs.decision holds it, without the request (the comment's only); "" for nil.
+// rowJSON is d as runs.decision holds it, without the request, the question and the taken options
+// (the comment's only); "" for nil.
 func rowJSON(d *decision.Decision) string {
 	if d == nil {
 		return ""
 	}
 	r := *d
-	r.Request = ""
+	r.Request, r.Question, r.Option = "", "", ""
 	return r.JSON()
 }
 

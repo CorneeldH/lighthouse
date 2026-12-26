@@ -262,3 +262,25 @@ func TestRenderQuestionNeed(t *testing.T) {
 		}
 	}
 }
+
+// Red when the agent's resume prompt keeps the footer or the human's answer label, drops the
+// question, or does not name the 🤖 Decision of the agent as the answer with the adopted options.
+func TestAgentAnswerPromptNamesTheDecision(t *testing.T) {
+	meta := QuestionMeta{Issue: 3, Title: "T", IssueURL: "u", Session: "s", Worktree: "w"}
+	fields := QuestionFields{Phase: "plan", Where: "here", What: "there", Questions: []Question{
+		{Question: "one?", Options: []Option{{Text: "x", Recommended: true}, {Text: "y"}}},
+	}}
+	posted := RenderQuestion(meta, fields, "nl")
+	got := AgentAnswerPrompt(posted, "1. one? → x")
+	wantEnd := "\n\nNo human answered it. The controller's agent adopted the recommended option of every " +
+		"sub-question, in a 🤖 Decision on the issue (answer: recommended). That Decision is your answer:\n\n1. one? → x"
+	if !strings.HasPrefix(got, "Your question stands on the issue like this") || !strings.HasSuffix(got, wantEnd) {
+		t.Errorf("AgentAnswerPrompt = %q, want the posted question and then %q", got, wantEnd)
+	}
+	if !strings.Contains(got, "- **a)** x") {
+		t.Errorf("question missing from %q", got)
+	}
+	if strings.Contains(got, "<sub>") || strings.Contains(got, "The user's answer:") {
+		t.Errorf("footer or human label left in %q", got)
+	}
+}

@@ -414,10 +414,10 @@ type planned struct {
 }
 
 // group places an action in the output: 0 without a start or resume (a park, hold or unpark
-// too), 1 a defer, 2 a start, resume or scheduled start.
+// too), 1 a defer, 2 a start, resume or scheduled start, and the judge of a Vraag, which may resume.
 func (p planned) group() int {
 	switch p.Kind {
-	case KindStart, KindResume, KindPush, KindScheduledStart:
+	case KindStart, KindResume, KindPush, KindScheduledStart, KindQuestionDecide:
 		return 2
 	case KindDefer:
 		return 1
