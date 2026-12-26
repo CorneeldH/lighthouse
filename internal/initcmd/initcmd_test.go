@@ -84,6 +84,8 @@ func run(t *testing.T, dir string, in string, mod func(*Options)) result {
 		// Nor the user settings or the state directory of the real home.
 		ReadUserEnv: func() (string, string, []string, error) { return "", "", nil, nil },
 		StateDir:    func() (string, error) { return filepath.Join(t.TempDir(), "dispatch"), nil },
+		// No test writes a unit into the real ~/.config/systemd or runs systemctl.
+		HasSystemd: func() bool { return false },
 	}
 	if mod != nil {
 		mod(&o)

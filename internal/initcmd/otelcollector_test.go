@@ -17,12 +17,16 @@ const (
 	otelTableHeader = "[otel_collector]"
 	otelHeaderName  = "Authorization"
 	otelConfigName  = "otelcol.yaml"
+	otelFakeBin     = "/opt/otel/otelcol-contrib"
+	otelUnitName    = "lighthouse-otelcol.service"
+	otelEnableCmd   = "systemctl --user enable --now lighthouse-otelcol.service"
 )
 
 type otRun struct {
 	dir      string
 	path     string
 	state    string
+	unitDir  string
 	out, err bytes.Buffer
 }
 
@@ -30,7 +34,7 @@ type otRun struct {
 func newOT(t *testing.T, content string) *otRun {
 	t.Helper()
 	dir := t.TempDir()
-	r := &otRun{dir: dir, path: filepath.Join(dir, "host.toml"), state: filepath.Join(dir, "state", "dispatch")}
+	r := &otRun{dir: dir, path: filepath.Join(dir, "host.toml"), state: filepath.Join(dir, "state", "dispatch"), unitDir: filepath.Join(dir, "units")}
 	if content != "" {
 		if err := os.WriteFile(r.path, []byte(content), 0o600); err != nil {
 			t.Fatal(err)
@@ -51,6 +55,9 @@ func (r *otRun) offer(t *testing.T, answers string, mod func(*Options)) {
 		Err:         &r.err,
 		ReadUserEnv: userEnv("", ""),
 		StateDir:    func() (string, error) { return r.state, nil },
+		HasSystemd:  func() bool { return false },
+		UnitDir:     func() (string, error) { return r.unitDir, nil },
+		LookPath:    func(string) (string, error) { return otelFakeBin, nil },
 	}
 	if mod != nil {
 		mod(&o)
@@ -360,4 +367,40 @@ func TestOfferOtelCollector_MissingHostTomlTouchesNothing(t *testing.T) {
 		o.ReadUserEnv = func() (string, string, []string, error) { t.Fatal("user env read"); return "", "", nil, nil }
 		o.StateDir = func() (string, error) { t.Fatal("state dir read"); return "", nil }
 	})
+}
+
+func TestOffer_NoSystemdPrintsConfigOnly(t *testing.T) {
+	r := newOT(t, "[host]\n")
+	r.offer(t, "y\n", nil)
+	if _, err := os.Stat(filepath.Join(r.unitDir, otelUnitName)); !os.IsNotExist(err) {
+		t.Fatalf("unit written without systemd: %v", err)
+	}
+	mustContain(t, "out", r.out.String(), "Geen systemd", otelFakeBin[len("/opt/otel/"):]+" --config=")
+	if strings.Contains(r.out.String(), otelEnableCmd) {
+		t.Errorf("enable command shown without systemd:\n%s", r.out.String())
+	}
+	_ = r.config(t)
+}
+
+func TestOffer_SystemdWritesUnitAndShowsEnableCommand(t *testing.T) {
+	r := newOT(t, "[host]\n")
+	r.offer(t, "y\n", func(o *Options) { o.HasSystemd = func() bool { return true } })
+	b, err := os.ReadFile(filepath.Join(r.unitDir, otelUnitName))
+	if err != nil {
+		t.Fatal(err)
+	}
+	mustContain(t, "unit", string(b), "ExecStart="+otelFakeBin+" --config="+filepath.Join(r.dir, otelConfigName), "otelcol.env")
+	mustContain(t, "out", r.out.String(), otelEnableCmd)
+}
+
+func TestOffer_SystemdWithoutBinaryNotesAndStillWritesUnit(t *testing.T) {
+	r := newOT(t, "[host]\n")
+	r.offer(t, "y\n", func(o *Options) {
+		o.HasSystemd = func() bool { return true }
+		o.LookPath = func(string) (string, error) { return "", os.ErrNotExist }
+	})
+	if _, err := os.Stat(filepath.Join(r.unitDir, otelUnitName)); err != nil {
+		t.Fatal(err)
+	}
+	mustContain(t, "err", r.err.String(), "otelcol-contrib", "installeer")
 }

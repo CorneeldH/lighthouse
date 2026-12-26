@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 
@@ -20,6 +21,8 @@ const (
 	otelConfigFile = "otelcol.yaml"
 	otelEnvFile    = "otelcol.env"
 	otelSubdir     = "otel"
+	otelUnitFile   = "lighthouse-otelcol.service"
+	otelBinary     = "otelcol-contrib"
 	protoGRPC      = "grpc"
 
 	envOTLPEndpoint = "OTEL_EXPORTER_OTLP_ENDPOINT"
@@ -130,7 +133,7 @@ func enableOtelCollector(o Options, in *prompt.Reader, content []byte) error {
 		return err
 	}
 	showOtelHints(o, plan)
-	return nil
+	return writeOtelUnit(o)
 }
 
 // mergeChecked reports whether merged is a safe addition to content; when not, it prints one note.
@@ -336,4 +339,59 @@ func parseOtelEnv(env map[string]string) (endpoint, protocol string, names []str
 		}
 	}
 	return env[envOTLPEndpoint], env[envOTLPProtocol], names
+}
+
+// writeOtelUnit writes the systemd user unit when systemd runs, and only shows the command that
+// enables it: init never starts a service. Without systemd it explains how to run the collector.
+func writeOtelUnit(o Options) error {
+	has := o.HasSystemd
+	if has == nil {
+		has = otelcollector.HasSystemd
+	}
+	cfg := filepath.Join(filepath.Dir(o.HostTOML), otelConfigFile)
+	if !has() {
+		_, _ = fmt.Fprintf(o.Out, "Geen systemd (--user) gevonden: er is geen unit geschreven. Start de collector zelf met `%s --config=%s`.\n", otelBinary, cfg)
+		return nil
+	}
+	dir, err := unitDir(o)
+	if err != nil {
+		return err
+	}
+	bin := otelBinaryPath(o)
+	envFile := filepath.Join(filepath.Dir(o.HostTOML), otelEnvFile)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+	path := filepath.Join(dir, otelUnitFile)
+	if err := os.WriteFile(path, []byte(otelcollector.RenderUnit(bin, cfg, envFile)), 0o644); err != nil {
+		return err
+	}
+	_, _ = fmt.Fprintf(o.Out, "Wrote %s.\nStart de collector met: systemctl --user enable --now %s\n", path, otelUnitFile)
+	return nil
+}
+
+// otelBinaryPath is the path of otelcol-contrib; when it is not installed the unit still names
+// the bare binary and a note says it must be installed (pinned) before the unit can start.
+func otelBinaryPath(o Options) string {
+	look := o.LookPath
+	if look == nil {
+		look = exec.LookPath
+	}
+	bin, err := look(otelBinary)
+	if err != nil {
+		_, _ = fmt.Fprintf(o.Err, "note: %s staat niet op het PATH; installeer (en pin) hem voordat je de unit start, de unit verwijst naar %s\n", otelBinary, otelBinary)
+		return otelBinary
+	}
+	return bin
+}
+
+func unitDir(o Options) (string, error) {
+	if o.UnitDir != nil {
+		return o.UnitDir()
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(home, ".config", "systemd", "user"), nil
 }
