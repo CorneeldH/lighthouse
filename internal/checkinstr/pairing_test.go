@@ -39,6 +39,14 @@ func TestPairingCheck(t *testing.T) {
 				tree{".claude/hooks/lighthouse/streng-check.sh": "#!/usr/bin/env bash\nexit 0\n"},
 				settingsFor("$CLAUDE_PROJECT_DIR/.claude/hooks/lighthouse/streng-check.sh")),
 			verdict{code: 0, lines: []string{green}}},
+		// A local install (#1065) registers in settings.local.json; settings.json is the project's.
+		{"a local install registered in settings.local.json",
+			emptySkillRoots().with(hardSkill(naming), script, tree{
+				"lighthouse.toml":  localInstallTOML,
+				localSettingsFile:  settingsFor(registered)[sharedSettingsFile],
+				sharedSettingsFile: `{"hooks":{}}`,
+			}),
+			verdict{code: 0, lines: []string{green}}},
 		{"a hook named but not registered",
 			emptySkillRoots().with(hardSkill(naming), script, tree{".claude/settings.json": `{"hooks":{}}`}),
 			verdict{code: 1, lines: []string{counterpart}}},

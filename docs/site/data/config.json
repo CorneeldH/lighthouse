@@ -1311,6 +1311,22 @@
                 "internal/initcmd/initcmd.go",
                 "internal/initcmd/dependabot.go"
               ]
+            },
+            {
+              "key": "init.local",
+              "level": "advanced",
+              "required": "no",
+              "about": "Set by `lighthouse init --local`: the install keeps `git status` clean. A later `init --upgrade` follows it without the flag.",
+              "example": true,
+              "options": [
+                true,
+                false
+              ],
+              "readers": [
+                "internal/initcmd/initcmd.go",
+                "internal/initcmd/local.go",
+                "internal/localinstall/localinstall.go"
+              ]
             }
           ]
         },

@@ -417,6 +417,14 @@
  },
  {
   "args": [
+   "init.local"
+  ],
+  "rc": 1,
+  "stdout": "",
+  "stderr": "config: init.local is not set\n"
+ },
+ {
+  "args": [
    "demo_video.dir"
   ],
   "rc": 0,
