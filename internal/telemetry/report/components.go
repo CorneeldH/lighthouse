@@ -355,7 +355,7 @@ func group(name string, ts []*Trajectory, component string) Group {
 // Aborted reviews count.
 func reviewMeasures(g *Group, ts []*Trajectory, component string) {
 	found, adopted, decided := 0, 0, 0
-	yes, no, unknown := 0, 0, 0
+	var verdicts realizedTally
 	for _, t := range ts {
 		for _, r := range t.Reviews {
 			if r.Component != component {
@@ -380,14 +380,7 @@ func reviewMeasures(g *Group, ts []*Trajectory, component string) {
 			case "adopted":
 				adopted++
 				decided++
-				switch f.Realized {
-				case "yes":
-					yes++
-				case "no":
-					no++
-				case "unknown", "not_measurable":
-					unknown++
-				}
+				verdicts.add(f.Realized)
 			default:
 				decided++
 			}
@@ -395,8 +388,22 @@ func reviewMeasures(g *Group, ts []*Trajectory, component string) {
 	}
 	g.Found = ratio(found, g.Reviews, ReasonNoReviews)
 	g.Adopted = ratio(adopted, decided, ReasonNoDecisions)
-	g.AdoptedRealized = ratio(yes, yes+no, ReasonNoRealized)
-	g.AdoptedUnknown = ratio(unknown, yes+no+unknown, ReasonNoRealized)
+	g.AdoptedRealized = ratio(verdicts.yes, verdicts.yes+verdicts.no, ReasonNoRealized)
+	g.AdoptedUnknown = ratio(verdicts.unknown, verdicts.yes+verdicts.no+verdicts.unknown, ReasonNoRealized)
+}
+
+// realizedTally counts the adopted_realized verdicts of adopted findings.
+type realizedTally struct{ yes, no, unknown int }
+
+func (t *realizedTally) add(label string) {
+	switch label {
+	case "yes":
+		t.yes++
+	case "no":
+		t.no++
+	case "unknown", "not_measurable":
+		t.unknown++
+	}
 }
 
 func missing(n int, reason string) Measure { return Measure{N: n, Reason: reason} }
