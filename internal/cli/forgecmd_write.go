@@ -190,6 +190,22 @@ func (e *forgeEnv) editIssue(cmd *cobra.Command, f forge.Forge, n int, edit forg
 	return e.emit(cmd, asJSON, func(io.Writer) error { return nil }, func() any { return renderIssue(is) })
 }
 
+// demoteBlocked moves issue n from In progress to To do when added holds the blocked_issue label.
+// The labels come from lighthouse.toml, best effort and only when a label was added: without
+// the file there is no demotion and no error. It runs after the label edit, so a failure keeps
+// the label.
+func (e *forgeEnv) demoteBlocked(cmd *cobra.Command, f forge.Forge, n int, added []string) error {
+	if len(added) == 0 || e.repo == nil {
+		return nil
+	}
+	r, err := e.repo()
+	if err != nil || r.Labels.BlockedIssue == "" || !slices.Contains(added, r.Labels.BlockedIssue) {
+		return nil
+	}
+	_, err = issuestate.DemoteIfInProgress(cmd.Context(), f, n, issuestate.BlockedIssueKey, r.Labels, r.Board != nil || r.LabelStatus())
+	return err
+}
+
 func newForgeIssueEditCommand(env *forgeEnv) *cobra.Command {
 	var title, milestone string
 	var addLabels, removeLabels []string
@@ -225,7 +241,12 @@ func newForgeIssueEditCommand(env *forgeEnv) *cobra.Command {
 			if e.Title == nil && e.Body == nil && e.Milestone == nil && len(addLabels) == 0 && len(removeLabels) == 0 {
 				return forgeUsage(cmd, "nothing to change: give --title, --body-file, --milestone, --add-label or --remove-label")
 			}
-			return env.write(cmd, func(f forge.Forge) error { return env.editIssue(cmd, f, n, e, *asJSON) })
+			return env.write(cmd, func(f forge.Forge) error {
+				if err := env.editIssue(cmd, f, n, e, *asJSON); err != nil {
+					return err
+				}
+				return env.demoteBlocked(cmd, f, n, addLabels)
+			})
 		},
 	}
 	cmd.Flags().StringVar(&title, "title", "", "the new title")

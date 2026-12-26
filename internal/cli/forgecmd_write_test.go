@@ -743,3 +743,48 @@ func TestIssueStatusLabelModeSetReplacesLabel(t *testing.T) {
 		t.Errorf("labels = %v; want only in-progress", is.Labels)
 	}
 }
+
+// blockedEnv is writeEnv with the blocking labels configured, or with no lighthouse.toml.
+func blockedEnv(w *writeForge, noConfig bool) *forgeEnv {
+	e := writeEnv(w)
+	if noConfig {
+		e.repo = func() (repoconfig.Repo, error) { return repoconfig.Repo{}, errors.New("no lighthouse.toml") }
+		return e
+	}
+	base := e.repo
+	e.repo = func() (repoconfig.Repo, error) {
+		r, err := base()
+		r.Labels = repoconfig.Labels{BlockedIssue: "blocked_issue"}
+		return r, err
+	}
+	return e
+}
+
+// Classification: logic. Fails when `issue edit --add-label` of the blocked_issue label leaves an
+// In progress issue at In progress; and when another label, or a missing lighthouse.toml, moves it.
+func TestForgeIssueEditAddBlockedLabelDemotes(t *testing.T) {
+	tests := []struct {
+		name     string
+		label    string
+		status   string
+		noConfig bool
+		want     string
+	}{
+		{"blocked_issue at In progress", "blocked_issue", "In progress", false, "To do"},
+		{"blocked_issue at Controller", "blocked_issue", "Controller", false, ""},
+		{"another label", "bug", "In progress", false, ""},
+		{"no lighthouse.toml", "blocked_issue", "In progress", true, ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			w := &writeForge{onBoard: true, item: forge.BoardItem{ItemID: "I1", Status: tt.status}}
+			code, _, errOut := runForgeEnv(blockedEnv(w, tt.noConfig), "issue", "edit", "7", "--add-label", tt.label)
+			if code != 0 || errOut != "" {
+				t.Fatalf("code %d err %q", code, errOut)
+			}
+			if w.statusSet != tt.want {
+				t.Errorf("status set = %q, want %q", w.statusSet, tt.want)
+			}
+		})
+	}
+}
