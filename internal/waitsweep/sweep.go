@@ -1,0 +1,160 @@
+// Package waitsweep applies the wait dates of blocked_external issues on a tick: an until date
+// that has passed releases the issue, a check_on date that has come asks for a look.
+package waitsweep
+
+import (
+	"context"
+	"fmt"
+	"slices"
+	"time"
+
+	"github.com/CorneeldH/lighthouse/internal/forge"
+	"github.com/CorneeldH/lighthouse/internal/issuestate"
+	"github.com/CorneeldH/lighthouse/internal/protocol"
+	"github.com/CorneeldH/lighthouse/internal/repoconfig"
+	"github.com/CorneeldH/lighthouse/internal/waitdate"
+)
+
+// Sweep applies the wait dates of the open issues that carry blocked_external. Lines are one per
+// action or error; failed reports an error. Each issue is handled alone: an error never stops the next.
+func Sweep(ctx context.Context, f forge.Forge, l repoconfig.Labels, now time.Time) (lines []string, failed bool) {
+	return sweep(ctx, f, l, now, time.Local)
+}
+
+// sweep is Sweep with the zone whose calendar date counts; tests pass a fixed one.
+func sweep(ctx context.Context, f forge.Forge, l repoconfig.Labels, now time.Time, loc *time.Location) (lines []string, failed bool) {
+	if l.BlockedExternal == "" {
+		return nil, false
+	}
+	issues, err := f.ListIssues(ctx, forge.IssueFilter{State: "open", Label: l.BlockedExternal})
+	if err != nil {
+		return []string{fmt.Sprintf("issues met %s niet gelezen: %s", l.BlockedExternal, err)}, true
+	}
+	s := &sweeper{ctx: ctx, f: f, l: l, today: waitdate.Today(now, loc), trust: waitdate.NewTrust(f)}
+	for _, is := range issues {
+		// The forge filters on the label; a forge that ignores the filter must not make us release others.
+		if !slices.Contains(is.Labels, l.BlockedExternal) {
+			continue
+		}
+		line, err := s.handle(is)
+		switch {
+		case err != nil:
+			lines = append(lines, fmt.Sprintf("#%d: %s", is.Number, err))
+			failed = true
+		case line != "":
+			lines = append(lines, fmt.Sprintf("#%d: %s", is.Number, line))
+		}
+	}
+	return lines, failed
+}
+
+type sweeper struct {
+	ctx   context.Context
+	f     forge.Forge
+	l     repoconfig.Labels
+	today string
+	trust *waitdate.Trust
+	login string
+}
+
+// handle applies the current wait marker of is. line is "" when nothing was done.
+func (s *sweeper) handle(is forge.Issue) (line string, err error) {
+	all, err := s.f.Comments(s.ctx, is.Number)
+	if err != nil {
+		return "", fmt.Errorf("comments niet gelezen: %w", err)
+	}
+	var trusted []protocol.Comment
+	for _, c := range all {
+		ok, err := s.trust.Trusted(s.ctx, c.Author)
+		if err != nil {
+			return "", err
+		}
+		if ok {
+			trusted = append(trusted, c)
+		}
+	}
+	w, marker, ok := waitdate.Current(trusted)
+	if !ok {
+		return "", nil
+	}
+	switch {
+	case w.Form == waitdate.FormUntil && s.today > w.Date:
+		return s.release(is.Number, w.Date)
+	case w.Form == waitdate.FormCheckOn && s.today >= w.Date:
+		return s.fire(is, w.Date, marker, all, trusted)
+	}
+	return "", nil
+}
+
+// release says the until date has passed, takes blocked_external off and gives back a saved action.
+func (s *sweeper) release(nr int, date string) (string, error) {
+	body := fmt.Sprintf("De wachtdatum %s is verstreken: het label `%s` gaat eraf.", date, s.l.BlockedExternal)
+	if _, err := s.f.CreateComment(s.ctx, nr, body); err != nil {
+		return "", fmt.Errorf("comment niet geplaatst: %w", err)
+	}
+	if _, err := s.f.EditIssue(s.ctx, nr, forge.IssueEdit{RemoveLabels: []string{s.l.BlockedExternal}}); err != nil {
+		return "", fmt.Errorf("label niet weggehaald: %w", err)
+	}
+	if _, err := issuestate.Restore(s.ctx, s.f, nr, s.l); err != nil {
+		return "", fmt.Errorf("needs_action niet teruggezet: %w", err)
+	}
+	return "vrijgegeven na " + date, nil
+}
+
+// fire asks to look again on the check_on date, once per marker date.
+func (s *sweeper) fire(is forge.Issue, date string, marker protocol.Comment, all, trusted []protocol.Comment) (string, error) {
+	fired, err := s.alreadyFired(date, marker, all, trusted)
+	if err != nil || fired {
+		return "", err
+	}
+	if name := s.l.NeedsAction; name != "" && !slices.Contains(is.Labels, name) {
+		if _, err := s.f.EditIssue(s.ctx, is.Number, forge.IssueEdit{AddLabels: []string{name}}); err != nil {
+			return "", fmt.Errorf("label niet gezet: %w", err)
+		}
+	}
+	body := waitdate.RenderFired(date) + "\n\n" +
+		fmt.Sprintf("De controledatum %s is aangebroken. Kijk na hoe het ervoor staat: is de blokkade weg, haal dan `%s` weg; zo niet, zet een nieuwe datum.", date, s.l.BlockedExternal)
+	if _, err := s.f.CreateComment(s.ctx, is.Number, body); err != nil {
+		return "", fmt.Errorf("comment niet geplaatst: %w", err)
+	}
+	return "controle gevraagd voor " + date, nil
+}
+
+// alreadyFired reports whether a fired marker for date stands after the wait marker, written by
+// a trusted author or by the tick login itself.
+func (s *sweeper) alreadyFired(date string, marker protocol.Comment, all, trusted []protocol.Comment) (bool, error) {
+	after := false
+	for _, c := range all {
+		if !after {
+			after = c.ID == marker.ID
+			continue
+		}
+		d, ok := waitdate.ParseFired(c.Body)
+		if !ok || d != date {
+			continue
+		}
+		own, err := s.own(c, trusted)
+		if err != nil {
+			return false, err
+		}
+		if own {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+// own reports whether c is by the tick login or by a trusted author.
+func (s *sweeper) own(c protocol.Comment, trusted []protocol.Comment) (bool, error) {
+	if slices.ContainsFunc(trusted, func(t protocol.Comment) bool { return t.ID == c.ID }) {
+		return true, nil
+	}
+	if s.login == "" {
+		login, err := s.f.Login(s.ctx)
+		if err != nil {
+			return false, fmt.Errorf("login niet gelezen: %w", err)
+		}
+		s.login = login
+	}
+	return s.login != "" && c.Author == s.login, nil
+}
