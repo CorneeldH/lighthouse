@@ -224,6 +224,19 @@ func TestGitHubChangeFilesFollowsEveryPage(t *testing.T) {
 	}
 }
 
+func TestChangedPathsRenameGivesNewPathOnly(t *testing.T) {
+	got, err := filesServer(t, false).ChangedPaths(context.Background(), 5)
+	if want := []string{"a.go", "dir/b.md", "c.go"}; err != nil || !slices.Equal(got, want) {
+		t.Errorf("ChangedPaths = %v, %v; want %v", got, err, want)
+	}
+}
+
+func TestGitHubChangedPathsFailingPageIsError(t *testing.T) {
+	if got, err := filesServer(t, true).ChangedPaths(context.Background(), 5); err == nil {
+		t.Errorf("ChangedPaths = %v, nil; want an error", got)
+	}
+}
+
 func TestGitHubChangeFilesFailingPageIsError(t *testing.T) {
 	if got, err := filesServer(t, true).ChangeFiles(context.Background(), 5); err == nil {
 		t.Errorf("ChangeFiles = %v, nil; want an error", got)

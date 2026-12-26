@@ -139,6 +139,9 @@ type Forge interface {
 	// ChangeFiles lists the paths of the diff of pull request number, every page; a failing page
 	// is an error, never a shorter list.
 	ChangeFiles(ctx context.Context, number int) ([]string, error)
+	// ChangedPaths is ChangeFiles with a renamed file under its new path only; a deleted file
+	// is listed under its old path.
+	ChangedPaths(ctx context.Context, number int) ([]string, error)
 	// RefChecks is the newest finished check named name on ref: it walks back over the last 20
 	// commits (pipelines on GitLab) of ref until one has that check in an end state. Pending or
 	// missing does not count; nil, nil when none has one; a failing read is an error.
