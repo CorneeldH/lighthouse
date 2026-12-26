@@ -208,6 +208,11 @@ func parseEndpoint(endpoint string) (*url.URL, error) {
 	return u, nil
 }
 
+// ForwardEnvName is the environment variable that holds the value of the forward header name.
+func ForwardEnvName(header string) string {
+	return forwardEnvPrefix + strings.ToUpper(strings.ReplaceAll(header, "-", "_"))
+}
+
 // forwardHeaders maps each header name to the env reference of its value.
 func forwardHeaders(names []string) (m, error) {
 	headers := m{}
@@ -215,8 +220,7 @@ func forwardHeaders(names []string) (m, error) {
 		if !headerName.MatchString(h) {
 			return nil, fmt.Errorf("otelcollector: forward header name %q is invalid", h)
 		}
-		env := forwardEnvPrefix + strings.ToUpper(strings.ReplaceAll(h, "-", "_"))
-		headers[h] = "${env:" + env + "}"
+		headers[h] = "${env:" + ForwardEnvName(h) + "}"
 	}
 	return headers, nil
 }

@@ -79,32 +79,34 @@ type Options struct {
 	// label sync on the forge (syncLabels) and the security settings on the forge
 	// (applySecurity). The reads stay.
 	WorktreeOnly        bool
-	Labels              bool                                                      // --labels: propose the label taxonomy file, [labels] and [paths] labels
-	CreateLabels        bool                                                      // --create-labels (with --labels): create the missing labels on the remote
-	Direction           bool                                                      // --direction: seed the missing direction documents and their [paths] keys
-	SyncLabels          func(root string, create bool, out, errw io.Writer) error // nil means labels.Sync with the forge of LabelForge
-	LabelForge          func(root string) forge.Forge                             // opens the forge of the labels; nil, or a nil result, means labels are printed, not created
-	SecurityForge       func(root, repo string) forge.Forge                       // opens the forge of repo (owner/name) for the security settings; nil, or a nil result, means no forge
-	Level               string                                                    // --level: the level to set; "" means lighthouse.toml, else strict (light on a first init)
-	Now                 func() time.Time                                          // nil means time.Now
-	AddPacks, DropPacks []string                                                  // --pack and --no-pack (plan M0 (c), design choice 6)
-	ForgeHosts          []string                                                  // --forge-host: hosts of self-hosted GitLab instances
-	Audit               func(root string, out, errOut io.Writer)                  // read-only agent audit, run after the files are written; nil means none
-	CheckHooks          func(root string, errOut io.Writer)                       // hook check, run after the files are written and also on No changes.; nil means none
-	ImportsBaseline     func(root string, out, errOut io.Writer)                  // records the undeclared imports of a first init as the imports baseline; nil means none
-	LintCheck           func(root string, out, errOut io.Writer)                  // lint check, run right after CheckHooks and also on No changes.; nil means none
-	AuditOnUpgrade      bool                                                      // --audit: also run Audit after --upgrade, not only after the first init
-	Version             string                                                    // "" means version.String()
-	Packs               fs.FS                                                     // holds <name>/...; nil means pack.Files
-	PinEnv              func(root string) pins.Env                                // nil measures with real commands and the real installed_plugins.json
-	Deps                deps.Checker                                              // nil fields mean deps.Default()
-	Lookup              packs.Lookup                                              // config values for workflow placeholders; nil reads the proposed lighthouse.toml with internal/config
-	CountWords          func([]byte) (int, error)                                 // nil means wordcount.Count
-	HostTOML            string                                                    // "" means $LIGHTHOUSE_HOST_TOML, else ~/.config/lighthouse/host.toml
-	AgentsViewURL       string                                                    // --agentsview-url; "" means http://127.0.0.1:8080
-	ProbeAgentsView     func(ctx context.Context, url string) (bool, error)       // nil means no probe: agentsview counts as unreachable; the cli wires agentsview.Probe
-	Hostname            func() (string, error)                                    // nil means os.Hostname
-	TailscaleIP         func() (string, error)                                    // nil runs `tailscale ip -4`
+	Labels              bool                                                                // --labels: propose the label taxonomy file, [labels] and [paths] labels
+	CreateLabels        bool                                                                // --create-labels (with --labels): create the missing labels on the remote
+	Direction           bool                                                                // --direction: seed the missing direction documents and their [paths] keys
+	SyncLabels          func(root string, create bool, out, errw io.Writer) error           // nil means labels.Sync with the forge of LabelForge
+	LabelForge          func(root string) forge.Forge                                       // opens the forge of the labels; nil, or a nil result, means labels are printed, not created
+	SecurityForge       func(root, repo string) forge.Forge                                 // opens the forge of repo (owner/name) for the security settings; nil, or a nil result, means no forge
+	Level               string                                                              // --level: the level to set; "" means lighthouse.toml, else strict (light on a first init)
+	Now                 func() time.Time                                                    // nil means time.Now
+	AddPacks, DropPacks []string                                                            // --pack and --no-pack (plan M0 (c), design choice 6)
+	ForgeHosts          []string                                                            // --forge-host: hosts of self-hosted GitLab instances
+	Audit               func(root string, out, errOut io.Writer)                            // read-only agent audit, run after the files are written; nil means none
+	CheckHooks          func(root string, errOut io.Writer)                                 // hook check, run after the files are written and also on No changes.; nil means none
+	ImportsBaseline     func(root string, out, errOut io.Writer)                            // records the undeclared imports of a first init as the imports baseline; nil means none
+	LintCheck           func(root string, out, errOut io.Writer)                            // lint check, run right after CheckHooks and also on No changes.; nil means none
+	AuditOnUpgrade      bool                                                                // --audit: also run Audit after --upgrade, not only after the first init
+	Version             string                                                              // "" means version.String()
+	Packs               fs.FS                                                               // holds <name>/...; nil means pack.Files
+	PinEnv              func(root string) pins.Env                                          // nil measures with real commands and the real installed_plugins.json
+	Deps                deps.Checker                                                        // nil fields mean deps.Default()
+	Lookup              packs.Lookup                                                        // config values for workflow placeholders; nil reads the proposed lighthouse.toml with internal/config
+	CountWords          func([]byte) (int, error)                                           // nil means wordcount.Count
+	HostTOML            string                                                              // "" means $LIGHTHOUSE_HOST_TOML, else ~/.config/lighthouse/host.toml
+	AgentsViewURL       string                                                              // --agentsview-url; "" means http://127.0.0.1:8080
+	ProbeAgentsView     func(ctx context.Context, url string) (bool, error)                 // nil means no probe: agentsview counts as unreachable; the cli wires agentsview.Probe
+	ReadUserEnv         func() (endpoint, protocol string, headerNames []string, err error) // the OTLP env of ~/.claude/settings.json (header names only, never a value); nil reads the real file
+	StateDir            func() (string, error)                                              // the dispatch state directory; nil means collect.DispatchStateDir over the environment
+	Hostname            func() (string, error)                                              // nil means os.Hostname
+	TailscaleIP         func() (string, error)                                              // nil runs `tailscale ip -4`
 	In                  io.Reader
 	Out, Err            io.Writer
 }
@@ -310,6 +312,9 @@ func finishOffers(o Options, in *prompt.Reader, noChanges bool) error {
 		return err
 	}
 	if err := offerAgentsview(o, in); err != nil {
+		return err
+	}
+	if err := offerOtelCollector(o, in); err != nil {
 		return err
 	}
 	if noChanges {
