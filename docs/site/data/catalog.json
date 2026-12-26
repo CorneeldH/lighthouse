@@ -905,6 +905,16 @@
       },
       "what": "View and change the settings of a repo in `lighthouse serve`; a change goes out as one settings PR per repo, never as a direct write.",
       "why": "Without it a setting is changed by hand in `lighthouse.toml` and a change lands without review."
+    },
+    {
+      "id": "job:ci-test-duration",
+      "kind": "job",
+      "status": "works",
+      "ref": {
+        "path": "internal/scheduled/citestduration"
+      },
+      "what": "A scheduled job that opens one issue per CI test job whose median duration over the last successful runs on the default branch is over ci.test_duration_warn_minutes, and updates that issue on the next overrun.",
+      "why": "Without it a CI test job grows slower run by run and nobody notices until the feedback loop is painful."
     }
   ]
 }
