@@ -135,7 +135,7 @@ SHA. A manual merge by a person bypasses it.
   version over HTTP (`internal/pins`, `MeasureToolHTTP`) instead of `<command> version`, as
   `[pins.agentsview]` does for a containerised agentsview. `[agentsview] url` in `host.toml`
   (`hostconfig.LoadAgentsView`) outranks `version_url`; `enabled = false` skips it; `init` skips it.
-- **demo-video in CI.** `ci/domains` sorts `pack/demo-video/` and `tests/pack/demo_video/` into the pack-python domain, so its pytest suite runs in that job; the example stories under `pack/demo-video/scripts/demo_video/example/` are exempt from `code_language_paths` because they hold Dutch story text.
+- **demo-video in CI.** `ci/domains` sorts `pack/demo-video/` and `tests/pack/demo_video/` into the pack-python domain, so its pytest suite runs in that job; the example stories under `pack/demo-video/scripts/demo_video/example/` are exempt from `code_language_paths` because they hold Dutch story text. The silent end-to-end test writes video, srt and frames to `DEMO_VIDEO_EVIDENCE_DIR`; the pack-python job sets it and uploads it as the artifact `demo-video-evidence` (14 days), and `tests/pack/demo_video/real_env/story.md` is exempt too (Dutch story text).
 
 ## Invariants
 

@@ -202,7 +202,17 @@ jobs:
       # `-n auto` (pytest-xdist): one worker per vCPU the runner has, 4 on ubuntu-latest for a
       # public repo. A fixed count would oversubscribe a smaller runner. Locally, a plain
       # `uv run pytest -q` stays serial.
+      # The silent e2e test of pack/demo-video writes video, srt and frames here as evidence (#1160).
       - run: uv run pytest -n auto tests/pack/python/ tests/pack/demo_video/
+        env:
+          DEMO_VIDEO_EVIDENCE_DIR: ${{ runner.temp }}/demo-video-evidence
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: demo-video-evidence
+          path: ${{ runner.temp }}/demo-video-evidence
+          if-no-files-found: warn
+          retention-days: 14
       - run: go test -race -shuffle=on -tags e2e ./e2e/ -run 'TestRedTestBlocksCommit|TestRedCommitComesBackAfter|TestDefaultCommandWithoutPytest' -v
 
   # Split per the measurements in #131 (issuecomment-6541734664, -6541786347): setup 13 s,

@@ -91,3 +91,124 @@ def test_read_config_strips_key_from_environment(monkeypatch):
     assert seen["command"] == ["lighthouse", "config", "demo_video.voice_id"]
     assert "ELEVENLABS_API_KEY" not in seen["env"]
     assert voice.KEY_VARIABLE == "ELEVENLABS_API_KEY"
+
+
+SCAN_KEY = "sk-scan-fictief-0000"
+
+
+def scan_video(tmp_path, monkeypatch, key=SCAN_KEY):
+    prepare(tmp_path, monkeypatch, tmp_path / "home")
+    monkeypatch.setenv("ELEVENLABS_API_KEY", key)
+    (tmp_path / "output").mkdir()
+    (tmp_path / "output" / "nl.srt").write_text("1\n00:00:00,000 --> 00:00:01,000\nEen zin.\n")
+    return tmp_path
+
+
+def test_scan_clean_video_passes(tmp_path, monkeypatch, capsys):
+    video = scan_video(tmp_path, monkeypatch)
+    assert demo_video.main(["scan", str(video)]) == 0
+    assert "sleutel nergens gevonden" in capsys.readouterr().out
+
+
+def test_scan_fails_when_key_in_srt(tmp_path, monkeypatch, capsys):
+    video = scan_video(tmp_path, monkeypatch)
+    (video / "output" / "nl.srt").write_text(f"Eén zin {SCAN_KEY}\n")
+    assert demo_video.main(["scan", str(video)]) == 1
+    assert "sleutel gevonden in: output/nl.srt" in capsys.readouterr().out
+
+
+def test_scan_fails_when_key_inside_mp4_bytes(tmp_path, monkeypatch, capsys):
+    video = scan_video(tmp_path, monkeypatch)
+    (video / "output" / "video.mp4").write_bytes(b"\x00\x01" + SCAN_KEY.encode() + b"\xff")
+    assert demo_video.main(["scan", str(video)]) == 1
+    assert "output/video.mp4" in capsys.readouterr().out
+
+
+def test_scan_walks_beyond_output(tmp_path, monkeypatch, capsys):
+    video = scan_video(tmp_path, monkeypatch)
+    (video / "work").mkdir()
+    (video / "work" / "log.txt").write_text(SCAN_KEY)
+    assert demo_video.main(["scan", str(video)]) == 1
+    assert "work/log.txt" in capsys.readouterr().out
+
+
+def test_scan_exit_3_without_output_dir(tmp_path, monkeypatch, capsys):
+    video = scan_video(tmp_path, monkeypatch)
+    (video / "output" / "nl.srt").unlink()
+    (video / "output").rmdir()
+    assert demo_video.main(["scan", str(video)]) == 3
+    assert "output" in capsys.readouterr().err
+
+
+def test_scan_exit_2_with_empty_key(tmp_path, monkeypatch, capsys):
+    video = scan_video(tmp_path, monkeypatch, key="")
+    assert demo_video.main(["scan", str(video)]) == 2
+    assert "geen sleutel ingesteld, niets te scannen" in capsys.readouterr().err
+
+
+def test_scan_exit_2_with_too_short_key(tmp_path, monkeypatch, capsys):
+    video = scan_video(tmp_path, monkeypatch, key="abc")
+    assert demo_video.main(["scan", str(video)]) == 2
+    err = capsys.readouterr().err
+    assert "geen bruikbare sleutel" in err
+    assert "niets te scannen" not in err
+
+
+def test_scan_exit_2_with_open_key_file_says_unusable(tmp_path, monkeypatch, capsys):
+    video = scan_video(tmp_path, monkeypatch)
+    monkeypatch.delenv("ELEVENLABS_API_KEY")
+    path = tmp_path / "home" / ".config" / "lighthouse" / "elevenlabs.env"
+    path.parent.mkdir(parents=True)
+    path.write_text(f"ELEVENLABS_API_KEY={SCAN_KEY}\n")
+    path.chmod(0o644)
+    assert demo_video.main(["scan", str(video)]) == 2
+    err = capsys.readouterr().err
+    assert "geen bruikbare sleutel" in err
+    assert "niets te scannen" not in err
+    assert SCAN_KEY not in err
+
+
+def test_scan_never_prints_the_key(tmp_path, monkeypatch, capsys):
+    video = scan_video(tmp_path, monkeypatch)
+    (video / "output" / "nl.srt").write_text(SCAN_KEY)
+    demo_video.main(["scan", str(video)])
+    seen = capsys.readouterr()
+    assert SCAN_KEY not in seen.out + seen.err
+
+
+def test_scan_reads_key_from_key_file(tmp_path, monkeypatch, capsys):
+    video = scan_video(tmp_path, monkeypatch)
+    monkeypatch.delenv("ELEVENLABS_API_KEY")
+    home = tmp_path.parent / f"{tmp_path.name}-home"
+    monkeypatch.setattr(demo_video.Path, "home", lambda: home)
+    path = home / ".config" / "lighthouse" / "elevenlabs.env"
+    path.parent.mkdir(parents=True)
+    path.write_text(f"ELEVENLABS_API_KEY={SCAN_KEY}\n")
+    path.chmod(0o600)
+    (video / "output" / "nl.srt").write_text(SCAN_KEY)
+    assert demo_video.main(["scan", str(video)]) == 1
+    seen = capsys.readouterr()
+    assert "output/nl.srt" in seen.out
+    assert SCAN_KEY not in seen.out + seen.err
+
+
+def test_scan_key_length_boundary(tmp_path, monkeypatch):
+    video = scan_video(tmp_path, monkeypatch, key="a" * 7)
+    assert demo_video.main(["scan", str(video)]) == 2
+    monkeypatch.setenv("ELEVENLABS_API_KEY", "a" * 8)
+    assert demo_video.main(["scan", str(video)]) == 0
+
+
+def test_scan_exit_3_when_a_file_cannot_be_read(tmp_path, monkeypatch, capsys):
+    video = scan_video(tmp_path, monkeypatch)
+    (video / "output" / "locked.bin").write_bytes(b"x")
+    real = demo_video.Path.read_bytes
+
+    def read_bytes(self):
+        if self.name == "locked.bin":
+            raise PermissionError(13, "Permission denied", str(self))
+        return real(self)
+
+    monkeypatch.setattr(demo_video.Path, "read_bytes", read_bytes)
+    assert demo_video.main(["scan", str(video)]) == 3
+    assert "locked.bin" in capsys.readouterr().err
