@@ -93,7 +93,7 @@ func refuseTrackedUnits(o Options, root string, desired []packs.Unit) error {
 // refuseTracked fails when git tracks any of paths: a local install writes them, and a
 // tracked file would show in git status. The error names every tracked path.
 func refuseTracked(root string, paths []string) error {
-	args := append([]string{"-C", root, "ls-files", "-z", "--"}, paths...)
+	args := append([]string{"--literal-pathspecs", "-C", root, "ls-files", "-z", "--"}, paths...)
 	var stderr bytes.Buffer
 	cmd := exec.Command("git", args...)
 	cmd.Stderr = &stderr

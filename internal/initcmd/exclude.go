@@ -33,6 +33,7 @@ var excludeBase = []string{
 
 // excludeGlobs map a unit path prefix to the one anchored pattern that covers every unit below it.
 var excludeGlobs = []struct{ prefix, pattern string }{
+	{".lighthouse/", "/.lighthouse/"},
 	{".claude/hooks/lighthouse/", "/.claude/hooks/lighthouse/"},
 	{".claude/skills/lighthouse-", "/.claude/skills/lighthouse-*"},
 	{".claude/agents/lighthouse-", "/.claude/agents/lighthouse-*"},

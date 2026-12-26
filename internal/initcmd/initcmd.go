@@ -211,7 +211,6 @@ func execute(o Options) error {
 	names, desired, reqs, chosenPacks := collectChosen(all, chosen)
 	corePack := all["core"]
 	reportPacks(o, all, chosen, m, initialized, notes)
-	reportLocalSkips(o, initialized)
 	// A level with the labels flag acts as --labels on a first init or a switch;
 	// --create-labels is never implied.
 	lvFiles := levelFiles(chosenPacks)
@@ -252,6 +251,7 @@ func execute(o Options) error {
 	if err != nil {
 		return err
 	}
+	reportLocalSkips(o, initialized)
 
 	scanStand, blockStand, scanBlock, scanShipped := secretScanSetup(o.Packs, resolved)
 	dep := readDependabotKey(lookup, kind)

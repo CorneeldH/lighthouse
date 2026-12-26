@@ -11,6 +11,8 @@ import (
 	"testing"
 
 	"github.com/CorneeldH/lighthouse/internal/created"
+	"github.com/CorneeldH/lighthouse/internal/localinstall"
+	"github.com/CorneeldH/lighthouse/internal/packs"
 	"github.com/CorneeldH/lighthouse/internal/projectconfig"
 )
 
@@ -503,11 +505,11 @@ func TestUninstallLocalRestoresExcludeAndLocalFiles(t *testing.T) {
 	t.Run("user content stays", func(t *testing.T) {
 		root := committedRepo(t, nil)
 		writeExclude(t, root, "# mine\n*.swp\n")
-		write(t, root, "CLAUDE.local.md", "# Mine\n\nOwn text.\n")
-		write(t, root, ".claude/settings.local.json", "{\n  \"env\": {\n    \"MINE\": \"1\"\n  }\n}\n")
+		write(t, root, localinstall.Instructions, "# Mine\n\nOwn text.\n")
+		write(t, root, localinstall.Settings, "{\n  \"env\": {\n    \"MINE\": \"1\"\n  }\n}\n")
 		exBefore := excludeText(t, root)
-		mdBefore := read(t, root, "CLAUDE.local.md")
-		setBefore := read(t, root, ".claude/settings.local.json")
+		mdBefore := read(t, root, localinstall.Instructions)
+		setBefore := read(t, root, localinstall.Settings)
 		if r := run(t, root, "", localOpt); r.code != 0 {
 			t.Fatalf("init: rc %d\n%s", r.code, r.err)
 		}
@@ -517,11 +519,11 @@ func TestUninstallLocalRestoresExcludeAndLocalFiles(t *testing.T) {
 		if got := excludeText(t, root); got != exBefore {
 			t.Errorf("info/exclude = %q, want %q", got, exBefore)
 		}
-		if got := read(t, root, "CLAUDE.local.md"); strings.TrimSpace(got) != strings.TrimSpace(mdBefore) {
+		if got := read(t, root, localinstall.Instructions); strings.TrimSpace(got) != strings.TrimSpace(mdBefore) {
 			t.Errorf("CLAUDE.local.md = %q, want %q", got, mdBefore)
 		}
 		var gotSet, wantSet any
-		if err := json.Unmarshal([]byte(read(t, root, ".claude/settings.local.json")), &gotSet); err != nil {
+		if err := json.Unmarshal([]byte(read(t, root, localinstall.Settings)), &gotSet); err != nil {
 			t.Fatal(err)
 		}
 		_ = json.Unmarshal([]byte(setBefore), &wantSet)
@@ -537,7 +539,7 @@ func TestUninstallLocalRestoresExcludeAndLocalFiles(t *testing.T) {
 		if r := runUninstall(t, root); r.code != 0 {
 			t.Fatalf("uninstall: rc %d\n%s\n%s", r.code, r.out, r.err)
 		}
-		for _, rel := range []string{"CLAUDE.local.md", ".claude/settings.local.json", "lighthouse.toml"} {
+		for _, rel := range []string{localinstall.Instructions, localinstall.Settings, configPath} {
 			if exists(root, rel) {
 				t.Errorf("%s survived", rel)
 			}
@@ -556,21 +558,21 @@ func TestUninstallLocalRestoresExcludeAndLocalFiles(t *testing.T) {
 func TestUninstallLocalLeavesTrackedFiles(t *testing.T) {
 	const shared = "{\n  \"language\": \"dutch\"\n}\n"
 	root := committedRepo(t, map[string]string{
-		".claude/settings.json": shared,
-		agentsMDPath:            "# Rules\n",
-		"CLAUDE.md":             "# Claude\n",
+		settingsPath: shared,
+		agentsMDPath: "# Rules\n",
+		"CLAUDE.md":  "# Claude\n",
 	})
-	write(t, root, "lighthouse.toml", "[project]\nlanguage = \"nl\"\n")
+	write(t, root, configPath, "[project]\nlanguage = \"nl\"\n")
 	if r := run(t, root, "", localOpt); r.code != 0 {
 		t.Fatalf("init: rc %d\n%s", r.code, r.err)
 	}
-	if !strings.Contains(read(t, root, ".claude/settings.local.json"), `"language"`) {
+	if !strings.Contains(read(t, root, localinstall.Settings), `"language"`) {
 		t.Fatal("init wrote no language key into settings.local.json; the test proves nothing")
 	}
 	if r := runUninstall(t, root); r.code != 0 {
 		t.Fatalf("uninstall: rc %d\n%s\n%s", r.code, r.out, r.err)
 	}
-	if got := read(t, root, ".claude/settings.json"); got != shared {
+	if got := read(t, root, settingsPath); got != shared {
 		t.Errorf("tracked settings.json changed:\n%s", got)
 	}
 	if got := read(t, root, agentsMDPath); got != "# Rules\n" {
@@ -579,8 +581,8 @@ func TestUninstallLocalLeavesTrackedFiles(t *testing.T) {
 	if got := read(t, root, "CLAUDE.md"); got != "# Claude\n" {
 		t.Errorf("CLAUDE.md changed:\n%s", got)
 	}
-	if exists(root, ".claude/settings.local.json") {
-		t.Errorf("settings.local.json survived:\n%s", read(t, root, ".claude/settings.local.json"))
+	if exists(root, localinstall.Settings) {
+		t.Errorf("settings.local.json survived:\n%s", read(t, root, localinstall.Settings))
 	}
 }
 
@@ -625,26 +627,26 @@ func TestUninstallNormalKeptLineHasNoLocalWarning(t *testing.T) {
 // normal one: the tracked settings.json changes and the exclude block and local hooks stay.
 func TestUninstallLocalWithoutConfigStaysLocal(t *testing.T) {
 	const shared = "{\n  \"language\": \"dutch\"\n}\n"
-	root := committedRepo(t, map[string]string{".claude/settings.json": shared})
+	root := committedRepo(t, map[string]string{settingsPath: shared})
 	writeExclude(t, root, "# mine\n*.swp\n")
 	exBefore := excludeText(t, root)
-	write(t, root, "lighthouse.toml", "[project]\nlanguage = \"nl\"\n")
+	write(t, root, configPath, "[project]\nlanguage = \"nl\"\n")
 	if r := run(t, root, "", localOpt); r.code != 0 {
 		t.Fatalf("init: rc %d\n%s", r.code, r.err)
 	}
-	if err := os.Remove(filepath.Join(root, "lighthouse.toml")); err != nil {
+	if err := os.Remove(filepath.Join(root, configPath)); err != nil {
 		t.Fatal(err)
 	}
 	if r := runUninstall(t, root); r.code != 0 {
 		t.Fatalf("uninstall: rc %d\n%s\n%s", r.code, r.out, r.err)
 	}
-	if got := read(t, root, ".claude/settings.json"); got != shared {
+	if got := read(t, root, settingsPath); got != shared {
 		t.Errorf("tracked settings.json changed:\n%s", got)
 	}
 	if got := excludeText(t, root); got != exBefore {
 		t.Errorf("info/exclude = %q, want %q", got, exBefore)
 	}
-	if exists(root, ".claude/settings.local.json") || exists(root, "CLAUDE.local.md") {
+	if exists(root, localinstall.Settings) || exists(root, localinstall.Instructions) {
 		t.Error("local files survived")
 	}
 }
@@ -656,13 +658,46 @@ func TestUpgradeLocalWithoutConfigStaysLocal(t *testing.T) {
 	if r := run(t, root, "", localOpt); r.code != 0 {
 		t.Fatalf("init: rc %d\n%s", r.code, r.err)
 	}
-	if err := os.Remove(filepath.Join(root, "lighthouse.toml")); err != nil {
+	if err := os.Remove(filepath.Join(root, configPath)); err != nil {
 		t.Fatal(err)
 	}
 	run(t, root, "", func(o *Options) { o.Upgrade, o.Yes, o.Force = true, true, true })
-	for _, rel := range []string{".claude/settings.json", "AGENTS.md", ".gitignore"} {
+	for _, rel := range []string{settingsPath, "AGENTS.md", ".gitignore"} {
 		if exists(root, rel) {
 			t.Errorf("%s written by a run that must stay local", rel)
+		}
+	}
+}
+
+// Class: cli-output. At risk: the "local: skipped" line on stdout of a run that is refused
+// afterwards, so the user reads a report of an install that never happened.
+func TestLocalRefusalPrintsNoSkipLine(t *testing.T) {
+	root := committedRepo(t, map[string]string{configPath: "level = \"light\"\n"})
+	r := run(t, root, "", localOpt)
+	if r.code == 0 {
+		t.Fatal("want a refusal")
+	}
+	if strings.Contains(r.out, "local: skipped") {
+		t.Errorf("stdout of a refused run:\n%s", r.out)
+	}
+}
+
+// Class: filesystem. At risk: a unit path read as a git glob, so a pattern-like path matches
+// (or misses) tracked files it does not name.
+func TestRefuseTrackedIsLiteral(t *testing.T) {
+	root := committedRepo(t, map[string]string{"ab": "x\n", "a*": "x\n"})
+	err := refuseTracked(root, []string{"a*"})
+	if err == nil || !strings.Contains(err.Error(), "a*") || strings.Contains(err.Error(), "ab") {
+		t.Errorf("err = %v, want only a* named", err)
+	}
+}
+
+// Class: filesystem. At risk: one exclude line per file under .lighthouse/ next to the directory rule.
+func TestExcludeCollapsesLighthouseDir(t *testing.T) {
+	units := []packs.Unit{{Kind: packs.KindFile, Path: ".lighthouse/components.toml"}, {Kind: packs.KindFile, Path: ".lighthouse/scripts/a.py"}}
+	for _, p := range excludePaths(units, nil) {
+		if strings.HasPrefix(p, "/.lighthouse/") && p != "/.lighthouse/" && p != "/.lighthouse/work/" {
+			t.Errorf("exclude keeps %s next to /.lighthouse/", p)
 		}
 	}
 }
