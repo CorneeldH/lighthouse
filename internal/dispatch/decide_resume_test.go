@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/CorneeldH/lighthouse/internal/decision"
+	"github.com/CorneeldH/lighthouse/internal/forge"
 	"github.com/CorneeldH/lighthouse/internal/protocol"
 	"github.com/CorneeldH/lighthouse/internal/runs"
 )
@@ -154,6 +155,7 @@ func TestResumeDecideCeiling(t *testing.T) {
 	} {
 		in := resumeInput(t)
 		addRows(&in, tc.rows...)
+		addPR(&in, merged12[0])
 		if _, ok := resumeDecides(Decide(in)); ok != tc.want {
 			t.Errorf("%s: resume_decide planned %v, want %v", name, ok, tc.want)
 		}
@@ -241,6 +243,9 @@ func TestResumeDecideReachedFromPostFinishState(t *testing.T) {
 	}
 }
 
+// merged12 is PR 12 merged on head abc123, the merge of mergedRow.
+var merged12 = []forge.PR{{Number: 12, State: "MERGED", HeadSHA: "abc123"}}
+
 // resumeEvents gives one event per row of the issue, in history order: the decision as recorded,
 // Human only for an answer row on a human comment, Merge only for a merge pusher row that merged.
 // Red when a repair, permission, pushed or agent answer counts as Human, or another issue leaks in.
@@ -271,8 +276,34 @@ func TestResumeEvents(t *testing.T) {
 		"merge open":     {row: open, want: []decision.Event{{}}},
 		"other issue":    {row: other, want: nil},
 	} {
-		if got := resumeEvents([]runs.Row{tc.row}, 7); !reflect.DeepEqual(got, tc.want) {
+		if got := resumeEvents([]runs.Row{tc.row}, 7, merged12); !reflect.DeepEqual(got, tc.want) {
 			t.Errorf("%s: resumeEvents = %+v, want %+v", name, got, tc.want)
+		}
+	}
+}
+
+// A merge-keyed row that closed done is a merge only when the forge shows its PR merged on the
+// row's head, and only for a merge pusher row (command push): a row can close done without a
+// merge (closedIssue, green on a noMerge issue). Red when mergedByPusher trusts the outcome alone.
+func TestResumeEventsMergeNeedsMergedPR(t *testing.T) {
+	asDecision := mergedRow(64)
+	asDecision.Command = cmdDecision
+	for name, tc := range map[string]struct {
+		row  runs.Row
+		prs  []forge.PR
+		want bool
+	}{
+		"merged":       {row: mergedRow(51), prs: merged12, want: true},
+		"no PR":        {row: mergedRow(51)},
+		"PR open":      {row: mergedRow(51), prs: []forge.PR{{Number: 12, State: "OPEN", HeadSHA: "abc123"}}},
+		"PR closed":    {row: mergedRow(51), prs: []forge.PR{{Number: 12, State: "CLOSED", HeadSHA: "abc123"}}},
+		"other head":   {row: mergedRow(51), prs: []forge.PR{{Number: 12, State: "MERGED", HeadSHA: "def456"}}},
+		"other PR":     {row: mergedRow(51), prs: []forge.PR{{Number: 13, State: "MERGED", HeadSHA: "abc123"}}},
+		"not a pusher": {row: asDecision, prs: merged12},
+	} {
+		got := resumeEvents([]runs.Row{tc.row}, 7, tc.prs)
+		if len(got) != 1 || got[0].Merge != tc.want {
+			t.Errorf("%s: resumeEvents = %+v, want Merge %v", name, got, tc.want)
 		}
 	}
 }
@@ -291,7 +322,7 @@ func TestResumeEventsStartFailedCountsOnce(t *testing.T) {
 	}
 	second := failed
 	second.ID, second.Attempt, second.Decision, second.Outcome = 41, 2, "", runs.Handoff
-	if n := decision.ResumesSinceReset(resumeEvents([]runs.Row{failed, second}, 7)); n != 1 {
+	if n := decision.ResumesSinceReset(resumeEvents([]runs.Row{failed, second}, 7, nil)); n != 1 {
 		t.Errorf("ResumesSinceReset = %d, want 1", n)
 	}
 }

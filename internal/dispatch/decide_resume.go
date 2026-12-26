@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/CorneeldH/lighthouse/internal/decision"
+	"github.com/CorneeldH/lighthouse/internal/forge"
 	"github.com/CorneeldH/lighthouse/internal/protocol"
 	"github.com/CorneeldH/lighthouse/internal/runs"
 )
@@ -34,7 +35,7 @@ func (c issueCtx) resumeDecide() (planned, bool) {
 		return planned{}, false
 	}
 	key := decision.Key(decision.PointResume, decision.ObjectInvestigatedOf(inv.Comment.ID))
-	if c.spent(key) || decision.ResumeCeilingReached(resumeEvents(c.repo.History, c.it.Issue)) {
+	if c.spent(key) || decision.ResumeCeilingReached(resumeEvents(c.repo.History, c.it.Issue, c.it.PRs)) {
 		return planned{}, false
 	}
 	ret := c.returnedBefore(inv)
@@ -98,14 +99,15 @@ func (c issueCtx) returnedBefore(p *parsed) *parsed {
 // resumeEvents is the decision history of issue for the resume ceiling, one event per row in
 // history order. Human marks an answer row on a human comment (key answer:<id>, no agent decider);
 // a repair, permission or pushed row takes trigger answer too but never counts. Merge marks a
-// merge pusher row (key merge:<pr>:<head> or decision:workflow-merge:…) that merged (done).
-func resumeEvents(history []runs.Row, issue int) []decision.Event {
+// merge pusher row (key merge:<pr>:<head> or decision:workflow-merge:…) that merged: closed done
+// with its PR merged on that head among prs.
+func resumeEvents(history []runs.Row, issue int, prs []forge.PR) []decision.Event {
 	var out []decision.Event
 	for _, row := range history {
 		if row.Issue != issue {
 			continue
 		}
-		out = append(out, decision.Event{Decision: row.Decision, Human: humanAnswer(row), Merge: mergedByPusher(row)})
+		out = append(out, decision.Event{Decision: row.Decision, Human: humanAnswer(row), Merge: mergedByPusher(row, prs)})
 	}
 	return out
 }
@@ -120,10 +122,17 @@ func humanAnswer(row runs.Row) bool {
 	return !ok || d.Decider != decision.KindAgent
 }
 
-// mergedByPusher reports whether row is a merge pusher row that closed as done: its merge.
-func mergedByPusher(row runs.Row) bool {
-	_, _, _, ok := mergeRowKey(row.TriggerKey)
-	return ok && !row.Open && row.Outcome == runs.Done
+// mergedByPusher reports whether row is a merge pusher row (command push, a merge key) that
+// closed as done while prs show its PR merged on the row's head. Done alone is no proof: a tick
+// rule can close a push row done without a merge (closedIssue, green on a noMerge issue).
+func mergedByPusher(row runs.Row, prs []forge.PR) bool {
+	pr, head, _, ok := mergeRowKey(row.TriggerKey)
+	if !ok || !isPush(row) || row.Open || row.Outcome != runs.Done {
+		return false
+	}
+	return slices.ContainsFunc(prs, func(p forge.PR) bool {
+		return p.Number == pr && p.HeadSHA == head && p.State == "MERGED"
+	})
 }
 
 // resumePrompt is the prompt of the session a resume decision starts on issue: the Returned and
