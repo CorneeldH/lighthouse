@@ -1,7 +1,6 @@
 package reading
 
 import (
-	"sort"
 	"time"
 
 	"github.com/CorneeldH/lighthouse/internal/telemetry"
@@ -53,40 +52,52 @@ func (c *costSum) apply(u *ModelUsage) {
 	}
 }
 
+// UsageKey is the key of a usage sum: the model and the chain part the messages ran in.
+type UsageKey struct {
+	Model, ChainPart string
+}
+
 // UsageBetween sums messages with from <= At < to per model; a zero bound is
 // open. Cost is the sum of the costs the harness reported when every message of the
 // model has one; otherwise the sum of per-message estimates at each message's own
 // timestamp, where one unpriced message makes Cost nil for that model. A message with
 // a zero At (unparseable timestamp) falls outside any window with a non-zero from.
 func (r Reading) UsageBetween(from, to time.Time) map[string]ModelUsage {
-	out := map[string]ModelUsage{}
-	sums := map[string]*costSum{}
-	for _, m := range r.Messages {
-		if !from.IsZero() && m.At.Before(from) {
+	return sumUsage(r.Messages, from, to, func(m Message) string { return m.Model })
+}
+
+// UsageByPartBetween is UsageBetween per (model, chain part): the cost rules hold per key.
+func (r Reading) UsageByPartBetween(from, to time.Time) map[UsageKey]ModelUsage {
+	return sumUsage(r.Messages, from, to, func(m Message) UsageKey { return UsageKey{Model: m.Model, ChainPart: m.ChainPart} })
+}
+
+// inWindow says that from <= at < to, a zero bound being open.
+func inWindow(at, from, to time.Time) bool {
+	return (from.IsZero() || !at.Before(from)) && (to.IsZero() || at.Before(to))
+}
+
+// sumUsage sums the messages in the window per key; see UsageBetween.
+func sumUsage[K comparable](msgs []Message, from, to time.Time, key func(Message) K) map[K]ModelUsage {
+	out := map[K]ModelUsage{}
+	sums := map[K]*costSum{}
+	for _, m := range msgs {
+		if !inWindow(m.At, from, to) {
 			continue
 		}
-		if !to.IsZero() && !m.At.Before(to) {
-			continue
-		}
-		u := out[m.Model]
+		k := key(m)
+		u := out[k]
 		u.Tokens.Input += m.Tokens.Input
 		u.Tokens.Output += m.Tokens.Output
 		u.Tokens.CacheRead += m.Tokens.CacheRead
 		u.Tokens.CacheWrite5m += m.Tokens.CacheWrite5m
 		u.Tokens.CacheWrite1h += m.Tokens.CacheWrite1h
-		out[m.Model] = u
-		if sums[m.Model] == nil {
-			sums[m.Model] = &costSum{}
+		out[k] = u
+		if sums[k] == nil {
+			sums[k] = &costSum{}
 		}
-		sums[m.Model].add(m)
+		sums[k].add(m)
 	}
-	models := make([]string, 0, len(out))
-	for k := range out {
-		models = append(models, k)
-	}
-	sort.Strings(models)
-	for _, k := range models {
-		u := out[k]
+	for k, u := range out {
 		sums[k].apply(&u)
 		out[k] = u
 	}

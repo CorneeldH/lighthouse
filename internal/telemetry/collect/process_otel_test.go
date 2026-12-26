@@ -312,3 +312,56 @@ func TestDefaultBranchWindowDoesNotLink(t *testing.T) {
 		}
 	}
 }
+
+// partsUsage lists "chain_part input_tokens" of the usage rows of otelSID, by part.
+func partsUsage(t *testing.T, db *sql.DB) []string {
+	t.Helper()
+	rows, err := db.Query(`SELECT u.chain_part || ' ' || u.input_tokens FROM usage u
+		JOIN sessions s ON s.id = u.session_id WHERE s.session_key = ? ORDER BY u.chain_part`, otelSID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = rows.Close() }()
+	var out []string
+	for rows.Next() {
+		var s string
+		if err := rows.Scan(&s); err != nil {
+			t.Fatal(err)
+		}
+		out = append(out, s)
+	}
+	return out
+}
+
+// partedSess is windowedSess with one input token per message and the given part per message.
+func partedSess(parts ...string) Source {
+	mins := make([]int, len(parts))
+	for i := range parts {
+		mins[i] = i + 1
+	}
+	src := windowedSess(7, mins...)
+	for i, p := range parts {
+		src.Reading.Messages[i].ChainPart, src.Reading.Messages[i].Tokens.Input = p, 1
+	}
+	return src
+}
+
+func TestUsageRowPerChainPart(t *testing.T) {
+	db := openDB(t)
+	process(t, db, partedSess("", "spec_review", "spec_review", "lane"), otelOpts(t))
+	if got := partsUsage(t, db); !equalStrings(got, " 1", "lane 1", "spec_review 2") {
+		t.Errorf("usage per part = %v, want [ 1, lane 1, spec_review 2]", got)
+	}
+}
+
+// TestUsageOfAPartThatMovedIsPruned proves that a later pass whose window moved every message
+// out of the empty part leaves no stale row behind: the tokens count once.
+func TestUsageOfAPartThatMovedIsPruned(t *testing.T) {
+	db := openDB(t)
+	opt := otelOpts(t)
+	process(t, db, partedSess("", ""), opt)
+	process(t, db, partedSess("spec_review", "spec_review"), opt)
+	if got := partsUsage(t, db); !equalStrings(got, "spec_review 2") {
+		t.Errorf("usage per part = %v, want [spec_review 2]", got)
+	}
+}
