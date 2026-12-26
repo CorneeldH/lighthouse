@@ -1726,7 +1726,7 @@ host. Per kandidaat, in deze volgorde; de eerste dichte rem geeft de uitstelteks
 
 - Triage gebruikt dezelfde uitsteltekst voor de usage-rem.
 - **Geheugendruk.** De rem stelt een start of hervatting uit als de geheugendruk van de host hoog is,
-  ook als `MemAvailable` ruim genoeg is. Hij meet `some`/`full` niet maar alleen de regel `full` van
+  ook als `MemAvailable` ruim genoeg is. Hij leest niet de regel `some`, maar alleen de regel `full` van
   `/proc/pressure/memory` (PSI): het deel van de tijd dat alle taken tegelijk op geheugen wachten. Reden
   voor `full` boven `SwapFree`: swap die voor 98 % vol staat bij PSI 0.0 is een host die rustig loopt,
   en die mag de rem niet sluiten; de druk zelf is wat de host vertraagt. Reden voor `avg60` boven
@@ -1734,7 +1734,7 @@ host. Per kandidaat, in deze volgorde; de eerste dichte rem geeft de uitstelteks
   reageert te laat; een minuut volgt een aanhoudende toestand en negeert een piek. Dezelfde rem geldt
   niet voor een handmatige start, een run op een node, een lopende run (die wordt nooit gestopt) of een
   close- of post-actie. Een niet gemeten druk laat de rem open: een ontbrekend `/proc/pressure/memory`
-  (een kernel zonder PSI) zonder melding, een onleesbaar of onleesbaar-te-ontleden bestand met één
+  (een kernel zonder PSI) zonder melding, een onleesbaar of niet te ontleden bestand met één
   regel op stderr. Dat is een bewuste uitzondering op "niet gemeten sluit de rem" voor de andere
   remmen, omdat een host zonder PSI anders nooit meer start. De waarde 10.1 in de fixture van het
   issue is een aangenomen waarde en de standaard 5.0 is een gekozen waarde, niet afgeleid uit metingen.
