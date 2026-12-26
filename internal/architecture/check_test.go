@@ -66,11 +66,23 @@ func readRel(t *testing.T, root, rel string) string {
 
 func checkFindings(t *testing.T, root string) []string {
 	t.Helper()
-	res, err := Check(root, genCfg)
+	return checkFindingsWith(t, root, genCfg)
+}
+
+func checkFindingsWith(t *testing.T, root string, cfg Config) []string {
+	t.Helper()
+	res, err := Check(root, cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
 	return res.Findings
+}
+
+// retiredPlanningCfg is genCfg with the lighthouse repo's own retired directory.
+func retiredPlanningCfg() Config {
+	cfg := genCfg
+	cfg.Retired = []string{"docs/developer/planning/"}
+	return cfg
 }
 
 // wantFindings expects exactly the findings at the given "path:line" places, each containing
@@ -330,7 +342,7 @@ func TestCheckFileUnderRetiredPlanningDir(t *testing.T) {
 	root := cleanRoot(t, checkFiles())
 	edit(t, root, "docs/developer/planning/plans/2020-01-01-x.md", "old plan\n")
 	edit(t, root, "docs/developer/planning/specs/2020-01-01-x.md", "old spec\n")
-	wantFindings(t, checkFindings(t, root),
+	wantFindings(t, checkFindingsWith(t, root, retiredPlanningCfg()),
 		[2]string{"docs/developer/planning/plans/2020-01-01-x.md:1", "docs/developer/planning/"},
 		[2]string{"docs/developer/planning/specs/2020-01-01-x.md:1", "docs/developer/planning/"})
 }
@@ -338,7 +350,7 @@ func TestCheckFileUnderRetiredPlanningDir(t *testing.T) {
 func TestCheckPlanningDirLookalikeIsFine(t *testing.T) {
 	root := cleanRoot(t, checkFiles())
 	edit(t, root, "docs/developer/planning-notes.md", "not under the directory\n")
-	if got := checkFindings(t, root); len(got) != 0 {
+	if got := checkFindingsWith(t, root, retiredPlanningCfg()); len(got) != 0 {
 		t.Fatalf("want none, got:\n%s", strings.Join(got, "\n"))
 	}
 }
@@ -536,25 +548,70 @@ func TestCheckMissingFactoryStaysFindingInLighthouse(t *testing.T) {
 	}
 }
 
-// Classification: logic. Fails when the retired planning directory is reported outside the lighthouse repo.
-func TestCheckRetiredDirOnlyInLighthouse(t *testing.T) {
+// Classification: logic. Fails when the retired directory is reported without [paths] retired, or not reported with it.
+func TestCheckRetiredDirFollowsConfig(t *testing.T) {
 	const retired = "docs/developer/planning/x.md"
 	root := cleanRoot(t, checkFiles())
 	edit(t, root, retired, "old\n")
-	if got := checkFindings(t, root); !hasFinding(got, retired+":1") {
-		t.Errorf("in lighthouse: want a finding, got %v", got)
+	if got := checkFindings(t, root); hasFinding(got, retired) {
+		t.Errorf("without [paths] retired: want no finding, got %v", got)
 	}
-	plain := fixtureRepo(t, noGoFiles())
-	if _, err := Generate(plain, noAreasCfg); err != nil {
+	if got := checkFindingsWith(t, root, retiredPlanningCfg()); !hasFinding(got, retired+":1") {
+		t.Errorf("with [paths] retired: want a finding, got %v", got)
+	}
+}
+
+// retiredRepo is a repo without go.mod and cmd/lighthouse, generated clean, with one tracked file under docs/specs/.
+func retiredRepo(t *testing.T, withFile bool) (string, Config) {
+	t.Helper()
+	cfg := Config{Dir: "docs/architecture", Repo: "o/r", Retired: []string{"docs/specs/"}}
+	root := fixtureRepo(t, noGoFiles())
+	if _, err := Generate(root, cfg); err != nil {
 		t.Fatal(err)
 	}
-	edit(t, plain, retired, "old\n")
-	res, err := Check(plain, noAreasCfg)
-	if err != nil {
-		t.Fatal(err)
+	if withFile {
+		edit(t, root, "docs/specs/a.md", "old\n")
 	}
-	if len(res.Findings) != 0 {
-		t.Errorf("without cmd/lighthouse: want none, got %v", res.Findings)
+	return root, cfg
+}
+
+// Classification: logic. Fails when a repo without Go stops reporting a tracked file under a retired directory.
+func TestRetiredDirReportsTrackedFileWithoutGoMod(t *testing.T) {
+	root, cfg := retiredRepo(t, true)
+	got := checkFindingsWith(t, root, cfg)
+	wantFindings(t, got, [2]string{"docs/specs/a.md:1", "file under docs/specs/: the directory is retired (see [paths] retired in lighthouse.toml)"})
+}
+
+// Classification: logic. Fails when a clean repo with a retired directory gets a finding.
+func TestRetiredDirCleanWithoutTrackedFile(t *testing.T) {
+	root, cfg := retiredRepo(t, false)
+	if got := checkFindingsWith(t, root, cfg); len(got) != 0 {
+		t.Fatalf("want none, got %v", got)
+	}
+}
+
+// Classification: logic. Fails when a retired entry matches a sibling directory with the same prefix.
+func TestRetiredDirMatchesOnDirectoryBoundary(t *testing.T) {
+	root, cfg := retiredRepo(t, false)
+	cfg.Retired = []string{"docs/old"}
+	edit(t, root, "docs/older/x.md", "x\n")
+	if got := checkFindingsWith(t, root, cfg); len(got) != 0 {
+		t.Fatalf("docs/older: want none, got %v", got)
+	}
+	edit(t, root, "docs/old/x.md", "x\n")
+	wantFindings(t, checkFindingsWith(t, root, cfg), [2]string{"docs/old/x.md:1", "docs/old/"})
+}
+
+// Classification: logic. Fails when a backslash in a retired entry is read as a path separator on Unix.
+func TestRetiredDirKeepsBackslashLiteral(t *testing.T) {
+	if filepath.Separator == '\\' {
+		t.Skip("a backslash is a separator here")
+	}
+	root, cfg := retiredRepo(t, false)
+	cfg.Retired = []string{`docs\old`}
+	edit(t, root, "docs/old/x.md", "x\n")
+	if got := checkFindingsWith(t, root, cfg); len(got) != 0 {
+		t.Fatalf("want none, got %v", got)
 	}
 }
 
@@ -604,5 +661,29 @@ func TestGenerateKeepsCRLFOfFactory(t *testing.T) {
 	}
 	if got := factoryOnly(t, root); len(got) != 0 {
 		t.Errorf("want none, got %v", got)
+	}
+}
+
+// Classification: logic. Fails when lighthouse.toml of this repo stops listing docs/developer/planning/ in [paths] retired.
+func TestLighthouseRepoRefusesRetiredPlanning(t *testing.T) {
+	cfg, err := ReadConfig("../..")
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, d := range cfg.Retired {
+		if d == "docs/developer/planning/" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("lighthouse.toml [paths] retired = %v, want docs/developer/planning/", cfg.Retired)
+	}
+	var got []string
+	checkRetiredDir(&Repo{Config: cfg, Tracked: []string{"docs/developer/planning/x.md"}}, func(p string, line int, format string, args ...any) {
+		got = append(got, p+":"+strconv.Itoa(line))
+	})
+	if len(got) != 1 || got[0] != "docs/developer/planning/x.md:1" {
+		t.Errorf("findings = %v, want [docs/developer/planning/x.md:1]", got)
 	}
 }

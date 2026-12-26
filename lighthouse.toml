@@ -44,6 +44,10 @@ strategy = "docs/developer/strategie.md"
 architecture = "docs/architecture"
 specs = ".lighthouse/work/specs"
 plans = ".lighthouse/work/plans"
+retired = ["docs/developer/planning/"]
+
+[components]
+"architecture-check" = "off"
 
 [test_gate]
 # `lighthouse gate go`, gate_python.py and `lighthouse gate node` choose the Go packages, the

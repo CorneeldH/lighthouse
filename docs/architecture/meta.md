@@ -128,9 +128,9 @@ SHA. A manual merge by a person bypasses it.
   of a comment chain on the issue; the issue is the archive, the file the workplace, and
   `post-artefact fetch` restores the file from the chain. What stays true after the merge goes to
   `docs/architecture/<area>.md` in the same PR as the code, and `write-pr` checks that with
-  `lighthouse architecture affected`. The old planning map `planning/` under `docs/developer/` is
-  gone: its specs and plans were processed into the area docs and then deleted (#835). Domain
-  terms are defined once in the [glossary](../woordenlijst.md); the docs refer to it.
+  `lighthouse architecture affected`. `architecture check` also refuses tracked files under `[paths] retired`,
+  `init` notes a tracked `paths.specs` or `paths.plans`, and the workflow `architecture-check` runs it in CI from
+  `standard` ([steps](../levende-docs.md)). The old `planning/` map is gone (#835). Terms: [glossary](../woordenlijst.md).
 - **Pins without a PATH tool.** A `kind = "tool"` pin with a `version_url` measures the local
   version over HTTP (`internal/pins`, `MeasureToolHTTP`) instead of `<command> version`, as
   `[pins.agentsview]` does for a containerised agentsview. `[agentsview] url` in `host.toml`

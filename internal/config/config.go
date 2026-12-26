@@ -110,6 +110,7 @@ var schema = []struct{ key, kind string }{
 	{"paths.strategy", kStr},
 	{"paths.glossary", kStr},
 	{"paths.architecture", kStr},
+	{"paths.retired", kStrs},
 	{"paths.labels", kStr},
 	{"paths.search_dirs", kStrs},
 	{"paths.mirror_exceptions", kStr},

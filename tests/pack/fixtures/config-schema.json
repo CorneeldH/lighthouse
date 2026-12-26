@@ -41,6 +41,10 @@
    "str"
   ],
   [
+   "paths.retired",
+   "list[str]"
+  ],
+  [
    "paths.labels",
    "str"
   ],
