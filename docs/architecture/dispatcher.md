@@ -182,6 +182,7 @@ Decision comment plus that row: the comment is posted before the action, and a f
 - A PR settles a run only when merged or closed after the run started, fixture `pr-merged-before-run` of `internal/dispatch/decide_test.go:TestDecideFixtures`.
 - The return is posted before the stop, and a failed stop keeps the row open without a second post, `internal/dispatch/apply_test.go:TestApplyReturnRunStopFailsKeepsRowOpen`.
 - The next tick finishes a half-written return instead of posting a second one, `internal/dispatch/apply_test.go:TestApplyReturnHalfWrittenFinishes`.
+- A close check that ends without Handoff or Question reads its issue again before apply posts the Returned: a closed issue ends the run as `done` without a Returned, an unreadable issue defers the action, `internal/dispatch/apply_test.go:TestApplyCloseCheckReturnOnIssueClosedSinceGatherEndsDone`, `internal/dispatch/apply_test.go:TestApplyCloseCheckReturnOnOpenIssueStillReturns` and `internal/dispatch/apply_test.go:TestApplyCloseCheckReturnWithUnreadableIssueWaits` (#1192).
 - A `To do` issue without the tick's own Parked is never picked up, `internal/dispatch/decide_test.go:TestDecideToDoWithoutOwnParkedUntouched`.
 - A `Controller` issue without a next step is returned after three full evaluations, `internal/dispatch/decide_idle_test.go:TestIdleThreeEvaluationsReturn`.
 - A failed repost of a Handoff or Question defers instead of failing the tick, `internal/dispatch/apply_test.go:TestApplyRepostFailureDefers`.
