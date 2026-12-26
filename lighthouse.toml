@@ -67,6 +67,13 @@ bot_login = "paia-bot[bot]"
 # entire's checkpoint refs and shadow branches (#194): no PR, never merged, never cleanable.
 protected_refs = ["entire/*"]
 
+[codex_usage]
+# Tijdelijk uit: het ChatGPT-budget gaat naar de Strix-pentest van ceferonl/polder#365.
+# Bij drempel 0 kiest `lighthouse codex-usage budget` altijd de fallback, dus Claude reviewt.
+# Terug na de pentest: haal deze tabel weg.
+review_pct_session = 0
+review_pct_week = 0
+
 [usage_guard]
 controller = true
 resume = true
