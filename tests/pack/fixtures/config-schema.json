@@ -295,6 +295,18 @@
   [
    "init.dependabot",
    "bool"
+  ],
+  [
+   "demo_video.dir",
+   "str"
+  ],
+  [
+   "demo_video.voice_id",
+   "str"
+  ],
+  [
+   "demo_video.model_id",
+   "str"
   ]
  ],
  "defaults": {
@@ -362,7 +374,10 @@
    "dependabot",
    "dependency-review",
    "codeql"
-  ]
+  ],
+  "demo_video.dir": "demo-videos",
+  "demo_video.voice_id": "gCJROUe9eMZaWlhNj1z0",
+  "demo_video.model_id": "eleven_v4"
  },
  "base_keys": [
   "forge.kind",

@@ -355,5 +355,18 @@
     "workflows": [],
     "hooks": [],
     "extra": []
+  },
+  {
+    "name": "demo-video",
+    "proposed_when": "only with --pack demo-video",
+    "detect": [],
+    "skills": [
+      "demo-video"
+    ],
+    "standard_skills": [],
+    "agents": [],
+    "workflows": [],
+    "hooks": [],
+    "extra": []
   }
 ]

@@ -33,6 +33,9 @@ betrouwbaar door bewijs, niet door hem soepeler te zetten tot hij groen is.
   [directe imports](https://github.com/CorneeldH/lighthouse/issues/383)).
 - **N3** Nieuwe Python buiten `pack/python`; de bash-hooks van de taalpakketten blijven bash rond hun
   linter ([zonder Python](https://github.com/CorneeldH/lighthouse/pull/286)).
+  Uitzondering: `pack/demo-video` heeft eigen Python (de motor van de demo-videoskill). Het pack is
+  vrijwillig: alleen wie het aanzet heeft `uv` nodig, en de hooks en poorten blijven zonder nieuwe
+  Python.
 - **N4** De taalneutrale testskill en de hooks van `pack/core` → core; een pack zet daar geen
   taalspecifieke inhoud in
   ([testskill](https://github.com/CorneeldH/lighthouse/pull/43),

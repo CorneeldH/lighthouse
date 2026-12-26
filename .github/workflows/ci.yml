@@ -171,7 +171,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.pack-python == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -190,10 +190,19 @@ jobs:
       # they run here and are skipped in go-e2e (needUV in e2e/e2e_test.go fails without uv under CI).
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       - run: uv sync --locked
+      # The tests of pack/demo-video (#1160) marked needs_ffmpeg and needs_chromium fail in CI when
+      # the tool is missing, so this job installs both. The runner image ships the Microsoft apt
+      # repo, which answers 403 on `apt-get update`; the Chromium libraries need none of it.
+      - name: Remove the Microsoft apt source
+        run: sudo rm -f /etc/apt/sources.list.d/microsoft-prod.* /etc/apt/sources.list.d/microsoft*.list /etc/apt/sources.list.d/microsoft*.sources
+      - name: Install ffmpeg
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
+      - name: Install Chromium for Playwright
+        run: uv run playwright install --with-deps chromium
       # `-n auto` (pytest-xdist): one worker per vCPU the runner has, 4 on ubuntu-latest for a
       # public repo. A fixed count would oversubscribe a smaller runner. Locally, a plain
       # `uv run pytest -q` stays serial.
-      - run: uv run pytest -n auto tests/pack/python/
+      - run: uv run pytest -n auto tests/pack/python/ tests/pack/demo_video/
       - run: go test -race -shuffle=on -tags e2e ./e2e/ -run 'TestRedTestBlocksCommit|TestRedCommitComesBackAfter|TestDefaultCommandWithoutPytest' -v
 
   # Split per the measurements in #131 (issuecomment-6541734664, -6541786347): setup 13 s,
@@ -261,8 +270,9 @@ jobs:
       # and a backslash, so a test that breaks on such a temp path fails here (spec 2026-12-06-vijandige-tmpdir-design, #651).
       - name: hostile TMPDIR
         run: mkdir "$RUNNER_TEMP/real" && ln -s real "$RUNNER_TEMP/lh link\\x"
-      # Same flags as the Go part of [test_gate] command; internal/repopins/workflows_test.go pins it.
-      - run: go test -race -shuffle=on ./...
+      # Deliberately without -race (#1118): the race suite runs after the merge on main, go-race.yml;
+      # internal/repopins/workflows_test.go pins both.
+      - run: go test -shuffle=on ./...
         env:
           TMPDIR: '${{ runner.temp }}/lh link\x'
           GOTMPDIR: '${{ runner.temp }}/lh link\x'
