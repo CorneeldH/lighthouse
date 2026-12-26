@@ -94,6 +94,7 @@ type fakeForge struct {
 	labels      []string
 	status      string
 	editErr     error
+	issueErr    error // fails Issue
 	// The comments of every issue and the role per login, for a chain a start reads.
 	comments  []protocol.Comment
 	issueBody string // the body Issue gives
@@ -111,6 +112,9 @@ func (p *fakeForge) Role(_ context.Context, login string) (string, error) {
 
 func (p *fakeForge) Issue(_ context.Context, number int) (forge.Issue, error) {
 	p.log.add("Issue")
+	if p.issueErr != nil {
+		return forge.Issue{}, p.issueErr
+	}
 	state := "open"
 	if p.closedIssue {
 		state = "closed"
@@ -1330,6 +1334,66 @@ func TestApplyReturnRunPostsThenStopsThenCloses(t *testing.T) {
 	rows := h.history(t)
 	if rows[0].Open || rows[0].Outcome != runs.Returned || rows[0].Reason != "geen activiteit in max_wait" {
 		t.Errorf("row = %+v, want closed as returned with the reason text", rows[0])
+	}
+}
+
+func closecheckReturn(id int64) Action {
+	a := returnRun(id)
+	a.Reason = "reason_closecheck_open"
+	a.Stop = true
+	return a
+}
+
+// The issue closed between the gather and the apply: the close check proved its criteria, so
+// the run ends as done and no Returned goes on the closed issue (#1192).
+func TestApplyCloseCheckReturnOnIssueClosedSinceGatherEndsDone(t *testing.T) {
+	h := newHarness(t)
+	id := h.seedWorkplace(t, "ws-1", "key-1")
+	h.poster(applyRepo).closedIssue = true
+	if _, err := Apply(context.Background(), h.env, []Action{closecheckReturn(id)}); err != nil {
+		t.Fatalf("Apply: %v", err)
+	}
+	if got := h.poster(applyRepo).bodies; len(got) != 0 {
+		t.Errorf("posted %q, want no Returned", got)
+	}
+	if rows := h.history(t); rows[0].Open || rows[0].Outcome != runs.Done {
+		t.Errorf("row = %+v, want closed as done", rows[0])
+	}
+}
+
+// A close check that ended while the issue is open still gives back: criteria open.
+func TestApplyCloseCheckReturnOnOpenIssueStillReturns(t *testing.T) {
+	h := newHarness(t)
+	id := h.seedWorkplace(t, "ws-1", "key-1")
+	if _, err := Apply(context.Background(), h.env, []Action{closecheckReturn(id)}); err != nil {
+		t.Fatalf("Apply: %v", err)
+	}
+	if got := h.poster(applyRepo).bodies; len(got) != 1 || !strings.Contains(got[0], "🤖 Teruggegeven") {
+		t.Errorf("posted %q, want one Returned", got)
+	}
+	if rows := h.history(t); rows[0].Open || rows[0].Outcome != runs.Returned {
+		t.Errorf("row = %+v, want closed as returned", rows[0])
+	}
+}
+
+// Without a fresh read of the issue the tick does not give it back: the run stays open and the
+// action is deferred to the next tick.
+func TestApplyCloseCheckReturnWithUnreadableIssueWaits(t *testing.T) {
+	h := newHarness(t)
+	id := h.seedWorkplace(t, "ws-1", "key-1")
+	h.poster(applyRepo).issueErr = errors.New("forge down")
+	res, err := Apply(context.Background(), h.env, []Action{closecheckReturn(id)})
+	if err != nil {
+		t.Fatalf("Apply: %v, want no action error", err)
+	}
+	if got := h.poster(applyRepo).bodies; len(got) != 0 {
+		t.Errorf("posted %q, want no Returned", got)
+	}
+	if rows := h.history(t); !rows[0].Open {
+		t.Errorf("row = %+v, want still open", rows[0])
+	}
+	if len(res.Deferred) != 1 {
+		t.Errorf("Deferred = %q, want one entry", res.Deferred)
 	}
 }
 
