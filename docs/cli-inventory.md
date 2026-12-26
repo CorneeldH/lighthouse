@@ -147,6 +147,8 @@ Generated from the cobra tree by `TestCLIInventory`; do not edit by hand. Each c
 | `protocol robot` | no | it prints one fixed line, the robot that opens a protocol comment | yes | yes | none |
 | `push-workflows` | no | a step of a controller run that tick starts; it pushes and posts on the forge | yes | yes | none |
 | `questions` | no | flag | yes | yes | none |
+| `questions measure` | no | it prints counts per kind and outcome as plain text; the verdict is a word per kind | yes | yes | none |
+| `questions rights` | no | it prints one `<kind> ask\|self` line per kind; the line is the structure | yes | yes | none |
 | `red-cause` | no | default | yes | yes | none |
 | `releases` | no | default | yes | yes | none |
 | `report` | no | flag | yes | yes | none |
