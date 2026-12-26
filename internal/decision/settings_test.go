@@ -1,6 +1,7 @@
 package decision
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -138,7 +139,7 @@ func TestEffectiveCIRerun(t *testing.T) {
 // fault line, or when workflow-push and workflow-merge stop needing reviewers.
 func TestEffectiveQuestionAgentNeedsJudge(t *testing.T) {
 	judge := &hostconfig.QuestionJudge{}
-	const fault = "question: decider agent needs [dispatch.question_judge] in host.toml"
+	const fault = "question: decider agent needs [dispatch.question_judge] or [dispatch.judges.question] in host.toml"
 	cases := []struct {
 		name, point, toml string
 		host              *hostconfig.WorkflowPush
@@ -178,11 +179,60 @@ func TestResumeEffectiveWithoutSettingIsHuman(t *testing.T) {
 func TestResumeAgentNeedsQuestionJudge(t *testing.T) {
 	s := mustSettings(t, "[decisions.resume]\ndecider = \"agent\"\n")
 	got, err := Effective(PointResume, s, hostWith(hostconfig.ReviewShadow, 1), nil)
-	const fault = "resume: decider agent needs [dispatch.question_judge] in host.toml"
+	const fault = "resume: decider agent needs [dispatch.question_judge] or [dispatch.judges.resume] in host.toml"
 	if got != KindHuman || err == nil || err.Error() != fault {
 		t.Errorf("no judge: %s, %v; want human, %q", got, err, fault)
 	}
 	got, err = Effective(PointResume, s, nil, &hostconfig.QuestionJudge{})
+	if got != KindAgent || err != nil {
+		t.Errorf("judge: %s, %v; want agent, nil", got, err)
+	}
+}
+
+// Red when ParseSettings drops the kinds of adopt, keeps them unsorted or duplicated, or stops
+// reading decider next to kinds.
+func TestParseSettingsAdoptKinds(t *testing.T) {
+	s := mustSettings(t, "[decisions.adopt]\ndecider = \"agent\"\nkinds = [\"reflect\", \"architecture-scan\", \"reflect\"]\n")
+	if s.Deciders[PointAdopt] != KindAgent || s.Errs[PointAdopt] != nil {
+		t.Fatalf("adopt = %v, %v; want agent, no error", s.Deciders[PointAdopt], s.Errs[PointAdopt])
+	}
+	if want := []string{"architecture-scan", "reflect"}; !slices.Equal(s.AdoptKinds, want) {
+		t.Errorf("AdoptKinds = %v, want %v", s.AdoptKinds, want)
+	}
+}
+
+// Red when a kinds fault goes unreported: an unknown job, kinds on another point, an agent
+// without kinds. Kinds without decider agent stays valid.
+func TestParseSettingsAdoptKindsInvalid(t *testing.T) {
+	cases := []struct{ name, point, toml, want string }{
+		{"unknown job", "adopt", "decider = \"agent\"\nkinds = [\"design-metrics\"]", "design-metrics"},
+		{"allowed set named", "adopt", "decider = \"agent\"\nkinds = [\"design-metrics\"]", "architecture-scan"},
+		{"other point", "resume", "decider = \"agent\"\nkinds = [\"reflect\"]", "kinds is only for adopt"},
+		{"agent without kinds", "adopt", "decider = \"agent\"", "kinds is missing"},
+		{"agent empty kinds", "adopt", "decider = \"agent\"\nkinds = []", "kinds is missing"},
+	}
+	for _, c := range cases {
+		s := mustSettings(t, "[decisions."+c.point+"]\n"+c.toml+"\n")
+		err := s.Errs[c.point]
+		if err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%s: err = %v, want it to contain %q", c.name, err, c.want)
+		}
+	}
+	s := mustSettings(t, "[decisions.adopt]\ndecider = \"human\"\nkinds = [\"reflect\"]\n")
+	if s.Errs[PointAdopt] != nil || !slices.Equal(s.AdoptKinds, []string{"reflect"}) {
+		t.Errorf("human with kinds: %v, %v; want valid", s.Errs[PointAdopt], s.AdoptKinds)
+	}
+}
+
+// Red when adopt checks the reviewers instead of the judge, or loses the fault line.
+func TestEffectiveAdoptAgentNeedsJudge(t *testing.T) {
+	s := mustSettings(t, "[decisions.adopt]\ndecider = \"agent\"\nkinds = [\"reflect\"]\n")
+	got, err := Effective(PointAdopt, s, hostWith(hostconfig.ReviewShadow, 1), nil)
+	if got != KindHuman || err == nil ||
+		!strings.Contains(err.Error(), "[dispatch.judges.adopt]") || !strings.Contains(err.Error(), "[dispatch.question_judge]") {
+		t.Errorf("no judge: %s, %v; want human and an error naming [dispatch.judges.adopt] and [dispatch.question_judge]", got, err)
+	}
+	got, err = Effective(PointAdopt, s, nil, &hostconfig.QuestionJudge{})
 	if got != KindAgent || err != nil {
 		t.Errorf("judge: %s, %v; want agent, nil", got, err)
 	}

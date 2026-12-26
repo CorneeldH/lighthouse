@@ -713,6 +713,7 @@ func applyActions(ctx context.Context, env tickEnv, db *sql.DB, cfg hostconfig.D
 	// Apply's joined error is dropped on purpose: the same errors are in res.Failed, per
 	// repo: the callers write their apply lines from it, and tick decides which fingerprints
 	// it saves.
+	judges := env.judgesOf(cfg)
 	res, _ := dispatch.Apply(ctx, dispatch.Env{
 		DB:             db,
 		Forge:          func(slug string) forge.Forge { return forges[slug] },
@@ -740,8 +741,9 @@ func applyActions(ctx context.Context, env tickEnv, db *sql.DB, cfg hostconfig.D
 		StartPusher:    env.startPusher(dir),
 		RepoDir:        func(slug string) string { return repos[slug].Dir },
 		ClassifyAnswer: env.lazyClassifier(),
-		JudgeQuestion:  env.lazyQuestionJudge(cfg.QuestionJudge),
-		JudgeResume:    env.lazyResumeJudge(cfg.QuestionJudge),
+		JudgeQuestion:  judges.question,
+		JudgeResume:    judges.resume,
+		JudgeAdopt:     judges.adopt,
 		WorkPaths: func(slug string) dispatch.WorkPaths {
 			return dispatch.WorkPaths{Specs: repos[slug].SpecsDir, Plans: repos[slug].PlansDir}
 		},

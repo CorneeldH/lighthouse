@@ -55,6 +55,7 @@ type NodeSlots struct {
 // totals, but counts for memory and cpu. The starts are tested against the brake after subtracting
 // the slots the closes in ps free (freed); b itself stays the measurement.
 func (b *Brake) apply(ps []planned) []planned {
+	ps = b.withoutHeldAdopt(ps)
 	out := make([]planned, 0, len(ps))
 	eff := b.freed(ps)
 	var n admitCount

@@ -152,6 +152,7 @@ func (r *builder) addLine(line, name string, sidechain bool, lineNo int, index m
 		e.Skill = r.skillOf(l.Type, l.Message.Content)
 		e.Branch, e.Issue = l.GitBranch, issueOf(l.Type, l.Message.Content)
 		e.Writes, e.Asks, e.Results = toolTraffic(l.Message.Content)
+		e.Signals = scopeSignals(l.Type, l.Message.Content)
 	}
 	r.Entries = append(r.Entries, e)
 	if l.Type != "assistant" || l.Message == nil || l.Message.Usage == nil {

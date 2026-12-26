@@ -1,0 +1,1 @@
+{"status":"ok","findings":[],"details":{"rows":[{"ac":"1. one","outcome":"evidence_holds","detail":"exit code 0, `wereld` found"},{"ac":"4. four","outcome":"evidence_after_pr_unmeasured","detail":"runs only after the PR"}]}}

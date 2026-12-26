@@ -63,9 +63,26 @@ type Dispatch struct {
 	Workplace         string        // workplace adapter: WorkplaceKennForge or WorkplaceLocal
 	Forge             DispatchForge
 	Profiles          map[string]Profile
-	Nodes             map[string]Node // [dispatch.nodes.<name>]; nil without nodes
-	WorkflowPush      *WorkflowPush   // [dispatch.workflow_push]; nil switches the route off
-	QuestionJudge     *QuestionJudge  // [dispatch.question_judge]; nil without the table
+	Nodes             map[string]Node           // [dispatch.nodes.<name>]; nil without nodes
+	WorkflowPush      *WorkflowPush             // [dispatch.workflow_push]; nil switches the route off
+	QuestionJudge     *QuestionJudge            // [dispatch.question_judge]; nil without the table
+	Judges            map[string]*QuestionJudge // [dispatch.judges.<point>]; nil without tables
+}
+
+// judgePoints are the decision points whose agent decider is a judge, so [dispatch.judges.<point>]
+// may exist for them. A test in internal/cli keeps it equal to the points of decision that run a judge.
+var judgePoints = []string{"question", "resume", "adopt"}
+
+// JudgePoints returns a copy of judgePoints.
+func JudgePoints() []string { return slices.Clone(judgePoints) }
+
+// JudgeOf is the judge of a decision point: its own [dispatch.judges.<point>] table, else the
+// shared [dispatch.question_judge], else nil.
+func (d Dispatch) JudgeOf(point string) *QuestionJudge {
+	if j := d.Judges[point]; j != nil {
+		return j
+	}
+	return d.QuestionJudge
 }
 
 // QuestionJudge is [dispatch.question_judge]: how the judge of the question decision point runs.
@@ -255,6 +272,8 @@ type rawDispatch struct {
 
 	WorkflowPush  *rawWorkflowPush  `toml:"workflow_push"`
 	QuestionJudge *rawQuestionJudge `toml:"question_judge"`
+
+	Judges map[string]rawQuestionJudge `toml:"judges"`
 }
 
 // rawQuestionJudge is the [dispatch.question_judge] table as decoded.
@@ -555,20 +574,41 @@ func loadWorkflowPush(d *Dispatch, r rawDispatch) error {
 }
 
 func loadQuestionJudge(d *Dispatch, r rawDispatch) error {
-	q := r.QuestionJudge
-	if q == nil {
-		return nil
+	if r.QuestionJudge != nil {
+		qj, err := buildJudge("dispatch.question_judge", *r.QuestionJudge)
+		if err != nil {
+			return err
+		}
+		d.QuestionJudge = qj
 	}
+	for _, point := range slices.Sorted(maps.Keys(r.Judges)) {
+		key := "dispatch.judges." + point
+		if !slices.Contains(judgePoints, point) {
+			return fmt.Errorf("%s: %q is not a decision point with a judge (one of %v)", key, point, judgePoints)
+		}
+		qj, err := buildJudge(key, r.Judges[point])
+		if err != nil {
+			return err
+		}
+		if d.Judges == nil {
+			d.Judges = map[string]*QuestionJudge{}
+		}
+		d.Judges[point] = qj
+	}
+	return nil
+}
+
+// buildJudge turns a decoded judge table into a QuestionJudge, with a leading ~ of settings expanded.
+func buildJudge(key string, q rawQuestionJudge) (*QuestionJudge, error) {
 	qj := &QuestionJudge{Env: q.Env}
 	if q.Settings != nil {
 		home, err := os.UserHomeDir()
 		if err != nil || home == "" {
-			return fmt.Errorf("dispatch.question_judge.settings: home directory unknown, cannot expand ~: %v", err)
+			return nil, fmt.Errorf("%s.settings: home directory unknown, cannot expand ~: %v", key, err)
 		}
 		qj.Settings = expandHome(*q.Settings, home)
 	}
-	d.QuestionJudge = qj
-	return nil
+	return qj, nil
 }
 
 // buildTokenFiles validates [dispatch.workflow_push.token_files] and returns it keyed by the
@@ -807,11 +847,15 @@ type Telemetry struct {
 	// ProposalsRepo is the owner/name of the repo that gets one issue per version change; ""
 	// is off. It must be a repo of [dispatch] repos, which the tick checks.
 	ProposalsRepo string
+	// OtelDir is the absolute directory of the OTLP/JSON files that `lighthouse telemetry
+	// collect` reads; "" is off.
+	OtelDir string
 }
 
 // rawTelemetry is the [telemetry] table as decoded.
 type rawTelemetry struct {
 	ProposalsRepo *string `toml:"proposals_repo"`
+	OtelDir       *string `toml:"otel_dir"`
 }
 
 // LoadTelemetry reads the [telemetry] table of the host.toml at path. A missing file, an empty
@@ -844,7 +888,25 @@ func LoadTelemetry(path string) (Telemetry, error) {
 		}
 		t.ProposalsRepo = *p
 	}
+	if t.OtelDir, err = absoluteOtelDir(raw.Telemetry.OtelDir); err != nil {
+		return Telemetry{}, err
+	}
 	return t, nil
+}
+
+// ErrOtelDir is the error of a telemetry.otel_dir that is not an absolute path; its text is the
+// key.
+var ErrOtelDir = errors.New("telemetry.otel_dir")
+
+// absoluteOtelDir is the otel_dir value, "" when absent; a relative path is an error.
+func absoluteOtelDir(d *string) (string, error) {
+	if d == nil || *d == "" {
+		return "", nil
+	}
+	if !filepath.IsAbs(*d) {
+		return "", fmt.Errorf("%w: %q is not an absolute path", ErrOtelDir, *d)
+	}
+	return *d, nil
 }
 
 // Hub is the [hub] table of host.toml: how a work machine sends to the hub, or, on the hub, which

@@ -55,6 +55,12 @@ type SessionRecord struct {
 	// Unlinked, when set, is the unlinked_reason and keeps the session out of every trajectory:
 	// Lines are ignored. It is for a harness whose sessions are never linked (harness_not_linked).
 	Unlinked string
+	// KeepLink keeps the link of an existing session that already has a trajectory: branch,
+	// trajectory, basis and reason stay, only ended_at and recorded_at move. An existing session
+	// without a trajectory, and a new one, are linked as usual.
+	KeepLink bool
+	// ChainPart is the chain part of the session (sessions.chain_part); empty keeps a stored value.
+	ChainPart string
 }
 
 // SetupRecord is the setup of one run or one session: exactly one of RunID
@@ -84,7 +90,7 @@ type SetupSwitch struct {
 
 // UsageRecord is the token use of one model in one run or session: exactly
 // one of RunID and SessionID is set. Cost nil means unknown; a cost needs a
-// CostKind (estimate, quota or actual) and an empty CostKind needs nil Cost.
+// CostKind (estimate, quota, actual or reported) and an empty CostKind needs nil Cost.
 type UsageRecord struct {
 	Origin
 	RunID, SessionID                                             int64
@@ -297,6 +303,9 @@ func recordSessionTx(ctx context.Context, tx *sql.Tx, s SessionRecord) (int64, b
 	if err != nil {
 		return 0, false, err
 	}
+	if found && s.KeepLink && existing.trajectory.Valid {
+		return keepSession(ctx, tx, existing.id, s)
+	}
 	if found {
 		if err := checkRetarget(ctx, tx, existing, repo, link.Issue); err != nil {
 			return 0, false, err
@@ -321,17 +330,18 @@ func recordSessionTx(ctx context.Context, tx *sql.Tx, s SessionRecord) (int64, b
 
 	if found {
 		if _, err := tx.ExecContext(ctx, `UPDATE sessions SET branch = ?, trajectory_id = ?, link_basis = ?,
-				unlinked_reason = ?, ended_at = ?, recorded_at = ? WHERE id = ?`,
-			branch, trajectory, basis, reason, ended, stamp(s.RecordedAt), existing.id); err != nil {
+				unlinked_reason = ?, ended_at = ?, recorded_at = ?,
+				chain_part = COALESCE(NULLIF(?, ''), chain_part) WHERE id = ?`,
+			branch, trajectory, basis, reason, ended, stamp(s.RecordedAt), s.ChainPart, existing.id); err != nil {
 			return 0, false, fmt.Errorf("telemetry: update session: %w", err)
 		}
 		return existing.id, false, nil
 	}
 	res, err := tx.ExecContext(ctx, `INSERT INTO sessions (source, source_id, recorded_at, repo, harness,
-			session_key, transcript_path, branch, trajectory_id, link_basis, unlinked_reason, started_at, ended_at)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			session_key, transcript_path, branch, trajectory_id, link_basis, unlinked_reason, started_at, ended_at, chain_part)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULLIF(?, ''))`,
 		s.Source, s.SourceID, stamp(s.RecordedAt), repo, s.Harness, s.SessionKey, s.TranscriptPath,
-		branch, trajectory, basis, reason, stamp(s.StartedAt), ended)
+		branch, trajectory, basis, reason, stamp(s.StartedAt), ended, s.ChainPart)
 	if err != nil {
 		return 0, false, fmt.Errorf("telemetry: insert session: %w", err)
 	}
@@ -340,6 +350,20 @@ func recordSessionTx(ctx context.Context, tx *sql.Tx, s SessionRecord) (int64, b
 		return 0, false, fmt.Errorf("telemetry: insert session: %w", err)
 	}
 	return id, true, nil
+}
+
+// keepSession is the update of KeepLink: only ended_at, recorded_at and a given chain_part move.
+func keepSession(ctx context.Context, tx *sql.Tx, id int64, s SessionRecord) (int64, bool, error) {
+	var ended any
+	if s.EndedAt != nil {
+		ended = stamp(*s.EndedAt)
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE sessions SET ended_at = ?, recorded_at = ?,
+			chain_part = COALESCE(NULLIF(?, ''), chain_part) WHERE id = ?`,
+		ended, stamp(s.RecordedAt), s.ChainPart, id); err != nil {
+		return 0, false, fmt.Errorf("telemetry: update session: %w", err)
+	}
+	return id, false, nil
 }
 
 func (s SessionRecord) validate() error {

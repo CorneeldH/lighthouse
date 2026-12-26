@@ -910,6 +910,14 @@ en = "May the run's recommendation be adopted for every sub-question?"
 nl = "Kan het werk na deze teruggave zonder mens verder?"
 en = "Can the work continue after this return without a human?"
 
+[decision_question_adopt]
+nl = "Moet deze kandidaat een issue worden?"
+en = "Should this candidate become an issue?"
+
+[adopt_source]
+nl = "Bron"
+en = "Source"
+
 [decision_answer_hint]
 nl = "Antwoord met `yes`, of met `no <reden>`."
 en = "Answer with `yes`, or with `no <reason>`."

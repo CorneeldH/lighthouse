@@ -18,7 +18,7 @@ type SourceStatus struct {
 	CheckedAt                   time.Time
 }
 
-var sourceStates = []string{"ok", "not_configured", "disabled", "unreachable", "auth_required", "no_codex_source", "unknown"}
+var sourceStates = []string{"ok", "not_configured", "disabled", "unreachable", "auth_required", "no_codex_source", "untranslated", "unknown"}
 
 // SetSourceStatus stores the status of a source, replacing the one stored for the same repo and
 // source. An unknown state is an error.
@@ -63,6 +63,7 @@ var sourceReasons = map[string]string{
 	"unreachable":     "agentsview niet bereikbaar",
 	"auth_required":   "agentsview vraagt authenticatie",
 	"no_codex_source": "agentsview leest geen Codex",
+	"untranslated":    "regels niet vertaald",
 }
 
 // SourceReason is the reason text of a source state: "" for ok, "onbekend" for a state without

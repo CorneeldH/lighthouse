@@ -726,6 +726,23 @@ func TestLoadTelemetry(t *testing.T) {
 	})
 }
 
+func TestLoadTelemetryOtelDir(t *testing.T) {
+	dir := t.TempDir()
+	got, err := LoadTelemetry(writeHost(t, "[telemetry]\notel_dir = '"+dir+"'\n"))
+	if err != nil || got.OtelDir != dir {
+		t.Errorf("absolute: LoadTelemetry = %+v, %v; want OtelDir %q", got, err, dir)
+	}
+	got, err = LoadTelemetry(writeHost(t, "[telemetry]\nproposals_repo = \"o/r\"\n"))
+	if err != nil || got.OtelDir != "" {
+		t.Errorf("absent: LoadTelemetry = %+v, %v; want empty OtelDir", got, err)
+	}
+	_, err = LoadTelemetry(writeHost(t, "[telemetry]\notel_dir = \"rel/dir\"\n"))
+	want := `telemetry.otel_dir: "rel/dir" is not an absolute path`
+	if err == nil || err.Error() != want {
+		t.Errorf("relative: err = %v, want %q", err, want)
+	}
+}
+
 func TestLoadAgentsViewUrl(t *testing.T) {
 	got, err := LoadAgentsView(writeHost(t, "[agentsview]\nurl = \"http://127.0.0.1:8080\"\n"))
 	want := AgentsView{URL: "http://127.0.0.1:8080", Enabled: true, Decided: true}
@@ -890,5 +907,59 @@ func TestLoadDispatchMaxCPUPressurePct(t *testing.T) {
 				t.Errorf("MaxCPUPressurePct = %v, want %v", got.MaxCPUPressurePct, want)
 			}
 		})
+	}
+}
+
+// Red when JudgeOf stops preferring the table of the point, falls back to the shared judge no
+// more, or returns a non-nil judge without any table.
+func TestJudgeOf(t *testing.T) {
+	d, err := LoadDispatch(writeHost(t, "[dispatch.question_judge]\nenv = [\"SHARED\"]\n[dispatch.judges.adopt]\nenv = [\"OWN\"]\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if j := d.JudgeOf("adopt"); j == nil || !reflect.DeepEqual(j.Env, []string{"OWN"}) {
+		t.Errorf("JudgeOf(adopt) = %+v, want the own table", j)
+	}
+	if j := d.JudgeOf("resume"); j == nil || !reflect.DeepEqual(j.Env, []string{"SHARED"}) {
+		t.Errorf("JudgeOf(resume) = %+v, want the shared judge", j)
+	}
+}
+
+// Red when JudgeOf invents a judge without a table, or lets a table of one point serve another.
+func TestJudgeOfWithoutSharedTable(t *testing.T) {
+	d, err := LoadDispatch(writeHost(t, "[dispatch]\nslots = 2\n"))
+	if err != nil || d.JudgeOf("adopt") != nil {
+		t.Errorf("no tables: %+v, %v; want nil", d.JudgeOf("adopt"), err)
+	}
+	d, err = LoadDispatch(writeHost(t, "[dispatch.judges.adopt]\nsettings = \"/x/judge.json\"\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if j := d.JudgeOf("adopt"); j == nil || j.Settings != "/x/judge.json" {
+		t.Errorf("JudgeOf(adopt) = %+v, want the own table", j)
+	}
+	if j := d.JudgeOf("question"); j != nil {
+		t.Errorf("JudgeOf(question) = %+v, want nil", j)
+	}
+}
+
+// Red when a judge table of a point that is not a judge point loads silently.
+func TestLoadDispatchJudgesUnknownPoint(t *testing.T) {
+	for _, point := range []string{"workflow-push", "nope"} {
+		_, err := LoadDispatch(writeHost(t, "[dispatch.judges."+point+"]\n"))
+		if err == nil || !strings.Contains(err.Error(), point) {
+			t.Errorf("%s: err = %v, want it to name the point", point, err)
+		}
+	}
+}
+
+// Red when an unknown subkey of [dispatch.judges.<point>] loads silently, as one of
+// [dispatch.question_judge] does not.
+func TestLoadDispatchJudgesUnknownSubkey(t *testing.T) {
+	for _, table := range []string{"dispatch.judges.adopt", "dispatch.question_judge"} {
+		_, err := LoadDispatch(writeHost(t, "["+table+"]\nsetings = \"/x/judge.json\"\n"))
+		if err == nil || !strings.Contains(err.Error(), "setings") {
+			t.Errorf("%s: err = %v, want it to name the unknown key", table, err)
+		}
 	}
 }
