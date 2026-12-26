@@ -89,7 +89,7 @@ func newQuestionsMeasureCommand(env questionsEnv) *cobra.Command {
 			"N transcripts; --write-scores records the scores question.recommendation and question.answer\n" +
 			"(idempotent; only controller questions, which belong to this repo, are written, never transcript\n" +
 			"questions, which may belong to another repo).\n\n" +
-			"Exit: 0 measured | 1 a read, forge, classifier or database error | 2 wrong usage.",
+			"Exit: 0 measured | 1 a read, forge or database error (a classifier error counts the item as unknown) | 2 wrong usage.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if err := runQuestionsMeasure(cmd.Context(), env, f, cmd.OutOrStdout()); err != nil {
@@ -138,8 +138,8 @@ func runRights(env questionsEnv, out, errOut io.Writer) error {
 	if err != nil {
 		_, _ = fmt.Fprintf(errOut, "questions rights: %v; all kinds ask\n", err)
 	}
-	for k, e := range s.Errs {
-		_, _ = fmt.Fprintf(errOut, "questions rights: %s: %v; ask\n", k, e)
+	for _, e := range s.Errs {
+		_, _ = fmt.Fprintf(errOut, "questions rights: %v; ask\n", e)
 	}
 	for _, k := range rightKinds {
 		if _, werr := fmt.Fprintf(out, "%s %s\n", k, s.Effective(k)); werr != nil {
