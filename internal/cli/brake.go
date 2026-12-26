@@ -81,14 +81,16 @@ func measureMemPressure(path string, b *dispatch.Brake, errOut io.Writer) {
 	}
 }
 
-// readHostFacts reads the pause flag, the usage, the free memory, the memory pressure, the runs and the resume markers,
-// those of this host and those of every node (GET markers through env's serve clients).
-// A run counts once: open, or parked (a controller marker whose last run is resumable). A marker
-// whose session has no run counts for nothing. An unreadable meter, marker directory or database
-// is an error, because the brake cannot check; a missing meminfo is not, it only closes the
-// memory brake. A missing PSI file leaves the pressure brake open without a word; an unreadable or
-// unparsable one leaves it open with one line on errOut. A node whose markers do not read is not an error either: it gets a line on errOut
-// and NodeSlots.Unmeasured, which closes its brake for tick and lighthouse run alike.
+// readHostFacts reads the pause flag, the usage, the free memory, the memory pressure, the runs
+// and the resume markers, those of this host and those of every node (GET markers through env's
+// serve clients). A run counts once: open, or parked (a controller marker whose last run is
+// resumable). A marker whose session has no run counts for nothing. An unreadable meter, marker
+// directory or database is an error, because the brake cannot check; a missing meminfo is not, it
+// only closes the memory brake. A missing PSI file leaves the pressure brake open without a word;
+// an unreadable or unparsable one leaves it open with one line on errOut. The pressure reading is
+// the explicit exception to "unmeasured keeps the brake closed". A node whose markers do not read
+// is not an error either: it gets a line on errOut and NodeSlots.Unmeasured, which closes its
+// brake for tick and lighthouse run alike.
 func readHostFacts(ctx context.Context, env tickEnv, db *sql.DB, cfg hostconfig.Dispatch, errOut io.Writer) (hostFacts, error) {
 	if env.serves == nil {
 		env = env.withServes(cfg, errOut)
