@@ -3343,10 +3343,10 @@
     }
    },
    "sessions": {
-    "/repo/.claude/worktrees/wt-a": {
+    "/elders/wt-a": {
      "pid": 4242,
      "session_id": "aef024ab-8bef-4939-bba3-24b4e36ea94c",
-     "cwd": "/repo/.claude/worktrees/wt-a"
+     "cwd": "/elders/wt-a"
     }
    },
    "transcripts": {
