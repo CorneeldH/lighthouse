@@ -176,10 +176,11 @@ func TestEveryDerivedComponentIsNamed(t *testing.T) {
 }
 
 // unitless lists the components that gate a template and own no unit: init seeds the file itself.
+// sensitive-refs owns no unit until workflows/sensitive-refs.yml ships (#1170).
 const corePackage = "core"
 const glossaryComponent = "glossary"
 
-var unitless = map[string]map[string]bool{corePackage: {glossaryComponent: true}}
+var unitless = map[string]map[string]bool{corePackage: {glossaryComponent: true, sensitiveRefs: true}}
 
 // Red when a shipped levels.toml names a component that no unit of its package belongs to (a typo).
 func TestLevelsNameOnlyRealComponents(t *testing.T) {
@@ -242,14 +243,31 @@ func TestCoreLevelsTable(t *testing.T) {
 	}
 }
 
-// weakeningCheck is the log-only hook that counts weakened tests; it is the one component strict names.
-const weakeningCheck = "test-weakening-check"
+// Red when a level of the core ladder does not name sensitive-refs at off: a component no table
+// names is on, and only [components] in lighthouse.toml may turn this one on.
+func TestSensitiveRefsOffInEveryLevel(t *testing.T) {
+	f := shipped(t)[corePackage].Levels
+	for _, level := range f.Order {
+		if got := f.Levels[level].Components[sensitiveRefs]; got != levels.StandOff {
+			t.Errorf("%s %s = %q, want off", level, sensitiveRefs, got)
+		}
+	}
+}
 
-// Red when test-weakening-check is not at log in every level, is a core gate, or strict names more than it.
+// weakeningCheck is the log-only hook that counts weakened tests; next to sensitiveRefs, which
+// is off everywhere, it is the one component strict names.
+const (
+	weakeningCheck = "test-weakening-check"
+	sensitiveRefs  = "sensitive-refs"
+)
+
+// Red when test-weakening-check is not at log in every level, is a core gate, or strict names more
+// than it and sensitive-refs at off.
 func TestWeakeningCheckIsLogInEveryLevel(t *testing.T) {
 	f := shipped(t)["core"].Levels
-	if got := f.Levels["strict"].Components; len(got) != 1 || got[weakeningCheck] != levels.StandLog {
-		t.Errorf("strict components = %v, want only %s at log", got, weakeningCheck)
+	want := map[string]levels.Stand{weakeningCheck: levels.StandLog, sensitiveRefs: levels.StandOff}
+	if got := f.Levels["strict"].Components; !reflect.DeepEqual(got, want) {
+		t.Errorf("strict components = %v, want %v", got, want)
 	}
 	for _, level := range f.Order {
 		if got := f.Levels[level].Components[weakeningCheck]; got != levels.StandLog {

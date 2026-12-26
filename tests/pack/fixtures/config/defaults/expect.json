@@ -438,5 +438,13 @@
   "rc": 0,
   "stdout": "eleven_v4\n",
   "stderr": ""
+ },
+ {
+  "args": [
+   "sensitive_refs.paths"
+  ],
+  "rc": 0,
+  "stdout": ".\n",
+  "stderr": ""
  }
 ]

@@ -319,6 +319,10 @@
   [
    "demo_video.model_id",
    "str"
+  ],
+  [
+   "sensitive_refs.paths",
+   "list[str]"
   ]
  ],
  "defaults": {
@@ -391,7 +395,10 @@
   ],
   "demo_video.dir": "demo-videos",
   "demo_video.voice_id": "gCJROUe9eMZaWlhNj1z0",
-  "demo_video.model_id": "eleven_v4"
+  "demo_video.model_id": "eleven_v4",
+  "sensitive_refs.paths": [
+   "."
+  ]
  },
  "base_keys": [
   "forge.kind",

@@ -172,6 +172,7 @@
                 "internal/cli/reviewindex.go",
                 "internal/cli/roborev.go",
                 "internal/cli/scheduled.go",
+                "internal/cli/sensitive_refs.go",
                 "internal/cli/worktreeaudit.go",
                 "internal/evidence/publish.go",
                 "internal/evidence/uirow.go",
@@ -1288,6 +1289,25 @@
               "about": "The GitHub security features `init` proposes: dependabot, dependency-review and codeql.",
               "readers": [
                 "internal/initcmd/security.go"
+              ]
+            }
+          ]
+        },
+        {
+          "table": "sensitive_refs",
+          "title": "Sensitive references",
+          "about": "Read by `lighthouse sensitive-refs check`: which tracked files it scans for the patterns of `.sensitive-refs.toml` and the names of the list of this repo.",
+          "keys": [
+            {
+              "key": "sensitive_refs.paths",
+              "level": "advanced",
+              "required": "no",
+              "default": [
+                "."
+              ],
+              "about": "The paths whose tracked files `sensitive-refs check` scans.",
+              "readers": [
+                "internal/cli/sensitive_refs.go"
               ]
             }
           ]
