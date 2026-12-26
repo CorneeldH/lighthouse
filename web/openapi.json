@@ -843,6 +843,15 @@
       "InboxBody": {
         "additionalProperties": false,
         "properties": {
+          "empty_milestones": {
+            "items": {
+              "$ref": "#/components/schemas/InboxMilestone"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "needs_action": {
             "items": {
               "$ref": "#/components/schemas/InboxItem"
@@ -874,7 +883,8 @@
         "required": [
           "needs_action",
           "needs_session",
-          "needs_session_hidden"
+          "needs_session_hidden",
+          "empty_milestones"
         ],
         "type": "object"
       },
@@ -935,6 +945,41 @@
           "blocked",
           "blocked_by",
           "prio_weight"
+        ],
+        "type": "object"
+      },
+      "InboxMilestone": {
+        "additionalProperties": false,
+        "properties": {
+          "dod": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "number": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "repo": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "repo",
+          "number",
+          "title",
+          "url",
+          "dod"
         ],
         "type": "object"
       },
