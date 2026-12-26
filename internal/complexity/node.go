@@ -119,7 +119,7 @@ func nodeFileList(projectDir, tmp string, env Env) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	data, err := json.Marshal(append([]string{}, present...))
+	data, err := json.Marshal(append([]string{}, withoutGenerated(projectDir, present)...))
 	if err != nil {
 		return "", err
 	}
@@ -141,6 +141,38 @@ func nodeSources(files []string) []string {
 	}
 	sort.Strings(out)
 	return out
+}
+
+// generatedMarkers are the header phrases of generated code (orval, protobuf, graphql codegen):
+// nobody refactors those by hand, so they are not measured.
+var generatedMarkers = []string{"@generated", "Do not edit manually", "DO NOT EDIT"}
+
+// withoutGenerated drops the files whose first 1 KiB carries a generated-code marker. A file that
+// cannot be read stays: the runner reports it itself.
+func withoutGenerated(projectDir string, files []string) []string {
+	out := make([]string, 0, len(files))
+	for _, f := range files {
+		if !hasGeneratedHeader(filepath.Join(projectDir, filepath.FromSlash(f))) {
+			out = append(out, f)
+		}
+	}
+	return out
+}
+
+func hasGeneratedHeader(file string) bool {
+	h, err := os.Open(file)
+	if err != nil {
+		return false
+	}
+	defer h.Close()
+	buf := make([]byte, 1024)
+	n, _ := h.Read(buf)
+	for _, m := range generatedMarkers {
+		if strings.Contains(string(buf[:n]), m) {
+			return true
+		}
+	}
+	return false
 }
 
 func inSkippedDir(file string) bool {

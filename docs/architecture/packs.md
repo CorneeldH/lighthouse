@@ -111,22 +111,17 @@ is green.
   rules that are not linter rules (`NON_LINTER_RULES` in the hook). A CI step it does not
   recognise is red, and lighthouse's own CI runs it as job `lint-check`. Details:
   [lint-check.md](../lint-check.md).
-- **Node linters.** A Node root is wired with eslint or with Biome (`@biomejs/biome` pinned
-  exactly, `biome.json` or `biome.jsonc`, a CI step with `biome check|lint|ci`). An existing eslint
-  setup stays valid; a root that has both must wire both. A root with no linter gets, as a lint
-  check finding after `init`, a proposal for Biome: one binary for linter and formatter, sensible
-  `recommended` rules and one `biome.json`, where eslint first asks for a choice of plugins. It is
-  a message only; `init` writes no Biome config. `web/` stays on eslint (its own plugin
-  `web/eslint/ui-design.js`).
+- **Node linters.** A Node root is wired with eslint or Biome (`@biomejs/biome` pinned exactly,
+  `biome.json(c)`, a CI step `biome check|lint|ci`); both present must both be wired. No linter
+  gives a finding proposing Biome; `init` writes no config. `web/` stays on eslint.
 - **Lint gates.** Go lints once per turn at Stop, only the checkouts in which the turn touched a
   Go path (`lighthouse turn-roots --match`); gofmt is the per-edit gate. The floor is read from
   the effective result (`golangci-lint linters --json`, `shellcheck-repo.sh --check-floor`),
   never from `--enable-only` or `--norc`. A PowerShell hook passes its fixed rules through
   `-IncludeRule`, so a user settings file cannot switch one off.
 - **Complexity limit.** `internal/complexity` measures every function: Go with gocyclo and
-  gocognit as libraries, Node with an embedded pinned eslint per Node root, independent of the repo's
-  own linter (Expo counts as Node). A function above
-  the hard limit is red, and the counters (cyclomatic, cognitive, `repeated_strings`) may not
+  gocognit as libraries, Node with an embedded pinned eslint per Node root, independent of the
+  repo's own linter (Expo counts as Node). A function above the hard limit is red, and the counters (cyclomatic, cognitive, `repeated_strings`) may not
   rise against `complexity-baseline.toml`. `check --require-tight` also makes a drop red; CI
   runs it on pull requests, the Stop hooks `go-complexity-gate` and `node-complexity-gate` (which
   call `lighthouse complexity check`) do not. Adopters get `lighthouse-go-complexity.yml` or
@@ -193,14 +188,8 @@ is green.
 - An unknown section or key in the baseline gives `config.UnknownKeyError`, so a baseline from a
   newer repo version names `lighthouse self-update` instead of a bare `unknown key`,
   `internal/config/unknown_test.go:TestUnknownKeyByVersion`.
-- The Node measurement set installs once, is keyed by the hash of its lockfile, and a failed or
-  half install is never used (the `.complete` marker is written after `npm ci` exits 0),
-  `internal/complexity/nodeinstall_test.go:TestEnsureMeasureSetInstallsOnce` and
-  `TestEnsureMeasureSetFailedInstallLeavesNoMarker`. Its pins equal the `web/package.json`
-  devDependencies, `TestMeasureSetPinsMatchWeb`.
-- A Node root with Biome, with both linters, or with none gets its own verdict,
-  `internal/lintcheck/node_test.go:TestNodeCheckerBiomeWired`, `TestNodeCheckerBothLinters` and
-  `TestNodeCheckerNoLinterSuggestsBiome`.
+- A half install of the Node measurement set is never used, `internal/complexity/nodeinstall_test.go:TestEnsureMeasureSetFailedInstallLeavesNoMarker`;
+  generated files are not measured, `internal/complexity/node_test.go:TestWithoutGeneratedDropsMarkedFiles`; a root with Biome gets its own lint verdict, `internal/lintcheck/node_test.go:TestNodeCheckerBiomeWired`.
 - A counter drop is red only under `--require-tight`, and an unmeasured axis is never a drop,
   `internal/complexity/run_test.go:TestRunRequireTightDropIsRed` and
   `TestRunRequireTightUnmeasuredAxisIsNoDrop`.
@@ -249,15 +238,9 @@ is green.
 - An escape hatch in `lighthouse.toml` for the lint floor: a second hand-kept rule list.
 - Own import detection per language (a mapping of import names, a `go list` parser, `depcheck`,
   `depguard`): deptry, `go mod tidy -diff` and knip already know it. The gate installs no
-  `node_modules` in the user's repo. Lighthouse does install its own pinned measurement set
-  (eslint, `eslint-plugin-sonarjs`, `typescript`, `typescript-eslint`) for the complexity
-  check, once, into `<cache>/node-measure/<lockhash>` with `npm ci --include=dev --ignore-scripts`; the cache is
-  `$XDG_CACHE_HOME/lighthouse` (only an absolute one: a relative value is invalid by the XDG spec)
-  or `~/.cache/lighthouse`. A failed install (no `npm`, no network)
-  is `COULD NOT CHECK` with the reason, never a silent green.
+  `node_modules` in the user's repo; its pinned measurement set lives in `<cache>/node-measure/<lockhash>`.
 - golangci-lint for Go complexity: it always honours `//nolint` and needs build tags from
-  somewhere. Biome as the *measuring tool* for Node complexity: it has no score per function. (Biome as the
-  repo's *linter* is recognised, see "Node linters" under Main flows.) Raising the Go limits for
+  somewhere. Biome as Node *measuring tool*: no score per function. Raising the Go limits for
   `if err != nil`: debt is not in the limit, and a Go-only norm breaks parity between packs.
 - `new-from-rev` for complexity debt and a per-function debt list: the first hides old debt and
   counts nothing down, the second is an exception Python does not have.
@@ -292,11 +275,8 @@ is green.
   `pack/node` covers it through knip's Expo plugin.
 - After an upgrade a repo without `complexity-baseline.toml` is red on the hard limit, never a
   permanent `COULD NOT CHECK`; the hook shows the `tighten --init` hint. The Node measurement no
-  longer depends on the repo: it needs `node` and, on first use, `npm` and network access for the
-  measurement set, not the repo's eslint or an `npm ci` there. The repo's eslint config (ignores,
-  parser) no longer applies. In a git repository the runner measures only what git tracks or does
-  not ignore, so `.gitignore` still keeps build output out; outside git it walks the root. Either
-  way it skips `node_modules`, `dist`, `build`, `coverage` and `.next`.
+  longer depends on the repo: it needs `node` and, on first use, `npm` and network. In git it
+  measures what git tracks or does not ignore. A failed install is `COULD NOT CHECK`.
 - Run `lighthouse init --upgrade` before `lighthouse complexity tighten`: a key written by a
   newer binary is rejected as unknown by CI on an older manifest version. A Node finding for a
   cognitive-only report has no function name (`<anonymous>@<line>`).
