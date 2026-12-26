@@ -37,6 +37,9 @@ func runRuleCases(t *testing.T, tests []ruleCase) {
 }
 
 func checkRuleCase(t *testing.T, tc ruleCase) {
+	if tc.openRuns == nil {
+		tc.openRuns = map[int]bool{} // read, and empty
+	}
 	res := Check(Input{Repo: "o/r", Issues: []Issue{tc.issue}, OpenRunIssues: tc.openRuns}, testLabels)
 	if tc.rule == "" {
 		if len(res.Findings) != 0 {
@@ -99,6 +102,62 @@ func TestRulesRelation(t *testing.T) {
 	})
 }
 
+func onController(repo string, n int) forge.Blocker {
+	return forge.Blocker{Repo: repo, Issue: n, State: "OPEN", Status: "Controller"}
+}
+
+const toDoFix = `lighthouse forge issue status 7 "To do"`
+
+func TestActiveStatusWithBlock(t *testing.T) {
+	runRuleCases(t, []ruleCase{
+		{name: "In progress with wait label", issue: Issue{Number: 7, Status: "In progress", Labels: []string{"blocked_issue"}, Blockers: []forge.Blocker{open(3)}},
+			rule: "active-status-with-block", fixExact: toDoFix},
+		{name: "In progress with unlabelled active blocker", issue: Issue{Number: 7, Status: "In progress", Blockers: []forge.Blocker{open(3)}},
+			rule: "active-status-with-block", fixExact: toDoFix},
+		{name: "To do with block is fine", issue: Issue{Number: 7, Status: "To do", Labels: []string{"blocked_issue"}, Blockers: []forge.Blocker{open(3)}}},
+		{name: "In progress without block is fine", issue: Issue{Number: 7, Status: "In progress", Blockers: []forge.Blocker{closed(3)}}},
+	})
+}
+
+func TestActiveStatusControllerPark(t *testing.T) {
+	wait := []string{"blocked_issue"}
+	runRuleCases(t, []ruleCase{
+		{name: "half park reported", issue: Issue{Number: 7, Status: "Controller", Labels: wait, Blockers: []forge.Blocker{open(3)}},
+			rule: "active-status-with-block", fixExact: toDoFix},
+		{name: "full park is fine", issue: Issue{Number: 7, Status: "Controller", Labels: wait, ParkedByTick: true, Blockers: []forge.Blocker{open(3)}}},
+		{name: "wait label beats the exception", issue: Issue{Number: 7, Status: "Controller", Labels: wait, Blockers: []forge.Blocker{onController("o/r", 3)}},
+			rule: "active-status-with-block", fixExact: toDoFix},
+	})
+}
+
+func TestSoleActiveException(t *testing.T) {
+	runRuleCases(t, []ruleCase{
+		{name: "blocker on Controller in another repo", issue: Issue{Number: 7, Status: "Controller", Blockers: []forge.Blocker{onController("o/other", 3)}}},
+		{name: "blocker on Controller in this repo", issue: Issue{Number: 7, Status: "Controller", Blockers: []forge.Blocker{onController("o/r", 3)}}},
+		{name: "blocker with open run", issue: Issue{Number: 7, Status: "Controller", Blockers: []forge.Blocker{open(3)}}, openRuns: map[int]bool{3: true}},
+		{name: "open run in another repo does not count", issue: Issue{Number: 7, Status: "Controller", Blockers: []forge.Blocker{{Repo: "o/other", Issue: 3, State: "OPEN"}}}, openRuns: map[int]bool{3: true},
+			rule: "active-status-with-block", fixExact: toDoFix},
+		{name: "two active blockers", issue: Issue{Number: 7, Status: "Controller", Blockers: []forge.Blocker{onController("o/r", 3), open(4)}},
+			rule: "active-status-with-block", fixExact: toDoFix},
+	})
+}
+
+func TestOpenRunsUnreadable(t *testing.T) {
+	in := Input{Repo: "o/r", Issues: []Issue{{Number: 7, Status: "In progress", Labels: []string{"blocked_issue"}, Blockers: []forge.Blocker{open(3)}},
+		{Number: 8, Blockers: []forge.Blocker{open(3)}}}}
+	res := Check(in, testLabels)
+	if len(res.Findings) != 0 {
+		t.Fatalf("unreadable open runs must not give findings: %+v", res.Findings)
+	}
+	want := []Unchecked{
+		{Repo: "o/r", Rule: "active-status-with-block", Reason: "open runs niet te lezen"},
+		{Repo: "o/r", Rule: "relation-without-label", Reason: "open runs niet te lezen"},
+	}
+	if !slices.Equal(res.Unchecked, want) {
+		t.Fatalf("unchecked = %+v, want %+v", res.Unchecked, want)
+	}
+}
+
 func TestRulesActionAndMilestone(t *testing.T) {
 	runRuleCases(t, []ruleCase{
 		{name: "action-with-block wait", issue: Issue{Number: 7, Labels: []string{"needs_action", "blocked_issue"}, Blockers: []forge.Blocker{open(3)}},
@@ -141,7 +200,7 @@ func TestEmptyLabelNameNeverPresent(t *testing.T) {
 }
 
 func TestUnmeasuredGivesUncheckedNotFindings(t *testing.T) {
-	in := Input{Repo: "o/r",
+	in := Input{Repo: "o/r", OpenRunIssues: map[int]bool{},
 		Issues: []Issue{{Number: 7, Labels: []string{"blocked_issue"}}},
 		Unmeasured: map[string]string{
 			"wait-cycle":               "gitlab: niet leesbaar",

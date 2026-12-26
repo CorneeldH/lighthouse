@@ -59,20 +59,21 @@ type Result struct {
 // It reads nothing from the forge. A rule in in.Unmeasured gives one Unchecked and no Finding.
 func Check(in Input, l repoconfig.Labels) Result {
 	res := Result{Findings: []Finding{}, Unchecked: []Unchecked{}}
-	keys := make([]string, 0, len(in.Unmeasured))
-	for k := range in.Unmeasured {
+	unmeasured := withRunRules(in)
+	keys := make([]string, 0, len(unmeasured))
+	for k := range unmeasured {
 		keys = append(keys, k)
 	}
 	sort.Strings(keys)
 	for _, k := range keys {
-		res.Unchecked = append(res.Unchecked, Unchecked{Repo: in.Repo, Rule: k, Reason: in.Unmeasured[k]})
+		res.Unchecked = append(res.Unchecked, Unchecked{Repo: in.Repo, Rule: k, Reason: unmeasured[k]})
 	}
 	issues := append([]Issue(nil), in.Issues...)
 	sort.SliceStable(issues, func(i, j int) bool { return issues[i].Number < issues[j].Number })
 	for _, is := range issues {
 		c := newCtx(in, is, l)
 		for _, r := range rules {
-			if _, off := in.Unmeasured[r.key]; off {
+			if _, off := unmeasured[r.key]; off {
 				continue
 			}
 			if f := r.check(is, c); f != nil {
@@ -82,4 +83,24 @@ func Check(in Input, l repoconfig.Labels) Result {
 		}
 	}
 	return res
+}
+
+// runRules are the rules that need to know the open runs.
+var runRules = []string{"relation-without-label", "active-status-with-block"}
+
+// withRunRules is in.Unmeasured plus the run rules when the open runs could not be read.
+func withRunRules(in Input) map[string]string {
+	out := make(map[string]string, len(in.Unmeasured)+len(runRules))
+	for k, v := range in.Unmeasured {
+		out[k] = v
+	}
+	if in.OpenRunIssues != nil {
+		return out
+	}
+	for _, k := range runRules {
+		if _, set := out[k]; !set {
+			out[k] = "open runs niet te lezen"
+		}
+	}
+	return out
 }

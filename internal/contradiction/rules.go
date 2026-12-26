@@ -16,6 +16,8 @@ type ctx struct {
 	has    func(name string) bool
 	all    []forge.Blocker
 	active []forge.Blocker
+	status string
+	parked bool
 	// soleActive is the exception of #1004: the blocker is a controller or has an open run.
 	soleActive issuestate.SoleActive
 }
@@ -26,10 +28,13 @@ func newCtx(in Input, is Issue, l repoconfig.Labels) ctx {
 		labels: l,
 		// An empty label name is never present, as in issuestate.GateZero.
 		has:    func(name string) bool { return name != "" && slices.Contains(is.Labels, name) },
+		status: is.Status,
+		parked: is.ParkedByTick,
 		all:    is.Blockers,
 		active: issuestate.ActiveBlockers(is.Blockers),
+		// Same expression as triage.Target.SoleActive (internal/triage/outcome.go).
 		soleActive: func(b forge.Blocker) bool {
-			return b.Status == "Controller" || (in.OpenRunIssues[b.Issue] && (b.Repo == "" || b.Repo == in.Repo))
+			return b.Status == "Controller" || (b.Repo == in.Repo && in.OpenRunIssues[b.Issue])
 		},
 	}
 }
@@ -44,6 +49,7 @@ var rules = []struct {
 	{"relation-without-label", ruleRelationWithoutLabel},
 	{"two-wait-labels", ruleTwoWaitLabels},
 	{"action-with-block", ruleActionWithBlock},
+	{"active-status-with-block", ruleActiveStatusWithBlock},
 	{"closed-milestone", ruleClosedMilestone},
 }
 
@@ -75,7 +81,7 @@ func ruleRelationWithoutLabel(is Issue, c ctx) *Finding {
 	if len(c.active) == 0 || c.has(c.labels.BlockedIssue) || c.has(c.labels.BlockedExternal) {
 		return nil
 	}
-	if ok, _ := issuestate.MayActivate(c.all, c.soleActive); ok {
+	if c.mayActivate() {
 		return nil
 	}
 	return &Finding{
@@ -122,4 +128,29 @@ func ruleClosedMilestone(is Issue, c ctx) *Finding {
 		Reason: "Open issue in een gesloten milestone.",
 		Fix:    fmt.Sprintf("lighthouse forge issue edit %d --milestone <open milestone>", is.Number),
 	}
+}
+
+// ruleActiveStatusWithBlock reports an issue on an active status (Controller, In progress) that
+// is blocked. A lone active blocker without a block label may stay on Controller (#1004), and an
+// issue the tick parked is on Controller on purpose.
+func ruleActiveStatusWithBlock(is Issue, c ctx) *Finding {
+	if c.status != "Controller" && c.status != "In progress" {
+		return nil
+	}
+	labelled := c.has(c.labels.BlockedIssue) || c.has(c.labels.BlockedExternal)
+	if !labelled && len(c.active) == 0 {
+		return nil
+	}
+	if c.status == "Controller" && (c.parked || (!labelled && c.mayActivate())) {
+		return nil
+	}
+	return &Finding{
+		Reason: fmt.Sprintf("Status %s, maar het issue is geblokkeerd.", c.status),
+		Fix:    fmt.Sprintf("lighthouse forge issue status %d \"To do\"", is.Number),
+	}
+}
+
+func (c ctx) mayActivate() bool {
+	ok, _ := issuestate.MayActivate(c.all, c.soleActive)
+	return ok
 }
