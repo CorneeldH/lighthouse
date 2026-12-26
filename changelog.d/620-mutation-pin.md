@@ -1,4 +1,4 @@
 ---
 type: added
 ---
-The tool `gremlins` (mutation testing, #620) is pinned in `lighthouse.toml`, and `docs/scores.md` records that #620 becomes the measurement `test.mutation.score` over a `cli_run`.
+Het gereedschap `gremlins` (mutatietests, #620) is gepind in `lighthouse.toml`, en `docs/scores.md` legt vast dat #620 de meting `test.mutation.score` wordt over een `cli_run`.
