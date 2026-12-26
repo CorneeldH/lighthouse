@@ -79,8 +79,9 @@ func TestAssessOnGateCaughtUnmeasured(t *testing.T) {
 	in := coconut.Inputs{Level: level(40, nil,
 		levelreport.Component{Name: "main-commit-gate", Stand: levels.StandOn})}
 	p := part(t, coconut.Assess(in, time.Time{}, now), "main-commit-gate")
-	if got := unmeasured(t, p.Caught); !strings.Contains(got, "on") || !strings.Contains(got, "log") {
-		t.Errorf("caught reason = %q, want it to say an on hook does not reach the log", got)
+	want := "a block or notice of a hook on stand on does not reach the log: only stand log is counted"
+	if got := unmeasured(t, p.Caught); got != want {
+		t.Errorf("caught reason = %q, want %q", got, want)
 	}
 	unmeasured(t, p.Ran)
 	unmeasured(t, p.Cost)
@@ -127,6 +128,8 @@ func TestAssessCandidateOffNeedsMeasuredPeriod(t *testing.T) {
 		{"27 days", time.Time{}, 27, 27, 27, ""},
 		{"since 60 days back, installed 10 days ago", now.AddDate(0, 0, -60), 10, 60, 10, ""},
 		{"since 10 days back, installed 60 days ago", now.AddDate(0, 0, -10), 60, 10, 10, ""},
+		{"counted since 15 days back, installed 60 days ago", time.Time{}, 60, 15, 15, ""},
+		{"since 15 days back, counted since and install 60 days ago", now.AddDate(0, 0, -15), 60, 60, 15, ""},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
