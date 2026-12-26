@@ -515,6 +515,7 @@ func revertSettings(c created.Created, inFiles bool, load func(string) (*planned
 	notes = revertLanguage(doc, c.SettingsLanguage)
 	dropAutoMemory(doc, containers)
 	dropPlugin(doc, containers)
+	dropAutoModeSetup(doc, containers)
 	dropEmptyPermissions(doc, containers)
 	dropEmptyHooks(doc, containers)
 
@@ -545,7 +546,7 @@ func settingsContainers(c created.Created, inFiles bool) map[string]bool {
 		containers[k] = true
 	}
 	if inFiles {
-		containers["hooks"], containers["permissions"], containers["permissions.allow"], containers["autoMemoryEnabled"], containers[pluginSettingsKey] = true, true, true, true, true
+		containers["hooks"], containers["permissions"], containers["permissions.allow"], containers["autoMemoryEnabled"], containers[pluginSettingsKey], containers[autoModeSetupKey] = true, true, true, true, true, true
 	}
 	return containers
 }
@@ -598,6 +599,27 @@ func dropPlugin(doc *orderedjson.Object, containers map[string]bool) {
 			plugins.Delete(settings.SuperpowersPlugin)
 			if len(plugins.Keys()) == 0 {
 				doc.Delete("enabledPlugins")
+			}
+		}
+	}
+}
+
+// dropAutoModeSetup removes the "off" override init set for auto-mode-setup when init recorded
+// it and it is still "off", and then a "skillOverrides" that is empty.
+func dropAutoModeSetup(doc *orderedjson.Object, containers map[string]bool) {
+	ov, ok := doc.Get("skillOverrides")
+	if !ok || !containers[autoModeSetupKey] {
+		return
+	}
+	overrides, isObj := ov.(*orderedjson.Object)
+	if !isObj {
+		return
+	}
+	if v, ok := overrides.Get(settings.AutoModeSetupSkill); ok {
+		if s, isStr := v.(string); isStr && s == "off" {
+			overrides.Delete(settings.AutoModeSetupSkill)
+			if len(overrides.Keys()) == 0 {
+				doc.Delete("skillOverrides")
 			}
 		}
 	}

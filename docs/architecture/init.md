@@ -80,17 +80,17 @@ uses (`lighthouse.toml`, `host.toml`).
   `internal/settings` merges the hook registrations into `.claude/settings.json`, and
   `internal/projectconfig` appends the missing tables of `lighthouse.toml` without rewriting it.
   `internal/created` records what init created outside the units, so that uninstall can undo it.
-- **Superpowers plugin.** `internal/settings` sets `enabledPlugins."superpowers@superpowers-dev"` to
-  `true` in `.claude/settings.json`; an existing value, `false` included, stays, and the key goes into
-  `settings_keys` of `created.toml` so uninstall reverts only what init set. Init installs no plugin.
+- **Superpowers plugin.** `internal/settings` sets `enabledPlugins."superpowers@superpowers-dev"` to `true`
+  in `.claude/settings.json`; an existing value stays. Init installs no plugin.
+- **Auto-mode dialog.** `internal/settings` sets `skillOverrides."auto-mode-setup"` to `"off"` so a headless
+  controller run never opens its dialog (#1196); why: [workplace.md](../workplace.md).
 - **Work files.** Next to the rules of the worktree root, init plans the `.gitignore` rule
   `/.lighthouse/work/` and, in `lighthouse.toml`, `paths.specs = ".lighthouse/work/specs"` and
   `paths.plans = ".lighthouse/work/plans"` (`internal/projectconfig`). Only init writes them: the
   defaults of the config readers stay the old docs folders, and a `paths.*` the repo already sets
   is never overwritten. Git decides whether a rule is needed (`git check-ignore`), and uninstall
   removes the rule init added.
-- **Headings.** `pack/core/headings.toml` carries the heading of each protocol kind in both languages,
-  among them `kind_handled` and `triage_blocked_note`.
+- **Headings.** `pack/core/headings.toml` carries each protocol kind's heading in both languages.
 - **Labels.** `internal/labels` creates the labels of the taxonomy on GitHub or GitLab;
   `internal/labelmigrate` moves a repo off the old human labels.
 - **Configuration.** `internal/config` reads `lighthouse.toml` (with the UI evidence keys
