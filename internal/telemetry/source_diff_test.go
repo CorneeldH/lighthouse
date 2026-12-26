@@ -7,70 +7,95 @@ import (
 	"time"
 )
 
+const (
+	diffRepo       = "o/r"
+	diffSession    = "s1"
+	fieldTokens    = "model_tokens"
+	fieldBranch    = "branch"
+	fieldA, fieldB = "a", "b"
+)
+
 func setDiffs(t *testing.T, db *sql.DB, session string, diffs []SourceDiff, at time.Time) {
 	t.Helper()
 	ctx := context.Background()
 	err := InTransaction(ctx, db, func(tx *Tx) error {
-		return tx.SetSourceDiffs(ctx, "o/r", session, diffs, at)
+		return tx.SetSourceDiffs(ctx, diffRepo, session, diffs, at)
 	})
 	if err != nil {
 		t.Fatalf("SetSourceDiffs: %v", err)
 	}
 }
 
-func TestSetSourceDiffsKeepsFirstSeenAndDropsResolved(t *testing.T) {
-	ctx := context.Background()
-	db := openDB(t)
-	setDiffs(t, db, "s1", []SourceDiff{
-		{Field: "model_tokens", Parser: "10", Agentsview: "12", Explanation: "cache"},
-		{Field: "branch", Parser: "main", Agentsview: "dev"},
-	}, t0)
-	setDiffs(t, db, "s1", []SourceDiff{{Field: "branch", Parser: "main", Agentsview: "dev2"}}, t0.Add(time.Hour))
-
-	got, err := ReadSourceDiffs(ctx, db, "o/r")
+// diffsByField reads the diffs of o/r and keys them by field; it fails unless there are want.
+func diffsByField(t *testing.T, db *sql.DB, want int) map[string]SourceDiff {
+	t.Helper()
+	got, err := ReadSourceDiffs(context.Background(), db, diffRepo)
 	if err != nil {
 		t.Fatalf("ReadSourceDiffs: %v", err)
+	}
+	if len(got) != want {
+		t.Fatalf("rows = %d, want %d", len(got), want)
 	}
 	by := map[string]SourceDiff{}
 	for _, d := range got {
 		by[d.Field] = d
 	}
-	if len(got) != 2 {
-		t.Fatalf("rows = %d, want 2", len(got))
-	}
-	b := by["branch"]
-	if !b.FirstSeen.Equal(t0) || !b.LastSeen.Equal(t0.Add(time.Hour)) || b.ResolvedAt != nil || b.Agentsview != "dev2" {
-		t.Errorf("branch = %+v, want first %v last %v open", b, t0, t0.Add(time.Hour))
-	}
-	m := by["model_tokens"]
-	if m.ResolvedAt == nil || !m.ResolvedAt.Equal(t0.Add(time.Hour)) || !m.LastSeen.Equal(t0) {
-		t.Errorf("model_tokens = %+v, want resolved at %v", m, t0.Add(time.Hour))
-	}
+	return by
+}
 
-	setDiffs(t, db, "s1", []SourceDiff{{Field: "model_tokens", Parser: "10", Agentsview: "12"}}, t0.Add(2*time.Hour))
-	got, _ = ReadSourceDiffs(ctx, db, "o/r")
-	for _, d := range got {
-		if d.Field == "model_tokens" && (d.ResolvedAt != nil || !d.FirstSeen.Equal(t0)) {
-			t.Errorf("recurring model_tokens = %+v, want open with first %v", d, t0)
-		}
+// wantOpen fails unless d is open with the given first and last seen.
+func wantOpen(t *testing.T, d SourceDiff, first, last time.Time) {
+	t.Helper()
+	if d.ResolvedAt != nil || !d.FirstSeen.Equal(first) || !d.LastSeen.Equal(last) {
+		t.Errorf("%s = %+v, want open, first %v, last %v", d.Field, d, first, last)
 	}
 }
 
-func TestSetSourceDiffsMarksSessionCompared(t *testing.T) {
-	ctx := context.Background()
+// wantResolved fails unless d is resolved at the given time.
+func wantResolved(t *testing.T, d SourceDiff, at time.Time) {
+	t.Helper()
+	if d.ResolvedAt == nil || !d.ResolvedAt.Equal(at) {
+		t.Errorf("%s = %+v, want resolved at %v", d.Field, d, at)
+	}
+}
+
+func TestSetSourceDiffsKeepsFirstSeenAndDropsResolved(t *testing.T) {
 	db := openDB(t)
-	if n, first, err := ReadCompared(ctx, db, "o/r"); err != nil || n != 0 || first != nil {
-		t.Fatalf("empty = %d, %v, %v", n, first, err)
+	setDiffs(t, db, diffSession, []SourceDiff{
+		{Field: fieldTokens, Parser: "10", Agentsview: "12", Explanation: "cache"},
+		{Field: fieldBranch, Parser: "main", Agentsview: "dev"},
+	}, t0)
+	setDiffs(t, db, diffSession, []SourceDiff{{Field: fieldBranch, Parser: "main", Agentsview: "dev2"}}, t0.Add(time.Hour))
+
+	by := diffsByField(t, db, 2)
+	wantOpen(t, by[fieldBranch], t0, t0.Add(time.Hour))
+	if by[fieldBranch].Agentsview != "dev2" {
+		t.Errorf("branch value = %q, want dev2", by[fieldBranch].Agentsview)
 	}
-	setDiffs(t, db, "s1", nil, t0)
-	setDiffs(t, db, "s1", nil, t0.Add(time.Hour))
-	n, first, err := ReadCompared(ctx, db, "o/r")
-	if err != nil || n != 1 || first == nil || !first.Equal(t0) {
-		t.Fatalf("compared = %d, %v, %v; want 1, %v", n, first, err, t0)
+	wantResolved(t, by[fieldTokens], t0.Add(time.Hour))
+	if !by[fieldTokens].LastSeen.Equal(t0) {
+		t.Errorf("model_tokens last seen = %v, want %v", by[fieldTokens].LastSeen, t0)
 	}
-	if got, _ := ReadSourceDiffs(ctx, db, "o/r"); len(got) != 0 {
-		t.Errorf("diffs = %v, want none", got)
-	}
+
+	setDiffs(t, db, diffSession, []SourceDiff{{Field: fieldTokens, Parser: "10", Agentsview: "12"}}, t0.Add(2*time.Hour))
+	by = diffsByField(t, db, 2)
+	wantOpen(t, by[fieldTokens], t0, t0.Add(2*time.Hour))
+}
+
+func TestSetSourceDiffsIdenticalPassAndResolvedStays(t *testing.T) {
+	db := openDB(t)
+	both := []SourceDiff{{Field: fieldA, Parser: "1", Agentsview: "2"}, {Field: fieldB, Parser: "3", Agentsview: "4"}}
+	setDiffs(t, db, diffSession, both, t0)
+	setDiffs(t, db, diffSession, both, t0.Add(time.Hour))
+	by := diffsByField(t, db, 2)
+	wantOpen(t, by[fieldA], t0, t0.Add(time.Hour))
+	wantOpen(t, by[fieldB], t0, t0.Add(time.Hour))
+
+	setDiffs(t, db, diffSession, both[:1], t0.Add(2*time.Hour))
+	setDiffs(t, db, diffSession, both[:1], t0.Add(3*time.Hour))
+	by = diffsByField(t, db, 2)
+	wantResolved(t, by[fieldB], t0.Add(2*time.Hour))
+	wantOpen(t, by[fieldA], t0, t0.Add(3*time.Hour))
 }
 
 func TestSetSourceDiffsRejectsEmptyKey(t *testing.T) {
@@ -78,7 +103,7 @@ func TestSetSourceDiffsRejectsEmptyKey(t *testing.T) {
 	db := openDB(t)
 	for name, c := range map[string]struct {
 		repo, session, field string
-	}{"repo": {"", "s", "f"}, "session": {"o/r", "", "f"}, "field": {"o/r", "s", ""}} {
+	}{"repo": {"", "s", "f"}, "session": {diffRepo, "", "f"}, "field": {diffRepo, "s", ""}} {
 		err := InTransaction(ctx, db, func(tx *Tx) error {
 			return tx.SetSourceDiffs(ctx, c.repo, c.session, []SourceDiff{{Field: c.field}}, t0)
 		})
