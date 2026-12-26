@@ -77,3 +77,53 @@ func TestRealGitleaks_HomePathIsHit(t *testing.T) {
 	}
 	wantFindings(t, got, "notes.md:3: home-path")
 }
+
+// gitleaks 8.30.1 always reads <source>/.gitleaksignore, whatever --gitleaks-ignore-path says;
+// an entry for a sensitive-refs rule would silence a hit, so Check refuses to scan.
+func TestRealGitleaks_IgnoreFileCannotSilenceHit(t *testing.T) {
+	root, cfg := realRepo(t, map[string]string{ipFile: "host 10.1.2.3\n"})
+	writeFile(t, filepath.Join(root, ".gitleaksignore"), filepath.Join(root, "a.txt")+":ipv4:1\n")
+	got, err := Check(DefaultDeps(), root, cfg, []string{"."}, nil)
+	if err == nil {
+		t.Fatalf("a .gitleaksignore entry for a sensitive-refs rule must be an error, got %q", strs(got))
+	}
+}
+
+func TestRealGitleaks_IgnoreFileForOtherRulesIsFine(t *testing.T) {
+	root, cfg := realRepo(t, map[string]string{
+		ipFile:            "host 10.1.2.3\n",
+		".gitleaksignore": "# secrets\nconfig/x.env:generic-api-key:3\n",
+	})
+	got, err := Check(DefaultDeps(), root, cfg, []string{"."}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantFindings(t, got, "a.txt:1: ipv4")
+}
+
+// An inline gitleaks:allow comment still silences the line; docs/sensitive-refs.md says so.
+func TestRealGitleaks_InlineAllowStillApplies(t *testing.T) {
+	root, cfg := realRepo(t, map[string]string{ipFile: "host 10.1.2.3 # gitleaks:allow\n"})
+	got, err := Check(DefaultDeps(), root, cfg, []string{"."}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantFindings(t, got)
+}
+
+// gitleaks also reads the .gitleaksignore of its working directory unless
+// --gitleaks-ignore-path points elsewhere; Check points it at an empty dir.
+func TestRealGitleaks_WorkingDirIgnoreFileHasNoEffect(t *testing.T) {
+	root, cfg := realRepo(t, map[string]string{ipFile: "host 10.1.2.3\n"})
+	cwd := t.TempDir()
+	writeFile(t, filepath.Join(cwd, ".gitleaksignore"), filepath.Join(root, "a.txt")+":ipv4:1\n")
+	t.Chdir(cwd)
+	got, err := Check(DefaultDeps(), root, cfg, []string{"."}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantFindings(t, got, "a.txt:1: ipv4")
+}
+
+// ipFile is the tracked file with an IPv4 in the ignore tests.
+const ipFile = "a.txt"

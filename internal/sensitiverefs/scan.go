@@ -14,6 +14,8 @@ import (
 	"strings"
 	"syscall"
 
+	"github.com/BurntSushi/toml"
+
 	"github.com/CorneeldH/lighthouse/internal/secretscan"
 )
 
@@ -76,10 +78,18 @@ func gitLsFiles(root string, paths []string) ([]string, error) {
 	return files, nil
 }
 
-// matcher is a name with its whole-word pattern compiled once.
+// matcher is a name with its whole-word pattern compiled once, for content, and its lower
+// case value, for paths.
 type matcher struct {
-	kind string
-	re   *regexp.Regexp
+	kind  string
+	re    *regexp.Regexp
+	lower string
+}
+
+// inPath reports whether rel holds the name anywhere, ignoring case. Unlike content it is a
+// substring match: acme_contract.md and AcmeReport.md must hide their path too.
+func (m matcher) inPath(rel string) bool {
+	return strings.Contains(strings.ToLower(rel), m.lower)
 }
 
 func compileNames(names []Name) ([]matcher, error) {
@@ -90,7 +100,7 @@ func compileNames(names []Name) ([]matcher, error) {
 			// Neither the value nor the compile error, which would quote it.
 			return nil, fmt.Errorf("name list: entry %d cannot be used", i+1)
 		}
-		ms = append(ms, matcher{kind: n.Kind, re: re})
+		ms = append(ms, matcher{kind: n.Kind, re: re, lower: strings.ToLower(n.Value)})
 	}
 	return ms, nil
 }
@@ -103,16 +113,16 @@ func Check(d Deps, root, cfg string, paths []string, names []Name) ([]Finding, e
 	if err != nil {
 		return nil, err
 	}
-	if _, err := os.Stat(cfg); err != nil {
-		return nil, fmt.Errorf("pattern config %s not found", filepath.Base(cfg))
+	absRoot, err := filepath.Abs(root)
+	if err != nil {
+		return nil, fmt.Errorf("cannot resolve the repository root: %w", err)
+	}
+	if err := checkConfig(absRoot, cfg); err != nil {
+		return nil, err
 	}
 	bin, err := checkGitleaks(d)
 	if err != nil {
 		return nil, err
-	}
-	absRoot, err := filepath.Abs(root)
-	if err != nil {
-		return nil, fmt.Errorf("cannot resolve the repository root: %w", err)
 	}
 	entries, err := runScan(d, bin, absRoot, cfg)
 	if err != nil {
@@ -130,6 +140,49 @@ func Check(d Deps, root, cfg string, paths []string, names []Name) ([]Finding, e
 		return nil, err
 	}
 	return s.result(), nil
+}
+
+// checkConfig requires cfg and refuses a <root>/.gitleaksignore entry for one of its rules:
+// gitleaks 8.30.1 always reads that file, whatever --gitleaks-ignore-path says, so such an
+// entry would let the repository silence its own hits.
+func checkConfig(root, cfg string) error {
+	var c struct {
+		Rules []struct {
+			ID string `toml:"id"`
+		} `toml:"rules"`
+	}
+	if _, err := os.Stat(cfg); err != nil {
+		return fmt.Errorf("pattern config %s not found", filepath.Base(cfg))
+	}
+	if _, err := toml.DecodeFile(cfg, &c); err != nil {
+		// The decode error quotes the config; the config may hold an allowed value.
+		return fmt.Errorf("pattern config %s is not valid TOML", filepath.Base(cfg))
+	}
+	ids := make(map[string]bool, len(c.Rules))
+	for _, r := range c.Rules {
+		ids[r.ID] = true
+	}
+	return checkIgnoreFile(filepath.Join(root, ".gitleaksignore"), ids)
+}
+
+// checkIgnoreFile fails on an entry of the ignore file at path whose rule is in ids. An entry
+// is a fingerprint, "file:rule:line" or "commit:file:rule:line"; the error names the line
+// number and the rule, never the file, which may hold a name.
+func checkIgnoreFile(path string, ids map[string]bool) error {
+	raw, err := os.ReadFile(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return errors.New(".gitleaksignore is unreadable")
+	}
+	for i, line := range strings.Split(string(raw), "\n") {
+		parts := strings.Split(strings.TrimSpace(line), ":")
+		if len(parts) >= 3 && ids[parts[len(parts)-2]] {
+			return fmt.Errorf(".gitleaksignore line %d silences rule %q; sensitive-refs accepts no ignore entry for its rules", i+1, parts[len(parts)-2])
+		}
+	}
+	return nil
 }
 
 // checkGitleaks returns the gitleaks binary once it is installed at the pinned version.
@@ -156,7 +209,12 @@ func runScan(d Deps, bin, root, cfg string) ([]reportEntry, error) {
 	}
 	defer func() { _ = os.RemoveAll(dir) }()
 	report := filepath.Join(dir, "report.json")
-	argv := []string{bin, "dir", root, "--config", cfg, "--no-banner",
+	// An empty ignore dir, so a .gitleaksignore in the working directory has no effect.
+	ignore := filepath.Join(dir, "ignore")
+	if err := os.Mkdir(ignore, 0o700); err != nil {
+		return nil, fmt.Errorf("cannot create an empty ignore dir: %w", err)
+	}
+	argv := []string{bin, "dir", root, "--config", cfg, "--no-banner", "--gitleaks-ignore-path", ignore,
 		"--report-format", "json", "--report-path", report, "--exit-code", "1"}
 	if err := d.RunGitleaks(argv); err != nil {
 		return nil, err
@@ -224,7 +282,7 @@ func (s *scan) addNames(tracked []string) error {
 
 func (s *scan) addPathNames(rel string) {
 	for _, m := range s.names {
-		if m.re.MatchString(rel) {
+		if m.inPath(rel) {
 			s.hidden[rel] = true
 			s.findings = append(s.findings, Finding{Path: rel, Kind: m.kind})
 		}
@@ -252,7 +310,7 @@ func (s *scan) addContentNames(rel string) error {
 // shown is rel, or "(path hidden)" when rel holds a name.
 func (s *scan) shown(rel string) string {
 	for _, m := range s.names {
-		if m.re.MatchString(rel) {
+		if m.inPath(rel) {
 			return "(path hidden)"
 		}
 	}

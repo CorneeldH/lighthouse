@@ -116,7 +116,7 @@ func TestCheck_PatternHitInCommittedFile(t *testing.T) {
 		t.Fatal(err)
 	}
 	wantFindings(t, got, "docs/a.txt:2: ipv4")
-	for _, want := range []string{"dir", s.root, "--config", s.cfg, "--no-banner", "--report-format", "json", "--exit-code", "1"} {
+	for _, want := range []string{"dir", s.root, "--config", s.cfg, "--no-banner", "--gitleaks-ignore-path", "--report-format", "json", "--exit-code", "1"} {
 		if !containsStr(s.argv, want) {
 			t.Errorf("argv %q lacks %q", s.argv, want)
 		}
@@ -192,6 +192,8 @@ func TestCheck_EmptyNameValueIsError(t *testing.T) {
 	}
 }
 
+// TestCheck_ConfigMissingExit3 keeps the plan's name: Check returns an error, which the CLI
+// (Task 3) turns into exit 3.
 func TestCheck_ConfigMissingExit3(t *testing.T) {
 	s := newFakeScan(t, oneFile())
 	if err := os.Remove(s.cfg); err != nil {
@@ -256,16 +258,16 @@ func TestCheck_OutputNeverHoldsValue(t *testing.T) {
 	s := newFakeScan(t, files)
 	s.report = `[{"RuleID":"ipv4","File":"Zyxcorp/a.txt","StartLine":1,"Secret":"Zyxcorp","Match":"Zyxcorp here"}]`
 	outputs = append(outputs, strs(s.check(t, []Name{{"client", secret}}))...)
-	for _, mutate := range failingDeps(secret) {
+	for i, mutate := range failingDeps(secret) {
 		s := newFakeScan(t, files)
 		d := s.deps()
 		mutate(&d)
-		if _, err := Check(d, s.root, s.cfg, nil, []Name{{"client", secret}}); err != nil {
-			outputs = append(outputs, err.Error())
+		_, err := Check(d, s.root, s.cfg, nil, []Name{{"client", secret}})
+		if err == nil {
+			t.Errorf("failing deps %d: want an error", i)
+			continue
 		}
-	}
-	if len(outputs) < 4 {
-		t.Fatalf("too few outputs to judge: %q", outputs)
+		outputs = append(outputs, err.Error())
 	}
 	for _, out := range outputs {
 		if strings.Contains(strings.ToLower(out), strings.ToLower(secret)) {
@@ -315,6 +317,8 @@ func captureStdio(t *testing.T, fn func()) string {
 	return string(raw)
 }
 
+// TestCheck_GitleaksStderrDiscarded keeps the plan's name: it runs the default RunGitleaks that
+// Check uses, with a stand-in command, and asserts that nothing reaches stdout or stderr.
 func TestCheck_GitleaksStderrDiscarded(t *testing.T) {
 	run := DefaultDeps().RunGitleaks
 	var err error
@@ -340,3 +344,45 @@ func TestDefaultRunGitleaks_ExitCodes(t *testing.T) {
 
 // oneFile is a repository with one clean tracked file, a.txt.
 func oneFile() map[string]string { return map[string]string{"a.txt": "x\n"} }
+
+func TestCheck_PathHidingIsSubstring(t *testing.T) {
+	cases := []string{"docs/zyxcorp_contract.md", "ZyxcorpReport.md", "my-ZYXCORPs/notes.md"}
+	for _, rel := range cases {
+		s := newFakeScan(t, map[string]string{rel: "host\n"})
+		s.report = `[{"RuleID":"ipv4","File":"` + rel + `","StartLine":1}]`
+		got := s.check(t, []Name{{"client", "Zyxcorp"}})
+		wantFindings(t, got, "(path hidden):0: client", "(path hidden):1: ipv4")
+		for _, f := range got {
+			if !f.PathHidden {
+				t.Errorf("%s: finding not hidden: %+v", rel, f)
+			}
+		}
+	}
+}
+
+func TestCheck_ContentMatchStaysWholeWord(t *testing.T) {
+	s := newFakeScan(t, map[string]string{"memo.md": "zyxcorp_contract and ZyxcorpReport\n"})
+	wantFindings(t, s.check(t, []Name{{"client", "Zyxcorp"}}))
+}
+
+func TestCheck_IgnoreEntryForOwnRuleIsError(t *testing.T) {
+	s := newFakeScan(t, map[string]string{"c.txt": "x\n", "zyxcorp.md": "y\n"})
+	writeFile(t, s.cfg, "[[rules]]\nid = \"ipv4\"\nregex = \"x\"\n")
+	writeFile(t, filepath.Join(s.root, ".gitleaksignore"), "# keep\nother:generic-api-key:1\nzyxcorp.md:ipv4:1\n")
+	_, err := Check(s.deps(), s.root, s.cfg, nil, []Name{{"client", "Zyxcorp"}})
+	if err == nil || !strings.Contains(err.Error(), "line 3") || strings.Contains(strings.ToLower(err.Error()), "zyxcorp") {
+		t.Errorf("want an error naming line 3 without the name, got %v", err)
+	}
+	if s.ran {
+		t.Error("gitleaks ran despite the ignore entry")
+	}
+}
+
+func TestCheck_ConfigNotTOMLIsError(t *testing.T) {
+	s := newFakeScan(t, oneFile())
+	writeFile(t, s.cfg, "[[rules]\nid = 192.0.2.1\n")
+	_, err := Check(s.deps(), s.root, s.cfg, nil, nil)
+	if err == nil || strings.Contains(err.Error(), "192.0.2.1") {
+		t.Errorf("want an error without the config text, got %v", err)
+	}
+}
