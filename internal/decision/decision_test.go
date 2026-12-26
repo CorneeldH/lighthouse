@@ -253,8 +253,7 @@ func TestAdoptPointDefaultsToHuman(t *testing.T) {
 	}
 }
 
-// Red when ObjectCandidateOf or ParseObjectCandidate change shape, or the key stops separating
-// decision issues.
+// Red when ObjectCandidateOf changes shape, or the key stops separating decision issues.
 func TestObjectCandidate(t *testing.T) {
 	if got := ObjectCandidateOf("reflect", 7, "les-1"); got != "candidate:reflect:7:les-1" {
 		t.Errorf("ObjectCandidateOf = %q", got)
@@ -262,19 +261,27 @@ func TestObjectCandidate(t *testing.T) {
 	if Key(PointAdopt, ObjectCandidateOf("reflect", 7, "k")) == Key(PointAdopt, ObjectCandidateOf("reflect", 9, "k")) {
 		t.Error("the same key in two decision issues gives one decision.Key")
 	}
+	point, obj, ok := ParseKey(Key(PointAdopt, ObjectCandidateOf("reflect", 7, "k")))
+	if !ok || point != "adopt" || obj != "candidate:reflect:7:k" {
+		t.Errorf("ParseKey = %q, %q, %v", point, obj, ok)
+	}
+}
+
+// Red when ParseObjectCandidate stops being the inverse, also for a key with a colon.
+func TestParseObjectCandidateInverse(t *testing.T) {
 	for _, key := range []string{"les-1", "a:b"} {
 		job, issue, k, ok := ParseObjectCandidate(ObjectCandidateOf("reflect", 7, key))
 		if !ok || job != "reflect" || issue != 7 || k != key {
 			t.Errorf("ParseObjectCandidate(%q) = %q, %d, %q, %v", key, job, issue, k, ok)
 		}
 	}
+}
+
+// Red when ParseObjectCandidate accepts another shape.
+func TestParseObjectCandidateRejects(t *testing.T) {
 	for _, bad := range []string{"candidate:reflect:x", "candidate:reflect", "question:3", "candidate:reflect:7:", "candidate:reflect:0:k"} {
 		if _, _, _, ok := ParseObjectCandidate(bad); ok {
 			t.Errorf("ParseObjectCandidate(%q) ok", bad)
 		}
-	}
-	point, obj, ok := ParseKey(Key(PointAdopt, ObjectCandidateOf("reflect", 7, "k")))
-	if !ok || point != "adopt" || obj != "candidate:reflect:7:k" {
-		t.Errorf("ParseKey = %q, %q, %v", point, obj, ok)
 	}
 }
