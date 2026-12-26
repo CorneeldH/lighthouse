@@ -82,9 +82,10 @@ traces) wordt als genegeerd geteld.
 **Voorrang per eigenaar.** Het gebruik van één eigenaar (een run of een sessie) komt van één bron.
 Heeft OTel gebruik voor een eigenaar, dan claimt de OTel-pas die (`ClaimOwner`) en verwijdert ze het gebruik
 van de andere bronnen; agentsview en de parser schrijven daarna voor die eigenaar geen gebruik meer
-(`OwnedBySource`). De setup blijft één rij: de eerste bron die er een schrijft is er eigenaar van en
+(`writing.decide` met `ClaimOwner` en `OwnedBySource`, `internal/telemetry/collect/process.go`). De setup blijft één rij: de eerste bron die er een schrijft is er eigenaar van en
 ververst hem bij een volgende pas (`SetupSource`); een andere bron laat hem staan. De agentsview-pas
-slaat een sessie over waarvan OTel het gebruik al bezit (`SessionOwnedBySource`); een sessie die alleen
+slaat een sessie over waarvan OTel het gebruik al bezit (`otelOwned`, via `SessionOwnedBySource`, dat
+ook beslist of een andere bron het traject behoudt, `KeepLink`); een sessie die alleen
 events in `otel_events` heeft, wordt wel gelezen (zie *Repofilter*).
 
 **Kostensoorten.** `reported`: de harness gaf zelf de kosten op elk bericht van dat model (Claude Code,
@@ -118,8 +119,8 @@ buiten de hub (`Excluded` in `internal/hubsync/tables.go`).
 ### Fallback naast OTel (#827)
 
 Een sessie die OTel en een transcript (of agentsview) allebei zien, telt één keer: per `session_id`
-schrijft één bron `usage`, en `otel` wint, in beide volgordes (`SessionOwnedBySource` in
-`internal/telemetry/collect/process.go`). De herkomst staat in `usage.source` en `usage.cost_kind`
+schrijft één bron `usage`, en `otel` wint, in beide volgordes (`writing.decide` met `ClaimOwner` en `OwnedBySource` in
+`internal/telemetry/collect/process.go`; `SessionOwnedBySource` beslist alleen `KeepLink`). De herkomst staat in `usage.source` en `usage.cost_kind`
 (`otel` met `reported` tegenover een transcript of agentsview). De bron die verliest voegt wel
 sessiegegevens toe: het transcript vult `started_at` aan (het vroegste telt, een latere pas verschuift
 het alleen naar vroeger) en vervangt een `otel:`-`transcript_path` door het echte pad
@@ -127,11 +128,17 @@ het alleen naar vroeger) en vervangt een `otel:`-`transcript_path` door het echt
 
 **Onvolledige OTel.** Een OTel-sessie is onvolledig als ze begon voordat haar eerste OTel-event
 kwam: het gebruik van voor dat event ontbreekt dan en kan te laag zijn. Dat is alleen zichtbaar als
-de fallback de sessie ook las, want alleen dan ligt `started_at` vóór het eerste event. De grens is
+de fallback de sessie ook las, want alleen dan ligt `started_at` vóór het eerste event. In de
+gewone volgorde (transcripten, OTel, agentsview; `internal/cli/telemetry_collect.go`) slaat de
+agentsview-pas een sessie over die OTel al bezit (`otelOwned` in `internal/cli/telemetry_collect_agentsview.go`),
+dus agentsview vult dan niets aan: onvolledige OTel is in de praktijk alleen voor Claude Code
+zichtbaar, via het transcript. Voor Codex en OpenCode alleen als agentsview de sessie las voordat er
+OTel-events waren. De grens is
 een tolerantie van 2 minuten (`incompleteTolerance`, `internal/telemetry/report/coverage_origin.go`).
 Het is een heuristiek: het eerste opgeslagen OTel-event is een `api_request` (`user_prompt` wordt niet
 opgeslagen, zie `knownNonUsage` in `internal/telemetry/otel/translate.go`), en een hervat transcript
-met oudere regels kan een vals alarm geven.
+met oudere regels kan een vals alarm geven. Dat eerste `api_request` wordt aan het einde van de
+aanroep gelogd, dus ook een eerste modelaanroep van meer dan 2 minuten kan een vals alarm geven.
 
 **Coverage per maand.** `lighthouse telemetry coverage` toont per maand (`YYYY-MM` van `started_at`)
 drie regels: `sessions_otel_<maand>` (gebruik uit OTel), `sessions_fallback_<maand>` (gebruik uit een
@@ -203,6 +210,8 @@ database, dan staat er `(measured over N of M OTel sessions)` en geldt het aanta
 - `lighthouse.run_id` koppelt niet: de koppeling met een run loopt via `runs.session_id`.
 - `otel_files`, `otel_events` en `chain_part` gaan niet naar de hub.
 - Zonder fallback is een onvolledige OTel-sessie niet zichtbaar: de regel `sessions_otel_incomplete_<maand>`
-  ziet alleen sessies die ook een transcript of agentsview las (#827).
+  ziet alleen sessies die ook een transcript of agentsview las (#827). Omdat de agentsview-pas een
+  sessie overslaat die OTel al bezit, is dat in de gewone volgorde alleen het transcript, dus alleen
+  Claude Code; Codex en OpenCode alleen als agentsview de sessie vóór de eerste OTel-events las.
 - Dat het Codex-transcript en de OTel-`conversation.id` dezelfde sleutel geven, is niet live bevestigd
   (zie de eerste limiet onder OTel); bij een andere sleutel telt dezelfde sessie als twee.

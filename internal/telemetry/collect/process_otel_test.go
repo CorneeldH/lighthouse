@@ -253,16 +253,21 @@ func TestSessionInBothSourcesCountsOnce(t *testing.T) {
 }
 
 func TestSecondRunChangesNothing(t *testing.T) {
-	snapshot := func(db *sql.DB) [4]string {
+	snapshot := func(db *sql.DB) [5]string {
 		var sum sql.NullString
 		if err := db.QueryRow(`SELECT group_concat(source || model || input_tokens || output_tokens || ifnull(cost,''), '|') FROM (SELECT * FROM usage ORDER BY id)`).Scan(&sum); err != nil {
 			t.Fatal(err)
 		}
-		return [4]string{
+		var rows sql.NullString
+		if err := db.QueryRow(`SELECT group_concat(ifnull(started_at,'') || ' ' || ifnull(transcript_path,'') || ' ' || ifnull(source,''), '|') FROM (SELECT * FROM sessions ORDER BY id)`).Scan(&rows); err != nil {
+			t.Fatal(err)
+		}
+		return [5]string{
 			fmt.Sprint(count(t, db, `SELECT count(*) FROM sessions`)),
 			fmt.Sprint(count(t, db, `SELECT count(*) FROM usage`)),
 			fmt.Sprint(count(t, db, `SELECT count(*) FROM setups`)),
 			sum.String,
+			rows.String,
 		}
 	}
 	db := openDB(t)
