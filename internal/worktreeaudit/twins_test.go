@@ -97,7 +97,7 @@ func TestProbeMeasuresTheRefNotTheBareName(t *testing.T) {
 	}
 	for _, want := range [][]string{
 		{"rev-list", "--count", "origin/feat-x", "--not", "--remotes"},
-		{"diff", "--name-only", "main...origin/feat-x"},
+		{"diff", "--name-only", "--no-renames", "main...origin/feat-x"},
 	} {
 		if !f.called(want...) {
 			t.Errorf("no call %v in %v", want, f.calls)
@@ -178,7 +178,7 @@ func TestProbeMeasuresAgainstTheDefaultBranch(t *testing.T) {
 		}
 		return ptr("")
 	}, "feat-x", false)
-	for _, want := range [][]string{{"rev-list", "--count", "trunk..feat-x"}, {"diff", "--name-only", "trunk...feat-x"}} {
+	for _, want := range [][]string{{"rev-list", "--count", "trunk..feat-x"}, {"diff", "--name-only", "--no-renames", "trunk...feat-x"}} {
 		if !f.called(want...) {
 			t.Errorf("no call %v in %v", want, f.calls)
 		}

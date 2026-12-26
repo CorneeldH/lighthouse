@@ -456,7 +456,7 @@ func (c *collector) probe(wt *WorktreeInfo, root, ref string, merged *PullInfo, 
 	}
 	base := c.policy.DefaultBranch
 	p.OwnCommits = countOf(c.git(root, "rev-list", "--count", base+".."+ref))
-	if changed := c.git(root, "diff", "--name-only", base+"..."+ref); changed != nil {
+	if changed := c.git(root, "diff", "--name-only", "--no-renames", base+"..."+ref); changed != nil {
 		p.UniqueFiles = c.differing(root, base, ref, pytext.SplitLines(*changed, false))
 	}
 	return p
@@ -496,7 +496,7 @@ func (c *collector) differing(root, base, ref string, changed []string) []string
 	unique := []string{}
 	for start := 0; start < len(paths); start += differingChunk {
 		chunk := paths[start:min(start+differingChunk, len(paths))]
-		args := []string{"diff", "--name-only", base, ref, "--"}
+		args := []string{"diff", "--name-only", "--no-renames", base, ref, "--"}
 		for _, path := range chunk {
 			args = append(args, ":(literal)"+path)
 		}
@@ -563,6 +563,9 @@ func jsonFiles(dir, suffix string) []string {
 func loadSessions(dir string) (map[string]SessionInfo, bool) {
 	var records []any
 	ok := true
+	if _, err := os.ReadDir(dir); err != nil && !errors.Is(err, os.ErrNotExist) {
+		ok = false // an unreadable directory hides every session in it
+	}
 	for _, name := range jsonFiles(dir, ".json") {
 		data, err := os.ReadFile(filepath.Join(dir, name))
 		if err != nil {

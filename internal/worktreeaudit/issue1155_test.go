@@ -322,3 +322,35 @@ func TestUnreadableSessionFileIsReportedAndBlocksSafeRows(t *testing.T) {
 		t.Errorf("stderr %q does not report the unreadable file", stderr)
 	}
 }
+
+// A directory of sessions that cannot be read hides every session in it.
+func TestUnreadableSessionsDirectoryIsNotOK(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root reads every directory")
+	}
+	dir := filepath.Join(t.TempDir(), "sessions")
+	if err := os.Mkdir(dir, 0o000); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := loadSessions(dir); ok {
+		t.Error("ok = true for a directory that cannot be read")
+	}
+}
+
+// A rename shows as a delete plus an add, so the removal of the old path counts as unique work.
+func TestRenameOfAFileTheDefaultBranchKeepsIsNotSafe(t *testing.T) {
+	r := newAuditRepo(t)
+	r.git(r.root, "checkout", "-q", "-b", "renamer")
+	r.git(r.root, "mv", "README.md", "README2.md")
+	r.git(r.root, "commit", "-q", "-m", "rename")
+	r.git(r.root, "push", "-q", "origin", "renamer")
+	r.git(r.root, "checkout", "-q", "main")
+	r.write(r.root, "README2.md", "one\n")
+	r.git(r.root, "add", "README2.md")
+	r.git(r.root, "commit", "-q", "-m", "same content under the new name")
+	r.git(r.root, "push", "-q", "origin", "main")
+
+	got, cleanup, _ := r.verdicts()
+
+	requireBlocked(t, "renamer", got, cleanup)
+}
