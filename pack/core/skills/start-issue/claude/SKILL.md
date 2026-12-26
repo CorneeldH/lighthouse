@@ -135,7 +135,7 @@ Unconditional, also at gate 1 and gate 2 below: a spec is a write, a debug fix i
 Exceptions: read-only work, and the user who explicitly says "on main".
 
 **A local install in the new worktree.** A local install (`lighthouse init --local`, see *Local mode* in
-`docs/architecture/init.md`) keeps every lighthouse file out of git, so a
+https://github.com/CorneeldH/lighthouse/blob/main/docs/architecture/init.md) keeps every lighthouse file out of git, so a
 fresh worktree has none of them: no `lighthouse.toml`, hooks, skills or agents. Right after the
 worktree stands, from it and with `dangerouslyDisableSandbox: true`, when `lighthouse.toml` is
 missing there:

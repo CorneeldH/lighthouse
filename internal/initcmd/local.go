@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/CorneeldH/lighthouse/internal/created"
+	"github.com/CorneeldH/lighthouse/internal/gitpath"
 	"github.com/CorneeldH/lighthouse/internal/localinstall"
 	"github.com/CorneeldH/lighthouse/internal/manifest"
 	"github.com/CorneeldH/lighthouse/internal/packs"
@@ -261,7 +262,7 @@ func worktreeDir(block string) string {
 			return ""
 		}
 		if v, ok := strings.CutPrefix(line, "worktree "); ok {
-			dir = filepath.Clean(v)
+			dir = gitpath.Native(v)
 		}
 	}
 	return dir
