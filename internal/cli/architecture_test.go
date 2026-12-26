@@ -49,9 +49,14 @@ const architectureArea = "---\narea: x\nsummary: X does things.\npackages: [a, c
 
 func runArchitecture(t *testing.T, sub string) (code int, out, errOut string) {
 	t.Helper()
+	return runArchitectureArgs(t, sub)
+}
+
+func runArchitectureArgs(t *testing.T, args ...string) (code int, out, errOut string) {
+	t.Helper()
 	var o, e bytes.Buffer
 	root := NewRoot(strings.NewReader(""), &o, &e)
-	root.SetArgs([]string{"architecture", sub})
+	root.SetArgs(append([]string{"architecture"}, args...))
 	code = execute(root, &e)
 	return code, o.String(), e.String()
 }

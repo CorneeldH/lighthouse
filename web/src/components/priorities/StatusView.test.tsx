@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, describe, expect, it } from 'vitest'
 import type { Issue, Repo } from '@/api/lighthouse'
-import { buildGraph } from '@/lib/priorities/derive'
+import { buildGraph, type WaitKind } from '@/lib/priorities/derive'
 import { NO_MILESTONE_COLOR } from '@/lib/priorities/palette'
 import { LINK_CLASS } from '@/components/linkClass'
 import { roleClass } from '@/components/role'
@@ -39,7 +39,7 @@ const repo = (slug: string, issues: Issue[], doneNrs: number[] = [], msNr = 1): 
 
 function view(
   repos: Repo[],
-  opts: { selected?: string[]; colors?: Map<string, string>; milestoneFilter?: ReadonlySet<string> | null } = {},
+  opts: { selected?: string[]; colors?: Map<string, string>; milestoneFilter?: ReadonlySet<string> | null; waitFilter?: ReadonlySet<WaitKind> | null } = {},
 ) {
   const graph = buildGraph(repos, [])
   return render(
@@ -49,6 +49,7 @@ function view(
       selected={new Set(opts.selected ?? [A])}
       colors={opts.colors ?? new Map()}
       milestoneFilter={opts.milestoneFilter}
+      waitFilter={opts.waitFilter}
     />,
   )
 }
@@ -122,6 +123,23 @@ describe('StatusView', () => {
     expect(within(cardOf(1)).queryByTestId('status-waits')).toBeNull()
     expect(cardOf(2).querySelector('svg')).not.toBeNull()
     expect(cardOf(1).querySelector('svg')).toBeNull()
+  })
+
+  it('names the date of a dated blockade on the card, and hides it without dated in the filter', () => {
+    const dated = [
+      iss(1, { labels: ['blocked_external'], wait: { form: 'until', date: '2027-01-13' } }),
+      iss(2, { labels: ['blocked_external'], wait: { form: 'check_on', date: '2027-01-13' } }),
+      iss(3, { labels: ['blocked_external'] }),
+    ]
+    view([repo(A, dated)])
+    expect(within(cardOf(1)).getByTestId('status-waits').textContent).toBe('waits until 2027-01-13')
+    expect(within(cardOf(2)).getByTestId('status-waits').textContent).toBe('check on 2027-01-13')
+    cleanup()
+    view([repo(A, dated)], { waitFilter: new Set<WaitKind>(['none', 'issue', 'external']) })
+    expect(screen.getAllByTestId('status-card').map((c) => c.getAttribute('data-number'))).toEqual(['3'])
+    cleanup()
+    view([repo(A, dated)], { waitFilter: new Set<WaitKind>(['external']) })
+    expect(screen.getAllByTestId('status-card').map((c) => c.getAttribute('data-number'))).toEqual(['3'])
   })
 
   it('shows the runner, or none', () => {

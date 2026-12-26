@@ -399,12 +399,12 @@ describe('PrioritiesTab', () => {
       expect(screen.queryByRole('tooltip')).toBeNull()
     })
 
-    it('lists the states in the order of the status board, then blocked', async () => {
+    it('lists the states in the order of the status board, then blocked and dated', async () => {
       stub(() => json(TWO))
       renderTab()
       await screen.findByRole('button', { name: 'a/x' })
       const items = within(legend()).getAllByRole('listitem')
-      expect(items.map((li) => li.textContent)).toEqual(['needs session', 'to do', 'active', 'needs action', 'done', 'blocked'])
+      expect(items.map((li) => li.textContent)).toEqual(['needs session', 'to do', 'active', 'needs action', 'done', 'blocked', 'dated'])
       expect(within(legend()).getAllByTestId('legend-block').map((b) => b.getAttribute('data-state'))).toEqual([
         'needs_session', 'ready', 'active', 'needs_action', 'done',
       ])
@@ -556,7 +556,7 @@ describe('PrioritiesTab', () => {
       fireEvent.click(chip('waits on issue'))
       expect(cards()).toEqual(['4'])
       expect(screen.getByRole('button', { name: /^Status/ }).querySelector('span')?.textContent).toBe('1')
-      expect(JSON.parse(localStorage.getItem('lighthouse.priorities') ?? '{}').waits).toEqual(['external'])
+      expect(JSON.parse(localStorage.getItem('lighthouse.priorities') ?? '{}').waits).toEqual(['external', 'dated'])
     })
 
     it('replaces the choice with another shape, and drops it on a second click', async () => {

@@ -256,6 +256,15 @@ describe('MilestonesView', () => {
     expect(outsideOf('needs_action', { labels: ['needs_action'] })).toEqual({ blocks: ['false', 'true'], more: 'false' })
   })
 
+  it('keeps exactly the dated issues lit when dated is highlighted, in a bar and in the backlog', () => {
+    const dated = { labels: ['blocked_external'], wait: { form: 'until', date: '2027-01-13' } }
+    const blocked = { labels: ['blocked_external'] }
+    view([repo(A, [iss(1, 1, [], dated), iss(2, 1, [], blocked), iss(7, null, [], dated), iss(8, null, [], blocked)], [ms(1, 0, 2)])], [A], [], 'dated', { backlogOpen: true })
+    const lit = (el: HTMLElement) => within(el).getAllByTestId('block').map((b) => [b.textContent, b.getAttribute('data-dimmed')]).sort()
+    expect(lit(row(`${A}#m1`))).toEqual([['1', 'false'], ['2', 'true']])
+    expect(lit(screen.getByTestId('backlog'))).toEqual([['7', 'false'], ['8', 'true']])
+  })
+
   it('dims the numbers after "to do:" along with their blocks', () => {
     barWidth = 20
     view([repo(A, [iss(1, 1), iss(2, 1, [], { status: 'In progress' })], [ms(1, 0, 2)])], [A], [], 'active')

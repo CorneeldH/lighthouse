@@ -1,3 +1,4 @@
+import { Clock } from 'lucide-react'
 import type { JSX, ReactNode } from 'react'
 import { Labeled, MultiFilter } from '@/components/filter'
 import { roleClass } from '@/components/role'
@@ -49,6 +50,7 @@ const WAITS: Array<{ key: WaitKind; label: string }> = [
   { key: 'none', label: 'not waiting' },
   { key: 'issue', label: 'waits on issue' },
   { key: 'external', label: 'waits on external' },
+  { key: 'dated', label: 'waits until date' },
 ]
 
 const VIEWS: Array<{ id: ViewId; label: string }> = [
@@ -239,9 +241,13 @@ function LegendButton({ id, label, highlight, onHighlight, children }: LegendPro
   )
 }
 
+// The empty shape that is no state, for the blockade items of the legend.
+const EMPTY_SHAPE = 'relative size-3.5 overflow-hidden rounded-sm border border-outline bg-surface'
+
 // The states in the order of the status board. Blocked can lie on every state, so it stands apart
-// and its cross is drawn on an empty shape that is no state; so does controller, drawn as the to do
-// shape with its border, and present only when an issue lies with the controller. Each item lights up its issues.
+// and its cross is drawn on an empty shape that is no state; dated, a blockade with a wait date,
+// follows it with a clock on that shape; so does controller, drawn as the to do shape with its
+// border, and present only when an issue lies with the controller. Each item lights up its issues.
 function ShapeLegend({ hasController, ...props }: LegendProps & { hasController: boolean }): JSX.Element {
   return (
     <ul aria-label="Legend" className="-ml-1.5 flex flex-wrap items-center gap-1 text-xs">
@@ -255,14 +261,18 @@ function ShapeLegend({ hasController, ...props }: LegendProps & { hasController:
       ))}
       <li className="ml-1.5 border-l border-outline pl-1.5">
         <LegendButton id="blocked" label="blocked" {...props}>
-          <i
-            data-testid="legend-blocked"
-            title="blocked"
-            className="relative size-3.5 overflow-hidden rounded-sm border border-outline bg-surface"
-          >
+          <i data-testid="legend-blocked" title="blocked" className={EMPTY_SHAPE}>
             <Cross />
           </i>
           <span>blocked</span>
+        </LegendButton>
+      </li>
+      <li>
+        <LegendButton id="dated" label="dated" {...props}>
+          <i data-testid="legend-dated" title="dated" className={`${EMPTY_SHAPE} flex items-center justify-center`}>
+            <Clock aria-hidden className="size-2.5 text-on-surface-variant" strokeWidth={2.5} />
+          </i>
+          <span>dated</span>
         </LegendButton>
       </li>
       {hasController && (

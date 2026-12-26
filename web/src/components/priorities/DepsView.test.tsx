@@ -304,6 +304,18 @@ describe('DepsView', () => {
     expect(node(`${A}#3`).getAttribute('data-dimmed')).toBe('false')
   })
 
+  it('keeps exactly the dated issues lit when dated is highlighted, in the graph and the block under it', () => {
+    const wait = { form: 'until', date: '2027-01-13' }
+    const repos = [repo(A, [iss(1), iss(2, [[A, 1]], { labels: ['blocked_external'], wait }), iss(3, [[A, 1]], BLOCKED_EXT), iss(4, [], { labels: ['blocked_external'], wait }), iss(5, [], BLOCKED_EXT)])]
+    const graph = buildGraph(repos, [])
+    render(<DepsView graph={graph} repos={repos} selected={new Set([A])} colors={new Map()} highlight="dated" />)
+    const dimmed = (el: HTMLElement) => el.getAttribute('data-dimmed')
+    expect(dimmed(node(`${A}#1`))).toBe('true')
+    // #2 to #5 carry blocked_external or wait on it: all stuck, so in the block under the graph.
+    openExt()
+    expect([2, 3, 4, 5].map((k) => dimmed(ext(`${A}#${k}`)))).toEqual(['false', 'true', 'false', 'true'])
+  })
+
   it('opens the issue at its newest comment', () => {
     view(CHAIN, [A])
     expect(node(`${A}#1`).tagName).toBe('A')

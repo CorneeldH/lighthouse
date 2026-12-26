@@ -10,7 +10,9 @@ import (
 
 	"github.com/CorneeldH/lighthouse/internal/forge"
 	"github.com/CorneeldH/lighthouse/internal/overview"
+	"github.com/CorneeldH/lighthouse/internal/protocol"
 	"github.com/CorneeldH/lighthouse/internal/repoconfig"
+	"github.com/CorneeldH/lighthouse/internal/waitdate"
 )
 
 // fakeForge serves one Planning; the embedded nil Forge panics on any other call, and
@@ -155,7 +157,7 @@ func TestBuildLabelKeyOpenQuestionAndClosed(t *testing.T) {
 // Every axis shows: a blockade next to needs_session does not hide the needs_session key.
 func TestBuildLabelsNeedsSessionBesideBlockedExternal(t *testing.T) {
 	labels := repoconfig.Labels{NeedsSession: "needs-session", BlockedExternal: "blocked-external"}
-	src := &fakeForge{t: t, planning: forge.Planning{Issues: []forge.PlanIssue{
+	src := &waitForge{planning: forge.Planning{Issues: []forge.PlanIssue{
 		{Number: 1, Labels: []string{"needs-session", "blocked-external"}},
 	}}}
 	got, err := Build(context.Background(), []Source{{Slug: "o/a", Src: src, Labels: labels}}, overview.Overview{})
@@ -255,7 +257,7 @@ func TestJoinDoesNotMutateInput(t *testing.T) {
 func TestBuildWeightsStuckWork(t *testing.T) {
 	ms := &forge.Milestone{Number: 10, Title: "M", State: "open", Description: "Priority: 1"}
 	blocker := func(n int) forge.Blocker { return forge.Blocker{Repo: "o/a", Issue: n, State: "OPEN"} }
-	src := &fakeForge{t: t, planning: forge.Planning{
+	src := &waitForge{planning: forge.Planning{
 		Milestones: []forge.MilestoneCount{{Milestone: *ms}},
 		Issues: []forge.PlanIssue{
 			{Number: 1, Milestone: ms},
@@ -285,5 +287,121 @@ func TestJoinSetsOpenPROfOwnRepoOnly(t *testing.T) {
 	got := Join(r, ov)
 	if !got.Issues[0].OpenPR || got.Issues[1].OpenPR {
 		t.Errorf("open_pr = %v, %v; want true, false", got.Issues[0].OpenPR, got.Issues[1].OpenPR)
+	}
+}
+
+// waitForge serves Planning, Comments and Role for the wait date tests and counts the Comments calls.
+type waitForge struct {
+	forge.Forge
+	planning forge.Planning
+	comments map[int][]protocol.Comment
+	roles    map[string]string
+	roleErr  error
+	// commentsErr is the error of Comments per issue number.
+	commentsErr map[int]error
+	calls       []int
+}
+
+func (f *waitForge) Planning(context.Context) (forge.Planning, error) { return f.planning, nil }
+
+func (f *waitForge) Comments(_ context.Context, nr int) ([]protocol.Comment, error) {
+	f.calls = append(f.calls, nr)
+	if err := f.commentsErr[nr]; err != nil {
+		return nil, err
+	}
+	return f.comments[nr], nil
+}
+
+func (f *waitForge) Role(_ context.Context, user string) (string, error) {
+	return f.roles[user], f.roleErr
+}
+
+func waitComment(author, body string) protocol.Comment {
+	return protocol.Comment{Author: author, Body: body}
+}
+
+var checkOnMarker = waitdate.Render(waitdate.Wait{Form: waitdate.FormCheckOn, Date: "2027-02-01"})
+
+func buildWait(t *testing.T, f *waitForge) []Issue {
+	t.Helper()
+	labels := repoconfig.Labels{BlockedExternal: "blocked-external"}
+	got, err := Build(context.Background(), []Source{{Slug: "o/a", Src: f, Labels: labels}}, overview.Overview{})
+	if err != nil {
+		t.Fatalf("Build: %v", err)
+	}
+	return got[0].Issues
+}
+
+func TestPlanFillsWaitOfBlockedExternalIssue(t *testing.T) {
+	f := &waitForge{
+		planning: forge.Planning{Issues: []forge.PlanIssue{
+			{Number: 1, Labels: []string{"blocked-external"}},
+			{Number: 2},
+			{Number: 3, Labels: []string{"blocked-external"}},
+		}},
+		comments: map[int][]protocol.Comment{
+			1: {waitComment("maint", checkOnMarker)},
+			3: {waitComment("stranger", checkOnMarker)},
+		},
+		roles: map[string]string{"maint": "write", "stranger": "read"},
+	}
+	issues := buildWait(t, f)
+	if w := issues[0].Wait; w == nil || *w != (Wait{Form: "check_on", Date: "2027-02-01"}) {
+		t.Errorf("issue 1 wait = %+v, want check_on 2027-02-01", w)
+	}
+	if issues[1].Wait != nil {
+		t.Errorf("issue 2 wait = %+v, want nil", issues[1].Wait)
+	}
+	if issues[2].Wait != nil {
+		t.Errorf("issue 3 wait = %+v, want nil: untrusted marker", issues[2].Wait)
+	}
+	if want := []int{1, 3}; !reflect.DeepEqual(f.calls, want) {
+		t.Errorf("Comments called for %v, want %v: none for an issue without the label", f.calls, want)
+	}
+}
+
+func TestPlanRoleErrorDegradesToNoWait(t *testing.T) {
+	f := &waitForge{
+		planning: forge.Planning{Issues: []forge.PlanIssue{{Number: 1, Labels: []string{"blocked-external"}}}},
+		comments: map[int][]protocol.Comment{1: {waitComment("maint", checkOnMarker)}},
+		roleErr:  errors.New("403"),
+	}
+	issues := buildWait(t, f)
+	if issues[0].Wait != nil {
+		t.Errorf("wait = %+v, want nil after a Role error", issues[0].Wait)
+	}
+}
+
+// Red when a failed Comments read fails the build or stops the next issue's wait date.
+func TestPlanCommentsErrorDegradesToNoWait(t *testing.T) {
+	f := &waitForge{
+		planning: forge.Planning{Issues: []forge.PlanIssue{
+			{Number: 1, Labels: []string{"blocked-external"}},
+			{Number: 2, Labels: []string{"blocked-external"}},
+		}},
+		comments:    map[int][]protocol.Comment{2: {waitComment("maint", checkOnMarker)}},
+		roles:       map[string]string{"maint": "write"},
+		commentsErr: map[int]error{1: errors.New("502")},
+	}
+	issues := buildWait(t, f)
+	if issues[0].Wait != nil {
+		t.Errorf("issue 1 wait = %+v, want nil after a Comments error", issues[0].Wait)
+	}
+	if issues[1].Wait == nil {
+		t.Error("issue 2 wait = nil, want the check_on date: one error must not stop the next")
+	}
+}
+
+func TestIssueJSONOmitsWaitWithoutMarker(t *testing.T) {
+	b, err := json.Marshal(Issue{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(b), `"wait"`) {
+		t.Errorf("json = %s, want no wait key", b)
+	}
+	b, _ = json.Marshal(Issue{Wait: &Wait{Form: "until", Date: "2027-01-01"}})
+	if !strings.Contains(string(b), `"wait":{"form":"until","date":"2027-01-01"}`) {
+		t.Errorf("json = %s", b)
 	}
 }
