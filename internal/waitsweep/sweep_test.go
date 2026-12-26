@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/CorneeldH/lighthouse/internal/forge"
+	"github.com/CorneeldH/lighthouse/internal/issuestate"
 	"github.com/CorneeldH/lighthouse/internal/protocol"
 	"github.com/CorneeldH/lighthouse/internal/repoconfig"
 	"github.com/CorneeldH/lighthouse/internal/waitdate"
@@ -37,6 +38,8 @@ type fakeForge struct {
 	comments    map[int][]protocol.Comment
 	roles       map[string]string
 	failComment map[int]bool
+	failAdd     bool // EditIssue with AddLabels fails
+	anyLabel    bool // ListIssues ignores the label filter, as a forge that does not apply it
 	nextID      int64
 	posted      []int // issue numbers of every CreateComment
 	edits       []forge.IssueEdit
@@ -67,7 +70,7 @@ func (f *fakeForge) Issue(_ context.Context, nr int) (forge.Issue, error) {
 func (f *fakeForge) ListIssues(_ context.Context, flt forge.IssueFilter) ([]forge.Issue, error) {
 	var out []forge.Issue
 	for nr, ls := range f.labels {
-		if flt.Label == "" || slices.Contains(ls, flt.Label) {
+		if flt.Label == "" || f.anyLabel || slices.Contains(ls, flt.Label) {
 			out = append(out, forge.Issue{Number: nr, Labels: slices.Clone(ls)})
 		}
 	}
@@ -83,6 +86,9 @@ func (f *fakeForge) CreateComment(_ context.Context, nr int, body string) (proto
 	return protocol.Comment{}, nil
 }
 func (f *fakeForge) EditIssue(_ context.Context, nr int, e forge.IssueEdit) (forge.Issue, error) {
+	if f.failAdd && len(e.AddLabels) > 0 {
+		return forge.Issue{}, errors.New("no add")
+	}
 	f.edits = append(f.edits, e)
 	ls := f.labels[nr]
 	ls = slices.DeleteFunc(ls, func(s string) bool { return slices.Contains(e.RemoveLabels, s) })
@@ -313,5 +319,56 @@ func TestZoneDecidesTheDate(t *testing.T) {
 	sweep(context.Background(), f, testLabels, day(13, 23, 30), ams)
 	if len(f.edits) != 1 {
 		t.Error("the local date was not used")
+	}
+}
+
+func TestRestoreFailureGivesRecoveryHint(t *testing.T) {
+	// The label is off after the release, so the next tick never lists the issue again: the line
+	// must say how to get the saved action back.
+	f := newForge()
+	f.labels[1] = []string{labelExternal}
+	f.failAdd = true
+	f.add(1, userAdmin, marker(waitdate.FormUntil, "2027-01-13"))
+	f.add(1, userBot, issuestate.PendingMarker())
+	lines, failed := run(f, day(14, 9, 0))
+	if !failed || len(lines) != 1 || !strings.Contains(lines[0], "lighthouse state restore 1") {
+		t.Errorf("lines %v failed %v", lines, failed)
+	}
+}
+
+func TestRestoreSuccessSaysSo(t *testing.T) {
+	f := newForge()
+	f.labels[1] = []string{labelExternal}
+	f.add(1, userAdmin, marker(waitdate.FormUntil, "2027-01-13"))
+	f.add(1, userBot, issuestate.PendingMarker())
+	lines, failed := run(f, day(14, 9, 0))
+	if failed || len(lines) != 1 || !strings.Contains(lines[0], "needs_action terug") || !slices.Contains(f.labels[1], labelAction) {
+		t.Errorf("lines %v failed %v labels %v", lines, failed, f.labels[1])
+	}
+}
+
+func TestLabelRecheckIgnoresCase(t *testing.T) {
+	f := newForge()
+	f.anyLabel = true
+	f.labels[1] = []string{"Blocked_External"}
+	f.add(1, userAdmin, marker(waitdate.FormUntil, "2027-01-13"))
+	run(f, day(14, 9, 0))
+	if len(f.edits) != 1 {
+		t.Errorf("edits %d, want a release of the differently cased label", len(f.edits))
+	}
+}
+
+// Intended: a check_on marker with the same date as one that already fired is a new request, so it
+// fires again. Only a marker written before the fired comment is spent.
+func TestCheckOnSameDateNewMarkerFiresAgain(t *testing.T) {
+	f := newForge()
+	f.labels[1] = []string{labelExternal}
+	f.add(1, userAdmin, marker(waitdate.FormCheckOn, "2027-01-13"))
+	run(f, day(13, 8, 0))
+	f.add(1, userAdmin, marker(waitdate.FormCheckOn, "2027-01-13"))
+	before := len(f.posted)
+	run(f, day(14, 8, 0))
+	if len(f.posted) != before+1 {
+		t.Errorf("comments %d, want %d", len(f.posted), before+1)
 	}
 }

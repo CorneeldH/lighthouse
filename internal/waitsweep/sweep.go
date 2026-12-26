@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/CorneeldH/lighthouse/internal/forge"
@@ -33,7 +34,7 @@ func sweep(ctx context.Context, f forge.Forge, l repoconfig.Labels, now time.Tim
 	s := &sweeper{ctx: ctx, f: f, l: l, today: waitdate.Today(now, loc), trust: waitdate.NewTrust(f)}
 	for _, is := range issues {
 		// The forge filters on the label; a forge that ignores the filter must not make us release others.
-		if !slices.Contains(is.Labels, l.BlockedExternal) {
+		if !hasLabel(is.Labels, l.BlockedExternal) {
 			continue
 		}
 		line, err := s.handle(is)
@@ -95,8 +96,13 @@ func (s *sweeper) release(nr int, date string) (string, error) {
 	if _, err := s.f.EditIssue(s.ctx, nr, forge.IssueEdit{RemoveLabels: []string{s.l.BlockedExternal}}); err != nil {
 		return "", fmt.Errorf("label niet weggehaald: %w", err)
 	}
-	if _, err := issuestate.Restore(s.ctx, s.f, nr, s.l); err != nil {
-		return "", fmt.Errorf("needs_action niet teruggezet: %w", err)
+	restored, err := issuestate.Restore(s.ctx, s.f, nr, s.l)
+	if err != nil {
+		// The label is off, so the issue is no longer listed: only this hint recovers the action.
+		return "", fmt.Errorf("vrijgegeven na %s, maar needs_action niet teruggezet: %w; run `lighthouse state restore %d`", date, err, nr)
+	}
+	if restored {
+		return fmt.Sprintf("vrijgegeven na %s, needs_action terug", date), nil
 	}
 	return "vrijgegeven na " + date, nil
 }
@@ -157,4 +163,9 @@ func (s *sweeper) own(c protocol.Comment, trusted []protocol.Comment) (bool, err
 		s.login = login
 	}
 	return s.login != "" && c.Author == s.login, nil
+}
+
+// hasLabel reports whether names has label, without regard to case (as GitHub compares them).
+func hasLabel(names []string, label string) bool {
+	return slices.ContainsFunc(names, func(n string) bool { return strings.EqualFold(n, label) })
 }

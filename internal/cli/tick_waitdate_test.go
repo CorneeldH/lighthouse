@@ -84,3 +84,21 @@ func TestRunTickTailRunsWaitSweep(t *testing.T) {
 		t.Errorf("the tail did not sweep: posts %d, errOut %q", len(srv.Posts), errOut.String())
 	}
 }
+
+// A failed sweep turns the tail red and holds nothing back: the next repo is still swept.
+func TestRunTickTailFailedWaitSweepIsRedAndGoesOn(t *testing.T) {
+	srv, env, repo, ticked := waitSetup(t)
+	srv.Fail = map[string]int{"POST /repos/o/r/issues/7/comments": http.StatusInternalServerError}
+	second := waitRepo("o/s")
+	ticked[second.Slug] = ticked[repo.Slug] // a second repo on the same fake: its issue 7 fails too, but is tried
+	_, dbPath := tickFixture(t)
+	var errOut bytes.Buffer
+	failed := runTickTail(context.Background(), env, openStore(t, dbPath), hostconfig.Dispatch{},
+		[]repoconfig.Loaded{{Repo: repo}, {Repo: second}}, tickGather{ticked: ticked}, &errOut)
+	if !failed {
+		t.Error("the tail is green after a failed wait sweep")
+	}
+	if !strings.Contains(errOut.String(), "wait date o/r#7") || !strings.Contains(errOut.String(), "wait date o/s") {
+		t.Errorf("a repo was not swept: %q", errOut.String())
+	}
+}
