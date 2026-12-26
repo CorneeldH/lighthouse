@@ -301,6 +301,16 @@
       "why": "Without it a secret that bypassed the pre-push scan, for example a push from another machine, reaches the forge unnoticed."
     },
     {
+      "id": "workflow:sensitive-refs",
+      "kind": "workflow",
+      "status": "works",
+      "ref": {
+        "path": "pack/core/workflows/sensitive-refs.yml"
+      },
+      "what": "A CI workflow that runs lighthouse sensitive-refs check on the tracked files of every PR and every push, with the name list from the secret LIGHTHOUSE_SENSITIVE_REFS as env only.",
+      "why": "Without it a reference to a concrete party, machine or account that bypassed the pre-push check, for example a push from another machine, reaches the forge unnoticed."
+    },
+    {
       "id": "workflow:unblock-dependents",
       "kind": "workflow",
       "status": "works",

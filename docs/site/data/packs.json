@@ -37,6 +37,7 @@
       "architecture-check",
       "dependency-review",
       "secret-scan",
+      "sensitive-refs",
       "unblock-dependents",
       "vuln-scan"
     ],
