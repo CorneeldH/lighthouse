@@ -143,6 +143,19 @@ func recordTime(rec logRecord) time.Time {
 	return time.Unix(0, n).UTC()
 }
 
+// recordStamp is the record's timeUnixNano as written, "0" when absent. It ends every source id:
+// two records that share a sequence number or a span stay two events, and a re-read of the
+// same record gives the same id.
+func recordStamp(rec logRecord) string {
+	if s := rec.TimeUnixNano.String(); s != "" {
+		return s
+	}
+	return "0"
+}
+
+// sourceID joins the parts of a source id.
+func sourceID(parts ...string) string { return strings.Join(parts, idSeparator) }
+
 // eventName is the event.name attribute, or the body when that is absent.
 func eventName(rec logRecord, a attrs) string {
 	if n := a.str(attrEventName); n != "" {
@@ -187,7 +200,7 @@ func translateClaudeCode(rec logRecord, a attrs, ev *Event) outcome {
 	if name != eventAPIRequest || ev.SessionKey == "" || ev.Model == "" || !hasSeq {
 		return outcomeBad
 	}
-	ev.SourceID = harnessClaudeCode + idSeparator + ev.SessionKey + idSeparator + strconv.FormatInt(seq, 10)
+	ev.SourceID = sourceID(harnessClaudeCode, ev.SessionKey, strconv.FormatInt(seq, 10), recordStamp(rec))
 	ev.Tokens = readTokens(a, claudeTokenKeys)
 	if c, ok := a.float("cost_usd"); ok {
 		ev.Cost = &c
@@ -212,14 +225,14 @@ func translateCodex(rec logRecord, a attrs, ev *Event) outcome {
 	if ev.Model == "" {
 		ev.Model = a.str(attrModel)
 	}
-	part := rec.SpanID
-	if part == "" {
-		part = rec.TimeUnixNano.String()
-	}
-	if ev.SessionKey == "" || ev.Model == "" || part == "" {
+	stamp := rec.TimeUnixNano.String()
+	if ev.SessionKey == "" || ev.Model == "" || (rec.SpanID == "" && stamp == "") {
 		return outcomeBad
 	}
-	ev.SourceID = harnessCodex + idSeparator + ev.SessionKey + idSeparator + part
+	ev.SourceID = sourceID(harnessCodex, ev.SessionKey, recordStamp(rec))
+	if rec.SpanID != "" {
+		ev.SourceID = sourceID(harnessCodex, ev.SessionKey, rec.SpanID, recordStamp(rec))
+	}
 	ev.Tokens = readTokens(a, codexTokenKeys)
 	return outcomeUsage
 }

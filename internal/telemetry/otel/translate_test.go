@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -51,7 +52,7 @@ func TestTranslateClaudeCode(t *testing.T) {
 	}
 	cost := 0.0123
 	want := Event{
-		SourceID: "claude-code:sess-claude-1:1", Harness: "claude-code", SessionKey: "sess-claude-1",
+		SourceID: "claude-code:sess-claude-1:1:1766700000000000000", Harness: "claude-code", SessionKey: "sess-claude-1",
 		Model: "claude-sonnet-5-5", ChainPart: "plan_review", Repo: "example/repo",
 		At:     time.Unix(0, 1766700000000000000).UTC(),
 		Tokens: telemetry.Tokens{Input: 100, Output: 50, CacheRead: 20, CacheWrite5m: 10},
@@ -65,7 +66,7 @@ func TestTranslateClaudeCode(t *testing.T) {
 	if got != want {
 		t.Errorf("event 0 = %+v, want %+v", got, want)
 	}
-	if events[1].SourceID != "claude-code:sess-claude-1:2" || events[1].Cost == nil || *events[1].Cost != 0.0456 {
+	if events[1].SourceID != "claude-code:sess-claude-1:2:1766700001000000000" || events[1].Cost == nil || *events[1].Cost != 0.0456 {
 		t.Errorf("event 1 = %+v", events[1])
 	}
 }
@@ -76,7 +77,7 @@ func TestTranslateCodex(t *testing.T) {
 		t.Fatalf("events=%d untranslatable=%d, want 1 0", len(events), untr)
 	}
 	want := Event{
-		SourceID: "codex:conv-codex-1:00f067aa0ba902b7", Harness: "codex", SessionKey: "conv-codex-1",
+		SourceID: "codex:conv-codex-1:00f067aa0ba902b7:1766700003000000000", Harness: "codex", SessionKey: "conv-codex-1",
 		Model: "gpt-5-codex", ChainPart: "plan_review", Repo: "example/repo",
 		At:     time.Unix(0, 1766700003000000000).UTC(),
 		Tokens: telemetry.Tokens{Input: 300, Output: 90, CacheRead: 40}, Issue: 7, RunID: 42,
@@ -119,6 +120,39 @@ func TestSourceIDStable(t *testing.T) {
 	b, _, _ := translateFile(t, "codex.logs.jsonl")
 	if a[0].SourceID != b[0].SourceID || a[0].SourceID == "" {
 		t.Errorf("source ids differ: %q vs %q", a[0].SourceID, b[0].SourceID)
+	}
+}
+
+// usageLine is one OTLP line of service with one log record per time, each with attrs.
+func usageLine(service, attrs string, times ...string) []byte {
+	recs := make([]string, len(times))
+	for i, ts := range times {
+		recs[i] = `{"timeUnixNano":"` + ts + `","spanId":"00f067aa0ba902b7","attributes":[` + attrs + `]}`
+	}
+	return []byte(`{"resourceLogs":[{"resource":{"attributes":[{"key":"service.name","value":{"stringValue":"` + service +
+		`"}}]},"scopeLogs":[{"logRecords":[` + strings.Join(recs, ",") + `]}]}]}`)
+}
+
+func TestSourceIDKeepsRecordsApart(t *testing.T) {
+	tests := []struct {
+		name, service, attrs string
+		want                 [2]string
+	}{
+		{"codex same span", "codex",
+			`{"key":"event.name","value":{"stringValue":"codex.sse_event"}},{"key":"event.kind","value":{"stringValue":"response.completed"}},{"key":"conversation.id","value":{"stringValue":"c"}},{"key":"model","value":{"stringValue":"m"}}`,
+			[2]string{"codex:c:00f067aa0ba902b7:100", "codex:c:00f067aa0ba902b7:200"}},
+		{"claude same sequence", "claude-code",
+			`{"key":"event.name","value":{"stringValue":"api_request"}},{"key":"session.id","value":{"stringValue":"s"}},{"key":"model","value":{"stringValue":"m"}},{"key":"event.sequence","value":{"intValue":"3"}}`,
+			[2]string{"claude-code:s:3:100", "claude-code:s:3:200"}},
+	}
+	for _, tc := range tests {
+		events, untr, _, err := Translate(usageLine(tc.service, tc.attrs, "100", "200"))
+		if err != nil || untr != 0 || len(events) != 2 {
+			t.Fatalf("%s: %d events, %d untranslatable, %v; want 2 0 nil", tc.name, len(events), untr, err)
+		}
+		if got := [2]string{events[0].SourceID, events[1].SourceID}; got != tc.want {
+			t.Errorf("%s: source ids %v, want %v", tc.name, got, tc.want)
+		}
 	}
 }
 
