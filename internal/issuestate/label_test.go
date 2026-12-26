@@ -128,8 +128,9 @@ type fakeForge struct {
 	setErr  error // returned by SetStatus
 	closed  bool  // Issue reports state closed
 	// comments are the comments of the issue; CreateComment appends unless commentErr is set.
-	comments   []protocol.Comment
-	commentErr error
+	comments    []protocol.Comment
+	commentErr  error
+	commentsErr error // returned by Comments
 
 	roles map[string]string // login → repository role, for Role
 
@@ -174,6 +175,9 @@ func (f *fakeForge) Comments(_ context.Context, nr int) ([]protocol.Comment, err
 	f.calls++
 	if nr != 7 {
 		return nil, errors.New("unexpected issue")
+	}
+	if f.commentsErr != nil {
+		return nil, f.commentsErr
 	}
 	return slices.Clone(f.comments), nil
 }

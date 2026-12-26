@@ -3,6 +3,7 @@ package issuestate
 import (
 	"bytes"
 	"context"
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -132,5 +133,43 @@ func assertFormNone(t *testing.T, body string) {
 	w, ok := waitdate.Parse(body)
 	if !ok || w.Form != waitdate.FormNone {
 		t.Errorf("new comment parses as %+v, %v; want FormNone", w, ok)
+	}
+}
+
+// Red when the earlier date is read after the label edit: a failed read then leaves the label set.
+func TestLabelPlainBlockedExternalReadFailureChangesNothing(t *testing.T) {
+	f := waitFake(nil)
+	f.commentsErr = errors.New("boom")
+	code, out := runLabel(t, f, keyBlockedExternal, LabelOptions{})
+	if code != 1 || !strings.Contains(out, "nothing was changed") || strings.Contains(out, "run it again") {
+		t.Errorf("Label = %d, %q; want 1 and a nothing-changed line", code, out)
+	}
+	if len(f.edits) != 0 || len(f.comments) != 0 {
+		t.Errorf("edits %d, comments %d; want none", len(f.edits), len(f.comments))
+	}
+}
+
+// Red when the date suffix is printed although the comment was not written.
+func TestLabelCommentFailureHasNoDateSuffix(t *testing.T) {
+	f := waitFake(nil)
+	f.commentErr = errors.New("boom")
+	code, out := runLabel(t, f, keyBlockedExternal, LabelOptions{Until: untilDate, UntilSet: true})
+	if code != 1 || strings.Contains(out, ", until") || !strings.Contains(out, "run it again") {
+		t.Errorf("Label = %d, %q; want 1, no date suffix, a rerun hint", code, out)
+	}
+}
+
+// Red when a new date also posts a FormNone comment over an earlier trusted date.
+func TestLabelNewDateOverEarlierMarkerWritesOnlyTheNewMarker(t *testing.T) {
+	old := markerComment(trustedLogin, waitdate.Wait{Form: waitdate.FormUntil, Date: "2027-01-02"})
+	f := waitFake(nil, old)
+	if code, out := runLabel(t, f, keyBlockedExternal, LabelOptions{Until: untilDate, UntilSet: true}); code != 0 {
+		t.Fatalf("Label = %d, %q", code, out)
+	}
+	if len(f.comments) != 2 {
+		t.Fatalf("comments = %d, want 2", len(f.comments))
+	}
+	if w, _ := waitdate.Parse(f.comments[1].Body); w.Date != untilDate {
+		t.Errorf("new marker %+v, want date %s", w, untilDate)
 	}
 }

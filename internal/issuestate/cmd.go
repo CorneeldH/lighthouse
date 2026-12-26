@@ -263,12 +263,16 @@ func Label(ctx context.Context, env Env, nrArg, keyArg string, opt LabelOptions,
 	if code != 0 {
 		return code
 	}
+	body, err := t.planWait(ctx, nr, keyArg, w, set)
+	if err != nil {
+		return fail(out, err, "")
+	}
 	e, err := Apply(ctx, t.f, nr, keyArg, t.labels)
 	if err != nil {
 		return labelFailure(out, e, err)
 	}
 	line := labelLine(nr, afterEdit(before, e), e, t.labels)
-	suffix, err := t.postWait(ctx, nr, keyArg, w, set)
+	suffix, err := t.postWait(ctx, nr, body, w, set)
 	_, _ = fmt.Fprintln(out, line+suffix)
 	if err != nil {
 		return fail(out, err, "; run it again to write the date comment")
