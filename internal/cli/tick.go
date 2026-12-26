@@ -531,7 +531,10 @@ func saveRunView(ctx context.Context, env tickEnv, db *sql.DB, cr checkedRepo, p
 	if err != nil {
 		return err
 	}
-	return dispatch.SaveRunView(ctx, db, cr.repo.Slug, dispatch.RunViews(cr.pre, open, briefs), env.now())
+	if err := dispatch.SaveRunView(ctx, db, cr.repo.Slug, dispatch.RunViews(cr.pre, open, briefs), env.now()); err != nil {
+		return err
+	}
+	return dispatch.SaveWaiting(ctx, db, cr.repo.Slug, dispatch.WaitingViews(cr.pre, open), env.now())
 }
 
 // sweepRepos runs workplace.Sweep for each repo: the workspaces of issues the controller no

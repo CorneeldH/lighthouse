@@ -323,7 +323,7 @@ func assertScheduledDeferral(t *testing.T, conn *sql.DB, name, out string) {
 		t.Errorf("deferred rows keyed 0 = %d, %v; want none", deferred, err)
 	}
 	// The queue in /api/runs shows the deferral under the schedule; a pause drops it.
-	_, views, err := dispatch.LoadView(context.Background(), conn, []string{"o/r"})
+	_, views, _, err := dispatch.LoadView(context.Background(), conn, []string{"o/r"})
 	if err != nil {
 		t.Fatal(err)
 	}

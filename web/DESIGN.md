@@ -109,6 +109,14 @@ narrow): the light value of the milestone's data colour, mixed 80% with `--human
 dark values are pastel and too light for white text. The pill and the dot are pinned to the light scheme, so a dark
 page does not switch them.
 
+A *to do* or *active* block of an issue that lies with the controller (status Controller, a live run
+or a place in the waiting list) has a 2px solid `--on-surface` border, in both themes: no new
+token, and `--on-surface` reaches 3:1 (UI-06) on every surface a block sits on. The border is
+`box-border`, so it takes room from the inside and the number does not move. Other states and the
+outside blockers left of the bar never have it. The legend lists `needs session · to do · active ·
+needs action · done | blocked · controller`; the *controller* item (a to do block with the border)
+exists only while an issue of a loaded repo lies with the controller, and lights those issues.
+
 ### Role pairs
 
 The list of role pairs that must reach contrast (text pairs for UI-05, the non-text pairs for

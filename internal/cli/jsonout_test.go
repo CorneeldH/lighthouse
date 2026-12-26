@@ -57,8 +57,8 @@ func TestPrioritiesEscapeParity(t *testing.T) {
 		t.Fatal(err)
 	}
 	d := server.Deps{
-		Runs: func(context.Context) ([]dispatch.RunView, []dispatch.DeferredView, error) {
-			return nil, nil, nil
+		Runs: func(context.Context) ([]dispatch.RunView, []dispatch.DeferredView, []dispatch.WaitingView, error) {
+			return nil, nil, nil, nil
 		},
 	}
 	readyCache(t, &d, served.sources)

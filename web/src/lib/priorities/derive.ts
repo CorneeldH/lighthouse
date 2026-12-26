@@ -1,4 +1,4 @@
-import type { Issue, MilestoneRef, Repo, Run, Wait } from '../../api/lighthouse'
+import type { Issue, MilestoneRef, Repo, Run, Wait, Waiting } from '../../api/lighthouse'
 import { parseRank } from './rank'
 
 export type NodeKey = string
@@ -12,6 +12,8 @@ export interface GNode {
   milestone: MilestoneRef | null
   external: boolean
   active: boolean
+  // The issue lies with the controller: Status Controller, a live run or a place in `waiting`.
+  controller: boolean
   runner: 'controller' | 'interactive' | null
   state: IssueStateName
   blocked: boolean
@@ -66,23 +68,27 @@ export function issueState(
   issue: Issue,
   runs: Run[],
   repo: string,
-): { state: IssueStateName; blocked: boolean } {
+  waiting: Set<number>,
+  openPr: boolean,
+): { state: IssueStateName; blocked: boolean; controller: boolean } {
   const labels = issue.labels ?? []
   const blocked =
     labels.includes('blocked_issue') ||
     labels.includes('blocked_external') ||
     (issue.blocked_by?.length ?? 0) > 0
-  if (issue.open_question) return { state: 'needs_action', blocked: false }
-  if (labels.includes('needs_session')) return { state: 'needs_session', blocked }
-  if (labels.includes('needs_action')) return { state: 'needs_action', blocked: false }
+  const run = liveRun(runs, repo, issue.number) !== undefined
+  const controller = run || issue.status === 'Controller' || waiting.has(issue.number)
+  if (issue.open_question) return { state: 'needs_action', blocked: false, controller: false }
+  if (labels.includes('needs_session')) return { state: 'needs_session', blocked, controller: false }
+  if (labels.includes('needs_action')) return { state: 'needs_action', blocked: false, controller: false }
   if (
-    liveRun(runs, repo, issue.number) !== undefined ||
-    issue.status === 'Controller' ||
+    run ||
+    (issue.status === 'Controller' && openPr && !blocked) ||
     (issue.status === 'In progress' && !blocked)
   ) {
-    return { state: 'active', blocked }
+    return { state: 'active', blocked, controller }
   }
-  return { state: 'ready', blocked }
+  return { state: 'ready', blocked, controller }
 }
 
 export function isUphill(run: Run | undefined): boolean {
@@ -157,6 +163,7 @@ function blankNode(key: NodeKey, repo: string, number: number): GNode {
     milestone: null,
     external: true,
     active: false,
+    controller: false,
     runner: null,
     state: 'ready',
     blocked: false,
@@ -176,20 +183,19 @@ function blankNode(key: NodeKey, repo: string, number: number): GNode {
 }
 
 // Who works on the issue: a live run or Controller status is the controller, In progress a person.
-function runnerOf(run: Run | undefined, issue: Issue): GNode['runner'] {
-  if (run !== undefined || issue.status === 'Controller') return 'controller'
+function runnerOf(run: Run | undefined, issue: Issue, controller: boolean): GNode['runner'] {
+  if (run !== undefined || controller) return 'controller'
   if (issue.status === 'In progress') return 'interactive'
   return null
 }
 
 // The node of one issue in view, its phase fields (depth, waiting, ...) still blank.
-function issueNode(repo: Repo, issue: Issue, runs: Run[]): GNode {
+function issueNode(repo: Repo, issue: Issue, runs: Run[], waiting: Set<number>): GNode {
   const run = liveRun(runs, repo.slug, issue.number)
-  const { state, blocked } = issueState(issue, runs, repo.slug)
+  const { state, blocked, controller } = issueState(issue, runs, repo.slug, waiting, issue.open_pr)
   // `active` = the issue is being worked on, whatever its final status (needs_action and
   // needs_session can hold for an issue with a live run).
-  const active =
-    run !== undefined || issue.status === 'In progress' || issue.status === 'Controller'
+  const active = run !== undefined || issue.status === 'In progress'
   const key = keyOf(repo.slug, issue.number)
   return {
     ...blankNode(key, repo.slug, issue.number),
@@ -198,7 +204,8 @@ function issueNode(repo: Repo, issue: Issue, runs: Run[]): GNode {
     milestone: issue.milestone ?? null,
     external: false,
     active,
-    runner: runnerOf(run, issue),
+    controller,
+    runner: runnerOf(run, issue, controller),
     state,
     blocked,
     uphill: active && isUphill(run),
@@ -208,11 +215,12 @@ function issueNode(repo: Repo, issue: Issue, runs: Run[]): GNode {
 }
 
 // One node per issue in view, in repo and issue order.
-function makeNodes(repos: Repo[], runs: Run[]): Map<NodeKey, GNode> {
+function makeNodes(repos: Repo[], runs: Run[], waiting: Waiting[]): Map<NodeKey, GNode> {
   const nodes = new Map<NodeKey, GNode>()
   for (const repo of repos) {
+    const waits = new Set(waiting.filter((w) => w.repo === repo.slug).map((w) => w.issue))
     for (const issue of repo.issues ?? []) {
-      const node = issueNode(repo, issue, runs)
+      const node = issueNode(repo, issue, runs, waits)
       nodes.set(node.key, node)
     }
   }
@@ -341,8 +349,8 @@ function waitOf(
   return { wait: 'issue', waits: 'waits on issue', ...none }
 }
 
-export function buildGraph(repos: Repo[], runs: Run[]): Graph {
-  const nodes = makeNodes(repos, runs)
+export function buildGraph(repos: Repo[], runs: Run[], parked: Waiting[] = []): Graph {
+  const nodes = makeNodes(repos, runs, parked)
   const edges = linkEdges(repos, nodes)
 
   const keys = [...nodes.keys()]
@@ -444,6 +452,7 @@ export interface Block {
   url: string
   state: IssueStateName
   blocked: boolean
+  controller: boolean
   waits: string | null
   dated: boolean
 }
@@ -529,6 +538,7 @@ const toBlock = (n: GNode): Block => ({
   url: n.url,
   state: n.state,
   blocked: n.blocked,
+  controller: n.controller,
   waits: n.waits,
   dated: n.dated,
 })
@@ -544,6 +554,7 @@ function doneBlocksOf(m: RepoMilestone, repoSlug: string): Block[] {
       url: c.url,
       state: 'done',
       blocked: false,
+      controller: false,
       waits: null,
       dated: false,
     }))
@@ -714,6 +725,8 @@ export interface StatusCard {
   runner: 'controller' | 'interactive' | null
   state: IssueStateName
   blocked: boolean
+  // The issue lies with the controller (GNode.controller).
+  controller: boolean
   // What the blockade waits on: `waits on 375` (lowest open blocker, no #), `waits on external`, or
   // `waits on issue` for a blocked_issue label without a blocked_by relation (GitLab Free). Null
   // without a blockade.
@@ -800,6 +813,7 @@ export function statusBoard(
       runner: node.runner,
       state: node.state,
       blocked: node.blocked,
+      controller: node.controller,
       wait: node.wait,
       waits: node.waits,
       dated: node.dated,
@@ -827,6 +841,7 @@ export function statusBoard(
           dated: false,
           waitForm: null,
           blocked: false,
+          controller: false,
         })
       }
     }

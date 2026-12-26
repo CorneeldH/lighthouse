@@ -183,6 +183,7 @@ func (t target) input(ctx context.Context, env Env, nr int) (Input, []protocol.C
 			in.Status = it.EffectiveStatus()
 		}
 	}
+	in.OpenPR = t.controllerOpenPR(ctx, nr, in.Status)
 	comments, err := t.f.Comments(ctx, nr)
 	if err != nil {
 		return Input{}, nil, err
@@ -196,6 +197,20 @@ func (t target) input(ctx context.Context, env Env, nr int) (Input, []protocol.C
 		return Input{}, nil, err
 	}
 	return in, comments, nil
+}
+
+// controllerOpenPR reports whether issue nr in Status Controller has an open PR on its branch
+// (OnIssueBranch). It reads the open PRs only for that status; a failing read is false, as in the
+// overview: show is read-only and must not fail on it.
+func (t target) controllerOpenPR(ctx context.Context, nr int, status string) bool {
+	if status != statusController {
+		return false
+	}
+	prs, err := t.f.OpenPRs(ctx)
+	if err != nil {
+		return false
+	}
+	return slices.ContainsFunc(prs, func(p forge.OpenPR) bool { return OnIssueBranch(nr, p.HeadRef) })
 }
 
 // refuseClosed reads only the issue and, when it is closed, writes the error line and returns
