@@ -261,24 +261,33 @@ func TestResumeDecidePostFailureClaimsNothing(t *testing.T) {
 	}
 }
 
-// A label or board change that fails after the Besluit claims nothing and starts nothing (fail
-// closed): the issue stays with the human. Red when apply starts a run that sits on To do or keeps
-// needs_session.
+// A board or label change that fails after the Besluit claims nothing and starts nothing (fail
+// closed), and leaves a state the next tick recovers from: the board goes first, so a failed board
+// change leaves To do with needs_session (resumeDecide plans again), and a failed label removal
+// leaves Controller with needs_session (controllerRule sends it back to To do). Red when the label
+// goes first, so a failed board change strands the issue on To do without needs_session.
 func TestResumeDecideBoardFailureClaimsNothing(t *testing.T) {
-	for _, name := range []string{"label", "board"} {
-		t.Run(name, func(t *testing.T) {
+	cases := []struct {
+		name     string
+		fail     func(*fakeForge)
+		wantSets []string
+	}{
+		{"board", func(p *fakeForge) { p.setErr = errors.New("board down") }, nil},
+		{"label", func(p *fakeForge) { p.editErr = errors.New("labels down") }, []string{"PVTI_7 " + statusController}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
 			h, _ := resumeHarness(t, VerdictResume, nil)
 			p := h.poster(applyRepo)
-			if name == "label" {
-				p.editErr = errors.New("labels down")
-			} else {
-				p.setErr = errors.New("board down")
-			}
+			c.fail(p)
 			if _, err := Apply(context.Background(), h.env, []Action{resumeDecideAction()}); err == nil {
 				t.Error("Apply: nil error, want the failed take-back")
 			}
 			if rows := h.history(t); len(rows) != 0 || len(h.wp.spawned) != 0 {
 				t.Errorf("rows %+v, spawned %d; want none", rows, len(h.wp.spawned))
+			}
+			if !slices.Contains(p.labels, "needs_session") || !slices.Equal(p.sets, c.wantSets) {
+				t.Errorf("labels %q, sets %q; want needs_session kept and sets %q", p.labels, p.sets, c.wantSets)
 			}
 		})
 	}
@@ -312,10 +321,12 @@ func TestResumeDecideContinuesOnOwnWork(t *testing.T) {
 
 // The judge reads the own Teruggegeven before the Onderzocht (not a stranger's), the Onderzocht,
 // the last Handoff before the Teruggegeven, the issue body and the trusted chains. Red when apply
-// gives it a stranger's return, leaves a text out or takes a later Handoff.
+// gives it a stranger's return, leaves a text out or takes a later Handoff (one between the
+// Teruggegeven and the Onderzocht, or one after the Onderzocht).
 func TestResumeInputHasReturnedInvestigatedHandoff(t *testing.T) {
 	h, j := resumeHarness(t, VerdictResumeHuman, nil)
 	p := h.poster(applyRepo)
+	p.comments = slices.Insert(p.comments, 3, protocol.Comment{ID: 70, Author: "lh-bot", Body: "🤖 Handoff\nissue: #7\nnext: between"})
 	p.comments = append(p.comments, protocol.Comment{ID: 66, Author: "lh-bot", Body: "🤖 Handoff\nissue: #7\nnext: later"})
 	p.comments = append(p.comments, chainComment(t, 67, "ann", "plan", "p.md", 1, "the plan\n"))
 	p.roles = map[string]string{"ann": "admin"}

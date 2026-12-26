@@ -40,8 +40,8 @@ const resumeJudgeUnavailable = "COULD NOT CHECK: resume judge unavailable; the i
 // It prepares the start first (prepareStart: workspace and busy check), so a tick that cannot start
 // posts nothing and the next one judges anew. Human posts the Decision and leaves a closed decision
 // row under a.TriggerKey; the issue stays as the investigation left it. Resume posts the agent's
-// Decision, then takes needs_session off and moves the item to Controller, and only when all of
-// that succeeded claims a fresh session with trigger resume under the key, with the Decision on the
+// Decision, then moves the item to Controller and takes needs_session off (takeBack), and only
+// when all of that succeeded claims a fresh session with trigger resume under the key, with the Decision on the
 // row, on the place of the run that gave the issue back.
 func (ap applier) resumeDecide(ctx context.Context, a Action, res *Result) error {
 	r, now := resumeStart(a), ap.env.Now()
@@ -81,13 +81,20 @@ func resumeDecision(a Action, answer string) decision.Decision {
 		Answer: answer, Decider: decision.KindAgent}
 }
 
-// takeBack takes the issue of a back from the human for the resume run: the needs_session label
-// off, then the board item to Controller, where every started run stands.
+// takeBack takes the issue of a back from the human for the resume run: the board item to
+// Controller, where every started run stands, then the needs_session label off. The board goes
+// first, so every failure leaves a state the next tick recovers from: a failed board change leaves
+// To do with needs_session (resumeDecide plans again), a failed label removal leaves Controller with
+// needs_session, which controllerRule sends back to To do. The other order would strand a failed
+// board change on To do without needs_session, where no rule plans anything.
 func (ap applier) takeBack(ctx context.Context, a Action) error {
+	if err := ap.setStatus(ctx, a, statusController); err != nil {
+		return err
+	}
 	if err := removeLabel(ctx, ap.env.Forge(a.Repo), a.Issue, ap.env.Labels(a.Repo).NeedsSession); err != nil {
 		return fmt.Errorf("%s#%d: label: %w", a.Repo, a.Issue, err)
 	}
-	return ap.setStatus(ctx, a, statusController)
+	return nil
 }
 
 // judgeResume is the verdict of Env.JudgeResume on in. A missing judge, an error or another verdict
