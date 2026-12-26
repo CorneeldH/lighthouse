@@ -406,6 +406,8 @@ type planned struct {
 	// usage resume of a parked run, or a fix-pr start on the node and profile of the run settle
 	// closes in this tick.
 	holdsSlot bool
+	// reserve: the start must leave one slot free for milestone work (Brake.closed).
+	reserve bool
 	// fixReason and fixReasonArg are the cause of the fix-pr start a fix-pr close stands for.
 	fixReason    string
 	fixReasonArg string
@@ -1491,17 +1493,32 @@ const unitGraceAge = time.Minute
 // running, while the forge still has no Done for the session (#1159). It does not wait for
 // max_wait: the slot is free after this tick. A run that is only slow, or waits on a human or on a
 // permission prompt, has a running unit and never counts; an unmeasured unit (nil: another node,
-// the software profile, a failed read) says nothing. When the unit stopped on the memory limit
-// (Result oom-kill) the reason names it and the limit.
+// a failed read) says nothing. When the unit stopped on the memory limit (Result oom-kill) the
+// reason names it and the limit.
+//
+// A software run (a shared unit, #1207) counts only when the forge, read in the same tick, also
+// names no running session of the workspace: neither read proves it alone. Such a run that already
+// has a Handoff, which here always ends the chain (settle closes any other one), closes as handoff
+// and that Handoff starts; the other profiles never reach this with a Handoff, as before.
 func (c runCtx) unitGone() (Action, bool) {
-	u := c.state.Unit
-	if u == nil || u.Active || c.done() || c.handoff || c.state.Gone || c.open.WorkplaceSession == "" || c.age() < unitGraceAge {
+	if !c.unitStoppedForRun() {
 		return Action{}, false
 	}
+	if c.handoff {
+		return c.closed(runs.Handoff), c.state.Unit.Shared
+	}
+	u := c.state.Unit
 	reason, arg := unitReason(*u)
 	a := c.returned(reason, arg)
 	a.Stop = true
 	return a, true
+}
+
+// unitStoppedForRun reports whether the unit of the run says its agent is gone and the run may be
+// judged on it: the unit stopped (RunState.UnitStopped), no Done, a workspace that still exists, a
+// session, and an age past the grace.
+func (c runCtx) unitStoppedForRun() bool {
+	return c.state.UnitStopped() && !c.done() && !c.state.Gone && c.open.WorkplaceSession != "" && c.age() >= unitGraceAge
 }
 
 // unitReason is the reason of the return of a run whose unit stopped, with its argument: the
@@ -3199,7 +3216,16 @@ func (c issueCtx) planned(a Action, at time.Time) planned {
 	a.Profile, a.Node = profile, node
 	p := c.ordered(a, at)
 	p.software, p.node, p.holdsSlot = a.Profile == ProfileSoftware, a.Node, a.Trigger == triggerUsage
+	p.reserve = c.reservesSlot(a, p.holdsSlot)
 	return p
+}
+
+// reservesSlot reports whether the start a must leave one slot free for milestone work: a start
+// of an item that is no milestone work, no P0 and has no prio weight, in a repo with milestones.
+// A fix-pr start and a start that already holds its slot never reserve.
+func (c issueCtx) reservesSlot(a Action, holdsSlot bool) bool {
+	return a.Kind == KindStart && a.Trigger != triggerFixPR && !holdsSlot &&
+		c.it.RepoMilestones && !c.it.OpenMilestone && c.it.PrioWeight <= 0 && PriorityBand(c.it.Priority) != 0
 }
 
 // ordered is a with what orders it among the starts: the band of the item's Priority, its prio

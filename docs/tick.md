@@ -909,15 +909,28 @@ gemeten en niet actief, terwijl het forge nog geen `Done` voor de sessie meldt, 
 run in die tick terug en komt zijn slot vrij. De run moet minstens een minuut oud zijn en mag geen
 Handoff hebben: een unit die na een afgeronde run stopt, valt onder de gewone regels.
 
+**Het Software-profiel (#1207).** Daar draait claude in de gedeelde devcontainer, buiten de cgroup van
+de unit. De unit voert `devcontainer exec` uit en leeft zolang claude in de container leeft, dus de tick
+leest hem ook, maar markeert hem als gedeeld. Een gestopte unit alleen bewijst dan niets:
+`systemd-run --collect` ruimt een gestopte unit op, en een mislukte lezing ziet er hetzelfde uit. De run
+is pas dood als beide lezingen in dezelfde tick slagen en samen zeggen dat er niets meer loopt: de unit is
+gemeten en niet actief, en kenn-forge is met succes gelezen en noemt voor de werkplek geen sessie die nog
+`working` of `waiting` is. Een van beide alleen is niet genoeg: een actieve unit, een sessie die kenn-forge
+nog noemt, een mislukte lezing van een van beide, of een run jonger dan een minuut laat de run open. Heeft
+de run dan al een Handoff die de keten eindigt, dan sluit hij als `handoff` en start die Handoff; anders
+komt het issue terug met `reason_unit_gone`. Voor de andere profielen en voor een run op een node verandert
+er niets.
+
 | Wat de unit zegt | Reden in de 🤖 Teruggegeven |
 |---|---|
 | `Result=oom-kill` | `reason_unit_oom`, met de limiet van de unit (`MemoryMax=8G`) |
 | anders gestopt of onbekend | `reason_unit_gone`, met het `Result` van systemd |
 | actief, ook bij een lange of wachtende run | niets: alleen de tijdregels gelden |
-| niet te meten (andere node, Software-profiel, geen `unit_prefix`, een mislukte lezing) | niets |
+| niet te meten (andere node, geen `unit_prefix`, een mislukte lezing) | niets |
+| Software-profiel: unit gestopt, kenn-forge noemt geen lopende sessie | `reason_unit_gone`, of sluiten als `handoff` bij een Handoff die de keten eindigt |
+| Software-profiel: unit gestopt, maar kenn-forge noemt nog een sessie (of de lezing mislukte) | niets |
 
-Op een node en met het Software-profiel (claude draait dan buiten de cgroup van de unit) zegt een
-onbekende unit niets. De `memory_max_gb` van `host.toml` gaat alleen mee in de carrier van runs op deze
+Op een node zegt een onbekende unit niets. De `memory_max_gb` van `host.toml` gaat alleen mee in de carrier van runs op deze
 host. `OOMPolicy=stop` is de standaard van systemd: de kernel doodt één proces en systemd stopt daarna de
 hele unit. Of `OOMPolicy=continue` beter is, is niet getest en blijft aan het doel (`forge_agent.sh`).
 
@@ -1785,9 +1798,19 @@ host. Per kandidaat, in deze volgorde; de eerste dichte rem geeft de uitstelteks
 | Geheugendruk | PSI `full` `avg60` (uit `/proc/pressure/memory`) >= `max_mem_pressure_pct`; `0` = uit; niet gemeten = open | `memory: pressure full avg60 10.1 % >= 5.0 %` |
 | CPU-druk | PSI `some` `avg60` (uit `/proc/pressure/cpu`) >= `max_cpu_pressure_pct`; `0` = uit; niet gemeten = open | `cpu: pressure some avg60 30.0 % >= 25.0 %` |
 | Plekken | `in_use` plus de al toegelaten starts >= `slots` | `slots: 4 of 4 in use` |
+| Milestone-plek | de start is van een issue zonder open milestone, de repo heeft minstens één open milestone, en na de al toegelaten starts is er nog maar één plek vrij (of minder) | `milestone: 1 of 3 slots free, one kept for milestone work` |
 | Software | profiel `software`, en `software_in_use` plus de al toegelaten software-starts >= `max_software` | `software: 2 of 2 in use` |
 
 - Triage gebruikt dezelfde uitsteltekst voor de usage-rem.
+- **Milestone-plek.** Wie met milestones werkt, zegt daarmee wat belangrijk is; de volgorde helpt
+  alleen tussen starts die tegelijk klaarstaan, niet als de plekken al vol zitten met werk zonder
+  milestone. Daarom houdt de rem de laatste vrije plek vrij: een start van een issue zonder open
+  milestone wacht zolang er nog maar één plek vrij is, in een repo met minstens één open milestone.
+  Er is geen instelling voor. Grenzen: een prio-gewicht boven 0 telt als werk met prioriteit, en
+  `P0` gaat voor de regel; een run die al een plek heeft, een hervatting en elke fix-pr-start vallen erbuiten; bij één
+  plek in totaal geldt de regel niet; op een node telt hij per node. Heeft de repo geen open
+  milestones, dan verandert er niets. Een milestone zonder `Priority: N` telt wel als milestone. De
+  reden staat bij het issue in de Queue.
 - **Geheugendruk.** De rem stelt een start of hervatting uit als de geheugendruk van de host hoog is,
   ook als `MemAvailable` ruim genoeg is. Hij leest niet de regel `some`, maar alleen de regel `full` van
   `/proc/pressure/memory` (PSI): het deel van de tijd dat alle taken tegelijk op geheugen wachten. Reden
@@ -1848,8 +1871,8 @@ host. Per kandidaat, in deze volgorde; de eerste dichte rem geeft de uitstelteks
   de stop van een sessie, dan draait er één tick een run boven `slots` of `max_software`. De
   volgende tick telt beide, laat geen start door en stopt de sessie alsnog (na een Teruggegeven via
   regel 4).
-- Een usage-hervatting (de geparkeerde run na de reset, trigger `usage`) slaat Plekken en Software
-  over en telt er niet in mee: de run zit al in `in_use`. Hij telt wel mee in `n` van Geheugen.
+- Een usage-hervatting (de geparkeerde run na de reset, trigger `usage`) slaat Plekken, de milestone-plek
+  en Software over en telt er niet in mee: de run zit al in `in_use`. Hij telt wel mee in `n` van Geheugen.
 - Hetzelfde geldt voor de fix-pr-start van regel 13, als hij op de node en met het profiel van de
   run komt die in dezelfde tick sluit: die run zit al in `in_use` (of in de plekken van zijn
   node). Telde hij als nieuwe run, dan hielden open runs die op een rode PR wachten bij volle
@@ -1866,8 +1889,8 @@ host. Per kandidaat, in deze volgorde; de eerste dichte rem geeft de uitstelteks
   `deferred`, sleutel het issuenummer of `scheduled:<naam>`); de blokken *Queue* (elke reden behalve `night`) en *Night* tonen ze. Bij een
   pauze valt de start weg zonder defer, zodat tick zijn vingerafdruk bewaart; de pauzevlag zit zelf
   in de vingerafdruk.
-- [`lighthouse run`](#lighthouse-run) toetst alleen Pauze en Usage. Geheugen, Plekken en Software
-  slaat het over: wie een issue met de hand start, beslist zelf.
+- [`lighthouse run`](#lighthouse-run) toetst alleen Pauze en Usage. Geheugen, Plekken, de milestone-plek
+  en Software slaat het over: wie een issue met de hand start, beslist zelf.
 
 De markers en de pauzevlag staan beschreven in [usage-gate.md](usage-gate.md) (*Contract*).
 
