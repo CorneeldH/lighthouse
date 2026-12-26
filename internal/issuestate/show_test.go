@@ -173,3 +173,62 @@ func TestShowWaitDateDegradesWhenRoleFails(t *testing.T) {
 		t.Errorf("Show = %d, %q; want 0 and no date part", code, out.String())
 	}
 }
+
+// prForge is an inputForge whose OpenPRs returns prs or err and counts its calls.
+type prForge struct {
+	inputForge
+	prs   []forge.OpenPR
+	err   error
+	calls *int
+}
+
+func (p prForge) OpenPRs(context.Context) ([]forge.OpenPR, error) {
+	*p.calls++
+	return p.prs, p.err
+}
+
+func showPR(t *testing.T, status string, prs []forge.OpenPR, err error) (string, int) {
+	t.Helper()
+	calls := 0
+	f := prForge{inputForge{&fakeForge{onBoard: true, item: forge.BoardItem{Status: status, StatusName: status}}}, prs, err, &calls}
+	var out bytes.Buffer
+	if code := Show(context.Background(), labelModeEnv(t, f), showNr, &out, nil); code != 0 {
+		t.Fatalf("Show = %d, %q", code, out.String())
+	}
+	return out.String(), calls
+}
+
+// Classification: logic. Red when show stops reading the open PRs of a Controller issue, matches
+// another issue's branch, fails on an OpenPRs error, or reads the PRs for another status.
+func TestShowControllerOpenPR(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		status string
+		prs    []forge.OpenPR
+		err    error
+		text   string
+		calls  int
+	}{
+		{"branch with slug", statusController, []forge.OpenPR{{HeadRef: "issue-7-fix"}}, nil, "state: #7 active\n", 1},
+		{"bare branch", statusController, []forge.OpenPR{{HeadRef: "issue-7"}}, nil, "state: #7 active\n", 1},
+		{"other issue", statusController, []forge.OpenPR{{HeadRef: "issue-70-x"}}, nil, "state: #7 ready\n", 1},
+		{"read fails", statusController, nil, errors.New("502"), "state: #7 ready\n", 1},
+		{"not Controller", "To do", []forge.OpenPR{{HeadRef: "issue-7-fix"}}, nil, "state: #7 ready\n", 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			text, calls := showPR(t, tc.status, tc.prs, tc.err)
+			if text != tc.text || calls != tc.calls {
+				t.Errorf("Show = %q after %d OpenPRs calls; want %q after %d", text, calls, tc.text, tc.calls)
+			}
+		})
+	}
+}
+
+// Classification: pure-logic. Red when the branch match takes a longer issue number or drops the bare branch.
+func TestOnIssueBranch(t *testing.T) {
+	for ref, want := range map[string]bool{"issue-7": true, "issue-7-x": true, "issue-70": false, "issue-70-x": false, "fix-7": false} {
+		if got := OnIssueBranch(7, ref); got != want {
+			t.Errorf("OnIssueBranch(7, %q) = %v, want %v", ref, got, want)
+		}
+	}
+}

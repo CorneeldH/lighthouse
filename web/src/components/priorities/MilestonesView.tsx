@@ -55,6 +55,10 @@ const OUTSIDE_GAP = 2
 const shownOutside = (row: MilestoneRow): GNode[] =>
   row.outside.length > MAX_OUTSIDE ? row.outside.slice(0, MAX_OUTSIDE - 1) : row.outside
 
+// An outside block draws the border of its own milestone, not the controller border; the controller
+// mark shows only where that border shows, so its tooltip and highlight leave it out.
+const asOutside = (n: GNode): GNode => ({ ...n, controller: false })
+
 const outsideNrs = (nodes: GNode[]) => nodes.map((n) => ({ nr: n.number }))
 
 // Room for MAX_OUTSIDE blocks that each show the longest shown number of the view.
@@ -163,9 +167,9 @@ function Row({
   // only then does the row name its open issues in a line of its own.
   const todo = labels === 'none' ? open : []
   const overflows = row.outside.length > MAX_OUTSIDE
-  const outside = shownOutside(row)
+  const outside = shownOutside(row).map(asOutside)
   const outsideMin = minLabelWidth(outsideNrs(outside)) + OUTSIDE_FRAME
-  const collapsed = overflows ? row.outside.slice(MAX_OUTSIDE - 1) : []
+  const collapsed = overflows ? row.outside.slice(MAX_OUTSIDE - 1).map(asOutside) : []
   const isDimmed = (issue: GNode | BlockData) => !matchesHighlight(highlight, issue)
   // The "+N" block stands for several issues: it stays lit as long as one of them matches.
   const moreDimmed = collapsed.every(isDimmed)
@@ -254,6 +258,7 @@ function Row({
                     key={`${b.repo}#${b.nr}`}
                     state={b.state}
                     blocked={b.blocked}
+                    controller={b.controller}
                     color={color}
                     title={blockTitle(`${b.nr} ${b.title}`, b)}
                     href={issueHref(b.repo, b.nr, b.url)}
@@ -361,6 +366,7 @@ function BacklogRow({
                 key={`${b.repo}#${b.nr}`}
                 state={b.state}
                 blocked={b.blocked}
+                controller={b.controller}
                 color={NO_MILESTONE_COLOR}
                 title={titleOf(b)}
                 href={issueHref(b.repo, b.nr, b.url)}

@@ -94,7 +94,7 @@ export function NodeCard({
       aria-describedby={describedBy}
     >
       <span data-testid="card-strip" className="w-1.5 flex-none self-stretch" style={{ background: color }} />
-      {!grey && <Block testId="card-status" className="size-3.5 flex-none" state={node.state} blocked={node.blocked} color={color} title={blockTitle(`${node.number} ${node.title}`, node)} />}
+      {!grey && <Block testId="card-status" className="size-3.5 flex-none" state={node.state} blocked={node.blocked} controller={node.controller} color={color} title={blockTitle(`${node.number} ${node.title}`, node)} />}
       <span className="flex-none text-compact font-semibold">{label}</span>
       <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground" title={node.title}>
         {node.title}
