@@ -684,6 +684,7 @@ def test_action_is_in_the_video_before_the_sentence(tmp_path, browser):
     assert lasts(video_seconds(browser, video), timing_s1.sentence_at + 1.5)
 
 
+@pytest.mark.needs_ffmpeg
 @pytest.mark.needs_chromium
 def test_record_command_keeps_the_key_out_of_the_browser_environment(tmp_path):
     # Playwright gives its driver (and so Chromium) a copy of os.environ at launch.
