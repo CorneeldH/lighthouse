@@ -78,8 +78,8 @@ func TestMigrateTwice(t *testing.T) {
 	if !reflect.DeepEqual(schema1, schema2) || v1 != v2 {
 		t.Errorf("schema changed on second open:\n%v (v%d)\n%v (v%d)", schema1, v1, schema2, v2)
 	}
-	if v2 != 43 {
-		t.Errorf("user_version = %d, want 43", v2)
+	if v2 != 45 {
+		t.Errorf("user_version = %d, want 45", v2)
 	}
 	assertTwiceTables(t, s.DB)
 	assertTwiceColumns(t, s.DB)
@@ -1826,8 +1826,8 @@ func TestMigrate0033KeepsSessions(t *testing.T) {
 	if err := migrate(ctx, db, migrationFS); err != nil {
 		t.Fatalf("migrate to 33: %v", err)
 	}
-	if v := userVersion(t, db); v != 43 {
-		t.Fatalf("user_version = %d, want 43", v)
+	if v := userVersion(t, db); v != 45 {
+		t.Fatalf("user_version = %d, want 45", v)
 	}
 	if got := queryInt(t, db, `SELECT count(*) FROM sessions`); got != 2 {
 		t.Fatalf("sessions = %d, want 2", got)
@@ -1977,7 +1977,7 @@ const insertEstimate = `INSERT INTO triage_estimates
 	(repo, issue, version, clock, size, reason, model, triage_version, estimated_at)
 	VALUES ('o/r', 1, ?, ?, ?, ?, 'opus', 1, 't1')`
 
-func TestMigrationTriageEstimates0043(t *testing.T) {
+func TestMigrationTriageEstimates0045(t *testing.T) {
 	db := bareDB(t)
 	if err := migrate(context.Background(), db, migrationFS); err != nil {
 		t.Fatalf("migrate: %v", err)
@@ -1990,4 +1990,28 @@ func TestMigrationTriageEstimates0043(t *testing.T) {
 	wantFail(t, db, "known size with reason", insertEstimate, 1, "lead", "S", "why")
 	wantFail(t, db, "duplicate key", insertEstimate, 1, "dev", "L", "")
 	mustExec(t, db, insertEstimate, 2, "dev", "L", "")
+}
+
+// 0043 adds the nullable permission_decision and allow_rule to runs: a run from before it keeps
+// its row with NULL in both, and values written after it read back. Red without the migration.
+func TestMigrate0043RunsPermissionDecision(t *testing.T) {
+	ctx := context.Background()
+	db := bareDB(t)
+	if err := migrate(ctx, db, migrationsBelow(t, "0043")); err != nil {
+		t.Fatalf("migrate to 0042: %v", err)
+	}
+	mustExec(t, db, `INSERT INTO runs (id, repo, issue, session_id, mode, trigger, trigger_key, attempt, started_at, permission_prompt)
+		VALUES (5, 'o/r', 7, 's1', 'start', 'handoff', 'start:7', 1, 't0', 'p')`)
+	if err := migrate(ctx, db, migrationFS); err != nil {
+		t.Fatalf("migrate to latest: %v", err)
+	}
+	var key, rule, prompt sql.NullString
+	const sel = `SELECT permission_decision, allow_rule, permission_prompt FROM runs WHERE id = 5`
+	if err := db.QueryRow(sel).Scan(&key, &rule, &prompt); err != nil || key.Valid || rule.Valid || prompt.String != "p" {
+		t.Errorf("old run = %v/%v/%v (err %v), want NULL/NULL/p", key, rule, prompt, err)
+	}
+	mustExec(t, db, `UPDATE runs SET permission_decision = 'decision:permission:s1:Edit:x', allow_rule = 'Edit(//w/x)' WHERE id = 5`)
+	if err := db.QueryRow(sel).Scan(&key, &rule, &prompt); err != nil || key.String != "decision:permission:s1:Edit:x" || rule.String != "Edit(//w/x)" {
+		t.Errorf("written run = %v/%v (err %v)", key, rule, err)
+	}
 }
