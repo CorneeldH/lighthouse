@@ -74,8 +74,8 @@ type Result struct {
 // A blockade is a blocked_issue or blocked_external label or an open blocker. Blocked is true
 // for a blockade, except on a closed issue and on needs_action (open question or label): that
 // state is the hand-off to a human and shows without a blockade flag. A blockade does not change
-// the state of needs_session or of a run; it keeps Controller (rows 6 and 7) and In progress without a
-// run from being active.
+// the state of needs_session or of a run; it keeps Controller (row 6) and In progress (row 7)
+// without a run from being active.
 //
 // Controller is true for ready and active when the issue lies with the controller: Status
 // Controller, an open or parked run, or Input.Waiting. It is never set on the other states.

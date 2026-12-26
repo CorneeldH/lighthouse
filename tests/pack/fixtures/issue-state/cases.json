@@ -52,5 +52,7 @@
   {"name": "Controller with open PR and open blocker is ready, blocked and controller", "status": "Controller", "open_pr": true, "blockers": [{"issue": 5, "state": "OPEN"}], "want": {"state": "ready", "blocked": true, "controller": true}},
   {"name": "waiting issue is ready and controller", "status": "Controller", "waiting": true, "blockers": [{"issue": 5, "state": "OPEN"}], "want": {"state": "ready", "blocked": true, "controller": true}},
   {"name": "In progress without run is active and not controller", "status": "In progress", "want": {"state": "active", "blocked": false, "controller": false}},
-  {"name": "Controller with needs_session is needs_session and not controller", "status": "Controller", "labels": ["needs_session"], "want": {"state": "needs_session", "blocked": false, "controller": false}}
+  {"name": "Controller with needs_session is needs_session and not controller", "status": "Controller", "labels": ["needs_session"], "want": {"state": "needs_session", "blocked": false, "controller": false}},
+  {"name": "waiting without Controller status is ready and controller", "waiting": true, "want": {"state": "ready", "blocked": false, "controller": true}},
+  {"name": "waiting with In progress and no run is active and controller", "status": "In progress", "waiting": true, "want": {"state": "active", "blocked": false, "controller": true}}
 ]
