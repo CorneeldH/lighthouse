@@ -2,6 +2,7 @@
 package checkjson
 
 import (
+	"reflect"
 	"strconv"
 	"strings"
 )
@@ -29,10 +30,19 @@ type Envelope struct {
 	Reason   string    `json:"reason,omitempty"`
 }
 
-// New returns an envelope with status ok or findings; Findings is never nil.
+// New returns an envelope with status ok or findings; Findings is never nil and a
+// typed-nil details becomes nil, so omitempty omits it.
 func New(findings []Finding, details any) Envelope {
 	if findings == nil {
 		findings = []Finding{}
+	}
+	if details != nil {
+		switch v := reflect.ValueOf(details); v.Kind() {
+		case reflect.Map, reflect.Slice, reflect.Ptr, reflect.Interface:
+			if v.IsNil() {
+				details = nil
+			}
+		}
 	}
 	status := StatusOK
 	if len(findings) > 0 {

@@ -24,8 +24,8 @@ func newDirectionCommand() *cobra.Command {
 
 const noRepoRootReason = "no repository root: LIGHTHOUSE_REPO_ROOT is not set and git rev-parse --show-toplevel failed"
 
-// directionFindings converts "path:line: message" lines to findings with the given key.
-func directionFindings(key string, lines []string) []checkjson.Finding {
+// lineFindings converts "path:line: message" lines to findings with the given key.
+func lineFindings(key string, lines []string) []checkjson.Finding {
 	fs := make([]checkjson.Finding, 0, len(lines))
 	for _, l := range lines {
 		f := checkjson.ParsePathLine(l)
@@ -55,7 +55,7 @@ func directionReport(cmd *cobra.Command, name string, asJSON bool, findings, ski
 		if len(skipped) > 0 {
 			details = map[string][]string{"skipped": skipped}
 		}
-		if err := writeCheckJSON(cmd, checkjson.New(directionFindings(strings.ReplaceAll(name, " ", "."), findings), details)); err != nil {
+		if err := writeCheckJSON(cmd, checkjson.New(lineFindings(strings.ReplaceAll(name, " ", "."), findings), details)); err != nil {
 			return err
 		}
 	} else {

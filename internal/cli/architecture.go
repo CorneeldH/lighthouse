@@ -69,7 +69,7 @@ func architectureCouldNot(cmd *cobra.Command, sub string, asJSON bool, reason st
 // error when there is a finding.
 func architectureFindings(cmd *cobra.Command, asJSON bool, lines []string) error {
 	if asJSON {
-		if err := writeCheckJSON(cmd, checkjson.New(directionFindings("architecture.check", lines), nil)); err != nil {
+		if err := writeCheckJSON(cmd, checkjson.New(lineFindings("architecture.check", lines), nil)); err != nil {
 			return err
 		}
 	} else {

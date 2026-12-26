@@ -16,6 +16,16 @@ func TestEnvelopeEmptyFindingsIsArray(t *testing.T) {
 	}
 }
 
+func TestNewTypedNilDetailsIsOmitted(t *testing.T) {
+	b, err := json.Marshal(New(nil, map[string]int(nil)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := string(b), `{"status":"ok","findings":[]}`; got != want {
+		t.Fatalf("got %s, want %s", got, want)
+	}
+}
+
 func TestNewStatusFindings(t *testing.T) {
 	e := New([]Finding{{Key: "k", Message: "m"}}, map[string]int{"n": 1})
 	if e.Status != StatusFindings {

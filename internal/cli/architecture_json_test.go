@@ -28,7 +28,8 @@ func architectureGolden(t *testing.T, name, golden string, wantCode int, toml, a
 			}
 		}
 		code, o, errOut := runArchitectureJSON(t, archJSONFlag)
-		if code != wantCode || strings.Contains(o, "COULD NOT CHECK") {
+		if code != wantCode || strings.Contains(o, "COULD NOT CHECK") ||
+			(wantCode == exitCouldNotCheck && !strings.Contains(errOut, "COULD NOT CHECK")) {
 			t.Fatalf(outFmt, code, o, errOut)
 		}
 		out = o
