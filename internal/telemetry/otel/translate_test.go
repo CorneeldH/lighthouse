@@ -171,6 +171,7 @@ func TestTranslateEdgeCases(t *testing.T) {
 		wantEv, wantUntr     int
 	}{
 		{"known non-usage", "claude-code", `{"key":"event.name","value":{"stringValue":"tool_result"}}`, 0, 0},
+		{"skill_activated is no usage", "claude-code", `{"key":"event.name","value":{"stringValue":"skill_activated"}},{"key":"skill.name","value":{"stringValue":"executing-plans"}}`, 0, 0},
 		{"unknown event", "claude-code", `{"key":"event.name","value":{"stringValue":"something_new"}}`, 0, 1},
 		{"api_request without model", "claude-code", `{"key":"event.name","value":{"stringValue":"api_request"}},{"key":"session.id","value":{"stringValue":"s"}},{"key":"event.sequence","value":{"intValue":"1"}}`, 0, 1},
 		{"api_request without session", "claude-code", `{"key":"event.name","value":{"stringValue":"api_request"}},{"key":"model","value":{"stringValue":"m"}},{"key":"event.sequence","value":{"intValue":"1"}}`, 0, 1},
