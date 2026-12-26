@@ -14,11 +14,11 @@ import (
 
 const (
 	// uncheckedAll is the Unchecked key for a repo whose whole stack is not read.
-	uncheckedAll = "all"
+	uncheckedAll = contradiction.RuleAll
 	// reasonUnread is the reason of a repo whose first contradictions build is not done.
 	reasonUnread = "nog niet gelezen"
 	// reasonFailed is the reason of a repo whose contradictions build failed or does not open.
-	reasonFailed = "lezing mislukt"
+	reasonFailed = contradiction.ReasonReadFailed
 )
 
 // ContradictionSource is the source of contradiction.Load for r. Without db the open runs are

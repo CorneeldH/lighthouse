@@ -20,9 +20,11 @@ func newInboxCommand(env overviewEnv) *cobra.Command {
 	return newOverviewCommand(env, "inbox", "List what waits on you: needs action, needs session and milestones without open issues",
 		"The same groups as GET /api/inbox (needs action, needs session, milestones without open issues and\n"+
 			"the stack \"Klopt niet\": issues that contradict themselves, with the rules that could not be\n"+
-			"measured), read from the forge without a running serve. A failed read of the overview, of the\n"+
-			"planning or of the contradictions, or a runs database at the default path that cannot be read,\n"+
-			"fails the command: it never prints an empty stack for half of the data.",
+			"measured), read from the forge without a running serve. A failed read of the overview or of the\n"+
+			"planning fails the command: it never prints an empty stack for half of the data. A repo whose\n"+
+			"contradictions cannot be read gives one unchecked line \"all\" (lezing mislukt), as the server\n"+
+			"does, and a runs database at the default path that cannot be read leaves the rules that need\n"+
+			"the open runs unchecked.",
 		func(ctx context.Context, served serveForge, out io.Writer, asJSON bool) error {
 			body, err := loadInbox(ctx, served)
 			if err != nil {
@@ -60,23 +62,30 @@ func loadInbox(ctx context.Context, served serveForge) (inbox.InboxBody, error) 
 		return inbox.InboxBody{}, err
 	}
 	body.Sources = readSources(at, served)
-	return withContradictions(ctx, served, body)
+	return withContradictions(ctx, served, body), nil
 }
 
 // withContradictions adds the stack "Klopt niet", read fresh like the rest. The open runs come
-// from the runs database of the default path; without one those rules are unchecked.
-func withContradictions(ctx context.Context, served serveForge, body inbox.InboxBody) (inbox.InboxBody, error) {
+// from the runs database of the default path; without a readable one those rules are unchecked.
+// A repo whose read fails, or that did not open, gives one Unchecked "all", as in the server.
+func withContradictions(ctx context.Context, served serveForge, body inbox.InboxBody) inbox.InboxBody {
 	db, closeDB, err := openRunsDB(ctx, "")
 	if err != nil {
-		return inbox.InboxBody{}, err
+		db = nil // OpenRuns nil: the run rules are unchecked, the rest still measures
 	}
 	defer closeDB()
-	res, err := contradiction.Load(ctx, contradictionSources(served, db))
-	if err != nil {
-		return inbox.InboxBody{}, fmt.Errorf("inbox: %s: %w", contradictionsName, err)
+	body.Contradictions, body.ContradictionsUnchecked = []contradiction.Finding{}, []contradiction.Unchecked{}
+	for _, s := range contradictionSources(served, db) {
+		res, err := contradiction.LoadRepo(ctx, s)
+		if err != nil {
+			body.ContradictionsUnchecked = append(body.ContradictionsUnchecked, contradiction.ReadFailed(s.Slug, oneLine(err)))
+			continue
+		}
+		body.Contradictions = append(body.Contradictions, res.Findings...)
+		body.ContradictionsUnchecked = append(body.ContradictionsUnchecked, res.Unchecked...)
 	}
-	body.Contradictions, body.ContradictionsUnchecked = res.Findings, res.Unchecked
-	return body, nil
+	body.ContradictionsUnchecked = append(body.ContradictionsUnchecked, unopenableUnchecked(served)...)
+	return body
 }
 
 // writeInbox prints each group under a heading with its count, one line per issue, and

@@ -70,6 +70,7 @@ func contradictionsRun(cmd *cobra.Command, env overviewEnv, repo, forgeURL, dbPa
 	if err != nil {
 		return brokenError(err)
 	}
+	res.Unchecked = append(res.Unchecked, unopenableUnchecked(served)...)
 	if err := writeContradictions(cmd.OutOrStdout(), res, asJSON); err != nil {
 		return brokenError(err)
 	}
@@ -117,6 +118,16 @@ func contradictionSources(served serveForge, db *sql.DB) []contradiction.Source 
 	return out
 }
 
+// unopenableUnchecked is one Unchecked per configured repo that did not open; its stderr line
+// stays, this puts it in the result too, so text and --json never drop a repo silently.
+func unopenableUnchecked(served serveForge) []contradiction.Unchecked {
+	out := make([]contradiction.Unchecked, 0, len(served.unopenable))
+	for _, u := range served.unopenable {
+		out = append(out, contradiction.ReadFailed(u.Slug, u.Reason))
+	}
+	return out
+}
+
 func writeContradictions(out io.Writer, res contradiction.Result, asJSON bool) error {
 	if asJSON {
 		return writeJSON(out, res)
@@ -134,7 +145,7 @@ func writeContradictions(out io.Writer, res contradiction.Result, asJSON bool) e
 		}
 	}
 	for _, u := range res.Unchecked {
-		if _, err := fmt.Fprintf(out, "niet gecontroleerd: %s%s — %s\n", uncheckedPrefix(u.Repo, multi), u.Rule, u.Reason); err != nil {
+		if _, err := fmt.Fprintf(out, "niet gecontroleerd: %s%s — %s\n", uncheckedPrefix(u.Repo, multi || u.Rule == contradiction.RuleAll), u.Rule, u.Reason); err != nil {
 			return err
 		}
 	}
@@ -160,7 +171,8 @@ func repoPrefix(repo string, multi bool) string {
 	return ""
 }
 
-// uncheckedPrefix is the repo in front of the rule of an unchecked line, with a separator.
+// uncheckedPrefix is the repo in front of the rule of an unchecked line, with a separator. A line
+// for a whole repo (contradiction.RuleAll) always names it.
 func uncheckedPrefix(repo string, multi bool) string {
 	if multi {
 		return repo + ": "

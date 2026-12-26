@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -20,6 +22,7 @@ import (
 	"github.com/CorneeldH/lighthouse/internal/priorities"
 	"github.com/CorneeldH/lighthouse/internal/protocol"
 	"github.com/CorneeldH/lighthouse/internal/repoconfig"
+	"github.com/CorneeldH/lighthouse/internal/server"
 )
 
 // Classification: cli-output and io (forge). These tests fail when `lighthouse inbox` prints
@@ -312,5 +315,53 @@ func TestInboxCommandJSONHasEmptyMilestones(t *testing.T) {
 	m := body.EmptyMilestones[0]
 	if m.Number != inboxMilestoneNr || m.Title != "Pad B" || !slices.Equal(m.DoD, []string{"HR chain runs"}) {
 		t.Errorf("milestone = %+v, want #5 Pad B with dod [HR chain runs]", m)
+	}
+}
+
+// activeBlockerFake is a contrFake whose issue has an open blocker, so the run rules need the open
+// runs, and needs_action next to blocked_issue, a finding without them.
+type activeBlockerFake struct{ contrFake }
+
+func (f *activeBlockerFake) Planning(context.Context) (forge.Planning, error) {
+	l := repoconfig.DefaultLabels()
+	return forge.Planning{Issues: []forge.PlanIssue{{Number: contrIssue, Labels: []string{l.NeedsAction, l.BlockedIssue}}}}, nil
+}
+
+func (f *activeBlockerFake) BoardItems(context.Context) ([]forge.BoardItem, error) {
+	const open = "OPEN"
+	return []forge.BoardItem{{Repo: contrSlug, Issue: contrIssue, IssueState: open, Status: "To do",
+		BlockedBy: []forge.Blocker{{Repo: contrSlug, Issue: 3, State: open}}}}, nil
+}
+
+// The inbox degrades like the server: a repo whose contradictions read fails is one Unchecked
+// "all", a repo that did not open too, and an unreadable runs database only leaves the run rules
+// unchecked; the other repo still reports.
+func TestInboxContradictionsDegradePerRepo(t *testing.T) {
+	state := t.TempDir()
+	t.Setenv("XDG_STATE_HOME", state)
+	dbPath := filepath.Join(state, "lighthouse", "lighthouse.db")
+	if err := os.MkdirAll(dbPath, 0o755); err != nil { // a directory: no database can open there
+		t.Fatal(err)
+	}
+	l := repoconfig.DefaultLabels()
+	served := serveForge{
+		sources: []overview.RepoSource{
+			{Slug: "o/bad", Src: &contrFake{planningErr: errors.New("boom")}, Board: true, Labels: l},
+			{Slug: contrSlug, Src: &activeBlockerFake{}, Board: true, Labels: l},
+		},
+		unopenable: []server.Unopenable{{Slug: "o/gone", Reason: "bad toml"}},
+	}
+	body := withContradictions(context.Background(), served, inbox.InboxBody{})
+	if len(body.Contradictions) != 1 || body.Contradictions[0].Rule != "action-with-block" {
+		t.Fatalf("findings = %+v, want the one of %s", body.Contradictions, contrSlug)
+	}
+	want := []contradiction.Unchecked{
+		{Repo: "o/bad", Rule: contradiction.RuleAll, Reason: "lezing mislukt: o/bad: boom"},
+		{Repo: contrSlug, Rule: "active-status-with-block", Reason: "open runs niet te lezen"},
+		{Repo: contrSlug, Rule: "relation-without-label", Reason: "open runs niet te lezen"},
+		{Repo: "o/gone", Rule: contradiction.RuleAll, Reason: "lezing mislukt: bad toml"},
+	}
+	if !slices.Equal(body.ContradictionsUnchecked, want) {
+		t.Fatalf("unchecked = %+v, want %+v", body.ContradictionsUnchecked, want)
 	}
 }

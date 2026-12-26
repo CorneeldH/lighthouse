@@ -7,6 +7,7 @@ import (
 	"errors"
 	"io"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -16,6 +17,7 @@ import (
 	"github.com/CorneeldH/lighthouse/internal/forge"
 	"github.com/CorneeldH/lighthouse/internal/overview"
 	"github.com/CorneeldH/lighthouse/internal/repoconfig"
+	"github.com/CorneeldH/lighthouse/internal/server"
 	"github.com/CorneeldH/lighthouse/internal/store"
 )
 
@@ -196,5 +198,33 @@ func TestWriteContradictionsTextTwoRepos(t *testing.T) {
 	want := "o/a#5  r1  why\n       herstel: do it\nniet gecontroleerd: o/b: r3 — no\n"
 	if out.String() != want {
 		t.Errorf("text = %q, want %q", out.String(), want)
+	}
+}
+
+const (
+	goneSlug   = "o/gone"
+	goneReason = "lighthouse.toml: bad"
+)
+
+// A repo that does not open is one Unchecked "all" in text and --json, next to its stderr line;
+// it is no finding, so the exit stays 0.
+func TestContradictionsUnopenableIsUnchecked(t *testing.T) {
+	env := contrEnv(t, &contrFake{}, true)
+	env.Sources = func(string, string, io.Writer) (serveForge, error) {
+		return serveForge{sources: []overview.RepoSource{{Slug: contrSlug, Src: &contrFake{}, Board: true,
+			Labels: repoconfig.DefaultLabels()}}, unopenable: []server.Unopenable{{Slug: goneSlug, Reason: goneReason}}}, nil
+	}
+	want := contradiction.Unchecked{Repo: goneSlug, Rule: contradiction.RuleAll, Reason: "lezing mislukt: " + goneReason}
+	out, _, code := runContradictions(t, env, "--json")
+	var res contradiction.Result
+	if err := json.Unmarshal([]byte(out), &res); err != nil || code != 0 {
+		t.Fatalf("exit %d, %v: %s", code, err, out)
+	}
+	if !slices.Contains(res.Unchecked, want) {
+		t.Errorf("unchecked = %+v, want %+v in it", res.Unchecked, want)
+	}
+	text, _, code := runContradictions(t, env)
+	if line := "niet gecontroleerd: o/gone: all — lezing mislukt: " + goneReason; code != 0 || !strings.Contains(text, line) {
+		t.Errorf("exit %d, text %q; want 0 and %q", code, text, line)
 	}
 }
