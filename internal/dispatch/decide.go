@@ -199,6 +199,10 @@ type Action struct {
 	PermitSHA  string       `json:"permit_sha,omitempty"` // push: the SHA a user's answer allowed
 	Decider    string       `json:"decider,omitempty"`    // push: the effective decider of the point, "" when [decisions] does not name it
 	Approved   bool         `json:"approved,omitempty"`   // merge push: a human already said yes
+	// QuestionID and Fields are of a question_decide: the comment id of the 🤖 Vraag the judge
+	// decides on, and its parsed fields.
+	QuestionID int64                   `json:"question_id,omitempty"`
+	Fields     protocol.QuestionFields `json:"fields,omitzero"`
 	// Decision is a human decision apply posts as a 🤖 Decision before the kind's own work (and
 	// records on the claimed row); a failed post executes nothing. A push on the answer `push`.
 	Decision *decision.Decision `json:"decision,omitempty"`
@@ -1797,7 +1801,7 @@ type issueCtx struct {
 // back an issue no other rule moves.
 func (c issueCtx) next() (planned, bool) {
 	for _, rule := range []func() (planned, bool){c.retry, c.investigate, c.finishReturn, c.finishInvestigated, c.usageResume, c.parkMarkerGone, c.pushedByHand,
-		c.answer, c.permissionResume, c.repairResume, c.closeCheck, c.dependabotStart, c.newIssue, c.handoff, c.idle} {
+		c.answer, c.questionDecide, c.permissionResume, c.repairResume, c.closeCheck, c.dependabotStart, c.newIssue, c.handoff, c.idle} {
 		if p, ok := rule(); ok {
 			return p, true
 		}
