@@ -1370,6 +1370,7 @@
               "about": "The folder the worktrees live in: relative to the main checkout, or absolute.",
               "readers": [
                 "internal/cli/telemetry_collect.go",
+                "internal/coconut/build.go",
                 "internal/hooks/hooks.go",
                 "internal/initcmd/initcmd.go",
                 "internal/settingspr/lock.go",
