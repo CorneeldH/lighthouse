@@ -73,11 +73,27 @@ func Measure(ctx context.Context, db *sql.DB, comments []protocol.Comment, repo 
 	return nil
 }
 
+// adoptedWhere selects the adopted findings of the plan and spec reviews of one trajectory
+// (repo, issue); the arguments are repo and issue.
+const adoptedWhere = `t.repo = ? COLLATE NOCASE AND t.issue = ? AND f.decision = 'adopted'
+	  AND f.component IN ('plan_review', 'spec_review')`
+
+// HasAdopted reports that the trajectory has an adopted finding of a plan or spec review, so
+// that Measure has something to judge.
+func HasAdopted(ctx context.Context, db *sql.DB, repo string, issue int) (bool, error) {
+	var n int
+	err := db.QueryRowContext(ctx, `SELECT COUNT(*) FROM findings f JOIN trajectories t ON t.id = f.trajectory_id
+		WHERE `+adoptedWhere, repo, issue).Scan(&n)
+	if err != nil {
+		return false, fmt.Errorf("realized: read findings: %w", err)
+	}
+	return n > 0, nil
+}
+
 func adoptedFindings(ctx context.Context, db *sql.DB, repo string, issue int) ([]adopted, error) {
 	rows, err := db.QueryContext(ctx, `SELECT f.id, f.finding_key, f.component, f.record_path
 		FROM findings f JOIN trajectories t ON t.id = f.trajectory_id
-		WHERE t.repo = ? COLLATE NOCASE AND t.issue = ? AND f.decision = 'adopted'
-		  AND f.component IN ('plan_review', 'spec_review') ORDER BY f.id`, repo, issue)
+		WHERE `+adoptedWhere+` ORDER BY f.id`, repo, issue)
 	if err != nil {
 		return nil, fmt.Errorf("realized: read findings: %w", err)
 	}

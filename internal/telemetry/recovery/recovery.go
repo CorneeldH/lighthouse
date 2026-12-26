@@ -20,6 +20,7 @@ import (
 	"github.com/CorneeldH/lighthouse/internal/protocol"
 	"github.com/CorneeldH/lighthouse/internal/repoconfig"
 	"github.com/CorneeldH/lighthouse/internal/telemetry"
+	"github.com/CorneeldH/lighthouse/internal/telemetry/realized"
 )
 
 // Forge is the part of a forge that Measure reads.
@@ -113,8 +114,38 @@ func Measure(ctx context.Context, db *sql.DB, f Forge, repo repoconfig.Repo, day
 	if err := printRecoveries(out, recs, skipped); err != nil {
 		return err
 	}
+	for _, r := range recs {
+		if err := realizedPass(ctx, db, f, repo.Slug, r.Issue, now, out); err != nil {
+			return err
+		}
+	}
 	src := telemetry.GitSource{Dir: dir, Branch: "origin/" + repo.DefaultBranch}
 	return traitPass(ctx, f, src, db, repo, now, days, out)
+}
+
+// realizedPass judges the adopted review findings of the issue of a merged PR. The comments are
+// fetched only when there is one to judge. A failure to read them or to judge is one
+// `realized #<issue>: <reason>` line, never an error: the recovery row stays.
+func realizedPass(ctx context.Context, db *sql.DB, f Forge, slug string, issue int, now time.Time, out io.Writer) error {
+	fail := func(what string, err error) error {
+		_, werr := fmt.Fprintf(out, "realized #%d: %s: %s\n", issue, what, strings.Join(strings.Fields(err.Error()), " "))
+		return werr
+	}
+	has, err := realized.HasAdopted(ctx, db, slug, issue)
+	if err != nil {
+		return fail("read findings", err)
+	}
+	if !has {
+		return nil
+	}
+	comments, err := f.Comments(ctx, issue)
+	if err != nil {
+		return fail("read comments", err)
+	}
+	if err := realized.Measure(ctx, db, comments, slug, issue, now, out); err != nil {
+		return fail("measure", err)
+	}
+	return nil
 }
 
 // traitPass records route, area and size of every trajectory that still lacks one or has a PR
