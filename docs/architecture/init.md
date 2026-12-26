@@ -90,7 +90,7 @@ uses (`lighthouse.toml`, `host.toml`).
   defaults of the config readers stay the old docs folders, and a `paths.*` the repo already sets
   is never overwritten. Git decides whether a rule is needed (`git check-ignore`), and uninstall
   removes the rule init added.
-- **Headings.** `pack/core/headings.toml` carries each protocol kind's heading in both languages. The `triage_estimate*` keys (#1227) label the estimate line of the triage comment ([dispatcher.md](dispatcher.md)).
+- **Headings.** `pack/core/headings.toml` carries each protocol kind's heading in both languages. The `triage_estimate*` keys (#1227, among them `triage_estimate_invalid`) label the estimate line of the triage comment ([dispatcher.md](dispatcher.md)).
 - **Labels.** `internal/labels` creates the labels of the taxonomy on GitHub or GitLab;
   `internal/labelmigrate` moves a repo off the old human labels.
 - **Configuration.** `internal/config` reads `lighthouse.toml` (with the UI evidence keys

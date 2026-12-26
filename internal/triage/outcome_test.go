@@ -715,6 +715,18 @@ func TestCommentShowsEstimate(t *testing.T) {
 	}
 }
 
+func TestCommentEstimateInvalidReasonIsTranslated(t *testing.T) {
+	for _, tc := range []struct{ language, want string }{
+		{"nl", "doorloop: onbekend (ongeldige schatting van het model)"},
+		{"en", "lead time: unknown (invalid estimate from the model)"},
+	} {
+		o := Choose(outcomeFacts(), nil, nil, estimated(invalidEstimateReason), outcomeLabels, Target{Language: tc.language, Worktree: "/r", DefaultBranch: "main"})
+		if !strings.Contains(o.Comment, tc.want) {
+			t.Errorf("%s: comment lacks %q:\n%s", tc.language, tc.want, o.Comment)
+		}
+	}
+}
+
 func TestCommentEstimateReasonIsModelText(t *testing.T) {
 	o := Choose(outcomeFacts(), nil, nil, estimated("zie #5 @bob"), outcomeLabels, Target{Language: "nl", Worktree: "/r", DefaultBranch: "main"})
 	if !strings.Contains(o.Comment, "onbekend (zie #\u200d5 @\u200dbob)") {

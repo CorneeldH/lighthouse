@@ -80,14 +80,23 @@ func estimateLine(e Estimate, h func(string) string) string {
 	for _, ce := range e {
 		size := string(ce.Size)
 		if ce.Size == SizeUnknown {
-			size = h("triage_estimate_unknown")
-			if ce.Reason != "" {
-				size += " (" + modelText(ce.Reason) + ")"
-			}
+			size = h("triage_estimate_unknown") + unknownReason(ce.Reason, h)
 		}
 		parts = append(parts, h("triage_estimate_"+string(ce.Clock))+": "+size)
 	}
 	return strings.Join(parts, " · ") + fmt.Sprintf(" — %s: triage %s v%d", h("triage_estimate_source"), Model, Version)
+}
+
+// unknownReason is the bracketed reason after an unknown size: the fixed invalid-estimate reason is
+// stored in English and shown in the comment language, any other reason is model text.
+func unknownReason(reason string, h func(string) string) string {
+	switch reason {
+	case "":
+		return ""
+	case invalidEstimateReason:
+		return " (" + h("triage_estimate_invalid") + ")"
+	}
+	return " (" + modelText(reason) + ")"
 }
 
 // chooseRow is the row-specific part of Choose: the outcome with its row, marker (and label or

@@ -628,6 +628,10 @@ en = "lead time"
 nl = "onbekend"
 en = "unknown"
 
+[triage_estimate_invalid]
+nl = "ongeldige schatting van het model"
+en = "invalid estimate from the model"
+
 [triage_estimate_source]
 nl = "bron"
 en = "source"
