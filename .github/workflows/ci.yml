@@ -261,8 +261,9 @@ jobs:
       # and a backslash, so a test that breaks on such a temp path fails here (spec 2026-12-06-vijandige-tmpdir-design, #651).
       - name: hostile TMPDIR
         run: mkdir "$RUNNER_TEMP/real" && ln -s real "$RUNNER_TEMP/lh link\\x"
-      # Same flags as the Go part of [test_gate] command; internal/repopins/workflows_test.go pins it.
-      - run: go test -race -shuffle=on ./...
+      # Deliberately without -race (#1118): the race suite runs after the merge on main, go-race.yml;
+      # internal/repopins/workflows_test.go pins both.
+      - run: go test -shuffle=on ./...
         env:
           TMPDIR: '${{ runner.temp }}/lh link\x'
           GOTMPDIR: '${{ runner.temp }}/lh link\x'
