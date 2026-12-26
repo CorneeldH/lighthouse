@@ -1,0 +1,423 @@
+// Package questionstat measures how often the recommended choice of a question wins, per kind of
+// question. This file reads the two sources: the AskUserQuestion calls in Claude Code transcripts
+// and the controller Questions with the human answer below them.
+package questionstat
+
+import (
+	"bufio"
+	"encoding/json"
+	"fmt"
+	"io"
+	"math/rand/v2"
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+
+	"github.com/CorneeldH/lighthouse/internal/protocol"
+)
+
+// Kind is the kind of a question. The values mirror the keys of `[question_rights]`; this package
+// keeps its own type so it does not depend on the settings package.
+type Kind string
+
+const (
+	KindTechnical   Kind = "technical"
+	KindInteraction Kind = "interaction"
+	KindModel       Kind = "model"
+	// KindUnknown is a sub-question the classifier cannot place; it counts for no kind.
+	KindUnknown Kind = "unknown"
+)
+
+// Where an Item comes from.
+const (
+	SourceTranscript = "transcript"
+	SourceController = "controller"
+)
+
+// Item is one sub-question. Question and Options stay in memory (the classifier reads them); the
+// output of the measurement never contains them.
+type Item struct {
+	Kind        Kind
+	ID          string
+	Question    string
+	Options     []string
+	Recommended []string
+	// Answer is the chosen option text, or the literal answer when it is none of the options; nil
+	// when there is no answer.
+	Answer *string
+	Source string
+}
+
+var recommendedSuffix = regexp.MustCompile(`(?i)\s*\((?:recommended|aanbevolen)\)\s*$`)
+
+// stripRecommended is label without a recommended marker, and whether it had one.
+func stripRecommended(label string) (string, bool) {
+	clean := recommendedSuffix.ReplaceAllString(label, "")
+	return strings.TrimSpace(clean), clean != label
+}
+
+type askOption struct {
+	Label string `json:"label"`
+}
+
+type askQuestion struct {
+	Question string      `json:"question"`
+	Options  []askOption `json:"options"`
+}
+
+type contentBlock struct {
+	Type      string `json:"type"`
+	ID        string `json:"id"`
+	Name      string `json:"name"`
+	ToolUseID string `json:"tool_use_id"`
+	Input     struct {
+		Questions []askQuestion `json:"questions"`
+	} `json:"input"`
+}
+
+type transcriptLine struct {
+	Message struct {
+		Content json.RawMessage `json:"content"`
+	} `json:"message"`
+	ToolUseResult *struct {
+		Answers map[string]string `json:"answers"`
+	} `json:"toolUseResult"`
+}
+
+// ReadTranscripts reads root/*/*.jsonl (the layout of ~/.claude/projects) and returns one Item
+// per sub-question of every AskUserQuestion call, paired with its toolUseResult.answers. A line
+// that is not JSON, or a result without toolUseResult, is skipped; the question then has no answer.
+func ReadTranscripts(root string) ([]Item, error) {
+	files, err := filepath.Glob(filepath.Join(root, "*", "*.jsonl"))
+	if err != nil {
+		return nil, err
+	}
+	slices.Sort(files)
+	var items []Item
+	for _, f := range files {
+		got, err := readTranscript(f)
+		if err != nil {
+			return nil, err
+		}
+		items = append(items, got...)
+	}
+	return items, nil
+}
+
+func readTranscript(path string) ([]Item, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	file := strings.TrimSuffix(filepath.Base(path), ".jsonl")
+	var items []Item
+	pending := map[string][]int{} // tool_use id -> indexes in items
+	r := bufio.NewReaderSize(f, 1<<20)
+	for {
+		line, err := r.ReadBytes('\n')
+		if len(line) > 0 {
+			items = readLine(line, file, items, pending)
+		}
+		if err == io.EOF {
+			return items, nil
+		}
+		if err != nil {
+			return nil, err
+		}
+	}
+}
+
+func readLine(line []byte, file string, items []Item, pending map[string][]int) []Item {
+	var l transcriptLine
+	if json.Unmarshal(line, &l) != nil {
+		return items
+	}
+	var blocks []contentBlock
+	if json.Unmarshal(l.Message.Content, &blocks) != nil {
+		return items // content is a plain string, or absent
+	}
+	for _, b := range blocks {
+		switch {
+		case b.Type == "tool_use" && b.Name == "AskUserQuestion":
+			for i, q := range b.Input.Questions {
+				items = append(items, newTranscriptItem(file, b.ID, i, q))
+				pending[b.ID] = append(pending[b.ID], len(items)-1)
+			}
+		case b.Type == "tool_result" && l.ToolUseResult != nil:
+			for _, idx := range pending[b.ToolUseID] {
+				if a, ok := l.ToolUseResult.Answers[items[idx].Question]; ok {
+					clean, _ := stripRecommended(a)
+					items[idx].Answer = &clean
+				}
+			}
+			delete(pending, b.ToolUseID)
+		}
+	}
+	return items
+}
+
+func newTranscriptItem(file, toolUseID string, i int, q askQuestion) Item {
+	it := Item{
+		Kind:     KindUnknown,
+		ID:       fmt.Sprintf("t:%s:%s:%d", file, toolUseID, i),
+		Question: q.Question,
+		Source:   SourceTranscript,
+	}
+	var marked []string
+	for _, o := range q.Options {
+		text, rec := stripRecommended(o.Label)
+		it.Options = append(it.Options, text)
+		if rec {
+			marked = append(marked, text)
+		}
+	}
+	if len(marked) == 1 { // none or several marked: no recommendation
+		it.Recommended = marked
+	}
+	return it
+}
+
+// ReadControllerQuestions returns one Item per sub-question (with options) of every 🤖 Question in
+// comments, oldest first. The answer is the first answer comment below the question, unless
+// another Question comes first; it is read with ParseAnswer.
+func ReadControllerQuestions(comments []protocol.Comment) []Item {
+	var items []Item
+	for i, c := range comments {
+		fields, ok := protocol.ParseQuestion(c.Body)
+		if !ok {
+			continue
+		}
+		var options [][]string
+		var qs []protocol.Question
+		for _, q := range fields.Questions {
+			if len(q.Options) > 0 {
+				qs = append(qs, q)
+				texts := make([]string, len(q.Options))
+				for j, o := range q.Options {
+					texts[j] = o.Text
+				}
+				options = append(options, texts)
+			}
+		}
+		if len(qs) == 0 {
+			continue
+		}
+		choices := answerBelow(comments[i+1:], options)
+		for j, q := range qs {
+			it := Item{
+				Kind:     KindUnknown,
+				ID:       fmt.Sprintf("c:%d:%d", c.ID, j),
+				Question: q.Question,
+				Options:  options[j],
+				Source:   SourceController,
+			}
+			for _, o := range q.Options {
+				if o.Recommended {
+					it.Recommended = append(it.Recommended, o.Text)
+				}
+			}
+			if len(it.Recommended) != 1 {
+				it.Recommended = nil
+			}
+			if choices != nil {
+				it.Answer = answerText(choices.choices[j], options[j], choices.text)
+			}
+			items = append(items, it)
+		}
+	}
+	return items
+}
+
+type foundAnswer struct {
+	text    string
+	choices []Choice
+}
+
+func answerBelow(rest []protocol.Comment, options [][]string) *foundAnswer {
+	for _, c := range rest {
+		if _, isQuestion := protocol.ParseQuestion(c.Body); isQuestion {
+			return nil
+		}
+		if protocol.IsAnswer(c.Body) {
+			return &foundAnswer{text: strings.TrimSpace(c.Body), choices: ParseAnswer(c.Body, options)}
+		}
+	}
+	return nil
+}
+
+func answerText(c Choice, options []string, literal string) *string {
+	switch c.Kind {
+	case ChoiceOption:
+		return &options[c.Index]
+	case ChoiceOwnText:
+		return &literal
+	}
+	return nil
+}
+
+// ChoiceKind says what an answer makes of one sub-question.
+type ChoiceKind int
+
+const (
+	// ChoiceNone: the answer says nothing about this sub-question.
+	ChoiceNone ChoiceKind = iota
+	// ChoiceOption: the answer picks the option at Index.
+	ChoiceOption
+	// ChoiceOwnText: the answer is none of the recognised forms.
+	ChoiceOwnText
+)
+
+// Choice is the reading of an answer for one sub-question.
+type Choice struct {
+	Kind  ChoiceKind
+	Index int
+}
+
+var (
+	uiLine       = regexp.MustCompile(`^(\d+)\.\s.*?→\s*(.+)$`)
+	letterToken  = regexp.MustCompile(`^(\d*)([a-fA-F])$`)
+	tokenSplitRe = regexp.MustCompile(`[,;\s]+`)
+)
+
+// ParseAnswer reads the text of a human answer into one Choice per sub-question; options holds
+// the option texts of each. Recognised, in this order:
+//   - the UI form of protocol.RenderAnswer, one line `<n>. <question> → <option>` per sub-question;
+//   - the bare option text, with one sub-question;
+//   - letters: `b` with one sub-question, `1b`, `1b, 2a` with any number (`<question><letter>`).
+//
+// Anything else is ChoiceOwnText for every sub-question; an empty text is ChoiceNone. A form that
+// names only some sub-questions leaves the others ChoiceNone.
+func ParseAnswer(text string, options [][]string) []Choice {
+	out := make([]Choice, len(options))
+	text = strings.TrimSpace(text)
+	if text == "" || len(options) == 0 {
+		return out
+	}
+	if parseUIForm(text, options, out) || parseBareText(text, options, out) || parseLetters(text, options, out) {
+		return out
+	}
+	for i := range out {
+		out[i] = Choice{Kind: ChoiceOwnText}
+	}
+	return out
+}
+
+func indexOfOption(opts []string, text string) int {
+	text = strings.TrimSpace(text)
+	return slices.IndexFunc(opts, func(o string) bool { return strings.EqualFold(strings.TrimSpace(o), text) })
+}
+
+func parseUIForm(text string, options [][]string, out []Choice) bool {
+	got := make([]Choice, len(out))
+	for line := range strings.SplitSeq(text, "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" {
+			continue
+		}
+		m := uiLine.FindStringSubmatch(line)
+		if m == nil {
+			return false
+		}
+		n, _ := strconv.Atoi(m[1])
+		if n < 1 || n > len(options) {
+			return false
+		}
+		if idx := indexOfOption(options[n-1], m[2]); idx >= 0 {
+			got[n-1] = Choice{Kind: ChoiceOption, Index: idx}
+		} else {
+			got[n-1] = Choice{Kind: ChoiceOwnText}
+		}
+	}
+	copy(out, got)
+	return true
+}
+
+func parseBareText(text string, options [][]string, out []Choice) bool {
+	if len(options) != 1 {
+		return false
+	}
+	idx := indexOfOption(options[0], text)
+	if idx < 0 {
+		return false
+	}
+	out[0] = Choice{Kind: ChoiceOption, Index: idx}
+	return true
+}
+
+func parseLetters(text string, options [][]string, out []Choice) bool {
+	got := make([]Choice, len(out))
+	for _, tok := range tokenSplitRe.Split(text, -1) {
+		if tok == "" {
+			continue
+		}
+		m := letterToken.FindStringSubmatch(tok)
+		if m == nil {
+			return false
+		}
+		q := 0
+		if m[1] != "" {
+			n, _ := strconv.Atoi(m[1])
+			q = n - 1
+		} else if len(options) != 1 {
+			return false
+		}
+		opt := strings.IndexByte(protocol.Letters, strings.ToLower(m[2])[0])
+		if q < 0 || q >= len(options) || opt < 0 || opt >= len(options[q]) {
+			return false
+		}
+		got[q] = Choice{Kind: ChoiceOption, Index: opt}
+	}
+	copy(out, got)
+	return true
+}
+
+// ChatSample is n items chosen at random, with a fixed seed, in their original order: the sample
+// the human checks by hand. n at or above len(items) gives all of them; items is not changed.
+func ChatSample(items []Item, n int, seed int64) []Item {
+	if n >= len(items) {
+		return slices.Clone(items)
+	}
+	if n <= 0 {
+		return nil
+	}
+	rng := rand.New(rand.NewPCG(uint64(seed), 0))
+	idx := rng.Perm(len(items))[:n]
+	slices.Sort(idx)
+	out := make([]Item, n)
+	for i, j := range idx {
+		out[i] = items[j]
+	}
+	return out
+}
+
+// ParseSampleFile reads the --sample-file: one verdict per line, `<Item.ID>\tagree` or
+// `<Item.ID>\tdisagree`. Empty lines and lines starting with # are skipped. The map holds true
+// for agree (the human reads the own text as agreeing with the recommendation). An id twice, or
+// any other verdict, is an error.
+func ParseSampleFile(r io.Reader) (map[string]bool, error) {
+	out := map[string]bool{}
+	sc := bufio.NewScanner(r)
+	for n := 1; sc.Scan(); n++ {
+		line := strings.TrimSpace(sc.Text())
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		id, verdict, ok := strings.Cut(line, "\t")
+		verdict = strings.TrimSpace(verdict)
+		if !ok || id == "" || (verdict != "agree" && verdict != "disagree") {
+			return nil, fmt.Errorf("sample file line %d: want <id><TAB>agree|disagree", n)
+		}
+		if _, dup := out[id]; dup {
+			return nil, fmt.Errorf("sample file line %d: id given twice", n)
+		}
+		out[id] = verdict == "agree"
+	}
+	if err := sc.Err(); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
