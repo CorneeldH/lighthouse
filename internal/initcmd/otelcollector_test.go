@@ -149,15 +149,25 @@ func TestOfferOtelCollector_ConfirmedEndpointIsForward(t *testing.T) {
 	mustContain(t, "config", r.config(t), "otlphttp/forward")
 }
 
+// Classification: fails when the raw header string of settings.json (value included) reaches the
+// output, host.toml or the config; the sentinel travels the real readUserEnv path.
 func TestOfferOtelCollector_HeaderValueNeverReachesOutput(t *testing.T) {
+	cfg := t.TempDir()
+	t.Setenv("CLAUDE_CONFIG_DIR", cfg)
+	body := `{"env":{"OTEL_EXPORTER_OTLP_ENDPOINT":"` + otelForwardURL + `","OTEL_EXPORTER_OTLP_HEADERS":"` + otelHeaderName + `=` + otelSentinel + `"}}`
+	if err := os.WriteFile(filepath.Join(cfg, "settings.json"), []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	r := newOT(t, hostBase)
-	t.Setenv("LIGHTHOUSE_OTEL_FORWARD_AUTHORIZATION", otelSentinel)
-	r.offer(t, "y\ny\n", func(o *Options) { o.ReadUserEnv = userEnv(otelForwardURL, "", otelHeaderName) })
+	r.offer(t, "y\ny\n", func(o *Options) { o.ReadUserEnv = nil })
 	for name, got := range map[string]string{"output": r.out.String() + r.err.String(), "host.toml": r.file(t), "config": r.config(t)} {
-		if strings.Contains(got, otelSentinel) {
-			t.Errorf("%s holds the header value", name)
+		for _, frag := range []string{otelSentinel, "test-token-not-real", "Bearer"} {
+			if strings.Contains(got, frag) {
+				t.Errorf("%s holds %q of the header value", name, frag)
+			}
 		}
 	}
+	mustContain(t, "config", r.config(t), "${env:LIGHTHOUSE_OTEL_FORWARD_AUTHORIZATION}")
 }
 
 func TestOfferOtelCollector_HeaderNamesNeverValues(t *testing.T) {
@@ -326,9 +336,11 @@ func TestParseOtelEnv(t *testing.T) {
 		{"empty", nil, "", "", ""},
 		{"all", map[string]string{
 			"OTEL_EXPORTER_OTLP_ENDPOINT": otelForwardURL, "OTEL_EXPORTER_OTLP_PROTOCOL": "grpc",
-			"OTEL_EXPORTER_OTLP_HEADERS": "Authorization=" + otelSentinel + ", x-api-key=k=1",
+			"OTEL_EXPORTER_OTLP_HEADERS": "Authorization=" + strings.ReplaceAll(otelSentinel, " ", "%20") + ", x-api-key=k=1",
 		}, otelForwardURL, "grpc", "Authorization,x-api-key"},
 		{"no equals sign", map[string]string{"OTEL_EXPORTER_OTLP_HEADERS": "broken,=x"}, "", "", ""},
+		{"comma in a value is no name", map[string]string{"OTEL_EXPORTER_OTLP_HEADERS": "Authorization=Basic a,b=c"}, "", "", "Authorization"},
+		{"invalid name skipped", map[string]string{"OTEL_EXPORTER_OTLP_HEADERS": "bad name=1,ok=2"}, "", "", "ok"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ep, proto, names := parseOtelEnv(tc.env)
@@ -419,5 +431,81 @@ func TestOffer_UnitWriteFailureDegradesToNote(t *testing.T) {
 	mustContain(t, "out", r.out.String(), "otelcol-contrib --config=")
 	if !strings.Contains(r.file(t), otelTableHeader) {
 		t.Error("host.toml not written")
+	}
+}
+
+func TestOfferOtelCollector_EndpointWithSecretIsNeverPrintedOrForwarded(t *testing.T) {
+	const secret = "tok-not-real"
+	r := newOT(t, hostBase)
+	r.offer(t, "y\ny\n", func(o *Options) { o.ReadUserEnv = userEnv("https://u:"+secret+"@o.example.invalid", "") })
+	oc, err := hostconfig.LoadOtelCollector(r.path)
+	if err != nil || oc.Forward != "" {
+		t.Fatalf("forward = %+v, %v", oc, err)
+	}
+	for name, got := range map[string]string{"output": r.out.String() + r.err.String(), "host.toml": r.file(t), "config": r.config(t)} {
+		if strings.Contains(got, secret) {
+			t.Errorf("%s holds the endpoint secret", name)
+		}
+	}
+	mustContain(t, "output", r.out.String(), "Let op")
+}
+
+// enabledOT sets up an enabled [otel_collector] (extra lines under the table) with otel_dir.
+func enabledOT(t *testing.T, extra string) *otRun {
+	t.Helper()
+	r := newOT(t, "")
+	body := hostBase + "[telemetry]\notel_dir = \"" + filepath.Join(r.dir, "otel") + "\"\n\n" + otelTableHeader + "\n" + extra
+	if err := os.WriteFile(r.path, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return r
+}
+
+func TestOfferOtelCollector_RefreshRegeneratesConfigFromHostToml(t *testing.T) {
+	r := enabledOT(t, "max_size_mb = 7\nforward = \""+otelForwardURL+"\"\nforward_protocol = \"grpc\"\nheaders = [\"x-api-key\"]\n")
+	r.offer(t, "", nil)
+	mustContain(t, "config", r.config(t), "max_megabytes: 7", "otlp/forward", otelForwardURL, "LIGHTHOUSE_OTEL_FORWARD_X_API_KEY")
+	fi, err := os.Stat(filepath.Join(r.dir, otelConfigName))
+	if err != nil || fi.Mode().Perm() != 0o600 {
+		t.Fatalf("config: %v, %v", fi, err)
+	}
+	first := r.config(t)
+	r.out.Reset()
+	r.offer(t, "", nil)
+	if r.config(t) != first || strings.Contains(r.out.String(), "Wrote") {
+		t.Errorf("second run is not idempotent:\n%s", r.out.String())
+	}
+}
+
+func TestOfferOtelCollector_RefreshFollowsAnEditedHostToml(t *testing.T) {
+	r := enabledOT(t, "max_size_mb = 7\n")
+	r.offer(t, "", nil)
+	edited := strings.Replace(r.file(t), "max_size_mb = 7", "max_size_mb = 9", 1)
+	if err := os.WriteFile(r.path, []byte(edited), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	r.offer(t, "", nil)
+	mustContain(t, "config", r.config(t), "max_megabytes: 9")
+}
+
+func TestOfferOtelCollector_RefreshOffOrUpgradeWritesNothing(t *testing.T) {
+	off := newOT(t, hostBase+otelTableHeader+"\nenabled = false\n")
+	off.offer(t, "", nil)
+	up := enabledOT(t, "")
+	up.offer(t, "", func(o *Options) { o.Upgrade = true })
+	for name, r := range map[string]*otRun{"off": off, "upgrade": up} {
+		if _, err := os.Stat(filepath.Join(r.dir, otelConfigName)); err == nil {
+			t.Errorf("%s wrote a config", name)
+		}
+	}
+	mustContain(t, "stderr", up.err.String(), "lighthouse init", otelConfigName)
+}
+
+func TestOfferOtelCollector_RefreshForwardEqualToReceiverIsOneNote(t *testing.T) {
+	r := enabledOT(t, "forward = \"http://127.0.0.1:4318\"\n")
+	r.offer(t, "", nil)
+	mustContain(t, "stderr", r.err.String(), "niet vernieuwd", "own receiver")
+	if _, err := os.Stat(filepath.Join(r.dir, otelConfigName)); err == nil {
+		t.Error("a looping config was written")
 	}
 }
