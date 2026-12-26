@@ -20,9 +20,10 @@ type inboxOutput struct {
 
 // registerInbox adds the endpoint that serves the inbox stacks (and the contradictions) of every repo that is not
 // hidden. It reads only what cache holds and never waits for the forge: a repo that fails is a
-// failed source, not a 502. Without a configured repo it is 503.
-func registerInbox(api huma.API, cache *RepoCache) {
-	huma.Get(api, "/api/inbox", func(_ context.Context, in *inboxInput) (*inboxOutput, error) {
+// failed source, not a 502. Without a configured repo it is 503. role is the answer role it
+// reports (see answerRole).
+func registerInbox(api huma.API, cache *RepoCache, role func(context.Context) InboxRole) {
+	huma.Get(api, "/api/inbox", func(ctx context.Context, in *inboxInput) (*inboxOutput, error) {
 		if !cache.configured() {
 			return nil, forgeError(forge.ErrNotConfigured)
 		}
@@ -30,6 +31,7 @@ func registerInbox(api huma.API, cache *RepoCache) {
 		repos, ov, sources := cache.read(priorities.ForInbox, wanted)
 		body := inbox.Of(repos, ov, cache.labels())
 		body.Sources = sources
+		body.AnswerRole = answerRole(ctx, role)
 		body.Contradictions, body.ContradictionsUnchecked = cache.contradictions(wanted)
 		return &inboxOutput{Body: body}, nil
 	}, func(op *huma.Operation) { op.OperationID = "get-inbox" })

@@ -200,6 +200,9 @@ func topOf(s agentsview.Session, byID map[string]agentsview.Session) agentsview.
 // collect.Process. An agentsview error is returned; what Process does, a failure included, is a
 // line of its own, like a transcript's.
 func (p avPass) session(ctx context.Context, root agentsview.Session, children []agentsview.Session) error {
+	if skip, err := p.otelOwned(ctx, root); skip || err != nil {
+		return err
+	}
 	recorded := p.env.Now()
 	rd, err := avReading(ctx, p.client, root, children)
 	if err != nil {
@@ -214,6 +217,19 @@ func (p avPass) session(ctx context.Context, root agentsview.Session, children [
 	p.sum.Found++
 	p.sum.record(transcripts.Session{Path: label}, out, err, p.opt.DryRun)
 	return nil
+}
+
+// otelOwned reports whether OTel already owns the usage of the session: a second source would
+// add nothing, so its messages are not fetched. A session that only has OTel events, without a
+// session row of OTel, is read: its events may name no repo, and then this row is the one a later
+// OTel pass takes over. The key is the one session() stores.
+func (p avPass) otelOwned(ctx context.Context, root agentsview.Session) (owned bool, err error) {
+	harness := strings.ToLower(strings.TrimSpace(root.Agent))
+	err = telemetry.InTransaction(ctx, p.st.DB, func(tx *telemetry.Tx) (err error) {
+		owned, err = tx.SessionOwnedBySource(ctx, harness, cmp.Or(root.SourceSessionID, root.ID), otelSource)
+		return err
+	})
+	return owned, err
 }
 
 // avReading reads the messages of root and its children and turns them into one reading.
@@ -270,8 +286,11 @@ func codexStatus(ctx context.Context, db *sql.DB, window []agentsview.Session, s
 }
 
 // statusLine is the line of the source status in the collect output.
-func statusLine(s telemetry.SourceStatus) string {
-	line := "agentsview: " + s.State
+func statusLine(s telemetry.SourceStatus) string { return sourceLine(agentsviewSource, s) }
+
+// sourceLine is the line of the status of source in the collect output.
+func sourceLine(source string, s telemetry.SourceStatus) string {
+	line := source + ": " + s.State
 	if r := telemetry.SourceReason(s.State); r != "" {
 		line += " (" + r + ")"
 	}

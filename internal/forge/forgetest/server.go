@@ -163,6 +163,12 @@ type Server struct {
 	// IssueReopensPage2Fails, per issue number, makes every IssueReopens page after a cursor
 	// answer a GraphQL error.
 	IssueReopensPage2Fails map[int]bool
+	// LabelEvents are the labelings and unlabelings of an issue, per issue number; IssueLabelEvents
+	// serves them as LABELED_EVENT and UNLABELED_EVENT timeline items in pages of 100.
+	LabelEvents map[int][]LabelEvent
+	// LabelEventsPage2Fails, per issue number, makes every IssueLabelEvents page after a cursor
+	// answer a GraphQL error.
+	LabelEventsPage2Fails map[int]bool
 	// GraphQLErrors, when set, makes every GraphQL operation answer 200 with these errors and
 	// null data.
 	GraphQLErrors []string
@@ -906,6 +912,31 @@ type StateEvent struct {
 	At     time.Time
 }
 
+// LabelEvent is one labeling (Added) or unlabeling of an issue.
+type LabelEvent struct {
+	Label string
+	Added bool
+	At    time.Time
+}
+
+// opLabelEvents is the GraphQL operation that lists the label events of an issue.
+const opLabelEvents = "IssueLabelEvents"
+
+// timelineNode is a timeline item of the given type and time.
+func timelineNode(typename string, at time.Time) map[string]any {
+	return map[string]any{"__typename": typename, "createdAt": at.UTC().Format(time.RFC3339)}
+}
+
+// pageTwoCursor is the cursor in $after, and the error every page after a cursor answers when
+// fails is set.
+func pageTwoCursor(fails bool, vars map[string]any) (any, error) {
+	after := vars["after"]
+	if fails && after != nil {
+		return nil, fmt.Errorf("something went wrong on page two")
+	}
+	return after, nil
+}
+
 // errIssueNotFound is what issueReopens answers for an issue not in Issues; the handler turns it
 // into GitHub's NOT_FOUND error on repository.issue.
 var errIssueNotFound = errors.New("issue not found")
@@ -926,7 +957,9 @@ func (s *Server) graphqlData(w http.ResponseWriter, op string, vars map[string]a
 	case "IssueCloser":
 		data = s.issueCloser(vars)
 	case "IssueReopens":
-		return s.issueReopensReply(w, vars)
+		return issueReply(w)(s.issueReopens(vars))
+	case opLabelEvents:
+		return issueReply(w)(s.issueLabelEvents(vars))
 	case "IssueClosingHeads":
 		data = s.issueClosingHeads(vars)
 	default:
@@ -968,21 +1001,22 @@ func closerNode(number int, repo string) map[string]any {
 // issueNr is the issue number in the variables of a query.
 func issueNr(vars map[string]any) int { return int(commentID(vars["nr"])) }
 
-// issueReopensReply is issueReopens with its errors written to w: GitHub's NOT_FOUND on
-// repository.issue for an unknown issue, a plain GraphQL error otherwise. ok is false when it
-// answered.
-func (s *Server) issueReopensReply(w http.ResponseWriter, vars map[string]any) (data any, ok bool) {
-	data, err := s.issueReopens(vars)
-	switch {
-	case errors.Is(err, errIssueNotFound):
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = io.WriteString(w, issueNotFoundBody)
-	case err != nil:
-		writeGraphQLErrors(w, err.Error())
-	default:
-		return data, true
+// issueReply turns the result of an issue timeline query into the answer of graphqlData: GitHub's
+// NOT_FOUND on repository.issue for an unknown issue, a plain GraphQL error otherwise, written to
+// w with ok false.
+func issueReply(w http.ResponseWriter) func(data any, err error) (any, bool) {
+	return func(data any, err error) (any, bool) {
+		switch {
+		case errors.Is(err, errIssueNotFound):
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = io.WriteString(w, issueNotFoundBody)
+		case err != nil:
+			writeGraphQLErrors(w, err.Error())
+		default:
+			return data, true
+		}
+		return nil, false
 	}
-	return nil, false
 }
 
 // issueReopens serves the StateEvents of issue nr as the timelineItems of CLOSED_EVENT and
@@ -995,27 +1029,55 @@ func (s *Server) issueReopens(vars map[string]any) (any, error) {
 	if _, ok := s.Issues[nr]; !ok {
 		return nil, errIssueNotFound
 	}
-	after := vars["after"]
-	if s.IssueReopensPage2Fails[nr] && after != nil {
-		return nil, fmt.Errorf("something went wrong on page two")
+	after, err := pageTwoCursor(s.IssueReopensPage2Fails[nr], vars)
+	if err != nil {
+		return nil, err
 	}
 	var items []map[string]any
 	for _, e := range s.StateEvents[nr] {
-		node := map[string]any{"createdAt": e.At.UTC().Format(time.RFC3339)}
-		if e.State == "closed" {
-			node["__typename"] = "ClosedEvent"
+		closed := e.State == "closed"
+		typename := "ReopenedEvent"
+		if closed {
+			typename = "ClosedEvent"
+		}
+		node := timelineNode(typename, e.At)
+		if closed {
 			var closer any
 			if e.Closer.Number != 0 {
 				repo := cmp.Or(e.Closer.Repo, fmt.Sprint(vars["owner"], "/", vars["name"]))
 				closer = closerNode(e.Closer.Number, repo)
 			}
 			node["closer"] = closer
-		} else {
-			node["__typename"] = "ReopenedEvent"
 		}
 		items = append(items, node)
 	}
 	return repoIssueTimeline(s.connection("IssueReopens", after, items, nil)), nil
+}
+
+// issueLabelEvents serves the LabelEvents of issue nr as the timelineItems of LABELED_EVENT and
+// UNLABELED_EVENT: __typename, createdAt and label.name on each, after the cursor in $after.
+func (s *Server) issueLabelEvents(vars map[string]any) (any, error) {
+	nr := issueNr(vars)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, ok := s.Issues[nr]; !ok {
+		return nil, errIssueNotFound
+	}
+	after, err := pageTwoCursor(s.LabelEventsPage2Fails[nr], vars)
+	if err != nil {
+		return nil, err
+	}
+	var items []map[string]any
+	for _, e := range s.LabelEvents[nr] {
+		typename := "UnlabeledEvent"
+		if e.Added {
+			typename = "LabeledEvent"
+		}
+		node := timelineNode(typename, e.At)
+		node["label"] = labelNode{Name: e.Label}
+		items = append(items, node)
+	}
+	return repoIssueTimeline(s.connection(opLabelEvents, after, items, nil)), nil
 }
 
 // issueCloser serves the last ClosedEvent of issue nr, as timelineItems(last: 1) does: its
@@ -1124,4 +1186,9 @@ func RESTIssue(n int, state, updated string, names ...string) map[string]any {
 		panic(err)
 	}
 	return out
+}
+
+// labelNode is the label of a labeling event.
+type labelNode struct {
+	Name string `json:"name"`
 }

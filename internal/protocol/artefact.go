@@ -9,6 +9,7 @@ import (
 	"io"
 	"math"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -521,6 +522,28 @@ func CurrentArtefact(cs []Comment, kind, file string) []Comment {
 		return out
 	}
 	return nil
+}
+
+// ArtefactVersionByHash is the parts of the highest complete version of the chain whose Hash is
+// hash, sorted on part; nil when there is none. Unlike CurrentArtefact it finds an older version.
+func ArtefactVersionByHash(cs []Comment, kind, file, hash string) []Comment {
+	versions := chainVersions(cs, kind, file)
+	numbers := make([]int, 0, len(versions))
+	for v, parts := range versions {
+		if parts[0].meta.Hash == hash && complete(parts) {
+			numbers = append(numbers, v)
+		}
+	}
+	if len(numbers) == 0 {
+		return nil
+	}
+	parts := versions[slices.Max(numbers)]
+	sort.SliceStable(parts, func(i, j int) bool { return parts[i].meta.Part < parts[j].meta.Part })
+	out := make([]Comment, len(parts))
+	for i, p := range parts {
+		out[i] = p.comment
+	}
+	return out
 }
 
 // NextArtefactVersion is max(versions of the chain, incomplete ones too) + 1; 1 for an empty chain.

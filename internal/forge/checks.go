@@ -195,36 +195,62 @@ func (s *pathSet) add(paths ...string) {
 // ghMaxPRFiles is the number of files after which GitHub's file list of a pull request is cut off.
 const ghMaxPRFiles = 3000
 
+// ghChangedFile is one file of a pull request in GitHub's REST shape.
+type ghChangedFile struct {
+	Filename         string `json:"filename"`
+	PreviousFilename string `json:"previous_filename"`
+}
+
 // ChangeFiles lists the paths of the diff of pull request number, every page. A renamed file
 // counts under both its new and its old path, so a move out of a code directory never looks like
 // a change of the new place only. GitHub lists at most 3000 files of a pull request and cuts a
 // larger diff off silently; a list that reaches that cap is an error, never a truncated answer.
 func (c *GitHub) ChangeFiles(ctx context.Context, number int) ([]string, error) {
-	if err := c.configured(); err != nil {
+	files, err := c.changedFiles(ctx, number)
+	if err != nil {
 		return nil, err
 	}
 	out := newPathSet()
-	listed := 0
+	for _, f := range files {
+		out.add(f.Filename, f.PreviousFilename)
+	}
+	return out.paths, nil
+}
+
+// ChangedPaths is ChangeFiles with a renamed file under its new path only; a deleted file is
+// listed under its old path, the only one it has.
+func (c *GitHub) ChangedPaths(ctx context.Context, number int) ([]string, error) {
+	files, err := c.changedFiles(ctx, number)
+	if err != nil {
+		return nil, err
+	}
+	out := newPathSet()
+	for _, f := range files {
+		out.add(f.Filename)
+	}
+	return out.paths, nil
+}
+
+// changedFiles reads every page of the files of pull request number and refuses a list at the cap.
+func (c *GitHub) changedFiles(ctx context.Context, number int) ([]ghChangedFile, error) {
+	if err := c.configured(); err != nil {
+		return nil, err
+	}
+	var all []ghChangedFile
 	url := c.repoURL("/pulls/"+strconv.Itoa(number)+"/files") + "?per_page=100"
 	for url != "" {
-		var page []struct {
-			Filename         string `json:"filename"`
-			PreviousFilename string `json:"previous_filename"`
-		}
+		var page []ghChangedFile
 		next, err := c.do(ctx, http.MethodGet, url, nil, &page)
 		if err != nil {
 			return nil, err
 		}
-		for _, f := range page {
-			out.add(f.Filename, f.PreviousFilename)
-		}
-		listed += len(page)
+		all = append(all, page...)
 		url = next
 	}
-	if listed >= ghMaxPRFiles {
-		return nil, fmt.Errorf("forge: pull request #%d lists %d files, the cap of GitHub's file list: the diff may be cut off", number, listed)
+	if len(all) >= ghMaxPRFiles {
+		return nil, fmt.Errorf("forge: pull request #%d lists %d files, the cap of GitHub's file list: the diff may be cut off", number, len(all))
 	}
-	return out.paths, nil
+	return all, nil
 }
 
 // pullHead is the head sha of pull request number.

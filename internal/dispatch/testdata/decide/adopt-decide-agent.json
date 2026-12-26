@@ -1,0 +1,56 @@
+{
+  "input": {
+    "now": "2026-10-31T12:00:00Z",
+    "night": "",
+    "repos": [
+      {
+        "snapshot": {
+          "version": 1,
+          "repo": "o/r",
+          "token_login": "lh-bot",
+          "gathered_at": "2026-10-31T12:00:00Z",
+          "items": [],
+          "open_runs": []
+        },
+        "controller": {
+          "Profile": "",
+          "SpecReview": true,
+          "PlanReview": true,
+          "AtRoundLimit": ""
+        },
+        "language": "nl",
+        "default_branch": "main",
+        "labels": {
+          "BlockedIssue": "blocked_issue",
+          "BlockedExternal": "blocked_external",
+          "NeedsSession": "needs_session",
+          "NeedsAction": "needs_action",
+          "LocationPrefix": "",
+          "AreaPrefix": ""
+        },
+        "installed": {},
+        "history": [],
+        "stands": {},
+        "deciders": {
+          "adopt": "agent"
+        },
+        "adopt_kinds": [
+          "reflect"
+        ]
+      }
+    ],
+    "max_wait": "1h",
+    "max_runtime": "8h"
+  },
+  "want": [
+    {
+      "kind": "adopt_decide",
+      "repo": "o/r",
+      "language": "nl",
+      "decider": "agent",
+      "adopt_kinds": [
+        "reflect"
+      ]
+    }
+  ]
+}

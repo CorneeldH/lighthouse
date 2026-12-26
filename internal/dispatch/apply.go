@@ -99,6 +99,9 @@ type Env struct {
 	// JudgePermission judges whether a run may get the allow rule for the one tool and path of a
 	// permission prompt (KindPermissionDecide); nil, an error or another verdict is human.
 	JudgePermission func(ctx context.Context, in PermissionInput) (PermissionVerdict, error)
+	// JudgeAdopt judges whether a candidate of a scheduled job's decision issue becomes an issue
+	// (KindAdoptDecide); nil, an error or an unknown answer is human.
+	JudgeAdopt func(ctx context.Context, in AdoptInput) (AdoptVerdict, error)
 	// WorkPaths are paths.specs and paths.plans of a repo: a start whose handoff names a file
 	// under them puts it back from its chain in the issue (EnsureWorkFile). nil is no such check.
 	WorkPaths func(repo string) WorkPaths

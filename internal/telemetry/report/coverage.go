@@ -53,7 +53,7 @@ var sessionUnlinkedReasons = []struct{ value, reason string }{
 	{"main_only", "sessions without a trajectory: only on the main branch"},
 	{"no_issue_branch", "sessions without a trajectory: no issue branch"},
 	{"no_issue_number", "sessions without a trajectory: no issue number in the branch"},
-	{"harness_not_linked", "sessions without a trajectory: harness not linked in step 1 (Codex/OpenCode; linking comes with OTel)"},
+	{"harness_not_linked", "sessions without a trajectory: harness not linked (Codex/OpenCode read through agentsview; only an OTel session links, by lighthouse.issue)"},
 }
 
 // Coverage lists the gaps of d and db for repo ("" is every repo).

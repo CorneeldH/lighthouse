@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -34,10 +35,10 @@ const (
 // branch only when the head commit is not there yet, takes the merge base of the head with
 // origin/<defaultBranch> and compares lighthouse.toml of the two: untouched is widensNot, else
 // widensYes when some settable point gets a decider of a higher rank (decision.Rank) under the
-// same host. A git failure before touching is known is widensUnknown, which holds the merge this
+// same host, or the kinds of an agent adopt grow. A git failure before touching is known is widensUnknown, which holds the merge this
 // tick; any failure once the PR touches lighthouse.toml fails closed as widensYes.
 func widens(ctx context.Context, run workplace.Runner, repoDir, defaultBranch string, pr forge.PR,
-	host *hostconfig.WorkflowPush, judge *hostconfig.QuestionJudge) (widening, string) {
+	cfg hostconfig.Dispatch) (widening, string) {
 	touched, why := touchesToml(ctx, run, repoDir, defaultBranch, pr)
 	switch {
 	case why != "":
@@ -46,7 +47,7 @@ func widens(ctx context.Context, run workplace.Runner, repoDir, defaultBranch st
 		return widensNot, ""
 	}
 	head, base := readDecisionSettings(ctx, run, repoDir, pr.HeadSHA), readDecisionSettings(ctx, run, repoDir, touched)
-	if wider(head, base, host, judge) {
+	if wider(head, base, cfg) {
 		return widensYes, failedRead(head, base)
 	}
 	return widensNot, ""
@@ -96,23 +97,35 @@ func failedRead(head, base decisionsAt) string {
 	return ""
 }
 
-// wider reports whether head sets [decisions] wider than base under host: a read that failed on
-// either side, or a fault in any point of head, counts as wider.
-func wider(head, base decisionsAt, host *hostconfig.WorkflowPush, judge *hostconfig.QuestionJudge) bool {
+// wider reports whether head sets [decisions] wider than base under cfg: a read that failed on
+// either side, or a fault in any point of head, counts as wider. So does an adopt agent whose
+// kinds hold a job the base did not have.
+func wider(head, base decisionsAt, cfg hostconfig.Dispatch) bool {
 	if head.err != nil || base.err != nil || len(head.settings.Errs) > 0 {
 		return true
 	}
 	for _, p := range decision.Points() {
-		if !p.Settable {
-			continue
-		}
-		h, _ := decision.Effective(p.Name, head.settings, host, judge)
-		b, _ := decision.Effective(p.Name, base.settings, host, judge)
-		if decision.Rank(h) > decision.Rank(b) {
+		if p.Settable && pointWider(p.Name, head.settings, base.settings, cfg) {
 			return true
 		}
 	}
 	return false
+}
+
+// pointWider reports whether head trusts point more than base: a decider of a higher rank, or for
+// adopt an agent whose kinds grew.
+func pointWider(point string, head, base decision.Settings, cfg hostconfig.Dispatch) bool {
+	h, _ := decision.Effective(point, head, cfg.WorkflowPush, cfg.JudgeOf(point))
+	b, _ := decision.Effective(point, base, cfg.WorkflowPush, cfg.JudgeOf(point))
+	if decision.Rank(h) > decision.Rank(b) {
+		return true
+	}
+	return point == decision.PointAdopt && h == decision.KindAgent && widerKinds(head.AdoptKinds, base.AdoptKinds)
+}
+
+// widerKinds reports whether head holds a job that base does not.
+func widerKinds(head, base []string) bool {
+	return slices.ContainsFunc(head, func(k string) bool { return !slices.Contains(base, k) })
 }
 
 // measurable reports whether the tick measures pr: an open merge candidate (no draft, mergeable,
@@ -154,7 +167,7 @@ func (e tickEnv) withWidening(ctx context.Context, cfg hostconfig.Dispatch, repo
 // waits a tick) or fails closed (the PR counts as wider).
 func (e tickEnv) measureWidening(ctx context.Context, cfg hostconfig.Dispatch, repo repoconfig.Repo, pr forge.PR,
 	report io.Writer) widening {
-	w, why := widens(ctx, e.runner(), repo.Dir, repo.DefaultBranch, pr, cfg.WorkflowPush, cfg.QuestionJudge)
+	w, why := widens(ctx, e.runner(), repo.Dir, repo.DefaultBranch, pr, cfg)
 	switch {
 	case w == widensUnknown:
 		_, _ = fmt.Fprintf(report, "lighthouse: decisions %s: PR #%d: %s: no merge this tick\n", repo.Slug, pr.Number, why)

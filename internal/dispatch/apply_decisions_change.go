@@ -22,6 +22,8 @@ func (ap applier) applyDecision(ctx context.Context, a Action, res *Result) erro
 		return ap.resumeDecide(ctx, a, res)
 	case KindPermissionDecide:
 		return ap.permissionDecide(ctx, a)
+	case KindAdoptDecide:
+		return ap.adoptDecide(ctx, a, res)
 	case KindDecisionQuestion:
 		return ap.decisionQuestion(ctx, a)
 	case KindClaimDecision:

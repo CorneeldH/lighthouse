@@ -309,3 +309,55 @@ func TestMarksListsAll(t *testing.T) {
 		t.Errorf("Marks(unrelated) = %v, want none", got)
 	}
 }
+
+// areaLabel is a label ClearAction must leave alone.
+const areaLabel = "2-area:server"
+
+func TestClearActionRemovesOnlyNeedsAction(t *testing.T) {
+	f := &fakeForge{labels: []string{keyNeedsAction, keyNeedsSession, areaLabel}}
+	got, err := ClearAction(context.Background(), f, 7, keyLabels)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := (LabelEdit{Remove: []string{keyNeedsAction}}); !reflect.DeepEqual(got, want) {
+		t.Errorf("ClearAction = %#v, want %#v", got, want)
+	}
+	if want := []string{keyNeedsSession, areaLabel}; !reflect.DeepEqual(f.labels, want) {
+		t.Errorf("labels = %v, want %v", f.labels, want)
+	}
+	if len(f.edits) != 1 {
+		t.Errorf("EditIssue calls = %d, want 1", len(f.edits))
+	}
+}
+
+func TestClearActionNoop(t *testing.T) {
+	f := &fakeForge{labels: []string{keyNeedsSession, areaLabel}}
+	got, err := ClearAction(context.Background(), f, 7, keyLabels)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := (LabelEdit{}); !reflect.DeepEqual(got, want) {
+		t.Errorf("ClearAction = %#v, want %#v", got, want)
+	}
+	if len(f.edits) != 0 {
+		t.Errorf("EditIssue calls = %d, want 0", len(f.edits))
+	}
+}
+
+func TestClearActionClosesPending(t *testing.T) {
+	f := &fakeForge{labels: []string{keyNeedsAction}, comments: []protocol.Comment{{Body: PendingMarker()}}}
+	if _, err := ClearAction(context.Background(), f, 7, keyLabels); err != nil {
+		t.Fatal(err)
+	}
+	if got := pendingKinds(f.comments); !reflect.DeepEqual(got, []string{kindPending, kindRestored}) {
+		t.Errorf("comments = %v, want marker then restored", got)
+	}
+	// Classification: logic. Red when a done report closes the marker with the text of a restore,
+	// which says needs_action is back on the issue while ClearAction just took it off.
+	if last := f.comments[len(f.comments)-1].Body; last != clearedComment {
+		t.Errorf("closing comment = %q, want %q", last, clearedComment)
+	}
+	if _, err := ClearAction(context.Background(), f, 7, keyLabels); err != nil || len(f.comments) != 2 {
+		t.Errorf("second ClearAction: err %v, %d comments; want no second closing comment", err, len(f.comments))
+	}
+}

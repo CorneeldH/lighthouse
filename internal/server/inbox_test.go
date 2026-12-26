@@ -1,6 +1,7 @@
 package server
 
 import (
+	"encoding/json"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -59,4 +60,24 @@ func TestInboxHiddenParamSkipsRepoCalls(t *testing.T) {
 			t.Errorf("forge calls of %s = %d, want 0", cacheB, n)
 		}
 	})
+}
+
+// Production change that turns it red: the endpoint serving the item without the question id,
+// the option texts or the rights of the cached question.
+func TestInboxServesQuestionIDOptionsAndConfirm(t *testing.T) {
+	ov := overview.Overview{Questions: []overview.Question{{Repo: seedSlug, Number: 3, Title: "three", Need: "do", ID: 77,
+		Options: [][]string{{"Yes", "No"}}, Rights: &overview.Rights{SHA: "abc123", PR: 12}}}}
+	c, _ := seededCache(t, seed{slug: seedSlug, ov: ov, pl: priorities.Repo{Slug: seedSlug}})
+	rec := get(New(testSite(), cacheDeps(c, noRuns)), pathInbox)
+	var body struct {
+		NeedsAction []map[string]json.RawMessage `json:"needs_action"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil || len(body.NeedsAction) != 1 {
+		t.Fatalf("body %s: %v", rec.Body, err)
+	}
+	it := body.NeedsAction[0]
+	got := string(it["question_id"]) + " " + string(it["options"]) + " " + string(it["confirm"])
+	if want := `77 [["Yes","No"]] {"sha":"abc123","pr":12}`; got != want {
+		t.Errorf("item = %s, want %s", got, want)
+	}
 }
