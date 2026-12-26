@@ -21,8 +21,8 @@ meer doorlaat dan hij zegt, kost meer menswerk dan de controller bespaart.
   ([tick merget](https://github.com/CorneeldH/lighthouse/issues/294),
   [workflow-pusher](https://github.com/CorneeldH/lighthouse/issues/396)).
 - Een rode job van een eigen PR draait hooguit drie keer per head opnieuw, alleen na een besluit
-  (`ci-rerun`); `forge.RerunJob` voert het uit, en `fixPR` in `internal/dispatch/decide_ci_rerun.go`
-  vraagt het vóór de fix-pr-start
+  (`ci-rerun`); `forge.RerunJob` voert het uit, en `fixPR` in `internal/dispatch/decide.go` roept
+  `ciRerun` (`decide_ci_rerun.go`) aan vóór de fix-pr-start
   ([ci-rerun](https://github.com/CorneeldH/lighthouse/issues/1035)).
 - Een keten die niet verder kan, stopt met een eerlijke reden, niet met een stille of verkeerde
   ([mislukte post](https://github.com/CorneeldH/lighthouse/pull/449),

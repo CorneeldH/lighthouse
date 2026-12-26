@@ -795,7 +795,7 @@ groen is.
 | `workflow-push` | Mag de pusher deze wijziging van `.github/workflows/` pushen? | `yes` pusht; `no` geeft een Herstel | `rule`, `agent`, `human` | `agent` bij `review = "enforce"` in `host.toml`, anders `human` |
 | `workflow-merge` | Mag de pusher deze PR mergen, ook al wijzigt hij `.github/workflows/`? | `yes` merget; `no` start een fix-pr-run | `rule`, `agent`, `human` | `rule`: de merge van nu, zonder Vraag |
 | `decisions-change` | Mag deze PR de instelling `[decisions]` wijzigen? | `yes` laat de merge door; `no` start een fix-pr-run | alleen `human` | `human`, niet instelbaar |
-| `ci-rerun` | Is deze rode job flaky: mag hij één keer opnieuw draaien? | `flaky` draait de job één keer opnieuw; `red` start een fix-pr-run; `human` geeft het issue terug | `rule`, `human` | `rule`: antwoord `red`, de fix-pr-route van nu |
+| `ci-rerun` | Is deze rode job flaky: mag hij één keer opnieuw draaien? | `flaky` draait de job één keer opnieuw; `red` start een fix-pr-run; elk ander antwoord (ook `human`) laat de Vraag open | `rule`, `human` | `rule`: antwoord `red`, de fix-pr-route van nu |
 
 - **De instelling.** `[decisions.<punt>] decider = "rule" | "agent" | "human"` in `lighthouse.toml`, alleen voor
   `workflow-push`, `workflow-merge` en `ci-rerun` (zie [install.md](install.md#decisions-in-lighthousetoml)). Tick leest
@@ -837,13 +837,16 @@ groen is.
   `reason_decision_no_ceiling`. Een `no` op een gesloten PR geeft het issue terug.
 - **`ci-rerun`.** Een rode eigen PR (open, geen fork, niet de default branch) met een falende job wordt alleen
   een verzoek als de beslisser `human` is. Tick vraagt dan per rode job (kop `🤖 Vraag`, veld `point: ci-rerun`, veld
-  `job`, object `job:<pr>@<head>:<job>`) en wacht op `flaky`, `red` of `human`; de rij onder die sleutel is de
+  `job`, object `job:<pr>@<head>:<job>`) en wacht op `flaky` of `red`; de rij onder die sleutel is de
   bron. Onder `rule` (de standaard) is het antwoord `red`: geen Vraag, de fix-pr-route van nu. `agent` is voor dit
   punt niet toegestaan en valt terug op `human`, met een regel in het tick-log.
   - **`flaky`** laat de tick zelf één rerun van die job doen op de head van het besluit: eerst het 🤖 Besluit, dan
     `RerunJob(pr, head, job)` (GitHub: de rerun-failed-jobs-route, GitLab: het retry-eindpunt van de job). Staat de PR
     dan op een andere head, dan doet een `flaky` niets en vraagt de volgende tick opnieuw op de nieuwe head.
-  - **`red`** start een fix-pr-run met `reason_ci_rerun_red`; `human` geeft het issue terug.
+  - **`red`** start een fix-pr-run met `reason_ci_rerun_red`; bij het plafond van fix-pr-runs gaat het issue terug met
+    `reason_ci_rerun_red_ceiling`.
+  - **Overige antwoorden.** Vrije tekst en het antwoord `human` tellen onder de beslisser `human` niet als antwoord: de
+    Vraag blijft open tot `flaky` of `red`. (De hint in de Vraag noemt `human` nog wel als keuze.)
   - **Plafond.** Per head telt `maxRerunsPerHead = 3` besluiten. Is het plafond bereikt en is er nog een rode job
     zonder besluit, dan gaat het issue terug naar een mens met `reason_ci_rerun_ceiling`, niet de rode route. Zijn
     alle rode jobs al besloten of gevraagd, dan volgt de rode route.
