@@ -29,6 +29,7 @@ export interface Group {
   questions: Measure;
   recovered: Measure;
   recovery_items: Measure;
+  review_cost: Measure;
   reviews: number;
   trajectories: number;
   undecided: number;
