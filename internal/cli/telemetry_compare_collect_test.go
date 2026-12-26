@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -22,6 +23,12 @@ const (
 	cmpCountDiffs = `SELECT count(*) FROM source_diff`
 	cmpCountCmp   = `SELECT count(*) FROM source_compare`
 	cmpSidechain  = "agentsview leaves out the subagent (sidechain) messages the parser counts"
+	cmpSessA      = "a"
+	cmpSessB      = "b"
+	cmpAVA        = cmpAgent + ":" + cmpSessA
+	cmpAVB        = cmpAgent + ":" + cmpSessB
+	cmpEqualLine  = "compare: 1 session, 0 differences\n"
+	cmpDownLine   = "compare: skipped (unreachable)"
 )
 
 // claudeAV is the agentsview session of the Claude transcript sid that claudeTranscript writes:
@@ -94,7 +101,7 @@ func TestCompareEqualSessionIsMarkedCompared(t *testing.T) {
 	if got := r.join(cmpCompared); got != cmpSID {
 		t.Errorf("source_compare = %q, want s1", got)
 	}
-	if !strings.Contains(out, "compare: 1 session, 0 differences\n") {
+	if !strings.Contains(out, cmpEqualLine) {
 		t.Errorf("output lacks the compare line:\n%s", out)
 	}
 }
@@ -116,7 +123,7 @@ func TestCompareChildSessionCountsInRoot(t *testing.T) {
 	if got := r.join(cmpCompared); got != cmpSID {
 		t.Errorf("source_compare = %q, want only s1", got)
 	}
-	if !strings.Contains(out, "compare: 1 session, 0 differences\n") {
+	if !strings.Contains(out, cmpEqualLine) {
 		t.Errorf("output lacks the compare line:\n%s", out)
 	}
 }
@@ -167,11 +174,11 @@ func TestCompareNoAgentsviewDoesNothing(t *testing.T) {
 // Under --since-last a pass compares a changed and a new session and leaves an unchanged one alone.
 func TestCompareSinceLastComparesChangedSessionOnly(t *testing.T) {
 	r := newTCRig(t)
-	touch(t, r.claudeTranscript("a"), tcBase)
-	changed := r.claudeTranscript("b")
+	touch(t, r.claudeTranscript(cmpSessA), tcBase)
+	changed := r.claudeTranscript(cmpSessB)
 	touch(t, changed, tcBase)
-	f := &avFake{sessions: []avSess{claudeAV(r, "a"), claudeAV(r, "b"), claudeAV(r, "c")},
-		out: map[string][]int64{"claude:a": {5}, "claude:b": {5}, "claude:c": {5}}}
+	f := &avFake{sessions: []avSess{claudeAV(r, cmpSessA), claudeAV(r, cmpSessB), claudeAV(r, "c")},
+		out: map[string][]int64{cmpAVA: {5}, cmpAVB: {5}, "claude:c": {5}}}
 	r.withAgentsview(f)
 	r.mustRun(r.base("--since-last")...)
 	first := r.now.Format(time.RFC3339)
@@ -216,7 +223,7 @@ func claudeDown(t *testing.T) (*tcRig, string) {
 func TestCompareAgentsviewDownIsNoFailure(t *testing.T) {
 	t.Run("claude listing fails", func(t *testing.T) {
 		r, out := claudeDown(t)
-		if strings.Contains(out, "fail ") || !strings.Contains(out, "compare: skipped (unreachable)") {
+		if strings.Contains(out, "fail ") || !strings.Contains(out, cmpDownLine) {
 			t.Errorf("want a skipped compare line and no failed transcript:\n%s", out)
 		}
 		if !r.empty(cmpCountCmp) || r.join(`SELECT session_key FROM sessions`) != cmpSID {
@@ -228,7 +235,7 @@ func TestCompareAgentsviewDownIsNoFailure(t *testing.T) {
 		r.withAgentsview(&avFake{}).Close()
 		r.claudeTranscript(cmpSID)
 		out := r.mustRun(r.base()...)
-		if strings.Contains(out, "fail ") || !strings.Contains(out, "compare: skipped (unreachable)") || !r.empty(cmpCountCmp) {
+		if strings.Contains(out, "fail ") || !strings.Contains(out, cmpDownLine) || !r.empty(cmpCountCmp) {
 			t.Errorf("want a skipped compare line, no failed transcript, nothing compared:\n%s", out)
 		}
 	})
@@ -277,6 +284,18 @@ func TestCompareNeverWritesSessions(t *testing.T) {
 	}
 }
 
+// twoClaude is a rig with the settled Claude sessions a and b, both in agentsview.
+func twoClaude(t *testing.T) (*tcRig, *avFake) {
+	t.Helper()
+	r := newTCRig(t)
+	r.claudeTranscript(cmpSessA)
+	r.claudeTranscript(cmpSessB)
+	f := &avFake{sessions: []avSess{claudeAV(r, cmpSessA), claudeAV(r, cmpSessB)},
+		out: map[string][]int64{cmpAVA: {5}, cmpAVB: {5}}}
+	r.withAgentsview(f)
+	return r, f
+}
+
 // A transcript written within the last hour may still grow: it waits without a comparison, and a
 // pass after it settled compares it.
 func TestCompareFreshSessionWaitsUntilSettled(t *testing.T) {
@@ -319,7 +338,33 @@ func TestCompareWriteDuringPassIsComparedAgain(t *testing.T) {
 	f.onMessages = nil
 	clock.Store(start.Add(2 * time.Hour).UnixNano())
 	out := r.mustRun(r.base("--since-last")...)
-	if !strings.Contains(out, "compare: 1 session, 0 differences\n") {
+	if !strings.Contains(out, cmpEqualLine) {
 		t.Errorf("the transcript written during the pass is not compared again:\n%s", out)
+	}
+}
+
+// A Messages read that fails for one session skips that session; the others are compared.
+func TestCompareMessagesErrorSkipsOneSession(t *testing.T) {
+	r, f := twoClaude(t)
+	f.failMessages = map[string]int{cmpAVA: http.StatusNotFound}
+	out := r.mustRun(r.base()...)
+	if got := r.join(cmpCompared); got != cmpSessB {
+		t.Errorf("source_compare = %q, want b only:\n%s", got, out)
+	}
+	if !strings.Contains(out, "compare: skipped session a (") || !strings.Contains(out, cmpEqualLine) {
+		t.Errorf("want a skipped line for a and the compare line of b:\n%s", out)
+	}
+}
+
+// agentsview going away mid-pass keeps the sessions compared before it and ends the pass.
+func TestCompareUnavailableMidPassKeepsDone(t *testing.T) {
+	r, f := twoClaude(t)
+	f.failMessages = map[string]int{cmpAVB: http.StatusServiceUnavailable}
+	out := r.mustRun(r.base()...)
+	if got := r.join(cmpCompared); got != cmpSessA {
+		t.Errorf("source_compare = %q, want a, compared before agentsview went away:\n%s", got, out)
+	}
+	if !strings.Contains(out, cmpEqualLine) || !strings.Contains(out, cmpDownLine) {
+		t.Errorf("want the compare line of a and a skipped line:\n%s", out)
 	}
 }

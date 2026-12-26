@@ -8,6 +8,7 @@ import (
 	"cmp"
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -53,16 +54,14 @@ func compareClaude(ctx context.Context, env collectEnv, client *agentsview.Clien
 		return
 	}
 	done, err := compareAll(ctx, *client, todo, sum)
+	reportCompared(done, sum)
+	if !opt.DryRun && len(done) > 0 {
+		if serr := storeCompared(ctx, st.DB, repo.Slug, done, at); serr != nil {
+			sum.addf("compare: not stored: %v", serr)
+		}
+	}
 	if err != nil {
 		sum.addf("compare: skipped (%s): %v", errStatus(err).State, err)
-		return
-	}
-	reportCompared(done, sum)
-	if opt.DryRun || len(done) == 0 {
-		return
-	}
-	if err = storeCompared(ctx, st.DB, repo.Slug, done, at); err != nil {
-		sum.addf("compare: not stored: %v", err)
 	}
 }
 
@@ -147,8 +146,9 @@ func transcriptMTime(s transcripts.Session) (time.Time, error) {
 }
 
 // compareAll lists the Claude sessions of agentsview and compares each candidate with its root
-// session there. A candidate agentsview does not list waits; a transcript that does not parse is
-// a line. An agentsview error ends the pass.
+// session there. A candidate agentsview does not list waits; a transcript that does not parse,
+// or whose Messages read fails, is a line. agentsview unreachable or asking for authentication
+// ends the pass: the sessions compared before it are returned with the error.
 func compareAll(ctx context.Context, c agentsview.Client, todo []transcripts.Session, sum *collectSummary) ([]comparedSession, error) {
 	all, err := c.Sessions(ctx, []string{claudeAgent}, time.Time{})
 	if err != nil {
@@ -158,25 +158,43 @@ func compareAll(ctx context.Context, c agentsview.Client, todo []transcripts.Ses
 	var done []comparedSession
 	waiting := 0
 	for _, cand := range todo {
-		root, ok := roots[cand.ID]
-		if !ok {
+		root, listed := roots[cand.ID]
+		if !listed {
 			waiting++
 			continue
 		}
-		var parser, av reading.Reading
-		if parser, err = parseTranscript(cand); err != nil {
-			sum.addf("compare: %s: %v", cand.Path, err)
-			continue
+		var d *comparedSession
+		if d, err = compareOne(ctx, c, cand, root, all, sum); err != nil {
+			return done, err
 		}
-		if av, err = avReading(ctx, c, root, collect.ChildrenOf(all, root.ID)); err != nil {
-			return nil, err
+		if d != nil {
+			done = append(done, *d)
 		}
-		done = append(done, comparedSession{key: cand.ID, diffs: sourceDiffs(compare.Compare(parser, av))})
 	}
 	if waiting > 0 {
 		sum.addf("compare: waiting for agentsview: %d", waiting)
 	}
 	return done, nil
+}
+
+// compareOne compares one candidate with its root session in agentsview: nil and a line when
+// the transcript does not parse or a Messages read fails, an error only when agentsview is
+// unreachable or asks for authentication.
+func compareOne(ctx context.Context, c agentsview.Client, cand transcripts.Session, root agentsview.Session, all []agentsview.Session, sum *collectSummary) (*comparedSession, error) {
+	parser, err := parseTranscript(cand)
+	if err != nil {
+		sum.addf("compare: %s: %v", cand.Path, err)
+		return nil, nil
+	}
+	av, err := avReading(ctx, c, root, collect.ChildrenOf(all, root.ID))
+	if errors.Is(err, agentsview.ErrUnavailable) || errors.Is(err, agentsview.ErrAuthRequired) {
+		return nil, err
+	}
+	if err != nil {
+		sum.addf("compare: skipped session %s (%v)", cand.ID, err)
+		return nil, nil
+	}
+	return &comparedSession{key: cand.ID, diffs: sourceDiffs(compare.Compare(parser, av))}, nil
 }
 
 // claudeRoots maps the transcript session id of each listed root session to that session; a

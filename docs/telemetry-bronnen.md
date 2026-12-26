@@ -66,8 +66,10 @@ vergelijking minstens 14 dagen beslaat. Omschakelen naar agentsview als bron van
   transcript na `last_compared` veranderde: loopt agentsview met indexeren meer dan dat uur achter,
   dan blijft het verschil als onverklaarde rij staan tot een volledige collect zonder
   `--since-last`.
-- Een mislukte `Messages`-read van agentsview breekt de vergelijkingspas van die ronde af (een regel
-  `compare: skipped`); de volgende ronde probeert het opnieuw.
+- Een mislukte `Messages`-read van agentsview voor één sessie slaat alleen die sessie over (een
+  regel `compare: skipped session <id> (<fout>)`); is agentsview onbereikbaar of vraagt het om
+  authenticatie, dan worden de al vergeleken sessies bewaard en stopt de pas met
+  `compare: skipped (<toestand>)`. De volgende ronde probeert de rest opnieuw.
 - `not_configured` en `disabled` drukken geen compare-regel af; elke andere toestand dan `ok`
   drukt `compare: skipped (<toestand>)`.
 - De tabel van `telemetry compare` toont alleen open verschillen; opgeloste staan in `--json`.

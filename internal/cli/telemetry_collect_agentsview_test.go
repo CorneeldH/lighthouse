@@ -53,6 +53,8 @@ type avFake struct {
 	failAgent string   // when set, a sessions request for this agent answers 500
 	queries   []string // the query of every sessions request
 	requests  int      // every request, whatever its path
+	// failMessages maps a session id to the status its messages request answers.
+	failMessages map[string]int
 	// onMessages, when set, runs at every messages request, before the answer.
 	onMessages func()
 }
@@ -79,13 +81,25 @@ func (f *avFake) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewEncoder(w).Encode(map[string]any{"sessions": f.list(r)})
 	case strings.HasSuffix(p, "/messages"):
 		id := strings.TrimSuffix(strings.TrimPrefix(p, "/api/v1/sessions/"), "/messages")
-		if f.onMessages != nil {
-			f.onMessages()
+		if f.messagesFail(w, id) {
+			return
 		}
 		_ = json.NewEncoder(w).Encode(map[string]any{"messages": f.messages(r, id)})
 	default:
 		http.NotFound(w, r)
 	}
+}
+
+// messagesFail runs onMessages and answers the failing status of id, if it has one.
+func (f *avFake) messagesFail(w http.ResponseWriter, id string) bool {
+	if f.onMessages != nil {
+		f.onMessages()
+	}
+	code := f.failMessages[id]
+	if code != 0 {
+		http.Error(w, http.StatusText(code), code)
+	}
+	return code != 0
 }
 
 func (f *avFake) list(r *http.Request) []map[string]any {
