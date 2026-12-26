@@ -2,7 +2,6 @@ package cli
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"fmt"
 	"os"
@@ -35,7 +34,13 @@ type otelStats struct {
 	events, files, otherRepo, ignored int
 	untranslated                      int64
 	touched                           []otel.SessionRef
+	// errs are the failures of single files and sessions. A failure never stops the pass: the
+	// other files and sessions are still read, and the status ends in unknown (see status).
+	errs []error
 }
+
+// fail notes a failure that leaves the rest of the pass alone.
+func (s *otelStats) fail(err error) { s.errs = append(s.errs, err) }
 
 // collectOtel reads the OTLP files of [telemetry] otel_dir, stores their events and hands the
 // sessions with new events to collect.Process. Without otel_dir it does nothing at all. Every
@@ -87,8 +92,13 @@ func otelFiles(dir string) ([]string, error) {
 	}
 	var out []string
 	for _, e := range entries {
-		if ext := filepath.Ext(e.Name()); !e.IsDir() && (ext == ".jsonl" || ext == ".json") {
-			out = append(out, filepath.Join(dir, e.Name()))
+		path := filepath.Join(dir, e.Name())
+		if ext := filepath.Ext(path); ext != ".jsonl" && ext != ".json" {
+			continue
+		}
+		// Stat follows a symlink: a link to a directory is no file.
+		if info, err := os.Stat(path); err == nil && !info.IsDir() {
+			out = append(out, path)
 		}
 	}
 	return out, nil
@@ -103,11 +113,11 @@ func readOtel(ctx context.Context, env collectEnv, st *store.Store, repo repocon
 	var stats otelStats
 	for _, f := range files {
 		if err := ingestOtelFile(ctx, env, st, f, &stats); err != nil {
-			return telemetry.SourceStatus{State: stateUnknown, Detail: err.Error()}
+			stats.fail(err)
 		}
 	}
 	if err := processOtelSessions(ctx, env, st, repo, opt, sum, &stats); err != nil {
-		return telemetry.SourceStatus{State: stateUnknown, Detail: err.Error()}
+		stats.fail(err)
 	}
 	return stats.status()
 }
@@ -134,13 +144,15 @@ func ingestOtelFile(ctx context.Context, env collectEnv, st *store.Store, path s
 	if err != nil {
 		return err
 	}
-	if err := otel.SaveFileState(ctx, st.DB, path, next, env.Now()); err != nil {
-		return err
-	}
+	// Noted before the file state is stored: the events are saved, so a failing state write must
+	// not strand their sessions.
 	for _, ref := range touched {
 		if !slices.Contains(stats.touched, ref) {
 			stats.touched = append(stats.touched, ref)
 		}
+	}
+	if err := otel.SaveFileState(ctx, st.DB, path, next, env.Now()); err != nil {
+		return err
 	}
 	stats.events += len(events)
 	stats.files++
@@ -178,10 +190,10 @@ func processOtelSessions(ctx context.Context, env collectEnv, st *store.Store, r
 	now := env.Now()
 	for _, ref := range refs {
 		mine, err := processOtelSession(ctx, st, repo, opt, sum, ref, now)
-		if err != nil {
-			return err
-		}
-		if !mine {
+		switch {
+		case err != nil:
+			stats.fail(fmt.Errorf("session %s: %w", ref.SessionKey, err))
+		case !mine:
 			stats.otherRepo++
 		}
 	}
@@ -207,28 +219,34 @@ func processOtelSession(ctx context.Context, st *store.Store, repo repoconfig.Re
 		src.Unlinked = unlinkedNoIssue
 	}
 	out, err := collect.Process(ctx, st.DB, src, opt)
+	if err != nil {
+		return true, err // a status line of the otel pass, never a failed transcript
+	}
 	sum.Found++
-	sum.record(transcripts.Session{Path: src.TranscriptPath}, out, err, opt.DryRun)
+	sum.record(transcripts.Session{Path: src.TranscriptPath}, out, nil, opt.DryRun)
 	return true, nil
 }
 
 // otelBelongs decides that a session belongs to the repo: its events name the repo, or they
-// name none and the session is already a row of the repo.
+// name none and the session is already a session row or the session of a run of the repo.
 func otelBelongs(ctx context.Context, st *store.Store, slug string, ref otel.SessionRef, attrs otel.Attrs) (bool, error) {
 	if attrs.Repo != "" {
 		return attrs.Repo == slug, nil
 	}
-	var one int
-	err := st.DB.QueryRowContext(ctx, `SELECT 1 FROM sessions WHERE repo = ? AND harness = ? AND session_key = ? LIMIT 1`,
-		slug, ref.Harness, ref.SessionKey).Scan(&one)
-	if errors.Is(err, sql.ErrNoRows) {
-		return false, nil
-	}
-	return err == nil, err
+	var found bool
+	err := st.DB.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM sessions WHERE repo = ? AND harness = ? AND session_key = ?)
+		OR EXISTS (SELECT 1 FROM runs WHERE repo = ? AND session_id = ?)`,
+		slug, ref.Harness, ref.SessionKey, slug, ref.SessionKey).Scan(&found)
+	return found, err
 }
 
 // status is the state of a pass that read the directory.
+// A failed file or session makes the state unknown, with the first error and the count: the
+// source is not read completely, and collect still succeeds.
 func (s otelStats) status() telemetry.SourceStatus {
+	if len(s.errs) > 0 {
+		return telemetry.SourceStatus{State: stateUnknown, Detail: fmt.Sprintf("%d errors, first: %v", len(s.errs), s.errs[0])}
+	}
 	if s.untranslated > 0 {
 		return telemetry.SourceStatus{State: stateUntranslated, Detail: fmt.Sprintf("%d lines not translated", s.untranslated)}
 	}

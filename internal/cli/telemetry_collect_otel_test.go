@@ -10,6 +10,7 @@ import (
 
 	"github.com/CorneeldH/lighthouse/internal/runs"
 	"github.com/CorneeldH/lighthouse/internal/telemetry"
+	"github.com/CorneeldH/lighthouse/internal/telemetry/otel"
 	"github.com/CorneeldH/lighthouse/internal/telemetry/reading"
 )
 
@@ -218,5 +219,88 @@ func TestCollectOtelRelativeDirIsStatus(t *testing.T) {
 	out := r.collect()
 	if got := r.query(otelStatusQuery); len(got) != 1 || got[0] != `unknown|telemetry.otel_dir: "rel/dir" is not an absolute path` {
 		t.Errorf("otel status = %v, out %q", got, out)
+	}
+}
+
+func TestCollectOtelRunSessionBelongsWithoutRepoHint(t *testing.T) {
+	r := newOtelRig(t)
+	r.collect() // creates the database
+	conn := openStore(t, r.db)
+	if _, err := runs.Take(context.Background(), conn, runs.Claim{Repo: otelRigRepo, Issue: 7, SessionID: "sess-claude-1",
+		Mode: "start", Trigger: "handoff", TriggerKey: "start:7", Now: otelEventTime.Add(-time.Hour)}); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(filepath.Join("..", "telemetry", "otel", "testdata", otelClaudeFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.write(filepath.Join(r.dir, otelClaudeFile), strings.ReplaceAll(string(raw), `"lighthouse.repo"`, `"lighthouse.nothing"`))
+	r.collect()
+	if got := r.query(otelStatusQuery); len(got) != 1 || got[0] != "ok|2 events, 1 files" {
+		t.Errorf("otel status = %v, want [ok|2 events, 1 files]", got)
+	}
+	if got := r.query(`SELECT cost_kind FROM usage`); len(got) != 1 || got[0] != "reported" {
+		t.Errorf("usage cost kinds = %v, want [reported]", got)
+	}
+}
+
+// storeOtelEvent writes one event of the rig's repo straight into the database.
+func (r *otelRig) storeOtelEvent(e otel.Event) {
+	r.t.Helper()
+	e.Repo, e.At = otelRigRepo, otelEventTime
+	if _, err := otel.Save(context.Background(), openStore(r.t, r.db), []otel.Event{e}); err != nil {
+		r.t.Fatal(err)
+	}
+}
+
+func TestCollectOtelProcessFailureIsStatusOnly(t *testing.T) {
+	r := newOtelRig(t)
+	r.collect()
+	// a session without a key makes collect.Process fail
+	r.storeOtelEvent(otel.Event{SourceID: "x:1", Harness: "claude-code", SessionKey: "", Model: "claude-sonnet-5-5"})
+	r.fixture(otelClaudeFile, true)
+	out := r.collect() // exit 0 asserted by collect
+	if got := r.query(otelStatusQuery); len(got) != 1 || !strings.HasPrefix(got[0], "unknown|1 errors, first: session : ") {
+		t.Errorf("otel status = %v, want unknown with one error", got)
+	}
+	if strings.Contains(out, "transcripts failed") || strings.Contains(out, "fail ") {
+		t.Errorf("a transcript failure was reported:\n%s", out)
+	}
+	if got := r.query(`SELECT session_key FROM sessions`); len(got) != 1 || got[0] != "sess-claude-1" {
+		t.Errorf("sessions = %v, want the other session still written", got)
+	}
+}
+
+func TestCollectOtelFailingFileDoesNotStrandOthers(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root reads a file without permission")
+	}
+	r := newOtelRig(t)
+	r.fixture(otelClaudeFile, true)
+	r.fixture(otelCodexFile, true)
+	if err := os.Chmod(filepath.Join(r.dir, otelClaudeFile), 0); err != nil {
+		t.Fatal(err)
+	}
+	r.collect()
+	if got := r.query(otelStatusQuery); len(got) != 1 || !strings.HasPrefix(got[0], "unknown|1 errors, first: ") {
+		t.Errorf("otel status = %v, want unknown with one error", got)
+	}
+	if got := r.query(`SELECT session_key FROM sessions`); len(got) != 1 || got[0] != "conv-codex-1" {
+		t.Errorf("sessions = %v, want [conv-codex-1]", got)
+	}
+}
+
+func TestCollectOtelSkipsDirectoryLink(t *testing.T) {
+	r := newOtelRig(t)
+	r.fixture(otelClaudeFile, true)
+	if err := os.Mkdir(filepath.Join(t.TempDir(), "d"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(t.TempDir(), filepath.Join(r.dir, "linked.jsonl")); err != nil {
+		t.Skip("no symlinks: ", err)
+	}
+	r.collect()
+	if got := r.query(otelStatusQuery); len(got) != 1 || got[0] != "ok|2 events, 1 files" {
+		t.Errorf("otel status = %v, want [ok|2 events, 1 files]", got)
 	}
 }
