@@ -33,7 +33,7 @@ Generated from the cobra tree by `TestCLIInventory`; do not edit by hand. Each c
 | `brake faults` | no | flag | yes | yes | none |
 | `brake seen` | no | it writes files or forge state and prints one confirmation line; the exit code is the result | yes | the exit codes are in the help of the parent command | none |
 | `channel` | no | it prints one word, release or dev, that a script reads as is | yes | yes | none |
-| `check-hooks` | no | → #988 | yes | yes | none |
+| `check-hooks` | no | flag | yes | yes | none |
 | `check-instructions` | no | → #988 | yes | yes | none |
 | `checkpoint-scan` | yes | a parent command: without a subcommand it only reports a usage error | a parent command: the examples belong to its subcommands | yes | none |
 | `checkpoint-scan entire-remote` | no | plumbing of the pre-push hook: it prints the lines the hook script reads | yes | yes | none |
