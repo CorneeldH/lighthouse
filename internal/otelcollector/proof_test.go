@@ -67,10 +67,11 @@ func freeAddr(t *testing.T) string {
 
 // collector is a running otelcol-contrib with its HTTP receiver address.
 type collector struct {
-	cmd  *exec.Cmd
-	http string
-	done chan error
-	once sync.Once
+	cmd     *exec.Cmd
+	http    string
+	exited  chan struct{} // closed when the process has ended
+	exitErr error         // valid once exited is closed
+	once    sync.Once
 }
 
 // startCollector writes the generated config and starts the binary under umask 0077, like
@@ -93,8 +94,11 @@ func startCollector(t *testing.T, o otelcollector.Options) *collector {
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
-	c := &collector{cmd: cmd, http: o.ReceiverHTTP, done: make(chan error, 1)}
-	go func() { c.done <- cmd.Wait() }()
+	c := &collector{cmd: cmd, http: o.ReceiverHTTP, exited: make(chan struct{})}
+	go func() {
+		c.exitErr = cmd.Wait()
+		close(c.exited)
+	}()
 	t.Cleanup(func() { c.stop(t) })
 	deadline := time.Now().Add(20 * time.Second)
 	for time.Now().Before(deadline) {
@@ -103,8 +107,8 @@ func startCollector(t *testing.T, o otelcollector.Options) *collector {
 			return c
 		}
 		select {
-		case err := <-c.done:
-			t.Fatalf("collector exited early: %v\n%s", err, log.String())
+		case <-c.exited:
+			t.Fatalf("collector exited early: %v\n%s", c.exitErr, log.String())
 		case <-time.After(100 * time.Millisecond):
 		}
 	}
@@ -119,11 +123,12 @@ func (c *collector) stop(t *testing.T) {
 	c.once.Do(func() {
 		_ = c.cmd.Process.Signal(syscall.SIGTERM)
 		select {
-		case <-c.done:
+		case <-c.exited:
 		case <-time.After(15 * time.Second):
 			_ = c.cmd.Process.Kill()
-			<-c.done
+			<-c.exited
 		}
+		t.Logf("collector ended: %v", c.exitErr)
 	})
 }
 
@@ -278,11 +283,13 @@ func gunzipIfNeeded(t *testing.T, r *http.Request, body []byte) []byte {
 	}
 	zr, err := gzip.NewReader(bytes.NewReader(body))
 	if err != nil {
-		t.Fatal(err)
+		t.Error(err) // not Fatal: this runs on the httptest handler goroutine
+		return body
 	}
 	out, err := io.ReadAll(zr)
 	if err != nil {
-		t.Fatal(err)
+		t.Error(err)
+		return body
 	}
 	return out
 }
@@ -382,7 +389,11 @@ func TestProof_PermissionsAndNoPersonalDataInAnyFile(t *testing.T) {
 	if info.Mode().Perm() != 0o700 {
 		t.Errorf("otel_dir mode = %v, want 0700", info.Mode().Perm())
 	}
-	for _, p := range outputFiles(t, dir) {
+	files := outputFiles(t, dir)
+	if len(files) == 0 {
+		t.Fatal("no file in otel_dir: the permission loop would be vacuous")
+	}
+	for _, p := range files {
 		fi, err := os.Stat(p)
 		if err != nil {
 			t.Fatal(err)
@@ -407,14 +418,19 @@ func rotationBatch(first, n int) []byte {
 		`"scopeLogs":[{"logRecords":[` + strings.Join(recs, ",") + `]}]}]}`)
 }
 
-// TestProof_RotationYieldsNoDuplicateEvents rotates the file with a 1 MB limit and checks
-// that reading every file of the directory yields each event once (the ingest dedupes on SourceID).
-func TestProof_RotationYieldsNoDuplicateEvents(t *testing.T) {
+// TestProof_RotationCollectorWritesNoDuplicateSourceIDs rotates the file with a 1 MB limit
+// and checks that the collector itself writes each event once across the rotated files. It
+// does not prove the ingest side: the double read of collectOtel over a rotated directory
+// (path/inode re-read, dedupe on SourceID) lives in another package and stays an open point
+// of the PR body. Batches are small and spaced out so that every export stays well under
+// max_megabytes (a single write above the limit is rejected by the rotating writer).
+func TestProof_RotationCollectorWritesNoDuplicateSourceIDs(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "otel")
 	c := startCollector(t, otelcollector.Options{OtelDir: dir, MaxSizeMB: 1})
-	const batches, perBatch = 40, 150
+	const batches, perBatch = 120, 100
 	for b := 0; b < batches; b++ {
 		c.post(t, "/v1/logs", rotationBatch(b*perBatch, perBatch))
+		time.Sleep(300 * time.Millisecond) // longer than the batch processor's 200 ms timeout
 	}
 	time.Sleep(flushWait)
 	c.stop(t)
@@ -433,6 +449,9 @@ func TestProof_RotationYieldsNoDuplicateEvents(t *testing.T) {
 			t.Errorf("duplicate source id %s", e.SourceID)
 		}
 		seen[e.SourceID] = true
+	}
+	if len(seen) == 0 {
+		t.Error("no events in the rotated files")
 	}
 	if bad != 0 {
 		t.Errorf("untranslatable = %d", bad)
