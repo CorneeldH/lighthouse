@@ -32,6 +32,7 @@ const (
 type inboxFake struct {
 	forge.Forge
 	empty       bool
+	ranked      bool // a ranked milestone, so the needs_session issue without one falls outside the focus
 	overviewErr error
 	planningErr error
 }
@@ -67,7 +68,11 @@ func (f *inboxFake) Planning(context.Context) (forge.Planning, error) {
 		return forge.Planning{}, nil
 	}
 	l := repoconfig.DefaultLabels()
-	return forge.Planning{Issues: []forge.PlanIssue{
+	var milestones []forge.MilestoneCount
+	if f.ranked {
+		milestones = []forge.MilestoneCount{{Milestone: forge.Milestone{Number: 1, Title: "Now", State: "open", Description: "Priority: 1"}, Closed: []forge.ClosedIssue{}}}
+	}
+	return forge.Planning{Milestones: milestones, Issues: []forge.PlanIssue{
 		{Number: inboxReturnedNr, Title: "Too big", URL: "https://h/8", Labels: []string{l.NeedsAction}},
 		{Number: inboxBlockedNr, Title: "Blocked work", URL: "https://h/9", Labels: []string{l.NeedsSession},
 			BlockedBy: []forge.Blocker{{Repo: inboxSlug, Issue: 3, State: "OPEN"}}},
@@ -111,6 +116,12 @@ func TestInboxCommandText(t *testing.T) {
 			"Needs session (1)\n" +
 			"o/r#9 Blocked work\n"},
 		{"empty", &inboxFake{empty: true}, "Needs action (0)\nno items\nNeeds session (0)\nno items\n"},
+		{"outside the milestone focus", &inboxFake{ranked: true}, "Needs action (2)\n" +
+			"o/r#7 Pick one ? A of B?\n" +
+			"o/r#8 Too big returned: too big\n" +
+			"Needs session (0)\n" +
+			"no items\n" +
+			"not shown, outside the milestone focus: o/r (1)\n"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

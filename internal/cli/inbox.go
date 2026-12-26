@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"strings"
 
 	"github.com/spf13/cobra"
 
@@ -65,12 +66,24 @@ func serveInbox(repos []overview.RepoSource, read func(context.Context) (overvie
 }
 
 // writeInbox prints each stack under a heading with its count, one line per issue, and
-// "no items" for an empty stack.
+// "no items" for an empty stack; under Needs session one line with the repos whose
+// needs_session issues fall outside their milestone focus, when there are any.
 func writeInbox(out io.Writer, body inbox.InboxBody) error {
 	if err := writeStack(out, "Needs action", body.NeedsAction); err != nil {
 		return err
 	}
-	return writeStack(out, "Needs session", body.NeedsSession)
+	if err := writeStack(out, "Needs session", body.NeedsSession); err != nil {
+		return err
+	}
+	if len(body.NeedsSessionHidden) == 0 {
+		return nil
+	}
+	parts := make([]string, 0, len(body.NeedsSessionHidden))
+	for _, h := range body.NeedsSessionHidden {
+		parts = append(parts, fmt.Sprintf("%s (%d)", h.Repo, h.Count))
+	}
+	_, err := fmt.Fprintln(out, "not shown, outside the milestone focus: "+strings.Join(parts, ", "))
+	return err
 }
 
 func writeStack(out io.Writer, heading string, items []inbox.InboxItem) error {

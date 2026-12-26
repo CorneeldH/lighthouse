@@ -79,6 +79,11 @@ no status of its own; it shows what the tick, triage and the board decide. The p
   by `internal/prioweight`; `refresher.go` rebuilds both on an interval, `internal/forgecache` backs
   the ETag cache. `internal/inbox` joins the two cached results into the stacks *Needs action* and
   *Needs session* (`GET /api/inbox`, `lighthouse inbox`), split by `issuestate.Of` alone.
+  *Needs session* then keeps only the milestone focus of each repo: with prioritised open
+  milestones (a `Priority:` line) their issues, with open milestones but none prioritised the
+  issues in one of them, without open milestones every issue. What it leaves out is counted per
+  repo (`needs_session_hidden`), never dropped silently; an issue the planning does not know is
+  never left out.
 - **The database.** `internal/store` opens the SQLite database that serve, tick and run share; a test package with many fresh databases sets `store.FreshFromTemplate` in its `TestMain` (`internal/cli` does), so it migrates once instead of per database, which costs about 0.3 s under `-race` (#1031); a seeded database has the schema and `user_version` of a migrated one and never overwrites a file (`internal/store/template_test.go`).
 - **Telemetry.** `internal/telemetry/report` loads the dataset of the Telemetry tab and holds its
   classification and labelling rules; `.../e2efixture` seeds a database for `web/e2e`.
