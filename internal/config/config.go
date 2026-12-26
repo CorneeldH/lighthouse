@@ -95,6 +95,8 @@ const (
 	kStrs = "list[str]"
 	kInts = "list[int]"
 	kBool = "bool"
+	// kIntOrInf is an int, or the string "inf" for "no limit".
+	kIntOrInf = "int|inf"
 )
 
 // schema lists the keys beyond [forge], [forge.board] and [project] language, with their
@@ -137,6 +139,8 @@ var schema = []struct{ key, kind string }{
 	{"ci.bot_client_id_var", kStr},
 	{"ci.bot_private_key_secret", kStr},
 	{"ci.bot_login", kStr},
+	{"ci.test_duration_warn_minutes", kIntOrInf},
+	{"ci.test_job_names", kStrs},
 	{"codex_usage.halt_pct_session", kInt},
 	{"codex_usage.vraag_pct_week", kInt},
 	{"codex_usage.app_server_timeout_seconds", kInt},
@@ -202,6 +206,8 @@ var defaults = map[string]any{
 	"test_gate.unchecked_exit_codes":         []any{},
 	"test_gate.evidence_test_dir":            "tests/",
 	"ci.runs_on":                             "ubuntu-latest",
+	"ci.test_duration_warn_minutes":          int64(4),
+	"ci.test_job_names":                      []any{},
 	"codex_usage.halt_pct_session":           int64(85),
 	"codex_usage.vraag_pct_week":             int64(80),
 	"codex_usage.app_server_timeout_seconds": int64(20),
@@ -663,15 +669,8 @@ func readBoardIDs(b *Board, board map[string]any, where, path string) (err error
 
 func checkType(value any, kind string) bool {
 	switch kind {
-	case kStr:
-		_, ok := value.(string)
-		return ok
-	case kInt:
-		_, ok := value.(int64)
-		return ok
-	case kBool:
-		_, ok := value.(bool)
-		return ok
+	case kStr, kInt, kBool, kIntOrInf:
+		return checkScalar(value, kind)
 	}
 	list, ok := value.([]any)
 	if !ok {
@@ -690,6 +689,24 @@ func checkType(value any, kind string) bool {
 		}
 	}
 	return true
+}
+
+// checkScalar is checkType for the kinds that hold one value.
+func checkScalar(value any, kind string) bool {
+	switch kind {
+	case kStr:
+		_, ok := value.(string)
+		return ok
+	case kBool:
+		_, ok := value.(bool)
+		return ok
+	case kIntOrInf:
+		if s, isStr := value.(string); isStr {
+			return s == "inf"
+		}
+	}
+	_, ok := value.(int64)
+	return ok
 }
 
 func checkSchema(data map[string]any, path string) error {
@@ -1168,4 +1185,47 @@ func lookupLines(key string) ([]string, error) {
 		return nil, err
 	}
 	return Lines(key, value)
+}
+
+// WarnMinutes is ci.test_duration_warn_minutes: the minutes a test job may take before it is
+// reported. off is true for "inf" (no limit); a value of zero or below is an error.
+func WarnMinutes(c *Config) (minutes float64, off bool, err error) {
+	const key = "ci.test_duration_warn_minutes"
+	v, err := Lookup(c, key)
+	if err != nil {
+		return 0, false, err
+	}
+	switch x := v.(type) {
+	case string:
+		if x == "inf" {
+			return 0, true, nil
+		}
+	case int64:
+		if x > 0 {
+			return float64(x), false, nil
+		}
+		return 0, false, errf("%s must be greater than 0 or \"inf\", got %d", key, x)
+	}
+	return 0, false, errf("%s must be of type %s", key, kIntOrInf)
+}
+
+// TestJobNames is ci.test_job_names, the CI jobs whose duration is watched; empty when not set.
+func TestJobNames(c *Config) ([]string, error) {
+	v, err := Lookup(c, "ci.test_job_names")
+	if err != nil {
+		return nil, err
+	}
+	list, ok := v.([]any)
+	if !ok {
+		return nil, errf("ci.test_job_names must be of type %s", kStrs)
+	}
+	names := make([]string, 0, len(list))
+	for _, e := range list {
+		s, ok := e.(string)
+		if !ok {
+			return nil, errf("ci.test_job_names must be of type %s", kStrs)
+		}
+		names = append(names, s)
+	}
+	return names, nil
 }

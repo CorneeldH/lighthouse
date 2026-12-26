@@ -145,6 +145,10 @@ type Forge interface {
 	RefChecks(ctx context.Context, ref, name string) (*Check, error)
 	// JobLog is the raw log of a check's job; an error wrapping ErrNoJobLog when there is none.
 	JobLog(ctx context.Context, job int64) (string, error)
+	// JobRuns lists finished jobs of successful workflow runs, newest first, until every job name
+	// has limit samples. event "" means every event; "pull_request" is the fallback for a branch
+	// without the job. GitLab returns ErrNotSupported.
+	JobRuns(ctx context.Context, branch, event string, limit int) ([]JobRun, error)
 	CreateChangeComment(ctx context.Context, number int, body string) (protocol.Comment, error)
 	// Milestones lists the milestones in state "open", "closed" or "all"; "" is open.
 	Milestones(ctx context.Context, state string) ([]Milestone, error)

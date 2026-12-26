@@ -1056,3 +1056,61 @@ func TestDemoVideoKeysDefaultAndOverride(t *testing.T) {
 		t.Errorf("Parse error = %v, want the unknown-key error naming demo_video.nope", err)
 	}
 }
+
+// Classification: fails when the default of ci.test_duration_warn_minutes drifts from 4, "inf"
+// stops switching the check off, or a value of zero or below stops being an error.
+func TestWarnMinutes(t *testing.T) {
+	tests := []struct {
+		name    string
+		src     string
+		want    float64
+		off     bool
+		wantErr bool
+	}{
+		{"default", "", 4, false, false},
+		{"set", "[ci]\ntest_duration_warn_minutes = 7\n", 7, false, false},
+		{"inf", "[ci]\ntest_duration_warn_minutes = \"inf\"\n", 0, true, false},
+		{"zero", "[ci]\ntest_duration_warn_minutes = 0\n", 0, false, true},
+		{"negative", "[ci]\ntest_duration_warn_minutes = -1\n", 0, false, true},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			c, err := Parse([]byte("[project]\nlanguage = \"nl\"\n"+tc.src), "lighthouse.toml")
+			if err != nil {
+				t.Fatal(err)
+			}
+			got, off, err := WarnMinutes(c)
+			if (err != nil) != tc.wantErr || got != tc.want || off != tc.off {
+				t.Fatalf("WarnMinutes = %v, %v, %v; want %v, %v, err %v", got, off, err, tc.want, tc.off, tc.wantErr)
+			}
+		})
+	}
+}
+
+// Classification: fails when a string other than "inf" is accepted for the int|inf kind.
+func TestWarnMinutesRejectsOtherString(t *testing.T) {
+	_, err := Parse([]byte("[ci]\ntest_duration_warn_minutes = \"abc\"\n"), "lighthouse.toml")
+	if err == nil || !strings.Contains(err.Error(), "must be of type int|inf") {
+		t.Fatalf("err = %v", err)
+	}
+}
+
+// Classification: fails when ci.test_job_names stops being empty by default or stops returning the list.
+func TestTestJobNames(t *testing.T) {
+	c, err := Parse([]byte("[project]\nlanguage = \"nl\"\n"), "lighthouse.toml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := TestJobNames(c)
+	if err != nil || len(got) != 0 {
+		t.Fatalf("default = %v, %v", got, err)
+	}
+	c, err = Parse([]byte("[ci]\ntest_job_names = [\"go\", \"node\"]\n"), "lighthouse.toml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err = TestJobNames(c)
+	if err != nil || len(got) != 2 || got[0] != "go" || got[1] != "node" {
+		t.Fatalf("set = %v, %v", got, err)
+	}
+}

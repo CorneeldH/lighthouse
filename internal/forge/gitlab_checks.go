@@ -192,3 +192,8 @@ func (g *GitLab) JobLog(ctx context.Context, job int64) (string, error) {
 	}
 	return string(raw), nil
 }
+
+// JobRuns is not supported on GitLab.
+func (g *GitLab) JobRuns(context.Context, string, string, int) ([]JobRun, error) {
+	return nil, ErrNotSupported
+}

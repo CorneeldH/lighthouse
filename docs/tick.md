@@ -2305,3 +2305,56 @@ iemand die niet mag antwoorden (`answer_permissions`) blijft als open vraag in
 `GET /api/questions` staan: een onvertrouwd antwoord beantwoordt niet.
 
 De uitkomst en de reden van een gesloten geplande run staan in de runrij (`outcome`, `reason`).
+
+## Job `ci-test-duration`
+
+De job meldt een CI-testjob die te traag wordt (#1131): per testjob één issue zodra de mediaan van de
+laatste duren boven de grens ligt. Het `[[schedule]]`-blok noemt `job = "ci-test-duration"`; er zijn geen
+`params`. De grens en de namen staan in `lighthouse.toml`, niet in het blok.
+
+```toml
+[[schedule]]
+name = "ci-test-duration"
+job  = "ci-test-duration"
+cron = "0 6 * * *"
+```
+
+```toml
+[ci]
+test_duration_warn_minutes = 4          # standaard 4; "inf" zet de bewaking uit
+test_job_names = ["go", "node"]         # standaard leeg: elke job met "test" in de naam
+```
+
+**Zonder agent.** Zoals `measure-recovery` draait de job in het proces van de controller
+(`scheduled.Direct`): geen werkplek, geen branch, geen PR. Hij raakt geen check en geen bord en maakt
+nooit een check rood; het enige resultaat is een issue.
+
+**De poort.** De poort slaat over bij `monitoring off (inf)` en op GitLab altijd
+(`no job durations on gitlab`). Een fout bij het lezen van `lighthouse.toml` is een fout van de poort,
+geen skip.
+
+**De meting.** De job leest de job-duren van de laatste 5 geslaagde workflow-runs op de standaardbranch.
+Met `ci.test_job_names` tellen alleen die exacte namen; zonder telt elke job met `test` in de naam, in
+elke hoofdletter. Een job met minder dan 3 runs krijgt geen issue (te weinig meetpunten). De mediaan
+(bij een even aantal het gemiddelde van de twee middelste) moet strikt boven
+`ci.test_duration_warn_minutes` liggen; gelijk aan de grens is geen overschrijding. Heeft de
+standaardbranch geen enkele passende job, dan valt de job terug op de `pull_request`-runs van
+gemergede PR's; de tekst van het issue zegt dat. Die terugval geldt alleen als de standaardbranch geen
+enkele gekozen job heeft, niet bij een job met te weinig runs. Een run van een fork-PR waarvan de
+headbranch `main` heet kan meetellen. Per aanroep leest de job hoogstens 50 runs (en 5 pagina's).
+
+**Het issue per job.** Voor elke job boven de grens zonder open issue maakt de job er één met het label
+`ci-test-duration` (de job maakt het label zelf aan als het ontbreekt) en schrijft op regel 1 van de body
+een marker `<!-- lighthouse: {"kind":"ci-test-duration","version":1,"job":"…"} -->` met de jobnaam. Per
+jobnaam is er hoogstens één open issue: loopt de job opnieuw over de grens, dan overschrijft hij de body
+en de titel (die de mediaan draagt) van dat issue en maakt geen tweede. Hij vindt het issue aan het label
+`ci-test-duration` (hoofdlettergevoelig) plus de marker op regel 1; haalt iemand het label weg of verplaatst
+de marker, dan opent de volgende overschrijding een nieuw issue. Sluit een mens het issue, dan opent die
+ook een nieuw. De job sluit zelf niets.
+
+**De langzaamste tests.** Staat in het log van de nieuwste run een pytest-blok `slowest … durations`,
+dan noemt het issue de vijf langzaamste regels eruit. Zonder zo'n blok (geen pytest, geen
+`--durations`) of zonder log blijft dat deel weg; dat is geen fout.
+
+**Fouten.** Een fout bij één job (lezen van het log, schrijven van het issue) wordt verzameld en na de
+andere jobs gemeld; ze stopt de rest niet.
