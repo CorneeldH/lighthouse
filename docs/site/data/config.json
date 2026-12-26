@@ -1132,7 +1132,7 @@
               "key": "codex_usage.review_pct_session",
               "level": "advanced",
               "required": "no",
-              "default": 90,
+              "example": 90,
               "about": "The Codex 5-hour usage percentage at or above which a spec or plan review runs without Codex. host.toml can set it lower than the repo.",
               "readers": [
                 "internal/usage/codex_budget.go",
@@ -1143,7 +1143,7 @@
               "key": "codex_usage.review_pct_week",
               "level": "advanced",
               "required": "no",
-              "default": 95,
+              "example": 95,
               "about": "The Codex week usage percentage at or above which a spec or plan review runs without Codex. host.toml can set it lower than the repo.",
               "readers": [
                 "internal/usage/codex_budget.go",

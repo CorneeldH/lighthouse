@@ -152,10 +152,10 @@ Anders dan `refresh` en `tick` schrijft dit commando niets: geen alarm, geen cac
   review_pct_session` en `review_pct_week` in `host.toml`. Per sleutel telt de laagste van host en
   repo: de repo kan alleen strenger zijn dan de host, nooit soepeler. Bij `fallback` sluit `reason`
   af met ` (limit from host)` of ` (limit from repo)`: de bron van de grens van het venster dat
-  besliste. Een grens van 0 geeft altijd `fallback`. In een devcontainer-run leest `budget` de
+  besliste. Een grens van 0 geeft `fallback` zodra er een geldige meting is (een mislukte of verlopen meting blijft `not_measurable`). In een devcontainer-run leest `budget` de
   hostgrens uit `<LIGHTHOUSE_STATE_DIR>/codex-usage-limits.toml`, dat de tick schrijft. Bestaat
   een hostbron maar is hij onleesbaar of ongeldig, dan is de uitkomst `fallback` met `reason`
-  `host limit unreadable: <fout>`, zonder meting; ontbreekt hij, dan telt alleen de repo. Alleen de
+  `host limit unreadable: <fout>` (zonder `(limit from …)`), zonder meting; kan de tick `host.toml` niet lezen, dan schrijft hij een `unreadable`-markering, zodat een containerrun `host limit unreadable` meldt terwijl de echte TOML-fout op de stderr van de tick staat; ontbreekt hij, dan telt alleen de repo. Alleen de
   tick van de controller schrijft dat bestand (en haalt het weg zodra `host.toml` geen
   `[codex_usage]` meer heeft): een run op een andere node ziet de hostgrens van de controller niet.
 - Een gebruiksfout (onbekend subcommando, extra argument) is exitcode 2.

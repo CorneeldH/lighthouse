@@ -46,7 +46,9 @@ controller's PAUSE flag holds the same way.
   (`internal/cli/tick_codexlimits.go`) is the only writer of `codex-usage-limits.toml` in the
   state directory, removes it when the table is gone, and `budget` reads that file when
   `LIGHTHOUSE_STATE_DIR` is set. A host source that exists but is unreadable or invalid gives
-  `fallback` (`host limit unreadable: <err>`); a missing one leaves the repo limits alone. A run
+  `fallback` with the reason `host limit unreadable: <err>` (no `(limit from …)` suffix, unlike other
+  fallbacks). When the tick cannot read `host.toml` it writes an `unreadable` marker instead, so a
+  container run reports `host limit unreadable` while the real TOML error is in the tick's stderr; a missing source leaves the repo limits alone. A run
   on another node does not see the controller's file.
 - **The gate.** The usage-gate hook in `internal/hooks/usagegate.go` reads only the alarm and the
   PAUSE flag and hands them to `internal/usageguard`, which decides who speaks and when: a
