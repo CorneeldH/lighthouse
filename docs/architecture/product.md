@@ -95,7 +95,7 @@ direction IDs a spec or plan cites, and the CLA gate on contributions.
 - **CLI first (tenet H).** Every API operation of `serve` has a CLI command that calls the same Go
   function and prints the same JSON, read fresh with no running `serve`: `inbox`, `questions`, `returned`, `priorities`
   (with no token variable they fall back on `gh auth token`, see [server.md](server.md); the text form of `inbox` ends with a line `not shown, outside the milestone focus: <repo> (<n>), …` when the milestone focus of *Needs session* leaves issues out), `telemetry components|coverage|timeline|trajectories [id]`, `level` and `steer` (`internal/cli/steer.go`, the report behind the *Steer* tab).
-  `telemetry collect` reads Codex and OpenCode through agentsview ([telemetry-bronnen](../telemetry-bronnen.md)). Exceptions: `get-health` and `get-latest-comment`; `internal/cli/api_parity_test.go` holds it.
+  `telemetry collect` reads Codex and OpenCode through agentsview and compares Claude Code with it ([telemetry-bronnen](../telemetry-bronnen.md)); `telemetry compare` shows that comparison and is a CLI command only, with no `serve` endpoint ([server.md](server.md)). Exceptions: `get-health` and `get-latest-comment`; `internal/cli/api_parity_test.go` holds it.
 - **Version and self-update.** `internal/version` reports the build-time version and reads `vcs.revision` and `vcs.modified` from the build info;
   `lighthouse version` adds `ui: <commit> (<status>)`, the commit and status (`ok`, `stale`, `unknown`, `release`) of the embedded UI from `internal/web`. `internal/selfupdate`
   replaces the binary with the newest release of its channel (checksum verified, no downgrade).
