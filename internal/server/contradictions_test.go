@@ -8,6 +8,7 @@ import (
 	"reflect"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/CorneeldH/lighthouse/internal/contradiction"
 	"github.com/CorneeldH/lighthouse/internal/forge"
@@ -208,5 +209,27 @@ func TestInboxContradictionsRepoWithoutBoard(t *testing.T) {
 		if u.Reason == "lezing mislukt" {
 			t.Errorf("unchecked %v: the repo without a board must still load", u)
 		}
+	}
+}
+
+// Production change that turns it red: a good but old snapshot, whose last build failed, still
+// shown after the threshold.
+func TestInboxContradictionsStaleAndFailingIsUnchecked(t *testing.T) {
+	f := &contrForge{closed: true}
+	c := contrCache(t, f)
+	contrBuild(c)
+	f.set(func(f *contrForge) { f.planErr = errors.New("forge down") })
+	contrBuild(c)
+	if findings, _ := inboxStack(t, c); len(findings) != 1 {
+		t.Fatalf("fresh snapshot with a failing build: findings = %v, want the old one", findingRules(findings))
+	}
+	r := c.repos[seedSlug].contradictions
+	r.mu.Lock()
+	r.snap.BuiltAt = time.Now().Add(-time.Hour)
+	r.mu.Unlock()
+	findings, unchecked := inboxStack(t, c)
+	want := []contradiction.Unchecked{{Repo: seedSlug, Rule: "all", Reason: "lezing mislukt"}}
+	if len(findings) != 0 || !reflect.DeepEqual(unchecked, want) {
+		t.Errorf("findings %v, unchecked %v; want none and %v", findings, unchecked, want)
 	}
 }

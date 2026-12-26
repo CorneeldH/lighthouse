@@ -13,6 +13,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/CorneeldH/lighthouse/internal/contradiction"
 	"github.com/CorneeldH/lighthouse/internal/forge"
 	"github.com/CorneeldH/lighthouse/internal/inbox"
 	"github.com/CorneeldH/lighthouse/internal/overview"
@@ -24,6 +25,12 @@ import (
 // Classification: cli-output and io (forge). These tests fail when `lighthouse inbox` prints
 // other lines than the three groups, shows an empty stack on a failed overview or planning read,
 // or exits with another code than 0, 1 or 2.
+
+const inboxNoBoard = "niet gecontroleerd: active-status-with-block — geen board\n" +
+	"niet gecontroleerd: blocked-lapsed — geen board\n" +
+	"niet gecontroleerd: blocked-without-relation — geen board\n" +
+	"niet gecontroleerd: relation-without-label — geen board\n" +
+	"niet gecontroleerd: wait-cycle — geen board\n"
 
 const (
 	inboxSlug        = "o/r"
@@ -145,8 +152,8 @@ func TestInboxCommandText(t *testing.T) {
 			"o/r#9 Blocked work\n" +
 			"Milestones without open issues (1)\n" +
 			"o/r milestone #5 Pad B https://h/m/5\n" +
-			"  - HR chain runs\n"},
-		{"empty", &inboxFake{empty: true}, "Needs action (0)\nno items\nNeeds session (0)\nno items\nMilestones without open issues (0)\nno items\n"},
+			"  - HR chain runs\n" + inboxNoBoard},
+		{"empty", &inboxFake{empty: true}, "Needs action (0)\nno items\nNeeds session (0)\nno items\nMilestones without open issues (0)\nno items\n" + inboxNoBoard},
 		{"stack Klopt niet", &inboxFake{contradict: true}, "Needs action (2)\n" +
 			"o/r#7 Pick one ? A of B?\n" +
 			"o/r#8 Too big returned: too big\n" +
@@ -157,7 +164,7 @@ func TestInboxCommandText(t *testing.T) {
 			"  - HR chain runs\n" +
 			"Klopt niet (1)\n" +
 			"#10  closed-milestone  Open issue in een gesloten milestone.\n" +
-			"       herstel: lighthouse forge issue edit 10 --milestone <open milestone>\n"},
+			"       herstel: lighthouse forge issue edit 10 --milestone <open milestone>\n" + inboxNoBoard},
 		{"outside the milestone focus", &inboxFake{ranked: true}, "Needs action (2)\n" +
 			"o/r#7 Pick one ? A of B?\n" +
 			"o/r#8 Too big returned: too big\n" +
@@ -166,13 +173,39 @@ func TestInboxCommandText(t *testing.T) {
 			"not shown, outside the milestone focus: o/r (1)\n" +
 			"Milestones without open issues (1)\n" +
 			"o/r milestone #5 Pad B https://h/m/5\n" +
-			"  - HR chain runs\n"},
+			"  - HR chain runs\n" + inboxNoBoard},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			out, errOut, code := runInbox(inboxTestEnv(t, c.fake))
 			if code != 0 || out != c.want {
 				t.Errorf("inbox = %d, %q (stderr %q); want 0, %q", code, out, errOut, c.want)
+			}
+		})
+	}
+}
+
+// Production change that turns it red: the text view dropping the unchecked rules, or printing
+// the contradictions heading without a finding.
+func TestWriteContradictionsStackUnchecked(t *testing.T) {
+	unchecked := []contradiction.Unchecked{{Repo: "o/a", Rule: "r3", Reason: "no"}}
+	findings := []contradiction.Finding{{Rule: "r1", Issue: 5, Repo: "o/a", Reason: "why", Fix: "do it"}}
+	cases := []struct {
+		name     string
+		findings []contradiction.Finding
+		want     string
+	}{
+		{"unchecked only", nil, "niet gecontroleerd: r3 — no\n"},
+		{"both", findings, "Klopt niet (1)\n#5  r1  why\n       herstel: do it\nniet gecontroleerd: r3 — no\n"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			var out bytes.Buffer
+			if err := writeContradictionsStack(&out, c.findings, unchecked); err != nil {
+				t.Fatal(err)
+			}
+			if out.String() != c.want {
+				t.Errorf("text = %q, want %q", out.String(), c.want)
 			}
 		})
 	}
