@@ -322,6 +322,12 @@ has comments, so it weighs most and reaches the budget first. That is a delibera
 risk, with no code to guard it; when the budget runs out both endpoints answer 502 through the
 existing `forgeError`.
 
+Wait dates (#1136) add calls on both sides. Every tick sweeps every repository: 1 REST call
+that lists the open `blocked_external` issues, 1 Comments call per such issue and 1 Role call
+per comment author not seen before in that sweep. A Priorities build makes the same Comments
+call per `blocked_external` issue of each repository, plus 1 Role call per author not seen before
+in that build.
+
 A GitLab repository costs more REST calls per build and per tick. Reading the comments of an
 issue is one call for its notes (more for over 100) plus one `award_emoji` call per note that is
 not a system note, because the notes list carries no award emoji. `BlockedBy` costs one call for
@@ -1102,9 +1108,9 @@ decider = "agent"     # rule | agent | human
 decider = "human"     # rule | agent | human
 ```
 
-- **Points.** Only `workflow-push`, `workflow-merge`, `ci-rerun` and `question` can be set. Without an entry `workflow-push` is `agent`
+- **Points.** Only `workflow-push`, `workflow-merge`, `ci-rerun`, `question` and `resume` can be set. Without an entry `workflow-push` is `agent`
   under `review = "enforce"` in `host.toml` and `human` otherwise, and `workflow-merge` is `rule`: the merge
-  as it is today. `question` is `human`, and `agent` needs `[dispatch.question_judge]` in `host.toml` (see [tick.md](tick.md#dispatchquestion_judge)); it lets a run's own recommendation answer a 🤖 Question. `decisions-change` is always `human`.
+  as it is today. `question` is `human`, and `agent` needs `[dispatch.question_judge]` in `host.toml` (see [tick.md](tick.md#dispatchquestion_judge)); it lets a run's own recommendation answer a 🤖 Question. `resume` is `human` too, and `agent` needs the same `[dispatch.question_judge]`; it lets an agent continue the work after a 🤖 Investigated with `needs_session` (see [tick.md](tick.md#beslispunten)). `decisions-change` is always `human`.
 - **`ci-rerun`.** Allows `rule` (default: answer `red`, the fix-pr route as today) and `human` (the tick asks per red
   job of an own PR whether to rerun it once). `agent` is not allowed and falls back to `human`. A rerun needs the
   token permission *Actions: read and write* on GitHub (the GitLab token uses the job retry endpoint). A 403 or 404

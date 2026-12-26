@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/spf13/cobra"
+
 	"github.com/CorneeldH/lighthouse/internal/dispatch"
 	"github.com/CorneeldH/lighthouse/internal/forge/forgetest"
 	"github.com/CorneeldH/lighthouse/internal/issuestate"
@@ -99,8 +101,8 @@ func TestStateShow(t *testing.T) {
 		{name: "In progress is active", optionID: "opt-progress", status: "In progress", want: "state: #7 active\n"},
 		{name: "open blocker does not keep needs_action from showing", labels: []string{"3-needs-action"}, optionID: "opt-todo", status: "To do",
 			blockers: []map[string]any{{"number": 5, "state": "open"}}, want: "state: #7 needs_action\n"},
-		{name: "open blocker on an active issue", optionID: "opt-ctrl", status: "Controller",
-			blockers: []map[string]any{{"number": 5, "state": "open"}}, want: "state: #7 active, blocked\n"},
+		{name: "open blocker on a Controller issue keeps it ready", optionID: "opt-ctrl", status: "Controller",
+			blockers: []map[string]any{{"number": 5, "state": "open"}}, want: "state: #7 ready, blocked\n"},
 		{name: "parked run is active", optionID: "opt-todo", status: "To do",
 			runs: []dispatch.RunView{{Repo: "Owner/repo", Issue: 8, State: "open"}, {Repo: "Owner/repo", Issue: 7, State: "parked"}},
 			want: "state: #7 active\n"},
@@ -333,5 +335,43 @@ func TestStateRestore(t *testing.T) {
 				t.Errorf("writes = %v, want %v", got, tc.writes)
 			}
 		})
+	}
+}
+
+// stateLabelCommand is the `label` subcommand of `state`.
+func stateLabelCommand(t *testing.T) *cobra.Command {
+	t.Helper()
+	for _, c := range newStateCommandWith(newDefaultForgeOpener(), dbRunState("")).Commands() {
+		if c.Name() == "label" {
+			return c
+		}
+	}
+	t.Fatal("no label command")
+	return nil
+}
+
+// Red when the flags are missing from state label or the help stops naming them.
+func TestStateLabelHasWaitFlags(t *testing.T) {
+	label := stateLabelCommand(t)
+	for _, f := range []string{"until", "check-on"} {
+		if label.Flags().Lookup(f) == nil {
+			t.Errorf("state label has no --%s", f)
+		}
+		if !strings.Contains(label.Short+label.Long, "--"+f) {
+			t.Errorf("Short and Long of state label do not name --%s", f)
+		}
+	}
+}
+
+// Red when both flags together are not exit 2 before the forge.
+func TestStateLabelBothWaitFlagsIsExit2(t *testing.T) {
+	stateToml(t, stateLabels, true)
+	srv := stateServer(t, nil, "opt-todo", "To do")
+	code, out, _ := runState(t, srv, nil, "label", "7", "blocked_external", "--until", "2999-01-01", "--check-on", "2999-01-02")
+	if code != 2 || !strings.HasPrefix(out, "state: ERROR — ") {
+		t.Errorf("both flags = %d, %q; want 2 and an ERROR line", code, out)
+	}
+	if len(srv.Posts) != 0 || srv.Count("/repos/Owner/repo/issues/7") != 0 {
+		t.Errorf("forge requests: posts %v; want none", srv.Posts)
 	}
 }

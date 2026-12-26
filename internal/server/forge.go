@@ -51,6 +51,7 @@ type runsOutput struct {
 	Body struct {
 		Runs         []dispatch.RunView      `json:"runs"`
 		Deferred     []dispatch.DeferredView `json:"deferred"`
+		Waiting      []dispatch.WaitingView  `json:"waiting"`
 		WorkspaceURL string                  `json:"workspace_url"`
 		Night        string                  `json:"night"`
 	}
@@ -58,9 +59,9 @@ type runsOutput struct {
 
 // registerRuns adds the endpoint that lists the open and parked runs and the deferred starts,
 // as the last tick wrote them.
-func registerRuns(api huma.API, list func(context.Context) ([]dispatch.RunView, []dispatch.DeferredView, error), meta RunsMeta) {
+func registerRuns(api huma.API, list func(context.Context) ([]dispatch.RunView, []dispatch.DeferredView, []dispatch.WaitingView, error), meta RunsMeta) {
 	huma.Get(api, "/api/runs", func(ctx context.Context, _ *struct{}) (*runsOutput, error) {
-		runViews, deferred, err := list(ctx)
+		runViews, deferred, waiting, err := list(ctx)
 		if err != nil {
 			return nil, huma.Error500InternalServerError(err.Error())
 		}
@@ -68,9 +69,10 @@ func registerRuns(api huma.API, list func(context.Context) ([]dispatch.RunView, 
 		out.Body = struct {
 			Runs         []dispatch.RunView      `json:"runs"`
 			Deferred     []dispatch.DeferredView `json:"deferred"`
+			Waiting      []dispatch.WaitingView  `json:"waiting"`
 			WorkspaceURL string                  `json:"workspace_url"`
 			Night        string                  `json:"night"`
-		}(dispatch.NewRunsDoc(runViews, deferred, meta.WorkspaceURL, meta.Night))
+		}(dispatch.NewRunsDoc(runViews, deferred, waiting, meta.WorkspaceURL, meta.Night))
 		return out, nil
 	}, func(op *huma.Operation) { op.OperationID = "get-runs" })
 }

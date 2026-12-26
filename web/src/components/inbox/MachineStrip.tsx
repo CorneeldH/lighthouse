@@ -9,7 +9,7 @@ import { useBrakeFaults, useCleanup, useRuns, useScheduledFailures } from '@/lib
 import { BrakeFaults } from '../BrakeFaults'
 import { CleanupList } from '../CleanupList'
 import { panelRole, roleClass, type Role } from '../role'
-import { NightBlock, ParkedBlock, QueueBlock, RunningBlock } from '../RunBlocks'
+import { NightBlock, ParkedBlock, QueueBlock, RunningBlock, WaitingBlock } from '../RunBlocks'
 import { ScheduledFailures } from '../ScheduledFailures'
 
 interface Query<T> {
@@ -58,6 +58,8 @@ interface Item {
   label: string
   tally: (q: Queries) => Tally
   Block: ComponentType
+  // An item that exists only when it has rows: false hides the button and its block.
+  present?: (q: Queries) => boolean
 }
 
 const ITEMS: Item[] = [
@@ -71,6 +73,13 @@ const ITEMS: Item[] = [
   { id: 'running', label: 'Running', tally: counter('running', (q) => q.runs, (d) => d.runs.filter((r) => r.state === 'open').length), Block: RunningBlock },
   { id: 'parked', label: 'Parked', tally: counter('parked', (q) => q.runs, (d) => d.runs.filter((r) => r.state === 'parked').length), Block: ParkedBlock },
   { id: 'queue', label: 'Queue', tally: counter('queue', (q) => q.runs, (d) => splitDeferred(d.deferred).queue.length), Block: QueueBlock },
+  {
+    id: 'waiting',
+    label: 'Waiting on issue',
+    tally: counter('waiting', (q) => q.runs, (d) => d.waiting.length),
+    Block: WaitingBlock,
+    present: (q) => (q.runs.data?.waiting.length ?? 0) > 0,
+  },
   { id: 'night', label: 'Night', tally: counter('night', (q) => q.runs, (d) => splitDeferred(d.deferred).night.length), Block: NightBlock },
   { id: 'cleanup', label: 'To clean up', tally: counter('cleanup', (q) => q.cleanup, (d) => d.length), Block: CleanupList },
   {
@@ -111,6 +120,7 @@ export function MachineStrip(): JSX.Element {
   const [open, setOpen] = useState<string | null>(null)
 
   const queries: Queries = { faults, runs, cleanup, failures }
+  const items = ITEMS.filter((it) => it.present?.(queries) ?? true)
   const tickAt = newestTick(runs.error ? undefined : runs.data)
 
   return (
@@ -128,7 +138,7 @@ export function MachineStrip(): JSX.Element {
         )}
       </div>
       <div className="flex flex-wrap gap-2">
-        {ITEMS.map((it) => {
+        {items.map((it) => {
           const { count, role } = it.tally(queries)
           const expanded = open === it.id
           // The name is the visible text, count first (WCAG 2.5.3).
@@ -153,7 +163,7 @@ export function MachineStrip(): JSX.Element {
           )
         })}
       </div>
-      {ITEMS.map((it) => (
+      {items.map((it) => (
         <div key={it.id} id={`machine-${it.id}`} hidden={open !== it.id}>
           {open === it.id && <it.Block />}
         </div>

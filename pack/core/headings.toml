@@ -906,6 +906,10 @@ en = "Is this red CI job flaky (run it again once) or really red?"
 nl = "Mag de aanbeveling van de run voor elke deelvraag worden overgenomen?"
 en = "May the run's recommendation be adopted for every sub-question?"
 
+[decision_question_resume]
+nl = "Kan het werk na deze teruggave zonder mens verder?"
+en = "Can the work continue after this return without a human?"
+
 [decision_answer_hint]
 nl = "Antwoord met `yes`, of met `no <reden>`."
 en = "Answer with `yes`, or with `no <reason>`."

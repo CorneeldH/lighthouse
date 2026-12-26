@@ -364,7 +364,7 @@ func gatherRepos(ctx context.Context, env tickEnv, db *sql.DB, cfg hostconfig.Di
 }
 
 // runTickTail runs what follows the run views: the collection of transcripts, the version
-// changes, the pack upgrades, the repo sweeps and the node sweeps. A failed step never holds the next back: it only
+// changes, the pack upgrades, the wait dates, the repo sweeps and the node sweeps. A failed step never holds the next back: it only
 // turns the tick red, which failed reports.
 func runTickTail(ctx context.Context, env tickEnv, db *sql.DB, cfg hostconfig.Dispatch, loaded []repoconfig.Loaded, g tickGather, errOut io.Writer) (failed bool) {
 	// The transcripts of runs go first: the sweeps remove the workspaces and mirrors they come from.
@@ -380,6 +380,9 @@ func runTickTail(ctx context.Context, env tickEnv, db *sql.DB, cfg hostconfig.Di
 		failed = true
 	}
 	if proposePackUpgrades(ctx, env, loadedRepos(loaded), g.ticked, errOut) {
+		failed = true
+	}
+	if sweepWaitDates(ctx, env, loadedRepos(loaded), g.ticked, errOut) {
 		failed = true
 	}
 	if sweepRepos(ctx, env, db, cfg, g.ticked, g.checked, errOut) {
@@ -528,7 +531,10 @@ func saveRunView(ctx context.Context, env tickEnv, db *sql.DB, cr checkedRepo, p
 	if err != nil {
 		return err
 	}
-	return dispatch.SaveRunView(ctx, db, cr.repo.Slug, dispatch.RunViews(cr.pre, open, briefs), env.now())
+	if err := dispatch.SaveRunView(ctx, db, cr.repo.Slug, dispatch.RunViews(cr.pre, open, briefs), env.now()); err != nil {
+		return err
+	}
+	return dispatch.SaveWaiting(ctx, db, cr.repo.Slug, dispatch.WaitingViews(cr.pre, open), env.now())
 }
 
 // sweepRepos runs workplace.Sweep for each repo: the workspaces of issues the controller no
@@ -735,6 +741,7 @@ func applyActions(ctx context.Context, env tickEnv, db *sql.DB, cfg hostconfig.D
 		RepoDir:        func(slug string) string { return repos[slug].Dir },
 		ClassifyAnswer: env.lazyClassifier(),
 		JudgeQuestion:  env.lazyQuestionJudge(cfg.QuestionJudge),
+		JudgeResume:    env.lazyResumeJudge(cfg.QuestionJudge),
 		WorkPaths: func(slug string) dispatch.WorkPaths {
 			return dispatch.WorkPaths{Specs: repos[slug].SpecsDir, Plans: repos[slug].PlansDir}
 		},
