@@ -10,8 +10,8 @@ import (
 )
 
 // Gate caps the calls in flight: per repo and, over all repos, a shared number. A call takes a
-// plek of its repo first and then a shared one, so a repo that hangs holds at most its own cap
-// and leaves the shared plekken to the others.
+// slot of its repo first and then a shared one, so a repo that hangs holds at most its own cap
+// and leaves the shared slots to the others.
 type Gate struct {
 	shared chan struct{}
 	mu     sync.Mutex // guards repos
@@ -28,7 +28,7 @@ func NewGate(shared int) *Gate {
 	return &Gate{shared: make(chan struct{}, shared), repos: map[string]*repoGate{}}
 }
 
-// repo is the gate of repo, made with perRepo plekken on the first use.
+// repo is the gate of repo, made with perRepo slots on the first use.
 func (g *Gate) repo(repo string, perRepo int) *repoGate {
 	g.mu.Lock()
 	defer g.mu.Unlock()
@@ -40,7 +40,7 @@ func (g *Gate) repo(repo string, perRepo int) *repoGate {
 	return r
 }
 
-// Calls is the number of calls of repo that got their plekken since the gate was made.
+// Calls is the number of calls of repo that got their slots since the gate was made.
 func (g *Gate) Calls(repo string) int64 {
 	g.mu.Lock()
 	r := g.repos[repo]
@@ -51,9 +51,9 @@ func (g *Gate) Calls(repo string) int64 {
 	return r.calls.Load()
 }
 
-// Transport wraps next: every call of repo waits for a plek of the repo (perRepo of them) and a
+// Transport wraps next: every call of repo waits for a slot of the repo (perRepo of them) and a
 // shared one. Only then callTimeout starts, over the call and the read of its body; waiting does
-// not count. The plekken come free when the body is closed or a read fails. A callTimeout of 0
+// not count. The slots come free when the body is closed or a read fails. A callTimeout of 0
 // is no timeout. Waiting follows the context of the request.
 func (g *Gate) Transport(next http.RoundTripper, repo string, perRepo int, callTimeout time.Duration) http.RoundTripper {
 	if next == nil {
@@ -88,7 +88,7 @@ func (t *gateTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	return resp, nil
 }
 
-// acquire takes a plek of the repo and then a shared one, or gives up when ctx is done.
+// acquire takes a slot of the repo and then a shared one, or gives up when ctx is done.
 func (t *gateTransport) acquire(ctx context.Context) error {
 	select {
 	case t.repo.slots <- struct{}{}:
@@ -109,7 +109,7 @@ func (t *gateTransport) release() {
 	<-t.repo.slots
 }
 
-// gateBody gives the plekken and the timeout back at Close or at the first failed read.
+// gateBody gives the slots and the timeout back at Close or at the first failed read.
 type gateBody struct {
 	io.ReadCloser
 	done func()

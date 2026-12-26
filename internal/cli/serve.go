@@ -40,7 +40,7 @@ const (
 	// repos together.
 	sharedForgeCalls = 16
 	// serveCallTimeout is the time of one forge call of serve, its body included; waiting for a
-	// plek does not count.
+	// slot does not count.
 	serveCallTimeout = 10 * time.Second
 	// readCallTimeout is the time of one forge call of a read command (priorities, inbox,
 	// questions, returned): the 30 s of the plain client the tick keeps.

@@ -31,7 +31,7 @@ type forgeOpener struct {
 	http          *http.Client
 	cache         *forgecache.Lazy // the GitHub ETag cache, opened on the first GitHub forRepo
 	// gate caps the calls in flight per repo and over all repos, and gives each call callTimeout
-	// (waiting for a plek does not count). nil leaves o.http as the client: a tick and
+	// (waiting for a slot does not count). nil leaves o.http as the client: a tick and
 	// `lighthouse forge` keep their 30 s.
 	gate        *forge.Gate
 	callTimeout time.Duration
@@ -99,7 +99,7 @@ func (o *forgeOpener) forRepo(ctx context.Context, repo repoconfig.Repo) (repoFo
 }
 
 // clientFor is the http client of the repo with slug: o.http, or with a gate its own client whose
-// transport takes per-repo and shared plekken and carries the call timeout instead of a client Timeout.
+// transport takes per-repo and shared slots and carries the call timeout instead of a client Timeout.
 func (o *forgeOpener) clientFor(slug string) *http.Client {
 	if o.gate == nil {
 		return o.http

@@ -113,7 +113,7 @@ func TestGateCapsPerRepoAndShared(t *testing.T) {
 	})
 }
 
-// Classification: logic. Fails when one repo can take the plekken of the others, that is when
+// Classification: logic. Fails when one repo can take the slots of the others, that is when
 // the per-repo cap is not checked before the shared one.
 func TestGateHangingRepoDoesNotBlockOther(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
@@ -144,7 +144,7 @@ func TestGateHangingRepoDoesNotBlockOther(t *testing.T) {
 	})
 }
 
-// Classification: logic. Fails when the call timeout starts before the call has its plek.
+// Classification: logic. Fails when the call timeout starts before the call has its slot.
 func TestGateWaitDoesNotCountForCallTimeout(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		g := NewGate(16)
@@ -158,14 +158,14 @@ func TestGateWaitDoesNotCountForCallTimeout(t *testing.T) {
 			}
 		})
 		rt := g.Transport(next, gateRepoA, 1, gateCallTime)
-		held, err := gateGet(t.Context(), rt) // takes the only plek of the repo
+		held, err := gateGet(t.Context(), rt) // takes the only slot of the repo
 		if err != nil {
 			t.Fatal(err)
 		}
 		work.Store(int64(9 * time.Second))
 		errs := make(chan error, 1)
 		go func() { resp, err := gateGet(t.Context(), rt); closeBody(resp); errs <- err }()
-		time.Sleep(25 * time.Second) // the call waits 25 s for the plek
+		time.Sleep(25 * time.Second) // the call waits 25 s for the slot
 		_ = held.Body.Close()
 		synctest.Wait()
 		if err := <-errs; err != nil {
@@ -180,7 +180,7 @@ func TestGateWaitDoesNotCountForCallTimeout(t *testing.T) {
 	})
 }
 
-// Classification: logic. Fails when the timeout stops at the headers, or the plek stays taken
+// Classification: logic. Fails when the timeout stops at the headers, or the slot stays taken
 // after a failed body read.
 func TestGateBodyReadIsCovered(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
@@ -198,15 +198,15 @@ func TestGateBodyReadIsCovered(t *testing.T) {
 		if !errors.Is(err, context.DeadlineExceeded) || time.Since(start) != gateCallTime {
 			t.Fatalf("read = %v after %v, want DeadlineExceeded after 10 s", err, time.Since(start))
 		}
-		second, err := gateGet(t.Context(), rt) // the only plek of the repo is free again
+		second, err := gateGet(t.Context(), rt) // the only slot of the repo is free again
 		if err != nil {
-			t.Fatalf("second call: %v, want the plek released after the read error", err)
+			t.Fatalf("second call: %v, want the slot released after the read error", err)
 		}
 		_ = second.Body.Close()
 	})
 }
 
-// Classification: logic. Fails when waiting for a plek ignores the context of the request.
+// Classification: logic. Fails when waiting for a slot ignores the context of the request.
 func TestGateWaitingCallFollowsRequestContext(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		g := NewGate(16)
@@ -214,7 +214,7 @@ func TestGateWaitingCallFollowsRequestContext(t *testing.T) {
 			return gateResp(io.NopCloser(strings.NewReader(""))), nil
 		})
 		rt := g.Transport(next, gateRepoA, 1, gateCallTime)
-		held, err := gateGet(t.Context(), rt) // body not closed: the plek stays taken
+		held, err := gateGet(t.Context(), rt) // body not closed: the slot stays taken
 		if err != nil {
 			t.Fatal(err)
 		}
