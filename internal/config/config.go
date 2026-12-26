@@ -669,21 +669,8 @@ func readBoardIDs(b *Board, board map[string]any, where, path string) (err error
 
 func checkType(value any, kind string) bool {
 	switch kind {
-	case kStr:
-		_, ok := value.(string)
-		return ok
-	case kInt:
-		_, ok := value.(int64)
-		return ok
-	case kBool:
-		_, ok := value.(bool)
-		return ok
-	case kIntOrInf:
-		if s, isStr := value.(string); isStr {
-			return s == "inf"
-		}
-		_, ok := value.(int64)
-		return ok
+	case kStr, kInt, kBool, kIntOrInf:
+		return checkScalar(value, kind)
 	}
 	list, ok := value.([]any)
 	if !ok {
@@ -702,6 +689,24 @@ func checkType(value any, kind string) bool {
 		}
 	}
 	return true
+}
+
+// checkScalar is checkType for the kinds that hold one value.
+func checkScalar(value any, kind string) bool {
+	switch kind {
+	case kStr:
+		_, ok := value.(string)
+		return ok
+	case kBool:
+		_, ok := value.(bool)
+		return ok
+	case kIntOrInf:
+		if s, isStr := value.(string); isStr {
+			return s == "inf"
+		}
+	}
+	_, ok := value.(int64)
+	return ok
 }
 
 func checkSchema(data map[string]any, path string) error {
@@ -1210,7 +1215,10 @@ func TestJobNames(c *Config) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	list, _ := v.([]any)
+	list, ok := v.([]any)
+	if !ok {
+		return nil, errf("ci.test_job_names must be of type %s", kStrs)
+	}
 	names := make([]string, 0, len(list))
 	for _, e := range list {
 		s, ok := e.(string)
