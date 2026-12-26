@@ -317,3 +317,9 @@ file = "docs/site/data/packs.json"
 items = "[].hooks[]"
 catalog_id = "{name}"
 source = "source"
+
+# Tijdelijk: Codex reviewt niet, het ChatGPT-weekbudget is op en gaat naar de Strix-pentest.
+# Bij drempel 0 kiest `lighthouse codex-usage budget` altijd de fallback. Verwijder de sectie om Codex weer aan te zetten.
+[codex_usage]
+review_pct_session = 0
+review_pct_week = 0
