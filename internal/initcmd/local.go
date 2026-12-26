@@ -296,6 +296,9 @@ func seedWorktree(o Options) (Options, error) {
 	if err != nil {
 		return o, nil // openRepo reports it
 	}
+	if !isLinkedWorktree(root) {
+		return o, nil // the main checkout takes nothing from a worktree
+	}
 	if _, err := manifest.Read(root); err == nil || !errors.Is(err, fs.ErrNotExist) {
 		return o, nil
 	}

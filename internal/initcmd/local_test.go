@@ -702,14 +702,22 @@ func TestExcludeCollapsesLighthouseDir(t *testing.T) {
 	}
 }
 
+// runCore runs init in dir with the real core pack, level strict and mods.
+func runCore(t *testing.T, dir string, mods ...func(*Options)) result {
+	t.Helper()
+	return run(t, dir, "", all(append([]func(*Options){realCore, strict}, mods...)...))
+}
+
 // localWithWorktree gives a local install in a committed main checkout and a fresh linked
 // worktree of it (the files a local install adds are ignored, so the worktree lacks them).
+const noChangesOut = "No changes.\n"
+
 const statusInWorktree = "git status in worktree:\n%s"
 
 func localWithWorktree(t *testing.T) (main, wt string) {
 	t.Helper()
 	main = committedRepo(t, nil)
-	if r := run(t, main, "", all(realCore, strict, localOpt)); r.code != 0 {
+	if r := runCore(t, main, localOpt); r.code != 0 {
 		t.Fatalf("local init: %d %s", r.code, r.err)
 	}
 	return main, addWorktree(t, main)
@@ -735,7 +743,7 @@ func TestLocalWorktreeInstallsMissingFiles(t *testing.T) {
 			t.Fatalf("precondition: a fresh worktree has %s", rel)
 		}
 	}
-	r := run(t, wt, "", all(realCore, strict, yes))
+	r := runCore(t, wt, yes)
 	if r.code != 0 {
 		t.Fatalf("init in worktree: rc %d out %q err %q", r.code, r.out, r.err)
 	}
@@ -758,13 +766,12 @@ func TestLocalWorktreeInstallsMissingFiles(t *testing.T) {
 // over every missing file, block, hook and permission; or forgiving a block edited by hand.
 func TestLocalWorktreeUpgradeNoConflict(t *testing.T) {
 	_, wt := localWithWorktree(t)
-	if r := run(t, wt, "", all(realCore, strict, upgrade, yes)); r.code != 0 {
-		t.Fatalf("upgrade in worktree: rc %d out %q err %q", r.code, r.out, r.err)
+	up := func() result { return runCore(t, wt, upgrade, yes) }
+	first, second := up(), up()
+	if first.code != 0 || second.code != 0 || second.out != noChangesOut {
+		t.Errorf("upgrades: %+v then %+v", first, second)
 	}
-	if r := run(t, wt, "", all(realCore, strict, upgrade, yes)); r.code != 0 || r.out != "No changes.\n" {
-		t.Errorf("second upgrade: rc %d out %q err %q", r.code, r.out, r.err)
-	}
-	if got := gitStatus(t, wt); got != "" {
+	if got := gitStatus(t, wt); len(got) > 0 {
 		t.Errorf(statusInWorktree, got)
 	}
 
@@ -774,7 +781,7 @@ func TestLocalWorktreeUpgradeNoConflict(t *testing.T) {
 	if err := os.WriteFile(p, []byte(strings.Replace(string(b), "lighthouse", "lighthousX", 1)), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if r := run(t, wt, "", all(realCore, strict, upgrade, yes)); r.code == 0 {
+	if r := up(); r.code == 0 {
 		t.Errorf("a hand-edited block must stay a conflict, got rc 0: %q", r.out)
 	}
 }
@@ -793,5 +800,20 @@ func TestLocalWorktreeOfNormalInstallUnchanged(t *testing.T) {
 	}
 	if exists(wt, localinstall.Instructions) || exists(wt, localinstall.Settings) || strings.Contains(r.out, "local:") {
 		t.Errorf("a worktree of a normal install got local files or a local report: %q", r.out)
+	}
+}
+
+// Class: filesystem plus git. At risk: the main checkout, after an uninstall, taking the local
+// install of a linked worktree as its own and copying its files in.
+func TestLocalSeedSkipsMainCheckout(t *testing.T) {
+	main, wt := localWithWorktree(t)
+	if r := runCore(t, wt, yes); r.code != 0 {
+		t.Fatalf("worktree init: rc %d err %q", r.code, r.err)
+	}
+	if r := runUninstall(t, main, realPacks); r.code != 0 {
+		t.Fatalf("uninstall: rc %d err %q", r.code, r.err)
+	}
+	if o, err := seedWorktree(Options{Dir: main, Out: &strings.Builder{}}); err != nil || o.Upgrade || exists(main, configPath) {
+		t.Errorf("seedWorktree in the main checkout: upgrade %v, err %v, lighthouse.toml %v", o.Upgrade, err, exists(main, configPath))
 	}
 }
