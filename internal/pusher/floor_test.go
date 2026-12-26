@@ -59,6 +59,15 @@ func write(t *testing.T, path, text string) {
 	}
 }
 
+// noMaintenance turns off the background upkeep git starts after a fetch, a commit or a push
+// (`git maintenance run --auto --detach`, `gc --auto` on older git). The detached process
+// writes in the repository while t.TempDir removes it: "directory not empty".
+func noMaintenance(t *testing.T, repo string) {
+	t.Helper()
+	tgit(t, repo, "config", "maintenance.auto", "false")
+	tgit(t, repo, "config", "gc.auto", "0")
+}
+
 func newFixture(t *testing.T) *fixture {
 	t.Helper()
 	dir, err := filepath.EvalSymlinks(t.TempDir())
@@ -74,6 +83,12 @@ func newFixture(t *testing.T) *fixture {
 	f := &fixture{t: t, dir: dir, remote: filepath.Join(dir, "remote.git"), main: filepath.Join(dir, "main"), wt: filepath.Join(dir, "wt")}
 	tgit(t, dir, "init", "-q", "--bare", f.remote)
 	tgit(t, dir, "clone", "-q", f.remote, f.main)
+	// The pusher makes its bare clone itself when it is missing, and its fetch would start
+	// the upkeep there: make it first, with the upkeep off. fetchSHA skips its init then.
+	tgit(t, dir, "init", "-q", "--bare", filepath.Join(dir, "push", "o-r.git"))
+	for _, repo := range []string{f.remote, f.main, filepath.Join(dir, "push", "o-r.git")} {
+		noMaintenance(t, repo)
+	}
 	write(t, filepath.Join(f.main, "README"), "readme\n")
 	tgit(t, f.main, "add", "README")
 	tgit(t, f.main, "commit", "-q", "-m", "init")
@@ -788,4 +803,32 @@ func TestFloorCleanWithIgnoredFileAndStaleStat(t *testing.T) {
 	}
 	_, red := floor(t, f.req)
 	wantGreen(t, red)
+}
+
+// The tests leave no detached git behind in their TempDir: a fetch in the clone, a commit in the
+// worktree and a push to the remote start no `git maintenance` or `gc --auto`.
+func TestFixtureStartsNoGitMaintenance(t *testing.T) {
+	f := newFixture(t)
+	trace := filepath.Join(f.dir, "trace2.json")
+	run := func(dir string, args ...string) {
+		t.Helper()
+		cmd := exec.Command("git", append([]string{"-C", dir, "-c", "user.name=T", "-c", "user.email=t@example.invalid",
+			"-c", "commit.gpgsign=false"}, args...)...)
+		cmd.Env = append(os.Environ(), "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1", "GIT_TRACE2_EVENT="+trace)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+	}
+	run(f.req.CloneDir, "fetch", "-q", "--no-tags", "--", f.wt, "+"+f.head()+":refs/pusher/x")
+	f.commit("more.txt", "more\n")
+	run(f.wt, "push", "-q", f.remote, "HEAD:refs/heads/other")
+	data, err := os.ReadFile(trace)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, started := range []string{`"maintenance"`, `"gc"`} {
+		if strings.Contains(string(data), started) {
+			t.Errorf("git started %s in a fixture repository:\n%s", started, data)
+		}
+	}
 }
