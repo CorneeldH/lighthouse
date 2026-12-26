@@ -411,12 +411,12 @@ def test_platform_without_key_is_silent_and_passes_verify(recorded_platform, tmp
     assert_every_sentence_in_subtitles(video, closing=True)
     mp4 = video / "output" / f"{video.name}.mp4"
     srt = video / "output" / f"{video.name}.srt"
-    assert mp4.is_file() and srt.is_file() and mp4.stem == srt.stem
+    assert mp4.is_file() and srt.is_file()
     assert all(s["codec_type"] != "audio" for s in streams(video))
     if target := os.environ.get("DEMO_VIDEO_EVIDENCE_DIR"):
         folder = evidence.write(video, Path(target) / "stil")
         for frame in ("frame-begin.png", "frame-midden.png", "frame-einde.png"):
-            assert (folder / frame).is_file()
+            assert (folder / frame).stat().st_size > 0
 
 
 @pytest.mark.needs_ffmpeg
