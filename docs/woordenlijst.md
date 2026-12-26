@@ -24,6 +24,8 @@ Een rij met "afwijkend" heeft twee namen of twee betekenissen voor één term; d
 | besluit | `decision.Decision` (rij `runs.decision`, comment 🤖 Besluit) | De vastgelegde uitkomst van een beslispunt: punt, object, antwoord, beslisser en wie. Eerst de comment, dan de actie; de uitvoerder leest de rij, nooit de comment. | [tick.md](tick.md#beslispunten) |
 | uitvoerder | de pusher, de merge-pusher of de tick | Wie een besluit uitvoert (pushen, mergen, een fix-pr-run starten). Hij beslist niet en leest het besluit uit `runs.decision`. | [architecture/dispatcher.md](architecture/dispatcher.md) |
 | local-modus | `initcmd.Options.Local`, sleutel `[init] local` (`internal/localinstall`) | Een installatie met `lighthouse init --local` waarbij `git status` leeg blijft: het blok staat in `CLAUDE.local.md`, de hooks in `.claude/settings.local.json` en de rest staat in `info/exclude`. Een gewone installatie wordt niet omgezet. | [architecture/init.md](architecture/init.md) |
+| kostensoort `reported` | `ModelUsage.CostKind` (`internal/telemetry`) | De kosten die de harness zelf meldt (Claude Code via OTel, `cost_usd`), in tegenstelling tot `estimate`, de berekening met `prices.toml`. | [telemetry-bronnen.md](telemetry-bronnen.md) |
+| bron `otel` | `otelSource` (`internal/cli/telemetry_collect_otel.go`) | De eigen telemetrie van de harnesses, gelezen uit OTLP/JSON-bestanden van een lokale collector; wint van agentsview en de parser. | [telemetry-bronnen.md](telemetry-bronnen.md#stap-3-otel-821) |
 
 ## Consequent gebruik
 
