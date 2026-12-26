@@ -295,7 +295,7 @@ kind = "file"
 path = ".claude/hooks/lighthouse/run.sh"
 package = "core"
 version = "dev"
-sha256 = "5f3e187ce82fa9acf1b8c4834e49b4a2a38028d7463288dd448af6997385afec"
+sha256 = "9eecbf4643d26da92005632c7485aa9ededce8e18445c4a222d1764afbe54cea"
 
 [[unit]]
 kind = "permission"
