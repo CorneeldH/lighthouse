@@ -80,8 +80,7 @@ direction IDs a spec or plan cites, and the CLA gate on contributions.
 
 ## Main flows
 
-- **The command line.** `cmd/lighthouse/main.go` calls `internal/cli`, whose `root.go` adds every
-  subcommand; to find where a command works, open its file in `internal/cli` and follow the call.
+- **The command line.** `cmd/lighthouse/main.go` calls `internal/cli`, whose `root.go` adds every subcommand; to find where a command works, open its file in `internal/cli` and follow the call.
 - **Retired directories.** `internal/cli/architecture.go` passes `[paths] retired` to `architecture check`, which reports every tracked file under such a directory in any repo, with or without `go.mod` ([levende-docs.md](../levende-docs.md)).
 - **Evidence publish.** `internal/cli/evidence.go`: `lighthouse evidence publish <png> --issue <nr> --command <cell>` prints a UI Evidence screenshot link ([ui-evidence.md](../ui-evidence.md)).
 - **Work file and docs subcommands.** `internal/cli/postartefact.go` adds `post-artefact fetch`
