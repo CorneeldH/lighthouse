@@ -465,3 +465,22 @@ func TestIngestRejectRollsBack(t *testing.T) {
 		})
 	}
 }
+
+// A usage row replaced by one with another source id for the same (session, model) travels as a
+// tombstone plus an upsert in one request; the hub applies them in seq order and rejects neither.
+func TestIngestUsageTombstoneThenReplacement(t *testing.T) {
+	hub, work := openDB(t), openDB(t)
+	sid := seedSession(t, work, keyA)
+	seedUsage(t, work, sid, "u1", modelOpus)
+	ingest(t, hub, machineLaptop, wire(t, work, 0)...)
+	after := maxSeq(t, work)
+	if _, err := work.Exec(`DELETE FROM usage WHERE source_id = ?`, "u1"); err != nil {
+		t.Fatal(err)
+	}
+	seedUsage(t, work, sid, "u2", modelOpus)
+	items := wire(t, work, after)
+	ingest(t, hub, machineLaptop, items...)
+	if got := text(t, hub, `SELECT group_concat(source_id) FROM usage`); got != "laptop:u2" {
+		t.Errorf("usage on the hub = %q, want only the replacement", got)
+	}
+}
