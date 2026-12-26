@@ -794,7 +794,7 @@ geen sessie, ook niet terwijl de rij op CI wacht.
 
 ### Beslispunten
 
-Vier momenten van de route en het antwoord op een Vraag van een run zijn een *beslispunt* (zie de [woordenlijst](woordenlijst.md)): een vaste vraag,
+Vijf momenten van de route, het antwoord op een Vraag van een run en een kandidaat uit een beslisissue zijn een *beslispunt* (zie de [woordenlijst](woordenlijst.md)): een vaste vraag,
 vaste antwoorden en een vaste lijst van toegestane beslissers. De vloer van de pusher (worktree, policy, lint,
 sandbox, token) blijft staan: een besluit heft nooit een vloer op, en het punt wordt pas gevraagd als de vloer
 groen is.
@@ -868,13 +868,18 @@ groen is.
   (alleen de lessen) en `architecture-scan`. `design-metrics` en `map-review` doen niet mee, en een
   `ratchet_proposed` blijft mensenwerk. Het *plafond*: drie `adopt`-besluiten per beslisissue per ronde,
   waarbij de ronde de `Run` van de marker van het beslisissue is; de rest van de kandidaten blijft open
-  voor de mens. De *uitvoerder* is tick: de regel `adoptDecide` draait aan het einde van elke tick, dus ook
+  voor de mens. Alleen `adopt` telt mee: `reject` kent geen plafond. Een `reject` zonder reden wordt een
+  Besluit `human`, met een vaste zin over de ontbrekende reden. De *uitvoerder* is tick: de regel `adoptDecide` draait aan het einde van elke tick, dus ook
   direct na een `Finish` die het beslisissue net bijwerkte. De volgorde in apply is: de beoordelaar roept,
   het 🤖 Besluit komt op het beslisissue vóór de uitvoering (mislukt de post, dan gebeurt er niets), en bij
   `adopt` komt er een issue op `To do` met het beslisissue als bron en de kandidaattekst als omrande data,
   nooit als instructie. Daarna zet tick de markering in de vorm van de job (`scheduled.Adopter`). Een
-  kandidaat wordt hooguit één keer een issue: mislukt de markering, dan maakt de volgende tick haar af zonder
-  tweede issue. Een fout of een onbekend oordeel van de beoordelaar geeft een Besluit `human` met `COULD NOT
+  kandidaat wordt hooguit één keer een issue: mislukt de markering of het bord, dan maakt de volgende tick
+  het af zonder tweede issue (tick vindt het issue terug aan zijn marker). Komt de kandidaat terug omdat een
+  nieuwe scan het beslisissue herschreef, dan houdt een open issue zijn bordstatus (alleen een issue zonder
+  status gaat op `To do`) en krijgt de kandidaat opnieuw zijn markering; bij een gesloten issue raakt tick
+  bord en beslisissue niet aan en blijft de kandidaat bij de mens. `architecture-scan` neemt bij een nieuwe
+  scan de markering mee van elk geadopteerd issue dat nog onder *Nog open* staat. Een fout of een onbekend oordeel van de beoordelaar geeft een Besluit `human` met `COULD NOT
   CHECK`; de kandidaat blijft open. De beoordelaar komt uit `[dispatch.judges.adopt]` in `host.toml`, anders
   uit `[dispatch.question_judge]` (zie hieronder); zonder beide is `agent` een fout van het punt en geldt
   `human`. De code staat in `internal/cli/adopt_judge.go`. Lighthouse zet dit punt in de eigen

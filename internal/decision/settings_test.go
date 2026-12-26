@@ -229,8 +229,8 @@ func TestEffectiveAdoptAgentNeedsJudge(t *testing.T) {
 	s := mustSettings(t, "[decisions.adopt]\ndecider = \"agent\"\nkinds = [\"reflect\"]\n")
 	got, err := Effective(PointAdopt, s, hostWith(hostconfig.ReviewShadow, 1), nil)
 	if got != KindHuman || err == nil ||
-		!strings.Contains(err.Error(), "adopt") || !strings.Contains(err.Error(), "[dispatch.question_judge]") {
-		t.Errorf("no judge: %s, %v; want human and an error naming adopt and [dispatch.question_judge]", got, err)
+		!strings.Contains(err.Error(), "[dispatch.judges.adopt]") || !strings.Contains(err.Error(), "[dispatch.question_judge]") {
+		t.Errorf("no judge: %s, %v; want human and an error naming [dispatch.judges.adopt] and [dispatch.question_judge]", got, err)
 	}
 	got, err = Effective(PointAdopt, s, nil, &hostconfig.QuestionJudge{})
 	if got != KindAgent || err != nil {

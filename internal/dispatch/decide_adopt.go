@@ -10,7 +10,7 @@ import (
 // AdoptKinds may become issues. It has no issue and no slot: it calls no forge while planning, and
 // the brake holds it back with the pause and the usage halt only, because it makes judge calls. It
 // comes last of its repo in the output, after every KindScheduledFinish, so a candidate a finish
-// publishes in this tick is read on the next one.
+// publishes in this tick is read in the same tick.
 const KindAdoptDecide Kind = "adopt_decide"
 
 // adoptAction plans the adopt point of repo: one KindAdoptDecide when the agent decides the point,

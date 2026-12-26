@@ -60,10 +60,11 @@ func originDecisions(ctx context.Context, run workplace.Runner, repoDir, default
 	return at.settings, at.err
 }
 
-// effectiveDeciders is the decider of every point that [decisions] sets in s under cfg (reviewers and the judge of each point). A point
-// the table does not name has no entry: the pusher then gets no --decider and behaves as before
-// the decision points (spec §5.9). A fault in the setting of a point falls back to human and is
-// one report line; so is a workflow-push setting that contradicts host.toml.
+// effectiveDeciders is the decider of every point that [decisions] sets in s under cfg (reviewers
+// and the judge of each point). A point the table does not name has no entry: the pusher then gets
+// no --decider and behaves as before the decision points (spec §5.9). A fault in the setting of a
+// point falls back to human and is one report line; so is a workflow-push setting that
+// contradicts host.toml.
 func effectiveDeciders(s decision.Settings, cfg hostconfig.Dispatch, report io.Writer, slug string) map[string]decision.DeciderKind {
 	out := map[string]decision.DeciderKind{}
 	for _, p := range decision.Points() {

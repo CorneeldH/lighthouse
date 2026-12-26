@@ -133,7 +133,8 @@ func Effective(point string, s Settings, host *hostconfig.WorkflowPush,
 }
 
 // agentProvider checks that an agent decider of point has what runs it: the judge (of the point,
-// or the shared question judge) for the question, resume and adopt points, the reviewers of host.toml for every other point.
+// or the shared question judge) for the question, resume and adopt points, the reviewers of
+// host.toml for every other point.
 func agentProvider(point string, host *hostconfig.WorkflowPush, judge *hostconfig.QuestionJudge) error {
 	if point == PointQuestion || point == PointResume || point == PointAdopt {
 		if judge == nil {
