@@ -17,31 +17,42 @@ func SkillLoads(dirs []string, since *string) (map[string]int, error) {
 	counts := map[string]int{}
 	found := false
 	for _, dir := range dirs {
-		if _, err := os.Stat(dir); err != nil {
-			if errors.Is(err, fs.ErrNotExist) {
-				continue
-			}
-			return nil, err
-		}
-		found = true
-		err := eachTurnIn(dir, false, since, func(t Turn) {
-			seen := map[string]bool{}
-			for _, name := range loadedSkills(t) {
-				seen[name] = true
-			}
-			for _, m := range slashCommandRE.FindAllStringSubmatch(t.Prompt, -1) {
-				seen[m[1]] = true
-			}
-			for name := range seen {
-				counts[name]++
-			}
-		})
+		ok, err := countDirSkillLoads(dir, since, counts)
 		if err != nil {
 			return nil, err
 		}
+		found = found || ok
 	}
 	if !found {
 		return nil, fmt.Errorf("no transcript directory exists among %v: %w", dirs, fs.ErrNotExist)
 	}
 	return counts, nil
+}
+
+// countDirSkillLoads adds the skill loads of one directory to counts; false when dir is absent.
+func countDirSkillLoads(dir string, since *string, counts map[string]int) (bool, error) {
+	if _, err := os.Stat(dir); err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			return false, nil
+		}
+		return false, err
+	}
+	err := eachTurnIn(dir, false, since, func(t Turn) {
+		for name := range turnSkillNames(t) {
+			counts[name]++
+		}
+	})
+	return err == nil, err
+}
+
+// turnSkillNames is the set of skills a turn loaded, by Skill call or slash command.
+func turnSkillNames(t Turn) map[string]bool {
+	seen := map[string]bool{}
+	for _, name := range loadedSkills(t) {
+		seen[name] = true
+	}
+	for _, m := range slashCommandRE.FindAllStringSubmatch(t.Prompt, -1) {
+		seen[m[1]] = true
+	}
+	return seen
 }
