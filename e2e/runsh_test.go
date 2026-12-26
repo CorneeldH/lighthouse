@@ -931,3 +931,16 @@ func TestRunShUnknownKeyNeedsTheCheckoutBinary(t *testing.T) {
 	env := map[string]string{"FAKE_LH_OUT": "", "FAKE_LH_ERR": unknownKeyErr, "FAKE_LH_RC": "2"}
 	checkRunSh(t, r.call(callOpts{env: env}, blockingHook), 2, "", unknownKeyErr)
 }
+
+func TestRunShUnknownKeyPathBinaryWithoutHookCommandNamesIt(t *testing.T) {
+	r := newRunShRepo(t, runShOpts{})
+	r.unknownKeyCheckoutBinary()
+	env := map[string]string{"FAKE_LH_OUT": "", "FAKE_LH_RC": "1",
+		"FAKE_LH_ERR": "Error: unknown command \"hook\" for \"lighthouse\"\n"}
+	got := r.call(callOpts{env: env}, blockingHook)
+	want := "COULD NOT CHECK: lighthouse has no hook command (" + filepath.Join(r.pathDir, "lighthouse") + " is older"
+	// At dev a binary without the hook command only warns; the point is that it is named.
+	if !strings.Contains(got.stdout, want) {
+		t.Errorf("run.sh = rc %d, stdout %q, want it to contain %q", got.code, got.stdout, want)
+	}
+}

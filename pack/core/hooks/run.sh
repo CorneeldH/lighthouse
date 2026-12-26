@@ -175,18 +175,16 @@ rc=$?
 # as after a merge of main before the rebuild. `lighthouse` on the PATH may know it; if it does
 # not either, the hook still blocks, and the message names the binary, the key and the way out.
 if [ "$rc" -eq 2 ] && [ -n "$in" ] && grep -Eq ': unknown key [A-Za-z0-9_.-]+$' "$err"; then
+  stuck=true
   key=$(sed -n 's/.*: unknown key \([A-Za-z0-9_.-]*\)$/\1/p' "$err" | head -n 1)
   path_lh=$(command -v lighthouse 2>/dev/null)
   if [ -n "$path_lh" ] && [ "$path_lh" != "$LH" ]; then
-    "$path_lh" hook "$@" 2>"$err" <"$in"
+    LH=$path_lh
+    "$LH" hook "$@" 2>"$err" <"$in"
     rc=$?
-    if [ "$rc" -eq 2 ] && grep -Eq ': unknown key [A-Za-z0-9_.-]+$' "$err"; then
-      LH=$path_lh
-    else
-      LH=
-    fi
+    grep -Eq ': unknown key [A-Za-z0-9_.-]+$' "$err" || stuck=false
   fi
-  if [ -n "$LH" ]; then
+  if [ "$stuck" = true ] && [ "$rc" -eq 2 ]; then
     cat "$err" >&2
     printf '%s\n' "COULD NOT CHECK: $LH does not know the key $key of lighthouse.toml (the config is newer than that binary) — run go install ./cmd/lighthouse, or create .lighthouse/bin/use-path to use the lighthouse on the PATH, which must know the key" >&2
     exit 2
