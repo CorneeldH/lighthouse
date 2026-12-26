@@ -106,7 +106,7 @@ an off-white in dark. *Needs action* sets its number in `.human-pill` (a dot whe
 narrow): the light value of the milestone's data colour, mixed 80% with `--human-pill-shade`
 (black), with `--on-human-pill` (white) on it. The 20% black is what lets a white number reach
 4.5:1 (UI-05) on every data colour: unmixed, `data-5` to `data-8` reach only 3.8 to 4.2:1, and the
-dark values are pastel and too light for white text. Both are pinned to the light scheme, so a dark
+dark values are pastel and too light for white text. The pill and the dot are pinned to the light scheme, so a dark
 page does not switch them.
 
 ### Role pairs
