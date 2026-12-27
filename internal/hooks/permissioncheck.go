@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -59,6 +60,12 @@ type permissionNote struct {
 	Message  string `json:"message"`
 	Missing  bool   `json:"missing,omitempty"`
 	Worktree string `json:"worktree,omitempty"`
+	// ResolvedPath is Path made absolute with its symlinks followed, for the permission floor;
+	// empty when the path cannot be resolved (a bad tool, no base, a ".." element).
+	ResolvedPath string `json:"resolved_path,omitempty"`
+	// ResolvedWorktree is Worktree with its symlinks followed, the root ResolvedPath is compared with;
+	// empty when it cannot be resolved.
+	ResolvedWorktree string `json:"resolved_worktree,omitempty"`
 }
 
 // notePermission writes the note for a permission prompt; any other payload writes nothing.
@@ -93,13 +100,15 @@ func notePermission(target, worktree string, raw []byte, now time.Time) error {
 		Version: 1,
 		// Milliseconds, as transcript lines have them: the tool_use behind the prompt is
 		// usually written in the same second.
-		At:       now.UTC().Format("2006-01-02T15:04:05.000Z"),
-		Tool:     found.tool,
-		Path:     found.path,
-		Thread:   found.thread,
-		Message:  message,
-		Missing:  missingPath(found.tool, found.path, worktree),
-		Worktree: worktree,
+		At:               now.UTC().Format("2006-01-02T15:04:05.000Z"),
+		Tool:             found.tool,
+		Path:             found.path,
+		Thread:           found.thread,
+		Message:          message,
+		Missing:          missingPath(found.tool, found.path, worktree),
+		Worktree:         worktree,
+		ResolvedPath:     resolvedPath(found.tool, found.path, worktree),
+		ResolvedWorktree: resolvedWorktree(worktree),
 	})
 }
 
@@ -127,6 +136,59 @@ func missingPath(tool, path, base string) bool {
 	}
 	_, err := os.Stat(path)
 	return errors.Is(err, fs.ErrNotExist)
+}
+
+// resolvedPath is the absolute path of a file tool with every symlink followed: the longest
+// existing prefix goes through EvalSymlinks, the rest (a file the tool will make) is appended. It
+// is "" for another tool, an empty path, a relative path without base, a path with a ".." element
+// (lexical cleaning would hide where a link leads), a prefix that cannot be resolved, and an
+// existing directory: a rule on it may cover the whole subtree, so the floor leaves it unresolved.
+func resolvedPath(tool, path, base string) string {
+	if !fileTools[tool] || path == "" {
+		return ""
+	}
+	if !filepath.IsAbs(path) {
+		if base == "" {
+			return ""
+		}
+		path = filepath.Join(base, path)
+	}
+	if slices.Contains(strings.Split(filepath.ToSlash(path), "/"), "..") {
+		return ""
+	}
+	return resolveExisting(filepath.Clean(path))
+}
+
+// resolveExisting follows the symlinks of the longest existing prefix of the clean absolute path
+// and appends the rest; "" when that prefix cannot be resolved, or is the whole path and a directory.
+func resolveExisting(path string) string {
+	rest := ""
+	for prefix := path; ; prefix = filepath.Dir(prefix) {
+		if _, err := os.Lstat(prefix); err == nil {
+			real, err := filepath.EvalSymlinks(prefix)
+			if err != nil || rest == "" && isDir(real) {
+				return ""
+			}
+			return filepath.Join(real, rest)
+		}
+		if prefix == filepath.Dir(prefix) {
+			return ""
+		}
+		rest = filepath.Join(filepath.Base(prefix), rest)
+	}
+}
+
+// resolvedWorktree is the worktree with its symlinks followed; "" when it is empty, not
+// absolute or cannot be resolved.
+func resolvedWorktree(worktree string) string {
+	if worktree == "" || !filepath.IsAbs(worktree) {
+		return ""
+	}
+	real, err := filepath.EvalSymlinks(worktree)
+	if err != nil {
+		return ""
+	}
+	return real
 }
 
 type toolUseAt struct {

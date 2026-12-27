@@ -110,11 +110,13 @@ func (e tickEnv) lazyAdoptJudge(qj *hostconfig.QuestionJudge) func(context.Conte
 	return lazyJudge(e, qj, e.judgeAdopt)
 }
 
-// tickJudges are the judges of the three decision points with a judge.
+// tickJudges are the judges of the four decision points with a judge.
 type tickJudges struct {
 	question func(context.Context, dispatch.QuestionInput) (dispatch.QuestionVerdict, error)
 	resume   func(context.Context, dispatch.ResumeInput) (dispatch.ResumeVerdict, error)
 	adopt    func(context.Context, dispatch.AdoptInput) (dispatch.AdoptVerdict, error)
+
+	permission func(context.Context, dispatch.PermissionInput) (dispatch.PermissionVerdict, error)
 }
 
 // judgesOf builds the judge of each point from cfg.JudgeOf(point): its own table, else the shared
@@ -124,5 +126,7 @@ func (e tickEnv) judgesOf(cfg hostconfig.Dispatch) tickJudges {
 		question: e.lazyQuestionJudge(cfg.JudgeOf(decision.PointQuestion)),
 		resume:   e.lazyResumeJudge(cfg.JudgeOf(decision.PointResume)),
 		adopt:    e.lazyAdoptJudge(cfg.JudgeOf(decision.PointAdopt)),
+
+		permission: e.lazyPermissionJudge(cfg.JudgeOf(decision.PointPermission)),
 	}
 }

@@ -78,8 +78,8 @@ func TestMigrateTwice(t *testing.T) {
 	if !reflect.DeepEqual(schema1, schema2) || v1 != v2 {
 		t.Errorf("schema changed on second open:\n%v (v%d)\n%v (v%d)", schema1, v1, schema2, v2)
 	}
-	if v2 != 42 {
-		t.Errorf("user_version = %d, want 42", v2)
+	if v2 != 44 {
+		t.Errorf("user_version = %d, want 44", v2)
 	}
 	assertTwiceTables(t, s.DB)
 	assertTwiceColumns(t, s.DB)
@@ -1826,8 +1826,8 @@ func TestMigrate0033KeepsSessions(t *testing.T) {
 	if err := migrate(ctx, db, migrationFS); err != nil {
 		t.Fatalf("migrate to 33: %v", err)
 	}
-	if v := userVersion(t, db); v != 42 {
-		t.Fatalf("user_version = %d, want 42", v)
+	if v := userVersion(t, db); v != 44 {
+		t.Fatalf("user_version = %d, want 44", v)
 	}
 	if got := queryInt(t, db, `SELECT count(*) FROM sessions`); got != 2 {
 		t.Fatalf("sessions = %d, want 2", got)
@@ -1971,4 +1971,28 @@ func TestMigrationTrajectoryClocks0041(t *testing.T) {
 		VALUES (1, 'dev_shape', 5, 'measured', 't2')`)
 	mustExec(t, db, `INSERT INTO trajectory_clocks (trajectory_id, clock, reason, state, measured_at)
 		VALUES (1, 'agent_cost', 'no transcript', 'not_measurable', 't1')`)
+}
+
+// 0043 adds the nullable permission_decision and allow_rule to runs: a run from before it keeps
+// its row with NULL in both, and values written after it read back. Red without the migration.
+func TestMigrate0043RunsPermissionDecision(t *testing.T) {
+	ctx := context.Background()
+	db := bareDB(t)
+	if err := migrate(ctx, db, migrationsBelow(t, "0043")); err != nil {
+		t.Fatalf("migrate to 0042: %v", err)
+	}
+	mustExec(t, db, `INSERT INTO runs (id, repo, issue, session_id, mode, trigger, trigger_key, attempt, started_at, permission_prompt)
+		VALUES (5, 'o/r', 7, 's1', 'start', 'handoff', 'start:7', 1, 't0', 'p')`)
+	if err := migrate(ctx, db, migrationFS); err != nil {
+		t.Fatalf("migrate to latest: %v", err)
+	}
+	var key, rule, prompt sql.NullString
+	const sel = `SELECT permission_decision, allow_rule, permission_prompt FROM runs WHERE id = 5`
+	if err := db.QueryRow(sel).Scan(&key, &rule, &prompt); err != nil || key.Valid || rule.Valid || prompt.String != "p" {
+		t.Errorf("old run = %v/%v/%v (err %v), want NULL/NULL/p", key, rule, prompt, err)
+	}
+	mustExec(t, db, `UPDATE runs SET permission_decision = 'decision:permission:s1:Edit:x', allow_rule = 'Edit(//w/x)' WHERE id = 5`)
+	if err := db.QueryRow(sel).Scan(&key, &rule, &prompt); err != nil || key.String != "decision:permission:s1:Edit:x" || rule.String != "Edit(//w/x)" {
+		t.Errorf("written run = %v/%v (err %v)", key, rule, err)
+	}
 }
