@@ -197,6 +197,23 @@ func heldByBlocker(ctx context.Context, f forge.Forge, it forge.BoardItem, nr in
 	return true, nil
 }
 
+// heldOnController runs the strict block gate on a move of a parked Controller item to In
+// progress: no active blocker may remain at all (the #1004 exception does not apply, since the
+// blocked_issue label goes off only with the move) and a blocker read that fails holds it too.
+func heldOnController(ctx context.Context, f forge.Forge, it forge.BoardItem, nr int, out io.Writer) bool {
+	bs, err := issuestate.BoardBlockers(ctx, f, it)
+	if err != nil {
+		_, _ = fmt.Fprintf(out, "board: #%d stays %s (blockers unreadable)\n", nr, at(it.EffectiveStatus()))
+		return true
+	}
+	active := issuestate.ActiveBlockers(bs)
+	if len(active) == 0 {
+		return false
+	}
+	_, _ = fmt.Fprintf(out, "board: #%d stays %s (waits on %s)\n", nr, at(it.EffectiveStatus()), issuestate.BlockerRefs(active, it.Repo))
+	return true
+}
+
 // pickable reports whether an item at status may go to In progress: `To do` and `On hold`, and
 // `Controller` when the item is parked (carries the blocked_issue label blocked) and no controller
 // run is active, since a controller run keeps its issue on Controller.
@@ -208,6 +225,17 @@ func pickable(it forge.BoardItem, status, blocked string) bool {
 		return blocked != "" && slices.Contains(it.Labels, blocked) && os.Getenv("LIGHTHOUSE_CONTROLLER_RUN") == ""
 	}
 	return false
+}
+
+// heldBeforeMove runs the block gate for the pick-up of it. A parked Controller item gets the
+// strict gate, fail-closed; To do and On hold keep the #1004 exception and let a failed board
+// read through: pickUp never fails.
+func heldBeforeMove(ctx context.Context, f forge.Forge, it forge.BoardItem, nr int, out io.Writer) bool {
+	if it.EffectiveStatus() == config.ControllerStatusOption {
+		return heldOnController(ctx, f, it, nr, out)
+	}
+	held, _ := heldByBlocker(ctx, f, it, nr, out)
+	return held
 }
 
 // pickUp moves a pickable item to `In progress`; never a failing exit code.
@@ -223,8 +251,7 @@ func pickUp(ctx context.Context, f forge.Forge, env Env, nr int, out io.Writer) 
 			_, _ = fmt.Fprintf(out, "board: #%d stays %s\n", nr, at(status))
 			return 0
 		}
-		// A failed board read lets the pick-up through: pickUp never fails.
-		if held, _ := heldByBlocker(ctx, f, it, nr, out); held {
+		if heldBeforeMove(ctx, f, it, nr, out) {
 			return 0
 		}
 		err = f.SetStatus(ctx, it, inProgress)
