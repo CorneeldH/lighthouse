@@ -28,6 +28,8 @@ Een rij met "afwijkend" heeft twee namen of twee betekenissen voor één term; d
 | local-modus | `initcmd.Options.Local`, sleutel `[init] local` (`internal/localinstall`) | Een installatie met `lighthouse init --local` waarbij `git status` leeg blijft: het blok staat in `CLAUDE.local.md`, de hooks in `.claude/settings.local.json` en de rest staat in `info/exclude`. Een gewone installatie wordt niet omgezet. | [architecture/init.md](architecture/init.md) |
 | kostensoort `reported` | `ModelUsage.CostKind` (`internal/telemetry/reading`) | De kosten die de harness zelf meldt op elk bericht van dat model (Claude Code via OTel, `cost_usd`), in tegenstelling tot `estimate`, de berekening met `prices.toml`. | [telemetry-bronnen.md](telemetry-bronnen.md) |
 | bron `otel` | `otelSource` (`internal/cli/telemetry_collect_otel.go`) | De eigen telemetrie van de harnesses, gelezen uit OTLP/JSON-bestanden van een lokale collector; wint van agentsview en de parser. | [telemetry-bronnen.md](telemetry-bronnen.md#stap-3-otel-821) |
+| maat (T-shirtmaat) | `triage.Size` (`internal/triage/estimate.go`) | Een van de vijf maten XS, S, M, L en XL, elk een vaste bandbreedte in werkdagen; `unknown` is geen maat maar een klok die de triage niet kan schatten. De grenzen staan alleen in `triage.Bands`. | [architecture/dispatcher.md](architecture/dispatcher.md) |
+| schatting | `triage.Estimate` (`internal/triage/estimate.go`), opgeslagen in `triage_estimates` | Per klok (`dev`, `agent`, `lead`) een maat met reden, door de triage bij het oordeel gegeven en per versie bewaard. Geen uren en geen poort voor een run. | [architecture/dispatcher.md](architecture/dispatcher.md) |
 
 ## Consequent gebruik
 

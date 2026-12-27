@@ -550,7 +550,11 @@ func (r *round) issue(ctx context.Context, g *repoGather, f tri.Facts, jc tri.Co
 		n.count(o.Row)
 		return true
 	}
-	if step, err := r.apply(ctx, g, f, o, target); err != nil {
+	commented, step, err := r.apply(ctx, g, f, o, target)
+	if commented {
+		r.storeEstimate(ctx, slug, f.Number, j)
+	}
+	if err != nil {
 		if step == "" {
 			n.skipped++
 			_, _ = fmt.Fprintf(r.errOut, "lighthouse: triage %s#%d: changed since gather, skipped\n", slug, f.Number)
@@ -561,6 +565,18 @@ func (r *round) issue(ctx context.Context, g *repoGather, f tri.Facts, jc tri.Co
 	}
 	n.count(o.Row)
 	return true
+}
+
+// storeEstimate keeps the estimate of judgment j, whose comment was placed, as the next
+// version of the issue. A failure is a line on errOut and nothing more: the issue stays a
+// success.
+func (r *round) storeEstimate(ctx context.Context, slug string, number int, j *tri.Judgment) {
+	if j == nil {
+		return
+	}
+	if _, err := tri.RecordEstimate(ctx, r.db.DB, slug, number, j.Estimate, r.env.now()); err != nil {
+		_, _ = fmt.Fprintf(r.errOut, "lighthouse: triage %s#%d: estimate: %s\n", slug, number, oneLine(err))
+	}
 }
 
 // route writes the dry-run route line of issue number of slug, judged j (nil for a broken
@@ -603,45 +619,46 @@ var errBlocked = errors.New("active blocker")
 
 // apply rechecks issue f and writes outcome o: the comment, the handoff, the label of o (when
 // it has one), and for a forwarded issue the board item and the Controller status, in that order (spec "Volgorde per issue").
-// step names the step that failed; it is "" for errChanged.
-func (r *round) apply(ctx context.Context, g *repoGather, f tri.Facts, o tri.Outcome, t tri.Target) (step string, err error) {
+// commented reports that the comment was placed, also when a later step failed; step names the
+// step that failed, and is "" for errChanged.
+func (r *round) apply(ctx context.Context, g *repoGather, f tri.Facts, o tri.Outcome, t tri.Target) (commented bool, step string, err error) {
 	// The gate comes first: a forward past an active blocker writes neither comment nor handoff.
 	if err := forwardGate(f, o, t); err != nil {
-		return "blocked", err
+		return false, "blocked", err
 	}
 	after, err := g.recheck(ctx, f.Number)
 	if err != nil {
-		return "gather", err
+		return false, "gather", err
 	}
 	if tri.Changed(f, after) {
-		return "", errChanged
+		return false, "", errChanged
 	}
 	if _, err := g.c.CreateComment(ctx, f.Number, o.Comment); err != nil {
-		return "comment", err
+		return false, "comment", err
 	}
 	if o.Handoff != "" {
 		if _, err := g.c.CreateComment(ctx, f.Number, o.Handoff); err != nil {
-			return "handoff", err
+			return true, "handoff", err
 		}
 	}
 	if o.Label != "" {
 		if _, err := issuestate.Apply(ctx, g.c, f.Number, o.Label, g.repo.Labels); err != nil {
-			return "label", err
+			return true, "label", err
 		}
 	}
 	if o.Row != tri.RowForward {
-		return "", nil
+		return true, "", nil
 	}
 	item := forge.BoardItem{ItemID: after.ItemID, Repo: g.repo.Slug, Issue: f.Number}
 	if item.ItemID == "" {
 		if item, err = g.c.AddToBoard(ctx, f.Number); err != nil {
-			return "board", err
+			return true, "board", err
 		}
 	}
 	if err := g.c.SetStatus(ctx, item, "Controller"); err != nil {
-		return "status", err
+		return true, "status", err
 	}
-	return "", nil
+	return true, "", nil
 }
 
 // forwardGate is the status gate for outcome o of issue f: nil unless o forwards the issue past an
