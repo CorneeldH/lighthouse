@@ -173,6 +173,15 @@ version = "0.52.0"
 tag_prefix = "v"
 version_url = "http://127.0.0.1:8080/api/v1/version"
 
+# otelcol-contrib draait als lokale OTel-collector (docs/install.md, OTel-collector en fan-out). Alleen de
+# tags `v<versie>` tellen; de releases-repo draagt ook `cmd/builder/v...`. Zonder binary op het PATH
+# geeft `pins check` lokaal een foutrij `is not on PATH`.
+[pins.otelcol-contrib]
+kind = "tool"
+repo = "open-telemetry/opentelemetry-collector-releases"
+version = "0.167.0"
+tag_prefix = "v"
+
 # Screenshot als bewijs voor een UI-criterium (docs/ui-evidence.md). Elke rij draait vanuit de
 # root van de werkboom; npm draait het e2e-script in web/, dus LIGHTHOUSE_BIN is relatief aan web/.
 # Een UI-rij: `env LIGHTHOUSE_BIN=../lighthouse npm --prefix web run e2e -- web/e2e/<naam>.e2e.ts`.
