@@ -141,3 +141,71 @@ describe('Block shapes', () => {
     expect(block().style.background).toBe('red')
   })
 })
+
+describe('Block signs', () => {
+  const has = (id: string) => screen.queryByTestId(id) !== null
+  const seen = () => ['sign-left', 'sign-right', 'sign-clock'].filter(has)
+
+  it('draws the left half for a blocked issue', () => {
+    render(<Block state="ready" blockedIssue color="#2f5bd8" title="t" label={3} />)
+    expect(seen()).toEqual(['sign-left'])
+  })
+  it('draws the right half for a blocked external', () => {
+    render(<Block state="ready" blockedExternal color="#2f5bd8" title="t" label={3} />)
+    expect(seen()).toEqual(['sign-right'])
+  })
+  it('draws both halves', () => {
+    render(<Block state="ready" blockedIssue blockedExternal color="#2f5bd8" title="t" label={3} />)
+    expect(seen()).toEqual(['sign-left', 'sign-right'])
+  })
+  it('draws the right half and the clock for dated, no left half', () => {
+    render(<Block state="ready" blockedExternal dated color="#2f5bd8" title="t" label={3} />)
+    expect(seen()).toEqual(['sign-right', 'sign-clock'])
+  })
+  it('draws both halves without the clock for dated with a blocked issue', () => {
+    render(<Block state="ready" blockedIssue dated color="#2f5bd8" title="t" label={3} />)
+    expect(seen()).toEqual(['sign-left', 'sign-right'])
+  })
+  it('draws no clock with clock={false}, also when dated', () => {
+    render(<Block state="ready" blockedExternal dated clock={false} color="#2f5bd8" title="t" label={3} />)
+    expect(seen()).toEqual(['sign-right'])
+  })
+  it('draws the halves as vector lines that stretch with the block', () => {
+    render(<Block state="ready" blockedIssue color="#2f5bd8" title="t" />)
+    const svg = screen.getByTestId('sign-left')
+    expect(svg.getAttribute('preserveAspectRatio')).toBe('none')
+    const lines = svg.querySelectorAll('line')
+    expect(lines).toHaveLength(2)
+    lines.forEach((l) => expect(l.getAttribute('vector-effect')).toBe('non-scaling-stroke'))
+  })
+  it.each([{}, { blockedIssue: true }, { blockedExternal: true, dated: true }])('shows nothing on needs_action (%o)', (flags) => {
+    render(<Block state="needs_action" {...flags} color="#2f5bd8" title="t" label={3} />)
+    expect(seen()).toEqual([])
+  })
+  it('keeps the signs light on the light surface of needs_session only', () => {
+    render(<Block state="needs_session" blockedIssue blockedExternal dated={false} color="#2f5bd8" title="t" />)
+    for (const id of ['sign-left', 'sign-right']) expect(screen.getByTestId(id).getAttribute('class')).toContain('scheme-light')
+    cleanup()
+    render(<Block state="needs_session" blockedExternal dated color="#2f5bd8" title="t" />)
+    expect(screen.getByTestId('sign-clock').getAttribute('class')).toContain('scheme-light')
+    cleanup()
+    render(<Block state="ready" blockedIssue blockedExternal color="#2f5bd8" title="t" />)
+    for (const id of ['sign-left', 'sign-right']) expect(screen.getByTestId(id).getAttribute('class')).not.toContain('scheme-light')
+  })
+  it('compact: dated alone shows only the clock', () => {
+    render(<Block state="ready" blockedExternal dated compact color="#2f5bd8" title="t" />)
+    expect(seen()).toEqual(['sign-clock'])
+  })
+  it('compact: dated with a blocked issue shows both halves without the clock', () => {
+    render(<Block state="ready" blockedIssue dated compact color="#2f5bd8" title="t" />)
+    expect(seen()).toEqual(['sign-left', 'sign-right'])
+  })
+  it('compact: other signs stay halves', () => {
+    render(<Block state="ready" blockedIssue compact color="#2f5bd8" title="t" />)
+    expect(seen()).toEqual(['sign-left'])
+  })
+  it('compact: needs_action with dated shows nothing', () => {
+    render(<Block state="needs_action" blockedExternal dated compact color="#2f5bd8" title="t" />)
+    expect(seen()).toEqual([])
+  })
+})

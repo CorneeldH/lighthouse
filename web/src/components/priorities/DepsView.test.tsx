@@ -416,6 +416,15 @@ describe('DepsView', () => {
     expect(cross(node(`${A}#3`))).toBeNull()
   })
 
+  it('shows only the clock on a dated card, with the same layout', () => {
+    view([repo(A, [iss(1), iss(2, [], { labels: ['blocked_external'], wait: { form: 'until', date: '2027-01-13' } })])], [A])
+    openExt()
+    const dated = ext(`${A}#2`)
+    expect(within(dated).getByTestId('sign-clock')).toBeTruthy()
+    expect(within(dated).queryByTestId('sign-right')).toBeNull()
+    expect(dated.children.length).toBe(node(`${A}#1`).children.length)
+  })
+
   it('positions a graph card absolutely through its inline style', () => {
     view(CHAIN, [A])
     const card = node(`${A}#1`)
