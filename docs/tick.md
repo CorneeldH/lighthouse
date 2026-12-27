@@ -2693,8 +2693,9 @@ en `/tmp` is op veel hosts tmpfs: RAM dat bij een reboot verdwijnt. Lighthouse w
 pad is). Daarvoor is de variabele `CLAUDE_CODE_TMPDIR`; Claude Code legt `claude-<uid>/<project>/<sessie>`
 dan onder dat pad en maakt een ontbrekende map zelf aan.
 
-- **Een run van de controller** krijgt de variabele van de drager (`env` van het dragercontract, zie
-  [workplace.md](workplace.md#het-dragercontract-paia1661)), behalve op het profiel `software`.
+- **Een run van de controller op de host** (de tick zelf) krijgt de variabele van de drager (`env` van het
+  dragercontract, zie [workplace.md](workplace.md#het-dragercontract-paia1661)), behalve op het profiel
+  `software`. Een run op een andere node krijgt hem niet.
 - **Een interactieve sessie** krijgt hem niet vanzelf: zet hem in `~/.claude/settings.json` onder `env`,
   `{"env": {"CLAUDE_CODE_TMPDIR": "/home/<jij>/.cache/lighthouse/scratch"}}` (een absoluut pad, geen `~`).
 
@@ -2717,4 +2718,10 @@ niet bekend is (`Unknown`). `Dead` is alleen een sessie die een bekende controll
 (`<state>/runs/<sessie>`) zonder zo'n proces; een interactieve sessie is `Unknown` en wordt dus nooit
 verwijderd, net als alles zonder leesbare `/proc`. Symlinks worden niet gevolgd of verwijderd, niets
 buiten `scratch.Dir` wordt geraakt, en `cc-socks` (naast `claude-<uid>`) blijft ongemoeid. Een run op een
-andere node wordt door deze tick niet opgeruimd: elke node ruimt met zijn eigen tick op.
+andere node krijgt de variabele niet en wordt niet opgeruimd: zijn scratchpad blijft staan waar Claude Code
+hem zet, en niets ruimt de schijf van een node op.
+
+De levendigheid leidt de tick af uit zijn eigen `/proc`. Draait een andere tick in een andere pid-namespace
+met dezelfde state-map (bijvoorbeeld in een container), dan ziet hij de processen van deze niet en kan hij
+een levende run voor dood houden; de leeftijdsgrens van 3 dagen beperkt dat. De leeftijd wordt eerst
+gecontroleerd; alleen een oude map kost een `/proc`-scan, en alleen voor een bekende controller-run.

@@ -231,3 +231,15 @@ func TestClean_ErrorOnOneSessionDoesNotStopOthers(t *testing.T) {
 		t.Fatalf("removed=%v", removed)
 	}
 }
+
+func TestClean_YoungDirDoesNotAskLiveness(t *testing.T) {
+	root := t.TempDir()
+	mkSession(t, root, "young", time.Hour)
+	asked := 0
+	if _, err := Clean(root, term, cleanNow, func(string) Liveness { asked++; return Dead }); err != nil {
+		t.Fatal(err)
+	}
+	if asked != 0 {
+		t.Fatalf("liveness asked %d times for a young dir, want 0", asked)
+	}
+}

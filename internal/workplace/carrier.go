@@ -287,7 +287,7 @@ func EnsureScratchDir(node string, c Carrier) error {
 }
 
 // ScratchDir is the scratchpad directory of this process for NewCarrier; "" when it cannot be
-// told (a launch is never failed for it).
+// told (no variable then). A directory that cannot be made does fail WriteCarrier and the spawn.
 func ScratchDir() string {
 	dir, err := scratch.Dir(os.Getenv)
 	if err != nil {

@@ -224,3 +224,14 @@ func TestProcLiveness_RunGuards(t *testing.T) {
 		}
 	}
 }
+
+func TestProcLiveness_UnknownRunIsUnknownWithoutProcScan(t *testing.T) {
+	f := newLiveFixture(t, false)
+	f.fd(t, "10", f.sessionDir)
+	// A procRoot that cannot be read would also give Unknown, so prove the scan is skipped by
+	// making it fail loudly: a process directory that is a file would not change the answer,
+	// hence only the answer is checked here, with an fd that would otherwise make it Alive.
+	if got := f.live(); got != Unknown {
+		t.Fatalf("got %v, want Unknown", got)
+	}
+}

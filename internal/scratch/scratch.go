@@ -20,10 +20,10 @@ func Dir(getenv func(string) string) (string, error) {
 	if x := getenv("XDG_CACHE_HOME"); filepath.IsAbs(x) {
 		return filepath.Join(x, "lighthouse", "scratch"), nil
 	}
-	if h := getenv("HOME"); h != "" {
+	if h := getenv("HOME"); filepath.IsAbs(h) {
 		return filepath.Join(h, ".cache", "lighthouse", "scratch"), nil
 	}
-	return "", errors.New("no scratch directory: set XDG_CACHE_HOME (an absolute path) or HOME")
+	return "", errors.New("no scratch directory: set XDG_CACHE_HOME (an absolute path) or HOME (an absolute path)")
 }
 
 // OnTmpfs reports whether path lies on a tmpfs mount. mounts is a /proc/self/mountinfo stream.

@@ -45,3 +45,23 @@ func RealTempDir(t testing.TB) string {
 	}
 	return dir
 }
+
+// RunWithTempCache runs m with XDG_CACHE_HOME in a temporary directory and returns its exit code,
+// so a test that launches a run never makes the scratchpad directory in the real home.
+func RunWithTempCache(m *testing.M) int {
+	dir, err := os.MkdirTemp("", "cache-home-")
+	if err != nil {
+		panic(err)
+	}
+	defer os.RemoveAll(dir)
+	os.Setenv(cacheEnv, dir)
+	return m.Run()
+}
+
+const cacheEnv = "XDG_CACHE_HOME"
+
+// IsolateCache points XDG_CACHE_HOME at a temporary directory for the test.
+func IsolateCache(t *testing.T) {
+	t.Helper()
+	t.Setenv(cacheEnv, t.TempDir())
+}

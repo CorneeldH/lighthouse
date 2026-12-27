@@ -9,7 +9,8 @@ import (
 	"strings"
 )
 
-// ProcLiveness reads liveness from procRoot (normally /proc). A session is Alive when any
+// ProcLiveness reads liveness from procRoot (normally /proc). Only a known controller run (a directory
+// <stateDir>/runs/<id>) is judged, and without a /proc scan for any other id: Unknown. A session is Alive when any
 // readable process holds an open fd at or inside its session directory, or names the session id
 // as an argument of its command line. It is Dead only when the id is a known controller run (a directory
 // <stateDir>/runs/<id>) and no process matched; every other case, a whole unreadable procRoot
@@ -17,11 +18,15 @@ import (
 // unreadable process (another user's) is skipped.
 func ProcLiveness(procRoot, stateDir string) LiveFunc {
 	return func(sessionDir string) Liveness {
+		sid := filepath.Base(sessionDir)
+		// Only a known controller run can be Dead, so anything else is Unknown without a /proc scan.
+		if !isControllerRun(stateDir, sid) {
+			return Unknown
+		}
 		pids, err := procPIDs(procRoot)
 		if err != nil {
 			return Unknown
 		}
-		sid := filepath.Base(sessionDir)
 		dirs := dirForms(sessionDir)
 		for _, pid := range pids {
 			p := filepath.Join(procRoot, pid)
@@ -29,10 +34,7 @@ func ProcLiveness(procRoot, stateDir string) LiveFunc {
 				return Alive
 			}
 		}
-		if isControllerRun(stateDir, sid) {
-			return Dead
-		}
-		return Unknown
+		return Dead
 	}
 }
 

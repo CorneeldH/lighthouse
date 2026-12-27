@@ -45,10 +45,7 @@ func Clean(root string, maxAge time.Duration, now time.Time, live LiveFunc) ([]s
 	var removed []string
 	var errs []error
 	for _, dir := range sessions {
-		if live(dir) != Dead {
-			continue
-		}
-		gone, err := removeIfOld(root, dir, cutoff)
+		gone, err := removeIfOld(root, dir, cutoff, live)
 		if err != nil {
 			errs = append(errs, err)
 		}
@@ -108,13 +105,15 @@ func sessionDirs(root string) ([]string, error) {
 	return level, nil
 }
 
-// removeIfOld removes dir when nothing in its tree is newer than cutoff and dir lies inside root.
-func removeIfOld(root, dir string, cutoff time.Time) (bool, error) {
+// removeIfOld removes dir when nothing in its tree is newer than cutoff, dir lies inside root and
+// live reports it Dead. The age check comes first: liveness can read all of /proc, so it is
+// only asked for a directory that is old enough.
+func removeIfOld(root, dir string, cutoff time.Time, live LiveFunc) (bool, error) {
 	if !insideRoot(root, dir) {
 		return false, nil
 	}
 	fresh, err := hasNewer(dir, cutoff)
-	if err != nil || fresh {
+	if err != nil || fresh || live(dir) != Dead {
 		return false, err
 	}
 	if err := os.RemoveAll(dir); err != nil {
