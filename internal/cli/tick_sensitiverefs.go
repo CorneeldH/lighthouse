@@ -24,27 +24,45 @@ const sensitiveRefsListDir = "sensitive-refs"
 // in a devcontainer (no readable host.toml) finds it through LIGHTHOUSE_STATE_DIR. A list that is
 // missing, empty or unreadable leaves a marker LoadStateList reads as missing, returns the repo in
 // missing and one line on errOut that names no content and no path; failed reports it. A repo
-// whose component is off gets no file, and an old one is removed. Only this tick writes the
-// copies: a run on another node does not see them, so Decide defers those (holdSensitiveRefs).
+// whose component is off gets no file, and an old one is removed. With no repo on, the tick behaves
+// as before the component: no line and never failed, only old copies are removed where the state
+// directory resolves. Only this tick writes the copies: a run on another node does not see them,
+// so Decide defers those (holdSensitiveRefs).
 func syncSensitiveRefsLists(env tickEnv, repos []repoconfig.Repo, errOut io.Writer) (missing map[string]bool, failed bool) {
+	on := map[string]bool{}
+	for _, repo := range repos {
+		if sensitiveRefsEnabled(repo.Dir) {
+			on[repo.Slug] = true
+		}
+	}
 	dir, err := env.stateDir()
+	if len(on) == 0 {
+		if err == nil {
+			for _, repo := range repos {
+				_ = removeSensitiveRefsCopy(dir, repo.Slug, io.Discard)
+			}
+		}
+		return map[string]bool{}, false
+	}
 	if err != nil {
 		_, _ = fmt.Fprintf(errOut, "lighthouse: sensitive-refs: %s\n", oneLine(err))
+		return on, true
 	}
+	return syncSensitiveRefsInto(dir, filepath.Dir(env.HostToml), repos, on, env.Getenv, errOut)
+}
+
+// syncSensitiveRefsInto is syncSensitiveRefsLists for the state directory dir and the repos that
+// are on.
+func syncSensitiveRefsInto(dir, hostDir string, repos []repoconfig.Repo, on map[string]bool, getenv func(string) string,
+	errOut io.Writer) (missing map[string]bool, failed bool) {
 	missing = map[string]bool{}
-	hostDir := filepath.Dir(env.HostToml)
 	for _, repo := range repos {
-		on := sensitiveRefsEnabled(repo.Dir)
-		if dir == "" {
-			missing[repo.Slug] = on
-			failed = failed || on
+		if !on[repo.Slug] {
+			failed = removeSensitiveRefsCopy(dir, repo.Slug, errOut) || failed
 			continue
 		}
-		if on && writeSensitiveRefsCopy(hostDir, dir, repo.Slug, env.Getenv, errOut) {
+		if writeSensitiveRefsCopy(hostDir, dir, repo.Slug, getenv, errOut) {
 			missing[repo.Slug], failed = true, true
-		}
-		if !on {
-			failed = removeSensitiveRefsCopy(dir, repo.Slug, errOut) || failed
 		}
 	}
 	return missing, failed

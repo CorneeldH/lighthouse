@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"unicode"
 
 	"github.com/CorneeldH/lighthouse/internal/config"
 	"github.com/CorneeldH/lighthouse/internal/dispatch"
@@ -144,13 +145,9 @@ func srStateNames(state, repo string) ([]sensitiverefs.Name, error) {
 // srHostReadable reports whether host.toml (LIGHTHOUSE_HOST_TOML, else ~/hostconfig.HomeRel) can
 // be opened; only then does the run read the name list next to it.
 func srHostReadable(getenv func(string) string) bool {
-	path := getenv("LIGHTHOUSE_HOST_TOML")
+	path := srHostToml(getenv)
 	if path == "" {
-		home := getenv("HOME")
-		if home == "" {
-			return false
-		}
-		path = filepath.Join(home, filepath.FromSlash(hostconfig.HomeRel))
+		return false
 	}
 	f, err := os.Open(path)
 	if err != nil {
@@ -158,6 +155,18 @@ func srHostReadable(getenv func(string) string) bool {
 	}
 	_ = f.Close()
 	return true
+}
+
+// srHostToml is the path of host.toml as hostconfig.Path finds it, read through getenv:
+// LIGHTHOUSE_HOST_TOML, else ~/hostconfig.HomeRel; "" without either.
+func srHostToml(getenv func(string) string) string {
+	if p := getenv("LIGHTHOUSE_HOST_TOML"); p != "" {
+		return p
+	}
+	if home := getenv("HOME"); home != "" {
+		return filepath.Join(home, filepath.FromSlash(hostconfig.HomeRel))
+	}
+	return ""
 }
 
 // srWorktreeRoot is the absolute [worktree] root of the repo at root, "" when its config cannot
@@ -198,7 +207,8 @@ func protocolSkip(wtRoot string, exempt []string) func(field, line string) bool 
 }
 
 // underRoot reports a clean absolute path below root; a path with `..` or a doubled separator
-// is not one.
+// is not one, nor a value with whitespace, which could carry more than the path behind it.
 func underRoot(root, path string) bool {
-	return root != "" && filepath.IsAbs(path) && filepath.Clean(path) == path && worktreeroot.Contains(root, path)
+	return root != "" && !strings.ContainsFunc(path, unicode.IsSpace) && filepath.IsAbs(path) &&
+		filepath.Clean(path) == path && worktreeroot.Contains(root, path)
 }

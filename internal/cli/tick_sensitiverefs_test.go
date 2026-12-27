@@ -173,3 +173,38 @@ func TestQueueShowsReasonWhenListMissing(t *testing.T) {
 		t.Errorf("errOut = %q, want the missing list of o/r", errOut.String())
 	}
 }
+
+// Fails when a tick in which no repo has the component on prints a line or turns red because the
+// state directory does not resolve: that tick must behave as before the component.
+func TestSyncSensitiveRefsLists_AllOffIsSilent(t *testing.T) {
+	env := tickEnv{HostToml: filepath.Join(t.TempDir(), "host.toml"), Getenv: func(string) string { return "" }}
+	repos := []repoconfig.Repo{srSyncRepo(t, "o/off", srStand("off")), srSyncRepo(t, "o/none", nil)}
+	var errOut bytes.Buffer
+	missing, failed := syncSensitiveRefsLists(env, repos, &errOut)
+	if failed || len(missing) != 0 || errOut.Len() != 0 {
+		t.Errorf("missing %v, failed %v, errOut %q; want nothing", missing, failed, errOut.String())
+	}
+	// With an on repo the same unresolvable state directory is loud.
+	repos = append(repos, srSyncRepo(t, "o/on", srStand("on")))
+	if missing, failed := syncSensitiveRefsLists(env, repos, &errOut); !failed || !missing["o/on"] || errOut.Len() == 0 {
+		t.Errorf("on: missing %v, failed %v, errOut %q; want o/on missing and a line", missing, failed, errOut.String())
+	}
+}
+
+// Fails when the guard of a forge command reads the process environment instead of the opener's:
+// the opener here is a controller run without host.toml, whose state copy holds srSecret.
+func TestGuard_UsesOpenerEnvironment(t *testing.T) {
+	project := srGuardProject(t, srStand("on"), true)
+	state := t.TempDir()
+	srWrite(t, sensitiverefs.ListPath(state, "Acme/widgets"), "client: "+srSecret+"\n")
+	run := srRunEnv(state)
+	getenv := func(k string) string {
+		if v := run(k); v != "" {
+			return v
+		}
+		return srTestEnv(k)
+	}
+	srv := srServer(t)
+	code, out, errOut := srForgeRunEnv(srv, project, getenv, "issue", "comment", "7", "--body-file", bodyFile(t, "ask "+srSecret+"\n"))
+	srRefused(t, srv, true, code, out, errOut, srSecret)
+}

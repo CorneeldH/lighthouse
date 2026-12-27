@@ -140,9 +140,13 @@ func srNames(repo string) ([]sensitiverefs.Name, error) { return srNamesWith(rep
 
 // srNamesWith is srNames with the CI secret read through getenv.
 func srNamesWith(repo string, getenv func(string) string) ([]sensitiverefs.Name, error) {
-	names, err := sensitiverefs.LoadList(sensitiverefs.HostDir(), repo, getenv(srSecretEnv))
+	hostDir := sensitiverefs.HostDir()
+	if p := srHostToml(getenv); p != "" {
+		hostDir = filepath.Dir(p)
+	}
+	names, err := sensitiverefs.LoadList(hostDir, repo, getenv(srSecretEnv))
 	if errors.Is(err, sensitiverefs.ErrMissing) || errors.Is(err, sensitiverefs.ErrEmpty) {
-		return nil, fmt.Errorf("%w: write %s, or set %s in CI", err, srTilde(sensitiverefs.ListPath(sensitiverefs.HostDir(), repo)), srSecretEnv)
+		return nil, fmt.Errorf("%w: write %s, or set %s in CI", err, srTilde(sensitiverefs.ListPath(hostDir, repo)), srSecretEnv)
 	}
 	return names, err
 }

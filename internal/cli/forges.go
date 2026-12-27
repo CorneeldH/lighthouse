@@ -76,7 +76,7 @@ func (o *forgeOpener) forRepo(ctx context.Context, repo repoconfig.Repo) (repoFo
 	if err != nil {
 		return repoForge{}, err
 	}
-	cfg := forgeConfig(repo, token, o.clientFor(repo.Slug))
+	cfg := forgeConfig(repo, token, o.clientFor(repo.Slug), o.getenv)
 	switch cfg.Kind {
 	case "", "github":
 		cfg.BaseURL = o.githubURL
@@ -218,10 +218,11 @@ func (t openTally) err(getenv func(string) string) error {
 }
 
 // forgeConfig is the forge.Config of repo: the board, or in label mode (forge.status = "labels")
-// the labels of its status, and the sensitive-refs guard when that component is on.
-func forgeConfig(repo repoconfig.Repo, token string, client *http.Client) forge.Config {
+// the labels of its status, and the sensitive-refs guard when that component is on, which reads its
+// environment through getenv (the opener's).
+func forgeConfig(repo repoconfig.Repo, token string, client *http.Client, getenv func(string) string) forge.Config {
 	cfg := forge.Config{Kind: repo.Kind, Repo: repo.Slug, Host: repo.Host, Token: token, Board: repo.Board, HTTP: client,
-		Guard: sensitiveRefsGuard(repo.Dir, repo.Slug, os.Getenv)}
+		Guard: sensitiveRefsGuard(repo.Dir, repo.Slug, getenv)}
 	if repo.LabelStatus() {
 		cfg.LabelStatus = &repo.Labels
 	}

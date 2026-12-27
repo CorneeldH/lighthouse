@@ -52,6 +52,15 @@ func srGuardProject(t *testing.T, components *string, list bool) string {
 	return dir
 }
 
+// srTestEnv is the environment of a forge opener in these tests: the process environment for the
+// LIGHTHOUSE_ variables and HOME (the guard reads those through it), "tok" for every token.
+func srTestEnv(k string) string {
+	if strings.HasPrefix(k, "LIGHTHOUSE_") || k == "HOME" {
+		return os.Getenv(k)
+	}
+	return "tok"
+}
+
 func srStand(s string) *string {
 	v := "[components]\n\"sensitive-refs\" = \"" + s + "\"\n"
 	return &v
@@ -69,7 +78,12 @@ func srServer(t *testing.T) *forgetest.Server {
 // srForgeRun runs `lighthouse forge args...` in project against srv through the real opener, so
 // forgeConfig picks the guard.
 func srForgeRun(srv *forgetest.Server, project string, args ...string) (code int, stdout, stderr string) {
-	o := newForgeOpener(func(string) string { return "tok" }, srv.URL())
+	return srForgeRunEnv(srv, project, srTestEnv, args...)
+}
+
+// srForgeRunEnv is srForgeRun with the opener's environment getenv.
+func srForgeRunEnv(srv *forgetest.Server, project string, getenv func(string) string, args ...string) (code int, stdout, stderr string) {
+	o := newForgeOpener(getenv, srv.URL())
 	env := &forgeEnv{
 		open:   forgeOpenFrom(o, project),
 		branch: func() (string, error) { return "issue-7-x", nil },
@@ -85,7 +99,7 @@ func srPostArtefactRun(t *testing.T, srv *forgetest.Server, project, text string
 	spec := filepath.Join(project, ".lighthouse", "work", "specs", "s.md")
 	srWrite(t, spec, text)
 	t.Setenv("LIGHTHOUSE_TOML", filepath.Join(project, "lighthouse.toml"))
-	env := postArtefactEnvWith(newForgeOpener(func(string) string { return "tok" }, srv.URL()))
+	env := postArtefactEnvWith(newForgeOpener(srTestEnv, srv.URL()))
 	var out, errOut bytes.Buffer
 	top := &cobra.Command{Use: "lighthouse", SilenceUsage: true, SilenceErrors: true}
 	top.AddCommand(newPostArtefactCommand(env))
@@ -310,9 +324,10 @@ func TestGuard_ProtocolWorktreeUnderRoot(t *testing.T) {
 	if err := srCheck(g, context.Background(), true, body(srTestHome+"/wt/issue-7-x")); err != nil {
 		t.Errorf("worktree under the root refused: %v", err)
 	}
-	for _, wt := range []string{srTestHome + "/wt-old/issue-7-x", srTestHome + "/wt/../x"} {
+	// A value with whitespace is no single path: an agent could hang a pattern hit behind the root.
+	for _, wt := range []string{srTestHome + "/wt-old/issue-7-x", srTestHome + "/wt/../x", srTestHome + "/wt/x 10.1.2.3"} {
 		if err := srCheck(g, context.Background(), true, body(wt)); err == nil {
-			t.Errorf("worktree %q outside the root allowed", wt)
+			t.Errorf("worktree %q outside the root, or not one path, allowed", wt)
 		}
 	}
 }
@@ -396,7 +411,7 @@ func TestGuard_EnrichMemoSurvivesGuard(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	o := newForgeOpener(func(string) string { return "tok" }, "http://127.0.0.1:9")
+	o := newForgeOpener(srTestEnv, "http://127.0.0.1:9")
 	o.enrichMemo = true
 	var raw forge.Forge
 	o.open = func(cfg forge.Config) (forge.Forge, error) {
