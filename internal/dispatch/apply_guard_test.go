@@ -269,7 +269,13 @@ func handoffStart(t *testing.T, h *harness, root string) Action {
 // Classification: logic. Fails when the command line of a handoff start, which Relocate moved
 // into the workspace under a home directory, is not exempt: then every handoff start is refused.
 func TestApplyStartedHandoffCommandInWorkspaceIsExempt(t *testing.T) {
-	root := t.TempDir()
+	// A handoff command is "<verb> <path>": HandoffPath reads a path with a space as no handoff, so
+	// the root must not come from the hostile TMPDIR of CI (a space and a backslash).
+	root, err := os.MkdirTemp("/tmp", "lh-handoff-")
+	if err != nil {
+		t.Skipf("no temp dir without a space: %v", err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(root) })
 	g := &refuseGuard{home: root}
 	h, fake := guardHarness(t, g)
 	res, err := Apply(context.Background(), h.env, []Action{handoffStart(t, h, root)})
