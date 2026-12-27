@@ -37,7 +37,13 @@ func (j *fakeDesignJudge) judge(_ context.Context, in dispatch.DesignInput) (dis
 // issue 8 on the board in To do with a gate 4c judgment and one design question. jd is the judge.
 func designFixture(t *testing.T, jd *fakeDesignJudge) *triageFix {
 	t.Helper()
-	fx := triageFixture(t, triageToml+"\n[decisions.design]\ndecider = \"agent\"\n")
+	return designFixtureWith(t, jd, triageToml)
+}
+
+// designFixtureWith is designFixture on toml.
+func designFixtureWith(t *testing.T, jd *fakeDesignJudge, toml string) *triageFix {
+	t.Helper()
+	fx := triageFixture(t, toml+"\n[decisions.design]\ndecider = \"agent\"\n")
 	appendHostToml(t, fx.env.tickEnv, "\n[dispatch.judges.design]\nsettings = \"/x/judge.json\"\n")
 	fx.env.Run = workplace.ExecRunner()
 	fx.env.JudgeDesign = jd.judge
@@ -72,7 +78,7 @@ func TestApplyDesignHeadlessOrder(t *testing.T) {
 	if !strings.Contains(b[2], "next: /superpowers:brainstorming") || !strings.Contains(b[2], "Welke kant?") {
 		t.Errorf("handoff = %q", b[2])
 	}
-	if errOut != summary(1, 1, 0, 1, 0, 0, 0, 0, 0) {
+	if errOut != summary(1, 1, 1, 0, 0, 0, 0, 0, 0) {
 		t.Errorf("errOut = %q", errOut)
 	}
 }
@@ -214,5 +220,27 @@ func TestTriageDesignCeiling(t *testing.T) {
 	assertWrites(t, fx.srv, "comment 8: "+marker4c, "labels 8: add [3-needs-session]")
 	if b := bodies(fx.srv, 8); len(b) != 1 || !strings.Contains(b[0], "Ceiling reached") {
 		t.Errorf("comment = %q, want the ceiling as advice", b)
+	}
+}
+
+// Classification: contract. Red when a headless gate 4c, which goes to Controller, does not count
+// toward max_forwarded: with max_forwarded = 1 the round stops after the first one.
+func TestTriageMaxForwardedCapsHeadlessDesign(t *testing.T) {
+	jd := &fakeDesignJudge{v: dispatch.DesignVerdict{Answer: decision.AnswerHeadless}}
+	fx := designFixtureWith(t, jd, withTriage("max_forwarded = 1\n"))
+	fx.issue(9, "2-area:cli")
+	fx.onBoard(9, "t1", nil)
+	fx.judge.answers[9] = answerWith("#9 Poort 4c: brainstorming — richting open", 4, "c", map[string]any{
+		"design_questions": []any{map[string]any{"question": "Welke kant?", "options": []any{"Links", "Rechts"}, "recommended": 0}}})
+
+	_, errOut, err := fx.run(triageOpts{})
+	if err != nil {
+		t.Fatalf("triage = %v\n%s", err, errOut)
+	}
+	if c := fx.judge.called(); len(c) != 1 || len(jd.ins) != 1 {
+		t.Errorf("judged %v, design judge %d times; want one issue each", c, len(jd.ins))
+	}
+	if !strings.HasSuffix(errOut, summary(2, 1, 1, 0, 0, 0, 0, 0, 0)) {
+		t.Errorf("errOut = %q", errOut)
 	}
 }

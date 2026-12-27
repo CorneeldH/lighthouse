@@ -552,7 +552,7 @@ func (r *round) issue(ctx context.Context, g *repoGather, f tri.Facts, jc tri.Co
 	o := tri.Choose(f, devs, g0, j, l, target)
 	if r.opts.DryRun {
 		r.route(slug, f.Number, j)
-		n.count(o.Row)
+		n.count(o)
 		return true
 	}
 	if step, err := r.apply(ctx, g, f, o, target); err != nil {
@@ -564,7 +564,7 @@ func (r *round) issue(ctx context.Context, g *repoGather, f tri.Facts, jc tri.Co
 		}
 		return true
 	}
-	n.count(o.Row)
+	n.count(o)
 	return true
 }
 
@@ -681,12 +681,13 @@ func blockerRefs(bs []forge.Blocker) string {
 	return strings.Join(refs, ", ")
 }
 
-// count adds an applied outcome to the summary.
-func (n *counts) count(row tri.Row) {
-	switch row {
-	case tri.RowForward:
+// count adds an applied outcome to the summary. Every outcome that goes to Controller counts as
+// forwarded, a headless gate 4c among them, so max_forwarded caps it too.
+func (n *counts) count(o tri.Outcome) {
+	switch {
+	case tri.ToController(o):
 		n.forwarded++
-	case tri.RowDesign:
+	case o.Row == tri.RowDesign:
 		n.design++
 	default:
 		n.other++
