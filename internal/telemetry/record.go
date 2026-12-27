@@ -88,13 +88,14 @@ type SetupSwitch struct {
 	Field, From, To string
 }
 
-// UsageRecord is the token use of one model in one run or session: exactly
-// one of RunID and SessionID is set. Cost nil means unknown; a cost needs a
-// CostKind (estimate, quota, actual or reported) and an empty CostKind needs nil Cost.
+// UsageRecord is the token use of one model in one chain part of one run or session: exactly
+// one of RunID and SessionID is set. ChainPart "" is the use outside any chain part. Cost nil
+// means unknown; a cost needs a CostKind (estimate, quota, actual or reported) and an empty
+// CostKind needs nil Cost.
 type UsageRecord struct {
 	Origin
 	RunID, SessionID                                             int64
-	Model                                                        string
+	Model, ChainPart                                             string
 	InputTokens, OutputTokens, CacheReadTokens, CacheWriteTokens int64
 	Cost                                                         *float64
 	CostKind                                                     string
@@ -561,11 +562,11 @@ func recordUsageTx(ctx context.Context, tx *sql.Tx, u UsageRecord) (int64, bool,
 	if u.Cost != nil {
 		cost = *u.Cost
 	}
-	owner := byOwner(u.RunID, u.SessionID, " AND model = ?", u.Model)
+	owner := byOwner(u.RunID, u.SessionID, " AND model = ? AND chain_part = ?", u.Model, u.ChainPart)
 	id, isNew, err := insertOrFind(ctx, tx, "usage", `INSERT INTO usage (source, source_id, recorded_at, run_id, session_id,
-		model, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, cost, cost_kind)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING`,
-		[]any{u.Source, u.SourceID, stamp(u.RecordedAt), nullID(u.RunID), nullID(u.SessionID), u.Model,
+		model, chain_part, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, cost, cost_kind)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING`,
+		[]any{u.Source, u.SourceID, stamp(u.RecordedAt), nullID(u.RunID), nullID(u.SessionID), u.Model, u.ChainPart,
 			u.InputTokens, u.OutputTokens, u.CacheReadTokens, u.CacheWriteTokens, cost, nullString(u.CostKind)},
 		bySource(u.Origin), owner)
 	if err != nil || isNew {

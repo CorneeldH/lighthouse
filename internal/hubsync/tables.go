@@ -49,7 +49,7 @@ var Tables = []TableSpec{
 	},
 	{
 		Name: "usage", Key: srcKey,
-		Columns:  []string{"recorded_at", "model", "input_tokens", "output_tokens", "cache_read_tokens", "cache_write_tokens", "cost", "cost_kind"},
+		Columns:  []string{"recorded_at", "model", "input_tokens", "output_tokens", "cache_read_tokens", "cache_write_tokens", "cost", "cost_kind", "chain_part"},
 		Refs:     []RefSpec{sessionRef},
 		Excluded: []string{"id", "run_id", "sync_seq"},
 	},

@@ -119,7 +119,7 @@ and leaves the deleting to you.
   and never speaks, and writes what it would have reported to a logbook outside the repository,
   which `lighthouse level` counts and `lighthouse level log` lists. The logbook is per machine:
   `lighthouse serve` sees only what hooks on that machine wrote. The base components (`run.sh`, `blocking`, `usage-gate`,
-  `permission-check`, `workflow-push-gate`, `level-check`, `telemetry-collect-check`, `no-verify-check`) cannot be overridden.
+  `permission-check`, `workflow-push-gate`, `level-check`, `telemetry-collect-check`, `session-chain-check`, `no-verify-check`) cannot be overridden.
   A skill that is on cannot hand over to a skill that is off; `init` refuses that.
 - **Core gates.** `main-commit-gate`, `worktree-check` and `pr-create-gate` keep the repository
   in the chain. When one of them is not `on`, `init` warns, the session start (`level-check`)
@@ -857,6 +857,11 @@ de statusmap. Repo, default branch en `paths.plans` komen uit de `lighthouse.tom
   de devcontainer mount de rest van `<state>` alleen-lezen. De collector leest beide zijbestanden.
   In een controller-run en met `LIGHTHOUSE_TELEMETRY_COLLECT=off` schrijft hij het zijbestand wel
   maar start hij geen collector.
+- **De hook `session-chain-check`** (SessionStart en PreToolUse op `Skill`, een basishook zonder
+  stand en zonder override) schrijft de ketenskill en de branch van een sessie als venster in een
+  zijbestand in `<state>`, zodat de telemetrie interactieve reviews en lanes kan onderscheiden
+  (zie [telemetry-bronnen](telemetry-bronnen.md)). In een controller-run schrijft hij in de eigen
+  runmap. De hook blokkeert nooit; een fout is een regel `COULD NOT CHECK` in de hooklog.
 - **`tick`** verzamelt de runs zelf, uit de ruwe transcriptbytes van de werkplek van de run
   (`workplace.RawTranscripts`): een open run hooguit eens per uur (het moment staat in
   `<state>/telemetry/last-collect`), een gesloten run elke tick tot zijn `setups`-rij na zijn

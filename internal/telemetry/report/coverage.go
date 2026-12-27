@@ -56,6 +56,14 @@ var sessionUnlinkedReasons = []struct{ value, reason string }{
 	{"harness_not_linked", "sessions without a trajectory: harness not linked (Codex/OpenCode read through agentsview; only an OTel session links, by lighthouse.issue)"},
 }
 
+// sessionNoChainSkill is the key and the reason of the OTel sessions on a trajectory without
+// usage in any chain part: no window of a chain skill placed them, so Components counts them only
+// at their trajectory, never in a review block.
+var sessionNoChainSkill = struct{ key, reason string }{
+	"sessions_no_chain_skill",
+	"sessions counted at their trajectory without a chain part: no chain skill recorded in the session",
+}
+
 // Coverage lists the gaps of d and db for repo ("" is every repo).
 func Coverage(ctx context.Context, d *Dataset, db *sql.DB, repo string) (CoverageReport, error) {
 	if len(d.Missing) > 0 {
@@ -75,6 +83,10 @@ func Coverage(ctx context.Context, d *Dataset, db *sql.DB, repo string) (Coverag
 			AND (? = '' OR repo = ?)`, r.value, repo, repo)
 		add("sessions_unlinked_"+r.value, r.reason, n)
 	}
+	add(sessionNoChainSkill.key, sessionNoChainSkill.reason, q.count(`SELECT count(*) FROM sessions s
+		WHERE s.trajectory_id IS NOT NULL AND (? = '' OR s.repo = ?)
+		AND EXISTS (SELECT 1 FROM usage u WHERE u.session_id = s.id AND u.source = 'otel')
+		AND NOT EXISTS (SELECT 1 FROM usage u WHERE u.session_id = s.id AND u.chain_part <> '')`, repo, repo))
 	for _, r := range reviewRunUnlinkedReasons {
 		n := q.count(`SELECT count(*) FROM review_runs WHERE trajectory_id IS NULL AND unlinked_reason = ?`, r.value)
 		add("review_runs_unlinked_"+r.value, r.reason, n)

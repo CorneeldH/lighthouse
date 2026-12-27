@@ -79,11 +79,14 @@ type Group struct {
 	Undecided       int     `json:"undecided"`
 	Cost            Measure `json:"cost"`
 	CostKind        string  `json:"cost_kind"`
-	Recovered       Measure `json:"recovered"`
-	RecoveryItems   Measure `json:"recovery_items"`
-	Questions       Measure `json:"questions"`
-	Active          Measure `json:"active"`
-	HumanWait       Measure `json:"human_wait"`
+	// ReviewCost is, in the group with of a review block, the sum of the cost of the
+	// component's chain part over the trajectories of the group; N counts those with one.
+	ReviewCost    Measure `json:"review_cost"`
+	Recovered     Measure `json:"recovered"`
+	RecoveryItems Measure `json:"recovery_items"`
+	Questions     Measure `json:"questions"`
+	Active        Measure `json:"active"`
+	HumanWait     Measure `json:"human_wait"`
 }
 
 // Kinds of a block.
@@ -218,12 +221,30 @@ func reviewBlock(component string, in []*Trajectory, cohorts Cohorts) Block {
 			b.Outside.BeforeCohort++
 		}
 	}
-	b.Groups = []Group{
-		group(PlaceWith, with, component),
-		group(PlaceWithout, without, ""),
+	withGroup := group(PlaceWith, with, component)
+	withGroup.ReviewCost = reviewCost(with, component)
+	if withGroup.ReviewCost.Value != nil {
+		b.Reason = ""
 	}
+	b.Groups = []Group{withGroup, group(PlaceWithout, without, "")}
 	finish(&b, with, without)
 	return b
+}
+
+// reviewCost sums the cost of the chain part component over ts; without any such cost it is not
+// measured, for the reason of the block.
+func reviewCost(ts []*Trajectory, component string) Measure {
+	sum, n := 0.0, 0
+	for _, t := range ts {
+		if c, ok := t.PartCost[component]; ok {
+			sum += c
+			n++
+		}
+	}
+	if n == 0 {
+		return missing(0, ReasonReviewCosts)
+	}
+	return value(sum, n)
 }
 
 // laneBlock compares sdd with native; mixed and unknown lanes are outside.
@@ -299,6 +320,7 @@ func group(name string, ts []*Trajectory, component string) Group {
 	g.Adopted = missing(0, ReasonNotApplicable)
 	g.AdoptedRealized = missing(0, ReasonNotApplicable)
 	g.AdoptedUnknown = missing(0, ReasonNotApplicable)
+	g.ReviewCost = missing(0, ReasonNotApplicable)
 	if component != "" {
 		reviewMeasures(&g, ts, component)
 	}

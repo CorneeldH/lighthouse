@@ -526,6 +526,16 @@
       "why": "Without it a shell script with a shellcheck finding is committed."
     },
     {
+      "id": "session-chain-check",
+      "kind": "hook",
+      "status": "works",
+      "ref": {
+        "path": "internal/hooks/sessionchaincheck.go"
+      },
+      "what": "At the start of a session and before a chain skill is called, records the chain skill and the branch of the session in a window sidecar. Never blocks.",
+      "why": "Without it interactive reviews and lanes cannot be told apart in the telemetry."
+    },
+    {
       "id": "telemetry-collect-check",
       "kind": "hook",
       "status": "works",

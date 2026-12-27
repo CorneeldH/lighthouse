@@ -3,6 +3,7 @@ package telemetry
 import (
 	"context"
 	"fmt"
+	"strings"
 )
 
 // OwnedBySource reports whether the run or session has at least one usage row from source.
@@ -22,6 +23,25 @@ func (t *Tx) ClaimOwner(ctx context.Context, runID, sessionID int64, source stri
 	o := byOwner(runID, sessionID, " AND source <> ?", source)
 	if _, err := t.tx.ExecContext(ctx, `DELETE FROM usage WHERE `+o.where, o.args...); err != nil {
 		return fmt.Errorf("telemetry: claim owner: %w", err)
+	}
+	return nil
+}
+
+// PruneUsage deletes the usage rows of the run or session from source whose id is not in keep: a
+// part or model a later pass no longer finds, so its tokens never count twice. Invariant: one
+// session per owner per source name; rows of the same owner and source that this pass did not
+// rewrite are deleted.
+func (t *Tx) PruneUsage(ctx context.Context, runID, sessionID int64, source string, keep []int64) error {
+	o := byOwner(runID, sessionID, " AND source = ?", source)
+	where, args := o.where, o.args
+	if len(keep) > 0 {
+		where += " AND id NOT IN (?" + strings.Repeat(", ?", len(keep)-1) + ")"
+		for _, id := range keep {
+			args = append(args, id)
+		}
+	}
+	if _, err := t.tx.ExecContext(ctx, `DELETE FROM usage WHERE `+where, args...); err != nil {
+		return fmt.Errorf("telemetry: prune usage: %w", err)
 	}
 	return nil
 }

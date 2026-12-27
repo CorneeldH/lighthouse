@@ -21,6 +21,7 @@ packages:
   - internal/scheduled/...
   - internal/scopedrift
   - internal/telemetry
+  - internal/telemetry/chainparts
   - internal/telemetry/collect
   - internal/telemetry/compare
   - internal/telemetry/otel
@@ -71,6 +72,7 @@ packages:
 | [internal/scheduled/scheduledtest](../../internal/scheduled/scheduledtest) | Package scheduledtest is test support for packages that exercise scheduled runs. |
 | [internal/scopedrift](../../internal/scopedrift) | Package scopedrift classifies the files of a diff that fall outside what the plan and the spec name, the raw material of the scope.* scores. |
 | [internal/telemetry](../../internal/telemetry) | Package telemetry holds the data model logic for run and session telemetry. |
+| [internal/telemetry/chainparts](../../internal/telemetry/chainparts) | Package chainparts is the one place that links a skill to the chain part (ketenonderdeel) it runs. |
 | [internal/telemetry/collect](../../internal/telemetry/collect) | Package collect assigns transcript lines to runs and keeps the per-session sidecar of lighthouse and pack versions that the SessionStart hook writes and the collector reads. |
 | [internal/telemetry/compare](../../internal/telemetry/compare) | Package compare holds the pure comparison of two readings of one session: the own transcript parser against agentsview. |
 | [internal/telemetry/otel](../../internal/telemetry/otel) | Package otel reads the OTLP files that a harness writes and keeps track of how far each file has been read. |
@@ -126,9 +128,7 @@ The dispatcher is the controller of `lighthouse tick`: it starts, resumes, merge
 
 The workflow route has three decision points (#812, on the contract of #417): `workflow-push`,
 `workflow-merge` and `decisions-change`; two more sit beside them: `ci-rerun` (#1035) on the red-PR route and `question` (#168) for a run's 🤖 Question. `internal/decision` is the leaf that holds them: the table
-(`Points`), the keys and objects (`Key`, `ObjectSHAOf`, `ObjectPR`), the parser of a human answer, the
-`[decisions]` settings (`ParseSettings`, `Effective`) and the Decision record. `decide` reads no file; every
-git measurement happens in the `internal/cli` layer (`decisions.go`, `decisions_widen.go`).
+(`Points`), the keys and objects (`Key`, `ObjectSHAOf`, `ObjectPR`), the parser of a human answer, the `[decisions]` settings (`ParseSettings`, `Effective`) and the Decision record. `decide` reads no file; every git measurement happens in the `internal/cli` layer (`decisions.go`, `decisions_widen.go`).
 
 Three roles stay apart. The **decider** says yes or asks: `rule`, `agent` (the reviewers of
 `[dispatch.workflow_push]`) or `human`; only a yes can come from a machine, a `no`, an error or a timeout becomes a

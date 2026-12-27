@@ -44,9 +44,9 @@ func wantCount(t *testing.T, r CoverageReport, key string, n int) {
 }
 
 // addUnlinkedSession inserts an ended session of repo without a trajectory.
-func (f *fixture) addUnlinkedSession(repo, reason string) {
+func (f *fixture) addUnlinkedSession(repo, reason string) int64 {
 	f.t.Helper()
-	f.exec(`INSERT INTO sessions (source, source_id, recorded_at, repo, harness, session_key,
+	return f.exec(`INSERT INTO sessions (source, source_id, recorded_at, repo, harness, session_key,
 		transcript_path, unlinked_reason, started_at, ended_at)
 		VALUES ('transcript', ?, ?, ?, 'claude-code', ?, '/t.jsonl', ?, ?, ?)`,
 		f.sourceID(), stampOf(t0), repo, f.sourceID(), reason, stampOf(t0), stampOf(at(5)))
@@ -482,4 +482,28 @@ func TestCoverageUnlinkedHarnessReasonListed(t *testing.T) {
 	f.addAgentsviewSession("o/b", "codex")
 	wantCount(t, coverage(t, db, ""), "sessions_unlinked_harness_not_linked", 3)
 	wantCount(t, coverage(t, db, "o/a"), "sessions_unlinked_harness_not_linked", 2)
+}
+
+// TestCoverageSessionWithoutChainSkill counts the OTel sessions on a trajectory without usage in
+// any chain part; a session with a part, a transcript session and an unlinked one do not count.
+func TestCoverageSessionWithoutChainSkill(t *testing.T) {
+	db, f := newFixture(t)
+	tid := f.addTrajectory("o/a", 1)
+	plain := f.addSession(tid, "claude-code", "standard", t0, at(5))
+	f.addPartUsage(ofSession(plain), "opus", "", 5, fp(0.1))
+	parted := f.addSession(tid, "claude-code", "standard", t0, at(5))
+	f.addPartUsage(ofSession(parted), "opus", "", 5, fp(0.1))
+	f.addPartUsage(ofSession(parted), "opus", "spec_review", 5, fp(0.1))
+	transcript := f.addSession(tid, "claude-code", "standard", t0, at(5))
+	f.addUsage(ofSession(transcript), "opus", 5, fp(0.1), "estimate")
+	other := f.addSession(f.addTrajectory("o/b", 2), "claude-code", "standard", t0, at(5))
+	f.addPartUsage(ofSession(other), "opus", "", 5, fp(0.1))
+	f.addPartUsage(ofSession(f.addUnlinkedSession("o/a", "no_issue_number")), "opus", "", 5, fp(0.1))
+
+	all := coverage(t, db, "")
+	wantCount(t, all, "sessions_no_chain_skill", 2)
+	if got := lineOf(t, all, "sessions_no_chain_skill").Reason; got != "sessions counted at their trajectory without a chain part: no chain skill recorded in the session" {
+		t.Errorf("reason = %q", got)
+	}
+	wantCount(t, coverage(t, db, "o/a"), "sessions_no_chain_skill", 1)
 }

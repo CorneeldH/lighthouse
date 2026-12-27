@@ -62,7 +62,7 @@ const (
 // knownNonUsage lists, per harness, the event names that are ignored on purpose: they are
 // not usage and are no untranslatable record either.
 var knownNonUsage = map[string]map[string]bool{
-	harnessClaudeCode: {"user_prompt": true, "tool_result": true, "tool_decision": true, "api_error": true},
+	harnessClaudeCode: {"user_prompt": true, "tool_result": true, "tool_decision": true, "api_error": true, "skill_activated": true},
 	harnessCodex: {
 		"codex.conversation_starts": true, "codex.api_request": true, "codex.user_prompt": true,
 		"codex.tool_decision": true, "codex.tool_result": true,

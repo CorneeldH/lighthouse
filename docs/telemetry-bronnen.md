@@ -109,6 +109,20 @@ Zonder `lighthouse.issue` is de sessie ongekoppeld met `no_issue_number`. Heeft 
 traject, dan blijft dat behouden (`KeepLink`): een OTel-pas wijzigt geen traject dat al bestaat. Een
 sessie zonder traject krijgt wel de koppeling van deze pas.
 
+**Tijdvensters per ketenonderdeel (#826).** De hook `session-chain-check` schrijft per sessie een
+zijbestand met vensters: een `session_start`-venster met de branch en een `skill`-venster per
+ketenskill die de sessie aanroept. De OTel-pas deelt de events van een sessie daarmee in: een
+event krijgt het ketenonderdeel van het laatste `skill`-venster dat niet later begon dan het event
+zelf (`internal/telemetry/collect/windows.go`); een andere skill verandert niets. Het
+resource-attribuut `lighthouse.chain_part` geldt voor de hele sessie en wint van de vensters.
+Een sessie zonder ketenskill krijgt ketenonderdeel `""` en telt in Coverage als
+`sessions_no_chain_skill`. Ontbreekt `lighthouse.issue`, dan koppelt de branch van het eerste
+venster de sessie aan een issue (koppelbasis `branch`). Het gebruik gaat per (sessie, model,
+ketenonderdeel) naar `usage` (migratie 0047); een ketenonderdeel dat een latere pas niet meer
+vindt, wordt uit `usage` verwijderd zodat het niet dubbel telt. De doorwerking in Components staat
+in [telemetry-ui](telemetry-ui.md).
+De skills die een venster openen: `lighthouse-review-spec` is `spec_review`, `lighthouse-review-plan` is `plan_review`, `subagent-driven-development` en `executing-plans` zijn `lane`.
+
 **Repofilter.** De bron kent geen repo van zichzelf. De collector-config of de launcher zet het
 resource-attribuut `lighthouse.repo` (de slug, bijvoorbeeld `owner/repo`); een sessie van een andere repo wordt
 overgeslagen en geteld. Zonder dat attribuut hoort een sessie bij de repo als ze al een sessierij heeft of de
@@ -126,7 +140,8 @@ begon, valt erbuiten: die zou elke pas opnieuw overgeslagen worden.
 bewaart die in `source_status` met bron `otel`. Elke fout is een statusregel, nooit een mislukte collect.
 
 **Opslag.** `otel_files` en `otel_events` worden niet naar de hub gesynchroniseerd; ook `chain_part` blijft
-buiten de hub (`Excluded` in `internal/hubsync/tables.go`).
+buiten de hub (`Excluded` in `internal/hubsync/tables.go`). `usage.chain_part` gaat wel mee: zonder die
+kolom zou de unieke sleutel van de hub twee ketenonderdelen van één sessie en model weigeren.
 
 ### Fallback naast OTel (#827)
 
@@ -220,7 +235,7 @@ database, dan staat er `(measured over N of M OTel sessions)` en geldt het aanta
   worden wel verwerkt. Een mislukt bestand wordt elke pas opnieuw gelezen.
 - `tick` leest OTel niet zelf; alleen `collect` doet het.
 - `lighthouse.run_id` koppelt niet: de koppeling met een run loopt via `runs.session_id`.
-- `otel_files`, `otel_events` en `chain_part` gaan niet naar de hub.
+- `otel_files`, `otel_events` en `sessions.chain_part` gaan niet naar de hub; `usage.chain_part` wel.
 - Zonder fallback is een onvolledige OTel-sessie niet zichtbaar: de regel `sessions_otel_incomplete_<maand>`
   ziet alleen sessies die ook een transcript of agentsview las (#827). Omdat de agentsview-pas een
   sessie overslaat die OTel al bezit, is dat in de gewone volgorde alleen het transcript, dus alleen

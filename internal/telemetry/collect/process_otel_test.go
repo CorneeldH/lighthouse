@@ -212,6 +212,163 @@ func TestOtelRunSession(t *testing.T) {
 	}
 }
 
+// windowedSess is otelSess with one message per minute in mins instead of its own one.
+func windowedSess(issue int, mins ...int) Source {
+	src := otelSess(otelSID, "claude-code", otelModel, issue)
+	msgs := make([]reading.Message, len(mins))
+	for i, m := range mins {
+		msgs[i] = reading.Message{At: base.Add(time.Duration(m) * time.Minute), Model: otelModel}
+	}
+	src.Reading.Messages = msgs
+	return src
+}
+
+// storedWindows writes ws as the window file of otelSID in dir and reads them back.
+func storedWindows(t *testing.T, dir string, ws ...Window) []Window {
+	t.Helper()
+	for _, w := range ws {
+		if err := AppendWindow(dir, otelSID, w); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := ReadWindows(dir, otelSID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return got
+}
+
+// partsOf lists the chain part of every message of the source.
+func partsOf(src Source) []string {
+	out := make([]string, len(src.Reading.Messages))
+	for i, m := range src.Reading.Messages {
+		out[i] = m.ChainPart
+	}
+	return out
+}
+
+func TestInteractiveSessionSplitsEventsByWindow(t *testing.T) {
+	dir := t.TempDir()
+	ws := storedWindows(t, dir,
+		Window{At: base, Event: WindowSessionStart, Branch: "issue-7-x"},
+		Window{At: base.Add(10 * time.Minute), Event: WindowSkill, Skill: "lighthouse-review-spec"},
+		Window{At: base.Add(20 * time.Minute), Event: WindowSkill, Skill: "superpowers:brainstorming"},
+		Window{At: base.Add(30 * time.Minute), Event: WindowSkill, Skill: "executing-plans"})
+	src := windowedSess(7, 5, 12, 25, 31, 40)
+	AssignChainParts(src.Reading, ws, "")
+	if got := partsOf(src); !equalStrings(got, "", "spec_review", "spec_review", "lane", "lane") {
+		t.Errorf("chain parts = %v, want [ spec_review spec_review lane lane]", got)
+	}
+}
+
+func TestSessionWithoutWindowsKeepsEmptyChainPart(t *testing.T) {
+	src := windowedSess(7, 5, 12)
+	AssignChainParts(src.Reading, storedWindows(t, t.TempDir()), "")
+	if got := partsOf(src); !equalStrings(got, "", "") {
+		t.Errorf("chain parts = %v, want both empty", got)
+	}
+}
+
+func TestAttributeChainPartWinsOverWindow(t *testing.T) {
+	ws := storedWindows(t, t.TempDir(),
+		Window{At: base, Event: WindowSkill, Skill: "lighthouse-review-spec"})
+	src := windowedSess(7, 5, 12)
+	src.Reading.Messages[1].ChainPart = "lane"
+	AssignChainParts(src.Reading, ws, "plan_review")
+	if got := partsOf(src); !equalStrings(got, "plan_review", "lane") {
+		t.Errorf("chain parts = %v, want [plan_review lane]: the attribute, and a set part kept", got)
+	}
+}
+
+func TestSessionWithoutChainSkillLinksByWindowBranch(t *testing.T) {
+	db := openDB(t)
+	opt := otelOpts(t)
+	ws := storedWindows(t, opt.StateDir,
+		Window{At: base, Event: WindowSessionStart, Branch: "issue-9-x"},
+		Window{At: base.Add(time.Minute), Event: WindowSkill, Skill: "superpowers:brainstorming"})
+	src := windowedSess(0, 2)
+	AssignChainParts(src.Reading, ws, "")
+	if LinkByFirstWindow(src.Reading, ws, opt.DefaultBranch) {
+		src.Unlinked = ""
+	}
+	process(t, db, src, opt)
+	var part, basis string
+	err := db.QueryRow(`SELECT ifnull(s.chain_part, ''), s.link_basis FROM sessions s JOIN trajectories t ON t.id = s.trajectory_id
+		WHERE s.session_key = ? AND t.issue = 9`, otelSID).Scan(&part, &basis)
+	if err != nil || part != "" || basis != "branch" {
+		t.Errorf("session on issue 9: chain_part %q basis %q err %v; want empty part, linked by branch", part, basis, err)
+	}
+	if got := partsOf(src); !equalStrings(got, "") {
+		t.Errorf("chain parts = %v, want empty", got)
+	}
+}
+
+func TestDefaultBranchWindowDoesNotLink(t *testing.T) {
+	ws := []Window{{At: base, Event: WindowSessionStart, Branch: "main"}}
+	src := windowedSess(0, 2)
+	if LinkByFirstWindow(src.Reading, ws, "main") {
+		t.Error("the default branch linked the session")
+	}
+	for _, e := range src.Reading.Entries {
+		if e.Branch != "" {
+			t.Errorf("entry got branch %q, want none", e.Branch)
+		}
+	}
+}
+
+// partsUsage lists "chain_part input_tokens" of the usage rows of otelSID, by part.
+func partsUsage(t *testing.T, db *sql.DB) []string {
+	t.Helper()
+	rows, err := db.Query(`SELECT u.chain_part || ' ' || u.input_tokens FROM usage u
+		JOIN sessions s ON s.id = u.session_id WHERE s.session_key = ? ORDER BY u.chain_part`, otelSID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = rows.Close() }()
+	var out []string
+	for rows.Next() {
+		var s string
+		if err := rows.Scan(&s); err != nil {
+			t.Fatal(err)
+		}
+		out = append(out, s)
+	}
+	return out
+}
+
+// partedSess is windowedSess with one input token per message and the given part per message.
+func partedSess(parts ...string) Source {
+	mins := make([]int, len(parts))
+	for i := range parts {
+		mins[i] = i + 1
+	}
+	src := windowedSess(7, mins...)
+	for i, p := range parts {
+		src.Reading.Messages[i].ChainPart, src.Reading.Messages[i].Tokens.Input = p, 1
+	}
+	return src
+}
+
+func TestUsageRowPerChainPart(t *testing.T) {
+	db := openDB(t)
+	process(t, db, partedSess("", "spec_review", "spec_review", "lane"), otelOpts(t))
+	if got := partsUsage(t, db); !equalStrings(got, " 1", "lane 1", "spec_review 2") {
+		t.Errorf("usage per part = %v, want [ 1, lane 1, spec_review 2]", got)
+	}
+}
+
+// TestUsageOfAPartThatMovedIsPruned proves that a later pass whose window moved every message
+// out of the empty part leaves no stale row behind: the tokens count once.
+func TestUsageOfAPartThatMovedIsPruned(t *testing.T) {
+	db := openDB(t)
+	opt := otelOpts(t)
+	process(t, db, partedSess("", ""), opt)
+	process(t, db, partedSess("spec_review", "spec_review"), opt)
+	if got := partsUsage(t, db); !equalStrings(got, "spec_review 2") {
+		t.Errorf("usage per part = %v, want [spec_review 2]", got)
+	}
+}
+
 func TestSessionInBothSourcesCountsOnce(t *testing.T) {
 	const onlySID = "sess-transcript-only"
 	orders := map[string]func(t *testing.T, db *sql.DB, opt Options){

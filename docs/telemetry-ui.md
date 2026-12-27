@@ -61,7 +61,22 @@ volle filter geldt voor Components en Trajectories; Timeline en Coverage nemen a
   `issue_conflict`, als `review_runs_unlinked_<reden>`),
   trajecten vóór het cohort van een review, zonder inzet, kosten, route, gebied of PR-grootte,
   buiten de afloop (lopend of zonder herstelmeting) of buiten de lane-, model- of
-  harnessvergelijking, en wat helemaal niet gemeten wordt.
+  harnessvergelijking, en wat helemaal niet gemeten wordt. De regel `sessions_no_chain_skill` telt
+  sessies met OTel-gebruik die op een traject staan maar waarin geen ketenskill is vastgelegd:
+  hun gebruik heeft ketenonderdeel `""` en valt buiten de reviewkosten.
+
+### Interactieve reviews
+
+De hook `session-chain-check` legt per sessie vast welke ketenskill wanneer begon. De OTel-pas
+deelt het gebruik van de sessie daarmee in tijdvensters in, en schrijft het per model en per
+ketenonderdeel in `usage` (`chain_part`). Een traject met interactief gebruik onder `spec_review`
+of `plan_review` staat in het reviewblok bij *with*, ook zonder `review_runs`-rij. De maat
+`review_cost` (`Group.ReviewCost`) telt in die groep de kosten van dat ketenonderdeel; in elke
+andere groep is hij *not applicable*. Let op: `review_cost` telt alle trajecten in *with*, ook
+lopende, terwijl de andere kostenmaten alleen afgesloten trajecten tellen. Zolang geen enkel
+traject in *with* kosten per ketenonderdeel heeft, blijft de reden `not measured — review costs are not recorded`.
+Een ketenonderdeel loopt door tot de volgende ketenskill: werk ertussen (zoals het schrijven van het plan na `lighthouse-review-spec`) telt in dat onderdeel mee, dus `review_cost` kan te hoog uitvallen.
+Zie [telemetry-bronnen](telemetry-bronnen.md) voor de tijdvensters.
 
 ### Reviewrecords zonder traject en het startpunt
 
@@ -85,8 +100,10 @@ maat over minder dan vijf eenheden staat grijs met *too few* en de eenheid: *tra
 *reviews* bij Found, *decided findings* bij Adopted (besluit) en *adopted findings* bij Adopted (verwerkt). Vast *not measured*
 zijn:
 
-- de **reviewkosten**: een review legt zijn tokens niet apart vast, dus wat een plan- of
-  specreview kost is niet te scheiden van de rest van het traject (`review costs: not recorded`);
+- de **reviewkosten** zijn maar deels gemeten: een interactieve plan- of specreview legt zijn tokens
+  nu apart vast, per ketenonderdeel (zie *Interactieve reviews* hierboven), maar de Codex-review
+  niet. De regel `not measured — review costs are not recorded` in Coverage blijft daarom staan en is voor het
+  interactieve deel verouderd;
 - `task_review`: een SDD-ledger komt alleen met een handmatige `review-index --ledger` in de
   database en heeft geen besluit per bevinding;
 - `final_review` en `test_gate`: geen bron in deze milestone; `pr_review` heeft er een (de

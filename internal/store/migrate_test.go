@@ -78,8 +78,8 @@ func TestMigrateTwice(t *testing.T) {
 	if !reflect.DeepEqual(schema1, schema2) || v1 != v2 {
 		t.Errorf("schema changed on second open:\n%v (v%d)\n%v (v%d)", schema1, v1, schema2, v2)
 	}
-	if v2 != 46 {
-		t.Errorf("user_version = %d, want 46", v2)
+	if v2 != 47 {
+		t.Errorf("user_version = %d, want 47", v2)
 	}
 	assertTwiceTables(t, s.DB)
 	assertTwiceColumns(t, s.DB)
@@ -1826,8 +1826,8 @@ func TestMigrate0033KeepsSessions(t *testing.T) {
 	if err := migrate(ctx, db, migrationFS); err != nil {
 		t.Fatalf("migrate to 33: %v", err)
 	}
-	if v := userVersion(t, db); v != 46 {
-		t.Fatalf("user_version = %d, want 46", v)
+	if v := userVersion(t, db); v != 47 {
+		t.Fatalf("user_version = %d, want 47", v)
 	}
 	if got := queryInt(t, db, `SELECT count(*) FROM sessions`); got != 2 {
 		t.Fatalf("sessions = %d, want 2", got)
@@ -2050,5 +2050,42 @@ func TestMigrate0043RunsPermissionDecision(t *testing.T) {
 	mustExec(t, db, `UPDATE runs SET permission_decision = 'decision:permission:s1:Edit:x', allow_rule = 'Edit(//w/x)' WHERE id = 5`)
 	if err := db.QueryRow(sel).Scan(&key, &rule, &prompt); err != nil || key.String != "decision:permission:s1:Edit:x" || rule.String != "Edit(//w/x)" {
 		t.Errorf("written run = %v/%v (err %v)", key, rule, err)
+	}
+}
+
+// 0047 gives usage a chain_part and widens both unique keys with it: an existing row keeps its
+// columns and sync_seq and gets the empty part, one owner and model may now have one row per part,
+// a second row of the same part is still refused, and a delete still leaves a tombstone.
+func TestMigrate0047UsageChainPart(t *testing.T) {
+	ctx := context.Background()
+	db := bareDB(t)
+	if err := migrate(ctx, db, migrationsBelow(t, "0047")); err != nil {
+		t.Fatalf("migrate to 0046: %v", err)
+	}
+	mustExec(t, db, `INSERT INTO trajectories (id, repo, issue, created_at) VALUES (1, 'o/r', 7, 't0')`)
+	mustExec(t, db, `INSERT INTO runs (id, repo, issue, session_id, mode, trigger, trigger_key, attempt, started_at, trajectory_id)
+		VALUES (41, 'o/r', 7, 's1', 'start', 'handoff', 'start:7', 1, 't0', 1)`)
+	mustExec(t, db, `INSERT INTO sessions (id, source, source_id, recorded_at, repo, harness, session_key, transcript_path,
+		trajectory_id, link_basis, started_at) VALUES (2, 'otel', 'otel:k', 'r', 'o/r', 'claude-code', 'k', '/p', 1, 'branch', 't0')`)
+	mustExec(t, db, `INSERT INTO usage (source, source_id, recorded_at, session_id, model, input_tokens, cost, cost_kind)
+		VALUES ('otel', 'u1', 'r', 2, 'm', 7, 0.5, 'reported')`)
+	seq := queryInt(t, db, `SELECT sync_seq FROM usage WHERE source_id = 'u1'`)
+	if err := migrate(ctx, db, migrationFS); err != nil {
+		t.Fatalf("migrate to latest: %v", err)
+	}
+	if got := queryInt(t, db, `SELECT count(*) FROM usage WHERE source_id = 'u1' AND chain_part = '' AND session_id = 2
+		AND input_tokens = 7 AND cost = 0.5 AND cost_kind = 'reported' AND sync_seq = ?`, seq); got != 1 {
+		t.Error("usage row u1 changed by 0047")
+	}
+	const sess = `INSERT INTO usage (source, source_id, recorded_at, session_id, model, chain_part) VALUES ('otel', ?, 'r', 2, 'm', ?)`
+	mustExec(t, db, sess, "u2", "spec_review")
+	wantFail(t, db, "duplicate (session_id, model, chain_part)", sess, "u3", "spec_review")
+	const run = `INSERT INTO usage (source, source_id, recorded_at, run_id, model, chain_part) VALUES ('w', ?, 'r', 41, 'm', ?)`
+	mustExec(t, db, run, "r1", "")
+	mustExec(t, db, run, "r2", "lane")
+	wantFail(t, db, "duplicate (run_id, model, chain_part)", run, "r3", "lane")
+	mustExec(t, db, `DELETE FROM usage WHERE source_id = 'u2'`)
+	if got := queryInt(t, db, `SELECT count(*) FROM sync_tombstones WHERE tbl = 'usage' AND source_id = 'u2'`); got != 1 {
+		t.Errorf("usage tombstones = %d, want 1", got)
 	}
 }
