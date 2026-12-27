@@ -22,29 +22,21 @@ import type { Highlight } from '@/lib/priorities/highlight'
 import { planMove } from '@/lib/priorities/moves'
 import { assignColors, NO_MILESTONE_COLOR } from '@/lib/priorities/palette'
 import { loadPrefs, savePrefs, type ViewId } from '@/lib/priorities/prefs'
+import { useRepoFilter } from '@/lib/repoFilter'
 import { DepsView } from './DepsView'
 import { MilestonesView } from './MilestonesView'
 import { Toolbar } from './Toolbar'
 import { StatusView } from './StatusView'
 
-// The chosen repos among `slugs`: null = every repo; a stored slug that no longer exists is ignored.
-function chosenRepos(stored: string[] | null, slugs: string[]): Set<string> {
-  return new Set(stored === null ? slugs : slugs.filter((s) => stored.includes(s)))
-}
-
 // What the tab says while none of the selected repos has data to show and one of them still loads,
 // refreshes or failed: the views would claim an emptiness that may not hold (UI-16).
 const PENDING = { what: 'Nothing yet in the repos read so far.', next: 'A repo that is still loading or failed to refresh is named above.' }
 
-// Whether a stored choice names only slugs the server no longer knows: it then counts as all on.
-function onlyStale(stored: string[] | null, slugs: string[]): boolean {
-  return slugs.length > 0 && stored !== null && stored.length > 0 && !stored.some((s) => slugs.includes(s))
-}
-
 export function PrioritiesTab(): JSX.Element {
   const [prefs, setPrefs] = useState(loadPrefs)
-  // The server reads only the chosen repos; null = every repo, [] = none.
-  const { data, error, isPending } = usePriorities(prefs.repos)
+  // The server reads every repo except the hidden ones.
+  const { hidden, toggle: toggleRepo, setAll: setAllRepos } = useRepoFilter()
+  const { data, error, isPending } = usePriorities(hidden)
   // A passing look, like the lit chain of the graph: it outlives a change of view, not of page.
   const [highlight, setHighlight] = useState<Highlight | null>(null)
   // On window, after every listener on document: an open menu or a lit chain takes Escape first and
@@ -63,9 +55,7 @@ export function PrioritiesTab(): JSX.Element {
   // Every configured repo, from the sources: a repo switched off or without items stays a chip.
   const sources = useMemo(() => data?.sources ?? [], [data])
   const slugs = useMemo(() => sources.map((s) => s.slug), [sources])
-  // Adjusting the state here, during render, reads every repo at once instead of showing none first.
-  if (onlyStale(prefs.repos, slugs)) setPrefs({ ...prefs, repos: null })
-  const selected = useMemo(() => chosenRepos(prefs.repos, slugs), [prefs.repos, slugs])
+  const selected = useMemo(() => new Set(slugs.filter((s) => !hidden.includes(s))), [hidden, slugs])
   // Every open milestone of every repo in the answer plus the backlog key. A stored key of a repo
   // outside the answer is kept, so that repo keeps its choices; one of a milestone that no longer
   // exists is ignored.
@@ -112,15 +102,6 @@ export function PrioritiesTab(): JSX.Element {
     setPrefs(next)
     savePrefs(next)
   }
-  const toggleRepo = (slug: string) => {
-    const set = new Set(selected)
-    if (set.has(slug)) set.delete(slug)
-    else set.add(slug)
-    update({ ...prefs, repos: slugs.filter((s) => set.has(s)) })
-  }
-  // All on is stored as null, as on first load; none is an empty list.
-  const allRepos = (on: boolean) => update({ ...prefs, repos: on ? null : [] })
-
   const storeMilestones = (set: ReadonlySet<string>) => {
     // Only the switched-off ones are stored, so milestones that appear later start on. A click
     // changes only keys of repos in the answer; the keys of other repos stay as they were.
@@ -194,7 +175,7 @@ export function PrioritiesTab(): JSX.Element {
               repos={slugs}
               selected={selected}
               onToggleRepo={toggleRepo}
-              onAllRepos={allRepos}
+              onAllRepos={(on) => setAllRepos(slugs, on)}
               milestoneChips={milestoneChips}
               milestoneSelected={milestoneSelected}
               onToggleMilestone={toggleMilestone}

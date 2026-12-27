@@ -71,8 +71,11 @@ so far.* in plaats van een lege weergave. Een mislukte bouw laat de laatste goed
   laadfout, dubbele slug; dan staat het configuratiepad als slug) is `failed`, behalve als hij
   ook niet gevraagd is: dan `off`. Zonder enige geconfigureerde repo is het antwoord 503.
 - **Parameters.** `/api/priorities?repos=a/b,c/d` vraagt alleen die repo's; alleen de letterlijke
-  waarde `none` betekent geen enkele, een lege lijst betekent alle. `/api/inbox?hidden=a/b` vraagt
-  alle repo's behalve die. Een onbekende slug wordt genegeerd.
+  waarde `none` betekent geen enkele, een lege lijst betekent alle. `?hidden=a/b`, op `/api/priorities`
+  en `/api/inbox`, laat die repo's weg. Een onbekende slug wordt genegeerd.
+- **Repofilter.** Inbox en Priorities delen één filter *Repos* (`web/src/lib/repoFilter.ts`): een
+  wijziging op het ene tabblad geldt ook op het andere, en in andere browsertabs. De browser bewaart de
+  uitgezette repo's in `localStorage` onder `lighthouse.repos`, dus een nieuwe repo staat aan.
 - **Forge-aanroepen.** In `serve` een plafond van 8 gelijktijdige aanroepen per repo en 16 samen,
   10 s per aanroep inclusief de body; in de CLI en de tick 30 s per aanroep. Een bouw heeft 60 s
   per repo en soort (`BuildTimeout`). Elke afgeronde bouw schrijft een logregel (repo, soort, duur,

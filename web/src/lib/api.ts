@@ -251,9 +251,8 @@ export async function doneInbox(req: InboxDoneRequest): Promise<void> {
 }
 
 // `repos` null = every repo (no parameter), [] = no repo (`none`).
-export async function fetchPriorities(repos: string[] | null, signal?: AbortSignal): Promise<PrioritiesData> {
-  const params = repos === null ? undefined : { repos: repos.length === 0 ? 'none' : repos.join(',') }
-  const res = await call(() => getPriorities(params, { signal }))
+export async function fetchPriorities(hidden: string[], signal?: AbortSignal): Promise<PrioritiesData> {
+  const res = await call(() => getPriorities(hidden.length === 0 ? undefined : { hidden: hidden.join(',') }, { signal }))
   const body = res.data as { repos: Repo[] | null; runs: Run[] | null; waiting?: Waiting[] | null; sources?: SourceStatus[] | null }
   return {
     repos: (body.repos ?? []).map((r) => ({

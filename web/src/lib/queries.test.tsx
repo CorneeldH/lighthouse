@@ -179,11 +179,11 @@ describe('usePriorities', () => {
       <QueryClientProvider client={client}>{children}</QueryClientProvider>
     )
 
-    renderHook(() => usePriorities(null), { wrapper })
+    renderHook(() => usePriorities([]), { wrapper })
 
     await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1))
     expect(fetchMock.mock.calls[0][0]).toBe('/api/priorities')
-    expect(intervalOf(client, ['priorities', null])).toBe(FORGE_INTERVAL_MS)
+    expect(intervalOf(client, ['priorities', []])).toBe(FORGE_INTERVAL_MS)
   })
 
   it('polls fast while a requested repo still loads, and not for another repo', async () => {
@@ -194,13 +194,13 @@ describe('usePriorities', () => {
     const wrapper = ({ children }: { children: ReactNode }) => (
       <QueryClientProvider client={client}>{children}</QueryClientProvider>
     )
-    const interval = async (repos: string[]) => {
-      const view = renderHook(() => usePriorities(repos), { wrapper })
+    const interval = async (hidden: string[]) => {
+      const view = renderHook(() => usePriorities(hidden), { wrapper })
       await vi.waitFor(() => expect(view.result.current.isSuccess).toBe(true))
-      return intervalOf(client, ['priorities', repos])
+      return intervalOf(client, ['priorities', hidden])
     }
-    expect(await interval(['a/x'])).toBe(2000)
-    expect(await interval(['a/y'])).toBe(FORGE_INTERVAL_MS)
+    expect(await interval(['a/y'])).toBe(2000)
+    expect(await interval(['a/x'])).toBe(FORGE_INTERVAL_MS)
     client.clear()
   })
 
@@ -211,23 +211,23 @@ describe('usePriorities', () => {
     const wrapper = ({ children }: { children: ReactNode }) => (
       <QueryClientProvider client={client}>{children}</QueryClientProvider>
     )
-    const view = renderHook(() => usePriorities(null), { wrapper })
+    const view = renderHook(() => usePriorities([]), { wrapper })
     await vi.waitFor(() => expect(view.result.current.isSuccess).toBe(true))
-    expect(intervalOf(client, ['priorities', null])).toBe(2000)
+    expect(intervalOf(client, ['priorities', []])).toBe(2000)
     client.clear()
   })
 
   it.each([
-    [['a/x'], '/api/priorities?repos=a%2Fx'],
-    [[], '/api/priorities?repos=none'],
-  ])('usePriorities(%j) reads %s', async (repos, url) => {
+    [['a/x'], '/api/priorities?hidden=a%2Fx'],
+    [[], '/api/priorities'],
+  ])('usePriorities(%j) reads %s', async (hidden, url) => {
     const fetchMock = vi.fn().mockImplementation(() => Promise.resolve(json({ repos: [], runs: [] })))
     vi.stubGlobal('fetch', fetchMock)
     const client = newQueryClient()
     const wrapper = ({ children }: { children: ReactNode }) => (
       <QueryClientProvider client={client}>{children}</QueryClientProvider>
     )
-    renderHook(() => usePriorities(repos), { wrapper })
+    renderHook(() => usePriorities(hidden), { wrapper })
     await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1))
     expect(fetchMock.mock.calls[0][0]).toBe(url)
     client.clear()
@@ -246,9 +246,9 @@ describe('usePriorities', () => {
     const wrapper = ({ children }: { children: ReactNode }) => (
       <QueryClientProvider client={client}>{children}</QueryClientProvider>
     )
-    const view = renderHook(({ repos }) => usePriorities(repos), { wrapper, initialProps: { repos: FIRST } })
+    const view = renderHook(({ hidden }) => usePriorities(hidden), { wrapper, initialProps: { hidden: ['a/y'] } })
     await vi.waitFor(() => expect(view.result.current.isSuccess).toBe(true))
-    view.rerender({ repos: BOTH })
+    view.rerender({ hidden: [] })
     await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2))
     expect(view.result.current.data?.repos.map((r) => r.slug)).toEqual(FIRST)
     await act(async () => finish(json(prioritiesBody(Object.fromEntries(BOTH.map((r) => [r, '']))))))
@@ -288,7 +288,7 @@ describe('useInbox', () => {
   })
 })
 
-const ALL = [...queryKeys.priorities, null]
+const ALL = [...queryKeys.priorities, []]
 
 // The refetch interval the observer of a query computes from its current state.
 function intervalOf(client: ReturnType<typeof newQueryClient>, queryKey: unknown[]) {
@@ -344,7 +344,7 @@ function renderRanks() {
   const wrapper = ({ children }: { children: ReactNode }) => (
     <QueryClientProvider client={client}>{children}</QueryClientProvider>
   )
-  const view = renderHook(() => ({ priorities: usePriorities(null), ranks: useMilestoneRanks() }), { wrapper })
+  const view = renderHook(() => ({ priorities: usePriorities([]), ranks: useMilestoneRanks() }), { wrapper })
   return { client, ...view }
 }
 

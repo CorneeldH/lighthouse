@@ -3936,6 +3936,16 @@
               "description": "Comma-separated repo slugs to read; absent or empty is every repo, none is no repo. An unknown slug is ignored.",
               "type": "string"
             }
+          },
+          {
+            "description": "Comma-separated repo slugs to leave out of repos, so a new repo shows. An unknown slug is ignored.",
+            "explode": false,
+            "in": "query",
+            "name": "hidden",
+            "schema": {
+              "description": "Comma-separated repo slugs to leave out of repos, so a new repo shows. An unknown slug is ignored.",
+              "type": "string"
+            }
           }
         ],
         "responses": {
