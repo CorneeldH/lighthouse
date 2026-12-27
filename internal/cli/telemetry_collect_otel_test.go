@@ -314,3 +314,25 @@ func TestCollectOtelLinksByWindowBranch(t *testing.T) {
 		t.Errorf("session = %v, want [9|branch||-]", got)
 	}
 }
+
+// A corrupt windows file counts as no windows: the session is still processed and its usage kept.
+// (A session key with a slash still fails in collect.Process, on the observations sidecar: that
+// is older than the windows and not this test's subject.)
+func TestCollectOtelCorruptWindowsDoNotLoseSession(t *testing.T) {
+	r := newOtelRig(t)
+	r.collect() // creates the database
+	r.storeOtelEvent(otel.Event{SourceID: "c:1", Harness: "claude-code", SessionKey: "sess-corrupt", Model: "claude-sonnet-5-5"})
+	if err := os.MkdirAll(r.state, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(r.state, "sess-corrupt.windows.json"), []byte("{not json"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	r.collect()
+	if got := r.query(`SELECT session_key FROM sessions WHERE session_key = 'sess-corrupt'`); len(got) != 1 {
+		t.Errorf("sessions = %v, want sess-corrupt written", got)
+	}
+	if st := r.query(otelStatusQuery); len(st) != 1 || strings.Contains(st[0], "errors") {
+		t.Errorf("otel status = %v, want no errors", st)
+	}
+}

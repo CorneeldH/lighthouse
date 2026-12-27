@@ -213,9 +213,7 @@ func processOtelSession(ctx context.Context, st *store.Store, repo repoconfig.Re
 		Name: otelSource, Harness: ref.Harness, KeepLink: true, ChainPart: attrs.ChainPart,
 		MTime: now, Recorded: now,
 	}
-	if err := applyWindows(opt, ref, attrs, &src); err != nil {
-		return true, err
-	}
+	applyWindows(opt, ref, attrs, &src)
 	out, err := collect.Process(ctx, st.DB, src, opt)
 	if err != nil {
 		return true, err // a status line of the otel pass, never a failed transcript
@@ -227,17 +225,18 @@ func processOtelSession(ctx context.Context, st *store.Store, repo repoconfig.Re
 
 // applyWindows reads the windows the session-chain hook wrote for the session and fills from
 // them what the events lack: the chain part of each message, and, without lighthouse.issue, the
-// issue the branch of the first window names. Without both the session stays unlinked.
-func applyWindows(opt collect.Options, ref otel.SessionRef, attrs otel.Attrs, src *collect.Source) error {
+// issue the branch of the first window names. Without both the session stays unlinked. Windows
+// that cannot be read (a corrupt file, a session key that is no file name, as with Codex and
+// OpenCode) count as no windows: the session is still processed, only without chain parts.
+func applyWindows(opt collect.Options, ref otel.SessionRef, attrs otel.Attrs, src *collect.Source) {
 	ws, err := collect.ReadWindows(opt.StateDir, ref.SessionKey)
 	if err != nil {
-		return err
+		ws = nil
 	}
 	collect.AssignChainParts(src.Reading, ws, attrs.ChainPart)
 	if attrs.Issue == 0 && !collect.LinkByFirstWindow(src.Reading, ws, opt.DefaultBranch) {
 		src.Unlinked = unlinkedNoIssue
 	}
-	return nil
 }
 
 // otelSessionsToProcess lists every session with events without --since-last. With it, the
