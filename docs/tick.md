@@ -1652,9 +1652,9 @@ vervallen. Een issue is *uitvoerend* als zijn laatste Handoff een `next` heeft b
   item houdt zijn plek en het overzicht toont het onder *Waiting on issue*. Latere ticks schrijven niets
   zolang de blokkade duurt. De run en de werkplek blijven staan. Een issue in de spec-fase blijft
   staan; de blokkade hindert pas bij een plan of bij uitvoering, dus de plan-handoff is een parkeerreden. Parkeren vervangt een label
-  `blocked_external` (één blokkadelabel per issue, `blocked_issue` wint); het issue komt zonder dat
-  label terug naar Controller.
-- **Afmaken.** Slaagt de comment maar mislukt het label of de boardwijziging, dan eindigt tick met
+  `blocked_external` (één blokkadelabel per issue, `blocked_issue` wint); het issue blijft op Controller
+  zonder dat label.
+- **Afmaken.** Slaagt de comment maar mislukt het label, dan eindigt tick met
   exitcode 1 en bewaart hij de vingerafdruk van de repo niet. De volgende tick ziet zijn eigen
   Geparkeerd als laatste beurt en zet het label alleen opnieuw (`hold`). Hij post nooit een
   tweede Geparkeerd. Een halve parkering (comment gepost, label niet) wordt zo hersteld.
@@ -1676,9 +1676,15 @@ vervallen. Een issue is *uitvoerend* als zijn laatste Handoff een `next` heeft b
   van een andere auteur, of met een Geparkeerd dat op Controller blijft) raakt lighthouse nooit aan: een `To do` dat
   een mens zette blijft staan.
 - **Bekende rest.** De gedeelde uitzondering van #1004 in `internal/issuestate` (`boardgate.go`,
-  `controllerBlocker` en `MayActivate`) telt een geparkeerde blocker op Controller nog als actief; alleen
-  `lighthouse triage` (`Target.SoleActive`) telt hem niet meer. Een `forge issue status`, `board-start` of
-  dependabot-repair voor een issue met zo'n blocker wordt dus nog geweigerd.
+  `controllerBlocker` en `MayActivate`) laat één actieve blocker door die op Controller staat, dus ook een
+  geparkeerde; alleen `lighthouse triage` (`Target.SoleActive`) telt een geparkeerde blocker niet meer als
+  actief. Een `forge issue status` of dependabot-repair voor een issue met zo'n blocker wordt daarom niet
+  geweigerd maar doorgelaten. `board-start` gebruikt die uitzondering niet voor een geparkeerd issue op
+  Controller: dat gaat pas naar In progress als geen enkele voorganger meer actief is, en een mislukte
+  blockerlezing houdt het vast. Voor een issue op To do of On hold geldt de uitzondering daar nog wel.
+  Een fix-pr-run op een geparkeerd item houdt het label: `keptUnpark` doet niets zolang er een
+  fix-pr-start is, dus zo'n run draait met `blocked_issue` aan en het label gaat er pas af in een tick
+  zonder fix-pr-start.
 - **Legacy `On hold`.** Een bestaand `On hold`-issue met een eigen Geparkeerd wordt nog steeds naar
   Controller teruggezet, maar niets schrijft `On hold` meer; een mens op `On hold` blijft ongemoeid.
   Migratie van bestaande `On hold`-issues is een apart issue. `On hold` is geen verplichte

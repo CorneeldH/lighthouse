@@ -41,7 +41,7 @@ draagt, een vertrouwde auteur heeft, en precies één open blokkeerder heeft die
 is een blokkeerder met de boardstatus `Controller`, of met een open run in dezelfde repo; de boardstatus `In
 progress` telt op zichzelf niet (een open run van de blokkeerder in deze repo wel). Het blokkadelabel blijft staan, er volgt altijd een `🤖 Handoff` (ook bij
 `wait_for_night = false`), en het issue telt mee in `max_forwarded`. De tick parkeert zo'n
-doorzetting zolang de blokkeerder actief is en zet het issue terug naar `Controller` zodra die
+doorzetting zolang de blokkeerder actief is en laat het issue op `Controller` staan en haalt het label weg zodra die
 klaar is. Poort 0 is alleen nog `blocked_external` of een blokkadelabel zonder open
 relatie (lapsed, unlinked); die houden hun status en krijgen alleen de comment, net als poort 1.
 Poort 4c krijgt de comment met ontwerpvragen, elk met opties en een aanbevolen optie, en het label
