@@ -185,6 +185,7 @@ export function Toolbar({
           onToggle={onToggleRepo}
           onSelectAll={() => onAllRepos(true)}
           onSelectNone={() => onAllRepos(false)}
+          nameSelected
         />
         {view === 'deps' && milestoneFilter}
         {view === 'deps' && <Segments label="Sort" options={SORTS} value={depsOrder} onChange={onDepsOrder} />}

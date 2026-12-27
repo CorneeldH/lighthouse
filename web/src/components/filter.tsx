@@ -31,7 +31,7 @@ function chipClass(on: boolean): string {
 }
 
 const TRIGGER =
-  'inline-flex min-h-6 items-center gap-1.5 rounded-md border border-outline px-2 py-0.5 text-xs font-medium text-on-surface hover:bg-surface-container-low data-popup-open:bg-surface-container-high pointer-coarse:min-h-11 pointer-coarse:min-w-11'
+  'inline-flex min-h-6 items-center gap-1.5 rounded-md border border-outline px-2 py-0.5 text-left text-xs font-medium text-on-surface hover:bg-surface-container-low data-popup-open:bg-surface-container-high pointer-coarse:min-h-11 pointer-coarse:min-w-11'
 
 // A control group with its visible name; the name is also the accessible name of the group.
 export function Labeled({ label, children }: { label: string; children: (id: string) => ReactNode }): JSX.Element {
@@ -59,11 +59,16 @@ function Chip({ on, onClick, children }: { on: boolean; onClick: () => void; chi
   )
 }
 
-// What the trigger says: the reader sees how much of the filter is on without opening it.
-function filterSummary(on: number, total: number): string {
-  if (on === total) return `All (${total})`
-  if (on === 0) return 'None'
-  return `${on} of ${total}`
+// What the trigger says: the reader sees how much of the filter is on without opening it, and with
+// `names` also which options, up to FILTER_CHIP_LIMIT of them.
+function filterSummary(on: FilterOption[], total: number, names: boolean): string {
+  if (on.length === total) return `All (${total})`
+  if (on.length === 0) return 'None'
+  const count = `${on.length} of ${total}`
+  if (!names) return count
+  const rest = on.length - FILTER_CHIP_LIMIT
+  const shown = on.slice(0, FILTER_CHIP_LIMIT).map((o) => o.label).join(', ')
+  return `${count}: ${shown}${rest > 0 ? ` +${rest} more` : ''}`
 }
 
 interface MultiFilterProps {
@@ -73,11 +78,13 @@ interface MultiFilterProps {
   onToggle: (key: string) => void
   onSelectAll: () => void
   onSelectNone: () => void
+  // Name the options that are on in the dropdown trigger: for a filter with short labels.
+  nameSelected?: boolean
 }
 
 // A multi-select filter under a visible name. Up to FILTER_CHIP_LIMIT options it is a row of filter
 // chips; above that a dropdown with a checkbox per option and Select all / Select none (UI-31).
-export function MultiFilter({ label, options, selected, onToggle, onSelectAll, onSelectNone }: MultiFilterProps): JSX.Element {
+export function MultiFilter({ label, options, selected, onToggle, onSelectAll, onSelectNone, nameSelected = false }: MultiFilterProps): JSX.Element {
   const summaryId = useId()
   if (options.length <= FILTER_CHIP_LIMIT) {
     return (
@@ -95,20 +102,22 @@ export function MultiFilter({ label, options, selected, onToggle, onSelectAll, o
       </Labeled>
     )
   }
-  const on = options.filter((o) => selected.has(o.key)).length
+  const on = options.filter((o) => selected.has(o.key))
   return (
     <Labeled label={label}>
       {(id) => (
         <DropdownMenu>
           <DropdownMenuTrigger aria-labelledby={`${id} ${summaryId}`} className={TRIGGER}>
-            <span id={summaryId}>{filterSummary(on, options.length)}</span>
-            <ChevronDown aria-hidden className="size-3" />
+            <span id={summaryId} className="min-w-0 wrap-anywhere">
+              {filterSummary(on, options.length, nameSelected)}
+            </span>
+            <ChevronDown aria-hidden className="size-3 shrink-0" />
           </DropdownMenuTrigger>
           <DropdownMenuContent aria-label={label}>
-            <DropdownMenuItem closeOnClick={false} disabled={on === options.length} onClick={onSelectAll}>
+            <DropdownMenuItem closeOnClick={false} disabled={on.length === options.length} onClick={onSelectAll}>
               Select all
             </DropdownMenuItem>
-            <DropdownMenuItem closeOnClick={false} disabled={on === 0} onClick={onSelectNone}>
+            <DropdownMenuItem closeOnClick={false} disabled={on.length === 0} onClick={onSelectNone}>
               Select none
             </DropdownMenuItem>
             <DropdownMenuSeparator />
