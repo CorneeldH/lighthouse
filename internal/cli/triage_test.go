@@ -25,6 +25,7 @@ import (
 	"github.com/CorneeldH/lighthouse/internal/forge/forgetest"
 	"github.com/CorneeldH/lighthouse/internal/repoconfig"
 	"github.com/CorneeldH/lighthouse/internal/runs"
+	"github.com/CorneeldH/lighthouse/internal/store"
 	tri "github.com/CorneeldH/lighthouse/internal/triage"
 )
 
@@ -264,10 +265,16 @@ func answer(route string, gate int, sub string) string {
 	return answerWith(route, gate, sub, nil)
 }
 
+// estimateOf is a valid estimate field of the given size.
+func estimateOf(size string) map[string]any { return map[string]any{"size": size, "reason": ""} }
+
 func answerWith(route string, gate int, sub string, extra map[string]any) string {
 	m := map[string]any{"route_line": route, "gate": gate, "sub": sub, "redundancy": "none",
 		"redundancy_issue": 0, "redundancy_evidence": "", "headless": true, "headless_reason": "",
-		"design_questions": []any{}}
+		"design_questions": []any{},
+		"estimate_dev":     estimateOf("S"),
+		"estimate_agent":   estimateOf("XS"),
+		"estimate_lead":    estimateOf("M")}
 	for k, v := range extra {
 		m[k] = v
 	}
@@ -1716,8 +1723,111 @@ func TestApplyForwardRefusesActiveBlocker(t *testing.T) {
 		{Repo: "o/r", Issue: 6, State: "OPEN", Status: "Controller"},
 	}}
 	g := &repoGather{repo: repoconfig.Repo{Slug: "o/r"}}
-	step, err := (&round{}).apply(context.Background(), g, f, tri.Outcome{Row: tri.RowForward, Comment: "c"}, tri.Target{Repo: "o/r"})
+	_, step, err := (&round{}).apply(context.Background(), g, f, tri.Outcome{Row: tri.RowForward, Comment: "c"}, tri.Target{Repo: "o/r"})
 	if !errors.Is(err, errBlocked) || step != "blocked" {
 		t.Errorf("apply = %q, %v; want step blocked, errBlocked", step, err)
+	}
+}
+
+// estimates reads the stored estimates of issue n of o/r from the round's database.
+func (fx *triageFix) estimates(t *testing.T, n int) []tri.StoredEstimate {
+	t.Helper()
+	st, err := store.OpenShared(context.Background(), fx.db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	got, err := tri.LoadEstimates(context.Background(), st.DB, "o/r", n)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return got
+}
+
+func TestTriageStoresEstimate(t *testing.T) {
+	fx := triageFixture(t, triageToml)
+	fx.issue(7, "2-area:cli")
+	fx.onBoard(7, "t1", nil)
+	fx.judge.answers[7] = forward(7)
+	if _, errOut, err := fx.run(triageOpts{}); err != nil {
+		t.Fatalf("first round = %v\n%s", err, errOut)
+	}
+	got := fx.estimates(t, 7)
+	if len(got) != 1 || got[0].Version != 1 || got[0].Model != "opus" || len(got[0].Estimate) != 3 {
+		t.Fatalf("estimates after round 1 = %+v, want one version 1 of three clocks with model opus", got)
+	}
+
+	// A person moved the issue back to the first column and removed the triage comments.
+	delete(fx.srv.Comments, 7)
+	fx.srv.BoardNodes[0] = boardNode("PVTI_7", "t1", issueContent(7, "Issue 7", nil))
+	if _, errOut, err := fx.run(triageOpts{}); err != nil {
+		t.Fatalf("second round = %v\n%s", err, errOut)
+	}
+	got = fx.estimates(t, 7)
+	if len(got) != 2 || got[1].Version != 2 {
+		t.Fatalf("estimates after round 2 = %+v, want versions 1 and 2", got)
+	}
+}
+
+func TestTriageDryRunStoresNothing(t *testing.T) {
+	fx := triageFixture(t, triageToml)
+	fx.issue(7, "2-area:cli")
+	fx.onBoard(7, "t1", nil)
+	fx.judge.answers[7] = forward(7)
+	if _, errOut, err := fx.run(triageOpts{DryRun: true}); err != nil {
+		t.Fatalf("triage = %v\n%s", err, errOut)
+	}
+	if got := fx.estimates(t, 7); len(got) != 0 {
+		t.Errorf("estimates after a dry run = %+v, want none", got)
+	}
+}
+
+func TestTriageEstimateFailureDoesNotStopTriage(t *testing.T) {
+	fx := triageFixture(t, triageToml)
+	fx.issue(7, "2-area:cli")
+	fx.onBoard(7, "t1", nil)
+	fx.judge.answers[7] = forward(7)
+	dropEstimates(t, fx.db)
+
+	_, errOut, err := fx.run(triageOpts{})
+	if err != nil {
+		t.Fatalf("triage = %v, want success\n%s", err, errOut)
+	}
+	assertWrites(t, fx.srv, "comment 7: "+marker4b, "comment 7: "+robotHO, "SetStatus PVTI_7 c1")
+	if !strings.Contains(errOut, "lighthouse: triage o/r#7: estimate: ") {
+		t.Errorf("errOut = %q, want an estimate line for #7", errOut)
+	}
+	if !strings.HasSuffix(errOut, summary(1, 1, 1, 0, 0, 0, 0, 0, 0)) {
+		t.Errorf("errOut = %q, want a summary without errors", errOut)
+	}
+}
+
+// A later step failing after the comment was placed still stores the estimate: the comment
+// shows it, so the table must hold it.
+func TestTriageEstimateStoredWhenLaterStepFails(t *testing.T) {
+	fx := triageFixture(t, triageToml)
+	fx.issue(7, "2-area:cli")
+	fx.onBoard(7, "t1", nil)
+	fx.judge.answers[7] = forward(7)
+	fx.srv.Fail = map[string]int{"PATCH /users/o/projectsV2/3/items/5000": 500}
+
+	_, errOut, err := fx.run(triageOpts{})
+	if exitCode(err) != 2 || !strings.Contains(errOut, "lighthouse: triage o/r#7: status: ") {
+		t.Fatalf("triage = %v, want a failed status step\n%s", err, errOut)
+	}
+	if got := fx.estimates(t, 7); len(got) != 1 {
+		t.Errorf("estimates = %+v, want the one of the placed comment", got)
+	}
+}
+
+func dropEstimates(t *testing.T, db string) {
+	t.Helper()
+	st, err := store.OpenShared(context.Background(), db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = st.Close() }()
+	if _, err := st.DB.Exec(`DROP TABLE triage_estimates`); err != nil {
+		t.Fatal(err)
 	}
 }

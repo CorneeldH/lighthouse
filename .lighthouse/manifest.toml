@@ -190,7 +190,7 @@ kind = "file"
 path = ".agents/skills/lighthouse-start-issue/SKILL.md"
 package = "core"
 version = "dev"
-sha256 = "7558f38d3ed18d235ea39ae006f8a9633eea42e0d1304f09d7403b3628a018fa"
+sha256 = "8ee6d6d952084453659d7728116bba8f93c1208168bde121af138e5dd83413ed"
 
 [[unit]]
 kind = "file"
@@ -780,7 +780,7 @@ kind = "file"
 path = ".claude/skills/lighthouse-start-issue/SKILL.md"
 package = "core"
 version = "dev"
-sha256 = "06ac041b8d793b402bab2fca020b9a38ca748aae6e054e775259d12ecf087c5f"
+sha256 = "dde4b7d037f5b62724c10068c508ae51f187da68a51435bf78272d4813db27bf"
 
 [[unit]]
 kind = "file"
@@ -878,7 +878,7 @@ kind = "file"
 path = ".lighthouse/headings.toml"
 package = "core"
 version = "dev"
-sha256 = "1a3741c568decc063b12b4e0a1dfc8552a9813f5873a84b3e5847420bdab0c85"
+sha256 = "0b5f09e41a27a0bfb83652efa005ee06505c821044dbaedc43511e2ec4ef5349"
 
 [[unit]]
 kind = "file"

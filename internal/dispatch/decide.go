@@ -248,8 +248,12 @@ type Action struct {
 	// comment id of the 🤖 Vraag, and the created_at of the Vraag (close) or of the answer (a start,
 	// resume, push or push_recover on an answer: or pushanswer: key, whose CommentID is the answer).
 	// apply stores them as a trajectory event; empty on every other action.
-	EventRef string    `json:"event_ref,omitzero"`
-	EventAt  time.Time `json:"event_at,omitzero"`
+	EventRef string `json:"event_ref,omitzero"`
+	// Scores is of a resume on a human answer (#877): the kind the 🤖 Vraag's header names and the
+	// labels of each sub-question the answer names, which apply writes as question scores after
+	// the claim. nil when the header names no single kind or the answer names no sub-question.
+	Scores  *AnswerScores `json:"scores,omitempty"`
+	EventAt time.Time     `json:"event_at,omitzero"`
 	// Detail, RunReturn and TranscriptURL are of a return from the run outcomes
 	// (runCtx.returned): the parts of the detail block (apply renders them with the git stand),
 	// whether it is the return of a run with a session, and the link to its transcript with the
@@ -272,6 +276,18 @@ type Action struct {
 	// path (permissionStop): the resume prompt apply keeps on the closed row (runs.ReleasePermission),
 	// from which the next tick resumes the session (permissionResume).
 	PermissionPrompt string `json:"permission_prompt,omitempty"`
+	// PermissionTool and PermissionPath are of a permission_decide: the tool and the path (as the
+	// tool named it) of the prompt the judge decides on.
+	PermissionTool string `json:"permission_tool,omitempty"`
+	PermissionPath string `json:"permission_path,omitempty"`
+	// PermissionDecision and AllowRule are of the close apply makes of a permission_decide: the
+	// decision key it spent and, for allow, the rule the next tick resumes the session with. Both
+	// ride on the closed row (runs.ReleasePermissionAs); apply sets them, never Decide.
+	PermissionDecision string `json:"permission_decision,omitempty"`
+	AllowRule          string `json:"allow_rule,omitempty"`
+	// Allow are the allow rules of a launch (workplace.LaunchSpec.Allow): the one rule of a resume
+	// after an allow decision (permissionResume), nil for every other launch.
+	Allow []string `json:"allow,omitempty"`
 	// CleanStatus marks a merge in label mode of a PR that closes the issue: apply removes the
 	// status label after the merge. A PR that does not close it (Refs #N) leaves the label, so the
 	// open issue stays in Controller for its close-issue run.
@@ -484,7 +500,9 @@ func freesSlot(a Action) bool {
 		return a.Outcome != runs.Parked
 	case KindReturn, KindHandsQuestion, KindFinishInvestigated, KindDecisionQuestion:
 		return a.RunID != 0
-	case KindDone:
+	case KindDone, KindPermissionDecide:
+		// A permission_decide closes its run whatever the verdict: as returned for allow, as the
+		// question for human.
 		return true
 	}
 	return false
@@ -622,7 +640,10 @@ func (c issueCtx) controllerRule(out []planned, fix *fixPRStart, fixRow runs.Row
 }
 
 // settlesTurn reports whether p gives the issue back or asks a human: a Returned, a hands or
-// decisions-change Question, an investigation's verdict.
+// decisions-change Question, an investigation's verdict. A permission_decide is deliberately not
+// one: only apply knows its verdict, and its allow keeps the issue in Controller, like the close of
+// permissionStop. Its run row is still open in the history next reads, so no rule of next acts on
+// the issue in this tick either way.
 func settlesTurn(p planned) bool {
 	switch p.Kind {
 	case KindReturn, KindHandsQuestion, KindFinishInvestigated, KindDecisionQuestion:
@@ -1573,7 +1594,8 @@ func formatBytes(n int64) string {
 // help. The first such prompt of a run asks no one: permissionStop stops the session and the next
 // tick resumes it with the path, or the candidates, gather found (#942). Only a run that is itself
 // that resume asks the human for the right path in the answer, and names the run's worktree when
-// the path lies beside it (#759).
+// the path lies beside it (#759). An existing path the agent of the permission point may judge
+// (permissionDecide) goes to that judge instead of the human (#1082).
 func (c runCtx) permission() (Action, bool) {
 	p := c.pendingPermission()
 	if c.maxWait() <= 0 || p == nil || c.in.Now.Sub(p.At) < c.maxWait() {
@@ -1582,8 +1604,11 @@ func (c runCtx) permission() (Action, bool) {
 	if p.Missing && !c.permissionResumed() {
 		return c.permissionStop(p), true
 	}
+	if a, ok := c.permissionDecide(p); ok {
+		return a, true
+	}
 	// The human sets an allow rule and answers: the session must not wait at its prompt meanwhile.
-	a := c.handsQuestion("reason_permission", "`"+p.Tool+"` `"+p.Path+"`", "")
+	a := c.handsQuestion(reasonPermission, permissionArg(p), "")
 	a.Stop = true
 	if p.Missing {
 		a.Hands = "hands_permission_missing"
@@ -1592,6 +1617,14 @@ func (c runCtx) permission() (Action, bool) {
 		}
 	}
 	return a, true
+}
+
+// reasonPermission is the reason of every close on a permission prompt.
+const reasonPermission = "reason_permission"
+
+// permissionArg is the argument of reasonPermission: the tool and the path of prompt p.
+func permissionArg(p *Permission) string {
+	return "`" + p.Tool + "` `" + p.Path + "`"
 }
 
 // permissionResumed reports whether the run is itself the resume of a permission stop: its key is
@@ -1610,7 +1643,7 @@ func (c runCtx) permissionResumed() bool {
 func (c runCtx) permissionStop(p *Permission) Action {
 	a := c.closed(runs.Returned)
 	a.Stop = true
-	a.Reason, a.ReasonArg = "reason_permission", "`"+p.Tool+"` `"+p.Path+"`"
+	a.Reason, a.ReasonArg = reasonPermission, permissionArg(p)
 	a.PermissionPrompt = permissionPrompt(p, c.base.Language)
 	return a
 }
@@ -2382,6 +2415,7 @@ func (c issueCtx) resumeAnswer(q *parsed, ans Comment) (planned, bool) {
 		ref = strconv.FormatInt(ans.ID, 10)
 	}
 	a.Prompt = protocol.AnswerPrompt(q.Comment.Body, ans.Body, ref)
+	a.Scores = answerScores(q, ans)
 	return c.planned(a, parseTime(ans.CreatedAt)), true
 }
 
@@ -2594,6 +2628,10 @@ func (c issueCtx) permissionResume() (planned, bool) {
 	a.TriggerKey = triggerPermission + ":" + strconv.FormatInt(last.ID, 10)
 	a.SessionID, a.Command, a.Branch, a.Cause = last.SessionID, last.Command, last.Branch, last.Cause
 	a.Prompt = last.PermissionPrompt
+	if last.AllowRule != "" {
+		// The rule of an allow decision rides on this one launch only (#1082).
+		a.Allow = []string{last.AllowRule}
+	}
 	return c.planned(a, last.EndedAt), true
 }
 

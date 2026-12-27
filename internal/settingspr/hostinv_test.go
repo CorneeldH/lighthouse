@@ -66,6 +66,7 @@ func TestHostInventoryCoversReaders(t *testing.T) {
 		"telemetry":  hostconfig.TelemetryKeys(),
 		"agentsview": hostconfig.AgentsViewKeys(),
 		"node":       hostconfig.NodeKeys(),
+		"otel":       hostconfig.OtelCollectorKeys(),
 		"host":       config.HostKeys(),
 		"usage":      usage.ConfigKeys(),
 		"codex":      usage.CodexLimitKeys(),

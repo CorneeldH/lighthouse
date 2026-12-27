@@ -1,12 +1,15 @@
 package collect
 
 import (
+	"context"
 	"database/sql"
+	"fmt"
 	"testing"
 	"time"
 
 	"github.com/CorneeldH/lighthouse/internal/telemetry"
 	"github.com/CorneeldH/lighthouse/internal/telemetry/reading"
+	"github.com/CorneeldH/lighthouse/internal/telemetry/report"
 )
 
 const (
@@ -363,5 +366,146 @@ func TestUsageOfAPartThatMovedIsPruned(t *testing.T) {
 	process(t, db, partedSess("spec_review", "spec_review"), opt)
 	if got := partsUsage(t, db); !equalStrings(got, "spec_review 2") {
 		t.Errorf("usage per part = %v, want [spec_review 2]", got)
+	}
+}
+
+func TestSessionInBothSourcesCountsOnce(t *testing.T) {
+	const onlySID = "sess-transcript-only"
+	orders := map[string]func(t *testing.T, db *sql.DB, opt Options){
+		"transcript_first": func(t *testing.T, db *sql.DB, opt Options) {
+			process(t, db, transcriptS("main"), opt)
+			process(t, db, otelSess(otelSID, "claude-code", otelModel, 0), opt)
+		},
+		"otel_first": func(t *testing.T, db *sql.DB, opt Options) {
+			process(t, db, otelSess(otelSID, "claude-code", otelModel, 0), opt)
+			process(t, db, transcriptS("main"), opt)
+		},
+	}
+	for name, run := range orders {
+		t.Run(name, func(t *testing.T) {
+			db := openDB(t)
+			opt := otelOpts(t)
+			run(t, db, opt)
+			if n := count(t, db, `SELECT count(*) FROM sessions WHERE session_key = '`+otelSID+`'`); n != 1 {
+				t.Errorf("%d sessions, want 1", n)
+			}
+			if n := count(t, db, `SELECT count(*) FROM usage u JOIN sessions s ON s.id = u.session_id WHERE s.session_key = '`+otelSID+`'`); n != 1 {
+				t.Errorf("%d usage rows, want 1 (one model)", n)
+			}
+			if got, want := usageOf(t, db, otelSID), []string{"otel " + otelModel + " reported"}; !equalStrings(got, want...) {
+				t.Errorf("usage = %v, want %v", got, want)
+			}
+		})
+	}
+
+	t.Run("transcript_only_keeps_origin", func(t *testing.T) {
+		db := openDB(t)
+		process(t, db, source(onlySID, base.Add(4*time.Hour),
+			tline{min: 0, branch: "main"},
+			tline{min: 1, branch: "main", id: "m1", model: known, out: 50}), otelOpts(t))
+		if got, want := usageOf(t, db, onlySID), []string{"transcript " + known + " estimate"}; !equalStrings(got, want...) {
+			t.Errorf("usage = %v, want %v", got, want)
+		}
+	})
+}
+
+func TestSecondRunChangesNothing(t *testing.T) {
+	snapshot := func(db *sql.DB) [5]string {
+		var sum sql.NullString
+		if err := db.QueryRow(`SELECT group_concat(source || model || input_tokens || output_tokens || ifnull(cost,''), '|') FROM (SELECT * FROM usage ORDER BY id)`).Scan(&sum); err != nil {
+			t.Fatal(err)
+		}
+		var rows sql.NullString
+		if err := db.QueryRow(`SELECT group_concat(ifnull(started_at,'') || ' ' || ifnull(transcript_path,'') || ' ' || ifnull(source,''), '|') FROM (SELECT * FROM sessions ORDER BY id)`).Scan(&rows); err != nil {
+			t.Fatal(err)
+		}
+		return [5]string{
+			fmt.Sprint(count(t, db, `SELECT count(*) FROM sessions`)),
+			fmt.Sprint(count(t, db, `SELECT count(*) FROM usage`)),
+			fmt.Sprint(count(t, db, `SELECT count(*) FROM setups`)),
+			sum.String,
+			rows.String,
+		}
+	}
+	db := openDB(t)
+	opt := otelOpts(t)
+	pass := func() {
+		process(t, db, transcriptS("main"), opt)
+		process(t, db, otelSess(otelSID, "claude-code", otelModel, 0), opt)
+	}
+	pass()
+	before := snapshot(db)
+	pass()
+	if after := snapshot(db); after != before {
+		t.Errorf("second run changed the database: before %v, after %v", before, after)
+	}
+}
+
+// lateOtelSess is otelSess with every timestamp 9 minutes later: its first message lies 10
+// minutes after the start of transcriptS.
+func lateOtelSess() Source {
+	src := otelSess(otelSID, "claude-code", otelModel, 0)
+	shift := func(at time.Time) time.Time { return at.Add(9 * time.Minute) }
+	for i := range src.Reading.Entries {
+		src.Reading.Entries[i].At = shift(src.Reading.Entries[i].At)
+	}
+	for i := range src.Reading.Messages {
+		src.Reading.Messages[i].At = shift(src.Reading.Messages[i].At)
+	}
+	src.Reading.Started, src.Reading.Ended = shift(src.Reading.Started), shift(src.Reading.Ended)
+	return src
+}
+
+// coverageOf is report.Coverage over every repo of db.
+func coverageOf(t *testing.T, db *sql.DB) report.CoverageReport {
+	t.Helper()
+	ctx := context.Background()
+	d, err := report.Load(ctx, db, base.Add(5*time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, err := report.Coverage(ctx, d, db, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return r
+}
+
+// wantCoverageCounts checks the count of every key of want in r.
+func wantCoverageCounts(t *testing.T, r report.CoverageReport, want map[string]int) {
+	t.Helper()
+	got := map[string]*int{}
+	for _, l := range r.Lines {
+		got[l.Key] = l.Count
+	}
+	for key, n := range want {
+		if c, ok := got[key]; !ok || c == nil || *c != n {
+			t.Errorf("coverage line %s = %v (present %v); want count %d", key, c, ok, n)
+		}
+	}
+}
+
+// Red when a session whose transcript starts 10 minutes before its first OTel event does not show
+// in coverage as an OTel session and as an incomplete one, in either order of the two passes.
+func TestIncompleteOtelVisibleInCoverage(t *testing.T) {
+	transcript := func() Source { return transcriptS("main") }
+	orders := map[string][]func() Source{
+		"otel_first":       {lateOtelSess, transcript},
+		"transcript_first": {transcript, lateOtelSess},
+	}
+	for name, passes := range orders {
+		t.Run(name, func(t *testing.T) {
+			db := openDB(t)
+			opt := otelOpts(t)
+			for _, p := range passes {
+				process(t, db, p(), opt)
+			}
+			if _, err := db.Exec(`INSERT INTO otel_events (source_id, harness, session_key, at, model)
+				VALUES ('e1', 'claude-code', ?, ?, ?)`, otelSID, base.Add(10*time.Minute).Format(time.RFC3339), otelModel); err != nil {
+				t.Fatal(err)
+			}
+			wantCoverageCounts(t, coverageOf(t, db), map[string]int{
+				"sessions_otel_2026-11": 1, "sessions_otel_incomplete_2026-11": 1, "sessions_fallback_2026-11": 0})
+		})
 	}
 }

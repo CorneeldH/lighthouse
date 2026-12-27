@@ -26,6 +26,7 @@ const (
 	SubjectPR         SubjectKind = "pr"
 	SubjectFinding    SubjectKind = "finding"
 	SubjectPeriod     SubjectKind = "period"
+	SubjectQuestion   SubjectKind = "question"
 )
 
 // AnnotatorKind is who gave a score.
@@ -160,7 +161,7 @@ func (s ScoreRecord) validate() error {
 		return errors.New("repo is empty")
 	}
 	switch s.SubjectKind {
-	case SubjectTrajectory, SubjectSession, SubjectRun, SubjectCLIRun, SubjectPR, SubjectFinding, SubjectPeriod:
+	case SubjectTrajectory, SubjectSession, SubjectRun, SubjectCLIRun, SubjectPR, SubjectFinding, SubjectPeriod, SubjectQuestion:
 	default:
 		return fmt.Errorf("unknown subject kind %q", s.SubjectKind)
 	}
@@ -350,7 +351,7 @@ func checkSubject(ctx context.Context, tx *sql.Tx, kind SubjectKind, id, repo st
 
 func checkSubjectShape(kind SubjectKind, id string) error {
 	switch kind {
-	case SubjectCLIRun:
+	case SubjectCLIRun, SubjectQuestion:
 		if id == "" {
 			return errors.New("subject id is empty")
 		}
