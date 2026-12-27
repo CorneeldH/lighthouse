@@ -363,7 +363,7 @@ func (ap applier) postReturned(ctx context.Context, a Action) error {
 	if bare == body {
 		return err
 	}
-	ap.logf("%s#%d: Returned refused by the sensitive-reference check (%s); posting it without its detail",
+	ap.logf("%s#%d: Returned refused by the sensitive-reference check (%s); one more attempt without its detail",
 		a.Repo, a.Issue, oneLineDetail(refused))
 	_, err = poster.CreateComment(ctx, a.Issue, bare)
 	return err
@@ -1587,8 +1587,7 @@ func (ap applier) returnStartFailed(ctx context.Context, a Action, runID int64, 
 // start_failed.
 func (ap applier) announce(ctx context.Context, a Action, runID int64, session string, ws workplace.Workspace, now time.Time) error {
 	poster := ap.env.Forge(a.Repo)
-	// The worktree path is the tick's own value, exempt from the pattern check of the guard.
-	if _, err := poster.CreateComment(forge.WithGuardExempt(ctx, ws.Path), a.Issue, startBody(a, session, ws, now)); err != nil {
+	if _, err := poster.CreateComment(forge.WithGuardExempt(ctx, startExempt(a, ws)...), a.Issue, startBody(a, session, ws, now)); err != nil {
 		var refused *forge.RefusedError
 		if errors.As(err, &refused) {
 			err = errors.New("the Started was refused by the sensitive-reference check: " + oneLineDetail(refused))
@@ -1601,6 +1600,19 @@ func (ap applier) announce(ctx context.Context, a Action, runID int64, session s
 		}
 	}
 	return nil
+}
+
+// startExempt is what a Started holds that the tick rendered itself, exempt from the pattern
+// check of the guard (never from the names): the worktree path, and the command when its handoff
+// path lies inside that worktree, where Relocate put it. A command a node relocated elsewhere,
+// or one whose path only starts like the worktree, is checked.
+func startExempt(a Action, ws workplace.Workspace) []string {
+	out := []string{ws.Path}
+	p := HandoffPath(a.Command)
+	if p != "" && ws.Path != "" && strings.HasPrefix(filepath.Clean(p), filepath.Clean(ws.Path)+string(filepath.Separator)) {
+		out = append(out, a.Command)
+	}
+	return out
 }
 
 // resumedMarker removes the marker a usage resume answered, once the launch is accepted or

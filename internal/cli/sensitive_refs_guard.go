@@ -124,7 +124,7 @@ func srWorktreeRoot(root string) string {
 
 // protocolSkip drops a line of a protocol comment from the pattern check: a `worktree:` or
 // `anchor:` line whose value is a clean absolute path under wtRoot or one of exempt, and a
-// `transcript:` line whose value is one of exempt. The names are still checked on every line.
+// `transcript:` or `command:` line whose value is one of exempt. The names are still checked on every line.
 func protocolSkip(wtRoot string, exempt []string) func(field, line string) bool {
 	return func(_, line string) bool {
 		key, value, ok := strings.Cut(line, ": ")
@@ -134,7 +134,7 @@ func protocolSkip(wtRoot string, exempt []string) func(field, line string) bool 
 		switch key {
 		case "worktree", "anchor":
 			return slices.Contains(exempt, value) || underRoot(wtRoot, value)
-		case "transcript":
+		case "transcript", "command":
 			return slices.Contains(exempt, value)
 		}
 		return false

@@ -246,6 +246,12 @@ func TestGuard_ProtocolCommentExemptions(t *testing.T) {
 	started := protocol.RenderStarted(protocol.Started{Session: "abc", Worktree: ws, Command: "/lighthouse-start-issue 7",
 		Start: "2026-12-27T10:00:00Z", Branch: "issue-7-x"}, "en")
 	returned := protocol.RenderReturned("silent", "abc", transcript, "", "en", false)
+	command := "/lighthouse-review-spec " + ws + "/spec.md"
+	handoff := func(command string) string {
+		return protocol.RenderStarted(protocol.Started{Session: "abc", Worktree: ws, Command: command,
+			Start: "2026-12-27T10:00:00Z", Branch: "issue-7-x"}, "en")
+	}
+	nameCommand := "/lighthouse-review-spec " + ws + "/" + srTestName + ".md"
 	exempt := forge.WithGuardExempt(context.Background(), ws, transcript)
 	cases := []struct {
 		name     string
@@ -263,6 +269,10 @@ func TestGuard_ProtocolCommentExemptions(t *testing.T) {
 			protocol.RenderReturned("ask "+srTestName, "abc", transcript, "", "en", false), "comment:2: client"},
 		{"returned, home path in reason", exempt, true,
 			protocol.RenderReturned("see "+ws, "abc", transcript, "", "en", false), "comment:2: home-path"},
+		{"handoff, command exempt", forge.WithGuardExempt(context.Background(), ws, command), true, handoff(command), ""},
+		{"handoff, command not exempt", exempt, true, handoff(command), "comment:4: home-path"},
+		{"handoff, name in the relocated tail", forge.WithGuardExempt(context.Background(), ws, nameCommand), true,
+			handoff(nameCommand), "comment:4: client"},
 		{"started, name in worktree", forge.WithGuardExempt(context.Background(), "/w/"+srTestName), true,
 			protocol.RenderStarted(protocol.Started{Session: "abc", Worktree: "/w/" + srTestName, Command: "c", Start: "s"}, "en"),
 			"comment:3: client"},

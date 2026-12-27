@@ -1,13 +1,18 @@
 package dispatch
 
 import (
+	"cmp"
 	"context"
 	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/CorneeldH/lighthouse/internal/forge"
 	"github.com/CorneeldH/lighthouse/internal/runs"
+	"github.com/CorneeldH/lighthouse/internal/workplace"
 )
 
 // Values the test guard refuses: a home path and a listed name.
@@ -16,9 +21,13 @@ const (
 	guardName = "Acmecorp"
 )
 
-// refuseGuard refuses a text that holds guardHome or guardName once its exempt values are taken
-// out, with field:line: kind lines as the real guard gives. It counts its calls.
-type refuseGuard struct{ calls int }
+// refuseGuard refuses, like the real guard, a line that holds the home path (home, "" is
+// guardHome) unless the value after its "key: " is one of the exempt values, and a line that
+// holds guardName always; the refusal is field:line: kind lines. It counts its CreateComment calls.
+type refuseGuard struct {
+	calls int
+	home  string
+}
 
 func (g *refuseGuard) Check(_ context.Context, c forge.GuardCtx, fields []forge.GuardField) error {
 	if c.Method == "CreateComment" {
@@ -27,14 +36,8 @@ func (g *refuseGuard) Check(_ context.Context, c forge.GuardCtx, fields []forge.
 	var hits []string
 	for _, f := range fields {
 		for i, line := range strings.Split(f.Text, "\n") {
-			for _, v := range c.ExemptValues {
-				line = strings.ReplaceAll(line, v, "")
-			}
-			if strings.Contains(line, guardHome) {
-				hits = append(hits, fmt.Sprintf("%s:%d: home-path", f.Name, i+1))
-			}
-			if strings.Contains(line, guardName) {
-				hits = append(hits, fmt.Sprintf("%s:%d: client", f.Name, i+1))
+			for _, kind := range g.kinds(line, c.ExemptValues) {
+				hits = append(hits, fmt.Sprintf("%s:%d: %s", f.Name, i+1, kind))
 			}
 		}
 	}
@@ -42,6 +45,18 @@ func (g *refuseGuard) Check(_ context.Context, c forge.GuardCtx, fields []forge.
 		return nil
 	}
 	return &forge.RefusedError{Detail: strings.Join(hits, "\n")}
+}
+
+func (g *refuseGuard) kinds(line string, exempt []string) []string {
+	var out []string
+	_, value, ok := strings.Cut(line, ": ")
+	if strings.Contains(line, cmp.Or(g.home, guardHome)) && !(ok && slices.Contains(exempt, value)) {
+		out = append(out, "home-path")
+	}
+	if strings.Contains(line, guardName) {
+		out = append(out, "client")
+	}
+	return out
 }
 
 // guardHarness is a harness whose forge of applyRepo goes through g.
@@ -160,4 +175,58 @@ func TestApplyStartedRefusedFailsStart(t *testing.T) {
 	}
 	noLeak(t, "error", err.Error())
 	noLeak(t, "log", h.out.String())
+}
+
+// handoffStart is a start whose handoff file lies in its workspace under root, so Relocate moves
+// the command into that workspace.
+func handoffStart(t *testing.T, h *harness, root string) Action {
+	t.Helper()
+	h.wp.root = root
+	ws := root + "/forge/issue-7-x"
+	if err := os.MkdirAll(filepath.Join(ws, "issue-7-x"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(ws, "issue-7-x", "spec.md"), []byte("# Spec\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return startAction()
+}
+
+// Classification: logic. Fails when the command line of a handoff start, which Relocate moved
+// into the workspace under a home directory, is not exempt: then every handoff start is refused.
+func TestApplyStartedHandoffCommandInWorkspaceIsExempt(t *testing.T) {
+	root := t.TempDir()
+	g := &refuseGuard{home: root}
+	h, fake := guardHarness(t, g)
+	res, err := Apply(context.Background(), h.env, []Action{handoffStart(t, h, root)})
+	if err != nil {
+		t.Fatalf("Apply: %v", err)
+	}
+	want := "command: /lighthouse-review-spec " + root + "/forge/issue-7-x/issue-7-x/spec.md"
+	if res.Started != 1 || len(fake.bodies) != 1 || !strings.Contains(fake.bodies[0], want) {
+		t.Errorf("Started = %d, posted %q; want the Started with %q", res.Started, fake.bodies, want)
+	}
+}
+
+// Classification: logic. Fails when the exempt values of a Started reach beyond the worktree and
+// a command whose handoff path lies in that worktree.
+func TestStartExempt(t *testing.T) {
+	ws := workplace.Workspace{Path: "/home/ann/wt/issue-7-x"}
+	cases := []struct {
+		name, command string
+		want          []string
+	}{
+		{"in the workspace", "/v /home/ann/wt/issue-7-x/spec.md", []string{ws.Path, "/v /home/ann/wt/issue-7-x/spec.md"}},
+		{"outside", "/v /home/ann/other/spec.md", []string{ws.Path}},
+		{"prefix only", "/v /home/ann/wt/issue-7-xy/spec.md", []string{ws.Path}},
+		{"escapes by ..", "/v /home/ann/wt/issue-7-x/../x/spec.md", []string{ws.Path}},
+		{"no path", "/lighthouse-start-issue 7", []string{ws.Path}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := startExempt(Action{Command: tc.command}, ws); !slices.Equal(got, tc.want) {
+				t.Errorf("startExempt = %q, want %q", got, tc.want)
+			}
+		})
+	}
 }

@@ -36,7 +36,7 @@ func laneEnvFrom(getenv func(string) string, githubURL string) laneSetup {
 			return lane.Env{}, err
 		}
 		cfg := forge.Config{Kind: repo.Kind, Repo: repo.Slug, Host: repo.Host, Token: token, BaseURL: githubURL,
-			Guard: sensitiveRefsGuard(repo.Dir, repo.Slug, os.Getenv)}
+			Guard: sensitiveRefsGuard(repo.Dir, repo.Slug, getenv)}
 		if repo.Kind == "" || repo.Kind == "github" {
 			cfg.Cache, cfg.CacheLog = cache.Store(), os.Stderr
 		}
