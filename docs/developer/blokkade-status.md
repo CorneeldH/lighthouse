@@ -26,7 +26,7 @@ stateDiagram-v2
     ToDo --> InProgress: forge issue status - forgecmd_write.go:412, gesloten door blockGate (forgecmd_write.go:417)
     Controller --> ToDo: tick start newIssue zonder Handoff - decide.go:2797, gesloten door parkOrHold (decide.go:3125)
     InProgress --> ToDo: blocked_issue op In progress - giveback.go:54-62, gesloten door DemoteIfInProgress
-    Controller --> ToDo: tick park/hold - apply.go:407-415,465-472 (verwacht na #1156: blijft op Controller)
+    Controller --> ToDo: tick park/hold - apply.go:407-415,465-472 (alleen het label; status blijft Controller, geen overgang meer)
     Controller --> ToDo: tick KindToDo (needs_*) - decide.go:590-597, apply.go:269-270
     ToDo --> Controller: tick unpark - apply.go:478-491, decide.go:646-651
     ToDo --> ToDo: tick unpark bij hersteld needs_action - apply.go:487-489
@@ -49,8 +49,8 @@ Alle schrijvers van `Controller`, `In progress` en `To do`, nagelopen met Grep o
 | `forge issue status` | naar elke status | ja voor `Controller` en `In progress`: `blockGate` weigert met exit 1 | `internal/cli/forgecmd_write.go:399-426` |
 | `board-start` pickUp | `To do` of `On hold` naar `In progress` | ja: `heldByBlocker`, status blijft, exit 0 | `internal/boardstart/boardstart.go:186-193,209-212` |
 | `board-start` reopen | `Done` naar `In progress` (`To do`/`On hold` blijven toegestaan) | ja: `heldByBlocker`, status blijft op `Done`, exit 0 | `internal/boardstart/boardstart.go:124-131` |
-| tick park/hold | naar `To do` plus label `blocked_issue` | n.v.t. (zet de blokkade) | `internal/dispatch/apply.go:407-415`, `internal/dispatch/apply.go:465-472` |
-| tick unpark | naar `Controller`, of `To do` bij hersteld `needs_action` | ja, `unparkToDo` eist `!c.active()` | `internal/dispatch/apply.go:478-491`, `internal/dispatch/decide.go:646-651` |
+| tick park/hold | label `blocked_issue`, de status blijft `Controller` (#1156) | n.v.t. (zet de blokkade) | `internal/dispatch/apply.go:407-415`, `internal/dispatch/apply.go:465-472` |
+| tick unpark | legacy: `To do` naar `Controller`; op `Controller` alleen het label weg (`Action.Kept`); `To do` bij hersteld `needs_action` | ja, `unparkToDo` eist `!c.active()` | `internal/dispatch/apply.go:478-491`, `internal/dispatch/decide.go:646-651` |
 | tick `KindToDo` | `Controller` met `needs_*` naar `To do` | n.v.t. (gaat van `Controller` af) | `internal/dispatch/decide.go:590-597`, `internal/dispatch/apply.go:269-270` |
 | tick start zonder Handoff | een `Controller`-issue zonder protocolcomment (alleen Parked of Rebased telt niet) | ja: `newIssue` kijkt naar `active()` en kiest dan `parkOrHold` in plaats van `/lighthouse-start-issue`; `handoffGuards` doet hetzelfde voor een Handoff | `internal/dispatch/decide.go:2791-2799`, `internal/dispatch/decide.go:2897-2899`, `internal/dispatch/decide.go:3125-3133` |
 | `state return` | label plus `To do` | n.v.t. (zet een label) | `internal/issuestate/giveback.go:25-43` |
@@ -95,7 +95,7 @@ het issue mag. Andere statussen, `To do` voorop, weigert de gate nooit.
 Elke overgang met `[TEGENSTRIJDIG]` kon `Controller` of `In progress` samen met `blocked_issue`
 geven. Taak 3 tot en met 6 van het plan sluiten alle routes behalve twee: de mens op GitHub is
 niet te weigeren en blijft een bekende rest die de tick opvangt, en het park dat op `To do`
-uitkomt volgt #1156. De kolom noemt de functie die de route sluit.
+uitkomt is met #1156 vervallen: park blijft op `Controller`. De kolom noemt de functie die de route sluit.
 
 | Gemarkeerde overgang | Route naar tegenstrijdigheid | Gesloten door |
 |---|---|---|
@@ -106,4 +106,4 @@ uitkomt volgt #1156. De kolom noemt de functie die de route sluit.
 | tick start `newIssue` (`Controller` zonder Handoff) | `internal/dispatch/decide.go:2791` zonder `active()` | `parkOrHold`, `internal/dispatch/decide.go:3125` (aangeroepen op `:2797`) |
 | `blocked_issue` op een `In progress`-issue (label erbij, status blijft) | `internal/issuestate/cmd.go:243`, `internal/cli/forgecmd_write.go:205` | `DemoteIfInProgress`, `internal/issuestate/giveback.go:54` |
 | mens op GitHub, vanuit elke status | niet te weigeren | bekende rest: de tick vangt `Controller` met een actieve blocker op via `parkOrHold` (`decide.go:2797`); een mens die `In progress` zet blijft staan tot het label via `state label` of `forge issue edit` komt |
-| park blijft op `Controller` | verwacht na #1156: park zet dan geen `To do` meer (`apply.go:465-472`) | volgt #1156 |
+| park blijft op `Controller` | park zette `To do` (`apply.go:465-472`) | #1156: `hold` zet alleen het label `blocked_issue`; `unpark` met `Action.Kept` haalt het weg |

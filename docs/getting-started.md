@@ -337,7 +337,7 @@ command = "<your test command>"
 
 `[forge.board]` is not in the example. When you add it, it needs `project_number`, `project_id`,
 `status_field_id`, and `status_options` with an option ID for each of `To do`, `In progress`
-and `Done`. `On hold` is no longer needed: parking is `To do` plus the `blocked_issue` label.
+and `Done`. `On hold` is no longer needed: parking is the `blocked_issue` label on `Controller`.
 See [Opt-in: the board](install.md#opt-in-the-board) for how to look up the IDs.
 
 ### Labelstatus instead of a board

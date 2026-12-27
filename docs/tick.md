@@ -42,7 +42,7 @@ Het is een korte run, geen daemon. Wie issues vooraf routeert en naar `Controlle
    gaat door met de rest.
 6. **Precheck.** Per bedienbare repo leest tick het board, de open runs en de runhistorie, en rekent
    daaruit een vingerafdruk: per item in Controller of On hold, of met een open run, of op To do met een eigen Geparkeerd, de Status, Priority en de `updatedAt`
-   van item en issue, de voorgangers van een On hold-item, de voorgangers van een geparkeerd To do-item, de PR's van een item met een open run, en
+   van item en issue, de voorgangers van een On hold-item, de voorgangers van een geparkeerd item (To do met een eigen Geparkeerd, of Controller met het label `blocked_issue`), de PR's van een item met een open run, en
    de open runs zelf met de stand van hun forge-sessie (`working`, `waiting` of `done`; een sessie die
    tick niet kan lezen telt als niet meetbaar), de resume-markers met `controller: true` waarvan de
    laatste run van de sessie in deze repo staat, het einde van de pauze (zie *De rem*), en in
@@ -85,7 +85,7 @@ Het is een korte run, geen daemon. Wie issues vooraf routeert en naar `Controlle
    Mislukt de precheck, dan blijven de rijen van de vorige tick staan. `serve` leest ze voor
    `GET /api/runs` en de blokken *Running runs*, *Parked runs*, *Queue* en *Night*, zonder de forge (zie [install.md](install.md)).
 7. **Gather.** Is de repo aan de beurt, dan leest tick de comments van elk item en bouwt de snapshot:
-   de items in Controller, de geparkeerde items op To do (zie *Blokkades*) en de legacy-items op On hold, plus elk item met een open run in een andere status, met hun velden, voorgangers en PR's (de PR's die het issue sluiten
+   de items in Controller, de geparkeerde items (op Controller, of als legacy op To do; zie *Blokkades*) en de legacy-items op On hold, plus elk item met een open run in een andere status, met hun velden, voorgangers en PR's (de PR's die het issue sluiten
    plus de PR's op de branch van de laatste run van het issue, ook als die run al dicht is, met hun
    checks; een nacontrole-run telt daarvoor niet mee, zie *De werkplek van de nacontrole*), hun comments en de open runs. Van een mergeklare PR bij een open run leest tick ook de
    PR-comments, voor de roborev-stand (`""`, `processed` of `open`). Zo blijft een gemergde PR die het issue niet sluit zichtbaar.
@@ -1647,18 +1647,24 @@ vervallen. Een issue is *uitvoerend* als zijn laatste Handoff een `next` heeft b
 - **Parkeren.** Heeft een uitvoerend issue in Controller een actieve voorganger, dan parkeert tick het.
   Eerst komt de comment `🤖 Geparkeerd` (`🤖 Parked`) met één regel
   `blocked_by: <repo>#<n> (<boardstatus>), …`; staat de voorganger niet op hetzelfde board, dan staat
-  er geen status tussen haakjes. Daarna krijgt het issue het label `blocked_issue` en gaat het op het
-  board naar `To do`. De run en de werkplek blijven staan. Een issue in de spec-fase blijft
+  er geen status tussen haakjes; een tweede regel `stays: controller` zegt dat het issue op Controller
+  blijft. Daarna krijgt het issue het label `blocked_issue`; de boardstatus blijft `Controller`, dus het
+  item houdt zijn plek en het overzicht toont het onder *Waiting on issue*. Latere ticks schrijven niets
+  zolang de blokkade duurt. De run en de werkplek blijven staan. Een issue in de spec-fase blijft
   staan; de blokkade hindert pas bij een plan of bij uitvoering, dus de plan-handoff is een parkeerreden. Parkeren vervangt een label
   `blocked_external` (één blokkadelabel per issue, `blocked_issue` wint); het issue komt zonder dat
   label terug naar Controller.
 - **Afmaken.** Slaagt de comment maar mislukt het label of de boardwijziging, dan eindigt tick met
   exitcode 1 en bewaart hij de vingerafdruk van de repo niet. De volgende tick ziet zijn eigen
-  Geparkeerd als laatste beurt en zet label en status alleen opnieuw (`hold`). Hij post nooit een
-  tweede Geparkeerd. Een halve parkering (label gezet, status niet) kan een verouderd `blocked_issue`
-  op een Controller-issue laten staan tot de unblock-lane het weghaalt.
-- **Terugzetten.** Een To do-item dat `OPEN` is, waarvan de laatste 🤖-comment (Rebased niet
-  meegeteld) een eigen Geparkeerd is (auteur is de login van het token) en dat geen actieve voorganger
+  Geparkeerd als laatste beurt en zet het label alleen opnieuw (`hold`). Hij post nooit een
+  tweede Geparkeerd. Een halve parkering (comment gepost, label niet) wordt zo hersteld.
+- **Unpark op Controller.** Een Controller-item met het label `blocked_issue`, een eigen Geparkeerd
+  als laatste beurt en zonder `blocked_external`, waarvan geen voorganger meer actief is, krijgt alleen
+  het label weg (`unpark` met `Action.Kept`: de status staat al op Controller). Een teruggekomen
+  `needs_action` gaat nog steeds naar To do. De Handoff start in de tick erna: het weghalen van het
+  label verschuift de vingerafdruk. Een issue dat een fix-pr-start krijgt blijft eerst staan.
+- **Terugzetten (legacy).** Een To do-item dat `OPEN` is, waarvan de laatste 🤖-comment (Rebased niet
+  meegeteld) een eigen Geparkeerd zonder `stays: controller` is, het park van vóór #1156 (auteur is de login van het token) en dat geen actieve voorganger
   meer heeft, gaat terug naar Controller (`unpark`): het label `blocked_issue` gaat eraf (ook als de
   unblock-lane het al weghaalde), een `needs_action` die de blokkade bewaarde komt terug (zie
   [developer/labels.md](developer/labels.md), *3- — de blokkade*; een mislukte terugzet is een
@@ -1667,7 +1673,12 @@ vervallen. Een issue is *uitvoerend* als zijn laatste Handoff een `next` heeft b
   een andere repo. De volgende tick start de laatste Handoff. Een To do-item met een `needs_*`-label of
   `blocked_external` wordt niet teruggezet.
 - **Menselijk To do.** Een To do-item zonder eigen Geparkeerd als laatste protocol-comment (of met een
-  van een andere auteur) raakt lighthouse nooit aan.
+  van een andere auteur, of met een Geparkeerd dat op Controller blijft) raakt lighthouse nooit aan: een `To do` dat
+  een mens zette blijft staan.
+- **Bekende rest.** De gedeelde uitzondering van #1004 in `internal/issuestate` (`boardgate.go`,
+  `controllerBlocker` en `MayActivate`) telt een geparkeerde blocker op Controller nog als actief; alleen
+  `lighthouse triage` (`Target.SoleActive`) telt hem niet meer. Een `forge issue status`, `board-start` of
+  dependabot-repair voor een issue met zo'n blocker wordt dus nog geweigerd.
 - **Legacy `On hold`.** Een bestaand `On hold`-issue met een eigen Geparkeerd wordt nog steeds naar
   Controller teruggezet, maar niets schrijft `On hold` meer; een mens op `On hold` blijft ongemoeid.
   Migratie van bestaande `On hold`-issues is een apart issue. `On hold` is geen verplichte
