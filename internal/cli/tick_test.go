@@ -1369,10 +1369,7 @@ func closeBlockers(srv *forgetest.Server) {
 // syncLabels copies the labels of REST issue n to the first board item: the fake serves the board
 // from its own node, so a label the tick wrote shows on the board only after this.
 func syncLabels(srv *forgetest.Server, n int) {
-	var nodes []any
-	for _, l := range srv.Issues[n]["labels"].([]any) {
-		nodes = append(nodes, l)
-	}
+	nodes := append([]any(nil), srv.Issues[n]["labels"].([]any)...)
 	content := srv.BoardNodes[0]["content"].(map[string]any)
 	content["labels"] = map[string]any{"nodes": nodes}
 	// A comment or label write moves updatedAt on GitHub; the gather reads comments of a moved issue only.
