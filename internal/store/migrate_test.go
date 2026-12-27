@@ -78,8 +78,8 @@ func TestMigrateTwice(t *testing.T) {
 	if !reflect.DeepEqual(schema1, schema2) || v1 != v2 {
 		t.Errorf("schema changed on second open:\n%v (v%d)\n%v (v%d)", schema1, v1, schema2, v2)
 	}
-	if v2 != 45 {
-		t.Errorf("user_version = %d, want 45", v2)
+	if v2 != 46 {
+		t.Errorf("user_version = %d, want 46", v2)
 	}
 	assertTwiceTables(t, s.DB)
 	assertTwiceColumns(t, s.DB)
@@ -1826,8 +1826,8 @@ func TestMigrate0033KeepsSessions(t *testing.T) {
 	if err := migrate(ctx, db, migrationFS); err != nil {
 		t.Fatalf("migrate to 33: %v", err)
 	}
-	if v := userVersion(t, db); v != 45 {
-		t.Fatalf("user_version = %d, want 45", v)
+	if v := userVersion(t, db); v != 46 {
+		t.Fatalf("user_version = %d, want 46", v)
 	}
 	if got := queryInt(t, db, `SELECT count(*) FROM sessions`); got != 2 {
 		t.Fatalf("sessions = %d, want 2", got)
@@ -2014,7 +2014,7 @@ const insertEstimate = `INSERT INTO triage_estimates
 	(repo, issue, version, clock, size, reason, model, triage_version, estimated_at)
 	VALUES ('o/r', 1, ?, ?, ?, ?, 'opus', 1, 't1')`
 
-func TestMigrationTriageEstimates0045(t *testing.T) {
+func TestMigrationTriageEstimates0046(t *testing.T) {
 	db := bareDB(t)
 	if err := migrate(context.Background(), db, migrationFS); err != nil {
 		t.Fatalf("migrate: %v", err)
