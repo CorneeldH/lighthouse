@@ -32,7 +32,7 @@ func baseSpec() LaunchSpec {
 var testNow = time.Date(2026, 10, 31, 12, 0, 0, 0, time.UTC)
 
 func TestNewCarrierArgsStart(t *testing.T) {
-	c, err := NewCarrier(baseSpec(), testState, testNow)
+	c, err := NewCarrier(baseSpec(), testState, "", testNow)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -62,7 +62,7 @@ func TestNewCarrierArgsStart(t *testing.T) {
 func TestNewCarrierArgsResumeNoMCP(t *testing.T) {
 	l := baseSpec()
 	l.Mode, l.MCPConfig, l.Native = "resume", "", false
-	c, err := NewCarrier(l, testState, testNow)
+	c, err := NewCarrier(l, testState, "", testNow)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -93,7 +93,7 @@ func TestNewCarrierRejects(t *testing.T) {
 	for name, mutate := range cases {
 		l := baseSpec()
 		mutate(&l)
-		if _, err := NewCarrier(l, testState, testNow); err == nil {
+		if _, err := NewCarrier(l, testState, "", testNow); err == nil {
 			t.Errorf("%s: want error", name)
 		}
 	}
@@ -101,7 +101,7 @@ func TestNewCarrierRejects(t *testing.T) {
 
 func TestNewCarrierRejectsRelativeStateDir(t *testing.T) {
 	for _, dir := range []string{"", "state"} {
-		if _, err := NewCarrier(baseSpec(), dir, testNow); err == nil {
+		if _, err := NewCarrier(baseSpec(), dir, "", testNow); err == nil {
 			t.Errorf("state dir %q: want error", dir)
 		}
 	}
@@ -110,7 +110,7 @@ func TestNewCarrierRejectsRelativeStateDir(t *testing.T) {
 func TestNewCarrierAcceptsDashInsidePrompt(t *testing.T) {
 	l := baseSpec()
 	l.Prompt = "fix a-b --now"
-	c, err := NewCarrier(l, testState, testNow)
+	c, err := NewCarrier(l, testState, "", testNow)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -128,7 +128,7 @@ func TestWriteCarrierTightensExistingDir(t *testing.T) {
 	if err := os.Chmod(carriers, 0o755); err != nil { // past the umask
 		t.Fatal(err)
 	}
-	c, err := NewCarrier(baseSpec(), dir, testNow)
+	c, err := NewCarrier(baseSpec(), dir, "", testNow)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -146,7 +146,7 @@ func TestWriteCarrierTightensExistingDir(t *testing.T) {
 
 func TestWriteCarrierAtomic0600(t *testing.T) {
 	dir := t.TempDir()
-	c, err := NewCarrier(baseSpec(), dir, testNow)
+	c, err := NewCarrier(baseSpec(), dir, "", testNow)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -186,7 +186,7 @@ func TestWriteCarrierAtomic0600(t *testing.T) {
 
 func TestWriteCarrierRejectsWorkspaceID(t *testing.T) {
 	dir := t.TempDir()
-	c, _ := NewCarrier(baseSpec(), dir, testNow)
+	c, _ := NewCarrier(baseSpec(), dir, "", testNow)
 	for _, id := range []string{"../x", ".x", "a/b", ""} {
 		if _, err := WriteCarrier(dir, "", id, c); err == nil {
 			t.Errorf("id %q: want error", id)
@@ -204,7 +204,7 @@ func TestCarrierHasNoToken(t *testing.T) {
 	t.Setenv("GH_TOKEN", "ghp_secret")
 	t.Setenv("GITHUB_TOKEN", "gho_secret")
 	dir := t.TempDir()
-	c, _ := NewCarrier(baseSpec(), dir, testNow)
+	c, _ := NewCarrier(baseSpec(), dir, "", testNow)
 	path, err := WriteCarrier(dir, "", "ws-1", c)
 	if err != nil {
 		t.Fatal(err)
@@ -273,7 +273,7 @@ func TestRemoveCarrierOtherNodeUntouched(t *testing.T) {
 func TestNewCarrierToolsRestrictsAvailableTools(t *testing.T) {
 	l := baseSpec()
 	l.Tools = []string{"Read", "Glob", "Grep", "Write"}
-	c, err := NewCarrier(l, testState, testNow)
+	c, err := NewCarrier(l, testState, "", testNow)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -307,7 +307,7 @@ func TestNewCarrierToolsRestrictsAvailableTools(t *testing.T) {
 }
 
 func TestNewCarrierNoToolsHasNoToolsFlag(t *testing.T) {
-	c, err := NewCarrier(baseSpec(), testState, testNow)
+	c, err := NewCarrier(baseSpec(), testState, "", testNow)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -322,7 +322,7 @@ func TestNewCarrierToolsWithoutMCPConfigIsStrictAndHasNoMCPConfig(t *testing.T) 
 	l := baseSpec() // the profile's MCP config is not passed on: MCPConfig stays empty
 	l.MCPConfig = ""
 	l.Tools = []string{"Read"}
-	c, err := NewCarrier(l, testState, testNow)
+	c, err := NewCarrier(l, testState, "", testNow)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -346,7 +346,7 @@ func TestNewCarrierToolsWithoutMCPConfigIsStrictAndHasNoMCPConfig(t *testing.T) 
 // an argv (`env -u <name>`).
 func TestNewCarrierUnset(t *testing.T) {
 	dir := t.TempDir()
-	c, err := NewCarrier(baseSpec(), dir, testNow)
+	c, err := NewCarrier(baseSpec(), dir, "", testNow)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -360,7 +360,7 @@ func TestNewCarrierUnset(t *testing.T) {
 
 	l := baseSpec()
 	l.Unset = []string{"GITHUB_TOKEN", "GH_TOKEN", "GITHUB_TOKEN"}
-	c, err = NewCarrier(l, dir, testNow)
+	c, err = NewCarrier(l, dir, "", testNow)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -387,7 +387,7 @@ func TestNewCarrierUnset(t *testing.T) {
 
 	for _, bad := range []string{"-i", "A=B", "GH TOKEN", "", "1X", "X;rm"} {
 		l.Unset = []string{bad}
-		if _, err := NewCarrier(l, dir, testNow); err == nil || !strings.Contains(err.Error(), "unset") {
+		if _, err := NewCarrier(l, dir, "", testNow); err == nil || !strings.Contains(err.Error(), "unset") {
 			t.Errorf("Unset %q: err = %v, want a refusal", bad, err)
 		}
 	}
@@ -396,7 +396,7 @@ func TestNewCarrierUnset(t *testing.T) {
 func TestNewCarrierDenyIsAPermissionRule(t *testing.T) {
 	l := baseSpec()
 	l.Deny = []string{"Bash(git commit *)", "Bash(git -C * push *)"}
-	c, err := NewCarrier(l, testState, testNow)
+	c, err := NewCarrier(l, testState, "", testNow)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -413,7 +413,7 @@ func TestNewCarrierDenyIsAPermissionRule(t *testing.T) {
 		t.Errorf("the prompt must stay last: %q", c.Args)
 	}
 	l.Deny = nil
-	c, _ = NewCarrier(l, testState, testNow)
+	c, _ = NewCarrier(l, testState, "", testNow)
 	for _, a := range c.Args {
 		if strings.HasPrefix(a, "--disallowedTools") {
 			t.Errorf("no deny, yet %q", a)
@@ -427,7 +427,7 @@ func TestNewCarrierPermissionMode(t *testing.T) {
 	} {
 		l := baseSpec()
 		l.PermissionMode = tc.in
-		c, err := NewCarrier(l, testState, testNow)
+		c, err := NewCarrier(l, testState, "", testNow)
 		if err != nil {
 			t.Fatalf("mode %q: %v", tc.in, err)
 		}
@@ -447,7 +447,7 @@ func TestNewCarrierPermissionModeRejected(t *testing.T) {
 	} {
 		l := baseSpec()
 		l.PermissionMode, l.Deny = tc.mode, tc.deny
-		_, err := NewCarrier(l, testState, testNow)
+		_, err := NewCarrier(l, testState, "", testNow)
 		if err == nil || !strings.Contains(err.Error(), "permission mode") {
 			t.Errorf("%s: err = %v, want one naming permission mode", tc.name, err)
 		}
@@ -458,7 +458,7 @@ func TestNewCarrierPermissionModeRejected(t *testing.T) {
 // absent and the carrier is as before (#1159).
 func TestNewCarrierMemoryMax(t *testing.T) {
 	l := baseSpec()
-	c, err := NewCarrier(l, testState, testNow)
+	c, err := NewCarrier(l, testState, "", testNow)
 	if err != nil || c.MemoryMax != "" {
 		t.Fatalf("without a limit: %+v, %v", c, err)
 	}
@@ -467,11 +467,11 @@ func TestNewCarrierMemoryMax(t *testing.T) {
 		t.Errorf("no limit must leave the field out: %s", raw)
 	}
 	l.MemoryMaxGB = 8
-	if c, err = NewCarrier(l, testState, testNow); err != nil || c.MemoryMax != "8G" {
+	if c, err = NewCarrier(l, testState, "", testNow); err != nil || c.MemoryMax != "8G" {
 		t.Fatalf("with 8 GiB: %+v, %v", c, err)
 	}
 	l.MemoryMaxGB = -1
-	if _, err = NewCarrier(l, testState, testNow); err == nil {
+	if _, err = NewCarrier(l, testState, "", testNow); err == nil {
 		t.Error("a negative limit must be refused")
 	}
 }
@@ -484,7 +484,7 @@ func TestNewCarrierAllowIsOneExtraFlag(t *testing.T) {
 	l := baseSpec()
 	l.Mode, l.MCPConfig, l.Native = "resume", "", false
 	l.Allow = []string{"Edit(//w/x.go)", "Read(//w/y.go)"}
-	c, err := NewCarrier(l, testState, testNow)
+	c, err := NewCarrier(l, testState, "", testNow)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -507,8 +507,49 @@ func TestNewCarrierAllowRefusesAWiderRule(t *testing.T) {
 	for _, bad := range []string{"", "Edit(//w/a.go),Bash", "Edit(//w/a.go)\x00"} {
 		l := baseSpec()
 		l.Allow = []string{bad}
-		if _, err := NewCarrier(l, testState, testNow); err == nil || !strings.Contains(err.Error(), "allow") {
+		if _, err := NewCarrier(l, testState, "", testNow); err == nil || !strings.Contains(err.Error(), "allow") {
 			t.Errorf("Allow %q: err = %v, want a refusal", bad, err)
 		}
+	}
+}
+
+func TestNewCarrier_SetsClaudeCodeTmpdir(t *testing.T) {
+	scratchDir := testpath.Abs("scratch")
+	cases := []struct {
+		name, profile, dir, want string
+	}{
+		{"host profile", "host", scratchDir, scratchDir},
+		{"empty scratch dir", "host", "", ""},
+		{"devcontainer profile", "software", scratchDir, ""},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			l := baseSpec()
+			l.Profile = tc.profile
+			c, err := NewCarrier(l, testState, tc.dir, testNow)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got, ok := c.Env["CLAUDE_CODE_TMPDIR"]
+			if tc.want == "" && ok || got != tc.want {
+				t.Errorf("CLAUDE_CODE_TMPDIR = %q (set %v), want %q", got, ok, tc.want)
+			}
+		})
+	}
+}
+
+func TestWriteCarrier_MakesPrivateScratchDir(t *testing.T) {
+	state := t.TempDir()
+	dir := filepath.Join(t.TempDir(), "a", "scratch")
+	c, err := NewCarrier(baseSpec(), state, dir, testNow)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := WriteCarrier(state, "", "ws1", c); err != nil {
+		t.Fatal(err)
+	}
+	fi, err := os.Stat(dir)
+	if err != nil || fi.Mode().Perm() != 0o700 {
+		t.Fatalf("scratch dir: %v, %v; want mode 0700", fi, err)
 	}
 }

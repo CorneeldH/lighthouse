@@ -84,7 +84,7 @@ func (h *handler) launch(_ context.Context, in *launchInput) (*launchOutput, err
 		InstructionsFile: dispatch.InstructionsPath(state, r.SessionID),
 	}
 	// NewCarrier checks the session (a UUID, so a safe path element), mode, paths and prompt.
-	c, err := workplace.NewCarrier(spec, state, h.d.Now())
+	c, err := workplace.NewCarrier(spec, state, workplace.ScratchDir(), h.d.Now())
 	if err != nil {
 		return nil, badRequest("%v", err)
 	}

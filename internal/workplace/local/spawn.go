@@ -45,13 +45,23 @@ func notAccepted(format string, args ...any) error {
 	return fmt.Errorf("%w: %w", workplace.ErrNotAccepted, fmt.Errorf(format, args...))
 }
 
+// newCarrier builds the carrier of l with this process's scratchpad directory, and makes it: the
+// agent runs in this process's host, and the directory must be private.
+func (a *Adapter) newCarrier(l workplace.LaunchSpec) (workplace.Carrier, error) {
+	c, err := workplace.NewCarrier(l, a.StateDir, workplace.ScratchDir(), a.now())
+	if err != nil {
+		return c, err
+	}
+	return c, workplace.EnsureScratchDir("", c)
+}
+
 // Spawn starts claude -p detached in the worktree. Every step before the launch that fails is
 // ErrNotAccepted and sends no launch; the launch is sent once, never again.
 func (a *Adapter) Spawn(ctx context.Context, ws workplace.Workspace, l workplace.LaunchSpec) (workplace.Session, error) {
 	if err := checkLocal(ws.ID); err != nil {
 		return workplace.Session{}, fmt.Errorf("%w: %w", workplace.ErrNotAccepted, err)
 	}
-	carrier, err := workplace.NewCarrier(l, a.StateDir, a.now())
+	carrier, err := a.newCarrier(l)
 	if err != nil {
 		return workplace.Session{}, fmt.Errorf("%w: %w", workplace.ErrNotAccepted, err)
 	}

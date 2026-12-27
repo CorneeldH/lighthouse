@@ -844,7 +844,7 @@ func TestLookupNoPath(t *testing.T) {
 // writeCarrier puts a carrier for ws1 in the state dir, as a spawn leaves it.
 func writeCarrier(t *testing.T, a *Adapter) {
 	t.Helper()
-	c, err := workplace.NewCarrier(spec(), a.StateDir, time.Now())
+	c, err := workplace.NewCarrier(spec(), a.StateDir, "", time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}

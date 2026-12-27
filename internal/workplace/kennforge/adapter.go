@@ -234,7 +234,7 @@ func (a *Adapter) prepareCarrier(ctx context.Context, ws workplace.Workspace, l 
 	if n != nil {
 		return a.launch(ctx, n, ws.ID, l)
 	}
-	c, err := workplace.NewCarrier(l, a.StateDir, time.Now())
+	c, err := workplace.NewCarrier(l, a.StateDir, workplace.ScratchDir(), time.Now())
 	if err != nil {
 		return fmt.Errorf("%w: %w", err, workplace.ErrNotAccepted)
 	}
