@@ -49,22 +49,20 @@ func (c issueCtx) designDecide(a Action, p *parsed) (planned, bool) {
 	return c.planned(a, p.Time), true
 }
 
-// triageDesign is the last headless Besluit on the design point of issue that the token login
-// posted (triage at gate 4c), false when there is none.
+// triageDesign is the newest Besluit on the design point of issue that the token login posted
+// (triage at gate 4c), when it is headless; false when there is none or the newest says human, so a
+// later human Besluit overrules an earlier headless one.
 func (c issueCtx) triageDesign(issue string) (decision.Decision, bool) {
 	var out decision.Decision
-	found := false
 	for _, p := range c.hs {
 		if p.Header.Kind != protocol.KindDecision || p.Comment.Author != c.repo.Snapshot.TokenLogin {
 			continue
 		}
-		d, ok := decision.ParseComment(p.Header)
-		if ok && d.Point == decision.PointDesign && d.Object == issue && d.Answer == decision.AnswerHeadless &&
-			d.Decider == decision.KindAgent {
-			out, found = d, true
+		if d, ok := decision.ParseComment(p.Header); ok && d.Point == decision.PointDesign && d.Object == issue {
+			out = d
 		}
 	}
-	return out, found
+	return out, out.Answer == decision.AnswerHeadless && out.Decider == decision.KindAgent
 }
 
 // DesignClosed is the prose of the human Besluit when no headless brainstorm run may start any more

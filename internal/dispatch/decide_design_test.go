@@ -145,19 +145,22 @@ func TestDesignRespectsGuards(t *testing.T) {
 func TestDesignTriageDecisionNoSecondJudge(t *testing.T) {
 	headless := decision.Decision{Point: decision.PointDesign, Object: designObject7, Answer: decision.AnswerHeadless,
 		Decider: decision.KindAgent}
+	later := triageDecisionComment("lh-bot", decision.AnswerHuman)
+	later.ID, later.CreatedAt = 61, "2026-10-31T09:30:00Z"
 	cases := []struct {
-		name    string
-		comment Comment
-		want    *decision.Decision
+		name     string
+		comments []Comment
+		want     *decision.Decision
 	}{
-		{"own headless", triageDecisionComment("lh-bot", decision.AnswerHeadless), &headless},
-		{"stranger's headless", triageDecisionComment("mallory", decision.AnswerHeadless), nil},
-		{"own human", triageDecisionComment("lh-bot", decision.AnswerHuman), nil},
+		{"own headless", []Comment{triageDecisionComment("lh-bot", decision.AnswerHeadless)}, &headless},
+		{"stranger's headless", []Comment{triageDecisionComment("mallory", decision.AnswerHeadless)}, nil},
+		{"own human", []Comment{triageDecisionComment("lh-bot", decision.AnswerHuman)}, nil},
+		{"headless overruled by a later human", []Comment{triageDecisionComment("lh-bot", decision.AnswerHeadless), later}, nil},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			in := designInput(t, decision.KindAgent)
-			item7(&in).Comments = append([]Comment{c.comment}, item7(&in).Comments...)
+			item7(&in).Comments = append(c.comments, item7(&in).Comments...)
 			a := only(t, Decide(in))
 			if a.Kind != KindDesignDecide || !reflect.DeepEqual(a.Decision, c.want) {
 				t.Errorf("got %+v (Decision %+v), want design_decide with %+v", a, a.Decision, c.want)
