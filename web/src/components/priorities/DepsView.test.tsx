@@ -407,13 +407,22 @@ describe('DepsView', () => {
     expect(within(card).getByTestId('card-status').getAttribute('data-state')).toBe('ready')
   })
 
-  it('draws the cross in the status block of a blocked card, also for needs_session', () => {
+  it('draws a blockade sign in the status block of a blocked card, also for needs_session', () => {
     view([repo(A, [iss(1, [], BLOCKED_EXT), iss(2, [], { labels: ['needs_session', 'blocked_external'] }), iss(3), iss(4, [[A, 3]])])], [A])
     openExt()
-    const cross = (el: HTMLElement) => within(el).getByTestId('card-status').querySelector('svg')
-    expect(cross(ext(`${A}#1`))).not.toBeNull()
-    expect(cross(ext(`${A}#2`))).not.toBeNull()
-    expect(cross(node(`${A}#3`))).toBeNull()
+    const sign = (el: HTMLElement) => within(within(el).getByTestId('card-status')).queryByTestId('sign-right')
+    expect(sign(ext(`${A}#1`))).not.toBeNull()
+    expect(sign(ext(`${A}#2`))).not.toBeNull()
+    expect(sign(node(`${A}#3`))).toBeNull()
+  })
+
+  it('shows only the clock on a dated card, with the same layout', () => {
+    view([repo(A, [iss(1), iss(2, [], { labels: ['blocked_external'], wait: { form: 'until', date: '2027-01-13' } })])], [A])
+    openExt()
+    const dated = ext(`${A}#2`)
+    expect(within(dated).getByTestId('sign-clock')).toBeTruthy()
+    expect(within(dated).queryByTestId('sign-right')).toBeNull()
+    expect(dated.children.length).toBe(node(`${A}#1`).children.length)
   })
 
   it('positions a graph card absolutely through its inline style', () => {

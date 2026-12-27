@@ -483,6 +483,8 @@ describe('milestoneRows blocks', () => {
       url: 'u20',
       state: 'done',
       blocked: false,
+      blockedIssue: false,
+      blockedExternal: false,
       controller: false,
       waits: null,
       dated: false,
@@ -973,5 +975,54 @@ describe('stuckKeys and depsSplit', () => {
     const rs = [repo(R, [iss(1, [], mstone(1, 'closed')), iss(2, [], { ...EXT, ...mstone(1, 'closed') })])]
     expect(split(rs, new Set([R]), new Set([MILESTONE_FILTER_BACKLOG]))).toEqual({ ready: [1], stuck: [2] })
     expect(split(rs, new Set([R]), new Set([milestoneKey(R, 1)]))).toEqual({ ready: [], stuck: [] })
+  })
+})
+
+describe('blockade kinds', () => {
+  const kinds = (extra: Partial<Issue>, by: Array<[string, number]> = []) => {
+    const g = buildGraph([repo(R, [iss(1, by, extra), iss(2)])], [])
+    return n(g, `${R}#1`)
+  }
+
+  it('derives blockedIssue from the label', () => {
+    const node = kinds({ labels: ['blocked_issue'] })
+    expect([node.blockedIssue, node.blockedExternal]).toEqual([true, false])
+  })
+
+  it('derives blockedExternal from the label', () => {
+    const node = kinds({ labels: ['blocked_external'] })
+    expect([node.blockedIssue, node.blockedExternal]).toEqual([false, true])
+  })
+
+  it('sets both with both labels', () => {
+    const node = kinds({ labels: ['blocked_issue', 'blocked_external'] })
+    expect([node.blockedIssue, node.blockedExternal]).toEqual([true, true])
+  })
+
+  it('sets blockedIssue on an open blocker without a label', () => {
+    const g = buildGraph([repo(R, [iss(1), iss(2, [[R, 1]])])], [])
+    expect([n(g, `${R}#2`).blockedIssue, n(g, `${R}#2`).blockedExternal]).toEqual([true, false])
+  })
+
+  it('sets blockedExternal and dated on a dated blockade, wait unchanged', () => {
+    const node = kinds({ labels: ['blocked_external'], wait: { form: 'until', date: '2027-01-13' } })
+    expect([node.blockedExternal, node.dated, node.wait]).toEqual([true, true, 'dated'])
+  })
+
+  it('keeps external false in view and true on a placeholder', () => {
+    const g = buildGraph([repo(R, [iss(1, [['b/y', 9]])])], [])
+    expect(n(g, `${R}#1`).external).toBe(false)
+    expect(n(g, 'b/y#9').external).toBe(true)
+  })
+
+  it('keeps the raw flags on needs_action', () => {
+    const node = kinds({ labels: ['needs_action', 'blocked_external'] })
+    expect([node.state, node.blockedExternal]).toEqual(['needs_action', true])
+  })
+
+  it('carries the flags to blocks and status cards', () => {
+    const rs = [repo(R, [iss(1, [], { labels: ['blocked_issue'] })])]
+    const [b] = backlogBlocks(buildGraph(rs, []), new Set([R]))
+    expect([b.blockedIssue, b.blockedExternal]).toEqual([true, false])
   })
 })
