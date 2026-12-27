@@ -283,7 +283,7 @@ func TestMemoryBelowThresholdBlocks(t *testing.T) {
 }
 
 func TestMemoryNotMeasurableBlocks(t *testing.T) {
-	h := newHarness(t, "pre", testGate, "gate_min_swap_free_gb = 1\n")
+	h := newHarness(t, "pre", testGate, "gate_min_mem_available_gb = 1\n")
 	missing := filepath.Join(h.dir, "nope")
 	h.g.Env = append(h.g.Env, "LIGHTHOUSE_GATE_MEMINFO="+missing)
 	res := h.g.RunRoots(h.rootRow(), "PreToolUse")
@@ -293,13 +293,12 @@ func TestMemoryNotMeasurableBlocks(t *testing.T) {
 }
 
 func TestMemoryNotesAndAGreenRun(t *testing.T) {
-	h := newHarness(t, "pre", testGate, "gate_min_swap_free_gb = 1\n").reply(runReply{0, "...\n3 passed in 0.1s\n", nil})
+	h := newHarness(t, "pre", testGate, "gate_min_mem_available_gb = 1\n").reply(runReply{0, "...\n3 passed in 0.1s\n", nil})
 	meminfo := filepath.Join(h.dir, "meminfo")
-	write(t, meminfo, "MemAvailable: 9999999 kB\nSwapTotal: 0 kB\nSwapFree: 0 kB\n")
+	write(t, meminfo, "MemAvailable: 9999999 kB\n")
 	h.g.Env = append(h.g.Env, "LIGHTHOUSE_GATE_MEMINFO="+meminfo)
 	got := message(t, h.g.RunRoots(h.rootRow(), "PreToolUse"), "PreToolUse")
-	want := "commit-test-gate: no swap on this host, SwapFree not checked\n" +
-		"commit-test-gate: no gate_slice in host.toml, tests run without memory brake\n" +
+	want := "commit-test-gate: no gate_slice in host.toml, tests run without memory brake\n" +
 		"commit-test-gate: " + h.root + " — 3 passed in 0.1s"
 	if got != want {
 		t.Fatalf("message:\n%s\nwant:\n%s", got, want)
@@ -787,4 +786,16 @@ func TestSlotDoesNotLeakToTheCommand(t *testing.T) {
 		t.Fatalf("slot still held by the background child: %v, %v", f, err)
 	}
 	_ = f.Close()
+}
+
+// A host.toml that still carries the old swap key does not make a full swap block the run.
+func TestGateRunsWithFullSwap(t *testing.T) {
+	h := newHarness(t, "pre", testGate, "gate_min_mem_available_gb = 4\ngate_min_swap_free_gb = 2\n").reply(runReply{0, "...\n3 passed in 0.1s\n", nil})
+	meminfo := filepath.Join(h.dir, "meminfo")
+	write(t, meminfo, "MemAvailable: 76546048 kB\nSwapTotal: 25165824 kB\nSwapFree: 1363148 kB\n")
+	h.g.Env = append(h.g.Env, "LIGHTHOUSE_GATE_MEMINFO="+meminfo)
+	got := message(t, h.g.RunRoots(h.rootRow(), "PreToolUse"), "PreToolUse")
+	if strings.Contains(got, "COULD NOT CHECK") || !strings.Contains(got, "3 passed in 0.1s") {
+		t.Fatalf("message:\n%s", got)
+	}
 }

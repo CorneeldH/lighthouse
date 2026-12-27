@@ -10,13 +10,12 @@ import (
 
 const (
 	kibPerGiB    = 1024 * 1024
-	noSwapNote   = "no swap on this host, SwapFree not checked"
 	memInterval  = time.Second
 	memAvailable = "MemAvailable"
 )
 
 // Thresholds are the minimums in GiB; nil means not checked.
-type Thresholds struct{ MinAvailableGiB, MinSwapFreeGiB *float64 }
+type Thresholds struct{ MinAvailableGiB *float64 }
 
 // splitLines splits like Python str.splitlines for the separators a meminfo can hold.
 func splitLines(text string) []string {
@@ -65,13 +64,6 @@ func shortfall(name string, valueKB int64, minimum float64) (string, bool) {
 func Shortfalls(info map[string]int64, t Thresholds) (found, notes []string) {
 	if t.MinAvailableGiB != nil {
 		if line, short := shortfall(memAvailable, info[memAvailable], *t.MinAvailableGiB); short {
-			found = append(found, line)
-		}
-	}
-	if t.MinSwapFreeGiB != nil {
-		if info["SwapTotal"] == 0 {
-			notes = append(notes, noSwapNote)
-		} else if line, short := shortfall("SwapFree", info["SwapFree"], *t.MinSwapFreeGiB); short {
 			found = append(found, line)
 		}
 	}

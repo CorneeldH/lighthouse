@@ -243,10 +243,7 @@ func (g *Gate) readSettings() (s settings, block *Result) {
 	if block := g.readGiB("host.gate_min_mem_available_gb", &s.memory.MinAvailableGiB); block != nil {
 		return s, block
 	}
-	if block := g.readGiB("host.gate_min_swap_free_gb", &s.memory.MinSwapFreeGiB); block != nil {
-		return s, block
-	}
-	s.memorySet = s.memory.MinAvailableGiB != nil || s.memory.MinSwapFreeGiB != nil
+	s.memorySet = s.memory.MinAvailableGiB != nil
 	return s, g.checkRanges(&s)
 }
 
