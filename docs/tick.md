@@ -794,7 +794,7 @@ geen sessie, ook niet terwijl de rij op CI wacht.
 
 ### Beslispunten
 
-Vijf momenten van de route, het antwoord op een Vraag van een run en een kandidaat uit een beslisissue zijn een *beslispunt* (zie de [woordenlijst](woordenlijst.md)): een vaste vraag,
+De momenten van de route, het antwoord op een Vraag van een run en een kandidaat uit een beslisissue zijn een *beslispunt* (zie de [woordenlijst](woordenlijst.md)): een vaste vraag,
 vaste antwoorden en een vaste lijst van toegestane beslissers. De vloer van de pusher (worktree, policy, lint,
 sandbox, token) blijft staan: een besluit heft nooit een vloer op, en het punt wordt pas gevraagd als de vloer
 groen is.
@@ -808,10 +808,11 @@ groen is.
 | `question` | Mag de aanbeveling van de run voor elke deelvraag worden overgenomen? | `recommended` hervat de run met de aanbevolen opties; `human` laat de Vraag bij de mens | `agent`, `human` | `human` |
 | `resume` | Kan het werk na deze teruggave zonder mens verder? | `resume` start een verse sessie; `human` laat het issue bij de mens | `agent`, `human` | `human` |
 | `adopt` | Mag deze kandidaat uit het beslisissue van een geplande job een issue worden? | `adopt` maakt het issue; `reject` wijst de kandidaat af; `human` laat hem bij de mens | `agent`, `human` | `human` |
+| `design` | Mag een brainstorm-run dit ontwerp zonder mens uitwerken? | `headless` start een brainstorm-run zonder mens; `human` laat het ontwerp bij de mens | `agent`, `human` | `human` |
 | `permission` | Mag de run deze ene tool op dit ene pad in haar worktree zonder prompt gebruiken? | `allow` hervat de sessie met een allow-regel voor dat pad; `human` laat de Vraag van regel 16 bij de mens | `agent`, `human` | `human` |
 
 - **De instelling.** `[decisions.<punt>] decider = "rule" | "agent" | "human"` in `lighthouse.toml`, voor
-  `workflow-push`, `workflow-merge`, `ci-rerun`, `question`, `resume`, `adopt` en `permission` (zie [install.md](install.md#decisions-in-lighthousetoml)). Tick leest
+  `workflow-push`, `workflow-merge`, `ci-rerun`, `question`, `resume`, `adopt`, `permission` en `design` (zie [install.md](install.md#decisions-in-lighthousetoml)). Tick leest
   die tabel uit `origin/<default branch>` (na een `git fetch`; mislukt die fetch, dan geldt de laatst gehaalde ref), nooit uit de
   worktree van een run. Een fout in één punt (onbekend punt, onbekende of niet-toegestane beslisser, `agent` zonder
   reviewers in `host.toml`) laat dat punt terugvallen op `human`, niet op zijn standaard; de andere punten blijven gelden.
@@ -929,6 +930,36 @@ groen is.
   werkte niet), dus `Edit` en `Write` geven beide `Edit(//abs/pad)`. De regel geldt per pad, naast de vaste
   pin gelden beide, en een latere `--resume` zonder de vlag erft hem niet. In modus `auto` liet die omgeving
   alles door, dus alleen `default` bewees het onderscheid. Termen staan in de [woordenlijst](woordenlijst.md).
+- **`design`: een brainstorm-run zonder mens.** Met `[decisions.design] decider = "agent"` beslist een
+  beoordelaar of een brainstorm-run het ontwerp van een issue zonder mens mag uitwerken. Antwoorden
+  `headless` en `human`, standaard `human`; het object is `issue:<repo>#<nr>`, de sleutel
+  `decision:design:issue:<repo>#<nr>`. De vraag staat onder het kopje `decision_question_design`. Het
+  *plafond*: één brainstorm-run zonder mens per issue (`decision.DesignCeiling`); daarna beslist de mens.
+  Telt een rij alleen als er een sessie startte: een mislukte start telt niet, maar twee mislukte starts
+  onder dezelfde sleutel sluiten het punt ook (de sleutel is dan verbruikt). Twee plaatsen vragen het punt:
+  (1) *triage, poort 4c* (zie [triage.md](triage.md)): vóór `Choose` vraagt triage de beoordelaar, zodat
+  `Choose` zuiver blijft; bij `headless` zet triage het issue op `Controller` met een 🤖 Handoff `next: /superpowers:brainstorming`
+  (`when: now`, of `night` bij `wait_for_night`) en zonder `needs_session`, na een 🤖 Besluit `headless` met de reden; de
+  ontwerpvragen staan in de handoff als startpunt (koppen `triage_design_headless` en `triage_design_advice`); bij `human` (ook door een fout, een
+  onleesbare run-historie of het plafond) blijft poort 4c zoals voorheen en staat het advies van de
+  beoordelaar in de comment. Triage vraagt niets bij een dry run, een open blokkeerder, een `needs_*`-label
+  of een niet-vertrouwde auteur. (2) *tick, bij een Handoff `VerdictBrainstorm`*: de planner `designDecide`
+  (`internal/dispatch/decide_design.go`) plant `KindDesignDecide`; vond triage al een 🤖 Besluit `headless`
+  zonder gestarte run, dan voert apply dat uit zonder tweede beoordelaar of Besluit, anders vraagt apply de
+  beoordelaar. De *uitvoerder* is tick (`internal/dispatch/apply_design.go`): bij `headless` komt het 🤖
+  Besluit vóór de start (mislukt de post, dan gebeurt er niets) en start een verse sessie onder de
+  beslissleutel met de bijlage `brainstorm_headless` bij de instructies; zij vervangt "Never brainstorming"
+  en laat de run de ontwerpvragen uitwerken, de spec als versieketen plaatsen, `/lighthouse-review-spec`
+  draaien en één verplichte 🤖 Vraag stellen (goedkeuren of wijzigen) vóór het plan. Elke hervatting van die
+  sessie, ook het antwoord op die Vraag, behoudt de bijlage. Bij `human`, een fout, een onbekend oordeel of
+  geen beoordelaar volgt een Besluit `human` met het advies van de beoordelaar (bij een storing met `COULD
+  NOT CHECK`) en geeft tick het issue terug als `reason_needs_brainstorm` met `needs_session`; het issue
+  wacht dan op de mens, zoals nu. Dezelfde terugval geldt aan het plafond. De beoordelaar komt uit
+  `[dispatch.judges.design]` in `host.toml`, anders uit `[dispatch.question_judge]`; zonder beide is `agent`
+  een fout van het punt en geldt `human`. De code staat in `internal/cli/design_judge.go` (tick) en
+  `internal/cli/triage_design.go` (poort 4c). `lighthouse run` past `design_decide` niet toe, net als
+  `resume_decide`: dat commando leest `[decisions]` niet. Lighthouse zet dit punt in de eigen
+  `lighthouse.toml` niet aan.
 - **Zonder `[decisions]`** geeft tick de pusher geen `--decider`: alleen een punt dat de tabel noemt (ook met een
   fout, dan als `human`) krijgt er een. Zonder `--decider` op `lighthouse push-workflows` gedraagt de pusher zich als
   voorheen: geen 🤖 Besluit vóór een push, een merge zonder beslisveld in de 🤖 Klaar, en een push-Vraag zonder de
@@ -2231,8 +2262,8 @@ env      = ["ANTHROPIC_API_KEY"]                          # namen van variabelen
 
 ### `[dispatch.judges.<punt>]`
 
-Een eigen beoordelaar per beslispunt: `[dispatch.judges.question]`, `[dispatch.judges.resume]`, `[dispatch.judges.permission]` of
-`[dispatch.judges.adopt]`, met dezelfde sleutels als `[dispatch.question_judge]`. Zonder eigen tabel valt het punt
+Een eigen beoordelaar per beslispunt: `[dispatch.judges.question]`, `[dispatch.judges.resume]`, `[dispatch.judges.permission]`,
+`[dispatch.judges.design]` of `[dispatch.judges.adopt]`, met dezelfde sleutels als `[dispatch.question_judge]`. Zonder eigen tabel valt het punt
 terug op `[dispatch.question_judge]`; zonder beide is `decider = "agent"` een fout van het punt. Een andere
 subsleutel onder `dispatch.judges` wordt geweigerd.
 

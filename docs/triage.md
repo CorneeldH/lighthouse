@@ -45,7 +45,7 @@ doorzetting zolang de blokkeerder actief is en zet het issue terug naar `Control
 klaar is. Poort 0 is alleen nog `blocked_external` of een blokkadelabel zonder open
 relatie (lapsed, unlinked); die houden hun status en krijgen alleen de comment, net als poort 1.
 Poort 4c krijgt de comment met ontwerpvragen, elk met opties en een aanbevolen optie, en het label
-`needs_session`; een blokkadelabel blijft daarbij staan.
+`needs_session`; een blokkadelabel blijft daarbij staan. Met `[decisions.design] decider = "agent"` vraagt triage vóór deze poort de beoordelaar van beslispunt `design` (zie [tick.md](tick.md#beslispunten)): bij `headless` komt er in plaats van het label een 🤖 Besluit en een 🤖 Handoff `next: /superpowers:brainstorming` voor een brainstorm-run zonder mens, met de ontwerpvragen als startpunt; bij `human` blijft alles zoals hier, met het advies van de beoordelaar in de comment.
 `/lighthouse-start-issue` haalt dat label weg zodra de spec goedgekeurd is. Een vermoedelijk dubbel of al afgerond
 issue wordt gemeld, nooit gesloten of doorgezet. Al afgerond is ook werk dat een commit onder een
 ander issuenummer leverde, zonder dit issue te noemen: het model weegt de code die het zelf leest,
