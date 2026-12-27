@@ -230,7 +230,8 @@ describe('tabs [UI-16]', () => {
 
   it('Priorities: no repo selected says how to pick one', async () => {
     stubOneRepo()
-    localStorage.setItem('lighthouse.priorities', JSON.stringify({ view: 'status', repos: [] }))
+    localStorage.setItem('lighthouse.priorities', JSON.stringify({ view: 'status' }))
+    localStorage.setItem('lighthouse.repos', JSON.stringify({ hidden: ['a/x'] }))
     renderApp('#priorities')
     await screen.findByText('No repo selected.')
     expectEmptyState(region('Priorities'), { what: /No repo selected/, next: /Pick a repo in the toolbar/ })

@@ -69,7 +69,7 @@ describe('fetchPriorities', () => {
       200,
       'application/json',
     )
-    expect(await fetchPriorities(null)).toEqual({
+    expect(await fetchPriorities([])).toEqual({
       repos: [
         {
           slug: 'o/r',
@@ -85,23 +85,22 @@ describe('fetchPriorities', () => {
 
   it('returns empty lists when the API sends null', async () => {
     stubResponse('{"repos":null,"runs":null}', 200, 'application/json')
-    expect(await fetchPriorities(null)).toEqual({ repos: [], runs: [], waiting: [], sources: [] })
+    expect(await fetchPriorities([])).toEqual({ repos: [], runs: [], waiting: [], sources: [] })
   })
 
   it('throws an ApiError with status and detail on 502', async () => {
     stubResponse('{"detail":"github: 500"}', 502, 'application/problem+json')
-    await expect(fetchPriorities(null)).rejects.toMatchObject({ status: 502, detail: 'github: 500' })
+    await expect(fetchPriorities([])).rejects.toMatchObject({ status: 502, detail: 'github: 500' })
   })
 })
 
 describe('repo choice in the URL', () => {
   it.each([
-    [null, '/api/priorities'],
-    [[], '/api/priorities?repos=none'],
-    [['a/x', 'b/y'], '/api/priorities?repos=a%2Fx%2Cb%2Fy'],
-  ])('fetchPriorities(%j) asks %s', async (repos, url) => {
+    [[], '/api/priorities'],
+    [['a/x', 'b/y'], '/api/priorities?hidden=a%2Fx%2Cb%2Fy'],
+  ])('fetchPriorities(%j) asks %s', async (hidden, url) => {
     const f = stubResponse('{"repos":[],"runs":[]}', 200, 'application/json')
-    await fetchPriorities(repos)
+    await fetchPriorities(hidden)
     expect(f.mock.calls[0][0]).toBe(url)
   })
 
