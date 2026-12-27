@@ -48,6 +48,10 @@ Het pad wordt verborgen zodra de naam er ergens in staat, hoofdletterongevoelig 
 een woord (`acme_contract.md`, `AcmeReport.md`). Dat kan te veel verbergen (een naam als `Ari`
 verbergt ook `variables.go`); in de inhoud telt alleen een heel woord.
 
+Het commando schrijft zelf niets naar de state-map (levellog, telemetrie, run-bestanden). Een test
+(`TestCheck_NoValueInStateDirOrTelemetry`) bewijst dat daar geen waarde, pad of regel belandt, ook
+niet bij een treffer in de bestandsnaam.
+
 Paden die een patroon bevatten worden ook verborgen: lighthouse past de `regex` van elke
 `[[rules]]` uit `.sensitive-refs.toml` (als Go-regexp) toe op het relatieve pad, en allowlists
 tellen daar niet mee. Zo'n pad geeft ook zelf een treffer op regel `0`, met het regel-id als soort:
