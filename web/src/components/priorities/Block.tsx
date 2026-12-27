@@ -8,7 +8,7 @@ export type BlockState = IssueStateName
 
 interface BlockProps {
   state: BlockState
-    // Legacy: the cross over the shape. Goes with the old highlight key (Task 4).
+  // Legacy: the cross over the shape. Goes with the old highlight key (Task 4).
   blocked?: boolean
   // The kind of blockade: a left half for an issue, a right half for something external, a clock for a date.
   blockedIssue?: boolean
@@ -91,6 +91,28 @@ export function Cross({ onHuman = false }: { onHuman?: boolean }): JSX.Element {
   )
 }
 
+type Side = 'left' | 'right'
+const SIDES: readonly [Side, Side] = ['left', 'right']
+// Where a half sits and which way its lines run: from the outer corners to the middle of the inner edge.
+const HALF: Record<Side, { edge: string; from: number; to: number }> = {
+  left: { edge: 'left-0', from: 0, to: 10 },
+  right: { edge: 'right-0', from: 10, to: 0 },
+}
+
+// Which signs a block draws. A date next to a blocked issue shows both halves and no clock; on the
+// 14 px block (compact) a date alone is the clock only, when the clock is shown at all.
+function visibleSigns(
+  flags: { state: BlockState; blockedIssue?: boolean; blockedExternal?: boolean; dated?: boolean },
+  compact: boolean | undefined,
+  clockFits: boolean | undefined,
+): { left: boolean; right: boolean; clock: boolean } {
+  const shown = showsSign({ ...flags, blockedIssue: flags.blockedIssue === true, blockedExternal: flags.blockedExternal === true })
+  const both = shown.left && shown.right && shown.clock
+  const clock = shown.clock && !both && clockFits !== false
+  const halves = !(compact && clock)
+  return { left: shown.left && halves, right: shown.right && halves, clock }
+}
+
 // The signs of a blockade. Each half is a vector pair of lines from the corners to the middle of
 // its side: left `>` for a blocked issue, right `<` for something external; without a number they
 // meet in the middle. The clock sits left of the number. On the light surface of a block where a
@@ -107,24 +129,27 @@ export function Signs({
   onHuman?: boolean
 }): JSX.Element {
   const scheme = onHuman ? ' scheme-light' : ''
-  const half = (side: 'left' | 'right') => (
-    <svg
-      key={side}
-      aria-hidden
-      data-testid={`sign-${side}`}
-      viewBox="0 0 10 10"
-      preserveAspectRatio="none"
-      className={`pointer-events-none absolute inset-y-0 ${side === 'left' ? 'left-0' : 'right-0'} h-full w-1/2${scheme}`}
-      style={{ stroke: 'var(--on-surface-variant)' }}
-    >
-      <line x1={side === 'left' ? 0 : 10} y1="0" x2={side === 'left' ? 10 : 0} y2="5" strokeWidth="1.5" vectorEffect="non-scaling-stroke" />
-      <line x1={side === 'left' ? 0 : 10} y1="10" x2={side === 'left' ? 10 : 0} y2="5" strokeWidth="1.5" vectorEffect="non-scaling-stroke" />
-    </svg>
-  )
+  const half = (side: Side) => {
+    const g = HALF[side]
+    return (
+      <svg
+        key={side}
+        aria-hidden
+        data-testid={`sign-${side}`}
+        viewBox="0 0 10 10"
+        preserveAspectRatio="none"
+        className={`pointer-events-none absolute inset-y-0 ${g.edge} h-full w-1/2${scheme}`}
+        style={{ stroke: 'var(--on-surface-variant)' }}
+      >
+        <line x1={g.from} y1="0" x2={g.to} y2="5" strokeWidth="1.5" vectorEffect="non-scaling-stroke" />
+        <line x1={g.from} y1="10" x2={g.to} y2="5" strokeWidth="1.5" vectorEffect="non-scaling-stroke" />
+      </svg>
+    )
+  }
   return (
     <>
-      {left && half('left')}
-      {right && half('right')}
+      {left && half(SIDES[0])}
+      {right && half(SIDES[1])}
       {clock && (
         <Clock
           aria-hidden
@@ -139,12 +164,12 @@ export function Signs({
 // One block of the shape language, shared by the milestone bar, the outside column and the legend.
 export function Block({
   state,
-  blocked = false,
-  blockedIssue = false,
-  blockedExternal = false,
-  dated = false,
-  compact = false,
-  clock: clockFits = true,
+  blocked,
+  blockedIssue,
+  blockedExternal,
+  dated,
+  compact,
+  clock: clockFits,
   controller = false,
   color,
   title,
@@ -162,15 +187,8 @@ export function Block({
     ...(borderColor ? { border: `1.5px solid ${borderColor}`, boxShadow: undefined } : {}),
     ...extra,
   }
-  const cross = showsCross({ state, blocked })
-  const shown = showsSign({ state, blockedIssue, blockedExternal, dated })
-  // A date next to a blocked issue shows both halves and no clock; on the 14 px block a date alone is the clock only.
-  const bothHalves = shown.left && shown.right && dated
-  const signs = {
-    left: shown.left && !(compact && shown.clock && !bothHalves),
-    right: shown.right && !(compact && shown.clock && !bothHalves),
-    clock: shown.clock && !bothHalves && clockFits,
-  }
+  const cross = showsCross({ state, blocked: blocked === true })
+  const signs = visibleSigns({ state, blockedIssue, blockedExternal, dated }, compact, clockFits)
   const anySign = signs.left || signs.right || signs.clock
   const pill = shape.pill ? { ['--ms-color' as string]: color } : undefined
   // An outside block (borderColor) keeps its own border. border-box keeps the number where it was.

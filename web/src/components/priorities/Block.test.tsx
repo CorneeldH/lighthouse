@@ -200,6 +200,10 @@ describe('Block signs', () => {
     render(<Block state="ready" blockedIssue dated compact color="#2f5bd8" title="t" />)
     expect(seen()).toEqual(['sign-left', 'sign-right'])
   })
+  it('compact: dated without the clock still draws the right half', () => {
+    render(<Block state="ready" blockedExternal dated compact clock={false} color="#2f5bd8" title="t" />)
+    expect(seen()).toEqual(['sign-right'])
+  })
   it('compact: other signs stay halves', () => {
     render(<Block state="ready" blockedIssue compact color="#2f5bd8" title="t" />)
     expect(seen()).toEqual(['sign-left'])
