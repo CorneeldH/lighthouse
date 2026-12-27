@@ -21,6 +21,7 @@ func TestGitLabLabelConformance(t *testing.T) { forgesuite.Run(t, newGitLabLabel
 type gitlabFixture struct {
 	srv *gitlabtest.Server
 	f   forge.Forge
+	cfg forge.Config // what f was opened with
 	// milestones counts the seeded milestones, for their ids.
 	milestones int
 	nextMR     int // numbers the merge requests of AddClosingPR
@@ -35,14 +36,28 @@ func newGitLabLabelFixture(t *testing.T) forgesuite.Fixture {
 	srv.Login = "lh-bot"
 	srv.Project = "g/sub/p"
 	names := contractLabels
-	f, err := forge.Open(forge.Config{Kind: "gitlab", Repo: srv.Project, Token: "secret-token", BaseURL: srv.URL(), LabelStatus: &names})
+	cfg := forge.Config{Kind: "gitlab", Repo: srv.Project, Token: "secret-token", BaseURL: srv.URL(), LabelStatus: &names}
+	f, err := forge.Open(cfg)
 	if err != nil {
 		t.Fatalf("Open: %v", err)
 	}
-	return &gitlabFixture{srv: srv, f: f, labelMode: true}
+	return &gitlabFixture{srv: srv, f: f, cfg: cfg, labelMode: true}
 }
 
 func (g *gitlabFixture) LabelMode() bool { return g.labelMode }
+
+func (g *gitlabFixture) OpenGuarded(t *testing.T, guard forge.Guard) forge.Forge {
+	t.Helper()
+	cfg := g.cfg
+	cfg.Guard = guard
+	f, err := forge.Open(cfg)
+	if err != nil {
+		t.Fatalf("Open guarded: %v", err)
+	}
+	return f
+}
+
+func (g *gitlabFixture) RequestCount() int { return len(g.srv.Requests()) }
 
 func newGitLabFixture(t *testing.T) forgesuite.Fixture {
 	srv := gitlabtest.New(t)
@@ -50,11 +65,12 @@ func newGitLabFixture(t *testing.T) forgesuite.Fixture {
 	srv.Project = "g/sub/p"
 	srv.SetStatuses(gitlabLifecycle...)
 	board := gitlabBoard
-	f, err := forge.Open(forge.Config{Kind: "gitlab", Repo: srv.Project, Token: "secret-token", BaseURL: srv.URL(), Board: &board})
+	cfg := forge.Config{Kind: "gitlab", Repo: srv.Project, Token: "secret-token", BaseURL: srv.URL(), Board: &board}
+	f, err := forge.Open(cfg)
 	if err != nil {
 		t.Fatalf("Open: %v", err)
 	}
-	return &gitlabFixture{srv: srv, f: f}
+	return &gitlabFixture{srv: srv, f: f, cfg: cfg}
 }
 
 // gitlabBoard is the [forge.board] of the GitLab fixture: lighthouse names to GitLab status
