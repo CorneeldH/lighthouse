@@ -1,42 +1,30 @@
 import { describe, expect, it } from 'vitest'
-import { matchesHighlight, showsCross, showsSign } from './highlight'
+import { matchesHighlight, showsSign } from './highlight'
 
 describe('matchesHighlight', () => {
   it('keeps every issue lit without a choice', () => {
-    expect(matchesHighlight(null, { state: 'ready', blocked: false, blockedIssue: false, blockedExternal: false })).toBe(true)
-    expect(matchesHighlight(undefined, { state: 'done', blocked: false, blockedIssue: false, blockedExternal: false })).toBe(true)
+    expect(matchesHighlight(null, { state: 'ready', blockedIssue: false, blockedExternal: false })).toBe(true)
+    expect(matchesHighlight(undefined, { state: 'done', blockedIssue: false, blockedExternal: false })).toBe(true)
   })
 
   it('matches a state on that state only, blocked or not', () => {
-    expect(matchesHighlight('needs_action', { state: 'needs_action', blocked: false, blockedIssue: false, blockedExternal: false })).toBe(true)
-    expect(matchesHighlight('needs_action', { state: 'needs_action', blocked: true, blockedIssue: true, blockedExternal: false })).toBe(true)
-    expect(matchesHighlight('needs_action', { state: 'active', blocked: false, blockedIssue: false, blockedExternal: false })).toBe(false)
-    expect(matchesHighlight('ready', { state: 'needs_session', blocked: true, blockedIssue: true, blockedExternal: false })).toBe(false)
-  })
-
-  it('matches blocked on the blockade, whatever the state', () => {
-    expect(matchesHighlight('blocked', { state: 'ready', blocked: true, blockedIssue: true, blockedExternal: false })).toBe(true)
-    expect(matchesHighlight('blocked', { state: 'needs_session', blocked: true, blockedIssue: true, blockedExternal: false })).toBe(true)
-    expect(matchesHighlight('blocked', { state: 'ready', blocked: false, blockedIssue: false, blockedExternal: false })).toBe(false)
+    expect(matchesHighlight('needs_action', { state: 'needs_action', blockedIssue: false, blockedExternal: false })).toBe(true)
+    expect(matchesHighlight('needs_action', { state: 'needs_action', blockedIssue: true, blockedExternal: false })).toBe(true)
+    expect(matchesHighlight('needs_action', { state: 'active', blockedIssue: false, blockedExternal: false })).toBe(false)
+    expect(matchesHighlight('ready', { state: 'needs_session', blockedIssue: true, blockedExternal: false })).toBe(false)
   })
 
   it('matches controller on the issues that lie with the controller', () => {
-    expect(matchesHighlight('controller', { state: 'ready', blocked: false, blockedIssue: false, blockedExternal: false, controller: true })).toBe(true)
-    expect(matchesHighlight('controller', { state: 'active', blocked: true, blockedIssue: true, blockedExternal: false, controller: true })).toBe(true)
-    expect(matchesHighlight('controller', { state: 'ready', blocked: false, blockedIssue: false, blockedExternal: false, controller: false })).toBe(false)
-    expect(matchesHighlight('controller', { state: 'ready', blocked: false, blockedIssue: false, blockedExternal: false })).toBe(false)
+    expect(matchesHighlight('controller', { state: 'ready', blockedIssue: false, blockedExternal: false, controller: true })).toBe(true)
+    expect(matchesHighlight('controller', { state: 'active', blockedIssue: true, blockedExternal: false, controller: true })).toBe(true)
+    expect(matchesHighlight('controller', { state: 'ready', blockedIssue: false, blockedExternal: false, controller: false })).toBe(false)
+    expect(matchesHighlight('controller', { state: 'ready', blockedIssue: false, blockedExternal: false })).toBe(false)
   })
 
   it('matches dated on a dated blockade only', () => {
-    expect(matchesHighlight('dated', { state: 'ready', blocked: true, blockedIssue: true, blockedExternal: false, dated: true })).toBe(true)
-    expect(matchesHighlight('dated', { state: 'ready', blocked: true, blockedIssue: true, blockedExternal: false, dated: false })).toBe(false)
-    expect(matchesHighlight('dated', { state: 'ready', blocked: true, blockedIssue: true, blockedExternal: false })).toBe(false)
-  })
-
-  it('has no cross on needs action: that step can be taken now', () => {
-    expect(showsCross({ state: 'needs_action', blocked: true })).toBe(false)
-    expect(showsCross({ state: 'needs_session', blocked: true })).toBe(true)
-    expect(matchesHighlight('blocked', { state: 'needs_action', blocked: true, blockedIssue: true, blockedExternal: false })).toBe(false)
+    expect(matchesHighlight('dated', { state: 'ready', blockedIssue: true, blockedExternal: false, dated: true })).toBe(true)
+    expect(matchesHighlight('dated', { state: 'ready', blockedIssue: true, blockedExternal: false, dated: false })).toBe(false)
+    expect(matchesHighlight('dated', { state: 'ready', blockedIssue: true, blockedExternal: false })).toBe(false)
   })
 })
 

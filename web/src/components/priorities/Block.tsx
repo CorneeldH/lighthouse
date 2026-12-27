@@ -1,15 +1,13 @@
 import { Clock } from 'lucide-react'
 import type { CSSProperties, JSX } from 'react'
 import type { IssueStateName } from '@/lib/priorities/derive'
-import { showsControllerBorder, showsCross, showsSign } from '@/lib/priorities/highlight'
+import { showsControllerBorder, showsSign } from '@/lib/priorities/highlight'
 import { DIMMED_CLASS } from './dimmed'
 
 export type BlockState = IssueStateName
 
 interface BlockProps {
   state: BlockState
-  // Legacy: the cross over the shape. Goes with the old highlight key (Task 4).
-  blocked?: boolean
   // The kind of blockade: a left half for an issue, a right half for something external, a clock for a date.
   blockedIssue?: boolean
   blockedExternal?: boolean
@@ -71,24 +69,6 @@ const SHAPE: Record<BlockState, Shape> = {
     human: true,
     pill: true,
   },
-}
-
-// A vector cross corner to corner: it stretches with the block and keeps its stroke width.
-// On the light surface of a block where a person is at turn (onHuman) the cross keeps its light
-// value in both themes.
-export function Cross({ onHuman = false }: { onHuman?: boolean }): JSX.Element {
-  return (
-    <svg
-      aria-hidden
-      viewBox="0 0 10 10"
-      preserveAspectRatio="none"
-      className={`pointer-events-none absolute inset-0 size-full${onHuman ? ' scheme-light' : ''}`}
-      style={{ stroke: 'var(--on-surface-variant)' }}
-    >
-      <line x1="0" y1="0" x2="10" y2="10" strokeWidth="1.5" vectorEffect="non-scaling-stroke" />
-      <line x1="10" y1="0" x2="0" y2="10" strokeWidth="1.5" vectorEffect="non-scaling-stroke" />
-    </svg>
-  )
 }
 
 type Side = 'left' | 'right'
@@ -164,7 +144,6 @@ export function Signs({
 // One block of the shape language, shared by the milestone bar, the outside column and the legend.
 export function Block({
   state,
-  blocked,
   blockedIssue,
   blockedExternal,
   dated,
@@ -187,13 +166,12 @@ export function Block({
     ...(borderColor ? { border: `1.5px solid ${borderColor}`, boxShadow: undefined } : {}),
     ...extra,
   }
-  const cross = showsCross({ state, blocked: blocked === true })
   const signs = visibleSigns({ state, blockedIssue, blockedExternal, dated }, compact, clockFits)
   const anySign = signs.left || signs.right || signs.clock
   const pill = shape.pill ? { ['--ms-color' as string]: color } : undefined
   // An outside block (borderColor) keeps its own border. border-box keeps the number where it was.
   const ring = controller && !borderColor && showsControllerBorder({ state, controller }) ? 'box-border border-2 border-on-surface ' : ''
-  const cls = `${ring}${cross || anySign ? 'relative ' : ''}flex items-center justify-center overflow-hidden rounded-sm text-2xs font-bold ${shape.className} ${className}${dimmed ? ` ${DIMMED_CLASS}` : ''}`
+  const cls = `${ring}${anySign ? 'relative ' : ''}flex items-center justify-center overflow-hidden rounded-sm text-2xs font-bold ${shape.className} ${className}${dimmed ? ` ${DIMMED_CLASS}` : ''}`
   const chip =
     label === undefined ? null : (
       <span className={`relative ${shape.chip}`} style={pill}>
@@ -202,7 +180,6 @@ export function Block({
     )
   const inner = (
     <>
-      {cross && <Cross onHuman={shape.human === true} />}
       {anySign && <Signs {...signs} onHuman={shape.human === true} />}
       {chip ??
         (pill && (

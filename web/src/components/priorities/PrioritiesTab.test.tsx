@@ -399,12 +399,12 @@ describe('PrioritiesTab', () => {
       expect(screen.queryByRole('tooltip')).toBeNull()
     })
 
-    it('lists the states in the order of the status board, then blocked and dated', async () => {
+    it('lists the states in the order of the status board, then the blockades', async () => {
       stub(() => json(TWO))
       renderTab()
       await screen.findByRole('button', { name: 'a/x' })
       const items = within(legend()).getAllByRole('listitem')
-      expect(items.map((li) => li.textContent)).toEqual(['needs session', 'to do', 'active', 'needs action', 'done', 'blocked', 'dated'])
+      expect(items.map((li) => li.textContent)).toEqual(['needs session', 'to do', 'active', 'needs action', 'done', 'blocked by issue', 'blocked external', 'dated'])
       expect(within(legend()).getAllByTestId('legend-block').map((b) => b.getAttribute('data-state'))).toEqual([
         'needs_session', 'ready', 'active', 'needs_action', 'done',
       ])
@@ -480,7 +480,7 @@ describe('PrioritiesTab', () => {
     const litRows = (testId: string) => lit(`[data-testid="${testId}"]`, (el) => el.getAttribute('data-number'))
     const litBacklog = () => lit('[data-testid="backlog"] [data-testid="block"]', (el) => el.textContent)
     // Blocked external starts folded; #4 (blocked_external) is its only card.
-    const openExt = () => fireEvent.click(screen.getByRole('button', { name: 'Blocked external (1)' }))
+    const openExt = () => fireEvent.click(screen.getByRole('button', { name: /^Blocked external/ }))
     const litBlocks = () => lit('[data-testid="bar"] [data-testid="block"]', (el) => (el.getAttribute('title') ?? '').split(' ')[0])
 
     async function open() {
@@ -507,23 +507,40 @@ describe('PrioritiesTab', () => {
 
     it('has a controller item only when an issue lies with the controller, and lights those issues', async () => {
       await open()
-      expect(within(screen.getByRole('list', { name: 'Legend' })).queryByRole('button', { name: 'controller' })).toBeNull()
+      expect(within(screen.getByRole('list', { name: 'Legend' })).queryByRole('button', { name: 'with controller' })).toBeNull()
       cleanup()
       stub(() => json({ ...EVERY, repos: [{ ...EVERY.repos[0], issues: [...EVERY.repos[0].issues, I(7, { milestone: M, status: 'Controller' })] }] }))
       renderTab()
       await screen.findByTestId('view-deps')
-      fireEvent.click(button('controller'))
+      fireEvent.click(button('with controller'))
       expect(litCards()).toEqual(['7'])
     })
 
-    it('lights every blocked issue whatever its state', async () => {
-      await open()
+    it('lights blocked by issue on every state, and blocked external on its kind and on dated', async () => {
+      const dated = I(8, { milestone: M, labels: ['blocked_external'], wait: { form: 'until', date: '2027-01-13' } })
+      const both = I(9, { milestone: M, blocked_by: [{ repo: 'a/x', issue: 1 }], labels: ['blocked_external'] })
+      stub(() => json({ ...EVERY, repos: [{ ...EVERY.repos[0], issues: [...EVERY.repos[0].issues, dated, both] }] }))
+      renderTab()
+      await screen.findByTestId('view-deps')
       openExt()
-      fireEvent.click(button('blocked'))
-      expect(litCards()).toEqual(['2', '4'])
-      show(/^Milestones/)
-      fireEvent.click(screen.getByRole('button', { name: 'Backlog' }))
-      expect(litBacklog()).toEqual(['4'])
+      fireEvent.click(button('blocked by issue'))
+      expect(litCards()).toEqual(['2', '9'])
+      fireEvent.click(button('blocked external'))
+      expect(litCards()).toEqual(['4', '8', '9'])
+      fireEvent.click(button('dated'))
+      expect(litCards()).toEqual(['8'])
+    })
+
+    it('lights none of the three blockades on a needs action issue', async () => {
+      const blockedAction = I(8, { labels: ['needs_action', 'blocked_external'] })
+      stub(() => json({ ...EVERY, repos: [{ ...EVERY.repos[0], issues: [...EVERY.repos[0].issues, blockedAction] }] }))
+      renderTab()
+      await screen.findByTestId('view-deps')
+      for (const name of ['blocked by issue', 'blocked external', 'dated']) {
+        fireEvent.click(button(name))
+        expect(litCards()).not.toContain('8')
+        fireEvent.click(button(name))
+      }
     })
 
     it('remembers the unfolded backlog and the order of the blocks for the next visit', async () => {

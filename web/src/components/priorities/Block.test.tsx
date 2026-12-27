@@ -100,41 +100,6 @@ describe('Block shapes', () => {
     expect(block().style.getPropertyValue('--ms-color')).toBe('#2f5bd8')
   })
 
-  it('draws a blockade as a vector cross that stretches with the block', () => {
-    render(<Block state="ready" blocked color="#2f5bd8" title="t" label={3} />)
-    const svg = block().querySelector('svg')!
-    expect(svg.getAttribute('preserveAspectRatio')).toBe('none')
-    const lines = svg.querySelectorAll('line')
-    expect(lines).toHaveLength(2)
-    lines.forEach((l) => expect(l.getAttribute('vector-effect')).toBe('non-scaling-stroke'))
-  })
-
-  it.each(['done', 'active', 'ready', 'needs_session', 'needs_action'] as IssueStateName[])(
-    'draws no cross without a blockade (%s)',
-    (state) => {
-      render(<Block state={state} color="#2f5bd8" title="t" />)
-      expect(block().querySelector('svg')).toBeNull()
-    },
-  )
-
-  it.each([
-    ['ready', 1],
-    ['active', 1],
-    ['needs_session', 1],
-    ['needs_action', 0],
-  ] as [IssueStateName, number][])('draws the cross on ready, active and needs_session, never on needs_action (%s)', (state, n) => {
-    render(<Block state={state} blocked color="#2f5bd8" title="t" label={7} />)
-    expect(block().querySelectorAll('svg')).toHaveLength(n)
-  })
-
-  it('keeps the cross dark on the light surface of needs_session', () => {
-    render(<Block state="needs_session" blocked color="#2f5bd8" title="t" />)
-    expect(block().querySelector('svg')!.getAttribute('class')).toContain('scheme-light')
-    cleanup()
-    render(<Block state="ready" blocked color="#2f5bd8" title="t" />)
-    expect(block().querySelector('svg')!.getAttribute('class')).not.toContain('scheme-light')
-  })
-
   it('accepts a style that wins over the style of the shape', () => {
     render(<Block state="done" color="#2f5bd8" title="t" style={{ minWidth: 40, background: 'red' }} />)
     expect(block().style.minWidth).toBe('40px')
