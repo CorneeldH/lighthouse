@@ -81,14 +81,7 @@ func startedDecisions(history []runs.Row, issue int) []decision.Decision {
 // second attempt under its key. Its instructions must keep the brainstorm appendix, which lifts
 // the "Never brainstorming" rule of run.md.
 func (c issueCtx) markBrainstorm(ps []planned) []planned {
-	sessions, keys := map[string]bool{}, map[string]bool{}
-	for _, row := range c.repo.History {
-		d, ok := decision.ParseRecord(row.Decision)
-		if row.Issue != c.it.Issue || !ok || d.Point != decision.PointDesign || d.Answer != decision.AnswerHeadless {
-			continue
-		}
-		sessions[row.SessionID], keys[row.TriggerKey] = row.SessionID != "", true
-	}
+	sessions, keys := c.brainstormRuns()
 	for i := range ps {
 		switch p := &ps[i]; p.Kind {
 		case KindStart:
@@ -98,4 +91,18 @@ func (c issueCtx) markBrainstorm(ps []planned) []planned {
 		}
 	}
 	return ps
+}
+
+// brainstormRuns are the sessions and trigger keys of the issue's runs that started a headless
+// brainstorm on a design decision.
+func (c issueCtx) brainstormRuns() (sessions, keys map[string]bool) {
+	sessions, keys = map[string]bool{}, map[string]bool{}
+	for _, row := range c.repo.History {
+		d, ok := decision.ParseRecord(row.Decision)
+		if row.Issue != c.it.Issue || !ok || d.Point != decision.PointDesign || d.Answer != decision.AnswerHeadless {
+			continue
+		}
+		sessions[row.SessionID], keys[row.TriggerKey] = row.SessionID != "", true
+	}
+	return sessions, keys
 }

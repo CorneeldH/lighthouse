@@ -78,10 +78,19 @@ func TestVerdictBrainstormAgentHeadlessApplies(t *testing.T) {
 		t.Fatalf("Apply = %+v, %v, spawned %d; want one start", res, err, len(h.wp.spawned))
 	}
 	want := wantDesignDecision(decision.AnswerHeadless)
-	bodies := h.poster(applyRepo).bodies
-	if first := firstDecision(t, bodies); first != want || rowsAtPost != 0 {
+	if first := firstDecision(t, h.poster(applyRepo).bodies); first != want || rowsAtPost != 0 {
 		t.Errorf("first post %+v with %d rows, want the Besluit before the claim", first, rowsAtPost)
 	}
+	checkBrainstormStarted(t, h, want)
+	if len(j.inputs) != 1 || !reflect.DeepEqual(j.inputs[0], DesignInput{Repo: applyRepo, Issue: 7, Title: "Bouw de keten", Body: "the issue body"}) {
+		t.Errorf("judge inputs %+v", j.inputs)
+	}
+}
+
+// checkBrainstormStarted fails unless h posted before its spawn, holds one open brainstorm row
+// under the design key with record want, and wrote the brainstorm instructions.
+func checkBrainstormStarted(t *testing.T, h *harness, want decision.Decision) {
+	t.Helper()
 	if calls := h.log.all(); slices.Index(calls, "CreateComment") > slices.Index(calls, "Spawn") {
 		t.Errorf("calls %q: Besluit after the spawn", calls)
 	}
@@ -93,9 +102,6 @@ func TestVerdictBrainstormAgentHeadlessApplies(t *testing.T) {
 	got, err := os.ReadFile(filepath.Join(h.env.StateDir, "runs", freshSession, "instructions.md"))
 	if err != nil || string(got) != brainstormInstructions(t) {
 		t.Errorf("instructions %v: not run.md + brainstorm_headless.md", err)
-	}
-	if len(j.inputs) != 1 || !reflect.DeepEqual(j.inputs[0], DesignInput{Repo: applyRepo, Issue: 7, Title: "Bouw de keten", Body: "the issue body"}) {
-		t.Errorf("judge inputs %+v", j.inputs)
 	}
 }
 
