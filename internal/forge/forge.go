@@ -219,10 +219,20 @@ type Config struct {
 	Cache CacheStore
 	// CacheLog receives the one line a cache error produces per transport; nil discards it.
 	CacheLog io.Writer
+	// Guard checks the text of every write before it leaves; nil: no check.
+	Guard Guard
 }
 
 // Open returns the forge of cfg.Kind ("" is github).
 func Open(cfg Config) (Forge, error) {
+	f, err := openRaw(cfg)
+	if err != nil {
+		return nil, err
+	}
+	return Guarded(f, cfg.Guard), nil
+}
+
+func openRaw(cfg Config) (Forge, error) {
 	switch cfg.Kind {
 	case "", "github":
 		c := New(cfg.Repo, cfg.Token)
