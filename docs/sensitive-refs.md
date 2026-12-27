@@ -106,3 +106,15 @@ de scan dus trager zonder dat die bestanden ooit in de uitvoer komen.
 
 Een getrackt bestand dat in de werkmap ontbreekt, of een submodule, slaat alleen de inhoudscheck op
 namen over; de check op een naam of patroon in het pad loopt gewoon (een treffer op regel `0`).
+
+## De gelezen subset van de patroonconfig
+
+Naast gitleaks leest lighthouse zelf de config, om regels op een pad en op vrije tekst (titel,
+body, commentaar) toe te passen. Het leest alleen `id` en `regex` van een rule en de `regexes`
+van een allowlist (`[allowlist]`, `[[allowlists]]`, `[[rules.allowlists]]`). Een treffer valt
+weg als een allowlist-regex de gevonden waarde matcht; een rule zonder `regex` telt niet. Een
+config met `stopwords`, `regexTarget`, `paths` of `condition` in een allowlist, of met
+`keywords` of `secretGroup` in een rule, is een fout (`COULD NOT CHECK`): lighthouse weigert dan
+liever dan stil meer of minder te weigeren dan gitleaks bij een push. De tekstcontrole is de
+Go-evaluatie van dezelfde regexen (RE2 in beide) en bewust geen tweede gitleaks-run per
+schrijfactie.
