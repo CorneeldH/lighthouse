@@ -3,7 +3,7 @@ import { ChevronDown, ChevronRight, ChevronUp } from 'lucide-react'
 import { EmptyState } from '@/components/EmptyState'
 import { issueHref } from '@/lib/issueHref'
 import { MilestoneTitle } from './MilestoneTitle'
-import { useLayoutEffect, useRef, useState, type JSX } from 'react'
+import { useLayoutEffect, useRef, useState, type CSSProperties, type JSX } from 'react'
 import {
   backlogBlocks,
   inBlockOrder,
@@ -19,7 +19,7 @@ import {
 } from '@/lib/priorities/derive'
 import { canMove } from '@/lib/priorities/moves'
 import { NO_MILESTONE_COLOR } from '@/lib/priorities/palette'
-import { matchesHighlight, type Highlight } from '@/lib/priorities/highlight'
+import { matchesHighlight, showsSign, type Highlight } from '@/lib/priorities/highlight'
 import { minLabelWidth } from '@/lib/priorities/labelWidth'
 import { cn } from '@/lib/utils'
 import { Block } from './Block'
@@ -31,16 +31,57 @@ const BAR_GAP = 2
 // Narrowest a done block gets when the open blocks claim minLabelWidth (the `min-w-[3px]` below).
 const MIN_DONE_WIDTH = 3
 
-// Which blocks of the bar carry their number: all, when equal blocks are wide enough; else only
-// the open ones, at labelWidth each with the done blocks narrower; else none.
-type BarLabels = 'all' | 'open' | 'none'
+// Which blocks of the bar carry their number: all, when every block gets its width; else only
+// the open ones, at their width each with the done blocks narrower; else none.
+// No number on any block: the shared last step of BarLabels and WidthMode.
+const NONE = 'none'
+type BarLabels = 'all' | 'open' | typeof NONE
 
-function barLabels(barWidth: number, total: number, open: number, labelWidth: number): BarLabels {
-  if (total === 0) return 'none'
-  const room = barWidth - BAR_GAP * (total - 1)
-  if (room / total >= labelWidth) return 'all'
-  if (open > 0 && room - open * labelWidth >= (total - open) * MIN_DONE_WIDTH) return 'open'
-  return 'none'
+// How wide a block claims to be: wide gives a blocked block room for its sign, current gives every
+// block the width of its number, none shows no numbers.
+type WidthMode = 'wide' | 'current' | typeof NONE
+const WITH_NUMBERS: readonly WidthMode[] = ['wide', 'current']
+
+type Blockade = Pick<BlockData, 'state' | 'blockedIssue' | 'blockedExternal' | 'dated'>
+
+// Blocked for the width: the block draws a sign. A needs action issue never does (showsSign).
+function isBlocked(b: Blockade): boolean {
+  const sign = showsSign(b)
+  return sign.left || sign.right
+}
+
+// The width one block of a row claims in a mode; 0 in mode none.
+function blockWidth(b: Blockade, own: { nr: number }[], mode: WidthMode): number {
+  if (mode === NONE) return 0
+  return minLabelWidth(own, mode === 'wide' && isBlocked(b))
+}
+
+const sumWidth = (blocks: BlockData[], widthOf: (b: BlockData) => number): number =>
+  blocks.reduce((sum, b) => sum + widthOf(b), 0)
+
+function barLabels(barWidth: number, blocks: BlockData[], open: BlockData[], widthOf: (b: BlockData) => number): BarLabels {
+  if (blocks.length === 0) return NONE
+  const room = barWidth - BAR_GAP * (blocks.length - 1)
+  if (sumWidth(blocks, widthOf) <= room) return 'all'
+  const done = (blocks.length - open.length) * MIN_DONE_WIDTH
+  if (open.length > 0 && room - sumWidth(open, widthOf) >= done) return 'open'
+  return NONE
+}
+
+// The bar first tries the wider blocked blocks, then the width of now, and else shows no numbers.
+function barLayout(barWidth: number, own: BlockData[], open: BlockData[]): { mode: WidthMode; labels: BarLabels } {
+  for (const mode of WITH_NUMBERS) {
+    const labels = barLabels(barWidth, own, open, (b) => blockWidth(b, own, mode))
+    if (labels !== NONE) return { mode, labels }
+  }
+  return { mode: NONE, labels: NONE }
+}
+
+// The width an open block of the bar gets: a fixed width when only the open blocks carry their
+// number, else a minimum next to flex-1, so a roomy bar stays filled. A done block stays flex.
+function barBlockStyle(b: BlockData, labels: BarLabels, width: number): CSSProperties | undefined {
+  if (!isOpen(b) || labels === NONE) return undefined
+  return labels === 'open' ? { width } : { minWidth: width }
 }
 
 // One width for every outside-blocker column, so all bars start at the same x. The column holds at
@@ -61,9 +102,11 @@ const asOutside = (n: GNode): GNode => ({ ...n, controller: false })
 
 const outsideNrs = (nodes: GNode[]) => nodes.map((n) => ({ nr: n.number }))
 
-// Room for MAX_OUTSIDE blocks that each show the longest shown number of the view.
+// Room for MAX_OUTSIDE blocks that each show the longest shown number of the view, with room for
+// the sign once a shown outside blocker is blocked.
 function outsideColWidth(rows: MilestoneRow[]): number {
-  const block = minLabelWidth(outsideNrs(rows.flatMap(shownOutside))) + OUTSIDE_FRAME
+  const shown = rows.flatMap(shownOutside)
+  const block = minLabelWidth(outsideNrs(shown), shown.some(isBlocked)) + OUTSIDE_FRAME
   return MAX_OUTSIDE * block + (MAX_OUTSIDE - 1) * OUTSIDE_GAP
 }
 
@@ -161,14 +204,13 @@ function Row({
   // Outside blockers have their own column (row.outside); the bar holds the milestone's own blocks.
   const own = inBlockOrder(row.blocks, blockOrder)
   const open = own.filter(isOpen)
-  const labelWidth = minLabelWidth(own)
-  const labels = barLabels(barWidth, own.length, open.length, labelWidth)
+  const { mode, labels } = barLayout(barWidth, own, open)
   // The bar shows the number of every open issue unless even the open blocks are too narrow;
   // only then does the row name its open issues in a line of its own.
-  const todo = labels === 'none' ? open : []
+  const todo = labels === NONE ? open : []
   const overflows = row.outside.length > MAX_OUTSIDE
   const outside = shownOutside(row).map(asOutside)
-  const outsideMin = minLabelWidth(outsideNrs(outside)) + OUTSIDE_FRAME
+  const outsideNumbers = outsideNrs(outside)
   const collapsed = overflows ? row.outside.slice(MAX_OUTSIDE - 1).map(asOutside) : []
   const isDimmed = (issue: GNode | BlockData) => !matchesHighlight(highlight, issue)
   // The "+N" block stands for several issues: it stays lit as long as one of them matches.
@@ -211,7 +253,9 @@ function Row({
                 key={n.key}
                 testId="outside"
                 state={n.state}
-                blocked={n.blocked}
+                blockedIssue={n.blockedIssue}
+                blockedExternal={n.blockedExternal}
+                dated={n.dated}
                 color={colorOf(colors, n)}
                 borderColor={colorOf(colors, n)}
                 title={blockTitle(`${n.number} ${n.title}`, n)}
@@ -219,7 +263,7 @@ function Row({
                 label={n.number}
                 dimmed={isDimmed(n)}
                 className="h-[18px] px-0.5"
-                style={{ minWidth: outsideMin }}
+                style={{ minWidth: minLabelWidth(outsideNumbers, isBlocked(n)) + OUTSIDE_FRAME }}
               />
             ))}
             {overflows && (
@@ -240,7 +284,7 @@ function Row({
             ref={barRef}
             data-testid="bar"
             data-shaping={row.shaping ? 'true' : 'false'}
-            className={`relative flex h-[18px] flex-1 gap-0.5 ${
+            className={`relative flex h-[18px] min-w-0 flex-1 gap-0.5 ${
               row.shaping ? 'rounded-sm outline-[1.5px] outline-dashed outline-offset-2 outline-outline' : ''
             }`}
           >
@@ -250,14 +294,18 @@ function Row({
               </span>
             ) : (
               own.map((b) => {
-                // Only the open blocks carry their number: each claims labelWidth, the done ones share the rest.
+                // Only the open blocks carry their number: each claims its width, the done ones share the rest.
                 const fixed = labels === 'open' && isOpen(b)
                 const wide = labels === 'all' || fixed
                 return (
                   <Block
                     key={`${b.repo}#${b.nr}`}
                     state={b.state}
-                    blocked={b.blocked}
+                    blockedIssue={b.blockedIssue}
+                    blockedExternal={b.blockedExternal}
+                    dated={b.dated}
+                    // The clock fits left of the number only where the blocked block is wider.
+                    clock={mode === 'wide'}
                     controller={b.controller}
                     color={color}
                     title={blockTitle(`${b.nr} ${b.title}`, b)}
@@ -265,7 +313,7 @@ function Row({
                     label={wide ? b.nr : undefined}
                     dimmed={isDimmed(b)}
                     className={`h-full ${fixed ? 'shrink-0' : 'min-w-[3px] flex-1'}`}
-                    style={fixed ? { width: labelWidth } : undefined}
+                    style={barBlockStyle(b, labels, blockWidth(b, own, mode))}
                   />
                 )
               })
@@ -339,8 +387,9 @@ function BacklogRow({
   outsideWidth: number
 }): JSX.Element {
   const open = fold === undefined || fold.open
-  // The fixed width holds four digits; a longer number widens every block to its widest chip.
-  const blockStyle = { minWidth: minLabelWidth(blocks.map((b) => ({ nr: b.nr }))) }
+  // The fixed width holds four digits; a longer number widens every block to its widest chip. One
+  // blocked block gives every block room for the sign: they all stay equally wide.
+  const blockStyle = { minWidth: minLabelWidth(blocks, blocks.some(isBlocked)) }
   const titleOf = (b: BacklogBlock) =>
     blockTitle(`${prefix ? `${b.repo} ` : ''}${b.nr} ${b.title}`, b) +
     (b.closedMilestone === null ? '' : ` · ${b.closedMilestone} (closed)`)
@@ -365,7 +414,9 @@ function BacklogRow({
               <Block
                 key={`${b.repo}#${b.nr}`}
                 state={b.state}
-                blocked={b.blocked}
+                blockedIssue={b.blockedIssue}
+                blockedExternal={b.blockedExternal}
+                dated={b.dated}
                 controller={b.controller}
                 color={NO_MILESTONE_COLOR}
                 title={titleOf(b)}

@@ -323,6 +323,74 @@ describe('MilestonesView', () => {
     expect(within(row(`${A}#m1`)).queryByTestId('todo-list')).toBeNull()
   })
 
+  describe('width of a blocked block', () => {
+    const external = { labels: ['blocked_external'] }
+    const dated = { labels: ['blocked_external'], wait: { form: 'until', date: '2027-01-13' } }
+    const byNr = (key: string, nr: number) => blocks(key).find((b) => b.title.startsWith(`${nr} `)) as HTMLElement
+
+    it('gives a blocked block 20 px more minimum in a roomy bar, keeps flex-1 and the clock, and leaves needs action out', () => {
+      const r = repo(
+        A,
+        [iss(1, 1, [], external), iss(2, 1), iss(3, 1, [], dated), iss(4, 1, [], { labels: ['needs_action', 'blocked_external'] })],
+        [ms(1, 0, 4)],
+      )
+      view([r])
+      const key = `${A}#m1`
+      expect(byNr(key, 1).style.minWidth).toBe('48px')
+      expect(byNr(key, 2).style.minWidth).toBe('28px')
+      expect(byNr(key, 4).style.minWidth).toBe('28px')
+      expect(byNr(key, 2).className.split(' ')).toContain('flex-1')
+      expect(within(byNr(key, 3)).queryByTestId('sign-clock')).not.toBeNull()
+    })
+
+    it('gives a blocked open block 20 px more width when only the open blocks carry their number', () => {
+      // Wide: open 48 + 28, three done blocks of 3 px and four gaps: 76 + 9 + 8 = 93 px, fits in 100.
+      const closed = [7, 8, 9].map((n) => ({ number: n, title: `c${n}`, url: `u${n}` }))
+      const r = repo(A, [iss(1, 1, [], external), iss(2, 1)], [{ ...ms(1, 3, 2), closed }])
+      barWidth = 100
+      view([r])
+      expect(byNr(`${A}#m1`, 1).style.width).toBe('48px')
+      expect(byNr(`${A}#m1`, 2).style.width).toBe('28px')
+    })
+
+    it('falls back to the width of now, with numbers and the right half without clock, when the wider blocks do not fit', () => {
+      // Wide: 48 + 28 + 2 = 78 > 60; now: 28 + 28 + 2 = 58 fits.
+      const r = repo(A, [iss(1, 1, [], dated), iss(2, 1)], [ms(1, 0, 2)])
+      barWidth = 60
+      view([r])
+      const key = `${A}#m1`
+      expect(blocks(key).map((b) => b.textContent).sort()).toEqual(['1', '2'])
+      expect(byNr(key, 1).style.minWidth).toBe('28px')
+      expect(within(byNr(key, 1)).queryByTestId('sign-right')).not.toBeNull()
+      expect(within(byNr(key, 1)).queryByTestId('sign-clock')).toBeNull()
+    })
+
+    it('drops the numbers when not even the width of now fits', () => {
+      const r = repo(A, [iss(1, 1, [], external), iss(2, 1)], [ms(1, 0, 2)])
+      barWidth = 57
+      view([r])
+      expect(blocks(`${A}#m1`).map((b) => b.textContent)).toEqual(['', ''])
+    })
+
+    it('widens the outside column only when a shown outside blocker is blocked', () => {
+      // minLabelWidth 28 + 20 for the sign, plus 7: 3 * 55 + 4 = 169 px.
+      view([repo(A, [iss(1, 2, [], external), iss(2, 1, [[A, 1]])], [ms(1, 0, 1), ms(2, 0, 1)])])
+      const col = within(row(`${A}#m1`)).getByTestId('outside-col')
+      expect(col.style.width).toBe('169px')
+      expect((within(col).getByTestId('outside') as HTMLElement).style.minWidth).toBe('55px')
+    })
+
+    it('gives every backlog block the same width with room for the sign once one is blocked', () => {
+      view([repo(A, [iss(7, null, [], external), iss(8, null)], [])])
+      const all = within(screen.getByTestId('backlog')).getAllByTestId('block')
+      expect(all.map((b) => b.style.minWidth)).toEqual(['48px', '48px'])
+      cleanup()
+      view([repo(A, [iss(7, null), iss(8, null)], [])])
+      const plain = within(screen.getByTestId('backlog')).getAllByTestId('block')
+      expect(plain.map((b) => b.style.minWidth)).toEqual(['28px', '28px'])
+    })
+  })
+
   it('lists the open issues after "to do:" in block order, without outside blockers, once even the open blocks are too narrow for a number', () => {
     const r = repo(
       A,

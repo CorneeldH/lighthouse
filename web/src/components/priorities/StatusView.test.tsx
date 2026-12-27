@@ -188,4 +188,11 @@ describe('StatusView', () => {
     view([repo(A, [iss(1)]), repo(B, [iss(2)], [9])], { selected: [A] })
     expect(screen.queryAllByTestId('status-card').map((c) => c.getAttribute('data-number'))).toEqual(['1'])
   })
+
+  it('shows only the clock on a dated card, with the same layout', () => {
+    view([repo(A, [iss(1), iss(2, { labels: ['blocked_external'], wait: { form: 'until', date: '2027-01-13' } })])])
+    expect(within(cardOf(2)).getByTestId('sign-clock')).toBeTruthy()
+    expect(within(cardOf(2)).queryByTestId('sign-right')).toBeNull()
+    expect(cardOf(2).children.length).toBe(cardOf(1).children.length)
+  })
 })
