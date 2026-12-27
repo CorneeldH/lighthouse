@@ -184,6 +184,7 @@ var schema = []struct{ key, kind string }{
 	{"demo_video.dir", kStr},
 	{"demo_video.voice_id", kStr},
 	{"demo_video.model_id", kStr},
+	{"sensitive_refs.paths", kStrs},
 }
 
 // defaults is the value of an absent key. A key in schema without a default is optional: not
@@ -239,6 +240,7 @@ var defaults = map[string]any{
 	"demo_video.dir":                         "demo-videos",
 	"demo_video.voice_id":                    "gCJROUe9eMZaWlhNj1z0",
 	"demo_video.model_id":                    "eleven_v4",
+	"sensitive_refs.paths":                   []any{"."},
 }
 
 // mayBeEmpty are the keys whose empty value is a setting: `[test_gate] command = ""` turns the

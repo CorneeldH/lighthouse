@@ -301,6 +301,16 @@
       "why": "Without it a secret that bypassed the pre-push scan, for example a push from another machine, reaches the forge unnoticed."
     },
     {
+      "id": "workflow:sensitive-refs",
+      "kind": "workflow",
+      "status": "works",
+      "ref": {
+        "path": "pack/core/workflows/sensitive-refs.yml"
+      },
+      "what": "A CI workflow that runs lighthouse sensitive-refs check on the tracked files of every PR and every push, with the name list from the secret LIGHTHOUSE_SENSITIVE_REFS as env only.",
+      "why": "Without it a reference to a concrete party, machine or account that bypassed the pre-push check, for example a push from another machine, reaches the forge unnoticed."
+    },
+    {
       "id": "workflow:unblock-dependents",
       "kind": "workflow",
       "status": "works",
@@ -945,6 +955,16 @@
       },
       "what": "Measures how often the recommended choice of a question wins, per kind of question, and holds the decision right per kind: who answers it, the human or the agent itself.",
       "why": "Without one area for it the question measurement and the decision right are spread over packages, and nobody can tell which kinds of question still need a human."
+    },
+    {
+      "id": "sensitive-refs",
+      "kind": "component",
+      "status": "works",
+      "ref": {
+        "path": "internal/sensitiverefs"
+      },
+      "what": "Checks the tracked files of a repo for references that must not be committed: patterns from a config in the repo plus a per-repo list of names kept outside it. Prints path, line and kind, never a value.",
+      "why": "Without it a host, home path or client name slips into a public repo unnoticed, and review is the only guard."
     }
   ]
 }

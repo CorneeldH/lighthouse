@@ -170,6 +170,10 @@ var exemptions = []exemption{
 	// docs/architecture/ and changelog.d/ are path prefixes that scopedrift matches diff paths
 	// against to classify them as byproducts; it reads no file there.
 	{prefix: "internal/scopedrift/", strip: []string{"docs/", "changelog.d"}},
+	// docs/... are fixture files that the tests write in their own temp repo (the scan reads the
+	// tracked files of the repo it runs in), never this repo's.
+	{prefix: "internal/sensitiverefs/", strip: []string{"docs/"}},
+	{prefix: "internal/cli/sensitive_refs", strip: []string{"docs/"}},
 }
 
 // withoutExemptions blanks the text that a Go file may name although classify keeps the path out

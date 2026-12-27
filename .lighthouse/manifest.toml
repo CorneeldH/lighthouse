@@ -871,7 +871,7 @@ kind = "file"
 path = ".lighthouse/components.toml"
 package = "core"
 version = "dev"
-sha256 = "5031827ffcab73b7d51ff1640e97d8c9cad516228cde15da75b2f6852af9bd80"
+sha256 = "38a722f0d87d20aa47f67a5cc3627fc2e799f78e64bbdd3238f0ebf689c97071"
 
 [[unit]]
 kind = "file"
@@ -885,7 +885,7 @@ kind = "file"
 path = ".lighthouse/scripts/secret-scan-block.sh"
 package = "core"
 version = "dev"
-sha256 = "c046ca78dc7d7528bc18448c5102841e1270a22571fa37bf32e2e6e1b58827f0"
+sha256 = "cdd5888bf21c39abcf1347e7e5b530dcdaf90e07d2fbf5ec420d6c0e71400ca6"
 
 [[unit]]
 kind = "block"
