@@ -26,6 +26,8 @@ type GuardCtx struct {
 // Guard judges the text of a write before it leaves.
 type Guard interface {
 	// Check returns nil to allow; any error refuses the write and nothing reaches the forge.
+	// The error becomes RefusedError.Detail, so an implementation must never put the text of a
+	// field in an error.
 	Check(ctx context.Context, c GuardCtx, fields []GuardField) error
 }
 
@@ -272,17 +274,34 @@ func (w *guarded) RenameLabel(ctx context.Context, old, new string) error {
 	return w.Forge.RenameLabel(ctx, old, new)
 }
 
-// API checks the value of every field of a request that has a body; a GET sends nothing to keep.
-// A "@path" value is the contents of a file the guard cannot see, so it is checked as written.
+// API checks the text of every field of a request that has a body; a GET sends nothing to keep.
+// A typed "@path" value is read like the request reads it, so the contents are checked; a file
+// that cannot be read refuses the write.
 func (w *guarded) API(ctx context.Context, r APIRequest) ([]byte, error) {
 	if strings.ToUpper(r.Method) != http.MethodGet && len(r.Fields) > 0 {
-		var fs []GuardField
-		for _, f := range r.Fields {
-			fs = append(fs, GuardField{"api", f.Value})
+		fs, err := apiFields(r.Fields)
+		if err == nil {
+			err = w.check(ctx, "API", false, fs...)
 		}
-		if err := w.check(ctx, "API", false, fs...); err != nil {
+		if err != nil {
 			return nil, err
 		}
 	}
 	return w.Forge.API(ctx, r)
+}
+
+// apiFields is the text each field sends. A failing read is a refusal that names the field, never
+// its content or path.
+func apiFields(fields []APIField) ([]GuardField, error) {
+	var fs []GuardField
+	for _, f := range fields {
+		v, err := f.value()
+		if err != nil {
+			return nil, &RefusedError{Method: "API", Detail: "api: field " + f.Name + " could not be read"}
+		}
+		if text, ok := v.(string); ok {
+			fs = append(fs, GuardField{"api", text})
+		}
+	}
+	return fs, nil
 }

@@ -3,6 +3,8 @@ package forge
 import (
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
@@ -302,7 +304,7 @@ func TestGuarded_ProtocolFlag(t *testing.T) {
 	}
 	body := protocol.Robot + " Question\n\nbody"
 	if _, ok := protocol.ParseHeader(body); !ok {
-		t.Skip("fixture is not a protocol header")
+		t.Fatal("fixture is not a protocol header")
 	}
 	_, _ = f.CreateComment(context.Background(), 1, body)
 	if !g.gotCtx.Protocol {
@@ -350,5 +352,92 @@ func TestOpen_WrapsWhenGuardSet(t *testing.T) {
 		if err := f.UpdateIssueBody(context.Background(), 1, "x"); !errors.As(err, new(*RefusedError)) {
 			t.Errorf("%s: UpdateIssueBody error = %v, want *RefusedError", kind, err)
 		}
+	}
+}
+
+func TestGuarded_APITypedFileIsRead(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "body.txt")
+	if err := os.WriteFile(path, []byte(secretText), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	g := &recordGuard{}
+	inner := &countingForge{}
+	f := Guarded(inner, g)
+	req := APIRequest{Method: "POST", Path: "x", Fields: []APIField{{Name: "body", Value: "@" + path, Typed: true}}}
+	if _, err := f.API(context.Background(), req); err != nil {
+		t.Fatal(err)
+	}
+	if want := []GuardField{{"api", secretText}}; !slices.Equal(g.fields, want) {
+		t.Errorf("fields = %v, want the file contents", g.fields)
+	}
+
+	inner.calls = nil
+	_, err := Guarded(inner, refuseGuard()).API(context.Background(), req)
+	if !errors.As(err, new(*RefusedError)) || len(inner.calls) != 0 {
+		t.Errorf("err = %v, inner calls = %v, want a refusal and no call", err, inner.calls)
+	}
+}
+
+func TestGuarded_APIUnreadableFileRefuses(t *testing.T) {
+	missing := filepath.Join(t.TempDir(), "nope.txt")
+	inner := &countingForge{}
+	req := APIRequest{Method: "POST", Path: "x", Fields: []APIField{{Name: "body", Value: "@" + missing, Typed: true}}}
+	_, err := Guarded(inner, &recordGuard{}).API(context.Background(), req)
+	var re *RefusedError
+	if !errors.As(err, &re) || len(inner.calls) != 0 {
+		t.Fatalf("err = %v, inner calls = %v, want a refusal and no call", err, inner.calls)
+	}
+	if strings.Contains(err.Error(), missing) {
+		t.Errorf("Error() names the path: %q", err.Error())
+	}
+}
+
+func TestGuarded_TypedScalarsAreNotText(t *testing.T) {
+	g := &recordGuard{}
+	req := APIRequest{Method: "POST", Path: "x", Fields: []APIField{{Name: "n", Value: "5", Typed: true}, {Name: "b", Value: "true", Typed: true}}}
+	if _, err := Guarded(&countingForge{}, g).API(context.Background(), req); err != nil {
+		t.Fatal(err)
+	}
+	if len(g.fields) != 0 {
+		t.Errorf("fields = %v, want none for scalars", g.fields)
+	}
+}
+
+func names(fs []GuardField) []string {
+	var out []string
+	for _, f := range fs {
+		out = append(out, f.Name)
+	}
+	return out
+}
+
+func TestGuarded_FieldNamesPerMethod(t *testing.T) {
+	ctx := context.Background()
+	tests := []struct {
+		name string
+		call func(Forge)
+		want []string
+	}{
+		{"CreateChange", func(f Forge) { _, _ = f.CreateChange(ctx, NewPR{Title: "t", Body: "b", Milestone: "m"}) }, []string{"title", "body", "milestone"}},
+		{"CreateChange no milestone", func(f Forge) { _, _ = f.CreateChange(ctx, NewPR{Title: "t", Body: "b"}) }, []string{"title", "body"}},
+		{"CreatePR", func(f Forge) { _, _ = f.CreatePR(ctx, NewPR{Title: "t", Body: "b", Milestone: "m"}) }, []string{"title", "body", "milestone"}},
+		{"CreateAdvisory", func(f Forge) { _, _ = f.CreateAdvisory(ctx, NewAdvisory{Title: "t", Body: "b", Severity: "high"}) }, []string{"title", "body"}},
+		{"CloseIssue comment", func(f Forge) { _ = f.CloseIssue(ctx, 1, "c") }, []string{"comment"}},
+		{"CloseIssue empty", func(f Forge) { _ = f.CloseIssue(ctx, 1, "") }, nil},
+		{"ReopenIssue comment", func(f Forge) { _ = f.ReopenIssue(ctx, 1, "c") }, []string{"comment"}},
+		{"ReopenIssue empty", func(f Forge) { _ = f.ReopenIssue(ctx, 1, "") }, nil},
+		{"ClosePR comment", func(f Forge) { _ = f.ClosePR(ctx, 1, "c") }, []string{"comment"}},
+		{"ClosePR empty", func(f Forge) { _ = f.ClosePR(ctx, 1, "") }, nil},
+		{"CreateLabel", func(f Forge) { _ = f.CreateLabel(ctx, "n", "ffffff") }, []string{"label"}},
+		{"RenameLabel", func(f Forge) { _ = f.RenameLabel(ctx, "old", "new") }, []string{"label"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			g := &recordGuard{}
+			tt.call(Guarded(&countingForge{}, g))
+			if got := names(g.fields); !slices.Equal(got, tt.want) {
+				t.Errorf("field names = %v, want %v", got, tt.want)
+			}
+		})
 	}
 }
