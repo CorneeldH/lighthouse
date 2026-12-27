@@ -284,7 +284,7 @@ function Row({
             ref={barRef}
             data-testid="bar"
             data-shaping={row.shaping ? 'true' : 'false'}
-            className={`relative flex h-[18px] flex-1 gap-0.5 ${
+            className={`relative flex h-[18px] min-w-0 flex-1 gap-0.5 ${
               row.shaping ? 'rounded-sm outline-[1.5px] outline-dashed outline-offset-2 outline-outline' : ''
             }`}
           >
