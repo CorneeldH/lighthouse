@@ -1474,6 +1474,54 @@ func TestTickSavesWaitingForParkedIssue(t *testing.T) {
 	}
 }
 
+// writeCount is what the tick wrote to issue 7 so far: comments, label changes and status sets.
+func writeCount(srv *forgetest.Server) string {
+	return fmt.Sprintf("comments=%d labels=%v statuses=%d", len(bodies(srv, 7)), restLabels(srv, 7), len(statusSets(srv)))
+}
+
+// requireWaiting fails unless the waiting list shows issue 7 as waiting on its two blockers.
+func requireWaiting(t *testing.T, db, tick string) {
+	t.Helper()
+	wv := loadWaiting(t, db)
+	if len(wv) != 1 || wv[0].Issue != 7 || !reflect.DeepEqual(wv[0].Numbers, []int{5, 6}) {
+		t.Fatalf("waiting after %s = %+v, want #7 waiting on issues 5 and 6", tick, wv)
+	}
+}
+
+// A parked Controller issue stays on Controller for as long as its blockers are open: the tick
+// that parks writes a comment and the label, the ticks after write nothing, and the blockers that
+// close wake the tick (through the fingerprint) to unpark, after which the next tick starts it.
+func TestParkStaysOnControllerOverThreeTicks(t *testing.T) {
+	env, db, srv := controllerBlocked(t)
+	tickOK(t, env, db, "tick 1")
+	syncLabels(srv, 7)
+	if posted := bodies(srv, 7); len(posted) != 1 || !strings.Contains(posted[0], "Geparkeerd") {
+		t.Fatalf("comments on #7 = %q after tick 1, want one Geparkeerd", posted)
+	}
+	parked := writeCount(srv)
+	for _, name := range []string{"tick 2", "tick 3"} {
+		tickOK(t, env, db, name)
+		if got := writeCount(srv); got != parked {
+			t.Fatalf("writes after %s = %s, want unchanged %s", name, got, parked)
+		}
+		requireWaiting(t, db, name)
+	}
+	closeBlockers(srv)
+	tickOK(t, env, db, "tick 4")
+	requireUnparked(t, srv, db)
+	syncLabels(srv, 7)
+	tickOK(t, env, db, "tick 5")
+	if posted := bodies(srv, 7); len(posted) != 2 || !strings.HasPrefix(posted[1], "🤖 Gestart\n") {
+		t.Errorf("comments on #7 = %q, want the Geparkeerd and then the Gestart handoff", posted)
+	}
+	if rows := history(t, openStore(t, db), "o/r"); len(rows) != 1 || rows[0].Issue != 7 {
+		t.Errorf("runs = %+v, want the one run for #7", rows)
+	}
+	if got := statusSets(srv); len(got) != 0 {
+		t.Errorf("status sets = %q, want none over the five ticks", got)
+	}
+}
+
 // A park whose label write fails keeps its Geparkeerd and no fingerprint; the next tick sees its
 // own Geparkeerd, posts nothing new and only sets the label. Parking has no board write any more.
 func TestTickParkLabelFailureRetries(t *testing.T) {
