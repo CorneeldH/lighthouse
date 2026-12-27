@@ -4,6 +4,7 @@
 package testpath
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -51,10 +52,14 @@ func RealTempDir(t testing.TB) string {
 func RunWithTempCache(m *testing.M) int {
 	dir, err := os.MkdirTemp("", "cache-home-")
 	if err != nil {
-		panic(err)
+		fmt.Fprintln(os.Stderr, "testpath:", err)
+		return 1
 	}
-	defer os.RemoveAll(dir)
-	os.Setenv(cacheEnv, dir)
+	defer func() { _ = os.RemoveAll(dir) }()
+	if err := os.Setenv(cacheEnv, dir); err != nil {
+		fmt.Fprintln(os.Stderr, "testpath:", err)
+		return 1
+	}
 	return m.Run()
 }
 
