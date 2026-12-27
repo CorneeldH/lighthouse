@@ -27,6 +27,7 @@ function group(name: string): Group {
     questions: m(1, 12),
     recovered: m(1, 12),
     recovery_items: m(1, 12),
+    review_cost: m(null, 0, 'not applicable'),
     reviews: 1,
     trajectories: 12,
     undecided: 0,

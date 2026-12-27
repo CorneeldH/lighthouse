@@ -42,7 +42,22 @@ func sidecarPaths(stateDir, sessionID string) (session, run string, err error) {
 		filepath.Join(RunDir(stateDir, sessionID), "observations.json"), nil
 }
 
-func readObservations(path string) ([]Observation, error) {
+// The Event values of a Window, shared by the hook that writes it and the reader.
+const (
+	WindowSkill        = "skill"
+	WindowSessionStart = "session_start"
+)
+
+// Window is one mark of a session: its start, or a skill that was invoked. Only ids and names:
+// no prompt text. Event is WindowSessionStart or WindowSkill.
+type Window struct {
+	At     time.Time `json:"at"`
+	Event  string    `json:"event"`
+	Skill  string    `json:"skill,omitempty"`
+	Branch string    `json:"branch,omitempty"`
+}
+
+func readEntries[T any](path string) ([]T, error) {
 	data, err := os.ReadFile(path)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
@@ -50,12 +65,14 @@ func readObservations(path string) ([]Observation, error) {
 	if err != nil {
 		return nil, err
 	}
-	var obs []Observation
-	if err := json.Unmarshal(data, &obs); err != nil {
+	var entries []T
+	if err := json.Unmarshal(data, &entries); err != nil {
 		return nil, fmt.Errorf("sidecar %s: %w", path, err)
 	}
-	return obs, nil
+	return entries, nil
 }
+
+func readObservations(path string) ([]Observation, error) { return readEntries[Observation](path) }
 
 // ReadSidecar returns the observations of a session from its session sidecar and its run
 // sidecar together, sorted by time; missing files are nil, nil.
@@ -96,12 +113,61 @@ func AppendRunSidecar(stateDir, sessionID string, o Observation) error {
 	return appendObservation(run, o)
 }
 
-func appendObservation(path string, o Observation) error {
-	obs, err := readObservations(path)
+func appendObservation(path string, o Observation) error { return appendEntry(path, o) }
+
+// windowPaths are the session file (<stateDir>/<session>.windows.json) and the run file
+// (<RunDir>/windows.json).
+func windowPaths(stateDir, sessionID string) (session, run string, err error) {
+	if err := checkSessionID(sessionID); err != nil {
+		return "", "", err
+	}
+	return filepath.Join(stateDir, sessionID+".windows.json"),
+		filepath.Join(RunDir(stateDir, sessionID), "windows.json"), nil
+}
+
+// AppendWindow adds w to the session window file, atomically like AppendSidecar.
+func AppendWindow(stateDir, sessionID string, w Window) error {
+	session, _, err := windowPaths(stateDir, sessionID)
 	if err != nil {
 		return err
 	}
-	data, err := json.Marshal(append(obs, o))
+	return appendEntry(session, w)
+}
+
+// AppendRunWindow is AppendWindow for a controller run: it writes the file in RunDir.
+func AppendRunWindow(stateDir, sessionID string, w Window) error {
+	_, run, err := windowPaths(stateDir, sessionID)
+	if err != nil {
+		return err
+	}
+	return appendEntry(run, w)
+}
+
+// ReadWindows returns the windows of a session from its session file and its run file
+// together, sorted by time; missing files are nil, nil.
+func ReadWindows(stateDir, sessionID string) ([]Window, error) {
+	session, run, err := windowPaths(stateDir, sessionID)
+	if err != nil {
+		return nil, err
+	}
+	var ws []Window
+	for _, p := range []string{session, run} {
+		w, err := readEntries[Window](p)
+		if err != nil {
+			return nil, err
+		}
+		ws = append(ws, w...)
+	}
+	sort.SliceStable(ws, func(i, j int) bool { return ws[i].At.Before(ws[j].At) })
+	return ws, nil
+}
+
+func appendEntry[T any](path string, e T) error {
+	entries, err := readEntries[T](path)
+	if err != nil {
+		return err
+	}
+	data, err := json.Marshal(append(entries, e))
 	if err != nil {
 		return err
 	}

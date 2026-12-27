@@ -247,6 +247,7 @@ func tickWith(ctx context.Context, env tickEnv, dbPath string, out, errOut io.Wr
 		return fmt.Errorf("tick: %w", err)
 	}
 	warnNoRepos(env, cfg, errOut)
+	warnOtelCollector(env, errOut)
 	if dbPath == "" {
 		if dbPath, err = store.DefaultPath(); err != nil {
 			return err

@@ -147,7 +147,7 @@ func TestForwardGateDesign(t *testing.T) {
 	f := tri.Facts{Number: 17, Blockers: []forge.Blocker{{Repo: "o/r", Issue: 5, State: "OPEN", Status: "To do"}}}
 	o := tri.Outcome{Row: tri.RowDesign, Comment: "c", Handoff: "h", Decision: "d"}
 	g := &repoGather{repo: repoconfig.Repo{Slug: "o/r"}}
-	if step, err := (&round{}).apply(context.Background(), g, f, o, tri.Target{Repo: "o/r"}); !errors.Is(err, errBlocked) || step != "blocked" {
+	if _, step, err := (&round{}).apply(context.Background(), g, f, o, tri.Target{Repo: "o/r"}); !errors.Is(err, errBlocked) || step != "blocked" {
 		t.Errorf("apply = %q, %v; want step blocked, errBlocked", step, err)
 	}
 	o.Handoff = ""

@@ -35,6 +35,12 @@ version = "0.157.0"
 tag_prefix = "rust-v"   # standaard "v"
 ```
 
+Een tool kan een binary zijn die zijn versie alleen via ldflags kent: `gremlins` (mutatiemeting, #620) staat niet
+in `go.mod` en wordt niet gebundeld. Een kale `go install github.com/go-gremlins/gremlins/cmd/gremlins@v0.10.2`
+geeft versie `dev`, dus installeer de release-binary: download de asset voor je platform van de gepinde versie van de
+GitHub-release, controleer hem tegen `checksums.txt` en zet `gremlins` op het pad. `gremlins --version` toont dan
+`gremlins version 0.10.2 linux/amd64`, en de pin heeft `version_args = ["--version"]`.
+
 `integration_check = true` is een optionele schakelaar, alleen voor plugin- en toolpins (standaard
 uit). Hij laat de lane bij de draft-PR van een bump ook een issue openen dat vraagt het pack na te
 lopen; zie [Geen dubbel werk](#geen-dubbel-werk) en
@@ -51,6 +57,21 @@ integration_check = true
 
 Een lighthouse.toml zonder `[pins]` heeft geen plugin- of toolpins. Een pin zonder `version` is
 een `error`.
+
+## Licentie en onderhoud van een gepind gereedschap
+
+Een tool die lighthouse niet bundelt maar wel voorschrijft, wordt vóór de pin getoetst op licentie
+en onderhoud. De toets staat hier, met de datum, zodat een latere bump kan zien wat is gecontroleerd.
+
+| Tool | Licentie | Onderhoud | Getoetst |
+|---|---|---|---|
+| `gremlins` (`go-gremlins/gremlins`, #620) | Apache-2.0 (`LICENSE` in de repo; GitHub-API `license.spdx_id`) | actief: niet gearchiveerd, laatste commit 2026-12-26, vier releases in december 2026 (v0.9.2 tot en met v0.10.2, de gepinde versie van 2026-12-24) | 2026-12-26 |
+
+Apache-2.0 laat gebruik als los gereedschap toe. Lighthouse linkt gremlins niet en levert hem niet mee:
+het is een binary die de ontwikkelaar of CI zelf installeert, dus er komt geen licentieplicht in
+de lighthouse-distributie. Zakt het onderhoud weg (geen release of commit in zes maanden, of de repo
+wordt gearchiveerd), dan toetst de wekelijkse lane dat niet zelf: zie dan opnieuw dit overzicht
+bij de eerstvolgende bump van de pin.
 
 ## Meten: `lighthouse pins check`
 

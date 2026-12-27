@@ -34,6 +34,10 @@ const (
 	attrEventKind      = "event.kind"
 	attrModel          = "model"
 	attrGenAIModel     = "gen_ai.request.model"
+	attrEventSequence  = "event.sequence"
+	attrSessionID      = "session.id"
+	attrCostUSD        = "cost_usd"
+	attrConversationID = "conversation.id"
 
 	eventAPIRequest    = "api_request"
 	eventSSE           = "codex.sse_event"
@@ -58,7 +62,7 @@ const (
 // knownNonUsage lists, per harness, the event names that are ignored on purpose: they are
 // not usage and are no untranslatable record either.
 var knownNonUsage = map[string]map[string]bool{
-	harnessClaudeCode: {"user_prompt": true, "tool_result": true, "tool_decision": true, "api_error": true},
+	harnessClaudeCode: {"user_prompt": true, "tool_result": true, "tool_decision": true, "api_error": true, "skill_activated": true},
 	harnessCodex: {
 		"codex.conversation_starts": true, "codex.api_request": true, "codex.user_prompt": true,
 		"codex.tool_decision": true, "codex.tool_result": true,
@@ -179,6 +183,19 @@ var (
 	codexTokenKeys  = tokenKeys{"gen_ai.usage.input_tokens", "gen_ai.usage.output_tokens", "gen_ai.usage.cache_read.input_tokens", ""}
 )
 
+// ReadLogAttributes lists every log-record attribute the translation reads. The collector
+// configuration keeps exactly these (an allowlist); a key read in the code belongs here.
+var ReadLogAttributes = []string{
+	attrEventName, attrEventSequence, attrSessionID, attrModel, attrEventKind, attrCostUSD, attrConversationID, attrGenAIModel,
+	claudeTokenKeys.input, claudeTokenKeys.output, claudeTokenKeys.cacheRead, claudeTokenKeys.cacheWrite,
+	codexTokenKeys.input, codexTokenKeys.output, codexTokenKeys.cacheRead,
+}
+
+// ReadResourceAttributes lists every resource attribute the translation reads.
+var ReadResourceAttributes = []string{
+	attrServiceName, attrServiceVersion, lighthouseChain, lighthouseRepoAttr, lighthouseIssue, lighthouseRunID,
+}
+
 // readTokens fills the token counts from the attributes; an empty key is skipped.
 func readTokens(a attrs, k tokenKeys) telemetry.Tokens {
 	var t telemetry.Tokens
@@ -199,14 +216,14 @@ func translateClaudeCode(rec logRecord, a attrs, ev *Event) outcome {
 	if knownNonUsage[harnessClaudeCode][name] {
 		return outcomeSkip
 	}
-	seq, hasSeq := a.int("event.sequence")
-	ev.SessionKey, ev.Model = a.str("session.id"), a.str(attrModel)
+	seq, hasSeq := a.int(attrEventSequence)
+	ev.SessionKey, ev.Model = a.str(attrSessionID), a.str(attrModel)
 	if name != eventAPIRequest || ev.SessionKey == "" || ev.Model == "" || !hasSeq {
 		return outcomeBad
 	}
 	ev.SourceID = sourceID(harnessClaudeCode, ev.SessionKey, strconv.FormatInt(seq, 10), recordStamp(rec))
 	ev.Tokens = readTokens(a, claudeTokenKeys)
-	if c, ok := a.float("cost_usd"); ok {
+	if c, ok := a.float(attrCostUSD); ok {
 		ev.Cost = &c
 	}
 	return outcomeUsage
@@ -224,7 +241,7 @@ func translateCodex(rec logRecord, a attrs, ev *Event) outcome {
 	if a.str(attrEventKind) != kindResponseDone {
 		return outcomeSkip
 	}
-	ev.SessionKey = a.str("conversation.id")
+	ev.SessionKey = a.str(attrConversationID)
 	ev.Model = a.str(attrGenAIModel)
 	if ev.Model == "" {
 		ev.Model = a.str(attrModel)

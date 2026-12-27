@@ -88,13 +88,14 @@ type SetupSwitch struct {
 	Field, From, To string
 }
 
-// UsageRecord is the token use of one model in one run or session: exactly
-// one of RunID and SessionID is set. Cost nil means unknown; a cost needs a
-// CostKind (estimate, quota, actual or reported) and an empty CostKind needs nil Cost.
+// UsageRecord is the token use of one model in one chain part of one run or session: exactly
+// one of RunID and SessionID is set. ChainPart "" is the use outside any chain part. Cost nil
+// means unknown; a cost needs a CostKind (estimate, quota, actual or reported) and an empty
+// CostKind needs nil Cost.
 type UsageRecord struct {
 	Origin
 	RunID, SessionID                                             int64
-	Model                                                        string
+	Model, ChainPart                                             string
 	InputTokens, OutputTokens, CacheReadTokens, CacheWriteTokens int64
 	Cost                                                         *float64
 	CostKind                                                     string
@@ -279,7 +280,8 @@ func byOwner(runID, sessionID int64, extra string, args ...any) lookup {
 // RecordSession records an interactive session, linked by Link. A new
 // offering of the same session (harness, session key) updates branch,
 // trajectory, basis, reason, ended_at and recorded_at, and reports not new;
-// origin, started_at, transcript path and assignment stay. Moving a session
+// origin and assignment stay, started_at only moves earlier, and an otel:
+// transcript path is replaced by a real one. Moving a session
 // with findings to another trajectory is refused with ErrSessionHasFindings.
 // The find-then-write inside relies on the store's _txlock=immediate: the
 // write lock is taken at BEGIN, so two writers never both find nothing.
@@ -331,8 +333,12 @@ func recordSessionTx(ctx context.Context, tx *sql.Tx, s SessionRecord) (int64, b
 	if found {
 		if _, err := tx.ExecContext(ctx, `UPDATE sessions SET branch = ?, trajectory_id = ?, link_basis = ?,
 				unlinked_reason = ?, ended_at = ?, recorded_at = ?,
-				chain_part = COALESCE(NULLIF(?, ''), chain_part) WHERE id = ?`,
-			branch, trajectory, basis, reason, ended, stamp(s.RecordedAt), s.ChainPart, existing.id); err != nil {
+				chain_part = COALESCE(NULLIF(?, ''), chain_part),
+				started_at = min(started_at, ?),
+				transcript_path = CASE WHEN transcript_path LIKE 'otel:%' AND ? NOT LIKE 'otel:%' THEN ? ELSE transcript_path END
+				WHERE id = ?`,
+			branch, trajectory, basis, reason, ended, stamp(s.RecordedAt), s.ChainPart,
+			stamp(s.StartedAt), s.TranscriptPath, s.TranscriptPath, existing.id); err != nil {
 			return 0, false, fmt.Errorf("telemetry: update session: %w", err)
 		}
 		return existing.id, false, nil
@@ -352,15 +358,19 @@ func recordSessionTx(ctx context.Context, tx *sql.Tx, s SessionRecord) (int64, b
 	return id, true, nil
 }
 
-// keepSession is the update of KeepLink: only ended_at, recorded_at and a given chain_part move.
+// keepSession is the update of KeepLink: ended_at, recorded_at, a given chain_part,
+// an earlier started_at and a real transcript path over an otel: one move.
 func keepSession(ctx context.Context, tx *sql.Tx, id int64, s SessionRecord) (int64, bool, error) {
 	var ended any
 	if s.EndedAt != nil {
 		ended = stamp(*s.EndedAt)
 	}
 	if _, err := tx.ExecContext(ctx, `UPDATE sessions SET ended_at = ?, recorded_at = ?,
-			chain_part = COALESCE(NULLIF(?, ''), chain_part) WHERE id = ?`,
-		ended, stamp(s.RecordedAt), s.ChainPart, id); err != nil {
+			chain_part = COALESCE(NULLIF(?, ''), chain_part),
+			started_at = min(started_at, ?),
+			transcript_path = CASE WHEN transcript_path LIKE 'otel:%' AND ? NOT LIKE 'otel:%' THEN ? ELSE transcript_path END
+			WHERE id = ?`,
+		ended, stamp(s.RecordedAt), s.ChainPart, stamp(s.StartedAt), s.TranscriptPath, s.TranscriptPath, id); err != nil {
 		return 0, false, fmt.Errorf("telemetry: update session: %w", err)
 	}
 	return id, false, nil
@@ -552,11 +562,11 @@ func recordUsageTx(ctx context.Context, tx *sql.Tx, u UsageRecord) (int64, bool,
 	if u.Cost != nil {
 		cost = *u.Cost
 	}
-	owner := byOwner(u.RunID, u.SessionID, " AND model = ?", u.Model)
+	owner := byOwner(u.RunID, u.SessionID, " AND model = ? AND chain_part = ?", u.Model, u.ChainPart)
 	id, isNew, err := insertOrFind(ctx, tx, "usage", `INSERT INTO usage (source, source_id, recorded_at, run_id, session_id,
-		model, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, cost, cost_kind)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING`,
-		[]any{u.Source, u.SourceID, stamp(u.RecordedAt), nullID(u.RunID), nullID(u.SessionID), u.Model,
+		model, chain_part, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, cost, cost_kind)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING`,
+		[]any{u.Source, u.SourceID, stamp(u.RecordedAt), nullID(u.RunID), nullID(u.SessionID), u.Model, u.ChainPart,
 			u.InputTokens, u.OutputTokens, u.CacheReadTokens, u.CacheWriteTokens, cost, nullString(u.CostKind)},
 		bySource(u.Origin), owner)
 	if err != nil || isNew {

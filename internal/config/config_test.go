@@ -1114,3 +1114,65 @@ func TestTestJobNames(t *testing.T) {
 		t.Fatalf("set = %v, %v", got, err)
 	}
 }
+
+const (
+	collectorAddr   = "127.0.0.1:4317"
+	collectorSecret = "Bearer test-token-not-real"
+)
+
+func TestHostCheckCollectorDownWarnsAndKeepsRC(t *testing.T) {
+	orig := probeCollector
+	t.Cleanup(func() { probeCollector = orig })
+	t.Setenv("LIGHTHOUSE_OTEL_FORWARD_AUTHORIZATION", collectorSecret)
+	body := "[otel_collector]\nforward = \"https://otel.example.invalid:4318\"\nheaders = [\"Authorization\"]\n"
+	for _, wantRC := range []int{0, 1} {
+		probed := ""
+		probeCollector = func(_ context.Context, addr string) (bool, error) {
+			probed = addr
+			return false, nil
+		}
+		rc, stderr := runHostCheckWith(t, wantRC, body)
+		if rc != wantRC || probed != collectorAddr {
+			t.Errorf("rc = %d, probed %q; want %d, %q", rc, probed, wantRC, collectorAddr)
+		}
+		if n := strings.Count(stderr, "otel-collector"); n != 1 || !strings.Contains(stderr, collectorAddr) {
+			t.Errorf("stderr = %q, want one line naming the collector and %s", stderr, collectorAddr)
+		}
+		for _, secret := range []string{collectorSecret, "otel.example.invalid"} {
+			if strings.Contains(stderr, secret) {
+				t.Errorf("stderr leaks %q: %q", secret, stderr)
+			}
+		}
+	}
+}
+
+func TestHostCheckCollectorUndecidedOrOffIsSilent(t *testing.T) {
+	orig := probeCollector
+	t.Cleanup(func() { probeCollector = orig })
+	probeCollector = func(context.Context, string) (bool, error) {
+		t.Error("probed a collector that is not enabled")
+		return false, nil
+	}
+	for name, body := range map[string]string{
+		"undecided": "",
+		"off":       "[otel_collector]\nenabled = false\n",
+	} {
+		rc, stderr := runHostCheckWith(t, 0, body)
+		if rc != 0 || stderr != "" {
+			t.Errorf("%s: rc = %d, stderr = %q; want 0 and silent", name, rc, stderr)
+		}
+	}
+}
+
+func TestHostCheckCollectorUpIsSilentAndMalformedIsOneLine(t *testing.T) {
+	orig := probeCollector
+	t.Cleanup(func() { probeCollector = orig })
+	probeCollector = func(context.Context, string) (bool, error) { return true, nil }
+	if rc, stderr := runHostCheckWith(t, 0, "[otel_collector]\n"); rc != 0 || stderr != "" {
+		t.Errorf("up: rc = %d, stderr = %q; want 0 and silent", rc, stderr)
+	}
+	rc, stderr := runHostCheckWith(t, 0, "[otel_collector]\nbogus = 1\n")
+	if rc != 0 || strings.Count(stderr, "\n") != 1 || !strings.Contains(stderr, "[otel_collector]") {
+		t.Errorf("malformed: rc = %d, stderr = %q; want 0 and one line", rc, stderr)
+	}
+}
