@@ -216,3 +216,12 @@ func TestUnknownKeyDecisionsTableAllowed(t *testing.T) {
 		t.Errorf("Load: %v, want [decisions.workflow-push] accepted", err)
 	}
 }
+
+// [question_rights] belongs to internal/questionright: config check must not call it unknown.
+// Red when "question_rights" leaves ownedTables.
+func TestUnknownKeyQuestionRightsTableAllowed(t *testing.T) {
+	path := writeRepo(t, "[question_rights]\ntechnical = \"self\"\n", "v0.41.2")
+	if _, err := Load(path); err != nil {
+		t.Errorf("Load: %v, want [question_rights] accepted", err)
+	}
+}

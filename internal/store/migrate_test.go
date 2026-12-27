@@ -78,8 +78,8 @@ func TestMigrateTwice(t *testing.T) {
 	if !reflect.DeepEqual(schema1, schema2) || v1 != v2 {
 		t.Errorf("schema changed on second open:\n%v (v%d)\n%v (v%d)", schema1, v1, schema2, v2)
 	}
-	if v2 != 44 {
-		t.Errorf("user_version = %d, want 44", v2)
+	if v2 != 45 {
+		t.Errorf("user_version = %d, want 45", v2)
 	}
 	assertTwiceTables(t, s.DB)
 	assertTwiceColumns(t, s.DB)
@@ -1826,8 +1826,8 @@ func TestMigrate0033KeepsSessions(t *testing.T) {
 	if err := migrate(ctx, db, migrationFS); err != nil {
 		t.Fatalf("migrate to 33: %v", err)
 	}
-	if v := userVersion(t, db); v != 44 {
-		t.Fatalf("user_version = %d, want 44", v)
+	if v := userVersion(t, db); v != 45 {
+		t.Fatalf("user_version = %d, want 45", v)
 	}
 	if got := queryInt(t, db, `SELECT count(*) FROM sessions`); got != 2 {
 		t.Fatalf("sessions = %d, want 2", got)
@@ -1949,6 +1949,43 @@ func TestMigrate0038RunsResume(t *testing.T) {
 	if _, err := db.Exec(`DELETE FROM runs WHERE id = 41`); err == nil {
 		t.Error("run with child rows deleted: foreign keys not enforced after 0038")
 	}
+}
+
+// TestMigrate0045KeepsScores proves the rebuild of scores and score_config_subjects: a score row
+// and a subject-config row survive with the same id and values, both indexes exist again, and the
+// new subject kind 'question' is accepted.
+func TestMigrate0045KeepsScores(t *testing.T) {
+	ctx := context.Background()
+	db := bareDB(t)
+	if err := migrate(ctx, db, migrationsBelow(t, "0045")); err != nil {
+		t.Fatalf("migrate to 44: %v", err)
+	}
+	mustExec(t, db, `INSERT INTO scores (id, source, source_id, recorded_at, repo, name, dimension, subject_kind, subject_id, value, label, annotator_kind)
+		VALUES (7, 'src', 'sid', '2026-01-01T00:00:00Z', 'o/r', 'adopted_realized', 'none', 'finding', 'f-1', NULL, 'yes', 'CODE')`)
+	if err := migrate(ctx, db, migrationFS); err != nil {
+		t.Fatalf("migrate to 45: %v", err)
+	}
+	var source, sourceID, recorded, repo, name, dim, kind, subject, label, annotator string
+	var value sql.NullFloat64
+	if err := db.QueryRow(`SELECT source, source_id, recorded_at, repo, name, dimension, subject_kind, subject_id, value, label, annotator_kind
+		FROM scores WHERE id = 7`).Scan(&source, &sourceID, &recorded, &repo, &name, &dim, &kind, &subject, &value, &label, &annotator); err != nil {
+		t.Fatalf("score 7 lost: %v", err)
+	}
+	got := []string{source, sourceID, recorded, repo, name, dim, kind, subject, label, annotator}
+	want := []string{"src", "sid", "2026-01-01T00:00:00Z", "o/r", "adopted_realized", "none", "finding", "f-1", "yes", "CODE"}
+	if !reflect.DeepEqual(got, want) || value.Valid {
+		t.Errorf("score 7 = %v value=%v, want %v NULL", got, value, want)
+	}
+	if n := queryInt(t, db, `SELECT count(*) FROM score_config_subjects WHERE name = 'adopted_realized' AND subject_kind = 'finding'`); n != 1 {
+		t.Errorf("subject config of adopted_realized lost: %d", n)
+	}
+	for _, idx := range []string{"scores_subject", "scores_series"} {
+		if n := queryInt(t, db, `SELECT count(*) FROM sqlite_master WHERE type = 'index' AND name = ?`, idx); n != 1 {
+			t.Errorf("index %s missing after the rebuild", idx)
+		}
+	}
+	mustExec(t, db, `INSERT INTO scores (source, source_id, recorded_at, repo, name, dimension, subject_kind, subject_id, value, label, annotator_kind)
+		VALUES ('src', 'sid2', 't', 'o/r', 'question.answer', 'technical', 'question', 'c:1:0', NULL, 'a', 'HUMAN')`)
 }
 
 // TestMigrationTrajectoryClocks0041 proves the trajectory_clocks table: a measured clock needs a

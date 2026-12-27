@@ -153,9 +153,9 @@ uses (`lighthouse.toml`, `host.toml`).
 - **Packs behind the binary.** The tick (not init) opens one rolling issue per repo when the
   manifest on the default branch is at least a minor behind the binary (`dev` is never behind), on
   `To do`; the upgrade itself runs through `/lighthouse-upgrade`.
-- **Upgrading a repo.** The `upgrade` skill runs `init --upgrade` in a worktree and commits only
-  what it wrote.
+- **Upgrading a repo.** The `upgrade` skill runs `init --upgrade` in a worktree and commits only what it wrote.
 - **The voluntary pack `demo-video`.** `init --pack demo-video` installs the skill `demo-video` and its Python engine under `.lighthouse/scripts/` (folder `demo_video`) (script owner `base`, tracked in the manifest like any file unit); no other pack proposes it (`proposed_when: only with --pack demo-video`). The keys `demo_video.dir`, `demo_video.voice_id` and `demo_video.model_id` live in `internal/config`; the ElevenLabs key itself is never config: it comes from `ELEVENLABS_API_KEY`. The engine command `scan` checks every file of the video folder for that key before delivery (exit 1 when found, 2 when there is no usable key, 3 when it could not read).
+- **Unknown-key check and `[question_rights]` (#877).** `internal/config` knows the table `[question_rights]` of `lighthouse.toml`, so a binary with the table in its schema does not stop on it as an unknown key; its values are read by `internal/questionright`.
 
 ## Invariants
 

@@ -925,6 +925,16 @@
       },
       "what": "A scheduled job that opens one issue per CI test job whose median duration over the last successful runs on the default branch is over ci.test_duration_warn_minutes, and updates that issue on the next overrun.",
       "why": "Without it a CI test job grows slower run by run and nobody notices until the feedback loop is painful."
+    },
+    {
+      "id": "area:questions",
+      "kind": "area",
+      "status": "works",
+      "ref": {
+        "path": "docs/architecture/questions.md"
+      },
+      "what": "Measures how often the recommended choice of a question wins, per kind of question, and holds the decision right per kind: who answers it, the human or the agent itself.",
+      "why": "Without one area for it the question measurement and the decision right are spread over packages, and nobody can tell which kinds of question still need a human."
     }
   ]
 }

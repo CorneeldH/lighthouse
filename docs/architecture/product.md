@@ -64,7 +64,7 @@ paths:
 | [.github/workflows/cla.yml](../../.github/workflows/cla.yml) | Runs the CLA gate on every pull request. |
 | [docs/install.md](../install.md) | The install guide for agents and people. |
 
-**Depends on:** [core](core.md), [dispatcher](dispatcher.md), [init](init.md), [meta](meta.md), [packs](packs.md), [server](server.md), [settings](settings.md), [usage](usage.md)
+**Depends on:** [core](core.md), [dispatcher](dispatcher.md), [init](init.md), [meta](meta.md), [packs](packs.md), [questions](questions.md), [server](server.md), [settings](settings.md), [usage](usage.md)
 
 **Used by:** [core](core.md), [dispatcher](dispatcher.md), [init](init.md), [server](server.md), [settings](settings.md)
 <!-- lighthouse:end architecture -->
@@ -136,6 +136,7 @@ direction IDs a spec or plan cites, and the CLA gate on contributions.
   `vendor/modules.txt`, cgo, CI config changes.
 - **Contributions.** `tools/check_cla` checks that every identity in a pull request is signed.
 - **demo-video on the website and in the docs.** The pack is listed in `docs/site/data/packs.json` and `docs/site/data/config.json`, with the user guide in `docs/demo-video.md`; the site tests (`docs/site/test/packs.test.mjs`) cover the new pack entry.
+- **Questions and ask (#877).** `lighthouse questions measure` and `lighthouse questions rights` (`internal/cli/questions*.go`) measure and show the decision right per question kind; `lighthouse ask --kind` (`internal/cli/ask_kind.go`) puts the kind in the Question header and refuses a kind set to `self` before any session check, also with `--dry-run` ([ask.md](../ask.md#soort-vraag), [scores.md](../scores.md#de-scores-questionrecommendation-en-questionanswer-877)).
 
 ## Invariants
 
