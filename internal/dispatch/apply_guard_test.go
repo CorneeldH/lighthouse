@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/CorneeldH/lighthouse/internal/forge"
+	"github.com/CorneeldH/lighthouse/internal/protocol"
 	"github.com/CorneeldH/lighthouse/internal/runs"
 	"github.com/CorneeldH/lighthouse/internal/workplace"
 )
@@ -113,9 +114,11 @@ func TestApplyReturnRefusedDetailPostsWithoutDetail(t *testing.T) {
 	noLeak(t, "log", strings.ReplaceAll(h.out.String(), a.TranscriptURL, ""))
 }
 
-// Classification: logic. Fails when a Returned refused also without its detail is posted, tried
-// more than twice, leaves the run closed, or shows the refused value in the error or the log.
-func TestApplyReturnRefusedTwiceKeepsRunOpen(t *testing.T) {
+// Classification: logic. Fails when a Returned whose reason argument holds a refused value is
+// not posted a third time with the fixed reason reason_sensitive_refs and no argument, is tried
+// more than three times, leaves the run open (so the next tick plans the same return again), or
+// shows the refused value in the body, the run's reason or the log.
+func TestApplyReturnRefusedTwicePostsFixedReason(t *testing.T) {
 	g := &refuseGuard{}
 	h, fake := guardHarness(t, g)
 	id := h.seedWorkplace(t, "ws-1", "key-1")
@@ -123,18 +126,60 @@ func TestApplyReturnRefusedTwiceKeepsRunOpen(t *testing.T) {
 	a.Reason, a.ReasonArg = "reason_not_allowed", guardHome+"/"+guardName
 	a.RunReturn = true
 	a.Detail = Detail{LastText: guardName}
-	_, err := Apply(context.Background(), h.env, []Action{a})
-	if err == nil {
-		t.Fatal("Apply: want an error")
+	if _, err := Apply(context.Background(), h.env, []Action{a}); err != nil {
+		t.Fatalf("Apply: %v", err)
 	}
-	if len(fake.bodies) != 0 || g.calls != 2 {
-		t.Errorf("posted %q after %d checks, want nothing after two", fake.bodies, g.calls)
+	if len(fake.bodies) != 1 || g.calls != 3 {
+		t.Fatalf("posted %q after %d checks, want one Returned after three", fake.bodies, g.calls)
 	}
-	if rows := h.history(t); !rows[0].Open {
-		t.Errorf("row = %+v, want still open", rows[0])
+	want := "reason: " + protocol.Heading(reasonSensitiveRefs, a.Language) + "\n"
+	if !strings.Contains(fake.bodies[0], want) {
+		t.Errorf("body lacks %q:\n%s", want, fake.bodies[0])
 	}
-	noLeak(t, "error", err.Error())
+	noLeak(t, "body", fake.bodies[0])
+	rows := h.history(t)
+	if rows[0].Open || rows[0].Outcome != runs.Returned {
+		t.Errorf("row = %+v, want closed as returned", rows[0])
+	}
+	noLeak(t, "run reason", rows[0].Reason)
 	noLeak(t, "log", h.out.String())
+}
+
+// refuseAll refuses every write, as the guard does when it cannot check.
+type refuseAll struct{ calls int }
+
+func (g *refuseAll) Check(context.Context, forge.GuardCtx, []forge.GuardField) error {
+	g.calls++
+	return &forge.RefusedError{Detail: "COULD NOT CHECK — name list missing"}
+}
+
+// Classification: logic. Fails when a Returned the guard cannot check is posted, closes the run,
+// or is tried more often than its distinct bodies (with detail, without, with the fixed reason).
+func TestApplyReturnCouldNotCheckKeepsRunOpen(t *testing.T) {
+	for _, c := range []struct {
+		name  string
+		arg   string
+		calls int
+	}{{"without argument", "", 2}, {"with argument", "x", 3}} {
+		t.Run(c.name, func(t *testing.T) {
+			g := &refuseAll{}
+			h, fake := guardHarness(t, g)
+			id := h.seedWorkplace(t, "ws-1", "key-1")
+			a := returnRun(id)
+			a.Reason, a.ReasonArg = "reason_not_allowed", c.arg
+			a.RunReturn = true
+			a.Detail = Detail{LastText: "done"}
+			if _, err := Apply(context.Background(), h.env, []Action{a}); err == nil {
+				t.Fatal("Apply: want an error")
+			}
+			if len(fake.bodies) != 0 || g.calls != c.calls {
+				t.Errorf("posted %q after %d checks, want nothing after %d", fake.bodies, g.calls, c.calls)
+			}
+			if rows := h.history(t); !rows[0].Open {
+				t.Errorf("row = %+v, want still open", rows[0])
+			}
+		})
+	}
 }
 
 // Classification: logic. Fails when the tick does not mark the worktree path of its Started as

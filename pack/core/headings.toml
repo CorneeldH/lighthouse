@@ -194,6 +194,10 @@ en = "none"
 nl = "geparkeerd, marker niet leesbaar"
 en = "parked, marker not readable"
 
+[reason_sensitive_refs]
+nl = "tekst geweigerd door sensitive-refs"
+en = "text refused by sensitive-refs"
+
 [reason_post_failed]
 nl = "post mislukt"
 en = "post failed"

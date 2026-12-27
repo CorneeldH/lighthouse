@@ -144,3 +144,27 @@ func TestHostDirFromHostconfig(t *testing.T) {
 		t.Errorf("HostDir = %q", got)
 	}
 }
+
+// Classification: io (temp files). Fails when the state copy is read from another path than
+// ListPath(stateDir, repo), when no copy or the tick's marker is not ErrMissing, or when the
+// copy does not read back what RenderList wrote.
+func TestLoadStateList(t *testing.T) {
+	dir := t.TempDir()
+	if _, err := LoadStateList(dir, "o/r"); !errors.Is(err, ErrMissing) {
+		t.Errorf("no copy: got %v, want ErrMissing", err)
+	}
+	want := []Name{{"person", "Alice Example"}, {"client", "Acme"}}
+	writeList(t, dir, string(RenderList(want)))
+	got, err := LoadStateList(dir, "o/r")
+	if err != nil || len(got) != 2 || got[0] != want[0] || got[1] != want[1] {
+		t.Errorf("copy: got %v, %v; want %v", got, err, want)
+	}
+	writeList(t, dir, StateMarker+`"name list missing"`+"\n")
+	if _, err := LoadStateList(dir, "o/r"); !errors.Is(err, ErrMissing) {
+		t.Errorf("marker: got %v, want ErrMissing", err)
+	}
+	writeList(t, dir, "# nothing\n")
+	if _, err := LoadStateList(dir, "o/r"); !errors.Is(err, ErrEmpty) {
+		t.Errorf("empty copy: got %v, want ErrEmpty", err)
+	}
+}

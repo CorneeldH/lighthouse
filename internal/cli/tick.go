@@ -242,6 +242,8 @@ func tickWith(ctx context.Context, env tickEnv, dbPath string, out, errOut io.Wr
 		return err
 	}
 	loaded := repoconfig.LoadAll(cfg.Repos)
+	// Before the gather: a run this tick starts must find the name list copy of its repo.
+	srMissing, srFailed := syncSensitiveRefsLists(env, loadedRepos(loaded), errOut)
 	forges, err := openForges(ctx, env, loaded)
 	if err != nil {
 		return fmt.Errorf("tick: %w", err)
@@ -269,12 +271,13 @@ func tickWith(ctx context.Context, env tickEnv, dbPath string, out, errOut io.Wr
 	pushUsage(ctx, env, errOut)
 
 	g := gatherRepos(ctx, env, st.DB, cfg, facts, loaded, forges, errOut)
+	markSensitiveRefs(g.gathered, srMissing)
 	planFailed := planSchedules(ctx, env, st.DB, cfg, g.ticked, g.gathered, errOut)
 	res, failed, err := decideAndApply(ctx, env, st.DB, cfg, facts, g.ticked, g.gathered, errOut)
 	if err != nil {
 		return err
 	}
-	failed = failed || planFailed || faultFailed || codexFailed
+	failed = failed || planFailed || faultFailed || codexFailed || srFailed
 	if saveRunViews(ctx, env, st.DB, g.viewed, errOut) {
 		failed = true
 	}
@@ -1003,7 +1006,7 @@ func (m *runProbe) investigation(ctx context.Context, r runs.OpenRun) (*dispatch
 }
 
 // measure reads the sessions of the run's workspace, its transcript when the workplace has
-// one and its permission note (permission). A workspace the workplace no
+// one, its permission note (permission) and its other notes (notes). A workspace the workplace no
 // longer knows is Gone, not an error. measured says whether stand holds the stand of the
 // session whose key the run recorded.
 func (m *runProbe) measure(ctx context.Context, r runs.OpenRun) (stand workplace.Stand, measured bool, s dispatch.RunState, err error) {
@@ -1032,10 +1035,30 @@ func (m *runProbe) measure(ctx context.Context, r runs.OpenRun) (stand workplace
 	}
 	s.Unit = m.unit(ctx, r, s.Gone)
 	s.NoSession = noRunningSession(s.Unit, sessions)
-	if s.PostFailed, err = m.postFailed(ctx, r); err != nil {
+	if err = m.notes(ctx, r, &s); err != nil {
 		return 0, false, dispatch.RunState{}, err
 	}
 	return stand, measured, s, nil
+}
+
+// notes reads the notes the session of r left for the controller besides its permission note:
+// the post-failed note (postFailed) and the note of its forge guard (sensitiveRefs).
+func (m *runProbe) notes(ctx context.Context, r runs.OpenRun, s *dispatch.RunState) (err error) {
+	if s.PostFailed, err = m.postFailed(ctx, r); err != nil {
+		return err
+	}
+	s.SensitiveRefs, err = m.sensitiveRefs(r)
+	return err
+}
+
+// sensitiveRefs is the note the forge guard of the run's session wrote when it refused a write,
+// nil without one. Only a run on this host is read: the node API carries no such note, and Decide
+// starts no run on a node while the component is on (holdSensitiveRefs).
+func (m *runProbe) sensitiveRefs(r runs.OpenRun) (*dispatch.SensitiveRefs, error) {
+	if r.Node != "" || r.SessionID == "" {
+		return nil, nil
+	}
+	return dispatch.ReadSensitiveRefs(m.stateDir, r.SessionID)
 }
 
 // noRunningSession reports whether the forge names no session that is still working or waiting.

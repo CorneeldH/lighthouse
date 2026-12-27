@@ -1327,7 +1327,7 @@ func TestReturnLabelKeyTable(t *testing.T) {
 		"reason_pr_conflict_ceiling": "needs_action", "reason_pr_roborev": "needs_action",
 		"reason_pr_roborev_ceiling": "needs_action", "reason_merge_failed": "needs_action",
 		"reason_merge_failed_ceiling": "needs_action", "reason_no_handoff": "needs_action", "reason_closecheck_open": "needs_action",
-		"reason_park_marker_unreadable": "needs_action", "reason_post_failed": "needs_action", "reason_post_failed_unreadable": "needs_action",
+		"reason_park_marker_unreadable": "needs_action", "reason_sensitive_refs": "needs_action", "reason_post_failed": "needs_action", "reason_post_failed_unreadable": "needs_action",
 		"reason_start_uncertain": "needs_action", "reason_permission": "needs_action", "reason_silent": "needs_action",
 		"reason_silent_forge": "needs_action", "reason_unit_gone": "needs_action", "reason_unit_oom": "needs_action", "reason_timeout": "needs_action", "reason_pusher_off": "needs_action",
 		"reason_pusher_answer_unknown": "needs_action", "reason_pusher_answer_moved": "needs_action", "reason_pusher_no_after": "needs_action", "reason_pusher_git_failed": "needs_action",

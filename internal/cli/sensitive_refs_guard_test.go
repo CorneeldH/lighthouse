@@ -43,6 +43,9 @@ func srGuardProject(t *testing.T, components *string, list bool) string {
 	host := t.TempDir()
 	t.Setenv("LIGHTHOUSE_HOST_TOML", filepath.Join(host, "host.toml"))
 	t.Setenv(srSecretEnv, "")
+	// Not a controller run, whatever runs the tests: the guard reads the host list.
+	t.Setenv("LIGHTHOUSE_STATE_DIR", "")
+	t.Setenv("LIGHTHOUSE_CONTROLLER_RUN", "")
 	if list {
 		srWrite(t, sensitiverefs.ListPath(host, "Acme/widgets"), "client: "+srTestName+"\n")
 	}

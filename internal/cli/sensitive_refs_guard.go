@@ -3,13 +3,17 @@ package cli
 import (
 	"context"
 	"errors"
+	"fmt"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
 
 	"github.com/CorneeldH/lighthouse/internal/config"
+	"github.com/CorneeldH/lighthouse/internal/dispatch"
 	"github.com/CorneeldH/lighthouse/internal/forge"
+	"github.com/CorneeldH/lighthouse/internal/hostconfig"
 	"github.com/CorneeldH/lighthouse/internal/levels"
 	"github.com/CorneeldH/lighthouse/internal/sensitiverefs"
 	"github.com/CorneeldH/lighthouse/internal/worktreeroot"
@@ -50,6 +54,7 @@ type srGuard struct {
 func (g *srGuard) Check(_ context.Context, c forge.GuardCtx, fields []forge.GuardField) error {
 	checker, wtRoot, err := g.load()
 	if err != nil {
+		g.note(dispatch.SensitiveRefsCouldNotCheck)
 		return &forge.RefusedError{Method: c.Method, Detail: "COULD NOT CHECK — " + err.Error()}
 	}
 	in := make([]sensitiverefs.Field, len(fields))
@@ -64,11 +69,24 @@ func (g *srGuard) Check(_ context.Context, c forge.GuardCtx, fields []forge.Guar
 	if len(found) == 0 {
 		return nil
 	}
+	g.note(dispatch.SensitiveRefsRefused)
 	lines := make([]string, len(found))
 	for i, f := range found {
 		lines[i] = f.String()
 	}
 	return &forge.RefusedError{Method: c.Method, Detail: strings.Join(lines, "\n")}
+}
+
+// note leaves the note of a refused write of kind for the dispatcher, in a controller run only
+// (LIGHTHOUSE_CONTROLLER_RUN and LIGHTHOUSE_STATE_DIR set): <state>/runs/<session>/sensitive-refs.json
+// with version, kind and count, never a value. A note that cannot be written changes nothing about
+// the refusal: the run then goes back as one without a handoff.
+func (g *srGuard) note(kind string) {
+	run, state := g.getenv("LIGHTHOUSE_CONTROLLER_RUN"), g.getenv("LIGHTHOUSE_STATE_DIR")
+	if run == "" || state == "" {
+		return
+	}
+	_ = dispatch.NoteSensitiveRefs(state, run, kind)
 }
 
 // load is the checker and the worktree root, built on the first call that succeeds.
@@ -93,7 +111,13 @@ func (g *srGuard) load() (*sensitiverefs.TextChecker, string, error) {
 // srGuardNames is the name list of repo, with an error that holds no content: a missing or empty
 // list says where it belongs (as `sensitive-refs check` does), a malformed one its line number,
 // and any other failure only that the list is unreadable, never the OS error with its path.
+//
+// A controller run that cannot read host.toml (a devcontainer) but has LIGHTHOUSE_STATE_DIR reads
+// the copy the tick left there instead (srStateNames).
 func srGuardNames(repo string, getenv func(string) string) ([]sensitiverefs.Name, error) {
+	if state := getenv("LIGHTHOUSE_STATE_DIR"); state != "" && !srHostReadable(getenv) {
+		return srStateNames(state, repo)
+	}
 	names, err := srNamesWith(repo, getenv)
 	var pe *sensitiverefs.ParseError
 	switch {
@@ -102,6 +126,38 @@ func srGuardNames(repo string, getenv func(string) string) ([]sensitiverefs.Name
 	default:
 		return nil, errors.New("name list unreadable")
 	}
+}
+
+// srStateNames is the copy of the list of repo under state, with an error that holds no content
+// or path: no copy (the tick could not read the list, or left none) is a missing list.
+func srStateNames(state, repo string) ([]sensitiverefs.Name, error) {
+	names, err := sensitiverefs.LoadStateList(state, repo)
+	if errors.Is(err, sensitiverefs.ErrMissing) {
+		return nil, fmt.Errorf("%w: the tick left no copy for this run", err)
+	}
+	if err != nil {
+		return nil, errors.New(srListReason(err))
+	}
+	return names, nil
+}
+
+// srHostReadable reports whether host.toml (LIGHTHOUSE_HOST_TOML, else ~/hostconfig.HomeRel) can
+// be opened; only then does the run read the name list next to it.
+func srHostReadable(getenv func(string) string) bool {
+	path := getenv("LIGHTHOUSE_HOST_TOML")
+	if path == "" {
+		home := getenv("HOME")
+		if home == "" {
+			return false
+		}
+		path = filepath.Join(home, filepath.FromSlash(hostconfig.HomeRel))
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return false
+	}
+	_ = f.Close()
+	return true
 }
 
 // srWorktreeRoot is the absolute [worktree] root of the repo at root, "" when its config cannot
