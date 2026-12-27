@@ -2711,7 +2711,7 @@ falen (`scratchHousekeeping` in `internal/cli/tick_scratch.go`).
   als dood meldt en waarvan het nieuwste bestand ouder is dan 3 dagen, worden verwijderd (`scratch.Clean`).
   Een fout is één regel `lighthouse: scratch:`; een run waarbij niets weg hoeft, is stil.
 
-**Wat blijft staan.** Een sessiemap blijft staan als hij jonger is dan 3 dagen, als een proces een
+**Wat blijft staan.** Een sessiemap blijft staan als zijn nieuwste bestand jonger is dan 3 dagen, als een proces een
 bestand in de map open heeft of het sessie-id in zijn commandoregel heeft (levend), en als de sessie
 niet bekend is (`Unknown`). `Dead` is alleen een sessie die een bekende controller-run is
 (`<state>/runs/<sessie>`) zonder zo'n proces; een interactieve sessie is `Unknown` en wordt dus nooit
