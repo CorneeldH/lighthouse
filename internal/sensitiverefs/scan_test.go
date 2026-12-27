@@ -1,6 +1,7 @@
 package sensitiverefs
 
 import (
+	"encoding/json"
 	"errors"
 	"os"
 	"os/exec"
@@ -35,6 +36,21 @@ func newFakeScan(t *testing.T, files map[string]string) *fakeScan {
 		s.tracked = append(s.tracked, rel)
 	}
 	return s
+}
+
+// reportFor renders a one-finding gitleaks report; json.Marshal escapes the backslashes of a Windows path.
+func reportFor(t *testing.T, rule, file string) string {
+	t.Helper()
+	b, err := json.Marshal([]map[string]any{{"RuleID": rule, "File": file, "StartLine": 1}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
+}
+
+// outsideRoot is an absolute path on the platform that lies under no temp root: "/x" is relative on Windows.
+func outsideRoot(parts ...string) string {
+	return filepath.Join(append([]string{filepath.VolumeName(os.TempDir()) + string(filepath.Separator)}, parts...)...)
 }
 
 func writeFile(t *testing.T, path, content string) {
@@ -134,13 +150,13 @@ func containsStr(xs []string, x string) bool {
 
 func TestCheck_AbsoluteReportPathMatchesTracked(t *testing.T) {
 	s := newFakeScan(t, oneFile())
-	s.report = `[{"RuleID":"ipv4","File":"` + filepath.Join(s.root, "a.txt") + `","StartLine":1}]`
+	s.report = reportFor(t, "ipv4", filepath.Join(s.root, "a.txt"))
 	wantFindings(t, s.check(t, nil), "a.txt:1: ipv4")
 }
 
 func TestCheck_ReportPathOutsideRootIsError(t *testing.T) {
 	s := newFakeScan(t, oneFile())
-	s.report = `[{"RuleID":"ipv4","File":"/elsewhere/a.txt","StartLine":1}]`
+	s.report = reportFor(t, "ipv4", outsideRoot("elsewhere", "a.txt"))
 	if _, err := Check(s.deps(), s.root, s.cfg, nil, nil); err == nil {
 		t.Error("a report path outside root must be an error")
 	}
@@ -258,7 +274,7 @@ func TestCheck_OutputNeverHoldsValue(t *testing.T) {
 	s := newFakeScan(t, files)
 	s.report = `[{"RuleID":"ipv4","File":"Zyxcorp/a.txt","StartLine":1,"Secret":"Zyxcorp","Match":"Zyxcorp here"}]`
 	outputs = append(outputs, strs(s.check(t, []Name{{"client", secret}}))...)
-	for i, mutate := range failingDeps(secret) {
+	for i, mutate := range failingDeps(t, secret) {
 		s := newFakeScan(t, files)
 		d := s.deps()
 		mutate(&d)
@@ -277,14 +293,14 @@ func TestCheck_OutputNeverHoldsValue(t *testing.T) {
 }
 
 // failingDeps are Deps changes that make Check fail on a path or error text that holds secret.
-func failingDeps(secret string) []func(*Deps) {
+func failingDeps(t *testing.T, secret string) []func(*Deps) {
 	return []func(*Deps){
 		func(d *Deps) {
 			d.ReadFile = func(p string) ([]byte, error) { return nil, &os.PathError{Op: "open", Path: p, Err: os.ErrPermission} }
 		},
 		func(d *Deps) {
 			d.RunGitleaks = func(argv []string) error {
-				return os.WriteFile(argValue(argv, "--report-path"), []byte(`[{"RuleID":"x","File":"/`+secret+`/a","StartLine":1}]`), 0o600)
+				return os.WriteFile(argValue(argv, "--report-path"), []byte(reportFor(t, "x", outsideRoot(secret, "a"))), 0o600)
 			}
 		},
 		func(d *Deps) {

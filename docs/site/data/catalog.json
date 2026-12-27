@@ -955,6 +955,13 @@
       },
       "what": "Measures how often the recommended choice of a question wins, per kind of question, and holds the decision right per kind: who answers it, the human or the agent itself.",
       "why": "Without one area for it the question measurement and the decision right are spread over packages, and nobody can tell which kinds of question still need a human."
+    },
+    {
+      "id": "sensitive-refs",
+      "kind": "component",
+      "status": "works",
+      "what": "TODO: write this",
+      "why": "TODO: write this"
     }
   ]
 }
