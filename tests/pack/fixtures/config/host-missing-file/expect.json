@@ -65,14 +65,6 @@
  },
  {
   "args": [
-   "host.gate_min_swap_free_gb"
-  ],
-  "rc": 1,
-  "stdout": "",
-  "stderr": "config: host.gate_min_swap_free_gb is not set\n"
- },
- {
-  "args": [
    "host.bogus"
   ],
   "rc": 1,

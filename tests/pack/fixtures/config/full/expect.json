@@ -649,14 +649,6 @@
  },
  {
   "args": [
-   "host.gate_min_swap_free_gb"
-  ],
-  "rc": 0,
-  "stdout": "4.5\n",
-  "stderr": ""
- },
- {
-  "args": [
    "forge.board.status_options.In progress"
   ],
   "rc": 0,

@@ -283,7 +283,7 @@ func TestMemoryBelowThresholdBlocks(t *testing.T) {
 }
 
 func TestMemoryNotMeasurableBlocks(t *testing.T) {
-	h := newHarness(t, "pre", testGate, "gate_min_swap_free_gb = 1\n")
+	h := newHarness(t, "pre", testGate, "gate_min_mem_available_gb = 1\n")
 	missing := filepath.Join(h.dir, "nope")
 	h.g.Env = append(h.g.Env, "LIGHTHOUSE_GATE_MEMINFO="+missing)
 	res := h.g.RunRoots(h.rootRow(), "PreToolUse")
@@ -293,13 +293,12 @@ func TestMemoryNotMeasurableBlocks(t *testing.T) {
 }
 
 func TestMemoryNotesAndAGreenRun(t *testing.T) {
-	h := newHarness(t, "pre", testGate, "gate_min_swap_free_gb = 1\n").reply(runReply{0, "...\n3 passed in 0.1s\n", nil})
+	h := newHarness(t, "pre", testGate, "gate_min_mem_available_gb = 1\n").reply(runReply{0, "...\n3 passed in 0.1s\n", nil})
 	meminfo := filepath.Join(h.dir, "meminfo")
-	write(t, meminfo, "MemAvailable: 9999999 kB\nSwapTotal: 0 kB\nSwapFree: 0 kB\n")
+	write(t, meminfo, "MemAvailable: 9999999 kB\n")
 	h.g.Env = append(h.g.Env, "LIGHTHOUSE_GATE_MEMINFO="+meminfo)
 	got := message(t, h.g.RunRoots(h.rootRow(), "PreToolUse"), "PreToolUse")
-	want := "commit-test-gate: no swap on this host, SwapFree not checked\n" +
-		"commit-test-gate: no gate_slice in host.toml, tests run without memory brake\n" +
+	want := "commit-test-gate: no gate_slice in host.toml, tests run without memory brake\n" +
 		"commit-test-gate: " + h.root + " — 3 passed in 0.1s"
 	if got != want {
 		t.Fatalf("message:\n%s\nwant:\n%s", got, want)
@@ -787,4 +786,76 @@ func TestSlotDoesNotLeakToTheCommand(t *testing.T) {
 		t.Fatalf("slot still held by the background child: %v, %v", f, err)
 	}
 	_ = f.Close()
+}
+
+// A host.toml that still carries the old swap key does not make a full swap block the run.
+func TestGateRunsWithFullSwap(t *testing.T) {
+	h := newHarness(t, "pre", testGate, "gate_min_mem_available_gb = 4\ngate_min_swap_free_gb = 2\n").reply(runReply{0, "...\n3 passed in 0.1s\n", nil})
+	meminfo := filepath.Join(h.dir, "meminfo")
+	write(t, meminfo, "MemAvailable: 76546048 kB\nSwapTotal: 25165824 kB\nSwapFree: 1363148 kB\n")
+	h.g.Env = append(h.g.Env, "LIGHTHOUSE_GATE_MEMINFO="+meminfo)
+	got := message(t, h.g.RunRoots(h.rootRow(), "PreToolUse"), "PreToolUse")
+	if strings.Contains(got, "COULD NOT CHECK") || !strings.Contains(got, "3 passed in 0.1s") {
+		t.Fatalf("message:\n%s", got)
+	}
+}
+
+const removedSwapNote = "commit-test-gate: host.gate_min_swap_free_gb is removed and ignored; remove it from host.toml (the gate measures MemAvailable only)"
+
+func countNote(g *Gate, note string) int {
+	n := 0
+	for _, m := range g.msgs {
+		if m == note {
+			n++
+		}
+	}
+	return n
+}
+
+func runWithMem(t *testing.T, host string, availKB int) (*harness, Result) {
+	t.Helper()
+	h := newHarness(t, "pre", testGate, host).reply(runReply{0, "...\n3 passed in 0.1s\n", nil})
+	meminfo := filepath.Join(h.dir, "meminfo")
+	write(t, meminfo, "MemAvailable: "+strconv.Itoa(availKB)+" kB\n")
+	h.g.Env = append(h.g.Env, "LIGHTHOUSE_GATE_MEMINFO="+meminfo)
+	return h, h.g.RunRoots(h.rootRow(), "PreToolUse")
+}
+
+func TestRemovedSwapKeyNotesOnceAndDoesNotBlock(t *testing.T) {
+	for _, value := range []string{"4", `"x"`} {
+		h, res := runWithMem(t, "gate_min_mem_available_gb = 4\ngate_min_swap_free_gb = "+value+"\n", 8*gibKB)
+		got := message(t, res, "PreToolUse")
+		if strings.Contains(got, "COULD NOT CHECK") {
+			t.Fatalf("value %s blocked:\n%s", value, got)
+		}
+		if n := countNote(h.g, removedSwapNote); n != 1 {
+			t.Errorf("value %s: notice count = %d, want 1\n%s", value, n, got)
+		}
+	}
+}
+
+func TestRemovedSwapKeyWithLowMemAvailableStillBlocks(t *testing.T) {
+	h, res := runWithMem(t, "gate_min_mem_available_gb = 4\ngate_min_swap_free_gb = 2\n", gibKB)
+	if !strings.Contains(res.Stderr, "COULD NOT CHECK — host memory below threshold") || !strings.Contains(res.Stderr, removedSwapNote) {
+		t.Fatalf("stderr:\n%s", res.Stderr)
+	}
+	if n := countNote(h.g, removedSwapNote); n != 1 {
+		t.Errorf("notice count = %d, want 1", n)
+	}
+}
+
+func TestNoNoteWithoutRemovedKey(t *testing.T) {
+	h, res := runWithMem(t, "gate_min_mem_available_gb = 4\n", 8*gibKB)
+	message(t, res, "PreToolUse")
+	if n := countNote(h.g, removedSwapNote); n != 0 {
+		t.Errorf("notice count = %d, want 0", n)
+	}
+}
+
+// An invalid host.toml with the old key: the notice path adds nothing and does not panic.
+func TestRemovedSwapKeyWithInvalidHostDoesNotPanic(t *testing.T) {
+	h, _ := runWithMem(t, "gate_slots = 0\ngate_min_swap_free_gb = 4\n", 8*gibKB)
+	if n := countNote(h.g, removedSwapNote); n != 0 {
+		t.Errorf("notice count = %d, want 0", n)
+	}
 }
