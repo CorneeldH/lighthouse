@@ -253,6 +253,8 @@ func TestBrainstormHeadlessInstructions(t *testing.T) {
 		"next: /superpowers:writing-plans",
 		"gate 4c",
 		"design questions",
+		"of the handoff",
+		"derive them yourself from the issue",
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("instructions lack %q", want)
