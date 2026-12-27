@@ -180,3 +180,7 @@ schrijfactie.
 
 Een allowlist-regex matcht de hele treffer, niet capture group 1: bij een rule-regex met een
 capture group wijkt dit af van gitleaks (`regexTarget` `secret` is daar de standaard).
+
+De tekstcontrole past elke regex per regel toe, niet over de hele veldtekst zoals gitleaks bij een
+push over een bestand. Een rule-regex die over regelgrenzen heen matcht (bijvoorbeeld een sleutelblok
+met `[\s\S]`) treft in een comment of body dus niet, ook al treft de pre-push-scan wel.
