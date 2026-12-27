@@ -616,6 +616,14 @@ en = "The issue does not go to the dispatcher while a blocker is open; the route
 nl = "Ontwerpvragen"
 en = "Design questions"
 
+[triage_design_headless]
+nl = "Doorgezet naar de dispatcher voor een brainstorm-run zonder mens (beslispunt design, zie het 🤖 Besluit); de ontwerpvragen hieronder zijn het startpunt."
+en = "Forwarded to the dispatcher for a brainstorm run without a human (decision point design, see the 🤖 Decision); the design questions below are its starting point."
+
+[triage_design_advice]
+nl = "Advies van de design-judge:"
+en = "Advice of the design judge:"
+
 [triage_interactive]
 nl = "Dit moet interactief:"
 en = "This has to be interactive:"

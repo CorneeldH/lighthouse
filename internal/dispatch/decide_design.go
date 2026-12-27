@@ -37,7 +37,7 @@ func (c issueCtx) designByAgent() bool {
 func (c issueCtx) designDecide(a Action, p *parsed) (planned, bool) {
 	issue := decision.ObjectIssueOf(c.repo.Snapshot.Repo, c.it.Issue)
 	a.Kind, a.TriggerKey, a.Decider = KindDesignDecide, decision.Key(decision.PointDesign, issue), string(decision.KindAgent)
-	if prose, ok := c.designClosed(issue, a.TriggerKey); ok {
+	if prose, ok := DesignClosed(c.repo.History, c.repo.Snapshot.Repo, c.it.Issue); ok {
 		a.Decision = &decision.Decision{Point: decision.PointDesign, Object: issue, Answer: decision.AnswerHuman,
 			Decider: decision.KindAgent}
 		a.ReasonArg = prose
@@ -67,15 +67,18 @@ func (c issueCtx) triageDesign(issue string) (decision.Decision, bool) {
 	return out, found
 }
 
-// designClosed is the prose of the human Besluit when no headless brainstorm run may start for
-// issue under key any more: one started (the ceiling), or both starts failed. false when one may.
-func (c issueCtx) designClosed(issue, key string) (string, bool) {
-	if decision.DesignCeilingReached(startedDecisions(c.repo.History, c.it.Issue, issue, key), issue) {
+// DesignClosed is the prose of the human Besluit when no headless brainstorm run may start any more
+// for issue of repo, read from the run rows of history: one started (the ceiling), or both starts
+// under its design key failed. false when one may. Triage reads it too, before it asks the judge.
+func DesignClosed(history []runs.Row, repo string, issue int) (string, bool) {
+	object := decision.ObjectIssueOf(repo, issue)
+	key := decision.Key(decision.PointDesign, object)
+	if decision.DesignCeilingReached(startedDecisions(history, issue, object, key), object) {
 		return designCeilingReached, true
 	}
 	failed := 0
-	for _, row := range c.repo.History {
-		if row.Issue == c.it.Issue && row.TriggerKey == key && row.Outcome == runs.StartFailed {
+	for _, row := range history {
+		if row.Issue == issue && row.TriggerKey == key && row.Outcome == runs.StartFailed {
 			failed++
 		}
 	}

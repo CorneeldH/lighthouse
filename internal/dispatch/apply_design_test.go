@@ -151,7 +151,7 @@ func TestDesignHumanVerdictAdvises(t *testing.T) {
 }
 
 // A judge that fails, times out, answers something else or is missing counts as human: the issue
-// goes back as today with designJudgeUnavailable as advice, the fault only in the log. Red when a
+// goes back as today with DesignJudgeUnavailable as advice, the fault only in the log. Red when a
 // broken judge starts a run.
 func TestDesignJudgeErrorFallsBack(t *testing.T) {
 	cases := []struct {
@@ -175,7 +175,7 @@ func TestDesignJudgeErrorFallsBack(t *testing.T) {
 			if _, err := Apply(context.Background(), h.env, []Action{designDecideAction()}); err != nil {
 				t.Fatalf("Apply: %v", err)
 			}
-			checkGivenBack(t, h, designJudgeUnavailable)
+			checkGivenBack(t, h, DesignJudgeUnavailable)
 			if line := "COULD NOT CHECK: design judge: " + c.fault; !strings.Contains(h.out.String(), line) {
 				t.Errorf("log %q, want %q", h.out.String(), line)
 			}

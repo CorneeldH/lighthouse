@@ -13,9 +13,9 @@ import (
 	"github.com/CorneeldH/lighthouse/internal/decision"
 )
 
-// designJudgeUnavailable is the prose of a human Besluit when the design judge could not judge. The
+// DesignJudgeUnavailable is the prose of a human Besluit when the design judge could not judge. The
 // fault itself goes only to the log.
-const designJudgeUnavailable = "COULD NOT CHECK: design judge unavailable; the issue goes to the human for its brainstorm."
+const DesignJudgeUnavailable = "COULD NOT CHECK: design judge unavailable; the issue goes to the human for its brainstorm."
 
 // designDecide applies a KindDesignDecide. The ceiling's human Decision gives the issue back without
 // a judge. Otherwise it prepares the start first (prepareStart: workspace and busy check), so a tick
@@ -97,7 +97,7 @@ func (ap applier) designInput(ctx context.Context, a Action) (DesignInput, error
 
 // judgeDesign is the answer of Env.JudgeDesign on in and its reason. A missing judge, an error (a
 // timeout among them) or another answer is human, with the fault in the log line and
-// designJudgeUnavailable as reason.
+// DesignJudgeUnavailable as reason.
 func (ap applier) judgeDesign(ctx context.Context, in DesignInput) (answer, reason string) {
 	var v DesignVerdict
 	err := errors.New("no judge")
@@ -109,7 +109,7 @@ func (ap applier) judgeDesign(ctx context.Context, in DesignInput) (answer, reas
 	}
 	if err != nil {
 		ap.logf("%s#%d: COULD NOT CHECK: design judge: %s", in.Repo, in.Issue, logLine(err.Error()))
-		return decision.AnswerHuman, designJudgeUnavailable
+		return decision.AnswerHuman, DesignJudgeUnavailable
 	}
 	return v.Answer, v.Reason
 }
