@@ -18,6 +18,10 @@ const KindDesignDecide Kind = "design_decide"
 // brainstorm run.
 const designCeilingReached = "Ceiling reached: at most one brainstorm run without a human per issue; the issue goes to the human."
 
+// designStartsFailed is the prose of the human Besluit once both starts of the issue's brainstorm run
+// failed: its key is spent (runs.Take), so no headless run can start any more.
+const designStartsFailed = "The brainstorm run without a human failed to start twice; the issue goes to the human."
+
 // designByAgent reports whether the agent decides the design point: [decisions] names it agent
 // and is readable this tick. Otherwise the brainstorm Handoff goes back as it always did.
 func (c issueCtx) designByAgent() bool {
@@ -27,14 +31,16 @@ func (c issueCtx) designByAgent() bool {
 // designDecide turns the start a of a brainstorm Handoff that passed the guards (handoffGuards)
 // into a KindDesignDecide under the design key of the issue. Once the issue had its headless
 // brainstorm run (DesignCeilingReached on the decoded rows of its started runs) it carries the
-// human Decision of the ceiling and takes no slot; a headless Besluit of triage without a started
+// human Decision of the ceiling and takes no slot, as it does once both starts under the key failed
+// (ReasonArg then names that as its prose); a headless Besluit of triage without a started
 // run comes along as the Decision apply executes; else apply asks the judge.
 func (c issueCtx) designDecide(a Action, p *parsed) (planned, bool) {
 	issue := decision.ObjectIssueOf(c.repo.Snapshot.Repo, c.it.Issue)
 	a.Kind, a.TriggerKey, a.Decider = KindDesignDecide, decision.Key(decision.PointDesign, issue), string(decision.KindAgent)
-	if decision.DesignCeilingReached(startedDecisions(c.repo.History, c.it.Issue), issue) {
+	if prose, ok := c.designClosed(issue, a.TriggerKey); ok {
 		a.Decision = &decision.Decision{Point: decision.PointDesign, Object: issue, Answer: decision.AnswerHuman,
 			Decider: decision.KindAgent}
+		a.ReasonArg = prose
 		return planned{Action: a}, true
 	}
 	if d, ok := c.triageDesign(issue); ok {
@@ -61,15 +67,37 @@ func (c issueCtx) triageDesign(issue string) (decision.Decision, bool) {
 	return out, found
 }
 
-// startedDecisions are the decoded decisions of the runs of issue that started a session: a
-// processless decision row (cmdDecision) started none and does not count.
-func startedDecisions(history []runs.Row, issue int) []decision.Decision {
+// designClosed is the prose of the human Besluit when no headless brainstorm run may start for
+// issue under key any more: one started (the ceiling), or both starts failed. false when one may.
+func (c issueCtx) designClosed(issue, key string) (string, bool) {
+	if decision.DesignCeilingReached(startedDecisions(c.repo.History, c.it.Issue, issue, key), issue) {
+		return designCeilingReached, true
+	}
+	failed := 0
+	for _, row := range c.repo.History {
+		if row.Issue == c.it.Issue && row.TriggerKey == key && row.Outcome == runs.StartFailed {
+			failed++
+		}
+	}
+	return designStartsFailed, failed >= 2
+}
+
+// startedDecisions are the decisions of the runs of issue that started a session: neither a
+// processless decision row (cmdDecision) nor a failed start counts. A row under the design key
+// without a record (the second attempt of a failed start, secondAttempt) counts as the agent's
+// headless decision on object.
+func startedDecisions(history []runs.Row, issue int, object, key string) []decision.Decision {
 	var out []decision.Decision
 	for _, row := range history {
-		if row.Issue != issue || row.Command == cmdDecision {
+		if row.Issue != issue || row.Command == cmdDecision || row.Outcome == runs.StartFailed {
 			continue
 		}
-		if d, ok := decision.ParseRecord(row.Decision); ok {
+		d, ok := decision.ParseRecord(row.Decision)
+		if !ok && row.TriggerKey == key {
+			d, ok = decision.Decision{Point: decision.PointDesign, Object: object, Answer: decision.AnswerHeadless,
+				Decider: decision.KindAgent}, true
+		}
+		if ok {
 			out = append(out, d)
 		}
 	}
@@ -93,16 +121,23 @@ func (c issueCtx) markBrainstorm(ps []planned) []planned {
 	return ps
 }
 
-// brainstormRuns are the sessions and trigger keys of the issue's runs that started a headless
-// brainstorm on a design decision.
+// brainstormRuns are the sessions and trigger keys of the issue's headless brainstorm runs: rows
+// with a headless design record, and every row under the issue's design key (a second attempt,
+// secondAttempt, carries no record).
 func (c issueCtx) brainstormRuns() (sessions, keys map[string]bool) {
 	sessions, keys = map[string]bool{}, map[string]bool{}
+	designKey := decision.Key(decision.PointDesign, decision.ObjectIssueOf(c.repo.Snapshot.Repo, c.it.Issue))
 	for _, row := range c.repo.History {
-		d, ok := decision.ParseRecord(row.Decision)
-		if row.Issue != c.it.Issue || !ok || d.Point != decision.PointDesign || d.Answer != decision.AnswerHeadless {
+		if row.Issue != c.it.Issue || !headlessDesign(row) && row.TriggerKey != designKey {
 			continue
 		}
 		sessions[row.SessionID], keys[row.TriggerKey] = row.SessionID != "", true
 	}
 	return sessions, keys
+}
+
+// headlessDesign reports whether row records a headless decision on the design point.
+func headlessDesign(row runs.Row) bool {
+	d, ok := decision.ParseRecord(row.Decision)
+	return ok && d.Point == decision.PointDesign && d.Answer == decision.AnswerHeadless
 }

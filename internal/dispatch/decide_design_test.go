@@ -213,3 +213,53 @@ func TestBrainstormSecondAttemptMarked(t *testing.T) {
 		t.Errorf("got %+v, want the second brainstorm attempt marked Brainstorm", a)
 	}
 }
+
+// attempt2Row is the second attempt under the design key after a failed start: secondAttempt
+// claims it without the design record.
+func attempt2Row(id int64, session string) runs.Row {
+	r := brainstormRow(id, session)
+	r.Decision, r.Attempt = "", 2
+	return r
+}
+
+// A resume of the session of a brainstorm's second attempt keeps the brainstorm instructions,
+// although that row carries no design record. Red when markBrainstorm reads only the record.
+func TestBrainstormAttempt2ResumeMarked(t *testing.T) {
+	const s2 = "55555555-2222-4333-8444-555555555555"
+	c := issueCtx{repo: RepoInput{Snapshot: Snapshot{Repo: "o/r"}, History: []runs.Row{attempt2Row(9, s2)}}, it: Item{Issue: 7}}
+	ps := c.markBrainstorm([]planned{{Action: Action{Kind: KindResume, SessionID: s2}}})
+	if !ps[0].Brainstorm {
+		t.Error("resume of the attempt-2 session not marked Brainstorm")
+	}
+}
+
+// The ceiling counts started brainstorm runs: a failed start does not count, a second attempt
+// without a record does, and two failed starts (the key spent) give back with their own prose.
+func TestDesignCeilingStartedOnly(t *testing.T) {
+	failed := func(id int64) runs.Row {
+		r := brainstormRow(id, "")
+		r.Outcome = runs.StartFailed
+		return r
+	}
+	cases := []struct {
+		name  string
+		rows  []runs.Row
+		prose string // "" asks the judge
+	}{
+		{"one failed start", []runs.Row{failed(8)}, ""},
+		{"two failed starts", []runs.Row{failed(8), failed(9)}, designStartsFailed},
+		{"failed then started", []runs.Row{failed(8), attempt2Row(9, "s2")}, designCeilingReached},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			c := issueCtx{repo: RepoInput{Snapshot: Snapshot{Repo: "o/r"}, History: tc.rows}, it: Item{Issue: 7}}
+			p, _ := c.designDecide(Action{Kind: KindStart}, &parsed{})
+			switch {
+			case tc.prose == "" && p.Decision != nil:
+				t.Errorf("got Decision %+v, want the judge asked", p.Decision)
+			case tc.prose != "" && (p.Decision == nil || p.Decision.Answer != decision.AnswerHuman || p.ReasonArg != tc.prose):
+				t.Errorf("got %+v (Decision %+v), want human with prose %q", p.Action, p.Decision, tc.prose)
+			}
+		})
+	}
+}

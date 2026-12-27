@@ -240,3 +240,15 @@ func TestDesignPostFailureStartsNothing(t *testing.T) {
 		})
 	}
 }
+
+// The human Decision for two failed starts posts the prose decide put in ReasonArg.
+func TestDesignStartsFailedApplies(t *testing.T) {
+	h, _ := designHarness(t, DesignVerdict{Answer: decision.AnswerHeadless}, nil)
+	a := designDecideAction()
+	d := wantDesignDecision(decision.AnswerHuman)
+	a.Decision, a.ReasonArg = &d, designStartsFailed
+	if _, err := Apply(context.Background(), h.env, []Action{a}); err != nil {
+		t.Fatalf("Apply: %v", err)
+	}
+	checkGivenBack(t, h, designStartsFailed)
+}

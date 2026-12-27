@@ -5,6 +5,7 @@ package dispatch
 // posted before anything is executed (fail closed).
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -24,7 +25,7 @@ const designJudgeUnavailable = "COULD NOT CHECK: design judge unavailable; the i
 // human Besluit with the advice and gives the issue back as reason_needs_brainstorm does.
 func (ap applier) designDecide(ctx context.Context, a Action, res *Result) error {
 	if a.Decision != nil && a.Decision.Answer == decision.AnswerHuman {
-		return ap.designToHuman(ctx, a, *a.Decision, designCeilingReached, res)
+		return ap.designToHuman(ctx, a, *a.Decision, cmp.Or(a.ReasonArg, designCeilingReached), res)
 	}
 	r, now := designStart(a), ap.env.Now()
 	p, done, err := ap.prepareStart(ctx, r, res, now)
@@ -47,6 +48,8 @@ func (ap applier) designDecide(ctx context.Context, a Action, res *Result) error
 	if err := ap.postDesignDecision(ctx, a, d, reason); err != nil {
 		return err
 	}
+	// A claim that fails after the Besluit is posted is left as is on purpose: the next tick finds
+	// that headless Besluit without a started run and executes it as triage's, without a new judge.
 	return ap.claimAndLaunch(ctx, r, res, p, now)
 }
 
