@@ -114,6 +114,7 @@ uses (`lighthouse.toml`, `host.toml`).
   The first init offers it through `offerAgentsview` (default `http://127.0.0.1:8080`, or
   `--agentsview-url`) and writes `[agentsview]` plus `[dispatch] transcript_url` into `host.toml`;
   a no writes `enabled = false`. `init --upgrade` asks nothing, at most one note naming the two lines.
+- **OTel-collector.** `offerOtelCollector` (`internal/initcmd/otelcollector.go`) follows `offerAgentsview`: one question without an `[otel_collector]` table (a no writes `enabled = false`, an empty answer nothing). A yes writes the table, `[telemetry] otel_dir`, `otelcol.yaml` (0600, `internal/otelcollector`) and the systemd user unit; it only shows the enable command and the `settings.json` line, never a header value. `--yes` forwards nothing, `--upgrade` only notes. See [install](../install.md#otel-collector-en-fan-out).
 - **Audit after install.** `internal/agentaudit` inventories the agentic configuration and reports
   overlap; the first init runs it (`COULD NOT CHECK` for `plugin:superpowers` without its marketplace).
 - **Levels.** `internal/initcmd/levels.go` resolves `level` plus the `[components]` overrides into
@@ -273,19 +274,15 @@ uses (`lighthouse.toml`, `host.toml`).
   user or host so a clone, CI or controller run lacks it, and it writes no repo files (`AGENTS.md` block, workflows, `lighthouse.toml`).
 - An automatic upgrade of a repo; `/lighthouse-upgrade` always starts by hand (N2).
 - Changing the defaults of `paths.specs` and `paths.plans` in the readers: a repo that never upgraded keeps its committed specs; only `init --upgrade` moves it.
-- Registering hooks in exec form (no shell) to avoid Git Bash on Windows: `run.sh` blocks
-  fail-closed when the binary is missing and one shell-form registration serves every platform.
+- Registering hooks in exec form (no shell) to avoid Git Bash on Windows: `run.sh` blocks fail-closed when the binary is missing and one shell-form registration serves every platform.
 - Uninstall as its own package or `init --remove`: it is a mode of `internal/initcmd`, so reconcile, the conflict gate and the diff exist once.
 - Removing what init wrote by recognising patterns: it would hit the project's own lines, so init records what it created.
 - Keeping that record in the manifest: `manifest.Read` rejects unknown keys, so `.lighthouse/created.toml` is a separate file.
 - CodeQL as an advanced workflow unit: init turns on default setup, so there is no workflow to bump.
-- Dependabot alerts and the other security settings on a private repo: the local scanner per
-  language pack is the one source there, and dependency review and CodeQL need Advanced Security.
-- Installing every component and reading its stand at runtime: `off` means not installed, while the
-  shell hooks of the language packs only know `off` and `on`.
+- Dependabot alerts and the other security settings on a private repo: the local scanner per language pack is the one source there, and dependency review and CodeQL need Advanced Security.
+- Installing every component and reading its stand at runtime: `off` means not installed, while the shell hooks of the language packs only know `off` and `on`.
 - A tick that opens the upgrade PR itself: that would skip the checks of `/lighthouse-upgrade`.
-- An upgrade skill that fetches a tag or installs a binary itself: a binary only comes from
-  `lighthouse self-update`.
+- An upgrade skill that fetches a tag or installs a binary itself: a binary only comes from `lighthouse self-update`.
 
 ## Known pitfalls
 
