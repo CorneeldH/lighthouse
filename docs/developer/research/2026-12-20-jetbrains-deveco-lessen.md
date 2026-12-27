@@ -29,11 +29,11 @@ Corneel besliste na het lezen van dit onderzoek:
 
 ## Bronnen en methode
 
-De notities staan als werkbestanden (niet gecommit) in `.lighthouse/work/research/research_notes/JetBrains DevEco 2026 en lighthouse/`:
+De notities staan in [`notes/2026-12-20-jetbrains-deveco-lessen/`](notes/2026-12-20-jetbrains-deveco-lessen/):
 
-- `jetbrains_report_pages.md` bevat de rapportpagina's van JetBrains: AI, Tools & Trends, Life & Work en de methodologie. De cijfers komen uit de JSON-bestanden achter de grafieken; elke bevinding citeert het bestand. Daarnaast zijn de JetBrains Research-blogs van april tot november 2026 gelezen en de editie 2025 als trendbasis.
-- `comparable_developer_surveys.md` bevat Stack Overflow 2026 en de agent-pulse van april, GitHub Octoverse 2026, Sonar (januari en november 2026), GitLab/Harris (juni 2026), Atlassian DevEx 2026, LeadDev AI Impact 2026 en Docker (februari 2026). Een DORA-editie van 2026 is niet gevonden; de laatste is die van 2025.
-- `lighthouse_strategy_code.md` en `lighthouse_issues_milestones.md` geven de stand van lighthouse op 2026-12-20: de strategie, de uitgangspunten, de area's, de code, 88 open issues en 16 open milestones, gelezen met `gh`.
+- [jetbrains_report_pages.md](notes/2026-12-20-jetbrains-deveco-lessen/jetbrains_report_pages.md) bevat de rapportpagina's van JetBrains: AI, Tools & Trends, Life & Work en de methodologie. De cijfers komen uit de JSON-bestanden achter de grafieken; elke bevinding citeert het bestand. Daarnaast zijn de JetBrains Research-blogs van april tot november 2026 gelezen en de editie 2025 als trendbasis.
+- [comparable_developer_surveys.md](notes/2026-12-20-jetbrains-deveco-lessen/comparable_developer_surveys.md) bevat Stack Overflow 2026 en de agent-pulse van april, GitHub Octoverse 2026, Sonar (januari en november 2026), GitLab/Harris (juni 2026), Atlassian DevEx 2026, LeadDev AI Impact 2026 en Docker (februari 2026). Een DORA-editie van 2026 is niet gevonden; de laatste is die van 2025.
+- [lighthouse_strategy_code.md](notes/2026-12-20-jetbrains-deveco-lessen/lighthouse_strategy_code.md) en [lighthouse_issues_milestones.md](notes/2026-12-20-jetbrains-deveco-lessen/lighthouse_issues_milestones.md) geven de stand van lighthouse op 2026-12-20: de strategie, de uitgangspunten, de area's, de code, 88 open issues en 16 open milestones, gelezen met `gh`.
 
 Lees dit rapport met vijf kanttekeningen:
 
