@@ -154,7 +154,7 @@ Then update the board, from the worktree and with `dangerouslyDisableSandbox: tr
 lighthouse board-start <nr>
 ```
 
-Report the one `board:` line the command prints. Only `To do` (and a legacy `On hold`) becomes `In progress`.
+Report the one `board:` line the command prints. Only `To do` (and a legacy `On hold`) becomes `In progress`. Outside a controller run, an issue on `Controller` that carries the `blocked_issue` label (parked, its blocker done) also becomes `In progress`.
 In label mode (`lighthouse config forge.status` gives `labels`, see *labelstatus* in the glossary)
 the same command moves the status label `labels.status_todo` to `labels.status_in_progress`; there
 is no board. Without `[forge.board]` and without label mode (`lighthouse config forge.board.project_number`
