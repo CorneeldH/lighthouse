@@ -400,3 +400,28 @@ func TestIsPointQuestion(t *testing.T) {
 		})
 	}
 }
+
+func TestQuestionKindRoundTrip(t *testing.T) {
+	meta := QuestionMeta{Issue: 7, Title: "T", IssueURL: "https://x/7", Session: "3f2b8c1e-5d4a-4e7b-9c10-0a1b2c3d4e5f", Worktree: "/w"}
+	fields := QuestionFields{Phase: "p", Where: "w", What: "x", Questions: []Question{
+		{Question: "Q", Options: []Option{{Text: "A", Recommended: true}, {Text: "B"}}},
+	}}
+	plain := RenderQuestion(meta, fields, "en")
+	if strings.Contains(plain, "kind:") {
+		t.Errorf("an empty kind rendered:\n%s", plain)
+	}
+	if got, _ := ParseQuestion(plain); got.Kind != "" {
+		t.Errorf("Kind = %q, want empty", got.Kind)
+	}
+	for _, kind := range []string{"technical", "interaction", "model", "mixed"} {
+		meta.Kind = kind
+		body := RenderQuestion(meta, fields, "en")
+		if !strings.Contains(body, "\nkind: "+kind+"\n") {
+			t.Errorf("%s: header lacks the kind line:\n%s", kind, body)
+		}
+		got, ok := ParseQuestion(body)
+		if !ok || got.Kind != kind {
+			t.Errorf("%s: parsed Kind = %q (ok %v)", kind, got.Kind, ok)
+		}
+	}
+}

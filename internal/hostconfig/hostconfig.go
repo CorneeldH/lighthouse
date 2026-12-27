@@ -21,6 +21,8 @@ import (
 	"unicode"
 
 	"github.com/BurntSushi/toml"
+
+	"github.com/CorneeldH/lighthouse/internal/otelcollector"
 )
 
 // HomeRel is the default location of host.toml, relative to the home directory.
@@ -63,9 +65,26 @@ type Dispatch struct {
 	Workplace         string        // workplace adapter: WorkplaceKennForge or WorkplaceLocal
 	Forge             DispatchForge
 	Profiles          map[string]Profile
-	Nodes             map[string]Node // [dispatch.nodes.<name>]; nil without nodes
-	WorkflowPush      *WorkflowPush   // [dispatch.workflow_push]; nil switches the route off
-	QuestionJudge     *QuestionJudge  // [dispatch.question_judge]; nil without the table
+	Nodes             map[string]Node           // [dispatch.nodes.<name>]; nil without nodes
+	WorkflowPush      *WorkflowPush             // [dispatch.workflow_push]; nil switches the route off
+	QuestionJudge     *QuestionJudge            // [dispatch.question_judge]; nil without the table
+	Judges            map[string]*QuestionJudge // [dispatch.judges.<point>]; nil without tables
+}
+
+// judgePoints are the decision points whose agent decider is a judge, so [dispatch.judges.<point>]
+// may exist for them. A test in internal/cli keeps it equal to the points of decision that run a judge.
+var judgePoints = []string{"question", "resume", "adopt", "permission", "design"}
+
+// JudgePoints returns a copy of judgePoints.
+func JudgePoints() []string { return slices.Clone(judgePoints) }
+
+// JudgeOf is the judge of a decision point: its own [dispatch.judges.<point>] table, else the
+// shared [dispatch.question_judge], else nil.
+func (d Dispatch) JudgeOf(point string) *QuestionJudge {
+	if j := d.Judges[point]; j != nil {
+		return j
+	}
+	return d.QuestionJudge
 }
 
 // QuestionJudge is [dispatch.question_judge]: how the judge of the question decision point runs.
@@ -255,6 +274,8 @@ type rawDispatch struct {
 
 	WorkflowPush  *rawWorkflowPush  `toml:"workflow_push"`
 	QuestionJudge *rawQuestionJudge `toml:"question_judge"`
+
+	Judges map[string]rawQuestionJudge `toml:"judges"`
 }
 
 // rawQuestionJudge is the [dispatch.question_judge] table as decoded.
@@ -555,20 +576,41 @@ func loadWorkflowPush(d *Dispatch, r rawDispatch) error {
 }
 
 func loadQuestionJudge(d *Dispatch, r rawDispatch) error {
-	q := r.QuestionJudge
-	if q == nil {
-		return nil
+	if r.QuestionJudge != nil {
+		qj, err := buildJudge("dispatch.question_judge", *r.QuestionJudge)
+		if err != nil {
+			return err
+		}
+		d.QuestionJudge = qj
 	}
+	for _, point := range slices.Sorted(maps.Keys(r.Judges)) {
+		key := "dispatch.judges." + point
+		if !slices.Contains(judgePoints, point) {
+			return fmt.Errorf("%s: %q is not a decision point with a judge (one of %v)", key, point, judgePoints)
+		}
+		qj, err := buildJudge(key, r.Judges[point])
+		if err != nil {
+			return err
+		}
+		if d.Judges == nil {
+			d.Judges = map[string]*QuestionJudge{}
+		}
+		d.Judges[point] = qj
+	}
+	return nil
+}
+
+// buildJudge turns a decoded judge table into a QuestionJudge, with a leading ~ of settings expanded.
+func buildJudge(key string, q rawQuestionJudge) (*QuestionJudge, error) {
 	qj := &QuestionJudge{Env: q.Env}
 	if q.Settings != nil {
 		home, err := os.UserHomeDir()
 		if err != nil || home == "" {
-			return fmt.Errorf("dispatch.question_judge.settings: home directory unknown, cannot expand ~: %v", err)
+			return nil, fmt.Errorf("%s.settings: home directory unknown, cannot expand ~: %v", key, err)
 		}
 		qj.Settings = expandHome(*q.Settings, home)
 	}
-	d.QuestionJudge = qj
-	return nil
+	return qj, nil
 }
 
 // buildTokenFiles validates [dispatch.workflow_push.token_files] and returns it keyed by the
@@ -807,11 +849,15 @@ type Telemetry struct {
 	// ProposalsRepo is the owner/name of the repo that gets one issue per version change; ""
 	// is off. It must be a repo of [dispatch] repos, which the tick checks.
 	ProposalsRepo string
+	// OtelDir is the absolute directory of the OTLP/JSON files that `lighthouse telemetry
+	// collect` reads; "" is off.
+	OtelDir string
 }
 
 // rawTelemetry is the [telemetry] table as decoded.
 type rawTelemetry struct {
 	ProposalsRepo *string `toml:"proposals_repo"`
+	OtelDir       *string `toml:"otel_dir"`
 }
 
 // LoadTelemetry reads the [telemetry] table of the host.toml at path. A missing file, an empty
@@ -844,7 +890,25 @@ func LoadTelemetry(path string) (Telemetry, error) {
 		}
 		t.ProposalsRepo = *p
 	}
+	if t.OtelDir, err = absoluteOtelDir(raw.Telemetry.OtelDir); err != nil {
+		return Telemetry{}, err
+	}
 	return t, nil
+}
+
+// ErrOtelDir is the error of a telemetry.otel_dir that is not an absolute path; its text is the
+// key.
+var ErrOtelDir = errors.New("telemetry.otel_dir")
+
+// absoluteOtelDir is the otel_dir value, "" when absent; a relative path is an error.
+func absoluteOtelDir(d *string) (string, error) {
+	if d == nil || *d == "" {
+		return "", nil
+	}
+	if !filepath.IsAbs(*d) {
+		return "", fmt.Errorf("%w: %q is not an absolute path", ErrOtelDir, *d)
+	}
+	return *d, nil
 }
 
 // Hub is the [hub] table of host.toml: how a work machine sends to the hub, or, on the hub, which
@@ -1090,8 +1154,123 @@ func HubKeys() map[string]string { return TableKeys[rawHub]("hub") }
 // TelemetryKeys is every key of [telemetry] that LoadTelemetry decodes, as DispatchKeys describes.
 func TelemetryKeys() map[string]string { return TableKeys[rawTelemetry]("telemetry") }
 
+// OtelCollector is the [otel_collector] table of host.toml: the local OTel collector that
+// writes the telemetry the ingest reads and optionally forwards the raw stream.
+type OtelCollector struct {
+	// Enabled is true once the table says yes (an empty table is a yes).
+	Enabled bool
+	// Decided is true as soon as the table is in the file, yes or no.
+	Decided bool
+	// Off is true when the file says `enabled = false` itself.
+	Off bool
+	// MaxSizeMB and MaxAgeDays bound the file; 0 = the generator default.
+	MaxSizeMB  int
+	MaxAgeDays int
+	// Forward is the endpoint to forward to; "" = none.
+	Forward string
+	// Protocol is "http" or "grpc"; "" = http.
+	Protocol string
+	// Headers are header names only, never a value.
+	Headers []string
+}
+
+type rawOtelCollector struct {
+	Enabled    *bool    `toml:"enabled"`
+	MaxSizeMB  int      `toml:"max_size_mb"`
+	MaxAgeDays int      `toml:"max_age_days"`
+	Forward    string   `toml:"forward"`
+	Protocol   string   `toml:"forward_protocol"`
+	Headers    []string `toml:"headers"`
+}
+
+const (
+	otelForwardKey  = "otel_collector.forward"
+	otelProtocolKey = "otel_collector.forward_protocol"
+)
+
+// LoadOtelCollector reads the [otel_collector] table of the host.toml at path. Like
+// LoadAgentsView it is a table of its own, so a malformed one never stops a tick. A missing
+// file, an empty path or a missing table gives the zero value (Decided false). Errors name the
+// key: a forward that is not http(s) or has whitespace, a forward_protocol outside http|grpc,
+// a negative max_*, a headers element that is a value instead of a name, an unknown key.
+func LoadOtelCollector(path string) (OtelCollector, error) {
+	if path == "" {
+		return OtelCollector{}, nil
+	}
+	var raw struct {
+		Table *rawOtelCollector `toml:"otel_collector"`
+	}
+	md, err := toml.DecodeFile(path, &raw)
+	if err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			return OtelCollector{}, nil
+		}
+		return OtelCollector{}, fmt.Errorf("read %s: %w", path, err)
+	}
+	for _, key := range md.Undecoded() {
+		if key[0] == "otel_collector" {
+			return OtelCollector{}, fmt.Errorf("%s: unknown key in %s", key, path)
+		}
+	}
+	if raw.Table == nil {
+		return OtelCollector{}, nil
+	}
+	return buildOtelCollector(*raw.Table)
+}
+
+func buildOtelCollector(raw rawOtelCollector) (OtelCollector, error) {
+	if err := checkOtelCollector(raw); err != nil {
+		return OtelCollector{}, err
+	}
+	o := OtelCollector{
+		Decided: true, Enabled: true, MaxSizeMB: raw.MaxSizeMB, MaxAgeDays: raw.MaxAgeDays,
+		Forward: raw.Forward, Protocol: raw.Protocol, Headers: raw.Headers,
+	}
+	if raw.Enabled != nil {
+		o.Enabled = *raw.Enabled
+		o.Off = !o.Enabled
+	}
+	return o, nil
+}
+
+func checkOtelCollector(raw rawOtelCollector) error {
+	if raw.MaxSizeMB < 0 {
+		return errors.New("otel_collector.max_size_mb: must not be negative")
+	}
+	if raw.MaxAgeDays < 0 {
+		return errors.New("otel_collector.max_age_days: must not be negative")
+	}
+	if raw.Forward != "" {
+		if err := checkOtelForward(raw.Forward); err != nil {
+			return err
+		}
+	}
+	switch raw.Protocol {
+	case "", "http", "grpc":
+	default:
+		return fmt.Errorf("%s: %q is not http or grpc", otelProtocolKey, raw.Protocol)
+	}
+	for _, h := range raw.Headers {
+		if h == "" || strings.ContainsAny(h, "= \t") {
+			return errors.New("otel_collector.headers: headers must be header names, not values")
+		}
+	}
+	return nil
+}
+
+// checkOtelForward never echoes the value: it may hold a token.
+func checkOtelForward(v string) error {
+	if err := otelcollector.CheckEndpoint(v); err != nil {
+		return fmt.Errorf("%s: %s", otelForwardKey, strings.TrimPrefix(err.Error(), "otelcollector: forward endpoint "))
+	}
+	return nil
+}
+
 // AgentsViewKeys is every key of [agentsview] that LoadAgentsView decodes, as DispatchKeys describes.
 func AgentsViewKeys() map[string]string { return TableKeys[rawAgentsView]("agentsview") }
+
+// OtelCollectorKeys is every key of [otel_collector] that LoadOtelCollector decodes, as DispatchKeys describes.
+func OtelCollectorKeys() map[string]string { return TableKeys[rawOtelCollector]("otel_collector") }
 
 // NodeKeys is every key of [node] that LoadNode decodes, as DispatchKeys describes.
 func NodeKeys() map[string]string { return TableKeys[rawNodeServe]("node") }

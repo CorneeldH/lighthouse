@@ -81,7 +81,7 @@ func widenRepo(t *testing.T, baseToml, headToml, after string) (string, forge.PR
 func measureWidens(t *testing.T, baseToml, headToml, after string) bool {
 	t.Helper()
 	clone, pr := widenRepo(t, baseToml, headToml, after)
-	w, _ := widens(context.Background(), workplace.ExecRunner(), clone, "main", pr, reviewed, nil)
+	w, _ := widens(context.Background(), workplace.ExecRunner(), clone, "main", pr, hostconfig.Dispatch{WorkflowPush: reviewed})
 	return w == widensYes
 }
 
@@ -134,7 +134,7 @@ func TestWidensUnreadableHeadCounts(t *testing.T) {
 		"[decisions.x]": tomlMergeRule + "\n[decisions.x]\ndecider = \"rule\"\n",
 	} {
 		clone, pr := widenRepo(t, tomlMergeRule, head, "")
-		if w, why := widens(context.Background(), workplace.ExecRunner(), clone, "main", pr, reviewed, nil); w != widensYes || why == "" {
+		if w, why := widens(context.Background(), workplace.ExecRunner(), clone, "main", pr, hostconfig.Dispatch{WorkflowPush: reviewed}); w != widensYes || why == "" {
 			t.Errorf("%s on head: %v %q, want widensYes with why", name, w, why)
 		}
 	}
@@ -156,7 +156,7 @@ func TestWidensGitFailureBeforeTouchIsUnknown(t *testing.T) {
 			}
 			return "", 0, nil
 		}
-		if w, why := widens(context.Background(), run, "/r", "main", pr, nil, nil); w != widensUnknown || why == "" {
+		if w, why := widens(context.Background(), run, "/r", "main", pr, hostconfig.Dispatch{}); w != widensUnknown || why == "" {
 			t.Errorf("%s fails: %v %q, want widensUnknown with why", step, w, why)
 		}
 	}
@@ -173,7 +173,7 @@ func TestWidensSkipsFetchWhenHeadIsHere(t *testing.T) {
 		fetched = fetched || slices.Contains(args, "fetch")
 		return real(ctx, d, name, args...)
 	}
-	if w, _ := widens(context.Background(), run, clone, "main", pr, reviewed, nil); w != widensYes || fetched {
+	if w, _ := widens(context.Background(), run, clone, "main", pr, hostconfig.Dispatch{WorkflowPush: reviewed}); w != widensYes || fetched {
 		t.Errorf("widens = %v, fetched %v; want widensYes without a fetch", w, fetched)
 	}
 }
@@ -262,5 +262,34 @@ func TestTickMarksWideningPR(t *testing.T) {
 	prs := in.Snapshot.Items[0].PRs
 	if len(prs) == 0 || !prs[0].WidensDecisions {
 		t.Errorf("PRs = %+v, want PR #30 widening", prs)
+	}
+}
+
+const (
+	tomlAdoptReflect = "[decisions.adopt]\ndecider = \"agent\"\nkinds = [\"reflect\"]\n"
+	tomlAdoptBoth    = "[decisions.adopt]\ndecider = \"agent\"\nkinds = [\"reflect\", \"architecture-scan\"]\n"
+)
+
+// adoptJudgeCfg is a host with only [dispatch.judges.adopt] and no shared question judge.
+var adoptJudgeCfg = hostconfig.Dispatch{Judges: map[string]*hostconfig.QuestionJudge{"adopt": {}}}
+
+func measureWidensCfg(t *testing.T, cfg hostconfig.Dispatch, baseToml, headToml string) bool {
+	t.Helper()
+	clone, pr := widenRepo(t, baseToml, headToml, "")
+	w, _ := widens(context.Background(), workplace.ExecRunner(), clone, "main", pr, cfg)
+	return w == widensYes
+}
+
+// Red when the measure takes cfg.QuestionJudge instead of cfg.JudgeOf(point): a PR then turns
+// adopt on without the human decisions-change question, or a larger kinds set slips through.
+func TestWidensUsesJudgeOf(t *testing.T) {
+	if !measureWidensCfg(t, adoptJudgeCfg, "[project]\nlanguage = \"nl\"\n", tomlAdoptReflect) {
+		t.Error("adopt human -> agent with only a point judge: false, want true")
+	}
+	if !measureWidensCfg(t, adoptJudgeCfg, tomlAdoptReflect, tomlAdoptBoth) {
+		t.Error("adopt agent with more kinds: false, want true")
+	}
+	if measureWidensCfg(t, adoptJudgeCfg, tomlAdoptBoth, tomlAdoptReflect) {
+		t.Error("adopt agent with fewer kinds: true, want false")
 	}
 }

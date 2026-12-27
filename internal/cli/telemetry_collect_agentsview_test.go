@@ -55,6 +55,8 @@ type avFake struct {
 	requests  int      // every request, whatever its path
 	// failMessages maps a session id to the status its messages request answers.
 	failMessages map[string]int
+	// fetched lists the session id of every messages request, in order.
+	fetched []string
 	// onMessages, when set, runs at every messages request, before the answer.
 	onMessages func()
 }
@@ -81,6 +83,7 @@ func (f *avFake) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewEncoder(w).Encode(map[string]any{"sessions": f.list(r)})
 	case strings.HasSuffix(p, "/messages"):
 		id := strings.TrimSuffix(strings.TrimPrefix(p, "/api/v1/sessions/"), "/messages")
+		f.fetched = append(f.fetched, id)
 		if f.messagesFail(w, id) {
 			return
 		}
@@ -459,5 +462,30 @@ func TestCollectAgentsviewDisabled(t *testing.T) {
 	defer f.mu.Unlock()
 	if f.requests != 0 {
 		t.Errorf("%d requests reached agentsview, want none while it is off", f.requests)
+	}
+}
+
+// A Codex session that the OTel pass already holds events of is not read from agentsview: its
+// key is the conversation.id of the OTel events, and OTel owns its usage. Its messages are not
+// even fetched; the session next to it, unknown to OTel, is.
+func TestAgentsviewSkipsOtelSession(t *testing.T) {
+	r := newOtelRig(t)
+	r.fixture(otelCodexFile, true)
+	f := &avFake{
+		sessions: []avSess{
+			{id: "codex:conv-codex-1", agent: "codex", cwd: r.repo, active: tcBase, source: "conv-codex-1"},
+			{id: avRaw, agent: "codex", cwd: r.repo, active: tcBase},
+		},
+		out: map[string][]int64{"codex:conv-codex-1": {40}, avRaw: {40}},
+	}
+	srv := r.withAgentsview(f)
+	r.write(r.hostToml, "[agentsview]\nurl = \""+srv.URL+"\"\n[telemetry]\notel_dir = "+strconv.Quote(r.dir)+"\n")
+	r.mustRun(r.base()...)
+	if !slices.Contains(f.fetched, avRaw) || slices.Contains(f.fetched, "codex:conv-codex-1") {
+		t.Errorf("messages fetched for %v, want %s and not the session OTel knows", f.fetched, avRaw)
+	}
+	got := r.query(`SELECT source || ' ' || session_key FROM sessions ORDER BY session_key`)
+	if want := "agentsview raw1,otel conv-codex-1"; strings.Join(got, ",") != want {
+		t.Errorf("sessions = %v, want %q", got, want)
 	}
 }

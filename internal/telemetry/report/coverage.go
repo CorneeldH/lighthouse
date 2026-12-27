@@ -53,7 +53,15 @@ var sessionUnlinkedReasons = []struct{ value, reason string }{
 	{"main_only", "sessions without a trajectory: only on the main branch"},
 	{"no_issue_branch", "sessions without a trajectory: no issue branch"},
 	{"no_issue_number", "sessions without a trajectory: no issue number in the branch"},
-	{"harness_not_linked", "sessions without a trajectory: harness not linked in step 1 (Codex/OpenCode; linking comes with OTel)"},
+	{"harness_not_linked", "sessions without a trajectory: harness not linked (Codex/OpenCode read through agentsview; only an OTel session links, by lighthouse.issue)"},
+}
+
+// sessionNoChainSkill is the key and the reason of the OTel sessions on a trajectory without
+// usage in any chain part: no window of a chain skill placed them, so Components counts them only
+// at their trajectory, never in a review block.
+var sessionNoChainSkill = struct{ key, reason string }{
+	"sessions_no_chain_skill",
+	"sessions counted at their trajectory without a chain part: no chain skill recorded in the session",
 }
 
 // Coverage lists the gaps of d and db for repo ("" is every repo).
@@ -75,6 +83,10 @@ func Coverage(ctx context.Context, d *Dataset, db *sql.DB, repo string) (Coverag
 			AND (? = '' OR repo = ?)`, r.value, repo, repo)
 		add("sessions_unlinked_"+r.value, r.reason, n)
 	}
+	add(sessionNoChainSkill.key, sessionNoChainSkill.reason, q.count(`SELECT count(*) FROM sessions s
+		WHERE s.trajectory_id IS NOT NULL AND (? = '' OR s.repo = ?)
+		AND EXISTS (SELECT 1 FROM usage u WHERE u.session_id = s.id AND u.source = 'otel')
+		AND NOT EXISTS (SELECT 1 FROM usage u WHERE u.session_id = s.id AND u.chain_part <> '')`, repo, repo))
 	for _, r := range reviewRunUnlinkedReasons {
 		n := q.count(`SELECT count(*) FROM review_runs WHERE trajectory_id IS NULL AND unlinked_reason = ?`, r.value)
 		add("review_runs_unlinked_"+r.value, r.reason, n)
@@ -155,14 +167,27 @@ func Coverage(ctx context.Context, d *Dataset, db *sql.DB, repo string) (Coverag
 		{Key: "test_gate", Reason: "test_gate: " + ReasonNoSource, Note: NoteNotMeasured},
 		{Key: "review_costs", Reason: "review costs: not recorded", Note: NoteNotMeasured},
 	}
-	harness, err := harnessCoverage(ctx, db, &q, repo)
+	sourced, err := sourceCoverage(ctx, db, &q, repo)
 	if err != nil {
 		return CoverageReport{}, err
 	}
-	if q.err != nil {
-		return CoverageReport{}, q.err
+	return CoverageReport{Lines: append(append(lines, unmeasured...), sourced...)}, nil
+}
+
+// sourceCoverage gives the harness lines and then the origin lines of repo.
+func sourceCoverage(ctx context.Context, db *sql.DB, q *querier, repo string) ([]CoverageLine, error) {
+	harness, err := harnessCoverage(ctx, db, q, repo)
+	if err != nil {
+		return nil, err
 	}
-	return CoverageReport{Lines: append(append(lines, unmeasured...), harness...)}, nil
+	if q.err != nil {
+		return nil, q.err
+	}
+	origin, err := originCoverage(ctx, db, q, repo)
+	if err != nil {
+		return nil, err
+	}
+	return append(harness, origin...), nil
 }
 
 func countOf(ts []*Trajectory, match func(*Trajectory) bool) int {
@@ -215,6 +240,34 @@ func (q *querier) unpricedModels(repo string) string {
 		return ""
 	}
 	return "models without a price: " + strings.Join(parts, ", ")
+}
+
+// rows reads a two-column result (a key and a count) into a map; nil after an error.
+func (q *querier) rows(query string, args ...any) map[string]int {
+	if q.err != nil {
+		return nil
+	}
+	rows, err := q.db.QueryContext(q.ctx, query, args...)
+	if err != nil {
+		q.err = fmt.Errorf("report: coverage: %w", err)
+		return nil
+	}
+	defer func() { _ = rows.Close() }()
+	m := map[string]int{}
+	for rows.Next() {
+		var key string
+		var n int
+		if err := rows.Scan(&key, &n); err != nil {
+			q.err = fmt.Errorf("report: coverage: %w", err)
+			return nil
+		}
+		m[key] = n
+	}
+	if err := rows.Err(); err != nil {
+		q.err = fmt.Errorf("report: coverage: %w", err)
+		return nil
+	}
+	return m
 }
 
 func (q *querier) count(query string, args ...any) int {

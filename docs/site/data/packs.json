@@ -164,6 +164,15 @@
         "when": "when a session starts"
       },
       {
+        "name": "session-chain-check",
+        "source": "internal/hooks/sessionchaincheck.go",
+        "events": [
+          "SessionStart",
+          "PreToolUse"
+        ],
+        "when": "when a session starts and before a skill is called"
+      },
+      {
         "name": "permission-check",
         "source": "internal/hooks/permissioncheck.go",
         "events": [

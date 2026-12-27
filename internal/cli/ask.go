@@ -81,7 +81,7 @@ const askSessionEnv = "LIGHTHOUSE_CONTROLLER_RUN"
 
 var askSessionUUID = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
 
-// askStep is one --question, --option or --recommended, in command-line order.
+// askStep is one --question, --option, --recommended or --kind, in command-line order.
 type askStep struct{ flag, value string }
 
 // askFlag is a pflag.Value that appends (name, value) to the slice it shares with the other
@@ -113,15 +113,17 @@ func newAskCommand(env askEnv) *cobra.Command {
 	var in askInput
 	cmd := &cobra.Command{
 		Annotations: agentNotes(annJSON, "it posts one comment and prints its URL, or with --dry-run the question for a person to read"),
-		Use:         "ask --issue N --phase T [--task T] --where T --what T (--question T (--option T){2,6} --recommended <a-f>){1,4} [--command T]... [--dry-run]",
-		Example:     "  lighthouse ask --issue 42 --phase execution --where \"Task 2 done, tests green\" --what \"One choice I cannot make myself\" --question \"Which approach do we take?\" --option \"approach A\" --option \"approach B\" --recommended b --dry-run",
+		Use:         "ask --issue N --phase T [--task T] --where T --what T (--question T (--option T){2,6} --recommended <a-f> [--kind technical|interaction|model]){1,4} [--command T]... [--dry-run]",
+		Example:     "  lighthouse ask --issue 42 --phase execution --where \"Task 2 done, tests green\" --what \"One choice I cannot make myself\" --question \"Which approach do we take?\" --option \"approach A\" --option \"approach B\" --recommended b --kind technical --dry-run",
 		Short:       "Post a 🤖 Question on an issue from a controller run",
 		Long: "Post the question of a controller run on its issue, as one bundle of 1 to 4 questions. Every\n" +
-			"--question opens a question; the --option and --recommended flags after it belong to it. The\n" +
-			"session comes from LIGHTHOUSE_CONTROLLER_RUN, the repo and the language from lighthouse.toml at\n" +
-			"the top of the git repository around the current directory. Write the text of --task, --where,\n" +
-			"--what, --question and --option in that language; --command stays literal. Prints the comment\n" +
-			"URL; with --dry-run, the question instead of posting it.\n\n" +
+			"--question opens a question; the --option, --recommended and --kind flags after it belong to it.\n" +
+			"--kind (technical, interaction or model) puts the kind of the question in the header; when\n" +
+			"[question_rights] in lighthouse.toml sets that kind to self, nothing is posted (exit 1) and the\n" +
+			"agent decides it itself. The session comes from LIGHTHOUSE_CONTROLLER_RUN, the repo and the\n" +
+			"language from lighthouse.toml at the top of the git repository around the current directory.\n" +
+			"Write the text of --task, --where, --what, --question and --option in that language; --command\n" +
+			"stays literal. Prints the comment URL; with --dry-run, the question instead of posting it.\n\n" +
 			"Exit: 0 posted, or printed with --dry-run | 1 failure (nothing posted, or the post failed) | 2 wrong usage (an unknown flag or argument count).",
 		Args: usageArgs(cobra.NoArgs),
 		RunE: func(cmd *cobra.Command, _ []string) error {
@@ -150,6 +152,7 @@ func newAskCommand(env askEnv) *cobra.Command {
 		{"question", "opens a question; 1 to 4 per call"},
 		{"option", "an option of the last --question; 2 to 6 per question"},
 		{"recommended", "the letter (a-f) of the recommended option of the last --question; exactly once per question"},
+		{"kind", "the kind of the last --question: technical, interaction or model; optional, at most once per question"},
 	} {
 		fl.Var(askFlag{f.name, &in.steps}, f.name, f.usage)
 	}
@@ -161,9 +164,10 @@ func newAskCommand(env askEnv) *cobra.Command {
 // the checks on the fields, the session and --issue leaves the post-failed note, except under
 // --dry-run and for a question that reads back differently.
 func ask(ctx context.Context, env askEnv, in askInput, out, errOut io.Writer) error {
-	fields, err := askFields(in)
+	root := askRoot(env.Cwd)
+	fields, kinds, err := askPrepare(in, root, errOut)
 	if err != nil {
-		return fmt.Errorf("%w; nothing posted", err)
+		return err
 	}
 	if renamed, old := map[string]string{"mind": protocol.NeedDecide, "hands": protocol.NeedDo}[in.need]; old {
 		return fmt.Errorf("--need %s is the old name; use --need %s; nothing posted", in.need, renamed)
@@ -188,7 +192,6 @@ func ask(ctx context.Context, env askEnv, in askInput, out, errOut io.Writer) er
 		}
 		notePostFailed(env.Getenv, now(), errOut, in.issue, "ask", body, err)
 	}
-	root := askRoot(env.Cwd)
 	repo, err := repoconfig.Load(root)
 	if err != nil {
 		note("", err)
@@ -206,9 +209,9 @@ func ask(ctx context.Context, env askEnv, in askInput, out, errOut io.Writer) er
 		return fmt.Errorf("post failed: %w", err)
 	}
 	body := protocol.RenderQuestion(protocol.QuestionMeta{
-		Issue: in.issue, Title: issue.Title, IssueURL: issue.URL, Session: session, Worktree: root, Need: in.need,
+		Issue: in.issue, Title: issue.Title, IssueURL: issue.URL, Session: session, Worktree: root, Need: in.need, Kind: headerKind(kinds),
 	}, fields, repo.Language)
-	want := protocol.CleanFields(fields)
+	want := withKind(protocol.CleanFields(fields), headerKind(kinds))
 	if in.need == protocol.NeedDo {
 		want.Need = protocol.NeedDo
 	}
@@ -270,6 +273,8 @@ func askQuestions(steps []askStep) ([]protocol.Question, error) {
 		letters []string
 	}
 	var groups []*group
+	// --kind belongs to askKinds; it must not count as a --recommended.
+	steps = slices.DeleteFunc(slices.Clone(steps), func(s askStep) bool { return s.flag == "kind" })
 	for _, s := range steps {
 		switch {
 		case s.flag == "question":

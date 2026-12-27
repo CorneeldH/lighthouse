@@ -23,6 +23,7 @@ const WHEN = new Map(
     [[["PreToolUse", "Bash"], ["PreToolUse", "Edit|Write"]], "before every edit and shell command"],
     [[["PostToolUse", "Edit|Write"]], "after every edit"],
     [[["SessionStart", ""]], "when a session starts"],
+    [[["PreToolUse", "Skill"], ["SessionStart", ""]], "when a session starts and before a skill is called"],
     [[["Stop", ""]], "when the session stops"],
     [
       [["PostToolUse", ""], ["UserPromptSubmit", ""], ["SubagentStop", ""], ["Stop", ""]],

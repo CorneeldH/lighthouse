@@ -1,0 +1,61 @@
+{
+  "resourceLogs": [{
+    "resource": {"attributes": [
+      {"key": "service.name", "value": {"stringValue": "codex"}},
+      {"key": "lighthouse.issue", "value": {"stringValue": "7"}},
+      {"key": "lighthouse.run_id", "value": {"stringValue": "42"}},
+      {"key": "lighthouse.chain_part", "value": {"stringValue": "plan_review"}},
+      {"key": "lighthouse.repo", "value": {"stringValue": "example/repo"}}
+    ]},
+    "scopeLogs": [{
+      "scope": {"name": "codex"},
+      "logRecords": [
+        {
+          "timeUnixNano": "1766700003000000000",
+          "spanId": "00f067aa0ba902b7",
+          "body": {"stringValue": "codex.sse_event"},
+          "attributes": [
+            {"key": "event.name", "value": {"stringValue": "codex.sse_event"}},
+            {"key": "event.kind", "value": {"stringValue": "response.completed"}},
+            {"key": "conversation.id", "value": {"stringValue": "conv-codex-1"}},
+            {"key": "user.email", "value": {"stringValue": "person@example.invalid"}},
+            {"key": "gen_ai.request.model", "value": {"stringValue": "gpt-5-codex"}},
+            {"key": "gen_ai.usage.input_tokens", "value": {"intValue": "300"}},
+            {"key": "gen_ai.usage.output_tokens", "value": {"intValue": "90"}},
+            {"key": "gen_ai.usage.cache_read.input_tokens", "value": {"intValue": "40"}}
+          ]
+        },
+        {
+          "timeUnixNano": "1766700002000000000",
+          "spanId": "00f067aa0ba902b8",
+          "body": {"stringValue": "codex.sse_event"},
+          "attributes": [
+            {"key": "event.name", "value": {"stringValue": "codex.sse_event"}},
+            {"key": "event.kind", "value": {"stringValue": "response.output_text.delta"}},
+            {"key": "conversation.id", "value": {"stringValue": "conv-codex-1"}},
+            {"key": "user.email", "value": {"stringValue": "person@example.invalid"}}
+          ]
+        }
+      ]
+    }]
+  }],
+  "resourceSpans": [{
+    "resource": {"attributes": [
+      {"key": "service.name", "value": {"stringValue": "codex"}}
+    ]},
+    "scopeSpans": [{
+      "scope": {"name": "codex"},
+      "spans": [
+        {"traceId": "5b8efff798038103d269b633813fc60c", "spanId": "eee19b7ec3c1b101", "name": "auth", "kind": 1,
+         "startTimeUnixNano": "1766700000000000000", "endTimeUnixNano": "1766700000100000000"},
+        {"traceId": "5b8efff798038103d269b633813fc60c", "spanId": "eee19b7ec3c1b102", "name": "fs.read", "kind": 1,
+         "startTimeUnixNano": "1766700000200000000", "endTimeUnixNano": "1766700000300000000",
+         "attributes": [{"key": "user.email", "value": {"stringValue": "person@example.invalid"}}]},
+        {"traceId": "5b8efff798038103d269b633813fc60c", "spanId": "eee19b7ec3c1b103", "name": "append_items", "kind": 1,
+         "startTimeUnixNano": "1766700000400000000", "endTimeUnixNano": "1766700000500000000"},
+        {"traceId": "5b8efff798038103d269b633813fc60c", "spanId": "eee19b7ec3c1b104", "name": "span.outside.every.list", "kind": 1,
+         "startTimeUnixNano": "1766700000600000000", "endTimeUnixNano": "1766700000700000000"}
+      ]
+    }]
+  }]
+}

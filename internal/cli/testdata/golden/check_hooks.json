@@ -1,0 +1,1 @@
+{"status":"findings","findings":[{"key":"check-hooks","path":"","line":0,"message":"hook not registered in .claude/settings.json: PreToolUse|Bash|x — run `lighthouse init --upgrade`"}],"details":{"skipped":["smoke test: no sh on this machine"]}}

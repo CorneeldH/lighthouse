@@ -246,7 +246,7 @@ func seedFirstSubjects(t *testing.T, db *sql.DB) {
 func TestRecordScoreSubjectShape(t *testing.T) {
 	ctx := context.Background()
 	db := openDB(t)
-	all := []SubjectKind{SubjectTrajectory, SubjectSession, SubjectRun, SubjectCLIRun, SubjectPR, SubjectFinding, SubjectPeriod}
+	all := []SubjectKind{SubjectTrajectory, SubjectSession, SubjectRun, SubjectCLIRun, SubjectPR, SubjectFinding, SubjectPeriod, SubjectQuestion}
 	registerScore(t, db, "test.any", "numeric", scoreOpts{subjects: all})
 	seedFirstSubjects(t, db)
 
@@ -259,9 +259,10 @@ func TestRecordScoreSubjectShape(t *testing.T) {
 	}
 	decimal := []string{"0", "007", "+7", "-3", " 1", "x", "", "01", "+1", "1 ", "1.0", "99999999999999999999"}
 	refused := map[SubjectKind][]string{
-		SubjectPR:     {"0", "007", "-3", "abc", ""},
-		SubjectPeriod: {"2026-13", "2026-1", "2026-01-05", "2026-00", ""},
-		SubjectCLIRun: {""},
+		SubjectPR:       {"0", "007", "-3", "abc", ""},
+		SubjectPeriod:   {"2026-13", "2026-1", "2026-01-05", "2026-00", ""},
+		SubjectCLIRun:   {""},
+		SubjectQuestion: {""},
 	}
 	for _, k := range []SubjectKind{SubjectTrajectory, SubjectRun, SubjectSession, SubjectFinding} {
 		refused[k] = decimal
@@ -273,6 +274,7 @@ func TestRecordScoreSubjectShape(t *testing.T) {
 	}
 	accepted := map[SubjectKind]string{
 		SubjectPR: "12", SubjectPeriod: "2026-02", SubjectCLIRun: "cli-o-r 2026-12-19T10:00:00Z",
+		SubjectQuestion:   "toolu_01AbC",
 		SubjectTrajectory: "1", SubjectRun: "1", SubjectSession: "1", SubjectFinding: "1",
 	}
 	for kind, id := range accepted {
@@ -428,5 +430,63 @@ func TestDecisionShadowRegistered(t *testing.T) {
 	s.SourceID, s.Label = "shadow-2", "maybe"
 	if err := RecordScore(ctx, db, s); err == nil {
 		t.Error("RecordScore with label maybe = nil, want an error")
+	}
+}
+
+func questionScore(name, sourceID, label string, a AnnotatorKind) ScoreRecord {
+	return ScoreRecord{
+		Origin: Origin{Source: "test", SourceID: sourceID, RecordedAt: t0},
+		Repo:   "o/r", Name: name, Dimension: "technical", Label: label,
+		SubjectKind: SubjectQuestion, SubjectID: "toolu_01AbC", Annotator: a,
+	}
+}
+
+func TestRecordScoreQuestionSubject(t *testing.T) {
+	db := openDB(t)
+	if err := RecordScore(context.Background(), db, questionScore("question.recommendation", "q-1", "a", AnnotatorAgent)); err != nil {
+		t.Fatalf("RecordScore: %v", err)
+	}
+	if n := scoreCount(t, db); n != 1 {
+		t.Errorf("scores = %d, want 1", n)
+	}
+	empty := questionScore("question.recommendation", "q-2", "a", AnnotatorAgent)
+	empty.SubjectID = ""
+	if err := RecordScore(context.Background(), db, empty); err == nil || !strings.Contains(err.Error(), "subject") {
+		t.Errorf("empty id: err = %v, want a subject error", err)
+	}
+}
+
+func TestRecordScoreQuestionIdempotent(t *testing.T) {
+	ctx := context.Background()
+	db := openDB(t)
+	s := questionScore("question.answer", "q-1", "b", AnnotatorHuman)
+	for i := 0; i < 2; i++ {
+		if err := RecordScore(ctx, db, s); err != nil {
+			t.Fatalf("RecordScore %d: %v", i, err)
+		}
+	}
+	if n := scoreCount(t, db); n != 1 {
+		t.Errorf("scores = %d, want 1", n)
+	}
+}
+
+func TestQuestionScoreLabels(t *testing.T) {
+	ctx := context.Background()
+	db := openDB(t)
+	i := 0
+	for _, c := range []struct {
+		name string
+		a    AnnotatorKind
+	}{{"question.recommendation", AnnotatorAgent}, {"question.answer", AnnotatorHuman}} {
+		for _, l := range []string{"a", "b", "c", "d", "e", "f", "own_text", "no_answer", "none"} {
+			i++
+			if err := RecordScore(ctx, db, questionScore(c.name, "l-"+strconv.Itoa(i), l, c.a)); err != nil {
+				t.Errorf("%s label %s: %v", c.name, l, err)
+			}
+		}
+		i++
+		if err := RecordScore(ctx, db, questionScore(c.name, "l-"+strconv.Itoa(i), "g", c.a)); err == nil {
+			t.Errorf("%s label g accepted, want refused", c.name)
+		}
 	}
 }

@@ -150,6 +150,14 @@ repo = "roborev-dev/roborev"
 version = "0.79.0"
 version_args = ["version"]
 
+# gremlins (mutatiemeting, #620) staat niet in go.mod en wordt niet gebundeld: het is een los gereedschap.
+# Installeer de release-binary (een kale `go install` geeft versie `dev`), zie docs/pins.md.
+[pins.gremlins]
+kind = "tool"
+repo = "go-gremlins/gremlins"
+version = "0.10.2"
+version_args = ["--version"]
+
 [pins.codex]
 kind = "tool"
 repo = "openai/codex"
@@ -164,6 +172,15 @@ repo = "kenn-io/agentsview"
 version = "0.52.0"
 tag_prefix = "v"
 version_url = "http://127.0.0.1:8080/api/v1/version"
+
+# otelcol-contrib draait als lokale OTel-collector (docs/install.md, OTel-collector en fan-out). Alleen de
+# tags `v<versie>` tellen; de releases-repo draagt ook `cmd/builder/v...`. Zonder binary op het PATH
+# geeft `pins check` lokaal een foutrij `is not on PATH`.
+[pins.otelcol-contrib]
+kind = "tool"
+repo = "open-telemetry/opentelemetry-collector-releases"
+version = "0.167.0"
+tag_prefix = "v"
 
 # Screenshot als bewijs voor een UI-criterium (docs/ui-evidence.md). Elke rij draait vanuit de
 # root van de werkboom; npm draait het e2e-script in web/, dus LIGHTHOUSE_BIN is relatief aan web/.
@@ -205,6 +222,12 @@ cron = "0 6 1 1,4,7,10 *"
 
 [schedule.params]
 labels = ["2-area:core"]
+
+# Geplande run (docs/tick.md, *Job `coconut-audit`*): kwartaalaudit op onderdelen die niets vangen, één beslisissue.
+[[schedule]]
+name = "coconut-audit"
+job  = "coconut-audit"
+cron = "0 6 2 1,4,7,10 *"
 
 # Geplande run (docs/tick.md, *Job `reflect`*): wekelijks; leert van prompts en terugkerende
 # reviewbevindingen, één beslisissue met lessen en skill-kandidaten. Alle params op hun standaard.

@@ -608,6 +608,34 @@ en = "The issue does not go to the dispatcher."
 nl = "Deze triage vervalt vanzelf zodra de stop weg is."
 en = "This triage lapses by itself as soon as the stop is gone."
 
+[triage_estimate]
+nl = "Schatting"
+en = "Estimate"
+
+[triage_estimate_dev]
+nl = "ontwikkelaar"
+en = "developer"
+
+[triage_estimate_agent]
+nl = "agent"
+en = "agent"
+
+[triage_estimate_lead]
+nl = "doorloop"
+en = "lead time"
+
+[triage_estimate_unknown]
+nl = "onbekend"
+en = "unknown"
+
+[triage_estimate_invalid]
+nl = "ongeldige schatting van het model"
+en = "invalid estimate from the model"
+
+[triage_estimate_source]
+nl = "bron"
+en = "source"
+
 [triage_blocked_note]
 nl = "Het issue gaat niet naar de dispatcher zolang een blokkeerder open is; de route hierboven ligt al vast."
 en = "The issue does not go to the dispatcher while a blocker is open; the route above is already settled."
@@ -615,6 +643,14 @@ en = "The issue does not go to the dispatcher while a blocker is open; the route
 [triage_design_questions]
 nl = "Ontwerpvragen"
 en = "Design questions"
+
+[triage_design_headless]
+nl = "Doorgezet naar de dispatcher voor een brainstorm-run zonder mens (beslispunt design, zie het 🤖 Besluit); de ontwerpvragen hieronder zijn het startpunt."
+en = "Forwarded to the dispatcher for a brainstorm run without a human (decision point design, see the 🤖 Decision); the design questions below are its starting point."
+
+[triage_design_advice]
+nl = "Advies van de design-judge:"
+en = "Advice of the design judge:"
 
 [triage_interactive]
 nl = "Dit moet interactief:"
@@ -909,6 +945,22 @@ en = "May the run's recommendation be adopted for every sub-question?"
 [decision_question_resume]
 nl = "Kan het werk na deze teruggave zonder mens verder?"
 en = "Can the work continue after this return without a human?"
+
+[decision_question_adopt]
+nl = "Moet deze kandidaat een issue worden?"
+en = "Should this candidate become an issue?"
+
+[adopt_source]
+nl = "Bron"
+en = "Source"
+
+[decision_question_permission]
+nl = "Mag deze run deze tool op dit pad gebruiken?"
+en = "May this run use this tool on this path?"
+
+[decision_question_design]
+nl = "Mag een brainstorm-run dit ontwerp zonder mens uitwerken?"
+en = "May a brainstorm run work out this design without a human?"
 
 [decision_answer_hint]
 nl = "Antwoord met `yes`, of met `no <reden>`."

@@ -1138,3 +1138,29 @@ func TestPushQuestionRows(t *testing.T) {
 		t.Errorf("PushQuestionRows = %v, want %v", got, want)
 	}
 }
+
+// A To do item whose last protocol comment is a new Parked (stays: controller) is not own-parked
+// for the precheck: it stays out of Items, while the exported OwnParked still sees it, for the
+// contradiction check of an issue on Controller.
+func TestPrepareNewParkedIsNotOwnParkedButExportedIs(t *testing.T) {
+	srv, c := client(t)
+	repo := toDoRepo(c)
+	toDoBoard(srv)
+	srv.Comments[1] = []map[string]any{comment(11, "lh-bot", parkedBody+"\nstays: controller")}
+	pre, err := Prepare(context.Background(), c, repo, nil, nil, nil, probe(c, nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if pre.ToDo[1].OwnParked {
+		t.Errorf("ToDo[1].OwnParked = true for a new Parked, want false")
+	}
+	for _, it := range pre.Items {
+		if it.Issue == 1 {
+			t.Errorf("Items holds #1 with a new Parked")
+		}
+	}
+	trusted := func(context.Context, string) (bool, error) { return true, nil }
+	if own, err := OwnParked(context.Background(), c, 1, "lh-bot", trusted); err != nil || !own {
+		t.Errorf("OwnParked = %v, %v, want true for a new Parked", own, err)
+	}
+}

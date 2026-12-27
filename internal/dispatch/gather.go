@@ -411,15 +411,22 @@ func markToDo(ctx context.Context, f forge.Forge, repo repoconfig.Repo, board []
 }
 
 // readOwnParked reads the comments of issue and reports whether its last protocol comment is a
-// 🤖 Parked of login, as decide would see it (ownParkedBy): a protocol comment of an untrusted
-// author drops out, as in Complete. Only a protocol comment of another author costs a trust check.
+// legacy 🤖 Parked of login (no `stays: controller`), as decide would see it (ownLegacyParkedBy):
+// a protocol comment of an untrusted author drops out, as in Complete. Only a protocol comment of
+// another author costs a trust check.
 func readOwnParked(ctx context.Context, f forge.Forge, issue int, login string, trust *Trust) (bool, error) {
-	return OwnParked(ctx, f, issue, login, trust.Trusted)
+	return ownParkedFrom(ctx, f, issue, login, trust.Trusted, ownLegacyParkedBy)
 }
 
-// OwnParked is readOwnParked for a caller that holds a trust check as a function (the server's
-// overview.Trusted) and not a *Trust.
+// OwnParked reports whether the last protocol comment of issue is any 🤖 Parked of login, also
+// one that stays on Controller (the contradiction check asks for exactly that). It is for a caller
+// that holds a trust check as a function (the server's overview.Trusted) and not a *Trust.
 func OwnParked(ctx context.Context, f forge.Forge, issue int, login string, trusted func(ctx context.Context, login string) (bool, error)) (bool, error) {
+	return ownParkedFrom(ctx, f, issue, login, trusted, ownParkedBy)
+}
+
+// ownParkedFrom reads the trusted protocol comments of issue and applies match to them.
+func ownParkedFrom(ctx context.Context, f forge.Forge, issue int, login string, trusted func(ctx context.Context, login string) (bool, error), match func([]parsed, string) bool) (bool, error) {
 	all, err := f.Comments(ctx, issue)
 	if err != nil {
 		return false, err
@@ -440,7 +447,7 @@ func OwnParked(ctx context.Context, f forge.Forge, issue int, login string, trus
 		}
 		kept = append(kept, Comment{ID: pc.ID, Author: pc.Author, Body: pc.Body, CreatedAt: pc.CreatedAt})
 	}
-	return ownParkedBy(headers(Item{Comments: kept}), login), nil
+	return match(headers(Item{Comments: kept}), login), nil
 }
 
 // known is status, or "" for a status option that [forge.board] status_options does not list:

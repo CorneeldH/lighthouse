@@ -66,9 +66,16 @@ type fpMarker struct {
 	Key string `json:"key"` // session, created_at and reset_at: a new parking is a new key
 }
 
+// parkedOnController is a Controller item the tick parked: it carries the blocked-issue label.
+func parkedOnController(pre Pre, it Item) bool {
+	l := pre.Repo.Labels.BlockedIssue
+	return it.Status == statusController && l != "" && slices.Contains(it.Labels, l)
+}
+
 // Fingerprint is the hex SHA-256 of what decides whether a tick has work: the board fields
 // of the items, the blockers of parked items (To do, which Prepare keeps only with an own
-// 🤖 Parked or an open run, and the On hold remnant), the PRs of items with an open run, and the
+// 🤖 Parked or an open run, the On hold remnant, and a Controller item that carries the
+// blocked-issue label), the PRs of items with an open run, and the
 // open runs with the stand of their session, the open pusher Vraag whose SHA origin holds
 // (Item.PushedQuestion), the resume markers, the unreadable marker files,
 // whether a node's markers could not be read, the end of the pause, and the closed issues that
@@ -106,7 +113,7 @@ func Fingerprint(pre Pre) string {
 			ItemUpdatedAt: it.ItemUpdatedAt.UTC(), IssueUpdatedAt: it.IssueUpdatedAt.UTC(),
 			Blockers: []fpBlocker{}, PRs: []fpPR{}, PushedQuestion: it.PushedQuestion,
 		}
-		if it.Status == statusToDo || it.Status == statusOnHold {
+		if it.Status == statusToDo || it.Status == statusOnHold || parkedOnController(pre, it) {
 			for _, b := range it.BlockedBy {
 				f.Blockers = append(f.Blockers, fpBlocker{b.Repo, b.Issue, b.State, b.MergedPR})
 			}

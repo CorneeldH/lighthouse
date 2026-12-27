@@ -339,3 +339,23 @@ func TestLoadBlockerStatusFromBoard(t *testing.T) {
 		})
 	}
 }
+
+// The real dispatch.OwnParked sees a new Parked (stays: controller) on a Controller issue with a
+// blocker: ParkedByTick is true and the finding "Controller but blocked" stays away.
+func TestLoadNewParkedSuppressesFindingWithRealOwnParked(t *testing.T) {
+	f := &loadFake{kind: kindGitHub, plan: forge.Planning{Issues: []forge.PlanIssue{planIssue(1, lblWait)}},
+		board:    []forge.BoardItem{boardItem(1, "Controller", []string{lblWait}, open(9))},
+		comments: []protocol.Comment{{ID: 1, Author: "bot", Body: "🤖 Geparkeerd\nblocked_by: o/r#9\nstays: controller"}}}
+	s := source(f)
+	s.OpenRuns = func(context.Context) (map[int]bool, error) { return map[int]bool{}, nil }
+	s.OwnParked = func(ctx context.Context, issue int, _ time.Time) (bool, error) {
+		return dispatch.OwnParked(ctx, f, issue, "bot", func(context.Context, string) (bool, error) { return true, nil })
+	}
+	res, err := LoadRepo(context.Background(), s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := findingRules(res); len(got) != 0 {
+		t.Fatalf("findings = %v, want none", got)
+	}
+}

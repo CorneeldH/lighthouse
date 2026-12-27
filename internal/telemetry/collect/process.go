@@ -39,6 +39,10 @@ type Source struct {
 	// Unlinked, when set, is the unlinked_reason of the session: it gets no trajectory, no plan
 	// and no question events. A run with the same session id still takes the transcript.
 	Unlinked string
+	// KeepLink keeps the link of an existing session that already has a trajectory; ChainPart is
+	// the chain part of the session. Both go to the session record as they are.
+	KeepLink  bool
+	ChainPart string
 	// MTime is the newest mtime of the main and subagent files, or the last activity a source
 	// reports; zero for raw bytes without an mtime (the rule for those is in Process).
 	MTime time.Time
@@ -297,7 +301,7 @@ func writeRun(ctx context.Context, db *sql.DB, src Source, opt Options, rd readi
 			// never goes stale in the earlier run.
 			w := writing{
 				source: src.name(), sid: src.SessionID, suffix: suffix, recorded: src.Recorded, runID: s.run.ID,
-				setup: rd.SetupBetween(s.from, s.to), usage: rd.UsageBetween(s.from, s.to),
+				setup: rd.SetupBetween(s.from, s.to), usage: rd.UsageByPartBetween(s.from, s.to),
 				obs: PickObservation(obs, s.window), controller: opt.Controller,
 			}
 			w.promptHashes, w.switches = deploymentOf(reviews[i])
@@ -332,11 +336,15 @@ func writeSession(ctx context.Context, db *sql.DB, src Source, opt Options, rd r
 		return out, nil
 	}
 	err = telemetry.InTransaction(ctx, db, func(tx *telemetry.Tx) error {
+		keep, err := keepsLink(ctx, tx, src)
+		if err != nil {
+			return err
+		}
 		id, _, err := tx.RecordSession(ctx, telemetry.SessionRecord{
 			Origin: telemetry.Origin{Source: src.name(), SourceID: src.name() + ":" + src.SessionID, RecordedAt: src.Recorded},
 			Repo:   opt.Repo, Harness: src.harness(), SessionKey: src.SessionID, TranscriptPath: src.TranscriptPath,
 			DefaultBranch: opt.DefaultBranch, Lines: lines, StartedAt: started, EndedAt: endedAt,
-			Unlinked: src.Unlinked,
+			Unlinked: src.Unlinked, KeepLink: keep, ChainPart: src.ChainPart,
 		})
 		if err != nil {
 			return err
@@ -344,7 +352,7 @@ func writeSession(ctx context.Context, db *sql.DB, src Source, opt Options, rd r
 		out.SessionID = id
 		w := writing{
 			source: src.name(), sid: src.SessionID, recorded: src.Recorded, sessionID: id,
-			setup: rd.SetupBetween(time.Time{}, time.Time{}), usage: rd.UsageBetween(time.Time{}, time.Time{}),
+			setup: rd.SetupBetween(time.Time{}, time.Time{}), usage: rd.UsageByPartBetween(time.Time{}, time.Time{}),
 			obs: PickObservation(obs, RunWindow{}),
 		}
 		if err := writeSetupAndUsage(ctx, tx, w); err != nil {
@@ -362,6 +370,15 @@ func writeSession(ctx context.Context, db *sql.DB, src Source, opt Options, rd r
 		return Outcome{Kind: outcomeSkips, Reason: "session keeps its trajectory: " + err.Error()}, nil
 	}
 	return out, err
+}
+
+// keepsLink says that the pass keeps the link of an existing session: the source asks for it, or
+// it is not OTel and the session already has OTel usage, whose link a later pass must not wipe.
+func keepsLink(ctx context.Context, tx *telemetry.Tx, src Source) (bool, error) {
+	if src.KeepLink || src.name() == otelSource {
+		return src.KeepLink, nil
+	}
+	return tx.SessionOwnedBySource(ctx, src.harness(), src.SessionID, otelSource)
 }
 
 // sessionIssue is the issue a session links to by its lines; 0 for none or an unlinked source.
@@ -407,7 +424,7 @@ func writeQuestions(ctx context.Context, tx *telemetry.Tx, src Source, opt Optio
 	return nil
 }
 
-// writing is what one run or session gets written: its setup, usage per model and the
+// writing is what one run or session gets written: its setup, usage per model and chain part, and the
 // observation of the versions. Exactly one of runID and sessionID is set.
 type writing struct {
 	source    string // the source name, also the prefix of every source_id
@@ -417,15 +434,57 @@ type writing struct {
 	runID     int64
 	sessionID int64
 	setup     reading.Setup
-	usage     map[string]reading.ModelUsage
+	usage     map[reading.UsageKey]reading.ModelUsage
 	obs       *Observation
 	// Of a run only: see Options.Reviews and Options.Controller.
 	promptHashes, controller map[string]string
 	switches                 []telemetry.SetupSwitch
 }
 
-// writeSetupAndUsage is the part the run path and the session path share.
+// otelSource is the source name of the OTel pass: the source that owns the usage of a session or
+// run it has events of.
+const otelSource = "otel"
+
+// writeSetupAndUsage is the part the run path and the session path share. One source owns the
+// usage of an owner: OTel wins, so an owner with OTel usage gets no usage of another source, and
+// an OTel pass first removes the usage of the others. The setup stays a single row: the first
+// source that writes one owns it and refreshes it on later passes; another source leaves it alone.
 func writeSetupAndUsage(ctx context.Context, tx *telemetry.Tx, w writing) error {
+	setup, usage, err := w.decide(ctx, tx)
+	if err != nil {
+		return err
+	}
+	if setup {
+		if err := writeSetup(ctx, tx, w); err != nil {
+			return err
+		}
+	}
+	if !usage {
+		return nil
+	}
+	return writeUsage(ctx, tx, w)
+}
+
+// decide says what the source writes for the owner: its setup when the owner has none or the
+// setup is its own, and its usage. An OTel pass claims the usage of the owner; any other source
+// leaves the usage of an owner that OTel owns alone.
+func (w writing) decide(ctx context.Context, tx *telemetry.Tx) (setup, usage bool, err error) {
+	setupSrc, err := tx.SetupSource(ctx, w.runID, w.sessionID)
+	if err != nil {
+		return false, false, err
+	}
+	setup = setupSrc == "" || setupSrc == w.source
+	if w.source == otelSource {
+		return setup, true, tx.ClaimOwner(ctx, w.runID, w.sessionID, otelSource)
+	}
+	owned, err := tx.OwnedBySource(ctx, w.runID, w.sessionID, otelSource)
+	if err != nil {
+		return false, false, err
+	}
+	return setup, !owned, nil
+}
+
+func writeSetup(ctx context.Context, tx *telemetry.Tx, w writing) error {
 	rec := telemetry.SetupRecord{
 		Origin: telemetry.Origin{Source: w.source, SourceID: w.source + ":" + w.sid + w.suffix, RecordedAt: w.recorded},
 		RunID:  w.runID, SessionID: w.sessionID,
@@ -436,31 +495,59 @@ func writeSetupAndUsage(ctx context.Context, tx *telemetry.Tx, w writing) error 
 	if w.obs != nil {
 		rec.LighthouseVersion, rec.PackVersion = nonEmpty(w.obs.LighthouseVersion), nonEmpty(w.obs.PackVersion)
 	}
-	if _, _, err := tx.RecordSetup(ctx, rec); err != nil {
-		return err
+	_, _, err := tx.RecordSetup(ctx, rec)
+	return err
+}
+
+// writeUsage writes one row per (model, chain part) and then removes the rows of the source that
+// this pass did not write: a part whose messages a later window moved elsewhere. A pass without
+// usage removes nothing.
+func writeUsage(ctx context.Context, tx *telemetry.Tx, w writing) error {
+	keys := make([]reading.UsageKey, 0, len(w.usage))
+	for k := range w.usage {
+		keys = append(keys, k)
 	}
-	models := make([]string, 0, len(w.usage))
-	for m := range w.usage {
-		models = append(models, m)
-	}
-	sort.Strings(models)
-	for _, m := range models {
-		u := w.usage[m]
-		ur := telemetry.UsageRecord{
-			Origin: telemetry.Origin{Source: w.source, SourceID: w.source + ":" + w.sid + ":" + m + w.suffix, RecordedAt: w.recorded},
-			RunID:  w.runID, SessionID: w.sessionID, Model: m,
-			InputTokens: u.Tokens.Input, OutputTokens: u.Tokens.Output,
-			CacheReadTokens: u.Tokens.CacheRead, CacheWriteTokens: u.Tokens.CacheWrite(),
-			Cost: u.Cost,
-		}
-		if u.Cost != nil {
-			ur.CostKind = "estimate"
-		}
-		if _, _, err := tx.RecordUsage(ctx, ur); err != nil {
+	sort.Slice(keys, func(i, j int) bool { return usageKeyLess(keys[i], keys[j]) })
+	kept := make([]int64, 0, len(keys))
+	for _, k := range keys {
+		id, _, err := tx.RecordUsage(ctx, w.usageRecord(k))
+		if err != nil {
 			return err
 		}
+		kept = append(kept, id)
 	}
-	return nil
+	if len(kept) == 0 {
+		return nil
+	}
+	return tx.PruneUsage(ctx, w.runID, w.sessionID, w.source, kept)
+}
+
+func usageKeyLess(a, b reading.UsageKey) bool {
+	if a.Model != b.Model {
+		return a.Model < b.Model
+	}
+	return a.ChainPart < b.ChainPart
+}
+
+// usageRecord is the row of key k. The source id of the empty part is the one from before chain
+// parts existed, so a stored row keeps its id; a part adds ":<part>" after the model.
+func (w writing) usageRecord(k reading.UsageKey) telemetry.UsageRecord {
+	u := w.usage[k]
+	id := w.source + ":" + w.sid + ":" + k.Model
+	if k.ChainPart != "" {
+		id += ":" + k.ChainPart
+	}
+	ur := telemetry.UsageRecord{
+		Origin: telemetry.Origin{Source: w.source, SourceID: id + w.suffix, RecordedAt: w.recorded},
+		RunID:  w.runID, SessionID: w.sessionID, Model: k.Model, ChainPart: k.ChainPart,
+		InputTokens: u.Tokens.Input, OutputTokens: u.Tokens.Output,
+		CacheReadTokens: u.Tokens.CacheRead, CacheWriteTokens: u.Tokens.CacheWrite(),
+		Cost: u.Cost,
+	}
+	if u.Cost != nil {
+		ur.CostKind = u.CostKind
+	}
+	return ur
 }
 
 func nonEmpty(s string) *string {

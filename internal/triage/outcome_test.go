@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -686,5 +687,94 @@ func TestChooseBlockedForwardLapsedBlocker(t *testing.T) {
 	got := Choose(blockedFacts(controller, lapsed), nil, nil, judged(4, "b", "#7 Poort 4b: x — y"), outcomeLabels, outcomeTarget)
 	if got.Row != RowForward {
 		t.Errorf("Row = %d, want RowForward", got.Row)
+	}
+}
+
+// Classification: logic. Fails when a lone Controller blocker that is parked still counts as an
+// active one, when a parked blocker in another repo is treated as parked of this repo, or when a
+// Controller blocker without the label loses the #1004 exception.
+func TestSoleActiveParkedControllerBlocker(t *testing.T) {
+	controller := forge.Blocker{Repo: "o/r", Issue: 114, State: "OPEN", Status: "Controller"}
+	elsewhere := forge.Blocker{Repo: "o/other", Issue: 114, State: "OPEN", Status: "Controller"}
+	parked := outcomeTarget
+	parked.Parked = map[int]bool{114: true}
+	for _, tc := range []struct {
+		name string
+		t    Target
+		b    forge.Blocker
+		want bool
+	}{
+		{"TestSoleActiveRejectsParkedControllerBlocker", parked, controller, false},
+		{"TestSoleActiveStillAcceptsControllerBlockerWithoutLabel", outcomeTarget, controller, true},
+		{"parked number of another repo", parked, elsewhere, true},
+	} {
+		if got := tc.t.SoleActive(tc.b); got != tc.want {
+			t.Errorf("%s: SoleActive = %v, want %v", tc.name, got, tc.want)
+		}
+	}
+}
+
+// estimated returns a judgment with a size for the dev and agent clocks and an unknown lead clock.
+func estimated(leadReason string) *Judgment {
+	j := judged(4, "b", "#7 Poort 4b: x — y")
+	j.Estimate = Estimate{
+		{Clock: ClockDev, Size: SizeM, Reason: "r1"},
+		{Clock: ClockAgent, Size: SizeS, Reason: "r2"},
+		{Clock: ClockLead, Size: SizeUnknown, Reason: leadReason},
+	}
+	return j
+}
+
+func TestCommentShowsEstimate(t *testing.T) {
+	for _, tc := range []struct{ name, language, want string }{
+		{"nl", "nl", "**Schatting** · ontwikkelaar: M · agent: S · doorloop: onbekend (geen data) — bron: triage opus v1"},
+		{"en", "en", "**Estimate** · developer: M · agent: S · lead time: unknown (geen data) — source: triage opus v1"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			o := Choose(outcomeFacts(), nil, nil, estimated("geen data"), outcomeLabels, Target{Language: tc.language, Worktree: "/r", DefaultBranch: "main"})
+			if !slices.Contains(strings.Split(o.Comment, "\n"), tc.want) {
+				t.Errorf("comment lacks line %q:\n%s", tc.want, o.Comment)
+			}
+		})
+	}
+}
+
+func TestCommentEstimateInvalidReasonIsTranslated(t *testing.T) {
+	for _, tc := range []struct{ language, want string }{
+		{"nl", "doorloop: onbekend (ongeldige schatting van het model)"},
+		{"en", "lead time: unknown (invalid estimate from the model)"},
+	} {
+		o := Choose(outcomeFacts(), nil, nil, estimated(invalidEstimateReason), outcomeLabels, Target{Language: tc.language, Worktree: "/r", DefaultBranch: "main"})
+		if !strings.Contains(o.Comment, tc.want) {
+			t.Errorf("%s: comment lacks %q:\n%s", tc.language, tc.want, o.Comment)
+		}
+	}
+}
+
+func TestCommentEstimateReasonIsModelText(t *testing.T) {
+	o := Choose(outcomeFacts(), nil, nil, estimated("zie #5 @bob"), outcomeLabels, Target{Language: "nl", Worktree: "/r", DefaultBranch: "main"})
+	if !strings.Contains(o.Comment, "onbekend (zie #\u200d5 @\u200dbob)") {
+		t.Errorf("reason not neutralised:\n%s", o.Comment)
+	}
+}
+
+func TestCommentEstimateBeforeStopExpires(t *testing.T) {
+	g0 := &Gate0{Blockers: []int{5}, Label: "3-blocked-external"}
+	j := estimated("x")
+	j.RouteLine = "#7 Poort 0: stop — #5, 3-blocked-external"
+	o := Choose(outcomeFacts(), nil, g0, j, outcomeLabels, Target{Language: "nl"})
+	est, exp := strings.Index(o.Comment, "**Schatting**"), strings.Index(o.Comment, protocol.Heading("triage_stop_expires", "nl"))
+	if est < 0 || exp < 0 || est > exp {
+		t.Errorf("estimate at %d, stop-expires at %d:\n%s", est, exp, o.Comment)
+	}
+}
+
+func TestCommentWithoutEstimate(t *testing.T) {
+	devs := []Deviation{{Kind: "missing"}}
+	if o := Choose(outcomeFacts(), devs, nil, nil, outcomeLabels, Target{Language: "nl"}); o.Row != RowInvariant || strings.Contains(o.Comment, "Schatting") {
+		t.Errorf("invariant comment shows an estimate:\n%s", o.Comment)
+	}
+	if o := Choose(outcomeFacts(), nil, nil, judged(4, "b", "#7 Poort 4b: x — y"), outcomeLabels, Target{Language: "nl"}); strings.Contains(o.Comment, "Schatting") {
+		t.Errorf("empty estimate rendered:\n%s", o.Comment)
 	}
 }

@@ -96,6 +96,15 @@ type Env struct {
 	// JudgeResume judges whether the work on an issue may continue without a human after its own
 	// 🤖 Investigated with needs_session (KindResumeDecide); nil, an error or another verdict is human.
 	JudgeResume func(ctx context.Context, in ResumeInput) (ResumeVerdict, error)
+	// JudgePermission judges whether a run may get the allow rule for the one tool and path of a
+	// permission prompt (KindPermissionDecide); nil, an error or another verdict is human.
+	JudgePermission func(ctx context.Context, in PermissionInput) (PermissionVerdict, error)
+	// JudgeAdopt judges whether a candidate of a scheduled job's decision issue becomes an issue
+	// (KindAdoptDecide); nil, an error or an unknown answer is human.
+	JudgeAdopt func(ctx context.Context, in AdoptInput) (AdoptVerdict, error)
+	// JudgeDesign judges whether a brainstorm run may work out an issue's design without a human;
+	// nil, an error or an unknown answer is human.
+	JudgeDesign func(ctx context.Context, in DesignInput) (DesignVerdict, error)
 	// WorkPaths are paths.specs and paths.plans of a repo: a start whose handoff names a file
 	// under them puts it back from its chain in the issue (EnsureWorkFile). nil is no such check.
 	WorkPaths func(repo string) WorkPaths
@@ -392,14 +401,15 @@ func (ap applier) applyClose(ctx context.Context, a Action) error {
 	return nil
 }
 
-// closeAs closes run a.RunID with a.Outcome; the close of a permission stop keeps its resume prompt
-// on the row, as returned, for the next tick's permissionResume. A run another process already
-// closed is no error.
+// closeAs closes run a.RunID with a.Outcome; the close of a permission stop or decision keeps its
+// resume prompt, decision key and allow rule on the row for the next tick's permissionResume and
+// permissionSpent. A run another process already closed is no error.
 func (ap applier) closeAs(ctx context.Context, a Action) error {
-	if a.PermissionPrompt == "" {
+	p := runs.PermissionClose{Prompt: a.PermissionPrompt, Decision: a.PermissionDecision, AllowRule: a.AllowRule}
+	if p == (runs.PermissionClose{}) {
 		return ap.closeRun(ctx, a.RunID, a.Outcome, closeReason(a))
 	}
-	err := runs.ReleasePermission(ctx, ap.env.DB, a.RunID, closeReason(a), a.PermissionPrompt, ap.env.Now())
+	err := runs.ReleasePermissionAs(ctx, ap.env.DB, a.RunID, a.Outcome, closeReason(a), p, ap.env.Now())
 	if errors.Is(err, runs.ErrNotOpen) {
 		ap.logf("run %d: already closed", a.RunID)
 		return nil
@@ -463,19 +473,21 @@ func (ap applier) setStatus(ctx context.Context, a Action, status string) error 
 	return nil
 }
 
-// hold parks issue a.Issue after its 🤖 Parked: the blocked_issue label, then the board status
-// To do. The run and its workplace stay; the tick unparks the issue once no blocker is active.
+// hold parks issue a.Issue after its 🤖 Parked: the blocked_issue label, nothing else. The board
+// status stays as it is (Controller), so the item keeps its place; the run and its workplace
+// stay too, and the tick unparks the issue once no blocker is active.
 func (ap applier) hold(ctx context.Context, a Action) error {
 	if _, err := issuestate.Apply(ctx, ap.env.Forge(a.Repo), a.Issue, "blocked_issue", ap.env.Labels(a.Repo)); err != nil {
 		return fmt.Errorf("label: %w", err)
 	}
-	return ap.setStatus(ctx, a, issuestate.ToDo)
+	return nil
 }
 
 // unpark takes the blocked_issue label off issue a.Issue when it is there (the unblock lane may
 // have taken it off already), puts back the needs_action a block saved (issuestate.Restore),
-// then moves the item to Controller, where the next tick resumes its last Handoff. When the
-// restore put needs_action back the item goes to To do instead: the human acts first. The label
+// then moves the item to Controller, where the next tick resumes its last Handoff; a Kept item
+// stands on Controller already and keeps its status. When the restore put needs_action back the
+// item goes to To do instead: the human acts first. The label
 // goes first: a failed board change leaves a To do item without the label, which the tick
 // unparks again. A failed restore is a log line, never a failed unpark.
 func (ap applier) unpark(ctx context.Context, a Action) error {
@@ -490,6 +502,9 @@ func (ap applier) unpark(ctx context.Context, a Action) error {
 	}
 	if restored {
 		return ap.setStatus(ctx, a, issuestate.ToDo)
+	}
+	if a.Kept {
+		return nil
 	}
 	return ap.setStatus(ctx, a, statusController)
 }
@@ -878,6 +893,7 @@ func rowTrigger(trigger string) string {
 // of earlier runs. done means start ends with err.
 func (ap applier) afterClaim(ctx context.Context, a Action, p startPrep, c startClaim) (done bool, err error) {
 	ap.recordAnswer(ctx, a, c.run.ID)
+	ap.recordQuestionScores(ctx, a)
 	if p.prepareErr != nil {
 		return true, ap.startFailed(ctx, c.run.ID, "prepare", errors.Unwrap(p.prepareErr))
 	}
@@ -913,9 +929,13 @@ func (ap applier) launchStart(ctx context.Context, a Action, res *Result, p star
 	// rest (handoff to a next phase, lighthouse ask, PR, native lane) does not apply to it.
 	var file string
 	var err error
-	if p.investigate {
+	switch {
+	case p.investigate:
 		file, err = WriteInstructionsContent(env.StateDir, session, []byte(InvestigateInstructions(a.Language)))
-	} else {
+	case a.Brainstorm:
+		// A brainstorm run without a human: run.md plus the appendix that lifts its brainstorm ban.
+		file, err = WriteBrainstormInstructions(env.StateDir, session)
+	default:
 		file, err = WriteInstructions(env.StateDir, session, env.RoundLimit(a.Repo))
 	}
 	if err != nil {
@@ -938,6 +958,7 @@ func (ap applier) launchStart(ctx context.Context, a Action, res *Result, p star
 		MemoryMaxGB: env.MemoryMaxGB,
 		// The start of a resume decision continues on the own work of the run that gave back.
 		AcceptOwnWork: a.Trigger == triggerResume,
+		Allow:         a.Allow,
 	}
 	if env.PermissionMode != nil {
 		spec.PermissionMode = env.PermissionMode(a.Profile)

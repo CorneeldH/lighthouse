@@ -86,6 +86,9 @@ type RepoInput struct {
 	// DecisionsErr is why [decisions] could not be read this tick: no decision point of the repo
 	// acts then (the pusher is not started, the run stays open).
 	DecisionsErr string `json:"decisions_err,omitempty"`
+	// AdoptKinds are the scheduled jobs whose candidates the adopt point may decide (decision
+	// Settings.AdoptKinds), read by the tick with Deciders; none plans no adopt_decide.
+	AdoptKinds []string `json:"adopt_kinds,omitempty"`
 }
 
 // Kind is what an action does.
@@ -195,6 +198,7 @@ type Action struct {
 	End        bool         `json:"end,omitempty"`        // end only the claude of run RunID
 	Discard    bool         `json:"discard,omitempty"`    // forget the launch of run RunID
 	ItemID     string       `json:"item_id,omitempty"`    // park, hold, unpark, resume_decide: the board item
+	Kept       bool         `json:"kept,omitempty"`       // unpark: the item stands on Controller already
 	Blockers   []string     `json:"blockers,omitempty"`   // park: "<repo>#<n> (<status>)" per active blocker
 	Worktree   string       `json:"worktree,omitempty"`   // push: the worktree of the run that asked for the push; hands_question: the run's worktree, candidate for a missing path
 	PermitSHA  string       `json:"permit_sha,omitempty"` // push: the SHA a user's answer allowed
@@ -207,6 +211,8 @@ type Action struct {
 	// InvestigatedID is of a resume_decide: the comment id of the own 🤖 Investigated (label
 	// needs_session) the judge decides on; Prompt is then the prompt of the session it may start.
 	InvestigatedID int64 `json:"investigated_id,omitempty"`
+	// AdoptKinds is of an adopt_decide: the scheduled jobs whose candidates the judge decides on.
+	AdoptKinds []string `json:"adopt_kinds,omitempty"`
 	// Decision is a human decision apply posts as a 🤖 Decision before the kind's own work (and
 	// records on the claimed row); a failed post executes nothing. A push on the answer `push`.
 	Decision *decision.Decision `json:"decision,omitempty"`
@@ -243,8 +249,12 @@ type Action struct {
 	// comment id of the 🤖 Vraag, and the created_at of the Vraag (close) or of the answer (a start,
 	// resume, push or push_recover on an answer: or pushanswer: key, whose CommentID is the answer).
 	// apply stores them as a trajectory event; empty on every other action.
-	EventRef string    `json:"event_ref,omitzero"`
-	EventAt  time.Time `json:"event_at,omitzero"`
+	EventRef string `json:"event_ref,omitzero"`
+	// Scores is of a resume on a human answer (#877): the kind the 🤖 Vraag's header names and the
+	// labels of each sub-question the answer names, which apply writes as question scores after
+	// the claim. nil when the header names no single kind or the answer names no sub-question.
+	Scores  *AnswerScores `json:"scores,omitempty"`
+	EventAt time.Time     `json:"event_at,omitzero"`
 	// Detail, RunReturn and TranscriptURL are of a return from the run outcomes
 	// (runCtx.returned): the parts of the detail block (apply renders them with the git stand),
 	// whether it is the return of a run with a session, and the link to its transcript with the
@@ -267,10 +277,25 @@ type Action struct {
 	// path (permissionStop): the resume prompt apply keeps on the closed row (runs.ReleasePermission),
 	// from which the next tick resumes the session (permissionResume).
 	PermissionPrompt string `json:"permission_prompt,omitempty"`
+	// PermissionTool and PermissionPath are of a permission_decide: the tool and the path (as the
+	// tool named it) of the prompt the judge decides on.
+	PermissionTool string `json:"permission_tool,omitempty"`
+	PermissionPath string `json:"permission_path,omitempty"`
+	// PermissionDecision and AllowRule are of the close apply makes of a permission_decide: the
+	// decision key it spent and, for allow, the rule the next tick resumes the session with. Both
+	// ride on the closed row (runs.ReleasePermissionAs); apply sets them, never Decide.
+	PermissionDecision string `json:"permission_decision,omitempty"`
+	AllowRule          string `json:"allow_rule,omitempty"`
+	// Allow are the allow rules of a launch (workplace.LaunchSpec.Allow): the one rule of a resume
+	// after an allow decision (permissionResume), nil for every other launch.
+	Allow []string `json:"allow,omitempty"`
 	// CleanStatus marks a merge in label mode of a PR that closes the issue: apply removes the
 	// status label after the merge. A PR that does not close it (Refs #N) leaves the label, so the
 	// open issue stays in Controller for its close-issue run.
 	CleanStatus bool `json:"clean_status,omitempty"`
+	// Brainstorm marks a start or resume of a brainstorm run without a human (design point): its
+	// instructions are run.md followed by brainstorm_headless.md (WriteBrainstormInstructions).
+	Brainstorm bool `json:"brainstorm,omitempty"`
 }
 
 // Decide is the pure decision of one tick: per repo, per item, first the orphan rule, then
@@ -294,6 +319,7 @@ func Decide(in Input) []Action {
 		}
 		ps = append(ps, decideScheduled(in, repo)...)
 		ps = append(ps, decideStatusCleanup(repo)...)
+		ps = append(ps, decideAdopt(in, repo)...)
 	}
 	slices.SortStableFunc(ps, comparePlanned)
 	wanted := fixPRStarts(ps)
@@ -420,11 +446,17 @@ type planned struct {
 }
 
 // group places an action in the output: 0 without a start or resume (a park, hold or unpark
-// too), 1 a defer, 2 a start, resume or scheduled start, and the judge of a Vraag or of the resume
-// point, which may start or resume a run.
+// too), 1 a defer, 2 a start, resume or scheduled start, and the judge of a Vraag, of the resume
+// point or of the design point, which may start or resume a run.
 func (p planned) group() int {
 	switch p.Kind {
 	case KindStart, KindResume, KindPush, KindScheduledStart, KindQuestionDecide, KindResumeDecide:
+		return 2
+	case KindDesignDecide:
+		// The ceiling's human Decision only gives back; every other design_decide may start a run.
+		if p.Decision != nil && p.Decision.Answer == decision.AnswerHuman {
+			return 0
+		}
 		return 2
 	case KindDefer:
 		return 1
@@ -452,7 +484,8 @@ func comparePlanned(a, b planned) int {
 			return c
 		}
 	}
-	return cmp.Or(strings.Compare(a.Repo, b.Repo), cmp.Compare(a.Issue, b.Issue), strings.Compare(a.Schedule, b.Schedule))
+	// The adopt judge comes last of its repo, after every scheduled finish.
+	return cmp.Or(strings.Compare(a.Repo, b.Repo), cmpBool(a.Kind == KindAdoptDecide, b.Kind == KindAdoptDecide), cmp.Compare(a.Issue, b.Issue), strings.Compare(a.Schedule, b.Schedule))
 }
 
 // cmpBool orders false before true.
@@ -477,7 +510,9 @@ func freesSlot(a Action) bool {
 		return a.Outcome != runs.Parked
 	case KindReturn, KindHandsQuestion, KindFinishInvestigated, KindDecisionQuestion:
 		return a.RunID != 0
-	case KindDone:
+	case KindDone, KindPermissionDecide:
+		// A permission_decide closes its run whatever the verdict: as returned for allow, as the
+		// question for human.
 		return true
 	}
 	return false
@@ -496,7 +531,7 @@ func decideIssue(in Input, repo RepoInput, it Item) []planned {
 	hs := headers(it)
 	base := Action{Repo: repo.Snapshot.Repo, Issue: it.Issue, Language: repo.Language}
 	c := issueCtx{repo: repo, it: it, hs: hs, base: base, now: in.Now, night: in.Night, profileNodes: in.ProfileNodes}
-	return c.awaitInvestigation(c.rules(in))
+	return c.markBrainstorm(c.awaitInvestigation(c.rules(in)))
 }
 
 // rules gives the actions of one item before awaitInvestigation marks its returns (decideIssue).
@@ -524,7 +559,7 @@ func (c issueCtx) rules(in Input) []planned {
 		out = c.controllerRule(out, fix, fixRow)
 	case statusOnHold:
 		// The remnant of the old parking: unparked as before, never set again.
-		if c.ownParked() && !c.active() {
+		if c.ownLegacyParked() && !c.active() {
 			out = append(out, planned{Action: c.board(KindUnpark)})
 		}
 	}
@@ -599,6 +634,9 @@ func (c issueCtx) controllerRule(out []planned, fix *fixPRStart, fixRow runs.Row
 		}
 		return out
 	}
+	if out, done := c.parkedRule(out, fix); done {
+		return out
+	}
 	if fix != nil && !c.active() {
 		return append(out, c.fixPRStartPlanned(fix, fixRow))
 	}
@@ -615,7 +653,10 @@ func (c issueCtx) controllerRule(out []planned, fix *fixPRStart, fixRow runs.Row
 }
 
 // settlesTurn reports whether p gives the issue back or asks a human: a Returned, a hands or
-// decisions-change Question, an investigation's verdict.
+// decisions-change Question, an investigation's verdict. A permission_decide is deliberately not
+// one: only apply knows its verdict, and its allow keeps the issue in Controller, like the close of
+// permissionStop. Its run row is still open in the history next reads, so no rule of next acts on
+// the issue in this tick either way.
 func settlesTurn(p planned) bool {
 	switch p.Kind {
 	case KindReturn, KindHandsQuestion, KindFinishInvestigated, KindDecisionQuestion:
@@ -655,13 +696,13 @@ func (c issueCtx) toDoRule() []planned {
 	return nil
 }
 
-// unparkToDo is the unpark of an open To do item the tick parked itself (its last protocol
-// comment is its own 🤖 Parked) once no blocker is active, with or without the blocked_issue
+// unparkToDo is the unpark of an open To do item a legacy tick parked (its last protocol
+// comment is its own 🤖 Parked without `stays: controller`) once no blocker is active, with or without the blocked_issue
 // label (the unblock lane may have taken it off already). An item with a needs_* or
 // blocked_external label stays: a human holds it, and an unpark would flip it back and forth
 // with the todo of a labelled Controller item.
 func (c issueCtx) unparkToDo() (planned, bool) {
-	if c.it.State != "OPEN" || heldByHuman(c.it.Labels, c.repo.Labels) || !c.ownParked() || c.active() {
+	if c.it.State != "OPEN" || heldByHuman(c.it.Labels, c.repo.Labels) || !c.ownLegacyParked() || c.active() {
 		return planned{}, false
 	}
 	return planned{Action: c.board(KindUnpark)}, true
@@ -1566,7 +1607,8 @@ func formatBytes(n int64) string {
 // help. The first such prompt of a run asks no one: permissionStop stops the session and the next
 // tick resumes it with the path, or the candidates, gather found (#942). Only a run that is itself
 // that resume asks the human for the right path in the answer, and names the run's worktree when
-// the path lies beside it (#759).
+// the path lies beside it (#759). An existing path the agent of the permission point may judge
+// (permissionDecide) goes to that judge instead of the human (#1082).
 func (c runCtx) permission() (Action, bool) {
 	p := c.pendingPermission()
 	if c.maxWait() <= 0 || p == nil || c.in.Now.Sub(p.At) < c.maxWait() {
@@ -1575,8 +1617,11 @@ func (c runCtx) permission() (Action, bool) {
 	if p.Missing && !c.permissionResumed() {
 		return c.permissionStop(p), true
 	}
+	if a, ok := c.permissionDecide(p); ok {
+		return a, true
+	}
 	// The human sets an allow rule and answers: the session must not wait at its prompt meanwhile.
-	a := c.handsQuestion("reason_permission", "`"+p.Tool+"` `"+p.Path+"`", "")
+	a := c.handsQuestion(reasonPermission, permissionArg(p), "")
 	a.Stop = true
 	if p.Missing {
 		a.Hands = "hands_permission_missing"
@@ -1585,6 +1630,14 @@ func (c runCtx) permission() (Action, bool) {
 		}
 	}
 	return a, true
+}
+
+// reasonPermission is the reason of every close on a permission prompt.
+const reasonPermission = "reason_permission"
+
+// permissionArg is the argument of reasonPermission: the tool and the path of prompt p.
+func permissionArg(p *Permission) string {
+	return "`" + p.Tool + "` `" + p.Path + "`"
 }
 
 // permissionResumed reports whether the run is itself the resume of a permission stop: its key is
@@ -1603,7 +1656,7 @@ func (c runCtx) permissionResumed() bool {
 func (c runCtx) permissionStop(p *Permission) Action {
 	a := c.closed(runs.Returned)
 	a.Stop = true
-	a.Reason, a.ReasonArg = "reason_permission", "`"+p.Tool+"` `"+p.Path+"`"
+	a.Reason, a.ReasonArg = reasonPermission, permissionArg(p)
 	a.PermissionPrompt = permissionPrompt(p, c.base.Language)
 	return a
 }
@@ -2375,6 +2428,7 @@ func (c issueCtx) resumeAnswer(q *parsed, ans Comment) (planned, bool) {
 		ref = strconv.FormatInt(ans.ID, 10)
 	}
 	a.Prompt = protocol.AnswerPrompt(q.Comment.Body, ans.Body, ref)
+	a.Scores = answerScores(q, ans)
 	return c.planned(a, parseTime(ans.CreatedAt)), true
 }
 
@@ -2587,6 +2641,10 @@ func (c issueCtx) permissionResume() (planned, bool) {
 	a.TriggerKey = triggerPermission + ":" + strconv.FormatInt(last.ID, 10)
 	a.SessionID, a.Command, a.Branch, a.Cause = last.SessionID, last.Command, last.Branch, last.Cause
 	a.Prompt = last.PermissionPrompt
+	if last.AllowRule != "" {
+		// The rule of an allow decision rides on this one launch only (#1082).
+		a.Allow = []string{last.AllowRule}
+	}
 	return c.planned(a, last.EndedAt), true
 }
 
@@ -2876,6 +2934,9 @@ func (c issueCtx) judgeHandoff(p *parsed, restart, startKey, pushKey string) (pl
 	}
 	a := c.fresh(triggerHandoff, startKey, j.Command, branch)
 	a.CommentID, a.Native, a.Skip = p.Comment.ID, j.Native, skip
+	if j.Verdict == VerdictBrainstorm {
+		return c.designDecide(a, p)
+	}
 	return c.planned(a, p.Time), true
 }
 
@@ -2893,6 +2954,10 @@ func (c issueCtx) handoffVerdict(p *parsed, ho protocol.Handoff, j *Judgement, r
 		// The end command closes this issue; its argument never comes from the comment.
 		j.Command = cmdClose + " " + strconv.Itoa(c.it.Issue)
 	case VerdictBrainstorm:
+		// The agent's design point goes on to the guards; designDecide comes after them.
+		if c.designByAgent() {
+			return planned{}, false, false
+		}
 		return c.returned("reason_needs_brainstorm", ""), true, true
 	case VerdictInteractive:
 		return c.returned("reason_interactive", ""), true, true
@@ -3128,10 +3193,73 @@ func activeBlockers(it Item) []string {
 func (c issueCtx) ownParked() bool { return ownParkedBy(c.hs, c.repo.Snapshot.TokenLogin) }
 
 // ownParkedBy reports whether the last protocol comment of hs (Rebased does not count) is a
-// Parked by login. The precheck (readOwnParked) and decide share it.
+// Parked by login, legacy or not. The precheck (readOwnParked) uses ownLegacyParkedBy.
 func ownParkedBy(hs []parsed, login string) bool {
 	p := lastProtocol(hs)
 	return p != nil && p.Header.Kind == protocol.KindParked && p.Comment.Author == login
+}
+
+// parkedRule handles a parked Controller item whose blocker is done: a human-held one
+// (blocked_external) plans nothing, neither unpark nor start, while that label stands; the
+// others are unparked in place. done is false for any other item.
+func (c issueCtx) parkedRule(out []planned, fix *fixPRStart) (_ []planned, done bool) {
+	if fix == nil && !c.active() && c.parkedHeldExternal() {
+		return out, true
+	}
+	if p, ok := c.keptUnpark(fix); ok {
+		return append(out, p), true
+	}
+	return out, false
+}
+
+// keptUnpark takes the blocked_issue label off an item the tick parked on Controller once its
+// blocker is done. The Handoff starts in the tick after, when the label is gone and the change
+// has moved the fingerprint.
+func (c issueCtx) keptUnpark(fix *fixPRStart) (planned, bool) {
+	if fix != nil || c.active() || !c.parkedOnController() {
+		return planned{}, false
+	}
+	a := c.board(KindUnpark)
+	a.Kept = true
+	return planned{Action: a}, true
+}
+
+// parkedOnController reports whether the tick parked this item and left it on Controller: the
+// blocked_issue label stands on an item with its own Parked, and no human holds it
+// (blocked_external).
+func (c issueCtx) parkedOnController() bool {
+	return c.parkedLabelOwn() && !c.hasExternal()
+}
+
+// parkedHeldExternal is parkedLabelOwn on an item a human holds with blocked_external.
+func (c issueCtx) parkedHeldExternal() bool {
+	return c.parkedLabelOwn() && c.hasExternal()
+}
+
+// parkedLabelOwn reports whether the blocked_issue label stands on a Controller item with its own
+// Parked.
+func (c issueCtx) parkedLabelOwn() bool {
+	l := c.repo.Labels
+	return c.it.Status == statusController && l.BlockedIssue != "" &&
+		slices.Contains(c.it.Labels, l.BlockedIssue) && c.ownParked()
+}
+
+// hasExternal reports whether the blocked_external label stands on the item.
+func (c issueCtx) hasExternal() bool {
+	l := c.repo.Labels.BlockedExternal
+	return l != "" && slices.Contains(c.it.Labels, l)
+}
+
+// ownLegacyParked is ownParked for a Parked without `stays: controller`: the old parking, which
+// moved the item to To do. A Parked that stays on Controller is no reason to unpark.
+func (c issueCtx) ownLegacyParked() bool {
+	return ownLegacyParkedBy(c.hs, c.repo.Snapshot.TokenLogin)
+}
+
+// ownLegacyParkedBy reports whether the last protocol comment of hs is a Parked by login that
+// lacks `stays: controller`.
+func ownLegacyParkedBy(hs []parsed, login string) bool {
+	return ownParkedBy(hs, login) && !protocol.ParkedStaysOnController(lastProtocol(hs).Header)
 }
 
 // lastProtocol returns the last protocol comment that is no Rebased and no Decision, nil when

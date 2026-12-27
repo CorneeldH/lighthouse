@@ -39,6 +39,9 @@ hook cannot check, it blocks with `COULD NOT CHECK`, or says so where it never b
   `LIGHTHOUSE_TELEMETRY_COLLECT=off`. Never blocks and opens no database; an error is one line in
   `<state>/telemetry/hook.log`. A controller run writes both in `<state>/runs/<session>/`, the one
   part of the state directory the devcontainer mounts writable.
+- `session-chain-check` (`run.sh session-chain-check`) — SessionStart and PreToolUse `Skill`. A base hook (no stand, no
+  override): records the chain skill and the branch of a session in a window sidecar in the state directory, so
+  interactive reviews and lanes can be told apart in the telemetry. Never blocks; a failure is one `COULD NOT CHECK` line.
 - `memory-gate` (`run.sh memory-gate`) — PreToolUse `Edit|Write` and `Bash`. Blocks a write into a Claude Code
   auto-memory directory by a `permissionDecision` deny with exit 0; reading stays free. Not in `blocking`.
 - `worktree-check` (`run.sh worktree-check`) — PreToolUse `Edit|Write`. Blocks (exit 2) a write into the
