@@ -28,7 +28,7 @@ func (r *round) target(ctx context.Context, g *repoGather, f tri.Facts, devs []t
 		return tri.Target{}, err
 	}
 	t := tri.Target{Language: repo.Language, Worktree: repo.Dir, DefaultBranch: repo.DefaultBranch,
-		WaitForNight: repo.Triage.WaitForNight, Repo: repo.Slug, OpenRunIssues: ids}
+		WaitForNight: repo.Triage.WaitForNight, Repo: repo.Slug, OpenRunIssues: ids, Parked: parkedIssues(g, repo.Labels)}
 	if tri.RowOf(f, devs, g0, j, repo.Labels, t) == tri.RowDesign {
 		t.Design, t.DesignReason = r.designDecision(ctx, g, f, j, t)
 	}

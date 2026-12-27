@@ -13,6 +13,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/CorneeldH/lighthouse/internal/config"
 	"github.com/CorneeldH/lighthouse/internal/decision"
 	"github.com/CorneeldH/lighthouse/internal/dispatch"
 	"github.com/CorneeldH/lighthouse/internal/flock"
@@ -613,6 +614,18 @@ func openRunIssues(ctx context.Context, g *repoGather) (map[int]bool, error) {
 		ids[o.Issue] = true
 	}
 	return ids, nil
+}
+
+// parkedIssues are the issues of the repo on Controller that carry the blocked_issue label of l,
+// from the board read of the round: a tick parked them, so no run works on them.
+func parkedIssues(g *repoGather, l repoconfig.Labels) map[int]bool {
+	parked := map[int]bool{}
+	for n, it := range g.board {
+		if it.EffectiveStatus() == config.ControllerStatusOption && slices.Contains(it.Labels, l.BlockedIssue) {
+			parked[n] = true
+		}
+	}
+	return parked
 }
 
 // errChanged is the recheck finding a change: apply then writes nothing.

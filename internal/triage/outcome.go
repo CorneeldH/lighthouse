@@ -47,6 +47,7 @@ type Target struct {
 	WaitForNight                      bool
 	Repo                              string       // owner/name of this repo, to tell its blockers from those elsewhere
 	OpenRunIssues                     map[int]bool // issues of this repo with an open run
+	Parked                            map[int]bool // issues of this repo on Controller with blocked_issue: parked by a tick, not active
 	// Design is the decision on point design for gate 4c, nil when the agent was not asked (the
 	// decider is human). AnswerHeadless hands off a brainstorm run without a human when
 	// DesignHeadlessOK holds; any other answer keeps today's RowDesign with DesignReason as advice.
@@ -281,8 +282,12 @@ func activeSoleBlocker(bs []forge.Blocker, t Target) bool {
 }
 
 // SoleActive is the exception of #1004 for issuestate.MayActivate: a lone active blocker is on
-// Controller or has an open run in this repo.
+// Controller or has an open run in this repo. A blocker of this repo that a tick parked on Controller
+// (blocked_issue, in Parked) is not active: nothing runs on it.
 func (t Target) SoleActive(b forge.Blocker) bool {
+	if b.Repo == t.Repo && t.Parked[b.Issue] {
+		return false
+	}
 	return issuestate.SoleActiveIn(t.Repo, t.OpenRunIssues)(b)
 }
 

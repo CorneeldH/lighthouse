@@ -473,19 +473,21 @@ func (ap applier) setStatus(ctx context.Context, a Action, status string) error 
 	return nil
 }
 
-// hold parks issue a.Issue after its 🤖 Parked: the blocked_issue label, then the board status
-// To do. The run and its workplace stay; the tick unparks the issue once no blocker is active.
+// hold parks issue a.Issue after its 🤖 Parked: the blocked_issue label, nothing else. The board
+// status stays as it is (Controller), so the item keeps its place; the run and its workplace
+// stay too, and the tick unparks the issue once no blocker is active.
 func (ap applier) hold(ctx context.Context, a Action) error {
 	if _, err := issuestate.Apply(ctx, ap.env.Forge(a.Repo), a.Issue, "blocked_issue", ap.env.Labels(a.Repo)); err != nil {
 		return fmt.Errorf("label: %w", err)
 	}
-	return ap.setStatus(ctx, a, issuestate.ToDo)
+	return nil
 }
 
 // unpark takes the blocked_issue label off issue a.Issue when it is there (the unblock lane may
 // have taken it off already), puts back the needs_action a block saved (issuestate.Restore),
-// then moves the item to Controller, where the next tick resumes its last Handoff. When the
-// restore put needs_action back the item goes to To do instead: the human acts first. The label
+// then moves the item to Controller, where the next tick resumes its last Handoff; a Kept item
+// stands on Controller already and keeps its status. When the restore put needs_action back the
+// item goes to To do instead: the human acts first. The label
 // goes first: a failed board change leaves a To do item without the label, which the tick
 // unparks again. A failed restore is a log line, never a failed unpark.
 func (ap applier) unpark(ctx context.Context, a Action) error {
@@ -500,6 +502,9 @@ func (ap applier) unpark(ctx context.Context, a Action) error {
 	}
 	if restored {
 		return ap.setStatus(ctx, a, issuestate.ToDo)
+	}
+	if a.Kept {
+		return nil
 	}
 	return ap.setStatus(ctx, a, statusController)
 }

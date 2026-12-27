@@ -38,11 +38,11 @@ open blokkeerder heeft. Een issue met een `needs_*`-label gaat nooit via triage 
 krijgt een oordeel over poort 1 t/m 4, en alleen de comment met `— blocker #<x> open` volgt, de
 status blijft `To do`. Eén uitzondering: zo'n geblokkeerd issue gaat toch naar `Controller` als het
 poort 2, 4a of 4b haalt, headless is, een prioriteit heeft (`PrioWeight > 0`), geen `needs_*`-label
-draagt, een vertrouwde auteur heeft, en precies één open blokkeerder heeft die al *actief* is. Actief
+draagt, een vertrouwde auteur heeft, en precies één open blokkeerder heeft die al *actief* is. Een blokkeerder die de tick zelf parkeerde (op `Controller` met het label `blocked_issue`) is niet actief: er draait niets op. Actief
 is een blokkeerder met de boardstatus `Controller`, of met een open run in dezelfde repo; de boardstatus `In
 progress` telt op zichzelf niet (een open run van de blokkeerder in deze repo wel). Het blokkadelabel blijft staan, er volgt altijd een `🤖 Handoff` (ook bij
 `wait_for_night = false`), en het issue telt mee in `max_forwarded`. De tick parkeert zo'n
-doorzetting zolang de blokkeerder actief is en zet het issue terug naar `Controller` zodra die
+doorzetting zolang de blokkeerder actief is en laat het issue op `Controller` staan en haalt het label weg zodra die
 klaar is. Poort 0 is alleen nog `blocked_external` of een blokkadelabel zonder open
 relatie (lapsed, unlinked); die houden hun status en krijgen alleen de comment, net als poort 1.
 Poort 4c krijgt de comment met ontwerpvragen, elk met opties en een aanbevolen optie, en het label
@@ -204,7 +204,8 @@ ontbreekt anders.
   eerst terug op `To do`: zonder 🤖-comment start de volgende tick het anders meteen, ook buiten
   het nachtvenster. Verwijder daarna de triage-comment, en ook de `🤖 Handoff` als die er staat.
 - **Zelf oppakken:** zet eerst de status terug naar `To do`, en start dan
-  `/lighthouse-start-issue`. Anders start de dispatcher er 's nachts een run naast.
+  `/lighthouse-start-issue`. Een geparkeerd issue op `Controller` (met `blocked_issue`) pakt
+  `board-start` buiten een controller-run zelf op, zonder de status eerst terug te zetten. Anders start de dispatcher er 's nachts een run naast.
 
 ## De rem
 

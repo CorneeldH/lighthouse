@@ -169,3 +169,9 @@ func ParseHeader(body string) (Header, bool) {
 	}
 	return header, true
 }
+
+// ParkedStaysOnController reports whether a `🤖 Parked` header carries `stays: controller`: the
+// issue stays on Controller while parked. A comment without it is a legacy one, from before the key.
+func ParkedStaysOnController(h Header) bool {
+	return h.Fields["stays"] == "controller"
+}

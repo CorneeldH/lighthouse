@@ -198,6 +198,7 @@ type Action struct {
 	End        bool         `json:"end,omitempty"`        // end only the claude of run RunID
 	Discard    bool         `json:"discard,omitempty"`    // forget the launch of run RunID
 	ItemID     string       `json:"item_id,omitempty"`    // park, hold, unpark, resume_decide: the board item
+	Kept       bool         `json:"kept,omitempty"`       // unpark: the item stands on Controller already
 	Blockers   []string     `json:"blockers,omitempty"`   // park: "<repo>#<n> (<status>)" per active blocker
 	Worktree   string       `json:"worktree,omitempty"`   // push: the worktree of the run that asked for the push; hands_question: the run's worktree, candidate for a missing path
 	PermitSHA  string       `json:"permit_sha,omitempty"` // push: the SHA a user's answer allowed
@@ -558,7 +559,7 @@ func (c issueCtx) rules(in Input) []planned {
 		out = c.controllerRule(out, fix, fixRow)
 	case statusOnHold:
 		// The remnant of the old parking: unparked as before, never set again.
-		if c.ownParked() && !c.active() {
+		if c.ownLegacyParked() && !c.active() {
 			out = append(out, planned{Action: c.board(KindUnpark)})
 		}
 	}
@@ -633,6 +634,9 @@ func (c issueCtx) controllerRule(out []planned, fix *fixPRStart, fixRow runs.Row
 		}
 		return out
 	}
+	if out, done := c.parkedRule(out, fix); done {
+		return out
+	}
 	if fix != nil && !c.active() {
 		return append(out, c.fixPRStartPlanned(fix, fixRow))
 	}
@@ -692,13 +696,13 @@ func (c issueCtx) toDoRule() []planned {
 	return nil
 }
 
-// unparkToDo is the unpark of an open To do item the tick parked itself (its last protocol
-// comment is its own 🤖 Parked) once no blocker is active, with or without the blocked_issue
+// unparkToDo is the unpark of an open To do item a legacy tick parked (its last protocol
+// comment is its own 🤖 Parked without `stays: controller`) once no blocker is active, with or without the blocked_issue
 // label (the unblock lane may have taken it off already). An item with a needs_* or
 // blocked_external label stays: a human holds it, and an unpark would flip it back and forth
 // with the todo of a labelled Controller item.
 func (c issueCtx) unparkToDo() (planned, bool) {
-	if c.it.State != "OPEN" || heldByHuman(c.it.Labels, c.repo.Labels) || !c.ownParked() || c.active() {
+	if c.it.State != "OPEN" || heldByHuman(c.it.Labels, c.repo.Labels) || !c.ownLegacyParked() || c.active() {
 		return planned{}, false
 	}
 	return planned{Action: c.board(KindUnpark)}, true
@@ -3189,10 +3193,73 @@ func activeBlockers(it Item) []string {
 func (c issueCtx) ownParked() bool { return ownParkedBy(c.hs, c.repo.Snapshot.TokenLogin) }
 
 // ownParkedBy reports whether the last protocol comment of hs (Rebased does not count) is a
-// Parked by login. The precheck (readOwnParked) and decide share it.
+// Parked by login, legacy or not. The precheck (readOwnParked) uses ownLegacyParkedBy.
 func ownParkedBy(hs []parsed, login string) bool {
 	p := lastProtocol(hs)
 	return p != nil && p.Header.Kind == protocol.KindParked && p.Comment.Author == login
+}
+
+// parkedRule handles a parked Controller item whose blocker is done: a human-held one
+// (blocked_external) plans nothing, neither unpark nor start, while that label stands; the
+// others are unparked in place. done is false for any other item.
+func (c issueCtx) parkedRule(out []planned, fix *fixPRStart) (_ []planned, done bool) {
+	if fix == nil && !c.active() && c.parkedHeldExternal() {
+		return out, true
+	}
+	if p, ok := c.keptUnpark(fix); ok {
+		return append(out, p), true
+	}
+	return out, false
+}
+
+// keptUnpark takes the blocked_issue label off an item the tick parked on Controller once its
+// blocker is done. The Handoff starts in the tick after, when the label is gone and the change
+// has moved the fingerprint.
+func (c issueCtx) keptUnpark(fix *fixPRStart) (planned, bool) {
+	if fix != nil || c.active() || !c.parkedOnController() {
+		return planned{}, false
+	}
+	a := c.board(KindUnpark)
+	a.Kept = true
+	return planned{Action: a}, true
+}
+
+// parkedOnController reports whether the tick parked this item and left it on Controller: the
+// blocked_issue label stands on an item with its own Parked, and no human holds it
+// (blocked_external).
+func (c issueCtx) parkedOnController() bool {
+	return c.parkedLabelOwn() && !c.hasExternal()
+}
+
+// parkedHeldExternal is parkedLabelOwn on an item a human holds with blocked_external.
+func (c issueCtx) parkedHeldExternal() bool {
+	return c.parkedLabelOwn() && c.hasExternal()
+}
+
+// parkedLabelOwn reports whether the blocked_issue label stands on a Controller item with its own
+// Parked.
+func (c issueCtx) parkedLabelOwn() bool {
+	l := c.repo.Labels
+	return c.it.Status == statusController && l.BlockedIssue != "" &&
+		slices.Contains(c.it.Labels, l.BlockedIssue) && c.ownParked()
+}
+
+// hasExternal reports whether the blocked_external label stands on the item.
+func (c issueCtx) hasExternal() bool {
+	l := c.repo.Labels.BlockedExternal
+	return l != "" && slices.Contains(c.it.Labels, l)
+}
+
+// ownLegacyParked is ownParked for a Parked without `stays: controller`: the old parking, which
+// moved the item to To do. A Parked that stays on Controller is no reason to unpark.
+func (c issueCtx) ownLegacyParked() bool {
+	return ownLegacyParkedBy(c.hs, c.repo.Snapshot.TokenLogin)
+}
+
+// ownLegacyParkedBy reports whether the last protocol comment of hs is a Parked by login that
+// lacks `stays: controller`.
+func ownLegacyParkedBy(hs []parsed, login string) bool {
+	return ownParkedBy(hs, login) && !protocol.ParkedStaysOnController(lastProtocol(hs).Header)
 }
 
 // lastProtocol returns the last protocol comment that is no Rebased and no Decision, nil when
