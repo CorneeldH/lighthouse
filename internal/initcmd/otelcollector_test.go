@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -41,6 +42,17 @@ func newOT(t *testing.T, content string) *otRun {
 		}
 	}
 	return r
+}
+
+// tomlString is a TOML basic string: a TMPDIR such as `lh link\x` holds a backslash.
+func tomlString(s string) string { return strconv.Quote(s) }
+
+// unitArg is a word of ExecStart= as the unit writes it: quoted when it holds a space or backslash.
+func unitArg(s string) string {
+	if strings.ContainsAny(s, " \"\\;") {
+		return strconv.Quote(s)
+	}
+	return s
 }
 
 func userEnv(endpoint, protocol string, names ...string) func() (string, string, []string, error) {
@@ -235,7 +247,7 @@ func TestOfferOtelCollector_SetsTelemetryOtelDirAndCreatesDir0700(t *testing.T) 
 
 func TestOfferOtelCollector_ExistingOtelDirIsKept(t *testing.T) {
 	own := filepath.Join(t.TempDir(), "mine")
-	r := newOT(t, hostBase+"[telemetry]\notel_dir = \""+own+"\"\n")
+	r := newOT(t, hostBase+"[telemetry]\notel_dir = "+tomlString(own)+"\n")
 	r.offer(t, "y\n", nil)
 	tel, err := hostconfig.LoadTelemetry(r.path)
 	if err != nil || tel.OtelDir != own {
@@ -401,7 +413,7 @@ func TestOffer_SystemdWritesUnitAndShowsEnableCommand(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	mustContain(t, "unit", string(b), "ExecStart="+otelFakeBin+" --config="+filepath.Join(r.dir, otelConfigName), "otelcol.env")
+	mustContain(t, "unit", string(b), "ExecStart="+otelFakeBin+" "+unitArg("--config="+filepath.Join(r.dir, otelConfigName)), "otelcol.env")
 	mustContain(t, "out", r.out.String(), otelEnableCmd)
 }
 
@@ -454,7 +466,7 @@ func TestOfferOtelCollector_EndpointWithSecretIsNeverPrintedOrForwarded(t *testi
 func enabledOT(t *testing.T, extra string) *otRun {
 	t.Helper()
 	r := newOT(t, "")
-	body := hostBase + "[telemetry]\notel_dir = \"" + filepath.Join(r.dir, "otel") + "\"\n\n" + otelTableHeader + "\n" + extra
+	body := hostBase + "[telemetry]\notel_dir = " + tomlString(filepath.Join(r.dir, "otel")) + "\n\n" + otelTableHeader + "\n" + extra
 	if err := os.WriteFile(r.path, []byte(body), 0o600); err != nil {
 		t.Fatal(err)
 	}

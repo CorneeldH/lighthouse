@@ -276,8 +276,7 @@ The `adopt` point (#1083): the action is repo-level, with no issue and no slot. 
 - A timer or process per scheduled job: it bypasses the workplace and the brake. Fix-pr or a resume for a scheduled run: a fresh start next period is simpler.
 - Freeing a slot only after a successful stop: it couples every start to its closing run. The pusher inline in the tick: a review takes minutes and the token would live in the tick.
 - The tick spotting unpushed workflow commits itself: guesswork; `next: push-workflows` is explicit. A run declaring that a workflow fits the intent: the run would judge its own work.
-- The answer classifier before the git check: `ok` on a pushed SHA would run the pusher for nothing.
-- Stored waiting-time columns per trajectory (a second store of what `runs` already knows), or reading a run's cause back from its stored prompt (the prompt text would become a storage format).
+- The answer classifier before the git check: `ok` on a pushed SHA would run the pusher for nothing. Stored waiting-time columns per trajectory (a second store of what `runs` already knows), or reading a run's cause back from its stored prompt (the prompt text would become a storage format).
 - A `seen_at` column or notification table for failed scheduled runs: a forgotten close path would fail silently; the unseen list is a query over `runs`.
 - Workspace cleanup inside the pure decide: decide runs only for a due repo.
 
