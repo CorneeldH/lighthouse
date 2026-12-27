@@ -425,8 +425,7 @@
   "host.scan_memory_max",
   "host.scan_cpu_quota",
   "host.gate_slots",
-  "host.gate_min_mem_available_gb",
-  "host.gate_min_swap_free_gb"
+  "host.gate_min_mem_available_gb"
  ],
  "option_prefixes": [
   "forge.board.status_options.",

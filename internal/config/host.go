@@ -30,7 +30,10 @@ type Host struct {
 	ScanCPUQuota          *string
 	GateSlots             *int64
 	GateMinMemAvailableGB *float64
-	GateMinSwapFreeGB     *float64
+
+	// RemovedKeys are keys of [host] that lighthouse no longer reads but host.toml still has,
+	// whatever their value or type.
+	RemovedKeys []string
 }
 
 // hostKeys are the keys `host.<key>` may name.
@@ -43,7 +46,6 @@ var hostKeys = []string{
 	"host.scan_cpu_quota",
 	"host.gate_slots",
 	"host.gate_min_mem_available_gb",
-	"host.gate_min_swap_free_gb",
 }
 
 // hostKinds is the kind of every key of hostKeys, as readIdentity, readScanLimits and readGate
@@ -57,7 +59,6 @@ var hostKinds = map[string]string{
 	"host.scan_cpu_quota":            "str",
 	"host.gate_slots":                "int",
 	"host.gate_min_mem_available_gb": "float",
-	"host.gate_min_swap_free_gb":     "float",
 }
 
 // HostKeys is every key of [host] that LoadHost reads, as `host.<key>` with its kind ("str",
@@ -79,6 +80,24 @@ func hostPath() (string, error) {
 		return "", errf("host.toml not found: no home directory")
 	}
 	return p, nil
+}
+
+// removedHostKeys are keys of [host] that lighthouse no longer reads. LoadHost accepts them with
+// any value and lists them in Host.RemovedKeys, so a caller can tell the host to delete them.
+var removedHostKeys = []string{"gate_min_swap_free_gb"}
+
+// HostRemovedKeys lists the removed keys of [host] that this machine's host.toml still has. A
+// missing, unreadable or invalid host.toml yields nil, nil: the notice is a courtesy, never a failure.
+func HostRemovedKeys() ([]string, error) {
+	path, err := hostPath()
+	if err != nil {
+		return nil, nil
+	}
+	h, err := LoadHost(path)
+	if err != nil {
+		return nil, nil
+	}
+	return h.RemovedKeys, nil
 }
 
 // LoadHost reads and validates one host.toml.
@@ -154,7 +173,7 @@ func (h *Host) readScanLimits(host map[string]any, p string) (err error) {
 	return err
 }
 
-// readGate reads host.gate_slots, gate_min_mem_available_gb and gate_min_swap_free_gb.
+// readGate reads host.gate_slots, and gate_min_mem_available_gb, and notes the removed keys.
 func (h *Host) readGate(host map[string]any, p string) (err error) {
 	if v, ok := host["gate_slots"]; ok {
 		n, isInt := v.(int64)
@@ -166,8 +185,12 @@ func (h *Host) readGate(host map[string]any, p string) (err error) {
 	if h.GateMinMemAvailableGB, err = positiveNumber(p, host, "gate_min_mem_available_gb"); err != nil {
 		return err
 	}
-	h.GateMinSwapFreeGB, err = positiveNumber(p, host, "gate_min_swap_free_gb")
-	return err
+	for _, key := range removedHostKeys {
+		if _, ok := host[key]; ok {
+			h.RemovedKeys = append(h.RemovedKeys, key)
+		}
+	}
+	return nil
 }
 
 // hostAddress reports whether s is a dotted IPv4 address a host can have: not unspecified,
@@ -301,10 +324,8 @@ func HostValue(key string) (string, error) {
 			return "", notSet(key)
 		}
 		return strconv.FormatInt(*h.GateSlots, 10), nil
-	case "host.gate_min_mem_available_gb":
-		return optFloat(key, h.GateMinMemAvailableGB)
 	default:
-		return optFloat(key, h.GateMinSwapFreeGB)
+		return optFloat(key, h.GateMinMemAvailableGB)
 	}
 }
 

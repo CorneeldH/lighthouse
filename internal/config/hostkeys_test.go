@@ -20,7 +20,6 @@ func TestHostKeysKinds(t *testing.T) {
 		"host.scan_cpu_quota":            "str",
 		"host.gate_slots":                "int",
 		"host.gate_min_mem_available_gb": "float",
-		"host.gate_min_swap_free_gb":     "float",
 	}
 	if got := HostKeys(); !maps.Equal(got, want) {
 		t.Errorf("HostKeys() = %v, want %v", got, want)
@@ -42,7 +41,6 @@ func TestHostKeysCoverLoadHost(t *testing.T) {
 		"host.scan_cpu_quota":            `"200%"`,
 		"host.gate_slots":                `2`,
 		"host.gate_min_mem_available_gb": `1.5`,
-		"host.gate_min_swap_free_gb":     `1`,
 	}
 	var b strings.Builder
 	b.WriteString("[host]\n")
@@ -63,6 +61,10 @@ func TestHostKeysCoverLoadHost(t *testing.T) {
 	}
 	v := reflect.ValueOf(*h)
 	for i := range v.NumField() {
+		// RemovedKeys is filled from removedHostKeys, not from HostKeys: no key of HostKeys is removed.
+		if v.Type().Field(i).Name == "RemovedKeys" {
+			continue
+		}
 		if v.Field(i).IsZero() {
 			t.Errorf("Host.%s stays zero: its key is missing from HostKeys", v.Type().Field(i).Name)
 		}

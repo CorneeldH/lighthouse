@@ -1680,16 +1680,6 @@
               "readers": [
                 "internal/commitgate/gate.go"
               ]
-            },
-            {
-              "key": "host.gate_min_swap_free_gb",
-              "level": "advanced",
-              "required": "no",
-              "about": "The minimum SwapFree in GiB before the test gate starts a run.",
-              "example": 4,
-              "readers": [
-                "internal/commitgate/gate.go"
-              ]
             }
           ]
         },
