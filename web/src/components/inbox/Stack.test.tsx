@@ -475,14 +475,14 @@ describe('Needs session outside the milestone focus', () => {
     expect(region(SESSION).textContent).not.toMatch(/Nothing in the selected repos/)
   })
 
-  describe('Klopt niet', () => {
+  describe('Contradictions', () => {
     const f = { rule: 'blocker-open', issue: 9, repo: 'o/r', reason: 'De blocker is dicht.', fix: 'lighthouse unblock 9' }
 
     it('shows a finding with its issue, rule, reason and a copyable fix, as the third panel next to Needs session', async () => {
       stubInbox({ needs_action: [], needs_session: [{ ...base }], contradictions: [f] })
       renderStacks()
       await loaded()
-      const stack = region(/^Klopt niet$/)
+      const stack = region(/^Contradictions$/)
       expect(within(stack).getByRole('link', { name: 'o/r#9' })).toBeTruthy()
       expect(within(stack).getByText('blocker-open')).toBeTruthy()
       expect(within(stack).getByText('De blocker is dicht.')).toBeTruthy()
@@ -494,7 +494,7 @@ describe('Needs session outside the milestone focus', () => {
       stubInbox({ needs_action: [], needs_session: [{ ...base }], contradictions: [{ ...f, fix: '' }] })
       renderStacks()
       await loaded()
-      const stack = region(/^Klopt niet$/)
+      const stack = region(/^Contradictions$/)
       expect(within(stack).queryByRole('button', { name: 'Copy command' })).toBeNull()
       expect(stack.querySelector('code')).toBeNull()
     })
@@ -503,7 +503,7 @@ describe('Needs session outside the milestone focus', () => {
       stubInbox({ needs_action: [], needs_session: [], contradictions: null, contradictions_unchecked: null })
       renderStacks()
       await loaded()
-      expect(screen.queryByRole('region', { name: /^Klopt niet$/ })).toBeNull()
+      expect(screen.queryByRole('region', { name: /^Contradictions$/ })).toBeNull()
       expect(screen.queryByText(/niet gecontroleerd/)).toBeNull()
     })
 
@@ -512,7 +512,7 @@ describe('Needs session outside the milestone focus', () => {
       renderStacks()
       await loaded()
       expect(screen.getByText(/niet gecontroleerd: blocker-open — forge onbereikbaar/)).toBeTruthy()
-      expect(screen.queryByRole('region', { name: /^Klopt niet$/ })).toBeNull()
+      expect(screen.queryByRole('region', { name: /^Contradictions$/ })).toBeNull()
     })
 
     it('hides the findings of a repo that is switched off', async () => {
@@ -520,7 +520,7 @@ describe('Needs session outside the milestone focus', () => {
       localStorage.setItem('lighthouse.repos', JSON.stringify({ hidden: ['o/a'] }))
       renderStacks()
       await loaded()
-      expect(screen.queryByRole('region', { name: /^Klopt niet$/ })).toBeNull()
+      expect(screen.queryByRole('region', { name: /^Contradictions$/ })).toBeNull()
     })
   })
 })

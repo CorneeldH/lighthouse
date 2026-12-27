@@ -19,7 +19,7 @@ import (
 func newInboxCommand(env overviewEnv) *cobra.Command {
 	return newOverviewCommand(env, "inbox", "List what waits on you: needs action, needs session and milestones without open issues",
 		"The same groups as GET /api/inbox (needs action, needs session, milestones without open issues and\n"+
-			"the stack \"Klopt niet\": issues that contradict themselves, with the rules that could not be\n"+
+			"the stack \"Contradictions\": issues that contradict themselves, with the rules that could not be\n"+
 			"measured), read from the forge without a running serve. A failed read of the overview or of the\n"+
 			"planning fails the command: it never prints an empty stack for half of the data. A repo whose\n"+
 			"contradictions cannot be read gives one unchecked line \"all\" (lezing mislukt), as the server\n"+
@@ -65,7 +65,7 @@ func loadInbox(ctx context.Context, served serveForge) (inbox.InboxBody, error) 
 	return withContradictions(ctx, served, body), nil
 }
 
-// withContradictions adds the stack "Klopt niet", read fresh like the rest. The open runs come
+// withContradictions adds the stack "Contradictions", read fresh like the rest. The open runs come
 // from the runs database of the default path; without a readable one those rules are unchecked.
 // A repo whose read fails, or that did not open, gives one Unchecked "all", as in the server.
 func withContradictions(ctx context.Context, served serveForge, body inbox.InboxBody) inbox.InboxBody {
@@ -107,12 +107,12 @@ func writeInbox(out io.Writer, body inbox.InboxBody) error {
 	return writeContradictionsStack(out, body.Contradictions, body.ContradictionsUnchecked)
 }
 
-// writeContradictionsStack prints the stack "Klopt niet" (a heading, per finding "#nr  rule  reason"
+// writeContradictionsStack prints the stack "Contradictions" (a heading, per finding "#nr  rule  reason"
 // and under it "herstel: fix"; no heading without findings), then every unchecked rule as "niet
 // gecontroleerd: ...", also without findings. Several repos get their slug in front.
 func writeContradictionsStack(out io.Writer, findings []contradiction.Finding, unchecked []contradiction.Unchecked) error {
 	if len(findings) > 0 {
-		if _, err := fmt.Fprintf(out, "Klopt niet (%d)\n", len(findings)); err != nil {
+		if _, err := fmt.Fprintf(out, "Contradictions (%d)\n", len(findings)); err != nil {
 			return err
 		}
 	}

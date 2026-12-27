@@ -51,7 +51,7 @@ const (
 type inboxFake struct {
 	forge.Forge
 	empty       bool
-	contradict  bool // an open issue in a closed milestone, a finding of the stack Klopt niet
+	contradict  bool // an open issue in a closed milestone, a finding of the stack Contradictions
 	ranked      bool // a ranked milestone, so the needs_session issue without one falls outside the focus
 	overviewErr error
 	planningErr error
@@ -157,7 +157,7 @@ func TestInboxCommandText(t *testing.T) {
 			"o/r milestone #5 Pad B https://h/m/5\n" +
 			"  - HR chain runs\n" + inboxNoBoard},
 		{"empty", &inboxFake{empty: true}, "Needs action (0)\nno items\nNeeds session (0)\nno items\nMilestones without open issues (0)\nno items\n" + inboxNoBoard},
-		{"stack Klopt niet", &inboxFake{contradict: true}, "Needs action (2)\n" +
+		{"stack Contradictions", &inboxFake{contradict: true}, "Needs action (2)\n" +
 			"o/r#7 Pick one ? A of B?\n" +
 			"o/r#8 Too big returned: too big\n" +
 			"Needs session (1)\n" +
@@ -165,7 +165,7 @@ func TestInboxCommandText(t *testing.T) {
 			"Milestones without open issues (1)\n" +
 			"o/r milestone #5 Pad B https://h/m/5\n" +
 			"  - HR chain runs\n" +
-			"Klopt niet (1)\n" +
+			"Contradictions (1)\n" +
 			"#10  closed-milestone  Open issue in een gesloten milestone.\n" +
 			"       herstel: lighthouse forge issue edit 10 --milestone <open milestone>\n" + inboxNoBoard},
 		{"outside the milestone focus", &inboxFake{ranked: true}, "Needs action (2)\n" +
@@ -199,7 +199,7 @@ func TestWriteContradictionsStackUnchecked(t *testing.T) {
 		want     string
 	}{
 		{"unchecked only", nil, "niet gecontroleerd: r3 — no\n"},
-		{"both", findings, "Klopt niet (1)\n#5  r1  why\n       herstel: do it\nniet gecontroleerd: r3 — no\n"},
+		{"both", findings, "Contradictions (1)\n#5  r1  why\n       herstel: do it\nniet gecontroleerd: r3 — no\n"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

@@ -51,7 +51,7 @@ describe('CleanupList', () => {
     const path = screen.getByText('/w/ws-1')
     expect(path.tagName).toBe('CODE')
     expect(screen.getByText('dirty worktree')).toBeTruthy()
-    expect(screen.getByRole('region', { name: 'Workspaces to clean up' })).toBeTruthy()
+    expect(screen.getByRole('region', { name: 'Leftover workspaces' })).toBeTruthy()
   })
 
   it('shows the recovery recipe only when the leftover has one', async () => {
@@ -115,14 +115,14 @@ describe('CleanupList', () => {
   it('shows the empty text', async () => {
     stubFetch(() => json({ cleanup: [] }))
     renderWithClient(<CleanupList />)
-    expect(await screen.findByText('No workspaces to clean up')).toBeTruthy()
+    expect(await screen.findByText('No leftover workspaces')).toBeTruthy()
   })
 
   it('shows a neutral alert on a 500, not the forge text', async () => {
     stubFetch(() => json({ detail: 'db closed' }, 500))
     renderWithClient(<CleanupList />)
     const alert = await screen.findByRole('alert')
-    expect(alert.textContent).toBe('Cleanup list unavailable: db closed — reload the page to retry')
+    expect(alert.textContent).toBe('Leftover workspaces unavailable: db closed — reload the page to retry')
     expect(alert.textContent).not.toContain('Forge unreachable')
   })
 })
@@ -439,7 +439,7 @@ describe('ScheduledFailures', () => {
     stubFetch(() => json({ failures: [nightly, reflect] }))
     renderWithClient(<ScheduledFailures />)
 
-    const region = await screen.findByRole('region', { name: 'Failed scheduled runs' })
+    const region = await screen.findByRole('region', { name: 'Failed jobs' })
     const rows = within(region).getAllByRole('listitem')
     expect(rows).toHaveLength(2)
     const [first, second] = rows as [HTMLElement, HTMLElement]
@@ -512,6 +512,6 @@ describe('ScheduledFailures', () => {
     stubFetch(() => json({ detail: 'db closed' }, 500))
     renderWithClient(<ScheduledFailures />)
     const alert = await screen.findByRole('alert')
-    expect(alert.textContent).toBe('Failed scheduled runs unavailable: db closed — reload the page to retry')
+    expect(alert.textContent).toBe('Failed jobs unavailable: db closed — reload the page to retry')
   })
 })

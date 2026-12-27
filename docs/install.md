@@ -227,7 +227,7 @@ The API is read-only. Its routes:
 | `GET /api/inbox` | the stacks *Needs action* and *Needs session* and the group *Milestones without open issues* (`empty_milestones`) of the Inbox tab, from the overview and the priorities `serve` keeps in memory; CLI: `lighthouse inbox` |
 | `GET /api/questions` | the open questions, from the overview `serve` keeps in memory (see below); CLI: `lighthouse questions` |
 | `GET /api/returned` | the returned issues, from the same overview; CLI: `lighthouse returned` |
-| `GET /api/cleanup` | the workspaces to clean up, from the database |
+| `GET /api/cleanup` | the leftover workspaces, from the database |
 | `GET /api/latest-comment?repo=owner/name&issue=N` | the comments of one issue, from the forge; redirects (302) to the newest comment, or to the issue page when it has none or the read fails. A repo `serve` does not serve gets 404 |
 | `GET /api/telemetry/components` | the comparison block per component, filtered by `repo`, `route`, `size`, `pr_size`, `area`, `model`, `harness`; from the database (see [`telemetry-ui.md`](telemetry-ui.md)) |
 | `GET /api/telemetry/timeline?repo=owner/name` | cost, questions, closed and recovered trajectories per week, from the database |
@@ -619,7 +619,7 @@ of host.toml: `workspace_url`, the kenn-forge address a browser opens, without a
 It is `[dispatch.forge] web_url`, else `[dispatch.forge] url` (`http://127.0.0.1:8091` without a
 host.toml). Set `web_url` to the tailscale serve address when you open the page from another
 machine; lighthouse itself keeps talking to the forge API on `url`. The page links the workspace id in
-a run row and in *Workspaces to clean up* to `<workspace_url>/terminal/<id>`, in a new tab. The other setting is `night`,
+a run row and in *Leftover workspaces* to `<workspace_url>/terminal/<id>`, in a new tab. The other setting is `night`,
 the night window from `[dispatch] night` as `HH:MM-HH:MM`. A `500` means the database could not be read.
 
 ## Telemetry data model

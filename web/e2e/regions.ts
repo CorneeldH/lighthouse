@@ -23,8 +23,8 @@ export const STRIP_BLOCKS: Array<{ button: string; region: string }> = [
   { button: 'Parked', region: 'Parked runs' },
   { button: 'Queue', region: 'Queue' },
   { button: 'Night', region: 'Night' },
-  { button: 'To clean up', region: 'Workspaces to clean up' },
-  { button: 'Scheduled failures', region: 'Failed scheduled runs' },
+  { button: 'Leftovers', region: 'Leftover workspaces' },
+  { button: 'Failed jobs', region: 'Failed jobs' },
 ]
 
 // Opens one block of the Machine strip and waits for its region.
