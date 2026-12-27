@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bytes"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -87,6 +88,28 @@ func (e srEnv) list(t *testing.T, content string) {
 	srWrite(t, sensitiverefs.ListPath(e.hostDir, srRepoName), content)
 }
 
+// srReport is a gitleaks JSON report with one ipv4 finding on line 2. It is marshalled, not
+// concatenated: the path may hold a backslash (a Windows path, the hostile TMPDIR of CI), and a
+// symlinked TMPDIR is resolved.
+func srReport(t *testing.T, file, secret string, withMatch bool) string {
+	t.Helper()
+	// gitleaks reports under the root it was given, and that is the symlink-free toplevel of git.
+	dir, err := filepath.EvalSymlinks(filepath.Dir(file))
+	if err != nil {
+		t.Fatal(err)
+	}
+	file = filepath.Join(dir, filepath.Base(file))
+	entry := map[string]any{"RuleID": "ipv4", "File": file, "StartLine": 2, "Secret": secret}
+	if withMatch {
+		entry["Match"] = secret
+	}
+	raw, err := json.Marshal([]any{entry})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(raw)
+}
+
 // srFakeDeps is a gitleaks of the pinned version that writes report; git and the files are real.
 func srFakeDeps(report string) sensitiverefs.Deps {
 	d := sensitiverefs.DefaultDeps()
@@ -126,7 +149,7 @@ func wantSR(t *testing.T, code int, stdout, stderr string, wantCode int, wantOut
 func TestCheck_PatternExit1(t *testing.T) {
 	e := newSREnv(t, map[string]string{srNetFile: "intro\nserver\n"})
 	e.list(t, "client: "+srName+"\n")
-	report := `[{"RuleID":"ipv4","File":"` + filepath.Join(e.repo, "docs", "net.md") + `","StartLine":2,"Secret":"10.20.30.40"}]`
+	report := srReport(t, filepath.Join(e.repo, "docs", "net.md"), "10.20.30.40", false)
 
 	code, out, errOut := runSR(t, srFakeDeps(report), "check")
 
@@ -194,7 +217,7 @@ func TestCheck_NoValueOnStdoutOrStderr(t *testing.T) {
 	file := "clients/" + strings.ToLower(srName) + "/plan.md"
 	e := newSREnv(t, map[string]string{file: "x\n" + srName + " and 10.1.2.3\n"})
 	e.list(t, "client: "+srName+"\n")
-	report := `[{"RuleID":"ipv4","File":"` + filepath.Join(e.repo, filepath.FromSlash(file)) + `","StartLine":2,"Secret":"10.1.2.3","Match":"10.1.2.3"}]`
+	report := srReport(t, filepath.Join(e.repo, filepath.FromSlash(file)), "10.1.2.3", true)
 
 	code, out, errOut := runSR(t, srFakeDeps(report), "check")
 
