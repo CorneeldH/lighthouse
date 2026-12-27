@@ -47,24 +47,29 @@ type allowlistCfg struct {
 	RegexTarget string   `toml:"regexTarget"`
 	Paths       []string `toml:"paths"`
 	Condition   string   `toml:"condition"`
+	TargetRules []string `toml:"targetRules"`
 }
 
 // unread reports a key of an allowlist that Check does not read.
 func (a allowlistCfg) unread() bool {
-	return len(a.Stopwords) > 0 || a.RegexTarget != "" || len(a.Paths) > 0 || a.Condition != ""
+	return len(a.Stopwords) > 0 || a.RegexTarget != "" || len(a.Paths) > 0 || a.Condition != "" || len(a.TargetRules) > 0
+}
+
+type ruleCfg struct {
+	ID          string         `toml:"id"`
+	Regex       string         `toml:"regex"`
+	Keywords    []string       `toml:"keywords"`
+	SecretGroup int            `toml:"secretGroup"`
+	Path        string         `toml:"path"`
+	Entropy     float64        `toml:"entropy"`
+	Allowlist   *allowlistCfg  `toml:"allowlist"`
+	Allowlists  []allowlistCfg `toml:"allowlists"`
 }
 
 type textConfig struct {
 	Allowlist  *allowlistCfg  `toml:"allowlist"`
 	Allowlists []allowlistCfg `toml:"allowlists"`
-	Rules      []struct {
-		ID          string         `toml:"id"`
-		Regex       string         `toml:"regex"`
-		Keywords    []string       `toml:"keywords"`
-		SecretGroup int            `toml:"secretGroup"`
-		Allowlist   *allowlistCfg  `toml:"allowlist"`
-		Allowlists  []allowlistCfg `toml:"allowlists"`
-	} `toml:"rules"`
+	Rules      []ruleCfg      `toml:"rules"`
 }
 
 // NewTextChecker loads cfg (refusing what Check refuses: a missing config, an invalid rule
@@ -84,27 +89,45 @@ func NewTextChecker(root, cfg string, names []Name) (*TextChecker, error) {
 	}
 	tc := &TextChecker{}
 	for _, r := range c.Rules {
-		if r.Regex == "" {
-			continue
-		}
-		if len(r.Keywords) > 0 || r.SecretGroup != 0 {
-			return nil, fmt.Errorf("pattern config: rule %q uses keywords or secretGroup, which sensitive-refs does not read", r.ID)
-		}
-		re, err := regexp.Compile(r.Regex)
-		if err != nil {
-			return nil, fmt.Errorf("pattern config: the regex of rule %q does not compile in Go", r.ID)
-		}
-		own, err := compileAllowlists(fmt.Sprintf("rule %q", r.ID), r.Allowlist, r.Allowlists)
+		tr, ok, err := compileRule(r, global)
 		if err != nil {
 			return nil, err
 		}
-		tc.rules = append(tc.rules, textRule{id: r.ID, re: re, allowlist: append(append([]*regexp.Regexp{}, global...), own...)})
+		if ok {
+			tc.rules = append(tc.rules, tr)
+		}
 	}
 	tc.names, err = compileNames(names)
 	if err != nil {
 		return nil, err
 	}
 	return tc, nil
+}
+
+// unread reports a key of a rule that Check does not read and that makes gitleaks stricter or
+// narrower than the plain regex.
+func (r ruleCfg) unread() bool {
+	return len(r.Keywords) > 0 || r.SecretGroup != 0 || r.Path != "" || r.Entropy != 0
+}
+
+// compileRule compiles one rule with the global allowlist regexes; ok is false for a rule
+// without a regex (a path-only rule), which the text check skips.
+func compileRule(r ruleCfg, global []*regexp.Regexp) (textRule, bool, error) {
+	if r.Regex == "" {
+		return textRule{}, false, nil
+	}
+	if r.unread() {
+		return textRule{}, false, fmt.Errorf("pattern config: rule %q uses keywords, secretGroup, path or entropy, which sensitive-refs does not read", r.ID)
+	}
+	re, err := regexp.Compile(r.Regex)
+	if err != nil {
+		return textRule{}, false, fmt.Errorf("pattern config: the regex of rule %q does not compile in Go", r.ID)
+	}
+	own, err := compileAllowlists(fmt.Sprintf("rule %q", r.ID), r.Allowlist, r.Allowlists)
+	if err != nil {
+		return textRule{}, false, err
+	}
+	return textRule{id: r.ID, re: re, allowlist: append(append([]*regexp.Regexp{}, global...), own...)}, true, nil
 }
 
 // compileAllowlists compiles the regexes of a legacy single allowlist and of the allowlists of
@@ -137,18 +160,27 @@ func (c *TextChecker) Check(fields []Field, skip func(field string, line string)
 	for _, f := range fields {
 		for i, line := range strings.Split(f.Text, "\n") {
 			line = strings.TrimSuffix(line, "\r")
-			if skip == nil || !skip(f.Name, line) {
-				for _, r := range c.rules {
-					if r.hits(line) {
-						out = append(out, TextFinding{Field: f.Name, Line: i + 1, Kind: r.id})
-					}
-				}
+			for _, kind := range c.kinds(f.Name, line, skip) {
+				out = append(out, TextFinding{Field: f.Name, Line: i + 1, Kind: kind})
 			}
-			for _, n := range c.names {
-				if n.re.MatchString(line) {
-					out = append(out, TextFinding{Field: f.Name, Line: i + 1, Kind: n.kind})
-				}
+		}
+	}
+	return out
+}
+
+// kinds lists the rule ids and name kinds that hit line; skip drops the patterns only.
+func (c *TextChecker) kinds(field, line string, skip func(field string, line string) bool) []string {
+	var out []string
+	if skip == nil || !skip(field, line) {
+		for _, r := range c.rules {
+			if r.hits(line) {
+				out = append(out, r.id)
 			}
+		}
+	}
+	for _, n := range c.names {
+		if n.re.MatchString(line) {
+			out = append(out, n.kind)
 		}
 	}
 	return out

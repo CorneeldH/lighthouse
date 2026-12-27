@@ -113,8 +113,11 @@ Naast gitleaks leest lighthouse zelf de config, om regels op een pad en op vrije
 body, commentaar) toe te passen. Het leest alleen `id` en `regex` van een rule en de `regexes`
 van een allowlist (`[allowlist]`, `[[allowlists]]`, `[[rules.allowlists]]`). Een treffer valt
 weg als een allowlist-regex de gevonden waarde matcht; een rule zonder `regex` telt niet. Een
-config met `stopwords`, `regexTarget`, `paths` of `condition` in een allowlist, of met
-`keywords` of `secretGroup` in een rule, is een fout (`COULD NOT CHECK`): lighthouse weigert dan
+config met `stopwords`, `regexTarget`, `paths`, `condition` of `targetRules` in een allowlist, of met
+`keywords`, `secretGroup`, `path` of `entropy` in een rule, is een fout (`COULD NOT CHECK`): lighthouse weigert dan
 liever dan stil meer of minder te weigeren dan gitleaks bij een push. De tekstcontrole is de
 Go-evaluatie van dezelfde regexen (RE2 in beide) en bewust geen tweede gitleaks-run per
 schrijfactie.
+
+Een allowlist-regex matcht de hele treffer, niet capture group 1: bij een rule-regex met een
+capture group wijkt dit af van gitleaks (`regexTarget` `secret` is daar de standaard).

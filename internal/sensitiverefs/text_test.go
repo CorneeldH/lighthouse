@@ -114,22 +114,39 @@ func TestNewTextChecker_RefusesIgnoreEntry(t *testing.T) {
 }
 
 func TestNewTextChecker_UnreadKeysAreErrors(t *testing.T) {
-	cases := map[string]string{
-		"allowlist stopwords": "[[rules]]\nid='r'\nregex='x'\n[[rules.allowlists]]\nstopwords=['a']\n",
-		"allowlist target":    "[[rules]]\nid='r'\nregex='x'\n[[rules.allowlists]]\nregexTarget='line'\nregexes=['a']\n",
-		"allowlist paths":     "[allowlist]\npaths=['a']\n",
-		"allowlist condition": "[[rules]]\nid='r'\nregex='x'\n[[rules.allowlists]]\ncondition='AND'\nregexes=['a']\n",
-		"rule keywords":       "[[rules]]\nid='r'\nregex='x'\nkeywords=['k']\n",
-		"rule secretGroup":    "[[rules]]\nid='r'\nregex='(x)'\nsecretGroup=1\n",
+	cases := []struct{ name, body, owner string }{
+		{"allowlist stopwords", "[[rules]]\nid='zr'\nregex='x'\n[[rules.allowlists]]\nstopwords=['a']\n", `rule "zr"`},
+		{"allowlist target", "[[rules]]\nid='zr'\nregex='x'\n[[rules.allowlists]]\nregexTarget='line'\nregexes=['a']\n", `rule "zr"`},
+		{"allowlist paths", "[allowlist]\npaths=['a']\n", "global"},
+		{"allowlist condition", "[[rules]]\nid='zr'\nregex='x'\n[[rules.allowlists]]\ncondition='AND'\nregexes=['a']\n", `rule "zr"`},
+		{"global targetRules", "[[allowlists]]\ntargetRules=['zr']\nregexes=['a']\n[[rules]]\nid='zr'\nregex='x'\n", "global"},
+		{"rule keywords", "[[rules]]\nid='zr'\nregex='x'\nkeywords=['k']\n", `"zr"`},
+		{"rule secretGroup", "[[rules]]\nid='zr'\nregex='(x)'\nsecretGroup=1\n", `"zr"`},
+		{"rule path", "[[rules]]\nid='zr'\nregex='x'\npath='p'\n", `"zr"`},
+		{"rule entropy", "[[rules]]\nid='zr'\nregex='x'\nentropy=3.5\n", `"zr"`},
 	}
-	for name, body := range cases {
-		root := t.TempDir()
-		cfg := filepath.Join(root, ".sensitive-refs.toml")
-		writeFile(t, cfg, body)
-		if _, err := NewTextChecker(root, cfg, nil); err == nil {
-			t.Errorf("%s: want an error", name)
-		}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			root := t.TempDir()
+			cfg := filepath.Join(root, ".sensitive-refs.toml")
+			writeFile(t, cfg, c.body)
+			_, err := NewTextChecker(root, cfg, nil)
+			if err == nil || !strings.Contains(err.Error(), c.owner) {
+				t.Errorf("want an error naming %s, got %v", c.owner, err)
+			}
+		})
 	}
+}
+
+func TestCheckText_GlobalAllowlistsEntryAndLegacyRuleAllowlist(t *testing.T) {
+	root := t.TempDir()
+	cfg := filepath.Join(root, ".sensitive-refs.toml")
+	writeFile(t, cfg, "[[allowlists]]\nregexes=['''^g-[0-9]+$''']\n[[rules]]\nid='tok'\nregex='[gl]-[0-9]+'\n[rules.allowlist]\nregexes=['''^l-[0-9]+$''']\n")
+	c, err := NewTextChecker(root, cfg, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantText(t, c.Check([]Field{{Name: "body", Text: "g-1 l-2\nx-3"}}, nil))
 }
 
 func TestCheckText_GlobalAllowlistAndRuleWithoutRegex(t *testing.T) {
