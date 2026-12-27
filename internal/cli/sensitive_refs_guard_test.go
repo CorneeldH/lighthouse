@@ -88,6 +88,7 @@ func srForgeRunEnv(srv *forgetest.Server, project string, getenv func(string) st
 		open:   forgeOpenFrom(o, project),
 		branch: func() (string, error) { return "issue-7-x", nil },
 		repo:   func() (repoconfig.Repo, error) { return repoconfig.Load(project) },
+		getenv: getenv,
 	}
 	return runForgeEnv(env, args...)
 }

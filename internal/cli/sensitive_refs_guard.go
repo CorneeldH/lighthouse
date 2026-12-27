@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -38,12 +39,13 @@ func sensitiveRefsGuard(root, slug string, getenv func(string) string) forge.Gua
 	if !sensitiveRefsEnabled(root) {
 		return nil
 	}
-	return &srGuard{root: root, slug: slug, getenv: getenv}
+	return &srGuard{root: root, slug: slug, getenv: getenv, stderr: os.Stderr}
 }
 
 type srGuard struct {
 	root, slug string
 	getenv     func(string) string
+	stderr     io.Writer // where a note that cannot be written is reported
 
 	mu      sync.Mutex
 	checker *sensitiverefs.TextChecker
@@ -81,13 +83,16 @@ func (g *srGuard) Check(_ context.Context, c forge.GuardCtx, fields []forge.Guar
 // note leaves the note of a refused write of kind for the dispatcher, in a controller run only
 // (LIGHTHOUSE_CONTROLLER_RUN and LIGHTHOUSE_STATE_DIR set): <state>/runs/<session>/sensitive-refs.json
 // with version, kind and count, never a value. A note that cannot be written changes nothing about
-// the refusal: the run then goes back as one without a handoff.
+// the refusal: it says so in one fixed line on stderr, and the run then goes back as one without a
+// handoff.
 func (g *srGuard) note(kind string) {
 	run, state := g.getenv("LIGHTHOUSE_CONTROLLER_RUN"), g.getenv("LIGHTHOUSE_STATE_DIR")
 	if run == "" || state == "" {
 		return
 	}
-	_ = dispatch.NoteSensitiveRefs(state, run, kind)
+	if err := dispatch.NoteSensitiveRefs(state, run, kind); err != nil {
+		_, _ = fmt.Fprintln(g.stderr, "lighthouse: sensitive-refs: COULD NOT CHECK — the note for the controller could not be written")
+	}
 }
 
 // load is the checker and the worktree root, built on the first call that succeeds.

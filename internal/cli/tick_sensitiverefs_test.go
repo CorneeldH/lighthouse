@@ -208,3 +208,62 @@ func TestGuard_UsesOpenerEnvironment(t *testing.T) {
 	code, out, errOut := srForgeRunEnv(srv, project, getenv, "issue", "comment", "7", "--body-file", bodyFile(t, "ask "+srSecret+"\n"))
 	srRefused(t, srv, true, code, out, errOut, srSecret)
 }
+
+// srControllerEnv is srRunEnv(state) over srTestEnv: a controller run without host.toml whose
+// forge opener has a token.
+func srControllerEnv(state string) func(string) string {
+	run := srRunEnv(state)
+	return func(k string) string {
+		if v := run(k); v != "" {
+			return v
+		}
+		return srTestEnv(k)
+	}
+}
+
+// Fails when a write the guard refused leaves its body in the run's directory (a post-failed
+// note, which the tick would also repost every tick), or leaves no sensitive-refs note.
+func TestGuard_RefusedCommentLeavesNoBody(t *testing.T) {
+	project := srGuardProject(t, srStand("on"), true)
+	state := t.TempDir()
+	srWrite(t, sensitiverefs.ListPath(state, "Acme/widgets"), "client: "+srSecret+"\n")
+	srv := srServer(t)
+	body := "handoff for " + srSecret + " and more\n"
+	code, out, errOut := srForgeRunEnv(srv, project, srControllerEnv(state), "issue", "comment", "7", "--body-file", bodyFile(t, body))
+	srRefused(t, srv, true, code, out, errOut, srSecret)
+	runDir := filepath.Join(state, "runs", "11111111-2222-4333-8444-555555555555")
+	entries, err := os.ReadDir(runDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, e := range entries {
+		names = append(names, e.Name())
+		if data, _ := os.ReadFile(filepath.Join(runDir, e.Name())); strings.Contains(string(data), srSecret) {
+			t.Errorf("%s holds the refused body", e.Name())
+		}
+	}
+	if !reflect.DeepEqual(names, []string{"sensitive-refs.json"}) {
+		t.Errorf("run dir = %v, want only sensitive-refs.json", names)
+	}
+}
+
+// Fails when a sensitive-refs note that cannot be written is silent, or its line shows a value or
+// the state path.
+func TestGuard_NoteWriteFailureIsLoud(t *testing.T) {
+	project := srGuardProject(t, srStand("on"), true)
+	state := t.TempDir()
+	srWrite(t, sensitiverefs.ListPath(state, "Acme/widgets"), "client: "+srSecret+"\n")
+	// runs/ is a file: the note cannot be written.
+	srWrite(t, filepath.Join(state, "runs"), "")
+	g := sensitiveRefsGuard(project, "Acme/widgets", srRunEnv(state)).(*srGuard)
+	var errOut bytes.Buffer
+	g.stderr = &errOut
+	if err := srCheck(g, context.Background(), false, "ask "+srSecret); err == nil {
+		t.Fatal("the name was allowed")
+	}
+	line := errOut.String()
+	if !strings.Contains(line, "COULD NOT CHECK") || strings.Contains(line, state) || strings.Contains(line, srSecret) {
+		t.Errorf("stderr = %q, want one COULD NOT CHECK line without path or value", line)
+	}
+}
