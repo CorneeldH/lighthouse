@@ -1973,11 +1973,9 @@ func TestParkThenUnparkRoundTrip(t *testing.T) {
 		t.Fatalf("tick 2 calls %q, status sets %q; want a read of the issue only", got, p.sets)
 	}
 	blocker.MergedPR = true // the blocker in another repo has a merged PR: no longer active
-	// The item stands on Controller, so the unpark is Kept: the label goes, no status is set.
-	// (Which rule emits it is decide's business, not this test's.)
-	unpark := Action{Kind: KindUnpark, Repo: applyRepo, Issue: 7, ItemID: "I7", Kept: true}
-	if _, err := Apply(context.Background(), h.env, []Action{unpark}); err != nil {
-		t.Fatalf("Apply unpark: %v", err)
+	// The item stands on Controller, so decide emits a Kept unpark: the label goes, no status is set.
+	if got := tick(); !reflect.DeepEqual(got, []Kind{KindUnpark}) {
+		t.Fatalf("tick 3, blocker done = %v, want unpark", got)
 	}
 	if p.sets != nil || len(p.labels) != 0 {
 		t.Fatalf("after unpark: status sets %q, labels %q; want none and no label", p.sets, p.labels)

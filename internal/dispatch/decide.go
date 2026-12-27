@@ -600,6 +600,13 @@ func (c issueCtx) controllerRule(out []planned, fix *fixPRStart, fixRow runs.Row
 		}
 		return out
 	}
+	if fix == nil && !c.active() && c.parkedOnController() {
+		// The blocker is done: take the label off in place. The Handoff starts in the tick
+		// after, once the label is gone and the change has moved the fingerprint.
+		kept := c.board(KindUnpark)
+		kept.Kept = true
+		return append(out, planned{Action: kept})
+	}
 	if fix != nil && !c.active() {
 		return append(out, c.fixPRStartPlanned(fix, fixRow))
 	}
@@ -3133,6 +3140,16 @@ func (c issueCtx) ownParked() bool { return ownParkedBy(c.hs, c.repo.Snapshot.To
 func ownParkedBy(hs []parsed, login string) bool {
 	p := lastProtocol(hs)
 	return p != nil && p.Header.Kind == protocol.KindParked && p.Comment.Author == login
+}
+
+// parkedOnController reports whether the tick parked this item and left it on Controller: the
+// blocked_issue label stands on an item with its own Parked, and no human holds it
+// (blocked_external).
+func (c issueCtx) parkedOnController() bool {
+	l := c.repo.Labels
+	return c.it.Status == statusController && l.BlockedIssue != "" &&
+		slices.Contains(c.it.Labels, l.BlockedIssue) && c.ownParked() &&
+		!(l.BlockedExternal != "" && slices.Contains(c.it.Labels, l.BlockedExternal))
 }
 
 // ownLegacyParked is ownParked for a Parked without `stays: controller`: the old parking, which
