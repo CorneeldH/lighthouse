@@ -111,8 +111,8 @@ Wat wordt gecontroleerd is de tekst die meegaat: titel, body, commentaar, labeln
 bij `lighthouse forge api` de waarde van elk veld, ook de inhoud van een getypeerd `@bestand`
 (bekende grens: het bestand wordt twee keer gelezen, één keer door de check en één keer voor het
 verzoek, en kan er tussen die twee veranderen). Niet gecontroleerd: een veld dat alleen een getal,
-sha, branch of optienaam is, het veld `Severity` van een advisory, en `RemoveLabels` van een
-`EditIssue`. Een lege sluitcomment is geen tekst. Welke methode onder welke lijst valt, staat in
+sha, branch of optienaam is (zoals de branchnaam `Head` van een nieuwe PR), het veld `Severity`
+van een advisory, en `RemoveLabels` van een `EditIssue`. Een lege sluitcomment is geen tekst. Welke methode onder welke lijst valt, staat in
 [core.md](architecture/core.md).
 
 **Protocolcomments.** De comments van de controller (🤖 Gestart, Teruggegeven) dragen paden die
@@ -120,21 +120,27 @@ bij het protocol horen. Alleen daar slaat de patroon-check een regel over:
 
 | Regel | Overgeslagen als |
 |---|---|
-| `worktree:` en `anchor:` | de waarde een pad onder de worktree-root van de repo is, of precies een vrijgestelde waarde (de werkplek van de run) |
+| `worktree:` en `anchor:` | de waarde één pad zonder witruimte onder de worktree-root van de repo is, of precies een vrijgestelde waarde (de werkplek van de run) |
 | `transcript:` | de waarde precies een vrijgestelde waarde is |
 | `command:` van de Gestart bij een handoff | de waarde precies een vrijgestelde waarde is: het pad van de handoff in de werkplek |
 
-Een namen-treffer telt altijd, op elke regel. Een pad met `..`, of een pad dat alleen op de root
-lijkt te beginnen, wordt gewoon gecontroleerd.
+Een namen-treffer telt altijd, op elke regel. Een pad met `..`, met witruimte, of een pad dat alleen
+op de root lijkt te beginnen, wordt gewoon gecontroleerd. De check is een vangnet tegen vergissingen,
+geen grens tegen de agent: die kan de configuratie in de worktree van zijn run zelf aanpassen.
 
 **Wat een run ziet.** De weigering noemt per treffer `veld:regel: soort`, nooit de waarde. Kan de
 check niet draaien (lijst ontbreekt of onleesbaar), dan staat er `COULD NOT CHECK`, en dat weigert
 ook. Een controller-run schrijft bij elke weigering een marker `sensitive-refs.json` (alleen soort
 en aantal) in de run-map van de state-map. Eindigt zo'n run zonder Handoff en zonder PR, dan geeft
 de tick hem terug met de vaste reden `reason_sensitive_refs` (label `needs_action`): zichtbaar, niet
-stil open. Wordt zelfs die Teruggegeven geweigerd, dan volgen een tweede poging zonder detail en een
-derde alleen met de vaste reden; kan niets de lijst lezen, dan blijft de run open en meldt de tick
-`COULD NOT CHECK` tot de lijst weer leesbaar is. Zie [tick.md](tick.md).
+stil open. Een geweigerde post van `forge issue comment` of `ask` laat geen post-failed-notitie
+achter: die zou de geweigerde tekst bewaren. Wordt de Teruggegeven van de tick zelf geweigerd, dan
+volgen in dezelfde tick een tweede poging zonder detail en een derde met alleen de vaste reden en de
+sessie, zonder reden-argument en zonder transcriptlink (een naam telt ook op een vrijgestelde
+regel); die derde sluit de run. Alleen als de check niet kan draaien (de lijst op de host is niet te
+lezen), wordt ook de derde geweigerd: dan blijft de run open, wordt hij elke tick opnieuw geprobeerd
+zonder verzoek naar de forge, en meldt de tick `COULD NOT CHECK` tot de lijst weer leesbaar is. Zie
+[tick.md](tick.md).
 
 **De lijst in een controller-run.** De tick leest de lijst op de host en zet een kopie in zijn
 state-map (`sensitive-refs/<owner>__<repo>.txt`); een run in een werkplek leest die kopie, nooit het
@@ -144,7 +150,10 @@ secret. Kon de tick de lijst niet lezen, dan staat er een marker `unreadable` in
 Zolang het component aan staat, worden daarom starts en hervattingen (ook de beoordelaars) naar een
 andere node uitgesteld met de vaste reden `sensitive-refs: list not available on node`. Een repo
 die aan een node is vastgepind draait pas weer als het component uit gaat of het profiel verandert.
-Een run die al op een node open stond toen het component aanging, komt terug als `reason_no_handoff`.
+Een run die al op een node open stond toen het component aanging, leest de lijst van die node. Weigerde
+de check daar een schrijfactie en eindigt de run zonder Handoff, dan komt hij terug als
+`reason_no_handoff`, niet als `reason_sensitive_refs`: zijn marker staat op de node en de tick leest
+hem niet. Met een leesbare eigen lijst werkt zo'n run gewoon.
 Ontbreekt de lijst, dan stelt de tick alle starts van die repo uit met `sensitive-refs: list missing`.
 
 ## Bereik en bekende kost

@@ -1981,11 +1981,17 @@ dan doet de tick vier dingen extra.
 - **Beperking: nodes.** De kopie staat in de state-map van deze tick. Een start of hervatting (ook een
   beoordelaar) die naar een andere node gaat, wordt daarom uitgesteld met `sensitive-refs: list not
   available on node`. Een repo die aan een node is vastgepind draait niet tot het component uit staat
-  of het profiel verandert. Een run die al op een node open stond toen het component aanging, komt
-  terug als `reason_no_handoff`: zijn marker is niet te lezen.
+  of het profiel verandert. Een run die al op een node open stond toen het component aanging, werkt
+  met de lijst van die node; alleen als de check daar een schrijfactie weigerde en de run zonder
+  Handoff eindigt, komt hij terug als `reason_no_handoff` in plaats van `reason_sensitive_refs`: zijn
+  marker staat op de node.
 - **Een geweigerde run.** Schreef een run met een marker `sensitive-refs.json` zonder Handoff en
   zonder PR, dan geeft de tick hem terug met `reason_sensitive_refs`; bij een onderzoeksrun wint
   `investigate_wrote` als die ook geldt.
+- **Een geweigerde Teruggegeven.** Weigert de check de Teruggegeven van de tick, dan volgt een poging
+  zonder detail en daarna een met alleen de vaste reden en de sessie (geen reden-argument, geen
+  transcriptlink); die sluit de run. Alleen als de check niet kan draaien blijft de run open en
+  probeert de tick het elke tick opnieuw, zonder verzoek naar de forge.
 
 ## `needs_*` op Controller
 
