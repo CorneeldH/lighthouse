@@ -293,6 +293,9 @@ type Action struct {
 	// status label after the merge. A PR that does not close it (Refs #N) leaves the label, so the
 	// open issue stays in Controller for its close-issue run.
 	CleanStatus bool `json:"clean_status,omitempty"`
+	// Brainstorm marks a start or resume of a brainstorm run without a human (design point): its
+	// instructions are run.md followed by brainstorm_headless.md (WriteBrainstormInstructions).
+	Brainstorm bool `json:"brainstorm,omitempty"`
 }
 
 // Decide is the pure decision of one tick: per repo, per item, first the orphan rule, then
@@ -443,11 +446,17 @@ type planned struct {
 }
 
 // group places an action in the output: 0 without a start or resume (a park, hold or unpark
-// too), 1 a defer, 2 a start, resume or scheduled start, and the judge of a Vraag or of the resume
-// point, which may start or resume a run.
+// too), 1 a defer, 2 a start, resume or scheduled start, and the judge of a Vraag, of the resume
+// point or of the design point, which may start or resume a run.
 func (p planned) group() int {
 	switch p.Kind {
 	case KindStart, KindResume, KindPush, KindScheduledStart, KindQuestionDecide, KindResumeDecide:
+		return 2
+	case KindDesignDecide:
+		// The ceiling's human Decision only gives back; every other design_decide may start a run.
+		if p.Decision != nil && p.Decision.Answer == decision.AnswerHuman {
+			return 0
+		}
 		return 2
 	case KindDefer:
 		return 1
@@ -522,7 +531,7 @@ func decideIssue(in Input, repo RepoInput, it Item) []planned {
 	hs := headers(it)
 	base := Action{Repo: repo.Snapshot.Repo, Issue: it.Issue, Language: repo.Language}
 	c := issueCtx{repo: repo, it: it, hs: hs, base: base, now: in.Now, night: in.Night, profileNodes: in.ProfileNodes}
-	return c.awaitInvestigation(c.rules(in))
+	return c.markBrainstorm(c.awaitInvestigation(c.rules(in)))
 }
 
 // rules gives the actions of one item before awaitInvestigation marks its returns (decideIssue).
@@ -2925,6 +2934,9 @@ func (c issueCtx) judgeHandoff(p *parsed, restart, startKey, pushKey string) (pl
 	}
 	a := c.fresh(triggerHandoff, startKey, j.Command, branch)
 	a.CommentID, a.Native, a.Skip = p.Comment.ID, j.Native, skip
+	if j.Verdict == VerdictBrainstorm {
+		return c.designDecide(a, p)
+	}
 	return c.planned(a, p.Time), true
 }
 
@@ -2942,6 +2954,10 @@ func (c issueCtx) handoffVerdict(p *parsed, ho protocol.Handoff, j *Judgement, r
 		// The end command closes this issue; its argument never comes from the comment.
 		j.Command = cmdClose + " " + strconv.Itoa(c.it.Issue)
 	case VerdictBrainstorm:
+		// The agent's design point goes on to the guards; designDecide comes after them.
+		if c.designByAgent() {
+			return planned{}, false, false
+		}
 		return c.returned("reason_needs_brainstorm", ""), true, true
 	case VerdictInteractive:
 		return c.returned("reason_interactive", ""), true, true

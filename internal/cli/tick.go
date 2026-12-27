@@ -746,6 +746,7 @@ func applyActions(ctx context.Context, env tickEnv, db *sql.DB, cfg hostconfig.D
 		JudgeResume:     judges.resume,
 		JudgeAdopt:      judges.adopt,
 		JudgePermission: judges.permission,
+		JudgeDesign:     judges.design,
 		WorkPaths: func(slug string) dispatch.WorkPaths {
 			return dispatch.WorkPaths{Specs: repos[slug].SpecsDir, Plans: repos[slug].PlansDir}
 		},

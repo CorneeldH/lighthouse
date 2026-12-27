@@ -37,6 +37,8 @@ type repoGather struct {
 
 	export string      // the export of origin/<default_branch>: the cwd of each judgment
 	judge  judgeConfig // what each judgment takes from the user's settings
+
+	designAgent *bool // the agent decides point design ([decisions] of origin/<default_branch>); nil until read
 }
 
 // blockerRef names an issue by repo and number.

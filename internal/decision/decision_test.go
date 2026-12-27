@@ -12,8 +12,8 @@ const sha40 = "0123456789abcdef0123456789abcdef01234567"
 // or lists classifier.
 func TestPointsTable(t *testing.T) {
 	pts := Points()
-	if len(pts) != 8 {
-		t.Fatalf("len(Points()) = %d, want 8", len(pts))
+	if len(pts) != 9 {
+		t.Fatalf("len(Points()) = %d, want 9", len(pts))
 	}
 	all := []DeciderKind{KindRule, KindAgent, KindHuman}
 	want := []Point{
@@ -36,6 +36,9 @@ func TestPointsTable(t *testing.T) {
 		{Name: PointPermission, Question: "decision_question_permission", Object: ObjectPermission,
 			Allowed: []DeciderKind{KindAgent, KindHuman}, Default: KindHuman, Settable: true,
 			Answers: []Answer{{ID: AnswerAllow, Executes: true}, {ID: AnswerHuman}}},
+		{Name: PointDesign, Question: "decision_question_design", Object: ObjectIssue,
+			Allowed: []DeciderKind{KindAgent, KindHuman}, Default: KindHuman, Settable: true,
+			Answers: []Answer{{ID: AnswerHeadless, Executes: true}, {ID: AnswerHuman}}},
 	}
 	for i, w := range want {
 		checkPoint(t, pts[i], w)
@@ -287,4 +290,16 @@ func TestParseObjectCandidateRejects(t *testing.T) {
 			t.Errorf("ParseObjectCandidate(%q) ok", bad)
 		}
 	}
+}
+
+// Red when the design point loses its answers, its allowed deciders, its human default or Settable.
+func TestPointsDesign(t *testing.T) {
+	p, ok := Lookup("design")
+	if !ok {
+		t.Fatal("Lookup(design) is not ok")
+	}
+	want := Point{Name: PointDesign, Question: "decision_question_design", Object: ObjectIssue,
+		Allowed: []DeciderKind{KindAgent, KindHuman}, Default: KindHuman, Settable: true,
+		Answers: []Answer{{ID: AnswerHeadless, Executes: true}, {ID: AnswerHuman}}}
+	checkPoint(t, p, want)
 }
