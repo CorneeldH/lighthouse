@@ -145,6 +145,31 @@ func TestApplyReturnRefusedTwicePostsFixedReason(t *testing.T) {
 	noLeak(t, "log", h.out.String())
 }
 
+// Classification: logic. Fails when a Returned without an argument whose transcript link holds a
+// name (names are checked also on an exempt line) is not posted a last time without that link, or
+// leaves the run open, so the next tick plans it again.
+func TestApplyReturnNameInTranscriptPostsWithoutLink(t *testing.T) {
+	g := &refuseGuard{}
+	h, fake := guardHarness(t, g)
+	id := h.seedWorkplace(t, "ws-1", "key-1")
+	a := returnRun(id)
+	a.RunReturn = true
+	a.TranscriptURL = "http://av.test/s?dir=/srv/" + guardName
+	if _, err := Apply(context.Background(), h.env, []Action{a}); err != nil {
+		t.Fatalf("Apply: %v", err)
+	}
+	if len(fake.bodies) != 1 || g.calls != 3 {
+		t.Fatalf("posted %q after %d checks, want one Returned after three", fake.bodies, g.calls)
+	}
+	noLeak(t, "body", fake.bodies[0])
+	if !strings.Contains(fake.bodies[0], protocol.Heading(reasonSensitiveRefs, a.Language)) || strings.Contains(fake.bodies[0], "transcript:") {
+		t.Errorf("body = %q, want the fixed reason and no transcript line", fake.bodies[0])
+	}
+	if rows := h.history(t); rows[0].Open {
+		t.Errorf("row = %+v, want closed", rows[0])
+	}
+}
+
 // refuseAll refuses every write, as the guard does when it cannot check.
 type refuseAll struct{ calls int }
 
@@ -157,16 +182,19 @@ func (g *refuseAll) Check(context.Context, forge.GuardCtx, []forge.GuardField) e
 // or is tried more often than its distinct bodies (with detail, without, with the fixed reason).
 func TestApplyReturnCouldNotCheckKeepsRunOpen(t *testing.T) {
 	for _, c := range []struct {
-		name  string
-		arg   string
-		calls int
-	}{{"without argument", "", 2}, {"with argument", "x", 3}} {
+		name, reason, arg string
+		calls             int
+	}{
+		{"without argument", "reason_not_allowed", "", 3},
+		{"with argument", "reason_not_allowed", "x", 3},
+		{"already the fixed reason", reasonSensitiveRefs, "", 2},
+	} {
 		t.Run(c.name, func(t *testing.T) {
 			g := &refuseAll{}
 			h, fake := guardHarness(t, g)
 			id := h.seedWorkplace(t, "ws-1", "key-1")
 			a := returnRun(id)
-			a.Reason, a.ReasonArg = "reason_not_allowed", c.arg
+			a.Reason, a.ReasonArg = c.reason, c.arg
 			a.RunReturn = true
 			a.Detail = Detail{LastText: "done"}
 			if _, err := Apply(context.Background(), h.env, []Action{a}); err == nil {

@@ -347,12 +347,13 @@ func (ap applier) applyReturn(ctx context.Context, a Action, res *Result) error 
 // postReturned posts the 🤖 Returned of a, with its transcript URL exempt from the pattern check
 // of the forge guard, and returns the action as posted. When the guard refuses it, it posts once
 // more with only the fixed fields (reason, session, transcript) and without the detail, whose last
-// text and last tool may hold a home path or a name. When that is refused too and the reason has
-// an argument (a merge error, a post error), which may hold one as well, it posts a third and last
-// time with the fixed reason reason_sensitive_refs and no argument: the run then closes on that
-// reason instead of being planned again on every tick (#1170). A refusal of the last attempt is the
-// error, and the run stays open: that is a check that cannot run (the list is not readable), and
-// the next tick, which has the list again, posts it.
+// text and last tool may hold a home path or a name. When that is refused too, it posts a third and
+// last time with only the fixed reason reason_sensitive_refs and the session: no argument (a merge
+// error, a post error) and no transcript link, which may each hold a name (the names are checked
+// also on an exempt line). The run then closes on that reason instead of being planned again on
+// every tick (#1170). A refusal of that last body, fixed words and a session id, is the error, and
+// the run stays open: the check cannot run (the list is not readable), and the next tick that has
+// the list again posts it.
 func (ap applier) postReturned(ctx context.Context, a Action) (Action, error) {
 	if a.TranscriptURL != "" {
 		ctx = forge.WithGuardExempt(ctx, a.TranscriptURL)
@@ -368,18 +369,20 @@ func (ap applier) postReturned(ctx context.Context, a Action) (Action, error) {
 	if bare := renderBareReturned(a); bare != body {
 		ap.logf("%s#%d: Returned refused by the sensitive-reference check (%s); one more attempt without its detail",
 			a.Repo, a.Issue, oneLineDetail(refused))
+		body = bare
 		_, err = poster.CreateComment(ctx, a.Issue, bare)
 		if refused = refusal(err); refused == nil {
 			return a, err
 		}
 	}
-	if a.ReasonArg == "" {
+	fixed := a
+	fixed.Reason, fixed.ReasonArg, fixed.TranscriptURL, fixed.TranscriptNone = reasonSensitiveRefs, "", "", false
+	last := renderBareReturned(fixed)
+	if last == body {
 		return a, err
 	}
-	fixed := a
-	fixed.Reason, fixed.ReasonArg = reasonSensitiveRefs, ""
-	ap.logf("%s#%d: Returned refused again (%s); last attempt with the fixed reason", a.Repo, a.Issue, oneLineDetail(refused))
-	_, err = poster.CreateComment(ctx, a.Issue, renderBareReturned(fixed))
+	ap.logf("%s#%d: Returned refused again (%s); last attempt with the fixed reason only", a.Repo, a.Issue, oneLineDetail(refused))
+	_, err = poster.CreateComment(ctx, a.Issue, last)
 	return fixed, err
 }
 
