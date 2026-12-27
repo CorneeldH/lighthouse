@@ -17,6 +17,9 @@ export interface GNode {
   runner: 'controller' | 'interactive' | null
   state: IssueStateName
   blocked: boolean
+  // The kind of blockade, raw (needs_action still carries them; showsSign hides the signs).
+  blockedIssue: boolean
+  blockedExternal: boolean
   // What the blockade waits on, as in StatusCard; 'none' and null without one.
   wait: WaitKind
   waits: string | null
@@ -152,6 +155,18 @@ function scc(n: number, adj: number[][]): { comp: number[]; count: number } {
   return { comp, count }
 }
 
+// The kind of blockade: blocked_issue is its label or an open blocker (blocked_by holds open
+// blockers only), blocked_external its label. Raw: needs_action is hidden by showsSign.
+export function blockKinds(
+  labels: string[],
+  openBlockers: number,
+): { blockedIssue: boolean; blockedExternal: boolean } {
+  return {
+    blockedIssue: labels.includes('blocked_issue') || openBlockers > 0,
+    blockedExternal: labels.includes('blocked_external'),
+  }
+}
+
 // An external placeholder node; issueNode overrides the fields of an issue in view.
 function blankNode(key: NodeKey, repo: string, number: number): GNode {
   return {
@@ -167,6 +182,8 @@ function blankNode(key: NodeKey, repo: string, number: number): GNode {
     runner: null,
     state: 'ready',
     blocked: false,
+    blockedIssue: false,
+    blockedExternal: false,
     wait: 'none',
     waits: null,
     dated: false,
@@ -208,6 +225,7 @@ function issueNode(repo: Repo, issue: Issue, runs: Run[], waiting: Set<number>):
     runner: runnerOf(run, issue, controller),
     state,
     blocked,
+    ...blockKinds(issue.labels ?? [], issue.blocked_by?.length ?? 0),
     uphill: active && isUphill(run),
     factor: issue.factor,
     prioWeight: issue.prio_weight,
@@ -452,6 +470,8 @@ export interface Block {
   url: string
   state: IssueStateName
   blocked: boolean
+  blockedIssue: boolean
+  blockedExternal: boolean
   controller: boolean
   waits: string | null
   dated: boolean
@@ -538,6 +558,8 @@ const toBlock = (n: GNode): Block => ({
   url: n.url,
   state: n.state,
   blocked: n.blocked,
+  blockedIssue: n.blockedIssue,
+  blockedExternal: n.blockedExternal,
   controller: n.controller,
   waits: n.waits,
   dated: n.dated,
@@ -554,13 +576,15 @@ function doneBlocksOf(m: RepoMilestone, repoSlug: string): Block[] {
       url: c.url,
       state: 'done',
       blocked: false,
+      blockedIssue: false,
+      blockedExternal: false,
       controller: false,
       waits: null,
       dated: false,
     }))
 }
 
-// One state group of the work blocks; in 'ready' the ones without a cross go first.
+// One state group of the work blocks; in 'ready' the ones without a blockade sign go first.
 function groupBlocks(workBlocks: Block[], g: IssueStateName): Block[] {
   const group = workBlocks.filter((b) => b.state === g)
   return g === 'ready'
@@ -725,6 +749,8 @@ export interface StatusCard {
   runner: 'controller' | 'interactive' | null
   state: IssueStateName
   blocked: boolean
+  blockedIssue: boolean
+  blockedExternal: boolean
   // The issue lies with the controller (GNode.controller).
   controller: boolean
   // What the blockade waits on: `waits on 375` (lowest open blocker, no #), `waits on external`, or
@@ -763,7 +789,7 @@ export const MILESTONE_FILTER_BACKLOG = 'backlog'
 export const milestoneKey = (repo: string, number: number): string => `${repo}#m${number}`
 
 // The columns of the status board and the states of the legend. Blocked is no column: it is the
-// cross on the card.
+// blockade sign on the card.
 export const STATUS_ORDER: IssueStateName[] = ['needs_session', 'ready', 'active', 'needs_action', 'done']
 
 // The tier of a card inside its column, sorted after the wait and before the weight: in active the
@@ -813,6 +839,8 @@ export function statusBoard(
       runner: node.runner,
       state: node.state,
       blocked: node.blocked,
+      blockedIssue: node.blockedIssue,
+      blockedExternal: node.blockedExternal,
       controller: node.controller,
       wait: node.wait,
       waits: node.waits,
@@ -841,6 +869,8 @@ export function statusBoard(
           dated: false,
           waitForm: null,
           blocked: false,
+          blockedIssue: false,
+          blockedExternal: false,
           controller: false,
         })
       }

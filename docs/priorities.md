@@ -206,30 +206,46 @@ De SPA leidt deze begrippen af in `web/src/lib/priorities/derive.ts`; de server 
 
   In het donkere thema is het witte vlak gebroken wit met een donker cijfer: daar is een mens aan
   zet. De pil en de stip gebruiken in beide thema's de lichte waarde van de milestonekleur, met
-  20% zwart erdoor, zodat het witte cijfer 4,5:1 haalt (UI-05). Een blokkade is het kruis
-  (vectorlijnen die in elk blok glad blijven) over de vorm heen, op *to do*, *active* en *needs
-  session*. *Needs action* krijgt nooit een kruis: een blokkade telt daar niet mee, want
+  20% zwart erdoor, zodat het witte cijfer 4,5:1 haalt (UI-05). Een blokkade zijn twee strepen (vectorlijnen die in elk blok glad blijven) over de vorm heen,
+  op *to do*, *active* en *needs session*, en elke kant heeft één betekenis: `> ` links voor een
+  blokkade door een issue (`blocked_issue`, lost vanzelf op), ` <` rechts voor een externe blokkade
+  (`blocked_external`, lost niet vanzelf op), beide als een issue allebei heeft. Elke helft loopt
+  vanuit de hoeken naar het midden en komt vlak naast het nummer samen; zonder nummer ontmoeten ze
+  elkaar in het midden. Een externe blokkade met een wachtdatum (*dated*) toont daarbij een klokje
+  links van het nummer. Dat klokje staat alleen waar het past: op een balk in Milestones in de breedste
+  stand, in de Backlog en in de kolom buiten de milestone, en in Dependencies en Status (blokje van
+  14 px) vervangt het de strepen. De kolom buiten de milestone wordt alleen breder als een getoonde
+  blokkade van buiten zelf geblokkeerd is. Heeft een issue
+  ook een blokkade door een issue, dan staan beide helften (`> <`) en geen klokje.
+  *Needs action* krijgt nooit een teken: een blokkade telt daar niet mee, want
   *needs action* is nooit `blocked` (zie *Toestand van een issue*); die stap kan nu gezet worden. Een blokje links van de balk (een blokkade van buiten de milestone) houdt
   een rand in de kleur van zijn eigen milestone in plaats van de dunne rand. Een *to do*- of
   *active*-blokje dat bij de controller ligt, krijgt een rand van 2 px in `on-surface`; een blokje
   links van de balk houdt zijn eigen rand en draagt het merkteken dan nergens, ook niet in tooltip
-  of oplichten. Het nummer is nergens
+  of oplichten. Een blokje met een
+  teken is 20 px breder dan zijn nummer vraagt (49 px bij drie cijfers, 56 bij vier). Past de balk
+  dat niet, dan geldt eerst de breedte van een open blok met nummer en pas daarna de huidige breedte
+  (zonder extra ruimte, zonder klokje) en anders geen nummers. In de Backlog zijn alle blokjes altijd
+  even breed: zodra er één geblokkeerd is, krijgen ze allemaal 20 px extra. Het nummer is nergens
   onderstreept en staat zonder `#`. De tooltip zegt in woorden wat de vorm toont: het nummer en de
   titel, de toestand, `controller` waar die rand staat, en waarop het issue wacht, gescheiden
   door ` · `, bijvoorbeeld `345 <titel> · to do · controller · waits on 401`. De
   legenda is één rij zonder koppen, in de volgorde van het statusbord: needs session, to do, active,
-  needs action, done. Na een dun lijntje staat *blocked* apart, als kruis op een leeg vlak met een
-  dunne grijze rand, omdat een blokkade op elke toestand kan liggen; *dated*, een blokkade met een
-  wachtdatum, volgt als klokje op dat lege vlak. Als laatste staat *controller*, de vorm van *to
-  do* met de controller-rand, alleen als een issue in de geladen repo's bij de controller ligt. De kleurstrook links is altijd effen in de kleur van de milestone.
+  needs action, done. Na een dun lijntje staan de blokkades apart, op een leeg vlak met een dunne
+  grijze rand omdat een blokkade op elke toestand kan liggen: *blocked by issue* (`> `), *blocked
+  external* (` <`) en *dated* (het klokje). Na een tweede lijntje staat als laatste *with controller*,
+  de vorm van *to do* met de controller-rand, alleen als een issue in de geladen repo's bij de
+  controller ligt; de tooltip zegt `The controller is working on this or will start it by itself`. De kleurstrook links is altijd effen in de kleur van de milestone.
   Een externe kaart (andere repo of buiten het filter) heeft geen statusblokje en een doorgetrokken
   grijze rand. Zie [architecture/server.md](architecture/server.md).
 - **Oplichten vanuit de legenda.** Een klik op een vorm in de legenda dimt in Dependencies en
   Milestones, ook in een uitgeklapte Backlog, alle issues die niet passen; Status heeft geen legenda en dimt niets; er verdwijnt of verspringt niets, en de tellingen blijven gelijk. De regel
   staat in `matchesHighlight` (`web/src/lib/priorities/highlight.ts`): een toestand past op de
-  toestand, ook bij een blokkade, *blocked* past op elk issue dat het kruis toont, *dated* op een
-  blokkade met een wachtdatum en *controller* op een issue dat bij de controller ligt. Een
-  *needs action* is nooit `blocked`, toont geen kruis en licht dus niet op bij *blocked*. Er is één
+  toestand, ook bij een blokkade, *blocked by issue* past op elk issue dat de linkerhelft toont, ook met een externe
+  blokkade ernaast, *blocked external* op elk issue dat de rechterhelft toont, ook met een datum,
+  *dated* alleen op een externe blokkade met een wachtdatum, en *with controller* op een issue dat
+  bij de controller ligt. Een losse klik op alle blokkades samen bestaat niet meer. Een
+  *needs action* is nooit `blocked`, toont geen teken en licht dus bij geen van de drie op. Er is één
   keuze tegelijk. Een andere vorm vervangt haar; dezelfde vorm of Escape zet haar uit. Een open
   filtermenu of een opgelichte keten in de graaf neemt Escape eerst. De keuze blijft staan bij het
   wisselen van weergave, ook via Status, en wordt niet bewaard: na herladen is ze weg. In de graaf blijft een lijn staan
