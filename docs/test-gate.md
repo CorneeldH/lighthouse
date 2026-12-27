@@ -44,7 +44,6 @@ Alle optioneel.
 | `gate_slice` | niet gezet | de systemd-slice met `MemoryHigh`/`MemoryMax` waarin de gate draait; zonder slice draait hij zonder geheugenrem, met een melding |
 | `gate_slots` | `7` | het plafond op het aantal gates tegelijk op deze host, voor alle projecten samen; hoger dan 7 blokkeert |
 | `gate_min_mem_available_gb` | niet gezet | minimale `MemAvailable` in GiB voordat de gate een run start |
-| `gate_min_swap_free_gb` | niet gezet | minimale `SwapFree` in GiB voordat de gate een run start |
 
 **Slots.** Een project vraagt met `[test_gate] slots` (standaard 2) om een aantal slots. De slots
 zijn locks in één map per gebruiker (`/run/user/<uid>/lighthouse-gate-slots`), dus alle projecten
@@ -52,17 +51,26 @@ op de host delen ze. De gate neemt het minimum van `test_gate.slots` en `gate_sl
 project meer dan de host toestaat, dan blokkeert de gate niet: hij meldt
 `commit-test-gate: test_gate.slots = 3 above host gate_slots = 2, the gate uses 2` en gaat door.
 
-**Geheugen.** De drempels zijn in GiB (1024³ bytes), hoewel de sleutels op `_gb` eindigen; zo
-ook `dispatch.min_mem_available_gb`. De gate meet ze in `/proc/meminfo`, dus alleen op Linux. Zet
-ze niet op een host zonder `/proc/meminfo` (macOS): daar blokkeert elke commit met
-`host memory not measurable`. Elke drempel controleert alleen zijn eigen waarde. Op een host zonder swap
-(`SwapTotal: 0 kB`) vervalt de swapdrempel met de melding
-`commit-test-gate: no swap on this host, SwapFree not checked`.
+**Geheugen.** De drempel is in GiB (1024³ bytes), hoewel de sleutel op `_gb` eindigt; zo ook
+`dispatch.min_mem_available_gb`. De gate meet hem in `/proc/meminfo`, dus alleen op Linux. Zet
+hem niet op een host zonder `/proc/meminfo` (macOS): daar blokkeert elke commit met
+`host memory not measurable`. De gate meet alleen `MemAvailable`.
+
+Waarom niet `SwapFree`: Linux haalt pagina's uit swap pas terug als iets ze gebruikt, dus een volle
+swap blijft vol en wachten lost niets op; de gate zou blokkeren op een toestand die zichzelf niet
+herstelt. Waarom niet de hostbrede PSI (`/proc/pressure/memory`): die telt ook de stilstand van een
+cgroup tegen zijn eigen `MemoryHigh` mee, en dat is geen tekort van de host. Een druksignaal hoort bij
+`memory.pressure` van `gate_slice`. De afweging voor de dispatcher staat in
+[architecture/dispatcher.md](architecture/dispatcher.md) en [tick.md](tick.md).
+
+Een `host.toml` met de vervallen sleutel `gate_min_swap_free_gb` geeft één melding
+(`commit-test-gate: host.gate_min_swap_free_gb is removed and ignored; remove it from host.toml (the gate measures MemAvailable only)`),
+de sleutel wordt genegeerd en de gate blokkeert er nooit op.
 
 ## Volgorde en wachten
 
 1. De gate neemt een slot (wachten tot `[test_gate] slot_wait_seconds`).
-2. Met een geheugendrempel leest hij `/proc/meminfo` en wacht tot de drempels gehaald zijn. Hij
+2. Met een geheugendrempel leest hij `/proc/meminfo` en wacht tot de drempel gehaald is. Hij
    houdt zijn slot vast terwijl hij wacht, zodat niet alle wachtende gates tegelijk door dezelfde
    opening glippen. Het wachtbudget is `slot_wait_seconds`, maar nooit voorbij de ene deadline
    (`[test_gate] deadline_seconds`) waar ook de slotwacht al van afging.
@@ -108,12 +116,12 @@ de commit in een aparte aanroep om de check te krijgen.
 
 ## Meldingen
 
-- `COULD NOT CHECK — host memory below threshold after <n> s (MemAvailable 0.7 GiB < 4 GiB; SwapFree 0.5 GiB < 2 GiB)`:
+- `COULD NOT CHECK — host memory below threshold after <n> s (MemAvailable 0.7 GiB < 4 GiB)`:
   na het wachtbudget nog te weinig geheugen; er is niets getest.
 - `COULD NOT CHECK — host memory not measurable: <reden>`: een drempel is gezet, maar
   `/proc/meminfo` is onleesbaar of heeft geen `MemAvailable:`. Niet kunnen meten is nooit een pass.
-- `commit-test-gate: no gate memory threshold in host.toml, host memory not checked`: geen van
-  beide drempels gezet; de gate test zoals voorheen.
+- `commit-test-gate: no gate memory threshold in host.toml, host memory not checked`: de
+  drempel niet gezet; de gate test zoals voorheen.
 
 ## Voorbeeld: een thuisserver
 
@@ -125,14 +133,13 @@ tailscale_ip = "100.64.0.1"     # optioneel; zonder controller en zonder deze sl
 gate_slice = "gates.slice"
 gate_slots = 2
 gate_min_mem_available_gb = 6
-gate_min_swap_free_gb = 4
 ```
 
 Een host zonder Tailscale laat `tailscale_ip` weg en zet `controller = true` als hij de controller-host is; `controller = false` zegt het omgekeerde. Een oudere lezer negeert `controller` en valt terug op `tailscale_ip`. Zet eerst elke repo op de host op een release met
 deze wijziging (zie [getting-started](getting-started.md#a-hosttoml-without-tailscale)).
 
 `gates.slice` heeft `MemoryHigh=7G` en één gate piekt op 2,3 GB, dus passen er twee slots in; de
-drempels laten de host ruimte voor de vaste bewoners naast de gates.
+drempel laat de host ruimte voor de vaste bewoners naast de gates.
 
 ## Tijdelijke bestanden van pytest
 
