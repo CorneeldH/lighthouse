@@ -125,7 +125,7 @@ func TestProcLiveness_ProcUnreadable(t *testing.T) {
 	}
 }
 
-func TestProcLiveness_ForeignUnreadableProcessStillDead(t *testing.T) {
+func TestProcLiveness_ForeignProcessWithoutFilesStillDead(t *testing.T) {
 	f := newLiveFixture(t, true)
 	// A foreign process: the directory exists but cmdline and fd are unreadable.
 	if err := os.MkdirAll(filepath.Join(f.proc, "20", "fd"), 0o700); err != nil {
@@ -136,5 +136,91 @@ func TestProcLiveness_ForeignUnreadableProcessStillDead(t *testing.T) {
 	}
 	if got := f.live(); got != Dead {
 		t.Fatalf("got %v, want Dead", got)
+	}
+}
+
+func TestProcLiveness_SIDInAnyPosition(t *testing.T) {
+	f := newLiveFixture(t, true)
+	f.cmdline(t, "10", "claude", testSID)
+	if got := f.live(); got != Alive {
+		t.Fatalf("got %v, want Alive", got)
+	}
+}
+
+func TestProcLiveness_LongerIDDoesNotMatch(t *testing.T) {
+	for _, args := range [][]string{
+		{"claude", testSID + "2"},
+		{"claude", "--session-id=" + testSID + "2"},
+		{"claude", "--session-id", testSID + "2"},
+	} {
+		f := newLiveFixture(t, true)
+		f.cmdline(t, "10", args...)
+		if got := f.live(); got != Dead {
+			t.Fatalf("%v: got %v, want Dead", args, got)
+		}
+	}
+}
+
+func TestProcLiveness_ResumeEqualsForm(t *testing.T) {
+	f := newLiveFixture(t, true)
+	f.cmdline(t, "10", "claude", "--resume="+testSID)
+	if got := f.live(); got != Alive {
+		t.Fatalf("got %v, want Alive", got)
+	}
+}
+
+func TestProcLiveness_FdEqualToSessionDir(t *testing.T) {
+	f := newLiveFixture(t, true)
+	f.fd(t, "10", f.sessionDir)
+	if got := f.live(); got != Alive {
+		t.Fatalf("got %v, want Alive", got)
+	}
+}
+
+func TestProcLiveness_FdDeletedSuffixInsideDir(t *testing.T) {
+	f := newLiveFixture(t, true)
+	f.fd(t, "10", filepath.Join(f.sessionDir, "tasks")+" (deleted)")
+	if got := f.live(); got != Alive {
+		t.Fatalf("got %v, want Alive", got)
+	}
+}
+
+func TestProcLiveness_SymlinkedSessionDir(t *testing.T) {
+	f := newLiveFixture(t, true)
+	link := filepath.Join(t.TempDir(), "link")
+	if err := os.Symlink(filepath.Dir(filepath.Dir(filepath.Dir(f.sessionDir))), link); err != nil {
+		t.Fatal(err)
+	}
+	real, err := filepath.EvalSymlinks(f.sessionDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.fd(t, "10", filepath.Join(real, "tasks"))
+	f.sessionDir = filepath.Join(link, "claude-1000", "slug", testSID)
+	if got := f.live(); got != Alive {
+		t.Fatalf("got %v, want Alive", got)
+	}
+}
+
+func TestProcLiveness_RunGuards(t *testing.T) {
+	f := newLiveFixture(t, false)
+	runs := filepath.Join(f.state, "runs")
+	if err := os.MkdirAll(runs, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(t.TempDir(), filepath.Join(runs, "linked")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(runs, "plain"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"linked", "plain", "..", "."} {
+		got := ProcLiveness(f.proc, f.state)(filepath.Join(f.sessionDir, "..", name))
+		if name == "." || name == ".." {
+			got = ProcLiveness(f.proc, f.state)(f.sessionDir + "/" + name)
+		}
+		if got != Unknown {
+			t.Errorf("%s: got %v, want Unknown", name, got)
+		}
 	}
 }
