@@ -31,6 +31,8 @@ lighthouse ask --issue N --phase T [--task T] --where T --what T
   [--command T]... [--need decide|do] [--dry-run]
 ```
 
+Per `--question` mag één `--kind technical|interaction|model` volgen (zie [Soort vraag](#soort-vraag)).
+
 - `--issue`: het issuenummer `<N>` uit de prompt `(issue #<N>, controller-run)`. Verplicht.
 - `--phase`, `--where`, `--what`: verplicht en niet leeg. `--task` is optioneel.
 - `--question`: opent een vraag. De `--option`s en de `--recommended` daarna horen erbij, in de
@@ -38,6 +40,9 @@ lighthouse ask --issue N --phase T [--task T] --where T --what T
 - `--option`: 2 tot 6 per vraag, niet leeg.
 - `--recommended`: de letter (`a` tot `f`) van de aanbevolen optie. Precies één keer per vraag, en de
   optie moet er zijn.
+- `--kind`: de soort van de vraag vóór deze, `technical`, `interaction` of `model`. Optioneel, één keer
+  per vraag; een waarde die geen soort is, of een `--kind` vóór de eerste `--question`, geeft een fout
+  en er staat niets op het issue.
 - `--command`: een commando dat de gebruiker zelf moet draaien. Mag vaker. Het komt ongewijzigd in
   de vraag.
 - `--need`: de soort van de vraag, `decide` (standaard) of `do`. `do` alleen voor een vraag die een
@@ -46,6 +51,19 @@ lighthouse ask --issue N --phase T [--task T] --where T --what T
   krijgt `needs_action` zolang de vraag open staat (zie [tick.md](tick.md#mens-nodig-als-vraag)).
   Een ongeldige waarde geeft een fout en er staat niets op het issue.
 - `--dry-run`: print de vraag en post niets.
+
+## Soort vraag
+
+Een vraag met `--kind` zet de soort in de header als `kind: <soort>`. Verschillen de soorten van de
+vragen in een bundel, dan is het veld `kind: mixed`; een bundel zonder één `--kind` heeft geen veld en
+rendert als voorheen. De dispatcher schrijft bij een antwoord de scores van die soort (zie
+[scores.md](scores.md#de-scores-questionrecommendation-en-questionanswer-877)); een `mixed` kop
+schrijft niets.
+
+Staat een soort in `[question_rights]` van `lighthouse.toml` op `self`, dan beslist de agent die zelf.
+`ask` weigert dan met `nothing posted: kind <soort> is decided by the agent; record it under "Zelf beslist" in the spec`
+en exit 1. Die weigering komt vóór de controle van de sessie, het issue en het token, dus ook met
+`--dry-run`. Het recht staat in [uitgangspunt A](developer/uitgangspunten.md#a-de-mens-bepaalt-intent-en-taste-de-keten-doet-de-rest-op-bewijs-boven-de-mens-als-ritueel-goedkeurder).
 
 ## Voorbeeld
 

@@ -173,7 +173,7 @@ paths:
 
 **Depends on:** [dispatcher](dispatcher.md), [init](init.md), [product](product.md), [server](server.md), [usage](usage.md)
 
-**Used by:** [dispatcher](dispatcher.md), [init](init.md), [meta](meta.md), [product](product.md), [server](server.md), [settings](settings.md), [usage](usage.md)
+**Used by:** [dispatcher](dispatcher.md), [init](init.md), [meta](meta.md), [product](product.md), [questions](questions.md), [server](server.md), [settings](settings.md), [usage](usage.md)
 <!-- lighthouse:end architecture -->
 
 ## What it does
@@ -233,10 +233,10 @@ of shell, so one chain works on GitHub and GitLab and the scripts can be tested.
 - **Audits.** `internal/worktreeaudit` judges worktrees and branches (rows as data: `RowDoc`; a merged PR is compared on its head commit, `forge.PullHead.HeadSHA`, unique work on file content, a session counts from a subdirectory and from another clone with the same `origin`), `internal/checkinstr` checks the
   instruction layer, `internal/hookcheck` checks every installed hook runs (with `Env.Quiet`, as `init` runs it: only deviations and one summary line; its CRLF step skips binary files and files `git check-ignore` names, such as `__pycache__/*.pyc`), and
   `internal/history` with `internal/transcripts` reads the Claude Code transcripts of a repo.
-- **Proving the gates.** `internal/canary` runs the real hooks on one canary case per blocking rule;
-  `internal/packcontract` holds the contract tests on the skill text, and `internal/scriptcase` with
+- **Proving the gates.** `internal/canary` runs the real hooks on one canary case per blocking rule; `internal/packcontract` holds the contract tests on the skill text, and `internal/scriptcase` with
   `internal/procrun` replays the `gh` and `git` calls of the skill commands.
 - **Code language of the demo-video pack.** `internal/codelang` still checks `pack/**`; the Dutch example stories of `pack/demo-video` are the one exempt path (`code_language_exempt` in `lighthouse.toml`), and `internal/codelang/corpus_test.go` covers the pack's Python.
+- **Question kind in the Question header (#877).** `internal/protocol` renders and parses the optional header field `kind:` (`technical`, `interaction`, `model`, or `mixed`) of a 🤖 Question. The `start-issue` skill hands `superpowers:brainstorming` the decision right: it reads `lighthouse questions rights`, decides a kind set to `self` itself under the spec section "Zelf beslist" and asks the human for an `ask` kind ([ask.md](../ask.md#soort-vraag)).
 
 ## Invariants
 

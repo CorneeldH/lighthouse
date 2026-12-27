@@ -86,9 +86,9 @@ packages:
 | [internal/workplace/local](../../internal/workplace/local) | Package local is the Workplace adapter that needs no Kenn-Forge: a git worktree and a detached `claude -p`. |
 | [internal/workplace/workplacetest](../../internal/workplace/workplacetest) | Package workplacetest is the contract every workplace.Workplace adapter keeps. |
 
-**Depends on:** [core](core.md), [init](init.md), [meta](meta.md), [packs](packs.md), [product](product.md), [server](server.md), [usage](usage.md)
+**Depends on:** [core](core.md), [init](init.md), [meta](meta.md), [packs](packs.md), [product](product.md), [questions](questions.md), [server](server.md), [usage](usage.md)
 
-**Used by:** [core](core.md), [init](init.md), [meta](meta.md), [product](product.md), [server](server.md), [settings](settings.md)
+**Used by:** [core](core.md), [init](init.md), [meta](meta.md), [product](product.md), [questions](questions.md), [server](server.md), [settings](settings.md)
 <!-- lighthouse:end architecture -->
 
 ## What it does
