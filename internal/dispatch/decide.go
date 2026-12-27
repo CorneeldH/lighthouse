@@ -195,6 +195,7 @@ type Action struct {
 	End        bool         `json:"end,omitempty"`        // end only the claude of run RunID
 	Discard    bool         `json:"discard,omitempty"`    // forget the launch of run RunID
 	ItemID     string       `json:"item_id,omitempty"`    // park, hold, unpark, resume_decide: the board item
+	Kept       bool         `json:"kept,omitempty"`       // unpark: the item stands on Controller already
 	Blockers   []string     `json:"blockers,omitempty"`   // park: "<repo>#<n> (<status>)" per active blocker
 	Worktree   string       `json:"worktree,omitempty"`   // push: the worktree of the run that asked for the push; hands_question: the run's worktree, candidate for a missing path
 	PermitSHA  string       `json:"permit_sha,omitempty"` // push: the SHA a user's answer allowed
@@ -655,8 +656,8 @@ func (c issueCtx) toDoRule() []planned {
 	return nil
 }
 
-// unparkToDo is the unpark of an open To do item the tick parked itself (its last protocol
-// comment is its own 🤖 Parked) once no blocker is active, with or without the blocked_issue
+// unparkToDo is the unpark of an open To do item a legacy tick parked (its last protocol
+// comment is its own 🤖 Parked without `stays: controller`) once no blocker is active, with or without the blocked_issue
 // label (the unblock lane may have taken it off already). An item with a needs_* or
 // blocked_external label stays: a human holds it, and an unpark would flip it back and forth
 // with the todo of a labelled Controller item.
@@ -3128,7 +3129,7 @@ func activeBlockers(it Item) []string {
 func (c issueCtx) ownParked() bool { return ownParkedBy(c.hs, c.repo.Snapshot.TokenLogin) }
 
 // ownParkedBy reports whether the last protocol comment of hs (Rebased does not count) is a
-// Parked by login. The precheck (readOwnParked) and decide share it.
+// Parked by login, legacy or not. The precheck (readOwnParked) uses ownLegacyParkedBy.
 func ownParkedBy(hs []parsed, login string) bool {
 	p := lastProtocol(hs)
 	return p != nil && p.Header.Kind == protocol.KindParked && p.Comment.Author == login

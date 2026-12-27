@@ -411,8 +411,9 @@ func markToDo(ctx context.Context, f forge.Forge, repo repoconfig.Repo, board []
 }
 
 // readOwnParked reads the comments of issue and reports whether its last protocol comment is a
-// legacy 🤖 Parked of login (no `stays: controller`), as decide would see it (ownLegacyParkedBy): a protocol comment of an untrusted
-// author drops out, as in Complete. Only a protocol comment of another author costs a trust check.
+// legacy 🤖 Parked of login (no `stays: controller`), as decide would see it (ownLegacyParkedBy):
+// a protocol comment of an untrusted author drops out, as in Complete. Only a protocol comment of
+// another author costs a trust check.
 func readOwnParked(ctx context.Context, f forge.Forge, issue int, login string, trust *Trust) (bool, error) {
 	return ownParkedFrom(ctx, f, issue, login, trust.Trusted, ownLegacyParkedBy)
 }
