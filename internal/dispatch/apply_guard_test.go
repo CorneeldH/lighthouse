@@ -50,7 +50,8 @@ func (g *refuseGuard) Check(_ context.Context, c forge.GuardCtx, fields []forge.
 func (g *refuseGuard) kinds(line string, exempt []string) []string {
 	var out []string
 	_, value, ok := strings.Cut(line, ": ")
-	if strings.Contains(line, cmp.Or(g.home, guardHome)) && !(ok && slices.Contains(exempt, value)) {
+	exemptLine := ok && slices.Contains(exempt, value)
+	if strings.Contains(line, cmp.Or(g.home, guardHome)) && !exemptLine {
 		out = append(out, "home-path")
 	}
 	if strings.Contains(line, guardName) {
