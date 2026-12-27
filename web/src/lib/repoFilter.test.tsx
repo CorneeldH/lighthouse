@@ -61,6 +61,31 @@ describe('the Repos filter across the tabs', () => {
   })
 })
 
+describe('the Repos filter with more than five repos', () => {
+  // Production change that turns it red: a tab whose Repos dropdown does not name the repos.
+  it.each(['inbox', 'priorities'])('%s names the selected repos', async (tab) => {
+    localStorage.setItem('lighthouse.repos', JSON.stringify({ hidden: ['a/r1', 'a/r3', 'a/r4', 'a/r6'] }))
+    const sources = [1, 2, 3, 4, 5, 6].map((n) => ({ slug: `a/r${n}`, state: 'ready', refreshing: false }))
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockImplementation((url: string) =>
+        /^\/api\/(inbox|priorities)\?/.test(url)
+          ? Promise.resolve(new Response(JSON.stringify({ repos: [], runs: [], needs_action: [], needs_session: [], sources }), { status: 200, headers: { 'Content-Type': 'application/json' } }))
+          : new Promise<Response>(() => {}),
+      ),
+    )
+    window.location.hash = `#${tab}`
+    const client = newQueryClient()
+    render(
+      <QueryClientProvider client={client}>
+        <App />
+      </QueryClientProvider>,
+    )
+    expect(await screen.findByRole('button', { name: 'Repos 2 of 6: a/r2, a/r5' })).toBeTruthy()
+    client.clear()
+  })
+})
+
 describe('useRepoFilter', () => {
   it('a change reaches every mounted reader at once', () => {
     const one = renderHook(useRepoFilter)

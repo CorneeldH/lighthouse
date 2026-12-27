@@ -29,6 +29,7 @@ export function Stacks(): JSX.Element {
           onToggle={toggle}
           onSelectAll={() => setAll(repos, true)}
           onSelectNone={() => setAll(repos, false)}
+          nameSelected
         />
       )}
       {/* An error hides the earlier answer in the stacks, so its lines go too. */}
