@@ -13,7 +13,7 @@ export interface StackView {
   note?: string
 }
 
-// The Klopt niet stack: there is no empty text, since the stack is absent without findings.
+// The Contradictions stack: there is no empty text, since the stack is absent without findings.
 export interface ContradictionsView {
   items: Finding[]
   // What a rule could not check, for the repos read.

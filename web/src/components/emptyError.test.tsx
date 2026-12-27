@@ -77,7 +77,7 @@ const FORGE = { what: /Forge unreachable: db closed/, next: NEXT_RETRY }
 
 describe('empty state per panel [UI-16]', () => {
   const cases: [string, ReactElement, string, RegExp, RegExp][] = [
-    ['CleanupList', <CleanupList />, 'Workspaces to clean up', /No workspaces to clean up/, /leaves its workspace behind appears here/],
+    ['CleanupList', <CleanupList />, 'Leftover workspaces', /No leftover workspaces/, /leaves its workspace behind appears here/],
     ['RunningBlock', <RunningBlock />, 'Running runs', /No running runs/, /once the controller starts one/],
     ['ParkedBlock', <ParkedBlock />, 'Parked runs', /No parked runs/, /usage brake or lighthouse pause stops it/],
     ['QueueBlock', <QueueBlock />, 'Queue', /Nothing in the queue/, /issue appears here when a brake holds it back/],
@@ -110,13 +110,13 @@ describe('empty state per panel [UI-16]', () => {
 describe('error state per panel [UI-16]', () => {
   const cases: [string, ReactElement, string, { what: RegExp; next: RegExp }][] = [
     ['UsagePanel', <UsagePanel />, 'Usage', FORGE],
-    ['CleanupList', <CleanupList />, 'Workspaces to clean up', { what: /Cleanup list unavailable: db closed/, next: NEXT_RETRY }],
+    ['CleanupList', <CleanupList />, 'Leftover workspaces', { what: /Leftover workspaces unavailable: db closed/, next: NEXT_RETRY }],
     ['RunningBlock', <RunningBlock />, 'Running runs', { what: /Runs unavailable: db closed/, next: NEXT_RETRY }],
     ['QueueBlock', <QueueBlock />, 'Queue', { what: /Runs unavailable/, next: NEXT_RETRY }],
     ['NightBlock', <NightBlock />, 'Night', { what: /Runs unavailable/, next: NEXT_RETRY }],
     ['ParkedBlock', <ParkedBlock />, 'Parked runs', { what: /Runs unavailable/, next: NEXT_RETRY }],
     ['BrakeFaults', <BrakeFaults />, 'Brake faults', { what: /Brake faults unavailable: db closed/, next: NEXT_RETRY }],
-    ['ScheduledFailures', <ScheduledFailures />, 'Failed scheduled runs', { what: /Failed scheduled runs unavailable: db closed/, next: NEXT_RETRY }],
+    ['ScheduledFailures', <ScheduledFailures />, 'Failed jobs', { what: /Failed jobs unavailable: db closed/, next: NEXT_RETRY }],
   ]
   it.each(cases)('%s', async (_n, ui, name, text) => {
     stubStatus(500)

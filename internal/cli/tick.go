@@ -545,7 +545,7 @@ func saveRunView(ctx context.Context, env tickEnv, db *sql.DB, cr checkedRepo, p
 // longer holds go, when nothing is lost by it (workplace.Cleanup), and the workspace of a
 // scheduled run without an open row goes forcibly. Each removed
 // workspace gets a removed line on errOut, each repo whose sweep failed a cleanup line; a
-// workspace it keeps gets no line: it is in Workspaces to clean up. A repo without a
+// workspace it keeps gets no line: it is in Leftover workspaces. A repo without a
 // workspace to sweep builds no workplace. failed reports a cleanup line.
 func sweepRepos(ctx context.Context, env tickEnv, db *sql.DB, cfg hostconfig.Dispatch, forges map[string]forge.Forge,
 	repos []checkedRepo, errOut io.Writer) (failed bool) {

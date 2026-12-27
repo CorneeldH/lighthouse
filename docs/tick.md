@@ -153,7 +153,7 @@ Het is een korte run, geen daemon. Wie issues vooraf routeert en naar `Controlle
     slaagde. De werkplek van een geplande run zonder open run erop gaat geforceerd weg (zie *Geplande
     runs*). Een verwijderde workspace geeft `lighthouse: removed workspace <id> of <repo>#<n>`, of
     `… of <repo> scheduled:<naam>` voor een geplande run. Een
-    workspace die moet blijven, geeft geen regel: hij staat onder *Workspaces to clean up*. Een fout
+    workspace die moet blijven, geeft geen regel: hij staat onder *Leftover workspaces*. Een fout
     (een `Remove` die geen 409 is, een record dat niet weg te schrijven is) geeft
     `lighthouse: cleanup <repo>: <fouten>`, en tick eindigt met exitcode 1. De regels staan in
     [workplace.md](workplace.md), *Opruimen* en *Wie roept dit aan*.
@@ -1174,7 +1174,7 @@ verdween.
   af. Buiten een repo is `--repo` verplicht (anders een gebruiksfout, exitcode 2). Een ongeldige `--through` geeft exitcode 1; een job zonder onbekeken mislukking een melding op
   stderr, exitcode 0 en niets geschreven.
 - `lighthouse runs [--repo <owner/name>] [--json]` en `lighthouse cleanup [--json]` tonen wat het blok *Controller* van `lighthouse serve` toont: de lopende en geparkeerde runs met de uitgestelde starts, en de achtergebleven werkplekken. `--json` geeft hetzelfde document als `/api/runs` en `/api/cleanup`.
-- Op de pagina van `lighthouse serve` staat de lijst *Failed scheduled runs* met per job een knop
+- Op de pagina van `lighthouse serve` staat de lijst *Failed jobs* met per job een knop
   *Mark seen*. De lijst blijft leeg (en dus onzichtbaar) zolang er niets openstaat.
 
 Alleen markeren haalt een mislukking weg. De markering gaat tot de mislukking die getoond werd
@@ -1785,7 +1785,7 @@ vervallen. Een issue is *uitvoerend* als zijn laatste Handoff een `next` heeft b
   `blocked_by: <repo>#<n> (<boardstatus>), …`; staat de voorganger niet op hetzelfde board, dan staat
   er geen status tussen haakjes; een tweede regel `stays: controller` zegt dat het issue op Controller
   blijft. Daarna krijgt het issue het label `blocked_issue`; de boardstatus blijft `Controller`, dus het
-  item houdt zijn plek en het overzicht toont het onder *Waiting on issue*. Latere ticks schrijven niets
+  item houdt zijn plek en het overzicht toont het onder *Waiting*. Latere ticks schrijven niets
   zolang de blokkade duurt. De run en de werkplek blijven staan. Een issue in de spec-fase blijft
   staan; de blokkade hindert pas bij een plan of bij uitvoering, dus de plan-handoff is een parkeerreden. Parkeren vervangt een label
   `blocked_external` (één blokkadelabel per issue, `blocked_issue` wint); het issue blijft op Controller
@@ -1855,7 +1855,7 @@ ziet de uitzondering van #1004 een blocker op Controller.
 
 ### Waar je de meldingen ziet
 
-- **Inbox, stapel *Klopt niet*.** `GET /api/inbox` draagt `contradictions` en `contradictions_unchecked`
+- **Inbox, stapel *Contradictions*.** `GET /api/inbox` draagt `contradictions` en `contradictions_unchecked`
   naast de stapels *Needs action* en *Needs session*; de pagina toont ze als een eigen stapel met per
   melding de reden en het herstelcommando om te kopiëren. De stapel leest alleen de laatste meting en
   wacht nooit. `lighthouse inbox` leest ze vers; een repo waarvan die lezing mislukt geeft één regel

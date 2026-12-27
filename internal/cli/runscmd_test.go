@@ -231,7 +231,7 @@ func TestRunsHumanDeferredAndSchedule(t *testing.T) {
 	path, _ := env.DBPath()
 	seedParity(t, path)
 	out, _, code := runRuns(t, env, "runs")
-	want := "o/r#7 open build open one\no/r#8 parked plan parked one\ndeferred o/r#nightly night\ndeferred o/r#9 budget\nWaiting on issue\no/r#5 five waits on 401, 402\n"
+	want := "o/r#7 open build open one\no/r#8 parked plan parked one\ndeferred o/r#nightly night\ndeferred o/r#9 budget\nWaiting\no/r#5 five waits on 401, 402\n"
 	if code != 0 || out != want {
 		t.Fatalf("code %d, stdout %q, want %q", code, out, want)
 	}
@@ -284,7 +284,7 @@ func TestWriteRunsWaitingSection(t *testing.T) {
 	if err := writeRuns(&buf, doc); err != nil {
 		t.Fatal(err)
 	}
-	want := "Waiting on issue\no/r#5 five waits on 401, 402\n"
+	want := "Waiting\no/r#5 five waits on 401, 402\n"
 	if buf.String() != want {
 		t.Errorf("writeRuns = %q, want %q", buf.String(), want)
 	}
