@@ -154,7 +154,7 @@ Then update the board, from the worktree and with `dangerouslyDisableSandbox: tr
 lighthouse board-start <nr>
 ```
 
-Report the one `board:` line the command prints. Only `To do` (and a legacy `On hold`) becomes `In progress`. Outside a controller run, an issue on `Controller` that carries the `blocked_issue` label (parked, its blocker done) also becomes `In progress`.
+Report the one `board:` line the command prints. Only `To do` (and a legacy `On hold`) becomes `In progress`. Outside a controller run, an issue on `Controller` that carries the `blocked_issue` label (the tick parked it, its blockers are all done) also becomes `In progress`; `board-start` leaves it on `Controller` while any blocker is still active or cannot be read.
 In label mode (`lighthouse config forge.status` gives `labels`, see *labelstatus* in the glossary)
 the same command moves the status label `labels.status_todo` to `labels.status_in_progress`; there
 is no board. Without `[forge.board]` and without label mode (`lighthouse config forge.board.project_number`
@@ -163,7 +163,8 @@ line is not a stop: picking up goes on. A `board: ERROR` line (rc 2, broken conf
 and picking up goes on as well. Skip the step on every blockade, also with `labels.needs_session`: a
 `labels.blocked_*` label from step 2, or an open `blocked_by` without a label (*label missing*). The issue may get a spec, but the plan and
 the execution wait, and the board would show `In progress` for work that stands still. It stays
-on `To do`, also with `labels.blocked_issue`: the controller parks a blocked issue there too.
+where it is: on `To do`, or on `Controller` when the controller parked it there with `labels.blocked_issue`.
+The one exception is that parked `Controller` issue whose blockers are all done: run the step for it.
 Skip it as well on `labels.needs_action`: the next step is a human's, and the
 board stays on `To do`.
 
