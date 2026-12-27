@@ -99,6 +99,8 @@ func TestMemoryGateConfigDir(t *testing.T) {
 // red if stand log makes memory-gate block or print, or leaves out the logbook line.
 func TestMemoryGateOnStandLog(t *testing.T) {
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	t.Setenv("LIGHTHOUSE_CONTROLLER_RUN", "")
+	t.Setenv("LIGHTHOUSE_STATE_DIR", "")
 	root := t.TempDir()
 	t.Setenv("HOME", root)
 	t.Setenv("CLAUDE_CONFIG_DIR", "")

@@ -18,7 +18,7 @@ var orderNow = time.Date(2026, 10, 31, 12, 0, 0, 0, time.UTC)
 
 // orderItem is a Controller item of issue n with priority and weight; without comments its start
 // is ordered by its ItemUpdatedAt, a quarter before the tick.
-func orderItem(n int, priority string, weight int) Item {
+func orderItem(n int, priority string, weight float64) Item {
 	at := orderNow.Add(-15 * time.Minute)
 	return Item{Issue: n, Title: "Bouw", State: "OPEN", ItemID: "I", Status: statusController,
 		Priority: priority, PrioWeight: weight, ItemUpdatedAt: at, IssueUpdatedAt: at}
@@ -85,9 +85,9 @@ func TestStartOrderUnknownPriorityIsP1Band(t *testing.T) {
 func TestStartOrderResumeByWeightThenTime(t *testing.T) {
 	cases := []struct {
 		name          string
-		resumeWeight  int
+		resumeWeight  float64
 		startPriority string
-		startWeight   int
+		startWeight   float64
 		want          []int
 	}{
 		{"equal weight, earlier answer first", 3, "", 3, []int{7, 8}},
@@ -125,5 +125,14 @@ func TestStartOrderPushCarriesWeight(t *testing.T) {
 	}
 	if want := []string{"push:7", "start:8"}; !reflect.DeepEqual(got, want) {
 		t.Errorf("order = %v, want %v", got, want)
+	}
+}
+
+// The order uses the exact weight: two weights that round alike still order by their difference.
+func TestStartOrderUsesExactWeight(t *testing.T) {
+	light, heavy := orderItem(1, "", 1.0004), orderItem(2, "", 1.0006)
+	got := startedIssues(Decide(orderInput(light, heavy)))
+	if want := []int{2, 1}; !reflect.DeepEqual(got, want) {
+		t.Errorf("starts = %v, want %v (the heavier exact weight first)", got, want)
 	}
 }

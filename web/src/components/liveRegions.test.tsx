@@ -38,7 +38,7 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-// The refresh indicator is covered in Header.test.tsx, the tick age in ControllerSection.test.tsx.
+// The refresh indicator is covered in Header.test.tsx, the tick age in inbox/MachineStrip.test.tsx.
 // [UI-27] A list that is polled changes live, so its count is announced; the running time of a
 // run ticks every minute and must stay outside any live region.
 // Fails when: Panel drops role="status" from the count, a block stops passing announceCount, or the

@@ -66,31 +66,50 @@ const (
 type Options struct {
 	Dir                 string // working directory; the root comes from git rev-parse --show-toplevel
 	Upgrade, Force, Yes bool
-	Labels              bool                                                      // --labels: propose the label taxonomy file, [labels] and [paths] labels
-	CreateLabels        bool                                                      // --create-labels (with --labels): create the missing labels on the remote
-	Direction           bool                                                      // --direction: seed the missing direction documents and their [paths] keys
-	SyncLabels          func(root string, create bool, out, errw io.Writer) error // nil means labels.Sync with the forge of LabelForge
-	LabelForge          func(root string) forge.Forge                             // opens the forge of the labels; nil, or a nil result, means labels are printed, not created
-	SecurityForge       func(root, repo string) forge.Forge                       // opens the forge of repo (owner/name) for the security settings; nil, or a nil result, means no forge
-	Level               string                                                    // --level: the level to set; "" means lighthouse.toml, else strict (light on a first init)
-	Now                 func() time.Time                                          // nil means time.Now
-	AddPacks, DropPacks []string                                                  // --pack and --no-pack (plan M0 (c), design choice 6)
-	ForgeHosts          []string                                                  // --forge-host: hosts of self-hosted GitLab instances
-	Audit               func(root string, out, errOut io.Writer)                  // read-only agent audit, run after the files are written; nil means none
-	CheckHooks          func(root string, errOut io.Writer)                       // hook check, run after the files are written and also on No changes.; nil means none
-	LintCheck           func(root string, out, errOut io.Writer)                  // lint check, run right after CheckHooks and also on No changes.; nil means none
-	AuditOnUpgrade      bool                                                      // --audit: also run Audit after --upgrade, not only after the first init
-	Version             string                                                    // "" means version.String()
-	Packs               fs.FS                                                     // holds <name>/...; nil means pack.Files
-	PinEnv              func(root string) pins.Env                                // nil measures with real commands and the real installed_plugins.json
-	Deps                deps.Checker                                              // nil fields mean deps.Default()
-	Lookup              packs.Lookup                                              // config values for workflow placeholders; nil reads the proposed lighthouse.toml with internal/config
-	CountWords          func([]byte) (int, error)                                 // nil means wordcount.Count
-	HostTOML            string                                                    // "" means $LIGHTHOUSE_HOST_TOML, else ~/.config/lighthouse/host.toml
-	AgentsViewURL       string                                                    // --agentsview-url; "" means http://127.0.0.1:8080
-	ProbeAgentsView     func(ctx context.Context, url string) (bool, error)       // nil means no probe: agentsview counts as unreachable; the cli wires agentsview.Probe
-	Hostname            func() (string, error)                                    // nil means os.Hostname
-	TailscaleIP         func() (string, error)                                    // nil runs `tailscale ip -4`
+	// Local installs so that git status shows nothing (#1065): every file stays out of the
+	// tracked tree. It is written to lighthouse.toml as `[init] local = true`, which a later
+	// --upgrade follows without the flag.
+	Local bool
+	// files are the files of this run that a local install moves; execute and uninstall set it
+	// from Local and lighthouse.toml.
+	files files
+	// WorktreeOnly writes nothing outside the worktree root. It skips every write that reaches
+	// beyond root: the secret-scan block in the pre-push hook of the shared git dir
+	// (reconcilePrePush), host.toml in the home directory (offerHost, offerAgentsview), the
+	// label sync on the forge (syncLabels) and the security settings on the forge
+	// (applySecurity). The reads stay.
+	WorktreeOnly        bool
+	Labels              bool                                                                // --labels: propose the label taxonomy file, [labels] and [paths] labels
+	CreateLabels        bool                                                                // --create-labels (with --labels): create the missing labels on the remote
+	Direction           bool                                                                // --direction: seed the missing direction documents and their [paths] keys
+	SyncLabels          func(root string, create bool, out, errw io.Writer) error           // nil means labels.Sync with the forge of LabelForge
+	LabelForge          func(root string) forge.Forge                                       // opens the forge of the labels; nil, or a nil result, means labels are printed, not created
+	SecurityForge       func(root, repo string) forge.Forge                                 // opens the forge of repo (owner/name) for the security settings; nil, or a nil result, means no forge
+	Level               string                                                              // --level: the level to set; "" means lighthouse.toml, else strict (light on a first init)
+	Now                 func() time.Time                                                    // nil means time.Now
+	AddPacks, DropPacks []string                                                            // --pack and --no-pack (plan M0 (c), design choice 6)
+	ForgeHosts          []string                                                            // --forge-host: hosts of self-hosted GitLab instances
+	Audit               func(root string, out, errOut io.Writer)                            // read-only agent audit, run after the files are written; nil means none
+	CheckHooks          func(root string, errOut io.Writer)                                 // hook check, run after the files are written and also on No changes.; nil means none
+	ImportsBaseline     func(root string, out, errOut io.Writer)                            // records the undeclared imports of a first init as the imports baseline; nil means none
+	LintCheck           func(root string, out, errOut io.Writer)                            // lint check, run right after CheckHooks and also on No changes.; nil means none
+	AuditOnUpgrade      bool                                                                // --audit: also run Audit after --upgrade, not only after the first init
+	Version             string                                                              // "" means version.String()
+	Packs               fs.FS                                                               // holds <name>/...; nil means pack.Files
+	PinEnv              func(root string) pins.Env                                          // nil measures with real commands and the real installed_plugins.json
+	Deps                deps.Checker                                                        // nil fields mean deps.Default()
+	Lookup              packs.Lookup                                                        // config values for workflow placeholders; nil reads the proposed lighthouse.toml with internal/config
+	CountWords          func([]byte) (int, error)                                           // nil means wordcount.Count
+	HostTOML            string                                                              // "" means $LIGHTHOUSE_HOST_TOML, else ~/.config/lighthouse/host.toml
+	AgentsViewURL       string                                                              // --agentsview-url; "" means http://127.0.0.1:8080
+	ProbeAgentsView     func(ctx context.Context, url string) (bool, error)                 // nil means no probe: agentsview counts as unreachable; the cli wires agentsview.Probe
+	ReadUserEnv         func() (endpoint, protocol string, headerNames []string, err error) // the OTLP env of ~/.claude/settings.json (header names only, never a value); nil reads the real file
+	StateDir            func() (string, error)                                              // the dispatch state directory; nil means collect.DispatchStateDir over the environment
+	HasSystemd          func() bool                                                         // whether systemd --user answers; nil asks the real systemctl
+	UnitDir             func() (string, error)                                              // the systemd user unit directory; nil means ~/.config/systemd/user
+	LookPath            func(string) (string, error)                                        // finds otelcol-contrib; nil means exec.LookPath
+	Hostname            func() (string, error)                                              // nil means os.Hostname
+	TailscaleIP         func() (string, error)                                              // nil runs `tailscale ip -4`
 	In                  io.Reader
 	Out, Err            io.Writer
 }
@@ -179,8 +198,17 @@ func execute(o Options) error {
 	if err := checkInitFlags(o); err != nil {
 		return err
 	}
+	if !o.WorktreeOnly {
+		var err error
+		if o, err = seedWorktree(o); err != nil {
+			return err
+		}
+	}
 	root, m, initialized, err := openRepo(o)
 	if err != nil {
+		return err
+	}
+	if o, err = localRun(o, root); err != nil {
 		return err
 	}
 	all, err := loadAll(o.Packs, o.Version)
@@ -213,7 +241,7 @@ func execute(o Options) error {
 		return err
 	}
 	lookup := lookupOf(o, root, tables)
-	sec, err := readSecurity(o, root, kind, repo, names, lookup)
+	sec, err := securityFor(o, root, kind, repo, names, lookup)
 	if err != nil {
 		return err
 	}
@@ -228,18 +256,17 @@ func execute(o Options) error {
 		return err
 	}
 	reportMissingDeps(o, reqs, kind)
-
-	cur, err := current(root, desired, m)
+	desired = localUnits(o, root, desired)
+	o.files.exclude = localExclude(o, desired, worktreeValue(lookup))
+	changes, err := unitChanges(o, root, desired, m)
 	if err != nil {
 		return err
 	}
-	changes := reconcile.Plan(desired, m, cur)
-	if err := refuseConflicts(o, changes); err != nil {
-		return err
-	}
+	reportLocalSkips(o, initialized)
 
-	scanStand, blockStand, scanBlock, scanShipped := secretScanSetup(o.Packs, resolved)
-	seeds := seeding{labelsPath: labelsPath, labelsTemplate: corePack.LabelsTemplate, direction: direction, dependabot: kind == "github", directionTemplates: corePack.DirectionTemplates, writeLevel: writeLevel, memoryStand: resolved.Stand("memory-gate"), worktreeValue: worktreeValue(lookup), secretScanStand: scanStand, glossary: glossary, glossaryTemplate: corePack.GlossaryTemplate}
+	scan := secretScanSetup(o.Packs, resolved)
+	dep := readDependabotKey(lookup, kind)
+	seeds := seeding{labelsPath: labelsPath, labelsTemplate: corePack.LabelsTemplate, direction: direction, dependabot: kind == "github", dependabotOff: dep.off, dependabotUnreadable: dep.unreadable, directionTemplates: corePack.DirectionTemplates, writeLevel: writeLevel, memoryStand: resolved.Stand("memory-gate"), worktreeValue: worktreeValue(lookup), secretScanStand: scan.scan, sensitiveRefsStand: scan.sensitiveRefs, glossary: glossary, glossaryTemplate: corePack.GlossaryTemplate}
 	plan, err := buildPlan(o, root, names, desired, changes, tables, haveRepo, seeds)
 	if err != nil {
 		return err
@@ -255,26 +282,52 @@ func execute(o Options) error {
 		return err
 	}
 	// The block is no file of the plan (.git/hooks is not tracked): it follows the plan, applied or empty.
-	if scanShipped {
-		reconcilePrePush(root, blockStand, scanBlock, o)
-	}
+	installBlock(o, root, scan.shipped, scan.block, scan.template)
 	reportAfterWrite(o, root, lookup, desired, plan)
 	runAudit(o, root, initialized, len(paths))
-	if o.Labels {
-		syncLabels(o, root)
-	}
+	runImportsBaseline(o, root, initialized, len(paths))
+	syncLabels(o, root)
 	return finishOffers(o, in, noChanges)
+}
+
+// unitChanges decides per unit against the manifest and the files of the run, and refuses a
+// tracked unit file of a local run and every locally modified unit (unless --force).
+func unitChanges(o Options, root string, desired []packs.Unit, m manifest.Manifest) ([]reconcile.Change, error) {
+	if err := refuseTrackedUnits(o, root, desired); err != nil {
+		return nil, err
+	}
+	cur, err := current(root, o.files, desired, m)
+	if err != nil {
+		return nil, err
+	}
+	changes := forgiveIgnoredMissing(root, reconcile.Plan(desired, m, cur))
+	changes = forgiveLocalWorktree(o, root, changes)
+	return changes, refuseConflicts(o, changes)
 }
 
 // finishOffers asks the host and agentsview questions and, when nothing changed and nothing
 // failed, ends the output with `No changes.`: the reports and notes above it come first.
 func finishOffers(o Options, in *prompt.Reader, noChanges bool) error {
+	if o.WorktreeOnly {
+		return finishQuietly(o, noChanges)
+	}
 	if err := offerHost(o, in); err != nil {
 		return err
 	}
 	if err := offerAgentsview(o, in); err != nil {
 		return err
 	}
+	if err := offerOtelCollector(o, in); err != nil {
+		return err
+	}
+	if noChanges {
+		_, _ = fmt.Fprintln(o.Out, "No changes.")
+	}
+	return nil
+}
+
+// finishQuietly ends a WorktreeOnly run: host.toml lives in the home directory, so nothing is offered.
+func finishQuietly(o Options, noChanges bool) error {
 	if noChanges {
 		_, _ = fmt.Fprintln(o.Out, "No changes.")
 	}
@@ -304,6 +357,9 @@ func openRepo(o Options) (root string, m manifest.Manifest, initialized bool, er
 	if errors.Is(err, fs.ErrNotExist) {
 		initialized = false
 	} else if err != nil {
+		return "", m, false, err
+	}
+	if err := refuseConversion(o, root, initialized); err != nil {
 		return "", m, false, err
 	}
 	switch {
@@ -340,6 +396,9 @@ func labelsPathFor(o Options, root string) (string, error) {
 // fillInstalledWorkflows drops the units of the other forge, places the PR template and
 // fills the workflow placeholders, keeping the installed copy of a unit the manifest lists.
 func fillInstalledWorkflows(o Options, root string, m manifest.Manifest, desired []packs.Unit, kind string, lookup packs.Lookup) []packs.Unit {
+	if o.files.local {
+		return dropForgeFiles(desired)
+	}
 	return fillWorkflows(o.Err, placePRTemplate(dropWorkflows(desired, kind), kind), lookup, installedFile(root, m))
 }
 
@@ -399,12 +458,49 @@ func lookupOf(o Options, root string, tables []projectconfig.Table) packs.Lookup
 	return (&goLookup{root: root, tables: tables}).lookup
 }
 
+// runImportsBaseline records the imports baseline after a first init that wrote files.
+func runImportsBaseline(o Options, root string, initialized bool, written int) {
+	if o.ImportsBaseline != nil && !initialized && written > 0 {
+		o.ImportsBaseline(root, o.Out, o.Err)
+	}
+}
+
 // runAudit runs the audit after a first init that wrote files, or after --upgrade --audit.
 func runAudit(o Options, root string, initialized bool, written int) {
 	if o.Audit != nil && (!initialized && written > 0 || o.Upgrade && o.AuditOnUpgrade) {
 		_, _ = fmt.Fprintln(o.Out)
 		o.Audit(root, o.Out, o.Err)
 	}
+}
+
+// forgiveIgnoredMissing turns the conflict of a file that is missing and that git ignores into a
+// replace: an ignored file never reaches a commit, so a fresh worktree lacks it, and that is no
+// local change. A missing file git does not ignore stays a conflict (deleted on purpose).
+func forgiveIgnoredMissing(root string, changes []reconcile.Change) []reconcile.Change {
+	var idx []int
+	var paths []string
+	for i, c := range changes {
+		if c.Action == reconcile.Conflict && c.Key.Kind == packs.KindFile && c.Desired != nil && !c.Current.Present {
+			idx = append(idx, i)
+			paths = append(paths, c.Key.Path)
+		}
+	}
+	if len(paths) == 0 {
+		return changes
+	}
+	cmd := exec.Command("git", "-C", root, "check-ignore", "-z", "--stdin")
+	cmd.Stdin = strings.NewReader(strings.Join(paths, "\x00") + "\x00")
+	out, _ := cmd.Output() // exit 1: nothing ignored
+	ignored := map[string]bool{}
+	for _, p := range strings.Split(string(out), "\x00") {
+		ignored[p] = true
+	}
+	for _, i := range idx {
+		if ignored[changes[i].Key.Path] {
+			changes[i].Action = reconcile.Replace
+		}
+	}
+	return changes
 }
 
 // refuseConflicts prints every locally modified unit and refuses when there is one; --force
@@ -447,7 +543,7 @@ func writePlan(o Options, root string, in *prompt.Reader, plan map[string]*plann
 	settings := sec.decision.Settings
 	if len(paths) == 0 && len(settings) == 0 {
 		reportBudget(o, plan, lookup)
-		return true, nil
+		return true, writeLocalExclude(o, root)
 	}
 	showDiffs(o, plan, paths)
 	reportBudget(o, plan, lookup)
@@ -464,6 +560,9 @@ func writePlan(o Options, root string, in *prompt.Reader, plan map[string]*plann
 	if err := writeFiles(o, root, plan, paths, levelLine); err != nil {
 		return false, err
 	}
+	if o.WorktreeOnly {
+		return false, nil
+	}
 	if set := applySecurity(o, sec.forge, settings); set > 0 {
 		_, _ = fmt.Fprintf(o.Out, "Set %d setting(s).\n", set)
 	}
@@ -474,6 +573,9 @@ func writePlan(o Options, root string, in *prompt.Reader, plan map[string]*plann
 func writeFiles(o Options, root string, plan map[string]*planned, paths []string, levelLine string) error {
 	if len(paths) == 0 {
 		return nil
+	}
+	if err := writeLocalExclude(o, root); err != nil {
+		return err
 	}
 	if err := applyAll(root, plan, paths, apply); err != nil {
 		return err
@@ -499,11 +601,15 @@ func skipDiffForLabels(o Options, root, labelsPath string) bool {
 // reportAfterWrite prints the warnings and notes that follow a run, written or not.
 func reportAfterWrite(o Options, root string, lookup packs.Lookup, desired []packs.Unit, plan map[string]*planned) {
 	warnSyncFolder(o.Err, root, lookup)
-	warnMissingScripts(o.Err, root)
+	warnMissingScripts(o.Err, root, o.files.settings())
 	if cmd, ok, err := lookup("test_gate.command"); err == nil && ok {
 		warnPytestGate(o.Err, root, cmd)
 	}
-	warnIgnored(o.Err, root, desired, plan)
+	if !o.files.local {
+		// A local install is ignored on purpose: the exclude block hides every path it writes.
+		warnIgnored(o.Err, root, desired, plan)
+	}
+	warnTrackedWorkPaths(o.Err, root, lookup)
 	reportPins(o, root)
 	noteFoundMemory(o.Err, root)
 	if o.CheckHooks != nil {
@@ -514,8 +620,20 @@ func reportAfterWrite(o Options, root string, lookup packs.Lookup, desired []pac
 	}
 }
 
-// syncLabels synchronises the taxonomy with the forge; a failure is a warning, never an error.
+// installBlock reconciles the secret-scan block when the pack ships it; WorktreeOnly leaves the
+// shared git dir alone.
+func installBlock(o Options, root string, shipped bool, stand levels.Stand, block string) {
+	if shipped && !o.WorktreeOnly {
+		reconcilePrePush(root, stand, block, o)
+	}
+}
+
+// syncLabels synchronises the taxonomy with the forge, with --labels and not WorktreeOnly; a
+// failure is a warning, never an error.
 func syncLabels(o Options, root string) {
+	if !o.Labels || o.WorktreeOnly {
+		return
+	}
 	sync := o.SyncLabels
 	if sync == nil {
 		var f forge.Forge
@@ -656,17 +774,20 @@ func writes(a reconcile.Action, force bool) bool {
 
 // seeding is what buildPlan seeds besides the units: files that are the project's once written.
 type seeding struct {
-	labelsPath         string // "" without --labels
-	labelsTemplate     []byte
-	direction          bool // wantsDirection
-	dependabot         bool // the forge is github
-	directionTemplates map[string][]byte
-	writeLevel         string       // the level to write into lighthouse.toml, "" when it stays
-	memoryStand        levels.Stand // the stand of memory-gate; on when no level names it
-	worktreeValue      string       // `[worktree] root` as configured, "" for the default
-	secretScanStand    levels.Stand // the stand of secret-scan; on seeds .gitleaks.toml, "" when the packs do not ship it
-	glossary           bool         // the glossary component is on and the core package ships the template
-	glossaryTemplate   []byte
+	labelsPath           string // "" without --labels
+	labelsTemplate       []byte
+	direction            bool   // wantsDirection
+	dependabot           bool   // the forge is github
+	dependabotOff        bool   // [init] dependabot = false
+	dependabotUnreadable string // why init.dependabot could not be read, "" when it could
+	directionTemplates   map[string][]byte
+	writeLevel           string       // the level to write into lighthouse.toml, "" when it stays
+	memoryStand          levels.Stand // the stand of memory-gate; on when no level names it
+	worktreeValue        string       // `[worktree] root` as configured, "" for the default
+	secretScanStand      levels.Stand // the stand of secret-scan; on seeds .gitleaks.toml, "" when the packs do not ship it
+	sensitiveRefsStand   levels.Stand // the stand of sensitive-refs; on seeds .sensitive-refs.toml, "" when the packs do not ship it
+	glossary             bool         // the glossary component is on and the core package ships the template
+	glossaryTemplate     []byte
 }
 
 func buildPlan(o Options, root string, names []string, desired []packs.Unit, changes []reconcile.Change, tables []projectconfig.Table, haveRepo bool, seeds seeding) (map[string]*planned, error) {
@@ -692,24 +813,13 @@ func buildPlan(o Options, root string, names []string, desired []packs.Unit, cha
 	if err := planSettings(o, root, load, desired, wants, seeds.memoryStand, &add); err != nil {
 		return nil, err
 	}
-	if err := planClaudeMD(o, plan, load); err != nil {
-		return nil, err
-	}
 	if err := planConfig(o, load, desired, tables, haveRepo, seeds.writeLevel); err != nil {
 		return nil, err
 	}
-	if err := planGitFiles(root, load, seeds.worktreeValue, &add); err != nil {
+	if err := planProjectFiles(o, root, plan, load, desired, seeds, &add); err != nil {
 		return nil, err
 	}
-	if err := planSeeds(root, o, desired, load, seeds, &add); err != nil {
-		return nil, err
-	}
-
-	for _, rel := range []string{configPath, agentsMDPath, claudeMDPath, settingsPath, gitattributesPath, gitignorePath} {
-		if p := plan[rel]; p != nil && !p.existed && p.new != nil {
-			add.Files = append(add.Files, rel)
-		}
-	}
+	recordCreatedFiles(o, plan, &add)
 	if err := planCreated(root, load, add); err != nil {
 		return nil, err
 	}
@@ -717,6 +827,43 @@ func buildPlan(o Options, root string, names []string, desired []packs.Unit, cha
 		return nil, err
 	}
 	return plan, nil
+}
+
+// planProjectFiles plans the files of the project a normal install writes besides the units:
+// CLAUDE.md, .gitattributes, .gitignore and the seeds. A local install writes none of them.
+func planProjectFiles(o Options, root string, plan map[string]*planned, load func(string) (*planned, error), desired []packs.Unit, seeds seeding, add *created.Created) error {
+	if o.files.local {
+		return nil
+	}
+	if err := planClaudeMD(o, plan, load); err != nil {
+		return err
+	}
+	if err := planGitFiles(root, load, seeds.worktreeValue, add); err != nil {
+		return err
+	}
+	return planSeeds(root, o, desired, load, seeds, add)
+}
+
+// recordCreatedFiles records in add the files this run creates outside the units, so uninstall
+// removes them: those of a normal install in Files, the local files of a local install in
+// LocalFiles, with the lines of its exclude block.
+func recordCreatedFiles(o Options, plan map[string]*planned, add *created.Created) {
+	isNew := func(rel string) bool { p := plan[rel]; return p != nil && !p.existed && p.new != nil }
+	shared := []string{configPath, agentsMDPath, claudeMDPath, settingsPath, gitattributesPath, gitignorePath}
+	if o.files.local {
+		shared = []string{configPath}
+		for _, rel := range []string{o.files.instructions(), o.files.settings()} {
+			if isNew(rel) {
+				add.LocalFiles = append(add.LocalFiles, rel)
+			}
+		}
+		add.ExcludeLines = o.files.exclude
+	}
+	for _, rel := range shared {
+		if isNew(rel) {
+			add.Files = append(add.Files, rel)
+		}
+	}
 }
 
 // settingsWants is what the changes ask of settings.json: whether a hook changed, and the
@@ -778,9 +925,9 @@ func planFileChange(o Options, root string, load func(string) (*planned, error),
 	return nil
 }
 
-// planBlockChange sets or removes one block of AGENTS.md.
+// planBlockChange sets or removes one block of AGENTS.md, or of CLAUDE.local.md in a local install.
 func planBlockChange(o Options, load func(string) (*planned, error), c reconcile.Change) error {
-	p, err := load(agentsMDPath)
+	p, err := load(o.files.instructions())
 	if err != nil {
 		return err
 	}
@@ -793,15 +940,17 @@ func planBlockChange(o Options, load func(string) (*planned, error), c reconcile
 	return err
 }
 
-// planSettings brings settings.json to the hooks, permissions, language and auto-memory
-// setting of this run, and records in add which keys init created.
+// planSettings brings settings.json (settings.local.json in a local install) to the hooks,
+// permissions, language and auto-memory setting of this run, and records in add which keys init
+// created.
 func planSettings(o Options, root string, load func(string) (*planned, error), desired []packs.Unit, w settingsWants, memoryStand levels.Stand, add *created.Created) error {
 	replyLanguage := settings.ResponseLanguage(projectLanguage(root))
-	p, err := load(settingsPath)
+	rel := o.files.settings()
+	p, err := load(rel)
 	if err != nil {
 		return err
 	}
-	doc, _, err := readSettings(root)
+	doc, _, err := readSettings(root, rel)
 	if err != nil {
 		return err
 	}
@@ -824,10 +973,12 @@ func planSettings(o Options, root string, load func(string) (*planned, error), d
 		return err
 	}
 	if kept := settings.ApplyLanguage(doc, replyLanguage); kept != "" {
-		_, _ = fmt.Fprintf(o.Err, "warning: %s has language %q; [project] language asks for %q, so it stays as it is\n", settingsPath, kept, replyLanguage)
+		_, _ = fmt.Fprintf(o.Err, "warning: %s has language %q; [project] language asks for %q, so it stays as it is\n", rel, kept, replyLanguage)
 	}
 	changed, kept := settings.ApplyAutoMemory(doc, string(memoryStand))
 	noteAutoMemory(o, changed, kept)
+	settings.ApplyPlugin(doc, settings.SuperpowersPlugin)
+	settings.ApplyAutoModeSetupOff(doc)
 	recordCreatedKeys(add, before, settingsKeysPresent(doc), replyLanguage)
 	out, err := orderedjson.Marshal(doc)
 	if err != nil {
@@ -843,9 +994,9 @@ func planSettings(o Options, root string, load func(string) (*planned, error), d
 func noteAutoMemory(o Options, changed bool, kept any) {
 	switch {
 	case changed && kept != nil:
-		_, _ = fmt.Fprintf(o.Err, "note: %s had autoMemoryEnabled %v; memory-gate is on, so it is now false\n", settingsPath, kept)
+		_, _ = fmt.Fprintf(o.Err, "note: %s had autoMemoryEnabled %v; memory-gate is on, so it is now false\n", o.files.settings(), kept)
 	case kept != nil:
-		_, _ = fmt.Fprintf(o.Err, "warning: %s has autoMemoryEnabled %v; memory-gate is at log, so it stays and auto-memory stays on\n", settingsPath, kept)
+		_, _ = fmt.Fprintf(o.Err, "warning: %s has autoMemoryEnabled %v; memory-gate is at log, so it stays and auto-memory stays on\n", o.files.settings(), kept)
 	}
 }
 
@@ -936,14 +1087,11 @@ func planSeeds(root string, o Options, desired []packs.Unit, load func(string) (
 		return err
 	}
 	if seeds.dependabot {
-		if err := dependabotPlan(root, o, load); err != nil {
+		if err := dependabotPlan(root, o, seeds.dependabotOff, seeds.dependabotUnreadable, load); err != nil {
 			return err
 		}
 	}
-	if seeds.secretScanStand == levels.StandOn {
-		return gitleaksPlan(load)
-	}
-	return nil
+	return scanSeedsPlan(seeds, load)
 }
 
 // planManifest plans the manifest of what this run installs.
@@ -966,7 +1114,10 @@ func planManifest(o Options, load func(string) (*planned, error), names []string
 }
 
 // createdSettingsKeys are the settings.json keys init can add, in the order they are recorded.
-var createdSettingsKeys = []string{"language", "hooks", "permissions", "permissions.allow", "autoMemoryEnabled"}
+var createdSettingsKeys = []string{"language", "hooks", "permissions", "permissions.allow", "autoMemoryEnabled", "enabledPlugins." + settings.SuperpowersPlugin, autoModeSetupKey}
+
+// autoModeSetupKey is the created.toml settings key of the auto-mode-setup override init sets.
+const autoModeSetupKey = "skillOverrides." + settings.AutoModeSetupSkill
 
 // settingsKeysPresent reports which of createdSettingsKeys doc has.
 func settingsKeysPresent(doc *orderedjson.Object) map[string]bool {
@@ -977,6 +1128,16 @@ func settingsKeysPresent(doc *orderedjson.Object) map[string]bool {
 	if v, ok := doc.Get("permissions"); ok {
 		if perms, isObj := v.(*orderedjson.Object); isObj {
 			_, has["permissions.allow"] = perms.Get("allow")
+		}
+	}
+	if v, ok := doc.Get("enabledPlugins"); ok {
+		if plugins, isObj := v.(*orderedjson.Object); isObj {
+			_, has["enabledPlugins."+settings.SuperpowersPlugin] = plugins.Get(settings.SuperpowersPlugin)
+		}
+	}
+	if v, ok := doc.Get("skillOverrides"); ok {
+		if overrides, isObj := v.(*orderedjson.Object); isObj {
+			_, has[autoModeSetupKey] = overrides.Get(settings.AutoModeSetupSkill)
 		}
 	}
 	return has
@@ -1209,6 +1370,11 @@ func planConfig(o Options, load func(string) (*planned, error), desired []packs.
 	if err != nil {
 		return err
 	}
+	if o.Local {
+		if out, err = projectconfig.SetKey(out, localKey, "true"); err != nil {
+			return err
+		}
+	}
 	if writeLevel != "" {
 		if out, err = projectconfig.SetTopLevel(out, "level", strconv.Quote(writeLevel)); err != nil {
 			return err
@@ -1383,8 +1549,8 @@ func removeEmptyParents(root, rel string) error {
 
 // warnMissingScripts reports each hook command that runs a script under the project
 // directory that does not exist.
-func warnMissingScripts(w io.Writer, root string) {
-	doc, _, err := readSettings(root)
+func warnMissingScripts(w io.Writer, root, rel string) {
+	doc, _, err := readSettings(root, rel)
 	if err != nil || doc == nil {
 		return
 	}
@@ -1404,7 +1570,7 @@ func warnMissingScripts(w io.Writer, root string) {
 		}
 		script, _, _ := strings.Cut(rest, " ")
 		if _, err := os.Stat(filepath.Join(root, filepath.FromSlash(script))); err != nil {
-			_, _ = fmt.Fprintf(w, "warning: %s: a hook runs %s, which does not exist\n", settingsPath, script)
+			_, _ = fmt.Fprintf(w, "warning: %s: a hook runs %s, which does not exist\n", rel, script)
 		}
 	}
 }
@@ -1461,7 +1627,7 @@ func warnIgnored(w io.Writer, root string, desired []packs.Unit, plan map[string
 		if len(ps) > 1 {
 			more = fmt.Sprintf(" (and %d more path(s) under this rule)", len(ps)-1)
 		}
-		_, _ = fmt.Fprintf(w, "warning: %s is ignored by git (%s:%s:%s)%s; it will not be committed, so other clones lack it\n", ps[0], r.src, r.line, r.pattern, more)
+		_, _ = fmt.Fprintf(w, "warning: %s is ignored by git (%s:%s:%s)%s; it will not be committed, so other clones lack it; remove the rule or add a `!` exception for the path and commit the file, or a fresh worktree lacks it (init --upgrade there writes it again)\n", ps[0], r.src, r.line, r.pattern, more)
 	}
 }
 

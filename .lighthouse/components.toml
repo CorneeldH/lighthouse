@@ -1,3 +1,8 @@
 # Managed by lighthouse init. Do not edit by hand.
 level = "strict"
 since = "2026-11-22T18:35:22Z"
+
+[components]
+"architecture-check" = "off"
+"sensitive-refs" = "off"
+"test-weakening-check" = "log"

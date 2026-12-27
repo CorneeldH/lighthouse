@@ -135,13 +135,27 @@ own: that skill chooses between `EnterWorktree` and the `git worktree add` fallb
 Unconditional, also at gate 1 and gate 2 below: a spec is a write, a debug fix is a commit.
 Exceptions: read-only work, and the user who explicitly says "on main".
 
+**A local install in the new worktree.** A local install (`lighthouse init --local`, see the *Local mode* section of the init architecture doc) keeps every lighthouse file out of git, so a
+fresh worktree has none of them: no `lighthouse.toml`, hooks, skills or agents. Right after the
+worktree stands, from it and with `dangerouslyDisableSandbox: true`, when `lighthouse.toml` is
+missing there:
+
+```bash
+test -e lighthouse.toml || lighthouse init --upgrade --yes
+```
+
+In a worktree of a local install it takes `lighthouse.toml` and the manifest from the checkout
+that has them and lays the ignored files down again (one `local:` line, `git status` stays
+empty). Without a local install it fails with `not initialized`: report that line, and picking
+up goes on. A normal install tracks `lighthouse.toml`, so the command does not run there.
+
 Then update the board, from the worktree and with `dangerouslyDisableSandbox: true`:
 
 ```bash
 lighthouse board-start <nr>
 ```
 
-Report the one `board:` line the command prints. Only `To do` (and a legacy `On hold`) becomes `In progress`.
+Report the one `board:` line the command prints. Only `To do` (and a legacy `On hold`) becomes `In progress`. Outside a controller run, an issue on `Controller` that carries the `blocked_issue` label (the tick parked it, its blockers are all done) also becomes `In progress`; `board-start` leaves it on `Controller` while any blocker is still active or cannot be read.
 In label mode (`lighthouse config forge.status` gives `labels`, see *labelstatus* in the glossary)
 the same command moves the status label `labels.status_todo` to `labels.status_in_progress`; there
 is no board. Without `[forge.board]` and without label mode (`lighthouse config forge.board.project_number`
@@ -150,13 +164,31 @@ line is not a stop: picking up goes on. A `board: ERROR` line (rc 2, broken conf
 and picking up goes on as well. Skip the step on every blockade, also with `labels.needs_session`: a
 `labels.blocked_*` label from step 2, or an open `blocked_by` without a label (*label missing*). The issue may get a spec, but the plan and
 the execution wait, and the board would show `In progress` for work that stands still. It stays
-on `To do`, also with `labels.blocked_issue`: the controller parks a blocked issue there too.
+where it is: on `To do`, or on `Controller` when the controller parked it there with `labels.blocked_issue`.
+The one exception is that parked `Controller` issue whose blockers are all done: run the step for it.
 Skip it as well on `labels.needs_action`: the next step is a human's, and the
 board stays on `To do`.
 
 The status `Controller` (only if present, with a `[controller]` table) stays: the controller
 selects on it and runs this skill itself. In a controller run the board stays `Controller`, also
 with a block, so there is nothing to skip.
+
+**A Returned picked up by hand.** Outside a controller run (only if present, with a
+`[controller]` table), when the last protocol header in the comments of step 1 is a
+`heading:kind_returned`, the human who picks the issue up now settles it. From the worktree and
+with `dangerouslyDisableSandbox: true`:
+
+```bash
+lighthouse handle-return <nr> --note "<picked up in an interactive session, in the language of the artefacts>"
+```
+
+It posts a `heading:kind_handled` under that return: the issue leaves the Returned list of
+`lighthouse serve`, and the controller does not give it back again. Label and status stay; the
+board step above and gate 4c handle those. Report the comment URL it prints. Exit 1 (no return as
+the last header, an untrusted token, a forge error) is reported as one line, and
+picking up goes on. Also on a blockade or `labels.needs_action`: the human has taken the issue,
+whatever the route says next. The step is skipped in a controller run: the controller settles
+its own returns.
 
 **A work file back from the issue.** A spec or plan can live only in the issue, as a version
 chain of comments whose first line is `<!-- lighthouse: {"kind":"spec"` or `"kind":"plan"` (in
@@ -190,6 +222,15 @@ Copy that line **literally** into your answer, **before** the next `Skill` call.
 KPI row `gate` counts (and `scout` the sub-letter); a line that only comes after handing on counts
 as routed silently.
 
+**The route line is not the end of the run.** `lighthouse-route-issue` reports one line and runs
+nothing; the run is not done until the route is executed or a handoff, a question or a stop is
+posted. After the line, the next step is, per outcome: route `stop` or gate `0` the stop of the
+table below; a line with `— blocker #<x> open` or `— blocked: <label>` the *Blocked?* table below
+(gate `4c` runs, any other gate posts the restart handoff `next: /lighthouse-start-issue <nr>`
+through `/lighthouse-write-handoff` from the issue's own worktree and branch); every other line
+the execution of its row. A controller run (if present) that ends on the route line alone is returned by the
+tick with `no handoff or question`.
+
 **Mark the route.** When the route is executed — gate `1`, `2`, `4a`, `4b` or `4c` (also `4c` with a
 block) — run, with `dangerouslyDisableSandbox: true`, `lighthouse route-mark <nr> <gate>` with the
 gate of the line (`4b`, not `Poort 4b`), and report the one `route-mark:` line it prints. Not on
@@ -206,7 +247,7 @@ Then execute the reported route:
 | gate `0` (**unknown**; in a controller run, if present, also **lapsed** or **unlinked**) | stop, with the reason from the line; no board, no route, no handoff: the human repairs the relation or the label |
 | gate `1` | call that skill, done |
 | gate `2` | `superpowers:systematic-debugging` |
-| gate `4c` | `superpowers:brainstorming` → spec, then take off `labels.needs_session` and run `/lighthouse-review-spec` if installed (*Gate 4c: from spec to plan*) |
+| gate `4c` | `superpowers:brainstorming` → spec, then take off `labels.needs_session` and run `/lighthouse-review-spec` if installed (*Gate 4c: from spec to plan*); brainstorming always writes a spec in `lighthouse config paths.specs`, even if the change would fit in one message; if it does fit in one message the issue belonged to route 4a: report that and stop |
 | gate `4b` | `superpowers:writing-plans` |
 | gate `4a` | execute directly |
 
@@ -257,6 +298,21 @@ lighthouse forge issue edit <nr> --remove-label "$(lighthouse config labels.need
 
 Skip it when the issue does not carry `labels.needs_session`. A spec the user has not approved
 leaves the label on.
+
+At gate 4c, tell `superpowers:brainstorming` that it ALWAYS writes a spec in
+`lighthouse config paths.specs`, even when superpowers 7.1 offers the short path ("the whole change
+fits in a message"). If it takes that path anyway, or the change fits in one message, the issue is
+route 4a: report that (`#<nr> … 4a: <reason>`) and stop, with no build in the spec session. The
+report also says that the human removes `labels.needs_session` (or approves that), so that the next
+pickup routes 4a instead of 4c again.
+
+Also tell `superpowers:brainstorming` to read `lighthouse questions rights` before its first
+question: it prints `<kind> ask|self` per question kind (`technical`, `interaction`, `model`). A kind
+on `self` is decided by the agent itself, with no question to the human, and recorded under the
+fixed section `Zelf beslist` of the spec with a reason per choice, so the human sees it and can
+revoke it at the spec review. A kind on `ask` is asked of the human as usual (in a controller
+run, `lighthouse ask --kind <kind>` carries the kind and refuses a `self` kind). This changes nothing about the controller rule above (if present):
+brainstorming itself is never run in a controller run.
 
 **Gate 4c: from spec to plan.** Once the user has approved the spec, call
 `/lighthouse-review-spec <absolute spec path>` (if installed) in this session, without a question:
@@ -361,6 +417,10 @@ plugin's own folder. Name the file form too, `<date>-issue-<nr>-<slug>.md` for a
 `<date>-issue-<nr>-<slug>-design.md` for a spec, instead of the superpowers default
 `<date>-<topic>-design.md`: `/lighthouse-write-pr` finds a work file only by `-issue-<nr>-` in its
 name.
+
+The spec is committed only when it is tracked (`git check-ignore -q <spec>` exits non-zero), never
+with `git add -f`; the brainstorming instruction `git add -- "<path>" && git commit …` therefore does
+not apply to an ignored path: the spec stays a work file.
 
 Hand `superpowers:brainstorming` three more instructions. It ends at the approved spec and does
 not call `superpowers:writing-plans`: the spec review comes first (*Gate 4c: from spec to plan*).

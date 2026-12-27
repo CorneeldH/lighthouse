@@ -402,3 +402,60 @@ func TestArtefactRoundTripHashesToMetaHash(t *testing.T) {
 		t.Error("ArtefactContent accepted a body without a header")
 	}
 }
+
+// The pending marker of issuestate (the saved needs_action) shares the `<!-- lighthouse:` prefix
+// but is no artefact: post-artefact fetch, through CurrentArtefact, never returns it.
+func TestPendingMarkerIsNoArtefact(t *testing.T) {
+	pending := `<!-- lighthouse: {"kind":"pending_action","key":"needs_action"} -->` + "\nDe handeling blijft bewaard."
+	if _, ok := ParseArtefactMeta(pending); ok {
+		t.Fatal("the pending marker parsed as an artefact")
+	}
+	spec := `<!-- lighthouse: {"kind":"spec","version":1,"part":1,"parts":1,"file":"w/x.md","hash":"0123456789ab","replaces":null} -->` + "\nhead\n\nbody"
+	cs := []Comment{{ID: 1, Body: spec}, {ID: 2, Body: pending}}
+	got := CurrentArtefact(cs, "spec", "w/x.md")
+	if len(got) != 1 || got[0].ID != 1 {
+		t.Errorf("CurrentArtefact = %+v, want only the spec comment", got)
+	}
+}
+
+// versionComments renders one single-part version of the chain (kind, file) as an issue comment.
+func versionComments(t *testing.T, version int, content string) Comment {
+	t.Helper()
+	m := ArtefactMeta{Kind: "plan", Version: version, Part: 1, Parts: 1, File: "p.md", Hash: ArtefactHash([]byte(content))}
+	body, err := RenderArtefact(m, content, "en", "o/r")
+	if err != nil {
+		t.Fatalf("RenderArtefact: %v", err)
+	}
+	return Comment{ID: int64(version), Body: body}
+}
+
+// ArtefactVersionByHash returns the parts of the complete version whose hash matches, not the
+// current one. Red when it returns the newest version, or another chain's.
+func TestArtefactVersionByHash(t *testing.T) {
+	v1, v2 := versionComments(t, 1, "one\n"), versionComments(t, 2, "two\n")
+	cs := []Comment{v2, v1}
+	got := ArtefactVersionByHash(cs, "plan", "p.md", ArtefactHash([]byte("one\n")))
+	if len(got) != 1 || got[0].ID != 1 {
+		t.Fatalf("by hash of version 1 = %+v, want comment 1", got)
+	}
+	if got := ArtefactVersionByHash(cs, "plan", "p.md", "000000000000"); got != nil {
+		t.Errorf("unknown hash = %+v, want nil", got)
+	}
+	if got := ArtefactVersionByHash(cs, "spec", "p.md", ArtefactHash([]byte("one\n"))); got != nil {
+		t.Errorf("other kind = %+v, want nil", got)
+	}
+}
+
+// A version whose parts are incomplete does not count, also when its hash matches.
+func TestArtefactVersionByHashSkipsIncomplete(t *testing.T) {
+	c := versionComments(t, 1, "one\n")
+	m, _ := ParseArtefactMeta(c.Body)
+	m.Parts = 2
+	body, err := RenderArtefact(m, "one\n", "en", "o/r")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := ArtefactVersionByHash([]Comment{{ID: 1, Body: body}}, "plan", "p.md", m.Hash); got != nil {
+		t.Errorf("incomplete version = %+v, want nil", got)
+	}
+}

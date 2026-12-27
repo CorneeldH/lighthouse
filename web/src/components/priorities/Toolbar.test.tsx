@@ -1,15 +1,15 @@
-import { cleanup, render, screen, within } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Toolbar } from './Toolbar'
 
 afterEach(cleanup)
 
-function renderToolbar(view: 'deps' | 'milestones' | 'backlog' | 'status') {
+function renderToolbar(view: 'deps' | 'milestones' | 'status', extra: { hasController?: boolean; onHighlight?: () => void } = {}) {
   render(
     <Toolbar
       view={view}
       onView={vi.fn()}
-      counts={{ deps: 1, milestones: 2, backlog: 3, status: 4 }}
+      counts={{ deps: 1, milestones: 2, status: 4 }}
       repos={['o/a']}
       selected={new Set(['o/a'])}
       onToggleRepo={vi.fn()}
@@ -20,18 +20,138 @@ function renderToolbar(view: 'deps' | 'milestones' | 'backlog' | 'status') {
       onAllMilestones={vi.fn()}
       msOrder="computed"
       onMsOrder={vi.fn()}
+      blockOrder="state"
+      onBlockOrder={vi.fn()}
       depsOrder="prio"
       onDepsOrder={vi.fn()}
+      highlight={null}
+      onHighlight={extra.onHighlight ?? vi.fn()}
+      hasController={extra.hasController ?? false}
+      waitsSelected={new Set(['none', 'issue', 'external', 'dated'])}
+      onToggleWaits={vi.fn()}
+      onAllWaits={vi.fn()}
     />,
   )
 }
+
+describe('Toolbar legend', () => {
+  it('underlines no word in the legend and draws needs action with a dot', () => {
+    renderToolbar('deps')
+    for (const li of Array.from(screen.getAllByTestId('legend-state'))) {
+      for (const el of Array.from(li.querySelectorAll('span'))) expect(el.className).not.toContain('underline')
+    }
+    const action = screen.getAllByTestId('legend-block').find((b) => b.getAttribute('data-state') === 'needs_action')!
+    expect(within(action).getByTestId('human-dot')).toBeTruthy()
+  })
+
+  // Blocked can lie on every state, so it stands apart and its cross is on no state's shape.
+  it('sets blocked apart behind a line, as a cross on an empty shape with a thin border', () => {
+    renderToolbar('deps')
+    const items = within(screen.getByRole('list', { name: 'Legend' })).getAllByRole('listitem')
+    expect(items.map((li) => li.className.split(' ').includes('border-l'))).toEqual([false, false, false, false, false, true, false])
+    expect(items.map((li) => li.querySelector('[data-testid="legend-blocked"] svg') !== null)).toEqual([false, false, false, false, false, true, false])
+    const swatch = within(items[5]).getByTestId('legend-blocked')
+    expect(swatch.hasAttribute('data-state')).toBe(false)
+    expect(swatch.className.split(' ')).toEqual(expect.arrayContaining(['bg-surface', 'border', 'border-outline']))
+  })
+
+  // Dated is a kind of blockade, so it stands right after blocked, on the same empty shape.
+  it('has a dated button after blocked that lights up the dated issues', () => {
+    const onHighlight = vi.fn()
+    renderToolbar('deps', { onHighlight })
+    const buttons = within(screen.getByRole('list', { name: 'Legend' })).getAllByRole('button')
+    expect(buttons.slice(-2).map((b) => b.getAttribute('aria-label'))).toEqual(['blocked', 'dated'])
+    const dated = buttons[buttons.length - 1]
+    expect(dated.getAttribute('aria-pressed')).toBe('false')
+    expect(within(dated).getByTestId('legend-dated').className.split(' ')).toEqual(expect.arrayContaining(['bg-surface', 'border', 'border-outline']))
+    fireEvent.click(dated)
+    expect(onHighlight).toHaveBeenCalledWith('dated')
+  })
+})
+
+describe('Toolbar controller item', () => {
+  const names = () => within(screen.getByRole('list', { name: 'Legend' })).getAllByRole('button').map((b) => b.getAttribute('aria-label'))
+  it('stands last, after blocked and dated, only when an issue lies with the controller', () => {
+    renderToolbar('deps')
+    expect(names()).not.toContain('controller')
+    cleanup()
+    renderToolbar('deps', { hasController: true })
+    expect(names()).toEqual(['needs session', 'to do', 'active', 'needs action', 'done', 'blocked', 'dated', 'controller'])
+  })
+  it('highlights controller on a click', () => {
+    const onHighlight = vi.fn()
+    renderToolbar('deps', { hasController: true, onHighlight })
+    fireEvent.click(screen.getByRole('button', { name: 'controller' }))
+    expect(onHighlight).toHaveBeenCalledWith('controller')
+  })
+})
+
+describe('Toolbar on the Status view', () => {
+  // The columns already name the state, so the legend gives way to a filter on what a card waits on.
+  it('shows a Waits filter instead of the legend', () => {
+    renderToolbar('status')
+    expect(screen.queryByRole('list', { name: 'Legend' })).toBeNull()
+    const chips = within(screen.getByRole('group', { name: 'Waits' })).getAllByRole('button')
+    expect(chips.map((c) => c.textContent)).toEqual(['not waiting', 'waits on issue', 'waits on external', 'waits until date'])
+    expect(chips.every((c) => c.getAttribute('aria-pressed') === 'true')).toBe(true)
+  })
+
+  it('keeps the legend and no Waits filter on the other views', () => {
+    renderToolbar('deps')
+    expect(screen.getByRole('list', { name: 'Legend' })).toBeTruthy()
+    expect(screen.queryByRole('group', { name: 'Waits' })).toBeNull()
+  })
+})
+
+describe('Toolbar on the Milestones view', () => {
+  it('offers the order of the blocks there only', () => {
+    renderToolbar('milestones')
+    const blocks = within(screen.getByRole('group', { name: 'Blocks' })).getAllByRole('button')
+    expect(blocks.map((b) => [b.textContent, b.getAttribute('aria-pressed')])).toEqual([['State', 'true'], ['Number', 'false']])
+    cleanup()
+    renderToolbar('deps')
+    expect(screen.queryByRole('group', { name: 'Blocks' })).toBeNull()
+  })
+})
+
+describe('Toolbar order', () => {
+  const before = (a: HTMLElement, b: HTMLElement) => Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING)
+
+  it('shows Repos, Milestone filter and Sort left to right on Dependencies', () => {
+    renderToolbar('deps')
+    const repos = screen.getByRole('group', { name: 'Repos' })
+    const filter = screen.getByRole('group', { name: 'Milestone filter' })
+    const sort = screen.getByRole('group', { name: 'Sort' })
+    expect(before(repos, filter)).toBe(true)
+    expect(before(filter, sort)).toBe(true)
+    // The upper row, right under the view tabs, holds all three.
+    const row = screen.getByRole('group', { name: 'View' }).nextElementSibling as HTMLElement
+    for (const g of [repos, filter, sort]) expect(row.contains(g)).toBe(true)
+  })
+
+  it('shows Repos left of Order on Milestones', () => {
+    renderToolbar('milestones')
+    expect(before(screen.getByRole('group', { name: 'Repos' }), screen.getByRole('group', { name: 'Order' }))).toBe(true)
+    expect(screen.queryByRole('group', { name: 'Milestone filter' })).toBeNull()
+  })
+
+  it('keeps the Milestone filter in the lower block on Status', () => {
+    renderToolbar('status')
+    const repos = screen.getByRole('group', { name: 'Repos' })
+    const filter = screen.getByRole('group', { name: 'Milestone filter' })
+    expect(before(repos, filter)).toBe(true)
+    const row = screen.getByRole('group', { name: 'View' }).nextElementSibling as HTMLElement
+    expect(row.contains(repos)).toBe(true)
+    expect(row.contains(filter)).toBe(false)
+  })
+})
 
 describe('Toolbar groups', () => {
   // Three kinds of control, three looks: the reader tells them apart without reading.
   it('shows the view as a tab with an underline, not as a filled pill', () => {
     renderToolbar('deps')
     const on = screen.getByRole('button', { name: /Dependencies/ })
-    const off = screen.getByRole('button', { name: /Backlog/ })
+    const off = screen.getByRole('button', { name: /^Milestones/ })
     expect(on.className).toContain('border-primary')
     expect(on.className).toContain('font-semibold')
     expect(on.className).not.toContain('bg-primary')

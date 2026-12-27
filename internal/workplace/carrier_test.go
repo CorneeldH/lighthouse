@@ -420,3 +420,95 @@ func TestNewCarrierDenyIsAPermissionRule(t *testing.T) {
 		}
 	}
 }
+
+func TestNewCarrierPermissionMode(t *testing.T) {
+	for _, tc := range []struct{ in, want string }{
+		{"", "auto"}, {"auto", "auto"}, {"bypassPermissions", "bypassPermissions"},
+	} {
+		l := baseSpec()
+		l.PermissionMode = tc.in
+		c, err := NewCarrier(l, testState, testNow)
+		if err != nil {
+			t.Fatalf("mode %q: %v", tc.in, err)
+		}
+		if !reflect.DeepEqual(c.Args[0:2], []string{"--permission-mode", tc.want}) || c.Version != CarrierVersion {
+			t.Errorf("mode %q: args %q, version %d", tc.in, c.Args[0:2], c.Version)
+		}
+	}
+}
+
+func TestNewCarrierPermissionModeRejected(t *testing.T) {
+	for _, tc := range []struct {
+		name, mode string
+		deny       []string
+	}{
+		{"unknown", "plan", nil},
+		{"bypass with deny", "bypassPermissions", []string{"Bash(git commit:*)"}},
+	} {
+		l := baseSpec()
+		l.PermissionMode, l.Deny = tc.mode, tc.deny
+		_, err := NewCarrier(l, testState, testNow)
+		if err == nil || !strings.Contains(err.Error(), "permission mode") {
+			t.Errorf("%s: err = %v, want one naming permission mode", tc.name, err)
+		}
+	}
+}
+
+// The memory limit of host.toml travels in the carrier as a systemd size; without it the field is
+// absent and the carrier is as before (#1159).
+func TestNewCarrierMemoryMax(t *testing.T) {
+	l := baseSpec()
+	c, err := NewCarrier(l, testState, testNow)
+	if err != nil || c.MemoryMax != "" {
+		t.Fatalf("without a limit: %+v, %v", c, err)
+	}
+	raw, _ := json.Marshal(c)
+	if strings.Contains(string(raw), "memory_max") {
+		t.Errorf("no limit must leave the field out: %s", raw)
+	}
+	l.MemoryMaxGB = 8
+	if c, err = NewCarrier(l, testState, testNow); err != nil || c.MemoryMax != "8G" {
+		t.Fatalf("with 8 GiB: %+v, %v", c, err)
+	}
+	l.MemoryMaxGB = -1
+	if _, err = NewCarrier(l, testState, testNow); err == nil {
+		t.Error("a negative limit must be refused")
+	}
+}
+
+// The allow rule of a permission decision (#1082) travels as one extra --allowedTools flag, joined
+// with "=" and commas, next to the fixed plugin cache rule, which keeps applying: two flags both
+// apply (proven in task 1 of the plan). Red when Allow is dropped, merged into the plugin rule or
+// placed after the prompt.
+func TestNewCarrierAllowIsOneExtraFlag(t *testing.T) {
+	l := baseSpec()
+	l.Mode, l.MCPConfig, l.Native = "resume", "", false
+	l.Allow = []string{"Edit(//w/x.go)", "Read(//w/y.go)"}
+	c, err := NewCarrier(l, testState, testNow)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{
+		"--permission-mode", "auto", "--strict-mcp-config",
+		"--allowedTools=Read(~/.claude/plugins/cache/**)",
+		"--allowedTools=Edit(//w/x.go),Read(//w/y.go)",
+		"--append-system-prompt-file", testInstr,
+		"--resume", testUUID,
+		"do the thing",
+	}
+	if !reflect.DeepEqual(c.Args, want) {
+		t.Errorf("args:\n got %q\nwant %q", c.Args, want)
+	}
+}
+
+// An allow rule that is empty or holds a comma would widen or split the one rule the decision
+// granted once joined: the carrier refuses it. Red when such a rule reaches the flag.
+func TestNewCarrierAllowRefusesAWiderRule(t *testing.T) {
+	for _, bad := range []string{"", "Edit(//w/a.go),Bash", "Edit(//w/a.go)\x00"} {
+		l := baseSpec()
+		l.Allow = []string{bad}
+		if _, err := NewCarrier(l, testState, testNow); err == nil || !strings.Contains(err.Error(), "allow") {
+			t.Errorf("Allow %q: err = %v, want a refusal", bad, err)
+		}
+	}
+}

@@ -46,7 +46,7 @@ func runRuns(t *testing.T, env runsEnv, args ...string) (string, string, int) {
 
 func TestRunsJSONEmpty(t *testing.T) {
 	out, _, code := runRuns(t, testRunsEnv(t), "runs", "--json")
-	want := `{"runs":[],"deferred":[],"workspace_url":"http://127.0.0.1:8091","night":"21:00-08:00"}` + "\n"
+	want := `{"runs":[],"deferred":[],"waiting":[],"workspace_url":"http://127.0.0.1:8091","night":"21:00-08:00"}` + "\n"
 	if code != 0 || out != want {
 		t.Fatalf("code %d, stdout %q, want %q", code, out, want)
 	}
@@ -153,6 +153,7 @@ func seedParity(t *testing.T, db string) {
 	for _, err := range []error{
 		dispatch.SaveRunView(ctx, st.DB, "o/r", views, at),
 		dispatch.SaveDeferred(ctx, st.DB, "o/r", defers, map[int]string{9: "nine"}, at),
+		dispatch.SaveWaiting(ctx, st.DB, "o/r", []dispatch.WaitingView{{Issue: 5, Title: "five", On: "issue", Numbers: []int{401, 402}}}, at),
 		workplace.RecordLeftover(ctx, st.DB, left, at),
 	} {
 		if err != nil {
@@ -189,12 +190,13 @@ func requireSeeded(t *testing.T, cmd, body string) {
 	var doc struct {
 		Runs     []json.RawMessage `json:"runs"`
 		Deferred []json.RawMessage `json:"deferred"`
+		Waiting  []json.RawMessage `json:"waiting"`
 		Cleanup  []json.RawMessage `json:"cleanup"`
 	}
 	if err := json.Unmarshal([]byte(body), &doc); err != nil {
 		t.Fatal(err)
 	}
-	if cmd == "runs" && (len(doc.Runs) < 1 || len(doc.Deferred) < 1) || cmd == "cleanup" && len(doc.Cleanup) < 1 {
+	if cmd == "runs" && (len(doc.Runs) < 1 || len(doc.Deferred) < 1 || len(doc.Waiting) < 1) || cmd == "cleanup" && len(doc.Cleanup) < 1 {
 		t.Fatalf("%s endpoint body %s is empty, the seed did not arrive", cmd, body)
 	}
 }
@@ -229,7 +231,7 @@ func TestRunsHumanDeferredAndSchedule(t *testing.T) {
 	path, _ := env.DBPath()
 	seedParity(t, path)
 	out, _, code := runRuns(t, env, "runs")
-	want := "o/r#7 open build open one\no/r#8 parked plan parked one\ndeferred o/r#nightly night\ndeferred o/r#9 budget\n"
+	want := "o/r#7 open build open one\no/r#8 parked plan parked one\ndeferred o/r#nightly night\ndeferred o/r#9 budget\nWaiting on issue\no/r#5 five waits on 401, 402\n"
 	if code != 0 || out != want {
 		t.Fatalf("code %d, stdout %q, want %q", code, out, want)
 	}
@@ -271,5 +273,19 @@ func TestRunsBrokenHostTomlNamesNextStep(t *testing.T) {
 	_, errOut, code := runRuns(t, env, "runs")
 	if code != 1 || !strings.Contains(errOut, "fix or remove "+bad) {
 		t.Fatalf("code %d, stderr %q", code, errOut)
+	}
+}
+
+func TestWriteRunsWaitingSection(t *testing.T) {
+	doc := dispatch.NewRunsDoc(nil, nil, []dispatch.WaitingView{
+		{Repo: "o/r", Issue: 5, Title: "five", On: "issue", Numbers: []int{401, 402}},
+	}, "", "")
+	var buf bytes.Buffer
+	if err := writeRuns(&buf, doc); err != nil {
+		t.Fatal(err)
+	}
+	want := "Waiting on issue\no/r#5 five waits on 401, 402\n"
+	if buf.String() != want {
+		t.Errorf("writeRuns = %q, want %q", buf.String(), want)
 	}
 }

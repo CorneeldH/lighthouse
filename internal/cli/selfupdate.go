@@ -14,6 +14,8 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/CorneeldH/lighthouse/internal/hostconfig"
+	"github.com/CorneeldH/lighthouse/internal/repoconfig"
 	"github.com/CorneeldH/lighthouse/internal/selfupdate"
 	"github.com/CorneeldH/lighthouse/internal/version"
 )
@@ -51,18 +53,25 @@ func newChannelCommand() *cobra.Command {
 
 func newSelfUpdateCommand() *cobra.Command {
 	var unit, channel string
+	var checkRepos bool
 	cmd := &cobra.Command{
 		Annotations: agentNotes(annJSON, "it replaces the binary and prints one line per step"),
 		Example:     "  lighthouse self-update --channel release",
 		Use:         "self-update",
 		Short:       "Replace this binary with the latest release, after verifying its checksum",
-		Long: "Replace this binary with the latest release of the channel, after verifying its checksum.\n\n" +
+		Long: "Replace this binary with the latest release of the channel, after verifying its checksum.\n" +
+			"After a replace it reports each repository of [dispatch] repos that the new binary cannot load.\n\n" +
 			"Exit: 0 replaced, or already current | 1 failure (no channel, download, checksum or restart) | 2 wrong usage (an unknown flag or argument count).",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
+			if checkRepos {
+				return checkDispatchRepos(cmd.OutOrStdout())
+			}
 			return replaceBinary(cmd, channel, unit)
 		},
 	}
+	cmd.Flags().BoolVar(&checkRepos, "check-repos", false, "only report the repos of [dispatch] repos that do not load")
+	_ = cmd.Flags().MarkHidden("check-repos")
 	cmd.Flags().StringVar(&channel, "channel", "", "channel to follow and store: release or dev (not given: the stored one)")
 	cmd.Flags().StringVar(&unit, "restart", "", "systemd user unit to try-restart after a replace (empty: no restart)")
 	return usageExit(cmd)
@@ -136,6 +145,33 @@ func replaceBinary(cmd *cobra.Command, channel, unit string) error {
 		return err
 	}
 	reportSelfUpdate(cmd.OutOrStdout(), res, unit)
+	if res.Outcome == selfupdate.Replaced {
+		if err := selfUpdateCheckRepos(ctx, exe, cmd.OutOrStdout()); err != nil {
+			_, _ = fmt.Fprintf(cmd.OutOrStdout(), "self-update: could not check repos: %v\n", err)
+		}
+	}
+	return nil
+}
+
+// selfUpdateCheckRepos runs the replaced binary, so the check uses the new loader; replaceable in tests.
+var selfUpdateCheckRepos = func(ctx context.Context, exe string, out io.Writer) error {
+	c := exec.CommandContext(ctx, exe, "self-update", "--check-repos")
+	c.Stdout = out
+	c.Stderr = out
+	return c.Run()
+}
+
+// checkDispatchRepos writes one line per repo of [dispatch] repos in host.toml that does not load.
+func checkDispatchRepos(out io.Writer) error {
+	d, err := hostconfig.LoadDispatch(hostconfig.Path())
+	if err != nil {
+		return err
+	}
+	for _, l := range repoconfig.LoadAll(d.Repos) {
+		if l.Err != nil {
+			_, _ = fmt.Fprintf(out, "self-update: repo %s does not load: %v\n", l.Path, l.Err)
+		}
+	}
 	return nil
 }
 

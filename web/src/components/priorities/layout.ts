@@ -30,7 +30,7 @@ export interface LaidGraph {
   height: number
 }
 
-// The column is the chain depth (GNode.depth), so "Can start now" is always the first column.
+// The column is the chain depth (GNode.depth), so the first column (Ready to go, or Blocked external below) is always depth 0.
 // dagre (rankdir LR) only supplies the order inside a column, which keeps crossings low; the rows
 // are then packed per column, so two nodes never overlap whatever rank dagre gave them.
 export type DepsOrder = 'prio' | 'weight' | 'crossings'

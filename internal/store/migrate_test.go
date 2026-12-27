@@ -78,8 +78,8 @@ func TestMigrateTwice(t *testing.T) {
 	if !reflect.DeepEqual(schema1, schema2) || v1 != v2 {
 		t.Errorf("schema changed on second open:\n%v (v%d)\n%v (v%d)", schema1, v1, schema2, v2)
 	}
-	if v2 != 32 {
-		t.Errorf("user_version = %d, want 32", v2)
+	if v2 != 47 {
+		t.Errorf("user_version = %d, want 47", v2)
 	}
 	assertTwiceTables(t, s.DB)
 	assertTwiceColumns(t, s.DB)
@@ -107,7 +107,7 @@ func assertTwiceTables(t *testing.T, db *sql.DB) {
 		tables = append(tables, name)
 	}
 	_ = rows.Close()
-	if want := []string{"action_failures", "brake_faults", "findings", "hub_levellog", "hub_machines", "hub_origin", "hub_traj_attr", "meta", "recoveries", "recovery_items", "review_runs", "runs", "schedule_slots", "scheduled_seen", "score_config_labels", "score_config_subjects", "score_configs", "scores", "sessions", "setup_switches", "setups", "sync_counter", "sync_tombstones", "tick_state", "trajectories", "trajectory_events", "usage"}; !reflect.DeepEqual(tables, want) {
+	if want := []string{"action_failures", "brake_faults", "findings", "hub_levellog", "hub_machines", "hub_origin", "hub_traj_attr", "meta", "otel_events", "otel_files", "recoveries", "recovery_items", "review_runs", "runs", "schedule_slots", "scheduled_seen", "score_config_labels", "score_config_subjects", "score_configs", "scores", "sessions", "setup_switches", "setups", "source_compare", "source_diff", "source_status", "sync_counter", "sync_tombstones", "tick_state", "trajectories", "trajectory_clocks", "trajectory_events", "triage_estimates", "usage"}; !reflect.DeepEqual(tables, want) {
 		t.Errorf("tables = %v, want %v", tables, want)
 	}
 }
@@ -351,6 +351,53 @@ func TestMigrate0003KeepsTickState(t *testing.T) {
 	if _, err := db.Exec(`INSERT INTO tick_state(repo, kind, key, value, updated_at) VALUES ('o/r', 'bogus', 'w', '{}', 't')`); err == nil {
 		t.Error("unknown kind accepted after migration")
 	}
+}
+
+// 0037 lets tick_state hold rows of kind waiting and keeps the rows of the other kinds.
+func TestMigrate0037TickStateWaiting(t *testing.T) {
+	ctx := context.Background()
+	db := bareDB(t)
+	if err := migrate(ctx, db, embeddedUpTo(t, migrationsBefore(t, "0037_")...)); err != nil {
+		t.Fatalf("migrate to 36: %v", err)
+	}
+	kinds := []string{"fingerprint", "deferred", "run", "cleanup"}
+	for _, k := range kinds {
+		if _, err := db.Exec(`INSERT INTO tick_state(repo, kind, key, value, updated_at) VALUES ('o/r', ?, 'k', ?, 't')`, k, "v-"+k); err != nil {
+			t.Fatalf("seed %s at v36: %v", k, err)
+		}
+	}
+	if err := migrate(ctx, db, migrationFS); err != nil {
+		t.Fatalf("migrate: %v", err)
+	}
+	for _, k := range kinds {
+		var value string
+		err := db.QueryRow(`SELECT value FROM tick_state WHERE repo = 'o/r' AND kind = ? AND key = 'k'`, k).Scan(&value)
+		if err != nil || value != "v-"+k {
+			t.Errorf("%s row after 0037 = %q, %v; want %q", k, value, err, "v-"+k)
+		}
+	}
+	if _, err := db.Exec(`INSERT INTO tick_state(repo, kind, key, value, updated_at) VALUES ('o/r', 'waiting', '7', '{}', 't')`); err != nil {
+		t.Errorf("waiting rejected: %v", err)
+	}
+	if _, err := db.Exec(`INSERT INTO tick_state(repo, kind, key, value, updated_at) VALUES ('o/r', 'bogus', '7', '{}', 't')`); err == nil {
+		t.Error("unknown kind accepted")
+	}
+}
+
+// migrationsBefore names the embedded migrations that sort before the one with prefix.
+func migrationsBefore(t *testing.T, prefix string) []string {
+	t.Helper()
+	all, err := fs.Glob(migrationFS, "*.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out []string
+	for _, f := range all {
+		if f < prefix {
+			out = append(out, f)
+		}
+	}
+	return out
 }
 
 // 0004 rebuilds runs to accept trigger fixpr: every row from before keeps its id and columns,
@@ -756,6 +803,10 @@ func TestTelemetryConstraints(t *testing.T) {
 		{"usage cost without kind", `INSERT INTO usage (source, source_id, recorded_at, run_id, model, cost) VALUES ('w', 'a', 'r', 1, 'm', 1.5)`, false},
 		{"usage kind without cost", `INSERT INTO usage (source, source_id, recorded_at, run_id, model, cost_kind) VALUES ('w', 'b', 'r', 1, 'm', 'actual')`, false},
 		{"usage cost and kind", `INSERT INTO usage (source, source_id, recorded_at, run_id, model, cost, cost_kind) VALUES ('w', 'c', 'r', 1, 'm', 1.5, 'actual')`, true},
+		{"usage cost reported", `INSERT INTO usage (source, source_id, recorded_at, run_id, model, cost, cost_kind) VALUES ('w', 'e', 'r', 1, 'm', 1.5, 'reported')`, true},
+		{"usage cost bogus kind", `INSERT INTO usage (source, source_id, recorded_at, run_id, model, cost, cost_kind) VALUES ('w', 'f', 'r', 1, 'm', 1.5, 'bogus')`, false},
+		{"source_status untranslated", `INSERT INTO source_status (repo, source, state, checked_at) VALUES ('o/r', 'otel', 'untranslated', 't')`, true},
+		{"source_status bogus", `INSERT INTO source_status (repo, source, state, checked_at) VALUES ('o/r', 'otel', 'bogus', 't')`, false},
 		{"usage neither run nor session", `INSERT INTO usage (source, source_id, recorded_at, model) VALUES ('w', 'd', 'r', 'm')`, false},
 		{"findings decision maybe", `INSERT INTO findings (source, source_id, recorded_at, trajectory_id, component, finding_key, record_path, record_sum, decision)
 			VALUES ('w', 'a', 'r', 1, 'plan_review', 'r1-f1', '/p', 'x', 'maybe')`, false},
@@ -835,7 +886,7 @@ func TestRebuildRunsWithChildrenCommits(t *testing.T) {
 	if err := db.QueryRow(`SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'runs'`).Scan(&create); err != nil {
 		t.Fatal(err)
 	}
-	widened := strings.Replace(create, "'investigate')", "'investigate', 'extra')", 1)
+	widened := strings.Replace(create, "'investigate', 'resume')", "'investigate', 'resume', 'extra')", 1)
 	if widened == create {
 		t.Fatal("CHECK to widen not found in the runs definition")
 	}
@@ -909,7 +960,7 @@ func TestTelemetrySchemaHasNoContentColumns(t *testing.T) {
 			"lane", "prompt_hashes", "controller_settings", "sync_seq"},
 		"setup_switches": {"id", "setup_id", "at", "field", "from_value", "to_value"},
 		"sessions": {"id", "source", "source_id", "recorded_at", "repo", "harness", "session_key", "transcript_path",
-			"branch", "trajectory_id", "link_basis", "unlinked_reason", "assignment", "started_at", "ended_at", "sync_seq"},
+			"branch", "trajectory_id", "link_basis", "unlinked_reason", "assignment", "started_at", "ended_at", "sync_seq", "chain_part"},
 	}
 	for table, cols := range want {
 		if got := tableColumns(t, db, table); !reflect.DeepEqual(got, cols) {
@@ -1545,6 +1596,36 @@ func TestMigration0026PermissionPrompt(t *testing.T) {
 	}
 }
 
+// Turns red when 0034 drops its UPDATE to the marker, or a later migration rewrites new rows.
+func TestMigrationMarksExistingRows(t *testing.T) {
+	ctx := context.Background()
+	db := bareDB(t)
+	before := migrationNamesBefore(t, "0034")
+	if err := migrate(ctx, db, embeddedUpTo(t, before...)); err != nil {
+		t.Fatalf("migrate to 33: %v", err)
+	}
+	const ins = `INSERT INTO runs (id, repo, issue, session_id, mode, trigger, trigger_key, attempt, started_at)
+		VALUES (?, 'o/r', ?, 's', 'start', 'handoff', ?, 1, 't0')`
+	if _, err := db.Exec(ins, 5, 7, "start:7"); err != nil {
+		t.Fatalf("insert at v33: %v", err)
+	}
+	if err := migrate(ctx, db, embeddedUpTo(t, append(before, "0034_runs_decision.sql")...)); err != nil {
+		t.Fatalf("migrate to 34: %v", err)
+	}
+	if _, err := db.Exec(ins, 6, 8, "start:8"); err != nil {
+		t.Fatalf("insert at v34: %v", err)
+	}
+	if err := migrate(ctx, db, migrationFS); err != nil {
+		t.Fatalf("migrate to the full set: %v", err)
+	}
+	for id, want := range map[int]string{5: "-", 6: ""} {
+		var got string
+		if err := db.QueryRow(`SELECT decision FROM runs WHERE id = ?`, id).Scan(&got); err != nil || got != want {
+			t.Errorf("decision of run %d = %q (err %v), want %q", id, got, err, want)
+		}
+	}
+}
+
 const findingInsert = `INSERT INTO findings (source, source_id, recorded_at, trajectory_id, run_id, component, finding_key,
 	severity, decision, record_path, record_sum, reviewer_source, severity_codex, severity_fallback, linked_by)
 	VALUES (?, ?, 'r', 1, 1, 'plan_review', ?, 'high', 'adopted', '/p', 'sum', ?, 'major', 'minor', 'record')`
@@ -1669,4 +1750,342 @@ func TestRebuildFindingsKeepsRows(t *testing.T) {
 		t.Errorf("findings after 0028 =\n%q\nwant\n%q", got, want)
 	}
 	assertFindingsIndexAndFK(t, db)
+}
+
+// seed0033 fills a database migrated to 0032 with sessions and their children.
+func seed0033(t *testing.T, db *sql.DB) {
+	t.Helper()
+	seedTrajectory(t, db)
+	mustExec(t, db, `INSERT INTO sessions (id, source, source_id, recorded_at, repo, harness, session_key, transcript_path, branch, trajectory_id, link_basis, started_at, ended_at)
+		VALUES (1, 'claude', 's1', 't', 'o/r', 'claude', 'k1', '/p', 'issue-1-x', 1, 'branch', 't0', 't1')`)
+	mustExec(t, db, `INSERT INTO sessions (id, source, source_id, recorded_at, repo, harness, session_key, transcript_path, unlinked_reason, started_at)
+		VALUES (2, 'claude', 's2', 't', 'o/r', 'claude', 'k2', '/p', 'main_only', 't0')`)
+	mustExec(t, db, `INSERT INTO setups (source, source_id, recorded_at, session_id, model) VALUES ('claude', 'u1', 't', 1, 'm')`)
+	mustExec(t, db, `INSERT INTO usage (source, source_id, recorded_at, session_id, model, input_tokens) VALUES ('claude', 'u1', 't', 2, 'm', 7)`)
+	mustExec(t, db, `INSERT INTO trajectory_events (source, source_id, recorded_at, trajectory_id, session_id, kind, at, ref)
+		VALUES ('claude', 'e1', 't', 1, 1, 'question', 't0', 'r')`)
+	insertFinding(t, db, "f1")
+	mustExec(t, db, `UPDATE findings SET session_id = 1`)
+}
+
+// assertChildren0033 checks that the rows that point at sessions survived the rebuild.
+func assertChildren0033(t *testing.T, db *sql.DB) {
+	t.Helper()
+	if got := queryInt(t, db, `SELECT input_tokens FROM usage WHERE session_id = 2`); got != 7 {
+		t.Errorf("usage of session 2 lost")
+	}
+	for _, q := range []string{
+		`SELECT count(*) FROM setups WHERE session_id = 1`,
+		`SELECT count(*) FROM trajectory_events WHERE session_id = 1`,
+		`SELECT count(*) FROM findings WHERE session_id = 1`,
+	} {
+		if got := queryInt(t, db, q); got != 1 {
+			t.Errorf("%s = %d, want 1", q, got)
+		}
+	}
+	rows, err := db.Query(`PRAGMA foreign_key_check`)
+	if err != nil {
+		t.Fatalf("foreign_key_check: %v", err)
+	}
+	defer func() { _ = rows.Close() }()
+	if rows.Next() {
+		t.Errorf("foreign_key_check reports a violation")
+	}
+}
+
+// assertSchema0033 checks the index and triggers, the new CHECK values and the sync trigger.
+func assertSchema0033(t *testing.T, db *sql.DB, counterBefore int) {
+	t.Helper()
+	for _, name := range []string{"sessions_trajectory", "sessions_sync_ins", "sessions_sync_upd"} {
+		if got := queryInt(t, db, `SELECT count(*) FROM sqlite_master WHERE name = ?`, name); got != 1 {
+			t.Errorf("%s missing after the rebuild", name)
+		}
+	}
+	mustExec(t, db, `INSERT INTO sessions (id, source, source_id, recorded_at, repo, harness, session_key, transcript_path, unlinked_reason, started_at)
+		VALUES (3, 'agentsview', 's3', 't', 'o/r', 'codex', 'k3', '', 'harness_not_linked', 't0')`)
+	if got := queryInt(t, db, `SELECT sync_seq FROM sessions WHERE id = 3`); got != counterBefore+1 {
+		t.Errorf("new session sync_seq = %d, want %d", got, counterBefore+1)
+	}
+	wantFail(t, db, "bogus reason", `INSERT INTO sessions (source, source_id, recorded_at, repo, harness, session_key, transcript_path, unlinked_reason, started_at)
+		VALUES ('x', 'x', 't', 'o/r', 'codex', 'k4', '', 'bogus', 't0')`)
+	wantFail(t, db, "bogus state", `INSERT INTO source_status (repo, source, state, checked_at) VALUES ('o/r', 'agentsview', 'bogus', 't')`)
+}
+
+// TestMigrate0033KeepsSessions proves the sessions rebuild: rows, sync_seq numbers, children,
+// indexes and triggers survive, and 'harness_not_linked' is accepted afterwards.
+func TestMigrate0033KeepsSessions(t *testing.T) {
+	ctx := context.Background()
+	db := bareDB(t)
+	if err := migrate(ctx, db, embeddedUpTo(t, migrationNamesBefore(t, "0033")...)); err != nil {
+		t.Fatalf("migrate to 32: %v", err)
+	}
+	seed0033(t, db)
+	seqBefore := []int{queryInt(t, db, `SELECT sync_seq FROM sessions WHERE id = 1`), queryInt(t, db, `SELECT sync_seq FROM sessions WHERE id = 2`)}
+	counterBefore := queryInt(t, db, `SELECT n FROM sync_counter`)
+
+	if err := migrate(ctx, db, migrationFS); err != nil {
+		t.Fatalf("migrate to 33: %v", err)
+	}
+	if v := userVersion(t, db); v != 47 {
+		t.Fatalf("user_version = %d, want 47", v)
+	}
+	if got := queryInt(t, db, `SELECT count(*) FROM sessions`); got != 2 {
+		t.Fatalf("sessions = %d, want 2", got)
+	}
+	for i, id := range []int{1, 2} {
+		if got := queryInt(t, db, `SELECT sync_seq FROM sessions WHERE id = ?`, id); got != seqBefore[i] {
+			t.Errorf("session %d sync_seq = %d, want %d (not renumbered)", id, got, seqBefore[i])
+		}
+	}
+	if got := queryInt(t, db, `SELECT n FROM sync_counter`); got != counterBefore {
+		t.Errorf("sync_counter = %d, want %d: the rebuild must not bump it", got, counterBefore)
+	}
+	if got := queryInt(t, db, `SELECT count(*) FROM sessions WHERE id = 1 AND trajectory_id = 1 AND link_basis = 'branch' AND branch = 'issue-1-x' AND ended_at = 't1'`); got != 1 {
+		t.Errorf("session 1 columns changed")
+	}
+	assertChildren0033(t, db)
+	assertSchema0033(t, db, counterBefore)
+}
+
+// TestMigrate0042OtelSource proves the OTel source schema: chain_part, the two OTel tables, the
+// primary key of otel_events and the tombstone a deleted usage row leaves.
+func TestMigrate0042OtelSource(t *testing.T) {
+	db := openTelemetryDB(t)
+	mustExec(t, db, `SELECT chain_part FROM sessions`)
+	for table, cols := range map[string][]string{
+		"otel_files":  {"path", "inode", "size", "offset", "untranslated", "ignored", "checked_at"},
+		"otel_events": {"source_id", "harness", "session_key", "at", "model", "input_tokens", "output_tokens", "cache_read_tokens", "cache_write_tokens", "cost", "issue", "run_id", "chain_part", "version", "repo_hint"},
+	} {
+		mustExec(t, db, `SELECT `+strings.Join(cols, ", ")+` FROM `+table)
+	}
+	if got := queryInt(t, db, `SELECT count(*) FROM sqlite_master WHERE name = 'otel_events_session'`); got != 1 {
+		t.Error("index otel_events_session missing")
+	}
+	ev := `INSERT INTO otel_events (source_id, harness, session_key, at, model) VALUES ('e1', 'claude', 'k', 't', 'm')`
+	mustExec(t, db, ev)
+	wantFail(t, db, "duplicate otel_events source_id", ev)
+
+	mustExec(t, db, `INSERT INTO usage (source, source_id, recorded_at, run_id, model) VALUES ('w', 'del', 'r', 1, 'm')`)
+	mustExec(t, db, `DELETE FROM usage WHERE source_id = 'del'`)
+	if got := queryInt(t, db, `SELECT count(*) FROM sync_tombstones WHERE tbl = 'usage' AND source = 'w' AND source_id = 'del'`); got != 1 {
+		t.Errorf("usage tombstones = %d, want 1", got)
+	}
+}
+
+// migrationsBelow returns the migrations whose file name sorts before prefix.
+func migrationsBelow(t *testing.T, prefix string) fstest.MapFS {
+	t.Helper()
+	out := fstest.MapFS{}
+	entries, err := fs.ReadDir(migrationFS, ".")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range entries {
+		if e.Name() >= prefix {
+			continue
+		}
+		b, err := fs.ReadFile(migrationFS, e.Name())
+		if err != nil {
+			t.Fatal(err)
+		}
+		out[e.Name()] = &fstest.MapFile{Data: b}
+	}
+	return out
+}
+
+// assertTriggersAccepted0038 checks that every older trigger stays valid on run 41 and that an
+// unknown trigger is still refused.
+func assertTriggersAccepted0038(t *testing.T, db *sql.DB) {
+	t.Helper()
+	for _, tr := range []string{"handoff", "answer", "usage", "closecheck", "manual", "fixpr", "scheduled", "investigate"} {
+		if _, err := db.Exec(`UPDATE runs SET trigger = ? WHERE id = 41`, tr); err != nil {
+			t.Errorf("trigger %s refused after 0038: %v", tr, err)
+		}
+	}
+	if _, err := db.Exec(`UPDATE runs SET trigger = 'bogus'`); err == nil {
+		t.Error("unknown trigger accepted after 0038")
+	}
+}
+
+// assertRunKept0038 checks that the single run of the fixture survived the rebuild with its
+// column values.
+func assertRunKept0038(t *testing.T, db *sql.DB) {
+	t.Helper()
+	var n int
+	var cause, prompt, decision, pushed string
+	if err := db.QueryRow(`SELECT count(*), cause, permission_prompt, decision, pushed_sha FROM runs`).Scan(&n, &cause, &prompt, &decision, &pushed); err != nil {
+		t.Fatal(err)
+	}
+	if n != 1 || cause != "red check" || prompt != "p" || decision != `{"x":1}` || pushed != "abc" {
+		t.Errorf("run after 0038 = %d/%q/%q/%q/%q", n, cause, prompt, decision, pushed)
+	}
+}
+
+// 0038 widens the trigger CHECK of runs with 'resume' by the same rebuild as 0020: every row,
+// column value, index and foreign key of runs must survive, and an unknown trigger stays refused.
+func TestMigrate0038RunsResume(t *testing.T) {
+	ctx := context.Background()
+	db := bareDB(t)
+	before := migrationsBelow(t, "0038")
+	if err := migrate(ctx, db, before); err != nil {
+		t.Fatalf("migrate to 0036: %v", err)
+	}
+	mustExec(t, db, `INSERT INTO trajectories (id, repo, issue, created_at) VALUES (1, 'o/r', 7, 't0')`)
+	mustExec(t, db, `INSERT INTO runs (id, repo, issue, session_id, mode, trigger, trigger_key, attempt, started_at, cause, permission_prompt, decision, trajectory_id, pushed_sha)
+		VALUES (41, 'o/r', 7, 's1', 'start', 'fixpr', 'fixpr:7', 1, 't0', 'red check', 'p', '{"x":1}', 1, 'abc')`)
+	mustExec(t, db, `INSERT INTO setups (source, source_id, recorded_at, run_id) VALUES ('w', 'a', 'r', 41)`)
+	if _, err := db.Exec(`UPDATE runs SET trigger = 'resume' WHERE id = 41`); err == nil {
+		t.Fatal("0036 accepted trigger resume")
+	}
+	if err := migrate(ctx, db, migrationFS); err != nil {
+		t.Fatalf("migrate to latest: %v", err)
+	}
+	assertRunKept0038(t, db)
+	assertForeignKeysAndIndexes0020(t, db)
+	if _, err := db.Exec(`UPDATE runs SET trigger = 'resume' WHERE id = 41`); err != nil {
+		t.Errorf("trigger resume refused after 0038: %v", err)
+	}
+	assertTriggersAccepted0038(t, db)
+	if _, err := db.Exec(`DELETE FROM runs WHERE id = 41`); err == nil {
+		t.Error("run with child rows deleted: foreign keys not enforced after 0038")
+	}
+}
+
+// TestMigrate0045KeepsScores proves the rebuild of scores and score_config_subjects: a score row
+// and a subject-config row survive with the same id and values, both indexes exist again, and the
+// new subject kind 'question' is accepted.
+func TestMigrate0045KeepsScores(t *testing.T) {
+	ctx := context.Background()
+	db := bareDB(t)
+	if err := migrate(ctx, db, migrationsBelow(t, "0045")); err != nil {
+		t.Fatalf("migrate to 44: %v", err)
+	}
+	mustExec(t, db, `INSERT INTO scores (id, source, source_id, recorded_at, repo, name, dimension, subject_kind, subject_id, value, label, annotator_kind)
+		VALUES (7, 'src', 'sid', '2026-01-01T00:00:00Z', 'o/r', 'adopted_realized', 'none', 'finding', 'f-1', NULL, 'yes', 'CODE')`)
+	if err := migrate(ctx, db, migrationFS); err != nil {
+		t.Fatalf("migrate to 45: %v", err)
+	}
+	var source, sourceID, recorded, repo, name, dim, kind, subject, label, annotator string
+	var value sql.NullFloat64
+	if err := db.QueryRow(`SELECT source, source_id, recorded_at, repo, name, dimension, subject_kind, subject_id, value, label, annotator_kind
+		FROM scores WHERE id = 7`).Scan(&source, &sourceID, &recorded, &repo, &name, &dim, &kind, &subject, &value, &label, &annotator); err != nil {
+		t.Fatalf("score 7 lost: %v", err)
+	}
+	got := []string{source, sourceID, recorded, repo, name, dim, kind, subject, label, annotator}
+	want := []string{"src", "sid", "2026-01-01T00:00:00Z", "o/r", "adopted_realized", "none", "finding", "f-1", "yes", "CODE"}
+	if !reflect.DeepEqual(got, want) || value.Valid {
+		t.Errorf("score 7 = %v value=%v, want %v NULL", got, value, want)
+	}
+	if n := queryInt(t, db, `SELECT count(*) FROM score_config_subjects WHERE name = 'adopted_realized' AND subject_kind = 'finding'`); n != 1 {
+		t.Errorf("subject config of adopted_realized lost: %d", n)
+	}
+	for _, idx := range []string{"scores_subject", "scores_series"} {
+		if n := queryInt(t, db, `SELECT count(*) FROM sqlite_master WHERE type = 'index' AND name = ?`, idx); n != 1 {
+			t.Errorf("index %s missing after the rebuild", idx)
+		}
+	}
+	mustExec(t, db, `INSERT INTO scores (source, source_id, recorded_at, repo, name, dimension, subject_kind, subject_id, value, label, annotator_kind)
+		VALUES ('src', 'sid2', 't', 'o/r', 'question.answer', 'technical', 'question', 'c:1:0', NULL, 'a', 'HUMAN')`)
+}
+
+// TestMigrationTrajectoryClocks0041 proves the trajectory_clocks table: a measured clock needs a
+// value, a clock that is not measurable needs a reason, and one row per (trajectory, clock).
+func TestMigrationTrajectoryClocks0041(t *testing.T) {
+	db := bareDB(t)
+	if err := migrate(context.Background(), db, migrationFS); err != nil {
+		t.Fatalf("migrate: %v", err)
+	}
+	mustExec(t, db, `INSERT INTO trajectories (id, repo, issue, created_at) VALUES (1, 'o/r', 1, 't0')`)
+	mustExec(t, db, `INSERT INTO trajectory_clocks (trajectory_id, clock, value, state, measured_at)
+		VALUES (1, 'dev_shape', 120.5, 'measured', 't1')`)
+	wantFail(t, db, "not_measurable without reason", `INSERT INTO trajectory_clocks (trajectory_id, clock, state, measured_at)
+		VALUES (1, 'agent_cost', 'not_measurable', 't1')`)
+	wantFail(t, db, "measured without value", `INSERT INTO trajectory_clocks (trajectory_id, clock, state, measured_at)
+		VALUES (1, 'agent_active', 'measured', 't1')`)
+	wantFail(t, db, "unknown clock", `INSERT INTO trajectory_clocks (trajectory_id, clock, value, state, measured_at)
+		VALUES (1, 'bogus', 1, 'measured', 't1')`)
+	wantFail(t, db, "duplicate (trajectory_id, clock)", `INSERT INTO trajectory_clocks (trajectory_id, clock, value, state, measured_at)
+		VALUES (1, 'dev_shape', 5, 'measured', 't2')`)
+	mustExec(t, db, `INSERT INTO trajectory_clocks (trajectory_id, clock, reason, state, measured_at)
+		VALUES (1, 'agent_cost', 'no transcript', 'not_measurable', 't1')`)
+}
+
+const insertEstimate = `INSERT INTO triage_estimates
+	(repo, issue, version, clock, size, reason, model, triage_version, estimated_at)
+	VALUES ('o/r', 1, ?, ?, ?, ?, 'opus', 1, 't1')`
+
+func TestMigrationTriageEstimates0046(t *testing.T) {
+	db := bareDB(t)
+	if err := migrate(context.Background(), db, migrationFS); err != nil {
+		t.Fatalf("migrate: %v", err)
+	}
+	mustExec(t, db, insertEstimate, 1, "dev", "M", "")
+	mustExec(t, db, insertEstimate, 1, "agent", "unknown", "no facts")
+	wantFail(t, db, "unknown clock", insertEstimate, 1, "bogus", "M", "")
+	wantFail(t, db, "unknown size", insertEstimate, 1, "lead", "XXL", "")
+	wantFail(t, db, "unknown without reason", insertEstimate, 1, "lead", "unknown", "")
+	wantFail(t, db, "known size with reason", insertEstimate, 1, "lead", "S", "why")
+	wantFail(t, db, "duplicate key", insertEstimate, 1, "dev", "L", "")
+	mustExec(t, db, insertEstimate, 2, "dev", "L", "")
+}
+
+// 0043 adds the nullable permission_decision and allow_rule to runs: a run from before it keeps
+// its row with NULL in both, and values written after it read back. Red without the migration.
+func TestMigrate0043RunsPermissionDecision(t *testing.T) {
+	ctx := context.Background()
+	db := bareDB(t)
+	if err := migrate(ctx, db, migrationsBelow(t, "0043")); err != nil {
+		t.Fatalf("migrate to 0042: %v", err)
+	}
+	mustExec(t, db, `INSERT INTO runs (id, repo, issue, session_id, mode, trigger, trigger_key, attempt, started_at, permission_prompt)
+		VALUES (5, 'o/r', 7, 's1', 'start', 'handoff', 'start:7', 1, 't0', 'p')`)
+	if err := migrate(ctx, db, migrationFS); err != nil {
+		t.Fatalf("migrate to latest: %v", err)
+	}
+	var key, rule, prompt sql.NullString
+	const sel = `SELECT permission_decision, allow_rule, permission_prompt FROM runs WHERE id = 5`
+	if err := db.QueryRow(sel).Scan(&key, &rule, &prompt); err != nil || key.Valid || rule.Valid || prompt.String != "p" {
+		t.Errorf("old run = %v/%v/%v (err %v), want NULL/NULL/p", key, rule, prompt, err)
+	}
+	mustExec(t, db, `UPDATE runs SET permission_decision = 'decision:permission:s1:Edit:x', allow_rule = 'Edit(//w/x)' WHERE id = 5`)
+	if err := db.QueryRow(sel).Scan(&key, &rule, &prompt); err != nil || key.String != "decision:permission:s1:Edit:x" || rule.String != "Edit(//w/x)" {
+		t.Errorf("written run = %v/%v (err %v)", key, rule, err)
+	}
+}
+
+// 0047 gives usage a chain_part and widens both unique keys with it: an existing row keeps its
+// columns and sync_seq and gets the empty part, one owner and model may now have one row per part,
+// a second row of the same part is still refused, and a delete still leaves a tombstone.
+func TestMigrate0047UsageChainPart(t *testing.T) {
+	ctx := context.Background()
+	db := bareDB(t)
+	if err := migrate(ctx, db, migrationsBelow(t, "0047")); err != nil {
+		t.Fatalf("migrate to 0046: %v", err)
+	}
+	mustExec(t, db, `INSERT INTO trajectories (id, repo, issue, created_at) VALUES (1, 'o/r', 7, 't0')`)
+	mustExec(t, db, `INSERT INTO runs (id, repo, issue, session_id, mode, trigger, trigger_key, attempt, started_at, trajectory_id)
+		VALUES (41, 'o/r', 7, 's1', 'start', 'handoff', 'start:7', 1, 't0', 1)`)
+	mustExec(t, db, `INSERT INTO sessions (id, source, source_id, recorded_at, repo, harness, session_key, transcript_path,
+		trajectory_id, link_basis, started_at) VALUES (2, 'otel', 'otel:k', 'r', 'o/r', 'claude-code', 'k', '/p', 1, 'branch', 't0')`)
+	mustExec(t, db, `INSERT INTO usage (source, source_id, recorded_at, session_id, model, input_tokens, cost, cost_kind)
+		VALUES ('otel', 'u1', 'r', 2, 'm', 7, 0.5, 'reported')`)
+	seq := queryInt(t, db, `SELECT sync_seq FROM usage WHERE source_id = 'u1'`)
+	if err := migrate(ctx, db, migrationFS); err != nil {
+		t.Fatalf("migrate to latest: %v", err)
+	}
+	if got := queryInt(t, db, `SELECT count(*) FROM usage WHERE source_id = 'u1' AND chain_part = '' AND session_id = 2
+		AND input_tokens = 7 AND cost = 0.5 AND cost_kind = 'reported' AND sync_seq = ?`, seq); got != 1 {
+		t.Error("usage row u1 changed by 0047")
+	}
+	const sess = `INSERT INTO usage (source, source_id, recorded_at, session_id, model, chain_part) VALUES ('otel', ?, 'r', 2, 'm', ?)`
+	mustExec(t, db, sess, "u2", "spec_review")
+	wantFail(t, db, "duplicate (session_id, model, chain_part)", sess, "u3", "spec_review")
+	const run = `INSERT INTO usage (source, source_id, recorded_at, run_id, model, chain_part) VALUES ('w', ?, 'r', 41, 'm', ?)`
+	mustExec(t, db, run, "r1", "")
+	mustExec(t, db, run, "r2", "lane")
+	wantFail(t, db, "duplicate (run_id, model, chain_part)", run, "r3", "lane")
+	mustExec(t, db, `DELETE FROM usage WHERE source_id = 'u2'`)
+	if got := queryInt(t, db, `SELECT count(*) FROM sync_tombstones WHERE tbl = 'usage' AND source_id = 'u2'`); got != 1 {
+		t.Errorf("usage tombstones = %d, want 1", got)
+	}
 }

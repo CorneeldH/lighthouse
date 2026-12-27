@@ -1,9 +1,11 @@
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { Highlight } from '@/lib/priorities/highlight'
 import type { Issue, Milestone, Repo, Run } from '@/api/lighthouse'
 import { buildGraph, type MilestoneRow } from '@/lib/priorities/derive'
 import { assignColors } from '@/lib/priorities/palette'
 import { MilestonesView } from './MilestonesView'
+import type { ViewProps } from './types'
 
 // jsdom has no layout: the bar reports `barWidth`, and the ResizeObserver fires once on observe.
 let barWidth = 1000
@@ -46,6 +48,7 @@ const iss = (
   status: 'To do',
   labels: [],
   open_question: false,
+  open_pr: false,
   question_need: '',
   prio_weight: 0,
   factor: 0,
@@ -64,14 +67,14 @@ const ms = (number: number, done: number, open: number, description = ''): Miles
 })
 const repo = (slug: string, issues: Issue[], milestones: Milestone[]): Repo => ({ slug, issues, milestones })
 
-function view(repos: Repo[], selected: string[] = [A], runs: Run[] = []) {
+function view(repos: Repo[], selected: string[] = [A], runs: Run[] = [], highlight: Highlight | null = null, extra: Partial<ViewProps> = {}) {
   const graph = buildGraph(repos, runs)
   const colors = assignColors(
     repos
       .filter((r) => selected.includes(r.slug))
       .flatMap((r) => (r.milestones ?? []).map((m) => ({ repo: r.slug, number: m.number }))),
   )
-  return render(<MilestonesView graph={graph} repos={repos} selected={new Set(selected)} colors={colors} />)
+  return render(<MilestonesView graph={graph} repos={repos} selected={new Set(selected)} colors={colors} highlight={highlight} {...extra} />)
 }
 const row = (key: string) => screen.getByTestId(`ms-${key}`)
 const blocks = (key: string) => within(row(key)).getAllByTestId('block')
@@ -110,24 +113,29 @@ describe('MilestonesView', () => {
     expect(
       blocks(`${A}#m1`).map((b) => [b.getAttribute('data-state'), b.title]),
     ).toEqual([
-      ['done', '9 c9'],
-      ['needs_action', '4 title-4'],
-      ['active', '5 title-5'],
-      ['ready', '3 title-3'],
-      ['ready', '1 title-1'],
-      ['needs_session', '2 title-2'],
+      ['done', '9 c9 · done'],
+      ['needs_action', '4 title-4 · needs action'],
+      ['active', '5 title-5 · active'],
+      ['ready', '3 title-3 · to do'],
+      ['ready', '1 title-1 · to do · waits on 2'],
+      ['needs_session', '2 title-2 · needs session'],
     ])
   })
 
-  it('draws a needs_session block as a dashed shape and a needs_action block as stripes', () => {
+  it('draws needs_session and needs_action blocks as white shapes with a thin line, needs_action with its number in a pill', () => {
     view([
       repo(A, [iss(1, 1, [], { labels: ['needs_session'] }), iss(2, 1, [], { status: 'In progress', labels: ['needs_action'] })], [ms(1, 0, 2)]),
     ])
     const [hands, mind] = blocks(`${A}#m1`)
     expect(hands.getAttribute('data-state')).toBe('needs_action')
-    expect(hands.className).toContain('stripe')
+    expect(hands.className).not.toContain('stripe')
+    expect(hands.className.split(' ')).toContain('bg-human-surface')
+    expect(hands.style.boxShadow).toBe('inset 0 0 0 1px var(--outline)')
+    expect(hands.querySelector('[data-testid="human-dot"]')).toBeNull()
+    expect(within(hands).getByText('2').className.split(' ')).toContain('human-pill')
     expect(mind.getAttribute('data-state')).toBe('needs_session')
-    expect(mind.className).toContain('outline-dashed')
+    expect(mind.className.split(' ')).toContain('bg-human-surface')
+    expect(mind.style.boxShadow).toBe('inset 0 0 0 1px var(--outline)')
     expect(blocks(`${A}#m1`).every((x) => !x.hasAttribute('data-needs-human'))).toBe(true)
   })
 
@@ -148,7 +156,41 @@ describe('MilestonesView', () => {
     expect(b.getAttribute('target')).toBe('_blank')
   })
 
-  it('shows the number in a block from MIN_LABEL_WIDTH on, and only the hover title below it', () => {
+  it('gives a row of four digit numbers room for the widest chip before it shows them', () => {
+    // minLabelWidth of four digits is 36: (74 - 2) / 2 = 36 px each, (73 - 2) / 2 = 35.5 px each.
+    const r = repo(A, [iss(1151, 1), iss(1152, 1)], [ms(1, 0, 2)])
+    barWidth = 74
+    view([r])
+    expect(blocks(`${A}#m1`).map((b) => b.textContent)).toEqual(['1151', '1152'])
+    cleanup()
+    barWidth = 73
+    view([r])
+    expect(blocks(`${A}#m1`).map((b) => b.textContent)).toEqual(['', ''])
+  })
+
+  it('makes the outside column as wide as three outside blockers with their number, the same on every row', () => {
+    // Shown outside blockers 1151 and 7: minLabelWidth 36, plus 7 for padding and border, three of
+    // them and two gaps: 3 * 43 + 4 = 133 px. Each outside block is at least 43 px wide.
+    const r = repo(
+      A,
+      [iss(1151, 2), iss(2, 1, [[A, 1151]]), iss(7, null), iss(3, 2, [[A, 7]])],
+      [ms(1, 0, 1), ms(2, 0, 2)],
+    )
+    view([r], [A], [], null, { backlogOpen: true })
+    const col = (key: string) => within(row(key)).getByTestId('outside-col')
+    expect(col(`${A}#m1`).style.width).toBe('133px')
+    expect(col(`${A}#m2`).style.width).toBe('133px')
+    expect((within(col(`${A}#m1`)).getByTestId('outside') as HTMLElement).style.minWidth).toBe('43px')
+    expect(screen.getByTestId('backlog-spacer').style.width).toBe('133px')
+  })
+
+  it('keeps the outside column at three blocks of the floor width with small numbers', () => {
+    // minLabelWidth 28, plus 7: 3 * 35 + 4 = 109 px.
+    view([repo(A, [iss(1, 2), iss(2, 1, [[A, 1]])], [ms(1, 0, 1), ms(2, 0, 1)])])
+    expect(within(row(`${A}#m1`)).getByTestId('outside-col').style.width).toBe('109px')
+  })
+
+  it('shows the number in a block from minLabelWidth on, and only the hover title below it', () => {
     // Two blocks with a 2 px gap: (58 - 2) / 2 = 28 px each, (57 - 2) / 2 = 27.5 px each.
     const r = repo(A, [iss(1, 1), iss(2, 1)], [ms(1, 0, 2)])
     barWidth = 58
@@ -159,7 +201,7 @@ describe('MilestonesView', () => {
     view([r])
     const narrow = blocks(`${A}#m1`)
     expect(narrow.map((b) => b.textContent)).toEqual(['', ''])
-    expect(narrow[0].getAttribute('title')).toBe('1 title-1')
+    expect(narrow[0].getAttribute('title')).toBe('1 title-1 · to do')
   })
 
   it('draws an outside blocker solid in the colour of its own milestone, in the fixed column', () => {
@@ -177,7 +219,7 @@ describe('MilestonesView', () => {
     const own = within(row(`${A}#m2`)).getByTestId('swatch').style.background
     expect((out[0] as HTMLElement).style.border).toBe(`1.5px solid ${own}`)
     // The outside blocker is not drawn twice: the bar holds only the milestone's own issue.
-    expect(blocks(`${A}#m1`).map((b) => b.title)).toEqual(['2 title-2'])
+    expect(blocks(`${A}#m1`).map((b) => b.title)).toEqual(['2 title-2 · to do · waits on 1'])
     // Same fixed column on a row without outside blockers keeps the bars aligned.
     expect(within(row(`${A}#m2`)).getByTestId('outside-col').className).toBe(
       withOut.getByTestId('outside-col').className,
@@ -191,7 +233,52 @@ describe('MilestonesView', () => {
     expect(out.getAttribute('data-state')).toBe('ready')
     expect(out.hasAttribute('data-needs-human')).toBe(false)
     // Not drawn twice: the bar holds only the milestone's own issue.
-    expect(blocks(`${A}#m1`).map((b) => b.title)).toEqual(['1 title-1'])
+    expect(blocks(`${A}#m1`).map((b) => b.title)).toEqual(['1 title-1 · to do · waits on 7'])
+  })
+
+  // Outside blockers 11 to 14: 11 needs action, the rest to do; 13 and 14 fold into +2.
+  const outsideOf = (highlight: Highlight | null, extra13: Partial<Issue> = {}) => {
+    const by: Array<[string, number]> = [['a/y', 11], ['a/y', 12], ['a/y', 13], ['a/y', 14]]
+    const other = [iss(11, null, [], { labels: ['needs_action'] }), iss(12, null), iss(13, null, [], extra13), iss(14, null)]
+    view([repo(A, [iss(1, 1, by), iss(2, 1)], [ms(1, 0, 2)]), repo('a/y', other, [])], [A], [], highlight)
+    const col = within(within(row(`${A}#m1`)).getByTestId('outside-col'))
+    return {
+      blocks: col.getAllByTestId('outside').map((b) => b.getAttribute('data-dimmed')),
+      more: col.getByTestId('outside-more').getAttribute('data-dimmed'),
+    }
+  }
+
+  it('dims an outside blocker on its own state, and +N only when none of its issues match', () => {
+    expect(outsideOf(null)).toEqual({ blocks: ['false', 'false'], more: 'false' })
+    cleanup()
+    expect(outsideOf('needs_action')).toEqual({ blocks: ['false', 'true'], more: 'true' })
+    cleanup()
+    expect(outsideOf('needs_action', { labels: ['needs_action'] })).toEqual({ blocks: ['false', 'true'], more: 'false' })
+  })
+
+  // The controller mark shows only where its border shows; an outside block draws its own border instead.
+  it('leaves controller out of the tooltip and highlight of an outside blocker and its +N', () => {
+    expect(outsideOf('controller', { status: 'Controller' })).toEqual({ blocks: ['true', 'true'], more: 'true' })
+    cleanup()
+    view([repo(A, [iss(1, 1, [[A, 2]]), iss(2, 2, [], { status: 'Controller' })], [ms(1, 0, 1), ms(2, 0, 1)])])
+    expect(within(row(`${A}#m1`)).getByTestId('outside').getAttribute('title')).toBe('2 title-2 · to do')
+    expect(blocks(`${A}#m2`)[0].getAttribute('title')).toBe('2 title-2 · to do · controller')
+  })
+
+  it('keeps exactly the dated issues lit when dated is highlighted, in a bar and in the backlog', () => {
+    const dated = { labels: ['blocked_external'], wait: { form: 'until', date: '2027-01-13' } }
+    const blocked = { labels: ['blocked_external'] }
+    view([repo(A, [iss(1, 1, [], dated), iss(2, 1, [], blocked), iss(7, null, [], dated), iss(8, null, [], blocked)], [ms(1, 0, 2)])], [A], [], 'dated', { backlogOpen: true })
+    const lit = (el: HTMLElement) => within(el).getAllByTestId('block').map((b) => [b.textContent, b.getAttribute('data-dimmed')]).sort()
+    expect(lit(row(`${A}#m1`))).toEqual([['1', 'false'], ['2', 'true']])
+    expect(lit(screen.getByTestId('backlog'))).toEqual([['7', 'false'], ['8', 'true']])
+  })
+
+  it('dims the numbers after "to do:" along with their blocks', () => {
+    barWidth = 20
+    view([repo(A, [iss(1, 1), iss(2, 1, [], { status: 'In progress' })], [ms(1, 0, 2)])], [A], [], 'active')
+    const numbers = Array.from(within(row(`${A}#m1`)).getByTestId('todo-list').querySelectorAll('b'))
+    expect(numbers.map((b) => [b.textContent, b.getAttribute('data-dimmed')])).toEqual([['2', 'false'], ['1', 'true']])
   })
 
   it('caps outside blockers and folds the rest into +N in the same column', () => {
@@ -218,7 +305,25 @@ describe('MilestonesView', () => {
     expect(within(row(`${A}#m1`)).queryByTestId('todo-list')).toBeNull()
   })
 
-  it('lists the open issues after "to do:" in block order, without outside blockers, once the blocks are too narrow for a number', () => {
+  it('gives the open blocks room for their number and narrows the done blocks when equal blocks are too narrow', () => {
+    // Five equal blocks in 100 px: (100 - 4 * 2) / 5 = 18.4 px, too narrow. Two open blocks of
+    // minLabelWidth (28) plus three done blocks of 3 px and the gaps: 56 + 9 + 8 = 73 px, which fits.
+    const closed = [7, 8, 9].map((n) => ({ number: n, title: `c${n}`, url: `u${n}` }))
+    const r = repo(A, [iss(1, 1), iss(2, 1)], [{ ...ms(1, 3, 2), closed }])
+    barWidth = 100
+    view([r])
+    expect(blocks(`${A}#m1`).map((b) => [b.getAttribute('data-state'), b.textContent])).toEqual([
+      ['done', ''],
+      ['done', ''],
+      ['done', ''],
+      ['ready', '1'],
+      ['ready', '2'],
+    ])
+    expect(blocks(`${A}#m1`)[3].style.width).toBe('28px')
+    expect(within(row(`${A}#m1`)).queryByTestId('todo-list')).toBeNull()
+  })
+
+  it('lists the open issues after "to do:" in block order, without outside blockers, once even the open blocks are too narrow for a number', () => {
     const r = repo(
       A,
       [iss(1, null), iss(2, 1, [[A, 1]]), iss(3, 1), iss(4, 1, [[A, 3]])],
@@ -286,6 +391,84 @@ describe('MilestonesView', () => {
     expect(screen.queryByTestId('ms-a/y#m1')).toBeNull()
     expect(within(row(`${A}#m1`)).getByTestId('swatch').getAttribute('style')).toContain('rgb(1, 2, 3)')
     expect(screen.getByTestId('view-milestones')).toBeTruthy()
+  })
+
+  describe('backlog', () => {
+    const backlog = () => within(screen.getByTestId('backlog'))
+
+    it('shows the open issues without a milestone in one last row, each with its number and link', () => {
+      view([repo(A, [iss(7, null), iss(8, null, [], { status: 'In progress' }), iss(1, 1)], [ms(1, 0, 1)])], [A], [], null, { backlogOpen: true })
+      expect(backlog().getAllByTestId('block').map((b) => [b.textContent, b.title, b.getAttribute('href')])).toEqual([
+        ['8', '8 title-8 · active', '/api/latest-comment?repo=a%2Fx&issue=8'],
+        ['7', '7 title-7 · to do', '/api/latest-comment?repo=a%2Fx&issue=7'],
+      ])
+      expect(backlog().getByText('no milestone · 1 active · 1 not yet')).toBeTruthy()
+      expect(screen.getByTestId('view-milestones').lastElementChild).toBe(screen.getByTestId('backlog'))
+    })
+
+    it('widens a block for a five-digit number and keeps the fixed width below that', () => {
+      view([repo(A, [iss(7, null), iss(12345, null, [], { labels: ['needs_session'] })], [])])
+      const blocks = backlog().getAllByTestId('block')
+      expect(blocks.map((b) => b.style.minWidth)).toEqual(['44px', '44px'])
+      cleanup()
+      view([repo(A, [iss(7, null), iss(1234, null)], [])])
+      for (const b of backlog().getAllByTestId('block')) expect(b.className.split(' ')).toContain('w-10')
+    })
+
+    it('keeps the numbers and wraps when the blocks do not fit on one line', () => {
+      barWidth = 20
+      view([repo(A, Array.from({ length: 30 }, (_, i) => iss(i + 1, null)), [])])
+      expect(backlog().getAllByTestId('block').every((b) => b.textContent !== '')).toBe(true)
+      expect(backlog().getByTestId('backlog-blocks').className).toContain('flex-wrap')
+    })
+
+    it('names a closed milestone, and the repo when more than one is in view', () => {
+      const closed = { milestone: { number: 2, state: 'closed', title: 'Old', url: 'u-old' } }
+      view([repo(A, [iss(7, null, [], closed)], []), repo('b/y', [iss(7, null)], [])], [A, 'b/y'])
+      expect(backlog().getAllByTestId('block').map((b) => b.title)).toEqual(['a/x 7 title-7 · to do · Old (closed)', 'b/y 7 title-7 · to do'])
+    })
+
+    it('is folded next to milestones: the counts without blocks, and a click asks to unfold it', () => {
+      const onBacklogOpen = vi.fn()
+      view([repo(A, [iss(7, null), iss(1, 1)], [ms(1, 0, 1)])], [A], [], null, { onBacklogOpen })
+      expect(backlog().queryAllByTestId('block')).toHaveLength(0)
+      expect(backlog().getByText('no milestone · 0 active · 1 not yet')).toBeTruthy()
+      const button = backlog().getByRole('button', { name: 'Backlog', expanded: false })
+      fireEvent.click(button)
+      expect(onBacklogOpen).toHaveBeenCalledWith(true)
+    })
+
+    it('folds back on a click when it is open', () => {
+      const onBacklogOpen = vi.fn()
+      view([repo(A, [iss(7, null), iss(1, 1)], [ms(1, 0, 1)])], [A], [], null, { backlogOpen: true, onBacklogOpen })
+      fireEvent.click(backlog().getByRole('button', { name: 'Backlog', expanded: true }))
+      expect(onBacklogOpen).toHaveBeenCalledWith(false)
+    })
+
+    it('shows the issues open, without a fold or an empty state, when there is no milestone at all', () => {
+      view([repo(A, [iss(7, null)], [])], [A], [], null, { backlogOpen: false, order: 'priority' })
+      expect(backlog().getAllByTestId('block')).toHaveLength(1)
+      expect(backlog().getByText('Open issues')).toBeTruthy()
+      expect(backlog().queryByRole('button')).toBeNull()
+      expect(screen.queryByText('No open milestones.')).toBeNull()
+      expect(screen.queryByRole('heading', { name: 'No priority yet' })).toBeNull()
+    })
+
+    it('has no row when every open issue has a milestone', () => {
+      view([repo(A, [iss(1, 1)], [ms(1, 0, 1)])])
+      expect(screen.queryByTestId('backlog')).toBeNull()
+    })
+  })
+
+  it('orders the blocks by number on request, finished ones still first', () => {
+    const m = { ...ms(1, 1, 3), closed: [{ number: 9, title: 'closed-9', url: 'u9' }] } as Milestone
+    const r = repo(A, [iss(2, 1), iss(3, 1, [], { status: 'In progress' }), iss(1, 1, [[A, 2]]), iss(8, null), iss(7, null, [[A, 8]])], [m])
+    const numbers = (el: HTMLElement) => within(el).getAllByTestId('block').map((b) => b.textContent)
+    view([r], [A], [], null, { backlogOpen: true })
+    expect([numbers(row(`${A}#m1`)), numbers(screen.getByTestId('backlog'))]).toEqual([['9', '3', '2', '1'], ['8', '7']])
+    cleanup()
+    view([r], [A], [], null, { backlogOpen: true, blockOrder: 'number' })
+    expect([numbers(row(`${A}#m1`)), numbers(screen.getByTestId('backlog'))]).toEqual([['9', '1', '2', '3'], ['7', '8']])
   })
 
   describe('priority order', () => {
@@ -376,6 +559,33 @@ describe('MilestonesView', () => {
       }
       expect(btn(`${B}#m8`, 'Up').disabled).toBe(false)
       expect(btn(`${B}#m7`, 'Down').disabled).toBe(false)
+    })
+
+    // The rows and the heading of the unranked part, top to bottom.
+    const parts = () =>
+      Array.from(screen.getByTestId('view-milestones').children).map((e) => e.getAttribute('data-testid') ?? e.textContent)
+
+    it('sets the milestones without a rank and the backlog apart under "No priority yet"', () => {
+      const r = ranked()
+      prio([{ ...r, issues: [...(r.issues ?? []), iss(9, null)] }])
+      expect(parts()).toEqual([`ms-${A}#m2`, `ms-${A}#m1`, 'No priority yet', `ms-${A}#m3`, `ms-${A}#m4`, 'backlog'])
+      expect(screen.getByRole('heading', { name: 'No priority yet' })).toBeTruthy()
+    })
+
+    it('has no "No priority yet" when every milestone has a rank and the backlog is empty', () => {
+      prio([repo(A, [iss(1, 1)], [ms(1, 0, 1, 'Priority: 1')])])
+      expect(parts()).toEqual([`ms-${A}#m1`])
+    })
+
+    it.each(['priority', 'computed'] as const)('ends with the backlog as a plain row when no milestone has a rank (%s)', (order) => {
+      prio([repo(A, [iss(1, 1), iss(9, null)], [ms(1, 0, 1)])], { order })
+      expect(parts()).toEqual([`ms-${A}#m1`, 'backlog'])
+    })
+
+    it('sets the backlog apart with a bare line in Computed mode', () => {
+      const r = ranked()
+      prio([{ ...r, issues: [...(r.issues ?? []), iss(9, null)] }], { order: 'computed' })
+      expect(parts()).toEqual([`ms-${A}#m3`, `ms-${A}#m1`, `ms-${A}#m2`, `ms-${A}#m4`, '', 'backlog'])
     })
 
     it('numbers places per repo when repos are mixed', () => {

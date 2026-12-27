@@ -3,16 +3,15 @@ package transcript
 import (
 	"encoding/json"
 	"regexp"
-	"sort"
 	"strconv"
 	"strings"
-	"time"
 
-	"github.com/CorneeldH/lighthouse/internal/telemetry"
+	"github.com/CorneeldH/lighthouse/internal/telemetry/reading"
 )
 
 var (
 	commandArgsRe = regexp.MustCompile(`(?s)<command-args>(.*?)</command-args>`)
+	ignoreMarkRe  = regexp.MustCompile(`(?i)\bpre-?existing\b|\bpre existing\b|\balready (broken|failing)\b|\bunrelated\b|\bbestond al\b|\bbestaande (fout|storing|probleem)\b|\bniet door (deze|mijn) wijziging\b`)
 	leadingNum    = regexp.MustCompile(`^\s*#?(\d+)(?:\s|$)`)
 )
 
@@ -73,59 +72,46 @@ func toolTraffic(content json.RawMessage) (writes, asks, results []string) {
 	return writes, asks, results
 }
 
-// Lines gives the branch and issue number of every parsed line.
-func (r Reading) Lines() []telemetry.Line {
-	out := make([]telemetry.Line, len(r.Entries))
-	for i, e := range r.Entries {
-		out[i] = telemetry.Line{Branch: e.Branch, Issue: e.Issue}
+const (
+	handoffSkill = "lighthouse-write-handoff"
+	blockToolUse = "tool_use"
+	blockText    = "text"
+	toolSkill    = "Skill"
+	toolBash     = "Bash"
+)
+
+func isHandoff(b blockJSON) bool {
+	return b.Type == blockToolUse && b.Name == toolSkill && strings.TrimPrefix(b.Input.Skill, "/") == handoffSkill
+}
+
+func isNewIssue(b blockJSON) bool {
+	if b.Type != blockToolUse || b.Name != toolBash {
+		return false
 	}
-	return out
+	return strings.Contains(b.Input.Command, "lighthouse forge issue create") || strings.Contains(b.Input.Command, "gh issue create")
 }
 
-// WrittenFile is a file a Write or Edit tool use targeted; no content.
-type WrittenFile struct {
-	Path string
-	At   time.Time
+func isIgnoreMark(b blockJSON) bool {
+	return b.Type == blockText && ignoreMarkRe.MatchString(b.Text)
 }
 
-// WrittenFiles lists the Write and Edit targets in chronological order.
-func (r Reading) WrittenFiles() []WrittenFile {
-	var out []WrittenFile
-	for _, e := range r.Entries {
-		for _, p := range e.Writes {
-			out = append(out, WrittenFile{Path: p, At: e.At})
+// scopeSignals counts handoff skill uses, issue-create commands and text blocks
+// that mark a failure as pre-existing, on an assistant line. Only numbers are kept.
+func scopeSignals(typ string, content json.RawMessage) reading.ScopeSignals {
+	var s reading.ScopeSignals
+	if typ != "assistant" {
+		return s
+	}
+	for _, b := range contentBlocks(content) {
+		if isHandoff(b) {
+			s.Handoffs++
+		}
+		if isNewIssue(b) {
+			s.NewIssues++
+		}
+		if isIgnoreMark(b) {
+			s.IgnoreMarks++
 		}
 	}
-	sort.SliceStable(out, func(i, j int) bool { return out[i].At.Before(out[j].At) })
-	return out
-}
-
-// Question is one AskUserQuestion tool use; Answered is nil until a tool
-// result with the same id arrives.
-type Question struct {
-	ToolUseID string
-	Asked     time.Time
-	Answered  *time.Time
-}
-
-// Questions lists the AskUserQuestion tool uses in order of appearance, each
-// paired with the first tool result that carries its id.
-func (r Reading) Questions() []Question {
-	var out []Question
-	at := map[string]int{}
-	for _, e := range r.Entries {
-		for _, id := range e.Asks {
-			if _, dup := at[id]; !dup {
-				at[id] = len(out)
-				out = append(out, Question{ToolUseID: id, Asked: e.At})
-			}
-		}
-		for _, id := range e.Results {
-			if i, ok := at[id]; ok && out[i].Answered == nil {
-				t := e.At
-				out[i].Answered = &t
-			}
-		}
-	}
-	return out
+	return s
 }

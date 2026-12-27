@@ -127,6 +127,32 @@ func TestRenderPushNote(t *testing.T) {
 	}
 }
 
+// A decided push carries point, object, answer and decider after the workflows, and still
+// parses as the same push; without a decision both bodies stay as they were. Fails when
+// decisionLines drops or reorders a field, or when the block breaks ParsePushed or ParseHandoff.
+func TestPushCommentsCarryDecision(t *testing.T) {
+	sha := strings.Repeat("b", 40)
+	d := PushDecision{Point: "workflow-push", Object: "sha:" + sha, Answer: "yes", Decider: "rule"}
+	block := "\npoint: workflow-push\nobject: sha:" + sha + "\nanswer: yes\ndecider: rule"
+	note := RenderPushNote("issue-396-x", "aaa.."+sha, "w", "nl", d)
+	if want := RenderPushNote("issue-396-x", "aaa.."+sha, "w", "nl") + block; note != want {
+		t.Errorf("note = %q, want %q", note, want)
+	}
+	handoff := RenderPushed(396, "/w/x", "issue-396-x", "aaa.."+sha, "w", "/lighthouse-write-pr 396", "", "nl", d)
+	if want := RenderPushed(396, "/w/x", "issue-396-x", "aaa.."+sha, "w", "/lighthouse-write-pr 396", "", "nl") + block; handoff != want {
+		t.Errorf("handoff = %q, want %q", handoff, want)
+	}
+	for name, body := range map[string]string{"note": note, "handoff": handoff} {
+		if got, ok := ParsePushed(body); !ok || got.SHA != sha {
+			t.Errorf("%s: ParsePushed = %+v, %v", name, got, ok)
+		}
+	}
+	h, _ := ParseHeader(handoff)
+	if _, err := ParseHandoff(h); err != nil || h.Fields["decider"] != "rule" {
+		t.Errorf("ParseHandoff = %v, decider %q", err, h.Fields["decider"])
+	}
+}
+
 // ParsePushed reads the branch and the pushed SHA (the end of range) of both pusher comments, in
 // either language, and nothing else: a run's handoff carries a session footer, a range that does
 // not end in a full SHA names no push, and a comment without a branch scopes to no PR.
@@ -157,5 +183,22 @@ func TestParsePushed(t *testing.T) {
 		if got, ok := ParsePushed(body); ok {
 			t.Errorf("%s: ParsePushed = %+v, want no pusher comment", name, got)
 		}
+	}
+}
+
+// The Done of a merge decided by rule carries point, object, answer and decider under the pr, in
+// the header; without a decision it is the Done of before. Fails when RenderPusherDone drops the
+// decision, puts it after the note, or changes the Done without one.
+func TestPusherDoneCarriesDecision(t *testing.T) {
+	d := PushDecision{Point: "workflow-merge", Object: "pr:12@" + strings.Repeat("b", 40), Answer: "yes", Decider: "rule"}
+	plain := RenderPusherDone("https://github.com/o/r/pull/12", "merged", "nl")
+	if want := Robot + " " + Heading("kind_done", "nl") + "\npr: https://github.com/o/r/pull/12\n\nmerged"; plain != want {
+		t.Errorf("Done = %q, want %q", plain, want)
+	}
+	decided := RenderPusherDone("https://github.com/o/r/pull/12", "merged", "nl", d)
+	want := Robot + " " + Heading("kind_done", "nl") + "\npr: https://github.com/o/r/pull/12\npoint: workflow-merge\nobject: " + d.Object +
+		"\nanswer: yes\ndecider: rule\n\nmerged"
+	if h, ok := ParseHeader(decided); decided != want || !ok || h.Kind != KindDone {
+		t.Errorf("decided Done = %q, want %q", decided, want)
 	}
 }

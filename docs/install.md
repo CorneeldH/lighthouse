@@ -119,7 +119,7 @@ and leaves the deleting to you.
   and never speaks, and writes what it would have reported to a logbook outside the repository,
   which `lighthouse level` counts and `lighthouse level log` lists. The logbook is per machine:
   `lighthouse serve` sees only what hooks on that machine wrote. The base components (`run.sh`, `blocking`, `usage-gate`,
-  `permission-check`, `workflow-push-gate`, `level-check`, `telemetry-collect-check`, `no-verify-check`) cannot be overridden.
+  `permission-check`, `workflow-push-gate`, `level-check`, `telemetry-collect-check`, `session-chain-check`, `no-verify-check`) cannot be overridden.
   A skill that is on cannot hand over to a skill that is off; `init` refuses that.
 - **Core gates.** `main-commit-gate`, `worktree-check` and `pr-create-gate` keep the repository
   in the chain. When one of them is not `on`, `init` warns, the session start (`level-check`)
@@ -176,6 +176,14 @@ The installed binary must already be a release that has `self-update`: upgrade o
 first. Under the unit's hardening `~/.local/bin/lighthouse` must not be a symlink to a path outside
 `~/.local/bin`, because that directory is the only one the unit may write.
 
+A new release can be stricter about `lighthouse.toml` than the one it replaces. A repo in
+`[dispatch] repos` that no longer loads under the new binary is skipped by the tick. After
+replacing the binary, `self-update` therefore prints `self-update: repo <dir> does not load:
+<error>` for each such repo, and still exits 0. Repair that repo's `lighthouse.toml` (remove or
+rename the key the error names). The check reads `host.toml` from the environment of the
+upgrade job, so a non-default `host.toml` needs `LIGHTHOUSE_HOST_TOML` set there too.
+`go install` does not run this check.
+
 Every release on the channel goes live without a review. On `release` that is the newest
 release; on `dev` it is the newest `dev` or `rc` prerelease of the next version too, never a
 `-test` tag. To stop:
@@ -216,6 +224,7 @@ The API is read-only. Its routes:
 | `GET /api/health` | the version of the binary and the commit and status of its embedded UI |
 | `GET /api/usage` | the Claude and Codex usage windows |
 | `GET /api/runs` | the open and parked runs and the deferred starts, from the tick state |
+| `GET /api/inbox` | the stacks *Needs action* and *Needs session* and the group *Milestones without open issues* (`empty_milestones`) of the Inbox tab, from the overview and the priorities `serve` keeps in memory; CLI: `lighthouse inbox` |
 | `GET /api/questions` | the open questions, from the overview `serve` keeps in memory (see below); CLI: `lighthouse questions` |
 | `GET /api/returned` | the returned issues, from the same overview; CLI: `lighthouse returned` |
 | `GET /api/cleanup` | the workspaces to clean up, from the database |
@@ -263,13 +272,18 @@ it as `owner/name#number`. Every `owner/name#number` in the UI links to
 - Without `[dispatch] repos`: the one repository of `--repo owner/name` on `lighthouse serve`, or
   `LIGHTHOUSE_FORGE_REPO=owner/name`.
 
-`/api/questions` and `/api/returned` do not call GitHub per request: they show one shared overview
-that `serve` builds at start and then every 90 s (start to start, never two builds at once,
-a time-out of 60 s per build, three times the 16–20 s of a live build). A build that fails is retried after 20 s, and until one succeeds
-both endpoints answer 502 (503 without repositories or without a token) instead of old data. The first request after
-a start waits for the first build. So `serve` reads GitHub also when nobody looks: 40 builds an
-hour per set of repositories. The page re-reads that overview every 15 s; that reads memory, not GitHub. Its Refresh button
-re-reads it too; it does not start a build.
+`/api/questions` and `/api/returned` do not call GitHub per request: `serve` keeps an overview per
+repository and builds it only on demand. A request wakes every repository it reads for 10 minutes;
+a repository nobody asked for in those 10 minutes sleeps and `serve` does not read it. An awake
+repository is rebuilt every 90 s (start to start, never two builds of one repository at once, a
+time-out of 60 s per build, each repository with its own deadline); a build that fails is retried
+after 20 s. Both endpoints are strict: a repository without an overview, or with one older than
+150 s (the interval plus the time-out), makes the request wait for a new build, also when it was
+asleep; a repository whose last build failed makes both answer 502 with its name (503 without
+repositories or without a token), never older data. So the first request after a start, or after a
+repository slept, waits for a build. While the page is open its poll of every 15 s keeps the
+repositories awake and mostly reads memory. Its Refresh button re-reads the same way: it starts a
+build only for a repository whose overview is older than 150 s.
 
 Without `serve`, `lighthouse questions` and `lighthouse returned` print the same two lists in the
 terminal (`--json` prints the body of the endpoint). They read the forge fresh on every call: a
@@ -278,7 +292,17 @@ build of 16–20 s, no overview cache and no running `serve` (the HTTP requests 
 `--forge-url` (or `LIGHTHOUSE_FORGE_URL`) points them at another GitHub API. Exit code 0 when done,
 also for an empty list; 1 when the forge is not configured or a forge call fails; 2 for wrong usage.
 A repo of `[dispatch] repos` that cannot be opened (for example without a token) is skipped with a
-line on stderr, and the command still exits 0 with the remaining repos, as `serve` does.
+line on stderr, and the command still exits 0 with the remaining repos, as `serve` does. Without
+`GH_TOKEN`/`GITHUB_TOKEN`, these commands (and `inbox` and `priorities`) first fall back on the token
+of `gh auth token` (glab for a GitLab repo), so a logged-in `gh` is enough.
+
+`GET /api/inbox` and `GET /api/priorities` read per repository (see [priorities](priorities.md#laden-per-repo)): `serve` builds
+the overview and the priorities of a repository only while someone asks for it (a request keeps it awake for 10 minutes), and a request
+makes no forge call and never waits. A repository whose build fails keeps its last good data and shows the error and the time of that
+data on the page (`sources` in the body); the other repositories are not affected. 503 only without any configured repository.
+The forge calls of `serve` are capped at 8 at once per repository and 16 in total, each at most 10 s.
+`lighthouse inbox` prints the same three groups (`--json`: the body of the endpoint, with `sources`); like
+`lighthouse questions` it reads the forge fresh, repositories in parallel (60 s per repository), with the same flags and exit codes.
 
 A new question or return is on the page within one tick interval (3 minutes) of its comment. The
 worst case is 90 s until the next build starts, 60 s for that build and 15 s until the page polls:
@@ -297,6 +321,12 @@ the REST calls must fit, together with the tick, in the 5000 requests an hour of
 has comments, so it weighs most and reaches the budget first. That is a deliberately accepted
 risk, with no code to guard it; when the budget runs out both endpoints answer 502 through the
 existing `forgeError`.
+
+Wait dates (#1136) add calls on both sides. Every tick sweeps every repository: 1 REST call
+that lists the open `blocked_external` issues, 1 Comments call per such issue and 1 Role call
+per comment author not seen before in that sweep. A Priorities build makes the same Comments
+call per `blocked_external` issue of each repository, plus 1 Role call per author not seen before
+in that build.
 
 A GitLab repository costs more REST calls per build and per tick. Reading the comments of an
 issue is one call for its notes (more for over 100) plus one `award_emoji` call per note that is
@@ -323,7 +353,7 @@ Set `kind = "gitlab"` under `[forge]` in the repository's `lighthouse.toml`, wit
 (host name only; without `host` it is `gitlab.com`). The client speaks the REST API v4 and
 GraphQL. It is written for GitLab 19.4 and tested against a fake server only; the first run
 against a real GitLab is part of the definition of done of the GitLab milestone (#260). The token (`GITLAB_TOKEN`, or the `token_env` variable) needs the
-`api` scope to write, `read_api` to only read. Without `GITLAB_TOKEN` (or the `token_env` variable), the interactive commands and hooks try `glab auth git-credential get` and then `git credential fill` for `[forge] host` (gitlab.com when empty). `tick`, `serve` and the workflow pusher do not. The agent of a scheduled run gets no token variable, but on a local workplace its own `lighthouse` calls can still find one this way, as with `gh auth token` ([workplace.md](workplace.md#lokaal)).
+`api` scope to write, `read_api` to only read. Without `GITLAB_TOKEN` (or the `token_env` variable), the interactive commands (`inbox`, `questions`, `returned` and `priorities` among them) and hooks try `glab auth git-credential get` and then `git credential fill` for `[forge] host` (gitlab.com when empty). `tick`, `serve` and the workflow pusher do not. The agent of a scheduled run gets no token variable, but on a local workplace its own `lighthouse` calls can still find one this way, as with `gh auth token` ([workplace.md](workplace.md#lokaal)).
 
 GitLab keeps the status of an issue in its built-in issue status (a work item widget), not in a
 label. Add the status *Controller* to the top group of the lifecycle, under
@@ -393,7 +423,7 @@ curl -s http://127.0.0.1:8127/api/questions
 
 For a repository in `[dispatch] repos` whose `lighthouse.toml` has a `[forge.board]` with a
 `Controller` option, the overview shows only the issues in Controller. Issues the dispatcher
-parked (To do with the `blocked_issue` label, see [tick.md](tick.md)) then drop out. Otherwise it shows every open issue of
+parked (they stay on Controller with the `blocked_issue` label, see [tick.md](tick.md)) show up there too. Otherwise it shows every open issue of
 that repository. With the filter `serve` reads the project board, so the token needs the
 `project` scope as well. A `host.toml` that does not load (an invalid value or an unknown key under
 `[dispatch]`) stops `serve`; a missing one counts as no `[dispatch]`.
@@ -463,6 +493,9 @@ small diff gives `<n> coderegels (drempel X)`, and a skip for budget reasons is 
 When an issue closes, the unblock lane removes the blocked label from the issues that waited on
 it and comments on both. It runs as a GitHub Actions workflow with a GitHub App token. GitHub
 only; GitLab has its own route (see the `lighthouse-forge` skill).
+A `needs_action` that a block saved (a `pending_action` marker) comes back once no block label
+is left; a failed restore makes the run red, and a rerun or `lighthouse state restore <nr>`
+puts it back.
 
 1. Create a GitHub App with one permission, `Issues: Read and write` (the workflow asks for
    `permission-issues: write`). Install it on the repository.
@@ -492,6 +525,20 @@ How to see that it works: `lighthouse init --upgrade` installs
 `.github/workflows/lighthouse-unblock-dependents.yml` and prints no `not installed` line, and
 `lighthouse config ci.bot_login` exits 0. The pins lane can use the same App with more
 permissions: see [pins.md](pins.md#eenmalig-de-rechten-van-de-github-app).
+
+## Opt-in: watching the duration of the CI test jobs
+
+The scheduled job `ci-test-duration` opens one issue per CI test job whose median duration is over a
+limit (see [tick.md](tick.md#job-ci-test-duration)). Two keys in `[ci]` steer it, both advanced:
+
+```toml
+[ci]
+test_duration_warn_minutes = 4      # default 4; "inf" switches the check off
+test_job_names = ["go", "node"]     # default empty: every job with "test" in its name
+```
+
+Add a `[[schedule]]` block with `job = "ci-test-duration"` to run it, for example
+`cron = "0 6 * * *"`. GitHub only; on GitLab the job skips.
 
 ## Opt-in: the board
 
@@ -810,6 +857,11 @@ de statusmap. Repo, default branch en `paths.plans` komen uit de `lighthouse.tom
   de devcontainer mount de rest van `<state>` alleen-lezen. De collector leest beide zijbestanden.
   In een controller-run en met `LIGHTHOUSE_TELEMETRY_COLLECT=off` schrijft hij het zijbestand wel
   maar start hij geen collector.
+- **De hook `session-chain-check`** (SessionStart en PreToolUse op `Skill`, een basishook zonder
+  stand en zonder override) schrijft de ketenskill en de branch van een sessie als venster in een
+  zijbestand in `<state>`, zodat de telemetrie interactieve reviews en lanes kan onderscheiden
+  (zie [telemetry-bronnen](telemetry-bronnen.md)). In een controller-run schrijft hij in de eigen
+  runmap. De hook blokkeert nooit; een fout is een regel `COULD NOT CHECK` in de hooklog.
 - **`tick`** verzamelt de runs zelf, uit de ruwe transcriptbytes van de werkplek van de run
   (`workplace.RawTranscripts`): een open run hooguit eens per uur (het moment staat in
   `<state>/telemetry/last-collect`), een gesloten run elke tick tot zijn `setups`-rij na zijn
@@ -837,6 +889,13 @@ vaste volgorde: `active`, `human`, `usage`, `ci_review`, `pickup` en, als die er
 `unexplained`. Elke oorzaakregel heeft de vorm `<oorzaak> <duur> <soort>`, met als soort
 `measured`, `estimate` of `running` (het traject loopt nog). Een `active`-regel die CI- en
 reviewtijd kan bevatten eindigt op `incl. ci_review`.
+
+Na de oorzaken staat een sectie `Clocks`: de acht klokken van het issue (menselijke vormgeving,
+menselijke ingrepen, menselijke verificatie, agenttijd, agentkosten en drie doorlooptijden), elk met
+waarde, status en reden. De klokken worden nooit opgeteld. Een klok zonder waarde is
+`not_measurable` of `not_applicable` met een reden, nooit 0. De opdracht slaat de klokken ook op in
+de lokale `lighthouse.db` (tabellen `trajectory_clocks` en `triage_estimates`); die tabellen worden niet gesynchroniseerd. Zie
+[de architectuur van de server](architecture/server.md).
 
 Exit: 0 uitvoer geprint | 1 een config-, forge- of databasefout, of `no trajectory for issue <N>`
 | 2 verkeerd gebruik (geen of geen geldig issuenummer, onbekende vlag).
@@ -915,6 +974,81 @@ Hoe de collector `setups.prompt_hashes`, `setups.controller_settings` en `setup_
 bij *Inzet, kosten en tokens*, de herleiding van het traject van een reviewrecord in
 [`review-index.md`](review-index.md). De indeling van trajecten die nog geen experiment kennen blijft
 `standard`; `runs.assignment` volgt het traject.
+
+## OTel-collector en fan-out
+
+Claude Code en Codex sturen hun eigen telemetrie (tokens, kosten) als OTLP naar een endpoint. De
+bron `otel` van [telemetry collect](telemetry-bronnen.md#stap-3-otel-821) leest die telemetrie uit
+bestanden; de lokale OTel-collector (`otelcol-contrib`) schrijft ze. Hij heeft niets te maken met
+de `telemetry collect`-pas zelf. `lighthouse init` stelt hem voor, na de vraag over agentsview, en
+de vraag komt alleen als `host.toml` nog geen `[otel_collector]`-tabel heeft.
+
+**Wat hij doet.** De collector luistert op `127.0.0.1:4317` (gRPC) en `127.0.0.1:4318` (HTTP) en
+schrijft één bestand, `lighthouse-logs.jsonl` in `[telemetry] otel_dir` (bij het ja ontbreekt die
+sleutel? dan stelt init `<state>/otel` voor en zet hem in `host.toml`). Daarin komen alleen de
+logrecords die de ingest leest: `api_request` van Claude Code en `codex.sse_event` met
+`response.completed` van Codex. De ruis van Codex gaat eruit. Van elk record blijven alleen de
+attributen over die de ingest leest; metrics en spans bereiken het bestand nooit. `user.*` en
+`organization.id` verdwijnen dus uit het bestand van lighthouse. Faalt een filter- of
+stripstatement, dan valt de batch weg in plaats van ongestript door te gaan.
+
+**Fan-out.** Voor wie al een endpoint gebruikt (een eigen collector, een observability-dienst)
+verandert er niets in wat daar aankomt. De collector heeft naast de lighthouse-pijplijn een tweede
+pijplijn per signaal (logs, traces, metrics) die de stroom ongewijzigd doorstuurt, met alle
+attributen. Init leest het huidige `OTEL_EXPORTER_OTLP_ENDPOINT` uit `settings.json` en vraagt of
+het als `forward` moet dienen; met `--yes` wordt nooit doorgestuurd. Het staat dan in `host.toml`:
+
+```toml
+[otel_collector]
+enabled = true            # zonder deze sleutel telt een lege tabel als ja
+forward = "https://otel.example.invalid:4318"
+forward_protocol = "http" # of "grpc"; standaard http
+headers = ["Authorization"]   # alleen namen
+max_size_mb = 50          # standaard 50
+max_age_days = 7          # standaard 7
+```
+
+Een `forward` dat naar de eigen ontvanger van de collector wijst (lus), geen http(s)-URL is of
+gegevens (`user:wachtwoord@`), een query of een fragment bevat, wordt geweigerd; de foutmelding noemt de
+waarde niet. Zet een token in `headers`, niet in de URL. Een `enabled = false` legt het nee vast, zodat init niet opnieuw vraagt.
+
+**Headers.** `OTEL_EXPORTER_OTLP_HEADERS` bevat waarden die geheim kunnen zijn. Init neemt daarvan
+alleen de namen over in `headers`; de config verwijst per header naar de omgevingsvariabele
+`LIGHTHOUSE_OTEL_FORWARD_<NAAM>` (hoofdletters, `-` wordt `_`). Init toont per header welke
+variabele je zelf in `~/.config/lighthouse/otelcol.env` zet; het schrijft nooit een waarde. De unit
+laadt dat bestand (optioneel), want een systemd-dienst erft de omgeving van je shell niet.
+
+**Bestanden.** Naast `host.toml` schrijft init `~/.config/lighthouse/otelcol.yaml` (0600) en maakt
+het `otel_dir` aan (0700); de collector schrijft zijn bestanden met `UMask=0077`. Het bestand
+roteert alleen op `max_size_mb`; `max_age_days` is de bewaartijd van de hooguit drie oude bestanden en
+geen rotatietrigger. Elke `lighthouse init` (zonder `--upgrade`) genereert `otelcol.yaml` opnieuw uit
+`[otel_collector]` en `[telemetry] otel_dir`, zodat een aanpassing in `host.toml` (forward,
+`max_size_mb`, headers) de collector bereikt; herstart de unit daarna. Een ongewijzigde config blijft
+onaangeroerd.
+
+**Starten.** Met een draaiende `systemctl --user` schrijft init de unit
+`~/.config/systemd/user/lighthouse-otelcol.service` en toont het commando; het start niets zelf:
+
+```bash
+systemctl --user enable --now lighthouse-otelcol.service
+```
+
+Zonder systemd schrijft init geen unit en toont het `otelcol-contrib --config=<pad naar otelcol.yaml>`
+om zelf te starten. De binary moet op het `PATH` staan; `otelcol-contrib` is in `lighthouse.toml`
+gepind (`[pins.otelcol-contrib]`) en de unit verwijst naar het pad dat init vond. Init schrijft
+`settings.json` nooit: het toont de regel die je zelf onder `env` zet,
+`OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4318` (4317 bij gRPC). Zet bij een bestaand endpoint
+eerst `forward` en daarna pas die regel, anders ontvangt het oude endpoint niets meer.
+
+**Waarschuwing.** `lighthouse host-check` en de tick melden op stderr één regel als
+`[otel_collector]` aan staat en niets luistert op `127.0.0.1:4317`. Dat verandert geen exitcode en
+stopt geen run.
+
+**Grenzen.** Het bestand bevat alleen wat de ingest leest. Een host zonder collector, of met
+`enabled = false`, leest niets, ook niet via een ander pad dan `otel_dir`. `init --upgrade` vraagt
+niets en noteert alleen dat de tabel ontbreekt, of dat `lighthouse init` `otelcol.yaml` kan vernieuwen. De bewijzen (geen persoonsgegevens in het bestand,
+ongewijzigd forward, rechten, rotatie) staan in `internal/otelcollector/proof_test.go`; ze draaien
+met `LIGHTHOUSE_OTELCOL_BIN` op een host met de binary en worden anders overgeslagen.
 
 ## Send to a hub
 
@@ -1016,6 +1150,11 @@ tools on the tick host. Without `[dispatch.workflow_push]` in `host.toml` the ro
 - **The file.** One token in a regular file, owned by you, with mode exactly `0600`; the pusher refuses
   `0400`, a symlink, a looser mode and a file with more than one token. Put it outside every worktree and outside every path a reviewer binds. A reviewer can never bind the
   token file, `~/.config/lighthouse`, `~/.config/gh` or `~/.kenn/forge`. Name it in `[dispatch.workflow_push] token_file`.
+- **More than one owner.** A fine-grained token belongs to one resource owner. When the controller
+  serves repositories of your own account and of an organisation, create one token per owner, each in a
+  file of its own with the same rules, and name the extra ones per owner in
+  `[dispatch.workflow_push.token_files]`; see [tick.md](tick.md#dispatchworkflow_push). An owner without an
+  entry uses `token_file`.
 - **The tools.** `bwrap` (bubblewrap), `actionlint` and `zizmor` must be on the `PATH` of the tick; the
   pusher inherits it. A missing one is a red step with `COULD NOT CHECK`, never a green one: the Vraag on
   the issue says which tool is missing, and nothing is pushed. The real output formats of `actionlint`
@@ -1043,6 +1182,47 @@ tools on the tick host. Without `[dispatch.workflow_push]` in `host.toml` the ro
   `workflow` scope has not been verified. The merge by the pusher is therefore built, and the tick uses
   it only for a PR whose branch has a pusher comment; any other PR is merged by the tick as before.
 
+### `[decisions]` in `lighthouse.toml`
+
+Who decides at the decision points of the workflow route is set per repository, in its `lighthouse.toml`
+(what each point asks and does: [tick.md](tick.md#beslispunten)):
+
+```toml
+[decisions.workflow-push]
+decider = "agent"     # rule | agent | human
+
+[decisions.workflow-merge]
+decider = "human"     # rule | agent | human
+```
+
+- **Points.** Only `workflow-push`, `workflow-merge`, `ci-rerun`, `question`, `resume`, `adopt`, `permission` and `design` can be set. Without an entry `workflow-push` is `agent`
+  under `review = "enforce"` in `host.toml` and `human` otherwise, and `workflow-merge` is `rule`: the merge
+  as it is today. `question` is `human`, and `agent` needs `[dispatch.question_judge]` in `host.toml` (see [tick.md](tick.md#dispatchquestion_judge)); it lets a run's own recommendation answer a 🤖 Question. `resume` is `human` too, and `agent` needs the same `[dispatch.question_judge]`; it lets an agent continue the work after a 🤖 Investigated with `needs_session` (see [tick.md](tick.md#beslispunten)). `permission` is `human` too (and not enabled in lighthouse's own `lighthouse.toml`), and `agent` needs the same shared `[dispatch.question_judge]`; it lets an agent allow one tool on one path inside the run's worktree after a permission prompt, once per tool and path per session (see [tick.md](tick.md#beslispunten)). `design` is `human` too, and `agent` needs `[dispatch.judges.design]` or the shared `[dispatch.question_judge]`; it lets an agent start a brainstorm run without a human for an issue at triage gate 4c or at a brainstorm Handoff, once per issue (see [tick.md](tick.md#beslispunten)). `decisions-change` is always `human`.
+- **`adopt`.** `[decisions.adopt]` takes `decider` (`agent` or `human`, default `human`) and `kinds`, the scheduled jobs whose candidates the agent may decide: `reflect` (lessons only) and `architecture-scan`. `agent` without `kinds` is a fault of the point. The judge comes from `[dispatch.judges.adopt]` in `host.toml`, else from `[dispatch.question_judge]`; the same fallback holds for `question` and `resume` (`[dispatch.judges.<point>]`, see [tick.md](tick.md#dispatchjudgespunt)). Lighthouse itself does not enable this point.
+  ```toml
+  [decisions.adopt]
+  decider = "agent"
+  kinds   = ["reflect", "architecture-scan"]
+  ```
+- **`ci-rerun`.** Allows `rule` (default: answer `red`, the fix-pr route as today) and `human` (the tick asks per red
+  job of an own PR whether to rerun it once). `agent` is not allowed and falls back to `human`. A rerun needs the
+  token permission *Actions: read and write* on GitHub (the GitLab token uses the job retry endpoint). A 403 or 404
+  gives the issue back with `reason_ci_rerun_failed`.
+- **`agent` needs reviewers (workflow points only).** For `workflow-push` and `workflow-merge`, `agent` needs
+  `[[dispatch.workflow_push.reviewers]]` in `host.toml`; without them the point falls back to `human`. `question`
+  needs no reviewers: its `agent` needs `[dispatch.question_judge]`. A `workflow-push` setting that is not `agent` while `host.toml` says `review = "enforce"`
+  is one line in the tick log.
+- **Where it is read.** The tick reads the table from `origin/<default branch>`, never from a worktree, so a
+  branch cannot change its own decider before it is merged. A fault in one point (unknown point or decider,
+  not allowed for the point) sends that point to `human`; the others stay. When the tick cannot read
+  `origin/<default branch>` at all, the pusher and merge-pusher routes of the repository wait for the next tick.
+- **A PR that widens it.** A PR that makes a point less strict (`human` to `agent` to `rule`) is not merged
+  by any route. The controller posts a Vraag (`point: decisions-change`) and waits for a human `yes`; a scheduled
+  job fails with `PR #<n> widens [decisions]`.
+- **The token must be another login than you.** A comment by the login of the lighthouse token is never read as an
+  answer to a `workflow-merge` or `decisions-change` Vraag. When the token is a personal access token of the same
+  GitHub user who answers, those Vragen stay unanswered, silently. Use a separate login (a machine user) for the token of `forge.env`.
+
 ### Scheduled runs
 
 A repository can have runs on a fixed schedule, without an issue (#121, see
@@ -1051,7 +1231,7 @@ A repository can have runs on a fixed schedule, without an issue (#121, see
 ```toml
 [[schedule]]
 name = "codebase-map"   # required; [a-z0-9-]+, unique per repository: it goes into a branch name
-job  = "map-refresh"    # required; map-refresh, reflect, map-planned, architecture-scan, measure-recovery, design-metrics or dependabot-repair
+job  = "map-refresh"    # required; map-refresh, reflect, map-planned, architecture-scan, measure-recovery, design-metrics, coconut-audit, dependabot-repair or ci-test-duration
 cron = "0 4 1 * *"      # required; five fields, in the local time of the host
 # profile = "software"  # the profile of the run; default [controller] profile
 
@@ -1072,7 +1252,7 @@ anchor = "2026-10-12"   # weeks-th week after it count (a week runs Monday to Su
 ```
 
 An invalid block makes the repository's config invalid, like any other config error. Jobs `map-refresh`,
-`reflect`, `map-planned`, `architecture-scan`, `measure-recovery`, `design-metrics` and `dependabot-repair` are available (their params are in [tick.md](tick.md#job-map-refresh), [tick.md](tick.md#job-reflect), [tick.md](tick.md#job-architecture-scan) and [tick.md](tick.md#job-measure-recovery); `design-metrics` takes none, see [tick.md](tick.md#job-design-metrics); `dependabot-repair` takes none, see [tick.md](tick.md#job-dependabot-repair); `map-planned` takes none, see [tick.md](tick.md#job-map-planned)). An older binary refuses a `lighthouse.toml` with a `job` it does not know and skips the repo, so rebuild the host after the merge that adds such a block. A schedule
+`reflect`, `map-planned`, `architecture-scan`, `measure-recovery`, `design-metrics`, `coconut-audit`, `dependabot-repair` and `ci-test-duration` are available (their params are in [tick.md](tick.md#job-map-refresh), [tick.md](tick.md#job-reflect), [tick.md](tick.md#job-architecture-scan) and [tick.md](tick.md#job-measure-recovery); `design-metrics` takes none, see [tick.md](tick.md#job-design-metrics); `coconut-audit` takes none, see [tick.md](tick.md#job-coconut-audit); `dependabot-repair` takes none, see [tick.md](tick.md#job-dependabot-repair); `ci-test-duration` takes none, see [tick.md](tick.md#job-ci-test-duration); `map-planned` takes none, see [tick.md](tick.md#job-map-planned)). An older binary refuses a `lighthouse.toml` with a `job` it does not know and skips the repo, so rebuild the host after the merge that adds such a block. A schedule
 that names a job the binary does not know makes the tick report, at each gather of the repo,
 `lighthouse: <repo> scheduled:<name>:<slot>: no job <job>` (a line, not an error: the tick still exits 0 and
 saves its state) and start nothing.
@@ -1107,6 +1287,16 @@ To give a run on this node a transcript link, set `[dispatch] transcript_url` in
 `host.toml` (for example `http://127.0.0.1:8080/sessions/{session}`, the agentsview on the node):
 the node reports it in `GET /api/node/v1/info` and the tick uses it for the runs on that node.
 Without the key a run on the node gets no link.
+
+Telemetry of Codex and OpenCode (#793) is read through that same agentsview, with the
+`[agentsview] url` of `host.toml`. Let agentsview read these sources: `~/.codex`,
+`~/.codex-specreview` (or the directory in `$CODEX_SPECREVIEW_HOME`) and the data directory of
+OpenCode. Without the second the Codex reviews are missing from the telemetry: the report then
+says `agentsview leest geen Codex` (`no_codex_source`). The sessions of Claude Code do not depend
+on agentsview. A missing `~/.codex` or OpenCode directory gives no error and no status of its own:
+agentsview then returns no sessions of that harness, the state stays `ok` and the coverage line
+of Codex or OpenCode counts 0 sessions. Only the missing `~/.codex-specreview` is reported.
+Decision and limits: [telemetry-bronnen.md](telemetry-bronnen.md).
 
 Without `[node]` the routes under `/api/node/v1/` answer 404. A profile the tick uses but the node does
 not list gets 400 on transcript, stop and kill. `lighthouse ask` must be on the `PATH` of the agent

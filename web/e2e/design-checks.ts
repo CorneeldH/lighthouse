@@ -79,8 +79,8 @@ export async function setTheme(page: Page, theme: Theme): Promise<void> {
 }
 
 // UI-05: axe color-contrast violations as findings.
-export async function contrastFindings(page: Page): Promise<Finding[]> {
-  const result = await new AxeBuilder({ page }).withRules(['color-contrast']).analyze()
+export async function contrastFindings(page: Page, within = 'html'): Promise<Finding[]> {
+  const result = await new AxeBuilder({ page }).include(within).withRules(['color-contrast']).analyze()
   await page.evaluate(installHelpers)
   const out: Finding[] = []
   for (const violation of result.violations) {

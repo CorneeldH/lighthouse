@@ -181,3 +181,63 @@ func TestGenerateRefusesSymlinkedDoc(t *testing.T) {
 		t.Errorf("target written: %q", b)
 	}
 }
+
+const (
+	noGoAreaDoc = "docs/architecture/x.md"
+	noGoReadme  = "docs/architecture/README.md"
+)
+
+var noGoCfg = Config{Dir: "docs/architecture", Repo: "o/r"}
+
+func genNoGoFiles() map[string]string {
+	return map[string]string{
+		noGoAreaDoc:      "---\narea: x\nsummary: X does things.\npaths:\n  - path: scripts/run.sh\n    summary: Runs it.\n---\n# X\n",
+		noGoReadme:       "# System\n",
+		"scripts/run.sh": "echo hi\n",
+	}
+}
+
+// Classification: file-write. Fails when Generate writes a dependency graph or a Depends on line
+// for a repo without Go packages, writes a bogus areas path, or asks for a factory.md.
+func TestGenerateNoPackagesOmitsGraph(t *testing.T) {
+	root := fixtureRepo(t, genNoGoFiles())
+	if _, err := Generate(root, noGoCfg); err != nil {
+		t.Fatalf("Generate: %v", err)
+	}
+	area, _ := os.ReadFile(filepath.Join(root, noGoAreaDoc))
+	readme, _ := os.ReadFile(filepath.Join(root, noGoReadme))
+	if !strings.Contains(string(area), "| Unit | Description |") || !strings.Contains(string(area), "scripts/run.sh") {
+		t.Errorf("area doc lacks the table: %q", area)
+	}
+	for _, bad := range []string{"Depends on", "Used by"} {
+		if strings.Contains(string(area), bad) || strings.Contains(string(readme), bad) {
+			t.Errorf("%q must be absent", bad)
+		}
+	}
+	if !strings.Contains(string(readme), "| Area | Summary |") || strings.Contains(string(readme), "```mermaid") {
+		t.Errorf("README wrong: %q", readme)
+	}
+	if strings.Contains(string(readme), "](/") {
+		t.Errorf("README has a bogus absolute link: %q", readme)
+	}
+}
+
+// Classification: file-write. Fails when a second Generate on a repo without Go still changes a file.
+func TestGenerateIdempotentNoGo(t *testing.T) {
+	root := fixtureRepo(t, genNoGoFiles())
+	if _, err := Generate(root, noGoCfg); err != nil {
+		t.Fatal(err)
+	}
+	changed, err := Generate(root, noGoCfg)
+	if err != nil || len(changed) != 0 {
+		t.Fatalf("second: %v, %v", changed, err)
+	}
+}
+
+// Classification: pure. Fails when an area link falls back to a path under an empty AreasDir.
+func TestAreaLinkWithoutAreasDir(t *testing.T) {
+	r := &Repo{Config: noGoCfg}
+	if got := areaLink(r, nil, "ghost"); strings.Contains(got, "(/") || strings.Contains(got, "../") {
+		t.Errorf("bogus link %q", got)
+	}
+}

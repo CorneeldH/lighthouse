@@ -1,6 +1,7 @@
-# The default test gate of a Python repository. pytest exits with 3 (internal error),
-# 4 (usage error) or 5 (no tests collected) when it tested nothing. Turn the gate off
-# with command = "".
+# The default test gate of a Python repository. The selector gate_python.py runs only the
+# pytest files that belong to the commit, and exits with 3 when it cannot decide. pytest
+# exits with 3 (internal error), 4 (usage error) or 5 (no tests collected) when it tested
+# nothing. Turn the gate off with command = "".
 [test_gate]
-command = "uv run pytest -q"
+command = "python3 .lighthouse/scripts/gate_python.py -- uv run pytest -q"
 unchecked_exit_codes = [3, 4, 5]

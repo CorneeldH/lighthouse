@@ -55,14 +55,40 @@ func (g *GitLab) Planning(ctx context.Context) (Planning, error) {
 	if err != nil {
 		return Planning{}, err
 	}
-	out := Planning{Issues: make([]PlanIssue, 0, len(items)), Milestones: []MilestoneCount{}}
-	for _, it := range items {
-		is := it.issue()
+	issues, err := g.planIssues(ctx, items)
+	if err != nil {
+		return Planning{}, err
+	}
+	out := Planning{Issues: issues, Milestones: []MilestoneCount{}}
+	milestones, err := getAll[glPlanMilestone](ctx, g, g.projectPath("/milestones"), neturl.Values{"state": {"active"}})
+	if err != nil {
+		return Planning{}, err
+	}
+	closed := make([][]glIssue, len(milestones))
+	err = parallel(ctx, len(milestones), func(ctx context.Context, i int) error {
+		var err error
+		closed[i], err = getAll[glIssue](ctx, g, g.projectPath("/issues"), neturl.Values{"state": {"closed"}, "milestone": {milestones[i].Title}})
+		return err
+	})
+	if err != nil {
+		return Planning{}, err
+	}
+	for i, m := range milestones {
+		out.Milestones = append(out.Milestones, milestoneCount(m, closed[i], out.Issues))
+	}
+	return out, nil
+}
+
+// planIssues reads the links of every open issue at once and keeps the order of items.
+func (g *GitLab) planIssues(ctx context.Context, items []glIssue) ([]PlanIssue, error) {
+	out := make([]PlanIssue, len(items))
+	err := parallel(ctx, len(items), func(ctx context.Context, i int) error {
+		is := items[i].issue()
 		links, err := getAll[glLink](ctx, g, g.projectPath("/issues/"+strconv.Itoa(is.Number)+"/links"), nil)
 		if err != nil {
-			return Planning{}, err
+			return err
 		}
-		pi := PlanIssue{Number: is.Number, Title: is.Title, URL: is.URL, Milestone: is.Milestone, Labels: it.Labels}
+		pi := PlanIssue{Number: is.Number, Title: is.Title, URL: is.URL, Milestone: is.Milestone, Labels: items[i].Labels}
 		if pi.Labels == nil {
 			pi.Labels = []string{}
 		}
@@ -73,31 +99,26 @@ func (g *GitLab) Planning(ctx context.Context) (Planning, error) {
 			repo, _, _ := strings.Cut(l.References.Full, "#")
 			pi.BlockedBy = append(pi.BlockedBy, Blocker{Repo: repo, Issue: l.IID, State: "OPEN"})
 		}
-		out.Issues = append(out.Issues, pi)
+		out[i] = pi
+		return nil
+	})
+	return out, err
+}
+
+// milestoneCount is milestone m with its closed issues and the number of the open issues in it.
+func milestoneCount(m glPlanMilestone, closed []glIssue, open []PlanIssue) MilestoneCount {
+	mc := MilestoneCount{
+		Milestone: Milestone{Number: m.ID, Title: m.Title, State: "open", Description: m.Description, URL: m.WebURL},
+		Done:      len(closed), Closed: make([]ClosedIssue, 0, len(closed)),
 	}
-	milestones, err := getAll[glPlanMilestone](ctx, g, g.projectPath("/milestones"), neturl.Values{"state": {"active"}})
-	if err != nil {
-		return Planning{}, err
+	for _, c := range closed {
+		mc.Closed = append(mc.Closed, ClosedIssue{Number: c.IID, Title: c.Title, URL: c.WebURL})
 	}
-	for _, m := range milestones {
-		closed, err := getAll[glIssue](ctx, g, g.projectPath("/issues"), neturl.Values{"state": {"closed"}, "milestone": {m.Title}})
-		if err != nil {
-			return Planning{}, err
+	slices.SortFunc(mc.Closed, func(a, b ClosedIssue) int { return a.Number - b.Number })
+	for _, is := range open {
+		if is.Milestone != nil && is.Milestone.Title == m.Title {
+			mc.Open++
 		}
-		mc := MilestoneCount{
-			Milestone: Milestone{Number: m.ID, Title: m.Title, State: "open", Description: m.Description, URL: m.WebURL},
-			Done:      len(closed), Closed: make([]ClosedIssue, 0, len(closed)),
-		}
-		for _, c := range closed {
-			mc.Closed = append(mc.Closed, ClosedIssue{Number: c.IID, Title: c.Title, URL: c.WebURL})
-		}
-		slices.SortFunc(mc.Closed, func(a, b ClosedIssue) int { return a.Number - b.Number })
-		for _, is := range out.Issues {
-			if is.Milestone != nil && is.Milestone.Title == m.Title {
-				mc.Open++
-			}
-		}
-		out.Milestones = append(out.Milestones, mc)
 	}
-	return out, nil
+	return mc
 }

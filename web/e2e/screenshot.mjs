@@ -1,7 +1,7 @@
 // Screenshot of the running UI for the README and the DoD.
 // Usage: node e2e/screenshot.mjs [url] [out] [tab] [--theme light|dark] [--width <px>]
 // Convention for out: ../docs/images/ui-<tab>-<theme>.png
-// tab is controller (the default), priorities, telemetry or steer; --theme forces data-theme (default: the system's); --width sets the viewport width (default 1280, height 800); telemetry opens #telemetry, waits for its regions and
+// tab is inbox (the default), priorities, telemetry or steer; --theme forces data-theme (default: the system's); --width sets the viewport width (default 1280, height 800); telemetry opens #telemetry, waits for its regions and
 // keeps only the Components and Timeline regions in the picture.
 import { mkdirSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
@@ -32,21 +32,21 @@ if (w >= 0) {
 const url = args[0] ?? 'http://127.0.0.1:8127'
 // A relative output path resolves against web/, never against the cwd.
 const webDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
-const out = resolve(webDir, args[1] ?? '../docs/images/ui-controller-light.png')
-const tab = args[2] ?? 'controller'
+const out = resolve(webDir, args[1] ?? '../docs/images/ui-inbox-light.png')
+const tab = args[2] ?? 'inbox'
 const REGIONS = {
   priorities: ['Priorities'],
-  controller: ['Usage', 'Running runs', 'Open questions', 'Returned'],
+  inbox: ['Usage', 'Needs action', 'Needs session'],
   telemetry: ['Components', 'Timeline', 'Trajectories', 'Coverage'],
   steer: ['Steer'],
 }
 if (!Object.hasOwn(REGIONS, tab)) {
-  console.error(`unknown tab ${tab}: want controller, priorities, telemetry or steer`)
+  console.error(`unknown tab ${tab}: want inbox, priorities, telemetry or steer`)
   process.exit(2)
 }
 // The regions a telemetry screenshot keeps; the long trajectory list and coverage stay out.
 const CROP = { telemetry: ['Components', 'Timeline'], steer: ['Steer'] }
-const target = tab === 'controller' ? url : `${url.replace(/#.*$/, '')}#${tab}`
+const target = tab === 'inbox' ? url : `${url.replace(/#.*$/, '')}#${tab}`
 
 const browser = await chromium.launch()
 try {

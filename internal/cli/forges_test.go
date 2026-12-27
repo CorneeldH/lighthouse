@@ -3,13 +3,19 @@ package cli
 import (
 	"context"
 	"errors"
+	"io"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"github.com/CorneeldH/lighthouse/internal/forge"
 	"github.com/CorneeldH/lighthouse/internal/forge/forgetest"
+	"github.com/CorneeldH/lighthouse/internal/overview"
 	"github.com/CorneeldH/lighthouse/internal/repoconfig"
 )
 
@@ -74,15 +80,24 @@ func TestOpenerTokenPerKind(t *testing.T) {
 		env      map[string]string // replaces the default environment when set
 		want     string            // the token open gets; "" is a *forge.TokenError
 		wantErr  string
+		// wantFallback is the Fallback flag the *forge.TokenError must carry.
+		wantFallback bool
 	}{
 		"github":                      {repo: repoconfig.Repo{Slug: "o/r", Kind: "github"}, want: "gh-secret"},
 		"gitlab":                      {repo: repoconfig.Repo{Slug: "g/l", Kind: "gitlab"}, want: "gl-secret"},
 		"gitlab token_env unset":      {repo: repoconfig.Repo{Slug: "g/l", Kind: "gitlab", TokenEnv: "WORK"}, wantErr: "no GitLab token: set WORK"},
 		"github token_env unset, ask": {repo: repoconfig.Repo{Slug: "o/r", Kind: "github", TokenEnv: "WORK"}, fallback: func(context.Context, string, string) string { return "asked" }, want: "asked"},
 		"gitlab token_env unset, ask": {repo: repoconfig.Repo{Slug: "g/l", Kind: "gitlab", TokenEnv: "WORK"}, fallback: func(context.Context, string, string) string { return "asked" }, want: "asked"},
-		"github none, ask empty":      {repo: repoconfig.Repo{Slug: "o/r", Kind: "github", TokenEnv: "WORK"}, fallback: func(context.Context, string, string) string { return "" }, wantErr: "no GitHub token: set WORK"},
+		"github none, ask empty": {repo: repoconfig.Repo{Slug: "o/r", Kind: "github", TokenEnv: "WORK"}, fallback: func(context.Context, string, string) string { return "" },
+			wantErr: "no GitHub token: set WORK, or log in with gh auth login", wantFallback: true},
+		"github no fallback (nil)": {repo: repoconfig.Repo{Slug: "o/r", Kind: "github", TokenEnv: "WORK"}, wantErr: "no GitHub token: set WORK"},
+		"github token_env set": {repo: repoconfig.Repo{Slug: "o/r", Kind: "github", TokenEnv: "WORK"}, env: map[string]string{"WORK": "from-work"},
+			fallback: func(context.Context, string, string) string {
+				t.Error("fallback asked while the environment holds a token")
+				return "x"
+			}, want: "from-work"},
 		"gitlab none, ask empty": {repo: repoconfig.Repo{Slug: "g/l", Kind: "gitlab", TokenEnv: "WORK", Host: "git.example.org"}, fallback: func(context.Context, string, string) string { return "" },
-			wantErr: "no GitLab token: set WORK, or log in with glab auth login or a git credential helper for git.example.org"},
+			wantErr: "no GitLab token: set WORK, or log in with glab auth login or a git credential helper for git.example.org", wantFallback: true},
 		"gitlab no fallback": {repo: repoconfig.Repo{Slug: "g/l", Kind: "gitlab", TokenEnv: "WORK"}, wantErr: "no GitLab token: set WORK"},
 		"gitlab env wins": {repo: repoconfig.Repo{Slug: "g/l", Kind: "gitlab", TokenEnv: "WORK"}, env: map[string]string{"WORK": "from-work"},
 			fallback: func(context.Context, string, string) string {
@@ -107,6 +122,10 @@ func TestOpenerTokenPerKind(t *testing.T) {
 			_, err := o.forRepo(context.Background(), tc.repo)
 			if tc.wantErr != "" {
 				requireTokenError(t, err, tc.wantErr, got)
+				var te *forge.TokenError
+				if errors.As(err, &te) && te.Fallback != tc.wantFallback {
+					t.Errorf("TokenError.Fallback = %v, want %v", te.Fallback, tc.wantFallback)
+				}
 				return
 			}
 			if err != nil {
@@ -263,5 +282,73 @@ func TestForgeOpenerOpensCacheLazily(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(state, "lighthouse", "forge-cache.db")); err != nil {
 		t.Errorf("first github forRepo left no cache file: %v", err)
+	}
+}
+
+// Classification: logic. Fails when forRepo gives the repos one client or one gate, leaves the
+// client Timeout on next to the call timeout, or does not cap a repo at 8 calls.
+func TestForRepoUsesOwnGatePerRepo(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		o, got := spyOpener(map[string]string{ghTokenVar: "t"}, "")
+		var started atomic.Int32
+		hang := make(chan struct{})
+		o.http = &http.Client{Timeout: time.Hour, Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
+			started.Add(1)
+			<-hang
+			return &http.Response{StatusCode: 200, Body: http.NoBody}, nil
+		})}
+		o.gate, o.callTimeout = forge.NewGate(16), time.Minute
+		for _, slug := range []string{"o/a", "o/b"} {
+			if _, err := o.forRepo(t.Context(), repoconfig.Repo{Slug: slug}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		a, b := (*got)[0].HTTP, (*got)[1].HTTP
+		if a == b || a.Timeout != 0 {
+			t.Fatalf("clients %p and %p, Timeout %v; want two clients without a Timeout", a, b, a.Timeout)
+		}
+		for range 12 {
+			go getAndClose(a)
+		}
+		synctest.Wait()
+		if n := started.Load(); n != 8 {
+			t.Errorf("repo a started %d calls, want the cap of 8", n)
+		}
+		go getAndClose(b)
+		synctest.Wait()
+		if n := started.Load(); n != 9 {
+			t.Errorf("started = %d, want repo b to run beside the capped repo a (9)", n)
+		}
+		close(hang)
+		synctest.Wait()
+	})
+}
+
+func getAndClose(c *http.Client) {
+	if resp, err := c.Get("http://forge.test/x"); err == nil {
+		_ = resp.Body.Close()
+	}
+}
+
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+const ghTokenVar = "GH_TOKEN"
+
+// Classification: io (forge over HTTP). Fails when the read commands open their forges without
+// the gate, so their calls are neither capped nor given readCallTimeout.
+func TestReadCommandsCallThroughGate(t *testing.T) {
+	fake := overviewFake(t, questionBody)
+	env := overviewTestEnv(t, "t")
+	served, err := forgeReposFallback(env.HostToml, "o/r", fake.URL, env.Getenv, nil, io.Discard)
+	if err != nil || len(served.sources) != 1 {
+		t.Fatalf("forgeReposFallback = %+v, %v; want the one repo", served, err)
+	}
+	if _, err := overview.BuildAll(t.Context(), served.sources); err != nil {
+		t.Fatalf("BuildAll: %v", err)
+	}
+	if n := served.calls("o/r"); n == 0 {
+		t.Errorf("gate counted %d calls of o/r, want every call of the read through it", n)
 	}
 }

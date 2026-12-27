@@ -1,0 +1,8 @@
+diff --git a/.golangci.yml b/.golangci.yml
+index f3aebcc4c..f64476df8 100644
+--- a/.golangci.yml
++++ b/.golangci.yml
+@@ -3,0 +4,3 @@ linters:
++    - errcheck
++  disable:
++    - gosec

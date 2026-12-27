@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/CorneeldH/lighthouse/internal/decision"
 	"github.com/CorneeldH/lighthouse/internal/experiment"
 	"github.com/CorneeldH/lighthouse/internal/forge"
 	"github.com/CorneeldH/lighthouse/internal/issuestate"
@@ -33,6 +34,11 @@ type Env struct {
 	// Workplace is the workplace of a repo on a node ("" is self) for a profile.
 	Workplace func(repo, node, profile string) workplace.Workplace
 	MCPConfig func(profile string) string // the mcp_config of a profile; "" is none
+	// PermissionMode is the permission_mode of a profile; "" is auto. nil is auto too.
+	PermissionMode func(profile string) string
+	// MemoryMaxGB is host.toml [dispatch] memory_max_gb, handed to the target in the carrier of a
+	// run; 0 passes none.
+	MemoryMaxGB int
 	// ScheduledJob is the job of schedule in repo with the scheduled.Env it runs in (Dir
 	// empty); a scheduled start needs it. Its Run runs git in the workplace.
 	ScheduledJob func(repo, schedule string) (scheduled.Job, scheduled.Env, error)
@@ -84,6 +90,21 @@ type Env struct {
 	IsAncestor func(ctx context.Context, worktree, sha, tip string, env []string) (bool, error)
 	// ClassifyAnswer reads a user's answer to a pusher question in plain language; nil is no classifier.
 	ClassifyAnswer func(ctx context.Context, in AnswerInput) (AnswerVerdict, error)
+	// JudgeQuestion judges whether the recommended options of a 🤖 Question may answer it
+	// (KindQuestionDecide); nil, an error or another verdict is human.
+	JudgeQuestion func(ctx context.Context, in QuestionInput) (QuestionVerdict, error)
+	// JudgeResume judges whether the work on an issue may continue without a human after its own
+	// 🤖 Investigated with needs_session (KindResumeDecide); nil, an error or another verdict is human.
+	JudgeResume func(ctx context.Context, in ResumeInput) (ResumeVerdict, error)
+	// JudgePermission judges whether a run may get the allow rule for the one tool and path of a
+	// permission prompt (KindPermissionDecide); nil, an error or another verdict is human.
+	JudgePermission func(ctx context.Context, in PermissionInput) (PermissionVerdict, error)
+	// JudgeAdopt judges whether a candidate of a scheduled job's decision issue becomes an issue
+	// (KindAdoptDecide); nil, an error or an unknown answer is human.
+	JudgeAdopt func(ctx context.Context, in AdoptInput) (AdoptVerdict, error)
+	// JudgeDesign judges whether a brainstorm run may work out an issue's design without a human;
+	// nil, an error or an unknown answer is human.
+	JudgeDesign func(ctx context.Context, in DesignInput) (DesignVerdict, error)
 	// WorkPaths are paths.specs and paths.plans of a repo: a start whose handoff names a file
 	// under them puts it back from its chain in the issue (EnsureWorkFile). nil is no such check.
 	WorkPaths func(repo string) WorkPaths
@@ -96,12 +117,13 @@ type Env struct {
 // is about, and the user's answer.
 type AnswerInput struct{ Step, SHA, Branch, Answer string }
 
-// AnswerVerdict is what an answer means: "permit", "pushed" or "other".
+// AnswerVerdict is what an answer means: "permit", "pushed", "no" or "other".
 type AnswerVerdict string
 
 const (
 	VerdictPermit AnswerVerdict = "permit" // the user allows the push of the SHA
 	VerdictPushed AnswerVerdict = "pushed" // the user says they pushed it themselves
+	VerdictNo     AnswerVerdict = "no"     // the user clearly says not to push, with a reason what to change
 	VerdictOther  AnswerVerdict = "other"  // anything else, in doubt too
 )
 
@@ -119,6 +141,10 @@ type PusherSpec struct {
 	Merge   bool
 	PR      int
 	HeadSHA string
+	// Decider is the effective decider of the decision point ("" when [decisions] does not name it:
+	// the pusher's behaviour of before); Approved is a human yes already given to the merge.
+	Decider  string
+	Approved bool
 }
 
 // postpone records a deferral of a, for the log line and for the Queue.
@@ -204,7 +230,7 @@ func (ap applier) apply(ctx context.Context, a Action, res *Result) error {
 	case KindScheduledClose:
 		return ap.closeScheduled(ctx, a)
 	case KindReturn:
-		return ap.applyReturn(ctx, a)
+		return ap.applyReturn(ctx, a, res)
 	case KindHandsQuestion:
 		return ap.applyHandsQuestion(ctx, a)
 	case KindFinishReturn:
@@ -258,17 +284,50 @@ func (ap applier) applyOther(ctx context.Context, a Action, res *Result) error {
 		ap.removeMarker(a)
 		return nil
 	}
-	return fmt.Errorf("unknown action kind %q", a.Kind)
+	return ap.applyDecision(ctx, a, res)
 }
 
-func (ap applier) applyReturn(ctx context.Context, a Action) error {
+// closeCheckOpen is the reason of a close run that ended without Handoff or Question: its
+// criteria stayed open, as far as the gather could see.
+const closeCheckOpen = "reason_closecheck_open"
+
+// closedSinceGather reads the issue of a close-check return again, because the gather read it
+// before the session ended: a close run that closed its own issue in between ended as done, not
+// with open criteria (#1192). An issue the apply cannot read is not given back in this tick:
+// the action is deferred and the run stays open for the next tick.
+func (ap applier) closedSinceGather(ctx context.Context, a Action, res *Result) (closed, wait bool) {
+	if a.Reason != closeCheckOpen {
+		return false, false
+	}
+	is, err := ap.env.Forge(a.Repo).Issue(ctx, a.Issue)
+	if err != nil {
+		res.postpone(a, fmt.Sprintf("issue #%d not readable before the return of run %d: %s", a.Issue, a.RunID, logLine(err.Error())))
+		return false, true
+	}
+	return strings.EqualFold(is.State, "closed"), false
+}
+
+func (ap applier) applyReturn(ctx context.Context, a Action, res *Result) error {
+	if closed, wait := ap.closedSinceGather(ctx, a, res); wait {
+		return nil
+	} else if closed {
+		// The issue is closed: no Returned on it, the run ends as done.
+		if err := ap.release(ctx, a); err != nil {
+			return err
+		}
+		return ap.closeRun(ctx, a.RunID, runs.Done, "")
+	}
 	// The Returned first, then the label and To do, then the run: a failed give-back leaves
 	// the run open, settle closes it on its own Returned, and finishReturn finishes the rest.
 	// A Returned that awaits its investigation (decide judged it) sets neither label nor
-	// status: the issue stays in Controller until the investigation decides.
-	body := protocol.RenderReturned(reasonText(a), a.SessionID, a.TranscriptURL,
-		RenderDetail(a.Detail, ap.gitStand(ctx, a), a.RunReturn, a.Language), a.Language, a.TranscriptNone)
-	if _, err := ap.env.Forge(a.Repo).CreateComment(ctx, a.Issue, body); err != nil {
+	// status: the issue stays in Controller until the investigation decides. A human Decision the
+	// return stands for (a no that starts no fix-pr run) comes before it.
+	if err := ap.postDecision(ctx, a, a.Decision); err != nil {
+		return err
+	}
+	ap.shadowOf(ctx, a, a.Decision, 0)
+	a, err := ap.postReturned(ctx, a)
+	if err != nil {
 		return fmt.Errorf("post: %w", err)
 	}
 	if !a.AwaitInvestigation {
@@ -284,6 +343,65 @@ func (ap applier) applyReturn(ctx context.Context, a Action) error {
 	}
 	return ap.closeRun(ctx, a.RunID, runs.Returned, reasonText(a))
 }
+
+// postReturned posts the 🤖 Returned of a, with its transcript URL exempt from the pattern check
+// of the forge guard, and returns the action as posted. When the guard refuses it, it posts once
+// more with only the fixed fields (reason, session, transcript) and without the detail, whose last
+// text and last tool may hold a home path or a name. When that is refused too, it posts a third and
+// last time with only the fixed reason reason_sensitive_refs and the session: no argument (a merge
+// error, a post error) and no transcript link, which may each hold a name (the names are checked
+// also on an exempt line). The run then closes on that reason instead of being planned again on
+// every tick (#1170). A refusal of that last body, fixed words and a session id, is the error, and
+// the run stays open: the check cannot run (the list is not readable), and the next tick that has
+// the list again posts it.
+func (ap applier) postReturned(ctx context.Context, a Action) (Action, error) {
+	if a.TranscriptURL != "" {
+		ctx = forge.WithGuardExempt(ctx, a.TranscriptURL)
+	}
+	detail := RenderDetail(a.Detail, ap.gitStand(ctx, a), a.RunReturn, a.Language)
+	body := protocol.RenderReturned(reasonText(a), a.SessionID, a.TranscriptURL, detail, a.Language, a.TranscriptNone)
+	poster := ap.env.Forge(a.Repo)
+	_, err := poster.CreateComment(ctx, a.Issue, body)
+	refused := refusal(err)
+	if refused == nil {
+		return a, err
+	}
+	if bare := renderBareReturned(a); bare != body {
+		ap.logf("%s#%d: Returned refused by the sensitive-reference check (%s); one more attempt without its detail",
+			a.Repo, a.Issue, oneLineDetail(refused))
+		body = bare
+		_, err = poster.CreateComment(ctx, a.Issue, bare)
+		if refused = refusal(err); refused == nil {
+			return a, err
+		}
+	}
+	fixed := a
+	fixed.Reason, fixed.ReasonArg, fixed.TranscriptURL, fixed.TranscriptNone = reasonSensitiveRefs, "", "", false
+	last := renderBareReturned(fixed)
+	if last == body {
+		return a, err
+	}
+	ap.logf("%s#%d: Returned refused again (%s); last attempt with the fixed reason only", a.Repo, a.Issue, oneLineDetail(refused))
+	_, err = poster.CreateComment(ctx, a.Issue, last)
+	return fixed, err
+}
+
+// renderBareReturned is the 🤖 Returned of a with only its fixed fields: no detail.
+func renderBareReturned(a Action) string {
+	return protocol.RenderReturned(reasonText(a), a.SessionID, a.TranscriptURL, "", a.Language, a.TranscriptNone)
+}
+
+// refusal is the RefusedError in err, nil when err is none.
+func refusal(err error) *forge.RefusedError {
+	var refused *forge.RefusedError
+	if errors.As(err, &refused) {
+		return refused
+	}
+	return nil
+}
+
+// oneLineDetail is the field:line: kind lines of a refusal on one line.
+func oneLineDetail(e *forge.RefusedError) string { return strings.ReplaceAll(e.Detail, "\n", "; ") }
 
 func (ap applier) applyHandsQuestion(ctx context.Context, a Action) error {
 	// The Question first, then the stop of the session, then the run: as for a Returned, a failed
@@ -341,14 +459,15 @@ func (ap applier) applyClose(ctx context.Context, a Action) error {
 	return nil
 }
 
-// closeAs closes run a.RunID with a.Outcome; the close of a permission stop keeps its resume prompt
-// on the row, as returned, for the next tick's permissionResume. A run another process already
-// closed is no error.
+// closeAs closes run a.RunID with a.Outcome; the close of a permission stop or decision keeps its
+// resume prompt, decision key and allow rule on the row for the next tick's permissionResume and
+// permissionSpent. A run another process already closed is no error.
 func (ap applier) closeAs(ctx context.Context, a Action) error {
-	if a.PermissionPrompt == "" {
+	p := runs.PermissionClose{Prompt: a.PermissionPrompt, Decision: a.PermissionDecision, AllowRule: a.AllowRule}
+	if p == (runs.PermissionClose{}) {
 		return ap.closeRun(ctx, a.RunID, a.Outcome, closeReason(a))
 	}
-	err := runs.ReleasePermission(ctx, ap.env.DB, a.RunID, closeReason(a), a.PermissionPrompt, ap.env.Now())
+	err := runs.ReleasePermissionAs(ctx, ap.env.DB, a.RunID, a.Outcome, closeReason(a), p, ap.env.Now())
 	if errors.Is(err, runs.ErrNotOpen) {
 		ap.logf("run %d: already closed", a.RunID)
 		return nil
@@ -412,33 +531,53 @@ func (ap applier) setStatus(ctx context.Context, a Action, status string) error 
 	return nil
 }
 
-// hold parks issue a.Issue after its 🤖 Parked: the blocked_issue label, then the board status
-// To do. The run and its workplace stay; the tick unparks the issue once no blocker is active.
+// hold parks issue a.Issue after its 🤖 Parked: the blocked_issue label, nothing else. The board
+// status stays as it is (Controller), so the item keeps its place; the run and its workplace
+// stay too, and the tick unparks the issue once no blocker is active.
 func (ap applier) hold(ctx context.Context, a Action) error {
 	if _, err := issuestate.Apply(ctx, ap.env.Forge(a.Repo), a.Issue, "blocked_issue", ap.env.Labels(a.Repo)); err != nil {
 		return fmt.Errorf("label: %w", err)
 	}
-	return ap.setStatus(ctx, a, issuestate.ToDo)
+	return nil
 }
 
 // unpark takes the blocked_issue label off issue a.Issue when it is there (the unblock lane may
-// have taken it off already), then moves the item to Controller, where the next tick resumes its
-// last Handoff. The label goes first: a failed board change leaves a To do item without the
-// label, which the tick unparks again.
+// have taken it off already), puts back the needs_action a block saved (issuestate.Restore),
+// then moves the item to Controller, where the next tick resumes its last Handoff; a Kept item
+// stands on Controller already and keeps its status. When the restore put needs_action back the
+// item goes to To do instead: the human acts first. The label
+// goes first: a failed board change leaves a To do item without the label, which the tick
+// unparks again. A failed restore is a log line, never a failed unpark.
 func (ap applier) unpark(ctx context.Context, a Action) error {
 	f := ap.env.Forge(a.Repo)
-	if name := ap.env.Labels(a.Repo).BlockedIssue; name != "" {
-		is, err := f.Issue(ctx, a.Issue)
-		if err != nil {
-			return fmt.Errorf("label: %w", err)
-		}
-		if slices.Contains(is.Labels, name) {
-			if _, err := f.EditIssue(ctx, a.Issue, forge.IssueEdit{RemoveLabels: []string{name}}); err != nil {
-				return fmt.Errorf("label: %w", err)
-			}
-		}
+	l := ap.env.Labels(a.Repo)
+	if err := removeLabel(ctx, f, a.Issue, l.BlockedIssue); err != nil {
+		return fmt.Errorf("label: %w", err)
+	}
+	restored, err := issuestate.Restore(ctx, f, a.Issue, l)
+	if err != nil {
+		ap.logf("unpark: #%d: needs_action not restored: %s", a.Issue, logLine(err.Error()))
+	}
+	if restored {
+		return ap.setStatus(ctx, a, issuestate.ToDo)
+	}
+	if a.Kept {
+		return nil
 	}
 	return ap.setStatus(ctx, a, statusController)
+}
+
+// removeLabel takes label name off issue nr when it is there; an empty name does nothing.
+func removeLabel(ctx context.Context, f forge.Forge, nr int, name string) error {
+	if name == "" {
+		return nil
+	}
+	is, err := f.Issue(ctx, nr)
+	if err != nil || !slices.Contains(is.Labels, name) {
+		return err
+	}
+	_, err = f.EditIssue(ctx, nr, forge.IssueEdit{RemoveLabels: []string{name}})
+	return err
 }
 
 // giveBack gives issue a.Issue back to a human after its 🤖 Returned: the blocking label of key
@@ -666,14 +805,28 @@ func (ap applier) closeRun(ctx context.Context, runID int64, o runs.Outcome, rea
 // (returnFixPR).
 func (ap applier) start(ctx context.Context, a Action, res *Result) error {
 	now := ap.env.Now()
+	// A start for a human Decision (a no to a merge Question) posts it first: before the
+	// Returned returnFixPR posts when prepare or the busy check turns a first fix-pr start away,
+	// and before the claim. A post that fails claims nothing, so the next tick plans it again.
+	if err := ap.postDecision(ctx, a, a.Decision); err != nil {
+		return err
+	}
 	p, done, err := ap.prepareStart(ctx, a, res, now)
 	if done {
 		return err
 	}
+	return ap.claimAndLaunch(ctx, a, res, p, now)
+}
+
+// claimAndLaunch is the rest of start after prepareStart: the claim, what follows it and the
+// launch. The judge of a Question (questionDecide) prepares first and posts its Decision just
+// before this, so a busy workplace posts no Decision.
+func (ap applier) claimAndLaunch(ctx context.Context, a Action, res *Result, p startPrep, now time.Time) error {
 	c, done, err := ap.claimStart(ctx, &a, p, now)
 	if done {
 		return err
 	}
+	ap.shadowOf(ctx, a, a.Decision, c.run.ID)
 	if done, err := ap.afterClaim(ctx, a, p, c); done {
 		return err
 	}
@@ -711,7 +864,7 @@ func (ap applier) prepareStart(ctx context.Context, a Action, res *Result, now t
 		// A resume continues the session that made this work in this workspace: it is never
 		// handed back for it, whatever origin did meanwhile (#356). An investigation looks at
 		// that work, so it takes the workspace as it is (#546).
-		if a.Kind == KindResume || p.investigate {
+		if keepsOwnWork(a, p.investigate) {
 			p.own = nil
 		}
 	}
@@ -740,6 +893,13 @@ func (ap applier) prepareStart(ctx context.Context, a Action, res *Result, now t
 	return p, false, nil
 }
 
+// keepsOwnWork reports whether a start takes the own work in its workspace as it is: a resume
+// continues the session that made it, an investigation looks at it, and the start of a resume
+// decision (trigger resume) continues the work of the run that gave the issue back.
+func keepsOwnWork(a Action, investigate bool) bool {
+	return a.Kind == KindResume || investigate || a.Trigger == triggerResume
+}
+
 // claimStart picks the session, relocates the handoff path and claims the run. done means start
 // ends with err. It may change a.Command and a.Prompt.
 func (ap applier) claimStart(ctx context.Context, a *Action, p startPrep, now time.Time) (c startClaim, done bool, err error) {
@@ -757,7 +917,7 @@ func (ap applier) claimStart(ctx context.Context, a *Action, p startPrep, now ti
 	claim := runs.Claim{
 		Repo: a.Repo, Issue: a.Issue, SessionID: c.session, Mode: a.Mode, Trigger: rowTrigger(a.Trigger),
 		TriggerKey: a.TriggerKey, Command: a.Command, Prompt: a.Prompt, Profile: a.Profile,
-		Node: a.Node, Branch: a.Branch, Cause: a.Cause, Now: now,
+		Node: a.Node, Branch: a.Branch, Cause: a.Cause, Now: now, Decision: rowJSON(a.Decision),
 	}
 	// Only the start of an issue proposes an assignment; Take keeps the assignment of a trajectory that has a run.
 	// An investigation is no phase of the trajectory an experiment compares: it takes no arm.
@@ -791,6 +951,7 @@ func rowTrigger(trigger string) string {
 // of earlier runs. done means start ends with err.
 func (ap applier) afterClaim(ctx context.Context, a Action, p startPrep, c startClaim) (done bool, err error) {
 	ap.recordAnswer(ctx, a, c.run.ID)
+	ap.recordQuestionScores(ctx, a)
 	if p.prepareErr != nil {
 		return true, ap.startFailed(ctx, c.run.ID, "prepare", errors.Unwrap(p.prepareErr))
 	}
@@ -826,9 +987,13 @@ func (ap applier) launchStart(ctx context.Context, a Action, res *Result, p star
 	// rest (handoff to a next phase, lighthouse ask, PR, native lane) does not apply to it.
 	var file string
 	var err error
-	if p.investigate {
+	switch {
+	case p.investigate:
 		file, err = WriteInstructionsContent(env.StateDir, session, []byte(InvestigateInstructions(a.Language)))
-	} else {
+	case a.Brainstorm:
+		// A brainstorm run without a human: run.md plus the appendix that lifts its brainstorm ban.
+		file, err = WriteBrainstormInstructions(env.StateDir, session)
+	default:
 		file, err = WriteInstructions(env.StateDir, session, env.RoundLimit(a.Repo))
 	}
 	if err != nil {
@@ -848,9 +1013,18 @@ func (ap applier) launchStart(ctx context.Context, a Action, res *Result, p star
 	spec := workplace.LaunchSpec{
 		Repo: a.Repo, Issue: a.Issue, SessionID: session, Mode: a.Mode, Profile: a.Profile,
 		Prompt: prompt, Native: a.Native, InstructionsFile: file, MCPConfig: env.MCPConfig(a.Profile),
+		MemoryMaxGB: env.MemoryMaxGB,
+		// The start of a resume decision continues on the own work of the run that gave back.
+		AcceptOwnWork: a.Trigger == triggerResume,
+		Allow:         a.Allow,
+	}
+	if env.PermissionMode != nil {
+		spec.PermissionMode = env.PermissionMode(a.Profile)
 	}
 	if p.investigate {
 		spec.Tools, spec.Deny, spec.AcceptOwnWork = investigateTools, investigateDeny, true
+		// --disallowedTools under bypassPermissions is not proven: the deny list keeps auto.
+		spec.PermissionMode = ""
 		ap.measureInvestigation(ctx, a, p.w, p.ws, run.ID)
 	}
 	outcome, reason, err := workplace.Launch(ctx, env.DB, p.w, run.ID, a.Branch, spec, now)
@@ -921,11 +1095,18 @@ func ScrubbedEnv(getenv func(string) string, tokenEnv string) []string {
 // push claims the push row of a KindPush, puts the 🚀 on the comment that asked and starts the pusher. The
 // row has no session and carries the branch, so the PR of that branch settles it. A start that
 // fails closes the row start_failed; a trigger key another run spent starts nothing. The merge
-// pusher (trigger merge) is started the same way, with the PR and head instead of a worktree;
-// runs knows no trigger merge, so its row takes handoff, and its key merge:<pr>:<head> tells it.
-// A push by hand (trigger pushed) claims its row as answer, with the 🚀 on the Vraag.
+// pusher (trigger merge, or decision after a human yes) is started the same way, with the PR and
+// head instead of a worktree; runs knows no trigger merge or decision, so its row takes handoff,
+// and its key merge:<pr>:<head> or decision:workflow-merge:pr:<n>@<head> tells it.
+// A push by hand (trigger pushed) claims its row as answer, with the 🚀 on the Vraag. A push with
+// a human Decision posts it first and records it on the claimed row; a post that fails claims and
+// starts nothing, so the next tick plans the answer again. A retry records the decision of the row
+// it retries (RowDecision) without posting it again.
 func (ap applier) push(ctx context.Context, a Action, res *Result) error {
 	env := ap.env
+	if err := ap.postDecision(ctx, a, a.Decision); err != nil {
+		return err
+	}
 	trigger := "handoff"
 	if a.Trigger == triggerPushAnswer || a.Trigger == triggerPushed {
 		// runs knows no trigger pushed: the key pushed:<id> tells it from an answer.
@@ -933,7 +1114,7 @@ func (ap applier) push(ctx context.Context, a Action, res *Result) error {
 	}
 	run, err := runs.Take(ctx, env.DB, runs.Claim{
 		Repo: a.Repo, Issue: a.Issue, Mode: "start", Trigger: trigger, TriggerKey: a.TriggerKey,
-		Command: cmdPush, Branch: a.Branch, Now: env.Now(),
+		Command: cmdPush, Branch: a.Branch, Now: env.Now(), Decision: cmp.Or(rowJSON(a.Decision), a.RowDecision),
 	})
 	if errors.Is(err, runs.ErrClaimed) || errors.Is(err, runs.ErrTriggerSpent) {
 		ap.logf("%s#%d: %s not claimed: %v", a.Repo, a.Issue, a.TriggerKey, err)
@@ -943,12 +1124,35 @@ func (ap applier) push(ctx context.Context, a Action, res *Result) error {
 		return err
 	}
 	ap.recordAnswer(ctx, a, run.ID)
+	ap.shadowOf(ctx, a, a.Decision, run.ID)
 	if a.CommentID > 0 {
 		if err := env.Forge(a.Repo).Acknowledge(ctx, a.Issue, a.CommentID); err != nil {
 			ap.logf("%s#%d: rocket on comment %d: %v", a.Repo, a.Issue, a.CommentID, err)
 		}
 	}
 	return ap.startPusher(ctx, a, run, res)
+}
+
+// postDecision posts d as the 🤖 Decision of a's issue; nil d posts nothing.
+func (ap applier) postDecision(ctx context.Context, a Action, d *decision.Decision) error {
+	if d == nil {
+		return nil
+	}
+	if _, err := ap.env.Forge(a.Repo).CreateComment(ctx, a.Issue, decision.RenderComment(*d, "", "", a.Language)); err != nil {
+		return fmt.Errorf("%s#%d: post decision: %w", a.Repo, a.Issue, err)
+	}
+	return nil
+}
+
+// rowJSON is d as runs.decision holds it, without the request, the question and the taken options
+// (the comment's only); "" for nil.
+func rowJSON(d *decision.Decision) string {
+	if d == nil {
+		return ""
+	}
+	r := *d
+	r.Request, r.Question, r.Option = "", "", ""
+	return r.JSON()
 }
 
 // startPusher starts the pusher on the claimed push row run, with a.PermitSHA as its permit. A
@@ -960,10 +1164,12 @@ func (ap applier) startPusher(ctx context.Context, a Action, run runs.Run, res *
 	}
 	spec := PusherSpec{
 		Repo: a.Repo, Issue: a.Issue, Worktree: a.Worktree, RunID: run.ID, Permit: a.PermitSHA,
-		Env: ap.pusherEnv(a.Repo),
+		Env: ap.pusherEnv(a.Repo), Decider: a.Decider,
 	}
-	if a.Trigger == triggerMerge {
-		spec.Merge, spec.PR, spec.HeadSHA = true, a.PR, a.HeadSHA
+	if pr, head, approved, ok := mergeRowKey(a.TriggerKey); ok {
+		// The key is what the pusher checks its row against: PR and head come from it, and only
+		// its decision form carries the human yes, whatever the action says.
+		spec.Merge, spec.PR, spec.HeadSHA, spec.Approved = true, pr, head, approved && a.Approved
 	}
 	if err := env.StartPusher(ctx, spec); err != nil {
 		return ap.startFailed(ctx, run.ID, "start pusher", err)
@@ -1063,35 +1269,107 @@ func (ap applier) originContains(ctx context.Context, a Action) (originState, er
 	return onOrigin, nil
 }
 
-// classifyFlow reads the answer to a pusher question that origin does not satisfy in plain
-// language; gitErr is the git failure of originContains, nil when origin simply lacks the SHA.
-// A permit notes itself on the claimed row (pushTargetOf reads it on a retry) and starts the
-// pusher for exactly the Vraag's SHA; a note that does not write starts nothing. Any other
-// verdict, a failing or missing classifier included, posts one reply that says what works and
-// closes the row as question: the reply is the open Vraag for the next answer.
+// classifyFlow reads the answer to a pusher question that origin does not satisfy: a decision
+// answer (`yes`, `no <reason>`, a bare `no`) by its words (answerVerdict), any other in plain
+// language by the classifier; gitErr is the git failure of originContains, nil when origin simply
+// lacks the SHA. A permit starts the pusher (permitFlow), a no becomes a Herstel (refuseFlow). Any
+// other verdict, a failing or missing classifier included, posts one reply that says what works
+// (replyFlow).
 func (ap applier) classifyFlow(ctx context.Context, a Action, run runs.Run, gitErr error, res *Result) error {
 	if gitErr != nil {
 		ap.logf("%s#%d: %s: git could not tell whether origin has %s: %v", a.Repo, a.Issue, a.TriggerKey, a.PermitSHA, gitErr)
 	}
-	verdict := VerdictOther
-	readable := false
-	if classify := ap.env.ClassifyAnswer; classify != nil {
-		v, err := classify(ctx, AnswerInput{Step: a.Step, SHA: a.PermitSHA, Branch: a.Branch, Answer: a.AnswerText})
-		switch {
-		case err != nil:
-			ap.logf("%s#%d: %s: classifier: %v", a.Repo, a.Issue, a.TriggerKey, err)
-		case v == VerdictPermit || v == VerdictPushed || v == VerdictOther:
-			verdict, readable = v, true
-		default:
-			ap.logf("%s#%d: %s: classifier: unknown verdict %q", a.Repo, a.Issue, a.TriggerKey, v)
+	verdict, readable, known := answerVerdict(a.AnswerText)
+	if !known {
+		verdict, readable = ap.classify(ctx, a)
+	}
+	switch verdict {
+	case VerdictPermit:
+		return ap.permitFlow(ctx, a, run, res)
+	case VerdictNo:
+		return ap.refuseFlow(ctx, a, run)
+	}
+	return ap.replyFlow(ctx, a, run, gitErr, verdict, readable)
+}
+
+// classify is the classifier's verdict on a's answer, and whether it read one: a missing or
+// failing classifier, or an unknown verdict, is other and unreadable.
+func (ap applier) classify(ctx context.Context, a Action) (AnswerVerdict, bool) {
+	classify := ap.env.ClassifyAnswer
+	if classify == nil {
+		return VerdictOther, false
+	}
+	v, err := classify(ctx, AnswerInput{Step: a.Step, SHA: a.PermitSHA, Branch: a.Branch, Answer: a.AnswerText})
+	switch {
+	case err != nil:
+		ap.logf("%s#%d: %s: classifier: %v", a.Repo, a.Issue, a.TriggerKey, err)
+	case !slices.Contains([]AnswerVerdict{VerdictPermit, VerdictPushed, VerdictNo, VerdictOther}, v):
+		ap.logf("%s#%d: %s: classifier: unknown verdict %q", a.Repo, a.Issue, a.TriggerKey, v)
+	default:
+		return v, true
+	}
+	return VerdictOther, false
+}
+
+// questionRecord is the record of the answered Question a carries (decide's Asked), or, without
+// one, workflow-push on the permitted SHA by a human.
+func questionRecord(a Action) decision.Decision {
+	if a.Asked != nil {
+		return *a.Asked
+	}
+	return decision.Decision{Point: decision.PointWorkflowPush, Object: decision.ObjectSHAOf(a.PermitSHA), Decider: decision.KindHuman}
+}
+
+// permitFlow is a permit of the classifier: it notes the permit and the human yes on the claimed
+// row (pushTargetOf reads the permit on a retry), posts the yes as a 🤖 Decision and starts the
+// pusher for exactly the Vraag's SHA. A note that does not write starts nothing (start_failed); a
+// Decision the forge refuses starts nothing either and closes the row as returned.
+func (ap applier) permitFlow(ctx context.Context, a Action, run runs.Run, res *Result) error {
+	yes := withAnswer(questionRecord(a), decision.AnswerYes)
+	if err := runs.SetVerdict(ctx, ap.env.DB, run.ID, permitVerdict); err != nil {
+		return ap.startFailed(ctx, run.ID, "note permit", err)
+	}
+	if err := runs.SetDecision(ctx, ap.env.DB, run.ID, rowJSON(yes)); err != nil {
+		return ap.startFailed(ctx, run.ID, "note decision", err)
+	}
+	if err := ap.postDecision(ctx, a, yes); err != nil {
+		return ap.recoverPostFailed(ctx, run.ID, "post decision", err)
+	}
+	ap.shadowOf(ctx, a, yes, run.ID)
+	return ap.startPusher(ctx, a, run, res)
+}
+
+// refuseFlow is a no of the classifier: the claimed row records the human no, the no is posted as
+// a 🤖 Decision and noted on the row that asked, and tick posts its own 🤖 Herstel with the
+// Vraag's fields and the human's reason, which the next tick resumes the handoff run on
+// (repairResume). The row closes as handoff; a write or post that fails closes it as returned,
+// and without the Decision no Herstel follows.
+func (ap applier) refuseFlow(ctx context.Context, a Action, run runs.Run) error {
+	no := withAnswer(questionRecord(a), decision.AnswerNo)
+	if err := runs.SetDecision(ctx, ap.env.DB, run.ID, rowJSON(no)); err != nil {
+		return ap.recoverPostFailed(ctx, run.ID, "note decision", err)
+	}
+	if err := ap.postDecision(ctx, a, no); err != nil {
+		return ap.recoverPostFailed(ctx, run.ID, "post decision", err)
+	}
+	if a.AskingRunID > 0 {
+		if err := runs.SetDecisionClosed(ctx, ap.env.DB, a.AskingRunID, rowJSON(no)); err != nil {
+			ap.logf("%s#%d: %s: note the no on run %d: %v", a.Repo, a.Issue, a.TriggerKey, a.AskingRunID, err)
 		}
 	}
-	if verdict == VerdictPermit {
-		if err := runs.SetVerdict(ctx, ap.env.DB, run.ID, permitVerdict); err != nil {
-			return ap.startFailed(ctx, run.ID, "note permit", err)
-		}
-		return ap.startPusher(ctx, a, run, res)
+	ap.shadowOf(ctx, a, no, 0)
+	body := protocol.RenderPushRepair(protocol.PushReply{Worktree: a.Worktree, Branch: a.Branch, After: a.After,
+		Lane: a.Lane, Step: a.Step, Question: a.QuestionURL}, humanReasonOf(a.AnswerText), a.Language)
+	if _, err := ap.env.Forge(a.Repo).CreateComment(ctx, a.Issue, body); err != nil {
+		return ap.recoverPostFailed(ctx, run.ID, "post repair", err)
 	}
+	return ap.closeRun(ctx, run.ID, runs.Handoff, "")
+}
+
+// replyFlow posts the reply to an answer that is no permit and no no, and closes the row as
+// question: the reply is the open Vraag for the next answer. Its row records what an answer to it
+// decides, before the post.
+func (ap applier) replyFlow(ctx context.Context, a Action, run runs.Run, gitErr error, verdict AnswerVerdict, readable bool) error {
 	h := func(key string) string { return protocol.Heading(key, a.Language) }
 	var line []string
 	switch {
@@ -1109,6 +1387,10 @@ func (ap applier) classifyFlow(ctx context.Context, a Action, run runs.Run, gitE
 		SHA: a.PermitSHA, Worktree: a.Worktree, Branch: a.Branch, After: a.After, Lane: a.Lane, Step: a.Step,
 		Question: a.QuestionURL, Line: strings.Join(line, " "), Command: pushCommand(a.Worktree),
 	}, a.Language)
+	asked := decision.Decision{Point: decision.PointWorkflowPush, Object: decision.ObjectSHAOf(a.PermitSHA), Decider: decision.KindHuman}
+	if err := runs.SetDecision(ctx, ap.env.DB, run.ID, asked.JSON()); err != nil {
+		return ap.recoverPostFailed(ctx, run.ID, "note decision", err)
+	}
 	if _, err := ap.env.Forge(a.Repo).CreateComment(ctx, a.Issue, body); err != nil {
 		return ap.recoverPostFailed(ctx, run.ID, "post reply", err)
 	}
@@ -1336,7 +1618,11 @@ func (ap applier) returnStartFailed(ctx context.Context, a Action, runID int64, 
 // start_failed.
 func (ap applier) announce(ctx context.Context, a Action, runID int64, session string, ws workplace.Workspace, now time.Time) error {
 	poster := ap.env.Forge(a.Repo)
-	if _, err := poster.CreateComment(ctx, a.Issue, startBody(a, session, ws, now)); err != nil {
+	if _, err := poster.CreateComment(forge.WithGuardExempt(ctx, startExempt(a, ws)...), a.Issue, startBody(a, session, ws, now)); err != nil {
+		var refused *forge.RefusedError
+		if errors.As(err, &refused) {
+			err = errors.New("the Started was refused by the sensitive-reference check: " + oneLineDetail(refused))
+		}
 		return ap.startFailed(ctx, runID, "post", err)
 	}
 	if a.CommentID > 0 {
@@ -1345,6 +1631,19 @@ func (ap applier) announce(ctx context.Context, a Action, runID int64, session s
 		}
 	}
 	return nil
+}
+
+// startExempt is what a Started holds that the tick rendered itself, exempt from the pattern
+// check of the guard (never from the names): the worktree path, and the command when its handoff
+// path lies inside that worktree, where Relocate put it. A command a node relocated elsewhere,
+// or one whose path only starts like the worktree, is checked.
+func startExempt(a Action, ws workplace.Workspace) []string {
+	out := []string{ws.Path}
+	p := HandoffPath(a.Command)
+	if p != "" && ws.Path != "" && strings.HasPrefix(filepath.Clean(p), filepath.Clean(ws.Path)+string(filepath.Separator)) {
+		out = append(out, a.Command)
+	}
+	return out
 }
 
 // resumedMarker removes the marker a usage resume answered, once the launch is accepted or

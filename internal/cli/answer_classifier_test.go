@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -113,5 +114,40 @@ func TestClassifyAnswerTimeout(t *testing.T) {
 	}
 	if time.Since(start) > 30*time.Second {
 		t.Errorf("took too long")
+	}
+}
+
+// A clear refusal with a reason is the verdict no; the schema claude is held to offers it.
+// Fails when answerSchema or decodeVerdict does not know "no".
+func TestClassifyAnswerKnowsNo(t *testing.T) {
+	rec := fakeClaude(t, `printf '{"structured_output":{"verdict":"no"}}'`)
+	got, err := classify(t, "nee, de pin klopt niet")
+	if err != nil || got != dispatch.VerdictNo {
+		t.Errorf("got %q, %v; want no", got, err)
+	}
+	args := strings.Split(readFile(t, filepath.Join(rec, "args")), "\x00")
+	if !slices.ContainsFunc(args, func(a string) bool { return strings.Contains(a, `"enum":["permit","pushed","no","other"]`) }) {
+		t.Errorf("claude was not held to a schema with no: %q", args)
+	}
+}
+
+// Doubt stays other: the prompt gives no only to a clear refusal with a reason and keeps doubt,
+// a question, a condition and a refusal without a reason under other, and a doubting answer that
+// claude reads as other stays other. Fails when the prompt lets doubt or a bare refusal become
+// no, or no longer says that no needs a reason.
+func TestClassifierDoubtStaysOther(t *testing.T) {
+	rec := fakeClaude(t, `printf '{"structured_output":{"verdict":"other"}}'`)
+	got, err := classify(t, "hmm, weet niet")
+	if err != nil || got != dispatch.VerdictOther {
+		t.Errorf("got %q, %v; want other", got, err)
+	}
+	p := readFile(t, filepath.Join(rec, "stdin"))
+	for _, want := range []string{
+		`- "no": the answer clearly refuses this push and says why`,
+		`When in doubt, a question, a condition or a refusal without a reason is "other"`,
+	} {
+		if !strings.Contains(p, want) {
+			t.Errorf("prompt lacks %q:\n%s", want, p)
+		}
 	}
 }

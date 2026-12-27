@@ -98,3 +98,30 @@ func strip(current string) (string, map[string]bool) {
 	out.WriteString(held.String())
 	return out.String(), found
 }
+
+// The markers around the sensitive-refs call inside the block; init drops those lines unless the component is on.
+const (
+	SensitiveRefsBegin = "# >>> lighthouse sensitive-refs >>>"
+	SensitiveRefsEnd   = "# <<< lighthouse sensitive-refs <<<"
+)
+
+// Render returns block for the stand of sensitive-refs: on keeps it as it is, off drops the lines from
+// SensitiveRefsBegin through SensitiveRefsEnd, so a repo with the component off gets the block it had before the
+// call existed. ok is false when block holds no complete section (packs that do not know sensitive-refs); block
+// is then returned unchanged.
+func Render(block string, sensitiveRefs bool) (rendered string, ok bool) {
+	begin := strings.Index(block, "\n"+SensitiveRefsBegin+"\n")
+	if begin < 0 {
+		return block, false
+	}
+	begin++ // the marker line itself
+	end := strings.Index(block[begin:], "\n"+SensitiveRefsEnd+"\n")
+	if end < 0 {
+		return block, false
+	}
+	end += begin + len("\n"+SensitiveRefsEnd+"\n")
+	if sensitiveRefs {
+		return block, true
+	}
+	return block[:begin] + block[end:], true
+}

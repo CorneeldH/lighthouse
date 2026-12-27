@@ -346,3 +346,106 @@ func TestReadHostFactsNodeFaults(t *testing.T) {
 		t.Errorf("errOut = %q, want %q: the fault reason is the one-line error", errOut.String(), want)
 	}
 }
+
+// pressureFacts reads the host facts with the PSI file at path and returns them with what went to errOut.
+func pressureFacts(t *testing.T, path string) (hostFacts, string) {
+	t.Helper()
+	env, dbPath := tickFixture(t)
+	env.Pressure = path
+	var out strings.Builder
+	f, err := readHostFacts(context.Background(), env, openStore(t, dbPath), hostconfig.DefaultDispatch(), &out)
+	if err != nil {
+		t.Fatalf("readHostFacts: %v, want no error for the PSI file at %s", err, path)
+	}
+	return f, out.String()
+}
+
+func writePressure(t *testing.T, body string) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "pressure")
+	if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+func TestReadHostFactsMemPressure(t *testing.T) {
+	f, out := pressureFacts(t, writePressure(t, "some avg10=0.00 avg60=20.00 avg300=0.00 total=1\nfull avg10=0.00 avg60=10.10 avg300=0.00 total=1\n"))
+	b := f.Brake
+	if b.MemPressurePct == nil || *b.MemPressurePct != 10.1 || b.MaxMemPressurePct != 5.0 {
+		t.Errorf("brake = %+v, want pressure 10.1 against the limit 5", b)
+	}
+	if out != "" {
+		t.Errorf("errOut = %q, want nothing", out)
+	}
+}
+
+// A host without PSI is not an error and not a message: the brake stays open.
+func TestReadHostFactsMemPressureMissing(t *testing.T) {
+	f, out := pressureFacts(t, filepath.Join(t.TempDir(), "nothing"))
+	if f.Brake.MemPressurePct != nil || out != "" || f.Brake.MaxMemPressurePct != 5.0 {
+		t.Errorf("pressure = %v, errOut = %q, limit = %v; want nil, nothing and the limit 5", f.Brake.MemPressurePct, out, f.Brake.MaxMemPressurePct)
+	}
+}
+
+// A file that exists but does not read or parse leaves the pressure nil and says so on one line.
+func TestReadHostFactsMemPressureUnreadable(t *testing.T) {
+	cases := map[string]string{
+		"without a full line": writePressure(t, "some avg10=0.00 avg60=1.00\n"),
+		"a directory":         t.TempDir(),
+	}
+	for name, path := range cases {
+		t.Run(name, func(t *testing.T) {
+			f, out := pressureFacts(t, path)
+			if f.Brake.MemPressurePct != nil {
+				t.Errorf("MemPressurePct = %v, want nil", *f.Brake.MemPressurePct)
+			}
+			if strings.Count(out, "\n") != 1 || !strings.HasSuffix(out, "\n") {
+				t.Errorf("errOut = %q, want exactly one line", out)
+			}
+		})
+	}
+}
+
+// cpuFacts reads the host facts with the CPU PSI file at path and returns them with what went to errOut.
+func cpuFacts(t *testing.T, path string) (hostFacts, string) {
+	t.Helper()
+	env, dbPath := tickFixture(t)
+	env.CPUPressure = path
+	var out strings.Builder
+	f, err := readHostFacts(context.Background(), env, openStore(t, dbPath), hostconfig.DefaultDispatch(), &out)
+	if err != nil {
+		t.Fatalf("readHostFacts: %v, want no error for the CPU PSI file at %s", err, path)
+	}
+	return f, out.String()
+}
+
+func TestReadHostFactsCPUPressure(t *testing.T) {
+	f, out := cpuFacts(t, writePressure(t, "some avg10=0.00 avg60=3.40 avg300=0.00 total=1\n"))
+	b := f.Brake
+	if b.CPUPressurePct == nil || *b.CPUPressurePct != 3.4 || b.MaxCPUPressurePct != hostconfig.DefaultDispatch().MaxCPUPressurePct {
+		t.Errorf("brake = %+v, want CPU pressure 3.4 against the configured limit", b)
+	}
+	if out != "" {
+		t.Errorf("errOut = %q, want nothing", out)
+	}
+}
+
+// A host without PSI is not an error and not a message: the CPU brake stays open.
+func TestReadHostFactsCPUPressureMissing(t *testing.T) {
+	f, out := cpuFacts(t, filepath.Join(t.TempDir(), "nothing"))
+	if f.Brake.CPUPressurePct != nil || out != "" {
+		t.Errorf("pressure = %v, errOut = %q; want nil and nothing", f.Brake.CPUPressurePct, out)
+	}
+}
+
+// A file that exists but does not parse leaves the pressure nil and says so on one line.
+func TestReadHostFactsCPUPressureUnparsable(t *testing.T) {
+	f, out := cpuFacts(t, writePressure(t, "full avg10=0.00 avg60=1.00\n"))
+	if f.Brake.CPUPressurePct != nil {
+		t.Errorf("CPUPressurePct = %v, want nil", *f.Brake.CPUPressurePct)
+	}
+	if !strings.HasPrefix(out, "lighthouse: cpu pressure not measured: ") || strings.Count(out, "\n") != 1 {
+		t.Errorf("errOut = %q, want one line starting with the cpu pressure notice", out)
+	}
+}

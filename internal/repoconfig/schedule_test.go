@@ -144,6 +144,18 @@ func TestScheduleAcceptsDesignMetrics(t *testing.T) {
 	}
 }
 
+// Classification: wiring. Fails if coconut-audit is missing from scheduleJobs: its schedule in
+// lighthouse.toml would not load.
+func TestLoad_CoconutAuditScheduleAccepted(t *testing.T) {
+	r, err := Load(write(t, "[forge]\nrepo = \"o/r\"\n[[schedule]]\nname = \"coconut-audit\"\njob = \"coconut-audit\"\ncron = \"0 6 2 1,4,7,10 *\"\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.Schedules[0].Job != "coconut-audit" {
+		t.Errorf("job = %q", r.Schedules[0].Job)
+	}
+}
+
 func TestScheduleJobMeasureRecovery(t *testing.T) {
 	// Fails if measure-recovery is missing from scheduleJobs: its schedule would not load. The
 	// params stay untyped here; the job validates days (internal/scheduled/measurerecovery).
@@ -169,5 +181,16 @@ func TestSchedulesAcceptDependabotRepair(t *testing.T) {
 	_, err = Load(write(t, "[forge]\nrepo = \"o/r\"\n[[schedule]]\nname = \"dependabot-repair\"\njob = \"dependabot-repiar\"\ncron = \"0 6 * * 2\"\n"))
 	if err == nil || !strings.Contains(err.Error(), "is not one of") {
 		t.Errorf("err = %v, want \"is not one of\"", err)
+	}
+}
+
+func TestSchedulesAcceptCITestDuration(t *testing.T) {
+	// Fails if ci-test-duration is missing from scheduleJobs: its schedule would not load.
+	r, err := Load(write(t, "[forge]\nrepo = \"o/r\"\n[[schedule]]\nname = \"ci-test-duration\"\njob = \"ci-test-duration\"\ncron = \"0 6 * * 1\"\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.Schedules[0].Job != "ci-test-duration" {
+		t.Errorf("job = %q", r.Schedules[0].Job)
 	}
 }

@@ -98,6 +98,10 @@ type LaunchRequest struct {
 	// start_failed (fail-closed), never started without the restriction.
 	Tools []string `json:"tools,omitempty"`
 	Deny  []string `json:"deny,omitempty"`
+	// PermissionMode is LaunchSpec.PermissionMode: "bypassPermissions", or absent for auto. An
+	// old node refuses the unknown field with a 422, so the run is closed as start_failed
+	// (fail-closed), as with Tools and Deny. The node refuses bypass its own profile lacks.
+	PermissionMode string `json:"permission_mode,omitempty"`
 }
 
 // Problem is the body of every error answer of the node-API.

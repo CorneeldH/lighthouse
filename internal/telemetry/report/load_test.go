@@ -212,8 +212,8 @@ func TestLoadReviewsAndFindings(t *testing.T) {
 		t.Errorf("Reviews = %+v; want %+v (the empty review %d included)", got.Reviews, want, empty)
 	}
 	wantF := []Finding{
-		{Component: "spec_review", Key: "f1", Severity: "high", Decision: "adopted", RecordPath: path, ReviewRunID: rr},
-		{Component: "task_review", Key: "l1", Severity: "low", RecordPath: "/ledger.json"},
+		{Component: "spec_review", Key: "f1", Severity: "high", Decision: "adopted", RecordPath: path, ReviewRunID: rr, ID: 1},
+		{Component: "task_review", Key: "l1", Severity: "low", RecordPath: "/ledger.json", ID: 2},
 	}
 	if !slices.Equal(got.Findings, wantF) {
 		t.Errorf("Findings = %+v; want %+v", got.Findings, wantF)

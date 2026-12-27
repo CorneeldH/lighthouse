@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -20,9 +21,12 @@ import (
 
 	"github.com/CorneeldH/lighthouse/internal/dirglob"
 	"github.com/CorneeldH/lighthouse/internal/flock"
+	"github.com/CorneeldH/lighthouse/internal/forge"
 	"github.com/CorneeldH/lighthouse/internal/forge/forgetest"
 	"github.com/CorneeldH/lighthouse/internal/repoconfig"
 	"github.com/CorneeldH/lighthouse/internal/runs"
+	"github.com/CorneeldH/lighthouse/internal/store"
+	tri "github.com/CorneeldH/lighthouse/internal/triage"
 )
 
 // triageToml is a dispatchable repo with [controller.triage], the labels of lighthouse and the
@@ -261,10 +265,16 @@ func answer(route string, gate int, sub string) string {
 	return answerWith(route, gate, sub, nil)
 }
 
+// estimateOf is a valid estimate field of the given size.
+func estimateOf(size string) map[string]any { return map[string]any{"size": size, "reason": ""} }
+
 func answerWith(route string, gate int, sub string, extra map[string]any) string {
 	m := map[string]any{"route_line": route, "gate": gate, "sub": sub, "redundancy": "none",
 		"redundancy_issue": 0, "redundancy_evidence": "", "headless": true, "headless_reason": "",
-		"design_questions": []any{}}
+		"design_questions": []any{},
+		"estimate_dev":     estimateOf("S"),
+		"estimate_agent":   estimateOf("XS"),
+		"estimate_lead":    estimateOf("M")}
 	for k, v := range extra {
 		m[k] = v
 	}
@@ -1662,9 +1672,162 @@ func TestTriageOrdersByPrioWeight(t *testing.T) {
 	}
 }
 
+// Classification: contract. Fails when triage does not pass blocked_external (by the configured
+// label name) to the prio weight: #9 carries it and waits on #8, so #8 gets nothing from #9 and
+// ties with #7, which is judged first (lowest number). Without it #8 would weigh more and go first.
+func TestTriageStuckWaiterGivesItsBlockerNothing(t *testing.T) {
+	fx := triageFixture(t, withTriage("max_forwarded = 1\n"))
+	ms := `{"number": 1, "title": "M1", "state": "open", "description": "Priority: 1"}`
+	fx.srv.Milestones = []map[string]any{jsonObject(t, ms)}
+	for n, label := range map[int]string{7: "2-area:cli", 8: "2-area:cli", 9: "3-blocked-external"} {
+		maps.Copy(fx.issue(n, label), jsonObject(t, `{"milestone": `+ms+`}`))
+	}
+	fx.onBoard(7, "t1", nil)
+	fx.onBoard(8, "t1", nil)
+	stuck := jsonObject(t, `{"blockedBy": {"nodes": [{"number": 8, "state": "OPEN", "repository": {"nameWithOwner": "o/r"}}]},
+		"labels": {"nodes": [{"name": "3-blocked-external"}]}}`)
+	fx.onBoard(9, "c1", stuck)
+	for _, n := range []int{7, 8} {
+		fx.judge.answers[n] = forward(n)
+	}
+	if _, errOut, err := fx.run(triageOpts{}); err != nil {
+		t.Fatalf("triage = %v\n%s", err, errOut)
+	}
+	if got := fx.judge.called(); !slices.Equal(got, []int{7}) {
+		t.Errorf("judged %v, want [7]", got)
+	}
+}
+
 // Classification: logic. Fails when label mode still demands a board in --dry-run.
 func TestBoardReadyLabelMode(t *testing.T) {
 	if err := boardReady(repoconfig.Repo{Kind: "github", StatusMode: "labels"}); err != nil {
 		t.Errorf("boardReady in label mode = %v, want nil", err)
+	}
+}
+
+// jsonObject decodes a JSON object literal of a test.
+func jsonObject(t *testing.T, doc string) map[string]any {
+	t.Helper()
+	var m map[string]any
+	if err := json.Unmarshal([]byte(doc), &m); err != nil {
+		t.Fatalf("bad test JSON %s: %v", doc, err)
+	}
+	return m
+}
+
+// Classification: contract. Fails when apply writes a forward onto an issue with two active
+// blockers: the guard before the first write is missing, so it touches the forge (nil here).
+func TestApplyForwardRefusesActiveBlocker(t *testing.T) {
+	f := tri.Facts{Number: 17, Blockers: []forge.Blocker{
+		{Repo: "o/r", Issue: 5, State: "OPEN", Status: "Controller"},
+		{Repo: "o/r", Issue: 6, State: "OPEN", Status: "Controller"},
+	}}
+	g := &repoGather{repo: repoconfig.Repo{Slug: "o/r"}}
+	_, step, err := (&round{}).apply(context.Background(), g, f, tri.Outcome{Row: tri.RowForward, Comment: "c"}, tri.Target{Repo: "o/r"})
+	if !errors.Is(err, errBlocked) || step != "blocked" {
+		t.Errorf("apply = %q, %v; want step blocked, errBlocked", step, err)
+	}
+}
+
+// estimates reads the stored estimates of issue n of o/r from the round's database.
+func (fx *triageFix) estimates(t *testing.T, n int) []tri.StoredEstimate {
+	t.Helper()
+	st, err := store.OpenShared(context.Background(), fx.db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	got, err := tri.LoadEstimates(context.Background(), st.DB, "o/r", n)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return got
+}
+
+func TestTriageStoresEstimate(t *testing.T) {
+	fx := triageFixture(t, triageToml)
+	fx.issue(7, "2-area:cli")
+	fx.onBoard(7, "t1", nil)
+	fx.judge.answers[7] = forward(7)
+	if _, errOut, err := fx.run(triageOpts{}); err != nil {
+		t.Fatalf("first round = %v\n%s", err, errOut)
+	}
+	got := fx.estimates(t, 7)
+	if len(got) != 1 || got[0].Version != 1 || got[0].Model != "opus" || len(got[0].Estimate) != 3 {
+		t.Fatalf("estimates after round 1 = %+v, want one version 1 of three clocks with model opus", got)
+	}
+
+	// A person moved the issue back to the first column and removed the triage comments.
+	delete(fx.srv.Comments, 7)
+	fx.srv.BoardNodes[0] = boardNode("PVTI_7", "t1", issueContent(7, "Issue 7", nil))
+	if _, errOut, err := fx.run(triageOpts{}); err != nil {
+		t.Fatalf("second round = %v\n%s", err, errOut)
+	}
+	got = fx.estimates(t, 7)
+	if len(got) != 2 || got[1].Version != 2 {
+		t.Fatalf("estimates after round 2 = %+v, want versions 1 and 2", got)
+	}
+}
+
+func TestTriageDryRunStoresNothing(t *testing.T) {
+	fx := triageFixture(t, triageToml)
+	fx.issue(7, "2-area:cli")
+	fx.onBoard(7, "t1", nil)
+	fx.judge.answers[7] = forward(7)
+	if _, errOut, err := fx.run(triageOpts{DryRun: true}); err != nil {
+		t.Fatalf("triage = %v\n%s", err, errOut)
+	}
+	if got := fx.estimates(t, 7); len(got) != 0 {
+		t.Errorf("estimates after a dry run = %+v, want none", got)
+	}
+}
+
+func TestTriageEstimateFailureDoesNotStopTriage(t *testing.T) {
+	fx := triageFixture(t, triageToml)
+	fx.issue(7, "2-area:cli")
+	fx.onBoard(7, "t1", nil)
+	fx.judge.answers[7] = forward(7)
+	dropEstimates(t, fx.db)
+
+	_, errOut, err := fx.run(triageOpts{})
+	if err != nil {
+		t.Fatalf("triage = %v, want success\n%s", err, errOut)
+	}
+	assertWrites(t, fx.srv, "comment 7: "+marker4b, "comment 7: "+robotHO, "SetStatus PVTI_7 c1")
+	if !strings.Contains(errOut, "lighthouse: triage o/r#7: estimate: ") {
+		t.Errorf("errOut = %q, want an estimate line for #7", errOut)
+	}
+	if !strings.HasSuffix(errOut, summary(1, 1, 1, 0, 0, 0, 0, 0, 0)) {
+		t.Errorf("errOut = %q, want a summary without errors", errOut)
+	}
+}
+
+// A later step failing after the comment was placed still stores the estimate: the comment
+// shows it, so the table must hold it.
+func TestTriageEstimateStoredWhenLaterStepFails(t *testing.T) {
+	fx := triageFixture(t, triageToml)
+	fx.issue(7, "2-area:cli")
+	fx.onBoard(7, "t1", nil)
+	fx.judge.answers[7] = forward(7)
+	fx.srv.Fail = map[string]int{"PATCH /users/o/projectsV2/3/items/5000": 500}
+
+	_, errOut, err := fx.run(triageOpts{})
+	if exitCode(err) != 2 || !strings.Contains(errOut, "lighthouse: triage o/r#7: status: ") {
+		t.Fatalf("triage = %v, want a failed status step\n%s", err, errOut)
+	}
+	if got := fx.estimates(t, 7); len(got) != 1 {
+		t.Errorf("estimates = %+v, want the one of the placed comment", got)
+	}
+}
+
+func dropEstimates(t *testing.T, db string) {
+	t.Helper()
+	st, err := store.OpenShared(context.Background(), db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = st.Close() }()
+	if _, err := st.DB.Exec(`DROP TABLE triage_estimates`); err != nil {
+		t.Fatal(err)
 	}
 }

@@ -1,6 +1,6 @@
 import type { FakeIssue } from './fake-github.ts'
 import { expect, PLANNED, test } from './fixtures.ts'
-import { ERROR_TEXT_FAILURE, expectPresent, expectRegions, TAB_HASH, type TabName } from './regions.ts'
+import { ERROR_TEXT_FAILURE, expectPresent, expectRegions, openStripBlock, TAB_HASH, type TabName } from './regions.ts'
 import { mockSteer, openSteerEntries } from './steer-fixture.ts'
 
 // Real protocol headers, so the test also exercises the classification in the server.
@@ -8,45 +8,46 @@ const QUESTION_AB = '🤖 Vraag · fase plan\n\nKies A of B?'
 const QUESTION_CD = '🤖 Vraag · fase plan\n\nKies C of D?'
 const RETURNED = '🤖 Teruggegeven\nreden: geen worktree'
 
+// The returned issue carries a needs label: without one it waits on nobody and stays off the Inbox.
 const FULL: FakeIssue[] = [
   { number: 11, title: 'First question', comments: [QUESTION_AB] },
   { number: 12, title: 'Second question', comments: [QUESTION_CD] },
-  { number: 13, title: 'Handed back', comments: [RETURNED] },
+  { number: 13, title: 'Handed back', comments: [RETURNED], labels: ['needs-action'] },
 ]
 
-const NOT_CONFIGURED = 'Forge not configured — set GH_TOKEN, and --repo or [dispatch] repos in host.toml'
+const STACKS = ['Needs action', 'Needs session']
 
-test('full: both lists and the usage windows', async ({ page, github, lighthouse }) => {
+test('full: the stacks and the usage windows', async ({ page, github, lighthouse }) => {
   github.set({ issues: FULL })
   await page.goto(await lighthouse.start({ token: true, cache: 'fresh' }))
-  await expect(page).toHaveTitle('lighthouse · Controller')
-  await expect(page.getByRole('region', { name: 'Controller' })).toBeVisible()
+  await expect(page).toHaveTitle('lighthouse · Inbox')
+  await expect(page.getByRole('region', { name: 'Inbox' })).toBeVisible()
 
-  const questions = page.getByRole('region', { name: 'Open questions' })
-  const first = questions.getByRole('listitem').filter({ hasText: 'test/repo#11' })
+  const action = page.getByRole('region', { name: 'Needs action' })
+  const first = action.getByRole('listitem').filter({ hasText: 'test/repo#11' })
   await expect(first.getByRole('link', { name: 'First question' })).toHaveAttribute(
     'href',
     '/api/latest-comment?repo=test%2Frepo&issue=11',
   )
   await expect(first.getByText('Kies A of B?')).toBeVisible()
-  await expect(first.getByRole('link', { name: 'Answer' })).toHaveAttribute(
+  await expect(first.getByRole('link', { name: 'answer' })).toHaveAttribute(
     'href',
     'https://github.com/test/repo/issues/11#issuecomment-1101',
   )
-  const second = questions.getByRole('listitem').filter({ hasText: 'test/repo#12' })
+  const second = action.getByRole('listitem').filter({ hasText: 'test/repo#12' })
   await expect(second.getByRole('link', { name: 'Second question' })).toHaveAttribute(
     'href',
     '/api/latest-comment?repo=test%2Frepo&issue=12',
   )
   await expect(second.getByText('Kies C of D?')).toBeVisible()
 
-  const returned = page.getByRole('region', { name: 'Returned' })
-  const handedBack = returned.getByRole('listitem').filter({ hasText: 'test/repo#13' })
+  const handedBack = action.getByRole('listitem').filter({ hasText: 'test/repo#13' })
   await expect(handedBack.getByRole('link', { name: 'Handed back' })).toHaveAttribute(
     'href',
     '/api/latest-comment?repo=test%2Frepo&issue=13',
   )
-  await expect(handedBack.getByText('geen worktree')).toBeVisible()
+  await expect(handedBack.getByText('returned: geen worktree')).toBeVisible()
+  await expect(page.getByRole('region', { name: 'Needs session' })).toContainText('Nothing needs a session.')
 
   const claudeSession = page.getByRole('group', { name: 'Claude session' })
   await expect(claudeSession).toContainText('42%')
@@ -57,10 +58,17 @@ test('full: both lists and the usage windows', async ({ page, github, lighthouse
   await expect(codexSession).not.toContainText(/%/)
 })
 
+test('#controller, the old name of the landing tab, lands on the Inbox', async ({ page, github, lighthouse }) => {
+  github.set({ issues: [] })
+  await page.goto(`${await lighthouse.start({ token: true, cache: 'fresh' })}/#controller`)
+  await expect(page.getByRole('tab', { name: 'Inbox' })).toHaveAttribute('aria-selected', 'true')
+  await expect(page.getByRole('region', { name: 'Needs action' })).toBeVisible()
+})
+
 test('an issue link redirects to the newest comment of the issue', async ({ page, github, lighthouse }) => {
   github.set({ issues: [{ number: 11, title: 'First question', comments: ['eerste', QUESTION_AB] }] })
   await page.goto(await lighthouse.start({ token: true, cache: 'fresh' }))
-  const link = page.getByRole('region', { name: 'Open questions' }).getByRole('link', { name: 'test/repo#11' })
+  const link = page.getByRole('region', { name: 'Needs action' }).getByRole('link', { name: 'test/repo#11' })
   const href = await link.getAttribute('href')
   expect(href).toBe('/api/latest-comment?repo=test%2Frepo&issue=11')
 
@@ -73,24 +81,30 @@ test('empty: no issues and an old Claude cache', async ({ page, github, lighthou
   github.set({ issues: [] })
   await page.goto(await lighthouse.start({ token: true, cache: 'old' }))
 
-  await expect(page.getByRole('region', { name: 'Open questions' })).toContainText('No open questions')
-  await expect(page.getByRole('region', { name: 'Returned' })).toContainText('No returned issues')
-  // A fresh database has no tick state: the card reads it without the forge.
+  await expect(page.getByRole('region', { name: 'Needs action' })).toContainText('Nothing needs your action.')
+  await expect(page.getByRole('region', { name: 'Needs session' })).toContainText('Nothing needs a session.')
+  // A fresh database has no tick state: the block reads it without the forge.
+  await openStripBlock(page, 'Running', 'Running runs')
   await expect(page.getByRole('region', { name: 'Running runs' })).toContainText('No running runs')
   await expect(page.getByRole('group', { name: 'Claude session' })).toContainText('stale')
 })
 
-test('502: the forge answers 500', async ({ page, github, lighthouse }) => {
+// A failing repo is no 502 any more: one line names it above the stacks, which never say that
+// nothing needs you.
+test('the forge answers 500: a line above the stacks names the repo and the failure', async ({ page, github, lighthouse }) => {
   github.set({ status: 500 })
   await page.goto(await lighthouse.start({ token: true, cache: 'none' }))
 
-  for (const name of ['Open questions', 'Returned']) {
-    await expect(page.getByRole('region', { name }).getByRole('alert')).toContainText('Forge unreachable')
+  await expect(page.getByRole('region', { name: 'Inbox' }).getByRole('alert')).toContainText(/^test\/repo: forge GET .*status 500/, { timeout: 10_000 })
+  for (const name of STACKS) {
+    await expect(page.getByRole('region', { name }).getByRole('alert')).toHaveCount(0)
+    await expect(page.getByRole('region', { name })).not.toContainText('Nothing needs')
   }
   await expect(page.getByRole('group', { name: 'Claude session' })).toContainText('not measurable')
 })
 
-test('503: serve has no token, even when the test process has one', async ({ page, github, lighthouse }) => {
+// A repo serve cannot open is a failed source with the reason, not a 503 of the whole Inbox.
+test('no token: serve names the repo it cannot read, even when the test process has one', async ({ page, github, lighthouse }) => {
   github.set({ issues: FULL })
   const saved = { GITHUB_TOKEN: process.env.GITHUB_TOKEN, GH_TOKEN: process.env.GH_TOKEN }
   process.env.GITHUB_TOKEN = 'x'
@@ -104,16 +118,20 @@ test('503: serve has no token, even when the test process has one', async ({ pag
     }
   }
 
-  for (const name of ['Open questions', 'Returned']) {
-    await expect(page.getByRole('region', { name }).getByRole('alert')).toHaveText(NOT_CONFIGURED)
+  // No retry recovers a repo serve could not open, so the line does not promise one.
+  const line = page.getByRole('region', { name: 'Inbox' }).getByRole('alert')
+  await expect(line).toContainText(/^test\/repo: no GitHub token: set GH_TOKEN or GITHUB_TOKEN/)
+  await expect(line).not.toContainText('retries')
+  for (const name of STACKS) {
+    await expect(page.getByRole('region', { name })).not.toContainText('Nothing needs')
   }
 })
 
 test('refresh: a new question appears without a reload', async ({ page, github, lighthouse }) => {
   github.set({ issues: [] })
   await page.goto(await lighthouse.start({ token: true, cache: 'fresh' }))
-  const questions = page.getByRole('region', { name: 'Open questions' })
-  await expect(questions).toContainText('No open questions')
+  const action = page.getByRole('region', { name: 'Needs action' })
+  await expect(action).toContainText('Nothing needs your action.')
   // A reload or navigation would drop this property.
   await page.evaluate(() => {
     ;(globalThis as unknown as Record<string, unknown>).e2eSamePage = true
@@ -123,24 +141,26 @@ test('refresh: a new question appears without a reload', async ({ page, github, 
   // Refresh reads the overview serve rebuilds in the background: click until that rebuild is in.
   await expect(async () => {
     await page.getByRole('button', { name: 'Refresh' }).click()
-    await expect(questions.getByText('Kies A of B?')).toBeVisible({ timeout: 500 })
+    await expect(action.getByText('Kies A of B?')).toBeVisible({ timeout: 500 })
   }).toPass()
   expect(await page.evaluate(() => (globalThis as unknown as Record<string, unknown>).e2eSamePage)).toBe(true)
 })
 
-test('old data stays when the forge fails on refresh', async ({ page, github, lighthouse }) => {
+// The last good stack stays after a failed refresh, under a line with the failure and the time of
+// that data, so it never reads as current.
+test('a failed refresh keeps the last good stack under a line with the time of its data', async ({ page, github, lighthouse }) => {
   github.set({ issues: FULL })
   await page.goto(await lighthouse.start({ token: true, cache: 'fresh' }))
-  const questions = page.getByRole('region', { name: 'Open questions' })
-  await expect(questions.getByText('Kies A of B?')).toBeVisible()
+  const action = page.getByRole('region', { name: 'Needs action' })
+  await expect(action.getByText('Kies A of B?')).toBeVisible()
 
   github.set({ status: 500 })
   // As above: click until the failed background rebuild reaches the page.
   await expect(async () => {
     await page.getByRole('button', { name: 'Refresh' }).click()
-    await expect(questions.getByRole('alert')).toContainText('Forge unreachable', { timeout: 500 })
+    await expect(page.getByRole('region', { name: 'Inbox' }).getByRole('alert')).toContainText(/^test\/repo: refresh failed, showing data from \d\d:\d\d\./, { timeout: 500 })
   }).toPass()
-  await expect(questions.getByText('Kies A of B?')).toBeVisible()
+  await expect(action.getByText('Kies A of B?')).toBeVisible()
 })
 
 // The colours of each theme are measured by design.e2e.ts and the token tests; here only the choice.
@@ -278,7 +298,7 @@ test('priorities: shows every issue state', async ({ page, github, lighthouse })
     [26, 'needs_action'],
     [27, 'needs_session'],
     [28, 'ready'],
-    [29, 'ready'],
+    [29, 'needs_action'],
     [31, 'active'],
     [23, 'done'],
   ]
@@ -288,11 +308,48 @@ test('priorities: shows every issue state', async ({ page, github, lighthouse })
   }
 })
 
-// Every run state of the Controller, scoped to the seeded rows (the labels are also in other regions' vocabulary).
-test('controller: shows a run in every state', async ({ page, github, lighthouse }) => {
+// [UI-20] A block clips its content (overflow-hidden), so the clipped-text detector cannot see a
+// number cut off inside it: the widths of the blocks come from font metrics (labelWidth), and the
+// widest chips are a four-digit number in the pill of needs action and in the extra bold of needs
+// session. The fixture has both, in the milestone bar, the outside column and the Backlog, and a
+// five-digit number in the Backlog.
+test('milestones: no block cuts off its number', async ({ page, github, lighthouse }) => {
   github.set(PLANNED)
   const url = await lighthouse.start({ token: true, cache: 'fresh', telemetry: true })
-  await page.goto(`${url}/#controller`)
+  await page.goto(`${url}/#priorities`)
+  await page.getByRole('group', { name: 'View', exact: true }).getByRole('button', { name: /^Milestones/ }).click()
+  await page.getByTestId('backlog').getByRole('button', { name: /Backlog/ }).click()
+  await expect(page.getByTestId('backlog-blocks')).toBeVisible()
+  for (const width of [1280, 320]) {
+    await page.setViewportSize({ width, height: 800 })
+    await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))))
+    const blocks = page.locator('[data-testid="view-milestones"] :is([data-testid="block"], [data-testid="outside"])')
+    const clipped = await blocks.evaluateAll((els) =>
+      els.flatMap((el) => {
+        const chip = el.querySelector('span')
+        if (chip === null) return []
+        const b = el.getBoundingClientRect()
+        const c = chip.getBoundingClientRect()
+        const inside = c.left >= b.left - 0.5 && c.right <= b.right + 0.5 && c.top >= b.top - 0.5 && c.bottom <= b.bottom + 0.5
+        return el.scrollWidth <= el.clientWidth && inside ? [] : [`${chip.textContent} (${el.getAttribute('data-state')})`]
+      }),
+    )
+    const numbers = await blocks.evaluateAll((els) => els.map((el) => el.querySelector('span')?.textContent))
+    // At 320 px the bar may drop its numbers; the outside column and the Backlog keep theirs.
+    const shown = width === 320 ? ['1151', '1152', '12345'] : ['1151', '1152', '1153', '1154', '12345']
+    for (const nr of shown) expect(numbers, `issue ${nr} shows its number at ${width} px`).toContain(nr)
+    expect(clipped, `[UI-20] a block cuts off its number at ${width} px`).toEqual([])
+  }
+})
+
+// Every run state of the Machine strip, scoped to the seeded rows (the labels are also in other regions' vocabulary).
+test('inbox: the machine strip shows a run in every state', async ({ page, github, lighthouse }) => {
+  github.set(PLANNED)
+  const url = await lighthouse.start({ token: true, cache: 'fresh', telemetry: true })
+  await page.goto(`${url}/#inbox`)
+  // Nothing opens by itself: the blocks stay closed until the reader opens one.
+  await expect(page.getByRole('region', { name: 'Running runs' })).toHaveCount(0)
+  await openStripBlock(page, 'Running', 'Running runs')
   const running = page.getByRole('region', { name: 'Running runs' })
   const row = (nr: number) => running.getByRole('listitem').filter({ hasText: `test/repo#${nr}` })
   await expect(row(31)).toContainText('working')
@@ -300,15 +357,18 @@ test('controller: shows a run in every state', async ({ page, github, lighthouse
   await expect(row(33)).toContainText('done · next tick decides')
   await expect(row(34)).toContainText('not measured')
 
-  const parked = page.getByRole('region', { name: 'Parked runs' })
-  await expect(parked.getByRole('listitem').filter({ hasText: 'test/repo#35' })).toContainText('Parked run')
-
   await expect(row(37).getByRole('img', { name: 'task 2 of 5 · build' })).toBeVisible()
   await expect(row(38).getByRole('img', { name: 'task 3 of 5 · review' })).toBeVisible()
   await expect(row(39).getByRole('img', { name: 'final review' })).toBeVisible()
 
   const scheduled = running.getByRole('listitem').filter({ hasText: 'scheduled architecture-scan' })
   await expect(scheduled.getByText('test/repo · scheduled architecture-scan')).toBeVisible()
+
+  // One block at a time: opening Parked closes Running.
+  await openStripBlock(page, 'Parked', 'Parked runs')
+  await expect(running).toHaveCount(0)
+  const parked = page.getByRole('region', { name: 'Parked runs' })
+  await expect(parked.getByRole('listitem').filter({ hasText: 'test/repo#35' })).toContainText('Parked run')
 })
 
 test('every tab shows its content: an error message fails the gate', async ({ page, github, lighthouse }) => {
@@ -316,7 +376,10 @@ test('every tab shows its content: an error message fails the gate', async ({ pa
   const url = await lighthouse.start({ token: true, cache: 'fresh', telemetry: true })
   await page.goto(url)
   // Every region is there, so only the error text can fail the check.
-  await expectPresent(page, 'controller', 10_000)
-  await expect(page.getByRole('region', { name: 'Open questions' }).getByRole('alert')).toBeVisible()
-  await expect(expectRegions(page, 'controller', 1_000)).rejects.toThrow(ERROR_TEXT_FAILURE)
+  await expectPresent(page, 'inbox', 10_000)
+  // A failing repo is one line above the stacks; the stacks stay and never say that nothing needs you.
+  await expect(page.getByRole('region', { name: 'Inbox' }).getByRole('alert').filter({ hasText: /^test\/repo: / })).toBeVisible({ timeout: 10_000 })
+  await expect(page.getByRole('region', { name: 'Needs action' }).getByRole('alert')).toHaveCount(0)
+  await expect(page.getByRole('region', { name: 'Needs action' })).not.toContainText('Nothing needs')
+  await expect(expectRegions(page, 'inbox', 1_000)).rejects.toThrow(ERROR_TEXT_FAILURE)
 })

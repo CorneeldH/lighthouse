@@ -24,6 +24,7 @@ import (
 
 	"github.com/CorneeldH/lighthouse/internal/levellog"
 	"github.com/CorneeldH/lighthouse/internal/levels"
+	"github.com/CorneeldH/lighthouse/internal/telemetry/collect"
 )
 
 // ExitUnknown is the exit code for a hook this binary does not know; a gate that cannot check
@@ -53,6 +54,9 @@ type Result struct {
 	Stderr string
 	// Text is dropped when Run adds notices to Output, so only a nested hook may rely on it.
 	Text string
+	// LogLines, when not empty, are what a hook on stand log writes to the logbook, one line
+	// each (blank ones skipped), instead of the one line derived from Output, Stderr and Text.
+	LogLines []string
 }
 
 // Func is one hook. stand is the optional second argument (for example pre or post).
@@ -177,6 +181,23 @@ func runLogged(ctx context.Context, name string, f Func, stand string, in io.Rea
 		appendLog(env, name, firstLine(note.String()))
 		return
 	}
+	for _, line := range logbookLines(res) {
+		appendLog(env, name, line)
+	}
+}
+
+// logbookLines are the logbook lines of a finished hook: its LogLines (blank ones skipped), or
+// else the one line derived from what it would have said. A silent success has none.
+func logbookLines(res Result) []string {
+	if len(res.LogLines) > 0 {
+		var lines []string
+		for _, l := range res.LogLines {
+			if l = strings.TrimSpace(l); l != "" {
+				lines = append(lines, l)
+			}
+		}
+		return lines
+	}
 	msg, _ := res.Output["systemMessage"].(string)
 	// A deny of a PreToolUse hook says why in permissionDecisionReason.
 	specific, _ := res.Output["hookSpecificOutput"].(map[string]any)
@@ -188,17 +209,38 @@ func runLogged(ctx context.Context, name string, f Func, stand string, in io.Rea
 		}
 	}
 	if res.Code == 0 && firstLine(msg) == "" && len(res.Output) == 0 {
-		return
+		return nil
 	}
 	line := firstLine(msg)
 	if line == "" {
 		line = fmt.Sprintf("exit %d", res.Code)
 	}
-	appendLog(env, name, line)
+	return []string{line}
 }
 
 func appendLog(env Env, name, line string) {
+	if path, ok := runLogPath(); ok {
+		_ = levellog.AppendFile(path, name, line, time.Now())
+		return
+	}
+	if os.Getenv("LIGHTHOUSE_CONTROLLER_RUN") != "" {
+		return
+	}
 	_ = levellog.Append(env.Root, name, line, time.Now())
+}
+
+// runLogPath is the logbook file in the run directory of the controller run this process belongs
+// to. It is not ok outside a controller run, and when the session id or state dir is unusable.
+func runLogPath() (string, bool) {
+	session := os.Getenv("LIGHTHOUSE_CONTROLLER_RUN")
+	if session == "" || strings.ContainsAny(session, `/\`) || session == "." || session == ".." {
+		return "", false
+	}
+	state, err := collect.StateDir(os.Getenv)
+	if err != nil {
+		return "", false
+	}
+	return filepath.Join(collect.RunDir(state, session), levellog.RunFileName), true
 }
 
 // firstLine is the first non-blank line of s, trimmed.

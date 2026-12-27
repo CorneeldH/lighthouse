@@ -325,3 +325,210 @@ func TestUsageClosedNamesError(t *testing.T) {
 		})
 	}
 }
+
+// pressureBrake is an open brake with 64 GiB free and a PSI full avg60 of pct against a limit.
+func pressureBrake(pct *float64, limit float64) *Brake {
+	b := openBrake()
+	gib := 64.0
+	b.MemAvailableGiB = &gib
+	b.MemPressurePct = pct
+	b.MaxMemPressurePct = limit
+	return b
+}
+
+func ptrFloat(v float64) *float64 { return &v }
+
+// A start defers on PSI full avg60 at or above the limit, however much MemAvailable is free.
+// Dropping the check, or comparing with > instead of >=, fails this test.
+func TestBrakeMemPressure(t *testing.T) {
+	start := planned{Action: Action{Kind: KindStart, Repo: "o/a", Issue: 1}}
+	got := pressureBrake(ptrFloat(10.1), 5.0).apply([]planned{start})
+	if len(got) != 1 || got[0].Kind != KindDefer ||
+		got[0].Reason != "memory: pressure full avg60 10.1 % >= 5.0 %" {
+		t.Fatalf("start must defer on pressure, got %+v", got)
+	}
+}
+
+func TestBrakeMemPressureCases(t *testing.T) {
+	start := planned{Action: Action{Kind: KindStart, Repo: "o/a", Issue: 1}}
+	const nodeName = "node-a"
+	nodeStart := planned{Action: Action{Kind: KindStart, Repo: "o/a", Issue: 1}, node: nodeName}
+	cases := []struct {
+		name  string
+		brake *Brake
+		in    planned
+		want  Kind
+	}{
+		{"full swap with zero pressure", pressureBrake(ptrFloat(0.0), 5.0), start, KindStart},
+		{"not measured", pressureBrake(nil, 5.0), start, KindStart},
+		{"limit zero is off", pressureBrake(ptrFloat(100), 0), start, KindStart},
+		{"pressure equals limit", pressureBrake(ptrFloat(5.0), 5.0), start, KindDefer},
+		{"just below limit", pressureBrake(ptrFloat(4.9), 5.0), start, KindStart},
+		{"no key, low pressure", pressureBrake(ptrFloat(1.0), 0), start, KindStart},
+		{"manual run skips it", func() *Brake {
+			b := pressureBrake(ptrFloat(50), 5.0)
+			b.Manual = true
+			return b
+		}(), start, KindStart},
+		{"node run skips it", func() *Brake {
+			b := pressureBrake(ptrFloat(50), 5.0)
+			b.Nodes = map[string]NodeSlots{nodeName: {Name: "a", Slots: 2}}
+			return b
+		}(), nodeStart, KindStart},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			got := c.brake.apply([]planned{c.in})
+			if len(got) != 1 || got[0].Kind != c.want {
+				t.Errorf("kind = %+v, want %s", got, c.want)
+			}
+		})
+	}
+}
+
+// A close is not a start: it passes while a pressure brake (memory or CPU) is closed.
+func TestBrakeMemPressureLetsCloseThrough(t *testing.T) {
+	closing := planned{Action: Action{Kind: KindClose, Repo: "o/a", Issue: 1, RunID: 9}, frees: true}
+	for _, b := range []*Brake{pressureBrake(ptrFloat(50), 5.0), cpuBrake(ptrFloat(50), cpuLimit)} {
+		got := b.apply([]planned{closing})
+		if len(got) != 1 || got[0].Kind != KindClose {
+			t.Errorf("close must pass a closed pressure brake, got %+v", got)
+		}
+	}
+}
+
+// CPU pressure figures of the CPU brake tests: the limit and a value above it.
+const (
+	cpuLimit = 25.0
+	cpuHigh  = 30.0
+)
+
+// cpuBrake is an open brake with 64 GiB free and a PSI some avg60 CPU pressure of pct against a limit.
+func cpuBrake(pct *float64, limit float64) *Brake {
+	b := openBrake()
+	gib := 64.0
+	b.MemAvailableGiB = &gib
+	b.CPUPressurePct = pct
+	b.MaxCPUPressurePct = limit
+	return b
+}
+
+// A start defers on CPU PSI some avg60 at or above the limit; the 11:44 figures of #1184 stay open.
+func TestBrakeCPUPressure(t *testing.T) {
+	const nodeName = "node-a"
+	start := planned{Action: Action{Kind: KindStart, Repo: "o/a", Issue: 1}}
+	resume := planned{Action: Action{Kind: KindResume, Repo: "o/a", Issue: 1, Trigger: triggerUsage}, holdsSlot: true}
+	nodeStart := planned{Action: Action{Kind: KindStart, Repo: "o/a", Issue: 1}, node: nodeName}
+	const cpuReason = "cpu: pressure some avg60 30.0 % >= 25.0 %"
+	cases := []struct {
+		name   string
+		brake  *Brake
+		in     planned
+		want   Kind
+		reason string
+	}{
+		{"1144 figures stay open", cpuBrake(ptrFloat(3.4), cpuLimit), start, KindStart, ""},
+		{"above limit", cpuBrake(ptrFloat(cpuHigh), cpuLimit), start, KindDefer, cpuReason},
+		{"equals limit", cpuBrake(ptrFloat(cpuLimit), cpuLimit), start, KindDefer, "cpu: pressure some avg60 25.0 % >= 25.0 %"},
+		{"not measured", cpuBrake(nil, cpuLimit), start, KindStart, ""},
+		{"limit zero is off", cpuBrake(ptrFloat(100), 0), start, KindStart, ""},
+		{"manual run skips it", func() *Brake {
+			b := cpuBrake(ptrFloat(50), cpuLimit)
+			b.Manual = true
+			return b
+		}(), start, KindStart, ""},
+		{"node run skips it", func() *Brake {
+			b := cpuBrake(ptrFloat(50), cpuLimit)
+			b.Nodes = map[string]NodeSlots{nodeName: {Name: "a", Slots: 2}}
+			return b
+		}(), nodeStart, KindStart, ""},
+		{"resume holding a slot is held too", cpuBrake(ptrFloat(cpuHigh), cpuLimit), resume, KindDefer, cpuReason},
+		{"memory brake goes first", func() *Brake {
+			b := cpuBrake(ptrFloat(cpuHigh), cpuLimit)
+			b.MemPressurePct = ptrFloat(10)
+			b.MaxMemPressurePct = 5
+			return b
+		}(), start, KindDefer, "memory: pressure full avg60 10.0 % >= 5.0 %"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			got := c.brake.apply([]planned{c.in})
+			if len(got) != 1 || got[0].Kind != c.want || got[0].Reason != c.reason {
+				t.Errorf("got %+v, want kind %s reason %q", got, c.want, c.reason)
+			}
+		})
+	}
+}
+
+// slotBrake is an open brake with 64 GiB free and slots of which inUse are taken.
+func slotBrake(slots, inUse int) *Brake {
+	b := cpuBrake(nil, 0)
+	b.Slots = slots
+	b.InUse = inUse
+	return b
+}
+
+// Classification: pure logic. These tests fail if the brake stops deferring a start that must
+// keep one slot free for milestone work, defers it with two slots free, or stops counting the
+// starts it already admitted this tick.
+// A start that must keep one slot free for milestone work defers on the last free slot.
+func TestBrakeMilestoneReserve(t *testing.T) {
+	const (
+		nodeName     = "node-a"
+		nodeLabel    = "a"
+		hostReason   = "milestone: 1 of 3 slots free, one kept for milestone work"
+		slotsReason  = "slots: 3 of 3 in use"
+		nodeReason   = hostReason + " on " + nodeLabel
+		memoryReason = "memory: pressure full avg60 10.0 % >= 5.0 %"
+	)
+	reserveStart := planned{Action: Action{Kind: KindStart, Repo: "o/a", Issue: 1}, reserve: true}
+	reserveStart2 := planned{Action: Action{Kind: KindStart, Repo: "o/a", Issue: 3}, reserve: true}
+	plainStart := planned{Action: Action{Kind: KindStart, Repo: "o/a", Issue: 2}}
+	held := planned{Action: Action{Kind: KindResume, Repo: "o/a", Issue: 1, Trigger: triggerUsage}, holdsSlot: true, reserve: true}
+	nodeStart := planned{Action: Action{Kind: KindStart, Repo: "o/a", Issue: 1}, node: nodeName, reserve: true}
+	nodeStart2 := planned{Action: Action{Kind: KindStart, Repo: "o/a", Issue: 3}, node: nodeName, reserve: true}
+	onNode := func(b *Brake, slots, inUse int) *Brake {
+		b.Nodes = map[string]NodeSlots{nodeName: {Name: nodeLabel, Slots: slots, InUse: inUse}}
+		return b
+	}
+	cases := []struct {
+		name   string
+		brake  *Brake
+		in     []planned
+		want   []Kind
+		reason []string
+	}{
+		{"one free defers", slotBrake(3, 2), []planned{reserveStart}, []Kind{KindDefer}, []string{hostReason}},
+		{"two free starts", slotBrake(3, 1), []planned{reserveStart}, []Kind{KindStart}, []string{""}},
+		{"plain start with one free is unchanged", slotBrake(3, 2), []planned{plainStart}, []Kind{KindStart}, []string{""}},
+		{"deferred reserve leaves the slot to a plain start", slotBrake(3, 2), []planned{reserveStart, plainStart}, []Kind{KindDefer, KindStart}, []string{hostReason, ""}},
+		{"single slot host starts", slotBrake(1, 0), []planned{reserveStart}, []Kind{KindStart}, []string{""}},
+		{"run holding a slot is outside the rule", slotBrake(3, 2), []planned{held}, []Kind{KindResume}, []string{""}},
+		{"manual starts", func() *Brake { b := slotBrake(3, 2); b.Manual = true; return b }(), []planned{reserveStart}, []Kind{KindStart}, []string{""}},
+		{"full host keeps the slots reason", slotBrake(3, 3), []planned{reserveStart}, []Kind{KindDefer}, []string{slotsReason}},
+		{"closed memory brake goes first", func() *Brake {
+			b := slotBrake(3, 2)
+			b.MemPressurePct = ptrFloat(10)
+			b.MaxMemPressurePct = 5
+			return b
+		}(), []planned{reserveStart}, []Kind{KindDefer}, []string{memoryReason}},
+		{"node with one free defers", onNode(slotBrake(3, 0), 3, 2), []planned{nodeStart}, []Kind{KindDefer}, []string{nodeReason}},
+		{"node with two free starts", onNode(slotBrake(3, 2), 3, 1), []planned{nodeStart}, []Kind{KindStart}, []string{""}},
+		{"admitted start counts on the host", slotBrake(3, 1), []planned{reserveStart, reserveStart2}, []Kind{KindStart, KindDefer}, []string{"", hostReason}},
+		{"admitted start counts on the node", onNode(slotBrake(3, 0), 3, 1), []planned{nodeStart, nodeStart2}, []Kind{KindStart, KindDefer}, []string{"", nodeReason}},
+		{"single slot node starts", onNode(slotBrake(3, 2), 1, 0), []planned{nodeStart}, []Kind{KindStart}, []string{""}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			got := c.brake.apply(c.in)
+			if len(got) != len(c.want) {
+				t.Fatalf("got %+v, want kinds %v", got, c.want)
+			}
+			for i := range got {
+				if got[i].Kind != c.want[i] || got[i].Reason != c.reason[i] {
+					t.Errorf("[%d] got kind %s reason %q, want %s %q", i, got[i].Kind, got[i].Reason, c.want[i], c.reason[i])
+				}
+			}
+		})
+	}
+}

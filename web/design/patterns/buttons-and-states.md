@@ -39,7 +39,8 @@ tonal, because refreshing is not the main thing a reader does. `ThemeToggle.tsx`
 icon button with `on-surface`. `priorities/Toolbar.tsx` gives each kind of control its own look,
 so a reader tells them apart without reading: the view is a tab with a `primary` underline, the
 sort order a filled `primary` segment in an outlined track, a repo or milestone a filter chip
-(`rounded-md`, outlined when off, tonal with a check when on). Each group carries its name as a
+(`rounded-md`, outlined when off, tonal with a check when on), a shape of the legend a quiet
+button without an outline until it is pressed, because it lights issues up and filters nothing. Each group carries its name as a
 visible heading.
 
 **Filters with many options** (UI-31). A multi-select filter is a row of chips while it has few

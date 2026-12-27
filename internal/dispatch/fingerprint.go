@@ -47,7 +47,10 @@ type fpRun struct {
 	StartedAt time.Time        `json:"started_at"`
 	Stand     *workplace.Stand `json:"stand"` // nil: not measurable
 	MergeSHA  string           `json:"merge_sha,omitempty"`
-	PushedSHA string           `json:"pushed_sha,omitempty"`
+	// UnitGone is true when the run's unit was measured and is not running (#1159): the stop of a
+	// unit changes no stand, so without it the tick would not look. Absent hashes as before.
+	UnitGone  bool   `json:"unit_gone,omitempty"`
+	PushedSHA string `json:"pushed_sha,omitempty"`
 	// PRAt and PRs are of a scheduled run: its pr_at and the PRs of its branch. Empty for an
 	// issue run, whose PRs are on its item, so its hash is as before they existed.
 	PRAt time.Time `json:"pr_at,omitzero"`
@@ -63,9 +66,16 @@ type fpMarker struct {
 	Key string `json:"key"` // session, created_at and reset_at: a new parking is a new key
 }
 
+// parkedOnController is a Controller item the tick parked: it carries the blocked-issue label.
+func parkedOnController(pre Pre, it Item) bool {
+	l := pre.Repo.Labels.BlockedIssue
+	return it.Status == statusController && l != "" && slices.Contains(it.Labels, l)
+}
+
 // Fingerprint is the hex SHA-256 of what decides whether a tick has work: the board fields
 // of the items, the blockers of parked items (To do, which Prepare keeps only with an own
-// 🤖 Parked or an open run, and the On hold remnant), the PRs of items with an open run, and the
+// 🤖 Parked or an open run, the On hold remnant, and a Controller item that carries the
+// blocked-issue label), the PRs of items with an open run, and the
 // open runs with the stand of their session, the open pusher Vraag whose SHA origin holds
 // (Item.PushedQuestion), the resume markers, the unreadable marker files,
 // whether a node's markers could not be read, the end of the pause, and the closed issues that
@@ -89,6 +99,9 @@ func Fingerprint(pre Pre) string {
 		if stand, ok := pre.Stands[r.ID]; ok {
 			f.Stand = &stand
 		}
+		if pre.Runs[r.ID].UnitStopped() {
+			f.UnitGone = true
+		}
 		runsIn = append(runsIn, f)
 	}
 	slices.SortFunc(runsIn, func(a, b fpRun) int { return cmp.Compare(a.ID, b.ID) })
@@ -100,7 +113,7 @@ func Fingerprint(pre Pre) string {
 			ItemUpdatedAt: it.ItemUpdatedAt.UTC(), IssueUpdatedAt: it.IssueUpdatedAt.UTC(),
 			Blockers: []fpBlocker{}, PRs: []fpPR{}, PushedQuestion: it.PushedQuestion,
 		}
-		if it.Status == statusToDo || it.Status == statusOnHold {
+		if it.Status == statusToDo || it.Status == statusOnHold || parkedOnController(pre, it) {
 			for _, b := range it.BlockedBy {
 				f.Blockers = append(f.Blockers, fpBlocker{b.Repo, b.Issue, b.State, b.MergedPR})
 			}

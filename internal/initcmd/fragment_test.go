@@ -11,14 +11,14 @@ func TestFragmentInInitDiff(t *testing.T) {
 	write(t, root, "pyproject.toml", "")
 	r := run(t, root, "y\n", withPython)
 	q := strings.Index(r.out, "Apply these changes?")
-	if r.code != 0 || q < 0 || !strings.Contains(r.out[:q], "+[test_gate]\n") || !strings.Contains(r.out[:q], "+command = \"uv run pytest -q\"\n") {
+	if r.code != 0 || q < 0 || !strings.Contains(r.out[:q], "+[test_gate]\n") || !strings.Contains(r.out[:q], "+command = \"python3 .lighthouse/scripts/gate_python.py -- uv run pytest -q\"\n") {
 		t.Fatalf("rc %d, fragment not in the diff:\n%s", r.code, r.out)
 	}
 }
 
 func TestFragmentAppendsTable(t *testing.T) {
 	root := initWithPython(t)
-	want := "[project]\nlanguage = \"en\"\n\n[paths]\nspecs = \".lighthouse/work/specs\"\nplans = \".lighthouse/work/plans\"\n\n[test_gate]\ncommand = \"uv run pytest -q\"\nunchecked_exit_codes = [3, 4, 5]\n"
+	want := "[project]\nlanguage = \"en\"\n\n[paths]\nspecs = \".lighthouse/work/specs\"\nplans = \".lighthouse/work/plans\"\n\n[test_gate]\ncommand = \"python3 .lighthouse/scripts/gate_python.py -- uv run pytest -q\"\nunchecked_exit_codes = [3, 4, 5]\n"
 	if got := read(t, root, "lighthouse.toml"); got != want {
 		t.Fatalf("lighthouse.toml = %q", got)
 	}
@@ -42,7 +42,7 @@ func TestFragmentStaysAfterDrop(t *testing.T) {
 	if r := run(t, root, "", all(upgrade, yes, withPython, dropPack("python"))); r.code != 0 {
 		t.Fatalf("rc %d\n%s", r.code, r.err)
 	}
-	if !strings.Contains(read(t, root, "lighthouse.toml"), "[test_gate]\ncommand = \"uv run pytest -q\"\n") {
+	if !strings.Contains(read(t, root, "lighthouse.toml"), "[test_gate]\ncommand = \"python3 .lighthouse/scripts/gate_python.py -- uv run pytest -q\"\n") {
 		t.Fatalf("lighthouse.toml = %q", read(t, root, "lighthouse.toml"))
 	}
 }
@@ -93,7 +93,7 @@ func TestDefaultLookupSeesFragment(t *testing.T) {
 	if r.code != 0 {
 		t.Fatalf("rc %d\n%s", r.code, r.err)
 	}
-	if got := read(t, root, ".github/workflows/lighthouse-x.yml"); got != "# lighthouse: core@dev\ncmd: uv run pytest -q\n" {
+	if got := read(t, root, ".github/workflows/lighthouse-x.yml"); got != "# lighthouse: core@dev\ncmd: python3 .lighthouse/scripts/gate_python.py -- uv run pytest -q\n" {
 		t.Fatalf("workflow = %q", got)
 	}
 }

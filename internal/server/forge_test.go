@@ -8,16 +8,16 @@ import (
 	"net/http"
 	"reflect"
 	"strings"
-	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/CorneeldH/lighthouse/internal/brakefaults"
 	"github.com/CorneeldH/lighthouse/internal/dispatch"
 	"github.com/CorneeldH/lighthouse/internal/forge"
 	"github.com/CorneeldH/lighthouse/internal/hubsync"
+	"github.com/CorneeldH/lighthouse/internal/inboxact"
 	"github.com/CorneeldH/lighthouse/internal/overview"
-	"github.com/CorneeldH/lighthouse/internal/priorities"
 	"github.com/CorneeldH/lighthouse/internal/protocol"
 	"github.com/CorneeldH/lighthouse/internal/runs"
 	"github.com/CorneeldH/lighthouse/internal/workplace"
@@ -25,8 +25,8 @@ import (
 
 func noLeftovers(context.Context) ([]workplace.Leftover, error) { return []workplace.Leftover{}, nil }
 
-func noRuns(context.Context) ([]dispatch.RunView, []dispatch.DeferredView, error) {
-	return nil, nil, nil
+func noRuns(context.Context) ([]dispatch.RunView, []dispatch.DeferredView, []dispatch.WaitingView, error) {
+	return nil, nil, nil, nil
 }
 
 // testDeps serves src as the one repo o/r, with no leftovers and no runs. A non-nil board
@@ -44,9 +44,10 @@ func testDeps(src forge.Forge, board *fakeBoard) Deps {
 		Overview:  func(ctx context.Context) (overview.Overview, error) { return overview.BuildAll(ctx, repos) },
 		Leftovers: noLeftovers,
 		Runs:      noRuns,
-		// Set so the OpenAPI snapshot includes the milestone-rank endpoint.
-		PriorityForges:  map[string]forge.Forge{},
-		PatchPriorities: func(func([]priorities.Repo) []priorities.Repo) bool { return true },
+		// Not running: a test that reads it seeds or runs its own. Set so the OpenAPI snapshot
+		// includes the milestone-rank endpoint.
+		Cache:          NewRepoCache(repos, nil, RepoCacheOptions{}),
+		PriorityForges: map[string]forge.Forge{},
 		// Set so the OpenAPI snapshot includes the telemetry endpoints.
 		Telemetry: &fakeTelemetry{},
 		// Set so the OpenAPI snapshot includes the level endpoints.
@@ -60,6 +61,14 @@ func testDeps(src forge.Forge, board *fakeBoard) Deps {
 		// Set so the OpenAPI snapshot includes the hub endpoints.
 		HubIngest: http.NotFoundHandler(),
 		HubLevel:  func(context.Context, string) (hubsync.HubLevelReport, error) { return hubsync.HubLevelReport{}, nil },
+		// Set so the OpenAPI snapshot includes the settings endpoints.
+		Settings: &fakeSettings{},
+		// Set so the OpenAPI snapshot includes the inbox action endpoints.
+		AnswerInbox: func(context.Context, string, inboxact.AnswerRequest) (inboxact.Result, error) {
+			return inboxact.Result{}, nil
+		},
+		DoneInbox:  func(context.Context, string, int, int64) (inboxact.Result, error) { return inboxact.Result{}, nil },
+		AnswerRole: func(context.Context) InboxRole { return InboxRole{} },
 	}
 }
 
@@ -72,6 +81,8 @@ type fakeSource struct {
 }
 
 func (f fakeSource) OpenIssues(context.Context) ([]forge.Issue, error) { return f.issues, f.err }
+
+func (f fakeSource) OpenPRs(context.Context) ([]forge.OpenPR, error) { return nil, nil }
 
 func (f fakeSource) Comments(_ context.Context, n int) ([]protocol.Comment, error) {
 	return f.comments[n], nil
@@ -252,6 +263,10 @@ type boardedSource struct {
 	b *fakeBoard
 }
 
+func (s boardedSource) BoardStatuses(ctx context.Context) ([]forge.BoardItem, error) {
+	return s.BoardItems(ctx)
+}
+
 func (s boardedSource) BoardItems(context.Context) ([]forge.BoardItem, error) {
 	items := []forge.BoardItem{}
 	for _, n := range s.b.controller {
@@ -306,10 +321,10 @@ func TestReturnedEndpointFilter(t *testing.T) {
 func TestRunsList(t *testing.T) {
 	at := time.Date(2026, 11, 1, 9, 0, 0, 0, time.UTC)
 	d := testDeps(stubSource{}, nil)
-	d.Runs = func(context.Context) ([]dispatch.RunView, []dispatch.DeferredView, error) {
+	d.Runs = func(context.Context) ([]dispatch.RunView, []dispatch.DeferredView, []dispatch.WaitingView, error) {
 		return []dispatch.RunView{{Repo: "o/r", Issue: 7, Title: "zeven", State: "open", Command: "/lighthouse-start-issue 7",
 				Phase: "start-issue", Trigger: "board", Profile: "software", WorkspaceID: "ws-7", StartedAt: at, Stand: "working", At: at}},
-			[]dispatch.DeferredView{{Repo: "o/r", Issue: 8, Title: "acht", Reason: "no slot", At: at}}, nil
+			[]dispatch.DeferredView{{Repo: "o/r", Issue: 8, Title: "acht", Reason: "no slot", At: at}}, nil, nil
 	}
 	rec := get(New(testSite(), d), "/api/runs")
 	if rec.Code != 200 {
@@ -345,8 +360,8 @@ func TestRunsDeferredAndUntrustedAnswerStayVisible(t *testing.T) {
 	repos[0].NewTrusted = func() overview.Trusted {
 		return func(context.Context, string) (bool, error) { return false, nil }
 	}
-	d.Runs = func(context.Context) ([]dispatch.RunView, []dispatch.DeferredView, error) {
-		return nil, []dispatch.DeferredView{{Repo: "o/r", Issue: 1, Title: "one", Reason: "workplace busy: session other", At: at}}, nil
+	d.Runs = func(context.Context) ([]dispatch.RunView, []dispatch.DeferredView, []dispatch.WaitingView, error) {
+		return nil, []dispatch.DeferredView{{Repo: "o/r", Issue: 1, Title: "one", Reason: "workplace busy: session other", At: at}}, nil, nil
 	}
 	h := New(testSite(), d)
 	rec := get(h, "/api/runs")
@@ -365,13 +380,13 @@ func TestRunsListScheduled(t *testing.T) {
 	at := time.Date(2026, 11, 16, 5, 0, 0, 0, time.UTC)
 	prAt := time.Date(2026, 11, 16, 4, 40, 0, 0, time.UTC)
 	d := testDeps(stubSource{}, nil)
-	d.Runs = func(context.Context) ([]dispatch.RunView, []dispatch.DeferredView, error) {
+	d.Runs = func(context.Context) ([]dispatch.RunView, []dispatch.DeferredView, []dispatch.WaitingView, error) {
 		return []dispatch.RunView{
 				{Repo: "o/r", Schedule: "codebase-map", State: "open", Trigger: "scheduled", StartedAt: at, PRAt: prAt, At: at},
 				{Repo: "o/r", Schedule: "reflect", State: "open", Trigger: "scheduled", StartedAt: at, At: at},
 				{Repo: "o/r", Issue: 7, Title: "zeven", State: "open", Trigger: "board", StartedAt: at, At: at},
 			},
-			[]dispatch.DeferredView{{Repo: "o/r", Schedule: "nightly", Reason: "usage", At: at}}, nil
+			[]dispatch.DeferredView{{Repo: "o/r", Schedule: "nightly", Reason: "usage", At: at}}, nil, nil
 	}
 	rec := get(New(testSite(), d), "/api/runs")
 	if rec.Code != 200 {
@@ -434,15 +449,15 @@ func TestRunsEmpty(t *testing.T) {
 	if rec.Code != 200 {
 		t.Fatalf("status = %d, body %s", rec.Code, rec.Body)
 	}
-	if got := strings.TrimSpace(rec.Body.String()); got != `{"runs":[],"deferred":[],"workspace_url":"","night":""}` {
+	if got := strings.TrimSpace(rec.Body.String()); got != `{"runs":[],"deferred":[],"waiting":[],"workspace_url":"","night":""}` {
 		t.Errorf("body = %s, want empty runs, deferred, workspace_url and night", got)
 	}
 }
 
 func TestRunsError(t *testing.T) {
 	d := testDeps(stubSource{}, nil)
-	d.Runs = func(context.Context) ([]dispatch.RunView, []dispatch.DeferredView, error) {
-		return nil, nil, errors.New("db closed")
+	d.Runs = func(context.Context) ([]dispatch.RunView, []dispatch.DeferredView, []dispatch.WaitingView, error) {
+		return nil, nil, nil, errors.New("db closed")
 	}
 	rec := get(New(testSite(), d), "/api/runs")
 	if rec.Code != 500 {
@@ -453,69 +468,81 @@ func TestRunsError(t *testing.T) {
 	}
 }
 
-// countingSource counts OpenIssues calls and otherwise serves populated().
-type countingSource struct {
-	fakeSource
-	calls atomic.Int32
-}
-
-func (c *countingSource) OpenIssues(ctx context.Context) ([]forge.Issue, error) {
-	c.calls.Add(1)
-	return c.fakeSource.OpenIssues(ctx)
-}
-
+// Production change that turns it red: the strict endpoints building per request instead of
+// reading the overview refresher of the cache.
 func TestEndpointsShareOneBuild(t *testing.T) {
-	src := &countingSource{fakeSource: populated()}
-	repos := []overview.RepoSource{{Slug: "o/r", Src: src}}
-	r := NewRefresher(func(ctx context.Context) (overview.Overview, error) {
-		return overview.BuildAll(ctx, repos)
-	}, time.Hour, time.Hour, time.Minute)
-	r.refresh(context.Background())
-
-	// d.Forge shares the counting source, so a handler that builds per request is counted too.
-	d := testDeps(src, nil)
-	d.Overview = r.Latest
-	h := New(testSite(), d)
-	for _, path := range []string{"/api/questions", "/api/returned", "/api/questions", "/api/returned"} {
-		rec := get(h, path)
-		if rec.Code != 200 {
-			t.Fatalf("%s: status %d, body %s", path, rec.Code, rec.Body)
-		}
-	}
-	rec := get(h, "/api/questions")
-	if !strings.Contains(rec.Body.String(), "Which port?") {
-		t.Errorf("questions body lacks the question: %s", rec.Body)
-	}
-	if got := src.calls.Load(); got != 1 {
-		t.Errorf("OpenIssues calls = %d, want 1", got)
-	}
-}
-
-func TestEndpointFailureAfterSuccessIs502(t *testing.T) {
-	builds := 0
-	r := NewRefresher(func(context.Context) (overview.Overview, error) {
-		builds++
-		if builds == 1 {
-			return overview.Overview{Questions: []overview.Question{{}}}, nil
-		}
-		return overview.Overview{}, errors.New("dial tcp: connection refused")
-	}, time.Hour, time.Hour, time.Minute)
-	r.refresh(context.Background())
-	r.refresh(context.Background())
-
-	d := testDeps(populated(), nil)
-	d.Overview = r.Latest
-	h := New(testSite(), d)
-	for _, path := range []string{"/api/questions", "/api/returned"} {
-		rec := get(h, path)
-		if rec.Code != 502 {
-			t.Errorf("%s: status %d, want 502", path, rec.Code)
-		}
-		body := decode(t, rec.Body.Bytes())
-		for _, key := range []string{"questions", "returned"} {
-			if _, ok := body[key]; ok {
-				t.Errorf("%s: body has %q: %s", path, key, rec.Body)
+	synctest.Test(t, func(t *testing.T) {
+		fakes := map[string]*cacheForge{cacheA: {ovDelay: time.Second}}
+		c := cacheOf([]string{cacheA}, fakes, nil, RepoCacheOptions{})
+		stop := running(c)
+		defer stop()
+		d := testDeps(stubSource{}, nil)
+		d.Overview = c.Strict
+		h := New(testSite(), d)
+		for _, path := range []string{"/api/questions", "/api/returned", "/api/questions", "/api/returned"} {
+			if rec := get(h, path); rec.Code != 200 {
+				t.Fatalf("%s: status %d, body %s", path, rec.Code, rec.Body)
 			}
 		}
-	}
+		if got := fakes[cacheA].calls.Load(); got != 1 {
+			t.Errorf("forge calls = %d, want 1", got)
+		}
+	})
+}
+
+// Production change that turns it red: Strict giving the last good overview after a failed
+// build, as /api/priorities may.
+func TestQuestionsReturnsBadGatewayAfterGoodThenFailedBuild(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		fakes := map[string]*cacheForge{cacheA: {ovDelay: time.Second}}
+		c := cacheOf([]string{cacheA}, fakes, nil, RepoCacheOptions{})
+		stop := running(c)
+		defer stop()
+		d := testDeps(stubSource{}, nil)
+		d.Overview = c.Strict
+		h := New(testSite(), d)
+		for _, route := range listRoutes {
+			if rec := get(h, route.path); rec.Code != 200 {
+				t.Fatalf("%s: status %d before the failure, body %s", route.path, rec.Code, rec.Body)
+			}
+		}
+		fakes[cacheA].ovFail.Store(true)
+		time.Sleep(RefreshInterval + 2*time.Second)
+		for _, route := range listRoutes {
+			rec := get(h, route.path)
+			if rec.Code != 502 {
+				t.Errorf("%s: status %d, want 502", route.path, rec.Code)
+			}
+			if _, ok := decode(t, rec.Body.Bytes())[route.key]; ok {
+				t.Errorf("%s: body has %q: %s", route.path, route.key, rec.Body)
+			}
+		}
+	})
+}
+
+// Production change that turns it red: Strict reading the snapshot without waiting, so a repo
+// that slept past its wake window answers with old data.
+func TestQuestionsWaitsForBuildWhenOlderThanIntervalPlusTimeout(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		const build = 5 * time.Second
+		fakes := map[string]*cacheForge{cacheA: {ovDelay: build}}
+		c := cacheOf([]string{cacheA}, fakes, nil, RepoCacheOptions{})
+		stop := running(c)
+		defer stop()
+		d := testDeps(stubSource{}, nil)
+		d.Overview = c.Strict
+		h := New(testSite(), d)
+		get(h, "/api/questions")
+		time.Sleep(WakeWindow + RefreshInterval + BuildTimeout)
+		before, start := fakes[cacheA].calls.Load(), time.Now()
+		if rec := get(h, "/api/questions"); rec.Code != 200 {
+			t.Fatalf("status %d, body %s", rec.Code, rec.Body)
+		}
+		if waited := time.Since(start); waited != build {
+			t.Errorf("waited %s, want the %s of a new build", waited, build)
+		}
+		if n := fakes[cacheA].calls.Load() - before; n != 1 {
+			t.Errorf("forge calls = %d, want 1 new build", n)
+		}
+	})
 }

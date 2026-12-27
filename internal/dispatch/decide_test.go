@@ -17,7 +17,9 @@ import (
 
 	"github.com/BurntSushi/toml"
 
+	"github.com/CorneeldH/lighthouse/internal/decision"
 	"github.com/CorneeldH/lighthouse/internal/forge"
+	"github.com/CorneeldH/lighthouse/internal/issuestate"
 	"github.com/CorneeldH/lighthouse/internal/protocol"
 	"github.com/CorneeldH/lighthouse/internal/runs"
 )
@@ -315,7 +317,8 @@ func pushHandoff(t *testing.T, fields string) Input {
 	return in
 }
 
-// pushQuestion is a pusher 🤖 Vraag (no session, a sha field) followed by the answer.
+// pushQuestion is a pusher 🤖 Vraag (no session, a sha field) followed by the answer, and the
+// push row 6 that asked it: closed as question, its record naming the Vraag's SHA.
 func pushQuestion(t *testing.T, answer string) Input {
 	t.Helper()
 	in := pushHandoff(t, "when: now")
@@ -324,7 +327,21 @@ func pushQuestion(t *testing.T, answer string) Input {
 			Body: "🤖 Vraag\nsha: " + pushSHA + "\nworktree: " + pushWorktree + "\nbranch: issue-7-bouw-de-keten\n\n" +
 				"Rode stap: actionlint\n\ncd " + pushWorktree + " && git push -u origin HEAD"},
 		Comment{ID: 71, Author: "owner", CreatedAt: "2026-10-31T11:30:00Z", Body: answer})
+	in.Repos[0].History = append(in.Repos[0].History, askingRow(6, onDay(11, 5), askedRecord(pushSHA)))
 	return in
+}
+
+// askingRow is push row id of issue 7 for the handoff in comment 63, started at and closed as
+// question two minutes later, with record as its runs.decision.
+func askingRow(id int64, at time.Time, record string) runs.Row {
+	r := closedPushRow(id, 63, at, runs.Question, "")
+	r.EndedAt, r.Decision = at.Add(2*time.Minute), record
+	return r
+}
+
+// askedRecord is the record of a pusher Question on sha: workflow-push, by a human, no answer.
+func askedRecord(sha string) string {
+	return decision.Decision{Point: decision.PointWorkflowPush, Object: decision.ObjectSHAOf(sha), Decider: decision.KindHuman}.JSON()
 }
 
 func TestDecidePushHandoff(t *testing.T) {
@@ -432,7 +449,7 @@ func TestDecidePushAnswerAfterReturned(t *testing.T) {
 
 // A pushanswer row the classifier permitted carries {"answer":"permit"}: its failed start is
 // tried again as a push of the Vraag's SHA. Without that note, or with another one, a row of an
-// answer other than `push` never becomes a push.
+// answer other than `push` or `yes` (permitsPush) never becomes a push.
 func TestPushTargetOfAcceptsPermitNote(t *testing.T) {
 	tests := []struct {
 		name, verdict string
@@ -444,7 +461,7 @@ func TestPushTargetOfAcceptsPermitNote(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			in := pushQuestion(t, "ja, push maar")
+			in := pushQuestion(t, "prima, push maar")
 			item7(&in).Comments[2].Rocket = true
 			addRows(&in, runs.Row{ID: 9, Issue: 7, TriggerKey: "pushanswer:71", Command: "push-workflows",
 				Outcome: runs.StartFailed, Verdict: tt.verdict})
@@ -466,7 +483,7 @@ func TestPushTargetOfAcceptsPermitNote(t *testing.T) {
 // The note counts only on a row of the same trigger key: a permit on another answer's row
 // permits nothing here.
 func TestPushTargetOfPermitNoteOfAnotherKey(t *testing.T) {
-	in := pushQuestion(t, "ja, push maar")
+	in := pushQuestion(t, "prima, push maar")
 	item7(&in).Comments[2].Rocket = true
 	addRows(&in,
 		runs.Row{ID: 8, Issue: 7, TriggerKey: "pushanswer:69", Command: "push-workflows", Outcome: runs.Handoff,
@@ -644,7 +661,9 @@ func TestDecidePushAnswerFields(t *testing.T) {
 	}
 	want := Action{Kind: KindPush, Repo: "o/r", Issue: 7, Trigger: "pushanswer", TriggerKey: "pushanswer:71", Attempt: 1,
 		Command: "push-workflows", Worktree: pushWorktree, Branch: "issue-7-bouw-de-keten", CommentID: 71,
-		PermitSHA: pushSHA, Language: "nl", EventRef: "70", EventAt: time.Date(2026, 10, 31, 11, 30, 0, 0, time.UTC)}
+		PermitSHA: pushSHA, Language: "nl", EventRef: "70", EventAt: time.Date(2026, 10, 31, 11, 30, 0, 0, time.UTC),
+		Decision: &decision.Decision{Point: decision.PointWorkflowPush, Object: decision.ObjectSHAOf(pushSHA),
+			Answer: decision.AnswerYes, Decider: decision.KindHuman, By: "owner"}}
 	if !reflect.DeepEqual(got[0], want) {
 		t.Errorf("got  %+v\nwant %+v", got[0], want)
 	}
@@ -1308,13 +1327,15 @@ func TestReturnLabelKeyTable(t *testing.T) {
 		"reason_pr_conflict_ceiling": "needs_action", "reason_pr_roborev": "needs_action",
 		"reason_pr_roborev_ceiling": "needs_action", "reason_merge_failed": "needs_action",
 		"reason_merge_failed_ceiling": "needs_action", "reason_no_handoff": "needs_action", "reason_closecheck_open": "needs_action",
-		"reason_park_marker_unreadable": "needs_action", "reason_post_failed": "needs_action", "reason_post_failed_unreadable": "needs_action",
+		"reason_park_marker_unreadable": "needs_action", "reason_sensitive_refs": "needs_action", "reason_post_failed": "needs_action", "reason_post_failed_unreadable": "needs_action",
 		"reason_start_uncertain": "needs_action", "reason_permission": "needs_action", "reason_silent": "needs_action",
-		"reason_silent_forge": "needs_action", "reason_timeout": "needs_action", "reason_pusher_off": "needs_action",
+		"reason_silent_forge": "needs_action", "reason_unit_gone": "needs_action", "reason_unit_oom": "needs_action", "reason_timeout": "needs_action", "reason_pusher_off": "needs_action",
 		"reason_pusher_answer_unknown": "needs_action", "reason_pusher_answer_moved": "needs_action", "reason_pusher_no_after": "needs_action", "reason_pusher_git_failed": "needs_action",
 		"reason_pusher_node": "needs_action", "reason_pusher_silent": "needs_action",
 		"reason_pusher_no_handoff": "needs_action", "reason_pusher_red": "needs_action", "reason_pusher_red_ceiling": "needs_action", "reason_repeat_handoff": "needs_action",
 		"reason_answer_no_session": "needs_action", "reason_answer_no_run": "needs_action", "reason_pr_closed_unmerged": "needs_action", "reason_park_marker_gone": "needs_action", "reason_no_rule": "needs_action", "reason_investigate_wrote": "needs_action",
+		"reason_answer_no_object": "needs_action", "reason_decision_no": "needs_action", "reason_decision_no_ceiling": "needs_action",
+		"reason_ci_rerun_red": "needs_action", "reason_ci_rerun_red_ceiling": "needs_action", "reason_ci_rerun_ceiling": "needs_action", "reason_ci_rerun_failed": "needs_action",
 	}
 	var headings map[string]map[string]string
 	if _, err := toml.DecodeFile(filepath.Join("..", "..", "pack", "core", "headings.toml"), &headings); err != nil {
@@ -2134,5 +2155,133 @@ func TestShellWordHostileRoundTrip(t *testing.T) {
 	}
 	if got := string(out); got != name {
 		t.Errorf("shellWord round trip = %q, want %q", got, name)
+	}
+}
+
+// Red when lastTurn stops skipping KindDecision: a Decision then hides the Question it answers.
+func TestLastTurnSkipsDecision(t *testing.T) {
+	q := parsed{Header: protocol.Header{Kind: protocol.KindQuestion}}
+	hs := []parsed{q, {Header: protocol.Header{Kind: protocol.KindDecision}}}
+	if got := lastTurn(hs); got == nil || got.Header.Kind != protocol.KindQuestion {
+		t.Errorf("lastTurn = %+v, want the Question", got)
+	}
+}
+
+// Red when lastProtocol stops skipping KindDecision: a Decision then hides the Returned.
+func TestLastProtocolSkipsDecision(t *testing.T) {
+	hs := []parsed{{Header: protocol.Header{Kind: protocol.KindReturned}}, {Header: protocol.Header{Kind: protocol.KindDecision}}}
+	if got := lastProtocol(hs); got == nil || got.Header.Kind != protocol.KindReturned {
+		t.Errorf("lastProtocol = %+v, want the Returned", got)
+	}
+}
+
+// decisionPostFailedInput is run 5's push handoff in comment 63, and push row 6 for it closed as
+// returned with the pusher's reason after a 🤖 Decision it could not post; returnedBody is the
+// pusher's 🤖 Returned for that, "" when that post failed too.
+func decisionPostFailedInput(t *testing.T, returnedBody string) Input {
+	t.Helper()
+	in := loadInput(t, "settle-green-pr-done")
+	item7(&in).PRs = nil
+	in.Repos[0].Stands = nil
+	in.Repos[0].WorkflowPush, in.Repos[0].PushTimeout = true, 30*time.Minute
+	r := row5(&in)
+	r.Open, r.Outcome = false, runs.Handoff
+	item7(&in).Comments = append(item7(&in).Comments,
+		Comment{ID: 63, Author: "lh-bot", CreatedAt: "2026-10-31T11:00:00Z", Rocket: true,
+			Body: "🤖 Handoff\nissue: #7\nworktree: " + pushWorktree + "\nbranch: issue-7-bouw-de-keten\nnext: push-workflows\nwhen: now"})
+	if returnedBody != "" {
+		item7(&in).Comments = append(item7(&in).Comments,
+			Comment{ID: 64, Author: "lh-bot", CreatedAt: "2026-10-31T11:05:00Z", Body: returnedBody})
+	}
+	row := closedPushRow(6, 63, onDay(11, 1), runs.Returned, "")
+	row.Reason = "decision post failed"
+	in.Repos[0].History = append(in.Repos[0].History, row)
+	return in
+}
+
+// After a 🤖 Decision the pusher could not post, its 🤖 Returned gives the issue back on the next
+// tick; without it (that post failed too) the push handoff is not run again and only the idle net
+// gives the issue back. Fails when finishReturn stops taking the pusher's Returned of the step
+// decision, or when a closed push row with this reason makes tick start the pusher again.
+func TestDecisionPostFailedHandsBack(t *testing.T) {
+	body := "🤖 " + protocol.Heading("kind_returned", "nl") + "\nreason: " + protocol.Heading("reason_pusher_red", "nl") +
+		": decision\nworktree: " + pushWorktree + "\nbranch: issue-7-bouw-de-keten\nstep: decision"
+	got := Decide(decisionPostFailedInput(t, body))
+	if a := startsOrReturns(got); len(a) != 1 || a[0].Kind != KindFinishReturn {
+		t.Errorf("actions %q, want one finish_return", summary(got))
+	}
+	if s := summary(Decide(decisionPostFailedInput(t, ""))); !reflect.DeepEqual(s, []string{"idle::"}) {
+		t.Errorf("without the Returned: %q, want only the idle count", s)
+	}
+}
+
+func TestActiveBlockersMatchesDispatch(t *testing.T) {
+	bs := []forge.Blocker{
+		{Repo: "o/r", Issue: 1, State: "OPEN", Status: "Todo"},
+		{Repo: "o/r", Issue: 2, State: "OPEN", MergedPR: true},
+		{Repo: "o/r", Issue: 3, State: "CLOSED"},
+		{Repo: "o/r", Issue: 4, State: "OPEN"},
+	}
+	var want []string
+	for _, b := range issuestate.ActiveBlockers(bs) {
+		name := b.Repo + "#" + strconv.Itoa(b.Issue)
+		if b.Status != "" {
+			name += " (" + b.Status + ")"
+		}
+		want = append(want, name)
+	}
+	if got := activeBlockers(Item{BlockedBy: bs}); !reflect.DeepEqual(got, want) {
+		t.Errorf("activeBlockers = %v, want the set of issuestate.ActiveBlockers %v", got, want)
+	}
+	if want[0] != "o/r#1 (Todo)" || len(want) != 2 {
+		t.Errorf("unexpected set %v", want)
+	}
+}
+
+// Classification: pure-logic. Fails when reservesSlot reserves for milestone work, a P0, a
+// weighted item, a fix-pr start, a usage resume or a resume, or stops reserving for a plain
+// start in a repo with milestones (also on a handoff trigger, P1 and P2).
+func TestPlannedReserve(t *testing.T) {
+	base := Item{RepoMilestones: true}
+	with := func(f func(*Item)) Item { it := base; f(&it); return it }
+	tests := []struct {
+		name string
+		it   Item
+		a    Action
+		hold bool
+		want bool
+	}{
+		{"plain start", base, Action{Kind: KindStart}, false, true},
+		{"handoff trigger", base, Action{Kind: KindStart, Trigger: triggerHandoff}, false, true},
+		{"P1", with(func(i *Item) { i.Priority = "P1" }), Action{Kind: KindStart}, false, true},
+		{"P2", with(func(i *Item) { i.Priority = "P2" }), Action{Kind: KindStart}, false, true},
+		{"open milestone", with(func(i *Item) { i.OpenMilestone = true }), Action{Kind: KindStart}, false, false},
+		{"prio weight", with(func(i *Item) { i.PrioWeight = 2 }), Action{Kind: KindStart}, false, false},
+		{"P0", with(func(i *Item) { i.Priority = "P0" }), Action{Kind: KindStart}, false, false},
+		{"repo without milestones", Item{}, Action{Kind: KindStart}, false, false},
+		{"fix-pr trigger", base, Action{Kind: KindStart, Trigger: triggerFixPR}, false, false},
+		{"usage holds slot", base, Action{Kind: KindStart, Trigger: triggerUsage}, true, false},
+		{"resume", base, Action{Kind: KindResume}, false, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := (issueCtx{it: tt.it}).reservesSlot(tt.a, tt.hold); got != tt.want {
+				t.Errorf("reservesSlot = %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
+
+// Classification: pure-logic. Fails when planned stops carrying reservesSlot into planned.reserve.
+func TestPlannedCarriesReserve(t *testing.T) {
+	c := placementCtx(nil, nil)
+	c.base = Action{Repo: "o/r", Issue: 7}
+	c.it.RepoMilestones = true
+	if p := c.planned(Action{Kind: KindStart, Repo: "o/r", Issue: 7}, c.now); p.Kind != KindStart || !p.reserve {
+		t.Errorf("planned = %+v, want a start with reserve", p)
+	}
+	c.it.OpenMilestone = true
+	if p := c.planned(Action{Kind: KindStart, Repo: "o/r", Issue: 7}, c.now); p.reserve {
+		t.Errorf("planned = %+v, want no reserve for milestone work", p)
 	}
 }

@@ -1,0 +1,216 @@
+// Package coconut assesses the gates, hooks and skills of a repo for the coconut audit: per part
+// what it ran, caught and cost over a period, a reason where that is not measurable, and a
+// proposal to turn it off only when the measurement is long enough. It only reads and proposes.
+package coconut
+
+import (
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/CorneeldH/lighthouse/internal/levelreport"
+	"github.com/CorneeldH/lighthouse/internal/levels"
+)
+
+// MinMeasuredDays is the shortest period a part is measured over before it can be a candidate.
+const MinMeasuredDays = 28
+
+// MinMeasuredRuns is the fewest measured runs a test needs before it can be a candidate.
+const MinMeasuredRuns = 20
+
+// Measure is either a value or the reason it is not measured.
+type Measure struct {
+	Value      *int   `json:"value,omitempty"`
+	Unmeasured string `json:"unmeasured,omitempty"`
+}
+
+// Part is one assessed gate, skill, section or test.
+type Part struct {
+	Kind     string  `json:"kind"`
+	Name     string  `json:"name"`
+	Stand    string  `json:"stand"`
+	Ran      Measure `json:"ran"`
+	Caught   Measure `json:"caught"`
+	Cost     Measure `json:"cost"`
+	Prevents string  `json:"prevents"`
+	Proposal string  `json:"proposal"`
+}
+
+// Report is the coconut audit of one repo.
+type Report struct {
+	Since        string `json:"since"`
+	CountedSince string `json:"counted_since"`
+	MeasuredDays int    `json:"measured_days"`
+	Unmeasured   string `json:"unmeasured,omitempty"`
+	Parts        []Part `json:"parts"` // never nil
+}
+
+// Inputs is what Assess reads.
+type Inputs struct {
+	Level            levelreport.LevelReport
+	SkillLoads       map[string]int // transcript skill name -> loads in the period
+	SkillsUnmeasured string         // non-empty: the transcripts could not be read, the reason
+}
+
+// Options are the settings of one audit run.
+type Options struct {
+	Since         time.Time
+	TranscriptDir string
+}
+
+// The kinds of a part, in the order the report lists them.
+const (
+	KindGate    = "gate"
+	KindSkill   = "skill"
+	KindSection = "section"
+	KindTest    = "test"
+)
+
+const skillPrefix = "skill:"
+
+// Reasons a measure is not measured.
+const (
+	reasonNotInstalled = "lighthouse is not installed in this repo: no components to assess"
+	reasonOff          = "off"
+	reasonOnCaught     = "a block or notice of a hook on stand on does not reach the log: only stand log is counted"
+	reasonGateRan      = "the hook does not record a run"
+	reasonGateCost     = "no run time is recorded"
+	reasonNoCount      = "no count in the log report"
+	reasonSkillCaught  = "a skill has no catch of its own"
+	reasonSkillCost    = "no tokens per skill are recorded"
+	reasonSection      = "part 2 of #853: sample by a model of another family"
+	reasonTests        = "part 2 of #853: failure history from commit-test-gate; mutants wait for #620"
+)
+
+var kindOrder = map[string]int{KindGate: 0, KindSkill: 1, KindSection: 2, KindTest: 3}
+
+// Assess assesses every part of in over the period from since to now. A zero since counts from
+// the install. Assess is pure: it reads nothing but its arguments.
+func Assess(in Inputs, since time.Time, now time.Time) Report {
+	lr := in.Level
+	rep := Report{Since: formatSince(since, lr.Since), CountedSince: lr.CountedSince, Parts: []Part{}}
+	if !lr.Installed {
+		rep.Unmeasured = reasonNotInstalled
+		return rep
+	}
+	rep.MeasuredDays = measuredDays(now, since, parseTime(lr.Since), parseTime(lr.CountedSince))
+	for _, c := range lr.Components {
+		rep.Parts = append(rep.Parts, assessComponent(c, in, lr.Prevents[c.Name], rep.MeasuredDays))
+	}
+	rep.Parts = append(rep.Parts, fixedParts()...)
+	sortParts(rep.Parts)
+	return rep
+}
+
+// formatSince is the asked since in RFC3339, or the install time when none was asked.
+func formatSince(since time.Time, installed string) string {
+	if since.IsZero() {
+		return installed
+	}
+	return since.UTC().Format(time.RFC3339)
+}
+
+// parseTime parses an RFC3339 time; an empty or malformed one is the zero time.
+func parseTime(s string) time.Time {
+	t, err := time.Parse(time.RFC3339, s)
+	if err != nil {
+		return time.Time{}
+	}
+	return t
+}
+
+// measuredDays is the whole days between the latest of starts and now; never negative.
+func measuredDays(now time.Time, starts ...time.Time) int {
+	var latest time.Time
+	for _, s := range starts {
+		if s.After(latest) {
+			latest = s
+		}
+	}
+	if latest.IsZero() || !now.After(latest) {
+		return 0
+	}
+	return int(now.Sub(latest) / (24 * time.Hour))
+}
+
+// assessComponent assesses one component of the level report.
+func assessComponent(c levelreport.Component, in Inputs, prevents string, days int) Part {
+	p := Part{Kind: KindGate, Name: c.Name, Stand: string(c.Stand), Prevents: prevents}
+	if strings.HasPrefix(c.Name, skillPrefix) {
+		p.Kind = KindSkill
+	}
+	if c.Stand == levels.StandOff {
+		p.Ran, p.Caught, p.Cost = unmeasured(reasonOff), unmeasured(reasonOff), unmeasured(reasonOff)
+		return p
+	}
+	if p.Kind == KindSkill {
+		p.Ran = skillRan(c.Name, in)
+		p.Caught, p.Cost = unmeasured(reasonSkillCaught), unmeasured(reasonSkillCost)
+		p.Proposal = proposal(c, p.Ran, prevents, days)
+		return p
+	}
+	p.Ran, p.Caught, p.Cost = unmeasured(reasonGateRan), gateCaught(c), unmeasured(reasonGateCost)
+	p.Proposal = proposal(c, p.Caught, prevents, days)
+	return p
+}
+
+// skillRan is how often the skill of component name loaded, from the transcripts.
+func skillRan(name string, in Inputs) Measure {
+	if in.SkillsUnmeasured != "" {
+		return unmeasured(in.SkillsUnmeasured)
+	}
+	return measured(in.SkillLoads["lighthouse-"+strings.TrimPrefix(name, skillPrefix)])
+}
+
+// gateCaught is what a gate caught: the log count on stand log, else unmeasured.
+func gateCaught(c levelreport.Component) Measure {
+	if c.Stand != levels.StandLog {
+		return unmeasured(reasonOnCaught)
+	}
+	if c.Count == nil {
+		return unmeasured(reasonNoCount)
+	}
+	return measured(*c.Count)
+}
+
+// proposal is candidate_off when the deciding measure m is a measured zero over a long enough
+// period on a component that is neither base nor off; else empty.
+func proposal(c levelreport.Component, m Measure, prevents string, days int) string {
+	if c.Base || c.Stand == levels.StandOff || days < MinMeasuredDays {
+		return ""
+	}
+	if m.Value == nil || *m.Value != 0 {
+		return ""
+	}
+	if prevents == "" {
+		prevents = "(no description)"
+	}
+	return "candidate_off; preventive: " + prevents
+}
+
+// fixedParts are the parts part 1 cannot measure yet: the required sections and the tests.
+func fixedParts() []Part {
+	parts := []Part{}
+	for _, name := range []string{"evidence", "no-issue", "changelog-fragment"} {
+		parts = append(parts, fixedPart(KindSection, name, reasonSection))
+	}
+	return append(parts, fixedPart(KindTest, "tests", reasonTests))
+}
+
+func fixedPart(kind, name, reason string) Part {
+	return Part{Kind: kind, Name: name, Ran: unmeasured(reason), Caught: unmeasured(reason), Cost: unmeasured(reason)}
+}
+
+// sortParts orders parts by kind (gate, skill, section, test), then by name.
+func sortParts(parts []Part) {
+	slices.SortStableFunc(parts, func(a, b Part) int {
+		if d := kindOrder[a.Kind] - kindOrder[b.Kind]; d != 0 {
+			return d
+		}
+		return strings.Compare(a.Name, b.Name)
+	})
+}
+
+func measured(n int) Measure { return Measure{Value: &n} }
+
+func unmeasured(reason string) Measure { return Measure{Unmeasured: reason} }

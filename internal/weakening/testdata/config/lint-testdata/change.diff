@@ -1,0 +1,6 @@
+diff --git a/internal/x/testdata/.golangci.yml b/internal/x/testdata/.golangci.yml
+index 3d880e3e4..f3aebcc4c 100644
+--- a/internal/x/testdata/.golangci.yml
++++ b/internal/x/testdata/.golangci.yml
+@@ -4 +3,0 @@ linters:
+-    - errcheck

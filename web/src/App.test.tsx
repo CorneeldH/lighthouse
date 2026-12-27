@@ -2,6 +2,7 @@ import { QueryClientProvider } from '@tanstack/react-query'
 import { cleanup, fireEvent, render } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { newQueryClient } from '@/lib/queries'
+import { branch, settings, stubSettingsFetch } from '@/test/settings'
 import App from './App'
 
 const state = vi.hoisted(() => ({ prioritiesBroken: false }))
@@ -24,17 +25,16 @@ afterEach(() => {
 })
 
 describe('App', () => {
-  it('shows the blocks in the order of the page design', () => {
+  it('renders the Inbox region on the landing', () => {
     vi.stubGlobal('fetch', vi.fn().mockImplementation(() => new Promise<Response>(() => {})))
     const client = newQueryClient()
-    const { container } = render(
+    const { getByRole } = render(
       <QueryClientProvider client={client}>
         <App />
       </QueryClientProvider>,
     )
-
-    const ids = Array.from(container.querySelectorAll('[role="region"][id]')).map((r) => r.id)
-    expect(ids).toEqual(['usage', 'questions', 'returned', 'running', 'parked', 'queue', 'night', 'cleanup'])
+    expect(getByRole('region', { name: 'Inbox' })).toBeTruthy()
+    expect(getByRole('heading', { name: 'Inbox' })).toBeTruthy()
     client.clear()
   })
 
@@ -106,6 +106,19 @@ describe('App', () => {
     fireEvent.click(getByRole('tab', { name: 'Priorities' }))
     expect(queryByRole('alert')).toBeNull()
     expect(getByText('priorities ok')).toBeTruthy()
+    client.clear()
+  })
+
+  it.each(['', '#priorities', '#telemetry', '#steer'])('bar shows on every tab when branch exists without PR (%s)', async (hash) => {
+    window.location.hash = hash
+    stubSettingsFetch({ get: (repo) => settings({ repo, branch: branch({ exists: true, ahead: 1 }) }) })
+    const client = newQueryClient()
+    const { findByRole } = render(
+      <QueryClientProvider client={client}>
+        <App />
+      </QueryClientProvider>,
+    )
+    expect((await findByRole('status', { name: 'Settings not in a PR' })).textContent).toContain('o/a')
     client.clear()
   })
 })

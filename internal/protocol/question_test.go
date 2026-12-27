@@ -262,3 +262,166 @@ func TestRenderQuestionNeed(t *testing.T) {
 		}
 	}
 }
+
+// Red when the agent's resume prompt keeps the footer or the human's answer label, drops the
+// question, or does not name the 🤖 Decision of the agent as the answer with the adopted options.
+func TestAgentAnswerPromptNamesTheDecision(t *testing.T) {
+	meta := QuestionMeta{Issue: 3, Title: "T", IssueURL: "u", Session: "s", Worktree: "w"}
+	fields := QuestionFields{Phase: "plan", Where: "here", What: "there", Questions: []Question{
+		{Question: "one?", Options: []Option{{Text: "x", Recommended: true}, {Text: "y"}}},
+	}}
+	posted := RenderQuestion(meta, fields, "nl")
+	got := AgentAnswerPrompt(posted, "1. one? → x")
+	wantEnd := "\n\nNo human answered it. The controller's agent adopted the recommended option of every " +
+		"sub-question, in a 🤖 Decision on the issue (answer: recommended). That Decision is your answer:\n\n1. one? → x"
+	if !strings.HasPrefix(got, "Your question stands on the issue like this") || !strings.HasSuffix(got, wantEnd) {
+		t.Errorf("AgentAnswerPrompt = %q, want the posted question and then %q", got, wantEnd)
+	}
+	if !strings.Contains(got, "- **a)** x") {
+		t.Errorf("question missing from %q", got)
+	}
+	if strings.Contains(got, "<sub>") || strings.Contains(got, "The user's answer:") {
+		t.Errorf("footer or human label left in %q", got)
+	}
+}
+
+func answerFields() QuestionFields {
+	return QuestionFields{Questions: []Question{
+		{Question: "Which db?", Options: []Option{{Text: "sqlite"}, {Text: "postgres"}}},
+		{Question: "Ship it?", Options: []Option{{Text: "yes"}, {Text: "no"}}},
+	}}
+}
+
+func TestRenderAnswerFixed(t *testing.T) {
+	got, err := RenderAnswer(answerFields(), []int{0, 1}, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "1. Which db? → sqlite\n2. Ship it? → no"
+	if got != want {
+		t.Fatalf("RenderAnswer = %q, want %q", got, want)
+	}
+}
+
+// Classification: logic. Red when a single sub-question is answered in the numbered form, which
+// tick does not read as the option of a hands Question ("geef terug" would count as done).
+func TestRenderAnswerSingleIsBareOption(t *testing.T) {
+	f := QuestionFields{Questions: []Question{{Question: "Pusher aan?", Options: []Option{{Text: "gedaan"}, {Text: "geef terug"}}}}}
+	got, err := RenderAnswer(f, []int{1}, "")
+	if err != nil || got != "geef terug" {
+		t.Fatalf("RenderAnswer = %q, %v; want %q", got, err, "geef terug")
+	}
+}
+
+func TestRenderAnswerRejects(t *testing.T) {
+	noOptions := QuestionFields{Questions: []Question{{Question: "Why?"}}}
+	cases := map[string]struct {
+		f      QuestionFields
+		choice []int
+		free   string
+	}{
+		"choice too high": {answerFields(), []int{0, 2}, ""},
+		"choice negative": {answerFields(), []int{-1, 0}, ""},
+		"too few choices": {answerFields(), []int{0}, ""},
+		"empty free":      {noOptions, nil, "  "},
+		"robot free":      {noOptions, nil, Robot + " Decision"},
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			if got, err := RenderAnswer(c.f, c.choice, c.free); err == nil {
+				t.Fatalf("RenderAnswer = %q, want an error", got)
+			}
+		})
+	}
+}
+
+func TestRenderAnswerFree(t *testing.T) {
+	f := QuestionFields{Questions: []Question{{Question: "Continue?"}}}
+	got, err := RenderAnswer(f, nil, "ja, door")
+	if err != nil || got != "ja, door" {
+		t.Fatalf("RenderAnswer = %q, %v; want %q", got, err, "ja, door")
+	}
+}
+
+// questionHeader is a 🤖 Question header with the given session and fields.
+func questionHeader(session string, fields map[string]string) Header {
+	return Header{Kind: KindQuestion, Session: session, Fields: fields}
+}
+
+// onPoint is the fields of a Question on point about PR 1 on head abc, plus extra.
+func onPoint(point string, extra map[string]string) map[string]string {
+	f := map[string]string{"point": point, "pr": "1", "head": "abc"}
+	for k, v := range extra {
+		f[k] = v
+	}
+	return f
+}
+
+func TestGrantsRights(t *testing.T) {
+	sha := map[string]string{"sha": "abc"}
+	cases := map[string]struct {
+		h    Header
+		want bool
+	}{
+		"pusher sha no session": {questionHeader("", sha), true},
+		"merge point":           {questionHeader("", onPoint(PointWorkflowMerge, nil)), true},
+		"decisions point":       {questionHeader("", onPoint(PointDecisionsChange, nil)), true},
+		"ci-rerun point":        {questionHeader("", onPoint(PointCIRerun, map[string]string{"job": "build"})), false},
+		"plain session":         {questionHeader("s1", nil), false},
+		"sha with session":      {questionHeader("s1", sha), false},
+		"merge without pr":      {questionHeader("", map[string]string{"point": PointWorkflowMerge}), false},
+		"not a question":        {Header{Kind: KindDecision, Fields: sha}, false},
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			if got := GrantsRights(c.h); got != c.want {
+				t.Fatalf("GrantsRights = %v, want %v", got, c.want)
+			}
+		})
+	}
+}
+
+func TestIsPointQuestion(t *testing.T) {
+	cases := map[string]struct {
+		fields map[string]string
+		want   bool
+	}{
+		"merge":                {onPoint(PointWorkflowMerge, nil), true},
+		"decisions":            {onPoint(PointDecisionsChange, nil), true},
+		"ci-rerun with job":    {onPoint(PointCIRerun, map[string]string{"job": "build"}), true},
+		"ci-rerun without job": {onPoint(PointCIRerun, nil), false},
+		"pusher":               {map[string]string{"sha": "abc"}, false},
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			if got := IsPointQuestion(questionHeader("", c.fields)); got != c.want {
+				t.Fatalf("IsPointQuestion = %v, want %v", got, c.want)
+			}
+		})
+	}
+}
+
+func TestQuestionKindRoundTrip(t *testing.T) {
+	meta := QuestionMeta{Issue: 7, Title: "T", IssueURL: "https://x/7", Session: "3f2b8c1e-5d4a-4e7b-9c10-0a1b2c3d4e5f", Worktree: "/w"}
+	fields := QuestionFields{Phase: "p", Where: "w", What: "x", Questions: []Question{
+		{Question: "Q", Options: []Option{{Text: "A", Recommended: true}, {Text: "B"}}},
+	}}
+	plain := RenderQuestion(meta, fields, "en")
+	if strings.Contains(plain, "kind:") {
+		t.Errorf("an empty kind rendered:\n%s", plain)
+	}
+	if got, _ := ParseQuestion(plain); got.Kind != "" {
+		t.Errorf("Kind = %q, want empty", got.Kind)
+	}
+	for _, kind := range []string{"technical", "interaction", "model", "mixed"} {
+		meta.Kind = kind
+		body := RenderQuestion(meta, fields, "en")
+		if !strings.Contains(body, "\nkind: "+kind+"\n") {
+			t.Errorf("%s: header lacks the kind line:\n%s", kind, body)
+		}
+		got, ok := ParseQuestion(body)
+		if !ok || got.Kind != kind {
+			t.Errorf("%s: parsed Kind = %q (ok %v)", kind, got.Kind, ok)
+		}
+	}
+}

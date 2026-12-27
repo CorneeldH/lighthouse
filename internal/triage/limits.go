@@ -5,6 +5,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 )
 
@@ -14,6 +15,7 @@ const (
 	MaxRouteRunes          = 80
 	MaxRouteReasonRunes    = 200
 	MaxHeadlessReasonRunes = 300
+	MaxEstimateReasonRunes = 200
 	MaxQuestionRunes       = 300
 	MaxOptionRunes         = 150
 	// MaxEvidenceRunes is the spec's limit of redundancy_evidence. No separate check enforces it:
@@ -58,4 +60,17 @@ func checkLen(field, s string, limit int) error {
 		return invalid("%s is %d characters, the limit is %d", field, n, limit)
 	}
 	return nil
+}
+
+// truncateAtWord shortens s to at most limit runes, on a word boundary, ending in "…". It
+// returns s unchanged when it already fits. A single word longer than the limit is cut hard.
+func truncateAtWord(s string, limit int) string {
+	if utf8.RuneCountInString(s) <= limit {
+		return s
+	}
+	cut := []rune(s)[:limit-1]
+	if i := strings.LastIndexFunc(string(cut), unicode.IsSpace); i > 0 {
+		cut = []rune(string(cut)[:i])
+	}
+	return strings.TrimRightFunc(string(cut), unicode.IsSpace) + "…"
 }

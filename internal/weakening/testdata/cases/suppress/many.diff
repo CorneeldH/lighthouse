@@ -1,0 +1,36 @@
+abcdef0123456789abcdef0123456789abcdef01
+diff --git a/a.go b/a.go
+index 1111111..2222222 100644
+--- a/a.go
++++ b/a.go
+@@ -0,0 +1,30 @@
++x1 := 1 //nolint
++x2 := 1 //nolint
++x3 := 1 //nolint
++x4 := 1 //nolint
++x5 := 1 //nolint
++x6 := 1 //nolint
++x7 := 1 //nolint
++x8 := 1 //nolint
++x9 := 1 //nolint
++x10 := 1 //nolint
++x11 := 1 //nolint
++x12 := 1 //nolint
++x13 := 1 //nolint
++x14 := 1 //nolint
++x15 := 1 //nolint
++x16 := 1 //nolint
++x17 := 1 //nolint
++x18 := 1 //nolint
++x19 := 1 //nolint
++x20 := 1 //nolint
++x21 := 1 //nolint
++x22 := 1 //nolint
++x23 := 1 //nolint
++x24 := 1 //nolint
++x25 := 1 //nolint
++x26 := 1 //nolint
++x27 := 1 //nolint
++x28 := 1 //nolint
++x29 := 1 //nolint
++x30 := 1 //nolint

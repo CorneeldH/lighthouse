@@ -1,0 +1,16 @@
+a29d308ee3ed568ee56c0e44be76041f86ee29e6
+diff --git a/a.go b/a.go
+index f384549..ddc897f 100644
+--- a/a.go
++++ b/a.go
+@@ -2 +2 @@ one
+-two
++TWO
+@@ -4 +3,0 @@ three
+-four
+diff --git a/b.txt b/b.txt
+index b77b4eb..04ec35a 100644
+--- a/b.txt
++++ b/b.txt
+@@ -2,0 +3 @@ y
++z

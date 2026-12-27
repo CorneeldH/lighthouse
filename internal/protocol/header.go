@@ -37,9 +37,11 @@ const (
 	// KindHandled is the 🤖 Handled of `handle-return`: a returned run that was settled without a
 	// label, with the fields returned (the URL of the return) and note.
 	KindHandled Kind = "handled"
+	// KindDecision is the 🤖 Decision of a decision point: the answer, who gave it and on which object.
+	KindDecision Kind = "decision"
 )
 
-var kinds = []Kind{KindHandoff, KindStarted, KindQuestion, KindResumed, KindDone, KindReturned, KindRebased, KindParked, KindRepair, KindInvestigated, KindHandled}
+var kinds = []Kind{KindHandoff, KindStarted, KindQuestion, KindResumed, KindDone, KindReturned, KindRebased, KindParked, KindRepair, KindInvestigated, KindHandled, KindDecision}
 
 // Header is the kind and the fields of a protocol comment. Keys and values are canonical:
 // the legacy ones are translated.
@@ -166,4 +168,10 @@ func ParseHeader(body string) (Header, bool) {
 		header.Session = sessions[len(sessions)-1][1]
 	}
 	return header, true
+}
+
+// ParkedStaysOnController reports whether a `🤖 Parked` header carries `stays: controller`: the
+// issue stays on Controller while parked. A comment without it is a legacy one, from before the key.
+func ParkedStaysOnController(h Header) bool {
+	return h.Fields["stays"] == "controller"
 }

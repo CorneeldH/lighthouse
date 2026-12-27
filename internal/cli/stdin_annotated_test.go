@@ -33,8 +33,8 @@ type stdinRow struct {
 // that already has a row is invisible to the check; a row stands for the whole function. A package-level `var f = func() { os.Stdin }` is not
 // walked either: only *ast.FuncDecl bodies are.
 //
-// vuln-scan range calls scanGateRun but ignores the reader (its fn takes `_ io.Reader`), so it
-// stays `none`: its row has no command. The helper requirePayload is shared by the four payload
+// vuln-scan range and sensitive-refs check call scanGateRun but ignore the reader (their fn takes
+// `_ io.Reader`), so they stay `none`: their rows have no command. The helper requirePayload is shared by the four payload
 // commands; the scan pre-push commands refuse no terminal (git always gives them a pipe).
 var stdinReaders = []stdinRow{
 	{Func: "cli/labels.go#confirmedPlan", Commands: []string{"labels migrate"}, Value: "prompt"},
@@ -48,7 +48,8 @@ var stdinReaders = []stdinRow{
 	{Func: "cli/payload_stdin.go#requirePayload", Commands: []string{"hook", "protocol parse-header", "turn-roots", "pr-body-gate"}, Value: "payload"},
 	{Func: "cli/secret_scan.go#newSecretScanPrePushCommand", Commands: []string{"secret-scan pre-push"}, Value: "payload"},
 	{Func: "cli/vuln_scan.go#newVulnScanPrePushCommand", Commands: []string{"vuln-scan pre-push"}, Value: "payload"},
-	{Func: "cli/vuln_scan.go#newVulnScanRangeCommand"}, // calls scanGateRun, ignores the reader: none
+	{Func: "cli/vuln_scan.go#newVulnScanRangeCommand"},           // calls scanGateRun, ignores the reader: none
+	{Func: "cli/sensitive_refs.go#newSensitiveRefsCheckCommand"}, // calls scanGateRun, ignores the reader: none
 	{Func: "cli/secret_scan.go#scanGateRun", Commands: []string{"secret-scan pre-push", "vuln-scan pre-push"}, Value: "payload"},
 	{Func: "cli/root.go#Execute"}, // the source of the streams: no command
 	{Func: "gate/gate.go#run", Commands: []string{"gate go", "gate node"}, Value: "passthrough"},

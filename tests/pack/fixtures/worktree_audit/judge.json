@@ -733,12 +733,12 @@
   },
   "alive": "never",
   "expect": {
-   "rank": 8,
-   "icon": "✅",
-   "text": "empty — no own commits",
+   "rank": 7,
+   "icon": "⚠️",
+   "text": "empty — no own commits, the issue may still be open — check",
    "modifiers": [],
-   "safe": true,
-   "render": "✅ empty — no own commits"
+   "safe": false,
+   "render": "⚠️ empty — no own commits, the issue may still be open — check"
   }
  },
  {

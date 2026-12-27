@@ -1,3 +1,4 @@
 # Managed by lighthouse init. Do not edit by hand.
 
 gitignore = ["/.lighthouse/work/"]
+settings_keys = ["skillOverrides.auto-mode-setup"]

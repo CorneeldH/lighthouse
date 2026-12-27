@@ -1,0 +1,7 @@
+diff --git a/pyproject.toml b/pyproject.toml
+index fc7cc51ab..2907e5ca7 100644
+--- a/pyproject.toml
++++ b/pyproject.toml
+@@ -3 +3 @@ name = "x"
+-version = "1"
++version = "2"

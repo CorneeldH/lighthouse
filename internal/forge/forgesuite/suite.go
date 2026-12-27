@@ -67,7 +67,8 @@ type Fixture interface {
 	// AddMergedPR adds a merged pull request with its Number, Title, URL and MergedAt.
 	AddMergedPR(t *testing.T, pr forge.PRSummary)
 	AddBranchPR(t *testing.T, branch string, pr forge.PR)
-	// AddPullHead adds a pull request in any state with its Number, State, MergedAt and HeadRef.
+	// AddPullHead adds a pull request in any state with its Number, State, MergedAt and HeadRef;
+	// with CrossRepo its head lives in a fork.
 	AddPullHead(t *testing.T, h forge.PullHead)
 	// AddClosingPR makes the pull request h close issue number (h.Closes) or only refer to it,
 	// with its HeadRef, Repo, Body, Merged and CrossRepo; Repo is where the pull request lives.
@@ -127,6 +128,10 @@ type Fixture interface {
 	// (so its Status is "unknown:") and returns their names together, and StatusOf reads the
 	// labels. Cases that need a board, a priority or "On hold" skip in this mode.
 	LabelMode() bool
+	// OpenGuarded opens a second client on the same fake with g as its Guard.
+	OpenGuarded(t *testing.T, g forge.Guard) forge.Forge
+	// RequestCount is the number of requests the fake received, of every route.
+	RequestCount() int
 }
 
 // Case is one contract case.
@@ -203,6 +208,7 @@ var Cases = []Case{
 	{"PRLifecycleByMarker", prLifecycleByMarker},
 	{"FindByMarkerNoMatch", findByMarkerNoMatch},
 	{"FindByMarkerPages", findByMarkerPages},
+	{"GuardRefusesWritesWithZeroRequests", guardRefusesWritesWithZeroRequests},
 }
 
 // Run runs every case as a subtest, each with a fresh fixture.
@@ -1634,11 +1640,13 @@ func pullHeads(t *testing.T, f Fixture) {
 	merged := "2026-11-18T10:00:00Z"
 	f.AddPullHead(t, forge.PullHead{Number: 1, State: "OPEN", HeadRef: "issue-1-open"})
 	f.AddPullHead(t, forge.PullHead{Number: 2, State: "CLOSED", HeadRef: "issue-2-closed"})
-	f.AddPullHead(t, forge.PullHead{Number: 3, State: "MERGED", MergedAt: merged, HeadRef: "issue-3-merged"})
+	f.AddPullHead(t, forge.PullHead{Number: 3, State: "MERGED", MergedAt: merged, HeadRef: "issue-3-merged", HeadSHA: "0123456789abcdef0123456789abcdef01234567"})
+	f.AddPullHead(t, forge.PullHead{Number: 4, State: "OPEN", HeadRef: "settings/serve-fork", CrossRepo: true})
 	want := []forge.PullHead{
 		{Number: 1, State: "OPEN", HeadRef: "issue-1-open"},
 		{Number: 2, State: "CLOSED", HeadRef: "issue-2-closed"},
-		{Number: 3, State: "MERGED", MergedAt: merged, HeadRef: "issue-3-merged"},
+		{Number: 3, State: "MERGED", MergedAt: merged, HeadRef: "issue-3-merged", HeadSHA: "0123456789abcdef0123456789abcdef01234567"},
+		{Number: 4, State: "OPEN", HeadRef: "settings/serve-fork", CrossRepo: true},
 	}
 	for n := 10; n < 10+page; n++ { // more than one page
 		h := forge.PullHead{Number: n, State: "CLOSED", HeadRef: fmt.Sprintf("issue-%d-x", n)}
@@ -1651,7 +1659,7 @@ func pullHeads(t *testing.T, f Fixture) {
 	}
 	slices.SortFunc(got, func(a, b forge.PullHead) int { return a.Number - b.Number })
 	if !slices.Equal(got, want) {
-		t.Errorf("PullHeads = %d heads, first %+v; want %d heads, first %+v (every state, every page)", len(got), got[:min(3, len(got))], len(want), want[:3])
+		t.Errorf("PullHeads = %d heads, first %+v; want %d heads, first %+v (every state, every page, a fork marked)", len(got), got[:min(4, len(got))], len(want), want[:4])
 	}
 }
 

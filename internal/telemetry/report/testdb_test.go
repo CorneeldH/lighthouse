@@ -153,6 +153,18 @@ func (f *fixture) addUsageAt(o owner, model string, tokens int64, cost *float64,
 		VALUES ('fx', ?, ?, ?, ?, ?, ?, ?, ?)`, f.sourceID(), stampOf(recorded), run, session, model, tokens, cost, k)
 }
 
+// addPartUsage records the OTel usage of one model in one chain part; a nil cost is unpriced.
+func (f *fixture) addPartUsage(o owner, model, part string, tokens int64, cost *float64) {
+	f.t.Helper()
+	run, session := o.args()
+	var k any
+	if cost != nil {
+		k = "reported"
+	}
+	f.exec(`INSERT INTO usage (source, source_id, recorded_at, run_id, session_id, model, chain_part, input_tokens, cost, cost_kind)
+		VALUES ('otel', ?, ?, ?, ?, ?, ?, ?, ?, ?)`, f.sourceID(), stampOf(t0), run, session, model, part, tokens, cost, k)
+}
+
 // addReview records a linked review run of component at ranAt.
 func (f *fixture) addReview(tid int64, component string, ranAt time.Time, findings int) (int64, string) {
 	f.t.Helper()

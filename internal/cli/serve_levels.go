@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"fmt"
@@ -24,6 +25,8 @@ const noCheckoutReason = "not in [dispatch] repos: serve has no checkout path"
 type checkout struct {
 	slug string
 	root string
+	// loadErr is why lighthouse.toml does not load, "" when it does.
+	loadErr string
 }
 
 // levelReader implements server.LevelReader over the checkouts of [dispatch] repos.
@@ -33,7 +36,9 @@ type levelReader struct {
 	db    *sql.DB        // the hub database, nil until withHub
 }
 
-// newLevelReader lists the repos of cfg.Repos that load, in order, each with its checkout. Without
+// newLevelReader lists the repos of cfg.Repos in order, each with its checkout. A repo whose
+// lighthouse.toml does not load stays listed, unavailable, with the load error as reason; its
+// slug is read leniently, and is the path when the file has none. Without
 // cfg.Repos, repo alone is listed, unavailable: serve knows no checkout path for it.
 func newLevelReader(cfg hostconfig.Dispatch, repo string) *levelReader {
 	r := &levelReader{}
@@ -44,9 +49,12 @@ func newLevelReader(cfg hostconfig.Dispatch, repo string) *levelReader {
 		return r
 	}
 	for _, l := range repoconfig.LoadAll(cfg.Repos) {
-		if l.Err == nil && l.Repo.Slug != "" {
-			r.repos = append(r.repos, checkout{slug: l.Repo.Slug, root: l.Path})
+		c := checkout{slug: l.Repo.Slug, root: l.Path}
+		if l.Err != nil {
+			c.loadErr = l.Err.Error()
+			c.slug = cmp.Or(c.slug, repoconfig.LenientSlug(l.Path), l.Path)
 		}
+		r.repos = append(r.repos, c)
 	}
 	return r
 }
@@ -63,6 +71,9 @@ func (r *levelReader) withHub(hub hostconfig.Hub, db *sql.DB) *levelReader {
 func (lr checkout) unavailable() string {
 	if lr.root == "" {
 		return noCheckoutReason
+	}
+	if lr.loadErr != "" {
+		return lr.loadErr
 	}
 	if _, err := os.Stat(lr.root); err != nil {
 		return lr.root + ": no git repository"

@@ -95,6 +95,10 @@ describe('TrajectoryList', () => {
     await screen.findByText('not measured')
     const links = screen.getAllByRole('link').map((a) => a.getAttribute('href'))
     expect(links).toEqual(['#telemetry/trajectory/1', '#telemetry/trajectory/2', '#telemetry/trajectory/3'])
+    for (const a of screen.getAllByRole('link')) {
+      expect(a.className).toContain('underline-offset-2')
+      expect(a.className).toContain('hover:decoration-2')
+    }
   })
 
   it('puts the filter and the component select in the call', async () => {
@@ -153,6 +157,7 @@ describe('TrajectoryDetail', () => {
     window.location.hash = '#telemetry/trajectory/7'
     mount(<TrajectoryDetail id={7} />, () => json({ detail: 'nope' }, 404))
     await screen.findByText('Trajectory not found — go back to the overview and pick another')
+    expect(screen.getByRole('button', { name: 'Back to overview' }).className).not.toContain('decoration-1')
     fireEvent.click(screen.getByRole('button', { name: 'Back to overview' }))
     expect(window.location.hash).toBe('#telemetry')
   })

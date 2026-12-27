@@ -61,3 +61,17 @@ func Lock(path string) (*os.File, error) {
 	}
 	return f, nil
 }
+
+// Release unlocks f and closes it. A child process that forked while f was open shares its
+// open file description until it execs; without the explicit unlock that copy would hold the
+// lock a moment longer.
+func Release(f *os.File) error {
+	var err error
+	for {
+		err = syscall.Flock(int(f.Fd()), syscall.LOCK_UN)
+		if !errors.Is(err, syscall.EINTR) {
+			break
+		}
+	}
+	return errors.Join(err, f.Close())
+}

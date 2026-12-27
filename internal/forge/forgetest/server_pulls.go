@@ -21,6 +21,7 @@ func (s *Server) pullRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /repos/{owner}/{name}/commits/{sha}/check-runs", s.checkRuns)
 	mux.HandleFunc("GET /repos/{owner}/{name}/commits/{sha}/status", s.commitStatus)
 	mux.HandleFunc("GET /repos/{owner}/{name}/commits/{sha}/check-suites", s.checkSuites)
+	mux.HandleFunc("POST /repos/{owner}/{name}/actions/jobs/{id}/rerun", s.rerunJob)
 }
 
 // branchPulls serves GET .../pulls?head=<owner>:<branch>: the nodes of Branches[branch],
@@ -237,4 +238,10 @@ func (s *Server) refCommits(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.page(w, r, out)
+}
+
+// rerunJob accepts a rerun of one job: 201, as GitHub answers. The POST count of the path
+// is the number of reruns.
+func (s *Server) rerunJob(w http.ResponseWriter, _ *http.Request) {
+	writeJSON(w, http.StatusCreated, map[string]any{})
 }

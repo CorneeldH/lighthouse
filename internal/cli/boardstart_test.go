@@ -59,8 +59,8 @@ func TestBoardStartOpensTheForgeOfLighthouseToml(t *testing.T) {
 		sets                       int
 	}{
 		{"gh auth token", "", "gh-token", "board: #7 To do → In progress\n", 1},
-		{"no token at all", "", "", "board: skipped (no GitHub token: set GH_TOKEN or GITHUB_TOKEN)\n", 0},
-		{"token_env names the variable", "token_env = \"MY_TOKEN\"", "", "board: skipped (no GitHub token: set MY_TOKEN)\n", 0},
+		{"no token at all", "", "", "board: skipped (no GitHub token: set GH_TOKEN or GITHUB_TOKEN, or log in with gh auth login)\n", 0},
+		{"token_env names the variable", "token_env = \"MY_TOKEN\"", "", "board: skipped (no GitHub token: set MY_TOKEN, or log in with gh auth login)\n", 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			boardStartToml(t, tc.extra)
@@ -88,9 +88,10 @@ func TestBoardStartOpensTheForgeOfLighthouseToml(t *testing.T) {
 			if got := srv.StatusSets[0]; got["project"] != "PVT_test" || got["item"] != "PVTI_a" || got["option"] != "opt-progress" {
 				t.Errorf("SetStatus variables = %v; want project PVT_test, item PVTI_a, option opt-progress", got)
 			}
-			// The item of Owner/repo#7 comes from the REST board of owner Owner, without GraphQL.
-			if n, gql := srv.Count("/users/Owner/projectsV2/1/items"), srv.GraphQLCount(); n != 1 || gql != 0 {
-				t.Errorf("board item reads = %d, GraphQL requests = %d; want 1 and 0", n, gql)
+			// The item of Owner/repo#7 comes from the REST board of owner Owner, without GraphQL:
+			// one list for IssueItem, one for the board read of the block gate.
+			if n, gql := srv.Count("/users/Owner/projectsV2/1/items"), srv.GraphQLCount(); n != 2 || gql != 0 {
+				t.Errorf("board item reads = %d, GraphQL requests = %d; want 2 and 0", n, gql)
 			}
 		})
 	}

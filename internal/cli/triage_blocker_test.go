@@ -16,6 +16,13 @@ const (
 	nightEnd      = "when: night"
 )
 
+// blockedByFive is the board data of an issue blocked by the open #5 of o/r.
+func blockedByFive() map[string]any {
+	return map[string]any{"blockedBy": map[string]any{"nodes": []any{map[string]any{
+		"number": 5, "state": "OPEN", "repository": map[string]any{"nameWithOwner": "o/r"},
+	}}}}
+}
+
 // activeBlockerFixture puts #17, blocked by #5 of o/r, on the board; blocker is the status
 // option of #5 ("" leaves it off the board), weight gives #17 a milestone priority, and run
 // opens a run of #5.
@@ -27,9 +34,7 @@ func activeBlockerFixture(t *testing.T, toml, blocker string, weight, run bool) 
 		fx.srv.Milestones = []map[string]any{{"number": 1, "title": "M1", "state": "open", "description": "Priority: 1"}}
 		is["milestone"] = fx.srv.Milestones[0]
 	}
-	fx.onBoard(17, optToDo, map[string]any{"blockedBy": map[string]any{"nodes": []any{map[string]any{
-		"number": 5, "state": "OPEN", "repository": map[string]any{"nameWithOwner": "o/r"},
-	}}}})
+	fx.onBoard(17, optToDo, blockedByFive())
 	if blocker != "" {
 		fx.onBoard(5, blocker, nil)
 	}
@@ -75,5 +80,27 @@ func TestTriageForwardsBlockedWithActiveBlocker(t *testing.T) {
 				t.Errorf("handoff = %q, want it to end in %q", b[1], tc.end)
 			}
 		})
+	}
+}
+
+// Classification: contract. Fails when a forward past a blocker is not counted in max_forwarded,
+// so two blocked issues with an active blocker both go to Controller under max_forwarded = 1.
+func TestTriageBlockedForwardCountsForMaxForwarded(t *testing.T) {
+	fx := activeBlockerFixture(t, withTriage("max_forwarded = 1\n"), optController, true, false)
+	is := fx.issue(18, "2-area:cli")
+	is["milestone"] = fx.srv.Milestones[0]
+	fx.onBoard(18, optToDo, blockedByFive())
+	fx.judge.answers[18] = answer("#18 Poort 4b: writing-plans — x", 4, "b")
+	if _, errOut, err := fx.run(triageOpts{}); err != nil {
+		t.Fatalf("triage = %v\n%s", err, errOut)
+	}
+	n := 0
+	for _, w := range triageWrites(fx.srv) {
+		if strings.HasPrefix(w, "SetStatus ") && strings.HasSuffix(w, " "+optController) {
+			n++
+		}
+	}
+	if n != 1 {
+		t.Errorf("forwarded to Controller = %d, want 1; writes: %v", n, triageWrites(fx.srv))
 	}
 }

@@ -103,6 +103,9 @@ type Pre struct {
 	// Blockers is the blocker graph of the prio weight (BlockerGraph of the whole board of the
 	// repo, not only the items). Complete reads the weights with it; the fingerprint does not.
 	Blockers map[int][]int
+	// External is the issues of the repo that carry blocked_external (ExternalIssues), the stuck
+	// work of the prio weight. Complete reads it with Blockers; the fingerprint does not.
+	External map[int]bool
 	// PushedIncomplete is whether a forge error left an item's PushedQuestion unread: no start of
 	// a push by hand in this tick, and the caller does not save the fingerprint, so the next tick
 	// reads it again.
@@ -172,7 +175,7 @@ func Prepare(ctx context.Context, f forge.Forge, repo repoconfig.Repo, open []ru
 		return Pre{}, err
 	}
 	return Pre{Repo: repo, Items: items, Statuses: statuses, OpenRuns: open, ScheduledPRs: scheduledPRs, ToDo: toDo,
-		Blockers: BlockerGraph(board, repo.Slug), PushedIncomplete: pushedIncomplete, Closed: closedLabelled(board, repo)}, nil
+		Blockers: BlockerGraph(board, repo.Slug), External: ExternalIssues(board, repo.Slug, repo.Labels), PushedIncomplete: pushedIncomplete, Closed: closedLabelled(board, repo)}, nil
 }
 
 // addRunItems adds to board the issue of each open run that is not on it.
@@ -349,15 +352,23 @@ func pushedQuestion(ctx context.Context, f forge.Forge, issue int, trust *Trust)
 // is not an open issue, counts for nothing. Only Complete reads it, so a tick that is not due
 // reads no weights. Without items it reads nothing; a failing PrioInputs is the error of
 // Complete, never a weight of 0.
-func prioWeights(ctx context.Context, f forge.Forge, pre Pre) (map[int]int, error) {
+func prioWeights(ctx context.Context, f forge.Forge, pre Pre) (prioRead, error) {
 	if len(pre.Items) == 0 {
-		return map[int]int{}, nil
+		return prioRead{weights: map[int]float64{}}, nil
 	}
 	in, err := f.PrioInputs(ctx)
 	if err != nil {
-		return nil, err
+		return prioRead{}, err
 	}
-	return Weights(in, pre.Blockers), nil
+	repoHas, open := MilestoneFacts(in)
+	return prioRead{weights: Weights(in, pre.Blockers, pre.External), repoMilestones: repoHas, openMilestone: open}, nil
+}
+
+// prioRead is what one PrioInputs read gives: the weights and the milestone facts of the issues.
+type prioRead struct {
+	weights        map[int]float64
+	repoMilestones bool
+	openMilestone  map[int]bool
 }
 
 // toDoCandidate reports whether bi is an open To do item of repo that the tick may have parked:
@@ -400,9 +411,22 @@ func markToDo(ctx context.Context, f forge.Forge, repo repoconfig.Repo, board []
 }
 
 // readOwnParked reads the comments of issue and reports whether its last protocol comment is a
-// 🤖 Parked of login, as decide would see it (ownParkedBy): a protocol comment of an untrusted
-// author drops out, as in Complete. Only a protocol comment of another author costs a trust check.
+// legacy 🤖 Parked of login (no `stays: controller`), as decide would see it (ownLegacyParkedBy):
+// a protocol comment of an untrusted author drops out, as in Complete. Only a protocol comment of
+// another author costs a trust check.
 func readOwnParked(ctx context.Context, f forge.Forge, issue int, login string, trust *Trust) (bool, error) {
+	return ownParkedFrom(ctx, f, issue, login, trust.Trusted, ownLegacyParkedBy)
+}
+
+// OwnParked reports whether the last protocol comment of issue is any 🤖 Parked of login, also
+// one that stays on Controller (the contradiction check asks for exactly that). It is for a caller
+// that holds a trust check as a function (the server's overview.Trusted) and not a *Trust.
+func OwnParked(ctx context.Context, f forge.Forge, issue int, login string, trusted func(ctx context.Context, login string) (bool, error)) (bool, error) {
+	return ownParkedFrom(ctx, f, issue, login, trusted, ownParkedBy)
+}
+
+// ownParkedFrom reads the trusted protocol comments of issue and applies match to them.
+func ownParkedFrom(ctx context.Context, f forge.Forge, issue int, login string, trusted func(ctx context.Context, login string) (bool, error), match func([]parsed, string) bool) (bool, error) {
 	all, err := f.Comments(ctx, issue)
 	if err != nil {
 		return false, err
@@ -413,7 +437,7 @@ func readOwnParked(ctx context.Context, f forge.Forge, issue int, login string, 
 			continue
 		}
 		if pc.Author != login {
-			ok, err := trust.Trusted(ctx, pc.Author)
+			ok, err := trusted(ctx, pc.Author)
 			if err != nil {
 				return false, err
 			}
@@ -423,7 +447,7 @@ func readOwnParked(ctx context.Context, f forge.Forge, issue int, login string, 
 		}
 		kept = append(kept, Comment{ID: pc.ID, Author: pc.Author, Body: pc.Body, CreatedAt: pc.CreatedAt})
 	}
-	return ownParkedBy(headers(Item{Comments: kept}), login), nil
+	return match(headers(Item{Comments: kept}), login), nil
 }
 
 // known is status, or "" for a status option that [forge.board] status_options does not list:
@@ -466,7 +490,7 @@ func setRoborev(ctx context.Context, f forge.Forge, prs []forge.PR, trust *Trust
 		// On GitHub a PR is an issue too, so its comments are those of its number. On
 		// GitLab a merge request has its own numbering, and the number would read the
 		// notes of another issue: the roborev state stays zero there.
-		if !mergeCandidate(pr) || f.Kind() != "github" {
+		if !MergeCandidate(pr) || f.Kind() != "github" {
 			continue
 		}
 		prc, err := f.Comments(ctx, pr.Number)
@@ -520,7 +544,7 @@ func trustedComments(ctx context.Context, f forge.Forge, slug string, issue int,
 // comments, on GitHub only; the PRs of Pre stay untouched. Every item gets its PrioWeight here
 // (prioWeights), not in Prepare: a tick that is not due never reads the weights.
 func Complete(ctx context.Context, f forge.Forge, pre Pre, trust *Trust, tokenLogin string, log io.Writer, now time.Time) (Snapshot, error) {
-	weights, err := prioWeights(ctx, f, pre)
+	prio, err := prioWeights(ctx, f, pre)
 	if err != nil {
 		return Snapshot{}, err
 	}
@@ -532,7 +556,8 @@ func Complete(ctx context.Context, f forge.Forge, pre Pre, trust *Trust, tokenLo
 		}
 	}
 	for _, it := range pre.Items {
-		it.PrioWeight = weights[it.Issue]
+		it.PrioWeight = prio.weights[it.Issue]
+		it.OpenMilestone, it.RepoMilestones = prio.openMilestone[it.Issue], prio.repoMilestones
 		if hasRun[it.Issue] {
 			it.PRs = slices.Clone(it.PRs)
 			if err := setRoborev(ctx, f, it.PRs, trust); err != nil {

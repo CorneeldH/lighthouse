@@ -8,7 +8,8 @@ Showing more than one item. The choice is between a card per thing, a list, and 
 
 - **A card is one thing** (UI-17): a panel with its own title and its own content, such as one
   run, one question, or one panel of the controller. Use the shadcn `Card` from
-  `src/components/ui/card.tsx`, on `surface-raised`, outlined with `outline-variant`, no shadow.
+  `src/components/ui/card.tsx`, on `surface-raised`, without a border or a shadow: the card separates from the page by its surface. A card inside a panel takes `surface`, a recess in
+  the raised panel, as the Priorities cards do.
 - **A list** for many items of the same kind: rows inside one card, separated by
   `outline-variant` or by space. Do not wrap each row in its own card.
 - **A table** when the items share columns the reader compares (see [`data.md`](data.md)), and for
@@ -23,11 +24,10 @@ Showing more than one item. The choice is between a card per thing, a list, and 
 
 ## Example from lighthouse
 
-`Panel.tsx` is the card of the Controller tab: one panel, one subject (open questions, returned
-issues, running runs). Inside it, `QuestionList.tsx` and `ReturnedList.tsx` are lists, not cards
+`Panel.tsx` is the card of the Machine strip blocks: one panel, one subject (open questions, returned
+issues, running runs). Inside it, `Stack.tsx` is a list, not cards
 per item. Today the panel carries a coloured icon tile from `tone.ts`; that tile is decoration and
-becomes `neutral` (UI-22), and the count pill becomes `neutral`. The Backlog view in Priorities is
-a ranking, so it is a table of rows.
+becomes `neutral` (UI-22), and the count pill becomes `neutral`.
 
 ## Rules touched
 

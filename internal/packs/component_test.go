@@ -3,6 +3,7 @@ package packs
 import (
 	"io/fs"
 	"reflect"
+	"slices"
 	"sort"
 	"strings"
 	"testing"
@@ -234,13 +235,46 @@ func TestCoreLevelsTable(t *testing.T) {
 	if _, ok := f.Levels["strict"].Components["vuln-scan"]; ok {
 		t.Error("strict names vuln-scan: it must be on")
 	}
-	if len(f.Levels["strict"].Components) != 0 {
-		t.Errorf("strict components = %v, want none", f.Levels["strict"].Components)
-	}
 	for _, c := range []string{"skill:review-spec", "skill:review-plan"} {
 		if f.Levels["standard"].Components[c] != levels.StandOff || f.Levels["strict"].Components[c] == levels.StandOff {
 			t.Errorf("%s should be off at standard and on at strict", c)
 		}
+	}
+}
+
+// Red when a level of the core ladder does not name sensitive-refs at off: a component no table
+// names is on, and only [components] in lighthouse.toml may turn this one on.
+func TestSensitiveRefsOffInEveryLevel(t *testing.T) {
+	f := shipped(t)[corePackage].Levels
+	for _, level := range f.Order {
+		if got := f.Levels[level].Components[sensitiveRefs]; got != levels.StandOff {
+			t.Errorf("%s %s = %q, want off", level, sensitiveRefs, got)
+		}
+	}
+}
+
+// weakeningCheck is the log-only hook that counts weakened tests; next to sensitiveRefs, which
+// is off everywhere, it is the one component strict names.
+const (
+	weakeningCheck = "test-weakening-check"
+	sensitiveRefs  = "sensitive-refs"
+)
+
+// Red when test-weakening-check is not at log in every level, is a core gate, or strict names more
+// than it and sensitive-refs at off.
+func TestWeakeningCheckIsLogInEveryLevel(t *testing.T) {
+	f := shipped(t)["core"].Levels
+	want := map[string]levels.Stand{weakeningCheck: levels.StandLog, sensitiveRefs: levels.StandOff}
+	if got := f.Levels["strict"].Components; !reflect.DeepEqual(got, want) {
+		t.Errorf("strict components = %v, want %v", got, want)
+	}
+	for _, level := range f.Order {
+		if got := f.Levels[level].Components[weakeningCheck]; got != levels.StandLog {
+			t.Errorf("%s %s = %q, want log", level, weakeningCheck, got)
+		}
+	}
+	if slices.Contains(levels.CoreGates, weakeningCheck) {
+		t.Errorf("%s is a core gate: it never blocks", weakeningCheck)
 	}
 }
 
@@ -255,19 +289,41 @@ func TestScriptOwnersTable(t *testing.T) {
 		}
 	}
 	want := map[string]string{
-		"scripts/gate_python.py":              "base",
-		"scripts/quality/__init__.py":         "base",
-		"scripts/quality/baseline.py":         "base",
-		"scripts/quality/diffcov.py":          "base",
-		"scripts/quality/gitenv.py":           "base",
-		"scripts/quality/prcov.py":            "base",
-		"scripts/quality/prcov_issues.py":     "base",
-		"scripts/quality/ratchet.py":          "base",
-		"scripts/quality/repeated_strings.py": "base",
-		"scripts/shellcheck-repo.sh":          "shell-lint-check",
-		"scripts/lib/shellcheck-bin.sh":       "shell-lint-check",
-		"scripts/psscriptanalyzer-repo.ps1":   "powershell-lint-check",
-		"scripts/secret-scan-block.sh":        "secret-scan",
+		"scripts/demo_video/assets/eu-ai-label.svg":              "base",
+		"scripts/demo_video/captions.py":                         "base",
+		"scripts/demo_video/demo_video.py":                       "base",
+		"scripts/demo_video/demo_video.py.lock":                  "base",
+		"scripts/demo_video/example/application/record.py":       "base",
+		"scripts/demo_video/example/application/site/index.html": "base",
+		"scripts/demo_video/example/application/story.md":        "base",
+		"scripts/demo_video/example/platform/record.py":          "base",
+		"scripts/demo_video/example/platform/site/index.html":    "base",
+		"scripts/demo_video/example/platform/story.md":           "base",
+		"scripts/demo_video/hashing.py":                          "base",
+		"scripts/demo_video/montage.py":                          "base",
+		"scripts/demo_video/recorder.py":                         "base",
+		"scripts/demo_video/ruff.toml":                           "base",
+		"scripts/demo_video/shots.py":                            "base",
+		"scripts/demo_video/stage.py":                            "base",
+		"scripts/demo_video/story.py":                            "base",
+		"scripts/demo_video/timing.py":                           "base",
+		"scripts/demo_video/verify.py":                           "base",
+		"scripts/demo_video/viewer.py":                           "base",
+		"scripts/demo_video/voice.py":                            "base",
+		"scripts/gate_python.py":                                 "base",
+		"scripts/quality/__init__.py":                            "base",
+		"scripts/quality/baseline.py":                            "base",
+		"scripts/quality/diffcov.py":                             "base",
+		"scripts/quality/gitenv.py":                              "base",
+		"scripts/quality/prcov.py":                               "base",
+		"scripts/quality/prcov_issues.py":                        "base",
+		"scripts/quality/ratchet.py":                             "base",
+		"scripts/quality/repeated_strings.py":                    "base",
+		"scripts/ruff.toml":                                      "base",
+		"scripts/shellcheck-repo.sh":                             "shell-lint-check",
+		"scripts/lib/shellcheck-bin.sh":                          "shell-lint-check",
+		"scripts/psscriptanalyzer-repo.ps1":                      "powershell-lint-check",
+		"scripts/secret-scan-block.sh":                           "secret-scan",
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("script owners = %v, want %v", got, want)

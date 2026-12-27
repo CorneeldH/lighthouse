@@ -6,6 +6,8 @@ requires-python = ">=3.11"
 
 [dependency-groups]
 dev = [
+    "httpx>=0.29.0",
+    "playwright>=1.59",
     "pytest>=9.2.0",
     "pytest-xdist>=3.9.0",
 ]
@@ -14,7 +16,7 @@ dev = [
 package = false
 
 [tool.pytest.ini_options]
-testpaths = ["tests/pack/python"]
+testpaths = ["tests/pack/python", "tests/pack/demo_video"]
 pythonpath = ["."]
 # One conftest module name now that tests/pack has no __init__.py (#481); needs pytest >= 8.1.
 consider_namespace_packages = true

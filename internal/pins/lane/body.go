@@ -179,12 +179,18 @@ const toolSteps = `Zo hoog je deze pin op (uitleg: docs/pins.md, sectie "Een pin
 `
 
 // RenderToolPRBody is the body of the draft pull request that raises a plugin or tool pin from
-// from to to. It begins with `No issue:` (the shape pr-create-gate wants), never carries a
-// closing keyword, and shows the releases only inside fences, cut to MaxExcerpt and MaxBody like the other bodies.
-func RenderToolPRBody(marker, name, from, to string, rels []forge.Release, compareURL string) string {
+// from to to. It begins with `Refs #<checkIssue>` when the pin has an open integration check
+// issue (checkIssue > 0), and with `No issue:` otherwise (the shapes pr-create-gate wants); it
+// never carries a closing keyword, and shows the releases only inside fences, cut to MaxExcerpt
+// and MaxBody like the other bodies.
+func RenderToolPRBody(marker, name, from, to string, rels []forge.Release, compareURL string, checkIssue int) string {
 	var b strings.Builder
 	link := safeURL(compareURL)
-	b.WriteString("No issue: automatische upstream-update van een pin, geen issue.\n\n")
+	if checkIssue > 0 {
+		fmt.Fprintf(&b, "Refs #%d — automatische upstream-update van een pin; de integratiecontrole staat in dat issue en gebeurt bij voorkeur vóór de merge, ze blokkeert de merge niet.\n\n", checkIssue)
+	} else {
+		b.WriteString("No issue: automatische upstream-update van een pin, geen issue.\n\n")
+	}
 	b.WriteString(marker + "\n\n")
 	b.WriteString(toolSteps + "\n")
 	b.WriteString(Fence(fmt.Sprintf("Pin: %s\nHuidig: %s\nUpstream: %s", cut(name, 200), cut(from, 200), cut(to, 200))) + "\n\n")

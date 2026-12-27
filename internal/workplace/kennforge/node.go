@@ -68,6 +68,14 @@ func (a *Adapter) serveGone(ctx context.Context, err error, id, what string) err
 	return fmt.Errorf("%s: %v; hub: %v: %w", what, ne, herr, workplace.ErrUncertain)
 }
 
+// wirePermissionMode maps the explicit "auto" to "", so the key stays out of the request.
+func wirePermissionMode(mode string) string {
+	if mode == "auto" {
+		return ""
+	}
+	return mode
+}
+
 // launchCleanupTimeout bounds the DELETE carrier after a launch that may have written it.
 const launchCleanupTimeout = 10 * time.Second
 
@@ -82,7 +90,7 @@ func (a *Adapter) launch(ctx context.Context, n *NodeClient, id string, l workpl
 	_, err = n.Launch(ctx, id, nodeapi.LaunchRequest{
 		Repo: l.Repo, Issue: l.Issue, SessionID: l.SessionID, Mode: l.Mode, Profile: l.Profile,
 		Prompt: l.Prompt, Native: l.Native, MCPConfig: l.MCPConfig, Instructions: string(instr),
-		Tools: l.Tools, Deny: l.Deny,
+		Tools: l.Tools, Deny: l.Deny, PermissionMode: wirePermissionMode(l.PermissionMode),
 	})
 	if err == nil {
 		return nil

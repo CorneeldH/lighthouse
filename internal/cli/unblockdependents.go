@@ -71,7 +71,9 @@ func newUnblockCommand(o *forgeOpener) *cobra.Command {
 			case err != nil:
 				code, lines = 1, unblock.NotOpened(issue, err)
 			default:
-				code, lines = unblock.Run(cmd.Context(), f, repo.Slug, issue, label, dryRun)
+				l := repo.Labels
+				l.BlockedIssue = label
+				code, lines = unblock.Run(cmd.Context(), f, repo.Slug, issue, l, dryRun)
 			}
 			if err := unblock.Write(cmd.OutOrStdout(), lines); err != nil {
 				return err

@@ -97,6 +97,9 @@ func TestHookRegistrations(t *testing.T) {
 		{"PostToolUseFailure", "Bash", "run.sh bash-write-check post", 120},
 		{"PreToolUse", "Bash", "run.sh pr-create-gate", 15},
 		{"PreToolUse", "Bash", "run.sh workflow-push-gate", 30},
+		{"PreToolUse", "Bash", "run.sh test-weakening-check pre", 15},
+		{"PostToolUse", "Bash", "run.sh test-weakening-check post", 30},
+		{"PostToolUseFailure", "Bash", "run.sh test-weakening-check post", 30},
 	}
 	for _, tc := range cases {
 		t.Run(tc.event+" "+tc.script, func(t *testing.T) {
@@ -190,9 +193,13 @@ const minimalToml = "[project]\nlanguage = \"en\"\n\n[forge]\nkind = \"github\"\
 
 // editPayload is the payload of a hook on an Edit of path.
 func editPayload(event, path, cwd string) map[string]any {
+	return toolPayload(event, "Edit", cwd, map[string]string{"file_path": path})
+}
+
+// toolPayload is the payload of a tool event: session s1, the tool and its input.
+func toolPayload(event, tool, cwd string, input map[string]string) map[string]any {
 	return map[string]any{
-		"hook_event_name": event, "tool_name": "Edit", "cwd": cwd,
-		"tool_input": map[string]string{"file_path": path},
+		"hook_event_name": event, "session_id": "s1", "tool_name": tool, "cwd": cwd, "tool_input": input,
 	}
 }
 
@@ -204,10 +211,7 @@ func editPayload(event, path, cwd string) map[string]any {
 func minimalPayload(t *testing.T, r registration, project, worktree string) map[string]any {
 	t.Helper()
 	bash := func(command string) map[string]any {
-		return map[string]any{
-			"hook_event_name": r.event, "session_id": "s1", "tool_name": "Bash", "cwd": worktree,
-			"tool_input": map[string]string{"command": command},
-		}
+		return toolPayload(r.event, "Bash", worktree, map[string]string{"command": command})
 	}
 	switch hook := r.hook(); hook {
 	case "worktree-check":
@@ -237,9 +241,12 @@ func minimalPayload(t *testing.T, r registration, project, worktree string) map[
 			"hook_event_name": r.event, "session_id": "s1", "cwd": worktree,
 			"notification_type": "permission_prompt", "message": "Claude needs your permission to use Write",
 		}
-	case "main-commit-gate", "commit-test-gate", "no-verify-check":
+	case "main-commit-gate", "commit-test-gate", "no-verify-check", "test-weakening-check":
 		return bash("git commit -m x")
-	case "level-check", "telemetry-collect-check":
+	case "level-check", "telemetry-collect-check", "session-chain-check":
+		if r.event == "PreToolUse" {
+			return toolPayload(r.event, "Skill", worktree, map[string]string{"skill": "lighthouse-review-spec"})
+		}
 		return map[string]any{"hook_event_name": r.event, "session_id": "s1", "cwd": worktree, "source": "startup"}
 	case "workflow-push-gate":
 		// origin/main gives the range a start, so the push of a branch without workflows passes.
@@ -277,8 +284,8 @@ func TestEveryRegistrationRunsUnderMinimalConfig(t *testing.T) {
 	slices.Sort(hooks)
 	wantHooks := []string{
 		"bash-write-check", "code-language-check", "commit-test-gate", "level-check", "main-commit-gate",
-		"md-link-check", "memory-gate", "no-verify-check", "permission-check", "pr-create-gate", "telemetry-collect-check",
-		"usage-gate", "workflow-push-gate", "worktree-check",
+		"md-link-check", "memory-gate", "no-verify-check", "permission-check", "pr-create-gate", "session-chain-check", "telemetry-collect-check",
+		"test-weakening-check", "usage-gate", "workflow-push-gate", "worktree-check",
 	}
 	if !slices.Equal(hooks, wantHooks) {
 		t.Fatalf("registered hooks = %q, want %q: give a new one a payload in minimalPayload", hooks, wantHooks)

@@ -4,9 +4,10 @@ import { EmptyState } from '@/components/EmptyState'
 import { forgeErrorText, type TelemetryFilter } from '@/lib/api'
 import { useTelemetryTimeline } from '@/lib/queries'
 import { money } from './format'
+import { groupWeeks } from './weekRows'
 
-const W = 640
-const H = 180
+const W = 1200
+const H = 240
 const PAD = { top: 16, right: 12, bottom: 28, left: 12 }
 const PLOT_W = W - PAD.left - PAD.right
 const PLOT_H = H - PAD.top - PAD.bottom
@@ -54,7 +55,7 @@ export function TimelineView({ filter }: { filter: TelemetryFilter }): JSX.Eleme
             role="img"
             aria-label="Cost per week as bars and questions per week as a line"
             viewBox={`0 0 ${W} ${H}`}
-            className="w-full max-w-3xl text-foreground"
+            className="w-full text-foreground"
           >
             <line x1={PAD.left} x2={W - PAD.right} y1={PAD.top + PLOT_H} y2={PAD.top + PLOT_H} stroke="currentColor" strokeOpacity={0.3} />
             {weeks.map((w, i) =>
@@ -147,13 +148,19 @@ export function TimelineView({ filter }: { filter: TelemetryFilter }): JSX.Eleme
               </tr>
             </thead>
             <tbody>
-              {weeks.map((w) => (
-                <tr key={w.start}>
-                  <th scope="row" className="pr-4 font-normal">{w.start}</th>
-                  <td className="pr-4">{cell(w.closed)}</td>
-                  <td>{cell(w.recovered)}</td>
-                </tr>
-              ))}
+              {groupWeeks(weeks).map((r) =>
+                r.kind === 'quiet' ? (
+                  <tr key={r.from} className="text-muted-foreground">
+                    <th scope="row" colSpan={3} className="font-normal text-left">{r.label}</th>
+                  </tr>
+                ) : (
+                  <tr key={r.week.start}>
+                    <th scope="row" className="pr-4 font-normal">{r.week.start}</th>
+                    <td className="pr-4">{cell(r.week.closed)}</td>
+                    <td>{cell(r.week.recovered)}</td>
+                  </tr>
+                ),
+              )}
             </tbody>
           </table>
           {markers.length > 0 && (

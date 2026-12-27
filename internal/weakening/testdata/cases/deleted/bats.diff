@@ -1,0 +1,8 @@
+abcdef0123456789abcdef0123456789abcdef01
+diff --git a/test/x.bats b/test/x.bats
+index 1111111..2222222 100644
+--- a/test/x.bats
++++ b/test/x.bats
+@@ -1,2 +0,0 @@
+-@test "first thing" {
+-@test "second" {

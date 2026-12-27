@@ -12,7 +12,7 @@ import {
 // UI-31: a multi-select filter with more options than this is a dropdown, not a row of chips.
 export const FILTER_CHIP_LIMIT = 5
 
-export const HEADING = 'text-2xs font-semibold uppercase tracking-wider text-muted-foreground'
+const HEADING = 'text-2xs font-semibold uppercase tracking-wider text-muted-foreground'
 
 export interface FilterOption {
   key: string

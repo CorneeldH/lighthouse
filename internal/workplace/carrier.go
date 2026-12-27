@@ -50,8 +50,67 @@ type Carrier struct {
 	Env       map[string]string `json:"env"`
 	// Unset are the variables the target removes from the agent's environment before it starts
 	// it, sorted; absent for a run that removes none.
-	Unset     []string `json:"unset,omitempty"`
-	CreatedAt string   `json:"created_at"`
+	Unset []string `json:"unset,omitempty"`
+	// MemoryMax is the memory limit of the agent's unit as a systemd size ("8G"); absent when
+	// host.toml sets none. A target that does not know the field ignores it.
+	MemoryMax string `json:"memory_max,omitempty"`
+	CreatedAt string `json:"created_at"`
+}
+
+// carrierPermissionMode returns the --permission-mode value of l: auto, or bypassPermissions
+// when no deny list travels with it.
+func carrierPermissionMode(l LaunchSpec) (string, error) {
+	switch l.PermissionMode {
+	case "", "auto":
+		return "auto", nil
+	case "bypassPermissions":
+		if len(l.Deny) > 0 {
+			return "", fmt.Errorf("carrier: permission mode %q cannot be combined with a deny list", l.PermissionMode)
+		}
+		return l.PermissionMode, nil
+	}
+	return "", fmt.Errorf("carrier: permission mode %q is neither auto nor bypassPermissions", l.PermissionMode)
+}
+
+// carrierMemoryMax is the systemd size of a limit in GiB: "" for none (0), an error for a negative one.
+func carrierMemoryMax(gb int) (string, error) {
+	switch {
+	case gb < 0:
+		return "", fmt.Errorf("carrier: memory limit %d GiB is negative", gb)
+	case gb == 0:
+		return "", nil
+	}
+	return fmt.Sprintf("%dG", gb), nil
+}
+
+// carrierUnset is names sorted without doubles; a name that is no environment variable name is an
+// error.
+func carrierUnset(names []string) ([]string, error) {
+	var unset []string
+	for _, name := range names {
+		if !envNamePattern.MatchString(name) {
+			return nil, fmt.Errorf("carrier: unset %q is no environment variable name", name)
+		}
+		unset = append(unset, name)
+	}
+	slices.Sort(unset)
+	return slices.Compact(unset), nil
+}
+
+// carrierAllow is the --allowedTools flag of the allow rules: none without rules, else one flag
+// joined with "=" and commas like --disallowedTools, beside pluginCacheReadRule (two flags both
+// apply; a joined list too, proven for #1082). A rule that is empty or holds a comma or a NUL byte
+// would split or widen the rule once joined: an error.
+func carrierAllow(rules []string) ([]string, error) {
+	if len(rules) == 0 {
+		return nil, nil
+	}
+	for _, r := range rules {
+		if r == "" || strings.ContainsAny(r, ",\x00") {
+			return nil, fmt.Errorf("carrier: allow rule %q is empty or holds a comma or NUL byte", r)
+		}
+	}
+	return []string{"--allowedTools=" + strings.Join(rules, ",")}, nil
 }
 
 // NewCarrier validates l and builds the carrier for it.
@@ -78,16 +137,19 @@ func NewCarrier(l LaunchSpec, stateDir string, now time.Time) (Carrier, error) {
 	if !filepath.IsAbs(stateDir) {
 		return Carrier{}, fmt.Errorf("carrier: state dir %q is not absolute", stateDir)
 	}
-	var unset []string
-	for _, name := range l.Unset {
-		if !envNamePattern.MatchString(name) {
-			return Carrier{}, fmt.Errorf("carrier: unset %q is no environment variable name", name)
-		}
-		unset = append(unset, name)
+	mode, err := carrierPermissionMode(l)
+	if err != nil {
+		return Carrier{}, err
 	}
-	slices.Sort(unset)
-	unset = slices.Compact(unset)
-	args := []string{"--permission-mode", "auto", "--strict-mcp-config", pluginCacheReadRule}
+	unset, err := carrierUnset(l.Unset)
+	if err != nil {
+		return Carrier{}, err
+	}
+	allow, err := carrierAllow(l.Allow)
+	if err != nil {
+		return Carrier{}, err
+	}
+	args := append([]string{"--permission-mode", mode, "--strict-mcp-config", pluginCacheReadRule}, allow...)
 	if len(l.Tools) > 0 {
 		// Evidence, claude 2.1.316: the CLI accepts --tools (`claude --tools=Read --help` runs, an
 		// unknown flag fails with "unknown option"), and `claude --help` printed "--tools <tools...>
@@ -123,6 +185,10 @@ func NewCarrier(l LaunchSpec, stateDir string, now time.Time) (Carrier, error) {
 	if len(unset) > 0 {
 		version = CarrierVersionUnset
 	}
+	memoryMax, err := carrierMemoryMax(l.MemoryMaxGB)
+	if err != nil {
+		return Carrier{}, err
+	}
 	return Carrier{
 		Version: version, Repo: l.Repo, Issue: l.Issue,
 		SessionID: l.SessionID, Mode: l.Mode, Profile: l.Profile,
@@ -132,6 +198,7 @@ func NewCarrier(l LaunchSpec, stateDir string, now time.Time) (Carrier, error) {
 			"LIGHTHOUSE_STATE_DIR":      stateDir,
 		},
 		Unset:     unset,
+		MemoryMax: memoryMax,
 		CreatedAt: now.UTC().Format(time.RFC3339),
 	}, nil
 }

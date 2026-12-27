@@ -84,36 +84,52 @@ func TestExecutePlainError(t *testing.T) {
 	}
 }
 
-// Classification: cli-output. Fails when architecture or compare-reviewers stops being hidden from
-// the root help, or its Short stops saying it is for the lighthouse repo only.
+// Classification: cli-output. Fails when compare-reviewers stops being hidden from the root help,
+// or its Short stops saying it is for the lighthouse repo only.
 func TestLighthouseOnlyCommandsAreHidden(t *testing.T) {
 	var o, e bytes.Buffer
 	root := NewRoot(strings.NewReader(""), &o, &e)
-	names := []string{"architecture", "compare-reviewers"}
-	for _, name := range names {
-		cmd, _, err := root.Find([]string{name})
-		if err != nil || cmd.Name() != name {
-			t.Fatalf("%s: found %v, err %v", name, cmd, err)
-		}
-		if !cmd.Hidden {
-			t.Errorf("%s: Hidden = false", name)
-		}
-		if !strings.Contains(strings.ToLower(cmd.Short), "lighthouse repo") {
-			t.Errorf("%s: Short %q does not name the lighthouse repo", name, cmd.Short)
-		}
+	const name = "compare-reviewers"
+	cmd, _, err := root.Find([]string{name})
+	if err != nil || cmd.Name() != name {
+		t.Fatalf("%s: found %v, err %v", name, cmd, err)
 	}
+	if !cmd.Hidden {
+		t.Errorf("%s: Hidden = false", name)
+	}
+	if !strings.Contains(strings.ToLower(cmd.Short), "lighthouse repo") {
+		t.Errorf("%s: Short %q does not name the lighthouse repo", name, cmd.Short)
+	}
+	if help := rootHelp(); strings.Contains(help, "\n  "+name+" ") {
+		t.Errorf("--help lists %s", name)
+	}
+}
 
-	var ho, he bytes.Buffer
-	fresh := NewRoot(strings.NewReader(""), &ho, &he)
-	fresh.SetArgs([]string{"--help"})
-	execute(fresh, &he)
-	help := ho.String() + he.String()
-	if !strings.Contains(help, "\n  version ") {
-		t.Fatalf("help lists no commands in the expected format: %q", help)
+// rootHelp is the output of `lighthouse --help`.
+func rootHelp() string {
+	var o, e bytes.Buffer
+	root := NewRoot(strings.NewReader(""), &o, &e)
+	root.SetArgs([]string{"--help"})
+	execute(root, &e)
+	return o.String() + e.String()
+}
+
+// Classification: cli-output. Fails when architecture is hidden again, or its Short says it is for
+// the lighthouse repo only, or the root help stops listing it.
+func TestArchitectureIsVisible(t *testing.T) {
+	var o, e bytes.Buffer
+	cmd, _, err := NewRoot(strings.NewReader(""), &o, &e).Find([]string{"architecture"})
+	if err != nil || cmd.Name() != "architecture" {
+		t.Fatalf("found %v, err %v", cmd, err)
 	}
-	for _, name := range names {
-		if strings.Contains(help, "\n  "+name+" ") {
-			t.Errorf("--help lists %s", name)
-		}
+	if cmd.Hidden {
+		t.Error("architecture is Hidden")
+	}
+	if strings.Contains(strings.ToLower(cmd.Short), "lighthouse repo") {
+		t.Errorf("Short %q names the lighthouse repo", cmd.Short)
+	}
+	help := rootHelp()
+	if !strings.Contains(help, "\n  version ") || !strings.Contains(help, "\n  architecture ") {
+		t.Errorf("--help does not list architecture: %q", help)
 	}
 }

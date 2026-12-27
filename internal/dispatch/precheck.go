@@ -156,24 +156,15 @@ func SaveDeferred(ctx context.Context, db *sql.DB, repo string, defers []Action,
 // boundaries; activity or a note from before the start only adds a wake that decides nothing.
 // A push row runs no session: its one boundary is the push timeout (PushTimeout) after its start.
 // It stays after the pusher marked the push: a pushed row without a PR goes back at that moment.
+// A decision row runs no session either: its one boundary is the end of its time limit.
 func Boundaries(d hostconfig.Dispatch, open []runs.OpenRun, states map[int64]RunState, markers []park.Marker, now time.Time) []time.Time {
 	var out []time.Time
 	for _, r := range open {
-		if r.Command == cmdPush {
-			out = append(out, r.StartedAt.Add(PushTimeout(d)))
+		if at, ok := processlessBoundary(d, r); ok {
+			out = append(out, at)
 			continue
 		}
-		out = append(out, runLimit(d, r), r.StartedAt.Add(d.MaxWait))
-		s := states[r.ID]
-		switch {
-		case s.Transcript != nil:
-			out = append(out, s.Transcript.LastEvent.Add(d.MaxWait))
-		case !s.SessionAt.IsZero():
-			out = append(out, s.SessionAt.Add(d.MaxWait))
-		}
-		if s.Permission != nil {
-			out = append(out, s.Permission.At.Add(d.MaxWait))
-		}
+		out = append(out, sessionBoundaries(d, r, states[r.ID])...)
 	}
 	for _, m := range markers {
 		if reset, ok := m.Reset(); ok {
@@ -185,6 +176,26 @@ func Boundaries(d hostconfig.Dispatch, open []runs.OpenRun, states map[int64]Run
 		for _, back := range []int{0, 1} {
 			out = append(out, time.Date(y, m, day-back, start.h, start.m, 0, 0, now.Location()))
 		}
+	}
+	return out
+}
+
+// sessionBoundaries are the moments of one session run: its time limit, MaxWait after its start,
+// its last activity and its permission prompt, and the end of the grace age of an inactive unit.
+func sessionBoundaries(d hostconfig.Dispatch, r runs.OpenRun, s RunState) []time.Time {
+	out := []time.Time{runLimit(d, r), r.StartedAt.Add(d.MaxWait)}
+	switch {
+	case s.Transcript != nil:
+		out = append(out, s.Transcript.LastEvent.Add(d.MaxWait))
+	case !s.SessionAt.IsZero():
+		out = append(out, s.SessionAt.Add(d.MaxWait))
+	}
+	if s.Permission != nil {
+		out = append(out, s.Permission.At.Add(d.MaxWait))
+	}
+	if s.UnitStopped() {
+		// An inactive unit measured within its first minute counts only after unitGraceAge.
+		out = append(out, r.StartedAt.Add(unitGraceAge))
 	}
 	return out
 }
@@ -264,4 +275,17 @@ func LoadIdle(ctx context.Context, db *sql.DB, repo string) (map[int]int, error)
 		return nil, fmt.Errorf("dispatch: idle counts %s: %w", repo, err)
 	}
 	return counts, nil
+}
+
+// processlessBoundary is the one boundary of an open run that runs no session: the push timeout
+// after the start of a push row, the end of the time limit of a decision row. ok is false for
+// every other run.
+func processlessBoundary(d hostconfig.Dispatch, r runs.OpenRun) (time.Time, bool) {
+	switch r.Command {
+	case cmdPush:
+		return r.StartedAt.Add(PushTimeout(d)), true
+	case cmdDecision:
+		return runLimit(d, r), true
+	}
+	return time.Time{}, false
 }

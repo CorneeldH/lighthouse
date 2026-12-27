@@ -162,5 +162,6 @@ describe('web/DESIGN.md and the patterns', () => {
     const files = walk('.', (f) => f.endsWith('.md'))
     const problems = files.flatMap((f) => linkProblems(resolvePath(ROOT, f), read(f), existsSync))
     expect(problems).toEqual([])
-  })
+    // The recursive listing also walks node_modules before the filter; on a loaded CI runner that exceeds the 5s default.
+  }, 30_000)
 })

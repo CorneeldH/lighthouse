@@ -50,3 +50,17 @@ Command-cel. Lukt de fetch niet, of ontbreekt `forge.repo`, dan is de rij niet m
 Zonder `--before-pr` draait `ui_setup` eenmaal vóór de eerste UI-rij, elk commando met een
 deadline van 900 s. Ontbreekt of faalt de setup, dan zijn de UI-rijen niet meetbaar, nooit
 "klopt niet". `close-issue` behandelt een plaatje zonder deze herkomst als geen bewijs.
+
+## In deze repo
+
+Lighthouse zet `[evidence]` zelf aan, met de Playwright-tests onder `web/e2e` (#1015). Elke
+bewijsrij draait vanuit de root van de werkboom; `npm --prefix web` draait het e2e-script in
+`web/`, dus `LIGHTHOUSE_BIN` staat relatief aan die map. `ui_setup` installeert de pakketten,
+bouwt de SPA en de binary `lighthouse` in de root (gitignored) en installeert Chromium. Een UI-rij
+noemt één testbestand:
+
+```text
+env LIGHTHOUSE_BIN=../lighthouse npm --prefix web run e2e -- web/e2e/<naam>.e2e.ts
+```
+
+Die test schrijft tijdens de run één PNG, en die geeft je aan `lighthouse evidence publish`.

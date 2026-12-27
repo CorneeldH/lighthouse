@@ -1029,3 +1029,150 @@ func TestEvidenceUIKeysAreKnown(t *testing.T) {
 		t.Errorf("Lookup without [evidence] = %v, want ErrNotSet", err)
 	}
 }
+
+func TestDemoVideoKeysDefaultAndOverride(t *testing.T) {
+	c, err := Parse([]byte("[project]\nlanguage = \"nl\"\n"), "lighthouse.toml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for key, want := range map[string]string{
+		"demo_video.dir":      "demo-videos",
+		"demo_video.voice_id": "gCJROUe9eMZaWlhNj1z0",
+		"demo_video.model_id": "eleven_v4",
+	} {
+		if got, err := Lookup(c, key); err != nil || got != want {
+			t.Errorf("Lookup(%s) = %v, %v; want %q", key, got, err, want)
+		}
+	}
+	c, err = Parse([]byte("[demo_video]\ndir = \"v\"\n"), "lighthouse.toml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := Lookup(c, "demo_video.dir"); err != nil || got != "v" {
+		t.Errorf("Lookup(demo_video.dir) = %v, %v; want v", got, err)
+	}
+	_, err = Parse([]byte("[demo_video]\nnope = 1\n"), "lighthouse.toml")
+	if err == nil || err.Error() != "lighthouse.toml: unknown key demo_video.nope" {
+		t.Errorf("Parse error = %v, want the unknown-key error naming demo_video.nope", err)
+	}
+}
+
+// Classification: fails when the default of ci.test_duration_warn_minutes drifts from 4, "inf"
+// stops switching the check off, or a value of zero or below stops being an error.
+func TestWarnMinutes(t *testing.T) {
+	tests := []struct {
+		name    string
+		src     string
+		want    float64
+		off     bool
+		wantErr bool
+	}{
+		{"default", "", 4, false, false},
+		{"set", "[ci]\ntest_duration_warn_minutes = 7\n", 7, false, false},
+		{"inf", "[ci]\ntest_duration_warn_minutes = \"inf\"\n", 0, true, false},
+		{"zero", "[ci]\ntest_duration_warn_minutes = 0\n", 0, false, true},
+		{"negative", "[ci]\ntest_duration_warn_minutes = -1\n", 0, false, true},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			c, err := Parse([]byte("[project]\nlanguage = \"nl\"\n"+tc.src), "lighthouse.toml")
+			if err != nil {
+				t.Fatal(err)
+			}
+			got, off, err := WarnMinutes(c)
+			if (err != nil) != tc.wantErr || got != tc.want || off != tc.off {
+				t.Fatalf("WarnMinutes = %v, %v, %v; want %v, %v, err %v", got, off, err, tc.want, tc.off, tc.wantErr)
+			}
+		})
+	}
+}
+
+// Classification: fails when a string other than "inf" is accepted for the int|inf kind.
+func TestWarnMinutesRejectsOtherString(t *testing.T) {
+	_, err := Parse([]byte("[ci]\ntest_duration_warn_minutes = \"abc\"\n"), "lighthouse.toml")
+	if err == nil || !strings.Contains(err.Error(), "must be of type int|inf") {
+		t.Fatalf("err = %v", err)
+	}
+}
+
+// Classification: fails when ci.test_job_names stops being empty by default or stops returning the list.
+func TestTestJobNames(t *testing.T) {
+	c, err := Parse([]byte("[project]\nlanguage = \"nl\"\n"), "lighthouse.toml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := TestJobNames(c)
+	if err != nil || len(got) != 0 {
+		t.Fatalf("default = %v, %v", got, err)
+	}
+	c, err = Parse([]byte("[ci]\ntest_job_names = [\"go\", \"node\"]\n"), "lighthouse.toml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err = TestJobNames(c)
+	if err != nil || len(got) != 2 || got[0] != "go" || got[1] != "node" {
+		t.Fatalf("set = %v, %v", got, err)
+	}
+}
+
+const (
+	collectorAddr   = "127.0.0.1:4317"
+	collectorSecret = "Bearer test-token-not-real"
+)
+
+func TestHostCheckCollectorDownWarnsAndKeepsRC(t *testing.T) {
+	orig := probeCollector
+	t.Cleanup(func() { probeCollector = orig })
+	t.Setenv("LIGHTHOUSE_OTEL_FORWARD_AUTHORIZATION", collectorSecret)
+	body := "[otel_collector]\nforward = \"https://otel.example.invalid:4318\"\nheaders = [\"Authorization\"]\n"
+	for _, wantRC := range []int{0, 1} {
+		probed := ""
+		probeCollector = func(_ context.Context, addr string) (bool, error) {
+			probed = addr
+			return false, nil
+		}
+		rc, stderr := runHostCheckWith(t, wantRC, body)
+		if rc != wantRC || probed != collectorAddr {
+			t.Errorf("rc = %d, probed %q; want %d, %q", rc, probed, wantRC, collectorAddr)
+		}
+		if n := strings.Count(stderr, "otel-collector"); n != 1 || !strings.Contains(stderr, collectorAddr) {
+			t.Errorf("stderr = %q, want one line naming the collector and %s", stderr, collectorAddr)
+		}
+		for _, secret := range []string{collectorSecret, "otel.example.invalid"} {
+			if strings.Contains(stderr, secret) {
+				t.Errorf("stderr leaks %q: %q", secret, stderr)
+			}
+		}
+	}
+}
+
+func TestHostCheckCollectorUndecidedOrOffIsSilent(t *testing.T) {
+	orig := probeCollector
+	t.Cleanup(func() { probeCollector = orig })
+	probeCollector = func(context.Context, string) (bool, error) {
+		t.Error("probed a collector that is not enabled")
+		return false, nil
+	}
+	for name, body := range map[string]string{
+		"undecided": "",
+		"off":       "[otel_collector]\nenabled = false\n",
+	} {
+		rc, stderr := runHostCheckWith(t, 0, body)
+		if rc != 0 || stderr != "" {
+			t.Errorf("%s: rc = %d, stderr = %q; want 0 and silent", name, rc, stderr)
+		}
+	}
+}
+
+func TestHostCheckCollectorUpIsSilentAndMalformedIsOneLine(t *testing.T) {
+	orig := probeCollector
+	t.Cleanup(func() { probeCollector = orig })
+	probeCollector = func(context.Context, string) (bool, error) { return true, nil }
+	if rc, stderr := runHostCheckWith(t, 0, "[otel_collector]\n"); rc != 0 || stderr != "" {
+		t.Errorf("up: rc = %d, stderr = %q; want 0 and silent", rc, stderr)
+	}
+	rc, stderr := runHostCheckWith(t, 0, "[otel_collector]\nbogus = 1\n")
+	if rc != 0 || strings.Count(stderr, "\n") != 1 || !strings.Contains(stderr, "[otel_collector]") {
+		t.Errorf("malformed: rc = %d, stderr = %q; want 0 and one line", rc, stderr)
+	}
+}

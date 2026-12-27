@@ -94,6 +94,14 @@ func Rank(ctx context.Context, forges map[string]forge.Forge, req RanksRequest,
 	return RanksResult{Written: written}, nil
 }
 
+// RepoPatch is the list patch Rank takes, made of patch, which changes the cached planning of
+// one repo: every change goes to the planning of slug alone.
+func RepoPatch(slug string, patch func(slug string, fn func(Repo) Repo) bool) func(func([]Repo) []Repo) bool {
+	return func(fn func([]Repo) []Repo) bool {
+		return patch(slug, func(r Repo) Repo { return fn([]Repo{r})[0] })
+	}
+}
+
 // readFresh reads the description of every milestone in changes from the forge.
 func readFresh(ctx context.Context, f forge.Forge, changes []RankChange) (map[int]string, error) {
 	fresh := make(map[int]string, len(changes))

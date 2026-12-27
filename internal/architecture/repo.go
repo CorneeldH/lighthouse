@@ -24,9 +24,10 @@ import (
 
 // Config is the part of lighthouse.toml this package reads.
 type Config struct {
-	Dir      string // [paths] architecture, slash-separated, relative to root; "" means off
-	AreasDir string // [paths] areas
-	Repo     string // [forge] repo, "owner/name"; "" when unset
+	Dir      string   // [paths] architecture, slash-separated, relative to root; "" means off
+	AreasDir string   // [paths] areas
+	Repo     string   // [forge] repo, "owner/name"; "" when unset
+	Retired  []string // [paths] retired: directories where no tracked file may exist, relative to root
 }
 
 // Package is one Go package of the module.
@@ -54,13 +55,14 @@ type Repo struct {
 	Tracked  []string  // git ls-files, sorted
 }
 
-// ReadConfig reads [paths] architecture and areas and [forge] repo; a missing lighthouse.toml is an empty
+// ReadConfig reads [paths] architecture, areas and retired and [forge] repo; a missing lighthouse.toml is an empty
 // config, an unparsable one an error.
 func ReadConfig(root string) (Config, error) {
 	var raw struct {
 		Paths struct {
-			Architecture string `toml:"architecture"`
-			Areas        string `toml:"areas"`
+			Architecture string   `toml:"architecture"`
+			Areas        string   `toml:"areas"`
+			Retired      []string `toml:"retired"`
 		} `toml:"paths"`
 		Forge struct {
 			Repo string `toml:"repo"`
@@ -69,7 +71,7 @@ func ReadConfig(root string) (Config, error) {
 	if _, err := toml.DecodeFile(filepath.Join(root, "lighthouse.toml"), &raw); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return Config{}, err
 	}
-	cfg := Config{Dir: raw.Paths.Architecture, AreasDir: raw.Paths.Areas, Repo: raw.Forge.Repo}
+	cfg := Config{Dir: raw.Paths.Architecture, AreasDir: raw.Paths.Areas, Repo: raw.Forge.Repo, Retired: raw.Paths.Retired}
 	if err := cfg.validate(); err != nil {
 		return Config{}, err
 	}
@@ -78,11 +80,16 @@ func ReadConfig(root string) (Config, error) {
 
 // validate rejects a configured directory that is absolute or does not stay inside the repo.
 func (c Config) validate() error {
-	for key, p := range map[string]string{"architecture": c.Dir, "areas": c.AreasDir} {
+	paths := []struct{ key, p string }{{"architecture", c.Dir}, {"areas", c.AreasDir}}
+	for _, p := range c.Retired {
+		paths = append(paths, struct{ key, p string }{"retired", p})
+	}
+	for _, kp := range paths {
+		key, p := kp.key, kp.p
 		if p == "" {
 			continue
 		}
-		q := path.Clean(filepath.ToSlash(p))
+		q := normRetired(p)
 		if path.IsAbs(q) || filepath.IsAbs(p) || q == "." || q == ".." || strings.HasPrefix(q, "../") {
 			return fmt.Errorf("[paths] %s = %q must be a relative path inside the repository", key, p)
 		}
@@ -97,13 +104,13 @@ func Load(root string, cfg Config) (*Repo, error) {
 		return nil, err
 	}
 	var err error
-	if r.Areas, err = readAreas(root, cfg.AreasDir); err != nil {
+	if r.Areas, err = readAreas(root, cfg); err != nil {
 		return nil, err
 	}
 	if r.Tracked, err = gitTracked(root); err != nil {
 		return nil, err
 	}
-	if r.Packages, err = listPackages(root); err != nil {
+	if r.Packages, err = listPackages(root, r.Tracked); err != nil {
 		return nil, err
 	}
 	if r.Skills, err = listSkills(root, r.Tracked); err != nil {
@@ -131,19 +138,29 @@ func (r *Repo) HasPath(p string) bool {
 	return false
 }
 
-func readAreas(root, dir string) ([]string, error) {
+// readAreas lists the area names: the .md files of cfg.AreasDir, or without it those of cfg.Dir
+// minus README.md and factory.md. A missing cfg.Dir is an empty list, as in ReadDocs.
+func readAreas(root string, cfg Config) ([]string, error) {
+	dir, fallback := cfg.AreasDir, false
 	if dir == "" {
-		return nil, errors.New("paths.areas is not set")
+		dir, fallback = cfg.Dir, true
 	}
 	entries, err := os.ReadDir(filepath.Join(root, filepath.FromSlash(dir)))
 	if err != nil {
+		if fallback && errors.Is(err, os.ErrNotExist) {
+			return nil, nil
+		}
 		return nil, fmt.Errorf("read areas dir: %w", err)
 	}
 	var out []string
 	for _, e := range entries {
-		if !e.IsDir() && strings.HasSuffix(e.Name(), ".md") {
-			out = append(out, strings.TrimSuffix(e.Name(), ".md"))
+		if e.IsDir() || !strings.HasSuffix(e.Name(), ".md") {
+			continue
 		}
+		if fallback && (e.Name() == "README.md" || e.Name() == factoryFile) {
+			continue
+		}
+		out = append(out, strings.TrimSuffix(e.Name(), ".md"))
 	}
 	sort.Strings(out)
 	return out, nil
@@ -177,7 +194,40 @@ type goPackage struct {
 	Module       *struct{ Path string }
 }
 
-func listPackages(root string) ([]Package, error) {
+const goModFile = "go.mod"
+
+// listPackages lists the Go packages of the module at root; a repo whose git tracks no go.mod
+// has none, and go is not run.
+func listPackages(root string, tracked []string) ([]Package, error) {
+	if i := sort.SearchStrings(tracked, goModFile); i >= len(tracked) || tracked[i] != goModFile {
+		return nil, nil
+	}
+	raw, err := runGoList(root)
+	if err != nil || len(raw) == 0 {
+		return nil, err
+	}
+	if raw[0].Module == nil {
+		return nil, errors.New("go list: package without module")
+	}
+	mod := raw[0].Module.Path
+	rel := func(importPath string) (string, bool) {
+		if importPath == mod {
+			return ".", true
+		}
+		return strings.CutPrefix(importPath, mod+"/")
+	}
+	var out []Package
+	for _, p := range raw {
+		if dir, ok := rel(p.ImportPath); ok {
+			out = append(out, toPackage(p, dir, rel))
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Dir < out[j].Dir })
+	return out, nil
+}
+
+// runGoList runs go list over the module at root and decodes its JSON stream.
+func runGoList(root string) ([]goPackage, error) {
 	cmd := exec.Command("go", "list", "-tags", "e2e", "-json", "./...")
 	cmd.Dir = root
 	cmd.Env = append(os.Environ(), "GOOS=linux")
@@ -192,55 +242,37 @@ func listPackages(root string) ([]Package, error) {
 		var p goPackage
 		if err := dec.Decode(&p); err != nil {
 			if errors.Is(err, io.EOF) {
-				break
+				return raw, nil
 			}
 			return nil, fmt.Errorf("go list gave output that is not JSON: %w", err)
 		}
 		raw = append(raw, p)
 	}
-	if len(raw) == 0 {
-		return nil, nil
+}
+
+// toPackage turns one go list entry into a Package; rel maps an import path to a repo dir.
+func toPackage(p goPackage, dir string, rel func(string) (string, bool)) Package {
+	pkg := Package{Dir: dir, Doc: p.Doc}
+	seen := map[string]bool{}
+	for _, imp := range p.Imports {
+		if d, ok := rel(imp); ok && !seen[d] {
+			seen[d] = true
+			pkg.Imports = append(pkg.Imports, d)
+		}
 	}
-	if raw[0].Module == nil {
-		return nil, errors.New("go list: package without module")
+	sort.Strings(pkg.Imports)
+	switch {
+	case len(p.GoFiles) > 0:
+		pkg.FirstFile = path.Join(dir, p.GoFiles[0])
+	case len(p.TestGoFiles) > 0:
+		pkg.FirstFile = path.Join(dir, p.TestGoFiles[0])
+	case len(p.XTestGoFiles) > 0:
+		pkg.FirstFile = path.Join(dir, p.XTestGoFiles[0])
 	}
-	mod := raw[0].Module.Path
-	rel := func(importPath string) (string, bool) {
-		if importPath == mod {
-			return ".", true
-		}
-		return strings.CutPrefix(importPath, mod+"/")
+	if pkg.Doc == "" && len(p.GoFiles) == 0 {
+		pkg.Doc = testFileDoc(p)
 	}
-	var out []Package
-	for _, p := range raw {
-		dir, ok := rel(p.ImportPath)
-		if !ok {
-			continue
-		}
-		pkg := Package{Dir: dir, Doc: p.Doc}
-		seen := map[string]bool{}
-		for _, imp := range p.Imports {
-			if d, ok := rel(imp); ok && !seen[d] {
-				seen[d] = true
-				pkg.Imports = append(pkg.Imports, d)
-			}
-		}
-		sort.Strings(pkg.Imports)
-		switch {
-		case len(p.GoFiles) > 0:
-			pkg.FirstFile = path.Join(dir, p.GoFiles[0])
-		case len(p.TestGoFiles) > 0:
-			pkg.FirstFile = path.Join(dir, p.TestGoFiles[0])
-		case len(p.XTestGoFiles) > 0:
-			pkg.FirstFile = path.Join(dir, p.XTestGoFiles[0])
-		}
-		if pkg.Doc == "" && len(p.GoFiles) == 0 {
-			pkg.Doc = testFileDoc(p)
-		}
-		out = append(out, pkg)
-	}
-	sort.Slice(out, func(i, j int) bool { return out[i].Dir < out[j].Dir })
-	return out, nil
+	return pkg
 }
 
 // testFileDoc is the synopsis of the first package comment in the test files of a test-only
@@ -311,4 +343,9 @@ func skillDescription(file string) (string, error) {
 		return "", fmt.Errorf("front matter: %w", err)
 	}
 	return strings.TrimSpace(fm.Description), nil
+}
+
+// normRetired is the one normalisation of a [paths] entry, shared by validate and the retired-directory check.
+func normRetired(p string) string {
+	return path.Clean(filepath.ToSlash(p))
 }

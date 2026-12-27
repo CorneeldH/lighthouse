@@ -1,0 +1,8 @@
+abcdef0123456789abcdef0123456789abcdef01
+diff --git a/a.spec.ts b/a.spec.ts
+index 1111111..2222222 100644
+--- a/a.spec.ts
++++ b/a.spec.ts
+@@ -0,0 +1,2 @@
++  it.skip('a', () => {});
++xdescribe('b', () => {});

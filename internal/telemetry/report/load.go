@@ -48,10 +48,15 @@ type Trajectory struct {
 	Cost               *float64
 	CostKind           string
 	HasSetup, HasUsage bool
-	Reviews            []Review
-	Findings           []Finding
-	Recoveries         []Recovery
-	CreatedAt          time.Time
+	// PartTokens and PartCost are the tokens and the cost of the usage rows per chain part
+	// (spec_review, plan_review, lane); the empty part is left out. A part with an unpriced
+	// row has tokens but no cost. Cost above already holds every part, once.
+	PartTokens map[string]int64
+	PartCost   map[string]float64
+	Reviews    []Review
+	Findings   []Finding
+	Recoveries []Recovery
+	CreatedAt  time.Time
 	// Closed: at least one recovery and none open; ClosedAt is the last merge.
 	Closed    bool
 	ClosedAt  *time.Time
@@ -78,6 +83,10 @@ type Review struct {
 type Finding struct {
 	Component, Key, Severity, Decision, RecordPath string
 	ReviewRunID                                    int64
+	ID                                             int64
+	// Realized is the label of the newest adopted_realized score on this
+	// finding, empty when there is none (or the scores tables are absent).
+	Realized string
 }
 
 // RecoveryItem is one repair after a merge.
@@ -142,8 +151,12 @@ func (c Cohorts) Place(t *Trajectory, component string) string {
 	return PlaceWithout
 }
 
-// HasReview reports whether t has a linked review of component.
+// HasReview reports whether t has a linked review of component, or usage in the chain part
+// of that name (an interactive review, placed by the window of its skill).
 func (t *Trajectory) HasReview(component string) bool {
+	if t.PartTokens[component] > 0 {
+		return true
+	}
 	for _, r := range t.Reviews {
 		if r.Component == component {
 			return true
@@ -180,7 +193,7 @@ func Load(ctx context.Context, db *sql.DB, now time.Time) (*Dataset, error) {
 		l.findings, l.recoveries, l.questions,
 	}
 	if len(d.MissingOptional) == 0 {
-		steps = append(steps, l.loadScores)
+		steps = append(steps, l.loadScores, l.realized)
 	}
 	for _, step := range steps {
 		if err := step(); err != nil {
@@ -265,6 +278,28 @@ type acc struct {
 	unpriced    bool
 	costSum     float64
 	costKinds   map[string]bool
+	// partUnpriced holds the chain parts with an unpriced usage row.
+	partUnpriced map[string]bool
+}
+
+// addPart adds one usage row of a chain part; the empty part is no part.
+func (a *acc) addPart(part string, tokens int64, cost sql.NullFloat64) {
+	if part == "" {
+		return
+	}
+	a.t.PartTokens[part] += tokens
+	if !cost.Valid {
+		a.partUnpriced[part] = true
+		return
+	}
+	a.t.PartCost[part] += cost.Float64
+}
+
+// finishParts drops the cost of a part with an unpriced row: that cost is not known.
+func (a *acc) finishParts() {
+	for part := range a.partUnpriced {
+		delete(a.t.PartCost, part)
+	}
 }
 
 func (a *acc) finish() {
@@ -274,6 +309,7 @@ func (a *acc) finish() {
 	a.finishHarness()
 	a.finishModel()
 	a.finishCost()
+	a.finishParts()
 	t.PRSize = prSize(t.Recoveries)
 	closeFromRecoveries(t)
 }
@@ -425,8 +461,9 @@ func (l *loader) trajectories() error {
 		if t.CreatedAt, err = parseTime(created); err != nil {
 			return err
 		}
+		t.PartTokens, t.PartCost = map[string]int64{}, map[string]float64{}
 		a := &acc{t: t, harnesses: map[string]bool{}, setupModels: map[string]bool{},
-			byModel: map[string]ModelUse{}, costKinds: map[string]bool{}}
+			byModel: map[string]ModelUse{}, costKinds: map[string]bool{}, partUnpriced: map[string]bool{}}
 		l.byID[t.ID] = a
 		l.order = append(l.order, a)
 		return nil
@@ -498,15 +535,15 @@ func (l *loader) setups() error {
 
 func (l *loader) usage() error {
 	return l.each("usage", `SELECT `+ownerTrajectory+`, x.model,
-		x.input_tokens + x.output_tokens + x.cache_read_tokens + x.cache_write_tokens, x.cost, x.cost_kind
+		x.input_tokens + x.output_tokens + x.cache_read_tokens + x.cache_write_tokens, x.cost, x.cost_kind, x.chain_part
 		FROM usage x LEFT JOIN runs r ON r.id = x.run_id LEFT JOIN sessions s ON s.id = x.session_id`,
 		func(rows *sql.Rows) error {
 			var tid sql.NullInt64
-			var model string
+			var model, part string
 			var tokens int64
 			var cost sql.NullFloat64
 			var kind sql.NullString
-			if err := rows.Scan(&tid, &model, &tokens, &cost, &kind); err != nil {
+			if err := rows.Scan(&tid, &model, &tokens, &cost, &kind, &part); err != nil {
 				return err
 			}
 			a := l.of(tid)
@@ -514,6 +551,7 @@ func (l *loader) usage() error {
 				return nil
 			}
 			a.t.HasUsage = true
+			a.addPart(part, tokens, cost)
 			u := a.byModel[model]
 			u.Tokens += tokens
 			if cost.Valid {
@@ -566,14 +604,14 @@ const sameRecord = `rr.record_path = f.record_path
 	AND (f.record_path <> '' OR NOT EXISTS (SELECT 1 FROM hub_origin o WHERE o.tbl = 'findings' AND o.row_id = f.id))`
 
 func (l *loader) findings() error {
-	return l.each("findings", `SELECT f.trajectory_id, f.component, f.finding_key, f.severity, f.decision, f.record_path,
+	return l.each("findings", `SELECT f.trajectory_id, f.id, f.component, f.finding_key, f.severity, f.decision, f.record_path,
 		(SELECT min(rr.id) FROM review_runs rr WHERE rr.trajectory_id = f.trajectory_id
 			AND rr.component = f.component AND `+sameRecord+`)
 		FROM findings f ORDER BY f.id`, func(rows *sql.Rows) error {
 		var tid, run sql.NullInt64
 		var f Finding
 		var decision sql.NullString
-		if err := rows.Scan(&tid, &f.Component, &f.Key, &f.Severity, &decision, &f.RecordPath, &run); err != nil {
+		if err := rows.Scan(&tid, &f.ID, &f.Component, &f.Key, &f.Severity, &decision, &f.RecordPath, &run); err != nil {
 			return err
 		}
 		if a := l.of(tid); a != nil {
@@ -688,6 +726,29 @@ func (l *loader) loadScores() error {
 		}
 		if a := l.of(tid); a != nil {
 			a.t.Scores = append(a.t.Scores, sc)
+		}
+		return nil
+	})
+}
+
+// realized sets Finding.Realized from the newest adopted_realized score of each finding.
+func (l *loader) realized() error {
+	byID := map[int64]*Finding{}
+	for _, a := range l.byID {
+		for i := range a.t.Findings {
+			byID[a.t.Findings[i].ID] = &a.t.Findings[i]
+		}
+	}
+	return l.each("realized", `SELECT CAST(subject_id AS INTEGER), label FROM scores
+		WHERE name = 'adopted_realized' AND subject_kind = 'finding' AND label IS NOT NULL
+		ORDER BY recorded_at, id`, func(rows *sql.Rows) error {
+		var id int64
+		var label string
+		if err := rows.Scan(&id, &label); err != nil {
+			return err
+		}
+		if f := byID[id]; f != nil {
+			f.Realized = label
 		}
 		return nil
 	})

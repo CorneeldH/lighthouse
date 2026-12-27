@@ -1,4 +1,4 @@
-import { keepPreviousData, QueryClient, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { keepPreviousData, QueryClient, useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useCallback, useRef, useState } from 'react'
 import {
   ApiError,
@@ -18,6 +18,9 @@ import {
   fetchTelemetryTrajectories,
   fetchTelemetryTrajectory,
   type TelemetryFilter,
+  fetchInbox,
+  answerInbox,
+  doneInbox,
   fetchQuestions,
   fetchReturned,
   fetchRuns,
@@ -25,9 +28,15 @@ import {
   fetchHealth,
   fetchLevelRepos,
   fetchSteer,
+  fetchSettings,
+  saveSetting,
+  makeSettingsPR,
+  discardSettings,
   type PrioritiesData,
   saveMilestoneRanks,
 } from './api'
+import type { InboxAnswerRequest, InboxDoneRequest, SettingRequest, Settings, SourceStatus } from '@/api/lighthouse'
+import { sourcePollInterval } from './sourcePoll'
 import type { RankChange } from './priorities/moves'
 import { setRank } from './priorities/rank'
 
@@ -36,6 +45,7 @@ export const FORGE_INTERVAL_MS = 300_000
 export const QUESTIONS_INTERVAL_MS = 15_000
 
 export const queryKeys = {
+  inbox: ['inbox'],
   questions: ['questions'],
   returned: ['returned'],
   cleanup: ['cleanup'],
@@ -46,9 +56,54 @@ export const queryKeys = {
   telemetry: (part: string, arg?: unknown) => ['telemetry', part, arg] as const,
   levelRepos: ['levels', 'repos'],
   steer: (repo: string) => ['steer', repo] as const,
+  settings: (repo: string) => ['settings', repo] as const,
   usage: ['usage'],
   health: ['health'],
 } as const
+
+// The repos an Inbox read asks for: every repo the server reports except the hidden ones.
+function inboxRequested(sources: readonly SourceStatus[] | undefined, hidden: readonly string[]): Set<string> {
+  return new Set((sources ?? []).map((s) => s.slug).filter((slug) => !hidden.includes(slug)))
+}
+
+export function useInbox(hidden: string[]) {
+  return useQuery({
+    queryKey: [...queryKeys.inbox, hidden],
+    queryFn: ({ signal }) => fetchInbox(hidden, signal),
+    refetchInterval: (q) => sourcePollInterval(q.state.data?.sources ?? [], inboxRequested(q.state.data?.sources, hidden), QUESTIONS_INTERVAL_MS),
+    staleTime: QUESTIONS_INTERVAL_MS,
+    placeholderData: keepPreviousData,
+  })
+}
+
+// One write from the Inbox: an answer to an open question, or a needs_action reported done.
+export type InboxAction = { kind: 'answer'; req: InboxAnswerRequest } | { kind: 'done'; req: InboxDoneRequest }
+
+const sendInboxAction = (a: InboxAction) => (a.kind === 'answer' ? answerInbox(a.req) : doneInbox(a.req))
+
+// Sends one Inbox write at a time per caller. `busy` takes the call synchronously, so a double
+// click in the same tick sends once; it stays taken until the refetch of the inbox after a
+// landed write is done, so the item never shows its buttons enabled between the two.
+export function useInboxAction() {
+  const client = useQueryClient()
+  const busy = useRef(false)
+  const { mutate, isPending, error } = useMutation({
+    mutationFn: sendInboxAction,
+    onSuccess: () => client.invalidateQueries({ queryKey: queryKeys.inbox }),
+    onSettled: () => {
+      busy.current = false
+    },
+  })
+  const send = useCallback(
+    (a: InboxAction) => {
+      if (busy.current) return
+      busy.current = true
+      mutate(a)
+    },
+    [mutate],
+  )
+  return { send, pending: isPending, error }
+}
 
 export function useQuestions() {
   return useQuery({
@@ -117,12 +172,19 @@ export function useMarkBrakeFaultSeen() {
   })
 }
 
-export function usePriorities() {
+// `repos` null = every repo; the choice is part of the key, so a change is a new read while the
+// repos already shown stay on screen.
+export function usePriorities(repos: string[] | null) {
   return useQuery({
-    queryKey: queryKeys.priorities,
-    queryFn: ({ signal }) => fetchPriorities(signal),
-    refetchInterval: FORGE_INTERVAL_MS,
+    queryKey: [...queryKeys.priorities, repos],
+    queryFn: ({ signal }) => fetchPriorities(repos, signal),
+    refetchInterval: (q) => {
+      const sources = q.state.data?.sources ?? []
+      const requested = repos === null ? new Set(sources.map((s) => s.slug)) : new Set(repos)
+      return sourcePollInterval(sources, requested, FORGE_INTERVAL_MS)
+    },
     staleTime: FORGE_INTERVAL_MS,
+    placeholderData: keepPreviousData,
   })
 }
 
@@ -241,16 +303,21 @@ export function useMilestoneRanks() {
     onMutate: async (vars): Promise<RankSnapshot> => {
       setError(null)
       await client.cancelQueries({ queryKey: queryKeys.priorities })
-      const before = client.getQueryData<PrioritiesData>(queryKeys.priorities)
-      const milestones = before?.repos.find((r) => r.slug === vars.repo)?.milestones
-      if (before !== undefined) client.setQueryData<PrioritiesData>(queryKeys.priorities, withRanks(before, vars))
+      // Every read of the priorities (one per repo choice) holds the milestone, so all of them change.
+      const entries = client.getQueriesData<PrioritiesData>({ queryKey: queryKeys.priorities })
+      const milestones = entries
+        .map(([, d]) => d?.repos.find((r) => r.slug === vars.repo)?.milestones)
+        .find((m) => m !== undefined)
+      client.setQueriesData<PrioritiesData>({ queryKey: queryKeys.priorities }, (old) =>
+        old === undefined ? old : withRanks(old, vars),
+      )
       return { milestones }
     },
     onError: (err, vars, snapshot) => {
       setError(rankErrorText(err))
       const milestones = snapshot?.milestones
       if (milestones === undefined) return
-      client.setQueryData<PrioritiesData>(queryKeys.priorities, (old) =>
+      client.setQueriesData<PrioritiesData>({ queryKey: queryKeys.priorities }, (old) =>
         old === undefined
           ? old
           : { ...old, repos: old.repos.map((r) => (r.slug === vars.repo ? { ...r, milestones } : r)) },
@@ -340,4 +407,45 @@ export function useSteer(repo: string) {
     refetchInterval: USAGE_INTERVAL_MS,
     staleTime: USAGE_INTERVAL_MS,
   })
+}
+
+// The settings of one repo. serve answers from its status cache, so the usage interval is cheap;
+// the bar on every tab reads the same queries and adds no poller of its own.
+function settingsQuery(repo: string) {
+  return {
+    queryKey: queryKeys.settings(repo),
+    queryFn: ({ signal }: { signal: AbortSignal }) => fetchSettings(repo, signal),
+    enabled: repo !== '',
+    refetchInterval: USAGE_INTERVAL_MS,
+    staleTime: USAGE_INTERVAL_MS,
+  }
+}
+
+export function useSettings(repo: string) {
+  return useQuery(settingsQuery(repo))
+}
+
+// The settings of every repo in the list, for the bar on every tab.
+export function useAllSettings(repos: string[]) {
+  return useQueries({ queries: repos.map(settingsQuery) })
+}
+
+// The server answers a set with the settings after it, so they go straight into the cache.
+export function useSaveSetting() {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: (req: SettingRequest) => saveSetting(req),
+    onSuccess: (s: Settings, req) => {
+      client.setQueryData(queryKeys.settings(req.repo), s)
+    },
+  })
+}
+
+// Opening the PR or discarding the round changes the branch state; the settings are fetched again.
+export function useSettingsRound(repo: string) {
+  const client = useQueryClient()
+  const refetch = () => client.invalidateQueries({ queryKey: queryKeys.settings(repo) })
+  const pr = useMutation({ mutationFn: () => makeSettingsPR(repo), onSuccess: refetch })
+  const discard = useMutation({ mutationFn: () => discardSettings(repo), onSuccess: refetch })
+  return { pr, discard }
 }

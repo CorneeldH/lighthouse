@@ -1,0 +1,3 @@
+{"component":"test-weakening-check","at":"2026-12-01T10:00:00Z","line":"deleted-test: abc1234 a_test.go (1×)"}
+{"component":"test-weakening-check","at":"2026-12-01T10:05:00Z","line":"added-skip: def5678 b_test.go (2×)"}
+{"component":"main-commit-gate","at":"2026-12-01T10:10:00Z","line":"blocked"}

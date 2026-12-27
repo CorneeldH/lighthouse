@@ -7,6 +7,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/CorneeldH/lighthouse/internal/fixturesetup"
 	"github.com/CorneeldH/lighthouse/internal/forge"
@@ -22,7 +23,8 @@ func TestSchemaIsValidJSON(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := []string{"route_line", "gate", "sub", "redundancy", "redundancy_issue",
-		"redundancy_evidence", "headless", "headless_reason", "design_questions"}
+		"redundancy_evidence", "headless", "headless_reason", "design_questions",
+		"estimate_dev", "estimate_agent", "estimate_lead"}
 	if !reflect.DeepEqual(s.Required, want) || s.AdditionalProperties {
 		t.Errorf("required = %v additional = %v", s.Required, s.AdditionalProperties)
 	}
@@ -168,6 +170,15 @@ func envelope(t *testing.T, out map[string]any) []byte {
 	return b
 }
 
+// estimateJSON is the three estimate fields of a valid judgment.
+func estimateJSON() map[string]any {
+	return map[string]any{
+		fieldDev:   est("S", "ignored"),
+		fieldAgent: est("XS", ""),
+		fieldLead:  est("M", ""),
+	}
+}
+
 func verdict(over map[string]any) map[string]any {
 	m := map[string]any{
 		"route_line": "#7 Poort 4b: writing-plans — de AC leggen het HOE vast",
@@ -175,6 +186,9 @@ func verdict(over map[string]any) map[string]any {
 		"redundancy": "none", "redundancy_issue": 0, "redundancy_evidence": "",
 		"headless": true, "headless_reason": "",
 		"design_questions": []any{},
+	}
+	for k, v := range estimateJSON() {
+		m[k] = v
 	}
 	for k, v := range over {
 		m[k] = v
@@ -264,7 +278,6 @@ func TestValidateInvalid(t *testing.T) {
 		{"done without evidence", facts7(), map[string]any{"redundancy": "done"}, "without redundancy_evidence"},
 		{"route over limit", facts7(), map[string]any{"route_line": "#7 Poort 4b: " + strings.Repeat("r", MaxRouteRunes+1) + " — x"}, "route"},
 		{"reason over limit", facts7(), map[string]any{"route_line": "#7 Poort 4b: writing-plans — " + strings.Repeat("r", MaxRouteReasonRunes+1)}, "reason"},
-		{"headless_reason over limit", facts7(), map[string]any{"headless": false, "headless_reason": strings.Repeat("h", MaxHeadlessReasonRunes+1)}, "headless_reason"},
 		{"question over limit", facts7(), merge(map[string]any{"design_questions": []any{map[string]any{
 			"question": strings.Repeat("q", MaxQuestionRunes+1), "options": []any{"a", "b"}, "recommended": 0}}}), "design_questions[0]"},
 		{"option over limit", facts7(), merge(map[string]any{"design_questions": []any{map[string]any{
@@ -458,11 +471,20 @@ func TestValidateFixedBlockNamesBlocker(t *testing.T) {
 	f.Blockers = []forge.Blocker{{Issue: 5, State: "OPEN"}}
 	c := ctxNL()
 	c.Gate0 = nil
-	for _, tt := range []struct{ name, line, want string }{
-		{"left out", "#7 Poort 4b: writing-plans — volgorde ligt vast", "#7 Poort 4b: writing-plans — volgorde ligt vast — blocker #5 open"},
-		{"already there", "#7 Poort 4b: writing-plans — blocker #5 open", "#7 Poort 4b: writing-plans — blocker #5 open"},
+	lapsed := []forge.Blocker{{Issue: 5, State: "OPEN", MergedPR: true}}
+	for _, tt := range []struct {
+		name, line, want string
+		blockers         []forge.Blocker // nil keeps the open blocker #5
+	}{
+		{"left out", "#7 Poort 4b: writing-plans — volgorde ligt vast", "#7 Poort 4b: writing-plans — volgorde ligt vast — blocker #5 open", nil},
+		{"already there", "#7 Poort 4b: writing-plans — blocker #5 open", "#7 Poort 4b: writing-plans — blocker #5 open", nil},
+		// A blocker that lapsed (open, with a merged PR) is no block: the line stays as it is.
+		{"lapsed", "#7 Poort 4b: writing-plans — volgorde ligt vast", "#7 Poort 4b: writing-plans — volgorde ligt vast", lapsed},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
+			if tt.blockers != nil {
+				f.Blockers = tt.blockers
+			}
 			j, err := Validate(envelope(t, verdict(map[string]any{
 				"route_line": tt.line, "gate": 4, "sub": "b",
 			})), f, c)
@@ -473,5 +495,132 @@ func TestValidateFixedBlockNamesBlocker(t *testing.T) {
 				t.Errorf("got %q gate %d sub %q; want %q gate 4 sub b", j.RouteLine, j.Gate, j.Sub, tt.want)
 			}
 		})
+	}
+}
+
+// validateReason validates a judgment that is interactive with the given headless_reason.
+func validateReason(t *testing.T, reason string) Judgment {
+	t.Helper()
+	over := map[string]any{"headless": false, "headless_reason": reason}
+	j, err := Validate(envelope(t, verdict(over)), facts7(), ctxNL())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return j
+}
+
+func requireShortened(t *testing.T, j Judgment) {
+	t.Helper()
+	if n := utf8.RuneCountInString(j.HeadlessReason); n > MaxHeadlessReasonRunes {
+		t.Errorf("reason has %d runes, limit %d", n, MaxHeadlessReasonRunes)
+	}
+	if !strings.HasSuffix(j.HeadlessReason, "…") {
+		t.Errorf("reason %q has no ellipsis", j.HeadlessReason)
+	}
+	if len(j.Notes) != 1 {
+		t.Errorf("notes = %v, want one", j.Notes)
+	}
+}
+
+func TestValidateShortensHeadlessReasonOnWordBoundary(t *testing.T) {
+	j := validateReason(t, strings.TrimSpace(strings.Repeat("woord ", 51))+"x") // 306 runes
+	requireShortened(t, j)
+	if !strings.HasSuffix(j.HeadlessReason, "woord…") {
+		t.Errorf("cut inside a word: %q", j.HeadlessReason)
+	}
+}
+
+func TestValidateShortensHeadlessReasonWithoutSpaces(t *testing.T) {
+	requireShortened(t, validateReason(t, strings.Repeat("é", MaxHeadlessReasonRunes+6)))
+}
+
+func TestValidateKeepsShortHeadlessReason(t *testing.T) {
+	j := validateReason(t, "kort")
+	if j.HeadlessReason != "kort" || len(j.Notes) != 0 {
+		t.Errorf("short reason changed: %+v", j)
+	}
+}
+
+func est(size, reason string) map[string]any {
+	return map[string]any{"size": size, "reason": reason}
+}
+
+const (
+	unknownSize = "unknown"
+	fieldDev    = "estimate_dev"
+	fieldAgent  = "estimate_agent"
+	fieldLead   = "estimate_lead"
+)
+
+// wantClock is the expected size and reason of one clock after Validate.
+type wantClock struct {
+	size   Size
+	reason string
+}
+
+func requireEstimate(t *testing.T, j Judgment, want [3]wantClock) {
+	t.Helper()
+	if len(j.Estimate) != len(ClockKinds) {
+		t.Fatalf("estimate = %+v", j.Estimate)
+	}
+	for i, ce := range j.Estimate {
+		if ce.Clock != ClockKinds[i] || ce.Size != want[i].size || ce.Reason != want[i].reason {
+			t.Errorf("clock %d = %+v, want %s %+v", i, ce, ClockKinds[i], want[i])
+		}
+	}
+}
+
+func TestValidateEstimate(t *testing.T) {
+	valid := [3]wantClock{{SizeS, ""}, {SizeXS, ""}, {SizeM, ""}}
+	with := func(i int, w wantClock) [3]wantClock { c := valid; c[i] = w; return c }
+	bad := wantClock{SizeUnknown, invalidEstimateReason}
+	tests := []struct {
+		name      string
+		over      map[string]any
+		want      [3]wantClock
+		wantNotes int
+	}{
+		{"three valid sizes", nil, valid, 0},
+		{"unknown with reason", map[string]any{fieldAgent: est(unknownSize, " no data ")}, with(1, wantClock{SizeUnknown, "no data"}), 0},
+		{"unknown without reason", map[string]any{fieldAgent: est(unknownSize, "  ")}, with(1, bad), 1},
+		{"size XXL", map[string]any{fieldLead: est("XXL", "big")}, with(2, bad), 1},
+		{"lower case size", map[string]any{fieldDev: est("xs", "")}, with(0, bad), 1},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			j, err := Validate(envelope(t, verdict(tc.over)), facts7(), ctxNL())
+			if err != nil {
+				t.Fatalf("an estimate defect made the judgment invalid: %v", err)
+			}
+			requireEstimate(t, j, tc.want)
+			if len(j.Notes) != tc.wantNotes {
+				t.Errorf("notes = %v, want %d", j.Notes, tc.wantNotes)
+			}
+		})
+	}
+}
+
+func TestValidateEstimateShortensReason(t *testing.T) {
+	j, err := Validate(envelope(t, verdict(map[string]any{
+		fieldDev: est(unknownSize, strings.Repeat("woord ", 60))})), facts7(), ctxNL())
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := j.Estimate[0].Reason
+	if utf8.RuneCountInString(r) > MaxEstimateReasonRunes || !strings.HasSuffix(r, "…") {
+		t.Errorf("reason = %q", r)
+	}
+}
+
+func TestValidateEstimateMissingFieldIsUnknown(t *testing.T) {
+	out := verdict(nil)
+	delete(out, fieldLead)
+	// a missing field decodes to an empty size: a defect of the estimate, never of the judgment
+	j, err := Validate(envelope(t, out), facts7(), ctxNL())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if j.Estimate[2].Size != SizeUnknown || len(j.Notes) != 1 {
+		t.Errorf("got %+v notes %v", j.Estimate, j.Notes)
 	}
 }

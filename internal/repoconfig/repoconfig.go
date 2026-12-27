@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"maps"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"slices"
 	"strings"
@@ -146,6 +147,56 @@ func (l Labels) NeedsName(labels []string) string {
 		}
 	}
 	return ""
+}
+
+// ControllerKeys is the scalar keys of [controller] with their kind (bool, int or str), as
+// rawController reads them. The tables triage and locations are not in it.
+func ControllerKeys() map[string]string {
+	out := map[string]string{}
+	typ := reflect.TypeFor[rawController]()
+	for f := range typ.Fields() {
+		var kind string
+		switch f.Type.Kind() {
+		case reflect.String:
+			kind = "str"
+		case reflect.Pointer:
+			switch f.Type.Elem().Kind() {
+			case reflect.Bool:
+				kind = "bool"
+			case reflect.Int:
+				kind = "int"
+			case reflect.String:
+				kind = "str"
+			}
+		}
+		if kind != "" {
+			out[f.Tag.Get("toml")] = kind
+		}
+	}
+	return out
+}
+
+// checkController returns the error for the first key of [controller] that rawController does
+// not read. Keys inside [controller.triage] have their own check (Repo.TriageErr).
+func checkController(path string, md toml.MetaData) error {
+	for _, key := range md.Undecoded() {
+		if len(key) == 2 && key[0] == "controller" {
+			return config.UnknownKeyError(path, key.String())
+		}
+	}
+	return nil
+}
+
+// ValidateController decodes data as a lighthouse.toml and returns the error of the first
+// [controller] key that is unknown or of the wrong kind: the check Load applies. path names the
+// file for the message and the repo manifest version.
+func ValidateController(path string, data []byte) error {
+	var raw rawFile
+	md, err := toml.Decode(string(data), &raw)
+	if err != nil {
+		return fmt.Errorf("read %s: %w", path, err)
+	}
+	return checkController(path, md)
 }
 
 // Triage is [controller.triage]. Load fills the defaults: MilestonesOnly and WaitForNight
@@ -291,6 +342,21 @@ func LenientTokenEnv(dir string) string {
 	return raw.Forge.TokenEnv
 }
 
+// LenientSlug is [forge] repo of the lighthouse.toml in dir, read without validating anything
+// else: a repo whose config does not load still names itself. "" when the file is unreadable or
+// has none.
+func LenientSlug(dir string) string {
+	var raw struct {
+		Forge struct {
+			Repo string `toml:"repo"`
+		} `toml:"forge"`
+	}
+	if _, err := toml.DecodeFile(filepath.Join(dir, "lighthouse.toml"), &raw); err != nil {
+		return ""
+	}
+	return raw.Forge.Repo
+}
+
 // checkForge refuses a removed key and an unusable [forge] table.
 func checkForge(path string, md toml.MetaData, repo, kind, status string, hasBoard bool) error {
 	if k, ok := config.FindRemoved(md); ok {
@@ -315,6 +381,9 @@ func LoadFile(path string) (Repo, error) {
 		return Repo{}, fmt.Errorf("read %s: %w", path, err)
 	}
 	if err := checkForge(path, md, raw.Forge.Repo, raw.Forge.Kind, raw.Forge.Status, raw.Forge.Board != nil); err != nil {
+		return Repo{}, err
+	}
+	if err := checkController(path, md); err != nil {
 		return Repo{}, err
 	}
 	r := Repo{

@@ -12,6 +12,7 @@ packages:
   - internal/initcmd
   - internal/labelmigrate
   - internal/labels
+  - internal/localinstall
   - internal/manifest
   - internal/packs
   - internal/projectconfig
@@ -38,6 +39,7 @@ skills:
 | [internal/initcmd](../../internal/initcmd) | Package initcmd runs `lighthouse init` and `lighthouse init --upgrade`: load the packages, decide per unit against the manifest, show a diff per file, ask, write. |
 | [internal/labelmigrate](../../internal/labelmigrate) | Package labelmigrate migrates a repository from the labels needs_mind and needs_hands to needs_session and needs_action, by renaming them in place on the forge. |
 | [internal/labels](../../internal/labels) | Package labels creates the labels of the taxonomy file on the forge (GitHub or GitLab), or prints the commands that would. |
+| [internal/localinstall](../../internal/localinstall) | Package localinstall knows the files of a local install (`lighthouse init --local`, #1065): lighthouse keeps git status clean there, so it writes the hook registrations and the instruction blocks to the files Claude Code reads but git does not track. |
 | [internal/manifest](../../internal/manifest) | Package manifest reads and writes .lighthouse/manifest.toml, the source of truth for what `lighthouse init` installed (spec, Versiemarker en manifest). |
 | [internal/packs](../../internal/packs) | Package packs turns a package directory into units: the files, the managed block in AGENTS.md and the hook registrations that `lighthouse init` installs. |
 | [internal/projectconfig](../../internal/projectconfig) | Package projectconfig fills in lighthouse.toml without rewriting it (spec, init punt 2). |
@@ -49,7 +51,7 @@ skills:
 
 **Depends on:** [core](core.md), [dispatcher](dispatcher.md), [meta](meta.md), [product](product.md)
 
-**Used by:** [core](core.md), [dispatcher](dispatcher.md), [meta](meta.md), [packs](packs.md), [product](product.md), [server](server.md), [usage](usage.md)
+**Used by:** [core](core.md), [dispatcher](dispatcher.md), [meta](meta.md), [packs](packs.md), [product](product.md), [server](server.md), [settings](settings.md), [usage](usage.md)
 <!-- lighthouse:end architecture -->
 
 ## What it does
@@ -62,6 +64,10 @@ binary, and `lighthouse uninstall` removes exactly what init wrote. The manifest
 installed, so a local change is a conflict and never disappears silently. Nothing is written
 without approval or `--yes`. Init also holds the configuration readers the rest of the binary
 uses (`lighthouse.toml`, `host.toml`).
+
+`--upgrade` rewrites a `[test_gate] command` that is exactly `uv run pytest -q` to
+`python3 .lighthouse/scripts/gate_python.py -- uv run pytest -q` when `gate_python.py` is installed
+(`rewriteGateDefault`, `internal/initcmd/gatecommand.go`); any other command stays literal.
 
 ## Main flows
 
@@ -76,20 +82,20 @@ uses (`lighthouse.toml`, `host.toml`).
   `internal/settings` merges the hook registrations into `.claude/settings.json`, and
   `internal/projectconfig` appends the missing tables of `lighthouse.toml` without rewriting it.
   `internal/created` records what init created outside the units, so that uninstall can undo it.
+- **Superpowers plugin.** `internal/settings` sets `enabledPlugins."superpowers@superpowers-dev"` to `true` in `.claude/settings.json`; an existing value stays. Init installs no plugin.
+- **Auto-mode dialog.** `internal/settings` sets `skillOverrides."auto-mode-setup"` to `"off"` so a headless controller run never opens its dialog (#1196); why: [workplace.md](../workplace.md).
 - **Work files.** Next to the rules of the worktree root, init plans the `.gitignore` rule
   `/.lighthouse/work/` and, in `lighthouse.toml`, `paths.specs = ".lighthouse/work/specs"` and
   `paths.plans = ".lighthouse/work/plans"` (`internal/projectconfig`). Only init writes them: the
   defaults of the config readers stay the old docs folders, and a `paths.*` the repo already sets
   is never overwritten. Git decides whether a rule is needed (`git check-ignore`), and uninstall
   removes the rule init added.
-- **Headings.** `pack/core/headings.toml` carries the heading of each protocol kind in both languages,
-  among them `kind_handled` (`Afgehandeld` / `Handled`) for the comment `lighthouse handle-return` posts,
-  and `triage_blocked_note` for the triage comment of an issue that an open blocker keeps off `Controller`.
+- **Headings.** `pack/core/headings.toml` carries each protocol kind's heading in both languages. The `triage_estimate*` keys (#1227, among them `triage_estimate_invalid`) label the estimate line of the triage comment ([dispatcher.md](dispatcher.md)). `reason_sensitive_refs` labels a run Returned because a forge write was refused by the sensitive-refs check, `internal/dispatch/decide_sensitiverefs_test.go:TestRefusedWriteReturnsIssueWithFixedReason`.
 - **Labels.** `internal/labels` creates the labels of the taxonomy on GitHub or GitLab;
   `internal/labelmigrate` moves a repo off the old human labels.
 - **Configuration.** `internal/config` reads `lighthouse.toml` (with the UI evidence keys
   `evidence.ui_*`, [ui-evidence.md](../ui-evidence.md)) and `host.toml`; `internal/hostconfig`
-  finds `host.toml` outside the repository.
+  finds `host.toml` outside the repository. `[dispatch] memory_max_gb` (non-negative, `0` or absent: no limit) is the memory limit of a run's unit (`dispatch.MemoryMaxGB`). `[dispatch.question_judge]` (`hostconfig.QuestionJudge`: `settings`, a Claude settings file, and `env`, the variables the judge may see) is optional; without it the `question` decision point cannot use `agent` ([tick.md](../tick.md#dispatchquestion_judge)). `[dispatch.judges.<point>]` (`hostconfig.Dispatch.Judges`, points in `hostconfig.JudgePoints`: `question`, `resume`, `adopt`) gives one point its own judge; `Dispatch.JudgeOf` falls back on `question_judge` ([tick.md](../tick.md#dispatchjudgespunt)).
 - **Unknown keys and version skew.** The strict readers (`config.Load` and `internal/repoconfig` for `lighthouse.toml`, the complexity
   reader for `complexity-baseline.toml`, through `config.UnknownKeyError`) refuse a key the
   binary does not know, with rc 2. `internal/versionskew` compares the version in
@@ -101,29 +107,33 @@ uses (`lighthouse.toml`, `host.toml`).
   `config.Load`; of those only `controller.triage`, `schedule`, `experiment` and `map` are checked by their
   own strict reader, so `controller` (the rest), `pins` and `vuln_scan` are not strictly checked yet
   (known follow-up). The free-form tables (`components`, the option tables) are not checked.
-  `config.RemovedKeys` lists the keys that left the schema, with the first release that no longer
-  reads them; a key with a `Hint` names its own cleanup route, and a key without one is removed
-  from `lighthouse.toml` by `init --upgrade` (`projectconfig.RemoveKeys`), which reports each key.
+  `config.RemovedKeys` lists the keys that left the schema; a key with a `Hint` names its own cleanup
+  route, any other is removed by `init --upgrade` (`projectconfig.RemoveKeys`), which reports each key.
   `init` reads with `config.LoadTolerant`, so a repo with a stale key can still be upgraded.
-- **agentsview.** `internal/agentsview` recognises a running agentsview (`GET /api/ping`). The
-  first init offers the integration through `offerAgentsview` (default `http://127.0.0.1:8080`, or
+- **agentsview.** `internal/agentsview` pings agentsview (`GET /api/ping`) and is the Session API client of `telemetry collect` for Codex and OpenCode (#793, [telemetry-bronnen](../telemetry-bronnen.md)).
+  The first init offers it through `offerAgentsview` (default `http://127.0.0.1:8080`, or
   `--agentsview-url`) and writes `[agentsview]` plus `[dispatch] transcript_url` into `host.toml`;
-  a no writes `enabled = false` and is never asked again. `init --upgrade` asks nothing and gives
-  at most one note naming the two lines to add by hand.
-- **Audit after install.** `internal/agentaudit` inventories the agentic configuration of the
-  repo, its user and its plugins and reports overlap; the first init runs it.
+  a no writes `enabled = false`. `init --upgrade` asks nothing, at most one note naming the two lines.
+- **OTel-collector.** `offerOtelCollector` (`internal/initcmd/otelcollector.go`) follows `offerAgentsview`: one question without an `[otel_collector]` table (a no writes `enabled = false`, an empty answer nothing). A yes writes the table, `[telemetry] otel_dir`, `otelcol.yaml` (0600, `internal/otelcollector`) and the systemd user unit; it only shows the enable command and the `settings.json` line, never a header value. `--yes` forwards nothing, `--upgrade` only notes. See [install](../install.md#otel-collector-en-fan-out).
+- **Audit after install.** `internal/agentaudit` inventories the agentic configuration and reports
+  overlap; the first init runs it (`COULD NOT CHECK` for `plugin:superpowers` without its marketplace).
 - **Levels.** `internal/initcmd/levels.go` resolves `level` plus the `[components]` overrides into
   `.lighthouse/components.toml`, a file unit of the `core` pack. A component set to `off` is not
   installed and the hooks only read that file; `init --upgrade --level <name>` switches. The
   runtime side of the stands is in [core](core.md). The `[prevents]` table of a `levels.toml` is
   read at runtime only; init writes nothing of it to `components.toml`.
+- **Worktree-only run.** `Options.WorktreeOnly` writes nothing outside the worktree (no shared git
+  dir, `host.toml`, labels or forge settings); `internal/settingspr` uses it. See [server](server.md).
+- **Local mode.** `init --local` (`[init] local`, read by [localinstall](../../internal/localinstall)) keeps `git status` empty: the core block goes to CLAUDE.local.md (with `@AGENTS.md` when only AGENTS.md exists), the hooks to settings.local.json, a `# lighthouse:begin/end` block to `<git-common-dir>/info/exclude`; no workflows, seeds, ignore files or forge security settings; it refuses tracked targets, `--labels`, `--direction` and a normal install, and uninstall undoes it (also when lighthouse.toml is gone: created.toml records the exclude lines). A new linked worktree has none of the ignored files: `init` there (seedWorktree, `internal/initcmd/local.go`) copies lighthouse.toml, the manifest and created.toml byte for byte from the checkout with a local install, runs as an `--upgrade`, and treats a unit the manifest lists but the worktree lacks as a replace, not a conflict (a block edited by hand stays one); the exclude block is in the common git dir already. `lighthouse-start-issue` runs `lighthouse init --upgrade --yes` in a new worktree without lighthouse.toml. Not yet: Codex, OpenCode. Term: [glossary](../woordenlijst.md).
 - **Files outside the units.** Init seeds `.github/dependabot.yml` (one block per ecosystem it
   finds), the labels file (`--labels`) and the direction documents (`--direction`) once, adds the
   `.gitattributes` rules, and proposes `~/.config/lighthouse/host.toml` only when `tailscale ip -4`
   answers. Uninstall leaves the seeded files, the host file and the labels on the forge in place
   and reports them. An existing seeded file is reported as `<kind>: <path> present`, the direction
-  documents as one line (`direction: 3 documents present`),
+  documents as one line (`direction: 3 documents present`); `[init] dependabot = false` declines
+  the seeding, also over an existing file, `internal/initcmd/dependabot_test.go:TestInitDependabotOffLeavesExistingFile`,
   `internal/initcmd/direction_test.go:TestUpgradeNoChangesIsQuiet`.
+- **Sensitive-refs seed.** With `sensitive-refs` named `on` in `[components]` (off at every level), init seeds `.sensitive-refs.toml` once like `.gitleaks.toml` (an existing file is the project's), keeps the `sensitive-refs` call in the pre-push block (`secretscan.Render`) and installs the workflow, `internal/initcmd/prepushhook_test.go`.
 - **Glossary template.** On the levels where the component `glossary` is on (`standard`, `strict`;
   off on `light`) init seeds `pack/core/templates/glossary.md` at `[paths] glossary`. The template
   is `Pack.GlossaryTemplate`, not a manifest unit: a unit would conflict on every `--upgrade` once
@@ -134,6 +144,7 @@ uses (`lighthouse.toml`, `host.toml`).
   `[paths] glossary` or turns the component off. The core block of
   `AGENTS.md` points agents at `lighthouse config paths.glossary` (this repo:
   [woordenlijst.md](../woordenlijst.md)).
+- **Imports baseline.** A first init records the undeclared imports of the language packs (not node) in the imports-baseline file, so the gates skip pre-init debt; a failing checker never changes the exit code. [levels.md](../levels.md#the-imports-gate-and-its-baseline).
 - **Checks after writing.** Init runs the agent audit (first init or `--audit`),
   `lighthouse check-hooks` and the lint check; they write to stderr and never change the exit code, also when `check-hooks` gives 3,
   `internal/cli/checkhooks_test.go:TestCheckHooksFailureKeepsInitExit`.
@@ -144,11 +155,15 @@ uses (`lighthouse.toml`, `host.toml`).
 - **Packs behind the binary.** The tick (not init) opens one rolling issue per repo when the
   manifest on the default branch is at least a minor behind the binary (`dev` is never behind), on
   `To do`; the upgrade itself runs through `/lighthouse-upgrade`.
-- **Upgrading a repo.** The `upgrade` skill runs `init --upgrade` in a worktree and commits only
-  what it wrote.
+- **Upgrading a repo.** The `upgrade` skill runs `init --upgrade` in a worktree and commits only what it wrote.
+- **The voluntary pack `demo-video`.** `init --pack demo-video` installs the skill `demo-video` and its Python engine under `.lighthouse/scripts/` (folder `demo_video`) (script owner `base`, tracked in the manifest like any file unit); no other pack proposes it (`proposed_when: only with --pack demo-video`). The keys `demo_video.dir`, `demo_video.voice_id` and `demo_video.model_id` live in `internal/config`; the ElevenLabs key itself is never config: it comes from `ELEVENLABS_API_KEY`. The engine command `scan` checks every file of the video folder for that key before delivery (exit 1 when found, 2 when there is no usable key, 3 when it could not read).
+- **Unknown-key check and `[question_rights]` (#877).** `internal/config` knows the table `[question_rights]` of `lighthouse.toml`, so a binary with the table in its schema does not stop on it as an unknown key; its values are read by `internal/questionright`.
 
 ## Invariants
 
+- A script that a pack installs under `.lighthouse/scripts/` is lighthouse's, replaced by `init --upgrade`; it is no code of
+  the repo. `pack/python` therefore ships `scripts/ruff.toml` next to it, tracked in the manifest like any file unit, so
+  `uninstall` removes it, `internal/packs/core_test.go`.
 - `review.security_paths` is a known `lighthouse.toml` key (a list of globs, with a default that
   covers hooks, workflows and auth, token, secret and credential files); a config without it still
   resolves to that default, `tests/pack/fixtures/config/defaults/expect.json` and
@@ -158,6 +173,12 @@ uses (`lighthouse.toml`, `host.toml`).
   `internal/initcmd/dependabot_test.go:TestSecondUpgradeNoChanges`.
 - A locally edited unit refuses the upgrade instead of being overwritten,
   `internal/initcmd/initcmd_test.go:TestUpgradeRefusesLocalEdit`.
+- A missing file that git ignores is no local change: an ignored file never reaches a commit, so a
+  fresh worktree lacks it (such as `.agents/skills/` when the repo ignores `.agents`). `--upgrade`
+  writes it again instead of refusing; a missing file git does not ignore stays a conflict (deleted
+  on purpose). The ignore warning names the way out: remove the rule or add a `!` exception,
+  `internal/initcmd/initcmd_test.go:TestUpgradeRewritesMissingIgnoredUnit` and
+  `internal/initcmd/initcmd_test.go:TestUpgradeRefusesMissingTrackedUnit`.
 - A file that differs from what lighthouse wrote only in `\r\n` counts as untouched, so `--upgrade`
   rewrites it with LF without `--force`; a lone `\r` still conflicts,
   `internal/reconcile/reconcile_test.go:TestDecideCRLFOnlyIsUntouched`,
@@ -178,6 +199,7 @@ uses (`lighthouse.toml`, `host.toml`).
   `internal/projectconfig/projectconfig_test.go:TestAppendKeepsEverything`,
   `internal/initcmd/gitignore_test.go:TestInitKeepsExistingPathsValues` and
   `internal/initcmd/gitignore_test.go:TestInitIsIdempotent`.
+- A local install never writes or changes a tracked path, and uninstall of it leaves them byte-identical, `internal/initcmd/local_test.go:TestUninstallLocalLeavesTrackedFiles`, `internal/initcmd/local_test.go:TestUninstallLocalWithoutConfigStaysLocal` and `internal/initcmd/roundtrip_property_test.go:TestPropertyLocalRoundTrip`.
 - Init writes the work paths and the ignore rule on a fresh repo,
   `internal/initcmd/gitignore_test.go:TestInitSetsWorkPathsAndIgnoreRule`.
 - The manifest is written deterministically,
@@ -200,7 +222,7 @@ uses (`lighthouse.toml`, `host.toml`).
   `internal/initcmd/security_init_test.go:TestSecurityInitPrivateRemovesInstalledUnit`.
 - The hook check init runs after writing prints to stderr and is quiet (one summary line), so stdout stays `No changes.`
   and that is the last line; the audit reads only, `internal/initcmd/initcmd_test.go:TestCheckHooksRunsOnNoChanges`,
-  `internal/agentaudit/run_test.go:TestRunWritesNothing` and [init-report.md](../init-report.md).
+  `internal/agentaudit/run_test.go:TestRunWritesNothing` and [init-report.md](../init-report.md). The note for a `paths.specs` or `paths.plans` that git tracks (`warnTrackedWorkPaths`) goes there too.
 - The word budget of the instruction blocks is a warning: init still writes above the ceiling,
   `internal/initcmd/budget_test.go:TestBudgetWarnsOverCeilingAndStillWrites`.
 - A repo whose `lighthouse.toml` has no `level` behaves as `strict`, and `--upgrade` does not write
@@ -217,10 +239,7 @@ uses (`lighthouse.toml`, `host.toml`).
   only in init, so a gate never fails on a name,
   `internal/config/config_test.go:TestUnknownLevelNameIsNotAnError` and
   `internal/initcmd/levels_test.go:TestUnknownLevelNamesTheValidOnes`.
-- Files init seeds once (`.github/dependabot.yml`, the labels file, the direction documents) are
-  never overwritten, also not with `--force`,
-  `internal/initcmd/dependabot_test.go:TestUpgradeLeavesExistingDependabot` and
-  `internal/initcmd/direction_test.go:TestUpgradeNeverOverwritesLocalEdits`.
+- Files init seeds once (`.github/dependabot.yml`, the labels file, the direction documents) are never overwritten, also not with `--force`, `internal/initcmd/dependabot_test.go:TestUpgradeLeavesExistingDependabot` and `internal/initcmd/direction_test.go:TestUpgradeNeverOverwritesLocalEdits`.
 - Labels on the forge are created only with `--create-labels`, and that flag is the approval,
   `internal/initcmd/labels_test.go:TestLabelsDefaultSyncUsesLabelsPackage`,
   `internal/initcmd/labels_test.go:TestCreateLabelsDefaultSyncCreates` and
@@ -249,42 +268,28 @@ uses (`lighthouse.toml`, `host.toml`).
 
 ## Rejected approaches
 
-- A Claude Code plugin: init copies, so that Codex and OpenCode get the skills too (direction
-  doc, N1).
+- A plugin (Claude Code, Codex or OpenCode; direction doc, N1): three formats and install routes, per
+  user or host so a clone, CI or controller run lacks it, and it writes no repo files (`AGENTS.md` block, workflows, `lighthouse.toml`).
 - An automatic upgrade of a repo; `/lighthouse-upgrade` always starts by hand (N2).
-- Changing the defaults of `paths.specs` and `paths.plans` in the config readers: a repo that
-  never upgraded keeps its committed specs working; only `init --upgrade` moves a repo to the work
-  directory.
-- Registering hooks in exec form (no shell) to avoid Git Bash on Windows: `run.sh` blocks
-  fail-closed when the binary is missing and one shell-form registration serves every platform.
-- Uninstall as its own package or as `init --remove`: it is a mode of `internal/initcmd`, so
-  reconcile, the conflict gate and the diff exist once and uninstall refuses what `--upgrade` refuses.
-- Removing what init wrote outside the units by recognising patterns: a pattern would also hit the
-  project's own lines, so init records what it created and uninstall reverts only that.
-- Keeping that record in the manifest: `manifest.Read` rejects unknown keys and a teammate's older
-  binary would block commits, so `.lighthouse/created.toml` is a separate file.
-- CodeQL as an advanced workflow unit: init turns on default setup, so there is no workflow to pin
-  or bump.
-- Dependabot alerts and the other security settings on a private repo: the local scanner per
-  language pack is the one source there, and dependency review and CodeQL need Advanced Security.
-- Installing every component and reading its stand at runtime: `off` means not installed, while the
-  shell hooks of the language packs only know `off` and `on`.
+- Changing the defaults of `paths.specs` and `paths.plans` in the readers: a repo that never upgraded keeps its committed specs; only `init --upgrade` moves it.
+- Registering hooks in exec form (no shell) to avoid Git Bash on Windows: `run.sh` blocks fail-closed when the binary is missing and one shell-form registration serves every platform.
+- Uninstall as its own package or `init --remove`: it is a mode of `internal/initcmd`, so reconcile, the conflict gate and the diff exist once.
+- Removing what init wrote by recognising patterns: it would hit the project's own lines, so init records what it created.
+- Keeping that record in the manifest: `manifest.Read` rejects unknown keys, so `.lighthouse/created.toml` is a separate file.
+- CodeQL as an advanced workflow unit: init turns on default setup, so there is no workflow to bump.
+- Dependabot alerts and the other security settings on a private repo: the local scanner per language pack is the one source there, and dependency review and CodeQL need Advanced Security.
+- Installing every component and reading its stand at runtime: `off` means not installed, while the shell hooks of the language packs only know `off` and `on`.
 - A tick that opens the upgrade PR itself: that would skip the checks of `/lighthouse-upgrade`.
-- An upgrade skill that fetches a tag or installs a binary itself: a binary only comes from
-  `lighthouse self-update`.
+- An upgrade skill that fetches a tag or installs a binary itself: a binary only comes from `lighthouse self-update`.
 
 ## Known pitfalls
 
-- A binary older than the manifest, or a `dev` build, gives no sensible comparison: the `upgrade`
-  skill stops and the tick stays silent.
-- `init` rewrites `.claude/settings.json` through `orderedjson`, so non-canonical formatting is
-  lost; the round-trip tests compare JSON content, not bytes.
+- A binary older than the manifest, or a `dev` build, gives no sensible comparison: the `upgrade` skill stops and the tick stays silent.
+- `init` rewrites `.claude/settings.json` through `orderedjson`, so non-canonical formatting is lost; the round-trip tests compare JSON content, not bytes.
 - A piped `y` (`echo y | lighthouse init`) is a typed answer and sets the GitHub security settings
   with the admin token of the user; init cannot tell a terminal from a pipe.
 - Hook scripts with CRLF line endings fail open (a `run.sh` with CRLF does not start). Git for
   Windows checks files out as CRLF, which is why reconcile ignores CRLF and init adds the
-  `.gitattributes` rules. `lighthouse check-hooks` checks that step 2 only on text files: a file with
-  a NUL byte or one that `git check-ignore` names (such as `__pycache__/*.pyc`) is skipped, because
-  `\r\n` is plain data there.
-- On native Windows without Git Bash a `sh` hook silently blocks nothing; `lighthouse check-hooks`
-  is the check for that (see [core](core.md)).
+  `.gitattributes` rules. `lighthouse check-hooks` skips binary files (a NUL byte) and files that
+  `git check-ignore` names (such as `__pycache__/*.pyc`): `\r\n` is plain data there.
+- On native Windows without Git Bash a `sh` hook silently blocks nothing; `lighthouse check-hooks` is the check for that (see [core](core.md)).

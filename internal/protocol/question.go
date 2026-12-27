@@ -53,11 +53,13 @@ type QuestionFields struct {
 	What      string     `json:"what"`
 	Commands  []string   `json:"commands"`
 	Questions []Question `json:"questions"`
-	// Need, Reason and Restart are header fields, read back by ParseQuestion; empty when absent.
-	// ParseQuestion reads an old need (mind, hands) as the new value (decide, do).
+	// Need, Reason, Restart and Kind are header fields, read back by ParseQuestion; empty when
+	// absent. ParseQuestion reads an old need (mind, hands) as the new value (decide, do).
 	Need    string `json:"need,omitempty"`
 	Reason  string `json:"reason,omitempty"`
 	Restart string `json:"restart,omitempty"`
+	// Kind is the question kind (technical, interaction, model) or mixed.
+	Kind string `json:"kind,omitempty"`
 }
 
 // QuestionMeta is what the controller adds around the fields.
@@ -69,10 +71,11 @@ type QuestionMeta struct {
 	Worktree   string `json:"worktree"`
 	HandoffURL string `json:"handoff_url"`
 	// Need is NeedDecide or NeedDo; decide and empty render nothing. Reason and Restart are
-	// rendered only when set.
+	// rendered only when set, as is Kind.
 	Need    string `json:"need,omitempty"`
 	Reason  string `json:"reason,omitempty"`
 	Restart string `json:"restart,omitempty"`
+	Kind    string `json:"kind,omitempty"`
 }
 
 // CleanFields is f as RenderQuestion writes it and ParseQuestion reads it back: every text
@@ -146,6 +149,9 @@ func RenderQuestion(m QuestionMeta, f QuestionFields, language string) string {
 	}
 	if m.Restart != "" {
 		top += "\nrestart: " + strings.Join(strings.Fields(m.Restart), " ")
+	}
+	if m.Kind != "" {
+		top += "\nkind: " + strings.Join(strings.Fields(m.Kind), " ")
 	}
 	questions := f.Questions[:min(len(f.Questions), MaxQuestions)]
 	if len(questions) == 0 {
@@ -319,6 +325,7 @@ func ParseQuestion(body string) (QuestionFields, bool) {
 		fields.Phase, fields.Task = strings.TrimSpace(top[1]), strings.TrimSpace(top[2])
 	}
 	fields.Need, fields.Reason, fields.Restart = header.Fields["need"], header.Fields["reason"], header.Fields["restart"]
+	fields.Kind = header.Fields["kind"]
 	if need, old := legacyNeed[fields.Need]; old {
 		fields.Need = need
 	}
@@ -362,17 +369,7 @@ const answerHeadMax = 2000
 // An answer that would bring the prompt over PromptLimit goes in as its begin only, followed by
 // a pointer to the comment (answerRef: its URL or id) that holds it whole.
 func AnswerPrompt(question, answer, answerRef string) string {
-	forHuman := append(Variants("question_close"), Variants("question_bundle_hint")...)
-	var kept []string
-	for _, line := range strings.Split(strings.TrimSpace(question), "\n") {
-		if strings.HasPrefix(line, "<sub>") || contains(forHuman, strings.TrimSpace(line)) {
-			continue
-		}
-		kept = append(kept, line)
-	}
-	posted := strings.TrimSpace(strings.Join(kept, "\n"))
-	head := "Your question stands on the issue like this; the controller added the option letters:\n\n" +
-		posted + "\n\nThe user's answer:\n\n"
+	head := postedQuestion(question) + "\n\nThe user's answer:\n\n"
 	answer = strings.TrimSpace(answer)
 	if len(head)+len(answer) <= PromptLimit {
 		return head + answer
@@ -381,6 +378,30 @@ func AnswerPrompt(question, answer, answerRef string) string {
 	room := PromptLimit - len(head) - len(pointer) - len(answerRef)
 	room = min(room, answerHeadMax)
 	return head + truncateUTF8(answer, max(room, 0)) + fmt.Sprintf(pointer, answerRef)
+}
+
+// AgentAnswerPrompt is the resume prompt after the controller's agent answered the question: the
+// question as posted, then the 🤖 Decision of the agent as the answer, with the recommended options
+// it adopted (taken, one line per sub-question).
+func AgentAnswerPrompt(question, taken string) string {
+	return postedQuestion(question) + "\n\nNo human answered it. The controller's agent adopted the " +
+		"recommended option of every sub-question, in a 🤖 Decision on the issue (answer: recommended). " +
+		"That Decision is your answer:\n\n" + strings.TrimSpace(taken)
+}
+
+// postedQuestion is the head of a resume prompt: the question as posted, without the footer and
+// the close lines, which are for the human.
+func postedQuestion(question string) string {
+	forHuman := append(Variants("question_close"), Variants("question_bundle_hint")...)
+	var kept []string
+	for _, line := range strings.Split(strings.TrimSpace(question), "\n") {
+		if strings.HasPrefix(line, "<sub>") || contains(forHuman, strings.TrimSpace(line)) {
+			continue
+		}
+		kept = append(kept, line)
+	}
+	return "Your question stands on the issue like this; the controller added the option letters:\n\n" +
+		strings.TrimSpace(strings.Join(kept, "\n"))
 }
 
 // truncateUTF8 cuts s to at most n bytes without splitting a rune.
@@ -392,4 +413,78 @@ func truncateUTF8(s string, n int) string {
 		n--
 	}
 	return s[:n]
+}
+
+// The `point` values of a 🤖 Question that the dispatcher answers without a session. They repeat
+// decision.PointWorkflowMerge, decision.PointDecisionsChange and decision.PointCIRerun, which
+// protocol cannot import (decision imports protocol); a guard test in package protocol_test keeps
+// them equal.
+const (
+	PointWorkflowMerge   = "workflow-merge"
+	PointDecisionsChange = "decisions-change"
+	PointCIRerun         = "ci-rerun"
+)
+
+// pointQuestion reports whether h is a 🤖 Question on point about a PR on a head.
+func pointQuestion(h Header, point string) bool {
+	return h.Kind == KindQuestion && h.Fields["point"] == point && h.Fields["pr"] != "" && h.Fields["head"] != ""
+}
+
+// IsPointQuestion reports whether h is a 🤖 Question on a point the dispatcher answers itself:
+// workflow-merge, decisions-change or ci-rerun (which also names the red job).
+func IsPointQuestion(h Header) bool {
+	return pointQuestion(h, PointWorkflowMerge) || pointQuestion(h, PointDecisionsChange) ||
+		(pointQuestion(h, PointCIRerun) && h.Fields["job"] != "")
+}
+
+// GrantsRights reports whether an answer to h carries rights: the pusher's Question (a sha and no
+// session) and the Questions on workflow-merge and decisions-change. Only a human may answer those.
+func GrantsRights(h Header) bool {
+	pusher := h.Kind == KindQuestion && h.Session == "" && h.Fields["sha"] != ""
+	return pusher || pointQuestion(h, PointWorkflowMerge) || pointQuestion(h, PointDecisionsChange)
+}
+
+// RenderAnswer is the text of an answer given from the UI. With options, choice holds one option
+// index per sub-question and the text is one line per sub-question, "<n>. <question> → <option>";
+// with a single sub-question it is the bare option text, the form tick reads on a hands Question
+// (`gedaan`, `geef terug`) and the pusher's Question (`push`). Without options free is the answer.
+// The result must pass IsAnswer, otherwise it is an error.
+func RenderAnswer(f QuestionFields, choice []int, free string) (string, error) {
+	var text string
+	if hasOptions(f) {
+		if len(choice) != len(f.Questions) {
+			return "", fmt.Errorf("%d choices for %d questions", len(choice), len(f.Questions))
+		}
+		lines := make([]string, 0, len(f.Questions))
+		for i, q := range f.Questions {
+			c := choice[i]
+			if c < 0 || c >= len(q.Options) {
+				return "", fmt.Errorf("choice %d of question %d is out of range", c, i+1)
+			}
+			lines = append(lines, fmt.Sprintf("%d. %s → %s", i+1, q.Question, q.Options[c].Text))
+		}
+		text = strings.Join(lines, "\n")
+		if len(f.Questions) == 1 {
+			text = f.Questions[0].Options[choice[0]].Text
+		}
+	} else {
+		text = strings.TrimSpace(free)
+		if text == "" {
+			return "", fmt.Errorf("an answer without options needs text")
+		}
+	}
+	if !IsAnswer(text) {
+		return "", fmt.Errorf("the answer cannot be posted as an answer: %q", text)
+	}
+	return text, nil
+}
+
+// hasOptions reports whether any sub-question of f offers options.
+func hasOptions(f QuestionFields) bool {
+	for _, q := range f.Questions {
+		if len(q.Options) > 0 {
+			return true
+		}
+	}
+	return false
 }

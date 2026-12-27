@@ -6,14 +6,20 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/CorneeldH/lighthouse/internal/telemetry"
 )
 
 // fakeSource returns zero values (nil slices, nil ByCause) unless set.
 type fakeSource struct {
-	rows   []ListRow
-	detail Detail
-	found  bool
-	err    error
+	diffs    []telemetry.SourceDiff
+	sessions int
+	first    *time.Time
+	rows     []ListRow
+	detail   Detail
+	found    bool
+	err      error
 }
 
 func (f fakeSource) Components(context.Context, Filter) (ComponentsReport, error) {
@@ -28,6 +34,10 @@ func (f fakeSource) Detail(context.Context, int64) (Detail, bool, error) {
 }
 func (f fakeSource) Coverage(context.Context, string) (CoverageReport, error) {
 	return CoverageReport{}, f.err
+}
+
+func (f fakeSource) Compare(context.Context, string) ([]telemetry.SourceDiff, int, *time.Time, error) {
+	return f.diffs, f.sessions, f.first, f.err
 }
 
 func (f fakeSource) Machines(context.Context) ([]MachineSeen, error) { return nil, f.err }

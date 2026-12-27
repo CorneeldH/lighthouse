@@ -843,6 +843,60 @@
       "source": "https://github.com/CorneeldH/lighthouse/blob/main/internal/hooks/telemetrycollectcheck.go"
     },
     {
+      "id": "session-chain-check-start",
+      "catalog": "session-chain-check",
+      "phase": "prompt",
+      "row": 2,
+      "kind": "hook",
+      "trigger": "event",
+      "events": [
+        "SessionStart"
+      ],
+      "matcher": "",
+      "command": "run.sh session-chain-check",
+      "effects": [
+        "records"
+      ],
+      "label": "session-chain-check start",
+      "what": "At the start of a session, records the branch of the session in a window sidecar.",
+      "how": [
+        "It runs in the lighthouse binary, through run.sh, on SessionStart.",
+        "It writes the session id, the branch and the time to a sidecar file of the session in the state directory.",
+        "It never blocks; a failure is one `COULD NOT CHECK` line."
+      ],
+      "when": "When a session starts.",
+      "without": "The branch a session started on stays unknown in the telemetry.",
+      "status": "works",
+      "source": "https://github.com/CorneeldH/lighthouse/blob/main/internal/hooks/sessionchaincheck.go"
+    },
+    {
+      "id": "session-chain-check-skill",
+      "catalog": "session-chain-check",
+      "phase": "pre-tool",
+      "row": 11,
+      "kind": "hook",
+      "trigger": "tool",
+      "events": [
+        "PreToolUse"
+      ],
+      "matcher": "Skill",
+      "command": "run.sh session-chain-check",
+      "effects": [
+        "records"
+      ],
+      "label": "session-chain-check skill",
+      "what": "Before a chain skill is called, records which skill the session starts, in the window sidecar.",
+      "how": [
+        "It runs in the lighthouse binary, through run.sh, before each Skill call.",
+        "For a skill that is a chain part it records the skill name and the time; other skills leave no record.",
+        "It never blocks; a payload without tool_input.skill is one `COULD NOT CHECK` line."
+      ],
+      "when": "Before each Skill call.",
+      "without": "Interactive reviews and lanes cannot be told apart in the telemetry.",
+      "status": "works",
+      "source": "https://github.com/CorneeldH/lighthouse/blob/main/internal/hooks/sessionchaincheck.go"
+    },
+    {
       "id": "permission-check",
       "catalog": "permission-check",
       "phase": "pre-tool",
@@ -1016,6 +1070,63 @@
       "without": "A JavaScript or TypeScript function above the complexity limit is found only later, in CI.",
       "status": "works",
       "source": "https://github.com/CorneeldH/lighthouse/blob/main/pack/node/hooks/node-complexity-gate.sh"
+    },
+    {
+      "id": "test-weakening-check-pre",
+      "catalog": "test-weakening-check",
+      "phase": "pre-tool",
+      "row": 10,
+      "kind": "hook",
+      "trigger": "tool",
+      "events": [
+        "PreToolUse"
+      ],
+      "matcher": "Bash",
+      "command": "run.sh test-weakening-check pre",
+      "effects": [
+        "records"
+      ],
+      "label": "test-weakening-check pre",
+      "what": "Records the HEAD before a commit, so post knows which commits the call made.",
+      "how": [
+        "It runs in the lighthouse binary, through run.sh.",
+        "For a Bash call with a git commit it writes the HEAD in a record of its own in the state directory.",
+        "It never blocks and writes no line: when it cannot read a HEAD, it records nothing and post counts nothing for that repo."
+      ],
+      "when": "Before each Bash call.",
+      "without": "Post cannot tell which commits a call made, and counts nothing.",
+      "status": "works",
+      "source": "https://github.com/CorneeldH/lighthouse/blob/main/internal/hooks/testweakeningcheck.go"
+    },
+    {
+      "id": "test-weakening-check-post",
+      "catalog": "test-weakening-check",
+      "phase": "post-tool",
+      "row": 9,
+      "kind": "hook",
+      "trigger": "tool",
+      "events": [
+        "PostToolUse",
+        "PostToolUseFailure"
+      ],
+      "matcher": "Bash",
+      "command": "run.sh test-weakening-check post",
+      "effects": [
+        "records",
+        "warns"
+      ],
+      "label": "test-weakening-check post",
+      "what": "Counts the tests a commit weakens, per commit, in the level log.",
+      "how": [
+        "It runs in the lighthouse binary, through run.sh.",
+        "Per commit the call made it looks for a deleted test, an added skip, a loosened baseline or lint config, an inline suppress and a fix without a test; a merge commit counts nothing.",
+        "On the stand log it writes one line per case per file per commit to the level log; on the stand on it prints instead a summary per case (\"<case>: <n> in <m> files\") as a systemMessage.",
+        "It never blocks, on any stand."
+      ],
+      "when": "After each Bash call, also one that failed.",
+      "without": "Weakened tests go unnoticed in the level log.",
+      "status": "works",
+      "source": "https://github.com/CorneeldH/lighthouse/blob/main/internal/hooks/testweakeningcheck.go"
     }
   ],
   "handoffs": [],
@@ -1044,6 +1155,17 @@
       ]
     },
     {
+      "id": "red-tests",
+      "label": "I commit with red tests",
+      "chips": [
+        "commit-test-gate-pre",
+        "test-weakening-check-pre",
+        "test-standard",
+        "commit-test-gate-post",
+        "test-weakening-check-post"
+      ]
+    },
+    {
       "id": "usage-limit",
       "label": "My limit is almost reached",
       "chips": [
@@ -1060,15 +1182,6 @@
         "bash-write-check-pre",
         "md-link-check",
         "bash-write-check-post"
-      ]
-    },
-    {
-      "id": "red-tests",
-      "label": "I commit with red tests",
-      "chips": [
-        "commit-test-gate-pre",
-        "test-standard",
-        "commit-test-gate-post"
       ]
     },
     {
@@ -1093,6 +1206,14 @@
       "chips": [
         "memory-gate-edit",
         "memory-gate-bash"
+      ]
+    },
+    {
+      "id": "session-chain",
+      "label": "A session starts, or calls a chain skill, and its chain part must be recorded",
+      "chips": [
+        "session-chain-check-start",
+        "session-chain-check-skill"
       ]
     },
     {

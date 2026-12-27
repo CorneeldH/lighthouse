@@ -76,7 +76,7 @@ func TestSeedFeedsTheController(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = s.Close() })
 
-	views, deferred, err := dispatch.LoadView(ctx, s.DB, []string{ServeRepo})
+	views, deferred, _, err := dispatch.LoadView(ctx, s.DB, []string{ServeRepo})
 	if err != nil {
 		t.Fatalf("LoadView: %v", err)
 	}
@@ -131,7 +131,7 @@ func TestSeedControllerCoversEveryRunState(t *testing.T) {
 		t.Fatalf("OpenReadOnly: %v", err)
 	}
 	t.Cleanup(func() { _ = s.Close() })
-	views, _, err := dispatch.LoadView(ctx, s.DB, []string{ServeRepo})
+	views, _, _, err := dispatch.LoadView(ctx, s.DB, []string{ServeRepo})
 	if err != nil {
 		t.Fatalf("LoadView: %v", err)
 	}

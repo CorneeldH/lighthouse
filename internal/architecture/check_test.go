@@ -66,11 +66,23 @@ func readRel(t *testing.T, root, rel string) string {
 
 func checkFindings(t *testing.T, root string) []string {
 	t.Helper()
-	res, err := Check(root, genCfg)
+	return checkFindingsWith(t, root, genCfg)
+}
+
+func checkFindingsWith(t *testing.T, root string, cfg Config) []string {
+	t.Helper()
+	res, err := Check(root, cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
 	return res.Findings
+}
+
+// retiredPlanningCfg is genCfg with the lighthouse repo's own retired directory.
+func retiredPlanningCfg() Config {
+	cfg := genCfg
+	cfg.Retired = []string{"docs/developer/planning/"}
+	return cfg
 }
 
 // wantFindings expects exactly the findings at the given "path:line" places, each containing
@@ -330,7 +342,7 @@ func TestCheckFileUnderRetiredPlanningDir(t *testing.T) {
 	root := cleanRoot(t, checkFiles())
 	edit(t, root, "docs/developer/planning/plans/2020-01-01-x.md", "old plan\n")
 	edit(t, root, "docs/developer/planning/specs/2020-01-01-x.md", "old spec\n")
-	wantFindings(t, checkFindings(t, root),
+	wantFindings(t, checkFindingsWith(t, root, retiredPlanningCfg()),
 		[2]string{"docs/developer/planning/plans/2020-01-01-x.md:1", "docs/developer/planning/"},
 		[2]string{"docs/developer/planning/specs/2020-01-01-x.md:1", "docs/developer/planning/"})
 }
@@ -338,7 +350,7 @@ func TestCheckFileUnderRetiredPlanningDir(t *testing.T) {
 func TestCheckPlanningDirLookalikeIsFine(t *testing.T) {
 	root := cleanRoot(t, checkFiles())
 	edit(t, root, "docs/developer/planning-notes.md", "not under the directory\n")
-	if got := checkFindings(t, root); len(got) != 0 {
+	if got := checkFindingsWith(t, root, retiredPlanningCfg()); len(got) != 0 {
 		t.Fatalf("want none, got:\n%s", strings.Join(got, "\n"))
 	}
 }
@@ -478,16 +490,149 @@ func TestCheckFactoryMissingDoc(t *testing.T) {
 	}
 }
 
+// Classification: logic. Fails when factory.md is demanded or read again in a repo without cmd/lighthouse.
 func TestCheckFactoryNoBinary(t *testing.T) {
+	// Deliberate reversal (#1163): without the binary there is no factory doc to check, so a
+	// factory.md that is on disk is left alone instead of failing the run.
 	files := checkFiles()
 	delete(files, fixtureMainFile)
+	delete(files, "docs/architecture/zbin.md")
+	delete(files, "docs/areas/zbin.md")
+	root := cleanRoot(t, files)
+	before := readRel(t, root, fxFactoryDoc)
+	if got := checkFindings(t, root); len(got) != 0 {
+		t.Errorf("Check: want none, got:\n%s", strings.Join(got, "\n"))
+	}
+	if _, err := Generate(root, genCfg); err != nil {
+		t.Errorf("Generate: %v", err)
+	}
+	if after := readRel(t, root, fxFactoryDoc); after != before {
+		t.Errorf("Generate changed factory.md:\n%s", after)
+	}
+}
+
+// noGoFiles is a repo without go.mod, factory doc and direction docs: one area doc over src/.
+func noGoFiles() map[string]string {
+	return map[string]string{
+		"src/index.html":              "<html></html>\n",
+		"docs/architecture/README.md": "# System\n",
+		"docs/architecture/web.md": "---\narea: web\nsummary: Web does things.\npaths:\n  - path: src/\n    summary: The sources.\n---\n# Web\n" +
+			sixHeadings(),
+	}
+}
+
+var noAreasCfg = Config{Dir: "docs/architecture", Repo: "o/r"}
+
+// Classification: logic. Fails when check demands factory.md, a direction doc or a Go package in a repo without Go.
+func TestCheckNoGoNoFactoryNoAreas(t *testing.T) {
+	root := fixtureRepo(t, noGoFiles())
+	if _, err := Generate(root, noAreasCfg); err != nil {
+		t.Fatal(err)
+	}
+	res, err := Check(root, noAreasCfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Findings) != 0 {
+		t.Fatalf("want none, got:\n%s", strings.Join(res.Findings, "\n"))
+	}
+}
+
+// Classification: logic. Fails when the missing factory doc stops being a finding in the lighthouse repo.
+func TestCheckMissingFactoryStaysFindingInLighthouse(t *testing.T) {
+	files := checkFiles()
+	delete(files, fxFactoryDoc)
 	root := fixtureRepo(t, files)
-	if _, err := Check(root, genCfg); err == nil {
-		t.Error("Check: want an error")
+	if got := checkFindings(t, root); !hasFinding(got, "factory doc is missing") {
+		t.Errorf("no missing-doc finding: %v", got)
 	}
-	if _, err := Generate(root, genCfg); err == nil {
-		t.Error("Generate: want an error")
+}
+
+// Classification: logic. Fails when the retired directory is reported without [paths] retired, or not reported with it.
+func TestCheckRetiredDirFollowsConfig(t *testing.T) {
+	const retired = "docs/developer/planning/x.md"
+	root := cleanRoot(t, checkFiles())
+	edit(t, root, retired, "old\n")
+	if got := checkFindings(t, root); hasFinding(got, retired) {
+		t.Errorf("without [paths] retired: want no finding, got %v", got)
 	}
+	if got := checkFindingsWith(t, root, retiredPlanningCfg()); !hasFinding(got, retired+":1") {
+		t.Errorf("with [paths] retired: want a finding, got %v", got)
+	}
+}
+
+// retiredRepo is a repo without go.mod and cmd/lighthouse, generated clean, with one tracked file under docs/specs/.
+func retiredRepo(t *testing.T, withFile bool) (string, Config) {
+	t.Helper()
+	cfg := Config{Dir: "docs/architecture", Repo: "o/r", Retired: []string{"docs/specs/"}}
+	root := fixtureRepo(t, noGoFiles())
+	if _, err := Generate(root, cfg); err != nil {
+		t.Fatal(err)
+	}
+	if withFile {
+		edit(t, root, "docs/specs/a.md", "old\n")
+	}
+	return root, cfg
+}
+
+// Classification: logic. Fails when a repo without Go stops reporting a tracked file under a retired directory.
+func TestRetiredDirReportsTrackedFileWithoutGoMod(t *testing.T) {
+	root, cfg := retiredRepo(t, true)
+	got := checkFindingsWith(t, root, cfg)
+	wantFindings(t, got, [2]string{"docs/specs/a.md:1", "file under docs/specs/: the directory is retired (see [paths] retired in lighthouse.toml)"})
+}
+
+// Classification: logic. Fails when a clean repo with a retired directory gets a finding.
+func TestRetiredDirCleanWithoutTrackedFile(t *testing.T) {
+	root, cfg := retiredRepo(t, false)
+	if got := checkFindingsWith(t, root, cfg); len(got) != 0 {
+		t.Fatalf("want none, got %v", got)
+	}
+}
+
+// Classification: logic. Fails when a retired entry matches a sibling directory with the same prefix.
+func TestRetiredDirMatchesOnDirectoryBoundary(t *testing.T) {
+	root, cfg := retiredRepo(t, false)
+	cfg.Retired = []string{"docs/old"}
+	edit(t, root, "docs/older/x.md", "x\n")
+	if got := checkFindingsWith(t, root, cfg); len(got) != 0 {
+		t.Fatalf("docs/older: want none, got %v", got)
+	}
+	edit(t, root, "docs/old/x.md", "x\n")
+	wantFindings(t, checkFindingsWith(t, root, cfg), [2]string{"docs/old/x.md:1", "docs/old/"})
+}
+
+// Classification: logic. Fails when a backslash in a retired entry is read as a path separator on Unix.
+func TestRetiredDirKeepsBackslashLiteral(t *testing.T) {
+	if filepath.Separator == '\\' {
+		t.Skip("a backslash is a separator here")
+	}
+	root, cfg := retiredRepo(t, false)
+	cfg.Retired = []string{`docs\old`}
+	edit(t, root, "docs/old/x.md", "x\n")
+	if got := checkFindingsWith(t, root, cfg); len(got) != 0 {
+		t.Fatalf("want none, got %v", got)
+	}
+}
+
+// Classification: logic. Fails when a configured AreasDir stops requiring a direction doc per area.
+func TestCheckAreaWithAreasDirStillNeedsDirectionDoc(t *testing.T) {
+	files := noGoFiles()
+	files["docs/areas/other.md"] = "other\n"
+	root := fixtureRepo(t, files)
+	if got := checkFindings0(t, root, Config{Dir: "docs/architecture", AreasDir: "docs/areas", Repo: "o/r"}); !hasFinding(got, "has no direction doc docs/areas/web.md") {
+		t.Errorf("want the direction-doc finding, got %v", got)
+	}
+}
+
+// checkFindings0 is the findings of Check with the given config.
+func checkFindings0(t *testing.T, root string, cfg Config) []string {
+	t.Helper()
+	res, err := Check(root, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return res.Findings
 }
 
 func TestCheckFactoryUnknownKey(t *testing.T) {
@@ -516,5 +661,29 @@ func TestGenerateKeepsCRLFOfFactory(t *testing.T) {
 	}
 	if got := factoryOnly(t, root); len(got) != 0 {
 		t.Errorf("want none, got %v", got)
+	}
+}
+
+// Classification: logic. Fails when lighthouse.toml of this repo stops listing docs/developer/planning/ in [paths] retired.
+func TestLighthouseRepoRefusesRetiredPlanning(t *testing.T) {
+	cfg, err := ReadConfig("../..")
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, d := range cfg.Retired {
+		if d == "docs/developer/planning/" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("lighthouse.toml [paths] retired = %v, want docs/developer/planning/", cfg.Retired)
+	}
+	var got []string
+	checkRetiredDir(&Repo{Config: cfg, Tracked: []string{"docs/developer/planning/x.md"}}, func(p string, line int, format string, args ...any) {
+		got = append(got, p+":"+strconv.Itoa(line))
+	})
+	if len(got) != 1 || got[0] != "docs/developer/planning/x.md:1" {
+		t.Errorf("findings = %v, want [docs/developer/planning/x.md:1]", got)
 	}
 }

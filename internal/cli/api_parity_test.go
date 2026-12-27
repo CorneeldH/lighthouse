@@ -22,6 +22,9 @@ var parityCommands = map[string]string{
 	"get-usage":                  "usage report",
 	"get-questions":              "questions",
 	"get-returned":               "returned",
+	"get-inbox":                  "inbox",
+	"post-inbox-answer":          "state answer",
+	"post-inbox-done":            "state done",
 	"get-priorities":             "priorities",
 	"post-milestone-ranks":       "priorities set-rank",
 	"get-steer":                  "steer",
@@ -35,6 +38,10 @@ var parityCommands = map[string]string{
 	"get-hub-level":              "level",
 	"get-levels":                 "level",
 	"get-level-log":              "level log",
+	"get-settings":               "config",
+	"post-settings":              "config set",
+	"post-settings-pr":           "config pr",
+	"post-settings-discard":      "config discard",
 }
 
 // parityException takes an operation out of the parity rule. A permanent exception

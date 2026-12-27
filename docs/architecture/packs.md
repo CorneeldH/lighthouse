@@ -2,6 +2,7 @@
 area: packs
 summary: "The language packs (Go, Python, Shell, Node, PowerShell, Expo) and their gates: lint, imports, complexity, tests."
 packages:
+  - contract/gate
   - internal/complexity
   - internal/gate
   - internal/importcheck
@@ -10,6 +11,7 @@ packages:
 skills:
   - pack/expo/skills/...
   - pack/go/skills/...
+  - pack/demo-video/skills/...
   - pack/python/skills/...
   - pack/shell/skills/...
 paths:
@@ -35,11 +37,13 @@ paths:
 <!-- lighthouse:begin architecture -->
 | Unit | Description |
 |---|---|
+| [contract/gate](../../contract/gate) | Package gate_test is the flinch Contract suite of internal/gate: it proves the obligations in README.md through the exported API only (Go, Node, GoPackages, NodeTouches, Env). |
 | [internal/complexity](../../internal/complexity) | Package complexity measures the per-function complexity of the code in a repository. |
 | [internal/gate](../../internal/gate) | Package gate holds the test-gate selectors: they map the files of a commit to what a test command should run, and run it. |
 | [internal/importcheck](../../internal/importcheck) | Package importcheck is the gate on undeclared direct imports: it finds the projects of a repository per language, hands each to a Checker and combines the results into one exit code. |
 | [internal/importparse](../../internal/importparse) | Package importparse reads the imports of source files, shared by the checks that need them. |
 | [internal/lintcheck](../../internal/lintcheck) | Package lintcheck is the gate on a repository whose linter is not wired: per language it asks a Checker whether the linter, its pin and the CI step are in place, and combines the answers into one exit code. |
+| [pack/demo-video/skills/demo-video](../../pack/demo-video/skills/demo-video) | Use when making or remaking a demo video of a feature, platform or application — with a Dutch ElevenLabs voice, Dutch and English subtitles and an AI label — from a `story.md` and a `record.py`, driven by the engine `.lighthouse/scripts/demo_video/demo_video.py`. |
 | [pack/expo/skills/refresh-expo-lockfiles](../../pack/expo/skills/refresh-expo-lockfiles) | Refresh the dependencies of the Expo apps in this repository so the CI check on them goes green again. |
 | [pack/go/skills/go-standard](../../pack/go/skills/go-standard) | Use when writing or changing Go in this repository — packages, `_test.go` files, and the gofmt/vet/golangci-lint/race checks on them — and when planning a refactor, merging packages or choosing a test strategy, before a file is open. |
 | [pack/python/skills/python-standard](../../pack/python/skills/python-standard) | Use when writing or changing Python in this repository's source or test directories — modules, pytest tests, and the ruff/ty checks on them — and when planning a refactor, merging modules or choosing a test strategy, before a file is open. |
@@ -62,15 +66,18 @@ paths:
 A language pack installs, per language, the gates an unattended run relies on: a linter and a
 formatter check on what a turn wrote, a gate on undeclared direct imports, and a selector that
 lets the test gate run only the tests a commit touches. The gates are bash hooks around the
-tool of the language, pinned and with a checked license; the Go side of lighthouse supplies the
-commands they call (`lighthouse gate`, `lighthouse imports check`, `lighthouse lint check`). A
-gate is made reliable by proof, a canary per rule, never by loosening its configuration until it
-is green.
+tool of the language, pinned and with a checked license; the Go side supplies the commands they
+call (`lighthouse gate`, `lighthouse imports check`, `lighthouse lint check`). A gate is made
+reliable by proof, a canary per rule, never by loosening its configuration until it is green. `contract/gate/` is a one-off flinch trial (#907): black-box tests of `internal/gate`, run by `go test ./...`; the flinch tool is not in go.mod, pack or CI.
 
 ## Main flows
 
+- **Mutation measurement (#620).** A measurement, not a gate, first for Go; the pack for Python (mutmut) and JS/TS (Stryker) follows after the trial. `gremlins` is pinned (`[pins.gremlins]`, v0.10.2, release binary, not in `go.mod`); `lighthouse telemetry mutation` (`internal/mutation`) writes `test.mutation.score` per package, see [scores.md](../scores.md#de-score-testmutationscore-620). The tests without a mutant of their own are no score: the detail list lives in the comment on #620 (<https://github.com/CorneeldH/lighthouse/issues/620#issuecomment-8104512036>), not in a file (precedent #385). The command does not produce that list; a one-off script did, so a later periodic run has no list unless that script runs again. Trial on `internal/pusher`: 661 mutants, 80.0%, about 29 minutes; the list is candidates only, nothing was removed.
 - **Test selection.** `[test_gate] command` calls `lighthouse gate go` or `lighthouse gate node`
-  (`internal/gate`), and for Python `pack/python/scripts/gate_python.py`. Each maps the files of
+  (`internal/gate`), and for Python `pack/python/scripts/gate_python.py`. The fragment of `pack/python` sets
+  `[test_gate] command` to `python3 .lighthouse/scripts/gate_python.py -- uv run pytest -q`, and
+  `init --upgrade` rewrites exactly the old default `uv run pytest -q` to it
+  (`rewriteGateDefault` in `internal/initcmd/gatecommand.go`). Each maps the files of
   a commit to the packages, test files or web checks to run, and runs them; a selector that
   cannot decide exits 3, which `unchecked_exit_codes` reports as not tested.
 - **Templates.** `pack/core/templates/` holds the files init seeds once instead of installing them
@@ -92,20 +99,30 @@ is green.
   opt-out. The pins of deptry and knip live in `internal/importcheck/pins.go`. Details:
   [test-gate.md](../test-gate.md). The per-file Go import parse is `internal/importparse`, shared
   by `internal/importcheck` and `internal/designmetrics` (its import-layer axis), so both read
-  imports from one source.
+  imports from one source. `Check` returns a `Result` that `Run` prints; the CLI builds `--json` from it.
+- **Imports baseline.** `internal/importcheck/baseline.go` reads the `imports-baseline.toml` file in `.lighthouse`:
+  one `[[finding]]` per language, file, rule and import, without a line number. With the file
+  present every finding of `lighthouse imports check` ends in `[baseline]` or `[new]` and only a
+  `[new]` one gives exit 1; without it nothing is labelled and every finding blocks. The imports
+  gates stay `on` at every level (they have no stand, so not in `components.toml`); the baseline
+  is what keeps `light` soft. A broken file is `COULD NOT CHECK`, never an empty baseline.
+  `lighthouse imports baseline` writes it, keeping the entries of other languages. Details: [levels.md](../levels.md#the-imports-gate-and-its-baseline).
 - **Lint wiring.** `internal/lintcheck` checks per language that the linter, its pin and the CI
   step are in place in a repo, and computes the floor: the blocking rules of the hook minus the
   rules that are not linter rules (`NON_LINTER_RULES` in the hook). A CI step it does not
   recognise is red, and lighthouse's own CI runs it as job `lint-check`. Details:
-  [lint-check.md](../lint-check.md).
+  [lint-check.md](../lint-check.md). `Check` returns a `Result` that `Run` prints; the CLI builds `--json` from it.
+- **Node linters.** A Node root is wired with eslint or Biome (`@biomejs/biome` pinned exactly, `biome.json(c)`,
+  a CI step `biome check|lint|ci`); both present must both be wired. No linter gives a finding
+  proposing Biome (`recommended` rules, one `biome.json`); `init` writes none. `web/` stays eslint.
 - **Lint gates.** Go lints once per turn at Stop, only the checkouts in which the turn touched a
   Go path (`lighthouse turn-roots --match`); gofmt is the per-edit gate. The floor is read from
   the effective result (`golangci-lint linters --json`, `shellcheck-repo.sh --check-floor`),
   never from `--enable-only` or `--norc`. A PowerShell hook passes its fixed rules through
   `-IncludeRule`, so a user settings file cannot switch one off.
 - **Complexity limit.** `internal/complexity` measures every function: Go with gocyclo and
-  gocognit as libraries, Node with eslint per Node root (Expo counts as Node). A function above
-  the hard limit is red, and the counters (cyclomatic, cognitive, `repeated_strings`) may not
+  gocognit as libraries, Node with an embedded pinned eslint per Node root, independent of the
+  repo's own linter (Expo counts as Node). A function above the hard limit is red, and the counters (cyclomatic, cognitive, `repeated_strings`) may not
   rise against `complexity-baseline.toml`. `check --require-tight` also makes a drop red; CI
   runs it on pull requests, the Stop hooks `go-complexity-gate` and `node-complexity-gate` (which
   call `lighthouse complexity check`) do not. Adopters get `lighthouse-go-complexity.yml` or
@@ -115,7 +132,8 @@ is green.
   lowers), `coverage` (diff coverage) and `nightly` (judges merged PRs). A `[coverage] exclude`
   entry is `{ path, issue }` and must point at an open issue, looked up live by `coverage` and
   `nightly` only. Baseline, pin files and nightly workflow for adopters:
-  [python-quality.md](../python-quality.md).
+  [python-quality.md](../python-quality.md). The ty-gate and the python-standard skill take the ty
+  version from an optional `.ty-version` in the repo root (fallback: the pack pin), outside the ratchet.
 - **Vulnerable dependencies.** Each language pack declares in `vuln-scan.toml` which lockfiles
   osv-scanner scans and which manifests trigger a scan, and names osv-scanner in `requires.toml`.
   The scan itself lives in `pack/core` and `internal/vulnscan` ([core](core.md)); see
@@ -127,6 +145,8 @@ is green.
 
 ## Invariants
 
+- The Python scripts that `init` vendors stay out of the repo's own ruff: `pack/python/scripts/ruff.toml` (an adopter gets it next to the scripts, in `.lighthouse/scripts/`) is the nearest config for them, so `select = ["ALL"]` or `fix = true` of the repo never
+  reaches them, `tests/pack/python/test_vendored_lint.py`.
 - A file under `pack/` refers to a lighthouse-only doc by an absolute URL, never by a relative `docs/<file>.md` path,
   `internal/packcontract/packfiles_test.go:TestPackHasNoRelativeLighthouseDocsRefs`.
 - Every rule of the import gates has a canary and every canary its rule,
@@ -169,8 +189,8 @@ is green.
 - An unknown section or key in the baseline gives `config.UnknownKeyError`, so a baseline from a
   newer repo version names `lighthouse self-update` instead of a bare `unknown key`,
   `internal/config/unknown_test.go:TestUnknownKeyByVersion`.
-- Without the pinned `eslint-plugin-sonarjs` only the cognitive axis is unchecked,
-  `internal/complexity/node_test.go:TestMeasureNodeWithoutPinnedPlugin`.
+- A half install of the Node measurement set is never used, `internal/complexity/nodeinstall_test.go:TestEnsureMeasureSetFailedInstallLeavesNoMarker`;
+  generated files are not measured, `internal/complexity/node_test.go:TestWithoutGeneratedDropsMarkedFiles`; a root with Biome gets its own lint verdict, `internal/lintcheck/node_test.go:TestNodeCheckerBiomeWired`.
 - A counter drop is red only under `--require-tight`, and an unmeasured axis is never a drop,
   `internal/complexity/run_test.go:TestRunRequireTightDropIsRed` and
   `TestRunRequireTightUnmeasuredAxisIsNoDrop`.
@@ -188,6 +208,9 @@ is green.
   `tests/pack/python/test_repeated_strings.py:test_syntax_error_names_path_version_and_advice`.
 - A coverage exclusion without an open issue is red, and an unreadable issue counts as not open,
   `tests/pack/python/test_ratchet.py:test_check_unreadable_issue_fails`.
+- A pack scan test binds every `[controller]` key named under `pack/` to `repoconfig.ControllerKeys`,
+  so the pack never names a key the loader rejects,
+  `internal/packcontract/controllerkeys_test.go:TestPackNamesOnlyKnownControllerKeys`.
 
 ## Where to start reading
 
@@ -201,6 +224,9 @@ is green.
   (direction doc, N1).
 - New Python outside `pack/python`; the bash hooks of the packs stay bash around their linter
   (N3).
+  Exception: `pack/demo-video` ships its own Python (the engine of the demo-video skill). The pack
+  is voluntary: only whoever turns it on needs `uv`, and the hooks and gates stay free of new
+  Python. The pack can also record a real environment (`lighthouse serve`) instead of mock data; `tests/pack/demo_video/test_real_environment.py` covers it.
 - A stand-alone `go vet` in the Go Stop hook: it ignores `.golangci.yml` and would block on old
   debt that `issues.new-from-rev` hides. Go lints once per turn, not per edit, because a package
   often does not compile halfway through a change.
@@ -213,9 +239,9 @@ is green.
 - An escape hatch in `lighthouse.toml` for the lint floor: a second hand-kept rule list.
 - Own import detection per language (a mapping of import names, a `go list` parser, `depcheck`,
   `depguard`): deptry, `go mod tidy -diff` and knip already know it. The gate installs no
-  `node_modules`.
+  `node_modules` in the user's repo; its pinned measurement set lives in `<cache>/node-measure/<lockhash>`.
 - golangci-lint for Go complexity: it always honours `//nolint` and needs build tags from
-  somewhere. Biome for Node: a second linter next to eslint. Raising the Go limits for
+  somewhere. Biome as Node *measuring tool*: no score per function. Raising the Go limits for
   `if err != nil`: debt is not in the limit, and a Go-only norm breaks parity between packs.
 - `new-from-rev` for complexity debt and a per-function debt list: the first hides old debt and
   counts nothing down, the second is an exception Python does not have.
@@ -249,9 +275,9 @@ is green.
   unless a manifest or lockfile of that project is touched. Expo has no import hook of its own;
   `pack/node` covers it through knip's Expo plugin.
 - After an upgrade a repo without `complexity-baseline.toml` is red on the hard limit, never a
-  permanent `COULD NOT CHECK`; the hook shows the `tighten --init` hint. The Node gate needs
-  `npm ci` first and eslint >= 8.57 for `repeated_strings`; an older eslint turns that axis into
-  `COULD NOT CHECK` and freezes `tighten` for all axes.
+  permanent `COULD NOT CHECK`; the hook shows the `tighten --init` hint. The Node measurement no
+  longer depends on the repo: it needs `node` and, on first use, `npm` and network. In git it
+  measures what git tracks or does not ignore. A failed install is `COULD NOT CHECK`.
 - Run `lighthouse init --upgrade` before `lighthouse complexity tighten`: a key written by a
   newer binary is rejected as unknown by CI on an older manifest version. A Node finding for a
   cognitive-only report has no function name (`<anonymous>@<line>`).
@@ -268,8 +294,7 @@ is green.
   stops. `docs/levels.md` is checked against it and the *Steer* tab shows it ([core](core.md)).
 - PowerShell: the helper `psscriptanalyzer-repo.ps1` needs `#!/usr/bin/env pwsh` or it installs
   as 0644, the hook normalises Windows backslash paths to find the repo of the edited file, and
-  the canary harness strips every `LIGHTHOUSE_*` variable, so a test passes
-  `LIGHTHOUSE_PSSA_VERSION` explicitly.
+  the canary harness strips every `LIGHTHOUSE_*` variable: a test passes `LIGHTHOUSE_PSSA_VERSION`.
 - The pre-push block of the vulnerability scan lives in the shared git dir and the binary per
   checkout; a checkout whose binary does not know `vuln-scan` ends in `COULD NOT CHECK`. Details:
   [vuln-scan.md](../vuln-scan.md).

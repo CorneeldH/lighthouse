@@ -6,7 +6,7 @@ import "time"
 
 // ProtocolVersion is raised on every change to the shape of a record; TestShapeHashPinsProtocolVersion
 // pins it to ShapeHash.
-const ProtocolVersion = 1
+const ProtocolVersion = 2
 
 // MaxRequestBytes is the largest JSON-encoded request the hub accepts.
 const MaxRequestBytes = 1 << 20

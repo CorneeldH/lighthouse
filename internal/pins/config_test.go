@@ -1,10 +1,16 @@
 package pins
 
 import (
+	"context"
+	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
+
+	"github.com/CorneeldH/lighthouse/internal/forge"
 )
 
 func writeToml(t *testing.T, content string) string {
@@ -172,5 +178,99 @@ func TestLoadPinsVersionURLAndCommandConflict(t *testing.T) {
 		if len(got) != 1 || got[0].Err == nil {
 			t.Errorf("%s: want Err, got %+v", name, got)
 		}
+	}
+}
+
+func TestLoadPins_integrationCheck(t *testing.T) {
+	p := writeToml(t, `
+[pins.on]
+kind = "plugin"
+repo = "o/on"
+version = "1.0.0"
+integration_check = true
+
+[pins.off]
+kind = "plugin"
+repo = "o/off"
+version = "1.0.0"
+`)
+	got, err := LoadPins(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	byName := map[string]Pin{}
+	for _, pin := range got {
+		byName[pin.Name] = pin
+	}
+	if !byName["on"].IntegrationCheck {
+		t.Errorf("on: IntegrationCheck = false, want true")
+	}
+	if byName["off"].IntegrationCheck {
+		t.Errorf("off: IntegrationCheck = true, want false")
+	}
+}
+
+func TestLoadPins_integrationCheckWrongType(t *testing.T) {
+	p := writeToml(t, `
+[pins.bad]
+kind = "plugin"
+repo = "o/bad"
+version = "1.0.0"
+integration_check = "ja"
+`)
+	got, err := LoadPins(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got[0].Err == nil || got[0].Name != "bad" {
+		t.Errorf("got %+v, want one pin bad with Err", got)
+	}
+}
+
+// Fails when the repository's own lighthouse.toml loses or changes the otelcol-contrib pin, or when
+// a measurement against a newer release stops reporting it as behind.
+func TestPins_OtelcolContribIsPinned(t *testing.T) {
+	pin := otelcolPin(t)
+	only := repoWithToml(t, fmt.Sprintf("[pins.%s]\nkind = \"tool\"\nrepo = %q\nversion = %q\ntag_prefix = %q\n",
+		pin.Name, pin.Repo, pin.Version, pin.TagPrefix))
+	// The repository's other pins (skills, plugins) would clone or read the host: measure this one alone.
+	env := Env{
+		Root:     only,
+		Releases: fakeReleases{rels: []forge.Release{rel("v99.0.0"), rel("cmd/builder/v99.0.0"), rel("v" + pin.Version)}},
+		Run:      func(context.Context, string, ...string) (string, error) { return "", exec.ErrNotFound },
+		Git:      failingGit{t}, InstalledPlugins: filepath.Join(t.TempDir(), "none.json"),
+	}
+	rs := Check(context.Background(), env, CheckOptions{Upstream: true, Local: true})
+	assertOtelcolRow(t, byKey(rs, pin.Name))
+}
+
+// otelcolPin loads the otelcol-contrib pin of the repository's lighthouse.toml and checks its shape.
+func otelcolPin(t *testing.T) Pin {
+	t.Helper()
+	all, err := LoadPins(filepath.Join("..", "..", "lighthouse.toml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, pin := range all {
+		if pin.Name != "otelcol-contrib" {
+			continue
+		}
+		if pin.Err != nil || pin.Kind != KindTool || pin.Repo != "open-telemetry/opentelemetry-collector-releases" ||
+			pin.Command != "otelcol-contrib" || pin.TagPrefix != "v" {
+			t.Fatalf("pin = %+v", pin)
+		}
+		return pin
+	}
+	t.Fatal("lighthouse.toml has no [pins.otelcol-contrib]")
+	return Pin{}
+}
+
+func assertOtelcolRow(t *testing.T, got PinResult) {
+	t.Helper()
+	if got.Upstream == nil || got.Upstream.Status != StatusBehind {
+		t.Errorf("upstream = %+v, want behind", got.Upstream)
+	}
+	if got.Local == nil || got.Local.Status != StatusError || !strings.Contains(got.Local.Detail, "is not on PATH") {
+		t.Errorf("local = %+v, want an `is not on PATH` error row", got.Local)
 	}
 }

@@ -127,10 +127,43 @@ func renderDependabot(eco []ecosystem) []byte {
 	return []byte(b.String())
 }
 
-// dependabotPlan seeds .github/dependabot.yml into the plan, once: an existing file is the
-// project's and is never written, also with --force. Detection reads the disk before
-// apply, so workflows that this run installs are not counted yet.
-func dependabotPlan(root string, o Options, load func(string) (*planned, error)) error {
+// dependabotKey is the config key that turns the seeding off; keep the literal here for the config map.
+const dependabotKey = "init.dependabot"
+
+// dependabotSetting is what `[init] dependabot` says: off when it is false, unreadable (with
+// the reason) when the lookup fails. Not set, or true, seeds as before.
+type dependabotSetting struct {
+	off        bool
+	unreadable string
+}
+
+// readDependabotKey reads init.dependabot, on GitHub only. A failed lookup does not stop init:
+// the setting is unreadable and dependabotPlan seeds nothing, so a broken lighthouse.toml
+// never silently seeds what the project may have declined.
+func readDependabotKey(lookup packs.Lookup, kind string) dependabotSetting {
+	if kind != "github" {
+		return dependabotSetting{}
+	}
+	v, ok, err := lookup(dependabotKey)
+	if err != nil {
+		return dependabotSetting{unreadable: err.Error()}
+	}
+	return dependabotSetting{off: ok && v == "false"}
+}
+
+// dependabotPlan seeds .github/dependabot.yml into the plan, once, unless `[init] dependabot =
+// false` (off) or the key is unreadable. An existing file is the project's and is never
+// written, also with --force. Detection reads the disk before apply, so workflows that this
+// run installs are not counted yet.
+func dependabotPlan(root string, o Options, off bool, unreadable string, load func(string) (*planned, error)) error {
+	if unreadable != "" {
+		_, _ = fmt.Fprintf(o.Err, "dependabot: %s not readable (%s); nothing seeded\n", dependabotKey, unreadable)
+		return warnSelfHosted(root, o)
+	}
+	if off {
+		_, _ = fmt.Fprintln(o.Err, "dependabot: skipped by lighthouse.toml")
+		return warnSelfHosted(root, o)
+	}
 	// dependabot.yaml is the same config under its other name: never seed next to it.
 	if _, err := os.Stat(filepath.Join(root, ".github", "dependabot.yaml")); err == nil {
 		_, _ = fmt.Fprintf(o.Err, "dependabot: %s present\n", ".github/dependabot.yaml")

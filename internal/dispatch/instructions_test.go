@@ -205,3 +205,66 @@ func TestRunInstructionsNameExistingSkills(t *testing.T) {
 		t.Error("run.md still carries a roborev rule")
 	}
 }
+
+// #168: a Vraag whose answer is a human action is asked with `--need do`, a decision keeps `decide`.
+func TestRunInstructionsNeedDoForHumanAction(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join("instructions", "run.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := strings.Join(strings.Fields(string(raw)), " ")
+	for _, want := range []string{
+		"pass `--need do`",
+		"a decision keeps the default `--need decide`",
+	} {
+		if !strings.Contains(text, want) {
+			t.Errorf("run.md lacks %q", want)
+		}
+	}
+}
+
+func TestBrainstormHeadlessInstructions(t *testing.T) {
+	run, err := os.ReadFile(filepath.Join("instructions", "run.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	state := t.TempDir()
+	path, err := WriteBrainstormInstructions(state, freshSession)
+	if err != nil {
+		t.Fatalf("WriteBrainstormInstructions: %v", err)
+	}
+	if want := InstructionsPath(state, freshSession); path != want {
+		t.Errorf("path = %q, want %q", path, want)
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := string(raw)
+	if !strings.HasPrefix(got, string(run)) {
+		t.Errorf("instructions do not start with run.md")
+	}
+	for _, want := range []string{
+		"🤖 Vraag",
+		"lighthouse ask",
+		"AskUserQuestion",
+		"lighthouse post-artefact",
+		"/lighthouse-review-spec",
+		"next: /superpowers:writing-plans",
+		"gate 4c",
+		"design questions",
+		"of the handoff",
+		"derive them yourself from the issue",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("instructions lack %q", want)
+		}
+	}
+	appendix := got[len(run):]
+	if strings.Contains(appendix, "round_limit") {
+		t.Errorf("brainstorm appendix refers to round_limit")
+	}
+	if !strings.Contains(appendix, "Never `AskUserQuestion`") {
+		t.Errorf("appendix does not forbid AskUserQuestion")
+	}
+}

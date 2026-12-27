@@ -8,7 +8,7 @@ kind = "file"
 path = ".agents/skills/lighthouse-architecture-scan/SKILL.md"
 package = "core"
 version = "dev"
-sha256 = "ffb457d80bf2830106524ab9f705a66996524a99e1498e6bccf6bb6a434929d6"
+sha256 = "0151d285c031507f3eb9e2aa674d31d64509600310c3db276652f34fdd023f9a"
 
 [[unit]]
 kind = "file"
@@ -22,7 +22,7 @@ kind = "file"
 path = ".agents/skills/lighthouse-audit-worktrees/SKILL.md"
 package = "core"
 version = "dev"
-sha256 = "dd90ef95ec8921508e377012be38483b7d1c6b6058b20dd9986fbb3376cd465a"
+sha256 = "4b818cdb37e87dc6a61151c7985a5042ec591c969bd82ff36aac78d8b514ba7c"
 
 [[unit]]
 kind = "file"
@@ -141,7 +141,7 @@ kind = "file"
 path = ".agents/skills/lighthouse-review-spec/SKILL.md"
 package = "core"
 version = "dev"
-sha256 = "77d2c5572dbdc224143da7b948d4403dd96172996b564b0751a577c1f102ef80"
+sha256 = "6062faad2d4251e1731775a667e577d8dab9821e0d271c7786f1a45c526dc94e"
 
 [[unit]]
 kind = "file"
@@ -176,21 +176,21 @@ kind = "file"
 path = ".agents/skills/lighthouse-route-issue/SKILL.md"
 package = "core"
 version = "dev"
-sha256 = "1d39070df895a37906150d6dd41d7b2a981b8b85dbb2a5e179aa13e35f8ad5b6"
+sha256 = "0a3fe3fc6cf5e4d1f8661c4f4aecdce92f6bfab4cd73e8504ecfc89ba4740f55"
 
 [[unit]]
 kind = "file"
 path = ".agents/skills/lighthouse-security-sweep/SKILL.md"
 package = "core"
 version = "dev"
-sha256 = "bba370bc076f5d84bea1d4fede613d9db4796e9d65303eee26d5790b648700d4"
+sha256 = "b15941421d3ed57492b65d4e13f45f33786d2c51c7afa0e6ebad1ae027a80c98"
 
 [[unit]]
 kind = "file"
 path = ".agents/skills/lighthouse-start-issue/SKILL.md"
 package = "core"
 version = "dev"
-sha256 = "756701aa03b1de21fc802065c947f6150c096fe7c08eaf729dcdaba883672a88"
+sha256 = "4d3d0447dccf6e6c2e4517be3d29f04ca1c5c71c43b82b6300772bdfcfe97bb7"
 
 [[unit]]
 kind = "file"
@@ -211,21 +211,21 @@ kind = "file"
 path = ".agents/skills/lighthouse-write-handoff/SKILL.md"
 package = "core"
 version = "dev"
-sha256 = "c4294e385a5a2bdfd0b42a1fc09fef710a2aa90c0402246898e251cda0882ecf"
+sha256 = "1886a2ad9e8046baabf7cea342b131c5c778d4b133c1a5799707f7a613b16ba2"
 
 [[unit]]
 kind = "file"
 path = ".agents/skills/lighthouse-write-issue/SKILL.md"
 package = "core"
 version = "dev"
-sha256 = "7a8ba6317ebee741ea2aed81b1c1c1e08aaa185f32d703cd6d4cb616f25f1744"
+sha256 = "20bc69c5e0c7d9d0f9b65b477dc8a842c9eb8a8138b267495c1bfc27d139ab43"
 
 [[unit]]
 kind = "file"
 path = ".agents/skills/lighthouse-write-pr/SKILL.md"
 package = "core"
 version = "dev"
-sha256 = "dc110cbfc8ae510271d68736b120fcfefbfef8f2388d024849b18f1c3bbc09dc"
+sha256 = "683c73c1c0454043446c4fea6365072878f7995a928a8881dacab7cb4005ef3d"
 
 [[unit]]
 kind = "file"
@@ -260,7 +260,7 @@ kind = "file"
 path = ".claude/hooks/lighthouse/go-imports-gate.sh"
 package = "go"
 version = "dev"
-sha256 = "890f35bcd71517cb4d5f56769cbb6235a25d492082f030eb531a54b50f029588"
+sha256 = "3c9e3165bf30e9f8b4ed2a0be1a955c6a2a02adb1bb415a24159349c1cec11fe"
 
 [[unit]]
 kind = "file"
@@ -281,21 +281,21 @@ kind = "file"
 path = ".claude/hooks/lighthouse/node-complexity-gate.sh"
 package = "node"
 version = "dev"
-sha256 = "e1dbac024243fdb346e478a774f86bffe120773b20d2585c71ac473ce944df87"
+sha256 = "cf912096fb7df49d50cc975f06d79ebf0ca645ce5a3de11ec76f010d1d0281f4"
 
 [[unit]]
 kind = "file"
 path = ".claude/hooks/lighthouse/node-imports-gate.sh"
 package = "node"
 version = "dev"
-sha256 = "65e9b6a7d96f10f8ac3d23ac3ff767ab1abe01b5b6b9d7fbb4f66e9dc7e46d58"
+sha256 = "40cbd17c66154276877a4c4274b9d9d092a8eea125ceca7b628bc392a12cb156"
 
 [[unit]]
 kind = "file"
 path = ".claude/hooks/lighthouse/run.sh"
 package = "core"
 version = "dev"
-sha256 = "5f3e187ce82fa9acf1b8c4834e49b4a2a38028d7463288dd448af6997385afec"
+sha256 = "7342328a161f603f91e96747c7ced4e17d0a51ce5904bdd14307c760e9e69cf4"
 
 [[unit]]
 kind = "permission"
@@ -356,6 +356,14 @@ sha256 = "9f3438516b778d53e2b4318110eb64094eb4804013271ac7496800944cf2dd86"
 [[unit]]
 kind = "hook"
 path = ".claude/settings.json"
+id = "PostToolUseFailure|Bash|\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/lighthouse/run.sh test-weakening-check post"
+package = "core"
+version = "dev"
+sha256 = "4884b06c663c7d6720d3d84571ad33350dae6b15070ece3b58a4bdbbbe8416ab"
+
+[[unit]]
+kind = "hook"
+path = ".claude/settings.json"
 id = "PostToolUse|Bash|\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/lighthouse/run.sh bash-write-check post"
 package = "core"
 version = "dev"
@@ -368,6 +376,14 @@ id = "PostToolUse|Bash|\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/lighthouse/run.sh c
 package = "core"
 version = "dev"
 sha256 = "9f3438516b778d53e2b4318110eb64094eb4804013271ac7496800944cf2dd86"
+
+[[unit]]
+kind = "hook"
+path = ".claude/settings.json"
+id = "PostToolUse|Bash|\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/lighthouse/run.sh test-weakening-check post"
+package = "core"
+version = "dev"
+sha256 = "4884b06c663c7d6720d3d84571ad33350dae6b15070ece3b58a4bdbbbe8416ab"
 
 [[unit]]
 kind = "hook"
@@ -452,6 +468,14 @@ sha256 = "e9da9f161d3c13995b7298b501c55201711809b4e477abefea2b4f8be6884964"
 [[unit]]
 kind = "hook"
 path = ".claude/settings.json"
+id = "PreToolUse|Bash|\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/lighthouse/run.sh test-weakening-check pre"
+package = "core"
+version = "dev"
+sha256 = "4bb84d94ad8c04cd283825d1b553089feac0352065190bde78925ae9748045e3"
+
+[[unit]]
+kind = "hook"
+path = ".claude/settings.json"
 id = "PreToolUse|Bash|\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/lighthouse/run.sh workflow-push-gate"
 package = "core"
 version = "dev"
@@ -476,10 +500,26 @@ sha256 = "0beb56d2df533c013dbfda8012394fb8e31267a30d5018fcbef2d164af4c2609"
 [[unit]]
 kind = "hook"
 path = ".claude/settings.json"
+id = "PreToolUse|Skill|\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/lighthouse/run.sh session-chain-check"
+package = "core"
+version = "dev"
+sha256 = "32b1afaf742fb66d39b52c0ba7d1c6a595e1d8ff4c000daa6de55e00f8cc8099"
+
+[[unit]]
+kind = "hook"
+path = ".claude/settings.json"
 id = "SessionStart||\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/lighthouse/run.sh level-check"
 package = "core"
 version = "dev"
 sha256 = "d7332f9a4488bab4db5cfe8bd3aad3f3d5227e65347290d95d1e3812c5a6ce11"
+
+[[unit]]
+kind = "hook"
+path = ".claude/settings.json"
+id = "SessionStart||\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/lighthouse/run.sh session-chain-check"
+package = "core"
+version = "dev"
+sha256 = "32b1afaf742fb66d39b52c0ba7d1c6a595e1d8ff4c000daa6de55e00f8cc8099"
 
 [[unit]]
 kind = "hook"
@@ -558,7 +598,7 @@ kind = "file"
 path = ".claude/skills/lighthouse-architecture-scan/SKILL.md"
 package = "core"
 version = "dev"
-sha256 = "ffb457d80bf2830106524ab9f705a66996524a99e1498e6bccf6bb6a434929d6"
+sha256 = "0151d285c031507f3eb9e2aa674d31d64509600310c3db276652f34fdd023f9a"
 
 [[unit]]
 kind = "file"
@@ -572,7 +612,7 @@ kind = "file"
 path = ".claude/skills/lighthouse-audit-worktrees/SKILL.md"
 package = "core"
 version = "dev"
-sha256 = "dd90ef95ec8921508e377012be38483b7d1c6b6058b20dd9986fbb3376cd465a"
+sha256 = "4b818cdb37e87dc6a61151c7985a5042ec591c969bd82ff36aac78d8b514ba7c"
 
 [[unit]]
 kind = "file"
@@ -691,7 +731,7 @@ kind = "file"
 path = ".claude/skills/lighthouse-review-spec/SKILL.md"
 package = "core"
 version = "dev"
-sha256 = "4815bccd8dc8f80a84ef8780e2ccd2db23e8cafb7f72bf995bbc67c5c3fc8dca"
+sha256 = "3671bdbc268958cdfc10dec49ebf995d3f01389d8dd7e30cd31f9232ab70e8b7"
 
 [[unit]]
 kind = "file"
@@ -726,21 +766,21 @@ kind = "file"
 path = ".claude/skills/lighthouse-route-issue/SKILL.md"
 package = "core"
 version = "dev"
-sha256 = "1d39070df895a37906150d6dd41d7b2a981b8b85dbb2a5e179aa13e35f8ad5b6"
+sha256 = "0a3fe3fc6cf5e4d1f8661c4f4aecdce92f6bfab4cd73e8504ecfc89ba4740f55"
 
 [[unit]]
 kind = "file"
 path = ".claude/skills/lighthouse-security-sweep/SKILL.md"
 package = "core"
 version = "dev"
-sha256 = "bba370bc076f5d84bea1d4fede613d9db4796e9d65303eee26d5790b648700d4"
+sha256 = "b15941421d3ed57492b65d4e13f45f33786d2c51c7afa0e6ebad1ae027a80c98"
 
 [[unit]]
 kind = "file"
 path = ".claude/skills/lighthouse-start-issue/SKILL.md"
 package = "core"
 version = "dev"
-sha256 = "0b6b8e285bd8901c208ab1f4d2aa223cdd15d4e271d8385a308fd702bbe9315e"
+sha256 = "a85633875542a5c87bf12e464464a4ce1d40cceb02a4eb76918c6524b7b8dd8e"
 
 [[unit]]
 kind = "file"
@@ -761,28 +801,28 @@ kind = "file"
 path = ".claude/skills/lighthouse-write-handoff/SKILL.md"
 package = "core"
 version = "dev"
-sha256 = "c4294e385a5a2bdfd0b42a1fc09fef710a2aa90c0402246898e251cda0882ecf"
+sha256 = "1886a2ad9e8046baabf7cea342b131c5c778d4b133c1a5799707f7a613b16ba2"
 
 [[unit]]
 kind = "file"
 path = ".claude/skills/lighthouse-write-issue/SKILL.md"
 package = "core"
 version = "dev"
-sha256 = "d9e6e22d9e9e571dda455c45014542ca702f9ad123dfdd027bdf55304cb37a93"
+sha256 = "1ff3b638ddf17d1fcad594378c9696ebc8d3948c32512af56c8169fe0e96a419"
 
 [[unit]]
 kind = "file"
 path = ".claude/skills/lighthouse-write-pr/SKILL.md"
 package = "core"
 version = "dev"
-sha256 = "dc110cbfc8ae510271d68736b120fcfefbfef8f2388d024849b18f1c3bbc09dc"
+sha256 = "683c73c1c0454043446c4fea6365072878f7995a928a8881dacab7cb4005ef3d"
 
 [[unit]]
 kind = "file"
 path = ".github/pull_request_template.md"
 package = "core"
 version = "dev"
-sha256 = "56b0c996093f744dca94b7a1000db6964e1294af9b6e15c4b378132359d1e1d2"
+sha256 = "f6d6111e527042bf762ceb03764e75708ebccc608ebd50758c184cd8cbfb73f1"
 
 [[unit]]
 kind = "file"
@@ -831,21 +871,21 @@ kind = "file"
 path = ".lighthouse/components.toml"
 package = "core"
 version = "dev"
-sha256 = "194bbe550f8c08935296c080604c7d4dba457a369c79c6205a33fe62889bc54e"
+sha256 = "38a722f0d87d20aa47f67a5cc3627fc2e799f78e64bbdd3238f0ebf689c97071"
 
 [[unit]]
 kind = "file"
 path = ".lighthouse/headings.toml"
 package = "core"
 version = "dev"
-sha256 = "8b742b165d2927a18cbdb6675f3d76056bef2c462d1e9905d8bc7731672671f7"
+sha256 = "cbb2b51b1d31c16a75d8e558b4adb12e65370decd94ac52eac44caf49acd4554"
 
 [[unit]]
 kind = "file"
 path = ".lighthouse/scripts/secret-scan-block.sh"
 package = "core"
 version = "dev"
-sha256 = "c046ca78dc7d7528bc18448c5102841e1270a22571fa37bf32e2e6e1b58827f0"
+sha256 = "cdd5888bf21c39abcf1347e7e5b530dcdaf90e07d2fbf5ec420d6c0e71400ca6"
 
 [[unit]]
 kind = "block"

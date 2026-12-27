@@ -55,6 +55,8 @@ func TestLoadDispatchDefaults(t *testing.T) {
 		MaxSoftware:       2,
 		MinMemAvailableGB: 8,
 		ReservePerRunGB:   3,
+		MaxMemPressurePct: 5.0,
+		MaxCPUPressurePct: 25.0,
 		Night:             "21:00-08:00",
 		MaxRuntime:        8 * time.Hour,
 		MaxWait:           time.Hour,
@@ -124,6 +126,12 @@ func TestLoadDispatchInvalid(t *testing.T) {
 		{"max_software = 0", "dispatch.max_software"},
 		{"min_mem_available_gb = -1", "dispatch.min_mem_available_gb"},
 		{"reserve_per_run_gb = -2", "dispatch.reserve_per_run_gb"},
+		{"memory_max_gb = -1", "dispatch.memory_max_gb"},
+		{"max_mem_pressure_pct = -1", "dispatch.max_mem_pressure_pct"},
+		{"max_mem_pressure_pct = nan", "dispatch.max_mem_pressure_pct"},
+		{"max_mem_pressure_pct = inf", "dispatch.max_mem_pressure_pct"},
+		{"max_cpu_pressure_pct = -1", "dispatch.max_cpu_pressure_pct"},
+		{"max_cpu_pressure_pct = nan", "dispatch.max_cpu_pressure_pct"},
 		{`night = "21-08"`, "dispatch.night"},
 		{`night = "25:00-08:00"`, "dispatch.night"},
 		{`max_wait = "soon"`, "dispatch.max_wait"},
@@ -142,6 +150,24 @@ func TestLoadDispatchInvalid(t *testing.T) {
 			}
 			if !strings.Contains(err.Error(), c.key) {
 				t.Errorf("error %q lacks key %q", err, c.key)
+			}
+		})
+	}
+}
+
+func TestLoadDispatchMaxMemPressurePct(t *testing.T) {
+	for body, want := range map[string]float64{
+		"max_mem_pressure_pct = 12.5": 12.5,
+		"max_mem_pressure_pct = 0":    0,
+		"max_mem_pressure_pct = 7":    7,
+	} {
+		t.Run(body, func(t *testing.T) {
+			got, err := LoadDispatch(writeHost(t, "[dispatch]\n"+body+"\n"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got.MaxMemPressurePct != want {
+				t.Errorf("MaxMemPressurePct = %v, want %v", got.MaxMemPressurePct, want)
 			}
 		})
 	}
@@ -236,6 +262,41 @@ func TestLoadDispatchProfiles(t *testing.T) {
 	if !reflect.DeepEqual(got.Profiles, want) {
 		t.Errorf("Profiles = %+v, want %+v", got.Profiles, want)
 	}
+}
+
+func TestLoadDispatchPermissionMode(t *testing.T) {
+	cases := []struct{ name, mode, want, errHas string }{
+		{"missing", "", "", ""},
+		{"auto", "auto", "", ""},
+		{"bypass", "bypassPermissions", "bypassPermissions", ""},
+		{"wrong case", "bypasspermissions", "", `dispatch.profiles.software.permission_mode: "bypasspermissions" is neither "auto" nor "bypassPermissions"`},
+		{"plan", "plan", "", `is neither "auto" nor "bypassPermissions"`},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			got, err := loadSoftwareMode(t, c.mode)
+			if c.errHas != "" {
+				if err == nil || !strings.Contains(err.Error(), c.errHas) {
+					t.Fatalf("err = %v, want containing %q", err, c.errHas)
+				}
+				return
+			}
+			if err != nil || got != c.want {
+				t.Errorf("PermissionMode = %q, err = %v, want %q", got, err, c.want)
+			}
+		})
+	}
+}
+
+// loadSoftwareMode loads a host.toml with one profile that sets permission_mode to mode ("" omits it).
+func loadSoftwareMode(t *testing.T, mode string) (string, error) {
+	t.Helper()
+	body := "[dispatch.profiles.software]\ntarget_key = \"k\"\n"
+	if mode != "" {
+		body += "permission_mode = \"" + mode + "\"\n"
+	}
+	d, err := LoadDispatch(writeHost(t, body))
+	return d.Profiles["software"].PermissionMode, err
 }
 
 func TestLoadDispatchWorkplace(t *testing.T) {
@@ -665,6 +726,23 @@ func TestLoadTelemetry(t *testing.T) {
 	})
 }
 
+func TestLoadTelemetryOtelDir(t *testing.T) {
+	dir := t.TempDir()
+	got, err := LoadTelemetry(writeHost(t, "[telemetry]\notel_dir = '"+dir+"'\n"))
+	if err != nil || got.OtelDir != dir {
+		t.Errorf("absolute: LoadTelemetry = %+v, %v; want OtelDir %q", got, err, dir)
+	}
+	got, err = LoadTelemetry(writeHost(t, "[telemetry]\nproposals_repo = \"o/r\"\n"))
+	if err != nil || got.OtelDir != "" {
+		t.Errorf("absent: LoadTelemetry = %+v, %v; want empty OtelDir", got, err)
+	}
+	_, err = LoadTelemetry(writeHost(t, "[telemetry]\notel_dir = \"rel/dir\"\n"))
+	want := `telemetry.otel_dir: "rel/dir" is not an absolute path`
+	if err == nil || err.Error() != want {
+		t.Errorf("relative: err = %v, want %q", err, want)
+	}
+}
+
 func TestLoadAgentsViewUrl(t *testing.T) {
 	got, err := LoadAgentsView(writeHost(t, "[agentsview]\nurl = \"http://127.0.0.1:8080\"\n"))
 	want := AgentsView{URL: "http://127.0.0.1:8080", Enabled: true, Decided: true}
@@ -734,5 +812,235 @@ func TestLoadAgentsViewEmptyTable(t *testing.T) {
 func TestLoadDispatchIgnoresBadAgentsView(t *testing.T) {
 	if _, err := LoadDispatch(writeHost(t, "[agentsview]\nurl = \"ftp://x\"\n")); err != nil {
 		t.Errorf("LoadDispatch failed on a bad [agentsview]: %v", err)
+	}
+}
+
+func TestLoadDispatchWorkflowPushTokenFiles(t *testing.T) {
+	home := t.TempDir()
+	testpath.SetHome(t, home)
+	body := "[dispatch.workflow_push]\ntoken_file = \"/run/t\"\n[dispatch.workflow_push.token_files]\nCeferoNL = \"~/c.token\"\n"
+	d, err := LoadDispatch(writeHost(t, body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	wp := d.WorkflowPush
+	want := filepath.Join(home, "c.token")
+	if got := wp.TokenFiles["ceferonl"]; got != want {
+		t.Errorf("TokenFiles[ceferonl] = %q, want %q", got, want)
+	}
+	for slug, file := range map[string]string{"ceferonl/srdp": want, "CEFERONL/x": want, "o/r": "/run/t", "": "/run/t"} {
+		if got := wp.TokenFileFor(slug); got != file {
+			t.Errorf("TokenFileFor(%q) = %q, want %q", slug, got, file)
+		}
+	}
+	if got := wp.AllTokenFiles(); strings.Join(got, ",") != "/run/t,"+want {
+		t.Errorf("AllTokenFiles = %q, want the default and the owner file", got)
+	}
+}
+
+func TestLoadDispatchWorkflowPushTokenFilesInvalid(t *testing.T) {
+	const head = "[dispatch.workflow_push]\ntoken_file = \"/run/t\"\n[dispatch.workflow_push.token_files]\n"
+	tests := map[string]string{
+		"empty path":      head + "o = \"\"\n",
+		"empty owner":     head + "\"\" = \"/run/o\"\n",
+		"slash in owner":  head + "\"o/r\" = \"/run/o\"\n",
+		"duplicate owner": head + "O = \"/run/a\"\no = \"/run/b\"\n",
+	}
+	for name, body := range tests {
+		t.Run(name, func(t *testing.T) {
+			testpath.SetHome(t, t.TempDir())
+			_, err := LoadDispatch(writeHost(t, body))
+			if err == nil || !strings.Contains(err.Error(), "dispatch.workflow_push.token_files") {
+				t.Errorf("err = %v, want it to name dispatch.workflow_push.token_files", err)
+			}
+		})
+	}
+}
+
+func TestLoadDispatchQuestionJudgeAbsent(t *testing.T) {
+	d, err := LoadDispatch(writeHost(t, "[dispatch]\nslots = 2\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d.QuestionJudge != nil {
+		t.Errorf("QuestionJudge = %+v, want nil", d.QuestionJudge)
+	}
+}
+
+func TestLoadDispatchQuestionJudgeValid(t *testing.T) {
+	home := t.TempDir()
+	testpath.SetHome(t, home)
+	body := "[dispatch.question_judge]\nsettings = \"~/judge.json\"\nenv = [\"ANTHROPIC_API_KEY\"]\n"
+	d, err := LoadDispatch(writeHost(t, body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := &QuestionJudge{Settings: filepath.Join(home, "judge.json"), Env: []string{"ANTHROPIC_API_KEY"}}
+	if !reflect.DeepEqual(d.QuestionJudge, want) {
+		t.Errorf("QuestionJudge = %+v, want %+v", d.QuestionJudge, want)
+	}
+	d, err = LoadDispatch(writeHost(t, "[dispatch.question_judge]\n"))
+	if err != nil || d.QuestionJudge == nil {
+		t.Errorf("empty table = %+v, %v; want a non-nil judge", d.QuestionJudge, err)
+	}
+}
+
+func TestLoadDispatchQuestionJudgeUnknownKey(t *testing.T) {
+	_, err := LoadDispatch(writeHost(t, "[dispatch.question_judge]\nmodel = \"x\"\n"))
+	if err == nil || !strings.Contains(err.Error(), "question_judge") {
+		t.Errorf("err = %v, want an unknown key error naming question_judge", err)
+	}
+}
+
+func TestLoadDispatchMaxCPUPressurePct(t *testing.T) {
+	for body, want := range map[string]float64{
+		"max_cpu_pressure_pct = 40":   40,
+		"max_cpu_pressure_pct = 0":    0,
+		"max_cpu_pressure_pct = 12.5": 12.5,
+	} {
+		t.Run(body, func(t *testing.T) {
+			got, err := LoadDispatch(writeHost(t, "[dispatch]\n"+body+"\n"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got.MaxCPUPressurePct != want {
+				t.Errorf("MaxCPUPressurePct = %v, want %v", got.MaxCPUPressurePct, want)
+			}
+		})
+	}
+}
+
+// Red when JudgeOf stops preferring the table of the point, falls back to the shared judge no
+// more, or returns a non-nil judge without any table.
+func TestJudgeOf(t *testing.T) {
+	d, err := LoadDispatch(writeHost(t, "[dispatch.question_judge]\nenv = [\"SHARED\"]\n[dispatch.judges.adopt]\nenv = [\"OWN\"]\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if j := d.JudgeOf("adopt"); j == nil || !reflect.DeepEqual(j.Env, []string{"OWN"}) {
+		t.Errorf("JudgeOf(adopt) = %+v, want the own table", j)
+	}
+	if j := d.JudgeOf("resume"); j == nil || !reflect.DeepEqual(j.Env, []string{"SHARED"}) {
+		t.Errorf("JudgeOf(resume) = %+v, want the shared judge", j)
+	}
+}
+
+// Red when JudgeOf invents a judge without a table, or lets a table of one point serve another.
+func TestJudgeOfWithoutSharedTable(t *testing.T) {
+	d, err := LoadDispatch(writeHost(t, "[dispatch]\nslots = 2\n"))
+	if err != nil || d.JudgeOf("adopt") != nil {
+		t.Errorf("no tables: %+v, %v; want nil", d.JudgeOf("adopt"), err)
+	}
+	d, err = LoadDispatch(writeHost(t, "[dispatch.judges.adopt]\nsettings = \"/x/judge.json\"\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if j := d.JudgeOf("adopt"); j == nil || j.Settings != "/x/judge.json" {
+		t.Errorf("JudgeOf(adopt) = %+v, want the own table", j)
+	}
+	if j := d.JudgeOf("question"); j != nil {
+		t.Errorf("JudgeOf(question) = %+v, want nil", j)
+	}
+}
+
+// Red when a judge table of a point that is not a judge point loads silently.
+func TestLoadDispatchJudgesUnknownPoint(t *testing.T) {
+	for _, point := range []string{"workflow-push", "nope"} {
+		_, err := LoadDispatch(writeHost(t, "[dispatch.judges."+point+"]\n"))
+		if err == nil || !strings.Contains(err.Error(), point) {
+			t.Errorf("%s: err = %v, want it to name the point", point, err)
+		}
+	}
+}
+
+// Red when an unknown subkey of [dispatch.judges.<point>] loads silently, as one of
+// [dispatch.question_judge] does not.
+func TestLoadDispatchJudgesUnknownSubkey(t *testing.T) {
+	for _, table := range []string{"dispatch.judges.adopt", "dispatch.question_judge"} {
+		_, err := LoadDispatch(writeHost(t, "["+table+"]\nsetings = \"/x/judge.json\"\n"))
+		if err == nil || !strings.Contains(err.Error(), "setings") {
+			t.Errorf("%s: err = %v, want it to name the unknown key", table, err)
+		}
+	}
+}
+
+func TestLoadOtelCollectorAbsent(t *testing.T) {
+	for name, path := range map[string]string{
+		"empty path":   "",
+		"absent file":  filepath.Join(t.TempDir(), "nope.toml"),
+		"absent table": writeHost(t, "[dispatch]\nslots = 2\n"),
+	} {
+		got, err := LoadOtelCollector(path)
+		if err != nil || !reflect.DeepEqual(got, OtelCollector{}) {
+			t.Errorf("%s: LoadOtelCollector = %+v, %v; want zero value", name, got, err)
+		}
+	}
+}
+
+func TestLoadOtelCollectorOff(t *testing.T) {
+	got, err := LoadOtelCollector(writeHost(t, "[otel_collector]\nenabled = false\n"))
+	if err != nil || got.Enabled || !got.Decided || !got.Off {
+		t.Errorf("LoadOtelCollector = %+v, %v; want Decided Off, not Enabled", got, err)
+	}
+}
+
+func TestLoadOtelCollectorFull(t *testing.T) {
+	body := "[otel_collector]\nenabled = true\nmax_size_mb = 10\nmax_age_days = 3\n" +
+		"forward = \"https://otel.example.invalid:4318\"\nforward_protocol = \"grpc\"\n" +
+		"headers = [\"Authorization\", \"x-api-key\"]\n"
+	got, err := LoadOtelCollector(writeHost(t, body))
+	want := OtelCollector{
+		Enabled: true, Decided: true, MaxSizeMB: 10, MaxAgeDays: 3,
+		Forward: "https://otel.example.invalid:4318", Protocol: "grpc",
+		Headers: []string{"Authorization", "x-api-key"},
+	}
+	if err != nil || !reflect.DeepEqual(got, want) {
+		t.Errorf("LoadOtelCollector = %+v, %v; want %+v", got, err, want)
+	}
+}
+
+func TestLoadOtelCollectorEmptyTable(t *testing.T) {
+	got, err := LoadOtelCollector(writeHost(t, "[otel_collector]\n"))
+	if err != nil || !got.Decided || !got.Enabled || got.Off {
+		t.Errorf("LoadOtelCollector = %+v, %v; want Decided Enabled, not Off", got, err)
+	}
+}
+
+func TestLoadOtelCollectorRejects(t *testing.T) {
+	for body, key := range map[string]string{
+		"forward = \"ftp://x\"":             "otel_collector.forward",
+		"forward = \"http://a b\"":          "otel_collector.forward",
+		"forward_protocol = \"udp\"":        "otel_collector.forward_protocol",
+		"bogus = 1":                         "bogus",
+		"headers = [\"Authorization=abc\"]": "headers must be header names",
+		"headers = [\"Bearer abc\"]":        "headers must be header names",
+		"max_size_mb = -1":                  "otel_collector.max_size_mb",
+		"max_age_days = -1":                 "otel_collector.max_age_days",
+	} {
+		_, err := LoadOtelCollector(writeHost(t, "[otel_collector]\n"+body+"\n"))
+		if err == nil || !strings.Contains(err.Error(), key) {
+			t.Errorf("%s: err = %v; want one containing %q", body, err, key)
+		}
+	}
+}
+
+func TestLoadDispatchIgnoresBadOtelCollector(t *testing.T) {
+	if _, err := LoadDispatch(writeHost(t, "[otel_collector]\nbogus = 1\n")); err != nil {
+		t.Errorf("LoadDispatch: %v; a bad [otel_collector] must not stop a tick", err)
+	}
+}
+
+// Classification: fails when a forward with credentials or a query is accepted, or when the
+// error echoes the value (it may hold a token).
+func TestLoadOtelCollectorForwardWithSecretIsRejectedWithoutEcho(t *testing.T) {
+	for _, v := range []string{"https://u:tok-not-real@o.example.invalid", "https://o.example.invalid/?token=tok-not-real", "tok-not-real"} {
+		_, err := LoadOtelCollector(writeHost(t, "[otel_collector]\nforward = \""+v+"\"\n"))
+		if err == nil {
+			t.Errorf("forward %q accepted", v)
+			continue
+		}
+		if strings.Contains(err.Error(), "tok-not-real") {
+			t.Errorf("error echoes the value: %v", err)
+		}
 	}
 }

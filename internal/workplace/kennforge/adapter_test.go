@@ -1588,3 +1588,30 @@ func TestWorktreeRootIsWhereKennForgeMakesWorktrees(t *testing.T) {
 		t.Errorf("WorktreeRoot (gitlab) = %q, want %q", got, want)
 	}
 }
+
+// The permission mode of the run travels in the launch request; "auto" and "" leave the key out,
+// so a node that does not know the field still accepts the request.
+func TestSpawnOnNodeSendsPermissionMode(t *testing.T) {
+	cases := []struct{ mode, wantKey string }{
+		{"bypassPermissions", `"permission_mode":"bypassPermissions"`},
+		{"", ""},
+		{"auto", ""},
+	}
+	for _, tc := range cases {
+		t.Run("mode "+tc.mode, func(t *testing.T) {
+			_, _, sa, a := twoNodes(t, "node-a")
+			l := nodeSpec(t)
+			l.PermissionMode = tc.mode
+			if _, err := a.Spawn(context.Background(), ws1, l); err != nil {
+				t.Fatal(err)
+			}
+			body := sa.body(launchRoute)
+			if tc.wantKey != "" && !strings.Contains(body, tc.wantKey) {
+				t.Errorf("launch body %s lacks %s", body, tc.wantKey)
+			}
+			if tc.wantKey == "" && strings.Contains(body, "permission_mode") {
+				t.Errorf("launch body %s carries permission_mode", body)
+			}
+		})
+	}
+}

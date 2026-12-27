@@ -1,0 +1,9 @@
+abcdef0123456789abcdef0123456789abcdef01
+diff --git a/internal/x/x_test.go b/internal/x/x_test.go
+index 1111111..2222222 100644
+--- a/internal/x/x_test.go
++++ b/internal/x/x_test.go
+@@ -1,3 +0,0 @@
+-func TestFoo(t *testing.T) {
+-func FuzzBar(f *testing.F) {
+-func helper() {

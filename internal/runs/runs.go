@@ -54,7 +54,7 @@ type Claim struct {
 	Schedule   string // "" for an issue run
 	SessionID  string
 	Mode       string
-	Trigger    string // handoff, answer, usage, closecheck, manual, fixpr, investigate or scheduled
+	Trigger    string // handoff, answer, usage, closecheck, manual, fixpr, investigate, resume or scheduled
 	TriggerKey string // unique per repo, e.g. "start:<issue>"
 	Command    string
 	Prompt     string
@@ -64,6 +64,7 @@ type Claim struct {
 	Branch     string // written at claim time, so a run that closes before launch still has it
 	StartSHA   string // scheduled run: the commit the run started from
 	Verdict    string // scheduled run: the job's verdict as opaque JSON
+	Decision   string // the decision.Decision of the run as JSON, "" for none
 	// Assignment is the explore/exploit assignment for a trajectory without a run yet; "" is
 	// standard. The first claim's value wins over collect's provisional standard; a trajectory
 	// with a run keeps its assignment, and a scheduled run ignores it.
@@ -200,10 +201,10 @@ func assignTrajectory(ctx context.Context, tx *sql.Tx, c Claim) (int64, string, 
 func insertRun(ctx context.Context, tx *sql.Tx, c Claim, issue, schedule, trajectory any, attempt int, assignment string) (int64, error) {
 	res, err := tx.ExecContext(ctx, `INSERT INTO runs
 		(repo, issue, schedule, session_id, mode, trigger, trigger_key, attempt, command, prompt, profile, node, branch,
-		start_sha, verdict, started_at, trajectory_id, assignment, cause)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		start_sha, verdict, started_at, trajectory_id, assignment, cause, decision)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		c.Repo, issue, schedule, c.SessionID, c.Mode, c.Trigger, c.TriggerKey, attempt,
-		c.Command, c.Prompt, c.Profile, c.Node, c.Branch, c.StartSHA, c.Verdict, stamp(c.Now), trajectory, assignment, c.Cause)
+		c.Command, c.Prompt, c.Profile, c.Node, c.Branch, c.StartSHA, c.Verdict, stamp(c.Now), trajectory, assignment, c.Cause, c.Decision)
 	if err != nil {
 		var se *sqlite.Error
 		if errors.As(err, &se) && se.Code() == sqlite3.SQLITE_CONSTRAINT_UNIQUE {
@@ -223,17 +224,32 @@ func insertRun(ctx context.Context, tx *sql.Tx, c Claim, issue, schedule, trajec
 // parked and returned only for an issue run. An outcome of the other kind is an error and the
 // run stays open.
 func Release(ctx context.Context, db *sql.DB, id int64, o Outcome, reason string, now time.Time) error {
-	return release(ctx, db, id, o, reason, "", now)
+	return release(ctx, db, id, o, reason, PermissionClose{}, now)
 }
 
-// ReleasePermission closes an open issue run as returned, like Release, and keeps prompt in
-// permission_prompt: the resume prompt the next tick resumes its session with (#942).
-func ReleasePermission(ctx context.Context, db *sql.DB, id int64, reason, prompt string, now time.Time) error {
-	return release(ctx, db, id, Returned, reason, prompt, now)
+// PermissionClose is what the close of a run stopped on a permission prompt keeps on its row:
+// Prompt, the resume prompt the next tick resumes its session with (#942); Decision, the decision
+// key of the permission point the agent judged (#1082); AllowRule, the allow rule that resume
+// launches with. An empty field leaves its column NULL.
+type PermissionClose struct {
+	Prompt, Decision, AllowRule string
 }
 
-// release is Release with the permission prompt; "" leaves permission_prompt NULL.
-func release(ctx context.Context, db *sql.DB, id int64, o Outcome, reason, prompt string, now time.Time) error {
+// ReleasePermission closes an open issue run as returned, like Release, and keeps p in
+// permission_prompt, permission_decision and allow_rule.
+func ReleasePermission(ctx context.Context, db *sql.DB, id int64, reason string, p PermissionClose, now time.Time) error {
+	return release(ctx, db, id, Returned, reason, p, now)
+}
+
+// ReleasePermissionAs is ReleasePermission with outcome o: the human question of the permission
+// point closes as question and keeps its decision key all the same (#1082).
+func ReleasePermissionAs(ctx context.Context, db *sql.DB, id int64, o Outcome, reason string, p PermissionClose, now time.Time) error {
+	return release(ctx, db, id, o, reason, p, now)
+}
+
+// release is Release with the permission columns of p. A decision key already on the open row
+// (SetPermissionDecision) stays when p carries none: settle may close the run with a plain Release.
+func release(ctx context.Context, db *sql.DB, id int64, o Outcome, reason string, p PermissionClose, now time.Time) error {
 	var kind, want string // kind narrows the UPDATE; want names the run kind the outcome is for
 	switch o {
 	case Done:
@@ -244,8 +260,9 @@ func release(ctx context.Context, db *sql.DB, id int64, o Outcome, reason, promp
 	default:
 		return fmt.Errorf("runs: unknown outcome %q", o)
 	}
-	res, err := db.ExecContext(ctx, `UPDATE runs SET outcome = ?, reason = ?, ended_at = ?, permission_prompt = nullif(?, '')
-		WHERE id = ? AND ended_at IS NULL`+kind, string(o), reason, stamp(now), prompt, id)
+	res, err := db.ExecContext(ctx, `UPDATE runs SET outcome = ?, reason = ?, ended_at = ?, permission_prompt = nullif(?, ''),
+		permission_decision = coalesce(nullif(?, ''), permission_decision), allow_rule = nullif(?, '')
+		WHERE id = ? AND ended_at IS NULL`+kind, string(o), reason, stamp(now), p.Prompt, p.Decision, p.AllowRule, id)
 	if err != nil {
 		return fmt.Errorf("runs: release: %w", err)
 	}
@@ -281,6 +298,14 @@ func SetSession(ctx context.Context, db *sql.DB, id int64, key string) error {
 		WHERE id = ? AND ended_at IS NULL`, key, id)
 }
 
+// SetPermissionDecision records the permission decision key on an open run as soon as its 🤖
+// Decision is posted (#1082), so a failure before the close cannot let a later tick judge the same
+// tool and path again; a closed or unknown run is ErrNotOpen.
+func SetPermissionDecision(ctx context.Context, db *sql.DB, id int64, key string) error {
+	return setOpen(ctx, db, id, `UPDATE runs SET permission_decision = ?
+		WHERE id = ? AND ended_at IS NULL`, key, id)
+}
+
 // setOpen runs an UPDATE that only matches an open row; no match is ErrNotOpen.
 func setOpen(ctx context.Context, db *sql.DB, id int64, query string, args ...any) error {
 	res, err := db.ExecContext(ctx, query, args...)
@@ -297,6 +322,17 @@ func setOpen(ctx context.Context, db *sql.DB, id int64, query string, args ...an
 	return nil
 }
 
+// SetDecision records the decision JSON of an open run; a closed or unknown run is ErrNotOpen.
+func SetDecision(ctx context.Context, db *sql.DB, id int64, decision string) error {
+	return setOpen(ctx, db, id, `UPDATE runs SET decision = ? WHERE id = ? AND ended_at IS NULL`, decision, id)
+}
+
+// SetDecisionClosed records the decision JSON of a closed run, the asking row of a human no;
+// an open or unknown run is ErrNotOpen.
+func SetDecisionClosed(ctx context.Context, db *sql.DB, id int64, decision string) error {
+	return setOpen(ctx, db, id, `UPDATE runs SET decision = ? WHERE id = ? AND ended_at IS NOT NULL`, decision, id)
+}
+
 // SetStartSHA records the commit an open scheduled run started from.
 func SetStartSHA(ctx context.Context, db *sql.DB, id int64, sha string) error {
 	return setOpen(ctx, db, id, `UPDATE runs SET start_sha = ? WHERE id = ? AND ended_at IS NULL`, sha, id)
@@ -309,6 +345,9 @@ func SetVerdict(ctx context.Context, db *sql.DB, id int64, verdict string) error
 
 // TriggerInvestigate is the trigger of an investigation run of a returned issue.
 const TriggerInvestigate = "investigate"
+
+// TriggerResume is the trigger of a run that resumes the session of an issue after a decision point.
+const TriggerResume = "resume"
 
 // SetMeasure records the measure an investigation run took of its workspace at the start: whether
 // it was dirty, whether it held unpushed commits, and the sha of origin/<branch>. It returns

@@ -18,6 +18,12 @@ type Env struct {
 	Exec     func(dir string, argv []string, extraEnv []string) (stdout, stderr []byte, code int, err error)
 	LookPath func(string) (string, error)
 
+	// CacheDir is the lighthouse cache root; empty means ${XDG_CACHE_HOME:-$HOME/.cache}/lighthouse.
+	CacheDir string
+
+	// Sink, when set, keeps what Run and Show print, as data for the JSON form; nil keeps nothing.
+	Sink *Sink
+
 	// deadline ends the whole run: every external command of the default Exec stops there, so
 	// several Node roots in a row stay below the timeout of the Stop hook. Zero means no deadline.
 	deadline time.Time

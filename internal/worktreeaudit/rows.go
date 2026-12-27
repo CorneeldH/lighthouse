@@ -42,12 +42,19 @@ type Row struct {
 	// nil: the content check did not run or failed; empty: measured, nothing unique.
 	UniqueFiles []string `json:"unique_files"`
 	OwnCommits  *int     `json:"own_commits"` // commits not in the default branch
-	LastSession *float64 `json:"last_session"`
-	SessionID   *string  `json:"session_id"`
-	Live        bool     `json:"live"`
-	PortBlock   *string  `json:"port_block"`
-	OrphanDir   *string  `json:"orphan_dir"`
-	DirEntries  []string `json:"dir_entries"`
+	// AfterMerge counts the commits of the branch that the head of its merged PR does not hold:
+	// work pushed after the merge. nil: not a merged PR, or not measured (see AfterMergeUnknown).
+	AfterMerge *int `json:"after_merge"`
+	// AfterMergeUnknown: the PR is merged, but the comparison with its head could not be made.
+	AfterMergeUnknown bool `json:"after_merge_unknown"`
+	// SessionsUnknown: a session file could not be read, so "no session" proves nothing.
+	SessionsUnknown bool     `json:"sessions_unknown"`
+	LastSession     *float64 `json:"last_session"`
+	SessionID       *string  `json:"session_id"`
+	Live            bool     `json:"live"`
+	PortBlock       *string  `json:"port_block"`
+	OrphanDir       *string  `json:"orphan_dir"`
+	DirEntries      []string `json:"dir_entries"`
 }
 
 // NewRow is a Row with the defaults of the Python dataclass: the PR lookup succeeded.
@@ -67,6 +74,8 @@ type PullInfo struct {
 	Number   int      `json:"number"`
 	State    string   `json:"state"`
 	MergedAt *float64 `json:"merged_at"`
+	// HeadSHA is the commit the PR head pointed at; "" when the forge does not say.
+	HeadSHA string `json:"head_sha,omitempty"`
 }
 
 // SessionInfo is a running session from `~/.claude/sessions/*.json`.
@@ -90,6 +99,10 @@ type BranchProbe struct {
 	OwnCommits     *int     `json:"own_commits"`
 	TipCommittedAt *float64 `json:"tip_committed_at"`
 	RootCommit     *bool    `json:"root_commit"`
+	// AfterMerge and AfterMergeUnknown are the two fields of Row of that name; only a branch with
+	// a merged PR gets them.
+	AfterMerge        *int `json:"after_merge"`
+	AfterMergeUnknown bool `json:"after_merge_unknown"`
 }
 
 // OrphanDir is a directory under the configured worktree root that git does not list.
@@ -108,10 +121,15 @@ type Inputs struct {
 	Probes         map[string]BranchProbe
 	Sessions       map[string]SessionInfo
 	Transcripts    map[string]Transcript
-	DetachedDirty  map[string]*bool
-	Orphans        []OrphanDir
-	Ports          map[string]string
-	PRLookupOK     bool
+	// BranchSessions are the sessions that work outside every listed worktree (another clone, such
+	// as a kenn-forge workspace) on a checkout of this repo, keyed on the branch they have out.
+	BranchSessions map[string][]SessionInfo
+	// SessionsUnreadable: a session file could not be read or parsed.
+	SessionsUnreadable bool
+	DetachedDirty      map[string]*bool
+	Orphans            []OrphanDir
+	Ports              map[string]string
+	PRLookupOK         bool
 }
 
 var digitsRe = regexp.MustCompile(`\p{Nd}+`)
@@ -141,19 +159,61 @@ func pyName(p string) string {
 
 func ptr[T any](v T) *T { return &v }
 
-func sessionOf(path string, in Inputs, alive Alive) (sid *string, last *float64, live bool) {
-	session, hasSession := in.Sessions[path]
+// assignSessions gives each session to the deepest listed worktree that holds its cwd, so a
+// session in a subdirectory counts for that worktree and a session in the main checkout does not
+// count for a worktree nested below it. The sessions outside every worktree come back as well, in
+// order of cwd.
+func assignSessions(worktrees []WorktreeInfo, sessions map[string]SessionInfo) (map[string][]SessionInfo, []SessionInfo) {
+	cwds := make([]string, 0, len(sessions))
+	for cwd := range sessions {
+		cwds = append(cwds, cwd)
+	}
+	sort.Strings(cwds)
+	byPath := map[string][]SessionInfo{}
+	var outside []SessionInfo
+	for _, cwd := range cwds {
+		deepest, found := "", false
+		for _, w := range worktrees {
+			if inside(w.Path, cwd) && (!found || len(slashPath(w.Path)) > len(slashPath(deepest))) {
+				deepest, found = w.Path, true
+			}
+		}
+		if found {
+			byPath[deepest] = append(byPath[deepest], sessions[cwd])
+		} else {
+			outside = append(outside, sessions[cwd])
+		}
+	}
+	return byPath, outside
+}
+
+// pickSession is the session id of the sessions and whether one of them is live: a live one wins,
+// else the first.
+func pickSession(sessions []SessionInfo, alive Alive) (sid *string, first *SessionInfo, live bool) {
+	for i, s := range sessions {
+		if i == 0 {
+			first = &sessions[0]
+		}
+		if isLive(alive(s.PID)) {
+			return ptr(s.SessionID), &sessions[i], true
+		}
+	}
+	if first != nil {
+		sid = ptr(first.SessionID)
+	}
+	return sid, first, false
+}
+
+func sessionOf(path string, in Inputs, sessions []SessionInfo, alive Alive) (sid *string, last *float64, live bool) {
 	transcript, hasTranscript := in.Transcripts[path]
 	if hasTranscript {
 		last = ptr(transcript.MTime)
 	}
-	switch {
-	case hasSession:
-		sid = ptr(session.SessionID)
-	case hasTranscript:
+	sid, _, live = pickSession(sessions, alive)
+	if sid == nil && hasTranscript {
 		sid = ptr(transcript.SessionID)
 	}
-	return sid, last, hasSession && isLive(alive(session.PID))
+	return sid, last, live
 }
 
 // BuildRows is the join of build_rows, pure: a row per branch (local or remote, sorted by code
@@ -166,6 +226,7 @@ func BuildRows(in Inputs, alive Alive) []Row {
 		}
 	}
 	local, remote := set(in.LocalBranches), set(in.RemoteBranches)
+	inWorktrees, _ := assignSessions(in.Worktrees, in.Sessions)
 	names := make([]string, 0, len(local)+len(remote))
 	for name := range local {
 		names = append(names, name)
@@ -183,11 +244,15 @@ func BuildRows(in Inputs, alive Alive) []Row {
 		r.Local, r.Remote = local[name], remote[name]
 		if w, ok := byBranch[name]; ok {
 			r.Worktree, r.Locked, r.LockPID, r.LockReason = ptr(w.Path), w.Locked, w.LockPID, w.LockReason
-			r.SessionID, r.LastSession, r.Live = sessionOf(w.Path, in, alive)
+			r.SessionID, r.LastSession, r.Live = sessionOf(w.Path, in, inWorktrees[w.Path], alive)
+		} else if sessions := in.BranchSessions[name]; len(sessions) > 0 {
+			r.SessionID, _, r.Live = pickSession(sessions, alive)
 		}
 		probe := in.Probes[name]
 		r.Dirty, r.Unpushed, r.UniqueFiles, r.OwnCommits = probe.Dirty, probe.Unpushed, probe.UniqueFiles, probe.OwnCommits
 		r.TipCommittedAt, r.RootCommit = probe.TipCommittedAt, probe.RootCommit
+		r.AfterMerge, r.AfterMergeUnknown = probe.AfterMerge, probe.AfterMergeUnknown
+		r.SessionsUnknown = in.SessionsUnreadable
 		if pull, ok := in.Pulls[name]; ok {
 			r.PRNumber, r.PRState, r.PRMergedAt = ptr(pull.Number), ptr(pull.State), pull.MergedAt
 		}
@@ -204,7 +269,8 @@ func BuildRows(in Inputs, alive Alive) []Row {
 		r := NewRow(pyName(w.Path))
 		r.Worktree, r.Locked, r.LockPID, r.LockReason = ptr(w.Path), w.Locked, w.LockPID, w.LockReason
 		r.Dirty = in.DetachedDirty[w.Path]
-		r.SessionID, r.LastSession, r.Live = sessionOf(w.Path, in, alive)
+		r.SessionID, r.LastSession, r.Live = sessionOf(w.Path, in, inWorktrees[w.Path], alive)
+		r.SessionsUnknown = in.SessionsUnreadable
 		r.PortBlock = portFor(r.Name, in.Ports)
 		rows = append(rows, r)
 	}

@@ -70,6 +70,12 @@ func TestParseFixtures(t *testing.T) {
 			Session: Window{59, utc(t, "2026-12-08T18:50:00Z")},
 			Week:    Window{64, utc(t, "2026-12-10T15:00:00Z")},
 		}},
+		// A plan without a five-hour window (seen 2026-12-21) prints no session line at all:
+		// the session counts as unused, the week still binds.
+		{"usage_no_session.json", time.Date(2026, 12, 21, 18, 0, 0, 0, time.UTC), Windows{
+			Session: Window{0, time.Time{}},
+			Week:    Window{1, utc(t, "2026-12-24T15:00:00Z")},
+		}},
 	}
 	for _, c := range cases {
 		t.Run(c.file, func(t *testing.T) {

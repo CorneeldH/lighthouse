@@ -220,3 +220,27 @@ def test_blocking_rules_declared(pack):
     script = Path(__file__).resolve().parents[3] / "pack" / pack / "hooks" / f"{pack}-imports-gate.sh"
     lines = [l for l in script.read_text().splitlines() if l.startswith("BLOCKING_RULES=")]
     assert lines == [f'BLOCKING_RULES="{CASES[pack][2]}"']
+
+
+@pytest.mark.parametrize("pack", PACKS)
+def test_baseline_findings_are_reported_without_blocking(tmp_path, pack):
+    """#1042: a finding that was there before the gate (exit 0, labelled [baseline]) reaches the
+    reader as a message and never blocks."""
+    root = _repo(tmp_path, pack)
+    line = f"{CASES[pack][3]} [baseline]"
+    result = _run(root, pack, _env(tmp_path, STUB_OUT=line, STUB_RC="0"))
+    assert result.returncode == 0, result.stderr
+    message = _message(result)
+    assert "baseline" in message
+    assert "not blocking" in message
+
+
+@pytest.mark.parametrize("pack", PACKS)
+def test_new_finding_blocks_and_says_it_is_new(tmp_path, pack):
+    """#1042: a [new] finding still blocks, next to a baseline one, and the block explains the labels."""
+    root = _repo(tmp_path, pack)
+    out = f"{CASES[pack][3]} [new]\n{CASES[pack][3]} [baseline]"
+    result = _run(root, pack, _env(tmp_path, STUB_OUT=out, STUB_RC="1"))
+    assert result.returncode == 2
+    assert "[new]" in result.stderr
+    assert "[baseline] was there before the gate" in result.stderr

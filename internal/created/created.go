@@ -29,6 +29,10 @@ type Created struct {
 	SettingsLanguage string   `toml:"settings_language"`
 	// Seeds maps a seeded file (written once, the project's afterwards) to the sha256 of what init wrote.
 	Seeds map[string]string `toml:"seeds"`
+	// ExcludeLines are the lines of the lighthouse block in info/exclude of a local install (#1065).
+	ExcludeLines []string `toml:"exclude_lines"`
+	// LocalFiles are the files a local install wrote that are not in the manifest.
+	LocalFiles []string `toml:"local_files"`
 }
 
 // Read loads the file under root. A missing file is found=false with a nil error;
@@ -70,6 +74,8 @@ func Encode(c Created) []byte {
 	list("gitattributes", c.Gitattributes)
 	list("gitignore", c.Gitignore)
 	list("settings_keys", c.SettingsKeys)
+	list("exclude_lines", c.ExcludeLines)
+	list("local_files", c.LocalFiles)
 	if c.SettingsLanguage != "" {
 		fmt.Fprintf(&b, "settings_language = %s\n", quote(c.SettingsLanguage))
 	}
@@ -110,6 +116,8 @@ func (c Created) Merge(add Created) Created {
 		SettingsKeys:     union(c.SettingsKeys, add.SettingsKeys),
 		SettingsLanguage: c.SettingsLanguage,
 		Seeds:            mergeSeeds(c.Seeds, add.Seeds),
+		ExcludeLines:     union(c.ExcludeLines, add.ExcludeLines),
+		LocalFiles:       union(c.LocalFiles, add.LocalFiles),
 	}
 	if add.SettingsLanguage != "" {
 		out.SettingsLanguage = add.SettingsLanguage
@@ -120,7 +128,8 @@ func (c Created) Merge(add Created) Created {
 // Empty reports whether no field is filled.
 func (c Created) Empty() bool {
 	return len(c.Files) == 0 && len(c.Gitattributes) == 0 && len(c.Gitignore) == 0 &&
-		len(c.SettingsKeys) == 0 && c.SettingsLanguage == "" && len(c.Seeds) == 0
+		len(c.SettingsKeys) == 0 && c.SettingsLanguage == "" && len(c.Seeds) == 0 &&
+		len(c.ExcludeLines) == 0 && len(c.LocalFiles) == 0
 }
 
 func union(a, b []string) []string {

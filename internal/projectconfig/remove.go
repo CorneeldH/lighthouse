@@ -1,7 +1,10 @@
 package projectconfig
 
 import (
+	"errors"
+	"fmt"
 	"regexp"
+	"strconv"
 	"strings"
 
 	"github.com/CorneeldH/lighthouse/internal/config"
@@ -9,7 +12,7 @@ import (
 
 var (
 	tableLineRE = regexp.MustCompile(`^\s*\[([^\[\]]+)\]\s*(#.*)?$`)
-	keyLineRE   = regexp.MustCompile(`^\s*([A-Za-z0-9_-]+)\s*=(.*)$`)
+	keyLineRE   = regexp.MustCompile(`^\s*([A-Za-z0-9_-]+|"(?:[^"\\]|\\.)*")\s*=(.*)$`)
 )
 
 // RemoveKeys deletes the `key = value` lines (also a multi-line array or string) of the keys
@@ -32,7 +35,7 @@ func RemoveKeys(src []byte, keys []config.RemovedKey) (out []byte, removed []con
 			continue
 		}
 		end := valueEndLine(lines, i, m[2])
-		if k, ok := removableKey(m[1], table, keys); ok {
+		if k, ok := removableKey(keyName(m[1]), table, keys); ok {
 			removed = append(removed, k)
 		} else {
 			kept = append(kept, lines[i:end+1]...)
@@ -108,4 +111,62 @@ func bracketDepth(s string, depth int) int {
 		}
 	}
 	return depth
+}
+
+// ErrKeyNotFound is returned by UnsetKey when the file has no such key.
+var ErrKeyNotFound = errors.New("key not found")
+
+// keyName is the name a key token on a line stands for: a quoted token is unquoted.
+func keyName(token string) string {
+	if strings.HasPrefix(token, `"`) {
+		if s, err := strconv.Unquote(token); err == nil {
+			return s
+		}
+	}
+	return token
+}
+
+// splitKey splits `table.key` at the last dot; a key without a dot is top level (table "").
+func splitKey(full string) (table, key string) {
+	if i := strings.LastIndex(full, "."); i >= 0 {
+		return full[:i], full[i+1:]
+	}
+	return "", full
+}
+
+// findKey returns the first and last line index of the `key = value` entry of key inside
+// the plain [table] section ("" is the top level), a multi-line value included.
+func findKey(lines []string, table, key string) (first, last int, ok bool) {
+	cur := ""
+	for i := 0; i < len(lines); i++ {
+		l := lines[i]
+		m := keyLineRE.FindStringSubmatch(l)
+		if m == nil {
+			if t := tableLineRE.FindStringSubmatch(l); t != nil {
+				cur = strings.TrimSpace(t[1])
+			} else if strings.HasPrefix(strings.TrimSpace(l), "[[") {
+				cur = "\x00array"
+			}
+			continue
+		}
+		end := valueEndLine(lines, i, m[2])
+		if cur == table && keyName(m[1]) == key {
+			return i, end, true
+		}
+		i = end
+	}
+	return 0, 0, false
+}
+
+// UnsetKey deletes the `key = value` lines of key (`table.key`, also a multi-line value) and
+// keeps every other byte. Without a match it returns src unchanged and ErrKeyNotFound.
+func UnsetKey(src []byte, key string) ([]byte, error) {
+	table, name := splitKey(key)
+	lines := strings.Split(string(src), "\n")
+	first, last, ok := findKey(lines, table, name)
+	if !ok {
+		return src, fmt.Errorf("%s: %w", key, ErrKeyNotFound)
+	}
+	kept := append(append([]string{}, lines[:first]...), lines[last+1:]...)
+	return []byte(strings.Join(kept, "\n")), nil
 }

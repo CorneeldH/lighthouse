@@ -1,7 +1,8 @@
 import cases from '../../../../tests/pack/fixtures/issue-state/cases.json'
 import { describe, expect, it } from 'vitest'
-import type { Issue, Repo, Run } from '../../api/lighthouse'
+import type { Issue, Repo, Run, Waiting } from '../../api/lighthouse'
 import {
+  backlogBlocks,
   buildGraph,
   issueState,
   isShaping,
@@ -13,7 +14,8 @@ import {
   milestoneKey,
   sortMilestoneRows,
   statusBoard,
-  withoutMilestone,
+  stuckKeys,
+  depsSplit,
 } from './derive'
 
 const R = 'a/x'
@@ -28,6 +30,7 @@ const iss = (
   status: 'To do',
   labels: [],
   open_question: false,
+  open_pr: false,
   question_need: '',
   prio_weight: 0,
   factor: 0,
@@ -106,6 +109,26 @@ describe('buildGraph weight, factor and prioWeight', () => {
   it('factor en prioWeight komen uit issue.factor en issue.prio_weight zonder herberekening', () => {
     const g = buildGraph([repo(R, [iss(1, [], { prio_weight: 10, factor: 3 }), iss(2, [[R, 1]])])], [])
     expect(n(g, `${R}#1`)).toMatchObject({ prioWeight: 10, factor: 3 })
+  })
+})
+
+describe('buildGraph wait and waits', () => {
+  const wait = (issue: Issue, others: Issue[] = []) => {
+    const g = buildGraph([repo(R, [...others, issue])], [])
+    const node = n(g, `${R}#${issue.number}`)
+    return { wait: node.wait, waits: node.waits }
+  }
+  it('names the lowest open blocker', () => {
+    expect(wait(iss(9, [[R, 5], [R, 3]]), [iss(5), iss(3)])).toEqual({ wait: 'issue', waits: 'waits on 3' })
+  })
+  it('waits on external for blocked_external alone', () => {
+    expect(wait(iss(9, [], { labels: ['blocked_external'] }))).toEqual({ wait: 'external', waits: 'waits on external' })
+  })
+  it('waits on issue for a blocked_issue label without a relation', () => {
+    expect(wait(iss(9, [], { labels: ['blocked_issue'] }))).toEqual({ wait: 'issue', waits: 'waits on issue' })
+  })
+  it('waits on nothing without a blockade', () => {
+    expect(wait(iss(9))).toEqual({ wait: 'none', waits: null })
   })
 })
 
@@ -204,7 +227,25 @@ describe('buildGraph', () => {
     })
     it('marks status Controller as controller', () => {
       const g = buildGraph([repo(R, [iss(1, [], { status: 'Controller' })])], [])
-      expect(n(g, `${R}#1`).runner).toBe('controller')
+      expect(n(g, `${R}#1`)).toMatchObject({ runner: 'controller', controller: true, state: 'ready', active: false })
+    })
+    it('gives Controller with needs_session or needs_action no runner (controller is false there)', () => {
+      for (const label of ['needs_session', 'needs_action']) {
+        const g = buildGraph([repo(R, [iss(1, [], { status: 'Controller', labels: [label] })])], [])
+        expect(n(g, `${R}#1`)).toMatchObject({ runner: null, controller: false })
+      }
+    })
+    it('takes open_pr: Controller with only an open PR is active and a controller issue', () => {
+      const g = buildGraph([repo(R, [iss(1, [], { status: 'Controller', open_pr: true }), iss(2, [], { status: 'Controller' })])], [])
+      expect(n(g, `${R}#1`)).toMatchObject({ state: 'active', controller: true, runner: 'controller' })
+      expect(n(g, `${R}#2`)).toMatchObject({ state: 'ready', controller: true })
+    })
+    it('takes the waiting list of its own repo: a waiting issue is ready and a controller issue', () => {
+      const wait = (repoSlug: string): Waiting[] => [{ repo: repoSlug, issue: 1, on: 'issue', numbers: [9] }]
+      const own = buildGraph([repo(R, [iss(1)])], [], wait(R))
+      expect(n(own, `${R}#1`)).toMatchObject({ state: 'ready', controller: true, runner: 'controller' })
+      const other = buildGraph([repo(R, [iss(1)])], [], wait('b/y'))
+      expect(n(other, `${R}#1`)).toMatchObject({ controller: false, runner: null })
     })
     it('marks In progress without a run as interactive', () => {
       const g = buildGraph([repo(R, [iss(1, [], { status: 'In progress' })])], [])
@@ -237,7 +278,9 @@ interface StateCase {
   blockers?: Array<{ issue: number; state: string }>
   open_question?: boolean
   question_need?: string
-  want: { state: string; blocked: boolean }
+  open_pr?: boolean
+  waiting?: boolean
+  want: { state: string; blocked: boolean; controller: boolean }
 }
 
 describe('issueState follows the shared state fixture', () => {
@@ -252,18 +295,19 @@ describe('issueState follows the shared state fixture', () => {
       blocked_by: open.length > 0 ? open.map((b) => ({ repo: R, issue: b.issue })) : null,
     })
     const runs: Run[] = c.run ? [{ repo: R, issue: 1, state: c.run, phase: 'sdd' }] : []
-    expect(issueState(issue, runs, R)).toEqual(c.want)
+    const waiting = new Set<number>(c.waiting ? [1] : [])
+    expect(issueState(issue, runs, R, waiting, c.open_pr ?? false)).toEqual(c.want)
   })
 })
 
 describe('issueState / isUphill', () => {
   const run = (state: string, phase: string): Run => ({ repo: R, issue: 1, state, phase })
   it('a done run does not make an issue active', () => {
-    expect(issueState(iss(1), [run('done', 'sdd')], R).state).toBe('ready')
+    expect(issueState(iss(1), [run('done', 'sdd')], R, new Set(), false).state).toBe('ready')
   })
   it('a run of another issue does not make an issue active', () => {
     const other: Run = { repo: R, issue: 2, state: 'open', phase: 'sdd' }
-    expect(issueState(iss(1), [other], R).state).toBe('ready')
+    expect(issueState(iss(1), [other], R, new Set(), false).state).toBe('ready')
   })
   it('unknown phase is downhill, spec-review is uphill', () => {
     expect(isUphill(undefined)).toBe(false)
@@ -410,7 +454,7 @@ describe('milestoneRows blocks', () => {
       iss(3, [], { milestone: ref }),
       iss(4, [], { milestone: ref, status: 'In progress', labels: ['needs_action'] }),
       iss(5, [[R, 3]], { milestone: ref }),
-      iss(6, [], { milestone: ref, status: 'Controller' }),
+      iss(6, [], { milestone: ref, status: 'In progress' }),
       iss(9, [], { milestone: ref }),
     ])
     expect(row.blocks.map((b) => [b.nr, b.state])).toEqual([
@@ -439,6 +483,9 @@ describe('milestoneRows blocks', () => {
       url: 'u20',
       state: 'done',
       blocked: false,
+      controller: false,
+      waits: null,
+      dated: false,
     })
   })
 
@@ -505,24 +552,50 @@ describe('sortMilestoneRows', () => {
   })
 })
 
-describe('withoutMilestone', () => {
-  it('lists closed-milestone issues and sorts relation first, then number desc', () => {
+describe('dated', () => {
+  const wait = { form: 'until', date: '2027-01-13' }
+
+  it('sets dated on the node of an issue with a wait date, and on its block', () => {
+    const rs = [repo(R, [iss(1, [], { labels: ['blocked_external'], wait }), iss(2, [], { labels: ['blocked_external'] })])]
+    const g = buildGraph(rs, [])
+    expect([n(g, `${R}#1`).dated, n(g, `${R}#2`).dated]).toEqual([true, false])
+    const blocks = backlogBlocks(g, new Set([R])).map((b) => [b.nr, b.dated]).sort((a, b) => Number(a[0]) - Number(b[0]))
+    expect(blocks).toEqual([[1, true], [2, false]])
+  })
+
+  it('sets dated on a block of a milestone bar', () => {
+    const ref = { number: 1, title: 'M1', state: 'open', url: 'u-m1' }
+    const rs = [repo(R, [iss(1, [], { milestone: ref, labels: ['blocked_external'], wait }), iss(2, [], { milestone: ref })], [{ number: 1, title: 'M1', done: 0, open: 2, description: '', url: 'u-m1', closed: [] }])]
+    const [row] = milestoneRows(rs, buildGraph(rs, []))
+    expect(row.blocks.map((b) => [b.nr, b.dated]).sort((a, b) => Number(a[0]) - Number(b[0]))).toEqual([[1, true], [2, false]])
+  })
+})
+
+describe('backlogBlocks', () => {
+  const ms = (number: number, state: string) => ({ milestone: { number, title: `M${number}`, state, url: `u-m${number}` } })
+
+  it('holds the open issues without an open milestone, and names a closed one', () => {
+    const rs = [repo(R, [iss(10), iss(30, [], ms(2, 'closed')), iss(40, [], ms(3, 'open')), iss(50, [['z/q', 7]])])]
+    const blocks = backlogBlocks(buildGraph(rs, []), new Set([R]))
+    expect(blocks.map((b) => [b.nr, b.closedMilestone])).toEqual([[10, null], [30, 'M2'], [50, null]])
+  })
+
+  it('groups by state like a milestone bar, with blocked last in to do', () => {
     const rs = [
       repo(R, [
-        iss(10),
-        iss(20),
-        iss(5, [[R, 7]]),
-        iss(7),
-        iss(30, [], { milestone: { number: 2, title: 'Old', state: 'closed', url: 'u-old' } }),
-        iss(40, [], { milestone: { number: 3, title: 'Live', state: 'open', url: 'u-live' } }),
+        iss(1, [[R, 9]]),
+        iss(2, [], { labels: ['needs_session'] }),
+        iss(3, [], { status: 'In progress' }),
+        iss(4, [], { labels: ['needs_action'] }),
+        iss(9),
       ]),
     ]
-    const rows = withoutMilestone(rs, buildGraph(rs, []))
-    expect(rows.map((r) => r.node.number)).toEqual([7, 5, 30, 20, 10])
-    expect(rows[0]).toMatchObject({ relation: 'blocks', relatedNumber: 5 })
-    expect(rows[1]).toMatchObject({ relation: 'waits', relatedNumber: 7 })
-    expect(rows[2].closedMilestone).toEqual({ title: 'Old', url: 'u-old' })
-    expect(rows[3].closedMilestone).toBeNull()
+    expect(backlogBlocks(buildGraph(rs, []), new Set([R])).map((b) => b.nr)).toEqual([4, 3, 9, 1, 2])
+  })
+
+  it('leaves out a repo that is not selected', () => {
+    const rs = [repo(R, [iss(1)]), repo('b/y', [iss(2)])]
+    expect(backlogBlocks(buildGraph(rs, []), new Set(['b/y'])).map((b) => b.nr)).toEqual([2])
   })
 })
 
@@ -638,19 +711,22 @@ describe('statusBoard', () => {
         iss(4, [], { labels: ['needs_session', 'blocked_external'] }),
         iss(5, [], { labels: ['needs_action'] }),
         iss(6, [[R, 5], [R, 2]], { labels: ['needs_action'] }),
+        iss(7, [[R, 5], [R, 2]]),
       ]),
     ]
     const b2 = statusBoard(rs2, buildGraph(rs2, []), null)
-    expect(card(b2, 1)?.waits).toBe('waits: external')
-    expect(card(b2, 2)?.waits).toBe('waits: issue')
-    expect(card(b2, 3)?.waits).toBe('waits: issue')
-    expect(card(b2, 4)).toMatchObject({ state: 'needs_session', blocked: true, waits: 'waits: external' })
+    expect(card(b2, 1)?.waits).toBe('waits on external')
+    expect(card(b2, 2)?.waits).toBe('waits on issue')
+    expect(card(b2, 3)?.waits).toBe('waits on issue')
+    expect(card(b2, 4)).toMatchObject({ state: 'needs_session', blocked: true, waits: 'waits on external' })
     expect(card(b2, 5)).toMatchObject({ state: 'needs_action', blocked: false, waits: null })
-    // A blockade wins over needs_action; the lowest open blocker is named.
-    expect(card(b2, 6)).toMatchObject({ state: 'ready', blocked: true, waits: 'waits on 2' })
+    // needs_action shows without a blockade flag, also with an open blocker.
+    expect(card(b2, 6)).toMatchObject({ state: 'needs_action', blocked: false, waits: null })
+    // Without needs_action the same blockers name the lowest open one.
+    expect(card(b2, 7)).toMatchObject({ state: 'ready', blocked: true, waits: 'waits on 2' })
   })
 
-  it('sinks blocked_external in to do, the controller in active and keeps needs_session apart from needs_action', () => {
+  it('sinks blocked_external in to do, keeps a Controller issue without run or PR in to do and keeps needs_session apart from needs_action', () => {
     const rs = [
       repo(R, [
         iss(1, [], { labels: ['blocked_external'], prio_weight: 9 }),
@@ -663,11 +739,66 @@ describe('statusBoard', () => {
       ]),
     ]
     const b = statusBoard(rs, buildGraph(rs, []), null)
-    expect(nums(b, 'ready')).toEqual([2, 1])
-    expect(nums(b, 'active')).toEqual([4, 3])
+    expect(nums(b, 'ready')).toEqual([3, 2, 1])
+    expect(nums(b, 'active')).toEqual([4])
     // An open question of any kind is a Doen item; needs_session alone stays shaping.
     expect(nums(b, 'needs_action')).toEqual([6, 7])
     expect(nums(b, 'needs_session')).toEqual([5])
+  })
+
+  it('sorts not waiting first, then waits on issue, then waits on external, before the weight', () => {
+    const rs = [
+      repo(R, [
+        iss(1, [], { labels: ['blocked_external'], prio_weight: 9 }),
+        iss(2, [], { labels: ['blocked_issue'], prio_weight: 5 }),
+        iss(3),
+        iss(4, [[R, 3]]),
+        iss(5, [], { labels: ['needs_session', 'blocked_external'], prio_weight: 9 }),
+        iss(6, [], { labels: ['needs_session'] }),
+      ]),
+    ]
+    const b = statusBoard(rs, buildGraph(rs, []), null)
+    expect(nums(b, 'ready')).toEqual([3, 2, 4, 1])
+    expect(nums(b, 'needs_session')).toEqual([6, 5])
+    const wait = (nr: number) => b.columns.flatMap((c) => c.cards).find((c) => c.number === nr)?.wait
+    expect([1, 2, 3, 4].map(wait)).toEqual(['external', 'issue', 'none', 'issue'])
+  })
+
+  it('names a dated blockade by its date, also with an open blocker, and keeps external without one', () => {
+    const until = { form: 'until', date: '2027-01-13' }
+    const rs = [
+      repo(R, [
+        iss(1, [], { labels: ['blocked_external'], wait: until }),
+        iss(2, [], { labels: ['blocked_external'], wait: { form: 'check_on', date: '2027-01-13' } }),
+        iss(3, [], { labels: ['blocked_external'] }),
+        iss(4, [[R, 3]], { labels: ['blocked_external', 'blocked_issue'], wait: until }),
+      ]),
+    ]
+    const b = statusBoard(rs, buildGraph(rs, []), null)
+    const card = (nr: number) => b.columns.flatMap((c) => c.cards).find((c) => c.number === nr)
+    expect(card(1)).toMatchObject({ wait: 'dated', waits: 'waits until 2027-01-13', dated: true, waitForm: 'until' })
+    expect(card(2)).toMatchObject({ wait: 'dated', waits: 'check on 2027-01-13', dated: true, waitForm: 'check_on' })
+    expect(card(3)).toMatchObject({ wait: 'external', waits: 'waits on external', dated: false, waitForm: null })
+    expect(card(4)).toMatchObject({ wait: 'dated', waits: 'waits until 2027-01-13' })
+    // Dated sorts after external inside a column.
+    expect(nums(b, 'ready')).toEqual([3, 1, 2, 4])
+  })
+
+  it('leaves a dated card out of a filter without dated, also with external on', () => {
+    const rs = [repo(R, [iss(1, [], { labels: ['blocked_external'], wait: { form: 'until', date: '2027-01-13' } }), iss(2, [], { labels: ['blocked_external'] })])]
+    const g = buildGraph(rs, [])
+    expect(nums(statusBoard(rs, g, null, new Set(['external'])), 'ready')).toEqual([2])
+    expect(nums(statusBoard(rs, g, null, new Set(['dated'])), 'ready')).toEqual([1])
+  })
+
+  it('filters on what a card waits on and counts only the cards shown', () => {
+    const { rs, g } = setup()
+    const b = statusBoard(rs, g, null, new Set(['issue']))
+    expect(nums(b, 'ready')).toEqual([7])
+    expect(nums(b, 'done')).toEqual([])
+    expect(b.open).toBe(1)
+    const all = statusBoard(rs, g, null, new Set(['none', 'issue', 'external', 'dated']))
+    expect(all.columns).toEqual(statusBoard(rs, g, null).columns)
   })
 
   it('needs_action column: open question sorts before label-only', () => {
@@ -711,7 +842,7 @@ describe('statusBoard', () => {
     const f2 = statusBoard(rs, g, new Set([milestoneKey(R, 3), milestoneKey(R, 99)]))
     expect(f2.columns).toEqual(f.columns)
     const d = f.columns[4].cards[0]
-    expect(d).toMatchObject({ state: 'done', runner: null, blocked: false, waits: null, milestone: { number: 3 } })
+    expect(d).toMatchObject({ state: 'done', runner: null, blocked: false, waits: null, wait: 'none', milestone: { number: 3 } })
   })
 
   it('lists done newest first across milestones without counting them in open', () => {
@@ -763,5 +894,84 @@ describe('milestoneRows characterization', () => {
       [3, false],
       [1, true],
     ])
+  })
+})
+
+describe('stuckKeys and depsSplit', () => {
+  const EXT = { labels: ['blocked_external'] }
+  const mstone = (number: number, state: string) => ({ milestone: { number, title: `M${number}`, state, url: `u-m${number}` } })
+  const k = (nr: number) => `${R}#${nr}`
+  const split = (rs: Repo[], sel: ReadonlySet<string> = new Set([R]), f: ReadonlySet<string> | null = null) => {
+    const s = depsSplit(rs, buildGraph(rs, []), sel, f)
+    return { ready: s.ready.map((x) => x.number).sort((a, b) => a - b), stuck: s.stuck.map((x) => x.number).sort((a, b) => a - b) }
+  }
+
+  it('stuckKeys marks an issue that carries blocked_external', () => {
+    const rs = [repo(R, [iss(1, [], EXT), iss(2)])]
+    expect([...stuckKeys(rs, buildGraph(rs, []))]).toEqual([k(1)])
+  })
+
+  it('stuckKeys marks every issue that waits on a stuck issue, directly or through a chain', () => {
+    const rs = [repo(R, [iss(1, [], EXT), iss(2, [[R, 1]]), iss(3, [[R, 2]]), iss(4)])]
+    expect([...stuckKeys(rs, buildGraph(rs, []))].sort()).toEqual([k(1), k(2), k(3)])
+  })
+
+  it('stuckKeys does not mark the ordinary blocker of a stuck issue', () => {
+    const rs = [repo(R, [iss(1), iss(2, [], EXT), iss(3, [[R, 1], [R, 2]])])]
+    const set = stuckKeys(rs, buildGraph(rs, []))
+    expect(set.has(k(1))).toBe(false)
+    expect(set.has(k(3))).toBe(true)
+  })
+
+  it('stuckKeys ends on a cycle that holds a blocked_external issue', () => {
+    const rs = [repo(R, [iss(1, [[R, 2]], EXT), iss(2, [[R, 1]])])]
+    expect([...stuckKeys(rs, buildGraph(rs, []))].sort()).toEqual([k(1), k(2)])
+  })
+
+  it('depsSplit puts a loose issue without relation in ready', () => {
+    expect(split([repo(R, [iss(1)])])).toEqual({ ready: [1], stuck: [] })
+  })
+
+  it('depsSplit puts an active issue and an issue nothing waits on in ready', () => {
+    const rs = [repo(R, [iss(1, [], { labels: ['needs_session'] }), iss(2, [[R, 1]]), iss(3)])]
+    expect(split(rs)).toEqual({ ready: [1, 2, 3], stuck: [] })
+  })
+
+  it('depsSplit keeps a blocked_issue label without relation in ready', () => {
+    expect(split([repo(R, [iss(1, [], { labels: ['blocked_issue'] })])])).toEqual({ ready: [1], stuck: [] })
+  })
+
+  it('depsSplit puts a blocked_external issue that also waits on an ordinary issue in stuck only', () => {
+    const rs = [repo(R, [iss(1), iss(2, [[R, 1]], EXT)])]
+    expect(split(rs)).toEqual({ ready: [1], stuck: [2] })
+  })
+
+  it('depsSplit puts an issue that waits on an ordinary and a stuck issue in stuck only', () => {
+    const rs = [repo(R, [iss(1), iss(2, [], EXT), iss(3, [[R, 1], [R, 2]])])]
+    expect(split(rs)).toEqual({ ready: [1], stuck: [2, 3] })
+  })
+
+  it('depsSplit leaves a stuck issue in stuck when its blocker falls outside the milestone filter', () => {
+    const rs = [repo(R, [iss(1, [], { ...EXT, ...mstone(1, 'open') }), iss(2, [[R, 1]], mstone(2, 'open'))])]
+    expect(split(rs, new Set([R]), new Set([milestoneKey(R, 2)]))).toEqual({ ready: [], stuck: [2] })
+  })
+
+  it('depsSplit counts an issue without milestone only when the backlog key is on', () => {
+    const rs = [repo(R, [iss(1), iss(2, [], mstone(1, 'open'))])]
+    expect(split(rs, new Set([R]), new Set([MILESTONE_FILTER_BACKLOG]))).toEqual({ ready: [1], stuck: [] })
+    expect(split(rs, new Set([R]), new Set([milestoneKey(R, 1)]))).toEqual({ ready: [2], stuck: [] })
+  })
+
+  it('depsSplit lets a repo outside selected out of both lists', () => {
+    const rs = [repo(R, [iss(1), iss(2, [], EXT)]), repo('b/y', [iss(1), iss(2, [], EXT)])]
+    const s = depsSplit(rs, buildGraph(rs, []), new Set([R]))
+    expect([...s.ready, ...s.stuck].every((x) => x.repo === R)).toBe(true)
+    expect(s.ready.length + s.stuck.length).toBe(2)
+  })
+
+  it('depsSplit counts an issue in a closed milestone as backlog, in ready or stuck', () => {
+    const rs = [repo(R, [iss(1, [], mstone(1, 'closed')), iss(2, [], { ...EXT, ...mstone(1, 'closed') })])]
+    expect(split(rs, new Set([R]), new Set([MILESTONE_FILTER_BACKLOG]))).toEqual({ ready: [1], stuck: [2] })
+    expect(split(rs, new Set([R]), new Set([milestoneKey(R, 1)]))).toEqual({ ready: [], stuck: [] })
   })
 })

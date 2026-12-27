@@ -1,0 +1,13 @@
+abcdef0123456789abcdef0123456789abcdef01
+diff --git a/internal/x/testdata/old_test.go b/internal/x/testdata/old_test.go
+index 1111111..2222222 100644
+--- a/internal/x/testdata/old_test.go
++++ b/internal/x/testdata/old_test.go
+@@ -1,1 +0,0 @@
+-	t.Skip("x")
+diff --git a/a_test.go b/a_test.go
+index 1111111..2222222 100644
+--- a/a_test.go
++++ b/a_test.go
+@@ -0,0 +1,1 @@
++	t.Skip("x")

@@ -1,9 +1,10 @@
 import { type JSX, useCallback, useEffect, useState } from 'react'
+import { confirmTabSwitch } from '@/lib/unsavedGuard'
 
-export type TabId = 'controller' | 'priorities' | 'telemetry' | 'steer'
+export type TabId = 'inbox' | 'priorities' | 'telemetry' | 'steer'
 
 const TABS: Array<{ id: TabId; label: string }> = [
-  { id: 'controller', label: 'Controller' },
+  { id: 'inbox', label: 'Inbox' },
   { id: 'priorities', label: 'Priorities' },
   { id: 'telemetry', label: 'Telemetry' },
   { id: 'steer', label: 'Steer' },
@@ -15,7 +16,8 @@ function fromHash(): TabId {
   if (hash === '#telemetry' || hash.startsWith('#telemetry/')) return 'telemetry'
   // #levels is the old name of the Steer tab; a saved link still lands there.
   if (hash === '#steer' || hash === '#levels') return 'steer'
-  return 'controller'
+  // #controller is the old name of the landing tab; empty and unknown hashes land here too.
+  return 'inbox'
 }
 
 export type TelemetryRoute = { view: 'overview' } | { view: 'trajectory'; id: number }
@@ -39,7 +41,7 @@ export function useHashTab(): [TabId, (t: TabId) => void] {
   }, [])
   const setTab = useCallback((t: TabId) => {
     setTabState(t)
-    const hash = t === 'controller' ? '' : `#${t}`
+    const hash = t === 'inbox' ? '' : `#${t}`
     history.replaceState(null, '', `${window.location.pathname}${window.location.search}${hash}`)
   }, [])
   return [tab, setTab]
@@ -61,7 +63,10 @@ export function Tabs({ active, onChange }: { active: TabId; onChange: (t: TabId)
                 ? 'bg-surface-container-high text-on-surface'
                 : 'text-on-surface-variant hover:bg-surface-container hover:text-on-surface'
             }`}
-            onClick={() => onChange(t.id)}
+            onClick={() => {
+              // An edited setting that is not saved asks first (unsavedGuard).
+              if (on || confirmTabSwitch()) onChange(t.id)
+            }}
           >
             {t.label}
           </button>

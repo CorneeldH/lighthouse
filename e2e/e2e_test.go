@@ -331,7 +331,7 @@ func needUV(t *testing.T) {
 		if os.Getenv("CI") != "" {
 			t.Fatal("uv not on PATH; CI must install it before the e2e tests")
 		}
-		t.Skip("uv not on PATH (local run): the default [test_gate] command of pack/python is `uv run pytest -q`")
+		t.Skip("uv not on PATH (local run): the default [test_gate] command of pack/python is `python3 .lighthouse/scripts/gate_python.py -- uv run pytest -q`")
 	}
 }
 
@@ -408,7 +408,10 @@ func TestDefaultCommandWithoutPytest(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	off := strings.Replace(string(toml), `command = "uv run pytest -q"`, `command = ""`, 1)
+	off := strings.Replace(string(toml), `command = "python3 .lighthouse/scripts/gate_python.py -- uv run pytest -q"`, `command = ""`, 1)
+	if off == string(toml) {
+		t.Fatal("the default [test_gate] command of pack/python is not in lighthouse.toml")
+	}
 	writeFile(t, repo, "lighthouse.toml", off)
 	code, stdout, stderr := runGate(t, bin, repo, cmd)
 	if code != 0 || !strings.Contains(stdout, "no test command configured, nothing was tested") {

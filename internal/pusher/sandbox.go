@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/CorneeldH/lighthouse/internal/hostconfig"
@@ -46,11 +47,11 @@ func sandboxArgs(tmp string, binds, command []string) []string {
 	return append(args, command...)
 }
 
-// guardedPaths are the paths no bind may equal, contain or lie under: the workflow token file,
+// guardedPaths are the paths no bind may equal, contain or lie under: the workflow token files,
 // the lighthouse config, the gh config, the kenn-forge root (its auth token and the worktrees),
 // the default forge token, and extra (the forge token file, the pusher's state and clone dir).
-func guardedPaths(tokenFile string, extra []string) []string {
-	guard := append([]string{tokenFile}, extra...)
+func guardedPaths(tokenFiles, extra []string) []string {
+	guard := append(slices.Clone(tokenFiles), extra...)
 	if home, err := os.UserHomeDir(); err == nil && home != "" {
 		guard = append(guard,
 			filepath.Join(home, ".config", "lighthouse"),

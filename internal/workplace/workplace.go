@@ -82,12 +82,23 @@ type LaunchSpec struct {
 	// Bash(git commit:*). They are a refusal in the permission layer, not a removed tool: Bash
 	// stays available for what the rules do not name.
 	Deny []string
+	// Allow are permission rules the agent may use without a prompt (--allowedTools), such as
+	// Edit(//abs/path): the allow rule a permission decision granted this one launch (#1082). They
+	// sit next to the fixed plugin cache rule and are never written to disk, so a later launch
+	// without them does not inherit them.
+	Allow []string
+	// PermissionMode is "" (the default, same as "auto") or "bypassPermissions". Bypass comes only
+	// from the permission_mode of the host profile and is never combined with Deny.
+	PermissionMode string
 	// AcceptOwnWork lets Launch take a workspace that holds own work, as a resume does, while the
 	// run stays a fresh session (--session-id): an investigation run looks at exactly that work.
 	AcceptOwnWork bool
 	// Unset names environment variables the agent must not inherit, such as the forge token of
 	// a scheduled run. Empty leaves the environment as it was.
 	Unset []string
+	// MemoryMaxGB is host.toml [dispatch] memory_max_gb: the memory limit of the run in GiB, which
+	// the target applies to the unit of the agent. 0 is no limit passed: the target keeps its own.
+	MemoryMaxGB int
 }
 
 // RemoveOptions tunes Remove.
@@ -150,6 +161,25 @@ type (
 	// is written into that worktree first when it is missing there (#622).
 	Relocator interface {
 		Relocate(ctx context.Context, workspaceID, command string, file *File) (string, error)
+	}
+	// UnitReader reads the process unit of the workspace's agent: whether it still runs and, when
+	// it stopped, why. Only an adapter that starts the agent as a unit has it; ErrNotMeasurable
+	// is "this host cannot tell", never "gone".
+	UnitReader interface {
+		Unit(ctx context.Context, workspaceID string) (UnitState, error)
+	}
+	// UnitState is what the host knows of the unit of an agent. Active is false for a unit that
+	// is inactive, failed or not found: its processes are gone. Result is the systemd Result of a
+	// stopped unit ("oom-kill", "exit-code", "success", ...), "" for an active unit. MemoryMax is
+	// the limit of the unit in bytes, 0 for none or unknown. Shared is true for the software
+	// profile: the unit runs `devcontainer exec` and claude lives in the shared devcontainer, so a
+	// stopped unit alone says little and only counts together with a forge that names no running
+	// session (RunState.NoSession).
+	UnitState struct {
+		Active    bool   `json:"active"`
+		Shared    bool   `json:"shared,omitempty"`
+		Result    string `json:"result,omitempty"`
+		MemoryMax int64  `json:"memory_max,omitempty"`
 	}
 	// PermissionReader reads the raw permission note of a run; nil, nil when it has none.
 	PermissionReader interface {

@@ -96,8 +96,10 @@ func TestCorePack(t *testing.T) {
 		".claude/skills/lighthouse-write-issue/SKILL.md",
 		".claude/skills/lighthouse-write-pr/SKILL.md",
 		".github/pull_request_template.md",
+		".github/workflows/lighthouse-architecture-check.yml",
 		".github/workflows/lighthouse-dependency-review.yml",
 		".github/workflows/lighthouse-secret-scan.yml",
+		".github/workflows/lighthouse-sensitive-refs.yml",
 		".github/workflows/lighthouse-unblock-dependents.yml",
 		".github/workflows/lighthouse-vuln-scan.yml",
 		".lighthouse/headings.toml",
@@ -106,7 +108,7 @@ func TestCorePack(t *testing.T) {
 	if strings.Join(files, "\n") != strings.Join(want, "\n") {
 		t.Fatalf("files:\n%s", strings.Join(files, "\n"))
 	}
-	if kinds[KindBlock] != 1 || kinds[KindHook] != 22 {
+	if kinds[KindBlock] != 1 || kinds[KindHook] != 27 {
 		t.Fatalf("kinds = %v", kinds)
 	}
 	var tools []string
@@ -176,6 +178,7 @@ func TestLanguagePacks(t *testing.T) {
 				".lighthouse/scripts/quality/prcov_issues.py",
 				".lighthouse/scripts/quality/ratchet.py",
 				".lighthouse/scripts/quality/repeated_strings.py",
+				".lighthouse/scripts/ruff.toml",
 			},
 			detect:   true,
 			tools:    "gh,jq,osv-scanner,python3,tomllib,uv",

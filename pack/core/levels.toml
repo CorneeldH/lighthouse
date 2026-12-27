@@ -11,6 +11,7 @@ base = [
   "workflow-push-gate",
   "level-check",
   "telemetry-collect-check",
+  "session-chain-check",
   "no-verify-check",
 ]
 
@@ -36,6 +37,8 @@ on = [
 "agents/gsd-codebase-mapper.md" = "skill:gsd-map-codebase"
 "scripts/secret-scan-block.sh" = "secret-scan"
 "workflows/vuln-scan.yml" = "vuln-scan"
+"workflows/sensitive-refs.yml" = "sensitive-refs"
+"workflows/architecture-check.yml" = "architecture-check"
 
 # The real handovers: a step of the skill calls the other skill as its follow-up. A skill that is
 # on may only call skills that are on; a mere mention is no entry.
@@ -48,8 +51,11 @@ on = [
 
 [light.components]
 commit-test-gate = "off"
+test-weakening-check = "log"
 secret-scan = "off"
 vuln-scan = "off"
+sensitive-refs = "off"
+architecture-check = "off"
 memory-gate = "log"
 "skill:map-planned" = "off"
 "skill:architecture-scan" = "off"
@@ -71,6 +77,8 @@ glossary = "off"
 labels = false
 
 [standard.components]
+test-weakening-check = "log"
+sensitive-refs = "off"
 "skill:review-spec" = "off"
 "skill:review-plan" = "off"
 
@@ -78,6 +86,8 @@ labels = false
 labels = true
 
 [strict.components]
+test-weakening-check = "log"
+sensitive-refs = "off"
 
 [strict.flags]
 labels = true
@@ -92,17 +102,21 @@ permission-check = "A controller run that waits on a permission prompt and looks
 workflow-push-gate = "A controller run pushing a change to `.github/workflows/`, which only the workflow pusher may push."
 level-check = "A core gate that is switched off without anyone noticing."
 telemetry-collect-check = "A session whose lighthouse and pack versions are never recorded."
+session-chain-check = "A session whose chain skill and branch are never recorded, so interactive reviews and lanes cannot be told apart in the telemetry."
 no-verify-check = "A commit that skips the hooks and the test gate with `--no-verify`."
 main-commit-gate = "Work landing on `main` without a PR when the repo has no branch protection."
 worktree-check = "Edits made in the main checkout, where they mix with other work and skip the worktree."
 memory-gate = "A rule that lives in one machine's harness memory and is lost for everyone else."
 pr-create-gate = "A PR that cannot be traced to an issue or an explicit reason."
 bash-write-check = "A file written through Bash that escapes the write checks, such as the link and language checks."
+test-weakening-check = "A test deleted, skipped, loosened (test config) or silenced inline, or a `fix` commit without a test, with nobody noticing."
 commit-test-gate = "A red commit that nobody notices until CI."
 md-link-check = "Dead or absolute links in docs."
 code-language-check = "Names and comments in the wrong language."
 secret-scan = "A secret that reaches the remote in a push."
 vuln-scan = "A known vulnerable dependency that enters the repo unnoticed."
+sensitive-refs = "A reference to a specific party, machine or account that reaches a public repo or forge unnoticed."
+architecture-check = "Living docs that drift from the code, or retired directories that come back."
 glossary = "A project whose agents have no glossary of the domain terms to read."
 labels = "Issues without the labels that issue management relies on."
 "skill:start-issue" = "Work that starts without the chain of issue, worktree, board status and PR."

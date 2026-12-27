@@ -81,6 +81,11 @@ func run(t *testing.T, dir string, in string, mod func(*Options)) result {
 		TailscaleIP: func() (string, error) { return "", errors.New("no tailscale in tests") },
 		// No test touches the network or a local agentsview.
 		ProbeAgentsView: func(context.Context, string) (bool, error) { return false, nil },
+		// Nor the user settings or the state directory of the real home.
+		ReadUserEnv: func() (string, string, []string, error) { return "", "", nil, nil },
+		StateDir:    func() (string, error) { return filepath.Join(t.TempDir(), "dispatch"), nil },
+		// No test writes a unit into the real ~/.config/systemd or runs systemctl.
+		HasSystemd: func() bool { return false },
 	}
 	if mod != nil {
 		mod(&o)
@@ -1042,7 +1047,7 @@ func TestInitProposesRealPython(t *testing.T) {
 	if r.code != 0 || !strings.HasPrefix(r.out, "Packages: core, python (found pyproject.toml)\n") {
 		t.Fatalf("rc %d\nout:\n%s\nerr:\n%s", r.code, r.out, r.err)
 	}
-	want := "[test_gate]\ncommand = \"uv run pytest -q\"\nunchecked_exit_codes = [3, 4, 5]\n"
+	want := "[test_gate]\ncommand = \"python3 .lighthouse/scripts/gate_python.py -- uv run pytest -q\"\nunchecked_exit_codes = [3, 4, 5]\n"
 	if got := read(t, root, "lighthouse.toml"); !strings.Contains(got, want) {
 		t.Fatalf("lighthouse.toml = %q", got)
 	}
@@ -1050,6 +1055,7 @@ func TestInitProposesRealPython(t *testing.T) {
 		".claude/hooks/lighthouse/ruff-format-check.sh",
 		".claude/skills/lighthouse-python-standard/SKILL.md",
 		".lighthouse/scripts/quality/ratchet.py",
+		".lighthouse/scripts/ruff.toml",
 	} {
 		if !exists(root, rel) {
 			t.Fatalf("%s not installed", rel)
@@ -1069,7 +1075,7 @@ func TestEmptyCommandStaysOff(t *testing.T) {
 	if r := run(t, root, "", all(yes, real)); r.code != 0 {
 		t.Fatalf("init: rc %d\n%s", r.code, r.err)
 	}
-	toml := strings.Replace(read(t, root, "lighthouse.toml"), "command = \"uv run pytest -q\"", "command = \"\"", 1)
+	toml := strings.Replace(read(t, root, "lighthouse.toml"), "command = \""+pythonGateSelector+"\"", "command = \"\"", 1)
 	write(t, root, "lighthouse.toml", toml)
 	if r := run(t, root, "", all(upgrade, real)); r.code != 0 || r.out != "No changes.\n" {
 		t.Fatalf("upgrade: rc %d out %q err %q", r.code, r.out, r.err)
@@ -1447,8 +1453,15 @@ func TestInitLeavesExistingHostTOML(t *testing.T) {
 	if r := run(t, root, "", all(yes, withTailscale("100.64.0.1"))); r.code != 0 {
 		t.Fatal(r.err)
 	}
-	if b, _ := os.ReadFile(host); string(b) != "[host]\nname = \"mine\"\n" {
+	// --yes also enables the collector (a table is added after what the user wrote).
+	if b, _ := os.ReadFile(host); !strings.HasPrefix(string(b), "[host]\nname = \"mine\"\n") || strings.Contains(string(b), "tailscale_ip") {
 		t.Fatalf("host.toml = %q", b)
+	}
+	b, _ := os.ReadFile(host)
+	for _, want := range []string{"[otel_collector]", "otel_dir = "} {
+		if !strings.Contains(string(b), want) {
+			t.Errorf("Run with --yes did not offer the collector: host.toml lacks %q:\n%s", want, b)
+		}
 	}
 }
 
@@ -1607,6 +1620,43 @@ func TestWarnsIgnoredOnUpgradeWithoutChanges(t *testing.T) {
 	write(t, root, ".gitignore", "scripts/\n/.claude/worktrees/\n/.lighthouse/work/\n")
 	r := run(t, root, "", func(o *Options) { o.Yes = true; o.Upgrade = true })
 	if r.code != 0 || !strings.Contains(r.out, "No changes.") || !strings.Contains(r.err, ".lighthouse/scripts/a.py is ignored by git (.gitignore:1:scripts/)") {
+		t.Fatalf("rc %d out %q err %q", r.code, r.out, r.err)
+	}
+}
+
+// A unit that git ignores is missing in a fresh worktree: that is no local change, so the upgrade
+// writes it again instead of refusing (#1056).
+func TestUpgradeRewritesMissingIgnoredUnit(t *testing.T) {
+	root := newRepo(t)
+	write(t, root, ".gitignore", "scripts/\n/.claude/worktrees/\n/.lighthouse/work/\n")
+	if r := run(t, root, "", yes); r.code != 0 {
+		t.Fatalf("init: %q", r.err)
+	}
+	if err := os.Remove(filepath.Join(root, ".lighthouse/scripts/a.py")); err != nil {
+		t.Fatal(err)
+	}
+	up := func(o *Options) { o.Yes = true; o.Upgrade = true }
+	r := run(t, root, "", up)
+	if r.code != 0 || strings.Contains(r.out, "deleted locally") || !exists(root, ".lighthouse/scripts/a.py") {
+		t.Fatalf("rc %d out %q err %q", r.code, r.out, r.err)
+	}
+	r = run(t, root, "", up)
+	if r.code != 0 || !strings.Contains(r.out, "No changes.") {
+		t.Fatalf("second upgrade: rc %d out %q err %q", r.code, r.out, r.err)
+	}
+}
+
+// A missing unit that git does not ignore stays a conflict: it was deleted on purpose.
+func TestUpgradeRefusesMissingTrackedUnit(t *testing.T) {
+	root := newRepo(t)
+	if r := run(t, root, "", yes); r.code != 0 {
+		t.Fatalf("init: %q", r.err)
+	}
+	if err := os.Remove(filepath.Join(root, ".lighthouse/scripts/a.py")); err != nil {
+		t.Fatal(err)
+	}
+	r := run(t, root, "", func(o *Options) { o.Yes = true; o.Upgrade = true })
+	if r.code == 0 || !strings.Contains(r.out, "deleted locally") {
 		t.Fatalf("rc %d out %q err %q", r.code, r.out, r.err)
 	}
 }
@@ -2125,5 +2175,22 @@ func TestInitDeclinesOnDevNull(t *testing.T) {
 	r := run(t, root, "", nil)
 	if r.code != 1 || !sameSnapshot(before, snapshot(t, root)) {
 		t.Fatalf("rc %d, files changed\n%s%s", r.code, r.out, r.err)
+	}
+}
+
+// TestFreshInitPythonGateUsesSelector pins the default test gate of the real pack/python to the
+// selector. It turns red when the fragment goes back to a bare `uv run pytest -q`.
+func TestFreshInitPythonGateUsesSelector(t *testing.T) {
+	root := newRepo(t)
+	write(t, root, "pyproject.toml", "")
+	r := run(t, root, "", func(o *Options) {
+		o.Packs = os.DirFS("../../pack")
+		o.Yes = true
+	})
+	if r.code != 0 {
+		t.Fatalf("rc %d\n%s", r.code, r.err)
+	}
+	if got := read(t, root, "lighthouse.toml"); !strings.Contains(got, `command = "`+pythonGateSelector+`"`) {
+		t.Fatalf("lighthouse.toml = %q", got)
 	}
 }

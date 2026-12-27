@@ -195,3 +195,82 @@ func TestUpgradeRewritesGateCommandUnderSpacedHeader(t *testing.T) {
 		})
 	}
 }
+
+const pythonSelectorCommand = "python3 .lighthouse/scripts/gate_python.py -- uv run pytest -q"
+
+func TestUpgradeRewritesPythonDefault(t *testing.T) {
+	root := gateRepo(t, gateToml("uv run pytest -q"))
+	r := run(t, root, "", all(upgrade, yes, withGatePython))
+	if r.code != 0 {
+		t.Fatalf("rc %d err %q", r.code, r.err)
+	}
+	if got := read(t, root, "lighthouse.toml"); !strings.Contains(got, `command = "`+pythonSelectorCommand+`"`) {
+		t.Fatalf("lighthouse.toml:\n%s", got)
+	}
+	for _, want := range []string{
+		"lighthouse.toml: [test_gate] command rewritten",
+		"old: ", "uv run pytest -q",
+		"new: ", pythonSelectorCommand,
+	} {
+		if !strings.Contains(r.err, want) {
+			t.Fatalf("stderr lacks %q:\n%s", want, r.err)
+		}
+	}
+}
+
+func TestUpgradeRewritesPythonDefaultKeepsQuoteAndComment(t *testing.T) {
+	root := gateRepo(t, "[test_gate]\ncommand = 'uv run pytest -q'  # own\n")
+	r := run(t, root, "", all(upgrade, yes, withGatePython))
+	if r.code != 0 {
+		t.Fatalf("rc %d err %q", r.code, r.err)
+	}
+	want := "command = '" + pythonSelectorCommand + "'  # own"
+	if got := read(t, root, "lighthouse.toml"); !strings.Contains(got, want) {
+		t.Fatalf("lighthouse.toml lacks %q:\n%s", want, got)
+	}
+}
+
+func TestUpgradeKeepsLongerPytestCommand(t *testing.T) {
+	for _, line := range []string{
+		`command = 'make lint && uv run pytest -q tests/'`,
+		`command = 'uv run pytest -q --basetemp="$LIGHTHOUSE_GATE_TMP"'`,
+		`command = " uv run pytest -q"`,
+	} {
+		root := gateRepo(t, "[test_gate]\n"+line+"\n")
+		r := run(t, root, "", all(upgrade, yes, withGatePython))
+		if r.code != 0 {
+			t.Fatalf("%s: rc %d err %q", line, r.code, r.err)
+		}
+		if got := read(t, root, "lighthouse.toml"); !strings.Contains(got, line+"\n") {
+			t.Fatalf("%s: lighthouse.toml:\n%s", line, got)
+		}
+		if strings.Contains(r.err, "rewritten") {
+			t.Fatalf("%s: announced a rewrite:\n%s", line, r.err)
+		}
+	}
+}
+
+func TestUpgradeKeepsPythonDefaultWithoutSelector(t *testing.T) {
+	root := gateRepo(t, gateToml("uv run pytest -q"))
+	r := run(t, root, "", all(upgrade, yes))
+	if r.code != 0 {
+		t.Fatalf("rc %d err %q", r.code, r.err)
+	}
+	if got := read(t, root, "lighthouse.toml"); !strings.Contains(got, `command = "uv run pytest -q"`) {
+		t.Fatalf("lighthouse.toml:\n%s", got)
+	}
+	if strings.Contains(r.err, "rewritten") || strings.Contains(r.err, "gate_python.py") {
+		t.Fatalf("stderr:\n%s", r.err)
+	}
+}
+
+func TestUpgradePythonDefaultIsIdempotent(t *testing.T) {
+	root := gateRepo(t, gateToml("uv run pytest -q"))
+	if r := run(t, root, "", all(upgrade, yes, withGatePython)); r.code != 0 {
+		t.Fatalf("first upgrade: rc %d err %q", r.code, r.err)
+	}
+	r := run(t, root, "", all(upgrade, yes, withGatePython))
+	if r.code != 0 || r.out != "No changes.\n" || strings.Contains(r.err, "[test_gate]") {
+		t.Fatalf("second upgrade: rc %d out %q err %q", r.code, r.out, r.err)
+	}
+}

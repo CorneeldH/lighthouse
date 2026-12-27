@@ -62,7 +62,8 @@ Read, do not change, and do not ask yet. Find out:
 | `superpowers` | core, expo | The skills cannot hand off worktrees, specs, plans and debugging. |
 | `codex` (optional) | core | The two adversarial reviews stop with `CODEX_MISSING`. |
 | `roborev` (optional) | core | Optional. With `[review] roborev = "local"`, `/lighthouse-write-pr` skips its local review and says so in the PR body ([Opt-in: roborev](https://github.com/CorneeldH/lighthouse/blob/main/docs/install.md#opt-in-roborev)). |
-| `uv` | python | The test gate `uv run pytest -q` and `ty-gate` cannot start. |
+| `uv` | python, demo-video | The `demo-video` engine cannot start. The test gate `uv run pytest -q` and `ty-gate` cannot start. |
+| `ffmpeg`, `ffprobe` | demo-video | The `demo-video` engine cannot mix or measure a video. Only needed with `--pack demo-video`. |
 | `go`, `gofmt`, `golangci-lint` | go | Go code is not formatted or linted. |
 | `node`, `npm` | node | The node test gate reports `COULD NOT CHECK`. |
 | `npx` | node | `node-imports-gate` and `node-complexity-gate` report `COULD NOT CHECK`; nothing was checked for undeclared imports or complex functions. |
@@ -91,7 +92,7 @@ install the binary before you ask the others.
 | 5a | Language of issues, PRs and commits (`[project] language`) | `nl` or `en`: recommend the language the user speaks with you now, and `en` for any other language | These are the only two values; any other is an error. |
 | 5b | Code in English (`[project] code_language = "en"`) | yes · no | Ask only if 5a is `nl`. |
 | 6 | Packages | what `init` picks · a package added or left out | Read the `Packages: …` line of the dry run. Ask once per change. Add with `--pack <name>`, leave out with `--no-pack <name>`. |
-| 7 | Test gate (`[test_gate] command`) | a command you derive from the repository · another command · off (`command = ""`) | The `python` package proposes `uv run pytest -q`. Without a gate, every commit passes with `no test command configured, nothing was tested`. |
+| 7 | Test gate (`[test_gate] command`) | a command you derive from the repository · another command · off (`command = ""`) | The `python` package proposes `python3 .lighthouse/scripts/gate_python.py -- uv run pytest -q`. Without a gate, every commit passes with `no test command configured, nothing was tested`. |
 | 8 | Board (`[forge.board]`) | no, not now · yes | On "yes", point the user to the board section of <https://github.com/CorneeldH/lighthouse/blob/main/docs/getting-started.md#configure-lighthousetoml>. Do not fill in its four IDs yourself. |
 | 9 | Label taxonomy | no, not now · yes | On "yes", add `--labels` to the command. It puts a taxonomy file (`docs/developer/labels.md`, or the existing `[paths] labels`), `[labels]` and `[paths] labels` in the diff; an existing taxonomy file is left as it is. Ask choice 9a only after a yes. |
 | 9a | Also create the labels on the forge | yes · no, only show me the commands | On "yes", add `--create-labels`. It needs `--labels`, needs a token with rights on the repository (`GH_TOKEN` or `GITLAB_TOKEN`, on GitHub also `gh auth token`, on GitLab also `glab auth git-credential get` and `git credential fill` for `[forge] host`), and creates only the missing labels; existing labels stay as they are. With nothing to apply (`No changes.`) the flag still creates the missing labels: the flag is the approval. |

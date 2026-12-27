@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/CorneeldH/lighthouse/internal/telemetry"
+	"github.com/CorneeldH/lighthouse/internal/telemetry/reading"
 )
 
 func ts(s string) time.Time {
@@ -40,9 +41,9 @@ func f(name string, lines ...string) File {
 	return File{Name: name, R: strings.NewReader(strings.Join(lines, "\n") + "\n")}
 }
 
-func mustParse(t *testing.T, files ...File) Reading {
+func mustParse(t *testing.T, files ...File) builder {
 	t.Helper()
-	r, err := Parse(files)
+	r, err := parse(files)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -175,9 +176,9 @@ func TestParseBoundsUnordered(t *testing.T) {
 
 func withTable(t *testing.T, fn func(string, time.Time, telemetry.Tokens) (float64, bool)) {
 	t.Helper()
-	old := estimate
-	estimate = fn
-	t.Cleanup(func() { estimate = old })
+	old := reading.Estimate
+	reading.Estimate = fn
+	t.Cleanup(func() { reading.Estimate = old })
 }
 
 func TestUsageCostPerMessageTimestamp(t *testing.T) {

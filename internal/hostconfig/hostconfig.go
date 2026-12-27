@@ -6,17 +6,23 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
+	"math"
 	"net"
 	"net/url"
 	"os"
 	"path/filepath"
+	"reflect"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"time"
 	"unicode"
 
 	"github.com/BurntSushi/toml"
+
+	"github.com/CorneeldH/lighthouse/internal/otelcollector"
 )
 
 // HomeRel is the default location of host.toml, relative to the home directory.
@@ -47,6 +53,9 @@ type Dispatch struct {
 	MaxSoftware       int      // maximum concurrent software runs
 	MinMemAvailableGB int      // free memory below which no run starts
 	ReservePerRunGB   int      // memory reserved per running run
+	MemoryMaxGB       int      // memory limit of the unit of a run, in GiB; 0 passes none
+	MaxMemPressurePct float64  // PSI memory "full" avg60 percentage above which no run starts; 0 is off
+	MaxCPUPressurePct float64  // PSI cpu "some" avg60 percentage above which no run starts; 0 is off
 	Night             string   // night window as "HH:MM-HH:MM"
 	MaxRuntime        time.Duration
 	MaxWait           time.Duration
@@ -56,8 +65,34 @@ type Dispatch struct {
 	Workplace         string        // workplace adapter: WorkplaceKennForge or WorkplaceLocal
 	Forge             DispatchForge
 	Profiles          map[string]Profile
-	Nodes             map[string]Node // [dispatch.nodes.<name>]; nil without nodes
-	WorkflowPush      *WorkflowPush   // [dispatch.workflow_push]; nil switches the route off
+	Nodes             map[string]Node           // [dispatch.nodes.<name>]; nil without nodes
+	WorkflowPush      *WorkflowPush             // [dispatch.workflow_push]; nil switches the route off
+	QuestionJudge     *QuestionJudge            // [dispatch.question_judge]; nil without the table
+	Judges            map[string]*QuestionJudge // [dispatch.judges.<point>]; nil without tables
+}
+
+// judgePoints are the decision points whose agent decider is a judge, so [dispatch.judges.<point>]
+// may exist for them. A test in internal/cli keeps it equal to the points of decision that run a judge.
+var judgePoints = []string{"question", "resume", "adopt", "permission", "design"}
+
+// JudgePoints returns a copy of judgePoints.
+func JudgePoints() []string { return slices.Clone(judgePoints) }
+
+// JudgeOf is the judge of a decision point: its own [dispatch.judges.<point>] table, else the
+// shared [dispatch.question_judge], else nil.
+func (d Dispatch) JudgeOf(point string) *QuestionJudge {
+	if j := d.Judges[point]; j != nil {
+		return j
+	}
+	return d.QuestionJudge
+}
+
+// QuestionJudge is [dispatch.question_judge]: how the judge of the question decision point runs.
+// Settings is the path of a Claude settings file (a leading ~ expanded), Env the names of the
+// environment variables the judge may see. Both are optional.
+type QuestionJudge struct {
+	Settings string
+	Env      []string
 }
 
 // Review modes of [dispatch.workflow_push] review.
@@ -73,14 +108,40 @@ const DefaultPushTimeout = 30 * time.Minute
 // and a margin before it (pusher.workDeadline), and needs time left for the floor and the review.
 const MinPushTimeout = 10 * time.Minute
 
-// WorkflowPush is [dispatch.workflow_push]: the token and the reviewers of the workflow pusher.
-// TokenFile and the Binds of a reviewer have a leading ~ expanded.
+// WorkflowPush is [dispatch.workflow_push]: the tokens and the reviewers of the workflow pusher.
+// TokenFile, the TokenFiles and the Binds of a reviewer have a leading ~ expanded.
 type WorkflowPush struct {
 	TokenFile string
-	Review    string // ReviewShadow or ReviewEnforce
-	Timeout   time.Duration
-	Reviewers []Reviewer
-	Intent    *Reviewer // [dispatch.workflow_push.intent]: the intent check; Topic empty, nil without the table
+	// TokenFiles is [dispatch.workflow_push.token_files]: the token file per repo owner, keyed by
+	// the owner in lower case; an owner without an entry uses TokenFile. Nil without the table.
+	TokenFiles map[string]string
+	Review     string // ReviewShadow or ReviewEnforce
+	Timeout    time.Duration
+	Reviewers  []Reviewer
+	Intent     *Reviewer // [dispatch.workflow_push.intent]: the intent check; Topic empty, nil without the table
+}
+
+// TokenFileFor is the token file for the repo slug owner/name: the entry of its owner in
+// TokenFiles, compared without case as the forge does, or TokenFile.
+func (w *WorkflowPush) TokenFileFor(slug string) string {
+	owner, _, _ := strings.Cut(slug, "/")
+	for o, file := range w.TokenFiles {
+		if owner != "" && strings.EqualFold(o, owner) {
+			return file
+		}
+	}
+	return w.TokenFile
+}
+
+// AllTokenFiles is TokenFile followed by the TokenFiles sorted by owner: every token file no
+// reviewer may reach.
+func (w *WorkflowPush) AllTokenFiles() []string {
+	owners := slices.Sorted(maps.Keys(w.TokenFiles))
+	files := []string{w.TokenFile}
+	for _, o := range owners {
+		files = append(files, w.TokenFiles[o])
+	}
+	return files
 }
 
 // Reviewer is one [[dispatch.workflow_push.reviewers]] entry. Command holds the placeholder
@@ -131,7 +192,12 @@ type Profile struct {
 	TargetKey string `toml:"target_key"`
 	MCPConfig string `toml:"mcp_config"`
 	Node      string `toml:"node"` // name of a [dispatch.nodes] entry; "" is self
+	// PermissionMode is "" (the default, also written "auto") or PermissionBypass.
+	PermissionMode string `toml:"permission_mode"`
 }
+
+// PermissionBypass is the permission_mode that lets a run skip permission prompts.
+const PermissionBypass = "bypassPermissions"
 
 // NodeID returns the node_id of the node of profile, "" for self or an unknown profile.
 func (d Dispatch) NodeID(profile string) string {
@@ -163,6 +229,8 @@ func DefaultDispatch() Dispatch {
 		MaxSoftware:       2,
 		MinMemAvailableGB: 8,
 		ReservePerRunGB:   3,
+		MaxMemPressurePct: 5.0,
+		MaxCPUPressurePct: 25.0,
 		Night:             "21:00-08:00",
 		MaxRuntime:        8 * time.Hour,
 		MaxWait:           time.Hour,
@@ -185,6 +253,9 @@ type rawDispatch struct {
 	MaxSoftware       *int     `toml:"max_software"`
 	MinMemAvailableGB *int     `toml:"min_mem_available_gb"`
 	ReservePerRunGB   *int     `toml:"reserve_per_run_gb"`
+	MemoryMaxGB       *int     `toml:"memory_max_gb"`
+	MaxMemPressurePct *float64 `toml:"max_mem_pressure_pct"`
+	MaxCPUPressurePct *float64 `toml:"max_cpu_pressure_pct"`
 	Night             *string  `toml:"night"`
 	MaxRuntime        *string  `toml:"max_runtime"`
 	MaxWait           *string  `toml:"max_wait"`
@@ -201,7 +272,16 @@ type rawDispatch struct {
 	Profiles map[string]Profile `toml:"profiles"`
 	Nodes    map[string]rawNode `toml:"nodes"`
 
-	WorkflowPush *rawWorkflowPush `toml:"workflow_push"`
+	WorkflowPush  *rawWorkflowPush  `toml:"workflow_push"`
+	QuestionJudge *rawQuestionJudge `toml:"question_judge"`
+
+	Judges map[string]rawQuestionJudge `toml:"judges"`
+}
+
+// rawQuestionJudge is the [dispatch.question_judge] table as decoded.
+type rawQuestionJudge struct {
+	Settings *string  `toml:"settings"`
+	Env      []string `toml:"env"`
 }
 
 // rawNode is one [dispatch.nodes.<name>] table as decoded.
@@ -215,10 +295,11 @@ type rawNode struct {
 
 // rawWorkflowPush is the [dispatch.workflow_push] table as decoded.
 type rawWorkflowPush struct {
-	TokenFile *string `toml:"token_file"`
-	Review    *string `toml:"review"`
-	Timeout   *string `toml:"timeout"`
-	Reviewers []struct {
+	TokenFile  *string           `toml:"token_file"`
+	TokenFiles map[string]string `toml:"token_files"`
+	Review     *string           `toml:"review"`
+	Timeout    *string           `toml:"timeout"`
+	Reviewers  []struct {
 		Topic   string   `toml:"topic"`
 		Command []string `toml:"command"`
 		Binds   []string `toml:"binds"`
@@ -266,7 +347,7 @@ func LoadDispatch(path string) (Dispatch, error) {
 func applyDispatch(d *Dispatch, r rawDispatch) error {
 	steps := []func(*Dispatch, rawDispatch) error{
 		loadRepos, loadWorkplace, loadLimits, loadNight, loadDurations, loadAnswerPermissions,
-		loadTranscriptURL, loadForge, loadNodes, loadProfiles, loadWorkflowPush,
+		loadTranscriptURL, loadForge, loadNodes, loadProfiles, loadWorkflowPush, loadQuestionJudge,
 	}
 	for _, step := range steps {
 		if err := step(d, r); err != nil {
@@ -308,7 +389,16 @@ func loadLimits(d *Dispatch, r rawDispatch) error {
 	if err := setNonNegative("dispatch.min_mem_available_gb", r.MinMemAvailableGB, &d.MinMemAvailableGB); err != nil {
 		return err
 	}
-	return setNonNegative("dispatch.reserve_per_run_gb", r.ReservePerRunGB, &d.ReservePerRunGB)
+	if err := setNonNegative("dispatch.reserve_per_run_gb", r.ReservePerRunGB, &d.ReservePerRunGB); err != nil {
+		return err
+	}
+	if err := setNonNegative("dispatch.memory_max_gb", r.MemoryMaxGB, &d.MemoryMaxGB); err != nil {
+		return err
+	}
+	if err := setNonNegativeFloat("dispatch.max_mem_pressure_pct", r.MaxMemPressurePct, &d.MaxMemPressurePct); err != nil {
+		return err
+	}
+	return setNonNegativeFloat("dispatch.max_cpu_pressure_pct", r.MaxCPUPressurePct, &d.MaxCPUPressurePct)
 }
 
 func loadNight(d *Dispatch, r rawDispatch) error {
@@ -428,16 +518,35 @@ func checkNode(name string, n rawNode, ids map[string]string) (Node, error) {
 	return Node{NodeID: *n.NodeID, Slots: *n.Slots, ServeURL: *n.ServeURL, ServeTokenFile: *n.ServeTokenFile}, nil
 }
 
+// normalizePermissionMode maps "auto" to "" and accepts "" and PermissionBypass as they are.
+func normalizePermissionMode(profile, mode string) (string, error) {
+	switch mode {
+	case "auto":
+		return "", nil
+	case "", PermissionBypass:
+		return mode, nil
+	}
+	return "", fmt.Errorf("dispatch.profiles.%s.permission_mode: %q is neither \"auto\" nor %q", profile, mode, PermissionBypass)
+}
+
 // loadProfiles keeps the profiles and checks that each node a profile names exists.
 func loadProfiles(d *Dispatch, r rawDispatch) error {
-	d.Profiles = r.Profiles
-	for _, name := range sortedKeys(d.Profiles) {
-		node := d.Profiles[name].Node
-		if node == "" {
+	if r.Profiles != nil {
+		d.Profiles = make(map[string]Profile, len(r.Profiles))
+	}
+	for _, name := range sortedKeys(r.Profiles) {
+		p := r.Profiles[name]
+		mode, err := normalizePermissionMode(name, p.PermissionMode)
+		if err != nil {
+			return err
+		}
+		p.PermissionMode = mode
+		d.Profiles[name] = p
+		if p.Node == "" {
 			continue
 		}
-		if _, ok := d.Nodes[node]; !ok {
-			return fmt.Errorf("dispatch.profiles.%s.node: %q is not a node in dispatch.nodes", name, node)
+		if _, ok := d.Nodes[p.Node]; !ok {
+			return fmt.Errorf("dispatch.profiles.%s.node: %q is not a node in dispatch.nodes", name, p.Node)
 		}
 	}
 	return nil
@@ -459,8 +568,78 @@ func loadWorkflowPush(d *Dispatch, r rawDispatch) error {
 	if err != nil {
 		return err
 	}
+	if wp.TokenFiles, err = buildTokenFiles(w.TokenFiles); err != nil {
+		return err
+	}
 	d.WorkflowPush = wp
 	return nil
+}
+
+func loadQuestionJudge(d *Dispatch, r rawDispatch) error {
+	if r.QuestionJudge != nil {
+		qj, err := buildJudge("dispatch.question_judge", *r.QuestionJudge)
+		if err != nil {
+			return err
+		}
+		d.QuestionJudge = qj
+	}
+	for _, point := range slices.Sorted(maps.Keys(r.Judges)) {
+		key := "dispatch.judges." + point
+		if !slices.Contains(judgePoints, point) {
+			return fmt.Errorf("%s: %q is not a decision point with a judge (one of %v)", key, point, judgePoints)
+		}
+		qj, err := buildJudge(key, r.Judges[point])
+		if err != nil {
+			return err
+		}
+		if d.Judges == nil {
+			d.Judges = map[string]*QuestionJudge{}
+		}
+		d.Judges[point] = qj
+	}
+	return nil
+}
+
+// buildJudge turns a decoded judge table into a QuestionJudge, with a leading ~ of settings expanded.
+func buildJudge(key string, q rawQuestionJudge) (*QuestionJudge, error) {
+	qj := &QuestionJudge{Env: q.Env}
+	if q.Settings != nil {
+		home, err := os.UserHomeDir()
+		if err != nil || home == "" {
+			return nil, fmt.Errorf("%s.settings: home directory unknown, cannot expand ~: %v", key, err)
+		}
+		qj.Settings = expandHome(*q.Settings, home)
+	}
+	return qj, nil
+}
+
+// buildTokenFiles validates [dispatch.workflow_push.token_files] and returns it keyed by the
+// owner in lower case, with a leading ~ of each path expanded. Nil without entries.
+func buildTokenFiles(raw map[string]string) (map[string]string, error) {
+	const key = "dispatch.workflow_push.token_files"
+	if len(raw) == 0 {
+		return nil, nil
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return nil, fmt.Errorf("%s: home directory unknown, cannot expand ~: %w", key, err)
+	}
+	files := make(map[string]string, len(raw))
+	for _, owner := range slices.Sorted(maps.Keys(raw)) {
+		path := raw[owner]
+		if owner == "" || strings.Contains(owner, "/") {
+			return nil, fmt.Errorf("%s: %q is not a repo owner", key, owner)
+		}
+		if path == "" {
+			return nil, fmt.Errorf("%s.%s: missing path", key, owner)
+		}
+		lower := strings.ToLower(owner)
+		if _, dup := files[lower]; dup {
+			return nil, fmt.Errorf("%s.%s: owner listed twice, case aside", key, owner)
+		}
+		files[lower] = expandHome(path, home)
+	}
+	return files, nil
 }
 
 // buildWorkflowPush validates the raw [dispatch.workflow_push] values and expands the paths.
@@ -625,6 +804,17 @@ func setNonNegative(key string, v *int, dst *int) error {
 	return nil
 }
 
+func setNonNegativeFloat(key string, v *float64, dst *float64) error {
+	if v == nil {
+		return nil
+	}
+	if math.IsNaN(*v) || math.IsInf(*v, 0) || *v < 0 {
+		return fmt.Errorf("%s: %v is not a finite number >= 0", key, *v)
+	}
+	*dst = *v
+	return nil
+}
+
 func setDuration(key string, v *string, dst *time.Duration) error {
 	if v == nil {
 		return nil
@@ -659,6 +849,15 @@ type Telemetry struct {
 	// ProposalsRepo is the owner/name of the repo that gets one issue per version change; ""
 	// is off. It must be a repo of [dispatch] repos, which the tick checks.
 	ProposalsRepo string
+	// OtelDir is the absolute directory of the OTLP/JSON files that `lighthouse telemetry
+	// collect` reads; "" is off.
+	OtelDir string
+}
+
+// rawTelemetry is the [telemetry] table as decoded.
+type rawTelemetry struct {
+	ProposalsRepo *string `toml:"proposals_repo"`
+	OtelDir       *string `toml:"otel_dir"`
 }
 
 // LoadTelemetry reads the [telemetry] table of the host.toml at path. A missing file, an empty
@@ -669,9 +868,7 @@ func LoadTelemetry(path string) (Telemetry, error) {
 		return Telemetry{}, nil
 	}
 	var raw struct {
-		Telemetry struct {
-			ProposalsRepo *string `toml:"proposals_repo"`
-		} `toml:"telemetry"`
+		Telemetry rawTelemetry `toml:"telemetry"`
 	}
 	md, err := toml.DecodeFile(path, &raw)
 	if err != nil {
@@ -693,7 +890,25 @@ func LoadTelemetry(path string) (Telemetry, error) {
 		}
 		t.ProposalsRepo = *p
 	}
+	if t.OtelDir, err = absoluteOtelDir(raw.Telemetry.OtelDir); err != nil {
+		return Telemetry{}, err
+	}
 	return t, nil
+}
+
+// ErrOtelDir is the error of a telemetry.otel_dir that is not an absolute path; its text is the
+// key.
+var ErrOtelDir = errors.New("telemetry.otel_dir")
+
+// absoluteOtelDir is the otel_dir value, "" when absent; a relative path is an error.
+func absoluteOtelDir(d *string) (string, error) {
+	if d == nil || *d == "" {
+		return "", nil
+	}
+	if !filepath.IsAbs(*d) {
+		return "", fmt.Errorf("%w: %q is not an absolute path", ErrOtelDir, *d)
+	}
+	return *d, nil
 }
 
 // Hub is the [hub] table of host.toml: how a work machine sends to the hub, or, on the hub, which
@@ -708,6 +923,14 @@ type Hub struct {
 // HubMachine is one [hub.machines.<name>] entry on the hub: a machine that may send.
 type HubMachine struct {
 	TokenFile string
+}
+
+// rawHub is the [hub] table as decoded.
+type rawHub struct {
+	URL       *string                  `toml:"url"`
+	TokenFile *string                  `toml:"token_file"`
+	Machine   *string                  `toml:"machine"`
+	Machines  map[string]rawHubMachine `toml:"machines"`
 }
 
 // rawHubMachine is one [hub.machines.<name>] table as decoded.
@@ -730,12 +953,7 @@ func LoadHub(path string) (Hub, error) {
 		return Hub{}, nil
 	}
 	var raw struct {
-		Hub struct {
-			URL       *string                  `toml:"url"`
-			TokenFile *string                  `toml:"token_file"`
-			Machine   *string                  `toml:"machine"`
-			Machines  map[string]rawHubMachine `toml:"machines"`
-		} `toml:"hub"`
+		Hub rawHub `toml:"hub"`
 	}
 	md, err := toml.DecodeFile(path, &raw)
 	if err != nil {
@@ -922,4 +1140,199 @@ func checkAgentsViewURL(v string) error {
 		return fmt.Errorf("%s: %q must not contain {session}", key, v)
 	}
 	return nil
+}
+
+// DispatchKeys is every key of [dispatch] that LoadDispatch decodes, as a dotted key with its
+// kind: "str", "int", "bool", "float", "list[str]", or "table" for a table of named entries
+// (profiles, nodes) or an array of tables (reviewers). It is read from rawDispatch itself, so a
+// new field shows up here without a second list to keep.
+func DispatchKeys() map[string]string { return TableKeys[rawDispatch]("dispatch") }
+
+// HubKeys is every key of [hub] that LoadHub decodes, as DispatchKeys describes.
+func HubKeys() map[string]string { return TableKeys[rawHub]("hub") }
+
+// TelemetryKeys is every key of [telemetry] that LoadTelemetry decodes, as DispatchKeys describes.
+func TelemetryKeys() map[string]string { return TableKeys[rawTelemetry]("telemetry") }
+
+// OtelCollector is the [otel_collector] table of host.toml: the local OTel collector that
+// writes the telemetry the ingest reads and optionally forwards the raw stream.
+type OtelCollector struct {
+	// Enabled is true once the table says yes (an empty table is a yes).
+	Enabled bool
+	// Decided is true as soon as the table is in the file, yes or no.
+	Decided bool
+	// Off is true when the file says `enabled = false` itself.
+	Off bool
+	// MaxSizeMB and MaxAgeDays bound the file; 0 = the generator default.
+	MaxSizeMB  int
+	MaxAgeDays int
+	// Forward is the endpoint to forward to; "" = none.
+	Forward string
+	// Protocol is "http" or "grpc"; "" = http.
+	Protocol string
+	// Headers are header names only, never a value.
+	Headers []string
+}
+
+type rawOtelCollector struct {
+	Enabled    *bool    `toml:"enabled"`
+	MaxSizeMB  int      `toml:"max_size_mb"`
+	MaxAgeDays int      `toml:"max_age_days"`
+	Forward    string   `toml:"forward"`
+	Protocol   string   `toml:"forward_protocol"`
+	Headers    []string `toml:"headers"`
+}
+
+const (
+	otelForwardKey  = "otel_collector.forward"
+	otelProtocolKey = "otel_collector.forward_protocol"
+)
+
+// LoadOtelCollector reads the [otel_collector] table of the host.toml at path. Like
+// LoadAgentsView it is a table of its own, so a malformed one never stops a tick. A missing
+// file, an empty path or a missing table gives the zero value (Decided false). Errors name the
+// key: a forward that is not http(s) or has whitespace, a forward_protocol outside http|grpc,
+// a negative max_*, a headers element that is a value instead of a name, an unknown key.
+func LoadOtelCollector(path string) (OtelCollector, error) {
+	if path == "" {
+		return OtelCollector{}, nil
+	}
+	var raw struct {
+		Table *rawOtelCollector `toml:"otel_collector"`
+	}
+	md, err := toml.DecodeFile(path, &raw)
+	if err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			return OtelCollector{}, nil
+		}
+		return OtelCollector{}, fmt.Errorf("read %s: %w", path, err)
+	}
+	for _, key := range md.Undecoded() {
+		if key[0] == "otel_collector" {
+			return OtelCollector{}, fmt.Errorf("%s: unknown key in %s", key, path)
+		}
+	}
+	if raw.Table == nil {
+		return OtelCollector{}, nil
+	}
+	return buildOtelCollector(*raw.Table)
+}
+
+func buildOtelCollector(raw rawOtelCollector) (OtelCollector, error) {
+	if err := checkOtelCollector(raw); err != nil {
+		return OtelCollector{}, err
+	}
+	o := OtelCollector{
+		Decided: true, Enabled: true, MaxSizeMB: raw.MaxSizeMB, MaxAgeDays: raw.MaxAgeDays,
+		Forward: raw.Forward, Protocol: raw.Protocol, Headers: raw.Headers,
+	}
+	if raw.Enabled != nil {
+		o.Enabled = *raw.Enabled
+		o.Off = !o.Enabled
+	}
+	return o, nil
+}
+
+func checkOtelCollector(raw rawOtelCollector) error {
+	if raw.MaxSizeMB < 0 {
+		return errors.New("otel_collector.max_size_mb: must not be negative")
+	}
+	if raw.MaxAgeDays < 0 {
+		return errors.New("otel_collector.max_age_days: must not be negative")
+	}
+	if raw.Forward != "" {
+		if err := checkOtelForward(raw.Forward); err != nil {
+			return err
+		}
+	}
+	switch raw.Protocol {
+	case "", "http", "grpc":
+	default:
+		return fmt.Errorf("%s: %q is not http or grpc", otelProtocolKey, raw.Protocol)
+	}
+	for _, h := range raw.Headers {
+		if h == "" || strings.ContainsAny(h, "= \t") {
+			return errors.New("otel_collector.headers: headers must be header names, not values")
+		}
+	}
+	return nil
+}
+
+// checkOtelForward never echoes the value: it may hold a token.
+func checkOtelForward(v string) error {
+	if err := otelcollector.CheckEndpoint(v); err != nil {
+		return fmt.Errorf("%s: %s", otelForwardKey, strings.TrimPrefix(err.Error(), "otelcollector: forward endpoint "))
+	}
+	return nil
+}
+
+// AgentsViewKeys is every key of [agentsview] that LoadAgentsView decodes, as DispatchKeys describes.
+func AgentsViewKeys() map[string]string { return TableKeys[rawAgentsView]("agentsview") }
+
+// OtelCollectorKeys is every key of [otel_collector] that LoadOtelCollector decodes, as DispatchKeys describes.
+func OtelCollectorKeys() map[string]string { return TableKeys[rawOtelCollector]("otel_collector") }
+
+// NodeKeys is every key of [node] that LoadNode decodes, as DispatchKeys describes.
+func NodeKeys() map[string]string { return TableKeys[rawNodeServe]("node") }
+
+// TableKeys is every key the struct T decodes under the host.toml table, as DispatchKeys
+// describes. A reader of host.toml outside this package names its own table struct with it.
+func TableKeys[T any](table string) map[string]string {
+	out := map[string]string{}
+	walkKeys(out, table, reflect.TypeFor[T]())
+	return out
+}
+
+// walkKeys adds the kind of every tagged field of the struct t under prefix; a nested struct
+// is a sub-table and adds its own keys.
+func walkKeys(out map[string]string, prefix string, t reflect.Type) {
+	for f := range t.Fields() {
+		name, _, _ := strings.Cut(f.Tag.Get("toml"), ",")
+		if name == "" || name == "-" {
+			continue
+		}
+		key := prefix + "." + name
+		ft := f.Type
+		if ft.Kind() == reflect.Pointer {
+			ft = ft.Elem()
+		}
+		if ft.Kind() == reflect.Struct {
+			walkKeys(out, key, ft)
+			continue
+		}
+		out[key] = kindOfType(ft)
+	}
+}
+
+// kindOfType is the settings kind of a decoded TOML value of type t: "str", "int", "bool",
+// "float", "list[str]", "table" for a map or a slice of structs, and "" for any other type.
+func kindOfType(t reflect.Type) string {
+	if t.Kind() == reflect.Pointer {
+		t = t.Elem()
+	}
+	switch t.Kind() {
+	case reflect.String:
+		return "str"
+	case reflect.Int, reflect.Int64:
+		return "int"
+	case reflect.Bool:
+		return "bool"
+	case reflect.Float64:
+		return "float"
+	case reflect.Map:
+		return "table"
+	case reflect.Slice:
+		return sliceKind(t.Elem())
+	}
+	return ""
+}
+
+func sliceKind(elem reflect.Type) string {
+	switch elem.Kind() {
+	case reflect.String:
+		return "list[str]"
+	case reflect.Struct:
+		return "table"
+	}
+	return ""
 }

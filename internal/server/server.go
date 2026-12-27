@@ -13,8 +13,8 @@ import (
 	"github.com/CorneeldH/lighthouse/internal/dispatch"
 	"github.com/CorneeldH/lighthouse/internal/forge"
 	"github.com/CorneeldH/lighthouse/internal/hubsync"
+	"github.com/CorneeldH/lighthouse/internal/inboxact"
 	"github.com/CorneeldH/lighthouse/internal/overview"
-	"github.com/CorneeldH/lighthouse/internal/priorities"
 	"github.com/CorneeldH/lighthouse/internal/runs"
 	"github.com/CorneeldH/lighthouse/internal/usage"
 	"github.com/CorneeldH/lighthouse/internal/version"
@@ -34,21 +34,23 @@ type healthOutput struct {
 
 // Deps are the sources the API reads from.
 type Deps struct {
-	UI         web.Info // the embedded UI's build commit and status, inspected once at start
-	Report     func(context.Context) usage.Report
-	Forge      []overview.RepoSource                            // the repos of the forge endpoints, in the order shown
-	Overview   func(context.Context) (overview.Overview, error) // the forge overview the questions and returned endpoints read
-	Leftovers  func(context.Context) ([]workplace.Leftover, error)
-	Priorities func(context.Context) ([]priorities.Repo, error) // the prioritisation lists, built apart from Overview
+	UI     web.Info // the embedded UI's build commit and status, inspected once at start
+	Report func(context.Context) usage.Report
+	Forge  []overview.RepoSource // the repos of the forge endpoints, in the order shown
+	// Overview is the strict forge overview the questions and returned endpoints read
+	// (RepoCache.Strict in serve): never older data after a failed build.
+	Overview  func(context.Context) (overview.Overview, error)
+	Leftovers func(context.Context) ([]workplace.Leftover, error)
+	// Cache holds the overview and the planning per repo that /api/priorities and /api/inbox
+	// read and the milestone-rank endpoint patches. nil, or one without repos, answers those
+	// two with 503 and leaves the rank endpoint out.
+	Cache *RepoCache
 	// PriorityForges is the forge per repo slug the milestone-rank endpoint writes to; nil
 	// leaves that endpoint out.
 	PriorityForges map[string]forge.Forge
-	// PatchPriorities applies a change to the cached prioritisation lists; false when there is
-	// no cached value to change.
-	PatchPriorities func(func([]priorities.Repo) []priorities.Repo) bool
-	Runs            func(context.Context) ([]dispatch.RunView, []dispatch.DeferredView, error)
-	RunsMeta        RunsMeta
-	Node            http.Handler // the node-API under /api/node/; nil without [node] in host.toml
+	Runs           func(context.Context) ([]dispatch.RunView, []dispatch.DeferredView, []dispatch.WaitingView, error)
+	RunsMeta       RunsMeta
+	Node           http.Handler // the node-API under /api/node/; nil without [node] in host.toml
 	// Telemetry serves the telemetry endpoints; nil leaves them out.
 	Telemetry TelemetryReader
 	// Levels serves the level endpoints; nil leaves them out.
@@ -70,6 +72,18 @@ type Deps struct {
 	// HubLevel reads the level log counts of one repo slug, since derived by the closure; nil
 	// leaves the endpoint out.
 	HubLevel func(context.Context, string) (hubsync.HubLevelReport, error)
+	// Settings serves the settings endpoints; nil leaves them out.
+	Settings SettingsAPI
+	// AnswerInbox answers the open question of an issue of repo (inboxact.Answer, with the role
+	// checked again); an *inboxact.Refusal refuses it. nil, or a nil DoneInbox, leaves the inbox
+	// action endpoints out.
+	AnswerInbox func(ctx context.Context, repo string, req inboxact.AnswerRequest) (inboxact.Result, error)
+	// DoneInbox reports an issue of repo done (inboxact.Done): questionID its open question, 0 its
+	// needs_action label.
+	DoneInbox func(ctx context.Context, repo string, nr int, questionID int64) (inboxact.Result, error)
+	// AnswerRole is the role of the token checked at the start of serve, which /api/inbox
+	// reports; nil leaves it out of the body (answering off).
+	AnswerRole func(context.Context) InboxRole
 }
 
 // New returns the handler: the JSON API under /api/ and site as SPA elsewhere, behind the Host check.
@@ -98,9 +112,13 @@ func New(site fs.FS, d Deps) http.Handler {
 	registerLatestComment(api, d.Forge)
 	registerCleanup(api, d.Leftovers)
 	registerRuns(api, d.Runs, d.RunsMeta)
-	registerPriorities(api, d.Priorities, d.Runs)
-	if d.PriorityForges != nil && d.PatchPriorities != nil {
-		registerMilestoneRanks(api, d.PriorityForges, d.PatchPriorities)
+	registerPriorities(api, d.Cache, d.Runs)
+	registerInbox(api, d.Cache, d.AnswerRole)
+	if d.AnswerInbox != nil && d.DoneInbox != nil {
+		registerInboxActions(api, inboxActions{answer: d.AnswerInbox, done: d.DoneInbox, cache: d.Cache})
+	}
+	if d.PriorityForges != nil && d.Cache != nil {
+		registerMilestoneRanks(api, d.PriorityForges, d.Cache.PatchPlanning)
 	}
 	if d.Telemetry != nil {
 		registerTelemetry(api, d.Telemetry)
@@ -113,6 +131,9 @@ func New(site fs.FS, d Deps) http.Handler {
 	}
 	if d.BrakeFaults != nil && d.MarkBrakeFault != nil {
 		registerBrake(api, d.BrakeFaults, d.MarkBrakeFault)
+	}
+	if d.Settings != nil {
+		registerSettings(api, d.Settings)
 	}
 	registerHub(api, d)
 

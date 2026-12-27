@@ -1,0 +1,6 @@
+diff --git a/pyproject.toml b/pyproject.toml
+index fc7cc51ab..07a1665aa 100644
+--- a/pyproject.toml
++++ b/pyproject.toml
+@@ -10,0 +11 @@ a = 1
++exclude = ["x"]

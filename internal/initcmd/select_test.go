@@ -24,7 +24,7 @@ func hookJSON(event, matcher, script string) string {
 func withPython(o *Options) {
 	m := o.Packs.(fstest.MapFS)
 	m["python/detect.toml"] = file("files = [\"pyproject.toml\", \"setup.py\", \"setup.cfg\"]\n")
-	m["python/lighthouse.toml.fragment"] = file("[test_gate]\ncommand = \"uv run pytest -q\"\nunchecked_exit_codes = [3, 4, 5]\n")
+	m["python/lighthouse.toml.fragment"] = file("[test_gate]\ncommand = \"python3 .lighthouse/scripts/gate_python.py -- uv run pytest -q\"\nunchecked_exit_codes = [3, 4, 5]\n")
 	m["python/hooks/hooks.json"] = file(hookJSON("PostToolUse", "Edit|Write", "ruff-format-check.sh"))
 	m["python/hooks/ruff-format-check.sh"] = file("#!/bin/bash\necho ruff\n")
 	m["python/requires.toml"] = file("ruff = [\"ruff-format-check\"]\n")

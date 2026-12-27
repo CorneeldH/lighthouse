@@ -31,6 +31,7 @@ var githubBoard = repoconfig.Board{
 type githubFixture struct {
 	srv   *forgetest.Server
 	f     forge.Forge
+	cfg   forge.Config // what f was opened with
 	board repoconfig.Board
 	// nodes are the board nodes per issue number, the same maps as in srv.BoardNodes.
 	nodes map[int]map[string]any
@@ -46,11 +47,12 @@ func newGitHubFixture(t *testing.T) forgesuite.Fixture {
 	srv.Login = "lh-bot"
 	srv.ProjectID = githubBoard.ProjectID
 	board := githubBoard
-	f, err := forge.Open(forge.Config{Repo: "o/r", Token: "secret-token", BaseURL: srv.URL(), Board: &board})
+	cfg := forge.Config{Repo: "o/r", Token: "secret-token", BaseURL: srv.URL(), Board: &board}
+	f, err := forge.Open(cfg)
 	if err != nil {
 		t.Fatalf("Open: %v", err)
 	}
-	return &githubFixture{srv: srv, f: f, board: board, nodes: map[int]map[string]any{}, blockers: map[int][]any{}}
+	return &githubFixture{srv: srv, f: f, cfg: cfg, board: board, nodes: map[int]map[string]any{}, blockers: map[int][]any{}}
 }
 
 // newGitHubLabelFixture is the GitHub client in label mode against the same fake: no board, the
@@ -59,14 +61,28 @@ func newGitHubLabelFixture(t *testing.T) forgesuite.Fixture {
 	srv := forgetest.New(t)
 	srv.Login = "lh-bot"
 	names := contractLabels
-	f, err := forge.Open(forge.Config{Repo: "o/r", Token: "secret-token", BaseURL: srv.URL(), LabelStatus: &names})
+	cfg := forge.Config{Repo: "o/r", Token: "secret-token", BaseURL: srv.URL(), LabelStatus: &names}
+	f, err := forge.Open(cfg)
 	if err != nil {
 		t.Fatalf("Open: %v", err)
 	}
-	return &githubFixture{srv: srv, f: f, nodes: map[int]map[string]any{}, blockers: map[int][]any{}, labelMode: true}
+	return &githubFixture{srv: srv, f: f, cfg: cfg, nodes: map[int]map[string]any{}, blockers: map[int][]any{}, labelMode: true}
 }
 
 func (g *githubFixture) LabelMode() bool { return g.labelMode }
+
+func (g *githubFixture) OpenGuarded(t *testing.T, guard forge.Guard) forge.Forge {
+	t.Helper()
+	cfg := g.cfg
+	cfg.Guard = guard
+	f, err := forge.Open(cfg)
+	if err != nil {
+		t.Fatalf("Open guarded: %v", err)
+	}
+	return f
+}
+
+func (g *githubFixture) RequestCount() int { return g.srv.Total() }
 
 func (g *githubFixture) Forge() forge.Forge { return g.f }
 func (g *githubFixture) Repo() string       { return "o/r" }
@@ -353,7 +369,18 @@ func (g *githubFixture) AddPullHead(_ *testing.T, h forge.PullHead) {
 	if h.State != "OPEN" {
 		state = "closed"
 	}
-	p := map[string]any{"number": h.Number, "state": state, "head": map[string]any{"ref": h.HeadRef}}
+	side := func(ref, repo string) map[string]any {
+		return map[string]any{"ref": ref, "repo": map[string]any{"full_name": repo}}
+	}
+	head := g.Repo()
+	if h.CrossRepo {
+		head = "fork/r"
+	}
+	hd := side(h.HeadRef, head)
+	if h.HeadSHA != "" {
+		hd["sha"] = h.HeadSHA
+	}
+	p := map[string]any{"number": h.Number, "state": state, "head": hd, "base": side("main", g.Repo())}
 	if h.MergedAt != "" {
 		p["merged_at"] = h.MergedAt
 	}

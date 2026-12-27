@@ -18,7 +18,7 @@ import {
 } from './design-checks.ts'
 import type { Scenario } from './fake-github.ts'
 import { expect, PLANNED, test } from './fixtures.ts'
-import { expectRegions, openView, type PrioritiesView, TAB_HASH, type TabName } from './regions.ts'
+import { expectRegions, openStripBlock, openView, type PrioritiesView, STRIP_BLOCKS, TAB_HASH, type TabName } from './regions.ts'
 import { mockSteer, openSteerEntries } from './steer-fixture.ts'
 
 const VIEWPORTS = [
@@ -110,6 +110,30 @@ for (const { tab, view } of SCENARIOS) {
   }
 }
 
+// The blocks of the Machine strip stay closed on the landing, so the Inbox scenarios above never
+// measure them: open each block and run the rules on the page with that block open.
+for (const theme of THEMES) {
+  test(`design: inbox machine strip blocks in ${theme}`, async ({ page, github, lighthouse }, testInfo) => {
+    test.setTimeout(180_000)
+    const coarse = isTouch(testInfo)
+    github.set(SEEDED)
+    const url = await lighthouse.start({ token: true, cache: 'fresh', telemetry: true })
+    await setTheme(page, theme)
+    await page.goto(`${url}/${TAB_HASH.inbox}`)
+    await expect(page.locator('html')).toHaveAttribute('data-theme', theme)
+    for (const { button, region } of STRIP_BLOCKS) {
+      await openStripBlock(page, button, region)
+      const ctx = { tab: 'inbox' as TabName, theme, coarse }
+      const open = `, ${region} open`
+      expectClean(await atViewports(page, 'inbox', () => clickTargets(page, coarse)), ctx, `[UI-13] target size${open}`)
+      if (coarse) continue
+      expectClean(await atViewports(page, 'inbox', () => contrastFindings(page)), ctx, `[UI-05] text contrast${open}`)
+      expectClean(await atViewports(page, 'inbox', () => detectOverflow(page)), ctx, `[UI-20] clipped text${open}`)
+      expectClean(await atViewports(page, 'inbox', () => axeFindings(page)), ctx, `[UI-23] axe${open}`)
+    }
+  })
+}
+
 // The body background (--surface) under a system colour scheme, with no theme forced.
 async function systemSurface(page: Page, scheme: Theme): Promise<string> {
   await page.emulateMedia({ colorScheme: scheme })
@@ -147,7 +171,7 @@ test('design: the detectors catch injected faults', async ({ page, github, light
   test.skip(isTouch(testInfo), 'runs once')
   github.set(SEEDED)
   await page.goto(await lighthouse.start({ token: true, cache: 'fresh', telemetry: true }))
-  await expectRegions(page, 'controller', 10_000)
+  await expectRegions(page, 'inbox', 10_000)
   const before = {
     overflow: await detectOverflow(page),
     contrast: await contrastFindings(page),
@@ -233,7 +257,7 @@ test('design: the accessibility detectors catch injected faults', async ({ page,
   test.setTimeout(120_000)
   github.set(SEEDED)
   await page.goto(await lighthouse.start({ token: true, cache: 'fresh', telemetry: true }))
-  await expectRegions(page, 'controller', 10_000)
+  await expectRegions(page, 'inbox', 10_000)
   const BUTTON = 'style="position:fixed;top:50px;left:50px;width:80px;height:40px"'
 
   const axe = await axeFindings(page)
@@ -341,5 +365,57 @@ for (const theme of THEMES) {
     await expect(first).toBeFocused()
     await page.keyboard.press('Space')
     await expect(first).toHaveAttribute('aria-checked', 'true')
+  })
+}
+
+// A pressed shape of the legend, which the per-tab scenarios never see. The issues it dims fall below
+// the text contrast on purpose, as the lit chain of the graph does, so contrast is measured on the
+// legend; what makes the dimming usable is that a dimmed issue comes back in full on focus.
+for (const theme of THEMES) {
+  test(`design: priorities legend highlight in ${theme}`, async ({ page, github, lighthouse }, testInfo) => {
+    test.setTimeout(60_000)
+    const coarse = isTouch(testInfo)
+    github.set(PLANNED)
+    const url = await lighthouse.start({ token: true, cache: 'fresh', telemetry: true })
+    await setTheme(page, theme)
+    // The Dependencies view, the first one: Status has no legend, its columns name the state.
+    await page.goto(`${url}/${TAB_HASH.priorities}`)
+    await expect(page.getByTestId('view-deps')).toBeVisible()
+    const ctx = { tab: 'priorities' as TabName, theme, coarse }
+    const legend = page.getByRole('list', { name: 'Legend' })
+    const width = async () => (await legend.boundingBox())?.width
+    const before = await width()
+    const button = legend.getByRole('button', { name: 'needs session' })
+
+    // [UI-25] by keyboard: Space presses it.
+    await button.focus()
+    await page.keyboard.press('Space')
+    await expect(button).toHaveAttribute('aria-pressed', 'true')
+    expect(await width(), 'the pressed item keeps its width').toBe(before)
+    // 21 and 22 are in the graph, 27 (needs session, blocked external) in the block under it.
+    // The block is folded on every load: open it, or 27 is not in the page.
+    await page.getByRole('button', { name: /^Blocked external/ }).click()
+    const card = (nr: number) => page.locator(`[data-testid="node-test/repo#${nr}"], [data-testid="blocked-external-test/repo#${nr}"]`)
+    await expect(card(27)).toHaveCSS('opacity', '1')
+    await expect(card(21)).toHaveCSS('opacity', '0.25')
+
+    expectClean(await clickTargets(page, coarse), ctx, '[UI-13] target size, highlight on')
+    if (coarse) return
+    expectClean(await contrastFindings(page, 'ul[aria-label="Legend"]'), ctx, '[UI-05] text contrast of the legend, highlight on')
+    expectClean(await axeFindings(page), ctx, '[UI-23] axe, highlight on')
+    // [UI-26] focus from the keyboard brings a dimmed issue back, ring included.
+    // The click moved focus below the graph; the Tab walk starts from the legend again.
+    await button.focus()
+    const link = card(21)
+    for (let step = 0; step < 20 && !(await link.evaluate((el) => el === document.activeElement)); step++) await page.keyboard.press('Tab')
+    await expect(link).toBeFocused()
+    await expect(card(21)).toHaveCSS('opacity', '1')
+
+    // The focused card lights its chain, which takes the first Escape; the second drops the choice.
+    await page.keyboard.press('Escape')
+    await expect(button).toHaveAttribute('aria-pressed', 'true')
+    await page.keyboard.press('Escape')
+    await expect(button).toHaveAttribute('aria-pressed', 'false')
+    await expect(card(22)).toHaveCSS('opacity', '1')
   })
 }

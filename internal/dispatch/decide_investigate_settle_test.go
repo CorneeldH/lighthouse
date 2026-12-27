@@ -204,8 +204,8 @@ func TestApplyFinishInvestigatedWithoutRun(t *testing.T) {
 	if _, err := Apply(context.Background(), h.env, []Action{a}); err != nil {
 		t.Fatalf("Apply: %v", err)
 	}
-	if got := h.log.all(); !reflect.DeepEqual(got, giveBackCalls) {
-		t.Errorf("calls = %q, want %q", got, giveBackCalls)
+	if got := h.log.all(); !reflect.DeepEqual(got, needsActionGiveBackCalls) {
+		t.Errorf("calls = %q, want %q", got, needsActionGiveBackCalls)
 	}
 	wantGivenBack(t, h.poster(applyRepo), "needs_action")
 }

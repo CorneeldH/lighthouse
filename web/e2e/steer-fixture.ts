@@ -72,8 +72,36 @@ function steerBody(): unknown {
   }
 }
 
-// Routes /api/levels/repos and /api/steer of page to the filled report.
+// The settings of STEER_REPO in every state the panel draws: a proposal on the branch, an open
+// PR, a merged one, a list with its command, a table, a command key, and the host.toml rows with
+// a token and a token path; the round waits for a PR that the pack proof refuses.
+function settingsBody(): unknown {
+  const row = (r: Record<string, unknown>) => ({ kind: 'str', active: null, proposed: null, state: 'active', editable: false, reason: '', cli: '', choices: null, ...r })
+  const stands = ['off', 'log', 'on']
+  return {
+    repo: STEER_REPO,
+    available: true,
+    reason: '',
+    checked_at: new Date().toISOString(),
+    branch: { exists: true, name: 'settings/serve-20261221T100000-a1b2', ahead: 1, pr: null, pack_ok: false, pack_reason: 'pack differs from serve — upgrade first' },
+    rows: [
+      row({ layer: 'lighthouse.toml', key: 'level', kind: 'choice', active: 'standard', proposed: 'strict', state: 'local', editable: true, choices: ['light', 'standard', 'strict'] }),
+      row({ layer: 'lighthouse.toml', key: 'controller.spec_review', kind: 'bool', active: true, editable: true }),
+      row({ layer: 'lighthouse.toml', key: 'worktree_audit.protected_refs', kind: 'list[str]', active: ['main'], reason: 'Not editable here', cli: "lighthouse config set worktree_audit.protected_refs '<toml-literal>'" }),
+      row({ layer: 'lighthouse.toml', key: 'schedule.nightly', kind: 'table', active: { cron: '0 3 * * *' }, reason: 'Edit lighthouse.toml in a PR' }),
+      row({ layer: 'lighthouse.toml', key: 'test_gate.command', active: 'make test', reason: 'Not editable in the UI: runs a command', cli: "lighthouse config set test_gate.command '<value>'" }),
+      row({ layer: 'stand', key: 'components.md-link-check', kind: 'choice', active: 'log', proposed: 'on', state: 'pr-open', editable: true, choices: stands }),
+      row({ layer: 'stand', key: 'components.labels', kind: 'choice', active: 'off', proposed: 'on', state: 'merged', editable: true, choices: stands }),
+      row({ layer: 'host.toml', key: 'dispatch.slots', kind: 'int', active: 2, editable: true }),
+      row({ layer: 'host.toml', key: 'hub.url', active: 'http://hub:7777', reason: 'Not editable in the UI: receives a token' }),
+      row({ layer: 'host.toml', key: 'hub.token_file', active: '~/.config/lighthouse/hub.token', reason: 'Not editable in the UI: token path' }),
+    ],
+  }
+}
+
+// Routes /api/levels/repos, /api/steer and /api/settings of page to the filled report.
 export async function mockSteer(page: Page): Promise<void> {
+  await page.route('**/api/settings?*', (route) => route.fulfill({ json: settingsBody() }))
   await page.route('**/api/levels/repos', (route) =>
     route.fulfill({ json: { repos: [{ repo: STEER_REPO, available: true, reason: '' }] } }),
   )

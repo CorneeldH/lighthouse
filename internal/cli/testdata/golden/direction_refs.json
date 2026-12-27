@@ -1,0 +1,1 @@
+{"status":"findings","findings":[{"key":"direction.refs","path":"spec.md","line":3,"message":"verwijst naar dispatcher N9, dat niet bestaat"}]}

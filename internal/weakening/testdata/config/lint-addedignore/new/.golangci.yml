@@ -1,0 +1,6 @@
+linters:
+  enable:
+    - gocyclo
+    - errcheck
+  disable:
+    - gosec

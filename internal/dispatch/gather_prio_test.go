@@ -89,11 +89,11 @@ func TestCompleteSetsPrioWeight(t *testing.T) {
 	if err != nil {
 		t.Fatalf("gather: %v", err)
 	}
-	got := map[int]int{}
+	got := map[int]float64{}
 	for _, it := range snap.Items {
 		got[it.Issue] = it.PrioWeight
 	}
-	if want := map[int]int{1: 2, 2: 3, 3: 5, 5: 2}; !reflect.DeepEqual(got, want) {
+	if want := map[int]float64{1: 2, 2: 3, 3: 5, 5: 2}; !reflect.DeepEqual(got, want) {
 		t.Errorf("PrioWeight per item = %v, want %v", got, want)
 	}
 	if f.calls != 1 {
@@ -129,9 +129,9 @@ func TestWeights(t *testing.T) {
 		Issues:     map[int]int{1: 10, 2: 20, 3: 0},
 		Milestones: []forge.Milestone{{Number: 10, Description: "Priority: 1"}, {Number: 20, Description: "Priority: 2"}, {Number: 30}},
 	}
-	got := Weights(in, map[int][]int{1: {2}, 2: {9}})
+	got := Weights(in, map[int][]int{1: {2}, 2: {9}}, nil)
 	// #2: 1 + #1's 2; #9 is not an open issue and counts for nothing.
-	if want := map[int]int{1: 2, 2: 3, 3: 0}; !reflect.DeepEqual(got, want) {
+	if want := map[int]float64{1: 2, 2: 3, 3: 0}; !reflect.DeepEqual(got, want) {
 		t.Errorf("Weights = %v, want %v", got, want)
 	}
 }
@@ -143,5 +143,76 @@ func TestFingerprintIgnoresPrioWeight(t *testing.T) {
 	b := Pre{Items: []Item{{Issue: 1, Status: "Controller", PrioWeight: 7}}}
 	if Fingerprint(a) != Fingerprint(b) {
 		t.Error("PrioWeight changed the fingerprint")
+	}
+}
+
+// Classification: contract. Fails when Prepare/Complete stop passing blocked_external (by the
+// repo's label name) from the board items to Weights: #2 carries it, #3 waits on #1 and #2, #4 on
+// #1, so #2 gets all of #3's value and #1 nothing of it (table of TestWeightsExternalTable).
+func TestCompleteWeightsStuckWork(t *testing.T) {
+	blocker := func(n int) forge.Blocker { return forge.Blocker{Repo: "o/r", Issue: n, State: "OPEN"} }
+	item := func(n int, labels []string, blockers ...forge.Blocker) forge.BoardItem {
+		return forge.BoardItem{ItemID: "I", Repo: "o/r", Issue: n, Title: "Issue", IssueState: "OPEN",
+			Status: "Controller", BlockedBy: blockers, Labels: labels}
+	}
+	f := &prioFake{
+		board: []forge.BoardItem{
+			item(1, nil),
+			item(2, []string{testLabels.BlockedExternal}),
+			item(3, nil, blocker(1), blocker(2)),
+			item(4, nil, blocker(1)),
+		},
+		in: forge.PrioInputs{
+			Issues:     map[int]int{1: 10, 2: 10, 3: 10, 4: 10},
+			Milestones: []forge.Milestone{{Number: 10, Title: "M10", State: "open", Description: "Priority: 1"}},
+		},
+	}
+	repo := testRepo
+	repo.Labels = testLabels
+	pre, err := Prepare(context.Background(), f, repo, nil, nil, nil, ToDoProbe{})
+	if err != nil {
+		t.Fatalf("Prepare: %v", err)
+	}
+	snap, err := Complete(context.Background(), f, pre, NewTrust(f, nil), "lh-bot", io.Discard, time.Time{})
+	if err != nil {
+		t.Fatalf("Complete: %v", err)
+	}
+	got := map[int]float64{}
+	for _, it := range snap.Items {
+		got[it.Issue] = it.PrioWeight
+	}
+	if want := map[int]float64{1: 2, 2: 2, 3: 1, 4: 1}; !reflect.DeepEqual(got, want) {
+		t.Errorf("PrioWeight per item = %v, want %v", got, want)
+	}
+}
+
+// Classification: pure-logic with a fake forge. Fails when Complete stops setting OpenMilestone
+// or RepoMilestones, sets OpenMilestone for an issue without an open milestone, or sets either
+// when the repo has no milestones.
+func TestCompleteSetsMilestoneFacts(t *testing.T) {
+	type facts struct{ open, repo bool }
+	read := func(f *prioFake) map[int]facts {
+		snap, err := prioComplete(f)
+		if err != nil {
+			t.Fatalf("gather: %v", err)
+		}
+		got := map[int]facts{}
+		for _, it := range snap.Items {
+			got[it.Issue] = facts{it.OpenMilestone, it.RepoMilestones}
+		}
+		return got
+	}
+	got := read(prioBoard())
+	// #1 and #2 are in open milestones, #3 and #5 are in none.
+	want := map[int]facts{1: {true, true}, 2: {true, true}, 3: {false, true}, 5: {false, true}}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("facts with milestones = %v, want %v", got, want)
+	}
+	f := prioBoard()
+	f.in = forge.PrioInputs{Issues: map[int]int{1: 0, 2: 0, 3: 0, 5: 0, 6: 0}, Milestones: []forge.Milestone{}}
+	got = read(f)
+	want = map[int]facts{1: {}, 2: {}, 3: {}, 5: {}}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("facts without milestones = %v, want %v", got, want)
 	}
 }

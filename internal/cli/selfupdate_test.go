@@ -3,8 +3,11 @@ package cli
 import (
 	"bytes"
 	"context"
+	"errors"
+	"io"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -186,5 +189,132 @@ func TestCorruptChannelFileFailsWithoutFallback(t *testing.T) {
 	}
 	if called {
 		t.Error("self-update ran with a corrupt channel file")
+	}
+}
+
+// Classification: the tests below fail when --check-repos stops reporting a repo that does not
+// load, when it speaks on a good setup, when the check runs without a replace, or when a failed
+// check changes the exit code; they observe stdout and the exit code only.
+
+const minimalRepoToml = "[forge]\nrepo = \"o/r\"\n\n[project]\nlanguage = \"nl\"\n"
+
+// hostWithRepo writes a repo dir with the given lighthouse.toml and a host.toml listing it.
+func hostWithRepo(t *testing.T, body string) string {
+	t.Helper()
+	channelHome(t)
+	dir := repoDir(t, body)
+	host := filepath.Join(t.TempDir(), "host.toml")
+	if err := os.WriteFile(host, []byte("[dispatch]\nrepos = ["+strconv.Quote(dir)+"]\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("LIGHTHOUSE_HOST_TOML", host)
+	return dir
+}
+
+func fakeCheckRepos(t *testing.T, f func(context.Context, string, io.Writer) error) {
+	t.Helper()
+	old := selfUpdateCheckRepos
+	selfUpdateCheckRepos = f
+	t.Cleanup(func() { selfUpdateCheckRepos = old })
+}
+
+func TestCheckDispatchReposReportsUnknownControllerKey(t *testing.T) {
+	dir := hostWithRepo(t, minimalRepoToml+"\n[controller]\nauto_aanbevolen = true\n")
+	out, e, code := runSelfUpdate("self-update", "--check-repos")
+	if code != 0 {
+		t.Fatalf("exit %d, stderr %q", code, e)
+	}
+	prefix := "self-update: repo " + dir + " does not load: "
+	if !strings.Contains(out, prefix) || !strings.Contains(out, filepath.Join(dir, "lighthouse.toml")) ||
+		!strings.Contains(out, "unknown key controller.auto_aanbevolen") || !strings.HasSuffix(out, "\n") {
+		t.Errorf("stdout = %q, want a line starting %q naming the toml and the unknown key", out, prefix)
+	}
+}
+
+func TestCheckDispatchReposReportsBothReposWithSameSlug(t *testing.T) {
+	channelHome(t)
+	a, b := repoDir(t, minimalRepoToml), repoDir(t, minimalRepoToml)
+	host := filepath.Join(t.TempDir(), "host.toml")
+	body := "[dispatch]\nrepos = [" + strconv.Quote(a) + ", " + strconv.Quote(b) + "]\n"
+	if err := os.WriteFile(host, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("LIGHTHOUSE_HOST_TOML", host)
+	out, e, code := runSelfUpdate("self-update", "--check-repos")
+	if code != 0 {
+		t.Fatalf("exit %d, stderr %q", code, e)
+	}
+	for _, dir := range []string{a, b} {
+		if !strings.Contains(out, "self-update: repo "+dir+" does not load: ") {
+			t.Errorf("stdout = %q, want a line for %s", out, dir)
+		}
+	}
+}
+
+func TestCheckDispatchReposIsQuietWithoutHostToml(t *testing.T) {
+	channelHome(t)
+	if out, e, code := runSelfUpdate("self-update", "--check-repos"); code != 0 || out != "" {
+		t.Errorf("exit %d, stdout %q, stderr %q; want 0 and nothing", code, out, e)
+	}
+}
+
+func TestCheckDispatchReposIsQuietForGoodRepo(t *testing.T) {
+	hostWithRepo(t, minimalRepoToml)
+	if out, e, code := runSelfUpdate("self-update", "--check-repos"); code != 0 || out != "" {
+		t.Errorf("exit %d, stdout %q, stderr %q; want 0 and nothing", code, out, e)
+	}
+}
+
+func TestSelfUpdateChecksReposAfterReplace(t *testing.T) {
+	channelHome(t)
+	fakeRun(t, selfupdate.Result{Outcome: selfupdate.Replaced, From: "v1", To: "v2"})
+	fakeCheckRepos(t, func(_ context.Context, _ string, out io.Writer) error {
+		_, _ = io.WriteString(out, "self-update: repo /x does not load: boom\n")
+		return nil
+	})
+	out, e, code := runSelfUpdate("self-update")
+	want := "self-update: replaced v1 with v2\nself-update: repo /x does not load: boom\n"
+	if code != 0 || out != want {
+		t.Errorf("exit %d, stdout %q, stderr %q; want 0 and %q", code, out, e, want)
+	}
+}
+
+func TestSelfUpdateCheckReposSeamRunsNewBinary(t *testing.T) {
+	exe := filepath.Join(t.TempDir(), "fake-lighthouse")
+	script := "#!/bin/sh\necho \"argv: $*\"\necho \"err: $*\" >&2\n"
+	if err := os.WriteFile(exe, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	var out bytes.Buffer
+	if err := selfUpdateCheckRepos(context.Background(), exe, &out); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"argv: self-update --check-repos\n", "err: self-update --check-repos\n"} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("out = %q, want it to contain %q", out.String(), want)
+		}
+	}
+}
+
+func TestSelfUpdateSkipsRepoCheckWhenNotReplaced(t *testing.T) {
+	channelHome(t)
+	fakeRun(t, selfupdate.Result{Outcome: selfupdate.UpToDate, From: "v1", To: "v1"})
+	fakeCheckRepos(t, func(context.Context, string, io.Writer) error {
+		t.Error("repo check ran without a replace")
+		return nil
+	})
+	out, _, code := runSelfUpdate("self-update")
+	if want := "self-update: up to date (v1; newest on channel v1)\n"; code != 0 || out != want {
+		t.Errorf("exit %d, stdout %q, want 0 and %q", code, out, want)
+	}
+}
+
+func TestSelfUpdateReportsCheckFailure(t *testing.T) {
+	channelHome(t)
+	fakeRun(t, selfupdate.Result{Outcome: selfupdate.Replaced, From: "v1", To: "v2"})
+	fakeCheckRepos(t, func(context.Context, string, io.Writer) error { return errors.New("exec failed") })
+	out, _, code := runSelfUpdate("self-update")
+	if code != 0 || !strings.Contains(out, "self-update: could not check repos: exec failed\n") {
+		t.Errorf("exit %d, stdout %q; want 0 and the could-not-check line", code, out)
 	}
 }

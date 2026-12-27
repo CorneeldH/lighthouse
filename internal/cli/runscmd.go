@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"strconv"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -108,9 +109,10 @@ func runsTarget(repo string, issue int, schedule string) string {
 	return fmt.Sprintf("%s#%d", repo, issue)
 }
 
-// writeRuns prints one line per run and per deferred start, or "no runs".
+// writeRuns prints one line per run and per deferred start, then a section Waiting on issue with
+// one line per waiting issue, or "no runs" when there is none of the three.
 func writeRuns(out io.Writer, doc dispatch.RunsDoc) error {
-	if len(doc.Runs) == 0 && len(doc.Deferred) == 0 {
+	if len(doc.Runs) == 0 && len(doc.Deferred) == 0 && len(doc.Waiting) == 0 {
 		_, err := fmt.Fprintln(out, "no runs")
 		return err
 	}
@@ -121,6 +123,26 @@ func writeRuns(out io.Writer, doc dispatch.RunsDoc) error {
 	}
 	for _, d := range doc.Deferred {
 		if _, err := fmt.Fprintf(out, "deferred %s %s\n", runsTarget(d.Repo, d.Issue, d.Schedule), d.Reason); err != nil {
+			return err
+		}
+	}
+	return writeWaiting(out, doc.Waiting)
+}
+
+// writeWaiting prints the section Waiting on issue, nothing for an empty list.
+func writeWaiting(out io.Writer, waiting []dispatch.WaitingView) error {
+	if len(waiting) == 0 {
+		return nil
+	}
+	if _, err := fmt.Fprintln(out, "Waiting on issue"); err != nil {
+		return err
+	}
+	for _, w := range waiting {
+		nums := make([]string, len(w.Numbers))
+		for i, n := range w.Numbers {
+			nums[i] = strconv.Itoa(n)
+		}
+		if _, err := fmt.Fprintf(out, "%s %s waits on %s\n", runsTarget(w.Repo, w.Issue, ""), w.Title, strings.Join(nums, ", ")); err != nil {
 			return err
 		}
 	}

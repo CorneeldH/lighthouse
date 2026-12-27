@@ -176,7 +176,7 @@ func (c *GitHub) labelIssues(ctx context.Context, state string) ([]labelIssue, e
 // closedWindow, with the status of its labels. A list that cannot be read completely is an
 // error and gives no items. Unlike board mode, a closed issue gets no blockers (blockers=0), and
 // no item carries a Priority.
-func (c *GitHub) labelBoardItems(ctx context.Context) ([]BoardItem, error) {
+func (c *GitHub) labelBoardItems(ctx context.Context, full bool) ([]BoardItem, error) {
 	if err := c.configured(); err != nil {
 		return nil, err
 	}
@@ -202,8 +202,8 @@ func (c *GitHub) labelBoardItems(ctx context.Context) ([]BoardItem, error) {
 		if err != nil {
 			return nil, err
 		}
-		if err := c.complete(ctx, &it, total, pulls, merged); err != nil {
-			return nil, fmt.Errorf("forge: board item %s: %w", it.ItemID, err)
+		if err := c.completeIf(ctx, full, &it, total, pulls, merged); err != nil {
+			return nil, err
 		}
 		out = append(out, it)
 	}

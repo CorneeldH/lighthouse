@@ -102,6 +102,42 @@ func (c *GitHub) commitChecks(ctx context.Context, sha string) ([]Check, error) 
 	return out, nil
 }
 
+// failedJob is the first check named name with bucket "fail" and a job id, nil when none.
+func failedJob(checks []Check, name string) *Check {
+	for _, ch := range checks {
+		if ch.Name == name && ch.Bucket == "fail" && ch.Job != 0 {
+			return &ch
+		}
+	}
+	return nil
+}
+
+// RerunJob runs the failed job named job of pull request number again, only while its head is
+// still head. The id of a check-run of GitHub Actions is the id of its job. A token without
+// "Actions: write", or a check-run of another app, answers 403 or 404: that is the error.
+func (c *GitHub) RerunJob(ctx context.Context, number int, head, job string) error {
+	cur, err := c.pullHead(ctx, number)
+	if err != nil {
+		return err
+	}
+	if cur != head {
+		return ErrHeadMoved
+	}
+	checks, err := c.commitChecks(ctx, head)
+	if err != nil {
+		return err
+	}
+	found := failedJob(checks, job)
+	if found == nil {
+		return fmt.Errorf("forge: no failed job named %q on %s", job, head)
+	}
+	_, err = c.do(ctx, http.MethodPost, c.repoURL("/actions/jobs/"+strconv.FormatInt(found.Job, 10)+"/rerun"), nil, nil)
+	if err != nil {
+		return fmt.Errorf("forge: rerun job %q: %w", job, err)
+	}
+	return nil
+}
+
 // finishedCheck is the first check named name that is not pending, nil when there is none.
 func finishedCheck(checks []Check, name string) *Check {
 	for _, ch := range checks {
@@ -159,36 +195,62 @@ func (s *pathSet) add(paths ...string) {
 // ghMaxPRFiles is the number of files after which GitHub's file list of a pull request is cut off.
 const ghMaxPRFiles = 3000
 
+// ghChangedFile is one file of a pull request in GitHub's REST shape.
+type ghChangedFile struct {
+	Filename         string `json:"filename"`
+	PreviousFilename string `json:"previous_filename"`
+}
+
 // ChangeFiles lists the paths of the diff of pull request number, every page. A renamed file
 // counts under both its new and its old path, so a move out of a code directory never looks like
 // a change of the new place only. GitHub lists at most 3000 files of a pull request and cuts a
 // larger diff off silently; a list that reaches that cap is an error, never a truncated answer.
 func (c *GitHub) ChangeFiles(ctx context.Context, number int) ([]string, error) {
-	if err := c.configured(); err != nil {
+	files, err := c.changedFiles(ctx, number)
+	if err != nil {
 		return nil, err
 	}
 	out := newPathSet()
-	listed := 0
+	for _, f := range files {
+		out.add(f.Filename, f.PreviousFilename)
+	}
+	return out.paths, nil
+}
+
+// ChangedPaths is ChangeFiles with a renamed file under its new path only; a deleted file is
+// listed under its old path, the only one it has.
+func (c *GitHub) ChangedPaths(ctx context.Context, number int) ([]string, error) {
+	files, err := c.changedFiles(ctx, number)
+	if err != nil {
+		return nil, err
+	}
+	out := newPathSet()
+	for _, f := range files {
+		out.add(f.Filename)
+	}
+	return out.paths, nil
+}
+
+// changedFiles reads every page of the files of pull request number and refuses a list at the cap.
+func (c *GitHub) changedFiles(ctx context.Context, number int) ([]ghChangedFile, error) {
+	if err := c.configured(); err != nil {
+		return nil, err
+	}
+	var all []ghChangedFile
 	url := c.repoURL("/pulls/"+strconv.Itoa(number)+"/files") + "?per_page=100"
 	for url != "" {
-		var page []struct {
-			Filename         string `json:"filename"`
-			PreviousFilename string `json:"previous_filename"`
-		}
+		var page []ghChangedFile
 		next, err := c.do(ctx, http.MethodGet, url, nil, &page)
 		if err != nil {
 			return nil, err
 		}
-		for _, f := range page {
-			out.add(f.Filename, f.PreviousFilename)
-		}
-		listed += len(page)
+		all = append(all, page...)
 		url = next
 	}
-	if listed >= ghMaxPRFiles {
-		return nil, fmt.Errorf("forge: pull request #%d lists %d files, the cap of GitHub's file list: the diff may be cut off", number, listed)
+	if len(all) >= ghMaxPRFiles {
+		return nil, fmt.Errorf("forge: pull request #%d lists %d files, the cap of GitHub's file list: the diff may be cut off", number, len(all))
 	}
-	return out.paths, nil
+	return all, nil
 }
 
 // pullHead is the head sha of pull request number.

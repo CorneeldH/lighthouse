@@ -39,6 +39,10 @@ func newFixture(t *testing.T, version string, packNames ...string) string {
 	gitIn(t, root, "config", "user.email", "check@example.invalid")
 	gitIn(t, root, "config", "user.name", "check")
 	gitIn(t, root, "config", "commit.gpgsign", "false")
+	// A commit starts `git maintenance run --auto --detach` (`gc --auto` on older git); the
+	// detached repack would rewrite .git/objects while a test compares snapshots of the repo.
+	gitIn(t, root, "config", "maintenance.auto", "false")
+	gitIn(t, root, "config", "gc.auto", "0")
 	writeFile(t, root, "README.md", "x\n")
 	gitIn(t, root, "add", "README.md")
 	gitIn(t, root, "commit", "-q", "-m", "init")
@@ -422,5 +426,88 @@ func TestRunQuietSkippedSmokeOmitsHooksFromSummary(t *testing.T) {
 	}
 	if !strings.Contains(out, "checks passed (registration, line endings)") || strings.Contains(out, "hooks,") {
 		t.Fatalf("summary must not name hooks:\n%s", out)
+	}
+}
+
+// newLocalFixture is newFixture installed with --local: the hooks are registered in
+// settings.local.json and settings.json does not exist.
+func newLocalFixture(t *testing.T) string {
+	t.Helper()
+	root := newFixture(t, "v1.0.0")
+	var out, errOut bytes.Buffer
+	if code := initcmd.Uninstall(initcmd.Options{Dir: root, Yes: true, Out: &out, Err: &errOut}); code != 0 {
+		t.Fatalf("uninstall: exit %d\n%s\n%s", code, out.String(), errOut.String())
+	}
+	code := initcmd.Run(initcmd.Options{
+		Dir: root, Yes: true, Local: true, Version: "v1.0.0", Level: "strict",
+		Deps: deps.Checker{
+			LookPath: func(name string) (string, error) { return "/usr/bin/" + name, nil },
+			Run:      func(string, ...string) error { return nil },
+		},
+		HostTOML:    filepath.Join(t.TempDir(), "host.toml"),
+		TailscaleIP: func() (string, error) { return "", errors.New("no tailscale in tests") },
+		Out:         &out,
+		Err:         &errOut,
+	})
+	if code != 0 {
+		t.Fatalf("init --local: exit %d\n%s\n%s", code, out.String(), errOut.String())
+	}
+	return root
+}
+
+// Class: cli-output. At risk: check-hooks reading settings.json in a local install, so it says
+// COULD NOT CHECK or names every hook as not registered.
+func TestRunLocalInstallReadsSettingsLocal(t *testing.T) {
+	withoutSmoke(t)
+	root := newLocalFixture(t)
+	if _, err := os.Stat(filepath.Join(root, ".claude", "settings.json")); err == nil {
+		t.Fatal("fixture has a settings.json")
+	}
+	code, out, errOut := run(testEnv(t, root))
+	if code != 0 || !strings.Contains(out, "is registered in .claude/settings.local.json") {
+		t.Fatalf("exit %d, want 0 and the registration line for settings.local.json:\n%s\n%s", code, out, errOut)
+	}
+
+	settings := readFile(t, root, ".claude/settings.local.json")
+	cut := strings.Replace(settings, "run.sh main-commit-gate", "run.sh main-commit-gate-renamed", 1)
+	writeFile(t, root, ".claude/settings.local.json", cut)
+	writeFile(t, root, ".claude/settings.json", `{"disableAllHooks": true}`)
+	code, out, _ = run(testEnv(t, root))
+	for _, want := range []string{
+		"FAIL  hook not registered in .claude/settings.local.json",
+		"FAIL  disableAllHooks is true in " + filepath.Join(root, ".claude", "settings.json"),
+	} {
+		if code != 1 || !strings.Contains(out, want) {
+			t.Errorf("exit %d, want 1 and %q:\n%s", code, want, out)
+		}
+	}
+}
+
+// Red when Collect returns an empty Result for a repo where Run prints a FAIL, or when its exit
+// code differs from Run's.
+func TestCollectMatchesRunOutput(t *testing.T) {
+	withoutSmoke(t)
+	root := newFixture(t, "v1.0.0")
+	settings := readFile(t, root, ".claude/settings.json")
+	cut := strings.Replace(settings, "run.sh main-commit-gate", "run.sh main-commit-gate-renamed", 1)
+	if cut == settings {
+		t.Fatal("fixture has no main-commit-gate registration")
+	}
+	writeFile(t, root, ".claude/settings.json", cut)
+	env := testEnv(t, root)
+
+	runCode, out, _ := run(env)
+	var errOut bytes.Buffer
+	res, code := Collect(env, &errOut)
+	if runCode != 1 || code != runCode || len(res.Findings) == 0 || errOut.Len() != 0 {
+		t.Fatalf("Run exit %d, Collect exit %d, result %+v, stderr %q", runCode, code, res, errOut.String())
+	}
+	for _, f := range res.Findings {
+		if !strings.Contains(out, "FAIL  "+f) {
+			t.Errorf("finding %q is not a FAIL line of Run:\n%s", f, out)
+		}
+	}
+	if got := strings.Count(out, "FAIL  "); got != len(res.Findings) {
+		t.Errorf("Run printed %d FAIL lines, Collect has %d findings", got, len(res.Findings))
 	}
 }

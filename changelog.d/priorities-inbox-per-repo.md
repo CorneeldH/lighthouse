@@ -1,0 +1,4 @@
+---
+type: changed
+---
+Priorities en Inbox laden per repo: één falende of trage repo verbergt de andere niet meer. `/api/priorities` en `/api/inbox` geven een regel per repo in `sources` (`off`, `failed`, `loading`, `ready`, met `error` en `built_at`), houden na een mislukte bouw de laatste goede data, en lezen alleen het geheugen. De pagina toont per repo een regel bij een fout of laden en kiest repo's via `?repos=` en `?hidden=`. De forge-aanroepen van `serve` hebben een plafond (8 per repo, 16 samen) en 10 s per aanroep; `lighthouse priorities`, `lighthouse inbox`, `lighthouse questions` en `lighthouse returned` lezen repo's parallel, elk met een eigen deadline, via dezelfde poort met 30 s per aanroep; `priorities` en `inbox` hebben dezelfde `sources` in `--json`. `/api/questions` en `/api/returned` blijven streng, maar bouwen nu ook per repo en alleen op aanvraag: een repo die 10 minuten niemand vraagt, leest `serve` niet.

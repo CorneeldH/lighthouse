@@ -113,6 +113,7 @@ func forgeIssue(gh func(context.Context, ...string) (string, int, error), gitlab
 		if err != nil {
 			return "", err
 		}
+		// No sensitive-refs guard: this forge only reads (Issue), it never writes.
 		cfg := forge.Config{Kind: repo.Kind, Repo: repo.Slug, Host: repo.Host, Token: token}
 		if repo.Kind == "" || repo.Kind == "github" {
 			cfg.BaseURL = LoopbackAPIURL(getenv(GitHubAPIURLEnv))

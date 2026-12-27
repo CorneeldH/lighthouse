@@ -34,8 +34,10 @@
       "issue-impact-scout"
     ],
     "workflows": [
+      "architecture-check",
       "dependency-review",
       "secret-scan",
+      "sensitive-refs",
       "unblock-dependents",
       "vuln-scan"
     ],
@@ -51,6 +53,16 @@
       {
         "name": "commit-test-gate",
         "source": "internal/hooks/committestgate.go",
+        "events": [
+          "PreToolUse",
+          "PostToolUse",
+          "PostToolUseFailure"
+        ],
+        "when": "around every shell command"
+      },
+      {
+        "name": "test-weakening-check",
+        "source": "internal/hooks/testweakeningcheck.go",
         "events": [
           "PreToolUse",
           "PostToolUse",
@@ -150,6 +162,15 @@
           "SessionStart"
         ],
         "when": "when a session starts"
+      },
+      {
+        "name": "session-chain-check",
+        "source": "internal/hooks/sessionchaincheck.go",
+        "events": [
+          "SessionStart",
+          "PreToolUse"
+        ],
+        "when": "when a session starts and before a skill is called"
       },
       {
         "name": "permission-check",
@@ -280,7 +301,7 @@
       }
     ],
     "extra": [
-      "sets the test gate (uv run pytest -q)"
+      "sets the test gate (python3 .lighthouse/scripts/gate_python.py -- uv run pytest -q)"
     ]
   },
   {
@@ -339,6 +360,19 @@
     ],
     "skills": [
       "refresh-expo-lockfiles"
+    ],
+    "standard_skills": [],
+    "agents": [],
+    "workflows": [],
+    "hooks": [],
+    "extra": []
+  },
+  {
+    "name": "demo-video",
+    "proposed_when": "only with --pack demo-video",
+    "detect": [],
+    "skills": [
+      "demo-video"
     ],
     "standard_skills": [],
     "agents": [],

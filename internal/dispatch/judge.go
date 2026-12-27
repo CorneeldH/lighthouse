@@ -32,8 +32,10 @@ const (
 	cmdBrainstorm  = "/superpowers:brainstorming"
 	cmdInteractive = "/superpowers:executing-plans"
 	cmdPush        = "push-workflows"
-	laneNative     = "native"
-	maxSlug        = 40
+	// cmdDecision is the command of a processless decision row: no session runs it.
+	cmdDecision = "decision"
+	laneNative  = "native"
+	maxSlug     = 40
 )
 
 // allowlist is the set of commands a run may start, after the /paia- rewrite.

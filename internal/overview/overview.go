@@ -2,10 +2,12 @@
 package overview
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"slices"
 	"sort"
+	"strconv"
 	"sync"
 
 	"github.com/CorneeldH/lighthouse/internal/forge"
@@ -16,6 +18,9 @@ import (
 
 // maxConcurrent caps the comment fetches that run at the same time.
 const maxConcurrent = 8
+
+// statusController is the board Status of an issue the controller works on.
+const statusController = "Controller"
 
 // Question is an open question on an issue.
 type Question struct {
@@ -31,6 +36,20 @@ type Question struct {
 	// Need is how the human answers the question: protocol.NeedDecide (also when the header says
 	// nothing or an old mind) or protocol.NeedDo (also for an old hands).
 	Need string `json:"need"`
+	// ID is the id of the question comment, which an answer from the UI names.
+	ID int64 `json:"id"`
+	// Options holds the option texts per sub-question, the index of a text is its choice; empty
+	// when no sub-question has options (the answer is free text). Never nil.
+	Options [][]string `json:"options"`
+	// Rights is set only when an answer grants rights (protocol.GrantsRights).
+	Rights *Rights `json:"rights,omitempty"`
+}
+
+// Rights names what an answer that grants rights grants them on: the commit (sha, else the
+// head of a point question) and the PR, 0 when the question names none.
+type Rights struct {
+	SHA string `json:"sha"`
+	PR  int    `json:"pr"`
 }
 
 // Returned is an issue that was handed back, with the reason from its header.
@@ -41,13 +60,18 @@ type Returned struct {
 	Title  string `json:"title"`
 	URL    string `json:"url"`
 	Reason string `json:"reason"`
+	// Needs is the key of the needs label the overview sees on the issue: "needs_session"
+	// (which wins, as in Labels.NeedsName), "needs_action", or "" when it has neither.
+	Needs string `json:"needs"`
 }
 
-// IssueStatus is the board Status of one issue; "" when it has none.
+// IssueStatus is the board Status of one issue; "" when it has none. OpenPR is true for an issue
+// in Status Controller that has an open pull request on its issue branch.
 type IssueStatus struct {
 	Repo   string `json:"repo"`
 	Issue  int    `json:"issue"`
 	Status string `json:"status"`
+	OpenPR bool   `json:"open_pr"`
 }
 
 // Overview holds the lists; none is ever nil.
@@ -79,40 +103,52 @@ type RepoSource struct {
 // Trusted reports whether login may steer the dispatcher; an error fails the overview.
 type Trusted func(ctx context.Context, login string) (bool, error)
 
-// BuildAll runs Build per repo, in the order given, and sets Repo on every item. The first
-// failure fails the whole overview and names its repo; with no repos it returns
-// forge.ErrNotConfigured. The board is read once per repo with Board set. A failing read fails
-// the overview only with Controller set: without it the overview never needed the board, so the
-// repo just has no statuses.
+// BuildAll runs BuildRepo for every repo at once (EachRepo: each with its own deadline of
+// RepoTimeout), joins them in the order given and sets Repo on every item. The first failure in
+// time fails the whole overview, names its repo and cancels the other repos; with no repos it
+// returns forge.ErrNotConfigured. The board is read once per repo with Board set. A failing read
+// fails the overview only with Controller set: without it the overview never needed the board,
+// so the repo just has no statuses.
 func BuildAll(ctx context.Context, repos []RepoSource) (Overview, error) {
 	if len(repos) == 0 {
 		return Overview{}, forge.ErrNotConfigured
 	}
+	built, err := EachRepo(ctx, repos, BuildRepo)
+	if err != nil {
+		return Overview{}, err
+	}
 	all := Overview{Questions: []Question{}, Returned: []Returned{}, Statuses: []IssueStatus{}}
-	for _, r := range repos {
-		statuses, in, back, err := readBoard(ctx, r)
-		if err != nil {
-			return Overview{}, err
-		}
-		var trusted Trusted
-		if r.NewTrusted != nil {
-			trusted = r.NewTrusted()
-		}
-		o, err := Build(ctx, r.Src, in, back, r.Labels, trusted)
-		if err != nil {
-			return Overview{}, fmt.Errorf("%s: %w", r.Slug, err)
-		}
-		for _, q := range o.Questions {
-			q.Repo = r.Slug
-			all.Questions = append(all.Questions, q)
-		}
-		for _, x := range o.Returned {
-			x.Repo = r.Slug
-			all.Returned = append(all.Returned, x)
-		}
-		all.Statuses = append(all.Statuses, statuses...)
+	for _, o := range built {
+		all.Questions = append(all.Questions, o.Questions...)
+		all.Returned = append(all.Returned, o.Returned...)
+		all.Statuses = append(all.Statuses, o.Statuses...)
 	}
 	return all, nil
+}
+
+// BuildRepo is the overview of one repo, with Repo set on every question and returned issue. A
+// failing board read is returned as is, a failing Build names the repo; BuildAll joins these.
+func BuildRepo(ctx context.Context, r RepoSource) (Overview, error) {
+	statuses, in, back, err := readBoard(ctx, r)
+	if err != nil {
+		return Overview{}, err
+	}
+	var trusted Trusted
+	if r.NewTrusted != nil {
+		trusted = r.NewTrusted()
+	}
+	o, err := Build(ctx, r.Src, in, back, r.Labels, trusted)
+	if err != nil {
+		return Overview{}, fmt.Errorf("%s: %w", r.Slug, err)
+	}
+	for k := range o.Questions {
+		o.Questions[k].Repo = r.Slug
+	}
+	for k := range o.Returned {
+		o.Returned[k].Repo = r.Slug
+	}
+	o.Statuses = statuses
+	return o, nil
 }
 
 // QuestionsBody is the JSON body of the open questions; an empty list is [], never null.
@@ -166,7 +202,7 @@ func readBoard(ctx context.Context, r RepoSource) (statuses []IssueStatus, in, b
 	if !r.Board {
 		return nil, nil, nil, nil
 	}
-	items, err := r.Src.BoardItems(ctx)
+	items, err := r.Src.BoardStatuses(ctx)
 	if err != nil {
 		if r.Controller {
 			return nil, nil, nil, fmt.Errorf("%s: %w", r.Slug, err)
@@ -183,13 +219,33 @@ func readBoard(ctx context.Context, r RepoSource) (statuses []IssueStatus, in, b
 		statuses = append(statuses, IssueStatus{Repo: r.Slug, Issue: it.Issue, Status: it.Status})
 		switch {
 		case !r.Controller:
-		case it.Status == "Controller":
+		case it.Status == statusController:
 			in[it.Issue] = true
 		case it.Status == issuestate.ToDo:
 			back[it.Issue] = true
 		}
 	}
+	markOpenPRs(ctx, r.Src, statuses)
 	return statuses, in, back, nil
+}
+
+// markOpenPRs sets OpenPR on the statuses in Status Controller that have an open PR on the branch
+// of the issue (issuestate.OnIssueBranch). It reads the open PRs once, and only when such a status exists; a
+// failing read leaves every OpenPR false, because a partial answer must not hide an issue.
+func markOpenPRs(ctx context.Context, src forge.Forge, statuses []IssueStatus) {
+	if !slices.ContainsFunc(statuses, func(s IssueStatus) bool { return s.Status == statusController }) {
+		return
+	}
+	prs, err := src.OpenPRs(ctx)
+	if err != nil {
+		return
+	}
+	for k := range statuses {
+		s := &statuses[k]
+		s.OpenPR = s.Status == statusController && slices.ContainsFunc(prs, func(p forge.OpenPR) bool {
+			return issuestate.OnIssueBranch(s.Issue, p.HeadRef)
+		})
+	}
 }
 
 // entry is one result with the sort key of the comment that put it on the list.
@@ -221,7 +277,7 @@ func Build(ctx context.Context, src forge.Forge, in, back map[int]bool, labels r
 	if err := reopenUntrusted(ctx, trusted, statuses, returnedOnly); err != nil {
 		return Overview{}, err
 	}
-	questions, returned := classify(issues, statuses, returnedOnly)
+	questions, returned := classify(issues, statuses, returnedOnly, labels)
 	return Overview{Questions: sorted(questions), Returned: sorted(returned)}, nil
 }
 
@@ -292,7 +348,7 @@ func dropUntrustedHandled(ctx context.Context, trusted Trusted, statuses []proto
 }
 
 // classify sorts the issues into open questions and returned issues by their status.
-func classify(issues []forge.Issue, statuses []protocol.Status, returnedOnly []bool) ([]entry[Question], []entry[Returned]) {
+func classify(issues []forge.Issue, statuses []protocol.Status, returnedOnly []bool, labels repoconfig.Labels) ([]entry[Question], []entry[Returned]) {
 	var questions []entry[Question]
 	var returned []entry[Returned]
 	for i, issue := range issues {
@@ -314,6 +370,9 @@ func classify(issues []forge.Issue, statuses []protocol.Status, returnedOnly []b
 				Question:  protocol.QuestionText(status.Comment.Body),
 				AnswerURL: answerURL,
 				Need:      protocol.NeedOf(fields),
+				ID:        status.Comment.ID,
+				Options:   optionTexts(fields),
+				Rights:    rightsOf(status.Header),
 			}})
 		case protocol.StateReturned:
 			returned = append(returned, entry[Returned]{issue.Number, status.Comment.CreatedAt, Returned{
@@ -321,10 +380,51 @@ func classify(issues []forge.Issue, statuses []protocol.Status, returnedOnly []b
 				Title:  issue.Title,
 				URL:    issue.URL,
 				Reason: status.Header.Fields["reason"],
+				Needs:  needsKey(labels, issue.Labels),
 			}})
 		}
 	}
 	return questions, returned
+}
+
+// optionTexts is the option texts of every sub-question of f, or an empty list when no
+// sub-question has options.
+func optionTexts(f protocol.QuestionFields) [][]string {
+	out := make([][]string, 0, len(f.Questions))
+	some := false
+	for _, q := range f.Questions {
+		texts := make([]string, 0, len(q.Options))
+		for _, o := range q.Options {
+			texts = append(texts, o.Text)
+		}
+		some = some || len(texts) > 0
+		out = append(out, texts)
+	}
+	if !some {
+		return [][]string{}
+	}
+	return out
+}
+
+// rightsOf is what an answer to h grants rights on, nil when it grants none.
+func rightsOf(h protocol.Header) *Rights {
+	if !protocol.GrantsRights(h) {
+		return nil
+	}
+	pr, _ := strconv.Atoi(h.Fields["pr"])
+	return &Rights{SHA: cmp.Or(h.Fields["sha"], h.Fields["head"]), PR: pr}
+}
+
+// needsKey is the key of the needs label of labels that issueLabels carries, "" for none.
+func needsKey(labels repoconfig.Labels, issueLabels []string) string {
+	switch labels.NeedsName(issueLabels) {
+	case "":
+		return ""
+	case labels.NeedsSession:
+		return "needs_session"
+	default:
+		return "needs_action"
+	}
 }
 
 // anyTrusted reports whether one of the comments is by a trusted author.

@@ -1,0 +1,9 @@
+diff --git a/complexity-baseline.toml b/complexity-baseline.toml
+index 2bd0a2b68..275882154 100644
+--- a/complexity-baseline.toml
++++ b/complexity-baseline.toml
+@@ -5,4 +4,0 @@ repeated_strings = 4896
+-
+-[node]
+-cyclomatic_over_10 = 18
+-cognitive_over_15 = 4

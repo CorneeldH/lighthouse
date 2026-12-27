@@ -41,6 +41,16 @@
       "why": "Without it an issue closes without evidence that its acceptance criteria hold, and nothing checks afterwards."
     },
     {
+      "id": "skill:demo-video",
+      "kind": "skill",
+      "status": "works",
+      "ref": {
+        "path": "pack/demo-video/skills/demo-video"
+      },
+      "what": "Use when making or remaking a demo video of a feature, platform or application — with a Dutch ElevenLabs voice, Dutch and English subtitles and an AI label — from a `story.md` and a `record.py`, driven by the engine `.lighthouse/scripts/demo_video/demo_video.py`. Seven steps from intake to delivery; every fallback is named, never silent. NOTE — it publishes nothing on its own initiative, and it is not for editing an existing video file by hand or for burning subtitles into a video.",
+      "why": "Without it a demo video is made by hand, with a voice, subtitles and an AI label that nobody can reproduce or check."
+    },
+    {
       "id": "skill:fix-pr",
       "kind": "skill",
       "status": "works",
@@ -241,6 +251,16 @@
       "why": "Without it the design or plan starts without a fact sheet of what the issue touches."
     },
     {
+      "id": "workflow:architecture-check",
+      "kind": "workflow",
+      "status": "works",
+      "ref": {
+        "path": "pack/core/workflows/architecture-check.yml"
+      },
+      "what": "A CI workflow that runs lighthouse architecture check on every PR and push: the architecture docs may not drift from the code, and a retired directory may not come back.",
+      "why": "Without it a living doc silently goes stale, or a directory the repo retired returns, until someone notices by hand."
+    },
+    {
       "id": "workflow:dependency-review",
       "kind": "workflow",
       "status": "works",
@@ -279,6 +299,16 @@
       },
       "what": "A CI workflow that scans the commits of every PR and every push with gitleaks and the .gitleaks.toml of the repo.",
       "why": "Without it a secret that bypassed the pre-push scan, for example a push from another machine, reaches the forge unnoticed."
+    },
+    {
+      "id": "workflow:sensitive-refs",
+      "kind": "workflow",
+      "status": "works",
+      "ref": {
+        "path": "pack/core/workflows/sensitive-refs.yml"
+      },
+      "what": "A CI workflow that runs lighthouse sensitive-refs check on the tracked files of every PR and every push, with the name list from the secret LIGHTHOUSE_SENSITIVE_REFS as env only.",
+      "why": "Without it a reference to a concrete party, machine or account that bypassed the pre-push check, for example a push from another machine, reaches the forge unnoticed."
     },
     {
       "id": "workflow:unblock-dependents",
@@ -382,7 +412,7 @@
       "ref": {
         "path": "internal/hooks/levelcheck.go"
       },
-      "what": "At the start of a session, warns for each core gate (main-commit-gate, worktree-check, pr-create-gate) whose stand is not on. Never blocks.",
+      "what": "At the start of a session, warns for each core gate (main-commit-gate, worktree-check, pr-create-gate) whose stand is not on, and for secret-scan or vuln-scan when it is on but .git/hooks/pre-push lacks the secret-scan block. Never blocks.",
       "why": "Without it a repo that has switched off a core gate looks like one that works in the chain."
     },
     {
@@ -506,6 +536,16 @@
       "why": "Without it a shell script with a shellcheck finding is committed."
     },
     {
+      "id": "session-chain-check",
+      "kind": "hook",
+      "status": "works",
+      "ref": {
+        "path": "internal/hooks/sessionchaincheck.go"
+      },
+      "what": "At the start of a session and before a chain skill is called, records the chain skill and the branch of the session in a window sidecar. Never blocks.",
+      "why": "Without it interactive reviews and lanes cannot be told apart in the telemetry."
+    },
+    {
       "id": "telemetry-collect-check",
       "kind": "hook",
       "status": "works",
@@ -591,6 +631,16 @@
       "why": "Without it a credential in a commit or checkpoint reaches the remote before any CI scan sees it."
     },
     {
+      "id": "architecture-check",
+      "kind": "component",
+      "status": "works",
+      "ref": {
+        "path": "pack/core/workflows/architecture-check.yml"
+      },
+      "what": "Runs lighthouse architecture check in the architecture-check workflow: it blocks a PR where the architecture docs drift from the code or a retired directory comes back.",
+      "why": "Without it living docs drift from the code, and retired directories come back, unnoticed."
+    },
+    {
       "id": "vuln-scan",
       "kind": "component",
       "status": "works",
@@ -652,8 +702,8 @@
       "ref": {
         "path": "internal/scheduled/reflect"
       },
-      "what": "A scheduled job that has a skill read what people asked of Claude in the sessions of the repo and write one document of candidate skills.",
-      "why": "Without it repeated requests in sessions never turn into a skill, because nobody reads the sessions back."
+      "what": "A scheduled job that has a skill read what people asked of Claude in the sessions of the repo, and which review findings keep coming back, and leave one decision issue of candidate skills and lessons.",
+      "why": "Without it repeated requests and recurring review findings never turn into a skill or a lesson, because nobody reads the sessions back."
     },
     {
       "id": "area:core",
@@ -855,6 +905,66 @@
       },
       "what": "A scheduled job that measures change amplification, hotspots, duplication and import-layer violations of the repo every month and leaves one decision issue when a measurement crosses its threshold; it changes no code.",
       "why": "Without it design erosion is only noticed when a change already touches too many files."
+    },
+    {
+      "id": "job:coconut-audit",
+      "kind": "job",
+      "status": "works",
+      "ref": {
+        "path": "internal/scheduled/coconutaudit"
+      },
+      "what": "A scheduled job that runs the coconut audit every quarter and leaves one decision issue with the gates, hooks, sections and skills that caught or ran nothing and propose to be pruned; it switches nothing off.",
+      "why": "Without it a component that never catches anything stays for good, because nobody measures what it costs."
+    },
+    {
+      "id": "test-weakening-check",
+      "kind": "hook",
+      "status": "works",
+      "ref": {
+        "path": "internal/hooks/testweakeningcheck.go"
+      },
+      "what": "A hook that never blocks: after a git commit it counts the tests the commit weakens (deleted test, added skip, loosened config, inline suppress, fix without test) in the level log.",
+      "why": "Without it a commit that makes a test pass by weakening it goes unnoticed."
+    },
+    {
+      "id": "area:settings",
+      "kind": "area",
+      "status": "works",
+      "ref": {
+        "path": "docs/architecture/settings.md"
+      },
+      "what": "View and change the settings of a repo in `lighthouse serve`; a change goes out as one settings PR per repo, never as a direct write.",
+      "why": "Without it a setting is changed by hand in `lighthouse.toml` and a change lands without review."
+    },
+    {
+      "id": "job:ci-test-duration",
+      "kind": "job",
+      "status": "works",
+      "ref": {
+        "path": "internal/scheduled/citestduration"
+      },
+      "what": "A scheduled job that opens one issue per CI test job whose median duration over the last successful runs on the default branch is over ci.test_duration_warn_minutes, and updates that issue on the next overrun.",
+      "why": "Without it a CI test job grows slower run by run and nobody notices until the feedback loop is painful."
+    },
+    {
+      "id": "area:questions",
+      "kind": "area",
+      "status": "works",
+      "ref": {
+        "path": "docs/architecture/questions.md"
+      },
+      "what": "Measures how often the recommended choice of a question wins, per kind of question, and holds the decision right per kind: who answers it, the human or the agent itself.",
+      "why": "Without one area for it the question measurement and the decision right are spread over packages, and nobody can tell which kinds of question still need a human."
+    },
+    {
+      "id": "sensitive-refs",
+      "kind": "component",
+      "status": "works",
+      "ref": {
+        "path": "internal/sensitiverefs"
+      },
+      "what": "Checks the tracked files of a repo for references that must not be committed: patterns from a config in the repo plus a per-repo list of names kept outside it. Prints path, line and kind, never a value.",
+      "why": "Without it a host, home path or client name slips into a public repo unnoticed, and review is the only guard."
     }
   ]
 }

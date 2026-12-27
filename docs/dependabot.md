@@ -6,6 +6,20 @@ staan (`dependabot: .github/dependabot.yml present`) en overschrijven het nooit,
 met `--force`. Ook een bestaand `.github/dependabot.yaml` geldt als de config van de repo: daarnaast
 zaait `init` niets, en de regel noemt dan dat pad.
 
+## Afwijzen
+
+Wil de repo geen door `init` gezaaide `dependabot.yml`, zet dan in `lighthouse.toml`:
+
+```toml
+[init]
+dependabot = false
+```
+
+`init` en `init --upgrade` zaaien dan niets en melden `dependabot: skipped by lighthouse.toml`. Dat
+geldt ook als er al een `.github/dependabot.yml` of `.github/dependabot.yaml` staat: het bestand blijft
+onaangeroerd en de regel zegt `skipped`, niet `present`. Niet gezet, of `true`, zaait zoals
+hierboven beschreven. Op GitLab zaait `init` geen `dependabot.yml`, dus daar komt ook geen regel.
+
 ## Welke ecosystemen
 
 `init` kijkt naar de bestanden die git kent: de gevolgde bestanden en de nieuwe die niet in `.gitignore`

@@ -1,9 +1,12 @@
 package report
 
 import (
+	"context"
 	"fmt"
 	"slices"
 	"testing"
+
+	"github.com/CorneeldH/lighthouse/internal/telemetry"
 )
 
 func blockOf(t *testing.T, r ComponentsReport, name string) Block {
@@ -526,4 +529,122 @@ func TestPrReviewBlockCountsDecisions(t *testing.T) {
 	if g.Adopted.Value == nil || *g.Adopted.Value != 2.0/3.0 {
 		t.Errorf("adopted = %s; want 2 of 3", fmtMeasure(g.Adopted))
 	}
+}
+
+// addRealized records an adopted_realized verdict on the finding with key.
+func (f *fixture) addRealized(key, label string) {
+	f.t.Helper()
+	var id int64
+	if err := f.db.QueryRow(`SELECT id FROM findings WHERE finding_key = ?`, key).Scan(&id); err != nil {
+		f.t.Fatalf("finding %s: %v", key, err)
+	}
+	err := telemetry.RecordScore(context.Background(), f.db, telemetry.ScoreRecord{
+		Origin: telemetry.Origin{Source: "realized", SourceID: f.sourceID(), RecordedAt: t0},
+		Repo:   "o/r", Name: "adopted_realized", SubjectKind: telemetry.SubjectFinding, SubjectID: idOf(id),
+		Label: label, Annotator: telemetry.AnnotatorCode,
+	})
+	if err != nil {
+		f.t.Fatalf("RecordScore: %v", err)
+	}
+}
+
+func TestAdoptedRealizedCountsOnlyYesAndNo(t *testing.T) {
+	db, f := newFixture(t)
+	a := f.addTrajectory("o/r", 1, withPlan(2))
+	_, path := f.addReview(a, "plan_review", at(0), 6)
+	for i, label := range []string{"yes", "yes", "yes", "no", "unknown", "not_measurable"} {
+		key := fmt.Sprintf("k%d", i)
+		f.addFinding(a, "plan_review", key, "high", "adopted", path)
+		f.addRealized(key, label)
+	}
+	f.addFinding(a, "plan_review", "k9", "high", "adopted", path) // no verdict: not counted
+	f.addFinding(a, "plan_review", "k10", "high", "rejected", path)
+
+	g := groupOf(t, blockOf(t, Components(load(t, db), Filter{}), "plan_review"), "with")
+	wantValue(t, "AdoptedRealized", g.AdoptedRealized, 0.75, 4)
+	wantValue(t, "AdoptedUnknown", g.AdoptedUnknown, 2.0/6.0, 6)
+	wantValue(t, "Adopted", g.Adopted, 7.0/8.0, 8)
+}
+
+func TestAdoptedRealizedEmptyHasReasonNotZero(t *testing.T) {
+	db, f := newFixture(t)
+	a := f.addTrajectory("o/r", 1, withPlan(2))
+	_, path := f.addReview(a, "plan_review", at(0), 1)
+	f.addFinding(a, "plan_review", "k1", "high", "adopted", path)
+
+	g := groupOf(t, blockOf(t, Components(load(t, db), Filter{}), "plan_review"), "with")
+	wantNull(t, "AdoptedRealized", g.AdoptedRealized, 0)
+	wantNull(t, "AdoptedUnknown", g.AdoptedUnknown, 0)
+	if g.AdoptedRealized.Reason != ReasonNoRealized {
+		t.Errorf("reason %q; want %q", g.AdoptedRealized.Reason, ReasonNoRealized)
+	}
+}
+
+// Only unknown verdicts: the share is 100% unknown, so the realized rate says why it is empty and
+// not that there are no verdicts. Red when the reason is the one of no verdicts at all.
+func TestAdoptedRealizedOnlyUnknownHasItsOwnReason(t *testing.T) {
+	db, f := newFixture(t)
+	a := f.addTrajectory("o/r", 1, withPlan(2))
+	_, path := f.addReview(a, "plan_review", at(0), 2)
+	for i, label := range []string{"unknown", "not_measurable"} {
+		key := fmt.Sprintf("k%d", i)
+		f.addFinding(a, "plan_review", key, "high", "adopted", path)
+		f.addRealized(key, label)
+	}
+
+	g := groupOf(t, blockOf(t, Components(load(t, db), Filter{}), "plan_review"), "with")
+	wantNull(t, "realized", g.AdoptedRealized, 0)
+	if g.AdoptedRealized.Reason != ReasonOnlyUnknown {
+		t.Errorf("reason %q; want %q", g.AdoptedRealized.Reason, ReasonOnlyUnknown)
+	}
+	wantValue(t, "unknown share", g.AdoptedUnknown, 1, 2)
+}
+
+// TestComponentsInteractivePartPlacesWith proves that usage in the chain part spec_review places a
+// plan without a review_runs row on the side with, and gives that side its review cost, while
+// the trajectory cost stays the sum of every row: nothing counts twice.
+func TestComponentsInteractivePartPlacesWith(t *testing.T) {
+	db, f := newFixture(t)
+	tid := f.addTrajectory("o/r", 1, withPlan(3))
+	sid := f.addSession(tid, "claude-code", "standard", t0, at(5))
+	f.addPartUsage(ofSession(sid), "opus", "spec_review", 10, fp(0.25))
+	f.addPartUsage(ofSession(sid), "opus", "", 20, fp(1))
+
+	d := load(t, db)
+	if c := d.Trajectories[0].Cost; c == nil || *c != 1.25 {
+		t.Errorf("trajectory cost = %v; want 1.25 (both parts once)", c)
+	}
+	b := blockOf(t, Components(d, Filter{}), "spec_review")
+	g := groupOf(t, b, PlaceWith)
+	if g.Trajectories != 1 || g.Reviews != 0 {
+		t.Errorf("with: trajectories %d, reviews %d; want 1, 0", g.Trajectories, g.Reviews)
+	}
+	wantValue(t, "ReviewCost", g.ReviewCost, 0.25, 1)
+	if b.Reason != "" {
+		t.Errorf("spec_review reason = %q; want none once a part cost exists", b.Reason)
+	}
+	if got := blockOf(t, Components(d, Filter{}), "plan_review").Reason; got != ReasonReviewCosts {
+		t.Errorf("plan_review reason = %q; want %q without a plan_review part", got, ReasonReviewCosts)
+	}
+	wantNull(t, "without ReviewCost", groupOf(t, b, PlaceWithout).ReviewCost, 0)
+	if rows := Trajectories(d, Filter{Component: "spec_review"}); len(rows) != 1 {
+		t.Errorf("trajectory list on spec_review = %d rows; want 1", len(rows))
+	}
+}
+
+// TestComponentsReviewRunAndPartCountOnce proves that a controller run with a review_runs row and
+// usage in the same chain part (the lighthouse.chain_part attribute) is one trajectory on the
+// side with, one review, and its part cost once.
+func TestComponentsReviewRunAndPartCountOnce(t *testing.T) {
+	db, f := newFixture(t)
+	tid := f.addTrajectory("o/r", 1, withPlan(3))
+	f.addReview(tid, "plan_review", at(0), 0)
+	run := f.addRun(tid, "standard", t0, at(5))
+	f.addPartUsage(ofRun(run), "opus", "plan_review", 10, fp(0.5))
+
+	g := groupOf(t, blockOf(t, Components(load(t, db), Filter{}), "plan_review"), PlaceWith)
+	if g.Trajectories != 1 || g.Reviews != 1 {
+		t.Errorf("with: trajectories %d, reviews %d; want 1, 1", g.Trajectories, g.Reviews)
+	}
+	wantValue(t, "ReviewCost", g.ReviewCost, 0.5, 1)
 }

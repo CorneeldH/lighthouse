@@ -74,27 +74,56 @@ execution path and not only in this text.
 | # | Condition | Verdict |
 |---|---|---|
 | 1 | name or directory on the protect list | 🔒 never touch |
-| 2 | worktree `locked` and the lock pid still runs (`kill(pid, 0)` succeeds or gives `EPERM`), or the pid is unknown or not measurable (Windows), or a running session has the worktree as cwd | ⛔ active session / running session |
+| 2 | worktree `locked` and the lock pid still runs (`kill(pid, 0)` succeeds or gives `EPERM`), or the pid is unknown or not measurable (Windows), or a running session has the worktree — or a directory below it — as cwd, or a running session in another clone of this repo (a kenn-forge workspace) has the branch checked out | ⛔ active session / running session |
 | 3 | dirty tree, or tree status unreadable | ⛔ write it away first |
 | 4a | unpushed commits, tip without a parent, local, no remote, no PR | ⚠️ orphan commit without parent — likely test leakage |
 | 4b | unpushed commits while the PR is merged and the tip lies before the merge | *no hit* — falls through to rank 6 with the modifier `[squash-merge]` |
 | 4c | unpushed commits (`--not --remotes` > 0), or the count is unknown | ⚠️ check |
 | 5 | open PR | ⏸️ PR open |
-| 6 | merged PR | ✅ safe to remove |
+| 6 | merged PR, and the branch holds nothing the head of that PR does not | ✅ safe to remove |
+| 7 | merged PR, but commits came after the merge, or the head of the PR cannot be compared | ⚠️ N commits after the merge — review / merged PR head not comparable — check |
 | 7 | no open or merged PR, and PR state unknown or content check failed or unique files against the default branch | ⚠️ PR status unknown / content check failed / unique work — review |
-| 8 | no PR, the content is in the default branch — or there is no content (`<default>..<branch>` counts 0) | ✅ safe to remove / ✅ empty — no own commits |
+| 7 | no PR and no own commits (`<default>..<branch>` counts 0) | ⚠️ empty — no own commits, the issue may still be open — check |
+| 7 | a session file in `~/.claude/sessions` could not be read, on a row that would be ✅ | ⚠️ session files unreadable — check |
+| 8 | no PR, and every file the branch changed has the content of the default branch | ✅ safe to remove |
 | 9 | directory under the worktree root (`lighthouse config worktree.root`) not in `git worktree list` | ❓ orphan — manual |
 
 Rank 9 typically appears in a devcontainer: the `.git` of such a directory points to a path
 inside the container, so git does not know it and `git worktree prune` never touches it. Only
-`git diff --name-only <default>...<branch>` plus `git cat-file -e <default>:<f>` per file finds
-what really exists only there.
+`git diff --name-only <default>...<branch>` finds what the branch changed; the content of those
+files is then compared with the default branch (`git diff --name-only <default> <branch> -- <files>`).
 
-Rank 8 has two texts, because "nothing unique" has two causes. Either the work landed in the
-default branch, or there never was work: a branch that was created and never committed. The
-second is called **empty — no own commits**. Both are safe to remove: the tree is clean
-(rank 3), so nothing gets lost. But an empty worktree is often a session that still has to
-start. For a fresh *last session* check whether someone is just starting on it.
+**Unique work is a difference in content, not a missing file.** A branch that only edits files the
+default branch already has is unique work. A change the default branch already holds is not.
+
+**A merged PR is matched on branch name, so the head of the PR decides.** The row is ✅ only when
+every commit of the branch (local and on origin) is in the head commit the forge reports for the
+merged PR. A commit pushed to the same branch after the merge is in no PR: rank 7. A forge that
+names no head makes the comparison impossible, which is rank 7 as well.
+
+**An empty branch is no ✅.** A branch without own commits is often the branch of an issue that has
+just been started, with the session still to come. It gets its own ⚠️ verdict and never lands in
+the removal block. The audit does not look up whether the issue is open: that would be one more
+forge call for a branch that costs nothing to keep. Delete it by hand when the issue is closed.
+
+## What the audit cannot see
+
+A session counts when its cwd is the worktree or a directory below it. For a session in another
+clone of this repo, the audit reads the checkout of that cwd (`origin` equal to this clone, branch
+via `git symbolic-ref`): that is how the workspaces of kenn-forge show, without asking kenn-forge.
+It does **not** see:
+
+- a session that works from the main checkout and only `cd`s into a worktree for a command: its cwd
+  is the main checkout, which belongs to the default branch. Look at *last session* of the row
+  before you paste a removal block for a branch that you started in a session just now.
+- a session on another machine, or in a clone whose `origin` has another URL.
+- a session on a detached HEAD.
+
+An unreadable file in `~/.claude/sessions` is reported on stderr and no row is ✅ on that run: a
+missing session is then no proof of no session.
+
+An empty worktree is often a session that still has to start. For a fresh *last session* check
+whether someone is just starting on it.
 
 **Worktrees of a session server** (a remote-control service that starts sessions in
 `<root>/bridge-…`) never get a PR. As long as a session has them as cwd: rank 2.

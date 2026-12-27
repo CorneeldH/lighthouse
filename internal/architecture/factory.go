@@ -26,6 +26,16 @@ func underPath(p, entry string) bool {
 	return p == entry || strings.HasPrefix(p, entry+"/")
 }
 
+// IsLighthouse is whether the repo has the lighthouse binary package, cmd/lighthouse.
+func (r *Repo) IsLighthouse() bool {
+	for _, p := range r.Packages {
+		if p.Dir == binaryDir {
+			return true
+		}
+	}
+	return false
+}
+
 // BinaryClosure is the Dirs of the packages in the transitive closure of the imports of cmd/lighthouse,
 // that package included. A repo without cmd/lighthouse is an error: an empty closure would move
 // everything to "This repo only" without saying so.

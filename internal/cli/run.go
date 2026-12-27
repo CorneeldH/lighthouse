@@ -114,6 +114,10 @@ func runIssue(ctx context.Context, env tickEnv, target, dbPath string, out, errO
 	if err := measureInvestigations(ctx, env, cfg, repo, &in, pre.OpenRuns, errOut); err != nil {
 		return err
 	}
+	// As the tick does: the run must find the name list copy, or its start waits. A failed copy
+	// already has its line on errOut and defers the start.
+	srMissing, _ := syncSensitiveRefsLists(env, []repoconfig.Repo{repo}, errOut)
+	in.SensitiveRefs = sensitiveRefsState(repo, srMissing)
 	// run has no board snapshot of all issues, so Decide must not judge the markers of other
 	// issues (a marker whose issue is not in Items is dropped): it gets those of this issue only.
 	// runKinds already excludes drop_marker, so run never applies such a drop; the filter is belt

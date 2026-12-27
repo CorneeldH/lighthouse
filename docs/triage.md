@@ -29,7 +29,8 @@ niets: het heeft alleen `Read`, `Grep` en `Glob`.
    geen actie op dat issue, een foutregel op stderr, en het issue komt de volgende ronde terug.
 3. **Toepassen.** Vlak voor de eerste schrijfactie leest de ronde het issue opnieuw. Is er iets
    veranderd, dan slaat ze het over zonder één schrijfactie. Anders schrijft ze de triage-comment,
-   dan eventueel de `🤖 Handoff`, dan het label (poort 4c) of de status.
+   dan eventueel de `🤖 Handoff`, dan het label (poort 4c) of de status. Bij een headless poort 4c
+   (zie hieronder) komt het `🤖 Besluit` vóór de triage-comment.
 
 Een issue op poort 4a, 4b of 2 gaat naar `Controller`, tenzij het een `needs_*`-label draagt of een
 open blokkeerder heeft. Een issue met een `needs_*`-label gaat nooit via triage naar `Controller`
@@ -37,15 +38,15 @@ open blokkeerder heeft. Een issue met een `needs_*`-label gaat nooit via triage 
 krijgt een oordeel over poort 1 t/m 4, en alleen de comment met `— blocker #<x> open` volgt, de
 status blijft `To do`. Eén uitzondering: zo'n geblokkeerd issue gaat toch naar `Controller` als het
 poort 2, 4a of 4b haalt, headless is, een prioriteit heeft (`PrioWeight > 0`), geen `needs_*`-label
-draagt, een vertrouwde auteur heeft, en precies één open blokkeerder heeft die al *actief* is. Actief
+draagt, een vertrouwde auteur heeft, en precies één open blokkeerder heeft die al *actief* is. Een blokkeerder die de tick zelf parkeerde (op `Controller` met het label `blocked_issue`) is niet actief: er draait niets op. Actief
 is een blokkeerder met de boardstatus `Controller`, of met een open run in dezelfde repo; de boardstatus `In
 progress` telt op zichzelf niet (een open run van de blokkeerder in deze repo wel). Het blokkadelabel blijft staan, er volgt altijd een `🤖 Handoff` (ook bij
 `wait_for_night = false`), en het issue telt mee in `max_forwarded`. De tick parkeert zo'n
-doorzetting zolang de blokkeerder actief is en zet het issue terug naar `Controller` zodra die
+doorzetting zolang de blokkeerder actief is en laat het issue op `Controller` staan en haalt het label weg zodra die
 klaar is. Poort 0 is alleen nog `blocked_external` of een blokkadelabel zonder open
 relatie (lapsed, unlinked); die houden hun status en krijgen alleen de comment, net als poort 1.
 Poort 4c krijgt de comment met ontwerpvragen, elk met opties en een aanbevolen optie, en het label
-`needs_session`; een blokkadelabel blijft daarbij staan.
+`needs_session`; een blokkadelabel blijft daarbij staan. Met `[decisions.design] decider = "agent"` vraagt triage vóór deze poort de beoordelaar van beslispunt `design` (zie [tick.md](tick.md#beslispunten)): bij `headless` komt er in plaats van het label een 🤖 Besluit en een 🤖 Handoff `next: /superpowers:brainstorming` voor een brainstorm-run zonder mens, met de ontwerpvragen als startpunt, en gaat de status naar `Controller`. Dat kan alleen zonder open blokkeerder (dezelfde statuspoort als hierboven), zonder `needs_*`-label en met een vertrouwde auteur; anders vraagt triage de beoordelaar niet. Zo'n issue telt als doorgezet en dus mee in `max_forwarded`; bij `human` blijft alles zoals hier, met het advies van de beoordelaar in de comment.
 `/lighthouse-start-issue` haalt dat label weg zodra de spec goedgekeurd is. Een vermoedelijk dubbel of al afgerond
 issue wordt gemeld, nooit gesloten of doorgezet. Al afgerond is ook werk dat een commit onder een
 ander issuenummer leverde, zonder dit issue te noemen: het model weegt de code die het zelf leest,
@@ -58,6 +59,11 @@ de reden voor interactief en de ontwerpvragen. Elk veld heeft een grens in teken
 spaties aan begin en eind: de route 80, de reden na de route 200, de reden voor interactief 300,
 een ontwerpvraag 300, een optie 150. De ronde toetst alleen de velden die het oordeel in de
 comment zet. Een veld dat bij deze uitkomst niet in de comment komt, mag dus langer zijn.
+
+Een te lange reden voor interactief (boven de 300 tekens) maakt het oordeel niet ongeldig: de
+ronde kort hem in op een woordgrens, zet er een weglatingsteken (`…`) achter, zodat het geheel
+hoogstens 300 tekens is, en meldt op stderr `headless_reason was <n> characters, shortened to <m>`.
+Een te lange route, reden na de route, ontwerpvraag of optie blijft het oordeel ongeldig maken.
 
 `redundancy_evidence` bevat alleen verwijzingen, hoogstens 5 en hoogstens 220 tekens. Een
 verwijzing is `#` met 1 tot 6 cijfers, of een commit-sha van 7 tot 40 hexadecimale tekens die het
@@ -128,7 +134,7 @@ milestone_title_exclude = "(ON-HOLD|TO-?DO|DONE)$"
 |---|---|---|
 | `milestones_only` | `true` | Alleen issues met een open milestone zijn kandidaat. Met `false` doet elk open issue mee. |
 | `wait_for_night` | `true` | Het correctievenster. Met `true` schrijft de ronde bij een doorgezet issue een `🤖 Handoff` met `when: night`, zodat de tick het pas start als het `night`-venster van `[dispatch]` begint. Met `false` zet ze alleen de status, en start de eerstvolgende tick het issue meteen, behalve bij een doorgezet geblokkeerd issue: dat krijgt altijd een `🤖 Handoff` (zonder `when: night`). |
-| `max_forwarded` | `5` | Na zoveel doorgezette issues stopt de ronde voor die repo. De rest krijgt geen marker en komt de volgende ronde aan de beurt. |
+| `max_forwarded` | `5` | Na zoveel doorgezette issues (ook een headless poort 4c) stopt de ronde voor die repo. De rest krijgt geen marker en komt de volgende ronde aan de beurt. |
 | `max_judgments` | `15` | Hoogstens zoveel oordelen per ronde en per repo, om de usage te begrenzen. Een issue met een gebroken invariant kost geen oordeel en krijgt ook na die grens zijn comment. |
 | `milestone_title_exclude` | leeg | Een Go-RE2-regex, getoetst tegen de titel van de milestone. Past hij, dan is het issue geen kandidaat, ook met `milestones_only = false`. Hoofdlettergevoelig; `(?i)` vooraan maakt hem ongevoelig. Leeg of afwezig: geen filter. |
 
@@ -198,7 +204,8 @@ ontbreekt anders.
   eerst terug op `To do`: zonder 🤖-comment start de volgende tick het anders meteen, ook buiten
   het nachtvenster. Verwijder daarna de triage-comment, en ook de `🤖 Handoff` als die er staat.
 - **Zelf oppakken:** zet eerst de status terug naar `To do`, en start dan
-  `/lighthouse-start-issue`. Anders start de dispatcher er 's nachts een run naast.
+  `/lighthouse-start-issue`. Een geparkeerd issue op `Controller` (met `blocked_issue`) pakt
+  `board-start` buiten een controller-run zelf op, zonder de status eerst terug te zetten. Anders start de dispatcher er 's nachts een run naast.
 
 ## De rem
 

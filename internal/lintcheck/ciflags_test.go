@@ -19,7 +19,7 @@ func pinned(linter string, steps ...Step) []Step {
 		install = "go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0"
 	case "shellcheck":
 		install = "curl -sSL https://github.com/koalaman/shellcheck/releases/download/v0.11.0/shellcheck-v0.11.0.linux.x86_64.tar.xz | tar xJ"
-	case "eslint":
+	case eslintLinter, biomeLinter:
 		install = "npm ci"
 	}
 	first := ghStep(install)
@@ -107,6 +107,15 @@ func TestCallsRecognition(t *testing.T) {
 		{"expo lint --help", "eslint", pinned("eslint", ghStep("npx expo lint --help")), 0, NotFound},
 		{"npm script eslint --version", "eslint", pinned("eslint", ghStep("npm run version")), 0, NotFound},
 		{"npm run lint -- --version", "eslint", pinned("eslint", ghStep("npm run lint -- --version")), 0, NotFound},
+		{"biome check", "biome", pinned("biome", ghStep("biome check .")), 1, Valid},
+		{"biome lint", "biome", pinned("biome", ghStep("biome lint .")), 1, Valid},
+		{"biome ci", "biome", pinned("biome", ghStep("biome ci .")), 1, Valid},
+		{"npx biome ci", "biome", pinned("biome", ghStep("npx biome ci .")), 1, Valid},
+		{"pnpm exec biome check", "biome", pinned("biome", ghStep("pnpm exec biome check .")), 1, Valid},
+		{"biome format is no lint call", "biome", pinned("biome", ghStep("biome format .")), 0, NotFound},
+		{"biome --version", "biome", pinned("biome", ghStep("biome --version")), 0, NotFound},
+		{"biome --help", "biome", pinned("biome", ghStep("biome --help")), 0, NotFound},
+		{"biome check --help", "biome", pinned("biome", ghStep("biome check --help")), 0, NotFound},
 		{"ruff check --help", "ruff", pinned("ruff", ghStep("ruff check --help")), 0, NotFound},
 		{"ruff check -h", "ruff", pinned("ruff", ghStep("ruff check -h")), 0, NotFound},
 		{"ruff check --show-settings", "ruff", pinned("ruff", ghStep("ruff check --show-settings")), 0, NotFound},
@@ -343,6 +352,17 @@ func TestCallsFlags(t *testing.T) {
 		{"eslint no-config-lookup without config", "eslint", run("eslint", "eslint --no-config-lookup ."), Narrowed},
 		{"eslint no-eslintrc without config", "eslint", run("eslint", "eslint --no-eslintrc ."), Narrowed},
 		{"eslint ignore-pattern is scope", "eslint", run("eslint", "eslint --ignore-pattern dist ."), Valid},
+		{"biome ci linter disabled", "biome", run("biome", "biome ci --linter-enabled=false ."), Narrowed},
+		{"biome lint only one rule", "biome", run("biome", "biome lint --only=suspicious/noDebugger ."), Narrowed},
+		{"biome check skip a rule", "biome", run("biome", "biome check --skip=style/useConst ."), Narrowed},
+		{"biome files scope is no narrowing", "biome", run("biome", "biome ci --max-diagnostics=50 src"), Valid},
+		{"biome check --write", "biome", run("biome", "biome check --write ."), Unrecognised},
+		{"biome check --fix", "biome", run("biome", "biome check --fix ."), Unrecognised},
+		{"biome check --apply", "biome", run("biome", "biome check --apply ."), Unrecognised},
+		{"biome check --apply-unsafe", "biome", run("biome", "biome check --apply-unsafe ."), Unrecognised},
+		{"biome lint --write", "biome", run("biome", "biome lint --write ."), Unrecognised},
+		{"biome lint --fix", "biome", run("biome", "biome lint --fix ."), Unrecognised},
+		{"biome check --write --unsafe", "biome", run("biome", "biome check --write --unsafe ."), Unrecognised},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -376,6 +396,8 @@ func TestCallsConfigFlagAsksTheChecker(t *testing.T) {
 		{"golangci-lint", "golangci-lint run --config=.golangci-ci.yml", ".", ".golangci-ci.yml"},
 		{"eslint", "eslint --no-config-lookup --config lax.config.js .", ".", "lax.config.js"},
 		{"eslint", "cd web && npm ci && eslint -c lax.config.js .", "web", "lax.config.js"},
+		{"biome", "biome check --config-path=lax .", ".", "lax"},
+		{"biome", "cd web && npm ci && biome ci --config-path lax .", "web", "lax"},
 	}
 	for _, c := range cases {
 		t.Run(c.script, func(t *testing.T) {
@@ -605,5 +627,27 @@ func TestGitLabInheritDefault(t *testing.T) {
 		if got := onlyVerdict(t, steps, "ruff"); got.Verdict != want {
 			t.Errorf("inherit %q: verdict %v (%s), want %v", inherit, got.Verdict, got.Reason, want)
 		}
+	}
+}
+
+// A package.json script that runs biome is followed like one that runs eslint.
+func TestCallsBiomeScript(t *testing.T) {
+	scripts := map[string]string{"check": "biome check .", "probe": "biome --version", "format": "biome format ."}
+	for _, c := range []struct {
+		script string
+		want   int
+	}{{"npm run check", 1}, {"pnpm check", 1}, {"npm run probe", 0}, {"npm run format", 0}} {
+		got := Calls(pinned("biome", ghStep(c.script)), "biome", func(string) map[string]string { return scripts }, nil, nil)
+		if len(got) != c.want {
+			t.Fatalf("%s: want %d calls, got %+v", c.script, c.want, got)
+		}
+		if c.want == 1 && got[0].Verdict != Valid {
+			t.Fatalf("%s: verdict %v (%s)", c.script, got[0].Verdict, got[0].Reason)
+		}
+	}
+	// without a lockfile install the call is Unpinned, as for eslint
+	got := Calls([]Step{ghStep("npx biome ci .")}, "biome", nil, nil, nil)
+	if len(got) != 1 || got[0].Verdict != Unpinned {
+		t.Fatalf("got %+v", got)
 	}
 }

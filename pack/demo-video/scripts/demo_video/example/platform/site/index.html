@@ -1,0 +1,99 @@
+<!doctype html>
+<!--
+  Local test page of the example platform demo: three fictional systems (form, database,
+  dashboard) as views of one page. The part after `#` picks the view and its values, for
+  example `#view=db&fte=0,6`. Every name and number on it is fictional.
+-->
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fictieve HR-omgeving</title>
+<style>
+  :root { --ink: #1b2430; --paper: #ffffff; --band: #23395d; --line: #c8d0dc; --bad: #8a1c1c; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 24px/1.4 system-ui, sans-serif; color: var(--ink); background: #eef1f5; }
+  header { background: var(--band); color: #ffffff; padding: 18px 400px 18px 280px; font-size: 28px; }
+  main { padding: 40px 400px 0 80px; }
+  section[hidden] { display: none; }
+  .card { background: var(--paper); border: 1px solid var(--line); border-radius: 8px; padding: 24px 32px; margin-bottom: 24px; }
+  label { display: block; margin: 12px 0 4px; }
+  input { font: inherit; width: 8em; padding: 6px 10px; border: 1px solid var(--line); border-radius: 4px; }
+  button { font: inherit; padding: 8px 20px; margin: 16px 12px 0 0; border-radius: 6px; border: 0; background: var(--band); color: #ffffff; }
+  table { border-collapse: collapse; background: var(--paper); }
+  th, td { border: 1px solid var(--line); padding: 10px 24px; text-align: left; }
+  .big { font-size: 64px; font-weight: 700; }
+  [role="alert"] { color: var(--bad); font-weight: 700; margin-top: 16px; }
+  [role="status"] { margin-top: 16px; font-weight: 700; }
+</style>
+</head>
+<body>
+<header id="system"></header>
+<main>
+  <section data-view="form" hidden>
+    <div class="card">
+      <div>Medewerker 100042, Fictief, B.</div>
+      <label for="fte">fte</label>
+      <input id="fte" value="1,0">
+      <div><button id="save">Opslaan</button></div>
+      <div id="saved" role="status" hidden></div>
+    </div>
+  </section>
+
+  <section data-view="db" hidden>
+    <table aria-label="medewerkers">
+      <thead><tr><th>personeelsnummer</th><th>naam</th><th>fte</th></tr></thead>
+      <tbody>
+        <tr><td>100041</td><td>Fictief, A.</td><td>1,0</td></tr>
+        <tr><td>100042</td><td>Fictief, B.</td><td id="db-fte"></td></tr>
+        <tr><td>100043</td><td>Fictief, C.</td><td>0,8</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <section data-view="dash" hidden>
+    <div class="card">
+      <div>fte van medewerker 100042</div>
+      <div class="big" data-testid="dash-fte"></div>
+      <div id="state"></div>
+      <div id="error" role="alert" hidden>Bijwerken mislukt: geen verbinding met de database</div>
+      <div><button id="refresh">Vernieuwen</button><button id="restore">Koppeling herstellen</button></div>
+    </div>
+  </section>
+</main>
+<script>
+  // The view and its values come from the part of the URL after `#`.
+  const params = new URLSearchParams(location.hash.slice(1));
+  const view = params.get("view") || "form";
+  const names = { form: "Formulier (n8n)", db: "Database (Postgres)", dash: "Dashboard (Superset)" };
+  document.getElementById("system").textContent = names[view];
+  document.querySelector(`section[data-view="${view}"]`).hidden = false;
+
+  // Form: saving shows what was stored.
+  document.getElementById("save").addEventListener("click", () => {
+    const saved = document.getElementById("saved");
+    saved.textContent = `Opgeslagen: fte ${document.getElementById("fte").value}`;
+    saved.hidden = false;
+  });
+
+  // Database: the row of the employee shows the value of the form.
+  document.getElementById("db-fte").textContent = params.get("fte") || "1,0";
+
+  // Dashboard: without the link a refresh fails; after the link is back it catches up.
+  const shown = document.querySelector('[data-testid="dash-fte"]');
+  let link = params.get("link") !== "off";
+  shown.textContent = params.get("fte") || "1,0";
+  document.getElementById("refresh").addEventListener("click", () => {
+    document.getElementById("error").hidden = link;
+  });
+  document.getElementById("restore").addEventListener("click", () => {
+    link = true;
+    document.getElementById("error").hidden = true;
+    setTimeout(() => {
+      shown.textContent = params.get("next") || shown.textContent;
+      document.getElementById("state").textContent = "Bijgewerkt";
+    }, 1500);
+  });
+</script>
+</body>
+</html>

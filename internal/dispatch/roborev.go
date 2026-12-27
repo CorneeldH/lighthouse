@@ -21,8 +21,9 @@ var (
 	hexSHA          = regexp.MustCompile(`^[0-9a-f]{7,}$`)
 )
 
-// mergeCandidate reports whether pr is open, not a draft, mergeable and green.
-func mergeCandidate(pr forge.PR) bool {
+// MergeCandidate reports whether pr is open, not a draft, mergeable and green: a PR the tick may
+// merge, so the one whose widening of [decisions] it measures.
+func MergeCandidate(pr forge.PR) bool {
 	return pr.State == "OPEN" && !pr.Draft && pr.Mergeable == "MERGEABLE" && pr.Checks == "SUCCESS"
 }
 

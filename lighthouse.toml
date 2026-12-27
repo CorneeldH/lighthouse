@@ -4,7 +4,7 @@ level = "strict"
 language = "nl"
 code_language = "en"
 code_language_paths = ["pack/**", "internal/**", "cmd/**", "tests/**", "tools/**", "docs/architecture/**"]
-code_language_exempt = ["internal/codelang/testdata/**", "tests/pack/fixtures/roborev/**", "internal/canary/testdata/code-language-check/**", "internal/canary/testdata/go-lint-gate/typecheck.go", "internal/pins/semver.go", "internal/pins/semver_test.go"]
+code_language_exempt = ["internal/codelang/testdata/**", "tests/pack/fixtures/roborev/**", "internal/canary/testdata/code-language-check/**", "internal/canary/testdata/go-lint-gate/typecheck.go", "internal/pins/semver.go", "internal/pins/semver_test.go", "pack/demo-video/scripts/demo_video/example/**", "tests/pack/demo_video/real_env/story.md"]
 
 [forge]
 kind = "github"
@@ -44,6 +44,10 @@ strategy = "docs/developer/strategie.md"
 architecture = "docs/architecture"
 specs = ".lighthouse/work/specs"
 plans = ".lighthouse/work/plans"
+retired = ["docs/developer/planning/"]
+
+[components]
+"architecture-check" = "off"
 
 [test_gate]
 # `lighthouse gate go`, gate_python.py and `lighthouse gate node` choose the Go packages, the
@@ -62,6 +66,13 @@ bot_login = "paia-bot[bot]"
 [worktree_audit]
 # entire's checkpoint refs and shadow branches (#194): no PR, never merged, never cleanable.
 protected_refs = ["entire/*"]
+
+[codex_usage]
+# Tijdelijk uit: het ChatGPT-budget gaat naar de Strix-pentest van ceferonl/polder#365.
+# Bij drempel 0 kiest `lighthouse codex-usage budget` altijd de fallback, dus Claude reviewt.
+# Terug na de pentest: haal deze tabel weg.
+review_pct_session = 0
+review_pct_week = 0
 
 [usage_guard]
 controller = true
@@ -124,6 +135,7 @@ max_judgments = 15
 kind = "plugin"
 repo = "obra/superpowers"
 version = "7.1.0"
+integration_check = true
 
 [pins.kenn-forge]
 kind = "tool"
@@ -137,6 +149,14 @@ kind = "tool"
 repo = "roborev-dev/roborev"
 version = "0.79.0"
 version_args = ["version"]
+
+# gremlins (mutatiemeting, #620) staat niet in go.mod en wordt niet gebundeld: het is een los gereedschap.
+# Installeer de release-binary (een kale `go install` geeft versie `dev`), zie docs/pins.md.
+[pins.gremlins]
+kind = "tool"
+repo = "go-gremlins/gremlins"
+version = "0.10.2"
+version_args = ["--version"]
 
 [pins.codex]
 kind = "tool"
@@ -152,6 +172,28 @@ repo = "kenn-io/agentsview"
 version = "0.52.0"
 tag_prefix = "v"
 version_url = "http://127.0.0.1:8080/api/v1/version"
+
+# otelcol-contrib draait als lokale OTel-collector (docs/install.md, OTel-collector en fan-out). Alleen de
+# tags `v<versie>` tellen; de releases-repo draagt ook `cmd/builder/v...`. Zonder binary op het PATH
+# geeft `pins check` lokaal een foutrij `is not on PATH`.
+[pins.otelcol-contrib]
+kind = "tool"
+repo = "open-telemetry/opentelemetry-collector-releases"
+version = "0.167.0"
+tag_prefix = "v"
+
+# Screenshot als bewijs voor een UI-criterium (docs/ui-evidence.md). Elke rij draait vanuit de
+# root van de werkboom; npm draait het e2e-script in web/, dus LIGHTHOUSE_BIN is relatief aan web/.
+# Een UI-rij: `env LIGHTHOUSE_BIN=../lighthouse npm --prefix web run e2e -- web/e2e/<naam>.e2e.ts`.
+[evidence]
+ui_command = "env LIGHTHOUSE_BIN=../lighthouse npm --prefix web run e2e --"
+ui_test_dir = "web/e2e/"
+ui_setup = [
+  "npm --prefix web ci",
+  "npm --prefix web run build",
+  "env CGO_ENABLED=0 go build -o lighthouse ./cmd/lighthouse",
+  "npx --prefix web playwright install chromium",
+]
 
 # Het procesverslag van lighthouse zelf (docs/report.md, docs/developer/verslag/README.md).
 [report]
@@ -180,6 +222,12 @@ cron = "0 6 1 1,4,7,10 *"
 
 [schedule.params]
 labels = ["2-area:core"]
+
+# Geplande run (docs/tick.md, *Job `coconut-audit`*): kwartaalaudit op onderdelen die niets vangen, één beslisissue.
+[[schedule]]
+name = "coconut-audit"
+job  = "coconut-audit"
+cron = "0 6 2 1,4,7,10 *"
 
 # Geplande run (docs/tick.md, *Job `reflect`*): wekelijks; leert van prompts en terugkerende
 # reviewbevindingen, één beslisissue met lessen en skill-kandidaten. Alle params op hun standaard.

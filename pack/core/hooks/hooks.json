@@ -2,6 +2,16 @@
   "hooks": {
     "PreToolUse": [
       {
+        "matcher": "Skill",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "${CLAUDE_PLUGIN_ROOT}/hooks/run.sh session-chain-check",
+            "timeout": 10
+          }
+        ]
+      },
+      {
         "matcher": "Bash",
         "hooks": [
           {
@@ -18,6 +28,11 @@
             "type": "command",
             "command": "${CLAUDE_PLUGIN_ROOT}/hooks/run.sh commit-test-gate pre",
             "timeout": 300
+          },
+          {
+            "type": "command",
+            "command": "${CLAUDE_PLUGIN_ROOT}/hooks/run.sh test-weakening-check pre",
+            "timeout": 15
           },
           {
             "type": "command",
@@ -85,6 +100,11 @@
             "type": "command",
             "command": "${CLAUDE_PLUGIN_ROOT}/hooks/run.sh commit-test-gate post",
             "timeout": 300
+          },
+          {
+            "type": "command",
+            "command": "${CLAUDE_PLUGIN_ROOT}/hooks/run.sh test-weakening-check post",
+            "timeout": 30
           }
         ]
       },
@@ -111,6 +131,11 @@
             "type": "command",
             "command": "${CLAUDE_PLUGIN_ROOT}/hooks/run.sh commit-test-gate post",
             "timeout": 300
+          },
+          {
+            "type": "command",
+            "command": "${CLAUDE_PLUGIN_ROOT}/hooks/run.sh test-weakening-check post",
+            "timeout": 30
           }
         ]
       }
@@ -126,6 +151,11 @@
           {
             "type": "command",
             "command": "${CLAUDE_PLUGIN_ROOT}/hooks/run.sh telemetry-collect-check",
+            "timeout": 10
+          },
+          {
+            "type": "command",
+            "command": "${CLAUDE_PLUGIN_ROOT}/hooks/run.sh session-chain-check",
             "timeout": 10
           }
         ]

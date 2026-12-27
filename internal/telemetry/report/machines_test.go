@@ -56,7 +56,7 @@ func foreignItems(issue int, reviewPath string) []hubsync.Item {
 				"started_at": stamp, "ended_at": stampOf(at(10))},
 			Refs: map[string]hubsync.Ref{refTraj: trajRef(issue)}},
 		{Seq: 3, Table: "usage", Source: "fx", SourceID: "u1",
-			Fields: map[string]any{colRecorded: stamp, "model": "opus", "input_tokens": 5, "output_tokens": 0, "cache_read_tokens": 0, "cache_write_tokens": 0, "cost": 3.0, "cost_kind": "estimate"},
+			Fields: map[string]any{colRecorded: stamp, "model": "opus", "input_tokens": 5, "output_tokens": 0, "cache_read_tokens": 0, "cache_write_tokens": 0, "cost": 3.0, "cost_kind": "estimate", "chain_part": ""},
 			Refs:   map[string]hubsync.Ref{refSession: sessionRef(sessionS1)}},
 		{Seq: 4, Table: tabReviewRuns, Source: "review-index", SourceID: "rr1",
 			Fields: map[string]any{colRecorded: stamp, colComponent: compPlan, colRecordPath: reviewPath, colRecordSum: "s",

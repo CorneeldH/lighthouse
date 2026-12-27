@@ -10,6 +10,9 @@
     "redundancy_evidence": {"type": "string"},
     "headless": {"type": "boolean"},
     "headless_reason": {"type": "string"},
+    "estimate_dev": {"type": "object", "additionalProperties": false, "properties": {"size": {"type": "string", "enum": ["XS", "S", "M", "L", "XL", "unknown"]}, "reason": {"type": "string"}}, "required": ["size", "reason"]},
+    "estimate_agent": {"type": "object", "additionalProperties": false, "properties": {"size": {"type": "string", "enum": ["XS", "S", "M", "L", "XL", "unknown"]}, "reason": {"type": "string"}}, "required": ["size", "reason"]},
+    "estimate_lead": {"type": "object", "additionalProperties": false, "properties": {"size": {"type": "string", "enum": ["XS", "S", "M", "L", "XL", "unknown"]}, "reason": {"type": "string"}}, "required": ["size", "reason"]},
     "design_questions": {
       "type": "array",
       "items": {
@@ -26,6 +29,7 @@
   },
   "required": [
     "route_line", "gate", "sub", "redundancy", "redundancy_issue",
-    "redundancy_evidence", "headless", "headless_reason", "design_questions"
+    "redundancy_evidence", "headless", "headless_reason", "design_questions",
+    "estimate_dev", "estimate_agent", "estimate_lead"
   ]
 }

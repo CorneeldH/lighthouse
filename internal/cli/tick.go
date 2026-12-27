@@ -38,7 +38,7 @@ import (
 // tickEnv is what tick and gather read from the machine: the environment, the path of
 // host.toml, the GitHub API root, the clock, the forge workplace, the state directory, the
 // usage meter, the meminfo file and the subprocess runner. Only tests set ForgeURL, Now,
-// Workplace, StateDir, Meter, MemInfo and Run.
+// Workplace, StateDir, Meter, MemInfo, Pressure, CPUPressure and Run.
 type tickEnv struct {
 	Getenv   func(string) string
 	HostToml string
@@ -53,6 +53,10 @@ type tickEnv struct {
 	Meter *usage.Meter
 	// MemInfo is the meminfo file of the memory brake; "" is /proc/meminfo.
 	MemInfo string
+	// Pressure is the PSI file of the memory-pressure brake; "" is /proc/pressure/memory.
+	Pressure string
+	// CPUPressure is the PSI file of the CPU-pressure brake; "" is /proc/pressure/cpu.
+	CPUPressure string
 	// Run runs git for the workplace and the sweep; nil is workplace.ExecRunner.
 	Run workplace.Runner
 	// LsRemote is the sha of refs/heads/<branch> on origin as git sees it in dir, the measure of an
@@ -231,16 +235,21 @@ func tickWith(ctx context.Context, env tickEnv, dbPath string, out, errOut io.Wr
 	}
 	defer func() { _ = lock.Close() }()
 
+	// Before LoadDispatch: a host.toml it refuses must still leave the marker for the runs.
+	codexFailed := syncCodexLimits(env, errOut)
 	cfg, err := hostconfig.LoadDispatch(env.HostToml)
 	if err != nil {
 		return err
 	}
 	loaded := repoconfig.LoadAll(cfg.Repos)
+	// Before the gather: a run this tick starts must find the name list copy of its repo.
+	srMissing, srFailed := syncSensitiveRefsLists(env, loadedRepos(loaded), errOut)
 	forges, err := openForges(ctx, env, loaded)
 	if err != nil {
 		return fmt.Errorf("tick: %w", err)
 	}
 	warnNoRepos(env, cfg, errOut)
+	warnOtelCollector(env, errOut)
 	if dbPath == "" {
 		if dbPath, err = store.DefaultPath(); err != nil {
 			return err
@@ -262,12 +271,13 @@ func tickWith(ctx context.Context, env tickEnv, dbPath string, out, errOut io.Wr
 	pushUsage(ctx, env, errOut)
 
 	g := gatherRepos(ctx, env, st.DB, cfg, facts, loaded, forges, errOut)
+	markSensitiveRefs(g.gathered, srMissing)
 	planFailed := planSchedules(ctx, env, st.DB, cfg, g.ticked, g.gathered, errOut)
 	res, failed, err := decideAndApply(ctx, env, st.DB, cfg, facts, g.ticked, g.gathered, errOut)
 	if err != nil {
 		return err
 	}
-	failed = failed || planFailed || faultFailed
+	failed = failed || planFailed || faultFailed || codexFailed || srFailed
 	if saveRunViews(ctx, env, st.DB, g.viewed, errOut) {
 		failed = true
 	}
@@ -350,15 +360,15 @@ func gatherRepos(ctx context.Context, env tickEnv, db *sql.DB, cfg hostconfig.Di
 		g.checked = append(g.checked, checkedRepo{repo: repo, pre: *pre})
 		g.docs = append(g.docs, newTickRepoDoc(l, in != nil, nil))
 		if in != nil {
-			// A push by hand that could not be checked must be checked again: no saved fingerprint.
-			g.gathered = append(g.gathered, gatheredRepo{repo: repo, in: *in, fp: fp, hold: pre.PushedIncomplete})
+			// What this tick could not check or read must be tried again: no saved fingerprint.
+			g.gathered = append(g.gathered, gatheredRepo{repo: repo, in: *in, fp: fp, hold: mustRegather(*pre, *in)})
 		}
 	}
 	return g
 }
 
 // runTickTail runs what follows the run views: the collection of transcripts, the version
-// changes, the pack upgrades, the repo sweeps and the node sweeps. A failed step never holds the next back: it only
+// changes, the pack upgrades, the wait dates, the repo sweeps and the node sweeps. A failed step never holds the next back: it only
 // turns the tick red, which failed reports.
 func runTickTail(ctx context.Context, env tickEnv, db *sql.DB, cfg hostconfig.Dispatch, loaded []repoconfig.Loaded, g tickGather, errOut io.Writer) (failed bool) {
 	// The transcripts of runs go first: the sweeps remove the workspaces and mirrors they come from.
@@ -374,6 +384,9 @@ func runTickTail(ctx context.Context, env tickEnv, db *sql.DB, cfg hostconfig.Di
 		failed = true
 	}
 	if proposePackUpgrades(ctx, env, loadedRepos(loaded), g.ticked, errOut) {
+		failed = true
+	}
+	if sweepWaitDates(ctx, env, loadedRepos(loaded), g.ticked, errOut) {
 		failed = true
 	}
 	if sweepRepos(ctx, env, db, cfg, g.ticked, g.checked, errOut) {
@@ -435,9 +448,32 @@ func oneLine(err error) string {
 	return strings.ReplaceAll(strings.TrimSpace(err.Error()), "\n", "; ")
 }
 
+// mustRegather reports a gather the next tick must repeat although its precheck may not change:
+// a push by hand that could not be checked (dispatch.Pre.PushedIncomplete), a [decisions] that
+// could not be read (dispatch.RepoInput.DecisionsErr) or a PR whose widening could not be measured
+// (forge.PR.WideningUnknown). Decide holds the routes these touch this tick, and none of them is
+// in the fingerprint, so a saved fingerprint would keep the repo not due.
+func mustRegather(pre dispatch.Pre, in dispatch.RepoInput) bool {
+	if pre.PushedIncomplete || in.DecisionsErr != "" {
+		return true
+	}
+	unknown := func(pr forge.PR) bool { return pr.WideningUnknown }
+	for _, it := range in.Snapshot.Items {
+		if slices.ContainsFunc(it.PRs, unknown) {
+			return true
+		}
+	}
+	for _, prs := range in.Snapshot.ScheduledPRs {
+		if slices.ContainsFunc(prs, unknown) {
+			return true
+		}
+	}
+	return false
+}
+
 // gatheredRepo is a repo whose full gather ran in this tick, with its precheck fingerprint.
-// hold keeps its tick state from being saved: its planner failed, or a push by hand could not be
-// checked (dispatch.Pre.PushedIncomplete), so the next tick must gather again.
+// hold keeps its tick state from being saved: the gather must be repeated (mustRegather), so the
+// next tick gathers again.
 type gatheredRepo struct {
 	repo repoconfig.Repo
 	in   dispatch.RepoInput
@@ -499,7 +535,10 @@ func saveRunView(ctx context.Context, env tickEnv, db *sql.DB, cr checkedRepo, p
 	if err != nil {
 		return err
 	}
-	return dispatch.SaveRunView(ctx, db, cr.repo.Slug, dispatch.RunViews(cr.pre, open, briefs), env.now())
+	if err := dispatch.SaveRunView(ctx, db, cr.repo.Slug, dispatch.RunViews(cr.pre, open, briefs), env.now()); err != nil {
+		return err
+	}
+	return dispatch.SaveWaiting(ctx, db, cr.repo.Slug, dispatch.WaitingViews(cr.pre, open), env.now())
 }
 
 // sweepRepos runs workplace.Sweep for each repo: the workspaces of issues the controller no
@@ -573,8 +612,8 @@ func sweepOne(ctx context.Context, env tickEnv, db *sql.DB, cfg hostconfig.Dispa
 
 // decideAndApply decides once over the gathered repos and applies the actions. Each deferral
 // gets a deferred line on errOut, each repo with a failed action an apply line. It saves the
-// fingerprint of a repo only when none of its actions was deferred or failed and its planner did
-// not fail (gatheredRepo.hold), so the next tick tries again (spec §3 step 2), and replaces the deferred rows of each gathered repo with the
+// fingerprint of a repo only when none of its actions was deferred or failed and its gather need
+// not be repeated (gatheredRepo.hold), so the next tick tries again (spec §3 step 2), and replaces the deferred rows of each gathered repo with the
 // deferrals of Decide. forges holds the forge of each gathered repo. failed reports an apply
 // line or a state that was not saved. res is the result of apply, empty without a gathered repo.
 func decideAndApply(ctx context.Context, env tickEnv, db *sql.DB, cfg hostconfig.Dispatch, facts hostFacts, forges map[string]forge.Forge,
@@ -678,12 +717,14 @@ func applyActions(ctx context.Context, env tickEnv, db *sql.DB, cfg hostconfig.D
 	// Apply's joined error is dropped on purpose: the same errors are in res.Failed, per
 	// repo: the callers write their apply lines from it, and tick decides which fingerprints
 	// it saves.
+	judges := env.judgesOf(cfg)
 	res, _ := dispatch.Apply(ctx, dispatch.Env{
-		DB:           db,
-		Forge:        func(slug string) forge.Forge { return forges[slug] },
-		Workplace:    func(slug, node, profile string) workplace.Workplace { return places(repos[slug], node, profile) },
-		Run:          env.runner(),
-		MCPConfig:    func(profile string) string { return cfg.Profiles[profile].MCPConfig },
+		DB:             db,
+		Forge:          func(slug string) forge.Forge { return forges[slug] },
+		Workplace:      func(slug, node, profile string) workplace.Workplace { return places(repos[slug], node, profile) },
+		Run:            env.runner(),
+		MCPConfig:      func(profile string) string { return cfg.Profiles[profile].MCPConfig },
+		PermissionMode: permissionModeOf(cfg), MemoryMaxGB: cfg.MemoryMaxGB,
 		ScheduledJob: scheduledJob(env, db, cfg, forges, repos),
 		Remote:       scheduledRemote(env, dir, repos),
 		RoundLimit:   func(slug string) string { return repos[slug].Controller.AtRoundLimit },
@@ -694,16 +735,21 @@ func applyActions(ctx context.Context, env tickEnv, db *sql.DB, cfg hostconfig.D
 		RemoveMarker: func(session, key string) error {
 			return env.removeMarker(ctx, cfg, markerDirs, markerNode[session], session, key)
 		},
-		MaxWait:        cfg.MaxWait,
-		Now:            env.now,
-		NewSession:     runs.NewSessionID,
-		Log:            prefixed{errOut},
-		Getenv:         env.Getenv,
-		TokenEnv:       func(slug string) string { return tokenEnvName(repos[slug]) },
-		TokenEnvs:      tokenEnvs(cfg),
-		StartPusher:    env.startPusher(dir),
-		RepoDir:        func(slug string) string { return repos[slug].Dir },
-		ClassifyAnswer: env.lazyClassifier(),
+		MaxWait:         cfg.MaxWait,
+		Now:             env.now,
+		NewSession:      runs.NewSessionID,
+		Log:             prefixed{errOut},
+		Getenv:          env.Getenv,
+		TokenEnv:        func(slug string) string { return tokenEnvName(repos[slug]) },
+		TokenEnvs:       tokenEnvs(cfg),
+		StartPusher:     env.startPusher(dir),
+		RepoDir:         func(slug string) string { return repos[slug].Dir },
+		ClassifyAnswer:  env.lazyClassifier(),
+		JudgeQuestion:   judges.question,
+		JudgeResume:     judges.resume,
+		JudgeAdopt:      judges.adopt,
+		JudgePermission: judges.permission,
+		JudgeDesign:     judges.design,
 		WorkPaths: func(slug string) dispatch.WorkPaths {
 			return dispatch.WorkPaths{Specs: repos[slug].SpecsDir, Plans: repos[slug].PlansDir}
 		},
@@ -782,6 +828,9 @@ func gatherRepo(ctx context.Context, env tickEnv, db *sql.DB, cfg hostconfig.Dis
 	if ri.IdleTicks, err = dispatch.LoadIdle(ctx, db, repo.Slug); err != nil {
 		return nil, "", &pre, err
 	}
+	env.withDecisions(ctx, cfg, repo, &ri, errOut)
+	env.withWidening(ctx, cfg, repo, &ri, errOut)
+	withFailedJobs(ctx, rf.Forge, repo, &ri, errOut)
 	_, _ = fmt.Fprintf(errOut, "lighthouse: gathered %s: %d items (%s)\n", repo.Slug, len(ri.Snapshot.Items), reason)
 	return &ri, fp, &pre, nil
 }
@@ -957,7 +1006,7 @@ func (m *runProbe) investigation(ctx context.Context, r runs.OpenRun) (*dispatch
 }
 
 // measure reads the sessions of the run's workspace, its transcript when the workplace has
-// one and its permission note (permission). A workspace the workplace no
+// one, its permission note (permission) and its other notes (notes). A workspace the workplace no
 // longer knows is Gone, not an error. measured says whether stand holds the stand of the
 // session whose key the run recorded.
 func (m *runProbe) measure(ctx context.Context, r runs.OpenRun) (stand workplace.Stand, measured bool, s dispatch.RunState, err error) {
@@ -984,10 +1033,55 @@ func (m *runProbe) measure(ctx context.Context, r runs.OpenRun) (stand workplace
 	if s.Permission, err = m.permission(ctx, r); err != nil {
 		return 0, false, dispatch.RunState{}, err
 	}
-	if s.PostFailed, err = m.postFailed(ctx, r); err != nil {
+	s.Unit = m.unit(ctx, r, s.Gone)
+	s.NoSession = noRunningSession(s.Unit, sessions)
+	if err = m.notes(ctx, r, &s); err != nil {
 		return 0, false, dispatch.RunState{}, err
 	}
 	return stand, measured, s, nil
+}
+
+// notes reads the notes the session of r left for the controller besides its permission note:
+// the post-failed note (postFailed) and the note of its forge guard (sensitiveRefs).
+func (m *runProbe) notes(ctx context.Context, r runs.OpenRun, s *dispatch.RunState) (err error) {
+	if s.PostFailed, err = m.postFailed(ctx, r); err != nil {
+		return err
+	}
+	s.SensitiveRefs, err = m.sensitiveRefs(r)
+	return err
+}
+
+// sensitiveRefs is the note the forge guard of the run's session wrote when it refused a write,
+// nil without one. Only a run on this host is read: the node API carries no such note, and Decide
+// starts no run on a node while the component is on (holdSensitiveRefs).
+func (m *runProbe) sensitiveRefs(r runs.OpenRun) (*dispatch.SensitiveRefs, error) {
+	if r.Node != "" || r.SessionID == "" {
+		return nil, nil
+	}
+	return dispatch.ReadSensitiveRefs(m.stateDir, r.SessionID)
+}
+
+// noRunningSession reports whether the forge names no session that is still working or waiting.
+// Only a shared unit (software profile) needs it, and its sessions read held: a failed read never
+// gets here. A run without such a unit leaves it false (#1207).
+func noRunningSession(u *workplace.UnitState, sessions []workplace.Session) bool {
+	return u != nil && u.Shared &&
+		!slices.ContainsFunc(sessions, func(ses workplace.Session) bool { return ses.Stand() != workplace.Done })
+}
+
+// unit is the state of the run's process unit, nil when it is not measurable: a workplace without
+// units, a gone workspace, a run on a node, or a read that failed. A failed read never says
+// "gone": the run then stays as it was, and only the time rules apply.
+func (m *runProbe) unit(ctx context.Context, r runs.OpenRun, gone bool) *workplace.UnitState {
+	ur, ok := m.w.(workplace.UnitReader)
+	if !ok || gone || r.Node != "" || r.WorkplaceSession == "" {
+		return nil
+	}
+	st, err := ur.Unit(ctx, r.WorkspaceID)
+	if err != nil {
+		return nil
+	}
+	return &st
 }
 
 // postFailed is the post-failed note of the run, nil without one. It reads like permission: on a
@@ -1163,4 +1257,9 @@ func cloneProblem(ctx context.Context, env tickEnv, cfg hostconfig.Dispatch, rep
 		return "could not check the kenn-forge clone: " + oneLine(err)
 	}
 	return msg
+}
+
+// permissionModeOf is the permission_mode of a profile of cfg; an unknown profile is "" (auto).
+func permissionModeOf(cfg hostconfig.Dispatch) func(profile string) string {
+	return func(profile string) string { return cfg.Profiles[profile].PermissionMode }
 }

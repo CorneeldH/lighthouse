@@ -21,13 +21,15 @@ commit, PR bodies with evidence and, with `codex`, adversarial reviews.
 | `superpowers` (Claude Code plugin) | core, expo | the steps the skills hand off: worktrees, brainstorming, plans, debugging | The skills cannot hand off; `/lighthouse-start-issue` loses its worktree, spec and plan steps. |
 | `codex` (optional) | core | adversarial reviews by another model family; `lighthouse usage codex` | `/lighthouse-review-spec` and `/lighthouse-review-plan` stop with `CODEX_MISSING`. |
 | `roborev` (optional) | core | the local review `/lighthouse-write-pr` runs itself when `[review] roborev = "local"` ([Opt-in: roborev](install.md#opt-in-roborev)) | Optional. Without it the review is skipped (`geen roborev of codex op PATH`) and the PR body says so; nothing else breaks. |
-| `uv` | python | `ruff-format-check`, `ty-gate`, `python-imports-gate` (deptry), the test gate `uv run pytest -q` | `ty-gate` and `python-imports-gate` report `COULD NOT CHECK`; `ruff-format-check` falls back to `ruff` on the `PATH`, else blocks with `COULD NOT CHECK`. The test gate `uv run pytest -q` cannot start: `commit-test-gate` reports `COULD NOT CHECK` and blocks the commit. |
+| `uv` | python, demo-video | `ruff-format-check`, `ty-gate`, `python-imports-gate` (deptry), the test gate `uv run pytest -q` (through `python3 .lighthouse/scripts/gate_python.py`) | `ty-gate` and `python-imports-gate` report `COULD NOT CHECK`; `ruff-format-check` falls back to `ruff` on the `PATH`, else blocks with `COULD NOT CHECK`. The test gate `uv run pytest -q` cannot start: `commit-test-gate` reports `COULD NOT CHECK` and blocks the commit. |
+| `ffmpeg`, `ffprobe` | demo-video | the engine of the `demo-video` skill: mixing the voice, subtitles and the AI label into the video, measuring it | `check` and `build` report that they cannot run (exit 3); no video is made. Only whoever installs `--pack demo-video` needs them. |
 | `go` | go | `go-lint-gate`, `go-imports-gate` (`go mod tidy -diff`) | `go-lint-gate` and `go-imports-gate` report `COULD NOT CHECK` at Stop; nothing was checked. |
 | `gofmt` | go | `gofmt-check` after every edit | `gofmt-check` blocks with `COULD NOT CHECK`. |
 | `golangci-lint` | go | `go-lint-gate` | `go-lint-gate` reports `COULD NOT CHECK` at Stop; nothing was linted. |
-| `npx` | node | `node-imports-gate` (knip), `node-complexity-gate` (eslint) | `node-imports-gate` and `node-complexity-gate` report `COULD NOT CHECK` at Stop; nothing was checked. |
+| `npx` | node | `node-imports-gate` (knip) | `node-imports-gate` reports `COULD NOT CHECK` at Stop; nothing was checked. |
 | `node` | node | the test gate `lighthouse gate node` | `lighthouse gate node` reports `COULD NOT CHECK` (exit 3); with 3 in `unchecked_exit_codes` the gate reports the commit as not tested. |
 | `npm` | node | the web checks of `lighthouse gate node` (`npm run …`) | As for `node`. |
+| `node` and `npm` (complexity) | node | `node-complexity-gate`: measures with its own pinned eslint, installed once into the lighthouse cache directory (`$XDG_CACHE_HOME/lighthouse` when that is an absolute path, else `~/.cache/lighthouse`, under `node-measure/`) with `npm ci --include=dev --ignore-scripts`; needs no eslint or `npm ci` in your repo | `node-complexity-gate` reports `COULD NOT CHECK` at Stop, with the reason (no `node`, no `npm`, install failed); nothing was measured. |
 | `osv-scanner` | go, python, node, expo | `vuln-scan`, the scan for vulnerable dependencies | The scan reports `COULD NOT CHECK`; no dependency was checked. |
 | `pwsh` | powershell | `powershell-lint-check` runs PSScriptAnalyzer in it | `powershell-lint-check` blocks with `COULD NOT CHECK` on every `.ps1` or `.psm1` file you edit. |
 | `PSScriptAnalyzer` (PowerShell module) | powershell | the rules of `powershell-lint-check` | As for `pwsh`. Install it with `Install-Module PSScriptAnalyzer -Scope CurrentUser` (or `-Scope AllUsers`, which needs admin rights); the hook sees either. |
@@ -139,6 +141,12 @@ and goes on (see [Requirements](#requirements)).
 - `lighthouse init --upgrade` replaces what an earlier `init` installed. A second `init`
   without `--upgrade` refuses. A unit you changed locally makes the whole run refuse, and nothing
   is written, unless you add `--force`.
+- `lighthouse init --local` installs without a trace in `git status`: the lighthouse block goes
+  to `CLAUDE.local.md`, the hooks to `.claude/settings.local.json`, and everything else is
+  excluded through `.git/info/exclude`. It writes no workflows, seeds or forge settings, refuses
+  with `--labels`, `--create-labels` or `--direction`, and does not convert a normal install.
+  Not yet covered: new linked worktrees, Codex and OpenCode. See
+  [local mode](architecture/init.md).
 - `lighthouse init --upgrade --audit` also shows the agent-audit summary that the first `init`
   shows after it wrote: conflicts between your hooks and permissions and lighthouse's, and
   project hooks that may do what a lighthouse hook does. It changes nothing; see
@@ -321,7 +329,7 @@ command = "<your test command>"
 | `forge.repo` | `owner/name` on GitHub, `group/subgroup/name` on GitLab. |
 | `forge.host` | The hostname of a self-hosted GitLab. `lighthouse init --forge-host <host>` writes it. |
 | `forge.default_branch` | The branch nothing lands on directly; default `main`. |
-| `test_gate.command` | What `commit-test-gate` runs before every commit. An empty `command = ""` turns the gate off. The `python` package sets `uv run pytest -q`. |
+| `test_gate.command` | What `commit-test-gate` runs before every commit. An empty `command = ""` turns the gate off. The `python` package sets `python3 .lighthouse/scripts/gate_python.py -- uv run pytest -q`. |
 | `paths.specs`, `paths.plans` | Where specs and plans go. `lighthouse init` sets them to `.lighthouse/work/specs` and `.lighthouse/work/plans` (git-ignored work files); without the keys the built-in defaults `docs/developer/planning/specs` and `docs/developer/planning/plans` apply (a repo that never upgraded). |
 | `worktree.root` | The folder the worktrees live in; default `.claude/worktrees`. Relative, it is read from the main checkout; absolute (a leading `/`, a drive such as `C:/`), it may lie outside the repository, also in a path with spaces. See [Where the worktrees live](#where-the-worktrees-live). |
 | `forge.board` | Optional: a GitHub Project board the skills move issues on. |
@@ -329,7 +337,7 @@ command = "<your test command>"
 
 `[forge.board]` is not in the example. When you add it, it needs `project_number`, `project_id`,
 `status_field_id`, and `status_options` with an option ID for each of `To do`, `In progress`
-and `Done`. `On hold` is no longer needed: parking is `To do` plus the `blocked_issue` label.
+and `Done`. `On hold` is no longer needed: parking is the `blocked_issue` label on `Controller`.
 See [Opt-in: the board](install.md#opt-in-the-board) for how to look up the IDs.
 
 ### Labelstatus instead of a board

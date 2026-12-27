@@ -83,7 +83,10 @@ starten. Het contract:
   (`start` of `resume`), `profile`, `args`, `env`, `unset` (alleen als er iets in staat), `created_at`
   (RFC 3339, UTC).
 - **`args`**, in deze volgorde:
-  1. `--permission-mode auto`
+  1. `--permission-mode auto`, of `--permission-mode bypassPermissions` als het profiel van de run
+     `permission_mode = "bypassPermissions"` zet (zie [tick.md](tick.md)). Alleen een issue-run zonder
+     weigerlijst krijgt die mode; een onderzoeksrun en een geplande run blijven `auto`. De drager
+     weigert een andere waarde en `bypassPermissions` samen met een weigerlijst.
   2. `--strict-mcp-config` (staat in elke run)
   3. `--allowedTools=Read(~/.claude/plugins/cache/**)` (staat in elke run). Een skill leest zijn eigen
      referentiebestanden uit de plugin-cache, buiten de worktree. In `auto` kan de classifier die `Read`
@@ -95,6 +98,23 @@ starten. Het contract:
   7. `--model sonnet`, alleen op de native lane
   8. de prompt als laatste argument. Hij mag niet met `-` beginnen (claude zou hem als vlag lezen) en
      geen NUL-byte bevatten; anders weigert `Spawn`.
+- **De dialoog "Teach auto mode about your environment?" staat niet in `args`, maar in
+  `.claude/settings.json` (#1196).** Claude Code opent die dialoog in een sessie met
+  `--permission-mode auto` zolang `skillOverrides["auto-mode-setup"]` niet `"off"` is en
+  `autoMode.environment` leeg is. Een controller-run kan hem niet beantwoorden: de sessie
+  verwerkt geen meldingen zolang hij openstaat, een subagent-rapport blijft in de wachtrij en de tick
+  ziet een stille sessie tot `max_wait`. Een tweede `--settings` in `args` kan de sleutel niet
+  meegeven: Claude Code 2.1.332 gebruikt van meerdere `--settings` alleen de laatste (proef: een
+  SessionStart-hook in de eerste schreef met één `--settings` een marker en met twee niet), zodat de
+  hooks uit de `--settings` van het doel verloren gaan. De `args` blijven dus ongewijzigd, en `init`
+  zet de sleutel in `.claude/settings.json`; de run start in de worktree en leest hem daar.
+  - **Gevolg:** de dialoog blijft ook weg voor een gebruiker van de repo. Wie hem voor zichzelf
+    terug wil, zet in `.claude/settings.local.json` (gitignored)
+    `{"skillOverrides": {"auto-mode-setup": "on"}}`. Dat wint van de projectwaarde, en de andere
+    sleutels van `skillOverrides` blijven (proef met Claude Code 2.1.332).
+  - **Bestaande waarde wint:** `init` zet de sleutel alleen als hij ontbreekt; een waarde die het
+    project al heeft, ook `"on"`, en andere sleutels onder `skillOverrides` blijven staan. De sleutel
+    staat in `settings_keys` van `created.toml`, zodat `uninstall` hem weer weghaalt.
 - **`env`:** precies `LIGHTHOUSE_CONTROLLER_RUN` (de session-id van de run) en `LIGHTHOUSE_STATE_DIR`. Met die twee schrijft de hook
   `permission-check` een permissie-prompt van de sessie naar `<statemap>/runs/<sessie>/permission.json`;
   de tick leest dat bestand (zie *Afloop* in [tick.md](tick.md)).
@@ -112,6 +132,16 @@ starten. Het contract:
 - **Geen isolatie van credentials op de lokale werkplek.** `env -u` haalt alleen de variabelen weg. De
   agent draait als dezelfde gebruiker als de tick: wat die gebruiker kan lezen (de `hosts.yml` van
   `gh`, git-credentials, `/proc` van andere processen) kan de agent ook lezen.
+- **`bypassPermissions` is een opt-in met een risico (#1098).** De mode slaat de classifier en de gewone
+  permissieprompts over. Deny-regels (die uit de settings; of `--disallowedTools` onder bypass weigert is niet bewezen, dus de drager combineert bypass nooit met een weigerlijst: `NewCarrier` weigert dat, zie `internal/workplace/carrier.go` en het commentaar bij de onderzoeksrun in `internal/dispatch/apply.go`), expliciete ask-regels, weigeringen door hooks en het verwijderen
+  van kritieke paden gelden nog steeds, en sommige daarvan vragen nog om toestemming; de detectie via
+  `permission-check` blijft dus nodig. `--tools` blijft de grens, en verder kan de run alles wat de
+  tick-gebruiker kan. Onder `workplace = "local"` is een profiel geen container: de lokale werkplek
+  leest het profiel niet en start `claude -p` direct op de host, dus daar zegt `bypassPermissions` niets
+  over isolatie. De Dependabot-herstelrun (`/lighthouse-fix-pr` op een `dependabot/*`-branch) loopt ook in `bypassPermissions` op een bypass-profiel; die run verwerkt code van derden, waar de classifier de laatste bescherming tegen prompt-injectie was, dus gebruik er een apart profiel voor als dat ertoe doet. Claude Code weigert de mode als root. Lighthouse controleert dat niet zelf: de agent
+  start niet en laat geen sessie achter, en regel 15 (*start onzeker: geen sessie gevonden*, zie
+  [tick.md](tick.md)) geeft de run pas na `max_wait` terug, en `retry` herhaalt dat. Wie dat
+  diagnosticeert, kijkt dus eerst of de agent als root draait.
 - **Nooit een token.** De drager heeft er geen veld voor en `env` bevat er geen. Het forge-token blijft
   in `[dispatch.forge] token_file` en wordt per verzoek gelezen.
 - **Het target verbruikt de drager** en voert precies `args` uit, niets toevoegen of weglaten.

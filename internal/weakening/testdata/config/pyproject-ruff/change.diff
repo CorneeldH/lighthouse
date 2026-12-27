@@ -1,0 +1,6 @@
+diff --git a/pyproject.toml b/pyproject.toml
+index fc7cc51ab..d3abf0941 100644
+--- a/pyproject.toml
++++ b/pyproject.toml
+@@ -7 +6,0 @@ select = ["E"]
+-ignore = ["E501"]

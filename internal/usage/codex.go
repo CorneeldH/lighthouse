@@ -91,10 +91,19 @@ func ReadCodex(ctx context.Context) (CodexState, error) {
 	if err != nil {
 		return CodexState{}, err
 	}
-	if cfg, err := LoadBudgetConfig(); err == nil {
-		r.Timeout = cfg.Timeout
-	}
+	r.Timeout = configuredTimeout()
 	return r.Read(ctx)
+}
+
+// configuredTimeout is the time per home from the repo config, or the default when the config
+// cannot be read. An unreadable host limit does not matter here: the repo timeout stands.
+func configuredTimeout() time.Duration {
+	cfg, err := LoadBudgetConfig()
+	var hostErr *HostLimitError
+	if err == nil || errors.As(err, &hostErr) {
+		return cfg.Timeout
+	}
+	return codexTimeout
 }
 
 // ReadCodexStrict is ReadCodex for `codex-usage`: timeout is the time per home, and an

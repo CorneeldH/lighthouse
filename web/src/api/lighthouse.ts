@@ -16,6 +16,8 @@ export type GroupBySeverity = {[key: string]: number};
 export interface Group {
   active: Measure;
   adopted: Measure;
+  adopted_realized: Measure;
+  adopted_unknown: Measure;
   by_severity: GroupBySeverity;
   cost: Measure;
   cost_kind: string;
@@ -27,6 +29,7 @@ export interface Group {
   questions: Measure;
   recovered: Measure;
   recovery_items: Measure;
+  review_cost: Measure;
   reviews: number;
   trajectories: number;
   undecided: number;
@@ -79,6 +82,24 @@ export interface BrakeSeenRequest {
      * @minimum 1
      */
   id: number;
+}
+
+/**
+ * @nullable
+ */
+export type PRInfo = {
+  number: number;
+  state: string;
+  url: string;
+} | null;
+
+export interface BranchState {
+  ahead: number;
+  exists: boolean;
+  name: string;
+  pack_ok: boolean;
+  pack_reason: string;
+  pr: PRInfo | null;
 }
 
 export interface Leftover {
@@ -346,6 +367,14 @@ export interface Failure {
   slot: string;
 }
 
+export interface Finding {
+  fix: string;
+  issue: number;
+  reason: string;
+  repo: string;
+  rule: string;
+}
+
 export interface Flag {
   name: string;
   value: boolean;
@@ -357,6 +386,11 @@ export interface HealthOutputBody {
   version: string;
 }
 
+export interface HiddenCount {
+  count: number;
+  repo: string;
+}
+
 export type HubLevelReportCounts = {[key: string]: {[key: string]: number}};
 
 export interface HubLevelReport {
@@ -365,11 +399,141 @@ export interface HubLevelReport {
   machines: MachineSeen[] | null;
 }
 
+export interface InboxActionResult {
+  posted: boolean;
+  url: string;
+}
+
+export interface InboxAnswerRequest {
+  /**
+     * 0-based option index per sub-question
+     * @nullable
+     */
+  choice?: number[] | null;
+  /** confirms an answer that grants rights */
+  confirm?: boolean;
+  /** the answer of a question without options */
+  free?: string;
+  /** @minimum 1 */
+  issue: number;
+  /**
+     * comment id of the open question the page showed
+     * @minimum 1
+     */
+  question_id: number;
+  /**
+     * slug of the repo of the issue
+     * @minLength 1
+     */
+  repo: string;
+}
+
+export interface InboxRole {
+  login: string;
+  ok: boolean;
+  reason: string;
+}
+
+export interface Unchecked {
+  reason: string;
+  repo: string;
+  rule: string;
+}
+
+export interface InboxMilestone {
+  /** @nullable */
+  dod: string[] | null;
+  number: number;
+  repo: string;
+  title: string;
+  url: string;
+}
+
+export interface InboxConfirm {
+  pr: number;
+  sha: string;
+}
+
+export interface InboxItem {
+  answer_url: string;
+  blocked: boolean;
+  /** @nullable */
+  blocked_by: Blocker[] | null;
+  confirm?: InboxConfirm;
+  need: string;
+  number: number;
+  /** @nullable */
+  options: (string[] | null)[] | null;
+  prio_weight: number;
+  question: string;
+  question_id: number;
+  repo: string;
+  returned: string;
+  title: string;
+  url: string;
+}
+
+export type SourceStatusState = typeof SourceStatusState[keyof typeof SourceStatusState];
+
+
+export const SourceStatusState = {
+  off: 'off',
+  failed: 'failed',
+  loading: 'loading',
+  ready: 'ready',
+} as const;
+
+export interface SourceStatus {
+  built_at?: string;
+  error?: string;
+  refreshing: boolean;
+  slug: string;
+  state: SourceStatusState;
+}
+
+export interface InboxBody {
+  answer_role?: InboxRole;
+  /** @nullable */
+  contradictions: Finding[] | null;
+  /** @nullable */
+  contradictions_unchecked: Unchecked[] | null;
+  /** @nullable */
+  empty_milestones: InboxMilestone[] | null;
+  /** @nullable */
+  needs_action: InboxItem[] | null;
+  /** @nullable */
+  needs_session: InboxItem[] | null;
+  /** @nullable */
+  needs_session_hidden: HiddenCount[] | null;
+  /** @nullable */
+  sources: SourceStatus[] | null;
+}
+
+export interface InboxDoneRequest {
+  /** @minimum 1 */
+  issue: number;
+  /**
+     * comment id of the open question; 0 or absent reports the needs_action label done
+     * @minimum 0
+     */
+  question_id?: number;
+  /**
+     * slug of the repo of the issue
+     * @minLength 1
+     */
+  repo: string;
+}
+
 export interface MilestoneRef {
   number: number;
   state: string;
   title: string;
   url: string;
+}
+
+export interface Wait {
+  date: string;
+  form: string;
 }
 
 export interface Issue {
@@ -380,12 +544,14 @@ export interface Issue {
   labels: string[] | null;
   milestone?: MilestoneRef;
   number: number;
+  open_pr: boolean;
   open_question: boolean;
   prio_weight: number;
   question_need: string;
   status: string;
   title: string;
   url: string;
+  wait?: Wait;
 }
 
 export interface LevelLogOutputBody {
@@ -463,12 +629,21 @@ export interface Milestone {
   url: string;
 }
 
+export interface Rights {
+  pr: number;
+  sha: string;
+}
+
 export interface Question {
   answer_url: string;
+  id: number;
   need: string;
   number: number;
+  /** @nullable */
+  options: (string[] | null)[] | null;
   question: string;
   repo: string;
+  rights?: Rights;
   title: string;
   url: string;
 }
@@ -521,6 +696,14 @@ export interface Repo {
   slug: string;
 }
 
+export interface RepoRequest {
+  /**
+     * repository slug owner/name
+     * @minLength 1
+     */
+  repo: string;
+}
+
 export interface SourceReport {
   session: WindowReport;
   week: WindowReport;
@@ -545,14 +728,27 @@ export interface Run {
   state: string;
 }
 
+export interface Waiting {
+  issue: number;
+  /** @nullable */
+  numbers: number[] | null;
+  on: string;
+  repo: string;
+}
+
 export interface Result {
   /** @nullable */
   repos: Repo[] | null;
   /** @nullable */
   runs: Run[] | null;
+  /** @nullable */
+  sources: SourceStatus[] | null;
+  /** @nullable */
+  waiting: Waiting[] | null;
 }
 
 export interface Returned {
+  needs: string;
   number: number;
   reason: string;
   repo: string;
@@ -563,6 +759,20 @@ export interface Returned {
 export interface ReturnedBody {
   /** @nullable */
   returned: Returned[] | null;
+}
+
+export interface Row {
+  active: unknown;
+  /** @nullable */
+  choices: string[] | null;
+  cli: string;
+  editable: boolean;
+  key: string;
+  kind: string;
+  layer: string;
+  proposed: unknown;
+  reason: string;
+  state: string;
 }
 
 export interface RunView {
@@ -585,12 +795,24 @@ export interface RunView {
   workspace_id: string;
 }
 
+export interface WaitingView {
+  at: string;
+  issue: number;
+  /** @nullable */
+  numbers: number[] | null;
+  on: string;
+  repo: string;
+  title: string;
+}
+
 export interface RunsOutputBody {
   /** @nullable */
   deferred: DeferredView[] | null;
   night: string;
   /** @nullable */
   runs: RunView[] | null;
+  /** @nullable */
+  waiting: WaitingView[] | null;
   workspace_url: string;
 }
 
@@ -606,6 +828,38 @@ export interface ScheduledSeenRequest {
   schedule: string;
   /** ended_at of the last failure to mark, RFC 3339 */
   through: string;
+}
+
+export type SettingRequestLayer = typeof SettingRequestLayer[keyof typeof SettingRequestLayer];
+
+
+export const SettingRequestLayer = {
+  lighthousetoml: 'lighthouse.toml',
+  stand: 'stand',
+  hosttoml: 'host.toml',
+} as const;
+
+export interface SettingRequest {
+  /** @minLength 1 */
+  key: string;
+  layer: SettingRequestLayer;
+  /**
+     * repository slug owner/name
+     * @minLength 1
+     */
+  repo: string;
+  /** the new value; null removes the key */
+  value: unknown;
+}
+
+export interface Settings {
+  available: boolean;
+  branch: BranchState;
+  checked_at: string;
+  reason: string;
+  repo: string;
+  /** @nullable */
+  rows: Row[] | null;
 }
 
 export interface SteerEntry {
@@ -698,6 +952,11 @@ export type GetHubLevelParams = {
   repo: string;
 };
 
+export type GetInboxParams = {
+  /** Comma-separated repo slugs not to read; every other repo is read, so a new repo shows. An unknown slug is ignored. */
+  hidden?: string;
+};
+
 export type GetLatestCommentParams = {
   /** Slug of a served repo, owner/name */
   repo: string;
@@ -727,6 +986,16 @@ export type GetLevelLogParams = {
    * @maximum 5000
    */
   limit?: number;
+};
+
+export type GetPrioritiesParams = {
+  /** Comma-separated repo slugs to read; absent or empty is every repo, none is no repo. An unknown slug is ignored. */
+  repos?: string;
+};
+
+export type GetSettingsParams = {
+  /** repository slug owner/name */
+  repo: string;
 };
 
 export type GetSteerParams = {
@@ -1130,6 +1399,183 @@ export const getHubLevel = async (params: GetHubLevelParams, options?: RequestIn
 
 
 
+export type getInboxResponse200 = {
+  data: InboxBody
+  status: 200
+}
+
+export type getInboxResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type getInboxResponseSuccess = (getInboxResponse200) & {
+  headers: Headers;
+};
+export type getInboxResponseError = (getInboxResponseDefault) & {
+  headers: Headers;
+};
+
+export type getInboxResponse = (getInboxResponseSuccess | getInboxResponseError)
+
+export const getGetInboxUrl = (params?: GetInboxParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/inbox?${stringifiedParams}` : `/api/inbox`
+}
+
+/**
+ * @summary Get API inbox
+ */
+export const getInbox = async (params?: GetInboxParams, options?: RequestInit): Promise<getInboxResponse> => {
+
+  const res = await fetch(getGetInboxUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: getInboxResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as getInboxResponse
+}
+
+
+
+export type postInboxAnswerResponse200 = {
+  data: InboxActionResult
+  status: 200
+}
+
+export type postInboxAnswerResponse403 = {
+  data: ErrorModel
+  status: 403
+}
+
+export type postInboxAnswerResponse415 = {
+  data: ErrorModel
+  status: 415
+}
+
+export type postInboxAnswerResponse422 = {
+  data: ErrorModel
+  status: 422
+}
+
+export type postInboxAnswerResponse500 = {
+  data: ErrorModel
+  status: 500
+}
+
+export type postInboxAnswerResponseSuccess = (postInboxAnswerResponse200) & {
+  headers: Headers;
+};
+export type postInboxAnswerResponseError = (postInboxAnswerResponse403 | postInboxAnswerResponse415 | postInboxAnswerResponse422 | postInboxAnswerResponse500) & {
+  headers: Headers;
+};
+
+export type postInboxAnswerResponse = (postInboxAnswerResponseSuccess | postInboxAnswerResponseError)
+
+export const getPostInboxAnswerUrl = () => {
+
+
+
+
+  return `/api/inbox/answer`
+}
+
+export const postInboxAnswer = async (inboxAnswerRequest: InboxAnswerRequest, options?: RequestInit): Promise<postInboxAnswerResponse> => {
+
+  const res = await fetch(getPostInboxAnswerUrl(),
+  {
+    ...options,
+    ...jsonRequestOptions('POST', inboxAnswerRequest, options?.headers)
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: postInboxAnswerResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as postInboxAnswerResponse
+}
+
+
+
+export type postInboxDoneResponse200 = {
+  data: InboxActionResult
+  status: 200
+}
+
+export type postInboxDoneResponse403 = {
+  data: ErrorModel
+  status: 403
+}
+
+export type postInboxDoneResponse415 = {
+  data: ErrorModel
+  status: 415
+}
+
+export type postInboxDoneResponse422 = {
+  data: ErrorModel
+  status: 422
+}
+
+export type postInboxDoneResponse500 = {
+  data: ErrorModel
+  status: 500
+}
+
+export type postInboxDoneResponseSuccess = (postInboxDoneResponse200) & {
+  headers: Headers;
+};
+export type postInboxDoneResponseError = (postInboxDoneResponse403 | postInboxDoneResponse415 | postInboxDoneResponse422 | postInboxDoneResponse500) & {
+  headers: Headers;
+};
+
+export type postInboxDoneResponse = (postInboxDoneResponseSuccess | postInboxDoneResponseError)
+
+export const getPostInboxDoneUrl = () => {
+
+
+
+
+  return `/api/inbox/done`
+}
+
+export const postInboxDone = async (inboxDoneRequest: InboxDoneRequest, options?: RequestInit): Promise<postInboxDoneResponse> => {
+
+  const res = await fetch(getPostInboxDoneUrl(),
+  {
+    ...options,
+    ...jsonRequestOptions('POST', inboxDoneRequest, options?.headers)
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: postInboxDoneResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as postInboxDoneResponse
+}
+
+
+
 export type getLatestCommentResponse302 = {
   data: void
   status: 302
@@ -1368,20 +1814,27 @@ export type getPrioritiesResponseError = (getPrioritiesResponseDefault) & {
 
 export type getPrioritiesResponse = (getPrioritiesResponseSuccess | getPrioritiesResponseError)
 
-export const getGetPrioritiesUrl = () => {
+export const getGetPrioritiesUrl = (params?: GetPrioritiesParams,) => {
+  const normalizedParams = new URLSearchParams();
 
+  Object.entries(params || {}).forEach(([key, value]) => {
 
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
 
+  const stringifiedParams = normalizedParams.toString();
 
-  return `/api/priorities`
+  return stringifiedParams.length > 0 ? `/api/priorities?${stringifiedParams}` : `/api/priorities`
 }
 
 /**
  * @summary Get API priorities
  */
-export const getPriorities = async ( options?: RequestInit): Promise<getPrioritiesResponse> => {
+export const getPriorities = async (params?: GetPrioritiesParams, options?: RequestInit): Promise<getPrioritiesResponse> => {
 
-  const res = await fetch(getGetPrioritiesUrl(),
+  const res = await fetch(getGetPrioritiesUrl(params),
   {
     ...options,
     method: 'GET'
@@ -1735,6 +2188,300 @@ export const postScheduledSeen = async (scheduledSeenRequest: ScheduledSeenReque
 
   const data: postScheduledSeenResponse['data'] = body ? JSON.parse(body) : {}
   return { data, status: res.status, headers: res.headers } as postScheduledSeenResponse
+}
+
+
+
+export type getSettingsResponse200 = {
+  data: Settings
+  status: 200
+}
+
+export type getSettingsResponse404 = {
+  data: ErrorModel
+  status: 404
+}
+
+export type getSettingsResponse409 = {
+  data: ErrorModel
+  status: 409
+}
+
+export type getSettingsResponse422 = {
+  data: ErrorModel
+  status: 422
+}
+
+export type getSettingsResponse500 = {
+  data: ErrorModel
+  status: 500
+}
+
+export type getSettingsResponseSuccess = (getSettingsResponse200) & {
+  headers: Headers;
+};
+export type getSettingsResponseError = (getSettingsResponse404 | getSettingsResponse409 | getSettingsResponse422 | getSettingsResponse500) & {
+  headers: Headers;
+};
+
+export type getSettingsResponse = (getSettingsResponseSuccess | getSettingsResponseError)
+
+export const getGetSettingsUrl = (params: GetSettingsParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/settings?${stringifiedParams}` : `/api/settings`
+}
+
+export const getSettings = async (params: GetSettingsParams, options?: RequestInit): Promise<getSettingsResponse> => {
+
+  const res = await fetch(getGetSettingsUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: getSettingsResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as getSettingsResponse
+}
+
+
+
+export type postSettingsResponse200 = {
+  data: Settings
+  status: 200
+}
+
+export type postSettingsResponse403 = {
+  data: ErrorModel
+  status: 403
+}
+
+export type postSettingsResponse404 = {
+  data: ErrorModel
+  status: 404
+}
+
+export type postSettingsResponse409 = {
+  data: ErrorModel
+  status: 409
+}
+
+export type postSettingsResponse415 = {
+  data: ErrorModel
+  status: 415
+}
+
+export type postSettingsResponse422 = {
+  data: ErrorModel
+  status: 422
+}
+
+export type postSettingsResponse500 = {
+  data: ErrorModel
+  status: 500
+}
+
+export type postSettingsResponse502 = {
+  data: ErrorModel
+  status: 502
+}
+
+export type postSettingsResponseSuccess = (postSettingsResponse200) & {
+  headers: Headers;
+};
+export type postSettingsResponseError = (postSettingsResponse403 | postSettingsResponse404 | postSettingsResponse409 | postSettingsResponse415 | postSettingsResponse422 | postSettingsResponse500 | postSettingsResponse502) & {
+  headers: Headers;
+};
+
+export type postSettingsResponse = (postSettingsResponseSuccess | postSettingsResponseError)
+
+export const getPostSettingsUrl = () => {
+
+
+
+
+  return `/api/settings`
+}
+
+export const postSettings = async (settingRequest: SettingRequest, options?: RequestInit): Promise<postSettingsResponse> => {
+
+  const res = await fetch(getPostSettingsUrl(),
+  {
+    ...options,
+    ...jsonRequestOptions('POST', settingRequest, options?.headers)
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: postSettingsResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as postSettingsResponse
+}
+
+
+
+export type postSettingsDiscardResponse204 = {
+  data: void
+  status: 204
+}
+
+export type postSettingsDiscardResponse403 = {
+  data: ErrorModel
+  status: 403
+}
+
+export type postSettingsDiscardResponse404 = {
+  data: ErrorModel
+  status: 404
+}
+
+export type postSettingsDiscardResponse409 = {
+  data: ErrorModel
+  status: 409
+}
+
+export type postSettingsDiscardResponse415 = {
+  data: ErrorModel
+  status: 415
+}
+
+export type postSettingsDiscardResponse422 = {
+  data: ErrorModel
+  status: 422
+}
+
+export type postSettingsDiscardResponse500 = {
+  data: ErrorModel
+  status: 500
+}
+
+export type postSettingsDiscardResponse502 = {
+  data: ErrorModel
+  status: 502
+}
+
+export type postSettingsDiscardResponseSuccess = (postSettingsDiscardResponse204) & {
+  headers: Headers;
+};
+export type postSettingsDiscardResponseError = (postSettingsDiscardResponse403 | postSettingsDiscardResponse404 | postSettingsDiscardResponse409 | postSettingsDiscardResponse415 | postSettingsDiscardResponse422 | postSettingsDiscardResponse500 | postSettingsDiscardResponse502) & {
+  headers: Headers;
+};
+
+export type postSettingsDiscardResponse = (postSettingsDiscardResponseSuccess | postSettingsDiscardResponseError)
+
+export const getPostSettingsDiscardUrl = () => {
+
+
+
+
+  return `/api/settings/discard`
+}
+
+export const postSettingsDiscard = async (repoRequest: RepoRequest, options?: RequestInit): Promise<postSettingsDiscardResponse> => {
+
+  const res = await fetch(getPostSettingsDiscardUrl(),
+  {
+    ...options,
+    ...jsonRequestOptions('POST', repoRequest, options?.headers)
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: postSettingsDiscardResponse['data'] = body ? JSON.parse(body) : undefined
+  return { data, status: res.status, headers: res.headers } as postSettingsDiscardResponse
+}
+
+
+
+export type postSettingsPrResponse200 = {
+  data: PRInfo | null
+  status: 200
+}
+
+export type postSettingsPrResponse403 = {
+  data: ErrorModel
+  status: 403
+}
+
+export type postSettingsPrResponse404 = {
+  data: ErrorModel
+  status: 404
+}
+
+export type postSettingsPrResponse409 = {
+  data: ErrorModel
+  status: 409
+}
+
+export type postSettingsPrResponse415 = {
+  data: ErrorModel
+  status: 415
+}
+
+export type postSettingsPrResponse422 = {
+  data: ErrorModel
+  status: 422
+}
+
+export type postSettingsPrResponse500 = {
+  data: ErrorModel
+  status: 500
+}
+
+export type postSettingsPrResponse502 = {
+  data: ErrorModel
+  status: 502
+}
+
+export type postSettingsPrResponseSuccess = (postSettingsPrResponse200) & {
+  headers: Headers;
+};
+export type postSettingsPrResponseError = (postSettingsPrResponse403 | postSettingsPrResponse404 | postSettingsPrResponse409 | postSettingsPrResponse415 | postSettingsPrResponse422 | postSettingsPrResponse500 | postSettingsPrResponse502) & {
+  headers: Headers;
+};
+
+export type postSettingsPrResponse = (postSettingsPrResponseSuccess | postSettingsPrResponseError)
+
+export const getPostSettingsPrUrl = () => {
+
+
+
+
+  return `/api/settings/pr`
+}
+
+export const postSettingsPr = async (repoRequest: RepoRequest, options?: RequestInit): Promise<postSettingsPrResponse> => {
+
+  const res = await fetch(getPostSettingsPrUrl(),
+  {
+    ...options,
+    ...jsonRequestOptions('POST', repoRequest, options?.headers)
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: postSettingsPrResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as postSettingsPrResponse
 }
 
 

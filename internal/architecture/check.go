@@ -68,11 +68,13 @@ func Check(root string, cfg Config) (Result, error) {
 		fs = append(fs, checkBlock(d, AreaBlock(r, areas, d), areaLimit(areaName(d)))...)
 	}
 
-	ff, err := checkFactoryDoc(root, cfg, r, areas, add)
-	if err != nil {
-		return Result{}, err
+	if r.IsLighthouse() {
+		ff, err := checkFactoryDoc(root, cfg, r, areas, add)
+		if err != nil {
+			return Result{}, err
+		}
+		fs = append(fs, ff...)
 	}
-	fs = append(fs, ff...)
 
 	notes, err := checkProse(r, system, areas, func(p string, line int, msg string) {
 		fs = append(fs, finding{p, line, msg})
@@ -119,14 +121,14 @@ func checkSkills(r *Repo, owners map[string][]string, readme string, add addFunc
 	}
 }
 
-// retiredDir is the map of old specs and plans, removed in #835: it must not come back.
-const retiredDir = "docs/developer/planning/"
-
-// checkRetiredDir reports each tracked file under the retired planning directory.
+// checkRetiredDir reports each tracked file under a directory of [paths] retired.
 func checkRetiredDir(r *Repo, add addFunc) {
-	for _, t := range r.Tracked {
-		if strings.HasPrefix(t, retiredDir) {
-			add(t, 1, "file under %s: the directory is retired, specs and plans live in .lighthouse/work/ and the issue", retiredDir)
+	for _, dir := range r.Config.Retired {
+		prefix := normRetired(dir) + "/"
+		for _, t := range r.Tracked {
+			if strings.HasPrefix(t, prefix) {
+				add(t, 1, "file under %s: the directory is retired (see [paths] retired in lighthouse.toml)", prefix)
+			}
 		}
 	}
 }
@@ -150,7 +152,7 @@ func checkMultiOwned(owners map[string][]string, areas []*Doc, add addFunc) {
 // checkArea reports what is wrong with the name, the units and the summary of one area doc.
 func checkArea(r *Repo, d *Doc, cfg Config, add addFunc) {
 	name := areaName(d)
-	if !contains(r.Areas, name) {
+	if cfg.AreasDir != "" && !contains(r.Areas, name) {
 		add(d.Path, 1, "area %s has no direction doc %s/%s.md", name, cfg.AreasDir, name)
 	}
 	if d.Front.Area != name {

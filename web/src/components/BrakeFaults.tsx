@@ -4,6 +4,8 @@ import { ApiError, RELOAD, SERVER_DOWN, type BrakeFault } from '@/lib/api'
 import { formatDuration } from '@/lib/duration'
 import { useNow } from '@/lib/now'
 import { useBrakeFaults, useMarkBrakeFaultSeen } from '@/lib/queries'
+import { EmptyState } from './EmptyState'
+import { noticeView } from './notice'
 import { Panel } from './Panel'
 import { roleClass } from './role'
 
@@ -67,27 +69,33 @@ function FaultRow({
 }
 
 // Like ScheduledFailures, nothing renders while loading or when empty: a brake fault is a notice.
-export function BrakeFaults(): JSX.Element | null {
-  const { data, error } = useBrakeFaults()
+// With alwaysShow (the Machine strip, where the reader opened it) the panel shows its loading and
+// empty states instead.
+export function BrakeFaults({ alwaysShow = false }: { alwaysShow?: boolean }): JSX.Element | null {
+  const query = useBrakeFaults()
+  const view = noticeView(query, alwaysShow)
   const mark = useMarkBrakeFaultSeen()
   const now = useNow()
-  if (!error && (data === undefined || data.length === 0)) return null
+  if (view.hidden) return null
   return (
     <Panel
       id="brake-faults"
       title="Brake faults"
       icon={CircleExclamationPoint}
-      count={data?.length}
+      count={query.data?.length}
       // Only a closed brake is an error; recovered faults that wait to be marked seen ask for nothing.
-      role={data?.some((f) => f.ended_at === '') ? 'error' : 'neutral'}
-      error={error}
+      role={view.items.some((f) => f.ended_at === '') ? 'error' : 'neutral'}
+      error={query.error}
       errorText={faultsErrorText}
-      loading={false}
+      loading={view.loading}
     >
       {mark.error && <p role="alert">{markErrorText(mark.error)}</p>}
-      {data && data.length > 0 && (
+      {view.empty && (
+        <EmptyState what="No brake faults." next="A brake that closes appears here, and stays until it recovers and is marked seen." />
+      )}
+      {view.items.length > 0 && (
         <ul className="space-y-4">
-          {data.map((f) => (
+          {view.items.map((f) => (
             <FaultRow key={f.id} f={f} now={now} pending={mark.isPending} onMark={(id) => mark.mutate({ id })} />
           ))}
         </ul>

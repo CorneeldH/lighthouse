@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"path/filepath"
 	"testing"
 	"time"
@@ -896,4 +897,198 @@ func TestRecordSessionOnlyTrajectoryHasStandard(t *testing.T) {
 		t.Fatalf("RecordSession: %v", err)
 	}
 	wantAssignment(t, db, trajectoryID(t, db, "o/r", 900), "standard")
+}
+
+func TestRecordSessionUnlinkedHarness(t *testing.T) {
+	db := openDB(t)
+	rec := session("codex-1", Line{Branch: "issue-5-thing"})
+	rec.Unlinked = "harness_not_linked"
+	id, isNew, err := RecordSession(context.Background(), db, rec)
+	if err != nil || !isNew {
+		t.Fatalf("RecordSession: %v, new %v", err, isNew)
+	}
+	got := readSession(t, db, id)
+	if got.TrajectoryID.Valid || got.LinkBasis.Valid || got.UnlinkedReason.String != "harness_not_linked" || got.Branch != "" {
+		t.Errorf("session = %+v; want no trajectory, no basis, reason harness_not_linked, empty branch", got)
+	}
+	if n := count(t, db, `SELECT count(*) FROM trajectories`); n != 0 {
+		t.Errorf("trajectories = %d, want 0", n)
+	}
+	// A second offering stays unlinked.
+	if _, isNew, err := RecordSession(context.Background(), db, rec); err != nil || isNew {
+		t.Fatalf("second RecordSession: %v, new %v", err, isNew)
+	}
+}
+
+func TestRecordUsageReported(t *testing.T) {
+	ctx := context.Background()
+	db := openDB(t)
+	runID := takeRun(t, db, "o/r", 5, "start:5", "start")
+	cost := 1.25
+	id, _, err := RecordUsage(ctx, db, UsageRecord{Origin: Origin{Source: "otel", SourceID: "otel:a:opus", RecordedAt: t0},
+		RunID: runID, Model: "opus", InputTokens: 1, Cost: &cost, CostKind: "reported"})
+	if err != nil {
+		t.Fatalf("RecordUsage reported: %v", err)
+	}
+	var kind string
+	if err := db.QueryRow(`SELECT cost_kind FROM usage WHERE id = ?`, id).Scan(&kind); err != nil || kind != "reported" {
+		t.Errorf("cost_kind = %q, err %v; want reported", kind, err)
+	}
+}
+
+func TestRecordSessionKeepLink(t *testing.T) {
+	ctx := context.Background()
+	db := openDB(t)
+	id, _, err := RecordSession(ctx, db, session("s1", Line{Branch: "issue-5-x"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	keep := session("s1")
+	keep.KeepLink = true
+	keep.RecordedAt = t0.Add(time.Hour)
+	end := t0.Add(2 * time.Hour)
+	keep.EndedAt = &end
+	if _, isNew, err := RecordSession(ctx, db, keep); err != nil || isNew {
+		t.Fatalf("keep: new %v, err %v", isNew, err)
+	}
+	got := readSession(t, db, id)
+	want := trajectoryID(t, db, "o/r", 5)
+	if got.TrajectoryID.Int64 != want || got.Branch != "issue-5-x" || got.LinkBasis.String != "branch" {
+		t.Errorf("keep: %+v; want trajectory %d kept", got, want)
+	}
+	if got.EndedAt.String != "2026-11-19T12:00:00Z" || got.RecordedAt != "2026-11-19T11:00:00Z" {
+		t.Errorf("keep: %+v; want ended_at and recorded_at updated", got)
+	}
+}
+
+func TestRecordSessionWithoutKeepLinkUnlinks(t *testing.T) {
+	ctx := context.Background()
+	db := openDB(t)
+	id, _, err := RecordSession(ctx, db, session("s1", Line{Branch: "issue-5-x"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := RecordSession(ctx, db, session("s1")); err != nil {
+		t.Fatal(err)
+	}
+	if got := readSession(t, db, id); got.TrajectoryID.Valid || got.UnlinkedReason.String != "no_issue_number" {
+		t.Errorf("without KeepLink: %+v; want unlinked", got)
+	}
+}
+
+func TestRecordSessionKeepLinkLinksUnlinked(t *testing.T) {
+	ctx := context.Background()
+	db := openDB(t)
+	id, _, err := RecordSession(ctx, db, session("s2", Line{Branch: "main"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := readSession(t, db, id); got.UnlinkedReason.String != "main_only" {
+		t.Fatalf("s2 = %+v; want main_only", got)
+	}
+	link := session("s2", Line{Issue: 7})
+	link.KeepLink = true
+	if _, _, err := RecordSession(ctx, db, link); err != nil {
+		t.Fatal(err)
+	}
+	if got := readSession(t, db, id); got.TrajectoryID.Int64 != trajectoryID(t, db, "o/r", 7) || got.UnlinkedReason.Valid {
+		t.Errorf("s2 after link = %+v; want trajectory 7", got)
+	}
+}
+
+func TestRecordSessionChainPart(t *testing.T) {
+	ctx := context.Background()
+	db := openDB(t)
+	s := session("s1")
+	s.ChainPart = "part-1"
+	id, _, err := RecordSession(ctx, db, s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	chain := func() (v sql.NullString) {
+		if err := db.QueryRow(`SELECT chain_part FROM sessions WHERE id = ?`, id).Scan(&v); err != nil {
+			t.Fatal(err)
+		}
+		return v
+	}
+	if got := chain(); got.String != "part-1" {
+		t.Fatalf("chain_part = %v, want part-1", got)
+	}
+	if _, _, err := RecordSession(ctx, db, session("s1")); err != nil {
+		t.Fatal(err)
+	}
+	if got := chain(); got.String != "part-1" {
+		t.Errorf("empty value wiped chain_part: %v", got)
+	}
+	s.ChainPart = "part-2"
+	if _, _, err := RecordSession(ctx, db, s); err != nil {
+		t.Fatal(err)
+	}
+	if got := chain(); got.String != "part-2" {
+		t.Errorf("chain_part = %v, want part-2", got)
+	}
+}
+
+func TestRecordSessionKeepLinkCreatesNoTrajectory(t *testing.T) {
+	ctx := context.Background()
+	db := openDB(t)
+	if _, _, err := RecordSession(ctx, db, session("s1", Line{Branch: "issue-5-x"})); err != nil {
+		t.Fatal(err)
+	}
+	keep := session("s1", Line{Issue: 8})
+	keep.KeepLink = true
+	if _, _, err := RecordSession(ctx, db, keep); err != nil {
+		t.Fatal(err)
+	}
+	if n := count(t, db, `SELECT count(*) FROM trajectories`); n != 1 {
+		t.Errorf("trajectories = %d, want 1 (no orphan for issue 8)", n)
+	}
+}
+
+func TestRecordSessionFillsMissingFields(t *testing.T) {
+	for _, keep := range []bool{false, true} {
+		t.Run(fmt.Sprintf("keepLink=%v", keep), func(t *testing.T) {
+			ctx := context.Background()
+			db := openDB(t)
+			first := session("k1", Line{Branch: "issue-5-x"})
+			first.Source, first.TranscriptPath, first.StartedAt = "otel", "otel:k1", t0.Add(10*time.Minute)
+			id, _, err := RecordSession(ctx, db, first)
+			if err != nil {
+				t.Fatal(err)
+			}
+			second := session("k1", Line{Branch: "issue-5-x"})
+			second.Source, second.TranscriptPath, second.StartedAt = "transcript", "/t/k1.jsonl", t0
+			second.KeepLink = keep
+			if _, isNew, err := RecordSession(ctx, db, second); err != nil || isNew {
+				t.Fatalf("second: new %v, err %v", isNew, err)
+			}
+			if n := count(t, db, `SELECT count(*) FROM sessions`); n != 1 {
+				t.Errorf("sessions = %d, want 1", n)
+			}
+			got := readSession(t, db, id)
+			if got.StartedAt != stamp(t0) || got.TranscriptPath != "/t/k1.jsonl" || got.Source != "otel" {
+				t.Errorf("row = %+v; want started_at %s, transcript /t/k1.jsonl, source otel", got, stamp(t0))
+			}
+		})
+	}
+}
+
+func TestRecordSessionNeverMovesStartLater(t *testing.T) {
+	ctx := context.Background()
+	db := openDB(t)
+	first := session("k1")
+	first.TranscriptPath = "/t/k1.jsonl"
+	id, _, err := RecordSession(ctx, db, first)
+	if err != nil {
+		t.Fatal(err)
+	}
+	second := session("k1")
+	second.TranscriptPath, second.StartedAt = "otel:k1", t0.Add(time.Hour)
+	if _, _, err := RecordSession(ctx, db, second); err != nil {
+		t.Fatal(err)
+	}
+	got := readSession(t, db, id)
+	if got.StartedAt != stamp(t0) || got.TranscriptPath != "/t/k1.jsonl" {
+		t.Errorf("row = %+v; want started_at %s and transcript kept", got, stamp(t0))
+	}
 }

@@ -152,16 +152,21 @@ const nonText = (fg: string, bg: string, rule: Pair['rule'] = 'UI-06'): Pair => 
 const PAIRS: Pair[] = [
   ...SURFACES.flatMap((s) => [text('on-surface', s), text('on-surface-variant', s), nonText('focus-ring', s)]),
   text('on-primary', 'primary'),
-  text('link', 'surface'),
+  ...SURFACES.map((s) => text('link', s)),
   ...ROLES.map((r) => text(`on-${r}-container`, `${r}-container`)),
   // A -mark is an inked title, so text: 4.5:1 on the surfaces it is drawn on. --brand-mark (the logo dot) is no text.
   ...ROLES.flatMap((r) => ['surface', 'surface-raised', 'surface-container-low'].map((s) => text(`${r}-mark`, s))),
   nonText('outline', 'surface'),
+  // The border of a block that lies with the controller (Block.tsx, border-on-surface), on the surfaces a block sits on.
+  ...['surface', 'surface-raised', 'surface-container-low', 'surface-container-high'].map((s) => nonText('on-surface', s)),
   nonText('outline', 'surface-raised'),
   // The meter of RunRow: done steps and the current step against the track.
   nonText('done-mark', 'surface-container-high'),
   nonText('on-surface-variant', 'surface-container-high'),
   ...[1, 2, 3, 4, 5, 6, 7, 8].map((n) => nonText(`data-${n}`, 'surface', 'UI-21')),
+  // The light shape of a needs session block: its number, and the outline round it.
+  text('on-human-surface', 'human-surface'),
+  nonText('outline', 'human-surface'),
 ]
 
 // Runtime variables a component sets itself, and names that only occur in doc comments.
@@ -177,12 +182,54 @@ function sources(): { file: string; text: string }[] {
     .map((f) => ({ file: f, text: read(`src/${f}`) }))
 }
 
+// .human-pill pins the light values in both themes and darkens the milestone colour.
+const SHADE = /\.human-pill\s*\{[^}]*color-mix\(in srgb, var\(--ms-color\) (\d+)%, var\(--human-pill-shade\)\)/
+const light = (name: string) => parseColor(resolve(realTokens, name, 'light'))
+const hex = (c: number[]) => `#${c.map((v) => Math.round(v).toString(16).padStart(2, '0')).join('')}`
+const pill = (name: string) => {
+  const share = Number(SHADE.exec(indexCss)?.[1]) / 100
+  const shade = light('--human-pill-shade')
+  return hex(light(name).map((v, i) => v * share + shade[i] * (1 - share)))
+}
+
 describe('tokens.css and index.css', () => {
   it('[UI-07] every colour token carries a light and a dark value', () => {
     expect(checkThemed(realTokens)).toEqual([])
   })
   it('[UI-05,UI-06,UI-21] every pair reaches its contrast in both themes', () => {
     expect(checkPairs(realTokens, PAIRS)).toEqual([])
+  })
+  it.each([...[1, 2, 3, 4, 5, 6, 7, 8].map((n) => `--data-${n}`), '--neutral-mark'])(
+    '[UI-05] the number in the pill is readable on %s, and the pill on its surface', (name) => {
+      expect(contrastRatio(pill(name), hex(light('--on-human-pill')))).toBeGreaterThanOrEqual(4.5)
+      for (const theme of ['light', 'dark'] as const) {
+        expect(contrastRatio(pill(name), resolve(realTokens, '--human-surface', theme))).toBeGreaterThanOrEqual(3)
+      }
+    },
+  )
+  it('[UI-07] an element that pins color-scheme declares the tokens again, so they take its theme', () => {
+    expect(tokensCss).toMatch(/:root,\s*\.human-pill,\s*\.scheme-light\s*\{\s*\/\*[^*]*\*\/\s*--surface:/)
+  })
+  it('[UI-06] the cross shows on the human surface in both themes', () => {
+    for (const theme of ['light', 'dark'] as const) {
+      expect(contrastRatio(hex(light('--on-surface-variant')), resolve(realTokens, '--human-surface', theme))).toBeGreaterThanOrEqual(3)
+    }
+  })
+  it('[UI-07] --link is an alias of --on-surface', () => {
+    expect(realTokens.get('--link')?.light).toBe('var(--on-surface)')
+    expect(resolve(realTokens, '--link', 'dark')).toBe(resolve(realTokens, '--on-surface', 'dark'))
+  })
+  it('[UI-11] index.css redefines --link inside a panel of act, think, done and wait only', () => {
+    for (const r of ['act', 'think', 'done', 'wait']) {
+      expect(indexCss).toMatch(new RegExp(`\\[data-panel-role="${r}"\\]\\s*\\{[^}]*--link:\\s*var\\(--${r}-mark\\)`))
+    }
+    expect(indexCss).not.toContain('data-panel-role="error"')
+    expect(indexCss).not.toContain('data-panel-role="neutral"')
+  })
+  it('warm paper: page and panel differ per theme', () => {
+    expect(resolve(realTokens, '--surface', 'light')).toBe('#EDE6DA')
+    expect(resolve(realTokens, '--surface-raised', 'light')).toBe('#FAF7F1')
+    expect(resolve(realTokens, '--surface-raised', 'dark')).toBe('#24201A')
   })
   it('[UI-07] every var(--x) in src names a defined token', () => {
     const all = parseTokens(`${tokensCss}\n${indexCss}`)

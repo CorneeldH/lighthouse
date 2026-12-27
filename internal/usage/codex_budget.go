@@ -2,10 +2,13 @@ package usage
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"os"
 	"time"
 
 	"github.com/CorneeldH/lighthouse/internal/config"
+	"github.com/CorneeldH/lighthouse/internal/hostconfig"
 )
 
 // BudgetThresholds are the review thresholds in percent, as `budget` printed them.
@@ -100,7 +103,16 @@ type BudgetConfig struct {
 	Timeout       time.Duration // app_server_timeout_seconds, per home
 	ReviewSession int           // review_pct_session
 	ReviewWeek    int           // review_pct_week
+	// SessionSource and WeekSource say where the limit came from: "host" or "repo".
+	SessionSource, WeekSource string
 }
+
+// HostLimitError is a host limit source that is present but unreadable or invalid. The
+// BudgetConfig returned with it holds the repo values.
+type HostLimitError struct{ Err error }
+
+func (e *HostLimitError) Error() string { return "host limit: " + e.Err.Error() }
+func (e *HostLimitError) Unwrap() error { return e.Err }
 
 // LoadBudgetConfig reads [codex_usage] from lighthouse.toml, with the defaults of the config
 // reader. The error says what is wrong with the file or a key.
@@ -126,7 +138,30 @@ func LoadBudgetConfig() (BudgetConfig, error) {
 		}
 		n[i] = int(got)
 	}
-	return BudgetConfig{Timeout: time.Duration(n[0]) * time.Second, ReviewSession: n[1], ReviewWeek: n[2]}, nil
+	cfg := BudgetConfig{
+		Timeout: time.Duration(n[0]) * time.Second, ReviewSession: n[1], ReviewWeek: n[2],
+		SessionSource: "repo", WeekSource: "repo",
+	}
+	return cfg.withHostLimits()
+}
+
+// withHostLimits lowers the limits to the host's where those are strictly lower. A host source
+// that is present but invalid gives the config unchanged and a *HostLimitError.
+func (c BudgetConfig) withHostLimits() (BudgetConfig, error) {
+	host, present, err := ResolveHostLimits(hostconfig.Path(), os.Getenv("LIGHTHOUSE_STATE_DIR"))
+	if err != nil {
+		return c, &HostLimitError{Err: err}
+	}
+	if !present {
+		return c, nil
+	}
+	if host.Session != nil && *host.Session < c.ReviewSession {
+		c.ReviewSession, c.SessionSource = *host.Session, "host"
+	}
+	if host.Week != nil && *host.Week < c.ReviewWeek {
+		c.ReviewWeek, c.WeekSource = *host.Week, "host"
+	}
+	return c, nil
 }
 
 // ReadBudget reads the config and the reading, and decides. read gets the time per home. The
@@ -134,6 +169,10 @@ func LoadBudgetConfig() (BudgetConfig, error) {
 // A broken config gives not_measurable, a stderr line and no read.
 func ReadBudget(ctx context.Context, read func(context.Context, time.Duration) (CodexState, error)) (outcome BudgetOutcome, code int, stderr string) {
 	cfg, err := LoadBudgetConfig()
+	var hostErr *HostLimitError
+	if errors.As(err, &hostErr) {
+		return hostFallback(cfg, hostErr), 6, fmt.Sprintf("codex-usage: %v\n", hostErr)
+	}
 	if err != nil {
 		// The 0/6 contract stays, but a broken config must not be only in the JSON.
 		return BudgetOutcome{Decision: "not_measurable", Reason: fmt.Sprintf("not measurable: config: %v", err)},
@@ -153,6 +192,25 @@ func ReadBudget(ctx context.Context, read func(context.Context, time.Duration) (
 	}
 	if outcome.Decision == "fallback" {
 		code = 6
+		outcome.Reason += " (limit from " + limitSource(cfg, outcome.Window) + ")"
 	}
 	return outcome, code, ""
+}
+
+// hostFallback is the outcome for a host limit that cannot be read: the repo limits stand
+// in the thresholds, and the reading is not taken.
+func hostFallback(cfg BudgetConfig, err *HostLimitError) BudgetOutcome {
+	return BudgetOutcome{
+		Decision:   "fallback",
+		Reason:     "host limit unreadable: " + err.Err.Error(),
+		Thresholds: &BudgetThresholds{Session: cfg.ReviewSession, Week: cfg.ReviewWeek},
+	}
+}
+
+// limitSource names where the limit of the window that decided came from.
+func limitSource(cfg BudgetConfig, window *string) string {
+	if window != nil && *window == "codex-week" {
+		return cfg.WeekSource
+	}
+	return cfg.SessionSource
 }

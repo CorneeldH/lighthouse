@@ -134,13 +134,5 @@
   "rc": 0,
   "stdout": "2\n",
   "stderr": ""
- },
- {
-  "args": [
-   "host.gate_min_swap_free_gb"
-  ],
-  "rc": 0,
-  "stdout": "1.5\n",
-  "stderr": ""
  }
 ]

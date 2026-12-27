@@ -65,6 +65,11 @@ func TestPrompt(t *testing.T) {
 	if p := Prompt(noBlock, c); strings.Contains(p, "the open blockers below hold the issue off Controller") {
 		t.Error("open blocker sentence without an open blocker")
 	}
+	lapsed := promptFacts()
+	lapsed.Blockers = []forge.Blocker{{Issue: 4, State: "OPEN", MergedPR: true}}
+	if p := Prompt(lapsed, c); strings.Contains(p, "the open blockers below hold the issue off Controller") {
+		t.Error("open blocker sentence for a blocker that lapsed (open, merged PR)")
+	}
 	c.Gate0 = &Gate0{Blockers: []int{5}}
 	p = Prompt(promptFacts(), c)
 	if !strings.Contains(p, "Gate 0 is already decided by Go") {
@@ -136,5 +141,24 @@ func TestPromptTitlesInsideDataBlock(t *testing.T) {
 	}
 	if n := strings.Count(p, "ISSUE>>>"); n != 1 {
 		t.Errorf("terminator appears %d times", n)
+	}
+}
+
+func TestPromptNamesBands(t *testing.T) {
+	p := Prompt(promptFacts(), ctxNL())
+	for _, b := range Bands {
+		line := fmt.Sprintf("- %s: more than %g", b.Size, b.MinDays)
+		if b.MaxDays != 0 {
+			line += fmt.Sprintf(" up to %g days", b.MaxDays)
+		}
+		if !strings.Contains(p, line) {
+			t.Errorf("prompt lacks band line %q", line)
+		}
+	}
+	for _, want := range []string{"estimate_dev, estimate_agent, estimate_lead",
+		fmt.Sprintf("estimate reason at most %d", MaxEstimateReasonRunes)} {
+		if !strings.Contains(p, want) {
+			t.Errorf("prompt lacks %q", want)
+		}
 	}
 }

@@ -14,7 +14,7 @@ import (
 	"strings"
 
 	"github.com/CorneeldH/lighthouse/internal/gitpath"
-	"github.com/CorneeldH/lighthouse/internal/telemetry/transcript"
+	"github.com/CorneeldH/lighthouse/internal/telemetry/reading"
 )
 
 // planFile is where the plan of a trajectory was found: Rel is the repo-relative path that is
@@ -65,10 +65,15 @@ func relUnder(abs string, roots []string, plansDir string) (string, bool) {
 // recordCopyOf returns the plan copy of the latest plan review record of the trajectory: a plan
 // that was a work file is in no commit and its worktree may be gone, the record keeps it.
 func recordCopyOf(opt Options, t trajectory) (string, bool) {
+	return PlanRecordCopy(opt.Reviews, t.repo, t.issue)
+}
+
+// PlanRecordCopy is the plan copy of the latest plan review record of repo and issue in reviews.
+func PlanRecordCopy(reviews []Review, repo string, issue int) (string, bool) {
 	var latest *Review
-	for i := range opt.Reviews {
-		r := &opt.Reviews[i]
-		if r.Kind != "plan" || r.Dir == "" || r.Issue != t.issue || !strings.EqualFold(r.Repo, t.repo) {
+	for i := range reviews {
+		r := &reviews[i]
+		if r.Kind != "plan" || r.Dir == "" || r.Issue != issue || !strings.EqualFold(r.Repo, repo) {
 			continue
 		}
 		if _, err := os.Stat(filepath.Join(r.Dir, "plan.md")); err != nil {
@@ -85,10 +90,16 @@ func recordCopyOf(opt Options, t trajectory) (string, bool) {
 	return string(b), err == nil
 }
 
+// ReadPlanFile reads the plan at the repo-relative path rel from the checkout in repoDir, else from
+// origin/<defaultBranch>; ok is false when neither has it.
+func ReadPlanFile(ctx context.Context, repoDir, defaultBranch, rel string) (text string, ok bool, err error) {
+	return readPlan(ctx, Options{RepoDir: repoDir, DefaultBranch: defaultBranch}, "", rel)
+}
+
 // findWrittenPlan returns the last file the transcript wrote under plansDir (paths.plans) that
 // can still be read. The content comes from the record copy of the trajectory, else from the file
 // as written, else from the working tree, else from origin/<default>. A nil result is no written plan.
-func findWrittenPlan(ctx context.Context, opt Options, written []transcript.WrittenFile, t trajectory) (*planFile, error) {
+func findWrittenPlan(ctx context.Context, opt Options, written []reading.WrittenFile, t trajectory) (*planFile, error) {
 	copyText, hasCopy := recordCopyOf(opt, t)
 	roots := repoRoots(ctx, opt)
 	for i := len(written) - 1; i >= 0; i-- {

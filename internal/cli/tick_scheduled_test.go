@@ -323,7 +323,7 @@ func assertScheduledDeferral(t *testing.T, conn *sql.DB, name, out string) {
 		t.Errorf("deferred rows keyed 0 = %d, %v; want none", deferred, err)
 	}
 	// The queue in /api/runs shows the deferral under the schedule; a pause drops it.
-	_, views, err := dispatch.LoadView(context.Background(), conn, []string{"o/r"})
+	_, views, _, err := dispatch.LoadView(context.Background(), conn, []string{"o/r"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -670,6 +670,18 @@ func TestScheduledRegistryHasArchitectureScan(t *testing.T) {
 	}
 }
 
+// Classification: wiring. Fails if the blank import of coconutaudit is missing from the CLI: the
+// tick then logs `no job coconut-audit`, or would start an agent for it.
+func TestCoconutAuditJobRegistered(t *testing.T) {
+	j, ok := scheduled.Lookup("coconut-audit")
+	if !ok || j.Name() != "coconut-audit" {
+		t.Fatal("job coconut-audit is not registered")
+	}
+	if _, direct := j.(scheduled.Direct); !direct {
+		t.Errorf("job coconut-audit %T is no scheduled.Direct", j)
+	}
+}
+
 // Classification: wiring. Fails if the blank import of measurerecovery is missing from the CLI:
 // the tick then logs `no job measure-recovery`, or would start an agent for it.
 func TestScheduledRegistryHasMeasureRecovery(t *testing.T) {
@@ -718,5 +730,28 @@ cron = "0 4 * * *"
 	}
 	if rows := scheduledRows(t, openStore(t, s.db)); len(rows) != 0 {
 		t.Errorf("scheduled runs = %+v, want none", rows)
+	}
+}
+
+// Classification: wiring (real registry, fake forge). Fails if the blank import of citestduration
+// is missing from the CLI, or if its gate stops skipping a slot when monitoring is off: the tick
+// then logs `no job ci-test-duration` or goes to the forge.
+func TestTickScheduledCITestDurationSkipsWhenMonitoringOff(t *testing.T) {
+	// The gate loads the whole lighthouse.toml, which needs every status option.
+	toml := strings.Replace(completeRepo, `"To do" = "t1"`, "\"To do\" = \"t1\"\n\"In progress\" = \"p1\"\n\"Done\" = \"d1\"", 1) + `
+[ci]
+test_duration_warn_minutes = "inf"
+
+[[schedule]]
+name = "ci-test-duration"
+job  = "ci-test-duration"
+cron = "0 4 * * *"
+`
+	s := newScheduledTickWith(t, toml, "")
+	s.env.Jobs = nil // the real registry
+	out := s.tick(t)
+	line := "lighthouse: o/r scheduled:ci-test-duration:" + tickSlot + ": skipped: monitoring off (inf)\n"
+	if !strings.Contains(out, line) {
+		t.Errorf("errOut = %q, want the line %q", out, line)
 	}
 }

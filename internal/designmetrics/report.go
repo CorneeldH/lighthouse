@@ -64,6 +64,22 @@ func headDiff(axis string, prev, cur float64) string {
 	return diffDecimals(prev, cur, headDecimals(axis))
 }
 
+// headDiffValue is the unrounded value and unit behind headDiff.
+func headDiffValue(axis string, prev, cur float64) (float64, string) {
+	if axis == importsAxis {
+		return cur - prev, DiffAbsolute
+	}
+	return diffValue(prev, cur)
+}
+
+// diffValue is the unrounded value and unit behind diffDecimals.
+func diffValue(base, cur float64) (float64, string) {
+	if base == 0 {
+		return cur - base, DiffAbsolute
+	}
+	return (cur - base) / base * 100, DiffPercent
+}
+
 // headGap is the text between the headline and the parenthesis with the previous value.
 func headGap(axis string) string {
 	if axis == duplicationAxis {
@@ -102,10 +118,11 @@ func diffText(base, cur float64) string { return diffDecimals(base, cur, 0) }
 
 // diffDecimals is diffText with the decimals of an absolute difference.
 func diffDecimals(base, cur float64, decimals int) string {
-	if base == 0 {
-		return signed(cur-base, decimals)
+	v, unit := diffValue(base, cur)
+	if unit == DiffAbsolute {
+		return signed(v, decimals)
 	}
-	return signed((cur-base)/base*100, 1) + " %"
+	return signed(v, 1) + " %"
 }
 
 func signed(v float64, decimals int) string {

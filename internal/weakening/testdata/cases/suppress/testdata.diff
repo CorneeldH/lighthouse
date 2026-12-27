@@ -1,0 +1,7 @@
+abcdef0123456789abcdef0123456789abcdef01
+diff --git a/internal/x/testdata/a.go b/internal/x/testdata/a.go
+index 1111111..2222222 100644
+--- a/internal/x/testdata/a.go
++++ b/internal/x/testdata/a.go
+@@ -0,0 +1,1 @@
++x := 1 //nolint

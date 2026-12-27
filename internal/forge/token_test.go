@@ -147,3 +147,15 @@ func TestTokenVarNamesCoversEveryTokenVariable(t *testing.T) {
 		}
 	}
 }
+
+func TestTokenErrorGitHubFallbackNamesGhLogin(t *testing.T) {
+	vars := []string{"GH_TOKEN", "GITHUB_TOKEN"}
+	with := &TokenError{Kind: "github", Vars: vars, Fallback: true}
+	if got, want := with.Error(), "no GitHub token: set GH_TOKEN or GITHUB_TOKEN, or log in with gh auth login"; got != want {
+		t.Errorf("with fallback = %q, want %q", got, want)
+	}
+	without := &TokenError{Kind: "github", Vars: vars}
+	if got, want := without.Error(), "no GitHub token: set GH_TOKEN or GITHUB_TOKEN"; got != want {
+		t.Errorf("without fallback = %q, want %q", got, want)
+	}
+}

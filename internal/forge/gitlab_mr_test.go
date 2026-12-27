@@ -203,3 +203,50 @@ func TestMergePRWithoutTokenIsNotConfigured(t *testing.T) {
 		t.Errorf("MergePR without token = %v, want ErrNotConfigured", err)
 	}
 }
+
+func rerunPosts(srv *gitlabtest.Server) (n int) {
+	for _, w := range srv.Writes() {
+		if w.Method == "POST" && strings.HasSuffix(w.Path, "/jobs/77/retry") {
+			n++
+		}
+	}
+	return n
+}
+
+func TestRerunJobGitLab(t *testing.T) {
+	const keyStatus = "status" // a named key keeps the literal out of the repeated-strings count
+	seed := func(t *testing.T, status string) (*gitlabtest.Server, forge.Forge) {
+		srv, f := gitlabOn(t, "g/p")
+		srv.AddMR(mr(12, nil))
+		srv.AddMRPipeline(12, 500)
+		srv.AddJob(500, map[string]any{"id": 77, "name": "build", keyStatus: status})
+		return srv, f
+	}
+	t.Run("posts once on the matching head", func(t *testing.T) {
+		srv, f := seed(t, "failed")
+		if err := f.RerunJob(t.Context(), 12, "abc123", "build"); err != nil {
+			t.Fatalf("RerunJob: %v", err)
+		}
+		if n := rerunPosts(srv); n != 1 {
+			t.Errorf("retry POSTs = %d, want 1", n)
+		}
+	})
+	t.Run("head moved", func(t *testing.T) {
+		srv, f := seed(t, "failed")
+		if err := f.RerunJob(t.Context(), 12, "old", "build"); !errors.Is(err, forge.ErrHeadMoved) {
+			t.Errorf("RerunJob at a stale head = %v, want ErrHeadMoved", err)
+		}
+		if n := rerunPosts(srv); n != 0 {
+			t.Errorf("retry POSTs = %d, want 0", n)
+		}
+	})
+	t.Run("no failed job", func(t *testing.T) {
+		srv, f := seed(t, "success")
+		if err := f.RerunJob(t.Context(), 12, "abc123", "build"); err == nil {
+			t.Error("RerunJob of a passing job = nil, want an error")
+		}
+		if n := rerunPosts(srv); n != 0 {
+			t.Errorf("retry POSTs = %d, want 0", n)
+		}
+	})
+}

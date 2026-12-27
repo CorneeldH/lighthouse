@@ -80,6 +80,8 @@ var exemptions = []exemption{
 	{exact: []string{"internal/pins/lane/branch.go", "internal/pins/lane/branch_test.go"}, strip: []string{"changelog.d"}},
 	// docs/pins.md is text in an issue or PR body; Go reads no file there.
 	{exact: []string{"internal/pins/lane/body.go", "internal/pins/lane/body_test.go"}, strip: []string{"docs/pins.md"}},
+	// check_test.go reads docs/pins.md; classify keeps it in go (goDocs). check.go names it as a pointer in text.
+	{exact: []string{"internal/pins/lane/check.go", "internal/pins/lane/check_test.go"}, strip: []string{"docs/pins.md"}},
 	// docs/tasks/*.md is a pattern matched against paths in transcript commands; Go reads no file there.
 	{exact: []string{"internal/history/worktracking.go", "internal/history/worktracking_test.go"}, strip: []string{"docs/"}},
 	// docs/... are the configured paths of a fixture repo in t.TempDir(), never this repo's docs;
@@ -163,6 +165,15 @@ var exemptions = []exemption{
 	// docs/site/data/catalog.json is the catalog the map-review job reviews in the work tree of its
 	// run (a temp repo in tests), never this repo's.
 	{prefix: "internal/scheduled/mapreview/", strip: []string{"docs/"}},
+	// docs/architecture/x.md is a fixture file the test writes in its own temp repo, never this repo's.
+	{exact: []string{"internal/cli/architecture_json_test.go"}, strip: []string{"docs/architecture/x.md"}},
+	// docs/architecture/ and changelog.d/ are path prefixes that scopedrift matches diff paths
+	// against to classify them as byproducts; it reads no file there.
+	{prefix: "internal/scopedrift/", strip: []string{"docs/", "changelog.d"}},
+	// docs/... are fixture files that the tests write in their own temp repo (the scan reads the
+	// tracked files of the repo it runs in), never this repo's.
+	{prefix: "internal/sensitiverefs/", strip: []string{"docs/"}},
+	{prefix: "internal/cli/sensitive_refs", strip: []string{"docs/"}},
 }
 
 // withoutExemptions blanks the text that a Go file may name although classify keeps the path out

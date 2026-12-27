@@ -31,7 +31,10 @@ const REQUIRED = {
   "forge.name": "derived",
 };
 // The config reader (internal/config/config.go, host.go) holds the key lists; it reads no key for a purpose.
-const SKIPPED_READERS = new Set(["internal/config/config.go", "internal/config/host.go"]);
+// The settings editor (internal/settingspr kinds.go, hostinv.go, read.go) names keys to classify and
+// list them, nothing more.
+const SKIPPED_READERS = new Set(["internal/config/config.go", "internal/config/host.go",
+  "internal/settingspr/kinds.go", "internal/settingspr/hostinv.go", "internal/settingspr/read.go"]);
 // found_readers is a text match. These two lists correct it, each entry with its reason: a file that
 // names a key without reading it, and a file that reads it through the attributes of the loaded
 // Config (cfg.language, repo.board.project_id) so no text names it. [key, path, reason].
@@ -44,6 +47,10 @@ const NOT_READERS = [
     "the name of a unit in a list of tools, not a read of the command"],
   ["python.source_dirs", "pack/python/scripts/quality/prcov.py",
     "its docstring names the key; the directories arrive as an argument from ratchet.py"],
+  ["project.language", "internal/cli/config_settings.go",
+    "an example in the help of `config set`; the command reads no key itself"],
+  ["worktree_audit.protected_refs", "internal/cli/config_settings.go",
+    "an example in the help of `config set`; the command reads no key itself"],
   ["host.controller", "internal/repoconfig/repoconfig.go",
     "its tags host and controller are [forge] host and [controller] of lighthouse.toml, not host.toml"],
 ];
@@ -71,8 +78,8 @@ function levelOf(key) {
 
 /** The [usage] keys of internal/usage/config.go with the default DefaultConfig gives them. */
 function usageDefaults(go) {
-  const block = go.match(/Usage struct \{(.*?)\} `toml:"usage"`/s);
-  assert.ok(block, "no Usage struct in internal/usage/config.go");
+  const block = go.match(/type rawConfig struct \{(.*?)\n\}/s);
+  assert.ok(block, "no rawConfig struct in internal/usage/config.go");
   const fields = [...block[1].matchAll(/(\w+)\s+\*int\s+`toml:"(\w+)"`/g)];
   const literal = go.match(/return Config\{(.*?)\}/s);
   assert.ok(fields.length && literal, "no usage fields or DefaultConfig in internal/usage/config.go");
