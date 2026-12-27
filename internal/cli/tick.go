@@ -53,6 +53,10 @@ type tickEnv struct {
 	Meter *usage.Meter
 	// MemInfo is the meminfo file of the memory brake; "" is /proc/meminfo.
 	MemInfo string
+	// MountInfo is the mountinfo file of the scratchpad warning; "" is /proc/self/mountinfo.
+	MountInfo string
+	// ProcRoot is the /proc the scratchpad cleanup reads liveness from; "" is /proc.
+	ProcRoot string
 	// Pressure is the PSI file of the memory-pressure brake; "" is /proc/pressure/memory.
 	Pressure string
 	// CPUPressure is the PSI file of the CPU-pressure brake; "" is /proc/pressure/cpu.
@@ -235,6 +239,8 @@ func tickWith(ctx context.Context, env tickEnv, dbPath string, out, errOut io.Wr
 	}
 	defer func() { _ = lock.Close() }()
 
+	// Right after the lock: an early return below must not skip them.
+	scratchHousekeeping(env, errOut)
 	// Before LoadDispatch: a host.toml it refuses must still leave the marker for the runs.
 	codexFailed := syncCodexLimits(env, errOut)
 	cfg, err := hostconfig.LoadDispatch(env.HostToml)

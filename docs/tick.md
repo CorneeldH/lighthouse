@@ -2684,3 +2684,18 @@ dan noemt het issue de vijf langzaamste regels eruit. Zonder zo'n blok (geen pyt
 
 **Fouten.** Een fout bij één job (lezen van het log, schrijven van het issue) wordt verzameld en na de
 andere jobs gemeld; ze stopt de rest niet.
+
+## Scratchpads van Claude Code
+
+Direct na het nemen van `tick.lock`, vóór `LoadDispatch`, doet de tick twee dingen die hem nooit laten
+falen (`scratchHousekeeping` in `internal/cli/tick_scratch.go`).
+
+- **Waarschuwing.** Staat de scratchpad-wortel van Claude Code op tmpfs, dan komt er één regel op
+  stderr met `CLAUDE_CODE_TMPDIR`, het aanbevolen pad (`scratch.Dir`) en waar de scratchpads nu staan
+  (`/tmp/claude-<uid>` als de variabele niet gezet is). De tick leest de variabele uit `env` in
+  `~/.claude/settings.json` (alleen lezen), anders uit de omgeving, anders `/tmp`; kan hij het niet
+  vaststellen, dan zwijgt hij.
+- **Opruimen.** Sessiemappen onder `scratch.Dir` die `ProcLiveness` als dood meldt en waarvan het
+  nieuwste bestand ouder is dan 3 dagen, worden verwijderd. Een fout is één regel `lighthouse: scratch:`;
+  een run waarbij niets weg hoeft, is stil. Een run op een andere node wordt door deze tick niet
+  opgeruimd: elke node ruimt met zijn eigen tick op.

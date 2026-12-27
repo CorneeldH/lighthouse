@@ -1,0 +1,211 @@
+package cli
+
+import (
+	"bytes"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/CorneeldH/lighthouse/internal/scratch"
+)
+
+// Classification: io (temp home, mountinfo and /proc) through warnScratchTmpfs and cleanScratch.
+// These tests fail if the warning stops naming CLAUDE_CODE_TMPDIR, the recommended path or where
+// the scratchpads are now, warns for a location on disk, ignores the setting in settings.json for
+// the environment (or the other way round), if cleanup stops using env.Now and the 3-day limit,
+// or if a failure of either step reaches the tick as anything but one line.
+
+// scratchEnv is a tick environment with a fake home, mountinfo and /proc. tmpfsRoot, when not "",
+// is a mount point of type tmpfs in the fake mountinfo.
+func scratchEnv(t *testing.T, tmpfsRoot string, vars map[string]string) (tickEnv, string) {
+	t.Helper()
+	home := t.TempDir()
+	all := map[string]string{"HOME": home}
+	for k, v := range vars {
+		all[k] = v
+	}
+	mounts := filepath.Join(t.TempDir(), "mountinfo")
+	body := "26 1 8:1 / / rw - ext4 /dev/sda1 rw\n"
+	if tmpfsRoot != "" {
+		body += fmt.Sprintf("40 26 0:30 / %s rw - tmpfs tmpfs rw\n", tmpfsRoot)
+	}
+	if err := os.WriteFile(mounts, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return tickEnv{Getenv: func(k string) string { return all[k] }, MountInfo: mounts,
+		ProcRoot: t.TempDir(), StateDir: t.TempDir()}, home
+}
+
+func writeClaudeSettings(t *testing.T, home, body string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Join(home, ".claude"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(home, ".claude", "settings.json"), []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestWarnScratchTmpfs_WarnsWithSetting(t *testing.T) {
+	tmp := t.TempDir()
+	env, home := scratchEnv(t, tmp, nil)
+	writeClaudeSettings(t, home, fmt.Sprintf(`{"env":{"CLAUDE_CODE_TMPDIR":%q}}`, tmp))
+	want, err := scratch.Dir(env.Getenv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var errOut bytes.Buffer
+	warnScratchTmpfs(env, &errOut)
+	got := errOut.String()
+	for _, part := range []string{"CLAUDE_CODE_TMPDIR", want, filepath.Join(tmp, fmt.Sprintf("claude-%d", os.Getuid()))} {
+		if !strings.Contains(got, part) {
+			t.Errorf("warning %q lacks %q", got, part)
+		}
+	}
+	if strings.Count(got, "\n") != 1 {
+		t.Errorf("warning = %q, want one line", got)
+	}
+}
+
+func TestWarnScratchTmpfs_UnsetNamesTmp(t *testing.T) {
+	env, _ := scratchEnv(t, "/tmp", nil)
+	var errOut bytes.Buffer
+	warnScratchTmpfs(env, &errOut)
+	if want := fmt.Sprintf("/tmp/claude-%d", os.Getuid()); !strings.Contains(errOut.String(), want) {
+		t.Errorf("warning %q lacks %q", errOut.String(), want)
+	}
+}
+
+func TestWarnScratchTmpfs_EnvironmentWhenNoSetting(t *testing.T) {
+	tmp := t.TempDir()
+	env, _ := scratchEnv(t, tmp, map[string]string{"CLAUDE_CODE_TMPDIR": tmp})
+	var errOut bytes.Buffer
+	warnScratchTmpfs(env, &errOut)
+	if !strings.Contains(errOut.String(), tmp) {
+		t.Errorf("warning %q lacks the environment path %q", errOut.String(), tmp)
+	}
+}
+
+func TestWarnScratchTmpfs_QuietOnDisk(t *testing.T) {
+	env, _ := scratchEnv(t, "", nil)
+	var errOut bytes.Buffer
+	warnScratchTmpfs(env, &errOut)
+	if errOut.Len() != 0 {
+		t.Errorf("errOut = %q, want quiet for a location on disk", errOut.String())
+	}
+}
+
+func TestWarnScratchTmpfs_QuietWhenSettingsPointToDisk(t *testing.T) {
+	// The process environment says tmpfs, the settings file (which wins) says disk.
+	tmpfs, disk := t.TempDir(), t.TempDir()
+	env, home := scratchEnv(t, tmpfs, map[string]string{"CLAUDE_CODE_TMPDIR": tmpfs})
+	writeClaudeSettings(t, home, fmt.Sprintf(`{"env":{"CLAUDE_CODE_TMPDIR":%q}}`, disk))
+	var errOut bytes.Buffer
+	warnScratchTmpfs(env, &errOut)
+	if errOut.Len() != 0 {
+		t.Errorf("errOut = %q, want quiet when the settings point to disk", errOut.String())
+	}
+}
+
+func TestWarnScratchTmpfs_InvalidSettingsFallBack(t *testing.T) {
+	env, home := scratchEnv(t, "/tmp", nil)
+	writeClaudeSettings(t, home, `{not json`)
+	var errOut bytes.Buffer
+	warnScratchTmpfs(env, &errOut)
+	if !strings.Contains(errOut.String(), "CLAUDE_CODE_TMPDIR") {
+		t.Errorf("errOut = %q, want the /tmp warning despite an invalid settings file", errOut.String())
+	}
+}
+
+func TestWarnScratchTmpfs_QuietWithoutMountinfoOrHome(t *testing.T) {
+	env, _ := scratchEnv(t, "/tmp", nil)
+	env.MountInfo = filepath.Join(t.TempDir(), "missing")
+	var errOut bytes.Buffer
+	warnScratchTmpfs(env, &errOut)
+	env2, _ := scratchEnv(t, "/tmp", nil)
+	env2.Getenv = func(string) string { return "" }
+	warnScratchTmpfs(env2, &errOut)
+	if errOut.Len() != 0 {
+		t.Errorf("errOut = %q, want quiet when it cannot be determined", errOut.String())
+	}
+}
+
+// deadSession makes root/claude-<uid>/p/<sid> with a file aged by age before now; the sid is a
+// controller run in state, so the fake /proc (no process) makes it Dead.
+func deadSession(t *testing.T, env tickEnv, now time.Time, sid string, age time.Duration) string {
+	t.Helper()
+	root, err := scratch.Dir(env.Getenv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(root, "claude-1000", "p", sid)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(env.StateDir, "runs", sid), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	old := now.Add(-age)
+	if err := os.WriteFile(dir+"/f", nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range []string{dir + "/f", dir} {
+		if err := os.Chtimes(p, old, old); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return dir
+}
+
+func TestCleanScratch_UsesFakeClock(t *testing.T) {
+	env, _ := scratchEnv(t, "", nil)
+	now := time.Date(2026, 12, 27, 12, 0, 0, 0, time.UTC)
+	env.Now = func() time.Time { return now }
+	oldDir := deadSession(t, env, now, "old-run", 3*24*time.Hour+time.Hour)
+	newDir := deadSession(t, env, now, "new-run", 3*24*time.Hour-time.Hour)
+	var errOut bytes.Buffer
+	cleanScratch(env, &errOut)
+	if _, err := os.Stat(oldDir); !os.IsNotExist(err) {
+		t.Errorf("session older than 3 days: Stat err = %v, want removed", err)
+	}
+	if _, err := os.Stat(newDir); err != nil {
+		t.Errorf("session younger than 3 days: %v, want kept", err)
+	}
+	if errOut.Len() != 0 {
+		t.Errorf("errOut = %q, want quiet", errOut.String())
+	}
+}
+
+func TestCleanScratch_ErrorNeverFailsTick(t *testing.T) {
+	env, _ := scratchEnv(t, "", nil)
+	now := time.Date(2026, 12, 27, 12, 0, 0, 0, time.UTC)
+	env.Now = func() time.Time { return now }
+	dir := deadSession(t, env, now, "old-run", 5*24*time.Hour)
+	// A read-only parent makes the removal fail.
+	parent := filepath.Dir(dir)
+	if err := os.Chmod(parent, 0o555); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(parent, 0o755) })
+	if os.Geteuid() == 0 {
+		t.Skip("root removes through a read-only directory")
+	}
+	var errOut bytes.Buffer
+	cleanScratch(env, &errOut)
+	if got := errOut.String(); !strings.HasPrefix(got, "lighthouse: scratch: ") || strings.Count(got, "\n") != 1 {
+		t.Errorf("errOut = %q, want one lighthouse: scratch: line", got)
+	}
+}
+
+func TestCleanScratch_QuietWithoutHome(t *testing.T) {
+	env, _ := scratchEnv(t, "", nil)
+	env.Getenv = func(string) string { return "" }
+	var errOut bytes.Buffer
+	cleanScratch(env, &errOut)
+	if errOut.Len() != 0 {
+		t.Errorf("errOut = %q, want quiet when no scratch directory can be told", errOut.String())
+	}
+}
