@@ -262,3 +262,24 @@ func TestPermissionRuleDeciderIsRefused(t *testing.T) {
 		t.Errorf("rule: %s, %v; want human and a refusal", got, err)
 	}
 }
+
+// Red when the design point defaults to anything but human, also under review=enforce.
+func TestEffectiveDesignDefaultsHuman(t *testing.T) {
+	got, err := Effective(PointDesign, Settings{}, hostWith(hostconfig.ReviewEnforce, 1), nil)
+	if got != KindHuman || err != nil {
+		t.Errorf("enforce: %s, %v; want human, nil", got, err)
+	}
+}
+
+// Red when the design point checks the reviewers instead of the question judge.
+func TestEffectiveDesignAgentNeedsJudge(t *testing.T) {
+	s := mustSettings(t, "[decisions.design]\ndecider = \"agent\"\n")
+	got, err := Effective(PointDesign, s, hostWith(hostconfig.ReviewShadow, 1), nil)
+	const fault = "design: decider agent needs [dispatch.question_judge] or [dispatch.judges.design] in host.toml"
+	if got != KindHuman || err == nil || err.Error() != fault {
+		t.Errorf("no judge: %s, %v; want human, %q", got, err, fault)
+	}
+	if got, err := Effective(PointDesign, s, nil, &hostconfig.QuestionJudge{}); got != KindAgent || err != nil {
+		t.Errorf("judge: %s, %v; want agent, nil", got, err)
+	}
+}

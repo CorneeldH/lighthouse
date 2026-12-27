@@ -13,6 +13,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/CorneeldH/lighthouse/internal/decision"
 	"github.com/CorneeldH/lighthouse/internal/dispatch"
 	"github.com/CorneeldH/lighthouse/internal/flock"
 	"github.com/CorneeldH/lighthouse/internal/forge"
@@ -42,6 +43,8 @@ type triageEnv struct {
 	// SettingsFile is the user's settings file the judgment takes env and modelSettings from;
 	// "" is judgeSettingsPath(Getenv).
 	SettingsFile string
+	// JudgeDesign judges point design at gate 4c; nil is the design judge of host.toml, as in tick.
+	JudgeDesign func(context.Context, dispatch.DesignInput) (dispatch.DesignVerdict, error)
 }
 
 // issueRef is one --issue: an issue of a repo, by slug and number.
@@ -154,13 +157,17 @@ func runTriage(ctx context.Context, env triageEnv, opts triageOpts, dbPath strin
 	return nil
 }
 
-// newRound makes the round; without a Judge in env it runs the judge command of triageSpec.
+// newRound makes the round; without a Judge in env it runs the judge command of triageSpec, and
+// without a JudgeDesign the design judge of cfg.
 func newRound(env triageEnv, opts triageOpts, cfg hostconfig.Dispatch, st *store.Store, out, errOut io.Writer, doc *triageDoc) *round {
 	r := &round{env: env, opts: opts, cfg: cfg, db: st, out: out, errOut: errOut, doc: doc}
 	if r.env.Judge == nil {
 		r.env.Judge = func(ctx context.Context, dir, prompt string, cfg judgeConfig) ([]byte, error) {
 			return execJudge(ctx, dir, prompt, cfg, triageSpec)
 		}
+	}
+	if r.env.JudgeDesign == nil {
+		r.env.JudgeDesign = r.env.lazyDesignJudge(cfg.JudgeOf(decision.PointDesign))
 	}
 	return r
 }
@@ -537,17 +544,15 @@ func (r *round) issue(ctx context.Context, g *repoGather, f tri.Facts, jc tri.Co
 		}
 		j = &valid
 	}
-	ids, err := openRunIssues(ctx, g)
+	target, err := r.target(ctx, g, f, devs, g0, j)
 	if err != nil {
 		r.issueError(slug, f.Number, "runs", err, n)
 		return true
 	}
-	target := tri.Target{Language: repo.Language, Worktree: repo.Dir,
-		DefaultBranch: repo.DefaultBranch, WaitForNight: repo.Triage.WaitForNight, Repo: slug, OpenRunIssues: ids}
 	o := tri.Choose(f, devs, g0, j, l, target)
 	if r.opts.DryRun {
 		r.route(slug, f.Number, j)
-		n.count(o.Row)
+		n.count(o)
 		return true
 	}
 	commented, step, err := r.apply(ctx, g, f, o, target)
@@ -563,7 +568,7 @@ func (r *round) issue(ctx context.Context, g *repoGather, f tri.Facts, jc tri.Co
 		}
 		return true
 	}
-	n.count(o.Row)
+	n.count(o)
 	return true
 }
 
@@ -617,8 +622,9 @@ var errChanged = errors.New("changed since gather")
 // writes nothing.
 var errBlocked = errors.New("active blocker")
 
-// apply rechecks issue f and writes outcome o: the comment, the handoff, the label of o (when
-// it has one), and for a forwarded issue the board item and the Controller status, in that order (spec "Volgorde per issue").
+// apply rechecks issue f and writes outcome o: the 🤖 Decision of a headless gate 4c, the comment,
+// the handoff, the label of o (when it has one), and for an issue that goes to Controller (a
+// forward or a headless gate 4c) the board item and the Controller status, in that order (spec "Volgorde per issue").
 // commented reports that the comment was placed, also when a later step failed; step names the
 // step that failed, and is "" for errChanged.
 func (r *round) apply(ctx context.Context, g *repoGather, f tri.Facts, o tri.Outcome, t tri.Target) (commented bool, step string, err error) {
@@ -633,20 +639,15 @@ func (r *round) apply(ctx context.Context, g *repoGather, f tri.Facts, o tri.Out
 	if tri.Changed(f, after) {
 		return false, "", errChanged
 	}
-	if _, err := g.c.CreateComment(ctx, f.Number, o.Comment); err != nil {
-		return false, "comment", err
-	}
-	if o.Handoff != "" {
-		if _, err := g.c.CreateComment(ctx, f.Number, o.Handoff); err != nil {
-			return true, "handoff", err
-		}
+	if step, err := postOutcome(ctx, g, f.Number, o); err != nil {
+		return step == "handoff", step, err
 	}
 	if o.Label != "" {
 		if _, err := issuestate.Apply(ctx, g.c, f.Number, o.Label, g.repo.Labels); err != nil {
 			return true, "label", err
 		}
 	}
-	if o.Row != tri.RowForward {
+	if !tri.ToController(o) {
 		return true, "", nil
 	}
 	item := forge.BoardItem{ItemID: after.ItemID, Repo: g.repo.Slug, Issue: f.Number}
@@ -661,16 +662,31 @@ func (r *round) apply(ctx context.Context, g *repoGather, f tri.Facts, o tri.Out
 	return true, "", nil
 }
 
-// forwardGate is the status gate for outcome o of issue f: nil unless o forwards the issue past an
-// active blocker the exception of #1004 does not cover.
+// forwardGate is the status gate for outcome o of issue f: nil unless o moves the issue to
+// Controller (tri.ToController) past an active blocker the exception of #1004 does not cover.
 func forwardGate(f tri.Facts, o tri.Outcome, t tri.Target) error {
-	if o.Row != tri.RowForward {
+	if !tri.ToController(o) {
 		return nil
 	}
 	if ok, active := issuestate.MayActivate(f.Blockers, t.SoleActive); !ok {
 		return fmt.Errorf("%w: %s", errBlocked, blockerRefs(active))
 	}
 	return nil
+}
+
+// postOutcome posts the comments of o on issue n in their order: the 🤖 Decision (when there is
+// one) before everything it allows, the triage comment, the handoff (when there is one). step
+// names the comment that failed.
+func postOutcome(ctx context.Context, g *repoGather, n int, o tri.Outcome) (step string, err error) {
+	for _, c := range []struct{ step, body string }{{"decision", o.Decision}, {"comment", o.Comment}, {"handoff", o.Handoff}} {
+		if c.body == "" {
+			continue
+		}
+		if _, err := g.c.CreateComment(ctx, n, c.body); err != nil {
+			return c.step, err
+		}
+	}
+	return "", nil
 }
 
 // blockerRefs lists the blockers as "#5, #6" for a refusal message.
@@ -682,12 +698,13 @@ func blockerRefs(bs []forge.Blocker) string {
 	return strings.Join(refs, ", ")
 }
 
-// count adds an applied outcome to the summary.
-func (n *counts) count(row tri.Row) {
-	switch row {
-	case tri.RowForward:
+// count adds an applied outcome to the summary. Every outcome that goes to Controller counts as
+// forwarded, a headless gate 4c among them, so max_forwarded caps it too.
+func (n *counts) count(o tri.Outcome) {
+	switch {
+	case tri.ToController(o):
 		n.forwarded++
-	case tri.RowDesign:
+	case o.Row == tri.RowDesign:
 		n.design++
 	default:
 		n.other++

@@ -460,6 +460,40 @@ func TestApplyStartOrder(t *testing.T) {
 	}
 }
 
+// A start or resume marked Brainstorm writes run.md followed by brainstorm_headless.md as its
+// instructions; a plain start writes no brainstorm appendix. Red when launchStart ignores the mark,
+// so the brainstorm run reads "Never brainstorming".
+func TestApplyBrainstormUsesHeadlessInstructions(t *testing.T) {
+	appendix, err := instructionsFS.ReadFile("instructions/brainstorm_headless.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		name       string
+		a          Action
+		session    string
+		brainstorm bool
+	}{
+		{"brainstorm start", func() Action { a := startAction(); a.Brainstorm = true; return a }(), freshSession, true},
+		{"brainstorm resume", func() Action { a := resumeAction(); a.Brainstorm = true; return a }(), oldSession, true},
+		{"plain start", startAction(), freshSession, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			h := newHarness(t)
+			if _, err := Apply(context.Background(), h.env, []Action{c.a}); err != nil {
+				t.Fatalf("Apply: %v", err)
+			}
+			got, err := os.ReadFile(filepath.Join(h.env.StateDir, "runs", c.session, "instructions.md"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if has := strings.HasSuffix(string(got), string(appendix)); has != c.brainstorm {
+				t.Errorf("brainstorm appendix present %v, want %v", has, c.brainstorm)
+			}
+		})
+	}
+}
+
 func TestApplyStartWithoutTriggerCommentPostsNoRocket(t *testing.T) {
 	h := newHarness(t)
 	a := startAction()

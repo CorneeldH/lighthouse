@@ -29,7 +29,8 @@ niets: het heeft alleen `Read`, `Grep` en `Glob`.
    geen actie op dat issue, een foutregel op stderr, en het issue komt de volgende ronde terug.
 3. **Toepassen.** Vlak voor de eerste schrijfactie leest de ronde het issue opnieuw. Is er iets
    veranderd, dan slaat ze het over zonder één schrijfactie. Anders schrijft ze de triage-comment,
-   dan eventueel de `🤖 Handoff`, dan het label (poort 4c) of de status.
+   dan eventueel de `🤖 Handoff`, dan het label (poort 4c) of de status. Bij een headless poort 4c
+   (zie hieronder) komt het `🤖 Besluit` vóór de triage-comment.
 
 Een issue op poort 4a, 4b of 2 gaat naar `Controller`, tenzij het een `needs_*`-label draagt of een
 open blokkeerder heeft. Een issue met een `needs_*`-label gaat nooit via triage naar `Controller`
@@ -45,7 +46,7 @@ doorzetting zolang de blokkeerder actief is en zet het issue terug naar `Control
 klaar is. Poort 0 is alleen nog `blocked_external` of een blokkadelabel zonder open
 relatie (lapsed, unlinked); die houden hun status en krijgen alleen de comment, net als poort 1.
 Poort 4c krijgt de comment met ontwerpvragen, elk met opties en een aanbevolen optie, en het label
-`needs_session`; een blokkadelabel blijft daarbij staan.
+`needs_session`; een blokkadelabel blijft daarbij staan. Met `[decisions.design] decider = "agent"` vraagt triage vóór deze poort de beoordelaar van beslispunt `design` (zie [tick.md](tick.md#beslispunten)): bij `headless` komt er in plaats van het label een 🤖 Besluit en een 🤖 Handoff `next: /superpowers:brainstorming` voor een brainstorm-run zonder mens, met de ontwerpvragen als startpunt, en gaat de status naar `Controller`. Dat kan alleen zonder open blokkeerder (dezelfde statuspoort als hierboven), zonder `needs_*`-label en met een vertrouwde auteur; anders vraagt triage de beoordelaar niet. Zo'n issue telt als doorgezet en dus mee in `max_forwarded`; bij `human` blijft alles zoals hier, met het advies van de beoordelaar in de comment.
 `/lighthouse-start-issue` haalt dat label weg zodra de spec goedgekeurd is. Een vermoedelijk dubbel of al afgerond
 issue wordt gemeld, nooit gesloten of doorgezet. Al afgerond is ook werk dat een commit onder een
 ander issuenummer leverde, zonder dit issue te noemen: het model weegt de code die het zelf leest,
@@ -133,7 +134,7 @@ milestone_title_exclude = "(ON-HOLD|TO-?DO|DONE)$"
 |---|---|---|
 | `milestones_only` | `true` | Alleen issues met een open milestone zijn kandidaat. Met `false` doet elk open issue mee. |
 | `wait_for_night` | `true` | Het correctievenster. Met `true` schrijft de ronde bij een doorgezet issue een `🤖 Handoff` met `when: night`, zodat de tick het pas start als het `night`-venster van `[dispatch]` begint. Met `false` zet ze alleen de status, en start de eerstvolgende tick het issue meteen, behalve bij een doorgezet geblokkeerd issue: dat krijgt altijd een `🤖 Handoff` (zonder `when: night`). |
-| `max_forwarded` | `5` | Na zoveel doorgezette issues stopt de ronde voor die repo. De rest krijgt geen marker en komt de volgende ronde aan de beurt. |
+| `max_forwarded` | `5` | Na zoveel doorgezette issues (ook een headless poort 4c) stopt de ronde voor die repo. De rest krijgt geen marker en komt de volgende ronde aan de beurt. |
 | `max_judgments` | `15` | Hoogstens zoveel oordelen per ronde en per repo, om de usage te begrenzen. Een issue met een gebroken invariant kost geen oordeel en krijgt ook na die grens zijn comment. |
 | `milestone_title_exclude` | leeg | Een Go-RE2-regex, getoetst tegen de titel van de milestone. Past hij, dan is het issue geen kandidaat, ook met `milestones_only = false`. Hoofdlettergevoelig; `(?i)` vooraan maakt hem ongevoelig. Leeg of afwezig: geen filter. |
 

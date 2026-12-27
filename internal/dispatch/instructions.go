@@ -35,6 +35,24 @@ func WriteInstructions(stateDir, sessionID, atRoundLimit string) (string, error)
 	return WriteInstructionsContent(stateDir, sessionID, text)
 }
 
+// WriteBrainstormInstructions writes the run instructions of a brainstorm run without a human
+// to <stateDir>/runs/<sessionID>/instructions.md: run.md followed by brainstorm_headless.md,
+// which lifts the "Never brainstorming" rule for this run. It returns the path.
+func WriteBrainstormInstructions(stateDir, sessionID string) (string, error) {
+	if err := checkFileName(sessionID); err != nil {
+		return "", err
+	}
+	text, err := instructionsFS.ReadFile("instructions/run.md")
+	if err != nil {
+		return "", err
+	}
+	appendix, err := instructionsFS.ReadFile("instructions/brainstorm_headless.md")
+	if err != nil {
+		return "", err
+	}
+	return WriteInstructionsContent(stateDir, sessionID, append(text, appendix...))
+}
+
 // InstructionsPath is <stateDir>/runs/<sessionID>/instructions.md, where WriteInstructions
 // and WriteInstructionsContent write. It checks nothing.
 func InstructionsPath(stateDir, sessionID string) string {

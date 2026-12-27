@@ -73,7 +73,7 @@ type Dispatch struct {
 
 // judgePoints are the decision points whose agent decider is a judge, so [dispatch.judges.<point>]
 // may exist for them. A test in internal/cli keeps it equal to the points of decision that run a judge.
-var judgePoints = []string{"question", "resume", "adopt", "permission"}
+var judgePoints = []string{"question", "resume", "adopt", "permission", "design"}
 
 // JudgePoints returns a copy of judgePoints.
 func JudgePoints() []string { return slices.Clone(judgePoints) }
