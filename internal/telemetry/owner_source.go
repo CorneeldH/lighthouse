@@ -28,7 +28,9 @@ func (t *Tx) ClaimOwner(ctx context.Context, runID, sessionID int64, source stri
 }
 
 // PruneUsage deletes the usage rows of the run or session from source whose id is not in keep: a
-// part or model a later pass no longer finds, so its tokens never count twice.
+// part or model a later pass no longer finds, so its tokens never count twice. Invariant: one
+// session per owner per source name; rows of the same owner and source that this pass did not
+// rewrite are deleted.
 func (t *Tx) PruneUsage(ctx context.Context, runID, sessionID int64, source string, keep []int64) error {
 	o := byOwner(runID, sessionID, " AND source = ?", source)
 	where, args := o.where, o.args
