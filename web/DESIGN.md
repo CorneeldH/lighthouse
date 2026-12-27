@@ -114,7 +114,14 @@ or a place in the waiting list) has a 2px solid `--on-surface` border, in both t
 token, and `--on-surface` reaches 3:1 (UI-06) on every surface a block sits on. The border is
 `box-border`, so it takes room from the inside and the number does not move. Other states and the
 outside blockers left of the bar never have it. The legend lists `needs session · to do · active ·
-needs action · done | blocked · controller`; the *controller* item (a to do block with the border)
+needs action · done | blocked by issue · blocked external · dated | with controller`. A blockade
+is two strokes over the shape, one meaning per side: `> ` on the left for a blocked issue, ` <` on
+the right for something external, both for both; a dated blockade adds a clock left of the number
+(only in the widest bar mode, or alone on a 14px block), and a dated block with a blocked issue
+shows `> <` without the clock. *Needs action* never shows a sign. A clicked item lights exactly the
+issues that draw it. A block with a sign is 20px wider (49 and 56px for three and four digits); the
+bar tries that first and falls back to the plain width. The *with controller* item comes last (a to
+do block with the border, tooltip `The controller is working on this or will start it by itself`),
 exists only while an issue of a loaded repo lies with the controller, and lights those issues.
 
 ### Role pairs
