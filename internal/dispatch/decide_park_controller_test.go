@@ -51,15 +51,15 @@ func TestAfterUnparkHandoffStarts(t *testing.T) {
 	}
 }
 
-// A human-held blocked_external item is left alone, also when the blocker is done.
+// A human-held blocked_external item is held, also when the blocker is done: the tick plans
+// nothing for it, no unpark and no start, while blocked_external stands. Before the hold the
+// item fell through to the start with both labels on.
 func TestParkedControllerItemWithBlockedExternalIsLeftAlone(t *testing.T) {
 	in := parkedControllerInput(t)
 	item7(&in).BlockedBy = []forge.Blocker{{Repo: "o/r", Issue: 5, State: "CLOSED"}}
 	item7(&in).Labels = []string{"blocked_issue", "blocked_external"}
-	for _, a := range Decide(in) {
-		if a.Kind == KindUnpark {
-			t.Errorf("got %+v, want no unpark", a)
-		}
+	if got := Decide(in); len(got) != 0 {
+		t.Errorf("Decide = %+v, want no action", got)
 	}
 }
 
