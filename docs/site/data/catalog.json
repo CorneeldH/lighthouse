@@ -960,8 +960,11 @@
       "id": "sensitive-refs",
       "kind": "component",
       "status": "works",
-      "what": "TODO: write this",
-      "why": "TODO: write this"
+      "ref": {
+        "path": "internal/sensitiverefs"
+      },
+      "what": "Checks the tracked files of a repo for references that must not be committed: patterns from a config in the repo plus a per-repo list of names kept outside it. Prints path, line and kind, never a value.",
+      "why": "Without it a host, home path or client name slips into a public repo unnoticed, and review is the only guard."
     }
   ]
 }
