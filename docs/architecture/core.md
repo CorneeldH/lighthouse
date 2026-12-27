@@ -197,7 +197,9 @@ of shell, so one chain works on GitHub and GitLab and the scripts can be tested.
   `internal/bashwrites` and `internal/turnroots` (what a Bash call wrote, in which checkout),
   `internal/codelang` (code-language-check), `internal/mdlinks` (md-link-check), `internal/prbody`
   (pr-create-gate), `internal/workflowguard` (workflow-push-gate) and `internal/weakening`
-  (test-weakening-check). `internal/levelreport` is the only place the level report is built;
+  (test-weakening-check). `session-chain-check` (#826, a base hook: no stand, never blocks) records the
+  chain skill and branch of a session as time windows in a sidecar; the one skill-to-chain-part map is
+  `internal/telemetry/chainparts`. `internal/levelreport` is the only place the level report is built;
   `lighthouse level`, `lighthouse steer` and `serve` share it.
   Each `levels.toml` has a `[prevents]` table (the problem a component stops), read by `internal/levels`.
 - **Weakened tests.** `test-weakening-check` (PostToolUse `Bash`) counts the commits a `git commit`
