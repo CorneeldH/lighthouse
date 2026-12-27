@@ -34,6 +34,7 @@ tests=(
   TestPidBeyondCIntIsNotMeasurable TestNonPositivePidIsNotMeasurable TestWindowsPidIsNotMeasurable
   TestFindWindowsCwd TestRepoOfWindowsPath TestExistingAncestorStopsAtTheDriveRoot
   TestCheck_ExampleValueExit0 TestCheck_HomePathExit1 TestCheck_RealPatternExit1
+  TestPrePushBlockRefusesOnHit TestPrePushBlockPassesWhenOff
 )
 
 case "${1:-}" in
