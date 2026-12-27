@@ -250,7 +250,7 @@ export async function doneInbox(req: InboxDoneRequest): Promise<void> {
   await call(() => postInboxDone(req))
 }
 
-// `repos` null = every repo (no parameter), [] = no repo (`none`).
+// `hidden` are the repos not to read; none = every repo.
 export async function fetchPriorities(hidden: string[], signal?: AbortSignal): Promise<PrioritiesData> {
   const res = await call(() => getPriorities(hidden.length === 0 ? undefined : { hidden: hidden.join(',') }, { signal }))
   const body = res.data as { repos: Repo[] | null; runs: Run[] | null; waiting?: Waiting[] | null; sources?: SourceStatus[] | null }
