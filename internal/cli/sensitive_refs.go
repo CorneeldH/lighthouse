@@ -136,10 +136,17 @@ func srStart(prePush bool) (toplevel string, run bool, err error) {
 }
 
 // srNames loads the name list of repo; a missing or empty list says where the list belongs.
-func srNames(repo string) ([]sensitiverefs.Name, error) {
-	names, err := sensitiverefs.LoadList(sensitiverefs.HostDir(), repo, os.Getenv(srSecretEnv))
+func srNames(repo string) ([]sensitiverefs.Name, error) { return srNamesWith(repo, os.Getenv) }
+
+// srNamesWith is srNames with the CI secret read through getenv.
+func srNamesWith(repo string, getenv func(string) string) ([]sensitiverefs.Name, error) {
+	hostDir := sensitiverefs.HostDir()
+	if p := srHostToml(getenv); p != "" {
+		hostDir = filepath.Dir(p)
+	}
+	names, err := sensitiverefs.LoadList(hostDir, repo, getenv(srSecretEnv))
 	if errors.Is(err, sensitiverefs.ErrMissing) || errors.Is(err, sensitiverefs.ErrEmpty) {
-		return nil, fmt.Errorf("%w: write %s, or set %s in CI", err, srTilde(sensitiverefs.ListPath(sensitiverefs.HostDir(), repo)), srSecretEnv)
+		return nil, fmt.Errorf("%w: write %s, or set %s in CI", err, srTilde(sensitiverefs.ListPath(hostDir, repo)), srSecretEnv)
 	}
 	return names, err
 }

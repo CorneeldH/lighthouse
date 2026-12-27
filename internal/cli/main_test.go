@@ -25,5 +25,6 @@ func TestMain(m *testing.M) {
 	forge.RetryBackoff = 0 // a read that gets a 502 retries at once
 	code := m.Run()
 	_ = os.RemoveAll(dir)
+	removeHookBin()
 	os.Exit(code)
 }

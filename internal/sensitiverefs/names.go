@@ -90,6 +90,42 @@ func LoadList(hostDir, repo, ciSecret string) ([]Name, error) {
 	return names, nil
 }
 
+// StateMarker starts the file the tick leaves in the state directory in place of a list it
+// could not read: `unreadable = "<reason>"`. LoadStateList reads it as a missing list.
+const StateMarker = "unreadable = "
+
+// RenderList writes names as the lines ParseList reads, one 'kind: name' per line.
+func RenderList(names []Name) []byte {
+	var b strings.Builder
+	for _, n := range names {
+		b.WriteString(n.Kind + ": " + n.Value + "\n")
+	}
+	return []byte(b.String())
+}
+
+// LoadStateList reads the copy of the list of repo that the tick left under stateDir
+// (ListPath(stateDir, repo)), for a run that cannot read host.toml. No copy, or the marker of a
+// list the tick could not read, is ErrMissing: a run never falls back to the CI secret.
+func LoadStateList(stateDir, repo string) ([]Name, error) {
+	data, err := os.ReadFile(ListPath(stateDir, repo))
+	switch {
+	case errors.Is(err, os.ErrNotExist):
+		return nil, ErrMissing
+	case err != nil:
+		return nil, fmt.Errorf("name list unreadable: %w", err)
+	case strings.HasPrefix(string(data), StateMarker):
+		return nil, ErrMissing
+	}
+	names, err := ParseList(strings.NewReader(string(data)))
+	if err != nil {
+		return nil, err
+	}
+	if len(names) == 0 {
+		return nil, ErrEmpty
+	}
+	return names, nil
+}
+
 // errEmptyValue: a name without a value would match at every word boundary.
 var errEmptyValue = errors.New("name list: an entry has an empty name")
 

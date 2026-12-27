@@ -89,6 +89,10 @@ type RepoInput struct {
 	// AdoptKinds are the scheduled jobs whose candidates the adopt point may decide (decision
 	// Settings.AdoptKinds), read by the tick with Deciders; none plans no adopt_decide.
 	AdoptKinds []string `json:"adopt_kinds,omitempty"`
+	// SensitiveRefs is the state of the sensitive-refs component of the repo (#1170): "" off,
+	// SensitiveRefsOn on with a copy of the name list in the state directory, SensitiveRefsMissing
+	// on without one. On, a run on a node and every run while the list is missing are deferred.
+	SensitiveRefs string `json:"sensitive_refs,omitempty"`
 }
 
 // Kind is what an action does.
@@ -328,6 +332,7 @@ func Decide(in Input) []Action {
 			wanted[issueKey{p.Repo, p.Issue}] = true
 		}
 	}
+	ps = holdSensitiveRefs(in.Repos, ps)
 	if in.Brake != nil {
 		ps = in.Brake.apply(ps)
 	}
@@ -955,7 +960,7 @@ func (c runCtx) outcome() (Action, bool, *fixPRStart) {
 	rules := []func() (Action, bool, *fixPRStart){
 		noStart(c.parked), noStart(c.merged), noStart(c.closedIssue), c.mergeReady, noStart(c.green),
 		noStart(c.gone), noStart(c.unknownCommand), noStart(c.didNothing), noStart(c.prClosed), noStart(c.prDraft),
-		c.fixPR, noStart(c.endNoPR), noStart(c.postFailed), noStart(c.markerUnreadable), noStart(c.noHandoff), noStart(c.uncertain),
+		c.fixPR, noStart(c.endNoPR), noStart(c.sensitiveRefs), noStart(c.postFailed), noStart(c.markerUnreadable), noStart(c.noHandoff), noStart(c.uncertain),
 		noStart(c.unitGone), noStart(c.permission), noStart(c.silent), noStart(c.silentForge), noStart(c.timeout),
 	}
 	for _, rule := range rules {
