@@ -247,10 +247,10 @@ func partsOf(src Source) []string {
 func TestInteractiveSessionSplitsEventsByWindow(t *testing.T) {
 	dir := t.TempDir()
 	ws := storedWindows(t, dir,
-		Window{At: base, Event: windowStart, Branch: "issue-7-x"},
-		Window{At: base.Add(10 * time.Minute), Event: windowSkill, Skill: "lighthouse-review-spec"},
-		Window{At: base.Add(20 * time.Minute), Event: windowSkill, Skill: "superpowers:brainstorming"},
-		Window{At: base.Add(30 * time.Minute), Event: windowSkill, Skill: "executing-plans"})
+		Window{At: base, Event: WindowSessionStart, Branch: "issue-7-x"},
+		Window{At: base.Add(10 * time.Minute), Event: WindowSkill, Skill: "lighthouse-review-spec"},
+		Window{At: base.Add(20 * time.Minute), Event: WindowSkill, Skill: "superpowers:brainstorming"},
+		Window{At: base.Add(30 * time.Minute), Event: WindowSkill, Skill: "executing-plans"})
 	src := windowedSess(7, 5, 12, 25, 31, 40)
 	AssignChainParts(src.Reading, ws, "")
 	if got := partsOf(src); !equalStrings(got, "", "spec_review", "spec_review", "lane", "lane") {
@@ -268,7 +268,7 @@ func TestSessionWithoutWindowsKeepsEmptyChainPart(t *testing.T) {
 
 func TestAttributeChainPartWinsOverWindow(t *testing.T) {
 	ws := storedWindows(t, t.TempDir(),
-		Window{At: base, Event: windowSkill, Skill: "lighthouse-review-spec"})
+		Window{At: base, Event: WindowSkill, Skill: "lighthouse-review-spec"})
 	src := windowedSess(7, 5, 12)
 	src.Reading.Messages[1].ChainPart = "lane"
 	AssignChainParts(src.Reading, ws, "plan_review")
@@ -281,8 +281,8 @@ func TestSessionWithoutChainSkillLinksByWindowBranch(t *testing.T) {
 	db := openDB(t)
 	opt := otelOpts(t)
 	ws := storedWindows(t, opt.StateDir,
-		Window{At: base, Event: windowStart, Branch: "issue-9-x"},
-		Window{At: base.Add(time.Minute), Event: windowSkill, Skill: "superpowers:brainstorming"})
+		Window{At: base, Event: WindowSessionStart, Branch: "issue-9-x"},
+		Window{At: base.Add(time.Minute), Event: WindowSkill, Skill: "superpowers:brainstorming"})
 	src := windowedSess(0, 2)
 	AssignChainParts(src.Reading, ws, "")
 	if LinkByFirstWindow(src.Reading, ws, opt.DefaultBranch) {
@@ -301,7 +301,7 @@ func TestSessionWithoutChainSkillLinksByWindowBranch(t *testing.T) {
 }
 
 func TestDefaultBranchWindowDoesNotLink(t *testing.T) {
-	ws := []Window{{At: base, Event: windowStart, Branch: "main"}}
+	ws := []Window{{At: base, Event: WindowSessionStart, Branch: "main"}}
 	src := windowedSess(0, 2)
 	if LinkByFirstWindow(src.Reading, ws, "main") {
 		t.Error("the default branch linked the session")

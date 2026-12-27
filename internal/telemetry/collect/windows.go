@@ -8,9 +8,6 @@ import (
 	"github.com/CorneeldH/lighthouse/internal/telemetry/reading"
 )
 
-// windowSkillEvent is the Event of a Window that marks an invoked skill.
-const windowSkillEvent = "skill"
-
 // ChainPartAt is the chain part of the last skill window that starts at or before at and whose
 // skill is a chain skill; "" without such a window. A session_start window and a skill that is
 // no chain skill set nothing. ws is sorted by time, as ReadWindows returns it.
@@ -29,7 +26,7 @@ func ChainPartAt(ws []Window, at time.Time) string {
 
 // windowPart is the chain part a window opens, if it opens one.
 func windowPart(w Window) (string, bool) {
-	if w.Event != windowSkillEvent {
+	if w.Event != WindowSkill {
 		return "", false
 	}
 	return chainparts.ForSkill(w.Skill)

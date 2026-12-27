@@ -102,8 +102,8 @@ func TestReadSidecarMergesRunSidecarByTime(t *testing.T) {
 
 func TestAppendWindowRoundTrip(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "state")
-	a := Window{At: at(1), Event: "session_start", Branch: "issue-1-x"}
-	b := Window{At: at(2), Event: "skill", Skill: "lighthouse-write-pr", Branch: "issue-1-x"}
+	a := Window{At: at(1), Event: WindowSessionStart, Branch: "issue-1-x"}
+	b := Window{At: at(2), Event: WindowSkill, Skill: "lighthouse-write-pr", Branch: "issue-1-x"}
 	for _, w := range []Window{a, b} {
 		if err := AppendWindow(dir, "s1", w); err != nil {
 			t.Fatal(err)
@@ -123,8 +123,8 @@ func TestAppendWindowRoundTrip(t *testing.T) {
 
 func TestReadWindowsMergesRunAndSession(t *testing.T) {
 	dir := t.TempDir()
-	late := Window{At: at(3), Event: "skill", Skill: "b"}
-	early := Window{At: at(1), Event: "session_start"}
+	late := Window{At: at(3), Event: WindowSkill, Skill: "b"}
+	early := Window{At: at(1), Event: WindowSessionStart}
 	if err := AppendWindow(dir, "s1", late); err != nil {
 		t.Fatal(err)
 	}

@@ -6,8 +6,10 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/CorneeldH/lighthouse/internal/hook"
+	"github.com/CorneeldH/lighthouse/internal/telemetry/chainparts"
 	"github.com/CorneeldH/lighthouse/internal/telemetry/collect"
 )
 
@@ -52,7 +54,7 @@ func TestSessionStartWritesWindow(t *testing.T) {
 	if err != nil || len(ws) != 1 {
 		t.Fatalf("windows %v, err %v", ws, err)
 	}
-	if ws[0].Event != "session_start" || ws[0].Branch != "issue-1-x" || ws[0].At.IsZero() || ws[0].Skill != "" {
+	if ws[0].Event != collect.WindowSessionStart || ws[0].Branch != "issue-1-x" || ws[0].At.IsZero() || ws[0].Skill != "" {
 		t.Errorf("window %+v", ws[0])
 	}
 }
@@ -63,8 +65,22 @@ func TestSkillWritesWindowForChainSkill(t *testing.T) {
 	fakeBranch(t, "b", nil)
 	runChain(skillPayload("superpowers:executing-plans"))
 	ws, _ := collect.ReadWindows(state, "s1")
-	if len(ws) != 1 || ws[0].Event != "skill" || ws[0].Skill != "superpowers:executing-plans" || ws[0].Branch != "b" {
+	if len(ws) != 1 || ws[0].Event != collect.WindowSkill || ws[0].Skill != "superpowers:executing-plans" || ws[0].Branch != "b" {
 		t.Fatalf("windows %+v", ws)
+	}
+}
+
+// Red when the window the hook writes is not the one the reader (ChainPartAt) understands.
+func TestHookOutputIsReadAsChainPart(t *testing.T) {
+	state := chainState(t)
+	fakeBranch(t, "b", nil)
+	runChain(skillPayload("lighthouse-review-spec"))
+	ws, err := collect.ReadWindows(state, "s1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := collect.ChainPartAt(ws, time.Now().Add(time.Minute)); got != chainparts.SpecReview {
+		t.Errorf("chain part = %q, want %q", got, chainparts.SpecReview)
 	}
 }
 

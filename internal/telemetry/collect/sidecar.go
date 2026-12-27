@@ -42,8 +42,14 @@ func sidecarPaths(stateDir, sessionID string) (session, run string, err error) {
 		filepath.Join(RunDir(stateDir, sessionID), "observations.json"), nil
 }
 
+// The Event values of a Window, shared by the hook that writes it and the reader.
+const (
+	WindowSkill        = "skill"
+	WindowSessionStart = "session_start"
+)
+
 // Window is one mark of a session: its start, or a skill that was invoked. Only ids and names:
-// no prompt text. Event is "session_start" or "skill".
+// no prompt text. Event is WindowSessionStart or WindowSkill.
 type Window struct {
 	At     time.Time `json:"at"`
 	Event  string    `json:"event"`

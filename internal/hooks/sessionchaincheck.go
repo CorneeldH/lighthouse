@@ -104,13 +104,13 @@ func chainWindow(in chainPayload, parseErr error) (w collect.Window, reason stri
 	w.At = time.Now().UTC()
 	switch in.Event {
 	case "SessionStart":
-		w.Event = "session_start"
+		w.Event = collect.WindowSessionStart
 	case "PreToolUse":
 		if in.ToolInput.Skill == "" {
 			return w, "payload: no tool_input.skill"
 		}
 		if _, ok := chainparts.ForSkill(in.ToolInput.Skill); ok {
-			w.Event, w.Skill = "skill", in.ToolInput.Skill
+			w.Event, w.Skill = collect.WindowSkill, in.ToolInput.Skill
 		}
 	default:
 		return w, "payload: unknown hook_event_name " + in.Event

@@ -6,17 +6,12 @@ import (
 	"github.com/CorneeldH/lighthouse/internal/telemetry/chainparts"
 )
 
-const (
-	windowSkill = "skill"
-	windowStart = "session_start"
-)
-
 func TestChainPartAt(t *testing.T) {
 	ws := []Window{
-		{At: at(0), Event: windowStart, Branch: "issue-9-x"},
-		{At: at(10), Event: windowSkill, Skill: "lighthouse-review-spec"},
-		{At: at(20), Event: windowSkill, Skill: "superpowers:brainstorming"},
-		{At: at(30), Event: windowSkill, Skill: "superpowers:executing-plans"},
+		{At: at(0), Event: WindowSessionStart, Branch: "issue-9-x"},
+		{At: at(10), Event: WindowSkill, Skill: "lighthouse-review-spec"},
+		{At: at(20), Event: WindowSkill, Skill: "superpowers:brainstorming"},
+		{At: at(30), Event: WindowSkill, Skill: "superpowers:executing-plans"},
 	}
 	tests := []struct {
 		name string
@@ -49,10 +44,10 @@ func TestIssueFromWindows(t *testing.T) {
 		want int
 	}{
 		{"no windows", nil, 0},
-		{"issue branch", []Window{{At: at(0), Event: windowStart, Branch: "issue-9-x"}}, 9},
-		{"default branch", []Window{{At: at(0), Event: windowStart, Branch: "main"}}, 0},
-		{"only the first window counts", []Window{{At: at(0), Event: windowStart, Branch: "main"},
-			{At: at(1), Event: windowSkill, Skill: "executing-plans", Branch: "issue-9-x"}}, 0},
+		{"issue branch", []Window{{At: at(0), Event: WindowSessionStart, Branch: "issue-9-x"}}, 9},
+		{"default branch", []Window{{At: at(0), Event: WindowSessionStart, Branch: "main"}}, 0},
+		{"only the first window counts", []Window{{At: at(0), Event: WindowSessionStart, Branch: "main"},
+			{At: at(1), Event: WindowSkill, Skill: "executing-plans", Branch: "issue-9-x"}}, 0},
 	}
 	for _, tc := range tests {
 		if got := issueFromWindows("main", tc.ws); got != tc.want {
