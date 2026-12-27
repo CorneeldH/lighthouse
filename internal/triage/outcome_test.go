@@ -688,3 +688,27 @@ func TestChooseBlockedForwardLapsedBlocker(t *testing.T) {
 		t.Errorf("Row = %d, want RowForward", got.Row)
 	}
 }
+
+// Classification: logic. Fails when a lone Controller blocker that is parked still counts as an
+// active one, when a parked blocker in another repo is treated as parked of this repo, or when a
+// Controller blocker without the label loses the #1004 exception.
+func TestSoleActiveParkedControllerBlocker(t *testing.T) {
+	controller := forge.Blocker{Repo: "o/r", Issue: 114, State: "OPEN", Status: "Controller"}
+	elsewhere := forge.Blocker{Repo: "o/other", Issue: 114, State: "OPEN", Status: "Controller"}
+	parked := outcomeTarget
+	parked.Parked = map[int]bool{114: true}
+	for _, tc := range []struct {
+		name string
+		t    Target
+		b    forge.Blocker
+		want bool
+	}{
+		{"TestSoleActiveRejectsParkedControllerBlocker", parked, controller, false},
+		{"TestSoleActiveStillAcceptsControllerBlockerWithoutLabel", outcomeTarget, controller, true},
+		{"parked number of another repo", parked, elsewhere, true},
+	} {
+		if got := tc.t.SoleActive(tc.b); got != tc.want {
+			t.Errorf("%s: SoleActive = %v, want %v", tc.name, got, tc.want)
+		}
+	}
+}

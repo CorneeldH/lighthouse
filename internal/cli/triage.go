@@ -13,6 +13,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/CorneeldH/lighthouse/internal/config"
 	"github.com/CorneeldH/lighthouse/internal/dispatch"
 	"github.com/CorneeldH/lighthouse/internal/flock"
 	"github.com/CorneeldH/lighthouse/internal/forge"
@@ -543,7 +544,7 @@ func (r *round) issue(ctx context.Context, g *repoGather, f tri.Facts, jc tri.Co
 		return true
 	}
 	target := tri.Target{Language: repo.Language, Worktree: repo.Dir,
-		DefaultBranch: repo.DefaultBranch, WaitForNight: repo.Triage.WaitForNight, Repo: slug, OpenRunIssues: ids}
+		DefaultBranch: repo.DefaultBranch, WaitForNight: repo.Triage.WaitForNight, Repo: slug, OpenRunIssues: ids, Parked: parkedIssues(g, l)}
 	o := tri.Choose(f, devs, g0, j, l, target)
 	if r.opts.DryRun {
 		r.route(slug, f.Number, j)
@@ -592,6 +593,18 @@ func openRunIssues(ctx context.Context, g *repoGather) (map[int]bool, error) {
 		ids[o.Issue] = true
 	}
 	return ids, nil
+}
+
+// parkedIssues are the issues of the repo on Controller that carry the blocked_issue label of l,
+// from the board read of the round: a tick parked them, so no run works on them.
+func parkedIssues(g *repoGather, l repoconfig.Labels) map[int]bool {
+	parked := map[int]bool{}
+	for n, it := range g.board {
+		if it.EffectiveStatus() == config.ControllerStatusOption && slices.Contains(it.Labels, l.BlockedIssue) {
+			parked[n] = true
+		}
+	}
+	return parked
 }
 
 // errChanged is the recheck finding a change: apply then writes nothing.
