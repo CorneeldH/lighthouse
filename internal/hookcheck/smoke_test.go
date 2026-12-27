@@ -211,7 +211,6 @@ func decodePayload(t *testing.T, tmp string, now time.Time, event, matcher strin
 	return m
 }
 
-// checkEditWritePayload checks the file_path of an Edit|Write payload.
 // toolName is the tool_name of a decoded payload; "" when it has none.
 func toolName(m map[string]any) string {
 	name, _ := m["tool_name"].(string)
@@ -233,6 +232,7 @@ func checkSkillPayload(t *testing.T, m map[string]any) {
 	}
 }
 
+// checkEditWritePayload checks the file_path of an Edit|Write payload.
 func checkEditWritePayload(t *testing.T, m map[string]any) {
 	t.Helper()
 	input := toolInput(m)
