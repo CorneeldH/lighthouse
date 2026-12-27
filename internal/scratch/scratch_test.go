@@ -104,3 +104,65 @@ func TestOnTmpfs_LongestPrefixWins(t *testing.T) {
 		t.Errorf("OnTmpfs() = false, want true for a path outside the ext4 mount")
 	}
 }
+
+// mountinfoRaw is a one-line fixture whose mount point is already escaped as in the kernel.
+func mountinfoRaw(escapedMountpoint, fstype string) *strings.Reader {
+	return strings.NewReader(fmt.Sprintf("31 1 0:4 / %s rw,relatime shared:1 - %s dev rw\n", escapedMountpoint, fstype))
+}
+
+func TestOnTmpfs_OctalEscapeDecoded(t *testing.T) {
+	root := realRoot(t)
+	spaced := filepath.Join(root, "my dir")
+	if err := os.MkdirAll(spaced, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	got, err := OnTmpfs(filepath.Join(spaced, "scratch"), mountinfoRaw(root+`/my\040dir`, "tmpfs"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !got {
+		t.Errorf("OnTmpfs() = false, want true: \\040 in the mount point must decode to a space")
+	}
+}
+
+func TestOnTmpfs_PathBoundary(t *testing.T) {
+	root := realRoot(t)
+	sibling := root + "ext"
+	if err := os.MkdirAll(sibling, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	got, err := OnTmpfs(sibling, mountinfo(root+" tmpfs"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got {
+		t.Errorf("OnTmpfs() = true, want false: %s is not below the mount %s", sibling, root)
+	}
+}
+
+func TestOnTmpfs_SymlinkResolved(t *testing.T) {
+	root := realRoot(t)
+	target := filepath.Join(root, "x")
+	link := filepath.Join(root, "link")
+	if err := os.Symlink(target, link); err != nil {
+		t.Fatal(err)
+	}
+	got, err := OnTmpfs(filepath.Join(link, "scratch"), mountinfo(target+" tmpfs"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !got {
+		t.Errorf("OnTmpfs() = false, want true: the symlink must resolve to the tmpfs target")
+	}
+}
+
+func TestOnTmpfs_LaterSameMountpointWins(t *testing.T) {
+	root := realRoot(t)
+	got, err := OnTmpfs(filepath.Join(root, "x"), mountinfo(root+" tmpfs", root+" ext4"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got {
+		t.Errorf("OnTmpfs() = true, want false: the later line for the same mount point wins")
+	}
+}

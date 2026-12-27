@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -30,52 +31,77 @@ func Dir(getenv func(string) string) (string, error) {
 // that does not exist yet is judged by the place it will be created in. The longest mount
 // point that is a path prefix (on a path boundary) decides.
 func OnTmpfs(path string, mounts io.Reader) (bool, error) {
-	abs, err := filepath.Abs(path)
+	resolved, err := resolveExisting(path)
 	if err != nil {
 		return false, err
 	}
-	existing := abs
-	for {
-		if _, err := os.Lstat(existing); err == nil {
-			break
-		}
-		parent := filepath.Dir(existing)
-		if parent == existing {
-			return false, fmt.Errorf("no existing ancestor of %s", abs)
-		}
-		existing = parent
-	}
-	resolved, err := filepath.EvalSymlinks(existing)
+	fstype, err := mountFstype(resolved, mounts)
 	if err != nil {
-		return false, err
-	}
-
-	fstype, bestLen := "", -1
-	sc := bufio.NewScanner(mounts)
-	for sc.Scan() {
-		fields := strings.Fields(sc.Text())
-		sep := -1
-		for i, f := range fields {
-			if f == "-" {
-				sep = i
-				break
-			}
-		}
-		if len(fields) < 5 || sep < 0 || sep+1 >= len(fields) {
-			return false, fmt.Errorf("malformed mountinfo line: %q", sc.Text())
-		}
-		mp, err := unescapeMountinfo(fields[4])
-		if err != nil {
-			return false, err
-		}
-		if within(resolved, mp) && len(mp) > bestLen {
-			fstype, bestLen = fields[sep+1], len(mp)
-		}
-	}
-	if err := sc.Err(); err != nil {
 		return false, err
 	}
 	return fstype == "tmpfs", nil
+}
+
+// resolveExisting makes path absolute and resolves symlinks in its deepest existing ancestor.
+func resolveExisting(path string) (string, error) {
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return "", err
+	}
+	existing, err := deepestExisting(abs)
+	if err != nil {
+		return "", err
+	}
+	return filepath.EvalSymlinks(existing)
+}
+
+// deepestExisting walks up from abs until it reaches a path that exists.
+func deepestExisting(abs string) (string, error) {
+	for p := abs; ; {
+		if _, err := os.Lstat(p); err == nil {
+			return p, nil
+		}
+		parent := filepath.Dir(p)
+		if parent == p {
+			return "", fmt.Errorf("no existing ancestor of %s", abs)
+		}
+		p = parent
+	}
+}
+
+// mountFstype returns the fstype of the longest mount point that is a path prefix of resolved.
+// On a tie the later line wins. An empty string means no mount point matched.
+func mountFstype(resolved string, mounts io.Reader) (string, error) {
+	fstype, bestLen := "", -1
+	sc := bufio.NewScanner(mounts)
+	for sc.Scan() {
+		mp, fs, err := parseMountLine(sc.Text())
+		if err != nil {
+			return "", err
+		}
+		if within(resolved, mp) && len(mp) >= bestLen {
+			fstype, bestLen = fs, len(mp)
+		}
+	}
+	if err := sc.Err(); err != nil {
+		return "", err
+	}
+	return fstype, nil
+}
+
+// parseMountLine returns the mount point (field 5) and the fstype (the field after " - ") of
+// one mountinfo line.
+func parseMountLine(line string) (mountpoint, fstype string, err error) {
+	fields := strings.Fields(line)
+	sep := slices.Index(fields, "-")
+	if len(fields) < 5 || sep < 0 || sep+1 >= len(fields) {
+		return "", "", fmt.Errorf("malformed mountinfo line: %q", line)
+	}
+	mp, err := unescapeMountinfo(fields[4])
+	if err != nil {
+		return "", "", err
+	}
+	return mp, fields[sep+1], nil
 }
 
 // within reports whether path equals mount or lies below it on a path boundary.
