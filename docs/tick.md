@@ -2687,15 +2687,34 @@ andere jobs gemeld; ze stopt de rest niet.
 
 ## Scratchpads van Claude Code
 
+Claude Code legt de scratchpads van een sessie standaard onder `/tmp/claude-<uid>/<project>/<sessie>`,
+en `/tmp` is op veel hosts tmpfs: RAM dat bij een reboot verdwijnt. Lighthouse wil ze op schijf, onder
+`~/.cache/lighthouse/scratch` (`scratch.Dir`; `$XDG_CACHE_HOME/lighthouse/scratch` als dat een absoluut
+pad is). Daarvoor is de variabele `CLAUDE_CODE_TMPDIR`; Claude Code legt `claude-<uid>/<project>/<sessie>`
+dan onder dat pad en maakt een ontbrekende map zelf aan.
+
+- **Een run van de controller** krijgt de variabele van de drager (`env` van het dragercontract, zie
+  [workplace.md](workplace.md#het-dragercontract-paia1661)), behalve op het profiel `software`.
+- **Een interactieve sessie** krijgt hem niet vanzelf: zet hem in `~/.claude/settings.json` onder `env`,
+  `{"env": {"CLAUDE_CODE_TMPDIR": "/home/<jij>/.cache/lighthouse/scratch"}}` (een absoluut pad, geen `~`).
+
 Direct na het nemen van `tick.lock`, vóór `LoadDispatch`, doet de tick twee dingen die hem nooit laten
 falen (`scratchHousekeeping` in `internal/cli/tick_scratch.go`).
 
 - **Waarschuwing.** Staat de scratchpad-wortel van Claude Code op tmpfs, dan komt er één regel op
-  stderr met `CLAUDE_CODE_TMPDIR`, het aanbevolen pad (`scratch.Dir`) en waar de scratchpads nu staan
-  (`/tmp/claude-<uid>` als de variabele niet gezet is). De tick leest de variabele uit `env` in
-  `~/.claude/settings.json` (alleen lezen), anders uit de omgeving, anders `/tmp`; kan hij het niet
-  vaststellen, dan zwijgt hij.
-- **Opruimen.** Sessiemappen onder `scratch.Dir` die `ProcLiveness` als dood meldt en waarvan het
-  nieuwste bestand ouder is dan 3 dagen, worden verwijderd. Een fout is één regel `lighthouse: scratch:`;
-  een run waarbij niets weg hoeft, is stil. Een run op een andere node wordt door deze tick niet
-  opgeruimd: elke node ruimt met zijn eigen tick op.
+  stderr: `lighthouse: scratchpads of Claude Code are on tmpfs (<wortel>): set CLAUDE_CODE_TMPDIR to
+  <scratch.Dir>; they are now in <wortel>/claude-<uid>`. De tick leest de variabele uit `env` in
+  `~/.claude/settings.json` (alleen lezen), anders uit de omgeving, anders `/tmp`, en beoordeelt de wortel
+  met `scratch.OnTmpfs` over `/proc/self/mountinfo`; kan hij het niet vaststellen (geen `/proc`, geen
+  pad), dan zwijgt hij.
+- **Opruimen.** Sessiemappen `claude-<uid>/<project>/<sessie>` onder `scratch.Dir` die `ProcLiveness`
+  als dood meldt en waarvan het nieuwste bestand ouder is dan 3 dagen, worden verwijderd (`scratch.Clean`).
+  Een fout is één regel `lighthouse: scratch:`; een run waarbij niets weg hoeft, is stil.
+
+**Wat blijft staan.** Een sessiemap blijft staan als hij jonger is dan 3 dagen, als een proces een
+bestand in de map open heeft of het sessie-id in zijn commandoregel heeft (levend), en als de sessie
+niet bekend is (`Unknown`). `Dead` is alleen een sessie die een bekende controller-run is
+(`<state>/runs/<sessie>`) zonder zo'n proces; een interactieve sessie is `Unknown` en wordt dus nooit
+verwijderd, net als alles zonder leesbare `/proc`. Symlinks worden niet gevolgd of verwijderd, niets
+buiten `scratch.Dir` wordt geraakt, en `cc-socks` (naast `claude-<uid>`) blijft ongemoeid. Een run op een
+andere node wordt door deze tick niet opgeruimd: elke node ruimt met zijn eigen tick op.
