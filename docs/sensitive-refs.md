@@ -97,6 +97,56 @@ komt. Een PR uit een fork krijgt geen secrets, en een PR van Dependabot ook niet
 lijst, geeft de check exit 3 en is de job rood, nooit overgeslagen. Voor Dependabot moet het
 secret daarnaast als Dependabot-secret bestaan om de lijst te zien.
 
+## Schrijfacties naar de forge
+
+Het derde moment, naast de scan en de pre-push-hook: wat lighthouse naar de forge schrijft. Staat
+het component met naam op `on` in `components.toml` (een stand die het alleen afleidt telt niet),
+dan gaat elke schrijfactie met vrije tekst eerst langs dezelfde patronen en namen als de scan. Bij
+een treffer vertrekt er **geen verzoek**: de forge krijgt niets, ook geen leesverzoek erna. De
+weigering zit in de decorator `forge.Guard` om de forge (`forge.Open`), dus ze geldt voor
+`lighthouse forge` (issue, comment, PR, API), voor `post-artefact` en voor wat de controller zelf
+post. Staat het component uit, dan verandert er niets: geen lijst gelezen, geen verzoek anders.
+
+Wat wordt gecontroleerd is de tekst die meegaat: titel, body, commentaar, labelnaam, mijlpaal en
+bij `lighthouse forge api` de waarde van elk veld, ook de inhoud van een getypeerd `@bestand`
+(bekende grens: het bestand wordt twee keer gelezen, één keer door de check en één keer voor het
+verzoek, en kan er tussen die twee veranderen). Niet gecontroleerd: een veld dat alleen een getal,
+sha, branch of optienaam is, het veld `Severity` van een advisory, en `RemoveLabels` van een
+`EditIssue`. Een lege sluitcomment is geen tekst. Welke methode onder welke lijst valt, staat in
+[core.md](architecture/core.md).
+
+**Protocolcomments.** De comments van de controller (🤖 Gestart, Teruggegeven) dragen paden die
+bij het protocol horen. Alleen daar slaat de patroon-check een regel over:
+
+| Regel | Overgeslagen als |
+|---|---|
+| `worktree:` en `anchor:` | de waarde een pad onder de worktree-root van de repo is, of precies een vrijgestelde waarde (de werkplek van de run) |
+| `transcript:` | de waarde precies een vrijgestelde waarde is |
+| `command:` van de Gestart bij een handoff | de waarde precies een vrijgestelde waarde is: het pad van de handoff in de werkplek |
+
+Een namen-treffer telt altijd, op elke regel. Een pad met `..`, of een pad dat alleen op de root
+lijkt te beginnen, wordt gewoon gecontroleerd.
+
+**Wat een run ziet.** De weigering noemt per treffer `veld:regel: soort`, nooit de waarde. Kan de
+check niet draaien (lijst ontbreekt of onleesbaar), dan staat er `COULD NOT CHECK`, en dat weigert
+ook. Een controller-run schrijft bij elke weigering een marker `sensitive-refs.json` (alleen soort
+en aantal) in de run-map van de state-map. Eindigt zo'n run zonder Handoff en zonder PR, dan geeft
+de tick hem terug met de vaste reden `reason_sensitive_refs` (label `needs_action`): zichtbaar, niet
+stil open. Wordt zelfs die Teruggegeven geweigerd, dan volgen een tweede poging zonder detail en een
+derde alleen met de vaste reden; kan niets de lijst lezen, dan blijft de run open en meldt de tick
+`COULD NOT CHECK` tot de lijst weer leesbaar is. Zie [tick.md](tick.md).
+
+**De lijst in een controller-run.** De tick leest de lijst op de host en zet een kopie in zijn
+state-map (`sensitive-refs/<owner>__<repo>.txt`); een run in een werkplek leest die kopie, nooit het
+secret. Kon de tick de lijst niet lezen, dan staat er een marker `unreadable` in plaats van de kopie.
+
+**Beperking: nodes.** De kopie staat in de state-map van deze tick en bereikt een andere node niet.
+Zolang het component aan staat, worden daarom starts en hervattingen (ook de beoordelaars) naar een
+andere node uitgesteld met de vaste reden `sensitive-refs: list not available on node`. Een repo
+die aan een node is vastgepind draait pas weer als het component uit gaat of het profiel verandert.
+Een run die al op een node open stond toen het component aanging, komt terug als `reason_no_handoff`.
+Ontbreekt de lijst, dan stelt de tick alle starts van die repo uit met `sensitive-refs: list missing`.
+
 ## Bereik en bekende kost
 
 Alleen getrackte bestanden (`git ls-files`) tellen. Gitleaks (`gitleaks dir`) scant echter de

@@ -1917,6 +1917,7 @@ label en status, dan de run sluiten. Mislukt het label, dan blijft de run open.
 | regel 13 met actieve blokkade | `blocked_issue` |
 | `reason_investigate_wrote` | `needs_action` |
 | `reason_no_handoff` | `needs_action` |
+| `reason_sensitive_refs` | `needs_action` |
 | een 🤖 Onderzocht | het `label` van de comment (`needs_session` of `needs_action`; een onbekend label geeft `needs_action`) |
 | alle andere redenen | `needs_action` |
 
@@ -1965,6 +1966,26 @@ label en status, dan de run sluiten. Mislukt het label, dan blijft de run open.
   eindhandoff gemerged is niet, want idle komt na de close-check, die dan al liep of niet van
   toepassing is. Een Teruggegeven van de eigen bot-login als laatste protocol-comment stopt het
   tellen tot er een nieuw protocol-comment komt.
+
+## sensitive-refs
+
+Staat het component `sensitive-refs` met naam op `on` (zie [sensitive-refs.md](sensitive-refs.md)),
+dan doet de tick vier dingen extra.
+
+- **De lijst kopiëren.** `syncSensitiveRefsLists` leest per repo de namenlijst op de host en schrijft
+  een kopie naar `<state>/sensitive-refs/<owner>__<repo>.txt`, waar de runs van die tick hem lezen. Is
+  de lijst weg, leeg of onleesbaar, dan komt er een marker `unreadable` in plaats van een kopie, en
+  wordt de tick rood met één regel. Staat het component uit, dan verdwijnt een oude kopie.
+- **Uitstel.** Ontbreekt de lijst, dan stelt Decide elke start, hervatting en beoordelaar van die repo
+  uit met `sensitive-refs: list missing`. Een push valt hier niet onder.
+- **Beperking: nodes.** De kopie staat in de state-map van deze tick. Een start of hervatting (ook een
+  beoordelaar) die naar een andere node gaat, wordt daarom uitgesteld met `sensitive-refs: list not
+  available on node`. Een repo die aan een node is vastgepind draait niet tot het component uit staat
+  of het profiel verandert. Een run die al op een node open stond toen het component aanging, komt
+  terug als `reason_no_handoff`: zijn marker is niet te lezen.
+- **Een geweigerde run.** Schreef een run met een marker `sensitive-refs.json` zonder Handoff en
+  zonder PR, dan geeft de tick hem terug met `reason_sensitive_refs`; bij een onderzoeksrun wint
+  `investigate_wrote` als die ook geldt.
 
 ## `needs_*` op Controller
 
