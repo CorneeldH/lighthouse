@@ -269,7 +269,7 @@ function ShapeLegend({ hasController, ...props }: LegendProps & { hasController:
       {STATUS_ORDER.map((state) => (
         <li key={state} data-testid="legend-state">
           <LegendButton id={state} label={STATE_LABEL[state]} {...props}>
-            <Block testId="legend-block" state={state} color="var(--neutral-mark)" title={STATE_LABEL[state]} className="size-3.5" />
+            <Block testId="legend-block" state={state} color="var(--neutral-mark)" className="size-3.5" />
             <span>{STATE_LABEL[state]}</span>
           </LegendButton>
         </li>
@@ -277,7 +277,7 @@ function ShapeLegend({ hasController, ...props }: LegendProps & { hasController:
       {BLOCKADES.map(({ id, label, ...signs }, i) => (
         <li key={id} className={i === 0 ? SEPARATED : undefined}>
           <LegendButton id={id} label={label} {...props}>
-            <i data-testid={`legend-${id}`} title={label} className={EMPTY_SHAPE}>
+            <i data-testid={`legend-${id}`} className={EMPTY_SHAPE}>
               <Signs {...signs} />
             </i>
             <span>{label}</span>
@@ -287,7 +287,7 @@ function ShapeLegend({ hasController, ...props }: LegendProps & { hasController:
       {hasController && (
         <li className={SEPARATED}>
           <LegendButton id="controller" label="with controller" tooltip={CONTROLLER_TOOLTIP} {...props}>
-            <Block testId="legend-controller" state="ready" controller color="var(--neutral-mark)" title="with controller" className="size-3.5" />
+            <Block testId="legend-controller" state="ready" controller color="var(--neutral-mark)" className="size-3.5" />
             <span>with controller</span>
           </LegendButton>
         </li>

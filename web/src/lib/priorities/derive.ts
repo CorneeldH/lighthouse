@@ -584,7 +584,7 @@ function doneBlocksOf(m: RepoMilestone, repoSlug: string): Block[] {
     }))
 }
 
-// One state group of the work blocks; in 'ready' the ones without a cross go first.
+// One state group of the work blocks; in 'ready' the ones without a blockade sign go first.
 function groupBlocks(workBlocks: Block[], g: IssueStateName): Block[] {
   const group = workBlocks.filter((b) => b.state === g)
   return g === 'ready'
@@ -789,7 +789,7 @@ export const MILESTONE_FILTER_BACKLOG = 'backlog'
 export const milestoneKey = (repo: string, number: number): string => `${repo}#m${number}`
 
 // The columns of the status board and the states of the legend. Blocked is no column: it is the
-// cross on the card.
+// blockade sign on the card.
 export const STATUS_ORDER: IssueStateName[] = ['needs_session', 'ready', 'active', 'needs_action', 'done']
 
 // The tier of a card inside its column, sorted after the wait and before the weight: in active the

@@ -20,7 +20,7 @@ interface BlockProps {
   controller?: boolean
   // Milestone colour: fill of a done block, stripe colour of an active one.
   color: string
-  title: string
+  title?: string
   href?: string
   // Number shown inside the block; undefined when it does not fit.
   label?: number | string

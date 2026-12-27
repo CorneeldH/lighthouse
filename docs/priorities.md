@@ -213,7 +213,9 @@ De SPA leidt deze begrippen af in `web/src/lib/priorities/derive.ts`; de server 
   vanuit de hoeken naar het midden en komt vlak naast het nummer samen; zonder nummer ontmoeten ze
   elkaar in het midden. Een externe blokkade met een wachtdatum (*dated*) toont daarbij een klokje
   links van het nummer. Dat klokje staat alleen waar het past: op een balk in Milestones in de breedste
-  stand, en in Dependencies en Status (blokje van 14 px) vervangt het de strepen. Heeft een issue
+  stand, in de Backlog en in de kolom buiten de milestone, en in Dependencies en Status (blokje van
+  14 px) vervangt het de strepen. De kolom buiten de milestone wordt alleen breder als een getoonde
+  blokkade van buiten zelf geblokkeerd is. Heeft een issue
   ook een blokkade door een issue, dan staan beide helften (`> <`) en geen klokje.
   *Needs action* krijgt nooit een teken: een blokkade telt daar niet mee, want
   *needs action* is nooit `blocked` (zie *Toestand van een issue*); die stap kan nu gezet worden. Een blokje links van de balk (een blokkade van buiten de milestone) houdt
@@ -223,8 +225,8 @@ De SPA leidt deze begrippen af in `web/src/lib/priorities/derive.ts`; de server 
   of oplichten. Een blokje met een
   teken is 20 px breder dan zijn nummer vraagt (49 px bij drie cijfers, 56 bij vier). Past de balk
   dat niet, dan geldt eerst de breedte van een open blok met nummer en pas daarna de huidige breedte
-  (zonder extra ruimte, zonder klokje) en anders geen nummers; in de Backlog zijn alle blokjes dan even
-  breed. Het nummer is nergens
+  (zonder extra ruimte, zonder klokje) en anders geen nummers. In de Backlog zijn alle blokjes altijd
+  even breed: zodra er één geblokkeerd is, krijgen ze allemaal 20 px extra. Het nummer is nergens
   onderstreept en staat zonder `#`. De tooltip zegt in woorden wat de vorm toont: het nummer en de
   titel, de toestand, `controller` waar die rand staat, en waarop het issue wacht, gescheiden
   door ` · `, bijvoorbeeld `345 <titel> · to do · controller · waits on 401`. De
