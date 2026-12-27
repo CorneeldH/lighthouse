@@ -923,9 +923,13 @@ func (ap applier) launchStart(ctx context.Context, a Action, res *Result, p star
 	// rest (handoff to a next phase, lighthouse ask, PR, native lane) does not apply to it.
 	var file string
 	var err error
-	if p.investigate {
+	switch {
+	case p.investigate:
 		file, err = WriteInstructionsContent(env.StateDir, session, []byte(InvestigateInstructions(a.Language)))
-	} else {
+	case a.Brainstorm:
+		// A brainstorm run without a human: run.md plus the appendix that lifts its brainstorm ban.
+		file, err = WriteBrainstormInstructions(env.StateDir, session)
+	default:
 		file, err = WriteInstructions(env.StateDir, session, env.RoundLimit(a.Repo))
 	}
 	if err != nil {

@@ -13,7 +13,7 @@ import (
 )
 
 // applyDecision is the last part of apply's dispatch on a.Kind: the actions of the decisions-change
-// point and the judges of the question, resume and permission points.
+// point and the judges of the question, resume, permission, adopt and design points.
 func (ap applier) applyDecision(ctx context.Context, a Action, res *Result) error {
 	switch a.Kind {
 	case KindQuestionDecide:
@@ -24,6 +24,8 @@ func (ap applier) applyDecision(ctx context.Context, a Action, res *Result) erro
 		return ap.permissionDecide(ctx, a)
 	case KindAdoptDecide:
 		return ap.adoptDecide(ctx, a, res)
+	case KindDesignDecide:
+		return ap.designDecide(ctx, a, res)
 	case KindDecisionQuestion:
 		return ap.decisionQuestion(ctx, a)
 	case KindClaimDecision:
