@@ -1,0 +1,11 @@
+{
+  "session_id": "no-python",
+  "transcript_path": "@TRANSCRIPT@",
+  "cwd": "@REPO@",
+  "hook_event_name": "PreToolUse",
+  "tool_name": "Skill",
+  "tool_input": {
+    "skill": "lighthouse-start-issue",
+    "args": "1"
+  }
+}

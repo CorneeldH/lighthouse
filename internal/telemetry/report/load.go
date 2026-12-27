@@ -48,10 +48,15 @@ type Trajectory struct {
 	Cost               *float64
 	CostKind           string
 	HasSetup, HasUsage bool
-	Reviews            []Review
-	Findings           []Finding
-	Recoveries         []Recovery
-	CreatedAt          time.Time
+	// PartTokens and PartCost are the tokens and the cost of the usage rows per chain part
+	// (spec_review, plan_review, lane); the empty part is left out. A part with an unpriced
+	// row has tokens but no cost. Cost above already holds every part, once.
+	PartTokens map[string]int64
+	PartCost   map[string]float64
+	Reviews    []Review
+	Findings   []Finding
+	Recoveries []Recovery
+	CreatedAt  time.Time
 	// Closed: at least one recovery and none open; ClosedAt is the last merge.
 	Closed    bool
 	ClosedAt  *time.Time
@@ -146,8 +151,12 @@ func (c Cohorts) Place(t *Trajectory, component string) string {
 	return PlaceWithout
 }
 
-// HasReview reports whether t has a linked review of component.
+// HasReview reports whether t has a linked review of component, or usage in the chain part
+// of that name (an interactive review, placed by the window of its skill).
 func (t *Trajectory) HasReview(component string) bool {
+	if t.PartTokens[component] > 0 {
+		return true
+	}
 	for _, r := range t.Reviews {
 		if r.Component == component {
 			return true
@@ -269,6 +278,28 @@ type acc struct {
 	unpriced    bool
 	costSum     float64
 	costKinds   map[string]bool
+	// partUnpriced holds the chain parts with an unpriced usage row.
+	partUnpriced map[string]bool
+}
+
+// addPart adds one usage row of a chain part; the empty part is no part.
+func (a *acc) addPart(part string, tokens int64, cost sql.NullFloat64) {
+	if part == "" {
+		return
+	}
+	a.t.PartTokens[part] += tokens
+	if !cost.Valid {
+		a.partUnpriced[part] = true
+		return
+	}
+	a.t.PartCost[part] += cost.Float64
+}
+
+// finishParts drops the cost of a part with an unpriced row: that cost is not known.
+func (a *acc) finishParts() {
+	for part := range a.partUnpriced {
+		delete(a.t.PartCost, part)
+	}
 }
 
 func (a *acc) finish() {
@@ -278,6 +309,7 @@ func (a *acc) finish() {
 	a.finishHarness()
 	a.finishModel()
 	a.finishCost()
+	a.finishParts()
 	t.PRSize = prSize(t.Recoveries)
 	closeFromRecoveries(t)
 }
@@ -429,8 +461,9 @@ func (l *loader) trajectories() error {
 		if t.CreatedAt, err = parseTime(created); err != nil {
 			return err
 		}
+		t.PartTokens, t.PartCost = map[string]int64{}, map[string]float64{}
 		a := &acc{t: t, harnesses: map[string]bool{}, setupModels: map[string]bool{},
-			byModel: map[string]ModelUse{}, costKinds: map[string]bool{}}
+			byModel: map[string]ModelUse{}, costKinds: map[string]bool{}, partUnpriced: map[string]bool{}}
 		l.byID[t.ID] = a
 		l.order = append(l.order, a)
 		return nil
@@ -502,15 +535,15 @@ func (l *loader) setups() error {
 
 func (l *loader) usage() error {
 	return l.each("usage", `SELECT `+ownerTrajectory+`, x.model,
-		x.input_tokens + x.output_tokens + x.cache_read_tokens + x.cache_write_tokens, x.cost, x.cost_kind
+		x.input_tokens + x.output_tokens + x.cache_read_tokens + x.cache_write_tokens, x.cost, x.cost_kind, x.chain_part
 		FROM usage x LEFT JOIN runs r ON r.id = x.run_id LEFT JOIN sessions s ON s.id = x.session_id`,
 		func(rows *sql.Rows) error {
 			var tid sql.NullInt64
-			var model string
+			var model, part string
 			var tokens int64
 			var cost sql.NullFloat64
 			var kind sql.NullString
-			if err := rows.Scan(&tid, &model, &tokens, &cost, &kind); err != nil {
+			if err := rows.Scan(&tid, &model, &tokens, &cost, &kind, &part); err != nil {
 				return err
 			}
 			a := l.of(tid)
@@ -518,6 +551,7 @@ func (l *loader) usage() error {
 				return nil
 			}
 			a.t.HasUsage = true
+			a.addPart(part, tokens, cost)
 			u := a.byModel[model]
 			u.Tokens += tokens
 			if cost.Valid {

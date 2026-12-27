@@ -2818,3 +2818,46 @@ func TestTickMeasuresNoSessionOfSharedUnit(t *testing.T) {
 		t.Errorf("a failed unit read must leave Unit nil, got %+v", got[5].Unit)
 	}
 }
+
+func TestTickCollectorDownWarnsPerRunAndDoesNotStopRun(t *testing.T) {
+	orig := probeCollector
+	t.Cleanup(func() { probeCollector = orig })
+	probes := 0
+	probeCollector = func(context.Context, string) (bool, error) { probes++; return false, nil }
+	env, db := tickFixture(t)
+	if err := os.WriteFile(env.HostToml, []byte("[otel_collector]\nforward = \"https://otel.example.invalid:4318\"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for tickNr := 1; tickNr <= 2; tickNr++ {
+		var errOut bytes.Buffer
+		if err := tick(context.Background(), env, db, &errOut); err != nil {
+			t.Fatalf("tick %d stops the run: %v", tickNr, err)
+		}
+		if n := strings.Count(errOut.String(), "otel-collector"); n != 1 {
+			t.Errorf("tick %d: %d collector lines in %q, want 1", tickNr, n, errOut.String())
+		}
+		if strings.Contains(errOut.String(), "otel.example.invalid") {
+			t.Errorf("tick %d leaks the endpoint: %q", tickNr, errOut.String())
+		}
+	}
+	if probes != 2 {
+		t.Errorf("probes = %d, want one per tick", probes)
+	}
+}
+
+func TestTickCollectorUndecidedIsSilent(t *testing.T) {
+	orig := probeCollector
+	t.Cleanup(func() { probeCollector = orig })
+	probeCollector = func(context.Context, string) (bool, error) {
+		t.Error("probed a collector that is not enabled")
+		return false, nil
+	}
+	env, db := tickFixture(t)
+	var errOut bytes.Buffer
+	if err := tick(context.Background(), env, db, &errOut); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(errOut.String(), "otel-collector") {
+		t.Errorf("errOut = %q, want no collector line", errOut.String())
+	}
+}

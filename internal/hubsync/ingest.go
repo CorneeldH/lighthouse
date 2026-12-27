@@ -23,7 +23,7 @@ var ErrRejected = errors.New("hub rejects records")
 const listSep = ", "
 
 // tombstoneTables are the tables whose deletes travel as tombstones.
-var tombstoneTables = []string{"findings", "review_runs"}
+var tombstoneTables = []string{"findings", "review_runs", "usage"}
 
 // insertDefaults are NOT NULL columns that never travel, with the value a new hub row gets.
 var insertDefaults = map[string]map[string]string{

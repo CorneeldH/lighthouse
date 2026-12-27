@@ -19,6 +19,10 @@ Vertrouwen geldt per soort wijziging en is intrekbaar.
 
 *Waarom*: een goedkeuring die de uitkomst niet verandert, kost aandacht en levert niets.
 
+*De laag: beslisrecht per soort vraag (#877).* Een vraag aan de mens heeft een soort (`technical`, `interaction`, `model`), en per soort staat in `[question_rights]` van `lighthouse.toml` of de mens gevraagd wordt (`ask`, de standaard) of de agent het zelf beslist (`self`). Zelf beslissen betekent: de keuze met een reden onder de vaste sectie `Zelf beslist` in de spec, en `lighthouse ask --kind <soort>` weigert te posten. Intrekken is de soort terugzetten op `ask`; er is geen andere stap. Het recht is een mensbesluit: de meting adviseert, ze zet niets zelf.
+
+*Meten.* `lighthouse questions measure` telt per soort hoe vaak de aanbevolen keuze wint (transcripts en controllervragen) en geeft een verdict per soort: `supported` bij minstens 90% overeenstemming over minstens 20 deelvragen, anders `not_supported` of `too_few_data`. Een eigen antwoord (`own_text`) telt alleen mee als overeenstemming met een handmatig steekproefoordeel (`--sample`, `--sample-file`). `lighthouse questions rights` toont het geldende recht per soort. Het commando print alleen aantallen, nooit een vraag, optie of antwoord. Grens van de meting: doorlopend schrijft alleen het antwoord dat het hervatpad van de dispatcher leest, op een Vraag met een `kind:`-kop; andere vragen (transcripts, vragen zonder kop) komen alleen via `--write-scores` binnen, en transcripts nooit. Zie [scores.md](../scores.md#de-scores-questionrecommendation-en-questionanswer-877) en [ask.md](../ask.md#soort-vraag).
+
 *Bewijs*: [#294](https://github.com/CorneeldH/lighthouse/issues/294), [#121](https://github.com/CorneeldH/lighthouse/issues/121), [pins](https://github.com/CorneeldH/lighthouse/issues/325)
 
 ## B. Het doel van een praktijk boven zijn menselijke vorm

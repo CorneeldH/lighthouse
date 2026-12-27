@@ -55,7 +55,9 @@ doorgestuurde logregels, per machine, bestandssleutel en byte-offset).
 
 Elk verzoek draagt een protocolversie en de lighthouse-versie van de zender; elk antwoord draagt die
 van de hub (`internal/hubsync/proto.go`). Een verzoek is hoogstens 1 MiB. De protocolversie gaat
-omhoog bij elke wijziging aan de vorm van een record, `TestShapeHashPinsProtocolVersion`.
+omhoog bij elke wijziging aan de vorm van een record, `TestShapeHashPinsProtocolVersion`. Versie 2
+(#826) voegt `usage.chain_part` toe: een hub en een machine met verschillende versies weigeren
+elkaar met 409 tot beide zijn bijgewerkt.
 
 | Antwoord | Betekenis | Cursor |
 |---|---|---|

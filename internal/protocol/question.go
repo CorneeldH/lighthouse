@@ -53,11 +53,13 @@ type QuestionFields struct {
 	What      string     `json:"what"`
 	Commands  []string   `json:"commands"`
 	Questions []Question `json:"questions"`
-	// Need, Reason and Restart are header fields, read back by ParseQuestion; empty when absent.
-	// ParseQuestion reads an old need (mind, hands) as the new value (decide, do).
+	// Need, Reason, Restart and Kind are header fields, read back by ParseQuestion; empty when
+	// absent. ParseQuestion reads an old need (mind, hands) as the new value (decide, do).
 	Need    string `json:"need,omitempty"`
 	Reason  string `json:"reason,omitempty"`
 	Restart string `json:"restart,omitempty"`
+	// Kind is the question kind (technical, interaction, model) or mixed.
+	Kind string `json:"kind,omitempty"`
 }
 
 // QuestionMeta is what the controller adds around the fields.
@@ -69,10 +71,11 @@ type QuestionMeta struct {
 	Worktree   string `json:"worktree"`
 	HandoffURL string `json:"handoff_url"`
 	// Need is NeedDecide or NeedDo; decide and empty render nothing. Reason and Restart are
-	// rendered only when set.
+	// rendered only when set, as is Kind.
 	Need    string `json:"need,omitempty"`
 	Reason  string `json:"reason,omitempty"`
 	Restart string `json:"restart,omitempty"`
+	Kind    string `json:"kind,omitempty"`
 }
 
 // CleanFields is f as RenderQuestion writes it and ParseQuestion reads it back: every text
@@ -146,6 +149,9 @@ func RenderQuestion(m QuestionMeta, f QuestionFields, language string) string {
 	}
 	if m.Restart != "" {
 		top += "\nrestart: " + strings.Join(strings.Fields(m.Restart), " ")
+	}
+	if m.Kind != "" {
+		top += "\nkind: " + strings.Join(strings.Fields(m.Kind), " ")
 	}
 	questions := f.Questions[:min(len(f.Questions), MaxQuestions)]
 	if len(questions) == 0 {
@@ -319,6 +325,7 @@ func ParseQuestion(body string) (QuestionFields, bool) {
 		fields.Phase, fields.Task = strings.TrimSpace(top[1]), strings.TrimSpace(top[2])
 	}
 	fields.Need, fields.Reason, fields.Restart = header.Fields["need"], header.Fields["reason"], header.Fields["restart"]
+	fields.Kind = header.Fields["kind"]
 	if need, old := legacyNeed[fields.Need]; old {
 		fields.Need = need
 	}

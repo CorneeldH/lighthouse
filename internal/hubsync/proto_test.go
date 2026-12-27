@@ -9,8 +9,8 @@ import (
 	"github.com/CorneeldH/lighthouse/internal/store"
 )
 
-// pinned is ShapeHash at ProtocolVersion 1.
-const pinned = "32c1ea75"
+// pinned is ShapeHash at ProtocolVersion 2.
+const pinned = "e800baee"
 
 func TestShapeHashPinsProtocolVersion(t *testing.T) {
 	if got := ShapeHash(); got != pinned {

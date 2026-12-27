@@ -55,7 +55,7 @@ func hostInventory() map[string]string {
 	inv := map[string]string{}
 	for _, keys := range []map[string]string{
 		hostconfig.DispatchKeys(), hostconfig.HubKeys(), hostconfig.TelemetryKeys(),
-		hostconfig.AgentsViewKeys(), hostconfig.NodeKeys(), config.HostKeys(), usage.ConfigKeys(),
+		hostconfig.AgentsViewKeys(), hostconfig.OtelCollectorKeys(), hostconfig.NodeKeys(), config.HostKeys(), usage.ConfigKeys(),
 		usage.CodexLimitKeys(),
 	} {
 		maps.Copy(inv, keys)

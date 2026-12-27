@@ -55,6 +55,9 @@ func Choose(f Facts, devs []Deviation, g0 *Gate0, j *Judgment, l repoconfig.Labe
 		row = forwardedRow(j, g0, f, l, t)
 	}
 	o, route, body := chooseRow(row, f, devs, g0, j, l, t, h)
+	if j != nil && len(j.Estimate) > 0 {
+		body = append(body, estimateLine(j.Estimate, h))
+	}
 	if o.Marker.Stop && o.Row != RowInvariant {
 		body = append(body, h("triage_stop_expires"))
 	}
@@ -69,6 +72,32 @@ func Choose(f Facts, devs []Deviation, g0 *Gate0, j *Judgment, l repoconfig.Labe
 	parts := []string{protocol.RenderTriageMarker(o.Marker), "**" + h("triage_title") + "** · " + route}
 	o.Comment = strings.Join(parts, "\n") + "\n\n" + strings.Join(body, "\n\n") + "\n\n<sub>" + fix + "</sub>"
 	return o
+}
+
+// estimateLine renders the estimate as one paragraph: a size per clock (XS..XL stay untranslated),
+// the model's reason in brackets for an unknown clock, and the source of the estimate.
+func estimateLine(e Estimate, h func(string) string) string {
+	parts := []string{"**" + h("triage_estimate") + "**"}
+	for _, ce := range e {
+		size := string(ce.Size)
+		if ce.Size == SizeUnknown {
+			size = h("triage_estimate_unknown") + unknownReason(ce.Reason, h)
+		}
+		parts = append(parts, h("triage_estimate_"+string(ce.Clock))+": "+size)
+	}
+	return strings.Join(parts, " · ") + fmt.Sprintf(" — %s: triage %s v%d", h("triage_estimate_source"), Model, Version)
+}
+
+// unknownReason is the bracketed reason after an unknown size: the fixed invalid-estimate reason is
+// stored in English and shown in the comment language, any other reason is model text.
+func unknownReason(reason string, h func(string) string) string {
+	switch reason {
+	case "":
+		return ""
+	case invalidEstimateReason:
+		return " (" + h("triage_estimate_invalid") + ")"
+	}
+	return " (" + modelText(reason) + ")"
 }
 
 // chooseRow is the row-specific part of Choose: the outcome with its row, marker (and label or

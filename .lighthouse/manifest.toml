@@ -190,7 +190,7 @@ kind = "file"
 path = ".agents/skills/lighthouse-start-issue/SKILL.md"
 package = "core"
 version = "dev"
-sha256 = "22c4ac431a9b4b6066c854914708bde61322ba813363c5a3a92366362c0608c5"
+sha256 = "4d3d0447dccf6e6c2e4517be3d29f04ca1c5c71c43b82b6300772bdfcfe97bb7"
 
 [[unit]]
 kind = "file"
@@ -500,10 +500,26 @@ sha256 = "0beb56d2df533c013dbfda8012394fb8e31267a30d5018fcbef2d164af4c2609"
 [[unit]]
 kind = "hook"
 path = ".claude/settings.json"
+id = "PreToolUse|Skill|\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/lighthouse/run.sh session-chain-check"
+package = "core"
+version = "dev"
+sha256 = "32b1afaf742fb66d39b52c0ba7d1c6a595e1d8ff4c000daa6de55e00f8cc8099"
+
+[[unit]]
+kind = "hook"
+path = ".claude/settings.json"
 id = "SessionStart||\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/lighthouse/run.sh level-check"
 package = "core"
 version = "dev"
 sha256 = "d7332f9a4488bab4db5cfe8bd3aad3f3d5227e65347290d95d1e3812c5a6ce11"
+
+[[unit]]
+kind = "hook"
+path = ".claude/settings.json"
+id = "SessionStart||\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/lighthouse/run.sh session-chain-check"
+package = "core"
+version = "dev"
+sha256 = "32b1afaf742fb66d39b52c0ba7d1c6a595e1d8ff4c000daa6de55e00f8cc8099"
 
 [[unit]]
 kind = "hook"
@@ -764,7 +780,7 @@ kind = "file"
 path = ".claude/skills/lighthouse-start-issue/SKILL.md"
 package = "core"
 version = "dev"
-sha256 = "ef1109b8dd0fad5bc2c42e2314045147c3b23b4acb3c14cea1420e59c2883472"
+sha256 = "a85633875542a5c87bf12e464464a4ce1d40cceb02a4eb76918c6524b7b8dd8e"
 
 [[unit]]
 kind = "file"
@@ -862,7 +878,7 @@ kind = "file"
 path = ".lighthouse/headings.toml"
 package = "core"
 version = "dev"
-sha256 = "17f0352d86d7f5f29de838b9e68bddb18186a336c6ac58b183e1670d58bd1391"
+sha256 = "0b5f09e41a27a0bfb83652efa005ee06505c821044dbaedc43511e2ec4ef5349"
 
 [[unit]]
 kind = "file"

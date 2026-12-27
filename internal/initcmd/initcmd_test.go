@@ -81,6 +81,11 @@ func run(t *testing.T, dir string, in string, mod func(*Options)) result {
 		TailscaleIP: func() (string, error) { return "", errors.New("no tailscale in tests") },
 		// No test touches the network or a local agentsview.
 		ProbeAgentsView: func(context.Context, string) (bool, error) { return false, nil },
+		// Nor the user settings or the state directory of the real home.
+		ReadUserEnv: func() (string, string, []string, error) { return "", "", nil, nil },
+		StateDir:    func() (string, error) { return filepath.Join(t.TempDir(), "dispatch"), nil },
+		// No test writes a unit into the real ~/.config/systemd or runs systemctl.
+		HasSystemd: func() bool { return false },
 	}
 	if mod != nil {
 		mod(&o)
@@ -1448,8 +1453,15 @@ func TestInitLeavesExistingHostTOML(t *testing.T) {
 	if r := run(t, root, "", all(yes, withTailscale("100.64.0.1"))); r.code != 0 {
 		t.Fatal(r.err)
 	}
-	if b, _ := os.ReadFile(host); string(b) != "[host]\nname = \"mine\"\n" {
+	// --yes also enables the collector (a table is added after what the user wrote).
+	if b, _ := os.ReadFile(host); !strings.HasPrefix(string(b), "[host]\nname = \"mine\"\n") || strings.Contains(string(b), "tailscale_ip") {
 		t.Fatalf("host.toml = %q", b)
+	}
+	b, _ := os.ReadFile(host)
+	for _, want := range []string{"[otel_collector]", "otel_dir = "} {
+		if !strings.Contains(string(b), want) {
+			t.Errorf("Run with --yes did not offer the collector: host.toml lacks %q:\n%s", want, b)
+		}
 	}
 }
 

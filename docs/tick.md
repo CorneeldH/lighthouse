@@ -634,7 +634,7 @@ blokkadevlag). De redenen:
 
 | Reden | Waar | Wat de mens doet | Na "gedaan" |
 |---|---|---|---|
-| `reason_permission` | regel 16 | de permissie als allow-regel in de settings zetten. Bestond het pad niet, dan komt deze Vraag pas bij de tweede prompt in de run die de eerste al hervatte (`hands_permission_missing`); een allow-regel helpt dan niet: "gedaan" antwoorden met het juiste pad of een aanwijzing in de tekst (ligt het pad naast de worktree van de run, dan noemt de Vraag die worktree als kandidaat) | de sessie hervat met `--resume`; de tekst van het antwoord gaat mee in de hervatting |
+| `reason_permission` | regel 16 | de permissie als allow-regel in de settings zetten. Bestond het pad niet, dan komt deze Vraag pas bij de tweede prompt in de run die de eerste al hervatte (`hands_permission_missing`); een allow-regel helpt dan niet: "gedaan" antwoorden met het juiste pad of een aanwijzing in de tekst (ligt het pad naast de worktree van de run, dan noemt de Vraag die worktree als kandidaat). Met `[decisions.permission] decider = "agent"` kan een beoordelaar één tool op één bestaand pad in de worktree vooraf toestaan, vóór deze Vraag (zie *Beslispunten*, `permission`) | de sessie hervat met `--resume`; de tekst van het antwoord gaat mee in de hervatting |
 | `reason_pr_draft` | regel 12 | de PR uit draft halen | de sessie hervat |
 | `reason_own_work` | claim van de werkplek | het eigen werk pushen of opruimen | de geclaimde actie opnieuw (kan dat niet, zonder sleutel, dan de oude Teruggegeven) |
 | `reason_skill_missing` | beoordeling van een Handoff | de skill installeren in de repo-checkout van de controller | de Handoff opnieuw door `Judge` |
@@ -794,7 +794,7 @@ geen sessie, ook niet terwijl de rij op CI wacht.
 
 ### Beslispunten
 
-Vier momenten van de route en het antwoord op een Vraag van een run zijn een *beslispunt* (zie de [woordenlijst](woordenlijst.md)): een vaste vraag,
+Vijf momenten van de route, het antwoord op een Vraag van een run en een kandidaat uit een beslisissue zijn een *beslispunt* (zie de [woordenlijst](woordenlijst.md)): een vaste vraag,
 vaste antwoorden en een vaste lijst van toegestane beslissers. De vloer van de pusher (worktree, policy, lint,
 sandbox, token) blijft staan: een besluit heft nooit een vloer op, en het punt wordt pas gevraagd als de vloer
 groen is.
@@ -807,9 +807,11 @@ groen is.
 | `ci-rerun` | Is deze rode CI-job flaky (één keer opnieuw draaien) of echt rood? | `flaky` draait de job één keer opnieuw; `red` start een fix-pr-run; elk ander antwoord (ook `human`) laat de Vraag open | `rule`, `human` | `rule`: antwoord `red`, de fix-pr-route van nu |
 | `question` | Mag de aanbeveling van de run voor elke deelvraag worden overgenomen? | `recommended` hervat de run met de aanbevolen opties; `human` laat de Vraag bij de mens | `agent`, `human` | `human` |
 | `resume` | Kan het werk na deze teruggave zonder mens verder? | `resume` start een verse sessie; `human` laat het issue bij de mens | `agent`, `human` | `human` |
+| `adopt` | Mag deze kandidaat uit het beslisissue van een geplande job een issue worden? | `adopt` maakt het issue; `reject` wijst de kandidaat af; `human` laat hem bij de mens | `agent`, `human` | `human` |
+| `permission` | Mag de run deze ene tool op dit ene pad in haar worktree zonder prompt gebruiken? | `allow` hervat de sessie met een allow-regel voor dat pad; `human` laat de Vraag van regel 16 bij de mens | `agent`, `human` | `human` |
 
 - **De instelling.** `[decisions.<punt>] decider = "rule" | "agent" | "human"` in `lighthouse.toml`, voor
-  `workflow-push`, `workflow-merge`, `ci-rerun`, `question` en `resume` (zie [install.md](install.md#decisions-in-lighthousetoml)). Tick leest
+  `workflow-push`, `workflow-merge`, `ci-rerun`, `question`, `resume`, `adopt` en `permission` (zie [install.md](install.md#decisions-in-lighthousetoml)). Tick leest
   die tabel uit `origin/<default branch>` (na een `git fetch`; mislukt die fetch, dan geldt de laatst gehaalde ref), nooit uit de
   worktree van een run. Een fout in één punt (onbekend punt, onbekende of niet-toegestane beslisser, `agent` zonder
   reviewers in `host.toml`) laat dat punt terugvallen op `human`, niet op zijn standaard; de andere punten blijven gelden.
@@ -859,6 +861,74 @@ groen is.
   (`AcceptOwnWork`). De beoordelaar ziet de Teruggegeven, het Onderzocht, de laatste Handoff, de issue-tekst
   en de nieuwste vertrouwde spec en plan, en komt uit `[dispatch.question_judge]` (dezelfde als bij
   `question`; de code is `internal/cli/resume_judge.go`). Termen staan in de [woordenlijst](woordenlijst.md).
+- **`adopt`: een kandidaat uit een beslisissue.** Met `[decisions.adopt] decider = "agent"` beslist een
+  beoordelaar per open kandidaat in het beslisissue van een geplande job. Antwoorden `adopt`, `reject` en
+  `human`, standaard `human`; het object is `candidate:<job>:<issue>:<sleutel>`. Ook `reject` wordt
+  uitgevoerd: de kandidaat gaat dan als afgewezen uit het beslisissue, met de reden in het Besluit. De
+  *subsoorten* staan in `kinds` (`[decisions.adopt] kinds = [...]`, verplicht bij `agent`): nu `reflect`
+  (alleen de lessen) en `architecture-scan`. `design-metrics` en `map-review` doen niet mee, en een
+  `ratchet_proposed` blijft mensenwerk. Het *plafond*: drie `adopt`-besluiten per beslisissue per ronde,
+  waarbij de ronde de `Run` van de marker van het beslisissue is; de rest van de kandidaten blijft open
+  voor de mens. Alleen `adopt` telt mee: `reject` kent geen plafond. Een `reject` zonder reden wordt een
+  Besluit `human`, met een vaste zin over de ontbrekende reden. De *uitvoerder* is tick: de regel `adoptDecide` draait aan het einde van elke tick, dus ook
+  direct na een `Finish` die het beslisissue net bijwerkte. De volgorde in apply is: de beoordelaar roept,
+  het 🤖 Besluit komt op het beslisissue vóór de uitvoering (mislukt de post, dan gebeurt er niets), en bij
+  `adopt` komt er een issue op `To do` met het beslisissue als bron en de kandidaattekst als omrande data,
+  nooit als instructie. Daarna zet tick de markering in de vorm van de job (`scheduled.Adopter`). Een
+  kandidaat wordt hooguit één keer een issue: mislukt de markering of het bord, dan maakt de volgende tick
+  het af zonder tweede issue (tick vindt het issue terug aan zijn marker). Komt de kandidaat terug omdat een
+  nieuwe scan het beslisissue herschreef, dan houdt een open issue zijn bordstatus (alleen een issue zonder
+  status gaat op `To do`) en krijgt de kandidaat opnieuw zijn markering; bij een gesloten issue raakt tick
+  bord en beslisissue niet aan en blijft de kandidaat bij de mens. `architecture-scan` neemt bij een nieuwe
+  scan de markering mee van elk geadopteerd issue dat nog onder *Nog open* staat. Een fout of een onbekend oordeel van de beoordelaar geeft een Besluit `human` met `COULD NOT
+  CHECK`; de kandidaat blijft open. De beoordelaar komt uit `[dispatch.judges.adopt]` in `host.toml`, anders
+  uit `[dispatch.question_judge]` (zie hieronder); zonder beide is `agent` een fout van het punt en geldt
+  `human`. De code staat in `internal/cli/adopt_judge.go`. Lighthouse zet dit punt in de eigen
+  `lighthouse.toml` niet aan.
+
+- **`permission`: één pad zonder prompt (regel 16).** Met `[decisions.permission] decider = "agent"` beslist
+  een beoordelaar of een run die op een permissie-prompt wacht, die ene tool op dat ene pad mag gebruiken.
+  Antwoorden `allow` en `human`, standaard `human`; het object is `<sessie>:<tool>:<pad>` (elk deel
+  percent-gecodeerd), de sleutel `decision:permission:<sessie-id>:<tool>:<pad>`. De tool daarin is die van
+  de allow-regel, niet die van de prompt: `Write` en `Edit` delen `Edit`. De vraag staat onder het
+  kopje `decision_question_permission`. De *plaats*: regel 16, nadat de prompt `max_wait` heeft gewacht
+  (`permission()` in `internal/dispatch/decide.go`, de planner in `internal/dispatch/decide_permission.go`);
+  de volgorde is vloer, dan beslisser, dan mens. De *vloer* (`decision.PermissionFloor`, zuiver en lexicaal)
+  stuurt zonder oordeel naar de mens: een tool anders dan `Edit`, `Write` of `Read`; een pad dat niet bestond
+  (`Missing`: dat blijft het pad van `hands_permission_missing`, een allow-regel helpt daar niet); een pad dat
+  de hook niet kon oplossen (symlinks), en een bestaande map, die de hook bewust niet oplost: een regel op een map dekt mogelijk de hele boom; een pad buiten de worktree van de run, een relatief pad of een pad met
+  `..`; een map (slot `/`) of een teken dat een regel als patroon leest (`* ? [ ] { } , ( )`); en elk pad dat
+  de eigen hooks, rechten of CI van de run wijzigt: elk segment `.git`, `.claude` of `.lighthouse` (de hooks starten `.lighthouse/bin/lighthouse`, en het pack beheert de rest), `.github/workflows`, en
+  in de wortel `lighthouse.toml`, `.mcp.json`, `.gitmodules`, `AGENTS.md` en `CLAUDE.md`. Ook een prompt zonder
+  smalle regel (de applier maakt er geen) gaat ongeoordeeld naar de mens. Het *plafond*: één besluit per
+  tool en pad per *sessie*, dus voor de hele keten van runs op één sessie (een resume is een nieuwe rij op
+  dezelfde sessie); de sleutel blijft ook staan na een mensoordeel, en een tweede prompt voor hetzelfde pad
+  gaat naar de mens. Een ander pad of een andere regeltool krijgt een nieuw oordeel; een `Write` na een besluit over `Edit` op
+  hetzelfde pad niet, want beide krijgen dezelfde regel. De *vorm van de run*: in tick
+  N sluit de planner de runrij als teruggegeven met stop, de applier laat de beoordelaar oordelen, plaatst
+  een 🤖 Besluit en zet de sleutel (`permission_decision`) op de nog open rij; bij `allow` sluit de rij met de
+  regel (`allow_rule`) en de hervattekst `prompt_usage_resume`, en in tick N+1 hervat `permissionResume` de
+  sessie met die regel. Dat kan niet in dezelfde tick: de open rij houdt het issue vast. De *uitvoerder* is
+  alleen tick: de regel gaat als één extra `--allowedTools=<regel>` mee naast de vaste pin van de
+  plugin-cache, alleen voor die ene hervatting, en er komt niets op schijf; een latere `--resume` zonder
+  de vlag heeft de regel niet meer. *Fail-closed*: geen beoordelaar, een fout of een onbekend oordeel (alles
+  behalve `allow` of `human`) geeft een Besluit `human` met `COULD NOT CHECK` (de fout zelf alleen in de
+  log) en de Vraag van regel 16 aan de mens; een Besluit dat niet te plaatsen is laat de run onaangeroerd en
+  hervat niets; mislukt een stap na het Besluit, dan vraagt de volgende tick de mens en oordeelt nooit een
+  tweede keer, want de sleutel staat al op de rij. De beoordelaar ziet de tool, het opgeloste pad, de opgeloste worktree, de
+  issue-tekst en de nieuwste vertrouwde spec en plan, en komt uit dezelfde `[dispatch.question_judge]`
+  als bij `question` en `resume` (`internal/cli/permission_judge.go`); hij draait alleen door tick, nooit via
+  `lighthouse run`. Op `workplace = "local"` doet het punt niets: in `-p` wordt een permissie geweigerd in
+  plaats van gevraagd, dus regel 16 vuurt er niet. Ook voor een run op een node doet het punt niets: het
+  werkt alleen voor runs op de eigen host van de controller, want een start op een node neemt geen
+  allow-regel mee (`nodeapi.LaunchRequest`), dus een `allow` zou daar niet waar zijn; regel 16 vraagt
+  de mens zoals voorheen, zonder beoordelaar en zonder Besluit. Het punt staat niet aan in de eigen `lighthouse.toml`
+  van lighthouse; de standaard is `human`. *Vorm van de regel* (gemeten met `claude -p` 2.1.332 in modus
+  `default`): een absoluut pad heeft een dubbele slash, `Edit(//abs/pad)` en `Read(//abs/pad)`; één slash
+  is relatief aan de projectwortel en past niet. De `Edit`-regel dekt ook de tool `Write` (een `Write(...)`-regel
+  werkte niet), dus `Edit` en `Write` geven beide `Edit(//abs/pad)`. De regel geldt per pad, naast de vaste
+  pin gelden beide, en een latere `--resume` zonder de vlag erft hem niet. In modus `auto` liet die omgeving
+  alles door, dus alleen `default` bewees het onderscheid. Termen staan in de [woordenlijst](woordenlijst.md).
 - **Zonder `[decisions]`** geeft tick de pusher geen `--decider`: alleen een punt dat de tabel noemt (ook met een
   fout, dan als `human`) krijgt er een. Zonder `--decider` op `lighthouse push-workflows` gedraagt de pusher zich als
   voorheen: geen 🤖 Besluit vóór een push, een merge zonder beslisveld in de 🤖 Klaar, en een push-Vraag zonder de
@@ -992,7 +1062,7 @@ beëindigt ook wat een klare claude achterliet, zoals een dev-server (zie [workp
 Naast issue-runs start de tick runs op een vast schema, zonder issue: een *geplande run* (#121). Het
 ontwerp staat in [architecture/dispatcher.md](architecture/dispatcher.md).
 Het run-model, de planner en de afloop zijn er; van de jobs is `map-refresh` er (zie
-[Job `map-refresh`](#job-map-refresh)), `reflect` ook (zie [Job `reflect`](#job-reflect)), `map-planned` ook (zie [Job `map-planned`](#job-map-planned)), `architecture-scan` ook (zie [Job `architecture-scan`](#job-architecture-scan)), `measure-recovery` ook (zie [Job `measure-recovery`](#job-measure-recovery)), `design-metrics` ook (zie [Job `design-metrics`](#job-design-metrics)), `map-review` ook (zie [Job `map-review`](#job-map-review)), `dependabot-repair` ook (zie [Job `dependabot-repair`](#job-dependabot-repair)). Een `[[schedule]]`-blok
+[Job `map-refresh`](#job-map-refresh)), `reflect` ook (zie [Job `reflect`](#job-reflect)), `map-planned` ook (zie [Job `map-planned`](#job-map-planned)), `architecture-scan` ook (zie [Job `architecture-scan`](#job-architecture-scan)), `measure-recovery` ook (zie [Job `measure-recovery`](#job-measure-recovery)), `design-metrics` ook (zie [Job `design-metrics`](#job-design-metrics)), `coconut-audit` ook (zie [Job `coconut-audit`](#job-coconut-audit)), `map-review` ook (zie [Job `map-review`](#job-map-review)), `dependabot-repair` ook (zie [Job `dependabot-repair`](#job-dependabot-repair)). Een `[[schedule]]`-blok
 met een job zonder registratie geeft bij elke gather van de repo
 `lighthouse: <repo> scheduled:<naam>:<slot>: no job <job>`. Dat is een regel, geen fout: de tick
 eindigt met exitcode 0, bewaart zijn tick-state en start niets.
@@ -1504,6 +1574,41 @@ bijgewerkt en gaat de vorige body als comment. Een as die `stable_rounds` rondes
 (change amplification telt maanden: `stable_rounds` maanden), komt met de vraag of hij een ratel wordt,
 één keer per as (machineregel `ratchet_proposed`). De ratel zelf maakt een mens, de job nooit.
 Zonder forge schrijft de job alleen de records en blijft de ronde open.
+
+## Job `coconut-audit`
+
+De job draait per bediende repo de kokosnootaudit: ze bouwt het rapport van `lighthouse coconut-audit` (`coconut.Build`) in haar eigen proces, zie
+[architecture/product.md](architecture/product.md), en opent één beslisissue met de onderdelen die voorstellen
+om gesnoeid te worden (#853). Het `[[schedule]]`-blok noemt `job = "coconut-audit"`; de job heeft geen
+`params`.
+
+```toml
+[[schedule]]
+name = "coconut-audit"
+job  = "coconut-audit"
+cron = "0 6 2 1,4,7,10 *"
+```
+
+**Zonder agent.** Zoals `design-metrics` heeft de job geen poort die overslaat en geen agent: de controller
+draait de audit synchroon in zijn eigen proces, zonder werkplek, branch of PR. De job faalt bij een fout in
+de audit zelf en bij een mislukte publicatie van het beslisissue. Heeft de repo geen logboek, is het rapport
+*niet gemeten* (`Unmeasured`), is er geen kandidaat of is er geen forge, dan doet de job niets en komt er
+geen issue.
+
+**Kandidaten.** Een onderdeel is kandidaat als de audit er `candidate_off` voor voorstelt: een gemeten nul op de
+beslissende maat, pas na `MinMeasuredDays` (28) gemeten dagen. Een preventief onderdeel voorkomt iets en
+wordt met die reden genoemd. De job stelt alleen voor.
+
+**Beslisissue.** Het issue (`Kokosnootaudit: kandidaten om te snoeien`) krijgt het label uit
+`labels.needs_session`. Per kandidaat staat er één blok met soort, stand, wat het draaide, ving en voorkomt,
+de vraag `Wat doen we? uitzetten op light / opheffen / houden.` en één machineregel `candidate_proposed` met de naam. Eén kandidaat komt in hooguit één issue voor: staat de
+naam al in een open issue van de job, dan wordt hij niet opnieuw genoemd, en een gesloten issue onderdrukt de
+kandidaat voorgoed (de mens besliste). Staat er een open issue, dan wordt dat bijgewerkt en gaat de vorige
+body als comment; na een update blijven alleen de machineregels van eerdere voorstellen in de body staan; hun blok staat in de comment `Vorige ronde`. Een body boven de grens
+(60000 tekens) is een fout, geen afgekapt issue.
+
+**Wat de job niet doet.** Niets uitzetten, opheffen of aanpassen: dat beslist een mens, de strategie staat
+in `strategie/S6`. Deel 2 van #853 volgt.
 
 ## Job `map-review`
 
@@ -2175,6 +2280,19 @@ env      = ["ANTHROPIC_API_KEY"]                          # namen van variabelen
 - `settings` krijgt `~` uitgebreid; tick leest het bestand bij het eerste oordeel. Een leesfout geeft per Vraag een
   oordeel dat mislukt, dus `human`, en laat tick niet falen.
 - `env` noemt de variabelen die de beoordelaar van de omgeving van tick meekrijgt, voor zover gezet.
+
+### `[dispatch.judges.<punt>]`
+
+Een eigen beoordelaar per beslispunt: `[dispatch.judges.question]`, `[dispatch.judges.resume]`, `[dispatch.judges.permission]` of
+`[dispatch.judges.adopt]`, met dezelfde sleutels als `[dispatch.question_judge]`. Zonder eigen tabel valt het punt
+terug op `[dispatch.question_judge]`; zonder beide is `decider = "agent"` een fout van het punt. Een andere
+subsleutel onder `dispatch.judges` wordt geweigerd.
+
+```toml
+[dispatch.judges.adopt]
+settings = "~/.config/lighthouse/adopt-judge.json"
+env      = ["ANTHROPIC_API_KEY"]
+```
 
 ### `[dispatch.workflow_push]`
 

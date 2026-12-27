@@ -776,6 +776,9 @@
           "recovery_items": {
             "$ref": "#/components/schemas/Measure"
           },
+          "review_cost": {
+            "$ref": "#/components/schemas/Measure"
+          },
           "reviews": {
             "format": "int64",
             "type": "integer"
@@ -803,6 +806,7 @@
           "undecided",
           "cost",
           "cost_kind",
+          "review_cost",
           "recovered",
           "recovery_items",
           "questions",
