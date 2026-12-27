@@ -326,9 +326,7 @@ func (ap applier) applyReturn(ctx context.Context, a Action, res *Result) error 
 		return err
 	}
 	ap.shadowOf(ctx, a, a.Decision, 0)
-	body := protocol.RenderReturned(reasonText(a), a.SessionID, a.TranscriptURL,
-		RenderDetail(a.Detail, ap.gitStand(ctx, a), a.RunReturn, a.Language), a.Language, a.TranscriptNone)
-	if _, err := ap.env.Forge(a.Repo).CreateComment(ctx, a.Issue, body); err != nil {
+	if err := ap.postReturned(ctx, a); err != nil {
 		return fmt.Errorf("post: %w", err)
 	}
 	if !a.AwaitInvestigation {
@@ -344,6 +342,35 @@ func (ap applier) applyReturn(ctx context.Context, a Action, res *Result) error 
 	}
 	return ap.closeRun(ctx, a.RunID, runs.Returned, reasonText(a))
 }
+
+// postReturned posts the 🤖 Returned of a, with its transcript URL exempt from the pattern check
+// of the forge guard. When the guard refuses it, it posts once more with only the fixed fields
+// (reason, session, transcript) and without the detail, whose last text and last tool may hold
+// a home path or a name; a second refusal is the error, and the run stays open.
+func (ap applier) postReturned(ctx context.Context, a Action) error {
+	if a.TranscriptURL != "" {
+		ctx = forge.WithGuardExempt(ctx, a.TranscriptURL)
+	}
+	detail := RenderDetail(a.Detail, ap.gitStand(ctx, a), a.RunReturn, a.Language)
+	body := protocol.RenderReturned(reasonText(a), a.SessionID, a.TranscriptURL, detail, a.Language, a.TranscriptNone)
+	poster := ap.env.Forge(a.Repo)
+	_, err := poster.CreateComment(ctx, a.Issue, body)
+	var refused *forge.RefusedError
+	if !errors.As(err, &refused) {
+		return err
+	}
+	bare := protocol.RenderReturned(reasonText(a), a.SessionID, a.TranscriptURL, "", a.Language, a.TranscriptNone)
+	if bare == body {
+		return err
+	}
+	ap.logf("%s#%d: Returned refused by the sensitive-reference check (%s); posting it without its detail",
+		a.Repo, a.Issue, oneLineDetail(refused))
+	_, err = poster.CreateComment(ctx, a.Issue, bare)
+	return err
+}
+
+// oneLineDetail is the field:line: kind lines of a refusal on one line.
+func oneLineDetail(e *forge.RefusedError) string { return strings.ReplaceAll(e.Detail, "\n", "; ") }
 
 func (ap applier) applyHandsQuestion(ctx context.Context, a Action) error {
 	// The Question first, then the stop of the session, then the run: as for a Returned, a failed
@@ -1560,7 +1587,12 @@ func (ap applier) returnStartFailed(ctx context.Context, a Action, runID int64, 
 // start_failed.
 func (ap applier) announce(ctx context.Context, a Action, runID int64, session string, ws workplace.Workspace, now time.Time) error {
 	poster := ap.env.Forge(a.Repo)
-	if _, err := poster.CreateComment(ctx, a.Issue, startBody(a, session, ws, now)); err != nil {
+	// The worktree path is the tick's own value, exempt from the pattern check of the guard.
+	if _, err := poster.CreateComment(forge.WithGuardExempt(ctx, ws.Path), a.Issue, startBody(a, session, ws, now)); err != nil {
+		var refused *forge.RefusedError
+		if errors.As(err, &refused) {
+			err = errors.New("the Started was refused by the sensitive-reference check: " + oneLineDetail(refused))
+		}
 		return ap.startFailed(ctx, runID, "post", err)
 	}
 	if a.CommentID > 0 {

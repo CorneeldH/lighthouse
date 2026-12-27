@@ -84,6 +84,9 @@ func (o *forgeOpener) forRepo(ctx context.Context, repo repoconfig.Repo) (repoFo
 	case "gitlab":
 		cfg.BaseURL = o.gitlabURL
 	}
+	// The guard goes on after the EnrichMemo assert, which needs the bare client.
+	guard := cfg.Guard
+	cfg.Guard = nil
 	f, err := o.open(cfg)
 	if err != nil {
 		return repoForge{}, err
@@ -91,6 +94,7 @@ func (o *forgeOpener) forRepo(ctx context.Context, repo repoconfig.Repo) (repoFo
 	if gh, ok := f.(*forge.GitHub); ok && o.enrichMemo {
 		gh.EnrichMemo = true
 	}
+	f = forge.Guarded(f, guard)
 	key := loginKey{kind: f.Kind(), host: cfg.Host, baseURL: cfg.BaseURL, token: token}
 	o.mu.Lock()
 	l, ok := o.logins[key]
@@ -214,9 +218,10 @@ func (t openTally) err(getenv func(string) string) error {
 }
 
 // forgeConfig is the forge.Config of repo: the board, or in label mode (forge.status = "labels")
-// the labels of its status.
+// the labels of its status, and the sensitive-refs guard when that component is on.
 func forgeConfig(repo repoconfig.Repo, token string, client *http.Client) forge.Config {
-	cfg := forge.Config{Kind: repo.Kind, Repo: repo.Slug, Host: repo.Host, Token: token, Board: repo.Board, HTTP: client}
+	cfg := forge.Config{Kind: repo.Kind, Repo: repo.Slug, Host: repo.Host, Token: token, Board: repo.Board, HTTP: client,
+		Guard: sensitiveRefsGuard(repo.Dir, repo.Slug, os.Getenv)}
 	if repo.LabelStatus() {
 		cfg.LabelStatus = &repo.Labels
 	}
