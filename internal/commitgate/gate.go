@@ -244,6 +244,11 @@ func (g *Gate) readSettings() (s settings, block *Result) {
 		return s, block
 	}
 	s.memorySet = s.memory.MinAvailableGiB != nil
+	// A courtesy, never a block: errors are ignored.
+	removed, _ := config.HostRemovedKeys()
+	for _, key := range removed {
+		g.Note(HookName + ": host." + key + " is removed and ignored; remove it from host.toml (the gate measures MemAvailable only)")
+	}
 	return s, g.checkRanges(&s)
 }
 
