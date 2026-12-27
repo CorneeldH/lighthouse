@@ -29,6 +29,8 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"os"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -52,6 +54,9 @@ const (
 type Env struct {
 	Config func() (*config.Config, error)
 	Forge  func(ctx context.Context) (forge.Forge, error)
+	// BlockedLabel is the name of the blocked_issue label of the repo ("" when unknown): a
+	// Controller item that carries it is parked, and board-start may pick it up.
+	BlockedLabel string
 }
 
 // LoadConfig reads lighthouse.toml: LIGHTHOUSE_TOML, else the one in the repo root.
@@ -192,8 +197,21 @@ func heldByBlocker(ctx context.Context, f forge.Forge, it forge.BoardItem, nr in
 	return true, nil
 }
 
-// pickUp moves an item at `To do` or `On hold` to `In progress`; never a failing exit code.
-func pickUp(ctx context.Context, f forge.Forge, nr int, out io.Writer) int {
+// pickable reports whether an item at status may go to In progress: `To do` and `On hold`, and
+// `Controller` when the item is parked (carries the blocked_issue label blocked) and no controller
+// run is active, since a controller run keeps its issue on Controller.
+func pickable(it forge.BoardItem, status, blocked string) bool {
+	switch status {
+	case "To do", "On hold":
+		return true
+	case config.ControllerStatusOption:
+		return blocked != "" && slices.Contains(it.Labels, blocked) && os.Getenv("LIGHTHOUSE_CONTROLLER_RUN") == ""
+	}
+	return false
+}
+
+// pickUp moves a pickable item to `In progress`; never a failing exit code.
+func pickUp(ctx context.Context, f forge.Forge, env Env, nr int, out io.Writer) int {
 	it, ok, err := f.IssueItem(ctx, nr)
 	if err == nil && !ok {
 		_, _ = fmt.Fprintf(out, "board: #%d is not on the board\n", nr)
@@ -201,7 +219,7 @@ func pickUp(ctx context.Context, f forge.Forge, nr int, out io.Writer) int {
 	}
 	status := it.EffectiveStatus()
 	if err == nil {
-		if status != "To do" && status != "On hold" {
+		if !pickable(it, status, env.BlockedLabel) {
 			_, _ = fmt.Fprintf(out, "board: #%d stays %s\n", nr, at(status))
 			return 0
 		}
@@ -279,5 +297,5 @@ func Run(ctx context.Context, env Env, args []string, out io.Writer) int {
 	if isReopen {
 		return reopen(ctx, f, nr, labels, out)
 	}
-	return pickUp(ctx, f, nr, out)
+	return pickUp(ctx, f, env, nr, out)
 }

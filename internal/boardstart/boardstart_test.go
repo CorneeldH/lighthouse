@@ -112,6 +112,19 @@ var setsInProgress = call{want: "SetStatus PVTI_a In progress"}
 // noBlockers is the board read of the block gate that finds no blocker of issue 7.
 var noBlockers = call{want: "BoardItems"}
 
+// parkedLabel is a non-default name of the blocked_issue label, as this repo has it.
+const parkedLabel = "3-blocked-issue"
+
+// controllerRunEnv is the variable a controller run sets.
+const controllerRunEnv = "LIGHTHOUSE_CONTROLLER_RUN"
+
+// controllerItem is the item of issue 7 at Controller with labels.
+func controllerItem(labels ...string) forge.BoardItem {
+	it := itemAt("Controller")
+	it.Labels = labels
+	return it
+}
+
 // errAPI is a forge error as the GitHub client words a failed request.
 var errAPI = errors.New("forge POST https://api.github.com/graphql: 502 Bad Gateway")
 
@@ -142,7 +155,7 @@ func (c boardCase) run(t *testing.T) {
 		return f, nil
 	}
 	var out bytes.Buffer
-	code := Run(context.Background(), Env{Config: configIn(t, c.config), Forge: open}, c.argv, &out)
+	code := Run(context.Background(), Env{Config: configIn(t, c.config), Forge: open, BlockedLabel: parkedLabel}, c.argv, &out)
 	if code != c.code || out.String() != c.want {
 		t.Errorf("Run(%v) = %d, %q; want %d, %q", c.argv, code, out.String(), c.code, c.want)
 	}
@@ -592,4 +605,32 @@ func TestBoardModeStillSkipsWithoutBoard(t *testing.T) {
 	c := boardCase{name: "no board", argv: []string{"3"}, config: "[forge]\nkind = \"github\"\nrepo = \"Owner/repo\"\n",
 		want: skipped + "\n"}
 	c.run(t)
+}
+
+// Classification: logic. Fails when a parked item at Controller (blocked_issue label under its
+// configured name, no active blocker, outside a controller run) is not picked up, or when a plain
+// Controller item, one with an active blocker or one in a controller run leaves Controller.
+func TestPickUpFromController(t *testing.T) {
+	const stays = "board: #7 stays at Controller"
+	read := blockedBy(nil)
+	for _, c := range []struct {
+		name  string
+		run   string
+		item  forge.BoardItem
+		calls []call
+		want  string
+	}{
+		{name: "WhenParkedAndFree", item: controllerItem(parkedLabel),
+			calls: []call{read, setsInProgress}, want: "board: #7 Controller → In progress\n"},
+		{name: "WhenBlockerActiveStays", item: controllerItem(parkedLabel),
+			calls: []call{blockedBy([]forge.Blocker{open12})}, want: stays + " (waits on #12)\n"},
+		{name: "ControllerRunKeepsController", run: "run-1", item: controllerItem(parkedLabel), want: stays + "\n"},
+		{name: "PlainControllerItemStays", item: controllerItem("bug"), want: stays + "\n"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Setenv(controllerRunEnv, c.run)
+			calls := append([]call{issueItem(c.item)}, c.calls...)
+			boardCase{argv: []string{"7"}, config: boardConfig, calls: calls, want: c.want}.run(t)
+		})
+	}
 }
