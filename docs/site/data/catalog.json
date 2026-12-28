@@ -772,7 +772,7 @@
       "ref": {
         "path": "docs/architecture/server.md"
       },
-      "what": "lighthouse serve: the HTTP API over SQLite and the forge, and the embedded SPA that shows questions, runs and usage.",
+      "what": "lighthouse serve: the HTTP API over SQLite and the forge, and the embedded SPA that shows the Inbox, runs and usage.",
       "why": "Without one area for it the server and its SPA have no map, and the API can drift from what the SPA expects."
     },
     {
@@ -933,7 +933,7 @@
       "ref": {
         "path": "docs/architecture/settings.md"
       },
-      "what": "View and change the settings of a repo in `lighthouse serve`; a change goes out as one settings PR per repo, never as a direct write.",
+      "what": "View and change the settings of a repo in `lighthouse serve` and the CLI; every change becomes a commit on one settings PR per repo, never a direct write.",
       "why": "Without it a setting is changed by hand in `lighthouse.toml` and a change lands without review."
     },
     {
