@@ -1,5 +1,5 @@
-// Package scratch holds the scratchpad directory of Claude Code sessions outside the repository,
-// and tells whether that directory lives on tmpfs (RAM, lost at reboot).
+// Package scratch keeps the scratchpads of Claude Code sessions on disk: it holds their directory,
+// tells whether a directory lives on tmpfs (RAM, lost at reboot), and removes what ended sessions left.
 package scratch
 
 import (

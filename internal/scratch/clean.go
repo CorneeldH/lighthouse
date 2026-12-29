@@ -9,48 +9,44 @@ import (
 	"time"
 )
 
-// Liveness says whether the Claude Code session behind a session directory still runs.
+// Liveness says whether a Claude Code session still runs.
 // The zero value is Unknown, so a missing answer never leads to a removal.
 type Liveness int
 
 const (
-	// Unknown: no answer; the directory is kept.
+	// Unknown: no answer; its directories are kept.
 	Unknown Liveness = iota
-	// Dead: the session is gone; the directory may be removed once it is old enough.
+	// Dead: the session is gone; its directories may be removed once they are old enough.
 	Dead
-	// Alive: the session runs; the directory is kept.
+	// Alive: the session runs; its directories are kept.
 	Alive
 )
 
-// LiveFunc tells whether the session of sessionDir is still alive.
-type LiveFunc func(sessionDir string) Liveness
+// LiveFunc tells whether a session still runs.
+type LiveFunc func(Session) Liveness
 
-// sessionPrefix marks the per-user directories of Claude Code directly under the scratch root.
-const sessionPrefix = "claude-"
-
-// Clean removes the session directories under root (root/claude-<uid>/<project>/<session>)
-// that live reports Dead and whose newest mtime lies more than maxAge before now. Symlinks are
-// never followed or removed, and nothing outside root is touched. A failed removal does not
-// stop the others; the errors are joined. A missing or symlinked root is a no-op.
-func Clean(root string, maxAge time.Duration, now time.Time, live LiveFunc) ([]string, error) {
+// Clean deletes the directories of every session under root that live calls Dead and that had no
+// change in the last maxAge before now. All directories of a session count together. The known
+// session ids (see TranscriptIDs) find scratchpads that have no project directory. It does not
+// follow or delete symlinks, and it touches nothing outside root. When one session fails, the
+// others still get cleaned and the errors are joined. A missing or symlinked root is a no-op.
+func Clean(root string, maxAge time.Duration, now time.Time, known []string, live LiveFunc) ([]string, error) {
 	ok, err := realDir(root)
 	if err != nil || !ok {
 		return nil, err
 	}
-	sessions, err := sessionDirs(root)
+	all, err := sessions(root, known)
 	if err != nil {
 		return nil, err
 	}
 	cutoff := now.Add(-maxAge)
 	var removed []string
 	var errs []error
-	for _, dir := range sessions {
-		gone, err := removeIfOld(root, dir, cutoff, live)
+	for _, s := range all {
+		gone, err := removeIfOld(root, s, cutoff, live)
+		removed = append(removed, gone...)
 		if err != nil {
 			errs = append(errs, err)
-		}
-		if gone {
-			removed = append(removed, dir)
 		}
 	}
 	return removed, errors.Join(errs...)
@@ -84,42 +80,45 @@ func subdirs(dir string, keep func(name string) bool) ([]string, error) {
 	return out, nil
 }
 
-// sessionDirs lists root/claude-*/<project>/<session>, real directories at every level.
-func sessionDirs(root string) ([]string, error) {
-	level := []string{root}
-	for depth := 0; depth < 3; depth++ {
-		keep := func(string) bool { return true }
-		if depth == 0 {
-			keep = func(n string) bool { return strings.HasPrefix(n, sessionPrefix) }
+// removeIfOld removes the directories of s when nothing in them is newer than cutoff and live
+// reports s Dead, and returns the ones it removed. The age check comes first: liveness reads all
+// of /proc, so it is only asked for a session that is old enough. It stops at the first failed
+// removal, so the project directory stays as long as the scratchpad does (Session.Dirs).
+func removeIfOld(root string, s Session, cutoff time.Time, live LiveFunc) ([]string, error) {
+	for _, dir := range s.Dirs {
+		if !insideRoot(root, dir) {
+			return nil, nil
 		}
-		var next []string
-		for _, dir := range level {
-			subs, err := subdirs(dir, keep)
-			if err != nil {
-				return nil, err
-			}
-			next = append(next, subs...)
+		if fresh, err := hasNewer(dir, cutoff); err != nil || fresh {
+			return nil, err
 		}
-		level = next
 	}
-	return level, nil
+	if live(s) != Dead {
+		return nil, nil
+	}
+	var removed []string
+	for _, dir := range s.Dirs {
+		if err := removeTree(dir); err != nil {
+			return removed, err
+		}
+		removed = append(removed, dir)
+	}
+	return removed, nil
 }
 
-// removeIfOld removes dir when nothing in its tree is newer than cutoff, dir lies inside root and
-// live reports it Dead. The age check comes first: liveness can read all of /proc, so it is
-// only asked for a directory that is old enough.
-func removeIfOld(root, dir string, cutoff time.Time, live LiveFunc) (bool, error) {
-	if !insideRoot(root, dir) {
-		return false, nil
+// removeTree removes dir. Read-only directories inside it (a Go module cache has them) are made
+// writable when the first attempt fails.
+func removeTree(dir string) error {
+	if os.RemoveAll(dir) == nil {
+		return nil
 	}
-	fresh, err := hasNewer(dir, cutoff)
-	if err != nil || fresh || live(dir) != Dead {
-		return false, err
-	}
-	if err := os.RemoveAll(dir); err != nil {
-		return false, err
-	}
-	return true, nil
+	_ = filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
+		if d != nil && d.IsDir() && err == nil {
+			_ = os.Chmod(p, 0o700)
+		}
+		return nil
+	})
+	return os.RemoveAll(dir)
 }
 
 // insideRoot reports whether path lies strictly inside root.

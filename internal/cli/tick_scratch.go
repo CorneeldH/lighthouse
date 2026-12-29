@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/CorneeldH/lighthouse/internal/automemory"
 	"github.com/CorneeldH/lighthouse/internal/scratch"
 )
 
@@ -40,11 +41,11 @@ func scratchHousekeeping(env tickEnv, errOut io.Writer) {
 }
 
 // claudeTmpdir is where Claude Code puts its scratchpads root: CLAUDE_CODE_TMPDIR from the env
-// table of ~/.claude/settings.json (read only; a missing or invalid file counts as unset), else
+// table of settings.json in the Claude Code configuration directory (read only; a missing or invalid file counts as unset), else
 // from the process environment, else /tmp.
 func claudeTmpdir(getenv func(string) string) string {
 	if home := getenv("HOME"); home != "" {
-		data, err := os.ReadFile(filepath.Join(home, ".claude", "settings.json"))
+		data, err := os.ReadFile(filepath.Join(automemory.ConfigDir(getenv, home), "settings.json"))
 		var settings struct {
 			Env map[string]string `json:"env"`
 		}
@@ -79,19 +80,17 @@ func warnScratchTmpfs(env tickEnv, errOut io.Writer) {
 		root, scratchTmpdirVar, recommended, filepath.Join(root, fmt.Sprintf("claude-%d", os.Getuid())))
 }
 
-// cleanScratch removes the dead session directories under the scratch directory that are older
-// than scratchMaxAge. A run on another node is not cleaned by this tick. A failure is one line on
-// errOut; a clean run with nothing removed is quiet.
+// cleanScratch removes the directories of ended sessions, interactive ones and controller runs
+// alike, that did not change for scratchMaxAge. A run on another node is not cleaned by this
+// tick. A failure is one line on errOut; otherwise it is quiet.
 func cleanScratch(env tickEnv, errOut io.Writer) {
 	root, err := scratch.Dir(env.Getenv)
 	if err != nil {
 		return
 	}
-	state, err := env.stateDir()
-	if err != nil {
-		return
-	}
-	if _, err := scratch.Clean(root, scratchMaxAge, env.now(), scratch.ProcLiveness(env.procRoot(), state)); err != nil {
+	configDir := automemory.ConfigDir(env.Getenv, env.Getenv("HOME"))
+	live := scratch.ProcLiveness(env.procRoot(), filepath.Join(configDir, "sessions"))
+	if _, err := scratch.Clean(root, scratchMaxAge, env.now(), scratch.TranscriptIDs(configDir), live); err != nil {
 		_, _ = fmt.Fprintf(errOut, "lighthouse: scratch: %s\n", oneLine(err))
 	}
 }

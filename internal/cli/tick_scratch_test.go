@@ -36,7 +36,7 @@ func scratchEnv(t *testing.T, tmpfsRoot string, vars map[string]string) (tickEnv
 		t.Fatal(err)
 	}
 	return tickEnv{Getenv: func(k string) string { return all[k] }, MountInfo: mounts,
-		ProcRoot: t.TempDir(), StateDir: t.TempDir()}, home
+		ProcRoot: t.TempDir()}, home
 }
 
 func writeClaudeSettings(t *testing.T, home, body string) {
@@ -133,27 +133,32 @@ func TestWarnScratchTmpfs_QuietWithoutMountinfoOrHome(t *testing.T) {
 	}
 }
 
-// deadSession makes root/claude-<uid>/p/<sid> with a file aged by age before now; the sid is a
-// controller run in state, so the fake /proc (no process) makes it Dead.
-func deadSession(t *testing.T, env tickEnv, now time.Time, sid string, age time.Duration) string {
+const (
+	scratchOldSID = "6d9fc8dd-1a43-47f3-b286-cdf2c531188e"
+	scratchNewSID = "e33ab10c-04ed-4acf-bce5-e276e16290ab"
+)
+
+// scratchSession makes root/claude-1000/-p/<sid> with a file aged by age before now. No process
+// in the fake /proc runs it, so the session ended.
+func scratchSession(t *testing.T, env tickEnv, now time.Time, sid string, age time.Duration) string {
 	t.Helper()
 	root, err := scratch.Dir(env.Getenv)
 	if err != nil {
 		t.Fatal(err)
 	}
-	dir := filepath.Join(root, "claude-1000", "p", sid)
+	return agedDir(t, filepath.Join(root, "claude-1000", "-p", sid), now.Add(-age))
+}
+
+func agedDir(t *testing.T, dir string, ts time.Time) string {
+	t.Helper()
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.MkdirAll(filepath.Join(env.StateDir, "runs", sid), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	old := now.Add(-age)
 	if err := os.WriteFile(dir+"/f", nil, 0o644); err != nil {
 		t.Fatal(err)
 	}
 	for _, p := range []string{dir + "/f", dir} {
-		if err := os.Chtimes(p, old, old); err != nil {
+		if err := os.Chtimes(p, ts, ts); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -164,8 +169,8 @@ func TestCleanScratch_UsesFakeClock(t *testing.T) {
 	env, _ := scratchEnv(t, "", nil)
 	now := time.Date(2026, 12, 27, 12, 0, 0, 0, time.UTC)
 	env.Now = func() time.Time { return now }
-	oldDir := deadSession(t, env, now, "old-run", 3*24*time.Hour+time.Hour)
-	newDir := deadSession(t, env, now, "new-run", 3*24*time.Hour-time.Hour)
+	oldDir := scratchSession(t, env, now, scratchOldSID, 3*24*time.Hour+time.Hour)
+	newDir := scratchSession(t, env, now, scratchNewSID, 3*24*time.Hour-time.Hour)
 	var errOut bytes.Buffer
 	cleanScratch(env, &errOut)
 	if _, err := os.Stat(oldDir); !os.IsNotExist(err) {
@@ -179,11 +184,48 @@ func TestCleanScratch_UsesFakeClock(t *testing.T) {
 	}
 }
 
+// The configuration directory of Claude Code gives both the transcripts, which find a scratchpad
+// by its short id, and the registrations, which keep the scratchpad of a running session.
+func TestCleanScratch_ReadsClaudeConfigDir(t *testing.T) {
+	config := t.TempDir()
+	env, home := scratchEnv(t, "", map[string]string{"CLAUDE_CONFIG_DIR": config})
+	now := time.Date(2026, 12, 27, 12, 0, 0, 0, time.UTC)
+	env.Now = func() time.Time { return now }
+	short := filepath.Join(home, ".cache", "lighthouse", "scratch", "claude-1000", "s")
+	ended := agedDir(t, filepath.Join(short, "401234063113"), now.Add(-5*24*time.Hour))   // scratchOldSID
+	running := agedDir(t, filepath.Join(short, "131313050409"), now.Add(-5*24*time.Hour)) // scratchNewSID
+	for path, body := range map[string]string{
+		filepath.Join(config, "projects", "-p", scratchOldSID+".jsonl"): "",
+		filepath.Join(config, "projects", "-p", scratchNewSID+".jsonl"): "",
+		filepath.Join(config, "sessions", "10.json"):                    `{"sessionId":"` + scratchNewSID + `","procStart":"77"}`,
+		filepath.Join(env.ProcRoot, "10", "stat"):                       "10 (claude) S" + strings.Repeat(" 0", 18) + " 77 0\n",
+		filepath.Join(env.ProcRoot, "10", "cmdline"):                    "claude\x00",
+	} {
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var errOut bytes.Buffer
+	cleanScratch(env, &errOut)
+	if _, err := os.Stat(ended); !os.IsNotExist(err) {
+		t.Errorf("scratchpad of an ended session: Stat err = %v, want removed", err)
+	}
+	if _, err := os.Stat(running); err != nil {
+		t.Errorf("scratchpad of a running session: %v, want kept", err)
+	}
+	if errOut.Len() != 0 {
+		t.Errorf("errOut = %q, want quiet", errOut.String())
+	}
+}
+
 func TestCleanScratch_ErrorNeverFailsTick(t *testing.T) {
 	env, _ := scratchEnv(t, "", nil)
 	now := time.Date(2026, 12, 27, 12, 0, 0, 0, time.UTC)
 	env.Now = func() time.Time { return now }
-	dir := deadSession(t, env, now, "old-run", 5*24*time.Hour)
+	dir := scratchSession(t, env, now, scratchOldSID, 5*24*time.Hour)
 	// A read-only parent makes the removal fail.
 	parent := filepath.Dir(dir)
 	if err := os.Chmod(parent, 0o555); err != nil {
