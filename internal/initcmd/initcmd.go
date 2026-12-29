@@ -1629,30 +1629,45 @@ func warnIgnored(w io.Writer, root string, desired []packs.Unit, plan map[string
 		if len(ps) > 1 {
 			more = fmt.Sprintf(" (and %d more path(s) under this rule)", len(ps)-1)
 		}
-		fix := "remove the rule or add a `!` exception for the path and commit the file"
-		if lines := dirIgnoreAdvice(r.pattern, ps); lines != nil {
-			// git cannot re-include a file below an ignored directory with a bare `!<path>`.
-			fix = fmt.Sprintf("git cannot re-include a file below an ignored directory with a bare `!` line, so after the rule %s in %s add these lines after it, in this order: `%s`; then commit the files", r.pattern, r.src, strings.Join(lines, "` `"))
-		} else if strings.Contains(r.pattern, "*") {
-			fix = "a `!` line does not re-include below this pattern, so replace the pattern itself by a rule that leaves the path out, then commit the file"
-		}
+		fix := ignoreFix(r.src, r.pattern, ps)
 		_, _ = fmt.Fprintf(w, "warning: %s is ignored by git (%s:%s:%s)%s; it will not be committed, so other clones lack it; %s, or a fresh worktree lacks it (init --upgrade there writes it again)\n", ps[0], r.src, r.line, r.pattern, more, fix)
 	}
 }
 
-// dirIgnoreAdvice returns the gitignore lines that bring paths back below a directory that a
-// `dir/` or `/dir/` rule ignores (one path segment), or nil for any other pattern. Git cannot
-// re-include a file whose parent directory is ignored, so the lines go level by level: the
-// directory itself, everything directly in it, then each entry init installed there. Proven with
-// real git in TestWarnIgnoredAdviceSilencesCheckIgnore.
-func dirIgnoreAdvice(pattern string, paths []string) []string {
-	anchor := ""
-	dir := strings.TrimPrefix(pattern, "/")
+// ignoreFix is the advice part of the ignored-path warning for one rule.
+func ignoreFix(src, pattern string, paths []string) string {
+	if lines := dirIgnoreAdvice(pattern, paths); lines != nil {
+		// git cannot re-include a file below an ignored directory with a bare `!<path>`.
+		return fmt.Sprintf("git cannot re-include a file below an ignored directory with a bare `!` line, so after the rule %s in %s add these lines after it, in this order: `%s`; then commit the files", pattern, src, strings.Join(lines, "` `"))
+	}
+	if strings.Contains(pattern, "*") {
+		return "a `!` line does not re-include below this pattern, so replace the pattern itself by a rule that leaves the path out, then commit the file"
+	}
+	return "remove the rule or add a `!` exception for the path and commit the file"
+}
+
+// ignoredDirName returns the anchor ("" or "/") and the name of the directory that a `dir/` or
+// `/dir/` pattern (one plain path segment) ignores.
+func ignoredDirName(pattern string) (anchor, dir string, ok bool) {
+	dir = strings.TrimPrefix(pattern, "/")
 	if dir != pattern {
 		anchor = "/"
 	}
-	dir, ok := strings.CutSuffix(dir, "/")
+	dir, ok = strings.CutSuffix(dir, "/")
 	if !ok || dir == "" || strings.ContainsAny(dir, "/*?[]!\\ #") {
+		return "", "", false
+	}
+	return anchor, dir, true
+}
+
+// dirIgnoreAdvice returns the gitignore lines that bring paths back below a directory that a
+// `dir/` or `/dir/` rule ignores, or nil for any other pattern. Git cannot re-include a file
+// whose parent directory is ignored, so the lines go level by level: the directory itself,
+// everything directly in it, then each entry init installed there. Proven with real git in
+// TestWarnIgnoredAdviceSilencesCheckIgnore.
+func dirIgnoreAdvice(pattern string, paths []string) []string {
+	anchor, dir, ok := ignoredDirName(pattern)
+	if !ok {
 		return nil
 	}
 	lines := []string{"!" + anchor + dir + "/", anchor + dir + "/*"}

@@ -1603,6 +1603,61 @@ func TestWarnsIgnoredByGitignore(t *testing.T) {
 	}
 }
 
+// adviceLines extracts the backticked gitignore lines of the directory advice in a warning.
+func adviceLines(t *testing.T, stderr string) []string {
+	t.Helper()
+	_, advice, ok := strings.Cut(stderr, "add these lines after it, in this order: ")
+	if !ok {
+		t.Fatalf("no advice in %q", stderr)
+	}
+	advice, _, _ = strings.Cut(advice, "; then")
+	var lines []string
+	for _, f := range strings.Split(advice, "`") {
+		if f = strings.TrimSpace(f); f != "" {
+			lines = append(lines, f)
+		}
+	}
+	return lines
+}
+
+// appendGitignore adds lines to the .gitignore of root.
+func appendGitignore(t *testing.T, root string, lines []string) {
+	t.Helper()
+	gi, err := os.ReadFile(filepath.Join(root, ".gitignore"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	write(t, root, ".gitignore", string(gi)+strings.Join(lines, "\n")+"\n")
+}
+
+// filesUnder lists the files below dir of root, slash-separated and relative to root.
+func filesUnder(t *testing.T, root, dir string) []string {
+	t.Helper()
+	var files []string
+	err := filepath.WalkDir(filepath.Join(root, dir), func(p string, d fs.DirEntry, err error) error {
+		if err == nil && !d.IsDir() {
+			rel, _ := filepath.Rel(root, p)
+			files = append(files, filepath.ToSlash(rel))
+		}
+		return err
+	})
+	if err != nil || len(files) == 0 {
+		t.Fatalf("walk: %v, files %v", err, files)
+	}
+	return files
+}
+
+// assertNotIgnored fails unless `git check-ignore -q` exits 1 (not ignored) for path. `-v` would still
+// print the `!` line that re-includes a file by name, with exit 0.
+func assertNotIgnored(t *testing.T, root, path string) {
+	t.Helper()
+	out, err := exec.Command("git", "-C", root, "check-ignore", "-q", path).CombinedOutput()
+	var ee *exec.ExitError
+	if !errors.As(err, &ee) || ee.ExitCode() != 1 {
+		t.Errorf("%s still ignored: %q (%v)", path, out, err)
+	}
+}
+
 // The advice for an ignored directory must work in real git: after the lines it names, `git
 // check-ignore` stays silent for every file init installed below it (#1291). A bare `!` line
 // for a file below an ignored directory does not work, so the advice re-includes level by level.
@@ -1612,45 +1667,16 @@ func TestWarnIgnoredAdviceSilencesCheckIgnore(t *testing.T) {
 			root := newRepo(t)
 			write(t, root, ".gitignore", rule+"\n")
 			r := run(t, root, "", yes)
-			const marker = "add these lines after it, in this order: "
-			_, advice, ok := strings.Cut(r.err, marker)
-			if r.code != 0 || !ok {
-				t.Fatalf("rc %d, no advice in %q", r.code, r.err)
+			if r.code != 0 {
+				t.Fatalf("rc %d: %q", r.code, r.err)
 			}
-			advice, _, _ = strings.Cut(advice, "; then")
-			var lines []string
-			for _, f := range strings.Split(advice, "`") {
-				if f = strings.TrimSpace(f); f != "" {
-					lines = append(lines, f)
-				}
-			}
+			lines := adviceLines(t, r.err)
 			if len(lines) < 3 {
-				t.Fatalf("advice too short: %q", advice)
+				t.Fatalf("advice too short: %v", lines)
 			}
-			gi, err := os.ReadFile(filepath.Join(root, ".gitignore"))
-			if err != nil {
-				t.Fatal(err)
-			}
-			write(t, root, ".gitignore", string(gi)+strings.Join(lines, "\n")+"\n")
-			var files []string
-			err = filepath.WalkDir(filepath.Join(root, ".claude"), func(p string, d fs.DirEntry, err error) error {
-				if err == nil && !d.IsDir() {
-					rel, _ := filepath.Rel(root, p)
-					files = append(files, filepath.ToSlash(rel))
-				}
-				return err
-			})
-			if err != nil || len(files) == 0 {
-				t.Fatalf("walk: %v, files %v", err, files)
-			}
-			for _, f := range files {
-				// -q: exit 1 means not ignored. `-v` would still print the `!` line that
-				// re-includes a file by name, with exit 0.
-				out, err := exec.Command("git", "-C", root, "check-ignore", "-q", f).CombinedOutput()
-				var ee *exec.ExitError
-				if !errors.As(err, &ee) || ee.ExitCode() != 1 {
-					t.Errorf("%s still ignored: %q (%v)\nadvice: %v", f, out, err, lines)
-				}
+			appendGitignore(t, root, lines)
+			for _, f := range filesUnder(t, root, ".claude") {
+				assertNotIgnored(t, root, f)
 			}
 		})
 	}
