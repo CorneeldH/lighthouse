@@ -83,69 +83,84 @@ func initedRepo(t *testing.T) (bin, repo string) {
 	return bin, repo
 }
 
+// registrationCase is the pinned shape of one registration: its timeout and whether it carries
+// onFailure "block".
+type registrationCase struct {
+	event, matcher, script string
+	timeout                int
+	onFailure              bool
+}
+
+func (c registrationCase) matches(r registration) bool {
+	return r.event == c.event && r.matcher == c.matcher && r.script() == c.script
+}
+
+// registrationCases pins every registration of the Bash and Edit|Write rows. onFailure is true on
+// the PreToolUse gates that block: a gate that runs out of time must not let the call through. The
+// hooks that never block, and every non-PreToolUse row, carry no field.
+var registrationCases = []registrationCase{
+	{"PreToolUse", "Bash", "run.sh main-commit-gate", 15, true},
+	{"PreToolUse", "Bash", "run.sh no-verify-check", 15, true},
+	{"PreToolUse", "Bash", "run.sh commit-test-gate pre", 300, true},
+	{"PostToolUse", "Bash", "run.sh commit-test-gate post", 300, false},
+	{"PostToolUseFailure", "Bash", "run.sh commit-test-gate post", 300, false},
+	{"PreToolUse", "Bash", "run.sh bash-write-check pre", 15, false},
+	{"PostToolUse", "Bash", "run.sh bash-write-check post", 120, false},
+	{"PostToolUseFailure", "Bash", "run.sh bash-write-check post", 120, false},
+	{"PreToolUse", "Bash", "run.sh pr-create-gate", 15, true},
+	{"PreToolUse", "Bash", "run.sh workflow-push-gate", 30, true},
+	{"PreToolUse", "Bash", "run.sh memory-gate", 15, true},
+	{"PreToolUse", "Edit|Write", "run.sh memory-gate", 15, true},
+	{"PreToolUse", "Edit|Write", "run.sh worktree-check", 15, true},
+	{"PreToolUse", "Bash", "run.sh test-weakening-check pre", 15, false},
+	{"PostToolUse", "Bash", "run.sh test-weakening-check post", 30, false},
+	{"PostToolUseFailure", "Bash", "run.sh test-weakening-check post", 30, false},
+}
+
+// checkRegistrationCase compares the registrations of tc in all with its pinned timeout and onFailure.
+func checkRegistrationCase(t *testing.T, all []registration, tc registrationCase) {
+	t.Helper()
+	var timeouts []int
+	var onFailures []string
+	for _, r := range all {
+		if tc.matches(r) {
+			timeouts = append(timeouts, r.timeout)
+			onFailures = append(onFailures, r.onFailure)
+		}
+	}
+	if !slices.Equal(timeouts, []int{tc.timeout}) {
+		t.Errorf("timeouts of %s under %s/%s = %v, want [%d]", tc.script, tc.event, tc.matcher, timeouts, tc.timeout)
+	}
+	want := ""
+	if tc.onFailure {
+		want = "block"
+	}
+	if !slices.Equal(onFailures, []string{want}) {
+		t.Errorf("onFailure of %s under %s/%s = %q, want [%q]", tc.script, tc.event, tc.matcher, onFailures, want)
+	}
+}
+
+// checkNoOnFailureOutsideTable fails for a registration the table does not name that carries onFailure.
+func checkNoOnFailureOutsideTable(t *testing.T, all []registration) {
+	t.Helper()
+	for _, r := range all {
+		listed := slices.ContainsFunc(registrationCases, func(c registrationCase) bool { return c.matches(r) })
+		if !listed && r.onFailure != "" {
+			t.Errorf("%s under %s/%s has onFailure %q but is not in the table", r.script(), r.event, r.matcher, r.onFailure)
+		}
+	}
+}
+
 func TestHookRegistrations(t *testing.T) {
 	_, repo := initedRepo(t)
 	all := registrations(t, repo)
-	// onFailure is the PreToolUse gates that block: a gate that runs out of time must not let the
-	// call through. The hooks that never block, and every non-PreToolUse row, carry no field.
-	cases := []struct {
-		event, matcher, script string
-		timeout                int
-		onFailure              bool
-	}{
-		{"PreToolUse", "Bash", "run.sh main-commit-gate", 15, true},
-		{"PreToolUse", "Bash", "run.sh no-verify-check", 15, true},
-		{"PreToolUse", "Bash", "run.sh commit-test-gate pre", 300, true},
-		{"PostToolUse", "Bash", "run.sh commit-test-gate post", 300, false},
-		{"PostToolUseFailure", "Bash", "run.sh commit-test-gate post", 300, false},
-		{"PreToolUse", "Bash", "run.sh bash-write-check pre", 15, false},
-		{"PostToolUse", "Bash", "run.sh bash-write-check post", 120, false},
-		{"PostToolUseFailure", "Bash", "run.sh bash-write-check post", 120, false},
-		{"PreToolUse", "Bash", "run.sh pr-create-gate", 15, true},
-		{"PreToolUse", "Bash", "run.sh workflow-push-gate", 30, true},
-		{"PreToolUse", "Bash", "run.sh memory-gate", 15, true},
-		{"PreToolUse", "Edit|Write", "run.sh memory-gate", 15, true},
-		{"PreToolUse", "Edit|Write", "run.sh worktree-check", 15, true},
-		{"PreToolUse", "Bash", "run.sh test-weakening-check pre", 15, false},
-		{"PostToolUse", "Bash", "run.sh test-weakening-check post", 30, false},
-		{"PostToolUseFailure", "Bash", "run.sh test-weakening-check post", 30, false},
-	}
-	for _, tc := range cases {
+	for _, tc := range registrationCases {
 		t.Run(tc.event+" "+tc.matcher+" "+tc.script, func(t *testing.T) {
-			var timeouts []int
-			var onFailures []string
-			for _, r := range all {
-				if r.event == tc.event && r.matcher == tc.matcher && r.script() == tc.script {
-					timeouts = append(timeouts, r.timeout)
-					onFailures = append(onFailures, r.onFailure)
-				}
-			}
-			if !slices.Equal(timeouts, []int{tc.timeout}) {
-				t.Errorf("timeouts of %s under %s/%s = %v, want [%d]", tc.script, tc.event, tc.matcher, timeouts, tc.timeout)
-			}
-			want := ""
-			if tc.onFailure {
-				want = "block"
-			}
-			if !slices.Equal(onFailures, []string{want}) {
-				t.Errorf("onFailure of %s under %s/%s = %q, want [%q]", tc.script, tc.event, tc.matcher, onFailures, want)
-			}
+			checkRegistrationCase(t, all, tc)
 		})
 	}
-
-	// A registration the table does not name must carry no onFailure.
 	t.Run("no onFailure outside the table", func(t *testing.T) {
-		for _, r := range all {
-			listed := false
-			for _, tc := range cases {
-				if r.event == tc.event && r.matcher == tc.matcher && r.script() == tc.script {
-					listed = true
-				}
-			}
-			if !listed && r.onFailure != "" {
-				t.Errorf("%s under %s/%s has onFailure %q but is not in the table", r.script(), r.event, r.matcher, r.onFailure)
-			}
-		}
+		checkNoOnFailureOutsideTable(t, all)
 	})
 
 	t.Run("run.sh is executable", func(t *testing.T) {
