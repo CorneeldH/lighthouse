@@ -353,6 +353,13 @@ func TestEveryRegistrationRunsUnderMinimalConfig(t *testing.T) {
 				git(t, worktree, "add", "-A")
 				git(t, worktree, "commit", "-qm", "x")
 			}
+			if r.hook() == "bash-write-check" && r.event != "PreToolUse" {
+				// Post blocks when pre left no trace: run pre first, on the same state directory.
+				pre := registration{event: "PreToolUse", matcher: "Bash", command: strings.Replace(r.command, " post", " pre", 1)}
+				if code, out := runRegistration(t, bin, pre, minimalPayload(t, r, project, worktree), project, worktree, state); code != 0 {
+					t.Fatalf("pre: rc %d, output %q", code, out)
+				}
+			}
 			code, out := runRegistration(t, bin, r, minimalPayload(t, r, project, worktree), project, worktree, state)
 			// run.sh lets a hook that is not blocking pass with a systemMessage: look for the text too.
 			if code != 0 || strings.Contains(out, "COULD NOT CHECK") {
