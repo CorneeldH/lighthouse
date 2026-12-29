@@ -97,6 +97,18 @@ func TestSmokeCouldNotCheckOnExit0IsFail(t *testing.T) {
 	}
 }
 
+const (
+	wantReinstall = "`lighthouse init --upgrade` reinstalls the hooks"
+	busyAdvice    = "busy machine or a slow disk"
+	sessionAdvice = `a hook that runs out of time lets the call through unless the entry has onFailure "block" (Claude Code 2.1.295 or later)`
+)
+
+func TestDefaultTimeoutIsClaudeCodeDefault(t *testing.T) {
+	if defaultTimeout != 600*time.Second {
+		t.Fatalf("defaultTimeout = %v, want 600s (Claude Code's default for a command hook)", defaultTimeout)
+	}
+}
+
 func TestSmokeOtherExitAndTimeoutAreFail(t *testing.T) {
 	t.Run("exit 1", func(t *testing.T) {
 		root := fakeRoot(t, "repo")
@@ -105,6 +117,9 @@ func TestSmokeOtherExitAndTimeoutAreFail(t *testing.T) {
 		want := "FAIL  hook one.sh (PreToolUse Bash): exit 1: broken"
 		if findings != 1 || !strings.HasPrefix(out, want) {
 			t.Fatalf("findings %d, out:\n%s\nwant 1 and %q", findings, out, want)
+		}
+		if !strings.Contains(out, wantReinstall) {
+			t.Fatalf("a non-timeout FAIL keeps the old advice %q, out:\n%s", wantReinstall, out)
 		}
 	})
 	cases := []struct {
@@ -133,6 +148,9 @@ func TestSmokeOtherExitAndTimeoutAreFail(t *testing.T) {
 			want := "FAIL  hook slow.sh (Stop): timed out after 1s"
 			if findings != 1 || !strings.HasPrefix(out, want) {
 				t.Fatalf("findings %d, out:\n%s\nwant 1 and %q", findings, out, want)
+			}
+			if !strings.Contains(out, busyAdvice) || !strings.Contains(out, sessionAdvice) || strings.Contains(out, "init --upgrade") {
+				t.Fatalf("timeout line must name %q and %q, and not init --upgrade, out:\n%s", busyAdvice, sessionAdvice, out)
 			}
 			if took < time.Second || took > c.limit {
 				t.Fatalf("took %v, want close to the timeout of 1s (at most %v), not the sleep of 30s", took, c.limit)
