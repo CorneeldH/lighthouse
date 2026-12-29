@@ -922,7 +922,7 @@ func TestInitWritesBlockingPerLevel(t *testing.T) {
 }
 
 const (
-	absent          = ""
+	noOnFailure     = ""
 	hooksJSONPath   = "core/hooks/hooks.json"
 	levelsTOMLPath  = "core/levels.toml"
 	eventPreToolUse = "PreToolUse"
@@ -1030,7 +1030,7 @@ func TestUpgradeAddsOnFailureToExistingInstall(t *testing.T) {
 	const project = `{"hooks": {"PreToolUse": [{"matcher": "Bash", "hooks": [{"type": "command", "command": "./mine.sh", "timeout": 3}]}]}}` + "\n"
 	write(t, root, ".claude/settings.json", project)
 	initOnFailure(t, root, "standard", false, false, nil)
-	if v, found := onFailureOf(t, root, hookWorktree); !found || v != absent {
+	if v, found := onFailureOf(t, root, hookWorktree); !found || v != noOnFailure {
 		t.Fatalf("precondition: onFailure = %q, found %v", v, found)
 	}
 	initOnFailure(t, root, "standard", true, true, nil)
@@ -1066,7 +1066,7 @@ func TestOnFailureSwitchRoundTrip(t *testing.T) {
 	start := read(t, root, ".claude/settings.json")
 	initOnFailure(t, root, "light", true, true, now)
 	for _, hook := range []string{hookMemory, hookWorktree} {
-		if v, found := onFailureOf(t, root, hook); !found || v != absent {
+		if v, found := onFailureOf(t, root, hook); !found || v != noOnFailure {
 			t.Errorf("at light %s onFailure = %q, found %v, want none", hook, v, found)
 		}
 	}
