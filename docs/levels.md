@@ -2,8 +2,9 @@
 
 Lighthouse has three setup levels: `light`, `standard` and `strict`. A level sets the stand of
 each component (`off`, `log` or `on`) and the value of the flags, such as `labels`. A first
-`lighthouse init` in a new repository chooses `light`; see [Start small](install.md#start-small)
-for the commands. `lighthouse level` reads the level and the stand per component;
+`lighthouse init` in a new repository without `--level` chooses `light`, and the agent guide
+always asks for the level; see [Start small](install.md#start-small) for the commands.
+`lighthouse level` reads the level and the stand per component;
 `lighthouse init --upgrade --level <name>` switches to another level.
 
 - `off`: the component is not installed.
@@ -35,7 +36,7 @@ The stands come from the `levels.toml` file of each package under `pack/`.
 | `commit-test-gate` | off | on | on | At first the PR and its CI carry the quality, not a test run after each commit. | A red commit that nobody notices until CI. |
 | `md-link-check` | log | on | on | Many `.md` writes, so much noise in the first step; `log` counts what it would have blocked. | Dead or absolute links in docs. |
 | `code-language-check` | log | on | on | Only acts with `[project] code_language` set; `log` counts what it would have reported. | Names and comments in the wrong language. |
-| `secret-scan` | off | on | on | A git hook, not a Claude hook: `init` writes a block at the top of `.git/hooks/pre-push` that scans every push with the pinned gitleaks, so a `light` repo does not have to install gitleaks. It has no `log` stand; see [secret-scan.md](secret-scan.md). | A secret that reaches the remote in a push. |
+| `secret-scan` | off | on | on | A git hook, not a Claude hook: `init` writes a block at the top of `.git/hooks/pre-push` that scans every push with the pinned gitleaks, so a `light` repo does not have to install gitleaks; on `standard` and `strict` it must be on the `PATH`. It has no `log` stand; see [secret-scan.md](secret-scan.md). | A secret that reaches the remote in a push. |
 | `vuln-scan` | off | on | on | Runs from the same `pre-push` block as `secret-scan` and in the workflow `lighthouse-vuln-scan.yml`: it blocks a push or PR that adds a known vulnerable dependency, with the pinned osv-scanner, so a `light` repo does not have to install osv-scanner and gets no workflow. It has no `log` stand; see [vuln-scan.md](vuln-scan.md). | A known vulnerable dependency that enters the repo unnoticed. |
 | `sensitive-refs` | off | off | off | Off at every level: only `[components]` in `lighthouse.toml` turns it on. `lighthouse sensitive-refs check` scans the tracked files for the patterns of `.sensitive-refs.toml` and the names of a per-repo list kept outside the repo, and never prints a value or a line. | A reference to a specific party, machine or account that reaches a public repo or forge unnoticed. |
 | `architecture-check` | off | on | on | The workflow `lighthouse-architecture-check.yml` runs `lighthouse architecture check` on every PR and push to the default branch: it blocks a PR where the architecture docs drift from the code or a directory listed in `[paths] retired` comes back; a `light` repo gets no workflow; `[paths] retired` counts once `[paths] architecture` is set. It has no `log` stand; see [levende-docs.md](levende-docs.md). | Living docs that drift from the code, or retired directories that come back. |

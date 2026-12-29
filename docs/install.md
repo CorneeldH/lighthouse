@@ -83,11 +83,13 @@ still serves the UI. Only a `go install …@main`, an older tag, or a build from
 
 ## Start small
 
-A repository does not have to take the whole chain at once. A first `lighthouse init` in a new
-repository chooses the level `light`; the levels are `light`, `standard` and `strict`.
+A repository does not have to take the whole chain at once. The levels are `light`, `standard`
+and `strict`. A first `lighthouse init` without `--level` chooses `light`; the
+[agent guide](site/agents/install.md) always asks for the level, with the level of
+`lighthouse history` as the recommendation (`light` when there is no history).
 
 ```bash
-lighthouse init          # new repository: level light
+lighthouse init --level light   # new repository: pick the level in the first init
 lighthouse level         # the level, the stand per component, what the components on log counted
 lighthouse init --upgrade --level standard
 ```
@@ -101,19 +103,21 @@ level skips and why.
 - **Which level fits.** `lighthouse history` reads the Claude Code transcripts of the repository
   on this machine and prints one JSON report with a recommended level and a few proposals: where
   pushes go, whether work runs through issues and PRs, where worktrees live. It reads only,
-  writes nothing, uses no network and prints no prompt, tool output or file content. Run it in
-  the root of the repository before `init`; `--sources` adds the files and line numbers behind
-  each finding. An agent that installs lighthouse for you does this as the History step of
-  [the agent guide](site/agents/install.md).
-
-Existing auto-memory? After `init`, run `/lighthouse-migrate-memory`: it sorts the Claude Code
-memory files of this repo into instructions, issues, docs and `host.toml`, one group at a time,
-and leaves the deleting to you.
+  writes nothing, uses no network and prints no prompt, tool output or file content. Its level is
+  a recommendation, not the choice: run it in the root of the repository before `init` if you want
+  one, then pass the level you pick as `--level`. `--sources` adds the files and line numbers
+  behind each finding. An agent that installs lighthouse for you runs it as the History step of
+  [the agent guide](site/agents/install.md) and then asks for the level.
+- **Existing auto-memory.** After `init`, run `/lighthouse-migrate-memory`: it sorts the Claude
+  Code memory files of this repo into instructions, issues, docs and `host.toml`, one group at a
+  time, and leaves the deleting to you.
 - **When to scale up.** Move to `standard` once your first PRs hurt without tracking issues or
   reviews, or once you want `commit-test-gate` to run after each commit; first check that
   `lighthouse level` shows few reports for `md-link-check` and `code-language-check`, which
   `standard` turns on. Move to `strict` once you want the second-model-family reviews of spec
-  and plan, which need Codex.
+  and plan, which need Codex. `standard` and `strict` also scan each push with `gitleaks`, which
+  must then be on the `PATH`. Want one component of a higher level without the rest? Turn it on
+  in `[components]` (below) and run `lighthouse init --upgrade`.
 - **Overrides.** `[components]` in `lighthouse.toml` sets one component to `off`, `log` or `on`,
   whatever the level says. `log` exists only for the Go hooks of core: the hook runs, never blocks
   and never speaks, and writes what it would have reported to a logbook outside the repository,

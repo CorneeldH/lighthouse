@@ -47,7 +47,9 @@ Read, do not change, and do not ask yet. Find out:
 4. Whether lighthouse is already installed here: does `lighthouse.toml` or
    `.lighthouse/manifest.toml` exist? If `.lighthouse/manifest.toml` exists, stop. Tell the user
    lighthouse is already installed; updating it is outside this guide.
-5. Which requirements are missing. Check each tool with `command -v <tool>`, `tomllib` (only for the `python` package) with
+5. Which requirements are on this machine. Only note them: which ones the repository needs depends
+   on the level and the packages, and the dry run says that as `missing dependency: …` lines
+   (choice 5). Check each tool with `command -v <tool>`, `tomllib` (only for the `python` package) with
    `python3 -I -c 'import tomllib'`, `PSScriptAnalyzer` (only for the `powershell` package) with
    `pwsh -NoProfile -NonInteractive -Command "if (-not (Get-Module -ListAvailable PSScriptAnalyzer)) { exit 1 }"`, and `superpowers` in
    `~/.claude/plugins/installed_plugins.json`.
@@ -72,40 +74,54 @@ Read, do not change, and do not ask yet. Find out:
 | `pwsh`, `PSScriptAnalyzer` | powershell | The `powershell-lint-check` hook blocks with `COULD NOT CHECK` on a `.ps1` or `.psm1` file. Install the module with `Install-Module PSScriptAnalyzer -Scope CurrentUser` (or `-Scope AllUsers`, with admin rights). |
 | `curl`, `tar`, `xz` | shell | No `shellcheck` download; sha256sum or shasum verifies it; the `shell-lint-check` hook blocks. |
 
-Report what you found to the user in one block. Then go to the choices.
+Report what you found to the user in one block, without the missing requirements: name a missing
+tool only after the dry run, and only when `init` reports it (choice 5). Then go to the choices.
 
 ## Choices
 
 The order is: first read [Your setup](#your-setup) to decide whether this machine is the one where
 lighthouse belongs (a Windows laptop with Claude Code on the server is not), then choice 1, then
-[Install the binary](#install-the-binary), then [History](#history), then choices 2 to 5, 8 and 9,
-in order. Skip a choice that does not apply. Choices 6 and 7 depend
-on what `init` proposes: ask them after the dry run, in step 2 of
-[Run lighthouse init](#run-lighthouse-init). History needs the binary, so ask choice 1 first and
-install the binary before you ask the others.
+[Install the binary](#install-the-binary), then [History](#history), then choices 2 and 3. Then
+run the first dry run, with the level of choice 2, in step 1 of
+[Run lighthouse init](#run-lighthouse-init). Choices 4 to 10 depend on what that dry run prints:
+ask them after it, in step 2, in order. Skip a choice that does not apply; a choice whose Notes
+say `Ask only at level …` does not apply at any other level. History needs the binary, so ask
+choice 1 first and install the binary before you ask the others.
 
 | # | Choice | Options, recommended first | Notes |
 |---|---|---|---|
 | 1 | Download the binary to `~/.local/bin` | yes · no, I install it myself | Ask only if `lighthouse` is not on the `PATH`. On "no", wait until it is. |
-| 2 | Each missing requirement | the user installs it · skip it | Find the command for this OS in [Install the core tools](https://github.com/CorneeldH/lighthouse/blob/main/docs/getting-started.md#install-the-core-tools), instead of making one up. Run it only after a yes, and never with `sudo`. |
-| 3 | Superpowers | yes · no | Without Superpowers, 11 lighthouse skills cannot hand off. Name the install command from the Superpowers README (<https://github.com/obra/superpowers>); the user runs it, or approves that you do. |
-| 4 | Codex for the adversarial reviews | yes, if the user has a subscription · no | Without `codex`, the two reviews stop with `CODEX_MISSING`. |
-| 5a | Language of issues, PRs and commits (`[project] language`) | `nl` or `en`: recommend the language the user speaks with you now, and `en` for any other language | These are the only two values; any other is an error. |
-| 5b | Code in English (`[project] code_language = "en"`) | yes · no | Ask only if 5a is `nl`. |
-| 6 | Packages | what `init` picks · a package added or left out | Read the `Packages: …` line of the dry run. Ask once per change. Add with `--pack <name>`, leave out with `--no-pack <name>`. |
-| 7 | Test gate (`[test_gate] command`) | a command you derive from the repository · another command · off (`command = ""`) | The `python` package proposes `python3 .lighthouse/scripts/gate_python.py -- uv run pytest -q`. Without a gate, every commit passes with `no test command configured, nothing was tested`. |
-| 8 | Board (`[forge.board]`) | no, not now · yes | On "yes", point the user to the board section of <https://github.com/CorneeldH/lighthouse/blob/main/docs/getting-started.md#configure-lighthousetoml>. Do not fill in its four IDs yourself. |
-| 9 | Label taxonomy | no, not now · yes | On "yes", add `--labels` to the command. It puts a taxonomy file (`docs/developer/labels.md`, or the existing `[paths] labels`), `[labels]` and `[paths] labels` in the diff; an existing taxonomy file is left as it is. Ask choice 9a only after a yes. |
-| 9a | Also create the labels on the forge | yes · no, only show me the commands | On "yes", add `--create-labels`. It needs `--labels`, needs a token with rights on the repository (`GH_TOKEN` or `GITLAB_TOKEN`, on GitHub also `gh auth token`, on GitLab also `glab auth git-credential get` and `git credential fill` for `[forge] host`), and creates only the missing labels; existing labels stay as they are. With nothing to apply (`No changes.`) the flag still creates the missing labels: the flag is the approval. |
+| 2 | Level (`--level`) | the `level.recommended` of [History](#history) · the other two of `light`, `standard`, `strict`; without a History report, or after "none", recommend `light` | Always ask, also without a History report. Say in one line per level what it turns on and what it leaves off, from [What each level turns on](#what-each-level-turns-on). The answer goes into the first dry run as `--level <level>`. A user who wants a component that the chosen level leaves off turns it on after the install in `[components]` in `lighthouse.toml` (for example `commit-test-gate = "on"`) and then runs `lighthouse init --upgrade`. |
+| 3a | Language of issues, PRs and commits (`[project] language`) | `nl` or `en`: recommend the language the user speaks with you now, and `en` for any other language | These are the only two values; any other is an error. |
+| 3b | Code in English (`[project] code_language = "en"`) | yes · no | Ask only if 3a is `nl`. |
+| 4 | Packages | what `init` picks · a package added or left out | Read the `Packages: …` line of the dry run. Ask once per change. Add with `--pack <name>`, leave out with `--no-pack <name>`. |
+| 5 | Each missing requirement | the user installs it · skip it | Ask only for a tool the dry run reports as `missing dependency: <tool> (needed by: …)`, never from what [Look first](#look-first) found: `init` leaves out a tool that the level does not need (`gitleaks` and `codex` on `light`). Superpowers and Codex are choices 6 and 7. Find the command for this OS in [Install the core tools](https://github.com/CorneeldH/lighthouse/blob/main/docs/getting-started.md#install-the-core-tools), instead of making one up. Run it only after a yes, and never with `sudo`: a command that needs `sudo`, the user runs. |
+| 6 | Superpowers | yes · no | Ask only when the dry run reports `missing dependency: superpowers`. Without Superpowers, 11 lighthouse skills cannot hand off. Name the install command from the Superpowers README (<https://github.com/obra/superpowers>); the user runs it, or approves that you do. |
+| 7 | Codex for the adversarial reviews | yes, if the user has a subscription · no | Ask only at level strict or higher, and only when the dry run reports `missing dependency: codex`. Below `strict` the two reviews are off, and `init` does not report `codex`. Without `codex`, the two reviews stop with `CODEX_MISSING`. |
+| 8 | Test gate (`[test_gate] command`) | a command you derive from the repository · another command · off (`command = ""`) | Ask only at level standard or higher. On `light`, `commit-test-gate` is off, so nothing runs the command. The `python` package proposes `python3 .lighthouse/scripts/gate_python.py -- uv run pytest -q`. Without a gate, every commit passes with `no test command configured, nothing was tested`. |
+| 9 | Label taxonomy | no, not now · yes | Ask only at level light. On `standard` and `strict` the level turns the taxonomy on, so a "no" is ignored: `init` puts it in the diff without `--labels`. On "yes", add `--labels` to the command. It puts a taxonomy file (`docs/developer/labels.md`, or the existing `[paths] labels`), `[labels]` and `[paths] labels` in the diff; an existing taxonomy file is left as it is. |
+| 9a | Also create the labels on the forge | yes · no, only show me the commands | Ask after a yes on choice 9, and at `standard` and `strict`, where the taxonomy is always in the diff. On "yes", add `--create-labels`, with `--labels` next to it at every level: `--create-labels` needs `--labels`. It needs a token with rights on the repository (`GH_TOKEN` or `GITLAB_TOKEN`, on GitHub also `gh auth token`, on GitLab also `glab auth git-credential get` and `git credential fill` for `[forge] host`), and creates only the missing labels; existing labels stay as they are. With nothing to apply (`No changes.`) the flag still creates the missing labels: the flag is the approval. |
+| 10 | Board (`[forge.board]`) | no, not now · yes | On "yes", point the user to the board section of <https://github.com/CorneeldH/lighthouse/blob/main/docs/getting-started.md#configure-lighthousetoml>. Do not fill in its four IDs yourself. |
 
 In Codex or OpenCode, ask the same choices, with two differences:
 
-- Choice 3: point to the Superpowers instructions for that harness. `init` looks for Superpowers
+- Choice 6: point to the Superpowers instructions for that harness. `init` looks for Superpowers
   only in Claude Code's plugin list, so there it always reports
   `missing dependency: superpowers`, also when it is installed. Tell the user that this message is
   expected. The skills for Codex and OpenCode are in `.agents/skills`.
-- Choice 7: hooks run only in Claude Code. Tell the user that the test gate does not run by itself
+- Choice 8: hooks run only in Claude Code. Tell the user that the test gate does not run by itself
   there: they run the command themselves before a commit.
+
+### What each level turns on
+
+From `pack/core/levels.toml`. A component that is `log` runs, never blocks and only counts what it
+would have reported (`lighthouse level` shows the counts).
+
+| Level | On | Off, or log only |
+|---|---|---|
+| `light` | The chain: `main-commit-gate`, `worktree-check` (it only warns on `light`), `pr-create-gate`, `bash-write-check`, and the chain skills (`start-issue`, `route-issue`, `forge`, `write-pr`, `close-issue`, `write-handoff`, `place-instruction`, `migrate-memory`, `upgrade`). | Off: `commit-test-gate`, `secret-scan`, `vuln-scan`, `architecture-check`, the glossary, the label taxonomy, and the skills `write-issue`, `fix-pr`, `audit-worktrees`, `audit-agent-config`, `test-standard`, `review-spec`, `review-plan`, `map-planned`, `architecture-scan`, `reflect`, `gsd-map-codebase` and `security-sweep`. Log only: `test-weakening-check`, `memory-gate`, `md-link-check`, `code-language-check`. |
+| `standard` | All of `light`, plus `commit-test-gate`, `secret-scan` (needs `gitleaks`), `vuln-scan` (needs `osv-scanner` in a package that names it), `architecture-check`, `memory-gate`, `md-link-check`, `code-language-check`, the glossary, the label taxonomy, and the skills that `light` leaves off, except the two reviews. | Off: `review-spec`, `review-plan`, `sensitive-refs`. Log only: `test-weakening-check`. |
+| `strict` | All of `standard`, plus the adversarial reviews `review-spec` and `review-plan` (need `codex`). | Off: `sensitive-refs`. Log only: `test-weakening-check`. |
 
 ## Install the binary
 
@@ -184,8 +200,8 @@ A user who works in WSL installs inside WSL with the Linux x86-64 block instead.
 `lighthouse check-hooks` says whether the hooks can run on the machine.
 
 Then run `lighthouse --help` and `lighthouse init --help`, and hold this guide to them (see
-[Ground rules](#ground-rules)). Go on with [History](#history), then ask choices 2 to 5, 8 and 9
-from [Choices](#choices).
+[Ground rules](#ground-rules)). Go on with [History](#history), then ask choices 2 and 3 from
+[Choices](#choices).
 
 ## Your setup
 
@@ -207,8 +223,8 @@ Without Tailscale, kenn-forge or a dispatcher there is nothing extra to do: `ini
 `host.toml not proposed` and goes on. Write no `host.toml` yourself; if the user wants one, point to
 [A host.toml without Tailscale](https://github.com/CorneeldH/lighthouse/blob/main/docs/getting-started.md#a-hosttoml-without-tailscale).
 
-For a missing tool, name only the package manager of the OS (`apt` on Debian and Ubuntu, `brew` on
-macOS, `winget` on Windows) and point to
+For a missing tool (choice 5, after the dry run), name only the package manager of the OS (`apt`
+on Debian and Ubuntu, `brew` on macOS, `winget` on Windows) and point to
 [Install the core tools](https://github.com/CorneeldH/lighthouse/blob/main/docs/getting-started.md#install-the-core-tools)
 for the commands. Install nothing without a yes (see [Ground rules](#ground-rules)).
 
@@ -216,8 +232,9 @@ for the commands. Install nothing without a yes (see [Ground rules](#ground-rule
 
 Lighthouse can read the Claude Code transcripts of this repository and propose a start level and
 a few settings from how the user already works. It needs the binary, so it comes after
-[Install the binary](#install-the-binary) and before choices 2 to 5, 8 and 9: its results steer
-the level, choice 9 (labels) and the advice.
+[Install the binary](#install-the-binary) and before choice 2: its results give the recommended
+answer of choice 2 (the level), steer choice 9 (labels) and the advice. It never picks the level
+itself: choice 2 is always asked.
 
 If `history` is not in `lighthouse --help` (an older release on the `PATH`), skip this section and
 put one line under "Still open": history analysis skipped, the release has no `lighthouse history`.
@@ -234,7 +251,7 @@ This is the exception to the ground rule that stops on a missing flag.
      - In Codex and OpenCode, add: "The fragments go to <provider>, not to Anthropic." Name the
        provider of the harness you run in.
    - none: nothing is read.
-2. none: run nothing, and go on with choices 2 to 5, 8 and 9.
+2. none: run nothing, and go on with choice 2, with `light` as the recommended level.
 3. local: run `lighthouse history` in the root of the repository.
 4. deep: run `lighthouse history --sources`. For each finding with `confidence: "low"` and a
    `sources` list, read at most the lines it names, one at a time:
@@ -251,16 +268,17 @@ This is the exception to the ground rule that stops on a missing flag.
    finding the `meaning` and the `proposal` (`proposal.text` and `meaning` are English; translate
    them). A `proposal.kind` of `knob` is a choice the user accepts or declines; it carries a
    `flag`. An `advice` is an explanation with nothing to do. After a deep run, say which points
-   you filled in from the lines you read. The accepted knobs go into the `init` command in
-   [Run lighthouse init](#run-lighthouse-init), the level as `--level <level>`.
+   you filled in from the lines you read. The level is the recommended answer of choice 2, which
+   you ask next; the accepted knobs go into the `init` command in
+   [Run lighthouse init](#run-lighthouse-init).
 6. If `lighthouse history` exits 1 or 2, quote its stderr line to the user and go on without a
-   report. Do not retry with other flags.
+   report, with `light` as the recommended level of choice 2. Do not retry with other flags.
 
 The report has `"schema": 1`, `sessions`, `skipped_lines`, `level` and `findings`. Each finding
 has `key` (`trunk`, `work_tracking`, `memory`, `shell`, `hooks` or `worktrees`), `status`
 (`found`, `none` or `no_data`) and `confidence` (`high` or `low`). With no transcripts the
 command still exits 0: `sessions` is 0, every finding is `no_data` and the level is `light` with
-the reason `no history`; say so and go on. When the report has a `hint` (for example the
+the reason `no history`; say so and go on with choice 2. When the report has a `hint` (for example the
 candidate `/mnt/c/Users/<name>/.claude/projects` under WSL), ask the user before you run the
 command again with `--projects-dir <dir>`: it is the same consent, but another directory.
 
@@ -268,30 +286,35 @@ command again with `--projects-dir <dir>`: it is the same consent, but another d
 
 In the root of the repository:
 
-1. Dry run: run `init` once with an empty stdin, without approval:
+1. Dry run: run `init` once with the level of choice 2 and an empty stdin, without approval:
 
    ```bash
-   lighthouse init </dev/null
+   lighthouse init --level <level> </dev/null
    ```
 
-   `init` prints `Packages: …`, any `missing dependency: …` lines and a diff per file, then asks
+   The level goes into this first dry run, because it decides which components, and so which
+   requirements, `init` proposes. `init` prints `Packages: …`, any `missing dependency: …` lines and a diff per file, then asks
    `Apply these changes? [y/N]`. The empty stdin counts as no: it prints
    `lighthouse init: nothing written`, writes nothing and exits 1. That is the expected result
    here.
-2. Ask choice 6 and choice 7 now. Build the command: `lighthouse init`, plus a `--pack <name>` or
-   `--no-pack <name>` for every change from choice 6, plus `--level <level>` and the `flag` of
-   every knob the user accepted in [History](#history), plus `--labels` after a yes on choice 9
-   and `--create-labels` after a yes on choice 9a. If there is a flag, run the dry run again with
-   those flags, for example `lighthouse init --no-pack shell --labels </dev/null`.
+2. Ask choices 4 to 10 now, in order, from what the dry run printed: the packages, each
+   `missing dependency: …` line (Superpowers and Codex have their own choice), then Codex, the
+   test gate, labels and the board, each only at the level its Notes name. Build the command:
+   `lighthouse init --level <level>`, plus a `--pack <name>` or `--no-pack <name>` for every
+   change from choice 4, plus the `flag` of every knob the user accepted in [History](#history),
+   plus `--labels` after a yes on choice 9, and `--labels --create-labels` after a yes on
+   choice 9a. Run the last dry run with those flags, for example
+   `lighthouse init --level light --no-pack shell --labels </dev/null`, so the diff the user
+   approves is the diff of the final command.
 3. Show the diff to the user, or summarise it per file and offer the full diff. Ask for approval.
 4. After a yes, run the same command with one `y` on stdin:
 
    ```bash
-   printf 'y\n' | lighthouse init
+   printf 'y\n' | lighthouse init --level <level>
    ```
 
-   Add the flags from step 2 after `init`, for example
-   `printf 'y\n' | lighthouse init --labels --create-labels`. The same single `y` approves the
+   Add the other flags from step 2 after `init`, for example
+   `printf 'y\n' | lighthouse init --level standard --labels --create-labels`. The same single `y` approves the
    taxonomy; `--create-labels` asks nothing more. Without `--create-labels`, `init` prints the
    missing labels as `lighthouse forge label create` lines, which work on GitHub and GitLab, and still exits 0: show those lines to the user.
    Do not approve with `--yes`. On a machine with
@@ -302,8 +325,8 @@ In the root of the repository:
    After it wrote, this first `init` prints an agent-audit summary (sources, conflicts, overlap
    candidates) that changes nothing. Put each conflict and candidate under "Still open", with
    `/lighthouse-audit-agent-config` for a verdict on the candidates.
-5. Write the answers of choices 5a, 5b and 7 into `lighthouse.toml`, under `[project]` and
-   `[test_gate]`. Show the user the change. Choice 8 writes nothing here.
+5. Write the answers of choices 3a, 3b and 8 into `lighthouse.toml`, under `[project]` and
+   `[test_gate]`. Show the user the change. Choice 10 writes nothing here.
 6. If `init` printed
    `` warning: CLAUDE.md does not import AGENTS.md; add a line `@AGENTS.md` so Claude Code reads the lighthouse rules ``,
    `init` left the existing `CLAUDE.md` alone on purpose. Ask the user: add the line
@@ -369,7 +392,7 @@ Each message below is what `lighthouse init` prints. Quote it to the user, then 
 here.
 
 - `missing dependency: <tool> (needed by: …)`: `init` goes on. Add the tool to "Still open" in
-  the final report, unless the user already chose to install it. In Codex and OpenCode,
+  the final report, unless the user already chose to install it (choice 5). In Codex and OpenCode,
   `missing dependency: superpowers` is expected (see [Choices](#choices)).
 - `` lighthouse init: this repository is already initialized; use `lighthouse init --upgrade` ``:
   stop. Lighthouse is already installed; updating is outside this guide.
@@ -395,7 +418,7 @@ here.
 - `note: host.toml is missing (…); skills that check the host will report it`, on `--upgrade`:
   expected, because this guide leaves `host.toml` unwritten. Mention it in the final report.
 - `package <name> fits this repository (found …); add it with: lighthouse init --upgrade --pack <name>`,
-  on `--upgrade`: the user left this package out at choice 6. Do not add it; mention it in the
+  on `--upgrade`: the user left this package out at choice 4. Do not add it; mention it in the
   final report.
   With several such packages it is one line: `packages: <a>, <b> fit this repository but are not
   installed; add one with: lighthouse init --upgrade --pack <name>`; treat it the same.

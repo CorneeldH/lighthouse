@@ -42,8 +42,61 @@ commit, PR bodies with evidence and, with `codex`, adversarial reviews.
 
 ### Install the core tools
 
-`git`, `gh` and `jq` are the tools every repository needs. Debian or Ubuntu, with `gh` from the
-official GitHub CLI apt source (the version of the distribution is often too old):
+One row per tool that a package names. Linux gives the Debian or Ubuntu command first (`apt`),
+then Fedora (`dnf`); Windows is PowerShell. `init` reports only the tools that the chosen level
+and packages need, as `missing dependency: <tool> (needed by: …)`: install those, not the whole
+table.
+
+| Tool | Linux | macOS | Windows |
+|---|---|---|---|
+| `git` | `sudo apt install git` · `sudo dnf install git` | `brew install git` | `winget install --id Git.Git` |
+| `gh` | `sudo dnf install gh`; Debian or Ubuntu: the apt block below the table | `brew install gh` | `winget install --id GitHub.cli` |
+| `jq` | `sudo apt install jq` · `sudo dnf install jq` | `brew install jq` | `winget install --id jqlang.jq` |
+| `gitleaks` | [gitleaks 8.30.1](https://github.com/gitleaks/gitleaks/releases/tag/v8.30.1), `gitleaks_8.30.1_linux_x64.tar.gz` | [gitleaks 8.30.1](https://github.com/gitleaks/gitleaks/releases/tag/v8.30.1), `gitleaks_8.30.1_darwin_arm64.tar.gz` (Intel: `darwin_x64`) | [gitleaks 8.30.1](https://github.com/gitleaks/gitleaks/releases/tag/v8.30.1), `gitleaks_8.30.1_windows_x64.zip` |
+| `osv-scanner` | [osv-scanner 2.7.1](https://github.com/google/osv-scanner/releases/tag/v2.7.1), `osv-scanner_linux_amd64` | [osv-scanner 2.7.1](https://github.com/google/osv-scanner/releases/tag/v2.7.1), `osv-scanner_darwin_arm64` (Intel: `darwin_amd64`) | [osv-scanner 2.7.1](https://github.com/google/osv-scanner/releases/tag/v2.7.1), `osv-scanner_windows_amd64.exe` |
+| `superpowers` | [Superpowers README](https://github.com/obra/superpowers) (a Claude Code plugin) | [Superpowers README](https://github.com/obra/superpowers) | [Superpowers README](https://github.com/obra/superpowers) |
+| `codex` | `npm install -g @openai/codex` | `npm install -g @openai/codex` | `npm install -g @openai/codex` |
+| `roborev` | [roborev](https://github.com/roborev-dev/roborev) | [roborev](https://github.com/roborev-dev/roborev) | [roborev](https://github.com/roborev-dev/roborev) |
+| `python3` | `sudo apt install python3` · `sudo dnf install python3` | `brew install python@3.12` | `winget install Python.Python.3.12`, then see [Windows: python3 opens the Microsoft Store](#windows-python3-opens-the-microsoft-store) |
+| `tomllib` | comes with Python 3.11+: `uv python install 3.11` | comes with Python 3.11+: `brew install python@3.12` | comes with Python 3.11+: `winget install Python.Python.3.12` |
+| `uv` | [uv installation](https://docs.astral.sh/uv/getting-started/installation/) | `brew install uv` | `winget install --id astral-sh.uv` |
+| `go` | [go.dev/doc/install](https://go.dev/doc/install) | `brew install go` | `winget install --id GoLang.Go` |
+| `gofmt` | comes with `go`: [go.dev/doc/install](https://go.dev/doc/install) | comes with `go`: `brew install go` | comes with `go`: `winget install --id GoLang.Go` |
+| `golangci-lint` | [golangci-lint install](https://golangci-lint.run/welcome/install/) | `brew install golangci-lint` | [golangci-lint install](https://golangci-lint.run/welcome/install/) |
+| `node` | `sudo apt install nodejs npm` · `sudo dnf install nodejs npm` | `brew install node` | `winget install --id OpenJS.NodeJS.LTS` |
+| `npm` | `sudo apt install npm` · `sudo dnf install nodejs npm` | comes with `node`: `brew install node` | comes with `node`: `winget install --id OpenJS.NodeJS.LTS` |
+| `npx` | comes with `npm`: `sudo apt install npm` · `sudo dnf install nodejs npm` | comes with `node`: `brew install node` | comes with `node`: `winget install --id OpenJS.NodeJS.LTS` |
+| `pwsh` | [PowerShell on Linux](https://learn.microsoft.com/powershell/scripting/install/installing-powershell-on-linux) | `brew install --cask powershell` | `winget install --id Microsoft.PowerShell` |
+| `PSScriptAnalyzer` | `pwsh -Command "Install-Module PSScriptAnalyzer -Scope CurrentUser"` | `pwsh -Command "Install-Module PSScriptAnalyzer -Scope CurrentUser"` | `Install-Module PSScriptAnalyzer -Scope CurrentUser` (in `pwsh`) |
+| `curl` | `sudo apt install curl` · `sudo dnf install curl` | comes with macOS; `brew install curl` | comes with Git for Windows: `winget install --id Git.Git` |
+| `tar` | `sudo apt install tar` · `sudo dnf install tar` | comes with macOS (`tar --version`) | comes with Git for Windows: `winget install --id Git.Git` |
+| `xz` | `sudo apt install xz-utils` · `sudo dnf install xz` | `brew install xz` | comes with Git for Windows: `winget install --id Git.Git` |
+| `ffmpeg` | `sudo apt install ffmpeg` · [ffmpeg.org/download](https://ffmpeg.org/download.html) | `brew install ffmpeg` | `winget install --id Gyan.FFmpeg` |
+| `ffprobe` | comes with `ffmpeg`: `sudo apt install ffmpeg` | comes with `ffmpeg`: `brew install ffmpeg` | comes with `ffmpeg`: `winget install --id Gyan.FFmpeg` |
+
+`gitleaks` and `osv-scanner` must be exactly the pinned version: another version makes the scan
+report `COULD NOT CHECK`, so a package manager that installs the newest one is not enough.
+Download the asset for your OS from the release page, check it against the checksums file on that
+page, and put the binary on your `PATH` (`~/.local/bin`). With Go installed,
+`go install github.com/zricethezav/gitleaks/v8@v8.30.1` and
+`go install github.com/google/osv-scanner/v2/cmd/osv-scanner@v2.7.1` give the same versions.
+
+The `python` package needs Python 3.11 or newer: check with `python3 --version`. A distribution
+with an older `python3` can use [`uv`](https://docs.astral.sh/uv/getting-started/installation/):
+`uv python install 3.11`.
+
+#### Windows: python3 opens the Microsoft Store
+
+On a fresh Windows, `python3` exists but is a stub that opens the Microsoft Store; the hooks then
+fail as if Python were missing. Install Python with `winget install Python.Python.3.12`, then turn
+off the stub: Settings, *Apps*, *Advanced app settings*, *App execution aliases*, switch off
+`python3.exe` and `python.exe` (*App Installer*). Open a new Git Bash and check
+`python3 --version`. When `python3` is then not found at all, the installer gave only `python`:
+copy `python.exe` to `python3.exe` in the same directory (`where python` in PowerShell shows it).
+
+#### gh on Debian or Ubuntu
+
+The `gh` of the distribution is often too old; use the official GitHub CLI apt source:
 
 ```bash
 sudo apt update && sudo apt install -y git jq
@@ -57,29 +110,6 @@ sudo apt update && sudo apt install -y git jq
 	&& sudo apt update \
 	&& sudo apt install gh -y
 ```
-
-Fedora:
-
-```bash
-sudo dnf install git gh jq
-```
-
-macOS:
-
-```bash
-brew install git gh jq
-```
-
-Windows (PowerShell):
-
-```powershell
-winget install --id Git.Git
-winget install --id GitHub.cli
-winget install --id jqlang.jq
-```
-
-Only for the `python` package: install [`uv`](https://docs.astral.sh/uv/getting-started/installation/),
-then `uv python install 3.11`. For the other packages, see the table.
 
 ## Install
 
