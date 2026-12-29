@@ -109,14 +109,11 @@ SHA. A manual merge by a person bypasses it.
   (such as the owner name) in `pack/`; `ci/literal-allowlist.txt` lets through one exact line
   per entry, `<path>:<line text>`. A pack skill that links an absolute docs URL, such as the
   ratchet doc `docs/python-quality.md` in `python-standard`, needs its line there.
-- **Next paragraph.** Every blocking `hook.Block` message ends in a `Next:` paragraph, kept by two
-  tests: `internal/hook/nextparagraph_test.go:TestBlockMessagesEndInNext` reads the source
+- **Next paragraph.** Every blocking `hook.Block` message ends in a `Next:` paragraph, kept by two tests: `internal/hook/nextparagraph_test.go:TestBlockMessagesEndInNext` reads the source
   statically, and `internal/canary/next_test.go:TestEveryBlockingCanaryEndsInNext` (build tag
   `canary`) checks the real message of each blocking canary case.
-- **Loop map.** `ci/loop_roadmap` checks that the roadmap layer of the loop map
-  (`docs/site/data/loop.json`) matches the issues labelled `loop`.
-- **Pins.** `internal/pins` measures each `[pins.*]` upstream and locally; `internal/pins/lane`
-  writes what the weekly lane asks for: a draft PR for a behind skill, file, plugin or tool; an issue
+- **Loop map.** `ci/loop_roadmap` checks that the roadmap layer of the loop map (`docs/site/data/loop.json`) matches the issues labelled `loop`.
+- **Pins.** `internal/pins` measures each `[pins.*]` upstream and locally; `internal/pins/lane` writes what the weekly lane asks for: a draft PR for a behind skill, file, plugin or tool; an issue
   for a conflict or an error; a third track: one check issue per PR of an `integration_check` pin.
 - **Pinned files.** `internal/repopins` is a test-only package that pins workflows, instruction files, pack sources and docs of this repo against each other. `ci/guide-init.sh`, run by `guide-init.yml` (listed in [product](product.md)), walks the init steps of the agent install guide in a repo that ignores `.claude/` and requires `git check-ignore` to stay silent after the advice.
 - **Architecture docs.** `internal/architecture` generates the blocks of these docs and

@@ -276,8 +276,7 @@ uses (`lighthouse.toml`, `host.toml`).
 
 ## Rejected approaches
 
-- A plugin (Claude Code, Codex or OpenCode; direction doc, N1): three formats and install routes, per
-  user or host so a clone, CI or controller run lacks it, and it writes no repo files (`AGENTS.md` block, workflows, `lighthouse.toml`).
+- A plugin (Claude Code, Codex or OpenCode; direction doc, N1): three formats and install routes, per user or host so a clone, CI or controller run lacks it, and it writes no repo files (`AGENTS.md` block, workflows, `lighthouse.toml`).
 - An automatic upgrade of a repo; `/lighthouse-upgrade` always starts by hand (N2).
 - Changing the defaults of `paths.specs` and `paths.plans` in the readers: a repo that never upgraded keeps its committed specs; only `init --upgrade` moves it.
 - Registering hooks in exec form (no shell) to avoid Git Bash on Windows: `run.sh` blocks fail-closed when the binary is missing and one shell-form registration serves every platform.
@@ -294,10 +293,8 @@ uses (`lighthouse.toml`, `host.toml`).
 
 - A binary older than the manifest, or a `dev` build, gives no sensible comparison: the `upgrade` skill stops and the tick stays silent.
 - `init` rewrites `.claude/settings.json` through `orderedjson`, so non-canonical formatting is lost; the round-trip tests compare JSON content, not bytes.
-- A piped `y` (`echo y | lighthouse init`) is a typed answer and sets the GitHub security settings
-  with the admin token of the user; init cannot tell a terminal from a pipe.
-- Hook scripts with CRLF line endings fail open (a `run.sh` with CRLF does not start). Git for
-  Windows checks files out as CRLF, which is why reconcile ignores CRLF and init adds the
+- A piped `y` (`echo y | lighthouse init`) is a typed answer and sets the GitHub security settings with the admin token of the user; init cannot tell a terminal from a pipe.
+- Hook scripts with CRLF line endings fail open (a `run.sh` with CRLF does not start). Git for Windows checks files out as CRLF, which is why reconcile ignores CRLF and init adds the
   `.gitattributes` rules. `lighthouse check-hooks` skips binary files (a NUL byte) and files that
   `git check-ignore` names (such as `__pycache__/*.pyc`): `\r\n` is plain data there.
 - On native Windows without Git Bash a `sh` hook silently blocks nothing; `lighthouse check-hooks` is the check for that (see [core](core.md)).
