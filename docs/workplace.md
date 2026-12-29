@@ -115,17 +115,14 @@ starten. Het contract:
   - **Bestaande waarde wint:** `init` zet de sleutel alleen als hij ontbreekt; een waarde die het
     project al heeft, ook `"on"`, en andere sleutels onder `skillOverrides` blijven staan. De sleutel
     staat in `settings_keys` van `created.toml`, zodat `uninstall` hem weer weghaalt.
-- **`env`:** `LIGHTHOUSE_CONTROLLER_RUN` (de session-id van de run) en `LIGHTHOUSE_STATE_DIR`, en voor een
-  hostprofiel ook `CLAUDE_CODE_TMPDIR` (#1255), niet voor een run op een node. Met de eerste twee schrijft de hook
-  `permission-check` een permissie-prompt van de sessie naar `<statemap>/runs/<sessie>/permission.json`;
-  de tick leest dat bestand (zie *Afloop* in [tick.md](tick.md)). `CLAUDE_CODE_TMPDIR` is `scratch.Dir`
-  (`~/.cache/lighthouse/scratch`, zie [tick.md](tick.md#scratchpads-van-claude-code)), zodat de
-  scratchpads van de run op schijf staan en niet op tmpfs; `NewCarrier` krijgt het pad als `scratchDir`
-  (`workplace.ScratchDir()`), en `WriteCarrier` maakt de map aan (`EnsureScratchDir`, mode 0700, alleen op
-  `self`; `nodeserve` geeft een leeg pad; de lokale adapter doet dat ook bij zijn spawn). Het profiel `software` krijgt de variabele niet: dat bij een gedeelde devcontainer een
-  hostpad op dezelfde plek is gemount, is niet bewezen. In de container is `/tmp` bovendien al schijf
-  (gemeten in de spike van #1255), dus de winst zit op de host. Zonder pad (`scratchDir` leeg, geen
-  absolute `HOME`) valt de variabele weg; een map die niet te maken is laat wel `WriteCarrier` en de spawn falen.
+- **`env`:** `LIGHTHOUSE_CONTROLLER_RUN` (de session-id van de run) en `LIGHTHOUSE_STATE_DIR`. Met die twee
+  schrijft de hook `permission-check` een permissie-prompt van de sessie naar
+  `<statemap>/runs/<sessie>/permission.json`; de tick leest dat bestand (zie *Afloop* in [tick.md](tick.md)).
+  Een profiel met `scratch_tmpdir = true` in `host.toml` krijgt ook `CLAUDE_CODE_TMPDIR` (#1255), het pad van
+  de scratchpads op schijf (zie [tick.md](tick.md#scratchpads-van-claude-code)); lighthouse maakt die map aan
+  met mode 0700. Dat is een opt-in, omdat een target een onbekende sleutel in `env` mag weigeren. Een target
+  dat de sleutel aanneemt, geeft hem aan `claude` door en laat de run op dat pad schrijven. Een run op een
+  node krijgt de variabele niet; de lokale werkplek zet hem altijd.
 - **`unset`:** namen van omgevingsvariabelen (`[A-Za-z_][A-Za-z0-9_]*`, gesorteerd) die het target
   uit de omgeving van de agent haalt voordat hij start. Een geplande run zet hier elke variabele die
   een forge-token kan bevatten (`GH_TOKEN`, `GITHUB_TOKEN`, `GITLAB_TOKEN` en `token_env`): de agent mag
@@ -602,9 +599,8 @@ die een run mag hebben. De run erft de omgeving van wie hem start: een `lighthou
 vanuit een Claude Code-sessie start, geeft de variabelen `CLAUDECODE` en `CLAUDE_CODE_*` van die sessie
 door aan de run, dus start hem vanuit een gewone shell. Een tick onder systemd of cron heeft ze niet.
 
-`CLAUDE_CODE_TMPDIR` (#1255) komt niet uit de omgeving van de tick maar uit de `env` van de drager, en alleen
-voor een hostprofiel op de host (niet voor een run op een node); het profiel `software` heeft hem niet, want in de devcontainer staat `/tmp` al op
-schijf en een hostpad op dezelfde plek in de container is niet bewezen. Zie het dragercontract hierboven.
+`CLAUDE_CODE_TMPDIR` (#1255) komt niet uit de omgeving van de tick: de lokale werkplek zet hem zelf op
+`~/.cache/lighthouse/scratch`, zie [tick.md](tick.md#scratchpads-van-claude-code).
 
 ### Overstap tussen adapters
 

@@ -516,17 +516,14 @@ func TestNewCarrierAllowRefusesAWiderRule(t *testing.T) {
 func TestNewCarrier_SetsClaudeCodeTmpdir(t *testing.T) {
 	scratchDir := testpath.Abs("scratch")
 	cases := []struct {
-		name, profile, dir, want string
+		name, dir, want string
 	}{
-		{"host profile", "host", scratchDir, scratchDir},
-		{"empty scratch dir", "host", "", ""},
-		{"devcontainer profile", "software", scratchDir, ""},
+		{"scratch dir", scratchDir, scratchDir},
+		{"no scratch dir", "", ""},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			l := baseSpec()
-			l.Profile = tc.profile
-			c, err := NewCarrier(l, testState, tc.dir, testNow)
+			c, err := NewCarrier(baseSpec(), testState, tc.dir, testNow)
 			if err != nil {
 				t.Fatal(err)
 			}

@@ -131,13 +131,15 @@ func (e tickEnv) workplace(cfg hostconfig.Dispatch, repo repoconfig.Repo, stateD
 		}
 	}
 	targets := make(map[string]string, len(cfg.Profiles))
+	scratchDirs := make(map[string]bool, len(cfg.Profiles))
 	for name, p := range cfg.Profiles {
 		targets[name] = p.TargetKey
+		scratchDirs[name] = p.ScratchTmpdir
 	}
 	return &kennforge.Adapter{
 		Client: kennforge.New(cfg.Forge.URL, cfg.Forge.TokenFile),
 		Kind:   repo.Kind, Repo: repo.Slug, StateDir: stateDir,
-		Targets: targets, Profile: profile, Node: node, Run: e.runner(),
+		Targets: targets, Scratch: scratchDirs, Profile: profile, Node: node, Run: e.runner(),
 		Home: e.Getenv("HOME"), UnitPrefix: cfg.Forge.UnitPrefix, Serve: e.serve(cfg, node),
 	}
 }

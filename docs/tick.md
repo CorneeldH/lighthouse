@@ -2687,17 +2687,28 @@ andere jobs gemeld; ze stopt de rest niet.
 
 ## Scratchpads van Claude Code
 
-Claude Code legt de scratchpads van een sessie standaard onder `/tmp/claude-<uid>/<project>/<sessie>`,
-en `/tmp` is op veel hosts tmpfs: RAM dat bij een reboot verdwijnt. Lighthouse wil ze op schijf, onder
-`~/.cache/lighthouse/scratch` (`scratch.Dir`; `$XDG_CACHE_HOME/lighthouse/scratch` als dat een absoluut
-pad is). Daarvoor is de variabele `CLAUDE_CODE_TMPDIR`; Claude Code legt `claude-<uid>/<project>/<sessie>`
-dan onder dat pad en maakt een ontbrekende map zelf aan.
+Claude Code legt de bestanden van een sessie standaard onder `/tmp/claude-<uid>`, en `/tmp` is op veel
+hosts tmpfs: RAM, en onder druk swap. Lighthouse wil ze op schijf, onder `~/.cache/lighthouse/scratch`
+(`scratch.Dir`; `$XDG_CACHE_HOME/lighthouse/scratch` als dat een absoluut pad is). Daarvoor is de
+variabele `CLAUDE_CODE_TMPDIR`; Claude Code legt `claude-<uid>` dan onder dat pad en maakt een
+ontbrekende map zelf aan.
 
-- **Een run van de controller op de host** (de tick zelf) krijgt de variabele van de drager (`env` van het
-  dragercontract, zie [workplace.md](workplace.md#het-dragercontract-paia1661)), behalve op het profiel
-  `software`. Een run op een andere node krijgt hem niet.
-- **Een interactieve sessie** krijgt hem niet vanzelf: zet hem in `~/.claude/settings.json` onder `env`,
-  `{"env": {"CLAUDE_CODE_TMPDIR": "/home/<jij>/.cache/lighthouse/scratch"}}` (een absoluut pad, geen `~`).
+- **Een interactieve sessie** krijgt de variabele niet vanzelf: zet hem in `~/.claude/settings.json` onder
+  `env`, `{"env": {"CLAUDE_CODE_TMPDIR": "/home/<jij>/.cache/lighthouse/scratch"}}` (een absoluut pad,
+  geen `~`). Lighthouse schrijft dat bestand nooit zelf.
+- **Een controller-run op de lokale werkplek** (`workplace = "local"`) krijgt hem altijd.
+- **Een controller-run via kenn-forge** krijgt hem in de `env` van de drager als het profiel erom vraagt:
+
+  ```toml
+  [dispatch.profiles.infra]
+  scratch_tmpdir = true   # het target kent CLAUDE_CODE_TMPDIR in de drager
+  ```
+
+  Standaard staat het uit, want een target mag een drager met een onbekende sleutel in `env` weigeren, en
+  dan start geen enkele run op dat profiel. Zet het pas aan als het target de variabele aan `claude`
+  doorgeeft en de run op hetzelfde pad mag schrijven. Op een profiel met `node` is de sleutel een fout: een
+  run op een andere node krijgt de variabele niet. In een devcontainer waar `/tmp` op de overlay staat (dus
+  op schijf) voegt hij niets toe.
 
 Direct na het nemen van `tick.lock`, vóór `LoadDispatch`, doet de tick twee dingen die hem nooit laten
 falen (`scratchHousekeeping` in `internal/cli/tick_scratch.go`).
@@ -2705,23 +2716,33 @@ falen (`scratchHousekeeping` in `internal/cli/tick_scratch.go`).
 - **Waarschuwing.** Staat de scratchpad-wortel van Claude Code op tmpfs, dan komt er één regel op
   stderr: `lighthouse: scratchpads of Claude Code are on tmpfs (<wortel>): set CLAUDE_CODE_TMPDIR to
   <scratch.Dir>; they are now in <wortel>/claude-<uid>`. De tick leest de variabele uit `env` in
-  `~/.claude/settings.json` (alleen lezen), anders uit de omgeving, anders `/tmp`, en beoordeelt de wortel
-  met `scratch.OnTmpfs` over `/proc/self/mountinfo`; kan hij het niet vaststellen (geen `/proc`, geen
-  pad), dan zwijgt hij.
-- **Opruimen.** Sessiemappen `claude-<uid>/<project>/<sessie>` onder `scratch.Dir` die `ProcLiveness`
-  als dood meldt en waarvan het nieuwste bestand ouder is dan 3 dagen, worden verwijderd (`scratch.Clean`).
-  Een fout is één regel `lighthouse: scratch:`; een run waarbij niets weg hoeft, is stil.
+  `settings.json` van de Claude Code-configuratiemap (`$CLAUDE_CONFIG_DIR`, anders `~/.claude`; alleen
+  lezen), anders uit de omgeving, anders `/tmp`, en beoordeelt de wortel met `scratch.OnTmpfs` over
+  `/proc/self/mountinfo`. Kan hij het niet vaststellen, dan zwijgt hij.
+- **Opruimen.** Van een beëindigde sessie, interactief of een controller-run, verdwijnen de mappen onder
+  `scratch.Dir` als er 3 dagen niets in wijzigde (`scratch.Clean`). Een fout is één regel
+  `lighthouse: scratch:`; verder is het stil.
 
-**Wat blijft staan.** Een sessiemap blijft staan als zijn nieuwste bestand jonger is dan 3 dagen, als een proces een
-bestand in de map open heeft of het sessie-id in zijn commandoregel heeft (levend), en als de sessie
-niet bekend is (`Unknown`). `Dead` is alleen een sessie die een bekende controller-run is
-(`<state>/runs/<sessie>`) zonder zo'n proces; een interactieve sessie is `Unknown` en wordt dus nooit
-verwijderd, net als alles zonder leesbare `/proc`. Symlinks worden niet gevolgd of verwijderd, niets
-buiten `scratch.Dir` wordt geraakt, en `cc-socks` (naast `claude-<uid>`) blijft ongemoeid. Een run op een
-andere node krijgt de variabele niet en wordt niet opgeruimd: zijn scratchpad blijft staan waar Claude Code
-hem zet, en niets ruimt de schijf van een node op.
+**Welke mappen bij een sessie horen.** Claude Code 2.1.358 maakt er per sessie twee onder `claude-<uid>`:
+`-<project>/<sessie-id>` en `s/<kort id>`, met in de tweede de `scratchpad`. Het korte id is een hash van het
+sessie-id (`shortID` in `internal/scratch/session.go`; gemeten, niet gedocumenteerd door Claude Code). De
+opruimer neemt de sessie-id's uit de projectmappen en uit de transcripten (`projects/*/<sessie-id>.jsonl`)
+en zoekt daar de korte id's bij. Een kort id zonder bekende sessie blijft staan, dus een versie die anders
+hasht, leidt tot niet opruimen en nooit tot te veel opruimen. Een wijziging in één van de mappen telt voor
+de hele sessie.
 
-De levendigheid leidt de tick af uit zijn eigen `/proc`. Draait een andere tick in een andere pid-namespace
-met dezelfde state-map (bijvoorbeeld in een container), dan ziet hij de processen van deze niet en kan hij
-een levende run voor dood houden; de leeftijdsgrens van 3 dagen beperkt dat. De leeftijd wordt eerst
-gecontroleerd; alleen een oude map kost een `/proc`-scan, en alleen voor een bekende controller-run.
+**Wanneer een sessie beëindigd is** (`scratch.ProcLiveness`, uit `/proc` en
+`~/.claude/sessions/<pid>.json`, waar Claude Code elke lopende sessie registreert):
+
+| Uitkomst | Wanneer | Gevolg |
+|---|---|---|
+| loopt | een proces is geregistreerd met het sessie-id, noemt het op de opdrachtregel of heeft een bestand in een van de mappen open | blijft staan, hoe oud ook |
+| onbekend | niet lopend, maar er draait een Claude Code-proces waarvan de sessie niet vast te stellen is, of `/proc` is niet leesbaar | blijft staan |
+| beëindigd | geen van beide | weg na 3 dagen zonder wijziging |
+
+Symlinks worden niet gevolgd of verwijderd, niets buiten `scratch.Dir` wordt geraakt, en andere mappen van
+Claude Code (zoals `cc-socks` en `bundled-skills`) blijven ongemoeid. Wat al in `/tmp/claude-<uid>` staat,
+ruimt lighthouse niet op; dat verdwijnt bij een reboot. Een run op een andere node wordt niet opgeruimd.
+
+De tick ziet alleen de processen van zijn eigen pid-namespace. Deel `scratch.Dir` daarom niet met een
+container waarin een eigen tick draait.

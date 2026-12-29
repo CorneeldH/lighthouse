@@ -3,13 +3,14 @@ package workplace
 import (
 	"encoding/json"
 	"fmt"
-	"github.com/CorneeldH/lighthouse/internal/scratch"
 	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/CorneeldH/lighthouse/internal/scratch"
 )
 
 // CarrierVersion is the version field of a written carrier without unset.
@@ -114,28 +115,24 @@ func carrierAllow(rules []string) ([]string, error) {
 	return []string{"--allowedTools=" + strings.Join(rules, ",")}, nil
 }
 
-// profileSoftware is the devcontainer profile. The spike of #1255 did not prove that a host path
-// is mounted at the same place in the container, so such a run gets no CLAUDE_CODE_TMPDIR.
-const profileSoftware = "software"
-
 // tmpdirKey is the variable that moves the scratchpads of Claude Code.
 const tmpdirKey = "CLAUDE_CODE_TMPDIR"
 
-// carrierEnv is the environment of the run: its mark, the state dir and, for a host profile with
-// a scratchDir, where claude puts its scratchpads (on disk instead of tmpfs).
+// carrierEnv is the environment of the run: its mark, the state dir and, with a scratchDir, where
+// claude puts its scratchpads (on disk instead of tmpfs).
 func carrierEnv(l LaunchSpec, stateDir, scratchDir string) map[string]string {
 	env := map[string]string{
 		"LIGHTHOUSE_CONTROLLER_RUN": l.SessionID,
 		"LIGHTHOUSE_STATE_DIR":      stateDir,
 	}
-	if scratchDir != "" && l.Profile != profileSoftware {
+	if scratchDir != "" {
 		env[tmpdirKey] = scratchDir
 	}
 	return env
 }
 
 // NewCarrier validates l and builds the carrier for it. scratchDir is the scratchpad directory of
-// the process that writes the carrier (scratch.Dir); empty, or a devcontainer profile: no variable.
+// the process that writes the carrier (scratch.Dir); empty: no variable.
 func NewCarrier(l LaunchSpec, stateDir, scratchDir string, now time.Time) (Carrier, error) {
 	if !uuidPattern.MatchString(l.SessionID) {
 		return Carrier{}, fmt.Errorf("carrier: session id %q is not a UUID", l.SessionID)
