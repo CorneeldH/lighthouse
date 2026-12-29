@@ -2,6 +2,7 @@ package initcmd
 
 import (
 	"bytes"
+	"os"
 	"strings"
 	"testing"
 )
@@ -127,5 +128,33 @@ func TestInitQuietPytestGateWithPytest(t *testing.T) {
 	r := run(t, root, "", all(yes, withPython))
 	if r.code != 0 || strings.Contains(r.err, "uv run pytest") {
 		t.Fatalf("rc %d, unexpected warning:\n%s", r.code, r.err)
+	}
+}
+
+// Red when init warns that the test gate fails at every commit while commit-test-gate is off: on
+// light the gate never runs, so the warning is noise. The standard subtest shows the setup still
+// triggers the warning where the gate runs.
+func TestInitSkipsPytestGateWarningWhenGateOff(t *testing.T) {
+	for _, c := range []struct {
+		level string
+		want  bool
+	}{{"light", false}, {"standard", true}} {
+		t.Run(c.level, func(t *testing.T) {
+			root := newRepo(t)
+			write(t, root, "pyproject.toml", "[project]\nname = \"x\"\n")
+			write(t, root, "lighthouse.toml", "[test_gate]\ncommand = \"uv run pytest -q\"\n")
+			r := run(t, root, "", func(o *Options) {
+				o.Yes = true
+				o.Packs = os.DirFS("../../pack")
+				o.AddPacks = []string{"python"}
+				o.Level = c.level
+			})
+			if r.code != 0 {
+				t.Fatalf("rc %d\n%s\n%s", r.code, r.out, r.err)
+			}
+			if got := strings.Contains(r.err, "fails at every commit"); got != c.want {
+				t.Fatalf("warning present = %v, want %v;\nstderr:\n%s", got, c.want, r.err)
+			}
+		})
 	}
 }

@@ -283,7 +283,7 @@ func execute(o Options) error {
 	}
 	// The block is no file of the plan (.git/hooks is not tracked): it follows the plan, applied or empty.
 	installBlock(o, root, scan.shipped, scan.block, scan.template)
-	reportAfterWrite(o, root, lookup, desired, plan)
+	reportAfterWrite(o, root, lookup, desired, plan, resolved.Stand("commit-test-gate"))
 	runAudit(o, root, initialized, len(paths))
 	runImportsBaseline(o, root, initialized, len(paths))
 	syncLabels(o, root)
@@ -598,11 +598,13 @@ func skipDiffForLabels(o Options, root, labelsPath string) bool {
 	return onDisk && err == nil
 }
 
-// reportAfterWrite prints the warnings and notes that follow a run, written or not.
-func reportAfterWrite(o Options, root string, lookup packs.Lookup, desired []packs.Unit, plan map[string]*planned) {
+// reportAfterWrite prints the warnings and notes that follow a run, written or not. testGate is the
+// resolved stand of commit-test-gate.
+func reportAfterWrite(o Options, root string, lookup packs.Lookup, desired []packs.Unit, plan map[string]*planned, testGate levels.Stand) {
 	warnSyncFolder(o.Err, root, lookup)
 	warnMissingScripts(o.Err, root, o.files.settings())
-	if cmd, ok, err := lookup("test_gate.command"); err == nil && ok {
+	// With commit-test-gate off the gate never runs, so "fails at every commit" would be noise.
+	if cmd, ok, err := lookup("test_gate.command"); err == nil && ok && testGate != levels.StandOff {
 		warnPytestGate(o.Err, root, cmd)
 	}
 	if !o.files.local {
