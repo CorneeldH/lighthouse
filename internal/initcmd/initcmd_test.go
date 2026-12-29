@@ -1126,6 +1126,25 @@ func TestInitProposesRealShell(t *testing.T) {
 	}
 }
 
+// Classification: fails when the node pack stops installing the frontend-stack skill on the
+// default level (a first init picks light), so a new frontend never sees it.
+func TestInitProposesRealNode(t *testing.T) {
+	root := newRepo(t)
+	write(t, root, "package.json", "{\"name\": \"x\"}\n")
+	r := run(t, root, "", func(o *Options) { o.Yes = true; o.Packs = nil })
+	if r.code != 0 || !strings.HasPrefix(r.out, "Packages: core, node (found package.json)\n") {
+		t.Fatalf("rc %d\nout:\n%s\nerr:\n%s", r.code, r.out, r.err)
+	}
+	for _, f := range []string{
+		".claude/skills/lighthouse-frontend-stack/SKILL.md",
+		".agents/skills/lighthouse-frontend-stack/SKILL.md",
+	} {
+		if !exists(root, f) {
+			t.Fatalf("%s not installed on the default level", f)
+		}
+	}
+}
+
 func TestNewFileDiffHasNoPhantomLine(t *testing.T) {
 	root := newRepo(t)
 	r := run(t, root, "", yes)

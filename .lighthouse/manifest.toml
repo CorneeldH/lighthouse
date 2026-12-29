@@ -61,6 +61,13 @@ sha256 = "c2cbf1e538f020f8ff496a852d7332d2f2b644b2d2f6683097c54d1081184cdc"
 
 [[unit]]
 kind = "file"
+path = ".agents/skills/lighthouse-frontend-stack/SKILL.md"
+package = "node"
+version = "dev"
+sha256 = "203beb033b5535f6d8c75b50f034aa24eb6f8f7ef580082b473f067b6f00987d"
+
+[[unit]]
+kind = "file"
 path = ".agents/skills/lighthouse-go-standard/SKILL.md"
 package = "go"
 version = "dev"
@@ -648,6 +655,13 @@ path = ".claude/skills/lighthouse-forge/gitlab.md"
 package = "core"
 version = "dev"
 sha256 = "c2cbf1e538f020f8ff496a852d7332d2f2b644b2d2f6683097c54d1081184cdc"
+
+[[unit]]
+kind = "file"
+path = ".claude/skills/lighthouse-frontend-stack/SKILL.md"
+package = "node"
+version = "dev"
+sha256 = "203beb033b5535f6d8c75b50f034aa24eb6f8f7ef580082b473f067b6f00987d"
 
 [[unit]]
 kind = "file"
