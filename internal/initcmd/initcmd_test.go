@@ -1685,11 +1685,15 @@ func TestWarnIgnoredAdviceSilencesCheckIgnore(t *testing.T) {
 // A pattern the directory advice does not cover (`!` rules are not re-included below it) keeps the
 // generic text and names replacing the pattern itself.
 func TestWarnIgnoredGlobPatternAdvisesReplacingIt(t *testing.T) {
-	root := newRepo(t)
-	write(t, root, ".gitignore", ".claude/**\n")
-	r := run(t, root, "", yes)
-	if r.code != 0 || strings.Contains(r.err, "in this order") || !strings.Contains(r.err, "replace the pattern itself") {
-		t.Fatalf("rc %d err %q", r.code, r.err)
+	for _, pattern := range []string{".claude/**", ".claud?/", ".claud[e]/"} {
+		t.Run(pattern, func(t *testing.T) {
+			root := newRepo(t)
+			write(t, root, ".gitignore", pattern+"\n")
+			r := run(t, root, "", yes)
+			if r.code != 0 || strings.Contains(r.err, "in this order") || !strings.Contains(r.err, "replace the pattern itself") {
+				t.Fatalf("rc %d err %q", r.code, r.err)
+			}
+		})
 	}
 }
 

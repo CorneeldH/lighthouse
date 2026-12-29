@@ -1640,7 +1640,7 @@ func ignoreFix(src, pattern string, paths []string) string {
 		// git cannot re-include a file below an ignored directory with a bare `!<path>`.
 		return fmt.Sprintf("git cannot re-include a file below an ignored directory with a bare `!` line, so after the rule %s in %s add these lines after it, in this order: `%s`; then commit the files", pattern, src, strings.Join(lines, "` `"))
 	}
-	if strings.Contains(pattern, "*") {
+	if strings.ContainsAny(pattern, "*?[") {
 		return "a `!` line does not re-include below this pattern, so replace the pattern itself by a rule that leaves the path out, then commit the file"
 	}
 	return "remove the rule or add a `!` exception for the path and commit the file"
