@@ -99,20 +99,20 @@ func (c registrationCase) matches(r registration) bool {
 // the PreToolUse gates that block: a gate that runs out of time must not let the call through. The
 // hooks that never block, and every non-PreToolUse row, carry no field.
 var registrationCases = []registrationCase{
-	{"PreToolUse", "Bash", "run.sh main-commit-gate", 15, true},
-	{"PreToolUse", "Bash", "run.sh no-verify-check", 15, true},
-	{"PreToolUse", "Bash", "run.sh commit-test-gate pre", 300, true},
+	{preToolUse, "Bash", "run.sh main-commit-gate", 15, true},
+	{preToolUse, "Bash", "run.sh no-verify-check", 15, true},
+	{preToolUse, "Bash", "run.sh commit-test-gate pre", 300, true},
 	{"PostToolUse", "Bash", "run.sh commit-test-gate post", 300, false},
 	{"PostToolUseFailure", "Bash", "run.sh commit-test-gate post", 300, false},
-	{"PreToolUse", "Bash", "run.sh bash-write-check pre", 15, false},
+	{preToolUse, "Bash", "run.sh bash-write-check pre", 15, false},
 	{"PostToolUse", "Bash", "run.sh bash-write-check post", 120, false},
 	{"PostToolUseFailure", "Bash", "run.sh bash-write-check post", 120, false},
-	{"PreToolUse", "Bash", "run.sh pr-create-gate", 15, true},
-	{"PreToolUse", "Bash", "run.sh workflow-push-gate", 30, true},
-	{"PreToolUse", "Bash", "run.sh memory-gate", 15, true},
-	{"PreToolUse", "Edit|Write", "run.sh memory-gate", 15, true},
-	{"PreToolUse", "Edit|Write", "run.sh worktree-check", 15, true},
-	{"PreToolUse", "Bash", "run.sh test-weakening-check pre", 15, false},
+	{preToolUse, "Bash", "run.sh pr-create-gate", 15, true},
+	{preToolUse, "Bash", "run.sh workflow-push-gate", 30, true},
+	{preToolUse, "Bash", "run.sh memory-gate", 15, true},
+	{preToolUse, "Edit|Write", "run.sh memory-gate", 15, true},
+	{preToolUse, "Edit|Write", "run.sh worktree-check", 15, true},
+	{preToolUse, "Bash", "run.sh test-weakening-check pre", 15, false},
 	{"PostToolUse", "Bash", "run.sh test-weakening-check post", 30, false},
 	{"PostToolUseFailure", "Bash", "run.sh test-weakening-check post", 30, false},
 }
@@ -203,7 +203,7 @@ func TestBlockingBashRegistrationsBlockWithoutLighthouse(t *testing.T) {
 
 	var blocked, passed []string
 	for _, r := range registrations(t, repo) {
-		if r.event != "PreToolUse" || r.matcher != "Bash" {
+		if r.event != preToolUse || r.matcher != "Bash" {
 			continue
 		}
 		cmd := bashC(r.command)
@@ -237,6 +237,8 @@ func TestBlockingBashRegistrationsBlockWithoutLighthouse(t *testing.T) {
 }
 
 // minimalToml is all a repository needs: every other key is optional.
+const preToolUse = "PreToolUse"
+
 const minimalToml = "[project]\nlanguage = \"en\"\n\n[forge]\nkind = \"github\"\nrepo = \"Acme/widgets\"\n"
 
 // editPayload is the payload of a hook on an Edit of path.
@@ -292,7 +294,7 @@ func minimalPayload(t *testing.T, r registration, project, worktree string) map[
 	case "main-commit-gate", "commit-test-gate", "no-verify-check", "test-weakening-check":
 		return bash("git commit -m x")
 	case "level-check", "telemetry-collect-check", "session-chain-check":
-		if r.event == "PreToolUse" {
+		if r.event == preToolUse {
 			return toolPayload(r.event, "Skill", worktree, map[string]string{"skill": "lighthouse-review-spec"})
 		}
 		return map[string]any{"hook_event_name": r.event, "session_id": "s1", "cwd": worktree, "source": "startup"}
@@ -342,24 +344,7 @@ func TestEveryRegistrationRunsUnderMinimalConfig(t *testing.T) {
 	for _, r := range all {
 		t.Run(r.event+" "+r.matcher+" "+r.script(), func(t *testing.T) {
 			state := t.TempDir()
-			if r.hook() == "commit-test-gate" && r.script() == "run.sh commit-test-gate post" {
-				// Post only reads test_gate.command for a commit that pre recorded: run pre on the
-				// feature branch, commit, then post.
-				pre := registration{event: "PreToolUse", matcher: "Bash", command: strings.Replace(r.command, " post", " pre", 1)}
-				if code, out := runRegistration(t, bin, pre, minimalPayload(t, pre, project, worktree), project, worktree, state); code != 0 {
-					t.Fatalf("pre: rc %d, output %q", code, out)
-				}
-				writeFile(t, worktree, "c-"+r.event+".txt", "x\n")
-				git(t, worktree, "add", "-A")
-				git(t, worktree, "commit", "-qm", "x")
-			}
-			if r.hook() == "bash-write-check" && r.event != "PreToolUse" {
-				// Post blocks when pre left no trace: run pre first, on the same state directory.
-				pre := registration{event: "PreToolUse", matcher: "Bash", command: strings.Replace(r.command, " post", " pre", 1)}
-				if code, out := runRegistration(t, bin, pre, minimalPayload(t, r, project, worktree), project, worktree, state); code != 0 {
-					t.Fatalf("pre: rc %d, output %q", code, out)
-				}
-			}
+			runPreFirst(t, bin, r, project, worktree, state)
 			code, out := runRegistration(t, bin, r, minimalPayload(t, r, project, worktree), project, worktree, state)
 			// run.sh lets a hook that is not blocking pass with a systemMessage: look for the text too.
 			if code != 0 || strings.Contains(out, "COULD NOT CHECK") {
@@ -399,4 +384,24 @@ func runRegistration(t *testing.T, bin string, r registration, payload map[strin
 		return exit.ExitCode(), out.String()
 	}
 	return 0, out.String()
+}
+
+// runPreFirst runs the pre half of a post hook on the same state directory, because post finds
+// nothing to judge without what pre recorded. commit-test-gate also needs a commit in between.
+func runPreFirst(t *testing.T, bin string, r registration, project, worktree, state string) {
+	t.Helper()
+	isGate := r.hook() == "commit-test-gate" && r.script() == "run.sh commit-test-gate post"
+	isWrite := r.hook() == "bash-write-check" && r.event != preToolUse
+	if !isGate && !isWrite {
+		return
+	}
+	pre := registration{event: preToolUse, matcher: "Bash", command: strings.Replace(r.command, " post", " pre", 1)}
+	if code, out := runRegistration(t, bin, pre, minimalPayload(t, pre, project, worktree), project, worktree, state); code != 0 {
+		t.Fatalf("pre: rc %d, output %q", code, out)
+	}
+	if isGate {
+		writeFile(t, worktree, "c-"+r.event+".txt", "x\n")
+		git(t, worktree, "add", "-A")
+		git(t, worktree, "commit", "-qm", "x")
+	}
 }
