@@ -67,3 +67,20 @@ func TestWeekResetNeedsAMeasurement(t *testing.T) {
 		t.Errorf("no brake: %v, want zero", got)
 	}
 }
+
+// Red when an investigation, which keeps the place of its run and skips planned, starts in the week.
+func TestInvestigateWaitsForTheWeek(t *testing.T) {
+	in := loadInput(t, "investigate-brake-usage")
+	in.Brake = nil
+	reset := in.Now.Add(time.Hour)
+	it := item7(&in)
+	it.Comments = append(it.Comments, Comment{ID: 90, Author: "owner", Body: waitdate.RenderAfterWeek(reset),
+		CreatedAt: in.Now.Add(-time.Minute).Format(time.RFC3339)})
+	if got := Decide(in); len(got) != 1 || got[0].Kind != KindDefer {
+		t.Errorf("in the week: Decide = %+v, want one defer", got)
+	}
+	in.Now = reset
+	if got := investigateSummary(Decide(in)); !slices.Equal(got, []string{"start:investigate:63"}) {
+		t.Errorf("after the reset: Decide = %q, want the investigation", got)
+	}
+}
