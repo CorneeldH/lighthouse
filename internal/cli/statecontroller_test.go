@@ -17,7 +17,8 @@ import (
 	"github.com/CorneeldH/lighthouse/internal/waitdate"
 )
 
-var weekEnd = time.Date(2026, 12, 31, 14, 0, 0, 0, time.UTC)
+// weekEnd is the measured reset: ahead of the clock the command reads.
+var weekEnd = time.Now().Add(48 * time.Hour).UTC().Truncate(time.Second)
 
 // controllerServer is stateServer with issue 7 on To do and the token login bot as role.
 func controllerServer(t *testing.T, role string) *forgetest.Server {
@@ -35,15 +36,19 @@ func controllerServer(t *testing.T, role string) *forgetest.Server {
 
 // runController runs `state controller 7 args...` with weekEnd as the measured reset.
 func runController(srv *forgetest.Server, args ...string) (int, string, string) {
+	return runControllerAt(srv, weekEnd, append([]string{"7"}, args...)...)
+}
+
+func runControllerAt(srv *forgetest.Server, reset time.Time, args ...string) (int, string, string) {
 	o := newForgeOpener(func(string) string { return "" }, srv.URL())
 	o.tokenFallback = func(context.Context, string, string) string { return "gh-token" }
 	env := issuestate.Env{Config: boardstart.LoadConfig, Forge: forgeOpenWith(o, loadRepoAtConfigPath)}
-	cmd := newStateControllerCommand(newInboxEnv(o, env), func() time.Time { return weekEnd })
+	cmd := newStateControllerCommand(newInboxEnv(o, env), func() time.Time { return reset })
 	cmd.SilenceUsage, cmd.SilenceErrors = true, true
 	var out, errOut bytes.Buffer
 	cmd.SetOut(&out)
 	cmd.SetErr(&errOut)
-	cmd.SetArgs(append([]string{"7"}, args...))
+	cmd.SetArgs(args)
 	return execute(cmd, &errOut), out.String(), errOut.String()
 }
 
@@ -51,7 +56,7 @@ func runController(srv *forgetest.Server, args ...string) (int, string, string) 
 func choice(srv *forgetest.Server) (waitdate.AfterWeek, bool) {
 	var all []protocol.Comment
 	for _, body := range bodies(srv, 7) {
-		all = append(all, protocol.Comment{Body: body, CreatedAt: "2026-12-29T12:00:00Z"})
+		all = append(all, protocol.Comment{Body: body, CreatedAt: time.Now().UTC().Format(time.RFC3339)})
 	}
 	return waitdate.CurrentAfterWeek(all)
 }
@@ -123,6 +128,10 @@ func TestStateControllerRefusesBeforeAnyWrite(t *testing.T) {
 		change           func(*forgetest.Server)
 	}{
 		{"untrusted login", "write", "not trusted", func(*forgetest.Server) {}},
+		{"active blocker off the board", "admin", "blocked by", func(s *forgetest.Server) {
+			s.BoardNodes = nil
+			s.BlockedBy[7] = []map[string]any{{"number": 5, "state": "open"}}
+		}},
 		{"closed issue", "admin", "#7 is closed", func(s *forgetest.Server) { s.Issues[7]["state"] = "closed" }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -137,5 +146,30 @@ func TestStateControllerRefusesBeforeAnyWrite(t *testing.T) {
 				t.Errorf("writes %v, status sets %v; want none", w, srv.StatusSets)
 			}
 		})
+	}
+}
+
+// Red when a reset that already passed is stored: the tick would start the issue a week early.
+func TestStateControllerDropsAPassedReset(t *testing.T) {
+	stateToml(t, "", true)
+	srv := controllerServer(t, "admin")
+	code, out, errOut := runControllerAt(srv, time.Now().Add(-time.Minute), "7", "--after-week")
+	if code != 0 || !strings.Contains(out, "not measured yet") {
+		t.Fatalf("exit %d, stdout %q, stderr %q", code, out, errOut)
+	}
+	if w, waits := choice(srv); !waits || !w.Reset.IsZero() {
+		t.Errorf("choice = %+v, %v; want one without a reset", w, waits)
+	}
+}
+
+// Red when a wrong number reaches the forge or names another command's usage.
+func TestStateControllerRejectsBadNumber(t *testing.T) {
+	stateToml(t, "", true)
+	srv := controllerServer(t, "admin")
+	for _, nr := range []string{"abc", "0"} {
+		code, _, errOut := runControllerAt(srv, weekEnd, nr)
+		if code != 1 || !strings.Contains(errOut, "controller <nr>") || len(srv.Posts) != 0 {
+			t.Errorf("%s: exit %d, stderr %q, %d writes", nr, code, errOut, len(srv.Posts))
+		}
 	}
 }

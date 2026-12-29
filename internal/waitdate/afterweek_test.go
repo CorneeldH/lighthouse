@@ -31,6 +31,8 @@ func TestAfterWeekWaits(t *testing.T) {
 		{"measured only after the reset", none, reset.Add(time.Hour), next, none, false},
 		{"stale meter after the reset", none, reset.Add(time.Hour), reset, none, false},
 		{"meter from before the choice", none, chosen, chosen.Add(-time.Hour), none, true},
+		{"marker with the reset of the week before", chosen.Add(-time.Minute), chosen.Add(time.Hour), reset, reset, true},
+		{"marker and meter of the week before", chosen.Add(-time.Minute), chosen, chosen.Add(-time.Minute), none, true},
 		{"window reset early", reset, chosen.Add(2 * time.Hour), chosen.Add(week + time.Hour), none, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"strconv"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -37,16 +38,22 @@ func newStateControllerCommand(e *inboxEnv, reset func() time.Time) *cobra.Comma
 			"Exit 1, before any write, when the issue is closed, an active blocker holds it, or the login of the token is not in [dispatch] answer_permissions.",
 		Args: cobra.ExactArgs(1),
 		RunE: func(c *cobra.Command, args []string) error {
-			nr, err := e.start(c, args[0])
-			if err != nil {
-				return err
+			nr, err := strconv.Atoi(args[0])
+			if err != nil || nr < 1 {
+				return &exitError{code: 1, err: fmt.Errorf("%q is not an issue number; usage: %s", args[0], c.UseLine())}
+			}
+			if err := e.cfg(); err != nil {
+				return &exitError{code: forgeExitUsage, err: err}
 			}
 			h := handover{nr: nr, afterWeek: afterWeek, status: statusController, out: c.OutOrStdout()}
 			if withdraw {
 				h.status = issuestate.ToDo
 			}
 			if afterWeek {
-				h.reset = reset()
+				// A reset in the past is a stale cache from just before it: not known.
+				if at := reset(); at.After(time.Now()) {
+					h.reset = at
+				}
 			}
 			if err := h.run(c.Context(), e); err != nil {
 				code := 1
@@ -85,9 +92,11 @@ func (h handover) run(ctx context.Context, e *inboxEnv) error {
 	if err != nil {
 		return err
 	}
-	waiting, err := h.waiting(ctx, e, f)
-	if err != nil {
-		return err
+	waiting := false
+	if !h.afterWeek { // a new choice replaces an earlier one by itself
+		if waiting, err = h.waiting(ctx, e, f); err != nil {
+			return err
+		}
 	}
 	if h.afterWeek {
 		if _, err := f.CreateComment(ctx, h.nr, waitdate.RenderAfterWeek(h.reset)+"\n\n"+afterWeekText(h.reset)); err != nil {
@@ -102,7 +111,7 @@ func (h handover) run(ctx context.Context, e *inboxEnv) error {
 	if err := f.SetStatus(ctx, item, h.status); err != nil {
 		return err
 	}
-	if waiting && !h.afterWeek {
+	if waiting {
 		if _, err := f.CreateComment(ctx, h.nr, waitdate.RenderAfterWeekOff()+"\n\n"+afterWeekOffText); err != nil {
 			return err
 		}
@@ -131,17 +140,40 @@ func (h handover) check(ctx context.Context, e *inboxEnv, f forge.Forge) (item f
 	if issue.State != "open" {
 		return item, false, fmt.Errorf("#%d is %s", h.nr, issue.State)
 	}
-	if item, onBoard, err = f.IssueItem(ctx, h.nr); err != nil || !onBoard {
+	if item, onBoard, err = f.IssueItem(ctx, h.nr); err != nil {
 		return item, onBoard, err
 	}
-	ok, blockers, err := issuestate.MayMoveTo(ctx, f, item, h.status)
+	var blockers []forge.Blocker
+	if onBoard {
+		ok, blockers, err = issuestate.MayMoveTo(ctx, f, item, h.status)
+	} else {
+		ok, blockers, err = h.mayMoveOffBoard(ctx, f)
+	}
 	if err != nil {
-		return item, true, err
+		return item, onBoard, err
 	}
 	if !ok {
-		return item, true, fmt.Errorf("#%d stays put: blocked by %s", h.nr, issuestate.BlockerRefs(blockers, item.Repo))
+		return item, onBoard, fmt.Errorf("#%d stays put: blocked by %s", h.nr, issuestate.BlockerRefs(blockers, item.Repo))
 	}
-	return item, true, nil
+	return item, onBoard, nil
+}
+
+// mayMoveOffBoard is issuestate.MayMoveTo for an issue without a board item: its blockers come
+// from the issue, their status from the board.
+func (h handover) mayMoveOffBoard(ctx context.Context, f forge.Forge) (ok bool, blockers []forge.Blocker, err error) {
+	if !issuestate.GatedStatus(h.status) {
+		return true, nil, nil
+	}
+	bs, err := f.BlockedBy(ctx, h.nr)
+	if err != nil || len(bs) == 0 {
+		return err == nil, nil, err
+	}
+	items, err := f.BoardItems(ctx)
+	if err != nil {
+		return false, nil, err
+	}
+	ok, blockers = issuestate.MayActivate(issuestate.NewBlockerStatus(items).Blockers(bs), issuestate.SoleActiveIn("", nil))
+	return ok, blockers, nil
 }
 
 // waiting reports whether a trusted choice to wait stands on the issue.

@@ -60,8 +60,12 @@ func CurrentAfterWeek(trusted []protocol.Comment) (w AfterWeek, ok bool) {
 // Waits reports whether the week of the choice still runs at now, and until when. measured is the
 // reset of the week window as measured now, zero when it is not measured. until is zero when the
 // issue waits because no reset is known. A window that was reset early (measured lies more than a
-// week after the choice) ends the wait as well.
+// week after the choice) ends the wait as well. A Reset from before the choice came from a stale
+// measurement of the week before it and counts as unknown.
 func (w AfterWeek) Waits(now, measured time.Time) (until time.Time, waits bool) {
+	if !w.Reset.After(w.Since) {
+		w.Reset = time.Time{}
+	}
 	if !w.Reset.IsZero() && !now.Before(w.Reset) {
 		return time.Time{}, false
 	}
