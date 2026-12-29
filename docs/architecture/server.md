@@ -110,7 +110,7 @@ no status of its own; it shows what the tick, triage and the board decide. The p
   on the same checks: `eslint-plugin-jsx-a11y` in the lint run (UI-24); in `design.e2e.ts` axe with the
   five WCAG tags, a keyboard round, a 320 px reflow check and a text-spacing CSS check per tab and theme
   (axe and the keyboard round also at 320 px), proven by a fault-injection self-test; and a vitest check
-  that the live regions announce ([`liveRegions.test.tsx`](../../web/src/components/liveRegions.test.tsx), UI-27). 1.3.1 beyond what axe sees, 2.5.7 and 3.2.6 stay review-only (UI-30). Playwright runs chromium
+  that the live regions announce ([`liveRegions.test.tsx`](../../web/src/components/liveRegions.test.tsx), UI-27). The lint run is cached; [`cache-key.js`](../../web/eslint/cache-key.js) puts a hash of the local plugin and the lockfile in the ESLint `settings`, because ESLint itself keeps stale results when only a plugin changes. 1.3.1 beyond what axe sees, 2.5.7 and 3.2.6 stay review-only (UI-30). Playwright runs chromium
   with `--hide-scrollbars`, so a shift from a classic scrollbar is not seen. UI work is shown in
   screenshots of both themes, `docs/images/ui-*-light.png` and `-dark.png` (the landing is `ui-inbox-*`), made with
   `web/e2e/screenshot.mjs --theme` at 1440 (`--width` sets the viewport). They come from the e2e seed,
