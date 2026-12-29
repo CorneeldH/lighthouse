@@ -35,6 +35,8 @@ paths:
     summary: The installed copy of the pack/node complexity workflow, running on this repo.
   - path: ci/
     summary: The shell and text checks CI runs next to the Go domains (literal lists, no-python, platform tests, tagging).
+  - path: ci/guide-init.sh
+    summary: "The init steps of the agent install guide, run by `guide-init.yml` (see [product](product.md)) on Linux and in Git Bash on Windows."
   - path: docs/developer/
     summary: "Docs for who works on lighthouse: labels, direction, area docs and the process report."
     affects: false
@@ -71,6 +73,7 @@ paths:
 | [.github/workflows/lighthouse-go-complexity.yml](../../.github/workflows/lighthouse-go-complexity.yml) | The installed copy of the pack/go complexity workflow, running on this repo. |
 | [.github/workflows/lighthouse-node-complexity.yml](../../.github/workflows/lighthouse-node-complexity.yml) | The installed copy of the pack/node complexity workflow, running on this repo. |
 | [ci/](../../ci) | The shell and text checks CI runs next to the Go domains (literal lists, no-python, platform tests, tagging). |
+| [ci/guide-init.sh](../../ci/guide-init.sh) | The init steps of the agent install guide, run by `guide-init.yml` (see [product](product.md)) on Linux and in Git Bash on Windows. |
 | [docs/developer/](../developer) | Docs for who works on lighthouse: labels, direction, area docs and the process report. |
 | [changelog.d/](../../changelog.d) | One changelog fragment per PR, assembled into the release notes. |
 
@@ -106,16 +109,13 @@ SHA. A manual merge by a person bypasses it.
   (such as the owner name) in `pack/`; `ci/literal-allowlist.txt` lets through one exact line
   per entry, `<path>:<line text>`. A pack skill that links an absolute docs URL, such as the
   ratchet doc `docs/python-quality.md` in `python-standard`, needs its line there.
-- **Next paragraph.** Every blocking `hook.Block` message ends in a `Next:` paragraph, kept by two
-  tests: `internal/hook/nextparagraph_test.go:TestBlockMessagesEndInNext` reads the source
+- **Next paragraph.** Every blocking `hook.Block` message ends in a `Next:` paragraph, kept by two tests: `internal/hook/nextparagraph_test.go:TestBlockMessagesEndInNext` reads the source
   statically, and `internal/canary/next_test.go:TestEveryBlockingCanaryEndsInNext` (build tag
   `canary`) checks the real message of each blocking canary case.
-- **Loop map.** `ci/loop_roadmap` checks that the roadmap layer of the loop map
-  (`docs/site/data/loop.json`) matches the issues labelled `loop`.
-- **Pins.** `internal/pins` measures each `[pins.*]` upstream and locally; `internal/pins/lane`
-  writes what the weekly lane asks for: a draft PR for a behind skill, file, plugin or tool; an issue
+- **Loop map.** `ci/loop_roadmap` checks that the roadmap layer of the loop map (`docs/site/data/loop.json`) matches the issues labelled `loop`.
+- **Pins.** `internal/pins` measures each `[pins.*]` upstream and locally; `internal/pins/lane` writes what the weekly lane asks for: a draft PR for a behind skill, file, plugin or tool; an issue
   for a conflict or an error; a third track: one check issue per PR of an `integration_check` pin.
-- **Pinned files.** `internal/repopins` is a test-only package that pins workflows, instruction files, pack sources and docs of this repo against each other.
+- **Pinned files.** `internal/repopins` is a test-only package that pins workflows, instruction files, pack sources and docs of this repo against each other. `ci/guide-init.sh`, run by `guide-init.yml` (listed in [product](product.md)), walks the init steps of the agent install guide in a repo that ignores `.claude/` and requires `git check-ignore` to stay silent after the advice.
 - **Architecture docs.** `internal/architecture` generates the blocks of these docs and
   checks the docs against the code (`lighthouse architecture generate` and `check`). It works in every repo: Go packages only with a tracked `go.mod`, areas from the `*.md` of this folder without `[paths] areas`; `factory.md` and the retired planning map count only in the lighthouse repo (package `cmd/lighthouse`).
 - **Test support.** `internal/stubbin` writes fake executables for the PATH of a test, `internal/testpath` gives absolute paths and home directories that behave the same on every platform and keeps the scratchpad directory of a test out of the real home (`RunWithTempCache`, `IsolateCache`), and `e2e` (build tag `e2e`) proves the built binary end to end.
