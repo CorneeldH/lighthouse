@@ -18,6 +18,8 @@ for the commands. `lighthouse level` reads the level and the stand per component
   as before.
 - `on`: the full behaviour. A gate blocks. `worktree-check` blocks on `standard` and `strict` and warns on `light`: its stand stays `on`, its behaviour follows the level.
 
+The `onFailure: "block"` field of a gate (it blocks when the gate times out or fails to start) is written to `.claude/settings.json` only while the hook's stand is `on` and, for `worktree-check`, the level is `standard` or `strict`. Claude Code blocks on it from **2.1.295**; an older version lets the call through.
+
 A skill is only `off` or `on`.
 
 ## What each level skips and why
@@ -43,6 +45,7 @@ The stands come from the `levels.toml` file of each package under `pack/`.
 | Imports gates of the language packs (`go-imports-gate`, `python-imports-gate`, `node-imports-gate`) | on | on | on | They guard the declared imports at every level; what a repository already had when it adopted lighthouse is the [baseline](#the-imports-gate-and-its-baseline), reported and never blocking. | An import that no manifest declares, found only when the build or CI fails. |
 | Complexity gates of the language packs (`go-complexity-gate`, `node-complexity-gate`) | off | on | on | The complexity limit comes after the way of working, like lint. | A function whose complexity grows past the limit without anyone deciding it. |
 | Standard skills of the language packs (`go-standard`, `python-standard`, `shell-standard`) | off | on | on | They follow their hooks: their text describes lint and format hooks that are off on `light`. | A language skill whose rules the agent has not read before it writes code. |
+| Skill `frontend-stack` (node pack) | on | on | on | A first init picks light, and the skill leans on no hook. | A new frontend whose stack is picked again from scratch in every repository. |
 | Skills `start-issue`, `route-issue`, `forge`, `write-pr`, `close-issue`, `write-handoff`, `place-instruction`, `upgrade`, `migrate-memory` | on | on | on | The chain from issue to PR to a closed issue, plus the way up. | Work that starts without the chain of issue, worktree, board status and PR. |
 | Skills `write-issue`, `fix-pr`, `audit-worktrees`, `audit-agent-config`, `test-standard` | off | on | on | Maintenance of the chain. | Issues, PRs and branches that rot, with no skill to repair or audit them. |
 | Skill `demo-video` (demo-video pack) | on | on | on | The one component of the demo-video pack; no level switches it. | A demo video made by hand, with a voice, subtitles and an AI label that nobody can reproduce or check. |

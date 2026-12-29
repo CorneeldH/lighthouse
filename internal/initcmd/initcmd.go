@@ -423,6 +423,9 @@ func applyLevels(o Options, root string, lvFiles map[string]levels.File, desired
 			return nil, nil, err
 		}
 		desired = filterBlockingUnits(desired, resolved)
+		if desired, err = filterOnFailureUnits(desired, lvFiles, resolved); err != nil {
+			return nil, nil, err
+		}
 	}
 	desired = filterBlockUnits(desired, resolved)
 	if !haveLevels {

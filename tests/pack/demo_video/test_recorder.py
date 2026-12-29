@@ -628,10 +628,11 @@ def test_wait_cut_records_moment_not_in_video(tmp_path, browser):
     recorder.record_story(parsed, tmp_path, {"s1": 1.0, "s2": 1.0, "b1": 1.0}, browser)
     data = timeline(tmp_path)
     (cut,) = data["parts"]["a"]["cuts"]
-    # Wall-clock time only grows on a busy runner: a lower bound is exact, an upper bound is not.
-    assert cut[1] - cut[0] >= 3.0
+    # Wall-clock time only grows on a busy runner: a lower bound holds, an upper bound does not.
+    # The browser timer may fire a millisecond early (CI measured 2.999999 s), so 50 ms of slack.
+    assert cut[1] - cut[0] >= 3.0 - 0.05
     # The cut is real time: it counts in the duration of the part, not in the video.
-    assert data["parts"]["a"]["elapsed"] >= 3.0 + 1.5 + 1.5
+    assert data["parts"]["a"]["elapsed"] >= 3.0 + 1.5 + 1.5 - 0.05
     assert data["cut"] is True
     # The cut splits the step video in two segments, in order; the cut itself is in neither.
     s2 = data["parts"]["a"]["steps"]["s2"]

@@ -14,6 +14,7 @@ import (
 
 	"github.com/CorneeldH/lighthouse/internal/config"
 	"github.com/CorneeldH/lighthouse/internal/levels"
+	"github.com/CorneeldH/lighthouse/internal/orderedjson"
 	"github.com/CorneeldH/lighthouse/internal/packs"
 )
 
@@ -305,6 +306,47 @@ func filterBlockingUnits(units []packs.Unit, r levels.Resolved) []packs.Unit {
 		out[i] = u
 	}
 	return out
+}
+
+// dropOnFailure removes onFailure from the registration of a hook unit and recomputes its
+// content; a unit without the field is returned as it is.
+func dropOnFailure(u packs.Unit) (packs.Unit, error) {
+	if _, has := u.Hook.Entry.Get("onFailure"); !has {
+		return u, nil
+	}
+	u.Hook.Entry.Delete("onFailure")
+	content, err := orderedjson.Canonical(u.Hook.Entry)
+	if err != nil {
+		return u, err
+	}
+	u.Content = content
+	return u, nil
+}
+
+// filterOnFailureUnits removes onFailure from every hook registration that does not block at
+// this stand and level: a component whose stand is not on, or one that only warns at this
+// level. A base hook is not a component and keeps the field. It only removes, and the unit
+// ID does not change, so an upgrade rewrites the entry in place.
+func filterOnFailureUnits(units []packs.Unit, files map[string]levels.File, r levels.Resolved) ([]packs.Unit, error) {
+	out := make([]packs.Unit, len(units))
+	for i, u := range units {
+		f, has := files[u.Package]
+		if u.Kind != packs.KindHook || u.Hook == nil || !has {
+			out[i] = u
+			continue
+		}
+		name, base, err := packs.Component(u, f)
+		if err != nil {
+			return nil, err
+		}
+		if !base && (r.Stand(name) != levels.StandOn || levels.WarnsOnly(r.Level, name)) {
+			if u, err = dropOnFailure(u); err != nil {
+				return nil, err
+			}
+		}
+		out[i] = u
+	}
+	return out, nil
 }
 
 // CheckLevel is what `lighthouse level` shares with init: it validates level and the

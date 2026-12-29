@@ -182,6 +182,9 @@ SHA. A manual merge by a person bypasses it.
   `e2e/cleanenv_test.go:TestCleanEnvDropsCodexHome`. A hook test runs the command that
   `init` registers in `.claude/settings.json`, not the script path,
   `e2e/registrations_test.go:TestHookRegistrations`.
+- `TestHookRegistrations` pins per registration its `timeout` and its `onFailure` field, and a registration outside the table must
+  carry no `onFailure`; a hook that gains or loses `"block"` by accident turns it red,
+  `e2e/registrations_test.go:TestHookRegistrations`.
 - A missing tool in CI is never a silent skip: `needTool` (`e2e/hookkit_test.go`) fails when `CI`
   is set (no test yet).
 - Go packages are listed with `GOOS=linux go list -tags e2e`, so the output is the same on every

@@ -295,6 +295,12 @@ of shell, so one chain works on GitHub and GitLab and the scripts can be tested.
 - `bash-write-check` spends its deadline per file, not per gate: a file whose first gate started gets all its gates, so a post under time
   pressure judges one whole file and the next post moves on; a per-gate check left the first file `pending` forever,
   `internal/bashwrites/post_test.go:TestDeadlineMakesProgressOverManyFiles`.
+- The gates (`main-commit-gate`, `no-verify-check`, `commit-test-gate pre`, `pr-create-gate`, `workflow-push-gate`, `memory-gate`,
+  `worktree-check`) carry `"onFailure": "block"`: a gate that times out or fails to start blocks, from Claude Code **2.1.295** (older
+  lets the call through), `e2e/registrations_test.go:TestHookRegistrations`. Init keeps it per stand and level ([init](init.md)).
+- `bash-write-check pre` has `timeout` 15 s, no `onFailure`, and a `preDeadline` of 12 s. `post` blocks with `COULD NOT CHECK` when `pre`
+  left no marker and no ledger row, unless the call creates the root (`createsRoot`), `internal/bashwrites/post_test.go:TestPostBlocksWhenNoMarkerAndNoLedgerRow`.
+- `check-hooks` runs `pre` before `post`; a `timed out` line names a busy machine, `internal/hookcheck/smoke_test.go:TestSmokeRunsPreBeforeBashWritePost`.
 - A Stop check (`go-check`, `ty-check`) skips a checkout only when the turn provably touched no path of its domain; in doubt (no readable
   prompt timestamp, a failing git call, a path with a newline or tab) the root counts as touched. Accepted gaps: a dirty path from an
   earlier turn and a Bash write to an ignored file do not count, `internal/turnroots/turnroots_test.go:TestClassifyDoubtHasNoFiles`.

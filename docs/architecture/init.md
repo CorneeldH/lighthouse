@@ -232,6 +232,11 @@ uses (`lighthouse.toml`, `host.toml`).
   `internal/initcmd/levels_test.go:TestLevelsNeverChangePermissions`.
 - `worktree-check` is on the `blocking` list at `standard` and `strict`, not at `light`,
   `internal/initcmd/levels_test.go:TestBlockingHoldsWorktreeCheckFromStandard`.
+- `filterOnFailureUnits` runs after `filterBlockingUnits` in `applyLevels`: a hook entry keeps `"onFailure": "block"` only when its
+  stand is `on` and the level does not make it warn only (`levels.WarnsOnly`, as `worktree-check` at `light`); otherwise init strips
+  it. A level switch or `--upgrade` adds or removes the field in `.claude/settings.json`,
+  `internal/initcmd/levels_test.go:TestOnFailureSwitchRoundTrip` and `TestUpgradeAddsOnFailureToExistingInstall`. Claude Code blocks on it
+  from **2.1.295** (default hook timeout 600 s).
 - `worktree-check` reads its level from the session's `components.toml`, and a missing one counts
   as strict, `internal/hooks/worktreecheck_test.go:TestWorktreeCheckWithoutComponentsFileBlocks`;
   what the hook blocks and leaves free is a [core](core.md) invariant.

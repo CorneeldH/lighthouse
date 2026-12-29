@@ -920,3 +920,161 @@ func TestInitWritesBlockingPerLevel(t *testing.T) {
 		t.Errorf("without levels blocking = %q", got)
 	}
 }
+
+const (
+	noOnFailure     = ""
+	hooksJSONPath   = "core/hooks/hooks.json"
+	levelsTOMLPath  = "core/levels.toml"
+	eventPreToolUse = "PreToolUse"
+	keyCommand      = "command"
+	hookWorktree    = "worktree-check"
+	hookMemory      = "memory-gate"
+	blockValue      = "block"
+	keyOnFailure    = "onFailure"
+)
+
+// onFailureHooks is the PreToolUse hooks of onFailurePacks; field is `, "onFailure": "block"`
+// or empty.
+func onFailureHooks(field string) string {
+	entry := func(name string) string {
+		return `{"type": "command", "command": "${CLAUDE_PLUGIN_ROOT}/hooks/run.sh ` + name + `", "timeout": 15` + field + `}`
+	}
+	return `{"hooks": {"PreToolUse": [{"matcher": "Bash", "hooks": [` +
+		entry("main-commit-gate") + "," + entry(hookMemory) + "," + entry(hookWorktree) + `]}]}}`
+}
+
+// onFailurePacks is levelPacks with three PreToolUse hooks that carry onFailure when
+// withField: main-commit-gate (on at every level), memory-gate (log at light) and
+// worktree-check (on, but warn-only at light).
+func onFailurePacks(withField bool) fstest.MapFS {
+	field := ""
+	if withField {
+		field = `, "onFailure": "block"`
+	}
+	m := levelPacks()
+	m[hooksJSONPath] = file(onFailureHooks(field))
+	toml := strings.Replace(levelsToml, `on = ["main-commit-gate",`, `on = ["main-commit-gate", "worktree-check",`, 1)
+	m[levelsTOMLPath] = file(strings.Replace(toml, "[light.components]\n", "[light.components]\nmemory-gate = \"log\"\n", 1))
+	return m
+}
+
+// onFailureOf returns the onFailure value of the installed registration of hook, and whether
+// the registration was found.
+func onFailureOf(t *testing.T, root, hook string) (value string, found bool) {
+	t.Helper()
+	var s struct {
+		Hooks map[string][]struct {
+			Hooks []map[string]any `json:"hooks"`
+		} `json:"hooks"`
+	}
+	if err := json.Unmarshal([]byte(read(t, root, ".claude/settings.json")), &s); err != nil {
+		t.Fatal(err)
+	}
+	for _, g := range s.Hooks[eventPreToolUse] {
+		for _, h := range g.Hooks {
+			if cmd, _ := h[keyCommand].(string); strings.HasSuffix(cmd, "run.sh "+hook) {
+				v, _ := h[keyOnFailure].(string)
+				return v, true
+			}
+		}
+	}
+	return "", false
+}
+
+// initOnFailure runs init at level with the onFailure pack; upgrade is false for a first init.
+func initOnFailure(t *testing.T, root, level string, withField, upgrade bool, now func() time.Time) result {
+	t.Helper()
+	if !upgrade {
+		write(t, root, "lighthouse.toml", "level = \""+level+"\"\n")
+	}
+	r := run(t, root, "", func(o *Options) {
+		o.Packs = onFailurePacks(withField)
+		o.Yes, o.Upgrade, o.Level, o.Now = true, upgrade, level, now
+	})
+	if r.code != 0 {
+		t.Fatalf("code %d: %s %s", r.code, r.out, r.err)
+	}
+	return r
+}
+
+// Red if filterOnFailureUnits starts dropping onFailure from a hook whose stand is on.
+// Red if filterOnFailureUnits keeps onFailure on a log hook or on a hook that warns only at
+// this level; red if it drops it where the hook blocks.
+func TestOnFailureFollowsStandAndLevel(t *testing.T) {
+	cases := []struct {
+		name, level, hook string
+		want              string
+	}{
+		{"TestOnFailureKeptWhenStandOn", "light", "main-commit-gate", blockValue},
+		{"TestOnFailureDroppedWhenStandLog", "light", hookMemory, ""},
+		{"TestOnFailureDroppedForWorktreeCheckAtLight", "light", hookWorktree, ""},
+		{"TestOnFailureKeptForWorktreeCheckAtStandard", "standard", hookWorktree, blockValue},
+		{"memory-gate on at standard", "standard", hookMemory, blockValue},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			root := newRepo(t)
+			initOnFailure(t, root, c.level, true, false, nil)
+			got, found := onFailureOf(t, root, c.hook)
+			if !found || got != c.want {
+				t.Errorf("onFailure of %s at %s = %q (found %v), want %q", c.hook, c.level, got, found, c.want)
+			}
+		})
+	}
+}
+
+// Red if an upgrade stops adding onFailure to a registration installed without it, or
+// touches the project's own hook or the timeout next to it.
+func TestUpgradeAddsOnFailureToExistingInstall(t *testing.T) {
+	root := newRepo(t)
+	const project = `{"hooks": {"PreToolUse": [{"matcher": "Bash", "hooks": [{"type": "command", "command": "./mine.sh", "timeout": 3}]}]}}` + "\n"
+	write(t, root, ".claude/settings.json", project)
+	initOnFailure(t, root, "standard", false, false, nil)
+	if v, found := onFailureOf(t, root, hookWorktree); !found || v != noOnFailure {
+		t.Fatalf("precondition: onFailure = %q, found %v", v, found)
+	}
+	initOnFailure(t, root, "standard", true, true, nil)
+	if v, _ := onFailureOf(t, root, hookWorktree); v != blockValue {
+		t.Errorf("onFailure after upgrade = %q, want block", v)
+	}
+	settings := read(t, root, ".claude/settings.json")
+	for _, want := range []string{`"command": "./mine.sh"`, `"timeout": 3`, `"timeout": 15`} {
+		if !strings.Contains(settings, want) {
+			t.Errorf("settings.json lost %s:\n%s", want, settings)
+		}
+	}
+	if strings.Count(settings, keyOnFailure) != 3 {
+		t.Errorf("want onFailure on the three pack hooks only:\n%s", settings)
+	}
+}
+
+// Red if the onFailure filtering makes a second upgrade rewrite settings.json.
+func TestSecondUpgradeIsNoChanges(t *testing.T) {
+	root := newRepo(t)
+	initOnFailure(t, root, "light", true, false, nil)
+	if r := initOnFailure(t, root, "light", true, true, nil); r.out != noChanges {
+		t.Errorf("second upgrade out = %q, want No changes.", r.out)
+	}
+}
+
+// Red if onFailure does not leave memory-gate and worktree-check on a switch to light, or
+// does not come back on the way up, or the way back is not byte-identical.
+func TestOnFailureSwitchRoundTrip(t *testing.T) {
+	root := newRepo(t)
+	now := ticking()
+	initOnFailure(t, root, "standard", true, false, now)
+	start := read(t, root, ".claude/settings.json")
+	initOnFailure(t, root, "light", true, true, now)
+	for _, hook := range []string{hookMemory, hookWorktree} {
+		if v, found := onFailureOf(t, root, hook); !found || v != noOnFailure {
+			t.Errorf("at light %s onFailure = %q, found %v, want none", hook, v, found)
+		}
+	}
+	initOnFailure(t, root, "standard", true, true, now)
+	if got := read(t, root, ".claude/settings.json"); got != start {
+		t.Errorf("settings.json differs after the round trip:\n%s\n---\n%s", start, got)
+	}
+	if r := initOnFailure(t, root, "standard", true, true, now); r.out != noChanges {
+		t.Errorf("out = %q, want No changes.", r.out)
+	}
+}

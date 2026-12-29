@@ -254,6 +254,7 @@ registered hook once in a smoketest. Every line is `ok` or `FAIL` with its remed
 | `hook not registered` | A hook of the pack is missing from `.claude/settings.json` | `lighthouse init --upgrade` |
 | `disableAllHooks is true` | No hook runs | Remove that line from the settings file it names |
 | a hook line with a verdict | The hook failed its smoketest | Fix what the line says; `lighthouse init --upgrade` reinstalls the hooks |
+| `timed out after …` | The hook did not finish in its timeout (default 600 s) | Run it again: a busy machine or slow disk can cause this, a reinstall does not help. A gate that is too late blocks from Claude Code 2.1.295 when its entry has `onFailure: "block"`; an older version lets the call through |
 
 Git Bash matters only on Windows; see [getting-started.md](getting-started.md#windows) for
 the three Windows routes.
