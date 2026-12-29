@@ -30,7 +30,7 @@ func scratchEnv(t *testing.T, tmpfsRoot string, vars map[string]string) (tickEnv
 	mounts := filepath.Join(t.TempDir(), "mountinfo")
 	body := "26 1 8:1 / / rw - ext4 /dev/sda1 rw\n"
 	if tmpfsRoot != "" {
-		body += fmt.Sprintf("40 26 0:30 / %s rw - tmpfs tmpfs rw\n", tmpfsRoot)
+		body += fmt.Sprintf("40 26 0:30 / %s rw - tmpfs tmpfs rw\n", mountinfoPath(t, tmpfsRoot))
 	}
 	if err := os.WriteFile(mounts, []byte(body), 0o644); err != nil {
 		t.Fatal(err)
@@ -44,6 +44,17 @@ func scratchEnv(t *testing.T, tmpfsRoot string, vars map[string]string) (tickEnv
 	}
 	return tickEnv{Getenv: func(k string) string { return all[k] }, MountInfo: mounts,
 		ProcRoot: proc}, home
+}
+
+// mountinfoPath is path as the kernel writes it in mountinfo: symlinks resolved, and a backslash
+// or a space as an octal escape. The temp directory of CI has all three.
+func mountinfoPath(t *testing.T, path string) string {
+	t.Helper()
+	real, err := filepath.EvalSymlinks(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return strings.NewReplacer(`\`, `\134`, " ", `\040`).Replace(real)
 }
 
 func writeClaudeSettings(t *testing.T, home, body string) {
