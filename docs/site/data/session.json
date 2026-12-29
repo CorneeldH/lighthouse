@@ -1127,6 +1127,25 @@
       "without": "Weakened tests go unnoticed in the level log.",
       "status": "works",
       "source": "https://github.com/CorneeldH/lighthouse/blob/main/internal/hooks/testweakeningcheck.go"
+    },
+    {
+      "id": "frontend-stack",
+      "catalog": "skill:frontend-stack",
+      "phase": "tool-call",
+      "row": 1,
+      "kind": "lighthouse",
+      "trigger": "description",
+      "label": "frontend-stack",
+      "what": "The stack for a new frontend (React, TypeScript, Vite, TanStack Router and Query, shadcn/ui, pnpm, Biome, a client generated from OpenAPI), and where state belongs.",
+      "how": [
+        "It applies only to a new frontend and yields to the stack a repository already has.",
+        "It names one choice per part (router, server data, UI, package manager, linter), so none is picked on the spot.",
+        "It says where state belongs (query cache, URL, local) and generates the backend client from the OpenAPI contract."
+      ],
+      "when": "When starting a new frontend or web app, or choosing its framework, router, data fetching, UI library, package manager or linter.",
+      "without": "Every new frontend starts with a stack the agent picks on the spot.",
+      "status": "works",
+      "source": "https://github.com/CorneeldH/lighthouse/blob/main/pack/node/skills/frontend-stack"
     }
   ],
   "handoffs": [],
@@ -1137,6 +1156,7 @@
       "chips": [
         "bash-write-check-pre",
         "go-standard",
+        "frontend-stack",
         "python-standard",
         "shell-standard",
         "code-language-check",

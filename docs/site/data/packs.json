@@ -239,8 +239,12 @@
     "detect": [
       "**/package.json"
     ],
-    "skills": [],
-    "standard_skills": [],
+    "skills": [
+      "frontend-stack"
+    ],
+    "standard_skills": [
+      "frontend-stack"
+    ],
     "agents": [],
     "workflows": [
       "node-complexity"

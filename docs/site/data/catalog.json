@@ -965,6 +965,16 @@
       },
       "what": "Checks the tracked files of a repo for references that must not be committed: patterns from a config in the repo plus a per-repo list of names kept outside it. Prints path, line and kind, never a value.",
       "why": "Without it a host, home path or client name slips into a public repo unnoticed, and review is the only guard."
+    },
+    {
+      "id": "skill:frontend-stack",
+      "kind": "skill",
+      "status": "works",
+      "ref": {
+        "path": "pack/node/skills/frontend-stack"
+      },
+      "what": "Use when starting a new frontend or web app in a repository, or choosing its framework, router, data fetching, UI library, package manager or linter, before the first file or scaffold command. Also when deciding where state belongs or how such a frontend calls the backend. NOT for converting an existing frontend to another stack, and not for what a good test is (use lighthouse-test-standard).",
+      "why": "Without it every new frontend starts with a stack the agent picks on the spot."
     }
   ]
 }
