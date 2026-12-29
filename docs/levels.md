@@ -18,6 +18,8 @@ for the commands. `lighthouse level` reads the level and the stand per component
   as before.
 - `on`: the full behaviour. A gate blocks. `worktree-check` blocks on `standard` and `strict` and warns on `light`: its stand stays `on`, its behaviour follows the level.
 
+The `onFailure: "block"` field of a hook (a gate that runs out of time or fails to start blocks instead of letting the call through) follows the stand: it stays in `.claude/settings.json` only for a hook on `on`, and `worktree-check` on `light` does not get it, because there it only warns. Claude Code blocks on it from **2.1.295**; an older version lets the call through. The default hook timeout is 600 s.
+
 A skill is only `off` or `on`.
 
 ## What each level skips and why
