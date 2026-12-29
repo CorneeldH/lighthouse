@@ -2721,10 +2721,11 @@ falen (`scratchHousekeeping` in `internal/cli/tick_scratch.go`).
   `/proc/self/mountinfo`. Kan hij het niet vaststellen, dan zwijgt hij.
 - **Opruimen.** Van een beëindigde sessie, interactief of een controller-run, verdwijnen de mappen onder
   `scratch.Dir` als er 3 dagen niets in wijzigde (`scratch.Clean`). Een fout is één regel
-  `lighthouse: scratch:`; verder is het stil.
+  `lighthouse: scratch:`. Blijft een oude sessie staan omdat niet vast te stellen is of ze loopt, dan zegt
+  `lighthouse: scratch: kept <n> old session(s): cannot tell whether they still run` dat. Verder is het stil.
 
-**Welke mappen bij een sessie horen.** Claude Code 2.1.358 maakt er per sessie twee onder `claude-<uid>`:
-`-<project>/<sessie-id>` en `s/<kort id>`, met in de tweede de `scratchpad`. Het korte id is een hash van het
+**Welke mappen bij een sessie horen.** Claude Code 2.1.358 maakt er per sessie een of twee onder `claude-<uid>`:
+`-<project>/<sessie-id>`, en meestal `s/<kort id>` met daarin de `scratchpad`. Het korte id is een hash van het
 sessie-id (`shortID` in `internal/scratch/session.go`; gemeten, niet gedocumenteerd door Claude Code). De
 opruimer neemt de sessie-id's uit de projectmappen en uit de transcripten (`projects/*/<sessie-id>.jsonl`)
 en zoekt daar de korte id's bij. Een kort id zonder bekende sessie blijft staan, dus een versie die anders
@@ -2736,8 +2737,8 @@ de hele sessie.
 
 | Uitkomst | Wanneer | Gevolg |
 |---|---|---|
-| loopt | een proces is geregistreerd met het sessie-id, noemt het op de opdrachtregel of heeft een bestand in een van de mappen open | blijft staan, hoe oud ook |
-| onbekend | niet lopend, maar er draait een Claude Code-proces waarvan de sessie niet vast te stellen is, of `/proc` is niet leesbaar | blijft staan |
+| loopt | een proces is geregistreerd met het sessie-id, noemt het op de opdrachtregel, of heeft een bestand of zijn werkmap in een van de mappen; ook als daar iets gemount is | blijft staan, hoe oud ook |
+| onbekend | niet lopend, maar er draait een Claude Code-proces waarvan de sessie niet vast te stellen is (ook een niet geregistreerd proces, zoals in een container, dat in hetzelfde project na een `/clear` deze sessie kan draaien), of `/proc` is niet leesbaar | blijft staan |
 | beëindigd | geen van beide | weg na 3 dagen zonder wijziging |
 
 Symlinks worden niet gevolgd of verwijderd, niets buiten `scratch.Dir` wordt geraakt, en andere mappen van

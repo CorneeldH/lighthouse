@@ -35,8 +35,15 @@ func scratchEnv(t *testing.T, tmpfsRoot string, vars map[string]string) (tickEnv
 	if err := os.WriteFile(mounts, []byte(body), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	proc := t.TempDir()
+	if err := os.Mkdir(filepath.Join(proc, "self"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(proc, "self", "mountinfo"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
 	return tickEnv{Getenv: func(k string) string { return all[k] }, MountInfo: mounts,
-		ProcRoot: t.TempDir()}, home
+		ProcRoot: proc}, home
 }
 
 func writeClaudeSettings(t *testing.T, home, body string) {
@@ -218,6 +225,22 @@ func TestCleanScratch_ReadsClaudeConfigDir(t *testing.T) {
 	}
 	if errOut.Len() != 0 {
 		t.Errorf("errOut = %q, want quiet", errOut.String())
+	}
+}
+
+func TestCleanScratch_SaysWhenItCannotTell(t *testing.T) {
+	env, _ := scratchEnv(t, "", nil)
+	now := time.Date(2026, 12, 27, 12, 0, 0, 0, time.UTC)
+	env.Now = func() time.Time { return now }
+	env.ProcRoot = filepath.Join(env.ProcRoot, "missing")
+	dir := scratchSession(t, env, now, scratchOldSID, 5*24*time.Hour)
+	var errOut bytes.Buffer
+	cleanScratch(env, &errOut)
+	if want := "lighthouse: scratch: kept 1 old session(s): cannot tell whether they still run\n"; errOut.String() != want {
+		t.Errorf("errOut = %q, want %q", errOut.String(), want)
+	}
+	if _, err := os.Stat(dir); err != nil {
+		t.Errorf("session of unknown liveness: %v, want kept", err)
 	}
 }
 

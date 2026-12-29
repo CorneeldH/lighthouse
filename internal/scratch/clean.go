@@ -36,12 +36,9 @@ func Clean(root string, maxAge time.Duration, now time.Time, known []string, liv
 		return nil, err
 	}
 	all, err := sessions(root, known)
-	if err != nil {
-		return nil, err
-	}
 	cutoff := now.Add(-maxAge)
 	var removed []string
-	var errs []error
+	errs := []error{err}
 	for _, s := range all {
 		gone, err := removeIfOld(root, s, cutoff, live)
 		removed = append(removed, gone...)
@@ -106,8 +103,8 @@ func removeIfOld(root string, s Session, cutoff time.Time, live LiveFunc) ([]str
 	return removed, nil
 }
 
-// removeTree removes dir. Read-only directories inside it (a Go module cache has them) are made
-// writable when the first attempt fails.
+// removeTree removes dir. Directories inside it that are read-only (a Go module cache has them) or
+// unreadable are opened up when the first attempt fails.
 func removeTree(dir string) error {
 	if os.RemoveAll(dir) == nil {
 		return nil
@@ -133,9 +130,13 @@ func insideRoot(root, path string) bool {
 var errNewer = errors.New("newer entry found")
 
 // hasNewer reports whether any entry under dir (dir included) has an mtime after cutoff. It
-// stops at the first one and does not follow symlinks.
+// stops at the first one and does not follow symlinks. A directory that cannot be read counts with
+// its own mtime: removeTree makes it readable.
 func hasNewer(dir string, cutoff time.Time) (bool, error) {
 	err := filepath.WalkDir(dir, func(_ string, d fs.DirEntry, err error) error {
+		if d != nil && errors.Is(err, fs.ErrPermission) {
+			return fs.SkipDir
+		}
 		if err != nil {
 			return err
 		}

@@ -381,3 +381,35 @@ func TestTranscriptIDs(t *testing.T) {
 		t.Errorf("TranscriptIDs without projects = %v, want none", got)
 	}
 }
+
+func TestClean_UnreadableDirDoesNotStopOthers(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root ignores directory permissions")
+	}
+	for _, unreadable := range []string{"claude-0", filepath.Join("claude-1000", "-hidden")} {
+		t.Run(unreadable, func(t *testing.T) {
+			root := t.TempDir()
+			s := mkSession(t, root, sid1, 10*24*time.Hour)
+			hidden := filepath.Join(root, unreadable)
+			if err := os.Mkdir(hidden, 0); err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = os.Chmod(hidden, 0o700) })
+			if _, err := Clean(root, term, cleanNow, nil, dead); err == nil || exists(s) {
+				t.Fatalf("err=%v exists=%v, want an error and the readable session removed", err, exists(s))
+			}
+		})
+	}
+}
+
+func TestClean_UnreadableDirInSessionRemoved(t *testing.T) {
+	root := t.TempDir()
+	s := mkSession(t, root, sid1, 10*24*time.Hour)
+	if err := os.Chmod(filepath.Join(s, "scratchpad"), 0); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(filepath.Join(s, "scratchpad"), 0o700) })
+	if _, err := Clean(root, term, cleanNow, nil, dead); err != nil || exists(s) {
+		t.Fatalf("err=%v exists=%v, want the session removed", err, exists(s))
+	}
+}

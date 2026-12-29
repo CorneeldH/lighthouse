@@ -3,6 +3,7 @@ package scratch
 import (
 	"crypto/sha256"
 	"encoding/binary"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -63,33 +64,27 @@ func TranscriptIDs(configDir string) []string {
 
 // sessions lists the sessions under root with their directories, real directories at every
 // level: claude-<uid>/<project>/<session id> and claude-<uid>/s/<short id>. A short id is only
-// taken when it belongs to a session id from a project directory or from known.
+// taken when it belongs to a session id from a project directory or from known. A directory that
+// cannot be read is left out and its error joined, next to the sessions of the others.
 func sessions(root string, known []string) ([]Session, error) {
 	users, err := subdirs(root, func(n string) bool { return strings.HasPrefix(n, userPrefix) })
 	if err != nil {
 		return nil, err
 	}
 	var out []Session
+	var errs []error
 	for _, user := range users {
 		found, err := userSessions(user, known)
-		if err != nil {
-			return nil, err
-		}
 		out = append(out, found...)
+		errs = append(errs, err)
 	}
-	return out, nil
+	return out, errors.Join(errs...)
 }
 
 // userSessions lists the sessions under one claude-<uid> directory.
 func userSessions(user string, known []string) ([]Session, error) {
-	ids, projectDirs, err := projectSessions(user)
-	if err != nil {
-		return nil, err
-	}
-	short, err := shortDirs(user)
-	if err != nil {
-		return nil, err
-	}
+	ids, projectDirs, projectErr := projectSessions(user)
+	short, shortErr := shortDirs(user)
 	var out []Session
 	seen := map[string]bool{}
 	for _, id := range append(ids, known...) {
@@ -105,7 +100,7 @@ func userSessions(user string, known []string) ([]Session, error) {
 			out = append(out, Session{ID: id, Dirs: dirs})
 		}
 	}
-	return out, nil
+	return out, errors.Join(projectErr, shortErr)
 }
 
 // projectSessions returns the session ids in the project directories of user, in directory
@@ -116,19 +111,18 @@ func projectSessions(user string) ([]string, map[string][]string, error) {
 		return nil, nil, err
 	}
 	var ids []string
+	var errs []error
 	dirs := map[string][]string{}
 	for _, project := range projects {
 		found, err := subdirs(project, sessionIDPattern.MatchString)
-		if err != nil {
-			return nil, nil, err
-		}
+		errs = append(errs, err)
 		for _, dir := range found {
 			id := filepath.Base(dir)
 			ids = append(ids, id)
 			dirs[id] = append(dirs[id], dir)
 		}
 	}
-	return ids, dirs, nil
+	return ids, dirs, errors.Join(errs...)
 }
 
 // shortDirs maps the short ids of user to their directories; none without an s directory.

@@ -23,12 +23,13 @@ const snapshotAge = time.Second
 // Code keeps <pid>.json with the session id of every running session of the user, interactive or
 // not (normally ~/.claude/sessions).
 //
-// A session is Alive when a process holds an open fd in one of its directories, names its id on
-// the command line, or is registered with its id. It is Dead when none does and every running
-// Claude Code process is known to run another session. One Claude Code process whose session
-// cannot be told makes every session that is not Alive Unknown, as does an unreadable procRoot,
-// so Clean keeps the directories. The answer is at most snapshotAge old, so a session that
-// resumed during a long clean is seen.
+// A session is Alive when a process is registered with its id or names it on the command line, or
+// when one of its directories is in use: a process has an open fd or its working directory there,
+// or something is mounted there (a removal would go through the mount). It is Dead when none
+// holds and every running Claude Code process is known to run another session. One Claude Code
+// process whose session cannot be told makes every session that is not Alive Unknown, as does an
+// unreadable procRoot, so Clean keeps the directories. The answer is at most snapshotAge old, so
+// a session that resumed during a long clean is seen.
 func ProcLiveness(procRoot, sessionsDir string) LiveFunc {
 	var snap snapshot
 	var taken time.Time
@@ -44,28 +45,36 @@ func ProcLiveness(procRoot, sessionsDir string) LiveFunc {
 // snapshot is what one reading of /proc says about the running sessions.
 type snapshot struct {
 	ids       map[string]bool // every session id that a process runs
+	unsure    []string        // the ids that only a command line gives: a /clear may have changed them
 	processes []process
-	fds       []string // the targets of the open fds, of all processes together
+	inUse     []string // open fds and working directories of all processes, and the mount points
 	undecided bool     // a Claude Code process runs a session that cannot be told, or /proc is unreadable
 }
 
 func takeSnapshot(procRoot, sessionsDir string) snapshot {
 	s := snapshot{ids: map[string]bool{}}
 	pids, err := procPIDs(procRoot)
-	if err != nil {
+	mounts, mountErr := mountPoints(filepath.Join(procRoot, "self", "mountinfo"))
+	if err != nil || mountErr != nil {
 		s.undecided = true
 		return s
 	}
+	s.inUse = mounts
 	for _, pid := range pids {
 		p, ok := readProcess(procRoot, pid)
 		if !ok {
 			continue
 		}
 		s.processes = append(s.processes, p)
-		s.fds = append(s.fds, fdTargets(filepath.Join(procRoot, pid, "fd"))...)
-		if id := p.sessionID(sessionsDir); id != "" {
+		s.inUse = append(s.inUse, openPaths(filepath.Join(procRoot, pid))...)
+		id, registered := p.sessionID(sessionsDir)
+		switch {
+		case id != "":
 			s.ids[id] = true
-		} else if p.runsSession() {
+			if !registered {
+				s.unsure = append(s.unsure, id)
+			}
+		case p.runsSession():
 			s.undecided = true
 		}
 	}
@@ -80,13 +89,27 @@ func (s snapshot) liveness(session Session) Liveness {
 	for _, d := range session.Dirs {
 		dirs = append(dirs, dirForms(d)...)
 	}
-	if slices.ContainsFunc(s.fds, func(target string) bool { return insideAny(target, dirs) }) {
+	if slices.ContainsFunc(s.inUse, func(target string) bool { return insideAny(target, dirs) }) {
 		return Alive
 	}
-	if s.undecided {
+	if s.undecided || s.maybeCleared(session) {
 		return Unknown
 	}
 	return Dead
+}
+
+// maybeCleared reports whether session may be what an unregistered process (one in a container)
+// runs after a /clear: the new session keeps the project, so it lies next to the one that the
+// command line names.
+func (s snapshot) maybeCleared(session Session) bool {
+	for _, dir := range session.Dirs {
+		for _, id := range s.unsure {
+			if _, err := os.Lstat(filepath.Join(filepath.Dir(dir), id)); err == nil {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // procPIDs lists the numeric entries of procRoot.
@@ -147,9 +170,9 @@ func gone(err error) bool {
 	return errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ESRCH)
 }
 
-// sessionID is the session p runs, "" when it cannot be told. The registration of Claude Code
-// goes first: it follows a /clear, which the command line does not.
-func (p process) sessionID(sessionsDir string) string {
+// sessionID is the session p runs, "" when it cannot be told, and whether p is registered. The
+// registration of Claude Code goes first: it follows a /clear, which the command line does not.
+func (p process) sessionID(sessionsDir string) (id string, registered bool) {
 	raw, err := os.ReadFile(filepath.Join(sessionsDir, p.pid+".json"))
 	var reg struct {
 		SessionID string `json:"sessionId"`
@@ -157,13 +180,13 @@ func (p process) sessionID(sessionsDir string) string {
 	}
 	// The start time tells a registration left by a crash from one of the process that has its pid now.
 	if err == nil && json.Unmarshal(raw, &reg) == nil && reg.ProcStart == p.start && p.start != "" {
-		return reg.SessionID
+		return reg.SessionID, true
 	}
 	// A fork gets a new id that is not on the command line.
 	if slices.Contains(p.args, "--fork-session") {
-		return ""
+		return "", false
 	}
-	return sessionArg(p.args)
+	return sessionArg(p.args), false
 }
 
 // sessionArg is the session id that args gives with --session-id or --resume, or "".
@@ -195,34 +218,55 @@ func (p process) names(id string) bool {
 var bundledTools = []string{"ugrep", "bfs", "rg"}
 
 // runsSession reports whether p may be a Claude Code session: a claude binary, or node with the
-// package of Claude Code. A search tool of the binary is none, and neither is a remote-control
-// server: each session it starts is a process of its own. A process that cannot be read may be one.
+// package of Claude Code. A search tool of the binary is none, and neither is an MCP or
+// remote-control server: each session the latter starts is a process of its own. A process that
+// cannot be read may be one.
 func (p process) runsSession() bool {
 	if p.unreadable {
 		return true
 	}
 	name := filepath.Base(p.args[0])
-	if slices.Contains(bundledTools, name) || (len(p.args) > 1 && p.args[1] == "remote-control") {
+	if slices.Contains(bundledTools, name) || (len(p.args) > 1 && (p.args[1] == "remote-control" || p.args[1] == "mcp")) {
 		return false
 	}
 	return strings.HasPrefix(p.comm, "claude") || strings.HasPrefix(name, "claude") ||
 		(len(p.args) > 1 && strings.Contains(p.args[1], "/claude-code/"))
 }
 
-// fdTargets returns the absolute paths that the fds in fdDir point at; none when another user's
-// process hides them.
-func fdTargets(fdDir string) []string {
-	entries, err := os.ReadDir(fdDir)
-	if err != nil {
-		return nil
+// openPaths returns the working directory of the process at procDir and the absolute paths that
+// its fds point at; none when another user's process hides them.
+func openPaths(procDir string) []string {
+	links := []string{filepath.Join(procDir, "cwd")}
+	fdDir := filepath.Join(procDir, "fd")
+	if entries, err := os.ReadDir(fdDir); err == nil {
+		for _, e := range entries {
+			links = append(links, filepath.Join(fdDir, e.Name()))
+		}
 	}
 	var out []string
-	for _, e := range entries {
-		if target, err := os.Readlink(filepath.Join(fdDir, e.Name())); err == nil && filepath.IsAbs(target) {
+	for _, link := range links {
+		if target, err := os.Readlink(link); err == nil && filepath.IsAbs(target) {
 			out = append(out, target)
 		}
 	}
 	return out
+}
+
+// mountPoints returns every mount point in a mountinfo file.
+func mountPoints(path string) ([]string, error) {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	var out []string
+	for line := range strings.Lines(string(raw)) {
+		mp, _, err := parseMountLine(line)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, mp)
+	}
+	return out, nil
 }
 
 // insideAny reports whether target equals or lies inside one of dirs.

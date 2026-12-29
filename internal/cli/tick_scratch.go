@@ -82,7 +82,8 @@ func warnScratchTmpfs(env tickEnv, errOut io.Writer) {
 
 // cleanScratch removes the directories of ended sessions, interactive ones and controller runs
 // alike, that did not change for scratchMaxAge. A run on another node is not cleaned by this
-// tick. A failure is one line on errOut; otherwise it is quiet.
+// tick. A failure is one line on errOut, and so is a kept session of which it cannot tell whether
+// it runs: when that lasts, nothing is cleaned. Otherwise it is quiet.
 func cleanScratch(env tickEnv, errOut io.Writer) {
 	root, err := scratch.Dir(env.Getenv)
 	if err != nil {
@@ -90,7 +91,18 @@ func cleanScratch(env tickEnv, errOut io.Writer) {
 	}
 	configDir := automemory.ConfigDir(env.Getenv, env.Getenv("HOME"))
 	live := scratch.ProcLiveness(env.procRoot(), filepath.Join(configDir, "sessions"))
-	if _, err := scratch.Clean(root, scratchMaxAge, env.now(), scratch.TranscriptIDs(configDir), live); err != nil {
+	unknown := 0
+	counted := func(s scratch.Session) scratch.Liveness {
+		l := live(s)
+		if l == scratch.Unknown {
+			unknown++
+		}
+		return l
+	}
+	if _, err := scratch.Clean(root, scratchMaxAge, env.now(), scratch.TranscriptIDs(configDir), counted); err != nil {
 		_, _ = fmt.Fprintf(errOut, "lighthouse: scratch: %s\n", oneLine(err))
+	}
+	if unknown > 0 {
+		_, _ = fmt.Fprintf(errOut, "lighthouse: scratch: kept %d old session(s): cannot tell whether they still run\n", unknown)
 	}
 }

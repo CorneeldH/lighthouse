@@ -33,6 +33,7 @@ func newLiveFixture(t *testing.T) *liveFixture {
 			t.Fatal(err)
 		}
 	}
+	f.mounts("/")
 	return f
 }
 
@@ -68,6 +69,17 @@ func (f *liveFixture) fd(pid, target string) {
 	if err := os.Symlink(target, filepath.Join(dir, "5")); err != nil {
 		f.t.Fatal(err)
 	}
+}
+
+func (f *liveFixture) mounts(points ...string) {
+	f.t.Helper()
+	var b strings.Builder
+	for _, p := range points {
+		// mountinfo writes a backslash and a space as octal escapes.
+		p = strings.NewReplacer(`\`, `\134`, " ", `\040`).Replace(p)
+		fmt.Fprintf(&b, "26 1 8:1 / %s rw - ext4 /dev/sda1 rw\n", p)
+	}
+	f.write(filepath.Join(f.proc, "self", "mountinfo"), b.String())
 }
 
 func (f *liveFixture) want(want Liveness) {
@@ -158,6 +170,7 @@ func TestProcLiveness_NoSessionProcessesStayOutOfIt(t *testing.T) {
 	f := newLiveFixture(t)
 	f.process("10", "claude", "S", "claude", "remote-control", "--name", "x")
 	f.process("11", "claude", "Z", "")
+	f.process("15", "claude", "S", "claude", "mcp", "serve")
 	f.process("12", "claude", "S", "claude", "--session-id", sid2) // a run in a container: not registered here
 	f.process("14", "claude", "S", "ugrep", "-G", "x")             // the search tool inside the claude binary
 	f.process("13", "python3", "S", "/home/u/.claude/worktrees/x/bin/python3", "-m", "pytest")
@@ -191,6 +204,43 @@ func TestProcLiveness_OpenFd(t *testing.T) {
 			g.want(tc.want)
 		})
 	}
+}
+
+func TestProcLiveness_WorkingDirectoryInSession(t *testing.T) {
+	f := newLiveFixture(t)
+	f.process("10", "claude", "S", "claude", "--session-id", sid2)
+	if err := os.Symlink(filepath.Join(f.session.Dirs[0], "scratchpad", "repo"), filepath.Join(f.proc, "10", "cwd")); err != nil {
+		t.Fatal(err)
+	}
+	f.want(Alive)
+}
+
+func TestProcLiveness_MountInSession(t *testing.T) {
+	f := newLiveFixture(t)
+	f.mounts("/", filepath.Join(f.session.Dirs[0], "scratchpad", "mnt"))
+	f.want(Alive)
+}
+
+func TestProcLiveness_MountinfoUnreadableIsUnknown(t *testing.T) {
+	f := newLiveFixture(t)
+	if err := os.RemoveAll(filepath.Join(f.proc, "self")); err != nil {
+		t.Fatal(err)
+	}
+	f.want(Unknown)
+}
+
+// An unregistered claude started as sid2 may run testSID after a /clear when both have the same
+// project; the session of another project is not affected, and a registration settles it.
+func TestProcLiveness_UnregisteredClearInSameProject(t *testing.T) {
+	f := newLiveFixture(t)
+	f.process("10", "claude", "S", "claude", "--session-id", sid2)
+	f.want(Dead)
+	if err := os.Mkdir(filepath.Join(filepath.Dir(f.session.Dirs[1]), sid2), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	f.want(Unknown)
+	f.register("10", sid2, "start10")
+	f.want(Dead)
 }
 
 func TestProcLiveness_SymlinkedSessionDir(t *testing.T) {
