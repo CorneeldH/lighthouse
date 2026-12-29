@@ -1829,6 +1829,32 @@ vervallen. Een issue is *uitvoerend* als zijn laatste Handoff een `next` heeft b
   `updatedAt` van het item veranderde (`tick_state`-sleutel `todo`); de eerste tick na de
   uitrol leest elk open To do-item zonder blokkadelabel één keer.
 
+## Na afloop van de gebruiksweek
+
+Een mens kan een issue aan de controller geven met de keuze *na afloop week*: het staat op `Controller`,
+maar er start niets voor tot het weekvenster van Claude is gereset. Dat spaart de rest van het
+weekbudget voor interactief werk. Het werkt met een board en met `[forge] status = "labels"`.
+
+| Commando | Gevolg |
+|---|---|
+| `lighthouse state controller <nr> --after-week` | status `Controller`, start pas na de reset |
+| `lighthouse state controller <nr>` | status `Controller`, start zodra de remmen het toelaten; een eerdere keuze vervalt |
+| `lighthouse state controller <nr> --withdraw` | status `To do`; een eerdere keuze vervalt |
+
+- **Vastlegging.** De keuze is een marker-comment (`"kind":"after_week"`) met het resetmoment
+  `reset_at` uit de meting van `lighthouse usage` op de machine van het commando. De nieuwste marker van een auteur uit
+  `answer_permissions` telt; het commando weigert een token-login die daar niet in staat.
+- **Wachten.** Zolang het venster loopt, stelt decide elke start, hervatting en fix-pr van het issue uit
+  met `after week: waits for the reset of the week window at <moment>`, ook als alle remmen open zijn en ook in
+  `lighthouse run`. Een lopende run gaat door, en een pusher of merge ook: die draaien geen sessie. De regel
+  staat in `lighthouse runs` en in het blok *Queue* van `lighthouse serve`.
+- **Na de reset** telt het issue in de eerste tick mee als een gewoon `Controller`-issue, met de gewone
+  remmen en volgorde. Reset het venster eerder dan gemeten, dan eindigt het wachten ook eerder.
+- **Niet gemeten.** Kende het commando het resetmoment niet, dan neemt de tick zijn eigen meting. Is die er
+  ook niet, dan wacht het issue met `after week: reset of the week window not measured`.
+- **Met de hand op het board.** Wie het issue zelf op `To do` zet, laat de marker staan: terug op `Controller`
+  in dezelfde week wacht het nog steeds. `lighthouse state controller <nr>` haalt de keuze weg.
+
 ## Tegenspraken
 
 Een open issue kan zichzelf tegenspreken: een wachtlabel zonder `blocked_by`-relatie, een open blocker
