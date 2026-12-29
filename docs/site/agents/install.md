@@ -314,11 +314,17 @@ In the root of the repository:
 7. If `init` printed `warning: <path> is ignored by git (<source>:<line>:<pattern>)`, git
    ignores a file that `init` installed, so it never reaches a commit and other clones and
    worktrees lack it (the hooks break there). Tell the user which path and which rule. Ask: add an
-   exception for it (a `!<path>` line after the rule in that `.gitignore`, or remove the entry
-   from `.git/info/exclude`)? Options: yes (recommended: without it the install is incomplete in
-   every other clone) · no. After a yes, add only that exception, check with
-   `git check-ignore -v <path>` that nothing prints, and show the user the diff. After a no, put it
-   under "Still open". Then go on; do not wait for the user to ask.
+   exception for it? Options: yes (recommended: without it the install is incomplete in every
+   other clone) · no. After a yes, add only the lines the warning names, in that `.gitignore` (or
+   `.git/info/exclude`). When the pattern ignores a whole directory (`.claude/`), a bare
+   `!<path>` line does nothing, because git cannot re-include a file whose directory is ignored;
+   the warning then names the lines to add after the rule, in this order: `!.claude/`, `.claude/*`,
+   then one `!.claude/<entry>` per installed entry (`!.claude/hooks/`, `!.claude/settings.json`,
+   and so on). For any other pattern (`.claude/**`, a glob) a `!` line does not re-include below
+   it: replace the pattern itself, or remove it. Check each installed path with
+   `git check-ignore -q <path>`: it must exit 1 (`-v` still prints the `!` line that re-includes a
+   file by name, which is fine). Show the user the diff. After a no, put it under "Still open".
+   Then go on; do not wait for the user to ask.
 8. Go to [Check](#check).
 
 ## Check

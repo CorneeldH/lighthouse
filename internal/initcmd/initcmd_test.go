@@ -1603,6 +1603,70 @@ func TestWarnsIgnoredByGitignore(t *testing.T) {
 	}
 }
 
+// The advice for an ignored directory must work in real git: after the lines it names, `git
+// check-ignore` stays silent for every file init installed below it (#1291). A bare `!` line
+// for a file below an ignored directory does not work, so the advice re-includes level by level.
+func TestWarnIgnoredAdviceSilencesCheckIgnore(t *testing.T) {
+	for _, rule := range []string{".claude/", "/.claude/"} {
+		t.Run(rule, func(t *testing.T) {
+			root := newRepo(t)
+			write(t, root, ".gitignore", rule+"\n")
+			r := run(t, root, "", yes)
+			const marker = "add these lines after it, in this order: "
+			_, advice, ok := strings.Cut(r.err, marker)
+			if r.code != 0 || !ok {
+				t.Fatalf("rc %d, no advice in %q", r.code, r.err)
+			}
+			advice, _, _ = strings.Cut(advice, "; then")
+			var lines []string
+			for _, f := range strings.Split(advice, "`") {
+				if f = strings.TrimSpace(f); f != "" {
+					lines = append(lines, f)
+				}
+			}
+			if len(lines) < 3 {
+				t.Fatalf("advice too short: %q", advice)
+			}
+			gi, err := os.ReadFile(filepath.Join(root, ".gitignore"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			write(t, root, ".gitignore", string(gi)+strings.Join(lines, "\n")+"\n")
+			var files []string
+			err = filepath.WalkDir(filepath.Join(root, ".claude"), func(p string, d fs.DirEntry, err error) error {
+				if err == nil && !d.IsDir() {
+					rel, _ := filepath.Rel(root, p)
+					files = append(files, filepath.ToSlash(rel))
+				}
+				return err
+			})
+			if err != nil || len(files) == 0 {
+				t.Fatalf("walk: %v, files %v", err, files)
+			}
+			for _, f := range files {
+				// -q: exit 1 means not ignored. `-v` would still print the `!` line that
+				// re-includes a file by name, with exit 0.
+				out, err := exec.Command("git", "-C", root, "check-ignore", "-q", f).CombinedOutput()
+				var ee *exec.ExitError
+				if !errors.As(err, &ee) || ee.ExitCode() != 1 {
+					t.Errorf("%s still ignored: %q (%v)\nadvice: %v", f, out, err, lines)
+				}
+			}
+		})
+	}
+}
+
+// A pattern the directory advice does not cover (`!` rules are not re-included below it) keeps the
+// generic text and names replacing the pattern itself.
+func TestWarnIgnoredGlobPatternAdvisesReplacingIt(t *testing.T) {
+	root := newRepo(t)
+	write(t, root, ".gitignore", ".claude/**\n")
+	r := run(t, root, "", yes)
+	if r.code != 0 || strings.Contains(r.err, "in this order") || !strings.Contains(r.err, "replace the pattern itself") {
+		t.Fatalf("rc %d err %q", r.code, r.err)
+	}
+}
+
 func TestWarnsIgnoredByInfoExclude(t *testing.T) {
 	root := newRepo(t)
 	write(t, root, ".git/info/exclude", ".claude/settings.json\n")
