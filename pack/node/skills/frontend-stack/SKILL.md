@@ -54,8 +54,13 @@ The OpenAPI contract is the only source of the types and calls to the backend.
    plugin `@tanstack/react-query`.
 3. One package script, `api:generate`, runs both steps. Commit `openapi.json` and `src/client`.
 
-Nobody edits `src/client` by hand: change the backend and generate again. Exclude the directory
-from Biome, and exclude the other generated files the stack writes (`routeTree.gen.ts` of TanStack Router, and the shadcn/ui output in `src/components/ui` unless it passes `biome ci`). Do not write a `fetch` call or a response type next to the client.
+Nobody edits `src/client` by hand: change the backend and generate again. Where the backend lives
+in another repository, the frontend vendors or fetches the contract into `openapi.json` instead of
+the backend writing it. Exclude `openapi.json` and the directory `src/client` from Biome: both are
+generated, and Biome would reformat the JSON dump and turn the `api:generate` KPI permanently red.
+Exclude the other generated files the stack writes as well (`routeTree.gen.ts` of TanStack Router,
+and the shadcn/ui output in `src/components/ui` unless it passes `biome ci`). Do not write a
+`fetch` call or a response type next to the client.
 
 ## KPIs
 

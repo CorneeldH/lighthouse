@@ -64,7 +64,7 @@ kind = "file"
 path = ".agents/skills/lighthouse-frontend-stack/SKILL.md"
 package = "node"
 version = "dev"
-sha256 = "203beb033b5535f6d8c75b50f034aa24eb6f8f7ef580082b473f067b6f00987d"
+sha256 = "66350d8bde49d5859c2ff20a8ae0a0f892f16ec1132e2c15ad72932cfef9b713"
 
 [[unit]]
 kind = "file"
@@ -661,7 +661,7 @@ kind = "file"
 path = ".claude/skills/lighthouse-frontend-stack/SKILL.md"
 package = "node"
 version = "dev"
-sha256 = "203beb033b5535f6d8c75b50f034aa24eb6f8f7ef580082b473f067b6f00987d"
+sha256 = "66350d8bde49d5859c2ff20a8ae0a0f892f16ec1132e2c15ad72932cfef9b713"
 
 [[unit]]
 kind = "file"
