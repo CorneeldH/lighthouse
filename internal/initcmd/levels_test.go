@@ -921,6 +921,18 @@ func TestInitWritesBlockingPerLevel(t *testing.T) {
 	}
 }
 
+const (
+	absent          = ""
+	hooksJSONPath   = "core/hooks/hooks.json"
+	levelsTOMLPath  = "core/levels.toml"
+	eventPreToolUse = "PreToolUse"
+	keyCommand      = "command"
+	hookWorktree    = "worktree-check"
+	hookMemory      = "memory-gate"
+	blockValue      = "block"
+	keyOnFailure    = "onFailure"
+)
+
 // onFailureHooks is the PreToolUse hooks of onFailurePacks; field is `, "onFailure": "block"`
 // or empty.
 func onFailureHooks(field string) string {
@@ -928,7 +940,7 @@ func onFailureHooks(field string) string {
 		return `{"type": "command", "command": "${CLAUDE_PLUGIN_ROOT}/hooks/run.sh ` + name + `", "timeout": 15` + field + `}`
 	}
 	return `{"hooks": {"PreToolUse": [{"matcher": "Bash", "hooks": [` +
-		entry("main-commit-gate") + "," + entry("memory-gate") + "," + entry("worktree-check") + `]}]}}`
+		entry("main-commit-gate") + "," + entry(hookMemory) + "," + entry(hookWorktree) + `]}]}}`
 }
 
 // onFailurePacks is levelPacks with three PreToolUse hooks that carry onFailure when
@@ -940,9 +952,9 @@ func onFailurePacks(withField bool) fstest.MapFS {
 		field = `, "onFailure": "block"`
 	}
 	m := levelPacks()
-	m["core/hooks/hooks.json"] = file(onFailureHooks(field))
+	m[hooksJSONPath] = file(onFailureHooks(field))
 	toml := strings.Replace(levelsToml, `on = ["main-commit-gate",`, `on = ["main-commit-gate", "worktree-check",`, 1)
-	m["core/levels.toml"] = file(strings.Replace(toml, "[light.components]\n", "[light.components]\nmemory-gate = \"log\"\n", 1))
+	m[levelsTOMLPath] = file(strings.Replace(toml, "[light.components]\n", "[light.components]\nmemory-gate = \"log\"\n", 1))
 	return m
 }
 
@@ -958,10 +970,10 @@ func onFailureOf(t *testing.T, root, hook string) (value string, found bool) {
 	if err := json.Unmarshal([]byte(read(t, root, ".claude/settings.json")), &s); err != nil {
 		t.Fatal(err)
 	}
-	for _, g := range s.Hooks["PreToolUse"] {
+	for _, g := range s.Hooks[eventPreToolUse] {
 		for _, h := range g.Hooks {
-			if cmd, _ := h["command"].(string); strings.HasSuffix(cmd, "run.sh "+hook) {
-				v, _ := h["onFailure"].(string)
+			if cmd, _ := h[keyCommand].(string); strings.HasSuffix(cmd, "run.sh "+hook) {
+				v, _ := h[keyOnFailure].(string)
 				return v, true
 			}
 		}
@@ -993,11 +1005,11 @@ func TestOnFailureFollowsStandAndLevel(t *testing.T) {
 		name, level, hook string
 		want              string
 	}{
-		{"TestOnFailureKeptWhenStandOn", "light", "main-commit-gate", "block"},
-		{"TestOnFailureDroppedWhenStandLog", "light", "memory-gate", ""},
-		{"TestOnFailureDroppedForWorktreeCheckAtLight", "light", "worktree-check", ""},
-		{"TestOnFailureKeptForWorktreeCheckAtStandard", "standard", "worktree-check", "block"},
-		{"memory-gate on at standard", "standard", "memory-gate", "block"},
+		{"TestOnFailureKeptWhenStandOn", "light", "main-commit-gate", blockValue},
+		{"TestOnFailureDroppedWhenStandLog", "light", hookMemory, ""},
+		{"TestOnFailureDroppedForWorktreeCheckAtLight", "light", hookWorktree, ""},
+		{"TestOnFailureKeptForWorktreeCheckAtStandard", "standard", hookWorktree, blockValue},
+		{"memory-gate on at standard", "standard", hookMemory, blockValue},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -1018,11 +1030,11 @@ func TestUpgradeAddsOnFailureToExistingInstall(t *testing.T) {
 	const project = `{"hooks": {"PreToolUse": [{"matcher": "Bash", "hooks": [{"type": "command", "command": "./mine.sh", "timeout": 3}]}]}}` + "\n"
 	write(t, root, ".claude/settings.json", project)
 	initOnFailure(t, root, "standard", false, false, nil)
-	if v, found := onFailureOf(t, root, "worktree-check"); !found || v != "" {
+	if v, found := onFailureOf(t, root, hookWorktree); !found || v != absent {
 		t.Fatalf("precondition: onFailure = %q, found %v", v, found)
 	}
 	initOnFailure(t, root, "standard", true, true, nil)
-	if v, _ := onFailureOf(t, root, "worktree-check"); v != "block" {
+	if v, _ := onFailureOf(t, root, hookWorktree); v != blockValue {
 		t.Errorf("onFailure after upgrade = %q, want block", v)
 	}
 	settings := read(t, root, ".claude/settings.json")
@@ -1031,7 +1043,7 @@ func TestUpgradeAddsOnFailureToExistingInstall(t *testing.T) {
 			t.Errorf("settings.json lost %s:\n%s", want, settings)
 		}
 	}
-	if strings.Count(settings, "onFailure") != 3 {
+	if strings.Count(settings, keyOnFailure) != 3 {
 		t.Errorf("want onFailure on the three pack hooks only:\n%s", settings)
 	}
 }
@@ -1040,7 +1052,7 @@ func TestUpgradeAddsOnFailureToExistingInstall(t *testing.T) {
 func TestSecondUpgradeIsNoChanges(t *testing.T) {
 	root := newRepo(t)
 	initOnFailure(t, root, "light", true, false, nil)
-	if r := initOnFailure(t, root, "light", true, true, nil); r.out != "No changes.\n" {
+	if r := initOnFailure(t, root, "light", true, true, nil); r.out != noChanges {
 		t.Errorf("second upgrade out = %q, want No changes.", r.out)
 	}
 }
@@ -1053,8 +1065,8 @@ func TestOnFailureSwitchRoundTrip(t *testing.T) {
 	initOnFailure(t, root, "standard", true, false, now)
 	start := read(t, root, ".claude/settings.json")
 	initOnFailure(t, root, "light", true, true, now)
-	for _, hook := range []string{"memory-gate", "worktree-check"} {
-		if v, found := onFailureOf(t, root, hook); !found || v != "" {
+	for _, hook := range []string{hookMemory, hookWorktree} {
+		if v, found := onFailureOf(t, root, hook); !found || v != absent {
 			t.Errorf("at light %s onFailure = %q, found %v, want none", hook, v, found)
 		}
 	}
@@ -1062,7 +1074,7 @@ func TestOnFailureSwitchRoundTrip(t *testing.T) {
 	if got := read(t, root, ".claude/settings.json"); got != start {
 		t.Errorf("settings.json differs after the round trip:\n%s\n---\n%s", start, got)
 	}
-	if r := initOnFailure(t, root, "standard", true, true, now); r.out != "No changes.\n" {
+	if r := initOnFailure(t, root, "standard", true, true, now); r.out != noChanges {
 		t.Errorf("out = %q, want No changes.", r.out)
 	}
 }
