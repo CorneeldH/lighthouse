@@ -86,6 +86,7 @@ func smoke(env Env, regs []registration, bash string, r *report) {
 			r.fail(fmt.Sprintf("%s: no payload (%v) — free or fix the temporary directory", line, err))
 			continue
 		}
+		primePre(ours, reg, shell, env, childEnv, now, tmp)
 		verdict, timedOut := runHook(shell, reg, env.Root, childEnv, data)
 		if verdict != "" {
 			advice := reinstallAdvice
@@ -96,6 +97,30 @@ func smoke(env Env, regs []registration, bash string, r *report) {
 			continue
 		}
 		r.ok(line)
+	}
+}
+
+const (
+	preHook  = "bash-write-check pre"
+	postHook = "bash-write-check post"
+)
+
+// primePre runs `bash-write-check pre` on the same Bash call before a `bash-write-check post`: post
+// blocks a call pre left no trace of, and a probe of post alone would be one. Its verdict is its
+// own line; here it only leaves the marker. Any other registration needs nothing.
+func primePre(ours []registration, reg registration, shell string, env Env, childEnv []string, now time.Time, tmp string) {
+	if hookName(reg.Command) != postHook {
+		return
+	}
+	for _, pre := range ours {
+		if hookName(pre.Command) != preHook {
+			continue
+		}
+		data, err := payload("PreToolUse", pre.Matcher, now, tmp, projectDir(env.GOOS, env.Root))
+		if err == nil {
+			runHook(shell, pre, env.Root, childEnv, data)
+		}
+		return
 	}
 }
 

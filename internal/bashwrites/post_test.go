@@ -1279,12 +1279,16 @@ func TestPostSilentWhenMarkerMissingButLedgerRowKnown(t *testing.T) {
 	}
 }
 
-// Red when a root the call created itself is treated as a pre that left no trace.
+// Red when a root the call created itself is treated as a pre that left no trace. The cwd root has
+// a ledger row, so only the root `x` made in the call could trigger the block.
 func TestPostSilentWhenRootCreatedInCall(t *testing.T) {
 	e := utf8Env(t)
-	r := e.postCommand(t, 0, "git init x && cd x && "+commitCommand)
-	if r.code == 2 && strings.Contains(r.stderr, noTraceNeedle) {
-		t.Fatalf("post = %+v, want no COULD NOT CHECK", r)
+	e.pre(t, 1)
+	x := filepath.Join(e.repo, "x")
+	e.git(t, "worktree", "add", "-q", x, "-b", "made-in-call") // what the command made by the time post runs
+	command := "git worktree add " + x + " -b made-in-call && cd " + x + " && " + commitCommand
+	if r := e.postCommand(t, 0, command); r.code != 0 || r.stderr != "" {
+		t.Fatalf("post = %+v, want exit 0 without a block", r)
 	}
 }
 
