@@ -1,0 +1,58 @@
+# The init steps of the agent install guide (docs/site/agents/install.md, "Run lighthouse init")
+# in a repository whose .gitignore ignores `.claude/` (#1289), on Linux and in Git Bash on
+# Windows: ci/guide-init.sh runs the dry run, the real run, the ignore advice init prints, a
+# `git check-ignore` over the installed paths and `init --upgrade`. A failed step turns the job red.
+name: guide-init
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - docs/site/agents/**
+      - pack/**
+      - internal/**
+      - cmd/**
+      - go.mod
+      - go.sum
+      - ci/guide-init.sh
+      - .github/workflows/guide-init.yml
+  push:
+    branches: [main]
+    paths:
+      - docs/site/agents/**
+      - pack/**
+      - internal/**
+      - cmd/**
+      - go.mod
+      - go.sum
+      - ci/guide-init.sh
+      - .github/workflows/guide-init.yml
+
+permissions:
+  contents: read
+
+jobs:
+  guide-init:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    defaults:
+      run:
+        shell: bash
+    steps:
+      # As in windows-measure.yml: the release builds on Linux, so the embedded pack must have LF
+      # line endings; Windows' core.autocrlf=true would check pack/ out with CRLF. Unset again
+      # after the checkout, so the test repo sees the Git for Windows default, as a user does.
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: git config --global --unset core.autocrlf || true
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - run: go build -o "$RUNNER_TEMP/lighthouse${{ runner.os == 'Windows' && '.exe' || '' }}" ./cmd/lighthouse
+      - run: ci/guide-init.sh "$RUNNER_TEMP/lighthouse${{ runner.os == 'Windows' && '.exe' || '' }}"

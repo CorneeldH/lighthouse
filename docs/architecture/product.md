@@ -27,6 +27,8 @@ paths:
     summary: Makes a dev build after a merge to main that adds a releasable changelog fragment.
   - path: .github/workflows/windows-measure.yml
     summary: "The Windows gate on every PR: hooks, platform tests and e2e on native Windows in Git Bash."
+  - path: .github/workflows/guide-init.yml
+    summary: "Runs the init steps of the agent install guide with an ignored `.claude/`, on Linux and in Git Bash on Windows."
   - path: .github/workflows/macos.yml
     summary: "The macOS tests a release waits for, and a warning after a merge to `main`."
   - path: .github/workflows/pages.yml
@@ -59,6 +61,7 @@ paths:
 | [.github/workflows/prerelease.yml](../../.github/workflows/prerelease.yml) | Builds a prerelease for a test or release candidate tag. |
 | [.github/workflows/dev-build.yml](../../.github/workflows/dev-build.yml) | Makes a dev build after a merge to main that adds a releasable changelog fragment. |
 | [.github/workflows/windows-measure.yml](../../.github/workflows/windows-measure.yml) | The Windows gate on every PR: hooks, platform tests and e2e on native Windows in Git Bash. |
+| [.github/workflows/guide-init.yml](../../.github/workflows/guide-init.yml) | Runs the init steps of the agent install guide with an ignored `.claude/`, on Linux and in Git Bash on Windows. |
 | [.github/workflows/macos.yml](../../.github/workflows/macos.yml) | The macOS tests a release waits for, and a warning after a merge to `main`. |
 | [.github/workflows/pages.yml](../../.github/workflows/pages.yml) | Publishes the website. |
 | [.github/workflows/cla.yml](../../.github/workflows/cla.yml) | Runs the CLA gate on every pull request. |
