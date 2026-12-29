@@ -11,7 +11,8 @@ import (
 )
 
 type prioritiesInput struct {
-	Repos string `query:"repos" doc:"Comma-separated repo slugs to read; absent or empty is every repo, none is no repo. An unknown slug is ignored."`
+	Repos  string `query:"repos" doc:"Comma-separated repo slugs to read; absent or empty is every repo, none is no repo. An unknown slug is ignored."`
+	Hidden string `query:"hidden" doc:"Comma-separated repo slugs to leave out of repos, so a new repo shows. An unknown slug is ignored."`
 }
 
 type prioritiesOutput struct {
@@ -29,7 +30,7 @@ func registerPriorities(api huma.API, cache *RepoCache,
 		if !cache.configured() {
 			return nil, forgeError(forge.ErrNotConfigured)
 		}
-		repos, _, sources := cache.read(priorities.ForPriorities, askedRepos(in.Repos, cache.Slugs()))
+		repos, _, sources := cache.read(priorities.ForPriorities, visibleRepos(in.Hidden, askedRepos(in.Repos, cache.Slugs())))
 		res, err := priorities.WithRuns(ctx, repos, sources, func(ctx context.Context) ([]priorities.Run, []priorities.Waiting, error) {
 			views, _, waiting, err := runs(ctx)
 			return dispatch.PriorityRuns(views), dispatch.PriorityWaiting(waiting), err

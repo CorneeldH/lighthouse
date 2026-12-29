@@ -10,7 +10,7 @@ import { RunSubject } from './RunSubject'
 
 function failuresErrorText(err: unknown): string {
   if (err instanceof ApiError) {
-    return `Failed scheduled runs unavailable: ${err.detail === '' ? `HTTP ${err.status}` : err.detail}${RELOAD}`
+    return `Failed jobs unavailable: ${err.detail === '' ? `HTTP ${err.status}` : err.detail}${RELOAD}`
   }
   return SERVER_DOWN
 }
@@ -36,7 +36,7 @@ export function ScheduledFailures({ alwaysShow = false }: { alwaysShow?: boolean
   return (
     <Panel
       id="scheduled-failures"
-      title="Failed scheduled runs"
+      title="Failed jobs"
       icon={CircleExclamationPoint}
       count={query.data?.length}
       error={query.error}
@@ -45,7 +45,7 @@ export function ScheduledFailures({ alwaysShow = false }: { alwaysShow?: boolean
     >
       {mark.error && <p role="alert">{markErrorText(mark.error)}</p>}
       {view.empty && (
-        <EmptyState what="No failed scheduled runs." next="A scheduled job that fails appears here until it is marked seen." />
+        <EmptyState what="No failed jobs." next="A scheduled job that fails appears here until it is marked seen." />
       )}
       {view.items.length > 0 && (
         <ul className="space-y-4">

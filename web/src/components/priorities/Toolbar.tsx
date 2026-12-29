@@ -1,4 +1,3 @@
-import { Clock } from 'lucide-react'
 import type { JSX, ReactNode } from 'react'
 import { Labeled, MultiFilter } from '@/components/filter'
 import { roleClass } from '@/components/role'
@@ -7,7 +6,7 @@ import type { DepsOrder } from './layout'
 import { STATUS_ORDER, type BlockOrder, type WaitKind } from '@/lib/priorities/derive'
 import type { Highlight } from '@/lib/priorities/highlight'
 import { STATE_LABEL } from '@/lib/priorities/stateLabel'
-import { Block, Cross } from './Block'
+import { Block, Signs } from './Block'
 
 // A filter chip of the Status view; its colour swatch is the legend of the milestone colours there.
 export interface MilestoneChip {
@@ -186,6 +185,7 @@ export function Toolbar({
           onToggle={onToggleRepo}
           onSelectAll={() => onAllRepos(true)}
           onSelectNone={() => onAllRepos(false)}
+          nameSelected
         />
         {view === 'deps' && milestoneFilter}
         {view === 'deps' && <Segments label="Sort" options={SORTS} value={depsOrder} onChange={onDepsOrder} />}
@@ -225,14 +225,21 @@ interface LegendProps {
   onHighlight: (h: Highlight) => void
 }
 
-function LegendButton({ id, label, highlight, onHighlight, children }: LegendProps & { id: Highlight; label: string; children: ReactNode }): JSX.Element {
+function LegendButton({
+  id,
+  label,
+  tooltip,
+  highlight,
+  onHighlight,
+  children,
+}: LegendProps & { id: Highlight; label: string; tooltip?: string; children: ReactNode }): JSX.Element {
   const on = highlight === id
   return (
     <button
       type="button"
       aria-pressed={on}
       aria-label={label}
-      title={`Highlight ${label}`}
+      title={tooltip ?? `Highlight ${label}`}
       className={legendClass(on)}
       onClick={() => onHighlight(id)}
     >
@@ -242,44 +249,47 @@ function LegendButton({ id, label, highlight, onHighlight, children }: LegendPro
 }
 
 // The empty shape that is no state, for the blockade items of the legend.
-const EMPTY_SHAPE = 'relative size-3.5 overflow-hidden rounded-sm border border-outline bg-surface'
+const EMPTY_SHAPE = 'relative flex size-3.5 items-center justify-center overflow-hidden rounded-sm border border-outline bg-surface'
+const SEPARATED = 'ml-1.5 border-l border-outline pl-1.5'
+const CONTROLLER_TOOLTIP = 'The controller is working on this or will start it by itself'
 
-// The states in the order of the status board. Blocked can lie on every state, so it stands apart
-// and its cross is drawn on an empty shape that is no state; dated, a blockade with a wait date,
-// follows it with a clock on that shape; so does controller, drawn as the to do shape with its
-// border, and present only when an issue lies with the controller. Each item lights up its issues.
+// The blockade items: each draws the halves its issues show, on an empty shape that is no state.
+const BLOCKADES: readonly { id: Highlight; label: string; left: boolean; right: boolean; clock: boolean }[] = [
+  { id: 'blockedIssue', label: 'blocked by issue', left: true, right: false, clock: false },
+  { id: 'blockedExternal', label: 'blocked external', left: false, right: true, clock: false },
+  { id: 'dated', label: 'dated', left: false, right: true, clock: true },
+]
+
+// The states in the order of the status board, then the blockades, which can lie on every state
+// and so stand apart behind a line; with controller stands last behind its own line, drawn as the
+// to do shape with its border, and present only when an issue lies with the controller. Each item
+// lights up its issues.
 function ShapeLegend({ hasController, ...props }: LegendProps & { hasController: boolean }): JSX.Element {
   return (
     <ul aria-label="Legend" className="-ml-1.5 flex flex-wrap items-center gap-1 text-xs">
       {STATUS_ORDER.map((state) => (
         <li key={state} data-testid="legend-state">
           <LegendButton id={state} label={STATE_LABEL[state]} {...props}>
-            <Block testId="legend-block" state={state} color="var(--neutral-mark)" title={STATE_LABEL[state]} className="size-3.5" />
+            <Block testId="legend-block" state={state} color="var(--neutral-mark)" className="size-3.5" />
             <span>{STATE_LABEL[state]}</span>
           </LegendButton>
         </li>
       ))}
-      <li className="ml-1.5 border-l border-outline pl-1.5">
-        <LegendButton id="blocked" label="blocked" {...props}>
-          <i data-testid="legend-blocked" title="blocked" className={EMPTY_SHAPE}>
-            <Cross />
-          </i>
-          <span>blocked</span>
-        </LegendButton>
-      </li>
-      <li>
-        <LegendButton id="dated" label="dated" {...props}>
-          <i data-testid="legend-dated" title="dated" className={`${EMPTY_SHAPE} flex items-center justify-center`}>
-            <Clock aria-hidden className="size-2.5 text-on-surface-variant" strokeWidth={2.5} />
-          </i>
-          <span>dated</span>
-        </LegendButton>
-      </li>
+      {BLOCKADES.map(({ id, label, ...signs }, i) => (
+        <li key={id} className={i === 0 ? SEPARATED : undefined}>
+          <LegendButton id={id} label={label} {...props}>
+            <i data-testid={`legend-${id}`} className={EMPTY_SHAPE}>
+              <Signs {...signs} />
+            </i>
+            <span>{label}</span>
+          </LegendButton>
+        </li>
+      ))}
       {hasController && (
-        <li>
-          <LegendButton id="controller" label="controller" {...props}>
-            <Block testId="legend-controller" state="ready" controller color="var(--neutral-mark)" title="controller" className="size-3.5" />
-            <span>controller</span>
+        <li className={SEPARATED}>
+          <LegendButton id="controller" label="with controller" tooltip={CONTROLLER_TOOLTIP} {...props}>
+            <Block testId="legend-controller" state="ready" controller color="var(--neutral-mark)" className="size-3.5" />
+            <span>with controller</span>
           </LegendButton>
         </li>
       )}

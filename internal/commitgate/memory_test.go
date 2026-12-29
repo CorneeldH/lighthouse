@@ -71,21 +71,9 @@ func TestWaitMemoryOK(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "meminfo")
 	writeMeminfo(t, path, 8*gibKB, 4*gibKB)
 	c := newClock()
-	notes, below, err := WaitMemory(path, Thresholds{fptr(4), fptr(2)}, 0, c.sleep, c.now)
+	notes, below, err := WaitMemory(path, Thresholds{fptr(4)}, 0, c.sleep, c.now)
 	if err != nil || below != "" || len(notes) != 0 || len(c.sleeps) != 0 {
 		t.Errorf("got %q %q %v sleeps %v", notes, below, err, c.sleeps)
-	}
-}
-
-func TestWaitMemoryNotes(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "meminfo")
-	if err := os.WriteFile(path, []byte("MemAvailable: 8388608 kB\nSwapTotal: 0 kB\nSwapFree: 0 kB\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	c := newClock()
-	notes, below, err := WaitMemory(path, Thresholds{MinSwapFreeGiB: fptr(2)}, 0, c.sleep, c.now)
-	if err != nil || below != "" || len(notes) != 1 || notes[0] != "no swap on this host, SwapFree not checked" {
-		t.Errorf("got %q %q %v", notes, below, err)
 	}
 }
 
@@ -93,8 +81,8 @@ func TestWaitMemoryBelowJoinsShortfalls(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "meminfo")
 	writeMeminfo(t, path, 734003, 524288)
 	c := newClock()
-	_, below, err := WaitMemory(path, Thresholds{fptr(4), fptr(2)}, 0, c.sleep, c.now)
-	want := "MemAvailable 0.7 GiB < 4 GiB; SwapFree 0.5 GiB < 2 GiB"
+	_, below, err := WaitMemory(path, Thresholds{fptr(4)}, 0, c.sleep, c.now)
+	want := "MemAvailable 0.7 GiB < 4 GiB"
 	if err != nil || below != want {
 		t.Errorf("got %q %v, want %q", below, err, want)
 	}
@@ -143,5 +131,14 @@ func TestWaitMemoryUnreadable(t *testing.T) {
 	_, _, err := WaitMemory(path, Thresholds{MinAvailableGiB: fptr(4)}, 0, c.sleep, c.now)
 	if err == nil || !strings.HasPrefix(err.Error(), path+": ") {
 		t.Errorf("got %v", err)
+	}
+}
+
+// Swap is not measured: a host with a nearly full swap but plenty of MemAvailable passes.
+func TestShortfallsIgnoresSwap(t *testing.T) {
+	info := map[string]int64{"MemAvailable": 73 * gibKB, "SwapTotal": 24 * gibKB, "SwapFree": 1363148}
+	found, notes := Shortfalls(info, Thresholds{MinAvailableGiB: fptr(4)})
+	if len(found) != 0 || len(notes) != 0 {
+		t.Errorf("got %q, %q; want none", found, notes)
 	}
 }

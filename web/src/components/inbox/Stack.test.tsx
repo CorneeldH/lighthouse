@@ -275,7 +275,7 @@ describe('Stacks repo filter', () => {
   })
 
   it('a repo stored as hidden that has no items any more does not hide a new repo', async () => {
-    localStorage.setItem('lighthouse.inbox', JSON.stringify({ hidden: ['o/gone'] }))
+    localStorage.setItem('lighthouse.repos', JSON.stringify({ hidden: ['o/gone'] }))
     stubInbox(two)
     renderStacks()
     await loaded()
@@ -376,7 +376,7 @@ describe('Stacks per repo', () => {
   })
 
   it('[UI-16] an empty stack never says nothing needs you when no repo is requested', async () => {
-    localStorage.setItem('lighthouse.inbox', JSON.stringify({ hidden: ['o/a', 'o/b'] }))
+    localStorage.setItem('lighthouse.repos', JSON.stringify({ hidden: ['o/a', 'o/b'] }))
     stubInbox({ needs_action: [], needs_session: [], sources: [ready('o/a'), ready('o/b')] })
     renderStacks()
     await loaded()
@@ -453,7 +453,7 @@ describe('Needs session outside the milestone focus', () => {
   })
 
   it('the only repo, stored as hidden, keeps its chip so it can be switched back on', async () => {
-    localStorage.setItem('lighthouse.inbox', JSON.stringify({ hidden: ['o/a'] }))
+    localStorage.setItem('lighthouse.repos', JSON.stringify({ hidden: ['o/a'] }))
     stubInbox({ needs_action: [], needs_session: [], needs_session_hidden: [{ repo: 'o/a', count: 2 }] })
     renderStacks()
     await loaded()
@@ -475,14 +475,14 @@ describe('Needs session outside the milestone focus', () => {
     expect(region(SESSION).textContent).not.toMatch(/Nothing in the selected repos/)
   })
 
-  describe('Klopt niet', () => {
+  describe('Contradictions', () => {
     const f = { rule: 'blocker-open', issue: 9, repo: 'o/r', reason: 'De blocker is dicht.', fix: 'lighthouse unblock 9' }
 
     it('shows a finding with its issue, rule, reason and a copyable fix, as the third panel next to Needs session', async () => {
       stubInbox({ needs_action: [], needs_session: [{ ...base }], contradictions: [f] })
       renderStacks()
       await loaded()
-      const stack = region(/^Klopt niet$/)
+      const stack = region(/^Contradictions$/)
       expect(within(stack).getByRole('link', { name: 'o/r#9' })).toBeTruthy()
       expect(within(stack).getByText('blocker-open')).toBeTruthy()
       expect(within(stack).getByText('De blocker is dicht.')).toBeTruthy()
@@ -494,7 +494,7 @@ describe('Needs session outside the milestone focus', () => {
       stubInbox({ needs_action: [], needs_session: [{ ...base }], contradictions: [{ ...f, fix: '' }] })
       renderStacks()
       await loaded()
-      const stack = region(/^Klopt niet$/)
+      const stack = region(/^Contradictions$/)
       expect(within(stack).queryByRole('button', { name: 'Copy command' })).toBeNull()
       expect(stack.querySelector('code')).toBeNull()
     })
@@ -503,7 +503,7 @@ describe('Needs session outside the milestone focus', () => {
       stubInbox({ needs_action: [], needs_session: [], contradictions: null, contradictions_unchecked: null })
       renderStacks()
       await loaded()
-      expect(screen.queryByRole('region', { name: /^Klopt niet$/ })).toBeNull()
+      expect(screen.queryByRole('region', { name: /^Contradictions$/ })).toBeNull()
       expect(screen.queryByText(/niet gecontroleerd/)).toBeNull()
     })
 
@@ -512,15 +512,15 @@ describe('Needs session outside the milestone focus', () => {
       renderStacks()
       await loaded()
       expect(screen.getByText(/niet gecontroleerd: blocker-open — forge onbereikbaar/)).toBeTruthy()
-      expect(screen.queryByRole('region', { name: /^Klopt niet$/ })).toBeNull()
+      expect(screen.queryByRole('region', { name: /^Contradictions$/ })).toBeNull()
     })
 
     it('hides the findings of a repo that is switched off', async () => {
       stubInbox({ needs_action: [{ ...base, repo: 'o/a' }, { ...base, repo: 'o/b' }], needs_session: [], contradictions: [{ ...f, repo: 'o/a' }] })
-      localStorage.setItem('lighthouse.inbox', JSON.stringify({ hidden: ['o/a'] }))
+      localStorage.setItem('lighthouse.repos', JSON.stringify({ hidden: ['o/a'] }))
       renderStacks()
       await loaded()
-      expect(screen.queryByRole('region', { name: /^Klopt niet$/ })).toBeNull()
+      expect(screen.queryByRole('region', { name: /^Contradictions$/ })).toBeNull()
     })
   })
 })

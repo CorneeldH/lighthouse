@@ -44,44 +44,56 @@ describe('Toolbar legend', () => {
     expect(within(action).getByTestId('human-dot')).toBeTruthy()
   })
 
-  // Blocked can lie on every state, so it stands apart and its cross is on no state's shape.
-  it('sets blocked apart behind a line, as a cross on an empty shape with a thin border', () => {
+  const legend = () => within(screen.getByRole('list', { name: 'Legend' }))
+  const names = () => legend().getAllByRole('button').map((b) => b.getAttribute('aria-label'))
+  const ALL = ['needs session', 'to do', 'active', 'needs action', 'done', 'blocked by issue', 'blocked external', 'dated']
+  const signs = (id: string) => ['sign-left', 'sign-right', 'sign-clock'].filter((t) => within(legend().getByTestId(id)).queryByTestId(t) !== null)
+
+  // Blockades can lie on every state, so they stand apart behind a line, each with its own halves.
+  it('sets the blockades apart behind a line and draws each with its own halves', () => {
     renderToolbar('deps')
-    const items = within(screen.getByRole('list', { name: 'Legend' })).getAllByRole('listitem')
-    expect(items.map((li) => li.className.split(' ').includes('border-l'))).toEqual([false, false, false, false, false, true, false])
-    expect(items.map((li) => li.querySelector('[data-testid="legend-blocked"] svg') !== null)).toEqual([false, false, false, false, false, true, false])
-    const swatch = within(items[5]).getByTestId('legend-blocked')
-    expect(swatch.hasAttribute('data-state')).toBe(false)
-    expect(swatch.className.split(' ')).toEqual(expect.arrayContaining(['bg-surface', 'border', 'border-outline']))
+    const items = legend().getAllByRole('listitem')
+    expect(items.map((li) => li.className.split(' ').includes('border-l'))).toEqual([false, false, false, false, false, true, false, false])
+    expect(names()).toEqual(ALL)
+    expect(signs('legend-blockedIssue')).toEqual(['sign-left'])
+    expect(signs('legend-blockedExternal')).toEqual(['sign-right'])
+    expect(signs('legend-dated')).toEqual(['sign-right', 'sign-clock'])
+    expect(legend().getByTestId('legend-blockedIssue').hasAttribute('data-state')).toBe(false)
   })
 
-  // Dated is a kind of blockade, so it stands right after blocked, on the same empty shape.
-  it('has a dated button after blocked that lights up the dated issues', () => {
+  it.each([
+    ['blocked by issue', 'blockedIssue'],
+    ['blocked external', 'blockedExternal'],
+    ['dated', 'dated'],
+  ])('highlights %s on a click', (label, key) => {
     const onHighlight = vi.fn()
     renderToolbar('deps', { onHighlight })
-    const buttons = within(screen.getByRole('list', { name: 'Legend' })).getAllByRole('button')
-    expect(buttons.slice(-2).map((b) => b.getAttribute('aria-label'))).toEqual(['blocked', 'dated'])
-    const dated = buttons[buttons.length - 1]
-    expect(dated.getAttribute('aria-pressed')).toBe('false')
-    expect(within(dated).getByTestId('legend-dated').className.split(' ')).toEqual(expect.arrayContaining(['bg-surface', 'border', 'border-outline']))
-    fireEvent.click(dated)
-    expect(onHighlight).toHaveBeenCalledWith('dated')
+    fireEvent.click(screen.getByRole('button', { name: label }))
+    expect(onHighlight).toHaveBeenCalledWith(key)
   })
 })
 
 describe('Toolbar controller item', () => {
-  const names = () => within(screen.getByRole('list', { name: 'Legend' })).getAllByRole('button').map((b) => b.getAttribute('aria-label'))
-  it('stands last, after blocked and dated, only when an issue lies with the controller', () => {
+  const legend = () => within(screen.getByRole('list', { name: 'Legend' }))
+  const names = () => legend().getAllByRole('button').map((b) => b.getAttribute('aria-label'))
+  it('stands last behind its own line, only when an issue lies with the controller', () => {
     renderToolbar('deps')
-    expect(names()).not.toContain('controller')
+    expect(names()).not.toContain('with controller')
+    expect(legend().getAllByRole('listitem').filter((li) => li.className.split(' ').includes('border-l'))).toHaveLength(1)
     cleanup()
     renderToolbar('deps', { hasController: true })
-    expect(names()).toEqual(['needs session', 'to do', 'active', 'needs action', 'done', 'blocked', 'dated', 'controller'])
+    expect(names()).toEqual(['needs session', 'to do', 'active', 'needs action', 'done', 'blocked by issue', 'blocked external', 'dated', 'with controller'])
+    const items = legend().getAllByRole('listitem')
+    expect(items[items.length - 1].className.split(' ')).toContain('border-l')
+  })
+  it('explains with controller in a tooltip', () => {
+    renderToolbar('deps', { hasController: true })
+    expect(screen.getByRole('button', { name: 'with controller' }).getAttribute('title')).toBe('The controller is working on this or will start it by itself')
   })
   it('highlights controller on a click', () => {
     const onHighlight = vi.fn()
     renderToolbar('deps', { hasController: true, onHighlight })
-    fireEvent.click(screen.getByRole('button', { name: 'controller' }))
+    fireEvent.click(screen.getByRole('button', { name: 'with controller' }))
     expect(onHighlight).toHaveBeenCalledWith('controller')
   })
 })

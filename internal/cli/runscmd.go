@@ -109,7 +109,7 @@ func runsTarget(repo string, issue int, schedule string) string {
 	return fmt.Sprintf("%s#%d", repo, issue)
 }
 
-// writeRuns prints one line per run and per deferred start, then a section Waiting on issue with
+// writeRuns prints one line per run and per deferred start, then a section Waiting with
 // one line per waiting issue, or "no runs" when there is none of the three.
 func writeRuns(out io.Writer, doc dispatch.RunsDoc) error {
 	if len(doc.Runs) == 0 && len(doc.Deferred) == 0 && len(doc.Waiting) == 0 {
@@ -129,12 +129,12 @@ func writeRuns(out io.Writer, doc dispatch.RunsDoc) error {
 	return writeWaiting(out, doc.Waiting)
 }
 
-// writeWaiting prints the section Waiting on issue, nothing for an empty list.
+// writeWaiting prints the section Waiting, nothing for an empty list.
 func writeWaiting(out io.Writer, waiting []dispatch.WaitingView) error {
 	if len(waiting) == 0 {
 		return nil
 	}
-	if _, err := fmt.Fprintln(out, "Waiting on issue"); err != nil {
+	if _, err := fmt.Fprintln(out, "Waiting"); err != nil {
 		return err
 	}
 	for _, w := range waiting {

@@ -991,6 +991,8 @@ export type GetLevelLogParams = {
 export type GetPrioritiesParams = {
   /** Comma-separated repo slugs to read; absent or empty is every repo, none is no repo. An unknown slug is ignored. */
   repos?: string;
+  /** Comma-separated repo slugs to leave out of repos, so a new repo shows. An unknown slug is ignored. */
+  hidden?: string;
 };
 
 export type GetSettingsParams = {

@@ -45,9 +45,12 @@ In deze volgorde:
 ## Bewust niet
 
 - **S1** Productmonitoring: gebruik, tevredenheid en product-SLO's blijven bij het ontwikkelde
-  product; lighthouse meet zijn eigen leverproces
+  product; lighthouse meet zijn eigen leverproces. Productiviteit per persoon toont lighthouse alleen
+  aan de developer zelf, als eigen tracking en tips; lighthouse enterprise toont een organisatie
+  team, repo of organisatie, nooit een persoon
   ([M1](https://github.com/CorneeldH/lighthouse/milestone/2),
-  [zelflerende lighthouse](https://github.com/CorneeldH/lighthouse/pull/392)).
+  [zelflerende lighthouse](https://github.com/CorneeldH/lighthouse/pull/392),
+  [JetBrains DevEco 2026](research/2026-12-20-jetbrains-deveco-lessen.md)).
 - **S2** Hosting op SDP of SRC: SRC is een werkplek waarin een run draait, geen plek waar lighthouse
   zelf draait ([M4](https://github.com/CorneeldH/lighthouse/milestone/5)).
 - **S3** Een tweede database naast `lighthouse.db`

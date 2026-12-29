@@ -16,7 +16,7 @@ import (
 //   - no_verify: {command, expect: bool}. Does the shell command carry --no-verify?
 //   - host_memory, kind "meminfo": {text, expect}. /proc/meminfo text to a map of fields in kB,
 //     or expect "raises" for text that does not parse.
-//   - host_memory, kind "shortfalls": {info, min_available_gib, min_swap_free_gib, expect:
+//   - host_memory, kind "shortfalls": {info, min_available_gib, expect:
 //     {found, notes}}. The fields and thresholds to what is short and the notes about it.
 //   - commit_base, kind "record": {setup, roots, expect: {heads: {root: sha}}}. The marker that
 //     Record writes for the roots.
@@ -61,7 +61,6 @@ type memoryCase struct {
 	Text     string           `json:"text"`
 	Info     map[string]int64 `json:"info"`
 	MinAvail *float64         `json:"min_available_gib"`
-	MinSwap  *float64         `json:"min_swap_free_gib"`
 	Expect   json.RawMessage  `json:"expect"`
 }
 
@@ -233,7 +232,7 @@ func runMemoryCase(t *testing.T, c memoryCase) {
 		if err := json.Unmarshal(c.Expect, &want); err != nil {
 			t.Fatal(err)
 		}
-		found, notes := Shortfalls(c.Info, Thresholds{c.MinAvail, c.MinSwap})
+		found, notes := Shortfalls(c.Info, Thresholds{c.MinAvail})
 		if !sameStrings(found, want.Found) || !sameStrings(notes, want.Notes) {
 			t.Errorf("got %q, %q; want %q, %q", found, notes, want.Found, want.Notes)
 		}

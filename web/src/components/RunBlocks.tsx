@@ -173,7 +173,7 @@ export function WaitingBlock(): JSX.Element {
   const { data, error, isPending } = useRuns()
   const items = data?.waiting
   return (
-    <Panel id="waiting" title="Waiting on issue" icon={Link2} count={items?.length} announceCount error={error} errorText={shortErrorText} loading={isPending && !error}>
+    <Panel id="waiting" title="Waiting" icon={Link2} count={items?.length} announceCount error={error} errorText={shortErrorText} loading={isPending && !error}>
       {items && items.length > 0 && (
         <ul className="space-y-4">
           {items.map((w) => (

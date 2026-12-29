@@ -229,6 +229,41 @@ func TestCheck_NoValueOnStdoutOrStderr(t *testing.T) {
 	}
 }
 
+// Classification: the check leaves no trace of a value in the state directory, where the level
+// log and the telemetry sidecars live, also when the hit is in the file name. The test fails
+// when the check starts to write a finding, a path or a line there.
+func TestCheck_NoValueInStateDirOrTelemetry(t *testing.T) {
+	file := "clients/" + strings.ToLower(srName) + "/plan.md"
+	e := newSREnv(t, map[string]string{file: "x\n" + srName + " and 10.1.2.3\n"})
+	e.list(t, "client: "+srName+"\n")
+	state := t.TempDir()
+	t.Setenv("LIGHTHOUSE_STATE_DIR", state)
+	t.Setenv("LIGHTHOUSE_TELEMETRY_COLLECT", "off")
+	report := srReport(t, filepath.Join(e.repo, filepath.FromSlash(file)), "10.1.2.3", true)
+
+	code, out, errOut := runSR(t, srFakeDeps(report), "check")
+
+	wantSR(t, code, out, errOut, 1, "(path hidden):0: client\n(path hidden):2: client\n(path hidden):2: ipv4\n")
+	err := filepath.WalkDir(state, func(path string, d os.DirEntry, werr error) error {
+		if werr != nil || d.IsDir() {
+			return werr
+		}
+		data, rerr := os.ReadFile(path)
+		if rerr != nil {
+			return rerr
+		}
+		for _, v := range []string{srName, strings.ToLower(srName), "10.1.2.3", "plan.md"} {
+			if strings.Contains(path+string(data), v) {
+				t.Errorf("state file %s holds %q", path, v)
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestCheck_ConfigMissingExit3(t *testing.T) {
 	e := newSREnv(t, map[string]string{srNotes: "clean\n"})
 	e.list(t, "client: "+srName+"\n")

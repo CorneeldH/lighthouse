@@ -77,7 +77,7 @@ type HiddenCount struct {
 
 // InboxBody holds the two stacks, the needs_session issues the focus left out per repo (sorted
 // by repo, only repos with a count above 0), the milestones without an open issue and the stack
-// "Klopt niet" (the contradictions, and the rules that could not be measured); no list is ever nil.
+// "Contradictions" (the contradictions, and the rules that could not be measured); no list is ever nil.
 type InboxBody struct {
 	NeedsAction        []InboxItem      `json:"needs_action"`
 	NeedsSession       []InboxItem      `json:"needs_session"`

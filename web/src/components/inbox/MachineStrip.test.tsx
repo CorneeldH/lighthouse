@@ -110,7 +110,7 @@ function stubAll() {
 
 const waitingRow = (issue: number, on: string, numbers: number[]) => ({ repo: 'o/a', issue, title: `Waiting ${issue}`, on, numbers, at: '2026-11-01T09:05:00Z' })
 
-const LABELS = ['Brake faults', 'Running', 'Parked', 'Queue', 'Night', 'To clean up', 'Scheduled failures']
+const LABELS = ['Brake faults', 'Running', 'Parked', 'Queue', 'Night', 'Leftovers', 'Failed jobs']
 
 function strip(): HTMLElement {
   return screen.getByRole('region', { name: /^Machine/ })
@@ -128,18 +128,18 @@ async function settled() {
   await waitFor(() => expect(within(strip()).queryAllByText('unavailable')).toHaveLength(0))
 }
 
-describe('MachineStrip waiting on issue', () => {
+describe('MachineStrip waiting', () => {
   const withWaiting = (waiting: unknown) => stub({ runs: () => reply({ ...runsBody, waiting }) })
 
   it('shows the block between Queue and Night with one line per waiting row', async () => {
     withWaiting([waitingRow(345, 'issue', [401]), waitingRow(346, 'pr', [12])])
     renderStrip()
-    await waitFor(() => expect(button('Waiting on issue')).toBeTruthy())
-    expect(count('Waiting on issue').textContent).toBe('2')
+    await waitFor(() => expect(button('Waiting')).toBeTruthy())
+    expect(count('Waiting').textContent).toBe('2')
     const labels = buttons().map((b) => b.textContent?.replace(/^[\d–]+/, ''))
-    expect(labels.slice(3, 6)).toEqual(['Queue', 'Waiting on issue', 'Night'])
-    fireEvent.click(button('Waiting on issue'))
-    const region = screen.getByRole('region', { name: 'Waiting on issue' })
+    expect(labels.slice(3, 6)).toEqual(['Queue', 'Waiting', 'Night'])
+    fireEvent.click(button('Waiting'))
+    const region = screen.getByRole('region', { name: 'Waiting' })
     expect(within(region).getByText('o/a#345').closest('li')?.textContent).toMatch(/Waiting 345.*waits on 401/)
     expect(within(region).getByText('o/a#346').closest('li')?.textContent).toMatch(/waits on PR 12/)
   })
@@ -148,13 +148,13 @@ describe('MachineStrip waiting on issue', () => {
     withWaiting([])
     renderStrip()
     await waitFor(() => expect(count('Queue').textContent).toBe('2'))
-    expect(within(strip()).queryByRole('button', { name: /Waiting on issue/ })).toBeNull()
+    expect(within(strip()).queryByRole('button', { name: /Waiting/ })).toBeNull()
   })
 
   it('does not count waiting rows in Queue', async () => {
     withWaiting([waitingRow(345, 'issue', [401])])
     renderStrip()
-    await waitFor(() => expect(count('Waiting on issue').textContent).toBe('1'))
+    await waitFor(() => expect(count('Waiting').textContent).toBe('1'))
     expect(count('Queue').textContent).toBe('2')
   })
 })
@@ -171,8 +171,8 @@ describe('MachineStrip', () => {
       ['Parked', '1'],
       ['Queue', '2'],
       ['Night', '1'],
-      ['To clean up', '2'],
-      ['Scheduled failures', '1'],
+      ['Leftovers', '2'],
+      ['Failed jobs', '1'],
     ])
   })
 
@@ -205,8 +205,8 @@ describe('MachineStrip', () => {
     ['Parked', 'Parked runs'],
     ['Queue', 'Queue'],
     ['Night', 'Night'],
-    ['To clean up', 'Workspaces to clean up'],
-    ['Scheduled failures', 'Failed scheduled runs'],
+    ['Leftovers', 'Leftover workspaces'],
+    ['Failed jobs', 'Failed jobs'],
   ])('the button %s opens the region %s', async (label, region) => {
     stubAll()
     renderStrip()
@@ -273,14 +273,14 @@ describe('MachineStrip', () => {
       failures: () => reply({ detail: 'boom' }, 500),
     })
     renderStrip()
-    await waitFor(() => expect(button('Scheduled failures').getAttribute('data-role')).toBe('error'))
+    await waitFor(() => expect(button('Failed jobs').getAttribute('data-role')).toBe('error'))
     await waitFor(() => expect(button('Running').getAttribute('data-role')).toBe('error'))
-    for (const label of ['Running', 'Parked', 'Queue', 'Night', 'Scheduled failures']) {
+    for (const label of ['Running', 'Parked', 'Queue', 'Night', 'Failed jobs']) {
       expect(count(label).textContent).toBe('–unavailable')
       expect(button(label).getAttribute('data-role')).toBe('error')
       expect(count(label).className).toContain(roleClass('error'))
     }
-    for (const label of ['Brake faults', 'To clean up']) {
+    for (const label of ['Brake faults', 'Leftovers']) {
       expect(count(label).textContent).toBe('0')
       expect(button(label).getAttribute('data-role')).toBe('neutral')
     }
@@ -302,8 +302,8 @@ describe('MachineStrip', () => {
     renderStrip()
     await waitFor(() => expect(count('Brake faults').textContent).toBe('1'))
     expect(button('Brake faults').getAttribute('data-role')).toBe('neutral')
-    expect(button('Scheduled failures').getAttribute('data-role')).toBe('error')
-    expect(count('Scheduled failures').className).toContain(roleClass('error'))
+    expect(button('Failed jobs').getAttribute('data-role')).toBe('error')
+    expect(count('Failed jobs').className).toContain(roleClass('error'))
 
     cleanup()
     stub({ faults: () => reply({ faults: [openFault] }) })
@@ -315,7 +315,7 @@ describe('MachineStrip', () => {
 
   it.each([
     ['Brake faults', 'Brake faults', 'faults', { faults: [] }, /No brake faults\./, /appears here/],
-    ['Scheduled failures', 'Failed scheduled runs', 'failures', { failures: [] }, /No failed scheduled runs\./, /appears here/],
+    ['Failed jobs', 'Failed jobs', 'failures', { failures: [] }, /No failed jobs\./, /appears here/],
   ] as const)('%s opened at zero shows an empty state', async (label, region, route, body, what, next) => {
     stub({ [route]: () => reply(body) })
     renderStrip()
@@ -326,7 +326,7 @@ describe('MachineStrip', () => {
 
   it.each([
     ['Brake faults', 'Brake faults'],
-    ['Scheduled failures', 'Failed scheduled runs'],
+    ['Failed jobs', 'Failed jobs'],
   ])('%s opened while loading shows the loading state', (label, region) => {
     stub({})
     renderStrip()
