@@ -1647,14 +1647,14 @@ func ignoreFix(src, pattern string, paths []string) string {
 }
 
 // ignoredDirName returns the anchor ("" or "/") and the name of the directory that a `dir/` or
-// `/dir/` pattern (one plain path segment) ignores.
+// `/dir/` pattern, with or without the trailing slash (one plain path segment), ignores.
 func ignoredDirName(pattern string) (anchor, dir string, ok bool) {
 	dir = strings.TrimPrefix(pattern, "/")
 	if dir != pattern {
 		anchor = "/"
 	}
-	dir, ok = strings.CutSuffix(dir, "/")
-	if !ok || dir == "" || strings.ContainsAny(dir, "/*?[]!\\ #") {
+	dir = strings.TrimSuffix(dir, "/") // the slash is optional: every installed path is below the directory
+	if dir == "" || strings.ContainsAny(dir, "/*?[]!\\ #") {
 		return "", "", false
 	}
 	return anchor, dir, true

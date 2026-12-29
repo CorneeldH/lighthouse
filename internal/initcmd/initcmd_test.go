@@ -1651,7 +1651,7 @@ func filesUnder(t *testing.T, root, dir string) []string {
 // print the `!` line that re-includes a file by name, with exit 0.
 func assertNotIgnored(t *testing.T, root, path string) {
 	t.Helper()
-	out, err := exec.Command("git", "-C", root, "check-ignore", "-q", path).CombinedOutput()
+	out, err := exec.Command("git", "-C", root, "check-ignore", "-q", "--no-index", path).CombinedOutput()
 	var ee *exec.ExitError
 	if !errors.As(err, &ee) || ee.ExitCode() != 1 {
 		t.Errorf("%s still ignored: %q (%v)", path, out, err)
@@ -1662,7 +1662,7 @@ func assertNotIgnored(t *testing.T, root, path string) {
 // check-ignore` stays silent for every file init installed below it (#1291). A bare `!` line
 // for a file below an ignored directory does not work, so the advice re-includes level by level.
 func TestWarnIgnoredAdviceSilencesCheckIgnore(t *testing.T) {
-	for _, rule := range []string{".claude/", "/.claude/"} {
+	for _, rule := range []string{".claude/", "/.claude/", ".claude", "/.claude"} {
 		t.Run(rule, func(t *testing.T) {
 			root := newRepo(t)
 			write(t, root, ".gitignore", rule+"\n")

@@ -96,7 +96,7 @@ count=0
 ignored=""
 while IFS= read -r p; do
   count=$((count + 1))
-  git -C "$REPO" check-ignore -q -- "$p"
+  git -C "$REPO" check-ignore -q --no-index -- "$p"
   case $? in
     1) ;;
     0) ignored="$ignored $p" ;;

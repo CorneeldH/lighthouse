@@ -70,8 +70,8 @@ Read, do not change, and do not ask yet. Find out:
 | `go`, `gofmt`, `golangci-lint` | go | Go code is not formatted or linted. |
 | `node`, `npm` | node | The node test gate reports `COULD NOT CHECK`. |
 | `npx` | node | `node-imports-gate` and `node-complexity-gate` report `COULD NOT CHECK`; nothing was checked for undeclared imports or complex functions. |
-| `osv-scanner` | go, python, node, expo | The scan for vulnerable dependencies reports `COULD NOT CHECK`; no dependency was checked. |
-| `pwsh`, `PSScriptAnalyzer` | powershell | The `powershell-lint-check` hook blocks with `COULD NOT CHECK` on a `.ps1` or `.psm1` file. Install the module with `Install-Module PSScriptAnalyzer -Scope CurrentUser` (or `-Scope AllUsers`, with admin rights). |
+| `osv-scanner` | go, python, node, expo | Needed for: `vuln-scan` (`standard` and `strict`; off on `light`). The scan for vulnerable dependencies reports `COULD NOT CHECK`; no dependency was checked. |
+| `pwsh`, `PSScriptAnalyzer` | powershell | The `powershell-lint-check` hook blocks with `COULD NOT CHECK` on a `.ps1` or `.psm1` file. Install the module with `Install-Module PSScriptAnalyzer -Scope CurrentUser -Force` (or `-Scope AllUsers`, with admin rights). |
 | `curl`, `tar`, `xz` | shell | No `shellcheck` download; sha256sum or shasum verifies it; the `shell-lint-check` hook blocks. |
 
 Report what you found to the user in one block, without the missing requirements: name a missing
@@ -91,7 +91,7 @@ choice 1 first and install the binary before you ask the others.
 | # | Choice | Options, recommended first | Notes |
 |---|---|---|---|
 | 1 | Download the binary to `~/.local/bin` | yes · no, I install it myself | Ask only if `lighthouse` is not on the `PATH`. On "no", wait until it is. |
-| 2 | Level (`--level`) | the `level.recommended` of [History](#history) · the other two of `light`, `standard`, `strict`; without a History report, or after "none", recommend `light` | Always ask, also without a History report. Say in one line per level what it turns on and what it leaves off, from [What each level turns on](#what-each-level-turns-on). The answer goes into the first dry run as `--level <level>`. A user who wants a component that the chosen level leaves off turns it on after the install in `[components]` in `lighthouse.toml` (for example `commit-test-gate = "on"`) and then runs `lighthouse init --upgrade`. |
+| 2 | Level (`--level`) | the `level.recommended` of [History](#history) · the other two of `light`, `standard`, `strict`; without a History report, or after "none", recommend `light` | Always ask, also without a History report. Say in one line per level what it turns on and what it leaves off, from [What each level turns on](#what-each-level-turns-on). The answer goes into the first dry run as `--level <level>`. A user who wants a component that the chosen level leaves off turns it on after the install in `[components]` in `lighthouse.toml` (for example `commit-test-gate = "on"`; a skill takes the quoted `skill:` key, for example `"skill:review-spec" = "on"` and `"skill:review-plan" = "on"`, because a bare `review-spec = "on"` fails with `unknown component`) and then runs `lighthouse init --upgrade`. |
 | 3a | Language of issues, PRs and commits (`[project] language`) | `nl` or `en`: recommend the language the user speaks with you now, and `en` for any other language | These are the only two values; any other is an error. |
 | 3b | Code in English (`[project] code_language = "en"`) | yes · no | Ask only if 3a is `nl`. |
 | 4 | Packages | what `init` picks · a package added or left out | Read the `Packages: …` line of the dry run. Ask once per change. Add with `--pack <name>`, leave out with `--no-pack <name>`. |
@@ -343,7 +343,7 @@ In the root of the repository:
    worktrees lack it (the hooks break there). Tell the user which path and which rule. Ask: add an
    exception for it? Options: yes (recommended: without it the install is incomplete in every
    other clone) · no. After a yes, add only the lines the warning names, in that `.gitignore` (or
-   `.git/info/exclude`). When the pattern ignores a whole directory (`.claude/`), a bare
+   `.git/info/exclude`). When the pattern ignores a whole directory (`.claude/`, with or without the trailing slash, also `/.claude`), a bare
    `!<path>` line does nothing, because git cannot re-include a file whose directory is ignored;
    the warning then names the lines to add after the rule, in this order: `!.claude/`, `.claude/*`,
    then one `!.claude/<entry>` per installed entry (`!.claude/hooks/`, `!.claude/settings.json`,
