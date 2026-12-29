@@ -430,7 +430,7 @@ path = ".claude/settings.json"
 id = "PreToolUse|Bash|\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/lighthouse/run.sh bash-write-check pre"
 package = "core"
 version = "dev"
-sha256 = "7b60ed4dea9a3da4c329da5f6073b97f28760d8e57d9baa8a70ff5c84b4ba874"
+sha256 = "82d088bad952bd8ef1224c431dcf01bb4850d560b1801dd037a665d2086db3f1"
 
 [[unit]]
 kind = "hook"
@@ -438,7 +438,7 @@ path = ".claude/settings.json"
 id = "PreToolUse|Bash|\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/lighthouse/run.sh commit-test-gate pre"
 package = "core"
 version = "dev"
-sha256 = "8ffb1b4b516c4a37502fd682a6a329b67b6030d4854a7288c4f4e3bfff501b76"
+sha256 = "680002551840dc75546a1d802c5eedd2fcf7e9adac19b016510d1ffd4799077e"
 
 [[unit]]
 kind = "hook"
@@ -446,7 +446,7 @@ path = ".claude/settings.json"
 id = "PreToolUse|Bash|\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/lighthouse/run.sh main-commit-gate"
 package = "core"
 version = "dev"
-sha256 = "6c5c8508589f3e46c35c0693c769f01aa446d945632378d6c08870ce4e270630"
+sha256 = "236b615b842f1d0b2ef94b5279700234604acc3258d2fe91f9dc5daae3cf78b3"
 
 [[unit]]
 kind = "hook"
@@ -454,7 +454,7 @@ path = ".claude/settings.json"
 id = "PreToolUse|Bash|\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/lighthouse/run.sh memory-gate"
 package = "core"
 version = "dev"
-sha256 = "0629e64e198ac17285801840165c7f7b8fa24ae4fb7dce7b2c06eed80285f1ba"
+sha256 = "d4ecbeb7e57ce7d712f348f5badc7dfcaf7e91a7c9d4f070e54ad2ea7f4eddf8"
 
 [[unit]]
 kind = "hook"
@@ -462,7 +462,7 @@ path = ".claude/settings.json"
 id = "PreToolUse|Bash|\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/lighthouse/run.sh no-verify-check"
 package = "core"
 version = "dev"
-sha256 = "edf30b88ca9e2481e4f55817747dc6a8e904e5d339811aa82e35dc927c31c3b8"
+sha256 = "422be06cfa19ffb8e6da46a5e6d259d594a777014822560d35be924ecb9f2eb0"
 
 [[unit]]
 kind = "hook"
@@ -470,7 +470,7 @@ path = ".claude/settings.json"
 id = "PreToolUse|Bash|\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/lighthouse/run.sh pr-create-gate"
 package = "core"
 version = "dev"
-sha256 = "e9da9f161d3c13995b7298b501c55201711809b4e477abefea2b4f8be6884964"
+sha256 = "10995b721c87452ea52a68ec3e86bb5d90042408a0bde6c32a0fb63d6d7cb1fd"
 
 [[unit]]
 kind = "hook"
@@ -486,7 +486,7 @@ path = ".claude/settings.json"
 id = "PreToolUse|Bash|\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/lighthouse/run.sh workflow-push-gate"
 package = "core"
 version = "dev"
-sha256 = "7be64f505cb6eb3418c9b66502e24d62babcd8f8e1afc232e918d04b2228a327"
+sha256 = "cb3eea4c5e9eb3af3e9395aa60decbeb2b1ba249fdad8751cf0e99d17130aaf7"
 
 [[unit]]
 kind = "hook"
@@ -494,7 +494,7 @@ path = ".claude/settings.json"
 id = "PreToolUse|Edit|Write|\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/lighthouse/run.sh memory-gate"
 package = "core"
 version = "dev"
-sha256 = "0629e64e198ac17285801840165c7f7b8fa24ae4fb7dce7b2c06eed80285f1ba"
+sha256 = "d4ecbeb7e57ce7d712f348f5badc7dfcaf7e91a7c9d4f070e54ad2ea7f4eddf8"
 
 [[unit]]
 kind = "hook"
@@ -502,7 +502,7 @@ path = ".claude/settings.json"
 id = "PreToolUse|Edit|Write|\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/lighthouse/run.sh worktree-check"
 package = "core"
 version = "dev"
-sha256 = "0beb56d2df533c013dbfda8012394fb8e31267a30d5018fcbef2d164af4c2609"
+sha256 = "f3282f856469b9b561a7193f637623ed5445d28561a18d0e0422f859fd77df52"
 
 [[unit]]
 kind = "hook"
