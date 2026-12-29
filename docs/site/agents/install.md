@@ -95,7 +95,7 @@ choice 1 first and install the binary before you ask the others.
 | 3a | Language of issues, PRs and commits (`[project] language`) | `nl` or `en`: recommend the language the user speaks with you now, and `en` for any other language | These are the only two values; any other is an error. |
 | 3b | Code in English (`[project] code_language = "en"`) | yes · no | Ask only if 3a is `nl`. |
 | 4 | Packages | what `init` picks · a package added or left out | Read the `Packages: …` line of the dry run. Ask once per change. Add with `--pack <name>`, leave out with `--no-pack <name>`. |
-| 5 | Each missing requirement | the user installs it · skip it | Ask only for a tool the dry run reports as `missing dependency: <tool> (needed by: …)`, never from what [Look first](#look-first) found: `init` leaves out a tool that the level does not need (`gitleaks` and `codex` on `light`). Superpowers and Codex are choices 6 and 7. Find the command for this OS in [Install the core tools](https://github.com/CorneeldH/lighthouse/blob/main/docs/getting-started.md#install-the-core-tools), instead of making one up. Run it only after a yes, and never with `sudo`: a command that needs `sudo`, the user runs. |
+| 5 | Each missing requirement | the user installs it · skip it | Ask only for a tool a dry run reports as `missing dependency: <tool> (needed by: …)`, never from what [Look first](#look-first) found; after a package change in choice 4, take the lines from a dry run that includes that change: `init` leaves out a tool that the level does not need (`gitleaks` on `light`, `codex` below `strict`). Superpowers and Codex are choices 6 and 7. Find the command for this OS in [Install the core tools](https://github.com/CorneeldH/lighthouse/blob/main/docs/getting-started.md#install-the-core-tools), instead of making one up. Run it only after a yes, and never with `sudo`: a command that needs `sudo`, the user runs. |
 | 6 | Superpowers | yes · no | Ask only when the dry run reports `missing dependency: superpowers`. Without Superpowers, 11 lighthouse skills cannot hand off. Name the install command from the Superpowers README (<https://github.com/obra/superpowers>); the user runs it, or approves that you do. |
 | 7 | Codex for the adversarial reviews | yes, if the user has a subscription · no | Ask only at level strict or higher, and only when the dry run reports `missing dependency: codex`. Below `strict` the two reviews are off, and `init` does not report `codex`. Without `codex`, the two reviews stop with `CODEX_MISSING`. |
 | 8 | Test gate (`[test_gate] command`) | a command you derive from the repository · another command · off (`command = ""`) | Ask only at level standard or higher. On `light`, `commit-test-gate` is off, so nothing runs the command. The `python` package proposes `python3 .lighthouse/scripts/gate_python.py -- uv run pytest -q`. Without a gate, every commit passes with `no test command configured, nothing was tested`. |
@@ -119,7 +119,7 @@ would have reported (`lighthouse level` shows the counts).
 
 | Level | On | Off, or log only |
 |---|---|---|
-| `light` | The chain: `main-commit-gate`, `worktree-check` (it only warns on `light`), `pr-create-gate`, `bash-write-check`, and the chain skills (`start-issue`, `route-issue`, `forge`, `write-pr`, `close-issue`, `write-handoff`, `place-instruction`, `migrate-memory`, `upgrade`). | Off: `commit-test-gate`, `secret-scan`, `vuln-scan`, `architecture-check`, the glossary, the label taxonomy, and the skills `write-issue`, `fix-pr`, `audit-worktrees`, `audit-agent-config`, `test-standard`, `review-spec`, `review-plan`, `map-planned`, `architecture-scan`, `reflect`, `gsd-map-codebase` and `security-sweep`. Log only: `test-weakening-check`, `memory-gate`, `md-link-check`, `code-language-check`. |
+| `light` | The chain: `main-commit-gate`, `worktree-check` (it only warns on `light`), `pr-create-gate`, `bash-write-check`, and the chain skills (`start-issue`, `route-issue`, `forge`, `write-pr`, `close-issue`, `write-handoff`, `place-instruction`, `migrate-memory`, `upgrade`). | Off: `commit-test-gate`, `secret-scan`, `vuln-scan`, `sensitive-refs`, `architecture-check`, the glossary, the label taxonomy, and the skills `write-issue`, `fix-pr`, `audit-worktrees`, `audit-agent-config`, `test-standard`, `review-spec`, `review-plan`, `map-planned`, `architecture-scan`, `reflect`, `gsd-map-codebase` and `security-sweep`. Log only: `test-weakening-check`, `memory-gate`, `md-link-check`, `code-language-check`. |
 | `standard` | All of `light`, plus `commit-test-gate`, `secret-scan` (needs `gitleaks`), `vuln-scan` (needs `osv-scanner` in a package that names it), `architecture-check`, `memory-gate`, `md-link-check`, `code-language-check`, the glossary, the label taxonomy, and the skills that `light` leaves off, except the two reviews. | Off: `review-spec`, `review-plan`, `sensitive-refs`. Log only: `test-weakening-check`. |
 | `strict` | All of `standard`, plus the adversarial reviews `review-spec` and `review-plan` (need `codex`). | Off: `sensitive-refs`. Log only: `test-weakening-check`. |
 
@@ -233,7 +233,8 @@ for the commands. Install nothing without a yes (see [Ground rules](#ground-rule
 Lighthouse can read the Claude Code transcripts of this repository and propose a start level and
 a few settings from how the user already works. It needs the binary, so it comes after
 [Install the binary](#install-the-binary) and before choice 2: its results give the recommended
-answer of choice 2 (the level), steer choice 9 (labels) and the advice. It never picks the level
+answer of choice 2 (the level) and the advice, and a `--labels` knob that counts only on `light`,
+where choice 9 is asked. It never picks the level
 itself: choice 2 is always asked.
 
 If `history` is not in `lighthouse --help` (an older release on the `PATH`), skip this section and
@@ -299,7 +300,10 @@ In the root of the repository:
    here.
 2. Ask choices 4 to 10 now, in order, from what the dry run printed: the packages, each
    `missing dependency: …` line (Superpowers and Codex have their own choice), then Codex, the
-   test gate, labels and the board, each only at the level its Notes name. Build the command:
+   test gate, labels and the board, each only at the level its Notes name. After a package
+   change in choice 4, run the dry run again with that `--pack` or `--no-pack` before choices 5
+   to 7: a package adds or drops requirements, so take the `missing dependency: …` lines from
+   that run. Build the command:
    `lighthouse init --level <level>`, plus a `--pack <name>` or `--no-pack <name>` for every
    change from choice 4, plus the `flag` of every knob the user accepted in [History](#history),
    plus `--labels` after a yes on choice 9, and `--labels --create-labels` after a yes on

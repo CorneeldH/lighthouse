@@ -67,7 +67,7 @@ table.
 | `npm` | `sudo apt install npm` · `sudo dnf install nodejs npm` | comes with `node`: `brew install node` | comes with `node`: `winget install --id OpenJS.NodeJS.LTS` |
 | `npx` | comes with `npm`: `sudo apt install npm` · `sudo dnf install nodejs npm` | comes with `node`: `brew install node` | comes with `node`: `winget install --id OpenJS.NodeJS.LTS` |
 | `pwsh` | [PowerShell on Linux](https://learn.microsoft.com/powershell/scripting/install/installing-powershell-on-linux) | `brew install --cask powershell` | `winget install --id Microsoft.PowerShell` |
-| `PSScriptAnalyzer` | `pwsh -Command "Install-Module PSScriptAnalyzer -Scope CurrentUser"` | `pwsh -Command "Install-Module PSScriptAnalyzer -Scope CurrentUser"` | `Install-Module PSScriptAnalyzer -Scope CurrentUser` (in `pwsh`) |
+| `PSScriptAnalyzer` | `pwsh -Command "Install-Module PSScriptAnalyzer -Scope CurrentUser -Force"` | `pwsh -Command "Install-Module PSScriptAnalyzer -Scope CurrentUser -Force"` | `Install-Module PSScriptAnalyzer -Scope CurrentUser -Force` (in `pwsh`) |
 | `curl` | `sudo apt install curl` · `sudo dnf install curl` | comes with macOS; `brew install curl` | comes with Git for Windows: `winget install --id Git.Git` |
 | `tar` | `sudo apt install tar` · `sudo dnf install tar` | comes with macOS (`tar --version`) | comes with Git for Windows: `winget install --id Git.Git` |
 | `xz` | `sudo apt install xz-utils` · `sudo dnf install xz` | `brew install xz` | comes with Git for Windows: `winget install --id Git.Git` |
@@ -77,9 +77,8 @@ table.
 `gitleaks` and `osv-scanner` must be exactly the pinned version: another version makes the scan
 report `COULD NOT CHECK`, so a package manager that installs the newest one is not enough.
 Download the asset for your OS from the release page, check it against the checksums file on that
-page, and put the binary on your `PATH` (`~/.local/bin`). With Go installed,
-`go install github.com/zricethezav/gitleaks/v8@v8.30.1` and
-`go install github.com/google/osv-scanner/v2/cmd/osv-scanner@v2.7.1` give the same versions.
+page, and put the binary on your `PATH` (`~/.local/bin`). Use the release binary, not a
+`go install` build: such a build can print another version, which the scan rejects.
 
 The `python` package needs Python 3.11 or newer: check with `python3 --version`. A distribution
 with an older `python3` can use [`uv`](https://docs.astral.sh/uv/getting-started/installation/):
