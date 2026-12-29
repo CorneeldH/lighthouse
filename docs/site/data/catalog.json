@@ -821,10 +821,24 @@
     {
       "id": "auto-answer",
       "kind": "component",
-      "status": "planned",
-      "issue": 168,
-      "what": "The dispatcher would answer a question with a clear recommendation itself, per allowed question category, and post each answer it took over on the issue.",
+      "manual": true,
+      "status": "works",
+      "ref": {
+        "path": "internal/decision"
+      },
+      "what": "The dispatcher answers a question with a clear recommendation itself, per allowed question category, and posts each answer it took over on the issue.",
       "why": "Without it every recommended answer waits for you, and a run stands still on a question whose answer is already known."
+    },
+    {
+      "id": "ci-rerun",
+      "kind": "component",
+      "manual": true,
+      "status": "works",
+      "ref": {
+        "path": "internal/cli/ci_rerun_jobs.go"
+      },
+      "what": "A decision point before a fix-pr start that classifies a red CI job as flaky, red or for a human, and reruns a flaky job once on the head SHA.",
+      "why": "Without it every flaky CI job starts a fix-pr run."
     },
     {
       "id": "job:map-review",

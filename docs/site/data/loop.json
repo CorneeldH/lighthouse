@@ -115,7 +115,7 @@
       "when": "When a controller run reaches a question with a recommendation.",
       "without": "Every recommended answer waits for you.",
       "status": "works",
-      "source": "https://github.com/CorneeldH/lighthouse/blob/main/internal/decision/decision.go"
+      "source": "https://github.com/CorneeldH/lighthouse/blob/main/internal/decision"
     },
     {
       "id": "start-issue",
@@ -608,6 +608,7 @@
     },
     {
       "id": "ci-rerun",
+      "catalog": "ci-rerun",
       "phase": "pr",
       "row": 7,
       "kind": "lighthouse",
