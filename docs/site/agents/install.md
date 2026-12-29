@@ -57,6 +57,7 @@ Read, do not change, and do not ask yet. Find out:
 |---|---|---|
 | `python3`, `tomllib` (Python 3.11+) | python | `ty-gate`, `gate_python` and `python-standard` cannot run. The other packages need no Python. |
 | `git` | core, expo, go, powershell, shell | Nothing works. |
+| `gitleaks` | core | Needed for: `secret-scan` (`standard` and `strict`). The scan for secrets in a push reports `COULD NOT CHECK`; no push was scanned. |
 | `jq` | core, go, powershell, python, shell | The hooks cannot read their payload and report `COULD NOT CHECK`. |
 | `gh` | core, python | The skills that do not yet use `lighthouse forge` cannot reach GitHub. The chain skills need `gh` only for the fallback `gh auth token`. |
 | `superpowers` | core, expo | The skills cannot hand off worktrees, specs, plans and debugging. |

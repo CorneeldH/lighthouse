@@ -541,3 +541,19 @@ func TestDecoratedNeededByUsesFirstWord(t *testing.T) {
 		t.Error("curl must stay required on strict")
 	}
 }
+
+// Red if gitleaks is missing from the core requires.toml, or kept on light where
+// secret-scan is off: only standard and strict need it, and only for secret-scan.
+func TestGitleaksRequiredOnlyWithSecretScan(t *testing.T) {
+	reqs, r := realRequires(t, "light", "core")
+	if got, ok := neededTools(levelRequires(reqs, r))["gitleaks"]; ok {
+		t.Errorf("gitleaks still required on light: %v", got)
+	}
+	for _, level := range []string{"standard", "strict"} {
+		reqs, r := realRequires(t, level, "core")
+		got, ok := neededTools(levelRequires(reqs, r))["gitleaks"]
+		if !ok || !reflect.DeepEqual(got, []string{"secret-scan"}) {
+			t.Errorf("%s: gitleaks needed by %v (present %v), want [secret-scan]", level, got, ok)
+		}
+	}
+}

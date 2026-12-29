@@ -115,7 +115,7 @@ func TestCorePack(t *testing.T) {
 	for _, r := range p.Requires {
 		tools = append(tools, r.Tool)
 	}
-	if strings.Join(tools, ",") != "codex,gh,git,jq,roborev,superpowers" {
+	if strings.Join(tools, ",") != "codex,gh,git,gitleaks,jq,roborev,superpowers" {
 		t.Fatalf("tools = %v", tools)
 	}
 }
