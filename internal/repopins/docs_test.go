@@ -764,6 +764,56 @@ func TestGettingStartedInstallCommandsPerOS(t *testing.T) {
 	}
 }
 
+// installTableRows returns the rows of the table in text as cells per tool, keyed by the tool
+// name without its backticks. The header and separator rows are skipped.
+func installTableRows(text string) map[string][]string {
+	rows := map[string][]string{}
+	n := 0
+	for _, line := range strings.Split(text, "\n") {
+		if !strings.HasPrefix(line, "|") {
+			n = 0
+			continue
+		}
+		n++
+		if n <= 2 {
+			continue
+		}
+		cells := strings.Split(strings.Trim(strings.TrimSpace(line), "|"), "|")
+		for i := range cells {
+			cells[i] = strings.TrimSpace(cells[i])
+		}
+		rows[strings.Trim(cells[0], "`")] = cells[1:]
+	}
+	return rows
+}
+
+// A production change that fails this test: adding a tool to a pack/*/requires.toml without a
+// row in the "Install the core tools" table of getting-started.md, or leaving an OS cell of
+// such a row empty.
+func TestEveryRequiredToolHasInstallPerOS(t *testing.T) {
+	doc := gettingStarted(t)
+	body := regexp.MustCompile(`(?ms)^### Install the core tools\n(.*?)(?:^##+ |\z)`).FindStringSubmatch(doc)
+	if body == nil {
+		t.Fatal("getting-started.md lacks the heading '### Install the core tools'")
+	}
+	rows := installTableRows(body[1])
+	if len(rows) == 0 {
+		t.Fatal("no table rows found under 'Install the core tools'")
+	}
+	for _, tool := range sortedKeys(requiredTools(t)) {
+		cells, ok := rows[tool]
+		if !ok {
+			t.Errorf("tool %s: no row in the install table", tool)
+			continue
+		}
+		for i, osName := range []string{"Linux", "macOS", "Windows"} {
+			if i >= len(cells) || cells[i] == "" {
+				t.Errorf("tool %s: no %s install command", tool, osName)
+			}
+		}
+	}
+}
+
 // TestInstallHasUnblockLaneSection guards the heading that the "not installed" message of
 // internal/initcmd/workflows.go names as the place to read about the ci.bot_* keys.
 func TestInstallHasUnblockLaneSection(t *testing.T) {
