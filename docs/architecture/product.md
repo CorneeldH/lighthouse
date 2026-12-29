@@ -207,7 +207,7 @@ direction IDs a spec or plan cites, and the CLA gate on contributions.
 - `docs/install.md` has a section per opt-in (roborev, unblock lane, board), and the "not installed" message of `init` names the unblock one, `internal/repopins/docs_test.go:TestInstallHasUnblockLaneSection`;
   its agentsview section names the Codex and OpenCode sources (#1085, order: [server.md](server.md)), `internal/repopins/docs_test.go:TestInstallNamesAgentsviewSources`.
 - The `check-hooks` table of `docs/install.md` explains a `timed out` line: run it again, a busy machine or slow disk can cause it, a reinstall does not help; the line itself is the one `check-hooks` prints,
-  `internal/hookcheck/smoke_test.go:TestSmokeOtherExitAndTimeoutAreFail`.
+  `internal/repopins/docs_test.go:TestInstallExplainsCheckHooksTimedOut`.
 - One `y` on stdin approves the `init` diff and leaves `host.toml` unwritten,
   `internal/initcmd/initcmd_test.go:TestOneApprovalLineSkipsHostTOML`.
 - The install blocks check the checksum before the binary is moved or run, chain every step with

@@ -295,22 +295,12 @@ of shell, so one chain works on GitHub and GitLab and the scripts can be tested.
 - `bash-write-check` spends its deadline per file, not per gate: a file whose first gate started gets all its gates, so a post under time
   pressure judges one whole file and the next post moves on; a per-gate check left the first file `pending` forever,
   `internal/bashwrites/post_test.go:TestDeadlineMakesProgressOverManyFiles`.
-- The gates carry `"onFailure": "block"` in `pack/core/hooks/hooks.json`: `main-commit-gate`, `no-verify-check`, `commit-test-gate pre`,
-  `pr-create-gate`, `workflow-push-gate`, `memory-gate` (`Bash` and `Edit|Write`) and `worktree-check`. A gate that runs out of time
-  or fails to start then blocks instead of letting the call through; Claude Code does so from **2.1.295**, an older version lets the
-  call through. Init keeps the field per stand and level (see [init](init.md)). The default hook timeout is 600 s, so a hook without
-  `timeout` is not cut short by a short one.
-- `bash-write-check pre` has a `timeout` of 15 s and no `onFailure`: it never blocks, and its own deadline (`preDeadline`, 12 s) is
-  below the timeout. `bash-write-check post` blocks with `COULD NOT CHECK` when `pre` left neither a marker nor a ledger row for the
-  call, because a call that pre never saw was not checked. The exception is a call that creates the root itself (`createsRoot`: `git init`,
-  `git clone`, `git worktree add`), where `pre` had no root to write to,
-  `internal/bashwrites/post_test.go:TestPostBlocksWhenNoMarkerAndNoLedgerRow`,
-  `internal/bashwrites/post_test.go:TestPostSilentWhenMarkerMissingButLedgerRowKnown` and
-  `internal/bashwrites/post_test.go:TestPostSilentWhenRootCreatedInCall`.
-- `lighthouse check-hooks` runs `bash-write-check pre` before `bash-write-check post` in its smoketest, so the probe of `post` is not a
-  call without a trace, and a `timed out` line names a busy machine or slow disk and the session behaviour (blocks from Claude Code
-  2.1.295 with `onFailure`, else the call goes through) instead of advising a reinstall,
-  `internal/hookcheck/smoke_test.go:TestSmokeRunsPreBeforeBashWritePost`.
+- The gates (`main-commit-gate`, `no-verify-check`, `commit-test-gate pre`, `pr-create-gate`, `workflow-push-gate`, `memory-gate`,
+  `worktree-check`) carry `"onFailure": "block"`: a gate that times out or fails to start blocks, from Claude Code **2.1.295** (older
+  lets the call through), `e2e/registrations_test.go:TestHookRegistrations`. Init keeps it per stand and level ([init](init.md)).
+- `bash-write-check pre` has `timeout` 15 s, no `onFailure`, and a `preDeadline` of 12 s. `post` blocks with `COULD NOT CHECK` when `pre`
+  left no marker and no ledger row, unless the call creates the root (`createsRoot`), `internal/bashwrites/post_test.go:TestPostBlocksWhenNoMarkerAndNoLedgerRow`.
+- `check-hooks` runs `pre` before `post`; a `timed out` line names a busy machine, `internal/hookcheck/smoke_test.go:TestSmokeRunsPreBeforeBashWritePost`.
 - A Stop check (`go-check`, `ty-check`) skips a checkout only when the turn provably touched no path of its domain; in doubt (no readable
   prompt timestamp, a failing git call, a path with a newline or tab) the root counts as touched. Accepted gaps: a dirty path from an
   earlier turn and a Bash write to an ignored file do not count, `internal/turnroots/turnroots_test.go:TestClassifyDoubtHasNoFiles`.
