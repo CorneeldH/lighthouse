@@ -23,6 +23,7 @@ import (
 type registration struct {
 	event, matcher, command string
 	timeout                 int
+	onFailure               string
 }
 
 // registrations reads every hook of the settings.json of repo, not only those under matcher Bash.
@@ -36,8 +37,9 @@ func registrations(t *testing.T, repo string) []registration {
 		Hooks map[string][]struct {
 			Matcher string `json:"matcher"`
 			Hooks   []struct {
-				Command string `json:"command"`
-				Timeout int    `json:"timeout"`
+				Command   string `json:"command"`
+				Timeout   int    `json:"timeout"`
+				OnFailure string `json:"onFailure"`
 			} `json:"hooks"`
 		} `json:"hooks"`
 	}
@@ -48,7 +50,7 @@ func registrations(t *testing.T, repo string) []registration {
 	for event, groups := range s.Hooks {
 		for _, g := range groups {
 			for _, h := range g.Hooks {
-				all = append(all, registration{event, g.Matcher, h.Command, h.Timeout})
+				all = append(all, registration{event, g.Matcher, h.Command, h.Timeout, h.OnFailure})
 			}
 		}
 	}
@@ -84,36 +86,67 @@ func initedRepo(t *testing.T) (bin, repo string) {
 func TestHookRegistrations(t *testing.T) {
 	_, repo := initedRepo(t)
 	all := registrations(t, repo)
+	// onFailure is the PreToolUse gates that block: a gate that runs out of time must not let the
+	// call through. The hooks that never block, and every non-PreToolUse row, carry no field.
 	cases := []struct {
 		event, matcher, script string
 		timeout                int
+		onFailure              bool
 	}{
-		{"PreToolUse", "Bash", "run.sh main-commit-gate", 15},
-		{"PreToolUse", "Bash", "run.sh commit-test-gate pre", 300},
-		{"PostToolUse", "Bash", "run.sh commit-test-gate post", 300},
-		{"PostToolUseFailure", "Bash", "run.sh commit-test-gate post", 300},
-		{"PreToolUse", "Bash", "run.sh bash-write-check pre", 5},
-		{"PostToolUse", "Bash", "run.sh bash-write-check post", 120},
-		{"PostToolUseFailure", "Bash", "run.sh bash-write-check post", 120},
-		{"PreToolUse", "Bash", "run.sh pr-create-gate", 15},
-		{"PreToolUse", "Bash", "run.sh workflow-push-gate", 30},
-		{"PreToolUse", "Bash", "run.sh test-weakening-check pre", 15},
-		{"PostToolUse", "Bash", "run.sh test-weakening-check post", 30},
-		{"PostToolUseFailure", "Bash", "run.sh test-weakening-check post", 30},
+		{"PreToolUse", "Bash", "run.sh main-commit-gate", 15, true},
+		{"PreToolUse", "Bash", "run.sh no-verify-check", 15, true},
+		{"PreToolUse", "Bash", "run.sh commit-test-gate pre", 300, true},
+		{"PostToolUse", "Bash", "run.sh commit-test-gate post", 300, false},
+		{"PostToolUseFailure", "Bash", "run.sh commit-test-gate post", 300, false},
+		{"PreToolUse", "Bash", "run.sh bash-write-check pre", 15, false},
+		{"PostToolUse", "Bash", "run.sh bash-write-check post", 120, false},
+		{"PostToolUseFailure", "Bash", "run.sh bash-write-check post", 120, false},
+		{"PreToolUse", "Bash", "run.sh pr-create-gate", 15, true},
+		{"PreToolUse", "Bash", "run.sh workflow-push-gate", 30, true},
+		{"PreToolUse", "Bash", "run.sh memory-gate", 15, true},
+		{"PreToolUse", "Edit|Write", "run.sh memory-gate", 15, true},
+		{"PreToolUse", "Edit|Write", "run.sh worktree-check", 15, true},
+		{"PreToolUse", "Bash", "run.sh test-weakening-check pre", 15, false},
+		{"PostToolUse", "Bash", "run.sh test-weakening-check post", 30, false},
+		{"PostToolUseFailure", "Bash", "run.sh test-weakening-check post", 30, false},
 	}
 	for _, tc := range cases {
-		t.Run(tc.event+" "+tc.script, func(t *testing.T) {
+		t.Run(tc.event+" "+tc.matcher+" "+tc.script, func(t *testing.T) {
 			var timeouts []int
+			var onFailures []string
 			for _, r := range all {
 				if r.event == tc.event && r.matcher == tc.matcher && r.script() == tc.script {
 					timeouts = append(timeouts, r.timeout)
+					onFailures = append(onFailures, r.onFailure)
 				}
 			}
 			if !slices.Equal(timeouts, []int{tc.timeout}) {
 				t.Errorf("timeouts of %s under %s/%s = %v, want [%d]", tc.script, tc.event, tc.matcher, timeouts, tc.timeout)
 			}
+			want := ""
+			if tc.onFailure {
+				want = "block"
+			}
+			if !slices.Equal(onFailures, []string{want}) {
+				t.Errorf("onFailure of %s under %s/%s = %q, want [%q]", tc.script, tc.event, tc.matcher, onFailures, want)
+			}
 		})
 	}
+
+	// A registration the table does not name must carry no onFailure.
+	t.Run("no onFailure outside the table", func(t *testing.T) {
+		for _, r := range all {
+			listed := false
+			for _, tc := range cases {
+				if r.event == tc.event && r.matcher == tc.matcher && r.script() == tc.script {
+					listed = true
+				}
+			}
+			if !listed && r.onFailure != "" {
+				t.Errorf("%s under %s/%s has onFailure %q but is not in the table", r.script(), r.event, r.matcher, r.onFailure)
+			}
+		}
+	})
 
 	t.Run("run.sh is executable", func(t *testing.T) {
 		if runtime.GOOS == "windows" {
