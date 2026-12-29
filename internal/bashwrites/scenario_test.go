@@ -820,14 +820,13 @@ func TestScenarioReplacedLedgerDoesNotLetPreBaselineAnUnwalkedRoot(t *testing.T)
 	blocked(t, r, "bash-write-check: fallback without ledger for "+wt2+"\n\n"+shFinding(filepath.Join(wt2, "y.sh"), filepath.Join(wt2, "y.sh")))
 }
 
-func TestScenarioNoMarkerAndNoLedgerSkipsSourceTwoWithANote(t *testing.T) {
+// A pre that left no trace (no marker, no ledger row) is no longer a note but a block: it was a
+// pre that timed out or crashed, so nothing of what the call wrote can be seen.
+func TestScenarioNoMarkerAndNoLedgerBlocksAsCouldNotCheck(t *testing.T) {
 	s := newSess(t, false)
 	both := func() { s.dropMarkers(); s.dropLedger() }
 	r := s.call(heredoc("x.sh", brokenSh)+"git add x.sh && git commit -qm x\n", callOpts{between: both})
-	eq(t, "code", r.code, 0)
-	eq(t, "stderr", r.stderr, "")
-	// Without a marker the root demonstrably did not exist before pre: no fallback notice.
-	eq(t, "context", ctx(r), "bash-write-check: "+s.repo+": source 2 skipped: no ledger HEAD and no marker with a start time to walk back to")
+	blocked(t, r, "bash-write-check: COULD NOT CHECK: "+s.repo+" (pre left no marker and the ledger has no row: what the call wrote or committed cannot be seen)")
 }
 
 func TestScenarioRemovedWorktreeIsNamedNotSilent(t *testing.T) {

@@ -129,7 +129,7 @@ func AtomicWriteJSON(dir, target string, v any) (err error) {
 // withLedger reads ledger.json under an exclusive flock on ledger.lock, runs body, and writes the
 // ledger back atomically, only if body returned nil and Unreadable is false then.
 //
-// The lock covers only the read, body and write-back, never a gate: pre (timeout 5 s) must not
+// The lock covers only the read, body and write-back, never a gate: pre (timeout 15 s) must not
 // wait for a running post. Unreadable stays a no-write on purpose: pre must not silently replace
 // a broken ledger with an empty one, or the "ledger unreadable" fallback of post loses its signal
 // and what this session already wrote becomes unseen baseline.
