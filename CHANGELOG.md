@@ -4,6 +4,22 @@ All notable changes to lighthouse. The format follows [Keep a Changelog](https:/
 chosen is in [docs/releasing.md](docs/releasing.md). The release workflow writes the sections below from the
 fragments in `changelog.d/`; never edit a released section by hand.
 
+## [v0.30.0] - 2026-12-29
+
+### Added
+
+- Scratchpads of Claude Code can live on disk instead of tmpfs: `lighthouse tick` warns when they are on tmpfs and names the `CLAUDE_CODE_TMPDIR` setting that fixes it, local controller runs write to `~/.cache/lighthouse/scratch`, and a kenn-forge profile does with `scratch_tmpdir = true` in `host.toml`. The tick removes the directories of ended sessions there after 3 days without a change.
+
+### Changed
+
+- `lighthouse init` meldt `gitleaks` nu als ontbrekende tool op `standard` en `strict`, waar `secret-scan` aan staat; op `light` niet. De installatiegids en `docs/getting-started.md` noemen de tool.
+- De installatiegids voor agents vraagt het niveau nu altijd als eigen keuze, vóór de eerste dry run (`--level`), met de aanbeveling van `lighthouse history` of `light`. Ontbrekende tools en Superpowers vraagt de gids pas na de dry run, uit de `missing dependency:`-regels; Codex alleen op `strict`, de testgate vanaf `standard`, de labels alleen op `light`. `docs/getting-started.md` heeft een installatietabel per tool en OS, met `pwsh`, `PSScriptAnalyzer`, `osv-scanner`, `gitleaks` en een stap voor de Store-stub van `python3` op Windows. De CI-job `guide-init` doorloopt de gidsstappen op Linux en Windows, en tests koppelen de gids aan de niveaus en elke vereiste tool aan een installatiecommando per OS.
+
+### Fixed
+
+- On a new host `lighthouse review-run` now writes `gpt-6.3-astra` as the reviewer model in `~/.codex-specreview/config.toml`, because Codex refuses `gpt-5.6-sol` with a ChatGPT account. An existing `config.toml` is left as it is: if it still names `gpt-5.6-sol`, change its `model` line yourself.
+- `lighthouse init` waarschuwt niet meer over de testgate als `commit-test-gate` uit staat. Bij een genegeerde `.claude/` (met of zonder slash, ook `/.claude`) noemt init de regels (`!.claude/`, `.claude/*`, `!.claude/<onderdeel>`) waarna `git check-ignore -q` stil is.
+
 ## [v0.29.0] - 2026-12-29
 
 ### Added
