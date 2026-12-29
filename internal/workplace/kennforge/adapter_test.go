@@ -600,6 +600,42 @@ func TestSpawnAccepted(t *testing.T) {
 	}
 }
 
+// The forge target of paia refuses a carrier with an env key it does not know, so a run there
+// would never start. Fails if a profile gets CLAUDE_CODE_TMPDIR without asking for it, or not at
+// all.
+func TestSpawnScratchTmpdirOnlyOnRequest(t *testing.T) {
+	want := filepath.Join(os.Getenv("XDG_CACHE_HOME"), "lighthouse", "scratch")
+	for _, tc := range []struct {
+		name    string
+		scratch map[string]bool
+		want    string
+	}{
+		{"not asked", nil, ""},
+		{"asked by another profile", map[string]bool{"other": true}, ""},
+		{"asked", map[string]bool{spec().Profile: true}, want},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, a := newFakeForge(t)
+			a.Scratch = tc.scratch
+			if _, err := a.Spawn(context.Background(), ws1, spec()); err != nil {
+				t.Fatal(err)
+			}
+			raw, err := os.ReadFile(workplace.CarrierPath(a.StateDir, "", "ws1"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			var c workplace.Carrier
+			if err := json.Unmarshal(raw, &c); err != nil {
+				t.Fatal(err)
+			}
+			got, set := c.Env["CLAUDE_CODE_TMPDIR"]
+			if got != tc.want || set != (tc.want != "") {
+				t.Errorf("CLAUDE_CODE_TMPDIR = %q (set %v), want %q", got, set, tc.want)
+			}
+		})
+	}
+}
+
 // Finding B of the task 9 review. The forge target starts the agent from its own environment,
 // not the tick's; the carrier tells it which variables to remove. Fails if Unset does not reach
 // the carrier the target reads.
@@ -844,7 +880,7 @@ func TestLookupNoPath(t *testing.T) {
 // writeCarrier puts a carrier for ws1 in the state dir, as a spawn leaves it.
 func writeCarrier(t *testing.T, a *Adapter) {
 	t.Helper()
-	c, err := workplace.NewCarrier(spec(), a.StateDir, time.Now())
+	c, err := workplace.NewCarrier(spec(), a.StateDir, "", time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}

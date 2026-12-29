@@ -96,7 +96,7 @@ func TestSyncCodexLimitsPathMatchesReader(t *testing.T) {
 	c, err := workplace.NewCarrier(workplace.LaunchSpec{
 		SessionID: "11111111-2222-4333-8444-555555555555", Mode: "start",
 		InstructionsFile: testpath.Abs("i.md"), Prompt: "p",
-	}, written, time.Unix(0, 0))
+	}, written, "", time.Unix(0, 0))
 	if err != nil {
 		t.Fatal(err)
 	}

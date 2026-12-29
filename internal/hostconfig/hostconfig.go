@@ -194,6 +194,10 @@ type Profile struct {
 	Node      string `toml:"node"` // name of a [dispatch.nodes] entry; "" is self
 	// PermissionMode is "" (the default, also written "auto") or PermissionBypass.
 	PermissionMode string `toml:"permission_mode"`
+	// ScratchTmpdir says that the target takes CLAUDE_CODE_TMPDIR in the carrier env and that the
+	// scratchpad directory is writable for the run at the same path. The default is false: a target
+	// may refuse a carrier with an env key it does not know.
+	ScratchTmpdir bool `toml:"scratch_tmpdir"`
 }
 
 // PermissionBypass is the permission_mode that lets a run skip permission prompts.
@@ -547,6 +551,9 @@ func loadProfiles(d *Dispatch, r rawDispatch) error {
 		}
 		if _, ok := d.Nodes[p.Node]; !ok {
 			return fmt.Errorf("dispatch.profiles.%s.node: %q is not a node in dispatch.nodes", name, p.Node)
+		}
+		if p.ScratchTmpdir {
+			return fmt.Errorf("dispatch.profiles.%s.scratch_tmpdir: a run on a node does not get it; leave it out", name)
 		}
 	}
 	return nil

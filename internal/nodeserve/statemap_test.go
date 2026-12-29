@@ -142,6 +142,9 @@ func TestLaunchWritesCarrierAtNodeStateDir(t *testing.T) {
 	raw := readCarrierFile(t, filepath.Join(state, "carriers", launchID+".json"))
 	onDisk := checkOnDiskCarrier(t, raw, got)
 	checkLaunchArgs(t, onDisk, state)
+	if v, ok := onDisk.Env["CLAUDE_CODE_TMPDIR"]; ok {
+		t.Errorf("a run on a node must not get CLAUDE_CODE_TMPDIR, got %q", v)
+	}
 	if onDisk.Env["LIGHTHOUSE_STATE_DIR"] != state {
 		t.Errorf("LIGHTHOUSE_STATE_DIR = %q, want %q", onDisk.Env["LIGHTHOUSE_STATE_DIR"], state)
 	}

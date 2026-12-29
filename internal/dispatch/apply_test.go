@@ -4340,7 +4340,7 @@ func TestInvestigateArgs(t *testing.T) {
 		}
 	}
 	spec.InstructionsFile = filepath.Join(h.env.StateDir, "runs", spec.SessionID, "instructions.md")
-	c, err := workplace.NewCarrier(spec, h.env.StateDir, applyNow)
+	c, err := workplace.NewCarrier(spec, h.env.StateDir, "", applyNow)
 	if err != nil {
 		t.Fatalf("NewCarrier: %v", err)
 	}

@@ -140,7 +140,7 @@ func (h *fakeHost) fixtureRunner(ctx context.Context, timeout time.Duration, nam
 		return "/usr/bin/claude\n", 0, nil
 	}
 	if name == "sh" && len(args) > 7 && args[0] == "-c" && args[1] == launchScript {
-		sid := strings.TrimPrefix(args[7], markVar+"=")
+		sid := markOf(args[7:])
 		h.mu.Lock()
 		h.launches++
 		h.argvs = append(h.argvs, append([]string{}, args...))
@@ -161,6 +161,17 @@ func (h *fakeHost) fixtureRunner(ctx context.Context, timeout time.Duration, nam
 	cmd := strings.Join(append([]string{name}, args...), " ")
 	h.t.Errorf("unexpected command %q", cmd)
 	return "", -1, fmt.Errorf("unexpected command %q", cmd)
+}
+
+// markOf is the session id in the env assignments of a launch; they are sorted by key, so the
+// mark is not at a fixed place.
+func markOf(args []string) string {
+	for _, arg := range args {
+		if v, ok := strings.CutPrefix(arg, markVar+"="); ok {
+			return v
+		}
+	}
+	return ""
 }
 
 // pidOf is the pid of sid: the one its launch got, or a new one.
