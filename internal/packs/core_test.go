@@ -152,12 +152,14 @@ func TestLanguagePacks(t *testing.T) {
 		{
 			name: "node",
 			files: []string{
+				".agents/skills/lighthouse-frontend-stack/SKILL.md",
 				".claude/hooks/lighthouse/node-complexity-gate.sh",
 				".claude/hooks/lighthouse/node-imports-gate.sh",
+				".claude/skills/lighthouse-frontend-stack/SKILL.md",
 				".github/workflows/lighthouse-node-complexity.yml",
 			},
 			detect: true,
-			tools:  "node,npm,npx,osv-scanner",
+			tools:  "git,node,npm,npx,osv-scanner",
 			blocks: 1,
 			hooks:  2,
 		},

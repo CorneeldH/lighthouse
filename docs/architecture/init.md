@@ -95,7 +95,7 @@ uses (`lighthouse.toml`, `host.toml`).
   `internal/labelmigrate` moves a repo off the old human labels.
 - **Configuration.** `internal/config` reads `lighthouse.toml` (with the UI evidence keys
   `evidence.ui_*`, [ui-evidence.md](../ui-evidence.md)) and `host.toml`; `internal/hostconfig`
-  finds `host.toml` outside the repository. `[dispatch] memory_max_gb` (non-negative, `0` or absent: no limit) is the memory limit of a run's unit (`dispatch.MemoryMaxGB`). `[dispatch.question_judge]` (`hostconfig.QuestionJudge`: `settings`, a Claude settings file, and `env`, the variables the judge may see) is optional; without it the `question` decision point cannot use `agent` ([tick.md](../tick.md#dispatchquestion_judge)). `[dispatch.judges.<point>]` (`hostconfig.Dispatch.Judges`, points in `hostconfig.JudgePoints`: `question`, `resume`, `adopt`) gives one point its own judge; `Dispatch.JudgeOf` falls back on `question_judge` ([tick.md](../tick.md#dispatchjudgespunt)).
+  finds `host.toml` outside the repository. `[dispatch] memory_max_gb` (non-negative, `0` or absent: no limit) is the memory limit of a run's unit (`dispatch.MemoryMaxGB`). `scratch_tmpdir` of a profile (`Profile.ScratchTmpdir`, default false, refused next to `node`) says that its target takes `CLAUDE_CODE_TMPDIR` in the carrier ([tick.md](../tick.md#scratchpads-van-claude-code)). `[dispatch.question_judge]` (`hostconfig.QuestionJudge`: `settings`, a Claude settings file, and `env`, the variables the judge may see) is optional; without it the `question` decision point cannot use `agent` ([tick.md](../tick.md#dispatchquestion_judge)). `[dispatch.judges.<point>]` (`hostconfig.Dispatch.Judges`, points in `hostconfig.JudgePoints`: `question`, `resume`, `adopt`) gives one point its own judge; `Dispatch.JudgeOf` falls back on `question_judge` ([tick.md](../tick.md#dispatchjudgespunt)).
 - **Unknown keys and version skew.** The strict readers (`config.Load` and `internal/repoconfig` for `lighthouse.toml`, the complexity
   reader for `complexity-baseline.toml`, through `config.UnknownKeyError`) refuse a key the
   binary does not know, with rc 2. `internal/versionskew` compares the version in
@@ -235,6 +235,11 @@ uses (`lighthouse.toml`, `host.toml`).
   `internal/initcmd/levels_test.go:TestLevelsNeverChangePermissions`.
 - `worktree-check` is on the `blocking` list at `standard` and `strict`, not at `light`,
   `internal/initcmd/levels_test.go:TestBlockingHoldsWorktreeCheckFromStandard`.
+- `filterOnFailureUnits` runs after `filterBlockingUnits` in `applyLevels`: a hook entry keeps `"onFailure": "block"` only when its
+  stand is `on` and the level does not make it warn only (`levels.WarnsOnly`, as `worktree-check` at `light`); otherwise init strips
+  it. A level switch or `--upgrade` adds or removes the field in `.claude/settings.json`,
+  `internal/initcmd/levels_test.go:TestOnFailureSwitchRoundTrip` and `TestUpgradeAddsOnFailureToExistingInstall`. Claude Code blocks on it
+  from **2.1.295** (default hook timeout 600 s).
 - `worktree-check` reads its level from the session's `components.toml`, and a missing one counts
   as strict, `internal/hooks/worktreecheck_test.go:TestWorktreeCheckWithoutComponentsFileBlocks`;
   what the hook blocks and leaves free is a [core](core.md) invariant.

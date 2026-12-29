@@ -97,6 +97,18 @@ func TestSmokeCouldNotCheckOnExit0IsFail(t *testing.T) {
 	}
 }
 
+const (
+	wantReinstall = "`lighthouse init --upgrade` reinstalls the hooks"
+	busyAdvice    = "busy machine or a slow disk"
+	sessionAdvice = `a hook that runs out of time lets the call through unless the entry has onFailure "block" (Claude Code 2.1.295 or later)`
+)
+
+func TestDefaultTimeoutIsClaudeCodeDefault(t *testing.T) {
+	if defaultTimeout != 600*time.Second {
+		t.Fatalf("defaultTimeout = %v, want 600s (Claude Code's default for a command hook)", defaultTimeout)
+	}
+}
+
 func TestSmokeOtherExitAndTimeoutAreFail(t *testing.T) {
 	t.Run("exit 1", func(t *testing.T) {
 		root := fakeRoot(t, "repo")
@@ -105,6 +117,9 @@ func TestSmokeOtherExitAndTimeoutAreFail(t *testing.T) {
 		want := "FAIL  hook one.sh (PreToolUse Bash): exit 1: broken"
 		if findings != 1 || !strings.HasPrefix(out, want) {
 			t.Fatalf("findings %d, out:\n%s\nwant 1 and %q", findings, out, want)
+		}
+		if !strings.Contains(out, wantReinstall) {
+			t.Fatalf("a non-timeout FAIL keeps the old advice %q, out:\n%s", wantReinstall, out)
 		}
 	})
 	cases := []struct {
@@ -133,6 +148,9 @@ func TestSmokeOtherExitAndTimeoutAreFail(t *testing.T) {
 			want := "FAIL  hook slow.sh (Stop): timed out after 1s"
 			if findings != 1 || !strings.HasPrefix(out, want) {
 				t.Fatalf("findings %d, out:\n%s\nwant 1 and %q", findings, out, want)
+			}
+			if !strings.Contains(out, busyAdvice) || !strings.Contains(out, sessionAdvice) || strings.Contains(out, "init --upgrade") {
+				t.Fatalf("timeout line must name %q and %q, and not init --upgrade, out:\n%s", busyAdvice, sessionAdvice, out)
 			}
 			if took < time.Second || took > c.limit {
 				t.Fatalf("took %v, want close to the timeout of 1s (at most %v), not the sleep of 30s", took, c.limit)
@@ -558,5 +576,37 @@ func TestSmokeLeavesStateUntouched(t *testing.T) {
 				t.Errorf("%s: %s disappeared", name, p)
 			}
 		}
+	}
+}
+
+// runShBody is a stand-in run.sh: `bash-write-check pre` leaves a marker, `bash-write-check post`
+// blocks without one and consumes it, as the real hook does for a call pre left no trace of.
+const runShBody = `cat >/dev/null
+case "$2" in
+pre) touch "$LIGHTHOUSE_STATE_DIR/marker" ;;
+post) [ -e "$LIGHTHOUSE_STATE_DIR/marker" ] || { echo 'bash-write-check: COULD NOT CHECK: pre left no marker' >&2; exit 2; }
+  rm "$LIGHTHOUSE_STATE_DIR/marker" ;;
+esac
+exit 0
+`
+
+// Red when the probe of bash-write-check post runs without pre having left its marker (the post
+// then blocks, and check-hooks reports a healthy install as broken), or when the probe stops
+// seeing a post that blocks for want of a pre.
+func TestSmokeRunsPreBeforeBashWritePost(t *testing.T) {
+	root := fakeRoot(t, "repo")
+	run := fakeHook(t, root, "run.sh", runShBody)
+	pre := registration{Event: "PreToolUse", Matcher: "Bash", Command: run + " bash-write-check pre"}
+	posts := []registration{
+		{Event: "PostToolUse", Matcher: "Bash", Command: run + " bash-write-check post"},
+		{Event: "PostToolUseFailure", Matcher: "Bash", Command: run + " bash-write-check post"},
+	}
+	out, findings := smokeOut(testEnv(t, root), append([]registration{pre}, posts...), "")
+	if findings != 0 {
+		t.Fatalf("with pre registered: findings %d, out:\n%s", findings, out)
+	}
+	out, findings = smokeOut(testEnv(t, root), posts, "")
+	if findings != 2 || !strings.Contains(out, "COULD NOT CHECK: pre left no marker") {
+		t.Fatalf("without pre: findings %d, out:\n%s", findings, out)
 	}
 }

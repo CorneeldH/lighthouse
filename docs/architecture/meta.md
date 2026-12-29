@@ -121,7 +121,7 @@ SHA. A manual merge by a person bypasses it.
 - **Pinned files.** `internal/repopins` is a test-only package that pins workflows, instruction files, pack sources and docs of this repo against each other. `ci/guide-init.sh`, run by `guide-init.yml` (listed in [product](product.md)), walks the init steps of the agent install guide in a repo that ignores `.claude/` and requires `git check-ignore` to stay silent after the advice.
 - **Architecture docs.** `internal/architecture` generates the blocks of these docs and
   checks the docs against the code (`lighthouse architecture generate` and `check`). It works in every repo: Go packages only with a tracked `go.mod`, areas from the `*.md` of this folder without `[paths] areas`; `factory.md` and the retired planning map count only in the lighthouse repo (package `cmd/lighthouse`).
-- **Test support.** `internal/stubbin` writes fake executables for the PATH of a test, `internal/testpath` gives absolute paths and home directories that behave the same on every platform, and `e2e` (build tag `e2e`) proves the built binary end to end.
+- **Test support.** `internal/stubbin` writes fake executables for the PATH of a test, `internal/testpath` gives absolute paths and home directories that behave the same on every platform and keeps the scratchpad directory of a test out of the real home (`RunWithTempCache`, `IsolateCache`), and `e2e` (build tag `e2e`) proves the built binary end to end.
 - **Measuring the skills.** `internal/kpi` measures `start-issue` and `fix-pr` from the session
   transcripts; `kpi` builds the table, `cli` writes it with `writeJSON`, `Table.MarshalJSON` keeps key order. `internal/coconut` builds on it for `coconut-audit` (`kpi.SkillLoads` counts the skill loads; the audit itself is described in [product.md](product.md)).
 - **Work files and living docs.** A spec or plan is a work file in `.lighthouse/work/{specs,plans}/`
@@ -184,6 +184,9 @@ SHA. A manual merge by a person bypasses it.
   developer's own state turns the test red on one host and green on another,
   `e2e/cleanenv_test.go:TestCleanEnvDropsCodexHome`. A hook test runs the command that
   `init` registers in `.claude/settings.json`, not the script path,
+  `e2e/registrations_test.go:TestHookRegistrations`.
+- `TestHookRegistrations` pins per registration its `timeout` and its `onFailure` field, and a registration outside the table must
+  carry no `onFailure`; a hook that gains or loses `"block"` by accident turns it red,
   `e2e/registrations_test.go:TestHookRegistrations`.
 - A missing tool in CI is never a silent skip: `needTool` (`e2e/hookkit_test.go`) fails when `CI`
   is set (no test yet).

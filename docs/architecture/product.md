@@ -88,6 +88,7 @@ direction IDs a spec or plan cites, and the CLA gate on contributions.
 - **The command line.** `cmd/lighthouse/main.go` calls `internal/cli`, whose `root.go` adds every subcommand; to find where a command works, open its file in `internal/cli` and follow the call.
 - **Retired directories.** `internal/cli/architecture.go` passes `[paths] retired` to `architecture check`, which reports every tracked file under such a directory in any repo, with or without `go.mod` ([levende-docs.md](../levende-docs.md)).
 - **Evidence publish.** `internal/cli/evidence.go`: `lighthouse evidence publish <png> --issue <nr> --command <cell>` prints a UI Evidence screenshot link ([ui-evidence.md](../ui-evidence.md)).
+- **Scratchpad housekeeping of the tick (#1255).** `internal/cli/tick_scratch.go` warns when the scratchpads of Claude Code are on tmpfs and removes dead ones after 3 days; the logic is in `internal/scratch` (dispatcher area), see *Scratchpads van Claude Code* in [tick.md](../tick.md#scratchpads-van-claude-code).
 - **The three clocks (#852).** `lighthouse trajectory <issue>` (`internal/cli/trajectory.go`) prints the eight clocks of an issue under a `Clocks` heading, and as `clocks` in `--json`, and stores them in `trajectory_clocks`. The triage estimate of an issue (#1227) is not one of these clocks: it lives in its own table `triage_estimates` (see *Triage estimate* in [dispatcher.md](dispatcher.md)). `lighthouse telemetry clocks collect` (`internal/cli/telemetry_clocks_collect.go`) does the same for every trajectory of the repo: it writes to `lighthouse.db`, prints one summary line, and a forge error on one issue skips that issue only (a line on stderr).
 - **Work file and docs subcommands.** `internal/cli/postartefact.go` adds `post-artefact fetch`
   (restores a spec or plan work file from the chain on the issue, trusted authors only) and `internal/cli/architecture.go`
@@ -209,6 +210,8 @@ direction IDs a spec or plan cites, and the CLA gate on contributions.
   `internal/repopins/docs_test.go:TestAgentGuideFailureMessagesArePrinted`.
 - `docs/install.md` has a section per opt-in (roborev, unblock lane, board), and the "not installed" message of `init` names the unblock one, `internal/repopins/docs_test.go:TestInstallHasUnblockLaneSection`;
   its agentsview section names the Codex and OpenCode sources (#1085, order: [server.md](server.md)), `internal/repopins/docs_test.go:TestInstallNamesAgentsviewSources`.
+- The `check-hooks` table of `docs/install.md` explains a `timed out` line: run it again, a busy machine or slow disk can cause it, a reinstall does not help; the line itself is the one `check-hooks` prints,
+  `internal/repopins/docs_test.go:TestInstallExplainsCheckHooksTimedOut`.
 - One `y` on stdin approves the `init` diff and leaves `host.toml` unwritten,
   `internal/initcmd/initcmd_test.go:TestOneApprovalLineSkipsHostTOML`.
 - The install blocks check the checksum before the binary is moved or run, chain every step with

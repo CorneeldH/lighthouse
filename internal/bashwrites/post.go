@@ -57,16 +57,22 @@ func pyStr(raw json.RawMessage, def string) string {
 	return text
 }
 
+// commandOf is the Bash command of the payload, empty if it has none.
+func commandOf(payload map[string]json.RawMessage) string {
+	command := ""
+	if input, ok := decodeObject(payload["tool_input"]); ok {
+		_ = json.Unmarshal(input["command"], &command)
+	}
+	return command
+}
+
 // postRoots are the existing and the vanished roots, both sorted: the marker roots plus the
 // project roots of the post payload. The post cwd may have shifted, and a root in which a commit
 // was made and then left must not drop out. A root that no longer exists (a deleted worktree) can
 // no longer be checked and comes back separately, so post can name it. Fails with a *GitError if
 // projectDir itself cannot be read.
 func postRoots(payload map[string]json.RawMessage, markerRoots []string, projectDir string, until time.Time, o *Outcome) (present, gone []string, err error) {
-	command := ""
-	if input, ok := decodeObject(payload["tool_input"]); ok {
-		_ = json.Unmarshal(input["command"], &command)
-	}
+	command := commandOf(payload)
 	cwd := projectDir
 	if c, ok := stringField(payload, "cwd"); ok && c != "" {
 		cwd = c
@@ -98,8 +104,10 @@ func postRoots(payload map[string]json.RawMessage, markerRoots []string, project
 
 // rootPools is the pool per root, with the notices and the paths that cannot be looked at. A
 // fallback root gets a notice only if it is in the marker (it already existed before pre); a root
-// that came into being during the call (`git worktree add`, `git init`) falls back silently.
-func rootPools(roots []string, ledger *Ledger, markerRoots []string, since *int64, until time.Time, o *Outcome) ([]pool, error) {
+// that came into being during the call (`git worktree add`, `git init`) falls back silently. A
+// fallback root without a marker means pre left no trace (it timed out or crashed) and the ledger
+// has no row: what the call wrote or committed cannot be seen, unless the call made the root itself.
+func rootPools(roots []string, ledger *Ledger, markerRoots []string, markerOK bool, command string, since *int64, until time.Time, o *Outcome) ([]pool, error) {
 	inMarker := map[string]bool{}
 	for _, root := range markerRoots {
 		inMarker[root] = true
@@ -107,6 +115,10 @@ func rootPools(roots []string, ledger *Ledger, markerRoots []string, since *int6
 	var pools []pool
 	for _, root := range roots {
 		view, err := rootViewOf(ledger, root, since, until)
+		if err == nil && view.fallback && !markerOK && !createsRoot(command) {
+			o.cannot(root + " (pre left no marker and the ledger has no row: what the call wrote or committed cannot be seen)")
+			continue
+		}
 		var p pool
 		if err == nil {
 			p, err = rootPool(view, until)
@@ -135,7 +147,7 @@ func rootPools(roots []string, ledger *Ledger, markerRoots []string, since *int6
 }
 
 func postInState(payload map[string]json.RawMessage, o *Outcome, projectDir, state, key, repoRoot string, until time.Time) error {
-	m, _ := readMarker(state, key)
+	m, markerOK := readMarker(state, key)
 	markerRoots := m.Roots()
 	roots, gone, err := postRoots(payload, markerRoots, projectDir, until, o)
 	if err != nil {
@@ -155,7 +167,7 @@ func postInState(payload map[string]json.RawMessage, o *Outcome, projectDir, sta
 	if ledger.Unreadable && len(roots) > 0 {
 		o.note(prefix+" ledger unreadable; fallback for every root", false)
 	}
-	pools, err := rootPools(roots, ledger, markerRoots, m.since(), until, o)
+	pools, err := rootPools(roots, ledger, markerRoots, markerOK, commandOf(payload), m.since(), until, o)
 	if err != nil || len(pools) == 0 {
 		return err
 	}

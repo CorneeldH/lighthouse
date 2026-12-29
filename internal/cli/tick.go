@@ -53,6 +53,10 @@ type tickEnv struct {
 	Meter *usage.Meter
 	// MemInfo is the meminfo file of the memory brake; "" is /proc/meminfo.
 	MemInfo string
+	// MountInfo is the mountinfo file of the scratchpad warning; "" is /proc/self/mountinfo.
+	MountInfo string
+	// ProcRoot is the /proc the scratchpad cleanup reads liveness from; "" is /proc.
+	ProcRoot string
 	// Pressure is the PSI file of the memory-pressure brake; "" is /proc/pressure/memory.
 	Pressure string
 	// CPUPressure is the PSI file of the CPU-pressure brake; "" is /proc/pressure/cpu.
@@ -127,13 +131,15 @@ func (e tickEnv) workplace(cfg hostconfig.Dispatch, repo repoconfig.Repo, stateD
 		}
 	}
 	targets := make(map[string]string, len(cfg.Profiles))
+	scratchDirs := make(map[string]bool, len(cfg.Profiles))
 	for name, p := range cfg.Profiles {
 		targets[name] = p.TargetKey
+		scratchDirs[name] = p.ScratchTmpdir
 	}
 	return &kennforge.Adapter{
 		Client: kennforge.New(cfg.Forge.URL, cfg.Forge.TokenFile),
 		Kind:   repo.Kind, Repo: repo.Slug, StateDir: stateDir,
-		Targets: targets, Profile: profile, Node: node, Run: e.runner(),
+		Targets: targets, Scratch: scratchDirs, Profile: profile, Node: node, Run: e.runner(),
 		Home: e.Getenv("HOME"), UnitPrefix: cfg.Forge.UnitPrefix, Serve: e.serve(cfg, node),
 	}
 }
@@ -235,6 +241,8 @@ func tickWith(ctx context.Context, env tickEnv, dbPath string, out, errOut io.Wr
 	}
 	defer func() { _ = lock.Close() }()
 
+	// Right after the lock: an early return below must not skip them.
+	scratchHousekeeping(env, errOut)
 	// Before LoadDispatch: a host.toml it refuses must still leave the marker for the runs.
 	codexFailed := syncCodexLimits(env, errOut)
 	cfg, err := hostconfig.LoadDispatch(env.HostToml)

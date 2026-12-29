@@ -830,3 +830,14 @@ func TestInstallNamesAgentsviewSources(t *testing.T) {
 		}
 	}
 }
+
+// TestInstallExplainsCheckHooksTimedOut guards the `timed out after` row of the check-hooks table
+// of docs/install.md: it names the Claude Code version that blocks a gate that is too late.
+func TestInstallExplainsCheckHooksTimedOut(t *testing.T) {
+	body := section(t, read(t, "docs", "install.md"), "Check the hooks")
+	for _, want := range []string{"`timed out after", "2.1.295"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("the check-hooks section of docs/install.md lacks %q", want)
+		}
+	}
+}

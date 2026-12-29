@@ -18,7 +18,7 @@ whole=(
 targeted=(
   ./internal/cli/ ./internal/hooks/ ./internal/pusher/ ./internal/scheduled/
   ./internal/codelang/ ./internal/hookcheck/ ./internal/commitgate/ ./internal/worktreeaudit/
-  ./internal/gitinvocations/
+  ./internal/gitinvocations/ ./internal/scratch/
 )
 
 # Test names; each is a prefix, as go test -run matches it.
@@ -35,6 +35,7 @@ tests=(
   TestFindWindowsCwd TestRepoOfWindowsPath TestExistingAncestorStopsAtTheDriveRoot
   TestCheck_ExampleValueExit0 TestCheck_HomePathExit1 TestCheck_RealPatternExit1
   TestPrePushBlockRefusesOnHit TestPrePushBlockPassesWhenOff
+  TestClean_ TestTranscriptIDs
 )
 
 case "${1:-}" in

@@ -10,8 +10,8 @@ import (
 	"time"
 )
 
-// preDeadline is how long pre may seed; the hook timeout is 5 s.
-var preDeadline = 4 * time.Second
+// preDeadline is how long pre may seed; the hook timeout is 15 s.
+var preDeadline = 12 * time.Second
 
 // seed is seedRoot; a test swaps it.
 var seed = seedRoot

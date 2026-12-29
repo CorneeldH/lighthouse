@@ -113,7 +113,7 @@ Model and reasoning effort are **not** in this skill — they belong to your Cod
 They are in `~/.codex-specreview/config.toml`:
 
 ```toml
-model = "gpt-5.6-sol"
+model = "gpt-6.3-astra"
 model_reasoning_effort = "high"
 ```
 

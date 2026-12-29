@@ -81,12 +81,14 @@ func newPostEnv(t *testing.T, session, prefix string) *postEnv {
 
 func utf8Env(t *testing.T) *postEnv { return newPostEnv(t, "sess-utf8", "toolu_utf8_") }
 
-func (e *postEnv) payload(t *testing.T, n int) []byte {
+func (e *postEnv) payload(t *testing.T, n int) []byte { return e.payloadFor(t, n, "true") }
+
+func (e *postEnv) payloadFor(t *testing.T, n int, command string) []byte {
 	t.Helper()
 	raw, err := json.Marshal(map[string]any{
 		"session_id": e.session, "tool_use_id": e.prefix + string(rune('0'+n)),
 		"hook_event_name": "PostToolUse", "cwd": e.repo,
-		"tool_input": map[string]any{"command": "true"},
+		"tool_input": map[string]any{"command": command},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -908,7 +910,13 @@ func TestPostPayloadShapes(t *testing.T) {
 		code, output, stderr := Post(raw, e.gates)
 		return postResult{code, output, stderr}
 	}
-	// Without a pre, post notes that source 2 is skipped: exit 0, nothing on stderr.
+	// With a marker but without a ledger row, post notes that source 2 is skipped: exit 0, nothing
+	// on stderr. (Without a marker too it would be COULD NOT CHECK.)
+	for _, id := range []string{"toolu_shape_1", "toolu_shape_2"} {
+		if err := writeMarker(stateOf(t, e.session), id, time.Now().UnixNano(), []string{}); err != nil {
+			t.Fatal(err)
+		}
+	}
 	if r := run(map[string]any{"tool_use_id": "toolu_shape_1"}); r.code != 0 || r.stderr != "" {
 		t.Fatalf("missing tool_input: post = %+v", r)
 	}
@@ -1226,4 +1234,93 @@ func TestPowershellGateOffDoesNotRun(t *testing.T) {
 	}
 	eq(t, "verdict", verdict, "ok")
 	eq(t, "output", string(output), "")
+}
+
+const (
+	commitCommand      = "git commit -m a"
+	noTraceNeedle      = "COULD NOT CHECK"
+	hooksJSONPath      = "../../pack/core/hooks/hooks.json"
+	preHookCommandTail = "run.sh bash-write-check pre"
+)
+
+// postCommand is post with a Bash command in the payload instead of the neutral `true`.
+func (e *postEnv) postCommand(t *testing.T, n int, command string) postResult {
+	t.Helper()
+	code, output, stderr := Post(e.payloadFor(t, n, command), e.gates)
+	return postResult{code, output, stderr}
+}
+
+// dropMarker removes the marker pre left for call n, as a pre that timed out never wrote it.
+func (e *postEnv) dropMarker(t *testing.T, n int) {
+	t.Helper()
+	path := filepath.Join(stateOf(t, e.session), e.prefix+string(rune('0'+n))+".json")
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// Red when post lets a call through that pre left no trace of: no marker and no ledger row
+// means what the call wrote or committed cannot be seen.
+func TestPostBlocksWhenNoMarkerAndNoLedgerRow(t *testing.T) {
+	e := utf8Env(t)
+	r := e.postCommand(t, 0, commitCommand)
+	if r.code != 2 || !strings.Contains(r.stderr, noTraceNeedle) || !strings.Contains(r.stderr, e.repo) {
+		t.Fatalf("post = %+v, want exit 2 with %q naming %s", r, noTraceNeedle, e.repo)
+	}
+}
+
+// Red when a known ledger row no longer protects a missing marker.
+func TestPostSilentWhenMarkerMissingButLedgerRowKnown(t *testing.T) {
+	e := utf8Env(t)
+	e.pre(t, 0)
+	e.dropMarker(t, 0)
+	if r := e.postCommand(t, 0, commitCommand); !r.silent() {
+		t.Fatalf("post = %+v, want silent", r)
+	}
+}
+
+// Red when a root the call created itself is treated as a pre that left no trace. The cwd root has
+// a ledger row, so only the root `x` made in the call could trigger the block.
+func TestPostSilentWhenRootCreatedInCall(t *testing.T) {
+	e := utf8Env(t)
+	e.pre(t, 1)
+	x := filepath.Join(e.repo, "x")
+	e.git(t, "worktree", "add", "-q", x, "-b", "made-in-call") // what the command made by the time post runs
+	command := "git worktree add " + x + " -b made-in-call && cd " + x + " && " + commitCommand
+	if r := e.postCommand(t, 0, command); r.code != 0 || r.stderr != "" {
+		t.Fatalf("post = %+v, want exit 0 without a block", r)
+	}
+}
+
+// Red when preDeadline is not below the hook timeout of bash-write-check pre in hooks.json.
+func TestPreDeadlineWithinHookTimeout(t *testing.T) {
+	data, err := os.ReadFile(hooksJSONPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var f struct {
+		Hooks map[string][]struct {
+			Hooks []struct {
+				Command string `json:"command"`
+				Timeout int    `json:"timeout"`
+			} `json:"hooks"`
+		} `json:"hooks"`
+	}
+	if err := json.Unmarshal(data, &f); err != nil {
+		t.Fatal(err)
+	}
+	for _, g := range f.Hooks["PreToolUse"] {
+		for _, h := range g.Hooks {
+			if strings.HasSuffix(h.Command, preHookCommandTail) {
+				if limit := time.Duration(h.Timeout) * time.Second; preDeadline >= limit {
+					t.Fatalf("preDeadline %v is not below the hook timeout %v", preDeadline, limit)
+				}
+				if preDeadline != 12*time.Second {
+					t.Fatalf("preDeadline = %v, want 12s", preDeadline)
+				}
+				return
+			}
+		}
+	}
+	t.Fatal("bash-write-check pre not registered on PreToolUse")
 }

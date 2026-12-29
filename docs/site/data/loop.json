@@ -107,15 +107,15 @@
       "label": "auto-answer",
       "what": "The dispatcher answers a question with a clear recommendation itself, instead of waiting for you.",
       "how": [
-        "When the automatic decider is built (CorneeldH/lighthouse#168), a controller run that would ask a question with a clear recommendation takes that recommendation instead of waiting.",
+        "A controller run that would ask a question with a clear recommendation takes that recommendation instead of waiting.",
         "Each answer it takes over is posted on the issue as a 🤖 comment, with the question and the chosen option.",
         "Every category is off by default, and an error or doubt about the category means asking.",
         "The question categories it may answer are chosen from the controller telemetry of paia."
       ],
       "when": "When a controller run reaches a question with a recommendation.",
       "without": "Every recommended answer waits for you.",
-      "status": "planned",
-      "issue": 168
+      "status": "works",
+      "source": "https://github.com/CorneeldH/lighthouse/blob/main/internal/decision"
     },
     {
       "id": "start-issue",
@@ -608,14 +608,22 @@
     },
     {
       "id": "ci-rerun",
+      "catalog": "ci-rerun",
       "phase": "pr",
       "row": 7,
       "kind": "lighthouse",
       "trigger": "event",
       "label": "ci-rerun",
       "what": "A decision point before a fix-pr start that classifies a red CI job as flaky, red or for a human, and reruns a flaky job once on the head SHA.",
-      "status": "planned",
-      "issue": 1035
+      "how": [
+        "It runs before the dispatcher starts fix-pr on a red PR.",
+        "It classifies each failed job as flaky, really red or for a human.",
+        "A flaky job is rerun once on the head SHA; the rest goes on to fix-pr or to a human."
+      ],
+      "when": "When a PR has a red CI job and the dispatcher is about to start fix-pr.",
+      "without": "Every flaky CI job starts a fix-pr run.",
+      "status": "works",
+      "source": "https://github.com/CorneeldH/lighthouse/blob/main/internal/cli/ci_rerun_jobs.go"
     },
     {
       "id": "fix-pr",
@@ -738,6 +746,25 @@
       "status": "works",
       "source": "https://github.com/CorneeldH/lighthouse/blob/main/pack/core/skills/close-issue",
       "milestone": null
+    },
+    {
+      "id": "frontend-stack",
+      "catalog": "skill:frontend-stack",
+      "phase": "build",
+      "row": 12,
+      "kind": "lighthouse",
+      "trigger": "description",
+      "label": "frontend-stack",
+      "what": "The stack for a new frontend (React, TypeScript, Vite, TanStack Router and Query, shadcn/ui, pnpm, Biome, a client generated from OpenAPI), and where state belongs.",
+      "how": [
+        "It applies only to a new frontend and yields to the stack a repository already has.",
+        "It names one choice per part (router, server data, UI, package manager, linter), so none is picked on the spot.",
+        "It says where state belongs (query cache, URL, local) and generates the backend client from the OpenAPI contract."
+      ],
+      "when": "When starting a new frontend or web app, or choosing its framework, router, data fetching, UI library, package manager or linter.",
+      "without": "Every new frontend starts with a stack the agent picks on the spot.",
+      "status": "works",
+      "source": "https://github.com/CorneeldH/lighthouse/blob/main/pack/node/skills/frontend-stack"
     }
   ],
   "handoff": {
@@ -860,6 +887,7 @@
         "review-plan",
         "executing-plans",
         "go-standard",
+        "frontend-stack",
         "test-driven-development",
         "commit-test-gate",
         "write-pr",

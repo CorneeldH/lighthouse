@@ -821,10 +821,24 @@
     {
       "id": "auto-answer",
       "kind": "component",
-      "status": "planned",
-      "issue": 168,
-      "what": "The dispatcher would answer a question with a clear recommendation itself, per allowed question category, and post each answer it took over on the issue.",
+      "manual": true,
+      "status": "works",
+      "ref": {
+        "path": "internal/decision"
+      },
+      "what": "The dispatcher answers a question with a clear recommendation itself, per allowed question category, and posts each answer it took over on the issue.",
       "why": "Without it every recommended answer waits for you, and a run stands still on a question whose answer is already known."
+    },
+    {
+      "id": "ci-rerun",
+      "kind": "component",
+      "manual": true,
+      "status": "works",
+      "ref": {
+        "path": "internal/cli/ci_rerun_jobs.go"
+      },
+      "what": "A decision point before a fix-pr start that classifies a red CI job as flaky, red or for a human, and reruns a flaky job once on the head SHA.",
+      "why": "Without it every flaky CI job starts a fix-pr run."
     },
     {
       "id": "job:map-review",
@@ -965,6 +979,16 @@
       },
       "what": "Checks the tracked files of a repo for references that must not be committed: patterns from a config in the repo plus a per-repo list of names kept outside it. Prints path, line and kind, never a value.",
       "why": "Without it a host, home path or client name slips into a public repo unnoticed, and review is the only guard."
+    },
+    {
+      "id": "skill:frontend-stack",
+      "kind": "skill",
+      "status": "works",
+      "ref": {
+        "path": "pack/node/skills/frontend-stack"
+      },
+      "what": "Use when starting a new frontend or web app in a repository, or choosing its framework, router, data fetching, UI library, package manager or linter, before the first file or scaffold command. Also when deciding where state belongs or how such a frontend calls the backend. NOT for converting an existing frontend to another stack, and not for what a good test is (use lighthouse-test-standard).",
+      "why": "Without it every new frontend starts with a stack the agent picks on the spot."
     }
   ]
 }
