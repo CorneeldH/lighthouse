@@ -64,7 +64,7 @@ func schedulesFrom(raws []rawSchedule, md toml.MetaData, c *Controller, path str
 		}
 		checkScheduleName(r, seen, fail)
 		seen[r.Name] = true
-		if !slices.Contains(scheduleJobs, r.Job) && (r.Job == "" || !repoNewerThanBinary(path)) {
+		if jobRefused(r.Job, path) {
 			fail("job %q is not one of %s", r.Job, strings.Join(scheduleJobs, ", "))
 		}
 		if _, err := cron.Parse(r.Cron); err != nil {
@@ -85,6 +85,15 @@ func schedulesFrom(raws []rawSchedule, md toml.MetaData, c *Controller, path str
 // for, not a typo. The tick planner skips such a schedule and names it (see planRepo).
 func repoNewerThanBinary(path string) bool {
 	return versionskew.Compare(versionskew.RepoVersion(filepath.Dir(path)), config.BinaryVersion()) == versionskew.RepoNewer
+}
+
+// jobRefused reports whether job is a config error: empty, or unknown to this binary in a repo
+// that is not newer than the binary (a typo).
+func jobRefused(job, path string) bool {
+	if slices.Contains(scheduleJobs, job) {
+		return false
+	}
+	return job == "" || !repoNewerThanBinary(path)
 }
 
 // IsKnownScheduleJob reports whether this binary knows job.
