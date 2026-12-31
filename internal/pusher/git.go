@@ -69,6 +69,16 @@ const gitWaitDelay = 2 * time.Second
 // runGit runs `git -C dir <hookGuard> args` with gitEnv(extra...) and returns stdout. The error
 // names the args, so a caller never passes a secret in them.
 func runGit(ctx context.Context, dir string, extra []string, args ...string) (string, error) {
+	out, _, err := runGitStatus(ctx, dir, extra, args...)
+	if err != nil {
+		return "", err
+	}
+	return out, nil
+}
+
+// runGitStatus is runGit that also returns the stdout and exit code of a git that ran and exited
+// non-zero (the error is then a *gitError); a git that did not run has code -1.
+func runGitStatus(ctx context.Context, dir string, extra []string, args ...string) (stdout string, code int, err error) {
 	cmd := exec.CommandContext(ctx, "git", append(append([]string{"-C", dir}, hookGuard...), args...)...)
 	cmd.Env = gitEnv(extra...)
 	// After ctx ends git is killed; a child it left holding the pipes (a transport, a hook) must
@@ -80,11 +90,11 @@ func runGit(ctx context.Context, dir string, extra []string, args ...string) (st
 	if err != nil {
 		var exit *exec.ExitError
 		if errors.As(err, &exit) {
-			return "", &gitError{args: args, code: exit.ExitCode(), stderr: strings.TrimSpace(stderr.String())}
+			return string(out), exit.ExitCode(), &gitError{args: args, code: exit.ExitCode(), stderr: strings.TrimSpace(stderr.String())}
 		}
-		return "", fmt.Errorf("git %s did not run: %w", strings.Join(args, " "), err)
+		return "", -1, fmt.Errorf("git %s did not run: %w", strings.Join(args, " "), err)
 	}
-	return string(out), nil
+	return string(out), 0, nil
 }
 
 // isAncestor reports whether a is an ancestor of b in the clone; an unknown object is an error.
