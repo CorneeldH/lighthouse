@@ -86,6 +86,9 @@ type RepoInput struct {
 	// DecisionsErr is why [decisions] could not be read this tick: no decision point of the repo
 	// acts then (the pusher is not started, the run stays open).
 	DecisionsErr string `json:"decisions_err,omitempty"`
+	// orderClaim is set by Decide: the one merge of a PR that touches [merge] ordered_paths of this
+	// tick (see runCtx.orderClaim).
+	orderClaim *int
 	// AdoptKinds are the scheduled jobs whose candidates the adopt point may decide (decision
 	// Settings.AdoptKinds), read by the tick with Deciders; none plans no adopt_decide.
 	AdoptKinds []string `json:"adopt_kinds,omitempty"`
@@ -315,6 +318,7 @@ type Action struct {
 func Decide(in Input) []Action {
 	var ps []planned
 	for _, repo := range in.Repos {
+		repo.orderClaim = new(int)
 		for _, it := range repo.Snapshot.Items {
 			ps = append(ps, decideIssue(in, repo, it)...)
 		}
@@ -930,12 +934,15 @@ type runCtx struct {
 	labelStatus bool
 	// deciders is RepoInput.Deciders: a point it does not name keeps its rule.
 	deciders map[string]decision.DeciderKind
+	// orderClaim is the PR that claimed this tick's one merge of a PR that touches [merge]
+	// ordered_paths (0 when none did); shared by every run of the repo in one Decide.
+	orderClaim *int
 }
 
 func newRunCtx(in Input, repo RepoInput, it Item, row runs.Row, base Action) runCtx {
 	c := runCtx{in: in, it: it, row: row, base: base, markers: repo.Markers, unreadable: repo.Unreadable, history: repo.History,
 		trunk: repo.DefaultBranch, pushTimeout: repo.PushTimeout, workflowPush: repo.WorkflowPush, labelStatus: repo.LabelStatus,
-		decisionsDown: repo.DecisionsErr != "", deciders: repo.Deciders}
+		decisionsDown: repo.DecisionsErr != "", deciders: repo.Deciders, orderClaim: repo.orderClaim}
 	for _, o := range repo.Snapshot.OpenRuns {
 		if o.ID == row.ID {
 			c.open = o
@@ -1218,6 +1225,9 @@ func (c runCtx) mergeReady() (Action, bool, *fixPRStart) {
 	case gateAsk:
 		return c.decisionsWait(pr)
 	}
+	if !c.orderClaimed(pr) {
+		return Action{}, false, nil
+	}
 	// A push row that recorded its push routes there too when its push note never reached the
 	// issue: the comment is then missing, the row's PushedSHA is not.
 	if pr.PushedSHA != "" || isPush(c.row) && c.row.PushedSHA != "" {
@@ -1228,6 +1238,23 @@ func (c runCtx) mergeReady() (Action, bool, *fixPRStart) {
 		KindMerge, c.row.ID, c.row.SessionID, pr.Number, pr.HeadSHA, pr.URL, true
 	a.CleanStatus = c.labelStatus && pr.Closes
 	return a, true, nil
+}
+
+// orderClaimed reports whether pr may merge in this tick as far as [merge] ordered_paths goes: a PR
+// the tick could not measure, or one that is behind on those paths (fixCause starts a fix-pr run
+// for it), does not; of the PRs that touch them, one merges per tick, the others wait a tick and
+// are then behind.
+func (c runCtx) orderClaimed(pr forge.PR) bool {
+	switch {
+	case pr.OrderUnknown || len(pr.OrderBehind) > 0:
+		return false
+	case !pr.OrderTouch || c.orderClaim == nil:
+		return true
+	case *c.orderClaim != 0 && *c.orderClaim != pr.Number:
+		return false
+	}
+	*c.orderClaim = pr.Number
+	return true
 }
 
 // mergeable reports whether the run may merge its own open pr now: the run is Done; the PR is no
@@ -1372,8 +1399,11 @@ func (c runCtx) fixPR() (Action, bool, *fixPRStart) {
 		}
 		if reason, arg, ok := c.fixCause(pr); ok {
 			key := fixPRKey(pr.Number, pr.HeadSHA)
+			if reason == reasonPROrder {
+				key += orderKeySuffix
+			}
 			switch {
-			case fixPRRuns(c.history, c.it.Issue, pr.Number) >= maxFixPRRuns:
+			case reason != reasonPROrder && fixPRRuns(c.history, c.it.Issue, pr.Number) >= maxFixPRRuns:
 				return c.withRoborev(c.returned(reason+"_ceiling", ""), reason, pr), true, nil
 			case spentKey(c.history, key):
 				return c.returned(reason, arg), true, nil
@@ -1422,6 +1452,8 @@ func (c runCtx) fixCause(pr forge.PR) (string, string, bool) {
 		return "reason_merge_failed", c.row.MergeError, true
 	case pr.Mergeable == "MERGEABLE" && pr.Checks == "SUCCESS" && pr.Roborev == forge.RoborevOpen:
 		return "reason_pr_roborev", "", true
+	case pr.Mergeable == "MERGEABLE" && pr.Checks == "SUCCESS" && len(pr.OrderBehind) > 0:
+		return reasonPROrder, strings.Join(pr.OrderBehind, ", "), true
 	}
 	return "", "", false
 }
@@ -1443,12 +1475,14 @@ func fixPRKey(pr int, sha string) string {
 }
 
 // fixPRRuns counts the runs of issue that ran /lighthouse-fix-pr on pr, an open one included,
-// a failed start not: when the third fix-pr run closes, the count is already 3.
+// a failed start not: when the third fix-pr run closes, the count is already 3. A run for the
+// order cause (orderKeySuffix) is no round: the branch only needed the default branch merged in.
 func fixPRRuns(history []runs.Row, issue, pr int) int {
 	command := cmdFixPR + " " + strconv.Itoa(pr)
 	n := 0
 	for _, row := range history {
-		if row.Issue == issue && row.Command == command && row.Outcome != runs.StartFailed {
+		if row.Issue == issue && row.Command == command && row.Outcome != runs.StartFailed &&
+			!strings.HasSuffix(row.TriggerKey, orderKeySuffix) {
 			n++
 		}
 	}
@@ -1911,6 +1945,10 @@ const (
 	triggerFixPR    = "fixpr"
 	cmdFixPR        = "/lighthouse-fix-pr"
 	maxFixPRRuns    = 3
+	// reasonPROrder is the cause of a fix-pr run on a PR that touches [merge] ordered_paths while the
+	// default branch gained one it lacks; orderKeySuffix ends its trigger key, so it is no round.
+	reasonPROrder  = "reason_pr_order"
+	orderKeySuffix = ":order"
 	// maxRepairRuns caps the repair runs one red push step may cost before the issue goes back.
 	maxRepairRuns = 2
 	// triggerPermission resumes a run stopped on its first permission prompt for a missing path

@@ -97,7 +97,7 @@ func refreshOpenRecovery(ctx context.Context, tx *sql.Tx, r RecoveryRecord, id i
 func CountFixPRRounds(ctx context.Context, db *sql.DB, repo string, pr int, mergedAt time.Time) (int, error) {
 	var n int
 	err := db.QueryRowContext(ctx, `SELECT count(*) FROM runs
-		WHERE trigger = 'fixpr' AND repo = ? COLLATE NOCASE AND trigger_key LIKE ? AND started_at < ?
+		WHERE trigger = 'fixpr' AND repo = ? COLLATE NOCASE AND trigger_key LIKE ? AND trigger_key NOT LIKE '%:order' AND started_at < ?
 		AND coalesce(outcome, '') != 'start_failed'`,
 		repo, fmt.Sprintf("fixpr:%d:%%", pr), stamp(mergedAt)).Scan(&n)
 	if err != nil {

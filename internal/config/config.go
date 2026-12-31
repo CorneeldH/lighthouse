@@ -185,6 +185,7 @@ var schema = []struct{ key, kind string }{
 	{"demo_video.voice_id", kStr},
 	{"demo_video.model_id", kStr},
 	{"sensitive_refs.paths", kStrs},
+	{"merge.ordered_paths", kStrs},
 }
 
 // defaults is the value of an absent key. A key in schema without a default is optional: not

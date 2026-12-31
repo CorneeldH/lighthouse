@@ -159,10 +159,11 @@ func (c scheduledCtx) prPhase() (Action, bool) {
 
 // mergeNow reports whether the scheduled run merges its open own pr this tick: a merge candidate
 // without an open roborev review, a brake that is not paused, and a widening of [decisions] the
-// tick could measure (an unknown one waits a tick; refused fails a widening PR).
+// tick could measure (an unknown one waits a tick; refused fails a widening PR), and, with
+// [merge] ordered_paths, a PR that is neither unmeasured nor behind on those paths (it waits).
 func (c scheduledCtx) mergeNow(pr forge.PR) bool {
 	return MergeCandidate(pr) && pr.Roborev != forge.RoborevOpen && (c.in.Brake == nil || !c.in.Brake.Paused) &&
-		!pr.WideningUnknown
+		!pr.WideningUnknown && !pr.OrderUnknown && len(pr.OrderBehind) == 0
 }
 
 // refused closes the run failed on its open own pr when that PR must not merge: someone pushed to

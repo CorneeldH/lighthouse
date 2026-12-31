@@ -46,6 +46,14 @@ type PR struct {
 	// WideningUnknown is a measurement that could not tell whether the PR touches lighthouse.toml
 	// (a git call failed): no route merges the PR this tick, and nothing is asked or refused.
 	WideningUnknown bool `json:"widening_unknown,omitempty"`
+	// OrderTouch is whether the PR touches a path of [merge] ordered_paths since its merge base with
+	// the default branch; OrderBehind lists the ordered paths the default branch gained since that
+	// merge base, so the branch lacks them. The tick measures both (cli) for an open merge
+	// candidate of this repository. OrderUnknown is a measurement that failed: no route merges the
+	// PR this tick (COULD NOT CHECK).
+	OrderTouch   bool     `json:"order_touch,omitempty"`
+	OrderBehind  []string `json:"order_behind,omitempty"`
+	OrderUnknown bool     `json:"order_unknown,omitempty"`
 	// FailedJobs are the names of the red checks with a job id (Check.Job != 0) on the head: the
 	// jobs a rerun can run again. The tick reads them (cli) only for an open red PR of this
 	// repository while the effective decider of ci-rerun is human; a failed read leaves it empty.
