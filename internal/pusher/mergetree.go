@@ -7,7 +7,7 @@ import (
 	"strings"
 )
 
-// treeIDRe is a full object id on a line of its own.
+// treeIDRe is a full object id on a line of its own: 40 hex (sha1) or 64 hex (sha256).
 var treeIDRe = regexp.MustCompile(`^[0-9a-f]{40}([0-9a-f]{24})?$`)
 
 // mergeTree is the tree of `git merge-tree --write-tree m h` in clone. conflict is true when git
@@ -19,7 +19,7 @@ func mergeTree(ctx context.Context, clone, m, h string) (tree string, conflict b
 			return "", false, fmt.Errorf("merge-tree: %s is not a commit in the clone: %w", rev, err)
 		}
 	}
-	out, code, err := runGitStatus(ctx, clone, nil, "merge-tree", "--write-tree", "--no-messages", m, h)
+	out, code, err := runGitStatus(ctx, clone, nil, "merge-tree", "--write-tree", "--no-messages", "--", m, h)
 	first, _, _ := strings.Cut(out, "\n")
 	first = strings.TrimSpace(first)
 	switch {

@@ -45,10 +45,10 @@ func TestMergeTreeClean(t *testing.T) {
 
 // Red when a conflict is an error or is reported clean.
 func TestMergeTreeConflict(t *testing.T) {
-	dir, m, h := mergeTreeRepo(t)
+	dir, _, h := mergeTreeRepo(t)
 	write(t, filepath.Join(dir, "a"), "main\n")
 	tgit(t, dir, "commit", "-qam", "main a")
-	m = tgit(t, dir, "rev-parse", "HEAD")
+	m := tgit(t, dir, "rev-parse", "HEAD")
 	tree, conflict, err := mergeTree(context.Background(), dir, m, h)
 	if err != nil || !conflict {
 		t.Fatalf("mergeTree = %q, %v, %v; want conflict without error", tree, conflict, err)
@@ -87,5 +87,26 @@ func TestMergeTreeOldGit(t *testing.T) {
 	_, conflict, err := mergeTree(context.Background(), dir, m, h)
 	if err == nil || conflict || !strings.Contains(err.Error(), "unknown option") {
 		t.Errorf("err = %v, conflict = %v; want git's error line", err, conflict)
+	}
+}
+
+// Red when output that is not a tree-id is taken as a tree or, with exit 1, as a conflict.
+func TestMergeTreeNoTreeID(t *testing.T) {
+	dir, m, h := mergeTreeRepo(t)
+	realGit, err := exec.LookPath("git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, exit := range map[string]string{"exit0": "0", "exit1": "1"} {
+		bin := t.TempDir()
+		stub := "#!/bin/sh\nfor a in \"$@\"; do if [ \"$a\" = merge-tree ]; then echo 'CONFLICT (content)'; exit " + exit + "; fi; done\nexec " + realGit + " \"$@\"\n"
+		if err := os.WriteFile(filepath.Join(bin, "git"), []byte(stub), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+		tree, conflict, err := mergeTree(context.Background(), dir, m, h)
+		if err == nil || conflict || tree != "" {
+			t.Errorf("%s: = %q, %v, %v; want an error", name, tree, conflict, err)
+		}
 	}
 }

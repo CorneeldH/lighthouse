@@ -76,8 +76,9 @@ func runGit(ctx context.Context, dir string, extra []string, args ...string) (st
 	return out, nil
 }
 
-// runGitStatus is runGit that also returns the stdout and exit code of a git that ran and exited
-// non-zero (the error is then a *gitError); a git that did not run has code -1.
+// runGitStatus is runGit that also returns the stdout and the exit code (0 on success) of a git
+// that ran, also when it exited non-zero (the error is then a *gitError); a git that did not run
+// has code -1.
 func runGitStatus(ctx context.Context, dir string, extra []string, args ...string) (stdout string, code int, err error) {
 	cmd := exec.CommandContext(ctx, "git", append(append([]string{"-C", dir}, hookGuard...), args...)...)
 	cmd.Env = gitEnv(extra...)
