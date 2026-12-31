@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/CorneeldH/lighthouse/internal/config"
 	"github.com/CorneeldH/lighthouse/internal/dispatch"
 	"github.com/CorneeldH/lighthouse/internal/forge"
 	"github.com/CorneeldH/lighthouse/internal/forge/forgetest"
@@ -112,6 +113,15 @@ func newScheduledTick(t *testing.T, hostExtra string, others ...string) *schedul
 func newScheduledTickWith(t *testing.T, repoToml, hostExtra string, others ...string) *scheduledTick {
 	t.Helper()
 	repos := []string{repoDir(t, repoToml)}
+	if scheduledTickManifest != "" {
+		m := filepath.Join(repos[0], ".lighthouse")
+		if err := os.MkdirAll(m, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(m, "manifest.toml"), []byte("version = \""+scheduledTickManifest+"\"\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
 	for _, body := range others {
 		repos = append(repos, repoDir(t, body))
 	}
@@ -525,6 +535,35 @@ func TestTickSlotBoundaryRegathers(t *testing.T) {
 		t.Errorf("errOut = %q, want the new slot gated", out)
 	}
 }
+
+// Classification: io. Fails if a schedule whose job the binary does not know (a repo newer than
+// the binary) stops the tick, loses its name in the line, omits lighthouse self-update, or keeps
+// the other schedule from running.
+func TestTickScheduledJobFromNewerRepo(t *testing.T) {
+	old := config.BinaryVersion
+	config.BinaryVersion = func() string { return "v0.41.2" }
+	t.Cleanup(func() { config.BinaryVersion = old })
+	scheduledTickManifest = "v0.43.0"
+	t.Cleanup(func() { scheduledTickManifest = "" })
+	s := newScheduledTickWith(t, scheduledToml+"\n[[schedule]]\nname = \"future\"\njob = \"job-from-the-future\"\ncron = \"0 4 * * *\"\n", "")
+	var errOut bytes.Buffer
+	if err := tick(context.Background(), s.env, s.db, &errOut); err != nil {
+		t.Fatalf("tick = %v, want nil", err)
+	}
+	out := errOut.String()
+	for _, want := range []string{"scheduled:future:", "unknown job job-from-the-future, skipped", "lighthouse self-update"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("errOut = %q, want %q", out, want)
+		}
+	}
+	if rows := scheduledRows(t, openStore(t, s.db)); len(rows) != 1 {
+		t.Errorf("scheduled runs = %+v, want the known schedule started", rows)
+	}
+}
+
+// scheduledTickManifest, when set, is the lighthouse version of the manifest newScheduledTickWith
+// writes into the repo.
+var scheduledTickManifest string
 
 // A schedule naming a job no one registered starts nothing, with a line per tick, but does not
 // fail the tick or hold its state: else every tick would exit 1 and gather in full.

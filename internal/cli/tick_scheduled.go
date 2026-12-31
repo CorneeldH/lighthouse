@@ -90,6 +90,10 @@ func planRepo(ctx context.Context, env tickEnv, db *sql.DB, cfg hostconfig.Dispa
 			// every tick exit 1 and skip the tick state, a full gather each tick. The slot stays
 			// unsettled, so the line returns at each gather of the repo until the job exists or
 			// the block goes.
+			if !repoconfig.IsKnownScheduleJob(d.Schedule.Job) {
+				_, _ = fmt.Fprintf(errOut, "lighthouse: %s: unknown job %s, skipped: this binary may be older than the repo, run lighthouse self-update\n", name, d.Schedule.Job)
+				continue
+			}
 			_, _ = fmt.Fprintf(errOut, "lighthouse: %s: no job %s\n", name, d.Schedule.Job)
 			continue
 		}
