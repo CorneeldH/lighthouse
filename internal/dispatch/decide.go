@@ -639,7 +639,7 @@ func (c issueCtx) controllerRule(out []planned, fix *fixPRStart, fixRow runs.Row
 		}
 		return out
 	}
-	if out, done := c.parkedRule(out, fix); done {
+	if out, done := c.waitRule(out, fix); done {
 		return out
 	}
 	if fix != nil && !c.active() {
@@ -3204,11 +3204,13 @@ func ownParkedBy(hs []parsed, login string) bool {
 	return p != nil && p.Header.Kind == protocol.KindParked && p.Comment.Author == login
 }
 
-// parkedRule handles a parked Controller item whose blocker is done: a human-held one
-// (blocked_external) plans nothing, neither unpark nor start, while that label stands; the
-// others are unparked in place. done is false for any other item.
-func (c issueCtx) parkedRule(out []planned, fix *fixPRStart) (_ []planned, done bool) {
-	if fix == nil && !c.active() && c.parkedHeldExternal() {
+// waitRule handles a Controller item that waits. With blocked_external it waits for something
+// outside the repo: nothing starts, goes back or moves, and idle does not count it, until the
+// label is off (waitsweep takes it off after an until date). A run that closes for a fix-pr start
+// is work under way and goes on. A parked item whose blocker is done is unparked in place. done
+// is false for any other item.
+func (c issueCtx) waitRule(out []planned, fix *fixPRStart) (_ []planned, done bool) {
+	if fix == nil && c.hasExternal() {
 		return out, true
 	}
 	if p, ok := c.keptUnpark(fix); ok {
@@ -3230,20 +3232,9 @@ func (c issueCtx) keptUnpark(fix *fixPRStart) (planned, bool) {
 }
 
 // parkedOnController reports whether the tick parked this item and left it on Controller: the
-// blocked_issue label stands on an item with its own Parked, and no human holds it
-// (blocked_external).
+// blocked_issue label stands on a Controller item with its own Parked. waitRule holds an item
+// with blocked_external before it gets here.
 func (c issueCtx) parkedOnController() bool {
-	return c.parkedLabelOwn() && !c.hasExternal()
-}
-
-// parkedHeldExternal is parkedLabelOwn on an item a human holds with blocked_external.
-func (c issueCtx) parkedHeldExternal() bool {
-	return c.parkedLabelOwn() && c.hasExternal()
-}
-
-// parkedLabelOwn reports whether the blocked_issue label stands on a Controller item with its own
-// Parked.
-func (c issueCtx) parkedLabelOwn() bool {
 	l := c.repo.Labels
 	return c.it.Status == statusController && l.BlockedIssue != "" &&
 		slices.Contains(c.it.Labels, l.BlockedIssue) && c.ownParked()

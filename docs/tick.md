@@ -1787,9 +1787,16 @@ vervallen. Een issue is *uitvoerend* als zijn laatste Handoff een `next` heeft b
   blijft. Daarna krijgt het issue het label `blocked_issue`; de boardstatus blijft `Controller`, dus het
   item houdt zijn plek en het overzicht toont het onder *Waiting*. Latere ticks schrijven niets
   zolang de blokkade duurt. De run en de werkplek blijven staan. Een issue in de spec-fase blijft
-  staan; de blokkade hindert pas bij een plan of bij uitvoering, dus de plan-handoff is een parkeerreden. Parkeren vervangt een label
-  `blocked_external` (één blokkadelabel per issue, `blocked_issue` wint); het issue blijft op Controller
-  zonder dat label.
+  staan; de blokkade hindert pas bij een plan of bij uitvoering, dus de plan-handoff is een parkeerreden.
+- **`blocked_external` op Controller.** Een open issue op Controller met het label `blocked_external`
+  wacht en wordt niet geparkeerd: de tick start er niets voor (ook geen spec-fase), geeft het niet
+  terug, verandert de status niet en telt het niet mee voor `reason_no_rule`. Gaat het label eraf, dan
+  gelden weer de gewone regels. Met een datum gaat dat vanzelf:
+  `lighthouse state label <nr> blocked_external --until <datum>` en daarna
+  `lighthouse forge issue status <nr> Controller` laat het issue de dag na die datum aan de beurt
+  komen. Een run die al liep toen het label erop kwam, wordt gewoon afgehandeld, met zijn merge en zijn
+  fix-pr-start. Heeft het issue dan ook een actieve voorganger, dan kan de tick het nog wel parkeren;
+  `blocked_issue` vervangt dan het label (één blokkadelabel per issue).
 - **Afmaken.** Slaagt de comment maar mislukt het label, dan eindigt tick met
   exitcode 1 en bewaart hij de vingerafdruk van de repo niet. De volgende tick ziet zijn eigen
   Geparkeerd als laatste beurt en zet het label alleen opnieuw (`hold`). Hij post nooit een
