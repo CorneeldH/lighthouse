@@ -551,7 +551,7 @@ func TestTickScheduledJobFromNewerRepo(t *testing.T) {
 		t.Fatalf("tick = %v, want nil", err)
 	}
 	out := errOut.String()
-	for _, want := range []string{"scheduled:future:", "unknown job job-from-the-future, skipped", "lighthouse self-update"} {
+	for _, want := range []string{"scheduled:future:", "unknown job \"job-from-the-future\", skipped", "lighthouse self-update"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("errOut = %q, want %q", out, want)
 		}

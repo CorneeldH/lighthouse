@@ -1108,7 +1108,7 @@ job. Het blok en de eis aan de CI van de doelrepo staan in
 sleutel), dan telt een onbekende `job` als een job waar de binary te oud voor is, geen tikfout. De config
 blijft leesbaar, dus `lighthouse forge …` en `lighthouse config …` werken gewoon. De planner slaat zo'n
 blok over, zonder hold en zonder fout, en schrijft bij elke gather van de repo
-`lighthouse: <repo> scheduled:<naam>:<slot>: unknown job <job>, skipped: this binary may be older than the repo, run lighthouse self-update`;
+`lighthouse: <repo> scheduled:<naam>:<slot>: unknown job "<job>", skipped: this binary may be older than the repo, run lighthouse self-update`;
 de andere schema's worden gewoon gepland. Is de binary niet ouder dan het repo (of is er geen
 vergelijkbare versie), dan blijft een onbekende `job` een configfout (`job "<job>" is not one of …`),
 zodat een tikfout luid blijft in CI en bij `lighthouse init`. Een lege `job` is altijd een configfout.
