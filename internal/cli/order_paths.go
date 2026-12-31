@@ -47,7 +47,7 @@ func orderPaths(ctx context.Context, run workplace.Runner, repoDir, defaultBranc
 		return orderMeasure{why: "no merge base with origin/" + defaultBranch}
 	}
 	names := func(from, to string) ([]string, bool) {
-		args := append([]string{"diff", "--name-only", "--no-renames", "--no-ext-diff", "-z", from, to, "--"}, paths...)
+		args := append([]string{"--literal-pathspecs", "diff", "--name-only", "--no-renames", "--no-ext-diff", "-z", from, to, "--"}, paths...)
 		out, ok := git(args...)
 		if !ok {
 			return nil, false
@@ -71,8 +71,15 @@ func orderPaths(ctx context.Context, run workplace.Runner, repoDir, defaultBranc
 	if !ok {
 		return orderMeasure{why: "diff of " + strings.Join(paths, ", ") + " on origin/" + defaultBranch + " failed"}
 	}
-	slices.Sort(gained)
-	return orderMeasure{touch: true, behind: gained}
+	// What main gained is missing in the branch only where the branch's file differs from main's: a
+	// file the branch already has in the same form (a merge of main, or the same change) is not.
+	differ, ok := names(pr.HeadSHA, "origin/"+defaultBranch)
+	if !ok {
+		return orderMeasure{why: "diff of " + strings.Join(paths, ", ") + " between the branch and origin/" + defaultBranch + " failed"}
+	}
+	behind := slices.DeleteFunc(gained, func(f string) bool { return !slices.Contains(differ, f) })
+	slices.Sort(behind)
+	return orderMeasure{touch: true, behind: behind}
 }
 
 // withOrder sets OrderTouch, OrderBehind or OrderUnknown on every measurable PR of in when the repo

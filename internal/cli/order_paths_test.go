@@ -105,3 +105,18 @@ func TestOrderPathsGitFailureIsUnknown(t *testing.T) {
 		}
 	}
 }
+
+// A file the branch already has in the same form is not missing: only what differs from the default
+// branch counts, and a path with glob characters is read literally.
+func TestOrderPathsOnlyDifferingFilesAndLiteralPaths(t *testing.T) {
+	m := measureOrder(t, migrationsDir+"/0043_same.sql", migrationsDir+"/0043_same.sql")
+	// The branch's file holds "-- feat" and main's "-- main": the same name, other content, so it differs.
+	if len(m.behind) != 1 {
+		t.Fatalf("same name, other content: %+v, want 1 behind", m)
+	}
+	clone, pr := orderRepo(t, "db/[legacy]/0001_a.sql", "db/[legacy]/0002_b.sql")
+	if m := orderPaths(context.Background(), workplace.ExecRunner(), clone, "main", []string{"db/[legacy]"}, pr); m.why != "" ||
+		!m.touch || !slices.Equal(m.behind, []string{"db/[legacy]/0002_b.sql"}) {
+		t.Fatalf("literal path: %+v, want touch and behind on 0002_b.sql", m)
+	}
+}
