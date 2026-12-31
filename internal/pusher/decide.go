@@ -125,14 +125,14 @@ type returnedFor func(Red) string
 
 // machineYes notes the yes d on the row before the push or merge. With --decider, an agent yes is
 // posted as a 🤖 Decision first and a rule yes goes into the push or merge comment; without it
-// nothing is posted, as before the decision points. returned renders the 🤖 Returned when the
-// Decision cannot be posted.
-func (p *push) machineYes(ctx context.Context, d decision.Decision, v *Verdict, returned returnedFor) error {
+// nothing is posted, as before the decision points, unless force: the merge of a deviation always
+// posts its Decision. returned renders the 🤖 Returned when the Decision cannot be posted.
+func (p *push) machineYes(ctx context.Context, d decision.Decision, v *Verdict, returned returnedFor, force bool) error {
 	if err := runs.SetDecision(ctx, p.deps.DB, p.req.RunID, d.JSON()); err != nil {
 		return fmt.Errorf("pusher: note the decision of run %d: %w", p.req.RunID, err)
 	}
 	switch {
-	case p.req.Decider == "":
+	case p.req.Decider == "" && !force:
 		return nil
 	case d.Decider == decision.KindRule:
 		p.decided = &d

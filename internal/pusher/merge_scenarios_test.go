@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/CorneeldH/lighthouse/internal/decision"
 	"github.com/CorneeldH/lighthouse/internal/forge"
 	"github.com/CorneeldH/lighthouse/internal/runs"
 )
@@ -65,6 +66,7 @@ type scenarioWant int
 const (
 	wantMerge scenarioWant = iota
 	wantQuestion
+	wantQuestionRed // a Question whose floor is red: the scenario's file is no workflow, advice no
 	wantReturned
 )
 
@@ -98,22 +100,22 @@ func TestMergeScenarios(t *testing.T) {
 			m.reviewedBase(doc("A", "g"))
 			m.mainEdit(wfDir+"ci.yml", doc("a", "G"))
 			return m.mergeMain()
-		}, wantQuestion},
+		}, wantQuestionRed},
 		{"B': main changed a file the branch changes, after the last merge", func(m *mergeFix) string {
 			m.reviewedBase(doc("A", "g"))
 			m.mainEdit(wfDir+"ci.yml", doc("a", "G"))
 			return m.commit("fragments/396.md", "- fragment\n")
-		}, wantQuestion},
+		}, wantQuestionRed},
 		{"C: conflict resolved by hand", func(m *mergeFix) string {
 			m.reviewedBase(doc("X", "g"))
 			m.mainEdit(wfDir+"ci.yml", doc("Y", "g"))
 			return m.mergeMainResolved(wfDir+"ci.yml", doc("Z", "g"))
-		}, wantQuestion},
+		}, wantQuestionRed},
 		{"C2: conflict resolved with the reviewed version", func(m *mergeFix) string {
 			m.reviewedBase(doc("X", "g"))
 			m.mainEdit(wfDir+"ci.yml", doc("Y", "g"))
 			return m.mergeMainResolved(wfDir+"ci.yml", doc("X", "g"))
-		}, wantQuestion},
+		}, wantQuestionRed},
 		{"C3: conflict resolved with main's version", func(m *mergeFix) string {
 			m.reviewedBase(doc("X", "g"))
 			m.mainEdit(wfDir+"ci.yml", doc("Y", "g"))
@@ -166,7 +168,7 @@ func TestMergeScenarios(t *testing.T) {
 			tgit(m.t, m.main, "commit", "-q", "-m", "rename")
 			tgit(m.t, m.main, "push", "-q", "origin", "main")
 			return r
-		}, wantQuestion},
+		}, wantQuestionRed},
 		{"N2: the branch moves a file into the workflows, main changes it", func(m *mergeFix) string {
 			m.mainEdit("tools.sh", long("end"))
 			m.mergeMain()
@@ -192,6 +194,8 @@ func TestMergeScenarios(t *testing.T) {
 				m.mergedDone(head)
 			case wantQuestion:
 				m.mergeQuestion(head, "")
+			case wantQuestionRed:
+				m.mergeQuestion(head, decision.AnswerNo)
 			case wantReturned:
 				m.refused(StepAncestry, "")
 			}

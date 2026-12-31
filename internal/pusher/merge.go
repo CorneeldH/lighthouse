@@ -14,6 +14,7 @@ import (
 
 	"github.com/CorneeldH/lighthouse/internal/decision"
 	"github.com/CorneeldH/lighthouse/internal/forge"
+	"github.com/CorneeldH/lighthouse/internal/hostconfig"
 	"github.com/CorneeldH/lighthouse/internal/protocol"
 	"github.com/CorneeldH/lighthouse/internal/runs"
 )
@@ -193,9 +194,8 @@ func lastPushed(ctx context.Context, db *sql.DB, repo string, issue int, branch 
 // checkUnderLock fetches the branch and the default branch from the forge into the clone, under
 // the clone lock and the work deadline of Merge, and checks there that origin is still on head and
 // that pushed is an ancestor of head. It then measures what the squash brings into the default
-// branch (measure) and, when the decision needs it (wantsDiff) or a workflow lands otherwise than
-// reviewed, takes the workflow diff of the PR, under the same lock. A failure is a Red that
-// storing turns into an error.
+// branch (measure), runs the floor on a deviation and takes the diff M..T (afterMeasure), under the
+// same lock. A failure is a Red that storing turns into an error.
 func (m *merging) checkUnderLock(ctx context.Context, pushed string, c *checked) (*Red, error) {
 	lockWait, _ := Budgets(m.req.Config.Timeout)
 	lctx, cancel := context.WithTimeout(ctx, lockWait)
@@ -220,12 +220,7 @@ func (m *merging) checkUnderLock(ctx context.Context, pushed string, c *checked)
 		return red, nil
 	}
 	c.res = ms.Result
-	if !m.wantsDiff() && len(c.res.Deviating) == 0 {
-		return nil, nil
-	}
-	var diffRed *Red
-	c.diff, diffRed = m.workflowDiffRange(ctx)
-	return diffRed, nil
+	return m.afterMeasure(ctx, ms, c), nil
 }
 
 // ancestry checks, in the fetched clone, that pushed is known and an ancestor of head.
@@ -242,21 +237,6 @@ func (m *merging) ancestry(ctx context.Context, pushed string) *Red {
 		return &Red{StepAncestry, fmt.Sprintf("the pushed SHA %s is not an ancestor of the head %s", pushed, m.head)}
 	}
 	return nil
-}
-
-// workflowDiffRange is the diff under .github/workflows/ of merge-base(origin default, head)..head,
-// in the clone, under the lock checkUnderLock holds: what the PR itself changes there, not what
-// the default branch brought in.
-func (m *merging) workflowDiffRange(ctx context.Context) (string, *Red) {
-	out, err := runGit(ctx, m.req.CloneDir, nil, "merge-base", "refs/remotes/origin/"+m.req.Default, m.head)
-	if err != nil {
-		return "", &Red{StepReview, "COULD NOT CHECK: the merge-base of " + m.head + " and " + m.req.Default + ": " + err.Error()}
-	}
-	diff, err := workflowDiff(ctx, m.req, Checked{MergeBase: strings.TrimSpace(out), SHA: m.head})
-	if err != nil {
-		return "", &Red{StepReview, "COULD NOT CHECK: the workflow diff: " + err.Error()}
-	}
-	return diff, nil
 }
 
 // fetchHead makes the bare clone when missing and fetches the PR's branch from the forge URL, with
@@ -396,15 +376,30 @@ func (m *merging) wantsDiff() bool {
 	return !m.approved && (k == decision.KindAgent || k == decision.KindHuman)
 }
 
+// deciderFor is who decides workflow-merge: kind, except that a deviation (a workflow lands
+// otherwise than reviewed) never takes the merge of before. Unset or rule then become agent when
+// the review is enforced and human otherwise, because rule covers only content that was reviewed.
+func (m *merging) deciderFor(deviation bool) decision.DeciderKind {
+	kind := m.mergeDecider()
+	if deviation && (kind == "" || kind == decision.KindRule) {
+		if m.req.Config.Review == hostconfig.ReviewEnforce {
+			return decision.KindAgent
+		}
+		return decision.KindHuman
+	}
+	return kind
+}
+
 // decideMerge decides workflow-merge once every check is green. ask: the human gets the Question,
 // with advice and verdict v (nil without reviewers). Not asked, d is the machine yes to note (and
 // post) before the merge, or no decision at all: an approved row (the human's yes is on it), or
-// no --decider (the merge of before).
+// no --decider without a deviation (the merge of before). diff is M..T, the diff of what lands.
 //
 // rule runs no reviewer. agent runs the reviewers on diff and merges on a unanimous approve;
-// human always asks, with the reviewers' advice when there are reviewers.
-func (m *merging) decideMerge(ctx context.Context, diff string) (d decision.Decision, ask bool, advice string, v *Verdict) {
-	kind := m.mergeDecider()
+// human always asks, with the reviewers' advice when there are reviewers. A deviation is decided
+// by deciderFor.
+func (m *merging) decideMerge(ctx context.Context, diff string, deviation bool) (d decision.Decision, ask bool, advice string, v *Verdict) {
+	kind := m.deciderFor(deviation)
 	switch {
 	case m.approved || kind == "":
 		return decision.Decision{}, false, "", nil
@@ -427,17 +422,21 @@ func (m *merging) mergeYes(kind decision.DeciderKind, by string) decision.Decisi
 		Answer: decision.AnswerYes, Decider: kind, By: by}
 }
 
-// settle carries out decideMerge: the Question, or the machine yes noted (and posted) before the
-// merge. stop: Merge ends here with err.
-func (m *merging) settle(ctx context.Context, diff string) (stop bool, err error) {
-	d, ask, advice, v := m.decideMerge(ctx, diff)
+// settle carries out decideMerge for c: the Question (with advice no on a red floor, and no
+// reviewer), or the machine yes noted (and posted) before the merge. stop: Merge ends here with err.
+func (m *merging) settle(ctx context.Context, c checked) (stop bool, err error) {
+	if c.floorRed != nil {
+		return true, m.askMerge(ctx, decision.AnswerNo, nil, c.diff)
+	}
+	deviation := c.reviewed()
+	d, ask, advice, v := m.decideMerge(ctx, c.diff, deviation)
 	switch {
 	case ask:
-		return true, m.askMerge(ctx, advice, v, diff)
+		return true, m.askMerge(ctx, advice, v, c.diff)
 	case d.Answer == "":
 		return false, nil
 	}
-	if err := m.machineYes(ctx, d, v, m.mergeReturned); err != nil {
+	if err := m.machineYes(ctx, d, v, m.mergeReturned, deviation); err != nil {
 		return true, err
 	}
 	return false, nil

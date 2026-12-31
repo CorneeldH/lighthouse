@@ -22,6 +22,16 @@ type checked struct {
 	url  string
 	diff string
 	res  workflowguard.Result
+	// class and floorRed are the floor of a deviation: what Policy and Lint found at T for the
+	// deviating paths. Unset without a deviation.
+	class    Class
+	floorRed *Red
+}
+
+// reviewed is a deviation that needs the review: a workflow lands otherwise than reviewed, and it
+// is not only post-merge (or gone in T) with a green floor. A red floor counts, it is asked.
+func (c checked) reviewed() bool {
+	return len(c.res.Deviating) > 0 && (c.floorRed != nil || c.class == PreMerge)
 }
 
 // couldNotCheck is the prefix of a Red whose cause is a failure of the pusher, not a verdict.
@@ -58,25 +68,86 @@ func (m *merging) prepare(ctx context.Context) (url string, stop bool, err error
 		return "", true, m.fail(ctx, err.Error())
 	case red != nil:
 		return "", true, m.ask(ctx, *red)
-	case len(c.res.Deviating) > 0:
+	case m.approved && c.floorRed != nil:
+		// A yes lifts no floor: policy and lint ran again on T, and a red one is a Returned.
+		return "", true, m.ask(ctx, *c.floorRed)
+	case m.approved && c.reviewed():
 		return "", true, m.deviated(ctx, c)
 	}
-	stop, err = m.settle(ctx, c.diff)
+	stop, err = m.settle(ctx, c)
 	return c.url, stop, err
 }
 
-// deviated is the outcome of a squash that brings a workflow into the default branch otherwise
-// than reviewed: the merge Question. A row that carries a human yes has no review of this version
-// behind it, so that one is a Returned.
+// deviated is the Returned for a row that carries a human yes while a workflow lands otherwise than
+// reviewed: that yes has no review of this version behind it.
 func (m *merging) deviated(ctx context.Context, c checked) error {
-	if m.approved {
-		var paths []string
-		for _, d := range c.res.Deviating {
-			paths = append(paths, d.Path+" ("+d.Reason+")")
-		}
-		return m.ask(ctx, Red{StepAncestry, "the squash brings in workflows that were not reviewed as they land:\n" + strings.Join(paths, "\n")})
+	var paths []string
+	for _, d := range c.res.Deviating {
+		paths = append(paths, d.Path+" ("+d.Reason+")")
 	}
-	return m.askMerge(ctx, "", nil, c.diff)
+	return m.ask(ctx, Red{StepAncestry, "the squash brings in workflows that were not reviewed as they land:\n" + strings.Join(paths, "\n")})
+}
+
+// afterMeasure is what the merge step does under the lock once it measured ms: the floor on the
+// deviating paths, and the diff M..T for whoever decides (workflowDiffAll, deletions included).
+// A floor that could not run is the returned Red, a failure; a red floor stays in c.
+func (m *merging) afterMeasure(ctx context.Context, ms measured, c *checked) *Red {
+	if len(c.res.Deviating) > 0 {
+		c.class, c.floorRed = m.floor(ctx, ms)
+		if c.floorRed != nil && strings.HasPrefix(c.floorRed.Why, couldNotCheck) {
+			return c.floorRed
+		}
+	}
+	if !m.wantsDiff() && (m.approved || !c.reviewed()) {
+		return nil
+	}
+	diff, err := workflowDiffAll(ctx, m.req, Checked{MergeBase: ms.M, SHA: ms.T})
+	if err != nil {
+		return &Red{StepReview, couldNotCheck + " the workflow diff: " + err.Error()}
+	}
+	c.diff = diff
+	return nil
+}
+
+// floor runs Policy and Lint on T for the deviating paths, as Checked{MergeBase: M, SHA: T}. A red
+// step is the Red; so is a path that cannot be read. The class is pre-merge unless every
+// deviating path is gone in T or a workflow that runs only post-merge: a script or a file in a
+// subdirectory of .github/workflows/ is pre-merge, which Policy does not see.
+func (m *merging) floor(ctx context.Context, ms measured) (class Class, red *Red) {
+	paths := make([]string, len(ms.Result.Deviating))
+	for i, d := range ms.Result.Deviating {
+		paths[i] = d.Path
+	}
+	class, red = m.checkChange(ctx, Checked{MergeBase: ms.M, SHA: ms.T, Files: paths})
+	if red != nil || class == PreMerge {
+		return class, red
+	}
+	for _, p := range paths {
+		if isWorkflow(p) {
+			continue
+		}
+		present, err := inTree(ctx, m.req.CloneDir, ms.T, p)
+		switch {
+		case err != nil:
+			return PreMerge, &Red{StepPolicy, couldNotCheck + " " + err.Error()}
+		case present:
+			return PreMerge, nil
+		}
+	}
+	return class, nil
+}
+
+// inTree reports whether path exists in the tree at rev, in the clone.
+func inTree(ctx context.Context, clone, rev, path string) (bool, error) {
+	_, err := runGit(ctx, clone, nil, "rev-parse", "--verify", "-q", rev+":"+path)
+	var ge *gitError
+	switch {
+	case err == nil:
+		return true, nil
+	case errors.As(err, &ge) && ge.code == 1:
+		return false, nil
+	}
+	return false, err
 }
 
 // measure measures, in the fetched clone and under the lock, what squashing head onto the default
