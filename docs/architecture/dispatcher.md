@@ -165,7 +165,7 @@ Decision comment plus that row: the comment is posted before the action, and a f
 
 - Two processes never take the same claim, `internal/runs/process_test.go:TestClaimTwoProcesses`.
 - A failed start gets one more attempt, after which the trigger is spent, `internal/runs/runs_test.go:TestSecondStartFailedSpendsTrigger`.
-- A scheduled start passes the same brake as an issue run, `internal/dispatch/decide_scheduled_test.go:TestDecideScheduledStartUnderClosedBrake`.
+- A scheduled start passes the same brake as an issue run, `internal/dispatch/decide_scheduled_test.go:TestDecideScheduledStartUnderClosedBrake`; a `[[schedule]]` whose `job` this binary does not know, in a repo newer than the binary, is skipped by the tick (no hold, no failure, the job named in the line, `lighthouse self-update` advised) and never stops other `lighthouse` calls; without that skew it stays a config error, `internal/cli/tick_scheduled_test.go:TestTickScheduledJobFromNewerRepo` and `internal/repoconfig/skew_test.go:TestUnknownScheduleJobInNewerRepoLoads`.
 - A slot freed by a closing run is free in the same tick, and the brake never counts below zero, `internal/dispatch/decide_freed_test.go:TestClosingRunFreesSlotSameTick` and `internal/dispatch/brake_test.go:TestBrakeFreedNeverBelowZero`.
 - The tick merges only the commit it measured, and refuses a moved or foreign head, `internal/dispatch/apply_scheduled_finish_test.go:TestApplyScheduledMergeOnlyThePushedCommit` and `internal/pusher/merge_test.go:TestMergeRefusesAMovedOrForeignHead`.
 - A workflow change after the push is never merged by the tick, `internal/pusher/merge_test.go:TestMergeRefusesWorkflowChangeAfterPush`.
