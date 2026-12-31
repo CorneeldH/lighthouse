@@ -1268,22 +1268,27 @@ func orderGate(claim *int, pr forge.PR) bool {
 func claimOpenMerge(repo RepoInput) *int {
 	claim := new(int)
 	for _, row := range repo.History {
-		if !row.Open || !isPush(row) {
-			continue
-		}
-		n, _, _, ok := mergeRowKey(row.TriggerKey)
-		if !ok {
-			continue
-		}
-		for _, it := range repo.Snapshot.Items {
-			for _, pr := range it.PRs {
-				if pr.Number == n && pr.State == "OPEN" && pr.OrderTouch {
-					*claim = n
-				}
-			}
+		if n, ok := openMergePR(row); ok && touchesOrdered(repo.Snapshot.Items, n) {
+			*claim = n
 		}
 	}
 	return claim
+}
+
+// openMergePR is the PR of row when row is a merge pusher row that is still open.
+func openMergePR(row runs.Row) (int, bool) {
+	if !row.Open || !isPush(row) {
+		return 0, false
+	}
+	n, _, _, ok := mergeRowKey(row.TriggerKey)
+	return n, ok
+}
+
+// touchesOrdered reports whether PR n is open in items and touches [merge] ordered_paths.
+func touchesOrdered(items []Item, n int) bool {
+	return slices.ContainsFunc(items, func(it Item) bool {
+		return slices.ContainsFunc(it.PRs, func(pr forge.PR) bool { return pr.Number == n && pr.State == "OPEN" && pr.OrderTouch })
+	})
 }
 
 // mergeable reports whether the run may merge its own open pr now: the run is Done; the PR is no

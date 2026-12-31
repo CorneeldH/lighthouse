@@ -760,13 +760,21 @@ func orderedPathsFrom(in []string) ([]string, error) {
 	var out []string
 	var errs []error
 	for _, p := range in {
-		clean := path.Clean(p)
-		if p == "" || path.IsAbs(p) || clean == ".." || strings.HasPrefix(clean, "../") || strings.HasPrefix(clean, "-") ||
-			strings.ContainsAny(p, "\x00\n") {
+		clean, ok := orderedPath(p)
+		if !ok {
 			errs = append(errs, fmt.Errorf("merge.ordered_paths %q must be a relative path inside the repo", p))
 			continue
 		}
 		out = append(out, clean)
 	}
 	return out, errors.Join(errs...)
+}
+
+// orderedPath is p cleaned, and whether it is a non-empty relative path inside the repo that is
+// no git option.
+func orderedPath(p string) (string, bool) {
+	clean := path.Clean(p)
+	bad := p == "" || path.IsAbs(p) || clean == ".." || strings.HasPrefix(clean, "../") ||
+		strings.HasPrefix(clean, "-") || strings.ContainsAny(p, "\\\x00\n")
+	return clean, !bad
 }
