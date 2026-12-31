@@ -78,6 +78,21 @@ func TestBlockedExternalHoldsInAnotherCase(t *testing.T) {
 	}
 }
 
+// Classification: pure-logic. Fails when a lost run goes back while the label stands: that return
+// moves the issue to To do and replaces blocked_external. It comes once the label is off.
+func TestBlockedExternalHoldsALostRun(t *testing.T) {
+	in := loadInput(t, "orphan-started")
+	in.Repos[0].Labels = testLabels
+	item7(&in).Labels = []string{testLabels.BlockedExternal}
+	if got := Decide(in); len(got) != 0 {
+		t.Errorf("with blocked_external: Decide = %v, want no action", kinds(got))
+	}
+	item7(&in).Labels = nil
+	if got := Decide(in); len(got) != 1 || got[0].Reason != "reason_state_lost" {
+		t.Errorf("without the label: Decide = %+v, want one return with reason_state_lost", got)
+	}
+}
+
 // Classification: pure-logic. Fails when the hold also stops a run under way: the green PR of a
 // run that ends merges, and a red one gets its fix-pr start, with the label on.
 func TestBlockedExternalLeavesARunUnderWay(t *testing.T) {

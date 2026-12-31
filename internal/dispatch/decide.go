@@ -547,7 +547,9 @@ func (c issueCtx) rules(in Input) []planned {
 	}
 	var out []planned
 	a, orphaned := orphan(repo.History, hs, base)
-	if orphaned {
+	if orphaned && (it.Status != statusController || !c.hasExternal()) {
+		// On Controller blocked_external holds this return too (waitRule): it would move the issue
+		// to To do and replace the label. The next evaluation without the label gives it.
 		out = append(out, planned{Action: a})
 	}
 	free := !orphaned
