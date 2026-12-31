@@ -58,6 +58,15 @@ func planSchedules(ctx context.Context, env tickEnv, db *sql.DB, cfg hostconfig.
 	return failed
 }
 
+// noJobMessage is the line for a schedule whose job is not registered: an unknown job names
+// lighthouse self-update, because the binary may be older than the repo.
+func noJobMessage(job string) string {
+	if repoconfig.IsKnownScheduleJob(job) {
+		return "no job " + job
+	}
+	return fmt.Sprintf("unknown job %q, skipped: this binary may be older than the repo, run lighthouse self-update", job)
+}
+
 // planRepo plans the schedules of one repo with history, its runs; see planSchedules. hold
 // reports a line about a failure.
 func planRepo(ctx context.Context, env tickEnv, db *sql.DB, cfg hostconfig.Dispatch, f forge.Forge, repo repoconfig.Repo,
@@ -90,7 +99,7 @@ func planRepo(ctx context.Context, env tickEnv, db *sql.DB, cfg hostconfig.Dispa
 			// every tick exit 1 and skip the tick state, a full gather each tick. The slot stays
 			// unsettled, so the line returns at each gather of the repo until the job exists or
 			// the block goes.
-			_, _ = fmt.Fprintf(errOut, "lighthouse: %s: no job %s\n", name, d.Schedule.Job)
+			_, _ = fmt.Fprintf(errOut, "lighthouse: %s: %s\n", name, noJobMessage(d.Schedule.Job))
 			continue
 		}
 		job, err := scheduled.Bind(job, d.Schedule)

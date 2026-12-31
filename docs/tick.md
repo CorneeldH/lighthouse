@@ -1103,6 +1103,16 @@ eindigt met exitcode 0, bewaart zijn tick-state en start niets.
 job. Het blok en de eis aan de CI van de doelrepo staan in
 [install.md](install.md#scheduled-runs). Een fout in het blok maakt de repo-config ongeldig.
 
+**Een job die de binary niet kent.** Is het repo nieuwer dan de binary (de versie in
+`.lighthouse/manifest.toml` is hoger dan die van de binary, dezelfde vergelijking als bij een onbekende
+sleutel), dan telt een onbekende `job` als een job waar de binary te oud voor is, geen tikfout. De config
+blijft leesbaar, dus `lighthouse forge …` en `lighthouse config …` werken gewoon. De planner slaat zo'n
+blok over, zonder hold en zonder fout, en schrijft bij elke gather van de repo
+`lighthouse: <repo> scheduled:<naam>:<slot>: unknown job "<job>", skipped: this binary may be older than the repo, run lighthouse self-update`;
+de andere schema's worden gewoon gepland. Is de binary niet ouder dan het repo (of is er geen
+vergelijkbare versie), dan blijft een onbekende `job` een configfout (`job "<job>" is not one of …`),
+zodat een tikfout luid blijft in CI en bij `lighthouse init`. Een lege `job` is altijd een configfout.
+
 **De planner.** Per gegatherde repo en per schema, na de gather en vóór decide:
 
 1. Aan de beurt is het laatste cron-slot op of vóór nu (door het `weeks`-filter), als dat later is dan
