@@ -2506,6 +2506,50 @@ op een machine die er niet zelf voor koos. Het risico staat in [workplace.md](wo
 permission_mode = "bypassPermissions"   # alleen waar je de grens rond de run vertrouwt
 ```
 
+## Volgorde van paden bij de merge
+
+Twee PR's kunnen elk een bestand met een volgnummer toevoegen, bijvoorbeeld een databasemigratie
+`0043_….sql`, in een andere bestandsnaam. Git ziet geen conflict, de checks van elke PR zijn groen
+(ze meten tegen een `main` zonder de andere), en na de tweede merge weigert `loadMigrations`
+(`internal/store/migrate.go`) de database te openen. Daarom mergt tick een PR die zo'n pad raakt
+alleen als zijn branch bijna alles heeft wat `main` daar sinds het splitspunt kreeg.
+
+De paden staan in `lighthouse.toml`:
+
+```toml
+[merge]
+ordered_paths = ["internal/store/migrations/"]
+```
+
+Elk item is een pad of map binnen de repo, relatief, zonder `..`. Zonder `[merge]` of met een lege
+lijst verandert er niets: geen meting en geen extra CI-run. Per open PR die kan mergen (open, geen
+draft, `MERGEABLE`, groen, in deze repo) meet tick bij de gather drie dingen met git, op de clone van
+de repo, in de volgorde van `withWidening`:
+
+- **Raakt hij het pad?** `git diff --name-only <splitspunt> <head> -- <paden>`. Zo niet, dan merget de
+  PR zoals altijd.
+- **Mist de branch iets?** `git diff --name-only <splitspunt> origin/<default> -- <paden>`: elk bestand
+  dat daar bijkwam, ontbreekt in de branch. Is er zo'n bestand, dan merget tick niet. De PR gaat naar
+  een fix-pr-run met `reason_pr_order` als oorzaak, met de bestanden van `main` als argument. De
+  fix-run werkt de branch bij (`git merge origin/<default>`) en nummert zo nodig opnieuw. Die run telt
+  niet mee voor de drie fix-pr-runs per PR: zijn trigger-sleutel eindigt op `:order`, en `fixPRRuns`
+  en `CountFixPRRounds` slaan die over. Een tweede order-run op dezelfde head geeft het issue terug met
+  dezelfde oorzaak.
+- **Eén per tick.** Raken twee PR's van één repo het pad en zijn ze in dezelfde tick groen, dan merget
+  alleen de eerste. De tweede blijft open en staat de tick erna achter op `main`, dus krijgt hij een
+  fix-run.
+
+De controle zit in `mergeReady`, vóór de keuze tussen de gewone merge en de merge door de
+workflow-pusher: ze geldt dus voor beide wegen, ook voor een merge nadat een mens ja zei op
+`workflow-merge` of `decisions-change`. Een geplande run (`scheduled_merge`) wacht op dezelfde manier
+zolang zijn PR achterstaat of niet meetbaar is, en valt anders terug op zijn `pr_timeout`.
+
+Kan tick de paden niet meten (een `fetch` van `origin/<default>` of van de branch mislukt, geen
+splitspunt, een `git diff` faalt, of een item van `ordered_paths` is geen relatief pad binnen de
+repo), dan merget hij die PR niet en schrijft hij `lighthouse: order <repo>: PR #<n>: COULD NOT
+CHECK [merge] ordered_paths: <reden>: no merge this tick` naar stderr. Er komt geen fix-run en geen
+vraag: de run blijft open en de volgende tick meet opnieuw.
+
 ## Vereisten per repo
 
 Het `lighthouse.toml` van elke repo in `repos` heeft:
