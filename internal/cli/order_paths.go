@@ -14,6 +14,9 @@ import (
 	"github.com/CorneeldH/lighthouse/internal/workplace"
 )
 
+// endOfOptions ends the options of a git command: what follows is a ref or a path.
+const endOfOptions = "--"
+
 // orderMeasure is the measurement of [merge] ordered_paths for one PR: whether the PR touches one
 // since its merge base with the default branch, which ordered files the default branch gained
 // since that merge base (the branch lacks them), and why the tick could not tell.
@@ -71,7 +74,7 @@ func orderBase(git orderGit, defaultBranch string, pr forge.PR) (mb, why string)
 		return "", "head " + strconv.Quote(pr.HeadSHA) + " or branch is not usable"
 	}
 	if _, here := git("cat-file", "-e", pr.HeadSHA+"^{commit}"); !here {
-		if _, ok := git("fetch", "-q", "--no-tags", "origin", "--", pr.HeadRef); !ok {
+		if _, ok := git("fetch", "-q", "--no-tags", "origin", endOfOptions, pr.HeadRef); !ok {
 			return "", "fetch of " + pr.HeadRef + " failed"
 		}
 	}
@@ -85,7 +88,7 @@ func orderBase(git orderGit, defaultBranch string, pr forge.PR) (mb, why string)
 
 // orderNames lists the files under paths that differ between from and to, paths read literally.
 func orderNames(git orderGit, paths []string, from, to string) ([]string, bool) {
-	args := append([]string{"--literal-pathspecs", "diff", "--name-only", "--no-renames", "--no-ext-diff", "-z", from, to, "--"}, paths...)
+	args := append([]string{"--literal-pathspecs", "diff", "--name-only", "--no-renames", "--no-ext-diff", "-z", from, to, endOfOptions}, paths...)
 	out, ok := git(args...)
 	if !ok {
 		return nil, false
@@ -137,7 +140,7 @@ func (e tickEnv) orderFetchWhy(ctx context.Context, repo repoconfig.Repo) string
 	if repo.OrderedPathsErr != nil {
 		return oneLine(repo.OrderedPathsErr)
 	}
-	_, code, err := e.runner()(ctx, decisionsGitTimeout, "git", "-C", repo.Dir, "fetch", "-q", "--no-tags", "origin", "--",
+	_, code, err := e.runner()(ctx, decisionsGitTimeout, "git", "-C", repo.Dir, "fetch", "-q", "--no-tags", "origin", endOfOptions,
 		repo.DefaultBranch)
 	if err != nil || code != 0 {
 		return "fetch of origin/" + repo.DefaultBranch + " failed"

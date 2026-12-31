@@ -1287,7 +1287,7 @@ func openMergePR(row runs.Row) (int, bool) {
 // touchesOrdered reports whether PR n is open in items and touches [merge] ordered_paths.
 func touchesOrdered(items []Item, n int) bool {
 	return slices.ContainsFunc(items, func(it Item) bool {
-		return slices.ContainsFunc(it.PRs, func(pr forge.PR) bool { return pr.Number == n && pr.State == "OPEN" && pr.OrderTouch })
+		return slices.ContainsFunc(it.PRs, func(pr forge.PR) bool { return pr.Number == n && prOpen(pr) && pr.OrderTouch })
 	})
 }
 
@@ -1341,7 +1341,7 @@ func mergeKey(pr int, head string) string {
 
 // ownOpenPR returns the first open PR, by number, that is the run's own (ownPR).
 func (c runCtx) ownOpenPR() (forge.PR, bool) {
-	i := slices.IndexFunc(c.it.PRs, func(pr forge.PR) bool { return pr.State == "OPEN" && c.ownPR(pr) })
+	i := slices.IndexFunc(c.it.PRs, func(pr forge.PR) bool { return prOpen(pr) && c.ownPR(pr) })
 	if i < 0 {
 		return forge.PR{}, false
 	}
@@ -1432,19 +1432,7 @@ func (c runCtx) fixPR() (Action, bool, *fixPRStart) {
 			return a, true, nil
 		}
 		if reason, arg, ok := c.fixCause(pr); ok {
-			key := fixPRKey(pr.Number, pr.HeadSHA)
-			if reason == reasonPROrder {
-				key += orderKeySuffix
-			}
-			switch {
-			case reason != reasonPROrder && fixPRRuns(c.history, c.it.Issue, pr.Number) >= maxFixPRRuns:
-				return c.withRoborev(c.returned(reason+"_ceiling", ""), reason, pr), true, nil
-			case spentKey(c.history, key):
-				return c.returned(reason, arg), true, nil
-			}
-			a := c.closed(runs.Handoff)
-			a.ReasonArg, a.SessionID = key, c.row.SessionID
-			return a, true, &fixPRStart{pr: pr, key: key, reason: reason, arg: arg}
+			return c.fixStart(pr, reason, arg)
 		}
 	}
 	open := func(f func(forge.PR) bool) bool {
@@ -1457,6 +1445,25 @@ func (c runCtx) fixPR() (Action, bool, *fixPRStart) {
 		return c.returned("reason_pr_conflict", ""), true, nil
 	}
 	return Action{}, false, nil
+}
+
+// fixStart closes the run for the cause reason of pr: at the ceiling of maxFixPRRuns (never for the
+// order cause, which is no round) or on a head SHA a fix-pr run already had it hands the issue back,
+// else it closes the run as a handoff carrying the fix-pr key and returns the fix-pr start.
+func (c runCtx) fixStart(pr forge.PR, reason, arg string) (Action, bool, *fixPRStart) {
+	key := fixPRKey(pr.Number, pr.HeadSHA)
+	if reason == reasonPROrder {
+		key += orderKeySuffix
+	}
+	switch {
+	case reason != reasonPROrder && fixPRRuns(c.history, c.it.Issue, pr.Number) >= maxFixPRRuns:
+		return c.withRoborev(c.returned(reason+"_ceiling", ""), reason, pr), true, nil
+	case spentKey(c.history, key):
+		return c.returned(reason, arg), true, nil
+	}
+	a := c.closed(runs.Handoff)
+	a.ReasonArg, a.SessionID = key, c.row.SessionID
+	return a, true, &fixPRStart{pr: pr, key: key, reason: reason, arg: arg}
 }
 
 // withRoborev adds the recurring roborev findings of pr to a, for the ceiling of the roborev
@@ -1484,13 +1491,27 @@ func (c runCtx) fixCause(pr forge.PR) (string, string, bool) {
 		return "reason_pr_conflict", "", true
 	case c.row.MergeSHA != "" && c.row.MergeSHA == pr.HeadSHA:
 		return "reason_merge_failed", c.row.MergeError, true
-	case pr.Mergeable == "MERGEABLE" && pr.Checks == "SUCCESS" && pr.Roborev == forge.RoborevOpen:
+	}
+	return greenCause(pr)
+}
+
+// greenCause is the fix-pr cause of a mergeable PR with green checks: an open roborev review, or a
+// file on an ordered path the default branch gained. false when pr needs none.
+func greenCause(pr forge.PR) (string, string, bool) {
+	if pr.Mergeable != "MERGEABLE" || pr.Checks != "SUCCESS" {
+		return "", "", false
+	}
+	switch {
+	case pr.Roborev == forge.RoborevOpen:
 		return "reason_pr_roborev", "", true
-	case pr.Mergeable == "MERGEABLE" && pr.Checks == "SUCCESS" && len(pr.OrderBehind) > 0:
+	case len(pr.OrderBehind) > 0:
 		return reasonPROrder, strings.Join(pr.OrderBehind, ", "), true
 	}
 	return "", "", false
 }
+
+// prOpen reports whether pr is open.
+func prOpen(pr forge.PR) bool { return pr.State == "OPEN" }
 
 // redChecks reports whether the checks of pr failed.
 func redChecks(pr forge.PR) bool { return pr.Checks == "FAILURE" || pr.Checks == "ERROR" }
