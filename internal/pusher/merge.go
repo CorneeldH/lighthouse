@@ -20,7 +20,7 @@ import (
 
 // The steps of Merge besides those of Run.
 const (
-	StepAncestry = "ancestry" // the pushed SHA is an ancestor of the head, with no workflow change after it
+	StepAncestry = "ancestry" // the pushed SHA is an ancestor of the head, and the squash brings no unreviewed workflow in
 	StepMerge    = "merge"    // the merge itself
 )
 
@@ -30,9 +30,11 @@ func MergeKey(pr int, head string) string { return "merge:" + strconv.Itoa(pr) +
 
 // Merge merges PR pr on head with the workflow token, for a PR the pusher pushed workflow
 // changes to: GitHub refuses that merge to the run's token. It merges only when the SHA the
-// pusher pushed last on the PR's branch is an ancestor of head and nothing under
-// .github/workflows/ changed between them, so everything that reaches the default branch under
-// .github/workflows/ went through the pusher's floor and review. The pushed SHA comes from the
+// pusher pushed last on the PR's branch is an ancestor of head and the squash of head onto the
+// default branch brings nothing under .github/workflows/ that was not reviewed as it lands
+// (workflowguard.Landing), so everything that reaches the default branch under
+// .github/workflows/ went through the pusher's floor and review. A failure to check (fetch, lock,
+// git) closes the row as start_failed for the tick's second attempt (fail). The pushed SHA comes from the
 // pusher's own push rows (runs.SetPushed), never from a comment, which a run can post. Every
 // refusal posts a 🤖 Returned and closes the row as returned; a merge posts a
 // 🤖 Done for the PR and closes it as done. Once every check is green it decides workflow-merge
@@ -57,11 +59,8 @@ func Merge(ctx context.Context, deps Deps, req Request, pr int, head string) err
 	if red := m.start(row); red != nil {
 		return m.ask(ctx, *red)
 	}
-	url, diff, red := m.check(ctx)
-	if red != nil {
-		return m.ask(ctx, *red)
-	}
-	if stop, err := m.settle(ctx, diff); stop {
+	url, stop, err := m.prepare(ctx)
+	if stop {
 		return err
 	}
 	token, err := deps.ReadToken(req.Config.TokenFileFor(req.Repo))
@@ -128,25 +127,27 @@ func (m *merging) decisionKey() string {
 }
 
 // check reads the PR from the forge and checks the head against the pusher's last push of the
-// branch. It returns the PR's URL and, when the decision needs it, the workflow diff.
-func (m *merging) check(ctx context.Context) (url, diff string, red *Red) {
-	url, red = m.openPR(ctx)
+// branch. A Red is a verdict; an error is a failure the pusher could not check through.
+func (m *merging) check(ctx context.Context) (c checked, red *Red, err error) {
+	c.url, red = m.openPR(ctx)
 	if red != nil {
-		return "", "", red
+		red, err = storing(red)
+		return c, red, err
 	}
 	pushed, err := lastPushed(ctx, m.deps.DB, m.req.Repo, m.req.Issue, m.req.Branch)
-	if err != nil {
-		return "", "", &Red{StepAncestry, "COULD NOT CHECK: the push rows: " + err.Error()}
+	switch {
+	case err != nil:
+		return c, nil, fmt.Errorf("the push rows: %w", err)
+	case pushed == "":
+		return c, &Red{StepAncestry, "no push of the pusher on " + m.req.Branch + " is recorded"}, nil
 	}
-	if pushed == "" {
-		return "", "", &Red{StepAncestry, "no push of the pusher on " + m.req.Branch + " is recorded"}
-	}
-	diff, red = m.checkUnderLock(ctx, pushed)
-	return url, diff, red
+	red = m.checkUnderLock(ctx, pushed, &c)
+	red, err = storing(red)
+	return c, red, err
 }
 
-// openPR reads the PR from the forge: open, of this repository, on the row's branch, and still on
-// head. It returns the PR's URL.
+// openPR reads the PR from the forge: open, of this repository, on the row's branch, aimed at the
+// default branch, and still on head. It returns the PR's URL.
 func (m *merging) openPR(ctx context.Context) (string, *Red) {
 	prs, err := m.deps.Forge.BranchPRs(ctx, m.req.Branch)
 	if err != nil {
@@ -159,6 +160,8 @@ func (m *merging) openPR(ctx context.Context) (string, *Red) {
 		switch {
 		case p.State != "OPEN" || p.CrossRepo || p.HeadRef != m.req.Branch:
 			return "", &Red{StepRoute, fmt.Sprintf("PR #%d is not an open PR of this repository on %s", m.pr, m.req.Branch)}
+		case p.BaseRef != m.req.Default:
+			return "", &Red{StepRoute, fmt.Sprintf("PR #%d is aimed at %q, not at the default branch %s", m.pr, p.BaseRef, m.req.Default)}
 		case p.HeadSHA != m.head:
 			return "", &Red{StepRoute, fmt.Sprintf("the head of PR #%d moved from %s to %s", m.pr, m.head, p.HeadSHA)}
 		}
@@ -184,36 +187,45 @@ func lastPushed(ctx context.Context, db *sql.DB, repo string, issue int, branch 
 	return best.PushedSHA, nil
 }
 
-// checkUnderLock fetches the branch (and, when the decision needs it, the default branch: fetchArgs)
-// from the forge into the clone, under the clone lock and the work deadline of Merge, and checks
-// there that origin is still on head,
-// that pushed is an ancestor of head, and that pushed..head touches no path under
-// .github/workflows/: added, changed, deleted or renamed, any of it counts. When the decision needs
-// it (wantsDiff), it returns the workflow diff of the PR, under the same lock.
-func (m *merging) checkUnderLock(ctx context.Context, pushed string) (string, *Red) {
+// checkUnderLock fetches the branch and the default branch from the forge into the clone, under
+// the clone lock and the work deadline of Merge, and checks there that origin is still on head and
+// that pushed is an ancestor of head. It then measures what the squash brings into the default
+// branch (measure) and, when the decision needs it (wantsDiff) or a workflow lands otherwise than
+// reviewed, takes the workflow diff of the PR, under the same lock. A failure is a Red that
+// storing turns into an error.
+func (m *merging) checkUnderLock(ctx context.Context, pushed string, c *checked) *Red {
 	lockWait, _ := Budgets(m.req.Config.Timeout)
 	lctx, cancel := context.WithTimeout(ctx, lockWait)
 	lock, red := LockClone(lctx, m.req.CloneDir)
 	cancel()
 	if red != nil {
-		return "", red
+		return red
 	}
 	defer lock.Unlock()
 	defer m.dropRunRef(ctx)
 	if red := m.fetchHead(ctx); red != nil {
-		return "", red
+		return red
 	}
 	if red := m.ancestry(ctx, pushed); red != nil {
-		return "", red
+		return red
 	}
-	if !m.wantsDiff() {
-		return "", nil
+	ms, red, err := m.measure(ctx, pushed)
+	if err != nil {
+		return &Red{StepAncestry, couldNotCheck + " " + err.Error()}
 	}
-	return m.workflowDiffRange(ctx)
+	if red != nil {
+		return red
+	}
+	c.res = ms.Result
+	if !m.wantsDiff() && len(c.res.Deviating) == 0 {
+		return nil
+	}
+	var diffRed *Red
+	c.diff, diffRed = m.workflowDiffRange(ctx)
+	return diffRed
 }
 
-// ancestry checks, in the fetched clone, that pushed is an ancestor of head and that pushed..head
-// touches nothing under .github/workflows/.
+// ancestry checks, in the fetched clone, that pushed is known and an ancestor of head.
 func (m *merging) ancestry(ctx context.Context, pushed string) *Red {
 	clone := m.req.CloneDir
 	if _, err := runGit(ctx, clone, nil, "rev-parse", "--verify", "-q", pushed+"^{commit}"); err != nil {
@@ -221,25 +233,10 @@ func (m *merging) ancestry(ctx context.Context, pushed string) *Red {
 	}
 	in, err := isAncestor(ctx, clone, pushed, m.head)
 	if err != nil {
-		return &Red{StepAncestry, "COULD NOT CHECK: " + err.Error()}
+		return &Red{StepAncestry, couldNotCheck + " " + err.Error()}
 	}
 	if !in {
 		return &Red{StepAncestry, fmt.Sprintf("the pushed SHA %s is not an ancestor of the head %s", pushed, m.head)}
-	}
-	out, err := runGit(ctx, clone, nil, "diff", "--name-only", "--no-renames", "--no-ext-diff", "--no-textconv", "-z",
-		pushed, m.head, "--", workflowDir+"/")
-	if err != nil {
-		return &Red{StepAncestry, "COULD NOT CHECK: " + err.Error()}
-	}
-	var changed []string
-	for _, f := range strings.Split(out, "\x00") {
-		if f != "" {
-			changed = append(changed, headerValue(f))
-		}
-	}
-	if len(changed) > 0 {
-		return &Red{StepAncestry, fmt.Sprintf("after the pushed SHA %s the head %s changes, unreviewed by the pusher:\n%s",
-			pushed, m.head, strings.Join(changed, "\n"))}
 	}
 	return nil
 }
@@ -284,17 +281,13 @@ func (m *merging) fetchHead(ctx context.Context) *Red {
 	return nil
 }
 
-// fetchArgs are the git arguments of fetchHead: the PR's branch into this run's ref and, when the
-// decision reads the workflow diff (wantsDiff), the default branch in the same fetch, so its
-// merge-base never comes from a stale or missing ref. Without that the fetch is the one of before
-// the decision points.
+// fetchArgs are the git arguments of fetchHead: the PR's branch into this run's ref and the
+// default branch in the same fetch, so what the squash brings in and the merge-base never come
+// from a stale or missing ref.
 func (m *merging) fetchArgs() []string {
-	args := []string{"-c", "transfer.fsckObjects=true", "fetch", "-q", "--no-tags", "--", m.req.URL,
-		"+refs/heads/" + m.req.Branch + ":" + runRef(m.req)}
-	if m.wantsDiff() {
-		args = append(args, "+refs/heads/"+m.req.Default+":refs/remotes/origin/"+m.req.Default)
-	}
-	return args
+	return []string{"-c", "transfer.fsckObjects=true", "fetch", "-q", "--no-tags", "--", m.req.URL,
+		"+refs/heads/" + m.req.Branch + ":" + runRef(m.req),
+		"+refs/heads/" + m.req.Default + ":refs/remotes/origin/" + m.req.Default}
 }
 
 // merge asks the forge, through a client of its own with the workflow token, to squash-merge the
@@ -312,9 +305,10 @@ func (m *merging) merge(ctx context.Context, token string) *Red {
 	if errors.Is(err, forge.ErrHeadMoved) {
 		// GitHub says "Base branch was modified" when another merge landed first. While the PR is
 		// still on head, that is no reason to ask: one more try, and only one.
-		if _, red := m.openPR(ctx); red == nil {
-			err = client.MergePR(ctx, m.pr, m.head)
+		if _, red := m.openPR(ctx); red != nil {
+			return red
 		}
+		err = client.MergePR(ctx, m.pr, m.head)
 	}
 	var refused *forge.MergeRefused
 	switch {
