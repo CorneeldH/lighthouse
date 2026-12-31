@@ -68,6 +68,16 @@ func TestBlockedExternalIsNeverIdle(t *testing.T) {
 	}
 }
 
+// Classification: pure-logic. Fails when the label is compared by case: the forge keeps the
+// spelling a label was made with, and waitsweep reads it case-insensitively too.
+func TestBlockedExternalHoldsInAnotherCase(t *testing.T) {
+	in := externalInput(t)
+	item7(&in).Labels = []string{"Blocked_External"}
+	if got := Decide(in); len(got) != 0 {
+		t.Errorf("Decide = %v, want no action", kinds(got))
+	}
+}
+
 // Classification: pure-logic. Fails when the hold also stops a run under way: the green PR of a
 // run that ends merges, and a red one gets its fix-pr start, with the label on.
 func TestBlockedExternalLeavesARunUnderWay(t *testing.T) {

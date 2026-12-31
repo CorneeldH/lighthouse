@@ -3240,10 +3240,11 @@ func (c issueCtx) parkedOnController() bool {
 		slices.Contains(c.it.Labels, l.BlockedIssue) && c.ownParked()
 }
 
-// hasExternal reports whether the blocked_external label stands on the item.
+// hasExternal reports whether the blocked_external label stands on the item. Case does not count,
+// as in waitsweep.
 func (c issueCtx) hasExternal() bool {
-	l := c.repo.Labels.BlockedExternal
-	return l != "" && slices.Contains(c.it.Labels, l)
+	_, ok := repoconfig.FoldIndex(c.it.Labels, c.repo.Labels.BlockedExternal)
+	return ok
 }
 
 // ownLegacyParked is ownParked for a Parked without `stays: controller`: the old parking, which
