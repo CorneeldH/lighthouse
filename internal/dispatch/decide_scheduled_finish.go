@@ -163,7 +163,7 @@ func (c scheduledCtx) prPhase() (Action, bool) {
 // [merge] ordered_paths, a PR that is neither unmeasured nor behind on those paths (it waits).
 func (c scheduledCtx) mergeNow(pr forge.PR) bool {
 	return MergeCandidate(pr) && pr.Roborev != forge.RoborevOpen && (c.in.Brake == nil || !c.in.Brake.Paused) &&
-		!pr.WideningUnknown && !pr.OrderUnknown && len(pr.OrderBehind) == 0
+		!pr.WideningUnknown && c.orderClaimed(pr)
 }
 
 // refused closes the run failed on its open own pr when that PR must not merge: someone pushed to

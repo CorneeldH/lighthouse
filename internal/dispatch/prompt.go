@@ -83,7 +83,8 @@ func earlierFixPRRuns(history []runs.Row, issue, pr int) []earlierRun {
 	command := cmdFixPR + " " + strconv.Itoa(pr)
 	var out []earlierRun
 	for _, row := range history {
-		if row.Issue != issue || row.Command != command || row.Outcome == runs.StartFailed {
+		if row.Issue != issue || row.Command != command || row.Outcome == runs.StartFailed ||
+			strings.HasSuffix(row.TriggerKey, orderKeySuffix) {
 			continue
 		}
 		outcome, reason := row.Outcome, row.Reason

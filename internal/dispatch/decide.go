@@ -318,7 +318,7 @@ type Action struct {
 func Decide(in Input) []Action {
 	var ps []planned
 	for _, repo := range in.Repos {
-		repo.orderClaim = new(int)
+		repo.orderClaim = claimOpenMerge(repo)
 		for _, it := range repo.Snapshot.Items {
 			ps = append(ps, decideIssue(in, repo, it)...)
 		}
@@ -1240,21 +1240,50 @@ func (c runCtx) mergeReady() (Action, bool, *fixPRStart) {
 	return a, true, nil
 }
 
-// orderClaimed reports whether pr may merge in this tick as far as [merge] ordered_paths goes: a PR
+// orderClaimed reports whether pr may merge in this tick as far as [merge] ordered_paths goes
+// (orderGate), for the run.
+func (c runCtx) orderClaimed(pr forge.PR) bool { return orderGate(c.orderClaim, pr) }
+
+// orderGate reports whether pr may merge in this tick as far as [merge] ordered_paths goes: a PR
 // the tick could not measure, or one that is behind on those paths (fixCause starts a fix-pr run
-// for it), does not; of the PRs that touch them, one merges per tick, the others wait a tick and
-// are then behind.
-func (c runCtx) orderClaimed(pr forge.PR) bool {
+// for it), does not; of the PRs that touch them, one merges per tick: claim holds its number,
+// primed with a merge pusher that is still open (claimOpenMerge). Every route that merges asks it:
+// the plain merge, the merge pusher, the merge after a human yes or a restart, a scheduled merge.
+func orderGate(claim *int, pr forge.PR) bool {
 	switch {
 	case pr.OrderUnknown || len(pr.OrderBehind) > 0:
 		return false
-	case !pr.OrderTouch || c.orderClaim == nil:
+	case !pr.OrderTouch || claim == nil:
 		return true
-	case *c.orderClaim != 0 && *c.orderClaim != pr.Number:
+	case *claim != 0 && *claim != pr.Number:
 		return false
 	}
-	*c.orderClaim = pr.Number
+	*claim = pr.Number
 	return true
+}
+
+// claimOpenMerge is the claim of a repo at the start of Decide: the PR of a merge pusher row that
+// is still open, when that PR touches [merge] ordered_paths. The pusher runs as a process of its
+// own, so its merge may land after this tick; until then no other such PR may merge.
+func claimOpenMerge(repo RepoInput) *int {
+	claim := new(int)
+	for _, row := range repo.History {
+		if !row.Open || !isPush(row) {
+			continue
+		}
+		n, _, _, ok := mergeRowKey(row.TriggerKey)
+		if !ok {
+			continue
+		}
+		for _, it := range repo.Snapshot.Items {
+			for _, pr := range it.PRs {
+				if pr.Number == n && pr.State == "OPEN" && pr.OrderTouch {
+					*claim = n
+				}
+			}
+		}
+	}
+	return claim
 }
 
 // mergeable reports whether the run may merge its own open pr now: the run is Done; the PR is no
@@ -2262,6 +2291,8 @@ func (c issueCtx) pushAgainNow(row runs.Row) (planned, bool) {
 // back instead, as a hands Question cannot carry its key as restart (restartKey knows no @).
 func (c issueCtx) mergeAgain(row runs.Row, pr forge.PR, approved bool) (planned, bool) {
 	switch {
+	case !orderGate(c.repo.orderClaim, pr):
+		return planned{}, false
 	case c.repo.WorkflowPush && validBranch(row.Branch):
 		p := c.mergeRowPush(pr, approved, 2, row.StartedAt)
 		p.RowDecision = row.Decision
@@ -2572,7 +2603,7 @@ func (c issueCtx) answerMergeNow(restart string, at time.Time, gone planned) (pl
 		return c.handsQuestion("reason_pusher_off", "", restart), true
 	}
 	n := c.attemptsOf(restart)
-	if n >= 2 || c.startedSince(restart, at) {
+	if n >= 2 || c.startedSince(restart, at) || !orderGate(c.repo.orderClaim, c.it.PRs[i]) {
 		return planned{}, false
 	}
 	return c.mergePush(c.it.PRs[i], n+1, at), true
