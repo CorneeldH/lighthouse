@@ -137,8 +137,7 @@ Three roles stay apart. The **decider** says yes or asks: `rule`, `agent` (the r
 `[dispatch.workflow_push]`) or `human`; only a yes can come from a machine, a `no`, an error or a timeout becomes a
 Question to a human with the verdict as advice. The **executor** (the pusher, the merge-pusher or the tick) carries
 a yes out and reads it from the row (`runs.decision`), never from the Decision comment. The **ledger** is the
-Decision comment plus that row: the comment is posted before the action, and a failed post means nothing is done
-(`decision post failed`).
+Decision comment plus that row: the comment is posted before the action, and a failed post means nothing is done (`decision post failed`).
 
 | Point | Deciders | Default | `no` |
 |---|---|---|---|
