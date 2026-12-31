@@ -307,3 +307,39 @@ func TestLandingEmptyInputIsAnError(t *testing.T) {
 		t.Error("unknown tree: no error")
 	}
 }
+
+// Both rules fail on one path: main moved it after the review and the branch changed it again.
+// The reason is the first rule.
+func TestLandingBothRulesFailGivesNotReviewed(t *testing.T) {
+	r := newRepo(t)
+	r.sharedCI()
+	r.commit(ci, lines(map[int]string{1: "branch"}))
+	rSHA := r.head()
+	r.onMain(map[string]string{ci: lines(map[int]string{9: "main"})})
+	r.commit(ci, lines(map[int]string{1: "branch", 2: "later"}))
+	res := landingOf(t, r, rSHA, r.head())
+	if len(res.Deviating) != 1 || res.Deviating[0] != (Deviation{Path: ci, Reason: ReasonNotReviewed}) {
+		t.Fatalf("Deviating = %+v, want %s as %s", res.Deviating, ci, ReasonNotReviewed)
+	}
+}
+
+// A path that is gone in T (version "") lands: the squash deletes it from main.
+func TestLandingDeletedPathLands(t *testing.T) {
+	r := newRepo(t)
+	r.sharedCI()
+	r.remove(ci)
+	rSHA := r.head()
+	res := landingOf(t, r, rSHA, rSHA)
+	if len(res.Landing) != 1 || res.Landing[0] != ci || len(res.Deviating) != 0 {
+		t.Fatalf("reviewed deletion: %+v", res)
+	}
+	r2 := newRepo(t)
+	r2.sharedCI()
+	r2.commit(ci, lines(map[int]string{1: "branch"}))
+	rSHA = r2.head()
+	r2.remove(ci)
+	res = landingOf(t, r2, rSHA, r2.head())
+	if len(res.Deviating) != 1 || res.Deviating[0] != (Deviation{Path: ci, Reason: ReasonNotReviewed}) {
+		t.Fatalf("unreviewed deletion: %+v", res)
+	}
+}

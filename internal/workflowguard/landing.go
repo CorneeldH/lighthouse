@@ -41,41 +41,74 @@ func Landing(git Git, r, h, m, t string) (Result, error) {
 			return Result{}, fmt.Errorf("cannot measure what lands: %s is empty", name)
 		}
 	}
+	base, err := mergeBase(git, m, r)
+	if err != nil {
+		return Result{}, err
+	}
+	landing, err := landingPaths(git, m, t)
+	if err != nil {
+		return Result{}, err
+	}
+	res := Result{Landing: landing, Deviating: []Deviation{}}
+	for _, p := range landing {
+		reason, err := deviation(git, p, revs{r: r, h: h, m: m, t: t, base: base})
+		if err != nil {
+			return Result{}, err
+		}
+		if reason != "" {
+			res.Deviating = append(res.Deviating, Deviation{p, reason})
+		}
+	}
+	return res, nil
+}
+
+// revs are the revisions a path is compared in.
+type revs struct{ r, h, m, t, base string }
+
+// mergeBase is merge-base(m, r), which must exist.
+func mergeBase(git Git, m, r string) (string, error) {
 	out, err := git("merge-base", m, r)
 	if err != nil {
-		return Result{}, fmt.Errorf("no merge-base of %s and %s: %w", m, r, err)
+		return "", fmt.Errorf("no merge-base of %s and %s: %w", m, r, err)
 	}
 	base := strings.TrimSpace(out)
 	if base == "" {
-		return Result{}, fmt.Errorf("no merge-base of %s and %s", m, r)
+		return "", fmt.Errorf("no merge-base of %s and %s", m, r)
 	}
-	out, err = git("diff", "--no-ext-diff", "--no-textconv", "--no-renames", "--name-only", "-z", m, t, "--", Dir)
+	return base, nil
+}
+
+// landingPaths are the paths under Dir in which m and t differ, sorted.
+func landingPaths(git Git, m, t string) ([]string, error) {
+	out, err := git("diff", "--no-ext-diff", "--no-textconv", "--no-renames", "--name-only", "-z", m, t, "--", Dir)
 	if err != nil {
-		return Result{}, fmt.Errorf("cannot diff %s and %s: %w", m, t, err)
+		return nil, fmt.Errorf("cannot diff %s and %s: %w", m, t, err)
 	}
 	landing := make([]string, 0)
 	for p := range pathsIn(out) {
 		landing = append(landing, p)
 	}
 	sort.Strings(landing)
-	res := Result{Landing: landing, Deviating: []Deviation{}}
-	for _, p := range landing {
-		versions := map[string]string{}
-		for _, rev := range []string{t, h, r, m, base} {
-			v, err := version(git, rev, p)
-			if err != nil {
-				return Result{}, err
-			}
-			versions[rev] = v
+	return landing, nil
+}
+
+// deviation is the reason path deviates, or "" when it was reviewed as it lands.
+func deviation(git Git, path string, v revs) (string, error) {
+	at := map[string]string{}
+	for _, rev := range []string{v.t, v.h, v.r, v.m, v.base} {
+		ver, err := version(git, rev, path)
+		if err != nil {
+			return "", err
 		}
-		switch {
-		case versions[t] != versions[h] || versions[h] != versions[r]:
-			res.Deviating = append(res.Deviating, Deviation{p, ReasonNotReviewed})
-		case versions[m] != versions[base]:
-			res.Deviating = append(res.Deviating, Deviation{p, ReasonMainMoved})
-		}
+		at[rev] = ver
 	}
-	return res, nil
+	if at[v.t] != at[v.h] || at[v.h] != at[v.r] {
+		return ReasonNotReviewed, nil
+	}
+	if at[v.m] != at[v.base] {
+		return ReasonMainMoved, nil
+	}
+	return "", nil
 }
 
 // version is the mode and blob of path in rev; "" when the path does not exist there.
