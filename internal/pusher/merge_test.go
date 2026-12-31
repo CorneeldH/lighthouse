@@ -179,6 +179,7 @@ func TestMergeRefusesWorkflowChangeAfterPush(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			m := newMergeFix(t)
+			m.cfg.Reviewers = nil
 			pushed := m.commitWorkflow("ci.yml", preMergeWF)
 			m.recordPush(pushed)
 			head := tt.change(m)
@@ -244,6 +245,7 @@ func TestMergeTakesNewestPushOfTheBranch(t *testing.T) {
 	})
 	t.Run("a stale push of the branch asks about a later workflow change", func(t *testing.T) {
 		m := newMergeFix(t)
+		m.cfg.Reviewers = nil
 		first := m.commitWorkflow("ci.yml", preMergeWF)
 		m.recordPush(first)
 		head := m.commit(".github/workflows/ci.yml", preMergeWF+"# by hand\n")

@@ -28,7 +28,7 @@ type checked struct {
 const couldNotCheck = "COULD NOT CHECK:"
 
 // storing turns a Red that is a failure (the lock, the clone, the fetch, or anything that could not
-// be checked) into an error: Merge then closes its row as start_failed, so the tick gives it a second
+// be checked; every StepClone Red counts) into an error: Merge then closes its row as start_failed, so the tick gives it a second
 // attempt. Any other Red is a verdict and stays one.
 func storing(red *Red) (*Red, error) {
 	if red != nil && (red.Step == StepClone || strings.HasPrefix(red.Why, couldNotCheck)) {
@@ -102,4 +102,14 @@ func (m *merging) measure(ctx context.Context, pushed string) (measured, *Red, e
 		return measured{}, nil, err
 	}
 	return ms, nil, nil
+}
+
+// askOrFail is the end of a Red of the merge itself: a failure to check (the PR read again before
+// the second try) closes the row as start_failed, any other Red is a Returned.
+func (m *merging) askOrFail(ctx context.Context, red *Red) error {
+	verdict, err := storing(red)
+	if err != nil {
+		return m.fail(ctx, err.Error())
+	}
+	return m.ask(ctx, *verdict)
 }

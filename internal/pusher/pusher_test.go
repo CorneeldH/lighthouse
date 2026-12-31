@@ -35,6 +35,8 @@ type fakeForge struct {
 	refuse func(body string) bool
 	// reads counts the BranchPRs reads of a wrapper that changes its answer.
 	reads int
+	// prsErr makes BranchPRs fail.
+	prsErr error
 	// issue is issue 1; issueErr makes Issue fail.
 	issue    forge.Issue
 	issueErr error
@@ -77,7 +79,7 @@ func (f *fakeForge) BranchPRs(_ context.Context, b string) ([]forge.PR, error) {
 	if b != branch {
 		return nil, errors.New("fake forge: unknown branch " + b)
 	}
-	return f.prs, nil
+	return f.prs, f.prsErr
 }
 
 // add appends a comment created at at; the caller holds mu or runs alone.

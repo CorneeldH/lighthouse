@@ -2,6 +2,7 @@ package pusher
 
 import (
 	"context"
+	"errors"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -181,6 +182,7 @@ func TestMergeScenarios(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			m := newMergeFix(t)
+			m.cfg.Reviewers = nil
 			head := tt.setup(m)
 			m.originAt(head)
 			m.startMerge(head)
@@ -283,4 +285,18 @@ func TestMergeRefusesOtherBase(t *testing.T) {
 		}
 		wantClosed(t, m.row(), runs.Returned)
 	})
+}
+
+// A forge that cannot be read before the second try is a failure to check, not a verdict: the row
+// closes as start_failed without a comment, after the one merge call that was made.
+func TestMergeFailsOnPRReadBeforeSecondTry(t *testing.T) {
+	m, head := readyMerge(t)
+	m.merger.errs = []error{forge.ErrHeadMoved}
+	m.merger.onMerge = func() { m.forge.prsErr = errors.New("api down") }
+	m.merge(head)
+	row := m.row()
+	wantClosed(t, row, runs.StartFailed)
+	if !strings.Contains(row.Reason, "api down") || len(m.forge.posted) != 0 || len(m.merger.calls) != 1 {
+		t.Errorf("reason %q, posted %q, merges %v; want the cause, no comment, one merge", row.Reason, m.forge.posted, m.merger.calls)
+	}
 }

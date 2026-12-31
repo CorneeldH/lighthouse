@@ -69,7 +69,7 @@ func Merge(ctx context.Context, deps Deps, req Request, pr int, head string) err
 	}
 	m.tokens = append(m.tokens, token)
 	if red := m.merge(ctx, token); red != nil {
-		return m.ask(ctx, *red)
+		return m.askOrFail(ctx, red)
 	}
 	return m.merged(ctx, url)
 }
@@ -141,7 +141,10 @@ func (m *merging) check(ctx context.Context) (c checked, red *Red, err error) {
 	case pushed == "":
 		return c, &Red{StepAncestry, "no push of the pusher on " + m.req.Branch + " is recorded"}, nil
 	}
-	red = m.checkUnderLock(ctx, pushed, &c)
+	red, err = m.checkUnderLock(ctx, pushed, &c)
+	if err != nil {
+		return c, nil, err
+	}
 	red, err = storing(red)
 	return c, red, err
 }
@@ -193,36 +196,36 @@ func lastPushed(ctx context.Context, db *sql.DB, repo string, issue int, branch 
 // branch (measure) and, when the decision needs it (wantsDiff) or a workflow lands otherwise than
 // reviewed, takes the workflow diff of the PR, under the same lock. A failure is a Red that
 // storing turns into an error.
-func (m *merging) checkUnderLock(ctx context.Context, pushed string, c *checked) *Red {
+func (m *merging) checkUnderLock(ctx context.Context, pushed string, c *checked) (*Red, error) {
 	lockWait, _ := Budgets(m.req.Config.Timeout)
 	lctx, cancel := context.WithTimeout(ctx, lockWait)
 	lock, red := LockClone(lctx, m.req.CloneDir)
 	cancel()
 	if red != nil {
-		return red
+		return red, nil
 	}
 	defer lock.Unlock()
 	defer m.dropRunRef(ctx)
 	if red := m.fetchHead(ctx); red != nil {
-		return red
+		return red, nil
 	}
 	if red := m.ancestry(ctx, pushed); red != nil {
-		return red
+		return red, nil
 	}
 	ms, red, err := m.measure(ctx, pushed)
 	if err != nil {
-		return &Red{StepAncestry, couldNotCheck + " " + err.Error()}
+		return nil, err
 	}
 	if red != nil {
-		return red
+		return red, nil
 	}
 	c.res = ms.Result
 	if !m.wantsDiff() && len(c.res.Deviating) == 0 {
-		return nil
+		return nil, nil
 	}
 	var diffRed *Red
 	c.diff, diffRed = m.workflowDiffRange(ctx)
-	return diffRed
+	return diffRed, nil
 }
 
 // ancestry checks, in the fetched clone, that pushed is known and an ancestor of head.
