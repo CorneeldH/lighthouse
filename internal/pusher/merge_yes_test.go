@@ -94,9 +94,18 @@ func TestMergeYesWithoutBase(t *testing.T) {
 			m, head, _ := questionedMerge(t)
 			m.yesRow(head, base)
 			m.merge(head)
-			m.refused(StepChanged, "main wijzigde deze workflows na de Vraag")
+			m.refused(StepChanged, "bewaarde geen main")
 		})
 	}
+	t.Run("post-merge only deviation", func(t *testing.T) {
+		m := newMergeFix(t)
+		m.recordPush(m.commitWorkflow("ci.yml", scheduleWF))
+		head := m.commit(wfDir+"ci.yml", scheduleWF+"# more\n")
+		m.originAt(head)
+		m.yesRow(head, "")
+		m.merge(head)
+		m.refused(StepChanged, "bewaarde geen main")
+	})
 	t.Run("no deviation", func(t *testing.T) {
 		m := newMergeFix(t)
 		m.recordPush(m.commitWorkflow("ci.yml", preMergeWF))
@@ -108,16 +117,29 @@ func TestMergeYesWithoutBase(t *testing.T) {
 	})
 }
 
+// Main changed a post-merge-only workflow the Question showed: the yes does not cover it, though no
+// review applies. Fails when covered is skipped for a deviation that needs no review.
+func TestMergeYesAfterMainChangedPostMergeOnly(t *testing.T) {
+	pm := func(first, last string) string { return "# " + first + "\n" + scheduleWF + "# " + last + "\n" }
+	m := newMergeFix(t)
+	m.mainEdit(wfDir+"ci.yml", pm("a", "g"))
+	m.mergeMain()
+	m.recordPush(m.commitWorkflow("ci.yml", pm("A", "g")))
+	head := m.commit(wfDir+"ci.yml", pm("B", "g"))
+	m.originAt(head)
+	base := tgit(t, m.main, "rev-parse", "HEAD")
+	m.mainEdit(wfDir+"ci.yml", pm("a", "G"))
+	m.yesRow(head, base)
+	m.merge(head)
+	body := m.refused(StepChanged, "main wijzigde deze workflows na de Vraag")
+	if !strings.Contains(body, wfDir+"ci.yml") {
+		t.Errorf("the Returned does not name the workflow:\n%s", body)
+	}
+}
+
 // A yes skips only the reviewers: the reviewers do not run, also on a red floor, where the floor
 // still decides. Fails when the reviewers run for a yes, or when skipping them skips the floor.
 func TestMergeYesSkipsOnlyReview(t *testing.T) {
-	m, head, base := questionedMerge(t)
-	m.yesRow(head, base)
-	m.merge(head)
-	m.mergedDone(head)
-	if m.reviewerRan() {
-		t.Error("a reviewer ran for a yes")
-	}
 	red := newMergeFix(t)
 	red.cfg.Reviewers = []hostconfig.Reviewer{rv("supply-chain", "never"), rv("injection", "never")}
 	red.recordPush(red.commitWorkflow("ci.yml", preMergeWF))

@@ -395,6 +395,10 @@ en = "main changed this file in the meantime"
 nl = "main wijzigde deze workflows na de Vraag, dus het `yes` dekt niet wat nu landt"
 en = "main changed these workflows after the Question, so the `yes` does not cover what lands now"
 
+[question_merge_no_base]
+nl = "de Vraag bewaarde geen main om dit `yes` mee te vergelijken, dus het `yes` dekt niet wat nu landt"
+en = "the Question kept no main to compare this `yes` with, so the `yes` does not cover what lands now"
+
 [question_merge_diff_cut]
 nl = "De diff is ingekort; de rest van de diff staat in"
 en = "The diff is cut short; the rest of the diff is in"

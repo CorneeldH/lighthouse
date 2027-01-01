@@ -4,7 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"maps"
+	"sort"
 	"strings"
 
 	"github.com/CorneeldH/lighthouse/internal/protocol"
@@ -30,8 +30,11 @@ type checked struct {
 	// deviating paths. Unset without a deviation.
 	class    Class
 	floorRed *Red
-	// uncovered is a yes whose Question did not show what lands now (covered).
+	// uncovered is a yes whose Question did not show what lands now (covered): noBase when the row
+	// has no usable base, else changed names the paths whose versions differ from the Question's.
 	uncovered bool
+	noBase    bool
+	changed   []string
 }
 
 // reviewed is a deviation that needs the review: a workflow lands otherwise than reviewed, and it
@@ -84,14 +87,18 @@ func (m *merging) prepare(ctx context.Context) (url string, stop bool, err error
 	return c.url, stop, err
 }
 
-// deviated is the Returned for a row that carries a human yes while main changed the workflows that
-// land since the Question: that yes has no review of this version behind it.
+// deviated is the Returned for a row that carries a human yes that does not cover what lands: main
+// changed the workflows after the Question (the paths whose versions differ), or the row has no base
+// to compare with. That yes has no review of this version behind it.
 func (m *merging) deviated(ctx context.Context, c checked) error {
-	var paths []string
-	for _, d := range c.res.Deviating {
-		paths = append(paths, d.Path+" ("+d.Reason+")")
+	key := "question_merge_changed_after"
+	if c.noBase {
+		key = "question_merge_no_base"
 	}
-	why := protocol.Heading("question_merge_changed_after", m.req.Language) + ":\n" + strings.Join(paths, "\n")
+	why := protocol.Heading(key, m.req.Language)
+	if len(c.changed) > 0 {
+		why += ":\n" + strings.Join(c.changed, "\n")
+	}
 	return m.ask(ctx, Red{StepChanged, why})
 }
 
@@ -119,44 +126,75 @@ func (m *merging) afterMeasure(ctx context.Context, ms measured, c *checked) *Re
 	return nil
 }
 
-// cover marks c.uncovered for a yes on a deviation that needs the review, with a green floor, when
-// the Question did not show what lands now. A yes lifts no floor, so a red floor is left to prepare.
+// cover marks c.uncovered for a yes on any deviation with a green floor when the Question did not
+// show what lands now. A yes lifts no floor, so a red floor is left to prepare.
 func (m *merging) cover(ctx context.Context, ms measured, c *checked) *Red {
-	if !m.approved || c.floorRed != nil || !c.reviewed() {
+	if !m.approved || c.floorRed != nil || len(c.res.Deviating) == 0 {
 		return nil
 	}
-	ok, err := m.covered(ctx, ms, m.base)
+	changed, known, err := m.covered(ctx, ms, m.base)
 	if err != nil {
 		return &Red{StepChanged, couldNotCheck + " " + err.Error()}
 	}
-	c.uncovered = !ok
+	c.uncovered, c.noBase, c.changed = !known || len(changed) > 0, !known, changed
 	return nil
 }
 
-// covered reports whether the workflows land as the Question showed: the same paths, with the same
-// versions in M and in T, as in base (the M of the Question) and the tree of the squash of the head
-// onto it. A base that is empty, no full SHA or unknown in the clone covers nothing.
-func (m *merging) covered(ctx context.Context, ms measured, base string) (bool, error) {
+// covered compares what lands as the Question showed it with what lands now: the paths whose
+// version in M or in T differs between (base, the squash of the head onto it) and (M, T), sorted;
+// none means covered. known is false for a base that is empty, no full SHA or not in the clone: it
+// covers nothing. A git failure is an error.
+func (m *merging) covered(ctx context.Context, ms measured, base string) (changed []string, known bool, err error) {
 	clone := m.req.CloneDir
-	if !fullSHA.MatchString(base) {
-		return false, nil
-	}
-	if _, err := runGit(ctx, clone, nil, "rev-parse", "--verify", "-q", base+"^{commit}"); err != nil {
-		return false, nil
+	if known, err := knownCommit(ctx, clone, base); !known || err != nil {
+		return nil, false, err
 	}
 	oldT, conflict, err := mergeTree(ctx, clone, base, m.head)
-	if err != nil || conflict {
-		return false, err
+	if err != nil {
+		return nil, false, err
+	}
+	if conflict {
+		return nil, false, nil
 	}
 	was, err := landingVersions(ctx, clone, base, oldT)
 	if err != nil {
-		return false, err
+		return nil, false, err
 	}
 	now, err := landingVersions(ctx, clone, ms.M, ms.T)
 	if err != nil {
-		return false, err
+		return nil, false, err
 	}
-	return maps.Equal(was, now), nil
+	return differing(was, now), true, nil
+}
+
+// knownCommit is whether rev is a full SHA of a commit the clone has. Only "not there" is false:
+// any other git failure is an error.
+func knownCommit(ctx context.Context, clone, rev string) (bool, error) {
+	if !fullSHA.MatchString(rev) {
+		return false, nil
+	}
+	_, code, err := runGitStatus(ctx, clone, nil, "rev-parse", "--verify", "-q", rev+"^{commit}")
+	if code == 1 {
+		return false, nil
+	}
+	return err == nil, err
+}
+
+// differing is the sorted paths whose versions differ between was and now, or that are in one only.
+func differing(was, now map[string]pathVersions) []string {
+	var changed []string
+	for p, v := range now {
+		if old, in := was[p]; !in || old != v {
+			changed = append(changed, p)
+		}
+	}
+	for p := range was {
+		if _, in := now[p]; !in {
+			changed = append(changed, p)
+		}
+	}
+	sort.Strings(changed)
+	return changed
 }
 
 // pathVersions is a path's entry in main and in the squash.
