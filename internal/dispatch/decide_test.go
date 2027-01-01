@@ -2285,3 +2285,30 @@ func TestPlannedCarriesReserve(t *testing.T) {
 		t.Errorf("planned = %+v, want no reserve for milestone work", p)
 	}
 }
+
+// A merge pusher row that failed to start gets one new merge row under the same key; after two
+// StartFailed in a row the issue goes back with the cause as reason. Red when retry skips a merge:
+// key (no second start, or a third) or drops the cause.
+func TestTickRetriesStartFailedMergeRowOnce(t *testing.T) {
+	base := func(rows ...runs.Row) Input {
+		in := loadInput(t, "settle-green-pr-done")
+		pushedPR(&in)
+		closed := *row5(&in)
+		closed.Open, closed.Outcome, closed.Reason = false, runs.Handoff, mergeKey12
+		in.Repos[0].History = append([]runs.Row{closed}, rows...)
+		return in
+	}
+	t.Run("one failure starts one new merge row", func(t *testing.T) {
+		a := only(t, Decide(base(failedPush(6, mergeKey12, onDay(11, 5)))))
+		if a.Kind != KindPush || a.TriggerKey != mergeKey12 || a.Attempt != 2 {
+			t.Errorf("got %+v, want the second merge push under %s", a, mergeKey12)
+		}
+	})
+	t.Run("two failures go back with the cause", func(t *testing.T) {
+		got := Decide(base(failedPush(6, mergeKey12, onDay(11, 5)), failedPush(7, mergeKey12, onDay(11, 10))))
+		want := []string{"return:reason_start_failed:exec: lighthouse: not found"}
+		if s := summary(got); !reflect.DeepEqual(s, want) {
+			t.Errorf("summary = %q, want %q", s, want)
+		}
+	})
+}

@@ -35,9 +35,21 @@ type fakeForge struct {
 	refuse func(body string) bool
 	// reads counts the BranchPRs reads of a wrapper that changes its answer.
 	reads int
+	// prsErr makes BranchPRs fail.
+	prsErr error
 	// issue is issue 1; issueErr makes Issue fail.
 	issue    forge.Issue
 	issueErr error
+	// login is what Login answers; loginErr makes Login fail.
+	login    string
+	loginErr error
+}
+
+func (f *fakeForge) Login(context.Context) (string, error) {
+	if f.loginErr != nil {
+		return "", f.loginErr
+	}
+	return f.login, nil
 }
 
 func (f *fakeForge) Issue(_ context.Context, n int) (forge.Issue, error) {
@@ -77,7 +89,7 @@ func (f *fakeForge) BranchPRs(_ context.Context, b string) ([]forge.PR, error) {
 	if b != branch {
 		return nil, errors.New("fake forge: unknown branch " + b)
 	}
-	return f.prs, nil
+	return f.prs, f.prsErr
 }
 
 // add appends a comment created at at; the caller holds mu or runs alone.
@@ -132,7 +144,7 @@ func newRunFix(t *testing.T, review string, scripts map[string]string) *runFix {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = s.Close() })
-	r := &runFix{fixture: f, db: s.DB, forge: &fakeForge{issue: forge.Issue{Number: 1, Title: issueTitle, Body: issueBody}}, t0: time.Now().UTC().Add(-time.Hour).Truncate(time.Second),
+	r := &runFix{fixture: f, db: s.DB, forge: &fakeForge{login: tokenLogin, issue: forge.Issue{Number: 1, Title: issueTitle, Body: issueBody}}, t0: time.Now().UTC().Add(-time.Hour).Truncate(time.Second),
 		marker: filepath.Join(f.dir, "reviewer-ran")}
 	run, err := runs.Take(ctx, s.DB, runs.Claim{Repo: "o/r", Issue: 1, SessionID: runs.NewSessionID(), Mode: "start",
 		Trigger: "manual", TriggerKey: "start:1", Command: "/lighthouse-start-issue 1", Branch: branch, Now: r.t0})

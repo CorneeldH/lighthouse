@@ -369,13 +369,42 @@ slash-commando's.
   pusher-comment bestaat voor de head-branch van de PR: dan start regel 7 niet de merge van tick maar
   `lighthouse push-workflows --merge --pr <n> --sha <head>`. Zonder zo'n comment merget tick zelf, zoals
   voorheen. De pusher leest de gepushte SHA uit zijn eigen rijen in de database (nooit uit een
-  comment), eist dat die een voorouder is van de PR-head en dat `gepusht..head` geen pad onder
-  `.github/workflows/` raakt (op de bouwroute volgt na de push nog een changelog-fragment), en merget
-  dan met het workflow-token. Hij post een 🤖 Klaar zonder sessie met `note_merged` en sluit zijn rij
+  comment) en eist dat die een voorouder is van de PR-head en dat de PR naar de default branch wijst.
+  Dan haalt hij de default branch en de branch op (`M` is die main) en meet hij wat de squash in main brengt:
+  `T` is de tree van `git merge-tree --write-tree M H` (git 2.38 of nieuwer op de host). Een pad onder
+  `.github/workflows/` *landt* als zijn versie in `T` anders is dan in `M`, en *wijkt af* tenzij het precies
+  zo is gereviewd (zelfde versie in `T`, de head en de gepushte SHA) en main sinds die push niets aan het
+  bestand wijzigde. Een merge van main die geen workflow van de branch raakt, en een fix-commit buiten
+  `.github/workflows/` (op de bouwroute volgt na de push nog een changelog-fragment), wijken niet af: dan merget
+  hij met het workflow-token. Een afwijking is geen weigering maar een nieuwe review: policy en
+  `actionlint`/`zizmor` op `M..T`, daarna de reviewers van `[dispatch.workflow_push]` op die ene diff. Een
+  afwijkend pad dat in `T` ontbreekt of een workflow is die alleen post-merge draait, vraagt geen review. Wie
+  beslist, volgt het beslispunt `workflow-merge` (zie *Beslispunten*). Keuren de reviewers unaniem goed, dan
+  plaatst de pusher een 🤖 Besluit, ook zonder `[decisions]`, en merget hij. Anders, en bij een rode policy of lint, komt de
+  Vraag van `workflow-merge`. Bij een merge post hij een 🤖 Klaar zonder sessie met `note_merged` en sluit zijn rij
   als `done`. Weigert hij, dan post hij een Teruggegeven met `reason: workflow-pusher rood: <stap>` en
   onder *Zelf mergen* `gh pr merge <n> --squash --match-head-commit <head>`, en sluit zijn rij als
   `returned`. Is `[dispatch.workflow_push]` weg, dan gaat het issue terug met *workflow-pusher staat uit*; is de
   sleutel `merge:<pr>:<head>` al gebruikt, dan met *merge mislukt*.
+
+  *De Vraag.* Ze noemt alle landende paden bij naam, de afwijkende met hun reden ("anders dan gereviewd" of
+  "main wijzigde dit bestand intussen"), het commando om zelf te mergen (met `--match-head-commit`) en de regel
+  dat een antwoord van het inlog van het lighthouse-token niet telt. Past de diff niet, dan staat de volledige
+  diff als bijlage bij de Vraag en zegt ze dat hij is ingekort; lukt de bijlage niet, dan is dat een storing en komt
+  er geen Vraag. De rij van de Vraag bewaart de `M` van dat moment (`base` in `runs.decision`). Een antwoord
+  vindt die rij zonder tijdsvergelijking: per PR en head stelt maar één rij deze Vraag.
+
+  *Een `yes`.* Hij dekt wat de Vraag liet zien, en heft de vloer niet op: de rij van een `yes` meet opnieuw,
+  draait bij een afwijking policy en lint opnieuw (alleen de review vervalt) en vergelijkt met `base`. Landen
+  andere paden of andere versies dan de Vraag liet zien (main wijzigde ze na de Vraag), of is `base` onbekend
+  bij een afwijking, of is de vloer rood, dan volgt een Teruggegeven met die reden en het merge-commando.
+
+  *Een storing en main die schuift.* Een storing (mislukte fetch of `merge-tree`, git ouder dan 2.38, een bezette
+  lock, `COULD NOT CHECK` van policy of lint) sluit de rij als `start_failed` zonder comment; de regel `retry` start
+  hem één keer opnieuw en geeft na de tweede mislukking het issue terug met die oorzaak. Omdat policy, lint en
+  review tijd kosten, leest de pusher de PR en main opnieuw vóór Besluit en merge (bij een afwijking of een review), en vóór de tweede mergepoging
+  na een verschoven head of base: landen dan andere paden of versies, dan is dat een storing (eerste keer) of een
+  Teruggegeven (na de head-verschuiving). Een conflict in `merge-tree` is een Teruggegeven.
 
 **De vingerafdruk na apply.** Tick bewaart de vingerafdruk van de precheck pas na apply, en alleen
 voor een repo zonder uitgestelde en zonder mislukte actie ([architecture/dispatcher.md](architecture/dispatcher.md)). Zo probeert de volgende
@@ -797,12 +826,13 @@ geen sessie, ook niet terwijl de rij op CI wacht.
 De momenten van de route, het antwoord op een Vraag van een run en een kandidaat uit een beslisissue zijn een *beslispunt* (zie de [woordenlijst](woordenlijst.md)): een vaste vraag,
 vaste antwoorden en een vaste lijst van toegestane beslissers. De vloer van de pusher (worktree, policy, lint,
 sandbox, token) blijft staan: een besluit heft nooit een vloer op, en het punt wordt pas gevraagd als de vloer
-groen is.
+groen is. Eén uitzondering: bij `workflow-merge` met een afwijking is een rode policy of lint zelf de Vraag
+(met het advies `no`), en een `yes` daarop merget niet zolang die stap rood is (zie *De merge door de pusher*).
 
 | Punt | Vraag | Antwoorden | Beslissers | Standaard |
 |---|---|---|---|---|
 | `workflow-push` | Mag de pusher deze wijziging van `.github/workflows/` pushen? | `yes` pusht; `no` geeft een Herstel | `rule`, `agent`, `human` | `agent` bij `review = "enforce"` in `host.toml`, anders `human` |
-| `workflow-merge` | Mag de pusher deze PR mergen, ook al wijzigt hij `.github/workflows/`? | `yes` merget; `no` start een fix-pr-run | `rule`, `agent`, `human` | `rule`: de merge van nu, zonder Vraag |
+| `workflow-merge` | Mag de pusher deze PR mergen, ook al landt een workflow anders dan gereviewd? | `yes` merget; `no` start een fix-pr-run | `rule`, `agent`, `human` | `rule`: zonder afwijking de merge van nu, zonder Vraag; bij een afwijking `agent` onder `review = "enforce"`, anders `human` |
 | `decisions-change` | Mag deze PR de instelling `[decisions]` wijzigen? | `yes` laat de merge door; `no` start een fix-pr-run | alleen `human` | `human`, niet instelbaar |
 | `ci-rerun` | Is deze rode CI-job flaky (één keer opnieuw draaien) of echt rood? | `flaky` draait de job één keer opnieuw; `red` start een fix-pr-run; elk ander antwoord (ook `human`) laat de Vraag open | `rule`, `human` | `rule`: antwoord `red`, de fix-pr-route van nu |
 | `question` | Mag de aanbeveling van de run voor elke deelvraag worden overgenomen? | `recommended` hervat de run met de aanbevolen opties; `human` laat de Vraag bij de mens | `agent`, `human` | `human` |
