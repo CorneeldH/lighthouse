@@ -46,6 +46,9 @@ specs = ".lighthouse/work/specs"
 plans = ".lighthouse/work/plans"
 retired = ["docs/developer/planning/"]
 
+[merge]
+ordered_paths = ["internal/store/migrations/"]
+
 [components]
 "architecture-check" = "off"
 

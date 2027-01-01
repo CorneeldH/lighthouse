@@ -834,6 +834,19 @@ func TestWorkplaceOnNodeGetsServeClient(t *testing.T) {
 	}
 }
 
+// scratch_tmpdir of host.toml reaches the adapter per profile. Fails if the opt-in is lost, or
+// given to a profile that did not ask: its target may refuse the carrier.
+func TestWorkplaceGetsScratchTmpdirPerProfile(t *testing.T) {
+	cfg := hostconfig.Dispatch{Forge: hostconfig.DispatchForge{URL: "http://localhost:1"}, Profiles: map[string]hostconfig.Profile{
+		"infra": {TargetKey: "i", ScratchTmpdir: true}, "software": {TargetKey: "s"},
+	}}
+	env := tickEnv{Getenv: func(string) string { return "" }}
+	a, ok := env.places(cfg, "/state")(repoconfig.Repo{Slug: "o/r", Kind: "github"}, "", "infra").(*kennforge.Adapter)
+	if !ok || !a.Scratch["infra"] || a.Scratch["software"] {
+		t.Errorf("adapter = %+v, want CLAUDE_CODE_TMPDIR for infra only", a)
+	}
+}
+
 // A tick asks GET info once per node, however many routes it uses there (markers, usage,
 // launch, follow, relocate, sessions, …), and the next tick asks again.
 func TestTickAsksInfoOncePerNodePerTick(t *testing.T) {

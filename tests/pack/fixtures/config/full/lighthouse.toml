@@ -111,3 +111,6 @@ issue = "evidence"
 [init]
 dependabot = false
 local = true
+
+[merge]
+ordered_paths = ["db/migrations", "db/seeds"]

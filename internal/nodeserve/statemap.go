@@ -83,8 +83,9 @@ func (h *handler) launch(_ context.Context, in *launchInput) (*launchOutput, err
 		Profile: r.Profile, Prompt: r.Prompt, Native: r.Native, MCPConfig: r.MCPConfig, Tools: r.Tools, Deny: r.Deny, PermissionMode: r.PermissionMode,
 		InstructionsFile: dispatch.InstructionsPath(state, r.SessionID),
 	}
+	// No scratchDir: a run on a node keeps its scratchpad where claude puts it, and nothing cleans a node's disk.
 	// NewCarrier checks the session (a UUID, so a safe path element), mode, paths and prompt.
-	c, err := workplace.NewCarrier(spec, state, h.d.Now())
+	c, err := workplace.NewCarrier(spec, state, "", h.d.Now())
 	if err != nil {
 		return nil, badRequest("%v", err)
 	}

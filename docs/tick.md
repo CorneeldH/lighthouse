@@ -1133,6 +1133,16 @@ eindigt met exitcode 0, bewaart zijn tick-state en start niets.
 job. Het blok en de eis aan de CI van de doelrepo staan in
 [install.md](install.md#scheduled-runs). Een fout in het blok maakt de repo-config ongeldig.
 
+**Een job die de binary niet kent.** Is het repo nieuwer dan de binary (de versie in
+`.lighthouse/manifest.toml` is hoger dan die van de binary, dezelfde vergelijking als bij een onbekende
+sleutel), dan telt een onbekende `job` als een job waar de binary te oud voor is, geen tikfout. De config
+blijft leesbaar, dus `lighthouse forge …` en `lighthouse config …` werken gewoon. De planner slaat zo'n
+blok over, zonder hold en zonder fout, en schrijft bij elke gather van de repo
+`lighthouse: <repo> scheduled:<naam>:<slot>: unknown job "<job>", skipped: this binary may be older than the repo, run lighthouse self-update`;
+de andere schema's worden gewoon gepland. Is de binary niet ouder dan het repo (of is er geen
+vergelijkbare versie), dan blijft een onbekende `job` een configfout (`job "<job>" is not one of …`),
+zodat een tikfout luid blijft in CI en bij `lighthouse init`. Een lege `job` is altijd een configfout.
+
 **De planner.** Per gegatherde repo en per schema, na de gather en vóór decide:
 
 1. Aan de beurt is het laatste cron-slot op of vóór nu (door het `weeks`-filter), als dat later is dan
@@ -2536,6 +2546,50 @@ op een machine die er niet zelf voor koos. Het risico staat in [workplace.md](wo
 permission_mode = "bypassPermissions"   # alleen waar je de grens rond de run vertrouwt
 ```
 
+## Volgorde van paden bij de merge
+
+Twee PR's kunnen elk een bestand met een volgnummer toevoegen, bijvoorbeeld een databasemigratie
+`0043_….sql`, in een andere bestandsnaam. Git ziet geen conflict, de checks van elke PR zijn groen
+(ze meten tegen een `main` zonder de andere), en na de tweede merge weigert `loadMigrations`
+(`internal/store/migrate.go`) de database te openen. Daarom mergt tick een PR die zo'n pad raakt
+alleen als zijn branch bijna alles heeft wat `main` daar sinds het splitspunt kreeg.
+
+De paden staan in `lighthouse.toml`:
+
+```toml
+[merge]
+ordered_paths = ["internal/store/migrations/"]
+```
+
+Elk item is een pad of map binnen de repo, relatief, zonder `..`. Zonder `[merge]` of met een lege
+lijst verandert er niets: geen meting en geen extra CI-run. Per open PR die kan mergen (open, geen
+draft, `MERGEABLE`, groen, in deze repo) meet tick bij de gather drie dingen met git, op de clone van
+de repo, in de volgorde van `withWidening`:
+
+- **Raakt hij het pad?** `git diff --name-only <splitspunt> <head> -- <paden>`. Zo niet, dan merget de
+  PR zoals altijd.
+- **Mist de branch iets?** `git diff --name-only <splitspunt> origin/<default> -- <paden>`: elk bestand
+  dat daar bijkwam, ontbreekt in de branch. Is er zo'n bestand, dan merget tick niet. De PR gaat naar
+  een fix-pr-run met `reason_pr_order` als oorzaak, met de bestanden van `main` als argument. De
+  fix-run werkt de branch bij (`git merge origin/<default>`) en nummert zo nodig opnieuw. Die run telt
+  niet mee voor de drie fix-pr-runs per PR: zijn trigger-sleutel eindigt op `:order`, en `fixPRRuns`
+  en `CountFixPRRounds` slaan die over. Een tweede order-run op dezelfde head geeft het issue terug met
+  dezelfde oorzaak.
+- **Eén per tick.** Raken twee PR's van één repo het pad en zijn ze in dezelfde tick groen, dan merget
+  alleen de eerste. De tweede blijft open en staat de tick erna achter op `main`, dus krijgt hij een
+  fix-run.
+
+De controle zit in `mergeReady`, vóór de keuze tussen de gewone merge en de merge door de
+workflow-pusher: ze geldt dus voor beide wegen, ook voor een merge nadat een mens ja zei op
+`workflow-merge` of `decisions-change`. Een geplande run (`scheduled_merge`) wacht op dezelfde manier
+zolang zijn PR achterstaat of niet meetbaar is, en valt anders terug op zijn `pr_timeout`.
+
+Kan tick de paden niet meten (een `fetch` van `origin/<default>` of van de branch mislukt, geen
+splitspunt, een `git diff` faalt, of een item van `ordered_paths` is geen relatief pad binnen de
+repo), dan merget hij die PR niet en schrijft hij `lighthouse: order <repo>: PR #<n>: COULD NOT
+CHECK [merge] ordered_paths: <reden>: no merge this tick` naar stderr. Er komt geen fix-run en geen
+vraag: de run blijft open en de volgende tick meet opnieuw.
+
 ## Vereisten per repo
 
 Het `lighthouse.toml` van elke repo in `repos` heeft:
@@ -2714,3 +2768,66 @@ dan noemt het issue de vijf langzaamste regels eruit. Zonder zo'n blok (geen pyt
 
 **Fouten.** Een fout bij één job (lezen van het log, schrijven van het issue) wordt verzameld en na de
 andere jobs gemeld; ze stopt de rest niet.
+
+## Scratchpads van Claude Code
+
+Claude Code legt de bestanden van een sessie standaard onder `/tmp/claude-<uid>`, en `/tmp` is op veel
+hosts tmpfs: RAM, en onder druk swap. Lighthouse wil ze op schijf, onder `~/.cache/lighthouse/scratch`
+(`scratch.Dir`; `$XDG_CACHE_HOME/lighthouse/scratch` als dat een absoluut pad is). Daarvoor is de
+variabele `CLAUDE_CODE_TMPDIR`; Claude Code legt `claude-<uid>` dan onder dat pad en maakt een
+ontbrekende map zelf aan.
+
+- **Een interactieve sessie** krijgt de variabele niet vanzelf: zet hem in `~/.claude/settings.json` onder
+  `env`, `{"env": {"CLAUDE_CODE_TMPDIR": "/home/<jij>/.cache/lighthouse/scratch"}}` (een absoluut pad,
+  geen `~`). Lighthouse schrijft dat bestand nooit zelf.
+- **Een controller-run op de lokale werkplek** (`workplace = "local"`) krijgt hem altijd.
+- **Een controller-run via kenn-forge** krijgt hem in de `env` van de drager als het profiel erom vraagt:
+
+  ```toml
+  [dispatch.profiles.infra]
+  scratch_tmpdir = true   # het target kent CLAUDE_CODE_TMPDIR in de drager
+  ```
+
+  Standaard staat het uit, want een target mag een drager met een onbekende sleutel in `env` weigeren, en
+  dan start geen enkele run op dat profiel. Zet het pas aan als het target de variabele aan `claude`
+  doorgeeft en de run op hetzelfde pad mag schrijven. Op een profiel met `node` is de sleutel een fout: een
+  run op een andere node krijgt de variabele niet. In een devcontainer waar `/tmp` op de overlay staat (dus
+  op schijf) voegt hij niets toe.
+
+Direct na het nemen van `tick.lock`, vóór `LoadDispatch`, doet de tick twee dingen die hem nooit laten
+falen (`scratchHousekeeping` in `internal/cli/tick_scratch.go`).
+
+- **Waarschuwing.** Staat de scratchpad-wortel van Claude Code op tmpfs, dan komt er één regel op
+  stderr: `lighthouse: scratchpads of Claude Code are on tmpfs (<wortel>): set CLAUDE_CODE_TMPDIR to
+  <scratch.Dir>; they are now in <wortel>/claude-<uid>`. De tick leest de variabele uit `env` in
+  `settings.json` van de Claude Code-configuratiemap (`$CLAUDE_CONFIG_DIR`, anders `~/.claude`; alleen
+  lezen), anders uit de omgeving, anders `/tmp`, en beoordeelt de wortel met `scratch.OnTmpfs` over
+  `/proc/self/mountinfo`. Kan hij het niet vaststellen, dan zwijgt hij.
+- **Opruimen.** Van een beëindigde sessie, interactief of een controller-run, verdwijnen de mappen onder
+  `scratch.Dir` als er 3 dagen niets in wijzigde (`scratch.Clean`). Een fout is één regel
+  `lighthouse: scratch:`. Blijft een oude sessie staan omdat niet vast te stellen is of ze loopt, dan zegt
+  `lighthouse: scratch: kept <n> old session(s): cannot tell whether they still run` dat. Verder is het stil.
+
+**Welke mappen bij een sessie horen.** Claude Code 2.1.358 maakt er per sessie een of twee onder `claude-<uid>`:
+`-<project>/<sessie-id>`, en meestal `s/<kort id>` met daarin de `scratchpad`. Het korte id is een hash van het
+sessie-id (`shortID` in `internal/scratch/session.go`; gemeten, niet gedocumenteerd door Claude Code). De
+opruimer neemt de sessie-id's uit de projectmappen en uit de transcripten (`projects/*/<sessie-id>.jsonl`)
+en zoekt daar de korte id's bij. Een kort id zonder bekende sessie blijft staan, dus een versie die anders
+hasht, leidt tot niet opruimen en nooit tot te veel opruimen. Een wijziging in één van de mappen telt voor
+de hele sessie.
+
+**Wanneer een sessie beëindigd is** (`scratch.ProcLiveness`, uit `/proc` en
+`~/.claude/sessions/<pid>.json`, waar Claude Code elke lopende sessie registreert):
+
+| Uitkomst | Wanneer | Gevolg |
+|---|---|---|
+| loopt | een proces is geregistreerd met het sessie-id, noemt het op de opdrachtregel, of heeft een bestand of zijn werkmap in een van de mappen; ook als daar iets gemount is | blijft staan, hoe oud ook |
+| onbekend | niet lopend, maar er draait een Claude Code-proces waarvan de sessie niet vast te stellen is (ook een niet geregistreerd proces, zoals in een container, dat in hetzelfde project na een `/clear` deze sessie kan draaien), of `/proc` is niet leesbaar | blijft staan |
+| beëindigd | geen van beide | weg na 3 dagen zonder wijziging |
+
+Symlinks worden niet gevolgd of verwijderd, niets buiten `scratch.Dir` wordt geraakt, en andere mappen van
+Claude Code (zoals `cc-socks` en `bundled-skills`) blijven ongemoeid. Wat al in `/tmp/claude-<uid>` staat,
+ruimt lighthouse niet op; dat verdwijnt bij een reboot. Een run op een andere node wordt niet opgeruimd.
+
+De tick ziet alleen de processen van zijn eigen pid-namespace. Deel `scratch.Dir` daarom niet met een
+container waarin een eigen tick draait.

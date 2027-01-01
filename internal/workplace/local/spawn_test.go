@@ -23,6 +23,7 @@ func testSpec(sid string) workplace.LaunchSpec {
 // spawnSetup is a prepared workspace on a fake host.
 func spawnSetup(t *testing.T) (*Adapter, *fakeHost, *int, workplace.Workspace, store) {
 	t.Helper()
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
 	repo, _ := newRepo(t)
 	h := newFakeHost(t)
 	a, slept := h.adapter(t, repo)
@@ -52,12 +53,16 @@ func TestSpawnLaunchCommand(t *testing.T) {
 	want := []string{"-c", launchScript, "sh", ws.Path,
 		filepath.Join(a.StateDir, "local/o/r/logs", got.Key+".log"),
 		filepath.Join(a.StateDir, "local/o/r/sessions", ws.ID, got.Key+".pid"),
-		"env", "LIGHTHOUSE_CONTROLLER_RUN=" + testSID, "LIGHTHOUSE_STATE_DIR=" + a.StateDir,
+		"env", "CLAUDE_CODE_TMPDIR=" + filepath.Join(os.Getenv("XDG_CACHE_HOME"), "lighthouse", "scratch"),
+		"LIGHTHOUSE_CONTROLLER_RUN=" + testSID, "LIGHTHOUSE_STATE_DIR=" + a.StateDir,
 		"claude", "-p", "--permission-mode", "auto", "--strict-mcp-config",
 		"--allowedTools=Read(~/.claude/plugins/cache/**)", "--append-system-prompt-file", "/abs/instr.md",
 		"--session-id", testSID, "do it"}
 	if len(h.argvs) != 1 || !reflect.DeepEqual(h.argvs[0], want) {
 		t.Errorf("launch argv = %q\nwant %q", h.argvs, want)
+	}
+	if fi, err := os.Stat(filepath.Join(os.Getenv("XDG_CACHE_HOME"), "lighthouse", "scratch")); err != nil || fi.Mode().Perm() != 0o700 {
+		t.Errorf("scratch dir = %v, %v; want it made with mode 0700", fi, err)
 	}
 	fi, err := os.Stat(filepath.Dir(s.logPath(got.Key)))
 	if err != nil || fi.Mode().Perm() != 0o700 {
@@ -242,7 +247,7 @@ func TestSpawnLaunchCommandUnsets(t *testing.T) {
 	}
 	argv := h.argvs[0]
 	i := slices.Index(argv, "env")
-	want := []string{"env", "-u", "GH_TOKEN", "-u", "GITHUB_TOKEN", "LIGHTHOUSE_CONTROLLER_RUN=" + testSID}
+	want := []string{"env", "-u", "GH_TOKEN", "-u", "GITHUB_TOKEN", "CLAUDE_CODE_TMPDIR=" + filepath.Join(os.Getenv("XDG_CACHE_HOME"), "lighthouse", "scratch"), "LIGHTHOUSE_CONTROLLER_RUN=" + testSID}
 	if i < 0 || len(argv) < i+len(want) || !reflect.DeepEqual(argv[i:i+len(want)], want) {
 		t.Errorf("launch argv = %q, want %q in it", argv, want)
 	}

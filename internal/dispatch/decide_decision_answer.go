@@ -152,7 +152,7 @@ func (c issueCtx) mergeYes(pr int, head string, d decision.Decision, at time.Tim
 	switch {
 	case c.spent(key) || !ok:
 		return planned{}, false
-	case open.HeadSHA != head:
+	case open.HeadSHA != head || !orderGate(c.repo.orderClaim, open):
 		return c.claimDecision(key, open, "", d), true
 	case !c.repo.WorkflowPush:
 		return c.returned("reason_pusher_off", ""), true

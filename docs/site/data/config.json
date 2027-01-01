@@ -1313,6 +1313,31 @@
           ]
         },
         {
+          "table": "merge",
+          "title": "Merge order",
+          "about": "Read by `lighthouse tick`: paths whose files must stay in order, so the tick merges a PR that touches one only when its branch has what the default branch gained there.",
+          "keys": [
+            {
+              "key": "merge.ordered_paths",
+              "level": "advanced",
+              "required": "no",
+              "about": "The repo-relative paths (a folder or a file) whose files carry a sequence, such as database migrations. A green PR that touches one while the default branch gained a file there that the branch lacks does not merge: it gets a fix-pr run. Of several such PRs one merges per tick. Empty turns it off.",
+              "example": [
+                "internal/store/migrations/"
+              ],
+              "readers": [
+                "internal/cli/order_paths.go",
+                "internal/cli/tick.go",
+                "internal/dispatch/decide.go",
+                "internal/dispatch/decide_scheduled_finish.go",
+                "internal/forge/board.go",
+                "internal/repoconfig/repoconfig.go",
+                "pack/core/skills/fix-pr"
+              ]
+            }
+          ]
+        },
+        {
           "table": "init",
           "title": "Init",
           "about": "What `lighthouse init` seeds besides the pack files.",

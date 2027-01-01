@@ -28,7 +28,7 @@ const (
 	ExitBudgetEmpty = 6
 )
 
-const defaultConfigToml = "model = \"gpt-5.6-sol\"\nmodel_reasoning_effort = \"high\"\n"
+const defaultConfigToml = "model = \"gpt-6.3-astra\"\nmodel_reasoning_effort = \"high\"\n"
 
 // Options is one round. The messages go to Stderr, the `ok` line to Stdout.
 type Options struct {

@@ -150,6 +150,10 @@ en = "PR has a merge conflict"
 nl = "PR heeft een merge-conflict na 3 fix-pr-runs"
 en = "PR has a merge conflict after 3 fix-pr runs"
 
+[reason_pr_order]
+nl = "main heeft een bestand op een volgordepad dat de branch mist"
+en = "the default branch gained a file on an ordered path that the branch lacks"
+
 [reason_pr_roborev]
 nl = "PR heeft een onverwerkte roborev-review"
 en = "PR has an unprocessed roborev review"
