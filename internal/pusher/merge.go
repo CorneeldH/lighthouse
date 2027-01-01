@@ -10,7 +10,6 @@ import (
 	"strconv"
 	"strings"
 	"time"
-	"unicode/utf8"
 
 	"github.com/CorneeldH/lighthouse/internal/decision"
 	"github.com/CorneeldH/lighthouse/internal/forge"
@@ -219,7 +218,7 @@ func (m *merging) checkUnderLock(ctx context.Context, pushed string, c *checked)
 	if red != nil {
 		return red, nil
 	}
-	c.res = ms.Result
+	c.res, c.base, c.tree = ms.Result, ms.M, ms.T
 	return m.afterMeasure(ctx, ms, c), nil
 }
 
@@ -426,13 +425,13 @@ func (m *merging) mergeYes(kind decision.DeciderKind, by string) decision.Decisi
 // reviewer), or the machine yes noted (and posted) before the merge. stop: Merge ends here with err.
 func (m *merging) settle(ctx context.Context, c checked) (stop bool, err error) {
 	if c.floorRed != nil {
-		return true, m.askMerge(ctx, decision.AnswerNo, nil, c.diff)
+		return true, m.askMerge(ctx, c, decision.AnswerNo, nil)
 	}
 	deviation := c.reviewed()
 	d, ask, advice, v := m.decideMerge(ctx, c.diff, deviation)
 	switch {
 	case ask:
-		return true, m.askMerge(ctx, advice, v, c.diff)
+		return true, m.askMerge(ctx, c, advice, v)
 	case d.Answer == "":
 		return false, nil
 	}
@@ -445,76 +444,4 @@ func (m *merging) settle(ctx context.Context, c checked) (stop bool, err error) 
 // mergeReturned is the merge pusher's 🤖 Returned for red.
 func (m *merging) mergeReturned(red Red) string {
 	return renderMergeReturned(red, m.req.Branch, m.pr, m.head, m.req.Language)
-}
-
-// askMerge posts the merge Question and closes the row as question. The row first records what an
-// answer decides: workflow-merge for the PR on head, by a human, with the reviewers' advice. A row
-// tick already handed back gets nothing.
-func (m *merging) askMerge(ctx context.Context, advice string, v *Verdict, diff string) error {
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), postTimeout)
-	defer cancel()
-	if m.handedBack(ctx) {
-		return fmt.Errorf("pusher: run %d was handed back: no merge Question posted", m.req.RunID)
-	}
-	d := decision.Decision{Point: decision.PointWorkflowMerge, Object: decision.ObjectPR(m.pr, m.head),
-		Decider: decision.KindHuman, Advice: advice}
-	if err := runs.SetDecision(ctx, m.deps.DB, m.req.RunID, d.JSON()); err != nil {
-		return fmt.Errorf("pusher: note the merge Question of run %d: %w", m.req.RunID, err)
-	}
-	scrub := scrubList(m.scrub())
-	body := fitMergeQuestion(func(diff string) string {
-		return scrubText(renderMergeQuestion(m.pr, m.head, m.req.Branch, advice, v, diff, m.req.Language), scrub)
-	}, scrubText(diff, scrub))
-	if _, err := m.deps.Forge.CreateComment(ctx, m.req.Issue, body); err != nil {
-		return fmt.Errorf("pusher: post the merge Question on #%d: %w", m.req.Issue, err)
-	}
-	return runs.Release(ctx, m.deps.DB, m.req.RunID, runs.Question, "merge: "+decision.PointWorkflowMerge, m.deps.Now())
-}
-
-// fitMergeQuestion is render(diff), with the diff cut at a line until the text stays under
-// maxComment characters.
-func fitMergeQuestion(render func(diff string) string, diff string) string {
-	body := render(diff)
-	n := len(diff)
-	for over := utf8.RuneCountInString(body) - (maxComment - 1); over > 0; over = utf8.RuneCountInString(body) - (maxComment - 1) {
-		if n <= 0 {
-			// Only the diff can be long, but stay under the limit whatever happens.
-			return string([]rune(body)[:maxComment-1])
-		}
-		// A rune is at least one byte, so cutting the overflow in bytes always shortens enough.
-		n -= over
-		body = render(cutAtLine(diff, n))
-	}
-	return body
-}
-
-// renderMergeQuestion renders the merge pusher's 🤖 Question about workflow-merge, a hands
-// question (need: do): point, pr, head and branch in the header, no sha and no session footer.
-// The fixed question of the point, the answer hint and the close line come first; the advice, the
-// reviewers' verdict and the workflow diff after the close line.
-func renderMergeQuestion(pr int, head, branch, advice string, v *Verdict, diff, language string) string {
-	h := func(key string) string { return protocol.Heading(key, language) }
-	lines := []string{
-		protocol.Robot + " " + h("kind_question") + " · " + Command,
-		"need: " + protocol.NeedDo,
-		"point: " + decision.PointWorkflowMerge,
-		"pr: " + strconv.Itoa(pr),
-		"head: " + headerValue(head),
-		"branch: " + headerValue(branch), "",
-		decision.QuestionLine(decision.PointWorkflowMerge, language), "",
-		h("decision_answer_hint"), "",
-		h("question_close"),
-	}
-	if advice != "" {
-		lines = append(lines, "", "**"+h("decision_advice")+":** "+advice)
-	}
-	if v != nil {
-		lines = append(lines, "", "**"+h("question_push_verdict")+":**")
-		lines = append(lines, verdictLines(*v)...)
-	}
-	if diff != "" {
-		lines = append(lines, "", "**"+h("question_push_diff")+":**")
-		lines = append(lines, fenced("diff", noFooter(diff))...)
-	}
-	return strings.Join(lines, "\n")
 }

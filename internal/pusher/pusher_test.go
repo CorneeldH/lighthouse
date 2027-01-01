@@ -40,6 +40,16 @@ type fakeForge struct {
 	// issue is issue 1; issueErr makes Issue fail.
 	issue    forge.Issue
 	issueErr error
+	// login is what Login answers; loginErr makes Login fail.
+	login    string
+	loginErr error
+}
+
+func (f *fakeForge) Login(context.Context) (string, error) {
+	if f.loginErr != nil {
+		return "", f.loginErr
+	}
+	return f.login, nil
 }
 
 func (f *fakeForge) Issue(_ context.Context, n int) (forge.Issue, error) {
@@ -134,7 +144,7 @@ func newRunFix(t *testing.T, review string, scripts map[string]string) *runFix {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = s.Close() })
-	r := &runFix{fixture: f, db: s.DB, forge: &fakeForge{issue: forge.Issue{Number: 1, Title: issueTitle, Body: issueBody}}, t0: time.Now().UTC().Add(-time.Hour).Truncate(time.Second),
+	r := &runFix{fixture: f, db: s.DB, forge: &fakeForge{login: tokenLogin, issue: forge.Issue{Number: 1, Title: issueTitle, Body: issueBody}}, t0: time.Now().UTC().Add(-time.Hour).Truncate(time.Second),
 		marker: filepath.Join(f.dir, "reviewer-ran")}
 	run, err := runs.Take(ctx, s.DB, runs.Claim{Repo: "o/r", Issue: 1, SessionID: runs.NewSessionID(), Mode: "start",
 		Trigger: "manual", TriggerKey: "start:1", Command: "/lighthouse-start-issue 1", Branch: branch, Now: r.t0})

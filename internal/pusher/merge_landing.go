@@ -22,6 +22,8 @@ type checked struct {
 	url  string
 	diff string
 	res  workflowguard.Result
+	// base and tree are M and T: the default branch as measured and the tree the squash brings.
+	base, tree string
 	// class and floorRed are the floor of a deviation: what Policy and Lint found at T for the
 	// deviating paths. Unset without a deviation.
 	class    Class

@@ -25,6 +25,9 @@ import (
 
 const prURL = "https://github.com/o/r/pull/12"
 
+// tokenLogin is the login the fake forge gives the lighthouse token.
+const tokenLogin = "lighthouse-bot"
+
 // fakeMerger records the merges it is asked for and the token of the client that asks. It answers
 // with errs in turn, then with err.
 type fakeMerger struct {
@@ -565,7 +568,7 @@ func (m *mergeFix) mergeQuestion(head, advice string) string {
 	wantClosed(m.t, row, runs.Question)
 	d, _ := decision.ParseRecord(row.Decision)
 	want := decision.Decision{Point: decision.PointWorkflowMerge, Object: decision.ObjectPR(12, head),
-		Decider: decision.KindHuman, Advice: advice}
+		Decider: decision.KindHuman, Advice: advice, Base: tgit(m.t, m.main, "rev-parse", "HEAD")}
 	if d != want {
 		m.t.Errorf("row decision %+v, want %+v", d, want)
 	}
@@ -843,9 +846,12 @@ func TestMergeDecisionPostFailedReturns(t *testing.T) {
 // askMerge posts the diff uncut.
 func TestMergeQuestionFitsComment(t *testing.T) {
 	diff := strings.Repeat("+ a line of a long workflow\n", 4000)
-	body := fitMergeQuestion(func(d string) string {
-		return renderMergeQuestion(12, strings.Repeat("a", 40), branch, "", nil, d, "nl")
+	body, ok := fitMergeQuestion(func(d string) string {
+		return renderMergeQuestion(mergeQuestionInput{PR: 12, Head: strings.Repeat("a", 40), Branch: branch, Diff: d}, "nl")
 	}, diff)
+	if !ok {
+		t.Fatal("a Vraag with a long diff did not fit")
+	}
 	if n := len([]rune(body)); n >= maxComment {
 		t.Errorf("Vraag of %d characters, want under %d", n, maxComment)
 	}
