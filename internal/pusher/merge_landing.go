@@ -122,32 +122,17 @@ func (m *merging) floor(ctx context.Context, ms measured) (class Class, red *Red
 	if red != nil || class == PreMerge {
 		return class, red
 	}
+	// The paths come from the branch and never reach git: T is listed once and they are looked up.
+	tree, err := treeEntries(ctx, m.req.CloneDir, ms.T, true, []string{workflowDir})
+	if err != nil {
+		return PreMerge, &Red{StepPolicy, couldNotCheck + " " + err.Error()}
+	}
 	for _, p := range paths {
-		if isWorkflow(p) {
-			continue
-		}
-		present, err := inTree(ctx, m.req.CloneDir, ms.T, p)
-		switch {
-		case err != nil:
-			return PreMerge, &Red{StepPolicy, couldNotCheck + " " + err.Error()}
-		case present:
+		if _, present := tree[p]; present && !isWorkflow(p) {
 			return PreMerge, nil
 		}
 	}
 	return class, nil
-}
-
-// inTree reports whether path exists in the tree at rev, in the clone.
-func inTree(ctx context.Context, clone, rev, path string) (bool, error) {
-	_, err := runGit(ctx, clone, nil, "rev-parse", "--verify", "-q", rev+":"+path)
-	var ge *gitError
-	switch {
-	case err == nil:
-		return true, nil
-	case errors.As(err, &ge) && ge.code == 1:
-		return false, nil
-	}
-	return false, err
 }
 
 // measure measures, in the fetched clone and under the lock, what squashing head onto the default

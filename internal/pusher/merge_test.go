@@ -671,6 +671,23 @@ func TestMergeHumanAsks(t *testing.T) {
 			t.Errorf("the Vraag lacks the advice, the verdict or the diff:\n%s", body)
 		}
 	})
+	t.Run("diff with deletions, no deviation", func(t *testing.T) {
+		// The pushed commit deletes a workflow of main: no deviation, and the Vraag still shows it.
+		m := newMergeFix(t)
+		m.req.Decider = decision.KindHuman
+		m.mainEdit(wfDir+"other.yml", preMergeWF+"# other\n")
+		m.mergeMain()
+		tgit(t, m.wt, "rm", "-q", wfDir+"other.yml")
+		m.recordPush(m.commitWorkflow("ci.yml", preMergeWF))
+		head := m.commit("fragments/396.md", "- fragment\n")
+		m.originAt(head)
+		m.startMerge(head)
+		m.merge(head)
+		body := m.mergeQuestion(head, decision.AnswerYes)
+		if !strings.Contains(body, "--- a/"+wfDir+"other.yml") || !strings.Contains(body, "+++ b/"+wfDir+"ci.yml") {
+			t.Errorf("the Vraag lacks the deletion or the addition of M..T:\n%s", body)
+		}
+	})
 	t.Run("without reviewers", func(t *testing.T) {
 		m, head := readyMerge(t)
 		m.req.Decider = decision.KindHuman
@@ -686,7 +703,7 @@ func TestMergeHumanAsks(t *testing.T) {
 // The reviewers judge the workflow diff of the PR against the default branch as it is on the
 // forge now: not pushed..head, no file outside .github/workflows/, and not the workflow change of
 // another PR that landed on the default branch after the clone last fetched it and that the PR
-// merged in. Fails when workflowDiffRange diffs from the pushed SHA, leaves out the path filter,
+// merged in. Fails when the diff of the merge step starts at the pushed SHA, leaves out the path filter,
 // or when fetchHead does not fetch the default branch (the merge-base then comes from the stale ref).
 func TestMergeReviewSeesOnlyMergeBaseDiff(t *testing.T) {
 	m := newMergeFix(t)

@@ -202,7 +202,7 @@ func TestMergeFloorCouldNotCheckIsStartFailed(t *testing.T) {
 	})
 }
 
-// A gewijzigd script under .github/workflows/ that is no .yml is pre-merge: Policy skips it, the
+// A changed script under .github/workflows/ that is no .yml is pre-merge: Policy skips it, the
 // review does not. Fails when the class is taken from Policy alone.
 func TestMergeScriptGetsReview(t *testing.T) {
 	m := newMergeFix(t)
@@ -246,5 +246,26 @@ func TestMergeWithoutReviewersAlwaysAsks(t *testing.T) {
 			m.merge(head)
 			m.mergeQuestion(head, "")
 		})
+	}
+}
+
+// A deviating path that is gone in T needs no review: the squash removes a workflow the pusher
+// reviewed. Fails when a deleted path counts as pre-merge.
+func TestMergeDeletedPathSkipsReview(t *testing.T) {
+	m := newMergeFix(t)
+	m.req.Decider, m.cfg.Review = "", hostconfig.ReviewEnforce
+	m.cfg.Reviewers = []hostconfig.Reviewer{rv("supply-chain", "never"), rv("injection", "never")}
+	m.mainEdit(wfDir+"other.yml", preMergeWF+"# other\n")
+	m.mergeMain()
+	m.recordPush(m.commitWorkflow("ci.yml", preMergeWF))
+	tgit(t, m.wt, "rm", "-q", wfDir+"other.yml")
+	tgit(t, m.wt, "commit", "-q", "-m", "drop other")
+	head := m.head()
+	m.originAt(head)
+	m.startMerge(head)
+	m.merge(head)
+	m.mergedDone(head)
+	if m.reviewerRan() || len(m.decisionComments()) != 0 {
+		t.Errorf("reviewer ran %v, Decisions %d; want neither", m.reviewerRan(), len(m.decisionComments()))
 	}
 }

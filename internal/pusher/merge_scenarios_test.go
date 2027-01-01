@@ -9,17 +9,17 @@ import (
 	"testing"
 	"time"
 
-	"github.com/CorneeldH/lighthouse/internal/decision"
 	"github.com/CorneeldH/lighthouse/internal/forge"
 	"github.com/CorneeldH/lighthouse/internal/runs"
 )
 
 const wfDir = ".github/workflows/"
 
-// doc is a workflow-like file of eight lines whose first and last line vary, so two edits of it
-// merge without a conflict and git still sees one file when it is renamed.
+// doc is a valid pre-merge workflow whose first and last line are comments that vary, so two
+// edits of it merge without a conflict, git still sees one file when it is renamed and the floor
+// stays green.
 func doc(first, last string) string {
-	return first + "\nl2\nl3\nl4\nl5\nl6\nl7\n" + last + "\n"
+	return "# " + first + "\n" + preMergeWF + "# " + last + "\n"
 }
 
 // mainEdit commits a change of file on the default branch, in the checkout that pushes to origin.
@@ -66,7 +66,6 @@ type scenarioWant int
 const (
 	wantMerge scenarioWant = iota
 	wantQuestion
-	wantQuestionRed // a Question whose floor is red: the scenario's file is no workflow, advice no
 	wantReturned
 )
 
@@ -81,10 +80,11 @@ func TestMergeScenarios(t *testing.T) {
 	}
 	long := func(last string) string {
 		var b strings.Builder
+		b.WriteString("# first\n")
 		for i := 1; i < 20; i++ {
-			b.WriteString("line " + strings.Repeat("x", i) + "\n")
+			b.WriteString("# line " + strings.Repeat("x", i) + "\n")
 		}
-		return b.String() + last + "\n"
+		return b.String() + preMergeWF + "# " + last + "\n"
 	}
 	tests := []struct {
 		name  string
@@ -100,22 +100,22 @@ func TestMergeScenarios(t *testing.T) {
 			m.reviewedBase(doc("A", "g"))
 			m.mainEdit(wfDir+"ci.yml", doc("a", "G"))
 			return m.mergeMain()
-		}, wantQuestionRed},
+		}, wantQuestion},
 		{"B': main changed a file the branch changes, after the last merge", func(m *mergeFix) string {
 			m.reviewedBase(doc("A", "g"))
 			m.mainEdit(wfDir+"ci.yml", doc("a", "G"))
 			return m.commit("fragments/396.md", "- fragment\n")
-		}, wantQuestionRed},
+		}, wantQuestion},
 		{"C: conflict resolved by hand", func(m *mergeFix) string {
 			m.reviewedBase(doc("X", "g"))
 			m.mainEdit(wfDir+"ci.yml", doc("Y", "g"))
 			return m.mergeMainResolved(wfDir+"ci.yml", doc("Z", "g"))
-		}, wantQuestionRed},
+		}, wantQuestion},
 		{"C2: conflict resolved with the reviewed version", func(m *mergeFix) string {
 			m.reviewedBase(doc("X", "g"))
 			m.mainEdit(wfDir+"ci.yml", doc("Y", "g"))
 			return m.mergeMainResolved(wfDir+"ci.yml", doc("X", "g"))
-		}, wantQuestionRed},
+		}, wantQuestion},
 		{"C3: conflict resolved with main's version", func(m *mergeFix) string {
 			m.reviewedBase(doc("X", "g"))
 			m.mainEdit(wfDir+"ci.yml", doc("Y", "g"))
@@ -160,7 +160,7 @@ func TestMergeScenarios(t *testing.T) {
 		{"N1: main renames and changes a workflow the branch changes", func(m *mergeFix) string {
 			m.mainEdit(wfDir+"w.yml", long("end"))
 			m.mergeMain()
-			r := m.commitWorkflow("w.yml", "first changed\n"+strings.SplitN(long("end"), "\n", 2)[1])
+			r := m.commitWorkflow("w.yml", "# first changed\n"+strings.SplitN(long("end"), "\n", 2)[1])
 			m.recordPush(r)
 			tgit(m.t, m.main, "mv", wfDir+"w.yml", wfDir+"v.yml")
 			write(m.t, filepath.Join(m.main, wfDir, "v.yml"), long("END"))
@@ -168,7 +168,7 @@ func TestMergeScenarios(t *testing.T) {
 			tgit(m.t, m.main, "commit", "-q", "-m", "rename")
 			tgit(m.t, m.main, "push", "-q", "origin", "main")
 			return r
-		}, wantQuestionRed},
+		}, wantQuestion},
 		{"N2: the branch moves a file into the workflows, main changes it", func(m *mergeFix) string {
 			m.mainEdit("tools.sh", long("end"))
 			m.mergeMain()
@@ -194,8 +194,6 @@ func TestMergeScenarios(t *testing.T) {
 				m.mergedDone(head)
 			case wantQuestion:
 				m.mergeQuestion(head, "")
-			case wantQuestionRed:
-				m.mergeQuestion(head, decision.AnswerNo)
 			case wantReturned:
 				m.refused(StepAncestry, "")
 			}
