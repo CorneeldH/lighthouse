@@ -60,7 +60,7 @@ func Merge(ctx context.Context, deps Deps, req Request, pr int, head string) err
 	if red := m.start(row); red != nil {
 		return m.ask(ctx, *red)
 	}
-	url, stop, err := m.prepare(ctx)
+	c, stop, err := m.prepare(ctx)
 	if stop {
 		return err
 	}
@@ -69,10 +69,10 @@ func Merge(ctx context.Context, deps Deps, req Request, pr int, head string) err
 		return m.ask(ctx, Red{StepToken, err.Error()})
 	}
 	m.tokens = append(m.tokens, token)
-	if red := m.merge(ctx, token); red != nil {
+	if red := m.merge(ctx, token, c.measured()); red != nil {
 		return m.askOrFail(ctx, red)
 	}
-	return m.merged(ctx, url)
+	return m.merged(ctx, c.url)
 }
 
 // merging is one Merge in progress: a push for its request and tokens, and the PR and head.
@@ -202,10 +202,7 @@ func lastPushed(ctx context.Context, db *sql.DB, repo string, issue int, branch 
 // branch (measure), runs the floor on a deviation and takes the diff M..T (afterMeasure), under the
 // same lock. A failure is a Red that storing turns into an error.
 func (m *merging) checkUnderLock(ctx context.Context, pushed string, c *checked) (*Red, error) {
-	lockWait, _ := Budgets(m.req.Config.Timeout)
-	lctx, cancel := context.WithTimeout(ctx, lockWait)
-	lock, red := LockClone(lctx, m.req.CloneDir)
-	cancel()
+	lock, red := m.lockClone(ctx)
 	if red != nil {
 		return red, nil
 	}
@@ -279,9 +276,10 @@ func (m *merging) fetchArgs() []string {
 }
 
 // merge asks the forge, through a client of its own with the workflow token, to squash-merge the
-// PR on head, a second time after a moved head or base when the PR is still on head. A refusal of the token for a workflow change is said in the pusher's own neutral
+// PR on head, a second time after a moved head or base when the PR is still on head and main still
+// brings the same workflows as measured (ms). A refusal of the token for a workflow change is said in the pusher's own neutral
 // words; GitHub's line, which advises on the token, is left out.
-func (m *merging) merge(ctx context.Context, token string) *Red {
+func (m *merging) merge(ctx context.Context, token string, ms measured) *Red {
 	if m.deps.Merger == nil {
 		return &Red{StepMerge, "COULD NOT CHECK: no merge client"}
 	}
@@ -293,7 +291,7 @@ func (m *merging) merge(ctx context.Context, token string) *Red {
 	if errors.Is(err, forge.ErrHeadMoved) {
 		// GitHub says "Base branch was modified" when another merge landed first. While the PR is
 		// still on head, that is no reason to ask: one more try, and only one.
-		if _, red := m.openPR(ctx); red != nil {
+		if red := m.beforeSecondTry(ctx, ms); red != nil {
 			return red
 		}
 		err = client.MergePR(ctx, m.pr, m.head)
@@ -435,10 +433,13 @@ func (m *merging) settle(ctx context.Context, c checked) (stop bool, err error) 
 	}
 	deviation := c.reviewed()
 	d, ask, advice, v := m.decideMerge(ctx, c.diff, deviation)
-	switch {
-	case ask:
+	if ask {
 		return true, m.askMerge(ctx, c, advice, v)
-	case d.Answer == "":
+	}
+	if stop, err := m.recheck(ctx, c, v); stop {
+		return true, err
+	}
+	if d.Answer == "" {
 		return false, nil
 	}
 	if err := m.machineYes(ctx, d, v, m.mergeReturned, deviation); err != nil {

@@ -68,23 +68,110 @@ func (m *merging) fail(ctx context.Context, cause string) error {
 	return runs.Release(ctx, m.deps.DB, m.req.RunID, runs.StartFailed, reason, m.deps.Now())
 }
 
+// measured is what the checks measured, as stillSame compares it.
+func (c checked) measured() measured { return measured{M: c.base, T: c.tree, Result: c.res} }
+
 // prepare runs the checks of Merge and what follows them until the merge may start. stop: Merge
 // ends here with err (a failure, a Returned, the Question or the posted decision).
-func (m *merging) prepare(ctx context.Context) (url string, stop bool, err error) {
+func (m *merging) prepare(ctx context.Context) (c checked, stop bool, err error) {
 	c, red, err := m.check(ctx)
 	switch {
 	case err != nil:
-		return "", true, m.fail(ctx, err.Error())
+		return c, true, m.fail(ctx, err.Error())
 	case red != nil:
-		return "", true, m.ask(ctx, *red)
+		return c, true, m.ask(ctx, *red)
 	case m.approved && c.floorRed != nil:
 		// A yes lifts no floor: policy and lint ran again on T, and a red one is a Returned.
-		return "", true, m.ask(ctx, *c.floorRed)
+		return c, true, m.ask(ctx, *c.floorRed)
 	case c.uncovered:
-		return "", true, m.deviated(ctx, c)
+		return c, true, m.deviated(ctx, c)
 	}
 	stop, err = m.settle(ctx, c)
-	return c.url, stop, err
+	return c, stop, err
+}
+
+// lockClone takes the clone lock within the lock budget of Merge.
+func (m *merging) lockClone(ctx context.Context) (*CloneLock, *Red) {
+	lockWait, _ := Budgets(m.req.Config.Timeout)
+	lctx, cancel := context.WithTimeout(ctx, lockWait)
+	defer cancel()
+	return LockClone(lctx, m.req.CloneDir)
+}
+
+// recheck is the check after the last step that took time (policy, lint or a reviewer, v) and before
+// a Besluit or the merge: main must still bring the same workflows. A difference is a failure, not
+// a verdict: the row closes as start_failed, nothing is posted yet, and the second attempt measures
+// again.
+func (m *merging) recheck(ctx context.Context, c checked, v *Verdict) (stop bool, err error) {
+	if len(c.res.Deviating) == 0 && v == nil {
+		return false, nil
+	}
+	same, err := m.stillSame(ctx, c.measured())
+	switch {
+	case err != nil:
+		return true, m.fail(ctx, err.Error())
+	case !same:
+		return true, m.fail(ctx, "main or the PR changed what lands while the checks ran")
+	}
+	return false, nil
+}
+
+// stillSame reads the PR (openPR: open, on head, aimed at the default branch) and main again, and
+// measures again under the clone lock: it is true when the same workflow paths land with the same
+// versions in M and in T as in ms. A failure to read is an error.
+func (m *merging) stillSame(ctx context.Context, ms measured) (bool, error) {
+	if _, red := m.openPR(ctx); red != nil {
+		_, err := storing(red)
+		return false, err
+	}
+	return m.mainSame(ctx, ms)
+}
+
+// beforeSecondTry is the check before the second MergePR after ErrHeadMoved: the PR is still on
+// head and aimed at the default branch (a verdict of openPR), and main still brings what ms measured.
+// Doubt is a Returned, never a second merge; a failure to check is a COULD NOT CHECK.
+func (m *merging) beforeSecondTry(ctx context.Context, ms measured) *Red {
+	if _, red := m.openPR(ctx); red != nil {
+		return red
+	}
+	same, err := m.mainSame(ctx, ms)
+	switch {
+	case err != nil:
+		return &Red{StepMerge, couldNotCheck + " " + err.Error()}
+	case !same:
+		return &Red{StepChanged, fmt.Sprintf("main changed what PR #%d lands since it was checked: nothing merged the second time", m.pr)}
+	}
+	return nil
+}
+
+// mainSame fetches main again under the clone lock and is true when the landing workflow paths and
+// their versions in M and T are those of ms. A squash that now conflicts is a difference.
+func (m *merging) mainSame(ctx context.Context, ms measured) (bool, error) {
+	lock, red := m.lockClone(ctx)
+	if red != nil {
+		_, err := storing(red)
+		return false, err
+	}
+	defer lock.Unlock()
+	defer m.dropRunRef(ctx)
+	if red := m.fetchHead(ctx); red != nil {
+		_, err := storing(red)
+		return false, err
+	}
+	now, tree, conflict, err := m.squash(ctx)
+	if conflict || err != nil {
+		return false, err
+	}
+	clone := m.req.CloneDir
+	was, err := landingVersions(ctx, clone, ms.M, ms.T)
+	if err != nil {
+		return false, err
+	}
+	is, err := landingVersions(ctx, clone, now, tree)
+	if err != nil {
+		return false, err
+	}
+	return len(differing(was, is)) == 0, nil
 }
 
 // deviated is the Returned for a row that carries a human yes that does not cover what lands: main
@@ -251,24 +338,32 @@ func (m *merging) floor(ctx context.Context, ms measured) (class Class, red *Red
 	return class, nil
 }
 
+// squash is M, the default branch as the clone has it, and T, the tree of the squash of head onto
+// it; conflict is a squash git cannot make.
+func (m *merging) squash(ctx context.Context) (M, T string, conflict bool, err error) {
+	clone := m.req.CloneDir
+	out, err := runGit(ctx, clone, nil, "rev-parse", "--verify", "-q", "refs/remotes/origin/"+m.req.Default+"^{commit}")
+	if err != nil {
+		return "", "", false, fmt.Errorf("the default branch %s: %w", m.req.Default, err)
+	}
+	M = strings.TrimSpace(out)
+	T, conflict, err = mergeTree(ctx, clone, M, m.head)
+	return M, T, conflict, err
+}
+
 // measure measures, in the fetched clone and under the lock, what squashing head onto the default
 // branch brings in, against pushed, the last SHA the pusher pushed. A Red is a verdict of the
 // measurement (the squash conflicts); an error is a failure.
 func (m *merging) measure(ctx context.Context, pushed string) (measured, *Red, error) {
 	clone := m.req.CloneDir
-	out, err := runGit(ctx, clone, nil, "rev-parse", "--verify", "-q", "refs/remotes/origin/"+m.req.Default+"^{commit}")
-	if err != nil {
-		return measured{}, nil, fmt.Errorf("the default branch %s: %w", m.req.Default, err)
-	}
-	ms := measured{M: strings.TrimSpace(out)}
-	tree, conflict, err := mergeTree(ctx, clone, ms.M, m.head)
+	M, T, conflict, err := m.squash(ctx)
 	switch {
 	case err != nil:
 		return measured{}, nil, err
 	case conflict:
 		return measured{}, &Red{StepMerge, fmt.Sprintf("the squash of PR #%d onto %s conflicts", m.pr, m.req.Default)}, nil
 	}
-	ms.T = tree
+	ms := measured{M: M, T: T}
 	git := func(args ...string) (string, error) { return runGit(ctx, clone, nil, args...) }
 	if ms.Result, err = workflowguard.Landing(git, pushed, m.head, ms.M, ms.T); err != nil {
 		return measured{}, nil, err
