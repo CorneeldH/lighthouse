@@ -78,6 +78,12 @@ func (m *merging) mergeQuestionBody(ctx context.Context, c checked, advice strin
 	if body := render(diff); utf8.RuneCountInString(body) < maxComment {
 		return body, nil
 	}
+	// Without the diff the text must fit with the note that says where the rest is: check that
+	// before a file is written.
+	in.Truncated, in.Attachment = true, strings.Repeat("x", len(m.req.StateDir)+200)
+	if _, ok := fitMergeQuestion(render, ""); !ok {
+		return "", fmt.Errorf("the text does not fit in a comment even without the diff")
+	}
 	path, err := m.attach(c.tree, diff)
 	if err != nil {
 		return "", fmt.Errorf("the full diff cannot be saved: %w", err)
@@ -136,11 +142,13 @@ func renderMergeQuestion(in mergeQuestionInput, language string) string {
 	lines = append(lines, "", "**"+h("question_merge_command")+":**")
 	lines = append(lines, fenced("bash", "gh pr merge "+strconv.Itoa(in.PR)+" --squash --match-head-commit "+shellWord(in.Head))...)
 	lines = append(lines, "", tokenLoginLine(in.TokenLogin, language))
-	if in.Diff != "" {
+	if in.Diff != "" || in.Truncated {
 		lines = append(lines, "", "**"+h("question_push_diff")+":**")
-		if in.Truncated && in.Attachment != "" {
-			lines = append(lines, h("question_merge_diff_cut")+" `"+in.Attachment+"`.")
-		}
+	}
+	if in.Truncated {
+		lines = append(lines, h("question_merge_diff_cut")+" `"+in.Attachment+"`.")
+	}
+	if in.Diff != "" {
 		lines = append(lines, fenced("diff", noFooter(in.Diff))...)
 	}
 	return strings.Join(lines, "\n")
@@ -164,12 +172,12 @@ func landingLines(in mergeQuestionInput, language string) []string {
 	var lines []string
 	if len(in.Landing) > 0 {
 		lines = append(lines, "", "**"+h("question_merge_landing")+":**")
-		lines = append(lines, fenced("text", noFooter(strings.Join(in.Landing, "\n")))...)
+		lines = append(lines, fenced("text", noFooter(strings.Join(quoted(in.Landing), "\n")))...)
 	}
 	if len(in.Deviating) > 0 {
 		reasons := make([]string, len(in.Deviating))
 		for i, d := range in.Deviating {
-			reasons[i] = d.Path + " (" + deviationReason(d.Reason, language) + ")"
+			reasons[i] = headerValue(d.Path) + " (" + deviationReason(d.Reason, language) + ")"
 		}
 		lines = append(lines, "", "**"+h("question_merge_deviating")+":**")
 		lines = append(lines, fenced("text", noFooter(strings.Join(reasons, "\n")))...)
@@ -196,4 +204,13 @@ func tokenLoginLine(login, language string) string {
 		line += " (`" + login + "`)"
 	}
 	return line + "."
+}
+
+// quoted is paths as header values: a path with a control character is quoted and stays on one line.
+func quoted(paths []string) []string {
+	out := make([]string, len(paths))
+	for i, p := range paths {
+		out[i] = headerValue(p)
+	}
+	return out
 }

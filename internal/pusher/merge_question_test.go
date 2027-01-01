@@ -3,9 +3,11 @@ package pusher
 import (
 	"context"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/CorneeldH/lighthouse/internal/decision"
 	"github.com/CorneeldH/lighthouse/internal/hostconfig"
@@ -103,6 +105,9 @@ func TestMergeQuestionAttachFails(t *testing.T) {
 		if body, err := m.mergeQuestionBody(context.Background(), c, "", nil); err == nil {
 			t.Errorf("a Vraag of %d characters was made for %d landing paths", len(body), len(c.res.Landing))
 		}
+		if _, err := os.Stat(filepath.Join(m.req.StateDir, "push")); err == nil {
+			t.Error("an attachment was written for a Vraag that cannot be posted")
+		}
 		render := func(diff string) string { return strings.Repeat("x", maxComment) + diff }
 		if body, ok := fitMergeQuestion(render, "+ a line\n"); ok {
 			t.Errorf("fitMergeQuestion fitted %d characters", len(body))
@@ -152,10 +157,12 @@ func TestMergeQuestionShowsRedStep(t *testing.T) {
 		m.startMerge(head)
 		m.merge(head)
 		body := m.mergeQuestion(head, decision.AnswerNo)
-		for _, want := range []string{StepPolicy, "actions/checkout@v4", blocked} {
-			if !strings.Contains(body, want) {
-				t.Errorf("Vraag lacks %q:\n%s", want, body)
-			}
+		// The red block is what sits between the step heading and the blocked line; the diff is
+		// further down and cannot satisfy these.
+		_, rest, _ := strings.Cut(body, "**"+protocolHeading("question_push_step")+":** "+StepPolicy)
+		block, _, ok := strings.Cut(rest, blocked)
+		if !ok || !strings.Contains(block, "not valid YAML") {
+			t.Errorf("the red block lacks the step, its reason or the blocked line:\n%s", body)
 		}
 	})
 	t.Run("renderer", func(t *testing.T) {
@@ -215,5 +222,25 @@ func TestMergeQuestionBaseIsMeasuredM(t *testing.T) {
 	}
 	if after := tgit(t, m.main, "rev-parse", "HEAD"); after == before {
 		t.Error("the reviewer did not move main")
+	}
+}
+
+// A text that fits without the diff by less than one diff line still says the diff is cut and where
+// the rest is. Fails when the note lives only inside the diff section, which an empty cut removes.
+func TestMergeQuestionNamesAttachmentWhenNoDiffLineFits(t *testing.T) {
+	in := mergeQuestionInput{PR: 12, Head: strings.Repeat("a", 40), Branch: branch, Truncated: true, Attachment: "/state/full.diff"}
+	in.Landing = []string{wfDir + "a.yml"}
+	room := maxComment - 1 - utf8.RuneCountInString(renderMergeQuestion(in, "nl")) - 10
+	in.Landing = []string{wfDir + strings.Repeat("p", room) + ".yml"}
+	diff := "+ " + strings.Repeat("d", 200) + "\n"
+	body, ok := fitMergeQuestion(func(d string) string { in.Diff = d; return renderMergeQuestion(in, "nl") }, diff)
+	if !ok {
+		t.Fatal("the text without the diff fits, yet fitMergeQuestion said it does not")
+	}
+	if strings.Contains(body, "```diff") {
+		t.Fatal("a diff line fits; the test does not reach the empty cut")
+	}
+	if !strings.Contains(body, protocolHeading("question_merge_diff_cut")+" `/state/full.diff`") {
+		t.Errorf("the cut diff is silent, the note is gone")
 	}
 }
