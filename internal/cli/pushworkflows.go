@@ -72,8 +72,12 @@ func pushWorkflowsCommand(env pushEnv) *cobra.Command {
 			"zizmor, and for a pre-merge change the security review. Only then does it read the workflow\n" +
 			"token and push exactly that SHA. A red step posts a question and closes the push row.\n\n" +
 			"With --merge --pr <n> --sha <head> it merges that PR with the workflow token instead, only\n" +
-			"when the SHA it pushed last on the PR's branch is an ancestor of the head and nothing under\n" +
-			".github/workflows/ changed after it. Tick starts it for a green PR the pusher pushed to.\n\n" +
+			"when the SHA it pushed last on the PR's branch is an ancestor of the head. It measures what\n" +
+			"the squash brings into the default branch under .github/workflows/ and compares that with what\n" +
+			"was reviewed. A path that lands differently is no refusal but a new review (policy, lint,\n" +
+			"reviewers) under decision point workflow-merge: a yes merges, anything else is a Question.\n" +
+			"A failure it could not check (fetch, git older than 2.38) gets one second attempt from tick.\n" +
+			"Tick starts it for a green PR the pusher pushed to.\n\n" +
 			"Exit: 0 ok | 1 wrong usage or failure | 2 unknown flag or argument count.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
