@@ -4,8 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"strings"
 
+	"github.com/CorneeldH/lighthouse/internal/protocol"
 	"github.com/CorneeldH/lighthouse/internal/runs"
 	"github.com/CorneeldH/lighthouse/internal/workflowguard"
 )
@@ -28,6 +30,8 @@ type checked struct {
 	// deviating paths. Unset without a deviation.
 	class    Class
 	floorRed *Red
+	// uncovered is a yes whose Question did not show what lands now (covered).
+	uncovered bool
 }
 
 // reviewed is a deviation that needs the review: a workflow lands otherwise than reviewed, and it
@@ -73,21 +77,22 @@ func (m *merging) prepare(ctx context.Context) (url string, stop bool, err error
 	case m.approved && c.floorRed != nil:
 		// A yes lifts no floor: policy and lint ran again on T, and a red one is a Returned.
 		return "", true, m.ask(ctx, *c.floorRed)
-	case m.approved && c.reviewed():
+	case c.uncovered:
 		return "", true, m.deviated(ctx, c)
 	}
 	stop, err = m.settle(ctx, c)
 	return c.url, stop, err
 }
 
-// deviated is the Returned for a row that carries a human yes while a workflow lands otherwise than
-// reviewed: that yes has no review of this version behind it.
+// deviated is the Returned for a row that carries a human yes while main changed the workflows that
+// land since the Question: that yes has no review of this version behind it.
 func (m *merging) deviated(ctx context.Context, c checked) error {
 	var paths []string
 	for _, d := range c.res.Deviating {
 		paths = append(paths, d.Path+" ("+d.Reason+")")
 	}
-	return m.ask(ctx, Red{StepAncestry, "the squash brings in workflows that were not reviewed as they land:\n" + strings.Join(paths, "\n")})
+	why := protocol.Heading("question_merge_changed_after", m.req.Language) + ":\n" + strings.Join(paths, "\n")
+	return m.ask(ctx, Red{StepChanged, why})
 }
 
 // afterMeasure is what the merge step does under the lock once it measured ms: the floor on the
@@ -100,6 +105,9 @@ func (m *merging) afterMeasure(ctx context.Context, ms measured, c *checked) *Re
 			return c.floorRed
 		}
 	}
+	if red := m.cover(ctx, ms, c); red != nil {
+		return red
+	}
 	if !m.wantsDiff() && (m.approved || !c.reviewed()) {
 		return nil
 	}
@@ -109,6 +117,74 @@ func (m *merging) afterMeasure(ctx context.Context, ms measured, c *checked) *Re
 	}
 	c.diff = diff
 	return nil
+}
+
+// cover marks c.uncovered for a yes on a deviation that needs the review, with a green floor, when
+// the Question did not show what lands now. A yes lifts no floor, so a red floor is left to prepare.
+func (m *merging) cover(ctx context.Context, ms measured, c *checked) *Red {
+	if !m.approved || c.floorRed != nil || !c.reviewed() {
+		return nil
+	}
+	ok, err := m.covered(ctx, ms, m.base)
+	if err != nil {
+		return &Red{StepChanged, couldNotCheck + " " + err.Error()}
+	}
+	c.uncovered = !ok
+	return nil
+}
+
+// covered reports whether the workflows land as the Question showed: the same paths, with the same
+// versions in M and in T, as in base (the M of the Question) and the tree of the squash of the head
+// onto it. A base that is empty, no full SHA or unknown in the clone covers nothing.
+func (m *merging) covered(ctx context.Context, ms measured, base string) (bool, error) {
+	clone := m.req.CloneDir
+	if !fullSHA.MatchString(base) {
+		return false, nil
+	}
+	if _, err := runGit(ctx, clone, nil, "rev-parse", "--verify", "-q", base+"^{commit}"); err != nil {
+		return false, nil
+	}
+	oldT, conflict, err := mergeTree(ctx, clone, base, m.head)
+	if err != nil || conflict {
+		return false, err
+	}
+	was, err := landingVersions(ctx, clone, base, oldT)
+	if err != nil {
+		return false, err
+	}
+	now, err := landingVersions(ctx, clone, ms.M, ms.T)
+	if err != nil {
+		return false, err
+	}
+	return maps.Equal(was, now), nil
+}
+
+// pathVersions is a path's entry in main and in the squash.
+type pathVersions struct{ inMain, inTree treeEntry }
+
+// landingVersions lists the paths under .github/workflows/ that differ between main and tree, with
+// their version in both.
+func landingVersions(ctx context.Context, clone, main, tree string) (map[string]pathVersions, error) {
+	inMain, err := treeEntries(ctx, clone, main, true, []string{workflowDir})
+	if err != nil {
+		return nil, err
+	}
+	inTree, err := treeEntries(ctx, clone, tree, true, []string{workflowDir})
+	if err != nil {
+		return nil, err
+	}
+	landing := map[string]pathVersions{}
+	for p, e := range inMain {
+		if inTree[p] != e {
+			landing[p] = pathVersions{e, inTree[p]}
+		}
+	}
+	for p, e := range inTree {
+		if _, in := inMain[p]; !in {
+			landing[p] = pathVersions{treeEntry{}, e}
+		}
+	}
+	return landing, nil
 }
 
 // floor runs Policy and Lint on T for the deviating paths, as Checked{MergeBase: M, SHA: T}. A red

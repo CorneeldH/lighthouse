@@ -22,6 +22,7 @@ import (
 const (
 	StepAncestry = "ancestry" // the pushed SHA is an ancestor of the head, and the squash brings no unreviewed workflow in
 	StepMerge    = "merge"    // the merge itself
+	StepChanged  = "changed"  // main changed the workflows that land after the Question a yes answers
 )
 
 // MergeKey is the trigger key of the merge pusher's row: one per PR and head. decide's
@@ -82,11 +83,16 @@ type merging struct {
 	// approved is a row tick claimed for a human yes to workflow-merge (decision key, --approved):
 	// the decision is on the row already, and nothing is asked again.
 	approved bool
+	// base is the M the Question of an approved row showed ("" without one): what a yes covers.
+	base string
 }
 
 // start checks what Merge can check without the forge: the row is the merge row of this PR and
 // head, the route is on, and the branch is one git may see.
 func (m *merging) start(row runs.Row) *Red {
+	if d, ok := decision.ParseRecord(row.Decision); ok {
+		m.base = d.Base
+	}
 	if m.pr <= 0 || !shaRe.MatchString(m.head) {
 		return &Red{StepTrigger, fmt.Sprintf("PR %d or head %q is not usable", m.pr, m.head)}
 	}
