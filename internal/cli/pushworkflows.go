@@ -75,7 +75,7 @@ func pushWorkflowsCommand(env pushEnv) *cobra.Command {
 			"when the SHA it pushed last on the PR's branch is an ancestor of the head. It measures what\n" +
 			"the squash brings into the default branch under .github/workflows/ and compares that with what\n" +
 			"was reviewed. A path that lands differently is no refusal but a new review (policy, lint,\n" +
-			"reviewers) under decision point workflow-merge: a yes merges, anything else is a Question.\n" +
+			"reviewers) under decision point workflow-merge: a unanimous reviewer approve merges, anything else is a Question.\n" +
 			"A failure it could not check (fetch, git older than 2.38) gets one second attempt from tick.\n" +
 			"Tick starts it for a green PR the pusher pushed to.\n\n" +
 			"Exit: 0 ok | 1 wrong usage or failure | 2 unknown flag or argument count.",

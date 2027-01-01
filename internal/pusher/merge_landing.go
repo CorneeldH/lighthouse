@@ -184,7 +184,7 @@ func (m *merging) deviated(ctx context.Context, c checked) error {
 	}
 	why := protocol.Heading(key, m.req.Language)
 	if len(c.changed) > 0 {
-		why += ":\n" + strings.Join(c.changed, "\n")
+		why += ":\n" + strings.Join(quoted(c.changed), "\n")
 	}
 	return m.ask(ctx, Red{StepChanged, why})
 }

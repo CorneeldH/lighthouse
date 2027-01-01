@@ -381,7 +381,7 @@ slash-commando's.
   afwijkend pad dat in `T` ontbreekt of een workflow is die alleen post-merge draait, vraagt geen review. Wie
   beslist, volgt het beslispunt `workflow-merge` (zie *Beslispunten*). Keuren de reviewers unaniem goed, dan
   plaatst de pusher een 🤖 Besluit, ook zonder `[decisions]`, en merget hij. Anders, en bij een rode policy of lint, komt de
-  Vraag van `workflow-merge`. Hij post een 🤖 Klaar zonder sessie met `note_merged` en sluit zijn rij
+  Vraag van `workflow-merge`. Bij een merge post hij een 🤖 Klaar zonder sessie met `note_merged` en sluit zijn rij
   als `done`. Weigert hij, dan post hij een Teruggegeven met `reason: workflow-pusher rood: <stap>` en
   onder *Zelf mergen* `gh pr merge <n> --squash --match-head-commit <head>`, en sluit zijn rij als
   `returned`. Is `[dispatch.workflow_push]` weg, dan gaat het issue terug met *workflow-pusher staat uit*; is de
@@ -402,8 +402,8 @@ slash-commando's.
   *Een storing en main die schuift.* Een storing (mislukte fetch of `merge-tree`, git ouder dan 2.38, een bezette
   lock, `COULD NOT CHECK` van policy of lint) sluit de rij als `start_failed` zonder comment; de regel `retry` start
   hem één keer opnieuw en geeft na de tweede mislukking het issue terug met die oorzaak. Omdat policy, lint en
-  review tijd kosten, leest de pusher de PR en main opnieuw vóór Besluit en merge, en vóór de tweede mergepoging
-  na een verschoven head: landen dan andere paden of versies, dan is dat een storing (eerste keer) of een
+  review tijd kosten, leest de pusher de PR en main opnieuw vóór Besluit en merge (bij een afwijking of een review), en vóór de tweede mergepoging
+  na een verschoven head of base: landen dan andere paden of versies, dan is dat een storing (eerste keer) of een
   Teruggegeven (na de head-verschuiving). Een conflict in `merge-tree` is een Teruggegeven.
 
 **De vingerafdruk na apply.** Tick bewaart de vingerafdruk van de precheck pas na apply, en alleen
