@@ -219,7 +219,8 @@ On the workflow route (a controller run, if present, whose unpushed commits `ori
 As soon as `lighthouse forge pr checks <nr>` has no `fail` or `pending` and `mergeable` is `mergeable`: **report and stop**.
 `mergeable: unknown` is not a conflict: re-read after a short wait.
 Do not merge, do not review, do not close the issue. That "stop at green" does not hold while
-section 6 is open: a green PR with an unprocessed roborev review is not done yet.
+section 6 is open: a green PR with an unprocessed roborev review is not done yet, nor while the cause
+is `reason_pr_order` (section 7).
 A dispatcher start after a failed merge finds the PR green: report that and stop; the failure
 itself is in the 🤖 Returned that follows.
 
@@ -272,6 +273,24 @@ Only if the repo has a `.roborev.toml`, the checks are green, the verdict in `==
 5. Stop — the marker is there then, also for a round without a push. Request no new review
    (no close and reopen) and no `roborev fix` or `roborev refine`. The user requests a new review
    themselves.
+
+## 7. The order cause (`reason_pr_order`)
+
+The prompt names the cause `reason_pr_order` when the tick holds back a **green** PR: it touches a
+path of `[merge] ordered_paths` (files that must stay in order, such as database migrations) and the
+default branch gained a file there that the branch lacks. The argument lists those files. "Stop at
+green" does not hold for this cause: the PR is not done until the branch has them. This run is no
+round of the ceiling of three.
+
+1. `git fetch origin <default branch>` and `git merge origin/<default branch>` into the branch, never
+   a rebase and never a force push. A conflict is a normal conflict: resolve it.
+2. Look at what the branch added on the ordered paths against what the default branch has now. A
+   number or name that is now taken (two migrations `0043_…`) gets the next free one in the file
+   name, and in every place that names the file. Never renumber a file that is on the default
+   branch.
+3. Run the test gate of the repo, one new commit with the cause sentence ("held back because main
+   gained X on an ordered path"), `git push` once, and stop. The tick merges once the checks are
+   green again.
 
 ## Non-negotiable
 

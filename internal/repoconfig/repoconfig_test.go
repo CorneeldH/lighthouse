@@ -3,6 +3,7 @@ package repoconfig
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -1035,5 +1036,24 @@ func TestStatusEdit(t *testing.T) {
 				t.Errorf("remove = %q, want %q", got, tc.wantRm)
 			}
 		})
+	}
+}
+
+func TestLoadOrderedPaths(t *testing.T) {
+	r, err := Load(write(t, full+"\n[merge]\nordered_paths = [\"internal/store/migrations/\", \"db/./seeds\"]\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"internal/store/migrations", "db/seeds"}; !slices.Equal(r.OrderedPaths, want) || r.OrderedPathsErr != nil {
+		t.Errorf("OrderedPaths = %q, %v; want %q", r.OrderedPaths, r.OrderedPathsErr, want)
+	}
+	r, err = Load(write(t, full))
+	if err != nil || len(r.OrderedPaths) != 0 || r.OrderedPathsErr != nil {
+		t.Errorf("without [merge]: %q, %v, %v; want none", r.OrderedPaths, r.OrderedPathsErr, err)
+	}
+	// An unusable entry does not fail Load: the tick holds the merge (COULD NOT CHECK).
+	r, err = Load(write(t, full+"\n[merge]\nordered_paths = [\"ok\", \"../x\", \"/abs\", \"-flag\"]\n"))
+	if err != nil || r.OrderedPathsErr == nil || !slices.Equal(r.OrderedPaths, []string{"ok"}) {
+		t.Errorf("bad entries: %q, %v, %v", r.OrderedPaths, r.OrderedPathsErr, err)
 	}
 }

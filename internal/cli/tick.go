@@ -459,13 +459,14 @@ func oneLine(err error) string {
 // mustRegather reports a gather the next tick must repeat although its precheck may not change:
 // a push by hand that could not be checked (dispatch.Pre.PushedIncomplete), a [decisions] that
 // could not be read (dispatch.RepoInput.DecisionsErr) or a PR whose widening could not be measured
-// (forge.PR.WideningUnknown). Decide holds the routes these touch this tick, and none of them is
+// (forge.PR.WideningUnknown) or whose [merge] ordered_paths could not be measured
+// (forge.PR.OrderUnknown). Decide holds the routes these touch this tick, and none of them is
 // in the fingerprint, so a saved fingerprint would keep the repo not due.
 func mustRegather(pre dispatch.Pre, in dispatch.RepoInput) bool {
 	if pre.PushedIncomplete || in.DecisionsErr != "" {
 		return true
 	}
-	unknown := func(pr forge.PR) bool { return pr.WideningUnknown }
+	unknown := func(pr forge.PR) bool { return pr.WideningUnknown || pr.OrderUnknown }
 	for _, it := range in.Snapshot.Items {
 		if slices.ContainsFunc(it.PRs, unknown) {
 			return true
@@ -838,6 +839,7 @@ func gatherRepo(ctx context.Context, env tickEnv, db *sql.DB, cfg hostconfig.Dis
 	}
 	env.withDecisions(ctx, cfg, repo, &ri, errOut)
 	env.withWidening(ctx, cfg, repo, &ri, errOut)
+	env.withOrder(ctx, repo, &ri, errOut)
 	withFailedJobs(ctx, rf.Forge, repo, &ri, errOut)
 	_, _ = fmt.Fprintf(errOut, "lighthouse: gathered %s: %d items (%s)\n", repo.Slug, len(ri.Snapshot.Items), reason)
 	return &ri, fp, &pre, nil
