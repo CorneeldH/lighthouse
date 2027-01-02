@@ -241,7 +241,7 @@ func TestCheckAreaMismatchIsPart(t *testing.T) {
 	wantFindings(t, checkFindings(t, root),
 		[2]string{"docs/architecture/README.md:1", "package a has no area"},
 		[2]string{"docs/architecture/README.md:1", "skill pack/core/skills/s has no area"},
-		[2]string{"docs/architecture/x.md:1", "part doc names area y, which has no doc"})
+		[2]string{mainPath + ":1", "part doc names area y, which has no doc"})
 }
 
 func TestCheckNoUnits(t *testing.T) {
@@ -697,7 +697,17 @@ func wantLimitAdvice(t *testing.T, finding, limit string) {
 	}
 }
 
-const partPath = "docs/architecture/x-extra.md"
+const (
+	partPath = "docs/architecture/x-extra.md"
+	mainPath = "docs/architecture/x.md"
+)
+
+// partFiles is checkFiles plus the part doc x-extra.md.
+func partFiles() map[string]string {
+	files := checkFiles()
+	files[partPath] = "---\narea: x\n---\n# Extra\n"
+	return files
+}
 
 // partRoot is a clean checkFiles repo in which x.md links to the part doc x-extra.md.
 func partRoot(t *testing.T, part string, link bool) string {
@@ -705,7 +715,7 @@ func partRoot(t *testing.T, part string, link bool) string {
 	files := checkFiles()
 	files[partPath] = part
 	if link {
-		files["docs/architecture/x.md"] = strings.Replace(files["docs/architecture/x.md"], "# X\n", "# X\n\nMore in [extra](x-extra.md).\n", 1)
+		files[mainPath] = strings.Replace(files[mainPath], "# X\n", "# X\n\nMore in [extra](x-extra.md).\n", 1)
 	}
 	return cleanRoot(t, files)
 }
@@ -753,4 +763,11 @@ func TestCheckPartInvariantMissingTest(t *testing.T) {
 		t.Fatal(err)
 	}
 	wantFinding(t, res.Notes, "x-extra.md: 1 invariant(s) marked (no test yet)")
+}
+
+func TestCheckAreaMissingFrontArea(t *testing.T) {
+	files := checkFiles()
+	files[mainPath] = strings.Replace(files[mainPath], "area: x\n", "", 1)
+	root := cleanRoot(t, files)
+	wantFinding(t, checkFindings(t, root), "front matter area is missing")
 }

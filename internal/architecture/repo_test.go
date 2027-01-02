@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -308,17 +309,12 @@ func TestRetiredRejectsAbsoluteAndEscapingPaths(t *testing.T) {
 }
 
 func TestReadAreasSkipsParts(t *testing.T) {
-	root := fixtureRepo(t, map[string]string{
-		"go.mod":                       fixtureGoMod,
-		"docs/architecture/README.md":  "# System\n",
-		"docs/architecture/x.md":       "---\narea: x\n---\n# X\n",
-		"docs/architecture/x-extra.md": "---\narea: x\n---\n# Extra\n",
-	})
+	root := fixtureRepo(t, partFiles())
 	r, err := Load(root, Config{Dir: fxArchDir})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !reflect.DeepEqual(r.Areas, []string{"x"}) {
+	if !slices.Contains(r.Areas, "x") || slices.Contains(r.Areas, "x-extra") {
 		t.Errorf("Areas = %v", r.Areas)
 	}
 }

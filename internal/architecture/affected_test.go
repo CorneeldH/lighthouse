@@ -209,16 +209,9 @@ func TestChangedFilesRefusesOptionAsCommit(t *testing.T) {
 
 // Classification: pure-function. Fails when a changed part doc stops marking its area touched.
 func TestAffectedPartTouched(t *testing.T) {
-	root := fixtureRepo(t, map[string]string{
-		"go.mod":                       fixtureGoMod,
-		"a/a.go":                       "// Package a does A.\npackage a\n",
-		"docs/areas/x.md":              "x\n",
-		"docs/architecture/README.md":  "# System\n",
-		"docs/architecture/x.md":       "---\narea: x\nsummary: S.\npackages:\n  - a\n---\n# X\n",
-		"docs/architecture/x-extra.md": "---\narea: x\n---\n# Extra\n",
-	})
+	root := fixtureRepo(t, partFiles())
 	want := []AreaStatus{{Area: "x", DocPath: "docs/architecture/x.md", Touched: true}}
-	got := statuses(t, root, []string{"a/a.go", "docs/architecture/x-extra.md"}, nil)
+	got := statuses(t, root, []string{"a/a.go", partPath}, nil)
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("got %+v", got)
 	}

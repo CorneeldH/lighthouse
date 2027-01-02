@@ -40,12 +40,7 @@ func Affected(root string, cfg Config, changed []string, except []string) ([]Are
 	for _, f := range changed {
 		set[f] = true
 	}
-	partTouched := map[string]bool{}
-	for _, p := range parts {
-		if set[p.Path] {
-			partTouched[p.Front.Area] = true
-		}
-	}
+	partTouched := touchedByParts(parts, set)
 	hit := hitAreas(r, areas, changed)
 	var out []AreaStatus
 	for _, d := range areas {
@@ -55,6 +50,17 @@ func Affected(root string, cfg Config, changed []string, except []string) ([]Are
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Area < out[j].Area })
 	return out, nil
+}
+
+// touchedByParts is the set of areas of which a part doc is among the changed files.
+func touchedByParts(parts []*Doc, changed map[string]bool) map[string]bool {
+	out := map[string]bool{}
+	for _, p := range parts {
+		if changed[p.Path] {
+			out[p.Front.Area] = true
+		}
+	}
+	return out
 }
 
 // exceptSet is the set of except; an area without a doc is an error.

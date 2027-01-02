@@ -160,6 +160,9 @@ func checkArea(r *Repo, d *Doc, cfg Config, add addFunc) {
 	if cfg.AreasDir != "" && !contains(r.Areas, name) {
 		add(d.Path, 1, "area %s has no direction doc %s/%s.md", name, cfg.AreasDir, name)
 	}
+	if d.Front.Area == "" {
+		add(d.Path, 1, "front matter area is missing: it must be %q", name)
+	}
 	if len(d.Front.Packages)+len(d.Front.Skills)+len(d.Front.Paths) == 0 {
 		add(d.Path, 1, "area doc has no unit: list a package, a skill or a path")
 	}
@@ -173,12 +176,7 @@ var mdLinkRe = regexp.MustCompile(`\]\(([^)\s]+)\)`)
 // checkPart reports what is wrong with a part doc: an area without a doc, units of its own, or no
 // link from the main doc of its area. The heading contract does not apply to a part doc.
 func checkPart(d *Doc, areas []*Doc, add addFunc) {
-	var main *Doc
-	for _, a := range areas {
-		if areaName(a) == d.Front.Area {
-			main = a
-		}
-	}
+	main := mainDocOf(d, areas)
 	if main == nil {
 		add(d.Path, 1, "part doc names area %s, which has no doc", d.Front.Area)
 		return
@@ -186,18 +184,32 @@ func checkPart(d *Doc, areas []*Doc, add addFunc) {
 	if len(d.Front.Packages)+len(d.Front.Skills)+len(d.Front.Paths) > 0 {
 		add(d.Path, 1, "a part doc carries no units: claim them in %s", path.Base(main.Path))
 	}
+	if !linksTo(main, path.Base(d.Path)) {
+		add(d.Path, 1, "part doc is not linked from %s", path.Base(main.Path))
+	}
+}
+
+// mainDocOf is the main doc of the area a part doc belongs to, nil when there is none.
+func mainDocOf(part *Doc, areas []*Doc) *Doc {
+	for _, a := range areas {
+		if areaName(a) == part.Front.Area {
+			return a
+		}
+	}
+	return nil
+}
+
+// linksTo is whether the prose of d holds a markdown link to the file base name.
+func linksTo(d *Doc, base string) bool {
 	linked := false
-	main.ProseLines(func(_ int, text string) {
+	d.ProseLines(func(_ int, text string) {
 		for _, m := range mdLinkRe.FindAllStringSubmatch(text, -1) {
-			target, _, _ := strings.Cut(m[1], "#")
-			if target == path.Base(d.Path) {
+			if target, _, _ := strings.Cut(m[1], "#"); target == base {
 				linked = true
 			}
 		}
 	})
-	if !linked {
-		add(d.Path, 1, "part doc is not linked from %s", path.Base(main.Path))
-	}
+	return linked
 }
 
 // checkAreaEntries reports the entries of an area doc that match nothing.

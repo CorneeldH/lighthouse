@@ -325,11 +325,7 @@ func ReadDocs(root string, cfg Config) (system *Doc, areas []*Doc, parts []*Doc,
 		if !isDocFile(e) {
 			continue
 		}
-		b, err := os.ReadFile(filepath.Join(dir, e.Name()))
-		if err != nil {
-			return nil, nil, nil, err
-		}
-		d, err := ParseDoc(path.Join(cfg.Dir, e.Name()), b)
+		d, err := readDocFile(dir, cfg.Dir, e.Name())
 		if err != nil {
 			return nil, nil, nil, err
 		}
@@ -345,6 +341,15 @@ func ReadDocs(root string, cfg Config) (system *Doc, areas []*Doc, parts []*Doc,
 	sort.Slice(areas, func(i, j int) bool { return areas[i].Path < areas[j].Path })
 	sort.Slice(parts, func(i, j int) bool { return parts[i].Path < parts[j].Path })
 	return system, areas, parts, nil
+}
+
+// readDocFile parses the doc <dir>/<name> (dir absolute), whose Path is <rel>/<name>.
+func readDocFile(dir, rel, name string) (*Doc, error) {
+	b, err := os.ReadFile(filepath.Join(dir, name))
+	if err != nil {
+		return nil, err
+	}
+	return ParseDoc(path.Join(rel, name), b)
 }
 
 // prose calls fn for each 1-based line outside the front matter, the block and fenced code;

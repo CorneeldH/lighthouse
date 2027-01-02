@@ -51,14 +51,7 @@ func checkProse(r *Repo, system *Doc, areas, parts []*Doc, add func(path string,
 	for _, d := range areas {
 		checkHeadingOrder(d, variants, add)
 	}
-	for _, d := range docs {
-		if d == system {
-			continue
-		}
-		if n := checkInvariants(r, d, variants[2], add); n > 0 {
-			notes = append(notes, fmt.Sprintf("%s: %d invariant(s) marked %s", d.Path, n, noTestYet))
-		}
-	}
+	notes = checkAllInvariants(r, docs, system, variants[2], add)
 	for _, d := range docs {
 		checkRepoPaths(r, d, variants[2], segs, add)
 		if err := checkDeadLinks(r, d, add); err != nil {
@@ -223,4 +216,18 @@ func checkDeadLinks(r *Repo, d *Doc, add func(string, int, string)) error {
 		add(d.Path, line, fmt.Sprintf("dead link %s", p.Target))
 	}
 	return nil
+}
+
+// checkAllInvariants checks the invariants of every doc but the system doc and returns the
+// (no test yet) notes.
+func checkAllInvariants(r *Repo, docs []*Doc, system *Doc, variants []string, add func(string, int, string)) (notes []string) {
+	for _, d := range docs {
+		if d == system {
+			continue
+		}
+		if n := checkInvariants(r, d, variants, add); n > 0 {
+			notes = append(notes, fmt.Sprintf("%s: %d invariant(s) marked %s", d.Path, n, noTestYet))
+		}
+	}
+	return notes
 }
