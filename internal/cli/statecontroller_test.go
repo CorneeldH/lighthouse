@@ -61,6 +61,19 @@ func choice(srv *forgetest.Server) (waitdate.AfterWeek, bool) {
 	return waitdate.CurrentAfterWeek(all)
 }
 
+// assertHandover checks the choice the tick would read (until weekEnd when it waits) and the one
+// status set.
+func assertHandover(t *testing.T, srv *forgetest.Server, wantWaits bool, option string) {
+	t.Helper()
+	w, waits := choice(srv)
+	if waits != wantWaits || waits && !w.Reset.Equal(weekEnd) {
+		t.Errorf("choice = %+v, %v; want waits %v until %v", w, waits, wantWaits, weekEnd)
+	}
+	if len(srv.StatusSets) != 1 || srv.StatusSets[0]["option"] != option {
+		t.Errorf("status sets = %v, want one %s", srv.StatusSets, option)
+	}
+}
+
 // Red when a mode sets the wrong status, forgets the marker, or leaves an earlier choice standing.
 func TestStateControllerOnBoard(t *testing.T) {
 	for _, tc := range []struct {
@@ -87,16 +100,10 @@ func TestStateControllerOnBoard(t *testing.T) {
 			if code != 0 {
 				t.Fatalf("exit %d, stderr %q", code, errOut)
 			}
-			w, waits := choice(srv)
-			if waits != tc.waits || waits && !w.Reset.Equal(weekEnd) {
-				t.Errorf("choice = %+v, %v; want waits %v until %v", w, waits, tc.waits, weekEnd)
-			}
 			if got := len(bodies(srv, 7)) - before; got != tc.added {
 				t.Errorf("%d new comments, want %d", got, tc.added)
 			}
-			if len(srv.StatusSets) != 1 || srv.StatusSets[0]["option"] != tc.option {
-				t.Errorf("status sets = %v, want one %s", srv.StatusSets, tc.option)
-			}
+			assertHandover(t, srv, tc.waits, tc.option)
 		})
 	}
 }

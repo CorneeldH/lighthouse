@@ -50,26 +50,36 @@ func newStateControllerCommand(e *inboxEnv, reset func() time.Time) *cobra.Comma
 				h.status = issuestate.ToDo
 			}
 			if afterWeek {
-				// A reset in the past is a stale cache from just before it: not known.
-				if at := reset(); at.After(time.Now()) {
-					h.reset = at
-				}
+				h.reset = aheadOrZero(reset())
 			}
-			if err := h.run(c.Context(), e); err != nil {
-				code := 1
-				var te *forge.TokenError
-				if errors.As(err, &te) {
-					code = 2
-				}
-				return &exitError{code: code, err: err}
-			}
-			return nil
+			return handoverExit(h.run(c.Context(), e))
 		},
 	}
 	cmd.Flags().BoolVar(&afterWeek, "after-week", false, "start nothing until the week window of Claude has reset")
 	cmd.Flags().BoolVar(&withdraw, "withdraw", false, "take the issue back: status To do")
 	cmd.MarkFlagsMutuallyExclusive("after-week", "withdraw")
 	return cmd
+}
+
+// aheadOrZero is at when it still lies ahead. A reset in the past is a stale cache from just
+// before it: not known, so zero.
+func aheadOrZero(at time.Time) time.Time {
+	if at.After(time.Now()) {
+		return at
+	}
+	return time.Time{}
+}
+
+// handoverExit gives err its exit code: 2 for a missing token, 1 for the rest.
+func handoverExit(err error) error {
+	if err == nil {
+		return nil
+	}
+	var te *forge.TokenError
+	if errors.As(err, &te) {
+		return &exitError{code: forgeExitUsage, err: err}
+	}
+	return &exitError{code: 1, err: err}
 }
 
 // handover is one call of `state controller`.
@@ -81,8 +91,7 @@ type handover struct {
 	out       io.Writer
 }
 
-// run checks everything first, then writes. The choice to wait is posted before the move to
-// Controller and taken back after a move, so no tick in between starts an issue that must wait.
+// run checks everything first, then writes.
 func (h handover) run(ctx context.Context, e *inboxEnv) error {
 	f, err := e.act.State.Forge(ctx)
 	if err != nil {
@@ -92,46 +101,56 @@ func (h handover) run(ctx context.Context, e *inboxEnv) error {
 	if err != nil {
 		return err
 	}
-	waiting := false
-	if !h.afterWeek { // a new choice replaces an earlier one by itself
-		if waiting, err = h.waiting(ctx, e, f); err != nil {
-			return err
-		}
-	}
 	if h.afterWeek {
-		if _, err := f.CreateComment(ctx, h.nr, waitdate.RenderAfterWeek(h.reset)+"\n\n"+afterWeekText(h.reset)); err != nil {
-			return err
+		err = h.comment(ctx, f, waitdate.RenderAfterWeek(h.reset), afterWeekText(h.reset))
+		if err == nil {
+			err = h.move(ctx, f, item, onBoard)
 		}
+	} else {
+		err = h.moveAndTakeBack(ctx, e, f, item, onBoard)
 	}
-	if !onBoard {
-		if item, err = f.AddToBoard(ctx, h.nr); err != nil {
-			return err
-		}
-	}
-	if err := f.SetStatus(ctx, item, h.status); err != nil {
+	if err != nil {
 		return err
-	}
-	if waiting {
-		if _, err := f.CreateComment(ctx, h.nr, waitdate.RenderAfterWeekOff()+"\n\n"+afterWeekOffText); err != nil {
-			return err
-		}
 	}
 	_, err = fmt.Fprintf(h.out, "controller: #%d %s%s\n", h.nr, h.status, h.suffix())
 	return err
 }
 
+// moveAndTakeBack moves the issue and then takes an earlier choice to wait back. run posts a new
+// choice before the move and this one comes after it, so no tick in between starts an issue that
+// must wait.
+func (h handover) moveAndTakeBack(ctx context.Context, e *inboxEnv, f forge.Forge, item forge.BoardItem, onBoard bool) error {
+	waiting, err := h.waiting(ctx, e, f)
+	if err != nil {
+		return err
+	}
+	if err := h.move(ctx, f, item, onBoard); err != nil || !waiting {
+		return err
+	}
+	return h.comment(ctx, f, waitdate.RenderAfterWeekOff(), afterWeekOffText)
+}
+
+// comment posts marker with text under it.
+func (h handover) comment(ctx context.Context, f forge.Forge, marker, text string) error {
+	_, err := f.CreateComment(ctx, h.nr, marker+"\n\n"+text)
+	return err
+}
+
+// move sets the status, adding the issue to the board first when it is not on it.
+func (h handover) move(ctx context.Context, f forge.Forge, item forge.BoardItem, onBoard bool) error {
+	if !onBoard {
+		var err error
+		if item, err = f.AddToBoard(ctx, h.nr); err != nil {
+			return err
+		}
+	}
+	return f.SetStatus(ctx, item, h.status)
+}
+
 // check refuses a login the tick does not trust, a closed issue and a move past an active blocker.
 func (h handover) check(ctx context.Context, e *inboxEnv, f forge.Forge) (item forge.BoardItem, onBoard bool, err error) {
-	login, err := e.act.Login(ctx)
-	if err != nil {
+	if err := requireTrustedLogin(ctx, e); err != nil {
 		return item, false, err
-	}
-	ok, err := e.act.Trusted(ctx, login)
-	if err != nil {
-		return item, false, err
-	}
-	if !ok {
-		return item, false, fmt.Errorf("token login %s is not trusted ([dispatch] answer_permissions)", login)
 	}
 	issue, err := f.Issue(ctx, h.nr)
 	if err != nil {
@@ -143,19 +162,36 @@ func (h handover) check(ctx context.Context, e *inboxEnv, f forge.Forge) (item f
 	if item, onBoard, err = f.IssueItem(ctx, h.nr); err != nil {
 		return item, onBoard, err
 	}
+	return item, onBoard, h.blockGate(ctx, f, item, onBoard)
+}
+
+// requireTrustedLogin fails unless the login of the token is in answer_permissions.
+func requireTrustedLogin(ctx context.Context, e *inboxEnv) error {
+	login, err := e.act.Login(ctx)
+	if err != nil {
+		return err
+	}
+	ok, err := e.act.Trusted(ctx, login)
+	if err == nil && !ok {
+		err = fmt.Errorf("token login %s is not trusted ([dispatch] answer_permissions)", login)
+	}
+	return err
+}
+
+// blockGate fails when an active blocker holds the issue back from the status.
+func (h handover) blockGate(ctx context.Context, f forge.Forge, item forge.BoardItem, onBoard bool) error {
+	var ok bool
 	var blockers []forge.Blocker
+	var err error
 	if onBoard {
 		ok, blockers, err = issuestate.MayMoveTo(ctx, f, item, h.status)
 	} else {
 		ok, blockers, err = h.mayMoveOffBoard(ctx, f)
 	}
-	if err != nil {
-		return item, onBoard, err
+	if err == nil && !ok {
+		err = fmt.Errorf("#%d stays put: blocked by %s", h.nr, issuestate.BlockerRefs(blockers, item.Repo))
 	}
-	if !ok {
-		return item, onBoard, fmt.Errorf("#%d stays put: blocked by %s", h.nr, issuestate.BlockerRefs(blockers, item.Repo))
-	}
-	return item, onBoard, nil
+	return err
 }
 
 // mayMoveOffBoard is issuestate.MayMoveTo for an issue without a board item: its blockers come
