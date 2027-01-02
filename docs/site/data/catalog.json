@@ -672,7 +672,7 @@
       "ref": {
         "path": "internal/scheduled/backlogsuggest"
       },
-      "what": "A scheduled job that has the judge place the backlog issues of each served repo in the open milestones, against the direction documents, and stores the suggestions for the Backlog tab.",
+      "what": "A scheduled job that has the judge place the backlog issues of each served repo in the open milestones, against the direction documents, and stores the suggestions for the backlog panel of the Milestones view.",
       "why": "Without it the backlog never gets a daily milestone suggestion, and placing issues stays manual."
     },
     {
