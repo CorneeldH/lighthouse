@@ -210,3 +210,30 @@ func TestGitCallsRefuseTransportHelpers(t *testing.T) {
 		t.Errorf("%s exists: the ext:: helper ran", pwn)
 	}
 }
+
+// Fails when a symlink in the middle of the path lets Ensure move a directory from outside
+// the checkout into the cache.
+func TestEnsureRefusesIntermediateSymlink(t *testing.T) {
+	victim := t.TempDir()
+	secret := filepath.Join(victim, "secret")
+	if err := os.MkdirAll(secret, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(secret, "policy.toml"), []byte("format = 1\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	repo, _ := sourceRepo(t)
+	if err := os.Symlink(victim, filepath.Join(repo, "a")); err != nil {
+		t.Skip(err)
+	}
+	git(t, repo, "add", ".")
+	git(t, repo, "commit", "--quiet", "-m", "link")
+	sha := git(t, repo, "rev-parse", "HEAD")
+	root := filepath.Join(t.TempDir(), "cache")
+	if _, err := Ensure(root, Source{URL: repo, Path: "a/secret"}, sha); err == nil {
+		t.Error("want error for a path through a symlink")
+	}
+	if _, err := os.Stat(filepath.Join(secret, "policy.toml")); err != nil {
+		t.Errorf("victim directory changed: %v", err)
+	}
+}

@@ -85,7 +85,8 @@ func checkout(dir, url, ref string) error {
 	for _, args := range [][]string{
 		{"init", "--quiet"},
 		{"fetch", "--quiet", "--depth", "1", "--", url, ref},
-		{"checkout", "--quiet", "FETCH_HEAD"},
+		// A symlink in the policy becomes a plain file, so no path can lead out of the checkout.
+		{"-c", "core.symlinks=false", "checkout", "--quiet", "FETCH_HEAD"},
 	} {
 		if _, err := runGit(dir, args...); err != nil {
 			return err
