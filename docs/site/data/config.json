@@ -617,6 +617,7 @@
                 "pack/core/skills/review-spec",
                 "internal/repoconfig/repoconfig.go",
                 "internal/direction/direction.go",
+                "internal/direction/read.go",
                 "internal/direction/refs.go",
                 "internal/initcmd/direction.go",
                 "internal/initcmd/uninstall.go"
