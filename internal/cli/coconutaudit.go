@@ -71,7 +71,8 @@ func newCoconutAuditCommandWith(open func(context.Context, string) (forge.Forge,
 }
 
 // writeCoconutText renders the report as text: the period, then one line per part with kind,
-// name, stand, ran, caught and proposal; "-" for an empty value. The number of candidates and the
+// name, stand, ran, caught, blocked, notices, duration in ms and proposal; "-" for an empty value.
+// An unmeasured ran is followed by its reason. The number of candidates and the
 // note of a part follow when it has them.
 func writeCoconutText(out io.Writer, rep coconut.Report) {
 	if rep.Unmeasured != "" {
@@ -80,8 +81,9 @@ func writeCoconutText(out io.Writer, rep coconut.Report) {
 	}
 	_, _ = fmt.Fprintf(out, "coconut audit since %s (%d measured days)\n", dayOf(rep.Since), rep.MeasuredDays)
 	for _, p := range rep.Parts {
-		_, _ = fmt.Fprintf(out, "%s  %s  %s  %s  %s  %s%s\n", p.Kind, p.Name, orDash(p.Stand),
-			measureText(p.Ran), measureText(p.Caught), orDash(p.Proposal), partSuffix(p))
+		_, _ = fmt.Fprintf(out, "%s  %s  %s  %s  %s  %s  %s  %s  %s%s\n", p.Kind, p.Name, orDash(p.Stand),
+			ranText(p.Ran), measureText(p.Caught), measureText(p.Blocked), measureText(p.Notices), measureText(p.Cost),
+			orDash(p.Proposal), partSuffix(p))
 	}
 }
 
@@ -95,6 +97,14 @@ func partSuffix(p coconut.Part) string {
 		suffix += "  (" + p.Note + ")"
 	}
 	return suffix
+}
+
+// ranText is measureText of m, with the reason when it has one.
+func ranText(m coconut.Measure) string {
+	if m.Unmeasured == "" {
+		return measureText(m)
+	}
+	return measureText(m) + " (" + m.Unmeasured + ")"
 }
 
 // measureText is the value of m, or "not measured" when it has none.

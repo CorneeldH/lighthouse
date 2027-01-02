@@ -10,6 +10,7 @@ import (
 
 	"github.com/CorneeldH/lighthouse/internal/coconut"
 	"github.com/CorneeldH/lighthouse/internal/levellog"
+	"github.com/CorneeldH/lighthouse/internal/levels"
 	"github.com/CorneeldH/lighthouse/internal/runs"
 	"github.com/CorneeldH/lighthouse/internal/store"
 	"github.com/CorneeldH/lighthouse/internal/telemetry/collect"
@@ -48,6 +49,22 @@ func foldedRuns(t *testing.T, db, root string) int {
 		t.Fatal(err)
 	}
 	return totals[loggedGate].Runs
+}
+
+// auditedRuns is how many runs of loggedGate the audit of the repository at root reports.
+func auditedRuns(t *testing.T, root string) int {
+	t.Helper()
+	rep, err := coconut.Build(root, coconut.Options{TranscriptDir: t.TempDir()}, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range rep.Parts {
+		if p.Name == loggedGate && p.Ran.Value != nil {
+			return *p.Ran.Value
+		}
+	}
+	t.Fatalf("no measured part %s in %+v", loggedGate, rep.Parts)
+	return 0
 }
 
 // putGateRuns writes one run line into the run directory of session sid.
@@ -106,7 +123,17 @@ func TestTickGateRunFailureIsOneLineAndNoFailure(t *testing.T) {
 func TestFoldThenBuildMatchesRepoKey(t *testing.T) {
 	r := newTCRig(t)
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	db, err := store.DefaultPath() // the audit reads the default database
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.db = db
 	addOrigin(t, r.repo)
+	in := &levels.Installed{
+		Level: "light", Since: "2026-03-01T10:00:00Z",
+		Components: map[string]levels.Stand{loggedGate: levels.StandOn},
+	}
+	r.write(filepath.Join(r.repo, levels.InstalledPath), string(in.Marshal()))
 	mrGit(t, r.repo, nil, "add", ".")
 	mrGit(t, r.repo, nil, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "-m", "x")
 	linked := filepath.Join(filepath.Dir(r.repo), "linked")
@@ -122,6 +149,9 @@ func TestFoldThenBuildMatchesRepoKey(t *testing.T) {
 	for _, root := range []string{r.repo, linked} {
 		if n := foldedRuns(t, r.db, root); n != 1 {
 			t.Errorf("folded runs of %s = %d, want 1", root, n)
+		}
+		if n := auditedRuns(t, root); n != 1 {
+			t.Errorf("audited runs of %s = %d, want 1", root, n)
 		}
 	}
 }

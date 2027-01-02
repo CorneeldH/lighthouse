@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -173,7 +174,7 @@ func TestCoconutAuditTextShowsCandidates(t *testing.T) {
 	}}
 	var out bytes.Buffer
 	writeCoconutText(&out, rep)
-	want := "section  evidence  -  5  2  -  2 candidates  (partial sample: 1 skipped)\n"
+	want := "section  evidence  -  5  2  not measured  not measured  not measured  -  2 candidates  (partial sample: 1 skipped)\n"
 	if !strings.Contains(out.String(), want) {
 		t.Errorf("want line %q in:\n%s", want, out.String())
 	}
@@ -273,14 +274,23 @@ func TestCoconutAuditText(t *testing.T) {
 	if code != 0 || errOut != "" {
 		t.Fatalf("code %d stderr %q", code, errOut)
 	}
+	const noRuns = "not measured (no gate runs recorded yet: the hook records from this version on)"
+	const off = "  off  not measured (off)  not measured  not measured  not measured  not measured  -\n"
 	for _, want := range []string{
-		"gate  md-link-check  log  not measured  1  -",
-		"gate  commit-test-gate  off  not measured  not measured  -",
-		"skill  skill:fix-pr  off  not measured  not measured  -",
-		"section  evidence  -  not measured  not measured  -",
-		"test  tests  -  not measured  not measured  -  (interactive sessions only: commits of controller runs are not recorded)",
+		"gate  md-link-check  log  " + noRuns + "  1  not measured  not measured  not measured  -\n",
+		"gate  commit-test-gate" + off,
+		"skill  skill:fix-pr" + off,
 	} {
-		if !strings.Contains(out, want+"\n") {
+		if !strings.Contains(out, want) {
+			t.Errorf("no line %q in:\n%s", want, out)
+		}
+	}
+	// The reason of a section depends on the machine, so only its shape is fixed.
+	for _, want := range []string{
+		`(?m)^section  evidence  -  not measured \(.+\)(  not measured){4}  -$`,
+		`(?m)^test  tests  -  not measured \(.+\)(  not measured){4}  -  \(interactive sessions only: commits of controller runs are not recorded\)$`,
+	} {
+		if !regexp.MustCompile(want).MatchString(out) {
 			t.Errorf("no line %q in:\n%s", want, out)
 		}
 	}
@@ -297,4 +307,65 @@ func TestCoconutAuditNotInstalled(t *testing.T) {
 	if code != 0 || errOut != "" || !strings.Contains(out, "not measured: lighthouse is not installed") {
 		t.Errorf("code %d out %q err %q", code, out, errOut)
 	}
+}
+
+// Class: cli-output. At risk: the text form dropping or crossing blocked, notices or duration, or
+// hiding why ran is not measured.
+func TestWriteCoconutTextShowsBlockedNoticesAndDuration(t *testing.T) {
+	rep := coconut.Report{Since: "2026-03-01T00:00:00Z", Parts: []coconut.Part{
+		{Kind: "gate", Name: "a", Stand: "on", Ran: coconut.Measure{Value: intp(9)}, Caught: coconut.Measure{Unmeasured: "x"},
+			Blocked: coconut.Measure{Value: intp(3)}, Notices: coconut.Measure{Value: intp(2)}, Cost: coconut.Measure{Value: intp(120)}},
+		{Kind: "gate", Name: "b", Stand: "on", Ran: coconut.Measure{Unmeasured: "why"}},
+	}}
+	var out bytes.Buffer
+	writeCoconutText(&out, rep)
+	for _, want := range []string{
+		"gate  a  on  9  not measured  3  2  120  -\n",
+		"gate  b  on  not measured (why)  not measured  not measured  not measured  not measured  -\n",
+	} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("want line %q in:\n%s", want, out.String())
+		}
+	}
+}
+
+// Class: cli-output. At risk: the command not reading the gate runs, or --json dropping a field.
+func TestCoconutAuditJSONGateRuns(t *testing.T) {
+	root := historyRoot(t)
+	path, err := store.DefaultPath()
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err := store.Open(context.Background(), path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	run := levellog.RunEntry{Gate: "md-link-check", At: time.Now(), DurationMS: 5, Outcome: levellog.OutcomeNotice}
+	if err := s.RecordGateRuns(context.Background(), coconut.RepoKey(context.Background(), root), []levellog.RunEntry{run}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	out, _, code := runCoconutAudit(t, auditJSONArgs(t)...)
+	if code != 0 {
+		t.Fatalf("code %d", code)
+	}
+	var rep struct {
+		Parts []coconut.Part `json:"parts"`
+	}
+	if err := json.Unmarshal([]byte(out), &rep); err != nil {
+		t.Fatalf("not JSON: %v\n%s", err, out)
+	}
+	for _, p := range rep.Parts {
+		if p.Name != run.Gate {
+			continue
+		}
+		got := []string{measureText(p.Ran), measureText(p.Blocked), measureText(p.Notices), measureText(p.Cost), p.CostUnit}
+		if want := "1 0 1 5 ms"; strings.Join(got, " ") != want {
+			t.Errorf("ran blocked notices cost unit = %v, want %s", got, want)
+		}
+		return
+	}
+	t.Fatalf("no part %s in %s", run.Gate, out)
 }

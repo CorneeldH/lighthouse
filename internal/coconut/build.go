@@ -37,7 +37,10 @@ func Build(root string, opts Options, now time.Time) (Report, error) {
 			return Report{}, err
 		}
 		in.Sections = sectionSamples(opts, root, parseTime(lr.Since), now)
-		in.Tests = testHistory(contextOf(opts), root, historySince(opts.Since, lr.Since))
+		from := historySince(opts.Since, lr.Since)
+		in.Tests = testHistory(contextOf(opts), root, from)
+		in.Recorded = recordedGates()
+		in.GateRuns, in.GateRunsUnmeasured = gateRuns(contextOf(opts), root, from)
 	}
 	return Assess(in, opts.Since, now), nil
 }
