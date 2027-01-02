@@ -1,5 +1,5 @@
 import { ListOrdered } from 'lucide-react'
-import { type JSX, useEffect, useMemo, useState } from 'react'
+import { type JSX, type KeyboardEvent as ReactKeyboardEvent, useEffect, useMemo, useState } from 'react'
 import { EmptyState } from '@/components/EmptyState'
 import { Panel } from '@/components/Panel'
 import { SourceNotices } from '@/components/SourceNotices'
@@ -22,6 +22,7 @@ import type { Highlight } from '@/lib/priorities/highlight'
 import { planMove } from '@/lib/priorities/moves'
 import { assignColors, NO_MILESTONE_COLOR } from '@/lib/priorities/palette'
 import { loadPrefs, savePrefs, type ViewId } from '@/lib/priorities/prefs'
+import { usePq } from '@/lib/priorities/searchParam'
 import { useRepoFilter } from '@/lib/repoFilter'
 import { DepsView } from './DepsView'
 import { MilestonesView } from './MilestonesView'
@@ -39,6 +40,15 @@ export function PrioritiesTab(): JSX.Element {
   const { data, error, isPending } = usePriorities(hidden)
   // A passing look, like the lit chain of the graph: it outlives a change of view, not of page.
   const [highlight, setHighlight] = useState<Highlight | null>(null)
+  // The search term, in the address (pq), not in the prefs: it outlives a change of view and a reload.
+  const [pqRaw, setPq] = usePq()
+  // Escape in the field clears a term first and marks the key as handled; in an empty field it
+  // passes, so the listener below drops the legend choice with the same key.
+  const searchEscape = (e: ReactKeyboardEvent) => {
+    if (pqRaw === '') return
+    e.preventDefault()
+    setPq('')
+  }
   // On window, after every listener on document: an open menu or a lit chain takes Escape first and
   // marks it as handled. Status shows no legend, so Escape there leaves the hidden choice alone.
   useEffect(() => {
@@ -192,6 +202,9 @@ export function PrioritiesTab(): JSX.Element {
               waitsSelected={waitsSelected}
               onToggleWaits={toggleWaits}
               onAllWaits={(on) => storeWaits(new Set(on ? WAIT_ORDER : []))}
+              search={pqRaw}
+              onSearch={setPq}
+              onSearchEscape={searchEscape}
             />
             <SourceNotices sources={sources} requested={selected} />
             {ranks.error !== null && (

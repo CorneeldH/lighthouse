@@ -84,6 +84,7 @@ afterEach(() => {
   vi.unstubAllGlobals()
   vi.restoreAllMocks()
   window.location.hash = ''
+  history.replaceState(null, '', '/')
 })
 
 describe('PrioritiesTab', () => {
@@ -1001,5 +1002,60 @@ describe('PrioritiesTab', () => {
       fireEvent.click(chips().getByRole('button', { name: 'Without milestone' }))
       expect(depsCount()).toBe('1')
     })
+  })
+})
+
+describe('PrioritiesTab search', () => {
+  const field = () => screen.getByRole('searchbox', { name: 'Search' }) as HTMLInputElement
+  const legendButton = (name: string) => within(screen.getByRole('list', { name: 'Legend' })).getByRole('button', { name })
+  const type = (value: string) => fireEvent.change(field(), { target: { value } })
+
+  async function open(url = '/') {
+    history.replaceState(null, '', url)
+    stub(() => json(PRIORITIES))
+    renderTab()
+    await screen.findByTestId('view-deps')
+  }
+
+  it('starts from pq in the address, keeps it out of localStorage and writes a new term back', async () => {
+    await open('/?pq=t3&x=1#priorities')
+    expect(field().value).toBe('t3')
+    type('t2')
+    expect(window.location.search).toBe('?pq=t2&x=1')
+    expect(window.location.hash).toBe('#priorities')
+    fireEvent.click(screen.getByRole('button', { name: /^Milestones/ }))
+    const stored = Object.keys(localStorage).map((k) => localStorage.getItem(k) ?? '')
+    expect(stored.some((v) => v.includes('t2') || v.includes('pq'))).toBe(false)
+  })
+
+  it('keeps the term through a remount from the address', async () => {
+    await open()
+    type('t1')
+    cleanup()
+    stub(() => json(PRIORITIES))
+    renderTab()
+    await screen.findByTestId('view-deps')
+    expect(field().value).toBe('t1')
+  })
+
+  it('clears the term on the first Escape and the legend choice on the second, both in the field', async () => {
+    await open()
+    fireEvent.click(legendButton('to do'))
+    type('t1')
+    expect(fireEvent.keyDown(field(), { key: 'Escape' })).toBe(false)
+    expect(field().value).toBe('')
+    expect(legendButton('to do').getAttribute('aria-pressed')).toBe('true')
+    expect(window.location.search).toBe('')
+    // The field is empty now: it leaves Escape unhandled, so the legend listener takes it.
+    expect(fireEvent.keyDown(field(), { key: 'Escape' })).toBe(true)
+    expect(legendButton('to do').getAttribute('aria-pressed')).toBe('false')
+  })
+
+  it('clears the term on Escape on Status too, where no legend shows', async () => {
+    await open()
+    fireEvent.click(screen.getByRole('button', { name: /^Status/ }))
+    type('t1')
+    fireEvent.keyDown(field(), { key: 'Escape' })
+    expect(field().value).toBe('')
   })
 })
