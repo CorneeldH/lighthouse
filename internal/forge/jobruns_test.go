@@ -76,6 +76,7 @@ func ghRun(id int, branch, event, sha string) map[string]any {
 // ofWorkflow makes run a run of the workflow with this id; without it the id is 0.
 func ofWorkflow(id int, run map[string]any) map[string]any {
 	run["workflow_id"] = id
+	run["path"] = fmt.Sprintf(".github/workflows/w%d.yml@main", id)
 	return run
 }
 
@@ -295,6 +296,57 @@ func TestGitHubJobRunsBusyWorkflowDoesNotHideAnother(t *testing.T) {
 	}
 	if len(got) != 4 || got[3].Name != jobTest {
 		t.Errorf("JobRuns = %+v, want 3 roadmap samples and the test job", got)
+	}
+}
+
+// Classification: fails when a job that most runs skip is missed because the other jobs are full, or
+// when a job of one workflow takes the samples of a job with the same name in another.
+func TestGitHubJobRunsConditionalAndSameNamedJobs(t *testing.T) {
+	var runs []map[string]any
+	jobs := map[int][]map[string]any{}
+	for i := 1; i <= 4; i++ {
+		runs = append(runs, ofWorkflow(7, ghRun(i, brMain, evPush, "s")))
+		jobs[i] = []map[string]any{ghJob(i, "web", tStart, tEnd30), ghJob(i+50, jobTest, tStart, tStart)}
+	}
+	jobs[4][1] = ghJob(54, jobTest, tStart, tEnd9)
+	runs = append(runs, ofWorkflow(8, ghRun(9, brMain, evPush, "s")))
+	jobs[9] = []map[string]any{ghJob(90, "web", tStart, tEnd4)}
+	got, err := jobRunsServer(t, runs, jobs, nil).JobRuns(context.Background(), brMain, "", 3)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var found []string
+	for _, j := range got {
+		found = append(found, fmt.Sprintf("%s %s %s", j.Workflow, j.Name, j.Duration))
+	}
+	want := []string{"w7.yml web 30s", "w7.yml web 30s", "w7.yml web 30s", "w7.yml test 9h0m0s", "w8.yml web 4m0s"}
+	if !slices.Equal(found, want) {
+		t.Errorf("JobRuns = %q, want %q", found, want)
+	}
+}
+
+// Classification: fails when only the first page of the jobs of a run is read.
+func TestGitHubJobRunsReadsEveryPageOfJobs(t *testing.T) {
+	var srv *httptest.Server
+	mux := http.NewServeMux()
+	mux.HandleFunc(routeRuns, func(w http.ResponseWriter, r *http.Request) {
+		writeTestJSON(t, w, map[string]any{kRuns: []map[string]any{ghRun(1, brMain, evPush, "s")}})
+	})
+	mux.HandleFunc(routeJobs, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("page") == "2" {
+			writeTestJSON(t, w, map[string]any{kJobs: []map[string]any{ghJob(2, jobTest, tStart, tEnd3)}})
+			return
+		}
+		w.Header().Set("Link", fmt.Sprintf(`<%s/repos/o/r/actions/runs/1/jobs?page=2>; rel="next"`, srv.URL))
+		writeTestJSON(t, w, map[string]any{kJobs: []map[string]any{ghJob(1, "lint", tStart, tEnd30)}})
+	})
+	srv = httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+	c := New("o/r", tokenX)
+	c.BaseURL = srv.URL
+	got, err := c.JobRuns(context.Background(), brMain, "", 3)
+	if err != nil || len(got) != 2 || got[1].Name != jobTest {
+		t.Errorf("JobRuns = %+v, %v; want lint and the test job of page 2", got, err)
 	}
 }
 
