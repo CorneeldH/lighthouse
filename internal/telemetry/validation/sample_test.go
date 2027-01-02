@@ -61,10 +61,7 @@ func draw(t *testing.T, db *sql.DB, repo string, perClass int, randSeed int64) S
 }
 
 func numbers(prs []PR) []int {
-	var out []int
-	for _, p := range prs {
-		out = append(out, p.PR)
-	}
+	out := order(prs)
 	slices.Sort(out)
 	return out
 }
@@ -242,5 +239,42 @@ func TestSampleRepoIgnoresCase(t *testing.T) {
 	s, err := Load(context.Background(), db, "owner/repo", DefaultSample)
 	if err != nil || len(s.PRs) != 2 {
 		t.Fatalf("Load = %d PRs, %v; want 2", len(s.PRs), err)
+	}
+}
+
+func order(prs []PR) []int {
+	var out []int
+	for _, p := range prs {
+		out = append(out, p.PR)
+	}
+	return out
+}
+
+// The draw order is the ascending SHA-256 of "<seed>:<repo in lowercase>:<pr>";
+// the orders below are computed outside this package.
+func TestDrawOrderHashesSeedRepoAndPR(t *testing.T) {
+	db := openDB(t)
+	seed(t, db, "o/r", 1, 6, telemetry.RecoveryNone)
+	seed(t, db, "O/B", 1, 6, telemetry.RecoveryNone)
+	if got, want := order(draw(t, db, "o/r", 15, 7).PRs), []int{3, 2, 5, 6, 1, 4}; !slices.Equal(got, want) {
+		t.Errorf("o/r order = %v, want %v", got, want)
+	}
+	if got, want := order(draw(t, db, "O/B", 15, 7).PRs), []int{1, 4, 3, 6, 5, 2}; !slices.Equal(got, want) {
+		t.Errorf("O/B order = %v, want %v", got, want)
+	}
+}
+
+func TestDrawTakesPROfTwoIssuesOnce(t *testing.T) {
+	db := openDB(t)
+	seed(t, db, "o/r", 1, 1, telemetry.RecoveryNone)
+	_, _, err := telemetry.RecordRecovery(context.Background(), db, telemetry.RecoveryRecord{
+		Origin: telemetry.Origin{Source: "recovery", SourceID: "other", RecordedAt: now},
+		Repo:   "o/r", Issue: 2, Recovery: telemetry.Recovery{PR: 1, MergedAt: base, Status: telemetry.RecoveryNone},
+	})
+	if err != nil {
+		t.Fatalf("RecordRecovery: %v", err)
+	}
+	if got := order(draw(t, db, "o/r", 15, 7).PRs); !slices.Equal(got, []int{1}) {
+		t.Errorf("PRs = %v, want [1]", got)
 	}
 }

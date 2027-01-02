@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 )
 
@@ -129,11 +130,12 @@ func topUp(ctx context.Context, tx *sql.Tx, s Sample, population []PR, perClass 
 		stored[p.PR] = true
 		held[p.Recovered]++
 	}
-	sortByHash(population, s.Seed)
+	sortByHash(population, s.Seed, s.Repo)
 	for _, p := range population {
 		if stored[p.PR] || held[p.Recovered] >= perClass || p.MergedAt.After(s.Cutoff) {
 			continue
 		}
+		stored[p.PR] = true
 		held[p.Recovered]++
 		route := sql.NullString{String: p.Route, Valid: p.Route != ""}
 		if _, err := tx.ExecContext(ctx, `INSERT INTO recovery_sample_prs
@@ -168,7 +170,7 @@ func load(ctx context.Context, tx *sql.Tx, repo, name string) (Sample, error) {
 	if err != nil {
 		return Sample{}, err
 	}
-	sortByHash(s.PRs, s.Seed)
+	sortByHash(s.PRs, s.Seed, s.Repo)
 	return s, nil
 }
 
@@ -199,10 +201,12 @@ func queryPRs(ctx context.Context, tx *sql.Tx, query string, args ...any) ([]PR,
 	return out, nil
 }
 
-// sortByHash orders prs by a hash of seed and PR number: a random order that
-// the same seed gives again on another machine.
-func sortByHash(prs []PR, seed int64) {
-	key := func(pr int) [sha256.Size]byte { return sha256.Sum256(fmt.Appendf(nil, "%d:%d", seed, pr)) }
+// sortByHash orders prs by a hash of seed, repo and PR number: a random order
+// that the same seed gives again on another machine, and another one per repo.
+// The repo is hashed in lowercase: slugs compare case-insensitively.
+func sortByHash(prs []PR, seed int64, repo string) {
+	repo = strings.ToLower(repo)
+	key := func(pr int) [sha256.Size]byte { return sha256.Sum256(fmt.Appendf(nil, "%d:%s:%d", seed, repo, pr)) }
 	slices.SortFunc(prs, func(a, b PR) int {
 		ka, kb := key(a.PR), key(b.PR)
 		return bytes.Compare(ka[:], kb[:])
