@@ -24,6 +24,7 @@ const (
 	psNotLast    = "step not recognised: call is not the last statement of the script"
 	psNotDirect  = "step not recognised: the linter is named but not called directly"
 	psNotPlaced  = "step not recognised: script not placeable"
+	psRedefined  = "step not recognised: another statement names the linter and can redefine or configure the call"
 	psNotLiteral = " value not literal"
 	psFlagPrefix = "CI flag "
 
@@ -488,18 +489,64 @@ func psScriptCalls(src string) []psFound {
 		}
 		return nil
 	}
-	stmts := psStatements(toks)
-	last, trap := psLastTop(stmts), psHasTrap(stmts)
+	return psStmtsCalls(psStatements(toks))
+}
+
+// psPlace is what the script around a statement tells about the statement's place.
+type psPlace struct {
+	last, trap, exitBefore bool
+}
+
+// psStmtsCalls finds the calls in the statements of one script. When a statement other than a
+// call names the linter (a function or alias of that name, $PSDefaultParameterValues), no call
+// in the script counts: it can redefine or configure the call.
+func psStmtsCalls(stmts []psStmt) []psFound {
+	last, trap, exitAt := psLastTop(stmts), psHasTrap(stmts), psFirstExit(stmts)
 	var out []psFound
+	named := false
 	for i, st := range stmts {
-		if f, ok := psStmtCall(st); ok {
-			if f.reason == "" {
-				f.reason = psPlaceGate(st, i == last, trap)
-			}
-			out = append(out, f)
+		f, ok := psStmtCall(st)
+		if !ok {
+			continue
 		}
+		named = named || f.reason == psNotDirect
+		if f.reason == "" {
+			f.reason = psPlaceGate(st, psPlace{last: i == last, trap: trap, exitBefore: exitAt >= 0 && exitAt < i})
+		}
+		out = append(out, f)
+	}
+	if named {
+		psTaint(out)
 	}
 	return out
+}
+
+func psTaint(found []psFound) {
+	for i := range found {
+		if found[i].reason == "" {
+			found[i].reason = psRedefined
+		}
+	}
+}
+
+// psExitWords end the script wherever they run; psLoopWords end it at the top level.
+var (
+	psExitWords = map[string]bool{"exit": true, "return": true}
+	psLoopWords = map[string]bool{"break": true, "continue": true}
+)
+
+// psFirstExit returns the index of the first statement that can end the script early, or -1.
+func psFirstExit(stmts []psStmt) int {
+	for i, st := range stmts {
+		if len(st.cmds) == 0 {
+			continue
+		}
+		w := strings.ToLower(st.cmds[0][0].text)
+		if psExitWords[w] || !st.nested && psLoopWords[w] {
+			return i
+		}
+	}
+	return -1
 }
 
 // psStmtCall finds the call in one statement: a command whose word is Invoke-ScriptAnalyzer or
@@ -525,9 +572,9 @@ func psIsCallWord(w psTok) bool {
 }
 
 // psPlaceGate returns why a call at this statement cannot carry its exit status to the step, or "".
-func psPlaceGate(st psStmt, last, trap bool) string {
+func psPlaceGate(st psStmt, at psPlace) string {
 	switch {
-	case trap:
+	case at.trap:
 		return "step not recognised: trap can change the exit status"
 	case st.nested:
 		return "step not recognised: call inside a { } block"
@@ -539,7 +586,9 @@ func psPlaceGate(st psStmt, last, trap bool) string {
 		return "step not recognised: call runs in the background"
 	case st.block:
 		return "step not recognised: { } block in the call"
-	case !last:
+	case at.exitBefore:
+		return "step not recognised: exit or return before the call can skip it"
+	case !at.last:
 		return psNotLast
 	}
 	return ""
@@ -828,6 +877,9 @@ func psIsSwitch(name string, params map[string]bool) bool {
 // psArgs parses the arguments of a call into parameters; a positional value is skipped. An
 // unknown or ambiguous parameter is the reason the call is not recognised.
 func psArgs(toks []psTok, params map[string]bool) ([]psArg, string) {
+	if why := psSplat(toks); why != "" {
+		return nil, why
+	}
 	var out []psArg
 	for i := 0; i < len(toks); i++ {
 		raw, inline, isParam := psParamTok(toks[i])
@@ -845,6 +897,16 @@ func psArgs(toks []psTok, params map[string]bool) ([]psArg, string) {
 		out = append(out, a)
 	}
 	return out, ""
+}
+
+// psSplat returns why a splatted argument (@name) hides what the call is given, or "".
+func psSplat(toks []psTok) string {
+	for _, t := range toks {
+		if !t.op && !t.quoted && !t.group && strings.HasPrefix(t.text, "@") {
+			return "step not recognised: splatted arguments (" + t.text + ") not placeable"
+		}
+	}
+	return ""
 }
 
 // psValues reads a parameter value from toks[j]: one element, or a comma list of them, after an

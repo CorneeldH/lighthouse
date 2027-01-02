@@ -94,6 +94,15 @@ func TestPsCallsVerdicts(t *testing.T) {
 		{"repo script rules as an array", psStep("& ./"+psRepo+" -Path x.ps1 -Rules "+psAllRules()+" -Version 1.23.0", psShellKey), Unrecognised, "-Rules"},
 		{"repo script without rules", psStep("pwsh -File " + psRepo + " -Path x.ps1 -Version 1.23.0"), Unrecognised, "-Rules"},
 
+		{"splat", psStep("$p = @{ ExcludeRule = 'PSAvoidUsingInvokeExpression' }\nInvoke-ScriptAnalyzer -Path . @p -EnableExit", psShellKey), Unrecognised, "splat"},
+		{"splat as a value", psStep("Invoke-ScriptAnalyzer -Path @p -EnableExit", psShellKey), Unrecognised, "splat"},
+		{"exit before", psStep("exit 0\n"+psCall, psShellKey), Unrecognised, "exit or return"},
+		{"return before", psStep("Write-Host x; return\n"+psCall, psShellKey), Unrecognised, "exit or return"},
+		{"exit inside if before", psStep("if ($env:SKIP) { exit 0 }\n"+psCall, psShellKey), Unrecognised, "exit or return"},
+		{"break at the top before", psStep("break\n"+psCall, psShellKey), Unrecognised, "exit or return"},
+		{"exit inside -Command", psStep(`pwsh -c "exit 0; ` + psCall + `"`), Unrecognised, "exit or return"},
+		{"mentions in output and comments are harmless", psStep("Write-Host 'Invoke-ScriptAnalyzer'\n# Invoke-ScriptAnalyzer\n"+psCall, psShellKey), Valid, ""},
+
 		{"exclude rule", psStep(psCall+" -ExcludeRule PSAvoidUsingInvokeExpression", psShellKey), Narrowed, "PSAvoidUsingInvokeExpression"},
 		{"exclude rule by wildcard", psStep(psCall+" -ExcludeRule psavoid*", psShellKey), Narrowed, "PSAvoidUsingInvokeExpression"},
 		{"exclude rule abbreviated", psStep(psCall+" -Exclude PSAvoidUsingEmptyCatchBlock", psShellKey), Narrowed, "PSAvoidUsingEmptyCatchBlock"},
@@ -128,6 +137,26 @@ func checkPsVerdict(t *testing.T, got Call, want Verdict, part string) {
 		t.Fatalf("reason %q, want it to contain %q", got.Reason, part)
 	case want == Unrecognised && !strings.Contains(got.Reason, "-EnableExit"):
 		t.Fatalf("reason %q does not name -EnableExit", got.Reason)
+	}
+}
+
+// A statement that names the linter without calling it can redefine or configure the call: no
+// call in that script counts, so wiredCall finds no valid one.
+func TestPsCallsRedefinedNeverValid(t *testing.T) {
+	for name, step := range map[string]string{
+		"function":        psStep("function Invoke-ScriptAnalyzer { }\n"+psCall, psShellKey),
+		"alias":           psStep("Set-Alias Invoke-ScriptAnalyzer Write-Output\n"+psCall, psShellKey),
+		"default values":  psStep("$PSDefaultParameterValues['Invoke-ScriptAnalyzer:ExcludeRule'] = 'PSAvoidUsingInvokeExpression'\n"+psCall, psShellKey),
+		"inside -Command": psStep(`pwsh -c "Set-Alias Invoke-ScriptAnalyzer Write-Output; ` + psCall + `"`),
+	} {
+		t.Run(name, func(t *testing.T) {
+			calls, _ := psCalls(psStepsOf(t, step), psFloor)
+			if len(calls) != 2 {
+				t.Fatalf("want the mention and the call, got %+v", calls)
+			}
+			checkPsVerdict(t, calls[0], Unrecognised, "not called directly")
+			checkPsVerdict(t, calls[1], Unrecognised, "redefine")
+		})
 	}
 }
 
