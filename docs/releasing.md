@@ -46,9 +46,8 @@ when it stamps the build, and the binary reports `dev` instead of the version.
 ```text
 main ──merge──merge──merge──(milestone closed)──merge──merge──…
         │      │      │            │
-     dev.1  dev.2  dev.3           └─ release/v0.28 ── rc.1 ──(7 days)── release PR ──merge── v0.28.0
-                                                         │
-                                       fix: PR on main, cherry-pick PR to release/v0.28 ── rc.2 (clock restarts)
+   dev.1  dev.2  dev.3           └─ release/v0.28 ── rc.1 ──(7 days)── release PR ──merge──
+   v0.28.0 │ fix: PR on main, cherry-pick PR to release/v0.28 ── rc.2 (clock restarts)
 ```
 
 1. **Dev build.** A push to `main` that adds at least one fragment of type `added`, `changed`,
@@ -125,13 +124,13 @@ follows with #1307; until then the fragment is `fixed`. Only the latest release 
 5. **Merge.** Merge the PR from the private fork into `main` with a `fixed` fragment (see
    [Changelog fragments](#changelog-fragments)). Check first with
    `gh api repos/{owner}/{repo}/rulesets` that the rules of `main` allow that merge.
-   Word the fragment and the PR without disclosing the vulnerability until the advisory is published. A fix that is
-   not urgent skips steps 6 and 7: it goes out with the next milestone release, the advisory stays
-   a draft until then, and you continue at step 8 after that release.
+   Word the fragment and the PR without disclosing the vulnerability until the advisory is
+   published. A fix that is not urgent skips steps 6 and 7: it goes out with the next milestone
+   release, the advisory stays a draft until then, and you continue at step 8 after that release.
 6. **Urgent: patch.** Open a cherry-pick PR to `release/vX.Y` of the latest release, as in
    [A critical fix](#a-critical-fix), step 2, with the fragment. After that merge the train
-   opens the patch release PR with no seven days of waiting, on its hourly run. The dispatch brings it
-   forward:
+   opens the patch release PR with no seven days of waiting, on its hourly run. The dispatch
+   brings it forward:
    `gh workflow run release-train.yml -f action=reconcile -f branch=release/vX.Y`. It opens the
    PR only when the branch has a commit the last release tag lacks and a fragment of a releasable
    type that no release shipped yet.
