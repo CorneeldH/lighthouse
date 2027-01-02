@@ -168,6 +168,17 @@ func TestScheduleJobMeasureRecovery(t *testing.T) {
 	}
 }
 
+func TestScheduleJobBacklogSuggest(t *testing.T) {
+	// Fails if backlog-suggest is missing from scheduleJobs: its schedule would not load.
+	r, err := Load(write(t, "[forge]\nrepo = \"o/r\"\n[[schedule]]\nname = \"backlog\"\njob = \"backlog-suggest\"\ncron = \"0 4 * * *\"\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s := r.Schedules[0]; s.Job != "backlog-suggest" {
+		t.Errorf("schedule = %+v", s)
+	}
+}
+
 func TestSchedulesAcceptDependabotRepair(t *testing.T) {
 	// Fails if dependabot-repair is missing from scheduleJobs: its schedule would not load.
 	r, err := Load(write(t, "[forge]\nrepo = \"o/r\"\n[[schedule]]\nname = \"dependabot-repair\"\njob = \"dependabot-repair\"\ncron = \"0 6 * * 2\"\n"))

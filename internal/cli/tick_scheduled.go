@@ -17,6 +17,7 @@ import (
 	"github.com/CorneeldH/lighthouse/internal/runs"
 	"github.com/CorneeldH/lighthouse/internal/scheduled"
 	_ "github.com/CorneeldH/lighthouse/internal/scheduled/archscan"         // registers job architecture-scan
+	_ "github.com/CorneeldH/lighthouse/internal/scheduled/backlogsuggest"   // registers job backlog-suggest
 	_ "github.com/CorneeldH/lighthouse/internal/scheduled/citestduration"   // registers job ci-test-duration
 	_ "github.com/CorneeldH/lighthouse/internal/scheduled/coconutaudit"     // registers job coconut-audit
 	_ "github.com/CorneeldH/lighthouse/internal/scheduled/dependabotrepair" // registers job dependabot-repair
