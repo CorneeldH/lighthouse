@@ -97,7 +97,7 @@ func sessionScores(repo, key, subject string, root agentsview.Session, now time.
 	return out
 }
 
-// scoreSourceID is <repo-slug>:<session>:<name>:<dimension>, one per record (docs/scores.md).
+// scoreSourceID is <repo-slug>:<session>:<name>:<dimension>, one per record.
 func scoreSourceID(repo, key, name, dim string) string {
 	return repo + ":" + key + ":" + name + ":" + dim
 }
