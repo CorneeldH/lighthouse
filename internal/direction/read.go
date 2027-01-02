@@ -223,31 +223,55 @@ func (d doc) list(v *vocab, key string, numbered, target bool) []Item {
 }
 
 // stripComments blanks every <!-- ... --> of lines, also across lines, the way readDoc blanks
-// fenced code: line numbers stay the same.
+// fenced code: line numbers stay the same. A "<!--" inside a code span is text, not a comment.
 func stripComments(lines []string) []string {
-	out := make([]string, len(lines))
-	open := false
-	for i, l := range lines {
-		var b strings.Builder
-		for l != "" {
-			if open {
-				end := strings.Index(l, "-->")
-				if end < 0 {
-					l = ""
-					break
-				}
-				l, open = l[end+3:], false
-				continue
-			}
-			start := strings.Index(l, "<!--")
-			if start < 0 {
-				b.WriteString(l)
-				break
-			}
-			b.WriteString(l[:start])
-			l, open = l[start+4:], true
+	rest := strings.Join(lines, "\n")
+	var b strings.Builder
+	for rest != "" {
+		i := strings.IndexAny(rest, "`<")
+		if i < 0 {
+			break
 		}
-		out[i] = b.String()
+		b.WriteString(rest[:i])
+		rest = rest[i:]
+		n := codeSpanLen(rest)
+		if n == 0 && strings.HasPrefix(rest, "<!--") {
+			body, after, _ := strings.Cut(rest[4:], "-->")
+			b.WriteString(strings.Repeat("\n", strings.Count(body, "\n")))
+			rest = after
+			continue
+		}
+		n = max(n, 1)
+		b.WriteString(rest[:n])
+		rest = rest[n:]
 	}
-	return out
+	b.WriteString(rest)
+	return strings.Split(b.String(), "\n")
+}
+
+var blankLine = regexp.MustCompile(`\n[ \t\r]*\n`)
+
+// codeSpanLen is the length of the code span that s starts with; for backticks without a closing
+// run of the same length in the paragraph it is the length of those backticks, else 0.
+func codeSpanLen(s string) int {
+	open := len(s) - len(strings.TrimLeft(s, "`"))
+	if open == 0 {
+		return 0
+	}
+	para := s
+	if loc := blankLine.FindStringIndex(s); loc != nil {
+		para = s[:loc[0]]
+	}
+	for i := open; i < len(para); {
+		if para[i] != '`' {
+			i++
+			continue
+		}
+		run := len(para[i:]) - len(strings.TrimLeft(para[i:], "`"))
+		i += run
+		if run == open {
+			return i
+		}
+	}
+	return open
 }

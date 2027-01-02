@@ -286,6 +286,30 @@ func TestStripComments(t *testing.T) {
 	}
 }
 
+// Classification: unit; guards that a "<!--" in an inline code span opens no comment, also when
+// the span wraps, and that a lone backtick hides no real comment.
+func TestStripCommentsCodeSpan(t *testing.T) {
+	got := stripComments([]string{"a `<!--` b <!-- c --> d", "``x ` <!--`` e", "`f", "<!--` g", "", "h ` i <!-- j --> k"})
+	want := []string{"a `<!--` b  d", "``x ` <!--`` e", "`f", "<!--` g", "", "h ` i  k"}
+	if strings.Join(got, "|") != strings.Join(want, "|") {
+		t.Errorf("got %q, want %q", got, want)
+	}
+}
+
+// Classification: unit; guards that a crux naming "<!--" in code keeps its text and the sections
+// after it. A reader that takes it for an open comment blanks the rest of the file.
+func TestReadCommentOpenerInCode(t *testing.T) {
+	area := "# core\n\n## Crux\n\nKeep `<!-- lighthouse` markers.\n\n```\n<!-- fenced\n```\n\n## Guiding policy\n\n- beleid\n"
+	d := readFixture(t, map[string]string{coreAreaFile: area})
+	core := d.Areas[0]
+	if want := "Keep `<!-- lighthouse` markers."; core.Crux.Text != want {
+		t.Errorf("Crux = %q, want %q", core.Crux.Text, want)
+	}
+	if want := []Item{{Text: "beleid", Line: 13}}; !reflect.DeepEqual(core.Policy, want) {
+		t.Errorf("Policy = %+v, want %+v", core.Policy, want)
+	}
+}
+
 // Classification: unit; guards that a strict-config error (invalid schedule) is no Read error.
 func TestReadLenientConfig(t *testing.T) {
 	d := readFixture(t, map[string]string{readTOMLFile: validTOML + "\n[[schedule]]\nname = 5\n"})
