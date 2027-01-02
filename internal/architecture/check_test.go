@@ -289,6 +289,9 @@ func TestCheckTooLong(t *testing.T) {
 			if !strings.Contains(got[0], "300") {
 				t.Errorf("limit missing: %q", got[0])
 			}
+			if !strings.Contains(got[0], "the limit is 300: shorten the doc or split it by topic (see docs/levende-docs.md)") {
+				t.Errorf("advice missing: %q", got[0])
+			}
 		})
 	}
 }
@@ -320,6 +323,9 @@ func TestCheckTooLongCore(t *testing.T) {
 			wantFindings(t, got, [2]string{"docs/architecture/core.md:1", "401"})
 			if !strings.Contains(got[0], "400") {
 				t.Errorf("limit missing: %q", got[0])
+			}
+			if !strings.Contains(got[0], "the limit is 400: shorten the doc or split it by topic (see docs/levende-docs.md)") {
+				t.Errorf("advice missing: %q", got[0])
 			}
 		})
 	}
