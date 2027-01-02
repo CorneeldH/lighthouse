@@ -173,7 +173,12 @@ func TestEnsureRejectsSymlinkPath(t *testing.T) {
 }
 
 func TestGitEnvScrubsRepoVars(t *testing.T) {
-	got := gitEnv([]string{"A=1", "GIT_DIR=x", "GIT_WORK_TREE=y", "GIT_INDEX_FILE=z", "GIT_ALLOW_PROTOCOL=ext"})
+	in := []string{"A=1", "GIT_ALLOW_PROTOCOL=ext"}
+	for _, name := range []string{"GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR",
+		"GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_NAMESPACE", "GIT_PREFIX"} {
+		in = append(in, name+"=x")
+	}
+	got := gitEnv(in)
 	want := []string{"A=1", "GIT_ALLOW_PROTOCOL=" + allowedProtocols, "GIT_TERMINAL_PROMPT=0"}
 	if strings.Join(got, ",") != strings.Join(want, ",") {
 		t.Errorf("gitEnv = %v, want %v", got, want)

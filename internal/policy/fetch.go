@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
@@ -122,6 +123,20 @@ func runGit(dir string, args ...string) (string, error) {
 	return string(out), nil
 }
 
+// repoVars are the variables that point git at another repository, index, work tree or object
+// store: the list of gitenvscrub.Vars, which a test keeps equal. gitenvscrub itself is for tests
+// only, as importing it unsets them in the whole process.
+var repoVars = []string{
+	"GIT_DIR",
+	"GIT_INDEX_FILE",
+	"GIT_WORK_TREE",
+	"GIT_COMMON_DIR",
+	"GIT_OBJECT_DIRECTORY",
+	"GIT_ALTERNATE_OBJECT_DIRECTORIES",
+	"GIT_NAMESPACE",
+	"GIT_PREFIX",
+}
+
 // allowedProtocols are the transports a policy source may use; it shuts out ext:: and the
 // other remote helpers, whatever the git config allows.
 const allowedProtocols = "file:git:http:https:ssh"
@@ -132,8 +147,7 @@ func gitEnv(env []string) []string {
 	out := make([]string, 0, len(env)+2)
 	for _, kv := range env {
 		name, _, _ := strings.Cut(kv, "=")
-		switch name {
-		case "GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_ALLOW_PROTOCOL":
+		if name == "GIT_ALLOW_PROTOCOL" || slices.Contains(repoVars, name) {
 			continue
 		}
 		out = append(out, kv)
