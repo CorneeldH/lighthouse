@@ -127,9 +127,8 @@ func apply(ctx context.Context, f forge.Forge, nr int, wantKey string, l repocon
 	if err != nil {
 		return LabelEdit{}, err
 	}
-	if n, ok := Name(keyNeedsAction, l); dropFired && wantKey == KeyBlockedExternal && ok &&
-		slices.Contains(is.Labels, n) && !slices.Contains(e.Remove, n) {
-		e.Remove = append(e.Remove, n)
+	if dropFired && wantKey == KeyBlockedExternal {
+		e = dropNeedsAction(e, is.Labels, l)
 	}
 	if err := settlePending(ctx, f, nr, wantKey); err != nil {
 		return e, err
@@ -141,6 +140,14 @@ func apply(ctx context.Context, f forge.Forge, nr int, wantKey string, l repocon
 		return e, err
 	}
 	return e, nil
+}
+
+// dropNeedsAction adds the needs_action label to the Remove of e when current holds it.
+func dropNeedsAction(e LabelEdit, current []string, l repoconfig.Labels) LabelEdit {
+	if n, ok := Name(keyNeedsAction, l); ok && slices.Contains(current, n) && !slices.Contains(e.Remove, n) {
+		e.Remove = append(e.Remove, n)
+	}
+	return e
 }
 
 // ClearAction takes the needs_action label off issue nr, the work being done, and sends one

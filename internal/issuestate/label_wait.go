@@ -74,10 +74,10 @@ func (t target) readComments(ctx context.Context, nr int) (all, trusted []protoc
 
 // firedPrompt reports whether the newest trusted wait marker is a check_on that the tick has
 // fired (a fired marker for its date after it): the needs_action on the issue is then the prompt
-// of that fire, not an action to save. Discarding removes that needs_action with the new block;
-// a legacy marker open before the fire stays open, so Restore still brings its action back. The fired marker
-// counts whoever wrote it, since the tick login is not known here; a forged one can only keep
-// a new marker from being written.
+// of that fire, and a new blocked_external removes it. A legacy pending marker open before the
+// fire stays open, so Restore still brings its action back. The fired marker counts whoever wrote
+// it, since the tick login is not known here; a forged one can only make a new date remove a
+// needs_action.
 func firedPrompt(all, trusted []protocol.Comment) bool {
 	w, marker, ok := waitdate.Current(trusted)
 	if !ok || w.Form != waitdate.FormCheckOn {
