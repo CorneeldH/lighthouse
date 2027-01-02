@@ -201,10 +201,10 @@ gets a ruleset, give the bot a bypass for the sync.
 ## The install guide
 
 The install guide of the site (`docs/site/agents/install.md`) follows the latest release, not `main`.
-When `release.yml` has finished `build`, its job `pages` calls `pages.yml`, which reads the tag of
+When `release.yml` has finished `build`, its job `pages` dispatches `pages.yml`, which reads the tag of
 `releases/latest`, checks out `release/vX.Y` of that tag and lays its guide over the site, with the
 line `> This guide is for lighthouse vX.Y.Z.` under the title (`ci/guidepin`). A tag pushed with
-`GITHUB_TOKEN` starts no push workflow, so the call is what switches the guide after a release. A push
+`GITHUB_TOKEN` starts no push workflow, so the dispatch is what switches the guide after a release. A push
 to `main` that touches `docs/site/` deploys the site again with the guide of the same release.
 `guide-init.yml` still tests the guide on `main` and on a PR, where it is changed.
 

@@ -276,14 +276,14 @@ func TestPagesRunsOnSiteChangesOnMain(t *testing.T) {
 	}
 }
 
-// A production change that fails this test: pages.yml loses `workflow_call:`, runs `go run ./ci/guidepin --tag` outside
+// A production change that fails this test: pages.yml gets a `workflow_call:` trigger again (release.yml dispatches it), runs `go run ./ci/guidepin --tag` outside
 // the span between the first checkout and `actions/upload-pages-artifact`, runs it before the release checkout into
 // `release-src`, lets the first checkout leave `ref: main`, lets that second checkout take its `ref` from anything but
 // `steps.branch.outputs.branch`, or lets the guidepin `TAG` come from anything but `steps.latest.outputs.tag`.
 func TestPagesTakesGuideOfLatestRelease(t *testing.T) {
 	text := read(t, ".github", "workflows", "pages.yml")
-	if !hasLine(text, "workflow_call:") {
-		t.Errorf("pages.yml lacks the line %q", "workflow_call:")
+	if hasLine(text, "workflow_call:") {
+		t.Errorf("pages.yml has the line %q", "workflow_call:")
 	}
 	checkout := strings.Index(text, "actions/checkout@")
 	src := strings.Index(text, "path: release-src")

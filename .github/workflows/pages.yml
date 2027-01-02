@@ -1,5 +1,5 @@
 # Pages for lighthouse: publishes the static site in docs/site/ to GitHub Pages on every push to
-# main that touches it, on demand, and when release.yml calls it (job `pages`). The install guide on
+# main that touches it, on demand, and when release.yml dispatches it (job `pages`). The install guide on
 # the site is the one of the latest release (ci/guidepin), not the one on main. The repository's Pages source must be "GitHub Actions"
 # before the first deploy succeeds; the run fails until then (configure-pages fails first).
 name: pages
@@ -10,7 +10,6 @@ on:
     paths:
       - "docs/site/**"
   workflow_dispatch:
-  workflow_call:
 
 permissions:
   contents: read

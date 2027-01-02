@@ -189,16 +189,22 @@ jobs:
     with:
       tag: ${{ needs.release.outputs.tag }}
 
-  # A tag pushed with GITHUB_TOKEN triggers no push workflow, so pages.yml is called directly: without
-  # this call the installation guide of the site does not switch to the new release.
+  # A tag push with GITHUB_TOKEN starts no push workflow, but a workflow_dispatch made with GITHUB_TOKEN does
+  # start: without this the installation guide of the site does not switch to the new release. pages.yml reads
+  # releases/latest itself, and its environment only accepts main, hence --ref main.
   pages:
     needs: [release, build]
     if: needs.release.outputs.tag != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
     permissions:
+      actions: write
       contents: read
-      pages: write
-      id-token: write
-    uses: ./.github/workflows/pages.yml
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: gh workflow run pages.yml --repo "$REPO" --ref main
 
   # Step 6, a step of its own after the tag, repeatable: the section of the tag and the names of
   # the fragments its release commit removed go to main. It derives its work from the tag, so a
