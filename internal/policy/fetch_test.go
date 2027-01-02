@@ -4,8 +4,11 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
+
+	"github.com/CorneeldH/lighthouse/internal/gitenvscrub"
 )
 
 func git(t *testing.T, dir string, args ...string) string {
@@ -169,6 +172,13 @@ func TestEnsureRejectsSymlinkPath(t *testing.T) {
 	root := filepath.Join(t.TempDir(), "cache")
 	if _, err := Ensure(root, Source{URL: repo, Path: "link"}, sha); err == nil {
 		t.Error("want error for a symlinked path")
+	}
+}
+
+// Fails when the variables gitEnv drops drift from the list gitenvscrub keeps.
+func TestRepoVarsMatchGitenvscrub(t *testing.T) {
+	if !slices.Equal(repoVars, gitenvscrub.Vars) {
+		t.Errorf("repoVars = %v, want gitenvscrub.Vars %v", repoVars, gitenvscrub.Vars)
 	}
 }
 
