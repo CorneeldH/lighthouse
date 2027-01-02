@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"strings"
 	"testing"
@@ -20,6 +21,12 @@ func readFixture(t *testing.T, over map[string]string) Direction {
 	}
 	return d
 }
+
+const (
+	readTOMLFile = "lighthouse.toml"
+	coreAreaFile = "docs/areas/core.md"
+	headingsFile = ".lighthouse/headings.toml"
+)
 
 const richStrategyNL = `# Strategie
 
@@ -95,6 +102,20 @@ x
 
 const wantDiagnosis = "Eerste alinea\nop twee regels.\n\nTweede alinea met [link](a.md)."
 
+// wantStrategy is what richStrategyNL and richStrategyEN read as; both share one layout.
+var wantStrategy = &Strategy{
+	Path:      strategyPath,
+	Diagnosis: Section{Text: wantDiagnosis, Line: 3},
+	Audience: []Item{
+		{Text: "Eerste doelgroep", Line: 12},
+		{Text: "Tweede doelgroep met voortzetting", Line: 13},
+		{Text: "Derde", Line: 15},
+		{Text: "Vierde", Line: 16},
+	},
+	Policy: []Item{{Text: "beleid een", Line: 20}, {Text: "beleid twee", Line: 21}},
+	NotNow: []Item{{ID: "S1", Text: "Productmonitoring: niet doen", Line: 25}, {ID: "S2", Text: "twee", Line: 26}},
+}
+
 // Classification: unit; guards that Read takes every document from the file system through the
 // headings table, in both languages. A change that reads only one language, or drops the list
 // parsers, fails it.
@@ -108,45 +129,20 @@ func TestReadFullDocument(t *testing.T) {
 		{"full_en", richStrategyEN, englishArea("- **N1** niet dit → init\n- **N2** of dat\n")},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			d := readFixture(t, map[string]string{strategyPath: c.strategy, "docs/areas/core.md": c.area})
-			if !d.Configured {
-				t.Fatal("Configured is false")
+			d := readFixture(t, map[string]string{strategyPath: c.strategy, coreAreaFile: c.area})
+			if !d.Configured || d.Findings == nil || len(d.Findings) != 0 {
+				t.Errorf("Configured = %v, Findings = %#v", d.Configured, d.Findings)
 			}
-			s := d.Strategy
-			if s == nil {
-				t.Fatal("Strategy is nil")
+			if !reflect.DeepEqual(d.Strategy, wantStrategy) {
+				t.Errorf("Strategy = %+v, want %+v", d.Strategy, wantStrategy)
 			}
-			if s.Path != strategyPath {
-				t.Errorf("Path = %q", s.Path)
+			wantCore := Area{
+				Name: "core", Path: coreAreaFile, Crux: Section{Text: "x", Line: 3},
+				Policy: []Item{{Text: "x", Line: 9}},
+				NotNow: []Item{{ID: "N1", Text: "niet dit → init", Line: 13, Target: "init"}, {ID: "N2", Text: "of dat", Line: 14}},
 			}
-			if s.Diagnosis.Text != wantDiagnosis {
-				t.Errorf("Diagnosis.Text = %q, want %q", s.Diagnosis.Text, wantDiagnosis)
-			}
-			if len(s.Audience) != 4 {
-				t.Fatalf("Audience = %+v", s.Audience)
-			}
-			for _, it := range s.Audience {
-				if it.ID != "" {
-					t.Errorf("audience item has ID %q", it.ID)
-				}
-			}
-			if s.Audience[1].Text != "Tweede doelgroep met voortzetting" {
-				t.Errorf("continuation lost: %q", s.Audience[1].Text)
-			}
-			if len(s.Policy) != 2 || s.Policy[0].ID != "" || s.Policy[0].Text != "beleid een" {
-				t.Errorf("Policy = %+v", s.Policy)
-			}
-			if len(s.NotNow) != 2 || s.NotNow[0].ID != "S1" || s.NotNow[0].Text != "Productmonitoring: niet doen" {
-				t.Errorf("NotNow = %+v", s.NotNow)
-			}
-			if len(d.Areas) != 2 || d.Areas[0].Name != "core" || d.Areas[1].Name != "init" {
-				t.Fatalf("Areas = %+v", d.Areas)
-			}
-			if d.Areas[0].Crux.Text != "x" || d.Areas[0].Policy[0].Text != "x" {
-				t.Errorf("area core = %+v", d.Areas[0])
-			}
-			if d.Findings == nil || len(d.Findings) != 0 {
-				t.Errorf("Findings = %#v, want empty non-nil", d.Findings)
+			if len(d.Areas) != 2 || d.Areas[1].Name != "init" || !reflect.DeepEqual(d.Areas[0], wantCore) {
+				t.Errorf("Areas = %+v, want core %+v then init", d.Areas, wantCore)
 			}
 		})
 	}
@@ -156,8 +152,8 @@ func TestReadFullDocument(t *testing.T) {
 // without loading the headings table. A change that loads it first fails it.
 func TestReadOptOut(t *testing.T) {
 	d := readFixture(t, map[string]string{
-		"lighthouse.toml":           "[project]\nlanguage = \"nl\"\n",
-		".lighthouse/headings.toml": del,
+		readTOMLFile: "[project]\nlanguage = \"nl\"\n",
+		headingsFile: del,
 	})
 	if d.Configured || d.Strategy != nil {
 		t.Errorf("Configured/Strategy = %v/%v", d.Configured, d.Strategy)
@@ -213,7 +209,7 @@ func TestReadFencedCode(t *testing.T) {
 // Classification: unit; guards a repo with areas but no strategy path.
 func TestReadStrategyNullWithAreas(t *testing.T) {
 	toml := strings.Replace(validTOML, "strategy = \"docs/strategy.md\"\n", "strategy = \"\"\n", 1)
-	d := readFixture(t, map[string]string{"lighthouse.toml": toml})
+	d := readFixture(t, map[string]string{readTOMLFile: toml})
 	if !d.Configured || d.Strategy != nil || len(d.Areas) != 2 {
 		t.Errorf("Configured=%v Strategy=%v Areas=%d", d.Configured, d.Strategy, len(d.Areas))
 	}
@@ -222,8 +218,8 @@ func TestReadStrategyNullWithAreas(t *testing.T) {
 // Classification: unit; guards that no list marshals as null, so the TS types stay arrays.
 func TestReadEmptyJSONArrays(t *testing.T) {
 	root := fixture(t, map[string]string{
-		"lighthouse.toml": "[paths]\nstrategy = \"docs/strategy.md\"\n",
-		strategyPath:      "## Diagnose\n\n## Voor wie\n\n## Leidend beleid\n\n## Bewust niet\n\n## Bewust open\n\n## Roadmap\n",
+		readTOMLFile: "[paths]\nstrategy = \"docs/strategy.md\"\n",
+		strategyPath: "## Diagnose\n\n## Voor wie\n\n## Leidend beleid\n\n## Bewust niet\n\n## Bewust open\n\n## Roadmap\n",
 	})
 	d, err := Read(root, protocol.Source{})
 	if err != nil {
@@ -239,7 +235,7 @@ func TestReadEmptyJSONArrays(t *testing.T) {
 	if strings.Contains(strings.ReplaceAll(string(b), `"strategy":`, ""), "null") {
 		t.Errorf("null in %s", b)
 	}
-	opt, _ := Read(fixture(t, map[string]string{"lighthouse.toml": "", ".lighthouse/headings.toml": del}), protocol.Source{})
+	opt, _ := Read(fixture(t, map[string]string{readTOMLFile: "", headingsFile: del}), protocol.Source{})
 	b, _ = json.Marshal(opt)
 	if !strings.Contains(string(b), `"strategy":null`) || !strings.Contains(string(b), `"areas":[]`) || !strings.Contains(string(b), `"findings":[]`) {
 		t.Errorf("opt-out JSON = %s", b)
@@ -267,7 +263,7 @@ func TestReadTemplateComments(t *testing.T) {
 			return h
 		})
 	}
-	d := readFixture(t, map[string]string{strategyPath: render("strategy.md"), "docs/areas/core.md": render("area.md")})
+	d := readFixture(t, map[string]string{strategyPath: render("strategy.md"), coreAreaFile: render("area.md")})
 	s := d.Strategy
 	if s.Diagnosis.Text != "" || len(s.Audience)+len(s.Policy)+len(s.NotNow) != 0 {
 		t.Errorf("strategy not empty: %+v", s)
@@ -275,7 +271,7 @@ func TestReadTemplateComments(t *testing.T) {
 	if c := d.Areas[0]; c.Crux.Text != "" || len(c.Policy)+len(c.NotNow) != 0 {
 		t.Errorf("area not empty: %+v", c)
 	}
-	want := Check(fixture(t, map[string]string{strategyPath: render("strategy.md"), "docs/areas/core.md": render("area.md")}))
+	want := Check(fixture(t, map[string]string{strategyPath: render("strategy.md"), coreAreaFile: render("area.md")}))
 	if strings.Join(d.Findings, "|") != strings.Join(want, "|") {
 		t.Errorf("Findings = %q, want %q", d.Findings, want)
 	}
@@ -292,7 +288,7 @@ func TestStripComments(t *testing.T) {
 
 // Classification: unit; guards that a strict-config error (invalid schedule) is no Read error.
 func TestReadLenientConfig(t *testing.T) {
-	d := readFixture(t, map[string]string{"lighthouse.toml": validTOML + "\n[[schedule]]\nname = 5\n"})
+	d := readFixture(t, map[string]string{readTOMLFile: validTOML + "\n[[schedule]]\nname = 5\n"})
 	if d.Strategy == nil {
 		t.Error("no data")
 	}
@@ -300,10 +296,10 @@ func TestReadLenientConfig(t *testing.T) {
 
 // Classification: unit; guards that an unparsable toml is the one Read error.
 func TestReadUnparsableTOML(t *testing.T) {
-	if _, err := Read(fixture(t, map[string]string{"lighthouse.toml": "[[["}), protocol.Source{}); err == nil {
+	if _, err := Read(fixture(t, map[string]string{readTOMLFile: "[[["}), protocol.Source{}); err == nil {
 		t.Error("lighthouse.toml: no error")
 	}
-	if _, err := Read(fixture(t, map[string]string{".lighthouse/headings.toml": "[[["}), protocol.Source{}); err == nil {
+	if _, err := Read(fixture(t, map[string]string{headingsFile: "[[["}), protocol.Source{}); err == nil {
 		t.Error("headings.toml: no error")
 	}
 }
