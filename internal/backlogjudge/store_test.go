@@ -107,38 +107,47 @@ func TestReleaseClears(t *testing.T) {
 	mustTake(t, db, t0.Add(3*time.Minute))
 }
 
+func assertLoaded(t *testing.T, db *sql.DB, generatedAt, payload string) {
+	t.Helper()
+	got, ok, err := Load(context.Background(), db, repo)
+	if err != nil || !ok || got.GeneratedAt != generatedAt || string(got.Payload) != payload {
+		t.Fatalf("Load = %+v, %v, %v, want %s %s", got, ok, err, generatedAt, payload)
+	}
+}
+
+func takeAndRelease(t *testing.T, db *sql.DB, at time.Time, lastErr string, save *Stored) {
+	t.Helper()
+	if err := Release(context.Background(), db, mustTake(t, db, at), at, lastErr, save); err != nil {
+		t.Fatalf("Release: %v", err)
+	}
+}
+
 func TestReleaseSaves(t *testing.T) {
 	db := openDB(t)
-	ctx := context.Background()
-	if _, ok, err := Load(ctx, db, repo); err != nil || ok {
+	if _, ok, err := Load(context.Background(), db, repo); err != nil || ok {
 		t.Fatalf("Load empty = %v, %v", ok, err)
 	}
-	c := mustTake(t, db, t0)
-	first := &Stored{Repo: repo, GeneratedAt: "g1", Model: "m1", Payload: []byte(`{"a":1}`)}
-	if err := Release(ctx, db, c, t0, "", first); err != nil {
-		t.Fatal(err)
-	}
-	got, ok, err := Load(ctx, db, repo)
-	if err != nil || !ok || got.GeneratedAt != "g1" || got.Model != "m1" || string(got.Payload) != `{"a":1}` {
-		t.Fatalf("Load = %+v, %v, %v", got, ok, err)
-	}
-	c = mustTake(t, db, t0.Add(time.Minute))
-	second := &Stored{Repo: repo, GeneratedAt: "g2", Model: "m2", Payload: []byte(`{"a":2}`)}
-	if err := Release(ctx, db, c, t0.Add(time.Minute), "", second); err != nil {
-		t.Fatal(err)
-	}
-	got, _, _ = Load(ctx, db, repo)
-	if got.GeneratedAt != "g2" || string(got.Payload) != `{"a":2}` {
-		t.Errorf("replaced Load = %+v", got)
-	}
+	takeAndRelease(t, db, t0, "", &Stored{Repo: repo, GeneratedAt: "g1", Model: "m1", Payload: []byte(`{"a":1}`)})
+	assertLoaded(t, db, "g1", `{"a":1}`)
+	takeAndRelease(t, db, t0.Add(time.Minute), "", &Stored{Repo: repo, GeneratedAt: "g2", Model: "m2", Payload: []byte(`{"a":2}`)})
+	assertLoaded(t, db, "g2", `{"a":2}`)
 	// A release without save keeps the saved suggestions.
-	c = mustTake(t, db, t0.Add(2*time.Minute))
-	if err := Release(ctx, db, c, t0.Add(2*time.Minute), "bad", nil); err != nil {
-		t.Fatal(err)
+	takeAndRelease(t, db, t0.Add(2*time.Minute), "bad", nil)
+	assertLoaded(t, db, "g2", `{"a":2}`)
+}
+
+func TestReleaseRefusesOtherRepo(t *testing.T) {
+	db := openDB(t)
+	c := mustTake(t, db, t0)
+	err := Release(context.Background(), db, c, t0, "", &Stored{Repo: "o/other", GeneratedAt: "g", Model: "m", Payload: []byte(`{}`)})
+	if err == nil || errors.Is(err, ErrLostSlot) {
+		t.Fatalf("Release = %v, want a repo mismatch error", err)
 	}
-	got, _, _ = Load(ctx, db, repo)
-	if got.GeneratedAt != "g2" {
-		t.Errorf("failed release changed saved: %+v", got)
+	if _, ok, _ := Load(context.Background(), db, "o/other"); ok {
+		t.Error("saved under the other repo")
+	}
+	if st, _ := ReadState(context.Background(), db, repo, t0.Add(time.Second)); !st.Running {
+		t.Error("slot was freed by a refused release")
 	}
 }
 

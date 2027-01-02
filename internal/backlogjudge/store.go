@@ -72,6 +72,9 @@ func TakeSlot(ctx context.Context, db *sql.DB, repo string, now time.Time) (Clai
 // transaction and only while the slot still carries the token of c. It runs to the end even when
 // ctx is cancelled.
 func Release(ctx context.Context, db *sql.DB, c Claim, now time.Time, lastErr string, save *Stored) error {
+	if err := checkSaveRepo(c, save); err != nil {
+		return err
+	}
 	ctx = context.WithoutCancel(ctx)
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
@@ -98,6 +101,13 @@ func Release(ctx context.Context, db *sql.DB, c Claim, now time.Time, lastErr st
 	}
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("release backlog slot: %w", err)
+	}
+	return nil
+}
+
+func checkSaveRepo(c Claim, save *Stored) error {
+	if save != nil && save.Repo != "" && save.Repo != c.Repo {
+		return fmt.Errorf("save backlog suggestions: repo %q differs from the claim repo %q", save.Repo, c.Repo)
 	}
 	return nil
 }
