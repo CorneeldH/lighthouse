@@ -160,7 +160,7 @@ func (r *builder) addLine(line, name, agent string, sidechain bool, lineNo int, 
 	}
 	e := reading.Entry{At: at, Type: l.Type, Sidechain: sidechain || l.Sidechain, Agent: agent, SessionID: l.SessionID, Effort: l.Effort, Version: l.Version}
 	if l.Message != nil {
-		e.Skill = r.skillOf(l.Type, l.Message.Content)
+		e.Skill = r.skillOf(l.Type, l.IsMeta, l.Message.Content)
 		e.Branch, e.Issue = l.GitBranch, issueOf(l.Type, l.Message.Content)
 		e.Writes, e.Asks, e.Results = toolTraffic(l.Message.Content)
 		e.Signals = scopeSignals(l.Type, l.Message.Content)

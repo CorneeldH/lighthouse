@@ -13,7 +13,7 @@ import (
 
 // load is a user line that loads skill name at minute min.
 func load(min int, name string) tline {
-	return tline{min: min, branch: "main", extra: fmt.Sprintf(
+	return tline{min: min, branch: "main", meta: true, extra: fmt.Sprintf(
 		`[{"type":"text","text":"Base directory for this skill: /x/skills/%s\nbody"}]`, name)}
 }
 
@@ -197,5 +197,41 @@ func TestCollectSkillUsageOnlyFromTranscript(t *testing.T) {
 	process(t, db, av(), opt)
 	if got := rowsOf(t, db); len(before) != 4 || !equalStrings(got, before...) {
 		t.Errorf("rows = %q, want the transcript rows %q", got, before)
+	}
+}
+
+// skillRows lists every column of the skill_usage rows that a second pass could change.
+func skillRows(t *testing.T, db *sql.DB) []string {
+	t.Helper()
+	rows, err := db.Query(`SELECT id || ' ' || source_id || ' ' || recorded_at || ' ' || skill || ' ' || model || ' ' ||
+		input_tokens || ' ' || output_tokens || ' ' || cache_read_tokens || ' ' || cache_write_tokens || ' ' ||
+		ifnull(cost, '-') || ' ' || ifnull(cost_kind, '-') FROM skill_usage ORDER BY id`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = rows.Close() }()
+	var out []string
+	for rows.Next() {
+		var s string
+		if err := rows.Scan(&s); err != nil {
+			t.Fatal(err)
+		}
+		out = append(out, s)
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
+// Red when a second pass over the same transcript adds, drops or changes a skill_usage row.
+func TestCollectSkillUsageSecondPassUnchanged(t *testing.T) {
+	db := openDB(t)
+	opt := otelOpts(t)
+	process(t, db, twoSkills("s1"), opt)
+	before := skillRows(t, db)
+	process(t, db, twoSkills("s1"), opt)
+	if got := skillRows(t, db); len(before) != 4 || !equalStrings(got, before...) {
+		t.Errorf("rows = %q, want %q", got, before)
 	}
 }

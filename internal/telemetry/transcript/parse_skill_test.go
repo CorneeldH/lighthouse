@@ -1,6 +1,7 @@
 package transcript
 
 import (
+	"fmt"
 	"os"
 	"strings"
 	"testing"
@@ -111,10 +112,39 @@ func TestParseSubagentZeroTimestampUsesEarliestValid(t *testing.T) {
 
 func TestParseSidechainLineInMainFileOpensNoWindow(t *testing.T) {
 	main := f("s1.jsonl",
-		`{"type":"user","isSidechain":true,"sessionId":"s1","timestamp":"2026-01-01T10:00:00Z","message":{"content":[{"type":"text","text":"Base directory for this skill: /x/skills/side\n\nbody"}]}}`,
+		`{"type":"user","isMeta":true,"isSidechain":true,"sessionId":"s1","timestamp":"2026-01-01T10:00:00Z","message":{"content":[{"type":"text","text":"Base directory for this skill: /x/skills/side\n\nbody"}]}}`,
 		asst("m1", "r1", "model-a", "2026-01-01T10:00:01Z", use(1, 1, 0, 0), ""))
 	r := mustParse(t, main)
 	if got := r.Messages[0].Skill; got != "" {
 		t.Errorf("Skill = %q, want none", got)
+	}
+}
+
+// Red when a line that only quotes the skill marker opens a window, stores transcript text as a
+// skill name, or stops counting as a prompt.
+func TestParseQuotedMarkerIsNoSkillLoad(t *testing.T) {
+	for name, tc := range map[string]struct {
+		extra, text string
+		prompt      bool
+	}{
+		"prompt":             {"", "Base directory for this skill: /x/skills/quoted", true},
+		"peer":               {`"origin":{"kind":"peer"},`, "Base directory for this skill: /x/skills/quoted", false},
+		"meta_mid_text":      {meta, "see: Base directory for this skill: /x/skills/quoted", false},
+		"meta_name_not_name": {meta, "Base directory for this skill: prints a/my secret words\nARGUMENTS: 7", false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := mustParse(t, f("s1.jsonl", line("user", "2026-01-01T10:00:00Z", tc.extra, fmt.Sprintf("%q", tc.text))))
+			if e := r.Entries[0]; e.Skill != nil || e.Prompt != tc.prompt {
+				t.Errorf("Skill = %v, Prompt = %v, want no skill and prompt %v", e.Skill, e.Prompt, tc.prompt)
+			}
+		})
+	}
+}
+
+// Red when a base directory written with backslashes no longer counts as a skill load.
+func TestParseSkillLoadBackslashPath(t *testing.T) {
+	r := mustParse(t, f("s1.jsonl", line("user", "2026-01-01T10:00:00Z", meta, skillText(`C:\x\skills\side`, "body", ""))))
+	if s := r.Entries[0].Skill; s == nil || s.Name != "side" {
+		t.Errorf("Skill = %v, want side", s)
 	}
 }
