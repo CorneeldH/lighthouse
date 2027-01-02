@@ -1339,6 +1339,34 @@
           ]
         },
         {
+          "table": "policy",
+          "title": "Policy",
+          "about": "A policy repo that pins shared rules for this repo: where it lives and the commit it is pinned to. The layer counts only with both keys; with one of them it stays off.",
+          "keys": [
+            {
+              "key": "policy.source",
+              "level": "advanced",
+              "required": "no",
+              "about": "Where the policy lives: github:owner/name[/path], or a git URL or absolute local path with an optional #path to a directory in it.",
+              "example": "github:acme/policy",
+              "readers": [
+                "internal/initcmd/policy.go"
+              ]
+            },
+            {
+              "key": "policy.ref",
+              "level": "advanced",
+              "required": "no",
+              "about": "The full commit SHA (40 lowercase hex characters) the policy is pinned to.",
+              "example": "0123456789abcdef0123456789abcdef01234567",
+              "readers": [
+                "internal/initcmd/policy.go",
+                "pack/core/skills/upgrade"
+              ]
+            }
+          ]
+        },
+        {
           "table": "merge",
           "title": "Merge order",
           "about": "Read by `lighthouse tick`: paths whose files must stay in order, so the tick merges a PR that touches one only when its branch has what the default branch gained there.",
@@ -1573,6 +1601,19 @@
               "about": "The ElevenLabs voice that speaks the narration.",
               "readers": [
                 "pack/demo-video/scripts/demo_video/demo_video.py",
+                "pack/demo-video/scripts/demo_video/voice.py",
+                "pack/demo-video/skills/demo-video"
+              ]
+            },
+            {
+              "key": "demo_video.voice",
+              "level": "advanced",
+              "required": "no",
+              "about": "The ElevenLabs voice by name or ID; wins over demo_video.voice_id. A name needs a key with the voices_read right.",
+              "example": "Corneel A",
+              "readers": [
+                "pack/demo-video/scripts/demo_video/demo_video.py",
+                "pack/demo-video/scripts/demo_video/voice.py",
                 "pack/demo-video/skills/demo-video"
               ]
             },

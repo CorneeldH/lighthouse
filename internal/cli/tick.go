@@ -467,12 +467,7 @@ func mustRegather(pre dispatch.Pre, in dispatch.RepoInput) bool {
 		return true
 	}
 	unknown := func(pr forge.PR) bool { return pr.WideningUnknown || pr.OrderUnknown }
-	for _, it := range in.Snapshot.Items {
-		if slices.ContainsFunc(it.PRs, unknown) {
-			return true
-		}
-	}
-	for _, prs := range in.Snapshot.ScheduledPRs {
+	for _, prs := range prLists(&in.Snapshot) {
 		if slices.ContainsFunc(prs, unknown) {
 			return true
 		}
@@ -733,7 +728,8 @@ func applyActions(ctx context.Context, env tickEnv, db *sql.DB, cfg hostconfig.D
 		Workplace:      func(slug, node, profile string) workplace.Workplace { return places(repos[slug], node, profile) },
 		Run:            env.runner(),
 		MCPConfig:      func(profile string) string { return cfg.Profiles[profile].MCPConfig },
-		PermissionMode: permissionModeOf(cfg), MemoryMaxGB: cfg.MemoryMaxGB,
+		PermissionMode: permissionModeOf(cfg), Model: modelOf(cfg), MemoryMaxGB: cfg.MemoryMaxGB,
+		OtelEndpoint: runOtelEndpoint(cfg, env.HostToml),
 		ScheduledJob: scheduledJob(env, db, cfg, forges, repos),
 		Remote:       scheduledRemote(env, dir, repos),
 		RoundLimit:   func(slug string) string { return repos[slug].Controller.AtRoundLimit },
@@ -891,6 +887,9 @@ func measuredPre(ctx context.Context, env tickEnv, db *sql.DB, cfg hostconfig.Di
 	}
 	pre, err := prepare(ctx, db, cfg, rf, repo, true, env.now(), errOut)
 	if err != nil {
+		return dispatch.Pre{}, err
+	}
+	if err := env.withAutoPRs(ctx, db, rf, repo, &pre); err != nil {
 		return dispatch.Pre{}, err
 	}
 	if pre.Stands, pre.Runs, err = measure(ctx, env, cfg, repo, pre.OpenRuns, errOut); err != nil {
@@ -1227,14 +1226,16 @@ func repoInput(ctx context.Context, db *sql.DB, cfg hostconfig.Dispatch, f forge
 	if err != nil {
 		return dispatch.RepoInput{}, err
 	}
-	return dispatch.RepoInput{
+	in := dispatch.RepoInput{
 		Snapshot: snap, Controller: *pre.Repo.Controller, Language: pre.Repo.Language,
 		LocationPrefix: pre.Repo.Labels.LocationPrefix, Labels: pre.Repo.Labels,
 		DefaultBranch: pre.Repo.DefaultBranch, Installed: installed, History: history, Stands: pre.Stands, Runs: pre.Runs,
 		Markers: pre.Markers, Unreadable: pre.Unreadable, MarkersIncomplete: pre.MarkersIncomplete,
 		WorkflowPush: cfg.WorkflowPush != nil, PushTimeout: dispatch.PushTimeout(cfg),
 		LabelStatus: pre.Repo.LabelStatus(), Closed: pre.Closed,
-	}, nil
+	}
+	err = withAutoInputs(ctx, db, &in, pre.Repo, who, errOut)
+	return in, err
 }
 
 // tokenEnvs are the token_env names of every repo in host.toml, gathered this tick or not: the
@@ -1272,4 +1273,12 @@ func cloneProblem(ctx context.Context, env tickEnv, cfg hostconfig.Dispatch, rep
 // permissionModeOf is the permission_mode of a profile of cfg; an unknown profile is "" (auto).
 func permissionModeOf(cfg hostconfig.Dispatch) func(profile string) string {
 	return func(profile string) string { return cfg.Profiles[profile].PermissionMode }
+}
+
+// modelOf is the model and effort of a profile of cfg; an unknown profile has neither.
+func modelOf(cfg hostconfig.Dispatch) func(profile string) (model, effort string) {
+	return func(profile string) (string, string) {
+		p := cfg.Profiles[profile]
+		return p.Model, p.Effort
+	}
 }

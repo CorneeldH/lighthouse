@@ -306,3 +306,15 @@ func TestRetiredRejectsAbsoluteAndEscapingPaths(t *testing.T) {
 		}
 	}
 }
+
+func TestReadAreasSkipsParts(t *testing.T) {
+	root := fixtureRepo(t, partFiles())
+	r, err := Load(root, Config{Dir: fxArchDir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// zbin is the factory fixture's own doc; x-extra is a part doc and must not be listed.
+	if want := []string{"x", "zbin"}; !reflect.DeepEqual(r.Areas, want) {
+		t.Errorf("Areas = %v, want %v", r.Areas, want)
+	}
+}

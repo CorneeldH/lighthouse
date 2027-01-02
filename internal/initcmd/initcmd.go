@@ -89,6 +89,8 @@ type Options struct {
 	Now                 func() time.Time                                                    // nil means time.Now
 	AddPacks, DropPacks []string                                                            // --pack and --no-pack (plan M0 (c), design choice 6)
 	ForgeHosts          []string                                                            // --forge-host: hosts of self-hosted GitLab instances
+	Policy              string                                                              // --policy: the policy source to pin at its newest commit (policy.go)
+	PolicyUpdate        bool                                                                // --policy-update: with --yes, move the pinned commit to the newest one
 	Audit               func(root string, out, errOut io.Writer)                            // read-only agent audit, run after the files are written; nil means none
 	CheckHooks          func(root string, errOut io.Writer)                                 // hook check, run after the files are written and also on No changes.; nil means none
 	ImportsBaseline     func(root string, out, errOut io.Writer)                            // records the undeclared imports of a first init as the imports baseline; nil means none
@@ -1391,6 +1393,9 @@ func planConfig(o Options, load func(string) (*planned, error), desired []packs.
 		if out, err = projectconfig.SetTopLevel(out, "level", strconv.Quote(writeLevel)); err != nil {
 			return err
 		}
+	}
+	if out, err = planPolicy(o, out); err != nil {
+		return err
 	}
 	p.new = out
 	if !haveRepo {

@@ -36,9 +36,18 @@ type Env struct {
 	MCPConfig func(profile string) string // the mcp_config of a profile; "" is none
 	// PermissionMode is the permission_mode of a profile; "" is auto. nil is auto too.
 	PermissionMode func(profile string) string
+	// Model is the model and effort of a profile, for every kind of run on it; "" passes none. nil
+	// passes none too.
+	Model func(profile string) (model, effort string)
 	// MemoryMaxGB is host.toml [dispatch] memory_max_gb, handed to the target in the carrier of a
 	// run; 0 passes none.
 	MemoryMaxGB int
+	// OtelEndpoint is the OTLP/HTTP endpoint of the local collector a locally started run
+	// exports to (#823); "" is off. The tick sets it only for the local workplace.
+	OtelEndpoint string
+	// UserClaudeSettings is the path of the user's Claude settings file, read for their own
+	// OTEL_RESOURCE_ATTRIBUTES; "" is ~/.claude/settings.json.
+	UserClaudeSettings string
 	// ScheduledJob is the job of schedule in repo with the scheduled.Env it runs in (Dir
 	// empty); a scheduled start needs it. Its Run runs git in the workplace.
 	ScheduledJob func(repo, schedule string) (scheduled.Job, scheduled.Env, error)
@@ -111,6 +120,14 @@ type Env struct {
 	// Trust is who may supply that chain in a repo ([dispatch] answer_permissions); nil trusts
 	// nobody, so such a start fails.
 	Trust func(repo string) *Trust
+}
+
+// modelOf is the model and effort of a profile; an Env without Model gives neither.
+func (e Env) modelOf(profile string) (model, effort string) {
+	if e.Model == nil {
+		return "", ""
+	}
+	return e.Model(profile)
 }
 
 // AnswerInput is what the classifier reads: the pusher's step, the SHA and branch the question
@@ -661,10 +678,14 @@ func deferral(a Action, reason string) string {
 }
 
 // subject names what an action is about in a log line or error: "<repo>#<issue>", or for a
-// scheduled run, which has no issue, "<repo> scheduled:<schedule>:<slot>".
+// scheduled run, which has no issue, "<repo> scheduled:<schedule>:<slot>"; for an automatic PR,
+// which has neither, "<repo> PR #<n>".
 func subject(a Action) string {
-	if a.Schedule != "" {
+	switch {
+	case a.Schedule != "":
 		return a.Repo + " " + scheduled.TriggerKey(a.Schedule, a.Slot)
+	case a.Issue == 0 && a.PR != 0:
+		return fmt.Sprintf("%s PR #%d", a.Repo, a.PR)
 	}
 	return fmt.Sprintf("%s#%d", a.Repo, a.Issue)
 }
@@ -1018,6 +1039,7 @@ func (ap applier) launchStart(ctx context.Context, a Action, res *Result, p star
 		AcceptOwnWork: a.Trigger == triggerResume,
 		Allow:         a.Allow,
 	}
+	spec.Model, spec.Effort = env.modelOf(a.Profile)
 	if env.PermissionMode != nil {
 		spec.PermissionMode = env.PermissionMode(a.Profile)
 	}
@@ -1027,6 +1049,8 @@ func (ap applier) launchStart(ctx context.Context, a Action, res *Result, p star
 		spec.PermissionMode = ""
 		ap.measureInvestigation(ctx, a, p.w, p.ws, run.ID)
 	}
+	spec.SettingsFile, spec.Traceparent = ap.otelLaunch(ctx, otelRun{RunID: run.ID, Session: session, Repo: a.Repo,
+		Issue: a.Issue, Prompt: prompt, Node: a.Node, Native: a.Native})
 	outcome, reason, err := workplace.Launch(ctx, env.DB, p.w, run.ID, a.Branch, spec, now)
 	switch outcome {
 	case workplace.Accepted:

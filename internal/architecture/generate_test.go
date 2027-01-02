@@ -32,7 +32,7 @@ func genDocs(t *testing.T, files map[string]string) (*Repo, *Doc, []*Doc) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	sys, areas, err := ReadDocs(root, genCfg)
+	sys, areas, _, err := ReadDocs(root, genCfg)
 	if err != nil {
 		t.Fatal(err)
 	}

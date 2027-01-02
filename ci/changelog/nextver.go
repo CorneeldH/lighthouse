@@ -5,6 +5,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
 )
 
 var (
@@ -19,6 +20,19 @@ func atoi(s string) int {
 		return int(^uint(0) >> 1)
 	}
 	return n
+}
+
+// calverBase is the {major, minor} of the release line of now's ISO week:
+// {0, (ISO year mod 100)*100 + ISO week}, without a leading zero.
+func calverBase(now time.Time) [2]int {
+	year, week := now.UTC().ISOWeek()
+	return [2]int{0, year%100*100 + week}
+}
+
+// calverBranch is the release branch of now's ISO week, `release/v0.JJWW`.
+func calverBranch(now time.Time) string {
+	b := calverBase(now)
+	return fmt.Sprintf("release/v%d.%d", b[0], b[1])
 }
 
 // highestFinal returns the highest `vX.Y.Z` among tags, by number.

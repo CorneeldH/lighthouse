@@ -17,7 +17,13 @@ import {
   statusBoard,
   stuckKeys,
   depsSplit,
+  doneBlocksOf,
+  hasVisibleMatch,
+  searchTotals,
+  toBlock,
 } from './derive'
+import { parseQuery } from '../searchMatch'
+import type { SearchDoc } from '../searchMatch'
 
 const R = 'a/x'
 const iss = (
@@ -29,6 +35,7 @@ const iss = (
   title: `t${number}`,
   url: `u${number}`,
   status: 'To do',
+  label_names: [],
   labels: [],
   open_question: false,
   open_pr: false,
@@ -39,6 +46,7 @@ const iss = (
   ...extra,
 })
 const repo = (slug: string, issues: Issue[], milestones: Repo['milestones'] = []): Repo => ({
+  search_url: '',
   slug,
   issues,
   milestones,
@@ -489,6 +497,7 @@ describe('milestoneRows blocks', () => {
       controller: false,
       waits: null,
       dated: false,
+      doc: { repo: R, number: 20, title: 'c20', milestone: 'M1', labels: [] },
     })
   })
 
@@ -1037,5 +1046,108 @@ describe('blockade kinds', () => {
     const rs = [repo(R, [iss(1, [], { labels: ['blocked_issue'] })])]
     const [b] = backlogBlocks(buildGraph(rs, []), new Set([R]))
     expect([b.blockedIssue, b.blockedExternal]).toEqual([true, false])
+  })
+})
+
+describe('search doc and filters', () => {
+  const ref = { number: 1, title: 'M1', state: 'open', url: 'u-m1' }
+  const closedRef = { number: 2, title: 'Old', state: 'closed', url: 'u-m2' }
+  const q = parseQuery
+
+  it('toBlock of an open node carries milestone title and label names in doc', () => {
+    const g = buildGraph([repo(R, [iss(1, [], { milestone: ref, label_names: ['bug'] })])], [])
+    expect(toBlock(n(g, `${R}#1`)).doc).toEqual({
+      repo: R,
+      number: 1,
+      title: 't1',
+      milestone: 'M1',
+      labels: ['bug'],
+    })
+  })
+
+  it('doneBlocksOf carries number, title, repo and milestone title, no labels', () => {
+    const closed = [{ number: 9, title: 'gone', url: 'u9' }]
+    const m = { number: 1, title: 'M1', done: 1, open: 0, description: '', url: 'u', closed }
+    expect(doneBlocksOf(m, R)[0].doc).toEqual({
+      repo: R,
+      number: 9,
+      title: 'gone',
+      milestone: 'M1',
+      labels: [],
+    })
+  })
+
+  it('backlogBlocks keeps only hits, also a block of a closed milestone by number', () => {
+    const rs = [
+      repo(R, [iss(10), iss(30, [], { milestone: closedRef }), iss(50, [], { label_names: ['Bug'] })]),
+    ]
+    const g = buildGraph(rs, [])
+    const nrs = (s: string) => backlogBlocks(g, new Set([R]), q(s)).map((b) => b.nr)
+    expect(nrs('30')).toEqual([30])
+    expect(nrs('bug')).toEqual([50])
+    expect(nrs('old')).toEqual([30])
+    expect(nrs('zzz')).toEqual([])
+    expect(nrs('')).toEqual([10, 30, 50])
+  })
+
+  describe('statusBoard', () => {
+    const closed = [
+      { number: 20, title: 'alpha done', url: 'u20' },
+      { number: 21, title: 'beta done', url: 'u21' },
+    ]
+    const m = { number: 1, title: 'M1', done: 2, open: 0, description: '', url: 'u-m1', closed }
+    const rs = [
+      repo(
+        R,
+        [iss(1, [], { title: 'fix 20' }), iss(2), iss(3, [], { title: 'alpha' }), iss(20, [], { title: 'other' })],
+        [m],
+      ),
+    ]
+    const g = buildGraph(rs, [])
+    const nums = (b: ReturnType<typeof statusBoard>, state: string) =>
+      b.columns.find((c) => c.state === state)?.cards.map((c) => c.number)
+    const board = (s: string) => statusBoard(rs, g, null, null, q(s))
+
+    it('filters open and closed cards; a closed hit stays in done', () => {
+      expect(nums(board('alpha'), 'done')).toEqual([20])
+      expect(nums(board('alpha'), 'ready')).toEqual([3])
+      expect(nums(board('21'), 'done')).toEqual([21])
+      expect(nums(board('21'), 'ready')).toEqual([])
+    })
+
+    it('puts a number hit first in its column, then the existing order', () => {
+      expect(nums(statusBoard(rs, g, null), 'ready')).toEqual([1, 2, 3, 20])
+      expect(nums(board('20'), 'ready')).toEqual([20, 1])
+    })
+
+    it('without a term leaves the columns identical and open as the button count', () => {
+      expect(board('  ').columns).toEqual(statusBoard(rs, g, null).columns)
+      expect(statusBoard(rs, g, null).open).toBe(4)
+      expect(board('alpha').open).toBe(1)
+    })
+  })
+
+  describe('searchTotals and hasVisibleMatch', () => {
+    const d = (number: number, title = 't'): SearchDoc => ({
+      repo: R,
+      number,
+      title,
+      milestone: null,
+      labels: [],
+    })
+    const docs = [d(123), d(4, 'x'), d(5, 'x')]
+
+    it('counts found of total over the docs given, a closed one included', () => {
+      expect(searchTotals('milestones', docs, q('123'))).toEqual({ found: 1, total: 3 })
+      expect(searchTotals('status', docs, q('x'))).toEqual({ found: 2, total: 3 })
+      expect(searchTotals('deps', docs, q(''))).toEqual({ found: 3, total: 3 })
+    })
+
+    it('hasVisibleMatch is true on a hit, false on none, true without a term', () => {
+      expect(hasVisibleMatch('deps', docs, q('123'))).toBe(true)
+      expect(hasVisibleMatch('deps', docs, q('nope'))).toBe(false)
+      expect(hasVisibleMatch('deps', [], q(''))).toBe(true)
+      expect(hasVisibleMatch('deps', [], q('a'))).toBe(false)
+    })
   })
 })

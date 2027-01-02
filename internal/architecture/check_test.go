@@ -233,11 +233,15 @@ func TestCheckAreaWithoutDirectionDoc(t *testing.T) {
 	wantFindings(t, checkFindings(t, root), [2]string{"docs/architecture/w.md:1", "direction doc"})
 }
 
-func TestCheckAreaMismatch(t *testing.T) {
+// A doc whose front matter area differs from its file name is a part doc of that other area.
+func TestCheckAreaMismatchIsPart(t *testing.T) {
 	files := checkFiles()
 	files["docs/architecture/x.md"] = strings.Replace(files["docs/architecture/x.md"], "area: x", "area: y", 1)
 	root := cleanRoot(t, files)
-	wantFindings(t, checkFindings(t, root), [2]string{"docs/architecture/x.md:1", "area"})
+	wantFindings(t, checkFindings(t, root),
+		[2]string{"docs/architecture/README.md:1", "package a has no area"},
+		[2]string{"docs/architecture/README.md:1", "skill pack/core/skills/s has no area"},
+		[2]string{mainPath + ":1", "part doc names area y, which has no doc"})
 }
 
 func TestCheckNoUnits(t *testing.T) {
@@ -268,16 +272,36 @@ func TestCheckBlockStale(t *testing.T) {
 		[2]string{"docs/architecture/x.md:" + strconv.Itoa(n), "lighthouse architecture generate"})
 }
 
+// wordPadding is n words of filler in paragraphs of at most 100 words, each followed by a blank line.
+func wordPadding(n int) string {
+	var b strings.Builder
+	for n > 0 {
+		k := min(n, 100)
+		b.WriteString(strings.TrimSpace(strings.Repeat("filler ", k)) + "\n\n")
+		n -= k
+	}
+	return b.String()
+}
+
+// padToWords appends filler to the doc so that it counts exactly want words.
+func padToWords(t *testing.T, root, rel string, want int) {
+	t.Helper()
+	content := readRel(t, root, rel)
+	d, err := ParseDoc(rel, []byte(content))
+	if err != nil {
+		t.Fatal(err)
+	}
+	edit(t, root, rel, content+"\n"+wordPadding(want-d.Words()))
+}
+
 func TestCheckTooLong(t *testing.T) {
 	for name, tc := range map[string]struct {
-		extra int
+		words int
 		clean bool
-	}{"300": {0, true}, "301": {1, false}} {
+	}{"5000": {5000, true}, "5001": {5001, false}} {
 		t.Run(name, func(t *testing.T) {
 			root := cleanRoot(t, checkFiles())
-			content := readRel(t, root, "docs/architecture/x.md")
-			pad := 300 - strings.Count(content, "\n") + tc.extra
-			edit(t, root, "docs/architecture/x.md", content+strings.Repeat("filler\n", pad))
+			padToWords(t, root, "docs/architecture/x.md", tc.words)
 			got := checkFindings(t, root)
 			if tc.clean {
 				if len(got) != 0 {
@@ -285,8 +309,8 @@ func TestCheckTooLong(t *testing.T) {
 				}
 				return
 			}
-			wantFindings(t, got, [2]string{"docs/architecture/x.md:1", "301"})
-			wantLimitAdvice(t, got[0], "300")
+			wantFindings(t, got, [2]string{"docs/architecture/x.md:1", "5001 words"})
+			wantLimitAdvice(t, got[0], "5000")
 		})
 	}
 }
@@ -294,9 +318,9 @@ func TestCheckTooLong(t *testing.T) {
 func TestCheckTooLongCore(t *testing.T) {
 	const doc = "docs/architecture/core.md"
 	for name, tc := range map[string]struct {
-		extra int
+		words int
 		clean bool
-	}{"400": {0, true}, "401": {1, false}} {
+	}{"7500": {7500, true}, "7501": {7501, false}} {
 		t.Run(name, func(t *testing.T) {
 			files := checkFiles()
 			for _, dir := range []string{"docs/areas/", "docs/architecture/"} {
@@ -305,9 +329,7 @@ func TestCheckTooLongCore(t *testing.T) {
 			}
 			files[doc] = strings.Replace(files[doc], "area: x\n", "area: core\n", 1)
 			root := cleanRoot(t, files)
-			content := readRel(t, root, doc)
-			pad := 400 - strings.Count(content, "\n") + tc.extra
-			edit(t, root, doc, content+strings.Repeat("filler\n", pad))
+			padToWords(t, root, doc, tc.words)
 			got := checkFindings(t, root)
 			if tc.clean {
 				if len(got) != 0 {
@@ -315,9 +337,63 @@ func TestCheckTooLongCore(t *testing.T) {
 				}
 				return
 			}
-			wantFindings(t, got, [2]string{"docs/architecture/core.md:1", "401"})
-			wantLimitAdvice(t, got[0], "400")
+			wantFindings(t, got, [2]string{"docs/architecture/core.md:1", "7501 words"})
+			wantLimitAdvice(t, got[0], "7500")
 		})
+	}
+}
+
+// Classification: behavioural. Fails when the limit counts lines again.
+func TestCheckLinesDoNotCount(t *testing.T) {
+	root := cleanRoot(t, checkFiles())
+	content := readRel(t, root, "docs/architecture/x.md")
+	edit(t, root, "docs/architecture/x.md", content+"\n"+strings.Repeat("filler\n\n", 2000))
+	if got := checkFindings(t, root); len(got) != 0 {
+		t.Fatalf("want none, got %v", got)
+	}
+}
+
+// Classification: behavioural. Fails when a table, block, fence or front matter counts as a word.
+func TestWordsSkipsTablesBlocksAndCode(t *testing.T) {
+	src := "---\narea: x\nsummary: front matter words do not count.\n---\n# X\n\none two three\n\n" +
+		"| a | b |\n|---|---|\n| c | d |\n\n```\ncode words here\n```\n\n" +
+		Begin() + "\nblock words do not count\n" + End() + "\n\nfour five\n"
+	d, err := ParseDoc("docs/architecture/x.md", []byte(src))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// "# X" is two words, then five prose words.
+	if got := d.Words(); got != 7 {
+		t.Errorf("Words() = %d, want 7", got)
+	}
+}
+
+// Classification: behavioural. Fails when a part doc is not held to the area limit.
+func TestCheckTooLongPart(t *testing.T) {
+	root := partRoot(t, "---\narea: x\n---\n# Extra\n", true)
+	padToWords(t, root, partPath, 5001)
+	got := checkFindings(t, root)
+	wantFindings(t, got, [2]string{partPath + ":1", "5001 words"})
+}
+
+// Classification: behavioural. Fails when another repo gets a finding instead of a warning note.
+func TestCheckTooLongOtherRepoWarns(t *testing.T) {
+	files := checkFiles()
+	delete(files, fixtureMainFile)
+	delete(files, fxFactoryDoc)
+	delete(files, "docs/areas/zbin.md")
+	delete(files, "docs/architecture/zbin.md")
+	root := cleanRoot(t, files)
+	padToWords(t, root, "docs/architecture/x.md", 5001)
+	res, err := Check(root, genCfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Findings) != 0 {
+		t.Fatalf("want no findings, got %v", res.Findings)
+	}
+	if len(res.Notes) != 1 || !strings.HasPrefix(res.Notes[0], "warning: docs/architecture/x.md:1: doc has 5001 words") {
+		t.Errorf("notes = %v", res.Notes)
 	}
 }
 
@@ -691,4 +767,79 @@ func wantLimitAdvice(t *testing.T, finding, limit string) {
 	if !strings.Contains(finding, want) {
 		t.Errorf("advice missing: %q", finding)
 	}
+}
+
+const (
+	partPath = "docs/architecture/x-extra.md"
+	mainPath = "docs/architecture/x.md"
+)
+
+// partFiles is checkFiles plus the part doc x-extra.md.
+func partFiles() map[string]string {
+	files := checkFiles()
+	files[partPath] = "---\narea: x\n---\n# Extra\n"
+	return files
+}
+
+// partRoot is a clean checkFiles repo in which x.md links to the part doc x-extra.md.
+func partRoot(t *testing.T, part string, link bool) string {
+	t.Helper()
+	files := checkFiles()
+	files[partPath] = part
+	if link {
+		files[mainPath] = strings.Replace(files[mainPath], "# X\n", "# X\n\nMore in [extra](x-extra.md).\n", 1)
+	}
+	return cleanRoot(t, files)
+}
+
+func wantFinding(t *testing.T, got []string, sub string) {
+	t.Helper()
+	for _, f := range got {
+		if strings.Contains(f, sub) {
+			return
+		}
+	}
+	t.Errorf("no finding with %q in %q", sub, got)
+}
+
+func TestCheckPartOK(t *testing.T) {
+	root := partRoot(t, "---\narea: x\n---\n# Extra\n\nText.\n", true)
+	if got := checkFindings(t, root); len(got) != 0 {
+		t.Errorf("findings = %q", got)
+	}
+}
+
+func TestCheckPartNotLinked(t *testing.T) {
+	root := partRoot(t, "---\narea: x\n---\n# Extra\n", false)
+	got := checkFindings(t, root)
+	wantFinding(t, got, partPath+":1: ")
+	wantFinding(t, got, "not linked from x.md")
+}
+
+func TestCheckPartUnknownArea(t *testing.T) {
+	root := partRoot(t, "---\narea: nope\n---\n# Extra\n", true)
+	wantFinding(t, checkFindings(t, root), "names area nope, which has no doc")
+}
+
+func TestCheckPartHasUnits(t *testing.T) {
+	root := partRoot(t, "---\narea: x\npackages:\n  - a\n---\n# Extra\n", true)
+	wantFinding(t, checkFindings(t, root), "a part doc carries no units")
+}
+
+func TestCheckPartInvariantMissingTest(t *testing.T) {
+	inv := "\n## Invariants\n\n- It holds. `a/a_test.go:TestNope`\n- Unproven. (no test yet)\n"
+	root := partRoot(t, "---\narea: x\n---\n# Extra\n"+inv, true)
+	wantFinding(t, checkFindings(t, root), "test file a/a_test.go is not tracked")
+	res, err := Check(root, genCfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantFinding(t, res.Notes, "x-extra.md: 1 invariant(s) marked (no test yet)")
+}
+
+func TestCheckAreaMissingFrontArea(t *testing.T) {
+	files := checkFiles()
+	files[mainPath] = strings.Replace(files[mainPath], "area: x\n", "", 1)
+	root := cleanRoot(t, files)
+	wantFinding(t, checkFindings(t, root), "front matter area is missing")
 }

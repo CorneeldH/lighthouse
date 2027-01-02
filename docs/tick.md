@@ -19,7 +19,7 @@ Het is een korte run, geen daemon. Wie issues vooraf routeert en naar `Controlle
    repo noemt, of `GITLAB_TOKEN`. `--forge-url` en `LIGHTHOUSE_FORGE_URL`
    gelden alleen voor GitHub-repo's. Het token heeft de scopes `repo` en
    `project` nodig: lighthouse leest en schrijft er comments, reacties en het board mee. Om een
-   groene eigen PR te mergen (regel 7) heeft het token ook *Contents: write* nodig. Gebruik een
+   groene eigen PR of een automatische PR (regel 7, `merge-auto`) te mergen heeft het token ook *Contents: write* nodig. Gebruik een
    classic token, of een fine-grained token dat elke repo dekt waarvan issues op het board staan:
    een issue of PR in een andere repo dan die van de run, die het token niet mag lezen (403 of 404, geen
    rate limit), blijft stil leeg. Een fout bij een item van de eigen repo, een rate limit of een
@@ -494,8 +494,8 @@ gemergde of gesloten PR van vóór `started_at` niet. `max_wait` en `max_runtime
 | 5 | Resume-marker (`controller: true`) van deze sessie, geschreven op of na `started_at` van de run | rij `parked`, sessie blijft staan | |
 | 6 | PR van deze run gemerged | rij `done`, de claude van de run beëindigen | |
 | 6b | Klaar en het issue is `CLOSED` | rij `done`, geen post (een close-check-run die zijn issue sloot), de claude van de run beëindigen | |
-| 7 | (niet bij een issue met het label `dependabot-repair`, zie [Job `dependabot-repair`](#job-dependabot-repair)) Klaar en een groene eigen PR (niet draft, `MERGEABLE`, checks groen, roborev verwerkt of afwezig), de rem open (zie *De rem*) | squash-merge op de gemeten head, 🤖 Klaar met `note_merged`, de claude van de run beëindigen | |
-| 7b | Klaar en een groene vreemde PR, geen open eigen PR | 🤖 Klaar zoals voorheen, de claude van de run beëindigen | |
+| 7 | (niet bij een issue met het label `dependabot-repair`, zie [Job `dependabot-repair`](#job-dependabot-repair)) Klaar en een groene eigen PR (niet draft, `MERGEABLE`, checks groen, roborev verwerkt of afwezig), de rem open (zie *De rem*) | squash-merge op de gemeten head, 🤖 Klaar met `note_merged`, de claude van de run beëindigen; met `[decisions.merge] decider = "human"` eerst de Vraag van het beslispunt `merge` (de run sluit als `question`), en pas na het `yes` op de gevraagde head de merge (zie *Beslispunten*) | |
+| 7b | Klaar en een groene vreemde PR, geen open eigen PR | 🤖 Klaar zoals voorheen, de claude van de run beëindigen; of en hoe een automatisch gemaakte PR merget, regelt het beslispunt `merge-auto` (zie *Beslispunten*) | |
 | 8 | Werkplek verdwenen | Teruggegeven | werkplek verdwenen |
 | 9 | `Unknown command:` in het transcript | rij `start_failed`, sessie stoppen als ze niet klaar is | |
 | 10 | Klaar, maar nooit een assistent-beurt | rij `start_failed` | |
@@ -834,6 +834,8 @@ groen is. Eén uitzondering: bij `workflow-merge` met een afwijking is een rode 
 | `workflow-push` | Mag de pusher deze wijziging van `.github/workflows/` pushen? | `yes` pusht; `no` geeft een Herstel | `rule`, `agent`, `human` | `agent` bij `review = "enforce"` in `host.toml`, anders `human` |
 | `workflow-merge` | Mag de pusher deze PR mergen, ook al landt een workflow anders dan gereviewd? | `yes` merget; `no` start een fix-pr-run | `rule`, `agent`, `human` | `rule`: zonder afwijking de merge van nu, zonder Vraag; bij een afwijking `agent` onder `review = "enforce"`, anders `human` |
 | `decisions-change` | Mag deze PR de instelling `[decisions]` wijzigen? | `yes` laat de merge door; `no` start een fix-pr-run | alleen `human` | `human`, niet instelbaar |
+| `merge` | Mag deze groene eigen PR naar main? | `yes` merget; `no` start een fix-pr-run, zoals bij `workflow-merge` | `rule`, `human` | `rule`: de merge van nu, zonder Vraag |
+| `merge-auto` | Mag deze automatisch gemaakte PR naar main? | `yes` merget; `no` wordt alleen vastgelegd: geen run, de PR blijft open | per soort, in `[decisions.merge-auto.<soort>]`: `dependabot`, `scheduled` en `release` `rule` of `human`, `pins` alleen `human` | `human` per soort; een soort zonder instelling doet niet mee |
 | `ci-rerun` | Is deze rode CI-job flaky (één keer opnieuw draaien) of echt rood? | `flaky` draait de job één keer opnieuw; `red` start een fix-pr-run; elk ander antwoord (ook `human`) laat de Vraag open | `rule`, `human` | `rule`: antwoord `red`, de fix-pr-route van nu |
 | `question` | Mag de aanbeveling van de run voor elke deelvraag worden overgenomen? | `recommended` hervat de run met de aanbevolen opties; `human` laat de Vraag bij de mens | `agent`, `human` | `human` |
 | `resume` | Kan het werk na deze teruggave zonder mens verder? | `resume` start een verse sessie; `human` laat het issue bij de mens | `agent`, `human` | `human` |
@@ -849,6 +851,29 @@ groen is. Eén uitzondering: bij `workflow-merge` met een afwijking is een rode 
   Een `workflow-push` die iets anders zegt dan `review = "enforce"` in `host.toml` is één regel in het tick-log.
   Kan tick `origin/<default branch>` helemaal niet lezen, dan houdt het de push- en merge-pusherroutes van die repo
   deze tick vast: er start niets en er komt niets bij, de volgende tick probeert het opnieuw.
+- **`merge` en `merge-auto`: een PR zonder issue (#813).** Beide punten beslissen over een PR, niet over een
+  issue; het object is `pr:<n>@<head>`. `[decisions.merge] decider = "human"` zet de merge van een groene
+  eigen PR niet uit maar legt hem voor (regel 7 wacht op het `yes`). `merge-auto` geldt voor een PR die niet
+  van een run is: de soort volgt uit auteur en branchprefix (`dependabot[bot]` met `dependabot/`, de CI-bot
+  met `release-bot/` of `pins/`, de operator met `scheduled/`), een PR uit een fork nooit, en een PR met een
+  `runs`-rij op zijn branch hoort hier niet. Instelling: `[decisions.merge-auto.<soort>] decider = "rule" |
+  "human"` (`pins` alleen `human`; `agent` en `classifier` zijn fouten van het punt). Een soort zonder tabel
+  doet niet mee: geen Vraag en geen merge. Tick haalt de open PR's alleen op als er een soort is
+  ingesteld op `origin/<default branch>`. Een PR op een branch die tick niet kan meten (`dispatch.ValidBranch`
+  weigert hem, zoals een Dependabot-branch van een scoped npm-pakket met `@`) of met een head die geen commit-SHA is,
+  merget niet automatisch en krijgt geen Vraag. Onder `rule` merget tick een groene PR op de gemeten head; onder
+  `human` komt er een Vraag op de PR, en een `yes` of `no` geldt alleen voor de head die de Vraag noemde
+  (een nieuwe head is een nieuw besluit). Bij een `yes` meet tick eerst de head opnieuw, merget dan met die
+  verwachte head, en post pas bij een definitieve uitkomst (gemerged, of door de forge geweigerd) het Besluit op
+  de PR en schrijft de rij in de tabel `pr_decisions` (migratie 0050); een geweigerde merge verbruikt die head.
+  Een verschoven head of base of een tijdelijke fout post en schrijft niets, en de volgende tick probeert het
+  opnieuw. Alleen een `no` wordt meteen gepost en geschreven: het start geen run, laat de PR open en vraagt op
+  die head niet opnieuw. Een `no` op `merge` (eigen PR) start daarentegen een fix-pr-run met
+  `reason_decision_no`, zoals een `no` op `workflow-merge`. Een Dependabot-PR die `.github/workflows/` raakt,
+  merget onder `rule` gewoon via de merge van tick en gaat niet langs `workflow-merge`; de token kan zo'n merge
+  weigeren als hij geen workflow-scope heeft. Is `[decisions]` onleesbaar (`DecisionsErr`), dan plannen `merge` en `merge-auto` niets, ook
+  de gewone eigen-PR-merge niet. Een wijziging naar een hogere rang telt als verruiming. De spec van #417
+  noemt het punt `auto-pr-merge` met `kinds`; de code heeft `merge-auto` met een tabel per soort.
 - **`question`: de aanbeveling van de run.** Een 🤖 Vraag van een run met opties waarvan één per deelvraag als
   aanbevolen staat, kan met `[decisions.question] decider = "agent"` zonder mens worden beantwoord. Antwoorden
   `recommended` en `human`, standaard `human`; het object is `question:<comment-id>`. De *vloer*: een deelvraag
@@ -1117,6 +1142,55 @@ Decide verandert niet, maar `claude -p` loopt anders dan een interactieve claude
 
 Stoppen en opruimen gaan op het merk `LIGHTHOUSE_CONTROLLER_RUN` van de run, niet op de unit: `Remove`
 beëindigt ook wat een klare claude achterliet, zoals een dev-server (zie [workplace.md](workplace.md#lokaal)).
+
+### Wat een run meegeeft in OTel
+
+Een gestarte run draagt zijn traject, run en ketenonderdeel mee in de OTel-telemetrie (#823), zodat
+de OTel-pas hem zonder transcript koppelt (zie [telemetry-bronnen.md](telemetry-bronnen.md)). Tick
+geeft dit alleen mee als `[otel_collector]` in `host.toml` aan staat en de werkplek `local` is. Een
+run op een node (zie *Nodes*) en een kenn-forge-run krijgen niets: geen settings-bestand, geen
+trace-id. Een kenn-forge-doel kan een carrier met een onbekende env-sleutel weigeren, en de
+collector van een andere host is niet deze.
+
+Per start:
+
+- De dispatcher maakt een trace-id (`runs.trace_id`, migratie 0052) en schrijft
+  `<StateDir>/runs/<sessie>/settings.json` (0600), naast de instructies en nooit onder
+  `<StateDir>/otel/`, waar de uitvoer van de collector als OTLP wordt gelezen.
+- De carrier geeft `--settings <bestand>` mee (vóór `--append-system-prompt-file`) en de env
+  `TRACEPARENT=00-<trace>-<span>-01`. Een herstart van dezelfde run hergebruikt het opgeslagen
+  trace-id met een nieuw span-id.
+- Het settings-bestand zet `CLAUDE_CODE_ENABLE_TELEMETRY=1` en
+  `CLAUDE_CODE_ENHANCED_TELEMETRY_BETA=1` (zonder die tweede exporteert Claude Code geen traces), de exporters voor logs, metrics en
+  traces op `otlp` met `http/protobuf`, en het endpoint van de ontvanger van de collector. De
+  per-signaal-endpoints krijgen hun `/v1/logs`, `/v1/metrics` en `/v1/traces`, want OTel gebruikt
+  die variabelen zoals ze zijn. Om dezelfde reden staat `http/protobuf` ook per signaal
+  (`OTEL_EXPORTER_OTLP_{LOGS,METRICS,TRACES}_PROTOCOL`): een eigen `grpc` per signaal van de
+  gebruiker zou anders winnen van het HTTP-endpoint. `OTEL_LOG_TOOL_DETAILS=1` staat aan.
+- `OTEL_RESOURCE_ATTRIBUTES` is de eigen waarde van de gebruiker (uit de `env` van
+  `settings.json` in `CLAUDE_CONFIG_DIR`, of `~/.claude/settings.json` zonder die variabele, anders
+  uit de procesomgeving) aangevuld met `lighthouse.issue` (alleen
+  boven 0), `lighthouse.repo`, `lighthouse.run_id`, `lighthouse.chain_part` (uit het eerste woord
+  van de prompt; weggelaten als het onbekend is) en `lighthouse.lane` (`native`, `standard` of
+  `scheduled`). Bij een dubbele sleutel wint die van lighthouse, en elke sleutel van de gebruiker
+  die met `lighthouse.` begint valt weg, ook een die lighthouse zelf weglaat: een oude
+  `lighthouse.issue` uit de omgeving overleeft niet. Ook een onderzoek-run krijgt dit,
+  met lane `standard`. Bekende grens: een `OTEL_RESOURCE_ATTRIBUTES` in `.claude/settings.local.json`
+  wordt niet samengevoegd; de waarde uit `--settings` wint.
+- Een fout bij het voorbereiden is één logregel: de run start zonder OTel. Het trace-id wordt pas
+  opgeslagen als het settings-bestand geschreven is, dus zo'n run houdt `runs.trace_id` leeg. Telemetrie houdt een
+  start nooit tegen.
+
+`CarrierVersion` gaat niet omhoog: `--settings` en `TRACEPARENT` zitten in de algemene `Args` en
+`Env`, een lokaal doel voert ze uit zonder ze te kennen, en kenn-forge- en node-runs krijgen ze niet.
+
+De allowlist van de collector bevat nu `lighthouse.lane`. Een collector die al draait, blijft dat
+attribuut strippen tot `lighthouse init` (zonder `--upgrade`) de configuratie opnieuw schrijft en de
+collector daarna herstart is (zie [install.md](install.md#otel-collector-en-fan-out)).
+
+De proef met een echte Claude Code tegen een echte collector is in deze opzet niet gedaan
+(`otelcol-contrib` ontbrak); de tests bewijzen dat de instellingen en de trace-context de ontvanger
+bereiken.
 
 ## Geplande runs
 
@@ -1832,7 +1906,8 @@ cron = "0 5 * * *"
 ```
 
 Zet het blok pas als de host een binary draait die de job kent: een oudere binary weigert een
-onbekende `job` of slaat de planning over (zie *Geplande runs*). Dit repo zelf heeft het blok niet.
+onbekende `job` of slaat de planning over (zie *Geplande runs*). Dit repo zelf heeft het blok sinds
+de host `v0.31.0-dev.21` draait.
 
 **Zonder werkplek.** Zoals `measure-recovery` en `dependabot-repair` draait de job in het proces van de
 controller (`scheduled.Direct`): geen werkplek, geen branch, geen PR. De poort laat elk slot door; het
@@ -2592,6 +2667,10 @@ als tick haar al teruggaf. Een `timeout` onder 10 minuten weigert `host.toml`.
 Met `[dispatch.nodes.<naam>]` draait een run op een andere kenn-forge-node dan die van `[dispatch.forge]`.
 Die eigen node heet `self` (in code en database de lege string); de naam `self` is gereserveerd.
 
+Een run op een node krijgt geen OTel-meegave, zie *Wat een run meegeeft in OTel*. Een collector die al
+draait, blijft `lighthouse.lane` strippen tot `lighthouse init` (zonder `--upgrade`) hem opnieuw configureert
+en hij herstart is (zie [install.md](install.md#otel-collector-en-fan-out)).
+
 ```toml
 [dispatch.nodes.mac]
 node_id = "node-a"   # het node-id op de fleet-hub; verplicht, uniek, niet "self"
@@ -2660,6 +2739,26 @@ op een machine die er niet zelf voor koos. Het risico staat in [workplace.md](wo
 [dispatch.profiles.devcontainer]
 permission_mode = "bypassPermissions"   # alleen waar je de grens rond de run vertrouwt
 ```
+
+`model` en `effort` onder `[dispatch.profiles.<naam>]` (#1391) kiezen het model en de effort van elke run op
+dat profiel: issue-runs, onderzoeksruns en geplande runs, bij een start en bij een hervatting. Ze gaan als
+`--model` en `--effort` mee in de drager en gaan boven de `settings.json` van de gebruiker en van de repo.
+Interactieve sessies merken er dus niets van.
+
+```toml
+[dispatch.profiles.devcontainer]
+model = "sonnet"     # een alias van Claude Code, of een volledige id zoals "claude-sonnet-5-6"
+effort = "medium"    # low, medium, high, xhigh of max
+```
+
+- **Zonder de sleutels** geeft lighthouse niets mee en gelden de instellingen van de werkplek. Alleen de
+  native lane krijgt dan `--model sonnet`; een `model` in het profiel gaat daarvoor.
+- **Een alias volgt Claude Code, niet de kalender.** `sonnet` is het nieuwste Sonnet dat de geïnstalleerde
+  versie kent: op 2 januari 2027 was dat `claude-sonnet-5-6` op 2.1.358 en nog `claude-sonnet-5-5` op 2.1.353. Werk
+  Claude Code op de werkplek bij, of zet de volledige id.
+- **Een subagent** met een eigen model in zijn definitie of aanroep houdt dat model.
+- Een ongeldige waarde laat `host.toml` falen met de naam van de sleutel. Op een profiel met `node` zijn beide
+  sleutels een fout: een run op een andere node krijgt ze niet.
 
 ## Volgorde van paden bij de merge
 

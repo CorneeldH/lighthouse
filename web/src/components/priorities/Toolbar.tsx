@@ -1,5 +1,5 @@
-import type { JSX, ReactNode } from 'react'
-import { MultiFilter, Segments } from '@/components/filter'
+import type { JSX, KeyboardEvent, ReactNode } from 'react'
+import { Labeled, MultiFilter, Segments } from '@/components/filter'
 import { roleClass } from '@/components/role'
 import type { ViewId } from '@/lib/priorities/prefs'
 import type { DepsOrder } from './layout'
@@ -43,6 +43,11 @@ interface ToolbarProps {
   waitsSelected: ReadonlySet<WaitKind>
   onToggleWaits: (kind: WaitKind) => void
   onAllWaits: (on: boolean) => void
+  // The search term as typed, a keystroke in the field, and an Escape in it: the Toolbar leaves the
+  // Escape unhandled, so the caller decides whether it clears the term or goes on to the legend.
+  search: string
+  onSearch: (v: string) => void
+  onSearchEscape: (e: KeyboardEvent) => void
 }
 
 const WAITS: Array<{ key: WaitKind; label: string }> = [
@@ -86,6 +91,30 @@ function viewClass(on: boolean): string {
     : '-mb-px inline-flex min-h-9 items-center gap-2 border-b-2 border-transparent px-3 text-sm font-medium text-on-surface-variant hover:border-outline hover:text-on-surface pointer-coarse:min-h-11'
 }
 
+// One line of text, as high as the other controls of the row, and 44 px on a coarse pointer (UI-13).
+const SEARCH_FIELD =
+  'min-h-6 w-44 rounded-md border border-outline bg-surface px-2 py-0.5 text-xs text-on-surface pointer-coarse:min-h-11'
+
+// A free text field, so it is no MultiFilter (UI-31), but it carries its visible name the same way.
+function SearchField({ value, onChange, onEscape }: { value: string; onChange: (v: string) => void; onEscape: (e: KeyboardEvent) => void }): JSX.Element {
+  return (
+    <Labeled label="Search">
+      {(id) => (
+        <input
+          type="search"
+          aria-labelledby={id}
+          className={SEARCH_FIELD}
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Escape') onEscape(e)
+          }}
+        />
+      )}
+    </Labeled>
+  )
+}
+
 export function Toolbar({
   view,
   onView,
@@ -110,6 +139,9 @@ export function Toolbar({
   waitsSelected,
   onToggleWaits,
   onAllWaits,
+  search,
+  onSearch,
+  onSearchEscape,
 }: ToolbarProps): JSX.Element {
   // Shown in the row of the Dependencies view, and in the lower block of Status.
   const milestoneFilter = (
@@ -135,6 +167,7 @@ export function Toolbar({
         })}
       </div>
       <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
+        <SearchField value={search} onChange={onSearch} onEscape={onSearchEscape} />
         <MultiFilter
           label="Repos"
           options={repos.map((slug) => ({ key: slug, label: slug }))}

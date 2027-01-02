@@ -190,6 +190,8 @@ export async function fetchHealth(signal?: AbortSignal): Promise<Health> {
 
 export interface PriorityRepo {
   slug: string
+  // The issue search of the forge with a {q} placeholder; '' without a link.
+  search_url: string
   issues: Issue[]
   milestones: Milestone[]
 }
@@ -275,7 +277,8 @@ export async function fetchPriorities(hidden: string[], signal?: AbortSignal): P
   return {
     repos: (body.repos ?? []).map((r) => ({
       slug: r.slug,
-      issues: (r.issues ?? []).map((i) => ({ ...i, blocked_by: i.blocked_by ?? [] })),
+      search_url: r.search_url ?? '',
+      issues: (r.issues ?? []).map((i) => ({ ...i, blocked_by: i.blocked_by ?? [], label_names: i.label_names ?? [] })),
       milestones: r.milestones ?? [],
     })),
     runs: body.runs ?? [],

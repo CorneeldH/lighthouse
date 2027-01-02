@@ -419,3 +419,40 @@ for (const theme of THEMES) {
     await expect(card(22)).toHaveCSS('opacity', '1')
   })
 }
+
+// The search field of Priorities and the empty search screen, which the per-tab scenarios never see:
+// a term in the field, and a term that finds nothing. UI-13 measures the field (input) through clickTargets and the forge
+// links of the empty screen by hand (clickTargets skips links); the touch project gives it the 44 px of a coarse pointer.
+for (const theme of THEMES) {
+  test(`design: priorities search in ${theme}`, async ({ page, github, lighthouse }, testInfo) => {
+    test.setTimeout(60_000)
+    const coarse = isTouch(testInfo)
+    github.set(PLANNED)
+    const url = await lighthouse.start({ token: true, cache: 'fresh', telemetry: true })
+    await setTheme(page, theme)
+    await page.goto(`${url}/${TAB_HASH.priorities}`)
+    await expect(page.getByTestId('view-deps')).toBeVisible()
+    const ctx = { tab: 'priorities' as TabName, theme, coarse }
+    const field = page.getByRole('searchbox', { name: 'Search' })
+
+    const box = await field.boundingBox()
+    expect(box?.height, `[UI-13] the search field is at least ${coarse ? 44 : 24} px high`).toBeGreaterThanOrEqual(coarse ? 44 : 24)
+    await field.fill('Build the base')
+    await expect(page.locator('[data-testid="node-test/repo#22"]')).toHaveCSS('opacity', '0.25')
+    expectClean(await clickTargets(page, coarse), ctx, '[UI-13] target size, term in the field')
+
+    await field.fill('zzz-no-such-issue')
+    await expect(page.getByText('Nothing found for "zzz-no-such-issue"')).toBeVisible()
+    expectClean(await clickTargets(page, coarse), ctx, '[UI-13] target size, empty search screen')
+    // The forge links are running text, so clickTargets skips them; they carry their own minimum.
+    const forgeLinks = page.getByRole('link', { name: /on the forge/ })
+    expect(await forgeLinks.count(), 'the empty search screen links to the forge search').toBeGreaterThan(0)
+    for (const link of await forgeLinks.all()) {
+      const linkBox = await link.boundingBox()
+      expect(linkBox?.height, `[UI-13] a forge link is at least ${coarse ? 44 : 24} px high`).toBeGreaterThanOrEqual(coarse ? 44 : 24)
+    }
+    if (coarse) return
+    expectClean(await contrastFindings(page), ctx, '[UI-05] text contrast, empty search screen')
+    expectClean(await axeFindings(page), ctx, '[UI-23] axe, empty search screen')
+  })
+}

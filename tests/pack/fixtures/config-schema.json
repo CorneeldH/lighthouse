@@ -13,6 +13,14 @@
    "str"
   ],
   [
+   "policy.source",
+   "str"
+  ],
+  [
+   "policy.ref",
+   "str"
+  ],
+  [
    "paths.specs",
    "str"
   ],
@@ -326,6 +334,10 @@
   ],
   [
    "demo_video.voice_id",
+   "str"
+  ],
+  [
+   "demo_video.voice",
    "str"
   ],
   [

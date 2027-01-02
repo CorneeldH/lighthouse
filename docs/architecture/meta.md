@@ -4,6 +4,7 @@ summary: "This repo as a fast loop for agents: CI and its domains, the dogfood c
 packages:
   - ci/changelog
   - ci/domains
+  - ci/guidepin
   - ci/loop_roadmap
   - e2e
   - internal/architecture
@@ -52,6 +53,7 @@ paths:
 |---|---|
 | [ci/changelog](../../ci/changelog) | Command changelog parses changelog fragments in `changelog.d/*.md` and checks that a PR adds one. |
 | [ci/domains](../../ci/domains) | Command domains sorts changed paths into the domains web, pack-python and go, for the jobs of CI. |
+| [ci/guidepin](../../ci/guidepin) | Command guidepin pins the install guide of the site to a release. |
 | [ci/loop_roadmap](../../ci/loop_roadmap) | Command loop_roadmap checks that the roadmap layer of the loop map matches the issues labelled `loop`. |
 | [e2e](../../e2e) | Package e2e proves the DoD of M0 (a) on a fresh repository: `lighthouse init --yes` installs main-commit-gate, the command registered in .claude/settings.json (`run.sh main-commit-gate`, which runs the lighthouse on the PATH: the binary built here) blocks a commit on main, and `lighthouse init --upgrade` right after gives an empty diff. |
 | [internal/architecture](../../internal/architecture) | Package architecture generates and checks the architecture docs: one system doc and one doc per area, whose code-derived parts come from the code itself. |
@@ -84,27 +86,14 @@ paths:
 
 ## What it does
 
-Meta is this repository itself, as the fastest loop for agents and as dogfood. Agents compile,
-test and read here far more often than a person, so CI runs only the jobs whose domain a change
-touches, and a test stays only when a production change can make it fail. Lighthouse runs its
-own `pack/core`: a change to what `init` writes comes with the installed copy, and CI requires
-`init --upgrade` to say `No changes.`. The area also holds the tools that keep the repo honest
-about itself: changelog fragments, pins of what lighthouse took over from other projects, tests
-that pin files of the repo against each other, and the architecture docs you are reading.
-`factory.md` splits the repo into what is in the binary, what is this repo only and what is on
-its way in; a hand list in its front matter holds the last two, and `check` fails on a package
-or workflow it does not place or a path that is gone. `architecture closes` (workflow
-`factory-close.yml`) fails a PR with `Closes #N` while `N` is still under `on_the_way`. The tick
-merges only on `Checks == SUCCESS`, so that red job blocks the tick-merge; the remedy is to remove
-the line and push a new commit, as editing only the PR body leaves the red check on the same head
-SHA. A manual merge by a person bypasses it.
+Meta is this repository itself, as the fastest loop for agents and as dogfood. Agents compile, test and read here far more often than a person, so CI runs only the jobs whose domain a change touches, and a test stays only when a production change can make it fail. Lighthouse runs its own `pack/core`: a change to what `init` writes comes with the installed copy, and CI requires `init --upgrade` to say `No changes.`. The area also holds the tools that keep the repo honest about itself: changelog fragments, pins of what lighthouse took over from other projects, tests that pin files of the repo against each other, and the architecture docs you are reading.
+
+`factory.md` splits the repo into what is in the binary, what is this repo only and what is on its way in; a hand list in its front matter holds the last two, and `check` fails on a package or workflow it does not place or a path that is gone. `architecture closes` (workflow `factory-close.yml`) fails a PR with `Closes #N` while `N` is still under `on_the_way`. The tick merges only on `Checks == SUCCESS`, so that red job blocks the tick-merge; the remedy is to remove the line and push a new commit, as editing only the PR body leaves the red check on the same head SHA. A manual merge by a person bypasses it.
 
 ## Main flows
 
-- **CI per domain.** `ci/domains` sorts the changed paths of a PR into the domains web,
-  pack-python and go; `.github/workflows/ci.yml` starts only the jobs of the touched domains. `web/package.json` also starts go, so a bump of a pin shared with the ESLint measurement set is red until `internal/complexity/eslint/measure/` follows (`internal/complexity/nodeinstall_test.go:TestMeasureSetPinsMatchWeb`).
-- **Changelog and release notes.** Every PR adds a fragment to `changelog.d/`; `ci/changelog`
-  checks that, assembles the notes and drives the release train.
+- **CI per domain.** `ci/domains` sorts the changed paths of a PR into the domains web, pack-python and go; `.github/workflows/ci.yml` starts only the jobs of the touched domains. `web/package.json` also starts go, so a bump of a pin shared with the ESLint measurement set is red until `internal/complexity/eslint/measure/` follows (`internal/complexity/nodeinstall_test.go:TestMeasureSetPinsMatchWeb`).
+- **Changelog and release notes.** Every PR adds a fragment to `changelog.d/`; `ci/changelog` checks that, assembles the notes and drives the release train; `ci/changelog split` cuts a release branch `release/v0.JJWW` per ISO week (see [releasing.md](../releasing.md)).
 - **Literal lists.** `ci/literal-grep.sh` refuses a literal from `ci/literal-denylist.txt`
   (such as the owner name) in `pack/`; `ci/literal-allowlist.txt` lets through one exact line
   per entry, `<path>:<line text>`. A pack skill that links an absolute docs URL, such as the
@@ -117,7 +106,7 @@ SHA. A manual merge by a person bypasses it.
   for a conflict or an error; a third track: one check issue per PR of an `integration_check` pin.
 - **Pinned files.** `internal/repopins` is a test-only package that pins workflows, instruction files, pack sources and docs of this repo against each other. `ci/guide-init.sh`, run by `guide-init.yml` (listed in [product](product.md)), walks the init steps of the agent install guide in a repo that ignores `.claude/` and requires `git check-ignore` to stay silent after the advice.
 - **Architecture docs.** `internal/architecture` generates the blocks of these docs and
-  checks the docs against the code (`lighthouse architecture generate` and `check`). It works in every repo: Go packages only with a tracked `go.mod`, areas from the `*.md` of this folder without `[paths] areas`; `factory.md` and the retired planning map count only in the lighthouse repo (package `cmd/lighthouse`).
+  checks the docs against the code (`lighthouse architecture generate` and `check`), counts words per doc and per paragraph (`Words`, `Paragraphs`) and recognises a part doc by its `area:` front matter. It works in every repo: Go packages only with a tracked `go.mod`, areas from the `*.md` of this folder without `[paths] areas`; `factory.md` and the retired planning map count only in the lighthouse repo (package `cmd/lighthouse`).
 - **Test support.** `internal/stubbin` writes fake executables for the PATH of a test, `internal/testpath` gives absolute paths and home directories that behave the same on every platform and keeps the scratchpad directory of a test out of the real home (`RunWithTempCache`, `IsolateCache`), and `e2e` (build tag `e2e`) proves the built binary end to end.
 - **Measuring the skills.** `internal/kpi` measures `start-issue` and `fix-pr` from the session
   transcripts; `kpi` builds the table, `cli` writes it with `writeJSON`, `Table.MarshalJSON` keeps key order. `internal/coconut` builds on it for `coconut-audit` (`kpi.SkillLoads` counts the skill loads; the audit itself is described in [product.md](product.md)). Since #1344 `internal/coconut` also measures the mandatory PR sections with a Codex-judged sample (`judge.go`, `sections.go`) and the tests from the gate-run history (`history.go`), both with an `unmeasured` reason when they cannot run.
@@ -189,9 +178,12 @@ SHA. A manual merge by a person bypasses it.
   is set (no test yet).
 - Go packages are listed with `GOOS=linux go list -tags e2e`, so the output is the same on every
   platform and `e2e/` is seen, `internal/architecture/repo_test.go:TestLoadPackagesE2ETag`.
-- A doc is at most 100 lines (system doc) or 300 (area doc; `core` 400), the finding says to shorten or split it, the local test gate runs the check, and every Go package and
-  skill belongs to one area, `internal/architecture/check_test.go:TestCheckTooLong`,
-  `TestCheckTooLongCore` and `TestCheckUnitOwnedTwice`.
+- A doc is limited in words, not lines: 1000 for the system doc, 5000 for an area doc and a part doc, 7500 for `core`. The finding says to shorten or split the doc, and the local test gate runs the check, `internal/architecture/check_test.go:TestCheckTooLong`, `TestCheckTooLongCore`, `TestCheckTooLongPart` and `TestCheckLinesDoNotCount`.
+  - Tables, code blocks, the front matter and the generated block do not count, `internal/architecture/check_test.go:TestWordsSkipsTablesBlocksAndCode`.
+  - Every doc has a paragraph of at most 150 words; a list item and a nested list item each start a paragraph of their own, `internal/architecture/paragraph_test.go:TestCheckParagraphTooLong`, `TestCheckParagraphStructures` and `TestCheckParagraphEveryDocKind`.
+  - In a repo that is not lighthouse itself a breach is a `warning:` note, not a finding, `internal/architecture/check_test.go:TestCheckTooLongOtherRepoWarns` and `internal/architecture/paragraph_test.go:TestCheckParagraphOtherRepoWarns`.
+- A full area doc is split into part docs `<area>-<topic>.md` with the front matter `area: <area>`; the main doc stays the entry, links to each part, and a part with units, an unknown area or no link is a finding, `internal/architecture/check_test.go:TestCheckPartOK`, `TestCheckPartNotLinked`, `TestCheckPartUnknownArea` and `TestCheckPartHasUnits`.
+- Every Go package and skill belongs to one area, `internal/architecture/check_test.go:TestCheckUnitOwnedTwice`.
 - An invariant bullet carries a test reference or the literal `(no test yet)`; a reference to a
   missing file or a renamed test is a finding, and `architecture check` never stays silently
   green (exit 3 when it cannot check),

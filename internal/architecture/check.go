@@ -3,25 +3,28 @@ package architecture
 import (
 	"fmt"
 	"path"
+	"regexp"
 	"sort"
 	"strings"
 	"unicode/utf8"
 )
 
 const (
-	maxSystemLines = 100
-	maxAreaLines   = 300
+	maxSystemWords = 1000
+	maxAreaWords   = 5000
 	maxSummary     = 120
-	// maxCoreLines is the limit of the core area: core is the broad area (decision #836).
-	maxCoreLines = 400
+	// maxParagraphWords is the word limit of one paragraph of any doc.
+	maxParagraphWords = 150
+	// maxCoreWords is the limit of the core area: core is the broad area (decision #836).
+	maxCoreWords = 7500
 )
 
-// areaLimit is the line limit of the doc of one area.
+// areaLimit is the word limit of the doc of one area.
 func areaLimit(name string) int {
 	if name == "core" {
-		return maxCoreLines
+		return maxCoreWords
 	}
-	return maxAreaLines
+	return maxAreaWords
 }
 
 // Result is what Check found.
@@ -34,6 +37,7 @@ type finding struct {
 	path string
 	line int
 	msg  string
+	warn bool // a length finding: a note, not a finding, outside the lighthouse repo
 }
 
 // Check never writes. The error means COULD NOT CHECK.
@@ -42,13 +46,13 @@ func Check(root string, cfg Config) (Result, error) {
 	if err != nil {
 		return Result{}, err
 	}
-	system, areas, err := ReadDocs(root, cfg)
+	system, areas, parts, err := ReadDocs(root, cfg)
 	if err != nil {
 		return Result{}, err
 	}
 	var fs []finding
 	add := func(p string, line int, format string, args ...any) {
-		fs = append(fs, finding{p, line, fmt.Sprintf(format, args...)})
+		fs = append(fs, finding{path: p, line: line, msg: fmt.Sprintf(format, args...)})
 	}
 	readme := path.Join(cfg.Dir, "README.md")
 
@@ -61,7 +65,7 @@ func Check(root string, cfg Config) (Result, error) {
 	if system == nil {
 		add(readme, 1, "system doc is missing")
 	} else {
-		fs = append(fs, checkBlock(system, SystemBlock(r, areas), maxSystemLines)...)
+		fs = append(fs, checkBlock(system, SystemBlock(r, areas), maxSystemWords)...)
 	}
 	for _, d := range areas {
 		checkArea(r, d, cfg, add)
@@ -76,8 +80,13 @@ func Check(root string, cfg Config) (Result, error) {
 		fs = append(fs, ff...)
 	}
 
-	notes, err := checkProse(r, system, areas, func(p string, line int, msg string) {
-		fs = append(fs, finding{p, line, msg})
+	for _, d := range parts {
+		checkPart(d, areas, add)
+		fs = append(fs, checkLength(d, maxAreaWords)...)
+	}
+
+	notes, err := checkProse(r, system, areas, parts, func(p string, line int, msg string) {
+		fs = append(fs, finding{path: p, line: line, msg: msg})
 	})
 	if err != nil {
 		return Result{}, err
@@ -86,6 +95,10 @@ func Check(root string, cfg Config) (Result, error) {
 	sortFindings(fs)
 	res := Result{Notes: notes}
 	for _, f := range fs {
+		if f.warn && !r.IsLighthouse() {
+			res.Notes = append(res.Notes, fmt.Sprintf("warning: %s:%d: %s", f.path, f.line, f.msg))
+			continue
+		}
 		res.Findings = append(res.Findings, fmt.Sprintf("%s:%d: %s", f.path, f.line, f.msg))
 	}
 	return res, nil
@@ -155,14 +168,56 @@ func checkArea(r *Repo, d *Doc, cfg Config, add addFunc) {
 	if cfg.AreasDir != "" && !contains(r.Areas, name) {
 		add(d.Path, 1, "area %s has no direction doc %s/%s.md", name, cfg.AreasDir, name)
 	}
-	if d.Front.Area != name {
-		add(d.Path, 1, "front matter area %q differs from the file name %q", d.Front.Area, name)
+	if d.Front.Area == "" {
+		add(d.Path, 1, "front matter area is missing: it must be %q", name)
 	}
 	if len(d.Front.Packages)+len(d.Front.Skills)+len(d.Front.Paths) == 0 {
 		add(d.Path, 1, "area doc has no unit: list a package, a skill or a path")
 	}
 	checkAreaEntries(r, d, add)
 	checkSummary(d, add)
+}
+
+// mdLinkRe matches the target of an inline markdown link.
+var mdLinkRe = regexp.MustCompile(`\]\(([^)\s]+)\)`)
+
+// checkPart reports what is wrong with a part doc: an area without a doc, units of its own, or no
+// link from the main doc of its area. The heading contract does not apply to a part doc.
+func checkPart(d *Doc, areas []*Doc, add addFunc) {
+	main := mainDocOf(d, areas)
+	if main == nil {
+		add(d.Path, 1, "part doc names area %s, which has no doc", d.Front.Area)
+		return
+	}
+	if len(d.Front.Packages)+len(d.Front.Skills)+len(d.Front.Paths) > 0 {
+		add(d.Path, 1, "a part doc carries no units: claim them in %s", path.Base(main.Path))
+	}
+	if !linksTo(main, path.Base(d.Path)) {
+		add(d.Path, 1, "part doc is not linked from %s", path.Base(main.Path))
+	}
+}
+
+// mainDocOf is the main doc of the area a part doc belongs to, nil when there is none.
+func mainDocOf(part *Doc, areas []*Doc) *Doc {
+	for _, a := range areas {
+		if areaName(a) == part.Front.Area {
+			return a
+		}
+	}
+	return nil
+}
+
+// linksTo is whether the prose of d holds a markdown link to the file base name.
+func linksTo(d *Doc, base string) bool {
+	linked := false
+	d.ProseLines(func(_ int, text string) {
+		for _, m := range mdLinkRe.FindAllStringSubmatch(text, -1) {
+			if target, _, _ := strings.Cut(m[1], "#"); target == base {
+				linked = true
+			}
+		}
+	})
+	return linked
 }
 
 // checkAreaEntries reports the entries of an area doc that match nothing.
@@ -217,18 +272,35 @@ func sortFindings(fs []finding) {
 func checkBlock(d *Doc, want string, limit int) []finding {
 	var out []finding
 	if d.BlockBegin == 0 {
-		out = append(out, finding{d.Path, 1, "no generated block: run lighthouse architecture generate"})
+		out = append(out, finding{path: d.Path, line: 1, msg: "no generated block: run lighthouse architecture generate"})
 	} else {
 		got := ""
 		if d.BlockEnd > d.BlockBegin+1 {
 			got = strings.Join(d.Lines[d.BlockBegin:d.BlockEnd-1], "\n") + "\n"
 		}
 		if got != want {
-			out = append(out, finding{d.Path, d.BlockBegin, "generated block is out of date: run lighthouse architecture generate"})
+			out = append(out, finding{path: d.Path, line: d.BlockBegin, msg: "generated block is out of date: run lighthouse architecture generate"})
 		}
 	}
-	if len(d.Lines) > limit {
-		out = append(out, finding{d.Path, 1, fmt.Sprintf("doc has %d lines, the limit is %d: shorten the doc or split it by topic (see docs/levende-docs.md)", len(d.Lines), limit)})
+	return append(out, checkLength(d, limit)...)
+}
+
+// checkLength is the findings when d has more words than limit or a paragraph is too long.
+func checkLength(d *Doc, limit int) []finding {
+	out := checkParagraphs(d)
+	if words := d.Words(); words > limit {
+		out = append(out, finding{d.Path, 1, fmt.Sprintf("doc has %d words, the limit is %d: shorten the doc or split it by topic (see docs/levende-docs.md)", words, limit), true})
+	}
+	return out
+}
+
+// checkParagraphs is a finding on the first line of each paragraph of d over maxParagraphWords.
+func checkParagraphs(d *Doc) []finding {
+	var out []finding
+	for _, p := range d.Paragraphs() {
+		if p.Words > maxParagraphWords {
+			out = append(out, finding{d.Path, p.Line, fmt.Sprintf("paragraph has %d words, the limit is %d: split it or shorten it (see docs/levende-docs.md)", p.Words, maxParagraphWords), true})
+		}
 	}
 	return out
 }
@@ -291,7 +363,7 @@ func checkFactory(r *Repo, f *Doc, areas []*Doc, add addFunc) ([]finding, error)
 	if err != nil {
 		return nil, err
 	}
-	return checkBlock(f, block, maxAreaLines), nil
+	return checkBlock(f, block, maxAreaWords), nil
 }
 
 // factoryItem is one hand-list entry with the list it came from.

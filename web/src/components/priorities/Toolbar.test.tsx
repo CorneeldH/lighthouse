@@ -4,7 +4,15 @@ import { Toolbar } from './Toolbar'
 
 afterEach(cleanup)
 
-function renderToolbar(view: 'deps' | 'milestones' | 'status', extra: { hasController?: boolean; onHighlight?: () => void } = {}) {
+type Extra = {
+  hasController?: boolean
+  onHighlight?: () => void
+  search?: string
+  onSearch?: (v: string) => void
+  onSearchEscape?: (e: unknown) => void
+}
+
+function renderToolbar(view: 'deps' | 'milestones' | 'status', extra: Extra = {}) {
   render(
     <Toolbar
       view={view}
@@ -30,6 +38,9 @@ function renderToolbar(view: 'deps' | 'milestones' | 'status', extra: { hasContr
       waitsSelected={new Set(['none', 'issue', 'external', 'dated'])}
       onToggleWaits={vi.fn()}
       onAllWaits={vi.fn()}
+      search={extra.search ?? ''}
+      onSearch={extra.onSearch ?? vi.fn()}
+      onSearchEscape={extra.onSearchEscape ?? vi.fn()}
     />,
   )
 }
@@ -188,5 +199,33 @@ describe('Toolbar groups', () => {
     expect(chip.className).toContain('rounded-md')
     expect(chip.className).not.toContain('bg-primary')
     expect(chip.querySelector('svg')).not.toBeNull()
+  })
+})
+
+describe('Toolbar search', () => {
+  const field = () => screen.getByRole('searchbox', { name: 'Search' })
+
+  it.each(['deps', 'milestones', 'status'] as const)('[UI-31] has a text field named Search on %s, not a filter dropdown', (view) => {
+    renderToolbar(view, { search: 'abc' })
+    expect(field().getAttribute('type')).toBe('search')
+    expect((field() as HTMLInputElement).value).toBe('abc')
+    expect(screen.queryByRole('button', { name: /^Search/ })).toBeNull()
+  })
+
+  it('hands every keystroke to onSearch', () => {
+    const onSearch = vi.fn()
+    renderToolbar('deps', { onSearch })
+    fireEvent.change(field(), { target: { value: '12' } })
+    expect(onSearch).toHaveBeenCalledWith('12')
+  })
+
+  it('hands Escape to onSearchEscape and leaves the event unhandled itself', () => {
+    const onSearchEscape = vi.fn()
+    renderToolbar('deps', { search: 'abc', onSearchEscape })
+    const notPrevented = fireEvent.keyDown(field(), { key: 'Escape' })
+    expect(onSearchEscape).toHaveBeenCalledTimes(1)
+    expect(notPrevented).toBe(true)
+    fireEvent.keyDown(field(), { key: 'a' })
+    expect(onSearchEscape).toHaveBeenCalledTimes(1)
   })
 })

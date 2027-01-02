@@ -2,6 +2,8 @@
 
 import json
 
+import httpx
+
 import demo_video
 import voice
 
@@ -27,6 +29,7 @@ def prepare(tmp_path, monkeypatch, home):
     monkeypatch.delenv("ELEVENLABS_API_KEY", raising=False)
     monkeypatch.setattr(demo_video.Path, "home", lambda: home)
     monkeypatch.setattr(demo_video, "read_config", lambda key, cwd=None: key.rsplit(".", 1)[1])
+    monkeypatch.setattr(demo_video, "read_optional_config", lambda key, cwd=None: None)
 
 
 def test_voice_without_key_is_silent_exit_0(tmp_path, monkeypatch):
@@ -212,3 +215,110 @@ def test_scan_exit_3_when_a_file_cannot_be_read(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(demo_video.Path, "read_bytes", read_bytes)
     assert demo_video.main(["scan", str(video)]) == 3
     assert "locked.bin" in capsys.readouterr().err
+
+
+# --- voices and the optional config ----------------------------------------------------------
+
+VOICES_KEY = "sk-voices-fictief-0000"
+
+
+REAL_CLIENT = httpx.Client
+
+
+def serve_voices(monkeypatch, handler):
+    monkeypatch.setattr(
+        httpx, "Client", lambda **kwargs: REAL_CLIENT(transport=httpx.MockTransport(handler), **kwargs)
+    )
+
+
+def test_voices_lists_name_kind_id_without_audio(tmp_path, monkeypatch, capsys):
+    prepare(tmp_path, monkeypatch, tmp_path / "home")
+    monkeypatch.setenv("ELEVENLABS_API_KEY", VOICES_KEY)
+    paths = []
+
+    def handler(request):
+        paths.append(request.url.path)
+        return httpx.Response(
+            200, json={"voices": [{"voice_id": "id1", "name": "Corneel A", "category": "cloned"}]}
+        )
+
+    serve_voices(monkeypatch, handler)
+    assert demo_video.main(["voices", str(tmp_path)]) == 0
+    lines = capsys.readouterr().out.splitlines()
+    assert lines == ["naam\tsoort\tid", "Corneel A\tcloned\tid1"]
+    assert paths == ["/v2/voices"]
+    assert not (tmp_path / "work").exists()
+    assert not (tmp_path / ".gitignore").exists()
+
+
+def test_voices_without_key_exit_3_and_names_voices_read(tmp_path, monkeypatch, capsys):
+    prepare(tmp_path, monkeypatch, tmp_path / "home")
+    assert demo_video.main(["voices", str(tmp_path)]) == 3
+    assert "voices_read" in capsys.readouterr().err
+
+
+def test_voices_missing_permission_exit_3_names_right(tmp_path, monkeypatch, capsys):
+    prepare(tmp_path, monkeypatch, tmp_path / "home")
+    monkeypatch.setenv("ELEVENLABS_API_KEY", VOICES_KEY)
+    serve_voices(
+        monkeypatch,
+        lambda request: httpx.Response(401, json={"detail": {"status": "missing_permissions"}}),
+    )
+    assert demo_video.main(["voices", str(tmp_path)]) == 3
+    captured = capsys.readouterr()
+    assert "voices_read" in captured.out + captured.err
+
+
+def test_voices_never_prints_key(tmp_path, monkeypatch, capsys):
+    prepare(tmp_path, monkeypatch, tmp_path / "home")
+    monkeypatch.setenv("ELEVENLABS_API_KEY", VOICES_KEY)
+    serve_voices(monkeypatch, lambda request: httpx.Response(200, json={"voices": []}))
+    demo_video.main(["voices", str(tmp_path)])
+    serve_voices(monkeypatch, lambda request: httpx.Response(500))
+    demo_video.main(["voices", str(tmp_path)])
+    captured = capsys.readouterr()
+    assert VOICES_KEY not in captured.out + captured.err
+
+
+def fake_lighthouse(monkeypatch, returncode, stdout="", stderr=""):
+    class Done:
+        pass
+
+    done = Done()
+    done.returncode, done.stdout, done.stderr = returncode, stdout, stderr
+    monkeypatch.setattr(demo_video.subprocess, "run", lambda command, **kwargs: done)
+
+
+def test_read_optional_config_not_set_is_none(monkeypatch):
+    fake_lighthouse(monkeypatch, 1, stderr="config: demo_video.voice is not set\n")
+    assert demo_video.read_optional_config("demo_video.voice") is None
+
+
+def test_read_optional_config_returns_value(monkeypatch):
+    fake_lighthouse(monkeypatch, 0, stdout="Corneel A\n")
+    assert demo_video.read_optional_config("demo_video.voice") == "Corneel A"
+
+
+def test_read_optional_config_other_failure_raises(monkeypatch):
+    fake_lighthouse(monkeypatch, 2, stderr="config: unknown key demo_video.voice\n")
+    try:
+        demo_video.read_optional_config("demo_video.voice")
+    except demo_video.ConfigError:
+        return
+    raise AssertionError("ConfigError expected")
+
+
+def test_voice_passes_choice_from_config(tmp_path, monkeypatch):
+    prepare(tmp_path, monkeypatch, tmp_path / "home")
+    seen = []
+
+    def fake_run(*args, **kwargs):
+        seen.append(kwargs["voice_choice"])
+        return 0
+
+    monkeypatch.setattr(demo_video.voice, "run", fake_run)
+    monkeypatch.setattr(demo_video, "read_optional_config", lambda key, cwd=None: "Corneel A")
+    assert demo_video.main(["voice", str(tmp_path), "--estimate"]) == 0
+    monkeypatch.setattr(demo_video, "read_optional_config", lambda key, cwd=None: None)
+    assert demo_video.main(["voice", str(tmp_path), "--estimate"]) == 0
+    assert seen == ["Corneel A", None]

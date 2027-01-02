@@ -1,5 +1,7 @@
 import type { Issue, MilestoneRef, Repo, Run, Wait, Waiting } from '../../api/lighthouse'
 import { parseRank } from './rank'
+import { hasQuery, isNumberHit, matchesSearch } from '../searchMatch'
+import type { SearchDoc, SearchQuery } from '../searchMatch'
 
 export type NodeKey = string
 
@@ -10,6 +12,8 @@ export interface GNode {
   title: string
   url: string
   milestone: MilestoneRef | null
+  // Label names as the forge shows them (the search matches on these).
+  label_names: string[]
   external: boolean
   active: boolean
   // The issue lies with the controller: Status Controller, a live run or a place in `waiting`.
@@ -176,6 +180,7 @@ function blankNode(key: NodeKey, repo: string, number: number): GNode {
     title: '',
     url: '',
     milestone: null,
+    label_names: [],
     external: true,
     active: false,
     controller: false,
@@ -219,6 +224,7 @@ function issueNode(repo: Repo, issue: Issue, runs: Run[], waiting: Set<number>):
     title: issue.title,
     url: issue.url,
     milestone: issue.milestone ?? null,
+    label_names: issue.label_names ?? [],
     external: false,
     active,
     controller,
@@ -475,6 +481,8 @@ export interface Block {
   controller: boolean
   waits: string | null
   dated: boolean
+  // What the search box matches on.
+  doc: SearchDoc
 }
 
 const isOpenState = (state: IssueStateName): boolean => state !== 'done'
@@ -551,7 +559,16 @@ function orderOwnNodes(own: GNode[]): GNode[] {
   )
 }
 
-const toBlock = (n: GNode): Block => ({
+export const docOfNode = (n: GNode): SearchDoc => ({
+  repo: n.repo,
+  number: n.number,
+  title: n.title,
+  milestone: n.milestone?.title ?? null,
+  labels: n.label_names,
+})
+
+// Exported for the tests.
+export const toBlock = (n: GNode): Block => ({
   nr: n.number,
   repo: n.repo,
   title: n.title,
@@ -563,10 +580,21 @@ const toBlock = (n: GNode): Block => ({
   controller: n.controller,
   waits: n.waits,
   dated: n.dated,
+  doc: docOfNode(n),
 })
 
-// Blocks of the closed issues of a milestone, by number.
-function doneBlocksOf(m: RepoMilestone, repoSlug: string): Block[] {
+// The search document of a closed issue: found on number, title and milestone, not on labels.
+// Exported: the one rule, also for the closed cards of the Status board.
+export function docOfClosed(
+  c: { number: number; title: string },
+  milestone: string | null,
+  repoSlug: string,
+): SearchDoc {
+  return { repo: repoSlug, number: c.number, title: c.title, milestone, labels: [] }
+}
+
+// Blocks of the closed issues of a milestone, by number. Exported for the tests.
+export function doneBlocksOf(m: RepoMilestone, repoSlug: string): Block[] {
   return [...(m.closed ?? [])]
     .sort((a, b) => a.number - b.number)
     .map((c) => ({
@@ -581,6 +609,7 @@ function doneBlocksOf(m: RepoMilestone, repoSlug: string): Block[] {
       controller: false,
       waits: null,
       dated: false,
+      doc: docOfClosed(c, m.title, repoSlug),
     }))
 }
 
@@ -728,14 +757,20 @@ export interface BacklogBlock extends Block {
 
 // The blocks of the Backlog row: the open issues without an open milestone, in the order of the
 // open work of a milestone bar.
-export function backlogBlocks(graph: Graph, selected: ReadonlySet<string>): BacklogBlock[] {
+export function backlogBlocks(
+  graph: Graph,
+  selected: ReadonlySet<string>,
+  q: SearchQuery = { kind: 'none' },
+): BacklogBlock[] {
   const own = [...graph.nodes.values()].filter(
     (n) => !n.external && selected.has(n.repo) && !isOpenMilestone(n.milestone),
   )
-  return openBlocks(own).map((b) => ({
-    ...b,
-    closedMilestone: graph.nodes.get(keyOf(b.repo, b.nr))?.milestone?.title ?? null,
-  }))
+  return openBlocks(own)
+    .filter((b) => matchesSearch(q, b.doc))
+    .map((b) => ({
+      ...b,
+      closedMilestone: graph.nodes.get(keyOf(b.repo, b.nr))?.milestone?.title ?? null,
+    }))
 }
 
 export interface StatusCard {
@@ -806,6 +841,39 @@ function statusTier(card: StatusCard, issue: Issue | undefined): number {
   }
 }
 
+// The cards of the closed issues of a milestone that match the search.
+function closedCards(repoSlug: string, m: RepoMilestone, q: SearchQuery): StatusCard[] {
+  return (m.closed ?? [])
+    .filter((c) => matchesSearch(q, docOfClosed(c, m.title, repoSlug)))
+    .map((c) => ({
+      key: keyOf(repoSlug, c.number),
+      repo: repoSlug,
+      number: c.number,
+      title: c.title,
+      url: c.url,
+      // The API lists only open milestones, hence state 'open'.
+      milestone: { number: m.number, title: m.title, state: 'open', url: m.url },
+      runner: null,
+      state: 'done',
+      wait: 'none',
+      waits: null,
+      dated: false,
+      waitForm: null,
+      blocked: false,
+      blockedIssue: false,
+      blockedExternal: false,
+      controller: false,
+    }))
+}
+
+// Stable partition: the cards that are a number hit first, the rest keeps its order.
+function numberHitsFirst(cards: StatusCard[], q: SearchQuery): StatusCard[] {
+  if (!hasQuery(q)) return cards
+  const hit = (c: StatusCard) =>
+    isNumberHit(q, docOfClosed(c, null, c.repo))
+  return [...cards.filter(hit), ...cards.filter((c) => !hit(c))]
+}
+
 // filter: null = everything on; otherwise keys of milestoneKey() and MILESTONE_FILTER_BACKLOG.
 // waits: null = every kind on; otherwise the kinds of WaitKind to show (a done card waits on none).
 export function statusBoard(
@@ -813,6 +881,7 @@ export function statusBoard(
   graph: Graph,
   filter: ReadonlySet<string> | null,
   waits: ReadonlySet<WaitKind> | null = null,
+  q: SearchQuery = { kind: 'none' },
 ): { columns: StatusColumn[]; open: number } {
   const slugs = new Set(repos.map((r) => r.slug))
   const weight = new Map<NodeKey, number>()
@@ -828,6 +897,7 @@ export function statusBoard(
     const ms = isOpenMilestone(node.milestone) ? node.milestone : null
     if (!keep(ms ? milestoneKey(node.repo, ms.number) : MILESTONE_FILTER_BACKLOG)) continue
     if (!keepWait(node.wait)) continue
+    if (!matchesSearch(q, docOfNode(node))) continue
     weight.set(node.key, node.prioWeight)
     columns.get(node.state)?.push({
       key: node.key,
@@ -853,27 +923,7 @@ export function statusBoard(
   for (const repo of repos) {
     for (const m of repo.milestones ?? []) {
       if (!keep(milestoneKey(repo.slug, m.number)) || !keepWait('none')) continue
-      for (const c of m.closed ?? []) {
-        done.push({
-          key: keyOf(repo.slug, c.number),
-          repo: repo.slug,
-          number: c.number,
-          title: c.title,
-          url: c.url,
-          // The API lists only open milestones, hence state 'open'.
-          milestone: { number: m.number, title: m.title, state: 'open', url: m.url },
-          runner: null,
-          state: 'done',
-          wait: 'none',
-          waits: null,
-          dated: false,
-          waitForm: null,
-          blocked: false,
-          blockedIssue: false,
-          blockedExternal: false,
-          controller: false,
-        })
-      }
+      done.push(...closedCards(repo.slug, m, q))
     }
   }
 
@@ -892,7 +942,28 @@ export function statusBoard(
       )
       open += cards.length
     }
-    return { state, cards }
+    return { state, cards: numberHitsFirst(cards, q) }
   })
   return { columns: out, open }
+}
+
+export type SearchView = 'deps' | 'milestones' | 'status'
+
+// found of total over the docs a view shows; no term finds all. `view` only names the caller: the
+// caller picks the docs, and the counting rule per view is its own. Status: the docs of the open
+// cards only. Milestones: every block in view, open and closed, plus the Backlog. Deps: ready and
+// stuck.
+export function searchTotals(
+  _view: SearchView,
+  docs: SearchDoc[],
+  q: SearchQuery,
+): { found: number; total: number } {
+  return { found: docs.filter((d) => matchesSearch(q, d)).length, total: docs.length }
+}
+
+// True when some item in view matches; the condition of the empty state. The caller picks the docs,
+// for every view open and closed ones (on Status too, unlike searchTotals). Without a term
+// everything matches, so the empty state never shows.
+export function hasVisibleMatch(_view: SearchView, docs: SearchDoc[], q: SearchQuery): boolean {
+  return !hasQuery(q) || docs.some((d) => matchesSearch(q, d))
 }

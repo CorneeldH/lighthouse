@@ -24,10 +24,13 @@ type PR struct {
 	// BaseRef is the branch the PR merges into.
 	BaseRef string `json:"base_ref,omitempty"`
 	// CrossRepo is true for a PR whose head lives in another repository, such as a fork.
-	CrossRepo bool   `json:"cross_repo,omitempty"`
-	Checks    string `json:"checks"` // statusCheckRollup.state, "" without checks
-	Closes    bool   `json:"closes"` // in closedByPullRequestsReferences
-	URL       string `json:"url"`
+	CrossRepo bool `json:"cross_repo,omitempty"`
+	// Author is the login that opened the PR, as the REST API names it (a GitHub App is
+	// "<app>[bot]"); "" when the answer has none.
+	Author string `json:"author,omitempty"`
+	Checks string `json:"checks"` // statusCheckRollup.state, "" without checks
+	Closes bool   `json:"closes"` // in closedByPullRequestsReferences
+	URL    string `json:"url"`
 	// Roborev is "" without a roborev review, RoborevProcessed or RoborevOpen.
 	Roborev string `json:"roborev,omitempty"`
 	// RoborevRounds are the review rounds of the roborev bot on this PR, oldest first; dispatch
@@ -62,6 +65,9 @@ type PR struct {
 	MergedAt time.Time `json:"merged_at"`
 	// ClosedAt is the zero time for an open PR; a merged PR has one too.
 	ClosedAt time.Time `json:"closed_at"`
+	// UpdatedAt is when the forge last changed the PR, a new comment included; zero when the answer
+	// has none.
+	UpdatedAt time.Time `json:"updated_at,omitzero"`
 }
 
 // Roborev states of a PR.
@@ -337,6 +343,33 @@ func (c *GitHub) BranchPRs(ctx context.Context, branch string) ([]PR, error) {
 			return nil, fmt.Errorf("forge: branch %s: PR %d: %w", branch, p.Number, err)
 		}
 		out = append(out, pr)
+	}
+	return out, nil
+}
+
+// ListOpenPRs lists the open pull requests of the repo with their Author, following every page;
+// a PR that is no draft and whose head is in this repository is enriched with Mergeable and
+// Checks, any other keeps them empty.
+func (c *GitHub) ListOpenPRs(ctx context.Context) ([]PR, error) {
+	if err := c.configured(); err != nil {
+		return nil, err
+	}
+	var out []PR
+	for next := fmt.Sprintf("%s/repos/%s/pulls?state=open&per_page=100", c.BaseURL, c.Repo); next != ""; {
+		var page []restPull
+		var err error
+		if next, err = c.do(ctx, http.MethodGet, next, nil, &page); err != nil {
+			return nil, err
+		}
+		for _, p := range page {
+			pr := p.pr(false)
+			if !pr.Draft && !pr.CrossRepo {
+				if err := c.enrich(ctx, cmp.Or(p.repo(), c.Repo), &pr); err != nil {
+					return nil, fmt.Errorf("forge: open PR %d: %w", p.Number, err)
+				}
+			}
+			out = append(out, pr)
+		}
 	}
 	return out, nil
 }

@@ -1,4 +1,5 @@
 import type { IssueStateName } from './derive'
+import { matchesSearch, type SearchDoc, type SearchQuery } from '../searchMatch'
 
 // What the reader can light up from the legend: a state, a blockade of one kind on any state,
 // a blockade with a wait date, or an issue that lies with the controller.
@@ -11,7 +12,8 @@ export type Highlight =
 
 // Whether an issue stays lit. Without a choice every issue does. A state matches whether or not the
 // issue is blocked; a blockade kind matches the sign it draws, whatever the state; dated only a dated blockade; controller
-// only an issue that lies with the controller.
+// only an issue that lies with the controller. An optional search term narrows further: the issue
+// stays lit only when it also matches the term (an empty term matches everything).
 export function matchesHighlight(
   highlight: Highlight | null | undefined,
   issue: {
@@ -21,7 +23,9 @@ export function matchesHighlight(
     dated?: boolean
     controller?: boolean
   },
+  search?: { q: SearchQuery; doc: SearchDoc },
 ): boolean {
+  if (search && !matchesSearch(search.q, search.doc)) return false
   if (highlight === null || highlight === undefined) return true
   if (highlight === 'blockedIssue') return showsSign(issue).left
   if (highlight === 'blockedExternal') return showsSign(issue).right

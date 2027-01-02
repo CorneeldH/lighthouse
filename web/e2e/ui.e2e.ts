@@ -414,3 +414,42 @@ test('every tab shows its content: an error message fails the gate', async ({ pa
   await expect(page.getByRole('region', { name: 'Needs action now' })).not.toContainText('Nothing needs')
   await expect(expectRegions(page, 'inbox', 1_000)).rejects.toThrow(ERROR_TEXT_FAILURE)
 })
+
+// Search in Priorities: the term sits in the address (?pq=), survives a reload, lights the matches and
+// Escape peels it off before the legend choice.
+test('priorities search: term in the address, reload, Escape', async ({ page, github, lighthouse }) => {
+  github.set(PLANNED)
+  const url = await lighthouse.start({ token: true, cache: 'fresh', telemetry: true })
+  await page.goto(`${url}/#priorities`)
+  const field = page.getByRole('searchbox', { name: 'Search' })
+  const legend = page.getByRole('list', { name: 'Legend' })
+  const node = (nr: number) => page.locator(`[data-testid="node-test/repo#${nr}"]`)
+  await expect(node(21)).toBeVisible()
+  await expect(node(21)).toHaveCSS('opacity', '1')
+
+  await field.fill('Build the base')
+  await expect.poll(() => new URL(page.url()).searchParams.get('pq')).toBe('Build the base')
+  expect(new URL(page.url()).hash).toBe('#priorities')
+  await expect(node(21)).toHaveCSS('opacity', '1')
+  await expect(node(22)).toHaveCSS('opacity', '0.25')
+
+  await page.reload()
+  await expect(field).toHaveValue('Build the base')
+  await expect(node(21)).toHaveCSS('opacity', '1')
+  await expect(node(22)).toHaveCSS('opacity', '0.25')
+
+  // First Escape clears the term and leaves the legend choice; the second drops the choice.
+  await legend.getByRole('button', { name: 'needs session' }).click()
+  await field.focus()
+  await page.keyboard.press('Escape')
+  await expect(field).toHaveValue('')
+  await expect.poll(() => new URL(page.url()).searchParams.has('pq')).toBe(false)
+  await expect(legend.getByRole('button', { name: 'needs session' })).toHaveAttribute('aria-pressed', 'true')
+  await page.keyboard.press('Escape')
+  await expect(legend.getByRole('button', { name: 'needs session' })).toHaveAttribute('aria-pressed', 'false')
+
+  // A term nothing matches replaces the view by the empty state.
+  await field.fill('zzz-no-such-issue')
+  await expect(page.getByText('Nothing found for "zzz-no-such-issue" in test/repo.')).toBeVisible()
+  await expect(page.getByTestId('view-deps')).toHaveCount(0)
+})

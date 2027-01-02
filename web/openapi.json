@@ -1470,6 +1470,15 @@
             "format": "int64",
             "type": "integer"
           },
+          "label_names": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "labels": {
             "items": {
               "type": "string"
@@ -1519,6 +1528,7 @@
           "blocked_by",
           "status",
           "labels",
+          "label_names",
           "open_question",
           "question_need",
           "prio_weight",
@@ -2328,12 +2338,16 @@
               "null"
             ]
           },
+          "search_url": {
+            "type": "string"
+          },
           "slug": {
             "type": "string"
           }
         },
         "required": [
           "slug",
+          "search_url",
           "issues",
           "milestones"
         ],

@@ -84,6 +84,7 @@ afterEach(() => {
   vi.unstubAllGlobals()
   vi.restoreAllMocks()
   window.location.hash = ''
+  history.replaceState(null, '', '/')
 })
 
 describe('PrioritiesTab', () => {
@@ -1048,5 +1049,180 @@ describe('PrioritiesTab', () => {
       fireEvent.click(chips().getByRole('button', { name: 'Without milestone' }))
       expect(depsCount()).toBe('1')
     })
+  })
+})
+
+describe('PrioritiesTab search', () => {
+  const field = () => screen.getByRole('searchbox', { name: 'Search' }) as HTMLInputElement
+  const legendButton = (name: string) => within(screen.getByRole('list', { name: 'Legend' })).getByRole('button', { name })
+  const type = (value: string) => fireEvent.change(field(), { target: { value } })
+
+  async function open(url = '/') {
+    history.replaceState(null, '', url)
+    stub(() => json(PRIORITIES))
+    renderTab()
+    await screen.findByTestId('view-deps')
+  }
+
+  it('starts from pq in the address, keeps it out of localStorage and writes a new term back', async () => {
+    await open('/?pq=t3&x=1#priorities')
+    expect(field().value).toBe('t3')
+    type('t2')
+    expect(window.location.search).toBe('?pq=t2&x=1')
+    expect(window.location.hash).toBe('#priorities')
+    fireEvent.click(screen.getByRole('button', { name: /^Milestones/ }))
+    const stored = Object.keys(localStorage).map((k) => localStorage.getItem(k) ?? '')
+    expect(stored.some((v) => v.includes('t2') || v.includes('pq'))).toBe(false)
+  })
+
+  it('keeps the term through a remount from the address', async () => {
+    await open()
+    type('t1')
+    cleanup()
+    stub(() => json(PRIORITIES))
+    renderTab()
+    await screen.findByTestId('view-deps')
+    expect(field().value).toBe('t1')
+  })
+
+  it('clears the term on the first Escape and the legend choice on the second, both in the field', async () => {
+    await open()
+    fireEvent.click(legendButton('to do'))
+    type('t1')
+    expect(fireEvent.keyDown(field(), { key: 'Escape' })).toBe(false)
+    expect(field().value).toBe('')
+    expect(legendButton('to do').getAttribute('aria-pressed')).toBe('true')
+    expect(window.location.search).toBe('')
+    // The field is empty now: it leaves Escape unhandled, so the legend listener takes it.
+    expect(fireEvent.keyDown(field(), { key: 'Escape' })).toBe(true)
+    expect(legendButton('to do').getAttribute('aria-pressed')).toBe('false')
+  })
+
+  it('lets the first Escape in a whitespace-only field clear the legend choice', async () => {
+    await open()
+    fireEvent.click(legendButton('to do'))
+    type('  ')
+    expect(fireEvent.keyDown(field(), { key: 'Escape' })).toBe(true)
+    expect(legendButton('to do').getAttribute('aria-pressed')).toBe('false')
+  })
+
+  it('clears the term on Escape on Status too, where no legend shows', async () => {
+    await open()
+    fireEvent.click(screen.getByRole('button', { name: /^Status/ }))
+    type('t1')
+    fireEvent.keyDown(field(), { key: 'Escape' })
+    expect(field().value).toBe('')
+  })
+})
+
+describe('PrioritiesTab search in the views', () => {
+  const field = () => screen.getByRole('searchbox', { name: 'Search' })
+  const type = (value: string) => fireEvent.change(field(), { target: { value } })
+  const show = (name: RegExp) => fireEvent.click(screen.getByRole('button', { name }))
+  const badge = (name: RegExp) => screen.getByRole('button', { name }).querySelector('span')?.textContent
+  // PRIORITIES with the closed #6 in Alpha and #3 blocked external.
+  const BODY = {
+    ...WITH_EXT,
+    repos: [{ ...WITH_EXT.repos[0], milestones: [{ ...PRIORITIES.repos[0].milestones[0], done: 1, closed: [{ number: 6, title: 't6', url: 'u6' }] }] }, WITH_EXT.repos[1]],
+  }
+
+  async function open() {
+    stub(() => json(BODY))
+    renderTab()
+    await screen.findByTestId('view-deps')
+  }
+
+  it('[UI-27] says per view how many of the issues in view the term finds, and leaves the view counts alone', async () => {
+    await open()
+    expect(screen.getByRole('status').textContent).toBe('')
+    // "alpha" is the milestone of #1, #2 and the closed #6.
+    type('alpha')
+    expect(screen.getByRole('status').textContent).toBe('2 of 3 found')
+    show(/^Milestones/)
+    // Milestones counts its closed blocks: #1, #2, #6 in the bar and #3 in the backlog.
+    expect(screen.getByRole('status').textContent).toBe('3 of 4 found')
+    show(/^Status/)
+    // Status counts its open cards only.
+    expect(screen.getByRole('status').textContent).toBe('2 of 3 found')
+    expect([badge(/^Dependencies/), badge(/^Milestones/), badge(/^Status/)]).toEqual(['3', '1', '3'])
+  })
+
+  it('opens the folded backlog while the term finds an issue in it, without storing it', async () => {
+    await open()
+    show(/^Milestones/)
+    const backlog = () => within(screen.getByTestId('backlog')).getByRole('button', { name: 'Backlog' }) as HTMLButtonElement
+    expect(backlog().getAttribute('aria-expanded')).toBe('false')
+    const before = localStorage.getItem('lighthouse.priorities')
+    type('t3')
+    expect(backlog().getAttribute('aria-expanded')).toBe('true')
+    expect(backlog().disabled).toBe(true)
+    expect(localStorage.getItem('lighthouse.priorities')).toBe(before)
+    // A term that finds nothing in the backlog leaves it as it was.
+    type('t1')
+    expect(screen.queryByTestId('backlog')).toBeNull()
+    type('')
+    expect(backlog().getAttribute('aria-expanded')).toBe('false')
+    expect(backlog().disabled).toBe(false)
+  })
+
+  it('opens Blocked external while the term finds an issue in it, and gives back its own fold', async () => {
+    await open()
+    const ext = () => screen.getByRole('button', { name: /^Blocked external/ }) as HTMLButtonElement
+    expect(ext().getAttribute('aria-expanded')).toBe('false')
+    type('t1')
+    expect(ext().getAttribute('aria-expanded')).toBe('false')
+    type('t3')
+    expect(ext().getAttribute('aria-expanded')).toBe('true')
+    expect(ext().disabled).toBe(true)
+    type('')
+    expect(ext().getAttribute('aria-expanded')).toBe('false')
+    expect(ext().disabled).toBe(false)
+  })
+
+  it('lights what the term finds on Dependencies and keeps the term on another view', async () => {
+    await open()
+    type('t2')
+    const dimmed = (n: number) => screen.getByTestId(`node-a/x#${n}`).getAttribute('data-dimmed')
+    expect([dimmed(1), dimmed(2)]).toEqual(['true', 'false'])
+    show(/^Status/)
+    expect(screen.getAllByTestId('status-card').map((c) => c.getAttribute('data-number'))).toEqual(['2'])
+  })
+
+  it('[UI-16] replaces the view by the search empty state when the term finds nothing in view', async () => {
+    await open()
+    for (const view of [/^Dependencies/, /^Milestones/, /^Status/]) {
+      show(view)
+      type('zzz')
+      expect(screen.getByText(/Nothing found for "zzz" in a\/x, a\/y/)).toBeTruthy()
+      expect(screen.queryByTestId(/^view-/)).toBeNull()
+      type('')
+      expect(screen.getByTestId(/^view-/)).toBeTruthy()
+    }
+  })
+
+  it('keeps Milestones and Status in view when only a closed issue matches, Dependencies does not', async () => {
+    await open()
+    type('t6')
+    expect(screen.getByText(/Nothing found for "t6"/)).toBeTruthy()
+    show(/^Milestones/)
+    expect(screen.getByTestId('view-milestones')).toBeTruthy()
+    expect(screen.queryByText(/Nothing found/)).toBeNull()
+    show(/^Status/)
+    expect(screen.getByTestId('view-status')).toBeTruthy()
+    expect(screen.queryByText(/Nothing found/)).toBeNull()
+  })
+
+  it('shows the search empty state, not "No open milestones.", on Milestones without milestones', async () => {
+    stub(() => json({ repos: [{ slug: 'a/x', issues: [PRIORITIES.repos[0].issues[2]], milestones: [] }], runs: [] }))
+    renderTab()
+    await screen.findByTestId('view-deps')
+    show(/^Milestones/)
+    type('zzz')
+    expect(screen.getByText(/Nothing found for "zzz"/)).toBeTruthy()
+    expect(screen.queryByText(/No open milestones/)).toBeNull()
+    // A hit in the backlog keeps the view: there is something to show.
+    type('t3')
+    expect(screen.getByTestId('view-milestones')).toBeTruthy()
+    expect(screen.queryByText(/Nothing found/)).toBeNull()
   })
 })
