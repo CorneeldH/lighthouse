@@ -33,7 +33,7 @@ scope.
 Only the latest release receives security fixes, and so does the tip of `main`, which is
 not a release. Older releases get no fix: update with `lighthouse self-update`.
 
-A fix that is not urgent ships with the next milestone release, after seven days on the
+A fix that is not urgent ships with the next weekly release, after seven days on the
 dev channel; see [the release policy](docs/releasing.md) for how releases work.
 
 A vulnerability that is in the binary (reachable according to `govulncheck`) or in the
