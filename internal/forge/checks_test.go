@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 )
 
 // checksServer fakes the GitHub endpoints Checks reads for pull request 5 with head abc.
@@ -359,6 +360,32 @@ func TestRerunJobForbiddenIsAnError(t *testing.T) {
 		err := c.RerunJob(t.Context(), 5, "abc", "build")
 		if err == nil || !strings.Contains(err.Error(), "Resource not accessible") {
 			t.Errorf("status %d: RerunJob = %v, want the forge message", code, err)
+		}
+	}
+}
+
+// CompletedAt is the completed_at of a check-run and the updated_at of an ended commit status; a
+// running one has none.
+func TestGitHubChecksCompletedAt(t *testing.T) {
+	runs := []map[string]any{
+		{"id": 1, "name": "done", "status": "completed", "conclusion": "failure", "completed_at": "2027-01-01T10:00:00Z"},
+		{"id": 2, "name": "busy", "status": "in_progress", "completed_at": nil},
+	}
+	statuses := []map[string]any{
+		{"context": "s-failure", "state": "failure", "updated_at": "2027-01-01T11:00:00Z"},
+		{"context": "s-pending", "state": "pending", "updated_at": "2027-01-01T12:00:00Z"},
+	}
+	got, err := checksServer(t, runs, statuses).Checks(context.Background(), 5)
+	if err != nil || len(got) != 4 {
+		t.Fatalf("Checks = %+v, %v", got, err)
+	}
+	want := []time.Time{
+		time.Date(2027, 1, 1, 10, 0, 0, 0, time.UTC), {},
+		time.Date(2027, 1, 1, 11, 0, 0, 0, time.UTC), {},
+	}
+	for i, w := range want {
+		if !got[i].CompletedAt.Equal(w) {
+			t.Errorf("%s: CompletedAt = %v, want %v", got[i].Name, got[i].CompletedAt, w)
 		}
 	}
 }

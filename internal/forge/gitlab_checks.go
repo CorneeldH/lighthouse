@@ -7,6 +7,7 @@ import (
 	"net/http"
 	neturl "net/url"
 	"strconv"
+	"time"
 )
 
 // glJobBucket maps a job status to a bucket; a failed job that may fail passes.
@@ -115,18 +116,20 @@ func (g *GitLab) RerunJob(ctx context.Context, number int, head, job string) err
 // pipelineJobs reads the jobs of pipeline id as checks, every page.
 func (g *GitLab) pipelineJobs(ctx context.Context, id int) ([]Check, error) {
 	jobs, err := getAll[struct {
-		ID           int64  `json:"id"`
-		Name         string `json:"name"`
-		Status       string `json:"status"`
-		AllowFailure bool   `json:"allow_failure"`
-		WebURL       string `json:"web_url"`
+		ID           int64     `json:"id"`
+		Name         string    `json:"name"`
+		Status       string    `json:"status"`
+		AllowFailure bool      `json:"allow_failure"`
+		WebURL       string    `json:"web_url"`
+		FinishedAt   time.Time `json:"finished_at"`
 	}](ctx, g, g.projectPath("/pipelines/"+strconv.Itoa(id)+"/jobs"), nil)
 	if err != nil {
 		return nil, err
 	}
 	out := []Check{}
 	for _, j := range jobs {
-		out = append(out, Check{Name: j.Name, Bucket: glJobBucket(j.Status, j.AllowFailure), Link: j.WebURL, Job: j.ID})
+		out = append(out, Check{Name: j.Name, Bucket: glJobBucket(j.Status, j.AllowFailure), Link: j.WebURL, Job: j.ID,
+			CompletedAt: j.FinishedAt})
 	}
 	return out, nil
 }

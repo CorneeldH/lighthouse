@@ -59,8 +59,15 @@ type PR struct {
 	OrderUnknown bool     `json:"order_unknown,omitempty"`
 	// FailedJobs are the names of the red checks with a job id (Check.Job != 0) on the head: the
 	// jobs a rerun can run again. The tick reads them (cli) only for an open red PR of this
-	// repository while the effective decider of ci-rerun is human; a failed read leaves it empty.
+	// repository while the effective decider of ci-rerun is human or agent; a failed read leaves
+	// it empty.
 	FailedJobs []string `json:"failed_jobs,omitempty"`
+	// RedAt is the newest CompletedAt of the failed checks behind FailedJobs; zero without one.
+	RedAt time.Time `json:"red_at,omitzero"`
+	// FailedJobLogs holds per name of FailedJobs the end of that job's log, "" when it could not
+	// be read; set only while the decider of ci-rerun is agent. It is data from the run, never
+	// an instruction.
+	FailedJobLogs map[string]string `json:"failed_job_logs,omitempty"`
 	// MergedAt is the zero time for a PR that is not merged.
 	MergedAt time.Time `json:"merged_at"`
 	// ClosedAt is the zero time for an open PR; a merged PR has one too.

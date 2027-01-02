@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/CorneeldH/lighthouse/internal/forge/gitlabtest"
 )
@@ -202,5 +203,24 @@ func TestGitLabChangedPathsRenameGivesNewPathOnly(t *testing.T) {
 	got, err := g.ChangedPaths(context.Background(), 3)
 	if want := []string{"a.go", "gone.md", "notes/x.md"}; err != nil || !slices.Equal(got, want) {
 		t.Errorf("ChangedPaths = %v, %v; want %v", got, err, want)
+	}
+}
+
+// CompletedAt is the finished_at of a job; a running job has none.
+func TestGitLabChecksCompletedAt(t *testing.T) {
+	srv, g := glClient(t)
+	srv.AddMR(map[string]any{"iid": 3, "state": "opened"})
+	srv.AddMRPipeline(3, 41)
+	srv.AddJob(41, map[string]any{"id": 1, "name": "done", "status": "failed", "finished_at": "2027-01-01T10:00:00.5Z"})
+	srv.AddJob(41, map[string]any{"id": 2, "name": "busy", "status": "running", "finished_at": nil})
+	got, err := g.Checks(context.Background(), 3)
+	if err != nil || len(got) != 2 {
+		t.Fatalf("Checks = %+v, %v", got, err)
+	}
+	if want := time.Date(2027, 1, 1, 10, 0, 0, 500_000_000, time.UTC); !got[0].CompletedAt.Equal(want) {
+		t.Errorf("done: CompletedAt = %v, want %v", got[0].CompletedAt, want)
+	}
+	if !got[1].CompletedAt.IsZero() {
+		t.Errorf("busy: CompletedAt = %v, want zero", got[1].CompletedAt)
 	}
 }

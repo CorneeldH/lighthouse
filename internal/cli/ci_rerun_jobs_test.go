@@ -6,6 +6,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/CorneeldH/lighthouse/internal/decision"
 	"github.com/CorneeldH/lighthouse/internal/dispatch"
@@ -14,12 +15,24 @@ import (
 )
 
 // checksForge answers Checks from checks per PR number, or fails for a number in fail, and
-// records each number it was asked for.
+// records each number it was asked for. JobLog answers from logs per job id, ErrNoJobLog for an
+// id without one, and records each id in logged.
 type checksForge struct {
 	forge.Forge
 	checks map[int][]forge.Check
 	fail   map[int]bool
 	asked  []int
+	logs   map[int64]string
+	logged []int64
+}
+
+func (f *checksForge) JobLog(_ context.Context, job int64) (string, error) {
+	f.logged = append(f.logged, job)
+	log, ok := f.logs[job]
+	if !ok {
+		return "", forge.ErrNoJobLog
+	}
+	return log, nil
 }
 
 func (f *checksForge) Checks(_ context.Context, number int) ([]forge.Check, error) {
@@ -78,5 +91,89 @@ func TestWithFailedJobs(t *testing.T) {
 	}
 	if got[5].FailedJobs != nil || !strings.Contains(report.String(), "#6") {
 		t.Errorf("failed read: jobs %q, report %q, want none and a line naming #6", got[5].FailedJobs, report.String())
+	}
+}
+
+// Under agent each failed job name gets the log of its first failed check with a job id (the one
+// RerunJob runs), cut to the end, and the PR the newest completion of those checks. Under human no
+// log is read, under rule nothing at all. Red when rule or human costs a JobLog call, a later job
+// of the same name or a passing one is read, the log is not cut, or RedAt takes the first, a
+// passing or a commit-status time.
+func TestWithFailedJobsReadsLogsForAgent(t *testing.T) {
+	repo := repoconfig.Repo{Slug: "o/r", DefaultBranch: "main"}
+	at := func(h int) time.Time { return time.Date(2027, 1, 1, h, 0, 0, 0, time.UTC) }
+	f := &checksForge{checks: map[int][]forge.Check{1: {
+		{Name: "build", Bucket: "fail", Job: 11, CompletedAt: at(9)},
+		{Name: "lint", Bucket: "pass", Job: 12, CompletedAt: at(20)},
+		{Name: "status", Bucket: "fail", CompletedAt: at(21)},
+		{Name: "test", Bucket: "fail", Job: 13, CompletedAt: at(11)},
+		{Name: "build", Bucket: "fail", Job: 14, CompletedAt: at(10)},
+	}}, logs: map[int64]string{11: strings.Repeat("x", 9000) + "\nboom\n", 13: "FAIL\n", 14: "other\n"}}
+
+	for _, kind := range []decision.DeciderKind{decision.KindRule, decision.KindHuman} {
+		in := failedJobsInput(kind, redPR(1, "feat"))
+		withFailedJobs(context.Background(), f, repo, &in, &strings.Builder{})
+		if pr := in.Snapshot.Items[0].PRs[0]; len(f.logged) != 0 || pr.FailedJobLogs != nil {
+			t.Fatalf("decider %q: logged %v, logs %q, want no log read", kind, f.logged, pr.FailedJobLogs)
+		}
+	}
+
+	in := failedJobsInput(decision.KindAgent, redPR(1, "feat"))
+	withFailedJobs(context.Background(), f, repo, &in, &strings.Builder{})
+	pr := in.Snapshot.Items[0].PRs[0]
+	if want := []int64{11, 13}; !reflect.DeepEqual(f.logged, want) {
+		t.Errorf("logged %v, want %v", f.logged, want)
+	}
+	if want := map[string]string{"build": "boom\n", "test": "FAIL\n"}; !reflect.DeepEqual(pr.FailedJobLogs, want) {
+		t.Errorf("FailedJobLogs = %q, want %q", pr.FailedJobLogs, want)
+	}
+	if want := []string{"build", "test"}; !reflect.DeepEqual(pr.FailedJobs, want) {
+		t.Errorf("FailedJobs = %q, want %q", pr.FailedJobs, want)
+	}
+	if !pr.RedAt.Equal(at(11)) {
+		t.Errorf("RedAt = %v, want %v", pr.RedAt, at(11))
+	}
+}
+
+// A job without a readable log keeps its place: an empty log and a line naming it, and the next
+// job is still read. Red when the error drops the job or ends the loop.
+func TestWithFailedJobsLogError(t *testing.T) {
+	repo := repoconfig.Repo{Slug: "o/r", DefaultBranch: "main"}
+	f := &checksForge{checks: map[int][]forge.Check{1: {
+		{Name: "build", Bucket: "fail", Job: 11}, {Name: "test", Bucket: "fail", Job: 13},
+	}}, logs: map[int64]string{13: "FAIL\n"}}
+	in := failedJobsInput(decision.KindAgent, redPR(1, "feat"))
+	var report strings.Builder
+	withFailedJobs(context.Background(), f, repo, &in, &report)
+	pr := in.Snapshot.Items[0].PRs[0]
+	if want := map[string]string{"build": "", "test": "FAIL\n"}; !reflect.DeepEqual(pr.FailedJobLogs, want) {
+		t.Errorf("FailedJobLogs = %q, want %q", pr.FailedJobLogs, want)
+	}
+	if want := []string{"build", "test"}; !reflect.DeepEqual(pr.FailedJobs, want) {
+		t.Errorf("FailedJobs = %q, want %q", pr.FailedJobs, want)
+	}
+	if got := report.String(); !strings.Contains(got, `"build"`) || strings.Contains(got, `"test"`) {
+		t.Errorf("report %q, want a line for build only", got)
+	}
+}
+
+// tailLog keeps the end of a log within max bytes, from a line boundary; a single longer line
+// keeps its last bytes, on a whole rune.
+func TestTailLogKeepsEnd(t *testing.T) {
+	for _, c := range []struct {
+		log  string
+		max  int
+		want string
+	}{
+		{"", 8, ""},
+		{"ab\ncd\n", 6, "ab\ncd\n"},
+		{"one\ntwo\nthree\n", 10, "two\nthree\n"},
+		{"one\ntwo\nthree\n", 9, "three\n"},
+		{"abcdefghij\n", 5, "ghij\n"},
+		{"aaé€", 4, "€"},
+	} {
+		if got := tailLog(c.log, c.max); got != c.want {
+			t.Errorf("tailLog(%q, %d) = %q, want %q", c.log, c.max, got, c.want)
+		}
 	}
 }
