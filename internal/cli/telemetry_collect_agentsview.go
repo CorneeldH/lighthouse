@@ -203,9 +203,12 @@ func topOf(s agentsview.Session, byID map[string]agentsview.Session) agentsview.
 // collect.Process. An agentsview error is returned; what Process does, a failure included, is a
 // line of its own, like a transcript's.
 func (p avPass) session(ctx context.Context, root agentsview.Session, children []agentsview.Session) error {
-	// An OTel-owned root gets no score either: the session row is OTel's, and checkSubject needs
-	// an existing sessions row that this pass stored.
 	if skip, err := p.otelOwned(ctx, root); skip || err != nil {
+		// OTel owns the usage, but the signals come from the listing, not the messages: the
+		// session row OTel stored is scored like one of this pass.
+		if skip {
+			p.score(ctx, root, nil)
+		}
 		return err
 	}
 	recorded := p.env.Now()

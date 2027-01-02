@@ -30,7 +30,7 @@ Naast het gebruik leest dezelfde pas per gesloten sessie de signaalvelden van `D
 `agentsview.health_grade` en `agentsview.friction` (`internal/cli/telemetry_collect_agentsview_scores.go`;
 namen, `source_id` en grenzen in [scores](scores.md#de-scores-agentsview-832)). `api_version` 57 is
 gepind. Het zijn heuristieken van agentsview, geen grondwaarheid. Alleen sessies met een
-`sessions`-rij krijgen ze. Een sessie waarvan de signalen pas ruim een uur na haar laatste activiteit
+`sessions`-rij in de repo krijgen ze, ook als OTel hun gebruik beheert. Een sessie waarvan de signalen pas ruim een uur na haar laatste activiteit
 klaar zijn, kan bij `--since-last` ongescoord blijven. De fixture is schema-conform en synthetisch; een
 echte instantie is niet getoetst. Levert de API de velden niet meer, dan is `get_quality_signals`
 (MCP, 1a) de terugval, nooit het uitlezen van de SQLite van agentsview. De transcriptparser blijft

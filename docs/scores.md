@@ -179,7 +179,7 @@ De agentsview-pas van `lighthouse telemetry collect` schrijft per sessie twee na
 
 De waarden komen uit `DbSession` van `GET /api/v1/sessions`; de pas pint `api_version` 57 (`MinAPIVersion`) en alle negen velden bestaan daar (nagelopen in agentsview v0.51.0). De `source_id` is `<repo>:<sessie>:<naam>:<dimensie>`; bij het cijfer is de dimensie leeg, dus die `source_id` eindigt op `:`.
 
-Een sessie krijgt scores als ze gesloten is, haar signalen niet meer wachten (`pending`) en het cijfer bekend is, en alleen als ze een `sessions`-rij heeft: een door OTel beheerde wortel zonder rij krijgt niets, want het onderwerp moet bestaan. Schrijven is eenmalig per sessie: berekent agentsview later anders, dan blijft het eerste record staan (idempotent op `(source, source_id)`).
+Een sessie krijgt scores als ze gesloten is, haar signalen niet meer wachten (`pending`) en het cijfer bekend is, en alleen als ze een `sessions`-rij in de repo heeft, want het onderwerp moet bestaan. Dat geldt ook voor een sessie waarvan OTel het gebruik beheert: de pas haalt haar berichten niet op, maar de signalen komen uit de lijst, en de rij die OTel schreef is het onderwerp. Schrijven is eenmalig per sessie: berekent agentsview later anders, dan blijft het eerste record staan (idempotent op `(source, source_id)`).
 
 Het cijfer en de tellingen zijn een heuristiek van agentsview, geen grondwaarheid en geen meting van lighthouse; de UI toont ze met die herkomst ([telemetry-ui.md](telemetry-ui.md)). Zonder `[agentsview]` in `host.toml` of met `off` schrijft de pas niets en blijft de statusregel `agentsview: not_configured`. De samenvatting is `agentsview: N scores`.
 

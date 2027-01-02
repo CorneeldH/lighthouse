@@ -221,8 +221,10 @@ func TestScoreSessionErrorIsALine(t *testing.T) {
 	}
 }
 
-// A root that OTel owns is not read from agentsview and gets no score; the session next to it does.
-func TestScoreSessionSkipsOtelOwned(t *testing.T) {
+// A root that OTel owns is not read from agentsview but is scored: the signals come from the
+// listing, and the session row OTel stored in this repo is the subject. An OTel-owned root always
+// has a row (ownership is usage on a row); one of another repo is a case of TestScoreSessionSkips.
+func TestScoreSessionScoresOtelOwned(t *testing.T) {
 	r := newOtelRig(t)
 	r.fixture(otelCodexFile, true)
 	srv := r.withAgentsview(&avFake{
@@ -235,7 +237,43 @@ func TestScoreSessionSkipsOtelOwned(t *testing.T) {
 	r.write(r.hostToml, "[agentsview]\nurl = \""+srv.URL+"\"\n[telemetry]\notel_dir = "+strconv.Quote(r.dir)+"\n")
 	r.mustRun(r.base()...)
 	got := r.join(`SELECT x.session_key || ' ' || count(*) FROM scores s JOIN sessions x ON x.id = s.subject_id GROUP BY x.session_key`)
-	if got != "raw1 7" {
-		t.Errorf("scores per session = %q, want only raw1 7", got)
+	if got != "conv-codex-1 7,raw1 7" {
+		t.Errorf("scores per session = %q, want conv-codex-1 7,raw1 7", got)
+	}
+}
+
+// A session whose signals are pending gets nothing; the pass after it closes scores it once, and
+// a third pass adds nothing.
+func TestScoreSessionAfterItCloses(t *testing.T) {
+	r := newTCRig(t)
+	f := &avFake{
+		sessions: []avSess{{id: avRaw, agent: "codex", cwd: r.repo, active: tcBase, grade: "C", counts: avScoreCounts,
+			pending: tcBase.Format(time.RFC3339), open: true}},
+		out: map[string][]int64{avRaw: {40}},
+	}
+	r.withAgentsview(f)
+	for i, want := range []string{"0", "7", "7"} {
+		r.mustRun(r.base()...)
+		if got := r.join(scoreCount); got != want {
+			t.Errorf("pass %d: %s score records, want %s", i+1, got, want)
+		}
+		f.mu.Lock()
+		f.sessions[0].pending, f.sessions[0].open = "", false
+		f.mu.Unlock()
+	}
+}
+
+// With [agentsview] off the pass writes no score and prints no score line.
+func TestCollectAgentsviewOffWritesNoScores(t *testing.T) {
+	r := newTCRig(t)
+	srv := r.withAgentsview(&avFake{
+		sessions: []avSess{{id: avRaw, agent: "codex", cwd: r.repo, active: tcBase, grade: "C", counts: avScoreCounts}},
+		out:      map[string][]int64{avRaw: {40}},
+	})
+	r.write(r.hostToml, "[agentsview]\nurl = \""+srv.URL+"\"\nenabled = false\n")
+	out := r.mustRun(r.base()...)
+	noScores(t, r, out)
+	if !strings.Contains(out, "agentsview: disabled") {
+		t.Errorf("output lacks the status line:\n%s", out)
 	}
 }
