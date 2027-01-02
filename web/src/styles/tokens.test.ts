@@ -149,6 +149,9 @@ const ROLES = ['act', 'think', 'done', 'wait', 'error', 'neutral']
 const text = (fg: string, bg: string): Pair => ({ fg: `--${fg}`, bg: `--${bg}`, min: 4.5, rule: 'UI-05' })
 const nonText = (fg: string, bg: string, rule: Pair['rule'] = 'UI-06'): Pair => ({ fg: `--${fg}`, bg: `--${bg}`, min: 3, rule })
 
+// Milestone colours: 4 families x 3 tints.
+const MS_TOKENS = [1, 2, 3, 4].flatMap((f) => [1, 2, 3].map((t) => `--ms-${f}-${t}`))
+
 const PAIRS: Pair[] = [
   ...SURFACES.flatMap((s) => [text('on-surface', s), text('on-surface-variant', s), nonText('focus-ring', s)]),
   text('on-primary', 'primary'),
@@ -164,6 +167,7 @@ const PAIRS: Pair[] = [
   nonText('done-mark', 'surface-container-high'),
   nonText('on-surface-variant', 'surface-container-high'),
   ...[1, 2, 3, 4, 5, 6, 7, 8].map((n) => nonText(`data-${n}`, 'surface', 'UI-21')),
+  ...MS_TOKENS.map((t) => nonText(t.slice(2), 'surface', 'UI-21')),
   // The light shape of a needs session block: its number, and the outline round it.
   text('on-human-surface', 'human-surface'),
   nonText('outline', 'human-surface'),
@@ -199,7 +203,7 @@ describe('tokens.css and index.css', () => {
   it('[UI-05,UI-06,UI-21] every pair reaches its contrast in both themes', () => {
     expect(checkPairs(realTokens, PAIRS)).toEqual([])
   })
-  it.each([...[1, 2, 3, 4, 5, 6, 7, 8].map((n) => `--data-${n}`), '--neutral-mark'])(
+  it.each([...[1, 2, 3, 4, 5, 6, 7, 8].map((n) => `--data-${n}`), ...MS_TOKENS, '--neutral-mark'])(
     '[UI-05] the number in the pill is readable on %s, and the pill on its surface', (name) => {
       expect(contrastRatio(pill(name), hex(light('--on-human-pill')))).toBeGreaterThanOrEqual(4.5)
       for (const theme of ['light', 'dark'] as const) {

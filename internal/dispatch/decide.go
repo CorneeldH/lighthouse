@@ -18,6 +18,7 @@ import (
 	"github.com/CorneeldH/lighthouse/internal/protocol"
 	"github.com/CorneeldH/lighthouse/internal/repoconfig"
 	"github.com/CorneeldH/lighthouse/internal/runs"
+	"github.com/CorneeldH/lighthouse/internal/store"
 	"github.com/CorneeldH/lighthouse/internal/workplace"
 )
 
@@ -83,6 +84,15 @@ type RepoInput struct {
 	// Deciders is the effective decider of each point [decisions] names, read by the tick from
 	// origin/<default>; a point without an entry is the behaviour of before the decision points.
 	Deciders map[string]decision.DeciderKind `json:"deciders,omitempty"`
+	// AutoDeciders is the decider of merge-auto per PR kind ([decisions.merge-auto.<kind>]); a kind
+	// without an entry is human.
+	AutoDeciders map[decision.PRKind]decision.DeciderKind `json:"auto_deciders,omitempty"`
+	// PRDecisions are the stored decisions (pr_decisions) on the automatic PRs of the snapshot at
+	// their current head, read by the tick; Decide only reads them.
+	PRDecisions map[PRKey]store.PRDecision `json:"pr_decisions,omitempty"`
+	// Bots are the forge logins ClassifyPR compares a PR author with: the CI bot login of the repo
+	// and the token login of the tick.
+	Bots decision.BotIdentities `json:"bots,omitzero"`
 	// DecisionsErr is why [decisions] could not be read this tick: no decision point of the repo
 	// acts then (the pusher is not started, the run stays open).
 	DecisionsErr string `json:"decisions_err,omitempty"`
@@ -96,6 +106,26 @@ type RepoInput struct {
 	// SensitiveRefsOn on with a copy of the name list in the state directory, SensitiveRefsMissing
 	// on without one. On, a run on a node and every run while the list is missing are deferred.
 	SensitiveRefs string `json:"sensitive_refs,omitempty"`
+}
+
+// PRKey names one PR at one head commit: a decision on a PR holds for that head only. In JSON it
+// is the decision object pr:<n>@<head>.
+type PRKey struct {
+	PR   int
+	Head string
+}
+
+// MarshalText is k as its decision object.
+func (k PRKey) MarshalText() ([]byte, error) { return []byte(decision.ObjectPR(k.PR, k.Head)), nil }
+
+// UnmarshalText reads k from its decision object.
+func (k *PRKey) UnmarshalText(b []byte) error {
+	pr, head, ok := decision.ParseObjectPR(string(b))
+	if !ok {
+		return fmt.Errorf("dispatch: PR key %q is not pr:<n>@<head>", b)
+	}
+	k.PR, k.Head = pr, head
+	return nil
 }
 
 // Kind is what an action does.
@@ -303,6 +333,9 @@ type Action struct {
 	// Brainstorm marks a start or resume of a brainstorm run without a human (design point): its
 	// instructions are run.md followed by brainstorm_headless.md (WriteBrainstormInstructions).
 	Brainstorm bool `json:"brainstorm,omitempty"`
+	// AutoKind is the kind of the automatic PR a merge_auto or auto_pr_question is about
+	// (decision.ClassifyPR); apply stores it with the decision in pr_decisions.
+	AutoKind decision.PRKind `json:"auto_kind,omitempty"`
 }
 
 // Decide is the pure decision of one tick: per repo, per item, first the orphan rule, then
@@ -326,6 +359,7 @@ func Decide(in Input) []Action {
 			ps = append(ps, planned{Action: a})
 		}
 		ps = append(ps, decideScheduled(in, repo)...)
+		ps = append(ps, decideAutoPRs(in, repo)...)
 		ps = append(ps, decideStatusCleanup(repo)...)
 		ps = append(ps, decideAdopt(in, repo)...)
 	}
@@ -539,7 +573,7 @@ func freesSlot(a Action) bool {
 func decideIssue(in Input, repo RepoInput, it Item) []planned {
 	hs := headers(it)
 	base := Action{Repo: repo.Snapshot.Repo, Issue: it.Issue, Language: repo.Language}
-	c := issueCtx{repo: repo, it: it, hs: hs, base: base, now: in.Now, night: in.Night, profileNodes: in.ProfileNodes}
+	c := issueCtx{repo: repo, it: it, hs: hs, base: base, now: in.Now, night: in.Night, profileNodes: in.ProfileNodes, weekReset: in.Brake.weekReset()}
 	return c.markBrainstorm(c.awaitInvestigation(c.rules(in)))
 }
 
@@ -1227,8 +1261,8 @@ func (c runCtx) mergeReady() (Action, bool, *fixPRStart) {
 	case gateAsk:
 		return c.decisionsWait(pr)
 	}
-	if !c.orderClaimed(pr) {
-		return Action{}, false, nil
+	if a, ok, fix, stop := c.mergeDecided(pr); stop {
+		return a, ok, fix
 	}
 	// A push row that recorded its push routes there too when its push note never reached the
 	// issue: the comment is then missing, the row's PushedSHA is not.
@@ -1240,6 +1274,23 @@ func (c runCtx) mergeReady() (Action, bool, *fixPRStart) {
 		KindMerge, c.row.ID, c.row.SessionID, pr.Number, pr.HeadSHA, pr.URL, true
 	a.CleanStatus = c.labelStatus && pr.Closes
 	return a, true, nil
+}
+
+// mergeDecided is the last gate of mergeReady: the order claim, then the decision point merge. stop
+// is true when mergeReady returns a, ok, fix as they are: nothing, or the Question a human decider
+// is asked (mergeDeciderGate).
+func (c runCtx) mergeDecided(pr forge.PR) (a Action, ok bool, fix *fixPRStart, stop bool) {
+	if !c.orderClaimed(pr) {
+		return Action{}, false, nil, true
+	}
+	switch c.mergeDeciderGate(pr) {
+	case gateHold:
+		return Action{}, false, nil, true
+	case gateAsk:
+		a, ok, fix = c.askPoint(decision.PointMerge, pr)
+		return a, ok, fix, true
+	}
+	return Action{}, false, nil, false
 }
 
 // orderClaimed reports whether pr may merge in this tick as far as [merge] ordered_paths goes
@@ -2023,6 +2074,8 @@ type issueCtx struct {
 	night string
 	// profileNodes is Input.ProfileNodes.
 	profileNodes map[string]string
+	// weekReset is the measured reset of the week window (Brake.weekReset), zero when unknown.
+	weekReset time.Time
 	// closes are the runs an action of this tick closes; only awaitInvestigation sets it, to judge
 	// the Returned it is about to post as the next tick will read it.
 	closes map[int64]bool
@@ -3458,9 +3511,13 @@ func (c issueCtx) deferred(reason string) planned {
 }
 
 // planned orders a start or resume by the item's Priority band, prio weight and the time of its trigger.
-// It places the run first: a placement that cannot be made defers the start instead.
+// It places the run first: a placement that cannot be made defers the start instead, and so does
+// the choice to wait for the end of the usage week (afterWeek).
 func (c issueCtx) planned(a Action, at time.Time) planned {
 	profile, node, reason := c.placement(a)
+	if wait := c.afterWeek(); wait != "" {
+		reason = wait
+	}
 	if reason != "" {
 		d := c.deferred(reason)
 		d.fixDeferred = a.Trigger == triggerFixPR

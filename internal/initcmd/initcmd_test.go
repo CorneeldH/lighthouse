@@ -82,8 +82,9 @@ func run(t *testing.T, dir string, in string, mod func(*Options)) result {
 		// No test touches the network or a local agentsview.
 		ProbeAgentsView: func(context.Context, string) (bool, error) { return false, nil },
 		// Nor the user settings or the state directory of the real home.
-		ReadUserEnv: func() (string, string, []string, error) { return "", "", nil, nil },
-		StateDir:    func() (string, error) { return filepath.Join(t.TempDir(), "dispatch"), nil },
+		ReadUserEnv:        func() (string, string, []string, error) { return "", "", nil, nil },
+		ReadUserAttributes: func() (string, error) { return "", nil },
+		StateDir:           func() (string, error) { return filepath.Join(t.TempDir(), "dispatch"), nil },
 		// No test writes a unit into the real ~/.config/systemd or runs systemctl.
 		HasSystemd: func() bool { return false },
 	}

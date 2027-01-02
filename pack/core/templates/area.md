@@ -4,6 +4,13 @@ It records direction, not status. Cite a point as `<area>/N1`. `lighthouse direc
 checks the shape: exactly the headings below, in this order, and no other second-level heading.
 -->
 
+<!--
+Optional: name the column of this area (intent, taste or context) with one field, for example
+`*{{heading:column}}: intent*`, on its own line before the first section heading; the area carries it, its
+bullets take none. See https://github.com/CorneeldH/lighthouse/blob/main/docs/richting.md. Once one
+point has the field, every point needs one.
+-->
+
 ## {{heading:area_crux}}
 
 <!-- One paragraph: the one problem of this area. -->

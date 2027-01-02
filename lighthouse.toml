@@ -55,7 +55,7 @@ ordered_paths = ["internal/store/migrations/"]
 [test_gate]
 # `lighthouse gate go`, gate_python.py and `lighthouse gate node` choose the Go packages, the
 # pytest files and the web checks of the commit; the last segment runs the site tests when the commit touches what they read.
-command = "lighthouse gate go -- go test -race && python3 pack/python/scripts/gate_python.py -- uv run pytest -q --basetemp=\"$LIGHTHOUSE_GATE_TMP\" && lighthouse gate node --dir web --also .github/workflows/ci.yml --also lighthouse.toml --drift gen=src/api -- lint typecheck test && { [ -n \"$LIGHTHOUSE_GATE_FILES\" ] && ! grep -qE '^(docs/site/|pack/|internal/|cmd/|tools/|\\.github/workflows/build\\.yml)' \"$LIGHTHOUSE_GATE_FILES\" || { command -v node >/dev/null || exit 3; node --test \"docs/site/test/*.test.mjs\"; }; }"
+command = "go run ./cmd/lighthouse architecture check && lighthouse gate go -- go test -race && python3 pack/python/scripts/gate_python.py -- uv run pytest -q --basetemp=\"$LIGHTHOUSE_GATE_TMP\" && lighthouse gate node --dir web --also .github/workflows/ci.yml --also lighthouse.toml --drift gen=src/api -- lint typecheck test && { [ -n \"$LIGHTHOUSE_GATE_FILES\" ] && ! grep -qE '^(docs/site/|pack/|internal/|cmd/|tools/|\\.github/workflows/build\\.yml)' \"$LIGHTHOUSE_GATE_FILES\" || { command -v node >/dev/null || exit 3; node --test \"docs/site/test/*.test.mjs\"; }; }"
 # 3: a selector could not check, so nothing was tested (see the scripts).
 unchecked_exit_codes = [3]
 
@@ -197,6 +197,21 @@ enabled = true
 sink = "file"
 dir = "docs/developer/verslag"
 
+# Importcontracten van lighthouse zelf voor de as `imports` (docs/install.md, *Ontwerpmetingen*).
+# Steunende grens: docs/architecture/dispatcher.md (decision is een blad).
+[[design_metrics.contracts]]
+name = "decision is a leaf"
+kind = "forbidden"
+from = ["internal/decision"]
+to   = ["internal/cli", "internal/dispatch", "internal/scheduled"]
+
+# Steunende grens: docs/architecture/packs.md (importparse is de gedeelde laag onder beide checks).
+[[design_metrics.contracts]]
+name = "importparse is shared below"
+kind = "forbidden"
+from = ["internal/importparse"]
+to   = ["internal/importcheck", "internal/designmetrics"]
+
 # Geplande run (docs/tick.md, *Job `measure-recovery`*): herstel na merge en de kenmerken per traject
 # (route, gebied, PR-grootte) voor het tabblad Telemetry. Zonder agent; `days` standaard 30.
 [[schedule]]
@@ -219,6 +234,16 @@ cron = "0 6 1 1,4,7,10 *"
 [schedule.params]
 labels = ["2-area:core"]
 
+# Geplande run (docs/tick.md, *Tegenspraken*): wekelijks; een model leest de open issues en meldt
+# tegenspraken die de vaste regels niet zien, in één beslisissue. Alleen melden.
+[[schedule]]
+name = "issue-contradictions"
+job  = "issue-contradictions"
+cron = "0 7 * * 1"
+
+[schedule.params]
+labels = ["2-area:core"]
+
 # Geplande run (docs/tick.md, *Job `coconut-audit`*): kwartaalaudit op onderdelen die niets vangen, één beslisissue.
 [[schedule]]
 name = "coconut-audit"
@@ -237,6 +262,12 @@ cron = "0 7 * * 1"
 name = "map-review"
 job  = "map-review"
 cron = "0 4 * * 1"
+
+# Geplande run (docs/tick.md, *Job `design-metrics`*): maandelijkse meting van de ontwerpassen, zonder agent.
+[[schedule]]
+name = "design-metrics"
+job  = "design-metrics"
+cron = "0 5 1 * *"
 
 # De catalogus van lighthouse en de perspectieven die ernaar verwijzen (#867): `lighthouse map check`.
 [[map]]

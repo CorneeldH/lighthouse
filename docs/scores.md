@@ -169,3 +169,20 @@ record ernaast. Een lezer neemt het numerieke record als het er is. De `source_i
 een numeriek record; een traject dat niet te meten was, wordt elke run opnieuw gemeten en schrijft alleen een nieuw label als het
 label verandert. Een traject zonder gemergede PR binnen `--since` staat niet in de lijst. `--dry-run` schrijft
 niets en opent de database alleen-lezen. Een mislukte meting van één traject geeft exitcode 1 en stopt de rest niet.
+
+## De scores `agentsview.*` (#832)
+
+De agentsview-pas van `lighthouse telemetry collect` schrijft per sessie twee namen (`0048_agentsview_scores.sql` registreert ze), onderwerpsoort `session`, beoordelaar `CODE`, bron `agentsview`:
+
+- `agentsview.health_grade` (categorisch, dimensie `none`): het gezondheidscijfer `A` tot en met `F`.
+- `agentsview.friction` (numeriek, vast een record per dimensie, in deze volgorde): `tool_failure`, `tool_retry`, `edit_churn`, `compaction`, `mid_task_compaction` en `failure_streak`.
+
+De waarden komen uit `DbSession` van `GET /api/v1/sessions`; de pas pint `api_version` 57 (`MinAPIVersion`) en alle negen velden bestaan daar (nagelopen in agentsview v0.51.0). De `source_id` is `<repo>:<sessie>:<naam>:<dimensie>`; bij het cijfer is de dimensie leeg, dus die `source_id` eindigt op `:`.
+
+Een sessie krijgt scores als ze gesloten is, haar signalen niet meer wachten (`pending`) en het cijfer bekend is, en alleen als ze een `sessions`-rij in de repo heeft, want het onderwerp moet bestaan. Dat geldt ook voor een sessie waarvan OTel het gebruik beheert: de pas haalt haar berichten niet op, maar de signalen komen uit de lijst, en de rij die OTel schreef is het onderwerp. Schrijven is eenmalig per sessie: berekent agentsview later anders, dan blijft het eerste record staan (idempotent op `(source, source_id)`).
+
+Het cijfer en de tellingen zijn een heuristiek van agentsview, geen grondwaarheid en geen meting van lighthouse; de UI toont ze met die herkomst ([telemetry-ui.md](telemetry-ui.md)). Zonder `[agentsview]` in `host.toml` of met `off` schrijft de pas niets en blijft de statusregel `agentsview: not_configured`. De samenvatting is `agentsview: N scores`.
+
+Bekende grens: met `--since-last` is het venster `CheckedAt` min een uur. Een sessie waarvan de signalen pas meer dan ongeveer een uur na haar laatste activiteit klaar zijn, kan daardoor nooit gescoord worden. Dat is aanvaard.
+
+De fixture van de client (`internal/agentsview/testdata/sessions_signals.json`) volgt het schema maar is synthetisch; een echte agentsview-instantie is niet getoetst (niet te meten op deze host). Levert de API de velden ooit niet meer, dan is de terugval de MCP-tool `get_quality_signals` (1a), nooit het uitlezen van de SQLite van agentsview.

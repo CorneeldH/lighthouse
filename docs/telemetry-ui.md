@@ -92,6 +92,15 @@ Trajecten van vóór de telemetrie bestaan vrijwel alleen doordat een review ze 
 trajecten voor oude issues aan, waardoor regels als `no_setup` en `no_usage` stijgen: dat zijn echte
 gaten.
 
+## Signalen van agentsview (#832)
+
+Onder Coverage staat, als er scores zijn, een sectie met de sessies waarvoor agentsview een
+gezondheidscijfer en friction-tellingen gaf. De regels komen uit `agentsview_sessions` in de
+coverage-respons: de 50 laatst gescoorde sessies, gefilterd op de repo van het tabblad, zonder
+koppeling naar een traject (zulke sessies zijn niet aan een traject gebonden). Elke regel draagt
+de vaste tekst `agentsview, heuristiek`: het is de inschatting van agentsview, geen meting van
+lighthouse. Zonder scores is de sectie er niet. Namen en regels: [scores](scores.md#de-scores-agentsview-832).
+
 ## Wat *not measured* betekent
 
 Een maat zonder waarde heet *not measured*, nooit 0: er is geen bron, of geen enkel traject in de
@@ -172,7 +181,7 @@ Het tabblad leest vijf endpoints; elk heeft een CLI-tegenhanger (zie [`install.m
 - `GET /api/telemetry/timeline?repo=` — de weken en markeringen;
 - `GET /api/telemetry/trajectories` (alle filterparameters plus `component`) — de trajectenlijst;
 - `GET /api/telemetry/trajectories/{id}` — het detail van één traject;
-- `GET /api/telemetry/coverage?repo=` — de dekkingsregels.
+- `GET /api/telemetry/coverage?repo=` — de dekkingsregels, en `agentsview_sessions` als er agentsview-scores zijn.
 
 Een screenshot van het tabblad maak je met
 `cd web && node e2e/screenshot.mjs <url> <bestand> telemetry`.

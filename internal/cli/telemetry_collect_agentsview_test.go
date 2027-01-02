@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -14,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/CorneeldH/lighthouse/internal/agentsview"
 	"github.com/CorneeldH/lighthouse/internal/store"
 )
 
@@ -32,6 +34,12 @@ type avSess struct {
 	id, agent, cwd, parent, version, source string
 	active                                  time.Time
 	tok                                     *avTok
+	// Signal fields: grade is health_grade ("" omits it), counts the six friction counters,
+	// pending is signals_pending_since ("" omits it) and open leaves ended_at null.
+	grade   string
+	counts  agentsview.Friction
+	pending string
+	open    bool
 }
 
 // avTok is the model and the token usage of a message besides its output tokens.
@@ -105,6 +113,25 @@ func (f *avFake) messagesFail(w http.ResponseWriter, id string) bool {
 	return code != 0
 }
 
+// signalFields are the health and friction fields of the session as agentsview lists them.
+func (s avSess) signalFields() map[string]any {
+	f := map[string]any{
+		"tool_failure_signal_count": s.counts.ToolFailures, "tool_retry_count": s.counts.ToolRetries,
+		"edit_churn_count": s.counts.EditChurn, "compaction_count": s.counts.Compactions,
+		"mid_task_compaction_count": s.counts.MidTaskCompactions, "final_failure_streak": s.counts.FailureStreak,
+	}
+	if s.open {
+		f["ended_at"] = nil
+	}
+	if s.grade != "" {
+		f["health_grade"] = s.grade
+	}
+	if s.pending != "" {
+		f["signals_pending_since"] = s.pending
+	}
+	return f
+}
+
 func (f *avFake) list(r *http.Request) []map[string]any {
 	var since time.Time
 	if v := r.URL.Query().Get("active_since"); v != "" {
@@ -116,9 +143,11 @@ func (f *avFake) list(r *http.Request) []map[string]any {
 			continue
 		}
 		raw := cmp.Or(s.source, strings.TrimPrefix(s.id, s.agent+":"))
-		out = append(out, map[string]any{"id": s.id, "source_session_id": raw, "agent": s.agent,
+		row := map[string]any{"id": s.id, "source_session_id": raw, "agent": s.agent,
 			"cwd": s.cwd, "git_branch": "main", "source_version": s.version, "started_at": s.active.Add(-time.Minute).Format(time.RFC3339),
-			"ended_at": s.active.Format(time.RFC3339), "parent_session_id": s.parent})
+			"ended_at": s.active.Format(time.RFC3339), "parent_session_id": s.parent}
+		maps.Copy(row, s.signalFields())
+		out = append(out, row)
 	}
 	return out
 }

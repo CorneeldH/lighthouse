@@ -4,10 +4,14 @@
 package coconut
 
 import (
+	"cmp"
+	"context"
+	"fmt"
 	"slices"
 	"strings"
 	"time"
 
+	"github.com/CorneeldH/lighthouse/internal/forge"
 	"github.com/CorneeldH/lighthouse/internal/levelreport"
 	"github.com/CorneeldH/lighthouse/internal/levels"
 )
@@ -24,6 +28,12 @@ type Measure struct {
 	Unmeasured string `json:"unmeasured,omitempty"`
 }
 
+// Candidate is one merged PR whose section or test a sample found form-only.
+type Candidate struct {
+	PR     int    `json:"pr"`
+	Reason string `json:"reason"`
+}
+
 // Part is one assessed gate, skill, section or test.
 type Part struct {
 	Kind     string  `json:"kind"`
@@ -34,6 +44,27 @@ type Part struct {
 	Cost     Measure `json:"cost"`
 	Prevents string  `json:"prevents"`
 	Proposal string  `json:"proposal"`
+	// Candidates are the PRs a sample flagged; a sample is no proposal to turn the part off.
+	Candidates []Candidate `json:"candidates,omitempty"`
+	// Note qualifies a measurement that is measured but not whole: a partial sample, or a test
+	// history of interactive sessions only.
+	Note string `json:"note,omitempty"`
+}
+
+// SectionSample is the sample of one required PR section: how many PRs were judged and which
+// of them filled the section with form only. Unmeasured non-empty: the sample could not be taken.
+type SectionSample struct {
+	Judged     int
+	FormOnly   []Candidate
+	Skipped    int // PRs left out because they could not be read or judged; also in Unmeasured when none was judged
+	Unmeasured string
+}
+
+// TestHistory is the failure history of the tests: gate runs and red runs in the period.
+// Unmeasured non-empty: the history could not be read.
+type TestHistory struct {
+	Runs, Red  int
+	Unmeasured string
 }
 
 // Report is the coconut audit of one repo.
@@ -48,14 +79,23 @@ type Report struct {
 // Inputs is what Assess reads.
 type Inputs struct {
 	Level            levelreport.LevelReport
-	SkillLoads       map[string]int // transcript skill name -> loads in the period
-	SkillsUnmeasured string         // non-empty: the transcripts could not be read, the reason
+	SkillLoads       map[string]int           // transcript skill name -> loads in the period
+	SkillsUnmeasured string                   // non-empty: the transcripts could not be read, the reason
+	Sections         map[string]SectionSample // section name -> sample; a missing entry is not sampled
+	Tests            TestHistory
 }
 
 // Options are the settings of one audit run.
 type Options struct {
 	Since         time.Time
 	TranscriptDir string
+	// Forge is where the PRs of the period are read for the section samples; nil: the sections
+	// are unmeasured, "no forge access".
+	Forge forge.Forge
+	// ForgeErr is why Forge is nil, when opening it failed; it stays in the reason.
+	ForgeErr error
+	// Ctx bounds the forge and Codex calls; nil is context.Background().
+	Ctx context.Context
 }
 
 // The kinds of a part, in the order the report lists them.
@@ -78,8 +118,10 @@ const (
 	reasonNoCount      = "no count in the log report"
 	reasonSkillCaught  = "a skill has no catch of its own"
 	reasonSkillCost    = "no tokens per skill are recorded"
-	reasonSection      = "part 2 of #853: sample by a model of another family"
-	reasonTests        = "part 2 of #853: failure history from commit-test-gate; mutants wait for #620"
+	reasonNoneJudged   = "no PR judged in the sample"
+	reasonNotSampled   = "not sampled: no sample of this section in the period"
+	reasonPartCost     = "no tokens per part are recorded"
+	reasonMutants      = "mutants wait for #1264"
 )
 
 var kindOrder = map[string]int{KindGate: 0, KindSkill: 1, KindSection: 2, KindTest: 3}
@@ -97,7 +139,8 @@ func Assess(in Inputs, since time.Time, now time.Time) Report {
 	for _, c := range lr.Components {
 		rep.Parts = append(rep.Parts, assessComponent(c, in, lr.Prevents[c.Name], rep.MeasuredDays))
 	}
-	rep.Parts = append(rep.Parts, fixedParts()...)
+	rep.Parts = append(rep.Parts, assessSections(in)...)
+	rep.Parts = append(rep.Parts, assessTests(in))
 	sortParts(rep.Parts)
 	return rep
 }
@@ -188,17 +231,48 @@ func proposal(c levelreport.Component, m Measure, prevents string, days int) str
 	return "candidate_off; preventive: " + prevents
 }
 
-// fixedParts are the parts part 1 cannot measure yet: the required sections and the tests.
-func fixedParts() []Part {
+// sectionNames are the required PR sections, in the order the report lists them.
+var sectionNames = []string{"evidence", "no-issue", "changelog-fragment"}
+
+// assessSections assesses the required sections from their samples: ran is the PRs judged,
+// caught the PRs found form-only. A section without a sample is unmeasured, never zero.
+func assessSections(in Inputs) []Part {
 	parts := []Part{}
-	for _, name := range []string{"evidence", "no-issue", "changelog-fragment"} {
-		parts = append(parts, fixedPart(KindSection, name, reasonSection))
+	for _, name := range sectionNames {
+		p := Part{Kind: KindSection, Name: name, Cost: unmeasured(reasonPartCost)}
+		s, ok := in.Sections[name]
+		switch {
+		case !ok:
+			p.Ran, p.Caught = unmeasured(reasonNotSampled), unmeasured(reasonNotSampled)
+		case s.Unmeasured != "" || s.Judged == 0:
+			reason := cmp.Or(s.Unmeasured, reasonNoneJudged)
+			p.Ran, p.Caught = unmeasured(reason), unmeasured(reason)
+		default:
+			p.Ran, p.Caught, p.Candidates = measured(s.Judged), measured(len(s.FormOnly)), s.FormOnly
+			if s.Skipped > 0 {
+				p.Note = fmt.Sprintf(notePartialSampleFmt, s.Skipped)
+			}
+		}
+		parts = append(parts, p)
 	}
-	return append(parts, fixedPart(KindTest, "tests", reasonTests))
+	return parts
 }
 
-func fixedPart(kind, name, reason string) Part {
-	return Part{Kind: kind, Name: name, Ran: unmeasured(reason), Caught: unmeasured(reason), Cost: unmeasured(reason)}
+// assessTests assesses the tests from the gate history: ran is the gate runs, caught the red ones.
+// No runs is unmeasured, never a measured zero.
+func assessTests(in Inputs) Part {
+	p := Part{Kind: KindTest, Name: "tests", Cost: unmeasured(reasonPartCost), Note: noteInteractiveOnly}
+	if in.Tests.Unmeasured != "" || in.Tests.Runs == 0 {
+		reason := in.Tests.Unmeasured
+		if reason == "" {
+			reason = "no test runs in the period"
+		}
+		reason += "; " + reasonMutants
+		p.Ran, p.Caught = unmeasured(reason), unmeasured(reason)
+		return p
+	}
+	p.Ran, p.Caught = measured(in.Tests.Runs), measured(in.Tests.Red)
+	return p
 }
 
 // sortParts orders parts by kind (gate, skill, section, test), then by name.

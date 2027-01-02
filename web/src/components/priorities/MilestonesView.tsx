@@ -25,6 +25,7 @@ import { minLabelWidth } from '@/lib/priorities/labelWidth'
 import { NO_QUERY, type SearchQuery } from '@/lib/searchMatch'
 import { cn } from '@/lib/utils'
 import { Block } from './Block'
+import { BacklogSuggestions } from './BacklogSuggestions'
 import { DIMMED_CLASS } from './dimmed'
 import type { ViewProps } from './types'
 
@@ -384,6 +385,7 @@ function BacklogRow({
   fold,
   highlight,
   outsideWidth,
+  judgedRepos,
 }: {
   blocks: BacklogBlock[]
   // More than one repo in view: the hover title names the repo.
@@ -394,6 +396,8 @@ function BacklogRow({
   highlight?: Highlight | null
   // The width of the outside-blocker column of the milestone rows.
   outsideWidth: number
+  // The repos in view that have a backlog, in view order: each gets its own panel.
+  judgedRepos: string[]
 }): JSX.Element {
   const open = fold === undefined || fold.open
   // The fixed width holds four digits; a longer number widens every block to its widest chip. One
@@ -445,6 +449,7 @@ function BacklogRow({
         <b className="text-stat font-bold">{blocks.length}</b>
         <small className="block text-xs text-muted-foreground">to do</small>
       </div>
+      {open && <BacklogSuggestions repos={judgedRepos} />}
     </div>
   )
 }
@@ -539,7 +544,7 @@ export function MilestonesView({
       {ranked && below.length + backlog.length > 0 && <Divider label={priority ? 'No priority yet' : undefined} />}
       {below.map(renderRow)}
       {backlog.length > 0 && (
-        <BacklogRow blocks={backlog} prefix={selected.size > 1} indent={priority && hasMilestones} fold={fold} highlight={highlight} outsideWidth={outsideWidth} />
+        <BacklogRow blocks={backlog} judgedRepos={repos.map((r) => r.slug).filter((slug) => backlog.some((b) => b.repo === slug))} prefix={selected.size > 1} indent={priority && hasMilestones} fold={fold} highlight={highlight} outsideWidth={outsideWidth} />
       )}
     </div>
   )

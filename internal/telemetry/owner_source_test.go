@@ -133,6 +133,34 @@ func TestSessionOwnedBySource(t *testing.T) {
 	}
 }
 
+// TestSessionIDByKey finds the session by harness and key within its repo, compared without case.
+func TestSessionIDByKey(t *testing.T) {
+	ctx := context.Background()
+	db := openDB(t)
+	sid := seedClaimOwner(t, db)
+	h := session("s1", Line{}).Harness
+	for _, c := range []struct {
+		harness, key, repo string
+		want               int64
+	}{
+		{h, "s1", "o/r", sid},
+		{h, "s1", "O/R", sid},
+		{h, "s1", "x/y", 0},
+		{h, "missing", "o/r", 0},
+		{"codex", "s1", "o/r", 0},
+	} {
+		var got int64
+		var found bool
+		err := InTransaction(ctx, db, func(tx *Tx) (err error) {
+			got, found, err = tx.SessionIDByKey(ctx, c.harness, c.key, c.repo)
+			return err
+		})
+		if err != nil || got != c.want || found != (c.want != 0) {
+			t.Errorf("SessionIDByKey(%s, %s, %s) = %d, %v, %v; want %d", c.harness, c.key, c.repo, got, found, err, c.want)
+		}
+	}
+}
+
 // TestRecordUsagePerChainPart proves one row per (owner, model, chain part): two parts of one model
 // are two rows, and an offering of a part under another source id finds the row of that part.
 func TestRecordUsagePerChainPart(t *testing.T) {

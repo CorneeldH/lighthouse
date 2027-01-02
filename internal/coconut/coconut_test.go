@@ -229,19 +229,77 @@ func TestAssessFixedPartsAndOrder(t *testing.T) {
 	if strings.Join(got, ",") != strings.Join(want, ",") {
 		t.Fatalf("parts = %v, want %v", got, want)
 	}
-	for _, name := range []string{"evidence", "no-issue", "changelog-fragment", "tests"} {
+	for _, name := range []string{evidenceName, "no-issue", "changelog-fragment", "tests"} {
 		p := part(t, r, name)
-		for _, m := range []coconut.Measure{p.Ran, p.Caught, p.Cost} {
-			if got := unmeasured(t, m); !strings.Contains(got, "#853") {
-				t.Errorf("%s reason = %q, want #853", name, got)
-			}
+		if got := unmeasured(t, p.Cost); !strings.Contains(got, "no tokens per part") {
+			t.Errorf("%s cost = %q, want the no-tokens reason", name, got)
 		}
 		if p.Proposal != "" {
 			t.Errorf("%s proposal = %q, want none", name, p.Proposal)
 		}
 	}
-	if got := part(t, r, "tests").Caught.Unmeasured; !strings.Contains(got, "#620") {
-		t.Errorf("tests reason = %q, want #620", got)
+}
+
+func TestAssessSectionMeasured(t *testing.T) {
+	in := coconut.Inputs{
+		Level: level(40, nil, levelreport.Component{Name: "worktree-check", Stand: levels.StandOn}),
+		Sections: map[string]coconut.SectionSample{
+			evidenceName: {Judged: 5, FormOnly: []coconut.Candidate{{PR: 7, Reason: "tautology"}}},
+		},
+	}
+	p := part(t, coconut.Assess(in, time.Time{}, now), evidenceName)
+	if got := value(t, p.Ran); got != 5 {
+		t.Errorf("ran = %d, want 5", got)
+	}
+	if got := value(t, p.Caught); got != 1 {
+		t.Errorf("caught = %d, want 1", got)
+	}
+	if len(p.Candidates) != 1 || p.Candidates[0].PR != 7 || p.Candidates[0].Reason != "tautology" {
+		t.Errorf("candidates = %#v, want PR 7 tautology", p.Candidates)
+	}
+	if p.Proposal != "" {
+		t.Errorf("proposal = %q, want none", p.Proposal)
+	}
+}
+
+func TestAssessSectionUnmeasured(t *testing.T) {
+	in := coconut.Inputs{Level: level(40, nil, levelreport.Component{Name: "worktree-check", Stand: levels.StandOn})}
+	p := part(t, coconut.Assess(in, time.Time{}, now), "no-issue")
+	for _, m := range []coconut.Measure{p.Ran, p.Caught} {
+		if got := unmeasured(t, m); !strings.HasPrefix(got, "not sampled:") {
+			t.Errorf("reason = %q, want prefix \"not sampled:\"", got)
+		}
+	}
+}
+
+func TestAssessTestsMeasured(t *testing.T) {
+	in := coconut.Inputs{
+		Level: level(40, nil, levelreport.Component{Name: "worktree-check", Stand: levels.StandOn}),
+		Tests: coconut.TestHistory{Runs: 40, Red: 3},
+	}
+	p := part(t, coconut.Assess(in, time.Time{}, now), "tests")
+	if got := value(t, p.Ran); got != 40 {
+		t.Errorf("ran = %d, want 40", got)
+	}
+	if got := value(t, p.Caught); got != 3 {
+		t.Errorf("caught = %d, want 3", got)
+	}
+}
+
+func TestAssessTestsUnmeasured(t *testing.T) {
+	in := coconut.Inputs{
+		Level: level(40, nil, levelreport.Component{Name: "worktree-check", Stand: levels.StandOn}),
+		Tests: coconut.TestHistory{Unmeasured: "no gate history"},
+	}
+	p := part(t, coconut.Assess(in, time.Time{}, now), "tests")
+	for _, m := range []coconut.Measure{p.Ran, p.Caught} {
+		got := unmeasured(t, m)
+		if !strings.Contains(got, "no gate history") || !strings.Contains(got, "mutants wait for #1264") {
+			t.Errorf("reason = %q, want the history reason and the mutants line", got)
+		}
+		if strings.Contains(got, "#620") {
+			t.Errorf("reason = %q, #620 is merged", got)
+		}
 	}
 }
 
@@ -278,5 +336,55 @@ func TestReportJSONKeys(t *testing.T) {
 		if !strings.Contains(s, want) {
 			t.Errorf("json %s lacks %s", s, want)
 		}
+	}
+}
+
+// Class: pure logic. At risk: a zero-value history (no runs, no reason) reported as a measured
+// zero, which would turn "nothing recorded" into "the tests never fail".
+func TestAssessTestsNoRuns(t *testing.T) {
+	in := coconut.Inputs{Level: level(40, nil, levelreport.Component{Name: "worktree-check", Stand: levels.StandOn})}
+	p := part(t, coconut.Assess(in, time.Time{}, now), "tests")
+	for _, m := range []coconut.Measure{p.Ran, p.Caught} {
+		if got := unmeasured(t, m); !strings.Contains(got, "no test runs") {
+			t.Errorf("reason = %q, want the no-runs reason", got)
+		}
+	}
+}
+
+// Class: pure logic. At risk: a producer that leaves Judged 0 with no reason reading as a measured zero.
+func TestAssessSectionNothingJudgedIsUnmeasured(t *testing.T) {
+	in := coconut.Inputs{
+		Level:    level(40, nil, levelreport.Component{Name: "worktree-check", Stand: levels.StandOn}),
+		Sections: map[string]coconut.SectionSample{evidenceName: {}},
+	}
+	p := part(t, coconut.Assess(in, time.Time{}, now), evidenceName)
+	if p.Ran.Value != nil || p.Ran.Unmeasured == "" || p.Caught.Value != nil {
+		t.Errorf("ran = %+v, caught = %+v, want both unmeasured with a reason", p.Ran, p.Caught)
+	}
+}
+
+// Class: pure logic. At risk: a sample where some PRs were skipped looking fully measured.
+func TestAssessSectionPartialSampleNote(t *testing.T) {
+	in := coconut.Inputs{
+		Level:    level(40, nil, levelreport.Component{Name: "worktree-check", Stand: levels.StandOn}),
+		Sections: map[string]coconut.SectionSample{evidenceName: {Judged: 3, Skipped: 2}, "no-issue": {Judged: 3}},
+	}
+	rep := coconut.Assess(in, time.Time{}, now)
+	if got := part(t, rep, evidenceName).Note; !strings.Contains(got, "2 skipped") {
+		t.Errorf("note = %q, want it to count the 2 skipped PRs", got)
+	}
+	if got := part(t, rep, "no-issue").Note; got != "" {
+		t.Errorf("note = %q, want none for a full sample", got)
+	}
+}
+
+// Class: pure logic. At risk: the tests part hiding that controller-run commits are not recorded.
+func TestAssessTestsNoteSaysInteractiveOnly(t *testing.T) {
+	in := coconut.Inputs{
+		Level: level(40, nil, levelreport.Component{Name: "worktree-check", Stand: levels.StandOn}),
+		Tests: coconut.TestHistory{Runs: 4, Red: 1},
+	}
+	if got := part(t, coconut.Assess(in, time.Time{}, now), "tests").Note; !strings.Contains(got, "interactive sessions only") {
+		t.Errorf("note = %q, want interactive sessions only", got)
 	}
 }

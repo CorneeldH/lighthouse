@@ -279,6 +279,13 @@ func IsTransient(err error) bool {
 	return errors.As(err, &se) && retryableStatus(se.Code)
 }
 
+// IsGone reports whether err is a 404 or 410 of the forge: the thing read does not exist (any
+// more), or the token may not see it.
+func IsGone(err error) bool {
+	var se *httpStatusError
+	return errors.As(err, &se) && (se.Code == http.StatusNotFound || se.Code == http.StatusGone)
+}
+
 // statusError describes a non-2xx response, with GitHub's own message when the body has one.
 // It never includes the token.
 func statusError(method, url string, resp *http.Response) error {

@@ -78,8 +78,8 @@ func TestMigrateTwice(t *testing.T) {
 	if !reflect.DeepEqual(schema1, schema2) || v1 != v2 {
 		t.Errorf("schema changed on second open:\n%v (v%d)\n%v (v%d)", schema1, v1, schema2, v2)
 	}
-	if v2 != 47 {
-		t.Errorf("user_version = %d, want 47", v2)
+	if v2 != 51 {
+		t.Errorf("user_version = %d, want 51", v2)
 	}
 	assertTwiceTables(t, s.DB)
 	assertTwiceColumns(t, s.DB)
@@ -107,7 +107,7 @@ func assertTwiceTables(t *testing.T, db *sql.DB) {
 		tables = append(tables, name)
 	}
 	_ = rows.Close()
-	if want := []string{"action_failures", "brake_faults", "findings", "hub_levellog", "hub_machines", "hub_origin", "hub_traj_attr", "meta", "otel_events", "otel_files", "recoveries", "recovery_items", "review_runs", "runs", "schedule_slots", "scheduled_seen", "score_config_labels", "score_config_subjects", "score_configs", "scores", "sessions", "setup_switches", "setups", "source_compare", "source_diff", "source_status", "sync_counter", "sync_tombstones", "tick_state", "trajectories", "trajectory_clocks", "trajectory_events", "triage_estimates", "usage"}; !reflect.DeepEqual(tables, want) {
+	if want := []string{"action_failures", "backlog_judgment", "backlog_suggestions", "brake_faults", "findings", "hub_levellog", "hub_machines", "hub_origin", "hub_traj_attr", "meta", "otel_events", "otel_files", "pr_decisions", "recoveries", "recovery_items", "review_runs", "runs", "schedule_slots", "scheduled_seen", "score_config_labels", "score_config_subjects", "score_configs", "scores", "sessions", "setup_switches", "setups", "source_compare", "source_diff", "source_status", "sync_counter", "sync_tombstones", "test_gate_runs", "tick_state", "trajectories", "trajectory_clocks", "trajectory_events", "triage_estimates", "usage"}; !reflect.DeepEqual(tables, want) {
 		t.Errorf("tables = %v, want %v", tables, want)
 	}
 }
@@ -1826,8 +1826,8 @@ func TestMigrate0033KeepsSessions(t *testing.T) {
 	if err := migrate(ctx, db, migrationFS); err != nil {
 		t.Fatalf("migrate to 33: %v", err)
 	}
-	if v := userVersion(t, db); v != 47 {
-		t.Fatalf("user_version = %d, want 47", v)
+	if v := userVersion(t, db); v != 51 {
+		t.Fatalf("user_version = %d, want 51", v)
 	}
 	if got := queryInt(t, db, `SELECT count(*) FROM sessions`); got != 2 {
 		t.Fatalf("sessions = %d, want 2", got)
@@ -2088,4 +2088,35 @@ func TestMigrate0047UsageChainPart(t *testing.T) {
 	if got := queryInt(t, db, `SELECT count(*) FROM sync_tombstones WHERE tbl = 'usage' AND source_id = 'u2'`); got != 1 {
 		t.Errorf("usage tombstones = %d, want 1", got)
 	}
+}
+
+// 0050 adds the last valid backlog judgment and the judgment slot per repo: two tables with the
+// columns of the spec, a slot state limited to idle and running, one row per repo.
+func TestMigrate0050BacklogSuggestions(t *testing.T) {
+	ctx := context.Background()
+	db := bareDB(t)
+	if err := migrate(ctx, db, migrationFS); err != nil {
+		t.Fatalf("migrate: %v", err)
+	}
+	for table, cols := range map[string][]string{
+		"backlog_suggestions": {"repo", "generated_at", "model", "payload"},
+		"backlog_judgment":    {"repo", "state", "started_at", "finished_at", "last_error"},
+	} {
+		for _, c := range cols {
+			if got := queryInt(t, db, `SELECT count(*) FROM pragma_table_info(?) WHERE name = ?`, table, c); got != 1 {
+				t.Errorf("%s.%s missing", table, c)
+			}
+		}
+		if got := queryInt(t, db, `SELECT count(*) FROM pragma_table_info(?)`, table); got != len(cols) {
+			t.Errorf("%s has %d columns, want %d", table, got, len(cols))
+		}
+		if got := queryInt(t, db, `SELECT count(*) FROM pragma_table_info(?) WHERE pk = 1 AND name = 'repo'`, table); got != 1 {
+			t.Errorf("%s.repo is not the primary key", table)
+		}
+	}
+	mustExec(t, db, `INSERT INTO backlog_judgment (repo, state) VALUES ('o/r', 'idle')`)
+	wantFail(t, db, "state outside idle/running", `INSERT INTO backlog_judgment (repo, state) VALUES ('o/x', 'done')`)
+	wantFail(t, db, "second row per repo", `INSERT INTO backlog_judgment (repo, state) VALUES ('o/r', 'running')`)
+	mustExec(t, db, `INSERT INTO backlog_suggestions (repo, generated_at, model, payload) VALUES ('o/r', 't', 'm', '{}')`)
+	wantFail(t, db, "second suggestions row per repo", `INSERT INTO backlog_suggestions (repo, generated_at, model, payload) VALUES ('o/r', 't', 'm', '{}')`)
 }
