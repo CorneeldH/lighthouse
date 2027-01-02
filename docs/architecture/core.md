@@ -265,8 +265,8 @@ of shell, so one chain works on GitHub and GitLab and the scripts can be tested.
 - `architecture affected` exits 1 for an untouched area, and 3 when it cannot measure, `internal/architecture/affected_test.go:TestAffectedUntouchedExits1` and `internal/cli/architecture_test.go:TestAffectedEmptyDiffExits3`.
 - `pack/core` names no worktree folder of one repo; skills resolve the root at runtime with `lighthouse config worktree.root`, not through an `init` placeholder, because `init --upgrade` would rewrite every skill whenever `[worktree] root` changes, `internal/packcontract/worktreeroot_test.go:TestPackHardcodesNoWorktreeFolder` and `internal/packcontract/worktreeroot_test.go:TestWorktreePathSkillsResolveTheRoot`.
 - commit-test-gate (unless `on = "pr"`) tests a commit after it lands, from the HEAD recorded before it; red asks for a new fix commit,
-  `internal/commitgate/prepost_test.go:TestPostRunsTheMovedRoots` and
-  `internal/commitgate/gate_test.go:TestRedRunInPostSaysFixInANewCommit`.
+  `internal/commitgate/prepost_test.go:TestPostRunsTheMovedRoots` and `internal/commitgate/gate_test.go:TestRedRunInPostSaysFixInANewCommit`.
+- commit-test-gate records every gate run (green, red or skipped) in the table `test_gate_runs` of `lighthouse.db` through a recorder in `internal/hooks` (`gate_history.go`), for the test part of `coconut-audit` (#1344, [product.md](product.md)); a run that ends in `COULD NOT CHECK` is not recorded, and a failing write never changes the gate verdict, `internal/hooks/gate_history_test.go:TestCommitTestGateRecordsIntoTheDatabase`.
 - code-language-check's model layer judges only layer-1 doubts and only adds findings; a failed chain warns instead of blocking,
   `internal/codelang/report_test.go:TestFailedChainNotice`.
 - close-issue removes a branch only at audit verdict `cleanup: yes`; a failed PR lookup, no merged PR or the session's own cwd gives
