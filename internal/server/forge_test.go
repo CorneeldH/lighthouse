@@ -12,6 +12,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/CorneeldH/lighthouse/internal/backlogjudge"
 	"github.com/CorneeldH/lighthouse/internal/brakefaults"
 	"github.com/CorneeldH/lighthouse/internal/dispatch"
 	"github.com/CorneeldH/lighthouse/internal/forge"
@@ -69,6 +70,9 @@ func testDeps(src forge.Forge, board *fakeBoard) Deps {
 		},
 		DoneInbox:  func(context.Context, string, int, int64) (inboxact.Result, error) { return inboxact.Result{}, nil },
 		AnswerRole: func(context.Context) InboxRole { return InboxRole{} },
+		// Set so the OpenAPI snapshot includes the backlog endpoints.
+		BacklogSuggestions: func(context.Context, string) (backlogjudge.Report, error) { return backlogjudge.Report{}, nil },
+		BacklogJudge:       func(context.Context, string) error { return nil },
 	}
 }
 

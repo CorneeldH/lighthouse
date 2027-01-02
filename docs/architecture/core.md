@@ -175,7 +175,7 @@ paths:
 | [pack/core/scripts/](../../pack/core/scripts) | The shell side of the pre-push secret scan. |
 | [pack/core/agents/](../../pack/core/agents) | The subagents the chain skills start, such as the issue impact scout. |
 
-**Depends on:** [dispatcher](dispatcher.md), [init](init.md), [product](product.md), [server](server.md), [usage](usage.md)
+**Depends on:** [dispatcher](dispatcher.md), [init](init.md), [meta](meta.md), [product](product.md), [server](server.md), [usage](usage.md)
 
 **Used by:** [dispatcher](dispatcher.md), [init](init.md), [meta](meta.md), [product](product.md), [questions](questions.md), [server](server.md), [settings](settings.md), [usage](usage.md)
 <!-- lighthouse:end architecture -->
@@ -192,7 +192,7 @@ of shell, so one chain works on GitHub and GitLab and the scripts can be tested.
 
 ## Main flows
 
-- **Living docs in CI.** `pack/core/workflows/architecture-check.yml` runs `lighthouse architecture check` on a PR and on a push to the default branch; exit 1 and exit 3 make the job red, and without `[paths] architecture` the command prints `off` and stays green. The component `architecture-check` is off on `light`, on from `standard`; lighthouse itself keeps the step in `ci.yml` and turns the component off ([levende-docs.md](../levende-docs.md)).
+- **Living docs in CI.** `pack/core/workflows/architecture-check.yml` runs `lighthouse architecture check` on a PR and on a push to the default branch; exit 1 and exit 3 make the job red, and without `[paths] architecture` the command prints `off` and stays green. The component `architecture-check` is off on `light`, on from `standard`; lighthouse itself keeps the step in `ci.yml`, turns the component off and also runs `go run ./cmd/lighthouse architecture check` in its local `[test_gate] command`, so an over-long doc is red before the push ([levende-docs.md](../levende-docs.md)).
 - **A hook call.** Claude Code runs `run.sh <hook>`, which runs `lighthouse hook <hook>`. `internal/hook` reads the stand of the component from the levels (`internal/levels`), skips an
   `off` hook, writes a `log` hook's verdict to `internal/levellog` (`Entries`, `ParseMoment` read
   it back) and turns the verdict into an exit code: 0 passes, 2 blocks, 3 is `COULD NOT CHECK`, which `run.sh` turns into a block for
@@ -217,7 +217,7 @@ of shell, so one chain works on GitHub and GitLab and the scripts can be tested.
   `internal/forge` (GitHub over REST, GitLab, contract in `internal/forge/forgesuite`, fakes in
   `internal/forge/forgetest` and `internal/forge/gitlabtest`). With `[forge] status = "labels"` (see [labelstatus](../woordenlijst.md)) the four board methods of `forge.Forge` read and write one status label per issue instead of a board (`internal/repoconfig` `Labels.StatusEdit` computes the edit, `internal/config` holds `forge.status` and the `labels.status_*` keys), and a `[forge.board]` table beside it is a config error. `internal/boardstart` moves the board status, `internal/issuestate`
   holds the status model, `internal/protocol` renders the `🤖` comments (among them `🤖 Afgehandeld`, `RenderHandled`: a Returned settled by a human without a label), `internal/postartefact`
-  posts a spec or plan, `internal/unblock` releases waiting issues after a close. `forge.Forge` has `ChangeFiles` and `RefChecks` for `lighthouse red-cause` (`product.md`). `forge.Forge.RerunJob` runs one failed job of a PR again, only while the head is still the given SHA (`ErrHeadMoved` otherwise); the tick calls it for the `ci-rerun` decision point ([dispatcher.md](dispatcher.md)). **Forge calls through a gate.** `forge.Gate` (`internal/forge/gate.go`) caps the calls in flight per repo and over all repos, and gives each call its own timeout that starts only once the call has its slot and also covers reading the body; `forge.Parallel` (`internal/forge/parallel.go`) runs the per-item `blocked_by` and PR reads of a board in parallel. `lighthouse serve` gives each repo its own client through the gate; a tick and `lighthouse forge` keep one client with the 30 s timeout. `internal/forge/gate_test.go:TestGateCapsPerRepoAndShared`.
+  posts a spec or plan, `internal/unblock` releases waiting issues after a close. `forge.Forge` has `ChangeFiles` and `RefChecks` for `lighthouse red-cause` (`product.md`). `forge.Forge.RerunJob` runs one failed job of a PR again, only while the head is still the given SHA (`ErrHeadMoved` otherwise); the tick calls it for the `ci-rerun` decision point ([dispatcher.md](dispatcher.md)). `forge.Forge.ListOpenPRs` lists the open PRs of a repo with their author (GitHub and GitLab alike); the tick reads it for the `merge-auto` decision point (#813, [dispatcher.md](dispatcher.md)). **Forge calls through a gate.** `forge.Gate` (`internal/forge/gate.go`) caps the calls in flight per repo and over all repos, and gives each call its own timeout that starts only once the call has its slot and also covers reading the body; `forge.Parallel` (`internal/forge/parallel.go`) runs the per-item `blocked_by` and PR reads of a board in parallel. `lighthouse serve` gives each repo its own client through the gate; a tick and `lighthouse forge` keep one client with the 30 s timeout. `internal/forge/gate_test.go:TestGateCapsPerRepoAndShared`.
 - **Work files.** A spec or plan is a work file that git ignores. `post-artefact <nr> <file>`
   posts it as a version chain without a commit, and `post-artefact fetch` writes it back from the
   chain of the issue (newest complete version, trusted authors only). A skipped author is named
@@ -267,8 +267,8 @@ of shell, so one chain works on GitHub and GitLab and the scripts can be tested.
 - `architecture affected` exits 1 for an untouched area, and 3 when it cannot measure, `internal/architecture/affected_test.go:TestAffectedUntouchedExits1` and `internal/cli/architecture_test.go:TestAffectedEmptyDiffExits3`.
 - `pack/core` names no worktree folder of one repo; skills resolve the root at runtime with `lighthouse config worktree.root`, not through an `init` placeholder, because `init --upgrade` would rewrite every skill whenever `[worktree] root` changes, `internal/packcontract/worktreeroot_test.go:TestPackHardcodesNoWorktreeFolder` and `internal/packcontract/worktreeroot_test.go:TestWorktreePathSkillsResolveTheRoot`.
 - commit-test-gate (unless `on = "pr"`) tests a commit after it lands, from the HEAD recorded before it; red asks for a new fix commit,
-  `internal/commitgate/prepost_test.go:TestPostRunsTheMovedRoots` and
-  `internal/commitgate/gate_test.go:TestRedRunInPostSaysFixInANewCommit`.
+  `internal/commitgate/prepost_test.go:TestPostRunsTheMovedRoots` and `internal/commitgate/gate_test.go:TestRedRunInPostSaysFixInANewCommit`.
+- commit-test-gate records every gate run (green, red or skipped) in the table `test_gate_runs` of `lighthouse.db` through a recorder in `internal/hooks` (`gate_history.go`), for the test part of `coconut-audit` (#1344, [product.md](product.md)); a run that ends in `COULD NOT CHECK` is not recorded, and a failing write never changes the gate verdict, `internal/hooks/gate_history_test.go:TestCommitTestGateRecordsIntoTheDatabase`.
 - code-language-check's model layer judges only layer-1 doubts and only adds findings; a failed chain warns instead of blocking,
   `internal/codelang/report_test.go:TestFailedChainNotice`.
 - close-issue removes a branch only at audit verdict `cleanup: yes`; a failed PR lookup, no merged PR or the session's own cwd gives

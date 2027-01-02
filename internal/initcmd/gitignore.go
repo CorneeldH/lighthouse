@@ -37,6 +37,11 @@ func gitIgnores(root, rule string) bool {
 	return exec.Command("git", "-C", root, "check-ignore", "-q", "--", probe).Run() == nil
 }
 
+// gitIgnoresFile reports whether git, with every ignore source, ignores the file rel.
+func gitIgnoresFile(root, rel string) bool {
+	return exec.Command("git", "-C", root, "check-ignore", "-q", "--", rel).Run() == nil
+}
+
 // ensureGitignore returns old with rule at the end, in the line ending of the document; old itself
 // when a line already has exactly that rule.
 func ensureGitignore(old []byte, rule string) []byte {

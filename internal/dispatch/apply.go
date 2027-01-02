@@ -667,10 +667,14 @@ func deferral(a Action, reason string) string {
 }
 
 // subject names what an action is about in a log line or error: "<repo>#<issue>", or for a
-// scheduled run, which has no issue, "<repo> scheduled:<schedule>:<slot>".
+// scheduled run, which has no issue, "<repo> scheduled:<schedule>:<slot>"; for an automatic PR,
+// which has neither, "<repo> PR #<n>".
 func subject(a Action) string {
-	if a.Schedule != "" {
+	switch {
+	case a.Schedule != "":
 		return a.Repo + " " + scheduled.TriggerKey(a.Schedule, a.Slot)
+	case a.Issue == 0 && a.PR != 0:
+		return fmt.Sprintf("%s PR #%d", a.Repo, a.PR)
 	}
 	return fmt.Sprintf("%s#%d", a.Repo, a.Issue)
 }

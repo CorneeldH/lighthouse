@@ -467,12 +467,7 @@ func mustRegather(pre dispatch.Pre, in dispatch.RepoInput) bool {
 		return true
 	}
 	unknown := func(pr forge.PR) bool { return pr.WideningUnknown || pr.OrderUnknown }
-	for _, it := range in.Snapshot.Items {
-		if slices.ContainsFunc(it.PRs, unknown) {
-			return true
-		}
-	}
-	for _, prs := range in.Snapshot.ScheduledPRs {
+	for _, prs := range prLists(&in.Snapshot) {
 		if slices.ContainsFunc(prs, unknown) {
 			return true
 		}
@@ -894,6 +889,9 @@ func measuredPre(ctx context.Context, env tickEnv, db *sql.DB, cfg hostconfig.Di
 	if err != nil {
 		return dispatch.Pre{}, err
 	}
+	if err := env.withAutoPRs(ctx, db, rf, repo, &pre); err != nil {
+		return dispatch.Pre{}, err
+	}
 	if pre.Stands, pre.Runs, err = measure(ctx, env, cfg, repo, pre.OpenRuns, errOut); err != nil {
 		return dispatch.Pre{}, err
 	}
@@ -1228,14 +1226,16 @@ func repoInput(ctx context.Context, db *sql.DB, cfg hostconfig.Dispatch, f forge
 	if err != nil {
 		return dispatch.RepoInput{}, err
 	}
-	return dispatch.RepoInput{
+	in := dispatch.RepoInput{
 		Snapshot: snap, Controller: *pre.Repo.Controller, Language: pre.Repo.Language,
 		LocationPrefix: pre.Repo.Labels.LocationPrefix, Labels: pre.Repo.Labels,
 		DefaultBranch: pre.Repo.DefaultBranch, Installed: installed, History: history, Stands: pre.Stands, Runs: pre.Runs,
 		Markers: pre.Markers, Unreadable: pre.Unreadable, MarkersIncomplete: pre.MarkersIncomplete,
 		WorkflowPush: cfg.WorkflowPush != nil, PushTimeout: dispatch.PushTimeout(cfg),
 		LabelStatus: pre.Repo.LabelStatus(), Closed: pre.Closed,
-	}, nil
+	}
+	err = withAutoInputs(ctx, db, &in, pre.Repo, who, errOut)
+	return in, err
 }
 
 // tokenEnvs are the token_env names of every repo in host.toml, gathered this tick or not: the

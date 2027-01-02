@@ -17,6 +17,7 @@ import (
 	"github.com/CorneeldH/lighthouse/internal/runs"
 	"github.com/CorneeldH/lighthouse/internal/scheduled"
 	_ "github.com/CorneeldH/lighthouse/internal/scheduled/archscan"            // registers job architecture-scan
+	_ "github.com/CorneeldH/lighthouse/internal/scheduled/backlogsuggest"      // registers job backlog-suggest
 	_ "github.com/CorneeldH/lighthouse/internal/scheduled/citestduration"      // registers job ci-test-duration
 	_ "github.com/CorneeldH/lighthouse/internal/scheduled/coconutaudit"        // registers job coconut-audit
 	_ "github.com/CorneeldH/lighthouse/internal/scheduled/dependabotrepair"    // registers job dependabot-repair
@@ -109,7 +110,7 @@ func planRepo(ctx context.Context, env tickEnv, db *sql.DB, cfg hostconfig.Dispa
 			continue
 		}
 		jenv := scheduled.Env{Repo: repo, Schedule: d.Schedule, Now: now, Run: env.runner(), Home: env.Getenv("HOME"), History: history,
-			Forge: f, Trusted: trustedOf(f, cfg), DB: db}
+			Forge: f, Trusted: trustedOf(f, cfg), DB: db, Judge: NewBacklogExec()}
 		v, err := job.Gate(ctx, jenv)
 		if err != nil {
 			// Review focus 3: a failed gate is no verdict; the slot stays open.
@@ -170,7 +171,7 @@ func scheduledJob(env tickEnv, db *sql.DB, cfg hostconfig.Dispatch, forges map[s
 				return nil, scheduled.Env{}, fmt.Errorf("history of %s: %w", slug, err)
 			}
 			return job, scheduled.Env{Repo: repo, Schedule: s, Now: env.now(), Run: env.runner(),
-				Home: env.Getenv("HOME"), History: history, Forge: forges[slug], Trusted: trustedOf(forges[slug], cfg), DB: db}, nil
+				Home: env.Getenv("HOME"), History: history, Forge: forges[slug], Trusted: trustedOf(forges[slug], cfg), DB: db, Judge: NewBacklogExec()}, nil
 		}
 		return nil, scheduled.Env{}, fmt.Errorf("no schedule %s in %s", name, slug)
 	}

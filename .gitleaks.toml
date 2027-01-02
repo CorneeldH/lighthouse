@@ -110,3 +110,13 @@ description = "fake Stripe-shaped symlink target in internal/scheduled/secrets_t
 targetRules = ["stripe-access-token"]
 regexTarget = "match"
 regexes = ['''^sk_live_inthetarget"?$''']
+
+# generic-api-key reads `claudeEnvKey, claudeEnvKey+"` as a key with a value: it is a Go
+# expression in internal/initcmd/otelenv.go (the host.toml key name `claude_env`), also in
+# history (c6a935d05). Scoped to the rule and to this exact match, so a real key on that line
+# stays red.
+[[allowlists]]
+description = "Go expression claudeEnvKey, claudeEnvKey+ in internal/initcmd/otelenv.go, not a secret"
+targetRules = ["generic-api-key"]
+regexTarget = "match"
+regexes = ['''^claudeEnvKey, claudeEnvKey\+"$''']

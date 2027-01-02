@@ -19,6 +19,60 @@ export interface AgentsviewSession {
   session: string;
 }
 
+export interface BacklogFit {
+  basis?: string;
+  issue: number;
+  milestone: number;
+  reason: string;
+}
+
+export interface BacklogGroup {
+  /** @nullable */
+  issues: number[] | null;
+  reason: string;
+  title: string;
+}
+
+export interface BacklogJudgeRequest {
+  /** @minLength 1 */
+  repo: string;
+}
+
+export interface BacklogJudgeStarted {
+  running: boolean;
+}
+
+export interface BacklogNewMilestone {
+  /** @nullable */
+  issues: number[] | null;
+  reason: string;
+  title: string;
+}
+
+export interface BacklogObsolete {
+  issue: number;
+  reason: string;
+}
+
+export interface BacklogSuggestions {
+  /** @nullable */
+  fits: BacklogFit[] | null;
+  /** @nullable */
+  groups: BacklogGroup[] | null;
+  /** @nullable */
+  new_milestones: BacklogNewMilestone[] | null;
+  /** @nullable */
+  obsolete: BacklogObsolete[] | null;
+}
+
+export interface BacklogReport {
+  generated_at: string;
+  last_error: string;
+  repo: string;
+  running: boolean;
+  suggestions: BacklogSuggestions;
+}
+
 export interface Measure {
   n: number;
   reason?: string;
@@ -964,6 +1018,14 @@ export interface TrajectoriesReport {
   trajectories: ListRow[] | null;
 }
 
+export type GetBacklogSuggestionsParams = {
+  /**
+   * the repo as owner/name
+   * @minLength 1
+   */
+  repo: string;
+};
+
 export type GetHubLevelParams = {
   /** slug of the repo, owner/name */
   repo: string;
@@ -1100,6 +1162,145 @@ const jsonRequestOptions = <Method extends string>(method: Method, body: unknown
   headers: getHeaders({ 'Content-Type': 'application/json' }, headers),
   body: JSON.stringify(body),
 });
+
+export type postBacklogJudgeResponse202 = {
+  data: BacklogJudgeStarted
+  status: 202
+}
+
+export type postBacklogJudgeResponse403 = {
+  data: ErrorModel
+  status: 403
+}
+
+export type postBacklogJudgeResponse404 = {
+  data: ErrorModel
+  status: 404
+}
+
+export type postBacklogJudgeResponse409 = {
+  data: ErrorModel
+  status: 409
+}
+
+export type postBacklogJudgeResponse415 = {
+  data: ErrorModel
+  status: 415
+}
+
+export type postBacklogJudgeResponse422 = {
+  data: ErrorModel
+  status: 422
+}
+
+export type postBacklogJudgeResponse500 = {
+  data: ErrorModel
+  status: 500
+}
+
+export type postBacklogJudgeResponseSuccess = (postBacklogJudgeResponse202) & {
+  headers: Headers;
+};
+export type postBacklogJudgeResponseError = (postBacklogJudgeResponse403 | postBacklogJudgeResponse404 | postBacklogJudgeResponse409 | postBacklogJudgeResponse415 | postBacklogJudgeResponse422 | postBacklogJudgeResponse500) & {
+  headers: Headers;
+};
+
+export type postBacklogJudgeResponse = (postBacklogJudgeResponseSuccess | postBacklogJudgeResponseError)
+
+export const getPostBacklogJudgeUrl = () => {
+
+
+
+
+  return `/api/backlog/judge`
+}
+
+export const postBacklogJudge = async (backlogJudgeRequest: BacklogJudgeRequest, options?: RequestInit): Promise<postBacklogJudgeResponse> => {
+
+  const res = await fetch(getPostBacklogJudgeUrl(),
+  {
+    ...options,
+    ...jsonRequestOptions('POST', backlogJudgeRequest, options?.headers)
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: postBacklogJudgeResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as postBacklogJudgeResponse
+}
+
+
+
+export type getBacklogSuggestionsResponse200 = {
+  data: BacklogReport
+  status: 200
+}
+
+export type getBacklogSuggestionsResponse404 = {
+  data: ErrorModel
+  status: 404
+}
+
+export type getBacklogSuggestionsResponse422 = {
+  data: ErrorModel
+  status: 422
+}
+
+export type getBacklogSuggestionsResponse500 = {
+  data: ErrorModel
+  status: 500
+}
+
+export type getBacklogSuggestionsResponse503 = {
+  data: ErrorModel
+  status: 503
+}
+
+export type getBacklogSuggestionsResponseSuccess = (getBacklogSuggestionsResponse200) & {
+  headers: Headers;
+};
+export type getBacklogSuggestionsResponseError = (getBacklogSuggestionsResponse404 | getBacklogSuggestionsResponse422 | getBacklogSuggestionsResponse500 | getBacklogSuggestionsResponse503) & {
+  headers: Headers;
+};
+
+export type getBacklogSuggestionsResponse = (getBacklogSuggestionsResponseSuccess | getBacklogSuggestionsResponseError)
+
+export const getGetBacklogSuggestionsUrl = (params: GetBacklogSuggestionsParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/backlog/suggestions?${stringifiedParams}` : `/api/backlog/suggestions`
+}
+
+export const getBacklogSuggestions = async (params: GetBacklogSuggestionsParams, options?: RequestInit): Promise<getBacklogSuggestionsResponse> => {
+
+  const res = await fetch(getGetBacklogSuggestionsUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: getBacklogSuggestionsResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as getBacklogSuggestionsResponse
+}
+
+
 
 export type getBrakeFaultsResponse200 = {
   data: BrakeFaults

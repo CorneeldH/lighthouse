@@ -317,14 +317,15 @@ describe('PrioritiesTab', () => {
     // Blocked external starts folded: its cards render once it is open.
     const openExt = () => fireEvent.click(screen.getByRole('button', { name: /^Blocked external/ }))
 
-    it('colours each card by its milestone, Without milestone grey', async () => {
+    it('colours each card by family of its repo place and tint of its milestone number', async () => {
       stub(() => json(TWO))
       renderTab()
       await screen.findByRole('button', { name: 'a/x' })
       openExt()
-      expect(strip('blocked-external-a/x#1')).toBe('var(--data-1)')
-      // The colours come from the milestones in view on Status: Alpha, Empty, then Beta.
-      expect(strip('blocked-external-a/y#1')).toBe('var(--data-3)')
+      // a/x is repo place 0, milestone 1: family 1, tint 1 % 3 + 1 = 2.
+      expect(strip('blocked-external-a/x#1')).toBe('var(--ms-1-2)')
+      // a/y is repo place 1, milestone 5: family 2, tint 5 % 3 + 1 = 3.
+      expect(strip('blocked-external-a/y#1')).toBe('var(--ms-2-3)')
     })
 
     it('a milestone option keeps its colour while filtering', async () => {
@@ -343,13 +344,59 @@ describe('PrioritiesTab', () => {
       expect(after).toBe(strip('blocked-external-a/y#1'))
     })
 
-    it('dropping a repo drops its milestones and the colours restart', async () => {
+    it('a milestone keeps its colour when a repo is switched off', async () => {
       stub(() => json(TWO))
       renderTab()
-      fireEvent.click(await screen.findByRole('button', { name: 'a/x' }))
+      await screen.findByRole('button', { name: 'a/x' })
       openExt()
+      const before = strip('blocked-external-a/y#1')
+      fireEvent.click(screen.getByRole('button', { name: 'a/x' }))
       expect(screen.queryByTestId('blocked-external-a/x#1')).toBeNull()
-      expect(strip('blocked-external-a/y#1')).toBe('var(--data-1)')
+      expect(strip('blocked-external-a/y#1')).toBe(before)
+      expect(before).toBe('var(--ms-2-3)')
+    })
+
+    it('a milestone keeps its colour when another milestone closes', async () => {
+      const without = { ...TWO, repos: [{ ...TWO.repos[0], milestones: [ms(1, 'Alpha')] }, TWO.repos[1]] }
+      stub(() => json(TWO))
+      renderTab()
+      await screen.findByRole('button', { name: 'a/x' })
+      openExt()
+      const before = strip('blocked-external-a/y#1')
+      cleanup()
+      localStorage.clear()
+      stub(() => json(without))
+      renderTab()
+      await screen.findByRole('button', { name: 'a/x' })
+      openExt()
+      expect(strip('blocked-external-a/y#1')).toBe(before)
+      expect(strip('blocked-external-a/x#1')).toBe('var(--ms-1-2)')
+    })
+
+    it('milestones of two repos are told apart by family', async () => {
+      stub(() => json(TWO))
+      renderTab()
+      await screen.findByRole('button', { name: 'a/x' })
+      const group = within(screen.getByRole('group', { name: 'Milestone filter' }))
+      const family = (name: string) =>
+        (group.getByRole('button', { name }).querySelector('i') as HTMLElement).style.background.match(/--ms-(\d)-/)?.[1]
+      expect(family('a/x · Alpha')).toBe('1')
+      expect(family('a/y · Beta')).toBe('2')
+    })
+
+    it('a milestone has the same colour on Dependencies, Milestones and Status; the backlog stays neutral', async () => {
+      stub(() => json({ ...TWO, repos: [{ ...TWO.repos[0], issues: [...TWO.repos[0].issues, iss(9, null)] }, TWO.repos[1]] }))
+      renderTab()
+      await screen.findByRole('button', { name: 'a/x' })
+      // The same milestone (a/y 5) on each view: a card strip, a row swatch, a status stripe.
+      openExt()
+      expect(strip('blocked-external-a/y#1')).toBe('var(--ms-2-3)')
+      fireEvent.click(screen.getByRole('button', { name: /^Milestones/ }))
+      expect((within(screen.getByTestId('ms-a/y#m5')).getByTestId('swatch') as HTMLElement).style.background).toBe('var(--ms-2-3)')
+      expect((screen.getByTestId('backlog').querySelector('i') as HTMLElement).style.background).toBe('var(--neutral-mark)')
+      fireEvent.click(screen.getByRole('button', { name: /^Status/ }))
+      const stripe = within(screen.getByTestId('view-status')).getAllByTestId('status-stripe').map((e) => (e as HTMLElement).style.background)
+      expect(stripe).toContain('var(--ms-2-3)')
     })
 
     it('shows no milestone legend on any view: the rows, the tooltip and the filter chips name them', async () => {
