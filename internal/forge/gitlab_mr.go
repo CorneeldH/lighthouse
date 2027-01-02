@@ -63,6 +63,7 @@ func mrToPR(m glMR) PR {
 	if m.HeadPipeline != nil {
 		p.Checks = pipelineChecks[m.HeadPipeline.Status]
 	}
+	p.Author = m.author()
 	// Mergeable only says "no conflicts", as on GitHub: approvals, threads and a running
 	// pipeline do not count.
 	switch {
@@ -83,6 +84,19 @@ func mrToPR(m glMR) PR {
 	return p
 }
 
+// author is the username that opened m, "" when the answer has none.
+func (m glMR) author() string {
+	if m.Author == nil {
+		return ""
+	}
+	return m.Author.Username
+}
+
+// openMRs reads the open merge requests of the project, following every page.
+func (g *GitLab) openMRs(ctx context.Context) ([]glMR, error) {
+	return g.prs(ctx, neturl.Values{"state": {"opened"}})
+}
+
 // prs reads the merge requests of the project that match q, following every page.
 func (g *GitLab) prs(ctx context.Context, q neturl.Values) ([]glMR, error) {
 	return getAll[glMR](ctx, g, g.projectPath("/merge_requests"), q)
@@ -90,7 +104,7 @@ func (g *GitLab) prs(ctx context.Context, q neturl.Values) ([]glMR, error) {
 
 // OpenPRs lists all open merge requests of the project, following every page.
 func (g *GitLab) OpenPRs(ctx context.Context) ([]OpenPR, error) {
-	mrs, err := g.prs(ctx, neturl.Values{"state": {"opened"}})
+	mrs, err := g.openMRs(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -117,11 +131,40 @@ func (g *GitLab) BranchPRs(ctx context.Context, branch string) ([]PR, error) {
 	out := make([]PR, 0, len(mrs))
 	for _, m := range mrs {
 		if m.State == "opened" || m.State == "locked" {
-			var detail glMR
-			if _, err := g.get(ctx, g.projectPath("/merge_requests/"+strconv.Itoa(m.IID)), nil, &detail); err != nil {
+			if err := g.withPipeline(ctx, &m); err != nil {
 				return nil, err
 			}
-			m.HeadPipeline = detail.HeadPipeline
+		}
+		out = append(out, mrToPR(m))
+	}
+	return out, nil
+}
+
+// withPipeline sets the head pipeline of m from the single merge request, one call.
+func (g *GitLab) withPipeline(ctx context.Context, m *glMR) error {
+	var detail glMR
+	if _, err := g.get(ctx, g.projectPath("/merge_requests/"+strconv.Itoa(m.IID)), nil, &detail); err != nil {
+		return err
+	}
+	m.HeadPipeline = detail.HeadPipeline
+	return nil
+}
+
+// ListOpenPRs lists the open merge requests of the project with their Author, following every
+// page. Only an open merge request that is no draft and comes from the project itself costs the
+// single read for its Checks, as BranchPRs does; any other keeps Checks "".
+func (g *GitLab) ListOpenPRs(ctx context.Context) ([]PR, error) {
+	mrs, err := g.openMRs(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]PR, 0, len(mrs))
+	for _, m := range mrs {
+		m.HeadPipeline = nil // the list carries none; a stale one must not count
+		if !m.Draft && m.SourceProjectID == m.TargetProjectID {
+			if err := g.withPipeline(ctx, &m); err != nil {
+				return nil, err
+			}
 		}
 		out = append(out, mrToPR(m))
 	}

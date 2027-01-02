@@ -115,6 +115,11 @@ type Server struct {
 	// has no such number. The statusCheckRollup.state of a node (and of a closing PR in
 	// BoardNodes) becomes the check runs, statuses and suites of its headRefOid.
 	Branches map[string][]map[string]any
+	// OpenPullNodes are more pull request nodes in the shape of Branches, with "author" as the
+	// login that opened them: GET .../pulls without head serves them translated to REST after
+	// Pulls, filtered on state, and they count as PR nodes for GET .../pulls/{number} and the
+	// checks of their headRefOid.
+	OpenPullNodes []map[string]any
 	// OpenPRNodes are the open pull requests in GraphQL shape (number, title, url, isDraft,
 	// mergeable, statusCheckRollup), served by OpenPRsWithStatus in pages of 100 in the order
 	// given, after the cursor "cursor-<offset>".
@@ -631,7 +636,12 @@ func (s *Server) pulls(w http.ResponseWriter, r *http.Request) {
 	}
 	state := cmp.Or(r.URL.Query().Get("state"), "open")
 	var out []any
-	for _, p := range s.Pulls {
+	repo := r.PathValue("owner") + "/" + r.PathValue("name")
+	pulls := slices.Clone(s.Pulls)
+	for _, n := range s.OpenPullNodes {
+		pulls = append(pulls, restPull(n, repo))
+	}
+	for _, p := range pulls {
 		if st, _ := p["state"].(string); state != "all" && state != cmp.Or(st, "open") {
 			continue
 		}

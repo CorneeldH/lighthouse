@@ -33,6 +33,9 @@ type restPull struct {
 		Ref  string    `json:"ref"`
 		Repo *restRepo `json:"repo"`
 	} `json:"base"`
+	User *struct {
+		Login string `json:"login"`
+	} `json:"user"`
 }
 
 // pr maps p without a request. A merged PR is MERGEABLE and a closed one UNKNOWN, as GraphQL
@@ -41,6 +44,9 @@ func (p restPull) pr(closes bool) PR {
 	out := PR{Number: p.Number, State: strings.ToUpper(p.State), Draft: p.Draft, HeadSHA: p.Head.SHA, HeadRef: p.Head.Ref,
 		BaseRef: p.Base.Ref, Closes: closes, URL: p.HTMLURL, MergedAt: p.MergedAt, ClosedAt: p.ClosedAt}
 	out.CrossRepo = p.Head.Repo == nil || p.Base.Repo == nil || p.Head.Repo.FullName != p.Base.Repo.FullName
+	if p.User != nil {
+		out.Author = p.User.Login
+	}
 	switch {
 	case !p.MergedAt.IsZero():
 		out.State, out.Mergeable = "MERGED", "MERGEABLE"
