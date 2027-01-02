@@ -79,7 +79,7 @@ func fixture(t *testing.T, over map[string]string) string {
 	files := map[string]string{
 		"lighthouse.toml":    validTOML,
 		"docs/labels.md":     validLabels,
-		"docs/strategy.md":   validStrategy,
+		strategyPath:         validStrategy,
 		"docs/tenets.md":     validTenets,
 		"docs/a.md":          "x\n",
 		"docs/areas/core.md": validArea("- **N1** niet dit → init\n- **N2** of dat\n"),
@@ -250,7 +250,7 @@ func TestCheckStrategy(t *testing.T) {
 	}
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {
-			errs := Check(fixture(t, map[string]string{"docs/strategy.md": c.doc}))
+			errs := Check(fixture(t, map[string]string{strategyPath: c.doc}))
 			if len(errs) == 0 {
 				t.Fatal("no error")
 			}
@@ -267,7 +267,7 @@ func TestCheckStrategyWithoutDeliberatelyOpen(t *testing.T) {
 	doc := strings.Replace(validStrategy, "## Bewust open\n\n- **O1** x\n\n", "", 1)
 	for name, d := range map[string]string{"roadmap present": doc, "headings run out": strings.Replace(doc, "\n## Roadmap\n\nx\n", "", 1)} {
 		t.Run(name, func(t *testing.T) {
-			got := strings.Join(Check(fixture(t, map[string]string{"docs/strategy.md": d})), "\n")
+			got := strings.Join(Check(fixture(t, map[string]string{strategyPath: d})), "\n")
 			if !strings.Contains(got, "kop ## Bewust open") || !strings.Contains(got, "ontbreekt (nieuw") || !strings.Contains(got, "docs/richting.md") {
 				t.Errorf("errors %q lack the missing-heading finding with hint", got)
 			}
@@ -282,12 +282,12 @@ func TestCheckStrategyWithoutDeliberatelyOpen(t *testing.T) {
 // A change that skips the ID check for this section fails it.
 func TestCheckStrategyOpenIDs(t *testing.T) {
 	cases := map[string]struct{ doc, want string }{
-		"no id":     {strings.Replace(validStrategy, "**O1** x", "x", 1), "**O<n>**"},
-		"duplicate": {strings.Replace(validStrategy, "- **O1** x\n", "- **O1** x\n- **O1** y\n", 1), "dubbel ID O1"},
+		"open without id":   {strings.Replace(validStrategy, "**O1** x", "x", 1), "**O<n>**"},
+		"open duplicate id": {strings.Replace(validStrategy, "- **O1** x\n", "- **O1** x\n- **O1** y\n", 1), "dubbel ID O1"},
 	}
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {
-			got := strings.Join(Check(fixture(t, map[string]string{"docs/strategy.md": c.doc})), "\n")
+			got := strings.Join(Check(fixture(t, map[string]string{strategyPath: c.doc})), "\n")
 			if !strings.Contains(got, c.want) {
 				t.Errorf("errors %q lack %q", got, c.want)
 			}
@@ -305,7 +305,7 @@ func TestCheckUnsetOrUnreadable(t *testing.T) {
 		})
 	}
 	t.Run("unreadable strategy", func(t *testing.T) {
-		wantOne(t, Check(fixture(t, map[string]string{"docs/strategy.md": del})), "paths.strategy")
+		wantOne(t, Check(fixture(t, map[string]string{strategyPath: del})), "paths.strategy")
 	})
 }
 
@@ -313,14 +313,14 @@ func TestCheckUnsetOrUnreadable(t *testing.T) {
 // A change that stops resolving links fails it.
 func TestCheckLinksResolve(t *testing.T) {
 	doc := strings.Replace(validStrategy, "- x\n", "- [weg](planning/weg.md)\n", 1)
-	wantOne(t, Check(fixture(t, map[string]string{"docs/strategy.md": doc})), "docs/strategy.md:13", "planning/weg.md")
+	wantOne(t, Check(fixture(t, map[string]string{strategyPath: doc})), "docs/strategy.md:13", "planning/weg.md")
 }
 
 // Classification: unit; guards that all errors come back at once, in order of path and line.
 // A change that stops at the first error fails it.
 func TestCheckReportsAllErrorsAtOnce(t *testing.T) {
 	errs := Check(fixture(t, map[string]string{
-		"docs/strategy.md":   strings.Replace(validStrategy, "**S2**", "**S1**", 1),
+		strategyPath:         strings.Replace(validStrategy, "**S2**", "**S1**", 1),
 		"docs/areas/init.md": validArea("- geen id\n"),
 	}))
 	if len(errs) != 2 {
@@ -367,7 +367,7 @@ func englishArea(extra string) string {
 func TestCheckAcceptsEnglishHeadings(t *testing.T) {
 	root := fixture(t, map[string]string{
 		"lighthouse.toml":    englishTOML,
-		"docs/strategy.md":   englishStrategy,
+		strategyPath:         englishStrategy,
 		"docs/tenets.md":     "# Tenets\n\n## A. X over Y\n\n*Evidence*: [a](a.md), [b](a.md)\n",
 		"docs/areas/core.md": englishArea("- **N1** not this -> init\n"),
 		"docs/areas/init.md": englishArea("- **N1** nothing\n"),
@@ -382,7 +382,7 @@ func TestCheckAcceptsEnglishHeadings(t *testing.T) {
 // A change that insists on one language per repo, or counts every variant, fails it.
 func TestCheckAcceptsEveryVariantInOneRepo(t *testing.T) {
 	root := fixture(t, map[string]string{
-		"docs/strategy.md":   englishStrategy,
+		strategyPath:         englishStrategy,
 		"docs/areas/init.md": englishArea("- **N1** nothing\n"),
 		"docs/tenets.md": "# Uitgangspunten\n\n## A. Praten over de klant boven aannames\n\n*Bewijs*: [a](a.md), [b](a.md)\n\n" +
 			"## B. X over Y\n\n*Evidence*: [a](a.md), [b](a.md)\n",
