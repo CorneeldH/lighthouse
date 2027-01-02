@@ -2,6 +2,9 @@ package cli
 
 import (
 	"bytes"
+	"context"
+	"github.com/CorneeldH/lighthouse/internal/otelenv"
+	"github.com/CorneeldH/lighthouse/internal/review"
 	"os"
 	"path/filepath"
 	"strings"
@@ -174,5 +177,83 @@ func TestReviewRunUsageErrorsExitTwo(t *testing.T) {
 	got = runReviewRun(t, 10, "--bogus")
 	if got.code != 2 || got.stdout != "" {
 		t.Errorf("unknown flag: code = %d, stdout = %q, stderr = %q", got.code, got.stdout, got.stderr)
+	}
+}
+
+func reviewOTelOptions(kind, out, round string, verify bool) review.Options {
+	return review.Options{Kind: kind, Out: out, Round: round, Verify: verify}
+}
+
+func hasCollector(context.Context) bool { return true }
+
+func TestReviewOTelNilWithoutCollector(t *testing.T) {
+	got := reviewOTel(context.Background(), reviewOTelOptions("plan", "/a/attempt-3/round-1.json", "1", false), 7, "o/r",
+		func(context.Context) bool { return false })
+	if got != nil {
+		t.Fatalf("got %+v, want nil", got)
+	}
+}
+
+func TestReviewOTelChainPart(t *testing.T) {
+	for kind, want := range map[string]string{"plan": "plan_review", "spec": "spec_review"} {
+		got := reviewOTel(context.Background(), reviewOTelOptions(kind, "/a/attempt-3/round-1.json", "1", false), 0, "", hasCollector)
+		if got == nil || got.ChainPart != want || got.Endpoint != otelenv.LocalEndpoint {
+			t.Errorf("kind %s: got %+v, want chain part %s", kind, got, want)
+		}
+	}
+}
+
+func TestReviewOTelReviewID(t *testing.T) {
+	for _, c := range []struct {
+		verify bool
+		want   string
+	}{{false, "attempt-3:1"}, {true, "attempt-3:1:verify"}} {
+		got := reviewOTel(context.Background(), reviewOTelOptions("plan", "/a/attempt-3/round-1.json", "1", c.verify), 0, "", hasCollector)
+		if got == nil || got.ReviewID != c.want {
+			t.Errorf("verify %v: got %+v, want %s", c.verify, got, c.want)
+		}
+	}
+}
+
+func TestReviewOTelIssueZeroOmitted(t *testing.T) {
+	got := reviewOTel(context.Background(), reviewOTelOptions("spec", "/a/b/r.json", "1", false), 0, "", hasCollector)
+	if got == nil || got.Issue != 0 || strings.Contains(strings.Join(got.Args(), " "), "lighthouse.issue") {
+		t.Fatalf("got %+v", got)
+	}
+	got = reviewOTel(context.Background(), reviewOTelOptions("spec", "/a/b/r.json", "1", false), 824, "o/r", hasCollector)
+	if got == nil || got.Issue != 824 || got.Repo != "o/r" {
+		t.Fatalf("got %+v", got)
+	}
+}
+
+func TestReviewOTelRepoFromForgeConfig(t *testing.T) {
+	dir := t.TempDir()
+	if got := reviewRepoSlug(dir); got != "" {
+		t.Errorf("no lighthouse.toml: got %q, want empty", got)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "lighthouse.toml"), []byte("[forge]\nrepo = \"acme/widgets\"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := reviewRepoSlug(dir); got != "acme/widgets" {
+		t.Errorf("got %q, want acme/widgets", got)
+	}
+}
+
+func TestReviewRunBadHostTomlRunsWithoutOTel(t *testing.T) {
+	bad := filepath.Join(t.TempDir(), "host.toml")
+	if err := os.WriteFile(bad, []byte("[otel_collector\nbroken"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("LIGHTHOUSE_HOST_TOML", bad)
+	if reviewCollectorRunning(context.Background()) {
+		t.Fatal("a broken host.toml must mean no collector")
+	}
+}
+
+func TestReviewRunHasIssueFlag(t *testing.T) {
+	cmd := newReviewRunCommand(readOK(codexReading(1, 1)))
+	f := cmd.Flags().Lookup("issue")
+	if f == nil || f.DefValue != "0" {
+		t.Fatalf("--issue flag: %+v", f)
 	}
 }
