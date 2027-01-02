@@ -424,6 +424,21 @@ func TestWriteIsNotRetried(t *testing.T) {
 	}
 }
 
+// Classification: behaviour. Fails if IsGone misses a wrapped 404 or 410, or calls another status,
+// a plain error or nil gone: a caller would then drop an issue it could not read.
+func TestIsGone(t *testing.T) {
+	for _, code := range []int{404, 410} {
+		if !IsGone(fmt.Errorf("wrap: %w", &httpStatusError{Code: code})) {
+			t.Errorf("a wrapped %d is gone", code)
+		}
+	}
+	for _, err := range []error{nil, errors.New("boom"), &httpStatusError{Code: 500}, &httpStatusError{Code: 403}} {
+		if IsGone(err) {
+			t.Errorf("%v is not gone", err)
+		}
+	}
+}
+
 func TestIsTransient(t *testing.T) {
 	if IsTransient(errors.New("boom")) || IsTransient(nil) {
 		t.Error("a plain error or nil is not transient")
