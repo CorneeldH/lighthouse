@@ -1976,6 +1976,48 @@ aanvaard. De `Planning`-lezing blijft conditioneel ([priorities.md](priorities.m
 een Projects-board loopt de lijstlezing via REST en kan de 304-cache hem beantwoorden; bij
 `forge.status = "labels"` is de boardlezing GraphQL en kent hij die winst niet.
 
+### Job `issue-contradictions`
+
+De vaste regels hierboven zien alleen labels, relaties, status en milestones. Of twee issues elkaar
+in hun tekst tegenspreken, vraagt lezen: dat doet de geplande job `issue-contradictions`
+(`internal/scheduled/issuecontradictions`) met een model, en ook hij meldt alleen.
+
+- **Ritme.** Wekelijks (`cron = "0 7 * * 1"` in `lighthouse.toml`). `Gate` start geen model: hij
+  leest de open issues en vergelijkt hun vingerafdruk met die van de vorige ronde. Gelijk is een
+  skip (`no issue changed since the last round`).
+- **Vingerafdruk.** Een sha256 over per issue `nummer|staat|titel|sha256(body)|labels|milestone`,
+  gesorteerd op nummer. `updated_at` en comments tellen niet mee: een nieuwe comment alleen start geen
+  ronde. Het beslisissue van de job zelf telt niet mee. De vorige waarde staat in de marker van het
+  open beslisissue; zonder open beslisissue in de `Head` van de laatste geslaagde run van de
+  schedule, dus een mislukte run meet de week erna opnieuw.
+- **Corpus en gereedschap.** `Stage` schrijft de open issues (titel, labels, milestone, body
+  afgekapt op 2000 tekens, de laatste drie comments op 1000, samen hoogstens 400000 bytes) naar
+  `.lighthouse/run/issue-contradictions-corpus.json`, met bovenaan de sleutels van de vaste regels,
+  die het model niet meldt. De skill `lighthouse-issue-contradictions` krijgt alleen `Read`, `Glob`,
+  `Grep` en `Write`: nooit `Bash` of `Agent`, want daarmee kon hij een gecontroleerd issue wijzigen.
+  Hij schrijft één bestand, `issue-contradictions-result.json`.
+- **Check.** Het corpus is geen gezag. `Check` leest elk genoemd issue opnieuw van de forge, afgekapt
+  zoals het corpus, en weigert een kandidaat zonder minstens twee nummers, zonder citaat per issue, met
+  een citaat dat niet letterlijk in titel, body of laatste comments staat, of met een gesloten issue
+  of het beslisissue zelf.
+- **Afgewezen kandidaten.** Elke kandidaat heeft de sleutel `<gesorteerde nummers>|<type>` en een
+  vakje *Afgewezen*. Onderaan de body staat een machineblok (HTML-commentaar met JSON) met per sleutel
+  de vingerafdruk van elk betrokken issue. Een afgevinkte kandidaat waarvan geen issue veranderde,
+  neemt de job ongewijzigd en afgevinkt mee, ook als het model hem niet opnieuw meldt; een nieuwe
+  melding ervan komt niet terug. Verandert een betrokken issue (titel, body, labels, staat,
+  milestone), dan vervalt de afwijzing en komt een nieuwe melding terug met een leeg vakje.
+- **Finish.** De enige forge-schrijver, en hij schrijft alleen het beslisissue: hoogstens één, met
+  label `labels.needs_session` plus de `labels` van de params. Een update bewaart de vorige body als
+  comment. Zonder open beslisissue en zonder terugkerende kandidaat maakt hij niets; de vingerafdruk
+  staat dan in de `Head` van de run, zodat de volgende `Gate` overslaat.
+
+| Param | Standaard | Betekenis |
+|---|---|---|
+| `command` | `/lighthouse-issue-contradictions` | De skill die de sessie start. |
+| `tools` | `Read Glob Grep Write` | Het gereedschap van de sessie; alleen een deel van deze vier mag. |
+| `max_runtime` | `30m` | Maximale duur van de sessie. |
+| `labels` | geen | Extra labels op het beslisissue. |
+
 ## Teruggegeven en het statusmodel
 
 Elke 🤖 Teruggegeven die niet op een onderzoek wacht (zie *Het onderzoek van een Teruggegeven*) zet
