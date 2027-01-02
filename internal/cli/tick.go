@@ -729,6 +729,7 @@ func applyActions(ctx context.Context, env tickEnv, db *sql.DB, cfg hostconfig.D
 		Run:            env.runner(),
 		MCPConfig:      func(profile string) string { return cfg.Profiles[profile].MCPConfig },
 		PermissionMode: permissionModeOf(cfg), MemoryMaxGB: cfg.MemoryMaxGB,
+		OtelEndpoint: runOtelEndpoint(cfg, env.HostToml),
 		ScheduledJob: scheduledJob(env, db, cfg, forges, repos),
 		Remote:       scheduledRemote(env, dir, repos),
 		RoundLimit:   func(slug string) string { return repos[slug].Controller.AtRoundLimit },

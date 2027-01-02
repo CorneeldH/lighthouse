@@ -75,6 +75,11 @@ type LaunchSpec struct {
 	InstructionsFile string
 	// MCPConfig is absolute or empty; it comes from the profile.
 	MCPConfig string
+	// SettingsFile is absolute or empty; passed as --settings (the OTel settings of the run).
+	SettingsFile string
+	// Traceparent is empty or a W3C traceparent (55 characters); it becomes TRACEPARENT in the
+	// environment of the run.
+	Traceparent string
 	// Tools, when not empty, is the list of built-in tools the agent has available
 	// (--tools). Empty means the default tool set.
 	Tools []string

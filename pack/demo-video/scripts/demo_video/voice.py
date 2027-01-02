@@ -35,7 +35,11 @@ CREDITS_PER_CHAR = (0.5, 1.0)
 SILENT_STATE = "silent-no-key"
 # A failure that is the engine's own verdict (exit 1); every other failure means ElevenLabs
 # could not be used (exit 3: could not be run).
-REJECTED_KINDS = ("model", "keyfile")
+REJECTED_KINDS = ("model", "keyfile", "voicename")
+BART_ID = "gCJROUe9eMZaWlhNj1z0"
+BART_NAME = "Bart"
+VOICES_PAGE_SIZE = 100
+MAX_CANDIDATES = 20
 NO_CHAR_TIMES = "geen tijden per teken van ElevenLabs: ondertitels verdeeld naar lengte"
 
 _KEY_LINE = re.compile(rf"^\s*(?:export\s+)?{KEY_VARIABLE}\s*=\s*(.*?)\s*$")
@@ -50,6 +54,120 @@ class VoiceError(Exception):
         super().__init__(message)
         self.kind = kind
         self.message = message
+
+
+@dataclass(frozen=True)
+class Voice:
+    """A voice of the ElevenLabs account: its ID, and the name and kind when they are known."""
+
+    voice_id: str
+    name: str | None
+    category: str | None
+
+
+def list_voices(client: httpx.Client, key: str, *, search: str | None = None) -> list[Voice]:
+    """The voices of the account, page by page; `search` narrows them on the API side."""
+    voices: list[Voice] = []
+    token: str | None = None
+    while True:
+        params: dict[str, str | int] = {"page_size": VOICES_PAGE_SIZE}
+        if search:
+            params["search"] = search
+        if token:
+            params["next_page_token"] = token
+        try:
+            response = client.get("/v2/voices", params=params, headers={"xi-api-key": key})
+        except httpx.TransportError:
+            raise VoiceError(
+                "unavailable",
+                "ElevenLabs is niet bereikbaar of overbelast; probeer het later opnieuw, of gebruik --silent",
+            ) from None
+        if response.status_code == 401 and "missing_permissions" in _body_text(response):  # noqa: PLR2004
+            raise VoiceError(
+                "permission",
+                "de sleutel mag stemmen niet opvragen (401, missing_permissions); geef hem het recht voices_read, of zet de ID van de stem in demo_video.voice (een ID vraagt dat recht niet), of haal demo_video.voice weg en gebruik demo_video.voice_id",
+            )
+        stop = _failure(response.status_code)
+        if stop:
+            raise stop
+        if response.status_code >= 400:  # noqa: PLR2004
+            raise VoiceError("request", f"ElevenLabs weigerde het verzoek ({response.status_code})")
+        try:
+            data = response.json()
+            for raw in data["voices"]:
+                name, category = raw.get("name"), raw.get("category")
+                voices.append(
+                    Voice(
+                        raw["voice_id"],
+                        name if isinstance(name, str) else None,
+                        category if isinstance(category, str) else None,
+                    )
+                )
+            more = bool(data.get("has_more"))
+            token = data.get("next_page_token")
+        except (ValueError, KeyError, TypeError, AttributeError):
+            raise VoiceError(
+                "request", "het antwoord van ElevenLabs bevat geen bruikbare lijst met stemmen"
+            ) from None
+        if more and not token:
+            raise VoiceError(
+                "request", "het antwoord van ElevenLabs meldt meer stemmen maar geeft geen volgende pagina"
+            )
+        if not more:
+            return voices
+
+
+def _body_text(response: httpx.Response) -> str:
+    try:
+        return str(response.json())
+    except ValueError:
+        return response.text
+
+
+_VOICE_ID = re.compile(r"[A-Za-z0-9]{20}")
+
+
+def needs_lookup(choice: str) -> bool:
+    """True when `choice` is a name to look up: neither Bart nor an ID of 20 characters."""
+    choice = choice.strip()
+    return choice.lower() != BART_NAME.lower() and not _VOICE_ID.fullmatch(choice)
+
+
+def _describe(found: Voice) -> str:
+    return f"{found.name} ({found.category or 'onbekend'}) — {found.voice_id}"
+
+
+def resolve_voice(client: httpx.Client, choice: str, key: str | None) -> Voice:
+    """`demo_video.voice` to one voice: Bart and an ID need no request, a name is looked up."""
+    choice = choice.strip()
+    if choice.lower() == BART_NAME.lower():
+        return Voice(BART_ID, BART_NAME, None)
+    if not needs_lookup(choice):
+        return Voice(choice, None, None)
+    if key is None:
+        raise VoiceError(
+            "key",
+            f"een stemnaam ({choice!r}) opzoeken vraagt een sleutel van ElevenLabs; zonder sleutel werkt demo_video.voice met de ID van de stem",
+        )
+    found = [
+        v for v in list_voices(client, key, search=choice) if (v.name or "").lower() == choice.lower()
+    ]
+    if len(found) == 1:
+        return found[0]
+    if found:
+        raise VoiceError(
+            "voicename",
+            f"de stemnaam {choice!r} is dubbelzinnig: " + "; ".join(_describe(v) for v in found)
+            + "; zet de ID van de gewenste stem in demo_video.voice",
+        )
+    everything = list_voices(client, key)
+    shown = "; ".join(_describe(v) for v in everything[:MAX_CANDIDATES])
+    rest = len(everything) - MAX_CANDIDATES
+    more = f"; en nog {rest}" if rest > 0 else ""
+    raise VoiceError(
+        "voicename",
+        f"geen stem met de naam {choice!r}; beschikbaar: {shown}{more}",
+    )
 
 
 @dataclass(frozen=True)
@@ -150,7 +268,7 @@ def _failure(status: int) -> VoiceError | None:
     if status == 404:  # noqa: PLR2004
         return VoiceError(
             "voice",
-            "de stem of het model bestaat niet meer (404); kies een andere voice_id of model_id in de tabel [demo_video] van lighthouse.toml",
+            "de stem of het model bestaat niet meer (404); kies een andere demo_video.voice, voice_id of model_id in de tabel [demo_video] van lighthouse.toml",
         )
     return None
 
@@ -322,6 +440,7 @@ def run(  # noqa: PLR0913, PLR0911
     key: str | None,
     voice_id: str,
     model_id: str,
+    voice_choice: str | None = None,
     sleep: Callable[[float], None] = time.sleep,
     probe_duration: Callable[[Path], float | None] | None = None,
 ) -> int:
@@ -334,12 +453,34 @@ def run(  # noqa: PLR0913, PLR0911
     audio_dir = work / "audio"
     steps = parsed.steps()
     spoken = shots.sentences(parsed, recorder.read_timeline(workdir))
-    names = {item.name: cache_key(item.nl, LANGUAGE, voice_id, model_id) for item in spoken}
-    settings = {"voice_id": voice_id, "model_id": model_id}
     settings_path = work / "voice.json"
+    chosen = Voice(voice_id, BART_NAME if voice_id == BART_ID else None, None)
+    unresolved = False
+    if estimate and voice_choice is not None:
+        if key or not needs_lookup(voice_choice):
+            try:
+                chosen = resolve_voice(client, voice_choice, key)
+            except VoiceError as error:
+                print(error.message)
+                return 1 if error.kind in REJECTED_KINDS else 3
+        else:
+            unresolved = True
+            print(
+                f'de stem "{voice_choice}" is niet opgezocht (geen sleutel): de schatting telt alle zinnen'
+            )
+
+    def names_for(voice: Voice) -> dict[str, str]:
+        return {
+            item.name: cache_key(item.nl, LANGUAGE, voice.voice_id, model_id) for item in spoken
+        }
+
+    names = names_for(chosen)
+    settings = {"voice_id": chosen.voice_id, "model_id": model_id}
 
     if estimate:
-        remade = audio_dir.is_dir() and _read_state(settings_path) not in ({}, settings)
+        remade = unresolved or (
+            audio_dir.is_dir() and _read_state(settings_path) not in ({}, settings)
+        )
         chars = sum(
             len(item.nl)
             for item in spoken
@@ -365,15 +506,20 @@ def run(  # noqa: PLR0913, PLR0911
     written: list[Path] = [settings_path]
     stopped: VoiceError | None = None
     try:
+        if voice_choice is not None:
+            chosen = resolve_voice(client, voice_choice, key)
+            names = names_for(chosen)
+            settings = {"voice_id": chosen.voice_id, "model_id": model_id}
         if audio_dir.is_dir() and _read_state(settings_path) not in ({}, settings):
             shutil.rmtree(audio_dir)
         work.mkdir(parents=True, exist_ok=True)
         settings_path.write_text(json.dumps(settings), encoding="utf-8")
+        print(f"stem: {chosen.name} ({chosen.voice_id})" if chosen.name else f"stem: {chosen.voice_id}")
         for item in spoken:
             name = names[item.name]
             if all(path.is_file() for path in _paths(audio_dir, name)):
                 continue
-            audio = synthesize(client, item.nl, voice_id, model_id, key, sleep=sleep)
+            audio = synthesize(client, item.nl, chosen.voice_id, model_id, key, sleep=sleep)
             written.extend(_store(audio_dir, name, audio))
             print(f"{item.where}: audio gemaakt")
             if not audio.alignment:

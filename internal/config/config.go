@@ -188,6 +188,7 @@ var schema = []struct{ key, kind string }{
 	{"init.local", kBool},
 	{"demo_video.dir", kStr},
 	{"demo_video.voice_id", kStr},
+	{"demo_video.voice", kStr},
 	{"demo_video.model_id", kStr},
 	{"sensitive_refs.paths", kStrs},
 	{"merge.ordered_paths", kStrs},

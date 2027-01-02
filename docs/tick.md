@@ -1143,6 +1143,55 @@ Decide verandert niet, maar `claude -p` loopt anders dan een interactieve claude
 Stoppen en opruimen gaan op het merk `LIGHTHOUSE_CONTROLLER_RUN` van de run, niet op de unit: `Remove`
 beëindigt ook wat een klare claude achterliet, zoals een dev-server (zie [workplace.md](workplace.md#lokaal)).
 
+### Wat een run meegeeft in OTel
+
+Een gestarte run draagt zijn traject, run en ketenonderdeel mee in de OTel-telemetrie (#823), zodat
+de OTel-pas hem zonder transcript koppelt (zie [telemetry-bronnen.md](telemetry-bronnen.md)). Tick
+geeft dit alleen mee als `[otel_collector]` in `host.toml` aan staat en de werkplek `local` is. Een
+run op een node (zie *Nodes*) en een kenn-forge-run krijgen niets: geen settings-bestand, geen
+trace-id. Een kenn-forge-doel kan een carrier met een onbekende env-sleutel weigeren, en de
+collector van een andere host is niet deze.
+
+Per start:
+
+- De dispatcher maakt een trace-id (`runs.trace_id`, migratie 0052) en schrijft
+  `<StateDir>/runs/<sessie>/settings.json` (0600), naast de instructies en nooit onder
+  `<StateDir>/otel/`, waar de uitvoer van de collector als OTLP wordt gelezen.
+- De carrier geeft `--settings <bestand>` mee (vóór `--append-system-prompt-file`) en de env
+  `TRACEPARENT=00-<trace>-<span>-01`. Een herstart van dezelfde run hergebruikt het opgeslagen
+  trace-id met een nieuw span-id.
+- Het settings-bestand zet `CLAUDE_CODE_ENABLE_TELEMETRY=1` en
+  `CLAUDE_CODE_ENHANCED_TELEMETRY_BETA=1` (zonder die tweede exporteert Claude Code geen traces), de exporters voor logs, metrics en
+  traces op `otlp` met `http/protobuf`, en het endpoint van de ontvanger van de collector. De
+  per-signaal-endpoints krijgen hun `/v1/logs`, `/v1/metrics` en `/v1/traces`, want OTel gebruikt
+  die variabelen zoals ze zijn. Om dezelfde reden staat `http/protobuf` ook per signaal
+  (`OTEL_EXPORTER_OTLP_{LOGS,METRICS,TRACES}_PROTOCOL`): een eigen `grpc` per signaal van de
+  gebruiker zou anders winnen van het HTTP-endpoint. `OTEL_LOG_TOOL_DETAILS=1` staat aan.
+- `OTEL_RESOURCE_ATTRIBUTES` is de eigen waarde van de gebruiker (uit de `env` van
+  `settings.json` in `CLAUDE_CONFIG_DIR`, of `~/.claude/settings.json` zonder die variabele, anders
+  uit de procesomgeving) aangevuld met `lighthouse.issue` (alleen
+  boven 0), `lighthouse.repo`, `lighthouse.run_id`, `lighthouse.chain_part` (uit het eerste woord
+  van de prompt; weggelaten als het onbekend is) en `lighthouse.lane` (`native`, `standard` of
+  `scheduled`). Bij een dubbele sleutel wint die van lighthouse, en elke sleutel van de gebruiker
+  die met `lighthouse.` begint valt weg, ook een die lighthouse zelf weglaat: een oude
+  `lighthouse.issue` uit de omgeving overleeft niet. Ook een onderzoek-run krijgt dit,
+  met lane `standard`. Bekende grens: een `OTEL_RESOURCE_ATTRIBUTES` in `.claude/settings.local.json`
+  wordt niet samengevoegd; de waarde uit `--settings` wint.
+- Een fout bij het voorbereiden is één logregel: de run start zonder OTel. Het trace-id wordt pas
+  opgeslagen als het settings-bestand geschreven is, dus zo'n run houdt `runs.trace_id` leeg. Telemetrie houdt een
+  start nooit tegen.
+
+`CarrierVersion` gaat niet omhoog: `--settings` en `TRACEPARENT` zitten in de algemene `Args` en
+`Env`, een lokaal doel voert ze uit zonder ze te kennen, en kenn-forge- en node-runs krijgen ze niet.
+
+De allowlist van de collector bevat nu `lighthouse.lane`. Een collector die al draait, blijft dat
+attribuut strippen tot `lighthouse init` (zonder `--upgrade`) de configuratie opnieuw schrijft en de
+collector daarna herstart is (zie [install.md](install.md#otel-collector-en-fan-out)).
+
+De proef met een echte Claude Code tegen een echte collector is in deze opzet niet gedaan
+(`otelcol-contrib` ontbrak); de tests bewijzen dat de instellingen en de trace-context de ontvanger
+bereiken.
+
 ## Geplande runs
 
 Naast issue-runs start de tick runs op een vast schema, zonder issue: een *geplande run* (#121). Het
@@ -2617,6 +2666,10 @@ als tick haar al teruggaf. Een `timeout` onder 10 minuten weigert `host.toml`.
 
 Met `[dispatch.nodes.<naam>]` draait een run op een andere kenn-forge-node dan die van `[dispatch.forge]`.
 Die eigen node heet `self` (in code en database de lege string); de naam `self` is gereserveerd.
+
+Een run op een node krijgt geen OTel-meegave, zie *Wat een run meegeeft in OTel*. Een collector die al
+draait, blijft `lighthouse.lane` strippen tot `lighthouse init` (zonder `--upgrade`) hem opnieuw configureert
+en hij herstart is (zie [install.md](install.md#otel-collector-en-fan-out)).
 
 ```toml
 [dispatch.nodes.mac]

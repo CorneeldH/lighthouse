@@ -337,6 +337,10 @@
    "str"
   ],
   [
+   "demo_video.voice",
+   "str"
+  ],
+  [
    "demo_video.model_id",
    "str"
   ],

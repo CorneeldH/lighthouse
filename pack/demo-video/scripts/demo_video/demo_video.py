@@ -5,7 +5,7 @@
 #     "playwright>=1.59",
 # ]
 # ///
-"""Make a demo video: `demo_video.py <check|voice|record|build|verify|scan> <video dir>`.
+"""Make a demo video: `demo_video.py <check|voice|voices|record|build|verify|scan> <video dir>`.
 
 Exit codes: 0 good, 1 rejected, 2 wrong usage, 3 could not be run.
 """
@@ -32,9 +32,9 @@ import viewer  # noqa: E402
 import voice  # noqa: E402
 
 # The `lighthouse config` keys the engine reads (the config reference lists this file as reader).
-CONFIG_KEYS = ("demo_video.dir", "demo_video.voice_id", "demo_video.model_id")
+CONFIG_KEYS = ("demo_video.dir", "demo_video.voice", "demo_video.voice_id", "demo_video.model_id")
 
-COMMANDS = ("check", "voice", "record", "build", "verify", "scan")
+COMMANDS = ("check", "voice", "voices", "record", "build", "verify", "scan")
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -84,15 +84,16 @@ class ConfigError(Exception):
     """`lighthouse config` gives no value: no binary, no repo, or a binary too old (exit 3)."""
 
 
-def read_config(key: str, cwd: Path | None = None) -> str:
-    """A value of `lighthouse config <key>`, run in `cwd` (the video dir, inside its repo)."""
-    hint = (
-        "staat de videomap in een repo met lighthouse, en is lighthouse niet te oud? "
-        "Een te oude binary kent `lighthouse config` of deze sleutel niet; werk hem bij met "
-        "`lighthouse self-update`"
-    )
+_CONFIG_HINT = (
+    "staat de videomap in een repo met lighthouse, en is lighthouse niet te oud? "
+    "Een te oude binary kent `lighthouse config` of deze sleutel niet; werk hem bij met "
+    "`lighthouse self-update`"
+)
+
+
+def _run_config(key: str, cwd: Path | None) -> subprocess.CompletedProcess[str]:
     try:
-        done = subprocess.run(  # noqa: S603
+        return subprocess.run(  # noqa: S603
             ["lighthouse", "config", key],  # noqa: S607
             capture_output=True,
             text=True,
@@ -101,13 +102,32 @@ def read_config(key: str, cwd: Path | None = None) -> str:
             env=voice.safe_env(os.environ),
         )
     except OSError as error:
-        msg = f"lighthouse is niet te starten ({error.__class__.__name__}); installeer lighthouse, of {hint}"
+        msg = f"lighthouse is niet te starten ({error.__class__.__name__}); installeer lighthouse, of {_CONFIG_HINT}"
         raise ConfigError(msg) from None
+
+
+def _config_failure(key: str, done: subprocess.CompletedProcess[str]) -> ConfigError:
+    said = (done.stderr.strip() or done.stdout.strip() or f"exit {done.returncode}").splitlines()[0]
+    return ConfigError(f"lighthouse config {key} geeft geen waarde ({said}); {_CONFIG_HINT}")
+
+
+def read_config(key: str, cwd: Path | None = None) -> str:
+    """A value of `lighthouse config <key>`, run in `cwd` (the video dir, inside its repo)."""
+    done = _run_config(key, cwd)
     value = done.stdout.strip()
     if done.returncode != 0 or not value:
-        said = (done.stderr.strip() or done.stdout.strip() or f"exit {done.returncode}").splitlines()[0]
-        msg = f"lighthouse config {key} geeft geen waarde ({said}); {hint}"
-        raise ConfigError(msg)
+        raise _config_failure(key, done)
+    return value
+
+
+def read_optional_config(key: str, cwd: Path | None = None) -> str | None:
+    """Like `read_config`, but None when the key is not set (exit 1 with `is not set`)."""
+    done = _run_config(key, cwd)
+    if done.returncode == 1 and "is not set" in done.stderr:
+        return None
+    value = done.stdout.strip()
+    if done.returncode != 0 or not value:
+        raise _config_failure(key, done)
     return value
 
 
@@ -143,11 +163,20 @@ def command_voice(video_dir: Path, estimate: bool) -> int:
     try:
         voice_id = read_config("demo_video.voice_id", video_dir)
         model_id = read_config("demo_video.model_id", video_dir)
+        voice_choice = read_optional_config("demo_video.voice", video_dir)
     except ConfigError as error:
         print(str(error), file=sys.stderr)
         return 3
     try:
-        key = None if estimate else voice.load_key(os.environ, Path.home())
+        if not estimate:
+            key = voice.load_key(os.environ, Path.home())
+        elif voice_choice is not None and voice.needs_lookup(voice_choice):
+            try:
+                key = voice.load_key(os.environ, Path.home())
+            except voice.VoiceError:
+                key = None
+        else:
+            key = None
     except voice.VoiceError as error:
         print(error.message, file=sys.stderr)
         return 1
@@ -160,8 +189,34 @@ def command_voice(video_dir: Path, estimate: bool) -> int:
             key=key,
             voice_id=voice_id,
             model_id=model_id,
+            voice_choice=voice_choice,
             probe_duration=probe_duration,
         )
+
+
+def command_voices(video_dir: Path) -> int:  # noqa: ARG001
+    """List the voices of the account as `naam<TAB>soort<TAB>id`; no audio, no `work/`."""
+    try:
+        key = voice.load_key(os.environ, Path.home())
+    except voice.VoiceError as error:
+        print(error.message, file=sys.stderr)
+        return 1
+    if key is None:
+        print(
+            "de sleutel van ElevenLabs ontbreekt; een stem opzoeken vraagt ELEVENLABS_API_KEY met het recht voices_read",
+            file=sys.stderr,
+        )
+        return 3
+    with httpx.Client(base_url="https://api.elevenlabs.io", timeout=120.0) as client:
+        try:
+            found = voice.list_voices(client, key)
+        except voice.VoiceError as error:
+            print(error.message, file=sys.stderr)
+            return 1 if error.kind in voice.REJECTED_KINDS else 3
+    print("naam\tsoort\tid")
+    for item in found:
+        print(f"{item.name or ''}\t{item.category or ''}\t{item.voice_id}")
+    return 0
 
 
 def _drop_key() -> None:
@@ -440,6 +495,8 @@ def main(argv: list[str] | None = None) -> int:
         return command_check(args.video_dir)
     if args.command == "voice":
         return command_voice(args.video_dir, args.estimate)
+    if args.command == "voices":
+        return command_voices(args.video_dir)
     if args.command == "record":
         return command_record(args.video_dir, args.part)
     if args.command == "build":

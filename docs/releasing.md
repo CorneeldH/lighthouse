@@ -271,6 +271,35 @@ gets a ruleset, give the bot a bypass for the sync.
 - **Merging `main` into the release branch conflicts** when a new rc is cut. The run fails with the
   conflict named; merge `main` into the branch by hand, and the next run tags the rc.
 
+## The install guide
+
+The install guide of the site (`docs/site/agents/install.md`) follows the latest release, not `main`.
+When `release.yml` has finished `build`, its job `pages` dispatches `pages.yml`, which reads the tag of
+`releases/latest`, checks out `release/vX.Y` of that tag and lays its guide over the site, with the
+line `> This guide is for lighthouse vX.Y.Z.` under the title (`ci/guidepin`). A tag pushed with
+`GITHUB_TOKEN` starts no push workflow, so the dispatch is what switches the guide after a release. A push
+to `main` that touches `docs/site/` deploys the site again with the guide of the same release.
+`guide-init.yml` still tests the guide on `main` and on a PR, where it is changed.
+
+- **The guide on the site is wrong.** Fix it first by a PR to `main`, then by a PR to `release/vX.Y`,
+  then run the `pages` workflow by hand (`workflow_dispatch`) from `main`. A push to `release/*` starts
+  nothing, and the `github-pages` environment only accepts `main`. Make no new release for this.
+  A fix PR that changes the guide on the release branch shows on the site only after that dispatch
+  (or after the next release).
+- **The site still shows the previous guide after a release.** The `pages` job of `release.yml` runs
+  only when that run tags a release; a rerun of `build.yml` alone, or of `release.yml` for a tag that
+  exists, starts no `pages` run. Dispatch `pages` by hand from `main`.
+- **The guide comes from the tip of `release/vX.Y`, not from the tag.** A guide change on the branch for
+  the next patch shows on the site after the next deploy, with the version line of the previous release.
+- **"Latest" is GitHub's rule.** A patch on an older line (say v0.27.5 after v0.28.0) becomes
+  `releases/latest` by itself, because `gh release create` in `build.yml` has no `--latest`; the guide
+  then goes back to that line. This is a known limitation; `build.yml` is not changed for it.
+- **The `pages` run of a release and a push run share the concurrency group `pages`.** A waiting run is
+  replaced by a newer one. That does no harm: the newer run also reads `releases/latest`.
+- **The branch pattern `release/vX.Y`** is written in five places: `ci/guidepin` (`BranchOf`), the
+  `grep` in `release.yml`, the `grep` in `release-train.yml`, `branchRe` in `ci/changelog/nextver.go`
+  and the `Sprintf` in `ci/changelog/split.go`. Change them together.
+
 ## Moving to this policy
 
 At the moment these workflows become active, the open fragments on `main` stay where they are. The
