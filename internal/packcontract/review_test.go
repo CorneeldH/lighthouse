@@ -521,10 +521,10 @@ func TestReviewSkillCallsTheRunnerWithKindAndVerify(t *testing.T) {
 		k := kind[name]
 		f := flat(body)
 		if variant == "claude" {
-			wantAll(t, f, "lighthouse review-run --kind "+k+" ", "lighthouse review-run --kind "+k+" --verify ")
+			wantAll(t, f, "lighthouse review-run --kind "+k+" --issue <issue> ", "lighthouse review-run --kind "+k+" --verify --issue <issue> ")
 		} else {
 			dir := "--skill-dir .agents/skills/lighthouse-review-" + k
-			wantAll(t, f, "lighthouse review-run --kind "+k+" "+dir, "lighthouse review-run --kind "+k+" --verify "+dir)
+			wantAll(t, f, "lighthouse review-run --kind "+k+" "+dir+" --issue <issue>", "lighthouse review-run --kind "+k+" --verify "+dir+" --issue <issue>")
 		}
 		calls := reviewRunCall.FindAllStringSubmatch(body, -1)
 		if len(calls) == 0 {

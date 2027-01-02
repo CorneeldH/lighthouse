@@ -602,7 +602,7 @@ jq -r '.verified // empty | "VERIFIED: " + (if length == 0 then "none" else join
 - Plans: `/lighthouse-review-plan`. Same runner, with its own prompt and schema
   through `--kind plan` (or `--prompt`/`--schema`) and the spec(s) through `--context` (see
   `lighthouse review-run --help`).
-- Verification: `lighthouse review-run --kind spec --verify <spec> <n> <OUT> <PRIOR> --context <ATTEMPT>/round-<n>.fixes.diff` is the same runner, with
+- Verification: `lighthouse review-run --kind spec --verify --issue <issue> <spec> <n> <OUT> <PRIOR> --context <ATTEMPT>/round-<n>.fixes.diff` is the same runner, with
   `.claude/skills/lighthouse-review-spec/verifier-prompt.md` and `.claude/skills/lighthouse-review-spec/verification.schema.json` instead of the round-1 prompt and schema.
   Only the `.agents` variant uses it; in Claude Code Opus verifies (step 2).
 - Tune the prompt in `.claude/skills/lighthouse-review-spec/reviewer-prompt.md` — this SKILL.md never reads the content, only the
