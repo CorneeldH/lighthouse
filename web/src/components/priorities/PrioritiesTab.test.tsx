@@ -1178,5 +1178,4 @@ describe('PrioritiesTab search in the views', () => {
     expect(screen.getByTestId('view-milestones')).toBeTruthy()
     expect(screen.queryByText(/Nothing found/)).toBeNull()
   })
-
 })
