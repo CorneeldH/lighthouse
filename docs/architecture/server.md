@@ -56,6 +56,16 @@ failure wins over older data (Priorities and Inbox may keep the last good data n
 no status of its own; it shows what the tick, triage and the board decide. The periodic report of a repository
 (`lighthouse report`) is built from the same forge reads.
 
+### Inbox: decided, not built yet
+
+Design decisions of #1145; nothing here is in the code. Lessons from other inboxes: [research note](../developer/research/2027-01-02-inbox-lessen.md).
+
+- **Model.** Triaged, not unread: an item is there because it needs the user now and leaves when the cause is gone. No seen or snooze state.
+- **Surface.** A closed blocker, a *Returned* and a reached `check_on` date as today; new: a stalled `In progress` issue (no change, open PR or open run) joins *Needs session now* with reason `stale`. What could not be checked is reported, never dropped.
+- **Sink.** A listed `sunk` item has exactly one `reason`, first match: `blocked`, `in_progress` (`needs_session`, `In progress`, not stalled), `no_priority`. `lighthouse inbox --sunk` and a UI toggle show them.
+- **Settings.** `[inbox]` in `lighthouse.toml`: `stale_days` (default 3, 0 is off) and `sink_without_priority` (default false); not editable in the UI.
+- **Build.** `sunk` with reason (#1425) goes first; then `In progress` wins over `needs_session` (#1147) and `no_priority` with `[inbox]` (#1426); then `stale` (#1427).
+
 ## Main flows
 
 - **Serving.** `internal/server` builds the handler (`server.go`): the API endpoints, the host

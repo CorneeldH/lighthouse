@@ -30,6 +30,7 @@ Een rij met "afwijkend" heeft twee namen of twee betekenissen voor één term; d
 | bron `otel` | `otelSource` (`internal/cli/telemetry_collect_otel.go`) | De eigen telemetrie van de harnesses, gelezen uit OTLP/JSON-bestanden van een lokale collector; wint van agentsview en de parser. | [telemetry-bronnen.md](telemetry-bronnen.md#stap-3-otel-821) |
 | maat (T-shirtmaat) | `triage.Size` (`internal/triage/estimate.go`) | Een van de vijf maten XS, S, M, L en XL, elk een vaste bandbreedte in werkdagen; `unknown` is geen maat maar een klok die de triage niet kan schatten. De grenzen staan alleen in `triage.Bands`. | [architecture/dispatcher.md](architecture/dispatcher.md) |
 | schatting | `triage.Estimate` (`internal/triage/estimate.go`), opgeslagen in `triage_estimates` | Per klok (`dev`, `agent`, `lead`) een maat met reden, door de triage bij het oordeel gegeven en per versie bewaard. Geen uren en geen poort voor een run. | [architecture/dispatcher.md](architecture/dispatcher.md) |
+| Inbox | `internal/inbox` | Wat nu iets van de mens nodig heeft; getrieerd, niet ongelezen. | [architecture/server.md](architecture/server.md) |
 
 ## Consequent gebruik
 
