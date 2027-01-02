@@ -81,6 +81,19 @@ func jobsOfCheck(all map[string]string, context string) []checkJob {
 	return out
 }
 
+// assertUnfilteredPullRequest fails when a PR to main can pass by this workflow without a run.
+func assertUnfilteredPullRequest(t *testing.T, file, text string) {
+	t.Helper()
+	m := pullRequestRE.FindStringSubmatch(onBlock(t, text) + "\n")
+	if m == nil {
+		t.Errorf("%s makes a required check but has no pull_request trigger", file)
+		return
+	}
+	if filter := strings.TrimSpace(m[1]); filter != "" && filter != "branches: [main]" {
+		t.Errorf("%s makes a required check but filters its pull_request trigger: %q", file, filter)
+	}
+}
+
 // A production change that fails this test: the ruleset requires a check that does not come on
 // every PR to main (a renamed job, a paths filter), so no PR can merge any more; or one that a job
 // of the same name elsewhere, or a skip by `if:`, can turn green.
@@ -108,14 +121,7 @@ func TestRulesetRequiresOnlyChecksThatAlwaysReport(t *testing.T) {
 		if m := jobIfRE.FindStringSubmatch(found[0].job); m != nil && m[1] != "always()" {
 			t.Errorf("%s: job %s has `if: %s`; GitHub counts a skipped job as passed", file, context, m[1])
 		}
-		m := pullRequestRE.FindStringSubmatch(onBlock(t, all[file]) + "\n")
-		if m == nil {
-			t.Errorf("%s makes check %s but has no pull_request trigger", file, context)
-			continue
-		}
-		if filter := strings.TrimSpace(m[1]); filter != "" && filter != "branches: [main]" {
-			t.Errorf("%s filters its pull_request trigger (%q), so check %s can stay away", file, filter, context)
-		}
+		assertUnfilteredPullRequest(t, file, all[file])
 	}
 }
 

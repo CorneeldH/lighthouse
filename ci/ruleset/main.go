@@ -147,7 +147,7 @@ func apply(t target, stdout io.Writer) (int, error) {
 }
 
 func bypassVisible(got map[string]any) bool {
-	_, ok := got["bypass_actors"]
+	_, ok := got[bypassField]
 	return ok
 }
 

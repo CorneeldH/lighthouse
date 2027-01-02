@@ -23,26 +23,34 @@ type fakeGitHub struct {
 	sent        object
 }
 
+const rulesetsPath = "repos/" + testRepo + "/rulesets"
+
 func (f *fakeGitHub) Do(method, path string, body []byte) ([]byte, error) {
-	const base = "repos/" + testRepo + "/rulesets"
 	if method == "GET" {
-		if f.readErr != nil {
-			return nil, f.readErr
+		return f.read(path)
+	}
+	return f.write(method, path, body)
+}
+
+func (f *fakeGitHub) read(path string) ([]byte, error) {
+	if f.readErr != nil {
+		return nil, f.readErr
+	}
+	list := []any{}
+	for id, r := range f.stored {
+		if path == fmt.Sprintf("%s/%d", rulesetsPath, id) {
+			return []byte(toJSON(f.t, f.answer(id, r))), nil
 		}
-		if path == listPath {
-			list := []any{}
-			for id, r := range f.stored {
-				list = append(list, object{"id": id, "name": r["name"]})
-			}
-			return []byte(toJSON(f.t, list)), nil
-		}
-		for id, r := range f.stored {
-			if path == fmt.Sprintf("%s/%d", base, id) {
-				return []byte(toJSON(f.t, f.answer(id, r))), nil
-			}
-		}
+		list = append(list, object{"id": id, "name": r["name"]})
+	}
+	if path != listPath {
 		return nil, errors.New("HTTP 404 on " + path)
 	}
+	return []byte(toJSON(f.t, list)), nil
+}
+
+// write takes a POST for a new ruleset and a PUT for the stored one; each ends up as number 42.
+func (f *fakeGitHub) write(method, path string, body []byte) ([]byte, error) {
 	f.writes = append(f.writes, method+" "+path)
 	if f.writeErr != nil {
 		return nil, f.writeErr
@@ -52,19 +60,12 @@ func (f *fakeGitHub) Do(method, path string, body []byte) ([]byte, error) {
 		f.t.Fatalf("%s %s got a body that is no JSON: %v", method, path, err)
 	}
 	f.sent = r
-	id := int64(42)
-	switch {
-	case method == "POST" && path == base:
-	case method == "PUT" && path == fmt.Sprintf("%s/%d", base, id) && f.stored[id] != nil:
-	default:
-		f.t.Fatalf("unexpected write %s %s", method, path)
-	}
 	if f.ignoreWrite {
 		r = wanted(f.t)
 		r["enforcement"] = "evaluate"
 	}
-	f.stored[id] = r
-	return []byte(toJSON(f.t, f.answer(id, r))), nil
+	f.stored[42] = r
+	return []byte(toJSON(f.t, f.answer(42, r))), nil
 }
 
 func (f *fakeGitHub) answer(id int64, stored object) object {
@@ -77,9 +78,17 @@ func (f *fakeGitHub) answer(id int64, stored object) object {
 	p["required_reviewers"] = []any{}
 	p["dismissal_restriction"] = object{"enabled": false, "allowed_actors": []any{}}
 	if f.hideBypass {
-		delete(r, "bypass_actors")
+		delete(r, bypassField)
 	}
 	return r
+}
+
+// assertSentTheFile fails when a write carried anything else than the content of the file.
+func (f *fakeGitHub) assertSentTheFile() {
+	f.t.Helper()
+	if f.sent != nil && !reflect.DeepEqual(f.sent, wanted(f.t)) {
+		f.t.Errorf("sent %v, want the content of the file", f.sent)
+	}
 }
 
 // A production change that fails this test: apply makes a second ruleset instead of changing the
@@ -89,10 +98,10 @@ func TestApply(t *testing.T) {
 	off := func() object { r := wanted(t); r["enforcement"] = "disabled"; return r }
 	loose := func() object {
 		r := wanted(t)
-		r["rules"] = []any{r["rules"].([]any)[2]}
+		r[rulesKey] = []any{r[rulesKey].([]any)[2]}
 		return r
 	}
-	const post, put = "POST repos/" + testRepo + "/rulesets", "PUT " + detailPath
+	const post, put = "POST " + rulesetsPath, "PUT " + detailPath
 	cases := []struct {
 		name   string
 		gh     fakeGitHub
@@ -122,17 +131,11 @@ func TestApply(t *testing.T) {
 			if !reflect.DeepEqual(gh.writes, c.writes) {
 				t.Errorf("writes = %q, want %q", gh.writes, c.writes)
 			}
-			for _, w := range c.want {
-				if !strings.Contains(out, w) {
-					t.Errorf("output %q lacks %q", out, w)
-				}
+			containsAll(t, out, c.want)
+			if matches := strings.Contains(out, "matches"); matches != (c.code == 0) {
+				t.Errorf("output %q with exit %d: `matches` belongs to exit 0 only", out, c.code)
 			}
-			if c.code != 0 && strings.Contains(out, "matches") {
-				t.Errorf("output %q says matches with exit %d", out, c.code)
-			}
-			if gh.sent != nil && !reflect.DeepEqual(gh.sent, wanted(t)) {
-				t.Errorf("sent %v, want the content of the file", gh.sent)
-			}
+			gh.assertSentTheFile()
 		})
 	}
 }

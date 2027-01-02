@@ -8,8 +8,11 @@ import (
 	"slices"
 )
 
+// bypassField is the field GitHub leaves out for a reader who may not edit the ruleset.
+const bypassField = "bypass_actors"
+
 // The fields of a ruleset that carry meaning. GitHub adds its own (id, _links, created_at, …).
-var comparedFields = []string{"name", "target", "enforcement", "conditions", "rules", "bypass_actors"}
+var comparedFields = []string{"name", "target", "enforcement", "conditions", "rules", bypassField}
 
 // diff compares the wanted ruleset with the one GitHub holds: one line per difference, none when
 // they are equal. A field that only GitHub has counts only when it is not empty, and every list is
@@ -18,7 +21,7 @@ var comparedFields = []string{"name", "target", "enforcement", "conditions", "ru
 func diff(want, got map[string]any) []string {
 	w, g := map[string]any{}, map[string]any{}
 	for _, field := range comparedFields {
-		if field == "bypass_actors" && !bypassVisible(got) {
+		if field == bypassField && !bypassVisible(got) {
 			continue
 		}
 		if v, ok := want[field]; ok {

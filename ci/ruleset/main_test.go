@@ -56,7 +56,7 @@ const oneRuleset = `[{"id": 7, "name": "tags"}, {"id": 42, "name": "main"}]`
 func TestCheck(t *testing.T) {
 	same := toJSON(t, wanted(t))
 	hidden := wanted(t)
-	delete(hidden, "bypass_actors")
+	delete(hidden, bypassField)
 	off := wanted(t)
 	off["enforcement"] = "disabled"
 	params(t, off, "pull_request")["required_approving_review_count"] = 1.0
@@ -89,11 +89,7 @@ func TestCheck(t *testing.T) {
 			if code != c.code {
 				t.Errorf("exit %d, want %d; output %q", code, c.code, out)
 			}
-			for _, w := range c.want {
-				if !strings.Contains(out, w) {
-					t.Errorf("output %q lacks %q", out, w)
-				}
-			}
+			containsAll(t, out, c.want)
 			if strings.Contains(out, c.not) {
 				t.Errorf("output %q has %q", out, c.not)
 			}
