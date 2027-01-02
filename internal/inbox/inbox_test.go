@@ -95,24 +95,41 @@ func caseBody(c fixtureCase) InboxBody {
 	if c.OpenQuestion {
 		ov.Questions = []overview.Question{{Repo: slug, Number: 7, Title: "t", URL: "u", Need: needDecide}}
 	}
-	return Of([]priorities.Repo{{Slug: slug, Issues: []priorities.Issue{is}}}, ov, realLabels)
+	return Of([]priorities.Repo{{Slug: slug, Issues: []priorities.Issue{is}}}, ov, realLabels, Options{})
 }
 
-// checkCase demands the item on exactly the stack the fixture names, with its Blocked flag.
+// caseSizes is how many items each stack lists and counts for one fixture case.
+type caseSizes struct{ action, session, actionBlocked, sessionBlocked int }
+
+// caseWant is what a fixture case should give: on the stack its state names, or counted under it
+// when a blockade keeps it off (blocked, and not an open question, which stays on Needs action).
+func caseWant(c fixtureCase) caseSizes {
+	action, session := b2i(c.Want.State == keyAction), b2i(c.Want.State == keySession)
+	if c.Want.Blocked && !(action == 1 && c.OpenQuestion) {
+		return caseSizes{actionBlocked: action, sessionBlocked: session}
+	}
+	return caseSizes{action: action, session: session}
+}
+
+// checkCase demands the item on exactly the stack the fixture names, with its Blocked flag, or
+// the count of it under that stack (see caseWant).
 func checkCase(t *testing.T, c fixtureCase, got InboxBody) {
 	t.Helper()
-	wantAction, wantSession := c.Want.State == keyAction, c.Want.State == keySession
-	if (len(got.NeedsAction) == 1) != wantAction || (len(got.NeedsSession) == 1) != wantSession ||
-		len(got.NeedsAction)+len(got.NeedsSession) > 1 {
-		t.Fatalf("stacks = %+v, want state %s", got, c.Want.State)
-	}
-	if !wantAction && !wantSession {
-		return
+	have := caseSizes{len(got.NeedsAction), len(got.NeedsSession), got.NeedsActionBlocked, got.NeedsSessionBlocked}
+	if want := caseWant(c); have != want {
+		t.Fatalf("stacks = %+v, sizes %+v, want %+v", got, have, want)
 	}
 	items := append(got.NeedsAction, got.NeedsSession...)
-	if items[0].Blocked != c.Want.Blocked {
+	if len(items) == 1 && items[0].Blocked != c.Want.Blocked {
 		t.Errorf("Blocked = %v, want %v", items[0].Blocked, c.Want.Blocked)
 	}
+}
+
+func b2i(v bool) int {
+	if v {
+		return 1
+	}
+	return 0
 }
 
 func q(nr int, need string) overview.Question {
@@ -135,43 +152,13 @@ func nums(items []InboxItem) []int {
 	return out
 }
 
-// Production change that turns it red: dropping a sort key, reversing the weight, sorting
-// Blocked before unblocked in NeedsSession, or sorting unstable on equal keys.
-func TestOfOrder(t *testing.T) {
-	repos := []priorities.Repo{
-		{Slug: slug, Issues: []priorities.Issue{
-			{Number: 1, PrioWeight: 5, Labels: []string{keyAction}},
-			{Number: 2, PrioWeight: 1}, // decide, low weight
-			{Number: 3, PrioWeight: 9}, // do
-			{Number: 4, PrioWeight: 1}, // decide, low weight, higher number
-			{Number: 5, PrioWeight: 7}, // decide, high weight
-			{Number: 11, PrioWeight: 2, Labels: []string{keySession}, BlockedBy: []priorities.Blocker{{Repo: slug, Issue: 99}}},
-			{Number: 12, PrioWeight: 1, Labels: []string{keySession}},
-			{Number: 13, PrioWeight: 3, Labels: []string{keySession}},
-			{Number: 14, PrioWeight: 3, Labels: []string{keySession}},
-		}},
-		{Slug: "a/z", Issues: []priorities.Issue{{Number: 20, PrioWeight: 1}}},
-	}
-	labels := map[string]repoconfig.Labels{slug: realLabels[slug], "a/z": realLabels[slug]}
-	ov := overview.Overview{Questions: []overview.Question{
-		q(2, needDecide), q(3, needDo), q(4, needDecide), q(5, needDecide),
-		{Repo: "a/z", Number: 20, Need: needDecide},
-	}}
-	got := Of(repos, ov, labels)
-	// decide: weight 7 (#5), then weight 1 in repo a/z (#20) before o/r, then o/r #2 before #4;
-	// do (#3); the label-only needs_action (#1) last.
-	wantNums(t, "NeedsAction", got.NeedsAction, []int{5, 20, 2, 4, 3, 1})
-	// unblocked first: weight 3 (#13, #14 by number), then 1 (#12); blocked #11 last.
-	wantNums(t, "NeedsSession", got.NeedsSession, []int{13, 14, 12, 11})
-}
-
 // Production change that turns it red: reading the question from the planning issue instead of
 // the overview, or dropping the fallback for an issue the planning does not know.
 func TestOfQuestionWithoutPlanningIssue(t *testing.T) {
 	ov := overview.Overview{Questions: []overview.Question{
 		{Repo: slug, Number: 99, Title: "From question", URL: "https://x/99", Question: "why?", Need: needDo, AnswerURL: "https://x/99#c"},
 	}}
-	got := Of(nil, ov, realLabels)
+	got := Of(nil, ov, realLabels, Options{})
 	if len(got.NeedsAction) != 1 || len(got.NeedsSession) != 0 {
 		t.Fatalf("stacks = %+v", got)
 	}
@@ -185,7 +172,7 @@ func TestOfQuestionWithoutPlanningIssue(t *testing.T) {
 // Production change that turns it red: reading priorities.Issue.OpenQuestion as the question.
 func TestOfQuestionComesFromOverviewNotPlanning(t *testing.T) {
 	repos := []priorities.Repo{{Slug: slug, Issues: []priorities.Issue{{Number: 1, OpenQuestion: true, QuestionNeed: needDecide}}}}
-	got := Of(repos, overview.Overview{}, realLabels)
+	got := Of(repos, overview.Overview{}, realLabels, Options{})
 	if len(got.NeedsAction) != 0 || len(got.NeedsSession) != 0 {
 		t.Errorf("stacks = %+v, want empty", got)
 	}
@@ -195,7 +182,7 @@ func TestOfQuestionComesFromOverviewNotPlanning(t *testing.T) {
 func TestOfReturnedReason(t *testing.T) {
 	repos := []priorities.Repo{{Slug: slug, Issues: []priorities.Issue{{Number: 4, Title: "t", Labels: []string{keySession}}}}}
 	ov := overview.Overview{Returned: []overview.Returned{{Repo: slug, Number: 4, Reason: "reason_permission", Needs: keySession}}}
-	got := Of(repos, ov, realLabels)
+	got := Of(repos, ov, realLabels, Options{})
 	if len(got.NeedsSession) != 1 || got.NeedsSession[0].Returned != "reason_permission" {
 		t.Fatalf("NeedsSession = %+v", got.NeedsSession)
 	}
@@ -215,7 +202,7 @@ func TestOfReturnedUnknownToPlanning(t *testing.T) {
 		{Repo: slug, Number: 3, Title: "three", URL: "u3", Reason: "r3", Needs: keySession},
 		{Repo: slug, Number: 4, Title: "four", URL: "u4", Reason: "r4", Needs: keyAction},
 	}}
-	got := Of(inPlanning, ov, realLabels)
+	got := Of(inPlanning, ov, realLabels, Options{})
 	wantNums(t, "NeedsSession", got.NeedsSession, []int{1, 3})
 	wantNums(t, "NeedsAction", got.NeedsAction, []int{2, 4})
 	three := got.NeedsSession[1]
@@ -230,36 +217,35 @@ func TestOfReturnedWithoutNeedsIsInNoStack(t *testing.T) {
 	ov := overview.Overview{Returned: []overview.Returned{
 		{Repo: slug, Number: 1, Reason: "r", Needs: ""}, {Repo: slug, Number: 2, Reason: "r", Needs: ""},
 	}}
-	got := Of(repos, ov, realLabels)
+	got := Of(repos, ov, realLabels, Options{})
 	if len(got.NeedsAction) != 0 || len(got.NeedsSession) != 0 {
 		t.Errorf("stacks = %+v, want empty", got)
 	}
 }
 
 // Production change that turns it red: dropping the blocker repo, deriving Blocked from the
-// blocker list only (the label-only case), or the blocked flag in either stack.
+// blocker list only (the label-only case), or the blocked flag of a shown item.
 func TestOfBlocked(t *testing.T) {
 	repos := []priorities.Repo{{Slug: slug, Issues: []priorities.Issue{
 		{Number: 1, Labels: []string{keySession}, BlockedBy: []priorities.Blocker{{Repo: "x/y", Issue: 8}}},
-		{Number: 2, Labels: []string{keySession, "blocked_issue"}},
-		{Number: 3, Labels: []string{}, BlockedBy: []priorities.Blocker{{Repo: slug, Issue: 9}}},
+		{Number: 2, Labels: []string{"blocked_issue"}},
+		{Number: 3, Labels: []string{}, BlockedBy: []priorities.Blocker{{Repo: "x/y", Issue: 9}}},
 		{Number: 4, Labels: []string{keySession}},
 	}}}
-	ov := overview.Overview{Questions: []overview.Question{q(3, needDecide)}}
-	got := Of(repos, ov, realLabels)
+	ov := overview.Overview{Questions: []overview.Question{q(2, needDecide), q(3, needDecide)}}
+	got := Of(repos, ov, realLabels, Options{})
 	by := map[int]InboxItem{}
 	for _, it := range append(got.NeedsAction, got.NeedsSession...) {
 		by[it.Number] = it
 	}
-	if len(by) != 4 {
-		t.Fatalf("items = %v", by)
+	if len(by) != 3 {
+		t.Fatalf("items = %v, want #2, #3 and #4", by)
 	}
-	checkBlocked(t, by[1], true, []priorities.Blocker{{Repo: "x/y", Issue: 8}})
-	checkBlocked(t, by[2], true, []priorities.Blocker{})                        // label only: never nil, never "#0"
-	checkBlocked(t, by[3], false, []priorities.Blocker{{Repo: slug, Issue: 9}}) // needs_action shows no blockade flag
+	checkBlocked(t, by[2], true, []priorities.Blocker{})                         // label only: never nil, never "#0"
+	checkBlocked(t, by[3], false, []priorities.Blocker{{Repo: "x/y", Issue: 9}}) // needs_action shows no blockade flag
 	checkBlocked(t, by[4], false, []priorities.Blocker{})
-	if want := []int{3}; !reflect.DeepEqual(nums(got.NeedsAction), want) {
-		t.Errorf("NeedsAction = %v, want %v (question + blocker)", nums(got.NeedsAction), want)
+	if got.NeedsSessionBlocked != 1 {
+		t.Errorf("NeedsSessionBlocked = %d, want 1 (#1)", got.NeedsSessionBlocked)
 	}
 }
 
@@ -272,8 +258,8 @@ func checkBlocked(t *testing.T, it InboxItem, blocked bool, by []priorities.Bloc
 
 // Production change that turns it red: returning nil slices, which encode as null.
 func TestOfEmptyListsAreNotNil(t *testing.T) {
-	got := Of(nil, overview.Overview{}, nil)
-	if got.NeedsAction == nil || got.NeedsSession == nil || got.NeedsSessionHidden == nil || got.EmptyMilestones == nil || got.Sources == nil ||
+	got := Of(nil, overview.Overview{}, nil, Options{})
+	if got.NeedsAction == nil || got.NeedsSession == nil || got.EmptyMilestones == nil || got.Sources == nil ||
 		got.Contradictions == nil || got.ContradictionsUnchecked == nil {
 		t.Fatalf("nil list: %+v", got)
 	}
@@ -281,7 +267,7 @@ func TestOfEmptyListsAreNotNil(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := `{"needs_action":[],"needs_session":[],"needs_session_hidden":[],"empty_milestones":[],"sources":[],"contradictions":[],"contradictions_unchecked":[]}`; string(b) != want {
+	if want := `{"needs_action":[],"needs_session":[],"needs_action_blocked":0,"needs_session_blocked":0,"empty_milestones":[],"sources":[],"contradictions":[],"contradictions_unchecked":[]}`; string(b) != want {
 		t.Errorf("json = %s, want %s", b, want)
 	}
 }
@@ -292,11 +278,12 @@ func TestLoadErrors(t *testing.T) {
 	t.Run("overview error", testLoadOverviewError)
 	t.Run("planning error", testLoadPlanningError)
 	t.Run("planning gets the overview", testLoadPassesOverview)
+	t.Run("options reach Of", testLoadPassesOptions)
 }
 
 func testLoadOverviewError(t *testing.T) {
 	called := false
-	got, err := Load(context.Background(), nil,
+	got, err := Load(context.Background(), nil, Options{},
 		func(context.Context) (overview.Overview, error) { return overview.Overview{}, forge.ErrNotConfigured },
 		func(context.Context, overview.Overview) ([]priorities.Repo, error) { called = true; return nil, nil })
 	if !errors.Is(err, forge.ErrNotConfigured) {
@@ -312,7 +299,7 @@ func testLoadOverviewError(t *testing.T) {
 
 func testLoadPlanningError(t *testing.T) {
 	boom := errors.New("boom")
-	got, err := Load(context.Background(), nil, okOverview,
+	got, err := Load(context.Background(), nil, Options{}, okOverview,
 		func(context.Context, overview.Overview) ([]priorities.Repo, error) { return nil, boom })
 	if !errors.Is(err, boom) {
 		t.Errorf("err = %v, want boom", err)
@@ -324,7 +311,7 @@ func testLoadPlanningError(t *testing.T) {
 
 func testLoadPassesOverview(t *testing.T) {
 	var seen overview.Overview
-	got, err := Load(context.Background(), realLabels, okOverview,
+	got, err := Load(context.Background(), realLabels, Options{}, okOverview,
 		func(_ context.Context, o overview.Overview) ([]priorities.Repo, error) { seen = o; return nil, nil })
 	if err != nil {
 		t.Fatal(err)
@@ -334,6 +321,17 @@ func testLoadPassesOverview(t *testing.T) {
 	}
 	if len(got.NeedsAction) != 1 {
 		t.Errorf("body = %+v, want the question", got)
+	}
+}
+
+func testLoadPassesOptions(t *testing.T) {
+	got, err := Load(context.Background(), realLabels, Options{Filter: Filter{Priority: Yes}}, okOverview,
+		func(context.Context, overview.Overview) ([]priorities.Repo, error) { return nil, nil })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.NeedsAction) != 0 {
+		t.Errorf("NeedsAction = %+v, want none: the question has weight 0", got.NeedsAction)
 	}
 }
 
@@ -348,7 +346,7 @@ func TestOfQuestionAndReturnedOnceWhenUnknownToPlanning(t *testing.T) {
 		Questions: []overview.Question{q(9, needDecide)},
 		Returned:  []overview.Returned{{Repo: slug, Number: 9, Reason: "r", Needs: keySession}},
 	}
-	got := Of(nil, ov, realLabels)
+	got := Of(nil, ov, realLabels, Options{})
 	if want := []int{9}; !reflect.DeepEqual(nums(got.NeedsAction), want) || len(got.NeedsSession) != 0 {
 		t.Fatalf("stacks = %+v, want #9 once in NeedsAction", got)
 	}
@@ -361,95 +359,9 @@ func TestOfQuestionAndReturnedOnceWhenUnknownToPlanning(t *testing.T) {
 // which puts the issue on a stack the status model does not give it.
 func TestOfReturnedWithoutRepoLabelsIsInNoStack(t *testing.T) {
 	ov := overview.Overview{Returned: []overview.Returned{{Repo: "other/repo", Number: 1, Reason: "r", Needs: keySession}}}
-	got := Of(nil, ov, realLabels)
+	got := Of(nil, ov, realLabels, Options{})
 	if len(got.NeedsAction) != 0 || len(got.NeedsSession) != 0 {
 		t.Errorf("stacks = %+v, want empty", got)
-	}
-}
-
-// The repos of the per-repo focus test, one per kind of focus.
-const (
-	repoRanked   = "z/ranked"
-	repoPlain    = "a/plain"
-	repoUnranked = "m/unranked"
-)
-
-func ms(nr int, desc string) priorities.Milestone {
-	return priorities.Milestone{Number: nr, Title: "m", Description: desc, Closed: []priorities.ClosedIssue{}}
-}
-
-func inMs(nr, milestone int, labels ...string) priorities.Issue {
-	is := priorities.Issue{Number: nr, BlockedBy: []priorities.Blocker{}, Labels: append([]string{}, labels...)}
-	if milestone > 0 {
-		is.Milestone = &priorities.MilestoneRef{Number: milestone, State: "open"}
-	}
-	return is
-}
-
-// Production change that turns it red: filtering needs_session on the milestones of all repos
-// together instead of per repo, keeping an issue without a milestone where the repo ranks its
-// milestones, dropping the fallback to every milestone or to every issue, filtering the
-// needs_action stack too, or not counting what the filter hides.
-func TestOfNeedsSessionFollowsMilestoneFocus(t *testing.T) {
-	cases := []struct {
-		name       string
-		milestones []priorities.Milestone
-		issues     []priorities.Issue
-		wantShown  []int
-		wantHidden []HiddenCount
-	}{
-		{
-			name:       "ranked milestones: only their issues",
-			milestones: []priorities.Milestone{ms(1, "Priority: 1"), ms(2, "no rank")},
-			issues:     []priorities.Issue{inMs(10, 1, keySession), inMs(11, 2, keySession), inMs(12, 0, keySession)},
-			wantShown:  []int{10},
-			wantHidden: []HiddenCount{{Repo: slug, Count: 2}},
-		},
-		{
-			name:       "milestones without a rank: issues of every open milestone",
-			milestones: []priorities.Milestone{ms(1, ""), ms(2, "")},
-			issues:     []priorities.Issue{inMs(10, 1, keySession), inMs(11, 2, keySession), inMs(12, 0, keySession), inMs(13, 9, keySession)},
-			wantShown:  []int{10, 11},
-			wantHidden: []HiddenCount{{Repo: slug, Count: 2}},
-		},
-		{
-			name:       "no open milestones: every issue",
-			milestones: []priorities.Milestone{},
-			issues:     []priorities.Issue{inMs(10, 0, keySession), inMs(11, 9, keySession)},
-			wantShown:  []int{10, 11},
-			wantHidden: []HiddenCount{},
-		},
-	}
-	for _, c := range cases {
-		t.Run(c.name, func(t *testing.T) {
-			got := Of([]priorities.Repo{{Slug: slug, Issues: c.issues, Milestones: c.milestones}}, overview.Overview{}, realLabels)
-			wantNums(t, "NeedsSession", got.NeedsSession, c.wantShown)
-			if !reflect.DeepEqual(got.NeedsSessionHidden, c.wantHidden) {
-				t.Errorf("NeedsSessionHidden = %+v, want %+v", got.NeedsSessionHidden, c.wantHidden)
-			}
-		})
-	}
-}
-
-// Production change that turns it red: one focus for all repos, or a hidden count not per repo
-// or not sorted by repo.
-func TestOfNeedsSessionFocusPerRepo(t *testing.T) {
-	repos := []priorities.Repo{
-		{Slug: repoRanked, Milestones: []priorities.Milestone{ms(1, "Priority: 2")},
-			Issues: []priorities.Issue{inMs(1, 1, keySession), inMs(2, 0, keySession), inMs(3, 0, keyAction)}},
-		{Slug: repoPlain, Milestones: []priorities.Milestone{},
-			Issues: []priorities.Issue{inMs(4, 0, keySession)}},
-		{Slug: repoUnranked, Milestones: []priorities.Milestone{ms(5, "")},
-			Issues: []priorities.Issue{inMs(5, 5, keySession), inMs(6, 0, keySession), inMs(7, 0, keySession)}},
-	}
-	labels := map[string]repoconfig.Labels{repoRanked: realLabels[slug], repoPlain: realLabels[slug], repoUnranked: realLabels[slug]}
-	got := Of(repos, overview.Overview{}, labels)
-	wantNums(t, "NeedsSession", got.NeedsSession, []int{4, 5, 1})
-	// The needs_action label without a milestone stays: the focus only narrows needs_session.
-	wantNums(t, "NeedsAction", got.NeedsAction, []int{3})
-	want := []HiddenCount{{Repo: repoUnranked, Count: 2}, {Repo: repoRanked, Count: 1}}
-	if !reflect.DeepEqual(got.NeedsSessionHidden, want) {
-		t.Errorf("NeedsSessionHidden = %+v, want %+v", got.NeedsSessionHidden, want)
 	}
 }
 
@@ -458,7 +370,7 @@ func assembled(ov priorities.Part[overview.Overview], pl priorities.Part[priorit
 	now := time.Date(2026, 12, 26, 8, 0, 0, 0, time.UTC)
 	in := []priorities.RepoInput{{Slug: slug, Wanted: true, Overview: ov, Planning: pl}}
 	repos, o, _ := priorities.Assemble(now, priorities.ForInbox, priorities.DefaultStaleAfter, in)
-	return Of(repos, o, realLabels)
+	return Of(repos, o, realLabels, Options{})
 }
 
 // Production change that turns it red: Assemble passing a planning without overview to Of,
@@ -491,7 +403,7 @@ func TestOfCopiesQuestionIDOptionsAndConfirm(t *testing.T) {
 		{Repo: slug, Number: 1, ID: 501, Options: [][]string{{"Red", "Blue"}}},
 		{Repo: slug, Number: 2, ID: 502, Options: [][]string{}, Rights: &overview.Rights{SHA: "abc123", PR: 12}},
 	}}
-	got := Of(nil, ov, realLabels)
+	got := Of(nil, ov, realLabels, Options{})
 	by := map[int]InboxItem{}
 	for _, it := range got.NeedsAction {
 		by[it.Number] = it
@@ -502,5 +414,183 @@ func TestOfCopiesQuestionIDOptionsAndConfirm(t *testing.T) {
 	}
 	if two.QuestionID != 502 || len(two.Options) != 0 || two.Confirm == nil || *two.Confirm != (InboxConfirm{SHA: "abc123", PR: 12}) {
 		t.Errorf("#2 = %+v (confirm %v), want id 502, confirm abc123/12", two, two.Confirm)
+	}
+}
+
+// today is the date the tests of the check_on rule run on.
+const today = "2027-01-02"
+
+func inMs(nr, milestone int, labels ...string) priorities.Issue {
+	is := priorities.Issue{Number: nr, BlockedBy: []priorities.Blocker{}, Labels: append([]string{}, labels...)}
+	if milestone > 0 {
+		is.Milestone = &priorities.MilestoneRef{Number: milestone, State: "open"}
+	}
+	return is
+}
+
+// ofOne runs Of over the planning issues of one repo with opt.
+func ofOne(ov overview.Overview, opt Options, issues ...priorities.Issue) InboxBody {
+	return Of([]priorities.Repo{{Slug: slug, Issues: issues}}, ov, realLabels, opt)
+}
+
+// Production change that turns it red: listing a needs_action issue with a block label, or not
+// counting it, or hiding the same issue without the label.
+func TestNeedsActionBlockedIsHiddenAndCounted(t *testing.T) {
+	for _, label := range []string{"blocked_issue", "blocked_external"} {
+		t.Run(label, func(t *testing.T) {
+			got := ofOne(overview.Overview{}, Options{Today: today}, inMs(1, 0, keyAction, label), inMs(2, 0, keyAction))
+			wantNums(t, "NeedsAction", got.NeedsAction, []int{2})
+			if got.NeedsActionBlocked != 1 || got.NeedsSessionBlocked != 0 {
+				t.Errorf("blocked counts = %d/%d, want 1/0", got.NeedsActionBlocked, got.NeedsSessionBlocked)
+			}
+		})
+	}
+}
+
+// Production change that turns it red: listing a blocked needs_session issue, reading only the
+// label (the open blocker case), or counting it under the other stack.
+func TestNeedsSessionBlockedByLabelOrBlockerIsHidden(t *testing.T) {
+	blocker := inMs(3, 0, keySession)
+	blocker.BlockedBy = []priorities.Blocker{{Repo: "x/y", Issue: 8}}
+	got := ofOne(overview.Overview{}, Options{Today: today},
+		inMs(1, 0, keySession, "blocked_issue"), inMs(2, 0, keySession, "blocked_external"), blocker, inMs(4, 0, keySession))
+	wantNums(t, "NeedsSession", got.NeedsSession, []int{4})
+	if got.NeedsSessionBlocked != 3 || got.NeedsActionBlocked != 0 {
+		t.Errorf("blocked counts = %d/%d, want 0/3", got.NeedsActionBlocked, got.NeedsSessionBlocked)
+	}
+}
+
+// Production change that turns it red: hiding an open question because its issue carries a
+// block label.
+func TestOpenQuestionOnBlockedIssueStays(t *testing.T) {
+	ov := overview.Overview{Questions: []overview.Question{q(1, needDo)}}
+	got := ofOne(ov, Options{Today: today}, inMs(1, 0, "blocked_external"))
+	wantNums(t, "NeedsAction", got.NeedsAction, []int{1})
+	if !got.NeedsAction[0].Blocked || got.NeedsActionBlocked != 0 {
+		t.Errorf("item = %+v, count %d: want shown, blocked, not counted", got.NeedsAction[0], got.NeedsActionBlocked)
+	}
+}
+
+// Production change that turns it red: hiding a needs_action issue for an open blocker alone.
+func TestNeedsActionWithOnlyOpenBlockerStays(t *testing.T) {
+	is := inMs(1, 0, keyAction)
+	is.BlockedBy = []priorities.Blocker{{Repo: "x/y", Issue: 8}}
+	got := ofOne(overview.Overview{}, Options{Today: today}, is)
+	wantNums(t, "NeedsAction", got.NeedsAction, []int{1})
+	if got.NeedsActionBlocked != 0 {
+		t.Errorf("NeedsActionBlocked = %d, want 0", got.NeedsActionBlocked)
+	}
+}
+
+// Production change that turns it red: ignoring the wait date, comparing the wrong way round,
+// showing on the day before, or letting the until form count as now.
+func TestCheckOnReachedShowsIssue(t *testing.T) {
+	cases := []struct {
+		name  string
+		wait  *priorities.Wait
+		shown bool
+	}{
+		{"check_on yesterday", &priorities.Wait{Form: "check_on", Date: "2027-01-01"}, true},
+		{"check_on today", &priorities.Wait{Form: "check_on", Date: today}, true},
+		{"check_on tomorrow", &priorities.Wait{Form: "check_on", Date: "2027-01-03"}, false},
+		{"until yesterday", &priorities.Wait{Form: "until", Date: "2027-01-01"}, false},
+		{"no wait date", nil, false},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			is := inMs(1, 0, keyAction, "blocked_external")
+			is.Wait = c.wait
+			got := ofOne(overview.Overview{}, Options{Today: today}, is)
+			if shown := len(got.NeedsAction) == 1; shown != c.shown || got.NeedsActionBlocked != b2i(!c.shown) {
+				t.Errorf("shown %v, counted %d; want shown %v", shown, got.NeedsActionBlocked, c.shown)
+			}
+		})
+	}
+}
+
+// Production change that turns it red: sorting by kind of question first, reversing the weight,
+// dropping the repo or number key, or sorting one stack another way.
+func TestBothStacksSortByPrioWeightAcrossRepos(t *testing.T) {
+	const other = "a/z"
+	weighted := func(nr int, w float64, labels ...string) priorities.Issue {
+		is := inMs(nr, 0, labels...)
+		is.PrioWeight = w
+		return is
+	}
+	repos := []priorities.Repo{
+		{Slug: slug, Issues: []priorities.Issue{weighted(1, 5), weighted(2, 9), weighted(11, 5, keySession), weighted(12, 9, keySession)}},
+		{Slug: other, Issues: []priorities.Issue{weighted(3, 2), weighted(4, 5), weighted(13, 2, keySession), weighted(14, 5, keySession)}},
+	}
+	ov := overview.Overview{Questions: []overview.Question{
+		q(1, needDecide), q(2, needDo), {Repo: other, Number: 3, Need: needDecide}, {Repo: other, Number: 4, Need: needDo},
+	}}
+	labels := map[string]repoconfig.Labels{slug: realLabels[slug], other: realLabels[slug]}
+	got := Of(repos, ov, labels, Options{Today: today})
+	// Weight 9, then weight 5 with a/z before o/r, then weight 2; the kind of question plays no part.
+	wantNums(t, "NeedsAction", got.NeedsAction, []int{2, 4, 1, 3})
+	wantNums(t, "NeedsSession", got.NeedsSession, []int{12, 14, 11, 13})
+}
+
+// Production change that turns it red: a filter that reads the wrong field, applies to one stack
+// only, lets a filtered issue count as blocked, or inverts yes and no.
+func TestFilterMilestoneAndPriority(t *testing.T) {
+	withWeight := func(is priorities.Issue) priorities.Issue { is.PrioWeight = 3; return is }
+	issues := []priorities.Issue{
+		withWeight(inMs(1, 7, keyAction)), inMs(2, 0, keyAction),
+		withWeight(inMs(3, 7, keyAction, "blocked_issue")), inMs(4, 0, keyAction, "blocked_issue"),
+		withWeight(inMs(11, 7, keySession)), inMs(12, 0, keySession),
+		withWeight(inMs(13, 7, keySession, "blocked_issue")), inMs(14, 0, keySession, "blocked_issue"),
+	}
+	cases := []struct {
+		name            string
+		filter          Filter
+		action, session []int
+		blocked         int // per stack
+	}{
+		{"any", Filter{}, []int{1, 2}, []int{11, 12}, 2},
+		{"milestone yes", Filter{Milestone: Yes}, []int{1}, []int{11}, 1},
+		{"milestone no", Filter{Milestone: No}, []int{2}, []int{12}, 1},
+		{"priority yes", Filter{Priority: Yes}, []int{1}, []int{11}, 1},
+		{"priority no", Filter{Priority: No}, []int{2}, []int{12}, 1},
+		{"milestone yes, priority no", Filter{Milestone: Yes, Priority: No}, []int{}, []int{}, 0},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			got := ofOne(overview.Overview{}, Options{Today: today, Filter: c.filter}, issues...)
+			wantNums(t, "NeedsAction", got.NeedsAction, c.action)
+			wantNums(t, "NeedsSession", got.NeedsSession, c.session)
+			if got.NeedsActionBlocked != c.blocked || got.NeedsSessionBlocked != c.blocked {
+				t.Errorf("blocked counts = %d/%d, want %d each", got.NeedsActionBlocked, got.NeedsSessionBlocked, c.blocked)
+			}
+		})
+	}
+}
+
+// Production change that turns it red: leaving HasMilestone off the item, or setting it for an
+// issue only the overview knows.
+func TestItemCarriesHasMilestone(t *testing.T) {
+	ov := overview.Overview{Questions: []overview.Question{q(1, needDo), q(9, needDo)}}
+	got := ofOne(ov, Options{Today: today}, inMs(1, 7), inMs(2, 0, keyAction))
+	by := map[int]bool{}
+	for _, it := range got.NeedsAction {
+		by[it.Number] = it.HasMilestone
+	}
+	if want := map[int]bool{1: true, 2: false, 9: false}; !reflect.DeepEqual(by, want) {
+		t.Errorf("HasMilestone = %v, want %v", by, want)
+	}
+}
+
+// Production change that turns it red: accepting another value than yes or no, or mapping them
+// the wrong way round.
+func TestParseTri(t *testing.T) {
+	for in, want := range map[string]Tri{"": Any, "yes": Yes, "no": No} {
+		if got, err := ParseTri(in); err != nil || got != want {
+			t.Errorf("ParseTri(%q) = %v, %v; want %v", in, got, err, want)
+		}
+	}
+	for _, in := range []string{"Yes", "any", "1", " no"} {
+		if _, err := ParseTri(in); err == nil {
+			t.Errorf("ParseTri(%q) = nil error, want one", in)
+		}
 	}
 }

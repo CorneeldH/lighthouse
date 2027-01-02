@@ -30,6 +30,7 @@ const item: InboxItem = {
   answer_url: 'https://github.com/o/r/issues/7#reply',
   returned: '',
   blocked: false,
+  has_milestone: false,
   blocked_by: [],
   prio_weight: 0,
   options: [['A', 'B']],

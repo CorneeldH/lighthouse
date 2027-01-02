@@ -58,18 +58,6 @@ const SESSION_EMPTY: EmptyText = {
   next: 'An issue that waits for a design or planning session with you appears here.',
 }
 
-// What the empty Needs session stack says when every issue it has falls outside the milestone focus.
-const OUTSIDE: EmptyText = {
-  what: 'Nothing needs a session in the milestones in focus.',
-  next: 'Give a milestone a priority, or put the issue in a prioritised milestone, to see it here.',
-}
-
-// The line under Needs session that counts what the milestone focus leaves out.
-function outsideNote(n: number): string | undefined {
-  if (n === 0) return undefined
-  return `${n} more outside the milestone focus: a repo with prioritised milestones shows only theirs, a repo with milestones but no priority only issues in a milestone.`
-}
-
 // The text of an empty stack before its own: none when every requested repo is ready and current.
 function sharedEmpty(data: InboxData | undefined, selected: ReadonlySet<string>): EmptyText | undefined {
   const sources = data?.sources ?? []
@@ -78,13 +66,12 @@ function sharedEmpty(data: InboxData | undefined, selected: ReadonlySet<string>)
   return sourcesSettled(sources, selected) ? undefined : PENDING
 }
 
-// The empty texts of both stacks. A filter makes the stack point at the filter, the milestone focus
-// of Needs session says more than that: the selected repos do have issues, outside the focus.
-function emptyTexts(data: InboxData | undefined, selected: ReadonlySet<string>, filtering: boolean, outside: number): { action: EmptyText; session: EmptyText } {
+// The empty texts of both stacks. A filter makes the stack point at the filter.
+function emptyTexts(data: InboxData | undefined, selected: ReadonlySet<string>, filtering: boolean): { action: EmptyText; session: EmptyText } {
   const shared = sharedEmpty(data, selected)
   if (shared !== undefined) return { action: shared, session: shared }
   const own = filtering ? FILTERED : undefined
-  return { action: own ?? ACTION_EMPTY, session: outside > 0 ? OUTSIDE : (own ?? SESSION_EMPTY) }
+  return { action: own ?? ACTION_EMPTY, session: own ?? SESSION_EMPTY }
 }
 
 // The findings and unchecked lines of the repos read; a null list is an empty one.
@@ -105,14 +92,13 @@ export function inboxView(data: InboxData | undefined, off: ReadonlySet<string>)
   const selected = new Set(repos.filter((r) => !off.has(r)))
   const filtering = selected.size < repos.length
   const keep = (items: InboxItem[] | undefined) => (items && filtering ? items.filter((i) => selected.has(i.repo)) : items)
-  const outside = (data?.needs_session_hidden ?? []).filter((h) => selected.has(h.repo)).reduce((n, h) => n + h.count, 0)
-  const empty = emptyTexts(data, selected, filtering, outside)
+  const empty = emptyTexts(data, selected, filtering)
   return {
     repos,
     selected,
     filter: repos.length > 1 || filtering,
     action: { items: keep(data?.needs_action), empty: empty.action },
-    session: { items: keep(data?.needs_session), empty: empty.session, note: outsideNote(outside) },
+    session: { items: keep(data?.needs_session), empty: empty.session },
     contradictions: contradictionsView(data, selected),
   }
 }

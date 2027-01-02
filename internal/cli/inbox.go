@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"io"
-	"strings"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -14,6 +13,7 @@ import (
 	"github.com/CorneeldH/lighthouse/internal/overview"
 	"github.com/CorneeldH/lighthouse/internal/priorities"
 	"github.com/CorneeldH/lighthouse/internal/repoconfig"
+	"github.com/CorneeldH/lighthouse/internal/waitdate"
 )
 
 func newInboxCommand(env overviewEnv) *cobra.Command {
@@ -53,7 +53,7 @@ func loadInbox(ctx context.Context, served serveForge) (inbox.InboxBody, error) 
 	repos := served.sources
 	srcs, _ := prioritySources(repos)
 	at := time.Now().UTC()
-	body, err := inbox.Load(ctx, inboxLabels(repos),
+	body, err := inbox.Load(ctx, inboxLabels(repos), inbox.Options{Today: waitdate.Today(at, time.Local)},
 		func(ctx context.Context) (overview.Overview, error) { return overview.BuildAll(ctx, repos) },
 		func(ctx context.Context, ov overview.Overview) ([]priorities.Repo, error) {
 			return priorities.Build(ctx, srcs, ov)
@@ -89,16 +89,12 @@ func withContradictions(ctx context.Context, served serveForge, body inbox.Inbox
 }
 
 // writeInbox prints each group under a heading with its count, one line per issue, and
-// "no items" for an empty stack; under Needs session one line with the repos whose
-// needs_session issues fall outside their milestone focus, when there are any.
+// "no items" for an empty stack.
 func writeInbox(out io.Writer, body inbox.InboxBody) error {
 	if err := writeStack(out, "Needs action", body.NeedsAction); err != nil {
 		return err
 	}
 	if err := writeStack(out, "Needs session", body.NeedsSession); err != nil {
-		return err
-	}
-	if err := writeHidden(out, body.NeedsSessionHidden); err != nil {
 		return err
 	}
 	if err := writeMilestones(out, body.EmptyMilestones); err != nil {
@@ -117,20 +113,6 @@ func writeContradictionsStack(out io.Writer, findings []contradiction.Finding, u
 		}
 	}
 	return writeContradictions(out, contradiction.Result{Findings: findings, Unchecked: unchecked}, false)
-}
-
-// writeHidden prints one line with the repos whose needs_session issues the milestone focus
-// left out; nothing when there are none.
-func writeHidden(out io.Writer, hidden []inbox.HiddenCount) error {
-	if len(hidden) == 0 {
-		return nil
-	}
-	parts := make([]string, 0, len(hidden))
-	for _, h := range hidden {
-		parts = append(parts, fmt.Sprintf("%s (%d)", h.Repo, h.Count))
-	}
-	_, err := fmt.Fprintln(out, "not shown, outside the milestone focus: "+strings.Join(parts, ", "))
-	return err
 }
 
 // writeMilestones prints the open milestones without an open issue: one line each, then its

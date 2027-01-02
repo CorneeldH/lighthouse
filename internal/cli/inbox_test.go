@@ -42,17 +42,17 @@ const (
 	inboxBlockedNr   = 9
 	inboxMilestoneNr = 5
 	inboxClosedNr    = 10 // the open issue in a closed milestone of inboxFake.contradict
+	inboxSessionNr   = 11
 )
 
-// inboxFake is a forge with an open question on 7, a returned needs_action issue on 8 and a
-// blocked needs_session issue on 9, and milestone #5 (Open 0, Done 1) served by Planning; empty
+// inboxFake is a forge with an open question on 7, a returned needs_action issue on 8, a
+// blocked needs_session issue on 9 (counted, not listed) and an unblocked one on 11, and milestone #5 (Open 0, Done 1) served by Planning; empty
 // serves no issue at all. overviewErr fails the issue
 // list, planningErr only the planning.
 type inboxFake struct {
 	forge.Forge
 	empty       bool
 	contradict  bool // an open issue in a closed milestone, a finding of the stack Contradictions
-	ranked      bool // a ranked milestone, so the needs_session issue without one falls outside the focus
 	overviewErr error
 	planningErr error
 }
@@ -71,6 +71,7 @@ func (f *inboxFake) OpenIssues(context.Context) ([]forge.Issue, error) {
 		{Number: inboxQuestionNr, Title: "Pick one", URL: "https://h/7", Comments: 1},
 		{Number: inboxReturnedNr, Title: "Too big", URL: "https://h/8", Comments: 1, Labels: []string{l.NeedsAction}},
 		{Number: inboxBlockedNr, Title: "Blocked work", URL: "https://h/9", Labels: []string{l.NeedsSession}},
+		{Number: inboxSessionNr, Title: "Shape it", URL: "https://h/11", Labels: []string{l.NeedsSession}},
 	}, nil
 }
 
@@ -90,24 +91,19 @@ func (f *inboxFake) Planning(context.Context) (forge.Planning, error) {
 		return forge.Planning{}, nil
 	}
 	l := repoconfig.DefaultLabels()
-	// Milestone #5 is open, unranked and has no open issue; the blocked issue 9 sits in it, so it
-	// stays in the focus until a ranked milestone is added.
+	// Milestone #5 is open, unranked and has no open issue; the blocked issue 9 sits in it.
 	empty := forge.MilestoneCount{
 		Milestone: forge.Milestone{Number: inboxMilestoneNr, Title: "Pad B", URL: "https://h/m/5", State: "open",
 			Description: "### Definition of Done\n- [ ] HR chain runs"},
 		Open: 0, Done: 1, Closed: []forge.ClosedIssue{{Number: 1}},
 	}
 	milestones := []forge.MilestoneCount{empty}
-	if f.ranked {
-		milestones = append(milestones, forge.MilestoneCount{
-			Milestone: forge.Milestone{Number: 1, Title: "Now", State: "open", Description: "Priority: 1"},
-			Closed:    []forge.ClosedIssue{}})
-	}
 	issues := []forge.PlanIssue{
 		{Number: inboxReturnedNr, Title: "Too big", URL: "https://h/8", Labels: []string{l.NeedsAction}},
 		{Number: inboxBlockedNr, Title: "Blocked work", URL: "https://h/9", Labels: []string{l.NeedsSession},
 			Milestone: &forge.Milestone{Number: inboxMilestoneNr, Title: "Pad B", State: "open"},
 			BlockedBy: []forge.Blocker{{Repo: inboxSlug, Issue: 3, State: "OPEN"}}},
+		{Number: inboxSessionNr, Title: "Shape it", URL: "https://h/11", Labels: []string{l.NeedsSession}},
 	}
 	if f.contradict {
 		issues = append(issues, forge.PlanIssue{Number: inboxClosedNr, Title: "Old", URL: "https://h/10",
@@ -152,7 +148,7 @@ func TestInboxCommandText(t *testing.T) {
 			"o/r#7 Pick one ? A of B?\n" +
 			"o/r#8 Too big returned: too big\n" +
 			"Needs session (1)\n" +
-			"o/r#9 Blocked work\n" +
+			"o/r#11 Shape it\n" +
 			"Milestones without open issues (1)\n" +
 			"o/r milestone #5 Pad B https://h/m/5\n" +
 			"  - HR chain runs\n" + inboxNoBoard},
@@ -161,22 +157,13 @@ func TestInboxCommandText(t *testing.T) {
 			"o/r#7 Pick one ? A of B?\n" +
 			"o/r#8 Too big returned: too big\n" +
 			"Needs session (1)\n" +
-			"o/r#9 Blocked work\n" +
+			"o/r#11 Shape it\n" +
 			"Milestones without open issues (1)\n" +
 			"o/r milestone #5 Pad B https://h/m/5\n" +
 			"  - HR chain runs\n" +
 			"Contradictions (1)\n" +
 			"#10  closed-milestone  Open issue in een gesloten milestone.\n" +
 			"       herstel: lighthouse forge issue edit 10 --milestone <open milestone>\n" + inboxNoBoard},
-		{"outside the milestone focus", &inboxFake{ranked: true}, "Needs action (2)\n" +
-			"o/r#7 Pick one ? A of B?\n" +
-			"o/r#8 Too big returned: too big\n" +
-			"Needs session (0)\n" +
-			"no items\n" +
-			"not shown, outside the milestone focus: o/r (1)\n" +
-			"Milestones without open issues (1)\n" +
-			"o/r milestone #5 Pad B https://h/m/5\n" +
-			"  - HR chain runs\n" + inboxNoBoard},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

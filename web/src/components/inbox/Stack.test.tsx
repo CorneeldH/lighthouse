@@ -38,13 +38,13 @@ const reply = (body: unknown, status = 200) =>
 type Source = { slug: string; state: 'off' | 'failed' | 'loading' | 'ready'; refreshing: boolean; built_at?: string; error?: string }
 type Role = { ok: boolean; login: string; reason: string }
 type Finding = { rule: string; issue: number; repo: string; reason: string; fix: string }
-type Body = { answer_role?: Role; contradictions?: Finding[] | null; contradictions_unchecked?: Array<{ repo: string; rule: string; reason: string }> | null; needs_action: Array<{ repo: string }>; needs_session: Array<{ repo: string }>; needs_session_hidden?: Array<{ repo: string }>; sources?: Source[] }
+type Body = { answer_role?: Role; contradictions?: Finding[] | null; contradictions_unchecked?: Array<{ repo: string; rule: string; reason: string }> | null; needs_action: Array<{ repo: string }>; needs_session: Array<{ repo: string }>; sources?: Source[] }
 
 // Answers as the server does: `sources` names every repo (by default every repo of the items,
 // ready), and a repo in ?hidden= is `off` and left out of the items.
 function answer(body: Body, url: string): Body {
   const hidden = new Set(new URL(url, 'http://x').searchParams.get('hidden')?.split(',') ?? [])
-  const repos = [...body.needs_action, ...body.needs_session, ...(body.needs_session_hidden ?? [])].map((i) => i.repo)
+  const repos = [...body.needs_action, ...body.needs_session].map((i) => i.repo)
   const sources = body.sources ?? [...new Set(repos)].sort().map((slug): Source => ({ slug, state: 'ready', refreshing: false }))
   const keep = <T extends { repo: string }>(items: T[] | undefined) => items?.filter((i) => !hidden.has(i.repo))
   return {
@@ -52,7 +52,6 @@ function answer(body: Body, url: string): Body {
     contradictions_unchecked: body.contradictions_unchecked,
     needs_action: keep(body.needs_action) ?? [],
     needs_session: keep(body.needs_session) ?? [],
-    needs_session_hidden: keep(body.needs_session_hidden),
     sources: sources.map((s) => (hidden.has(s.slug) ? { slug: s.slug, state: 'off', refreshing: false } : s)),
     answer_role: body.answer_role,
   }
@@ -410,118 +409,52 @@ describe('InboxTab', () => {
   })
 })
 
-describe('Needs session outside the milestone focus', () => {
-  const session = (repo: string, number: number, title: string) => ({ ...base, repo, number, title })
+describe('Contradictions', () => {
+  const f = { rule: 'blocker-open', issue: 9, repo: 'o/r', reason: 'De blocker is dicht.', fix: 'lighthouse unblock 9' }
 
-  it('counts what the focus leaves out under the stack', async () => {
-    stubInbox({ needs_action: [], needs_session: [session('o/a', 1, 'In focus')], needs_session_hidden: [{ repo: 'o/a', count: 4 }] })
+  it('shows a finding with its issue, rule, reason and a copyable fix, as the third panel next to Needs session', async () => {
+    stubInbox({ needs_action: [], needs_session: [{ ...base }], contradictions: [f] })
     renderStacks()
     await loaded()
-    expect(within(region(SESSION)).getByText(/^4 more outside the milestone focus/)).toBeTruthy()
-    expect(within(region(SESSION)).getByTitle('1 item')).toBeTruthy()
+    const stack = region(/^Contradictions$/)
+    expect(within(stack).getByRole('link', { name: 'o/r#9' })).toBeTruthy()
+    expect(within(stack).getByText('blocker-open')).toBeTruthy()
+    expect(within(stack).getByText('De blocker is dicht.')).toBeTruthy()
+    expect(within(stack).getByText('lighthouse unblock 9').tagName).toBe('CODE')
+    expect(within(stack).getByRole('button', { name: 'Copy command' })).toBeTruthy()
   })
 
-  it('shows no note when nothing is left out', async () => {
-    stubInbox({ needs_action: [], needs_session: [session('o/a', 1, 'In focus')], needs_session_hidden: [] })
+  it('shows no code block for a finding without a fix', async () => {
+    stubInbox({ needs_action: [], needs_session: [{ ...base }], contradictions: [{ ...f, fix: '' }] })
     renderStacks()
     await loaded()
-    expect(within(region(SESSION)).queryByText(/outside the milestone focus/)).toBeNull()
+    const stack = region(/^Contradictions$/)
+    expect(within(stack).queryByRole('button', { name: 'Copy command' })).toBeNull()
+    expect(stack.querySelector('code')).toBeNull()
   })
 
-  it('[UI-16] a stack the focus emptied says so, never that nothing needs a session', async () => {
-    stubInbox({ needs_action: [], needs_session: [], needs_session_hidden: [{ repo: 'o/a', count: 2 }] })
+  it('renders nothing without findings, also with null arrays', async () => {
+    stubInbox({ needs_action: [], needs_session: [], contradictions: null, contradictions_unchecked: null })
     renderStacks()
     await loaded()
-    expectEmptyState(region(SESSION), { what: /milestones in focus/, next: /priority/ })
-    expect(region(SESSION).textContent).not.toMatch(/^Nothing needs a session\.$/m)
+    expect(screen.queryByRole('region', { name: /^Contradictions$/ })).toBeNull()
+    expect(screen.queryByText(/niet gecontroleerd/)).toBeNull()
   })
 
-  it('the repo filter offers a repo with only hidden issues and leaves its count out when off', async () => {
-    stubInbox({
-      needs_action: [],
-      needs_session: [session('o/a', 1, 'A')],
-      needs_session_hidden: [
-        { repo: 'o/a', count: 1 },
-        { repo: 'o/b', count: 3 },
-      ],
-    })
+  it('shows an unchecked rule as a line without a stack', async () => {
+    stubInbox({ needs_action: [], needs_session: [{ ...base }], contradictions_unchecked: [{ repo: 'o/r', rule: 'blocker-open', reason: 'forge onbereikbaar' }] })
     renderStacks()
     await loaded()
-    expect(within(region(SESSION)).getByText(/^4 more/)).toBeTruthy()
-    fireEvent.click(within(screen.getByRole('group', { name: 'Repos' })).getByRole('button', { name: 'o/b' }))
-    expect(within(region(SESSION)).getByText(/^1 more/)).toBeTruthy()
+    expect(screen.getByText(/niet gecontroleerd: blocker-open — forge onbereikbaar/)).toBeTruthy()
+    expect(screen.queryByRole('region', { name: /^Contradictions$/ })).toBeNull()
   })
 
-  it('the only repo, stored as hidden, keeps its chip so it can be switched back on', async () => {
+  it('hides the findings of a repo that is switched off', async () => {
+    stubInbox({ needs_action: [{ ...base, repo: 'o/a' }, { ...base, repo: 'o/b' }], needs_session: [], contradictions: [{ ...f, repo: 'o/a' }] })
     localStorage.setItem('lighthouse.repos', JSON.stringify({ hidden: ['o/a'] }))
-    stubInbox({ needs_action: [], needs_session: [], needs_session_hidden: [{ repo: 'o/a', count: 2 }] })
     renderStacks()
     await loaded()
-    fireEvent.click(within(screen.getByRole('group', { name: 'Repos' })).getByRole('button', { name: 'o/a' }))
-    expect(await within(region(SESSION)).findByText(/^2 more outside the milestone focus/)).toBeTruthy()
-    expectEmptyState(region(SESSION), { what: /milestones in focus/, next: /priority/ })
-  })
-
-  it('[UI-16] a selected repo with only issues outside the focus gets the focus text, not the filter text', async () => {
-    stubInbox({
-      needs_action: [],
-      needs_session: [session('o/b', 2, 'B')],
-      needs_session_hidden: [{ repo: 'o/a', count: 3 }],
-    })
-    renderStacks()
-    await loaded()
-    fireEvent.click(within(screen.getByRole('group', { name: 'Repos' })).getByRole('button', { name: 'o/b' }))
-    expectEmptyState(region(SESSION), { what: /milestones in focus/, next: /priority/ })
-    expect(region(SESSION).textContent).not.toMatch(/Nothing in the selected repos/)
-  })
-
-  describe('Contradictions', () => {
-    const f = { rule: 'blocker-open', issue: 9, repo: 'o/r', reason: 'De blocker is dicht.', fix: 'lighthouse unblock 9' }
-
-    it('shows a finding with its issue, rule, reason and a copyable fix, as the third panel next to Needs session', async () => {
-      stubInbox({ needs_action: [], needs_session: [{ ...base }], contradictions: [f] })
-      renderStacks()
-      await loaded()
-      const stack = region(/^Contradictions$/)
-      expect(within(stack).getByRole('link', { name: 'o/r#9' })).toBeTruthy()
-      expect(within(stack).getByText('blocker-open')).toBeTruthy()
-      expect(within(stack).getByText('De blocker is dicht.')).toBeTruthy()
-      expect(within(stack).getByText('lighthouse unblock 9').tagName).toBe('CODE')
-      expect(within(stack).getByRole('button', { name: 'Copy command' })).toBeTruthy()
-    })
-
-    it('shows no code block for a finding without a fix', async () => {
-      stubInbox({ needs_action: [], needs_session: [{ ...base }], contradictions: [{ ...f, fix: '' }] })
-      renderStacks()
-      await loaded()
-      const stack = region(/^Contradictions$/)
-      expect(within(stack).queryByRole('button', { name: 'Copy command' })).toBeNull()
-      expect(stack.querySelector('code')).toBeNull()
-    })
-
-    it('renders nothing without findings, also with null arrays', async () => {
-      stubInbox({ needs_action: [], needs_session: [], contradictions: null, contradictions_unchecked: null })
-      renderStacks()
-      await loaded()
-      expect(screen.queryByRole('region', { name: /^Contradictions$/ })).toBeNull()
-      expect(screen.queryByText(/niet gecontroleerd/)).toBeNull()
-    })
-
-    it('shows an unchecked rule as a line without a stack', async () => {
-      stubInbox({ needs_action: [], needs_session: [{ ...base }], contradictions_unchecked: [{ repo: 'o/r', rule: 'blocker-open', reason: 'forge onbereikbaar' }] })
-      renderStacks()
-      await loaded()
-      expect(screen.getByText(/niet gecontroleerd: blocker-open — forge onbereikbaar/)).toBeTruthy()
-      expect(screen.queryByRole('region', { name: /^Contradictions$/ })).toBeNull()
-    })
-
-    it('hides the findings of a repo that is switched off', async () => {
-      stubInbox({ needs_action: [{ ...base, repo: 'o/a' }, { ...base, repo: 'o/b' }], needs_session: [], contradictions: [{ ...f, repo: 'o/a' }] })
-      localStorage.setItem('lighthouse.repos', JSON.stringify({ hidden: ['o/a'] }))
-      renderStacks()
-      await loaded()
-      expect(screen.queryByRole('region', { name: /^Contradictions$/ })).toBeNull()
-    })
+    expect(screen.queryByRole('region', { name: /^Contradictions$/ })).toBeNull()
   })
 })
 

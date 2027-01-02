@@ -9,7 +9,8 @@ function data(over: Partial<InboxData>): InboxData {
   return {
     needs_action: [],
     needs_session: [],
-    needs_session_hidden: [],
+    needs_action_blocked: 0,
+    needs_session_blocked: 0,
     contradictions: [],
     contradictions_unchecked: [],
     sources: [
