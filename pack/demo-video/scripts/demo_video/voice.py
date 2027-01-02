@@ -35,7 +35,11 @@ CREDITS_PER_CHAR = (0.5, 1.0)
 SILENT_STATE = "silent-no-key"
 # A failure that is the engine's own verdict (exit 1); every other failure means ElevenLabs
 # could not be used (exit 3: could not be run).
-REJECTED_KINDS = ("model", "keyfile")
+REJECTED_KINDS = ("model", "keyfile", "voicename")
+BART_ID = "gCJROUe9eMZaWlhNj1z0"
+BART_NAME = "Bart"
+VOICES_PAGE_SIZE = 100
+MAX_CANDIDATES = 20
 NO_CHAR_TIMES = "geen tijden per teken van ElevenLabs: ondertitels verdeeld naar lengte"
 
 _KEY_LINE = re.compile(rf"^\s*(?:export\s+)?{KEY_VARIABLE}\s*=\s*(.*?)\s*$")
@@ -50,6 +54,109 @@ class VoiceError(Exception):
         super().__init__(message)
         self.kind = kind
         self.message = message
+
+
+@dataclass(frozen=True)
+class Voice:
+    """A voice of the ElevenLabs account: its ID, and the name and kind when they are known."""
+
+    voice_id: str
+    name: str | None
+    category: str | None
+
+
+def list_voices(client: httpx.Client, key: str, *, search: str | None = None) -> list[Voice]:
+    """The voices of the account, page by page; `search` narrows them on the API side."""
+    voices: list[Voice] = []
+    token: str | None = None
+    while True:
+        params: dict[str, str | int] = {"page_size": VOICES_PAGE_SIZE}
+        if search:
+            params["search"] = search
+        if token:
+            params["next_page_token"] = token
+        try:
+            response = client.get("/v2/voices", params=params, headers={"xi-api-key": key})
+        except httpx.TransportError:
+            raise VoiceError(
+                "unavailable",
+                "ElevenLabs is niet bereikbaar of overbelast; probeer het later opnieuw, of gebruik --silent",
+            ) from None
+        if response.status_code == 401 and "missing_permissions" in _body_text(response):  # noqa: PLR2004
+            raise VoiceError(
+                "permission",
+                "de sleutel mag stemmen niet opvragen (401, missing_permissions); geef hem het recht voices_read, of zet de ID van de stem in demo_video.voice_id",
+            )
+        stop = _failure(response.status_code)
+        if stop:
+            raise stop
+        if response.status_code >= 400:  # noqa: PLR2004
+            raise VoiceError("request", f"ElevenLabs weigerde het verzoek ({response.status_code})")
+        try:
+            data = response.json()
+            for raw in data["voices"]:
+                voices.append(Voice(raw["voice_id"], raw.get("name"), raw.get("category")))
+            more = bool(data.get("has_more"))
+            token = data.get("next_page_token")
+        except (ValueError, KeyError, TypeError, AttributeError):
+            raise VoiceError(
+                "request", "het antwoord van ElevenLabs bevat geen bruikbare lijst met stemmen"
+            ) from None
+        if not (more and token):
+            return voices
+
+
+def _body_text(response: httpx.Response) -> str:
+    try:
+        return str(response.json())
+    except ValueError:
+        return response.text
+
+
+_VOICE_ID = re.compile(r"[A-Za-z0-9]{20}")
+
+
+def needs_lookup(choice: str) -> bool:
+    """True when `choice` is a name to look up: neither Bart nor an ID of 20 characters."""
+    choice = choice.strip()
+    return choice.lower() != BART_NAME.lower() and not _VOICE_ID.fullmatch(choice)
+
+
+def _describe(found: Voice) -> str:
+    return f"{found.name} ({found.category or 'onbekend'}) — {found.voice_id}"
+
+
+def resolve_voice(client: httpx.Client, choice: str, key: str | None) -> Voice:
+    """`demo_video.voice` to one voice: Bart and an ID need no request, a name is looked up."""
+    choice = choice.strip()
+    if choice.lower() == BART_NAME.lower():
+        return Voice(BART_ID, BART_NAME, None)
+    if not needs_lookup(choice):
+        return Voice(choice, None, None)
+    if key is None:
+        raise VoiceError(
+            "key",
+            f"een stemnaam ({choice!r}) opzoeken vraagt een sleutel van ElevenLabs; zonder sleutel werkt demo_video.voice_id met de ID van de stem",
+        )
+    found = [
+        v for v in list_voices(client, key, search=choice) if (v.name or "").lower() == choice.lower()
+    ]
+    if len(found) == 1:
+        return found[0]
+    if found:
+        raise VoiceError(
+            "voicename",
+            f"de stemnaam {choice!r} is dubbelzinnig: " + "; ".join(_describe(v) for v in found)
+            + "; zet de ID van de gewenste stem in demo_video.voice_id",
+        )
+    everything = list_voices(client, key)
+    shown = "; ".join(_describe(v) for v in everything[:MAX_CANDIDATES])
+    rest = len(everything) - MAX_CANDIDATES
+    more = f"; en nog {rest}" if rest > 0 else ""
+    raise VoiceError(
+        "voicename",
+        f"geen stem met de naam {choice!r}; beschikbaar: {shown}{more}",
+    )
 
 
 @dataclass(frozen=True)
