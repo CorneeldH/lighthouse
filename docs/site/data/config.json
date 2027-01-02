@@ -1547,6 +1547,7 @@
               "about": "The ElevenLabs voice that speaks the narration.",
               "readers": [
                 "pack/demo-video/scripts/demo_video/demo_video.py",
+                "pack/demo-video/scripts/demo_video/voice.py",
                 "pack/demo-video/skills/demo-video"
               ]
             },
