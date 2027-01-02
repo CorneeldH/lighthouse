@@ -52,7 +52,7 @@ func newFoldRig(t *testing.T) *foldRig {
 }
 
 func passedRun() levellog.RunEntry {
-	return levellog.RunEntry{Gate: foldGate, At: time.Now(), DurationMS: 2, Outcome: levellog.OutcomePassed}
+	return levellog.RunEntry{Gate: foldGate, At: time.Now(), DurationUS: 2, Outcome: levellog.OutcomePassed}
 }
 
 // runs appends n passed runs to the run logbook of the repository.
@@ -165,8 +165,9 @@ func TestFoldRunsSkipsCorruptLine(t *testing.T) {
 		"unknown outcome":   `{"gate":"memory-gate","at":"2027-01-01T00:00:00Z","outcome":"odd","id":"x"}`,
 		"no gate":           `{"at":"2027-01-01T00:00:00Z","outcome":"passed","id":"x"}`,
 		"no time":           `{"gate":"memory-gate","outcome":"passed","id":"x"}`,
-		"negative duration": `{"gate":"memory-gate","at":"2027-01-01T00:00:00Z","duration_ms":-1,"outcome":"passed","id":"x"}`,
-		"endless duration":  `{"gate":"memory-gate","at":"2027-01-01T00:00:00Z","duration_ms":9223372036854775807,"outcome":"passed","id":"x"}`,
+		"negative duration": `{"gate":"memory-gate","at":"2027-01-01T00:00:00Z","duration_us":-1,"outcome":"passed","id":"x"}`,
+		"over a day":        `{"gate":"memory-gate","at":"2027-01-01T00:00:00Z","duration_us":86400000001,"outcome":"passed","id":"x"}`,
+		"endless duration":  `{"gate":"memory-gate","at":"2027-01-01T00:00:00Z","duration_us":9223372036854775807,"outcome":"passed","id":"x"}`,
 	} {
 		t.Run(name, func(t *testing.T) {
 			r := newFoldRig(t)

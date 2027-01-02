@@ -43,7 +43,7 @@ func readRunLines(t *testing.T, path string) []map[string]any {
 func TestAppendRunFileWritesOneLine(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "run", RunsFileName)
 	at := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
-	err := AppendRunFile(path, RunEntry{Gate: "main-commit-gate", At: at, DurationMS: 12, Outcome: OutcomeBlocked, ID: "0123456789abcdef"})
+	err := AppendRunFile(path, RunEntry{Gate: "main-commit-gate", At: at, DurationUS: 12, Outcome: OutcomeBlocked, ID: "0123456789abcdef"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -52,7 +52,7 @@ func TestAppendRunFileWritesOneLine(t *testing.T) {
 		t.Fatalf("lines = %v, want one line with five keys", lines)
 	}
 	want := map[string]any{"gate": "main-commit-gate", "at": "2026-01-02T03:04:05Z",
-		"duration_ms": float64(12), "outcome": "blocked", "id": "0123456789abcdef"}
+		"duration_us": float64(12), "outcome": "blocked", "id": "0123456789abcdef"}
 	for key, value := range want {
 		if lines[0][key] != value {
 			t.Errorf("%s = %v, want %v", key, lines[0][key], value)

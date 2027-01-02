@@ -26,7 +26,7 @@ const (
 type RunEntry struct {
 	Gate       string    `json:"gate"`
 	At         time.Time `json:"at"`
-	DurationMS int64     `json:"duration_ms"`
+	DurationUS int64     `json:"duration_us"`
 	Outcome    Outcome   `json:"outcome"`
 	ID         string    `json:"id"`
 }
@@ -91,7 +91,7 @@ func parseRunEntry(line []byte) (RunEntry, bool) {
 	if e.Gate == "" || len(e.Gate) > maxComponent || !e.Outcome.known() {
 		return RunEntry{}, false
 	}
-	if e.DurationMS < 0 || e.DurationMS > maxRunDuration.Milliseconds() {
+	if e.DurationUS < 0 || e.DurationUS > maxRunDuration.Microseconds() {
 		return RunEntry{}, false
 	}
 	return e, true

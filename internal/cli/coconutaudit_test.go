@@ -340,7 +340,7 @@ func TestCoconutAuditJSONGateRuns(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	run := levellog.RunEntry{Gate: "md-link-check", At: time.Now(), DurationMS: 5, Outcome: levellog.OutcomeNotice}
+	run := levellog.RunEntry{Gate: "md-link-check", At: time.Now(), DurationUS: 4001, Outcome: levellog.OutcomeNotice}
 	if err := s.RecordGateRuns(context.Background(), coconut.RepoKey(context.Background(), root), []levellog.RunEntry{run}); err != nil {
 		t.Fatal(err)
 	}

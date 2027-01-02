@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/spf13/cobra"
 
@@ -54,7 +55,7 @@ func runOf(t *testing.T, line string) string {
 	if err := json.Unmarshal([]byte(line), &e); err != nil {
 		t.Fatalf("run line %q: %v", line, err)
 	}
-	complete := e.ID != "" && !e.At.IsZero() && e.DurationMS >= 0
+	complete := e.ID != "" && !e.At.IsZero() && e.DurationUS >= 0
 	if !complete {
 		t.Errorf("incomplete run line %q", line)
 	}
@@ -114,6 +115,26 @@ func TestScanGateRecordsEachOutcome(t *testing.T) {
 				wantRuns(t, path, g.gate+" "+string(tc.want))
 			})
 		}
+	}
+}
+
+func TestScanGateRecordsDurationInMicroseconds(t *testing.T) {
+	path := gateRunLog(t)
+	rec := &gateRecorder{root: t.TempDir(), gate: gateSecretScan, blockCode: ssBlocked}
+	scanGate(t, rec, func(io.Writer) (int, error) {
+		time.Sleep(3 * time.Millisecond)
+		return 0, nil
+	})
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var e levellog.RunEntry
+	if err := json.Unmarshal(data, &e); err != nil {
+		t.Fatal(err)
+	}
+	if e.DurationUS < 3000 {
+		t.Errorf("duration = %d us, want at least 3000", e.DurationUS)
 	}
 }
 

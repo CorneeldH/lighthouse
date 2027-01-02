@@ -440,7 +440,7 @@ func gateRepo(t *testing.T) (root, key string) {
 	return root, key
 }
 
-// writeGateRuns records one blocked run of 7 ms of secret-scan under key, at at.
+// writeGateRuns records one blocked run of 6.5 ms of secret-scan under key, at at.
 func writeGateRuns(t *testing.T, key string, at time.Time) string {
 	t.Helper()
 	path, err := store.DefaultPath()
@@ -451,7 +451,7 @@ func writeGateRuns(t *testing.T, key string, at time.Time) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	run := levellog.RunEntry{Gate: scanGate, At: at, DurationMS: 7, Outcome: levellog.OutcomeBlocked}
+	run := levellog.RunEntry{Gate: scanGate, At: at, DurationUS: 6500, Outcome: levellog.OutcomeBlocked}
 	if err := s.RecordGateRuns(context.Background(), key, []levellog.RunEntry{run}); err != nil {
 		t.Fatal(err)
 	}

@@ -84,6 +84,6 @@ func (g *scanRun) end() {
 // for a gate.
 func recordGateRun(root, gate string, start time.Time, o levellog.Outcome) {
 	_ = hook.AppendGateRun(root, levellog.RunEntry{
-		Gate: gate, At: start, DurationMS: time.Since(start).Milliseconds(), Outcome: o,
+		Gate: gate, At: start, DurationUS: time.Since(start).Microseconds(), Outcome: o,
 	})
 }

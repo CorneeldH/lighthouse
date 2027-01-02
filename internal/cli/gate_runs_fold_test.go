@@ -19,7 +19,7 @@ import (
 const loggedGate = "memory-gate"
 
 func loggedRun() levellog.RunEntry {
-	return levellog.RunEntry{Gate: loggedGate, At: time.Now(), DurationMS: 3, Outcome: levellog.OutcomeBlocked}
+	return levellog.RunEntry{Gate: loggedGate, At: time.Now(), DurationUS: 3, Outcome: levellog.OutcomeBlocked}
 }
 
 // logRun appends one blocked run to the run logbook of the repository at root.

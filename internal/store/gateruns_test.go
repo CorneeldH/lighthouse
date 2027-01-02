@@ -60,17 +60,17 @@ func singleRuns(t *testing.T, s *Store) int {
 func oneOfEach() []levellog.RunEntry {
 	day := func(n int) time.Time { return gateRunsBase.AddDate(0, 0, -n) }
 	return []levellog.RunEntry{
-		{ID: "a", Gate: foldedGate, At: day(0), DurationMS: 1, Outcome: levellog.OutcomePassed},
-		{ID: "b", Gate: foldedGate, At: day(1), DurationMS: 2, Outcome: levellog.OutcomeNotice},
-		{ID: "c", Gate: foldedGate, At: day(2), DurationMS: 4, Outcome: levellog.OutcomeBlocked},
-		{ID: "d", Gate: foldedGate, At: day(2), DurationMS: 8, Outcome: levellog.OutcomeCNC},
-		{ID: "e", Gate: "memory-gate", At: day(2), DurationMS: 16, Outcome: levellog.OutcomePassed},
+		{ID: "a", Gate: foldedGate, At: day(0), DurationUS: 1, Outcome: levellog.OutcomePassed},
+		{ID: "b", Gate: foldedGate, At: day(1), DurationUS: 2, Outcome: levellog.OutcomeNotice},
+		{ID: "c", Gate: foldedGate, At: day(2), DurationUS: 4, Outcome: levellog.OutcomeBlocked},
+		{ID: "d", Gate: foldedGate, At: day(2), DurationUS: 8, Outcome: levellog.OutcomeCNC},
+		{ID: "e", Gate: "memory-gate", At: day(2), DurationUS: 16, Outcome: levellog.OutcomePassed},
 	}
 }
 
 var allOfEach = map[string]GateRunTotal{
-	foldedGate:    {Runs: 4, Passed: 1, Notices: 1, Blocked: 1, CNC: 1, DurationMS: 15},
-	"memory-gate": {Runs: 1, Passed: 1, DurationMS: 16},
+	foldedGate:    {Runs: 4, Passed: 1, Notices: 1, Blocked: 1, CNC: 1, DurationUS: 15},
+	"memory-gate": {Runs: 1, Passed: 1, DurationUS: 16},
 }
 
 // Fails when an outcome lands in the wrong total, a run counts twice when it is recorded twice, or
@@ -82,7 +82,7 @@ func TestRecordGateRunsRoundTrip(t *testing.T) {
 	recordRuns(t, s, "github.com/o/other", oneOfEach()[0])
 	wantTotals(t, totalsSince(t, s, gateTestRepo, time.Time{}), allOfEach)
 	wantTotals(t, totalsSince(t, s, gateTestRepo, gateRunsBase), map[string]GateRunTotal{
-		foldedGate: {Runs: 1, Passed: 1, DurationMS: 1}})
+		foldedGate: {Runs: 1, Passed: 1, DurationUS: 1}})
 	wantTotals(t, totalsSince(t, s, "github.com/o/none", time.Time{}), map[string]GateRunTotal{})
 }
 
@@ -92,7 +92,7 @@ func TestRecordGateRunsKeepsTwoIdenticalLookingRunsInOneSecond(t *testing.T) {
 	for name, ids := range map[string][2]string{"other id": {"a", "b"}, "no id": {}} {
 		t.Run(name, func(t *testing.T) {
 			s := gateRunsStore(t)
-			first := levellog.RunEntry{ID: ids[0], Gate: foldedGate, At: gateRunsBase, DurationMS: 3, Outcome: levellog.OutcomePassed}
+			first := levellog.RunEntry{ID: ids[0], Gate: foldedGate, At: gateRunsBase, DurationUS: 3, Outcome: levellog.OutcomePassed}
 			second := first
 			second.ID = ids[1]
 			recordRuns(t, s, gateTestRepo, first, second)
@@ -125,7 +125,7 @@ func TestSummarizeGateRunsKeepsTotals(t *testing.T) {
 func TestGateRunTotalsMixesRowsAndDays(t *testing.T) {
 	s := gateRunsStore(t)
 	run := func(id string, at time.Time) levellog.RunEntry {
-		return levellog.RunEntry{ID: id, Gate: foldedGate, At: at, DurationMS: 5, Outcome: levellog.OutcomeBlocked}
+		return levellog.RunEntry{ID: id, Gate: foldedGate, At: at, DurationUS: 5, Outcome: levellog.OutcomeBlocked}
 	}
 	recordRuns(t, s, gateTestRepo, run("a", gateRunsBase.AddDate(0, 0, -3)), run("b", gateRunsBase), run("c", gateRunsBase.Add(time.Hour)),
 		run("d", gateRunsBase.Add(2*time.Hour)))
@@ -137,8 +137,8 @@ func TestGateRunTotalsMixesRowsAndDays(t *testing.T) {
 	if n := singleRuns(t, s); n != 1 {
 		t.Fatalf("gate_runs holds %d rows, want 1", n)
 	}
-	wantTotals(t, totalsSince(t, s, gateTestRepo, time.Time{}), map[string]GateRunTotal{foldedGate: {Runs: 4, Blocked: 4, DurationMS: 20}})
-	wantTotals(t, totalsSince(t, s, gateTestRepo, gateRunsBase.Add(-time.Hour)), map[string]GateRunTotal{foldedGate: {Runs: 3, Blocked: 3, DurationMS: 15}})
+	wantTotals(t, totalsSince(t, s, gateTestRepo, time.Time{}), map[string]GateRunTotal{foldedGate: {Runs: 4, Blocked: 4, DurationUS: 20}})
+	wantTotals(t, totalsSince(t, s, gateTestRepo, gateRunsBase.Add(-time.Hour)), map[string]GateRunTotal{foldedGate: {Runs: 3, Blocked: 3, DurationUS: 15}})
 }
 
 // Fails when the first run is read from only one of the two tables, or from another repo.

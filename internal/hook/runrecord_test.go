@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/CorneeldH/lighthouse/internal/levellog"
 	"github.com/CorneeldH/lighthouse/internal/levels"
@@ -105,7 +106,7 @@ func wantOneRun(t *testing.T, got []levellog.RunEntry, gate string, want levello
 		t.Fatalf("run lines = %+v, want one", got)
 	}
 	e := got[0]
-	if e.Gate != gate || e.Outcome != want || e.DurationMS < 0 || e.At.IsZero() {
+	if e.Gate != gate || e.Outcome != want || e.DurationUS < 0 || e.At.IsZero() {
 		t.Errorf("run line = %+v, want gate %q outcome %q", e, gate, want)
 	}
 }
@@ -142,6 +143,24 @@ func TestRunRecordsPassedWhenTheRuntimeAddsANotice(t *testing.T) {
 		t.Fatalf("stdout = %q, want the version notice", out)
 	}
 	wantOneRun(t, sharedRuns(t, env), "rr-quiet", levellog.OutcomePassed)
+}
+
+// red if the duration is cut to milliseconds, is not in microseconds, or leaves the hook out.
+func TestRunRecordsDurationInMicroseconds(t *testing.T) {
+	const slept = 3 * time.Millisecond
+	env := logEnv(t)
+	register(t, "rr-slow", func(context.Context, string, string, Payload) Result {
+		time.Sleep(slept)
+		return Result{}
+	})
+	before := time.Now()
+	call(t, "rr-slow", "s", env)
+	took := time.Since(before)
+	got := sharedRuns(t, env)
+	wantOneRun(t, got, "rr-slow", levellog.OutcomePassed)
+	if us := got[0].DurationUS; us < 3000 || us > took.Microseconds() {
+		t.Errorf("duration = %d us, want at least 3000 and at most the %d of the call", us, took.Microseconds())
+	}
 }
 
 // red if an early exit of Run leaves no line.

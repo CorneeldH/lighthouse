@@ -46,7 +46,7 @@ func blocks(res Result) bool {
 // the run logbook never speaks for a gate.
 func recordRun(env Env, name string, start time.Time, o levellog.Outcome) {
 	_ = AppendGateRun(env.Root, levellog.RunEntry{
-		Gate: name, At: start, DurationMS: time.Since(start).Milliseconds(), Outcome: o,
+		Gate: name, At: start, DurationUS: time.Since(start).Microseconds(), Outcome: o,
 	})
 }
 

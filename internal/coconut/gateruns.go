@@ -101,5 +101,9 @@ func assessRuns(p *Part, in Inputs) {
 	}
 	t := in.GateRuns[p.Name]
 	p.Ran, p.Blocked, p.Notices = measured(t.Runs), measured(t.Blocked), measured(t.Notices)
-	p.Cost, p.CostUnit = measured(int(t.DurationMS)), costUnitMS
+	p.Cost, p.CostUnit = measured(ceilMS(t.DurationUS)), costUnitMS
 }
+
+// ceilMS is us microseconds in whole milliseconds, rounded up: a total that is not zero never
+// shows as 0.
+func ceilMS(us int64) int { return int((us + 999) / 1000) }

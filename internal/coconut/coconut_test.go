@@ -437,7 +437,7 @@ func wantRunValues(t *testing.T, p coconut.Part, want map[string]int) {
 // the runs is dropped, crossed or not serialised.
 func TestAssessGateWithRunsShowsRunsBlockedNoticesDuration(t *testing.T) {
 	in := runInputs(levels.StandOn, map[string]store.GateRunTotal{
-		runGate: {Runs: 9, Passed: 4, Notices: 2, Blocked: 3, DurationMS: 120},
+		runGate: {Runs: 9, Passed: 4, Notices: 2, Blocked: 3, DurationUS: 119_001},
 	}, "")
 	p := part(t, coconut.Assess(in, time.Time{}, now), runGate)
 	wantRunValues(t, p, map[string]int{mRan: 9, "blocked": 3, "notices": 2, mCost: 120})
@@ -448,6 +448,17 @@ func TestAssessGateWithRunsShowsRunsBlockedNoticesDuration(t *testing.T) {
 	for _, want := range []string{`"ran":{"value":9}`, `"blocked":{"value":3}`, `"notices":{"value":2}`, `"cost":{"value":120}`, `"cost_unit":"ms"`} {
 		if !strings.Contains(string(b), want) {
 			t.Errorf("no %s in %s", want, b)
+		}
+	}
+}
+
+// Classification: pure logic. It fails when the total is cut to whole milliseconds, so that short
+// runs add up to no time, or when a total of zero is rounded up.
+func TestAssessRoundsTotalDurationUpToMilliseconds(t *testing.T) {
+	for us, want := range map[int64]int{0: 0, 1: 1, 999: 1, 1000: 1, 1001: 2} {
+		in := runInputs(levels.StandOn, map[string]store.GateRunTotal{runGate: {Runs: 1, DurationUS: us}}, "")
+		if got := value(t, part(t, coconut.Assess(in, time.Time{}, now), runGate).Cost); got != want {
+			t.Errorf("cost of %d us = %d ms, want %d", us, got, want)
 		}
 	}
 }
