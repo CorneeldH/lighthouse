@@ -58,7 +58,26 @@ no status of its own; it shows what the tick, triage and the board decide. The p
 
 - **Serving.** `internal/server` builds the handler (`server.go`): the API endpoints, the host
   and same-origin checks (`host.go`, `origin.go`), and the SPA (`spa.go`) that `internal/web`
-  embeds, or a placeholder when the app is not built.
+  embeds, or a placeholder when the app is not built. Every response passes `securityHeaders`
+  (see *Security headers*).
+- **Security headers (#1300).** The API writes to the forge and the database, so the page that calls it is
+  locked down.
+  - `securityHeaders` (`security.go`) wraps `hostGuard(mux)`, so every response carries `X-Content-Type-Options: nosniff`
+    and `Referrer-Policy: same-origin`, a 403 or 404 of the host check included
+    (`internal/server/security_test.go`).
+  - `Content-Security-Policy` is set by `spa()` on the index response only, built in `csp.go`:
+    `default-src 'self'` (no external origin), `script-src 'self'` plus a `'sha256-…'` token per inline
+    `<script>` of `index.html` (the theme script, so no `'unsafe-inline'`), `style-src 'self'` (the e2e
+    `web/e2e/csp.e2e.ts` sees no violation across the tabs, the dropdown and both themes, so there is no
+    style exception either), `object-src 'none'`, `base-uri 'none'` (no injected `<base>`), `form-action 'self'`
+    and `frame-ancestors 'none'` (no framing, so no clickjacking of a write button).
+  - The hashes are derived at startup from the embedded `index.html` (`indexPolicy`), so a rebuilt theme
+    script never needs a hand-kept hash. Without an `index.html` (the placeholder) there is no policy.
+  - `/api/docs` is gone: it loaded scripts from `unpkg.com` on the origin of the write API, which the CSP
+    would either block or have to allow. `/api/openapi` and `/api/schemas` stay.
+  - Not done: no HSTS (`tailscale serve` terminates https, [install](../install.md)) and no CORS (the SPA is
+    same-origin; `origin.go` refuses a cross-origin write). The Vite dev server is not covered: only the Go
+    server sets the CSP.
 - **UI stamp.** The UI build records where it came from; the binary says when that no longer matches.
   - The Vite plugin `lighthouse-ui-stamp` (`web/vite.stamp.ts`) writes the build output
     `ui-build.json` after the build: the last commit that touched `web/` (`webCommit`), `HEAD`
