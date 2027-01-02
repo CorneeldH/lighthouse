@@ -3,7 +3,8 @@
 Besluit en stand van stap 1; het architectuuroverzicht staat in [server](architecture/server.md) en [dispatcher](architecture/dispatcher.md). Termen als lane en trajectory staan in de [woordenlijst](woordenlijst.md).
 
 Claude Code blijft bij de transcriptparser (`internal/telemetry/transcript`), die bevroren is: geen
-nieuwe harness, bugs blijven gerepareerd. De ene bewuste uitbreiding is de
+nieuwe harness, bugs blijven gerepareerd. Er zijn twee bewuste uitbreidingen: de
+scope-drifttellingen `Entry.Signals` ([#855](scores.md#de-scores-scope-855)) en de
 [skillmarkering per bericht](#tokens-en-kosten-per-skill-1265). Codex en OpenCode komen van agentsview,
 de transcriptbron van stap 1: `internal/agentsview` is de client, `internal/telemetry/reading` de
 neutrale `Reading` die beide routes vullen, en `internal/cli/telemetry_collect_agentsview.go` de
