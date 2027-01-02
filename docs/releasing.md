@@ -40,12 +40,16 @@ Versions are `vMAJOR.MINOR.PATCH`. "User-visible" means the `lighthouse` binary 
 | A critical fix on a released line | the next patch of that line: `v0.JJWW.1`, `v0.JJWW.2`, … |
 | A breaking change from 1.0 on | major, chosen by hand when the branch is cut |
 
+Only the dispatch of the split picks a major. A major bump to v2 or higher also needs the module
+path in `go.mod` to end in `/v2` (Go semantic import versioning). Without it Go ignores the tag
+when it stamps the build, and the binary reports `dev` instead of the version.
+
 ### The number
 
 A week release is `v0.JJWW.PATCH`. `JJWW` is the ISO year mod 100 times 100, plus the ISO week, with
 no leading zero: week 1 of 2027 is `v0.2701.0`, not `v0.0101.0`. The ISO week decides the year: 2026-12-28
 to 2027-01-03 is week 53 of 2026 (`v0.2653.0`), and 2027-01-04 is week 1 of 2027. The versions
-stay semver-ordered: `v0.2701.0` is above `v0.28.0` and above every dev tag (`v0.31.0-dev.N`), which
+stay semver-ordered: `v0.2701.0` is above `v0.28.0` and above every existing dev tag (`v0.31.0-dev.N`; later dev tags follow the base in [Channels](#channels)), which
 `v2027.x` or `v0.0101.0` would not be. `split` refuses a week version that is not higher than the
 highest existing `vX.Y.Z` tag or release branch. So a major release (`v1.0.0`) ends the v0 calver
 train: minor week splits are refused after it.
@@ -55,10 +59,6 @@ train: minor week splits are refused after it.
 A breaking change is not a version bump under 0.x; it shows in the changelog. A `changed` or
 `removed` fragment for it starts with `Breaking:` and the changelog section shows it that way. This
 is a convention of the docs: no check enforces it.
-
-Only the dispatch of the split picks a major. A major bump to v2 or higher also needs the module
-path in `go.mod` to end in `/v2` (Go semantic import versioning). Without it Go ignores the tag
-when it stamps the build, and the binary reports `dev` instead of the version.
 
 ## The flow
 
