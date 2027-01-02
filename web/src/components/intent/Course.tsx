@@ -8,14 +8,15 @@ import { roleClass } from '@/components/role'
 import { ApiError, forgeErrorText } from '@/lib/api'
 import { useDirection } from '@/lib/queries'
 import { plainText } from './plainText'
-import { shortName } from './shortName'
+import { pointText, shortName } from './shortName'
 
 const SUMMARY = 'min-h-6 cursor-pointer pointer-coarse:min-h-11'
 
 // The link to a line of a document; null where the forge cannot show the text that was read.
 // eslint-disable-next-line react-refresh/only-export-components -- one rule for every block, tested on its own
 export function anchor(url: string, line: number): string | null {
-  return url === '' ? null : `${url}#L${line}`
+  if (url === '') return null
+  return line === 0 ? url : `${url}#L${line}`
 }
 
 // A direction that does not read is no forge failure: the cause is a file in the checkout.
@@ -47,10 +48,10 @@ function BlockLink({ url, line, label }: { url: string; line: number; label: str
 
 // Where the text was read: the strategy, the commit, and what differs from the agreed version.
 function SourceLine({ direction }: { direction: Direction }): JSX.Element {
-  const { strategy, commit, branch, dirty, on_origin } = direction
+  const { strategy, commit, branch, default_branch, dirty, on_origin } = direction
   const notes = [
     commit.slice(0, 7),
-    branch !== '' && branch !== 'main' ? branch : '',
+    branch === default_branch ? '' : branch,
     dirty ? 'locally modified' : '',
     on_origin ? '' : 'not on origin',
   ].filter((n) => n !== '')
@@ -85,7 +86,7 @@ function Items({ items }: { items: Item[] }): JSX.Element {
         <li key={it.line} className="wrap-anywhere">
           {it.id !== '' && <span className="font-medium">{it.id}</span>}
           {it.id !== '' && ' '}
-          {plainText(it.text)}
+          {pointText(it.text)}
         </li>
       ))}
     </ul>
@@ -121,7 +122,7 @@ function StrategyRows({ strategy }: { strategy: Strategy & object }): JSX.Elemen
           <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
             <ol data-testid="course-audience" className="flex flex-wrap gap-x-4 gap-y-1">
               {audience.map((it, i) => (
-                <li key={it.line} title={plainText(it.text)} className="wrap-anywhere">
+                <li key={it.line} title={pointText(it.text)} className="wrap-anywhere">
                   <span className="text-on-surface-variant tabular-nums">{i + 1}</span> {shortName(it.text)}
                 </li>
               ))}

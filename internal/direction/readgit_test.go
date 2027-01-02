@@ -56,6 +56,9 @@ func TestReadGitClean(t *testing.T) {
 	if !regexp.MustCompile(`^[0-9a-f]{40}$`).MatchString(d.Commit) || d.Commit != git(t, root, "rev-parse", "HEAD") {
 		t.Errorf("Commit = %q", d.Commit)
 	}
+	if d.DefaultBranch != "main" {
+		t.Errorf("DefaultBranch = %q, want main without [forge] default_branch", d.DefaultBranch)
+	}
 	if d.Branch != "main" || d.Dirty || !d.OnOrigin {
 		t.Errorf("Branch=%q Dirty=%v OnOrigin=%v", d.Branch, d.Dirty, d.OnOrigin)
 	}
@@ -171,16 +174,20 @@ func TestReadGitDetachedBranch(t *testing.T) {
 // measured against.
 func TestReadGitDefaultBranchFromConfig(t *testing.T) {
 	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
-	root := fixture(t, map[string]string{"lighthouse.toml": strings.Replace(validTOML, `repo = "O/r"`, "repo = \"O/r\"\ndefault_branch = \"trunk\"", 1)})
-	git(t, root, "init", "-q", "-b", "trunk")
+	root := fixture(t, map[string]string{"lighthouse.toml": strings.Replace(validTOML, `repo = "O/r"`, "repo = \"O/r\"\ndefault_branch = \"master\"", 1)})
+	git(t, root, "init", "-q", "-b", "master")
 	git(t, root, "add", ".")
 	git(t, root, "commit", "-q", "-m", "init")
 	origin := filepath.Join(t.TempDir(), "origin.git")
 	git(t, root, "clone", "-q", "--bare", root, origin)
 	git(t, root, "remote", "add", "origin", origin)
 	git(t, root, "fetch", "-q", "origin")
-	if !readGit(t, root).OnOrigin {
-		t.Error("OnOrigin = false with origin/trunk")
+	d := readGit(t, root)
+	if d.DefaultBranch != "master" {
+		t.Errorf("DefaultBranch = %q, want master", d.DefaultBranch)
+	}
+	if !d.OnOrigin {
+		t.Error("OnOrigin = false with origin/master")
 	}
 }
 

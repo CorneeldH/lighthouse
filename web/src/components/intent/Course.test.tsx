@@ -19,6 +19,7 @@ function direction(over: Partial<Direction> = {}): Direction {
     configured: true,
     commit: '9e891086160494ea32939d36a58429b7067cce76',
     branch: 'main',
+    default_branch: 'main',
     dirty: false,
     on_origin: true,
     findings: [],
@@ -26,8 +27,8 @@ function direction(over: Partial<Direction> = {}): Direction {
       path: 'docs/developer/strategie.md',
       url: `${BLOB}/docs/developer/strategie.md`,
       diagnosis: { text: 'Agents schrijven de code.\nDe rest is **aandacht**.', line: 8 },
-      audience: [item('', 'Corneel.', 25), item('', 'Een bevriende ontwikkelaar.', 26)],
-      policy: [item('', 'Vertrouwen bouwen op [bewijs](https://x/1).', 32)],
+      audience: [item('', '*Kolom: taste* Corneel.', 25), item('', 'Een bevriende ontwikkelaar.', 26)],
+      policy: [item('', '*Kolom: taste* Vertrouwen bouwen op [bewijs](https://x/1).', 32)],
       not_now: [item('S1', '*Kolom: intent* Productmonitoring: gebruik blijft bij het product.', 48), item('S2', 'Hosting op SDP of SRC: geen plek.', 53)],
     },
     areas: [
@@ -36,7 +37,7 @@ function direction(over: Partial<Direction> = {}): Direction {
         path: 'docs/developer/areas/server.md',
         url: `${BLOB}/docs/developer/areas/server.md`,
         crux: { text: 'De waarheid snel tonen. Een snelle pagina is verleidelijk.', line: 5 },
-        policy: [item('', 'Een fout gaat vóór oude data.', 14)],
+        policy: [item('', '*Kolom: intent* Een fout gaat vóór oude data.', 14)],
         not_now: [item('N1', 'Een tweede database naast SQLite.', 40)],
       },
     ],
@@ -61,6 +62,7 @@ describe('anchor', () => {
   it('puts the line behind the url, and gives null without a url', () => {
     expect(anchor('https://x/blob/abc/f.md', 12)).toBe('https://x/blob/abc/f.md#L12')
     expect(anchor('', 12)).toBeNull()
+    expect(anchor('https://x/blob/abc/f.md', 0)).toBe('https://x/blob/abc/f.md')
   })
 })
 
@@ -88,6 +90,28 @@ describe('Course', () => {
     ]))
   })
 
+  it('shows no column field, in no text and no title', () => {
+    const region = show({ body: {} })
+    expect(region.textContent).not.toContain('Kolom')
+    expect([...region.querySelectorAll('[title]')].map((el) => el.getAttribute('title')).join(' ')).not.toContain('Kolom')
+  })
+
+  it('joins the hard wraps of the opened diagnosis and keeps its list and paragraphs', () => {
+    const d = direction()
+    const diagnosis = { text: 'Niet de code\nmaar:\n\n- **intent**: weten\n  wat je wilt;\n- taste.', line: 8 }
+    const region = show({ body: { direction: { ...d, strategy: { ...d.strategy!, diagnosis } } } })
+    const full = region.querySelector('summary')!.nextElementSibling!
+    expect(full.textContent).toBe('Niet de code maar:\n\n- intent: weten wat je wilt;\n- taste.')
+  })
+
+  it('says so for an area without a crux, and links to its file', () => {
+    const d = direction()
+    const region = show({ body: { direction: { ...d, areas: [{ ...d.areas![0]!, crux: { text: '', line: 0 } }] } } })
+    const area = within(region).getByText('server').closest('details') as HTMLElement
+    expect(within(area).getByText('No crux filled in.')).toBeTruthy()
+    expect(hrefs(area)).toEqual([`${BLOB}/docs/developer/areas/server.md`])
+  })
+
   it('opens an area on the first sentence of its crux, its policy and what it does not do', () => {
     const area = within(show({ body: {} })).getByText('server').closest('details') as HTMLElement
     expect(area.querySelector('summary')?.textContent).toBe('server')
@@ -108,6 +132,12 @@ describe('Course', () => {
 
   it('names the commit the text was read at, and nothing more on a clean main', () => {
     expect(source({})).toBe('strategie.md · 9e89108')
+  })
+
+  it('compares the branch with the default branch of the repo', () => {
+    expect(source({ branch: 'master', default_branch: 'master' })).toBe('strategie.md · 9e89108')
+    cleanup()
+    expect(source({ branch: 'main', default_branch: 'master' })).toBe('strategie.md · 9e89108 · main')
   })
 
   it.each([

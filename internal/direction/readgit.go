@@ -19,15 +19,20 @@ func gitOut(root string, args ...string) (string, bool) {
 	return strings.TrimSpace(string(out)), err == nil
 }
 
+// defaultBranchName is the default branch of [forge] default_branch; unset means main.
+func defaultBranchName(configured string) string {
+	if configured == "" {
+		return "main"
+	}
+	return configured
+}
+
 // gitState reads HEAD, the branch, whether a document in docPaths is uncommitted (also when
-// untracked) and whether HEAD is reachable from origin/<defaultBranch>. "" means main.
+// untracked) and whether HEAD is reachable from origin/<defaultBranch>.
 func gitState(root string, docPaths []string, defaultBranch string) gitInfo {
 	commit, ok := gitOut(root, "rev-parse", "HEAD")
 	if !ok {
 		return gitInfo{}
-	}
-	if defaultBranch == "" {
-		defaultBranch = "main"
 	}
 	info := gitInfo{Commit: commit}
 	info.Branch, _ = gitOut(root, "symbolic-ref", "--short", "-q", "HEAD")

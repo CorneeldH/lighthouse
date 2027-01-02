@@ -438,6 +438,7 @@ export interface Direction {
   branch: string;
   commit: string;
   configured: boolean;
+  default_branch: string;
   dirty: boolean;
   /** @nullable */
   findings: string[] | null;

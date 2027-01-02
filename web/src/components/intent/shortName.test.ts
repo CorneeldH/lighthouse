@@ -1,6 +1,6 @@
 // Class: pure-logic (the short name of a direction point). At risk: the text the overview shows.
 import { describe, expect, it } from 'vitest'
-import { shortName } from './shortName'
+import { pointText, shortName } from './shortName'
 
 // The first lines of the points as they stand in docs/developer/strategie.md and areas/server.md.
 const S3 = `**S3** *Kolom: taste* Een tweede database naast \`lighthouse.db\`
@@ -24,5 +24,15 @@ describe('shortName', () => {
     ['an empty text', '', ''],
   ])('%s', (_name, text, want) => {
     expect(shortName(text)).toBe(want)
+  })
+})
+
+describe('pointText', () => {
+  it.each([
+    ['a Dutch column field', '*Kolom: taste* Vertrouwen **bouwen**.', 'Vertrouwen bouwen.'],
+    ['an English column field', '*Column: intent* Ship it.', 'Ship it.'],
+    ['a field further on', 'Eerst. *Kolom: taste*', 'Eerst. Kolom: taste'],
+  ])('%s', (_name, md, want) => {
+    expect(pointText(md)).toBe(want)
   })
 })

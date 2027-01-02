@@ -22,6 +22,8 @@ type Direction struct {
 	Strategy   *Strategy `json:"strategy"`   // null when paths.strategy is unset or unreadable
 	Areas      []Area    `json:"areas"`      // sorted by name; [] when none
 	Findings   []string  `json:"findings"`   // Check(root); [] when clean
+	// DefaultBranch is [forge] default_branch, "main" when unset; "" when not configured.
+	DefaultBranch string `json:"default_branch"`
 }
 
 // Strategy is the strategy document.
@@ -76,6 +78,7 @@ func Read(root string, src protocol.Source) (Direction, error) {
 		return out, nil
 	}
 	out.Configured = true
+	out.DefaultBranch = defaultBranchName(cfg.Forge.DefaultBranch)
 	table, err := config.LoadHeadingsFile(filepath.Join(root, ".lighthouse", "headings.toml"))
 	if err != nil {
 		return out, err
@@ -92,13 +95,13 @@ func Read(root string, src protocol.Source) (Direction, error) {
 	if cfg.Paths.Areas != "" {
 		out.Areas = readAreas(root, cfg.Paths.Areas, v)
 	}
-	applyGit(root, src, cfg.Forge.DefaultBranch, &out)
+	applyGit(root, src, &out)
 	return out, nil
 }
 
 // applyGit sets the git fields of out and the URL of every read document that may be linked: HEAD
 // is on origin and the document is tracked and unchanged.
-func applyGit(root string, src protocol.Source, defaultBranch string, out *Direction) {
+func applyGit(root string, src protocol.Source, out *Direction) {
 	var paths []string
 	if out.Strategy != nil {
 		paths = append(paths, out.Strategy.Path)
@@ -106,7 +109,7 @@ func applyGit(root string, src protocol.Source, defaultBranch string, out *Direc
 	for _, a := range out.Areas {
 		paths = append(paths, a.Path)
 	}
-	g := gitState(root, paths, defaultBranch)
+	g := gitState(root, paths, out.DefaultBranch)
 	out.Commit, out.Branch, out.Dirty, out.OnOrigin = g.Commit, g.Branch, g.Dirty, g.OnOrigin
 	if g.Commit == "" || !g.OnOrigin {
 		return
