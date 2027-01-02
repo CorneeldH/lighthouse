@@ -393,6 +393,18 @@ describe('Stacks repo filter', () => {
     expect(region(ACTION).textContent).not.toMatch(/Nothing needs/)
   })
 
+  it('the only repo, stored as hidden, keeps its chip so it can be switched back on', async () => {
+    localStorage.setItem('lighthouse.repos', JSON.stringify({ hidden: ['o/a'] }))
+    stubInbox({ needs_action: [], needs_session: [{ ...base, repo: 'o/a', number: 2, title: 'A session' }], needs_session_blocked: 2 })
+    renderStacks()
+    await loaded()
+    expect(chip('o/a').getAttribute('aria-pressed')).toBe('false')
+    fireEvent.click(chip('o/a'))
+    // Back on, the one repo needs no filter any more; its issues and its count come back.
+    expect(await within(region(SESSION)).findByRole('link', { name: 'A session' })).toBeTruthy()
+    expect(await within(region(SESSION)).findByText('2 verborgen door een blokkade')).toBeTruthy()
+  })
+
   it('a repo stored as hidden that has no items any more does not hide a new repo', async () => {
     localStorage.setItem('lighthouse.repos', JSON.stringify({ hidden: ['o/gone'] }))
     stubInbox(two)
