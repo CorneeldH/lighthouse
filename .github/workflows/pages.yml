@@ -9,6 +9,7 @@ on:
     paths:
       - "docs/site/**"
   workflow_dispatch:
+  workflow_call:
 
 permissions:
   contents: read
@@ -29,7 +30,28 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: main
           persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - id: latest
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: echo "tag=$(gh api repos/${{ github.repository }}/releases/latest --jq .tag_name)" >> "$GITHUB_OUTPUT"
+      - id: branch
+        env:
+          TAG: ${{ steps.latest.outputs.tag }}
+        run: echo "branch=$(go run ./ci/guidepin --print-branch --tag "$TAG")" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ steps.branch.outputs.branch }}
+          path: release-src
+          persist-credentials: false
+      - env:
+          TAG: ${{ steps.latest.outputs.tag }}
+        run: go run ./ci/guidepin --tag "$TAG" --source release-src --site docs/site
       - uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
       - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
         with:

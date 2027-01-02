@@ -276,6 +276,32 @@ func TestPagesRunsOnSiteChangesOnMain(t *testing.T) {
 	}
 }
 
+// A production change that fails this test: pages.yml loses `workflow_call:` (the release workflow can no longer
+// redeploy the site), or stamps the guide after the artifact upload, or reads the release branch into the
+// checkout of main instead of `release-src`, so the site shows the guide of main instead of the latest release.
+func TestPagesTakesGuideOfLatestRelease(t *testing.T) {
+	text := read(t, ".github", "workflows", "pages.yml")
+	if !hasLine(text, "workflow_call:") {
+		t.Errorf("pages.yml lacks the line %q", "workflow_call:")
+	}
+	checkout := strings.Index(text, "actions/checkout@")
+	pin := strings.Index(text, "go run ./ci/guidepin --tag")
+	upload := strings.Index(text, "actions/upload-pages-artifact@")
+	if !(0 <= checkout && checkout < pin && pin < upload) {
+		t.Errorf("pages.yml must run `go run ./ci/guidepin` between the checkout and upload-pages-artifact (%d, %d, %d)", checkout, pin, upload)
+	}
+	steps := strings.Split(text, "\n      - ")
+	second := ""
+	for _, step := range steps[1:] {
+		if strings.Contains(step, "actions/checkout@") {
+			second = step // the last checkout step wins: the second one
+		}
+	}
+	if !strings.Contains(second, "ref:") || !strings.Contains(second, "path: release-src") {
+		t.Errorf("the second checkout needs `ref:` and `path: release-src`")
+	}
+}
+
 // A production change that fails this test: pages.yml drops `pages: write`, `id-token: write` or `contents: read`, so the deploy
 // fails at run time.
 func TestPagesPermissions(t *testing.T) {
