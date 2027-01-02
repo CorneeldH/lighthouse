@@ -161,7 +161,7 @@ func TestCIChangelogExemptsOnlyTheBotReleasePR(t *testing.T) {
 // must not look closed by hand, or the next patch PR never opens.
 func TestTrainClosesStalePRsAndMarksItsOwnClose(t *testing.T) {
 	plan := jobOf(t, "release-train.yml", "plan")
-	mustContain(t, "plan job", plan, `--pr-stale "$stale"`, "headRefOid", "release-train:auto-closed")
+	mustContain(t, "plan job", plan, `--pr-stale "$stale"`, `--pr-overtaken "$overtaken"`, "headRefOid", "release-train:auto-closed")
 	pr := jobOf(t, "release-train.yml", "pr")
 	mustContain(t, "pr job", pr, "<!-- release-train:auto-closed -->", "gh pr close")
 	// on a released branch a PR closed by hand counts from the newest commit, not the newest tag

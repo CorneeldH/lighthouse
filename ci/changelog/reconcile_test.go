@@ -27,6 +27,7 @@ func TestDecide(t *testing.T) {
 		{"new commit with pr open closes pr first", with(func(s *BranchState) { s.NewCommitsSinceLatestTag, s.ReleasePROpen = true, true }), t0.Add(time.Hour), ActionCloseReleasePR},
 		{"no rc yet tags rc", with(func(s *BranchState) { s.LatestRC, s.NewCommitsSinceLatestTag = "", true }), t0, ActionTagRC},
 		{"pr open after soak does nothing", with(func(s *BranchState) { s.ReleasePROpen = true }), t0.Add(8 * 24 * time.Hour), ActionNone},
+		{"pr overtaken by another release is closed", with(func(s *BranchState) { s.ReleasePROpen, s.ReleasePROvertaken = true, true }), t0.Add(8 * 24 * time.Hour), ActionCloseReleasePR},
 		{"closed by hand waits for a new rc", with(func(s *BranchState) { s.ReleasePRClosedByHand = true }), t0.Add(30 * 24 * time.Hour), ActionNone},
 		{"closed by hand then new commit tags rc", with(func(s *BranchState) { s.ReleasePRClosedByHand, s.NewCommitsSinceLatestTag = true, true }), t0.Add(30 * 24 * time.Hour), ActionTagRC},
 		{"untagged release tip releases", with(func(s *BranchState) { s.TipSubject = "chore(release): v0.28.0" }), t0.Add(8 * 24 * time.Hour), ActionReleaseTip},
