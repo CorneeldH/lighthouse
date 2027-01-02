@@ -494,8 +494,8 @@ gemergde of gesloten PR van vóór `started_at` niet. `max_wait` en `max_runtime
 | 5 | Resume-marker (`controller: true`) van deze sessie, geschreven op of na `started_at` van de run | rij `parked`, sessie blijft staan | |
 | 6 | PR van deze run gemerged | rij `done`, de claude van de run beëindigen | |
 | 6b | Klaar en het issue is `CLOSED` | rij `done`, geen post (een close-check-run die zijn issue sloot), de claude van de run beëindigen | |
-| 7 | (niet bij een issue met het label `dependabot-repair`, zie [Job `dependabot-repair`](#job-dependabot-repair)) Klaar en een groene eigen PR (niet draft, `MERGEABLE`, checks groen, roborev verwerkt of afwezig), de rem open (zie *De rem*) | squash-merge op de gemeten head, 🤖 Klaar met `note_merged`, de claude van de run beëindigen | |
-| 7b | Klaar en een groene vreemde PR, geen open eigen PR | 🤖 Klaar zoals voorheen, de claude van de run beëindigen | |
+| 7 | (niet bij een issue met het label `dependabot-repair`, zie [Job `dependabot-repair`](#job-dependabot-repair)) Klaar en een groene eigen PR (niet draft, `MERGEABLE`, checks groen, roborev verwerkt of afwezig), de rem open (zie *De rem*) | squash-merge op de gemeten head, 🤖 Klaar met `note_merged`, de claude van de run beëindigen; met `[decisions.merge] decider = "human"` eerst de Vraag van het beslispunt `merge` (de run sluit als `question`), en pas na het `yes` op de gevraagde head de merge (zie *Beslispunten*) | |
+| 7b | Klaar en een groene vreemde PR, geen open eigen PR | 🤖 Klaar zoals voorheen, de claude van de run beëindigen; of en hoe een automatisch gemaakte PR merget, regelt het beslispunt `merge-auto` (zie *Beslispunten*) | |
 | 8 | Werkplek verdwenen | Teruggegeven | werkplek verdwenen |
 | 9 | `Unknown command:` in het transcript | rij `start_failed`, sessie stoppen als ze niet klaar is | |
 | 10 | Klaar, maar nooit een assistent-beurt | rij `start_failed` | |
@@ -834,8 +834,8 @@ groen is. Eén uitzondering: bij `workflow-merge` met een afwijking is een rode 
 | `workflow-push` | Mag de pusher deze wijziging van `.github/workflows/` pushen? | `yes` pusht; `no` geeft een Herstel | `rule`, `agent`, `human` | `agent` bij `review = "enforce"` in `host.toml`, anders `human` |
 | `workflow-merge` | Mag de pusher deze PR mergen, ook al landt een workflow anders dan gereviewd? | `yes` merget; `no` start een fix-pr-run | `rule`, `agent`, `human` | `rule`: zonder afwijking de merge van nu, zonder Vraag; bij een afwijking `agent` onder `review = "enforce"`, anders `human` |
 | `decisions-change` | Mag deze PR de instelling `[decisions]` wijzigen? | `yes` laat de merge door; `no` start een fix-pr-run | alleen `human` | `human`, niet instelbaar |
-| `merge` | Mag deze groene eigen PR naar main? | `yes` merget; `no` laat de PR open | `rule`, `human` | `rule`: de merge van nu, zonder Vraag |
-| `merge-auto` | Mag deze automatisch gemaakte PR naar main? | `yes` merget; `no` laat de PR open | per soort, in `[decisions.merge-auto.<soort>]`: `dependabot`, `scheduled` en `release` `rule` of `human`, `pins` alleen `human` | `human` per soort; een soort zonder instelling doet niet mee |
+| `merge` | Mag deze groene eigen PR naar main? | `yes` merget; `no` start een fix-pr-run, zoals bij `workflow-merge` | `rule`, `human` | `rule`: de merge van nu, zonder Vraag |
+| `merge-auto` | Mag deze automatisch gemaakte PR naar main? | `yes` merget; `no` wordt alleen vastgelegd: geen run, de PR blijft open | per soort, in `[decisions.merge-auto.<soort>]`: `dependabot`, `scheduled` en `release` `rule` of `human`, `pins` alleen `human` | `human` per soort; een soort zonder instelling doet niet mee |
 | `ci-rerun` | Is deze rode CI-job flaky (één keer opnieuw draaien) of echt rood? | `flaky` draait de job één keer opnieuw; `red` start een fix-pr-run; elk ander antwoord (ook `human`) laat de Vraag open | `rule`, `human` | `rule`: antwoord `red`, de fix-pr-route van nu |
 | `question` | Mag de aanbeveling van de run voor elke deelvraag worden overgenomen? | `recommended` hervat de run met de aanbevolen opties; `human` laat de Vraag bij de mens | `agent`, `human` | `human` |
 | `resume` | Kan het werk na deze teruggave zonder mens verder? | `resume` start een verse sessie; `human` laat het issue bij de mens | `agent`, `human` | `human` |
@@ -861,10 +861,15 @@ groen is. Eén uitzondering: bij `workflow-merge` met een afwijking is een rode 
   doet niet mee: geen Vraag en geen merge. Tick haalt de open PR's alleen op als er een soort is
   ingesteld op `origin/<default branch>`. Onder `rule` merget tick een groene PR op de gemeten head; onder
   `human` komt er een Vraag op de PR, en een `yes` of `no` geldt alleen voor de head die de Vraag noemde
-  (een nieuwe head is een nieuw besluit). Tick post eerst het Besluit op de PR, schrijft dan de rij in de
-  tabel `pr_decisions` (migratie 0049) en merget dan; een `yes` dat de forge weigert verbruikt die head, een
-  verschoven head of een tijdelijke fout probeert het opnieuw. Een `no` laat de PR open en vraagt op die head
-  niet opnieuw. Is `[decisions]` onleesbaar (`DecisionsErr`), dan plannen `merge` en `merge-auto` niets, ook
+  (een nieuwe head is een nieuw besluit). Bij een `yes` meet tick eerst de head opnieuw, merget dan met die
+  verwachte head, en post pas bij een definitieve uitkomst (gemerged, of door de forge geweigerd) het Besluit op
+  de PR en schrijft de rij in de tabel `pr_decisions` (migratie 0049); een geweigerde merge verbruikt die head.
+  Een verschoven head of base of een tijdelijke fout post en schrijft niets, en de volgende tick probeert het
+  opnieuw. Alleen een `no` wordt meteen gepost en geschreven: het start geen run, laat de PR open en vraagt op
+  die head niet opnieuw. Een `no` op `merge` (eigen PR) start daarentegen een fix-pr-run met
+  `reason_decision_no`, zoals een `no` op `workflow-merge`. Een Dependabot-PR die `.github/workflows/` raakt,
+  merget onder `rule` gewoon via de merge van tick en gaat niet langs `workflow-merge`; de token kan zo'n merge
+  weigeren als hij geen workflow-scope heeft. Is `[decisions]` onleesbaar (`DecisionsErr`), dan plannen `merge` en `merge-auto` niets, ook
   de gewone eigen-PR-merge niet. Een wijziging naar een hogere rang telt als verruiming. De spec van #417
   noemt het punt `auto-pr-merge` met `kinds`; de code heeft `merge-auto` met een tabel per soort.
 - **`question`: de aanbeveling van de run.** Een 🤖 Vraag van een run met opties waarvan één per deelvraag als
