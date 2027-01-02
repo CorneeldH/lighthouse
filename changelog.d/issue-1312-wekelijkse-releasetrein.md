@@ -1,4 +1,4 @@
 ---
 type: changed
 ---
-Releases gaan elke week vanzelf: de releasetrein knipt in de eerste run van een ISO-week met releasebare fragmenten een branch `release/v0.JJWW` en brengt die na de soak uit als `v0.JJWW.PATCH` (bijvoorbeeld `v0.2701.0` in week 1 van 2027). `Release: ja` in een milestone-beschrijving en het sluiten van een milestone starten de trein niet meer; een oudere, nog niet uitgebrachte releasebranch vervalt zodra een nieuwere week is uitgebracht. De hand-dispatch `action: split` blijft.
+Releases now go out every week on their own: in the first run of an ISO week that has releasable fragments, the release train cuts a branch `release/v0.JJWW` and ships it after the soak as `v0.JJWW.PATCH` (for example `v0.2701.0` in week 1 of 2027). `Release: ja` in a milestone description and closing a milestone no longer start the train; an older release branch that has not shipped yet lapses as soon as a newer week has shipped. The manual dispatch `action: split` stays.
