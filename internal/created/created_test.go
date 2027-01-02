@@ -1,6 +1,7 @@
 package created
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -155,17 +156,30 @@ func TestCreatedLocalFieldsRoundTrip(t *testing.T) {
 }
 
 func TestEncodeOtelBlocks_sortedAndRoundTrips(t *testing.T) {
-	c := Created{OtelBlocks: map[string]string{
-		".claude/settings.json#OTEL_RESOURCE_ATTRIBUTES":     "bbb",
-		".codex/config.toml#[otel]":                          "ccc",
-		".claude/settings.json#CLAUDE_CODE_ENABLE_TELEMETRY": "aaa",
-	}}
+	// Listed in sorted order; the map is filled in reverse so an unsorted encoding shows.
+	sortedKeys := []string{
+		".claude/settings.json#CLAUDE_CODE_ENABLE_TELEMETRY",
+		".claude/settings.json#OTEL_EXPORTER_OTLP_ENDPOINT",
+		".claude/settings.json#OTEL_EXPORTER_OTLP_PROTOCOL",
+		".claude/settings.json#OTEL_RESOURCE_ATTRIBUTES",
+		".claude/settings.local.json#OTEL_RESOURCE_ATTRIBUTES",
+		".codex/config.toml#[otel]",
+	}
+	c := Created{OtelBlocks: map[string]string{}}
+	for i := len(sortedKeys) - 1; i >= 0; i-- {
+		c.OtelBlocks[sortedKeys[i]] = fmt.Sprintf("hash%d", i)
+	}
 	enc := string(Encode(c))
-	i1 := strings.Index(enc, "CLAUDE_CODE_ENABLE_TELEMETRY")
-	i2 := strings.Index(enc, "OTEL_RESOURCE_ATTRIBUTES")
-	i3 := strings.Index(enc, "[otel]")
-	if !strings.Contains(enc, "[otel_blocks]") || i1 < 0 || !(i1 < i2 && i2 < i3) {
-		t.Errorf("encoding not a sorted [otel_blocks] table:\n%s", enc)
+	prev := strings.Index(enc, "[otel_blocks]")
+	if prev < 0 {
+		t.Fatalf("no [otel_blocks] table:\n%s", enc)
+	}
+	for _, k := range sortedKeys {
+		at := strings.Index(enc, k)
+		if at <= prev {
+			t.Fatalf("key %q not in sorted position:\n%s", k, enc)
+		}
+		prev = at
 	}
 	root := t.TempDir()
 	p := filepath.Join(root, ".lighthouse", "created.toml")
@@ -182,9 +196,10 @@ func TestEncodeOtelBlocks_sortedAndRoundTrips(t *testing.T) {
 }
 
 func TestReplaceOtelBlocks_dropsStaleKey(t *testing.T) {
-	c := Created{Files: []string{"f"}, OtelBlocks: map[string]string{"a#X": "1", "a#Stale": "2"}}
-	repl := c.ReplaceOtelBlocks(map[string]string{"a#X": "3"})
-	if want := map[string]string{"a#X": "3"}; !reflect.DeepEqual(repl.OtelBlocks, want) {
+	const live = "a#X"
+	c := Created{Files: []string{"f"}, OtelBlocks: map[string]string{live: "1", "a#Stale": "2"}}
+	repl := c.ReplaceOtelBlocks(map[string]string{live: "3"})
+	if want := map[string]string{live: "3"}; !reflect.DeepEqual(repl.OtelBlocks, want) {
 		t.Errorf("Replace = %v, want %v", repl.OtelBlocks, want)
 	}
 	if !reflect.DeepEqual(repl.Files, c.Files) {
@@ -193,8 +208,8 @@ func TestReplaceOtelBlocks_dropsStaleKey(t *testing.T) {
 	if len(c.OtelBlocks) != 2 {
 		t.Error("receiver mutated")
 	}
-	merged := c.Merge(Created{OtelBlocks: map[string]string{"a#X": "3"}})
-	if want := map[string]string{"a#X": "3", "a#Stale": "2"}; !reflect.DeepEqual(merged.OtelBlocks, want) {
+	merged := c.Merge(Created{OtelBlocks: map[string]string{live: "3"}})
+	if want := map[string]string{live: "3", "a#Stale": "2"}; !reflect.DeepEqual(merged.OtelBlocks, want) {
 		t.Errorf("Merge = %v, want %v", merged.OtelBlocks, want)
 	}
 	if got := c.ReplaceOtelBlocks(nil); len(got.OtelBlocks) != 0 {
