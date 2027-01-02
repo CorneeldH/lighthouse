@@ -173,9 +173,40 @@ func TestEnsureRejectsSymlinkPath(t *testing.T) {
 }
 
 func TestGitEnvScrubsRepoVars(t *testing.T) {
-	got := gitEnv([]string{"A=1", "GIT_DIR=x", "GIT_WORK_TREE=y", "GIT_INDEX_FILE=z"})
-	want := []string{"A=1", "GIT_TERMINAL_PROMPT=0"}
+	got := gitEnv([]string{"A=1", "GIT_DIR=x", "GIT_WORK_TREE=y", "GIT_INDEX_FILE=z", "GIT_ALLOW_PROTOCOL=ext"})
+	want := []string{"A=1", "GIT_ALLOW_PROTOCOL=" + allowedProtocols, "GIT_TERMINAL_PROMPT=0"}
 	if strings.Join(got, ",") != strings.Join(want, ",") {
 		t.Errorf("gitEnv = %v, want %v", got, want)
+	}
+}
+
+// Fails when a URL that reads as a git option runs the command it carries.
+func TestGitCallsTreatURLAsRepositoryNotOption(t *testing.T) {
+	_, sha := sourceRepo(t)
+	pwn := filepath.Join(t.TempDir(), "PWN")
+	src := Source{URL: "--upload-pack=touch " + pwn + ";"}
+	if _, err := Latest(src); err == nil {
+		t.Error("Latest: want error")
+	}
+	if _, err := Ensure(filepath.Join(t.TempDir(), "cache"), src, sha); err == nil {
+		t.Error("Ensure: want error")
+	}
+	if _, err := os.Stat(pwn); err == nil {
+		t.Errorf("%s exists: the URL ran as --upload-pack", pwn)
+	}
+}
+
+// Fails when a transport helper (ext::) runs, even with a git config that allows it.
+func TestGitCallsRefuseTransportHelpers(t *testing.T) {
+	t.Setenv("GIT_CONFIG_COUNT", "1")
+	t.Setenv("GIT_CONFIG_KEY_0", "protocol.allow")
+	t.Setenv("GIT_CONFIG_VALUE_0", "always")
+	pwn := filepath.Join(t.TempDir(), "PWN")
+	src := Source{URL: "ext::sh -c touch% " + pwn}
+	if _, err := Latest(src); err == nil {
+		t.Error("Latest: want error")
+	}
+	if _, err := os.Stat(pwn); err == nil {
+		t.Errorf("%s exists: the ext:: helper ran", pwn)
 	}
 }

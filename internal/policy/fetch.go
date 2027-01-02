@@ -24,7 +24,7 @@ func CacheRoot(getenv func(string) string) string {
 
 // Latest returns the commit id of the head of the source repository (git ls-remote).
 func Latest(src Source) (string, error) {
-	out, err := runGit("", "ls-remote", src.URL, "HEAD")
+	out, err := runGit("", "ls-remote", "--", src.URL, "HEAD")
 	if err != nil {
 		return "", fmt.Errorf("policy source %s: latest commit: %w", src.URL, err)
 	}
@@ -84,7 +84,7 @@ func fetchInto(root, target string, src Source, ref string) error {
 func checkout(dir, url, ref string) error {
 	for _, args := range [][]string{
 		{"init", "--quiet"},
-		{"fetch", "--quiet", "--depth", "1", url, ref},
+		{"fetch", "--quiet", "--depth", "1", "--", url, ref},
 		{"checkout", "--quiet", "FETCH_HEAD"},
 	} {
 		if _, err := runGit(dir, args...); err != nil {
@@ -121,16 +121,21 @@ func runGit(dir string, args ...string) (string, error) {
 	return string(out), nil
 }
 
+// allowedProtocols are the transports a policy source may use; it shuts out ext:: and the
+// other remote helpers, whatever the git config allows.
+const allowedProtocols = "file:git:http:https:ssh"
+
 // gitEnv drops the repository variables a git hook sets, so a fetch never acts on the
-// calling repository, and turns off credential prompts.
+// calling repository, limits the transports and turns off credential prompts.
 func gitEnv(env []string) []string {
-	out := make([]string, 0, len(env)+1)
+	out := make([]string, 0, len(env)+2)
 	for _, kv := range env {
-		switch strings.SplitN(kv, "=", 2)[0] {
-		case "GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE":
+		name, _, _ := strings.Cut(kv, "=")
+		switch name {
+		case "GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_ALLOW_PROTOCOL":
 			continue
 		}
 		out = append(out, kv)
 	}
-	return append(out, "GIT_TERMINAL_PROMPT=0")
+	return append(out, "GIT_ALLOW_PROTOCOL="+allowedProtocols, "GIT_TERMINAL_PROMPT=0")
 }
