@@ -1377,10 +1377,13 @@ decider = "human"     # rule | agent | human
   decider = "agent"
   kinds   = ["reflect", "architecture-scan"]
   ```
-- **`ci-rerun`.** Allows `rule` (default: answer `red`, the fix-pr route as today) and `human` (the tick asks per red
-  job of an own PR whether to rerun it once). `agent` is not allowed and falls back to `human`. A rerun needs the
-  token permission *Actions: read and write* on GitHub (the GitLab token uses the job retry endpoint). A 403 or 404
-  gives the issue back with `reason_ci_rerun_failed`.
+- **`ci-rerun`.** Allows `rule` (default: answer `red`, the fix-pr route), `human` (the tick asks per red job of an
+  own PR whether to rerun it once) and `agent` (a judge reads the end of the failed job's log and answers `flaky`,
+  `red` or `human`, with at most three reruns and three fix-pr runs per PR). `agent` needs `[dispatch.judges.ci-rerun]`
+  or the shared `[dispatch.question_judge]` in `host.toml`; without either the point is `human`, with a line in the tick
+  log, so every red job becomes a Question. A rerun needs the token permission *Actions: read and write* on GitHub (the
+  GitLab token uses the job retry endpoint). A 403 or 404 gives the issue back with `reason_ci_rerun_failed`. What the
+  tick does per answer: [tick.md](tick.md#beslispunten).
 - **`agent` needs reviewers (workflow points only).** For `workflow-push` and `workflow-merge`, `agent` needs
   `[[dispatch.workflow_push.reviewers]]` in `host.toml`; without them the point falls back to `human`. `question`
   needs no reviewers: its `agent` needs `[dispatch.question_judge]`. A `workflow-push` setting that is not `agent` while `host.toml` says `review = "enforce"`

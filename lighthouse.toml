@@ -108,6 +108,11 @@ security_paths = [
   "**/*credential*",
 ]
 
+# Een beoordelaar kiest bij een rode job van een eigen PR tussen rerun en fix (docs/tick.md,
+# *Beslispunten*). Vraagt `[dispatch.question_judge]` of `[dispatch.judges.ci-rerun]` in host.toml.
+[decisions.ci-rerun]
+decider = "agent"
+
 # `lighthouse tick` bedient deze repo alleen met deze tabel (docs/tick.md, *Vereisten per repo*). De
 # skills herkennen er ook de controller-modus aan.
 [controller]
