@@ -78,7 +78,7 @@ kind = "file"
 path = ".agents/skills/lighthouse-issue-contradictions/SKILL.md"
 package = "core"
 version = "dev"
-sha256 = "8fb790a674edac7da459d1f74e16f8c674213d4d223d340122eeeeff87ea7266"
+sha256 = "61ccb5321174be7e56ba695de1b8341252319793b1a7faefdbb588839c4b1990"
 
 [[unit]]
 kind = "file"
@@ -659,7 +659,7 @@ kind = "file"
 path = ".claude/skills/lighthouse-issue-contradictions/SKILL.md"
 package = "core"
 version = "dev"
-sha256 = "8fb790a674edac7da459d1f74e16f8c674213d4d223d340122eeeeff87ea7266"
+sha256 = "61ccb5321174be7e56ba695de1b8341252319793b1a7faefdbb588839c4b1990"
 
 [[unit]]
 kind = "file"

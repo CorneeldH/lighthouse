@@ -14,7 +14,6 @@ import (
 	"testing"
 	"unicode/utf8"
 
-	"github.com/CorneeldH/lighthouse/internal/contradiction"
 	"github.com/CorneeldH/lighthouse/internal/runs"
 	"github.com/CorneeldH/lighthouse/internal/scheduled"
 	"github.com/CorneeldH/lighthouse/internal/workplace"
@@ -118,8 +117,40 @@ func TestCorpusFitsLimitAndSaysWhatItDropped(t *testing.T) {
 	if want := fmt.Sprintf("afgekapt: %d issues", dropped); c.Truncated != want { // lighthouse: allow-language
 		t.Errorf("truncated = %q, want %q", c.Truncated, want)
 	}
-	if last := c.Issues[len(c.Issues)-1].Number; last != 509-dropped {
+	last := c.Issues[len(c.Issues)-1].Number
+	if last != 509-dropped {
 		t.Errorf("last kept issue is #%d, want #%d: the last issues drop first", last, 509-dropped)
+	}
+	// Tight: with the next issue the corpus would be over the limit, so none dropped too many.
+	next := corpusIssue{Number: last + 1, Title: fmt.Sprintf("issue %d", last+1), Labels: []string{},
+		Body: strings.Repeat("x", maxIssueBody), Comments: []string{}}
+	c.Issues = append(c.Issues, next)
+	c.Truncated = ""
+	if dropped > 1 {
+		c.Truncated = fmt.Sprintf("afgekapt: %d issues", dropped-1) // lighthouse: allow-language
+	}
+	more, err := json.MarshalIndent(c, "", "  ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(more)+1 <= maxCorpus {
+		t.Errorf("issue #%d would still fit (%d bytes), but was dropped", next.Number, len(more)+1)
+	}
+}
+
+// Classification: behaviour. Fails if cut cuts a text of exactly n characters, keeps one of
+// n+1, counts bytes instead of characters, or splits a multi-byte character.
+func TestCorpusCutBoundary(t *testing.T) {
+	for _, r := range []string{"x", "é", "€", "𝄞"} { // 1, 2, 3 and 4 bytes
+		exact := strings.Repeat(r, maxIssueBody)
+		if got := cut(exact, maxIssueBody); got != exact {
+			t.Errorf("%q: %d characters were cut", r, maxIssueBody)
+		}
+		got := cut(exact+r, maxIssueBody)
+		if n := utf8.RuneCountInString(got); n != maxIssueBody || !utf8.ValidString(got) || !strings.HasSuffix(got, "…") {
+			t.Errorf("%q: %d+1 characters give %d characters (valid %v), want %d ending in …",
+				r, maxIssueBody, n, utf8.ValidString(got), maxIssueBody)
+		}
 	}
 }
 
@@ -129,7 +160,11 @@ func TestCorpusFitsLimitAndSaysWhatItDropped(t *testing.T) {
 func TestCorpusExcludesEveryFixedRule(t *testing.T) {
 	r := newRig(t)
 	b, c := build(t, r)
-	if want := contradiction.RuleKeys(); !slices.Equal(c.Excluded, want) {
+	// A literal list, not contradiction.RuleKeys: a Stage that listed nothing, or something else,
+	// fails here; TestRuleKeysAreEveryRuleKeyConstant keeps RuleKeys complete.
+	want := []string{"blocked-without-relation", "blocked-lapsed", "relation-without-label", "two-wait-labels",
+		"action-with-block", "active-status-with-block", "closed-milestone", "wait-cycle"}
+	if !slices.Equal(c.Excluded, want) {
 		t.Fatalf("excluded = %q, want %q", c.Excluded, want)
 	}
 	if i, j := strings.Index(string(b), `"excluded_rules"`), strings.Index(string(b), `"issues"`); i < 0 || i > j {

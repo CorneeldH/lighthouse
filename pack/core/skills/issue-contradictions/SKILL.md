@@ -68,7 +68,8 @@ over `opposite` over `missing-relation`.
 Every issue of a candidate carries one **literal quote**: a piece of text copied character for
 character from that issue in the corpus, from its `title`, `body` or one of its `comments`. Do not
 fix typos, do not translate, do not join two pieces, do not shorten inside the quote. Pick the
-shortest piece that shows the contradiction, one sentence or less. The job checks each quote
+shortest piece that shows the contradiction, one sentence or less. A quote never contains the `…` that ends a
+cut body or comment: that character is the cut, not the text of the issue. The job checks each quote
 against the issue as it reads it again from the forge; a quote that is not there fails the run.
 
 ## Result format
