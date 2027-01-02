@@ -1334,7 +1334,8 @@
               "about": "The full commit SHA (40 lowercase hex characters) the policy is pinned to.",
               "example": "0123456789abcdef0123456789abcdef01234567",
               "readers": [
-                "internal/initcmd/policy.go"
+                "internal/initcmd/policy.go",
+                "pack/core/skills/upgrade"
               ]
             }
           ]
