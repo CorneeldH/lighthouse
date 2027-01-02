@@ -273,6 +273,19 @@ func TestWritePermissionOnlyWhereNeeded(t *testing.T) {
 	}
 }
 
+// A tag pushed with GITHUB_TOKEN starts no push workflow, so release.yml dispatches pages.yml itself after
+// the build; release-train.yml must grant `actions: write`, or the release fails at start.
+func TestReleaseDispatchesPages(t *testing.T) {
+	pages := jobOf(t, "release.yml", "pages")
+	mustContain(t, "release.yml pages job", pages,
+		"needs: [release, build]", "needs.release.outputs.tag != ''",
+		"actions: write", "gh workflow run pages.yml", "--ref main")
+	mustNotContain(t, "release.yml pages job", pages, "uses:")
+	train := jobOf(t, "release-train.yml", "release")
+	mustContain(t, "release-train.yml release job", train, "contents: write", "actions: write")
+	mustNotContain(t, "release-train.yml release job", train, "pages: write", "id-token: write")
+}
+
 // A dropped target, `-trimpath` or `CGO_ENABLED=0` makes the release ship fewer or different binaries.
 func TestBuildTargetsAndFlags(t *testing.T) {
 	build := jobOf(t, "build.yml", "build")

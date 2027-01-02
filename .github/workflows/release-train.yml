@@ -318,6 +318,7 @@ jobs:
         include: ${{ fromJSON(needs.plan.outputs.release) }}
     permissions:
       contents: write
+      actions: write
     uses: ./.github/workflows/release.yml
     with:
       branch: ${{ matrix.branch }}
