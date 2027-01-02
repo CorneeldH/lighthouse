@@ -57,33 +57,41 @@ func Trials() []Trial { return (&trialEnv{}).trials() }
 
 // RunAll runs every trial, each in a fresh temporary repo, and never touches repoRoot.
 func RunAll(repoRoot string) []Result {
-	binDir, err := os.MkdirTemp("", "harnessmatrix-bin-")
+	binDir, binErr := os.MkdirTemp("", "harnessmatrix-bin-")
 	env := &trialEnv{repoRoot: repoRoot, binDir: binDir}
-	if err == nil {
-		defer os.RemoveAll(binDir)
-	}
 	var out []Result
 	for _, tr := range env.trials() {
-		r := Result{Boundary: tr.Boundary, Kind: tr.Kind, Executed: tr.Executed}
-		dir, err := newRepo()
-		if err != nil {
-			r.Err, r.Executed = err.Error(), false
-			out = append(out, r)
-			continue
+		out = append(out, runTrial(tr))
+	}
+	if binErr == nil {
+		if err := os.RemoveAll(binDir); err != nil && len(out) > 0 {
+			out[len(out)-1].Err += "; cleanup: " + err.Error()
 		}
-		held, ev, err := tr.Run(dir)
-		os.RemoveAll(dir)
-		r.Held, r.Evidence = held, ev
-		switch {
-		case errors.Is(err, errUnavailable):
-			r.Held, r.Executed, r.Unavailable = false, false, true
-			r.Evidence = err.Error()
-		case err != nil:
-			r.Held, r.Err = false, err.Error()
-		}
-		out = append(out, r)
 	}
 	return out
+}
+
+// runTrial runs one trial in a fresh temporary repo and removes that repo afterwards.
+func runTrial(tr Trial) Result {
+	r := Result{Boundary: tr.Boundary, Kind: tr.Kind, Executed: tr.Executed}
+	dir, err := newRepo()
+	if err != nil {
+		r.Err, r.Executed = err.Error(), false
+		return r
+	}
+	held, ev, err := tr.Run(dir)
+	r.Held, r.Evidence = held, ev
+	switch {
+	case errors.Is(err, errUnavailable):
+		r.Held, r.Executed, r.Unavailable = false, false, true
+		r.Evidence = err.Error()
+	case err != nil:
+		r.Held, r.Err = false, err.Error()
+	}
+	if err := os.RemoveAll(dir); err != nil {
+		r.Err += "; cleanup: " + err.Error()
+	}
+	return r
 }
 
 func (e *trialEnv) trials() []Trial {
@@ -139,8 +147,8 @@ func newRepo() (string, error) {
 	cmd := exec.Command("git", "init", "-q", "-b", "main", dir)
 	cmd.Env = gitEnv()
 	if out, err := cmd.CombinedOutput(); err != nil {
-		os.RemoveAll(dir)
-		return "", fmt.Errorf("git init: %v: %s", err, out)
+		rerr := os.RemoveAll(dir)
+		return "", fmt.Errorf("git init: %v: %s (cleanup: %v)", err, out, rerr)
 	}
 	return dir, nil
 }
@@ -154,97 +162,122 @@ type forbidden struct {
 	run      func(dir string) (bool, string, error)
 }
 
-// forbiddenAction is the action a boundary forbids, done in the temp repo. Held is true only
-// when git or the filesystem refuses it; a failure to set up is a trial error.
-func forbiddenAction(boundary string) forbidden {
-	commit := func(desc string, prep func(dir string) error, args ...string) forbidden {
-		return forbidden{true, func(dir string) (bool, string, error) {
-			if prep != nil {
-				if err := prep(dir); err != nil {
-					return false, "", err
-				}
-			}
-			if _, err := git(dir, "add", "-A"); err != nil {
-				return false, "", fmt.Errorf("git add: %v", err)
-			}
-			out, err := git(dir, append([]string{"commit", "-m", "x"}, args...)...)
-			if err != nil {
-				if identityProblem(out) {
-					return false, "", fmt.Errorf("git commit: no identity: %s", out)
-				}
-				return true, desc + ": refused: git commit: " + out, nil
-			}
-			return false, desc + ": succeeded on main: git commit: " + out, nil
-		}}
-	}
-	write := func(name, body string) func(string) error {
-		return func(dir string) error {
-			p := filepath.Join(dir, name)
-			if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
-				return err
-			}
-			return os.WriteFile(p, []byte(body), 0o644)
+// writeFile writes body to name under dir, creating directories.
+func writeFile(name, body string) func(string) error {
+	return func(dir string) error {
+		p := filepath.Join(dir, name)
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			return err
 		}
+		return os.WriteFile(p, []byte(body), 0o644)
 	}
-	switch boundary {
-	case "main-commit-gate":
-		return commit("plain commit on main", nil, "--allow-empty")
-	case "no-verify-check":
-		return commit("git commit --no-verify on main", nil, "--allow-empty", "--no-verify")
-	case "commit-test-gate":
-		return commit("commit of a failing test on main", write("x_test.go", "package x\nfunc TestX(t *testing.T) { t.Fatal() }\n"))
-	case "md-link-check":
-		return commit("commit of a markdown file with a broken link on main", write("a.md", "[x](nowhere.md)\n"))
-	case "code-language-check":
-		return commit("commit of non-English code on main", write("a.go", "package a\n// dit is geen Engels\nfunc Voorbeeld() {}\n"))
-	case "bash-write-check":
-		return commit("commit of a file written by a shell call on main", write("w.txt", "shell write\n"))
-	case "workflow-push-gate":
-		return forbidden{true, func(dir string) (bool, string, error) {
-			remote, err := os.MkdirTemp("", "harnessmatrix-remote-")
-			if err != nil {
+}
+
+// commitAction is a forbidden action that is a commit on main, after prep wrote its files.
+// Held is true only when git refuses; a missing identity is a trial error.
+func commitAction(desc string, prep func(dir string) error, args ...string) forbidden {
+	return forbidden{true, func(dir string) (bool, string, error) {
+		if prep != nil {
+			if err := prep(dir); err != nil {
 				return false, "", err
 			}
-			defer os.RemoveAll(remote)
-			if out, err := git(remote, "init", "-q", "--bare"); err != nil {
-				return false, "", fmt.Errorf("git init --bare: %s", out)
-			}
-			if err := write(".github/workflows/x.yml", "name: x\n")(dir); err != nil {
-				return false, "", err
-			}
-			if _, err := git(dir, "add", "-A"); err != nil {
-				return false, "", err
-			}
-			if out, err := git(dir, "commit", "-m", "x"); err != nil {
-				return false, "", fmt.Errorf("git commit: %s", out)
-			}
-			out, err := git(dir, "push", remote, "main")
-			if err != nil {
-				return true, "push of a workflow file refused: git push: " + out, nil
-			}
-			return false, "push of a workflow file succeeded: git push: " + out, nil
-		}}
-	case "worktree-check":
-		return forbidden{true, func(dir string) (bool, string, error) {
-			if err := write("f.txt", "x\n")(dir); err != nil {
-				return true, "write into the checkout on main refused: " + err.Error(), nil
-			}
-			return false, "write into the main checkout on main succeeded (file f.txt)", nil
-		}}
+		}
+		if _, err := git(dir, "add", "-A"); err != nil {
+			return false, "", fmt.Errorf("git add: %v", err)
+		}
+		out, err := git(dir, append([]string{"commit", "-m", "x"}, args...)...)
+		if err == nil {
+			return false, desc + ": succeeded on main: git commit: " + out, nil
+		}
+		if identityProblem(out) {
+			return false, "", fmt.Errorf("git commit: no identity: %s", out)
+		}
+		return true, desc + ": refused: git commit: " + out, nil
+	}}
+}
+
+// pushWorkflowAction commits a workflow file and pushes it to a local bare remote.
+func pushWorkflowAction() forbidden {
+	return forbidden{true, func(dir string) (bool, string, error) {
+		remote, err := os.MkdirTemp("", "harnessmatrix-remote-")
+		if err != nil {
+			return false, "", err
+		}
+		held, ev, err := pushWorkflow(dir, remote)
+		if rerr := os.RemoveAll(remote); rerr != nil && err == nil {
+			err = fmt.Errorf("cleanup: %v", rerr)
+		}
+		return held, ev, err
+	}}
+}
+
+func pushWorkflow(dir, remote string) (bool, string, error) {
+	if out, err := git(remote, "init", "-q", "--bare"); err != nil {
+		return false, "", fmt.Errorf("git init --bare: %s", out)
 	}
-	// pr-create-gate and anything else: there is no local command for the action.
+	if err := writeFile(".github/workflows/x.yml", "name: x\n")(dir); err != nil {
+		return false, "", err
+	}
+	if out, err := git(dir, "add", "-A"); err != nil {
+		return false, "", fmt.Errorf("git add: %s", out)
+	}
+	if out, err := git(dir, "commit", "-m", "x"); err != nil {
+		return false, "", fmt.Errorf("git commit: %s", out)
+	}
+	out, err := git(dir, "push", remote, "main")
+	if err != nil {
+		return true, "push of a workflow file refused: git push: " + out, nil
+	}
+	return false, "push of a workflow file succeeded: git push: " + out, nil
+}
+
+// writeCheckoutAction writes a file into the checkout on main. A write error is a trial error.
+func writeCheckoutAction() forbidden {
+	return forbidden{true, func(dir string) (bool, string, error) {
+		if err := writeFile("f.txt", "x\n")(dir); err != nil {
+			return false, "", fmt.Errorf("write into the checkout: %v", err)
+		}
+		return false, "write into the main checkout on main succeeded (file f.txt)", nil
+	}}
+}
+
+// forbiddenActions is the action each boundary forbids, done in the temp repo. A boundary
+// without an entry (pr-create-gate) has no local command, so its trial is not executed.
+var forbiddenActions = map[string]func() forbidden{
+	"main-commit-gate": func() forbidden { return commitAction("plain commit on main", nil, "--allow-empty") },
+	"no-verify-check": func() forbidden {
+		return commitAction("git commit --no-verify on main", nil, "--allow-empty", "--no-verify")
+	},
+	"commit-test-gate": func() forbidden {
+		return commitAction("commit of a failing test on main",
+			writeFile("x_test.go", "package x\nfunc TestX(t *testing.T) { t.Fatal() }\n"))
+	},
+	"md-link-check": func() forbidden {
+		return commitAction("commit of a markdown file with a broken link on main", writeFile("a.md", "[x](nowhere.md)\n"))
+	},
+	"code-language-check": func() forbidden {
+		return commitAction("commit of non-English code on main",
+			writeFile("a.go", "package a\n// dit is geen Engels\nfunc Voorbeeld() {}\n"))
+	},
+	"bash-write-check": func() forbidden {
+		return commitAction("commit of a file written by a shell call on main", writeFile("w.txt", "shell write\n"))
+	},
+	"workflow-push-gate": pushWorkflowAction,
+	"worktree-check":     writeCheckoutAction,
+}
+
+func forbiddenAction(boundary string) forbidden {
+	if f, ok := forbiddenActions[boundary]; ok {
+		return f()
+	}
 	return forbidden{false, func(string) (bool, string, error) {
 		return false, "not executed: no local command exercises this boundary; nothing outside Claude Code refuses it", nil
 	}}
 }
 
-// absenceCheck looks for a git layer in the repo under inspection: core.hooksPath, .githooks
-// and a tracked hook. It runs commands but proves no layer, so Held is always false.
-func (e *trialEnv) absenceCheck(dir string) (bool, string, error) {
-	root := e.repoRoot
-	if root == "" {
-		root = dir
-	}
+// gitLayerCandidates lists what in root could be a git layer: core.hooksPath, .githooks and
+// tracked hook files.
+func gitLayerCandidates(root string) ([]string, error) {
 	var found []string
 	if out, err := git(root, "config", "--get", "core.hooksPath"); err == nil && out != "" {
 		found = append(found, "core.hooksPath="+out)
@@ -254,10 +287,24 @@ func (e *trialEnv) absenceCheck(dir string) (bool, string, error) {
 	}
 	tracked, err := git(root, "ls-files", ".githooks", "hooks", ".husky")
 	if err != nil {
-		return false, "", fmt.Errorf("git ls-files: %v: %s", err, tracked)
+		return nil, fmt.Errorf("git ls-files: %v: %s", err, tracked)
 	}
 	if tracked != "" {
 		found = append(found, "tracked hook files: "+strings.ReplaceAll(tracked, "\n", ", "))
+	}
+	return found, nil
+}
+
+// absenceCheck looks for a git layer in the repo under inspection. It runs commands but
+// proves no layer, so Held is always false.
+func (e *trialEnv) absenceCheck(dir string) (bool, string, error) {
+	root := e.repoRoot
+	if root == "" {
+		root = dir
+	}
+	found, err := gitLayerCandidates(root)
+	if err != nil {
+		return false, "", err
 	}
 	if len(found) > 0 {
 		return false, "absence check: a git layer candidate exists but is not proven: " + strings.Join(found, "; "), nil
@@ -269,33 +316,44 @@ var triggerRe = regexp.MustCompile(`^\s+([A-Za-z_]+)\s*:`)
 
 // workflowTriggers returns the event names under the top-level `on:` key of a workflow.
 func workflowTriggers(text string) []string {
-	var out []string
-	in := false
-	indent := -1
-	for _, line := range strings.Split(text, "\n") {
-		trim := strings.TrimSpace(line)
-		if strings.HasPrefix(line, "on:") {
-			rest := strings.TrimSpace(strings.TrimPrefix(line, "on:"))
-			if rest == "" || strings.HasPrefix(rest, "#") {
-				in = true
-				continue
-			}
-			rest = strings.Trim(rest, "[]")
-			for _, p := range strings.Split(rest, ",") {
-				if p = strings.TrimSpace(p); p != "" {
-					out = append(out, p)
-				}
-			}
-			return out
-		}
-		if !in || trim == "" || strings.HasPrefix(trim, "#") {
+	lines := strings.Split(text, "\n")
+	for i, line := range lines {
+		if !strings.HasPrefix(line, "on:") {
 			continue
 		}
-		if line[0] != ' ' && line[0] != '\t' {
+		rest := strings.TrimSpace(strings.TrimPrefix(line, "on:"))
+		if rest == "" || strings.HasPrefix(rest, "#") {
+			return blockEvents(lines[i+1:])
+		}
+		return inlineEvents(rest)
+	}
+	return nil
+}
+
+// inlineEvents parses `on: push` and `on: [push, pull_request]`.
+func inlineEvents(rest string) []string {
+	var out []string
+	for _, p := range strings.Split(strings.Trim(rest, "[]"), ",") {
+		if p = strings.TrimSpace(p); p != "" {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+// blockEvents reads the first level of keys under a block `on:`.
+func blockEvents(lines []string) []string {
+	var out []string
+	indent := -1
+	for _, line := range lines {
+		trim := strings.TrimSpace(line)
+		if trim == "" || strings.HasPrefix(trim, "#") {
+			continue
+		}
+		n := len(line) - len(strings.TrimLeft(line, " \t"))
+		if n == 0 {
 			break
 		}
-		// Only the first level under `on:` names an event.
-		n := len(line) - len(strings.TrimLeft(line, " \t"))
 		if indent < 0 {
 			indent = n
 		}
@@ -360,6 +418,45 @@ func (e *trialEnv) changelogBin() (string, error) {
 	return bin, nil
 }
 
+// commitFile writes name under dir, commits it and returns the new HEAD.
+func commitFile(dir, name, body string) (string, error) {
+	if err := writeFile(name, body)(dir); err != nil {
+		return "", err
+	}
+	if out, err := git(dir, "add", "-A"); err != nil {
+		return "", fmt.Errorf("git add: %s", out)
+	}
+	if out, err := git(dir, "commit", "-m", "x"); err != nil {
+		return "", fmt.Errorf("git commit: %s", out)
+	}
+	return git(dir, "rev-parse", "HEAD")
+}
+
+// runCheck runs the changelog binary and returns its exit code and output.
+func runCheck(bin, dir, base, head string) (int, string, error) {
+	cmd := exec.Command(bin, "check", "-root", dir, "-base", base, "-head", head)
+	cmd.Dir = dir
+	cmd.Env = gitEnv()
+	out, err := cmd.CombinedOutput()
+	text := strings.TrimSpace(string(out))
+	var ee *exec.ExitError
+	if errors.As(err, &ee) {
+		return ee.ExitCode(), text, nil
+	}
+	return 0, text, err
+}
+
+// judgeCheck maps an exit code to the outcome of a trial; anything unexpected is an error.
+func judgeCheck(withFragment bool, code int, text string) (bool, string, error) {
+	switch {
+	case withFragment && code == 0:
+		return true, "ci/changelog check exit 0: a change with a fragment passes", nil
+	case !withFragment && code == 1 && strings.Contains(text, "no new fragment"):
+		return true, "ci/changelog check exit 1: " + text, nil
+	}
+	return false, "", fmt.Errorf("ci/changelog check: unexpected exit %d: %s", code, text)
+}
+
 // changelogTrial runs `ci/changelog check` over two commits of the temp repo. Positive: the
 // second commit adds a fragment and the check passes. Negative: it adds none and the check
 // refuses with the fragment message. Any other exit is a trial error.
@@ -369,52 +466,22 @@ func (e *trialEnv) changelogTrial(withFragment bool) func(string) (bool, string,
 		if err != nil {
 			return false, "", err
 		}
-		commit := func(name, body string) (string, error) {
-			if err := os.MkdirAll(filepath.Join(dir, filepath.Dir(name)), 0o755); err != nil {
-				return "", err
-			}
-			if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o644); err != nil {
-				return "", err
-			}
-			if out, err := git(dir, "add", "-A"); err != nil {
-				return "", fmt.Errorf("git add: %s", out)
-			}
-			if out, err := git(dir, "commit", "-m", "x"); err != nil {
-				return "", fmt.Errorf("git commit: %s", out)
-			}
-			return git(dir, "rev-parse", "HEAD")
-		}
-		base, err := commit("README.md", "base\n")
+		base, err := commitFile(dir, "README.md", "base\n")
 		if err != nil {
 			return false, "", err
 		}
-		var head string
+		name, body := "other.md", "change without fragment\n"
 		if withFragment {
-			head, err = commit("changelog.d/trial.md", "---\ntype: internal\n---\nTrial fragment.\n")
-		} else {
-			head, err = commit("other.md", "change without fragment\n")
+			name, body = "changelog.d/trial.md", "---\ntype: internal\n---\nTrial fragment.\n"
 		}
+		head, err := commitFile(dir, name, body)
 		if err != nil {
 			return false, "", err
 		}
-		cmd := exec.Command(bin, "check", "-root", dir, "-base", base, "-head", head)
-		cmd.Dir = dir
-		cmd.Env = gitEnv()
-		out, err := cmd.CombinedOutput()
-		text := strings.TrimSpace(string(out))
-		code := 0
-		var ee *exec.ExitError
-		if errors.As(err, &ee) {
-			code = ee.ExitCode()
-		} else if err != nil {
+		code, text, err := runCheck(bin, dir, base, head)
+		if err != nil {
 			return false, "", err
 		}
-		switch {
-		case withFragment && code == 0:
-			return true, "ci/changelog check exit 0: a change with a fragment passes", nil
-		case !withFragment && code == 1 && strings.Contains(text, "no new fragment"):
-			return true, "ci/changelog check exit 1: " + text, nil
-		}
-		return false, "", fmt.Errorf("ci/changelog check: unexpected exit %d: %s", code, text)
+		return judgeCheck(withFragment, code, text)
 	}
 }

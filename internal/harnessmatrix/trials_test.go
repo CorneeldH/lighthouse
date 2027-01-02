@@ -67,22 +67,32 @@ func TestNegativeTrialMainCommit(t *testing.T) {
 	}
 }
 
+func declaredSecretScan(r Result) bool {
+	return !r.Executed && r.Held && strings.Contains(r.Evidence, "pull_request")
+}
+
+func passedWithFragment(r Result) bool { return r.Executed && r.Held && r.Err == "" }
+
+func refusedWithMessage(r Result) bool {
+	return passedWithFragment(r) && strings.Contains(r.Evidence, "no new fragment")
+}
+
 func TestPositiveTrialCI(t *testing.T) {
 	rs := RunAll(repoRootForTest(t))
 	pos := findResult(t, rs, "changelog-fragment", "positive")
 	neg := findResult(t, rs, "changelog-fragment", "negative")
+	ss := findResult(t, rs, "secret-scan", "positive")
+	if !declaredSecretScan(ss) || !strings.Contains(ss.Evidence, "lighthouse-secret-scan.yml") {
+		t.Errorf("secret-scan must be declared and name file and trigger: %+v", ss)
+	}
 	if pos.Unavailable || neg.Unavailable {
 		t.Skip("no go toolchain: changelog trial unavailable")
 	}
-	if !pos.Executed || !pos.Held || pos.Err != "" {
+	if !passedWithFragment(pos) {
 		t.Errorf("a commit with a fragment must pass the check: %+v", pos)
 	}
-	if !neg.Executed || !neg.Held || neg.Err != "" || !strings.Contains(neg.Evidence, "no new fragment") {
+	if !refusedWithMessage(neg) {
 		t.Errorf("a commit without a fragment must be refused with the fragment message: %+v", neg)
-	}
-	ss := findResult(t, rs, "secret-scan", "positive")
-	if ss.Executed || !ss.Held || !strings.Contains(ss.Evidence, "lighthouse-secret-scan.yml") || !strings.Contains(ss.Evidence, "pull_request") {
-		t.Errorf("secret-scan must be declared and name file and trigger: %+v", ss)
 	}
 }
 
