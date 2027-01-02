@@ -162,12 +162,12 @@ func Coverage(ctx context.Context, d *Dataset, db *sql.DB, repo string) (Coverag
 		return CoverageReport{}, q.err
 	}
 	add(componentPRReview, componentPRReview+": roborev findings indexed", prReview)
+	lines = append(lines, reviewCostsLine(&q, repo))
 	unmeasured := []CoverageLine{
 		{Key: "task_review", Reason: "task_review: " + ReasonTaskReview,
 			Note: fmt.Sprintf("%s; %d indexed ledger findings", NoteNotMeasured, ledger)},
 		{Key: "final_review", Reason: "final_review: " + ReasonNoSource, Note: NoteNotMeasured},
 		{Key: "test_gate", Reason: "test_gate: " + ReasonNoSource, Note: NoteNotMeasured},
-		{Key: "review_costs", Reason: "review costs: not recorded", Note: NoteNotMeasured},
 	}
 	sourced, err := sourceCoverage(ctx, db, &q, repo)
 	if err != nil {
@@ -178,6 +178,20 @@ func Coverage(ctx context.Context, d *Dataset, db *sql.DB, repo string) (Coverag
 		return CoverageReport{}, err
 	}
 	return CoverageReport{Lines: append(append(lines, unmeasured...), sourced...), AgentsviewSessions: signals}, nil
+}
+
+// reviewCostsLine is measured (Count set to the rows) when usage holds a priced plan_review or
+// spec_review row of a Codex session in repo ("" is every repo); otherwise it is not measured.
+func reviewCostsLine(q *querier, repo string) CoverageLine {
+	n := q.count(`SELECT count(*) FROM usage u
+		JOIN sessions s ON s.id = u.session_id
+		LEFT JOIN runs r ON r.id = u.run_id
+		WHERE u.chain_part IN ('plan_review', 'spec_review') AND u.cost IS NOT NULL
+		AND s.harness = 'codex' AND (? = '' OR coalesce(r.repo, s.repo) = ?)`, repo, repo)
+	if n > 0 {
+		return CoverageLine{Key: "review_costs", Reason: "review costs: priced Codex review usage rows", Count: &n}
+	}
+	return CoverageLine{Key: "review_costs", Reason: "review costs: not recorded", Note: NoteNotMeasured}
 }
 
 // sourceCoverage gives the harness lines and then the origin lines of repo.
