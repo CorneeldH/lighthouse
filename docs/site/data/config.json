@@ -1601,6 +1601,19 @@
               "about": "The ElevenLabs voice that speaks the narration.",
               "readers": [
                 "pack/demo-video/scripts/demo_video/demo_video.py",
+                "pack/demo-video/scripts/demo_video/voice.py",
+                "pack/demo-video/skills/demo-video"
+              ]
+            },
+            {
+              "key": "demo_video.voice",
+              "level": "advanced",
+              "required": "no",
+              "about": "The ElevenLabs voice by name or ID; wins over demo_video.voice_id. A name needs a key with the voices_read right.",
+              "example": "Corneel A",
+              "readers": [
+                "pack/demo-video/scripts/demo_video/demo_video.py",
+                "pack/demo-video/scripts/demo_video/voice.py",
                 "pack/demo-video/skills/demo-video"
               ]
             },
