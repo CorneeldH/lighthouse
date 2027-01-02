@@ -5,6 +5,7 @@ packages:
   - ci/changelog
   - ci/domains
   - ci/loop_roadmap
+  - ci/vulnwatch
   - e2e
   - internal/architecture
   - internal/coconut
@@ -23,6 +24,8 @@ paths:
     summary: Keeps the roadmap layer of the loop map in step with the issues labelled loop.
   - path: .github/workflows/factory-close.yml
     summary: Turns a PR red that closes an issue still listed under on_the_way in factory.md.
+  - path: .github/workflows/vulnwatch.yml
+    summary: Daily govulncheck on main and the latest release, kept in one rolling issue.
   - path: .github/workflows/pins.yml
     summary: The upstream-pins lane, weekly and by hand.
   - path: .github/workflows/lighthouse-dependency-review.yml
@@ -51,6 +54,7 @@ paths:
 | [ci/changelog](../../ci/changelog) | Command changelog parses changelog fragments in `changelog.d/*.md` and checks that a PR adds one. |
 | [ci/domains](../../ci/domains) | Command domains sorts changed paths into the domains web, pack-python and go, for the jobs of CI. |
 | [ci/loop_roadmap](../../ci/loop_roadmap) | Command loop_roadmap checks that the roadmap layer of the loop map matches the issues labelled `loop`. |
+| [ci/vulnwatch](../../ci/vulnwatch) | Command vulnwatch keeps one rolling issue of the known vulnerabilities in what lighthouse releases. |
 | [e2e](../../e2e) | Package e2e proves the DoD of M0 (a) on a fresh repository: `lighthouse init --yes` installs main-commit-gate, the command registered in .claude/settings.json (`run.sh main-commit-gate`, which runs the lighthouse on the PATH: the binary built here) blocks a commit on main, and `lighthouse init --upgrade` right after gives an empty diff. |
 | [internal/architecture](../../internal/architecture) | Package architecture generates and checks the architecture docs: one system doc and one doc per area, whose code-derived parts come from the code itself. |
 | [internal/coconut](../../internal/coconut) | Package coconut assesses the gates, hooks and skills of a repo for the coconut audit: per part what it ran, caught and cost over a period, a reason where that is not measurable, and a proposal to turn it off only when the measurement is long enough. |
@@ -65,6 +69,7 @@ paths:
 | [.github/workflows/go-race.yml](../../.github/workflows/go-race.yml) | The Go race suite after every push to main, and by hand on a branch. |
 | [.github/workflows/loop-roadmap.yml](../../.github/workflows/loop-roadmap.yml) | Keeps the roadmap layer of the loop map in step with the issues labelled loop. |
 | [.github/workflows/factory-close.yml](../../.github/workflows/factory-close.yml) | Turns a PR red that closes an issue still listed under on_the_way in factory.md. |
+| [.github/workflows/vulnwatch.yml](../../.github/workflows/vulnwatch.yml) | Daily govulncheck on main and the latest release, kept in one rolling issue. |
 | [.github/workflows/pins.yml](../../.github/workflows/pins.yml) | The upstream-pins lane, weekly and by hand. |
 | [.github/workflows/lighthouse-dependency-review.yml](../../.github/workflows/lighthouse-dependency-review.yml) | The installed copy of the pack/core dependency review, running on this repo. |
 | [.github/workflows/lighthouse-unblock-dependents.yml](../../.github/workflows/lighthouse-unblock-dependents.yml) | The installed copy of the pack/core unblock lane, running on this repo. |
@@ -112,6 +117,7 @@ SHA. A manual merge by a person bypasses it.
   `canary`) checks the real message of each blocking canary case.
 - **Loop map.** `ci/loop_roadmap` checks that the roadmap layer of the loop map
   (`docs/site/data/loop.json`) matches the issues labelled `loop`.
+- **Vulnerability watch.** `.github/workflows/vulnwatch.yml` runs daily and by hand: govulncheck on `./cmd/lighthouse` (three GOOS) and on the binaries of the latest release, with the Go standard library included, which the vuln-scan gate skips on purpose ([vuln-scan](../vuln-scan.md)). `ci/vulnwatch` keeps one rolling issue of what it finds and closes nothing on a failed scan.
 - **Pins.** `internal/pins` measures each `[pins.*]` upstream and locally; `internal/pins/lane`
   writes what the weekly lane asks for: a draft PR for a behind skill, file, plugin or tool; an issue
   for a conflict or an error; a third track: one check issue per PR of an `integration_check` pin.
@@ -152,7 +158,7 @@ SHA. A manual merge by a person bypasses it.
   (`internal/repopins/workflows_test.go:TestCIDomainJobsWaitForChanges`), CI has no paths filter
   (`TestCINoPathsFilter`), every `go test` but the PR step of `go-test` keeps the gate flags
   (`TestEveryCIGoTestHasGateFlags`, `TestCIPRGoTestRunsWithoutRace`) and every `uses:` is pinned to a SHA (`TestEveryWorkflowPinsActionsBySHA`).
-- The three Go programs of `ci/` share one exit contract: 0 ok, 1 verdict, 2 `COULD NOT CHECK` (a failed read, a missing or unparsable input, a failed `gh`) or a usage error. `go run` turns every nonzero exit into 1, so a workflow cannot tell 1 from 2, `ci/loop_roadmap/main_test.go:TestRunMissingMapIsCouldNotCheck`.
+- The four Go programs of `ci/` share one exit contract: 0 ok, 1 verdict (`ci/vulnwatch` gives 0 on a finding: it reports in its issue), 2 `COULD NOT CHECK` (a failed read, a missing or unparsable input, a failed `gh`) or a usage error. `go run` turns every nonzero exit into 1, so a workflow cannot tell 1 from 2, `ci/loop_roadmap/main_test.go:TestRunMissingMapIsCouldNotCheck`.
 - `internal/sensitiverefs` runs in the `secret-scan` job of `ci.yml` (with `-race`) and in `ci/platform-tests.sh`, `internal/repopins/workflows_test.go:TestCISecretScanJobRunsEveryGitleaksTestPackage`.
 - `pack-python` is the only domain that runs pytest. A network failure of a tool (curl, uv, go)
   becomes a skip there and every other failure stays red, `tests/pack/python/test_network.py`.
@@ -218,14 +224,7 @@ SHA. A manual merge by a person bypasses it.
   `ci/domains/sources_test.go` (the `exemptions` list).
 - The installed copy of the pack equals what `init --upgrade` writes; a CI step in
   `.github/workflows/ci.yml` checks it, not a test (no test yet).
-- The parsers get a short fuzz run on every PR: job `go-fuzz` in `.github/workflows/ci.yml` (go
-  domain) runs four `go test -fuzz` calls of 15 seconds each, one package and target per call, and
-  every call carries a `-fuzztime`, because without it a fuzz run never ends,
-  `internal/repopins/workflows_test.go:TestCIFuzzRunsAreBounded`. The targets sit next to the
-  code, in the file named fuzz: `internal/prbody` (`FuzzCheckBody`,
-  `FuzzClosesTargetsFindsEmbedded`), `internal/cron` (`FuzzParse`) and `internal/config`
-  (`FuzzParse`, only `lighthouse.toml`). In `go-test` they run as plain tests over their seed corpus. When to write a property or fuzz test is in the `test-standard` skill
-  (`pack/core/skills/test-standard/SKILL.md`, section *Property and fuzz tests*).
+- The parsers get a short fuzz run on every PR: job `go-fuzz` in `.github/workflows/ci.yml` (go domain) runs four `go test -fuzz` calls of 15 seconds each, one package and target per call, and every call carries a `-fuzztime`, because without it a fuzz run never ends, `internal/repopins/workflows_test.go:TestCIFuzzRunsAreBounded`. The targets sit next to the code, in the file named fuzz: `internal/prbody` (`FuzzCheckBody`, `FuzzClosesTargetsFindsEmbedded`), `internal/cron` (`FuzzParse`) and `internal/config` (`FuzzParse`, only `lighthouse.toml`). In `go-test` they run as plain tests over their seed corpus. When to write a property or fuzz test is in the `test-standard` skill (`pack/core/skills/test-standard/SKILL.md`, section *Property and fuzz tests*).
 
 ## Where to start reading
 

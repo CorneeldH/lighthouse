@@ -122,7 +122,10 @@ gepushte boom filtert dus geen bevinding weg. Een uitzondering hoort in de accep
   vallen is dus niet nieuw; een nieuw project met een kwetsbaar pakket wel, ook als een ander
   project in de repo dat pakket al had.
 - **Go `stdlib`** telt nooit: de `go`- of `toolchain`-regel van `go.mod` is een minimumversie, niet
-  de toolchain die draait.
+  de toolchain die draait. Lighthouse bewaakt zijn eigen `stdlib` wel, dagelijks, met
+  [`.github/workflows/vulnwatch.yml`](../.github/workflows/vulnwatch.yml): zijn releases worden
+  met precies de versie uit `go.mod` gebouwd. Een issue dat iemand zelf sluit, komt pas terug bij
+  een andere kwetsbaarheid. De pin van govulncheck staat in die workflow (`GOVULNCHECK_VERSION`).
 - **Bereikbaarheid** verrijkt alleen de melding: `called`, `not called` of `call unknown` (de
   analyse kon niet draaien, bijvoorbeeld zonder `go` op `PATH`, of zonder code die de module
   importeert). Een nieuwe bevinding blokkeert in alle drie de gevallen, ook `not called`: wat
