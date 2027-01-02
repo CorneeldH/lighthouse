@@ -38,7 +38,7 @@ Drie lijnen lopen door de conclusies heen.
 ### Wat lighthouse overneemt of bewust niet
 
 5. **Overnemen: terugkomen op een gebeurtenis, niet alleen op een datum.** *If no reply* is een regel als "komt op als er niets gebeurt". De echte tegenhanger is een `In progress` die dagen stilligt. De andere voorbeelden in #1145 komen op door iets dat wel gebeurt (een blocker die dichtgaat, een Teruggegeven) of op een datum (`--check-on`).
-6. **Overnemen: zien dát iets terug is.** Superhuman kan wat terugkomt een eigen split geven. Lighthouse moet dat uitbreiden met iets dat de bron niet beschrijft: een issue dat opkomt, toont in de Inbox ook waarom (bijvoorbeeld "blocker #N dicht"). De spec laat dit buiten de eerste versie, behalve voor `stale`.
+6. **Overnemen: zien dát iets terug is.** Superhuman kan wat terugkomt een eigen split geven. Lighthouse moet dat uitbreiden met iets dat de bron niet beschrijft: een issue dat opkomt, toont in de Inbox ook waarom (bijvoorbeeld "blocker #N dicht"). In de eerste versie krijgt van het opkomen alleen `stale` een eigen reden.
 7. **Bewust niet: snoozen als handeling van de gebruiker in de eerste versie.** Een wachtdatum staat al op het issue zelf (`blocked_external` met een datum) en geldt dan voor iedereen. Een persoonlijke snooze vraagt een toestand per gebruiker die de eerste versie niet nodig heeft.
 8. **Bewust niet: door de gebruiker gebouwde splits.** De twee werkstapels blijven *Needs action now* en *Needs session now*, naast *Contradictions* en de milestones zonder open issue. Meer splitsen gebeurt met filters, die niets aan de regels veranderen.
 
@@ -107,7 +107,7 @@ Alles hieronder komt uit de gids [Customize your Shortwave](https://shortwave.co
 
 ### Wat lighthouse overneemt of bewust niet
 
-21. **Overnemen: elke reden is een filter.** GitHub heeft `reason:`. In het ontwerp hoort de reden waarom iets opkwam of wegzakte zichtbaar en filterbaar te zijn, ook voor het weggezakte. De spec laat dit buiten de eerste versie, behalve voor `stale`.
+21. **Overnemen: elke reden is een filter.** GitHub heeft `reason:`. In het ontwerp hoort de reden waarom iets opkwam of wegzakte zichtbaar en filterbaar te zijn, ook voor het weggezakte. In de eerste versie tonen weggezakte items hun reden en krijgt van het opkomen alleen `stale` een eigen reden; een filter op reden komt er niet in.
 22. **Bewust niet: *Done* als knop die iets uit beeld haalt zonder het af te handelen.** Bij lighthouse verdwijnt een item doordat de toestand op de forge verandert. Anders loopt de Inbox uit de pas met het issue.
 23. **Bewust niet: *Saved* of andere toestand per gebruiker in de eerste versie.** Geen gezien, bewaard of gesnoozed: de regels (straks in `lighthouse.toml`) en de feiten op het issue bepalen de plaats.
 24. **Bewust niet: filters opslaan als regels.** Een filter in de UI is een weergavekeuze van de gebruiker. Een regel die voor iedereen geldt, zal via `lighthouse.toml` en een PR gaan.
