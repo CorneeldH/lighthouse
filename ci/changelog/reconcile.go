@@ -40,8 +40,11 @@ type BranchState struct {
 	RCTime                  time.Time // when that tag was made
 	Released                bool      // the vX.Y.0 tag exists
 	ReleaseTag              string    // newest vX.Y.Z tag of the line, or ""
-	ReleasePROpen           bool
-	ReleasePRClosedByHand   bool
+	// Superseded: this branch is not released, but a higher vX.Y.0 line is; it gets no more action
+	// and stays as it is (not deleted).
+	Superseded            bool
+	ReleasePROpen         bool
+	ReleasePRClosedByHand bool
 	// NewCommitsSinceLatestTag: the tip holds commits the newest tag (rc on an open branch,
 	// release on a released one) does not.
 	NewCommitsSinceLatestTag bool
@@ -71,17 +74,11 @@ func decide(s BranchState, now time.Time) Action {
 		}
 		return ActionNone
 	}
+	if s.Superseded && !s.Released {
+		return ActionNone
+	}
 	if s.Released {
-		switch {
-		case !s.NewCommitsSinceLatestTag || !s.ReleasableOpen:
-			return ActionNone
-		case s.ReleasePROpen && s.ReleasePRStale:
-			// A fix landed after the patch PR was cut: it would ship the code without its entry.
-			return ActionCloseReleasePR
-		case s.ReleasePROpen || s.ReleasePRClosedByHand:
-			return ActionNone
-		}
-		return ActionOpenPatchPR
+		return decideReleased(s)
 	}
 	if s.LatestRC == "" || s.NewCommitsSinceLatestTag {
 		if s.ReleasePROpen {
@@ -96,6 +93,20 @@ func decide(s BranchState, now time.Time) Action {
 		return ActionOpenReleasePR
 	}
 	return ActionNone
+}
+
+// decideReleased is decide for a branch whose vX.Y.0 tag exists: only a patch release remains.
+func decideReleased(s BranchState) Action {
+	switch {
+	case !s.NewCommitsSinceLatestTag || !s.ReleasableOpen:
+		return ActionNone
+	case s.ReleasePROpen && s.ReleasePRStale:
+		// A fix landed after the patch PR was cut: it would ship the code without its entry.
+		return ActionCloseReleasePR
+	case s.ReleasePROpen || s.ReleasePRClosedByHand:
+		return ActionNone
+	}
+	return ActionOpenPatchPR
 }
 
 // loadState reads the BranchState of branch (release/vX.Y) from git. The PR flags are not in git;
@@ -124,6 +135,7 @@ func loadState(root, branch string) (BranchState, error) {
 		return s, err
 	}
 	s.scanTags(tags, x, y)
+	s.markSuperseded(tags, x, y)
 	if err := s.loadRC(root); err != nil {
 		return s, err
 	}
@@ -158,6 +170,19 @@ func (s *BranchState) scanTags(tags []string, x, y int) {
 			if n := atoi(p[5]); n > rcN {
 				rcN, s.LatestRC = n, tag
 			}
+		}
+	}
+}
+
+// markSuperseded sets Superseded: this branch is not released and a higher vX.Y.0 tag exists.
+func (s *BranchState) markSuperseded(tags []string, x, y int) {
+	if s.Released {
+		return
+	}
+	for _, tag := range tags {
+		if v, ok := parseTag(tag); ok && v[2] == 0 && (v[0] > x || (v[0] == x && v[1] > y)) {
+			s.Superseded = true
+			return
 		}
 	}
 }

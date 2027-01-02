@@ -99,3 +99,16 @@ func TestCalverBase(t *testing.T) {
 		})
 	}
 }
+
+// TestNextPatchOnReleasedWeek pins that a fix on a released calver week gets the next patch.
+func TestNextPatchOnReleasedWeek(t *testing.T) {
+	const branch = "release/v0.2701"
+	got, err := nextTag("patch", branch, []string{"v0.2701.0"}, []string{branch})
+	if err != nil || got != "v0.2701.1" {
+		t.Fatalf("first patch = %q, %v; want v0.2701.1", got, err)
+	}
+	got, err = nextTag("patch", branch, []string{"v0.2701.0", "v0.2701.1"}, []string{branch})
+	if err != nil || got != "v0.2701.2" {
+		t.Fatalf("second patch = %q, %v; want v0.2701.2", got, err)
+	}
+}
