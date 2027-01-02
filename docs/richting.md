@@ -130,6 +130,8 @@ being `intent`, `taste` or `context`. The label is in your language (`*Kolom: in
 - A strategy bullet (*policy*, *deliberately not*, *deliberately open*): right after its bold ID
   (`**S1** *Column: intent* No hosted service ...`); a bullet without an ID, such as a policy bullet,
   has it at the start.
+- The field belongs where these lines say: one in the middle of a bullet is not at its start or
+  after its ID, so the point is reported as having no column (`heeft geen kolom`).
 - A tenet: on a line of its own under its `## A. <X> over <Y>` heading.
 - An area: on a line under the `# Area: <name>` heading, before the first second-level heading.
 
@@ -162,7 +164,7 @@ documents keeps passing. Everything else still applies, *deliberately open* incl
 A strategy written before *deliberately open* existed lacks the heading, and the check reports it
 with a hint that points here. Add `## Deliberately open` (or `## Bewust open` in Dutch) by hand
 after *deliberately not*, with at least the ones you know as `**O1**` bullets. `init --upgrade`
-never edits an existing strategy; it prints one line per strategy that lacks the heading:
+never edits an existing strategy; it prints one line for the strategy (`paths.strategy`) when it lacks the heading:
 
 ```text
 direction: docs/developer/strategie.md lacks ## Deliberately open; see docs/richting.md

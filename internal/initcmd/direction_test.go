@@ -346,3 +346,21 @@ func TestUpgradeNoNoticeForStrategyWithOpenSection(t *testing.T) {
 		}
 	}
 }
+
+// Classification: behaviour test that a plain init, not only --upgrade, names an existing
+// strategy without the deliberately open section; the file stays as it is.
+func TestInitNoticeForStrategyWithoutOpenSection(t *testing.T) {
+	root := newRepo(t)
+	write(t, root, "lighthouse.toml", configWithTaxonomy("nl"))
+	write(t, root, taxRel, taxonomy)
+	dp := withPacks(directionPacks(t))
+	const old = "## Diagnose\n\ntekst\n"
+	write(t, root, strategyRel, old)
+	r := mustRun(t, root, all(dp, yes, withDirection))
+	if !strings.Contains(r.err, strategyOpenNotice+"\n") {
+		t.Errorf("stderr lacks the notice:\n%s", r.err)
+	}
+	if got := read(t, root, strategyRel); got != old {
+		t.Errorf("strategy changed: %q", got)
+	}
+}

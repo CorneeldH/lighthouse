@@ -130,3 +130,15 @@ func colTenetsWith(field string) string {
 func colAreaWith(field string) string {
 	return "# Area\n\n" + field + "\n\n## Crux\n\nx\n\n## Leidend beleid\n\n- x\n\n## Bewust niet\n\n- **N1** niets\n"
 }
+
+// Classification: unit; guards the position rule: a field in the middle of a bullet does not count
+// for that point, yet it still switches the column check on.
+// A change that reads a field anywhere in the bullet fails it.
+func TestColumnsFieldInMiddleOfBulletIgnored(t *testing.T) {
+	errs := Check(fixture(t, map[string]string{
+		colStrategyPath: colStrategy("", "- **S1** een *Kolom: intent* daarna\n"),
+	}))
+	if got := strings.Join(errs, "\n"); !strings.Contains(got, "S1 heeft geen kolom") {
+		t.Errorf("no missing-column finding for a misplaced field: %q", errs)
+	}
+}
