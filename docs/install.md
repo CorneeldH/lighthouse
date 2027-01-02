@@ -1040,10 +1040,90 @@ systemctl --user enable --now lighthouse-otelcol.service
 
 Zonder systemd schrijft init geen unit en toont het `otelcol-contrib --config=<pad naar otelcol.yaml>`
 om zelf te starten. De binary moet op het `PATH` staan; `otelcol-contrib` is in `lighthouse.toml`
-gepind (`[pins.otelcol-contrib]`) en de unit verwijst naar het pad dat init vond. Init schrijft
-`settings.json` nooit: het toont de regel die je zelf onder `env` zet,
+gepind (`[pins.otelcol-contrib]`) en de unit verwijst naar het pad dat init vond. De omgeving die
+Claude Code naar de collector stuurt zet init daarna zelf, zie *Omgeving voor interactieve
+sessies* hieronder; staat het blok uit, dan toont init de regel die je zelf onder `env` zet,
 `OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4318` (4317 bij gRPC). Zet bij een bestaand endpoint
 eerst `forward` en daarna pas die regel, anders ontvangt het oude endpoint niets meer.
+
+### Omgeving voor interactieve sessies
+
+Zonder omgeving stuurt een interactieve Claude Code-sessie niets naar de collector. Staat
+`[otel_collector]` aan (en niet `enabled = false`), dan stelt `lighthouse init` voor de omgeving zelf
+in de projectinstellingen te zetten. Zonder collector komt het blok nooit. Init stelt één vraag,
+vlak na die over de collector; het antwoord komt in `host.toml`:
+
+```toml
+[otel_collector]
+claude_env = true   # false legt het nee vast; zonder sleutel vraagt init
+codex_env = true    # idem voor het Codex-blok hieronder
+```
+
+**Claude Code.** Init zet deze sleutels onder `env` in `.claude/settings.json`, voor iedereen in de
+repo gelijk:
+
+```json
+{
+  "env": {
+    "CLAUDE_CODE_ENABLE_TELEMETRY": "1",
+    "OTEL_METRICS_EXPORTER": "otlp",
+    "OTEL_LOGS_EXPORTER": "otlp",
+    "OTEL_EXPORTER_OTLP_PROTOCOL": "http/protobuf",
+    "OTEL_EXPORTER_OTLP_ENDPOINT": "http://127.0.0.1:4318",
+    "OTEL_LOG_TOOL_DETAILS": "1",
+    "OTEL_RESOURCE_ATTRIBUTES": "lighthouse.repo=<owner>/<repo>"
+  }
+}
+```
+
+`OTEL_RESOURCE_ATTRIBUTES` komt alleen als de repo in `[forge]` bekend is. Het bestand hangt nooit
+af van wie init draait. Heb je zelf `OTEL_RESOURCE_ATTRIBUTES` in je gebruikersinstellingen
+(`~/.claude/settings.json`), dan voegt init `lighthouse.repo=<repo>` in jouw waarde samen (de paren
+blijven byte voor byte staan, een eigen `lighthouse.repo` wordt vervangen) en schrijft het resultaat
+in `.claude/settings.local.json`. Dat gebeurt alleen als git dat bestand negeert; anders schrijft init
+het attribuut nergens en noteert het welke regel je aan `.gitignore` toevoegt. Een waarde van jou
+komt nooit in een bestand dat git volgt. Claude Code gebruikt, als meer dan één instellingenbestand
+een variabele zet, de waarde van het bestand met de hoogste voorrang, en `settings.local.json` staat
+boven `settings.json`: jouw samengevoegde waarde wint dus van die in `settings.json`.
+
+**Een bestaand endpoint.** Heb je al een eigen `OTEL_EXPORTER_OTLP_ENDPOINT`, dan vervangt init het
+nooit stil. Is het de collector zelf, of staat het al als `forward`, dan gaat het blok door. Anders
+moet het eerst `forward` worden: interactief vraagt init dat, en bij een nee of bij een
+`forward` die al iets anders is blijft het blok weg en noteert init waarom. `--yes` telt als ja op de
+vraag naar het Claude-blok, maar neemt het voorstel om een bestaand endpoint als `forward` te nemen
+nooit aan; dan blijft het blok weg tot je `forward` zelf zet. Staat een van de sleutels al in de
+projectinstellingen met een andere waarde (bijvoorbeeld `CLAUDE_CODE_ENABLE_TELEMETRY=0`), dan laat
+init die staan en noteert het.
+
+**Wat init bijhoudt.** Elke sleutel die init schreef staat met een hash van de geschreven waarde in
+`[otel_blocks]` van `.lighthouse/created.toml` (een waarde van jou, zoals het samengevoegde
+attribuut, alleen als hash van die geschreven waarde; nooit het endpoint of een token). Daar leunen
+twee dingen op:
+
+- `init --upgrade` onderhoudt alleen wat een record heeft, en stelt niets voor en vraagt niets. Hij
+  raakt `.claude/settings.local.json` alleen aan als dat bestand in jouw checkout bestaat en
+  `claude_env = true` in `host.toml` staat; een record van dat bestand in `created.toml` dat van een
+  collega komt, laat hij staan. Komt een waarde niet meer overeen met haar record (je paste hem met
+  de hand aan), dan blijft hij staan met een regel `kept:`. Met `claude_env = false` en een bestaand
+  record doet `--upgrade` niets; `uninstall` haalt het blok wel weg.
+- `uninstall` verwijdert alleen de sleutels waarvan de waarde nog het record is, en een bestand dat
+  init zelf maakte en dat daarna leeg is. Een aangepaste waarde blijft met `kept:`.
+
+**Codex.** Init kan ook een project-lokale `[otel]`-sectie in `.codex/config.toml` zetten, na een
+eigen vraag (`codex_env`): de exporter naar `http://127.0.0.1:4318/v1/logs` en
+`[otel.span_attributes]` met `lighthouse.repo`. Heeft dat bestand al een `[otel]`-sectie van jou, dan
+raakt init het niet aan en noteert het dat. De sectie krijgt een record in `[otel_blocks]`;
+`uninstall` haalt haar weg zolang de tekst nog het record is, anders `kept:`. Met `--yes` slaat init
+de Codex-vraag over, ook bij `codex_env = true`; met `--upgrade` raakt hij het blok nooit aan.
+Twee beperkingen: Codex leest een project-lokale config alleen in een vertrouwd project, en
+`[otel.span_attributes]` geldt alleen voor geëxporteerde spans. Logs en metrics dragen
+`lighthouse.repo` dus niet; de ingest valt dan terug op correlatie via de sessie.
+
+**Waarschuwing voor collega's.** `.claude/settings.json` (en een gecommit `.codex/config.toml`)
+geldt voor iedereen die de repo pullt, ook zonder draaiende collector en ook met een eigen endpoint in
+zijn gebruikersinstellingen: projectinstellingen winnen daarvan. Zijn telemetrie gaat dan naar
+`127.0.0.1:4318`, en zijn eigen backend ontvangt niets meer tot hij de collector draait of het blok
+uit zijn checkout haalt. Commit het blok dus pas als de repo dat samen wil.
 
 **Waarschuwing.** `lighthouse host-check` en de tick melden op stderr één regel als
 `[otel_collector]` aan staat en niets luistert op `127.0.0.1:4317`. Dat verandert geen exitcode en
