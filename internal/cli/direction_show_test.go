@@ -183,8 +183,8 @@ func TestDirectionReaderRepoModeBadTOML(t *testing.T) {
 }
 
 // Classification: integration. Fails when the [dispatch] checkouts stop being matched by slug,
-// also when the strict load fails, or when an entry that cannot name itself is hidden behind
-// "no checkout".
+// also when the strict load fails, when an entry that cannot name itself is hidden behind
+// "no checkout", or when a removed checkout turns "no checkout" into an error.
 func TestDirectionReaderDirs(t *testing.T) {
 	pkg := cwd(t)
 	directionRepo(t, showFiles(showTOML+showLevelsBad))
@@ -198,6 +198,9 @@ func TestDirectionReaderDirs(t *testing.T) {
 	d := directionReader([]string{bad, strict}, "")
 	checkReads(t, d, showSlug)
 	checkReadError(t, d, "o/y", bad)
+
+	gone := filepath.Join(bad, "removed")
+	checkUnavailable(t, directionReader([]string{gone, strict}, ""), "o/y", "no checkout of o/y on this machine")
 }
 
 // Classification: integration. Fails when serve stops wiring the direction reader of --repo.

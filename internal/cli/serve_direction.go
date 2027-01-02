@@ -3,7 +3,9 @@ package cli
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
+	"io/fs"
 	"strings"
 
 	"github.com/CorneeldH/lighthouse/internal/config"
@@ -47,7 +49,7 @@ func directionRoot(dirs []string, repo, slug string) (string, error) {
 }
 
 // dispatchRoot is the entry of dirs that names slug, else none. An entry that cannot name its
-// repo may be slug, so then its load error is returned instead.
+// repo may be slug, so then its load error is returned instead; a removed checkout is none.
 func dispatchRoot(dirs []string, slug string, none error) (string, error) {
 	var unnamed error
 	for _, l := range repoconfig.LoadAll(dirs) {
@@ -58,7 +60,7 @@ func dispatchRoot(dirs []string, slug string, none error) (string, error) {
 		if strings.EqualFold(name, slug) {
 			return l.Path, nil
 		}
-		if name == "" && l.Err != nil && unnamed == nil {
+		if name == "" && l.Err != nil && !errors.Is(l.Err, fs.ErrNotExist) && unnamed == nil {
 			unnamed = fmt.Errorf("%s: %w", l.Path, l.Err)
 		}
 	}
