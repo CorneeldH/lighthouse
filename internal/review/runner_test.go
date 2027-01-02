@@ -441,3 +441,76 @@ func TestRoundEmptyContextAndDefaultCleanHome(t *testing.T) {
 		t.Errorf("config.toml in ~/.codex-specreview = %q, want the default", got)
 	}
 }
+
+// fakeCodexEnv is a fakeCodex that also records the OTEL_RESOURCE_ATTRIBUTES it got.
+const fakeCodexEnv = `printf '%s\n' "${OTEL_RESOURCE_ATTRIBUTES-<unset>}" > "$CAPTURE.env"
+` + fakeCodex
+
+func codexArgv(t *testing.T, r *round) []string {
+	t.Helper()
+	return strings.Split(strings.TrimSuffix(string(readFile(t, r.capture)), "\n"), "\n")
+}
+
+func TestRunCodexWithOTelPassesFlags(t *testing.T) {
+	r := newRound(t)
+	stubbin.MakeScript(t, filepath.Dir(r.capture)+"/bin", "codex", fakeCodexEnv)
+	t.Setenv("OTEL_RESOURCE_ATTRIBUTES", "team=x")
+	r.opts.OTel = &OTelSetup{Endpoint: "http://127.0.0.1:4318", ChainPart: "review", ReviewID: "rid", Repo: "o/r", Issue: 824}
+	if code := r.run(); code != 0 {
+		t.Fatalf("exit %d, stderr: %s", code, r.stderr.String())
+	}
+	argv := codexArgv(t, r)
+	want := r.opts.OTel.Args()
+	if got := argv[3 : 3+len(want)]; strings.Join(got, "\x00") != strings.Join(want, "\x00") {
+		t.Errorf("otel args = %q, want %q", got, want)
+	}
+	if argv[3+len(want)] != "--cd" {
+		t.Errorf("args after the otel flags = %q, want --cd first", argv[3+len(want):])
+	}
+	wantEnv := r.opts.OTel.Env([]string{"OTEL_RESOURCE_ATTRIBUTES=team=x"})[0][len("OTEL_RESOURCE_ATTRIBUTES="):]
+	if got := strings.TrimSuffix(string(readFile(t, r.capture+".env")), "\n"); got != wantEnv {
+		t.Errorf("OTEL_RESOURCE_ATTRIBUTES = %q, want %q", got, wantEnv)
+	}
+}
+
+func TestRunCodexWithoutOTelUnchanged(t *testing.T) {
+	r := newRound(t)
+	stubbin.MakeScript(t, filepath.Dir(r.capture)+"/bin", "codex", fakeCodexEnv)
+	t.Setenv("OTEL_RESOURCE_ATTRIBUTES", "team=x")
+	if code := r.run(); code != 0 {
+		t.Fatalf("exit %d, stderr: %s", code, r.stderr.String())
+	}
+	argv := codexArgv(t, r)
+	repo := os.Getenv("LIGHTHOUSE_REPO_ROOT")
+	if strings.Join(argv[:3], " ") != "exec --sandbox read-only" || argv[3] != "--cd" || argv[4] != repo {
+		t.Errorf("argv = %q", argv)
+	}
+	if got := strings.TrimSuffix(string(readFile(t, r.capture+".env")), "\n"); got != "team=x" {
+		t.Errorf("OTEL_RESOURCE_ATTRIBUTES = %q, want the user's own value", got)
+	}
+}
+
+func TestRunCodexLeavesUserConfigAlone(t *testing.T) {
+	r := newRound(t)
+	r.opts.OTel = &OTelSetup{Endpoint: "http://127.0.0.1:4318", ChainPart: "review", ReviewID: "rid"}
+	user := filepath.Join(os.Getenv("HOME"), ".codex", "config.toml")
+	clean := filepath.Join(os.Getenv("CODEX_SPECREVIEW_HOME"), "config.toml")
+	if err := os.WriteFile(user, []byte("model = \"mine\"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Dir(clean), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(clean, []byte(defaultConfigToml), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if code := r.run(); code != 0 {
+		t.Fatalf("exit %d, stderr: %s", code, r.stderr.String())
+	}
+	if got := string(readFile(t, user)); got != "model = \"mine\"\n" {
+		t.Errorf("user config.toml changed: %q", got)
+	}
+	if got := string(readFile(t, clean)); got != defaultConfigToml {
+		t.Errorf("clean config.toml changed: %q", got)
+	}
+}
