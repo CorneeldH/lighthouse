@@ -1177,7 +1177,8 @@ Per start:
 `Env`, een lokaal doel voert ze uit zonder ze te kennen, en kenn-forge- en node-runs krijgen ze niet.
 
 De allowlist van de collector bevat nu `lighthouse.lane`. Een collector die al draait, blijft dat
-attribuut strippen tot `lighthouse init` (zonder `--upgrade`) de configuratie opnieuw schrijft.
+attribuut strippen tot `lighthouse init` (zonder `--upgrade`) de configuratie opnieuw schrijft en de
+collector daarna herstart is (zie [install.md](install.md#otel-collector-en-fan-out)).
 
 De proef met een echte Claude Code tegen een echte collector is in deze opzet niet gedaan
 (`otelcol-contrib` ontbrak); de tests bewijzen dat de instellingen en de trace-context de ontvanger
@@ -2659,7 +2660,8 @@ Met `[dispatch.nodes.<naam>]` draait een run op een andere kenn-forge-node dan d
 Die eigen node heet `self` (in code en database de lege string); de naam `self` is gereserveerd.
 
 Een run op een node krijgt geen OTel-meegave, zie *Wat een run meegeeft in OTel*. Een collector die al
-draait, blijft `lighthouse.lane` strippen tot `lighthouse init` (zonder `--upgrade`) hem opnieuw configureert.
+draait, blijft `lighthouse.lane` strippen tot `lighthouse init` (zonder `--upgrade`) hem opnieuw configureert
+en hij herstart is (zie [install.md](install.md#otel-collector-en-fan-out)).
 
 ```toml
 [dispatch.nodes.mac]
