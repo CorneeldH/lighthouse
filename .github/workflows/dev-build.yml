@@ -1,5 +1,5 @@
 # Dev build for lighthouse: after every merge to main that adds a changelog fragment of a
-# releasable type (added, changed, fixed, removed; never internal), makes a vX.Y.Z-dev.N build on
+# releasable type (security, added, changed, fixed, removed; never internal), makes a vX.Y.Z-dev.N build on
 # the dev channel by calling prerelease.yml. The merges queue in one concurrency group, so two
 # merges close together get two numbers, never one tag twice. See docs/releasing.md.
 name: dev-build
@@ -45,7 +45,7 @@ jobs:
             name=${file##*/}
             case "$name" in *.md) ;; *) continue ;; esac
             if printf '%s\n' "$released" | grep -Fxq -- "$name"; then continue; fi
-            if git show "HEAD:$file" | grep -Eq '^type:[[:space:]]*(added|changed|fixed|removed)[[:space:]]*$'; then
+            if git show "HEAD:$file" | grep -Eq '^type:[[:space:]]*(security|added|changed|fixed|removed)[[:space:]]*$'; then
               build=true
             fi
           done < <(git diff-tree --no-commit-id --name-only --diff-filter=A -r -m --first-parent HEAD -- changelog.d/)
