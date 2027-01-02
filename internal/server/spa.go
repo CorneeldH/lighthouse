@@ -10,6 +10,10 @@ import (
 
 // spa serves files from site and falls back to index.html for every other path.
 func spa(site fs.FS) http.Handler {
+	policy := ""
+	if index, err := fs.ReadFile(site, "index.html"); err == nil {
+		policy = contentSecurityPolicy(index)
+	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		name := path.Clean("/" + r.URL.Path)[1:]
 		if name != "" {
@@ -24,6 +28,7 @@ func spa(site fs.FS) http.Handler {
 			return
 		}
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.Header().Set("Content-Security-Policy", policy)
 		http.ServeContent(w, r, "index.html", time.Time{}, bytes.NewReader(index))
 	})
 }

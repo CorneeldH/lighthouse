@@ -1,0 +1,43 @@
+package server
+
+import (
+	"crypto/sha256"
+	"encoding/base64"
+	"regexp"
+	"strings"
+)
+
+var (
+	scriptElement = regexp.MustCompile(`(?is)<script\b([^>]*)>(.*?)</script>`)
+	srcAttribute  = regexp.MustCompile(`(?i)\bsrc\s*=`)
+)
+
+// inlineScriptHashes returns a CSP source token ('sha256-<base64>') for every
+// inline <script> of html, in document order. Scripts with a src attribute or
+// an empty body are skipped; the body is hashed byte for byte.
+func inlineScriptHashes(html []byte) []string {
+	var tokens []string
+	for _, m := range scriptElement.FindAllSubmatch(html, -1) {
+		if srcAttribute.Match(m[1]) || len(m[2]) == 0 {
+			continue
+		}
+		sum := sha256.Sum256(m[2])
+		tokens = append(tokens, "'sha256-"+base64.StdEncoding.EncodeToString(sum[:])+"'")
+	}
+	return tokens
+}
+
+// contentSecurityPolicy is the policy of the index page: only own files and
+// the inline scripts of html (by hash) may run.
+func contentSecurityPolicy(html []byte) string {
+	script := strings.Join(append([]string{"'self'"}, inlineScriptHashes(html)...), " ")
+	return strings.Join([]string{
+		"default-src 'self'",
+		"script-src " + script,
+		"style-src 'self'",
+		"object-src 'none'",
+		"base-uri 'none'",
+		"form-action 'self'",
+		"frame-ancestors 'none'",
+	}, "; ")
+}
