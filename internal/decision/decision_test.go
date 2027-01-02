@@ -4,6 +4,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/CorneeldH/lighthouse/internal/protocol"
 )
 
 const sha40 = "0123456789abcdef0123456789abcdef01234567"
@@ -314,5 +316,16 @@ func TestDecisionBaseRoundTrip(t *testing.T) {
 	d.Base = ""
 	if strings.Contains(d.JSON(), `"base"`) {
 		t.Errorf("empty Base is in the JSON: %s", d.JSON())
+	}
+}
+
+func TestMergeQuestionHeadings(t *testing.T) {
+	want := map[string]string{"nl": "Mag deze PR naar main?", "en": "May this PR go to main?"}
+	for _, key := range []string{"decision_question_merge", "decision_question_merge_auto"} {
+		for language, text := range want {
+			if got := protocol.Heading(key, language); got != text {
+				t.Errorf("Heading(%q, %q) = %q, want %q", key, language, got, text)
+			}
+		}
 	}
 }
