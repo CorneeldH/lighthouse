@@ -105,6 +105,7 @@ type Options struct {
 	ProbeAgentsView     func(ctx context.Context, url string) (bool, error)                 // nil means no probe: agentsview counts as unreachable; the cli wires agentsview.Probe
 	ReadUserEnv         func() (endpoint, protocol string, headerNames []string, err error) // the OTLP env of ~/.claude/settings.json (header names only, never a value); nil reads the real file
 	ReadUserAttributes  func() (string, error)                                              // OTEL_RESOURCE_ATTRIBUTES of ~/.claude/settings.json; nil reads the real file
+	UserSettings        func() (string, error)                                              // the path of the user settings of Claude Code; nil means <CLAUDE_CONFIG_DIR or ~/.claude>/settings.json
 	StateDir            func() (string, error)                                              // the dispatch state directory; nil means collect.DispatchStateDir over the environment
 	HasSystemd          func() bool                                                         // whether systemd --user answers; nil asks the real systemctl
 	UnitDir             func() (string, error)                                              // the systemd user unit directory; nil means ~/.config/systemd/user
