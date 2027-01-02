@@ -384,3 +384,33 @@ func TestInboxContradictionsDegradePerRepo(t *testing.T) {
 		t.Fatalf("unchecked = %+v, want %+v", body.ContradictionsUnchecked, want)
 	}
 }
+
+// Production change that turns it red: loadInbox dropping the filter, so the flags validate but
+// change nothing.
+func TestInboxCommandFilterChangesOutput(t *testing.T) {
+	cases := []struct {
+		args []string
+		want []string
+		not  []string
+	}{
+		{[]string{"--milestone", "yes"}, []string{"Needs action now (0)\nno items\n0 verborgen", "Needs session now (0)\n1 verborgen"}, []string{"o/r#11", "o/r#7"}},
+		{[]string{"--milestone", "no"}, []string{"Needs action now (2)", "Needs session now (1)\no/r#11 Shape it\n0 verborgen"}, nil},
+		{[]string{"--priority", "yes"}, []string{"Needs action now (0)", "Needs session now (0)"}, []string{"o/r#11", "o/r#7"}},
+	}
+	for _, c := range cases {
+		out, errOut, code := runInbox(inboxTestEnv(t, &inboxFake{}), c.args...)
+		if code != 0 {
+			t.Fatalf("inbox %v = %d, %q", c.args, code, errOut)
+		}
+		for _, w := range c.want {
+			if !strings.Contains(out, w) {
+				t.Errorf("inbox %v output lacks %q:\n%s", c.args, w, out)
+			}
+		}
+		for _, n := range c.not {
+			if strings.Contains(out, n) {
+				t.Errorf("inbox %v output has %q:\n%s", c.args, n, out)
+			}
+		}
+	}
+}
