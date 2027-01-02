@@ -21,22 +21,28 @@ func usd(v float64) *float64 { return &v }
 // skillLevel has the skills start-issue and fix-pr on and write-pr off.
 func skillLevel() levelreport.LevelReport {
 	return level(40, nil,
-		levelreport.Component{Name: "skill:start-issue", Stand: levels.StandOn},
+		levelreport.Component{Name: startPartName, Stand: levels.StandOn},
 		levelreport.Component{Name: "skill:fix-pr", Stand: levels.StandOn},
 		levelreport.Component{Name: "skill:write-pr", Stand: levels.StandOff})
 }
+
+// The start-issue skill as the transcripts and as the report name it.
+const (
+	startSkill    = "lighthouse-start-issue"
+	startPartName = "skill:start-issue"
+)
 
 // Class: report assembly. At risk: a measured skill staying unmeasured, or rows without a
 // component row (superpowers, off skills, the rest) being lost.
 func TestAssessSkillCostMeasured(t *testing.T) {
 	in := coconut.Inputs{Level: skillLevel(), SkillCost: map[string]coconut.SkillCost{
-		"lighthouse-start-issue": {Tokens: 100, Cost: usd(1), CostKind: "reported"},
+		startSkill:               {Tokens: 100, Cost: usd(1), CostKind: "reported"},
 		"lighthouse-write-pr":    {Tokens: 5, Cost: usd(1), CostKind: "reported"},
 		"superpowers:brainstorm": {Tokens: 7, Cost: usd(2), CostKind: "estimate"},
 		"":                       {Tokens: 11},
 	}}
 	rep := coconut.Assess(in, time.Time{}, now)
-	p := part(t, rep, "skill:start-issue")
+	p := part(t, rep, startPartName)
 	if p.Cost.Unmeasured != "" {
 		t.Errorf("start-issue cost %+v, want measured", p.Cost)
 	}
@@ -164,10 +170,10 @@ func TestBuildSkillCostFromDatabase(t *testing.T) {
 		session("5", "Acme/widgets", "2026-12-02T00:00:00Z"),
 		`INSERT INTO runs (id, repo, issue, session_id, mode, trigger, trigger_key, attempt, started_at)
 			VALUES (1, 'Acme/widgets', 7, 'x', 'start', 'handoff', 'h', 1, '2026-12-01T00:00:00Z')`,
-		skill("1", "NULL", "1", "lighthouse-start-issue", "0.5", "'reported'"),
-		skill("2", "1", "NULL", "lighthouse-start-issue", "0.25", "'estimate'"),
-		skill("3", "NULL", "2", "lighthouse-start-issue", "9", "'reported'"),
-		skill("4", "NULL", "3", "lighthouse-start-issue", "9", "'reported'"),
+		skill("1", "NULL", "1", startSkill, "0.5", "'reported'"),
+		skill("2", "1", "NULL", startSkill, "0.25", "'estimate'"),
+		skill("3", "NULL", "2", startSkill, "9", "'reported'"),
+		skill("4", "NULL", "3", startSkill, "9", "'reported'"),
 		skill("5", "NULL", "1", "", "0.5", "'reported'"),
 		skill("6", "NULL", "5", "", "NULL", "NULL"),
 		usage("1", "1"), usage("4", "4"),
@@ -183,12 +189,12 @@ func TestBuildSkillCostFromDatabase(t *testing.T) {
 // Class: report assembly. At risk: a total or part without a price giving no reason.
 func TestAssessSkillCostUnpricedHasReason(t *testing.T) {
 	in := coconut.Inputs{Level: skillLevel(), SkillCost: map[string]coconut.SkillCost{
-		"lighthouse-start-issue": {Tokens: 1},
-		"superpowers:a":          {Tokens: 2, Cost: usd(1), CostKind: "reported"},
-		"superpowers:b":          {Tokens: 3},
+		startSkill:      {Tokens: 1},
+		"superpowers:a": {Tokens: 2, Cost: usd(1), CostKind: "reported"},
+		"superpowers:b": {Tokens: 3},
 	}}
 	rep := coconut.Assess(in, time.Time{}, now)
-	wantSkillCost(t, "start-issue", part(t, rep, "skill:start-issue").SkillCost, 1, nil, "")
+	wantSkillCost(t, "start-issue", part(t, rep, startPartName).SkillCost, 1, nil, "")
 	wantSkillCost(t, "other skills", rep.OtherSkills, 5, nil, "")
 }
 
@@ -196,12 +202,12 @@ func TestAssessSkillCostUnpricedHasReason(t *testing.T) {
 // because the transcripts that loaded it are gone from this machine.
 func TestAssessSkillCostKeepsUsedSkill(t *testing.T) {
 	in := coconut.Inputs{Level: skillLevel(), SkillLoads: map[string]int{}}
-	before := part(t, coconut.Assess(in, time.Time{}, now), "skill:start-issue")
+	before := part(t, coconut.Assess(in, time.Time{}, now), startPartName)
 	if !strings.HasPrefix(before.Proposal, "candidate_off") {
 		t.Fatalf("proposal without usage %q, want candidate_off", before.Proposal)
 	}
-	in.SkillCost = map[string]coconut.SkillCost{"lighthouse-start-issue": {Tokens: 100}}
-	if got := part(t, coconut.Assess(in, time.Time{}, now), "skill:start-issue").Proposal; got != "" {
+	in.SkillCost = map[string]coconut.SkillCost{startSkill: {Tokens: 100}}
+	if got := part(t, coconut.Assess(in, time.Time{}, now), startPartName).Proposal; got != "" {
 		t.Errorf("proposal with recorded tokens %q, want none", got)
 	}
 }
