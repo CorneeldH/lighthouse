@@ -10,7 +10,7 @@ import (
 
 var (
 	scriptElement = regexp.MustCompile(`(?is)<script\b([^>]*)>(.*?)</script>`)
-	srcAttribute  = regexp.MustCompile(`(?i)\bsrc\s*=`)
+	srcAttribute  = regexp.MustCompile(`(?i)(^|\s)src\s*=`)
 )
 
 // inlineScriptHashes returns a CSP source token ('sha256-<base64>') for every

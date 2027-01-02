@@ -72,7 +72,7 @@ no status of its own; it shows what the tick, triage and the board decide. The p
     style exception either), `object-src 'none'`, `base-uri 'none'` (no injected `<base>`), `form-action 'self'`
     and `frame-ancestors 'none'` (no framing, so no clickjacking of a write button).
   - The hashes are derived at startup from the embedded `index.html` (`indexPolicy`), so a rebuilt theme
-    script never needs a hand-kept hash. Without an `index.html` (the placeholder) there is no policy.
+    script never needs a hand-kept hash. The placeholder has no inline script, so it gets `script-src 'self'` without a hash; a site without `index.html` gets no policy.
   - `/api/docs` is gone: it loaded scripts from `unpkg.com` on the origin of the write API, which the CSP
     would either block or have to allow. `/api/openapi` and `/api/schemas` stay.
   - Not done: no HSTS (`tailscale serve` terminates https, [install](../install.md)) and no CORS (the SPA is
