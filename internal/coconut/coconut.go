@@ -94,9 +94,12 @@ type Inputs struct {
 	Tests            TestHistory
 	// Recorded are the components that record a run; any other one is unmeasured.
 	Recorded map[string]bool
-	// GateRuns are the totals per gate of the runs in the period; a recorded gate without an entry
+	// GateRuns are the totals per gate of the runs in the period; a gate in EverRan without an entry
 	// ran zero times.
-	GateRuns           map[string]store.GateRunTotal
+	GateRuns map[string]store.GateRunTotal
+	// EverRan are the gates with a recorded run at any time. Any other gate is unmeasured: a gate
+	// that never fired and one that cannot record on this setup look the same.
+	EverRan            map[string]bool
 	GateRunsUnmeasured string // non-empty: no run history, the reason
 	RunsRecordedSince  time.Time
 }

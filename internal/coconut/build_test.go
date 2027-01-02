@@ -426,6 +426,8 @@ func TestBuildOutsideRepoCwd(t *testing.T) {
 
 const scanGate = "secret-scan" // recorded by its own command, also in a test binary without hooks
 
+const otherScanGate = "vuln-scan"
+
 // gateRepo is historyRepo with the gate secret-scan installed on.
 func gateRepo(t *testing.T) (root, key string) {
 	t.Helper()
@@ -476,7 +478,7 @@ func TestBuildReadsRunsFromDatabaseReadOnly(t *testing.T) {
 		t.Fatal(err)
 	}
 	p := gatePart(t, root, time.Time{})
-	wantRunValues(t, p, map[string]int{mRan: 1, "blocked": 1, mCost: 7})
+	wantRunValues(t, p, map[string]int{mRan: 1, mBlocked: 1, mCost: 7})
 	rep := build(t, root, coconut.Options{TranscriptDir: t.TempDir()})
 	if want := installedAt.AddDate(0, 0, 10).Format(time.RFC3339); rep.RunsRecordedSince != want {
 		t.Errorf("runs recorded since = %q, want %q", rep.RunsRecordedSince, want)
@@ -528,6 +530,22 @@ func TestBuildHistoryOfOtherRepoIsNoHistory(t *testing.T) {
 	if !strings.HasPrefix(got, "no gate runs recorded yet") {
 		t.Errorf("reason = %q", got)
 	}
+}
+
+// Class: io/database. At risk: the history of one gate making another gate of the repo measured.
+func TestBuildHistoryOfOtherGateIsNoHistory(t *testing.T) {
+	root, key := gateRepo(t)
+	in := &levels.Installed{
+		Level: "light", Since: installedAt.Format(time.RFC3339),
+		Components: map[string]levels.Stand{scanGate: levels.StandOn, otherScanGate: levels.StandOn},
+	}
+	if err := os.WriteFile(filepath.Join(root, levels.InstalledPath), in.Marshal(), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	writeGateRuns(t, key, installedAt.AddDate(0, 0, 10))
+	rep := build(t, root, coconut.Options{TranscriptDir: t.TempDir()})
+	wantReason(t, part(t, rep, otherScanGate), neverRan)
+	wantRunValues(t, part(t, rep, scanGate), map[string]int{mRan: 1, mBlocked: 1, mCost: 7})
 }
 
 func ptr(s string) *string { return &s }
