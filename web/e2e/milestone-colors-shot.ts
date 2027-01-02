@@ -1,5 +1,6 @@
-// Screenshots of the milestone colours on Priorities as evidence (#1149), with one repo and with
-// several. The API is mocked with invented repos; no real data.
+// Screenshots of the milestone colours on Priorities as evidence (#1149), with one served repo and
+// with several. The Intent tab shows one repo at a time, so each served repo gets its own image.
+// The API is mocked with invented repos; no real data.
 import { expect, test } from './fixtures.ts'
 import { setTheme } from './design-checks.ts'
 import { openView, TAB_HASH } from './regions.ts'
@@ -40,11 +41,15 @@ export function milestoneColorsShot(count: keyof typeof REPOS, theme: 'light' | 
     await page.route('**/api/priorities*', (route) => route.fulfill({ json: priorities(REPOS[count]) }))
     await page.setViewportSize({ width: 1366, height: 900 })
     await setTheme(page, theme)
-    await page.goto(`${url}/${TAB_HASH.priorities}`)
+    await page.goto(`${url}/${TAB_HASH.intent}`)
     await expect(page.locator('html')).toHaveAttribute('data-theme', theme)
     await openView(page, 'milestones-priority')
-    await expect(page.getByText('orchard 3').first()).toBeVisible()
     const region = page.getByRole('region', { name: 'Priorities', exact: true })
-    await region.screenshot({ path: `test-results/milestone-colors-${count}-${theme}.png` })
+    for (const [slug, numbers] of Object.entries<number[]>(REPOS[count])) {
+      const name = slug.split('/')[1]
+      await page.getByRole('combobox', { name: 'Repo', exact: true }).selectOption(slug)
+      await expect(page.getByText(`${name} ${numbers[0]}`).first()).toBeVisible()
+      await region.screenshot({ path: `test-results/milestone-colors-${count}-${theme}-${name}.png` })
+    }
   })
 }
