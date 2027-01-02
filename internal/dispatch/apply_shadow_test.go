@@ -50,6 +50,7 @@ func mergeYesPush(advice string) Action {
 // Red when push writes no shadow score, one on another subject, or another label, dimension,
 // source, source_id, annotator or subject kind.
 func TestShadowRecordOnExecutingRow(t *testing.T) {
+	t.Parallel()
 	h, _ := pushHarness(t)
 	if _, err := Apply(context.Background(), h.env, []Action{mergeYesPush(decision.AnswerNo)}); err != nil {
 		t.Fatalf("Apply: %v", err)
@@ -70,6 +71,7 @@ func TestShadowRecordOnExecutingRow(t *testing.T) {
 // Herstel) writes its score on the asking row. Red when refuseFlow writes none, or on the
 // pushanswer row instead of the asking one.
 func TestShadowRecordOnAskingRowForNo(t *testing.T) {
+	t.Parallel()
 	h, _ := pushHarness(t)
 	asking := h.seed(t, 7, "", "push:50", runs.Question)
 	originLacks(h)
@@ -89,6 +91,7 @@ func TestShadowRecordOnAskingRowForNo(t *testing.T) {
 // An advice of "" (the machine said nothing) writes no score, however the human decided. Red when
 // recordShadow writes a score for an empty advice.
 func TestNoShadowRecordWithoutAdvice(t *testing.T) {
+	t.Parallel()
 	h, _ := pushHarness(t)
 	if _, err := Apply(context.Background(), h.env, []Action{mergeYesPush("")}); err != nil {
 		t.Fatalf("Apply: %v", err)
@@ -101,6 +104,7 @@ func TestNoShadowRecordWithoutAdvice(t *testing.T) {
 // A decision of a machine (not a human) has no shadow verdict: the machine decided itself. Red
 // when shadowOf drops its check of the decider.
 func TestNoShadowRecordForMachineDecision(t *testing.T) {
+	t.Parallel()
 	h, _ := pushHarness(t)
 	a := mergeYesPush(decision.AnswerNo)
 	a.Decision.Decider = decision.KindRule
@@ -116,6 +120,7 @@ func TestNoShadowRecordForMachineDecision(t *testing.T) {
 // action is done, its row open and the pusher started. Red when apply returns or logs nothing of
 // the failure, or recordShadow stops the claim.
 func TestShadowRecordErrorBlocksNothing(t *testing.T) {
+	t.Parallel()
 	h, specs := pushHarness(t)
 	if _, err := Apply(context.Background(), h.env, []Action{mergeYesPush("maybe")}); err != nil {
 		t.Fatalf("Apply: %v, want the action done", err)
@@ -134,6 +139,7 @@ func TestShadowRecordErrorBlocksNothing(t *testing.T) {
 // A human no on the merge Question carries the id of the row that asked (row 6 of the fixture),
 // whatever it plans: a fix-pr start and a Returned alike. Red when answerDecision drops the id.
 func TestMergeQuestionNoCarriesAskingRow(t *testing.T) {
+	t.Parallel()
 	if a := only(t, Decide(mergeQuestionInput(t, mergeNoAnswer))); a.AskingRunID != 6 {
 		t.Errorf("fix-pr start: AskingRunID = %d, want 6", a.AskingRunID)
 	}
@@ -149,6 +155,7 @@ func TestMergeQuestionNoCarriesAskingRow(t *testing.T) {
 // of a no that starts nothing (on the asking row). Red when start, claimDecision or applyReturn
 // drops the call, or a subject is another row.
 func TestShadowRecordOnOtherSites(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	h := newHarness(t)
 	asking := h.seed(t, 7, "", "push:50", runs.Question)
@@ -177,6 +184,7 @@ func TestShadowRecordOnOtherSites(t *testing.T) {
 // A permit the classifier reads writes the score on the pusher's row. Red when permitFlow drops
 // the call.
 func TestShadowRecordOnClassifierPermit(t *testing.T) {
+	t.Parallel()
 	h, _ := pushHarness(t)
 	if _, err := Apply(context.Background(), h.env, []Action{permitRecover(h)}); err != nil {
 		t.Fatalf("Apply: %v", err)

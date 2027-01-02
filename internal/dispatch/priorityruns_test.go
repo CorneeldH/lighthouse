@@ -8,6 +8,7 @@ import (
 )
 
 func TestPriorityRunsMapsFieldsAndNeverNil(t *testing.T) {
+	t.Parallel()
 	if got := PriorityRuns(nil); got == nil || len(got) != 0 {
 		t.Errorf("PriorityRuns(nil) = %#v, want empty non-nil", got)
 	}
@@ -19,6 +20,7 @@ func TestPriorityRunsMapsFieldsAndNeverNil(t *testing.T) {
 }
 
 func TestPriorityWaitingMapsFieldsAndNeverNil(t *testing.T) {
+	t.Parallel()
 	if got := PriorityWaiting(nil); got == nil || len(got) != 0 {
 		t.Errorf("PriorityWaiting(nil) = %#v, want empty non-nil", got)
 	}

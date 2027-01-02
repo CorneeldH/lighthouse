@@ -7,6 +7,7 @@ import (
 
 // Every kind of run takes the model and effort of its own profile.
 func TestStartModelFromProfile(t *testing.T) {
+	t.Parallel()
 	scheduled := func(t *testing.T) *harness {
 		h, _, _ := scheduledHarness(t)
 		return h

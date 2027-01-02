@@ -41,6 +41,7 @@ func kinds(got []Action) []Kind {
 // or a run that is not software, frees nothing the waiting start needs. Leaving frees, node or
 // software unset on the close in decideIssue fails the matching case.
 func TestClosingRunFreesSlotSameTick(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name   string
 		base   string
@@ -82,6 +83,7 @@ func TestClosingRunFreesSlotSameTick(t *testing.T) {
 // counted until its usage resume, a merge GitHub refuses leaves the run open, and a return
 // without a run closes none.
 func TestFreesSlot(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name string
 		a    Action
@@ -108,6 +110,7 @@ func TestFreesSlot(t *testing.T) {
 // waiting start of another issue still defers on full slots. Marking the fix-pr close as frees
 // gives o/t#7 a second slot and fails this test.
 func TestFixPRCloseFreesNothing(t *testing.T) {
+	t.Parallel()
 	in := loadInput(t, "settle-green-pr-done")
 	red(&in)
 	in.Brake = openBrake()
@@ -123,6 +126,7 @@ func TestFixPRCloseFreesNothing(t *testing.T) {
 // run through its marker, and a merge GitHub refuses leaves the run open. A waiting start of
 // another repo defers on full slots. Setting frees without freesSlot in decideIssue fails this.
 func TestCloseWithoutFreedSlotDefers(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		base string
 		kind Kind

@@ -13,7 +13,6 @@ import (
 
 	"github.com/CorneeldH/lighthouse/internal/dispatch"
 	"github.com/CorneeldH/lighthouse/internal/forge/forgetest"
-	"github.com/CorneeldH/lighthouse/internal/issuestate"
 	"github.com/CorneeldH/lighthouse/internal/store"
 )
 
@@ -306,7 +305,8 @@ func TestDBRunStateDoesNotCreateAMissingDatabase(t *testing.T) {
 }
 
 // `state restore` puts back the needs_action a block saved, once the block is gone, and closes
-// the marker; without an open marker it does nothing and writes nothing.
+// the marker; without an open marker it does nothing and writes nothing. A block label that stands
+// does not hold the conversion back: needs_action stands next to it and the block label stays.
 func TestStateRestore(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
@@ -318,13 +318,14 @@ func TestStateRestore(t *testing.T) {
 		{"open marker, block gone", []string{"2-area:x"}, true, "restore: #7 needs_action terug\n",
 			[]string{"POST /repos/Owner/repo/issues/7/labels", "POST /repos/Owner/repo/issues/7/comments"}},
 		{"no marker", nil, false, "restore: #7 niets te doen\n", nil},
-		{"block still there", []string{"3-blocked-external"}, true, "restore: #7 niets te doen\n", nil},
+		{"block still there", []string{"3-blocked-external"}, true, "restore: #7 needs_action terug\n",
+			[]string{"POST /repos/Owner/repo/issues/7/labels", "POST /repos/Owner/repo/issues/7/comments"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			stateToml(t, stateLabels+"blocked_external = \"3-blocked-external\"\n", true)
 			srv := stateServer(t, tc.labels, "opt-todo", "To do")
 			if tc.marker {
-				srv.Comments = map[int][]map[string]any{7: {{"body": issuestate.PendingMarker(),
+				srv.Comments = map[int][]map[string]any{7: {{"body": legacyPendingMarker,
 					"created_at": "2026-12-26T10:00:00Z", "user": map[string]any{"login": "bot"}}}}
 			}
 			code, out, errOut := runState(t, srv, nil, "restore", "7")
@@ -525,3 +526,6 @@ func TestStateLabelBothWaitFlagsIsExit2(t *testing.T) {
 		t.Errorf("forge requests: posts %v; want none", srv.Posts)
 	}
 }
+
+// legacyPendingMarker is the marker comment older versions wrote when a block replaced needs_action.
+const legacyPendingMarker = `<!-- lighthouse: {"kind":"pending_action","key":"needs_action"} -->` + "\nDe handeling blijft bewaard; needs_action komt terug zodra de blokkade weg is."

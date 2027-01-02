@@ -13,6 +13,7 @@ import (
 // Classification: pure logic. Fails if the latest slot of a schedule stops being a boundary, so
 // that a repo gathered before a slot is not gathered again after it until the gather goes stale.
 func TestScheduleBoundaries(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 10, 31, 4, 1, 0, 0, time.UTC)
 	got := ScheduleBoundaries([]repoconfig.Schedule{
 		{Name: "daily", Cron: "0 4 * * *"},
@@ -41,6 +42,7 @@ func TestScheduleBoundaries(t *testing.T) {
 // max_runtime instead of its record's, or does not wake it at pr_at + pr_timeout while its PR waits
 // for CI without a board change: the run would then stay open until the gather goes stale.
 func TestBoundariesOfAScheduledRun(t *testing.T) {
+	t.Parallel()
 	started := time.Date(2026, 10, 31, 4, 0, 0, 0, time.UTC)
 	d := hostconfig.Dispatch{MaxRuntime: 120 * time.Minute, MaxWait: 5 * time.Hour, Night: "x"}
 	fast := scheduled.Record{Verdict: scheduled.Verdict{Mode: "fast"}, MaxRuntime: 45 * time.Minute}.Encode()

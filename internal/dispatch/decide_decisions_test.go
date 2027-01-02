@@ -52,6 +52,7 @@ func decisionPaths() []struct {
 // the run stays open until the next tick. Red when the gate of that route (pushOrWait,
 // pushAgain, pushRestart, pushAnswer, answerPushAnswer, answerMerge or pushedByHand) is removed.
 func TestDecisionsErrHoldsEveryPushRoute(t *testing.T) {
+	t.Parallel()
 	for _, p := range decisionPaths() {
 		t.Run(p.name, func(t *testing.T) {
 			if got := onePush(t, p.build(t)); got.Kind != KindPush {
@@ -73,6 +74,7 @@ func TestDecisionsErrHoldsEveryPushRoute(t *testing.T) {
 // stops setting Action.Decider from RepoInput.Deciders (push, pushAgain, pushRestart, pushAnswer,
 // pushedByHand, mergePush); without Deciders the field stays empty.
 func TestPushRoutesCarryDecider(t *testing.T) {
+	t.Parallel()
 	for _, p := range decisionPaths() {
 		t.Run(p.name, func(t *testing.T) {
 			if got := onePush(t, p.build(t)); got.Decider != "" {

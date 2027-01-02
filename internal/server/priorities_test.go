@@ -135,8 +135,12 @@ func cacheDeps(c *RepoCache, runs func(context.Context) ([]dispatch.RunView, []d
 	d := testDeps(populated(), nil)
 	d.Cache = c
 	d.Runs = runs
+	d.Now = func() time.Time { return time.Date(2027, 1, 2, 12, 0, 0, 0, time.Local) }
 	return d
 }
+
+// testToday is the local date of the clock of cacheDeps.
+const testToday = "2027-01-02"
 
 func TestPrioritiesReturnsReposAndRuns(t *testing.T) {
 	planned := priorities.Repo{

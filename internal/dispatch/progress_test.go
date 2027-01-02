@@ -10,6 +10,7 @@ import (
 const sddCommand = "/superpowers:subagent-driven-development "
 
 func TestPhase(t *testing.T) {
+	t.Parallel()
 	cases := []struct{ command, want string }{
 		{"/lighthouse-start-issue 3", "start-issue"},
 		{"/lighthouse-review-spec x.md", "spec-review"},
@@ -75,12 +76,14 @@ func checkProgress(t *testing.T, command string, want Progress) {
 }
 
 func TestReadProgressBuild(t *testing.T) {
+	t.Parallel()
 	skipOnWindows(t, "the controller does not run on native Windows: ReadProgress takes POSIX plan paths only")
 	_, _, cmd := sddWorktree(t, "Task 1: complete (abc)\nTask 2: complete\n")
 	checkProgress(t, cmd, Progress{Task: 3, Tasks: 4, Step: "build"})
 }
 
 func TestReadProgressReview(t *testing.T) {
+	t.Parallel()
 	skipOnWindows(t, "the controller does not run on native Windows: ReadProgress takes POSIX plan paths only")
 	_, work, cmd := sddWorktree(t, "Task 1: complete (abc)\nTask 2: complete\n")
 	write(t, filepath.Join(work, "task-3-report.md"), "r")
@@ -88,18 +91,21 @@ func TestReadProgressReview(t *testing.T) {
 }
 
 func TestReadProgressFinalReview(t *testing.T) {
+	t.Parallel()
 	skipOnWindows(t, "the controller does not run on native Windows: ReadProgress takes POSIX plan paths only")
 	_, _, cmd := sddWorktree(t, "Task 1: complete\nTask 2: complete\nTask 3: complete\nTask 4: complete\n")
 	checkProgress(t, cmd, Progress{Task: 4, Tasks: 4, Step: "final-review"})
 }
 
 func TestReadProgressDutchAndLateStart(t *testing.T) {
+	t.Parallel()
 	skipOnWindows(t, "the controller does not run on native Windows: ReadProgress takes POSIX plan paths only")
 	_, _, cmd := sddWorktree(t, "Taak 3: complete\n")
 	checkProgress(t, cmd, Progress{Task: 4, Tasks: 4, Step: "build"})
 }
 
 func TestReadProgressNoLedger(t *testing.T) {
+	t.Parallel()
 	_, work, cmd := sddWorktree(t, "")
 	if err := os.Remove(filepath.Join(work, "progress.md")); err != nil {
 		t.Fatal(err)
@@ -110,6 +116,7 @@ func TestReadProgressNoLedger(t *testing.T) {
 }
 
 func TestReadProgressMissingWorktree(t *testing.T) {
+	t.Parallel()
 	root, _, cmd := sddWorktree(t, "Task 1: complete\n")
 	if err := os.RemoveAll(root); err != nil {
 		t.Fatal(err)
@@ -120,6 +127,7 @@ func TestReadProgressMissingWorktree(t *testing.T) {
 }
 
 func TestReadProgressOtherPlanIgnored(t *testing.T) {
+	t.Parallel()
 	skipOnWindows(t, "the controller does not run on native Windows: ReadProgress takes POSIX plan paths only")
 	root, _, cmd := sddWorktree(t, "Task 1: complete\n")
 	other := filepath.Join(root, ".superpowers/sdd/other")
@@ -129,6 +137,7 @@ func TestReadProgressOtherPlanIgnored(t *testing.T) {
 }
 
 func TestReadProgressNoRepo(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	write(t, filepath.Join(dir, "plan.md"), "### Task 1\n")
 	if p, ok := ReadProgress(sddCommand + filepath.Join(dir, "plan.md")); ok {
@@ -137,6 +146,7 @@ func TestReadProgressNoRepo(t *testing.T) {
 }
 
 func TestReadProgressOtherCommand(t *testing.T) {
+	t.Parallel()
 	root, _, _ := sddWorktree(t, "Task 1: complete\n")
 	if p, ok := ReadProgress("/lighthouse-review-plan " + filepath.Join(root, "plans/p/plan.md")); ok {
 		t.Errorf("ReadProgress = %+v, true, want false", p)
@@ -145,6 +155,7 @@ func TestReadProgressOtherCommand(t *testing.T) {
 
 // A directory whose name starts with ".." is inside the worktree, not above it.
 func TestReadProgressDotDotDirectoryInsideRoot(t *testing.T) {
+	t.Parallel()
 	skipOnWindows(t, "the controller does not run on native Windows: ReadProgress takes POSIX plan paths only")
 	root := t.TempDir()
 	write(t, filepath.Join(root, ".git"), "gitdir: elsewhere\n")

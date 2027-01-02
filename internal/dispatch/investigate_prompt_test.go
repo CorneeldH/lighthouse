@@ -8,6 +8,7 @@ import (
 )
 
 func TestInvestigatePromptSkipsTranscriptNone(t *testing.T) {
+	t.Parallel()
 	for _, code := range []string{"nl", "en"} {
 		r := &parsed{Header: protocol.Header{Fields: map[string]string{"reason": "x", "transcript": protocol.Heading("transcript_none", code)}}}
 		if got := investigatePrompt(7, r); strings.Contains(got, "transcript:") {

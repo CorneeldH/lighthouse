@@ -11,8 +11,9 @@ is. No label means the issue can be picked up.
 
 Three axes. `needs-session` stands apart: it can sit next to any other label. On the wait axis at
 most one label stands, and `blocked-issue` wins only over `blocked-external`. `needs-action` and a
-wait label exclude each other: the question is whether the human can do this now. If so,
-`needs-action` only, even when a `blocked_by` relation stays open; if not, the wait label only.
+wait label may stand side by side: the question is whether the human can do this now. If so,
+`needs-action` only, even when a `blocked_by` relation stays open; if the first step is a human's
+but the issue waits meanwhile, both. The inbox applies the block when it shows.
 
 | Axis | Label | Color | Binds when |
 |---|---|---|---|

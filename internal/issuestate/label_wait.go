@@ -29,7 +29,7 @@ func waitSuffix(w waitdate.Wait) string {
 
 // waitPlan is what Label decides before the label edit. body is the comment to post after it
 // ("" for none). discard says that the needs_action on the issue was set by a check_on fire and
-// is not saved. skipped says that blocked_issue keeps blocked_external off, so no date is set.
+// is removed with the new block. skipped says that blocked_issue keeps blocked_external off, so no date is set.
 type waitPlan struct {
 	body             string
 	discard, skipped bool
@@ -74,10 +74,10 @@ func (t target) readComments(ctx context.Context, nr int) (all, trusted []protoc
 
 // firedPrompt reports whether the newest trusted wait marker is a check_on that the tick has
 // fired (a fired marker for its date after it): the needs_action on the issue is then the prompt
-// of that fire, not an action to save. Discarding only skips a new pending marker: one that was
-// open before the fire stays open, so Restore still brings its action back. The fired marker
-// counts whoever wrote it, since the tick login is not known here; a forged one can only keep
-// a new marker from being written.
+// of that fire, and a new blocked_external removes it. A legacy pending marker open before the
+// fire stays open, so Restore still brings its action back. The fired marker counts whoever wrote
+// it, since the tick login is not known here; a forged one can only make a new date remove a
+// needs_action.
 func firedPrompt(all, trusted []protocol.Comment) bool {
 	w, marker, ok := waitdate.Current(trusted)
 	if !ok || w.Form != waitdate.FormCheckOn {

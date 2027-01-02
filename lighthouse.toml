@@ -219,6 +219,13 @@ name = "measure-recovery"
 job  = "measure-recovery"
 cron = "0 3 * * *"
 
+# Geplande run (docs/tick.md, *Job `ci-test-duration`*): een issue per CI-testjob waarvan de mediaan
+# boven `ci.test_duration_warn_minutes` (standaard 4) ligt. Zonder agent.
+[[schedule]]
+name = "ci-test-duration"
+job  = "ci-test-duration"
+cron = "0 6 * * *"
+
 # Geplande run (docs/tick.md, *Job `map-planned`*): zet open issues van een gepland label op hun kaart.
 [[schedule]]
 name = "map-planned"

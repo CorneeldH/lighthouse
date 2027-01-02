@@ -15,6 +15,7 @@ import (
 // classifier: a KindPush with the human yes as its Decision. Red when pushAnswerNow accepts only
 // `push` (permitsPush drops ParseAnswer), so yes would go to the classifier as a push_recover.
 func TestPushQuestionYesPermitsLikePush(t *testing.T) {
+	t.Parallel()
 	for _, answer := range []string{"yes", "Ja.", "yes, ga je gang"} {
 		got := Decide(pushQuestion(t, answer))
 		if s := summary(got); !reflect.DeepEqual(s, []string{"push::"}) {
@@ -29,6 +30,7 @@ func TestPushQuestionYesPermitsLikePush(t *testing.T) {
 // A failed start of a push the answer yes permitted is tried again as a push, as for `push`. Red
 // when pushTargetOf still accepts only `push`: the retry would give the issue back.
 func TestPushQuestionYesRetriesAsPush(t *testing.T) {
+	t.Parallel()
 	in := pushQuestion(t, "yes")
 	item7(&in).Comments[2].Rocket = true
 	addRows(&in, runs.Row{ID: 9, Issue: 7, TriggerKey: "pushanswer:71", Command: "push-workflows", Outcome: runs.StartFailed})
@@ -41,6 +43,7 @@ func TestPushQuestionYesRetriesAsPush(t *testing.T) {
 // a bare no is readable but no verdict, anything else is left to the classifier. Red when a bare
 // no becomes a no (a Herstel without a reason) or yes and no <reason> wait on the classifier.
 func TestAnswerVerdict(t *testing.T) {
+	t.Parallel()
 	for body, want := range map[string]struct {
 		v               AnswerVerdict
 		readable, known bool
@@ -62,6 +65,7 @@ func TestAnswerVerdict(t *testing.T) {
 // A no with a reason becomes the Herstel without a classifier: none is configured here. Red when
 // classifyFlow asks the classifier first (a missing one reads every answer as unreadable).
 func TestPushQuestionNoWithReasonNeedsNoClassifier(t *testing.T) {
+	t.Parallel()
 	h, specs := pushHarness(t)
 	originLacks(h)
 	asking := seedAsking(t, h)
@@ -83,6 +87,7 @@ func TestPushQuestionNoWithReasonNeedsNoClassifier(t *testing.T) {
 // without a reason. Tick replies instead and the Question stays open. Red when classifyFlow leaves
 // a bare no to the classifier (answerVerdict known false) or maps it to VerdictNo.
 func TestPushQuestionBareNoStartsNoRepair(t *testing.T) {
+	t.Parallel()
 	h, _ := pushHarness(t)
 	originLacks(h)
 	asking := seedAsking(t, h)

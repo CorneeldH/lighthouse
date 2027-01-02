@@ -66,6 +66,7 @@ func brainstormInstructions(t *testing.T) string {
 // instructions. The judge reads the issue's title and body. Red when apply starts without the
 // Besluit, posts it after the claim, or launches with plain run.md.
 func TestVerdictBrainstormAgentHeadlessApplies(t *testing.T) {
+	t.Parallel()
 	h, j := designHarness(t, DesignVerdict{Answer: decision.AnswerHeadless, Reason: "clear enough"}, nil)
 	rowsAtPost := -1
 	h.poster(applyRepo).onPost = func() {
@@ -143,6 +144,7 @@ func todayReturned(t *testing.T) string {
 // AC4: a human verdict gives the issue back as today, with the verdict as advice in the Besluit.
 // Red when apply starts on human or drops the advice.
 func TestDesignHumanVerdictAdvises(t *testing.T) {
+	t.Parallel()
 	h, _ := designHarness(t, DesignVerdict{Answer: decision.AnswerHuman, Reason: "the trade-offs need the owner"}, nil)
 	if _, err := Apply(context.Background(), h.env, []Action{designDecideAction()}); err != nil {
 		t.Fatalf("Apply: %v", err)
@@ -154,6 +156,7 @@ func TestDesignHumanVerdictAdvises(t *testing.T) {
 // goes back as today with DesignJudgeUnavailable as advice, the fault only in the log. Red when a
 // broken judge starts a run.
 func TestDesignJudgeErrorFallsBack(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name    string
 		verdict DesignVerdict
@@ -186,6 +189,7 @@ func TestDesignJudgeErrorFallsBack(t *testing.T) {
 // The ceiling's human Decision is posted with the ceiling as prose and the issue goes back, without
 // a judge call. Red when the ceiling still asks the judge or starts.
 func TestDesignCeilingApplies(t *testing.T) {
+	t.Parallel()
 	h, j := designHarness(t, DesignVerdict{Answer: decision.AnswerHeadless}, nil)
 	a := designDecideAction()
 	d := wantDesignDecision(decision.AnswerHuman)
@@ -202,6 +206,7 @@ func TestDesignCeilingApplies(t *testing.T) {
 // A headless Decision of triage is executed as is: no judge, no second Besluit, the Decision on the
 // row. Red when the tick judges again (a human verdict could undo triage) or posts it twice.
 func TestDesignTriageDecisionApplies(t *testing.T) {
+	t.Parallel()
 	h, j := designHarness(t, DesignVerdict{Answer: decision.AnswerHuman}, nil)
 	a := designDecideAction()
 	d := wantDesignDecision(decision.AnswerHeadless)
@@ -225,6 +230,7 @@ func TestDesignTriageDecisionApplies(t *testing.T) {
 
 // A Besluit the forge refuses starts nothing and gives nothing back.
 func TestDesignPostFailureStartsNothing(t *testing.T) {
+	t.Parallel()
 	for _, answer := range []string{decision.AnswerHeadless, decision.AnswerHuman} {
 		t.Run(answer, func(t *testing.T) {
 			h, _ := designHarness(t, DesignVerdict{Answer: answer}, nil)
@@ -243,6 +249,7 @@ func TestDesignPostFailureStartsNothing(t *testing.T) {
 
 // The human Decision for two failed starts posts the prose decide put in ReasonArg.
 func TestDesignStartsFailedApplies(t *testing.T) {
+	t.Parallel()
 	h, _ := designHarness(t, DesignVerdict{Answer: decision.AnswerHeadless}, nil)
 	a := designDecideAction()
 	d := wantDesignDecision(decision.AnswerHuman)

@@ -149,8 +149,9 @@ Meta is this repository itself, as the fastest loop for agents and as dogfood. A
   `TMPDIR` and `GOTMPDIR` (a symlink whose name holds a space and a backslash), so a path error
   that shows only on macOS or Windows turns red on Linux, on the PR (`go-race`: after the merge),
   `internal/repopins/workflows_test.go:TestCIGoTestStepsRunUnderAHostileTmpdir`, `TestGoRaceWorkflowRunsRaceOnMain`.
-- `go-test` on a PR runs without `-race`; `go-race.yml` runs `go test -race -shuffle=on ./...`
-  after every push to `main` and holds up no PR. Measured on #1175: `go-test` takes 151 s without
+- `go-test` on a PR runs without `-race`; `go-race.yml` runs `go test -race -shuffle=on -timeout 20m ./...`
+  after every push to `main` and holds up no PR. The tests of `internal/dispatch` run with `t.Parallel()`,
+  except those that set an environment variable or the working directory (#1393). Measured on #1175: `go-test` takes 151 s without
   `-race`, against 509 to 879 s with it. `secret-scan`, `canary`, `go-e2e` and the local gate keep
   `-race`, so nothing is tested less (N3 of `docs/developer/areas/meta.md`),
   `internal/repopins/workflows_test.go:TestCIPRGoTestRunsWithoutRace` and `TestGoRaceWorkflowRunsRaceOnMain`.
