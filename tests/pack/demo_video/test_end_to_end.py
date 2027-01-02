@@ -161,6 +161,7 @@ def run_voice(video: Path, api: FakeElevenLabs | None, home: Path) -> tuple[int,
         patch.setattr(demo_video.Path, "home", lambda: home)
         defaults = {"demo_video.voice_id": VOICE_ID, "demo_video.model_id": MODEL_ID}
         patch.setattr(demo_video, "read_config", lambda key, cwd=None: defaults[key])
+        patch.setattr(demo_video, "read_optional_config", lambda key, cwd=None: None)
         patch.setattr(httpx, "Client", client)
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
