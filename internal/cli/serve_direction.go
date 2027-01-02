@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"strings"
@@ -28,20 +29,26 @@ func directionReader(dirs []string, repo string) server.DirectionReader {
 	}
 }
 
-// directionRoot is the checkout of slug. Without one it is ErrLevelUnavailable, unless an entry
-// of dirs cannot name its repo: that one may be slug, so its load error is returned.
+// directionRoot is the checkout of slug: with dirs the entry of that name, else the repo root of
+// the working directory when slug is repo. Without one it is ErrLevelUnavailable.
 func directionRoot(dirs []string, repo, slug string) (string, error) {
 	none := fmt.Errorf("%w: no checkout of %s on this machine", server.ErrLevelUnavailable, slug)
-	if len(dirs) == 0 {
-		if repo == "" || !strings.EqualFold(repo, slug) {
-			return "", none
-		}
-		root, err := config.RepoRoot()
-		if err != nil {
-			return "", none
-		}
-		return root, nil
+	if len(dirs) > 0 {
+		return dispatchRoot(dirs, slug, none)
 	}
+	if repo == "" || !strings.EqualFold(repo, slug) {
+		return "", none
+	}
+	root, err := config.RepoRoot()
+	if err != nil {
+		return "", none
+	}
+	return root, nil
+}
+
+// dispatchRoot is the entry of dirs that names slug, else none. An entry that cannot name its
+// repo may be slug, so then its load error is returned instead.
+func dispatchRoot(dirs []string, slug string, none error) (string, error) {
 	var unnamed error
 	for _, l := range repoconfig.LoadAll(dirs) {
 		name := l.Repo.Slug
@@ -55,8 +62,5 @@ func directionRoot(dirs []string, repo, slug string) (string, error) {
 			unnamed = fmt.Errorf("%s: %w", l.Path, l.Err)
 		}
 	}
-	if unnamed != nil {
-		return "", unnamed
-	}
-	return "", none
+	return "", cmp.Or(unnamed, none)
 }
