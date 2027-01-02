@@ -52,7 +52,7 @@ to 2027-01-03 is week 53 of 2026 (`v0.2653.0`), and 2027-01-04 is week 1 of 2027
 stay semver-ordered: `v0.2701.0` is above `v0.28.0` and above every existing dev tag (`v0.31.0-dev.N`; later dev tags follow the base in [Channels](#channels)), which
 `v2027.x` or `v0.0101.0` would not be. `split` refuses a week version that is not higher than the
 highest existing `vX.Y.Z` tag or release branch. So a major release (`v1.0.0`) ends the v0 calver
-train: minor week splits are refused after it.
+train: minor week splits are refused after it, so `split` then exits 1 on every hourly run (that job is red, `plan` still runs) until the train is moved on by hand.
 
 ### Breaking changes
 
@@ -79,10 +79,11 @@ main ──merge──merge──merge──(first run of the ISO week)──mer
    `main` and tags `v0.JJWW.0-rc.1`. That is the first run with fragments, not only Monday. A week
    without releasable fragments gets no branch and the run says why; a second run in the same
    week cuts nothing (`already cut this week`). What is `fresh` is counted against the union of
-   all open release branches. While the previous rc of that branch has no release yet, `main` is
-   merged into it and the next rc follows (`rc.N+1`). There is no milestone condition: closing a
-   milestone starts nothing. The `release-train` dispatch with `action: split` stays for a hand
-   cut, with a choice of `minor` or `major`. A failing `split` (a bad fragment, say) makes that
+   all open release branches that no newer release has superseded. Each week gets its own branch;
+   an older branch whose week is not released before a newer one is, is superseded: it gets no
+   more rc or release, and an open release PR on it is closed. There is no milestone condition:
+   closing a milestone starts nothing. The `release-train` dispatch with `action: split` stays for a hand
+   cut, with a choice of `minor` or `major` (`minor` at most once per week). A failing `split` (a bad fragment, say) makes that
    hourly run red, but `plan` still runs.
 3. **Soak.** The maintainer's repositories run the dev channel. It picks the highest version, so
    after the first merge following the cut that is `vX.Y+1.0-dev.N` (the base of the dev tags, see

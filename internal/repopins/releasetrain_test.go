@@ -184,7 +184,7 @@ func TestDocsHaveNoMilestoneReleaseTrigger(t *testing.T) {
 	const marker = "Release: " + "ja"
 	releasing := read(t, "docs", "releasing.md")
 	product := read(t, "docs", "architecture", "product.md")
-	mustNotContain(t, "docs/releasing.md", releasing, marker)
+	mustNotContain(t, "docs/releasing.md", releasing, marker, "merged into it")
 	mustNotContain(t, "docs/architecture/product.md", product, marker)
 	mustContain(t, "docs/releasing.md", releasing, "v0.JJWW.PATCH", "ISO week", "Breaking:")
 }
