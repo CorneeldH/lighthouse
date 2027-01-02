@@ -276,11 +276,11 @@ database, dan staat er `(measured over N of M OTel sessions)` en geldt het aanta
 - De schatting voor `gpt-6.3-astra` gebruikt het standaardtarief: boven 272.000 inputtokens per request is
   ze te laag. Codex meldt geschreven cachetokens zonder bewaartijd; ze tellen tegen het tarief van 30
   minuten, dus bij een bewaartijd van 12 uur is de schatting ook te laag.
-- De hele keten is nog niet live bevestigd: er is geen echte `codex exec` via `review-run` en de
-  collector tot een prijs gevolgd. De tests gebruiken een nep-`codex` en fixtures.
-- De Codex-namen (`service.name`, de `*_token_count`-attributen, alleen `observedTimeUnixNano`) komen uit
-  de broncode van Codex 0.180.0, niet uit een opgenomen bestand. Een andere Codex-versie kan ze wijzigen;
-  een `response.completed` zonder een bekende tokennaam wordt dan stil overgeslagen.
+- De keten is op 2027-01-02 één keer live gevolgd: een echte review met Codex 0.180.0 via `review-run`
+  en de collector gaf een geprijsde `plan_review`-rij. De tests gebruiken een nep-`codex` en fixtures.
+- De Codex-namen (`service.name` `codex_exec`, de `*_token_count`-attributen, alleen
+  `observedTimeUnixNano`) zijn die van Codex 0.180.0. Een andere Codex-versie kan ze wijzigen; een
+  `response.completed` zonder een bekende tokennaam wordt dan stil overgeslagen.
 - `SemconvVersion = "1.37.0"` komt uit met de hand geschreven fixtures; de eerste echte
   collector-bestanden bevestigen de vorm.
 - Een `host.toml` die niet parset geeft in de OTel-pas geen regel (de plek waar hij gelezen wordt meldt
