@@ -149,7 +149,7 @@ func fakeCodex(t *testing.T, script string) string {
 	t.Helper()
 	bin := t.TempDir()
 	log := filepath.Join(bin, "args.log")
-	body := "#!/bin/sh\necho \"$@\" > " + log + "\necho \"$CODEX_HOME\" > " + log + ".home\n" + script
+	body := "#!/bin/sh\necho \"$@\" > '" + log + "'\necho \"$CODEX_HOME\" > '" + log + ".home'\n" + script
 	if err := os.WriteFile(filepath.Join(bin, "codex"), []byte(body), 0o755); err != nil {
 		t.Fatal(err)
 	}
