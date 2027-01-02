@@ -86,7 +86,13 @@ var exemptions = []exemption{
 	{exact: []string{"internal/history/worktracking.go", "internal/history/worktracking_test.go"}, strip: []string{"docs/"}},
 	// docs/... are the configured paths of a fixture repo in t.TempDir(), never this repo's docs;
 	// the real documents are classified as go by goDocs and goDocPrefixes.
-	{exact: []string{"internal/direction/direction_test.go", "internal/direction/refs_test.go"}, strip: []string{"docs/"}},
+	{exact: []string{"internal/direction/direction_test.go", "internal/direction/refs_test.go", "internal/direction/columns_test.go"}, strip: []string{"docs/"}},
+	// docs/richting.md is a pointer printed in a finding and a note, never read from this repo;
+	// docs/developer/strategie.md is a fixture file in the test's own temp repo.
+	{exact: []string{"internal/direction/direction.go", "internal/initcmd/direction.go"}, strip: []string{"docs/richting.md"}},
+	{exact: []string{"internal/initcmd/direction_test.go"}, strip: []string{"docs/richting.md", "docs/developer/strategie.md"}},
+	// docs/t.md and docs/c.md are configured paths of a fixture config that is only parsed, never read.
+	{exact: []string{"internal/config/unknown_test.go"}, strip: []string{"docs/t.md", "docs/c.md"}},
 	// The architecture CLI tests use docs/ paths of a fixture repo in t.TempDir().
 	{exact: []string{"internal/cli/architecture_test.go"}, strip: []string{"docs/"}},
 	// TestInstallDocGitLabExampleParses reads docs/install.md; classify keeps that file in go.
