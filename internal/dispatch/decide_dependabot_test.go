@@ -240,3 +240,11 @@ func TestIdleWaitsForJobOnClaimedRepairIssue(t *testing.T) {
 		t.Errorf("next without label = %+v, %v; want the reason_no_rule return", p.Action, ok)
 	}
 }
+
+func TestDependabotBoundaryAllowsSecurityFragment(t *testing.T) {
+	for language, want := range map[string]string{"nl": "changelog-fragment", "en": "changelog fragment"} {
+		if b := dependabotBoundary(language); !strings.Contains(b, want) {
+			t.Errorf("dependabotBoundary(%q) = %q, want it to allow the %q", language, b, want)
+		}
+	}
+}

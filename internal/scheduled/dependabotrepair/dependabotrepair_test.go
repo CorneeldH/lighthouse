@@ -448,3 +448,41 @@ func TestParseMarkerRejects(t *testing.T) {
 		}
 	}
 }
+
+const (
+	localeNL       = "nl"
+	localeEN       = "en"
+	changelogCheck = "changelog"
+)
+
+// TestIssueTextNamesSecurityFragment: a red changelog check tells the repair session to write the
+// security fragment, with the branch-derived file name; without it the text does not.
+func TestIssueTextNamesSecurityFragment(t *testing.T) {
+	phrases := map[string][]string{
+		localeNL: {"changelog.d/dependabot-go_modules-foo-1.2.md", "type: security", "fixes:", "wat de gebruiker merkt"},
+		localeEN: {"changelog.d/dependabot-go_modules-foo-1.2.md", "type: security", "fixes:", "what the user notices"},
+	}
+	for locale, want := range phrases {
+		with := repairBody(t, locale, true)
+		without := repairBody(t, locale, false)
+		for _, p := range want {
+			if !strings.Contains(with, p) || strings.Contains(without, p) {
+				t.Errorf("%s: %q must be in the body with a red changelog check and not without:\n%s", locale, p, with)
+			}
+		}
+	}
+}
+
+// repairBody is the body of the repair issue for PR 7, with or without a red changelog check.
+func repairBody(t *testing.T, locale string, changelogRed bool) string {
+	t.Helper()
+	f := newFake()
+	f.addRed(7, "sha1")
+	if changelogRed {
+		f.checks[7] = append(f.checks[7], forge.Check{Name: changelogCheck, Bucket: "fail"})
+	}
+	if err := job(t).Run(context.Background(), nil, env(f, locale)); err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	return f.created[0].Body
+}

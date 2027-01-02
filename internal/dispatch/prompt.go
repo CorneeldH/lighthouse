@@ -68,10 +68,10 @@ func fixPRPrompt(command string, issue int, language, cause string, earlier []ea
 // the PR and end with a 🤖 Question. language nl gets Dutch, anything else English.
 func dependabotBoundary(language string) string {
 	if language == "nl" {
-		return "Grens: repareer alleen wat de Dependabot-bump brak (lees de body van het issue). Vraagt het meer, " +
+		return "Grens: repareer alleen wat de Dependabot-bump brak of nodig heeft, ook een changelog-fragment (lees de body van het issue). Vraagt het meer, " +
 			"push dan niets, zet je bevindingen als comment op het issue en op de PR, en eindig met een 🤖 Vraag."
 	}
-	return "Boundary: repair only what the Dependabot bump broke (read the issue body). When it takes more, " +
+	return "Boundary: repair only what the Dependabot bump broke or needs, a changelog fragment included (read the issue body). When it takes more, " +
 		"push nothing, put your findings as a comment on the issue and on the PR, and end with a 🤖 Question."
 }
 
