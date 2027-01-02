@@ -9,6 +9,7 @@ import {
   getHealth,
   getInbox,
   getLevelRepos,
+  getDirection,
   getPriorities,
   getQuestions,
   getReturned,
@@ -49,6 +50,7 @@ import {
   type HiddenCount,
   type InboxItem as GeneratedInboxItem,
   type LevelRepo,
+  type DirectionOutputBody,
   type LevelReposOutputBody,
   type SteerOutputBody,
   type ListRow,
@@ -278,6 +280,11 @@ export async function saveMilestoneRanks(repo: string, changes: RankChange[]): P
 export async function fetchLevelRepos(signal?: AbortSignal): Promise<LevelRepo[]> {
   const res = await call(() => getLevelRepos({ signal }))
   return (res.data as LevelReposOutputBody).repos ?? []
+}
+
+export async function fetchDirection(repo: string, signal?: AbortSignal): Promise<DirectionOutputBody> {
+  const res = await call(() => getDirection({ repo }, { signal }))
+  return res.data as DirectionOutputBody
 }
 
 export async function fetchSteer(repo: string, signal?: AbortSignal): Promise<SteerOutputBody> {

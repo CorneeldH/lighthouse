@@ -12,6 +12,7 @@ import {
   markScheduledSeen,
   type ScheduledFailure,
   fetchPriorities,
+  fetchDirection,
   fetchTelemetryComponents,
   fetchTelemetryCoverage,
   fetchTelemetryTimeline,
@@ -55,6 +56,7 @@ export const queryKeys = {
   priorities: ['priorities'],
   telemetry: (part: string, arg?: unknown) => ['telemetry', part, arg] as const,
   levelRepos: ['levels', 'repos'],
+  direction: (repo: string) => ['direction', repo] as const,
   steer: (repo: string) => ['steer', repo] as const,
   settings: (repo: string) => ['settings', repo] as const,
   usage: ['usage'],
@@ -395,6 +397,16 @@ export function useLevelRepos() {
     queryFn: ({ signal }) => fetchLevelRepos(signal),
     refetchInterval: FORGE_INTERVAL_MS,
     staleTime: FORGE_INTERVAL_MS,
+  })
+}
+
+export function useDirection(repo: string) {
+  return useQuery({
+    queryKey: queryKeys.direction(repo),
+    queryFn: ({ signal }) => fetchDirection(repo, signal),
+    enabled: repo !== '',
+    refetchInterval: USAGE_INTERVAL_MS,
+    staleTime: USAGE_INTERVAL_MS,
   })
 }
 

@@ -28,6 +28,18 @@ function parse(raw: string | null): string[] {
   return []
 }
 
+// The stored hidden repos, for a reader that never writes the filter (the start of the Intent tab).
+export function storedHidden(): string[] {
+  return parse(read())
+}
+
+// The repo the Intent tab shows: the chosen one while the server still knows it, else the first one
+// not hidden in the filter of the Inbox, else the first; '' only without any repo.
+export function initialRepo(slugs: readonly string[], hidden: readonly string[], chosen: string): string {
+  if (slugs.includes(chosen)) return chosen
+  return slugs.find((s) => !hidden.includes(s)) ?? slugs[0] ?? ''
+}
+
 function write(hidden: ReadonlySet<string>): void {
   const raw = JSON.stringify({ hidden: [...hidden].sort() })
   try {

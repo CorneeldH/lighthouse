@@ -10,6 +10,7 @@ import {
   RANK_CONFLICT_TEXT,
   USAGE_INTERVAL_MS,
   usePriorities,
+  useDirection,
   useInbox,
   useQuestions,
   useReturned,
@@ -253,6 +254,23 @@ describe('usePriorities', () => {
     expect(view.result.current.data?.repos.map((r) => r.slug)).toEqual(FIRST)
     await act(async () => finish(json(prioritiesBody(Object.fromEntries(BOTH.map((r) => [r, '']))))))
     await vi.waitFor(() => expect(view.result.current.data?.repos).toHaveLength(2))
+    client.clear()
+  })
+})
+
+describe('useDirection', () => {
+  it('reads the direction of the repo on the usage interval, and nothing without a repo', async () => {
+    const fetchMock = vi.fn().mockImplementation(() => Promise.resolve(json({ repo: 'a/x', available: false, reason: 'r', direction: null })))
+    vi.stubGlobal('fetch', fetchMock)
+    const client = newQueryClient()
+    const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    const view = renderHook(({ repo }) => useDirection(repo), { wrapper, initialProps: { repo: '' } })
+    expect(fetchMock).not.toHaveBeenCalled()
+    view.rerender({ repo: 'a/x' })
+    await vi.waitFor(() => expect(view.result.current.data?.reason).toBe('r'))
+    expect(fetchMock.mock.calls.map((c) => c[0])).toEqual(['/api/direction?repo=a%2Fx'])
+    expect(intervalOf(client, ['direction', 'a/x'])).toBe(USAGE_INTERVAL_MS)
+    view.unmount()
     client.clear()
   })
 })
