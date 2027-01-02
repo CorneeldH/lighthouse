@@ -286,9 +286,7 @@ func TestCheckTooLong(t *testing.T) {
 				return
 			}
 			wantFindings(t, got, [2]string{"docs/architecture/x.md:1", "301"})
-			if !strings.Contains(got[0], "300") {
-				t.Errorf("limit missing: %q", got[0])
-			}
+			wantLimitAdvice(t, got[0], "300")
 		})
 	}
 }
@@ -318,9 +316,7 @@ func TestCheckTooLongCore(t *testing.T) {
 				return
 			}
 			wantFindings(t, got, [2]string{"docs/architecture/core.md:1", "401"})
-			if !strings.Contains(got[0], "400") {
-				t.Errorf("limit missing: %q", got[0])
-			}
+			wantLimitAdvice(t, got[0], "400")
 		})
 	}
 }
@@ -685,5 +681,14 @@ func TestLighthouseRepoRefusesRetiredPlanning(t *testing.T) {
 	})
 	if len(got) != 1 || got[0] != "docs/developer/planning/x.md:1" {
 		t.Errorf("findings = %v, want [docs/developer/planning/x.md:1]", got)
+	}
+}
+
+// wantLimitAdvice checks that a length finding names the limit and says what to do.
+func wantLimitAdvice(t *testing.T, finding, limit string) {
+	t.Helper()
+	want := "the limit is " + limit + ": shorten the doc or split it by topic (see docs/levende-docs.md)"
+	if !strings.Contains(finding, want) {
+		t.Errorf("advice missing: %q", finding)
 	}
 }

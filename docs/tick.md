@@ -1679,7 +1679,18 @@ body als comment; na een update blijven alleen de machineregels van eerdere voor
 (60000 tekens) is een fout, geen afgekapt issue.
 
 **Wat de job niet doet.** Niets uitzetten, opheffen of aanpassen: dat beslist een mens, de strategie staat
-in `strategie/S6`. Deel 2 van #853 volgt.
+in `strategie/S6`.
+
+**Secties en tests (#1344).** Per verplichte sectie (`evidence`, `no-issue`, `changelog-fragment`) trekt de audit een
+steekproef van hooguit 5 gemergde PR's; Codex oordeelt per PR en is verplicht: zonder Codex is de sectie
+`unmeasured` met een reden, nooit 0. De rechter draait met een schone `CODEX_HOME`, 2 minuten per aanroep
+en 10 minuten in totaal, alleen in de audit en nooit in een hook. De steekproef leest de gemergde PR's van de laatste 92 dagen (een kwartaal, of vanaf de installatie of `--since` als dat later is); de testgeschiedenis valt daar niet onder. De PR-bestanden voor de sectie
+`changelog-fragment` komen per PR met één aanroep, nieuwste merge eerst en tot er 5 PR's met een fragment zijn, alleen van GitHub (elders: `not supported on this forge`).
+Het beslisissue noemt de kandidaten uit de steekproef per `section:<naam>#<pr>` als bewijs voor een mens;
+er gaat niets vanzelf uit. Tests komen uit de geschiedenis van de testpoort (`test_gate_runs` in
+`lighthouse.db`): die begint bij de uitrol, telt alleen interactieve sessies (een controller-run kan de
+database niet schrijven), telt per poortrun en niet per test, telt een run waarin elke selector oversloeg toch
+als `ran` (bekende overschatting) en legt een `COULD NOT CHECK`-run niet vast.
 
 ## Job `map-review`
 
@@ -1827,9 +1838,16 @@ vervallen. Een issue is *uitvoerend* als zijn laatste Handoff een `next` heeft b
   blijft. Daarna krijgt het issue het label `blocked_issue`; de boardstatus blijft `Controller`, dus het
   item houdt zijn plek en het overzicht toont het onder *Waiting*. Latere ticks schrijven niets
   zolang de blokkade duurt. De run en de werkplek blijven staan. Een issue in de spec-fase blijft
-  staan; de blokkade hindert pas bij een plan of bij uitvoering, dus de plan-handoff is een parkeerreden. Parkeren vervangt een label
-  `blocked_external` (één blokkadelabel per issue, `blocked_issue` wint); het issue blijft op Controller
-  zonder dat label.
+  staan; de blokkade hindert pas bij een plan of bij uitvoering, dus de plan-handoff is een parkeerreden.
+- **`blocked_external` op Controller.** Een open issue op Controller met het label `blocked_external`
+  wacht en wordt niet geparkeerd: de tick start er niets voor (ook geen spec-fase), geeft het niet
+  terug, verandert de status niet en telt het niet mee voor `reason_no_rule`. Gaat het label eraf, dan
+  gelden weer de gewone regels. Met een datum gaat dat vanzelf:
+  `lighthouse state label <nr> blocked_external --until <datum>` en daarna
+  `lighthouse forge issue status <nr> Controller` laat het issue de dag na die datum aan de beurt
+  komen. Een run die al liep toen het label erop kwam, wordt gewoon afgehandeld, met zijn merge en zijn
+  fix-pr-start. Heeft het issue dan ook een actieve voorganger, dan kan de tick het nog wel parkeren;
+  `blocked_issue` vervangt dan het label (één blokkadelabel per issue).
 - **Afmaken.** Slaagt de comment maar mislukt het label, dan eindigt tick met
   exitcode 1 en bewaart hij de vingerafdruk van de repo niet. De volgende tick ziet zijn eigen
   Geparkeerd als laatste beurt en zet het label alleen opnieuw (`hold`). Hij post nooit een
@@ -1868,6 +1886,32 @@ vervallen. Een issue is *uitvoerend* als zijn laatste Handoff een `next` heeft b
 - **Commentaarlezing voor To do.** Voor To do-items leest tick de comments alleen als de
   `updatedAt` van het item veranderde (`tick_state`-sleutel `todo`); de eerste tick na de
   uitrol leest elk open To do-item zonder blokkadelabel één keer.
+
+## Na afloop van de gebruiksweek
+
+Een mens kan een issue aan de controller geven met de keuze *na afloop week*: het staat op `Controller`,
+maar er start niets voor tot het weekvenster van Claude is gereset. Dat spaart de rest van het
+weekbudget voor interactief werk. Het werkt met een board en met `[forge] status = "labels"`.
+
+| Commando | Gevolg |
+|---|---|
+| `lighthouse state controller <nr> --after-week` | status `Controller`, start pas na de reset |
+| `lighthouse state controller <nr>` | status `Controller`, start zodra de remmen het toelaten; een eerdere keuze vervalt |
+| `lighthouse state controller <nr> --withdraw` | status `To do`; een eerdere keuze vervalt |
+
+- **Vastlegging.** De keuze is een marker-comment (`"kind":"after_week"`) met het resetmoment
+  `reset_at` uit de meting van `lighthouse usage` op de machine van het commando. De nieuwste marker van een auteur uit
+  `answer_permissions` telt; het commando weigert een token-login die daar niet in staat.
+- **Wachten.** Zolang het venster loopt, stelt decide elke start, hervatting en fix-pr van het issue uit
+  met `after week: waits for the reset of the week window at <moment>`, ook als alle remmen open zijn en ook in
+  `lighthouse run`. Een lopende run gaat door, en een pusher of merge ook: die draaien geen sessie. De regel
+  staat in `lighthouse runs` en in het blok *Queue* van `lighthouse serve`.
+- **Na de reset** telt het issue in de eerste tick mee als een gewoon `Controller`-issue, met de gewone
+  remmen en volgorde. Reset het venster eerder dan gemeten, dan eindigt het wachten ook eerder.
+- **Niet gemeten.** Kende het commando het resetmoment niet, dan neemt de tick zijn eigen meting. Is die er
+  ook niet, dan wacht het issue met `after week: reset of the week window not measured`.
+- **Met de hand op het board.** Wie het issue zelf op `To do` zet, laat de marker staan: terug op `Controller`
+  in dezelfde week wacht het nog steeds. `lighthouse state controller <nr>` haalt de keuze weg.
 
 ## Tegenspraken
 
@@ -1942,6 +1986,48 @@ per sluitende PR een verrijking), plus één `Planning` en voor een issue op Con
 aanvaard. De `Planning`-lezing blijft conditioneel ([priorities.md](priorities.md#laden-per-repo)). Bij
 een Projects-board loopt de lijstlezing via REST en kan de 304-cache hem beantwoorden; bij
 `forge.status = "labels"` is de boardlezing GraphQL en kent hij die winst niet.
+
+### Job `issue-contradictions`
+
+De vaste regels hierboven zien alleen labels, relaties, status en milestones. Of twee issues elkaar
+in hun tekst tegenspreken, vraagt lezen: dat doet de geplande job `issue-contradictions`
+(`internal/scheduled/issuecontradictions`) met een model, en ook hij meldt alleen.
+
+- **Ritme.** Wekelijks (`cron = "0 7 * * 1"` in `lighthouse.toml`). `Gate` start geen model: hij
+  leest de open issues en vergelijkt hun vingerafdruk met die van de vorige ronde. Gelijk is een
+  skip (`no issue changed since the last round`).
+- **Vingerafdruk.** Een sha256 over per issue `nummer|staat|titel|sha256(body)|labels|milestone`,
+  gesorteerd op nummer. `updated_at` en comments tellen niet mee: een nieuwe comment alleen start geen
+  ronde. Het beslisissue van de job zelf telt niet mee. De vorige waarde staat in de marker van het
+  open beslisissue; zonder open beslisissue in de `Head` van de laatste geslaagde run van de
+  schedule, dus een mislukte run meet de week erna opnieuw.
+- **Corpus en gereedschap.** `Stage` schrijft de open issues (titel, labels, milestone, body
+  afgekapt op 2000 tekens, de laatste drie comments op 1000, samen hoogstens 400000 bytes) naar
+  `.lighthouse/run/issue-contradictions-corpus.json`, met bovenaan de sleutels van de vaste regels,
+  die het model niet meldt. De skill `lighthouse-issue-contradictions` krijgt alleen `Read`, `Glob`,
+  `Grep` en `Write`: nooit `Bash` of `Agent`, want daarmee kon hij een gecontroleerd issue wijzigen.
+  Hij schrijft één bestand, `issue-contradictions-result.json`.
+- **Check.** Het corpus is geen gezag. `Check` leest elk genoemd issue opnieuw van de forge, afgekapt
+  zoals het corpus, en weigert een kandidaat zonder minstens twee nummers, zonder citaat per issue, met
+  een citaat dat niet letterlijk in titel, body of laatste comments staat, of met een gesloten issue
+  of het beslisissue zelf.
+- **Afgewezen kandidaten.** Elke kandidaat heeft de sleutel `<gesorteerde nummers>|<type>` en een
+  vakje *Afgewezen*. Onderaan de body staat een machineblok (HTML-commentaar met JSON) met per sleutel
+  de vingerafdruk van elk betrokken issue. Een afgevinkte kandidaat waarvan geen issue veranderde,
+  neemt de job ongewijzigd en afgevinkt mee, ook als het model hem niet opnieuw meldt; een nieuwe
+  melding ervan komt niet terug. Verandert een betrokken issue (titel, body, labels, staat,
+  milestone), dan vervalt de afwijzing en komt een nieuwe melding terug met een leeg vakje.
+- **Finish.** De enige forge-schrijver, en hij schrijft alleen het beslisissue: hoogstens één, met
+  label `labels.needs_session` plus de `labels` van de params. Een update bewaart de vorige body als
+  comment. Zonder open beslisissue en zonder terugkerende kandidaat maakt hij niets; de vingerafdruk
+  staat dan in de `Head` van de run, zodat de volgende `Gate` overslaat.
+
+| Param | Standaard | Betekenis |
+|---|---|---|
+| `command` | `/lighthouse-issue-contradictions` | De skill die de sessie start. |
+| `tools` | `Read Glob Grep Write` | Het gereedschap van de sessie; alleen een deel van deze vier mag. |
+| `max_runtime` | `30m` | Maximale duur van de sessie. |
+| `labels` | geen | Extra labels op het beslisissue. |
 
 ## Teruggegeven en het statusmodel
 

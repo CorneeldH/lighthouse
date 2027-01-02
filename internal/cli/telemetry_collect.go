@@ -60,6 +60,8 @@ type collectSummary struct {
 	Lines  []string
 	Found  int
 	Failed int
+	// Scores counts the score records the agentsview pass wrote.
+	Scores int
 }
 
 func newTelemetryCommand(env collectEnv) *cobra.Command {

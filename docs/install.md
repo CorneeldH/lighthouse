@@ -151,6 +151,38 @@ With a clone, copy the unit instead of the `curl` line:
 
 `enable-linger` keeps the service running when you are not logged in.
 
+### Let serve write the settings round
+
+The unit has `ProtectHome=read-only`. The settings tab (`Steer`) writes outside the state
+directory, so `serve` must be able to write these paths:
+
+- `~/.config/lighthouse`, where the UI edits `host.toml`. The unit opens it already.
+- per repository, the `.git` of the main checkout (`git fetch`, `git worktree add`) and its
+  `worktree.root` (default `.claude/worktrees`: the lock `settings-serve.lock` and the worktree
+  `settings-serve`). `.git/hooks` of those repositories becomes writable for `serve` too.
+
+The unit cannot list your checkouts, so add them in a drop-in, one `ReadWritePaths=` entry per
+repository. The same drop-in adds a repository later:
+
+```bash
+systemctl --user edit lighthouse.service
+```
+
+```ini
+[Service]
+ReadWritePaths=%h/src/my-repo %h/src/other-repo
+```
+
+List the checkout itself (or its `.git` and `worktree.root` when you want less open). A path
+outside the home directory needs no entry when it is writable already; a `worktree.root` outside
+the checkout needs its own entry. Restart with `systemctl --user restart lighthouse.service`.
+A path that does not exist fails the start with `226/NAMESPACE`; write `-` before it
+(`-%h/src/my-repo`) to skip a missing one.
+
+A checkout `serve` cannot write is not an error of the service: the settings API answers `409`
+with the directory and this fix, the tab shows it, and the journal holds one line per repository
+per start instead of one every five minutes.
+
 The server listens on `127.0.0.1:8127` and stores its database in
 `${XDG_STATE_HOME:-$HOME/.local/state}/lighthouse/lighthouse.db`.
 
@@ -1040,10 +1072,133 @@ systemctl --user enable --now lighthouse-otelcol.service
 
 Zonder systemd schrijft init geen unit en toont het `otelcol-contrib --config=<pad naar otelcol.yaml>`
 om zelf te starten. De binary moet op het `PATH` staan; `otelcol-contrib` is in `lighthouse.toml`
-gepind (`[pins.otelcol-contrib]`) en de unit verwijst naar het pad dat init vond. Init schrijft
-`settings.json` nooit: het toont de regel die je zelf onder `env` zet,
-`OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4318` (4317 bij gRPC). Zet bij een bestaand endpoint
+gepind (`[pins.otelcol-contrib]`) en de unit verwijst naar het pad dat init vond. Init toont bij
+het inschakelen van de collector de regel die je zelf onder `env` zet,
+`OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4318` (4317 bij gRPC); ook als het blok uit
+*Omgeving voor interactieve sessies* hieronder aan staat. Zet bij een bestaand endpoint
 eerst `forward` en daarna pas die regel, anders ontvangt het oude endpoint niets meer.
+
+### Omgeving voor interactieve sessies
+
+Zonder omgeving stuurt een interactieve Claude Code-sessie niets naar de collector. Staat
+`[otel_collector]` aan (en niet `enabled = false`), dan stelt `lighthouse init` voor die omgeving te
+zetten. Zonder collector komt er niets. Init stelt één vraag, vlak na die over de collector; het
+antwoord komt in `host.toml`:
+
+```toml
+[otel_collector]
+claude_env = true   # false legt het nee vast; zonder sleutel vraagt init
+```
+
+**Waarom drie bestanden.** Claude Code negeert in project- en lokale instellingen de telemetriesleutels
+(zie *beperkingen van de harnassen* hieronder). Init verdeelt de sleutels daarom:
+
+| Sleutels | Bestand |
+| --- | --- |
+| de zes telemetriesleutels (`CLAUDE_CODE_ENABLE_TELEMETRY`, `OTEL_METRICS_EXPORTER`, `OTEL_LOGS_EXPORTER`, `OTEL_EXPORTER_OTLP_PROTOCOL`, `OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_LOG_TOOL_DETAILS`) | je gebruikersinstellingen: `settings.json` in `CLAUDE_CONFIG_DIR`, anders `~/.claude/settings.json` |
+| `OTEL_RESOURCE_ATTRIBUTES` met `lighthouse.repo=<owner>/<repo>` | `.claude/settings.json` van de repo, voor iedereen gelijk; alleen als de repo in `[forge]` bekend is |
+| jouw eigen `OTEL_RESOURCE_ATTRIBUTES`, samengevoegd met `lighthouse.repo` | `.claude/settings.local.json`, alleen als git dat bestand negeert |
+
+De zes waarden zijn `1`, `otlp`, `otlp`, `http/protobuf`, `http://127.0.0.1:4318` en `1`.
+
+**Toestemming.** Het schrijven naar je gebruikersinstellingen vraagt een expliciet, interactief `y`. De
+vraag zegt dat de instellingen voor al je repos gelden, niet alleen deze. Een Enter beslist niets; een
+`n` legt `claude_env = false` vast.
+
+- `--yes` schrijft je gebruikersinstellingen nooit en telt niet als antwoord: zonder `claude_env` vraagt
+  en schrijft init niets en drukt het een regel af dat je `lighthouse init` zonder `--yes` draait. Met
+  `claude_env = true` schrijft `--yes` wel het attribuut in de projectinstellingen, en noteert het wat
+  er in je gebruikersinstellingen ontbreekt.
+- `claude_env = true` in `host.toml` geldt als die toestemming: een interactieve init vraagt dan niet
+  opnieuw en vult aan wat ontbreekt.
+- `init --upgrade` vraagt niets en voegt geen sleutel toe. Hij onderhoudt je gebruikersinstellingen
+  alleen met `claude_env = true`, en dan alleen wat init er schreef. Een gewone `init` met
+  `claude_env = true` zet een sleutel die je zelf uit je gebruikersinstellingen haalde wel terug; alleen
+  `--upgrade` respecteert dat. Wil je een sleutel kwijt, geef hem dan een eigen waarde (bijvoorbeeld `0`):
+  een eigen waarde blijft staan. Of zet `claude_env = false`.
+
+**Een bestaande waarde blijft staan.** Heeft een sleutel in je gebruikersinstellingen al een andere
+waarde, dan overschrijft init hem nooit: het toont de huidige en de gewenste waarde (het deel van een
+URL met gebruikersnaam en wachtwoord wordt onleesbaar gemaakt, en een waarde van een header
+drukt init nooit af) en noteert `kept:`. Zet je liever een andere waarde, pas hem dan zelf aan. De
+bestaande inhoud, de volgorde van de sleutels en de bestandsrechten blijven gelijk; een ontbrekend
+bestand maakt init aan, een bestand dat je had laat hij bestaan.
+
+**Een eigen endpoint.** Heb je al een eigen `OTEL_EXPORTER_OTLP_ENDPOINT` in je gebruikersinstellingen,
+dan ontvangt dat endpoint niets meer zodra de omgeving Claude Code naar de collector laat sturen, tenzij
+de collector het doorstuurt. Init gaat daarom alleen door als het endpoint de collector zelf is, of al
+als `forward` in `host.toml` staat. Anders moet het eerst `forward` worden: interactief vraagt init dat,
+en bij een nee, bij een `forward` die al iets anders is, en bij `--upgrade` of `--yes` gebeurt er niets en
+noteert init waarom. `--yes` neemt dat voorstel nooit aan. Ook na een `forward` overschrijft init je eigen
+endpoint niet (zie hierboven): wil je de collector als endpoint, dan zet je dat zelf.
+
+**Eigen resource-attributen.** Heb je zelf `OTEL_RESOURCE_ATTRIBUTES` in je gebruikersinstellingen, dan
+voegt init `lighthouse.repo=<repo>` in jouw waarde samen (de paren blijven byte voor byte staan, een
+eigen `lighthouse.repo` wordt vervangen) en schrijft het resultaat in `.claude/settings.local.json`. Dat
+gebeurt alleen als git dat bestand negeert; anders schrijft init het attribuut nergens en noteert het
+welke regel je aan `.gitignore` toevoegt. Een waarde van jou komt nooit in een bestand dat git volgt.
+Volgens de [documentatie van Claude Code](https://code.claude.com/docs/en/settings#settings-precedence)
+staat `.claude/settings.local.json` boven `.claude/settings.json`: jouw samengevoegde waarde hoort dus te
+winnen.
+
+**Wat init bijhoudt.** Elke sleutel die init schreef staat met een hash van de geschreven waarde in
+`[otel_blocks]` van `.lighthouse/created.toml`: voor je gebruikersinstellingen als
+`user:settings.json#NAAM` (geen pad naar je home in een bestand dat git volgt), voor de projectbestanden
+als `<bestand>#NAAM`. Een waarde van jou, zoals het samengevoegde attribuut, staat alleen als hash; het
+endpoint of een token nooit. Je gebruikersinstellingen staan niet in de lijst bestanden die init
+maakte. `created.toml` is gedeeld, dus een record kan van een collega zijn: een record van
+`user:settings.json` telt alleen als jouw bestand die sleutel nog met die hash heeft, en een record van
+`.claude/settings.local.json` dat in jouw checkout niet bestaat laat init staan. Daar leunen twee dingen
+op:
+
+- `init --upgrade` onderhoudt alleen wat een record heeft, en stelt niets voor en vraagt niets. Hij
+  raakt `.claude/settings.local.json` en je gebruikersinstellingen alleen aan met `claude_env = true`
+  (voor de eerste ook alleen als dat bestand in jouw checkout bestaat). Komt een waarde niet meer overeen
+  met haar record (je paste hem met de hand aan), dan blijft hij staan met `kept:`; een sleutel die je
+  verwijderde komt met `--upgrade` niet terug (een gewone `init` met `claude_env = true` zet hem wel terug,
+  zie hierboven). Met `claude_env = false` en een bestaand record doet
+  `--upgrade` niets.
+- `uninstall` verwijdert in de projectbestanden de sleutels waarvan de waarde nog het record is, en een
+  bestand dat init zelf maakte en dat daarna leeg is. In je gebruikersinstellingen verwijdert hij alleen
+  sleutels met een passende hash én als `host.toml` `claude_env = true` heeft: zonder die keuze zijn de
+  sleutels van jou en blijven ze staan, met een regel. Hij toont eerst het verschil, drukt na afloop
+  een regel af dat die sleutels voor al je repos golden, en verwijdert het bestand nooit; een leeg
+  geworden `env` gaat weg. Een aangepaste waarde blijft met `kept:`.
+
+Staan de zes telemetriesleutels nog in `.claude/settings.json` met een waarde die nog het record is, dan
+haalt een volgende `init` of `init --upgrade` ze daar weg.
+
+**Codex.** Init zet hier niets voor Codex. Volgens de Codex-documentatie slaat Codex `otel` over in een
+project-lokale `.codex/config.toml`; voeg de sectie zelf toe aan `~/.codex/config.toml`:
+
+```toml
+[otel]
+exporter = { otlp-http = { endpoint = "http://127.0.0.1:4318/v1/logs", protocol = "binary" } }
+```
+
+`[otel.span_attributes]` geldt naar onze onderzoeksnotitie alleen voor geëxporteerde spans
+(`docs/developer/research/notes/2026-12-10-kwaliteitstelemetrie-coding-agents/otel_semconv_en_harnesses.md`),
+niet voor logs en metrics.
+
+**Beperkingen van de harnassen (waarom init zo verdeelt).** Volgens de documentatie van Claude Code
+negeert het sinds v2.1.282 in project- en lokale instellingen de OpenTelemetry-exportvariabelen
+(`CLAUDE_CODE_ENABLE_TELEMETRY`, `OTEL_LOGS_EXPORTER`, `OTEL_METRICS_EXPORTER`, `OTEL_LOG_TOOL_DETAILS`
+en de `OTEL_EXPORTER_OTLP_*`-sleutels voor endpoint, protocol en headers); alleen waarden die telemetrie
+uitzetten (`none`, `0`) gelden nog. Ze werken in je gebruikersinstellingen, beheerde instellingen, je
+shell of een `--settings`-bestand. Zie
+[Variables Claude Code ignores in env](https://code.claude.com/docs/en/settings-reference#variables-claude-code-ignores-in-env)
+en de [lijst met omgevingsvariabelen](https://code.claude.com/docs/en/env-vars).
+`OTEL_RESOURCE_ATTRIBUTES` staat niet in die lijst, dus dat attribuut blijft in de projectinstellingen.
+Een sessie zonder `/status`-melding is geen bewijs dat het werkt: controleer met `claude doctor` en of
+de collector data ontvangt.
+
+**Waarschuwing voor collega's.** In `.claude/settings.json` komt alleen `lighthouse.repo=<repo>`; dat
+geldt voor iedereen die de repo pullt. Telemetrie naar de collector staat per gebruiker aan, omdat elk
+zijn eigen gebruikersinstellingen kiest; een collega die niet koos, stuurt niets naar de collector en
+houdt zijn eigen backend. Let op: een projectwaarde wint van een gebruikerswaarde en `env` wordt per
+sleutel samengevoegd, dus in deze repo vervangt die `OTEL_RESOURCE_ATTRIBUTES` de eigen waarde van elke
+collega (gebruikersinstellingen of shell), ook van wie nee zei; alleen wie ja zei krijgt een
+samengevoegde waarde in `.claude/settings.local.json`.
 
 **Waarschuwing.** `lighthouse host-check` en de tick melden op stderr één regel als
 `[otel_collector]` aan staat en niets luistert op `127.0.0.1:4317`. Dat verandert geen exitcode en
@@ -1237,7 +1392,7 @@ A repository can have runs on a fixed schedule, without an issue (#121, see
 ```toml
 [[schedule]]
 name = "codebase-map"   # required; [a-z0-9-]+, unique per repository: it goes into a branch name
-job  = "map-refresh"    # required; map-refresh, reflect, map-planned, architecture-scan, measure-recovery, design-metrics, coconut-audit, dependabot-repair or ci-test-duration
+job  = "map-refresh"    # required; map-refresh, reflect, map-planned, architecture-scan, issue-contradictions, measure-recovery, design-metrics, coconut-audit, dependabot-repair or ci-test-duration
 cron = "0 4 1 * *"      # required; five fields, in the local time of the host
 # profile = "software"  # the profile of the run; default [controller] profile
 
@@ -1258,7 +1413,7 @@ anchor = "2026-10-12"   # weeks-th week after it count (a week runs Monday to Su
 ```
 
 An invalid block makes the repository's config invalid, like any other config error. Jobs `map-refresh`,
-`reflect`, `map-planned`, `architecture-scan`, `measure-recovery`, `design-metrics`, `coconut-audit`, `dependabot-repair` and `ci-test-duration` are available (their params are in [tick.md](tick.md#job-map-refresh), [tick.md](tick.md#job-reflect), [tick.md](tick.md#job-architecture-scan) and [tick.md](tick.md#job-measure-recovery); `design-metrics` takes none, see [tick.md](tick.md#job-design-metrics); `coconut-audit` takes none, see [tick.md](tick.md#job-coconut-audit); `dependabot-repair` takes none, see [tick.md](tick.md#job-dependabot-repair); `ci-test-duration` takes none, see [tick.md](tick.md#job-ci-test-duration); `map-planned` takes none, see [tick.md](tick.md#job-map-planned)). An older binary refuses a `lighthouse.toml` with a `job` it does not know and skips the repo, so rebuild the host after the merge that adds such a block. A schedule
+`reflect`, `map-planned`, `architecture-scan`, `issue-contradictions`, `measure-recovery`, `design-metrics`, `coconut-audit`, `dependabot-repair` and `ci-test-duration` are available (their params are in [tick.md](tick.md#job-map-refresh), [tick.md](tick.md#job-reflect), [tick.md](tick.md#job-architecture-scan) and [tick.md](tick.md#job-measure-recovery); `design-metrics` takes none, see [tick.md](tick.md#job-design-metrics); `coconut-audit` takes none, see [tick.md](tick.md#job-coconut-audit); `dependabot-repair` takes none, see [tick.md](tick.md#job-dependabot-repair); `ci-test-duration` takes none, see [tick.md](tick.md#job-ci-test-duration); `map-planned` takes none, see [tick.md](tick.md#job-map-planned); `issue-contradictions` takes `command`, `tools`, `max_runtime` and `labels`, see [tick.md](tick.md#tegenspraken)). An older binary refuses a `lighthouse.toml` with a `job` it does not know and skips the repo, so rebuild the host after the merge that adds such a block. A schedule
 that names a job the binary does not know makes the tick report, at each gather of the repo,
 `lighthouse: <repo> scheduled:<name>:<slot>: no job <job>` (a line, not an error: the tick still exits 0 and
 saves its state) and start nothing.

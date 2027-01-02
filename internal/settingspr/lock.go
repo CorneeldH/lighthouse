@@ -64,6 +64,9 @@ func lookupStr(c *config.Config, key string) (string, error) {
 
 // lockRepo takes the lock of the repository at loc without waiting: a held lock is a 409.
 func lockRepo(loc location) (*os.File, error) {
+	if err := checkWritable(loc); err != nil {
+		return nil, err
+	}
 	if err := os.MkdirAll(filepath.Dir(loc.lock), 0o755); err != nil {
 		return nil, err
 	}

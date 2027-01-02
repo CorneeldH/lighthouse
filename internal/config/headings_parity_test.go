@@ -63,6 +63,7 @@ func TestParseHeadingsDirectionKeys(t *testing.T) {
 		"not_now": {"Bewust niet", "Deliberately not"}, "strategy_diagnosis": {"Diagnose", "Diagnosis"},
 		"strategy_audience": {"Voor wie", "For whom"}, "strategy_roadmap": {"Roadmap", "Roadmap"},
 		"tenet_over": {"boven", "over"}, "tenet_evidence": {"Bewijs", "Evidence"},
+		"column": {"Kolom", "Column"}, "strategy_open": {"Bewust open", "Deliberately open"},
 	}
 	for key, w := range want {
 		for i, code := range []string{"nl", "en"} {
