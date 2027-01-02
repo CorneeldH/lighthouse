@@ -1,5 +1,5 @@
 import type { JSX, KeyboardEvent, ReactNode } from 'react'
-import { Labeled, MultiFilter } from '@/components/filter'
+import { Labeled, MultiFilter, Segments } from '@/components/filter'
 import { roleClass } from '@/components/role'
 import type { ViewId } from '@/lib/priorities/prefs'
 import type { DepsOrder } from './layout'
@@ -85,49 +85,6 @@ function viewClass(on: boolean): string {
   return on
     ? '-mb-px inline-flex min-h-9 items-center gap-2 border-b-2 border-primary px-3 text-sm font-semibold text-on-surface pointer-coarse:min-h-11'
     : '-mb-px inline-flex min-h-9 items-center gap-2 border-b-2 border-transparent px-3 text-sm font-medium text-on-surface-variant hover:border-outline hover:text-on-surface pointer-coarse:min-h-11'
-}
-
-function segmentClass(on: boolean): string {
-  return on
-    ? 'min-h-6 rounded-full bg-primary px-3 py-0.5 text-xs font-semibold text-on-primary pointer-coarse:min-h-11 pointer-coarse:min-w-11'
-    : 'min-h-6 rounded-full px-3 py-0.5 text-xs font-medium text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface pointer-coarse:min-h-11 pointer-coarse:min-w-11'
-}
-
-function Segments<T extends string>({
-  label,
-  options,
-  value,
-  onChange,
-}: {
-  label: string
-  options: Array<{ id: T; label: string; name?: string }>
-  value: T
-  onChange: (v: T) => void
-}): JSX.Element {
-  return (
-    <Labeled label={label}>
-      {(id) => (
-        <div role="group" aria-labelledby={id} className="inline-flex flex-wrap gap-0.5 rounded-full border border-outline p-0.5">
-          {options.map((o) => {
-            const on = o.id === value
-            return (
-              <button
-                key={o.id}
-                type="button"
-                aria-pressed={on}
-                aria-label={o.name}
-                title={o.name}
-                className={segmentClass(on)}
-                onClick={() => onChange(o.id)}
-              >
-                {o.label}
-              </button>
-            )
-          })}
-        </div>
-      )}
-    </Labeled>
-  )
 }
 
 // One line of text, as high as the other controls of the row, and 44 px on a coarse pointer (UI-13).

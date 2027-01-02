@@ -338,6 +338,19 @@ func SetStartSHA(ctx context.Context, db *sql.DB, id int64, sha string) error {
 	return setOpen(ctx, db, id, `UPDATE runs SET start_sha = ? WHERE id = ? AND ended_at IS NULL`, sha, id)
 }
 
+// SetTraceID records the OpenTelemetry trace id of a run (#823).
+func SetTraceID(ctx context.Context, db *sql.DB, runID int64, traceID string) error {
+	_, err := db.ExecContext(ctx, `UPDATE runs SET trace_id = ? WHERE id = ?`, traceID, runID)
+	return err
+}
+
+// TraceID returns the trace id of a run; empty when none was recorded.
+func TraceID(ctx context.Context, db *sql.DB, runID int64) (string, error) {
+	var id string
+	err := db.QueryRowContext(ctx, `SELECT trace_id FROM runs WHERE id = ?`, runID).Scan(&id)
+	return id, err
+}
+
 // SetVerdict records the opaque verdict JSON of an open scheduled run.
 func SetVerdict(ctx context.Context, db *sql.DB, id int64, verdict string) error {
 	return setOpen(ctx, db, id, `UPDATE runs SET verdict = ? WHERE id = ? AND ended_at IS NULL`, verdict, id)

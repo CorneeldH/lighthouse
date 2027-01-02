@@ -115,6 +115,9 @@ var exemptions = []exemption{
 	// ci/changelog reads changelog.d/ of the checkout only during check and release, in jobs
 	// that run on every PR or release; its tests read only testdata/ and temporary repos.
 	{prefix: "ci/changelog/", suffix: ".go", strip: []string{"changelog.d", "docs/releasing.md"}},
+	// guidepin reads only the file its CLI arguments point at (a release checkout passed with
+	// --source); the docs/ path in guidepin.go is a relative name inside that checkout, never this repo.
+	{prefix: "ci/guidepin/", suffix: ".go", strip: []string{"docs/"}},
 	// The tables that classify the paths hold these needles as literals; they read no file.
 	{exact: []string{"ci/domains/domains.go"}, strip: []string{"docs/", "changelog.d", "ci/literal-"}},
 	// The classify cases name the paths they classify; no file is read.

@@ -5,6 +5,7 @@ import (
 	"context"
 	"io/fs"
 	"net/http"
+	"time"
 
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/danielgtaylor/huma/v2/adapters/humago"
@@ -87,6 +88,8 @@ type Deps struct {
 	// AnswerRole is the role of the token checked at the start of serve, which /api/inbox
 	// reports; nil leaves it out of the body (answering off).
 	AnswerRole func(context.Context) InboxRole
+	// Now is the clock /api/inbox takes today from, for a check_on wait date; nil is time.Now.
+	Now func() time.Time
 	// BacklogSuggestions reads the last backlog judgment of repo, filtered against the cached
 	// planning; ErrUnknownRepo or ErrNoPlanning refuses it. nil, or a nil BacklogJudge, leaves the
 	// backlog endpoints out.
@@ -123,7 +126,7 @@ func New(site fs.FS, d Deps) http.Handler {
 	registerCleanup(api, d.Leftovers)
 	registerRuns(api, d.Runs, d.RunsMeta)
 	registerPriorities(api, d.Cache, d.Runs)
-	registerInbox(api, d.Cache, d.AnswerRole)
+	registerInbox(api, d.Cache, d.AnswerRole, d.Now)
 	if d.AnswerInbox != nil && d.DoneInbox != nil {
 		registerInboxActions(api, inboxActions{answer: d.AnswerInbox, done: d.DoneInbox, cache: d.Cache})
 	}

@@ -21,7 +21,7 @@ export interface GNode {
   runner: 'controller' | 'interactive' | null
   state: IssueStateName
   blocked: boolean
-  // The kind of blockade, raw (needs_action still carries them; showsSign hides the signs).
+  // The kind of blockade, raw.
   blockedIssue: boolean
   blockedExternal: boolean
   // What the blockade waits on, as in StatusCard; 'none' and null without one.
@@ -70,7 +70,7 @@ export type IssueStateName = 'done' | 'needs_session' | 'needs_action' | 'active
 
 // The state of an open issue and whether a blockade lies on it: the first row that fits (same
 // rows as issuestate.Of in Go); a done issue is never in `issues`. A blockade is a blocked_*
-// label or an open blocker; needs_action (open question or label) never shows it.
+// label or an open blocker; on needs_action (open question or label) only the label counts.
 export function issueState(
   issue: Issue,
   runs: Run[],
@@ -79,15 +79,13 @@ export function issueState(
   openPr: boolean,
 ): { state: IssueStateName; blocked: boolean; controller: boolean } {
   const labels = issue.labels ?? []
-  const blocked =
-    labels.includes('blocked_issue') ||
-    labels.includes('blocked_external') ||
-    (issue.blocked_by?.length ?? 0) > 0
+  const blockLabel = labels.includes('blocked_issue') || labels.includes('blocked_external')
+  const blocked = blockLabel || (issue.blocked_by?.length ?? 0) > 0
   const run = liveRun(runs, repo, issue.number) !== undefined
   const controller = run || issue.status === 'Controller' || waiting.has(issue.number)
-  if (issue.open_question) return { state: 'needs_action', blocked: false, controller: false }
+  if (issue.open_question) return { state: 'needs_action', blocked: blockLabel, controller: false }
   if (labels.includes('needs_session')) return { state: 'needs_session', blocked, controller: false }
-  if (labels.includes('needs_action')) return { state: 'needs_action', blocked: false, controller: false }
+  if (labels.includes('needs_action')) return { state: 'needs_action', blocked: blockLabel, controller: false }
   if (
     run ||
     (issue.status === 'Controller' && openPr && !blocked) ||
@@ -160,13 +158,15 @@ function scc(n: number, adj: number[][]): { comp: number[]; count: number } {
 }
 
 // The kind of blockade: blocked_issue is its label or an open blocker (blocked_by holds open
-// blockers only), blocked_external its label. Raw: needs_action is hidden by showsSign.
+// blockers only), blocked_external its label. On needs_action only the label counts, like
+// issueState: an open blocker alone is no blockade there.
 export function blockKinds(
   labels: string[],
   openBlockers: number,
+  state?: IssueStateName,
 ): { blockedIssue: boolean; blockedExternal: boolean } {
   return {
-    blockedIssue: labels.includes('blocked_issue') || openBlockers > 0,
+    blockedIssue: labels.includes('blocked_issue') || (state !== 'needs_action' && openBlockers > 0),
     blockedExternal: labels.includes('blocked_external'),
   }
 }
@@ -231,7 +231,7 @@ function issueNode(repo: Repo, issue: Issue, runs: Run[], waiting: Set<number>):
     runner: runnerOf(run, issue, controller),
     state,
     blocked,
-    ...blockKinds(issue.labels ?? [], issue.blocked_by?.length ?? 0),
+    ...blockKinds(issue.labels ?? [], issue.blocked_by?.length ?? 0, state),
     uphill: active && isUphill(run),
     factor: issue.factor,
     prioWeight: issue.prio_weight,

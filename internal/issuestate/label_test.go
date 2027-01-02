@@ -27,9 +27,9 @@ func TestSetLabel(t *testing.T) {
 		{"needs_session keeps needs_action", []string{"needs_action"}, "needs_session", LabelEdit{Add: []string{"needs_session"}}},
 		{"needs_action keeps needs_session", []string{"needs_session"}, "needs_action", LabelEdit{Add: []string{"needs_action"}}},
 		{"same label is no edit", []string{"needs_action"}, "needs_action", LabelEdit{}},
-		{"blocked_issue removes blocked_external and needs_action, keeps the rest",
+		{"blocked_issue removes blocked_external, keeps the rest",
 			[]string{"needs_action", "2-area:x", "blocked_external"}, "blocked_issue",
-			LabelEdit{Add: []string{"blocked_issue"}, Remove: []string{"blocked_external", "needs_action"}, SavedAction: true}},
+			LabelEdit{Add: []string{"blocked_issue"}, Remove: []string{"blocked_external"}}},
 		{"blocked_external loses to blocked_issue", []string{"blocked_issue"}, "blocked_external", LabelEdit{}},
 		{"blocked_external is added without blocked_issue", []string{"needs_session"}, "blocked_external",
 			LabelEdit{Add: []string{"blocked_external"}}},
@@ -54,19 +54,17 @@ func TestSetLabelExclusion(t *testing.T) {
 		want    string
 		edit    LabelEdit
 	}{
-		{"blocked_external replaces needs_action", []string{keyNeedsAction}, KeyBlockedExternal,
-			LabelEdit{Add: []string{KeyBlockedExternal}, Remove: []string{keyNeedsAction}, SavedAction: true}},
-		{"needs_action replaces blocked_external", []string{KeyBlockedExternal}, keyNeedsAction,
-			LabelEdit{Add: []string{keyNeedsAction}, Remove: []string{KeyBlockedExternal}}},
-		{"needs_action replaces blocked_issue", []string{KeyBlockedIssue}, keyNeedsAction,
-			LabelEdit{Add: []string{keyNeedsAction}, Remove: []string{KeyBlockedIssue}}},
-		{"legacy both: needs_action wins on a needs_action call", []string{KeyBlockedIssue, keyNeedsAction}, keyNeedsAction,
-			LabelEdit{Remove: []string{KeyBlockedIssue}}},
-		{"legacy both: blocked_external drops needs_action", []string{KeyBlockedIssue, keyNeedsAction}, KeyBlockedExternal,
-			LabelEdit{Remove: []string{keyNeedsAction}, SavedAction: true}},
+		{"blocked_external keeps needs_action", []string{keyNeedsAction}, KeyBlockedExternal,
+			LabelEdit{Add: []string{KeyBlockedExternal}}},
+		{"needs_action keeps blocked_external", []string{KeyBlockedExternal}, keyNeedsAction,
+			LabelEdit{Add: []string{keyNeedsAction}}},
+		{"needs_action keeps blocked_issue", []string{KeyBlockedIssue}, keyNeedsAction,
+			LabelEdit{Add: []string{keyNeedsAction}}},
+		{"both present: needs_action is no edit", []string{KeyBlockedIssue, keyNeedsAction}, keyNeedsAction, LabelEdit{}},
+		{"both present: blocked_external adds nothing", []string{KeyBlockedIssue, keyNeedsAction}, KeyBlockedExternal, LabelEdit{}},
 		{"needs_session leaves a block alone", []string{keyNeedsSession, KeyBlockedIssue}, keyNeedsSession, LabelEdit{}},
-		{"blocked_issue replaces needs_action", []string{keyNeedsAction}, KeyBlockedIssue,
-			LabelEdit{Add: []string{KeyBlockedIssue}, Remove: []string{keyNeedsAction}, SavedAction: true}},
+		{"blocked_issue keeps needs_action", []string{keyNeedsAction}, KeyBlockedIssue,
+			LabelEdit{Add: []string{KeyBlockedIssue}}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -283,7 +281,7 @@ func TestSetLabelBlockedIssueKeepsHumanLabels(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := (LabelEdit{Add: []string{"blocked-issue"}, Remove: []string{"blocked-external", "needs-action"}, SavedAction: true}); !reflect.DeepEqual(got, want) {
+	if want := (LabelEdit{Add: []string{"blocked-issue"}, Remove: []string{"blocked-external"}}); !reflect.DeepEqual(got, want) {
 		t.Errorf("SetLabel = %#v, want %#v", got, want)
 	}
 }
@@ -345,7 +343,7 @@ func TestClearActionNoop(t *testing.T) {
 }
 
 func TestClearActionClosesPending(t *testing.T) {
-	f := &fakeForge{labels: []string{keyNeedsAction}, comments: []protocol.Comment{{Body: PendingMarker()}}}
+	f := &fakeForge{labels: []string{keyNeedsAction}, comments: []protocol.Comment{{Body: legacyPendingMarker}}}
 	if _, err := ClearAction(context.Background(), f, 7, keyLabels); err != nil {
 		t.Fatal(err)
 	}
@@ -359,5 +357,49 @@ func TestClearActionClosesPending(t *testing.T) {
 	}
 	if _, err := ClearAction(context.Background(), f, 7, keyLabels); err != nil || len(f.comments) != 2 {
 		t.Errorf("second ClearAction: err %v, %d comments; want no second closing comment", err, len(f.comments))
+	}
+}
+
+// Red when a block removes needs_action or needs_action removes a block, in either order (#1298).
+func TestSetLabelBlockKeepsNeedsAction(t *testing.T) {
+	for _, block := range []string{KeyBlockedIssue, KeyBlockedExternal} {
+		got, err := SetLabel([]string{keyNeedsAction}, block, keyLabels)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if want := (LabelEdit{Add: []string{block}}); !reflect.DeepEqual(got, want) {
+			t.Errorf("SetLabel(%s) = %#v, want %#v", block, got, want)
+		}
+	}
+}
+
+func TestSetLabelNeedsActionKeepsBlock(t *testing.T) {
+	for _, block := range []string{KeyBlockedIssue, KeyBlockedExternal} {
+		got, err := SetLabel([]string{block}, keyNeedsAction, keyLabels)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if want := (LabelEdit{Add: []string{keyNeedsAction}}); !reflect.DeepEqual(got, want) {
+			t.Errorf("SetLabel from %s = %#v, want %#v", block, got, want)
+		}
+	}
+}
+
+// Both orders through Apply: one EditIssue, no comment, both labels on the issue.
+func TestApplyOrdersKeepBothLabels(t *testing.T) {
+	for _, block := range []string{KeyBlockedIssue, KeyBlockedExternal} {
+		for _, first := range []string{keyNeedsAction, block} {
+			second := keyNeedsAction
+			if first == keyNeedsAction {
+				second = block
+			}
+			f := &fakeForge{labels: []string{first}}
+			if _, err := Apply(context.Background(), f, 7, second, keyLabels); err != nil {
+				t.Fatal(err)
+			}
+			if len(f.edits) != 1 || len(f.comments) != 0 || len(f.labels) != 2 {
+				t.Errorf("%s then %s: edits %d, comments %d, labels %v; want 1, 0, both", first, second, len(f.edits), len(f.comments), f.labels)
+			}
+		}
 	}
 }

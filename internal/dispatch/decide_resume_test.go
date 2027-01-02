@@ -450,3 +450,17 @@ func withRowAt(in Input, row runs.Row, at int) Input {
 	in.Repos = repos
 	return in
 }
+
+// A needs_action next to a block label (#1298) is still held by a human: the tick plans nothing
+// for the issue, and heldForSession stays false with needs_action present. Red when the
+// controller picks the item up because the block label sits beside needs_action.
+func TestNeedsActionWithBlockIsNotPickedUp(t *testing.T) {
+	for _, block := range []string{"blocked_issue", "blocked_external"} {
+		in := resumeInput(t)
+		it := item7(&in)
+		it.Labels = append(it.Labels, "needs_action", block)
+		if got := Decide(in); len(got) != 0 {
+			t.Errorf("%s: got %+v, want no action", block, got)
+		}
+	}
+}

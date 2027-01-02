@@ -69,12 +69,19 @@ type LaunchSpec struct {
 	Mode      string // "start" or "resume"
 	Profile   string
 	Prompt    string
-	// Native is the native lane: --model sonnet.
+	// Native is the native lane: --model sonnet, unless Model says otherwise.
 	Native bool
+	// Model and Effort are --model and --effort; "" passes none. They come from the host profile.
+	Model, Effort string
 	// InstructionsFile is absolute; passed as --append-system-prompt-file.
 	InstructionsFile string
 	// MCPConfig is absolute or empty; it comes from the profile.
 	MCPConfig string
+	// SettingsFile is absolute or empty; passed as --settings (the OTel settings of the run).
+	SettingsFile string
+	// Traceparent is empty or a W3C traceparent (55 characters); it becomes TRACEPARENT in the
+	// environment of the run.
+	Traceparent string
 	// Tools, when not empty, is the list of built-in tools the agent has available
 	// (--tools). Empty means the default tool set.
 	Tools []string

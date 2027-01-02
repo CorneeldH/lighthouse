@@ -289,6 +289,20 @@ describe('useInbox', () => {
     client.clear()
   })
 
+  it('keys a read by its filters, so a filter change is another query', async () => {
+    const fetchMock = vi.fn().mockImplementation(() => Promise.resolve(json({})))
+    vi.stubGlobal('fetch', fetchMock)
+    const client = newQueryClient()
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    )
+    renderHook(() => useInbox([], { milestone: 'yes', priority: 'no' }), { wrapper })
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1))
+    expect(fetchMock.mock.calls[0][0]).toBe('/api/inbox?milestone=yes&priority=no')
+    expect(client.getQueryCache().find({ queryKey: ['inbox', [], 'yes', 'no'], exact: true })).toBeDefined()
+    client.clear()
+  })
+
   it('polls fast for a loading repo, but not when that repo is hidden', async () => {
     const body = { needs_action: [], needs_session: [], sources: [{ slug: 'a/x', state: 'loading', refreshing: false }, { slug: 'a/y', state: 'ready', refreshing: false }] }
     vi.stubGlobal('fetch', vi.fn().mockImplementation(() => Promise.resolve(json(body))))
@@ -299,7 +313,7 @@ describe('useInbox', () => {
     for (const [hidden, want] of [[[], 2000], [['a/x'], QUESTIONS_INTERVAL_MS]] as const) {
       const view = renderHook(() => useInbox([...hidden]), { wrapper })
       await vi.waitFor(() => expect(view.result.current.isSuccess).toBe(true))
-      expect(intervalOf(client, ['inbox', [...hidden]])).toBe(want)
+      expect(intervalOf(client, ['inbox', [...hidden], 'all', 'all'])).toBe(want)
       view.unmount()
     }
     client.clear()

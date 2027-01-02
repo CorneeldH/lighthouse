@@ -9,7 +9,7 @@ export const TAB_HASH: Record<TabName, string> = { inbox: '', intent: '#intent',
 // accessible roles, `testid:<id>` a data-testid.
 export const REGIONS: Record<TabName, string[]> = {
   // The blocks of the strip stay closed on the landing: STRIP_BLOCKS opens them one at a time.
-  inbox: ['region:Usage', 'region:Inbox', 'region:Needs action', 'region:Needs session', 'region:Machine'],
+  inbox: ['region:Usage', 'region:Inbox', 'region:Needs action now', 'region:Needs session now', 'region:Machine'],
   // The Course source line only renders for a direction that is there: direction-fixture.ts.
   intent: ['region:Course', 'testid:course-source', 'region:Priorities', 'group:View', 'testid:view-deps', 'testid:node-test/repo#21', 'testid:node-test/repo#22'],
   telemetry: ['region:Components', 'region:Timeline', 'region:Trajectories', 'region:Coverage'],

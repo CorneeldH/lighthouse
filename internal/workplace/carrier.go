@@ -128,7 +128,73 @@ func carrierEnv(l LaunchSpec, stateDir, scratchDir string) map[string]string {
 	if scratchDir != "" {
 		env[tmpdirKey] = scratchDir
 	}
+	if l.Traceparent != "" {
+		env[traceparentKey] = l.Traceparent
+	}
 	return env
+}
+
+// traceparentKey is the variable that carries the trace context into the run.
+const traceparentKey = "TRACEPARENT"
+
+// traceparentPattern is the W3C traceparent of a run: version 00, trace id, span id, flags 00 or 01.
+var traceparentPattern = regexp.MustCompile(`^00-[0-9a-f]{32}-[0-9a-f]{16}-0[01]$`)
+
+// checkOtel validates the two OTel fields of l.
+func checkOtel(l LaunchSpec) error {
+	if l.SettingsFile != "" && !filepath.IsAbs(l.SettingsFile) {
+		return fmt.Errorf("carrier: settings file %q is not absolute", l.SettingsFile)
+	}
+	if l.Traceparent != "" && !traceparentPattern.MatchString(l.Traceparent) {
+		return fmt.Errorf("carrier: traceparent %q is not a W3C traceparent", l.Traceparent)
+	}
+	return nil
+}
+
+// carrierOptionArgs are the optional flags of l: tools, deny rules, MCP config and settings.
+func carrierOptionArgs(l LaunchSpec) []string {
+	var args []string
+	if len(l.Tools) > 0 {
+		// Evidence, claude 2.1.316: the CLI accepts --tools (`claude --tools=Read --help` runs, an
+		// unknown flag fails with "unknown option"), and `claude --help` printed "--tools <tools...>
+		// Specify the list of available tools from the built-in set" when this was written, which
+		// another run of 2.1.316 did not show. That Bash is really unavailable under --tools is NOT
+		// proven by a run: an authenticated check was not allowed here. --allowedTools is only
+		// pre-approval and leaves Bash available (spec section 4), so it is no restriction. The flag is
+		// variadic, so the value is joined with "=" and commas.
+		// pluginCacheReadRule stays: it only pre-approves a read, so it grants nothing when Read
+		// is not in Tools, and --tools stays the one thing that decides what exists.
+		args = append(args, "--tools="+strings.Join(l.Tools, ","))
+	}
+	if len(l.Deny) > 0 {
+		// A permission rule (--disallowedTools), not a PreToolUse hook: it travels in the carrier to
+		// any node and needs no file in the worktree, and a deny rule holds in auto mode. Joined with
+		// "=" like --tools, because the flag is variadic and would take the next argument.
+		args = append(args, "--disallowedTools="+strings.Join(l.Deny, ","))
+	}
+	if l.MCPConfig != "" {
+		args = append(args, "--mcp-config", l.MCPConfig)
+	}
+	if l.SettingsFile != "" {
+		args = append(args, "--settings", l.SettingsFile)
+	}
+	return args
+}
+
+// modelArgs are --model and --effort of l. The model of the profile goes before the native lane's.
+func modelArgs(l LaunchSpec) []string {
+	model := l.Model
+	if model == "" && l.Native {
+		model = "sonnet"
+	}
+	var args []string
+	if model != "" {
+		args = append(args, "--model", model)
+	}
+	if l.Effort != "" {
+		args = append(args, "--effort", l.Effort)
+	}
+	return args
 }
 
 // NewCarrier validates l and builds the carrier for it. scratchDir is the scratchpad directory of
@@ -145,6 +211,9 @@ func NewCarrier(l LaunchSpec, stateDir, scratchDir string, now time.Time) (Carri
 	}
 	if l.MCPConfig != "" && !filepath.IsAbs(l.MCPConfig) {
 		return Carrier{}, fmt.Errorf("carrier: mcp config %q is not absolute", l.MCPConfig)
+	}
+	if err := checkOtel(l); err != nil {
+		return Carrier{}, err
 	}
 	if strings.ContainsRune(l.Prompt, 0) {
 		return Carrier{}, fmt.Errorf("carrier: prompt contains a NUL byte")
@@ -169,36 +238,14 @@ func NewCarrier(l LaunchSpec, stateDir, scratchDir string, now time.Time) (Carri
 		return Carrier{}, err
 	}
 	args := append([]string{"--permission-mode", mode, "--strict-mcp-config", pluginCacheReadRule}, allow...)
-	if len(l.Tools) > 0 {
-		// Evidence, claude 2.1.316: the CLI accepts --tools (`claude --tools=Read --help` runs, an
-		// unknown flag fails with "unknown option"), and `claude --help` printed "--tools <tools...>
-		// Specify the list of available tools from the built-in set" when this was written, which
-		// another run of 2.1.316 did not show. That Bash is really unavailable under --tools is NOT
-		// proven by a run: an authenticated check was not allowed here. --allowedTools is only
-		// pre-approval and leaves Bash available (spec section 4), so it is no restriction. The flag is
-		// variadic, so the value is joined with "=" and commas.
-		// pluginCacheReadRule stays: it only pre-approves a read, so it grants nothing when Read
-		// is not in Tools, and --tools stays the one thing that decides what exists.
-		args = append(args, "--tools="+strings.Join(l.Tools, ","))
-	}
-	if len(l.Deny) > 0 {
-		// A permission rule (--disallowedTools), not a PreToolUse hook: it travels in the carrier to
-		// any node and needs no file in the worktree, and a deny rule holds in auto mode. Joined with
-		// "=" like --tools, because the flag is variadic and would take the next argument.
-		args = append(args, "--disallowedTools="+strings.Join(l.Deny, ","))
-	}
-	if l.MCPConfig != "" {
-		args = append(args, "--mcp-config", l.MCPConfig)
-	}
+	args = append(args, carrierOptionArgs(l)...)
 	args = append(args, "--append-system-prompt-file", l.InstructionsFile)
 	if l.Mode == "start" {
 		args = append(args, "--session-id", l.SessionID)
 	} else {
 		args = append(args, "--resume", l.SessionID)
 	}
-	if l.Native {
-		args = append(args, "--model", "sonnet")
-	}
+	args = append(args, modelArgs(l)...)
 	args = append(args, l.Prompt)
 	version := CarrierVersion
 	if len(unset) > 0 {

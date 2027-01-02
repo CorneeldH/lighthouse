@@ -39,7 +39,7 @@ const SUGGESTIONS_TAB = 'suggestions'
 const REGIONS = {
   intent: ['Course', 'Priorities'],
   [SUGGESTIONS_TAB]: ['Suggestions'],
-  inbox: ['Usage', 'Needs action', 'Needs session'],
+  inbox: ['Usage', 'Needs action now', 'Needs session now'],
   telemetry: ['Components', 'Timeline', 'Trajectories', 'Coverage'],
   steer: ['Steer'],
 }

@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"io"
-	"strings"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -14,10 +13,28 @@ import (
 	"github.com/CorneeldH/lighthouse/internal/overview"
 	"github.com/CorneeldH/lighthouse/internal/priorities"
 	"github.com/CorneeldH/lighthouse/internal/repoconfig"
+	"github.com/CorneeldH/lighthouse/internal/waitdate"
 )
 
+const inboxUsage = "usage: lighthouse inbox [--repo owner/name] [--forge-url URL] [--json] [--milestone yes|no] [--priority yes|no]"
+
+// inboxFilter reads the values of --milestone and --priority; a value other than yes or no is an
+// error that names the usage line.
+func inboxFilter(milestone, priority string) (inbox.Filter, error) {
+	ms, err := inbox.ParseTri(milestone)
+	if err != nil {
+		return inbox.Filter{}, fmt.Errorf("--milestone: %w\n%s", err, inboxUsage)
+	}
+	prio, err := inbox.ParseTri(priority)
+	if err != nil {
+		return inbox.Filter{}, fmt.Errorf("--priority: %w\n%s", err, inboxUsage)
+	}
+	return inbox.Filter{Milestone: ms, Priority: prio}, nil
+}
+
 func newInboxCommand(env overviewEnv) *cobra.Command {
-	return newOverviewCommand(env, "inbox", "List what waits on you: needs action, needs session and milestones without open issues",
+	var milestone, priority string
+	cmd := newOverviewCommand(env, "inbox", "List what waits on you: needs action, needs session and milestones without open issues",
 		"The same groups as GET /api/inbox (needs action, needs session, milestones without open issues and\n"+
 			"the stack \"Contradictions\": issues that contradict themselves, with the rules that could not be\n"+
 			"measured), read from the forge without a running serve. A failed read of the overview or of the\n"+
@@ -26,7 +43,11 @@ func newInboxCommand(env overviewEnv) *cobra.Command {
 			"does, and a runs database at the default path that cannot be read leaves the rules that need\n"+
 			"the open runs unchecked.",
 		func(ctx context.Context, served serveForge, out io.Writer, asJSON bool) error {
-			body, err := loadInbox(ctx, served)
+			filter, err := inboxFilter(milestone, priority)
+			if err != nil {
+				return err
+			}
+			body, err := loadInbox(ctx, served, filter)
 			if err != nil {
 				return err
 			}
@@ -35,6 +56,9 @@ func newInboxCommand(env overviewEnv) *cobra.Command {
 			}
 			return writeInbox(out, body)
 		})
+	cmd.Flags().StringVar(&milestone, "milestone", "", "keep only issues with (yes) or without (no) a milestone")
+	cmd.Flags().StringVar(&priority, "priority", "", "keep only issues with (yes) or without (no) a priority")
+	return cmd
 }
 
 // inboxLabels maps every repo slug to its blocking label names; a repo missing here would put
@@ -49,11 +73,11 @@ func inboxLabels(repos []overview.RepoSource) map[string]repoconfig.Labels {
 
 // loadInbox builds the stacks fresh from the forge: it reads the overview once and builds the
 // planning on that same overview. Its sources are those of readSources.
-func loadInbox(ctx context.Context, served serveForge) (inbox.InboxBody, error) {
+func loadInbox(ctx context.Context, served serveForge, filter inbox.Filter) (inbox.InboxBody, error) {
 	repos := served.sources
 	srcs, _ := prioritySources(repos)
 	at := time.Now().UTC()
-	body, err := inbox.Load(ctx, inboxLabels(repos),
+	body, err := inbox.Load(ctx, inboxLabels(repos), inbox.Options{Today: waitdate.Today(at, time.Local), Filter: filter},
 		func(ctx context.Context) (overview.Overview, error) { return overview.BuildAll(ctx, repos) },
 		func(ctx context.Context, ov overview.Overview) ([]priorities.Repo, error) {
 			return priorities.Build(ctx, srcs, ov)
@@ -89,16 +113,12 @@ func withContradictions(ctx context.Context, served serveForge, body inbox.Inbox
 }
 
 // writeInbox prints each group under a heading with its count, one line per issue, and
-// "no items" for an empty stack; under Needs session one line with the repos whose
-// needs_session issues fall outside their milestone focus, when there are any.
+// "no items" for an empty stack, then the count the blockade hides.
 func writeInbox(out io.Writer, body inbox.InboxBody) error {
-	if err := writeStack(out, "Needs action", body.NeedsAction); err != nil {
+	if err := writeStack(out, "Needs action now", body.NeedsAction, body.NeedsActionBlocked); err != nil {
 		return err
 	}
-	if err := writeStack(out, "Needs session", body.NeedsSession); err != nil {
-		return err
-	}
-	if err := writeHidden(out, body.NeedsSessionHidden); err != nil {
+	if err := writeStack(out, "Needs session now", body.NeedsSession, body.NeedsSessionBlocked); err != nil {
 		return err
 	}
 	if err := writeMilestones(out, body.EmptyMilestones); err != nil {
@@ -117,20 +137,6 @@ func writeContradictionsStack(out io.Writer, findings []contradiction.Finding, u
 		}
 	}
 	return writeContradictions(out, contradiction.Result{Findings: findings, Unchecked: unchecked}, false)
-}
-
-// writeHidden prints one line with the repos whose needs_session issues the milestone focus
-// left out; nothing when there are none.
-func writeHidden(out io.Writer, hidden []inbox.HiddenCount) error {
-	if len(hidden) == 0 {
-		return nil
-	}
-	parts := make([]string, 0, len(hidden))
-	for _, h := range hidden {
-		parts = append(parts, fmt.Sprintf("%s (%d)", h.Repo, h.Count))
-	}
-	_, err := fmt.Fprintln(out, "not shown, outside the milestone focus: "+strings.Join(parts, ", "))
-	return err
 }
 
 // writeMilestones prints the open milestones without an open issue: one line each, then its
@@ -156,20 +162,25 @@ func writeMilestones(out io.Writer, items []inbox.InboxMilestone) error {
 	return nil
 }
 
-func writeStack(out io.Writer, heading string, items []inbox.InboxItem) error {
+// writeStack prints a heading with the count, one line per issue and under it the number the
+// blockade hides; an empty stack with nothing hidden says "no items", one with a hidden number
+// only the blockade line.
+func writeStack(out io.Writer, heading string, items []inbox.InboxItem, blocked int) error {
 	if _, err := fmt.Fprintf(out, "%s (%d)\n", heading, len(items)); err != nil {
 		return err
 	}
-	if len(items) == 0 {
-		_, err := fmt.Fprintln(out, "no items")
-		return err
+	if len(items) == 0 && blocked == 0 {
+		if _, err := fmt.Fprintln(out, "no items"); err != nil {
+			return err
+		}
 	}
 	for _, it := range items {
 		if _, err := fmt.Fprintln(out, inboxLine(it)); err != nil {
 			return err
 		}
 	}
-	return nil
+	_, err := fmt.Fprintf(out, "%d verborgen door een blokkade\n", blocked)
+	return err
 }
 
 // inboxLine is "repo#nr title", plus the open question and the reason of a return when set.

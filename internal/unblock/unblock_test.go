@@ -651,7 +651,7 @@ func TestOnlyAnotherRepositoryWritesNothing(t *testing.T) {
 func TestReleaseRestoresTheSavedAction(t *testing.T) {
 	onBoth(t, func(t *testing.T, w world) {
 		closedWithDependent(w, label)
-		if _, err := w.forge().CreateComment(t.Context(), 2, issuestate.PendingMarker()); err != nil {
+		if _, err := w.forge().CreateComment(t.Context(), 2, legacyPendingMarker); err != nil {
 			t.Fatal(err)
 		}
 		code, out := run(t, w, 1, label, false)
@@ -674,7 +674,7 @@ func TestReleaseRestoresTheSavedAction(t *testing.T) {
 func TestReleaseReportsAFailedRestore(t *testing.T) {
 	w := newGitHub(t).(*ghWorld)
 	closedWithDependent(w, label)
-	if _, err := w.forge().CreateComment(t.Context(), 2, issuestate.PendingMarker()); err != nil {
+	if _, err := w.forge().CreateComment(t.Context(), 2, legacyPendingMarker); err != nil {
 		t.Fatal(err)
 	}
 	w.fail("POST /repos/Owner/repo/issues/2/labels")
@@ -695,7 +695,7 @@ func TestRerunRestoresADependentWithoutTheLabel(t *testing.T) {
 		w.addIssue(1, "closed", "completed")
 		w.addIssue(2, "open", "", "2-area:x")
 		w.block(2, 1)
-		if _, err := w.forge().CreateComment(t.Context(), 2, issuestate.PendingMarker()); err != nil {
+		if _, err := w.forge().CreateComment(t.Context(), 2, legacyPendingMarker); err != nil {
 			t.Fatal(err)
 		}
 		code, out := run(t, w, 1, label, false)
@@ -719,7 +719,7 @@ func TestDryRunRestoresNothing(t *testing.T) {
 		w.addIssue(1, "closed", "completed")
 		w.addIssue(2, "open", "", "2-area:x")
 		w.block(2, 1)
-		if _, err := w.forge().CreateComment(t.Context(), 2, issuestate.PendingMarker()); err != nil {
+		if _, err := w.forge().CreateComment(t.Context(), 2, legacyPendingMarker); err != nil {
 			t.Fatal(err)
 		}
 		_, _ = run(t, w, 1, label, true)
@@ -728,3 +728,6 @@ func TestDryRunRestoresNothing(t *testing.T) {
 		}
 	})
 }
+
+// legacyPendingMarker is the marker comment older versions wrote when a block replaced needs_action.
+const legacyPendingMarker = `<!-- lighthouse: {"kind":"pending_action","key":"needs_action"} -->` + "\nDe handeling blijft bewaard; needs_action komt terug zodra de blokkade weg is."

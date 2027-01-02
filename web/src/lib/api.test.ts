@@ -110,6 +110,19 @@ describe('repo choice in the URL', () => {
     const inbox = await fetchInbox(['a/x'])
     expect(f.mock.calls[0][0]).toBe('/api/inbox?hidden=a%2Fx')
     expect(inbox.sources).toEqual([{ slug: 'a/x', state: 'failed', refreshing: false, error: 'boom' }])
+    // The answer records the repos it was read without, so the Inbox knows whose counts these are.
+    expect(inbox.hidden).toEqual(['a/x'])
+  })
+
+  it.each([
+    [{ milestone: 'yes', priority: 'all' }, '/api/inbox?milestone=yes'],
+    [{ milestone: 'all', priority: 'no' }, '/api/inbox?priority=no'],
+    [{ milestone: 'no', priority: 'yes' }, '/api/inbox?milestone=no&priority=yes'],
+    [{ milestone: 'all', priority: 'all' }, '/api/inbox'],
+  ] as const)('fetchInbox with the filters %j asks %s', async (filter, url) => {
+    const f = stubResponse('{"needs_action":[],"needs_session":[]}', 200, 'application/json')
+    await fetchInbox([], filter)
+    expect(f.mock.calls[0][0]).toBe(url)
   })
 })
 
@@ -173,9 +186,9 @@ describe('fetchInbox', () => {
   })
 
   it('returns empty lists when every list is null or missing', async () => {
-    stubResponse('{"needs_action":null,"needs_session":null,"needs_session_hidden":null,"contradictions":null,"contradictions_unchecked":null}', 200, 'application/json')
-    expect(await fetchInbox([])).toEqual({ needs_action: [], needs_session: [], needs_session_hidden: [], contradictions: [], contradictions_unchecked: [], sources: [] })
+    stubResponse('{"needs_action":null,"needs_session":null,"contradictions":null,"contradictions_unchecked":null}', 200, 'application/json')
+    expect(await fetchInbox([])).toEqual({ needs_action: [], needs_session: [], needs_action_blocked: 0, needs_session_blocked: 0, contradictions: [], contradictions_unchecked: [], sources: [], filter: { milestone: 'all', priority: 'all' }, hidden: [] })
     stubResponse('{"needs_action":[],"needs_session":[]}', 200, 'application/json')
-    expect(await fetchInbox([])).toEqual({ needs_action: [], needs_session: [], needs_session_hidden: [], contradictions: [], contradictions_unchecked: [], sources: [] })
+    expect(await fetchInbox([])).toEqual({ needs_action: [], needs_session: [], needs_action_blocked: 0, needs_session_blocked: 0, contradictions: [], contradictions_unchecked: [], sources: [], filter: { milestone: 'all', priority: 'all' }, hidden: [] })
   })
 })

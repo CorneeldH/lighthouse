@@ -16,7 +16,7 @@ const FULL: FakeIssue[] = [
   { number: 13, title: 'Handed back', comments: [RETURNED], labels: ['needs-action'] },
 ]
 
-const STACKS = ['Needs action', 'Needs session']
+const STACKS = ['Needs action now', 'Needs session now']
 
 test('full: the stacks and the usage windows', async ({ page, github, lighthouse }) => {
   github.set({ issues: FULL })
@@ -24,7 +24,7 @@ test('full: the stacks and the usage windows', async ({ page, github, lighthouse
   await expect(page).toHaveTitle('lighthouse · Inbox')
   await expect(page.getByRole('region', { name: 'Inbox' })).toBeVisible()
 
-  const action = page.getByRole('region', { name: 'Needs action' })
+  const action = page.getByRole('region', { name: 'Needs action now' })
   const first = action.getByRole('listitem').filter({ hasText: 'test/repo#11' })
   await expect(first.getByRole('link', { name: 'First question' })).toHaveAttribute(
     'href',
@@ -48,7 +48,7 @@ test('full: the stacks and the usage windows', async ({ page, github, lighthouse
     '/api/latest-comment?repo=test%2Frepo&issue=13',
   )
   await expect(handedBack.getByText('returned: geen worktree')).toBeVisible()
-  await expect(page.getByRole('region', { name: 'Needs session' })).toContainText('Nothing needs a session.')
+  await expect(page.getByRole('region', { name: 'Needs session now' })).toContainText('Nothing needs a session.')
 
   const claudeSession = page.getByRole('group', { name: 'Claude session' })
   await expect(claudeSession).toContainText('42%')
@@ -63,7 +63,7 @@ test('#controller, the old name of the landing tab, lands on the Inbox', async (
   github.set({ issues: [] })
   await page.goto(`${await lighthouse.start({ token: true, cache: 'fresh' })}/#controller`)
   await expect(page.getByRole('tab', { name: 'Inbox' })).toHaveAttribute('aria-selected', 'true')
-  await expect(page.getByRole('region', { name: 'Needs action' })).toBeVisible()
+  await expect(page.getByRole('region', { name: 'Needs action now' })).toBeVisible()
 })
 
 test('#priorities, the old name of the Intent tab, lands on Intent', async ({ page, github, lighthouse }) => {
@@ -78,7 +78,7 @@ test('#priorities, the old name of the Intent tab, lands on Intent', async ({ pa
 test('an issue link redirects to the newest comment of the issue', async ({ page, github, lighthouse }) => {
   github.set({ issues: [{ number: 11, title: 'First question', comments: ['eerste', QUESTION_AB] }] })
   await page.goto(await lighthouse.start({ token: true, cache: 'fresh' }))
-  const link = page.getByRole('region', { name: 'Needs action' }).getByRole('link', { name: 'test/repo#11' })
+  const link = page.getByRole('region', { name: 'Needs action now' }).getByRole('link', { name: 'test/repo#11' })
   const href = await link.getAttribute('href')
   expect(href).toBe('/api/latest-comment?repo=test%2Frepo&issue=11')
 
@@ -91,8 +91,8 @@ test('empty: no issues and an old Claude cache', async ({ page, github, lighthou
   github.set({ issues: [] })
   await page.goto(await lighthouse.start({ token: true, cache: 'old' }))
 
-  await expect(page.getByRole('region', { name: 'Needs action' })).toContainText('Nothing needs your action.')
-  await expect(page.getByRole('region', { name: 'Needs session' })).toContainText('Nothing needs a session.')
+  await expect(page.getByRole('region', { name: 'Needs action now' })).toContainText('Nothing needs your action.')
+  await expect(page.getByRole('region', { name: 'Needs session now' })).toContainText('Nothing needs a session.')
   // A fresh database has no tick state: the block reads it without the forge.
   await openStripBlock(page, 'Running', 'Running runs')
   await expect(page.getByRole('region', { name: 'Running runs' })).toContainText('No running runs')
@@ -140,7 +140,7 @@ test('no token: serve names the repo it cannot read, even when the test process 
 test('refresh: a new question appears without a reload', async ({ page, github, lighthouse }) => {
   github.set({ issues: [] })
   await page.goto(await lighthouse.start({ token: true, cache: 'fresh' }))
-  const action = page.getByRole('region', { name: 'Needs action' })
+  const action = page.getByRole('region', { name: 'Needs action now' })
   await expect(action).toContainText('Nothing needs your action.')
   // A reload or navigation would drop this property.
   await page.evaluate(() => {
@@ -161,7 +161,7 @@ test('refresh: a new question appears without a reload', async ({ page, github, 
 test('a failed refresh keeps the last good stack under a line with the time of its data', async ({ page, github, lighthouse }) => {
   github.set({ issues: FULL })
   await page.goto(await lighthouse.start({ token: true, cache: 'fresh' }))
-  const action = page.getByRole('region', { name: 'Needs action' })
+  const action = page.getByRole('region', { name: 'Needs action now' })
   await expect(action.getByText('Kies A of B?')).toBeVisible()
 
   github.set({ status: 500 })
@@ -384,6 +384,37 @@ test('inbox: the machine strip shows a run in every state', async ({ page, githu
   await expect(parked.getByRole('listitem').filter({ hasText: 'test/repo#35' })).toContainText('Parked run')
 })
 
+// Each stack counts what a blockade keeps off it; the Milestone filter works with the keyboard alone
+// and the server filters on it.
+test('inbox: the blockade note per stack and the Milestone filter by keyboard', async ({ page, github, lighthouse }) => {
+  const outside: FakeIssue = { number: 40, title: 'Outside any milestone', comments: [], labels: ['needs-action'] }
+  github.set({ ...PLANNED, issues: [...PLANNED.issues, outside] })
+  await page.goto(await lighthouse.start({ token: true, cache: 'fresh' }))
+  const action = page.getByRole('region', { name: 'Needs action now', exact: true })
+  const session = page.getByRole('region', { name: 'Needs session now', exact: true })
+  await expect(action.getByRole('link', { name: 'Outside any milestone' })).toBeVisible()
+  // 29 (needs action, blocked external) and 27 (needs session, blocked external) are kept off.
+  await expect(action).toContainText('1 verborgen door een blokkade')
+  await expect(session).toContainText('1 verborgen door een blokkade')
+  await expect(action.getByRole('listitem').filter({ hasText: 'test/repo#29' })).toHaveCount(0)
+
+  const milestone = page.getByRole('group', { name: 'Milestone', exact: true })
+  await expect(milestone.getByRole('button', { name: 'All' })).toHaveAttribute('aria-pressed', 'true')
+  const yes = page.waitForRequest((r) => new URL(r.url()).pathname === '/api/inbox' && new URL(r.url()).searchParams.get('milestone') === 'yes')
+  await milestone.getByRole('button', { name: 'Yes' }).focus()
+  await page.keyboard.press('Enter')
+  await yes
+  await expect(milestone.getByRole('button', { name: 'Yes' })).toHaveAttribute('aria-pressed', 'true')
+  await expect(action.getByRole('link', { name: 'Outside any milestone' })).toHaveCount(0)
+  await expect(action.getByRole('listitem').filter({ hasText: 'test/repo#26' })).toBeVisible()
+
+  await page.keyboard.press('Tab')
+  await expect(milestone.getByRole('button', { name: 'No' })).toBeFocused()
+  await page.keyboard.press('Space')
+  await expect(action.getByRole('link', { name: 'Outside any milestone' })).toBeVisible()
+  await expect(action.getByRole('listitem').filter({ hasText: 'test/repo#26' })).toHaveCount(0)
+})
+
 test('every tab shows its content: an error message fails the gate', async ({ page, github, lighthouse }) => {
   github.set({ status: 500 })
   const url = await lighthouse.start({ token: true, cache: 'fresh', telemetry: true })
@@ -392,8 +423,8 @@ test('every tab shows its content: an error message fails the gate', async ({ pa
   await expectPresent(page, 'inbox', 10_000)
   // A failing repo is one line above the stacks; the stacks stay and never say that nothing needs you.
   await expect(page.getByRole('region', { name: 'Inbox' }).getByRole('alert').filter({ hasText: /^test\/repo: / })).toBeVisible({ timeout: 10_000 })
-  await expect(page.getByRole('region', { name: 'Needs action' }).getByRole('alert')).toHaveCount(0)
-  await expect(page.getByRole('region', { name: 'Needs action' })).not.toContainText('Nothing needs')
+  await expect(page.getByRole('region', { name: 'Needs action now' }).getByRole('alert')).toHaveCount(0)
+  await expect(page.getByRole('region', { name: 'Needs action now' })).not.toContainText('Nothing needs')
   await expect(expectRegions(page, 'inbox', 1_000)).rejects.toThrow(ERROR_TEXT_FAILURE)
 })
 

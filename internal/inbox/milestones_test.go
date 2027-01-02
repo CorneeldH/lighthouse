@@ -49,7 +49,7 @@ func TestOfEmptyMilestones(t *testing.T) {
 			msCount(2, 0, 3, ""),
 		}},
 	}
-	got := Of(repos, overview.Overview{}, nil).EmptyMilestones
+	got := Of(repos, overview.Overview{}, nil, Options{}).EmptyMilestones
 	want := []InboxMilestone{
 		{Repo: "a/a", Number: 2, Title: "M", URL: "u", DoD: []string{}},
 		{Repo: "a/a", Number: 5, Title: "M", URL: "u", DoD: []string{"X"}},
@@ -66,13 +66,13 @@ func TestOfEmptyMilestoneDisappears(t *testing.T) {
 	in := func(m ...priorities.Milestone) []priorities.Repo {
 		return []priorities.Repo{{Slug: slug, Milestones: m}}
 	}
-	if got := Of(in(msCount(1, 0, 1, "")), overview.Overview{}, nil).EmptyMilestones; len(got) != 1 {
+	if got := Of(in(msCount(1, 0, 1, "")), overview.Overview{}, nil, Options{}).EmptyMilestones; len(got) != 1 {
 		t.Fatalf("precondition: want 1, got %+v", got)
 	}
-	if got := Of(in(msCount(1, 1, 1, "")), overview.Overview{}, nil).EmptyMilestones; len(got) != 0 {
+	if got := Of(in(msCount(1, 1, 1, "")), overview.Overview{}, nil, Options{}).EmptyMilestones; len(got) != 0 {
 		t.Errorf("with an open issue: %+v", got)
 	}
-	if got := Of(in(), overview.Overview{}, nil).EmptyMilestones; len(got) != 0 {
+	if got := Of(in(), overview.Overview{}, nil, Options{}).EmptyMilestones; len(got) != 0 {
 		t.Errorf("without the milestone: %+v", got)
 	}
 }

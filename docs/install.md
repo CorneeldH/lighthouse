@@ -272,7 +272,7 @@ The API is read-only. Its routes:
 | `GET /api/health` | the version of the binary and the commit and status of its embedded UI |
 | `GET /api/usage` | the Claude and Codex usage windows |
 | `GET /api/runs` | the open and parked runs and the deferred starts, from the tick state |
-| `GET /api/inbox` | the stacks *Needs action* and *Needs session* and the group *Milestones without open issues* (`empty_milestones`) of the Inbox tab, from the overview and the priorities `serve` keeps in memory; CLI: `lighthouse inbox` |
+| `GET /api/inbox` | the stacks *Needs action now* and *Needs session now* (only what can be done now; filters `milestone` and `priority`, each `yes` or `no`) and the group *Milestones without open issues* (`empty_milestones`) of the Inbox tab, from the overview and the priorities `serve` keeps in memory; CLI: `lighthouse inbox` |
 | `GET /api/questions` | the open questions, from the overview `serve` keeps in memory (see below); CLI: `lighthouse questions` |
 | `GET /api/returned` | the returned issues, from the same overview; CLI: `lighthouse returned` |
 | `GET /api/cleanup` | the leftover workspaces, from the database |
@@ -542,9 +542,9 @@ small diff gives `<n> coderegels (drempel X)`, and a skip for budget reasons is 
 When an issue closes, the unblock lane removes the blocked label from the issues that waited on
 it and comments on both. It runs as a GitHub Actions workflow with a GitHub App token. GitHub
 only; GitLab has its own route (see the `lighthouse-forge` skill).
-A `needs_action` that a block saved (a `pending_action` marker) comes back once no block label
-is left; a failed restore makes the run red, and a rerun or `lighthouse state restore <nr>`
-puts it back.
+A `needs_action` stands next to a block label and no marker is written any more. Only an old
+open `pending_action` marker (a legacy) is still converted: it comes back once no block label is
+left; a failed restore makes the run red, and a rerun or `lighthouse state restore <nr>` puts it back.
 
 1. Create a GitHub App with one permission, `Issues: Read and write` (the workflow asks for
    `permission-issues: write`). Install it on the repository.

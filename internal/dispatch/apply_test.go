@@ -22,7 +22,6 @@ import (
 	"github.com/CorneeldH/lighthouse/internal/decision"
 	"github.com/CorneeldH/lighthouse/internal/experiment"
 	"github.com/CorneeldH/lighthouse/internal/forge"
-	"github.com/CorneeldH/lighthouse/internal/issuestate"
 	"github.com/CorneeldH/lighthouse/internal/protocol"
 	"github.com/CorneeldH/lighthouse/internal/repoconfig"
 	"github.com/CorneeldH/lighthouse/internal/runs"
@@ -1891,7 +1890,7 @@ func TestApplyUnparkRestoresTheSavedAction(t *testing.T) {
 			h := newHarness(t)
 			p := h.poster(applyRepo)
 			p.labels, p.status = []string{"blocked_issue"}, status
-			p.comments = []protocol.Comment{{ID: 1, Body: issuestate.PendingMarker()}}
+			p.comments = []protocol.Comment{{ID: 1, Body: legacyPendingMarker}}
 			if _, err := Apply(context.Background(), h.env, []Action{{Kind: KindUnpark, Repo: applyRepo, Issue: 7, ItemID: "I7"}}); err != nil {
 				t.Fatalf("Apply: %v", err)
 			}
@@ -1931,7 +1930,7 @@ func TestApplyUnparkKeptRestoredSetsToDo(t *testing.T) {
 	h := newHarness(t)
 	p := h.poster(applyRepo)
 	p.labels, p.status = []string{"blocked_issue"}, statusController
-	p.comments = []protocol.Comment{{ID: 1, Body: issuestate.PendingMarker()}}
+	p.comments = []protocol.Comment{{ID: 1, Body: legacyPendingMarker}}
 	if _, err := Apply(context.Background(), h.env, []Action{{Kind: KindUnpark, Repo: applyRepo, Issue: 7, ItemID: "I7", Kept: true}}); err != nil {
 		t.Fatalf("Apply: %v", err)
 	}
@@ -1945,7 +1944,7 @@ func TestApplyUnparkLogsAFailedRestore(t *testing.T) {
 	h := newHarness(t)
 	p := h.poster(applyRepo)
 	p.labels, p.status, p.postErr = []string{"blocked_issue"}, statusToDo, errors.New("comment refused")
-	p.comments = []protocol.Comment{{ID: 1, Body: issuestate.PendingMarker()}}
+	p.comments = []protocol.Comment{{ID: 1, Body: legacyPendingMarker}}
 	if _, err := Apply(context.Background(), h.env, []Action{{Kind: KindUnpark, Repo: applyRepo, Issue: 7, ItemID: "I7"}}); err != nil {
 		t.Fatalf("Apply: %v", err)
 	}
@@ -4711,3 +4710,6 @@ func TestStartPusherApprovedOnlyForDecisionKey(t *testing.T) {
 		}
 	}
 }
+
+// legacyPendingMarker is the marker comment older versions wrote when a block replaced needs_action.
+const legacyPendingMarker = `<!-- lighthouse: {"kind":"pending_action","key":"needs_action"} -->` + "\nDe handeling blijft bewaard; needs_action komt terug zodra de blokkade weg is."
