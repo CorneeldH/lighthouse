@@ -1179,6 +1179,32 @@ type OtelCollector struct {
 	Protocol string
 	// Headers are header names only, never a value.
 	Headers []string
+	// ClaudeEnv and CodexEnv are the choice to let init write the OTel environment into the
+	// Claude Code and Codex project files; Unset when the key is absent.
+	ClaudeEnv, CodexEnv Tristate
+}
+
+// Tristate is a yes/no choice that can also be unanswered.
+type Tristate int
+
+const (
+	// Unset means the key is absent.
+	Unset Tristate = iota
+	// On means the key says true.
+	On
+	// Off means the key says false.
+	Off
+)
+
+// tristateOf maps an optional bool to a Tristate.
+func tristateOf(b *bool) Tristate {
+	switch {
+	case b == nil:
+		return Unset
+	case *b:
+		return On
+	}
+	return Off
 }
 
 type rawOtelCollector struct {
@@ -1188,6 +1214,8 @@ type rawOtelCollector struct {
 	Forward    string   `toml:"forward"`
 	Protocol   string   `toml:"forward_protocol"`
 	Headers    []string `toml:"headers"`
+	ClaudeEnv  *bool    `toml:"claude_env"`
+	CodexEnv   *bool    `toml:"codex_env"`
 }
 
 const (
@@ -1232,6 +1260,7 @@ func buildOtelCollector(raw rawOtelCollector) (OtelCollector, error) {
 	o := OtelCollector{
 		Decided: true, Enabled: true, MaxSizeMB: raw.MaxSizeMB, MaxAgeDays: raw.MaxAgeDays,
 		Forward: raw.Forward, Protocol: raw.Protocol, Headers: raw.Headers,
+		ClaudeEnv: tristateOf(raw.ClaudeEnv), CodexEnv: tristateOf(raw.CodexEnv),
 	}
 	if raw.Enabled != nil {
 		o.Enabled = *raw.Enabled

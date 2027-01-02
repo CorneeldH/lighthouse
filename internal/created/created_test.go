@@ -153,3 +153,57 @@ func TestCreatedLocalFieldsRoundTrip(t *testing.T) {
 		t.Errorf("merge = %+v", merged)
 	}
 }
+
+func TestEncodeOtelBlocks_sortedAndRoundTrips(t *testing.T) {
+	c := Created{OtelBlocks: map[string]string{
+		".claude/settings.json#OTEL_RESOURCE_ATTRIBUTES":     "bbb",
+		".codex/config.toml#[otel]":                          "ccc",
+		".claude/settings.json#CLAUDE_CODE_ENABLE_TELEMETRY": "aaa",
+	}}
+	enc := string(Encode(c))
+	i1 := strings.Index(enc, "CLAUDE_CODE_ENABLE_TELEMETRY")
+	i2 := strings.Index(enc, "OTEL_RESOURCE_ATTRIBUTES")
+	i3 := strings.Index(enc, "[otel]")
+	if !strings.Contains(enc, "[otel_blocks]") || i1 < 0 || !(i1 < i2 && i2 < i3) {
+		t.Errorf("encoding not a sorted [otel_blocks] table:\n%s", enc)
+	}
+	root := t.TempDir()
+	p := filepath.Join(root, ".lighthouse", "created.toml")
+	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(p, []byte(enc), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	got, _, err := Read(root)
+	if err != nil || !reflect.DeepEqual(got.OtelBlocks, c.OtelBlocks) {
+		t.Errorf("round trip = %+v, %v", got, err)
+	}
+}
+
+func TestReplaceOtelBlocks_dropsStaleKey(t *testing.T) {
+	c := Created{Files: []string{"f"}, OtelBlocks: map[string]string{"a#X": "1", "a#Stale": "2"}}
+	repl := c.ReplaceOtelBlocks(map[string]string{"a#X": "3"})
+	if want := map[string]string{"a#X": "3"}; !reflect.DeepEqual(repl.OtelBlocks, want) {
+		t.Errorf("Replace = %v, want %v", repl.OtelBlocks, want)
+	}
+	if !reflect.DeepEqual(repl.Files, c.Files) {
+		t.Error("Replace touched other fields")
+	}
+	if len(c.OtelBlocks) != 2 {
+		t.Error("receiver mutated")
+	}
+	merged := c.Merge(Created{OtelBlocks: map[string]string{"a#X": "3"}})
+	if want := map[string]string{"a#X": "3", "a#Stale": "2"}; !reflect.DeepEqual(merged.OtelBlocks, want) {
+		t.Errorf("Merge = %v, want %v", merged.OtelBlocks, want)
+	}
+	if got := c.ReplaceOtelBlocks(nil); len(got.OtelBlocks) != 0 {
+		t.Errorf("Replace(nil) = %v, want empty", got.OtelBlocks)
+	}
+}
+
+func TestEmpty_countsOtelBlocks(t *testing.T) {
+	if (Created{OtelBlocks: map[string]string{"a#X": "1"}}).Empty() {
+		t.Error("Empty() true with OtelBlocks set")
+	}
+}
