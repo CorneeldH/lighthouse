@@ -23,8 +23,8 @@ const (
 	dependabotAuthor = "dependabot[bot]"
 )
 
-// BotIdentities are the forge logins a PR author is compared with: CIBot is the `[ci] bot_login`
-// of the repo (author of release and pins PRs), Operator the forge login of tick itself
+// BotIdentities are the forge logins a PR author is compared with: CIBot is the CI bot login
+// configured for the repo (author of release and pins PRs), Operator the forge login of tick itself
 // (author of scheduled PRs).
 type BotIdentities struct {
 	CIBot    string
