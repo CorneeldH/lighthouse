@@ -41,6 +41,8 @@ const (
 	sigMetricsKey  = "resourceMetrics"
 	logsGlob       = "lighthouse-logs*.jsonl"
 	artificialMail = "person@example.invalid"
+	convReview     = "conv-review"
+	convWork       = "conv-work"
 	flushWait      = 1500 * time.Millisecond
 )
 
@@ -337,6 +339,61 @@ func TestProof_ForwardKeepsAttributesUnchanged(t *testing.T) {
 		if !bytes.Contains(got[path], []byte(artificialMail)) {
 			t.Errorf("forwarded %s lacks the untouched user.email", path)
 		}
+	}
+}
+
+// reviewBatch is one OTLP/JSON request with two Codex resources: a review of review-run
+// (lighthouse.review_id) and an ordinary session, each with one usage record.
+func reviewBatch() []byte {
+	resource := func(conversation, mail, extra string) string {
+		return `{"resource":{"attributes":[{"key":"service.name","value":{"stringValue":"codex_exec"}}` + extra + `]},` +
+			`"scopeLogs":[{"logRecords":[{"observedTimeUnixNano":"1766700000000000000","attributes":[` +
+			`{"key":"event.name","value":{"stringValue":"codex.sse_event"}},{"key":"event.kind","value":{"stringValue":"response.completed"}},` +
+			`{"key":"conversation.id","value":{"stringValue":"` + conversation + `"}},{"key":"model","value":{"stringValue":"gpt-6.3-astra"}},` +
+			`{"key":"user.email","value":{"stringValue":"` + mail + `"}},` +
+			`{"key":"input_token_count","value":{"stringValue":"10"}},{"key":"output_token_count","value":{"stringValue":"5"}}]}]}]}`
+	}
+	return []byte(`{"resourceLogs":[` +
+		resource(convReview, "reviewer@example.invalid", `,{"key":"lighthouse.review_id","value":{"stringValue":"attempt-1:1"}}`) + `,` +
+		resource(convWork, artificialMail, "") + `]}`)
+}
+
+// A review sent nothing out of the machine before review-run got telemetry, and still does not:
+// the forward endpoint gets the other record of the same request, the local file gets both.
+func TestProof_ForwardDropsReviewRecords(t *testing.T) {
+	requireBin(t)
+	var mu sync.Mutex
+	got := map[string][]byte{}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		mu.Lock()
+		got[r.URL.Path] = append(got[r.URL.Path], gunzipIfNeeded(t, r, b)...)
+		mu.Unlock()
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer srv.Close()
+
+	dir := filepath.Join(t.TempDir(), "otel")
+	c := startCollector(t, otelcollector.Options{OtelDir: dir, Forward: &otelcollector.Forward{Endpoint: srv.URL}})
+	c.post(t, pathLogs, reviewBatch())
+	time.Sleep(flushWait)
+	c.stop(t)
+
+	mu.Lock()
+	defer mu.Unlock()
+	if !bytes.Contains(got[pathLogs], []byte(convWork)) || !bytes.Contains(got[pathLogs], []byte(artificialMail)) {
+		t.Errorf("forward lacks the ordinary record; paths: %v", keysOf(got))
+	}
+	for p, body := range got {
+		for _, needle := range []string{convReview, "reviewer@example.invalid", "lighthouse.review_id"} {
+			if bytes.Contains(body, []byte(needle)) {
+				t.Errorf("forwarded %s contains %q of the review", p, needle)
+			}
+		}
+	}
+	events, _, _ := translateAll(t, outputFiles(t, dir))
+	if len(events) != 2 || events[0].SessionKey != convReview || events[1].SessionKey != convWork {
+		t.Errorf("local events = %+v, want conv-review and conv-work", events)
 	}
 }
 

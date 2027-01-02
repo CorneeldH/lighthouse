@@ -46,8 +46,10 @@ const (
 	keyExporters   = "exporters"
 	keyStatements  = "statements"
 	keyContext     = "context"
+	keyErrorMode   = "error_mode"
 	keyEndpoint    = "endpoint"
 	procBatch      = "batch"
+	procForward    = "filter/forward"
 	suffixLH       = "/lighthouse"
 	schemeHTTP     = "http"
 )
@@ -69,7 +71,12 @@ var allowedResourceAttributes = []string{
 	"service.name", "service.version", "lighthouse.chain_part", "lighthouse.repo", "lighthouse.issue", "lighthouse.run_id", "lighthouse.lane",
 }
 
-// Forward describes where a copy of the untouched telemetry goes.
+// reviewCondition is true for a log record of a Codex review: only `lighthouse review-run` sets
+// lighthouse.review_id (internal/review/otel.go). Such a record never leaves the machine.
+const reviewCondition = `resource.attributes["lighthouse.review_id"] != nil`
+
+// Forward describes where a copy of the untouched telemetry goes, without the logs of a Codex
+// review (reviewCondition).
 type Forward struct {
 	Endpoint    string   // e.g. "https://otel.example.invalid:4318"
 	Protocol    string   // "http" (default, otlphttp exporter) or "grpc" (otlp exporter)
@@ -148,7 +155,7 @@ func strip() m {
 	keep := func(ctx string, keys []string) m {
 		return m{keyContext: ctx, keyStatements: []string{`keep_matching_keys(attributes, "` + keepPattern(keys) + `")`}}
 	}
-	return m{"error_mode": errorMode, "log_statements": []m{keep("log", allowedAttributes), keep("resource", allowedResourceAttributes)}}
+	return m{keyErrorMode: errorMode, "log_statements": []m{keep("log", allowedAttributes), keep("resource", allowedResourceAttributes)}}
 }
 
 // Generate returns the YAML configuration for otelcol-contrib.
@@ -173,25 +180,31 @@ func Generate(o Options) (string, error) {
 		sigTraces + suffixLH:  m{keyReceivers: recv, keyExporters: []string{exporterNop}},
 		sigMetrics + suffixLH: m{keyReceivers: recv, keyExporters: []string{exporterNop}},
 	}
+	processors := m{
+		procBatch:           m{},
+		"filter/lighthouse": m{keyErrorMode: errorMode, sigLogs: m{"log_record": []string{filterCondition()}}},
+		"transform/strip":   strip(),
+	}
 	if o.Forward != nil {
 		name, exp, err := forwardExporter(o)
 		if err != nil {
 			return "", err
 		}
 		exporters[name] = exp
+		processors[procForward] = m{keyErrorMode: errorMode, sigLogs: m{"log_record": []string{reviewCondition}}}
 		for _, sig := range []string{sigLogs, sigTraces, sigMetrics} {
-			pipelines[sig+"/forward"] = m{keyReceivers: recv, keyProcessors: []string{procBatch}, keyExporters: []string{name}}
+			procs := []string{procBatch}
+			if sig == sigLogs { // review-run turns the traces and metrics of Codex off
+				procs = []string{procForward, procBatch}
+			}
+			pipelines[sig+"/forward"] = m{keyReceivers: recv, keyProcessors: procs, keyExporters: []string{name}}
 		}
 	}
 	cfg := m{
-		keyReceivers: m{"otlp": m{"protocols": m{protoGRPC: m{keyEndpoint: o.ReceiverGRPC}, protoHTTP: m{keyEndpoint: o.ReceiverHTTP}}}},
-		keyProcessors: m{
-			procBatch:           m{},
-			"filter/lighthouse": m{"error_mode": errorMode, sigLogs: m{"log_record": []string{filterCondition()}}},
-			"transform/strip":   strip(),
-		},
-		keyExporters: exporters,
-		"service":    m{"pipelines": pipelines},
+		keyReceivers:  m{"otlp": m{"protocols": m{protoGRPC: m{keyEndpoint: o.ReceiverGRPC}, protoHTTP: m{keyEndpoint: o.ReceiverHTTP}}}},
+		keyProcessors: processors,
+		keyExporters:  exporters,
+		"service":     m{"pipelines": pipelines},
 	}
 	out, err := yaml.Marshal(cfg)
 	if err != nil {

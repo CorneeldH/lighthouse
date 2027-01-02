@@ -1044,7 +1044,11 @@ stripstatement, dan valt de batch weg in plaats van ongestript door te gaan.
 **Fan-out.** Voor wie al een endpoint gebruikt (een eigen collector, een observability-dienst)
 verandert er niets in wat daar aankomt. De collector heeft naast de lighthouse-pijplijn een tweede
 pijplijn per signaal (logs, traces, metrics) die de stroom ongewijzigd doorstuurt, met alle
-attributen. Init leest het huidige `OTEL_EXPORTER_OTLP_ENDPOINT` uit `settings.json` en vraagt of
+attributen. Eén uitzondering: de logrecords van een Codex-review die `lighthouse review-run` start
+(herkenbaar aan `lighthouse.review_id` op de resource) gaan niet mee. Die verlieten de machine nooit,
+en ze bevatten onder meer je e-mailadres en de invoer en uitvoer van tools; alleen het lokale bestand
+krijgt ze, gestript. Traces en metrics stuurt zo'n review niet. Een `otelcol.yaml` van vóór #824 stuurt
+ze wel door: draai `lighthouse init` en herstart de unit. Init leest het huidige `OTEL_EXPORTER_OTLP_ENDPOINT` uit `settings.json` en vraagt of
 het als `forward` moet dienen; met `--yes` wordt nooit doorgestuurd. Het staat dan in `host.toml`:
 
 ```toml
@@ -1219,7 +1223,7 @@ stopt geen run.
 **Grenzen.** Het bestand bevat alleen wat de ingest leest. Een host zonder collector, of met
 `enabled = false`, leest niets, ook niet via een ander pad dan `otel_dir`. `init --upgrade` vraagt
 niets en noteert alleen dat de tabel ontbreekt, of dat `lighthouse init` `otelcol.yaml` kan vernieuwen. De bewijzen (geen persoonsgegevens in het bestand,
-ongewijzigd forward, rechten, rotatie) staan in `internal/otelcollector/proof_test.go`; ze draaien
+ongewijzigd forward zonder reviewrecords, rechten, rotatie) staan in `internal/otelcollector/proof_test.go`; ze draaien
 met `LIGHTHOUSE_OTELCOL_BIN` op een host met de binary en worden anders overgeslagen.
 
 ## Send to a hub

@@ -72,7 +72,7 @@ oude bestanden. Schrijft de collector tussen twee `collect`-runs meer dan drie k
 verdwijnt een oud bestand voordat het gelezen is. Een geroteerd bestand heeft een ander pad en wordt
 opnieuw vanaf het begin gelezen; dubbel tellen voorkomt `ON CONFLICT(source_id) DO NOTHING` in de store
 (`internal/telemetry/otel/store.go`), niet de offset. De doorgestuurde kopie naar een ander endpoint
-is ongewijzigd en staat hier buiten.
+is ongewijzigd, op de records van Codex-reviews na (die gaan niet mee, zie hieronder), en staat hier buiten.
 
 **Bestandsformaat.** De map wordt niet recursief gelezen; alleen `*.jsonl` en `*.json` tellen, een
 symlink naar een map niet. Elke regel is één OTLP/JSON-batch (`internal/telemetry/otel/readfile.go`).
@@ -128,12 +128,15 @@ startte; de eigen waarde van `review-run` vervangt die. Zonder `lighthouse.repo`
 nieuwe reviewsessie over (zie *Repofilter*): zet dus `[forge] repo`, anders komen er geen reviewkosten.
 Dezelfde attributen, zonder `lighthouse.repo`, gaan ook mee als `otel.span_attributes`; dat heeft geen
 effect zolang traces uit staan. De lokale collector bewaart
-`lighthouse.review_id` niet (niet in `allowedResourceAttributes`, `internal/otelcollector/config.go`);
-alleen een doorgestuurde kopie houdt het.
+`lighthouse.review_id` niet (niet in `allowedResourceAttributes`, `internal/otelcollector/config.go`).
+Het attribuut heeft wel een taak: met `forward` in `host.toml` laat de doorstuurpijplijn elk logrecord
+met `lighthouse.review_id` op de resource vallen (`filter/forward`), zodat een review niets naar het
+externe endpoint stuurt.
 
 **Een al geïnstalleerde collector bijwerken.** Een collector van vóór #824 draait met een
 `otelcol.yaml` die de `*_token_count`-attributen van Codex weggooit: de reviews komen dan zonder tokens
-binnen en geven geen rij. Draai met de nieuwe versie een gewone `lighthouse init` (niet `--upgrade`), die
+binnen en geven geen rij. Met `forward` stuurt die oude config de reviewrecords bovendien ongestript
+door naar het externe endpoint. Draai met de nieuwe versie een gewone `lighthouse init` (niet `--upgrade`), die
 `otelcol.yaml` opnieuw genereert, en herstart daarna de collector:
 `systemctl --user restart lighthouse-otelcol.service` ([install](install.md#otel-collector-en-fan-out)).
 Wat de oude config al weggooide, komt niet terug.

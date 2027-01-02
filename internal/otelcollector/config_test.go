@@ -70,15 +70,17 @@ func TestGenerate_NoFileExporterForTracesAndMetrics(t *testing.T) {
 	}
 }
 
-func TestGenerate_ForwardPipelinesAreUntouched(t *testing.T) {
+// The forward pipelines change nothing, except that the logs pipeline drops the records of
+// review-run first.
+func TestGenerate_ForwardPipelines(t *testing.T) {
 	for proto, want := range map[string]string{"": "otlphttp/forward", "http": "otlphttp/forward", "grpc": "otlp/forward"} {
 		_, p := gen(t, Options{Forward: &Forward{Endpoint: testEndpoint, Protocol: proto}})
-		for _, sig := range []string{"logs", "traces", "metrics"} {
+		for sig, processors := range map[string]string{"logs": "filter/forward,batch", "traces": "batch", "metrics": "batch"} {
 			pl, ok := p.Service.Pipelines[sig+forwardP]
 			if !ok {
 				t.Fatalf("%s: no %s/forward pipeline", proto, sig)
 			}
-			if strings.Join(pl.Processors, ",") != "batch" || strings.Join(pl.Exporters, ",") != want {
+			if strings.Join(pl.Processors, ",") != processors || strings.Join(pl.Exporters, ",") != want {
 				t.Errorf("%s %s/forward = %v %v", proto, sig, pl.Processors, pl.Exporters)
 			}
 		}
@@ -218,8 +220,8 @@ func TestGenerate_RejectsBadEndpoint(t *testing.T) {
 }
 
 func TestGenerate_PrivacyProcessorsPropagateErrors(t *testing.T) {
-	_, p := gen(t, Options{})
-	for _, name := range []string{"filter/lighthouse", "transform/strip"} {
+	_, p := gen(t, Options{Forward: &Forward{Endpoint: testEndpoint}})
+	for _, name := range []string{"filter/lighthouse", "transform/strip", "filter/forward"} {
 		if got := p.Processors[name].ErrorMode; got != "propagate" {
 			t.Errorf("%s error_mode = %q, want propagate (an OTTL error must drop, not leak)", name, got)
 		}
