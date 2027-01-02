@@ -33,6 +33,7 @@ func TestInboxCLIMatchesEndpoint(t *testing.T) {
 			if !c.fake.empty {
 				requireFilledStacks(t, api)
 			}
+			requireBlockedCounts(t, api, c.fake)
 			if c.fake.contradict {
 				requireFindings(t, api)
 			}
@@ -77,5 +78,20 @@ func requireFindings(t *testing.T, api map[string]any) {
 	t.Helper()
 	if list, _ := api["contradictions"].([]any); len(list) != 1 {
 		t.Fatalf("endpoint contradictions = %v, want 1 finding", api["contradictions"])
+	}
+}
+
+// requireBlockedCounts fails unless the endpoint carries the blockade counts the CLI also prints:
+// the filled forge hides one needs_session issue, the empty one hides nothing.
+func requireBlockedCounts(t *testing.T, api map[string]any, f *inboxFake) {
+	t.Helper()
+	want := map[string]float64{"needs_action_blocked": 0, "needs_session_blocked": 1}
+	if f.empty {
+		want["needs_session_blocked"] = 0
+	}
+	for key, n := range want {
+		if got, ok := api[key].(float64); !ok || got != n {
+			t.Errorf("endpoint %s = %v, want %v", key, api[key], n)
+		}
 	}
 }

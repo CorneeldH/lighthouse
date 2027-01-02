@@ -144,20 +144,24 @@ func TestInboxCommandText(t *testing.T) {
 		fake *inboxFake
 		want string
 	}{
-		{"filled", &inboxFake{}, "Needs action (2)\n" +
+		{"filled", &inboxFake{}, "Needs action now (2)\n" +
 			"o/r#7 Pick one ? A of B?\n" +
 			"o/r#8 Too big returned: too big\n" +
-			"Needs session (1)\n" +
+			"0 verborgen door een blokkade\n" +
+			"Needs session now (1)\n" +
 			"o/r#11 Shape it\n" +
+			"1 verborgen door een blokkade\n" +
 			"Milestones without open issues (1)\n" +
 			"o/r milestone #5 Pad B https://h/m/5\n" +
 			"  - HR chain runs\n" + inboxNoBoard},
-		{"empty", &inboxFake{empty: true}, "Needs action (0)\nno items\nNeeds session (0)\nno items\nMilestones without open issues (0)\nno items\n" + inboxNoBoard},
-		{"stack Contradictions", &inboxFake{contradict: true}, "Needs action (2)\n" +
+		{"empty", &inboxFake{empty: true}, "Needs action now (0)\nno items\n0 verborgen door een blokkade\nNeeds session now (0)\nno items\n0 verborgen door een blokkade\nMilestones without open issues (0)\nno items\n" + inboxNoBoard},
+		{"stack Contradictions", &inboxFake{contradict: true}, "Needs action now (2)\n" +
 			"o/r#7 Pick one ? A of B?\n" +
 			"o/r#8 Too big returned: too big\n" +
-			"Needs session (1)\n" +
+			"0 verborgen door een blokkade\n" +
+			"Needs session now (1)\n" +
 			"o/r#11 Shape it\n" +
+			"1 verborgen door een blokkade\n" +
 			"Milestones without open issues (1)\n" +
 			"o/r milestone #5 Pad B https://h/m/5\n" +
 			"  - HR chain runs\n" +
@@ -172,6 +176,34 @@ func TestInboxCommandText(t *testing.T) {
 				t.Errorf("inbox = %d, %q (stderr %q); want 0, %q", code, out, errOut, c.want)
 			}
 		})
+	}
+}
+
+// Production change that turns it red: an empty stack with a hidden count printing "no items"
+// instead of the blockade line, or the text view printing the old headings or the old focus line.
+func TestWriteStackEmptyWithBlocked(t *testing.T) {
+	var out bytes.Buffer
+	if err := writeStack(&out, "Needs action now", nil, 3); err != nil {
+		t.Fatal(err)
+	}
+	if want := "Needs action now (0)\n3 verborgen door een blokkade\n"; out.String() != want {
+		t.Errorf("writeStack = %q, want %q", out.String(), want)
+	}
+}
+
+// Production change that turns it red: a flag value other than yes or no accepted, or passed on
+// as Any, or the flag not registered.
+func TestInboxCommandFilterFlagValidation(t *testing.T) {
+	for _, args := range [][]string{{"--milestone", "maybe"}, {"--priority", "1"}, {"--milestone", "Yes"}} {
+		_, errOut, code := runInbox(inboxTestEnv(t, &inboxFake{}), args...)
+		if code != 1 || !strings.Contains(errOut, "usage: lighthouse inbox") {
+			t.Errorf("inbox %v = %d, %q; want 1 with a usage line", args, code, errOut)
+		}
+	}
+	for _, args := range [][]string{{"--milestone", "yes"}, {"--milestone", "no"}, {"--priority", "yes"}, {"--priority", "no"}} {
+		if _, errOut, code := runInbox(inboxTestEnv(t, &inboxFake{}), args...); code != 0 {
+			t.Errorf("inbox %v = %d, %q; want 0", args, code, errOut)
+		}
 	}
 }
 
