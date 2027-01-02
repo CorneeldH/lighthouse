@@ -162,11 +162,16 @@ func TestCollectWithoutAgentsviewWritesNoScores(t *testing.T) {
 	})
 	t.Run("dry run", func(t *testing.T) {
 		r := newTCRig(t)
-		r.migrate()
-		r.withAgentsview(&avFake{
-			sessions: []avSess{{id: avRaw, agent: "codex", cwd: r.repo, active: tcBase, grade: "C", counts: avScoreCounts}},
-			out:      map[string][]int64{avRaw: {40}},
-		})
+		f := &avFake{
+			sessions: []avSess{{id: avRaw, agent: "codex", cwd: r.repo, active: tcBase, grade: "C", counts: avScoreCounts,
+				pending: tcBase.Format(time.RFC3339)}},
+			out: map[string][]int64{avRaw: {40}},
+		}
+		r.withAgentsview(f)
+		r.mustRun(r.base()...) // a real pass stores the session row; its signals are still pending
+		f.mu.Lock()
+		f.sessions[0].pending = ""
+		f.mu.Unlock()
 		noScores(t, r, r.mustRun(r.base("--dry-run")...))
 	})
 }
@@ -177,8 +182,42 @@ func noScores(t *testing.T, r *tcRig, out string) {
 	if !r.empty(scoreCount) {
 		t.Errorf("%s score records, want none", r.join(scoreCount))
 	}
-	if strings.Contains(out, "scores") || strings.Contains(out, "score ") {
-		t.Errorf("output has a score line:\n%s", out)
+	for _, line := range strings.Split(out, "\n") {
+		if isScoreLine(line) {
+			t.Errorf("output has the score line %q:\n%s", line, out)
+		}
+	}
+}
+
+// isScoreLine reports whether line is the count line or the failure line of the score pass.
+func isScoreLine(line string) bool {
+	n, ok := strings.CutPrefix(line, "agentsview: ")
+	if !ok {
+		return false
+	}
+	count, isCount := strings.CutSuffix(n, " scores")
+	_, err := strconv.Atoi(count)
+	return strings.HasPrefix(n, "score ") || (isCount && err == nil)
+}
+
+// A root whose records the store refuses (a negative count is below the minimum 0) becomes a line;
+// collect succeeds and the other root is scored.
+func TestScoreSessionErrorIsALine(t *testing.T) {
+	r := newTCRig(t)
+	r.withAgentsview(&avFake{
+		sessions: []avSess{
+			{id: avRoot, agent: "codex", cwd: r.repo, active: tcBase, grade: "C", counts: agentsview.Friction{ToolRetries: -1}},
+			{id: avRaw, agent: "codex", cwd: r.repo, active: tcBase, grade: "B"},
+		},
+		out: map[string][]int64{avRoot: {40}, avRaw: {40}},
+	})
+	out := r.mustRun(r.base()...)
+	if !strings.Contains(out, "agentsview: score "+avRoot+": ") || !strings.Contains(out, "agentsview: 7 scores") {
+		t.Errorf("output lacks the failure line of %s or the count of the other root:\n%s", avRoot, out)
+	}
+	got := r.join(`SELECT x.session_key || ' ' || count(*) FROM scores s JOIN sessions x ON x.id = s.subject_id GROUP BY x.session_key`)
+	if got != "raw1 7" {
+		t.Errorf("scores per session = %q, want only raw1 7", got)
 	}
 }
 
