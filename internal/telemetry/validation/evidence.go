@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"path"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/CorneeldH/lighthouse/internal/telemetry"
@@ -16,15 +17,33 @@ import (
 type Evidence struct {
 	Title   string // subject of the merge commit
 	Merge   telemetry.Commit
-	Related []telemetry.Commit   // window commits that share a directory with the merge
+	Shared  []telemetry.Commit   // window commits that share a file with the merge
+	Nearby  []telemetry.Commit   // window commits that share only a directory
 	Others  []telemetry.Commit   // the other window commits
 	Issues  []telemetry.BugIssue // issues of the window that mention the PR, any label
 	Reopens []telemetry.Reopen   // of the issue of the PR, in the window
 }
 
-// SharesFile reports whether c touches a file of the merge.
-func (e Evidence) SharesFile(c telemetry.Commit) bool {
-	return sharesAny(c.Files, e.Merge.Files, func(f string) string { return f })
+// fragmentDir holds the changelog fragments. Every PR adds one, so it relates
+// no commit to another.
+const fragmentDir = "changelog.d/"
+
+// SharedFiles are the files that c and the merge both touch, changelog
+// fragments left out.
+func (e Evidence) SharedFiles(c telemetry.Commit) []string {
+	merged := e.mergeFiles()
+	var out []string
+	for _, f := range c.Files {
+		if slices.Contains(merged, f) {
+			out = append(out, f)
+		}
+	}
+	return out
+}
+
+// mergeFiles are the files of the merge, changelog fragments left out.
+func (e Evidence) mergeFiles() []string {
+	return slices.DeleteFunc(slices.Clone(e.Merge.Files), func(f string) bool { return strings.HasPrefix(f, fragmentDir) })
 }
 
 // Gather reads the evidence of pr, which merged at mergedAt and closed issue (0
@@ -62,28 +81,21 @@ func Gather(ctx context.Context, src telemetry.RecoverySource, pr, issue int, me
 	return e, nil
 }
 
-// split sorts the window commits by whether they share a directory with the
-// merge.
+// split sorts the window commits by what they share with the merge.
 func (e *Evidence) split(commits []telemetry.Commit) {
+	dirs := map[string]bool{}
+	for _, f := range e.mergeFiles() {
+		dirs[path.Dir(f)] = true
+	}
+	nearby := func(f string) bool { return !strings.HasPrefix(f, fragmentDir) && dirs[path.Dir(f)] }
 	for _, c := range commits {
-		if sharesAny(c.Files, e.Merge.Files, path.Dir) {
-			e.Related = append(e.Related, c)
-		} else {
+		switch {
+		case len(e.SharedFiles(c)) > 0:
+			e.Shared = append(e.Shared, c)
+		case slices.ContainsFunc(c.Files, nearby):
+			e.Nearby = append(e.Nearby, c)
+		default:
 			e.Others = append(e.Others, c)
 		}
 	}
-}
-
-// sharesAny reports whether a and b have a file in common under key.
-func sharesAny(a, b []string, key func(string) string) bool {
-	keys := make(map[string]bool, len(b))
-	for _, f := range b {
-		keys[key(f)] = true
-	}
-	for _, f := range a {
-		if keys[key(f)] {
-			return true
-		}
-	}
-	return false
 }

@@ -210,19 +210,29 @@ De heuristiek *Recovered* ([telemetry-ui.md](telemetry-ui.md)) telt herstel na e
 
 - **Weging.** Een half-om-halfsteekproef is niet de populatie. Elke gelabelde PR telt daarom voor de populatie van zijn groep gedeeld door het aantal gelabelde PR's van die groep. Cohens kappa wordt over die gewogen 2x2-tabel berekend.
 - **Onzekerheid.** Een 95%-percentielbootstrap: 2000 trekkingen met teruglegging binnen elke groep, met de seed van de steekproef. Trekkingen zonder gedefinieerde kappa vallen weg.
-- **Oordeel**, tegen de drempel 0,6: ondergrens minstens 0,6 is `sufficient`; bovengrens onder 0,6 is `low`; anders `undecided`, met een schatting van het aantal extra labels. Ligt kappa precies op de drempel, dan volgt er geen aantal. Geven heuristiek en beoordelaar alle PR's hetzelfde ene oordeel, dan is kappa niet te berekenen en is het oordeel `undefined`.
+- **Oordeel**, tegen de drempel 0,6: ondergrens minstens 0,6 is `sufficient`; bovengrens onder 0,6 is `low`; anders `undecided`, met een schatting van het aantal extra labels (*N*, over beide groepen samen; zie [Opdrachten](#opdrachten)). Ligt kappa precies op de drempel, dan volgt er geen aantal. Geven heuristiek en beoordelaar alle PR's hetzelfde ene oordeel, dan is kappa niet te berekenen en is het oordeel `undefined`.
 
-Zolang niet elke PR van de steekproef een label heeft, is het oordeel `not_validated`. `report` toont dan alleen de voortgang, zodat de beoordelaar de uitkomst van de heuristiek niet leert kennen. Het tabblad toont *niet gevalideerd*, ook bij een volledig gelabelde steekproef met een ongedefinieerde kappa.
+Zolang niet elke PR van de steekproef een label heeft, is het oordeel `not_validated`. `report` toont dan alleen de voortgang, zodat de beoordelaar de uitkomst van de heuristiek niet leert kennen. Bij een volledig gelabelde steekproef met een ongedefinieerde kappa eindigt `report` met `<repo>: kappa niet te berekenen (30/30)`. Het tabblad toont *niet gevalideerd*, ook bij een volledig gelabelde steekproef met een ongedefinieerde kappa.
 
 ### Opdrachten
 
-Meet eerst het herstel (`lighthouse measure-recovery --repo-dir <pad> --days 90`), daarna:
+Meet eerst het herstel, daarna de drie stappen:
+
+```sh
+lighthouse measure-recovery --repo-dir <pad> --days 90 >/dev/null
+```
+
+De uitvoer gaat weg omdat `measure-recovery` per PR afdrukt of de heuristiek haar `recovered` noemt; wie dat leest, beoordeelt niet meer blind. Fouten komen op stderr en blijven zichtbaar. Open om dezelfde reden de trajecten van deze repo's op het Telemetry-tabblad niet zolang het labelen niet klaar is.
 
 1. `lighthouse telemetry recovery sample --repo-dir <pad>` trekt de steekproef en drukt alleen aantallen af (`--per-class`, standaard 15; `--seed`, standaard 829).
-2. `lighthouse telemetry recovery label --repo-dir <pad>` vraagt per PR een label. Het werkt alleen in een terminal. Het toont wat er in het venster gebeurde, niet wat de heuristiek vond. Elk antwoord wordt direct bewaard; een volgende run gaat verder waar deze stopte.
+2. `lighthouse telemetry recovery label --repo-dir <pad>` vraagt per PR zonder label een label; gelabelde PR's slaat het over. Het werkt alleen in een terminal. Het toont wat er in het venster gebeurde, niet wat de heuristiek vond: van de commits alleen die een bestand met de merge delen, met die bestandsnamen. De andere commits, ook die alleen een map delen, toont `m`. Bestanden onder `changelog.d/` tellen daarbij niet mee, want elke PR voegt er een toe. Elk antwoord wordt direct bewaard en herhaald als `PR #<n>: <label>`; een volgende run gaat verder waar deze stopte. Kan het bewijs van een PR niet gelezen worden, dan meldt het de fout en gaat het door met de volgende.
+
+   Een fout label corrigeer je met `label --repo-dir <pad> --pr <n>`: dat beoordeelt die ene PR van de steekproef opnieuw, en het nieuwste label telt.
 3. `lighthouse telemetry recovery report` drukt per repo tellingen, kappa met interval, oordeel, soorten en routes af, zonder PR-nummers of titels (`--json` voor JSON).
 
 Alle drie kennen `--sample` (standaard `829`) en `--db`.
+
+Is het oordeel `undecided` met *about N extra labels*, trek dan bij met `sample --per-class <15 + N/2>` (N/2 naar boven afgerond; 15 is de vorige `--per-class`) en label de nieuwe PR's. Een groep groeit niet verder dan haar gemeten PR's die uiterlijk op de peildatum gemerged zijn; is een groep op, dan komen er minder dan N bij.
 
 ### Grenzen
 

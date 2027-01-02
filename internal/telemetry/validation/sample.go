@@ -100,7 +100,7 @@ func closedRecoveries(ctx context.Context, tx *sql.Tx, repo string) ([]PR, error
 func create(ctx context.Context, tx *sql.Tx, repo, name string, seed int64, now time.Time, population []PR) (Sample, error) {
 	if len(population) == 0 {
 		return Sample{}, fmt.Errorf("validation: %s has no measured PR whose recovery window has ended; "+
-			"run lighthouse measure-recovery --repo-dir <path> --days 90", repo)
+			"run lighthouse measure-recovery --repo-dir <path> --days 90 >/dev/null", repo)
 	}
 	s := Sample{Repo: repo, Name: name, Seed: seed, DrawnAt: now}
 	for _, p := range population {

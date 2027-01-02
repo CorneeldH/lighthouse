@@ -102,7 +102,8 @@ func newRecoverySampleCommand(env measureRecoveryEnv) *cobra.Command {
 		Long: "Draw, from the PRs of the repo whose recovery window has ended, the same number with and\n" +
 			"without a repair by the heuristic, and store them in lighthouse.db. A stored sample is only\n" +
 			"topped up: it keeps its PRs and its seed. The output gives counts, never which PR is in\n" +
-			"which group. Run lighthouse measure-recovery first.\n\n" +
+			"which group. Run lighthouse measure-recovery with >/dev/null first: its output names the\n" +
+			"recovered PRs.\n\n" +
 			"Exit: 0 drawn | 1 nothing measured, or a config or database error | 2 wrong usage.",
 	}
 	addRepoDirFlag(cmd, &o)
@@ -137,23 +138,30 @@ func newRecoverySampleCommand(env measureRecoveryEnv) *cobra.Command {
 // newRecoveryLabelCommand is `lighthouse telemetry recovery label`.
 func newRecoveryLabelCommand(env measureRecoveryEnv) *cobra.Command {
 	var o recoveryOpts
+	var pr int
 	cmd := &cobra.Command{
-		Example:     "  lighthouse telemetry recovery label --repo-dir .",
+		Example:     "  lighthouse telemetry recovery label --repo-dir .\n  lighthouse telemetry recovery label --repo-dir . --pr 12",
 		Annotations: agentNotes(annJSON, "an interactive session: a human judges each PR at a terminal", annStdin, "prompt"),
-		Use:         "label [--repo-dir <path>] [--sample <name>] [--db <path>]",
+		Use:         "label [--repo-dir <path>] [--pr N] [--sample <name>] [--db <path>]",
 		Short:       "Judge the sampled PRs by hand",
 		Long: "Show for each sampled PR without a human label what happened within 7 days after its\n" +
 			"merge, and ask for a label: none, fix, revert or reopen. Each answer is stored at once, so\n" +
-			"a later run goes on where this one stopped. The clone is fetched first.\n\n" +
+			"a later run goes on where this one stopped. --pr judges one sampled PR again; the newest\n" +
+			"label counts. A PR whose evidence cannot be read is reported and passed over. The clone\n" +
+			"is fetched first.\n\n" +
 			"Exit: 0 done or stopped | 1 no terminal, no sample, or a config, git, forge or database\n" +
 			"error | 2 wrong usage.",
 	}
 	addRepoDirFlag(cmd, &o)
+	cmd.Flags().IntVar(&pr, "pr", 0, "judge this sampled PR, also when it has a label")
 	return recoveryLeaf(cmd, &o, func(cmd *cobra.Command) error {
+		if cmd.Flags().Changed("pr") && pr < 1 {
+			return usageErr(fmt.Errorf("argument --pr: %d is below 1", pr))
+		}
 		if !prompt.IsTerminal(cmd.InOrStdin()) {
 			return errors.New("label needs a terminal: a human judges these")
 		}
-		return runRecoveryLabel(cmd.Context(), env, o, cmd.InOrStdin(), cmd.OutOrStdout())
+		return runRecoveryLabel(cmd.Context(), env, o, pr, cmd.InOrStdin(), cmd.OutOrStdout())
 	})
 }
 
@@ -175,7 +183,9 @@ type labeller struct {
 	out    io.Writer
 }
 
-func runRecoveryLabel(ctx context.Context, env measureRecoveryEnv, o recoveryOpts, in io.Reader, out io.Writer) error {
+// runRecoveryLabel asks for the labels of the sample; pr is the one PR to judge
+// again, 0 for every PR without a label.
+func runRecoveryLabel(ctx context.Context, env measureRecoveryEnv, o recoveryOpts, pr int, in io.Reader, out io.Writer) error {
 	repo, st, err := o.open(ctx)
 	if err != nil {
 		return err
@@ -187,6 +197,9 @@ func runRecoveryLabel(ctx context.Context, env measureRecoveryEnv, o recoveryOpt
 	}
 	if err != nil {
 		return err
+	}
+	if pr != 0 && !slices.ContainsFunc(sample.PRs, func(p validation.PR) bool { return p.PR == pr }) {
+		return fmt.Errorf("PR #%d is not in sample %q of %s", pr, sample.Name, sample.Repo)
 	}
 	f, err := env.open(ctx, repo)
 	if err != nil {
@@ -206,17 +219,17 @@ func runRecoveryLabel(ctx context.Context, env measureRecoveryEnv, o recoveryOpt
 		url:    "https://" + host + "/" + repo.Slug + "/pull/",
 		in:     prompt.NewReader(in), out: out,
 	}
-	return l.run(ctx)
+	return l.run(ctx, pr)
 }
 
-// run goes through the unlabelled PRs in draw order until the rater stops.
-func (l labeller) run(ctx context.Context) error {
-	done, err := validation.Labels(ctx, l.db, l.sample.Repo, telemetry.AnnotatorHuman)
+// run goes through PR only, or else through the unlabelled PRs, in draw order
+// until the rater stops.
+func (l labeller) run(ctx context.Context, only int) error {
+	labelled, err := l.labelled(ctx)
 	if err != nil {
 		return err
 	}
-	unlabelled := func(p validation.PR) bool { _, ok := done[p.PR]; return !ok }
-	if !slices.ContainsFunc(l.sample.PRs, unlabelled) {
+	if only == 0 && len(labelled) == len(l.sample.PRs) {
 		_, err := fmt.Fprintf(l.out, "all %d PRs are labelled\n", len(l.sample.PRs))
 		return err
 	}
@@ -224,33 +237,75 @@ func (l labeller) run(ctx context.Context) error {
 		return err
 	}
 	for i, p := range l.sample.PRs {
-		if !unlabelled(p) {
+		if !toJudge(p.PR, only, labelled) {
 			continue
 		}
-		if quit, err := l.judge(ctx, i+1, p); quit || err != nil {
+		stored, quit, err := l.judge(ctx, i+1, p)
+		if err != nil {
 			return err
 		}
+		if stored {
+			labelled[p.PR] = true
+		}
+		if quit {
+			break
+		}
 	}
-	return nil
+	_, err = fmt.Fprintf(l.out, "%d/%d labelled\n", len(labelled), len(l.sample.PRs))
+	return err
 }
 
-// judge shows PR number i of the sample, asks for its label and stores it; quit
-// is true when the rater stops.
-func (l labeller) judge(ctx context.Context, i int, p validation.PR) (quit bool, err error) {
+// toJudge reports whether this run asks about pr: only when that is set, or
+// else every PR without a label.
+func toJudge(pr, only int, labelled map[int]bool) bool {
+	if only != 0 {
+		return pr == only
+	}
+	return !labelled[pr]
+}
+
+// labelled are the sampled PRs that have a human label.
+func (l labeller) labelled(ctx context.Context) (map[int]bool, error) {
+	done, err := validation.Labels(ctx, l.db, l.sample.Repo, telemetry.AnnotatorHuman)
+	if err != nil {
+		return nil, err
+	}
+	out := map[int]bool{}
+	for _, p := range l.sample.PRs {
+		if _, ok := done[p.PR]; ok {
+			out[p.PR] = true
+		}
+	}
+	return out, nil
+}
+
+// judge shows PR number i of the sample, asks for its label and stores it;
+// stored is true when it did, quit when the rater stops. A PR whose evidence
+// cannot be read is reported and passed over, unless ctx is done.
+func (l labeller) judge(ctx context.Context, i int, p validation.PR) (stored, quit bool, err error) {
+	link := l.url + strconv.Itoa(p.PR)
 	evidence, err := l.gather(ctx, p)
 	if err != nil {
-		return false, err
+		if ctx.Err() != nil {
+			return false, false, err
+		}
+		_, err = fmt.Fprintf(l.out, "\n[%d/%d] PR #%d %s: %v\n", i, len(l.sample.PRs), p.PR, link, err)
+		return false, false, err
 	}
-	head := fmt.Sprintf("\n[%d/%d] PR #%d %s%d\n", i, len(l.sample.PRs), p.PR, l.url, p.PR)
+	head := fmt.Sprintf("\n[%d/%d] PR #%d %s\n", i, len(l.sample.PRs), p.PR, link)
 	if _, err := io.WriteString(l.out, head+evidenceText(evidence)); err != nil {
-		return false, err
+		return false, false, err
 	}
 	kind, quit := l.ask(evidence)
 	if quit || kind == "" {
-		return quit, nil
+		return false, quit, nil
 	}
-	return false, validation.RecordLabel(ctx, l.db, l.sample.Repo, l.sample.Name, p.PR, kind,
-		telemetry.AnnotatorHuman, l.env.Now())
+	if err := validation.RecordLabel(ctx, l.db, l.sample.Repo, l.sample.Name, p.PR, kind,
+		telemetry.AnnotatorHuman, l.env.Now()); err != nil {
+		return false, false, err
+	}
+	_, err = fmt.Fprintf(l.out, "PR #%d: %s\n", p.PR, kind)
+	return true, false, err
 }
 
 func (l labeller) gather(ctx context.Context, p validation.PR) (validation.Evidence, error) {
@@ -276,7 +331,7 @@ func (l labeller) ask(e validation.Evidence) (kind validation.Kind, quit bool) {
 		case answer == "s":
 			return "", false
 		case answer == "m":
-			_, _ = io.WriteString(l.out, "other commits:\n"+commitLines(e, e.Others))
+			_, _ = io.WriteString(l.out, "other commits:\n"+commitLines(slices.Concat(e.Nearby, e.Others), nil))
 		case recoveryAnswers[answer] != "":
 			return recoveryAnswers[answer], false
 		}
@@ -290,7 +345,7 @@ func evidenceText(e validation.Evidence) string {
 	for _, f := range e.Merge.Files {
 		b.WriteString("  " + f + "\n")
 	}
-	b.WriteString("related commits (* shares a file):\n" + commitLines(e, e.Related))
+	b.WriteString("commits that share a file [shared files]:\n" + commitLines(e.Shared, e.SharedFiles))
 	b.WriteString("issues that mention the PR:\n")
 	for _, is := range e.Issues {
 		fmt.Fprintf(&b, "  %s #%d %s\n", is.CreatedAt.UTC().Format(time.DateOnly), is.Number, is.Title)
@@ -303,18 +358,21 @@ func evidenceText(e validation.Evidence) string {
 		}
 		fmt.Fprintf(&b, "  %s, closed before by %s\n", r.At.UTC().Format(time.DateOnly), closer)
 	}
-	fmt.Fprintf(&b, "other commits in the window: %d\n", len(e.Others))
+	fmt.Fprintf(&b, "other commits in the window: %d (m lists them; %d share only a directory)\n",
+		len(e.Nearby)+len(e.Others), len(e.Nearby))
 	return b.String()
 }
 
-func commitLines(e validation.Evidence, commits []telemetry.Commit) string {
+// commitLines is one line per commit, with behind it the files that shared
+// gives for it; shared may be nil.
+func commitLines(commits []telemetry.Commit, shared func(telemetry.Commit) []string) string {
 	var b strings.Builder
 	for _, c := range commits {
-		mark := " "
-		if e.SharesFile(c) {
-			mark = "*"
+		fmt.Fprintf(&b, "  %s %.7s %s", c.At.UTC().Format(time.DateOnly), c.SHA, c.Subject)
+		if shared != nil {
+			fmt.Fprintf(&b, " [%s]", strings.Join(shared(c), ", "))
 		}
-		fmt.Fprintf(&b, "  %s %s %.7s %s\n", mark, c.At.UTC().Format(time.DateOnly), c.SHA, c.Subject)
+		b.WriteString("\n")
 	}
 	return b.String()
 }
@@ -370,7 +428,8 @@ func reportText(r validation.Report) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "%s (sample %s): %d/%d labelled\n", r.Repo, r.Sample, r.Labeled, r.Total)
 	if !r.Validated {
-		return b.String() + notValidatedLine(r)
+		fmt.Fprintf(&b, "%s: niet gevalideerd (%d/%d)\n", r.Repo, r.Labeled, r.Total)
+		return b.String()
 	}
 	fmt.Fprintf(&b, "raw       %s\nweighted  %s\n", cellsText(r.Counts), cellsText(r.Weighted))
 	fmt.Fprintf(&b, "verdict: %s", r.Verdict)
@@ -386,15 +445,11 @@ func reportText(r validation.Report) string {
 		fmt.Fprintf(&b, "route %s: %s\n", route, cellsText(r.Routes[route]))
 	}
 	if r.Kappa == nil {
-		b.WriteString(notValidatedLine(r))
+		fmt.Fprintf(&b, "%s: kappa niet te berekenen (%d/%d)\n", r.Repo, r.Labeled, r.Total)
 	} else {
 		fmt.Fprintf(&b, "%s: kappa %.2f (95%% %.2f–%.2f), %s\n", r.Repo, *r.Kappa, *r.Low, *r.High, r.Date)
 	}
 	return b.String()
-}
-
-func notValidatedLine(r validation.Report) string {
-	return fmt.Sprintf("%s: niet gevalideerd (%d/%d)\n", r.Repo, r.Labeled, r.Total)
 }
 
 func cellsText(c validation.Cells) string {

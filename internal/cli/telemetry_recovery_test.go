@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -27,7 +28,8 @@ import (
 
 type rvRig struct {
 	*recoverytest.Rig
-	t *testing.T
+	t   *testing.T
+	now time.Time
 }
 
 var rvNow = recoverytest.Merge8.Add(30 * 24 * time.Hour)
@@ -36,7 +38,7 @@ var rvNow = recoverytest.Merge8.Add(30 * 24 * time.Hour)
 // must not leak into the report).
 func newRVRig(t *testing.T) *rvRig {
 	t.Helper()
-	r := &rvRig{Rig: recoverytest.NewRig(t), t: t}
+	r := &rvRig{Rig: recoverytest.NewRig(t), t: t, now: rvNow}
 	recoverytest.Git(t, r.Clone, nil, "pull", "-q", "origin", "main")
 	merge9 := recoverytest.Merge8.Add(24 * time.Hour)
 	if err := os.WriteFile(filepath.Join(r.Clone, "c.txt"), []byte("c\n"), 0o600); err != nil {
@@ -68,7 +70,7 @@ func newRVRig(t *testing.T) *rvRig {
 func (r *rvRig) env() measureRecoveryEnv {
 	return measureRecoveryEnv{
 		Getenv: func(string) string { return "" },
-		Now:    func() time.Time { return rvNow },
+		Now:    func() time.Time { return r.now },
 		Open:   func(context.Context, repoconfig.Repo) (recovery.Forge, error) { return r.Fake, nil },
 	}
 }
@@ -159,7 +161,7 @@ func TestRecoveryLabelShowsTheEvidenceAndHidesHeuristic(t *testing.T) {
 	out := r.ok("s\ns\ns\n", "label")
 	for _, want := range []string{
 		"did something wrong or broke something", "revert > reopen > fix",
-		"feat(a): maak a (#7)", "  a.txt\n", "fix(a): herstel a", "  * ", "#20 kapot na #7",
+		"feat(a): maak a (#7)", "  a.txt\n", "fix(a): herstel a [a.txt]\n", "#20 kapot na #7",
 		"other commits in the window: ", "n)one f)ix r)evert o)pened-again m)ore s)kip q)uit > ",
 	} {
 		if !strings.Contains(out, want) {
@@ -286,5 +288,122 @@ func TestRecoveryLabelSaysWhenAllAreLabelled(t *testing.T) {
 	r.ok("n\nn\nn\n", "label")
 	if got, want := r.ok("", "label"), "all 3 PRs are labelled\n"; got != want {
 		t.Errorf("out = %q, want %q", got, want)
+	}
+}
+
+func TestRecoveryLabelShowsOnlyCommitsThatShareAFileUntilM(t *testing.T) {
+	r := newRVRig(t).sampled()
+	terminal(t)
+	out := r.ok("m\nq\n", "label", "--pr", "7")
+	before, after, ok := strings.Cut(out, "other commits:\n")
+	if !ok {
+		t.Fatalf("m lists nothing:\n%s", out)
+	}
+	if want := "other commits in the window: 1 (m lists them; 1 share only a directory)\n"; !strings.Contains(before, want) {
+		t.Errorf("out lacks %q:\n%s", want, before)
+	}
+	if subject := "feat(b): maak b (#8)"; strings.Contains(before, subject) || !strings.Contains(after, subject) {
+		t.Errorf("%q must show after m only:\n%s", subject, out)
+	}
+}
+
+func TestRecoveryLabelPRJudgesOnePRAgain(t *testing.T) {
+	r := newRVRig(t).sampled()
+	terminal(t)
+	if out := r.ok("f\n", "label", "--pr", "7"); !strings.Contains(out, "PR #7: fix\n") {
+		t.Errorf("the answer is not echoed:\n%s", out)
+	}
+	r.now = rvNow.Add(time.Hour)
+	out := r.ok("n\n", "label", "--pr", "7")
+	if !strings.Contains(out, "PR #7: none\n") || strings.Contains(out, "PR #8 https") || strings.Contains(out, "PR #9 https") {
+		t.Errorf("--pr 7 must judge #7 only:\n%s", out)
+	}
+	if !strings.HasSuffix(out, "1/3 labelled\n") {
+		t.Errorf("out does not end in the count:\n%s", out)
+	}
+	if got := r.Text(`SELECT label FROM scores WHERE name = 'recovered.label' ORDER BY recorded_at DESC, id DESC LIMIT 1`); got != "none" {
+		t.Errorf("newest label = %q, want none", got)
+	}
+	if report := r.ok("", "report"); !strings.Contains(report, "1/3 labelled") {
+		t.Errorf("the correction counts twice:\n%s", report)
+	}
+}
+
+func TestRecoveryLabelPRRefusesAnUnsampledPR(t *testing.T) {
+	r := newRVRig(t).sampled()
+	terminal(t)
+	code, _, errOut := r.run("f\n", "label", "--pr", "99")
+	if code != 1 || !strings.Contains(errOut, "PR #99 is not in sample") {
+		t.Errorf("exit %d, stderr %q", code, errOut)
+	}
+	if code, _, _ := r.run("f\n", "label", "--pr", "0"); code != 2 {
+		t.Errorf("--pr 0: exit %d, want 2", code)
+	}
+	if n := r.Count(rvScores); n != 0 {
+		t.Errorf("scores = %d, want 0", n)
+	}
+}
+
+func TestRecoveryLabelEndsWithTheCountAfterSkips(t *testing.T) {
+	r := newRVRig(t).sampled()
+	terminal(t)
+	if out := r.ok("s\nn\ns\n", "label"); !strings.HasSuffix(out, "> 1/3 labelled\n") {
+		t.Errorf("out does not end in the count:\n%s", out)
+	}
+}
+
+// brokenReopens fails the reopenings of issue 3, that of PR #7.
+type brokenReopens struct {
+	*recoverytest.Forge
+	onFail func()
+}
+
+func (f brokenReopens) Reopens(ctx context.Context, issue int) ([]forge.Reopen, error) {
+	if issue == 3 {
+		f.onFail()
+		return nil, errors.New("forge says no")
+	}
+	return f.Forge.Reopens(ctx, issue)
+}
+
+func TestRecoveryLabelPassesOverAPRWithoutEvidence(t *testing.T) {
+	r := newRVRig(t).sampled()
+	terminal(t)
+	env := r.env()
+	env.Open = func(context.Context, repoconfig.Repo) (recovery.Forge, error) {
+		return brokenReopens{Forge: r.Fake, onFail: func() {}}, nil
+	}
+	code, out, errOut := execRecovery(t, env, "n\nn\n", "telemetry", "recovery", "label", "--repo-dir", r.Clone, "--db", r.DB)
+	if code != 0 {
+		t.Fatalf("exit %d, stderr %q", code, errOut)
+	}
+	for _, want := range []string{"PR #7 https://github.com/o/r/pull/7: ", "forge says no", "PR #8: none\n", "PR #9: none\n", "2/3 labelled\n"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("out lacks %q:\n%s", want, out)
+		}
+	}
+}
+
+func TestRecoveryLabelStopsOnACancelledContext(t *testing.T) {
+	r := newRVRig(t).sampled()
+	terminal(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	env := r.env()
+	env.Open = func(context.Context, repoconfig.Repo) (recovery.Forge, error) {
+		return brokenReopens{Forge: r.Fake, onFail: cancel}, nil
+	}
+	var out bytes.Buffer
+	err := runRecoveryLabel(ctx, env, recoveryOpts{repoDir: r.Clone, db: r.DB, sample: validation.DefaultSample},
+		7, strings.NewReader("n\n"), &out)
+	if err == nil || !strings.Contains(err.Error(), "forge says no") {
+		t.Errorf("err = %v, want the evidence error; out:\n%s", err, out.String())
+	}
+}
+
+func TestReportTextOfAnUndefinedKappa(t *testing.T) {
+	got := reportText(validation.Report{Repo: "o/r", Sample: "829", Total: 30, Labeled: 30, Validated: true, Verdict: "undefined"})
+	if !strings.HasSuffix(got, "\no/r: kappa niet te berekenen (30/30)\n") || strings.Contains(got, "niet gevalideerd") {
+		t.Errorf("report = %q", got)
 	}
 }

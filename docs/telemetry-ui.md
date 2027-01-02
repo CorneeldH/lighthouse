@@ -50,8 +50,9 @@ volle filter geldt voor Components en Trajectories; Timeline en Coverage nemen a
   boven 0, tellen mee; `n` is hun aantal.
 
   Boven de blokken staat per repo (het repofilter geldt) of *Recovered* tegen handlabels getoetst
-  is: `Recovered (<repo>): κ 0.68, <datum>` of `Recovered (<repo>): niet gevalideerd`. Zonder repo
-  staat er `Recovered: niet gevalideerd`. Definitie, steekproef en grenzen staan in
+  is: `Recovered (<repo>): κ 0.68, <datum>` of `Recovered (<repo>): niet gevalideerd`. Staat er
+  (onder het repofilter) geen repo in de data, dan staat er `Recovered: niet gevalideerd`. Het
+  tabblad leest alleen de steekproef `829`. Definitie, steekproef en grenzen staan in
   [scores.md](scores.md#de-score-recoveredlabel-829).
 
   Validatie: niet gevalideerd.
