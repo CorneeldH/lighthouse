@@ -749,6 +749,10 @@ en = "Guiding policy"
 nl = "Bewust niet"
 en = "Deliberately not"
 
+[column]
+nl = "Kolom"
+en = "Column"
+
 # Strategy document
 [strategy_diagnosis]
 nl = "Diagnose"
@@ -761,6 +765,10 @@ en = "For whom"
 [strategy_roadmap]
 nl = "Roadmap"
 en = "Roadmap"
+
+[strategy_open]
+nl = "Bewust open"
+en = "Deliberately open"
 
 # Tenets document
 [tenet_over]
