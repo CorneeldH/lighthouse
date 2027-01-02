@@ -189,7 +189,7 @@ SHA. A manual merge by a person bypasses it.
   is set (no test yet).
 - Go packages are listed with `GOOS=linux go list -tags e2e`, so the output is the same on every
   platform and `e2e/` is seen, `internal/architecture/repo_test.go:TestLoadPackagesE2ETag`.
-- A doc is at most 100 lines (system doc) or 300 (area doc; `core` 400), and every Go package and
+- A doc is at most 100 lines (system doc) or 300 (area doc; `core` 400), the finding says to shorten or split it, the local test gate runs the check, and every Go package and
   skill belongs to one area, `internal/architecture/check_test.go:TestCheckTooLong`,
   `TestCheckTooLongCore` and `TestCheckUnitOwnedTwice`.
 - An invariant bullet carries a test reference or the literal `(no test yet)`; a reference to a
