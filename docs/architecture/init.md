@@ -14,7 +14,9 @@ packages:
   - internal/labels
   - internal/localinstall
   - internal/manifest
+  - internal/otelenv
   - internal/packs
+  - internal/policy
   - internal/projectconfig
   - internal/reconcile
   - internal/settings
@@ -41,7 +43,9 @@ skills:
 | [internal/labels](../../internal/labels) | Package labels creates the labels of the taxonomy file on the forge (GitHub or GitLab), or prints the commands that would. |
 | [internal/localinstall](../../internal/localinstall) | Package localinstall knows the files of a local install (`lighthouse init --local`, #1065): lighthouse keeps git status clean there, so it writes the hook registrations and the instruction blocks to the files Claude Code reads but git does not track. |
 | [internal/manifest](../../internal/manifest) | Package manifest reads and writes .lighthouse/manifest.toml, the source of truth for what `lighthouse init` installed (spec, Versiemarker en manifest). |
+| [internal/otelenv](../../internal/otelenv) | Package otelenv holds the pure logic of the OTel block that init writes: the environment of the user settings, the one every contributor of a repo shares, and the merge of the user's own resource attributes. |
 | [internal/packs](../../internal/packs) | Package packs turns a package directory into units: the files, the managed block in AGENTS.md and the hook registrations that `lighthouse init` installs. |
+| [internal/policy](../../internal/policy) | Package policy resolves a policy source (a git repository plus a path in it) pinned to a commit ref. |
 | [internal/projectconfig](../../internal/projectconfig) | Package projectconfig fills in lighthouse.toml without rewriting it (spec, init punt 2). |
 | [internal/reconcile](../../internal/reconcile) | Package reconcile decides, per unit, what `lighthouse init` does with it: compare the desired content (the package), the current content (the repo) and the hash recorded in the manifest. |
 | [internal/settings](../../internal/settings) | Package settings merges the hook registrations of the lighthouse packages into .claude/settings.json (spec, init punt 5), and the "language" that follows from the language of the project. |
@@ -68,6 +72,8 @@ uses (`lighthouse.toml`, `host.toml`).
 `--upgrade` rewrites a `[test_gate] command` that is exactly `uv run pytest -q` to
 `python3 .lighthouse/scripts/gate_python.py -- uv run pytest -q` when `gate_python.py` is installed
 (`rewriteGateDefault`, `internal/initcmd/gatecommand.go`); any other command stays literal.
+
+`internal/policy` resolves `[policy] source` and `ref`: a git repository plus path (`github:owner/repo[/path]`, `file:///dir[#path]`, `<url-or-absolute-dir>[#path]`; a relative path, a leading `-` and `<helper>::` are refused) and a full commit sha, fetched per sha into `<state>/lighthouse/policy/<sha>-<hash8>/` and checked for a `policy.toml` with `format = 1`. `ref` moves only on purpose: an interactive `--upgrade` proposes it, `--policy-update` does it, `--yes` alone never. See [policy.md](../policy.md).
 
 ## Main flows
 
@@ -102,21 +108,17 @@ uses (`lighthouse.toml`, `host.toml`).
   `.lighthouse/manifest.toml` with the binary version, and the error has four branches: equal, and
   `dev` or any version that is not a release tag (not comparable), count as no skew, so the key is a
   typo (`<file>: unknown key <key>`); a repo older than the binary is a typo too; only a repo
-  newer than the binary gives the one version message, `lighthouse self-update`. Tables that
-  another reader owns (`controller`, `experiment`, `map`, `pins`, `schedule`, `vuln_scan`) are skipped by
-  `config.Load`; of those only `controller.triage`, `schedule`, `experiment` and `map` are checked by their
-  own strict reader, so `controller` (the rest), `pins` and `vuln_scan` are not strictly checked yet
-  (known follow-up). The free-form tables (`components`, the option tables) are not checked.
+  newer than the binary gives the one version message, `lighthouse self-update`. Tables another reader owns
+  (`controller`, `experiment`, `map`, `pins`, `schedule`, `vuln_scan`) are skipped by `config.Load`; only
+  `controller.triage`, `schedule`, `experiment` and `map` have their own strict reader, so `controller` (the rest),
+  `pins` and `vuln_scan` are not strictly checked yet (known follow-up). The free-form tables (`components`, the option tables) are not checked.
   `config.RemovedKeys` lists the keys that left the schema; a key with a `Hint` names its own cleanup
   route, any other is removed by `init --upgrade` (`projectconfig.RemoveKeys`), which reports each key.
   `init` reads with `config.LoadTolerant`, so a repo with a stale key can still be upgraded.
-- **agentsview.** `internal/agentsview` pings agentsview (`GET /api/ping`) and is the Session API client of `telemetry collect` for Codex and OpenCode (#793, [telemetry-bronnen](../telemetry-bronnen.md)).
-  The first init offers it through `offerAgentsview` (default `http://127.0.0.1:8080`, or
-  `--agentsview-url`) and writes `[agentsview]` plus `[dispatch] transcript_url` into `host.toml`;
-  a no writes `enabled = false`. `init --upgrade` asks nothing, at most one note naming the two lines.
-- **OTel-collector.** `offerOtelCollector` (`internal/initcmd/otelcollector.go`) follows `offerAgentsview`: one question without an `[otel_collector]` table (a no writes `enabled = false`, an empty answer nothing). A yes writes the table, `[telemetry] otel_dir`, `otelcol.yaml` (0600, `internal/otelcollector`) and the systemd user unit; it only shows the enable command and the `settings.json` line, never a header value. `--yes` forwards nothing, `--upgrade` only notes. See [install](../install.md#otel-collector-en-fan-out).
-- **Audit after install.** `internal/agentaudit` inventories the agentic configuration and reports
-  overlap; the first init runs it (`COULD NOT CHECK` for `plugin:superpowers` without its marketplace).
+- **agentsview.** `internal/agentsview` pings agentsview (`GET /api/ping`) and is the Session API client of `telemetry collect` for Codex and OpenCode (#793, [telemetry-bronnen](../telemetry-bronnen.md)), and reads the health grade and friction counts of a closed session as score records (#832, [scores](../scores.md#de-scores-agentsview-832)). The first init offers it through `offerAgentsview` (default `http://127.0.0.1:8080`, or `--agentsview-url`) and writes `[agentsview]` plus `[dispatch] transcript_url` into `host.toml`; a no writes `enabled = false`. `init --upgrade` asks nothing, at most one note naming the two lines.
+- **OTel-collector.** `offerOtelCollector` (`internal/initcmd/otelcollector.go`) follows `offerAgentsview`: one question without an `[otel_collector]` table (a no writes `enabled = false`, an empty answer nothing). A yes writes the table, `[telemetry] otel_dir`, `otelcol.yaml` (0600, `internal/otelcollector`) and the systemd user unit; it shows the enable command and the `settings.json` line (`showOtelHints`, also when the environment block below is on), never a header value. `--yes` forwards nothing, `--upgrade` only notes. See [install](../install.md#otel-collector-en-fan-out).
+- **OTel environment.** `offerOtelEnv` (`internal/initcmd/otelenv.go`) runs in `finishOffers` after `offerOtelCollector`, not in `planSettings`: it needs the answer about the collector, the `forward` decision and the user's `host.toml`, none of which exist while the settings plan is built, and it must not make the content of a tracked file depend on who runs init. It does nothing without an enabled `[otel_collector]`. Claude Code ignores the telemetry keys in project and local settings (only off values apply), so the keys are split over three files: `otelenv.UserEnv` (the six harness-ignored keys) goes to the user settings (`CLAUDE_CONFIG_DIR` or `~/.claude`, `userTarget`), `otelenv.SharedEnv` (`OTEL_RESOURCE_ATTRIBUTES` with `lighthouse.repo=<repo>`, identical for everyone) to `.claude/settings.json`, and the merged personal attributes of the user to the personal settings file (`settings.local.json`), only when git ignores it. The user file is shared by all the user's repos, so it is written only after an interactive `y` (`claudeEnvChosen`) or with stored `claude_env = true`; `--yes` never writes it and only notes what is missing, `--upgrade` asks nothing, adds no key and maintains it only for `claude_env = true`. A differing value is never overwritten: `kept:` shows current and wanted (userinfo redacted, header values never printed). Every key written gets a fingerprint in `[otel_blocks]` of `created.toml`, the user keys as `user:settings.json#NAME` (no home path, file not in `created.Files`); a user record counts only where this user's file still holds the fingerprint, and a record of a personal file absent from the checkout is a colleague's and stays. `uninstall` (`revertOtelBlocks`, `planUserOtel`) removes project keys that still match their fingerprint and user keys only with a match and `claude_env = true` (`userOptedIn`), prints an all-repos note, never deletes the user file and keeps the rest with `kept:`. `--yes` never accepts the forward suggestion. Codex skips `otel` in project-local config, so nothing is written for it. See [install](../install.md#omgeving-voor-interactieve-sessies).
+- **Audit after install.** `internal/agentaudit` inventories the agentic configuration and reports overlap; the first init runs it (`COULD NOT CHECK` for `plugin:superpowers` without its marketplace).
 - **Levels.** `internal/initcmd/levels.go` resolves `level` plus the `[components]` overrides into
   `.lighthouse/components.toml`, a file unit of the `core` pack. A component set to `off` is not
   installed and the hooks only read that file; `init --upgrade --level <name>` switches. The
@@ -135,18 +137,12 @@ uses (`lighthouse.toml`, `host.toml`).
   and reports them. An existing seeded file is reported as `<kind>: <path> present`, the direction
   documents as one line (`direction: 3 documents present`); `[init] dependabot = false` declines
   the seeding, also over an existing file, `internal/initcmd/dependabot_test.go:TestInitDependabotOffLeavesExistingFile`,
-  `internal/initcmd/direction_test.go:TestUpgradeNoChangesIsQuiet`.
+  `internal/initcmd/direction_test.go:TestUpgradeNoChangesIsQuiet`. `--upgrade` never edits an existing strategy: one that lacks the *deliberately open* heading gets one line, `direction: <path> lacks ## <heading>; see docs/richting.md`.
 - **Sensitive-refs seed.** With `sensitive-refs` named `on` in `[components]` (off at every level), init seeds `.sensitive-refs.toml` once like `.gitleaks.toml` (an existing file is the project's), keeps the `sensitive-refs` call in the pre-push block (`secretscan.Render`) and installs the workflow, `internal/initcmd/prepushhook_test.go`.
-- **Glossary template.** On the levels where the component `glossary` is on (`standard`, `strict`;
-  off on `light`) init seeds `pack/core/templates/glossary.md` at `[paths] glossary`. The template
-  is `Pack.GlossaryTemplate`, not a manifest unit: a unit would conflict on every `--upgrade` once
-  the file is filled in. An existing file is the project's, never overwritten, also not with
-  `--force`. The sha256 of what init wrote goes to `seeds` in `.lighthouse/created.toml`;
-  uninstall removes the file only while it still has that content, else it reports `kept:`. A repo
-  with its glossary elsewhere also gets the default file on `init --upgrade`, unless it sets
-  `[paths] glossary` or turns the component off. The core block of
-  `AGENTS.md` points agents at `lighthouse config paths.glossary` (this repo:
-  [woordenlijst.md](../woordenlijst.md)).
+- **Glossary template.** On `standard` and `strict` (component `glossary`; off on `light`) init seeds `pack/core/templates/glossary.md` at `[paths] glossary`. It is
+  `Pack.GlossaryTemplate`, not a manifest unit: a unit would conflict on every `--upgrade` once the file is filled in. An existing file is the project's, never overwritten, not even with `--force`.
+  The sha256 goes to `seeds` in `.lighthouse/created.toml`; uninstall removes the file only while it has that content, else it reports `kept:`. A repo with its glossary elsewhere also gets the
+  default file on `init --upgrade`, unless it sets `[paths] glossary` or turns the component off. The core block of `AGENTS.md` points agents at `lighthouse config paths.glossary` (here [woordenlijst.md](../woordenlijst.md)).
 - **Imports baseline.** A first init records the undeclared imports of the language packs (not node) in the imports-baseline file, so the gates skip pre-init debt; a failing checker never changes the exit code. [levels.md](../levels.md#the-imports-gate-and-its-baseline).
 - **Checks after writing.** Init runs the agent audit (first init or `--audit`),
   `lighthouse check-hooks` and the lint check; they write to stderr and never change the exit code, also when `check-hooks` gives 3,
@@ -286,6 +282,9 @@ uses (`lighthouse.toml`, `host.toml`).
 - CodeQL as an advanced workflow unit: init turns on default setup, so there is no workflow to bump.
 - Dependabot alerts and the other security settings on a private repo: the local scanner per language pack is the one source there, and dependency review and CodeQL need Advanced Security.
 - Installing every component and reading its stand at runtime: `off` means not installed, while the shell hooks of the language packs only know `off` and `on`.
+- An own CLI around the binary to fetch the policy: `init` owns the git calls and the cache already.
+- Guessing the policy from the git remote: a remote names no policy repo; the user or `host.toml` gives the source.
+- An environment variable for the policy source: invisible in the repo; `[policy]` is committed and reviewable.
 - A tick that opens the upgrade PR itself: that would skip the checks of `/lighthouse-upgrade`.
 - An upgrade skill that fetches a tag or installs a binary itself: a binary only comes from `lighthouse self-update`.
 

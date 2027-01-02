@@ -26,6 +26,10 @@ type Snapshot struct {
 	// ScheduledPRs are the PRs of the branch of each open scheduled run, by branch: a scheduled
 	// run has no board item to carry them.
 	ScheduledPRs map[string][]forge.PR `json:"scheduled_prs,omitempty"`
+	// AutoPRs are the open PRs no run made (Pre.AutoPRs), by number: the candidates of merge-auto.
+	// AutoPRComments are the trusted comments of each of them that could merge, by number.
+	AutoPRs        []forge.PR        `json:"auto_prs,omitempty"`
+	AutoPRComments map[int][]Comment `json:"auto_pr_comments,omitempty"`
 }
 
 // Item is one board item of the repo that Prepare keeps: Controller, On hold, To do with an own

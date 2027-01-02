@@ -1193,3 +1193,39 @@ func TestDemoVideoVoiceHasNoDefault(t *testing.T) {
 		t.Errorf("Lookup(demo_video.voice) = %v, %v; want Corneel A", v, err)
 	}
 }
+
+const policySHA = "0123456789abcdef0123456789abcdef01234567"
+
+func TestParsePolicyTable(t *testing.T) {
+	src := "[policy]\nsource = \"github:acme/policy\"\nref = \"" + policySHA + "\"\n"
+	if _, err := Parse([]byte(src), "lighthouse.toml"); err != nil {
+		t.Fatal(err)
+	}
+	for _, key := range []string{"policy.source", "policy.ref"} {
+		if !IsKnownKey(key) {
+			t.Errorf("IsKnownKey(%s) = false", key)
+		}
+	}
+}
+
+func TestParsePolicyRefMustBeSHA(t *testing.T) {
+	for _, ref := range []string{"main", "ABCDEF0123456789abcdef0123456789abcdef01", "abc123"} {
+		src := "[policy]\nsource = \"github:acme/policy\"\nref = \"" + ref + "\"\n"
+		_, err := Parse([]byte(src), "lighthouse.toml")
+		if err == nil || !strings.Contains(err.Error(), "policy.ref") {
+			t.Errorf("ref %q: err = %v, want one naming policy.ref", ref, err)
+		}
+	}
+}
+
+// A policy counts only with source and ref both; one of them alone leaves the layer off.
+func TestParsePolicyHalfIsNotAnError(t *testing.T) {
+	for _, src := range []string{
+		"[policy]\nsource = \"github:acme/policy\"\n",
+		"[policy]\nref = \"" + policySHA + "\"\n",
+	} {
+		if _, err := Parse([]byte(src), "lighthouse.toml"); err != nil {
+			t.Errorf("%q: %v", src, err)
+		}
+	}
+}

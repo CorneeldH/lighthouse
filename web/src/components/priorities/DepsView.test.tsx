@@ -1,4 +1,6 @@
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import type { ComponentProps } from 'react'
+import { parseQuery } from '@/lib/searchMatch'
 import { afterEach, describe, expect, it } from 'vitest'
 import type { Issue, Repo, Run } from '@/api/lighthouse'
 import { buildGraph, milestoneKey } from '@/lib/priorities/derive'
@@ -13,6 +15,7 @@ const iss = (number: number, by: Array<[string, number]> = [], extra: Partial<Is
   title: `title-${number}`,
   url: `https://forge/${number}`,
   status: 'To do',
+  label_names: [],
   labels: [],
   open_question: false,
   open_pr: false,
@@ -22,7 +25,7 @@ const iss = (number: number, by: Array<[string, number]> = [], extra: Partial<Is
   blocked_by: by.length ? by.map(([repo, issue]) => ({ repo, issue })) : null,
   ...extra,
 })
-const repo = (slug: string, issues: Issue[]): Repo => ({ slug, issues, milestones: [] })
+const repo = (slug: string, issues: Issue[]): Repo => ({ search_url: '', slug, issues, milestones: [] })
 
 function view(
   repos: Repo[],
@@ -35,6 +38,7 @@ function view(
   const nodes = [...graph.nodes.values()].filter((n) => selected.includes(n.repo))
   const colors = assignColors(
     nodes.flatMap((n) => (n.milestone ? [{ repo: n.repo, number: n.milestone.number }] : [])),
+    repos.map((r) => r.slug),
   )
   const sel = new Set(selected)
   const result = render(
@@ -626,5 +630,57 @@ describe('DepsView', () => {
     // #1 has a relation (so it is not "loose") but the dependent is hidden: node, no arrow.
     expect(screen.getByTestId(`node-${A}#1`)).toBeTruthy()
     expect(container.querySelectorAll('path[data-from]')).toHaveLength(0)
+  })
+})
+
+describe('DepsView search', () => {
+  // #1 and #5 carry the label ui; #5 is active, the rest to do.
+  const REPOS = [repo(A, [iss(1, [], { label_names: ['ui'] }), iss(2, [[A, 1]]), iss(3, [[A, 1]]), iss(4, [[A, 2], [A, 3]]), iss(5, [], { status: 'In progress', label_names: ['ui'] })])]
+  const render2 = (props: Partial<ComponentProps<typeof DepsView>>) => {
+    const graph = buildGraph(REPOS, [])
+    return render(<DepsView graph={graph} repos={REPOS} selected={new Set([A])} colors={new Map()} {...props} />)
+  }
+  const lit = () => [1, 2, 3, 4, 5].filter((k) => node(`${A}#${k}`).getAttribute('data-dimmed') === 'false')
+
+  it('lights the issues the term finds and dims the rest', () => {
+    render2({ search: parseQuery('title-2') })
+    expect(lit()).toEqual([2])
+  })
+
+  it('finds on a label and on a number', () => {
+    render2({ search: parseQuery('UI') })
+    expect(lit()).toEqual([1, 5])
+    cleanup()
+    render2({ search: parseQuery('#4') })
+    expect(lit()).toEqual([4])
+  })
+
+  it('lights only what both the legend choice and the term keep', () => {
+    render2({ search: parseQuery('ui'), highlight: 'ready' })
+    expect(lit()).toEqual([1])
+  })
+
+  it('lets a pointed-at chain go before the term', () => {
+    render2({ search: parseQuery('title-5') })
+    fireEvent.mouseEnter(node(`${A}#2`))
+    expect(lit()).toEqual([1, 2, 4])
+    fireEvent.mouseLeave(node(`${A}#2`))
+    expect(lit()).toEqual([5])
+  })
+
+  it('opens Blocked external while forced, with the button off, and gives back its own fold after', () => {
+    const repos = [repo(A, [iss(1, [], BLOCKED_EXT)])]
+    const graph = buildGraph(repos, [])
+    const at = (forceOpen: boolean) => (
+      <DepsView graph={graph} repos={repos} selected={new Set([A])} colors={new Map()} forceOpen={{ backlog: false, blockedExternal: forceOpen }} />
+    )
+    const { rerender } = render(at(true))
+    expect(extButton().getAttribute('aria-expanded')).toBe('true')
+    expect((extButton() as HTMLButtonElement).disabled).toBe(true)
+    expect(ext(`${A}#1`)).toBeTruthy()
+    rerender(at(false))
+    expect(extButton().getAttribute('aria-expanded')).toBe('false')
+    expect((extButton() as HTMLButtonElement).disabled).toBe(false)
+    expect(screen.queryByTestId(`blocked-external-${A}#1`)).toBeNull()
   })
 })

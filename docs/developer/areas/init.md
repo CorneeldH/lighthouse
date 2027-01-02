@@ -1,5 +1,7 @@
 # Area: init
 
+*Kolom: intent*
+
 ## Crux
 
 Installeren en upgraden zonder iets van de gebruiker kapot te maken. `lighthouse init` schrijft in

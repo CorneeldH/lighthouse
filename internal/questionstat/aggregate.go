@@ -14,10 +14,13 @@ const (
 	OutcomeOwnText          Outcome = "own_text"
 	OutcomeNoRecommendation Outcome = "no_recommendation"
 	OutcomeNoAnswer         Outcome = "no_answer"
+	// OutcomeAgentAnswer: the answer comes recognisably from an agent; it is no choice of a human
+	// and counts in no total.
+	OutcomeAgentAnswer Outcome = "agent_answer"
 )
 
 // Outcomes lists every Outcome in a fixed order, for rendering.
-var Outcomes = []Outcome{OutcomeRecommended, OutcomeOtherOption, OutcomeOwnText, OutcomeNoRecommendation, OutcomeNoAnswer}
+var Outcomes = []Outcome{OutcomeRecommended, OutcomeOtherOption, OutcomeOwnText, OutcomeNoRecommendation, OutcomeNoAnswer, OutcomeAgentAnswer}
 
 // Verdict says whether the data support a decision right by default for a kind.
 type Verdict string
@@ -119,6 +122,9 @@ func knownKind(k Kind) Kind {
 }
 
 func outcomeOf(it Item) Outcome {
+	if it.ByAgent {
+		return OutcomeAgentAnswer
+	}
 	if len(it.Recommended) == 0 {
 		return OutcomeNoRecommendation
 	}

@@ -1,9 +1,12 @@
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { QueryClientProvider } from '@tanstack/react-query'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { newQueryClient } from '@/lib/queries'
 import type { Highlight } from '@/lib/priorities/highlight'
 import type { Issue, Milestone, Repo, Run } from '@/api/lighthouse'
 import { buildGraph, type MilestoneRow } from '@/lib/priorities/derive'
 import { assignColors } from '@/lib/priorities/palette'
+import { parseQuery } from '@/lib/searchMatch'
 import { MilestonesView } from './MilestonesView'
 import type { ViewProps } from './types'
 
@@ -23,6 +26,11 @@ beforeEach(() => {
       }
       disconnect() {}
     },
+  )
+  // The client double of the suggestions panel: the backlog has no judgment, and no request reaches a server.
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(() => Promise.resolve(new Response(JSON.stringify({ repo: '', generated_at: '', running: false, last_error: '', suggestions: {} }), { status: 200 }))),
   )
   vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
     const w = this.getAttribute('data-testid') === 'bar' ? barWidth : 0
@@ -46,6 +54,7 @@ const iss = (
   title: `title-${number}`,
   url: `https://forge/${number}`,
   status: 'To do',
+  label_names: [],
   labels: [],
   open_question: false,
   open_pr: false,
@@ -65,7 +74,7 @@ const ms = (number: number, done: number, open: number, description = ''): Miles
   url: `u-m${number}`,
   closed: [],
 })
-const repo = (slug: string, issues: Issue[], milestones: Milestone[]): Repo => ({ slug, issues, milestones })
+const repo = (slug: string, issues: Issue[], milestones: Milestone[]): Repo => ({ search_url: '', slug, issues, milestones })
 
 function view(repos: Repo[], selected: string[] = [A], runs: Run[] = [], highlight: Highlight | null = null, extra: Partial<ViewProps> = {}) {
   const graph = buildGraph(repos, runs)
@@ -73,8 +82,13 @@ function view(repos: Repo[], selected: string[] = [A], runs: Run[] = [], highlig
     repos
       .filter((r) => selected.includes(r.slug))
       .flatMap((r) => (r.milestones ?? []).map((m) => ({ repo: r.slug, number: m.number }))),
+    repos.map((r) => r.slug),
   )
-  return render(<MilestonesView graph={graph} repos={repos} selected={new Set(selected)} colors={colors} highlight={highlight} {...extra} />)
+  return render(
+    <QueryClientProvider client={newQueryClient()}>
+      <MilestonesView graph={graph} repos={repos} selected={new Set(selected)} colors={colors} highlight={highlight} {...extra} />
+    </QueryClientProvider>,
+  )
 }
 const row = (key: string) => screen.getByTestId(`ms-${key}`)
 const blocks = (key: string) => within(row(key)).getAllByTestId('block')
@@ -455,7 +469,11 @@ describe('MilestonesView', () => {
     ]
     const graph = buildGraph(rs, [])
     const colors = new Map([[`${A}#m1`, 'rgb(1, 2, 3)']])
-    render(<MilestonesView graph={graph} repos={rs} selected={new Set([A])} colors={colors} />)
+    render(
+      <QueryClientProvider client={newQueryClient()}>
+        <MilestonesView graph={graph} repos={rs} selected={new Set([A])} colors={colors} />
+      </QueryClientProvider>,
+    )
     expect(screen.queryByTestId('ms-a/y#m1')).toBeNull()
     expect(within(row(`${A}#m1`)).getByTestId('swatch').getAttribute('style')).toContain('rgb(1, 2, 3)')
     expect(screen.getByTestId('view-milestones')).toBeTruthy()
@@ -517,9 +535,19 @@ describe('MilestonesView', () => {
       view([repo(A, [iss(7, null)], [])], [A], [], null, { backlogOpen: false, order: 'priority' })
       expect(backlog().getAllByTestId('block')).toHaveLength(1)
       expect(backlog().getByText('Open issues')).toBeTruthy()
-      expect(backlog().queryByRole('button')).toBeNull()
+      expect(backlog().queryByRole('button', { name: /Backlog/ })).toBeNull()
+      expect(backlog().getByRole('button', { name: 'Judge now' })).toBeTruthy()
       expect(screen.queryByText('No open milestones.')).toBeNull()
       expect(screen.queryByRole('heading', { name: 'No priority yet' })).toBeNull()
+    })
+
+    it('gives each repo in view with a backlog its own suggestions panel, and none while folded', () => {
+      const rs = [repo('b/y', [iss(7, null)], []), repo(A, [iss(8, null)], []), repo('c/z', [iss(9, 1)], [ms(1, 0, 1)])]
+      view(rs, [A, 'b/y', 'c/z'], [], null, { backlogOpen: true })
+      expect(screen.getAllByRole('region', { name: /^Suggestions/ }).map((p) => p.getAttribute('aria-label'))).toEqual(['Suggestions · b/y', 'Suggestions · a/x'])
+      cleanup()
+      view([repo(A, [iss(7, null), iss(1, 1)], [ms(1, 0, 1)])], [A], [], null, { backlogOpen: false })
+      expect(screen.queryByRole('region', { name: /^Suggestions/ })).toBeNull()
     })
 
     it('has no row when every open issue has a milestone', () => {
@@ -662,5 +690,82 @@ describe('MilestonesView', () => {
       expect(within(row(`${B}#m7`)).getByTestId('place').textContent).toBe('1')
       expect(order()).toEqual([`ms-${B}#m7`, `ms-${A}#m2`, `ms-${A}#m1`, `ms-${A}#m3`, `ms-${A}#m4`])
     })
+  })
+})
+
+describe('MilestonesView search', () => {
+  // M1: #1 to do, #2 to do with label ui, #5 active with label ui, closed #6 "done-six"; #8 of M2
+  // blocks #1, so it is an outside blocker of M1. #3 and #7 have no milestone.
+  const REPOS = [
+    repo(
+      A,
+      [
+        iss(1, 1, [[A, 8]]),
+        iss(2, 1, [], { label_names: ['ui'] }),
+        iss(5, 1, [], { status: 'In progress', label_names: ['ui'] }),
+        iss(8, 2),
+        iss(3, null),
+        iss(7, null),
+      ],
+      [{ ...ms(1, 1, 3), closed: [{ number: 6, title: 'done-six', url: 'u6' }] }, ms(2, 0, 1)],
+    ),
+  ]
+  const show = (q: string, highlight: Highlight | null = null, extra: Partial<ViewProps> = {}) =>
+    view(REPOS, [A], [], highlight, { search: parseQuery(q), backlogOpen: true, ...extra })
+  const bar = () => within(row(`${A}#m1`)).getByTestId('bar')
+  const order = () => within(bar()).getAllByTestId('block').map((b) => (b.getAttribute('title') ?? '').split(' ')[0])
+  const lit = () =>
+    within(bar())
+      .getAllByTestId('block')
+      .filter((b) => b.getAttribute('data-dimmed') === 'false')
+      .map((b) => (b.getAttribute('title') ?? '').split(' ')[0])
+  const backlogNrs = () => within(screen.getByTestId('backlog')).getAllByTestId('block').map((b) => b.textContent)
+
+  it('lights the blocks the term finds, dims the rest and keeps every block in its place', () => {
+    show('')
+    const before = order()
+    expect(lit()).toEqual(before)
+    cleanup()
+    show('title-2')
+    expect(order()).toEqual(before)
+    expect(lit()).toEqual(['2'])
+  })
+
+  it('finds a closed block on its number and on its title', () => {
+    show('6')
+    expect(lit()).toEqual(['6'])
+    cleanup()
+    show('SIX')
+    expect(lit()).toEqual(['6'])
+  })
+
+  it('lights only what both the legend choice and the term keep', () => {
+    show('ui', 'ready')
+    expect(lit()).toEqual(['2'])
+  })
+
+  it('dims an outside blocker the term does not find', () => {
+    const outside = () => within(row(`${A}#m1`)).getByTestId('outside').getAttribute('data-dimmed')
+    show('title-8')
+    expect(outside()).toBe('false')
+    cleanup()
+    show('title-1')
+    expect(outside()).toBe('true')
+  })
+
+  it('keeps only the backlog blocks the term finds', () => {
+    show('title-7')
+    expect(backlogNrs()).toEqual(['7'])
+  })
+
+  it('opens a folded backlog while forced, with the button off, and asks nothing to store', () => {
+    const onBacklogOpen = vi.fn()
+    show('title-7', null, { backlogOpen: false, onBacklogOpen, forceOpen: { backlog: true, blockedExternal: false } })
+    const button = within(screen.getByTestId('backlog')).getByRole('button', { name: 'Backlog' })
+    expect(button.getAttribute('aria-expanded')).toBe('true')
+    expect((button as HTMLButtonElement).disabled).toBe(true)
+    expect(backlogNrs()).toEqual(['7'])
+    fireEvent.click(button)
+    expect(onBacklogOpen).not.toHaveBeenCalled()
   })
 })

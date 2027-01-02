@@ -2,13 +2,22 @@ package cli
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
+	"errors"
+	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/spf13/cobra"
+
+	"github.com/CorneeldH/lighthouse/internal/coconut"
+	"github.com/CorneeldH/lighthouse/internal/forge"
 	"github.com/CorneeldH/lighthouse/internal/levellog"
+	"github.com/CorneeldH/lighthouse/internal/store"
 )
 
 func runCoconutAudit(t *testing.T, args ...string) (stdout, stderr string, code int) {
@@ -19,6 +28,184 @@ func runCoconutAudit(t *testing.T, args ...string) (stdout, stderr string, code 
 	code = execute(root, &errOut)
 	return out.String(), errOut.String(), code
 }
+
+// runCoconutAuditWith runs the command with open as its forge opener.
+func runCoconutAuditWith(t *testing.T, open func(context.Context, string) (forge.Forge, error), args ...string) (stdout string, code int) {
+	t.Helper()
+	var out, errOut bytes.Buffer
+	root := &cobra.Command{Use: "lighthouse", SilenceUsage: true, SilenceErrors: true}
+	root.SetOut(&out)
+	root.SetErr(&errOut)
+	root.AddCommand(newCoconutAuditCommandWith(open))
+	root.SetArgs(append([]string{"coconut-audit"}, args...))
+	code = execute(root, &errOut)
+	return out.String(), code
+}
+
+// stubAuditForge is a forge that lists no merged PRs.
+type stubAuditForge struct{ forge.Forge }
+
+func (stubAuditForge) MergedPRs(context.Context, time.Time, time.Time) ([]forge.PRSummary, error) {
+	return nil, nil
+}
+func (stubAuditForge) Kind() string { return "gitlab" }
+
+type auditPart struct {
+	Kind string `json:"kind"`
+	Name string `json:"name"`
+	Ran  struct {
+		Value      *int   `json:"value"`
+		Unmeasured string `json:"unmeasured"`
+	} `json:"ran"`
+	Caught struct {
+		Value *int `json:"value"`
+	} `json:"caught"`
+	Note       string `json:"note"`
+	Candidates []struct {
+		PR int `json:"pr"`
+	} `json:"candidates"`
+}
+
+func auditParts(t *testing.T, out string) map[string]auditPart {
+	t.Helper()
+	var rep struct {
+		Parts []auditPart `json:"parts"`
+	}
+	if err := json.Unmarshal([]byte(out), &rep); err != nil {
+		t.Fatalf("not JSON: %v\n%s", err, out)
+	}
+	m := map[string]auditPart{}
+	for _, p := range rep.Parts {
+		m[p.Name] = p
+	}
+	return m
+}
+
+// auditTests is the name of the tests part.
+const auditTests = "tests"
+
+// historyRoot is an installed repo with an origin whose gate runs go to the test state directory.
+func historyRoot(t *testing.T) string {
+	t.Helper()
+	root := levelRepo(t, lightInstalled(), "")
+	if out, err := exec.Command("git", "-C", root, "remote", "add", "origin", "git@github.com:Acme/widgets.git").CombinedOutput(); err != nil {
+		t.Fatalf("git remote add: %v: %s", err, out)
+	}
+	return root
+}
+
+func recordRuns(t *testing.T, root string, red ...bool) {
+	t.Helper()
+	path, err := store.DefaultPath()
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err := store.Open(context.Background(), path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = s.Close() }()
+	for _, r := range red {
+		if err := s.RecordGateRun(context.Background(), coconut.RepoKey(context.Background(), root), "post", r, time.Now()); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// Class: cli-output. At risk: the command not reading the history (tests stay unmeasured), or the
+// reader and writer disagreeing on the repo key.
+func TestCoconutAuditJSONTestsMeasured(t *testing.T) {
+	root := historyRoot(t)
+	recordRuns(t, root, false, true, false, false)
+	p := auditPartsOf(t)[auditTests]
+	if p.Ran.Value == nil || *p.Ran.Value != 4 || p.Caught.Value == nil || *p.Caught.Value != 1 {
+		t.Errorf("tests ran %+v caught %+v, want 4 and 1", p.Ran, p.Caught)
+	}
+	if !strings.Contains(p.Note, "interactive sessions only") {
+		t.Errorf("note %q, want interactive sessions only", p.Note)
+	}
+}
+
+// Class: cli-output. At risk: a missing database failing the command or reading as measured zero.
+func TestCoconutAuditJSONTestsNoHistory(t *testing.T) {
+	historyRoot(t)
+	if got := auditPartsOf(t)[auditTests].Ran.Unmeasured; !strings.Contains(got, "no gate runs recorded yet (recording starts with #1344)") {
+		t.Errorf("reason %q", got)
+	}
+}
+
+// Class: cli-output. At risk: the sections not marking the missing Codex as the reason, or a
+// forge that is there being reported as no forge.
+func TestCoconutAuditJSONSectionsNoCodex(t *testing.T) {
+	historyRoot(t)
+	bin := t.TempDir() // a PATH with git and without codex
+	gitBin, err := exec.LookPath("git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(gitBin, filepath.Join(bin, "git")); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin)
+	open := func(context.Context, string) (forge.Forge, error) { return stubAuditForge{}, nil }
+	parts := auditPartsWith(t, open)
+	for _, name := range []string{"evidence", "no-issue", "changelog-fragment"} {
+		if got := parts[name].Ran.Unmeasured; got != "codex is not on PATH" {
+			t.Errorf("section %s reason %q, want the Codex reason", name, got)
+		}
+	}
+}
+
+// Class: error path. At risk: the forge-open error swallowed, so "no forge access" hides why.
+func TestCoconutAuditForgeOpenErrorStaysInReason(t *testing.T) {
+	historyRoot(t)
+	open := func(context.Context, string) (forge.Forge, error) { return nil, errors.New("GITHUB_TOKEN is not set") }
+	if got := auditPartsWith(t, open)["evidence"].Ran.Unmeasured; got != "no forge access: GITHUB_TOKEN is not set" {
+		t.Errorf("reason %q", got)
+	}
+}
+
+// Class: cli-output. At risk: the text form dropping ran, the candidate count or the note.
+func TestCoconutAuditTextShowsCandidates(t *testing.T) {
+	rep := coconut.Report{Since: "2026-03-01T00:00:00Z", Parts: []coconut.Part{
+		{Kind: "section", Name: "evidence", Stand: "-", Ran: coconut.Measure{Value: intp(5)}, Caught: coconut.Measure{Value: intp(2)},
+			Candidates: []coconut.Candidate{{PR: 7}, {PR: 9}}, Note: "partial sample: 1 skipped"},
+	}}
+	var out bytes.Buffer
+	writeCoconutText(&out, rep)
+	want := "section  evidence  -  5  2  -  2 candidates  (partial sample: 1 skipped)\n"
+	if !strings.Contains(out.String(), want) {
+		t.Errorf("want line %q in:\n%s", want, out.String())
+	}
+}
+
+// auditJSONArgs are the flags of a JSON run that reads no transcripts.
+func auditJSONArgs(t *testing.T) []string {
+	t.Helper()
+	return []string{"--json", "--transcripts-dir", filepath.Join(t.TempDir(), "absent")}
+}
+
+// auditPartsOf runs the command with the default forge opener and returns its JSON parts.
+func auditPartsOf(t *testing.T) map[string]auditPart {
+	t.Helper()
+	out, _, code := runCoconutAudit(t, auditJSONArgs(t)...)
+	if code != 0 {
+		t.Fatalf("code %d", code)
+	}
+	return auditParts(t, out)
+}
+
+// auditPartsWith runs the command with open as the forge opener and returns its JSON parts.
+func auditPartsWith(t *testing.T, open func(context.Context, string) (forge.Forge, error)) map[string]auditPart {
+	t.Helper()
+	out, code := runCoconutAuditWith(t, open, auditJSONArgs(t)...)
+	if code != 0 {
+		t.Fatalf("code %d", code)
+	}
+	return auditParts(t, out)
+}
+
+func intp(n int) *int { return &n }
 
 // Classification: a cli-output change; the surface is the --json document. It fails when the
 // command prints no JSON, drops parts, drops the fixed section parts or their unmeasured reason,
@@ -56,7 +243,7 @@ func TestCoconutAuditJSON(t *testing.T) {
 	if sections != 3 {
 		t.Errorf("want 3 section parts, got %d:\n%s", sections, out)
 	}
-	for name, want := range map[string]string{"md-link-check": "gate", "skill:fix-pr": "skill", "tests": "test"} {
+	for name, want := range map[string]string{"md-link-check": "gate", "skill:fix-pr": "skill", auditTests: "test"} {
 		if kinds[name] != want {
 			t.Errorf("part %s has kind %q, want %q", name, kinds[name], want)
 		}
@@ -87,11 +274,11 @@ func TestCoconutAuditText(t *testing.T) {
 		t.Fatalf("code %d stderr %q", code, errOut)
 	}
 	for _, want := range []string{
-		"gate  md-link-check  log  1  -",
-		"gate  commit-test-gate  off  not measured  -",
-		"skill  skill:fix-pr  off  not measured  -",
-		"section  evidence  -  not measured  -",
-		"test  tests  -  not measured  -",
+		"gate  md-link-check  log  not measured  1  -",
+		"gate  commit-test-gate  off  not measured  not measured  -",
+		"skill  skill:fix-pr  off  not measured  not measured  -",
+		"section  evidence  -  not measured  not measured  -",
+		"test  tests  -  not measured  not measured  -  (interactive sessions only: commits of controller runs are not recorded)",
 	} {
 		if !strings.Contains(out, want+"\n") {
 			t.Errorf("no line %q in:\n%s", want, out)

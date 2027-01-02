@@ -34,6 +34,8 @@ plans = "p"
 tenets = "t"
 areas = "a"
 strategy = "s"
+taste_strategy = "ts"
+context_strategy = "cs"
 glossary = "g"
 labels = "l"
 search_dirs = ["x", "y z"]
@@ -114,3 +116,7 @@ local = true
 
 [merge]
 ordered_paths = ["db/migrations", "db/seeds"]
+
+[policy]
+source = "github:acme/policy"
+ref = "0123456789abcdef0123456789abcdef01234567"

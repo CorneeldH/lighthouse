@@ -2,6 +2,8 @@ package telemetry
 
 import (
 	"context"
+	"database/sql"
+	"errors"
 	"fmt"
 	"strings"
 )
@@ -55,6 +57,20 @@ func (t *Tx) SetupSource(ctx context.Context, runID, sessionID int64) (string, e
 		return "", fmt.Errorf("telemetry: setup source: %w", err)
 	}
 	return src, nil
+}
+
+// SessionIDByKey is the id of the session (harness, session key) when it belongs to repo, compared
+// without case; found is false when there is no such session, or it belongs to another repo.
+func (t *Tx) SessionIDByKey(ctx context.Context, harness, sessionKey, repo string) (id int64, found bool, err error) {
+	err = t.tx.QueryRowContext(ctx, `SELECT id FROM sessions WHERE harness = ? AND session_key = ?
+		AND repo = ? COLLATE NOCASE`, harness, sessionKey, repo).Scan(&id)
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		return 0, false, nil
+	case err != nil:
+		return 0, false, fmt.Errorf("telemetry: session id by key: %w", err)
+	}
+	return id, true, nil
 }
 
 // SessionOwnedBySource reports whether the session (harness, session key) has at least one usage

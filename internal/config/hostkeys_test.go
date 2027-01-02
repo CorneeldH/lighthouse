@@ -70,3 +70,21 @@ func TestHostKeysCoverLoadHost(t *testing.T) {
 		}
 	}
 }
+
+func TestHostPolicySource(t *testing.T) {
+	body := "[host]\nname = \"box\"\n[policy]\nsource = \"github:acme/policy\"\n"
+	path := writeHostToml(t, body)
+	if _, err := LoadHost(path); err != nil {
+		t.Fatal(err)
+	}
+	got, err := HostPolicySource(path)
+	if err != nil || got != "github:acme/policy" {
+		t.Errorf("HostPolicySource = %q, %v", got, err)
+	}
+	if got, err := HostPolicySource(writeHostToml(t, "[host]\nname = \"box\"\n")); err != nil || got != "" {
+		t.Errorf("without [policy]: %q, %v", got, err)
+	}
+	if got, err := HostPolicySource(filepath.Join(t.TempDir(), "none.toml")); err != nil || got != "" {
+		t.Errorf("missing file: %q, %v", got, err)
+	}
+}

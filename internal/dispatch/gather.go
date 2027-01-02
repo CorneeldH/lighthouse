@@ -85,8 +85,12 @@ type Pre struct {
 	OpenRuns []runs.OpenRun
 	// ScheduledPRs are the PRs of the branch of each open scheduled run, by branch.
 	ScheduledPRs map[string][]forge.PR
-	Stands       map[int64]workplace.Stand // per open run id, set by the caller; missing = not measurable
-	Runs         map[int64]RunState        // per open run id, set by the caller; missing = not measured
+	// AutoPRs are the open PRs no run made (CollectAutoPRs), by number: the candidates of
+	// merge-auto. The caller sets them, only when merge-auto can touch a PR; the fingerprint reads
+	// them.
+	AutoPRs []forge.PR
+	Stands  map[int64]workplace.Stand // per open run id, set by the caller; missing = not measurable
+	Runs    map[int64]RunState        // per open run id, set by the caller; missing = not measured
 	// Markers are the controller markers whose session's last run is in this repo; the
 	// fingerprint and the boundaries of the precheck read them.
 	Markers []park.Marker
@@ -322,15 +326,9 @@ func pushedQuestion(ctx context.Context, f forge.Forge, issue int, trust *Trust)
 	if err != nil {
 		return 0, err
 	}
-	var kept []Comment
-	for _, pc := range all {
-		ok, err := trust.Trusted(ctx, pc.Author)
-		if err != nil {
-			return 0, err
-		}
-		if ok {
-			kept = append(kept, Comment{ID: pc.ID, Author: pc.Author, Body: pc.Body, CreatedAt: pc.CreatedAt, URL: pc.URL})
-		}
+	kept, err := trustedOnly(ctx, all, trust)
+	if err != nil {
+		return 0, err
 	}
 	c := issueCtx{it: Item{Issue: issue, Comments: kept}}
 	q := lastTurn(headers(c.it))
@@ -345,6 +343,22 @@ func pushedQuestion(ctx context.Context, f forge.Forge, issue int, trust *Trust)
 		return 0, err
 	}
 	return q.Comment.ID, nil
+}
+
+// trustedOnly is all without the comments of an author trust does not trust, oldest first; no
+// comment carries a Rocket.
+func trustedOnly(ctx context.Context, all []protocol.Comment, trust *Trust) ([]Comment, error) {
+	var kept []Comment
+	for _, pc := range all {
+		ok, err := trust.Trusted(ctx, pc.Author)
+		if err != nil {
+			return nil, err
+		}
+		if ok {
+			kept = append(kept, Comment{ID: pc.ID, Author: pc.Author, Body: pc.Body, CreatedAt: pc.CreatedAt, URL: pc.URL})
+		}
+	}
+	return kept, nil
 }
 
 // prioWeights is the PrioWeight per issue of pre. The blocker graph is pre.Blockers, the BlockedBy
@@ -576,14 +590,20 @@ func Complete(ctx context.Context, f forge.Forge, pre Pre, trust *Trust, tokenLo
 	if err != nil {
 		return Snapshot{}, err
 	}
+	autoComments, err := autoPRComments(ctx, f, pre, trust)
+	if err != nil {
+		return Snapshot{}, err
+	}
 	return Snapshot{
-		Version:      SnapshotVersion,
-		Repo:         pre.Repo.Slug,
-		TokenLogin:   tokenLogin,
-		GatheredAt:   now.UTC(),
-		Items:        items,
-		OpenRuns:     nonNil(pre.OpenRuns),
-		ScheduledPRs: scheduledPRs,
+		AutoPRs:        slices.Clone(pre.AutoPRs),
+		AutoPRComments: autoComments,
+		Version:        SnapshotVersion,
+		Repo:           pre.Repo.Slug,
+		TokenLogin:     tokenLogin,
+		GatheredAt:     now.UTC(),
+		Items:          items,
+		OpenRuns:       nonNil(pre.OpenRuns),
+		ScheduledPRs:   scheduledPRs,
 	}, nil
 }
 

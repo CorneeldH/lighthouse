@@ -63,6 +63,7 @@ afterEach(() => {
   client?.clear()
   client = undefined
   vi.unstubAllGlobals()
+  window.history.replaceState(null, '', '/')
 })
 
 function renderWith(ui: ReactElement) {
@@ -193,6 +194,36 @@ describe('tabs [UI-16]', () => {
     renderApp('#priorities')
     await screen.findByText(/No repos configured/)
     expectEmptyState(region('Priorities'), { what: /No repos configured/, next: /\[dispatch\] in host\.toml/ })
+  })
+
+  it('Priorities: a term without hits says what is not found and links to the forge search per repo', async () => {
+    window.history.replaceState(null, '', '/?pq=a%26b%20c')
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockImplementation((url: string) =>
+        url.startsWith('/api/priorities')
+          ? reply({
+              repos: [
+                { slug: 'a/x', search_url: 'https://forge/a/x/issues?q={q}', issues: [], milestones: [] },
+                { slug: 'a/y', search_url: '', issues: [], milestones: [] },
+              ],
+              runs: [],
+              sources: [
+                { slug: 'a/x', state: 'ready', refreshing: false },
+                { slug: 'a/y', state: 'ready', refreshing: false },
+              ],
+            })
+          : new Promise<Response>(() => {}),
+      ),
+    )
+    renderApp('#priorities')
+    await screen.findByText(/Nothing found for/)
+    const panel = region('Priorities')
+    expectEmptyState(panel, { what: /Nothing found for "a&b c" in a\/x, a\/y/, next: /Closed issues and repos switched off are not searched/ })
+    const links = within(panel).getAllByRole('link', { name: /on the forge/ })
+    expect(links.map((a) => a.getAttribute('href'))).toEqual(['https://forge/a/x/issues?q=a%26b%20c'])
+    expect(links[0]?.getAttribute('target')).toBe('_blank')
+    expect(links[0]?.getAttribute('rel')).toBe('noopener noreferrer')
   })
 
   it('Priorities: an error names the cause and the next step', async () => {

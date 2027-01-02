@@ -623,6 +623,30 @@
               ]
             },
             {
+              "key": "paths.taste_strategy",
+              "level": "advanced",
+              "required": "no",
+              "about": "The file with the strategy of the taste column, in the shape of the strategy. Never seeded; `lighthouse direction check` checks its headings and IDs when the key is set.",
+              "example": "docs/taste-strategy.md",
+              "readers": [
+                "internal/repoconfig/repoconfig.go",
+                "internal/direction/direction.go",
+                "internal/initcmd/direction.go"
+              ]
+            },
+            {
+              "key": "paths.context_strategy",
+              "level": "advanced",
+              "required": "no",
+              "about": "The file with the strategy of the context column, in the shape of the strategy. Never seeded; `lighthouse direction check` checks its headings and IDs when the key is set.",
+              "example": "docs/context-strategy.md",
+              "readers": [
+                "internal/repoconfig/repoconfig.go",
+                "internal/direction/direction.go",
+                "internal/initcmd/direction.go"
+              ]
+            },
+            {
               "key": "paths.glossary",
               "level": "advanced",
               "required": "no",
@@ -876,6 +900,8 @@
               "readers": [
                 "internal/repoconfig/repoconfig.go",
                 "internal/scheduled/archscan/archscan.go",
+                "internal/scheduled/issuecontradictions/finish.go",
+                "internal/scheduled/issuecontradictions/job.go",
                 "internal/scheduled/mapplanned/corpus.go",
                 "internal/scheduled/mapplanned/mapplanned.go",
                 "internal/scheduled/mapreview/mapreview.go",
@@ -1308,6 +1334,34 @@
               "about": "The paths whose tracked files `sensitive-refs check` scans.",
               "readers": [
                 "internal/cli/sensitive_refs.go"
+              ]
+            }
+          ]
+        },
+        {
+          "table": "policy",
+          "title": "Policy",
+          "about": "A policy repo that pins shared rules for this repo: where it lives and the commit it is pinned to. The layer counts only with both keys; with one of them it stays off.",
+          "keys": [
+            {
+              "key": "policy.source",
+              "level": "advanced",
+              "required": "no",
+              "about": "Where the policy lives: github:owner/name[/path], or a git URL or absolute local path with an optional #path to a directory in it.",
+              "example": "github:acme/policy",
+              "readers": [
+                "internal/initcmd/policy.go"
+              ]
+            },
+            {
+              "key": "policy.ref",
+              "level": "advanced",
+              "required": "no",
+              "about": "The full commit SHA (40 lowercase hex characters) the policy is pinned to.",
+              "example": "0123456789abcdef0123456789abcdef01234567",
+              "readers": [
+                "internal/initcmd/policy.go",
+                "pack/core/skills/upgrade"
               ]
             }
           ]
