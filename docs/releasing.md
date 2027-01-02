@@ -213,8 +213,9 @@ to `main` that touches `docs/site/` deploys the site again with the guide of the
   nothing, and the `github-pages` environment only accepts `main`. Make no new release for this.
   A fix PR that changes the guide on the release branch shows on the site only after that dispatch
   (or after the next release).
-- **`release.yml` was dispatched from a `release/*` ref.** Its `pages` job is then refused by the
-  `github-pages` environment. Dispatch `pages` from `main`.
+- **The site still shows the previous guide after a release.** The `pages` job of `release.yml` runs
+  only when that run tags a release; a rerun of `build.yml` alone, or of `release.yml` for a tag that
+  exists, starts no `pages` run. Dispatch `pages` by hand from `main`.
 - **The guide comes from the tip of `release/vX.Y`, not from the tag.** A guide change on the branch for
   the next patch shows on the site after the next deploy, with the version line of the previous release.
 - **"Latest" is GitHub's rule.** A patch on an older line (say v0.27.5 after v0.28.0) becomes
