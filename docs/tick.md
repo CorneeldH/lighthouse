@@ -2741,6 +2741,26 @@ op een machine die er niet zelf voor koos. Het risico staat in [workplace.md](wo
 permission_mode = "bypassPermissions"   # alleen waar je de grens rond de run vertrouwt
 ```
 
+`model` en `effort` onder `[dispatch.profiles.<naam>]` (#1391) kiezen het model en de effort van elke run op
+dat profiel: issue-runs, onderzoeksruns en geplande runs, bij een start en bij een hervatting. Ze gaan als
+`--model` en `--effort` mee in de drager en gaan boven de `settings.json` van de gebruiker en van de repo.
+Interactieve sessies merken er dus niets van.
+
+```toml
+[dispatch.profiles.devcontainer]
+model = "sonnet"     # een alias van Claude Code, of een volledige id zoals "claude-sonnet-5-6"
+effort = "medium"    # low, medium, high, xhigh of max
+```
+
+- **Zonder de sleutels** geeft lighthouse niets mee en gelden de instellingen van de werkplek. Alleen de
+  native lane krijgt dan `--model sonnet`; een `model` in het profiel gaat daarvoor.
+- **Een alias volgt Claude Code, niet de kalender.** `sonnet` is het nieuwste Sonnet dat de geïnstalleerde
+  versie kent: op 2 januari 2027 was dat `claude-sonnet-5-6` op 2.1.358 en nog `claude-sonnet-5-5` op 2.1.353. Werk
+  Claude Code op de werkplek bij, of zet de volledige id.
+- **Een subagent** met een eigen model in zijn definitie of aanroep houdt dat model.
+- Een ongeldige waarde laat `host.toml` falen met de naam van de sleutel. Op een profiel met `node` zijn beide
+  sleutels een fout: een run op een andere node krijgt ze niet.
+
 ## Volgorde van paden bij de merge
 
 Twee PR's kunnen elk een bestand met een volgnummer toevoegen, bijvoorbeeld een databasemigratie
