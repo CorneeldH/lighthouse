@@ -88,8 +88,23 @@
   --on-human-pill: light-dark(#FFFFFF, #FFFFFF);
   --human-pill-shade: light-dark(#000000, #000000);
 
-  /* Data: series in charts and the milestone bar, never UI surfaces. Blue, orange, green, pink,
-     full and then lighter; after eight the series repeats. Ratio on surface. */
+  /* Milestones: 4 families (blue, orange, green, pink) x 3 tints (full, middle, light), the colours
+     of the milestone bar and the needs action pill. --ms-<family>-<tint>; ratio on surface. */
+  --ms-1-1: light-dark(#2F54C8, #7F9EF5); /* 5.25 / 7.09 */
+  --ms-1-2: light-dark(#4563CF, #9DB5F8); /* 4.30 / 9.09 */
+  --ms-1-3: light-dark(#5B76D4, #B4C6FA); /* 3.40 / 10.84 */
+  --ms-2-1: light-dark(#C2541F, #F08A5D); /* 3.70 / 7.43 */
+  --ms-2-2: light-dark(#C65F2D, #F5A07A); /* 3.34 / 8.91 */
+  --ms-2-3: light-dark(#C9683A, #F7B79A); /* 3.06 / 10.67 */
+  --ms-3-1: light-dark(#12795E, #3FBF98); /* 4.32 / 7.97 */
+  --ms-3-2: light-dark(#22876B, #6ACDB0); /* 3.57 / 9.60 */
+  --ms-3-3: light-dark(#2E8F74, #8ED9BF); /* 3.20 / 11.22 */
+  --ms-4-1: light-dark(#C2336F, #F07AAE); /* 4.24 / 7.08 */
+  --ms-4-2: light-dark(#C7487F, #F394BF); /* 3.63 / 8.57 */
+  --ms-4-3: light-dark(#CB5A88, #F6B0CF); /* 3.16 / 10.52 */
+
+  /* Data: the other series (charts, TimelineView), never UI surfaces; the milestones use --ms-*.
+     Blue, orange, green, pink, full and then lighter; after eight the series repeats. Ratio on surface. */
   --data-1: light-dark(#2F54C8, #7F9EF5); /* 5.25 / 7.09 */
   --data-2: light-dark(#C2541F, #F08A5D); /* 3.70 / 7.43 */
   --data-3: light-dark(#12795E, #3FBF98); /* 4.32 / 7.97 */
