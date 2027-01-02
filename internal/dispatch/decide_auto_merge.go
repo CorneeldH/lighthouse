@@ -7,8 +7,9 @@ import (
 
 const (
 	// KindMergeAuto carries the decision Decision on automatic PR PR at HeadSHA (of kind AutoKind,
-	// on Branch): apply measures the head again, posts the 🤖 Decision on the PR, stores it in
-	// pr_decisions and, for a yes, squash-merges PR on HeadSHA. A no merges nothing. No run, no issue.
+	// on Branch): apply measures the head again; a yes squash-merges PR on HeadSHA, a no merges
+	// nothing; a final outcome (a no, a merge, a refused merge) is posted as the 🤖 Decision on the
+	// PR and stored in pr_decisions (applier.mergeAuto). No run, no issue.
 	KindMergeAuto Kind = "merge_auto"
 	// KindAutoPRQuestion posts the merge-auto Question (Decision, the asked record) about automatic
 	// PR PR on HeadSHA on the PR itself; the answer is read from the PR's comments (AutoPRAnswer).
@@ -72,8 +73,8 @@ func autoPRAction(in Input, repo RepoInput, pr forge.PR) (Action, bool) {
 // ready reports whether tick may decide on the PR now, with the requirements of mergeReady that
 // hold without a run: [decisions] readable, the PR open, no draft, mergeable and green on its
 // measured head, without an open roborev review, a brake that is not paused, a widening the tick
-// could measure, and no decision stored for this head yet (a head decided once, yes or no, is
-// never decided again).
+// could measure, and no decision stored for this head yet (a stored no, merge or refused merge
+// spends the head; a yes whose merge did not finish is not stored and comes again).
 func (c autoCtx) ready() bool {
 	_, spent := c.repo.PRDecisions[PRKey{PR: c.pr.Number, Head: c.pr.HeadSHA}]
 	return c.repo.DecisionsErr == "" && MergeCandidate(c.pr) && c.pr.Roborev != forge.RoborevOpen &&

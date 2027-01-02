@@ -2,7 +2,9 @@ package dispatch
 
 import (
 	"context"
+	"errors"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/CorneeldH/lighthouse/internal/decision"
@@ -373,4 +375,85 @@ func viewOf(a Action) autoView {
 		v.Decision = *a.Decision
 	}
 	return v
+}
+
+// autoRuleYes is the KindMergeAuto Decide plans for a green release PR under decider rule.
+func autoRuleYes(t *testing.T) Action {
+	t.Helper()
+	return onlyAuto(t, autoInput(autoGreen(autoCIBot, autoRelRef), autoKind(decision.KindRelease, decision.KindRule)))
+}
+
+// applyAutoErr is applyAuto with MergePR failing with mergeErr; the Apply error is returned, not fatal.
+func applyAutoErr(t *testing.T, h *harness, af *autoForge, a Action, mergeErr error) (Result, error) {
+	t.Helper()
+	af.mergeErr = mergeErr
+	return Apply(context.Background(), h.env, []Action{a})
+}
+
+// A yes whose merge fails transiently posts and stores nothing, so the next tick plans it again
+// and its merge posts the Decision once. Red when the Decision is posted or the head spent before
+// the merge went through.
+func TestAutoPRYesTransientMergeErrorRetries(t *testing.T) {
+	m := autoRuleYes(t)
+	h, af := newAutoHarness(t, autoHead)
+	if _, err := applyAutoErr(t, h, af, m, errors.New("status 502")); err == nil || !strings.Contains(err.Error(), "merge: status 502") {
+		t.Fatalf("Apply: %v, want the merge error", err)
+	}
+	if _, ok := storedAt(t, h); ok || len(af.changeBodies) != 0 {
+		t.Fatalf("after a 502: stored %v, posts %q; want neither", ok, af.changeBodies)
+	}
+	if _, err := applyAutoErr(t, h, af, autoRuleYes(t), nil); err != nil {
+		t.Fatalf("retry: %v", err)
+	}
+	if _, ok := storedAt(t, h); !ok || len(af.changeBodies) != 1 || len(af.merges) != 2 {
+		t.Errorf("after the retry: stored %v, posts %q, merges %q; want one Decision after the second merge", ok, af.changeBodies, af.merges)
+	}
+}
+
+// A yes whose merge the forge reports as moved (head or base) is a deferral that names both and
+// spends nothing. Red when ErrHeadMoved spends the head or says only "head moved".
+func TestAutoPRYesHeadMovedOnMergeRetries(t *testing.T) {
+	h, af := newAutoHarness(t, autoHead)
+	res, err := applyAutoErr(t, h, af, autoRuleYes(t), forge.ErrHeadMoved)
+	if err != nil {
+		t.Fatalf("Apply: %v", err)
+	}
+	if want := []string{"o/r PR #41: merge-auto of PR #41 skipped: head or base moved"}; !reflect.DeepEqual(res.Deferred, want) {
+		t.Errorf("Deferred = %q, want %q", res.Deferred, want)
+	}
+	if _, ok := storedAt(t, h); ok || len(af.changeBodies) != 0 {
+		t.Errorf("stored %v, posts %q; want neither", ok, af.changeBodies)
+	}
+}
+
+// A yes whose merge the forge refuses spends the head, as a refused own merge does: the Decision
+// is posted and stored, and Decide plans nothing more on that head. Red when a refusal is retried.
+func TestAutoPRYesMergeRefusedSpendsHead(t *testing.T) {
+	h, af := newAutoHarness(t, autoHead)
+	if _, err := applyAutoErr(t, h, af, autoRuleYes(t), &forge.MergeRefused{Message: "Required status check is expected"}); err != nil {
+		t.Fatalf("Apply: %v", err)
+	}
+	stored, ok := storedAt(t, h)
+	if !ok || len(af.changeBodies) != 1 {
+		t.Fatalf("stored %v, posts %q; want the Decision posted and stored", ok, af.changeBodies)
+	}
+	in := autoInput(autoGreen(autoCIBot, autoRelRef), autoKind(decision.KindRelease, decision.KindRule))
+	in.Repos[0].PRDecisions = map[PRKey]store.PRDecision{{PR: autoNum, Head: autoHead}: stored}
+	noAuto(t, "refused head", in)
+}
+
+// A human no takes no [merge] ordered_paths claim: a later PR that touches those paths still
+// merges in the same tick. Red when the no goes through orderGate.
+func TestAutoPRHumanNoTakesNoOrderClaim(t *testing.T) {
+	no := autoGreen(autoDepBot, autoDepRef)
+	no.OrderTouch = true
+	in := autoInput(no, autoKind(decision.KindDependabot, decision.KindHuman), autoQuestion(autoHead), autoReply("nee"))
+	in.Repos[0].AutoDeciders[decision.KindRelease] = decision.KindRule
+	rel := autoGreen(autoCIBot, autoRelRef)
+	rel.Number, rel.OrderTouch = autoNum+1, true
+	in.Repos[0].Snapshot.AutoPRs = append(in.Repos[0].Snapshot.AutoPRs, rel)
+	got := autoActions(in)
+	if len(got) != 2 || got[0].Decision.Answer != decision.AnswerNo || got[1].PR != autoNum+1 || got[1].Decision.Answer != decision.AnswerYes {
+		t.Errorf("got %q, want the no of #41 and the merge of #42", summary(got))
+	}
 }
