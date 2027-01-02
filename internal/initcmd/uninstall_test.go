@@ -1173,3 +1173,84 @@ func TestUninstall_noKeptNoteWhenOnlyOtelEnvWasLeft(t *testing.T) {
 		t.Errorf("false kept note:\n%s", r.err)
 	}
 }
+
+// codexUninstallRepo is a repo whose created.toml records the Codex block that is in .codex/config.toml.
+func codexUninstallRepo(t *testing.T, config string, recorded, made bool) string {
+	t.Helper()
+	root := newRepo(t)
+	initYes(t, root)
+	c := readCreated(t, root)
+	c.SettingsKeys = nil
+	c.OtelBlocks = map[string]string{oeCodexRecord: otelenv.Fingerprint(codexRecordText(recorded))}
+	if made {
+		c.Files = append(c.Files, oeCodex)
+	}
+	write(t, root, created.Path, string(created.Encode(c)))
+	write(t, root, oeCodex, config)
+	return root
+}
+
+// codexRecordText is the block text the record holds: the written one, or another text for a record that
+// no longer matches.
+func codexRecordText(matches bool) string {
+	if matches {
+		return oeCodexBlock
+	}
+	return "[otel]\nexporter = \"none\"\n"
+}
+
+// Red when uninstall removes the user's own tables or keys with the block, or leaves the block.
+func TestUninstall_removesCodexBlockOnly(t *testing.T) {
+	root := codexUninstallRepo(t, "model = \"x\"\n\n"+oeCodexBlock+"\n[profiles.a]\nk = 1\n", true, false)
+	if r := runUninstall(t, root); r.code != 0 {
+		t.Fatalf("uninstall: rc %d\n%s%s", r.code, r.out, r.err)
+	}
+	if got, want := read(t, root, oeCodex), "model = \"x\"\n\n[profiles.a]\nk = 1\n"; got != want {
+		t.Errorf("config.toml = %q, want %q", got, want)
+	}
+}
+
+// Red when uninstall deletes a config.toml init created once nothing else is left, or keeps it.
+func TestUninstall_removesCodexFileInitCreated(t *testing.T) {
+	root := codexUninstallRepo(t, oeCodexBlock, true, true)
+	if r := runUninstall(t, root); r.code != 0 {
+		t.Fatalf("uninstall: rc %d\n%s%s", r.code, r.out, r.err)
+	}
+	wantNoFile(t, root, oeCodex)
+}
+
+// Red when uninstall deletes a config.toml that init did not create, or one with other content.
+func TestUninstall_keepsCodexFileWithOtherContent(t *testing.T) {
+	for name, made := range map[string]bool{"not created": false, "created": true} {
+		t.Run(name, func(t *testing.T) {
+			other := "model = \"x\"\n"
+			if !made {
+				other = ""
+			}
+			root := codexUninstallRepo(t, other+oeCodexBlock, true, made)
+			r := runUninstall(t, root)
+			if r.code != 0 {
+				t.Fatalf("uninstall: rc %d\n%s%s", r.code, r.out, r.err)
+			}
+			if !exists(root, oeCodex) || strings.Contains(read(t, root, oeCodex), oeOtelHeader) {
+				t.Errorf("config.toml = %q", read(t, root, oeCodex))
+			}
+		})
+	}
+}
+
+// Red when uninstall removes a block whose text changed since init, or stays silent about it.
+func TestUninstall_keepsEditedCodexBlock(t *testing.T) {
+	edited := strings.Replace(oeCodexBlock, "127.0.0.1", "example.invalid", 1)
+	root := codexUninstallRepo(t, edited, true, true)
+	r := runUninstall(t, root)
+	if r.code != 0 {
+		t.Fatalf("uninstall: rc %d\n%s%s", r.code, r.out, r.err)
+	}
+	if got := read(t, root, oeCodex); got != edited {
+		t.Errorf("config.toml = %q", got)
+	}
+	if !strings.Contains(r.err, "kept: "+oeCodex) {
+		t.Errorf("no kept note:\n%s", r.err)
+	}
+}
