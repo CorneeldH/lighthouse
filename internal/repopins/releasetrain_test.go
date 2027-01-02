@@ -177,3 +177,14 @@ func TestTrainDoesNotReleaseABlockedBranch(t *testing.T) {
 		t.Error("the blocked case adds the branch to the release matrix")
 	}
 }
+
+// The docs name the weekly calver train: no milestone trigger is left, the version shape, the ISO
+// week and the `Breaking:` convention that marks a breaking change in the changelog.
+func TestDocsHaveNoMilestoneReleaseTrigger(t *testing.T) {
+	const marker = "Release: " + "ja"
+	releasing := read(t, "docs", "releasing.md")
+	product := read(t, "docs", "architecture", "product.md")
+	mustNotContain(t, "docs/releasing.md", releasing, marker)
+	mustNotContain(t, "docs/architecture/product.md", product, marker)
+	mustContain(t, "docs/releasing.md", releasing, "v0.JJWW.PATCH", "ISO week", "Breaking:")
+}

@@ -185,7 +185,7 @@ direction IDs a spec or plan cites, and the CLA gate on contributions.
   release comes from a merged release PR on a `release/vX.Y` branch,
   `internal/repopins/releasetrain_test.go:TestReleaseHasNoPushOrScheduleTrigger`.
 - The release logic always comes from `main`, also on a release branch,
-  `internal/repopins/releasetrain_test.go:TestTrainChecksOutLogicFromMain`; a milestone release is refused when something
+  `internal/repopins/releasetrain_test.go:TestTrainChecksOutLogicFromMain`; a release is refused when something
   was merged after the soak, `internal/repopins/releasetrain_test.go:TestReleaseRefusesWhenParentIsNotTheRCSource`.
 - A fragment an earlier release shipped is never released again, whatever the merge order; the source is git, not
   `CHANGELOG.md`, `ci/changelog/released_test.go:TestReleasedFragmentIsNotRereleased`.
@@ -263,8 +263,11 @@ direction IDs a spec or plan cites, and the CLA gate on contributions.
   `docs/site/` is served; links out are absolute GitHub URLs).
 - On the maps: an "over time" roadmap view, nested-shell floor plans, and a zones/owner/legend version of the repo map
   were rejected as unclear. The repo map is a plain tree with a switch, and it describes, it does not steer `init`.
-- Releasing on every merge plus a weekly cron: users got half milestones. A release is made per marked milestone
-  (`Release: ja`) after a seven day soak on dev and takes all of `main`; a cherry-picked subset never ran on dev. A
+- Releasing on every merge, or a single weekly cron moment that releases whatever `main` holds: users got half
+  releases. A release is cut per ISO week from the first scheduled run with releasable fragments, as
+  `release/v0.JJWW` (`v0.JJWW.PATCH`, see [releasing.md](../releasing.md)), and takes all of `main`; each branch
+  soaks seven days on dev by itself, and a cherry-picked subset never ran on dev. One cron moment is unreliable, so
+  the hourly run checks "already cut this week" instead. There is no milestone trigger. A
   critical fix ships alone as a patch via a cherry-pick PR.
 - A release candidate that becomes a release by itself after quiet days, or a manual dispatch with a refusal: the
   merge of the release PR is the maintainer's judgement.

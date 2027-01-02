@@ -104,7 +104,8 @@ SHA. A manual merge by a person bypasses it.
 - **CI per domain.** `ci/domains` sorts the changed paths of a PR into the domains web,
   pack-python and go; `.github/workflows/ci.yml` starts only the jobs of the touched domains.
 - **Changelog and release notes.** Every PR adds a fragment to `changelog.d/`; `ci/changelog`
-  checks that, assembles the notes and drives the release train.
+  checks that, assembles the notes and drives the release train; `ci/changelog split` cuts a
+  release branch `release/v0.JJWW` per ISO week (see [releasing.md](../releasing.md)).
 - **Literal lists.** `ci/literal-grep.sh` refuses a literal from `ci/literal-denylist.txt`
   (such as the owner name) in `pack/`; `ci/literal-allowlist.txt` lets through one exact line
   per entry, `<path>:<line text>`. A pack skill that links an absolute docs URL, such as the
