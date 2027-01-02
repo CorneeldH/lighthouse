@@ -19,7 +19,10 @@ data series, or nothing: surface, ink and outline.
   (UI-03). Light and dark stay equal that way, and the page stays calm.
 
 **Data colours** (`--data-1` … `--data-8`) are for series in charts and bars only, each with its
-name next to it as the legend (UI-21). They never colour a button, a panel or a label.
+name next to it as the legend (UI-21). They never colour a button, a panel or a label. The
+exception in form is *Priorities*: a milestone takes `--ms-<family>-<tint>`, the family from its
+repo's place in the served repos and the tint from its milestone number, so it keeps its colour;
+this colour says nothing about priority.
 
 **When a state is not in the table below**, use the fallback rule in
 [`DESIGN.md`](../../DESIGN.md#the-six-meanings): a count or a label without a call is `neutral`; a

@@ -95,10 +95,17 @@ or bar takes a data colour.
 
 ### Data colours
 
-`--data-1` … `--data-8` are for series in charts and the milestone bar: blue, orange,
-green and pink, each full and as a lighter mix. After eight the series repeats. They are only for
-data, never for UI surfaces. A data hue may equal a meaning hue: data is a full fill with its name
-beside it, meaning is a pastel label with text, and that keeps them apart (UI-02, UI-21).
+`--data-1` … `--data-8` are for series in charts and other data: blue, orange, green and pink, each
+full and as a lighter mix. After eight the series repeats. They are only for data, never for UI
+surfaces. A data hue may equal a meaning hue: data is a full fill with its name beside it, meaning
+is a pastel label with text, and that keeps them apart (UI-02, UI-21).
+
+Milestones in *Priorities* do not take `--data-1` … `--data-8` but `--ms-<family>-<tint>`: four
+families of three tints. The family is the repo, by its place in the served repos (the fixed
+configuration order); the tint is the milestone number (`number % 3`). A milestone keeps its
+colour whatever the filter or the other milestones are. Families and tints repeat past four repos
+or three tints, so the milestone name beside each swatch stays the legend. The colour says
+nothing about priority.
 
 A block on *Priorities* where a person is at turn (*needs session*, *needs action*) is a light
 shape in both themes: `--human-surface` with `--on-human-surface` for its number, white in light and
