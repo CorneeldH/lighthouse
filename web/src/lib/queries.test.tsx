@@ -1,5 +1,5 @@
 import { focusManager, QueryClientProvider } from '@tanstack/react-query'
-import { act, renderHook } from '@testing-library/react'
+import { act, cleanup, renderHook } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
@@ -23,6 +23,10 @@ import {
 import type { PrioritiesData } from './api'
 
 afterEach(() => {
+  // Without vitest globals Testing Library does not unmount by itself: a hook left mounted keeps
+  // polling and updates React after jsdom is gone ("window is not defined"). Unmount before the
+  // real timers return, so a fake interval is cleared on the clock that set it.
+  cleanup()
   vi.useRealTimers()
   vi.unstubAllGlobals()
   focusManager.setFocused(undefined)
