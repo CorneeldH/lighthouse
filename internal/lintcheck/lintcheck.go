@@ -10,6 +10,7 @@ import (
 	"io/fs"
 	"path"
 	"path/filepath"
+	"slices"
 	"sort"
 
 	"github.com/CorneeldH/lighthouse/internal/gate"
@@ -17,7 +18,7 @@ import (
 	"github.com/CorneeldH/lighthouse/internal/manifest"
 )
 
-// Lang is a language of the gate: "python", "go", "node" or "shell".
+// Lang is a language of the gate: "python", "go", "node", "shell" or "powershell".
 type Lang string // lighthouse: allow-language — name fixed by the spec
 
 // Finding is one missing part of the wiring. File is relative to the repo root, slash-separated;
@@ -150,13 +151,17 @@ func withDefaults(env Env, root string) Env {
 func Check(o Options, env Env) (Result, error) {
 	env = withDefaults(env, o.Root)
 	languages := o.Langs
+	var res Result
 	if len(languages) == 0 {
+		var unknown []string
 		var err error
-		if languages, err = manifestLanguages(o.Root); err != nil {
+		if languages, unknown, err = manifestLanguages(o.Root); err != nil {
 			return Result{}, err
 		}
+		for _, pk := range unknown {
+			res.addUnchecked(UncheckedError("no lint checker for pack " + pk))
+		}
 	}
-	var res Result
 	for _, l := range languages {
 		checkLanguage(o, env, l, &res)
 	}
@@ -246,33 +251,50 @@ func checkOne(c Checker, l Lang, dir string, env Env) ([]Finding, []string, erro
 	return findings, wired, nil
 }
 
-// manifestLanguages maps the packs of the manifest to languages; python, go and shell stay, node
-// and expo give node. A missing manifest is no languages. importcheck's own list lacks shell, so
-// this is a separate switch.
-func manifestLanguages(root string) ([]Lang, error) {
+// packsWithoutLanguage are the packs that have no linter to wire; any other pack without a
+// language is reported by Check.
+var packsWithoutLanguage = []string{"core", "demo-video"}
+
+// languagePacks are the packs that map to a language.
+var languagePacks = []string{"python", "go", "shell", "node", "expo", "powershell"}
+
+// manifestLanguages maps the packs of the manifest to languages; python, go, shell and powershell
+// stay, node and expo give node. The second value is the packs that are no language and not in
+// packsWithoutLanguage. A missing manifest is no languages. importcheck's own list lacks shell,
+// so this is a separate switch.
+func manifestLanguages(root string) ([]Lang, []string, error) {
 	m, err := manifest.Read(root)
 	if err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
-			return nil, nil
+			return nil, nil, nil
 		}
-		return nil, err
+		return nil, nil, err
 	}
 	seen := map[Lang]bool{}
 	var languages []Lang
+	var unknown []string
 	for _, pk := range m.Packages {
-		var l Lang
-		switch pk {
-		case "python", "go", "shell":
-			l = Lang(pk)
-		case "node", "expo":
-			l = "node"
-		default:
-			continue
-		}
-		if !seen[l] {
-			seen[l] = true
-			languages = append(languages, l)
+		l := packLang(pk)
+		switch {
+		case l != "":
+			if !seen[l] {
+				seen[l] = true
+				languages = append(languages, l)
+			}
+		case !slices.Contains(packsWithoutLanguage, pk):
+			unknown = append(unknown, pk)
 		}
 	}
-	return languages, nil
+	return languages, unknown, nil
+}
+
+// packLang is the language of a pack, "" for a pack that has none.
+func packLang(pk string) Lang {
+	switch {
+	case pk == "node" || pk == "expo":
+		return "node"
+	case slices.Contains(languagePacks, pk):
+		return Lang(pk)
+	}
+	return ""
 }
