@@ -50,6 +50,47 @@ func openBranches(tags, branches []string) []string {
 	return open
 }
 
+// countFresh counts the releasable fragments that no release shipped and no open, not superseded
+// release branch holds yet.
+func countFresh(root string, tags, branches []string, frags []fragment) (int, error) {
+	released, err := releasedFragments(root)
+	if err != nil {
+		return 0, err
+	}
+	onBranch, err := fragmentsOnLiveBranches(root, tags, branches)
+	if err != nil {
+		return 0, err
+	}
+	fresh := 0
+	for _, f := range frags {
+		name := filepath.Base(f.path)
+		if contains(releasable, f.typ) && !released[name] && !onBranch[name] {
+			fresh++
+		}
+	}
+	return fresh, nil
+}
+
+// fragmentsOnLiveBranches is the set of fragment names on the open release branches. A superseded
+// branch gets no release any more, so what it holds is not shipped by it and is left out.
+func fragmentsOnLiveBranches(root string, tags, branches []string) (map[string]bool, error) {
+	held := map[string]bool{}
+	for _, b := range openBranches(tags, branches) {
+		m := branchRe.FindStringSubmatch(b)
+		if higherFinalLine(tags, atoi(m[1]), atoi(m[2])) {
+			continue
+		}
+		names, err := branchFragments(root, b)
+		if err != nil {
+			return nil, err
+		}
+		for n := range names {
+			held[n] = true
+		}
+	}
+	return held, nil
+}
+
 // decideSplit says what a split run at now does for kind (minor or major): `split <branch> <rc-tag>`
 // for a new release branch, or `skip <reason>`. A minor split cuts the branch of now's ISO week,
 // once per week, in the first run that finds a releasable fragment on main that is on no open
@@ -75,26 +116,9 @@ func decideSplit(root, kind string, now time.Time) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	released, err := releasedFragments(root)
+	fresh, err := countFresh(root, tags, branches, frags)
 	if err != nil {
 		return "", err
-	}
-	onBranch := map[string]bool{}
-	for _, b := range openBranches(tags, branches) {
-		names, err := branchFragments(root, b)
-		if err != nil {
-			return "", err
-		}
-		for n := range names {
-			onBranch[n] = true
-		}
-	}
-	fresh := 0
-	for _, f := range frags {
-		name := filepath.Base(f.path)
-		if contains(releasable, f.typ) && !released[name] && !onBranch[name] {
-			fresh++
-		}
 	}
 	if fresh == 0 {
 		return "skip no releasable fragment that is not in a release branch yet", nil

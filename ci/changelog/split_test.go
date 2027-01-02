@@ -147,6 +147,21 @@ func TestSplitFragmentOnOlderOpenBranchIsNotFresh(t *testing.T) {
 	}
 }
 
+// An open branch below the highest final tag is superseded and gets no more releases: its
+// fragment, also on main, is still work for the next cut.
+func TestSplitSupersededBranchFragmentIsFresh(t *testing.T) {
+	root := weekRepo(t)
+	git(t, root, "checkout", "-q", "-b", "release/v0.2701")
+	addFragment(t, root, "c.md", "fixed")
+	git(t, root, "checkout", "-q", "main")
+	addFragment(t, root, "c.md", "fixed")
+	git(t, root, "tag", "v0.2702.0")
+	code, stdout, _ := splitAt(t, root, "2027-01-18T09:00:00Z")
+	if code != 0 || !strings.HasPrefix(stdout, "split release/v0.2703 ") {
+		t.Fatalf("code=%d stdout=%q, want a cut of release/v0.2703", code, stdout)
+	}
+}
+
 func TestSplitRefusesLowerVersion(t *testing.T) {
 	root := weekRepo(t)
 	git(t, root, "tag", "v0.2705.0")
