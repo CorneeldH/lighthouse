@@ -18,6 +18,7 @@ import (
 	"github.com/CorneeldH/lighthouse/internal/coconut"
 	"github.com/CorneeldH/lighthouse/internal/forge"
 	"github.com/CorneeldH/lighthouse/internal/levellog"
+	"github.com/CorneeldH/lighthouse/internal/levels"
 	"github.com/CorneeldH/lighthouse/internal/store"
 )
 
@@ -174,7 +175,7 @@ func TestCoconutAuditTextShowsCandidates(t *testing.T) {
 	}}
 	var out bytes.Buffer
 	writeCoconutText(&out, rep)
-	want := "section  evidence  -  5  2  not measured  not measured  not measured  -  2 candidates  (partial sample: 1 skipped)\n"
+	want := "section  evidence  -  5  2  not measured  not measured  not measured  not measured  not measured  -  2 candidates  (partial sample: 1 skipped)\n"
 	if !strings.Contains(out.String(), want) {
 		t.Errorf("want line %q in:\n%s", want, out.String())
 	}
@@ -275,9 +276,9 @@ func TestCoconutAuditText(t *testing.T) {
 		t.Fatalf("code %d stderr %q", code, errOut)
 	}
 	const noRuns = "not measured (no gate runs recorded yet: the hook records from this version on)"
-	const off = "  off  not measured (off)  not measured  not measured  not measured  not measured  -\n"
+	const off = "  off  not measured (off)  not measured  not measured  not measured  not measured  not measured  not measured  -\n"
 	for _, want := range []string{
-		"gate  md-link-check  log  " + noRuns + "  1  not measured  not measured  not measured  -\n",
+		"gate  md-link-check  log  " + noRuns + "  1  not measured  not measured  not measured  not measured  not measured  -\n",
 		"gate  commit-test-gate" + off,
 		"skill  skill:fix-pr" + off,
 	} {
@@ -287,8 +288,8 @@ func TestCoconutAuditText(t *testing.T) {
 	}
 	// The reason of a section depends on the machine, so only its shape is fixed.
 	for _, want := range []string{
-		`(?m)^section  evidence  -  not measured \(.+\)(  not measured){4}  -$`,
-		`(?m)^test  tests  -  not measured \(.+\)(  not measured){4}  -  \(interactive sessions only: commits of controller runs are not recorded\)$`,
+		`(?m)^section  evidence  -  not measured \(.+\)(  not measured){6}  -$`,
+		`(?m)^test  tests  -  not measured \(.+\)(  not measured){6}  -  \(interactive sessions only: commits of controller runs are not recorded\)$`,
 	} {
 		if !regexp.MustCompile(want).MatchString(out) {
 			t.Errorf("no line %q in:\n%s", want, out)
@@ -320,8 +321,8 @@ func TestWriteCoconutTextShowsBlockedNoticesAndDuration(t *testing.T) {
 	var out bytes.Buffer
 	writeCoconutText(&out, rep)
 	for _, want := range []string{
-		"gate  a  on  9  not measured  3  2  120  -\n",
-		"gate  b  on  not measured (why)  not measured  not measured  not measured  not measured  -\n",
+		"gate  a  on  9  not measured  3  2  120  not measured  not measured  -\n",
+		"gate  b  on  not measured (why)  not measured  not measured  not measured  not measured  not measured  not measured  -\n",
 	} {
 		if !strings.Contains(out.String(), want) {
 			t.Errorf("want line %q in:\n%s", want, out.String())
@@ -385,5 +386,83 @@ func TestWriteCoconutTextShowsRunsRecordedSince(t *testing.T) {
 	writeCoconutText(&out, rep)
 	if strings.Contains(out.String(), "recorded since") {
 		t.Errorf("date line without history:\n%s", out.String())
+	}
+}
+
+// Class: cli-output. At risk: tokens, cost, gaps or the limit of the measurement missing from the
+// table or the JSON.
+func TestCoconutAuditShowsSkillCost(t *testing.T) {
+	installed := lightInstalled()
+	installed.Components["skill:fix-pr"] = levels.StandOn
+	levelRepo(t, installed, "[forge]\nkind = \"github\"\nrepo = \"Acme/widgets\"\n")
+	seedSkillUsage(t)
+	transcripts := filepath.Join(t.TempDir(), "absent")
+	const limit = "the fixed cost of skill text resent every turn is not apportioned to a skill"
+
+	out, errOut, code := runCoconutAudit(t, "--transcripts-dir", transcripts)
+	if code != 0 || errOut != "" {
+		t.Fatalf("code %d stderr %q", code, errOut)
+	}
+	for _, want := range []string{
+		"kind  name  stand  ran  caught  blocked  notices  ms  tokens  cost  proposal\n",
+		"skill  skill:fix-pr  on  not measured (no transcript directory on this machine)  not measured  not measured  not measured  not measured  10  $0.50 (reported)  -\n",
+		"other skills  10  $0.25 (estimate)\n",
+		"no skill  10  not measured\n",
+		"skill cost gaps: 1 session (no split per skill recorded)\n",
+		"limit of the measurement: " + limit + "\n",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("no %q in:\n%s", want, out)
+		}
+	}
+
+	out, errOut, code = runCoconutAudit(t, "--json", "--transcripts-dir", transcripts)
+	if code != 0 || errOut != "" {
+		t.Fatalf("code %d stderr %q", code, errOut)
+	}
+	var compact bytes.Buffer
+	if err := json.Compact(&compact, []byte(out)); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		`"skill_cost":{"tokens":10,"cost_usd":0.5,"cost_kind":"reported"}`,
+		`"other_skills":{"tokens":10,"cost_usd":0.25,"cost_kind":"estimate"}`,
+		`"no_skill":{"tokens":10,"cost_usd":null,"cost_kind":"","unmeasured":"no price for a part of these tokens"}`,
+		`"skill_cost_gaps":{"sessions":1,"reason":"no split per skill recorded"}`,
+		`"skill_cost_limit":"` + limit + `"`,
+	} {
+		if !strings.Contains(compact.String(), want) {
+			t.Errorf("no %q in:\n%s", want, out)
+		}
+	}
+}
+
+// seedSkillUsage records one session with a split over three skills and one session without.
+func seedSkillUsage(t *testing.T) {
+	t.Helper()
+	path, err := store.DefaultPath()
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err := store.Open(context.Background(), path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = s.Close() }()
+	for _, q := range []string{
+		`INSERT INTO sessions (id, source, source_id, recorded_at, repo, harness, session_key, transcript_path,
+			unlinked_reason, started_at) VALUES (1, 't', 's1', '2026-04-01T00:00:00Z', 'Acme/widgets', 'claude-code', 'k1', '/t',
+			'no_issue_branch', '2026-04-01T00:00:00Z'), (2, 't', 's2', '2026-04-01T00:00:00Z', 'Acme/widgets', 'codex', 'k2', '/t',
+			'no_issue_branch', '2026-04-01T00:00:00Z')`,
+		`INSERT INTO skill_usage (source, source_id, recorded_at, session_id, model, skill, input_tokens, cost, cost_kind)
+			VALUES ('t', 'a', '2026-04-01T00:00:00Z', 1, 'm', 'lighthouse-fix-pr', 10, 0.5, 'reported'),
+			('t', 'b', '2026-04-01T00:00:00Z', 1, 'm', 'superpowers:brainstorming', 10, 0.25, 'estimate'),
+			('t', 'c', '2026-04-01T00:00:00Z', 1, 'm', '', 10, NULL, NULL)`,
+		`INSERT INTO usage (source, source_id, recorded_at, session_id, model)
+			VALUES ('t', 'd', '2026-04-01T00:00:00Z', 2, 'm')`,
+	} {
+		if _, err := s.DB.Exec(q); err != nil {
+			t.Fatalf("%s: %v", q, err)
+		}
 	}
 }

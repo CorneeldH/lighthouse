@@ -39,6 +39,7 @@ func Build(root string, opts Options, now time.Time) (Report, error) {
 		in.Sections = sectionSamples(opts, root, parseTime(lr.Since), now)
 		from := historySince(opts.Since, lr.Since)
 		in.Tests = testHistory(contextOf(opts), root, from)
+		readSkillCost(contextOf(opts), root, from, &in)
 		in.Recorded = recordedGates()
 		h := gateRuns(contextOf(opts), root, from)
 		in.GateRuns, in.EverRan, in.RunsRecordedSince, in.GateRunsUnmeasured = h.totals, h.ever, h.since, h.unmeasured

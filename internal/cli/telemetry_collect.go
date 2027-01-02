@@ -91,6 +91,8 @@ func newTelemetryCollectCommand(env collectEnv) *cobra.Command {
 			"write the setup and the token usage of each, in one transaction per transcript. The\n" +
 			"subagent transcripts of a session belong to its main transcript. A transcript that is\n" +
 			"left alone gets one line: skip <path>: <reason>.\n\n" +
+			"The usage of a Claude Code transcript is also written per skill, as coconut-audit shows\n" +
+			"it. A pass without --since-last fills that for the transcripts read before.\n\n" +
 			"With [agentsview] in host.toml the Codex and OpenCode sessions of the repo are read from\n" +
 			"agentsview too, without a trajectory; a child session counts in its root. The pass ends with\n" +
 			"one line agentsview: <state> and stores that state; agentsview is never a reason to fail.\n\n" +

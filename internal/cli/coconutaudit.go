@@ -36,6 +36,8 @@ func newCoconutAuditCommandWith(open func(context.Context, string) (forge.Forge,
 			"with a reason where that is not measured, and propose turning a part off only after a\n" +
 			"long enough measurement. It changes nothing. A missing transcript directory is no error:\n" +
 			"the skills are then not measured, with the reason.\n\n" +
+			"The tokens and cost per skill come from lighthouse.db (lighthouse telemetry collect), for\n" +
+			"this repository; sessions without a split are counted with their reason.\n\n" +
 			"Exit: 0 printed | 1 any error: a bad --since, no git repository, or an unreadable config or log |\n" +
 			"2 wrong usage (cobra).",
 		Example: "  lighthouse coconut-audit --since 2026-12-01 --json",
@@ -70,10 +72,11 @@ func newCoconutAuditCommandWith(open func(context.Context, string) (forge.Forge,
 	return usageExit(cmd)
 }
 
-// writeCoconutText renders the report as text: the period, since when gate runs are recorded, then
-// one line per part with kind, name, stand, ran, caught, blocked, notices, duration in ms and
-// proposal; "-" for an empty value. An unmeasured ran is followed by its reason. The number of
-// candidates and the note of a part follow when it has them.
+// writeCoconutText renders the report as text: the period, since when gate runs are recorded, a
+// header, then one line per part with kind, name, stand, ran, caught, blocked, notices, duration
+// in ms, tokens, cost and proposal; "-" for an empty value. An unmeasured ran is followed by its
+// reason. The number of candidates and the note of a part follow when it has them. The skill cost
+// outside the parts, its gaps and its limit close the report.
 func writeCoconutText(out io.Writer, rep coconut.Report) {
 	if rep.Unmeasured != "" {
 		_, _ = fmt.Fprintf(out, "not measured: %s\n", rep.Unmeasured)
@@ -83,11 +86,50 @@ func writeCoconutText(out io.Writer, rep coconut.Report) {
 	if rep.RunsRecordedSince != "" {
 		_, _ = fmt.Fprintf(out, "gate runs recorded since %s\n", dayOf(rep.RunsRecordedSince))
 	}
+	_, _ = fmt.Fprintln(out, "kind  name  stand  ran  caught  blocked  notices  ms  tokens  cost  proposal")
 	for _, p := range rep.Parts {
-		_, _ = fmt.Fprintf(out, "%s  %s  %s  %s  %s  %s  %s  %s  %s%s\n", p.Kind, p.Name, orDash(p.Stand),
+		_, _ = fmt.Fprintf(out, "%s  %s  %s  %s  %s  %s  %s  %s  %s  %s%s\n", p.Kind, p.Name, orDash(p.Stand),
 			ranText(p.Ran), measureText(p.Caught), measureText(p.Blocked), measureText(p.Notices), measureText(p.Cost),
-			orDash(p.Proposal), partSuffix(p))
+			skillCostText(p.SkillCost), orDash(p.Proposal), partSuffix(p))
 	}
+	writeSkillCostTotals(out, rep)
+}
+
+func writeSkillCostTotals(out io.Writer, rep coconut.Report) {
+	if rep.OtherSkills != nil {
+		_, _ = fmt.Fprintf(out, "other skills  %s\n", skillCostText(rep.OtherSkills))
+	}
+	if rep.NoSkill != nil {
+		_, _ = fmt.Fprintf(out, "no skill  %s\n", skillCostText(rep.NoSkill))
+	}
+	if g := rep.SkillCostGaps; g.Reason != "" {
+		_, _ = fmt.Fprintf(out, "skill cost gaps: %s\n", gapsText(g))
+	}
+	if rep.SkillCostLimit != "" {
+		_, _ = fmt.Fprintf(out, "limit of the measurement: %s\n", rep.SkillCostLimit)
+	}
+}
+
+// gapsText counts the sessions without a split; without a count the reason stands alone.
+func gapsText(g coconut.SkillCostGaps) string {
+	switch g.Sessions {
+	case 0:
+		return g.Reason
+	case 1:
+		return fmt.Sprintf("1 session (%s)", g.Reason)
+	}
+	return fmt.Sprintf("%d sessions (%s)", g.Sessions, g.Reason)
+}
+
+// skillCostText is the tokens and cost columns of m.
+func skillCostText(m *coconut.SkillCostMeasure) string {
+	switch {
+	case m == nil:
+		return "not measured  not measured"
+	case m.CostUSD == nil:
+		return fmt.Sprintf("%d  not measured", m.Tokens)
+	}
+	return fmt.Sprintf("%d  $%.2f (%s)", m.Tokens, *m.CostUSD, m.CostKind)
 }
 
 // partSuffix is the candidate count and the note of p, each after two spaces; empty without both.

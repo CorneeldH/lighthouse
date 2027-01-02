@@ -55,6 +55,9 @@ type Part struct {
 	// Note qualifies a measurement that is measured but not whole: a partial sample, or a test
 	// history of interactive sessions only.
 	Note string `json:"note,omitempty"`
+	// SkillCost is the tokens and cost of a measured skill; Cost is then empty, and holds the
+	// reason otherwise.
+	SkillCost *SkillCostMeasure `json:"skill_cost,omitempty"`
 }
 
 // SectionSample is the sample of one required PR section: how many PRs were judged and which
@@ -83,6 +86,11 @@ type Report struct {
 	// before it. Empty without a history.
 	RunsRecordedSince string `json:"runs_recorded_since,omitempty"`
 	Parts             []Part `json:"parts"` // never nil
+	// OtherSkills and NoSkill are the cost outside the skill parts; nil when none is recorded.
+	OtherSkills    *SkillCostMeasure `json:"other_skills"`
+	NoSkill        *SkillCostMeasure `json:"no_skill"`
+	SkillCostGaps  SkillCostGaps     `json:"skill_cost_gaps"`
+	SkillCostLimit string            `json:"skill_cost_limit"`
 }
 
 // Inputs is what Assess reads.
@@ -102,6 +110,11 @@ type Inputs struct {
 	EverRan            map[string]bool
 	GateRunsUnmeasured string // non-empty: no run history, the reason
 	RunsRecordedSince  time.Time
+	SkillCost          map[string]SkillCost // transcript skill name, "" for no skill -> cost in the period
+	// SkillCostUnmeasured non-empty: the skill usage could not be read, the reason.
+	SkillCostUnmeasured string
+	SkillCostGaps       int // sessions that could not be split per skill
+	SkillCostGapReason  string
 }
 
 // Options are the settings of one audit run.
@@ -134,7 +147,7 @@ const (
 	reasonOnCaught     = "a block or notice of a hook on stand on does not reach the log: only stand log is counted (see blocked and notices)"
 	reasonNoCount      = "no count in the log report"
 	reasonSkillCaught  = "a skill has no catch of its own"
-	reasonSkillCost    = "no tokens per skill are recorded"
+	reasonSkillCost    = "no usage of this skill recorded in the period"
 	reasonNoneJudged   = "no PR judged in the sample"
 	reasonNotSampled   = "not sampled: no sample of this section in the period"
 	reasonPartCost     = "no tokens per part are recorded"
@@ -162,6 +175,7 @@ func Assess(in Inputs, since time.Time, now time.Time) Report {
 	rep.Parts = append(rep.Parts, assessSections(in)...)
 	rep.Parts = append(rep.Parts, assessTests(in))
 	sortParts(rep.Parts)
+	assessSkillCost(&rep, in)
 	return rep
 }
 
@@ -225,7 +239,7 @@ func skillRan(name string, in Inputs) Measure {
 	if in.SkillsUnmeasured != "" {
 		return unmeasured(in.SkillsUnmeasured)
 	}
-	return measured(in.SkillLoads["lighthouse-"+strings.TrimPrefix(name, skillPrefix)])
+	return measured(in.SkillLoads[transcriptSkill(name)])
 }
 
 // gateCaught is what a gate caught: the log count on stand log, else unmeasured.

@@ -88,6 +88,17 @@ tenets file has one heading per tenet instead.
 
 Each skill skips the step silently when the key is not set.
 
+Two readers show them to you:
+
+- `lighthouse direction show` prints the strategy and one block per area: the first sentence of the
+  diagnosis and of each crux, and every item in full with its ID. `--json` prints all of it. It says
+  so when the repository has no direction documents.
+- The *Intent* tab of `lighthouse serve` shows the strategy and the areas of one repository in the
+  panel *Course*, read from the checkout on the machine that runs `serve`.
+
+Both read the files as they are in the working tree, uncommitted changes included. Neither shows the
+tenets.
+
 ## Check the shape
 
 ```text

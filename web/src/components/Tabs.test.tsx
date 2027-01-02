@@ -23,17 +23,26 @@ describe('Tabs', () => {
   it('#priorities activates that tab and a click on Inbox resets the hash', () => {
     window.location.hash = '#priorities'
     render(<Harness />)
-    expect(screen.getByRole('tab', { name: 'Priorities' }).getAttribute('aria-selected')).toBe('true')
+    expect(screen.getByRole('tab', { name: 'Intent' }).getAttribute('aria-selected')).toBe('true')
     fireEvent.click(screen.getByRole('tab', { name: 'Inbox' }))
     expect(screen.getByRole('tab', { name: 'Inbox' }).getAttribute('aria-selected')).toBe('true')
     expect(window.location.hash).not.toBe('#priorities')
+  })
+
+  it.each(['#intent', '#priorities'])('%s opens the Intent tab, and a click on it sets #intent', (hash) => {
+    window.location.hash = hash
+    render(<Harness />)
+    expect(screen.getByRole('tab', { name: 'Intent' }).getAttribute('aria-selected')).toBe('true')
+    fireEvent.click(screen.getByRole('tab', { name: 'Inbox' }))
+    fireEvent.click(screen.getByRole('tab', { name: 'Intent' }))
+    expect(window.location.hash).toBe('#intent')
   })
 
   it('an unknown hash falls back to Inbox', () => {
     window.location.hash = '#bogus'
     render(<Harness />)
     expect(screen.getByRole('tab', { name: 'Inbox' }).getAttribute('aria-selected')).toBe('true')
-    expect(screen.getByRole('tab', { name: 'Priorities' }).getAttribute('aria-selected')).toBe('false')
+    expect(screen.getByRole('tab', { name: 'Intent' }).getAttribute('aria-selected')).toBe('false')
   })
 
   it.each(['#controller', ''])('hash %j activates Inbox', (hash) => {
@@ -55,12 +64,12 @@ describe('Tabs', () => {
       window.location.hash = '#priorities'
       window.dispatchEvent(new HashChangeEvent('hashchange'))
     })
-    expect(screen.getByRole('tab', { name: 'Priorities' }).getAttribute('aria-selected')).toBe('true')
+    expect(screen.getByRole('tab', { name: 'Intent' }).getAttribute('aria-selected')).toBe('true')
   })
 
-  it('shows four tabs in the order Inbox, Priorities, Telemetry, Steer', () => {
+  it('shows four tabs in the order Inbox, Intent, Telemetry, Steer', () => {
     render(<Harness />)
-    expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual(['Inbox', 'Priorities', 'Telemetry', 'Steer'])
+    expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual(['Inbox', 'Intent', 'Telemetry', 'Steer'])
   })
 
   it.each(['#telemetry', '#telemetry/trajectory/7'])('%s opens the Telemetry tab', (hash) => {
@@ -102,7 +111,7 @@ describe('Tabs', () => {
   it('shows the tabs as pills with a tonal active tab', () => {
     render(<Harness />)
     const active = screen.getByRole('tab', { name: 'Inbox' })
-    const idle = screen.getByRole('tab', { name: 'Priorities' })
+    const idle = screen.getByRole('tab', { name: 'Intent' })
     expect(active.className).toContain('rounded-full')
     expect(active.className).toContain('bg-surface-container-high')
     expect(idle.className).not.toMatch(/(^|\s)bg-surface-container-high(\s|$)/)

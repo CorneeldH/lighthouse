@@ -19,6 +19,8 @@ type Entry struct {
 	At        time.Time
 	Type      string
 	Sidechain bool
+	Agent     string // subagent file name without extension ("agent-x"); "" for the main file
+	Prompt    bool   // a real user prompt: not a tool result, skill body, meta line or machine notice
 	SessionID string
 	Effort    string // top-level "effort" of an assistant line
 	Version   string // harness version of the line
@@ -46,6 +48,8 @@ type Message struct {
 	Sidechain bool
 	Cost      *float64 // cost the harness itself reports; nil when it reports none
 	ChainPart string   // chain part the message ran in; "" outside a chain part or unknown
+	Skill     string   // name of the skill window the message ran in; "" is none
+	Agent     string   // subagent file name without extension; "" for the main file
 }
 
 // Reading is the parsed content of one session's source. Harness names the

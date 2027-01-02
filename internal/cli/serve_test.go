@@ -116,7 +116,7 @@ func startServeInterval(t *testing.T, repos []overview.RepoSource, interval time
 	errOut := &syncBuf{}
 	done := make(chan error, 1)
 	go func() {
-		done <- serve(ctx, "127.0.0.1:0", filepath.Join(t.TempDir(), "l.db"), serveForge{sources: repos}, server.RunsMeta{}, brakeSettings{}, nil, nil, hostconfig.Hub{}, nil, interval, server.PrioritiesInterval, errOut)
+		done <- serve(ctx, "127.0.0.1:0", filepath.Join(t.TempDir(), "l.db"), serveForge{sources: repos}, server.RunsMeta{}, brakeSettings{}, nil, nil, hostconfig.Hub{}, nil, nil, interval, server.PrioritiesInterval, errOut)
 	}()
 
 	addr = waitListening(t, errOut, done)

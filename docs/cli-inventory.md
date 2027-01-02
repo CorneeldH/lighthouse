@@ -66,6 +66,7 @@ Generated from the cobra tree by `TestCLIInventory`; do not edit by hand. Each c
 | `direction` | no | group | group | group | group |
 | `direction check` | no | flag | yes | yes | none |
 | `direction refs` | no | flag | yes | yes | none |
+| `direction show` | no | flag | yes | yes | none |
 | `evidence` | no | a parent command: without a subcommand it only reports a usage error | a parent command: the examples belong to its subcommands | yes | none |
 | `evidence check` | no | flag | yes | yes | none |
 | `evidence publish` | no | it writes files or forge state and prints one confirmation line; the exit code is the result | yes | yes | none |
