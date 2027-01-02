@@ -126,6 +126,10 @@ func setSkillCost(p *Part, name string, in Inputs) {
 	}
 	if c, ok := in.SkillCost[name]; ok {
 		p.Cost, p.SkillCost = Measure{}, c.measure()
+		// Recorded tokens show the skill ran, also when its transcripts are gone.
+		if c.Tokens > 0 {
+			p.Proposal = ""
+		}
 	}
 }
 

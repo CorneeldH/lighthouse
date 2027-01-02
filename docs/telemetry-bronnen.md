@@ -68,6 +68,10 @@ geen verdeling, net als een sessie van vóór deze meting die niet opnieuw gelez
 dus oude sessies vullen zich niet vanzelf. Eén `lighthouse telemetry collect` zonder `--since-last`,
 per repo, vult de Claude Code-historie waarvan het transcript nog op de machine staat.
 
+Grens: de audit kiest sessies en runs op hun starttijd, niet op het moment van een bericht. Een
+sessie die vóór `--since` begon en daarna een skill uitvoerde, ontbreekt in de sommen per skill en
+in de gaten, ook al telt die aanroep wel bij `ran`.
+
 Grens: de vaste last van skilltekst die elke beurt opnieuw wordt meegestuurd, is niet over de skills
 verdeeld. Die tokens tellen bij het venster van het bericht waarin ze staan.
 

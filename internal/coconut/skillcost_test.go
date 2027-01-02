@@ -191,3 +191,17 @@ func TestAssessSkillCostUnpricedHasReason(t *testing.T) {
 	wantSkillCost(t, "start-issue", part(t, rep, "skill:start-issue").SkillCost, 1, nil, "")
 	wantSkillCost(t, "other skills", rep.OtherSkills, 5, nil, "")
 }
+
+// Class: report assembly. At risk: a skill with recorded tokens proposed to be switched off,
+// because the transcripts that loaded it are gone from this machine.
+func TestAssessSkillCostKeepsUsedSkill(t *testing.T) {
+	in := coconut.Inputs{Level: skillLevel(), SkillLoads: map[string]int{}}
+	before := part(t, coconut.Assess(in, time.Time{}, now), "skill:start-issue")
+	if !strings.HasPrefix(before.Proposal, "candidate_off") {
+		t.Fatalf("proposal without usage %q, want candidate_off", before.Proposal)
+	}
+	in.SkillCost = map[string]coconut.SkillCost{"lighthouse-start-issue": {Tokens: 100}}
+	if got := part(t, coconut.Assess(in, time.Time{}, now), "skill:start-issue").Proposal; got != "" {
+		t.Errorf("proposal with recorded tokens %q, want none", got)
+	}
+}
