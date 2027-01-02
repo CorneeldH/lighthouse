@@ -9,7 +9,7 @@ export const TAB_HASH: Record<TabName, string> = { inbox: '', priorities: '#prio
 // accessible roles, `testid:<id>` a data-testid.
 export const REGIONS: Record<TabName, string[]> = {
   // The blocks of the strip stay closed on the landing: STRIP_BLOCKS opens them one at a time.
-  inbox: ['region:Usage', 'region:Inbox', 'region:Needs action', 'region:Needs session', 'region:Machine'],
+  inbox: ['region:Usage', 'region:Inbox', 'region:Needs action now', 'region:Needs session now', 'region:Machine'],
   priorities: ['region:Priorities', 'group:View', 'testid:view-deps', 'testid:node-test/repo#21', 'testid:node-test/repo#22'],
   telemetry: ['region:Components', 'region:Timeline', 'region:Trajectories', 'region:Coverage'],
   steer: ['region:Steer', 'region:Steer table'],

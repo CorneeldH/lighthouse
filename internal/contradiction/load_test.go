@@ -168,7 +168,7 @@ func TestLoadWithoutBoardReadsNoBoard(t *testing.T) {
 	if f.boardCalls != 0 {
 		t.Fatalf("BoardItems called %d times", f.boardCalls)
 	}
-	if got := findingRules(res); !slices.Equal(got, []string{"action-with-block", "closed-milestone"}) {
+	if got := findingRules(res); !slices.Equal(got, []string{"closed-milestone"}) {
 		t.Fatalf("findings = %v", got)
 	}
 	for _, u := range res.Unchecked {

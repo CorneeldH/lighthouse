@@ -13,6 +13,8 @@ import { ScheduledFailures } from './ScheduledFailures'
 import { TabErrorBoundary } from './TabErrorBoundary'
 import { UsagePanel } from './UsagePanel'
 
+const INBOX = '/api/inbox'
+
 // UI-16 per panel and tab: the empty case and the error case each name the thing and the next step.
 
 const EMPTY: Record<string, unknown> = {
@@ -130,7 +132,7 @@ describe('error state per panel [UI-16]', () => {
     stubStatus(503)
     renderWith(<Stacks />)
     await waitFor(() => expect(screen.getAllByRole('alert')).toHaveLength(2))
-    for (const name of ['Needs action', 'Needs session']) {
+    for (const name of ['Needs action now', 'Needs session now']) {
       expectErrorState(region(name), { what: /Forge not configured/, next: /set GH_TOKEN/ })
     }
   })
@@ -139,7 +141,7 @@ describe('error state per panel [UI-16]', () => {
     stubOffline()
     renderWith(<Stacks />)
     await waitFor(() => expect(screen.getAllByRole('alert')).toHaveLength(2))
-    for (const name of ['Needs action', 'Needs session']) {
+    for (const name of ['Needs action now', 'Needs session now']) {
       expectErrorState(region(name), { what: /Server unreachable/, next: /lighthouse serve/ })
     }
   })
@@ -161,16 +163,31 @@ describe('tabs [UI-16]', () => {
     stubEmpty()
     renderApp('')
     await screen.findByText('Nothing needs your action.')
-    expectEmptyState(region('Needs action'), { what: /Nothing needs your action/, next: /open question .* appears here/ })
-    expectEmptyState(region('Needs session'), { what: /Nothing needs a session/, next: /session with you appears here/ })
+    expectEmptyState(region('Needs action now'), { what: /Nothing needs your action/, next: /open question .* appears here/ })
+    expectEmptyState(region('Needs session now'), { what: /Nothing needs a session/, next: /session with you appears here/ })
+  })
+
+  it('Inbox: an empty stack with blocked issues says how many and when they show', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockImplementation((url: string) =>
+        url === INBOX
+          ? reply({ ...(EMPTY[INBOX] as object), needs_action_blocked: 4 })
+          : url in EMPTY ? reply(EMPTY[url]) : new Promise<Response>(() => {}),
+      ),
+    )
+    renderApp('')
+    await screen.findByText('4 verborgen door een blokkade')
+    expectEmptyState(region('Needs action now'), { what: /4 verborgen door een blokkade/, next: /blockade/ })
+    expect(region('Needs action now').textContent).not.toMatch(/Nothing needs/)
   })
 
   it('Inbox: an error names the cause and the next step in both stacks', async () => {
     stubStatus(500)
     renderApp('')
-    await within(await screen.findByRole('region', { name: 'Needs action' })).findByRole('alert')
-    expectErrorState(region('Needs action'), FORGE)
-    expectErrorState(region('Needs session'), FORGE)
+    await within(await screen.findByRole('region', { name: 'Needs action now' })).findByRole('alert')
+    expectErrorState(region('Needs action now'), FORGE)
+    expectErrorState(region('Needs session now'), FORGE)
   })
 
   it('Inbox: a failed planning read alone is an error, never an empty stack', async () => {
@@ -182,8 +199,8 @@ describe('tabs [UI-16]', () => {
       ),
     )
     renderApp('')
-    await within(await screen.findByRole('region', { name: 'Needs session' })).findByRole('alert')
-    for (const name of ['Needs action', 'Needs session']) {
+    await within(await screen.findByRole('region', { name: 'Needs session now' })).findByRole('alert')
+    for (const name of ['Needs action now', 'Needs session now']) {
       expectErrorState(region(name), { what: /Forge unreachable: inbox: planning: rate limited/, next: NEXT_RETRY })
       expect(region(name).textContent).not.toMatch(/Nothing needs/)
     }

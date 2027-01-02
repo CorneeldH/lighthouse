@@ -169,10 +169,6 @@ func TestOpenRunsUnreadable(t *testing.T) {
 
 func TestRulesActionAndMilestone(t *testing.T) {
 	runRuleCases(t, []ruleCase{
-		{name: "action-with-block wait", issue: Issue{Number: 7, Labels: []string{lblAction, lblWait}, Blockers: []forge.Blocker{open(3)}},
-			rule: "action-with-block", fixExact: "lighthouse state label 7 blocked_issue"},
-		{name: "action-with-block ext", issue: Issue{Number: 7, Labels: []string{lblAction, lblExt}},
-			rule: "action-with-block", fixExact: "lighthouse state label 7 blocked_external"},
 		{name: "action alone is fine", issue: Issue{Number: 7, Labels: []string{lblAction}}},
 		{name: "closed-milestone violates", issue: Issue{Number: 7, MilestoneState: "closed"},
 			rule: "closed-milestone", fix: "--milestone <open milestone>"},
@@ -194,7 +190,7 @@ func TestCheckOrderAndNeverNil(t *testing.T) {
 	for _, f := range res.Findings {
 		order = append(order, fmt.Sprintf("%s#%d", f.Rule, f.Issue))
 	}
-	want := "blocked-without-relation#2 action-with-block#2 closed-milestone#9"
+	want := "blocked-without-relation#2 closed-milestone#9"
 	if strings.Join(order, " ") != want {
 		t.Errorf("order = %v, want %s", order, want)
 	}
@@ -230,25 +226,12 @@ func TestUnmeasuredGivesUncheckedNotFindings(t *testing.T) {
 	}
 }
 
-// `lighthouse state label` takes a key (issuestate.Keys), never a configured label name.
-func TestActionWithBlockFixNamesKeyNotLabel(t *testing.T) {
-	const wait, ext, action = "wacht-issue", "wacht-extern", "actie"
-	const toIssue = "lighthouse state label 7 blocked_issue"
-	l := repoconfig.Labels{BlockedIssue: wait, BlockedExternal: ext, NeedsAction: action}
-	tests := []struct {
-		labels []string
-		want   string
-	}{
-		{[]string{action, ext}, "lighthouse state label 7 blocked_external"},
-		{[]string{action, wait}, toIssue},
-		{[]string{action, wait, ext}, toIssue},
-	}
-	for _, tc := range tests {
-		res := Check(Input{Repo: testRepo, OpenRunIssues: map[int]bool{}, Issues: []Issue{{Number: 7, Labels: tc.labels}}}, l)
-		if f := findingOf(res, keyActionWithBlock); f == nil || f.Fix != tc.want {
-			t.Errorf("labels %v: finding %+v, want Fix %q", tc.labels, f, tc.want)
-		}
-	}
+// Classification: behaviour. Fails if needs_action next to a block label is reported again.
+func TestActionWithBlockIsNoContradiction(t *testing.T) {
+	runRuleCases(t, []ruleCase{
+		{name: "action with blocked_issue", issue: Issue{Number: 7, Labels: []string{lblAction, lblWait}, Blockers: []forge.Blocker{open(3)}}},
+		{name: "action with blocked_external", issue: Issue{Number: 7, Labels: []string{lblAction, lblExt}}},
+	})
 }
 
 func findingOf(res Result, rule string) *Finding {
