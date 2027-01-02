@@ -11,8 +11,8 @@ import (
 
 const (
 	// KindDecisionQuestion posts the Question of Decision.Point about PR on HeadSHA (need: do, no
-	// session): decisions-change, or ci-rerun about Job. It closes run RunID as question, with
-	// ReasonArg (decisionsArg, ciRerunArg) as its reason and
+	// session): decisions-change, merge, or ci-rerun about Job. It closes run RunID as question, with
+	// ReasonArg (askArg, ciRerunArg) as its reason and
 	// Decision (the asked record, with the session of the run) on its row. End ends the claude of a
 	// session run, as for any question close.
 	KindDecisionQuestion Kind = "decision_question"
@@ -61,15 +61,17 @@ func (c runCtx) decided(point string, pr forge.PR) bool {
 	})
 }
 
-// mergeGate is what the widening of [decisions] does to the merge of a PR this tick.
+// mergeGate is what a decision point does to the merge of a PR this tick: the widening of
+// [decisions] (decisions-change, wideningGate) or the decider of merge (mergeDeciderGate).
 type mergeGate int
 
 const (
-	// gateOpen lets the merge go on: the PR does not widen, or a human said yes on its head.
+	// gateOpen lets the merge go on: the point does not apply, or a human said yes on its head.
 	gateOpen mergeGate = iota
-	// gateHold holds the merge this tick without a Question: the tick could not measure it.
+	// gateHold holds the merge this tick without a Question: the tick could not measure the widening,
+	// or could not read [decisions].
 	gateHold
-	// gateAsk holds the merge on the decisions-change Question.
+	// gateAsk holds the merge on the Question of the point: decisions-change or merge.
 	gateAsk
 )
 

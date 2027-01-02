@@ -12,9 +12,9 @@ import (
 	"github.com/CorneeldH/lighthouse/internal/runs"
 )
 
-// applyDecision is the last part of apply's dispatch on a.Kind: the actions of the decisions-change
-// point and the judges of the question, resume, permission, adopt and design points; then the
-// actions of merge-auto (applyAutoPR).
+// applyDecision is the last part of apply's dispatch on a.Kind: the actions of the decisions-change,
+// merge and ci-rerun points and the judges of the question, resume, permission, adopt and design
+// points; then the actions of merge-auto (applyAutoPR).
 func (ap applier) applyDecision(ctx context.Context, a Action, res *Result) error {
 	switch a.Kind {
 	case KindQuestionDecide:
@@ -39,8 +39,8 @@ func (ap applier) applyDecision(ctx context.Context, a Action, res *Result) erro
 }
 
 // decisionQuestion records the asked decision on run a.RunID, posts the Question of its point (the
-// ci-rerun one for ci-rerun, else the decisions-change one) and closes the run as question with a.ReasonArg as its reason, by which the answer finds it. A
-// run another process closed already gets no Question. A failed post leaves the run open, so the
+// ci-rerun one for ci-rerun, else renderDecisionsQuestion for decisions-change or merge) and closes
+// the run as question with a.ReasonArg as its reason, by which the answer finds it. A run another process closed already gets no Question. A failed post leaves the run open, so the
 // next tick asks again.
 func (ap applier) decisionQuestion(ctx context.Context, a Action) error {
 	if a.Decision == nil {
@@ -67,7 +67,8 @@ func (ap applier) decisionQuestion(ctx context.Context, a Action) error {
 	return ap.closeRun(ctx, a.RunID, runs.Question, a.ReasonArg)
 }
 
-// renderDecisionsQuestion is the 🤖 Question about decisions-change for PR a.PR on a.HeadSHA, a
+// renderDecisionsQuestion is the 🤖 Question of point a.Decision.Point (decisions-change, merge or
+// merge-auto) for PR a.PR on a.HeadSHA, a
 // hands question (need: do): point, pr and head in the header, no sha and no session footer, so an
 // answer resumes no session. The fixed question of the point and the answer hint follow, then the
 // PR's link.

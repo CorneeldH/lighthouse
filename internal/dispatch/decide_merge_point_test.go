@@ -124,3 +124,24 @@ func TestMergeReadyDecisionsDownPlansNothing(t *testing.T) {
 		}
 	}
 }
+
+// A human no to the merge Question of an own PR does not leave the PR open: it starts the fix-pr
+// run on the asked head with reason_decision_no and the human reason, carrying the no, as a no to
+// workflow-merge does, with the session of the run that asked. Red when the merge Question is not
+// routed through decisionsAnswer, or the no starts under other reasons or not at all.
+func TestMergePointNoStartsFixPR(t *testing.T) {
+	in := mergePointRows(t, seenHead, false)
+	q := Action{Decision: &decision.Decision{Point: decision.PointMerge}, PR: 12, HeadSHA: seenHead,
+		PRURL: "https://github.com/o/r/pull/12", Language: "nl"}
+	item7(&in).Comments = append(item7(&in).Comments,
+		Comment{ID: 80, Author: "lh-bot", CreatedAt: "2026-10-31T11:00:00Z", URL: decisionsQuestionURL, Body: renderDecisionsQuestion(q)},
+		Comment{ID: 81, Author: "owner", CreatedAt: onDay(11, 30).Format(time.RFC3339), Body: mergeNoAnswer})
+	a := only(t, Decide(in))
+	if a.Kind != KindStart || a.Trigger != triggerFixPR || a.TriggerKey != "fixpr:12:abc123" ||
+		a.Reason != "reason_decision_no" || a.ReasonArg != mergeNoReason || a.SessionID != session5 {
+		t.Fatalf("got %+v, want the fix-pr start of PR 12 on abc123 with reason_decision_no and session %s", a, session5)
+	}
+	if a.Decision == nil || a.Decision.Point != decision.PointMerge || a.Decision.Answer != decision.AnswerNo {
+		t.Errorf("Decision %+v, want the human no on merge", a.Decision)
+	}
+}
