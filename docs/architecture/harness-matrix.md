@@ -32,7 +32,10 @@ A boundary has one of three outcomes for a harness:
 
 The status is `holds` when the layer is anything but `none`, and `missing` otherwise (also for an
 unknown harness). A boundary whose layer is `ci` but whose trial failed or could not run is
-demoted to `missing`: a layer that is declared but not shown to work does not count.
+demoted to `missing`: a layer that is declared but not shown to work does not count. That is the
+only way a trial changes a status. The layers themselves are declared statically in `Boundaries()`,
+so a `claude-hook` boundary shows `holds` for Claude Code from the declared layer alone, without a
+positive trial that proves the hook runs.
 
 ## Roles
 
@@ -63,12 +66,17 @@ branch `main` without hooks and with a fixed identity; the repo is removed after
 trial shows where a layer exists; a negative trial does the forbidden action and shows whether
 anything refuses it.
 
-Every result is either executed or declared, and the output says which (`executed=true|false`):
+Each result carries `executed=true|false`, and three cases exist:
 
 - **Executed**: the trial runs a real command (`git commit`, `git push` to a local bare remote, the
   changelog checker built from the checkout) and reports what happened.
 - **Declared**: the trial only reads a file, such as the `on:` triggers of the secret-scan
   workflow. It shows that a layer is configured, not that it works.
+- **Not executed**: no local command exercises the boundary (the negative trial of
+  `pr-create-gate`), so nothing is run at all.
+
+An executed trial is not always proof: the absence check of the hook boundaries runs git
+commands (`executed=true`) yet proves no layer and never reports held.
 
 A trial that cannot run here (no Go toolchain or checkout) is `unavailable`, and one that fails in
 itself carries an error; neither counts as held.
@@ -80,7 +88,7 @@ The negative trials are weak outside Claude Code, and the matrix is honest about
 - Most hook negatives (`main-commit-gate`, `no-verify-check`, `commit-test-gate`, `md-link-check`,
   `code-language-check`, `bash-write-check`) do the forbidden commit in a repo without hooks.
   The commit succeeds, and that is the point: it shows only that nothing outside Claude Code
-  refuses it, which is why the layer is `none`. It does not test the hook itself.
+  refuses it, which is consistent with the declared layer `none`. It does not test the hook itself.
 - `worktree-check` writes a file into the checkout on `main`, which always succeeds outside Claude
   Code. `workflow-push-gate` pushes a workflow file to a local remote, which also succeeds.
 - `pr-create-gate` has no local command to run, so its negative trial is not executed.
@@ -90,8 +98,8 @@ The negative trials are weak outside Claude Code, and the matrix is honest about
 - The `secret-scan` trials are declared: they read the workflow triggers. Only `changelog-fragment`
   has executed trials in both directions.
 
-So a `holds` is as strong as its CI job, and a `missing` is a measured absence, not a finding
-about the hook.
+So a `holds` is as strong as its CI job, and a `missing` for Codex is a declared absence backed by weak trial evidence, not a
+measurement and not a finding about the hook.
 
 ## Limits
 

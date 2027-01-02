@@ -21,7 +21,7 @@ zijn opgeslagen houden `harness_not_linked` tot een collect zonder `--since-last
 Codex-modellen hebben geen rij in `internal/telemetry/prices.toml`, omdat er geen officiële
 OpenAI-prijs in de repo vastligt: hun gebruik telt tokens en blijft `unpriced`. `review_runs` draagt
 geen tokens, dus de tokens van een Codex-review tellen één keer, in de sessie.
-Een Codex-sessie zonder branch in agentsview krijgt dus `no_issue_number` en valt buiten elk traject. Welke
+Welke
 grenzen gelden als Codex de reviewer is (`variant:plan_review=codex`), staat in de
 [harnessmatrix](architecture/harness-matrix.md).
 
