@@ -88,11 +88,17 @@ func Load(ctx context.Context, db *sql.DB, repo, name string) (Sample, error) {
 }
 
 // closedRecoveries is the population: the PRs of repo whose recovery window has
-// ended.
+// ended, each once. A PR under several issues is recovered if one of them is; the
+// lowest such issue represents it.
 func closedRecoveries(ctx context.Context, tx *sql.Tx, repo string) ([]PR, error) {
-	return queryPRs(ctx, tx, `SELECT r.pr, t.issue, r.merged_at, t.route, r.status = 'recovered'
+	prs, err := queryPRs(ctx, tx, `SELECT r.pr, t.issue, r.merged_at, t.route, r.status = 'recovered'
 		FROM recoveries r JOIN trajectories t ON t.id = r.trajectory_id
-		WHERE t.repo = ? COLLATE NOCASE AND r.status IN ('recovered', 'none')`, repo)
+		WHERE t.repo = ? COLLATE NOCASE AND r.status IN ('recovered', 'none')
+		ORDER BY r.pr, r.status = 'recovered' DESC, t.issue`, repo)
+	if err != nil {
+		return nil, err
+	}
+	return slices.CompactFunc(prs, func(a, b PR) bool { return a.PR == b.PR }), nil
 }
 
 // create stores a new sample without PRs, with the counts and the newest merge

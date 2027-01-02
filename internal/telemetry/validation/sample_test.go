@@ -278,3 +278,29 @@ func TestDrawTakesPROfTwoIssuesOnce(t *testing.T) {
 		t.Errorf("PRs = %v, want [1]", got)
 	}
 }
+
+func TestDrawCountsPROfDifferingStatusOnceAsRecovered(t *testing.T) {
+	db := openDB(t)
+	seed(t, db, "o/r", 1, 1, telemetry.RecoveryNone)
+	// Issues 3 and 2 of the same PR are recovered; the lowest of them represents it.
+	for _, issue := range []int{3, 2} {
+		_, _, err := telemetry.RecordRecovery(context.Background(), db, telemetry.RecoveryRecord{
+			Origin: telemetry.Origin{Source: "recovery", SourceID: fmt.Sprintf("o/r#1/%d", issue), RecordedAt: now},
+			Repo:   "o/r", Issue: issue, Recovery: telemetry.Recovery{
+				PR: 1, MergedAt: base.Add(time.Hour), Status: telemetry.RecoveryRecovered,
+				Items: []telemetry.RecoveryItem{{Kind: "fix", Ref: "abc", At: base.Add(2 * time.Hour)}},
+			},
+		})
+		if err != nil {
+			t.Fatalf("RecordRecovery: %v", err)
+		}
+	}
+	s := draw(t, db, "o/r", 15, 7)
+	if s.PopulationRecovered != 1 || s.PopulationNone != 0 {
+		t.Errorf("population = %d recovered, %d none; want 1, 0", s.PopulationRecovered, s.PopulationNone)
+	}
+	want := []PR{{PR: 1, Issue: 2, MergedAt: base.Add(time.Hour), Recovered: true}}
+	if !slices.Equal(s.PRs, want) {
+		t.Errorf("PRs = %+v, want %+v", s.PRs, want)
+	}
+}
