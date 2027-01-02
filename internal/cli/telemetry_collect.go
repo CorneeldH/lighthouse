@@ -75,6 +75,7 @@ func newTelemetryCommand(env collectEnv) *cobra.Command {
 	cmd.AddCommand(newTelemetryClocksCommand(defaultTrajectoryEnv()))
 	cmd.AddCommand(newTelemetryScopeCommand(defaultScopeEnv()))
 	cmd.AddCommand(newTelemetryMutationCommand(defaultMutationEnv()))
+	cmd.AddCommand(newTelemetryRecoveryCommand(defaultMeasureRecoveryEnv()))
 	return usageSelf(cmd)
 }
 

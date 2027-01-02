@@ -4,7 +4,7 @@ Het tabblad *Telemetry* van `lighthouse serve` (`#telemetry`) laat per onderdeel
 wat de telemetrie in `lighthouse.db` erover zegt: helpt een planreview, wat kost een traject, hoe
 vaak moest werk na de merge hersteld worden. Het tabblad leest alleen de database, via een
 readonly-verbinding; het leest geen forge en schrijft niets. De UI-teksten zijn Engels, zoals de
-rest van de UI.
+rest van de UI. De uitzondering is *niet gevalideerd* bij *Recovered*.
 
 ![Het tabblad Telemetry](images/ui-telemetry-light.png)
 
@@ -23,7 +23,8 @@ volle filter geldt voor Components en Trajectories; Timeline en Coverage nemen a
   aandeel `yes` tegen `yes` plus `no`; eronder het aandeel *unknown* over alle oordelen, `not_measurable`
   inbegrepen; de definitie staat in [scores.md](scores.md#de-score-adopted_realized-831)),
   *Cost* (mediaan van de trajectkosten, met `cost_kind`), *Recovered* (aandeel hersteld),
-  *Recovery items* (gemiddeld aantal herstelacties), *Questions* (mediaan, alleen over trajecten
+  *Recovery items* (gemiddeld aantal herstelacties), *Recovery items / 100 lines* (herstelacties
+  per 100 gewijzigde coderegels), *Questions* (mediaan, alleen over trajecten
   met een run of sessie), *Active* en *Human wait* (mediaan in uren; de API levert seconden).
   Found en de twee Adopted-kolommen gelden alleen in een reviewblok; elders staan ze als *n/a*. Kosten en afloop
   tellen alleen over afgeronde trajecten: minstens één herstelmeting en geen met een open venster.
@@ -45,6 +46,19 @@ volle filter geldt voor Components en Trajectories; Timeline en Coverage nemen a
   `roborev` over de trajecten met bevindingen van `component = 'pr_review'`: het aantal
   bevindingen, de verdeling naar ernst, hoeveel `left_open` of zonder besluit zijn, en Adopted over
   de bevindingen met een besluit. Het blok draagt geen label.
+
+  *Recovery items / 100 lines* telt eerst de herstelacties en de coderegels van de groep op en
+  deelt ze dan. Alleen afgeronde trajecten waarvan elke PR gemeten coderegels heeft, met een som
+  boven 0, tellen mee; `n` is hun aantal.
+
+  Boven de blokken staat per repo (het repofilter geldt) of *Recovered* tegen handlabels getoetst
+  is: `Recovered (<repo>): κ 0.68, <datum>` of `Recovered (<repo>): niet gevalideerd`. Staat er
+  (onder het repofilter) geen repo in de data, dan staat er `Recovered: niet gevalideerd`. Het
+  tabblad leest alleen de steekproef `829`. Definitie, steekproef en grenzen staan in
+  [scores.md](scores.md#de-score-recoveredlabel-829).
+
+  Validatie: niet gevalideerd.
+
 - **Timeline.** Per ISO-week de kosten (staven) en de mensvragen (lijn), en daaronder een tabel met
   per week de afgeronde trajecten en hoeveel daarvan hersteld moesten worden. Een week vóór de
   eerste meting van een reeks is *not measured*, niet 0. De kosten vallen in de week van
@@ -180,7 +194,8 @@ Het tabblad leest vijf endpoints; elk heeft een CLI-tegenhanger (zie [`install.m
 `area`, `model` en `harness`:
 
 - `GET /api/telemetry/components` (alle filterparameters) — de vergelijkingsblokken, met `label`,
-  `label_note` en per maat `value`, `n` en `reason`;
+  `label_note` en per maat `value`, `n` en `reason`, en `validation`: per repo `kappa` (`null` is
+  niet gevalideerd), `date`, `labeled` en `total`;
 - `GET /api/telemetry/timeline?repo=` — de weken en markeringen;
 - `GET /api/telemetry/trajectories` (alle filterparameters plus `component`) — de trajectenlijst;
 - `GET /api/telemetry/trajectories/{id}` — het detail van één traject;

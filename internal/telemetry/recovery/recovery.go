@@ -67,8 +67,8 @@ func Measure(ctx context.Context, db *sql.DB, f Forge, repo repoconfig.Repo, day
 		return errors.New("measure-recovery: GitLab is not supported: MergedPRs is not implemented for it")
 	}
 	dir := repo.Dir
-	if err := gitFetch(ctx, dir, repo.DefaultBranch); err != nil {
-		return err
+	if err := FetchBranch(ctx, dir, repo.DefaultBranch); err != nil {
+		return fmt.Errorf("measure-recovery: %w", err)
 	}
 	states, err := telemetry.RecoveryStates(ctx, db, repo.Slug)
 	if err != nil {
@@ -343,12 +343,12 @@ func printRecoveries(out io.Writer, recs []telemetry.RecoveryRecord, skipped []s
 	return err
 }
 
-// gitFetch brings origin/<branch> up to date, so a stale clone never freezes a wrong "none".
-func gitFetch(ctx context.Context, dir, branch string) error {
+// FetchBranch brings origin/<branch> up to date, so a stale clone never freezes a wrong "none".
+func FetchBranch(ctx context.Context, dir, branch string) error {
 	spec := fmt.Sprintf("+refs/heads/%s:refs/remotes/origin/%s", branch, branch)
 	cmd := exec.CommandContext(ctx, "git", "-C", dir, "fetch", "--quiet", "origin", spec)
 	if out, err := cmd.CombinedOutput(); err != nil {
-		return fmt.Errorf("measure-recovery: git fetch origin %s: %w: %s", branch, err, strings.TrimSpace(string(out)))
+		return fmt.Errorf("git fetch origin %s: %w: %s", branch, err, strings.TrimSpace(string(out)))
 	}
 	return nil
 }
