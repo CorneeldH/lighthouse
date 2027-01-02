@@ -2963,15 +2963,17 @@ het gemiddelde van de twee middelste) moet strikt boven `ci.test_duration_warn_m
 aan de grens is geen overschrijding. Heeft een job minder dan 3 runs op de standaardbranch, dan meet de
 job hem op de `pull_request`-runs van gemergede PR's; de tekst van het issue zegt dat. Die terugval geldt
 per job: een andere testjob die wel op de standaardbranch draait, verandert er niets aan. Een run van een fork-PR waarvan de
-headbranch `main` heet kan meetellen. Per aanroep bekijkt de job
-hoogstens 5 pagina's met runs en leest hij de jobs van hoogstens 100 runs, en per workflow hoogstens 10: een workflow
-die de hele dag draait, verdringt de andere dan niet.
+headbranch `main` heet kan meetellen. Op de standaardbranch bekijkt
+de job hoogstens 5 pagina's met runs, voor de PR's de laatste 10 gemergede PR's; van elk van die twee leest
+hij de jobs van hoogstens 100 runs. Per workflow zijn dat er hoogstens 10, zodat een workflow die de hele
+dag draait de andere niet verdringt.
 
 **Welke jobs.** Een job telt als hij tests draait, hoe hij ook heet. De job leest daarvoor de workflows in
 `.github/workflows/` van de checkout: een job met een testcommando in een `run`-stap telt (`go test`,
 `pytest`, `npm run e2e`, `vitest`, `cargo test`, `make test` en soortgelijke; de lijst staat in
-`internal/scheduled/citestduration/testjobs.go`). Een regel commentaar en het installeren van een testtool
-tellen niet. Een job met `test` in de naam telt altijd, ook als hij een eigen script of een externe action
+`internal/scheduled/citestduration/testjobs.go`). Commentaar, het installeren van een testtool en een stap of
+job met `if: false` tellen niet. De naam geldt binnen de workflow zelf: een `web` die bouwt telt niet omdat
+een `web` in een andere workflow tests draait. Een aanroep van een lokale herbruikbare workflow volgt de job. Een job met `test` in de naam telt altijd, ook als hij een eigen script of een externe action
 aanroept. Met `ci.test_job_names` tellen alleen die exacte namen. Een workflow die niet te lezen is, is een
 fout in de uitkomst; de andere workflows tellen gewoon.
 
