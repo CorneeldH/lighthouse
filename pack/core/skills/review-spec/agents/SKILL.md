@@ -233,9 +233,11 @@ of round n, put in the round's table next to the verifier's and judged at the ga
 there is none):
 
 ```bash
-lighthouse review-run --kind spec --skill-dir .agents/skills/lighthouse-review-spec \
+lighthouse review-run --kind spec --skill-dir .agents/skills/lighthouse-review-spec --issue <issue> \
   <spec> 1 <ATTEMPT>/round-1.json none [max] [--context <direction context>]
 ```
+
+`<issue>` is the issue number of the review run; without an issue, leave `--issue <issue>` out.
 
 **Round n ≥ 2 runs only if round n-1 had a BLOCKER/MAJOR with `accept`.** `defer` does not
 count. No fixes, no round. Build the fixes diff first:
@@ -247,7 +249,7 @@ git diff --no-index <ATTEMPT>/round-<n-1>.snapshot.md <spec> > <ATTEMPT>/round-<
 `git diff --no-index` exits 1 when there is a difference; that is no error. Then run:
 
 ```bash
-lighthouse review-run --kind spec --verify --skill-dir .agents/skills/lighthouse-review-spec \
+lighthouse review-run --kind spec --verify --skill-dir .agents/skills/lighthouse-review-spec --issue <issue> \
   <spec> <n> <ATTEMPT>/round-<n>.json \
   <ATTEMPT>/round-<n-1>.json [max] --context <ATTEMPT>/round-<n>.fixes.diff
 ```

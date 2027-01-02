@@ -101,3 +101,23 @@ func TestEmbeddedPricesParse(t *testing.T) {
 		t.Error("Estimate does not know claude-opus-5-5")
 	}
 }
+
+func TestPriceKnowsReviewModel(t *testing.T) {
+	m := int64(1_000_000)
+	at := day("2027-01-02")
+	for _, c := range []struct {
+		name string
+		tok  Tokens
+		want float64
+	}{
+		{"input", Tokens{Input: m}, 8.00},
+		{"cache read", Tokens{CacheRead: m}, 0.40},
+		{"output", Tokens{Output: m}, 40.00},
+		{"cache write", Tokens{CacheWrite5m: m}, 10.00},
+	} {
+		got, ok := Estimate("gpt-6.3-astra", at, c.tok)
+		if !ok || !near(got, c.want) {
+			t.Errorf("%s: got %v ok=%v, want %v true", c.name, got, ok, c.want)
+		}
+	}
+}

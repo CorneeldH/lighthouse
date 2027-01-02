@@ -226,6 +226,10 @@ of shell, so one chain works on GitHub and GitLab and the scripts can be tested.
   architecture affected`: it derives the touched areas from the diff and exits 1 while an area has
   no doc change in it (`--except <area>` with a reason in the AC cell is the only way out).
   `review-spec`/`review-plan` run one Codex round (`internal/review`) after `direction refs <file>`.
+  When `host.toml` enables the local collector and it answers, `review-run` starts Codex with OTel logs to it,
+  labelled with repo, chain part, review id and the issue of `--issue` (`internal/review/otel.go`), so the
+  review's tokens and estimated cost reach telemetry ([telemetry-bronnen](../telemetry-bronnen.md)); without
+  a collector the round runs as before.
 - **UI evidence.** `lighthouse evidence publish` commits a UI row's screenshot to the orphan branch
   `lighthouse-evidence`; `evidence run` checks its provenance ([details](../ui-evidence.md)).
 - **Review findings.** `roborev-gate record --done` writes a roborev record next to its state (`internal/roborev/reviewrecord.go`, `<data>/roborev-review/<chain>/<attempt>/record.json`, one chain per round), and `review-index` (`internal/review/index.go`) puts it in `findings` next to the plan and spec records, as `pr_review` with `reviewer_source = roborev` and no `review_runs` row; the text stays in the records, where the scheduled job `reflect` reads it ([dispatcher](dispatcher.md), [review-index.md](../review-index.md)).

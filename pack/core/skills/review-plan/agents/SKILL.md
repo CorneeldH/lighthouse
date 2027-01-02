@@ -192,10 +192,12 @@ of round n, put in the round's table next to the verifier's and judged at the ga
 out when there is none):
 
 ```bash
-lighthouse review-run --kind plan --skill-dir .agents/skills/lighthouse-review-plan \
+lighthouse review-run --kind plan --skill-dir .agents/skills/lighthouse-review-plan --issue <issue> \
   <plan> 1 <ATTEMPT>/round-1.json \
   none [max] --context <spec path> [--context <spec path 2>] [--context <direction context>]
 ```
+
+`<issue>` is the issue number of the review run; without an issue, leave `--issue <issue>` out.
 
 **Round n ≥ 2 runs only if round n-1 had a BLOCKER/MAJOR with `accept` or `spec`.**
 No fixes, no round. Build the fixes diff first:
@@ -209,7 +211,7 @@ git diff --no-index <ATTEMPT>/round-<n-1>.snapshot.md <plan> > <ATTEMPT>/round-<
 round (the same `lighthouse forge issue view` line as step 4). Then run:
 
 ```bash
-lighthouse review-run --kind plan --verify --skill-dir .agents/skills/lighthouse-review-plan \
+lighthouse review-run --kind plan --verify --skill-dir .agents/skills/lighthouse-review-plan --issue <issue> \
   <plan> <n> <ATTEMPT>/round-<n>.json \
   <ATTEMPT>/round-<n-1>.json [max] --context <spec path> [--context <spec path 2>] \
   --context <ATTEMPT>/round-<n>.fixes.diff

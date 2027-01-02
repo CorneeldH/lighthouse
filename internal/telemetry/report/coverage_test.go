@@ -507,3 +507,40 @@ func TestCoverageSessionWithoutChainSkill(t *testing.T) {
 	}
 	wantCount(t, coverage(t, db, "o/a"), "sessions_no_chain_skill", 1)
 }
+
+func TestCoverageReviewCostsMeasuredWithReviewUsage(t *testing.T) {
+	db, f := newFixture(t)
+	tid := f.addTrajectory("o/a", 1)
+	codex := f.addSession(tid, "codex", "standard", t0, at(5))
+	f.addPartUsage(ofSession(codex), "gpt-6.3-astra", "plan_review", 5, fp(0.1))
+	f.addPartUsage(ofSession(codex), "gpt-6.3-astra", "spec_review", 5, fp(0.1))
+
+	for _, repo := range []string{"", "o/a"} {
+		l := lineOf(t, coverage(t, db, repo), "review_costs")
+		if l.Count == nil || *l.Count != 2 || l.Note == NoteNotMeasured {
+			t.Errorf("repo %q: review_costs = %+v; want a count of 2 and no not-measured note", repo, l)
+		}
+	}
+	if l := lineOf(t, coverage(t, db, "o/b"), "review_costs"); l.Count != nil || l.Note != NoteNotMeasured {
+		t.Errorf("other repo: review_costs = %+v; want not measured", l)
+	}
+}
+
+func TestCoverageReviewCostsClaudeReviewRowStaysNotMeasured(t *testing.T) {
+	db, f := newFixture(t)
+	claude := f.addSession(f.addTrajectory("o/a", 1), "claude-code", "standard", t0, at(5))
+	f.addPartUsage(ofSession(claude), "opus", "plan_review", 5, fp(0.1))
+	wantNotMeasured(t, coverage(t, db, ""), "review_costs", "review costs: not recorded")
+}
+
+func TestCoverageReviewCostsNotMeasuredWithoutUsage(t *testing.T) {
+	db, _ := newFixture(t)
+	wantNotMeasured(t, coverage(t, db, ""), "review_costs", "review costs: not recorded")
+}
+
+func TestCoverageReviewCostsUnpricedRowStaysNotMeasured(t *testing.T) {
+	db, f := newFixture(t)
+	codex := f.addSession(f.addTrajectory("o/a", 1), "codex", "standard", t0, at(5))
+	f.addPartUsage(ofSession(codex), "gpt-6.3-astra", "plan_review", 5, nil)
+	wantNotMeasured(t, coverage(t, db, ""), "review_costs", "review costs: not recorded")
+}
