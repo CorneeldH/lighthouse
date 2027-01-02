@@ -110,7 +110,7 @@ uses (`lighthouse.toml`, `host.toml`).
   `config.RemovedKeys` lists the keys that left the schema; a key with a `Hint` names its own cleanup
   route, any other is removed by `init --upgrade` (`projectconfig.RemoveKeys`), which reports each key.
   `init` reads with `config.LoadTolerant`, so a repo with a stale key can still be upgraded.
-- **agentsview.** `internal/agentsview` pings agentsview (`GET /api/ping`) and is the Session API client of `telemetry collect` for Codex and OpenCode (#793, [telemetry-bronnen](../telemetry-bronnen.md)).
+- **agentsview.** `internal/agentsview` pings agentsview (`GET /api/ping`) and is the Session API client of `telemetry collect` for Codex and OpenCode (#793, [telemetry-bronnen](../telemetry-bronnen.md)), and reads the health grade and friction counts of a closed session as score records (#832, [scores](../scores.md#de-scores-agentsview-832)).
   The first init offers it through `offerAgentsview` (default `http://127.0.0.1:8080`, or
   `--agentsview-url`) and writes `[agentsview]` plus `[dispatch] transcript_url` into `host.toml`;
   a no writes `enabled = false`. `init --upgrade` asks nothing, at most one note naming the two lines.
