@@ -61,7 +61,8 @@ var allowedAttributes = []string{
 	"gen_ai.usage.input_tokens", "gen_ai.usage.output_tokens", "gen_ai.usage.cache_read.input_tokens",
 }
 
-// allowedResourceAttributes are the resource attributes the ingest reads.
+// allowedResourceAttributes are the resource attributes the ingest reads, plus lighthouse.lane,
+// which the ingest does not read yet but is let through for later use.
 var allowedResourceAttributes = []string{
 	"service.name", "service.version", "lighthouse.chain_part", "lighthouse.repo", "lighthouse.issue", "lighthouse.run_id", "lighthouse.lane",
 }
