@@ -103,6 +103,8 @@ func newInitCommand() *cobra.Command {
 	cmd.Flags().StringArrayVar(&o.AddPacks, "pack", nil, "add a package (repeatable)")
 	cmd.Flags().StringArrayVar(&o.DropPacks, "no-pack", nil, "leave a package out (repeatable)")
 	cmd.Flags().StringArrayVar(&o.ForgeHosts, "forge-host", nil, "host of a self-hosted GitLab (repeatable)")
+	cmd.Flags().StringVar(&o.Policy, "policy", "", "pin this policy source (github:owner/repo[/path] or a local path) at its newest commit in lighthouse.toml; on an initialized repo use it with --upgrade")
+	cmd.Flags().BoolVar(&o.PolicyUpdate, "policy-update", false, "with --upgrade --yes: move the pinned policy commit to the newest commit of the source; without --yes the upgrade proposes that anyway")
 	return usageExit(cmd)
 }
 

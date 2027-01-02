@@ -766,5 +766,21 @@
   "rc": 0,
   "stdout": "db/migrations\ndb/seeds\n",
   "stderr": ""
+ },
+ {
+  "args": [
+   "policy.source"
+  ],
+  "rc": 0,
+  "stdout": "github:acme/policy\n",
+  "stderr": ""
+ },
+ {
+  "args": [
+   "policy.ref"
+  ],
+  "rc": 0,
+  "stdout": "0123456789abcdef0123456789abcdef01234567\n",
+  "stderr": ""
  }
 ]

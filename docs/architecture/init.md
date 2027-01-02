@@ -16,6 +16,7 @@ packages:
   - internal/manifest
   - internal/otelenv
   - internal/packs
+  - internal/policy
   - internal/projectconfig
   - internal/reconcile
   - internal/settings
@@ -44,6 +45,7 @@ skills:
 | [internal/manifest](../../internal/manifest) | Package manifest reads and writes .lighthouse/manifest.toml, the source of truth for what `lighthouse init` installed (spec, Versiemarker en manifest). |
 | [internal/otelenv](../../internal/otelenv) | Package otelenv holds the pure logic of the OTel block that init writes: the environment of the user settings, the one every contributor of a repo shares, and the merge of the user's own resource attributes. |
 | [internal/packs](../../internal/packs) | Package packs turns a package directory into units: the files, the managed block in AGENTS.md and the hook registrations that `lighthouse init` installs. |
+| [internal/policy](../../internal/policy) | Package policy resolves a policy source (a git repository plus a path in it) pinned to a commit ref. |
 | [internal/projectconfig](../../internal/projectconfig) | Package projectconfig fills in lighthouse.toml without rewriting it (spec, init punt 2). |
 | [internal/reconcile](../../internal/reconcile) | Package reconcile decides, per unit, what `lighthouse init` does with it: compare the desired content (the package), the current content (the repo) and the hash recorded in the manifest. |
 | [internal/settings](../../internal/settings) | Package settings merges the hook registrations of the lighthouse packages into .claude/settings.json (spec, init punt 5), and the "language" that follows from the language of the project. |
@@ -70,6 +72,8 @@ uses (`lighthouse.toml`, `host.toml`).
 `--upgrade` rewrites a `[test_gate] command` that is exactly `uv run pytest -q` to
 `python3 .lighthouse/scripts/gate_python.py -- uv run pytest -q` when `gate_python.py` is installed
 (`rewriteGateDefault`, `internal/initcmd/gatecommand.go`); any other command stays literal.
+
+`internal/policy` resolves `[policy] source` and `ref`: a git repository plus path (`github:owner/repo[/path]`, `file:///dir[#path]`, `<url-or-absolute-dir>[#path]`; a relative path, a leading `-` and `<helper>::` are refused) and a full commit sha, fetched per sha into `<state>/lighthouse/policy/<sha>-<hash8>/` and checked for a `policy.toml` with `format = 1`. `ref` moves only on purpose: an interactive `--upgrade` proposes it, `--policy-update` does it, `--yes` alone never. See [policy.md](../policy.md).
 
 ## Main flows
 
@@ -127,16 +131,10 @@ uses (`lighthouse.toml`, `host.toml`).
   the seeding, also over an existing file, `internal/initcmd/dependabot_test.go:TestInitDependabotOffLeavesExistingFile`,
   `internal/initcmd/direction_test.go:TestUpgradeNoChangesIsQuiet`. `--upgrade` never edits an existing strategy: one that lacks the *deliberately open* heading gets one line, `direction: <path> lacks ## <heading>; see docs/richting.md`.
 - **Sensitive-refs seed.** With `sensitive-refs` named `on` in `[components]` (off at every level), init seeds `.sensitive-refs.toml` once like `.gitleaks.toml` (an existing file is the project's), keeps the `sensitive-refs` call in the pre-push block (`secretscan.Render`) and installs the workflow, `internal/initcmd/prepushhook_test.go`.
-- **Glossary template.** On the levels where the component `glossary` is on (`standard`, `strict`;
-  off on `light`) init seeds `pack/core/templates/glossary.md` at `[paths] glossary`. The template
-  is `Pack.GlossaryTemplate`, not a manifest unit: a unit would conflict on every `--upgrade` once
-  the file is filled in. An existing file is the project's, never overwritten, also not with
-  `--force`. The sha256 of what init wrote goes to `seeds` in `.lighthouse/created.toml`;
-  uninstall removes the file only while it still has that content, else it reports `kept:`. A repo
-  with its glossary elsewhere also gets the default file on `init --upgrade`, unless it sets
-  `[paths] glossary` or turns the component off. The core block of
-  `AGENTS.md` points agents at `lighthouse config paths.glossary` (this repo:
-  [woordenlijst.md](../woordenlijst.md)).
+- **Glossary template.** On `standard` and `strict` (component `glossary`; off on `light`) init seeds `pack/core/templates/glossary.md` at `[paths] glossary`. It is
+  `Pack.GlossaryTemplate`, not a manifest unit: a unit would conflict on every `--upgrade` once the file is filled in. An existing file is the project's, never overwritten, not even with `--force`.
+  The sha256 goes to `seeds` in `.lighthouse/created.toml`; uninstall removes the file only while it has that content, else it reports `kept:`. A repo with its glossary elsewhere also gets the
+  default file on `init --upgrade`, unless it sets `[paths] glossary` or turns the component off. The core block of `AGENTS.md` points agents at `lighthouse config paths.glossary` (here [woordenlijst.md](../woordenlijst.md)).
 - **Imports baseline.** A first init records the undeclared imports of the language packs (not node) in the imports-baseline file, so the gates skip pre-init debt; a failing checker never changes the exit code. [levels.md](../levels.md#the-imports-gate-and-its-baseline).
 - **Checks after writing.** Init runs the agent audit (first init or `--audit`),
   `lighthouse check-hooks` and the lint check; they write to stderr and never change the exit code, also when `check-hooks` gives 3,
@@ -276,6 +274,9 @@ uses (`lighthouse.toml`, `host.toml`).
 - CodeQL as an advanced workflow unit: init turns on default setup, so there is no workflow to bump.
 - Dependabot alerts and the other security settings on a private repo: the local scanner per language pack is the one source there, and dependency review and CodeQL need Advanced Security.
 - Installing every component and reading its stand at runtime: `off` means not installed, while the shell hooks of the language packs only know `off` and `on`.
+- An own CLI around the binary to fetch the policy: `init` owns the git calls and the cache already.
+- Guessing the policy from the git remote: a remote names no policy repo; the user or `host.toml` gives the source.
+- An environment variable for the policy source: invisible in the repo; `[policy]` is committed and reviewable.
 - A tick that opens the upgrade PR itself: that would skip the checks of `/lighthouse-upgrade`.
 - An upgrade skill that fetches a tag or installs a binary itself: a binary only comes from `lighthouse self-update`.
 
