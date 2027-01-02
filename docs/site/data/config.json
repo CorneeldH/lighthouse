@@ -1321,7 +1321,7 @@
               "key": "policy.source",
               "level": "advanced",
               "required": "no",
-              "about": "Where the policy lives: github:owner/name or a local path.",
+              "about": "Where the policy lives: github:owner/name[/path], or a git URL or absolute local path with an optional #path to a directory in it.",
               "example": "github:acme/policy",
               "readers": [
                 "internal/initcmd/policy.go"
