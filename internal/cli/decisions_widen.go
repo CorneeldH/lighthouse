@@ -150,8 +150,8 @@ func measurable(pr forge.PR) bool {
 	return dispatch.MergeCandidate(pr) && !pr.CrossRepo && dispatch.ValidBranch(pr.HeadRef)
 }
 
-// withWidening sets WidensDecisions, or WideningUnknown, on every measurable PR of in: those of
-// the items and of the open scheduled runs. One PR on one head is measured once per tick; an
+// withWidening sets WidensDecisions, or WideningUnknown, on every measurable PR of in (prLists):
+// those of the items, of the open scheduled runs and the automatic PRs. One PR on one head is measured once per tick; an
 // unknown or fail-closed measurement is one line on report.
 func (e tickEnv) withWidening(ctx context.Context, cfg hostconfig.Dispatch, repo repoconfig.Repo, in *dispatch.RepoInput,
 	report io.Writer) {
@@ -170,10 +170,7 @@ func (e tickEnv) withWidening(ctx context.Context, cfg hostconfig.Dispatch, repo
 			prs[i].WidensDecisions, prs[i].WideningUnknown = w == widensYes, w == widensUnknown
 		}
 	}
-	for i := range in.Snapshot.Items {
-		measure(in.Snapshot.Items[i].PRs)
-	}
-	for _, prs := range in.Snapshot.ScheduledPRs {
+	for _, prs := range prLists(&in.Snapshot) {
 		measure(prs)
 	}
 }

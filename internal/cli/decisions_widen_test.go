@@ -304,4 +304,8 @@ func TestMergeAutoPerKindRuleWidens(t *testing.T) {
 	if measureWidens(t, head, base, "") {
 		t.Error("merge-auto.dependabot rule -> human: true, want false")
 	}
+	human := base + "\n[decisions.merge-auto.dependabot]\ndecider = \"human\"\n"
+	if !measureWidens(t, human, head, "") {
+		t.Error("merge-auto.dependabot explicit human -> rule: false, want true")
+	}
 }
