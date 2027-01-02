@@ -53,7 +53,7 @@ type SessionRecord struct {
 	StartedAt                                                time.Time
 	EndedAt                                                  *time.Time
 	// Unlinked, when set, is the unlinked_reason and keeps the session out of every trajectory:
-	// Lines are ignored. It is for a harness whose sessions are never linked (harness_not_linked).
+	// Lines are ignored. It is for a session that has no issue to link to (for example an OTEL session without an issue).
 	Unlinked string
 	// KeepLink keeps the link of an existing session that already has a trajectory: branch,
 	// trajectory, basis and reason stay, only ended_at and recorded_at move. An existing session

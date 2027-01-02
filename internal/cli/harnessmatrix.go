@@ -150,8 +150,10 @@ func newHarnessMatrixCommand() *cobra.Command {
 			"  lighthouse harness matrix --assignment variant:plan_review=codex --role review --json",
 		Long: "Lists each boundary of the control matrix with the layer that enforces it for the\n" +
 			"harness (claude-hook, git-hook, ci or none), whether that layer is available and executed,\n" +
-			"and its status (holds or missing). The trials run in temporary repos and never touch the\n" +
-			"working repo. A boundary whose trial failed or could not run is missing, never holds.\n" +
+			"and its status (holds or missing). Most trials run in temporary repos; two read the working\n" +
+			"repo read-only. The matrix describes this repo's layers (ci.yml, ci/changelog,\n" +
+			"lighthouse-secret-scan.yml): in a downstream repo trials come back unavailable or error and\n" +
+			"CI boundaries show missing. A boundary whose trial failed or could not run is missing, never holds.\n" +
 			"--harness claude|codex names the harness; without it --assignment (a variant label,\n" +
 			"default standard) decides it for the role. --role is implement (alias execute) or review;\n" +
 			"default implement.\n" +

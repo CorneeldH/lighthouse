@@ -503,8 +503,9 @@ func TestAgentsviewSkipsOtelSession(t *testing.T) {
 // A Codex or OpenCode session links to the trajectory of its issue branch, as a Claude Code
 // session does: the branch agentsview lists (Codex's session_meta git.branch) is the basis. A
 // session on main is main_only, one on another branch no_issue_branch and one without a branch
-// no_issue_number; none is harness_not_linked. The fixtures carry no issue number in their
-// messages, so no link comes from the transcript fallback.
+// no_issue_number; none is harness_not_linked. An agentsview session never links by
+// transcript text (the collector sets no issue number on its messages), so the branch is the
+// only link basis.
 func TestAgentsviewCodexLinksIssueBranch(t *testing.T) {
 	r := newTCRig(t)
 	tok := &avTok{model: "gpt-5.6-sol", input: 100, cacheRead: 20}

@@ -57,12 +57,14 @@ lighthouse harness matrix --assignment variant:plan_review=codex --role review -
 `spec_review` variant with the choice `codex` is Codex, everything else is Claude. `--role` is
 `implement` (alias `execute`) or `review`. `--json` prints the matrix as JSON. Exit codes: 0 every
 boundary required for the role holds, 1 at least one required boundary is missing, 2 usage error,
-3 `COULD NOT CHECK` (no repo root). The command never touches the working repo.
+3 `COULD NOT CHECK` (no repo root). The command writes nothing to the working repo.
 
 ## How the trials run
 
-Each boundary has a positive and a negative trial, and each runs in its own temporary git repo on
-branch `main` without hooks and with a fixed identity; the repo is removed afterwards. A positive
+Each boundary has a positive and a negative trial. Most run in their own temporary git repo on
+branch `main` without hooks and with a fixed identity, removed afterwards; the absence check and
+the workflow trial instead read the working repo, read-only. The absence check ignores a
+user-global `core.hooksPath` (`GIT_CONFIG_GLOBAL=/dev/null`). A positive
 trial shows where a layer exists; a negative trial does the forbidden action and shows whether
 anything refuses it.
 
@@ -98,11 +100,15 @@ The negative trials are weak outside Claude Code, and the matrix is honest about
 - The `secret-scan` trials are declared: they read the workflow triggers. Only `changelog-fragment`
   has executed trials in both directions.
 
-So a `holds` is as strong as its CI job, and a `missing` for Codex is a declared absence backed by weak trial evidence, not a
+A `holds` on a CI boundary is as strong as its CI job; a `holds` on a `claude-hook` boundary rests
+on the declared layer alone, since no trial exercises the hook. A `missing` for Codex is a declared absence backed by weak trial evidence, not a
 measurement and not a finding about the hook.
 
 ## Limits
 
+- The matrix describes this repo's layers (`ci.yml`, `ci/changelog`,
+  `lighthouse-secret-scan.yml`). In a downstream repo the trials come back unavailable or error,
+  and the CI boundaries then show `missing`.
 - One slice: Claude and Codex are the only harnesses, and Codex is the reviewer only. OpenCode has
   no column.
 - A git hook layer is not built. Until it is, an implementing Codex would have nothing before the
