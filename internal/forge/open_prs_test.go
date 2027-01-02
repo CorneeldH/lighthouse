@@ -4,6 +4,7 @@ import (
 	"context"
 	"reflect"
 	"testing"
+	"time"
 )
 
 // openNode is an open, mergeable PR node of OpenPullNodes on ref at head sha-<ref>, by author;
@@ -23,7 +24,8 @@ func TestListOpenPRs(t *testing.T) {
 	srv, c := boardClient(t)
 	const dep = "dependabot[bot]"
 	srv.OpenPullNodes = []map[string]any{
-		openNode(21, "dep", dep, map[string]any{"statusCheckRollup": map[string]any{"state": "SUCCESS"}}),
+		openNode(21, "dep", dep, map[string]any{"statusCheckRollup": map[string]any{"state": "SUCCESS"},
+			"updatedAt": "2026-11-01T12:00:00Z"}),
 		openNode(22, "wip", "alice", map[string]any{"isDraft": true}),
 		openNode(23, "fork", dep, map[string]any{"isCrossRepository": true}),
 	}
@@ -32,7 +34,8 @@ func TestListOpenPRs(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := []PR{
-		{Number: 21, State: "OPEN", Mergeable: "MERGEABLE", HeadSHA: "sha-dep", HeadRef: "dep", Checks: "SUCCESS", Author: dep},
+		{Number: 21, State: "OPEN", Mergeable: "MERGEABLE", HeadSHA: "sha-dep", HeadRef: "dep", Checks: "SUCCESS", Author: dep,
+			UpdatedAt: time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)},
 		{Number: 22, State: "OPEN", Draft: true, HeadSHA: "sha-wip", HeadRef: "wip", Author: "alice"},
 		{Number: 23, State: "OPEN", HeadSHA: "sha-fork", HeadRef: "fork", CrossRepo: true, Author: dep},
 	}

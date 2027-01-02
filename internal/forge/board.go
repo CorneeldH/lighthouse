@@ -65,6 +65,9 @@ type PR struct {
 	MergedAt time.Time `json:"merged_at"`
 	// ClosedAt is the zero time for an open PR; a merged PR has one too.
 	ClosedAt time.Time `json:"closed_at"`
+	// UpdatedAt is when the forge last changed the PR, a new comment included; zero when the answer
+	// has none.
+	UpdatedAt time.Time `json:"updated_at,omitzero"`
 }
 
 // Roborev states of a PR.

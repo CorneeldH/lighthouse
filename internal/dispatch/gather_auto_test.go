@@ -71,6 +71,11 @@ func TestFingerprintCoversAutoPR(t *testing.T) {
 	if with(moved) == first || with(green) == first {
 		t.Error("a new head or CI state of an automatic PR keeps the fingerprint")
 	}
+	commented := pr
+	commented.UpdatedAt = time.Date(2026, 10, 31, 12, 0, 0, 0, time.UTC)
+	if with(commented) == first {
+		t.Error("a comment on an automatic PR (UpdatedAt only) keeps the fingerprint: its answer waits for the stale gather")
+	}
 	empty := base
 	empty.AutoPRs = []forge.PR{}
 	if Fingerprint(empty) != Fingerprint(base) {
@@ -78,17 +83,23 @@ func TestFingerprintCoversAutoPR(t *testing.T) {
 	}
 }
 
-// autoPRSnapshot completes a Pre with one green automatic PR #41 whose comments are comments:
-// the tick's merge-auto Question (by lh-bot) and the answers after it.
+// autoPRSnapshot completes a Pre with one green automatic PR #41 whose comments are the tick's
+// merge-auto Question (by lh-bot, about #41 at autoHead) and the answers after it.
 func autoPRSnapshot(t *testing.T, answers ...map[string]any) Snapshot {
+	t.Helper()
+	return autoPRSnapshotAsked(t, "lh-bot", 41, autoHead, answers...)
+}
+
+// autoPRSnapshotAsked is autoPRSnapshot with a merge-auto Question by asker about PR pr at head.
+func autoPRSnapshotAsked(t *testing.T, asker string, pr int, head string, answers ...map[string]any) Snapshot {
 	t.Helper()
 	srv, c := client(t)
 	srv.Roles = map[string]string{"owner": "admin", "lh-bot": "admin", "stranger": "read"}
-	q := Action{Decision: &decision.Decision{Point: decision.PointMergeAuto}, PR: 41, HeadSHA: autoHead, Language: "nl"}
-	srv.Comments = map[int][]map[string]any{41: append([]map[string]any{comment(1, "lh-bot", renderDecisionsQuestion(q))}, answers...)}
-	pr := forge.PR{Number: 41, State: "OPEN", Mergeable: "MERGEABLE", Checks: "SUCCESS", HeadSHA: autoHead, HeadRef: "dependabot/go/x",
+	q := Action{Decision: &decision.Decision{Point: decision.PointMergeAuto}, PR: pr, HeadSHA: head, Language: "nl"}
+	srv.Comments = map[int][]map[string]any{41: append([]map[string]any{comment(1, asker, renderDecisionsQuestion(q))}, answers...)}
+	auto := forge.PR{Number: 41, State: "OPEN", Mergeable: "MERGEABLE", Checks: "SUCCESS", HeadSHA: autoHead, HeadRef: "dependabot/go/x",
 		Author: autoDepBot}
-	pre := Pre{Repo: testRepo, AutoPRs: []forge.PR{pr}}
+	pre := Pre{Repo: testRepo, AutoPRs: []forge.PR{auto}}
 	snap, err := Complete(context.Background(), c, pre, NewTrust(c, defaultAllowed), "lh-bot", &bytes.Buffer{}, time.Now())
 	if err != nil {
 		t.Fatal(err)
@@ -110,6 +121,22 @@ func TestPRAnswerTrusted(t *testing.T) {
 		Decider: decision.KindHuman, By: "owner", Request: "https://github.com/o/r/issues/7#issuecomment-1"}
 	if !ok || d != want || reason != "prima" {
 		t.Errorf("AutoPRAnswer = %+v, %q, %v; want %+v, prima", d, reason, ok, want)
+	}
+}
+
+// A trusted yes counts only under the tick's own Question about this PR on a usable head: a
+// Question posted by someone else, one about another PR, or one whose head is no SHA binds no
+// answer. Red when autoPRQuestion drops the author, pr or head check.
+func TestPRAnswerNeedsOwnQuestionOnThisPR(t *testing.T) {
+	for _, q := range []struct {
+		asker string
+		pr    int
+		head  string
+	}{{"owner", 41, autoHead}, {"lh-bot", 99, autoHead}, {"lh-bot", 41, "not-a-sha"}} {
+		snap := autoPRSnapshotAsked(t, q.asker, q.pr, q.head, comment(2, "owner", "ja"))
+		if d, _, ok := AutoPRAnswer(snap, snap.AutoPRs[0]); ok {
+			t.Errorf("Question %+v: answer %+v counts, want none", q, d)
+		}
 	}
 }
 

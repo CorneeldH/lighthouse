@@ -41,6 +41,13 @@ type fpPR struct {
 	Checks    string `json:"checks"`
 }
 
+// fpAutoPR is an automatic PR as the fingerprint keeps it: an answer to its merge-auto Question
+// changes only its UpdatedAt, as a new comment moves IssueUpdatedAt of an item.
+type fpAutoPR struct {
+	fpPR
+	UpdatedAt time.Time `json:"updated_at"`
+}
+
 type fpRun struct {
 	ID        int64            `json:"id"`
 	Issue     int              `json:"issue"`
@@ -80,7 +87,7 @@ func parkedOnController(pre Pre, it Item) bool {
 // (Item.PushedQuestion), the resume markers, the unreadable marker files,
 // whether a node's markers could not be read, the end of the pause, and the closed issues that
 // still carry a status label (label mode), and the open PRs no run made (Pre.AutoPRs): a new
-// head or CI state of one is work for merge-auto.
+// head, CI state or comment (UpdatedAt) of one is work for merge-auto.
 // Comments are left out: a new comment moves IssueUpdatedAt. Activity and permission prompts
 // are left out too: they change every tick, and Boundaries makes the tick look when their
 // max_wait runs out. Lists are sorted and an empty list hashes like a nil one, so order and
@@ -150,8 +157,8 @@ func Fingerprint(pre Pre) string {
 		Unreadable        []string   `json:"unreadable,omitempty"`
 		MarkersIncomplete bool       `json:"markers_incomplete,omitempty"`
 		Closed            []fpClosed `json:"closed,omitempty"`
-		AutoPRs           []fpPR     `json:"auto_prs,omitempty"`
-	}{items, runsIn, markers, pre.PauseUntil.UTC(), unreadable, pre.MarkersIncomplete, closed, fpPRs(pre.AutoPRs)})
+		AutoPRs           []fpAutoPR `json:"auto_prs,omitempty"`
+	}{items, runsIn, markers, pre.PauseUntil.UTC(), unreadable, pre.MarkersIncomplete, closed, fpAutoPRs(pre.AutoPRs)})
 	if err != nil {
 		// Plain structs of strings, ints, bools and times cannot fail to marshal.
 		panic("dispatch: fingerprint: " + err.Error())
@@ -168,6 +175,17 @@ func fpClosedItems(closed []ClosedItem) []fpClosed {
 		out = append(out, fpClosed{c.Issue, slices.Sorted(slices.Values(c.Labels))})
 	}
 	slices.SortFunc(out, func(a, b fpClosed) int { return cmp.Compare(a.Issue, b.Issue) })
+	return out
+}
+
+// fpAutoPRs is prs as the fingerprint keeps automatic PRs, with their UpdatedAt in UTC, sorted
+// by number; nil for none.
+func fpAutoPRs(prs []forge.PR) []fpAutoPR {
+	var out []fpAutoPR
+	for _, p := range prs {
+		out = append(out, fpAutoPR{fpPR{p.Number, p.State, p.Draft, p.Mergeable, p.HeadSHA, p.Checks}, p.UpdatedAt.UTC()})
+	}
+	slices.SortFunc(out, func(a, b fpAutoPR) int { return cmp.Compare(a.Number, b.Number) })
 	return out
 }
 

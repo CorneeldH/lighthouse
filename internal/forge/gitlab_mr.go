@@ -28,6 +28,7 @@ type glMR struct {
 	CreatedAt           time.Time    `json:"created_at"`
 	MergedAt            *time.Time   `json:"merged_at"`
 	ClosedAt            *time.Time   `json:"closed_at"`
+	UpdatedAt           time.Time    `json:"updated_at"`
 	TargetBranch        string       `json:"target_branch"`
 	Labels              []string     `json:"labels"`
 	Milestone           *glMilestone `json:"milestone"`
@@ -63,7 +64,7 @@ func mrToPR(m glMR) PR {
 	if m.HeadPipeline != nil {
 		p.Checks = pipelineChecks[m.HeadPipeline.Status]
 	}
-	p.Author = m.author()
+	p.Author, p.UpdatedAt = m.author(), m.UpdatedAt
 	// Mergeable only says "no conflicts", as on GitHub: approvals, threads and a running
 	// pipeline do not count.
 	switch {

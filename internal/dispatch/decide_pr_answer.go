@@ -1,8 +1,6 @@
 package dispatch
 
 import (
-	"strconv"
-
 	"github.com/CorneeldH/lighthouse/internal/decision"
 	"github.com/CorneeldH/lighthouse/internal/forge"
 )
@@ -29,13 +27,17 @@ func AutoPRAnswer(snap Snapshot, pr forge.PR) (d decision.Decision, reason strin
 	return d, reason, true
 }
 
-// autoPRQuestion is the newest merge-auto Question on PR number that login posted.
+// autoPRQuestion is the newest merge-auto Question on PR number that login posted, whose pr and
+// head read as a decision object with a hex head; a Question with any other head is none.
 func autoPRQuestion(comments []Comment, login string, number int) (parsed, bool) {
 	hs := headers(Item{Comments: comments})
 	for i := len(hs) - 1; i >= 0; i-- {
 		h := hs[i]
-		if h.Comment.Author == login && pointQuestion(h.Header, decision.PointMergeAuto) &&
-			h.Header.Fields["pr"] == strconv.Itoa(number) {
+		if h.Comment.Author != login || !pointQuestion(h.Header, decision.PointMergeAuto) {
+			continue
+		}
+		pr, head, ok := decision.ParseObjectPR("pr:" + h.Header.Fields["pr"] + "@" + h.Header.Fields["head"])
+		if ok && pr == number && hexSHA.MatchString(head) {
 			return h, true
 		}
 	}

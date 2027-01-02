@@ -18,13 +18,14 @@ type restRepo struct {
 // restPull is a pull request in the shape of GET /repos/{repo}/pulls. The list carries no
 // mergeable; enrich reads it from the pull request itself.
 type restPull struct {
-	Number   int       `json:"number"`
-	State    string    `json:"state"` // open, closed
-	Draft    bool      `json:"draft"`
-	MergedAt time.Time `json:"merged_at"` // zero when null
-	ClosedAt time.Time `json:"closed_at"` // zero when null
-	HTMLURL  string    `json:"html_url"`
-	Head     struct {
+	Number    int       `json:"number"`
+	State     string    `json:"state"` // open, closed
+	Draft     bool      `json:"draft"`
+	MergedAt  time.Time `json:"merged_at"`  // zero when null
+	ClosedAt  time.Time `json:"closed_at"`  // zero when null
+	UpdatedAt time.Time `json:"updated_at"` // zero when null
+	HTMLURL   string    `json:"html_url"`
+	Head      struct {
 		SHA  string    `json:"sha"`
 		Ref  string    `json:"ref"`
 		Repo *restRepo `json:"repo"` // null when the head repository was deleted
@@ -42,7 +43,8 @@ type restPull struct {
 // answered them; an open PR has Mergeable and Checks "" until enrich fills them.
 func (p restPull) pr(closes bool) PR {
 	out := PR{Number: p.Number, State: strings.ToUpper(p.State), Draft: p.Draft, HeadSHA: p.Head.SHA, HeadRef: p.Head.Ref,
-		BaseRef: p.Base.Ref, Closes: closes, URL: p.HTMLURL, MergedAt: p.MergedAt, ClosedAt: p.ClosedAt}
+		BaseRef: p.Base.Ref, Closes: closes, URL: p.HTMLURL, MergedAt: p.MergedAt, ClosedAt: p.ClosedAt,
+		UpdatedAt: p.UpdatedAt}
 	out.CrossRepo = p.Head.Repo == nil || p.Base.Repo == nil || p.Head.Repo.FullName != p.Base.Repo.FullName
 	if p.User != nil {
 		out.Author = p.User.Login

@@ -126,6 +126,9 @@ func restPull(n map[string]any, repo string) map[string]any {
 		"head":     map[string]any{"sha": n["headRefOid"], "ref": n["headRefName"], "repo": map[string]any{"full_name": headRepo}},
 		"base":     map[string]any{"ref": n["baseRefName"], "repo": map[string]any{"full_name": repo}},
 	}
+	if at, ok := n["updatedAt"]; ok {
+		out["updated_at"] = at
+	}
 	if author, ok := n["author"].(string); ok {
 		out["user"] = map[string]any{"login": author}
 	}
