@@ -92,7 +92,7 @@ gepinde `SemconvVersion` (`1.37.0`).
 | Harness | Regel met gebruik | Sessiesleutel | Model | Tokens | Kosten |
 | --- | --- | --- | --- | --- | --- |
 | Claude Code (`service.name` `claude-code`) | `api_request` (ook `claude_code.api_request`) met `event.sequence`; een record zonder `event.sequence` is onvertaalbaar | `session.id` | `model` | `input_tokens`, `output_tokens`, `cache_read_tokens`, `cache_creation_tokens` | `cost_usd`, kostensoort `reported` |
-| Codex (`codex`, `codex_cli_rs`) | `codex.sse_event` met `event.kind` `response.completed`; een ander `event.kind` wordt stil overgeslagen | `conversation.id` | `gen_ai.request.model`, anders `model` | `gen_ai.usage.input_tokens`, `gen_ai.usage.output_tokens`, `gen_ai.usage.cache_read.input_tokens` | geen; `prices.toml` kent nu geen Codex-model, dus voorlopig geen kosten (zie de limieten) |
+| Codex (`codex`, `codex_cli_rs`) | `codex.sse_event` met `event.kind` `response.completed`; een ander `event.kind` wordt stil overgeslagen | `conversation.id` | `gen_ai.request.model`, anders `model` | `gen_ai.usage.input_tokens`, `gen_ai.usage.output_tokens`, `gen_ai.usage.cache_read.input_tokens`; de gecachete tokens tellen bij OpenAI mee in `input_tokens` en gaan er daarom af | geen eigen bedrag; `estimate` uit tokens × `prices.toml`, dat van de Codex-modellen alleen het reviewmodel `gpt-6.3-astra` kent (zie de limieten) |
 
 Bekende regels zonder gebruik (`user_prompt`, `tool_result`, ...) worden overgeslagen. Een regel van
 een andere harness, een onbekende regel of een regel zonder wat de vertaling nodig heeft is
@@ -101,6 +101,26 @@ teller is cumulatief per bestand: `untranslated` blijft elke pas staan tot het b
 gelezen wordt.
 OpenCode is onvertaalbaar: er is geen vertaling voor. Een batch van een ander signaal (metrics,
 traces) wordt als genegeerd geteld.
+
+**Codex-reviews van `review-run` (#824).** De Codex-sessie van een plan- of specreview draait in een
+schone `CODEX_HOME`, zonder eigen telemetrie-instelling. `lighthouse review-run` geeft die daarom per
+aanroep mee, als `host.toml` de lokale collector aanzet ([install](install.md#otel-collector-en-fan-out))
+en die op `127.0.0.1:4317` antwoordt (`reviewCollectorRunning`, `internal/cli/reviewrun.go`). Anders
+draait Codex zonder telemetrie en verloopt de review gewoon. De instelling
+(`internal/review/otel.go`) bestaat uit `-c`-opties die alleen de logexporter op
+`http://127.0.0.1:4318/v1/logs` richten (traces en metrics staan uit) en uit
+`OTEL_RESOURCE_ATTRIBUTES`, met achter de paren van de gebruiker:
+
+- `lighthouse.repo`: `[forge] repo` uit `lighthouse.toml`; zonder slug blijft het weg;
+- `lighthouse.chain_part`: `plan_review` of `spec_review`, naar `--kind`;
+- `lighthouse.issue`: uit `--issue`, dat de reviewskills meegeven; zonder issue blijft het weg en
+  krijgt de sessie geen traject;
+- `lighthouse.review_id`: de map van `OUT` en het rondenummer, bij `--verify` met `:verify`.
+
+Een paar dat de gebruiker zelf al zette, blijft zoals het is. Dezelfde attributen, zonder
+`lighthouse.repo`, gaan ook mee als `otel.span_attributes`. De lokale collector bewaart
+`lighthouse.review_id` niet (niet in `allowedResourceAttributes`, `internal/otelcollector/config.go`);
+alleen een doorgestuurde kopie houdt het.
 
 **Voorrang per eigenaar.** Het gebruik van één eigenaar (een run of een sessie) komt van één bron.
 Heeft OTel gebruik voor een eigenaar, dan claimt de OTel-pas die (`ClaimOwner`) en verwijdert ze het gebruik
@@ -234,8 +254,13 @@ database, dan staat er `(measured over N of M OTel sessions)` en geldt het aanta
 - Een bestand dat met `copytruncate` geleegd wordt en vóór de volgende lezing weer voorbij de bewaarde
   offset groeit, verliest zijn nieuwe begin: de pas leest vanaf de oude offset verder. Dat hoort bij de
   offset-aanpak.
-- `prices.toml` kent geen Codex-modellen: Codex-gebruik uit OTel blijft ongeprijsd (geen kosten) tot er
-  prijzen zijn. Claude Code geeft zelf zijn kosten (`reported`).
+- `prices.toml` kent van de Codex-modellen alleen `gpt-6.3-astra`. Gebruik van een ander model, ook een
+  eigen `model` in de `config.toml` van de reviewer, blijft ongeprijsd (geen kosten). Claude Code geeft
+  zelf zijn kosten (`reported`).
+- De schatting voor `gpt-6.3-astra` gebruikt het standaardtarief: boven 272.000 inputtokens per request is
+  ze te laag.
+- Dat een echte `codex exec` de `-c`-opties en `OTEL_RESOURCE_ATTRIBUTES` van `review-run` zo overneemt,
+  is niet live bevestigd; de tests gebruiken een nep-`codex` en synthetische collectorregels.
 - De Codex-attribuutnamen en `SemconvVersion = "1.37.0"` komen uit met de hand geschreven fixtures; de
   eerste echte collector-bestanden bevestigen de vorm.
 - Een `host.toml` die niet parset geeft in de OTel-pas geen regel (de plek waar hij gelezen wordt meldt

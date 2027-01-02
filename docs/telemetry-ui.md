@@ -32,8 +32,8 @@ volle filter geldt voor Components en Trajectories; Timeline en Coverage nemen a
 
   Elk vergelijkingsblok draagt een label: *Observed, not caused* (correlatie: de groepen zijn niet
   door lighthouse ingedeeld) of *Assigned by lighthouse* (elke groep is zuiver ingedeeld en
-  minstens één is een `variant:`). De reviewblokken zeggen onder de tabel dat de reviewkosten niet
-  gemeten zijn. Onder het blok staat hoeveel trajecten buiten de vergelijking vallen en waarom,
+  minstens één is een `variant:`). Een reviewblok zegt onder de tabel dat de reviewkosten niet
+  gemeten zijn zolang geen traject in *with* kosten van dat ketenonderdeel heeft. Onder het blok staat hoeveel trajecten buiten de vergelijking vallen en waarom,
   voor zover het blok dat telt: buiten het cohort bij de reviewblokken, geen of gemengde lane bij
   `lane`, en lopend of zonder herstelmeting bij elk blok. Trajecten zonder model of met meer dan
   één harness staan in geen blok en ook niet in die regel; Coverage telt ze (`no_model`,
@@ -109,10 +109,11 @@ maat over minder dan vijf eenheden staat grijs met *too few* en de eenheid: *tra
 *reviews* bij Found, *decided findings* bij Adopted (besluit) en *adopted findings* bij Adopted (verwerkt). Vast *not measured*
 zijn:
 
-- de **reviewkosten** zijn maar deels gemeten: een interactieve plan- of specreview legt zijn tokens
-  nu apart vast, per ketenonderdeel (zie *Interactieve reviews* hierboven), maar de Codex-review
-  niet. De regel `not measured — review costs are not recorded` in Coverage blijft daarom staan en is voor het
-  interactieve deel verouderd;
+- de **reviewkosten**, maar alleen zolang er niets te meten valt. De regel `review_costs` in Coverage
+  telt de geprijsde `usage`-rijen van Codex-sessies met ketenonderdeel `plan_review` of `spec_review`
+  (de reviews van [`review-run`](telemetry-bronnen.md#stap-3-otel-821)); zonder zo'n rij staat er
+  `review costs: not recorded`. Interactief reviewgebruik van een andere harness telt niet voor die
+  regel, wel voor `review_cost` in de reviewblokken (zie *Interactieve reviews* hierboven);
 - `task_review`: een SDD-ledger komt alleen met een handmatige `review-index --ledger` in de
   database en heeft geen besluit per bevinding;
 - `final_review` en `test_gate`: geen bron in deze milestone; `pr_review` heeft er een (de
