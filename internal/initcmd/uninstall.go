@@ -88,11 +88,18 @@ func uninstall(o Options) error {
 	if err != nil {
 		return err
 	}
+	user, userNotes := planUserOtel(o, root)
+	notes = append(notes, userNotes...)
 	paths := uninstallOrder(plan)
 	showDiffs(o, plan, paths)
+	user.show(o)
 	in := prompt.NewReader(o.In)
 	if !confirm(o, func() bool { return in.Confirm(o.Out, "Remove lighthouse? [y/N] ") }) {
 		return errDeclined
+	}
+	// The user settings first: a failed write leaves created.toml and its records in place.
+	if err := user.apply(); err != nil {
+		return err
 	}
 	if err := applyAll(root, plan, paths, uninstallApply); err != nil {
 		return err
@@ -100,7 +107,7 @@ func uninstall(o Options) error {
 	if err := cleanAfterApply(o, root, f, plan); err != nil {
 		return err
 	}
-	_, _ = fmt.Fprintf(o.Out, "Changed %d file(s).\n", len(paths))
+	_, _ = fmt.Fprintf(o.Out, "Changed %d file(s).\n", len(paths)+user.count())
 	report(o, root, f, seeded, notes)
 	return nil
 }
@@ -558,7 +565,8 @@ func revertRules(rel string, rules []string, created bool, load func(string) (*p
 // colleague's). Only JSON records are reverted. Every file is one *planned, so a file that also holds hooks is written once.
 func revertOtelBlocks(f files, c created.Created, load func(string) (*planned, error)) (notes []string, err error) {
 	for _, rel := range otelRecordFiles(c.OtelBlocks) {
-		if !strings.HasSuffix(rel, ".json") {
+		// The user settings live outside the repo: planUserOtel reverts them.
+		if rel == userRecordFile || !strings.HasSuffix(rel, ".json") {
 			continue
 		}
 		made := slices.Contains(c.Files, rel) || slices.Contains(c.LocalFiles, rel)
@@ -663,6 +671,88 @@ func dropOtelKey(env *orderedjson.Object, rel, name, record string) string {
 		return ""
 	}
 	return fmt.Sprintf("kept: %s %s is veranderd; init schreef hem", rel, name)
+}
+
+// userOtel is what uninstall changes in the user settings of Claude Code, outside the repo; nil
+// when it changes nothing there.
+type userOtel struct {
+	path, label string
+	p           *planned
+}
+
+func (u *userOtel) show(o Options) {
+	if u != nil {
+		printDiff(o.Out, u.label, u.p)
+	}
+}
+
+func (u *userOtel) apply() error {
+	if u == nil {
+		return nil
+	}
+	return replaceFile(u.path, u.p.new)
+}
+
+func (u *userOtel) count() int {
+	if u == nil {
+		return 0
+	}
+	return 1
+}
+
+// planUserOtel plans the removal of the user settings keys created.toml records: a key goes when
+// its value still has the recorded fingerprint, an edited one stays with a note, an absent one is
+// nothing. The file itself always stays, and the notes say that the keys applied to every repo.
+// Nothing here fails uninstall: an unreadable file is a note.
+func planUserOtel(o Options, root string) (*userOtel, []string) {
+	c, _, err := created.Read(root)
+	if err != nil || len(recordedNames(c.OtelBlocks, userRecordFile)) == 0 {
+		return nil, nil
+	}
+	path, err := userSettingsPath(o)
+	if err != nil {
+		return nil, []string{fmt.Sprintf("note: de gebruikersinstellingen van Claude Code zijn niet gevonden: %v", err)}
+	}
+	label := userLabel(path)
+	doc, raw, err := readJSONObject(path, label)
+	if err != nil {
+		return nil, []string{fmt.Sprintf("note: %s is niet bijgewerkt: %v", label, err)}
+	}
+	if doc == nil {
+		return nil, nil
+	}
+	env := envObjectOf(doc)
+	if env == nil {
+		return nil, nil
+	}
+	removed, notes := dropUserKeys(env, label, c.OtelBlocks)
+	if len(removed) == 0 {
+		return nil, notes
+	}
+	if len(env.Keys()) == 0 {
+		doc.Delete(envObjectKey)
+	}
+	out, err := orderedjson.Marshal(doc)
+	if err != nil {
+		return nil, append(notes, fmt.Sprintf("note: %s is niet bijgewerkt: %v", label, err))
+	}
+	notes = append(notes, fmt.Sprintf("note: %s verwijderd uit %s; die stonden in je gebruikersinstellingen en golden voor al je repos, niet alleen deze", strings.Join(removed, ", "), label))
+	return &userOtel{path: path, label: label, p: &planned{old: raw, new: out, existed: true}}, notes
+}
+
+// dropUserKeys removes from env the user settings keys whose value still has the fingerprint of
+// their record; it returns the removed names and a note per edited value.
+func dropUserKeys(env *orderedjson.Object, label string, records map[string]string) (removed, notes []string) {
+	for _, name := range recordedNames(records, userRecordFile) {
+		_, had := env.Get(name)
+		if note := dropOtelKey(env, label, name, records[userRecordFile+recordSep+name]); note != "" {
+			notes = append(notes, note)
+		}
+		if _, has := env.Get(name); had && !has {
+			removed = append(removed, name)
+		}
+	}
+	return removed, notes
 }
 
 // revertSettings removes the "language" and the emptied containers that created.toml
