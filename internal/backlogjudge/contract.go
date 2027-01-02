@@ -22,9 +22,16 @@ const (
 type Input struct {
 	Issues     []IssueRef
 	Milestones []MilestoneRef
+	// Direction are the direction documents read for the judgment.
+	Direction []Doc
 	// IDs are the direction IDs a fit may name as its basis.
 	IDs map[string]bool
+	// Language is the language of the reasons (the project language).
+	Language string
 }
+
+// Doc is one direction document: Kind is strategy, tenets or area.
+type Doc struct{ Kind, Path, Text string }
 
 // IssueRef is one backlog issue; ClosedMilestone is the title of a closed milestone it had, as context.
 type IssueRef struct {
