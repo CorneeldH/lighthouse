@@ -59,11 +59,27 @@ func newCandidates(ctx context.Context, env scheduled.Env, rep coconut.Report) (
 	}
 	var out []coconut.Part
 	for _, p := range candidates(rep) {
-		if !slices.Contains(done, p.Name) {
+		if p = unproposed(p, done); p.Proposal != "" || len(p.Candidates) > 0 {
 			out = append(out, p)
 		}
 	}
 	return out, nil
+}
+
+// unproposed strips from p what the done names already proposed: its proposal, and each flagged
+// PR under its own section:<name>#<pr> name.
+func unproposed(p coconut.Part, done []string) coconut.Part {
+	if slices.Contains(done, p.Name) {
+		p.Proposal = ""
+	}
+	var prs []coconut.Candidate
+	for _, c := range p.Candidates {
+		if !slices.Contains(done, sectionKey(p.Name, c.PR)) {
+			prs = append(prs, c)
+		}
+	}
+	p.Candidates = prs
+	return p
 }
 
 // publish creates or updates the decision issue of this job.
@@ -107,10 +123,30 @@ func render(rep coconut.Report, parts []coconut.Part) string {
 	fmt.Fprintf(&b, "De kokosnootaudit stelt alleen voor; een mens beslist.\n\nPeriode: sinds %s, geteld sinds %s (%d gemeten dagen).\n",
 		rep.Since, rep.CountedSince, rep.MeasuredDays)
 	for _, p := range parts {
-		fmt.Fprintf(&b, "\n## %s\n\n- Soort: %s\n- Stand: %s\n- Draaide: %s\n- Ving: %s\n- Voorkomt: %s\n\n%s\n\n%s\n",
-			p.Name, p.Kind, p.Stand, measure(p.Ran), measure(p.Caught), p.Prevents, candidateLine(p.Name), question)
+		fmt.Fprintf(&b, "\n## %s\n\n- Soort: %s\n- Stand: %s\n- Draaide: %s\n- Ving: %s\n- Voorkomt: %s\n",
+			p.Name, p.Kind, p.Stand, measure(p.Ran), measure(p.Caught), p.Prevents)
+		if p.Proposal != "" {
+			fmt.Fprintf(&b, "\n%s\n", candidateLine(p.Name))
+		}
+		writeSample(&b, p)
+		fmt.Fprintf(&b, "\n%s\n", question)
 	}
 	return b.String()
+}
+
+// writeSample lists the PRs a sample flagged for p, each with the judge's reason and its own
+// machine line. It is evidence for a human, never a proposal to turn p off.
+func writeSample(b *strings.Builder, p coconut.Part) {
+	if len(p.Candidates) == 0 {
+		return
+	}
+	b.WriteString("\nDe steekproef markeerde deze PR's als alleen vorm of rood:\n\n")
+	for _, c := range p.Candidates {
+		fmt.Fprintf(b, "- #%d: %s\n%s\n", c.PR, c.Reason, candidateLine(sectionKey(p.Name, c.PR)))
+	}
+	if p.Note != "" {
+		fmt.Fprintf(b, "\nLet op: %s\n", p.Note)
+	}
 }
 
 // measure is the text of a measure: its value, or why it is unmeasured.
@@ -123,3 +159,6 @@ func measure(m coconut.Measure) string {
 	}
 	return "niet gemeten"
 }
+
+// sectionKey is the candidate_proposed name of one flagged PR of a section.
+func sectionKey(name string, pr int) string { return fmt.Sprintf("section:%s#%d", name, pr) }

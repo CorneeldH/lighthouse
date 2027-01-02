@@ -23,6 +23,7 @@ const (
 	stateClosed  = "closed"
 	keyBody      = "body"
 	keyState     = "state"
+	keyClosedAt  = "closed_at"
 	slug         = "o/r"
 	wantQuestion = "Wat doen we? uitzetten op light / opheffen / houden."
 )
@@ -197,7 +198,7 @@ func TestRun_ClosedIssueSuppressesCandidate(t *testing.T) {
 	h := newHarness(t, part("gate:a", "voorkomt A", "candidate_off"))
 	h.mustRun()
 	for _, it := range h.srv.Issues {
-		it[keyState], it["closed_at"] = stateClosed, closedAt
+		it[keyState], it[keyClosedAt] = stateClosed, closedAt
 	}
 	h.report.Parts = []coconut.Part{part("gate:a", "voorkomt A", "candidate_off"), part("gate:b", "voorkomt B", "candidate_off")}
 	h.mustRun()
@@ -218,7 +219,7 @@ func TestRun_ClosedIssueSuppressesCandidate(t *testing.T) {
 	h2 := newHarness(t, part("gate:a", "", "candidate_off"))
 	h2.mustRun()
 	for _, it := range h2.srv.Issues {
-		it[keyState], it["closed_at"] = stateClosed, closedAt
+		it[keyState], it[keyClosedAt] = stateClosed, closedAt
 	}
 	h2.mustRun()
 	if len(h2.srv.Issues) != 1 {
@@ -330,5 +331,65 @@ func TestDefaultLogbookExists_NoFile(t *testing.T) {
 	rig := designmetricstest.NewRig(t)
 	if defaultLogbookExists(rig.Dir) {
 		t.Error("logbook exists in an empty state dir")
+	}
+}
+
+const (
+	sectionName   = "spec"
+	tagPR1100     = "#1100"
+	tagPR1120     = "#1120"
+	reasonForm    = "alleen vorm, geen inhoud"
+	reasonForm2   = "lege sectie"
+	turnOffPhrase = "candidate_off"
+)
+
+func sectionPart(name string, cands ...coconut.Candidate) coconut.Part {
+	return coconut.Part{Kind: "section", Name: name, Stand: "on", Candidates: cands}
+}
+
+// Classification: pure function. Fails if the body drops a PR number or reason of a section
+// candidate, proposes to turn the section off, or writes a machine line per part name.
+func TestIssueBodyListsSectionCandidates(t *testing.T) {
+	rep := coconut.Report{Since: "2026-11-01", CountedSince: "2026-11-02", MeasuredDays: 30}
+	p := sectionPart(sectionName, coconut.Candidate{PR: 1100, Reason: reasonForm})
+	p.Note = "steekproef onvolledig"
+	got := render(rep, []coconut.Part{p})
+	mustContain(t, got, sectionName, tagPR1100, reasonForm, wantQuestion, candidateLine(sectionKey(sectionName, 1100)), p.Note)
+	if strings.Contains(got, turnOffPhrase) || strings.Contains(got, candidateLine(sectionName)) {
+		t.Errorf("body proposes the section itself: %q", got)
+	}
+}
+
+// Classification: forge write. Fails if a report whose only candidates are section candidates
+// opens no decision issue.
+func TestRunPublishesSectionOnlyCandidates(t *testing.T) {
+	h := newHarness(t, sectionPart(sectionName, coconut.Candidate{PR: 1100, Reason: reasonForm}))
+	h.mustRun()
+	if len(h.srv.Issues) != 1 {
+		t.Fatalf("issues = %d, want 1", len(h.srv.Issues))
+	}
+	mustContain(t, h.body(), tagPR1100, reasonForm, candidateLine(sectionKey(sectionName, 1100)))
+}
+
+// Classification: forge write. Fails if a PR proposed in an earlier round is listed again, or a
+// new PR of the same section in a later round is hidden.
+func TestNewSectionCandidateAfterEarlierRound(t *testing.T) {
+	h := newHarness(t, sectionPart(sectionName, coconut.Candidate{PR: 1100, Reason: reasonForm}))
+	h.mustRun()
+	for _, it := range h.srv.Issues {
+		it[keyState], it[keyClosedAt] = stateClosed, closedAt
+	}
+	h.report.Parts = []coconut.Part{sectionPart(sectionName,
+		coconut.Candidate{PR: 1100, Reason: reasonForm}, coconut.Candidate{PR: 1120, Reason: reasonForm2})}
+	h.mustRun()
+	var fresh string
+	for _, it := range h.srv.Issues {
+		if st, _ := it[keyState].(string); st != stateClosed {
+			fresh = it[keyBody].(string)
+		}
+	}
+	mustContain(t, fresh, tagPR1120, reasonForm2)
+	if strings.Contains(fresh, tagPR1100) {
+		t.Errorf("the new issue lists PR 1100 again: %q", fresh)
 	}
 }
