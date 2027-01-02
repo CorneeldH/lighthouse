@@ -86,7 +86,13 @@ var exemptions = []exemption{
 	{exact: []string{"internal/history/worktracking.go", "internal/history/worktracking_test.go"}, strip: []string{"docs/"}},
 	// docs/... are the configured paths of a fixture repo in t.TempDir(), never this repo's docs;
 	// the real documents are classified as go by goDocs and goDocPrefixes.
-	{exact: []string{"internal/direction/direction_test.go", "internal/direction/refs_test.go"}, strip: []string{"docs/"}},
+	{exact: []string{"internal/direction/direction_test.go", "internal/direction/refs_test.go", "internal/direction/columns_test.go"}, strip: []string{"docs/"}},
+	// docs/richting.md is a pointer printed in a finding and a note, never read from this repo;
+	// docs/developer/strategie.md is a fixture file in the test's own temp repo.
+	{exact: []string{"internal/direction/direction.go", "internal/initcmd/direction.go"}, strip: []string{"docs/richting.md"}},
+	{exact: []string{"internal/initcmd/direction_test.go"}, strip: []string{"docs/richting.md", "docs/developer/strategie.md"}},
+	// docs/t.md and docs/c.md are configured paths of a fixture config that is only parsed, never read.
+	{exact: []string{"internal/config/unknown_test.go"}, strip: []string{"docs/t.md", "docs/c.md"}},
 	// The architecture CLI tests use docs/ paths of a fixture repo in t.TempDir().
 	{exact: []string{"internal/cli/architecture_test.go"}, strip: []string{"docs/"}},
 	// TestInstallDocGitLabExampleParses reads docs/install.md; classify keeps that file in go.
@@ -165,6 +171,9 @@ var exemptions = []exemption{
 	// docs/install.md#send-to-a-hub is a pointer printed in the no-hub note of `lighthouse steer`; its
 	// test only checks that the target exists, which goDocs already covers.
 	{exact: []string{"internal/cli/steer.go", "internal/cli/steer_test.go"}, strip: []string{"docs/install.md"}},
+	// docs/install.md is a pointer printed in the "not writable" message of the settings round, never
+	// read from this repo.
+	{exact: []string{"internal/settingspr/writable.go", "internal/settingspr/writable_test.go"}, strip: []string{"docs/install.md"}},
 	// docs/site/data/catalog.json is the catalog the map-review job reviews in the work tree of its
 	// run (a temp repo in tests), never this repo's.
 	{prefix: "internal/scheduled/mapreview/", strip: []string{"docs/"}},
@@ -177,6 +186,13 @@ var exemptions = []exemption{
 	// tracked files of the repo it runs in), never this repo's.
 	{prefix: "internal/sensitiverefs/", strip: []string{"docs/"}},
 	{prefix: "internal/cli/sensitive_refs", strip: []string{"docs/"}},
+	// docs/... are direction documents that the tests write in their own temp repo (the backlog
+	// judgment reads the paths of the repo it judges), never this repo's.
+	{prefix: "internal/backlogjudge/", strip: []string{"docs/"}},
+	{exact: []string{"internal/scheduled/backlogsuggest/backlogsuggest_test.go", "internal/cli/serve_backlog_test.go"}, strip: []string{"docs/"}},
+	// changelog.d/ is the fragment prefix the coconut audit matches against the file names of a merged
+	// PR on the forge; it reads no file there.
+	{prefix: "internal/coconut/", strip: []string{"changelog.d"}},
 }
 
 // withoutExemptions blanks the text that a Go file may name although classify keeps the path out

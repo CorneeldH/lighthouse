@@ -233,6 +233,17 @@ func cleanCodexHome() (ch, cfgPath string, e *exitError) {
 	return ch, cfgPath, nil
 }
 
+// CleanCodexHome prepares the clean CODEX_HOME of a Codex reviewer (the login copied in, no
+// plugins, MCP servers, hooks or agents) and returns it; the error says why that is not possible,
+// such as a missing login.
+func CleanCodexHome() (string, error) {
+	ch, _, e := cleanCodexHome()
+	if e != nil {
+		return "", errors.New(e.msg)
+	}
+	return ch, nil
+}
+
 func orDefault(v, def string) string {
 	if v != "" {
 		return v

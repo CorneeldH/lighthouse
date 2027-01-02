@@ -74,6 +74,33 @@ type Session struct {
 	ID, SourceSessionID, Agent, SourceVersion, GitBranch, Cwd string
 	StartedAt, EndedAt                                        time.Time
 	ParentID                                                  string
+	// HealthGrade is the session health grade ("" when agentsview has not graded the session);
+	// HealthScore is its number. SignalsPendingSince is set while agentsview has not finished
+	// computing the signals of the session.
+	HealthGrade         string
+	HealthScore         *int
+	SignalsPendingSince string
+	Friction            Friction
+}
+
+// Friction holds the friction counters of a session (schema DbSession, api_version 57).
+type Friction struct {
+	ToolFailures, ToolRetries, EditChurn, Compactions, MidTaskCompactions, FailureStreak int
+}
+
+// FrictionCount is one friction kind with its count.
+type FrictionCount struct {
+	Kind string
+	N    int
+}
+
+// Counts lists all six friction kinds in a fixed order, zero counts included.
+func (f Friction) Counts() []FrictionCount {
+	return []FrictionCount{
+		{"tool_failure", f.ToolFailures}, {"tool_retry", f.ToolRetries}, {"edit_churn", f.EditChurn},
+		{"compaction", f.Compactions}, {"mid_task_compaction", f.MidTaskCompactions},
+		{"failure_streak", f.FailureStreak},
+	}
 }
 
 // Message is one agentsview message. ID and Ordinal are unique within a session. The messages
@@ -106,6 +133,16 @@ type apiSession struct {
 	StartedAt       *string `json:"started_at"`
 	EndedAt         *string `json:"ended_at"`
 	ParentID        string  `json:"parent_session_id"`
+
+	HealthGrade         string `json:"health_grade"`
+	HealthScore         *int   `json:"health_score"`
+	SignalsPendingSince string `json:"signals_pending_since"`
+	ToolFailures        int    `json:"tool_failure_signal_count"`
+	ToolRetries         int    `json:"tool_retry_count"`
+	EditChurn           int    `json:"edit_churn_count"`
+	Compactions         int    `json:"compaction_count"`
+	MidTaskCompactions  int    `json:"mid_task_compaction_count"`
+	FailureStreak       int    `json:"final_failure_streak"`
 }
 
 type apiSessionList struct {
@@ -306,6 +343,9 @@ func (s apiSession) session() Session {
 		ID: s.ID, SourceSessionID: s.SourceSessionID, Agent: s.Agent, SourceVersion: s.SourceVersion,
 		GitBranch: s.GitBranch, Cwd: s.Cwd, ParentID: s.ParentID,
 		StartedAt: parseTime(s.StartedAt), EndedAt: parseTime(s.EndedAt),
+		HealthGrade: s.HealthGrade, HealthScore: s.HealthScore, SignalsPendingSince: s.SignalsPendingSince,
+		Friction: Friction{ToolFailures: s.ToolFailures, ToolRetries: s.ToolRetries, EditChurn: s.EditChurn,
+			Compactions: s.Compactions, MidTaskCompactions: s.MidTaskCompactions, FailureStreak: s.FailureStreak},
 	}
 }
 

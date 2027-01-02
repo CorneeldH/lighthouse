@@ -456,3 +456,15 @@ func TestClosedIssuesSkipsDuplicate(t *testing.T) {
 		t.Errorf("ClosedIssues = %+v, want only #2", got)
 	}
 }
+
+func TestMergedPRsCarriesBody(t *testing.T) {
+	item := `{"number":7,"title":"PR 7","html_url":"u","state":"closed","body":"No issue: a reason","pull_request":{"merged_at":"2026-05-10T10:00:00Z"}}`
+	s := newSearchServer(t, answer(1, false, item))
+	prs, err := s.c.MergedPRs(context.Background(), time.Date(2026, 5, 1, 0, 0, 0, 0, time.UTC), time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC))
+	if err != nil || len(prs) != 1 {
+		t.Fatalf("MergedPRs = %v, %v", prs, err)
+	}
+	if prs[0].Body != "No issue: a reason" {
+		t.Errorf("Body = %q, want the body of the search item", prs[0].Body)
+	}
+}

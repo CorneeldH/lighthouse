@@ -67,6 +67,9 @@ type Env struct {
 	Forge forge.Forge
 	// Trusted reports whether login may answer a question of a run ([dispatch] answer_permissions).
 	Trusted func(ctx context.Context, login string) (bool, error)
+	// Judge runs the backlog judge on a prompt and returns its raw output; nil where the tick has
+	// none. Only the backlog-suggest job uses it.
+	Judge func(ctx context.Context, prompt string) ([]byte, error)
 	// DB is the review database, read only for Gate, Stage, Check and Finish; nil where the tick
 	// opens no database.
 	DB *sql.DB

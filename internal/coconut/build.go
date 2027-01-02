@@ -1,6 +1,7 @@
 package coconut
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -12,6 +13,7 @@ import (
 	"time"
 
 	"github.com/CorneeldH/lighthouse/internal/config"
+	"github.com/CorneeldH/lighthouse/internal/forge"
 	"github.com/CorneeldH/lighthouse/internal/gitpath"
 	"github.com/CorneeldH/lighthouse/internal/kpi"
 	"github.com/CorneeldH/lighthouse/internal/levelreport"
@@ -34,9 +36,80 @@ func Build(root string, opts Options, now time.Time) (Report, error) {
 		if in.SkillLoads, in.SkillsUnmeasured, err = skillLoads(root, opts.TranscriptDir, since); err != nil {
 			return Report{}, err
 		}
+		in.Sections = sectionSamples(opts, root, parseTime(lr.Since), now)
+		in.Tests = testHistory(contextOf(opts), root, historySince(opts.Since, lr.Since))
 	}
 	return Assess(in, opts.Since, now), nil
 }
+
+// sectionSamples reads the merged PRs of the period and has Codex judge a sample of each required
+// section. Whatever cannot be done (no forge, no Codex, a forge without the report calls, an
+// error) is a reason on every section, never a measured zero.
+func sectionSamples(opts Options, root string, installed, now time.Time) map[string]SectionSample {
+	if opts.Forge == nil {
+		return sectionsUnmeasured(noForgeReason(opts.ForgeErr))
+	}
+	j, reason := newJudge(root)
+	if j == nil {
+		return sectionsUnmeasured(reason)
+	}
+	ctx := contextOf(opts)
+	since := opts.Since
+	if since.IsZero() {
+		since = installed
+	}
+	// Only a quarter back: a search over a longer period fails above 1000 results.
+	since = latest(since, now.AddDate(0, 0, -sampleWindowDays))
+	prs, err := opts.Forge.MergedPRs(ctx, since, now)
+	switch {
+	case errors.Is(err, forge.ErrReportUnsupported):
+		return sectionsUnmeasured(reasonNotOnForge)
+	case err != nil:
+		return sectionsUnmeasured("merged PRs not readable: " + err.Error())
+	}
+	return SampleSections(ctx, prs, j, func(ctx context.Context, pr int) ([]string, error) {
+		return ChangelogFragments(ctx, opts.Forge, pr)
+	})
+}
+
+// contextOf is the context of the run.
+func contextOf(opts Options) context.Context {
+	if opts.Ctx == nil {
+		return context.Background()
+	}
+	return opts.Ctx
+}
+
+// noForgeReason is "no forge access", with the cause of the failed open when it is known.
+func noForgeReason(err error) string {
+	if err == nil {
+		return reasonNoForge
+	}
+	return reasonNoForge + ": " + err.Error()
+}
+
+// historySince is the asked since, else the install: the gate runs before it are not counted.
+func historySince(since time.Time, installed string) time.Time {
+	if since.IsZero() {
+		return parseTime(installed)
+	}
+	return since
+}
+
+// sampleWindowDays is how far back the section sample reads merged PRs: one quarter, the period
+// of the scheduled job. The gate-history read is not bounded by it.
+const sampleWindowDays = 92
+
+// latest is the later of a and b.
+func latest(a, b time.Time) time.Time {
+	if b.After(a) {
+		return b
+	}
+	return a
+}
+
+// newJudge is the judge of a run; tests replace it.
+var newJudge = NewCodexJudge
 
 // transcriptSince is the YYYY-MM-DD the transcripts count from: the asked since, else the
 // install; nil when neither is known.
@@ -72,7 +145,7 @@ func transcriptDirs(root, explicitDir string) ([]string, error) {
 	if explicitDir != "" {
 		return []string{explicitDir}, nil
 	}
-	def, err := kpi.DefaultTranscriptDir()
+	def, err := kpi.TranscriptDirOf(root)
 	if err != nil {
 		return nil, err
 	}

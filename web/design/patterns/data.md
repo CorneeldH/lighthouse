@@ -29,8 +29,10 @@ also written as text (a number, a step name, or `title`), so the meter is never 
 last week"). A change that needs attention may carry a meaning label with words; the number itself
 stays in `on-surface`.
 
-**Series.** Use `--data-1` … `--data-8` in order, always with a legend or a label beside the
-series (UI-21). Data colours never fill UI surfaces.
+**Series.** Milestones follow the milestone rule in
+[`DESIGN.md`](../../DESIGN.md#data-colours) (`--ms-<family>-<tint>`: repo and milestone number,
+not priority). Other series use `--data-1` … `--data-8` in order. Always put a legend or a label
+beside the series (UI-21). Data colours never fill UI surfaces.
 
 ## Example from lighthouse
 

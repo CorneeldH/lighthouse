@@ -73,7 +73,8 @@ describe('fetchPriorities', () => {
       repos: [
         {
           slug: 'o/r',
-          issues: [{ number: 1, title: 't', url: 'u', status: '', blocked_by: [] }],
+          search_url: '',
+          issues: [{ number: 1, title: 't', url: 'u', status: '', blocked_by: [], label_names: [] }],
           milestones: [],
         },
       ],

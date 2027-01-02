@@ -1,5 +1,7 @@
 # Area: dispatcher
 
+*Kolom: intent*
+
 ## Crux
 
 Onbemand betrouwbaar draaien binnen de rem, zonder dubbele start. De tick start, hervat, merget en
@@ -39,11 +41,14 @@ meer doorlaat dan hij zegt, kost meer menswerk dan de controller bespaart.
 - **N2** De dispatcher op Windows of macOS
   ([Werkplek zonder kenn-forge](https://github.com/CorneeldH/lighthouse/milestone/8),
   [werkplek zonder kenn-forge](https://github.com/CorneeldH/lighthouse/pull/291)).
-- **N3** Een merge van een PR die niet van de run is (voor #813), of een schakelaar die mergen per repo
-  uitzet. Een beslisser per beslispunt via `[decisions]` mag wel: standaard merget een groene PR zichzelf, en
-  een andere beslisser vraagt alleen eerst
+- **N3** Een schakelaar die mergen per repo uitzet. Een merge van een PR die niet van de run is mag wel,
+  via het beslispunt `merge-auto` (#813): de soort (dependabot, scheduled, release, pins) volgt uit auteur
+  en branchprefix, een PR uit een fork nooit, en een soort zonder eigen instelling doet niet mee. Een
+  beslisser per beslispunt via `[decisions]` mag ook: standaard merget een groene eigen PR zichzelf, en
+  `[decisions.merge] decider = "human"` zet die merge niet uit maar legt hem eerst voor
   ([tick merget](https://github.com/CorneeldH/lighthouse/issues/294),
-  [workflow-beslispunten](https://github.com/CorneeldH/lighthouse/issues/812)).
+  [workflow-beslispunten](https://github.com/CorneeldH/lighthouse/issues/812),
+  [merge van automatische PR's](https://github.com/CorneeldH/lighthouse/issues/813); de spec van #417, §6, §8 en §9)).
 - **N4** Een eigen sandbox-techniek; podman, systemd en Unix-rechten volstaan
   ([Isolatie](https://github.com/CorneeldH/lighthouse/milestone/15)).
 - **N5** Fixes in kenn-forge zelf; een defect daar wordt een issue hier

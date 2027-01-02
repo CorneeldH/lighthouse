@@ -197,11 +197,15 @@ func (c issueCtx) investigationOf(last *parsed) (investigation, bool) {
 // that meets §B1 (investigable): a fresh session without a command (the binary carries its
 // instructions, Task 8) on the branch, profile and node of the run that gave the issue back, as a
 // resume keeps its place, and with the return and its transcript in the prompt. The brake may
-// defer it; the issue then waits on Controller without a label (§B2).
+// defer it, and so may the end of the usage week (afterWeek); the issue then waits on Controller
+// without a label (§B2).
 func (c issueCtx) investigate() (planned, bool) {
 	last := lastProtocol(c.hs)
 	if !c.investigable(last) {
 		return planned{}, false
+	}
+	if wait := c.afterWeek(); wait != "" {
+		return c.deferred(wait), true
 	}
 	inv, _ := c.investigationOf(last)
 	a := c.base

@@ -13,6 +13,14 @@
    "str"
   ],
   [
+   "policy.source",
+   "str"
+  ],
+  [
+   "policy.ref",
+   "str"
+  ],
+  [
    "paths.specs",
    "str"
   ],
@@ -30,6 +38,14 @@
   ],
   [
    "paths.strategy",
+   "str"
+  ],
+  [
+   "paths.taste_strategy",
+   "str"
+  ],
+  [
+   "paths.context_strategy",
    "str"
   ],
   [

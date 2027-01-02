@@ -143,6 +143,8 @@ In this order; at the first red, stop, report what it says and do not commit.
 3. If `[paths] mirror_exceptions` is set (the file: `lighthouse config paths.mirror_exceptions`): run `lighthouse check-instructions --print-mirror-exceptions` and
    write its output to that file.
 4. `env -u GH_TOKEN -u GITHUB_TOKEN GH_CONFIG_DIR=$(mktemp -d) lighthouse init --upgrade </dev/null` once more must print exactly `No changes.`.
+   A diff that only moves the `[policy] ref` line is not a failure of this check: the proposed
+   move to the newest policy commit is not applied with `</dev/null`, and the user decides on it.
    With the token hidden init reads no GitHub security settings: those are the user's to set with an
    interactive `lighthouse init`, never part of this evidence. When `lighthouse config forge.token_env`
    prints a variable, also unset it with `-u`.
