@@ -38,6 +38,10 @@ func TestReaderMissingTablesGiveEmptyReports(t *testing.T) {
 	if err != nil || c.Blocks == nil || len(c.Blocks) != 0 || c.Options.Repos == nil {
 		t.Errorf("Components = %+v, %v; want no blocks as a non-nil empty slice", c, err)
 	}
+	view, err := ComponentsView(ctx, r, Filter{})
+	if err != nil || view.Validation == nil || len(view.Validation) != 0 {
+		t.Errorf("ComponentsView validation = %+v, %v; want a non-nil empty slice", view.Validation, err)
+	}
 	tl, err := r.Timeline(ctx, Filter{})
 	if err != nil || tl.Weeks == nil || len(tl.Weeks) != 0 {
 		t.Errorf("Timeline = %+v, %v; want no weeks", tl, err)

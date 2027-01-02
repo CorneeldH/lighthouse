@@ -84,9 +84,12 @@ type Group struct {
 	ReviewCost    Measure `json:"review_cost"`
 	Recovered     Measure `json:"recovered"`
 	RecoveryItems Measure `json:"recovery_items"`
-	Questions     Measure `json:"questions"`
-	Active        Measure `json:"active"`
-	HumanWait     Measure `json:"human_wait"`
+	// RecoveryItemsPer100Lines is the recovery items per 100 changed code lines,
+	// over the closed trajectories with every PR measured.
+	RecoveryItemsPer100Lines Measure `json:"recovery_items_per_100_lines"`
+	Questions                Measure `json:"questions"`
+	Active                   Measure `json:"active"`
+	HumanWait                Measure `json:"human_wait"`
 }
 
 // Kinds of a block.
@@ -123,6 +126,8 @@ type ComponentsReport struct {
 	Blocks   []Block       `json:"blocks"`
 	Options  Options       `json:"options"`
 	Machines []MachineSeen `json:"machines"`
+	// Validation has one entry per repo of the filtered data; Reader fills it.
+	Validation []Validation `json:"validation"`
 }
 
 // Options are the values of each filter field that occur in the data, sorted.
@@ -149,6 +154,7 @@ const (
 	ReasonNoCost        = "no closed trajectories with a priced cost"
 	ReasonNoClosed      = "no closed trajectories"
 	ReasonNoTimeline    = "no closed trajectories with a run or session"
+	ReasonNoCodeLines   = "no closed trajectory with measured code lines"
 )
 
 // Components aggregates d under f into the blocks plan_review, spec_review,
@@ -367,10 +373,44 @@ func group(name string, ts []*Trajectory, component string) Group {
 	}
 	g.Recovered = meanMeasure(recovered, ReasonNoClosed)
 	g.RecoveryItems = meanMeasure(items, ReasonNoClosed)
+	g.RecoveryItemsPer100Lines = itemsPer100Lines(ts)
 	g.Questions = medianMeasure(questions, ReasonNoTimeline)
 	g.Active = medianMeasure(active, ReasonNoTimeline)
 	g.HumanWait = medianMeasure(human, ReasonNoTimeline)
 	return g
+}
+
+// itemsPer100Lines pools the recovery items and code lines of the closed
+// trajectories of ts whose every PR has measured lines, above 0 in sum.
+func itemsPer100Lines(ts []*Trajectory) Measure {
+	items, lines, n := 0, 0, 0
+	reason := ReasonNoClosed
+	for _, t := range ts {
+		if !t.Closed {
+			continue
+		}
+		reason = ReasonNoCodeLines
+		if i, l, ok := recoverySize(t.Recoveries); ok {
+			items, lines, n = items+i, lines+l, n+1
+		}
+	}
+	if n == 0 {
+		return missing(0, reason)
+	}
+	return value(100*float64(items)/float64(lines), n)
+}
+
+// recoverySize sums the items and code lines of recs; false when a PR has no
+// measured lines or the sum of the lines is 0.
+func recoverySize(recs []Recovery) (items, lines int, ok bool) {
+	for _, r := range recs {
+		if r.CodeLines == nil {
+			return 0, 0, false
+		}
+		items += len(r.Items)
+		lines += *r.CodeLines
+	}
+	return items, lines, lines > 0
 }
 
 // reviewMeasures fills Reviews, Found, Findings, BySeverity, Adopted,

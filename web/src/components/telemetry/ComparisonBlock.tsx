@@ -33,6 +33,7 @@ function findingsLine(g: Group): string {
 }
 
 const mean = (v: number): string => v.toFixed(1)
+const per100Lines = (v: number): string => v.toFixed(2)
 
 export function ComparisonBlock({ block }: { block: Block }): JSX.Element {
   const outside = outsideLine(block.outside)
@@ -69,6 +70,7 @@ export function ComparisonBlock({ block }: { block: Block }): JSX.Element {
                 <th scope="col">Cost</th>
                 <th scope="col">Recovered</th>
                 <th scope="col">Recovery items</th>
+                <th scope="col">Recovery items / 100 lines</th>
                 <th scope="col">Questions</th>
                 <th scope="col">Active</th>
                 <th scope="col">Human wait</th>
@@ -102,6 +104,7 @@ export function ComparisonBlock({ block }: { block: Block }): JSX.Element {
                   </td>
                   <td><MeasureCell measure={g.recovered} format={percent} /></td>
                   <td><MeasureCell measure={g.recovery_items} format={mean} /></td>
+                  <td><MeasureCell measure={g.recovery_items_per_100_lines} format={per100Lines} /></td>
                   <td><MeasureCell measure={g.questions} /></td>
                   <td><MeasureCell measure={g.active} format={hours} /></td>
                   <td><MeasureCell measure={g.human_wait} format={hours} /></td>
