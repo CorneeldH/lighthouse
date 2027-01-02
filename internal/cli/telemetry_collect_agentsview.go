@@ -56,6 +56,9 @@ func collectAgentsview(ctx context.Context, env collectEnv, st *store.Store, rep
 	status, client := readAgentsview(ctx, avPass{env: env, st: st, opt: opt, sum: sum}, repo, roots)
 	status.Repo, status.Source, status.CheckedAt = repo.Slug, agentsviewSource, checked
 	sum.addf("%s", statusLine(status))
+	if sum.Scores > 0 {
+		sum.addf("agentsview: %d scores", sum.Scores)
+	}
 	if opt.DryRun {
 		return status, client
 	}
@@ -200,6 +203,8 @@ func topOf(s agentsview.Session, byID map[string]agentsview.Session) agentsview.
 // collect.Process. An agentsview error is returned; what Process does, a failure included, is a
 // line of its own, like a transcript's.
 func (p avPass) session(ctx context.Context, root agentsview.Session, children []agentsview.Session) error {
+	// An OTel-owned root gets no score either: the session row is OTel's, and checkSubject needs
+	// an existing sessions row that this pass stored.
 	if skip, err := p.otelOwned(ctx, root); skip || err != nil {
 		return err
 	}
@@ -216,6 +221,7 @@ func (p avPass) session(ctx context.Context, root agentsview.Session, children [
 	}, p.opt)
 	p.sum.Found++
 	p.sum.record(transcripts.Session{Path: label}, out, err, p.opt.DryRun)
+	p.score(ctx, root, err)
 	return nil
 }
 
