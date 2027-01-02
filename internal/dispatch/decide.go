@@ -333,6 +333,9 @@ type Action struct {
 	// Brainstorm marks a start or resume of a brainstorm run without a human (design point): its
 	// instructions are run.md followed by brainstorm_headless.md (WriteBrainstormInstructions).
 	Brainstorm bool `json:"brainstorm,omitempty"`
+	// AutoKind is the kind of the automatic PR a merge_auto or auto_pr_question is about
+	// (decision.ClassifyPR); apply stores it with the decision in pr_decisions.
+	AutoKind decision.PRKind `json:"auto_kind,omitempty"`
 }
 
 // Decide is the pure decision of one tick: per repo, per item, first the orphan rule, then
@@ -356,6 +359,7 @@ func Decide(in Input) []Action {
 			ps = append(ps, planned{Action: a})
 		}
 		ps = append(ps, decideScheduled(in, repo)...)
+		ps = append(ps, decideAutoPRs(in, repo)...)
 		ps = append(ps, decideStatusCleanup(repo)...)
 		ps = append(ps, decideAdopt(in, repo)...)
 	}

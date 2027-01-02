@@ -13,7 +13,8 @@ import (
 )
 
 // applyDecision is the last part of apply's dispatch on a.Kind: the actions of the decisions-change
-// point and the judges of the question, resume, permission, adopt and design points.
+// point and the judges of the question, resume, permission, adopt and design points; then the
+// actions of merge-auto (applyAutoPR).
 func (ap applier) applyDecision(ctx context.Context, a Action, res *Result) error {
 	switch a.Kind {
 	case KindQuestionDecide:
@@ -34,7 +35,7 @@ func (ap applier) applyDecision(ctx context.Context, a Action, res *Result) erro
 	case KindRerunJob:
 		return ap.rerunJob(ctx, a)
 	}
-	return fmt.Errorf("unknown action kind %q", a.Kind)
+	return ap.applyAutoPR(ctx, a, res)
 }
 
 // decisionQuestion records the asked decision on run a.RunID, posts the Question of its point (the
