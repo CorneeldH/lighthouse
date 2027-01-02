@@ -17,9 +17,8 @@ var comparedFields = []string{"name", "target", "enforcement", "conditions", "ru
 // may not edit the ruleset.
 func diff(want, got map[string]any) []string {
 	w, g := map[string]any{}, map[string]any{}
-	_, bypassVisible := got["bypass_actors"]
 	for _, field := range comparedFields {
-		if field == "bypass_actors" && !bypassVisible {
+		if field == "bypass_actors" && !bypassVisible(got) {
 			continue
 		}
 		if v, ok := want[field]; ok {

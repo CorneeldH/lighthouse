@@ -60,7 +60,7 @@ paths:
 | [ci/domains](../../ci/domains) | Command domains sorts changed paths into the domains web, pack-python and go, for the jobs of CI. |
 | [ci/guidepin](../../ci/guidepin) | Command guidepin pins the install guide of the site to a release. |
 | [ci/loop_roadmap](../../ci/loop_roadmap) | Command loop_roadmap checks that the roadmap layer of the loop map matches the issues labelled `loop`. |
-| [ci/ruleset](../../ci/ruleset) | Command ruleset compares the GitHub ruleset of `main` with the file in this repository. |
+| [ci/ruleset](../../ci/ruleset) | Command ruleset keeps the GitHub ruleset of `main` equal to the file in this repository. |
 | [e2e](../../e2e) | Package e2e proves the DoD of M0 (a) on a fresh repository: `lighthouse init --yes` installs main-commit-gate, the command registered in .claude/settings.json (`run.sh main-commit-gate`, which runs the lighthouse on the PATH: the binary built here) blocks a commit on main, and `lighthouse init --upgrade` right after gives an empty diff. |
 | [internal/architecture](../../internal/architecture) | Package architecture generates and checks the architecture docs: one system doc and one doc per area, whose code-derived parts come from the code itself. |
 | [internal/coconut](../../internal/coconut) | Package coconut assesses the gates, hooks and skills of a repo for the coconut audit: per part what it ran, caught and cost over a period, a reason where that is not measurable, and a proposal to turn it off only when the measurement is long enough. |

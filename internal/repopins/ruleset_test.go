@@ -66,6 +66,21 @@ func checkName(key, job string) string {
 	return key
 }
 
+type checkJob struct{ file, job string }
+
+// jobsOfCheck returns every job, in any workflow, whose check has this name.
+func jobsOfCheck(all map[string]string, context string) []checkJob {
+	var out []checkJob
+	for file, text := range all {
+		for key, job := range jobs(text) {
+			if checkName(key, job) == context {
+				out = append(out, checkJob{file, job})
+			}
+		}
+	}
+	return out
+}
+
 // A production change that fails this test: the ruleset requires a check that does not come on
 // every PR to main (a renamed job, a paths filter), so no PR can merge any more; or one that a job
 // of the same name elsewhere, or a skip by `if:`, can turn green.
@@ -84,29 +99,22 @@ func TestRulesetRequiresOnlyChecksThatAlwaysReport(t *testing.T) {
 		t.Errorf("required checks = %q, want %q", contexts, want)
 	}
 	for _, context := range contexts {
-		var files []string
-		for file, text := range all {
-			for key, job := range jobs(text) {
-				if checkName(key, job) != context {
-					continue
-				}
-				files = append(files, file)
-				if m := jobIfRE.FindStringSubmatch(job); m != nil && m[1] != "always()" {
-					t.Errorf("%s: job %s has `if: %s`; GitHub counts a skipped job as passed", file, context, m[1])
-				}
-			}
-		}
-		if len(files) != 1 {
-			t.Errorf("check %s comes from the workflows %q, want exactly one", context, files)
+		found := jobsOfCheck(all, context)
+		if len(found) != 1 {
+			t.Errorf("check %s comes from %d jobs, want exactly one: %+v", context, len(found), found)
 			continue
 		}
-		m := pullRequestRE.FindStringSubmatch(onBlock(t, all[files[0]]) + "\n")
+		file := found[0].file
+		if m := jobIfRE.FindStringSubmatch(found[0].job); m != nil && m[1] != "always()" {
+			t.Errorf("%s: job %s has `if: %s`; GitHub counts a skipped job as passed", file, context, m[1])
+		}
+		m := pullRequestRE.FindStringSubmatch(onBlock(t, all[file]) + "\n")
 		if m == nil {
-			t.Errorf("%s makes check %s but has no pull_request trigger", files[0], context)
+			t.Errorf("%s makes check %s but has no pull_request trigger", file, context)
 			continue
 		}
 		if filter := strings.TrimSpace(m[1]); filter != "" && filter != "branches: [main]" {
-			t.Errorf("%s filters its pull_request trigger (%q), so check %s can stay away", files[0], filter, context)
+			t.Errorf("%s filters its pull_request trigger (%q), so check %s can stay away", file, filter, context)
 		}
 	}
 }
