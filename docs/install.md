@@ -583,7 +583,7 @@ limit (see [tick.md](tick.md#job-ci-test-duration)). Two keys in `[ci]` steer it
 ```toml
 [ci]
 test_duration_warn_minutes = 4      # default 4; "inf" switches the check off
-test_job_names = ["go", "node"]     # default empty: every job with "test" in its name
+test_job_names = ["go", "node"]     # default empty: every job that runs tests
 ```
 
 Add a `[[schedule]]` block with `job = "ci-test-duration"` to run it, for example

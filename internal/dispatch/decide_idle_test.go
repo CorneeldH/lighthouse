@@ -31,6 +31,7 @@ var started = Comment{ID: 61, Author: "lh-bot", CreatedAt: "2026-10-31T10:00:00Z
 	Body: "🤖 Gestart\nsession: " + idleSession + "\ncommand: /lighthouse-start-issue 7\n\n<sub>session " + idleSession + "</sub>"}
 
 func TestIdleBelowLimit(t *testing.T) {
+	t.Parallel()
 	for _, ticks := range []int{0, 1} {
 		if got := summary(Decide(idleInput(t, ticks))); !reflect.DeepEqual(got, []string{"idle::"}) {
 			t.Errorf("ticks %d: Decide = %q, want [idle::]", ticks, got)
@@ -39,6 +40,7 @@ func TestIdleBelowLimit(t *testing.T) {
 }
 
 func TestIdleAtLimitReturns(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name     string
 		comments []Comment
@@ -65,6 +67,7 @@ func TestIdleAtLimitReturns(t *testing.T) {
 // Every evaluation counts, the current one too: from no count the third evaluation in a row
 // gives the issue back.
 func TestIdleThreeEvaluationsReturn(t *testing.T) {
+	t.Parallel()
 	var got []string
 	ticks := 0
 	for range 3 {
@@ -83,6 +86,7 @@ func TestIdleThreeEvaluationsReturn(t *testing.T) {
 // A run the usage guard parked waits for its marker, also when the marker's reset is still
 // ahead, its file is unreadable or a node's markers could not be read: that is a pause, no stall.
 func TestIdleLeavesPauseAlone(t *testing.T) {
+	t.Parallel()
 	marker := park.Marker{SessionID: idleSession, ResetAt: "2026-10-31T13:00:00Z", CreatedAt: "2026-10-31T11:00:00Z",
 		Source: "tool", Controller: true}
 	tests := []struct {
@@ -106,6 +110,7 @@ func TestIdleLeavesPauseAlone(t *testing.T) {
 
 // A start that placement defers is a next step: the defer stands, no idle and no return.
 func TestIdleLeavesBusyWorkplaceAlone(t *testing.T) {
+	t.Parallel()
 	in := idleInput(t, 2)
 	r := &in.Repos[0]
 	r.History = nil
@@ -118,6 +123,7 @@ func TestIdleLeavesBusyWorkplaceAlone(t *testing.T) {
 
 // An open PR waits for green and its merge, also without an end handoff.
 func TestIdleLeavesOpenPRAlone(t *testing.T) {
+	t.Parallel()
 	in := idleInput(t, 2)
 	addPR(&in, forge.PR{Number: 12, State: "OPEN", HeadRef: "issue-7-bouw-de-keten"})
 	if got := summary(Decide(in)); !reflect.DeepEqual(got, []string{}) {
@@ -129,6 +135,7 @@ func TestIdleLeavesOpenPRAlone(t *testing.T) {
 // spent, done) and the issue stayed open: closeCheck declined, so idle counts it. Only an open
 // PR keeps idle away.
 func TestIdleEndHandoffMergedPRCloseCheckSpent(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name  string
 		ticks int
@@ -152,6 +159,7 @@ func TestIdleEndHandoffMergedPRCloseCheckSpent(t *testing.T) {
 // settle closes the run as done on its posted Done, and no start rule follows it. Without its PR
 // nothing else holds the issue.
 func TestIdleLeavesOpenRunAlone(t *testing.T) {
+	t.Parallel()
 	in := loadInput(t, "settle-done-posted")
 	in.Repos[0].IdleTicks = map[int]int{7: 2}
 	item7(&in).PRs = nil
@@ -162,6 +170,7 @@ func TestIdleLeavesOpenRunAlone(t *testing.T) {
 
 // A Question without an answer waits for a human, the pusher's too.
 func TestIdleLeavesOpenQuestionAlone(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name     string
 		question Comment
@@ -186,6 +195,7 @@ func TestIdleLeavesOpenQuestionAlone(t *testing.T) {
 // answer's key spent and the answer rocketed (or about to be, by repair). That Vraag waits for
 // no human any more: idle counts it and gives it back once at the limit, and starts nothing.
 func TestIdleCountsPusherQuestionWithSpentAnswer(t *testing.T) {
+	t.Parallel()
 	question := Comment{ID: 70, Author: "lh-bot", CreatedAt: "2026-10-31T11:10:00Z",
 		Body: "🤖 Vraag\nsha: " + pushSHA + "\nworktree: " + pushWorktree + "\nbranch: issue-7-bouw-de-keten\nafter: /lighthouse-write-pr 7\n\nRode stap: actionlint"}
 	answer := Comment{ID: 71, Author: "owner", CreatedAt: "2026-10-31T11:20:00Z", Body: "al met de hand gepusht", Rocket: true}
@@ -217,6 +227,7 @@ func TestIdleCountsPusherQuestionWithSpentAnswer(t *testing.T) {
 // is not given back again: its Returned stands, so no idle count and no second Returned. A
 // blocked_external label keeps finishReturn out, which is where the loop would start.
 func TestIdleAfterReturnNoLoop(t *testing.T) {
+	t.Parallel()
 	in := idleInput(t, 2)
 	in.Repos[0].Labels = testLabels
 	item7(&in).Labels = []string{"blocked_external"}
@@ -239,6 +250,7 @@ var (
 // label, but it was settled by a human, so idle gives it back no second time. The control case
 // proves the evaluation would give it back without that last comment.
 func TestIdleLeavesHandledReturnAlone(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name     string
 		comments []Comment
@@ -263,6 +275,7 @@ func TestIdleLeavesHandledReturnAlone(t *testing.T) {
 // A To do issue with needs_session whose Teruggegeven is settled: no start, no new Teruggegeven,
 // no finishReturn or investigate.
 func TestDecideHandledReturnToDoNeedsSession(t *testing.T) {
+	t.Parallel()
 	in := idleInput(t, 0)
 	in.Repos[0].Labels = testLabels
 	item7(&in).Labels, item7(&in).Status = []string{"needs_session"}, "To do"

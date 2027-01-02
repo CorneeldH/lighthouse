@@ -16,6 +16,7 @@ func onHoldPre(b forge.Blocker) Pre {
 }
 
 func TestFingerprintChangesOnMergedBlocker(t *testing.T) {
+	t.Parallel()
 	open := forge.Blocker{Repo: "o/r", Issue: 5, State: "OPEN"}
 	base := Fingerprint(onHoldPre(open))
 
@@ -32,6 +33,7 @@ func TestFingerprintChangesOnMergedBlocker(t *testing.T) {
 }
 
 func TestFingerprintChangesOnGreenCheck(t *testing.T) {
+	t.Parallel()
 	mk := func(checks string, withRun bool) Pre {
 		p := Pre{Items: []Item{{Issue: 1, Status: "Controller", PRs: []forge.PR{{Number: 9, State: "OPEN", Checks: checks}}}}}
 		if withRun {
@@ -48,6 +50,7 @@ func TestFingerprintChangesOnGreenCheck(t *testing.T) {
 }
 
 func TestFingerprintIgnoresOrder(t *testing.T) {
+	t.Parallel()
 	t0 := time.Unix(100, 0)
 	pre := Pre{
 		Items: []Item{
@@ -70,6 +73,7 @@ func TestFingerprintIgnoresOrder(t *testing.T) {
 }
 
 func TestFingerprintEmptyAndNilAgree(t *testing.T) {
+	t.Parallel()
 	a := Pre{Items: []Item{{Issue: 1, Status: "Controller"}}}
 	b := Pre{Items: []Item{{Issue: 1, Status: "Controller", BlockedBy: []forge.Blocker{}, PRs: []forge.PR{}}}, OpenRuns: []runs.OpenRun{}}
 	if Fingerprint(a) != Fingerprint(b) {
@@ -78,6 +82,7 @@ func TestFingerprintEmptyAndNilAgree(t *testing.T) {
 }
 
 func TestFingerprintIgnoresComments(t *testing.T) {
+	t.Parallel()
 	a := Pre{Items: []Item{{Issue: 1, Status: "Controller"}}}
 	b := Pre{Items: []Item{{Issue: 1, Status: "Controller", Comments: []Comment{{ID: 1, Body: "x"}}}}}
 	if Fingerprint(a) != Fingerprint(b) {
@@ -86,6 +91,7 @@ func TestFingerprintIgnoresComments(t *testing.T) {
 }
 
 func TestFingerprintIgnoresBlockersOutsideOnHold(t *testing.T) {
+	t.Parallel()
 	mk := func(merged bool) Pre {
 		return Pre{Items: []Item{{Issue: 1, Status: "Controller", BlockedBy: []forge.Blocker{{Repo: "o/r", Issue: 5, MergedPR: merged}}}}}
 	}
@@ -95,6 +101,7 @@ func TestFingerprintIgnoresBlockersOutsideOnHold(t *testing.T) {
 }
 
 func TestFingerprintEveryInputCounts(t *testing.T) {
+	t.Parallel()
 	t0 := time.Date(2026, 10, 31, 10, 0, 0, 0, time.UTC)
 	base := func() Pre {
 		return Pre{
@@ -137,6 +144,7 @@ func TestFingerprintEveryInputCounts(t *testing.T) {
 }
 
 func TestFingerprintStands(t *testing.T) {
+	t.Parallel()
 	t0 := time.Date(2026, 10, 31, 10, 0, 0, 0, time.UTC)
 	mk := func(stands map[int64]workplace.Stand) Pre {
 		return Pre{
@@ -163,6 +171,7 @@ func TestFingerprintStands(t *testing.T) {
 // Activity and a permission note do not change the fingerprint: they change every tick, and
 // the boundaries make the tick look at them in time. A parking does, through the markers.
 func TestFingerprintIgnoresActivity(t *testing.T) {
+	t.Parallel()
 	t0 := time.Date(2026, 10, 31, 10, 0, 0, 0, time.UTC)
 	mk := func(states map[int64]RunState) Pre {
 		return Pre{
@@ -192,6 +201,7 @@ func TestFingerprintIgnoresActivity(t *testing.T) {
 // The markers and the pause flag decide whether a tick has work: a marker whose reset_at
 // passed hands its run back, and a pause that ends opens the starts again. Order is no change.
 func TestFingerprintMarkersAndPause(t *testing.T) {
+	t.Parallel()
 	mk := func(session, created, reset string) park.Marker {
 		return park.Marker{SessionID: session, Controller: true, CreatedAt: created, ResetAt: reset}
 	}
@@ -220,6 +230,7 @@ func TestFingerprintMarkersAndPause(t *testing.T) {
 // idle net: once either clears, the tick must gather to see whether the marker is really gone.
 // The order of the unreadable sessions is no change, and none hashes like a Pre without the field.
 func TestFingerprintUnreadableMarkers(t *testing.T) {
+	t.Parallel()
 	base := Fingerprint(Pre{Unreadable: []string{"a", "b"}})
 	if got := Fingerprint(Pre{Unreadable: []string{"b", "a"}}); got != base {
 		t.Error("unreadable order changed the fingerprint")
@@ -241,6 +252,7 @@ func TestFingerprintUnreadableMarkers(t *testing.T) {
 // A refused merge is noted on the open run; the note must wake the tick, and an empty note must
 // hash like a run from before the field existed.
 func TestFingerprintChangesOnMergeSHA(t *testing.T) {
+	t.Parallel()
 	t0 := time.Date(2026, 10, 31, 10, 0, 0, 0, time.UTC)
 	mk := func(sha string) Pre {
 		return Pre{
@@ -259,6 +271,7 @@ func TestFingerprintChangesOnMergeSHA(t *testing.T) {
 // The pusher marks its row when it pushed; the mark changes the rules of the row, so it must
 // wake the tick.
 func TestFingerprintChangesOnPushedSHA(t *testing.T) {
+	t.Parallel()
 	t0 := time.Date(2026, 10, 31, 10, 0, 0, 0, time.UTC)
 	mk := func(sha string) Pre {
 		return Pre{
@@ -275,6 +288,7 @@ func TestFingerprintChangesOnPushedSHA(t *testing.T) {
 // turns green or red without a board change would wait for the stale gather, and so would the
 // first tick after the PR opened.
 func TestFingerprintScheduledRun(t *testing.T) {
+	t.Parallel()
 	t0 := time.Date(2026, 10, 31, 10, 0, 0, 0, time.UTC)
 	branch := "scheduled/x-20261031T0400-1"
 	mk := func(checks string, prAt time.Time) Pre {
@@ -302,6 +316,7 @@ func TestFingerprintScheduledRun(t *testing.T) {
 // remnant did: a blocker that closes, or gets a merged PR, changes the fingerprint, so the tick
 // gathers and unparks. Hashing the blockers of On hold items only turns this red.
 func TestFingerprintIncludesParkedToDoBlockers(t *testing.T) {
+	t.Parallel()
 	mk := func(b forge.Blocker) Pre {
 		return Pre{Items: []Item{{Issue: 1, Status: "To do", BlockedBy: []forge.Blocker{b}}}}
 	}
@@ -327,6 +342,7 @@ func controllerPre(merged bool, labels ...string) Pre {
 // A Controller item the tick parked (it carries the blocked-issue label) hashes its blockers: the
 // blocker that gets a merged PR must wake the tick, or the unpark never comes.
 func TestFingerprintChangesWhenBlockerOfParkedControllerItemCloses(t *testing.T) {
+	t.Parallel()
 	if Fingerprint(controllerPre(false, testLabels.BlockedIssue)) == Fingerprint(controllerPre(true, testLabels.BlockedIssue)) {
 		t.Error("fingerprint unchanged after the blocker of a parked Controller item got a merged PR")
 	}
@@ -335,6 +351,7 @@ func TestFingerprintChangesWhenBlockerOfParkedControllerItemCloses(t *testing.T)
 // A Controller item without the label is no parked work: its blockers stay out of the hash, so the
 // tick does not wake more often than before.
 func TestFingerprintIgnoresBlockersOfPlainControllerItem(t *testing.T) {
+	t.Parallel()
 	if Fingerprint(controllerPre(false, "bug")) != Fingerprint(controllerPre(true, "bug")) {
 		t.Error("blocker of a plain Controller item changed the fingerprint")
 	}
@@ -343,6 +360,7 @@ func TestFingerprintIgnoresBlockersOfPlainControllerItem(t *testing.T) {
 // A manual push changes no board field: without PushedQuestion in the fingerprint the tick would
 // skip the repo and never see it. Zero hashes as before the field existed.
 func TestFingerprintChangesWithPushedQuestion(t *testing.T) {
+	t.Parallel()
 	mk := func(id int64) Pre { return Pre{Items: []Item{{Issue: 1, Status: "Controller", PushedQuestion: id}}} }
 	if Fingerprint(mk(0)) == Fingerprint(mk(70)) {
 		t.Error("PushedQuestion 70 did not change the fingerprint")

@@ -404,6 +404,7 @@ func resumeAction() Action {
 }
 
 func TestApplyStartOrder(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	res, err := Apply(context.Background(), h.env, []Action{startAction()})
 	if err != nil {
@@ -463,6 +464,7 @@ func TestApplyStartOrder(t *testing.T) {
 // instructions; a plain start writes no brainstorm appendix. Red when launchStart ignores the mark,
 // so the brainstorm run reads "Never brainstorming".
 func TestApplyBrainstormUsesHeadlessInstructions(t *testing.T) {
+	t.Parallel()
 	appendix, err := instructionsFS.ReadFile("instructions/brainstorm_headless.md")
 	if err != nil {
 		t.Fatal(err)
@@ -494,6 +496,7 @@ func TestApplyBrainstormUsesHeadlessInstructions(t *testing.T) {
 }
 
 func TestApplyStartWithoutTriggerCommentPostsNoRocket(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	a := startAction()
 	a.CommentID, a.TriggerKey, a.Skip = 0, "start:7", ""
@@ -512,6 +515,7 @@ func TestApplyStartWithoutTriggerCommentPostsNoRocket(t *testing.T) {
 // A handoff written in another checkout names its plan there (#237): the run launches with the
 // same plan in its own worktree, and the Started and the run row say so.
 func TestApplyStartRelocatesAPlanFromAnotherCheckout(t *testing.T) {
+	t.Parallel()
 	testpath.SkipOnWindowsPOSIXAbs(t)
 	h := newHarness(t)
 	h.wp.root = t.TempDir()
@@ -540,6 +544,7 @@ func TestApplyStartRelocatesAPlanFromAnotherCheckout(t *testing.T) {
 // returned, nothing launched, and no error, so the tick exits 0 and the spent trigger starts
 // nothing next tick.
 func TestApplyStartPlanNotInTheWorktreeReturns(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.wp.root = t.TempDir()
 	a := startAction()
@@ -585,6 +590,7 @@ func assertOutsideReturned(t *testing.T, h *harness) {
 }
 
 func TestApplyPostFailsReleases(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.poster(applyRepo).postErr = errors.New("502 bad gateway")
 	res, err := Apply(context.Background(), h.env, []Action{startAction()})
@@ -608,6 +614,7 @@ func TestApplyPostFailsReleases(t *testing.T) {
 // closed as returned and handed back with the workspace and the number of own commits, so
 // its trigger is spent and no later tick starts it again.
 func TestApplyOwnWorkReturns(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.wp.prepareErr = fmt.Errorf("follow remote: %w", &workplace.OwnWorkError{
 		Workspace: workplace.Workspace{ID: "9c5c2b84ce761720", Path: "/forge/issue-7-x", Branch: "issue-7-x"},
@@ -663,6 +670,7 @@ func handsRun(id int64) Action {
 // A hands question of an open run posts, then stops the session, then closes the run as a
 // question; the session stands in the footer, no restart field, no label on the issue.
 func TestApplyHandsQuestionRunPostsStopsCloses(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	id := h.seedWorkplace(t, "ws-1", "key-1")
 	if _, err := Apply(context.Background(), h.env, []Action{handsRun(id)}); err != nil {
@@ -704,6 +712,7 @@ func TestApplyHandsQuestionRunPostsStopsCloses(t *testing.T) {
 // A permission prompt for a path that does not exist (#660: a typo in the worktree's name) asks
 // for the right path in the answer, not for an allow rule, and names the run's worktree.
 func TestApplyHandsQuestionMissingPath(t *testing.T) {
+	t.Parallel()
 	const worktree = "/home/u/wt/work-issue-660-pins-lane-opent-een-draft-pr-6f8d4745"
 	for _, tc := range []struct {
 		name, worktree string
@@ -744,6 +753,7 @@ func TestApplyHandsQuestionMissingPath(t *testing.T) {
 
 // A hands question without a run (a skill missing at a handoff) restarts by the trigger key.
 func TestApplyHandsQuestionRestartKey(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	a := Action{Kind: KindHandsQuestion, Repo: applyRepo, Issue: 7, Reason: "reason_skill_missing",
 		ReasonArg: "lighthouse-fix-pr", Restart: "handoff:63", Language: "en"}
@@ -771,6 +781,7 @@ func TestApplyHandsQuestionRestartKey(t *testing.T) {
 
 // restart is a trigger key, never a command: a value that is not one posts nothing.
 func TestApplyHandsQuestionRestartIsNeverACommand(t *testing.T) {
+	t.Parallel()
 	for _, restart := range []string{"/lighthouse-fix-pr 12", "handoff:63 rm -rf /", "push-workflows", "handoff:63\nneed: decide"} {
 		t.Run(restart, func(t *testing.T) {
 			h := newHarness(t)
@@ -788,6 +799,7 @@ func TestApplyHandsQuestionRestartIsNeverACommand(t *testing.T) {
 
 // A failed post of the hand-back closes the run as start_failed, so retry tries once more.
 func TestApplyOwnWorkPostFailsStartFailed(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.wp.prepareErr = &workplace.OwnWorkError{
 		Workspace: workplace.Workspace{ID: "ws-issue-7-x", Path: "/forge/issue-7-x", Branch: "issue-7-x"}, Dirty: true,
@@ -803,6 +815,7 @@ func TestApplyOwnWorkPostFailsStartFailed(t *testing.T) {
 }
 
 func TestApplyInstructionsFailReleases(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	file := filepath.Join(t.TempDir(), "state")
 	if err := os.WriteFile(file, nil, 0o600); err != nil {
@@ -825,6 +838,7 @@ func TestApplyInstructionsFailReleases(t *testing.T) {
 }
 
 func TestApplyFailedPerRepo(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.poster("a/r").postErr = errors.New("403")
 	ret := func(repo string) Action {
@@ -843,6 +857,7 @@ func TestApplyFailedPerRepo(t *testing.T) {
 }
 
 func TestApplyRocketFailsStillLaunches(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.poster(applyRepo).rocketErr = errors.New("rocket refused")
 	res, err := Apply(context.Background(), h.env, []Action{startAction()})
@@ -865,6 +880,7 @@ func TestApplyRocketFailsStillLaunches(t *testing.T) {
 }
 
 func TestApplyBusyDefers(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.wp.sessions = []workplace.Session{{Key: "other", WorkspaceID: "ws-issue-7-x", State: "working", SessionID: "x"}}
 	res, err := Apply(context.Background(), h.env, []Action{startAction()})
@@ -884,6 +900,7 @@ func TestApplyBusyDefers(t *testing.T) {
 }
 
 func TestApplyBusyIsDeferredAction(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.wp.sessions = []workplace.Session{{Key: "other", WorkspaceID: "ws-issue-7-x", State: "working", SessionID: "x"}}
 	res, err := Apply(context.Background(), h.env, []Action{startAction()})
@@ -897,6 +914,7 @@ func TestApplyBusyIsDeferredAction(t *testing.T) {
 }
 
 func TestApplyOwnClosedSessionIsNotBusy(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	id := h.seed(t, 7, oldSession, "start:7", "")
 	if err := runs.SetSession(context.Background(), h.db, id, "key-old"); err != nil {
@@ -916,6 +934,7 @@ func TestApplyOwnClosedSessionIsNotBusy(t *testing.T) {
 }
 
 func TestApplyClaimLostPostsNothing(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name string
 		seed func(t *testing.T, h *harness)
@@ -944,6 +963,7 @@ func TestApplyClaimLostPostsNothing(t *testing.T) {
 // Two processes (two database handles on one file) apply the same resume at once: exactly one
 // 🤖 Resumed and one spawn between them.
 func TestApplyTwoProcessesOneTrigger(t *testing.T) {
+	t.Parallel()
 	path := filepath.Join(t.TempDir(), "l.db")
 	first := newHarnessOn(t, openApplyDB(t, path))
 	second := newHarnessOn(t, openApplyDB(t, path))
@@ -972,6 +992,7 @@ func TestApplyTwoProcessesOneTrigger(t *testing.T) {
 }
 
 func TestApplyResumeKeepsSession(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.seed(t, 7, oldSession, "start:7", runs.Question)
 	res, err := Apply(context.Background(), h.env, []Action{resumeAction()})
@@ -999,6 +1020,7 @@ func TestApplyResumeKeepsSession(t *testing.T) {
 }
 
 func TestApplyNotAcceptedPostsReturned(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.wp.spawnErr = fmt.Errorf("kenn-forge answered 409: %w", workplace.ErrNotAccepted)
 	res, err := Apply(context.Background(), h.env, []Action{startAction()})
@@ -1027,6 +1049,7 @@ func TestApplyNotAcceptedPostsReturned(t *testing.T) {
 }
 
 func TestApplyNotAcceptedReturnPostFails(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.wp.spawnErr = workplace.ErrNotAccepted
 	p := h.poster(applyRepo)
@@ -1049,6 +1072,7 @@ func TestApplyNotAcceptedReturnPostFails(t *testing.T) {
 }
 
 func TestApplyUncertainPostsNoReturn(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.wp.spawnErr = workplace.ErrUncertain
 	if _, err := Apply(context.Background(), h.env, []Action{startAction()}); err != nil {
@@ -1060,6 +1084,7 @@ func TestApplyUncertainPostsNoReturn(t *testing.T) {
 }
 
 func TestApplyNotAcceptedLogsReason(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.wp.spawnErr = fmt.Errorf("kenn-forge answered 409: session\nnot live: %w", workplace.ErrNotAccepted)
 	if _, err := Apply(context.Background(), h.env, []Action{startAction()}); err != nil {
@@ -1075,6 +1100,7 @@ func TestApplyNotAcceptedLogsReason(t *testing.T) {
 }
 
 func TestApplyUncertainLogsReason(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.wp.spawnErr = fmt.Errorf("sessions: timeout\nretry: %w", workplace.ErrUncertain)
 	if _, err := Apply(context.Background(), h.env, []Action{startAction()}); err != nil {
@@ -1090,6 +1116,7 @@ func TestApplyUncertainLogsReason(t *testing.T) {
 }
 
 func TestApplyUncertainCountsAsStarted(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.wp.spawnErr = workplace.ErrUncertain
 	res, err := Apply(context.Background(), h.env, []Action{startAction()})
@@ -1102,6 +1129,7 @@ func TestApplyUncertainCountsAsStarted(t *testing.T) {
 }
 
 func TestApplyReturnTranslates(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name string
 		a    Action
@@ -1147,6 +1175,7 @@ func TestApplyReturnTranslates(t *testing.T) {
 }
 
 func TestApplyDonePostsThenCloses(t *testing.T) {
+	t.Parallel()
 	done := func(id int64) Action {
 		return Action{Kind: KindDone, Repo: applyRepo, Issue: 7, RunID: id, SessionID: oldSession,
 			PRURL: "https://github.com/o/r/pull/9", Language: "nl"}
@@ -1181,6 +1210,7 @@ func TestApplyDonePostsThenCloses(t *testing.T) {
 }
 
 func TestApplyClose(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	open := h.seed(t, 7, oldSession, "start:7", "")
 	closed := h.seed(t, 8, freshSession, "start:8", runs.Handoff)
@@ -1204,6 +1234,7 @@ func TestApplyClose(t *testing.T) {
 }
 
 func TestApplyRocketAndDefer(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	actions := []Action{
 		{Kind: KindRocket, Repo: applyRepo, Issue: 7, CommentID: 41},
@@ -1225,6 +1256,7 @@ func TestApplyRocketAndDefer(t *testing.T) {
 }
 
 func TestApplyOneFailureDoesNotStopOthers(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	id := h.seed(t, 7, oldSession, "start:7", "")
 	h.poster(applyRepo).rocketErr = errors.New("rocket refused")
@@ -1249,6 +1281,7 @@ func TestApplyOneFailureDoesNotStopOthers(t *testing.T) {
 }
 
 func TestApplyOpenRunSessionIsBusy(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.seed(t, 7, oldSession, "start:7", "")
 	quiet := applyNow.Add(-time.Hour)
@@ -1276,6 +1309,7 @@ func (h *harness) closeOpenRun(t *testing.T) {
 }
 
 func TestApplyNotAcceptedReleaseFailsIsFailed(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.wp.spawnErr = workplace.ErrNotAccepted
 	h.wp.onSpawn = func() { h.closeOpenRun(t) }
@@ -1292,6 +1326,7 @@ func TestApplyNotAcceptedReleaseFailsIsFailed(t *testing.T) {
 }
 
 func TestApplyNotAcceptedLogsNoNilError(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.wp.spawnErr = workplace.ErrNotAccepted
 	if _, err := Apply(context.Background(), h.env, []Action{startAction()}); err != nil {
@@ -1303,6 +1338,7 @@ func TestApplyNotAcceptedLogsNoNilError(t *testing.T) {
 }
 
 func TestApplyAcceptedSessionNotRecordedIsFailed(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.wp.onSpawn = func() { h.closeOpenRun(t) }
 	res, err := Apply(context.Background(), h.env, []Action{startAction()})
@@ -1315,6 +1351,7 @@ func TestApplyAcceptedSessionNotRecordedIsFailed(t *testing.T) {
 }
 
 func TestApplyPostCancelledStillReleases(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -1351,6 +1388,7 @@ func returnRun(id int64) Action {
 }
 
 func TestApplyReturnRunPostsThenStopsThenCloses(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	id := h.seedWorkplace(t, "ws-1", "key-1")
 	a := returnRun(id)
@@ -1380,6 +1418,7 @@ func closecheckReturn(id int64) Action {
 // The issue closed between the gather and the apply: the close check proved its criteria, so
 // the run ends as done and no Returned goes on the closed issue (#1192).
 func TestApplyCloseCheckReturnOnIssueClosedSinceGatherEndsDone(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	id := h.seedWorkplace(t, "ws-1", "key-1")
 	h.poster(applyRepo).closedIssue = true
@@ -1396,6 +1435,7 @@ func TestApplyCloseCheckReturnOnIssueClosedSinceGatherEndsDone(t *testing.T) {
 
 // A close check that ended while the issue is open still gives back: criteria open.
 func TestApplyCloseCheckReturnOnOpenIssueStillReturns(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	id := h.seedWorkplace(t, "ws-1", "key-1")
 	if _, err := Apply(context.Background(), h.env, []Action{closecheckReturn(id)}); err != nil {
@@ -1412,6 +1452,7 @@ func TestApplyCloseCheckReturnOnOpenIssueStillReturns(t *testing.T) {
 // Without a fresh read of the issue the tick does not give it back: the run stays open and the
 // action is deferred to the next tick.
 func TestApplyCloseCheckReturnWithUnreadableIssueWaits(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	id := h.seedWorkplace(t, "ws-1", "key-1")
 	h.poster(applyRepo).issueErr = errors.New("forge down")
@@ -1431,6 +1472,7 @@ func TestApplyCloseCheckReturnWithUnreadableIssueWaits(t *testing.T) {
 }
 
 func TestApplyReturnRunStopFailsKeepsRowOpen(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	id := h.seedWorkplace(t, "ws-1", "key-1")
 	h.wp.stopErr = errors.New("forge down")
@@ -1450,6 +1492,7 @@ func TestApplyReturnRunStopFailsKeepsRowOpen(t *testing.T) {
 }
 
 func TestApplyReturnRunDiscard(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	id := h.seedWorkplace(t, "ws-1", "")
 	a := returnRun(id)
@@ -1469,6 +1512,7 @@ func TestApplyReturnRunDiscard(t *testing.T) {
 }
 
 func TestApplyCloseDiscard(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	id := h.seedWorkplace(t, "ws-1", "")
 	a := Action{Kind: KindClose, Repo: applyRepo, Issue: 7, RunID: id, Outcome: runs.Returned,
@@ -1485,6 +1529,7 @@ func TestApplyCloseDiscard(t *testing.T) {
 }
 
 func TestApplyCloseStop(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	id := h.seedWorkplace(t, "ws-1", "key-1")
 	a := Action{Kind: KindClose, Repo: applyRepo, Issue: 7, RunID: id, Outcome: runs.Returned,
@@ -1504,6 +1549,7 @@ func TestApplyCloseStop(t *testing.T) {
 }
 
 func TestApplyCloseStartFailedKeepsCause(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	id := h.seedWorkplace(t, "ws-1", "key-1")
 	a := Action{Kind: KindClose, Repo: applyRepo, Issue: 7, RunID: id, Outcome: runs.StartFailed,
@@ -1521,6 +1567,7 @@ func TestApplyCloseStartFailedKeepsCause(t *testing.T) {
 }
 
 func TestApplyStopWithoutSessionIsSkipped(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	id := h.seedWorkplace(t, "ws-1", "") // an unmeasured run: workspace, no session
 	a := Action{Kind: KindClose, Repo: applyRepo, Issue: 7, RunID: id, Outcome: runs.Returned,
@@ -1537,6 +1584,7 @@ func TestApplyStopWithoutSessionIsSkipped(t *testing.T) {
 }
 
 func TestApplyStopWithoutSessionIDIsSkipped(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	ctx := context.Background()
 	run, err := runs.Take(ctx, h.db, runs.Claim{
@@ -1563,6 +1611,7 @@ func TestApplyStopWithoutSessionIDIsSkipped(t *testing.T) {
 }
 
 func TestApplyCloseQuestionEndsOnlyTheClaude(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	id := h.seedWorkplace(t, "ws-1", "key-1")
 	a := Action{Kind: KindClose, Repo: applyRepo, Issue: 7, RunID: id, Outcome: runs.Question, End: true, Language: "nl"}
@@ -1582,6 +1631,7 @@ func TestApplyCloseQuestionEndsOnlyTheClaude(t *testing.T) {
 
 // A run whose launch was never adopted can still have a claude: Kill finds it by session id.
 func TestApplyEndWithoutForgeKeyStillKills(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	id := h.seedWorkplace(t, "ws-1", "")
 	a := Action{Kind: KindClose, Repo: applyRepo, Issue: 7, RunID: id, Outcome: runs.Handoff, End: true, Language: "nl"}
@@ -1594,6 +1644,7 @@ func TestApplyEndWithoutForgeKeyStillKills(t *testing.T) {
 }
 
 func TestApplyDonePostsThenEndsThenCloses(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	id := h.seedWorkplace(t, "ws-1", "key-1")
 	a := Action{Kind: KindDone, Repo: applyRepo, Issue: 7, RunID: id, SessionID: oldSession,
@@ -1615,6 +1666,7 @@ func TestApplyDonePostsThenEndsThenCloses(t *testing.T) {
 // A kill that fails keeps the row open, so the next tick ends the claude before a resume can
 // collide with it.
 func TestApplyEndFailsKeepsRowOpen(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	id := h.seedWorkplace(t, "ws-1", "key-1")
 	h.wp.killErr = errors.New("podman ps: exit code 125")
@@ -1631,6 +1683,7 @@ func TestApplyEndFailsKeepsRowOpen(t *testing.T) {
 // The resume reuses the session of the earlier run: its claude is killed after the claim, so a
 // second process that lost the claim never kills the claude the winner just started.
 func TestApplyResumeKillsEarlierClaudeAfterTheClaim(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.seed(t, 7, oldSession, "start:7", runs.Question)
 	openAtKill := -1
@@ -1657,6 +1710,7 @@ func TestApplyResumeKillsEarlierClaudeAfterTheClaim(t *testing.T) {
 }
 
 func TestApplyResumeKillFailsClosesStartFailedWithoutSpawn(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.seed(t, 7, oldSession, "start:7", runs.Question)
 	h.wp.killErr = errors.New("session still runs in container c1 after pkill")
@@ -1692,6 +1746,7 @@ func (h *harness) seedReturned(t *testing.T) {
 // start in that worktree while it lives (#263): the start kills it after the claim, before the
 // 🤖 Started and the launch.
 func TestApplyStartKillsClaudeOfReturnedRunAfterTheClaim(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.seedReturned(t)
 	openAtKill := -1
@@ -1722,6 +1777,7 @@ func TestApplyStartKillsClaudeOfReturnedRunAfterTheClaim(t *testing.T) {
 }
 
 func TestApplyStartKillOfReturnedRunFailsClosesStartFailedWithoutSpawn(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.seedReturned(t)
 	h.wp.killErr = errors.New("session still runs in container c1 after pkill")
@@ -1740,6 +1796,7 @@ func TestApplyStartKillOfReturnedRunFailsClosesStartFailedWithoutSpawn(t *testin
 
 // A start makes a new session: there is no earlier claude of it to kill.
 func TestApplyStartKillsNothing(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	if _, err := Apply(context.Background(), h.env, []Action{startAction()}); err != nil {
 		t.Fatalf("Apply: %v", err)
@@ -1758,6 +1815,7 @@ func parkAction() Action {
 // status stays as it is, and the run and its workplace stay. Any status write, or skipping the
 // label, turns this red.
 func TestApplyParkKeepsControllerWithBlockedIssue(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	id := h.seedWorkplace(t, "ws-1", "key-1")
 	if _, err := Apply(context.Background(), h.env, []Action{parkAction()}); err != nil {
@@ -1788,6 +1846,7 @@ func TestApplyParkKeepsControllerWithBlockedIssue(t *testing.T) {
 // A park whose label edit fails keeps its Geparkeerd and leaves the board as it is: the next
 // tick holds without a second comment.
 func TestApplyParkLabelFailsNoBoard(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.poster(applyRepo).editErr = errors.New("label refused")
 	if _, err := Apply(context.Background(), h.env, []Action{parkAction()}); err == nil || !strings.Contains(err.Error(), "label refused") {
@@ -1799,6 +1858,7 @@ func TestApplyParkLabelFailsNoBoard(t *testing.T) {
 }
 
 func TestApplyParkPostFailsNoBoard(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.poster(applyRepo).postErr = errors.New("post refused")
 	res, err := Apply(context.Background(), h.env, []Action{parkAction()})
@@ -1816,6 +1876,7 @@ func TestApplyParkPostFailsNoBoard(t *testing.T) {
 // A hold is a park without its comment (the own Geparkeerd stands): the blocked_issue label and
 // no board change.
 func TestApplyHoldAddsBlockedIssueWithoutStatus(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	p := h.poster(applyRepo)
 	if _, err := Apply(context.Background(), h.env, []Action{holdAction()}); err != nil {
@@ -1835,6 +1896,7 @@ func holdAction() Action {
 
 // A hold on an issue that already has the label writes nothing: a held item costs no call each tick.
 func TestApplyHoldWithLabelPresentWritesNothing(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	p := h.poster(applyRepo)
 	p.labels = []string{"blocked_issue"}
@@ -1852,6 +1914,7 @@ func TestApplyHoldWithLabelPresentWritesNothing(t *testing.T) {
 // An unpark takes blocked_issue off (only when it is there; other labels stay) and moves the
 // item to Controller. Dropping the removal, or removing without the label, turns this red.
 func TestApplyUnparkRemovesLabelSetsController(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name         string
 		labels, want []string
@@ -1885,6 +1948,7 @@ func TestApplyUnparkRemovesLabelSetsController(t *testing.T) {
 // a To do item and for a legacy On hold one. Dropping the Restore call, or ignoring what it
 // restored, turns this red.
 func TestApplyUnparkRestoresTheSavedAction(t *testing.T) {
+	t.Parallel()
 	for _, status := range []string{statusToDo, statusOnHold} {
 		t.Run(status, func(t *testing.T) {
 			h := newHarness(t)
@@ -1910,6 +1974,7 @@ func TestApplyUnparkRestoresTheSavedAction(t *testing.T) {
 // An unpark of an item that stands on Controller already (Kept) takes the label off and sets no
 // status. Dropping the Kept check turns this red.
 func TestApplyUnparkKeptSetsNoStatus(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	p := h.poster(applyRepo)
 	p.labels, p.status = []string{"blocked_issue", "2-loc:mac"}, statusController
@@ -1927,6 +1992,7 @@ func TestApplyUnparkKeptSetsNoStatus(t *testing.T) {
 // A Kept unpark whose restore puts needs_action back still moves the item to To do: the human
 // acts first.
 func TestApplyUnparkKeptRestoredSetsToDo(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	p := h.poster(applyRepo)
 	p.labels, p.status = []string{"blocked_issue"}, statusController
@@ -1941,6 +2007,7 @@ func TestApplyUnparkKeptRestoredSetsToDo(t *testing.T) {
 
 // A failed restore is logged and leaves the unpark itself green.
 func TestApplyUnparkLogsAFailedRestore(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	p := h.poster(applyRepo)
 	p.labels, p.status, p.postErr = []string{"blocked_issue"}, statusToDo, errors.New("comment refused")
@@ -1958,6 +2025,7 @@ func TestApplyUnparkLogsAFailedRestore(t *testing.T) {
 
 // A label removal that fails leaves the item on To do: the next tick unparks it again.
 func TestApplyUnparkLabelFailsKeepsToDo(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	p := h.poster(applyRepo)
 	p.labels, p.editErr = []string{"blocked_issue"}, errors.New("label refused")
@@ -1974,6 +2042,7 @@ func TestApplyUnparkLabelFailsKeepsToDo(t *testing.T) {
 // takes the label off and sets no status; the tick after starts the Handoff. No step writes a
 // status.
 func TestParkThenUnparkRoundTrip(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	p := h.poster(applyRepo)
 	p.bodies = []string{"🤖 Handoff\nissue: #7\nworktree: /w\nbranch: issue-7-x\nanchor: abc\nnext: /superpowers:subagent-driven-development /w/plan.md\nwhen: now"}
@@ -2054,6 +2123,7 @@ func exists(t *testing.T, path string) bool {
 }
 
 func TestApplyUsageResumePostsNothing(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.seed(t, 7, oldSession, "start:7", runs.Parked)
 	res, err := Apply(context.Background(), h.env, []Action{usageResumeAction()})
@@ -2084,6 +2154,7 @@ func TestApplyUsageResumePostsNothing(t *testing.T) {
 // it back (#356), also when origin moved on and HEAD diverged, and the launch runs in the
 // workspace the OwnWorkError names.
 func TestApplyResumeOwnWorkStarts(t *testing.T) {
+	t.Parallel()
 	for _, a := range []Action{usageResumeAction(), resumeAction()} {
 		h := newHarness(t)
 		h.seed(t, 7, oldSession, "start:7", runs.Parked)
@@ -2120,6 +2191,7 @@ func TestApplyResumeOwnWorkStarts(t *testing.T) {
 // The second attempt of a usage resume posts no header, so a Returned after the first refusal
 // would stay the last header while its agent runs.
 func TestApplyUsageResumeNotAcceptedReturnsOnSecondAttempt(t *testing.T) {
+	t.Parallel()
 	for _, attempt := range []int{1, 2} {
 		h := newHarness(t)
 		h.seed(t, 7, oldSession, "start:7", runs.Parked)
@@ -2140,6 +2212,7 @@ func TestApplyUsageResumeNotAcceptedReturnsOnSecondAttempt(t *testing.T) {
 }
 
 func TestApplyUsageResumeRemovesMarker(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name     string
 		created  string
@@ -2172,6 +2245,7 @@ func TestApplyUsageResumeRemovesMarker(t *testing.T) {
 
 // A resume of another trigger leaves the marker of its session alone.
 func TestApplyAnswerResumeKeepsMarker(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.seed(t, 7, oldSession, "start:7", runs.Question)
 	h.env.MarkerDir = t.TempDir()
@@ -2263,6 +2337,7 @@ const fixPRReturned = "🤖 Teruggegeven\nreason: PR rood"
 // The run that found the red PR closed as handoff: a fix-pr start the busy workplace defers
 // hands the issue back, so it does not sit silent on a red PR.
 func TestApplyFixPRBusyReturns(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.wp.sessions = []workplace.Session{{Key: "other", WorkspaceID: "ws-issue-7-x", State: "working", SessionID: "x"}}
 	res, err := Apply(context.Background(), h.env, []Action{fixPRAction(1)})
@@ -2283,6 +2358,7 @@ func TestApplyFixPRBusyReturns(t *testing.T) {
 }
 
 func TestApplyFixPRPrepareFailsReturns(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.wp.prepareErr = errors.New("no forge")
 	res, err := Apply(context.Background(), h.env, []Action{fixPRAction(1)})
@@ -2302,6 +2378,7 @@ func TestApplyFixPRPrepareFailsReturns(t *testing.T) {
 
 // Another run holds the issue: the claim fails, and the first fix-pr start hands the issue back.
 func TestApplyFixPRClaimLostReturns(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.seed(t, 7, oldSession, "start:7", "")
 	res, err := Apply(context.Background(), h.env, []Action{fixPRAction(1)})
@@ -2318,6 +2395,7 @@ func TestApplyFixPRClaimLostReturns(t *testing.T) {
 
 // A post that fails joins the error; the defer still stands.
 func TestApplyFixPRReturnPostFails(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.wp.sessions = []workplace.Session{{Key: "other", WorkspaceID: "ws-issue-7-x", State: "working", SessionID: "x"}}
 	h.poster(applyRepo).postErr = errors.New("forge down")
@@ -2333,6 +2411,7 @@ func TestApplyFixPRReturnPostFails(t *testing.T) {
 // A second attempt comes from retry, which plans it every tick and hands the issue back after
 // two failed starts: a busy workplace only defers it.
 func TestApplyFixPRSecondAttemptBusyPostsNothing(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.wp.sessions = []workplace.Session{{Key: "other", WorkspaceID: "ws-issue-7-x", State: "working", SessionID: "x"}}
 	res, err := Apply(context.Background(), h.env, []Action{fixPRAction(2)})
@@ -2354,6 +2433,7 @@ func mergeAction(runID int64) Action {
 }
 
 func TestApplyMergeSucceeds(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	id := h.seed(t, 7, oldSession, "start:7", "")
 	if _, err := Apply(context.Background(), h.env, []Action{mergeAction(id)}); err != nil {
@@ -2377,6 +2457,7 @@ func TestApplyMergeSucceeds(t *testing.T) {
 }
 
 func TestApplyMergeHeadMoved(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	id := h.seed(t, 7, oldSession, "start:7", "")
 	h.poster(applyRepo).mergeErr = forge.ErrHeadMoved
@@ -2399,6 +2480,7 @@ func TestApplyMergeHeadMoved(t *testing.T) {
 }
 
 func TestApplyMergeRefusedNotes(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	id := h.seed(t, 7, oldSession, "start:7", "")
 	h.poster(applyRepo).mergeErr = &forge.MergeRefused{Message: "Pull Request is not mergeable"}
@@ -2418,6 +2500,7 @@ func TestApplyMergeRefusedNotes(t *testing.T) {
 }
 
 func TestApplyMergeOtherErrorFails(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	id := h.seed(t, 7, oldSession, "start:7", "")
 	h.poster(applyRepo).mergeErr = errors.New("status 500")
@@ -2437,6 +2520,7 @@ func TestApplyMergeOtherErrorFails(t *testing.T) {
 }
 
 func TestApplyMergePostFailsKeepsRowOpen(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	id := h.seed(t, 7, oldSession, "start:7", "")
 	h.poster(applyRepo).postErr = errors.New("502")
@@ -2455,6 +2539,7 @@ func TestApplyMergePostFailsKeepsRowOpen(t *testing.T) {
 }
 
 func TestApplyMergeRefusedOnClosedRunFails(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	id := h.seed(t, 7, oldSession, "start:7", runs.Handoff)
 	h.poster(applyRepo).mergeErr = &forge.MergeRefused{Message: "Pull Request is not mergeable"}
@@ -2466,6 +2551,7 @@ func TestApplyMergeRefusedOnClosedRunFails(t *testing.T) {
 
 // A first fix-pr start that stops before its claim names the cause decide gave it.
 func TestApplyFixPRReturnCarriesCause(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name, reason, want string
 	}{
@@ -2491,6 +2577,7 @@ func TestApplyFixPRReturnCarriesCause(t *testing.T) {
 // A start on another node asks the workplace of that node and profile, and claims the run there:
 // a later tick finds its node in the run row, whatever host.toml says by then.
 func TestApplyStartOnNode(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	a := startAction()
 	a.Node, a.Profile = "node-a", "mac"
@@ -2533,6 +2620,7 @@ func (h *harness) seedOn(t *testing.T, node, profile, ws, key string) int64 {
 // Stop, Kill and Discard of a run go to the node and profile its row holds, not to self or
 // to the repo's profile.
 func TestApplyReleaseUsesNodeOfRun(t *testing.T) {
+	t.Parallel()
 	for name, a := range map[string]Action{
 		"stop":    {Kind: KindClose, Outcome: runs.Returned, Reason: "reason_silent", Stop: true},
 		"end":     {Kind: KindClose, Outcome: runs.Question, End: true},
@@ -2561,6 +2649,7 @@ func randomNode() string { return "node-" + strings.ToLower(rand.Text()[:8]) }
 // With Kill through serve a node is like self (#327): a live session of the issue's closed run is
 // killed after the claim and the start goes on, and the session of an open run is busy.
 func TestBusyOnNodeLikeSelf(t *testing.T) {
+	t.Parallel()
 	for _, node := range []string{"", randomNode()} {
 		t.Run("closed run, live session, node "+node, func(t *testing.T) {
 			h := newHarness(t)
@@ -2622,6 +2711,7 @@ func (r *relocWP) Relocate(_ context.Context, workspaceID, command string, file 
 // On a node the start command is relocated by the node (Relocator), not looked up on this host;
 // a refusal is a relocErr: the run closes start_failed with the cause and nothing launches.
 func TestApplyRelocatesOnNode(t *testing.T) {
+	t.Parallel()
 	const from = "/lighthouse-review-plan /home/u/repo/design/plans/p.md"
 	const to = "/lighthouse-review-plan /srv/forge/issue-7-x/design/plans/p.md"
 	t.Run("relocated", func(t *testing.T) {
@@ -2665,6 +2755,7 @@ func TestApplyRelocatesOnNode(t *testing.T) {
 // every kenn-forge adapter is one, and on self it cannot answer. A start on self whose workplace
 // would refuse to relocate still launches once.
 func TestApplyOnSelfIgnoresRelocator(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	a := startAction()
 	r := &relocWP{fakeWorkplace: h.wp, t: t, command: a.Command, err: errors.New("relocate: not measurable on self")}
@@ -2683,6 +2774,7 @@ func TestApplyOnSelfIgnoresRelocator(t *testing.T) {
 // A drop_marker carries no node: apply hands session and key to Env.RemoveMarker, which knows
 // where the marker came from, and leaves the local marker dir alone.
 func TestDropMarkerCallsRemoveMarkerWithSessionAndKey(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.seed(t, 7, oldSession, "start:7", runs.Parked)
 	h.env.MarkerDir = t.TempDir()
@@ -2706,6 +2798,7 @@ func TestDropMarkerCallsRemoveMarkerWithSessionAndKey(t *testing.T) {
 
 // A failing Env.RemoveMarker is one log line, never an action error: the next tick drops it again.
 func TestMarkerRemovalFailureIsLogNotError(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.env.RemoveMarker = func(string, string) error { return errors.New("serve: connection refused") }
 	drop := Action{Kind: KindDropMarker, Repo: applyRepo, Issue: 7, SessionID: oldSession, TriggerKey: usageKey, Language: "nl"}
@@ -2751,6 +2844,7 @@ func assertPushClaimRow(t *testing.T, r runs.Row) {
 }
 
 func TestApplyPushClaimsRowAndStartsPusher(t *testing.T) {
+	t.Parallel()
 	h, specs := pushHarness(t)
 	res, err := Apply(context.Background(), h.env, []Action{pushAction()})
 	if err != nil {
@@ -2785,6 +2879,7 @@ func TestApplyPushClaimsRowAndStartsPusher(t *testing.T) {
 }
 
 func TestApplyPushAnswerCarriesPermitAndTrigger(t *testing.T) {
+	t.Parallel()
 	h, specs := pushHarness(t)
 	a := pushAction()
 	a.Trigger, a.TriggerKey, a.PermitSHA = triggerPushAnswer, "pushanswer:88", strings.Repeat("a", 40)
@@ -2800,6 +2895,7 @@ func TestApplyPushAnswerCarriesPermitAndTrigger(t *testing.T) {
 }
 
 func TestApplyPushStartFailureClosesStartFailed(t *testing.T) {
+	t.Parallel()
 	h, _ := pushHarness(t)
 	h.env.StartPusher = func(context.Context, PusherSpec) error { return errors.New("no such file") }
 	res, err := Apply(context.Background(), h.env, []Action{pushAction()})
@@ -2816,6 +2912,7 @@ func TestApplyPushStartFailureClosesStartFailed(t *testing.T) {
 }
 
 func TestApplyPushSpentTriggerStartsNothing(t *testing.T) {
+	t.Parallel()
 	h, specs := pushHarness(t)
 	h.seed(t, 7, "", "push:55", runs.Handoff)
 	res, err := Apply(context.Background(), h.env, []Action{pushAction()})
@@ -2840,6 +2937,7 @@ func mergePushAction() Action {
 // and a process that gets PATH, HOME, XDG_RUNTIME_DIR and the forge token, never the workflow
 // token or any other variable of tick. It carries the PR and head instead of a worktree.
 func TestApplyMergePushStartsPusherWithScrubbedEnv(t *testing.T) {
+	t.Parallel()
 	h, specs := pushHarness(t)
 	a := mergePushAction()
 	res, err := Apply(context.Background(), h.env, []Action{a})
@@ -2874,6 +2972,7 @@ func TestApplyMergePushStartsPusherWithScrubbedEnv(t *testing.T) {
 // A token_env that names a variable the pusher gets anyway (PATH, HOME, XDG_RUNTIME_DIR) does not
 // put it in the pusher's environment twice.
 func TestApplyPushEnvNamesEachVariableOnce(t *testing.T) {
+	t.Parallel()
 	for _, name := range []string{"PATH", "HOME", "XDG_RUNTIME_DIR"} {
 		h, specs := pushHarness(t)
 		h.env.TokenEnv = func(string) string { return name }
@@ -2892,6 +2991,7 @@ func TestApplyPushEnvNamesEachVariableOnce(t *testing.T) {
 
 // A merge key a row already spent starts no second merge pusher for the same head.
 func TestApplyMergePushSpentKeyStartsNothing(t *testing.T) {
+	t.Parallel()
 	h, specs := pushHarness(t)
 	a := mergePushAction()
 	h.seed(t, 7, "", a.TriggerKey, runs.Question)
@@ -2904,6 +3004,7 @@ func TestApplyMergePushSpentKeyStartsNothing(t *testing.T) {
 }
 
 func TestApplyRepostPostsBody(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	id := h.seed(t, 7, oldSession, "start:7", "")
 	body := "🤖 Klaar\nsession: x\n\nliteral  body"
@@ -2925,6 +3026,7 @@ func TestApplyRepostPostsBody(t *testing.T) {
 }
 
 func TestApplyRepostFailureDefers(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	id := h.seed(t, 7, oldSession, "start:7", "")
 	h.poster(applyRepo).postErr = errors.New("502\nbad gateway")
@@ -2971,6 +3073,7 @@ func wantGivenBack(t *testing.T, p *fakeForge, label string) {
 // A KindReturn posts, labels by the spec table and moves the issue to To do, then stops the
 // session and closes the run as returned.
 func TestApplyReturnSetsToDoWithLabel(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		reason  string
 		blocked bool
@@ -3003,6 +3106,7 @@ func TestApplyReturnSetsToDoWithLabel(t *testing.T) {
 }
 
 func TestApplyReturnWithoutRunStillLabels(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	a := Action{Kind: KindReturn, Repo: applyRepo, Issue: 7, Reason: "reason_bad_handoff", Language: "nl"}
 	if _, err := Apply(context.Background(), h.env, []Action{a}); err != nil {
@@ -3013,6 +3117,7 @@ func TestApplyReturnWithoutRunStillLabels(t *testing.T) {
 
 // The forge moved a closed issue to Done: the Returned still lands, the label and board do not.
 func TestApplyReturnClosedIssueSkipsLabelAndStatus(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	p := h.poster(applyRepo)
 	p.closedIssue = true
@@ -3033,6 +3138,7 @@ func TestApplyReturnClosedIssueSkipsLabelAndStatus(t *testing.T) {
 
 // Own work of a claim without a usable trigger key has nothing to restart by: it still goes back.
 func TestApplyReturnOwnWorkWithoutKeySetsToDo(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.wp.prepareErr = &workplace.OwnWorkError{
 		Workspace: workplace.Workspace{ID: "ws-issue-7-x", Path: "/forge/issue-7-x", Branch: "issue-7-x"}, Commits: 2,
@@ -3049,6 +3155,7 @@ func TestApplyReturnOwnWorkWithoutKeySetsToDo(t *testing.T) {
 }
 
 func TestApplyReturnFixPRSetsToDo(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.wp.sessions = []workplace.Session{{Key: "other", WorkspaceID: "ws-issue-7-x", State: "working", SessionID: "x"}}
 	if _, err := Apply(context.Background(), h.env, []Action{fixPRAction(1)}); err != nil {
@@ -3060,6 +3167,7 @@ func TestApplyReturnFixPRSetsToDo(t *testing.T) {
 // The first refused launch keeps the issue on Controller without a label: retry plans the second
 // attempt, and a To do would hide it from that.
 func TestApplyReturnStartFailedAttempt1KeepsController(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.wp.spawnErr = workplace.ErrNotAccepted
 	if _, err := Apply(context.Background(), h.env, []Action{startAction()}); err != nil {
@@ -3073,6 +3181,7 @@ func TestApplyReturnStartFailedAttempt1KeepsController(t *testing.T) {
 
 // The second refused launch is the last: no retry follows, so the issue goes to To do.
 func TestApplyReturnStartFailedAttempt2SetsToDo(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.wp.spawnErr = workplace.ErrNotAccepted
 	a := startAction()
@@ -3113,6 +3222,7 @@ func (h *harness) tick(t *testing.T) ([]Action, error) {
 // The run is an investigation run: the Returned of any other run would meet §B1 and wait for an
 // investigation instead (TestDecideFinishesOnlyOwnReturn).
 func TestApplyReturnHalfWrittenFinishes(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	p := h.poster(applyRepo)
 	p.editErr = errors.New("forge down")
@@ -3146,6 +3256,7 @@ func TestApplyReturnHalfWrittenFinishes(t *testing.T) {
 // A Returned without a run (a handoff that wants a brainstorm) whose label edit failed is finished
 // by the next tick with the label its reason text names, needs_session, not the default.
 func TestDecideFinishesReturnWithoutRun(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	p := h.poster(applyRepo)
 	p.editErr = errors.New("forge down")
@@ -3167,6 +3278,7 @@ func TestDecideFinishesReturnWithoutRun(t *testing.T) {
 // by hand moves nothing. "PR rood" meets §B1, so its own Returned gets an investigation; "start
 // mislukt" is apply's own give-back, which finishReturn finishes.
 func TestDecideFinishesOnlyOwnReturn(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		reason string
 		own    Kind
@@ -3192,6 +3304,7 @@ func TestDecideFinishesOnlyOwnReturn(t *testing.T) {
 // (needs_session, needs_action) is added next to it. Dropping the blocked mark in finishReturn
 // turns this red: ReturnLabelKey then gives needs_session.
 func TestDecideFinishReturnAddsNoHumanLabelToBlockedIssue(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	p := h.poster(applyRepo)
 	p.bodies = []string{protocol.RenderReturned(protocol.Heading("reason_interactive", "nl"), "", "", "", "nl", false)}
@@ -3208,6 +3321,7 @@ func TestDecideFinishReturnAddsNoHumanLabelToBlockedIssue(t *testing.T) {
 // A KindToDo only sets To do on the board item: no comment, no label change, and an open run
 // and its workplace stay as they are. Any extra write in the KindToDo case turns this red.
 func TestApplyToDoOnlySetsStatus(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	id := h.seedWorkplace(t, "ws-1", "key-1")
 	a := Action{Kind: KindToDo, Repo: applyRepo, Issue: 7, ItemID: "PVTI_7"}
@@ -3231,6 +3345,7 @@ func TestApplyToDoOnlySetsStatus(t *testing.T) {
 // needs_* rule gives a start or a finish_return on tick 1; the blocking-label check inside
 // finishReturn is a second guard that matters for blocked_* labels and does not turn this red.
 func TestDecideNeedsLabelOwnReturnedNoLoop(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	p := h.poster(applyRepo)
 	p.bodies = []string{protocol.RenderReturned("PR rood", "", "", "", "nl", false)}
@@ -3251,6 +3366,7 @@ func TestDecideNeedsLabelOwnReturnedNoLoop(t *testing.T) {
 // then nothing is left, with no needs_action next to blocked_issue. Skipping every blocking label
 // in finishReturn turns tick 1 red.
 func TestDecideFinishesBlockedReturnStuckOnController(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	p := h.poster(applyRepo)
 	p.setErr = errors.New("board down")
@@ -3281,6 +3397,7 @@ func TestDecideFinishesBlockedReturnStuckOnController(t *testing.T) {
 // A repair resume (#505) is claimed as an answer: runs knows no trigger repair, and its key
 // repair:<id> still spends the comment once.
 func TestApplyClaimsRepairResumeAsAnswer(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.seed(t, 7, oldSession, "start:7", runs.Question)
 	a := resumeAction()
@@ -3325,6 +3442,7 @@ func lsRemoteFake(sha string, err error, asked *[]string) func(context.Context, 
 // The branch stands on the Vraag's sha already: the pusher is not started, a handoff with the
 // Vraag's after command is posted and the row closes as handoff.
 func TestApplyPushRecoverBranchOnSHA(t *testing.T) {
+	t.Parallel()
 	h, specs := pushHarness(t)
 	var asked []string
 	h.env.LsRemote = lsRemoteFake(strings.Repeat("a", 40), nil, &asked)
@@ -3356,6 +3474,7 @@ func TestApplyPushRecoverBranchOnSHA(t *testing.T) {
 // A branch that does not contain the Vraag's sha goes to the classifier: the row is claimed, the
 // answer rocketed, and without a classifier tick replies that it could not read the answer.
 func TestApplyPushRecoverBranchElsewhere(t *testing.T) {
+	t.Parallel()
 	h, specs := pushHarness(t)
 	var asked []string
 	h.env.LsRemote = lsRemoteFake(strings.Repeat("b", 40), nil, &asked)
@@ -3377,6 +3496,7 @@ func TestApplyPushRecoverBranchElsewhere(t *testing.T) {
 
 // A git failure is no Returned: the row is claimed and the classifier decides, with COULD NOT CHECK.
 func TestApplyPushRecoverGitFails(t *testing.T) {
+	t.Parallel()
 	h, specs := pushHarness(t)
 	var asked []string
 	h.env.LsRemote = lsRemoteFake("", errors.New("fatal: no network"), &asked)
@@ -3399,6 +3519,7 @@ func TestApplyPushRecoverGitFails(t *testing.T) {
 // start_failed: retry would read a start_failed pushanswer row as a push to try again, and the
 // user never answered `push`. The key stays spent; the idle net picks the issue up.
 func TestApplyPushRecoverPostFailsClosesReturned(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name       string
 		sha        string
@@ -3428,6 +3549,7 @@ func TestApplyPushRecoverPostFailsClosesReturned(t *testing.T) {
 
 // A spent trigger key does nothing: no comment, no claim. The git check may run before the claim.
 func TestApplyPushRecoverSpentKeyDoesNothing(t *testing.T) {
+	t.Parallel()
 	h, _ := pushHarness(t)
 	h.seed(t, 7, "", "pushanswer:71", runs.Handoff)
 	var asked []string
@@ -3472,6 +3594,7 @@ func noClassifier(t *testing.T, h *harness) {
 }
 
 func TestApplyPushRecoverOriginEqual(t *testing.T) {
+	t.Parallel()
 	h, _ := pushHarness(t)
 	var asked []string
 	h.env.LsRemote = lsRemoteFake(strings.Repeat("a", 40), nil, &asked)
@@ -3492,6 +3615,7 @@ func TestApplyPushRecoverOriginEqual(t *testing.T) {
 }
 
 func TestApplyPushRecoverOriginMergedOnTop(t *testing.T) {
+	t.Parallel()
 	h, _ := pushHarness(t)
 	var asked []string
 	tip := strings.Repeat("b", 40)
@@ -3521,6 +3645,7 @@ func TestApplyPushRecoverOriginMergedOnTop(t *testing.T) {
 }
 
 func TestApplyPushRecoverOriginContainsWithoutAfter(t *testing.T) {
+	t.Parallel()
 	h, _ := pushHarness(t)
 	var asked []string
 	h.env.LsRemote = lsRemoteFake(strings.Repeat("a", 40), nil, &asked)
@@ -3542,6 +3667,7 @@ func TestApplyPushRecoverOriginContainsWithoutAfter(t *testing.T) {
 
 // A failed post of the Returned for a missing after: command closes the row as returned.
 func TestApplyPushRecoverNoAfterPostFailsClosesReturned(t *testing.T) {
+	t.Parallel()
 	h, _ := pushHarness(t)
 	var asked []string
 	h.env.LsRemote = lsRemoteFake(strings.Repeat("a", 40), nil, &asked)
@@ -3558,6 +3684,7 @@ func TestApplyPushRecoverNoAfterPostFailsClosesReturned(t *testing.T) {
 }
 
 func TestApplyPushRecoverEmptyLsRemote(t *testing.T) {
+	t.Parallel()
 	h, _ := pushHarness(t)
 	var asked []string
 	h.env.LsRemote = lsRemoteFake("", nil, &asked)
@@ -3571,6 +3698,7 @@ func TestApplyPushRecoverEmptyLsRemote(t *testing.T) {
 }
 
 func TestApplyPushRecoverBrakedOriginContains(t *testing.T) {
+	t.Parallel()
 	h, _ := pushHarness(t)
 	var asked []string
 	h.env.LsRemote = lsRemoteFake(strings.Repeat("a", 40), nil, &asked)
@@ -3589,6 +3717,7 @@ func TestApplyPushRecoverBrakedOriginContains(t *testing.T) {
 
 // A closed brake and an origin without the sha, or a git that cannot tell, claims nothing.
 func TestApplyPushRecoverBrakedLeavesTheAnswer(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name string
 		sha  string
@@ -3623,6 +3752,7 @@ func TestApplyPushRecoverBrakedLeavesTheAnswer(t *testing.T) {
 
 // originContains reads and writes no ref: the production fetch leaves refs and FETCH_HEAD alone.
 func TestOriginContainsLeavesRefsAlone(t *testing.T) {
+	t.Parallel()
 	git := func(dir string, args ...string) string {
 		t.Helper()
 		cmd := exec.Command("git", append([]string{"-C", dir, "-c", "user.name=t", "-c", "user.email=t@t"}, args...)...)
@@ -3680,6 +3810,7 @@ func originLacks(h *harness) {
 // A permit from the classifier starts the pusher on the claimed row for exactly the Vraag's sha,
 // notes the permit on the row and posts only the human yes; without an after: command too.
 func TestApplyPushRecoverPermit(t *testing.T) {
+	t.Parallel()
 	for _, after := range []string{"/lighthouse-write-pr 7", ""} {
 		t.Run("after "+after, func(t *testing.T) {
 			h, specs := pushHarness(t)
@@ -3719,6 +3850,7 @@ func TestApplyPushRecoverPermit(t *testing.T) {
 // A failed start after a permit closes the row start_failed with the note, and the retry reads it
 // as a push of the Vraag's sha.
 func TestApplyPushRecoverPermitStartFails(t *testing.T) {
+	t.Parallel()
 	h, _ := pushHarness(t)
 	originLacks(h)
 	var read []AnswerInput
@@ -3742,6 +3874,7 @@ func TestApplyPushRecoverPermitStartFails(t *testing.T) {
 
 // A permit that cannot be noted starts nothing: the row closes start_failed.
 func TestApplyPushRecoverPermitNoteFails(t *testing.T) {
+	t.Parallel()
 	t.Run("db refuses", func(t *testing.T) {
 		h, specs := pushHarness(t)
 		originLacks(h)
@@ -3825,6 +3958,7 @@ func assertReplyRow(t *testing.T, rows []runs.Row, a Action) {
 // Every outcome but permit posts one sessionless pusher Vraag that says what works, starts
 // nothing, gives nothing back and closes the row as question.
 func TestApplyPushRecoverReply(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name    string
 		verdict AnswerVerdict
@@ -3877,6 +4011,7 @@ func TestApplyPushRecoverReply(t *testing.T) {
 // When git could not tell, a permit still starts the pusher (its floor checks again); any other
 // outcome replies with COULD NOT CHECK instead of "not on origin".
 func TestApplyPushRecoverGitErrorClassifierPermit(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		verdict AnswerVerdict
 		start   bool
@@ -3909,6 +4044,7 @@ func TestApplyPushRecoverGitErrorClassifierPermit(t *testing.T) {
 
 // A reply to an answer on an earlier reply keeps the link to the Vraag with the diff.
 func TestApplyPushRecoverReplyKeepsVraagLink(t *testing.T) {
+	t.Parallel()
 	got := Decide(pushReply(t))
 	if len(got) != 1 || got[0].Kind != KindPushRecover {
 		t.Fatalf("decide = %+v, want one push_recover", got)
@@ -3936,6 +4072,7 @@ func TestApplyPushRecoverReplyKeepsVraagLink(t *testing.T) {
 
 // A failed post of the reply closes the row as returned: its key is spent, and no push follows.
 func TestApplyPushRecoverPostFails(t *testing.T) {
+	t.Parallel()
 	h, specs := pushHarness(t)
 	originLacks(h)
 	var read []AnswerInput
@@ -3956,6 +4093,7 @@ func TestApplyPushRecoverPostFails(t *testing.T) {
 // A pushed:<id> start claims its row with trigger answer (runs knows no trigger pushed; the key
 // tells it), puts the 🚀 on the Vraag and starts the pusher without a permit.
 func TestApplyPushedClaimsAnswerRowAndRockets(t *testing.T) {
+	t.Parallel()
 	h, specs := pushHarness(t)
 	a := pushAction()
 	a.Trigger, a.TriggerKey, a.CommentID = triggerPushed, "pushed:70", 70
@@ -3991,6 +4129,7 @@ func trajectoryAssignment(t *testing.T, db *sql.DB, issue int) (assignment, expe
 }
 
 func TestStartAssignsVariantOnFirstClaim(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.env.Experiments = []experiment.Declared{testExperiment("e1", "plan_review")}
 	h.env.Hash = func(string, int) float64 { return 0 }
@@ -4007,6 +4146,7 @@ func TestStartAssignsVariantOnFirstClaim(t *testing.T) {
 }
 
 func TestStartNoAssignmentOnConflictLogs(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.env.Experiments = []experiment.Declared{testExperiment("e1", "plan_review"), testExperiment("e2", "spec_review")}
 	h.env.Hash = func(string, int) float64 { return 0 }
@@ -4025,6 +4165,7 @@ func TestStartNoAssignmentOnConflictLogs(t *testing.T) {
 // A served repo that does not declare the experiment does not take part: its start stays
 // standard, even when the draw would make it a variant.
 func TestStartNonDeclaringRepoStaysStandard(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	other := testExperiment("e1", "plan_review")
 	other.Repo = "other/repo"
@@ -4039,6 +4180,7 @@ func TestStartNonDeclaringRepoStaysStandard(t *testing.T) {
 }
 
 func TestResumeDoesNotReassign(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.seed(t, 7, oldSession, "start:7", runs.Question)
 	h.env.Experiments = []experiment.Declared{testExperiment("e1", "plan_review")}
@@ -4055,6 +4197,7 @@ func TestResumeDoesNotReassign(t *testing.T) {
 // what Decide proposes: a second start on a variant trajectory still carries the variant, a
 // standard trajectory carries no line, and a resume after a variant carries it too.
 func TestPromptCarriesAssignment(t *testing.T) {
+	t.Parallel()
 	const variant = "variant:plan_review=codex"
 	line := "\nassignment: " + variant
 
@@ -4107,6 +4250,7 @@ func TestPromptCarriesAssignment(t *testing.T) {
 }
 
 func TestApplyStartStoresCause(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	a := startAction()
 	a.Cause = "reason_pr_red"
@@ -4158,6 +4302,7 @@ func detailReturn(id int64) Action {
 }
 
 func TestApplyReturnedReadsGitStand(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	m := &meterWorkplace{stand: workplace.GitStand{Modified: 3, Added: 1, Measured: true, LastCommit: "abc1234 feat: x"}}
 	useMeter(h, m)
@@ -4172,6 +4317,7 @@ func TestApplyReturnedReadsGitStand(t *testing.T) {
 }
 
 func TestApplyReturnedGitErrorPostsAnyway(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	m := &meterWorkplace{err: errors.New("serve down")}
 	useMeter(h, m)
@@ -4188,6 +4334,7 @@ func TestApplyReturnedGitErrorPostsAnyway(t *testing.T) {
 }
 
 func TestApplyReturnedNoRunReturnReadsNoGit(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	m := &meterWorkplace{stand: workplace.GitStand{Modified: 3, Measured: true}}
 	useMeter(h, m)
@@ -4203,6 +4350,7 @@ func TestApplyReturnedNoRunReturnReadsNoGit(t *testing.T) {
 }
 
 func TestApplyReturnedGoneReadsNoGit(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	m := &meterWorkplace{stand: workplace.GitStand{Modified: 3, Measured: true}}
 	useMeter(h, m)
@@ -4217,6 +4365,7 @@ func TestApplyReturnedGoneReadsNoGit(t *testing.T) {
 }
 
 func TestApplyReturnedSelfReadsGitStandViaEnvRun(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	// A meter that is ErrNotMeasurable on self, as the adapter is: self must not ask it.
 	m := &meterWorkplace{err: workplace.ErrNotMeasurable}
@@ -4263,6 +4412,7 @@ func ownWork() *workplace.OwnWorkError {
 // An investigation takes a workspace with own work: it is the one to look at. Another start
 // of the same workspace still hands it back.
 func TestStartInvestigateAcceptsOwnWork(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.wp.prepareErr = ownWork()
 	res, err := Apply(context.Background(), h.env, []Action{investigateAction()})
@@ -4296,6 +4446,7 @@ func TestStartInvestigateAcceptsOwnWork(t *testing.T) {
 // instructions, and git commit and push on the deny list.
 // An investigation takes no experiment arm, also where a declared experiment would give one.
 func TestInvestigateStartTakesNoAssignment(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.env.Experiments = []experiment.Declared{testExperiment("e1", "plan_review")}
 	h.env.Hash = func(string, int) float64 { return 0 }
@@ -4315,6 +4466,7 @@ func TestInvestigateStartTakesNoAssignment(t *testing.T) {
 }
 
 func TestInvestigateArgs(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	if _, err := Apply(context.Background(), h.env, []Action{investigateAction()}); err != nil {
 		t.Fatalf("Apply: %v", err)
@@ -4391,6 +4543,7 @@ func measureEnv(h *harness) {
 
 // On self the workplace has no GitMeter: the measurement runs git on the worktree path.
 func TestInvestigateMeasuredAtStart(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	measureEnv(h)
 	h.env.Run = meterRunner(" M x.go\n", "2\n")
@@ -4421,6 +4574,7 @@ func (m measureWorkplace) Unpushed(context.Context, string, string) (bool, error
 // On a node the GitMeter answers, and the controller's git is not asked for the worktree; a node
 // that does not answer leaves the columns NULL.
 func TestInvestigateMeasuredOnNode(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name    string
 		err     error
@@ -4460,6 +4614,7 @@ func TestInvestigateMeasuredOnNode(t *testing.T) {
 // after two failures. Without the claim nothing would be on record and every tick would plan
 // the same start again.
 func TestInvestigatePrepareFailsSpendsKey(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.wp.prepareErr = errors.New("git fetch: no route")
 	for attempt := 1; attempt <= 2; attempt++ {
@@ -4517,6 +4672,7 @@ const workCommand = "/superpowers:subagent-driven-development " + workHandoff
 // A start on self whose handoff names a missing work file writes it into the worktree from its
 // chain in the issue before the relocation (#622), and launches with the relocated path.
 func TestApplierStartCallsEnsureWorkFile(t *testing.T) {
+	t.Parallel()
 	testpath.SkipOnWindowsPOSIXAbs(t)
 	h := workChainHarness(t, "ann")
 	a := startAction()
@@ -4536,6 +4692,7 @@ func TestApplierStartCallsEnsureWorkFile(t *testing.T) {
 
 // On a node the work file goes with the relocate request; this host writes nothing.
 func TestApplierStartSendsWorkFileToNode(t *testing.T) {
+	t.Parallel()
 	testpath.SkipOnWindowsPOSIXAbs(t)
 	h := workChainHarness(t, "ann")
 	r := &relocWP{fakeWorkplace: h.wp, t: t, command: workCommand, to: workCommand}
@@ -4556,6 +4713,7 @@ func TestApplierStartSendsWorkFileToNode(t *testing.T) {
 
 // Without a trusted chain of the work file the run closes start_failed and nothing launches.
 func TestApplierStartWithoutTrustedChainFails(t *testing.T) {
+	t.Parallel()
 	testpath.SkipOnWindowsPOSIXAbs(t)
 	h := workChainHarness(t, "mallory")
 	a := startAction()
@@ -4578,6 +4736,7 @@ func TestApplierStartWithoutTrustedChainFails(t *testing.T) {
 // the next tick is claimed as an answer (runs knows no trigger permission) under permission:<id>,
 // once, and launches the session with that prompt.
 func TestApplyPermissionStopThenResume(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	id := h.seedWorkplace(t, "ws-1", "key-1")
 	const prompt = "Zoek het pad zelf.\n\n- `/home/u/x`"
@@ -4630,6 +4789,7 @@ func wantPermissionResumed(t *testing.T, h *harness, id int64, prompt string) {
 // The pusher spec carries the decider and the approval of the action to the pusher. Red when
 // startPusher stops copying Action.Decider and Action.Approved into the PusherSpec.
 func TestStartPusherPassesDecider(t *testing.T) {
+	t.Parallel()
 	h, specs := pushHarness(t)
 	a := decisionPushAction()
 	a.Decider = "human"
@@ -4658,6 +4818,7 @@ func decisionPushAction() Action {
 // on its head, approved. Red when startPusher sets Merge only for trigger merge, or when push
 // claims the row with trigger decision (the runs CHECK refuses it and nothing starts).
 func TestStartPusherDecisionTriggerIsMerge(t *testing.T) {
+	t.Parallel()
 	h, specs := pushHarness(t)
 	a := decisionPushAction()
 	res, err := Apply(context.Background(), h.env, []Action{a})
@@ -4696,6 +4857,7 @@ func TestStartPusherDecisionTriggerIsMerge(t *testing.T) {
 // under a merge: key still starts an unapproved merge, and an unapproved decision action stays
 // unapproved. Red when startPusher copies Action.Approved without reading the key.
 func TestStartPusherApprovedOnlyForDecisionKey(t *testing.T) {
+	t.Parallel()
 	merge := mergePushAction()
 	merge.Approved = true
 	unapproved := decisionPushAction()

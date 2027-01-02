@@ -127,6 +127,7 @@ const fixClose12 = "close::fixpr:12:abc123"
 // Every cause of a fix-pr start on the own PR of a Done run, the first cause winning, and the
 // gates that hand the issue back with the cause's own reason.
 func TestFixPRCauses(t *testing.T) {
+	t.Parallel()
 	checkCases(t, []struct {
 		name   string
 		mutate func(*Input)
@@ -152,6 +153,7 @@ func TestFixPRCauses(t *testing.T) {
 // A Done run with a green own PR merges it, unless something holds it back; every hold either
 // leaves the run open or hands it to the fix-pr or done rule.
 func TestMergeReady(t *testing.T) {
+	t.Parallel()
 	merge := []string{"merge::"}
 	checkCases(t, []struct {
 		name   string
@@ -204,6 +206,7 @@ func TestMergeReady(t *testing.T) {
 // A Done run that settle closes for a fix-pr start gets its note_done in that tick, and keeps it
 // when the brake withdraws the start and with it the close: the session was Done either way.
 func TestDecideNoteDoneOnFixPRClose(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name   string
 		mutate func(*Input)
@@ -241,6 +244,7 @@ func TestDecideNoteDoneOnFixPRClose(t *testing.T) {
 
 // The merge action carries what apply needs: the run, its session, the PR and its measured head.
 func TestMergeReadyAction(t *testing.T) {
+	t.Parallel()
 	got := withoutNoteDone(Decide(loadInput(t, "settle-green-pr-done")))
 	want := []Action{{
 		Kind: KindMerge, Repo: "o/r", Issue: 7, RunID: 5, SessionID: "11111111-2222-4333-8444-555555555555",
@@ -265,6 +269,7 @@ func openBrake() *Brake {
 // Counted as a new run it defers, settleUnstartedFixPR keeps run 5 open, and with every slot
 // held by such a run no run ever closes.
 func TestFixPRStartPassesFullSlots(t *testing.T) {
+	t.Parallel()
 	causes := []struct {
 		name   string
 		mutate func(*Input)
@@ -303,6 +308,7 @@ func TestFixPRStartPassesFullSlots(t *testing.T) {
 // full node; when the profile now places it on another node, run 5's slot frees nothing there,
 // so the full node defers it. Making holdsSlot unconditional fails the second case.
 func TestFixPRStartHoldsSlotOnlyOnItsNode(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name    string
 		runNode string
@@ -331,6 +337,7 @@ func TestFixPRStartHoldsSlotOnlyOnItsNode(t *testing.T) {
 // its place takes a new software slot, and the full software limit defers it. Dropping the
 // profile condition of holdsSlot fails this test.
 func TestFixPRStartCountsSoftwareWhenRunWasNot(t *testing.T) {
+	t.Parallel()
 	in := loadInput(t, "settle-green-pr-done")
 	red(&in)
 	in.Repos[0].Controller.Profile = ProfileSoftware
@@ -379,6 +386,7 @@ func assertFixPRAfterBrake(t *testing.T, closed func(*Brake), tick1 []string, mu
 // leaves run 5 untouched (only the defer, or nothing under a pause), so tick 2 reads the same
 // open run and the same PR, and plans the close and the fix-pr start on the same key.
 func TestFixPRStartsInTickAfterBrakeOpens(t *testing.T) {
+	t.Parallel()
 	low := 4.0
 	brakes := []struct {
 		name   string
@@ -442,6 +450,7 @@ func wantMergePush(t *testing.T, got []Action) {
 // row closes as a handoff to the merge key, without touching a session, and the merge pusher
 // starts. No KindMerge with the run token.
 func TestDecideMergeStartsPusherForPushRow(t *testing.T) {
+	t.Parallel()
 	in := pushRow(t, pushSHA, 2*time.Hour)
 	pr12(&in).PushedSHA = pushSHA
 	got := Decide(in)
@@ -457,6 +466,7 @@ func TestDecideMergeStartsPusherForPushRow(t *testing.T) {
 // On the build route the write-pr run owns the PR; the pusher's handoff of its branch still sets
 // PushedSHA, so that Done run's green PR goes to the merge pusher too, and its claude ends.
 func TestDecideMergeStartsPusherForBuildRoutePR(t *testing.T) {
+	t.Parallel()
 	in := loadInput(t, "settle-green-pr-done")
 	row5(&in).Command, row5(&in).TriggerKey = "/lighthouse-write-pr 7", "handoff:64"
 	pushedPR(&in)
@@ -473,6 +483,7 @@ func TestDecideMergeStartsPusherForBuildRoutePR(t *testing.T) {
 // Without a pushed SHA the green PR of a session run merges as before, with the run token, also
 // with the pusher on.
 func TestDecideMergeUsesRunTokenWithoutPushedSHA(t *testing.T) {
+	t.Parallel()
 	in := loadInput(t, "settle-green-pr-done")
 	in.Repos[0].WorkflowPush = true
 	got := withoutNoteDone(Decide(in))
@@ -489,6 +500,7 @@ func TestDecideMergeUsesRunTokenWithoutPushedSHA(t *testing.T) {
 // merge pusher: the run token cannot merge a workflow change, and a push row has no session to
 // merge for.
 func TestDecideMergeByPusherForPushRowWithoutNote(t *testing.T) {
+	t.Parallel()
 	in := pushRow(t, pushSHA, 2*time.Hour)
 	got := Decide(in)
 	if s := summary(got); !reflect.DeepEqual(s, []string{"close::" + mergeKey12, "push::"}) {
@@ -503,6 +515,7 @@ func TestDecideMergeByPusherForPushRowWithoutNote(t *testing.T) {
 // End to end from the comments: a pusher comment of branch A gives a green PR on branch B no
 // pushed SHA, so B merges with the run token; the same comment for B's branch starts the pusher.
 func TestDecideMergeIgnoresPushedSHAOfOtherBranch(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		branch string
 		want   []string
@@ -535,6 +548,7 @@ func TestDecideMergeIgnoresPushedSHAOfOtherBranch(t *testing.T) {
 // close is dropped), a pause holds the merge back altogether. A merge key a run already spent
 // (the pusher refused this head) hands the issue back once; without the pusher the issue goes back.
 func TestDecideMergeByPusherGates(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name   string
 		mutate func(*Input)
@@ -588,6 +602,7 @@ func mergeRow(t *testing.T, age time.Duration) Input {
 // second merge, the timeout hands it back, and a PR merged meanwhile closes it as done, also when
 // the pusher died before it closed its row.
 func TestMergeRowOutcome(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name   string
 		age    time.Duration
@@ -620,6 +635,7 @@ func TestMergeRowOutcome(t *testing.T) {
 // A merge pusher that failed to start gets one more start on the same key, PR and head; after
 // a second failure the issue goes back once with the cause.
 func TestMergePusherRetry(t *testing.T) {
+	t.Parallel()
 	failed := func(id int64, at time.Time) runs.Row { return failedPush(id, mergeKey12, at) }
 	// Run 5 closed as a handoff to the merge key, as apply leaves it.
 	closed := func(in *Input) runs.Row {
@@ -654,6 +670,7 @@ func TestMergePusherRetry(t *testing.T) {
 // checking the unreadable [decisions] before mergeByPusher (then the run closes as a handoff to a
 // merge key that no KindPush follows).
 func TestDecideMergeDecisionsErrHoldsRunOpen(t *testing.T) {
+	t.Parallel()
 	in := loadInput(t, "settle-green-pr-done")
 	row5(&in).Command, row5(&in).TriggerKey = "/lighthouse-write-pr 7", "handoff:64"
 	pushedPR(&in)
@@ -669,6 +686,7 @@ func TestDecideMergeDecisionsErrHoldsRunOpen(t *testing.T) {
 // A merge pusher carries the effective decider of workflow-merge. Red when mergePush stops setting
 // Action.Decider from RepoInput.Deciders; without [decisions] Decider stays empty.
 func TestDecideMergePushCarriesDecider(t *testing.T) {
+	t.Parallel()
 	in := pushRow(t, pushSHA, 2*time.Hour)
 	pr12(&in).PushedSHA = pushSHA
 	in.Repos[0].Deciders = map[string]decision.DeciderKind{decision.PointWorkflowMerge: decision.KindHuman}

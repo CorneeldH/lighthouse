@@ -57,6 +57,7 @@ func secondTick(in Input, closed Action) Input {
 }
 
 func TestPermissionMissingSkillFileResumesWithWorktreePath(t *testing.T) {
+	t.Parallel()
 	in := missingPathTick(t, []string{worktreeSkill})
 	got := Decide(in)
 	noHandsQuestion(t, "tick 1", got)
@@ -76,6 +77,7 @@ func TestPermissionMissingSkillFileResumesWithWorktreePath(t *testing.T) {
 }
 
 func TestPermissionMissingNoHitResumesThenAsksHuman(t *testing.T) {
+	t.Parallel()
 	in := missingPathTick(t, nil)
 	closed := closedByStop(t, Decide(in))
 	if !strings.Contains(closed.PermissionPrompt, missingSkillPath) {

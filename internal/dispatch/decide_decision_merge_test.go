@@ -16,6 +16,7 @@ var decisionKey12 = decision.Key(decision.PointWorkflowMerge, decision.ObjectPR(
 // form of workflow-merge is approved. Red when mergeRowKey stops reading the decision form, sets
 // approved for a merge: key, or accepts a decision key of another point.
 func TestMergeRowKeyBothForms(t *testing.T) {
+	t.Parallel()
 	type got struct {
 		pr           int
 		head         string
@@ -45,6 +46,7 @@ func TestMergeRowKeyBothForms(t *testing.T) {
 // a row under a merge: key does. Red when pushOutcome checks only the merge: prefix (the row then
 // waits for the push timeout).
 func TestPushOutcomeDecisionMergeRowMerged(t *testing.T) {
+	t.Parallel()
 	in := mergeRow(t, 5*time.Minute)
 	for i := range in.Repos[0].History {
 		if r := &in.Repos[0].History[i]; r.ID == 5 {
@@ -80,6 +82,7 @@ func decisionRetryInput(t *testing.T) Input {
 // asking again. Red when pushAgain reads only merge: keys (the issue then goes back start_failed),
 // drops the approval of the decision form, or takes the configured decider of workflow-merge.
 func TestPushAgainDecisionMergeRow(t *testing.T) {
+	t.Parallel()
 	in := decisionRetryInput(t)
 	in.Repos[0].Deciders = map[string]decision.DeciderKind{decision.PointWorkflowMerge: decision.KindAgent}
 	got := Decide(in)
@@ -100,6 +103,7 @@ func TestPushAgainDecisionMergeRow(t *testing.T) {
 // would carry a restart key with an @, which restartKey refuses. Red when pushAgain asks the hands
 // Question for a decision key, or treats the key as an unreadable target (reason_start_failed).
 func TestPushAgainDecisionKeyPusherOffReturns(t *testing.T) {
+	t.Parallel()
 	in := decisionRetryInput(t)
 	in.Repos[0].WorkflowPush = false
 	got := Decide(in)
@@ -112,6 +116,7 @@ func TestPushAgainDecisionKeyPusherOffReturns(t *testing.T) {
 // decisions: argument or a decision key is no hand-over to the merge pusher. Red when handsOver or
 // HandsToPusher starts to match decision: or decisions: arguments.
 func TestHandsOverIgnoresDecisionKeys(t *testing.T) {
+	t.Parallel()
 	for _, arg := range []string{"decisions:57:h", decision.Key(decision.PointWorkflowMerge, decision.ObjectPR(57, "h"))} {
 		a := Action{Kind: KindClose, Outcome: runs.Handoff, ReasonArg: arg}
 		if handsOver(planned{Action: a}) || HandsToPusher(a) {
