@@ -1,16 +1,17 @@
 import { expect, type Page } from '@playwright/test'
 
-export type TabName = 'inbox' | 'priorities' | 'telemetry' | 'steer'
+export type TabName = 'inbox' | 'intent' | 'telemetry' | 'steer'
 
 // The URL hash that opens each tab.
-export const TAB_HASH: Record<TabName, string> = { inbox: '', priorities: '#priorities', telemetry: '#telemetry', steer: '#steer' }
+export const TAB_HASH: Record<TabName, string> = { inbox: '', intent: '#intent', telemetry: '#telemetry', steer: '#steer' }
 
 // What must be visible per tab, once the fixtures are in: `region:<name>` and `group:<name>` are
 // accessible roles, `testid:<id>` a data-testid.
 export const REGIONS: Record<TabName, string[]> = {
   // The blocks of the strip stay closed on the landing: STRIP_BLOCKS opens them one at a time.
-  inbox: ['region:Usage', 'region:Inbox', 'region:Needs action', 'region:Needs session', 'region:Machine'],
-  priorities: ['region:Priorities', 'group:View', 'testid:view-deps', 'testid:node-test/repo#21', 'testid:node-test/repo#22'],
+  inbox: ['region:Usage', 'region:Inbox', 'region:Needs action now', 'region:Needs session now', 'region:Machine'],
+  // The Course source line only renders for a direction that is there: direction-fixture.ts.
+  intent: ['region:Course', 'testid:course-source', 'region:Priorities', 'group:View', 'testid:view-deps', 'testid:node-test/repo#21', 'testid:node-test/repo#22'],
   telemetry: ['region:Components', 'region:Timeline', 'region:Trajectories', 'region:Coverage'],
   steer: ['region:Steer', 'region:Steer table'],
 }
@@ -38,8 +39,8 @@ export async function openStripBlock(page: Page, button: string, region: string)
 // the regions that replace the Dependencies ones.
 export type PrioritiesView = 'status' | 'milestones-priority'
 const VIEW_REGIONS: Record<PrioritiesView, string[]> = {
-  status: ['region:Priorities', 'group:View', 'testid:view-status'],
-  'milestones-priority': ['region:Priorities', 'group:View', 'testid:view-milestones'],
+  status: ['region:Course', 'region:Priorities', 'group:View', 'testid:view-status'],
+  'milestones-priority': ['region:Course', 'region:Priorities', 'group:View', 'testid:view-milestones'],
 }
 
 function locate(page: Page, entry: string) {

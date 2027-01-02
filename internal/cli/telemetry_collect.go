@@ -75,6 +75,7 @@ func newTelemetryCommand(env collectEnv) *cobra.Command {
 	cmd.AddCommand(newTelemetryClocksCommand(defaultTrajectoryEnv()))
 	cmd.AddCommand(newTelemetryScopeCommand(defaultScopeEnv()))
 	cmd.AddCommand(newTelemetryMutationCommand(defaultMutationEnv()))
+	cmd.AddCommand(newTelemetryRecoveryCommand(defaultMeasureRecoveryEnv()))
 	return usageSelf(cmd)
 }
 
@@ -91,6 +92,8 @@ func newTelemetryCollectCommand(env collectEnv) *cobra.Command {
 			"write the setup and the token usage of each, in one transaction per transcript. The\n" +
 			"subagent transcripts of a session belong to its main transcript. A transcript that is\n" +
 			"left alone gets one line: skip <path>: <reason>.\n\n" +
+			"The usage of a Claude Code transcript is also written per skill, as coconut-audit shows\n" +
+			"it. A pass without --since-last fills that for the transcripts read before.\n\n" +
 			"With [agentsview] in host.toml the Codex and OpenCode sessions of the repo are read from\n" +
 			"agentsview too, without a trajectory; a child session counts in its root. The pass ends with\n" +
 			"one line agentsview: <state> and stores that state; agentsview is never a reason to fail.\n\n" +
@@ -100,6 +103,8 @@ func newTelemetryCollectCommand(env collectEnv) *cobra.Command {
 			"--since-last leaves a transcript that did not change since the last pass. --dry-run opens\n" +
 			"the database read-only without migrating it, writes nothing (no sidecar either) and\n" +
 			"prints what it would do; a database that does not exist is reported.\n\n" +
+			"The pass also moves the gate runs the hooks logged for the repo into the database; when that\n" +
+			"fails it is one line gate-runs: <reason> and never changes the exit code.\n\n" +
 			"With [hub] url in host.toml the pass ends with lighthouse hub send, except with --dry-run;\n" +
 			"a failed send is one line and never changes the exit code.\n\n" +
 			"Exit: 0 collected, also when transcripts were skipped | 1 a processing, config, git or\n" +
@@ -168,6 +173,9 @@ func runCollect(ctx context.Context, env collectEnv, opts collectOpts) (collectS
 		return sum, nil
 	}
 	defer func() { _ = st.Close() }()
+	if !opts.DryRun {
+		sum.addLine(foldGateRuns(ctx, st, repoDir))
+	}
 
 	procOpt := collect.Options{
 		Repo: repo.Slug, DefaultBranch: repo.DefaultBranch, PlansDir: plansDir, RepoDir: repoDir,
@@ -186,9 +194,7 @@ func runCollect(ctx context.Context, env collectEnv, opts collectOpts) (collectS
 			return sum, err
 		}
 	}
-	if line := sendToHub(ctx, env, st, opts, repoDir); line != "" {
-		sum.Lines = append(sum.Lines, line)
-	}
+	sum.addLine(sendToHub(ctx, env, st, opts, repoDir))
 	if sum.Failed > 0 {
 		return sum, fmt.Errorf("%d of %d transcripts failed", sum.Failed, sum.Found)
 	}
@@ -303,6 +309,13 @@ func repriceUsage(ctx context.Context, st *store.Store, sum *collectSummary) err
 		sum.addf("repriced %d usage rows", n)
 	}
 	return nil
+}
+
+// addLine adds line to the report, unless it is empty.
+func (s *collectSummary) addLine(line string) {
+	if line != "" {
+		s.Lines = append(s.Lines, line)
+	}
 }
 
 func (s *collectSummary) addf(format string, args ...any) {

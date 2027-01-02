@@ -2,6 +2,7 @@
 // view shows every status column without sideways scroll.
 import { expect, PLANNED, test } from './fixtures.ts'
 import { expectRegions, openView, TAB_HASH, type TabName } from './regions.ts'
+import { mockDirection } from './direction-fixture.ts'
 import { mockSteer } from './steer-fixture.ts'
 
 const VIEWPORTS = [
@@ -16,6 +17,7 @@ for (const { width, height } of VIEWPORTS) {
     const url = await lighthouse.start({ token: true, cache: 'fresh', telemetry: true })
     await page.setViewportSize({ width, height })
     await mockSteer(page)
+    await mockDirection(page)
     const widths: Record<string, { main: number; header: number }> = {}
     for (const tab of Object.keys(TAB_HASH) as TabName[]) {
       await page.goto(`${url}/${TAB_HASH[tab]}`)
@@ -35,12 +37,13 @@ for (const { width, height } of VIEWPORTS) {
 test('width: status view shows every status without sideways scroll', async ({ page, github, lighthouse }) => {
   github.set(PLANNED)
   const url = await lighthouse.start({ token: true, cache: 'fresh', telemetry: true })
-  await page.goto(`${url}/${TAB_HASH.priorities}`)
-  await expectRegions(page, 'priorities', 10_000)
+  await mockDirection(page)
+  await page.goto(`${url}/${TAB_HASH.intent}`)
+  await expectRegions(page, 'intent', 10_000)
   await openView(page, 'status')
   for (const { width, height } of VIEWPORTS) {
     await page.setViewportSize({ width, height })
-    await expectRegions(page, 'priorities', 10_000, 'status')
+    await expectRegions(page, 'intent', 10_000, 'status')
     const { scroll, client } = await page
       .getByTestId('view-status')
       .evaluate((el) => ({ scroll: el.scrollWidth, client: el.clientWidth }))

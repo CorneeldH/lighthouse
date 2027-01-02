@@ -60,6 +60,7 @@ func prNode(number int, ref string, checks any) map[string]any {
 }
 
 func TestPrepareBlockerStatus(t *testing.T) {
+	t.Parallel()
 	srv, c := client(t)
 	repo := testRepo
 	board := *testRepo.Board
@@ -95,6 +96,7 @@ func TestPrepareBlockerStatus(t *testing.T) {
 // An option status_options does not list reads as no status everywhere in Pre: the forge's
 // "unknown:<option ID>" must not reach a status, the Statuses map or a blocker's comment text.
 func TestPrepareUnmappedStatusIsEmpty(t *testing.T) {
+	t.Parallel()
 	srv, c := client(t)
 	blocker8 := map[string]any{"blockedBy": map[string]any{"nodes": []any{map[string]any{
 		"number": 8, "state": "OPEN", "repository": map[string]any{"nameWithOwner": "o/r"},
@@ -128,6 +130,7 @@ func TestPrepareUnmappedStatusIsEmpty(t *testing.T) {
 }
 
 func TestPrepareCarriesLabels(t *testing.T) {
+	t.Parallel()
 	srv, c := client(t)
 	srv.BoardNodes = []map[string]any{
 		node("I7", map[string]string{"F_status": "opt-ctrl"}, issue("o/r", 7, map[string]any{
@@ -144,6 +147,7 @@ func TestPrepareCarriesLabels(t *testing.T) {
 }
 
 func TestPrepareFiltersBoard(t *testing.T) {
+	t.Parallel()
 	srv, c := client(t)
 	srv.BoardNodes = []map[string]any{
 		// issue 4 first: Items are sorted by issue, not by board order
@@ -190,6 +194,7 @@ func TestPrepareFiltersBoard(t *testing.T) {
 
 // Statuses holds every board item of the repo, whatever its Status; Items only the dispatch ones.
 func TestPrepareStatuses(t *testing.T) {
+	t.Parallel()
 	srv, c := client(t)
 	repo := testRepo
 	board := *testRepo.Board
@@ -216,6 +221,7 @@ func TestPrepareStatuses(t *testing.T) {
 // An item that left Controller and On hold while a run on it is open stays in Items, so the
 // tick can still close that run; without an open run it drops out.
 func TestPrepareKeepsItemWithOpenRun(t *testing.T) {
+	t.Parallel()
 	srv, c := client(t)
 	srv.BoardNodes = []map[string]any{
 		node("I2", map[string]string{"F_status": "opt-done"}, issue("o/r", 2, nil)),
@@ -236,6 +242,7 @@ func TestPrepareKeepsItemWithOpenRun(t *testing.T) {
 // says the tick parked it: its workplace must stay for the resume (the sweep takes this func,
 // TestTickSweepKeepsWorkplaceOfParkedToDo). Dropping the To do term turns issue 6 red.
 func TestInController(t *testing.T) {
+	t.Parallel()
 	in := InController(Pre{
 		Statuses: map[int]string{1: "Controller", 2: "On hold", 3: "In progress", 4: "", 6: "To do", 7: "To do", 8: "In progress"},
 		ToDo:     map[int]ToDoMark{6: {OwnParked: true}, 7: {OwnParked: false}, 8: {OwnParked: true}},
@@ -248,6 +255,7 @@ func TestInController(t *testing.T) {
 }
 
 func TestMergedHead(t *testing.T) {
+	t.Parallel()
 	at := func(day int) time.Time { return time.Date(2026, 10, day, 12, 0, 0, 0, time.UTC) }
 	tests := []struct {
 		name string
@@ -276,6 +284,7 @@ func TestMergedHead(t *testing.T) {
 }
 
 func TestPrepareMergesBranchPRs(t *testing.T) {
+	t.Parallel()
 	srv, c := client(t)
 	srv.BoardNodes = []map[string]any{
 		node("I1", map[string]string{"F_status": "opt-ctrl"}, issue("o/r", 1, map[string]any{
@@ -332,6 +341,7 @@ func TestPrepareMergesBranchPRs(t *testing.T) {
 // A merged Refs PR stays visible after its run closed: the branch comes from the history,
 // not from the open runs.
 func TestPrepareBranchOfClosedRun(t *testing.T) {
+	t.Parallel()
 	srv, c := client(t)
 	srv.BoardNodes = []map[string]any{
 		node("I1", map[string]string{"F_status": "opt-ctrl"}, issue("o/r", 1, nil)),
@@ -351,6 +361,7 @@ func TestPrepareBranchOfClosedRun(t *testing.T) {
 }
 
 func TestPrepareWithoutBoardFails(t *testing.T) {
+	t.Parallel()
 	_, c := client(t)
 	if _, err := Prepare(context.Background(), c, repoconfig.Repo{Slug: "o/r"}, nil, nil, nil, ToDoProbe{}); err == nil {
 		t.Fatal("Prepare without [forge.board] gave no error")
@@ -360,6 +371,7 @@ func TestPrepareWithoutBoardFails(t *testing.T) {
 // Classification: io. Fails when Prepare demands [forge.board] in label mode, or writes to the
 // forge: Prepare only reads.
 func TestPrepareLabelModeNeedsNoBoard(t *testing.T) {
+	t.Parallel()
 	srv := forgetest.New(t)
 	srv.Issues = map[int]map[string]any{1: forgetest.RESTIssue(1, "open", "2026-10-30T10:00:00Z", "controller"),
 		2: forgetest.RESTIssue(2, "open", "2026-10-30T10:00:00Z", "in-progress")}
@@ -396,6 +408,7 @@ func pre7() Pre {
 var cet = time.FixedZone("CET", 3600)
 
 func TestCompleteDropsUntrustedComments(t *testing.T) {
+	t.Parallel()
 	srv, c := client(t)
 	srv.Roles = map[string]string{"owner": "admin", "stranger": "read"}
 	srv.Comments = map[int][]map[string]any{7: {
@@ -430,6 +443,7 @@ func TestCompleteDropsUntrustedComments(t *testing.T) {
 }
 
 func TestCompleteDeletedAuthorIsUntrusted(t *testing.T) {
+	t.Parallel()
 	srv, c := client(t)
 	srv.RoleStatus = http.StatusInternalServerError // any permission request would fail Complete
 	srv.Comments = map[int][]map[string]any{7: {comment(1, "", "ja, doe maar")}}
@@ -446,6 +460,7 @@ func TestCompleteDeletedAuthorIsUntrusted(t *testing.T) {
 }
 
 func TestRocketOnlyFromTokenLogin(t *testing.T) {
+	t.Parallel()
 	srv, c := client(t)
 	srv.Roles = map[string]string{"owner": "admin"}
 	srv.Comments = map[int][]map[string]any{7: {
@@ -478,6 +493,7 @@ func TestRocketOnlyFromTokenLogin(t *testing.T) {
 }
 
 func TestCompleteFailsOnPermissionError(t *testing.T) {
+	t.Parallel()
 	srv, c := client(t)
 	srv.RoleStatus = http.StatusInternalServerError
 	srv.Comments = map[int][]map[string]any{7: {comment(1, "owner", "ja")}}
@@ -487,6 +503,7 @@ func TestCompleteFailsOnPermissionError(t *testing.T) {
 }
 
 func TestCompleteWritesEmptyListsAsArrays(t *testing.T) {
+	t.Parallel()
 	_, c := client(t)
 	for name, tc := range map[string]struct {
 		pre  Pre
@@ -517,6 +534,7 @@ func TestCompleteWritesEmptyListsAsArrays(t *testing.T) {
 }
 
 func TestReadSnapshotChecksVersion(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	good := filepath.Join(dir, "good.json")
 	if err := os.WriteFile(good, []byte(`{"version": 1, "repo": "o/r", "token_login": "lh-bot",
@@ -553,6 +571,7 @@ func readyPR(n int) forge.PR {
 }
 
 func TestCompleteMeasuresRoborev(t *testing.T) {
+	t.Parallel()
 	srv, c := client(t)
 	srv.Roles = map[string]string{"owner": "admin"}
 	pending := readyPR(13)
@@ -577,6 +596,7 @@ func TestCompleteMeasuresRoborev(t *testing.T) {
 }
 
 func TestCompleteReadsPRCommentsOnlyWhenMergeReady(t *testing.T) {
+	t.Parallel()
 	conflicting := readyPR(12)
 	conflicting.Mergeable = "CONFLICTING"
 	draft := readyPR(12)
@@ -601,6 +621,7 @@ func TestCompleteReadsPRCommentsOnlyWhenMergeReady(t *testing.T) {
 // of an open scheduled run, which has no board item: Decide would never see its PR, and the run
 // would only end at pr_timeout. A scheduled run without a branch costs no request.
 func TestPrepareReadsThePRsOfScheduledRuns(t *testing.T) {
+	t.Parallel()
 	srv, c := client(t)
 	srv.BoardNodes = []map[string]any{node("I1", map[string]string{"F_status": "opt-ctrl"}, issue("o/r", 1, nil))}
 	branch := "scheduled/codebase-map-20261031T0400-1"
@@ -625,6 +646,7 @@ func TestPrepareReadsThePRsOfScheduledRuns(t *testing.T) {
 // Fails if Complete leaves the scheduled PRs out of the snapshot, or does not measure the roborev
 // state of a merge-ready one: the merge rule must not merge over an open review.
 func TestCompleteCarriesScheduledPRsWithRoborev(t *testing.T) {
+	t.Parallel()
 	srv, c := client(t)
 	srv.Roles = map[string]string{"owner": "admin"}
 	srv.Comments = map[int][]map[string]any{12: {comment(1, "github-actions[bot]", review("abc1234def", "Changes require fixes"))}}
@@ -664,6 +686,7 @@ func (f prCommentsFail) Comments(_ context.Context, number int) ([]protocol.Comm
 
 // On GitLab a merge request is no issue, so its number must not be read as an issue's comments.
 func TestCompleteSkipsPRCommentsOnGitLab(t *testing.T) {
+	t.Parallel()
 	pre := preWithRun(readyPR(12))
 	f := prCommentsFail{kind: "gitlab", issue: 7}
 	snap, err := Complete(context.Background(), f, pre, NewTrust(f, defaultAllowed), "lh-bot", &bytes.Buffer{}, time.Now())
@@ -704,6 +727,7 @@ func gitlabIssue(n int, state string, updated time.Time) map[string]any {
 // A closed issue whose last update is older than the closed window of BoardItems is not in
 // its list. With an open run it must still reach the tick, as CLOSED, so the run closes.
 func TestPrepareClosesRunOutsideBoardWindow(t *testing.T) {
+	t.Parallel()
 	srv, f, repo := gitlabPrepare(t)
 	srv.AddIssue(gitlabIssue(4, "closed", time.Now().Add(-60*24*time.Hour)))
 	srv.AddIssue(gitlabIssue(5, "closed", time.Now().Add(-60*24*time.Hour))) // no open run: stays out
@@ -737,6 +761,7 @@ func (f *issueItemFake) IssueItem(context.Context, int) (forge.BoardItem, bool, 
 // An open run on an issue that no longer exists, on any forge, must not fail the tick of the
 // whole repo; any other IssueItem error does.
 func TestPrepareIssueItemErrors(t *testing.T) {
+	t.Parallel()
 	open := []runs.OpenRun{{ID: 15, Issue: 99}}
 	f := &issueItemFake{err: fmt.Errorf("forge: issue o/r#99: %w", forge.ErrIssueNotFound)}
 	pre, err := Prepare(context.Background(), f, testRepo, open, nil, nil, ToDoProbe{})
@@ -755,6 +780,7 @@ func TestPrepareIssueItemErrors(t *testing.T) {
 // any list saw it (BoardItems lists none) both stay out, and the tick goes on, as before
 // IssueItem existed.
 func TestPrepareGitHubIssueOffBoard(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name  string
 		setup func(srv *forgetest.Server)
@@ -796,6 +822,7 @@ func TestPrepareGitHubIssueOffBoard(t *testing.T) {
 // route's note) whose branch is that PR's head: a push of another branch never counts, and a
 // comment of an untrusted author or a run's own handoff (with a session footer) is no push.
 func TestGatherPushedSHAFromPusherComment(t *testing.T) {
+	t.Parallel()
 	sha := func(c string) string { return strings.Repeat(c, 40) }
 	base := sha("0")
 	srv, c := client(t)
@@ -831,6 +858,7 @@ func TestGatherPushedSHAFromPusherComment(t *testing.T) {
 // The PRs of an issue stay on its issue branch after a close check: the check's own branch
 // has no PR, so a Refs PR merged on the issue branch must not drop out of the next gather.
 func TestIssueBranchesSkipsCloseCheckAndScheduled(t *testing.T) {
+	t.Parallel()
 	history := []runs.Row{
 		{ID: 1, Issue: 7, Branch: "issue-7-eerste"},
 		{ID: 2, Issue: 7, Branch: "issue-7-bouw-de-keten"},
@@ -902,6 +930,7 @@ func toDoBoard(srv *forgetest.Server) {
 // Geparkeerd, and reads no comments of a needs_* or closed item. Treating every To do item as
 // parked keeps #2, #5 and #6; letting an untrusted 🤖-comment count drops #4.
 func TestPrepareReadsToDoWithOwnParked(t *testing.T) {
+	t.Parallel()
 	srv, c := client(t)
 	repo := toDoRepo(c)
 	toDoBoard(srv)
@@ -931,6 +960,7 @@ func TestPrepareReadsToDoWithOwnParked(t *testing.T) {
 // (a new comment moves its IssueUpdatedAt) is read once. Dropping the Known check in markToDo
 // turns the second tick red: five reads instead of none.
 func TestPrepareToDoCommentsNotReadWhenUnchanged(t *testing.T) {
+	t.Parallel()
 	srv, c := client(t)
 	repo := toDoRepo(c)
 	toDoBoard(srv)
@@ -969,6 +999,7 @@ func TestPrepareToDoCommentsNotReadWhenUnchanged(t *testing.T) {
 
 // Without a token login Prepare cannot judge a To do item and says so; it never guesses.
 func TestPrepareToDoWithoutLoginFails(t *testing.T) {
+	t.Parallel()
 	srv, c := client(t)
 	repo := toDoRepo(c)
 	toDoBoard(srv)
@@ -1043,6 +1074,7 @@ func pushedProbe(f forge.Forge, log io.Writer) ToDoProbe {
 // a push row closed on a question (pushRows), with the trust filter of Complete and after the
 // checks of pushTargetOf on sha and branch.
 func TestPrepareReadsPushedQuestion(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name         string
 		mutate       func(*pushedFake)
@@ -1099,6 +1131,7 @@ func TestPrepareReadsPushedQuestion(t *testing.T) {
 // would skip the whole repo (gatherRepo). The error goes to the log and PushedIncomplete keeps the
 // fingerprint from being saved, so the next tick asks again.
 func TestPrepareBranchContainsErrorFails(t *testing.T) {
+	t.Parallel()
 	boom := errors.New("boom")
 	for name, mutate := range map[string]func(*pushedFake){
 		"Comments":       func(f *pushedFake) { f.commentsErr = boom },
@@ -1125,6 +1158,7 @@ func TestPrepareBranchContainsErrorFails(t *testing.T) {
 // PushQuestionRows names the issues whose last run is a push row closed on a question; a later
 // row of the issue, or a push row that closed otherwise, names nothing.
 func TestPushQuestionRows(t *testing.T) {
+	t.Parallel()
 	push := func(issue int, o runs.Outcome) runs.Row {
 		return runs.Row{Issue: issue, Command: cmdPush, Outcome: o}
 	}
@@ -1143,6 +1177,7 @@ func TestPushQuestionRows(t *testing.T) {
 // for the precheck: it stays out of Items, while the exported OwnParked still sees it, for the
 // contradiction check of an issue on Controller.
 func TestPrepareNewParkedIsNotOwnParkedButExportedIs(t *testing.T) {
+	t.Parallel()
 	srv, c := client(t)
 	repo := toDoRepo(c)
 	toDoBoard(srv)

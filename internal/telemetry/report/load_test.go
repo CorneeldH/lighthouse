@@ -123,6 +123,78 @@ func TestLoadLaneModelAssignment(t *testing.T) {
 	}
 }
 
+// TestLoadCodexReviewIsNotTheWork: a Codex session that is only a plan or spec review gives the
+// trajectory tokens and cost, never its harness, model, setup or assignment. Codex work counts.
+func TestLoadCodexReviewIsNotTheWork(t *testing.T) {
+	db, f := newFixture(t)
+	// codexSession adds a Codex session with a setup and priced usage in part; sessionPart is
+	// sessions.chain_part, which a row from the hub does not have.
+	codexSession := func(tid int64, sessionPart, part string) {
+		s := f.addSession(tid, "codex", "standard", at(20), at(30))
+		f.exec(`UPDATE sessions SET chain_part = ? WHERE id = ?`, nullable(sessionPart), s)
+		f.addSetup(ofSession(s), "", "gpt", "codex")
+		f.addPartUsage(ofSession(s), "gpt", part, 100, fp(9))
+	}
+	claudeRun := func(tid int64) {
+		r := f.addRun(tid, "variant:lane=sdd", at(0), at(10))
+		f.addSetup(ofRun(r), "sdd", "opus", "claude-code")
+		f.addUsage(ofRun(r), "opus", 10, fp(1), "reported")
+	}
+
+	local := f.addTrajectory("o/r", 1)
+	claudeRun(local)
+	codexSession(local, "plan_review", "plan_review")
+	codexSession(local, "spec_review", "spec_review")
+
+	hub := f.addTrajectory("o/r", 2)
+	claudeRun(hub)
+	codexSession(hub, "", "plan_review")
+
+	mixed := f.addTrajectory("o/r", 3)
+	claudeRun(mixed)
+	codexSession(mixed, "", "")
+
+	codexSession(f.addTrajectory("o/r", 4), "lane", "lane")
+	codexSession(f.addTrajectory("o/r", 5), "plan_review", "plan_review")
+
+	claudeReview := f.addTrajectory("o/r", 6)
+	s := f.addSession(claudeReview, "claude-code", "standard", at(0), at(10))
+	f.addSetup(ofSession(s), "", "opus", "claude-code")
+	f.addPartUsage(ofSession(s), "opus", "plan_review", 10, fp(1))
+
+	// One Codex session with review usage and other usage did work too.
+	both := f.addTrajectory("o/r", 7)
+	s = f.addSession(both, "codex", "standard", at(0), at(10))
+	f.addPartUsage(ofSession(s), "gpt", "plan_review", 10, fp(1))
+	f.addPartUsage(ofSession(s), "gpt", "", 10, fp(1))
+
+	d := load(t, db)
+	for _, c := range []struct {
+		name                       string
+		issue                      int
+		harness, model, assignment string
+		setup                      bool
+		cost                       float64
+	}{
+		{"claude work, codex reviews", 1, "claude-code", "opus", "variant:lane=sdd", true, 19},
+		{"the same from the hub", 2, "claude-code", "opus", "variant:lane=sdd", true, 10},
+		{"claude and codex work", 3, "mixed", "gpt", "mixed", true, 10},
+		{"codex work", 4, "codex", "gpt", "standard", true, 9},
+		{"only a codex review", 5, "", "", "standard", false, 9},
+		{"only a claude review session", 6, "claude-code", "opus", "standard", true, 1},
+		{"codex review and work in one session", 7, "codex", "gpt", "standard", false, 2},
+	} {
+		got := byIssue(t, d, c.issue)
+		if got.Harness != c.harness || got.Model != c.model || got.Assignment != c.assignment || got.HasSetup != c.setup {
+			t.Errorf("%s: harness %q, model %q, assignment %q, setup %v; want %q, %q, %q, %v", c.name,
+				got.Harness, got.Model, got.Assignment, got.HasSetup, c.harness, c.model, c.assignment, c.setup)
+		}
+		if got.Cost == nil || *got.Cost != c.cost {
+			t.Errorf("%s: cost %v, want %v", c.name, got.Cost, c.cost)
+		}
+	}
+}
+
 func TestLoadModelFallsBackToSetupWithoutUsage(t *testing.T) {
 	db, f := newFixture(t)
 	tid := f.addTrajectory("o/r", 1)

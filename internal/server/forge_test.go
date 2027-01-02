@@ -14,6 +14,7 @@ import (
 
 	"github.com/CorneeldH/lighthouse/internal/backlogjudge"
 	"github.com/CorneeldH/lighthouse/internal/brakefaults"
+	"github.com/CorneeldH/lighthouse/internal/direction"
 	"github.com/CorneeldH/lighthouse/internal/dispatch"
 	"github.com/CorneeldH/lighthouse/internal/forge"
 	"github.com/CorneeldH/lighthouse/internal/hubsync"
@@ -53,6 +54,8 @@ func testDeps(src forge.Forge, board *fakeBoard) Deps {
 		Telemetry: &fakeTelemetry{},
 		// Set so the OpenAPI snapshot includes the level endpoints.
 		Levels: newFakeLevels(),
+		// Set so the OpenAPI snapshot includes the direction endpoint.
+		Direction: func(context.Context, string) (direction.Direction, error) { return direction.Direction{}, nil },
 		// Set so the OpenAPI snapshot includes the scheduled endpoints.
 		ScheduledFailures: func(context.Context) ([]runs.Failure, error) { return nil, nil },
 		MarkScheduledSeen: func(context.Context, string, string, string) ([]runs.Failure, error) { return nil, nil },

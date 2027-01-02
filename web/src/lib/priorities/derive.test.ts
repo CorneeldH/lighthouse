@@ -1,6 +1,7 @@
 import cases from '../../../../tests/pack/fixtures/issue-state/cases.json'
 import { describe, expect, it } from 'vitest'
 import type { Issue, Repo, Run, Waiting } from '../../api/lighthouse'
+import { showsSign } from './highlight'
 import {
   backlogBlocks,
   buildGraph,
@@ -498,6 +499,18 @@ describe('milestoneRows blocks', () => {
       dated: false,
       doc: { repo: R, number: 20, title: 'c20', milestone: 'M1', labels: [] },
     })
+  })
+
+  it('gives a needs_action block with a blocked_external label the blockade sign, an open blocker alone not', () => {
+    const row = mk([
+      iss(1, [], { milestone: ref, labels: ['needs_action', 'blocked_external'] }),
+      iss(2, [[R, 9]], { milestone: ref, labels: ['needs_action'] }),
+    ])
+    const b = (nr: number) => row.blocks.find((x) => x.nr === nr)
+    expect(b(1)).toMatchObject({ state: 'needs_action', blocked: true, blockedExternal: true })
+    expect(showsSign(b(1)!)).toEqual({ left: false, right: true, clock: false })
+    expect(b(2)).toMatchObject({ state: 'needs_action', blocked: false, blockedIssue: false })
+    expect(showsSign(b(2)!)).toEqual({ left: false, right: false, clock: false })
   })
 
   it('orders a group by dependency depth before number', () => {

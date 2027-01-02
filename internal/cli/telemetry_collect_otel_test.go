@@ -336,3 +336,56 @@ func TestCollectOtelCorruptWindowsDoNotLoseSession(t *testing.T) {
 		t.Errorf("otel status = %v, want no errors", st)
 	}
 }
+
+// codexReviewLine is one Codex review session as review-run starts it, in the log shape of Codex
+// 0.180.0: service.name codex_exec, token counts as strings and ints, only an observed time, and
+// a second response.completed without tokens. The lighthouse attributes are only those
+// review-run sets itself (repo omitted when repo is "").
+func codexReviewLine(repo string) string {
+	attr := func(k, v string) string {
+		return `{"key":"` + k + `","value":{"stringValue":"` + v + `"}}`
+	}
+	res := []string{attr("service.name", "codex_exec"), attr("service.version", "0.180.0"), attr("lighthouse.chain_part", "plan_review"),
+		attr("lighthouse.issue", "824"), attr("lighthouse.review_id", "rev-1")}
+	if repo != "" {
+		res = append(res, attr("lighthouse.repo", repo))
+	}
+	record := func(observed, own string) string {
+		return `{"observedTimeUnixNano":"` + observed + `","attributes":[` + attr("event.name", "codex.sse_event") + `,` +
+			attr("event.kind", "response.completed") + `,` + own + `,` +
+			attr("conversation.id", "conv-review-1") + `,` + attr("model", "gpt-6.3-astra") + `]}`
+	}
+	return `{"resourceLogs":[{"resource":{"attributes":[` + strings.Join(res, ",") + `]},"scopeLogs":[{"scope":{},"logRecords":[` +
+		record("1798900002999000000", attr("duration_ms", "12")) + `,` +
+		record("1798900003000000000", attr("input_token_count", "1000")+`,`+attr("output_token_count", "200")+`,`+
+			`{"key":"cached_token_count","value":{"intValue":"400"}},{"key":"cache_write_token_count","value":{"intValue":"100"}},`+
+			`{"key":"reasoning_token_count","value":{"intValue":"50"}}`) + `]}]}]}` + "\n"
+}
+
+// A Codex review session carrying only what review-run sets gives a priced plan_review usage row:
+// 500 input, 200 output, 400 cache read and 100 cache write at the gpt-6.3-astra rates.
+func TestCollectOtelCodexReviewSessionIsPricedPlanReview(t *testing.T) {
+	r := newOtelRig(t)
+	r.write(filepath.Join(r.dir, otelCodexFile), codexReviewLine(otelRigRepo))
+	r.collect()
+	got := r.query(`SELECT s.harness || '|' || u.chain_part || '|' || u.model || '|' || u.input_tokens || '|' || u.output_tokens
+		|| '|' || u.cache_read_tokens || '|' || u.cache_write_tokens || '|' || printf('%.5f', u.cost)
+		FROM usage u JOIN sessions s ON s.id = u.session_id WHERE s.session_key = 'conv-review-1'`)
+	if want := "codex|plan_review|gpt-6.3-astra|500|200|400|100|0.01316"; len(got) != 1 || got[0] != want {
+		t.Errorf("usage = %v, want [%s]", got, want)
+	}
+	if n := r.count("otel_events"); n != "1" {
+		t.Errorf("otel_events = %s, want 1: the record without tokens is no usage", n)
+	}
+}
+
+// Without lighthouse.repo (and no stored session to take it from) otelBelongs skips the session:
+// review-run must set lighthouse.repo for the review cost to be collected.
+func TestCollectOtelCodexReviewSessionWithoutRepoIsSkipped(t *testing.T) {
+	r := newOtelRig(t)
+	r.write(filepath.Join(r.dir, otelCodexFile), codexReviewLine(""))
+	r.collect()
+	if rows := r.query("SELECT 1 FROM usage"); len(rows) != 0 {
+		t.Errorf("usage rows = %d, want none", len(rows))
+	}
+}

@@ -78,8 +78,8 @@ func TestMigrateTwice(t *testing.T) {
 	if !reflect.DeepEqual(schema1, schema2) || v1 != v2 {
 		t.Errorf("schema changed on second open:\n%v (v%d)\n%v (v%d)", schema1, v1, schema2, v2)
 	}
-	if v2 != 52 {
-		t.Errorf("user_version = %d, want 52", v2)
+	if v2 != 55 {
+		t.Errorf("user_version = %d, want 55", v2)
 	}
 	assertTwiceTables(t, s.DB)
 	assertTwiceColumns(t, s.DB)
@@ -107,7 +107,7 @@ func assertTwiceTables(t *testing.T, db *sql.DB) {
 		tables = append(tables, name)
 	}
 	_ = rows.Close()
-	if want := []string{"action_failures", "backlog_judgment", "backlog_suggestions", "brake_faults", "findings", "hub_levellog", "hub_machines", "hub_origin", "hub_traj_attr", "meta", "otel_events", "otel_files", "pr_decisions", "recoveries", "recovery_items", "review_runs", "runs", "schedule_slots", "scheduled_seen", "score_config_labels", "score_config_subjects", "score_configs", "scores", "sessions", "setup_switches", "setups", "source_compare", "source_diff", "source_status", "sync_counter", "sync_tombstones", "test_gate_runs", "tick_state", "trajectories", "trajectory_clocks", "trajectory_events", "triage_estimates", "usage"}; !reflect.DeepEqual(tables, want) {
+	if want := []string{"action_failures", "backlog_judgment", "backlog_suggestions", "brake_faults", "findings", "gate_run_days", "gate_runs", "hub_levellog", "hub_machines", "hub_origin", "hub_traj_attr", "meta", "otel_events", "otel_files", "pr_decisions", "recoveries", "recovery_items", "recovery_sample_prs", "recovery_samples", "review_runs", "runs", "schedule_slots", "scheduled_seen", "score_config_labels", "score_config_subjects", "score_configs", "scores", "sessions", "setup_switches", "setups", "skill_usage", "source_compare", "source_diff", "source_status", "sync_counter", "sync_tombstones", "test_gate_runs", "tick_state", "trajectories", "trajectory_clocks", "trajectory_events", "triage_estimates", "usage"}; !reflect.DeepEqual(tables, want) {
 		t.Errorf("tables = %v, want %v", tables, want)
 	}
 }
@@ -1826,8 +1826,8 @@ func TestMigrate0033KeepsSessions(t *testing.T) {
 	if err := migrate(ctx, db, migrationFS); err != nil {
 		t.Fatalf("migrate to 33: %v", err)
 	}
-	if v := userVersion(t, db); v != 52 {
-		t.Fatalf("user_version = %d, want 52", v)
+	if v := userVersion(t, db); v != 55 {
+		t.Fatalf("user_version = %d, want 55", v)
 	}
 	if got := queryInt(t, db, `SELECT count(*) FROM sessions`); got != 2 {
 		t.Fatalf("sessions = %d, want 2", got)
@@ -2119,4 +2119,23 @@ func TestMigrate0050BacklogSuggestions(t *testing.T) {
 	wantFail(t, db, "second row per repo", `INSERT INTO backlog_judgment (repo, state) VALUES ('o/r', 'running')`)
 	mustExec(t, db, `INSERT INTO backlog_suggestions (repo, generated_at, model, payload) VALUES ('o/r', 't', 'm', '{}')`)
 	wantFail(t, db, "second suggestions row per repo", `INSERT INTO backlog_suggestions (repo, generated_at, model, payload) VALUES ('o/r', 't', 'm', '{}')`)
+}
+
+// TestSkillUsageIsLocal: skill_usage (#1265) carries no sync column and no sync triggers, for a
+// tombstone of it would name a table the hub does not know.
+func TestSkillUsageIsLocal(t *testing.T) {
+	s, err := Open(context.Background(), filepath.Join(t.TempDir(), "l.db"))
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	defer func() { _ = s.Close() }()
+	if got := queryInt(t, s.DB, `SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = 'skill_usage'`); got != 1 {
+		t.Fatalf("skill_usage tables = %d, want 1", got)
+	}
+	if got := queryInt(t, s.DB, `SELECT count(*) FROM sqlite_master WHERE type = 'trigger' AND name LIKE 'skill_usage_sync_%'`); got != 0 {
+		t.Errorf("skill_usage sync triggers = %d, want 0", got)
+	}
+	if got := queryInt(t, s.DB, `SELECT count(*) FROM pragma_table_info('skill_usage') WHERE name = 'sync_seq'`); got != 0 {
+		t.Errorf("skill_usage has a sync_seq column")
+	}
 }

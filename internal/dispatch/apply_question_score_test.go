@@ -77,6 +77,7 @@ func scoredResume(t *testing.T, kind, answer string) Action {
 // Red when resumeAnswer drops them, takes them from elsewhere than the header and the answer, or
 // sets them for a Vraag without kind.
 func TestResumeAnswerCarriesQuestionScores(t *testing.T) {
+	t.Parallel()
 	a := resumeOf(t, kindAnswerInput(t, "interaction", "b"))
 	want := questionstat.ItemScore{ItemID: questionstat.ControllerItemID(63, 0), Recommendation: "a", Answer: "b"}
 	if a.Scores == nil || a.Scores.Kind != questionstat.KindInteraction || len(a.Scores.Items) != 1 || a.Scores.Items[0] != want {
@@ -92,6 +93,7 @@ func TestResumeAnswerCarriesQuestionScores(t *testing.T) {
 // source_id of questionstat. Red when apply writes none, one, or another label, dimension,
 // source, source_id, annotator or subject.
 func TestQuestionScoreWrittenOnHumanAnswer(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.seed(t, 7, oldSession, "start:7", runs.Question)
 	if _, err := Apply(context.Background(), h.env, []Action{scoredResume(t, "interaction", "b")}); err != nil {
@@ -116,6 +118,7 @@ func TestQuestionScoreWrittenOnHumanAnswer(t *testing.T) {
 // A Vraag without kind in its header (every old Vraag) writes nothing; neither does a mixed one.
 // Red when apply or decide scores a Question whose kind the header does not name.
 func TestQuestionWithoutKindWritesNothing(t *testing.T) {
+	t.Parallel()
 	for _, kind := range []string{"", "mixed"} {
 		h := newHarness(t)
 		h.seed(t, 7, oldSession, "start:7", runs.Question)
@@ -131,6 +134,7 @@ func TestQuestionWithoutKindWritesNothing(t *testing.T) {
 // A second application of the same answer (a retry after a failed start) adds no rows. Red when
 // the source_id is not stable per sub-question and score.
 func TestQuestionScoreIdempotentOnReplay(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.seed(t, 7, oldSession, "start:7", runs.Question)
 	a := scoredResume(t, "technical", "b")
@@ -153,6 +157,7 @@ func TestQuestionScoreIdempotentOnReplay(t *testing.T) {
 // A score the database refuses (a label outside the registered ones) is one log line: the resume
 // is claimed and spawned all the same. Red when apply returns the failure or logs nothing.
 func TestQuestionScoreErrorNeverFailsAction(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.seed(t, 7, oldSession, "start:7", runs.Question)
 	a := scoredResume(t, "technical", "b")
@@ -175,6 +180,7 @@ func TestQuestionScoreErrorNeverFailsAction(t *testing.T) {
 // (an answer handled outside resumeAnswer, such as the agent's own decision) writes nothing. Red
 // when a score is written before the human answered, or without a human answer on the action.
 func TestNoAnswerWritesNothing(t *testing.T) {
+	t.Parallel()
 	for _, a := range Decide(kindAnswerInput(t, "technical", "")) {
 		if a.Scores != nil {
 			t.Errorf("action %+v carries Scores without an answer", a)

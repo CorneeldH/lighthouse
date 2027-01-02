@@ -225,6 +225,7 @@ func (c *cli) reconcile(args []string) int {
 	prOpen := c.fs.String("pr-open", "false", "true when a release PR is open")
 	closedByHand := c.fs.String("pr-closed-by-hand", "false", "true when the last release PR was closed by hand")
 	prStale := c.fs.String("pr-stale", "false", "true when the open release PR was cut before the newest commit of the branch")
+	prOvertaken := c.fs.String("pr-overtaken", "false", "true when another release was tagged after the open release PR was made")
 	if code, done := c.parseNoPositional(args); done {
 		return code
 	}
@@ -241,14 +242,16 @@ func (c *cli) reconcile(args []string) int {
 	open, errOpen := strconv.ParseBool(*prOpen)
 	hand, errHand := strconv.ParseBool(*closedByHand)
 	stale, errStale := strconv.ParseBool(*prStale)
-	if errOpen != nil || errHand != nil || errStale != nil {
-		return c.usageError("--pr-open, --pr-closed-by-hand and --pr-stale take true or false")
+	overtaken, errOvertaken := strconv.ParseBool(*prOvertaken)
+	if errOpen != nil || errHand != nil || errStale != nil || errOvertaken != nil {
+		return c.usageError("--pr-open, --pr-closed-by-hand, --pr-stale and --pr-overtaken take true or false")
 	}
 	state, err := loadState(*c.root, *branch)
 	if err != nil {
 		return c.couldNotCheck(err)
 	}
 	state.ReleasePROpen, state.ReleasePRClosedByHand, state.ReleasePRStale = open, hand, stale
+	state.ReleasePROvertaken = overtaken
 	say(c.stdout, decide(state, now))
 	return 0
 }

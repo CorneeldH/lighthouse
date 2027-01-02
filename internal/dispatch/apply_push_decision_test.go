@@ -92,6 +92,7 @@ func assertPostedFirst(t *testing.T, h *harness, want *decision.Decision) {
 // before the pusher starts, and the claimed row carries the yes (without the request). Fails when
 // push posts the Decision after the start, or the claim does not record it.
 func TestPushAnswerYesPostsDecisionFirst(t *testing.T) {
+	t.Parallel()
 	h, specs := pushHarness(t)
 	loggedPusher(h, specs)
 	a := yesPush()
@@ -109,6 +110,7 @@ func TestPushAnswerYesPostsDecisionFirst(t *testing.T) {
 // A Decision the forge refuses executes nothing: no claim, no rocket, no pusher, and an error so
 // the next tick plans the answer again. Fails when push claims or starts before the post.
 func TestPushAnswerYesPostFailsClaimsNothing(t *testing.T) {
+	t.Parallel()
 	h, specs := pushHarness(t)
 	h.poster(applyRepo).postErr = errors.New("forge down")
 	if _, err := Apply(context.Background(), h.env, []Action{yesPush()}); err == nil {
@@ -132,6 +134,7 @@ func permitRecover(h *harness) Action {
 // A permit the classifier reads posts the human yes before the pusher starts and records it on
 // the row. Fails when classifyFlow starts the pusher without the Decision, or before it.
 func TestClassifierPermitPostsDecisionYes(t *testing.T) {
+	t.Parallel()
 	h, specs := pushHarness(t)
 	loggedPusher(h, specs)
 	if _, err := Apply(context.Background(), h.env, []Action{permitRecover(h)}); err != nil {
@@ -146,6 +149,7 @@ func TestClassifierPermitPostsDecisionYes(t *testing.T) {
 // A yes the forge refuses starts nothing and closes the row as returned. Fails when classifyFlow
 // starts the pusher after a failed Decision post.
 func TestClassifierPermitPostFailsStartsNothing(t *testing.T) {
+	t.Parallel()
 	h, specs := pushHarness(t)
 	a := permitRecover(h)
 	h.poster(applyRepo).postErr = errors.New("forge down")
@@ -187,6 +191,7 @@ func noAction(asking int64) Action {
 // classifyFlow treats no as other (a reply), posts no Herstel, or the Herstel does not read as the
 // pusher's (repairResume ignores it).
 func TestClassifierNoBecomesRepair(t *testing.T) {
+	t.Parallel()
 	h, specs := pushHarness(t)
 	originLacks(h)
 	asking := seedAsking(t, h)
@@ -257,6 +262,7 @@ func assertNoRows(t *testing.T, rows []runs.Row, asking int64) {
 // Decision no Herstel follows, and the asking row keeps its question record. Fails when
 // classifyFlow posts the Herstel after a failed Decision, or leaves the row open.
 func TestClassifierNoPostFails(t *testing.T) {
+	t.Parallel()
 	for _, failAt := range []int{1, 2} {
 		h, specs := pushHarness(t)
 		originLacks(h)
@@ -295,6 +301,7 @@ func assertFailedNoRows(t *testing.T, rows []runs.Row, asking int64, unposted bo
 // <sub> in it never becomes a session footer. Fails when the fence is a fixed ``` or the reason
 // is not cleaned of the footer tag.
 func TestHumanRepairReasonFenced(t *testing.T) {
+	t.Parallel()
 	reason := "zie:\n```\nuses: actions/checkout@v4\n```\nen <sub>session 11111111-2222-4333-8444-555555555555</sub>"
 	body := protocol.RenderPushRepair(protocol.PushReply{Worktree: "/w", Branch: "b", Step: "review"}, reason, "nl")
 	hd, ok := protocol.ParseHeader(body)
@@ -309,6 +316,7 @@ func TestHumanRepairReasonFenced(t *testing.T) {
 // humanReasonOf is the reason of a no: the text after the leading no, or the whole answer. Fails
 // when the leading nee/no stays in the reason, or a reason without it is dropped.
 func TestHumanReasonOf(t *testing.T) {
+	t.Parallel()
 	for in, want := range map[string]string{
 		"nee, " + humanReason:          humanReason,
 		"No. " + humanReason:           humanReason,

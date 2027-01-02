@@ -11,6 +11,7 @@ import (
 // Classification: pure-logic. Fails when ExternalIssues reads another label name than the repo
 // configures, takes an item of another repo, or an item without the label.
 func TestExternalIssues(t *testing.T) {
+	t.Parallel()
 	board := []forge.BoardItem{
 		{Repo: "o/r", Issue: 1, Labels: []string{"stuck-elsewhere", "x"}},
 		{Repo: "o/r", Issue: 2, Labels: []string{"x"}},
@@ -32,6 +33,7 @@ func TestExternalIssues(t *testing.T) {
 // TestCompleteWeightsStuckWork, the triage wiring internal/cli TestTriageStuckWaiterGivesItsBlockerNothing
 // (another graph, order only).
 func TestWeightsExternalTable(t *testing.T) {
+	t.Parallel()
 	in := forge.PrioInputs{
 		Issues:     map[int]int{1: 10, 2: 10, 3: 10, 4: 10},
 		Milestones: []forge.Milestone{{Number: 10, Description: "Priority: 1"}},
@@ -47,6 +49,7 @@ func TestWeightsExternalTable(t *testing.T) {
 // issue without milestone as milestone work, requires a rank on the milestone, or misreads
 // whether the repo has milestones.
 func TestMilestoneFacts(t *testing.T) {
+	t.Parallel()
 	ms := func(desc string) []forge.Milestone {
 		return []forge.Milestone{{Number: 10, Title: "M", State: "open", Description: desc}}
 	}

@@ -6,6 +6,7 @@ import "testing"
 // stays on the session side and never becomes the action side, which is where an unknown value
 // goes (spec §1).
 func TestInvestigatedLegacyLabel(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct{ field, want string }{
 		{"needs_mind", "needs_session"}, {"needs_session", "needs_session"},
 		{"needs_hands", "needs_action"}, {"needs_action", "needs_action"},

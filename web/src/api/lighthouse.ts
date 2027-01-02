@@ -19,6 +19,29 @@ export interface AgentsviewSession {
   session: string;
 }
 
+export interface Section {
+  line: number;
+  text: string;
+}
+
+export interface Item {
+  id: string;
+  line: number;
+  target: string;
+  text: string;
+}
+
+export interface Area {
+  crux: Section;
+  name: string;
+  /** @nullable */
+  not_now: Item[] | null;
+  path: string;
+  /** @nullable */
+  policy: Item[] | null;
+  url: string;
+}
+
 export interface BacklogFit {
   basis?: string;
   issue: number;
@@ -98,6 +121,7 @@ export interface Group {
   questions: Measure;
   recovered: Measure;
   recovery_items: Measure;
+  recovery_items_per_100_lines: Measure;
   review_cost: Measure;
   reviews: number;
   trajectories: number;
@@ -257,12 +281,23 @@ export interface Options {
   sizes: string[] | null;
 }
 
+export interface Validation {
+  date: string;
+  /** @nullable */
+  kappa: number | null;
+  labeled: number;
+  repo: string;
+  total: number;
+}
+
 export interface ComponentsReport {
   /** @nullable */
   blocks: Block[] | null;
   /** @nullable */
   machines: MachineSeen[] | null;
   options: Options;
+  /** @nullable */
+  validation: Validation[] | null;
 }
 
 export interface CoverageLine {
@@ -394,6 +429,42 @@ export interface Detail {
   sessions: SessionRow[] | null;
 }
 
+/**
+ * @nullable
+ */
+export type Strategy = {
+  /** @nullable */
+  audience: Item[] | null;
+  diagnosis: Section;
+  /** @nullable */
+  not_now: Item[] | null;
+  path: string;
+  /** @nullable */
+  policy: Item[] | null;
+  url: string;
+} | null;
+
+export interface Direction {
+  /** @nullable */
+  areas: Area[] | null;
+  branch: string;
+  commit: string;
+  configured: boolean;
+  default_branch: string;
+  dirty: boolean;
+  /** @nullable */
+  findings: string[] | null;
+  on_origin: boolean;
+  strategy: Strategy | null;
+}
+
+export interface DirectionOutputBody {
+  available: boolean;
+  direction: Direction | null;
+  reason: string;
+  repo: string;
+}
+
 export interface Entry {
   at: string;
   component: string;
@@ -455,11 +526,6 @@ export interface HealthOutputBody {
   ui_commit: string;
   ui_status: string;
   version: string;
-}
-
-export interface HiddenCount {
-  count: number;
-  repo: string;
 }
 
 export type HubLevelReportCounts = {[key: string]: {[key: string]: number}};
@@ -531,6 +597,7 @@ export interface InboxItem {
   /** @nullable */
   blocked_by: Blocker[] | null;
   confirm?: InboxConfirm;
+  has_milestone: boolean;
   need: string;
   number: number;
   /** @nullable */
@@ -572,10 +639,10 @@ export interface InboxBody {
   empty_milestones: InboxMilestone[] | null;
   /** @nullable */
   needs_action: InboxItem[] | null;
+  needs_action_blocked: number;
   /** @nullable */
   needs_session: InboxItem[] | null;
-  /** @nullable */
-  needs_session_hidden: HiddenCount[] | null;
+  needs_session_blocked: number;
   /** @nullable */
   sources: SourceStatus[] | null;
 }
@@ -1029,6 +1096,11 @@ export type GetBacklogSuggestionsParams = {
   repo: string;
 };
 
+export type GetDirectionParams = {
+  /** repository slug owner/name */
+  repo: string;
+};
+
 export type GetHubLevelParams = {
   /** slug of the repo, owner/name */
   repo: string;
@@ -1037,6 +1109,10 @@ export type GetHubLevelParams = {
 export type GetInboxParams = {
   /** Comma-separated repo slugs not to read; every other repo is read, so a new repo shows. An unknown slug is ignored. */
   hidden?: string;
+  /** yes: only issues in a milestone; no: only issues without one; absent: both. Another value is 400. */
+  milestone?: string;
+  /** yes: only issues with a priority weight above 0; no: only those with weight 0; absent: both. Another value is 400. */
+  priority?: string;
 };
 
 export type GetLatestCommentParams = {
@@ -1461,6 +1537,63 @@ export const getCleanup = async ( options?: RequestInit): Promise<getCleanupResp
 
   const data: getCleanupResponse['data'] = body ? JSON.parse(body) : {}
   return { data, status: res.status, headers: res.headers } as getCleanupResponse
+}
+
+
+
+export type getDirectionResponse200 = {
+  data: DirectionOutputBody
+  status: 200
+}
+
+export type getDirectionResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type getDirectionResponseSuccess = (getDirectionResponse200) & {
+  headers: Headers;
+};
+export type getDirectionResponseError = (getDirectionResponseDefault) & {
+  headers: Headers;
+};
+
+export type getDirectionResponse = (getDirectionResponseSuccess | getDirectionResponseError)
+
+export const getGetDirectionUrl = (params: GetDirectionParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/direction?${stringifiedParams}` : `/api/direction`
+}
+
+/**
+ * @summary Get API direction
+ */
+export const getDirection = async (params: GetDirectionParams, options?: RequestInit): Promise<getDirectionResponse> => {
+
+  const res = await fetch(getGetDirectionUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: getDirectionResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as getDirectionResponse
 }
 
 

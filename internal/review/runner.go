@@ -46,6 +46,7 @@ type Options struct {
 	Stdout     io.Writer
 	Stderr     io.Writer
 	ReadBudget func(context.Context) (usage.BudgetOutcome, int, string) // the in-process budget check
+	OTel       *OTelSetup                                               // nil: Codex runs without telemetry
 }
 
 // RunRound runs one review round and returns its exit code. Every message is already printed.
@@ -352,6 +353,7 @@ func runCodex(ctx context.Context, o Options, codexHome, repo, schema, prompt st
 	if o.Level != "" {
 		args = append(args, "-c", "model_reasoning_effort="+o.Level)
 	}
+	args = append(args, o.OTel.Args()...)
 	args = append(args, "--cd", repo, "--output-schema", schema, "-o", o.Out, "--json", prompt)
 
 	events, err := os.Create(o.Out + ".events")
@@ -364,7 +366,7 @@ func runCodex(ctx context.Context, o Options, codexHome, repo, schema, prompt st
 	}
 
 	cmd := exec.CommandContext(ctx, "codex", args...)
-	cmd.Env = append(os.Environ(), "CODEX_HOME="+codexHome)
+	cmd.Env = o.OTel.Env(append(os.Environ(), "CODEX_HOME="+codexHome))
 	cmd.Stdout, cmd.Stderr = events, errFile // stdin stays empty: /dev/null
 	code := exitCode(cmd.Run())
 	return code, errors.Join(events.Close(), errFile.Close())

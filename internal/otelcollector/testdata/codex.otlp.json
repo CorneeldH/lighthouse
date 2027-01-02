@@ -1,61 +1,164 @@
 {
-  "resourceLogs": [{
-    "resource": {"attributes": [
-      {"key": "service.name", "value": {"stringValue": "codex"}},
-      {"key": "lighthouse.issue", "value": {"stringValue": "7"}},
-      {"key": "lighthouse.run_id", "value": {"stringValue": "42"}},
-      {"key": "lighthouse.chain_part", "value": {"stringValue": "plan_review"}},
-      {"key": "lighthouse.repo", "value": {"stringValue": "example/repo"}}
-    ]},
-    "scopeLogs": [{
-      "scope": {"name": "codex"},
-      "logRecords": [
+  "resourceLogs": [
+    {
+      "resource": {
+        "attributes": [
+          {"key": "service.name", "value": {"stringValue": "codex_exec"}},
+          {"key": "service.version", "value": {"stringValue": "0.180.0"}},
+          {"key": "env", "value": {"stringValue": "dev"}},
+          {"key": "host.name", "value": {"stringValue": "host-artificial-1"}},
+          {"key": "telemetry.sdk.name", "value": {"stringValue": "opentelemetry"}},
+          {"key": "telemetry.sdk.language", "value": {"stringValue": "rust"}},
+          {"key": "telemetry.sdk.version", "value": {"stringValue": "0.31.0"}},
+          {"key": "lighthouse.issue", "value": {"stringValue": "7"}},
+          {"key": "lighthouse.run_id", "value": {"stringValue": "42"}},
+          {"key": "lighthouse.chain_part", "value": {"stringValue": "plan_review"}},
+          {"key": "lighthouse.repo", "value": {"stringValue": "example/repo"}}
+        ]
+      },
+      "scopeLogs": [
         {
-          "timeUnixNano": "1766700003000000000",
-          "spanId": "00f067aa0ba902b7",
-          "body": {"stringValue": "codex.sse_event"},
-          "attributes": [
-            {"key": "event.name", "value": {"stringValue": "codex.sse_event"}},
-            {"key": "event.kind", "value": {"stringValue": "response.completed"}},
-            {"key": "conversation.id", "value": {"stringValue": "conv-codex-1"}},
-            {"key": "user.email", "value": {"stringValue": "person@example.invalid"}},
-            {"key": "gen_ai.request.model", "value": {"stringValue": "gpt-5-codex"}},
-            {"key": "gen_ai.usage.input_tokens", "value": {"intValue": "300"}},
-            {"key": "gen_ai.usage.output_tokens", "value": {"intValue": "90"}},
-            {"key": "gen_ai.usage.cache_read.input_tokens", "value": {"intValue": "40"}}
-          ]
-        },
-        {
-          "timeUnixNano": "1766700002000000000",
-          "spanId": "00f067aa0ba902b8",
-          "body": {"stringValue": "codex.sse_event"},
-          "attributes": [
-            {"key": "event.name", "value": {"stringValue": "codex.sse_event"}},
-            {"key": "event.kind", "value": {"stringValue": "response.output_text.delta"}},
-            {"key": "conversation.id", "value": {"stringValue": "conv-codex-1"}},
-            {"key": "user.email", "value": {"stringValue": "person@example.invalid"}}
+          "scope": {},
+          "logRecords": [
+            {
+              "observedTimeUnixNano": "1766700002000000000",
+              "severityNumber": 9,
+              "severityText": "INFO",
+              "eventName": "event otel/src/events/session_telemetry.rs:1175",
+              "attributes": [
+                {"key": "event.name", "value": {"stringValue": "codex.sse_event"}},
+                {"key": "event.kind", "value": {"stringValue": "response.output_text.delta"}},
+                {"key": "duration_ms", "value": {"stringValue": "4"}},
+                {"key": "error.message", "value": {"stringValue": "artificial delta error"}},
+                {"key": "event.timestamp", "value": {"stringValue": "2025-12-25T22:00:02.000Z"}},
+                {"key": "conversation.id", "value": {"stringValue": "conv-codex-1"}},
+                {"key": "app.version", "value": {"stringValue": "0.180.0"}},
+                {"key": "auth_mode", "value": {"stringValue": "Chatgpt"}},
+                {"key": "originator", "value": {"stringValue": "codex_exec"}},
+                {"key": "user.account_id", "value": {"stringValue": "account-artificial-1"}},
+                {"key": "user.email", "value": {"stringValue": "person@example.invalid"}},
+                {"key": "terminal.type", "value": {"stringValue": "unknown"}},
+                {"key": "model", "value": {"stringValue": "gpt-5-codex"}},
+                {"key": "slug", "value": {"stringValue": "gpt-5-codex"}}
+              ]
+            },
+            {
+              "observedTimeUnixNano": "1766700002999000000",
+              "severityNumber": 9,
+              "severityText": "INFO",
+              "eventName": "event otel/src/events/session_telemetry.rs:1149",
+              "attributes": [
+                {"key": "event.name", "value": {"stringValue": "codex.sse_event"}},
+                {"key": "event.kind", "value": {"stringValue": "response.completed"}},
+                {"key": "duration_ms", "value": {"stringValue": "12"}},
+                {"key": "event.timestamp", "value": {"stringValue": "2025-12-25T22:00:02.999Z"}},
+                {"key": "conversation.id", "value": {"stringValue": "conv-codex-1"}},
+                {"key": "app.version", "value": {"stringValue": "0.180.0"}},
+                {"key": "auth_mode", "value": {"stringValue": "Chatgpt"}},
+                {"key": "originator", "value": {"stringValue": "codex_exec"}},
+                {"key": "user.account_id", "value": {"stringValue": "account-artificial-1"}},
+                {"key": "user.email", "value": {"stringValue": "person@example.invalid"}},
+                {"key": "terminal.type", "value": {"stringValue": "unknown"}},
+                {"key": "model", "value": {"stringValue": "gpt-5-codex"}},
+                {"key": "slug", "value": {"stringValue": "gpt-5-codex"}}
+              ]
+            },
+            {
+              "observedTimeUnixNano": "1766700003000000000",
+              "severityNumber": 9,
+              "severityText": "INFO",
+              "eventName": "event otel/src/events/session_telemetry.rs:1213",
+              "attributes": [
+                {"key": "event.name", "value": {"stringValue": "codex.sse_event"}},
+                {"key": "event.kind", "value": {"stringValue": "response.completed"}},
+                {"key": "input_token_count", "value": {"stringValue": "300"}},
+                {"key": "output_token_count", "value": {"stringValue": "90"}},
+                {"key": "cached_token_count", "value": {"intValue": "40"}},
+                {"key": "cache_write_token_count", "value": {"intValue": "60"}},
+                {"key": "reasoning_token_count", "value": {"intValue": "20"}},
+                {"key": "tool_token_count", "value": {"stringValue": "390"}},
+                {"key": "ttft_ms", "value": {"intValue": "800"}},
+                {"key": "event.timestamp", "value": {"stringValue": "2025-12-25T22:00:03.000Z"}},
+                {"key": "conversation.id", "value": {"stringValue": "conv-codex-1"}},
+                {"key": "app.version", "value": {"stringValue": "0.180.0"}},
+                {"key": "auth_mode", "value": {"stringValue": "Chatgpt"}},
+                {"key": "originator", "value": {"stringValue": "codex_exec"}},
+                {"key": "user.account_id", "value": {"stringValue": "account-artificial-1"}},
+                {"key": "user.email", "value": {"stringValue": "person@example.invalid"}},
+                {"key": "terminal.type", "value": {"stringValue": "unknown"}},
+                {"key": "model", "value": {"stringValue": "gpt-5-codex"}},
+                {"key": "slug", "value": {"stringValue": "gpt-5-codex"}}
+              ]
+            },
+            {
+              "observedTimeUnixNano": "1766700004000000000",
+              "severityNumber": 9,
+              "severityText": "INFO",
+              "eventName": "event otel/src/events/session_telemetry.rs:1200",
+              "attributes": [
+                {"key": "event.name", "value": {"stringValue": "codex.sse_event"}},
+                {"key": "event.kind", "value": {"stringValue": "response.completed"}},
+                {"key": "error.message", "value": {"stringValue": "artificial completed error"}},
+                {"key": "event.timestamp", "value": {"stringValue": "2025-12-25T22:00:04.000Z"}},
+                {"key": "conversation.id", "value": {"stringValue": "conv-codex-1"}},
+                {"key": "app.version", "value": {"stringValue": "0.180.0"}},
+                {"key": "auth_mode", "value": {"stringValue": "Chatgpt"}},
+                {"key": "originator", "value": {"stringValue": "codex_exec"}},
+                {"key": "user.account_id", "value": {"stringValue": "account-artificial-1"}},
+                {"key": "user.email", "value": {"stringValue": "person@example.invalid"}},
+                {"key": "terminal.type", "value": {"stringValue": "unknown"}},
+                {"key": "model", "value": {"stringValue": "gpt-5-codex"}},
+                {"key": "slug", "value": {"stringValue": "gpt-5-codex"}}
+              ]
+            }
           ]
         }
       ]
-    }]
-  }],
-  "resourceSpans": [{
-    "resource": {"attributes": [
-      {"key": "service.name", "value": {"stringValue": "codex"}}
-    ]},
-    "scopeSpans": [{
-      "scope": {"name": "codex"},
-      "spans": [
-        {"traceId": "5b8efff798038103d269b633813fc60c", "spanId": "eee19b7ec3c1b101", "name": "auth", "kind": 1,
-         "startTimeUnixNano": "1766700000000000000", "endTimeUnixNano": "1766700000100000000"},
-        {"traceId": "5b8efff798038103d269b633813fc60c", "spanId": "eee19b7ec3c1b102", "name": "fs.read", "kind": 1,
-         "startTimeUnixNano": "1766700000200000000", "endTimeUnixNano": "1766700000300000000",
-         "attributes": [{"key": "user.email", "value": {"stringValue": "person@example.invalid"}}]},
-        {"traceId": "5b8efff798038103d269b633813fc60c", "spanId": "eee19b7ec3c1b103", "name": "append_items", "kind": 1,
-         "startTimeUnixNano": "1766700000400000000", "endTimeUnixNano": "1766700000500000000"},
-        {"traceId": "5b8efff798038103d269b633813fc60c", "spanId": "eee19b7ec3c1b104", "name": "span.outside.every.list", "kind": 1,
-         "startTimeUnixNano": "1766700000600000000", "endTimeUnixNano": "1766700000700000000"}
+    }
+  ],
+  "resourceSpans": [
+    {
+      "resource": {"attributes": [{"key": "service.name", "value": {"stringValue": "codex_exec"}}]},
+      "scopeSpans": [
+        {
+          "scope": {"name": "codex"},
+          "spans": [
+            {
+              "traceId": "5b8efff798038103d269b633813fc60c",
+              "spanId": "eee19b7ec3c1b101",
+              "name": "auth",
+              "kind": 1,
+              "startTimeUnixNano": "1766700000000000000",
+              "endTimeUnixNano": "1766700000100000000"
+            },
+            {
+              "traceId": "5b8efff798038103d269b633813fc60c",
+              "spanId": "eee19b7ec3c1b102",
+              "name": "fs.read",
+              "kind": 1,
+              "startTimeUnixNano": "1766700000200000000",
+              "endTimeUnixNano": "1766700000300000000",
+              "attributes": [{"key": "user.email", "value": {"stringValue": "person@example.invalid"}}]
+            },
+            {
+              "traceId": "5b8efff798038103d269b633813fc60c",
+              "spanId": "eee19b7ec3c1b103",
+              "name": "append_items",
+              "kind": 1,
+              "startTimeUnixNano": "1766700000400000000",
+              "endTimeUnixNano": "1766700000500000000"
+            },
+            {
+              "traceId": "5b8efff798038103d269b633813fc60c",
+              "spanId": "eee19b7ec3c1b104",
+              "name": "span.outside.every.list",
+              "kind": 1,
+              "startTimeUnixNano": "1766700000600000000",
+              "endTimeUnixNano": "1766700000700000000"
+            }
+          ]
+        }
       ]
-    }]
-  }]
+    }
+  ]
 }

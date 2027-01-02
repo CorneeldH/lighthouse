@@ -28,6 +28,7 @@ func writeEmpty(t *testing.T, path string) {
 }
 
 func TestRelocate(t *testing.T) {
+	t.Parallel()
 	wt := t.TempDir()
 	writeEmpty(t, filepath.Join(wt, "design", "plans", "p.md"))
 	writeEmpty(t, filepath.Join(wt, "root.md"))
@@ -68,6 +69,7 @@ func TestRelocate(t *testing.T) {
 }
 
 func TestRelocateNoTailInTheWorktreeIsAnError(t *testing.T) {
+	t.Parallel()
 	testpath.SkipOnWindowsPOSIXAbs(t)
 	wt := t.TempDir()
 	writeEmpty(t, filepath.Join(wt, "p.md"))
@@ -119,6 +121,7 @@ func chainForge(t *testing.T, comments ...map[string]any) (*forgetest.Server, fo
 }
 
 func TestEnsureWorkFileWritesMissingFileLocally(t *testing.T) {
+	t.Parallel()
 	_, f := chainForge(t, chainBody(t, "ann", "plan", workPlan, 1, planContent))
 	wt := t.TempDir()
 	got, err := EnsureWorkFile(context.Background(), f, NewTrust(f, defaultAllowed), 7, workHandoff, wt, workPaths)
@@ -137,6 +140,7 @@ func TestEnsureWorkFileWritesMissingFileLocally(t *testing.T) {
 
 // On a node (no local worktree) nothing is written here: the file goes with the request.
 func TestEnsureWorkFileOnANodeOnlyReturnsTheFile(t *testing.T) {
+	t.Parallel()
 	_, f := chainForge(t, chainBody(t, "ann", "plan", workPlan, 1, planContent))
 	got, err := EnsureWorkFile(context.Background(), f, NewTrust(f, defaultAllowed), 7, workHandoff, "", workPaths)
 	if err != nil || got == nil || string(got.Content) != planContent {
@@ -145,6 +149,7 @@ func TestEnsureWorkFileOnANodeOnlyReturnsTheFile(t *testing.T) {
 }
 
 func TestEnsureWorkFileKeepsExisting(t *testing.T) {
+	t.Parallel()
 	srv, f := chainForge(t, chainBody(t, "ann", "plan", workPlan, 1, planContent))
 	wt := t.TempDir()
 	target := filepath.Join(wt, ".lighthouse", "work", "plans", workPlan)
@@ -165,6 +170,7 @@ func TestEnsureWorkFileKeepsExisting(t *testing.T) {
 }
 
 func TestEnsureWorkFilePicksChainByFileName(t *testing.T) {
+	t.Parallel()
 	_, f := chainForge(t,
 		chainBody(t, "ann", "plan", workPlan, 1, planContent),
 		chainBody(t, "ann", "plan", "2026-12-09-issue-7-y.md", 3, "a newer plan\n"))
@@ -175,6 +181,7 @@ func TestEnsureWorkFilePicksChainByFileName(t *testing.T) {
 }
 
 func TestEnsureWorkFileUntrustedOnlyFails(t *testing.T) {
+	t.Parallel()
 	_, f := chainForge(t, chainBody(t, "mallory", "plan", workPlan, 99, "evil\n"))
 	wt := t.TempDir()
 	got, err := EnsureWorkFile(context.Background(), f, NewTrust(f, defaultAllowed), 7, workHandoff, wt, workPaths)
@@ -187,6 +194,7 @@ func TestEnsureWorkFileUntrustedOnlyFails(t *testing.T) {
 }
 
 func TestEnsureWorkFileIgnoresNonPlanningPath(t *testing.T) {
+	t.Parallel()
 	srv, f := chainForge(t)
 	for _, p := range []string{"/home/u/repo/design/plans/" + workPlan, "/home/u/repo/" + workPlan} {
 		got, err := EnsureWorkFile(context.Background(), f, nil, 7, p, t.TempDir(), workPaths)
@@ -200,6 +208,7 @@ func TestEnsureWorkFileIgnoresNonPlanningPath(t *testing.T) {
 }
 
 func TestFindInWorktreeOneHit(t *testing.T) {
+	t.Parallel()
 	wt := t.TempDir()
 	hit := filepath.Join(wt, ".claude/skills/lighthouse-review-plan/reviewer-prompt.md")
 	writeEmpty(t, hit)
@@ -211,6 +220,7 @@ func TestFindInWorktreeOneHit(t *testing.T) {
 }
 
 func TestFindInWorktreeSeveralHits(t *testing.T) {
+	t.Parallel()
 	wt := t.TempDir()
 	a := filepath.Join(wt, ".agents/skills/lighthouse-review-plan/reviewer-prompt.md")
 	b := filepath.Join(wt, ".claude/skills/lighthouse-review-plan/reviewer-prompt.md")
@@ -223,6 +233,7 @@ func TestFindInWorktreeSeveralHits(t *testing.T) {
 }
 
 func TestFindInWorktreeLongestTailWins(t *testing.T) {
+	t.Parallel()
 	wt := t.TempDir()
 	long := filepath.Join(wt, "a/skills/p/r.md")
 	writeEmpty(t, long)
@@ -234,6 +245,7 @@ func TestFindInWorktreeLongestTailWins(t *testing.T) {
 }
 
 func TestFindInWorktreeNoHit(t *testing.T) {
+	t.Parallel()
 	wt := t.TempDir()
 	writeEmpty(t, filepath.Join(wt, "other/other.md"))
 	// a single-component tail is no hit, and a directory is no file
@@ -250,6 +262,7 @@ func TestFindInWorktreeNoHit(t *testing.T) {
 }
 
 func TestFindInWorktreeInsideWorktree(t *testing.T) {
+	t.Parallel()
 	wt := t.TempDir()
 	p := filepath.Join(wt, "a/b.md")
 	writeEmpty(t, p)

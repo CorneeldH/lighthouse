@@ -29,6 +29,7 @@ func refusedRun(t *testing.T, at time.Time) Input {
 }
 
 func TestRefusedWriteReturnsIssueWithFixedReason(t *testing.T) {
+	t.Parallel()
 	start := time.Date(2026, 10, 31, 10, 0, 0, 0, time.UTC)
 	got := Decide(refusedRun(t, start.Add(time.Hour)))
 	if want := []string{"return:" + reasonSensitiveRefs + ":"}; !reflect.DeepEqual(summary(got), want) {
@@ -52,6 +53,7 @@ func TestRefusedWriteReturnsIssueWithFixedReason(t *testing.T) {
 }
 
 func TestRefusedWriteOfEarlierRunIsNoHandoff(t *testing.T) {
+	t.Parallel()
 	start := time.Date(2026, 10, 31, 10, 0, 0, 0, time.UTC)
 	got := Decide(refusedRun(t, start.Add(-time.Minute)))
 	if want := []string{"return:reason_no_handoff:"}; !reflect.DeepEqual(summary(got), want) {
@@ -61,6 +63,7 @@ func TestRefusedWriteOfEarlierRunIsNoHandoff(t *testing.T) {
 
 // A run that recovered and posted a valid Handoff is not handed back, note or not.
 func TestRefusedWriteWithHandoffIsNotReturned(t *testing.T) {
+	t.Parallel()
 	start := time.Date(2026, 10, 31, 10, 0, 0, 0, time.UTC)
 	cx := runCtx{row: refusedRun(t, start).Repos[0].History[0], handoff: true,
 		state: RunState{SensitiveRefs: &SensitiveRefs{Kind: SensitiveRefsRefused, At: start.Add(time.Hour)}}}
@@ -75,6 +78,7 @@ func TestRefusedWriteWithHandoffIsNotReturned(t *testing.T) {
 }
 
 func TestSensitiveRefsNotInvestigated(t *testing.T) {
+	t.Parallel()
 	found := false
 	for _, r := range notInvestigated {
 		found = found || r == reasonSensitiveRefs
@@ -100,6 +104,7 @@ func deferReasons(got []Action) map[string]string {
 }
 
 func TestDecideDefersRunsWhileNameListMissing(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name, state string
 		nodes       map[string]string
@@ -137,6 +142,7 @@ const noteSession = "11111111-2222-4333-8444-555555555555"
 // Classification: io (temp state directory). Fails when the note is not found at its path, keeps
 // another field than version, kind and count, or does not count up.
 func TestSensitiveRefsNote(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	if n, err := ReadSensitiveRefs(dir, noteSession); n != nil || err != nil {
 		t.Fatalf("no note: %+v, %v", n, err)
@@ -160,6 +166,7 @@ func TestSensitiveRefsNote(t *testing.T) {
 // Classification: io. Fails when a note the controller cannot parse reads as no refusal, or a
 // session id that is no file name is read.
 func TestSensitiveRefsNoteUnreadable(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	path := SensitiveRefsPath(dir, noteSession)
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
@@ -179,6 +186,7 @@ func TestSensitiveRefsNoteUnreadable(t *testing.T) {
 // An investigation run that ends Done without a verdict after a refused write goes back with the
 // same fixed reason, and is not investigated again.
 func TestInvestigationRefusedWriteReturnsFixedReason(t *testing.T) {
+	t.Parallel()
 	in := loadInput(t, "investigate-settle-no-handoff")
 	st := in.Repos[0].Runs[6]
 	st.SensitiveRefs = &SensitiveRefs{Kind: SensitiveRefsCouldNotCheck, At: in.Now}

@@ -54,6 +54,9 @@ type BranchState struct {
 	ReleasableOpen bool
 	// ReleasePRStale: the open release PR was cut before the newest commit of the branch.
 	ReleasePRStale bool
+	// ReleasePROvertaken: another release was tagged after the open release PR was made, so the PR
+	// may list fragments that release already shipped.
+	ReleasePROvertaken bool
 	// ParentMismatch: see ActionBlocked.
 	ParentMismatch bool
 	SyncPending    bool // the tag of the tip has no section in main's CHANGELOG.md yet
@@ -80,11 +83,21 @@ func decide(s BranchState, now time.Time) Action {
 	if s.Released {
 		return decideReleased(s)
 	}
+	return decideUnreleased(s, now)
+}
+
+// decideUnreleased is decide for a live branch without its vX.Y.0 tag: a new rc, or the release PR
+// once the newest rc has soaked.
+func decideUnreleased(s BranchState, now time.Time) Action {
 	if s.LatestRC == "" || s.NewCommitsSinceLatestTag {
 		if s.ReleasePROpen {
 			return ActionCloseReleasePR
 		}
 		return ActionTagRC
+	}
+	if s.ReleasePROpen && s.ReleasePROvertaken {
+		// The next run opens it again, without the fragments that are released by now.
+		return ActionCloseReleasePR
 	}
 	if s.ReleasePROpen || s.ReleasePRClosedByHand {
 		return ActionNone

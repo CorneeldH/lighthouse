@@ -86,7 +86,7 @@ var exemptions = []exemption{
 	{exact: []string{"internal/history/worktracking.go", "internal/history/worktracking_test.go"}, strip: []string{"docs/"}},
 	// docs/... are the configured paths of a fixture repo in t.TempDir(), never this repo's docs;
 	// the real documents are classified as go by goDocs and goDocPrefixes.
-	{exact: []string{"internal/direction/direction_test.go", "internal/direction/refs_test.go", "internal/direction/columns_test.go"}, strip: []string{"docs/"}},
+	{exact: []string{"internal/direction/direction_test.go", "internal/direction/refs_test.go", "internal/direction/columns_test.go", "internal/direction/read_test.go", "internal/direction/readgit_test.go"}, strip: []string{"docs/"}},
 	// docs/richting.md is a pointer printed in a finding and a note, never read from this repo;
 	// docs/developer/strategie.md is a fixture file in the test's own temp repo.
 	{exact: []string{"internal/direction/direction.go", "internal/initcmd/direction.go"}, strip: []string{"docs/richting.md"}},
@@ -193,6 +193,9 @@ var exemptions = []exemption{
 	// changelog.d/ is the fragment prefix the coconut audit matches against the file names of a merged
 	// PR on the forge; it reads no file there.
 	{prefix: "internal/coconut/", strip: []string{"changelog.d"}},
+	// changelog.d/ is the fragment prefix that the Recovered validation leaves out when it relates
+	// commits by their file names; docs/x.md is a file name in its test data. No file is read.
+	{exact: []string{"internal/telemetry/validation/evidence.go", "internal/telemetry/validation/evidence_test.go"}, strip: []string{"docs/", "changelog.d"}},
 }
 
 // withoutExemptions blanks the text that a Go file may name although classify keeps the path out

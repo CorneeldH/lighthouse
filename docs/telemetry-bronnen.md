@@ -3,7 +3,9 @@
 Besluit en stand van stap 1; het architectuuroverzicht staat in [server](architecture/server.md) en [dispatcher](architecture/dispatcher.md). Termen als lane en trajectory staan in de [woordenlijst](woordenlijst.md).
 
 Claude Code blijft bij de transcriptparser (`internal/telemetry/transcript`), die bevroren is: geen
-nieuwe harness, geen nieuwe velden, bugs blijven gerepareerd. Codex en OpenCode komen van agentsview,
+nieuwe harness, bugs blijven gerepareerd. Er zijn twee bewuste uitbreidingen: de
+scope-drifttellingen `Entry.Signals` ([#855](scores.md#de-scores-scope-855)) en de
+[skillmarkering per bericht](#tokens-en-kosten-per-skill-1265). Codex en OpenCode komen van agentsview,
 de transcriptbron van stap 1: `internal/agentsview` is de client, `internal/telemetry/reading` de
 neutrale `Reading` die beide routes vullen, en `internal/cli/telemetry_collect_agentsview.go` de
 pas die de sessies van een repo opvraagt, een kindsessie in zijn wortelsessie samenvoegt en elke
@@ -35,6 +37,47 @@ klaar zijn, kan bij `--since-last` ongescoord blijven. De fixture is schema-conf
 echte instantie is niet getoetst. Levert de API de velden niet meer, dan is `get_quality_signals`
 (MCP, 1a) de terugval, nooit het uitlezen van de SQLite van agentsview. De transcriptparser blijft
 bevroren.
+
+## Tokens en kosten per skill (#1265)
+
+De parser markeert per bericht bij welke skill het hoort. Daarvoor kreeg hij drie velden:
+`Message.Skill`, `Message.Agent` en `Entry.Prompt`. Reden: alleen het transcript toont waar een skill
+begint en waar de volgende vraag van de gebruiker komt. Bewaard worden namen, nooit tekst. Een
+skilltekst telt daarom alleen als de regel een metaregel is (`isMeta`), het tekstblok met
+`Base directory for this skill:` begint en de naam alleen uit letters, cijfers, `.`, `_`, `:` en `-`
+bestaat. Een regel die die woorden alleen aanhaalt, opent geen venster.
+
+Het venster is vlak, zonder stapel. Het opent waar de tekst van een skill geladen wordt en sluit bij
+de volgende skill of bij de volgende echte prompt. Een toolresultaat, een metaregel (`isMeta`) en een
+machinemelding (`origin.kind` anders dan `human`) zijn geen prompt. Een slash-commando is dat wel: het
+sluit het lopende venster, en de skilltekst op de regel erna opent een nieuw venster. Een subagent
+telt in zijn geheel bij de skill die liep toen hij startte.
+
+`collect` schrijft de sommen per run of sessie, model en skill in de tabel `skill_usage`. De rij met
+skill `''` is de rest: alles buiten een skill. De tabel is lokaal en gaat niet naar de hub. De kosten
+volgen de regels van `usage`, en `collect` prijst ook hier rijen met `NULL` kosten alsnog (de regel
+`repriced <n> usage rows` telt ze niet mee).
+
+Alleen de transcriptbron schrijft `skill_usage`, ook als OTel het gebruik van die run of sessie
+beheert; de sommen per skill kunnen dan afwijken van `usage`. OTel en agentsview kennen geen skills:
+een rest-rij van hen zou dezelfde tokens dubbel tellen. Een Codex- of OpenCode-sessie heeft daarom
+geen verdeling, net als een sessie van vóór deze meting die niet opnieuw gelezen is. De audit
+[`lighthouse coconut-audit`](architecture/product.md) telt ze als gat met de reden
+`no split per skill recorded`.
+
+`--since-last`, dat de SessionStart-hook en de tick gebruiken, slaat ongewijzigde transcripts over,
+dus oude sessies vullen zich niet vanzelf. Eén `lighthouse telemetry collect` zonder `--since-last`,
+per repo, vult de Claude Code-historie waarvan het transcript nog op de machine staat.
+
+Grens: de audit kiest sessies en runs op hun starttijd, niet op het moment van een bericht. Een
+sessie die vóór `--since` begon en daarna een skill uitvoerde, ontbreekt in de sommen per skill en
+in de gaten, ook al telt die aanroep wel bij `ran`.
+
+Grens: de vaste last van skilltekst die elke beurt opnieuw wordt meegestuurd, is niet over de skills
+verdeeld. Die tokens tellen bij het venster van het bericht waarin ze staan.
+
+Grens: een subagentbestand zonder leesbare tijdstempel is niet aan een venster te koppelen. Zijn
+tokens tellen bij de rest, zonder aparte melding.
 
 ## Stap 2: vergelijking (#1086)
 
@@ -72,7 +115,7 @@ oude bestanden. Schrijft de collector tussen twee `collect`-runs meer dan drie k
 verdwijnt een oud bestand voordat het gelezen is. Een geroteerd bestand heeft een ander pad en wordt
 opnieuw vanaf het begin gelezen; dubbel tellen voorkomt `ON CONFLICT(source_id) DO NOTHING` in de store
 (`internal/telemetry/otel/store.go`), niet de offset. De doorgestuurde kopie naar een ander endpoint
-is ongewijzigd en staat hier buiten.
+is ongewijzigd, op de records van Codex-reviews na (die gaan niet mee, zie hieronder), en staat hier buiten.
 
 **Bestandsformaat.** De map wordt niet recursief gelezen; alleen `*.jsonl` en `*.json` tellen, een
 symlink naar een map niet. Elke regel is één OTLP/JSON-batch (`internal/telemetry/otel/readfile.go`).
@@ -80,10 +123,12 @@ Per bestand bewaart `otel_files` de offset, zodat een volgende pas alleen de nie
 worden weggelaten. Een bestand met een andere inode, of dat kleiner werd dan de offset, wordt opnieuw
 vanaf 0 gelezen. Een laatste regel zonder newline blijft ongelezen tot hij compleet is. Een vertaalde
 regel wordt een rij in `otel_events`, met een `source_id` waaraan de rij herkenbaar is, zodat een
-tweede lezing niets dubbel telt. Die `source_id` eindigt op de `timeUnixNano` van het record:
-`claude-code:<session.id>:<event.sequence>:<timeUnixNano>` en
-`codex:<conversation.id>:<spanId>:<timeUnixNano>` (zonder `spanId`:
-`codex:<conversation.id>:<timeUnixNano>`). Zo blijven twee records met hetzelfde volgnummer (na een
+tweede lezing niets dubbel telt. Die `source_id` eindigt op de `timeUnixNano` van het record, of op de
+`observedTimeUnixNano` als die ontbreekt of 0 is (`<tijd>` hieronder). Codex zet alleen de
+`observedTimeUnixNano`, en zonder traces ook geen `spanId`:
+`claude-code:<session.id>:<event.sequence>:<tijd>` en
+`codex:<conversation.id>:<spanId>:<tijd>` (zonder `spanId`:
+`codex:<conversation.id>:<tijd>`). Zo blijven twee records met hetzelfde volgnummer (na een
 resume) of dezelfde span twee events, en geeft herlezen dezelfde id.
 
 **Vertaling.** Eén bestand, `internal/telemetry/otel/translate.go`, legt de attribuutnamen vast, tegen de
@@ -92,15 +137,52 @@ gepinde `SemconvVersion` (`1.37.0`).
 | Harness | Regel met gebruik | Sessiesleutel | Model | Tokens | Kosten |
 | --- | --- | --- | --- | --- | --- |
 | Claude Code (`service.name` `claude-code`) | `api_request` (ook `claude_code.api_request`) met `event.sequence`; een record zonder `event.sequence` is onvertaalbaar | `session.id` | `model` | `input_tokens`, `output_tokens`, `cache_read_tokens`, `cache_creation_tokens` | `cost_usd`, kostensoort `reported` |
-| Codex (`codex`, `codex_cli_rs`) | `codex.sse_event` met `event.kind` `response.completed`; een ander `event.kind` wordt stil overgeslagen | `conversation.id` | `gen_ai.request.model`, anders `model` | `gen_ai.usage.input_tokens`, `gen_ai.usage.output_tokens`, `gen_ai.usage.cache_read.input_tokens` | geen; `prices.toml` kent nu geen Codex-model, dus voorlopig geen kosten (zie de limieten) |
+| Codex (`service.name` `codex_exec` bij `codex exec`, `codex-app-server`, `codex_cli_rs` of `codex`) | `codex.sse_event` met `event.kind` `response.completed` en een aantal input- of outputtokens; een ander `event.kind` en een `response.completed` zonder tokens worden stil overgeslagen | `conversation.id` | `gen_ai.request.model`, anders `model` (dat zet Codex op de logs) | `input_token_count`, `output_token_count`, `cached_token_count`, `cache_write_token_count`, als tekst of getal; ontbreken input en output, dan `gen_ai.usage.*` (die zet Codex alleen op spans). De gelezen en geschreven cachetokens tellen bij OpenAI mee in de input en gaan er daarom af | geen eigen bedrag; `estimate` uit tokens × `prices.toml`, dat van de Codex-modellen alleen het reviewmodel `gpt-6.3-astra` kent (zie de limieten) |
 
 Bekende regels zonder gebruik (`user_prompt`, `tool_result`, ...) worden overgeslagen. Een regel van
 een andere harness, een onbekende regel of een regel zonder wat de vertaling nodig heeft is
 *onvertaalbaar*: de pas telt ze in `otel_files` en meldt toestand `untranslated` met het aantal. Die
 teller is cumulatief per bestand: `untranslated` blijft elke pas staan tot het bestand opnieuw vanaf 0
 gelezen wordt.
+Codex logt `response.completed` soms ook zonder tokens: met alleen `duration_ms` (het SSE-transport) of
+met alleen `error.message` (een mislukt antwoord). Die records geven geen rij, anders stond er een gemeten
+nul.
 OpenCode is onvertaalbaar: er is geen vertaling voor. Een batch van een ander signaal (metrics,
 traces) wordt als genegeerd geteld.
+
+**Codex-reviews van `review-run` (#824).** De Codex-sessie van een plan- of specreview draait in een
+schone `CODEX_HOME`, zonder eigen telemetrie-instelling. `lighthouse review-run` geeft die daarom per
+aanroep mee, als `host.toml` de lokale collector aanzet ([install](install.md#otel-collector-en-fan-out))
+en die op `127.0.0.1:4317` antwoordt (`reviewCollectorRunning`, `internal/cli/reviewrun.go`). Anders
+draait Codex zonder telemetrie en verloopt de review gewoon. De instelling
+(`internal/review/otel.go`) bestaat uit `-c`-opties die alleen de logexporter op
+`http://127.0.0.1:4318/v1/logs` richten (traces en metrics staan uit) en uit
+`OTEL_RESOURCE_ATTRIBUTES`, met achter de paren van de gebruiker:
+
+- `lighthouse.repo`: `[forge] repo` uit `lighthouse.toml`; zonder slug blijft het weg;
+- `lighthouse.chain_part`: `plan_review` of `spec_review`, naar `--kind`;
+- `lighthouse.issue`: uit `--issue`, dat de reviewskills meegeven; zonder issue blijft het weg en
+  krijgt de sessie geen traject, tenzij de omgeving al een `lighthouse.issue` had;
+- `lighthouse.review_id`: de map van `OUT` en het rondenummer, bij `--verify` met `:verify`.
+
+Een `lighthouse.repo` dat de gebruiker zelf al zette, blijft zoals het is. Een geërfde
+`lighthouse.chain_part`, `lighthouse.issue` of `lighthouse.review_id` hoort bij de sessie die de review
+startte; de eigen waarde van `review-run` vervangt die. Zonder `lighthouse.repo` slaat de OTel-pas een
+nieuwe reviewsessie over (zie *Repofilter*): zet dus `[forge] repo`, anders komen er geen reviewkosten.
+Dezelfde attributen, zonder `lighthouse.repo`, gaan ook mee als `otel.span_attributes`; dat heeft geen
+effect zolang traces uit staan. De lokale collector bewaart
+`lighthouse.review_id` niet (niet in `allowedResourceAttributes`, `internal/otelcollector/config.go`).
+Het attribuut heeft wel een taak: met `forward` in `host.toml` laat de doorstuurpijplijn elk logrecord
+met `lighthouse.review_id` op de resource vallen (`filter/forward`), zodat een review niets naar het
+externe endpoint stuurt.
+
+**Een al geïnstalleerde collector bijwerken.** Een collector van vóór #824 draait met een
+`otelcol.yaml` die de `*_token_count`-attributen van Codex weggooit: de reviews komen dan zonder tokens
+binnen en geven geen rij. Met `forward` stuurt die oude config de reviewrecords bovendien ongestript
+door naar het externe endpoint. Draai met de nieuwe versie een gewone `lighthouse init` (niet `--upgrade`), die
+`otelcol.yaml` opnieuw genereert, en herstart daarna de collector:
+`systemctl --user restart lighthouse-otelcol.service` ([install](install.md#otel-collector-en-fan-out)).
+Wat de oude config al weggooide, komt niet terug.
 
 **Voorrang per eigenaar.** Het gebruik van één eigenaar (een run of een sessie) komt van één bron.
 Heeft OTel gebruik voor een eigenaar, dan claimt de OTel-pas die (`ClaimOwner`) en verwijdert ze het gebruik
@@ -239,10 +321,26 @@ database, dan staat er `(measured over N of M OTel sessions)` en geldt het aanta
 - Een bestand dat met `copytruncate` geleegd wordt en vóór de volgende lezing weer voorbij de bewaarde
   offset groeit, verliest zijn nieuwe begin: de pas leest vanaf de oude offset verder. Dat hoort bij de
   offset-aanpak.
-- `prices.toml` kent geen Codex-modellen: Codex-gebruik uit OTel blijft ongeprijsd (geen kosten) tot er
-  prijzen zijn. Claude Code geeft zelf zijn kosten (`reported`).
-- De Codex-attribuutnamen en `SemconvVersion = "1.37.0"` komen uit met de hand geschreven fixtures; de
-  eerste echte collector-bestanden bevestigen de vorm.
+- `prices.toml` kent van de Codex-modellen alleen `gpt-6.3-astra`. Gebruik van een ander model, ook een
+  eigen `model` in de `config.toml` van de reviewer, blijft ongeprijsd (geen kosten). Claude Code geeft
+  zelf zijn kosten (`reported`).
+- Eén ongeprijsde reviewrij maakt de kosten van het hele traject onbekend (`finishCost`,
+  `internal/telemetry/report/load.go`), ook als al het andere werk een bedrag heeft: een deelsom mag niet
+  als totaal verschijnen. Dat gebeurt bij een eigen `model` en bij een oude `config.toml`:
+  `review-run` schrijft de standaardconfig alleen als `~/.codex-specreview/config.toml` (of die in
+  `CODEX_SPECREVIEW_HOME`) ontbreekt of leeg is, dus een bestaand bestand met de vroegere standaard
+  `gpt-5.6-sol` blijft staan. Zet daarin `model = "gpt-6.3-astra"`, of verwijder het bestand, dan schrijft
+  de volgende review de huidige standaard. Dat werkt alleen voor nieuwe reviews.
+- De schatting voor `gpt-6.3-astra` gebruikt het standaardtarief: boven 272.000 inputtokens per request is
+  ze te laag. Codex meldt geschreven cachetokens zonder bewaartijd; ze tellen tegen het tarief van 30
+  minuten, dus bij een bewaartijd van 12 uur is de schatting ook te laag.
+- De keten is op 2027-01-02 één keer live gevolgd: een echte review met Codex 0.180.0 via `review-run`
+  en de collector gaf een geprijsde `plan_review`-rij. De tests gebruiken een nep-`codex` en fixtures.
+- De Codex-namen (`service.name` `codex_exec`, de `*_token_count`-attributen, alleen
+  `observedTimeUnixNano`) zijn die van Codex 0.180.0. Een andere Codex-versie kan ze wijzigen; een
+  `response.completed` zonder een bekende tokennaam wordt dan stil overgeslagen.
+- `SemconvVersion = "1.37.0"` komt uit met de hand geschreven fixtures; de eerste echte
+  collector-bestanden bevestigen de vorm.
 - Een `host.toml` die niet parset geeft in de OTel-pas geen regel (de plek waar hij gelezen wordt meldt
   het); een relatieve `otel_dir` geeft een regel `otel: unknown`. Omdat `LoadTelemetry` dan als geheel
   faalt, meldt `tick` die fout met het voorvoegsel `version change:` (`lighthouse: version change:

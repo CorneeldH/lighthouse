@@ -37,7 +37,11 @@ func (r *Reader) Components(ctx context.Context, f Filter) (ComponentsReport, er
 	if len(d.Missing) > 0 {
 		return ComponentsReport{Blocks: []Block{}, Options: options(d)}, nil
 	}
-	return Components(d, f), nil
+	rep := Components(d, f)
+	if rep.Validation, err = validationStates(ctx, r.db, validationRepos(rep.Options.Repos, f)); err != nil {
+		return ComponentsReport{}, err
+	}
+	return rep, nil
 }
 
 // Timeline builds the weekly timeline under f.

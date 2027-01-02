@@ -15,6 +15,9 @@ const skillMarker = "Base directory for this skill:"
 var (
 	commandName = regexp.MustCompile(`<command-name>\s*/?([^<\s]+)\s*</command-name>`)
 	spVersion   = regexp.MustCompile(`/superpowers/([^/]+)/skills/`)
+	// skillName is what a skill may be called. Only such a name is kept, so transcript text
+	// never ends up as a skill.
+	skillName = regexp.MustCompile(`^[A-Za-z0-9._:-]+$`)
 )
 
 type blockJSON struct {
@@ -45,14 +48,15 @@ func contentBlocks(raw json.RawMessage) []blockJSON {
 }
 
 // skillOf records skill names announced by a command tag or a Skill tool use,
-// and returns the load when the line carries skill text.
-func (r *builder) skillOf(typ string, content json.RawMessage) *reading.SkillLoad {
+// and returns the load when the line carries skill text: a meta user line with a text block that
+// starts with the marker. A line that only quotes the marker is no load.
+func (r *builder) skillOf(typ string, isMeta bool, content json.RawMessage) *reading.SkillLoad {
 	var load *reading.SkillLoad
 	for _, b := range contentBlocks(content) {
 		switch {
 		case typ == "assistant" && b.Type == "tool_use" && b.Name == "Skill" && b.Input.Skill != "":
 			r.announce(strings.TrimPrefix(b.Input.Skill, "/"))
-		case typ == "user" && b.Type == "text" && strings.Contains(b.Text, skillMarker):
+		case typ == "user" && isMeta && b.Type == "text" && strings.HasPrefix(b.Text, skillMarker):
 			load = r.loadOf(b.Text)
 		case typ == "user" && b.Type == "text":
 			if m := commandName.FindStringSubmatch(b.Text); m != nil {
@@ -65,6 +69,9 @@ func (r *builder) skillOf(typ string, content json.RawMessage) *reading.SkillLoa
 
 // announce queues a skill name once; the queue is per file.
 func (r *builder) announce(name string) {
+	if !skillName.MatchString(name) {
+		return
+	}
 	for _, p := range r.pending {
 		if p == name {
 			return
@@ -73,18 +80,17 @@ func (r *builder) announce(name string) {
 	r.pending = append(r.pending, name)
 }
 
+// loadOf reads the load of a skill text, which starts with the marker; nil when the last element
+// of the base directory is no skill name.
 func (r *builder) loadOf(text string) *reading.SkillLoad {
-	i := strings.Index(text, skillMarker)
-	lineEnd := strings.IndexByte(text[i:], '\n')
-	base := text[i+len(skillMarker):]
-	if lineEnd >= 0 {
-		base = text[i+len(skillMarker) : i+lineEnd]
-	}
+	base, _, _ := strings.Cut(text[len(skillMarker):], "\n")
 	base = strings.TrimSpace(base)
 	name := ""
-	slash := strings.LastIndexByte(base, '/')
-	if slash >= 0 {
+	if slash := strings.LastIndexAny(base, `/\`); slash >= 0 {
 		name = base[slash+1:]
+	}
+	if !skillName.MatchString(name) {
+		return nil
 	}
 	m := spVersion.FindStringSubmatch(base)
 	// Pair strictly: an announced name counts only when its part after ':' is the

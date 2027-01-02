@@ -11,7 +11,6 @@ import (
 
 	"github.com/CorneeldH/lighthouse/internal/forge"
 	"github.com/CorneeldH/lighthouse/internal/forge/forgetest"
-	"github.com/CorneeldH/lighthouse/internal/issuestate"
 	"github.com/CorneeldH/lighthouse/internal/protocol"
 	"github.com/CorneeldH/lighthouse/internal/repoconfig"
 	"github.com/CorneeldH/lighthouse/internal/waitdate"
@@ -344,7 +343,7 @@ func TestRestoreFailureGivesRecoveryHint(t *testing.T) {
 	f.labels[1] = []string{labelExternal}
 	f.failAdd = true
 	f.add(1, userAdmin, marker(waitdate.FormUntil, "2027-01-13"))
-	f.add(1, userBot, issuestate.PendingMarker())
+	f.add(1, userBot, legacyPendingMarker)
 	lines, failed := run(f, day(14, 9, 0))
 	if !failed || len(lines) != 1 || !strings.Contains(lines[0], "lighthouse state restore 1") {
 		t.Errorf("lines %v failed %v", lines, failed)
@@ -355,7 +354,7 @@ func TestRestoreSuccessSaysSo(t *testing.T) {
 	f := newForge()
 	f.labels[1] = []string{labelExternal}
 	f.add(1, userAdmin, marker(waitdate.FormUntil, "2027-01-13"))
-	f.add(1, userBot, issuestate.PendingMarker())
+	f.add(1, userBot, legacyPendingMarker)
 	lines, failed := run(f, day(14, 9, 0))
 	if failed || len(lines) != 1 || !strings.Contains(lines[0], "needs_action terug") || !slices.Contains(f.labels[1], labelAction) {
 		t.Errorf("lines %v failed %v labels %v", lines, failed, f.labels[1])
@@ -442,8 +441,11 @@ func TestTransientRestoreFailureStillFails(t *testing.T) {
 	f.labels[1] = []string{labelExternal}
 	f.failAdd, f.addErr = true, transientErr(t)
 	f.add(1, userAdmin, marker(waitdate.FormUntil, "2027-01-13"))
-	f.add(1, userBot, issuestate.PendingMarker())
+	f.add(1, userBot, legacyPendingMarker)
 	if lines, failed := run(f, day(14, 9, 0)); !failed || len(lines) != 1 {
 		t.Errorf("lines %v failed %v; want one failed line", lines, failed)
 	}
 }
+
+// legacyPendingMarker is the marker comment older versions wrote when a block replaced needs_action.
+const legacyPendingMarker = `<!-- lighthouse: {"kind":"pending_action","key":"needs_action"} -->` + "\nDe handeling blijft bewaard; needs_action komt terug zodra de blokkade weg is."

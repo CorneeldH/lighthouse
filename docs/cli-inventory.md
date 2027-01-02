@@ -66,6 +66,7 @@ Generated from the cobra tree by `TestCLIInventory`; do not edit by hand. Each c
 | `direction` | no | group | group | group | group |
 | `direction check` | no | flag | yes | yes | none |
 | `direction refs` | no | flag | yes | yes | none |
+| `direction show` | no | flag | yes | yes | none |
 | `evidence` | no | a parent command: without a subcommand it only reports a usage error | a parent command: the examples belong to its subcommands | yes | none |
 | `evidence check` | no | flag | yes | yes | none |
 | `evidence publish` | no | it writes files or forge state and prints one confirmation line; the exit code is the result | yes | yes | none |
@@ -199,6 +200,10 @@ Generated from the cobra tree by `TestCLIInventory`; do not edit by hand. Each c
 | `telemetry components` | no | default | yes | yes | none |
 | `telemetry coverage` | no | default | yes | yes | none |
 | `telemetry mutation` | no | flag | yes | yes | none |
+| `telemetry recovery` | no | group | group | group | group |
+| `telemetry recovery label` | no | an interactive session: a human judges each PR at a terminal | yes | yes | prompt |
+| `telemetry recovery report` | no | flag | yes | yes | none |
+| `telemetry recovery sample` | no | it stores the sample in lighthouse.db and prints one line of counts | yes | yes | none |
 | `telemetry scope` | no | flag | yes | yes | none |
 | `telemetry timeline` | no | default | yes | yes | none |
 | `telemetry trajectories` | no | default | yes | yes | none |

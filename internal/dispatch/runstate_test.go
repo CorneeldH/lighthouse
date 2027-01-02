@@ -26,6 +26,7 @@ func writeFile(t *testing.T, path, body string) {
 }
 
 func TestReadPermission(t *testing.T) {
+	t.Parallel()
 	note := func(dir string) string { return filepath.Join(dir, "runs", runSession, "permission.json") }
 
 	t.Run("the note of the hook", func(t *testing.T) {
@@ -83,6 +84,7 @@ func TestReadPermission(t *testing.T) {
 }
 
 func TestDurationText(t *testing.T) {
+	t.Parallel()
 	var in struct {
 		MaxWait Duration `json:"max_wait"`
 	}
@@ -111,6 +113,7 @@ func TestDurationText(t *testing.T) {
 }
 
 func TestBoundariesActivity(t *testing.T) {
+	t.Parallel()
 	d := hostconfig.Dispatch{MaxRuntime: 8 * time.Hour, MaxWait: time.Hour}
 	started := time.Date(2026, 10, 31, 8, 0, 0, 0, time.UTC)
 	now := time.Date(2026, 10, 31, 12, 0, 0, 0, time.UTC)
@@ -151,6 +154,7 @@ func TestBoundariesActivity(t *testing.T) {
 
 // Red when ParsePermission drops resolved_path, the path the hook resolved for the permission floor.
 func TestParsePermissionReadsResolvedPath(t *testing.T) {
+	t.Parallel()
 	got, err := ParsePermission([]byte(`{"version": 1, "at": "2026-10-24T09:05:01Z", "tool": "Edit", ` +
 		`"path": "/w/link/a.go", "resolved_path": "/real/a.go", "worktree": "/w", "resolved_worktree": "/real"}`))
 	if err != nil || got == nil || got.ResolvedPath != "/real/a.go" || got.ResolvedWorktree != "/real" {
@@ -161,6 +165,7 @@ func TestParsePermissionReadsResolvedPath(t *testing.T) {
 // ParsePermission reads the bytes of a note as ReadPermission reads the file: the same
 // permission, and an error for a note ReadPermission refuses.
 func TestParsePermissionSameAsReadPermission(t *testing.T) {
+	t.Parallel()
 	const good = `{"version": 1, "at": "2026-10-24T09:05:01Z", "tool": "Write", "path": "/tmp/x", "thread": "agent-a"}`
 	got, err := ParsePermission([]byte(good))
 	want := Permission{At: time.Date(2026, 10, 24, 9, 5, 1, 0, time.UTC), Tool: "Write", Path: "/tmp/x", Thread: "agent-a"}

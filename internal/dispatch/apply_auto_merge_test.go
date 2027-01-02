@@ -98,6 +98,7 @@ func noAuto(t *testing.T, what string, in Input) {
 // nothing, even under a trusted yes: the setting read after the fetch is the gate, not the list the
 // precheck collected. Red when a kind without an entry defaults to a Question or a merge.
 func TestAutoPRNoSettingNoMerge(t *testing.T) {
+	t.Parallel()
 	pr := autoGreen(autoDepBot, autoDepRef)
 	noAuto(t, "no deciders", autoInput(pr, nil))
 	noAuto(t, "no deciders, answered yes", autoInput(pr, nil, autoQuestion(autoHead), autoReply("ja")))
@@ -109,6 +110,7 @@ func TestAutoPRNoSettingNoMerge(t *testing.T) {
 // the Decision on the PR and stores it, after which the head is spent. Red when the Question or
 // the merge loses its head, the yes is not read, or a stored decision is asked again.
 func TestAutoPRHumanAsksThenMergesOnSeenHead(t *testing.T) {
+	t.Parallel()
 	pr := autoGreen(autoDepBot, autoDepRef)
 	human := autoKind(decision.KindDependabot, decision.KindHuman)
 	q := onlyAuto(t, autoInput(pr, human))
@@ -143,6 +145,7 @@ func TestAutoPRHumanAsksThenMergesOnSeenHead(t *testing.T) {
 // whose head moved since Decide. Red when the answer's head is not compared with the head now, or
 // apply merges (or posts) without measuring.
 func TestAutoPRHeadMovedNewDecision(t *testing.T) {
+	t.Parallel()
 	pr := autoGreen(autoDepBot, autoDepRef)
 	pr.HeadSHA = autoMoved
 	a := onlyAuto(t, autoInput(pr, autoKind(decision.KindDependabot, decision.KindHuman), autoQuestion(autoHead), autoReply("ja")))
@@ -164,6 +167,7 @@ func TestAutoPRHeadMovedNewDecision(t *testing.T) {
 // A PR from a fork never reaches the decision point, whatever its author, branch and settings.
 // Red when the fork check is dropped from the classification.
 func TestAutoPRForkNeverDecided(t *testing.T) {
+	t.Parallel()
 	pr := autoGreen(autoDepBot, autoDepRef)
 	pr.CrossRepo = true
 	for _, d := range []decision.DeciderKind{decision.KindRule, decision.KindHuman} {
@@ -175,6 +179,7 @@ func TestAutoPRForkNeverDecided(t *testing.T) {
 // rule yes; red, pending or unmeasured on [merge] ordered_paths, it does not. Red when the rule
 // skips the green check or the order gate, or carries another decider.
 func TestAutoPRRuleMergesGreenRelease(t *testing.T) {
+	t.Parallel()
 	pr := autoGreen(autoCIBot, autoRelRef)
 	rule := autoKind(decision.KindRelease, decision.KindRule)
 	m := onlyAuto(t, autoInput(pr, rule))
@@ -200,6 +205,7 @@ func TestAutoPRRuleMergesGreenRelease(t *testing.T) {
 // changed after the push, and the PR still stands under the operator's name on that branch; nor
 // is a PR the open scheduled run still holds. Red when Decide trusts the collected list alone.
 func TestAutoPRScheduledRunPRNotDecided(t *testing.T) {
+	t.Parallel()
 	pr := autoGreen(autoOperator, autoSchedRef)
 	rule := autoKind(decision.KindScheduled, decision.KindRule)
 	in := autoInput(pr, rule)
@@ -220,6 +226,7 @@ func TestAutoPRScheduledRunPRNotDecided(t *testing.T) {
 // after a human yes on its head; a widening the tick could not measure waits. Red when the rule
 // merges a widening PR.
 func TestAutoPRWideningAsksHuman(t *testing.T) {
+	t.Parallel()
 	pr := autoGreen(autoDepBot, autoDepRef)
 	pr.WidensDecisions = true
 	rule := autoKind(decision.KindDependabot, decision.KindRule)
@@ -238,6 +245,7 @@ func TestAutoPRWideningAsksHuman(t *testing.T) {
 // While [decisions] cannot be read nothing is decided about an automatic PR: no rule merge, no
 // Question, no merge on a human yes. Red when the auto path ignores DecisionsErr.
 func TestAutoPRDecisionsDownPlansNothing(t *testing.T) {
+	t.Parallel()
 	pr := autoGreen(autoDepBot, autoDepRef)
 	for _, d := range []decision.DeciderKind{decision.KindRule, decision.KindHuman} {
 		for _, in := range []Input{autoInput(pr, autoKind(decision.KindDependabot, d)),
@@ -252,6 +260,7 @@ func TestAutoPRDecisionsDownPlansNothing(t *testing.T) {
 // object pr:<n>@<head>, and the same record lands in pr_decisions under the PR's kind. Red when
 // the comment goes to the issue endpoint, or renders another point or object.
 func TestAutoPRDecisionCommentFormat(t *testing.T) {
+	t.Parallel()
 	m := onlyAuto(t, autoInput(autoGreen(autoCIBot, autoRelRef), autoKind(decision.KindRelease, decision.KindRule)))
 	h, af, _ := applyAuto(t, autoHead, m)
 	if len(af.changeBodies) != 1 || len(af.bodies) != 0 {
@@ -271,6 +280,7 @@ func TestAutoPRDecisionCommentFormat(t *testing.T) {
 // A human no records the no on that head (Decision on the PR, pr_decisions) and merges nothing; no
 // fix-pr run starts for a PR that is not the tick's. Red when a no merges or is asked again.
 func TestAutoPRHumanNoRecordsOnly(t *testing.T) {
+	t.Parallel()
 	in := autoInput(autoGreen(autoDepBot, autoDepRef), autoKind(decision.KindDependabot, decision.KindHuman),
 		autoQuestion(autoHead), autoReply("nee"))
 	m := onlyAuto(t, in)
@@ -289,6 +299,7 @@ func TestAutoPRHumanNoRecordsOnly(t *testing.T) {
 // The Question apply posts goes on the PR, and Decide finds it again as the tick's own open
 // Question on that head. Red when the Question goes to the issue endpoint or loses its head.
 func TestAutoPRQuestionPostedOnPR(t *testing.T) {
+	t.Parallel()
 	q := onlyAuto(t, autoInput(autoGreen(autoDepBot, autoDepRef), autoKind(decision.KindDependabot, decision.KindHuman)))
 	_, af, _ := applyAuto(t, autoHead, q)
 	if len(af.changeBodies) != 1 || len(af.bodies) != 0 {
@@ -394,6 +405,7 @@ func applyAutoErr(t *testing.T, h *harness, af *autoForge, a Action, mergeErr er
 // and its merge posts the Decision once. Red when the Decision is posted or the head spent before
 // the merge went through.
 func TestAutoPRYesTransientMergeErrorRetries(t *testing.T) {
+	t.Parallel()
 	m := autoRuleYes(t)
 	h, af := newAutoHarness(t, autoHead)
 	if _, err := applyAutoErr(t, h, af, m, errors.New("status 502")); err == nil || !strings.Contains(err.Error(), "merge: status 502") {
@@ -413,6 +425,7 @@ func TestAutoPRYesTransientMergeErrorRetries(t *testing.T) {
 // A yes whose merge the forge reports as moved (head or base) is a deferral that names both and
 // spends nothing. Red when ErrHeadMoved spends the head or says only "head moved".
 func TestAutoPRYesHeadMovedOnMergeRetries(t *testing.T) {
+	t.Parallel()
 	h, af := newAutoHarness(t, autoHead)
 	res, err := applyAutoErr(t, h, af, autoRuleYes(t), forge.ErrHeadMoved)
 	if err != nil {
@@ -429,6 +442,7 @@ func TestAutoPRYesHeadMovedOnMergeRetries(t *testing.T) {
 // A yes whose merge the forge refuses spends the head, as a refused own merge does: the Decision
 // is posted and stored, and Decide plans nothing more on that head. Red when a refusal is retried.
 func TestAutoPRYesMergeRefusedSpendsHead(t *testing.T) {
+	t.Parallel()
 	h, af := newAutoHarness(t, autoHead)
 	if _, err := applyAutoErr(t, h, af, autoRuleYes(t), &forge.MergeRefused{Message: "Required status check is expected"}); err != nil {
 		t.Fatalf("Apply: %v", err)
@@ -445,6 +459,7 @@ func TestAutoPRYesMergeRefusedSpendsHead(t *testing.T) {
 // A human no takes no [merge] ordered_paths claim: a later PR that touches those paths still
 // merges in the same tick. Red when the no goes through orderGate.
 func TestAutoPRHumanNoTakesNoOrderClaim(t *testing.T) {
+	t.Parallel()
 	no := autoGreen(autoDepBot, autoDepRef)
 	no.OrderTouch = true
 	in := autoInput(no, autoKind(decision.KindDependabot, decision.KindHuman), autoQuestion(autoHead), autoReply("nee"))
@@ -462,6 +477,7 @@ func TestAutoPRHumanNoTakesNoOrderClaim(t *testing.T) {
 // merges it by rule (chore-merge.yml is the merger there); human only asks. Red when release
 // falls back to rule, or a rule on another kind reaches the release PR.
 func TestReleaseKindDefaultHuman(t *testing.T) {
+	t.Parallel()
 	pr := autoGreen(autoCIBot, autoRelRef)
 	noAuto(t, "no setting", autoInput(pr, nil))
 	noAuto(t, "rule on dependabot only", autoInput(pr, autoKind(decision.KindDependabot, decision.KindRule)))
@@ -475,6 +491,7 @@ func TestReleaseKindDefaultHuman(t *testing.T) {
 // refuse it) does not exist as a path here, so a green pins PR only asks a human. Red when pins
 // is treated like the other kinds.
 func TestPinsKindRejectsRule(t *testing.T) {
+	t.Parallel()
 	pr := autoGreen(autoCIBot, "pins/refresh-1")
 	q := onlyAuto(t, autoInput(pr, autoKind(decision.KindPins, decision.KindHuman)))
 	if q.Kind != autoQuestionK || q.AutoKind != decision.KindPins {
@@ -486,6 +503,7 @@ func TestPinsKindRejectsRule(t *testing.T) {
 // Dependabot and scheduled PRs with rule merge when green on the measured head, and not when
 // red. Red when the rule is limited to release or skips the measured-head check.
 func TestDependabotRuleMergesGreen(t *testing.T) {
+	t.Parallel()
 	for name, c := range map[string]struct {
 		kind decision.PRKind
 		pr   forge.PR
@@ -509,6 +527,7 @@ func TestDependabotRuleMergesGreen(t *testing.T) {
 // for widening nor for [merge] ordered_paths: even under rule and green it is never decided, nor is
 // a PR whose head is no commit SHA. Red when ready() drops the branch or SHA check.
 func TestAutoPRUnmeasurableBranchNotDecided(t *testing.T) {
+	t.Parallel()
 	rule := autoKind(decision.KindDependabot, decision.KindRule)
 	noAuto(t, "scoped npm branch", autoInput(autoGreen(autoDepBot, "dependabot/npm_and_yarn/@types/node-20.1.0"), rule))
 	bad := autoGreen(autoDepBot, autoDepRef)

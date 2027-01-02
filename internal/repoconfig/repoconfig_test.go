@@ -9,6 +9,7 @@ import (
 
 	"github.com/CorneeldH/lighthouse/internal/config"
 	"github.com/CorneeldH/lighthouse/internal/levels"
+	"github.com/CorneeldH/lighthouse/internal/protocol"
 	"github.com/CorneeldH/lighthouse/internal/testpath"
 )
 
@@ -1055,5 +1056,29 @@ func TestLoadOrderedPaths(t *testing.T) {
 	r, err = Load(write(t, full+"\n[merge]\nordered_paths = [\"ok\", \"../x\", \"/abs\", \"-flag\"]\n"))
 	if err != nil || r.OrderedPathsErr == nil || !slices.Equal(r.OrderedPaths, []string{"ok"}) {
 		t.Errorf("bad entries: %q, %v, %v", r.OrderedPaths, r.OrderedPathsErr, err)
+	}
+}
+
+// Classification: unit; guards LenientSource reading kind, host and repo of [forge] without
+// validating the rest, and an unreadable file giving the zero Source.
+func TestLenientSource(t *testing.T) {
+	tests := []struct {
+		name string
+		body string
+		want protocol.Source
+	}{
+		{"github default", "[forge]\nrepo = \"o/r\"\n", protocol.Source{Kind: "", Host: "", Repo: "o/r"}},
+		{"gitlab with host", "[forge]\nkind = \"gitlab\"\nhost = \"git.example.org\"\nrepo = \"g/p\"\n[broken]\n", protocol.Source{Kind: "gitlab", Host: "git.example.org", Repo: "g/p"}},
+		{"unreadable", "[forge\nrepo = ", protocol.Source{}},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := LenientSource(write(t, tc.body)); got != tc.want {
+				t.Errorf("LenientSource = %+v, want %+v", got, tc.want)
+			}
+		})
+	}
+	if got := LenientSource(t.TempDir()); got != (protocol.Source{}) {
+		t.Errorf("missing file: %+v", got)
 	}
 }

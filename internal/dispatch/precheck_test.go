@@ -14,6 +14,7 @@ import (
 )
 
 func TestDue(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 10, 31, 12, 0, 0, 0, time.UTC)
 	prev := func(full time.Duration) TickState { return TickState{Fingerprint: "a", FullAt: now.Add(-full)} }
 	tests := []struct {
@@ -44,6 +45,7 @@ func TestDue(t *testing.T) {
 }
 
 func TestBoundaries(t *testing.T) {
+	t.Parallel()
 	d := hostconfig.Dispatch{Night: "21:00-08:00", MaxRuntime: 8 * time.Hour, MaxWait: time.Hour}
 	started := time.Date(2026, 10, 31, 10, 0, 0, 0, time.UTC)
 	open := []runs.OpenRun{{ID: 1, Issue: 1, StartedAt: started}}
@@ -90,6 +92,7 @@ func containsTime(ts []time.Time, w time.Time) bool {
 }
 
 func TestTickStateRoundTrip(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	st, err := store.OpenShared(ctx, filepath.Join(t.TempDir(), "l.db"))
 	if err != nil {
@@ -140,6 +143,7 @@ func TestTickStateRoundTrip(t *testing.T) {
 // SaveTickState leaves them alone: the precheck saves them on its own, also when the tick was
 // not due. Dropping the todo case in LoadTickState turns this red.
 func TestToDoMarksRoundTrip(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	st, err := store.OpenShared(ctx, filepath.Join(t.TempDir(), "l.db"))
 	if err != nil {
@@ -167,6 +171,7 @@ func TestToDoMarksRoundTrip(t *testing.T) {
 }
 
 func TestBoundariesIncludeMarkerReset(t *testing.T) {
+	t.Parallel()
 	d := hostconfig.Dispatch{Night: "21:00-08:00", MaxRuntime: 8 * time.Hour, MaxWait: time.Hour}
 	now := time.Date(2026, 10, 31, 12, 0, 0, 0, time.UTC)
 	reset := time.Date(2026, 10, 31, 15, 30, 0, 0, time.FixedZone("CET", 3600))
@@ -177,6 +182,7 @@ func TestBoundariesIncludeMarkerReset(t *testing.T) {
 }
 
 func TestSaveDeferredReplacesRowsOfRepo(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	st, err := store.OpenShared(ctx, filepath.Join(t.TempDir(), "lh.db"))
 	if err != nil {
@@ -234,6 +240,7 @@ func TestSaveDeferredReplacesRowsOfRepo(t *testing.T) {
 // the default of 30 minutes, also after the pusher marked the push: a pushed row without a PR
 // goes back at that moment (pushedAlone).
 func TestPushRowBoundaryAtTimeout(t *testing.T) {
+	t.Parallel()
 	started := time.Date(2026, 10, 31, 10, 0, 0, 0, time.UTC)
 	now := started.Add(time.Minute)
 	d := hostconfig.Dispatch{MaxRuntime: 8 * time.Hour, MaxWait: time.Hour,
@@ -257,6 +264,7 @@ func TestPushRowBoundaryAtTimeout(t *testing.T) {
 // The idle counts survive a save and a load per repo, an empty map clears them, and the other
 // tick state rows stay: they share kind fingerprint under their own key.
 func TestSaveLoadIdleRoundTrip(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	st, err := store.OpenShared(ctx, filepath.Join(t.TempDir(), "l.db"))
 	if err != nil {

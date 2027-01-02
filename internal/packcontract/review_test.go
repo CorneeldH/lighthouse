@@ -142,8 +142,8 @@ func TestReviewExit6FallsBackInClaudeAndStopsInAgents(t *testing.T) {
 func TestReviewRetryIsInlineCodex(t *testing.T) {
 	cliFlags(t, []string{"review-run"}, "kind", "context")
 	commands := map[string]string{
-		"review-spec": `lighthouse review-run --kind spec <spec> 1 <ATTEMPT>/round-1.json none [max] [--context <direction context>] > <ATTEMPT>/round-1.retry.log 2>&1; echo "exit=$?"`,
-		"review-plan": `lighthouse review-run --kind plan <plan> 1 <ATTEMPT>/round-1.json none [max] --context <spec path> [--context <spec path 2>] [--context <direction context>] > <ATTEMPT>/round-1.retry.log 2>&1; echo "exit=$?"`,
+		"review-spec": `lighthouse review-run --kind spec --issue <issue> <spec> 1 <ATTEMPT>/round-1.json none [max] [--context <direction context>] > <ATTEMPT>/round-1.retry.log 2>&1; echo "exit=$?"`,
+		"review-plan": `lighthouse review-run --kind plan --issue <issue> <plan> 1 <ATTEMPT>/round-1.json none [max] --context <spec path> [--context <spec path 2>] [--context <direction context>] > <ATTEMPT>/round-1.retry.log 2>&1; echo "exit=$?"`,
 	}
 	const phrase = "run the retry from step 5 once"
 	for name, command := range commands {
@@ -521,10 +521,16 @@ func TestReviewSkillCallsTheRunnerWithKindAndVerify(t *testing.T) {
 		k := kind[name]
 		f := flat(body)
 		if variant == "claude" {
-			wantAll(t, f, "lighthouse review-run --kind "+k+" ", "lighthouse review-run --kind "+k+" --verify ")
+			wantAll(t, f, "lighthouse review-run --kind "+k+" --issue <issue> ", "lighthouse review-run --kind "+k+" --verify --issue <issue> ")
 		} else {
 			dir := "--skill-dir .agents/skills/lighthouse-review-" + k
-			wantAll(t, f, "lighthouse review-run --kind "+k+" "+dir, "lighthouse review-run --kind "+k+" --verify "+dir)
+			wantAll(t, f, "lighthouse review-run --kind "+k+" "+dir+" --issue <issue>", "lighthouse review-run --kind "+k+" --verify "+dir+" --issue <issue>")
+		}
+		// Also a call wrapped over lines: every one that names its <spec> or <plan> carries the issue.
+		for _, c := range regexp.MustCompile("lighthouse review-run [^`]*?<"+k+">").FindAllString(f, -1) {
+			if !strings.Contains(c, " --issue <issue> ") {
+				t.Errorf("call without --issue: %s", c)
+			}
 		}
 		calls := reviewRunCall.FindAllStringSubmatch(body, -1)
 		if len(calls) == 0 {

@@ -52,6 +52,7 @@ func openBrakeWith(slots, maxSoftware int) *Brake {
 }
 
 func TestDecideScheduledStartBeforeIssueStart(t *testing.T) {
+	t.Parallel()
 	got := Decide(scheduledInput(openBrakeWith(4, 4)))
 	if want := []Kind{KindScheduledStart, KindStart}; !reflect.DeepEqual(kinds(got), want) {
 		t.Fatalf("kinds = %v, want %v (the scheduled start goes before the P0 issue start)", kinds(got), want)
@@ -72,6 +73,7 @@ func TestDecideScheduledStartBeforeIssueStart(t *testing.T) {
 // One slot: the scheduled start takes it and the issue start defers. Ordering the scheduled
 // start after the issue start, or not counting it as admitted, fails this test.
 func TestDecideScheduledStartTakesASlot(t *testing.T) {
+	t.Parallel()
 	got := Decide(scheduledInput(openBrakeWith(1, 4)))
 	if want := []Kind{KindDefer, KindScheduledStart}; !reflect.DeepEqual(kinds(got), want) {
 		t.Fatalf("kinds = %v, want %v", kinds(got), want)
@@ -83,6 +85,7 @@ func TestDecideScheduledStartTakesASlot(t *testing.T) {
 
 // A software scheduled run counts against max_software: the issue start (software too) defers.
 func TestDecideScheduledStartCountsAsSoftware(t *testing.T) {
+	t.Parallel()
 	got := Decide(scheduledInput(openBrakeWith(4, 1)))
 	if want := []Kind{KindDefer, KindScheduledStart}; !reflect.DeepEqual(kinds(got), want) {
 		t.Fatalf("kinds = %v, want %v", kinds(got), want)
@@ -101,6 +104,7 @@ func TestDecideScheduledStartCountsAsSoftware(t *testing.T) {
 // A scheduled run always goes to this host: a profile on a node changes neither its node nor
 // which slots it takes.
 func TestDecideScheduledStartStaysOnThisHost(t *testing.T) {
+	t.Parallel()
 	in := scheduledInput(openBrakeWith(4, 4))
 	in.ProfileNodes = map[string]string{ProfileSoftware: "node-mac"}
 	in.Brake.InUse = 4
@@ -120,6 +124,7 @@ func TestDecideScheduledStartStaysOnThisHost(t *testing.T) {
 // Every closed brake holds the scheduled start back as a defer that keeps its schedule and slot,
 // and claims nothing; a pause drops it.
 func TestDecideScheduledStartUnderClosedBrake(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name   string
 		brake  func(*Brake)
@@ -153,6 +158,7 @@ func TestDecideScheduledStartUnderClosedBrake(t *testing.T) {
 // The attempt and branch follow the runs of the slot's trigger key: after one retry the start is
 // attempt 2 on its own branch. Runs of other slots or schedules do not count.
 func TestDecideScheduledSecondAttempt(t *testing.T) {
+	t.Parallel()
 	key := "scheduled:codebase-map:" + scheduledSlot
 	retry := runs.Row{ID: 1, Schedule: "codebase-map", Trigger: runs.TriggerScheduled, TriggerKey: key, Attempt: 1, Outcome: runs.Retry}
 	other := runs.Row{ID: 2, Schedule: "codebase-map", Trigger: runs.TriggerScheduled, TriggerKey: "scheduled:codebase-map:20261030T0400", Attempt: 1, Outcome: runs.Retry}
@@ -169,6 +175,7 @@ func TestDecideScheduledSecondAttempt(t *testing.T) {
 // Decide does not trust its caller to have run the planner: an open run of the schedule, or a
 // slot with two attempts, gives no start.
 func TestDecideScheduledNoStartWhenOpenOrSpent(t *testing.T) {
+	t.Parallel()
 	key := "scheduled:codebase-map:" + scheduledSlot
 	open := runs.Row{ID: 1, Schedule: "codebase-map", Trigger: runs.TriggerScheduled, TriggerKey: "scheduled:codebase-map:20261030T0400", Open: true}
 	retry := runs.Row{ID: 2, Schedule: "codebase-map", Trigger: runs.TriggerScheduled, TriggerKey: key, Outcome: runs.Retry}
@@ -260,6 +267,7 @@ func closeAction(o runs.Outcome, reason string, pr int, end, discard bool) Actio
 }
 
 func TestDecideScheduledFinishTable(t *testing.T) {
+	t.Parallel()
 	green := ownPR("OPEN", "MERGEABLE", "SUCCESS")
 	merged := ownPR("MERGED", "", "SUCCESS")
 	merged.MergedAt = scheduledNow.Add(-time.Minute)
@@ -521,6 +529,7 @@ func TestDecideScheduledFinishTable(t *testing.T) {
 // The end of a scheduled run takes no slot: a closing or finishing run goes through any brake,
 // a pause included, and is no start the brake counts.
 func TestDecideScheduledFinishPassesTheBrake(t *testing.T) {
+	t.Parallel()
 	in := finishInput(30*time.Minute, 90*time.Minute)
 	done(&in)
 	in.Brake = &Brake{Paused: true, Slots: 0}

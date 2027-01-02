@@ -58,7 +58,7 @@ func TestTrainOpensPRsWithBotToken(t *testing.T) {
 	mustMatch(t, "pr run", run, `gh pr close`)
 }
 
-// The weekly cut comes from the hourly schedule, not from a closed milestone: a split that still
+// The daily cut comes from the hourly schedule, not from a closed milestone: a split that still
 // waits for a milestone or a `Release: ja` line never cuts on its own. `plan` runs after the cut,
 // also when the cut was skipped, and the jobs behind `plan` must then still run.
 func TestTrainSplitRunsOnScheduleNotOnMilestone(t *testing.T) {
@@ -79,7 +79,7 @@ func TestTrainSplitRunsOnScheduleNotOnMilestone(t *testing.T) {
 }
 
 // A workflow or changelog command that still knows the milestone marker keeps a second way to
-// release next to the weekly train.
+// release next to the daily train.
 func TestTrainHasNoMilestoneMarker(t *testing.T) {
 	files, err := filepath.Glob(filepath.Join(repoRoot(t), "ci", "changelog", "*.go"))
 	if err != nil || len(files) == 0 {
@@ -161,7 +161,7 @@ func TestCIChangelogExemptsOnlyTheBotReleasePR(t *testing.T) {
 // must not look closed by hand, or the next patch PR never opens.
 func TestTrainClosesStalePRsAndMarksItsOwnClose(t *testing.T) {
 	plan := jobOf(t, "release-train.yml", "plan")
-	mustContain(t, "plan job", plan, `--pr-stale "$stale"`, "headRefOid", "release-train:auto-closed")
+	mustContain(t, "plan job", plan, `--pr-stale "$stale"`, `--pr-overtaken "$overtaken"`, "headRefOid", "release-train:auto-closed")
 	pr := jobOf(t, "release-train.yml", "pr")
 	mustContain(t, "pr job", pr, "<!-- release-train:auto-closed -->", "gh pr close")
 	// on a released branch a PR closed by hand counts from the newest commit, not the newest tag
@@ -178,13 +178,13 @@ func TestTrainDoesNotReleaseABlockedBranch(t *testing.T) {
 	}
 }
 
-// The docs name the weekly calver train: no milestone trigger is left, the version shape, the ISO
-// week and the `Breaking:` convention that marks a breaking change in the changelog.
+// The docs name the daily calver train: no milestone trigger is left, the version shape, the UTC
+// day and the `Breaking:` convention that marks a breaking change in the changelog.
 func TestDocsHaveNoMilestoneReleaseTrigger(t *testing.T) {
 	const marker = "Release: " + "ja"
 	releasing := read(t, "docs", "releasing.md")
 	product := read(t, "docs", "architecture", "product.md")
 	mustNotContain(t, "docs/releasing.md", releasing, marker, "merged into it")
 	mustNotContain(t, "docs/architecture/product.md", product, marker)
-	mustContain(t, "docs/releasing.md", releasing, "v0.JJWW.PATCH", "ISO week", "Breaking:")
+	mustContain(t, "docs/releasing.md", releasing, "v0.JJMMDD.PATCH", "UTC day", "Breaking:")
 }

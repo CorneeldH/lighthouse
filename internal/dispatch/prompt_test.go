@@ -10,6 +10,7 @@ import (
 )
 
 func TestFixPRPromptFirstRun(t *testing.T) {
+	t.Parallel()
 	h := func(key string) string { return protocol.Heading(key, "nl") }
 	got := fixPRPrompt("/lighthouse-fix-pr 612", 598, "nl",
 		"reason_merge_failed: Required status check \"test\" is failing", nil)
@@ -21,6 +22,7 @@ func TestFixPRPromptFirstRun(t *testing.T) {
 }
 
 func TestFixPRPromptEarlierRuns(t *testing.T) {
+	t.Parallel()
 	h := func(key string) string { return protocol.Heading(key, "nl") }
 	earlier := []earlierRun{
 		{N: 1, Cause: "reason_pr_red", Outcome: string(runs.Handoff), Reason: "fixpr:612:abc"},
@@ -43,6 +45,7 @@ func TestFixPRPromptEarlierRuns(t *testing.T) {
 }
 
 func TestCauseTextUnknownKey(t *testing.T) {
+	t.Parallel()
 	want := protocol.Heading("prompt_cause_unreadable", "nl")
 	for _, cause := range []string{"reason_bestaat_niet", "", "reason_bestaat_niet: x"} {
 		if got := causeText(cause, "nl"); got != want {
@@ -52,6 +55,7 @@ func TestCauseTextUnknownKey(t *testing.T) {
 }
 
 func TestFixPRPromptFlattensAndCapsArgument(t *testing.T) {
+	t.Parallel()
 	merr := "regel een\n" + strings.Repeat("x", 190) + "\n" + strings.Repeat("y", 200)
 	got := fixPRPrompt("/lighthouse-fix-pr 612", 598, "nl", causeOf("reason_merge_failed", merr), nil)
 	lines := strings.Split(got, "\n")
@@ -68,6 +72,7 @@ func TestFixPRPromptFlattensAndCapsArgument(t *testing.T) {
 }
 
 func TestDecideFixPRPromptAfterStartIssueRun(t *testing.T) {
+	t.Parallel()
 	in := loadInput(t, "settle-green-pr-done")
 	red(&in)
 	start := fixStart(t, Decide(in))
@@ -83,6 +88,7 @@ func TestDecideFixPRPromptAfterStartIssueRun(t *testing.T) {
 }
 
 func TestDecideFixPRPromptCountsClosingRun(t *testing.T) {
+	t.Parallel()
 	in := loadInput(t, "settle-green-pr-done")
 	conflict(&in)
 	row5(&in).Command = "/lighthouse-fix-pr 12"
@@ -106,6 +112,7 @@ func TestDecideFixPRPromptCountsClosingRun(t *testing.T) {
 }
 
 func TestDecideSecondAttemptKeepsCause(t *testing.T) {
+	t.Parallel()
 	row := runs.Row{ID: 9, Issue: 7, Mode: "start", Trigger: triggerFixPR, TriggerKey: "fixpr:12:abc",
 		Command: "/lighthouse-fix-pr 12", Prompt: "p", Branch: "b", Outcome: runs.StartFailed,
 		Cause: "reason_pr_conflict"}

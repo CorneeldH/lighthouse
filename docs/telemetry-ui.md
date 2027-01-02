@@ -4,7 +4,7 @@ Het tabblad *Telemetry* van `lighthouse serve` (`#telemetry`) laat per onderdeel
 wat de telemetrie in `lighthouse.db` erover zegt: helpt een planreview, wat kost een traject, hoe
 vaak moest werk na de merge hersteld worden. Het tabblad leest alleen de database, via een
 readonly-verbinding; het leest geen forge en schrijft niets. De UI-teksten zijn Engels, zoals de
-rest van de UI.
+rest van de UI. De uitzondering is *niet gevalideerd* bij *Recovered*.
 
 ![Het tabblad Telemetry](images/ui-telemetry-light.png)
 
@@ -23,7 +23,8 @@ volle filter geldt voor Components en Trajectories; Timeline en Coverage nemen a
   aandeel `yes` tegen `yes` plus `no`; eronder het aandeel *unknown* over alle oordelen, `not_measurable`
   inbegrepen; de definitie staat in [scores.md](scores.md#de-score-adopted_realized-831)),
   *Cost* (mediaan van de trajectkosten, met `cost_kind`), *Recovered* (aandeel hersteld),
-  *Recovery items* (gemiddeld aantal herstelacties), *Questions* (mediaan, alleen over trajecten
+  *Recovery items* (gemiddeld aantal herstelacties), *Recovery items / 100 lines* (herstelacties
+  per 100 gewijzigde coderegels), *Questions* (mediaan, alleen over trajecten
   met een run of sessie), *Active* en *Human wait* (mediaan in uren; de API levert seconden).
   Found en de twee Adopted-kolommen gelden alleen in een reviewblok; elders staan ze als *n/a*. Kosten en afloop
   tellen alleen over afgeronde trajecten: minstens één herstelmeting en geen met een open venster.
@@ -32,17 +33,32 @@ volle filter geldt voor Components en Trajectories; Timeline en Coverage nemen a
 
   Elk vergelijkingsblok draagt een label: *Observed, not caused* (correlatie: de groepen zijn niet
   door lighthouse ingedeeld) of *Assigned by lighthouse* (elke groep is zuiver ingedeeld en
-  minstens één is een `variant:`). De reviewblokken zeggen onder de tabel dat de reviewkosten niet
-  gemeten zijn. Onder het blok staat hoeveel trajecten buiten de vergelijking vallen en waarom,
+  minstens één is een `variant:`). Een reviewblok zegt onder de tabel dat de reviewkosten niet
+  gemeten zijn zolang geen traject in *with* kosten van dat ketenonderdeel heeft. Onder het blok staat hoeveel trajecten buiten de vergelijking vallen en waarom,
   voor zover het blok dat telt: buiten het cohort bij de reviewblokken, geen of gemengde lane bij
   `lane`, en lopend of zonder herstelmeting bij elk blok. Trajecten zonder model of met meer dan
   één harness staan in geen blok en ook niet in die regel; Coverage telt ze (`no_model`,
-  `harness_mixed`). `task_review`, `final_review` en `test_gate` hebben (nog) geen bron: zij staan
+  `harness_mixed`). Een Codex-sessie die alleen een plan- of specreview is (`review-run`), telt met
+  tokens en kosten mee, maar niet voor harness, model, set-up of toewijzing van het traject: dat is
+  hulp bij het werk, niet het werk zelf. `task_review`, `final_review` en `test_gate` hebben (nog) geen bron: zij staan
   er zonder label, alleen met hun reden. `pr_review` is geen vergelijking: roborev schrijft geen
   `review_runs`-rij, dus geen cohort plaatst een traject met of zonder. Het blok heeft één groep
   `roborev` over de trajecten met bevindingen van `component = 'pr_review'`: het aantal
   bevindingen, de verdeling naar ernst, hoeveel `left_open` of zonder besluit zijn, en Adopted over
   de bevindingen met een besluit. Het blok draagt geen label.
+
+  *Recovery items / 100 lines* telt eerst de herstelacties en de coderegels van de groep op en
+  deelt ze dan. Alleen afgeronde trajecten waarvan elke PR gemeten coderegels heeft, met een som
+  boven 0, tellen mee; `n` is hun aantal.
+
+  Boven de blokken staat per repo (het repofilter geldt) of *Recovered* tegen handlabels getoetst
+  is: `Recovered (<repo>): κ 0.68, <datum>` of `Recovered (<repo>): niet gevalideerd`. Staat er
+  (onder het repofilter) geen repo in de data, dan staat er `Recovered: niet gevalideerd`. Het
+  tabblad leest alleen de steekproef `829`. Definitie, steekproef en grenzen staan in
+  [scores.md](scores.md#de-score-recoveredlabel-829).
+
+  Validatie: niet gevalideerd.
+
 - **Timeline.** Per ISO-week de kosten (staven) en de mensvragen (lijn), en daaronder een tabel met
   per week de afgeronde trajecten en hoeveel daarvan hersteld moesten worden. Een week vóór de
   eerste meting van een reeks is *not measured*, niet 0. De kosten vallen in de week van
@@ -109,10 +125,11 @@ maat over minder dan vijf eenheden staat grijs met *too few* en de eenheid: *tra
 *reviews* bij Found, *decided findings* bij Adopted (besluit) en *adopted findings* bij Adopted (verwerkt). Vast *not measured*
 zijn:
 
-- de **reviewkosten** zijn maar deels gemeten: een interactieve plan- of specreview legt zijn tokens
-  nu apart vast, per ketenonderdeel (zie *Interactieve reviews* hierboven), maar de Codex-review
-  niet. De regel `not measured — review costs are not recorded` in Coverage blijft daarom staan en is voor het
-  interactieve deel verouderd;
+- de **reviewkosten**, maar alleen zolang er niets te meten valt. De regel `review_costs` in Coverage
+  telt de geprijsde `usage`-rijen van Codex-sessies met ketenonderdeel `plan_review` of `spec_review`
+  (de reviews van [`review-run`](telemetry-bronnen.md#stap-3-otel-821)); zonder zo'n rij staat er
+  `review costs: not recorded`. Interactief reviewgebruik van een andere harness telt niet voor die
+  regel, wel voor `review_cost` in de reviewblokken (zie *Interactieve reviews* hierboven);
 - `task_review`: een SDD-ledger komt alleen met een handmatige `review-index --ledger` in de
   database en heeft geen besluit per bevinding;
 - `final_review` en `test_gate`: geen bron in deze milestone; `pr_review` heeft er een (de
@@ -177,7 +194,8 @@ Het tabblad leest vijf endpoints; elk heeft een CLI-tegenhanger (zie [`install.m
 `area`, `model` en `harness`:
 
 - `GET /api/telemetry/components` (alle filterparameters) — de vergelijkingsblokken, met `label`,
-  `label_note` en per maat `value`, `n` en `reason`;
+  `label_note` en per maat `value`, `n` en `reason`, en `validation`: per repo `kappa` (`null` is
+  niet gevalideerd), `date`, `labeled` en `total`;
 - `GET /api/telemetry/timeline?repo=` — de weken en markeringen;
 - `GET /api/telemetry/trajectories` (alle filterparameters plus `component`) — de trajectenlijst;
 - `GET /api/telemetry/trajectories/{id}` — het detail van één traject;

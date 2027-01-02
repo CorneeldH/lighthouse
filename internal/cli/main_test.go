@@ -20,6 +20,7 @@ func TestMain(m *testing.M) {
 	_ = os.Setenv("XDG_STATE_HOME", dir)
 	_ = os.Setenv("LIGHTHOUSE_STATE_DIR", "")                                  // no ambient host limit file
 	_ = os.Setenv("LIGHTHOUSE_HOST_TOML", filepath.Join(dir, "no-host.toml"))  // and no ambient host.toml
+	_ = os.Setenv("LIGHTHOUSE_CONTROLLER_RUN", "")                             // no run lines in a real run dir
 	inspectUI = func() web.Info { return web.Info{Status: web.StatusUnknown} } // no local dist stamp
 	store.FreshFromTemplate = true
 	forge.RetryBackoff = 0 // a read that gets a 502 retries at once
