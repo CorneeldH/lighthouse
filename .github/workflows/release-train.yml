@@ -259,7 +259,7 @@ jobs:
           case "$ACTION" in
             close-release-pr)
               for n in $(gh pr list --repo "$REPO" --base "$BRANCH" --state open --json number,title --jq '.[] | select(.title | test("^chore\\(release\\): v")) | .number'); do
-                gh pr close "$n" --repo "$REPO" --comment "<!-- release-train:auto-closed --> Er is een nieuwe commit op $BRANCH gekomen; deze release-PR is gesloten; zo nodig opent er een nieuwe (bij een rc na de wachttijd van de nieuwe rc, bij een patch meteen). Een oudere branch waarvan een nieuwere week al is uitgebracht krijgt geen nieuwe."
+                gh pr close "$n" --repo "$REPO" --comment "<!-- release-train:auto-closed --> Deze release-PR is gesloten: er is een nieuwe commit op $BRANCH gekomen, of een nieuwere week is al uitgebracht; zo nodig opent er een nieuwe (bij een rc na de wachttijd van de nieuwe rc, bij een patch meteen). Een oudere branch waarvan een nieuwere week al is uitgebracht krijgt geen nieuwe."
               done
               exit 0
               ;;
