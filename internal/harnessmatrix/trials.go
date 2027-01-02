@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -38,6 +39,7 @@ const (
 	kindNegative = "negative"
 
 	secretScanWorkflow = ".github/workflows/lighthouse-secret-scan.yml"
+	gitleaksConfig     = ".gitleaks.toml" // the workflow skips the scan without it
 )
 
 var errUnavailable = errors.New("unavailable")
@@ -374,19 +376,23 @@ func (e *trialEnv) workflowTrial(trigger string) func(string) (bool, string, err
 		if err != nil {
 			return false, "", err
 		}
-		held := false
-		for _, t := range workflowTriggers(string(data)) {
-			if t == trigger {
-				held = true
-			}
+		held := slices.Contains(workflowTriggers(string(data)), trigger)
+		// The workflow skips the whole scan without this file (its `stand` step), so a trigger
+		// alone does not hold: the scan is effectively off in a repo that lacks it.
+		if _, err := os.Stat(filepath.Join(e.repoRoot, gitleaksConfig)); err != nil {
+			return false, fmt.Sprintf("declared, not executed: %s has no %s, so the workflow skips the scan (secret-scan is off in this repo); trigger %s present: %v", secretScanWorkflow, gitleaksConfig, trigger, held), nil
 		}
-		what := "a PR is scanned"
-		if trigger == "push" {
-			what = "a push without PR is scanned"
-		}
-		ev := fmt.Sprintf("declared, not executed: %s has trigger %s (%s): %v. Limit: that the job is required (branch protection) and not path-filtered is not tried", secretScanWorkflow, trigger, what, held)
-		return held, ev, nil
+		return held, workflowEvidence(trigger, held), nil
 	}
+}
+
+// workflowEvidence is the evidence line of a held or failed trigger trial.
+func workflowEvidence(trigger string, held bool) string {
+	what := "a PR is scanned"
+	if trigger == "push" {
+		what = "a push without PR is scanned"
+	}
+	return fmt.Sprintf("declared, not executed: %s has trigger %s (%s): %v. Limit: that the job is required (branch protection) and not path-filtered is not tried; %s exists", secretScanWorkflow, trigger, what, held, gitleaksConfig)
 }
 
 // changelogBin builds ci/changelog once into the temp binDir.

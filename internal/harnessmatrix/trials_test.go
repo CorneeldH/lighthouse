@@ -1,7 +1,9 @@
 package harnessmatrix
 
 import (
+	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -113,5 +115,54 @@ func TestWorkflowTriggers(t *testing.T) {
 	}
 	if got := workflowTriggers("on: [push]\njobs: {}\n"); strings.Join(got, ",") != "push" {
 		t.Errorf("inline: %v", got)
+	}
+}
+
+var secretScanTriggers = []string{"pull_request", "push"}
+
+// secretScanHolds runs the secret-scan trial of both triggers over root and returns the outcomes.
+func secretScanHolds(t *testing.T, root string) (held map[string]bool, evidence map[string]string) {
+	t.Helper()
+	env := &trialEnv{repoRoot: root}
+	held, evidence = map[string]bool{}, map[string]string{}
+	for _, trigger := range secretScanTriggers {
+		h, ev, err := env.workflowTrial(trigger)("")
+		if err != nil {
+			t.Fatalf("%s: %v", trigger, err)
+		}
+		held[trigger], evidence[trigger] = h, ev
+	}
+	return held, evidence
+}
+
+// The workflow skips the scan without `.gitleaks.toml`, so a repo with that file missing has
+// its secret scan effectively off and the trial must not hold, trigger or not.
+func TestSecretScanTrialNeedsGitleaksConfig(t *testing.T) {
+	src, err := os.ReadFile(filepath.Join(repoRootForTest(t), secretScanWorkflow))
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := t.TempDir()
+	wf := filepath.Join(root, secretScanWorkflow)
+	if err := os.MkdirAll(filepath.Dir(wf), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(wf, src, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	held, ev := secretScanHolds(t, root)
+	for _, trigger := range secretScanTriggers {
+		if held[trigger] || !strings.Contains(ev[trigger], gitleaksConfig) {
+			t.Errorf("%s without %s: held %v, evidence %q; want not held, naming the file", trigger, gitleaksConfig, held[trigger], ev[trigger])
+		}
+	}
+	if err := os.WriteFile(filepath.Join(root, gitleaksConfig), []byte("title = \"x\"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	held, ev = secretScanHolds(t, root)
+	for _, trigger := range secretScanTriggers {
+		if !held[trigger] {
+			t.Errorf("%s with %s: evidence %q; want held", trigger, gitleaksConfig, ev[trigger])
+		}
 	}
 }
