@@ -65,6 +65,7 @@ func mergedRow(id int64) runs.Row {
 // the run that gave back, with the return, the cause and the last Handoff in its prompt. Red when
 // the rule is missing from the To do block of rules, or takes another key or comment.
 func TestResumeDecideAgentPlansDecision(t *testing.T) {
+	t.Parallel()
 	in := resumeInput(t)
 	a := only(t, Decide(in))
 	if a.Kind != KindResumeDecide || a.TriggerKey != resumeKey65 || a.Decider != string(decision.KindAgent) ||
@@ -83,6 +84,7 @@ func TestResumeDecideAgentPlansDecision(t *testing.T) {
 // no action, and before the finish (Controller, no label) the finish_investigated sets the label.
 // Red when resumeDecide plans without the agent, or preempts finishInvestigated.
 func TestResumeDecideDefaultHuman(t *testing.T) {
+	t.Parallel()
 	for name, deciders := range map[string]map[string]decision.DeciderKind{
 		"none":  nil,
 		"human": {decision.PointResume: decision.KindHuman},
@@ -112,6 +114,7 @@ func TestResumeDecideDefaultHuman(t *testing.T) {
 // decider, also while the item still carries needs_session. Red when the rule drops the label
 // guard on the Onderzocht.
 func TestResumeDecideNeedsActionNeverReaches(t *testing.T) {
+	t.Parallel()
 	for _, label := range []string{"needs_action", "bogus", ""} {
 		in := resumeInput(t)
 		c := investigated65(&in)
@@ -125,6 +128,7 @@ func TestResumeDecideNeedsActionNeverReaches(t *testing.T) {
 // A Teruggegeven without investigation as the last protocol comment never reaches the decider
 // (AC3), whatever its reason. Red when the rule reads any Returned instead of the own Onderzocht.
 func TestResumeDecideReturnedWithoutInvestigationNeverReaches(t *testing.T) {
+	t.Parallel()
 	for _, key := range []string{"reason_pr_red_ceiling", "reason_pusher_red_ceiling", "reason_repeat_handoff",
 		"reason_investigate_wrote", "reason_not_allowed", "reason_bad_handoff", "reason_pr_closed_unmerged"} {
 		in := resumeInput(t)
@@ -140,6 +144,7 @@ func TestResumeDecideReturnedWithoutInvestigationNeverReaches(t *testing.T) {
 // human answer or a merge after them lets the next one through. Red when the rule skips the
 // ceiling, or resets it on another row.
 func TestResumeDecideCeiling(t *testing.T) {
+	t.Parallel()
 	for name, tc := range map[string]struct {
 		rows []runs.Row
 		want bool
@@ -182,6 +187,7 @@ func unmergedRow(id int64) runs.Row {
 // A row under the resume key of this Onderzocht (the verdict human, or a resume run) spends it:
 // no second decision. Red when the rule drops the spent check.
 func TestResumeDecideSpentKey(t *testing.T) {
+	t.Parallel()
 	in := resumeInput(t)
 	addRows(&in, runs.Row{ID: 7, Issue: 7, SessionID: session5, Mode: modeStart, Trigger: triggerHandoff,
 		TriggerKey: resumeKey65, Command: cmdDecision, StartedAt: onDay(11, 30), Outcome: runs.Question,
@@ -195,6 +201,7 @@ func TestResumeDecideSpentKey(t *testing.T) {
 // With [decisions] unreadable no decision point acts: the issue stays with the human. Red when
 // the rule drops the decisionsDown guard.
 func TestResumeDecideDecisionsDown(t *testing.T) {
+	t.Parallel()
 	in := resumeInput(t)
 	in.Repos[0].DecisionsErr = "bad toml"
 	if got := Decide(in); len(got) != 0 {
@@ -205,6 +212,7 @@ func TestResumeDecideDecisionsDown(t *testing.T) {
 // Every other state of the item keeps the decider away. Red when the rule drops the guard the case
 // names.
 func TestResumeDecideNotPlanned(t *testing.T) {
+	t.Parallel()
 	for name, mutate := range map[string]func(*Input){
 		"open run":       func(in *Input) { in.Repos[0].History[1].Open = true },
 		"closed issue":   func(in *Input) { item7(in).State = "CLOSED" },
@@ -233,6 +241,7 @@ func TestResumeDecideNotPlanned(t *testing.T) {
 // finish_investigated (needs_session), and once apply has set that label and To do, the next tick
 // plans the resume_decide. Red when the rule sits where a To do item never comes (next).
 func TestResumeDecideReachedFromPostFinishState(t *testing.T) {
+	t.Parallel()
 	in := resumeInput(t)
 	item7(&in).Status, item7(&in).Labels = statusController, nil
 	a := only(t, Decide(in))
@@ -252,6 +261,7 @@ var merged12 = []forge.PR{{Number: 12, State: "MERGED", HeadSHA: "abc123"}}
 // Human only for an answer row on a human comment, Merge only for a merge pusher row that merged.
 // Red when a repair, permission, pushed or agent answer counts as Human, or another issue leaks in.
 func TestResumeEvents(t *testing.T) {
+	t.Parallel()
 	agentAnswer := humanAnswerRow(60)
 	agentAnswer.Decision = decision.Decision{Point: decision.PointQuestion, Object: "question:60",
 		Answer: decision.AnswerRecommended, Decider: decision.KindAgent}.JSON()
@@ -288,6 +298,7 @@ func TestResumeEvents(t *testing.T) {
 // row's head, and only for a merge pusher row (command push): a row can close done without a
 // merge (closedIssue, green on a noMerge issue). Red when mergedByPusher trusts the outcome alone.
 func TestResumeEventsMergeNeedsMergedPR(t *testing.T) {
+	t.Parallel()
 	asDecision := mergedRow(64)
 	asDecision.Command = cmdDecision
 	for name, tc := range map[string]struct {
@@ -314,6 +325,7 @@ func TestResumeEventsMergeNeedsMergedPR(t *testing.T) {
 // its row with the Decision, the start fails, and the retry secondAttempt plans writes a second
 // row without it, so the ceiling counts one. Red when a retry inherits the decision.
 func TestResumeEventsStartFailedCountsOnce(t *testing.T) {
+	t.Parallel()
 	h, _ := resumeHarness(t, VerdictResume, nil)
 	ctx := context.Background()
 	if _, err := Apply(ctx, h.env, []Action{resumeDecideAction()}); err != nil {
@@ -340,6 +352,7 @@ func TestResumeEventsStartFailedCountsOnce(t *testing.T) {
 // The decision may start a run, so it takes a slot like a resume: a paused brake drops it, full
 // slots or a closed usage brake defer it. Red when resume_decide is not group 2.
 func TestResumeDecideBrake(t *testing.T) {
+	t.Parallel()
 	for name, tc := range map[string]struct {
 		brake  func(*Brake)
 		prefix string
@@ -377,6 +390,7 @@ func TestResumeDecideBrake(t *testing.T) {
 // The decision is placed where the run that gave the issue back ran (its profile and node), as
 // the run it may start. Red when placement drops resume_decide from the session rule.
 func TestResumeDecidePlacedLikeReturningRun(t *testing.T) {
+	t.Parallel()
 	in := resumeInput(t)
 	in.Repos[0].History[0].Profile, in.Repos[0].History[0].Node = "writing", "node-mac"
 	if a := only(t, Decide(in)); a.Kind != KindResumeDecide || a.Profile != "writing" || a.Node != "node-mac" {
@@ -397,6 +411,7 @@ func machineAnswerRow(id int64) runs.Row {
 // machine answers before and after it, wherever it stands. Red when machineAnswers counts a resume
 // decision or one resets it.
 func TestResumeRowLeavesMachineAnswers(t *testing.T) {
+	t.Parallel()
 	history := []runs.Row{machineAnswerRow(30), humanAnswerRow(31), machineAnswerRow(32)}
 	for name, rows := range map[string][]runs.Row{
 		"before":  {resumeRow(40), history[0], history[1], history[2]},
@@ -414,6 +429,7 @@ func TestResumeRowLeavesMachineAnswers(t *testing.T) {
 // nor clears one, before the runs or as the last row (on the branch of the work, as apply writes
 // it). Red when a trigger resume row counts or resets in the guard.
 func TestResumeRowLeavesRepeatGuard(t *testing.T) {
+	t.Parallel()
 	for name, tc := range map[string]struct {
 		mutate func(*Input)
 		repeat bool
@@ -449,4 +465,18 @@ func withRowAt(in Input, row runs.Row, at int) Input {
 	repos[0].History = slices.Insert(slices.Clone(repos[0].History), at, row)
 	in.Repos = repos
 	return in
+}
+
+// A needs_action next to a block label (#1298) is still held by a human: the tick plans nothing
+// for the issue, and heldForSession stays false with needs_action present. Red when the
+// controller picks the item up because the block label sits beside needs_action.
+func TestNeedsActionWithBlockIsNotPickedUp(t *testing.T) {
+	for _, block := range []string{"blocked_issue", "blocked_external"} {
+		in := resumeInput(t)
+		it := item7(&in)
+		it.Labels = append(it.Labels, "needs_action", block)
+		if got := Decide(in); len(got) != 0 {
+			t.Errorf("%s: got %+v, want no action", block, got)
+		}
+	}
 }

@@ -157,11 +157,11 @@ De SPA leidt deze begrippen af in `web/src/lib/priorities/derive.ts`; de server 
   `Controller` of een plek in de wachtrij `waiting` van de tick (geparkeerd achter een ander
   issue of een PR); op de andere toestanden nooit. Een blokkade (label
   `blocked_issue` of `blocked_external`, of een open blocker) is geen toestand maar een vlag
-  (`blocked`): het kruis over de vorm. Een gesloten issue is nooit geblokkeerd, en *needs action*
-  (open vraag of label) evenmin: die toestand is de overdracht aan een mens. De labels
-  `needs_action` en `blocked_*` staan nooit samen op een issue (zie
-  [developer/labels.md](developer/labels.md), *3- — de blokkade*); een open blocker naast
-  `needs_action` mag wel. De
+  (`blocked`): het kruis over de vorm. Een gesloten issue is nooit geblokkeerd. Bij *needs action*
+  telt alleen een blokkadelabel: een open blocker alleen zet geen `blocked`, want die stap kan nu
+  gezet worden. De labels `needs_action` en `blocked_*` mogen naast elkaar staan (zie
+  [developer/labels.md](developer/labels.md), *3- — de blokkade*): dan is de eerste stap van een
+  mens terwijl het issue wacht, en draagt het blokje het blokkadeteken. De
   milestone-balk groepeert de blokjes per toestand, van links naar rechts: done, needs action,
   active, to do (eerst zonder kruis), needs session. Binnen een groep staat eerst wat het minst diep
   in een keten van blokkades zit, dan op repo (telt alleen in de Backlog, die repo's kan mengen) en
@@ -210,7 +210,7 @@ De SPA leidt deze begrippen af in `web/src/lib/priorities/derive.ts`; de server 
   In het donkere thema is het witte vlak gebroken wit met een donker cijfer: daar is een mens aan
   zet. De pil en de stip gebruiken in beide thema's de lichte waarde van de milestonekleur, met
   20% zwart erdoor, zodat het witte cijfer 4,5:1 haalt (UI-05). Een blokkade zijn twee strepen (vectorlijnen die in elk blok glad blijven) over de vorm heen,
-  op *to do*, *active* en *needs session*, en elke kant heeft één betekenis: `> ` links voor een
+  op *to do*, *active*, *needs session* en een *needs action* met een blokkadelabel, en elke kant heeft één betekenis: `> ` links voor een
   blokkade door een issue (`blocked_issue`, lost vanzelf op), ` <` rechts voor een externe blokkade
   (`blocked_external`, lost niet vanzelf op), beide als een issue allebei heeft. Elke helft loopt
   vanuit de hoeken naar het midden en komt vlak naast het nummer samen; zonder nummer ontmoeten ze
@@ -220,8 +220,8 @@ De SPA leidt deze begrippen af in `web/src/lib/priorities/derive.ts`; de server 
   14 px) vervangt het de strepen. De kolom buiten de milestone wordt alleen breder als een getoonde
   blokkade van buiten zelf geblokkeerd is. Heeft een issue
   ook een blokkade door een issue, dan staan beide helften (`> <`) en geen klokje.
-  *Needs action* krijgt nooit een teken: een blokkade telt daar niet mee, want
-  *needs action* is nooit `blocked` (zie *Toestand van een issue*); die stap kan nu gezet worden. Een blokje links van de balk (een blokkade van buiten de milestone) houdt
+  *Needs action* krijgt het teken alleen bij een blokkadelabel naast `needs_action`; een open blocker
+  alleen telt daar niet mee (zie *Toestand van een issue*), want die stap kan nu gezet worden. Een blokje links van de balk (een blokkade van buiten de milestone) houdt
   een rand in de kleur van zijn eigen milestone in plaats van de dunne rand. Een *to do*- of
   *active*-blokje dat bij de controller ligt, krijgt een rand van 2 px in `on-surface`; een blokje
   links van de balk houdt zijn eigen rand en draagt het merkteken dan nergens, ook niet in tooltip
@@ -248,7 +248,7 @@ De SPA leidt deze begrippen af in `web/src/lib/priorities/derive.ts`; de server 
   blokkade ernaast, *blocked external* op elk issue dat de rechterhelft toont, ook met een datum,
   *dated* alleen op een externe blokkade met een wachtdatum, en *with controller* op een issue dat
   bij de controller ligt. Een losse klik op alle blokkades samen bestaat niet meer. Een
-  *needs action* is nooit `blocked`, toont geen teken en licht dus bij geen van de drie op. Er is één
+  *needs action* zonder blokkadelabel toont geen teken en licht dus bij geen van de drie op; met een blokkadelabel doet ze mee zoals elk geblokkeerd blokje. Er is één
   keuze tegelijk. Een andere vorm vervangt haar; dezelfde vorm of Escape zet haar uit. Een open
   filtermenu of een opgelichte keten in de graaf neemt Escape eerst. De keuze blijft staan bij het
   wisselen van weergave, ook via Status, en wordt niet bewaard: na herladen is ze weg. In de graaf blijft een lijn staan

@@ -133,3 +133,48 @@ export function MultiFilter({ label, options, selected, onToggle, onSelectAll, o
     </Labeled>
   )
 }
+
+// A single choice of a few options: a filled `primary` segment in an outlined track. Written out in
+// full for Tailwind (UI-11: hover, selected and focus-visible come from the global ring).
+function segmentClass(on: boolean): string {
+  return on
+    ? 'min-h-6 rounded-full bg-primary px-3 py-0.5 text-xs font-semibold text-on-primary pointer-coarse:min-h-11 pointer-coarse:min-w-11'
+    : 'min-h-6 rounded-full px-3 py-0.5 text-xs font-medium text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface pointer-coarse:min-h-11 pointer-coarse:min-w-11'
+}
+
+export function Segments<T extends string>({
+  label,
+  options,
+  value,
+  onChange,
+}: {
+  label: string
+  options: Array<{ id: T; label: string; name?: string }>
+  value: T
+  onChange: (v: T) => void
+}): JSX.Element {
+  return (
+    <Labeled label={label}>
+      {(id) => (
+        <div role="group" aria-labelledby={id} className="inline-flex flex-wrap gap-0.5 rounded-full border border-outline p-0.5">
+          {options.map((o) => {
+            const on = o.id === value
+            return (
+              <button
+                key={o.id}
+                type="button"
+                aria-pressed={on}
+                aria-label={o.name}
+                title={o.name}
+                className={segmentClass(on)}
+                onClick={() => onChange(o.id)}
+              >
+                {o.label}
+              </button>
+            )
+          })}
+        </div>
+      )}
+    </Labeled>
+  )
+}

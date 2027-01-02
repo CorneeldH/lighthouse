@@ -68,6 +68,7 @@ func only(t *testing.T, got []Action) Action {
 // misroutes the merge Question (reason_answer_no_session), when the yes starts the pusher under
 // merge:<pr>:<head> or unapproved, or when the Decision or its human decider is missing.
 func TestMergeQuestionYesStartsApprovedMergeRow(t *testing.T) {
+	t.Parallel()
 	a := only(t, Decide(mergeQuestionInput(t, "ja")))
 	want := Action{Kind: KindPush, Attempt: 1, Trigger: triggerDecision, TriggerKey: decisionKey12, PR: 12,
 		HeadSHA: "abc123", Branch: "issue-7-bouw-de-keten", Command: cmdPush, Approved: true,
@@ -87,6 +88,7 @@ func TestMergeQuestionYesStartsApprovedMergeRow(t *testing.T) {
 // (TestMergeQuestionYesOnMovedHeadOpensDecisionRow) is no push. Red when answerDecision starts the
 // merge pusher on the PR's number alone, ignoring the head the Question asked about.
 func TestMergeQuestionYesOnMovedHeadDoesNotMerge(t *testing.T) {
+	t.Parallel()
 	in := mergeQuestionInput(t, "ja")
 	pr12(&in).HeadSHA = "def456"
 	for _, a := range Decide(in) {
@@ -101,6 +103,7 @@ func TestMergeQuestionYesOnMovedHeadDoesNotMerge(t *testing.T) {
 // reason as its cause and the no as its Decision. Red when the no gives the issue back, resumes,
 // or starts without the reason or the Decision.
 func TestMergeQuestionNoStartsFixPR(t *testing.T) {
+	t.Parallel()
 	a := only(t, Decide(mergeQuestionInput(t, mergeNoAnswer)))
 	want := Action{Kind: KindStart, Trigger: triggerFixPR, TriggerKey: "fixpr:12:abc123", Command: "/lighthouse-fix-pr 12",
 		Branch: "issue-7-bouw-de-keten", Reason: "reason_decision_no", ReasonArg: mergeNoReason,
@@ -119,6 +122,7 @@ func TestMergeQuestionNoStartsFixPR(t *testing.T) {
 // human reason, as fixPR does for a spent key, still carrying the no. Red when the spent key starts
 // nothing (silence) or a second fix-pr run.
 func TestMergeQuestionNoSpentFixKeyReturns(t *testing.T) {
+	t.Parallel()
 	in := mergeQuestionInput(t, mergeNoAnswer)
 	addRows(&in, fixRows("fixpr:12:abc123")...)
 	got := Decide(in)
@@ -133,6 +137,7 @@ func TestMergeQuestionNoSpentFixKeyReturns(t *testing.T) {
 // At maxFixPRRuns fix-pr runs on the PR a no gives the issue back with the ceiling reason, also
 // when the asked head has no fix-pr run yet. Red when decisionNoFix skips the ceiling.
 func TestMergeQuestionNoCeiling(t *testing.T) {
+	t.Parallel()
 	in := mergeQuestionInput(t, mergeNoAnswer)
 	addRows(&in, fixRows("fixpr:12:a1", "fixpr:12:a2", "fixpr:12:a3")...)
 	if s := summary(Decide(in)); !reflect.DeepEqual(s, []string{"return:reason_decision_no_ceiling:" + mergeNoReason}) {
@@ -143,6 +148,7 @@ func TestMergeQuestionNoCeiling(t *testing.T) {
 // The action of a yes or a no carries no CommentID: apply puts no 🚀 on the answer, so the first
 // answer stays the first answersTo reads. Red when answerDecision sets CommentID to the answer.
 func TestDecisionAnswerCarriesNoCommentID(t *testing.T) {
+	t.Parallel()
 	for _, answer := range []string{"ja", mergeNoAnswer} {
 		if a := only(t, Decide(mergeQuestionInput(t, answer))); a.CommentID != 0 {
 			t.Errorf("%q: CommentID = %d, want 0", answer, a.CommentID)
@@ -154,6 +160,7 @@ func TestDecisionAnswerCarriesNoCommentID(t *testing.T) {
 // decision key nothing new follows. Red when answerDecision reads the last answer (the no would
 // start a fix-pr run) or ignores the spent decision key (a second merge row).
 func TestMergeQuestionSecondAnswerActsOnce(t *testing.T) {
+	t.Parallel()
 	for _, answers := range [][]string{{"ja", mergeNoAnswer}, {"ja", "ja"}} {
 		in := mergeQuestionInput(t, answers...)
 		in.Repos[0].History = append(in.Repos[0].History, failedPush(7, decisionKey12, onDay(11, 31)))
@@ -171,6 +178,7 @@ func TestMergeQuestionSecondAnswerActsOnce(t *testing.T) {
 // A merge Question that carries a session by mistake still goes to answerDecision: never a
 // resume of that session. Red when answer() tests the session branch before the merge Question.
 func TestMergeQuestionNeverResumes(t *testing.T) {
+	t.Parallel()
 	in := mergeQuestionInput(t, "ja")
 	q := &item7(&in).Comments[1]
 	q.Body = mergeQuestionBody(decision.PointWorkflowMerge, "\n\n<sub>session "+pushSession+"</sub>")
@@ -183,6 +191,7 @@ func TestMergeQuestionNeverResumes(t *testing.T) {
 // return, no resume, the Question stays open. Red when answer() lets such a Question reach the
 // session branch (a resume or reason_answer_no_session) or answerDecision acts on it.
 func TestDecisionsQuestionUnreadableAnswerDoesNothing(t *testing.T) {
+	t.Parallel()
 	for _, point := range []string{decision.PointWorkflowMerge, decision.PointDecisionsChange} {
 		for _, answer := range []string{"misschien", "ok"} {
 			for _, footer := range []string{"", "\n\n<sub>session " + pushSession + "</sub>"} {
@@ -200,6 +209,7 @@ func TestDecisionsQuestionUnreadableAnswerDoesNothing(t *testing.T) {
 // pr@head) acts on nothing and gives the issue back once. Red when answerDecision trusts the
 // Question's fields without the asking row.
 func TestMergeQuestionWithoutAskingRowReturns(t *testing.T) {
+	t.Parallel()
 	for _, mutate := range []func(*runs.Row){
 		func(r *runs.Row) { r.Decision = "" },
 		func(r *runs.Row) {
@@ -220,6 +230,7 @@ func TestMergeQuestionWithoutAskingRowReturns(t *testing.T) {
 // reason_pusher_off, as pushAgain does for a decision key. Red when the yes starts the pusher
 // regardless.
 func TestMergeQuestionYesPusherOffReturns(t *testing.T) {
+	t.Parallel()
 	in := mergeQuestionInput(t, "ja")
 	in.Repos[0].WorkflowPush = false
 	if s := summary(Decide(in)); !reflect.DeepEqual(s, []string{"return:reason_pusher_off:"}) {
@@ -230,6 +241,7 @@ func TestMergeQuestionYesPusherOffReturns(t *testing.T) {
 // A no to a PR that is no longer open starts no fix-pr run: the issue goes back with the human
 // reason. Red when decisionNoFix starts fix-pr on a merged or closed PR.
 func TestMergeQuestionNoOnClosedPRReturns(t *testing.T) {
+	t.Parallel()
 	in := mergeQuestionInput(t, mergeNoAnswer)
 	pr12(&in).State = "CLOSED"
 	got := Decide(in)
@@ -243,6 +255,7 @@ func TestMergeQuestionNoOnClosedPRReturns(t *testing.T) {
 // answered, so a later move of the head starts no second run for the same no. Red when
 // decisionNoFix keys the start on the PR's current head.
 func TestMergeQuestionNoOnMovedHeadKeysAskedHead(t *testing.T) {
+	t.Parallel()
 	in := mergeQuestionInput(t, mergeNoAnswer)
 	pr12(&in).HeadSHA = "def456"
 	if a := only(t, Decide(in)); a.Kind != KindStart || a.TriggerKey != "fixpr:12:abc123" {
@@ -253,6 +266,7 @@ func TestMergeQuestionNoOnMovedHeadKeysAskedHead(t *testing.T) {
 // The Returned of a human no goes back to the human, never to an investigation run: a human
 // decided it. Red when reason_decision_no or reason_decision_no_ceiling leaves notInvestigated.
 func TestDecisionNoReturnAwaitsNoInvestigation(t *testing.T) {
+	t.Parallel()
 	for _, keys := range [][]string{{"fixpr:12:abc123"}, {"fixpr:12:a1", "fixpr:12:a2", "fixpr:12:a3"}} {
 		in := mergeQuestionInput(t, mergeNoAnswer)
 		addRows(&in, fixRows(keys...)...)
@@ -266,6 +280,7 @@ func TestDecisionNoReturnAwaitsNoInvestigation(t *testing.T) {
 // approves nothing (a machine says yes only through its own decider). Red when firstReadable
 // reads comments of the token login.
 func TestMergeQuestionIgnoresTokenAnswer(t *testing.T) {
+	t.Parallel()
 	in := mergeQuestionInput(t, "ja")
 	item7(&in).Comments[2].Author = in.Repos[0].Snapshot.TokenLogin
 	if got := Decide(in); len(got) != 0 {
@@ -289,6 +304,7 @@ func sameSecond(in *Input) {
 // start second can equal a comment second). Red when askingRow demands StartedAt before the
 // Question for the merge Question: the answer then gives the issue back (reason_answer_no_object).
 func TestMergeAnswerSameSecondAsRow(t *testing.T) {
+	t.Parallel()
 	yes := mergeQuestionInput(t, mergeYesAnswer)
 	sameSecond(&yes)
 	if a := only(t, Decide(yes)); a.Kind != KindPush || !a.Approved || a.TriggerKey != decisionKey12 {

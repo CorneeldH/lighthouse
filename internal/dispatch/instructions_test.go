@@ -45,6 +45,7 @@ func assertWrittenInstructions(t *testing.T, atRoundLimit, wantContent string) {
 }
 
 func TestWriteInstructions(t *testing.T) {
+	t.Parallel()
 	run, err := os.ReadFile(filepath.Join("instructions", "run.md"))
 	if err != nil {
 		t.Fatal(err)
@@ -69,6 +70,7 @@ func TestWriteInstructions(t *testing.T) {
 }
 
 func TestWriteInstructionsTightensAnExistingFile(t *testing.T) {
+	t.Parallel()
 	skipOnWindows(t, "NTFS has no POSIX mode bits")
 	state := t.TempDir()
 	dir := filepath.Join(state, "runs", freshSession)
@@ -102,6 +104,7 @@ func TestWriteInstructionsTightensAnExistingFile(t *testing.T) {
 }
 
 func TestWriteInstructionsRejectsSessionPath(t *testing.T) {
+	t.Parallel()
 	for _, session := range []string{"", ".", "..", "../x", "a/b"} {
 		if _, err := WriteInstructions(t.TempDir(), session, "stop"); err == nil {
 			t.Errorf("WriteInstructions(%q): want an error", session)
@@ -110,6 +113,7 @@ func TestWriteInstructionsRejectsSessionPath(t *testing.T) {
 }
 
 func TestWriteInstructionsContentWritesBytesVerbatim(t *testing.T) {
+	t.Parallel()
 	state := t.TempDir()
 	path, err := WriteInstructionsContent(state, freshSession, []byte("instructies van de tick\n"))
 	if err != nil {
@@ -138,6 +142,7 @@ func TestWriteInstructionsContentWritesBytesVerbatim(t *testing.T) {
 
 // run.md is the product here: these lines are what a run must read to act right.
 func TestRunInstructionsPinnedText(t *testing.T) {
+	t.Parallel()
 	raw, err := os.ReadFile(filepath.Join("instructions", "run.md"))
 	if err != nil {
 		t.Fatal(err)
@@ -178,6 +183,7 @@ func TestRunInstructionsPinnedText(t *testing.T) {
 // Every `/lighthouse-<name>` run.md tells a run to start must be a skill of pack/core: a renamed
 // skill left behind here is a command the run cannot start.
 func TestRunInstructionsNameExistingSkills(t *testing.T) {
+	t.Parallel()
 	raw, err := os.ReadFile(filepath.Join("instructions", "run.md"))
 	if err != nil {
 		t.Fatal(err)
@@ -208,6 +214,7 @@ func TestRunInstructionsNameExistingSkills(t *testing.T) {
 
 // #168: a Vraag whose answer is a human action is asked with `--need do`, a decision keeps `decide`.
 func TestRunInstructionsNeedDoForHumanAction(t *testing.T) {
+	t.Parallel()
 	raw, err := os.ReadFile(filepath.Join("instructions", "run.md"))
 	if err != nil {
 		t.Fatal(err)
@@ -224,6 +231,7 @@ func TestRunInstructionsNeedDoForHumanAction(t *testing.T) {
 }
 
 func TestBrainstormHeadlessInstructions(t *testing.T) {
+	t.Parallel()
 	run, err := os.ReadFile(filepath.Join("instructions", "run.md"))
 	if err != nil {
 		t.Fatal(err)

@@ -33,6 +33,7 @@ func investigatedBody(label, session string) string {
 // value the protocol does not know is needs_action, the label that asks a human to act. A label
 // read from the wrong field, or passed on unchecked, turns a case red.
 func TestInvestigateSettleInvestigatedLabel(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct{ field, want string }{
 		{"needs_session", "needs_session"}, {"needs_action", "needs_action"}, {"needs_session", "needs_session"}, {"needs_action", "needs_action"},
 		{"blocked_issue", "needs_action"}, {"", "needs_action"},
@@ -49,6 +50,7 @@ func TestInvestigateSettleInvestigatedLabel(t *testing.T) {
 // Only the run's own Onderzocht closes it: one with another session footer is not its verdict,
 // and the run that is Done without its own ends as no handoff.
 func TestInvestigateSettleInvestigatedOfOtherSession(t *testing.T) {
+	t.Parallel()
 	in := loadInput(t, "investigate-settle-investigated")
 	item7(&in).Comments[3].Body = investigatedBody("needs_action", "33333333-2222-4333-8444-555555555555")
 	want := []string{"return:reason_no_handoff:"}
@@ -60,6 +62,7 @@ func TestInvestigateSettleInvestigatedOfOtherSession(t *testing.T) {
 // A run that posts both a Handoff and an Onderzocht gives the issue to the human: "a human has to
 // act" is the safe reading of two verdicts that disagree.
 func TestInvestigateSettleInvestigatedWinsOverHandoff(t *testing.T) {
+	t.Parallel()
 	in := loadInput(t, "investigate-settle-handoff")
 	ho := item7(&in).Comments[3]
 	ho.ID, ho.CreatedAt = 66, "2026-10-31T11:10:00Z"
@@ -74,6 +77,7 @@ func TestInvestigateSettleInvestigatedWinsOverHandoff(t *testing.T) {
 // The run's own Returned stands (an earlier tick posted it, its close failed): settle closes the
 // run on it and posts no second Returned.
 func TestInvestigateSettleOwnReturnedCloses(t *testing.T) {
+	t.Parallel()
 	in := loadInput(t, "investigate-settle-no-handoff")
 	item7(&in).Comments = append(item7(&in).Comments, Comment{ID: 65, Author: "lh-bot", CreatedAt: "2026-10-31T11:00:00Z",
 		Body: "🤖 Teruggegeven\nreason: geen handoff of vraag\nsession: " + investigationSession + "\n\n<sub>session " + investigationSession + "</sub>"})
@@ -87,6 +91,7 @@ func TestInvestigateSettleOwnReturnedCloses(t *testing.T) {
 // AC2 and Review Focus 3: without a measure of this tick (the node did not answer at all, so the
 // run has no RunState), even a valid Handoff does not count.
 func TestInvestigateSettleNoRunStateIsWrote(t *testing.T) {
+	t.Parallel()
 	in := loadInput(t, "investigate-settle-handoff")
 	delete(in.Repos[0].Runs, 6)
 	want := []string{"return:reason_investigate_wrote:"}
@@ -98,6 +103,7 @@ func TestInvestigateSettleNoRunStateIsWrote(t *testing.T) {
 // A branch origin did not have at the start and still does not have is a measured value: an
 // empty remote sha on both sides with the git measure set is no change, and the Handoff counts.
 func TestInvestigateSettleBranchNotOnOriginIsMeasured(t *testing.T) {
+	t.Parallel()
 	in := loadInput(t, "investigate-settle-handoff")
 	row6(&in).MeasureRemoteSHA = ""
 	st := in.Repos[0].Runs[6]
@@ -111,6 +117,7 @@ func TestInvestigateSettleBranchNotOnOriginIsMeasured(t *testing.T) {
 
 // Each of the three start columns must be known: one NULL is no measure of the start.
 func TestInvestigateSettleOneStartColumnUnknownIsWrote(t *testing.T) {
+	t.Parallel()
 	for _, name := range []string{"dirty", "unpushed"} {
 		in := loadInput(t, "investigate-settle-handoff")
 		if name == "dirty" {
@@ -128,6 +135,7 @@ func TestInvestigateSettleOneStartColumnUnknownIsWrote(t *testing.T) {
 // The return of an investigation run never waits for an investigation of its own (§B4), and
 // takes needs_action.
 func TestInvestigateSettleReturnDoesNotAwait(t *testing.T) {
+	t.Parallel()
 	for _, name := range []string{"investigate-settle-no-handoff", "investigate-settle-wrote-dirty"} {
 		for _, a := range Decide(loadInput(t, name)) {
 			if a.Kind == KindReturn && (a.AwaitInvestigation || ReturnLabelKey(a.Reason, a.Blocked) != "needs_action") {
@@ -141,6 +149,7 @@ func TestInvestigateSettleReturnDoesNotAwait(t *testing.T) {
 // no open run and no blocking label: an Onderzocht of someone else is no verdict, and an issue
 // that carries its needs_* label already only moves to To do.
 func TestFinishInvestigatedOnlyOwnUnlabelled(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name string
 		mut  func(*Input)
@@ -169,6 +178,7 @@ func row6(in *Input) *runs.Row { return &in.Repos[0].History[1] }
 // claude and closes the run as returned, in that order: a failed label leaves the run open, so
 // settle reads its Onderzocht again.
 func TestApplyFinishInvestigatedLabelsThenCloses(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	id := h.seedWorkplace(t, "ws-1", "key-1")
 	a := Action{Kind: KindFinishInvestigated, Repo: applyRepo, Issue: 7, RunID: id, Label: "needs_session", End: true, Language: "nl"}
@@ -185,6 +195,7 @@ func TestApplyFinishInvestigatedLabelsThenCloses(t *testing.T) {
 }
 
 func TestApplyFinishInvestigatedLabelFailsKeepsRunOpen(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	id := h.seedWorkplace(t, "ws-1", "key-1")
 	h.poster(applyRepo).editErr = errors.New("label refused")
@@ -199,6 +210,7 @@ func TestApplyFinishInvestigatedLabelFailsKeepsRunOpen(t *testing.T) {
 
 // Without a run, finish_investigated only labels and moves the issue to To do: it posts nothing.
 func TestApplyFinishInvestigatedWithoutRun(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	a := Action{Kind: KindFinishInvestigated, Repo: applyRepo, Issue: 7, Label: "needs_action", Language: "nl"}
 	if _, err := Apply(context.Background(), h.env, []Action{a}); err != nil {

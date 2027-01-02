@@ -121,6 +121,7 @@ The dispatcher is the controller of `lighthouse tick`: it starts, resumes, merge
 - **Decisions, merging and pushing.** The decision points (`workflow-push`, `workflow-merge`, `decisions-change`, `ci-rerun`, `question`, `resume`, `permission`), their deciders, how the tick merges a ready PR and how the pusher lands workflow changes are in [dispatcher-decisions](dispatcher-decisions.md), with their invariants.
 - **Board status, waiting and triage.** The status label of a closed issue, label-mode writes, wait dates, blockers, the waiting list, the transcript link and triage are in [dispatcher-board](dispatcher-board.md), with their invariants.
 - **Lanes and measuring.** Contradictions, the clocks of a trajectory, scheduled runs, reflect and the measuring of runs are in [dispatcher-lanes](dispatcher-lanes.md), with their invariants.
+- **Usage per skill (#1265).** `telemetry collect` writes, next to `usage`, the rows of `skill_usage` from the transcript source only, for runs and sessions alike; `RepriceUsage` prices both ([server-telemetry](server-telemetry.md)).
 
 ## Invariants
 

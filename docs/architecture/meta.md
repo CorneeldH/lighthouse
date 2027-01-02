@@ -109,7 +109,7 @@ Meta is this repository itself, as the fastest loop for agents and as dogfood. A
   checks the docs against the code (`lighthouse architecture generate` and `check`), counts words per doc and per paragraph (`Words`, `Paragraphs`) and recognises a part doc by its `area:` front matter. It works in every repo: Go packages only with a tracked `go.mod`, areas from the `*.md` of this folder without `[paths] areas`; `factory.md` and the retired planning map count only in the lighthouse repo (package `cmd/lighthouse`).
 - **Test support.** `internal/stubbin` writes fake executables for the PATH of a test, `internal/testpath` gives absolute paths and home directories that behave the same on every platform and keeps the scratchpad directory of a test out of the real home (`RunWithTempCache`, `IsolateCache`), and `e2e` (build tag `e2e`) proves the built binary end to end.
 - **Measuring the skills.** `internal/kpi` measures `start-issue` and `fix-pr` from the session
-  transcripts; `kpi` builds the table, `cli` writes it with `writeJSON`, `Table.MarshalJSON` keeps key order. `internal/coconut` builds on it for `coconut-audit` (`kpi.SkillLoads` counts the skill loads; the audit itself is described in [product.md](product.md)). Since #1344 `internal/coconut` also measures the mandatory PR sections with a Codex-judged sample (`judge.go`, `sections.go`) and the tests from the gate-run history (`history.go`), both with an `unmeasured` reason when they cannot run.
+  transcripts; `kpi` builds the table, `cli` writes it with `writeJSON`, `Table.MarshalJSON` keeps key order. `internal/coconut` builds on it for `coconut-audit` (`kpi.SkillLoads` counts the skill loads; since #1265 `skillcost.go` adds the tokens and cost per skill from `skill_usage`, with the gaps and their reason; the audit itself is described in [product.md](product.md)). Since #1344 `internal/coconut` also measures the mandatory PR sections with a Codex-judged sample (`judge.go`, `sections.go`) and the tests from the gate-run history (`history.go`), both with an `unmeasured` reason when they cannot run.
 - **Work files and living docs.** A spec or plan is a work file in `.lighthouse/work/{specs,plans}/`
   (git ignores it, `init --upgrade` writes the rule and `paths.specs`/`paths.plans`) and never
   lands in a commit. `lighthouse post-artefact` posts it after every review round as a new version
@@ -149,8 +149,9 @@ Meta is this repository itself, as the fastest loop for agents and as dogfood. A
   `TMPDIR` and `GOTMPDIR` (a symlink whose name holds a space and a backslash), so a path error
   that shows only on macOS or Windows turns red on Linux, on the PR (`go-race`: after the merge),
   `internal/repopins/workflows_test.go:TestCIGoTestStepsRunUnderAHostileTmpdir`, `TestGoRaceWorkflowRunsRaceOnMain`.
-- `go-test` on a PR runs without `-race`; `go-race.yml` runs `go test -race -shuffle=on ./...`
-  after every push to `main` and holds up no PR. Measured on #1175: `go-test` takes 151 s without
+- `go-test` on a PR runs without `-race`; `go-race.yml` runs `go test -race -shuffle=on -timeout 20m ./...`
+  after every push to `main` and holds up no PR. The tests of `internal/dispatch` run with `t.Parallel()`,
+  except those that set an environment variable or the working directory (#1393). Measured on #1175: `go-test` takes 151 s without
   `-race`, against 509 to 879 s with it. `secret-scan`, `canary`, `go-e2e` and the local gate keep
   `-race`, so nothing is tested less (N3 of `docs/developer/areas/meta.md`),
   `internal/repopins/workflows_test.go:TestCIPRGoTestRunsWithoutRace` and `TestGoRaceWorkflowRunsRaceOnMain`.

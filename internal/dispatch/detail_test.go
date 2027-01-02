@@ -9,6 +9,7 @@ import (
 )
 
 func TestLastTextDetail(t *testing.T) {
+	t.Parallel()
 	cases := []struct{ name, in, want string }{
 		{"empty", "", ""},
 		{"collapses whitespace", "  a\n\tb  ", "a b"},
@@ -32,6 +33,7 @@ func TestLastTextDetail(t *testing.T) {
 }
 
 func TestRenderDetailOrder(t *testing.T) {
+	t.Parallel()
 	d := Detail{LastText: "eerste\ntweede", LastTool: "Bash — go test", Permission: "Edit — a.go", Roborev: "a.go (3 rondes): high — x"}
 	git := &workplace.GitStand{Modified: 1, LastCommit: "abc1234 feat: x", Measured: true}
 	want := "laatste tekst: eerste\n  tweede\nlaatste tool: Bash — go test\ngit status: 1 gewijzigd\n" +
@@ -42,6 +44,7 @@ func TestRenderDetailOrder(t *testing.T) {
 }
 
 func TestRenderDetailNoRunReturnOnlyRoborev(t *testing.T) {
+	t.Parallel()
 	git := &workplace.GitStand{Measured: true}
 	if got := RenderDetail(Detail{}, git, false, "nl"); got != "" {
 		t.Errorf("empty detail: got %q", got)
@@ -53,6 +56,7 @@ func TestRenderDetailNoRunReturnOnlyRoborev(t *testing.T) {
 }
 
 func TestRenderDetailUnreadable(t *testing.T) {
+	t.Parallel()
 	for _, d := range []Detail{{Gone: true}, {TextUnreadable: true}} {
 		got := RenderDetail(d, &workplace.GitStand{Measured: true}, true, "nl")
 		if !strings.HasPrefix(got, "laatste tekst: niet te lezen\nlaatste tool: niet te lezen\n") {
@@ -70,6 +74,7 @@ func TestRenderDetailUnreadable(t *testing.T) {
 }
 
 func TestRenderDetailCleanVersusOldServe(t *testing.T) {
+	t.Parallel()
 	if got := RenderDetail(Detail{}, &workplace.GitStand{Measured: true}, true, "nl"); !strings.Contains(got, "git status: schoon") {
 		t.Errorf("clean: got %q", got)
 	}
@@ -79,6 +84,7 @@ func TestRenderDetailCleanVersusOldServe(t *testing.T) {
 }
 
 func TestRenderDetailGitCounts(t *testing.T) {
+	t.Parallel()
 	git := &workplace.GitStand{Modified: 3, Added: 1, Deleted: 1, Measured: true}
 	got := RenderDetail(Detail{}, git, true, "nl")
 	if !strings.Contains(got, "git status: 3 gewijzigd, 1 nieuw, 1 verwijderd") {
@@ -87,6 +93,7 @@ func TestRenderDetailGitCounts(t *testing.T) {
 }
 
 func TestRenderDetailMeasuredWithoutCommit(t *testing.T) {
+	t.Parallel()
 	got := RenderDetail(Detail{}, &workplace.GitStand{Measured: true}, true, "nl")
 	if want := "git status: schoon\nlaatste commit: niet te lezen"; !strings.HasSuffix(got, want) {
 		t.Errorf("got %q", got)
@@ -108,6 +115,7 @@ func maxFieldsDetail() (Detail, *workplace.GitStand) {
 }
 
 func TestRenderDetailTotalCapShrinksRoborevFirst(t *testing.T) {
+	t.Parallel()
 	d, git := maxFieldsDetail()
 	uncapped := renderDetailUncapped(d, git, true, "nl")
 	if n := utf8.RuneCountInString(uncapped); n <= detailTotalRunes {
@@ -134,6 +142,7 @@ func TestRenderDetailTotalCapShrinksRoborevFirst(t *testing.T) {
 }
 
 func TestRenderDetailTotalCapThenLastText(t *testing.T) {
+	t.Parallel()
 	d, git := maxFieldsDetail()
 	// The three 160-rune fields, the git line and the labels leave less room than the last text
 	// needs, with roborev gone.
@@ -161,6 +170,7 @@ func TestRenderDetailTotalCapThenLastText(t *testing.T) {
 }
 
 func TestRenderDetailMultibyteStaysValidUTF8(t *testing.T) {
+	t.Parallel()
 	for _, r := range []string{"é", "日", "😀"} {
 		for extra := 0; extra < 4; extra++ {
 			d, git := maxFieldsDetail()

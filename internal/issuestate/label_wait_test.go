@@ -206,21 +206,25 @@ func labelThenRelease(t *testing.T, f *fakeForge) bool {
 	return restored
 }
 
-// Red when Label saves the needs_action a check_on fire set: the release then brings the old
-// prompt back into the inbox.
-func TestLabelAfterAFireDoesNotSaveThePrompt(t *testing.T) {
+// Red when a new date after a check_on fire leaves the fired needs_action on the issue, or
+// writes a comment for it: the human answered the prompt by setting a new date.
+func TestLabelAfterAFireRemovesThePrompt(t *testing.T) {
 	f := waitFake([]string{defaultLabels.BlockedExternal, defaultLabels.NeedsAction}, firedComments(1)...)
+	before := len(f.comments)
 	if labelThenRelease(t, f) {
-		t.Error("Restore = true, want the fired prompt not restored")
+		t.Error("Restore = true, want nothing to restore")
 	}
 	if slices.Contains(pendingKinds(f.comments), kindPending) || slices.Contains(f.labels, defaultLabels.NeedsAction) {
 		t.Errorf("pending kinds %v, labels %v; want no pending marker and no needs_action", pendingKinds(f.comments), f.labels)
+	}
+	if len(f.comments) != before+1 {
+		t.Errorf("comments %d, want only the new date marker (%d)", len(f.comments), before+1)
 	}
 }
 
 // Red when the fix also drops an action saved before the fire: that one must come back.
 func TestLabelAfterAFireKeepsAnEarlierSavedAction(t *testing.T) {
-	saved := protocol.Comment{ID: 1, Author: trustedLogin, Body: PendingMarker()}
+	saved := protocol.Comment{ID: 1, Author: trustedLogin, Body: legacyPendingMarker}
 	f := waitFake([]string{defaultLabels.BlockedExternal, defaultLabels.NeedsAction}, append([]protocol.Comment{saved}, firedComments(2)...)...)
 	if !labelThenRelease(t, f) {
 		t.Error("Restore = false, want the earlier saved action back")

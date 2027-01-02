@@ -17,6 +17,7 @@ import (
 // the second case must equal done-no-handoff, with the transcript's last text as the return's
 // detail (#624).
 func TestDecideResumedSubagent(t *testing.T) {
+	t.Parallel()
 	fixtures := decideFixtures(t)
 	cases := []struct {
 		transcript string
@@ -62,6 +63,7 @@ func withDetail(want []Action, detail Detail) []Action {
 // tick does not hand the run back on reason_no_handoff. Without the flag (no transcript at all,
 // none yet) the nil still shows no work, and the run is handed back as before.
 func TestDecideUnmeasurableTranscript(t *testing.T) {
+	t.Parallel()
 	fixtures := decideFixtures(t)
 	cases := []struct {
 		name         string

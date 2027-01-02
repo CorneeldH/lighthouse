@@ -26,6 +26,7 @@ func investigateSummary(got []Action) []string {
 // return is investigated. Reading the window as open on either side turns a boundary case red;
 // dropping it turns the inside case red.
 func TestInvestigateHandoffWindowBothSides(t *testing.T) {
+	t.Parallel()
 	handoffAt := time.Date(2026, 10, 31, 9, 50, 0, 0, time.UTC)
 	cases := []struct {
 		name       string
@@ -59,6 +60,7 @@ func TestInvestigateHandoffWindowBothSides(t *testing.T) {
 // its run is claimed no rule starts it again. A finishReturn before investigate turns the first
 // tick red; a key that is not spent by the claim turns the last tick red.
 func TestInvestigateWaitsForTheBrakeThenStartsOnce(t *testing.T) {
+	t.Parallel()
 	for _, name := range []string{"investigate-brake-usage", "investigate-brake-slots", "investigate-brake-paused"} {
 		t.Run(name, func(t *testing.T) {
 			in := loadInput(t, name)
@@ -89,6 +91,7 @@ func TestInvestigateWaitsForTheBrakeThenStartsOnce(t *testing.T) {
 // write failed, finishReturn finishes them as before and no investigation starts. A give-back
 // a human chose on a hands Question is not investigated either.
 func TestInvestigateSkipsReturnsApplyPosts(t *testing.T) {
+	t.Parallel()
 	text := func(key, arg string) string { return reasonText(Action{Reason: key, ReasonArg: arg, Language: "nl"}) }
 	cases := []struct {
 		name   string
@@ -136,6 +139,7 @@ const noAnswerSession = "99999999-2222-4333-8444-555555555555"
 // The Returned decide posts carries AwaitInvestigation exactly when it meets §B1: the give-back a
 // human chose on a hands Question never does.
 func TestInvestigateGiveBackDoesNotAwait(t *testing.T) {
+	t.Parallel()
 	for _, name := range []string{"answer-controller-giveback-b", "answer-controller-giveback-text"} {
 		for _, a := range Decide(loadInput(t, name)) {
 			if a.Kind == KindReturn && a.AwaitInvestigation {
@@ -149,6 +153,7 @@ func TestInvestigateGiveBackDoesNotAwait(t *testing.T) {
 // the idle net does not count it. Dropping the check gives an idle mark. idle is asked directly:
 // in Decide, finishInvestigated comes before it and gives this issue its label.
 func TestIdleLeavesOwnInvestigatedAlone(t *testing.T) {
+	t.Parallel()
 	in := idleInput(t, 0)
 	item7(&in).Comments = []Comment{started, {ID: 62, Author: "lh-bot", CreatedAt: "2026-10-31T11:00:00Z",
 		Body: protocol.RenderInvestigated("needs_action", "secret ontbreekt", "Zet de secret.", "", "nl")}}
@@ -161,6 +166,7 @@ func TestIdleLeavesOwnInvestigatedAlone(t *testing.T) {
 }
 
 func TestTriggerCommentInvestigatePrefix(t *testing.T) {
+	t.Parallel()
 	if id, ok := triggerComment("investigate:63"); !ok || id != 63 {
 		t.Errorf("triggerComment(investigate:63) = %d, %v; want 63, true", id, ok)
 	}
@@ -169,6 +175,7 @@ func TestTriggerCommentInvestigatePrefix(t *testing.T) {
 // A Returned that waits for its investigation posts the comment and closes the run, but sets no
 // label and leaves the board status alone; without the flag the give-back of now holds.
 func TestApplyReturnAwaitingInvestigationSetsNothing(t *testing.T) {
+	t.Parallel()
 	for _, await := range []bool{true, false} {
 		h := newHarness(t)
 		a := returnRun(h.seed(t, 7, oldSession, "start:7", ""))

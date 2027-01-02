@@ -61,6 +61,7 @@ func decideFixtures(t *testing.T) map[string]fixture {
 }
 
 func TestDecideFixtures(t *testing.T) {
+	t.Parallel()
 	for name, f := range decideFixtures(t) {
 		t.Run(name, func(t *testing.T) {
 			got := Decide(f.Input)
@@ -92,6 +93,7 @@ var idleFixtures = map[string]string{
 }
 
 func TestDecideFixturesIdleOnlyWhereListed(t *testing.T) {
+	t.Parallel()
 	for name, f := range decideFixtures(t) {
 		idle := slices.ContainsFunc(f.Want, func(a Action) bool { return a.Kind == KindIdle })
 		if _, listed := idleFixtures[name]; idle != listed {
@@ -104,6 +106,7 @@ func TestDecideFixturesIdleOnlyWhereListed(t *testing.T) {
 // key a fixture expects must be in the headings table, in nl and en. A defer carries the
 // literal night, which apply never looks up.
 func TestDecideKeysAreHeadings(t *testing.T) {
+	t.Parallel()
 	keys := map[string]bool{}
 	for _, f := range decideFixtures(t) {
 		for _, a := range f.Want {
@@ -156,6 +159,7 @@ func headingProblem(key, language string) (problem string) {
 
 // A handoff branch reaches git as an argument: only a plain ref name passes.
 func TestValidBranch(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		branch string
 		want   bool
@@ -182,6 +186,7 @@ func TestValidBranch(t *testing.T) {
 // fixPRRuns counts the fix-pr runs of one PR towards the ceiling: an open run counts, a failed
 // start does not, nor a run of another PR or another issue.
 func TestFixPRRuns(t *testing.T) {
+	t.Parallel()
 	fix := func(issue int, command string, open bool, o runs.Outcome) runs.Row {
 		return runs.Row{Issue: issue, Command: command, Open: open, Outcome: o}
 	}
@@ -218,6 +223,7 @@ func TestFixPRRuns(t *testing.T) {
 // Only a fix-pr start of the same repo and issue keeps a fix-pr close a handoff; any other
 // close passes untouched.
 func TestSettleUnstartedFixPR(t *testing.T) {
+	t.Parallel()
 	const session = "11111111-2222-4333-8444-555555555555"
 	fixClose := Action{Kind: KindClose, Repo: "o/r", Issue: 7, RunID: 5, Outcome: runs.Handoff,
 		SessionID: session, ReasonArg: "fixpr:12:abc123", Language: "nl"}
@@ -267,6 +273,7 @@ func TestSettleUnstartedFixPR(t *testing.T) {
 // A fix-pr close without a planned start hands the issue back with the cause of the fix-pr
 // start, not always "PR red".
 func TestSettleUnstartedFixPRCarriesCause(t *testing.T) {
+	t.Parallel()
 	fixClose := Action{Kind: KindClose, Repo: "o/r", Issue: 7, RunID: 5, Outcome: runs.Handoff,
 		ReasonArg: "fixpr:12:abc123", Language: "nl"}
 	ps := []planned{{Action: fixClose, fixReason: "reason_merge_failed", fixReasonArg: "x"}}
@@ -281,6 +288,7 @@ func TestSettleUnstartedFixPRCarriesCause(t *testing.T) {
 // A fix-pr start decideIssue planned that the brake deferred or dropped leaves its run open:
 // the close is dropped, no Returned follows, and the defer stays.
 func TestSettleUnstartedFixPRKeepsRunOpenWhenBraked(t *testing.T) {
+	t.Parallel()
 	fixClose := Action{Kind: KindClose, Repo: "o/r", Issue: 7, RunID: 5, Outcome: runs.Handoff,
 		ReasonArg: "fixpr:12:abc123", Language: "nl"}
 	deferred := Action{Kind: KindDefer, Repo: "o/r", Issue: 7, Reason: "slots: 4 of 4 in use"}
@@ -345,6 +353,7 @@ func askedRecord(sha string) string {
 }
 
 func TestDecidePushHandoff(t *testing.T) {
+	t.Parallel()
 	const pushCommand = "cd " + pushWorktree + " && git push -u origin HEAD"
 	tests := []struct {
 		name   string
@@ -396,6 +405,7 @@ func TestDecidePushHandoff(t *testing.T) {
 }
 
 func TestDecidePushActionFields(t *testing.T) {
+	t.Parallel()
 	got := Decide(pushHandoff(t, "when: now"))
 	if len(got) != 1 {
 		t.Fatalf("got %d actions, want 1: %+v", len(got), got)
@@ -409,6 +419,7 @@ func TestDecidePushActionFields(t *testing.T) {
 
 // A push row whose handoff lost its 🚀 gets it back, like any handoff trigger.
 func TestDecidePushRocketRepair(t *testing.T) {
+	t.Parallel()
 	in := pushHandoff(t, "when: now")
 	addRows(&in, runs.Row{ID: 9, Issue: 7, TriggerKey: "push:63", Command: "push-workflows", Outcome: runs.Handoff})
 	got := Decide(in)
@@ -421,6 +432,7 @@ func TestDecidePushRocketRepair(t *testing.T) {
 // A push row that failed to start has no session to retry: retry must not start the literal
 // push-workflows command.
 func TestDecidePushRowIsNoSessionRetry(t *testing.T) {
+	t.Parallel()
 	in := pushHandoff(t, "when: now")
 	addRows(&in, runs.Row{ID: 9, Issue: 7, TriggerKey: "push:63", Command: "push-workflows", Outcome: runs.StartFailed})
 	for _, a := range Decide(in) {
@@ -433,6 +445,7 @@ func TestDecidePushRowIsNoSessionRetry(t *testing.T) {
 // After a recovered answer (rocketed, its row Returned) and a Teruggegeven, a later `push` does
 // not start the pusher: the Teruggegeven is the last turn.
 func TestDecidePushAnswerAfterReturned(t *testing.T) {
+	t.Parallel()
 	in := pushQuestion(t, "gepushed")
 	withAfter(&in)
 	c := item7(&in).Comments
@@ -451,6 +464,7 @@ func TestDecidePushAnswerAfterReturned(t *testing.T) {
 // tried again as a push of the Vraag's SHA. Without that note, or with another one, a row of an
 // answer other than `push` or `yes` (permitsPush) never becomes a push.
 func TestPushTargetOfAcceptsPermitNote(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name, verdict string
 		want          []string
@@ -483,6 +497,7 @@ func TestPushTargetOfAcceptsPermitNote(t *testing.T) {
 // The note counts only on a row of the same trigger key: a permit on another answer's row
 // permits nothing here.
 func TestPushTargetOfPermitNoteOfAnotherKey(t *testing.T) {
+	t.Parallel()
 	in := pushQuestion(t, "prima, push maar")
 	item7(&in).Comments[2].Rocket = true
 	addRows(&in,
@@ -501,6 +516,7 @@ func withAfter(in *Input) {
 }
 
 func TestDecidePushAnswer(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name   string
 		answer string
@@ -568,6 +584,7 @@ func TestDecidePushAnswer(t *testing.T) {
 // after an open 🤖 Vraag for the human's answer: the question would read as answered and the
 // session would resume on the job's text.
 func TestAJobCommentDoesNotAnswerAProtocolQuestion(t *testing.T) {
+	t.Parallel()
 	const jobComment = "🗺 Kaart · map-planned\n" +
 		"<!-- lighthouse:map-planned kind=question topic=place off=c -->\n\n" +
 		"Waar hoort #7 op de kaart?\n\n- **a)** onder intake\n- **b)** nieuw onderdeel op de kaart\n- **c)** niet op de kaart"
@@ -602,6 +619,7 @@ func TestAJobCommentDoesNotAnswerAProtocolQuestion(t *testing.T) {
 }
 
 func TestPushAnswerWithoutAfterIsRecover(t *testing.T) {
+	t.Parallel()
 	got := Decide(pushQuestion(t, "gepusht"))
 	if len(got) != 1 || got[0].Kind != KindPushRecover || got[0].After != "" {
 		t.Fatalf("got %+v, want one push_recover with an empty After", got)
@@ -609,6 +627,7 @@ func TestPushAnswerWithoutAfterIsRecover(t *testing.T) {
 }
 
 func TestPushAnswerExactPushStaysKindPush(t *testing.T) {
+	t.Parallel()
 	for _, ans := range []string{"push", "Push!", " PUSH. "} {
 		got := Decide(pushQuestion(t, ans))
 		if len(got) != 1 || got[0].Kind != KindPush || got[0].PermitSHA != pushSHA {
@@ -631,6 +650,7 @@ func pushReply(t *testing.T) Input {
 }
 
 func TestPushReplyIsOpenQuestion(t *testing.T) {
+	t.Parallel()
 	got := Decide(pushReply(t))
 	if len(got) != 1 || got[0].Kind != KindPushRecover || got[0].TriggerKey != "pushanswer:73" {
 		t.Fatalf("got %+v, want one push_recover with trigger key pushanswer:73", got)
@@ -638,6 +658,7 @@ func TestPushReplyIsOpenQuestion(t *testing.T) {
 }
 
 func TestPushRecoverCarriesStepAndQuestionURL(t *testing.T) {
+	t.Parallel()
 	in := pushQuestion(t, "gepusht")
 	c := &item7(&in).Comments[1]
 	c.URL = "https://example.test/c/70"
@@ -655,6 +676,7 @@ func TestPushRecoverCarriesStepAndQuestionURL(t *testing.T) {
 }
 
 func TestDecidePushAnswerFields(t *testing.T) {
+	t.Parallel()
 	got := Decide(pushQuestion(t, "push"))
 	if len(got) != 1 {
 		t.Fatalf("got %d actions, want 1: %+v", len(got), got)
@@ -698,6 +720,7 @@ func measuredNoSession(in *Input) {
 // respond", and before it nothing closes it: no merge of the green PR, no rule on a session,
 // transcript or workplace. A timeout of zero is the default of 30 minutes.
 func TestPushRowTimesOutWithoutMarker(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name   string
 		age    time.Duration
@@ -748,6 +771,7 @@ func pusherReturned(at time.Time) Comment {
 // the pusher died between the post and the close: without a session to stop and without a
 // workplace to discard. The tick after it gives the issue back, labelled by reason_pusher_red.
 func TestPushRowClosesOnThePushersReturned(t *testing.T) {
+	t.Parallel()
 	in := pushRow(t, "", 5*time.Minute)
 	item7(&in).Comments = append(item7(&in).Comments, pusherReturned(in.Now.Add(-time.Minute)))
 	got := Decide(in)
@@ -777,6 +801,7 @@ func pusherRepairComment(author string, at time.Time) Comment {
 // The pusher's own Herstel closes its open push row as a handoff: the chain goes on with the
 // repair run, not with the give-back of a Teruggegeven.
 func TestSettleClosesPushRowOnRepair(t *testing.T) {
+	t.Parallel()
 	in := pushRow(t, "", 5*time.Minute)
 	in.Repos[0].Snapshot.TokenLogin = "lh-bot"
 	item7(&in).Comments = append(item7(&in).Comments, pusherRepairComment("lh-bot", in.Now.Add(-time.Minute)))
@@ -791,6 +816,7 @@ func TestSettleClosesPushRowOnRepair(t *testing.T) {
 
 // A Herstel of another author is no pusher's Herstel: the push row stays open.
 func TestSettleIgnoresRepairOfOtherAuthor(t *testing.T) {
+	t.Parallel()
 	in := pushRow(t, "", 5*time.Minute)
 	in.Repos[0].Snapshot.TokenLogin = "lh-bot"
 	item7(&in).Comments = append(item7(&in).Comments, pusherRepairComment("someone-else", in.Now.Add(-time.Minute)))
@@ -802,6 +828,7 @@ func TestSettleIgnoresRepairOfOtherAuthor(t *testing.T) {
 }
 
 func TestTriggerCommentRepairPrefix(t *testing.T) {
+	t.Parallel()
 	if id, ok := triggerComment("repair:123"); !ok || id != 123 {
 		t.Errorf("triggerComment(repair:123) = %d, %v; want 123, true", id, ok)
 	}
@@ -869,6 +896,7 @@ func startsOrReturns(got []Action) []Action {
 // handoff, once under repair:<id>, with the red step, the reason and the comment's URL in the
 // prompt and without the diff.
 func TestRepairResumesHandoffSession(t *testing.T) {
+	t.Parallel()
 	in := repairInput(t)
 	got := startsOrReturns(Decide(in))
 	if len(got) != 1 {
@@ -897,6 +925,7 @@ func TestRepairResumesHandoffSession(t *testing.T) {
 // A Herstel that carries after and lane makes the prompt ask for both, literally, in the new
 // handoff: without them the pusher goes red at route when no PR exists yet (#740).
 func TestRepairPromptCarriesAfterAndLane(t *testing.T) {
+	t.Parallel()
 	in := repairInput(t)
 	post := &item7(&in).Comments[len(item7(&in).Comments)-1]
 	post.Body = strings.Replace(post.Body, "step: policy", "after: /lighthouse-write-pr 7\nlane: native\nstep: policy", 1)
@@ -914,6 +943,7 @@ func TestRepairPromptCarriesAfterAndLane(t *testing.T) {
 
 // A Herstel without after and lane adds no carry line to the prompt.
 func TestRepairPromptWithoutAfterHasNoCarry(t *testing.T) {
+	t.Parallel()
 	got := startsOrReturns(Decide(repairInput(t)))
 	if len(got) != 1 {
 		t.Fatalf("actions %+v, want one resume", got)
@@ -926,6 +956,7 @@ func TestRepairPromptWithoutAfterHasNoCarry(t *testing.T) {
 // A Herstel on a red roborev step (a skip, or no record) tells the resumed run to review the
 // range with roborev before its new handoff: committing alone mends nothing there (#551).
 func TestRepairOnRoborevTellsTheRunToReview(t *testing.T) {
+	t.Parallel()
 	in := repairInput(t)
 	post := &item7(&in).Comments[len(item7(&in).Comments)-1]
 	post.Body = strings.Replace(post.Body, "step: policy", "step: roborev", 1)
@@ -940,6 +971,7 @@ func TestRepairOnRoborevTellsTheRunToReview(t *testing.T) {
 
 // A Herstel whose key a run already has resumes nothing and returns nothing.
 func TestRepairKeySpentDoesNothing(t *testing.T) {
+	t.Parallel()
 	in := repairInput(t)
 	in.Repos[0].History = append(in.Repos[0].History, runs.Row{ID: 7, Issue: 7, SessionID: pushSession, Mode: modeResume,
 		Trigger: triggerAnswer, TriggerKey: "repair:71", Attempt: 1, Command: "/lighthouse-start-issue 7",
@@ -952,6 +984,7 @@ func TestRepairKeySpentDoesNothing(t *testing.T) {
 // In the tick in which settle closes the push row on the Herstel, the row is still open in the
 // history: repair waits, so the tick only closes. The tick after it resumes.
 func TestRepairWaitsWhilePushRowOpen(t *testing.T) {
+	t.Parallel()
 	in := repairInput(t)
 	r := &in.Repos[0].History[len(in.Repos[0].History)-1]
 	r.Open, r.Outcome = true, ""
@@ -968,6 +1001,7 @@ func TestRepairWaitsWhilePushRowOpen(t *testing.T) {
 // One and two closed Herstel push rows in a row, the current one counted, resume the run; the
 // third goes back with reason_pusher_red_ceiling and the push command of the Herstel's worktree.
 func TestRepairCeiling(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		earlier int
 		want    []string
@@ -993,6 +1027,7 @@ func TestRepairCeiling(t *testing.T) {
 // the Herstels starts the count again: two earlier Herstel rows before it no longer reach the
 // ceiling. A Returned of another author resets nothing.
 func TestRepairCountResets(t *testing.T) {
+	t.Parallel()
 	ceiling := []string{"return:reason_pusher_red_ceiling:" + pushCommand(pushWorktree)}
 	tests := []struct {
 		name   string
@@ -1035,6 +1070,7 @@ func returnedBefore(in *Input, author string) {
 
 // A Herstel of another author than the token login resumes nothing and returns nothing.
 func TestRepairIgnoresOtherAuthor(t *testing.T) {
+	t.Parallel()
 	in := repairInput(t)
 	cs := item7(&in).Comments
 	cs[len(cs)-1] = repairPost("someone-else")
@@ -1046,6 +1082,7 @@ func TestRepairIgnoresOtherAuthor(t *testing.T) {
 // The run found is the one that wrote the handoff: not a push row (it closes as handoff too), not
 // a run on another node, and not a handoff run that started after the Handoff comment.
 func TestRepairFindsHandoffRunNotPushRow(t *testing.T) {
+	t.Parallel()
 	in := repairInput(t)
 	h := in.Repos[0].History
 	other := runs.Row{ID: 8, Issue: 7, SessionID: "99999999-2222-4333-8444-555555555555", Mode: modeStart, Trigger: triggerHandoff,
@@ -1074,6 +1111,7 @@ func issueCtxOf(in Input) issueCtx {
 // Without a handoff run before the Handoff comment, or with one without a session, the issue goes
 // back with reason_pusher_red and the push command of the Herstel's worktree.
 func TestRepairWithoutRunOrSessionReturns(t *testing.T) {
+	t.Parallel()
 	want := []string{"return:reason_pusher_red:" + pushCommand(pushWorktree)}
 	tests := []struct {
 		name   string
@@ -1101,6 +1139,7 @@ func TestRepairWithoutRunOrSessionReturns(t *testing.T) {
 // A resumed repair run (its row under repair:<id>, with trigger answer) that closed without a new
 // push row is no round: repairRounds walks the push rows only.
 func TestRepairRoundWithoutHandoffNotCounted(t *testing.T) {
+	t.Parallel()
 	for _, outcome := range []runs.Outcome{runs.Done, runs.Handoff, runs.Question} {
 		in := repairInput(t)
 		resumed := runs.Row{ID: 2, Issue: 7, SessionID: pushSession, Mode: modeResume, Trigger: triggerAnswer,
@@ -1115,6 +1154,7 @@ func TestRepairRoundWithoutHandoffNotCounted(t *testing.T) {
 
 // The open push row and a push row that failed to start are no rounds and stop nothing.
 func TestRepairRoundsSkipsOpenAndStartFailed(t *testing.T) {
+	t.Parallel()
 	in := repairInput(t)
 	open := closedPushRow(9, 72, onDay(11, 30), "", "")
 	open.Open = true
@@ -1131,6 +1171,7 @@ func TestRepairRoundsSkipsOpenAndStartFailed(t *testing.T) {
 // gets a fix-pr start, a merged one closes the row as done. max_runtime, max_wait and the push
 // timeout no longer hold, so a pending PR keeps the row open however old it is.
 func TestPushRowAfterPushOwnsPR(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name   string
 		mutate func(*Input)
@@ -1187,6 +1228,7 @@ func TestPushRowAfterPushOwnsPR(t *testing.T) {
 // start of another repo still defers on full slots. Freeing it gives o/t#7 a slot nobody held.
 // A pushed row without a PR waits for the push timeout from its start before it goes back.
 func TestPushedRowWithoutPRWaitsForTheTimeout(t *testing.T) {
+	t.Parallel()
 	in := pushRow(t, pushSHA, 29*time.Minute)
 	item7(&in).PRs = nil
 	if got := summary(Decide(in)); len(got) != 0 {
@@ -1195,6 +1237,7 @@ func TestPushedRowWithoutPRWaitsForTheTimeout(t *testing.T) {
 }
 
 func TestPushRowCloseFreesNoSlot(t *testing.T) {
+	t.Parallel()
 	in := pushRow(t, "", 31*time.Minute)
 	in.Brake = openBrake()
 	in.Brake.InUse = 4
@@ -1215,6 +1258,7 @@ func failedPush(id int64, key string, started time.Time) runs.Row {
 // A push that failed to start starts the pusher once more with the worktree and branch of its
 // handoff; after the second failure the issue goes back with the push command, once.
 func TestPushStartFailedGetsOneRetryThenQuestion(t *testing.T) {
+	t.Parallel()
 	const back = "return:reason_start_failed:exec: lighthouse: not found; cd " + pushWorktree + " && git push -u origin HEAD"
 	t1 := time.Date(2026, 10, 31, 11, 5, 0, 0, time.UTC)
 	t2 := time.Date(2026, 10, 31, 11, 10, 0, 0, time.UTC)
@@ -1284,6 +1328,7 @@ func TestPushStartFailedGetsOneRetryThenQuestion(t *testing.T) {
 // pusher Vraag, on another SHA, is not the one the user answered: the permit waives the review,
 // so it must never move to a SHA the user did not see.
 func TestPushAnswerRowRetryKeepsWorktreeAndPermit(t *testing.T) {
+	t.Parallel()
 	const laterSHA = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 	tests := []struct {
 		name   string
@@ -1318,6 +1363,7 @@ func TestPushAnswerRowRetryKeepsWorktreeAndPermit(t *testing.T) {
 // a row here turns the test red, so its label is a decision. A dynamic key such as a
 // cause+"_ceiling" that no heading names falls to needs_action.
 func TestReturnLabelKeyTable(t *testing.T) {
+	t.Parallel()
 	want := map[string]string{
 		"reason_needs_brainstorm": "needs_session", "reason_interactive": "needs_session",
 		"reason_skill_missing": "needs_action", "reason_not_allowed": "needs_action", "reason_bad_handoff": "needs_action",
@@ -1370,6 +1416,7 @@ func TestReturnLabelKeyTable(t *testing.T) {
 // Rule 13 with an active blocker hands the run back as blocked (label blocked_issue); a fix-pr
 // close that started nothing for another cause (the item is On hold) is not.
 func TestSettleUnstartedFixPRMarksBlocked(t *testing.T) {
+	t.Parallel()
 	for name, want := range map[string]bool{"fixpr-blocker": true, "fixpr-on-hold": false} {
 		got := withoutNoteDone(Decide(loadInput(t, name)))
 		if len(got) != 1 || got[0].Kind != KindReturn || got[0].Blocked != want {
@@ -1387,6 +1434,7 @@ func needsAction(in *Input) {
 // even the start of a new issue or the fix-pr start of a red PR. Dropping the needs_* check in
 // decideIssue gives the start back; dropping KindToDo gives no action.
 func TestDecideNeedsLabelNoRunMovesToToDo(t *testing.T) {
+	t.Parallel()
 	for _, label := range []string{"needs_session", "needs_action"} {
 		t.Run(label, func(t *testing.T) {
 			in := loadInput(t, "new-issue-start")
@@ -1403,6 +1451,7 @@ func TestDecideNeedsLabelNoRunMovesToToDo(t *testing.T) {
 // A needs_* label with a red PR and a closing run: the fix-pr start is not made. The label
 // check before the fix-pr start in decideIssue is what turns this red (the start comes back).
 func TestDecideNeedsLabelNoFixPRStart(t *testing.T) {
+	t.Parallel()
 	in := loadInput(t, "settle-red-pr")
 	needsAction(&in)
 	for _, a := range Decide(in) {
@@ -1415,6 +1464,7 @@ func TestDecideNeedsLabelNoFixPRStart(t *testing.T) {
 // With an open run the run goes on: no todo, and the settle actions stay as they are. Emitting
 // the todo before the run is looked at turns the first case red.
 func TestDecideNeedsLabelOpenRunKeepsRunning(t *testing.T) {
+	t.Parallel()
 	in := loadInput(t, "open-run-blocks-start")
 	want := summary(Decide(in))
 	needsAction(&in)
@@ -1430,6 +1480,7 @@ func TestDecideNeedsLabelOpenRunKeepsRunning(t *testing.T) {
 
 // A Handoff on a needs_* issue starts no run either.
 func TestDecideNeedsLabelNoNewStart(t *testing.T) {
+	t.Parallel()
 	in := loadInput(t, "handoff-start")
 	if got := kinds(Decide(in)); !reflect.DeepEqual(got, []Kind{KindStart}) {
 		t.Fatalf("unlabelled: %v, want a start (fixture premise)", got)
@@ -1453,6 +1504,7 @@ func unparkInput(t *testing.T) Input {
 // blocker is unparked: a blocker that closed, and a blocker in another repo that is still open
 // but has a merged PR. Dropping the statusToDo branch in decideIssue turns every case red.
 func TestDecideUnparksToDoWhenPredecessorGone(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name    string
 		blocker forge.Blocker
@@ -1479,6 +1531,7 @@ func TestDecideUnparksToDoWhenPredecessorGone(t *testing.T) {
 // The unblock lane may take blocked_issue off before the tick looks: the item is unparked all
 // the same, and with the label still on as well.
 func TestDecideUnparkWithoutLabel(t *testing.T) {
+	t.Parallel()
 	for _, labels := range [][]string{nil, {"blocked_issue"}} {
 		in := unparkInput(t)
 		item7(&in).Labels = labels
@@ -1491,6 +1544,7 @@ func TestDecideUnparkWithoutLabel(t *testing.T) {
 // A To do item a human holds with a needs_* or blocked_external label is never unparked: the
 // todo of Task 4 would move it back, every tick. Dropping heldByHuman in unparkToDo turns this red.
 func TestDecideUnparkSkipsNeedsLabel(t *testing.T) {
+	t.Parallel()
 	for _, label := range []string{"needs_session", "needs_action", "blocked_external"} {
 		in := unparkInput(t)
 		item7(&in).Labels = []string{"blocked_issue", label}
@@ -1506,6 +1560,7 @@ func TestDecideUnparkSkipsNeedsLabel(t *testing.T) {
 // shows that neither orphan nor repair runs for a To do item without an open run: orphan would
 // hand it back with reason_state_lost.
 func TestDecideToDoWithoutOwnParkedUntouched(t *testing.T) {
+	t.Parallel()
 	started := "🤖 Gestart\nsession: 99999999-2222-4333-8444-555555555555\nworktree: /home/u/r/.claude/worktrees/issue-7-x\n" +
 		"command: /lighthouse-start-issue 7\nstart: 2026-10-31T11:40:00Z\nbranch: issue-7-x\nrunner: forge\n"
 	for _, tc := range []struct {
@@ -1536,6 +1591,7 @@ func TestDecideToDoWithoutOwnParkedUntouched(t *testing.T) {
 // The On hold remnant: an issue the old tick parked on On hold is still unparked to Controller,
 // although no code sets On hold any more.
 func TestDecideOnHoldRemnantStillUnparks(t *testing.T) {
+	t.Parallel()
 	in := unparkInput(t)
 	item7(&in).Status = statusOnHold
 	if got := kinds(Decide(in)); !reflect.DeepEqual(got, []Kind{KindUnpark}) {
@@ -1548,6 +1604,7 @@ func TestDecideOnHoldRemnantStillUnparks(t *testing.T) {
 // one. handoffRunBefore goes through push:80 to the resumed row, not to run 5, and the resume
 // carries the same session under repair:91.
 func TestRepairRoundTwoResumesResumedRow(t *testing.T) {
+	t.Parallel()
 	in := repairInput(t)
 	resumed := runs.Row{ID: 7, Issue: 7, SessionID: pushSession, Mode: modeResume, Trigger: triggerAnswer,
 		TriggerKey: "repair:71", Attempt: 1, Command: "/lighthouse-start-issue 7", Branch: "issue-7-bouw-de-keten",
@@ -1583,6 +1640,7 @@ func returnedComment(id int64, at string) Comment {
 // An answered Question whose session no run of this issue has goes back once: the Teruggegeven
 // is the next last turn, so the second tick does nothing.
 func TestDecideAnswerNoRun(t *testing.T) {
+	t.Parallel()
 	in := loadInput(t, "answer-question-unknown-session")
 	want := []string{"return:reason_answer_no_run:99999999-8888-4777-8666-555555555555"}
 	if got := summary(Decide(in)); !reflect.DeepEqual(got, want) {
@@ -1597,6 +1655,7 @@ func TestDecideAnswerNoRun(t *testing.T) {
 
 // An answered Question with neither a session nor a sha goes back once.
 func TestDecideAnswerNoSession(t *testing.T) {
+	t.Parallel()
 	in := loadInput(t, "answer-question-without-session")
 	want := []string{"return:reason_answer_no_session:"}
 	if got := summary(Decide(in)); !reflect.DeepEqual(got, want) {
@@ -1612,6 +1671,7 @@ func TestDecideAnswerNoSession(t *testing.T) {
 // An end handoff (/lighthouse-close-issue) whose PR closed without a merge from the handoff on
 // goes back; an open PR keeps waiting and a merged one whose close check ran is idle.
 func TestDecideEndHandoffClosedPRWithoutMerge(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name   string
 		mutate func(*forge.PR)
@@ -1638,6 +1698,7 @@ func TestDecideEndHandoffClosedPRWithoutMerge(t *testing.T) {
 // (rule 11, reason_pr_closed) already gives the issue back; next must not add handoff's
 // reason_pr_closed_unmerged for the same PR on top of it.
 func TestDecideEndHandoffOpenRunClosedPRReturnsOnce(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name string
 		push bool
@@ -1669,6 +1730,7 @@ func TestDecideEndHandoffOpenRunClosedPRReturnsOnce(t *testing.T) {
 // stayed in Controller without a run for ever. A marker, an unreadable marker file or a node
 // whose markers could not be read this tick is not a gone marker: those keep waiting.
 func TestDecideUsageParkMarkerGone(t *testing.T) {
+	t.Parallel()
 	const session = "s1"
 	tests := []struct {
 		name   string
@@ -1700,6 +1762,7 @@ func TestDecideUsageParkMarkerGone(t *testing.T) {
 // A resumed run keeps the cause of the run it continues: the resume of a fix-pr run parked on the
 // usage limit must still say why the run was started.
 func TestDecideUsageResumeKeepsCause(t *testing.T) {
+	t.Parallel()
 	in := loadInput(t, "usage-resume")
 	in.Repos[0].History[0].Cause = "reason_pr_conflict"
 	var resume []Action
@@ -1734,6 +1797,7 @@ func hasPushedKey(got []Action) bool {
 // branch of the Vraag and without a permit: the tick never gives the permission a human answer
 // gives. Without PushedQuestion the same issue starts nothing.
 func TestPushedQuestionStartsPusherWithoutPermit(t *testing.T) {
+	t.Parallel()
 	got := Decide(pushedInput(t))
 	want := []Action{{Kind: KindPush, Repo: "o/r", Issue: 7, Trigger: "pushed", TriggerKey: "pushed:70", Attempt: 1,
 		Command: "push-workflows", Worktree: pushWorktree, Branch: "issue-7-bouw-de-keten", CommentID: 70, Language: "nl"}}
@@ -1750,6 +1814,7 @@ func TestPushedQuestionStartsPusherWithoutPermit(t *testing.T) {
 // The start holds only for the open Vraag origin holds: a spent key (no loop), an answer of a
 // human after the Vraag, an open run, the pusher off, a later turn or another Vraag start nothing.
 func TestPushedNothingWhen(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name   string
 		mutate func(*Input)
@@ -1806,6 +1871,7 @@ func eventTime(t *testing.T, s string) time.Time {
 // The close of a run on its Vraag carries that Vraag: its id as EventRef and its created_at as
 // EventAt, so apply can store the question event. Red when settle drops either.
 func TestDecideQuestionCloseCarriesQuestionComment(t *testing.T) {
+	t.Parallel()
 	got := Decide(loadInput(t, "settle-question"))
 	if len(got) != 1 || got[0].Kind != KindClose || got[0].Outcome != runs.Question {
 		t.Fatalf("got %+v, want one question close", got)
@@ -1818,6 +1884,7 @@ func TestDecideQuestionCloseCarriesQuestionComment(t *testing.T) {
 // A resume on an answer:<id> and a push on a pushanswer:<id> carry the id of the Vraag they
 // answer as EventRef and the answer's created_at as EventAt; CommentID stays the answer.
 func TestDecideAnswerCarriesEventFields(t *testing.T) {
+	t.Parallel()
 	got := Decide(loadInput(t, "answer-resume"))
 	if len(got) != 1 || got[0].Kind != KindResume {
 		t.Fatalf("got %+v, want one resume", got)
@@ -1836,6 +1903,7 @@ func TestDecideAnswerCarriesEventFields(t *testing.T) {
 
 // A recovery answer to a pusher Vraag answers a human question too: the push_recover carries it.
 func TestDecideAnswerToPusherQuestionCarriesEventFields(t *testing.T) {
+	t.Parallel()
 	in := pushQuestion(t, "gepushed")
 	withAfter(&in)
 	got := Decide(in)
@@ -1849,6 +1917,7 @@ func TestDecideAnswerToPusherQuestionCarriesEventFields(t *testing.T) {
 
 // A repair resume answers no human: it carries no event fields.
 func TestDecideRepairCarriesNoEventRef(t *testing.T) {
+	t.Parallel()
 	for _, a := range Decide(repairInput(t)) {
 		if a.EventRef != "" || !a.EventAt.IsZero() {
 			t.Errorf("action %+v carries event fields, want none for a repair", a)
@@ -1882,6 +1951,7 @@ func withoutNoteDone(got []Action) []Action {
 // its Done comment: that tick is the first that sees Done (spec, Done). One without the Done
 // stand and one with work after its Stop get none.
 func TestDecideNoteDoneForOpenDoneRun(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name   string
 		mutate func(*Input)
@@ -1919,6 +1989,7 @@ func TestDecideNoteDoneForOpenDoneRun(t *testing.T) {
 // it counts toward maxRepairRuns (repairRounds), and the Herstel finds the run that wrote the
 // handoff through it (handoffRunBefore).
 func TestPushedKeysKnownEverywhere(t *testing.T) {
+	t.Parallel()
 	t.Run("second attempt", func(t *testing.T) {
 		in := pushedInput(t)
 		item7(&in).PushedQuestion = 0 // the last row is the failed start, so Prepare reads nothing
@@ -1959,6 +2030,7 @@ func TestPushedKeysKnownEverywhere(t *testing.T) {
 
 // A push row runs no session: an open push-workflows or merge: row never gets a note_done.
 func TestDecideNoNoteDoneForPushRow(t *testing.T) {
+	t.Parallel()
 	for _, key := range []string{"push:63", "merge:12:abc123"} {
 		in := pushRow(t, "", time.Minute)
 		row5(&in).TriggerKey = key
@@ -1971,6 +2043,7 @@ func TestDecideNoNoteDoneForPushRow(t *testing.T) {
 // heldByHuman looks at needs_session, needs_action and blocked_external; blocked_issue alone is the
 // tick's own label and no human holds it.
 func TestHeldByHuman(t *testing.T) {
+	t.Parallel()
 	for _, tt := range []struct {
 		labels []string
 		want   bool
@@ -1990,6 +2063,7 @@ func TestHeldByHuman(t *testing.T) {
 // "geef terug" is the letter b or the text of option b, in any case and with any whitespace;
 // everything else is "done".
 func TestIsGiveBack(t *testing.T) {
+	t.Parallel()
 	for answer, want := range map[string]bool{
 		"b": true, " B ": true, "geef terug": true, "  GEEF \n Terug ": true,
 		"a": false, "gedaan": false, "": false, "bb": false, "geef terug, maar": false, "ja, b": false,
@@ -2004,6 +2078,7 @@ func TestIsGiveBack(t *testing.T) {
 // again: the Question comes back with the same restart and nothing starts, so the answer cannot
 // run what Judge refuses. A restart that is no trigger key (a free command) carries nothing out.
 func TestDecideAnswerControllerRestartIsJudgedAgain(t *testing.T) {
+	t.Parallel()
 	in := loadInput(t, "answer-controller-restart-handoff")
 	delete(in.Repos[0].Installed, "lighthouse-fix-pr")
 	want := []string{"hands_question:reason_skill_missing:lighthouse-fix-pr"}
@@ -2045,6 +2120,7 @@ func onePush(t *testing.T, in Input) Action {
 // "done" to a hands Question of a push Handoff plans the push under the Handoff's own push key,
 // never answer:<id>, which the pusher cannot read a target from. The pusher is on by now.
 func TestDecideAnswerControllerHandoffPush(t *testing.T) {
+	t.Parallel()
 	in := pushHandoff(t, "when: now")
 	handsAnswered(&in, "reason_pusher_off", "handoff:63", "gedaan")
 	a := onePush(t, in)
@@ -2061,6 +2137,7 @@ func TestDecideAnswerControllerHandoffPush(t *testing.T) {
 // "done" to a hands Question of the merge pusher plans the merge push from the PR on the issue:
 // no run row claimed the key before the Question.
 func TestDecideAnswerControllerMerge(t *testing.T) {
+	t.Parallel()
 	in := pushHandoff(t, "when: now")
 	addPR(&in, forge.PR{Number: 12, HeadSHA: "abc123", HeadRef: "issue-7-bouw-de-keten", State: "OPEN"})
 	handsAnswered(&in, "reason_pusher_off", "merge:12:abc123", "gedaan")
@@ -2080,6 +2157,7 @@ func TestDecideAnswerControllerMerge(t *testing.T) {
 // of a Handoff and for a pushanswer row; a row that started from the answer on is not planned
 // again.
 func TestDecideAnswerControllerPushRow(t *testing.T) {
+	t.Parallel()
 	failed := func(key string) runs.Row {
 		return runs.Row{ID: 9, Issue: 7, Mode: modeStart, Trigger: strings.SplitN(key, ":", 2)[0], TriggerKey: key,
 			Attempt: 1, Command: cmdPush, StartedAt: time.Date(2026, 10, 31, 12, 5, 0, 0, time.UTC), Outcome: runs.StartFailed}
@@ -2110,6 +2188,7 @@ func TestDecideAnswerControllerPushRow(t *testing.T) {
 // command again, judged again, under answer:<id>; a second attempt of that start keeps the
 // Handoff's comment and skip key.
 func TestDecideAnswerControllerOwnWorkAndSecondAttempt(t *testing.T) {
+	t.Parallel()
 	in := loadInput(t, "answer-controller-restart-handoff")
 	item7(&in).Comments = item7(&in).Comments[:2]
 	handsAnswered(&in, "reason_own_work", "start:7", "gedaan")
@@ -2130,6 +2209,7 @@ func TestDecideAnswerControllerOwnWorkAndSecondAttempt(t *testing.T) {
 // Fails when pushCommand pastes the worktree into the shell line unquoted: a path with a space,
 // a backslash or a quote then runs as another command.
 func TestPushCommandQuotesTheWorktree(t *testing.T) {
+	t.Parallel()
 	dir := filepath.Join(t.TempDir(), stubbin.HostileName())
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
@@ -2148,6 +2228,7 @@ func TestPushCommandQuotesTheWorktree(t *testing.T) {
 // stubbin.HostileName(), which has neither on Windows, so this holds on every OS and needs no
 // file system.
 func TestShellWordHostileRoundTrip(t *testing.T) {
+	t.Parallel()
 	name := `lh link\x "q" it's`
 	out, err := exec.Command("bash", "-c", "printf %s "+shellWord(name)).Output()
 	if err != nil {
@@ -2160,6 +2241,7 @@ func TestShellWordHostileRoundTrip(t *testing.T) {
 
 // Red when lastTurn stops skipping KindDecision: a Decision then hides the Question it answers.
 func TestLastTurnSkipsDecision(t *testing.T) {
+	t.Parallel()
 	q := parsed{Header: protocol.Header{Kind: protocol.KindQuestion}}
 	hs := []parsed{q, {Header: protocol.Header{Kind: protocol.KindDecision}}}
 	if got := lastTurn(hs); got == nil || got.Header.Kind != protocol.KindQuestion {
@@ -2169,6 +2251,7 @@ func TestLastTurnSkipsDecision(t *testing.T) {
 
 // Red when lastProtocol stops skipping KindDecision: a Decision then hides the Returned.
 func TestLastProtocolSkipsDecision(t *testing.T) {
+	t.Parallel()
 	hs := []parsed{{Header: protocol.Header{Kind: protocol.KindReturned}}, {Header: protocol.Header{Kind: protocol.KindDecision}}}
 	if got := lastProtocol(hs); got == nil || got.Header.Kind != protocol.KindReturned {
 		t.Errorf("lastProtocol = %+v, want the Returned", got)
@@ -2204,6 +2287,7 @@ func decisionPostFailedInput(t *testing.T, returnedBody string) Input {
 // gives the issue back. Fails when finishReturn stops taking the pusher's Returned of the step
 // decision, or when a closed push row with this reason makes tick start the pusher again.
 func TestDecisionPostFailedHandsBack(t *testing.T) {
+	t.Parallel()
 	body := "🤖 " + protocol.Heading("kind_returned", "nl") + "\nreason: " + protocol.Heading("reason_pusher_red", "nl") +
 		": decision\nworktree: " + pushWorktree + "\nbranch: issue-7-bouw-de-keten\nstep: decision"
 	got := Decide(decisionPostFailedInput(t, body))
@@ -2216,6 +2300,7 @@ func TestDecisionPostFailedHandsBack(t *testing.T) {
 }
 
 func TestActiveBlockersMatchesDispatch(t *testing.T) {
+	t.Parallel()
 	bs := []forge.Blocker{
 		{Repo: "o/r", Issue: 1, State: "OPEN", Status: "Todo"},
 		{Repo: "o/r", Issue: 2, State: "OPEN", MergedPR: true},
@@ -2242,6 +2327,7 @@ func TestActiveBlockersMatchesDispatch(t *testing.T) {
 // weighted item, a fix-pr start, a usage resume or a resume, or stops reserving for a plain
 // start in a repo with milestones (also on a handoff trigger, P1 and P2).
 func TestPlannedReserve(t *testing.T) {
+	t.Parallel()
 	base := Item{RepoMilestones: true}
 	with := func(f func(*Item)) Item { it := base; f(&it); return it }
 	tests := []struct {
@@ -2274,6 +2360,7 @@ func TestPlannedReserve(t *testing.T) {
 
 // Classification: pure-logic. Fails when planned stops carrying reservesSlot into planned.reserve.
 func TestPlannedCarriesReserve(t *testing.T) {
+	t.Parallel()
 	c := placementCtx(nil, nil)
 	c.base = Action{Repo: "o/r", Issue: 7}
 	c.it.RepoMilestones = true
@@ -2290,6 +2377,7 @@ func TestPlannedCarriesReserve(t *testing.T) {
 // StartFailed in a row the issue goes back with the cause as reason. Red when retry skips a merge:
 // key (no second start, or a third) or drops the cause.
 func TestTickRetriesStartFailedMergeRowOnce(t *testing.T) {
+	t.Parallel()
 	base := func(rows ...runs.Row) Input {
 		in := loadInput(t, "settle-green-pr-done")
 		pushedPR(&in)

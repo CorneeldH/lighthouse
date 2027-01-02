@@ -39,6 +39,7 @@ func withEndingHandoff(in Input) Input {
 // it comes back in the tick that measures both, so its slot is free after it (#1207). Removing
 // the NoSession branch of the unit rule leaves the run open and fails this test.
 func TestSoftwareUnitGoneWithoutSessionReturnsRun(t *testing.T) {
+	t.Parallel()
 	got := returnsOf(Decide(softwareInput(t, &workplace.UnitState{Shared: true, Result: "exit-code"}, true)))
 	if len(got) != 1 {
 		t.Fatalf("want one return, got %+v", got)
@@ -51,6 +52,7 @@ func TestSoftwareUnitGoneWithoutSessionReturnsRun(t *testing.T) {
 
 // The same run with a Handoff that ends the chain closes as handoff, and that Handoff starts.
 func TestSoftwareUnitGoneWithEndingHandoffClosesAsHandoff(t *testing.T) {
+	t.Parallel()
 	got := Decide(withEndingHandoff(softwareInput(t, &workplace.UnitState{Shared: true}, true)))
 	var closed, started bool
 	for _, a := range got {
@@ -72,6 +74,7 @@ func TestSoftwareUnitGoneWithEndingHandoffClosesAsHandoff(t *testing.T) {
 // forge still names a session, one of the two reads failed (nil unit, NoSession false), or the run
 // is younger than the grace. One of the two alone is never enough.
 func TestSoftwareRunStaysOpen(t *testing.T) {
+	t.Parallel()
 	cases := map[string]Input{
 		"unit active":       softwareInput(t, &workplace.UnitState{Shared: true, Active: true}, true),
 		"forge has session": softwareInput(t, &workplace.UnitState{Shared: true}, false),
@@ -98,6 +101,7 @@ func requireOpen(t *testing.T, got []Action) {
 
 // The other profiles do not change: their unit alone still ends the run, whatever NoSession says.
 func TestUnitGoneOtherProfileIgnoresSessions(t *testing.T) {
+	t.Parallel()
 	got := returnsOf(Decide(softwareInput(t, &workplace.UnitState{Result: "exit-code"}, false)))
 	if len(got) != 1 || got[0].Reason != "reason_unit_gone" {
 		t.Fatalf("want one reason_unit_gone return, got %+v", got)
@@ -107,6 +111,7 @@ func TestUnitGoneOtherProfileIgnoresSessions(t *testing.T) {
 // A shared unit that stopped changes nothing for the tick until the forge also names no session,
 // so the fingerprint keeps hashing it like a running one; only the pair wakes the tick.
 func TestSoftwareUnitStopWakesTickOnlyWithNoSession(t *testing.T) {
+	t.Parallel()
 	started := time.Date(2026, 10, 31, 10, 0, 0, 0, time.UTC)
 	open := []runs.OpenRun{{ID: 5, Issue: 7, StartedAt: started}}
 	pre := func(u *workplace.UnitState, none bool) Pre {

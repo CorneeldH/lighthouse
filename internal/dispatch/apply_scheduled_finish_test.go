@@ -616,6 +616,7 @@ func TestApplyScheduledCloseUncertain(t *testing.T) {
 // Finding 1, dead claim. A run without a workplace has no agent to end and nothing to forget:
 // it closes without touching a workplace.
 func TestApplyScheduledCloseDeadClaim(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	ctx := context.Background()
 	run, err := runs.Take(ctx, h.db, runs.Claim{Repo: applyRepo, Schedule: "codebase-map", SessionID: freshSession,

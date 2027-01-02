@@ -25,6 +25,7 @@ func withAsking(in *Input, record string) {
 // field that differs from the row permits nothing outside the row. Fails when pushAnswer takes
 // PermitSHA from q.Fields["sha"] again.
 func TestPushAnswerPermitsRowObjectNotQuestionSHA(t *testing.T) {
+	t.Parallel()
 	in := pushQuestion(t, "push")
 	withAsking(&in, askedRecord(otherSHA))
 	a := onePush(t, in)
@@ -37,6 +38,7 @@ func TestPushAnswerPermitsRowObjectNotQuestionSHA(t *testing.T) {
 // so a Vraag that stood open at the upgrade still permits with `push`. Fails when permitSHA has
 // no fallback for runs.LegacyDecision.
 func TestPushAnswerPreMigrationRowUsesQuestionSHA(t *testing.T) {
+	t.Parallel()
 	in := pushQuestion(t, "push")
 	withAsking(&in, runs.LegacyDecision)
 	if a := onePush(t, in); a.PermitSHA != pushSHA {
@@ -49,6 +51,7 @@ func TestPushAnswerPreMigrationRowUsesQuestionSHA(t *testing.T) {
 // any asking row the same holds. Fails when permitSHA falls back on the Vraag's sha for a row
 // without an object, or pushAnswer stays silent on it.
 func TestPushAnswerPostMigrationRowWithoutObjectPermitsNothing(t *testing.T) {
+	t.Parallel()
 	want := []string{"return:reason_answer_no_object:"}
 	tests := []struct {
 		name, answer string
@@ -79,6 +82,7 @@ func TestPushAnswerPostMigrationRowWithoutObjectPermitsNothing(t *testing.T) {
 // pusher posts its Question first and closes its row after it. Fails when askingPushRow orders
 // or filters on EndedAt.
 func TestAskingPushRowIgnoresEndedAt(t *testing.T) {
+	t.Parallel()
 	in := pushQuestion(t, "push")
 	h := in.Repos[0].History
 	newer := &h[len(h)-1]
@@ -95,6 +99,7 @@ func TestAskingPushRowIgnoresEndedAt(t *testing.T) {
 // passed over. Row 6 names otherSHA; a decoy chosen gives decoySHA, or the Vraag's own sha for a
 // legacy one. Fails when askingPushRow drops one of these filters.
 func TestAskingPushRowSkipsOtherRows(t *testing.T) {
+	t.Parallel()
 	yes := decision.Decision{Point: decision.PointWorkflowPush, Object: decision.ObjectSHAOf(decoySHA),
 		Answer: decision.AnswerYes, Decider: decision.KindAgent}.JSON()
 	merge := askingRow(20, onDay(11, 6), decision.Decision{Point: decision.PointWorkflowMerge,
@@ -131,6 +136,7 @@ func TestAskingPushRowSkipsOtherRows(t *testing.T) {
 // the row's object, by the answer's author, with the Vraag as request. Fails when pushAnswer
 // plans the push without the Decision or with another object or author.
 func TestPushAnswerCarriesHumanYes(t *testing.T) {
+	t.Parallel()
 	in := pushQuestion(t, "push")
 	item7(&in).Comments[1].URL = "https://example.test/c/70"
 	withAsking(&in, askedRecord(otherSHA))
@@ -146,6 +152,7 @@ func TestPushAnswerCarriesHumanYes(t *testing.T) {
 // the row's id: apply completes it with the classifier's yes or no. Fails when pushAnswer leaves
 // Asked or AskingRunID out of a push_recover.
 func TestPushRecoverCarriesAskedRecord(t *testing.T) {
+	t.Parallel()
 	in := pushQuestion(t, "nee, eerst de pin")
 	item7(&in).Comments[1].URL = "https://example.test/c/70"
 	withAsking(&in, decision.Decision{Point: decision.PointWorkflowPush, Object: decision.ObjectSHAOf(pushSHA),
@@ -164,6 +171,7 @@ func TestPushRecoverCarriesAskedRecord(t *testing.T) {
 // A retry of a pushanswer row takes the permit from the asking row too. Fails when pushTargetOf
 // reads q.Fields["sha"] for a pushanswer key.
 func TestPushTargetOfPermitFromRow(t *testing.T) {
+	t.Parallel()
 	in := pushQuestion(t, "push")
 	item7(&in).Comments[2].Rocket = true
 	withAsking(&in, askedRecord(otherSHA))
@@ -208,6 +216,7 @@ func withCurrentNo(in *Input) {
 // reason_pusher_red_ceiling. The no stands on the asking row or on the pushanswer row after it.
 // Fails when repairRounds stops at a question row with a human no, or counts none.
 func TestRepairCeilingCountsHumanNo(t *testing.T) {
+	t.Parallel()
 	ceiling := []string{"return:reason_pusher_red_ceiling:" + pushCommand(pushWorktree)}
 	tests := []struct {
 		name string
@@ -239,6 +248,7 @@ func TestRepairCeilingCountsHumanNo(t *testing.T) {
 // A red policy, a human no and a red lint count together: the third Herstel reaches the ceiling.
 // Fails when a human no resets the count of red steps, or the other way round.
 func TestRepairCeilingMixedWithRedPolicy(t *testing.T) {
+	t.Parallel()
 	in := repairInput(t) // row 6: the red lint of now, closed as handoff
 	addRows(&in, closedPushRow(1, 50, onDay(10, 10), runs.Handoff, ""), humanNoRow(2, 51, "2026-10-31T10:30:00Z"))
 	want := []string{"return:reason_pusher_red_ceiling:" + pushCommand(pushWorktree)}
@@ -251,6 +261,7 @@ func TestRepairCeilingMixedWithRedPolicy(t *testing.T) {
 // no, repair, yes (pushed), no counts one. Fails when repairRounds counts a question row whose
 // last answer is a yes, or any question row.
 func TestRepairCeilingResetsOnYes(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name string
 		rows []runs.Row
@@ -290,6 +301,7 @@ func TestRepairCeilingResetsOnYes(t *testing.T) {
 // at all, so the count stops at row 1. Fails when repairRounds does not narrow the window to the
 // next push row, or humanNo reads pushanswer rows from before the row.
 func TestRepairRoundsAnswerWindow(t *testing.T) {
+	t.Parallel()
 	in := repairInput(t)
 	withCurrentNo(&in)
 	addRows(&in,

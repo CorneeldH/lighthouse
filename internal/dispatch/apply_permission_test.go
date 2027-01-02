@@ -18,6 +18,7 @@ func bypassEnv(t *testing.T, h *harness) {
 
 // An issue run takes the permission mode of its profile.
 func TestStartPermissionModeFromProfile(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	bypassEnv(t, h)
 	if _, err := Apply(context.Background(), h.env, []Action{startAction()}); err != nil {
@@ -30,6 +31,7 @@ func TestStartPermissionModeFromProfile(t *testing.T) {
 
 // An Env without a PermissionMode leaves the mode auto.
 func TestStartPermissionModeNilEnv(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.env.PermissionMode = nil
 	if _, err := Apply(context.Background(), h.env, []Action{startAction()}); err != nil {
@@ -42,6 +44,7 @@ func TestStartPermissionModeNilEnv(t *testing.T) {
 
 // An investigation run keeps its deny list, so it stays auto even on a bypass profile.
 func TestInvestigatePermissionModeStaysAuto(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	bypassEnv(t, h)
 	h.wp.prepareErr = ownWork()
@@ -55,6 +58,7 @@ func TestInvestigatePermissionModeStaysAuto(t *testing.T) {
 
 // A scheduled run stays auto even on a bypass profile.
 func TestApplyScheduledStartWithoutPermissionMode(t *testing.T) {
+	t.Parallel()
 	h, _, _ := scheduledHarness(t)
 	bypassEnv(t, h)
 	if _, err := Apply(context.Background(), h.env, []Action{scheduledStart()}); err != nil {

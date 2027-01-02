@@ -2,6 +2,8 @@ package citestduration
 
 import (
 	"context"
+	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -29,22 +31,14 @@ func median(d []time.Duration) time.Duration {
 	return (s[mid-1] + s[mid]) / 2
 }
 
-// selectJobs groups the runs by job name, newest first as given. With names only those exact
-// names count; without, every job with "test" in its name, in any case. A run without a positive
-// duration is no measurement and is dropped.
-func selectJobs(runs []forge.JobRun, names []string) map[string][]forge.JobRun {
+// selectJobs groups the runs of the selected jobs by job name, newest first as given. A run without
+// a positive duration is no measurement and is dropped.
+func selectJobs(runs []forge.JobRun, selected selector) map[string][]forge.JobRun {
 	out := map[string][]forge.JobRun{}
 	for _, r := range runs {
-		if r.Duration <= 0 {
-			continue
+		if r.Duration > 0 && selected(r) {
+			out[r.Name] = append(out[r.Name], r)
 		}
-		if len(names) > 0 && !slices.Contains(names, r.Name) {
-			continue
-		}
-		if len(names) == 0 && !strings.Contains(strings.ToLower(r.Name), "test") {
-			continue
-		}
-		out[r.Name] = append(out[r.Name], r)
 	}
 	return out
 }
@@ -55,6 +49,8 @@ type overrun struct {
 	Median time.Duration
 	Runs   int
 	Newest forge.JobRun
+	// FromPRs says the runs are those of merged pull requests, not of the default branch.
+	FromPRs bool
 }
 
 // overruns lists, by name, the jobs with at least minRuns runs whose median is strictly over
@@ -77,19 +73,25 @@ func overruns(jobs map[string][]forge.JobRun, threshold time.Duration) []overrun
 	return out
 }
 
-// collect reads the job runs of branch; when no selected job is among them it falls back to the
-// runs of merged pull requests, and says so in fromPRs.
-func collect(ctx context.Context, f forge.Forge, branch string, names []string) (jobs map[string][]forge.JobRun, fromPRs bool, err error) {
+// measure lists the overruns of the selected jobs. A job with fewer than minRuns runs on branch is
+// measured on the runs of merged pull requests instead: many jobs run only there. When those cannot
+// be read, the overruns on branch are returned next to the error.
+func measure(ctx context.Context, f forge.Forge, branch string, selected selector, threshold time.Duration) ([]overrun, error) {
 	runs, err := f.JobRuns(ctx, branch, "", sampleSize)
 	if err != nil {
-		return nil, false, err
+		return nil, err
 	}
-	if jobs = selectJobs(runs, names); len(jobs) > 0 {
-		return jobs, false, nil
-	}
+	onBranch := selectJobs(runs, selected)
+	over := overruns(onBranch, threshold)
 	runs, err = f.JobRuns(ctx, branch, "pull_request", sampleSize)
 	if err != nil {
-		return nil, true, err
+		return over, fmt.Errorf("pull requests: %w", err)
 	}
-	return selectJobs(runs, names), true, nil
+	inPRs := selectJobs(runs, selected)
+	maps.DeleteFunc(inPRs, func(name string, _ []forge.JobRun) bool { return len(onBranch[name]) >= minRuns })
+	for _, o := range overruns(inPRs, threshold) {
+		o.FromPRs = true
+		over = append(over, o)
+	}
+	return over, nil
 }

@@ -143,11 +143,11 @@ func TestCIPRGoTestRunsWithoutRace(t *testing.T) {
 	assertNotContains(t, "job go-test", job, "-race")
 }
 
-// A production change that fails this test: go-race.yml loses its single `go test -race -shuffle=on ./...` run, the
+// A production change that fails this test: go-race.yml loses its single `go test -race -shuffle=on -timeout 20m ./...` run, the
 // gate flags, the push-to-main or workflow_dispatch trigger (or gains a `paths:` filter), the 30 minute timeout or the hostile TMPDIR; or it
 // gains a pull_request trigger (the race suite would block PRs again) or `-tags e2e` (#1118).
 func TestGoRaceWorkflowRunsRaceOnMain(t *testing.T) {
-	const run = "go test -race -shuffle=on ./..."
+	const run = "go test -race -shuffle=on -timeout 20m ./..."
 	assertGateFlags(t, "go-race.yml", 1)
 	if got := goTestCommands(t, "go-race.yml"); len(got) != 1 || got[0] != run {
 		t.Errorf("go-race.yml runs %q, want exactly %q", got, run)

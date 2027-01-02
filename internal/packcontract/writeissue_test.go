@@ -33,7 +33,7 @@ func TestWriteIssueSetsRelationBeforeLabel(t *testing.T) {
 				"**Verify with the list, not from the summary**",
 				"`created_at` after the noted start time",
 				"**unknown** + the search call, stop before every mutation. Never create again blindly",
-				"Only when relation and `labels.blocked_issue` stand there together, with `labels.blocked_external` and `labels.needs_action` gone, report success.")
+				"Only when relation and `labels.blocked_issue` stand there together, with `labels.blocked_external` gone, report success.")
 			for _, verdict := range []string{"holds", "lapsed", "unlinked", "label missing"} {
 				wantAll(t, s, "**"+verdict+"**")
 			}
@@ -441,7 +441,7 @@ func TestWriteIssueWaitLabelRepairRestores(t *testing.T) {
 			s := flat(section(t, body, "## An existing issue", "## A defect in an external tool"))
 			wantAll(t, s,
 				`OLD=$(lighthouse config labels.<old key>) && lighthouse forge issue edit <nr> --remove-label "$OLD" && lighthouse state restore <nr>`,
-				"`lighthouse state restore <nr>` puts back a `labels.needs_action` that the wait label replaced (3c)")
+				"`lighthouse state restore <nr>` converts only an old open `pending_action` marker (a legacy, 3c)")
 			wantNone(t, s, "comes off with `lighthouse state label <nr> needs_action`")
 		})
 	}
@@ -459,10 +459,10 @@ func TestWriteIssueLabelAxesAndNeedsSessionWithBlocker(t *testing.T) {
 			c := flat(section(t, body, "#### 3c.", "#### 3d."))
 			wantAll(t, c, "Three axes", "`labels.needs_session` stands apart",
 				"`labels.blocked_issue` wins only over `labels.blocked_external`",
-				"`labels.needs_action` and a wait label exclude each other",
+				"`labels.needs_action` and a wait label may stand side by side",
 				"the question is: **can the human do this now?**",
-				"`lighthouse state label <nr> needs_action` lifts a wait label",
-				"a wait label removed by hand restores nothing, and `lighthouse state restore <nr>` puts the saved action back")
+				"`lighthouse state label <nr> <key>` sets either label and leaves the other standing",
+				"Removing a wait label by hand is enough: there is nothing to restore")
 			wantNone(t, c, "lowest rank", "| Rank |", "`labels.needs_action` stand apart",
 				"each can sit next to any other label")
 			e := flat(section(t, body, "#### 3e.", "#### 3f."))
@@ -515,7 +515,7 @@ func TestWriteIssueAcceptanceCriterionNamesAResultNotAnAction(t *testing.T) {
 func TestWriteIssueNamesUntilAndCheckOn(t *testing.T) {
 	for variant, body := range variants(t, writeIssue) {
 		t.Run(variant, func(t *testing.T) {
-			f := flat(section(t, body, "`lighthouse state label <nr> <key>` makes that move", "A blocking label and the board"))
+			f := flat(section(t, body, "A `labels.blocked_external` with a date", "A blocking label and the board"))
 			wantAll(t, f,
 				"`lighthouse state label <nr> blocked_external --until <date>` when the date is fixed (a closure, a freeze): the tick removes `labels.blocked_external` from the day after the date, with a comment.",
 				"`lighthouse state label <nr> blocked_external --check-on <date>` when the date is an estimate (a supplier, a review): `labels.blocked_external` stays and the tick adds `labels.needs_action` on the date, so the issue lands in the inbox.",

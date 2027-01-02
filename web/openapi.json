@@ -1110,23 +1110,6 @@
         ],
         "type": "object"
       },
-      "HiddenCount": {
-        "additionalProperties": false,
-        "properties": {
-          "count": {
-            "format": "int64",
-            "type": "integer"
-          },
-          "repo": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "repo",
-          "count"
-        ],
-        "type": "object"
-      },
       "HubLevelReport": {
         "additionalProperties": false,
         "properties": {
@@ -1260,6 +1243,10 @@
               "null"
             ]
           },
+          "needs_action_blocked": {
+            "format": "int64",
+            "type": "integer"
+          },
           "needs_session": {
             "items": {
               "$ref": "#/components/schemas/InboxItem"
@@ -1269,14 +1256,9 @@
               "null"
             ]
           },
-          "needs_session_hidden": {
-            "items": {
-              "$ref": "#/components/schemas/HiddenCount"
-            },
-            "type": [
-              "array",
-              "null"
-            ]
+          "needs_session_blocked": {
+            "format": "int64",
+            "type": "integer"
           },
           "sources": {
             "items": {
@@ -1291,7 +1273,8 @@
         "required": [
           "needs_action",
           "needs_session",
-          "needs_session_hidden",
+          "needs_action_blocked",
+          "needs_session_blocked",
           "empty_milestones",
           "sources",
           "contradictions",
@@ -1363,6 +1346,9 @@
           "confirm": {
             "$ref": "#/components/schemas/InboxConfirm"
           },
+          "has_milestone": {
+            "type": "boolean"
+          },
           "need": {
             "type": "string"
           },
@@ -1419,6 +1405,7 @@
           "answer_url",
           "returned",
           "blocked",
+          "has_milestone",
           "blocked_by",
           "prio_weight",
           "question_id",
@@ -4025,6 +4012,26 @@
             "name": "hidden",
             "schema": {
               "description": "Comma-separated repo slugs not to read; every other repo is read, so a new repo shows. An unknown slug is ignored.",
+              "type": "string"
+            }
+          },
+          {
+            "description": "yes: only issues in a milestone; no: only issues without one; absent: both. Another value is 400.",
+            "explode": false,
+            "in": "query",
+            "name": "milestone",
+            "schema": {
+              "description": "yes: only issues in a milestone; no: only issues without one; absent: both. Another value is 400.",
+              "type": "string"
+            }
+          },
+          {
+            "description": "yes: only issues with a priority weight above 0; no: only those with weight 0; absent: both. Another value is 400.",
+            "explode": false,
+            "in": "query",
+            "name": "priority",
+            "schema": {
+              "description": "yes: only issues with a priority weight above 0; no: only those with weight 0; absent: both. Another value is 400.",
               "type": "string"
             }
           }

@@ -26,6 +26,7 @@ func decisionQuestionAction(id int64) Action {
 // reason, after its claude ended. Red when apply posts it as a hands Question (choice_done, a
 // session footer), drops a header field, or closes the row without the reason or the record.
 func TestDecisionsQuestionNotHandsQuestion(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	id := h.seedWorkplace(t, "ws-7", "key-7")
 	a := decisionQuestionAction(id)
@@ -73,6 +74,7 @@ func checkDecisionsQuestion(t *testing.T, body string) {
 // A Question the forge refuses leaves the run open, so the next tick asks again. Red when apply
 // closes the row before the post succeeded.
 func TestDecisionsQuestionPostFailsKeepsRunOpen(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	id := h.seedWorkplace(t, "ws-7", "key-7")
 	h.poster(applyRepo).postErr = errors.New("forge down")
@@ -96,6 +98,7 @@ func claimAction() Action {
 // workplace, no pusher, no agent. Red when apply opens the row without the Decision post, posts it
 // after the claim, starts a process, or records another command, session or decision.
 func TestDecisionsYesOpensProcesslessRow(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	rowsAtPost := -1
 	h.poster(applyRepo).onPost = func() { rowsAtPost = len(h.history(t)) }
@@ -142,6 +145,7 @@ func checkDecisionRow(t *testing.T, rows []runs.Row, a Action) {
 // A Decision the forge refuses opens no row, so the next tick plans the yes again. Red when apply
 // claims before the post or ignores its failure.
 func TestDecisionsYesPostFailsClaimsNothing(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.poster(applyRepo).postErr = errors.New("forge down")
 	if _, err := Apply(context.Background(), h.env, []Action{claimAction()}); err == nil {

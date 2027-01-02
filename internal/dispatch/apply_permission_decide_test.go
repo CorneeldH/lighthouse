@@ -84,6 +84,7 @@ func permKey() string { return permissionKey(oldSession, "Edit", permFile) }
 // continue prompt (prompt_usage_resume). Red when the Decision comes after the stop, the rule is
 // not on the row or not in the launch, or the resume meets ErrClaimed.
 func TestPermissionDecideAllowThenResume(t *testing.T) {
+	t.Parallel()
 	h, j, id := permissionHarness(t, VerdictAllow, nil)
 	actions, err := permissionTick(t, h, id)
 	if err != nil || !slices.Equal(kinds(actions), []Kind{KindPermissionDecide}) {
@@ -101,6 +102,7 @@ func TestPermissionDecideAllowThenResume(t *testing.T) {
 // is spelled through a link gives the judge the real root. Red when the action carries the
 // worktree of the note unresolved.
 func TestPermissionDecideJudgeReadsResolvedWorktree(t *testing.T) {
+	t.Parallel()
 	h, j, id := permissionHarness(t, VerdictAllow, nil)
 	in := permissionTickInput(t, h, id)
 	p := in.Repos[0].Runs[id].Permission
@@ -152,6 +154,7 @@ func wantAllowResume(t *testing.T, h *harness, id int64) {
 // (b) The allow rule rides only on the launch of the run it was decided for: a later launch on
 // the same session gets none. Red when the rule outlives its launch (an Env-wide or remembered list).
 func TestPermissionDecideAllowTouchesNoOtherRun(t *testing.T) {
+	t.Parallel()
 	h, _, id := permissionHarness(t, VerdictAllow, nil)
 	if _, err := permissionTick(t, h, id); err != nil {
 		t.Fatal(err)
@@ -172,6 +175,7 @@ func TestPermissionDecideAllowTouchesNoOtherRun(t *testing.T) {
 // allow rule. The next tick judges nothing again. Red when any of these allows, posts the fault,
 // or plans a second judgment.
 func TestPermissionDecideHumanAsksTheHuman(t *testing.T) {
+	t.Parallel()
 	for name, tc := range map[string]struct {
 		verdict PermissionVerdict
 		err     error
@@ -239,6 +243,7 @@ func wantHumanDecision(t *testing.T, h *harness, check bool) {
 // back, rule 16 asks the human and the judge is not asked again. Red when the human close leaves
 // the decision key off the row.
 func TestPermissionDecideHumanSpendsTheKey(t *testing.T) {
+	t.Parallel()
 	h, j, id := permissionHarness(t, VerdictPermissionHuman, nil)
 	if _, err := permissionTick(t, h, id); err != nil {
 		t.Fatal(err)
@@ -267,6 +272,7 @@ func TestPermissionDecideHumanSpendsTheKey(t *testing.T) {
 // (d) A Decision that fails to post stops nothing and closes nothing: the run stays open, so no
 // resume follows. Red when apply stops or closes before the Decision stands.
 func TestPermissionDecidePostFailsStopsNothing(t *testing.T) {
+	t.Parallel()
 	for _, verdict := range []PermissionVerdict{VerdictAllow, VerdictPermissionHuman} {
 		h, _, id := permissionHarness(t, verdict, nil)
 		h.poster(applyRepo).postErr = errors.New("forge down")
@@ -285,6 +291,7 @@ func TestPermissionDecidePostFailsStopsNothing(t *testing.T) {
 
 // An allow verdict for a prompt no narrow rule can carry goes to the human without asking the judge.
 func TestPermissionDecideNoRuleAsksTheHuman(t *testing.T) {
+	t.Parallel()
 	h, j, id := permissionHarness(t, VerdictAllow, nil)
 	in := permissionTickInput(t, h, id)
 	p := in.Repos[0].Runs[id].Permission
@@ -305,6 +312,7 @@ func TestPermissionDecideNoRuleAsksTheHuman(t *testing.T) {
 // the CLI takes for an absolute path, and "" for any other tool or for a path a pattern character,
 // a relative form or a trailing slash would widen. Red when a widening path gets a rule.
 func TestAllowRule(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct{ tool, path, want string }{
 		{"Edit", "/w/x.go", "Edit(//w/x.go)"},
 		{"Write", "/w/new.go", "Edit(//w/new.go)"},
@@ -338,6 +346,7 @@ func TestAllowRule(t *testing.T) {
 // A permission_decide closes its run in this tick, whatever the verdict: it frees the slot, like
 // the human question it replaces. Red when freesSlot leaves the kind out.
 func TestFreesSlotPermissionDecide(t *testing.T) {
+	t.Parallel()
 	if !freesSlot(Action{Kind: KindPermissionDecide, RunID: 5, Outcome: runs.Returned}) {
 		t.Error("a permission_decide must free the slot of its run")
 	}
@@ -369,6 +378,7 @@ func failSecondPost(h *harness) {
 // key already on it: the next tick asks the human through rule 16 without judging again and
 // without a second Decision. Red when the key waits for the close (the next tick judges anew).
 func TestPermissionDecideQuestionFailsNoSecondJudgment(t *testing.T) {
+	t.Parallel()
 	h, j, id := permissionHarness(t, VerdictPermissionHuman, nil)
 	failSecondPost(h)
 	if _, err := permissionTick(t, h, id); err == nil {
@@ -393,6 +403,7 @@ func TestPermissionDecideQuestionFailsNoSecondJudgment(t *testing.T) {
 // no tick resumes the session with the rule. Red when the next tick judges again or a resume
 // carries Allow.
 func TestPermissionDecideAllowStopFailsGoesToHuman(t *testing.T) {
+	t.Parallel()
 	h, j, id := permissionHarness(t, VerdictAllow, nil)
 	h.wp.stopErr = errors.New("workplace down")
 	if _, err := permissionTick(t, h, id); err == nil {

@@ -52,6 +52,7 @@ func mergePointRows(t *testing.T, head string, decided bool) Input {
 // before the point existed: one KindMerge of PR 12 on abc123, the same Action either way. Red when
 // mergeReady asks or holds for a point that is not human.
 func TestMergeReadyDefaultMergesLikeToday(t *testing.T) {
+	t.Parallel()
 	plain := Decide(loadInput(t, greenFixture))
 	ruled := loadInput(t, greenFixture)
 	ruled.Repos[0].Deciders = map[string]decision.DeciderKind{decision.PointMerge: decision.KindRule}
@@ -67,6 +68,7 @@ func TestMergeReadyDefaultMergesLikeToday(t *testing.T) {
 // merging. Red when mergeReady ignores the decider, or the Question loses its point, reason,
 // head or session.
 func TestMergeReadyHumanAsksQuestion(t *testing.T) {
+	t.Parallel()
 	in := loadInput(t, greenFixture)
 	humanMergePoint(&in)
 	got := Decide(in)
@@ -82,6 +84,7 @@ func TestMergeReadyHumanAsksQuestion(t *testing.T) {
 // After a human yes on the seen head the decision row merges that head. Red when mergeReady does
 // not see the yes (decided) for the merge point.
 func TestMergeAfterHumanYesOnSeenHead(t *testing.T) {
+	t.Parallel()
 	got := Decide(mergePointRows(t, seenHead, true))
 	if len(got) != 1 || got[0].Kind != KindMerge || got[0].PR != 12 || got[0].HeadSHA != seenHead || got[0].RunID != decRowID {
 		t.Fatalf("got %+v, want one merge of PR 12 on abc123 by row %d", got, decRowID)
@@ -91,6 +94,7 @@ func TestMergeAfterHumanYesOnSeenHead(t *testing.T) {
 // A yes to an older head does not count: the PR moved, so it is a new decision and the run asks
 // again for the new head. Red when decided ignores the head.
 func TestMergeAfterYesHeadMovedIsNewDecision(t *testing.T) {
+	t.Parallel()
 	got := Decide(mergePointRows(t, "old111", true))
 	if s := summary(got); !reflect.DeepEqual(s, []string{"decision_question::" + mergePointArg}) {
 		t.Fatalf("summary = %q, want the merge Question for abc123", s)
@@ -100,6 +104,7 @@ func TestMergeAfterYesHeadMovedIsNewDecision(t *testing.T) {
 // The human yes to the merge Question opens the decision row under the merge decision key.
 // Red when the answer does not bind to a merge Question (askingRow, decisionsQuestion).
 func TestMergeQuestionYesClaimsDecision(t *testing.T) {
+	t.Parallel()
 	in := mergePointRows(t, seenHead, false)
 	q := Action{Decision: &decision.Decision{Point: decision.PointMerge}, PR: 12, HeadSHA: seenHead,
 		PRURL: "https://github.com/o/r/pull/12", Language: "nl"}
@@ -115,6 +120,7 @@ func TestMergeQuestionYesClaimsDecision(t *testing.T) {
 // While [decisions] cannot be read mergeReady plans nothing, with no decider set: the deliberate
 // change of the default path during an outage. Red when the default path merges on DecisionsErr.
 func TestMergeReadyDecisionsDownPlansNothing(t *testing.T) {
+	t.Parallel()
 	in := loadInput(t, greenFixture)
 	in.Repos[0].DecisionsErr = "decisions: origin/main does not resolve"
 	for _, a := range Decide(in) {
@@ -130,6 +136,7 @@ func TestMergeReadyDecisionsDownPlansNothing(t *testing.T) {
 // workflow-merge does, with the session of the run that asked. Red when the merge Question is not
 // routed through decisionsAnswer, or the no starts under other reasons or not at all.
 func TestMergePointNoStartsFixPR(t *testing.T) {
+	t.Parallel()
 	in := mergePointRows(t, seenHead, false)
 	q := Action{Decision: &decision.Decision{Point: decision.PointMerge}, PR: 12, HeadSHA: seenHead,
 		PRURL: "https://github.com/o/r/pull/12", Language: "nl"}

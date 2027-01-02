@@ -32,6 +32,7 @@ func autoNode(n int, ref, author string, extra map[string]any) map[string]any {
 // runs row (open or closed), a draft and a fork PR are not. Red when CollectAutoPRs keeps any of
 // them, or drops the Dependabot PR.
 func TestPrepareCollectsAutoPRs(t *testing.T) {
+	t.Parallel()
 	srv, c := client(t)
 	srv.OpenPullNodes = []map[string]any{
 		autoNode(41, "dependabot/go/x", autoDepBot, nil),
@@ -59,6 +60,7 @@ func TestPrepareCollectsAutoPRs(t *testing.T) {
 // repo; without automatic PRs the hash is as before they counted. Red when Fingerprint leaves
 // Pre.AutoPRs out.
 func TestFingerprintCoversAutoPR(t *testing.T) {
+	t.Parallel()
 	base := Pre{Repo: testRepo}
 	pr := forge.PR{Number: 41, State: "OPEN", Mergeable: "MERGEABLE", HeadSHA: autoHead, Checks: "PENDING"}
 	with := func(p forge.PR) string { pre := base; pre.AutoPRs = []forge.PR{p}; return Fingerprint(pre) }
@@ -111,6 +113,7 @@ func autoPRSnapshotAsked(t *testing.T, asker string, pr int, head string, answer
 // allowed role does not, nor does one of the token login. Red when the PR comments skip the
 // trust filter, or the answer route reads no PR comments.
 func TestPRAnswerTrusted(t *testing.T) {
+	t.Parallel()
 	snap := autoPRSnapshot(t, comment(2, "stranger", "ja"), comment(3, "lh-bot", "ja"))
 	if _, _, ok := AutoPRAnswer(snap, snap.AutoPRs[0]); ok {
 		t.Error("an untrusted yes, or one of the token login, counts")
@@ -128,6 +131,7 @@ func TestPRAnswerTrusted(t *testing.T) {
 // Question posted by someone else, one about another PR, or one whose head is no SHA binds no
 // answer. Red when autoPRQuestion drops the author, pr or head check.
 func TestPRAnswerNeedsOwnQuestionOnThisPR(t *testing.T) {
+	t.Parallel()
 	for _, q := range []struct {
 		asker string
 		pr    int
@@ -143,6 +147,7 @@ func TestPRAnswerNeedsOwnQuestionOnThisPR(t *testing.T) {
 // RepoInput goes to JSON (the decide input); a PR decision keyed by PR and head must survive it.
 // Red when PRKey has no text form: encoding/json refuses a struct map key.
 func TestPRDecisionsRoundTripJSON(t *testing.T) {
+	t.Parallel()
 	in := RepoInput{PRDecisions: map[PRKey]store.PRDecision{{PR: 41, Head: autoHead}: {PR: 41, Head: autoHead}}}
 	b, err := json.Marshal(in)
 	if err != nil {

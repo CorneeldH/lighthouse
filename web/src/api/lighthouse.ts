@@ -469,11 +469,6 @@ export interface HealthOutputBody {
   version: string;
 }
 
-export interface HiddenCount {
-  count: number;
-  repo: string;
-}
-
 export type HubLevelReportCounts = {[key: string]: {[key: string]: number}};
 
 export interface HubLevelReport {
@@ -543,6 +538,7 @@ export interface InboxItem {
   /** @nullable */
   blocked_by: Blocker[] | null;
   confirm?: InboxConfirm;
+  has_milestone: boolean;
   need: string;
   number: number;
   /** @nullable */
@@ -584,10 +580,10 @@ export interface InboxBody {
   empty_milestones: InboxMilestone[] | null;
   /** @nullable */
   needs_action: InboxItem[] | null;
+  needs_action_blocked: number;
   /** @nullable */
   needs_session: InboxItem[] | null;
-  /** @nullable */
-  needs_session_hidden: HiddenCount[] | null;
+  needs_session_blocked: number;
   /** @nullable */
   sources: SourceStatus[] | null;
 }
@@ -1049,6 +1045,10 @@ export type GetHubLevelParams = {
 export type GetInboxParams = {
   /** Comma-separated repo slugs not to read; every other repo is read, so a new repo shows. An unknown slug is ignored. */
   hidden?: string;
+  /** yes: only issues in a milestone; no: only issues without one; absent: both. Another value is 400. */
+  milestone?: string;
+  /** yes: only issues with a priority weight above 0; no: only those with weight 0; absent: both. Another value is 400. */
+  priority?: string;
 };
 
 export type GetLatestCommentParams = {

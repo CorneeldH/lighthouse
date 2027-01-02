@@ -143,9 +143,16 @@ describe('Block signs', () => {
     expect(lines).toHaveLength(2)
     lines.forEach((l) => expect(l.getAttribute('vector-effect')).toBe('non-scaling-stroke'))
   })
-  it.each([{}, { blockedIssue: true }, { blockedExternal: true, dated: true }])('shows nothing on needs_action (%o)', (flags) => {
-    render(<Block state="needs_action" {...flags} color="#2f5bd8" title="t" label={3} />)
+  it('shows nothing on needs_action without a blockade', () => {
+    render(<Block state="needs_action" color="#2f5bd8" title="t" label={3} />)
     expect(seen()).toEqual([])
+  })
+  it('shows the signs on needs_action with a blockade (issue 1298)', () => {
+    render(<Block state="needs_action" blockedIssue color="#2f5bd8" title="t" label={3} />)
+    expect(seen()).toEqual(['sign-left'])
+    cleanup()
+    render(<Block state="needs_action" blockedExternal dated color="#2f5bd8" title="t" label={3} />)
+    expect(seen()).toEqual(['sign-right', 'sign-clock'])
   })
   it('keeps the signs light on the light surface of needs_session only', () => {
     render(<Block state="needs_session" blockedIssue blockedExternal dated={false} color="#2f5bd8" title="t" />)
@@ -173,8 +180,8 @@ describe('Block signs', () => {
     render(<Block state="ready" blockedIssue compact color="#2f5bd8" title="t" />)
     expect(seen()).toEqual(['sign-left'])
   })
-  it('compact: needs_action with dated shows nothing', () => {
+  it('compact: needs_action with dated shows only the clock', () => {
     render(<Block state="needs_action" blockedExternal dated compact color="#2f5bd8" title="t" />)
-    expect(seen()).toEqual([])
+    expect(seen()).toEqual(['sign-clock'])
   })
 })

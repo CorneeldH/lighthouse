@@ -11,6 +11,7 @@ import (
 // TestPRKindPrefixesMatchLanes pins the branch prefixes of decision.ClassifyPR (a leaf that
 // cannot import the lanes) to the constants of the lanes that create those branches.
 func TestPRKindPrefixesMatchLanes(t *testing.T) {
+	t.Parallel()
 	if got := ScheduledBranch("x", "s", 1); !strings.HasPrefix(got, decision.ScheduledBranchPrefix) {
 		t.Errorf("ScheduledBranch = %q, want prefix %q", got, decision.ScheduledBranchPrefix)
 	}
