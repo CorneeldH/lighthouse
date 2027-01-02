@@ -243,6 +243,7 @@
               "about": "The branch that work is merged into and that commits are guarded on.",
               "readers": [
                 "internal/cli/architecture.go",
+                "internal/direction/direction.go",
                 "internal/cli/vuln_scan.go",
                 "internal/cli/worktreeaudit.go",
                 "internal/commitgate/pr.go",
