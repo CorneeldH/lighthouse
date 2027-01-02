@@ -178,7 +178,7 @@ func wantFixtureState() CodexState {
 	return CodexState{
 		Source:       "app-server",
 		GeneratedAt:  "2026-09-28T22:00:00Z",
-		Session:      CodexWindow{Pct: 55, ResetAt: "2026-09-28T23:23:29Z"},
+		Session:      &CodexWindow{Pct: 55, ResetAt: "2026-09-28T23:23:29Z"},
 		Week:         CodexWindow{Pct: 66, ResetAt: "2026-10-03T17:17:59Z"},
 		ResetCredits: json.RawMessage(`{"available":2,"expires":["2026-10-04T23:53:00Z","2026-10-22T20:18:18Z"]}`),
 	}

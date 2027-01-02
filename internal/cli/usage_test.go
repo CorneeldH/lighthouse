@@ -264,7 +264,7 @@ func parityCodex(context.Context) (usage.CodexState, error) {
 		Source:      "app-server",
 		GeneratedAt: "2026-09-06T09:59:30Z",
 		AgeS:        30,
-		Session:     usage.CodexWindow{Pct: 12, ResetAt: "2026-09-06T14:00:00Z"},
+		Session:     &usage.CodexWindow{Pct: 12, ResetAt: "2026-09-06T14:00:00Z"},
 		Week:        usage.CodexWindow{Pct: 34, ResetAt: "2026-09-10T10:00:00Z"},
 	}, nil
 }

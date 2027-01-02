@@ -45,7 +45,7 @@ func TestDefaultBudgetFallbackIsExitSix(t *testing.T) {
 	budgetEnv(t)
 	read := func(context.Context, time.Duration) (usage.CodexState, error) {
 		state := usage.CodexState{Source: "app-server"}
-		state.Session = usage.CodexWindow{Pct: 99, ResetAt: "2999-01-01T00:00:00Z"}
+		state.Session = &usage.CodexWindow{Pct: 99, ResetAt: "2999-01-01T00:00:00Z"}
 		return state, nil
 	}
 	code, body := budgetFrom(read)()

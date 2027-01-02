@@ -120,8 +120,8 @@ func TestReportCodex(t *testing.T) {
 		wantPct   *int
 		wantReset string
 	}{
-		{"app-server", CodexState{Source: "app-server", GeneratedAt: gen, Session: win, Week: win}, nil, StateOK, intp(0), false, "", intp(54), "2026-09-06T12:00:00Z"},
-		{"rollout stale", CodexState{Source: "rollout-log", GeneratedAt: gen, AgeS: 2100, LowerBound: true, Session: win, Week: win}, nil, StateStale, intp(2100), true, "", intp(54), "2026-09-06T12:00:00Z"},
+		{"app-server", CodexState{Source: "app-server", GeneratedAt: gen, Session: &win, Week: win}, nil, StateOK, intp(0), false, "", intp(54), "2026-09-06T12:00:00Z"},
+		{"rollout stale", CodexState{Source: "rollout-log", GeneratedAt: gen, AgeS: 2100, LowerBound: true, Session: &win, Week: win}, nil, StateStale, intp(2100), true, "", intp(54), "2026-09-06T12:00:00Z"},
 		{"error", CodexState{}, errors.New("codex not found"), StateNotMeasurable, nil, false, "codex not found", nil, ""},
 	}
 	for _, c := range cases {
@@ -226,7 +226,7 @@ func TestReporterRemembersCodex(t *testing.T) {
 		}
 		r.Report(context.Background())
 		now = now.Add(120 * time.Second)
-		got := r.Report(context.Background()).Codex.Session
+		got := r.Report(context.Background()).Codex.Week
 		if got.AgeS == nil || *got.AgeS != 120 {
 			t.Errorf("age_s = %v, want 120", got.AgeS)
 		}

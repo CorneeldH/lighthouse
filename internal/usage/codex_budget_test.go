@@ -34,7 +34,7 @@ func budgetReading(session, week int, lowerBound bool, resetSession, resetWeek s
 		Source:      source,
 		GeneratedAt: "2026-09-28T19:25:46Z",
 		LowerBound:  lowerBound,
-		Session:     CodexWindow{Pct: session, ResetAt: resetSession},
+		Session:     &CodexWindow{Pct: session, ResetAt: resetSession},
 		Week:        CodexWindow{Pct: week, ResetAt: resetWeek},
 	}
 }
@@ -294,15 +294,13 @@ func TestParseAppServerNoAccountIDInOutput(t *testing.T) {
 	}
 }
 
-// pytest: test_missing_window_not_measurable (TestCodexAppServerRejects/nowindow covers secondary only)
-func TestParseAppServerMissingWindowNotMeasurable(t *testing.T) {
-	for _, window := range []string{"primary", "secondary"} {
-		res := fixtureResult(t, func(r map[string]any) {
-			everyLimit(r, func(l map[string]any) { l[window] = nil })
-		})
-		if _, _, err := parseAppServer(res, budgetNow); err == nil || !strings.Contains(err.Error(), "window "+window+" missing") {
-			t.Errorf("%s: err = %v", window, err)
-		}
+// A missing session window is a valid reading: TestParseAppServerWindowsByDuration.
+func TestParseAppServerMissingWeekNotMeasurable(t *testing.T) {
+	res := fixtureResult(t, func(r map[string]any) {
+		everyLimit(r, func(l map[string]any) { l["secondary"] = nil })
+	})
+	if _, _, err := parseAppServer(res, budgetNow); err == nil || !strings.Contains(err.Error(), "window secondary missing") {
+		t.Errorf("err = %v", err)
 	}
 }
 

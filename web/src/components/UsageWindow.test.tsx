@@ -70,6 +70,21 @@ describe('UsageWindow', () => {
     expect(screen.queryByRole('progressbar')).toBeNull()
   })
 
+  it('shows an absent window as no window, not as a failed measurement or 0%', () => {
+    const { container } = render(
+      <UsageWindow
+        label="Codex session"
+        window={win({ state: 'absent', pct: null, age_s: null, reset_at: '', reason: 'this Codex plan has no session window' })}
+        now={now}
+      />,
+    )
+    expect(screen.getByText('no window')).toBeTruthy()
+    expect(screen.getByText('this Codex plan has no session window')).toBeTruthy()
+    expect(screen.queryByText('not measurable')).toBeNull()
+    expect(container.textContent).not.toMatch(/%|measured|resets/)
+    expect(screen.queryByRole('progressbar')).toBeNull()
+  })
+
   it('marks a lower bound', () => {
     render(<UsageWindow label="Codex session" window={win({ lower_bound: true })} now={now} />)
     expect(screen.getByText('≥ 42%').getAttribute('title')).toBe('lower bound')

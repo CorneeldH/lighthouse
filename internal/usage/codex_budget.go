@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"slices"
 	"time"
 
 	"github.com/CorneeldH/lighthouse/internal/config"
@@ -39,7 +40,8 @@ type BudgetOutcome struct {
 // The week goes before the 5-hour window. A rollout-log reading is a lower bound: above a
 // threshold it counts, below it proves nothing, and an expired reset makes it unusable. A
 // reset_at in the past in the window that hits its threshold is an outdated reading: not
-// measurable, no fallback. A nil reading is not measurable.
+// measurable, no fallback. A nil reading is not measurable. Without a session window the week
+// decides alone, except that a 5-hour limit of 0 still keeps Codex off.
 func DecideBudget(r *CodexState, review5h, reviewWeek int, now time.Time) BudgetOutcome {
 	thresholds := &BudgetThresholds{Session: review5h, Week: reviewWeek}
 	if r == nil {
@@ -47,25 +49,18 @@ func DecideBudget(r *CodexState, review5h, reviewWeek int, now time.Time) Budget
 	}
 	credits := r.Credits()
 	outcome := func(decision, reason string) BudgetOutcome {
-		session, week, source, lowerBound := r.Session.Pct, r.Week.Pct, r.Source, r.LowerBound
+		week, source, lowerBound := r.Week.Pct, r.Source, r.LowerBound
 		return BudgetOutcome{
 			Decision: decision, Reason: reason,
-			SessionPct: &session, WeekPct: &week, Source: &source, LowerBound: &lowerBound,
+			SessionPct: r.sessionPct(), WeekPct: &week, Source: &source, LowerBound: &lowerBound,
 			Thresholds: thresholds, ResetCredits: credits,
 		}
 	}
-	if r.LowerBound && (passed(r.Session.ResetAt, now) || passed(r.Week.ResetAt, now)) {
+	windows := r.judged(review5h, reviewWeek)
+	if r.LowerBound && slices.ContainsFunc(windows, func(w judgedWindow) bool { return passed(w.window.ResetAt, now) }) {
 		return outcome("not_measurable", "not measurable: log reading expired")
 	}
-	for _, w := range []struct {
-		window    CodexWindow
-		name      string
-		label     string
-		threshold int
-	}{
-		{r.Week, "codex-week", "week", reviewWeek},
-		{r.Session, "codex-5h", "5h", review5h},
-	} {
+	for _, w := range windows {
 		if w.window.Pct < w.threshold {
 			continue
 		}
@@ -73,14 +68,7 @@ func DecideBudget(r *CodexState, review5h, reviewWeek int, now time.Time) Budget
 			return outcome("not_measurable",
 				fmt.Sprintf("not measurable: window still rolling (reset %s has passed)", w.window.ResetAt))
 		}
-		reason := fmt.Sprintf("%s %d%% ≥ %d%%", w.label, w.window.Pct, w.threshold)
-		if credits != nil && credits.Available > 0 {
-			if len(credits.Expires) > 0 {
-				reason += fmt.Sprintf("; reset available (%d, first expires %s)", credits.Available, credits.Expires[0])
-			} else {
-				reason += fmt.Sprintf("; reset available (%d)", credits.Available)
-			}
-		}
+		reason := fmt.Sprintf("%s %d%% ≥ %d%%", w.label, w.window.Pct, w.threshold) + credits.note()
 		out := outcome("fallback", reason)
 		out.Window, out.ResetAt = &w.name, &w.window.ResetAt
 		return out
@@ -88,7 +76,45 @@ func DecideBudget(r *CodexState, review5h, reviewWeek int, now time.Time) Budget
 	if r.LowerBound {
 		return outcome("not_measurable", "not measurable: log reading below the thresholds is no proof")
 	}
-	return outcome("codex", fmt.Sprintf("ok: 5h %d%%, week %d%%", r.Session.Pct, r.Week.Pct))
+	return outcome("codex", r.fits())
+}
+
+// judgedWindow is a window of a reading with the threshold it is held against.
+type judgedWindow struct {
+	window    CodexWindow
+	name      string
+	label     string
+	threshold int
+}
+
+// judged is the windows the reading has, in the order they decide. A 5-hour limit of 0 means no
+// Codex at all, so without a session window the week is held against it.
+func (s *CodexState) judged(review5h, reviewWeek int) []judgedWindow {
+	windows := []judgedWindow{{s.Week, "codex-week", "week", reviewWeek}}
+	switch {
+	case s.Session != nil:
+		windows = append(windows, judgedWindow{*s.Session, "codex-5h", "5h", review5h})
+	case review5h == 0:
+		windows = append(windows, judgedWindow{s.Week, "codex-5h", "5h limit 0, no 5h window: week", review5h})
+	}
+	return windows
+}
+
+// fits is the reason of a reading below every threshold.
+func (s *CodexState) fits() string {
+	if s.Session == nil {
+		return fmt.Sprintf("ok: week %d%%", s.Week.Pct)
+	}
+	return fmt.Sprintf("ok: 5h %d%%, week %d%%", s.Session.Pct, s.Week.Pct)
+}
+
+// sessionPct is the percentage of the session window, nil without one.
+func (s *CodexState) sessionPct() *int {
+	if s.Session == nil {
+		return nil
+	}
+	pct := s.Session.Pct
+	return &pct
 }
 
 // passed reports whether the reset time has come. An unreadable time counts as passed: the

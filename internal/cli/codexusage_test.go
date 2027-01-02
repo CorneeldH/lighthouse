@@ -49,7 +49,7 @@ func writeCodexConfig(t *testing.T, body string) {
 func codexReading(session, week int) usage.CodexState {
 	return usage.CodexState{
 		Source: "app-server", GeneratedAt: "2099-01-01T00:00:00Z",
-		Session: usage.CodexWindow{Pct: session, ResetAt: "2099-01-01T05:00:00Z"},
+		Session: &usage.CodexWindow{Pct: session, ResetAt: "2099-01-01T05:00:00Z"},
 		Week:    usage.CodexWindow{Pct: week, ResetAt: "2099-01-05T00:00:00Z"},
 	}
 }
