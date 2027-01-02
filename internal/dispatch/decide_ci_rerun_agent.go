@@ -83,8 +83,12 @@ func (c runCtx) ownRerun(pr forge.PR) (job string, ok bool) {
 // holdJobs keeps the run open with the zero Action while the jobs of a red PR decide nothing yet:
 // they could not be read, or one still runs and the forge refuses a rerun beside it. A recorded flaky
 // may still hold, and a fix-pr run would be a red nobody gave. The next tick reads again
-// (RepoInput.JobsUnsettled); the time limit of the run ends the wait.
+// (RepoInput.JobsUnsettled); the time limit of the run ends the wait, except while the brake holds the
+// judge (holdsJudge): the run then waits for the brake, which may take longer than its time limit.
 func (c runCtx) holdJobs() Action {
+	if c.in.Brake.holdsJudge() {
+		return Action{}
+	}
 	a, _ := c.timeout()
 	return a
 }

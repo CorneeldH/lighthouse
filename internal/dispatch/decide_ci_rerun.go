@@ -21,7 +21,8 @@ const maxRerunsPerHead = 3
 const maxRerunsPerPR = 3
 
 // KindCIRerunJudge asks the judge of ci-rerun about the red job Job of PR on HeadSHA (Log, Reruns
-// and Fixes are all it reads). Run RunID stays open, unless the judge leaves the job to a human.
+// and Fixes are all it reads). Run RunID stays open, unless the judge leaves the job to a human,
+// and also while the pause or the usage brake holds the judge back (Brake.apply).
 const KindCIRerunJudge Kind = "ci_rerun_judge"
 
 // rerunRefused starts the close reason of a decision row whose rerun the forge refused; the error

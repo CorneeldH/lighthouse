@@ -892,3 +892,44 @@ func TestNoConfigKeepsRuleBehaviour(t *testing.T) {
 		{"absent, both ceilings", all(none, threeReruns, ceiling), []string{"return:reason_pr_red_ceiling:"}},
 	})
 }
+
+// The judge is a claude call, so a pause drops it and a closed usage brake defers it; the run stays
+// open without a fix-pr start or a time-out, also past its time limit, and is judged once the brake
+// opens. It starts no run, so full slots and low memory let it through. Red when the judge passes a
+// closed brake, or another rule ends the held run.
+func TestAgentJudgeIsHeldByBrake(t *testing.T) {
+	t.Parallel()
+	low := 2.0
+	overdue := func(in *Input) { in.MaxRuntime = Duration(time.Minute) }
+	unread := func(in *Input) { pr12(in).JobDoneAt = nil }
+	running := func(in *Input) { pr12(in).JobsPending = true }
+	judge := []string{agentJudges(jobBuild)}
+	paused := func(b *Brake) { b.Paused = true }
+	usage := func(b *Brake) { b.SessionPct = 90 }
+	for _, tt := range []struct {
+		name   string
+		brake  func(*Brake)
+		mutate func(*Input)
+		want   []string
+	}{
+		{"open", func(*Brake) {}, overdue, judge},
+		{"paused", paused, overdue, []string{}},
+		{"usage closed", usage, overdue, []string{"defer:usage: session 90%, week 10%:"}},
+		{"usage not measured", func(b *Brake) { b.UsageMeasured = false }, overdue, []string{"defer:usage: not measured:"}},
+		{"full slots, low memory", func(b *Brake) { b.InUse, b.MemAvailableGiB = 4, &low }, overdue, judge},
+		{"paused, jobs unread", paused, all(overdue, unread), []string{}},
+		{"usage closed, job running", usage, all(overdue, running), []string{}},
+		{"open, jobs unread", func(*Brake) {}, all(overdue, unread), []string{"return:reason_timeout:"}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			s := redSummary(t, all(agentCIRerun, failedJobs(jobBuild), tt.mutate, func(in *Input) {
+				in.Brake = openBrake()
+				tt.brake(in.Brake)
+			}))
+			if !reflect.DeepEqual(s, tt.want) {
+				t.Errorf("summary = %q, want %q", s, tt.want)
+			}
+		})
+	}
+}

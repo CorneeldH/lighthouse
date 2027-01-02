@@ -1079,6 +1079,8 @@ groen is. Eén uitzondering: bij `workflow-merge` met een afwijking is een rode 
   - **`human`**, een fout, een onbekend antwoord of geen beoordelaar geeft de 🤖 Vraag, met de reden van de
     beoordelaar of `COULD NOT CHECK`. Weigert de controle op gevoelige verwijzingen de comment, dan probeert tick het
     één keer opnieuw zonder die reden.
+  - **De rem.** Een pauze of een dichte usage-rem houdt de beoordelaar tegen (zie *De rem*). De run blijft open, ook
+    voorbij zijn tijdslimiet, en de job wordt beoordeeld zodra de rem opengaat.
   - **Tellers per PR.** Hooguit `maxRerunsPerPR = 3` reruns (ook die na een menselijk `flaky`) en 3 fix-pr-runs, over
     alle heads en jobs. Zijn de reruns op, dan volgt de fix-pr-route. Zijn de fix-pr-runs op, dan draait de job zonder
     beoordelaar opnieuw, met een 🤖 Besluit van `rule` dat het plafond noemt. Zijn beide op, dan komt de Vraag, één
@@ -2414,6 +2416,8 @@ host. Per kandidaat, in deze volgorde; de eerste dichte rem geeft de uitstelteks
   Pauze en Usage, net als een gewone handoff-start: Geheugen, Plekken en Software slaat hij over.
   Is de rem dicht, dan blijft de handoff of de merge-rij open en probeert de volgende tick het opnieuw.
   De pusher zelf controleert de pauzevlag ook, als stap 6 van zijn vloer.
+- De beoordelaar van `ci-rerun` toetst ook alleen Pauze en Usage: hij is één `claude`-aanroep over een run die open
+  blijft. Is de rem dicht, dan blijft die run open en beoordeelt een latere tick de job.
 - `n` bij Geheugen is het aantal starts en hervattingen dat deze tick al door de rem kwam: een net
   gestarte run reserveert van dezelfde meting.
 - `in_use` komt uit de database en geldt voor de hele host: de open runs over alle repo's, plus de
