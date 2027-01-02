@@ -18,6 +18,7 @@ import (
 	"github.com/CorneeldH/lighthouse/internal/hostconfig"
 	"github.com/CorneeldH/lighthouse/internal/manifest"
 	"github.com/CorneeldH/lighthouse/internal/orderedjson"
+	"github.com/CorneeldH/lighthouse/internal/otelenv"
 	"github.com/CorneeldH/lighthouse/internal/packs"
 	"github.com/CorneeldH/lighthouse/internal/prompt"
 	"github.com/CorneeldH/lighthouse/internal/reconcile"
@@ -406,6 +407,14 @@ func revertCreated(root string, f files, c created.Created, plan map[string]*pla
 	}
 	notes = append(notes, seedNotes...)
 
+	// The OTel env goes first: revertSettings decides on the keys that are left whether a file init
+	// created goes or is kept.
+	otelNotes, err := revertOtelBlocks(f, c, load)
+	if err != nil {
+		return nil, err
+	}
+	notes = append(notes, otelNotes...)
+
 	// The settings file of the run: settings.local.json of a local install, never the tracked one.
 	settingsNotes, err := revertSettings(c, f.settings(), inFiles(f.settings()) || slices.Contains(c.LocalFiles, f.settings()), load)
 	if err != nil {
@@ -541,6 +550,121 @@ func revertRules(rel string, rules []string, created bool, load func(string) (*p
 		return []string{keptOther(rel)}, nil
 	}
 	return nil, nil
+}
+
+// revertOtelBlocks plans the removal of the env keys created.toml records in [otel_blocks]. A key
+// goes when the fingerprint of its value is still the record; an edited value stays with a note.
+// A file that is absent here holds nothing to revert (a record of settings.local.json may be a
+// colleague's). Every file is one *planned, so a file that also holds hooks is written once.
+func revertOtelBlocks(f files, c created.Created, load func(string) (*planned, error)) (notes []string, err error) {
+	for _, rel := range otelRecordFiles(c.OtelBlocks) {
+		switch {
+		case strings.HasSuffix(rel, ".toml"):
+			// The [otel] record of .codex/config.toml is reverted in its own task.
+		default:
+			made := slices.Contains(c.Files, rel) || slices.Contains(c.LocalFiles, rel)
+			note, err := revertOtelEnv(f, rel, made, c.OtelBlocks, load)
+			if err != nil {
+				return nil, err
+			}
+			notes = append(notes, note...)
+		}
+	}
+	return notes, nil
+}
+
+// otelRecordFiles are the files of the [otel_blocks] keys, sorted and without doubles.
+func otelRecordFiles(records map[string]string) []string {
+	var files []string
+	for k := range records {
+		if rel, _, ok := strings.Cut(k, recordSep); ok && !slices.Contains(files, rel) {
+			files = append(files, rel)
+		}
+	}
+	sort.Strings(files)
+	return files
+}
+
+// revertOtelEnv removes the recorded env keys of the JSON file rel; made says init created rel.
+func revertOtelEnv(f files, rel string, made bool, records map[string]string, load func(string) (*planned, error)) ([]string, error) {
+	p, err := load(rel)
+	if err != nil || !p.existed {
+		return nil, err
+	}
+	doc, err := parseSettings(p.new)
+	if err != nil {
+		return nil, err
+	}
+	env := envObjectOf(doc)
+	if env == nil {
+		return nil, nil
+	}
+	var notes []string
+	for _, name := range recordedNames(records, rel) {
+		if note := dropOtelKey(env, rel, name, records[rel+recordSep+name]); note != "" {
+			notes = append(notes, note)
+		}
+	}
+	if len(env.Keys()) == 0 {
+		doc.Delete(envObjectKey)
+	}
+	rest, err := planOtelRest(f, rel, made, doc, p)
+	return append(notes, rest...), err
+}
+
+// planOtelRest plans rel after its env keys are out: gone when init created it and nothing is
+// left, otherwise rewritten.
+func planOtelRest(f files, rel string, made bool, doc *orderedjson.Object, p *planned) ([]string, error) {
+	var notes []string
+	if made && len(doc.Keys()) == 0 {
+		p.delete = true
+		return nil, nil
+	}
+	if made && rel != f.settings() {
+		// revertSettings says this for the settings file of the run.
+		notes = append(notes, fmt.Sprintf("kept: %s (init created it; it holds other content now)", rel))
+	}
+	out, err := orderedjson.Marshal(doc)
+	if err != nil {
+		return nil, err
+	}
+	if !jsonEqual(p.old, out) {
+		p.new = out
+	}
+	return notes, nil
+}
+
+// envObjectOf is the env object of doc, nil when doc has none or it is no object.
+func envObjectOf(doc *orderedjson.Object) *orderedjson.Object {
+	v, _ := doc.Get(envObjectKey)
+	env, _ := v.(*orderedjson.Object)
+	return env
+}
+
+// recordedNames are the env key names of the records of rel, sorted.
+func recordedNames(records map[string]string, rel string) []string {
+	var names []string
+	for k := range records {
+		if name, ok := strings.CutPrefix(k, rel+recordSep); ok {
+			names = append(names, name)
+		}
+	}
+	sort.Strings(names)
+	return names
+}
+
+// dropOtelKey removes env[name] when its value still has the recorded fingerprint and returns a
+// note when it is an edited value, which stays. A key that is gone is nothing.
+func dropOtelKey(env *orderedjson.Object, rel, name, record string) string {
+	v, ok := env.Get(name)
+	if !ok {
+		return ""
+	}
+	if s, isStr := v.(string); isStr && otelenv.Fingerprint(s) == record {
+		env.Delete(name)
+		return ""
+	}
+	return fmt.Sprintf("kept: %s %s is veranderd; init schreef hem", rel, name)
 }
 
 // revertSettings removes the "language" and the emptied containers that created.toml

@@ -16,6 +16,7 @@ import (
 	"github.com/CorneeldH/lighthouse/internal/hostconfig"
 	"github.com/CorneeldH/lighthouse/internal/manifest"
 	"github.com/CorneeldH/lighthouse/internal/orderedjson"
+	"github.com/CorneeldH/lighthouse/internal/otelenv"
 	"github.com/CorneeldH/lighthouse/internal/settings"
 )
 
@@ -1035,4 +1036,122 @@ func TestUninstallKeepsProjectAutoModeSetup(t *testing.T) {
 	if got := read(t, root, ".claude/settings.json"); !strings.Contains(got, `"auto-mode-setup": "off"`) {
 		t.Errorf("project value removed:\n%s", got)
 	}
+}
+
+// otelUninstallRepo is a repo after init with the created.toml of an OTel run: settings.json is
+// replaced by body and the OTel records by records; init created settings.json and, when
+// localCreated, settings.local.json too.
+func otelUninstallRepo(t *testing.T, body string, records map[string]string, localCreated bool) string {
+	t.Helper()
+	root := newRepo(t)
+	initYes(t, root)
+	c := readCreated(t, root)
+	c.SettingsKeys = nil
+	c.OtelBlocks = records
+	if localCreated {
+		c.Files = append(c.Files, oeLocal)
+	}
+	write(t, root, created.Path, string(created.Encode(c)))
+	write(t, root, oeShared, body)
+	return root
+}
+
+// Red when uninstall removes the whole env object, or an OTEL_* key init did not write, instead of
+// only the keys created.toml records.
+func TestUninstall_removesOnlyWrittenOtelEnv(t *testing.T) {
+	recs := map[string]string{
+		oeShared + "#CLAUDE_CODE_ENABLE_TELEMETRY": otelenv.Fingerprint("1"),
+		oeShared + "#OTEL_METRICS_EXPORTER":        otelenv.Fingerprint("otlp"),
+	}
+	body := `{"env": {"CLAUDE_CODE_ENABLE_TELEMETRY": "1", "MY_VAR": "mine", "OTEL_METRICS_EXPORTER": "otlp", "OTEL_SERVICE_NAME": "theirs"}}` + "\n"
+	root := otelUninstallRepo(t, body, recs, false)
+	if r := runUninstall(t, root); r.code != 0 {
+		t.Fatalf("uninstall: rc %d\n%s%s", r.code, r.out, r.err)
+	}
+	if got := jsonContent(t, read(t, root, oeShared)); got != `{"env":{"MY_VAR":"mine","OTEL_SERVICE_NAME":"theirs"}}` {
+		t.Errorf("settings.json = %s, want only init's keys gone", got)
+	}
+}
+
+// Red when uninstall removes a recorded key whose value was edited since init, or stays silent.
+func TestUninstall_keepsHandEditedOtelValue(t *testing.T) {
+	recs := map[string]string{
+		oeShared + "#OTEL_LOGS_EXPORTER":    otelenv.Fingerprint("otlp"),
+		oeShared + "#OTEL_METRICS_EXPORTER": otelenv.Fingerprint("otlp"),
+	}
+	body := `{"env": {"OTEL_LOGS_EXPORTER": "console", "OTEL_METRICS_EXPORTER": "otlp"}}` + "\n"
+	root := otelUninstallRepo(t, body, recs, false)
+	r := runUninstall(t, root)
+	if r.code != 0 {
+		t.Fatalf("uninstall: rc %d\n%s%s", r.code, r.out, r.err)
+	}
+	if got := jsonContent(t, read(t, root, oeShared)); got != `{"env":{"OTEL_LOGS_EXPORTER":"console"}}` {
+		t.Errorf("settings.json = %s", got)
+	}
+	if want := "kept: " + oeShared + " OTEL_LOGS_EXPORTER is veranderd; init schreef hem"; !strings.Contains(r.err, want) {
+		t.Errorf("no note %q:\n%s", want, r.err)
+	}
+}
+
+// Red when uninstall leaves a settings.local.json that init created and that holds nothing else, or
+// leaves an emptied env object.
+func TestUninstall_removesSettingsLocalWhenInitCreatedItAndEmpty(t *testing.T) {
+	recs := map[string]string{oeLocal + "#" + oeAttrKey: otelenv.Fingerprint(oeMerged)}
+	root := otelUninstallRepo(t, "{}\n", recs, true)
+	write(t, root, oeLocal, `{"env": {"`+oeAttrKey+`": "`+oeMerged+`"}}`+"\n")
+	if r := runUninstall(t, root); r.code != 0 {
+		t.Fatalf("uninstall: rc %d\n%s%s", r.code, r.out, r.err)
+	}
+	wantNoFile(t, root, oeLocal)
+}
+
+// Red when uninstall deletes a settings.local.json that holds other content, or drops that
+// content, or says nothing.
+func TestUninstall_keepsSettingsLocalWithOtherContent(t *testing.T) {
+	recs := map[string]string{oeLocal + "#" + oeAttrKey: otelenv.Fingerprint(oeMerged)}
+	root := otelUninstallRepo(t, "{}\n", recs, true)
+	write(t, root, oeLocal, `{"model": "opus", "env": {"`+oeAttrKey+`": "`+oeMerged+`"}}`+"\n")
+	r := runUninstall(t, root)
+	if r.code != 0 {
+		t.Fatalf("uninstall: rc %d\n%s%s", r.code, r.out, r.err)
+	}
+	if got := jsonContent(t, read(t, root, oeLocal)); got != `{"model":"opus"}` {
+		t.Errorf("settings.local.json = %s", got)
+	}
+	if !strings.Contains(r.err, "kept: "+oeLocal) {
+		t.Errorf("no kept note:\n%s", r.err)
+	}
+}
+
+// Red when a colleague's record of a personal file that is absent here makes uninstall fail, write
+// that file, or report something.
+func TestUninstall_ignoresRecordOfAbsentFile(t *testing.T) {
+	recs := map[string]string{oeLocal + "#" + oeAttrKey: otelenv.Fingerprint(oeMerged)}
+	root := otelUninstallRepo(t, "{}\n", recs, false)
+	r := runUninstall(t, root)
+	if r.code != 0 {
+		t.Fatalf("uninstall: rc %d\n%s%s", r.code, r.out, r.err)
+	}
+	wantNoFile(t, root, oeLocal)
+	if strings.Contains(r.err, oeLocal) {
+		t.Errorf("uninstall notes the absent file:\n%s", r.err)
+	}
+}
+
+// Red when a settings.json with hooks and OTel env is rewritten in two passes that lose one of the
+// two reverts, or the env stays after the hooks are gone.
+func TestUninstall_removesOtelEnvNextToInitHooks(t *testing.T) {
+	root := newRepo(t)
+	if r := run(t, root, "", packsWithPermissions()); r.code != 0 {
+		t.Fatalf("init: rc %d\n%s%s", r.code, r.out, r.err)
+	}
+	c := readCreated(t, root)
+	c.OtelBlocks = map[string]string{oeShared + "#OTEL_METRICS_EXPORTER": otelenv.Fingerprint("otlp")}
+	write(t, root, created.Path, string(created.Encode(c)))
+	doc := read(t, root, oeShared)
+	write(t, root, oeShared, strings.Replace(doc, "{", `{"env": {"OTEL_METRICS_EXPORTER": "otlp"},`, 1))
+	if r := runUninstall(t, root); r.code != 0 {
+		t.Fatalf("uninstall: rc %d\n%s%s", r.code, r.out, r.err)
+	}
+	wantNoFile(t, root, oeShared)
 }
