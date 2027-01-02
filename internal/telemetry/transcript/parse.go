@@ -1,9 +1,10 @@
 // Package transcript parses Claude Code session transcripts (JSONL) into
 // de-duplicated per-message token usage. It is pure: no files, no database.
 //
-// The parser is frozen (#793): no new harness and no new fields. Codex and OpenCode are read
-// through agentsview, not here. Bugs in the Claude Code format stay fixed. The decision is in
-// telemetry-bronnen.md (architectuurdocs).
+// The parser is frozen (#793) for new harnesses: Codex and OpenCode are read through agentsview,
+// not here. Bugs in the Claude Code format stay fixed. The one deliberate extension is the
+// per-message skill mark (#1265): Message.Skill, Message.Agent and Entry.Prompt, names only and
+// never text. The decision is in telemetry-bronnen.md (architectuurdocs).
 package transcript
 
 import (
@@ -11,6 +12,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"path"
 	"strconv"
 	"strings"
 	"time"
@@ -46,15 +48,19 @@ type usageJSON struct {
 }
 
 type lineJSON struct {
-	Type      string   `json:"type"`
-	Timestamp string   `json:"timestamp"`
-	SessionID string   `json:"sessionId"`
-	RequestID string   `json:"requestId"`
-	Sidechain bool     `json:"isSidechain"`
-	Effort    string   `json:"effort"`
-	Version   string   `json:"version"`
-	GitBranch string   `json:"gitBranch"`
-	Message   *msgJSON `json:"message"`
+	Type      string `json:"type"`
+	Timestamp string `json:"timestamp"`
+	SessionID string `json:"sessionId"`
+	RequestID string `json:"requestId"`
+	Sidechain bool   `json:"isSidechain"`
+	Effort    string `json:"effort"`
+	Version   string `json:"version"`
+	GitBranch string `json:"gitBranch"`
+	IsMeta    bool   `json:"isMeta"`
+	Origin    *struct {
+		Kind string `json:"kind"`
+	} `json:"origin"`
+	Message *msgJSON `json:"message"`
 }
 
 type msgJSON struct {
@@ -112,13 +118,17 @@ func parse(files []File) (builder, error) {
 	lineNo := 0
 	for _, f := range files {
 		sidechain := strings.Contains(f.Name, "/subagents/")
+		agent := ""
+		if sidechain {
+			agent = strings.TrimSuffix(path.Base(f.Name), ".jsonl")
+		}
 		r.pending = nil // announcements never pair across files
 		br := bufio.NewReader(f.R)
 		for {
 			raw, err := br.ReadString('\n')
 			if line := strings.TrimSpace(raw); line != "" {
 				lineNo++
-				r.addLine(line, f.Name, sidechain, lineNo, index)
+				r.addLine(line, f.Name, agent, sidechain, lineNo, index)
 			}
 			if err != nil {
 				if errors.Is(err, io.EOF) {
@@ -128,10 +138,11 @@ func parse(files []File) (builder, error) {
 			}
 		}
 	}
+	r.markSkills()
 	return r, nil
 }
 
-func (r *builder) addLine(line, name string, sidechain bool, lineNo int, index map[string]int) {
+func (r *builder) addLine(line, name, agent string, sidechain bool, lineNo int, index map[string]int) {
 	if !strings.HasPrefix(line, "{") {
 		return
 	}
@@ -147,18 +158,20 @@ func (r *builder) addLine(line, name string, sidechain bool, lineNo int, index m
 	if r.session == "" && !sidechain {
 		r.setSession(l.SessionID, name)
 	}
-	e := reading.Entry{At: at, Type: l.Type, Sidechain: sidechain || l.Sidechain, SessionID: l.SessionID, Effort: l.Effort, Version: l.Version}
+	e := reading.Entry{At: at, Type: l.Type, Sidechain: sidechain || l.Sidechain, Agent: agent, SessionID: l.SessionID, Effort: l.Effort, Version: l.Version}
 	if l.Message != nil {
 		e.Skill = r.skillOf(l.Type, l.Message.Content)
 		e.Branch, e.Issue = l.GitBranch, issueOf(l.Type, l.Message.Content)
 		e.Writes, e.Asks, e.Results = toolTraffic(l.Message.Content)
 		e.Signals = scopeSignals(l.Type, l.Message.Content)
 	}
+	e.Prompt = l.Type == "user" && !e.Sidechain && e.Skill == nil && len(e.Results) == 0 &&
+		!l.IsMeta && (l.Origin == nil || l.Origin.Kind == "" || l.Origin.Kind == "human")
 	r.Entries = append(r.Entries, e)
 	if l.Type != "assistant" || l.Message == nil || l.Message.Usage == nil {
 		return
 	}
-	r.addMessage(&l, at, name, sidechain, lineNo, index)
+	r.addMessage(&l, at, name, agent, sidechain, lineNo, index)
 }
 
 // widenBounds stretches Started and Ended to take in at, when it is set.
@@ -186,7 +199,7 @@ func (r *builder) setSession(sessionID, name string) {
 
 // addMessage records the usage of an assistant line, merging it into the
 // message with the same dedupe key.
-func (r *builder) addMessage(l *lineJSON, at time.Time, name string, sidechain bool, lineNo int, index map[string]int) {
+func (r *builder) addMessage(l *lineJSON, at time.Time, name, agent string, sidechain bool, lineNo int, index map[string]int) {
 	m := l.Message
 	if m.Model == "" || strings.HasPrefix(m.Model, "<") { // "<synthetic>"
 		return
@@ -207,7 +220,7 @@ func (r *builder) addMessage(l *lineJSON, at time.Time, name string, sidechain b
 		return
 	}
 	index[key] = len(r.Messages)
-	r.Messages = append(r.Messages, reading.Message{At: at, Model: m.Model, Tokens: tok, Sidechain: sidechain || l.Sidechain})
+	r.Messages = append(r.Messages, reading.Message{At: at, Model: m.Model, Tokens: tok, Sidechain: sidechain || l.Sidechain, Agent: agent})
 }
 
 // SessionKey is the session id of the main transcript ("" when unknown).
