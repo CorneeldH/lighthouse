@@ -44,7 +44,7 @@ func newSensitiveRefsCommand() *cobra.Command {
 func newSensitiveRefsCommandWith(deps sensitiverefs.Deps) *cobra.Command {
 	cmd := scanGateCommand(&cobra.Command{
 		Annotations: agentNotes(annJSON, whyParentJSON, annExample, whyParentExample),
-		Use:         "sensitive-refs",
+		Use:         gateSensitiveRefs,
 		Short:       "Find references to specific parties, machines and accounts in tracked files",
 		Long:        "Exit: 0 clean | 1 a finding | 3 COULD NOT CHECK.",
 		Args: func(cmd *cobra.Command, args []string) error {
@@ -80,8 +80,12 @@ func newSensitiveRefsCheckCommand(deps sensitiverefs.Deps) *cobra.Command {
 			return nil
 		},
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			return scanGateRun(cmd, srCouldNotCheckErr, func(_ io.Reader, _ io.Writer) (int, error) {
-				return sensitiveRefsCheck(deps, prePush, cmd.OutOrStdout())
+			var rec *gateRecorder // a check by hand is no gate run
+			if prePush {
+				rec = newGateRecorder(gateSensitiveRefs, srFound)
+			}
+			return scanGateRun(cmd, srCouldNotCheckErr, rec, func(_ io.Reader, _ io.Writer) (int, error) {
+				return sensitiveRefsCheck(deps, rec, prePush, cmd.OutOrStdout())
 			})
 		},
 	}, srUsage)
@@ -91,8 +95,8 @@ func newSensitiveRefsCheckCommand(deps sensitiverefs.Deps) *cobra.Command {
 
 // sensitiveRefsCheck prints the findings of the work tree it runs in and returns the exit code;
 // an error is COULD NOT CHECK. With prePush it does nothing unless the component is on.
-func sensitiveRefsCheck(deps sensitiverefs.Deps, prePush bool, out io.Writer) (int, error) {
-	toplevel, run, err := srStart(prePush)
+func sensitiveRefsCheck(deps sensitiverefs.Deps, rec *gateRecorder, prePush bool, out io.Writer) (int, error) {
+	toplevel, run, err := srStart(rec, prePush)
 	if err != nil || !run {
 		return 0, err
 	}
@@ -119,7 +123,7 @@ func sensitiveRefsCheck(deps sensitiverefs.Deps, prePush bool, out io.Writer) (i
 
 // srStart finds the work tree and, with prePush, whether the component is on; run is false when
 // the check has nothing to do.
-func srStart(prePush bool) (toplevel string, run bool, err error) {
+func srStart(rec *gateRecorder, prePush bool) (toplevel string, run bool, err error) {
 	out, err := ssGit(".", "rev-parse", "--show-toplevel")
 	toplevel = gitpath.Native(out)
 	if err != nil || toplevel == "" {
@@ -132,7 +136,11 @@ func srStart(prePush bool) (toplevel string, run bool, err error) {
 	if err != nil {
 		return "", false, fmt.Errorf("could not read %s: %v", levels.InstalledPath, err)
 	}
-	return toplevel, installed.Stand("sensitive-refs") == levels.StandOn, nil
+	on := installed.Stand(gateSensitiveRefs) == levels.StandOn
+	if !on {
+		rec.off()
+	}
+	return toplevel, on, nil
 }
 
 // srNames loads the name list of repo; a missing or empty list says where the list belongs.
