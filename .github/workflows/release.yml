@@ -189,6 +189,17 @@ jobs:
     with:
       tag: ${{ needs.release.outputs.tag }}
 
+  # A tag pushed with GITHUB_TOKEN triggers no push workflow, so pages.yml is called directly: without
+  # this call the installation guide of the site does not switch to the new release.
+  pages:
+    needs: [release, build]
+    if: needs.release.outputs.tag != ''
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    uses: ./.github/workflows/pages.yml
+
   # Step 6, a step of its own after the tag, repeatable: the section of the tag and the names of
   # the fragments its release commit removed go to main. It derives its work from the tag, so a
   # main that is already up to date stays as it is. Only this step is repeated when its push fails.
