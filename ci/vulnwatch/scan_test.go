@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"os"
 	"reflect"
 	"strings"
@@ -94,12 +95,11 @@ func TestParseScanWrongLevelIsError(t *testing.T) {
 }
 
 func TestParseScanRealBinaryOutput(t *testing.T) {
-	f, err := os.Open("testdata/binary-go1.26.10.json")
+	data, err := os.ReadFile("testdata/binary-go1.26.10.json")
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer f.Close()
-	got, err := parseScan("main", f)
+	got, err := parseScan("main", bytes.NewReader(data))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -128,5 +128,33 @@ func TestMergeJoinsPlatforms(t *testing.T) {
 	}
 	if want := []string{"a", "x"}; !reflect.DeepEqual(got[1].Packages, want) {
 		t.Errorf("packages %v, want %v", got[1].Packages, want)
+	}
+}
+
+func TestParseScanTwoConfigsIsError(t *testing.T) {
+	_, err := parseScan("main", strings.NewReader(cfgSymbol+cfgSymbol))
+	if err == nil || !strings.Contains(err.Error(), "config") {
+		t.Fatalf("err %v", err)
+	}
+}
+
+func TestParseScanSortsByID(t *testing.T) {
+	in := cfgSymbol + osvLine("GO-2", "b") + osvLine("GO-1", "a") +
+		`{"finding":{"osv":"GO-2","trace":[{"version":"v1.0.0","package":"p","function":"F"}]}}` + "\n" +
+		`{"finding":{"osv":"GO-1","trace":[{"version":"v1.0.0","package":"p","function":"F"}]}}` + "\n"
+	got, err := parseScan("main", strings.NewReader(in))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 2 || got[0].ID != "GO-1" || got[1].ID != "GO-2" {
+		t.Fatalf("got %+v", got)
+	}
+}
+
+func TestParseScanSkipsFindingWithoutOSV(t *testing.T) {
+	in := cfgSymbol + `{"finding":{"trace":[{"version":"v1.0.0","package":"p","function":"F"}]}}` + "\n"
+	got, err := parseScan("main", strings.NewReader(in))
+	if err != nil || len(got) != 0 {
+		t.Fatalf("got %+v, err %v", got, err)
 	}
 }

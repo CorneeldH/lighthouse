@@ -42,13 +42,19 @@ type scanMessage struct {
 	} `json:"finding"`
 }
 
+// scanState collects what one govulncheck stream says.
+type scanState struct {
+	target    string
+	configs   int
+	summaries map[string]string
+	found     map[string]*Finding
+}
+
 // parseScan reads one govulncheck -format json stream and keeps the advisories with a
 // reachable function (symbol level).
 func parseScan(target string, r io.Reader) ([]Finding, error) {
+	st := &scanState{target: target, summaries: map[string]string{}, found: map[string]*Finding{}}
 	dec := json.NewDecoder(r)
-	configs := 0
-	summaries := map[string]string{}
-	found := map[string]*Finding{}
 	for {
 		var m scanMessage
 		if err := dec.Decode(&m); err == io.EOF {
@@ -56,43 +62,62 @@ func parseScan(target string, r io.Reader) ([]Finding, error) {
 		} else if err != nil {
 			return nil, fmt.Errorf("read govulncheck output: %w", err)
 		}
-		switch {
-		case m.Config != nil:
-			configs++
-			if m.Config.ScanLevel != "symbol" {
-				return nil, fmt.Errorf("govulncheck scan_level is %q, want \"symbol\"", m.Config.ScanLevel)
-			}
-		case m.OSV != nil:
-			summaries[m.OSV.ID] = m.OSV.Summary
-		case m.Finding != nil:
-			if len(m.Finding.Trace) == 0 || m.Finding.Trace[0].Function == "" {
-				continue
-			}
-			t := m.Finding.Trace[0]
-			f := found[m.Finding.OSV]
-			if f == nil {
-				f = &Finding{
-					Target: target,
-					ID:     m.Finding.OSV,
-					Found:  strings.TrimPrefix(t.Version, "v"),
-					Fixed:  strings.TrimPrefix(m.Finding.FixedVersion, "v"),
-				}
-				found[f.ID] = f
-			}
-			if t.Package != "" {
-				f.Packages = appendUnique(f.Packages, t.Package)
-			}
+		if err := st.add(m); err != nil {
+			return nil, err
 		}
 	}
-	if configs == 0 {
+	return st.result()
+}
+
+// add records one message of the stream.
+func (st *scanState) add(m scanMessage) error {
+	switch {
+	case m.Config != nil:
+		st.configs++
+		if m.Config.ScanLevel != "symbol" {
+			return fmt.Errorf("govulncheck scan_level is %q, want \"symbol\"", m.Config.ScanLevel)
+		}
+	case m.OSV != nil:
+		st.summaries[m.OSV.ID] = m.OSV.Summary
+	case m.Finding != nil:
+		st.addFinding(m)
+	}
+	return nil
+}
+
+// addFinding records a finding with a reachable function; others are skipped.
+func (st *scanState) addFinding(m scanMessage) {
+	fd := m.Finding
+	if fd.OSV == "" || len(fd.Trace) == 0 || fd.Trace[0].Function == "" {
+		return
+	}
+	t := fd.Trace[0]
+	f := st.found[fd.OSV]
+	if f == nil {
+		f = &Finding{
+			Target: st.target,
+			ID:     fd.OSV,
+			Found:  strings.TrimPrefix(t.Version, "v"),
+			Fixed:  strings.TrimPrefix(fd.FixedVersion, "v"),
+		}
+		st.found[f.ID] = f
+	}
+	if t.Package != "" {
+		f.Packages = appendUnique(f.Packages, t.Package)
+	}
+}
+
+// result checks the config count and returns the findings sorted by Key.
+func (st *scanState) result() ([]Finding, error) {
+	if st.configs == 0 {
 		return nil, errors.New("govulncheck output has no config message")
 	}
-	if configs > 1 {
-		return nil, fmt.Errorf("govulncheck output has %d config messages, want 1", configs)
+	if st.configs > 1 {
+		return nil, fmt.Errorf("govulncheck output has %d config messages, want 1", st.configs)
 	}
-	out := make([]Finding, 0, len(found))
-	for _, f := range found {
-		f.Summary = summaries[f.ID]
+	out := make([]Finding, 0, len(st.found))
+	for _, f := range st.found {
+		f.Summary = st.summaries[f.ID]
 		out = append(out, *f)
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Key() < out[j].Key() })
