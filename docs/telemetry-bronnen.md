@@ -278,6 +278,13 @@ database, dan staat er `(measured over N of M OTel sessions)` en geldt het aanta
 - `prices.toml` kent van de Codex-modellen alleen `gpt-6.3-astra`. Gebruik van een ander model, ook een
   eigen `model` in de `config.toml` van de reviewer, blijft ongeprijsd (geen kosten). Claude Code geeft
   zelf zijn kosten (`reported`).
+- Eén ongeprijsde reviewrij maakt de kosten van het hele traject onbekend (`finishCost`,
+  `internal/telemetry/report/load.go`), ook als al het andere werk een bedrag heeft: een deelsom mag niet
+  als totaal verschijnen. Dat gebeurt bij een eigen `model` en bij een oude `config.toml`:
+  `review-run` schrijft de standaardconfig alleen als `~/.codex-specreview/config.toml` (of die in
+  `CODEX_SPECREVIEW_HOME`) ontbreekt of leeg is, dus een bestaand bestand met de vroegere standaard
+  `gpt-5.6-sol` blijft staan. Zet daarin `model = "gpt-6.3-astra"`, of verwijder het bestand, dan schrijft
+  de volgende review de huidige standaard. Dat werkt alleen voor nieuwe reviews.
 - De schatting voor `gpt-6.3-astra` gebruikt het standaardtarief: boven 272.000 inputtokens per request is
   ze te laag. Codex meldt geschreven cachetokens zonder bewaartijd; ze tellen tegen het tarief van 30
   minuten, dus bij een bewaartijd van 12 uur is de schatting ook te laag.
