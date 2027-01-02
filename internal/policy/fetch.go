@@ -67,7 +67,7 @@ func fetchInto(root, target string, src Source, ref string) error {
 	if err != nil {
 		return err
 	}
-	defer os.RemoveAll(tmp)
+	defer func() { _ = os.RemoveAll(tmp) }()
 	if err := checkout(tmp, src.URL, ref); err != nil {
 		return err
 	}
@@ -103,8 +103,9 @@ func policyDir(checkout, sub string) (string, error) {
 		return checkout, nil
 	}
 	dir := filepath.Join(checkout, filepath.FromSlash(sub))
-	if !isDir(dir) {
-		return "", fmt.Errorf("path %q is not a directory in the repository", sub)
+	fi, err := os.Lstat(dir)
+	if err != nil || !fi.IsDir() {
+		return "", fmt.Errorf("path %q is not a directory in the repository (a symlink does not count)", sub)
 	}
 	return dir, nil
 }
@@ -112,9 +113,24 @@ func policyDir(checkout, sub string) (string, error) {
 func runGit(dir string, args ...string) (string, error) {
 	cmd := exec.Command("git", args...)
 	cmd.Dir = dir
+	cmd.Env = gitEnv(os.Environ())
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		return "", fmt.Errorf("git %s: %w: %s", args[0], err, strings.TrimSpace(string(out)))
 	}
 	return string(out), nil
+}
+
+// gitEnv drops the repository variables a git hook sets, so a fetch never acts on the
+// calling repository, and turns off credential prompts.
+func gitEnv(env []string) []string {
+	out := make([]string, 0, len(env)+1)
+	for _, kv := range env {
+		switch strings.SplitN(kv, "=", 2)[0] {
+		case "GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE":
+			continue
+		}
+		out = append(out, kv)
+	}
+	return append(out, "GIT_TERMINAL_PROMPT=0")
 }

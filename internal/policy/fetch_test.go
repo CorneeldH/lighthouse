@@ -154,3 +154,25 @@ func TestLatestReturnsHeadSha(t *testing.T) {
 		t.Errorf("Latest = %q, want %q", got, sha)
 	}
 }
+
+func TestEnsureRejectsSymlinkPath(t *testing.T) {
+	repo, _ := sourceRepo(t)
+	if err := os.Symlink("orgs/x", filepath.Join(repo, "link")); err != nil {
+		t.Skip(err)
+	}
+	git(t, repo, "add", ".")
+	git(t, repo, "commit", "--quiet", "-m", "link")
+	sha := git(t, repo, "rev-parse", "HEAD")
+	root := filepath.Join(t.TempDir(), "cache")
+	if _, err := Ensure(root, Source{URL: repo, Path: "link"}, sha); err == nil {
+		t.Error("want error for a symlinked path")
+	}
+}
+
+func TestGitEnvScrubsRepoVars(t *testing.T) {
+	got := gitEnv([]string{"A=1", "GIT_DIR=x", "GIT_WORK_TREE=y", "GIT_INDEX_FILE=z"})
+	want := []string{"A=1", "GIT_TERMINAL_PROMPT=0"}
+	if strings.Join(got, ",") != strings.Join(want, ",") {
+		t.Errorf("gitEnv = %v, want %v", got, want)
+	}
+}
