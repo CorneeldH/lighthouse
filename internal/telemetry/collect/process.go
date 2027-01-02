@@ -302,7 +302,7 @@ func writeRun(ctx context.Context, db *sql.DB, src Source, opt Options, rd readi
 			w := writing{
 				source: src.name(), sid: src.SessionID, suffix: suffix, recorded: src.Recorded, runID: s.run.ID,
 				setup: rd.SetupBetween(s.from, s.to), usage: rd.UsageByPartBetween(s.from, s.to),
-				obs: PickObservation(obs, s.window), controller: opt.Controller,
+				skills: rd.SkillUsageBetween(s.from, s.to), obs: PickObservation(obs, s.window), controller: opt.Controller,
 			}
 			w.promptHashes, w.switches = deploymentOf(reviews[i])
 			if err := writeSetupAndUsage(ctx, tx, w); err != nil {
@@ -353,7 +353,7 @@ func writeSession(ctx context.Context, db *sql.DB, src Source, opt Options, rd r
 		w := writing{
 			source: src.name(), sid: src.SessionID, recorded: src.Recorded, sessionID: id,
 			setup: rd.SetupBetween(time.Time{}, time.Time{}), usage: rd.UsageByPartBetween(time.Time{}, time.Time{}),
-			obs: PickObservation(obs, RunWindow{}),
+			skills: rd.SkillUsageBetween(time.Time{}, time.Time{}), obs: PickObservation(obs, RunWindow{}),
 		}
 		if err := writeSetupAndUsage(ctx, tx, w); err != nil {
 			return err
@@ -435,6 +435,7 @@ type writing struct {
 	sessionID int64
 	setup     reading.Setup
 	usage     map[reading.UsageKey]reading.ModelUsage
+	skills    map[reading.SkillKey]reading.ModelUsage
 	obs       *Observation
 	// Of a run only: see Options.Reviews and Options.Controller.
 	promptHashes, controller map[string]string
@@ -449,6 +450,7 @@ const otelSource = "otel"
 // usage of an owner: OTel wins, so an owner with OTel usage gets no usage of another source, and
 // an OTel pass first removes the usage of the others. The setup stays a single row: the first
 // source that writes one owns it and refreshes it on later passes; another source leaves it alone.
+// Skill usage has its own rule, see writeSkillUsage.
 func writeSetupAndUsage(ctx context.Context, tx *telemetry.Tx, w writing) error {
 	setup, usage, err := w.decide(ctx, tx)
 	if err != nil {
@@ -458,6 +460,9 @@ func writeSetupAndUsage(ctx context.Context, tx *telemetry.Tx, w writing) error 
 		if err := writeSetup(ctx, tx, w); err != nil {
 			return err
 		}
+	}
+	if err := writeSkillUsage(ctx, tx, w); err != nil {
+		return err
 	}
 	if !usage {
 		return nil
@@ -522,6 +527,46 @@ func writeUsage(ctx context.Context, tx *telemetry.Tx, w writing) error {
 	return tx.PruneUsage(ctx, w.runID, w.sessionID, w.source, kept)
 }
 
+// writeSkillUsage writes one row per (model, skill) and prunes like writeUsage. Only the
+// transcript source writes them, also for an owner whose usage OTel has: it is the one source that
+// marks skills. Another source knows only the rest, which would overwrite the transcript's rest
+// row and stand next to its skill rows, so those tokens would count twice.
+func writeSkillUsage(ctx context.Context, tx *telemetry.Tx, w writing) error {
+	if w.source != defaultSource {
+		return nil
+	}
+	keys := make([]reading.SkillKey, 0, len(w.skills))
+	for k := range w.skills {
+		keys = append(keys, k)
+	}
+	sort.Slice(keys, func(i, j int) bool { return skillKeyLess(keys[i], keys[j]) })
+	kept := make([]int64, 0, len(keys))
+	for _, k := range keys {
+		id, _, err := tx.RecordSkillUsage(ctx, w.skillUsageRecord(k))
+		if err != nil {
+			return err
+		}
+		kept = append(kept, id)
+	}
+	if len(kept) == 0 {
+		return nil
+	}
+	return tx.PruneSkillUsage(ctx, w.runID, w.sessionID, w.source, kept)
+}
+
+func skillKeyLess(a, b reading.SkillKey) bool {
+	if a.Model != b.Model {
+		return a.Model < b.Model
+	}
+	return a.Skill < b.Skill
+}
+
+// skillUsageRecord is the skill usage row of key k.
+func (w writing) skillUsageRecord(k reading.SkillKey) telemetry.SkillUsageRecord {
+	id := w.source + ":" + w.sid + ":" + k.Model + ":skill:" + k.Skill
+	return telemetry.SkillUsageRecord{UsageRecord: w.record(id, k.Model, w.skills[k]), Skill: k.Skill}
+}
+
 func usageKeyLess(a, b reading.UsageKey) bool {
 	if a.Model != b.Model {
 		return a.Model < b.Model
@@ -532,14 +577,20 @@ func usageKeyLess(a, b reading.UsageKey) bool {
 // usageRecord is the row of key k. The source id of the empty part is the one from before chain
 // parts existed, so a stored row keeps its id; a part adds ":<part>" after the model.
 func (w writing) usageRecord(k reading.UsageKey) telemetry.UsageRecord {
-	u := w.usage[k]
 	id := w.source + ":" + w.sid + ":" + k.Model
 	if k.ChainPart != "" {
 		id += ":" + k.ChainPart
 	}
+	ur := w.record(id, k.Model, w.usage[k])
+	ur.ChainPart = k.ChainPart
+	return ur
+}
+
+// record is the usage u of model under source id id (before the run suffix).
+func (w writing) record(id, model string, u reading.ModelUsage) telemetry.UsageRecord {
 	ur := telemetry.UsageRecord{
 		Origin: telemetry.Origin{Source: w.source, SourceID: id + w.suffix, RecordedAt: w.recorded},
-		RunID:  w.runID, SessionID: w.sessionID, Model: k.Model, ChainPart: k.ChainPart,
+		RunID:  w.runID, SessionID: w.sessionID, Model: model,
 		InputTokens: u.Tokens.Input, OutputTokens: u.Tokens.Output,
 		CacheReadTokens: u.Tokens.CacheRead, CacheWriteTokens: u.Tokens.CacheWrite(),
 		Cost: u.Cost,

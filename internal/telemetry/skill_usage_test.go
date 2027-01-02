@@ -64,16 +64,19 @@ func TestRecordSkillUsageUpdatesTokens(t *testing.T) {
 	}
 }
 
-func TestRecordSkillUsageNeedsSkill(t *testing.T) {
+// The empty skill is the rest row: the tokens outside every skill window.
+func TestRecordSkillUsageRestRow(t *testing.T) {
 	ctx := context.Background()
 	db := openDB(t)
 	sid := seedClaimOwner(t, db)
-	err := InTransaction(ctx, db, func(tx *Tx) error {
+	if err := InTransaction(ctx, db, func(tx *Tx) error {
 		_, _, err := tx.RecordSkillUsage(ctx, skillUsage(sid, "", 1))
 		return err
-	})
-	if err == nil {
-		t.Fatal("want an error for an empty skill")
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if n := count(t, db, `SELECT count(*) FROM skill_usage WHERE skill = ''`); n != 1 {
+		t.Errorf("rest rows = %d, want 1", n)
 	}
 }
 

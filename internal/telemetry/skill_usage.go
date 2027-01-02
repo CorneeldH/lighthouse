@@ -9,7 +9,7 @@ import (
 )
 
 // SkillUsageRecord is the tokens and cost of one model under one skill in one run or session
-// (#1265). The table is local: it never goes to the hub.
+// (#1265); Skill "" is the rest, outside every skill. The table is local: it never goes to the hub.
 type SkillUsageRecord struct {
 	UsageRecord
 	Skill string
@@ -29,8 +29,8 @@ func recordSkillUsageTx(ctx context.Context, tx *sql.Tx, u SkillUsageRecord) (in
 	if err := oneOwner(u.RunID, u.SessionID); err != nil {
 		return 0, false, err
 	}
-	if u.Model == "" || u.Skill == "" {
-		return 0, false, errors.New("telemetry: skill usage needs a model and a skill")
+	if u.Model == "" {
+		return 0, false, errors.New("telemetry: skill usage needs a model")
 	}
 	if (u.Cost == nil) != (u.CostKind == "") {
 		return 0, false, fmt.Errorf("telemetry: skill usage needs a cost and a cost kind together, or neither; got kind %q", u.CostKind)
