@@ -1,4 +1,3 @@
-// Command vulnwatch turns govulncheck results into issues.
 package main
 
 import (
