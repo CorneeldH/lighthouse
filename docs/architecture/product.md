@@ -135,6 +135,8 @@ direction IDs a spec or plan cites, and the CLA gate on contributions.
   the trajectory of `forge.repo`; without `forge.repo` it writes none, `internal/roborev/reviewrecord_test.go`.
 - An unsigned identity in a pull request fails the CLA gate,
   `tools/check_cla/main_test.go:TestRunUnsignedIdentityExits1WithReport`.
+- `main` changes only through a pull request whose checks `ci-ok`, `cla` and `dependency-review` are green, and only the App `paia-bot` may go around that (`.github/rulesets/main.json`, see [releasing.md](../releasing.md)),
+  `internal/repopins/ruleset_test.go:TestRulesetRequiresOnlyChecksThatAlwaysReport` and `internal/repopins/ruleset_test.go:TestRulesetBypassIsOnlyTheApp`.
 - The direction documents of this repo have their shape, `internal/direction/direction_test.go:TestDirectionDocumentsHaveTheirShape`.
 - `lighthouse tick` skips a repo whose forge read still gives a 502, 503 or 504 after its retry and exits 0; any other
   error exits 1, `internal/cli/tick_test.go:TestTickTransientForgeErrorSkipsRepoWithExit0`.
