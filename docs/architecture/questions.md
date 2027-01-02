@@ -32,6 +32,9 @@ the same scores with the same `source_id`.
 
 ## Invariants
 
+- **One reader for an answer (#1250).** `questionstat.ParseAnswer` is the only reader of the answer to a Vraag: the measurement (`ReadControllerQuestions`) and the dispatcher scores (`AnsweredScores`) both use it, `internal/questionstat/extract_test.go:TestMeasureAndDispatcherReadTheSameAnswer`. A letter counts as its option bare (`b`, `1b, 2a`) and with an explanation after a mark (`a)`, `**a)**`, `a:`, `a.`, `2b)`), `TestParseAnswerForms`; a one-letter word without the mark (`a lot`) and a letter that is no option are own text.
+- **An agent answer is no human choice (#1250).** A comment is recognisably an agent's when it carries a `<sub>session <uuid>` footer or the line `🤖 Generated with [Claude Code]` (`protocol.IsAgentComment`); the author says nothing, a human and an agent post under one account. Such an answer gets the outcome `agent_answer`, shown apart in `questions measure`, counts in no `total` or `agreed`, and gives no score, `TestAgentAnswerIsSeparateAndNoHumanChoice`.
+
 - A tool_use id is counted once across transcripts, `internal/questionstat/extract_test.go:TestReadTranscriptsKeepsFirstOccurrencePerToolUseID`.
 
 ## Where to start reading

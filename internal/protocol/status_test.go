@@ -108,3 +108,17 @@ func TestClassifyHandledIsOther(t *testing.T) {
 		t.Errorf("Classify after a new return = %v, want StateReturned", got.State)
 	}
 }
+
+func TestIsAgentComment(t *testing.T) {
+	cases := map[string]bool{
+		"a) ja": false,
+		"a) ja\n\n<sub>session 9d9a8198-e014-4550-879e-4b07882d71e9</sub>":    true,
+		"b\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)": true,
+		"the session footer is <sub>session x</sub>":                          false,
+	}
+	for body, want := range cases {
+		if got := IsAgentComment(body); got != want {
+			t.Errorf("IsAgentComment(%q) = %v, want %v", body, got, want)
+		}
+	}
+}
