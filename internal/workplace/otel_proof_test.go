@@ -2,6 +2,7 @@ package workplace
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -20,14 +21,17 @@ import (
 
 const (
 	// proofHelperEnv marks the re-executed test binary as the stand-in exporter.
-	proofHelperEnv   = "LIGHTHOUSE_OTEL_PROOF_HELPER"
-	proofOn          = "1"
-	proofUserAttrs   = "team.name=demo"
-	proofRunID       = 4242
-	proofRunIDText   = "4242"
-	proofChainPart   = "implement"
-	proofRepo        = "CorneeldH/lighthouse"
-	proofLane        = "work"
+	proofHelperEnv = "LIGHTHOUSE_OTEL_PROOF_HELPER"
+	proofOn        = "1"
+	proofUserAttrs = "team.name=demo"
+	proofRunID     = 4242
+	proofRunIDText = "4242"
+	proofChainPart = "implement"
+	proofRepo      = "CorneeldH/lighthouse"
+	proofLane      = "standard"
+	proofLogsPath  = "/v1/logs"
+	// proofLiveTimeout bounds the live claude call, so a hung session fails the test.
+	proofLiveTimeout = 2 * time.Minute
 	proofKeyRunID    = "lighthouse.run_id"
 	proofKeyChain    = "lighthouse.chain_part"
 	proofKeyUser     = "team.name"
@@ -185,7 +189,9 @@ func TestCarrierPlumbingReachesReceiver_PlumbingOnlyNotClaudeCode(t *testing.T) 
 	if len(recv.bodies) != 1 {
 		t.Fatalf("receiver got %d requests, want 1", len(recv.bodies))
 	}
-	t.Logf("receiver path: %s", recv.paths[0])
+	if recv.paths[0] != proofLogsPath {
+		t.Fatalf("receiver path %q, want %q", recv.paths[0], proofLogsPath)
+	}
 	checkProofLogs(t, recv.bodies[0], traceID, spanID)
 }
 
@@ -286,7 +292,9 @@ func TestLiveClaudeCodeCarriesAttributes(t *testing.T) {
 	stop := startLiveCollector(t, dir, addr, export)
 	traceID, spanID, traceparent := proofTraceparent(t)
 	settings := writeProofSettings(t, proofSpec("http://"+addr))
-	cmd := exec.Command("claude", "-p", proofSettingsArg, settings, "say ok")
+	ctx, cancel := context.WithTimeout(context.Background(), proofLiveTimeout)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "claude", "-p", proofSettingsArg, settings, "say ok")
 	cmd.Env = append(os.Environ(), traceparentKey+"="+traceparent)
 	out, err := cmd.CombinedOutput()
 	t.Logf("claude: %s", out)
