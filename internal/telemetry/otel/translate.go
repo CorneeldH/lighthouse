@@ -255,5 +255,8 @@ func translateCodex(rec logRecord, a attrs, ev *Event) outcome {
 		ev.SourceID = sourceID(harnessCodex, ev.SessionKey, rec.SpanID, recordStamp(rec))
 	}
 	ev.Tokens = readTokens(a, codexTokenKeys)
+	// OpenAI counts the cached tokens inside input_tokens; the price table charges
+	// input and cache read separately, so take the cached part out of the input.
+	ev.Tokens.Input = max(ev.Tokens.Input-ev.Tokens.CacheRead, 0)
 	return outcomeUsage
 }

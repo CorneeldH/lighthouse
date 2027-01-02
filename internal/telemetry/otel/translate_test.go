@@ -80,7 +80,7 @@ func TestTranslateCodex(t *testing.T) {
 		SourceID: "codex:conv-codex-1:00f067aa0ba902b7:1766700003000000000", Harness: "codex", SessionKey: "conv-codex-1",
 		Model: "gpt-5-codex", ChainPart: "plan_review", Repo: "example/repo",
 		At:     time.Unix(0, 1766700003000000000).UTC(),
-		Tokens: telemetry.Tokens{Input: 300, Output: 90, CacheRead: 40}, Issue: 7, RunID: 42,
+		Tokens: telemetry.Tokens{Input: 260, Output: 90, CacheRead: 40}, Issue: 7, RunID: 42,
 	}
 	if events[0] != want {
 		t.Errorf("event = %+v, want %+v", events[0], want)
@@ -191,5 +191,26 @@ func TestTranslateNonNumericIssueIsZero(t *testing.T) {
 	events, untr, _, err := Translate([]byte(line))
 	if err != nil || len(events) != 1 || untr != 0 || events[0].Issue != 0 || events[0].RunID != 0 || events[0].Cost != nil {
 		t.Errorf("got %+v %d %v", events, untr, err)
+	}
+}
+
+func TestTranslateCodexInputExcludesCache(t *testing.T) {
+	attr := func(key, v string) string {
+		return `{"key":"` + key + `","value":{"intValue":"` + v + `"}}`
+	}
+	base := `{"key":"event.name","value":{"stringValue":"codex.sse_event"}},{"key":"event.kind","value":{"stringValue":"response.completed"}},{"key":"conversation.id","value":{"stringValue":"c"}},{"key":"model","value":{"stringValue":"m"}}`
+	for _, c := range []struct {
+		name         string
+		input, cache string
+		want         telemetry.Tokens
+	}{
+		{"cache is part of input", "1000", "400", telemetry.Tokens{Input: 600, CacheRead: 400}},
+		{"never below zero", "100", "400", telemetry.Tokens{Input: 0, CacheRead: 400}},
+	} {
+		attrs := base + "," + attr("gen_ai.usage.input_tokens", c.input) + "," + attr("gen_ai.usage.cache_read.input_tokens", c.cache)
+		events, _, _, err := Translate(usageLine("codex", attrs, "100"))
+		if err != nil || len(events) != 1 || events[0].Tokens != c.want {
+			t.Errorf("%s: events=%+v err=%v, want tokens %+v", c.name, events, err, c.want)
+		}
 	}
 }
