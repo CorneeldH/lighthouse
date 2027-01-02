@@ -25,7 +25,9 @@ permission.
 | Key refused (401), no right to the endpoint (403), or credits used up (402) | `voice` stops at once; the audio made so far stays in the cache | 3 | Fix the key or the credit, or the user chooses `build --silent` |
 | Outage or too many requests (429, 5xx, no connection) | Three new attempts with growing waits (2, 4, 8 s), then `voice` stops | 3 | Later again (the cache keeps what is made), or `build --silent` |
 | Request refused otherwise (another 4xx, or an answer without usable audio) | `voice` stops and names the status | 3 | Report it; later again, or `build --silent` |
-| Voice or model no longer exists (404) | `voice` stops and names the keys `demo_video.voice_id` and `demo_video.model_id` in `lighthouse.toml` | 3 | Another voice or model; every sentence is made again |
+| Key lacks `voices_read` (401 `missing_permissions`) | `voice` or `voices` stops when it must look a voice up by name; Bart and a voice ID need no lookup | 3 | Give the key the right `voices_read`, or set the voice ID in `demo_video.voice` (an ID needs no `voices_read`), or remove `demo_video.voice` and use `demo_video.voice_id` |
+| Voice name unknown or ambiguous | `voice` stops before spending credits and lists the candidates as `name (kind) — id` | 1 | Set the exact name or the ID in `demo_video.voice` |
+| Voice or model no longer exists (404) | `voice` stops and names `demo_video.voice`, `voice_id` and `model_id` in the `[demo_video]` table of `lighthouse.toml` | 3 | Another voice or model; every sentence is made again |
 | Model not supported | `voice` refuses a `demo_video.model_id` other than `eleven_v4`, `eleven_v3` or `eleven_multilingual_v2` | 1 | Set one of those three |
 | Key file readable by other users | `voice` stops when group or others have any right on `~/.config/lighthouse/elevenlabs.env` (on Windows: a notice, no check) | 1 | `chmod 600` on the file, with the user's permission |
 | Key in a written file | `voice` searches everything it wrote for the key, deletes the files that hold it, names them and fails | 1 | Report it to the user: this is a defect of the engine; run `voice` again |

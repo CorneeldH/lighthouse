@@ -181,6 +181,22 @@ func carrierOptionArgs(l LaunchSpec) []string {
 	return args
 }
 
+// modelArgs are --model and --effort of l. The model of the profile goes before the native lane's.
+func modelArgs(l LaunchSpec) []string {
+	model := l.Model
+	if model == "" && l.Native {
+		model = "sonnet"
+	}
+	var args []string
+	if model != "" {
+		args = append(args, "--model", model)
+	}
+	if l.Effort != "" {
+		args = append(args, "--effort", l.Effort)
+	}
+	return args
+}
+
 // NewCarrier validates l and builds the carrier for it. scratchDir is the scratchpad directory of
 // the process that writes the carrier (scratch.Dir); empty: no variable.
 func NewCarrier(l LaunchSpec, stateDir, scratchDir string, now time.Time) (Carrier, error) {
@@ -229,9 +245,7 @@ func NewCarrier(l LaunchSpec, stateDir, scratchDir string, now time.Time) (Carri
 	} else {
 		args = append(args, "--resume", l.SessionID)
 	}
-	if l.Native {
-		args = append(args, "--model", "sonnet")
-	}
+	args = append(args, modelArgs(l)...)
 	args = append(args, l.Prompt)
 	version := CarrierVersion
 	if len(unset) > 0 {

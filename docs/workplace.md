@@ -95,7 +95,8 @@ starten. Het contract:
   4. `--mcp-config <pad>`, alleen als het profiel een MCP-config heeft (absoluut pad)
   5. `--append-system-prompt-file <pad>` (absoluut pad)
   6. `--session-id <uuid>` bij `start`, `--resume <uuid>` bij `resume`
-  7. `--model sonnet`, alleen op de native lane
+  7. `--model <model>` en `--effort <effort>` uit het profiel van de run (zie [tick.md](tick.md)). Zonder
+     `model` in het profiel geeft alleen de native lane een model mee: `--model sonnet`
   8. de prompt als laatste argument. Hij mag niet met `-` beginnen (claude zou hem als vlag lezen) en
      geen NUL-byte bevatten; anders weigert `Spawn`.
 - **De dialoog "Teach auto mode about your environment?" staat niet in `args`, maar in

@@ -22,6 +22,8 @@ var (
 	testState = testpath.Abs("state")
 )
 
+const modeResume = "resume"
+
 func baseSpec() LaunchSpec {
 	return LaunchSpec{
 		Repo: "CorneeldH/lighthouse", Issue: 113, SessionID: testUUID,
@@ -62,7 +64,7 @@ func TestNewCarrierArgsStart(t *testing.T) {
 
 func TestNewCarrierArgsResumeNoMCP(t *testing.T) {
 	l := baseSpec()
-	l.Mode, l.MCPConfig, l.Native = "resume", "", false
+	l.Mode, l.MCPConfig, l.Native = modeResume, "", false
 	c, err := NewCarrier(l, testState, "", testNow)
 	if err != nil {
 		t.Fatal(err)
@@ -76,6 +78,35 @@ func TestNewCarrierArgsResumeNoMCP(t *testing.T) {
 	}
 	if !reflect.DeepEqual(c.Args, want) {
 		t.Errorf("args:\n got %q\nwant %q", c.Args, want)
+	}
+}
+
+// The model of the profile replaces that of the native lane, and the flags stand before the prompt.
+func TestNewCarrierModelArgs(t *testing.T) {
+	cases := []struct {
+		name   string
+		mutate func(*LaunchSpec)
+		want   string // the arguments after the session id
+	}{
+		{"none", func(l *LaunchSpec) { l.Native = false }, "go"},
+		{"both", func(l *LaunchSpec) { l.Native, l.Model, l.Effort = false, "haiku", "low" }, "--model haiku --effort low go"},
+		{"on a resume", func(l *LaunchSpec) { l.Mode, l.Model, l.Effort = modeResume, "fable", "max" }, "--model fable --effort max go"},
+		{"effort on the native lane", func(l *LaunchSpec) { l.Effort = "high" }, "--model sonnet --effort high go"},
+		{"model before the native lane", func(l *LaunchSpec) { l.Model = "opus" }, "--model opus go"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			l := baseSpec()
+			l.Prompt = "go"
+			c.mutate(&l)
+			got, err := NewCarrier(l, testState, "", testNow)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if rest := strings.Join(got.Args[slices.Index(got.Args, testUUID)+1:], " "); rest != c.want {
+				t.Errorf("args after the session id = %q, want %q", rest, c.want)
+			}
+		})
 	}
 }
 
@@ -483,7 +514,7 @@ func TestNewCarrierMemoryMax(t *testing.T) {
 // placed after the prompt.
 func TestNewCarrierAllowIsOneExtraFlag(t *testing.T) {
 	l := baseSpec()
-	l.Mode, l.MCPConfig, l.Native = "resume", "", false
+	l.Mode, l.MCPConfig, l.Native = modeResume, "", false
 	l.Allow = []string{"Edit(//w/x.go)", "Read(//w/y.go)"}
 	c, err := NewCarrier(l, testState, "", testNow)
 	if err != nil {

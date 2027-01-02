@@ -1,5 +1,6 @@
 # Pages for lighthouse: publishes the static site in docs/site/ to GitHub Pages on every push to
-# main that touches it, and on demand. The repository's Pages source must be "GitHub Actions"
+# main that touches it, on demand, and when release.yml dispatches it (job `pages`). The install guide on
+# the site is the one of the latest release (ci/guidepin), not the one on main. The repository's Pages source must be "GitHub Actions"
 # before the first deploy succeeds; the run fails until then (configure-pages fails first).
 name: pages
 
@@ -29,7 +30,35 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: main
           persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - id: latest
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          tag=$(gh api "repos/$REPO/releases/latest" --jq .tag_name)
+          test -n "$tag"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+      - id: branch
+        env:
+          TAG: ${{ steps.latest.outputs.tag }}
+        run: |
+          branch=$(go run ./ci/guidepin --print-branch --tag "$TAG")
+          test -n "$branch"
+          echo "branch=$branch" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ steps.branch.outputs.branch }}
+          path: release-src
+          persist-credentials: false
+      - env:
+          TAG: ${{ steps.latest.outputs.tag }}
+        run: go run ./ci/guidepin --tag "$TAG" --source release-src --site docs/site
       - uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
       - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
         with:
