@@ -206,3 +206,13 @@ func TestChangedFilesRefusesOptionAsCommit(t *testing.T) {
 		t.Errorf("%s was created: the commit value reached git as an option", target)
 	}
 }
+
+// Classification: pure-function. Fails when a changed part doc stops marking its area touched.
+func TestAffectedPartTouched(t *testing.T) {
+	root := fixtureRepo(t, partFiles())
+	want := []AreaStatus{{Area: "x", DocPath: "docs/architecture/x.md", Touched: true}}
+	got := statuses(t, root, []string{"a/a.go", partPath}, nil)
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("got %+v", got)
+	}
+}

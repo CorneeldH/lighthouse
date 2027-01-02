@@ -5,6 +5,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 
@@ -303,39 +304,53 @@ func ReadFactory(root string, cfg Config) (*Doc, error) {
 	return ParseDoc(path.Join(cfg.Dir, factoryFile), b)
 }
 
-// ReadDocs reads <Dir>/README.md (nil when absent) and every other <Dir>/*.md except factory.md, sorted by Path.
-func ReadDocs(root string, cfg Config) (system *Doc, areas []*Doc, err error) {
+// IsPart is whether d is a part doc: a doc of an area that sits next to its main doc, named
+// <area>-<topic>.md, with front matter area set to the area it belongs to.
+func (d *Doc) IsPart() bool { return d.Front.Area != "" && d.Front.Area != areaName(d) }
+
+// ReadDocs reads <Dir>/README.md (nil when absent) and every other <Dir>/*.md except factory.md,
+// sorted by Path. Part docs (see IsPart) are returned in parts, not in areas.
+func ReadDocs(root string, cfg Config) (system *Doc, areas []*Doc, parts []*Doc, err error) {
 	if cfg.Dir == "" {
-		return nil, nil, nil
+		return nil, nil, nil, nil
 	}
 	dir := filepath.Join(root, filepath.FromSlash(cfg.Dir))
 	ents, err := os.ReadDir(dir)
 	if os.IsNotExist(err) {
-		return nil, nil, nil
+		return nil, nil, nil, nil
 	}
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	for _, e := range ents {
 		if !isDocFile(e) {
 			continue
 		}
-		b, err := os.ReadFile(filepath.Join(dir, e.Name()))
+		d, err := readDocFile(dir, cfg.Dir, e.Name())
 		if err != nil {
-			return nil, nil, err
+			return nil, nil, nil, err
 		}
-		d, err := ParseDoc(path.Join(cfg.Dir, e.Name()), b)
-		if err != nil {
-			return nil, nil, err
-		}
-		if e.Name() == "README.md" {
+		switch {
+		case e.Name() == "README.md":
 			system = d
-		} else {
+		case d.IsPart():
+			parts = append(parts, d)
+		default:
 			areas = append(areas, d)
 		}
 	}
 	sort.Slice(areas, func(i, j int) bool { return areas[i].Path < areas[j].Path })
-	return system, areas, nil
+	sort.Slice(parts, func(i, j int) bool { return parts[i].Path < parts[j].Path })
+	return system, areas, parts, nil
+}
+
+// readDocFile parses the doc <dir>/<name> (dir absolute), whose Path is <rel>/<name>.
+func readDocFile(dir, rel, name string) (*Doc, error) {
+	b, err := os.ReadFile(filepath.Join(dir, name))
+	if err != nil {
+		return nil, err
+	}
+	return ParseDoc(path.Join(rel, name), b)
 }
 
 // prose calls fn for each 1-based line outside the front matter, the block and fenced code;
@@ -396,6 +411,18 @@ func (f fence) closes(t string) bool {
 	return n >= f.n && n == len(t)
 }
 
+// Words is the number of words in the prose of d: outside the front matter, the block and fenced
+// code, and without table lines (lines that start with a pipe).
+func (d *Doc) Words() int {
+	n := 0
+	d.prose(func(_ int, text string) {
+		if t := strings.TrimSpace(text); !strings.HasPrefix(t, "|") {
+			n += len(strings.Fields(t))
+		}
+	})
+	return n
+}
+
 // ProseLines reports each line outside the front matter, the block and fenced code, 1-based.
 func (d *Doc) ProseLines(fn func(line int, text string)) { d.prose(fn) }
 
@@ -447,6 +474,35 @@ func (d *Doc) Bullets(from, to int) []Heading {
 		default:
 			cur = -1
 		}
+	})
+	return out
+}
+
+// Paragraph is a run of prose lines: Line is its first 1-based line, Words its word count.
+type Paragraph struct {
+	Line, Words int
+}
+
+// listMarker matches the start of a list item after its indentation.
+var listMarker = regexp.MustCompile(`^([-*]|\d+\.) `)
+
+// Paragraphs is the paragraphs of d: runs of adjacent prose lines. A blank line, a heading, a
+// table line, a fence or the block ends one. Every list item starts its own paragraph, a nested
+// one too; indented continuation lines belong to the item above them.
+func (d *Doc) Paragraphs() []Paragraph {
+	var out []Paragraph
+	last := -1 // the line of the previous paragraph line, -1 when no paragraph is open
+	d.prose(func(n int, text string) {
+		t := strings.TrimSpace(text)
+		if t == "" || strings.HasPrefix(t, "#") || strings.HasPrefix(t, "|") {
+			last = -1
+			return
+		}
+		if last != n-1 || listMarker.MatchString(t) {
+			out = append(out, Paragraph{Line: n})
+		}
+		out[len(out)-1].Words += len(strings.Fields(t))
+		last = n
 	})
 	return out
 }
