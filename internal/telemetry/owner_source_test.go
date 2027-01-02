@@ -185,3 +185,25 @@ func TestPruneUsage(t *testing.T) {
 		}
 	}
 }
+
+func TestSessionHasTrajectory(t *testing.T) {
+	ctx := context.Background()
+	db := openDB(t)
+	const onMain = "s2"
+	linked := session("s1", Line{}).SessionKey
+	seedClaimOwner(t, db) // that session is on an issue branch
+	if _, _, err := RecordSession(ctx, db, session(onMain, Line{Branch: "main"})); err != nil {
+		t.Fatal(err)
+	}
+	h := session("s1", Line{}).Harness
+	for key, want := range map[string]bool{linked: true, onMain: false, "missing": false} {
+		var got bool
+		err := InTransaction(ctx, db, func(tx *Tx) (err error) {
+			got, err = tx.SessionHasTrajectory(ctx, h, key)
+			return err
+		})
+		if err != nil || got != want {
+			t.Errorf("SessionHasTrajectory(%s) = %v, %v; want %v", key, got, err, want)
+		}
+	}
+}

@@ -68,3 +68,15 @@ func (t *Tx) SessionOwnedBySource(ctx context.Context, harness, sessionKey, sour
 	}
 	return owned, nil
 }
+
+// SessionHasTrajectory reports whether the session (harness, session key) is linked to a
+// trajectory; a session that does not exist yet is not.
+func (t *Tx) SessionHasTrajectory(ctx context.Context, harness, sessionKey string) (bool, error) {
+	var linked bool
+	if err := t.tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM sessions
+		WHERE harness = ? AND session_key = ? AND trajectory_id IS NOT NULL)`, harness, sessionKey).
+		Scan(&linked); err != nil {
+		return false, fmt.Errorf("telemetry: session has trajectory: %w", err)
+	}
+	return linked, nil
+}

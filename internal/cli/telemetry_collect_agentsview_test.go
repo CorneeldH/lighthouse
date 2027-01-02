@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -475,28 +476,70 @@ func TestCollectAgentsviewDisabled(t *testing.T) {
 	}
 }
 
-// A Codex session that the OTel pass already holds events of is not read from agentsview: its
-// key is the conversation.id of the OTel events, and OTel owns its usage. Its messages are not
-// even fetched; the session next to it, unknown to OTel, is.
+const (
+	avOtelRaw = "codex:conv-codex-1" // agentsview id of the Codex session of the OTel fixture
+	avOtelKey = "conv-codex-1"       // its conversation.id
+
+	avOtelBranch = "issue-389-foo"
+	avOtelModel  = "gpt-5.6-sol"
+)
+
+// avOtelHostToml is the host config with agentsview at url and the OTel directory dir.
+func avOtelHostToml(url, dir string) string {
+	return "[agentsview]\nurl = \"" + url + "\"\n[telemetry]\notel_dir = " + strconv.Quote(dir) + "\n"
+}
+
+// A Codex session that the OTel pass already holds events of, and that has a trajectory (the
+// fixture names issue 7), is not read from agentsview: its key is the conversation.id of the OTel events, and OTel owns its
+// usage. Its messages are not even fetched; the session next to it, unknown to OTel, is.
 func TestAgentsviewSkipsOtelSession(t *testing.T) {
 	r := newOtelRig(t)
 	r.fixture(otelCodexFile, true)
 	f := &avFake{
 		sessions: []avSess{
-			{id: "codex:conv-codex-1", agent: "codex", cwd: r.repo, active: tcBase, source: "conv-codex-1"},
+			{id: avOtelRaw, agent: "codex", cwd: r.repo, active: tcBase, source: avOtelKey},
 			{id: avRaw, agent: "codex", cwd: r.repo, active: tcBase},
 		},
-		out: map[string][]int64{"codex:conv-codex-1": {40}, avRaw: {40}},
+		out: map[string][]int64{avOtelRaw: {40}, avRaw: {40}},
 	}
 	srv := r.withAgentsview(f)
-	r.write(r.hostToml, "[agentsview]\nurl = \""+srv.URL+"\"\n[telemetry]\notel_dir = "+strconv.Quote(r.dir)+"\n")
+	r.write(r.hostToml, avOtelHostToml(srv.URL, r.dir))
 	r.mustRun(r.base()...)
-	if !slices.Contains(f.fetched, avRaw) || slices.Contains(f.fetched, "codex:conv-codex-1") {
-		t.Errorf("messages fetched for %v, want %s and not the session OTel knows", f.fetched, avRaw)
+	if !slices.Contains(f.fetched, avRaw) || slices.Contains(f.fetched, avOtelRaw) {
+		t.Errorf("messages fetched for %v, want %s and not the linked session OTel owns", f.fetched, avRaw)
 	}
 	got := r.query(`SELECT source || ' ' || session_key FROM sessions ORDER BY session_key`)
 	if want := "agentsview raw1,otel conv-codex-1"; strings.Join(got, ",") != want {
 		t.Errorf("sessions = %v, want %q", got, want)
+	}
+}
+
+// A Codex session that OTel owns the usage of but that has no issue yet gets its trajectory from
+// the branch agentsview lists, and keeps the OTel usage: the source of the usage stays otel.
+func TestAgentsviewLinksOtelOwnedSessionWithoutIssue(t *testing.T) {
+	r := newOtelRig(t)
+	r.fixture(otelCodexFile, true)
+	file := filepath.Join(r.dir, otelCodexFile)
+	raw, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// no lighthouse.issue and no run: the OTel session has no trajectory of its own
+	r.write(file, strings.NewReplacer(`"lighthouse.issue"`, `"x.issue"`, `"lighthouse.run_id"`, `"x.run_id"`).Replace(string(raw)))
+	srv := r.withAgentsview(&avFake{
+		sessions: []avSess{{id: avOtelRaw, agent: "codex", cwd: r.repo, branch: avOtelBranch, active: tcBase,
+			source: avOtelKey, tok: &avTok{model: avOtelModel, input: 100}}},
+		out: map[string][]int64{avOtelRaw: {40}},
+	})
+	r.write(r.hostToml, avOtelHostToml(srv.URL, r.dir))
+	r.mustRun(r.base()...)
+	got := r.query(`SELECT s.session_key || ' ' || ifnull(t.issue, '-') || ' ' || ifnull(s.link_basis, '-')
+		FROM sessions s LEFT JOIN trajectories t ON t.id = s.trajectory_id`)
+	if want := avOtelKey + " 389 branch"; strings.Join(got, ",") != want {
+		t.Errorf("sessions = %v, want %q", got, want)
+	}
+	if got := r.query(`SELECT DISTINCT source FROM usage`); strings.Join(got, ",") != "otel" {
+		t.Errorf("usage sources = %v, want only otel", got)
 	}
 }
 

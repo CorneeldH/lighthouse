@@ -218,14 +218,20 @@ func (p avPass) session(ctx context.Context, root agentsview.Session, children [
 	return nil
 }
 
-// otelOwned reports whether OTel already owns the usage of the session: a second source would
-// add nothing, so its messages are not fetched. A session that only has OTel events, without a
-// session row of OTel, is read: its events may name no repo, and then this row is the one a later
-// OTel pass takes over. The key is the one session() stores.
+// otelOwned reports whether OTel already owns the usage of the session and the session already has
+// a trajectory: a second source would add nothing, so its messages are not fetched. An OTel-owned
+// session without a trajectory is read: agentsview may list the issue branch that links it, and
+// Process leaves the OTel usage alone. A session that only has OTel events, without a session row
+// of OTel, is read too: its events may name no repo, and then this row is the one a later OTel pass
+// takes over. The key is the one session() stores.
 func (p avPass) otelOwned(ctx context.Context, root agentsview.Session) (owned bool, err error) {
 	harness := strings.ToLower(strings.TrimSpace(root.Agent))
 	err = telemetry.InTransaction(ctx, p.st.DB, func(tx *telemetry.Tx) (err error) {
-		owned, err = tx.SessionOwnedBySource(ctx, harness, cmp.Or(root.SourceSessionID, root.ID), otelSource)
+		key := cmp.Or(root.SourceSessionID, root.ID)
+		if owned, err = tx.SessionOwnedBySource(ctx, harness, key, otelSource); err != nil || !owned {
+			return err
+		}
+		owned, err = tx.SessionHasTrajectory(ctx, harness, key)
 		return err
 	})
 	return owned, err
