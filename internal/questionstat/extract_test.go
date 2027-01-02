@@ -156,6 +156,7 @@ func TestParseAnswerForms(t *testing.T) {
 		{"bold letter with paren", "**a)** ja, want dat is het eenvoudigst", one, []Choice{opt(0)}},
 		{"letter with colon", "a: toelichting", one, []Choice{opt(0)}},
 		{"numbered letter with explanation", "2b) want sneller", two, []Choice{none, opt(1)}},
+		{"bundled answers with explanation", "1a) want eenvoudiger\n2b) want sneller", two, []Choice{opt(0), opt(1)}},
 		{"one-letter word is no choice", "a lot of work", one, []Choice{own}},
 		{"letter that is no option", "g) toch niet", one, []Choice{own}},
 		{"letter without number on several sub-questions", "a) ja", two, []Choice{own, own}},

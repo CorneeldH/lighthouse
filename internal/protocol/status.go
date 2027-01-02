@@ -69,11 +69,22 @@ func IsAnswer(body string) bool {
 // claudeAttribution is the line Claude Code puts under what it writes.
 const claudeAttribution = "🤖 Generated with [Claude Code]"
 
-// IsAgentComment reports whether a comment is recognisably an agent's: it carries a
-// `<sub>session <uuid>` footer (also without a protocol header) or the Claude Code attribution
-// line. The author says nothing: a human and an agent post under one forge account.
+// IsAgentComment reports whether a comment is recognisably an agent's: its last line is a
+// `<sub>session <uuid>` footer (also without a protocol header), or a line starts with the
+// Claude Code attribution. A footer or attribution quoted inside a human text does not count. The
+// author says nothing: a human and an agent post under one forge account.
 func IsAgentComment(body string) bool {
-	return sessionFooter.MatchString(body) || strings.Contains(body, claudeAttribution)
+	lines := strings.Split(strings.TrimSpace(strings.ReplaceAll(body, "\r\n", "\n")), "\n")
+	if sessionFooter.MatchString(strings.TrimSpace(lines[len(lines)-1])) &&
+		strings.HasPrefix(strings.TrimSpace(lines[len(lines)-1]), "<sub>") {
+		return true
+	}
+	for _, l := range lines {
+		if strings.HasPrefix(strings.TrimSpace(l), claudeAttribution) {
+			return true
+		}
+	}
+	return false
 }
 
 // Classify reads the comments, oldest first, like staat_van: the last parsed header wins, // lighthouse: allow-language — staat_van is the name of the paia function this ports

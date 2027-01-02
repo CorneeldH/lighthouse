@@ -489,27 +489,37 @@ func parseLetters(text string, options [][]string, out []Choice) bool {
 	return true
 }
 
-// parseLetterLead reads the one choice an answer opens with: a letter and a mark, then the
-// explanation. It names one sub-question (the number, or the only one) and leaves the rest
-// ChoiceNone. False when the text does not open so, or the letter names no option.
+// parseLetterLead reads the choices an answer gives as a letter and a mark, then an explanation,
+// one per line: `a) …`, or `1a) …` and `2b) …` for several sub-questions. A letter without a
+// number names the only sub-question and counts on the first line only. Sub-questions no line
+// names stay ChoiceNone. False when no line opens so, or a letter names no option.
 func parseLetterLead(text string, options [][]string, out []Choice) bool {
-	m := letterLead.FindStringSubmatch(text)
-	if m == nil {
-		return false
+	got := make([]Choice, len(out))
+	found := false
+	for i, line := range strings.Split(text, "\n") {
+		m := letterLead.FindStringSubmatch(strings.TrimSpace(line))
+		if m == nil {
+			if i == 0 {
+				return false // the answer does not open with a choice
+			}
+			continue // a line of explanation
+		}
+		q := 0
+		if m[1] != "" {
+			n, _ := strconv.Atoi(m[1])
+			q = n - 1
+		} else if len(options) != 1 || i != 0 {
+			return false
+		}
+		opt := strings.IndexByte(protocol.Letters, strings.ToLower(m[2])[0])
+		if q < 0 || q >= len(options) || opt < 0 || opt >= len(options[q]) {
+			return false
+		}
+		got[q] = Choice{Kind: ChoiceOption, Index: opt}
+		found = true
 	}
-	q := 0
-	if m[1] != "" {
-		n, _ := strconv.Atoi(m[1])
-		q = n - 1
-	} else if len(options) != 1 {
-		return false
-	}
-	opt := strings.IndexByte(protocol.Letters, strings.ToLower(m[2])[0])
-	if q < 0 || q >= len(options) || opt < 0 || opt >= len(options[q]) {
-		return false
-	}
-	out[q] = Choice{Kind: ChoiceOption, Index: opt}
-	return true
+	copy(out, got)
+	return found
 }
 
 // SampleIndexes is n of the indexes 0..total-1, chosen at random with a fixed seed, ascending. n at
