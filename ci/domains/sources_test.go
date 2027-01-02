@@ -183,6 +183,10 @@ var exemptions = []exemption{
 	// tracked files of the repo it runs in), never this repo's.
 	{prefix: "internal/sensitiverefs/", strip: []string{"docs/"}},
 	{prefix: "internal/cli/sensitive_refs", strip: []string{"docs/"}},
+	// docs/... are direction documents that the tests write in their own temp repo (the backlog
+	// judgment reads the paths of the repo it judges), never this repo's.
+	{prefix: "internal/backlogjudge/", strip: []string{"docs/"}},
+	{exact: []string{"internal/scheduled/backlogsuggest/backlogsuggest_test.go", "internal/cli/serve_backlog_test.go"}, strip: []string{"docs/"}},
 }
 
 // withoutExemptions blanks the text that a Go file may name although classify keeps the path out
