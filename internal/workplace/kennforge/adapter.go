@@ -29,6 +29,7 @@ type Adapter struct {
 	Kind, Repo string            // [forge] kind and repo of the repository
 	StateDir   string            // where carriers go
 	Targets    map[string]string // profile -> forge target_key
+	Scratch    map[string]bool   // profile -> its target takes CLAUDE_CODE_TMPDIR in the carrier env
 	Profile    string            // the profile of the run: Stop, Kill and Transcript pick the container by it
 	Node       string            // forge node_id of the workspace; "": self, the forge at Client
 	Serve      *NodeClient       // lighthouse serve on Node; nil: self
@@ -234,7 +235,12 @@ func (a *Adapter) prepareCarrier(ctx context.Context, ws workplace.Workspace, l 
 	if n != nil {
 		return a.launch(ctx, n, ws.ID, l)
 	}
-	c, err := workplace.NewCarrier(l, a.StateDir, time.Now())
+	// A target may refuse a carrier with an env key it does not know, so only on request.
+	scratchDir := ""
+	if a.Scratch[l.Profile] {
+		scratchDir = workplace.ScratchDir()
+	}
+	c, err := workplace.NewCarrier(l, a.StateDir, scratchDir, time.Now())
 	if err != nil {
 		return fmt.Errorf("%w: %w", err, workplace.ErrNotAccepted)
 	}

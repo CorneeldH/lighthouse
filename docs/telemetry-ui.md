@@ -61,7 +61,22 @@ volle filter geldt voor Components en Trajectories; Timeline en Coverage nemen a
   `issue_conflict`, als `review_runs_unlinked_<reden>`),
   trajecten vóór het cohort van een review, zonder inzet, kosten, route, gebied of PR-grootte,
   buiten de afloop (lopend of zonder herstelmeting) of buiten de lane-, model- of
-  harnessvergelijking, en wat helemaal niet gemeten wordt.
+  harnessvergelijking, en wat helemaal niet gemeten wordt. De regel `sessions_no_chain_skill` telt
+  sessies met OTel-gebruik die op een traject staan maar waarin geen ketenskill is vastgelegd:
+  hun gebruik heeft ketenonderdeel `""` en valt buiten de reviewkosten.
+
+### Interactieve reviews
+
+De hook `session-chain-check` legt per sessie vast welke ketenskill wanneer begon. De OTel-pas
+deelt het gebruik van de sessie daarmee in tijdvensters in, en schrijft het per model en per
+ketenonderdeel in `usage` (`chain_part`). Een traject met interactief gebruik onder `spec_review`
+of `plan_review` staat in het reviewblok bij *with*, ook zonder `review_runs`-rij. De maat
+`review_cost` (`Group.ReviewCost`) telt in die groep de kosten van dat ketenonderdeel; in elke
+andere groep is hij *not applicable*. Let op: `review_cost` telt alle trajecten in *with*, ook
+lopende, terwijl de andere kostenmaten alleen afgesloten trajecten tellen. Zolang geen enkel
+traject in *with* kosten per ketenonderdeel heeft, blijft de reden `not measured — review costs are not recorded`.
+Een ketenonderdeel loopt door tot de volgende ketenskill: werk ertussen (zoals het schrijven van het plan na `lighthouse-review-spec`) telt in dat onderdeel mee, dus `review_cost` kan te hoog uitvallen.
+Zie [telemetry-bronnen](telemetry-bronnen.md) voor de tijdvensters.
 
 ### Reviewrecords zonder traject en het startpunt
 
@@ -77,6 +92,15 @@ Trajecten van vóór de telemetrie bestaan vrijwel alleen doordat een review ze 
 trajecten voor oude issues aan, waardoor regels als `no_setup` en `no_usage` stijgen: dat zijn echte
 gaten.
 
+## Signalen van agentsview (#832)
+
+Onder Coverage staat, als er scores zijn, een sectie met de sessies waarvoor agentsview een
+gezondheidscijfer en friction-tellingen gaf. De regels komen uit `agentsview_sessions` in de
+coverage-respons: de 50 laatst gescoorde sessies, gefilterd op de repo van het tabblad, zonder
+koppeling naar een traject (zulke sessies zijn niet aan een traject gebonden). Elke regel draagt
+de vaste tekst `agentsview, heuristiek`: het is de inschatting van agentsview, geen meting van
+lighthouse. Zonder scores is de sectie er niet. Namen en regels: [scores](scores.md#de-scores-agentsview-832).
+
 ## Wat *not measured* betekent
 
 Een maat zonder waarde heet *not measured*, nooit 0: er is geen bron, of geen enkel traject in de
@@ -85,8 +109,10 @@ maat over minder dan vijf eenheden staat grijs met *too few* en de eenheid: *tra
 *reviews* bij Found, *decided findings* bij Adopted (besluit) en *adopted findings* bij Adopted (verwerkt). Vast *not measured*
 zijn:
 
-- de **reviewkosten**: een review legt zijn tokens niet apart vast, dus wat een plan- of
-  specreview kost is niet te scheiden van de rest van het traject (`review costs: not recorded`);
+- de **reviewkosten** zijn maar deels gemeten: een interactieve plan- of specreview legt zijn tokens
+  nu apart vast, per ketenonderdeel (zie *Interactieve reviews* hierboven), maar de Codex-review
+  niet. De regel `not measured — review costs are not recorded` in Coverage blijft daarom staan en is voor het
+  interactieve deel verouderd;
 - `task_review`: een SDD-ledger komt alleen met een handmatige `review-index --ledger` in de
   database en heeft geen besluit per bevinding;
 - `final_review` en `test_gate`: geen bron in deze milestone; `pr_review` heeft er een (de
@@ -155,7 +181,7 @@ Het tabblad leest vijf endpoints; elk heeft een CLI-tegenhanger (zie [`install.m
 - `GET /api/telemetry/timeline?repo=` — de weken en markeringen;
 - `GET /api/telemetry/trajectories` (alle filterparameters plus `component`) — de trajectenlijst;
 - `GET /api/telemetry/trajectories/{id}` — het detail van één traject;
-- `GET /api/telemetry/coverage?repo=` — de dekkingsregels.
+- `GET /api/telemetry/coverage?repo=` — de dekkingsregels, en `agentsview_sessions` als er agentsview-scores zijn.
 
 Een screenshot van het tabblad maak je met
 `cd web && node e2e/screenshot.mjs <url> <bestand> telemetry`.

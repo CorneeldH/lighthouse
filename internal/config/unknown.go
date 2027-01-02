@@ -24,8 +24,9 @@ var BinaryVersion = version.String
 //	decisions:                             internal/decision
 //	design_metrics:                        internal/designmetrics
 //	pins:                                  internal/pins/config.go
+//	question_rights:                       internal/questionright
 //	vuln_scan:                             internal/vulnscan/config.go
-var ownedTables = []string{"controller", "decisions", "design_metrics", "experiment", "map", "pins", "schedule", "vuln_scan"}
+var ownedTables = []string{"controller", "decisions", "design_metrics", "experiment", "map", "pins", "question_rights", "schedule", "vuln_scan"}
 
 // knownTable reports whether table is the table part of a key IsKnownKey accepts, or a
 // free-form table (components, the option tables).

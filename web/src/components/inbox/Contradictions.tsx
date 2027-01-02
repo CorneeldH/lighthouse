@@ -18,12 +18,12 @@ function Row({ finding }: { finding: Finding }): JSX.Element {
   )
 }
 
-// The Klopt niet stack: the issues a rule of the controller flags as contradicting themselves, each
+// The Contradictions stack: the issues a rule of the controller flags as contradicting themselves, each
 // with the command that repairs it. There is no empty state: the caller leaves the stack out without
 // findings, and out while the read failed.
 export function Contradictions({ items, loading }: { items: Finding[]; loading: boolean }): JSX.Element {
   return (
-    <Panel id="contradictions" title="Klopt niet" icon={CircleExclamationPoint} count={items.length} error={null} loading={loading}>
+    <Panel id="contradictions" title="Contradictions" icon={CircleExclamationPoint} count={items.length} error={null} loading={loading}>
       <ul className="space-y-4">
         {items.map((f) => (
           <Row key={`${f.repo}#${f.issue}#${f.rule}`} finding={f} />

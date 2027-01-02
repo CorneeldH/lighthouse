@@ -22,7 +22,8 @@ func newBoardStartCommandWith(o *forgeOpener) *cobra.Command {
 		Use:         "board-start <nr> | --reopen <nr>",
 		Example:     "  lighthouse board-start 123\n  lighthouse board-start --reopen 123",
 		Short:       "Move a picked-up issue to In progress on the project board (--reopen: from Done)",
-		Long: "Without --reopen: To do and On hold become In progress; a forge error or a wrong argument\n" +
+		Long: "Without --reopen: To do and On hold become In progress, and so does a Controller item that\n" +
+			"carries the blocked_issue label (parked) outside a controller run; a forge error or a wrong argument\n" +
 			"prints one line and still exits 0.\n" +
 			"With --reopen: Done becomes In progress, fail-closed (any deviation is a failure).\n" +
 			"Without [forge.board] both print `board: skipped` and exit 0.\n\n" +
@@ -35,7 +36,8 @@ func newBoardStartCommandWith(o *forgeOpener) *cobra.Command {
 			"Exit: 0 ok or skipped | 1 --reopen failed (wrong usage or any deviation) | 2 broken config.",
 		DisableFlagParsing: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			env := boardstart.Env{Config: boardstart.LoadConfig, Forge: forgeOpenWith(o, loadRepoAtConfigPath)}
+			env := boardstart.Env{Config: boardstart.LoadConfig, Forge: forgeOpenWith(o, loadRepoAtConfigPath),
+				BlockedLabel: blockedLabelAtConfigPath()}
 			code := boardstart.Run(cmd.Context(), env, args, cmd.OutOrStdout())
 			if code == 0 {
 				return nil
@@ -43,6 +45,16 @@ func newBoardStartCommandWith(o *forgeOpener) *cobra.Command {
 			return &exitError{code: code, err: errSilent}
 		},
 	}
+}
+
+// blockedLabelAtConfigPath is the name of the blocked_issue label in the lighthouse.toml of
+// config.Path, "" when that cannot be read (board-start then picks up no parked item).
+func blockedLabelAtConfigPath() string {
+	repo, err := loadRepoAtConfigPath()
+	if err != nil {
+		return ""
+	}
+	return repo.Labels.BlockedIssue
 }
 
 // loadRepoAtConfigPath reads the lighthouse.toml of config.Path as a repoconfig.Repo, which

@@ -281,26 +281,30 @@ func TestPrioritiesReposNoneMakesNoForgeCall(t *testing.T) {
 	})
 }
 
-// Production change that turns it red: the repos parameter ignored, so every repo is read and
+// Production change that turns it red: the repos or hidden parameter ignored, so every repo is read and
 // shown, or the sources narrowed to the asked repos.
-func TestPrioritiesReposParamSelectsOnly(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		fakes := map[string]*cacheForge{cacheA: {ovDelay: time.Second}, cacheB: {}}
-		h, stop := liveCache([]string{cacheA, cacheB}, fakes)
-		defer stop()
-		getURL(h, pathPriorities+"?repos="+cacheA)
-		time.Sleep(2 * time.Second)
-		rec := getURL(h, pathPriorities+"?repos="+cacheA)
-		got, _ := sourcesIn(t, rec)
-		wantState(t, got, cacheA, priorities.StateReady)
-		wantState(t, got, cacheB, priorities.StateOff)
-		if s := repoSlugs(t, rec); !reflect.DeepEqual(s, []string{cacheA}) {
-			t.Errorf("repos = %v, want only %s", s, cacheA)
-		}
-		if n := fakes[cacheB].calls.Load(); n != 0 {
-			t.Errorf("forge calls of %s = %d, want 0", cacheB, n)
-		}
-	})
+func TestPrioritiesParamsSelectOnly(t *testing.T) {
+	for _, query := range []string{"?repos=" + cacheA, "?hidden=" + cacheB, "?repos=" + cacheA + "," + cacheB + "&hidden=" + cacheB} {
+		t.Run(query, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				fakes := map[string]*cacheForge{cacheA: {ovDelay: time.Second}, cacheB: {}}
+				h, stop := liveCache([]string{cacheA, cacheB}, fakes)
+				defer stop()
+				getURL(h, pathPriorities+query)
+				time.Sleep(2 * time.Second)
+				rec := getURL(h, pathPriorities+query)
+				got, _ := sourcesIn(t, rec)
+				wantState(t, got, cacheA, priorities.StateReady)
+				wantState(t, got, cacheB, priorities.StateOff)
+				if s := repoSlugs(t, rec); !reflect.DeepEqual(s, []string{cacheA}) {
+					t.Errorf("repos = %v, want only %s", s, cacheA)
+				}
+				if n := fakes[cacheB].calls.Load(); n != 0 {
+					t.Errorf("forge calls of %s = %d, want 0", cacheB, n)
+				}
+			})
+		})
+	}
 }
 
 // Production change that turns it red: an unknown, repeated or empty slug in repos or hidden

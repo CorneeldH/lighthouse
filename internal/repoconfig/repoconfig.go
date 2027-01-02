@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"path"
 	"path/filepath"
 	"reflect"
 	"regexp"
@@ -51,6 +52,12 @@ type Repo struct {
 	Maps []Map
 	// Experiments is [[experiment]], validated by Load; empty when the repo has none.
 	Experiments []Experiment
+	// OrderedPaths is [merge] ordered_paths: repo-relative paths whose files must stay in order, so
+	// the tick merges a PR that touches one only when its branch has what the default branch gained
+	// there. Empty when not set. OrderedPathsErr is an entry that is not a relative path inside the
+	// repo; Load does not fail on it, the tick then does not merge such a PR (COULD NOT CHECK).
+	OrderedPaths    []string
+	OrderedPathsErr error
 	// Paths is [paths]: repo-relative paths, "" when a key is not set.
 	Paths Paths
 	// SpecsDir and PlansDir are paths.specs and paths.plans, relative to the repo, with the
@@ -63,6 +70,8 @@ type Repo struct {
 // document, the areas directory, the strategy document and the glossary, all relative to the repo.
 type Paths struct {
 	Labels, Tenets, Areas, Strategy, Glossary string
+	// TasteStrategy and ContextStrategy are the extra strategy documents, "" when not set.
+	TasteStrategy, ContextStrategy string
 }
 
 // Report is [report]: whether lighthouse report runs, where it writes and, for sink "file", the
@@ -281,14 +290,19 @@ type rawFile struct {
 		Controller bool `toml:"controller"`
 	} `toml:"usage_guard"`
 	Paths struct {
-		Labels   string `toml:"labels"`
-		Tenets   string `toml:"tenets"`
-		Areas    string `toml:"areas"`
-		Strategy string `toml:"strategy"`
-		Glossary string `toml:"glossary"`
-		Specs    string `toml:"specs"`
-		Plans    string `toml:"plans"`
+		Labels          string `toml:"labels"`
+		Tenets          string `toml:"tenets"`
+		Areas           string `toml:"areas"`
+		Strategy        string `toml:"strategy"`
+		TasteStrategy   string `toml:"taste_strategy"`
+		ContextStrategy string `toml:"context_strategy"`
+		Glossary        string `toml:"glossary"`
+		Specs           string `toml:"specs"`
+		Plans           string `toml:"plans"`
 	} `toml:"paths"`
+	Merge struct {
+		OrderedPaths []string `toml:"ordered_paths"`
+	} `toml:"merge"`
 	Report     toml.Primitive  `toml:"report"`
 	Schedule   []rawSchedule   `toml:"schedule"`
 	Experiment []rawExperiment `toml:"experiment"`
@@ -397,7 +411,7 @@ func LoadFile(path string) (Repo, error) {
 		Board:                raw.Forge.Board,
 		StatusMode:           cmp.Or(raw.Forge.Status, defaultString("forge.status")),
 		UsageGuardController: raw.UsageGuard.Controller,
-		Paths:                Paths{Labels: raw.Paths.Labels, Tenets: raw.Paths.Tenets, Areas: raw.Paths.Areas, Strategy: raw.Paths.Strategy, Glossary: raw.Paths.Glossary},
+		Paths:                Paths{Labels: raw.Paths.Labels, Tenets: raw.Paths.Tenets, Areas: raw.Paths.Areas, Strategy: raw.Paths.Strategy, TasteStrategy: raw.Paths.TasteStrategy, ContextStrategy: raw.Paths.ContextStrategy, Glossary: raw.Paths.Glossary},
 		SpecsDir:             cmp.Or(raw.Paths.Specs, defaultString("paths.specs")),
 		PlansDir:             cmp.Or(raw.Paths.Plans, defaultString("paths.plans")),
 		Labels: Labels{
@@ -425,6 +439,7 @@ func LoadFile(path string) (Repo, error) {
 	if t := raw.Controller; t != nil && t.Triage != nil {
 		r.Triage, r.TriageErr = triageFrom(t.Triage, md, path)
 	}
+	r.OrderedPaths, r.OrderedPathsErr = orderedPathsFrom(raw.Merge.OrderedPaths)
 	r.Report, r.ReportErr = Report{Sink: "stdout"}, nil
 	if md.IsDefined("report") {
 		r.Report, r.ReportErr = reportFrom(raw.Report, md)
@@ -740,4 +755,30 @@ func unknownKeyErrs(md toml.MetaData, path string, match func(key string) bool) 
 		}
 	}
 	return errs
+}
+
+// orderedPathsFrom validates [merge] ordered_paths: each entry a non-empty relative path inside the
+// repo, without ".." and not starting with "-", since it ends up as a git pathspec. The valid
+// entries stay in the result next to the error.
+func orderedPathsFrom(in []string) ([]string, error) {
+	var out []string
+	var errs []error
+	for _, p := range in {
+		clean, ok := orderedPath(p)
+		if !ok {
+			errs = append(errs, fmt.Errorf("merge.ordered_paths %q must be a relative path inside the repo", p))
+			continue
+		}
+		out = append(out, clean)
+	}
+	return out, errors.Join(errs...)
+}
+
+// orderedPath is p cleaned, and whether it is a non-empty relative path inside the repo that is
+// no git option.
+func orderedPath(p string) (string, bool) {
+	clean := path.Clean(p)
+	bad := p == "" || path.IsAbs(p) || clean == ".." || strings.HasPrefix(clean, "../") ||
+		strings.HasPrefix(clean, "-") || strings.ContainsAny(p, "\\\x00\n")
+	return clean, !bad
 }

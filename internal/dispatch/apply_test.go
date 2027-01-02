@@ -460,6 +460,40 @@ func TestApplyStartOrder(t *testing.T) {
 	}
 }
 
+// A start or resume marked Brainstorm writes run.md followed by brainstorm_headless.md as its
+// instructions; a plain start writes no brainstorm appendix. Red when launchStart ignores the mark,
+// so the brainstorm run reads "Never brainstorming".
+func TestApplyBrainstormUsesHeadlessInstructions(t *testing.T) {
+	appendix, err := instructionsFS.ReadFile("instructions/brainstorm_headless.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		name       string
+		a          Action
+		session    string
+		brainstorm bool
+	}{
+		{"brainstorm start", func() Action { a := startAction(); a.Brainstorm = true; return a }(), freshSession, true},
+		{"brainstorm resume", func() Action { a := resumeAction(); a.Brainstorm = true; return a }(), oldSession, true},
+		{"plain start", startAction(), freshSession, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			h := newHarness(t)
+			if _, err := Apply(context.Background(), h.env, []Action{c.a}); err != nil {
+				t.Fatalf("Apply: %v", err)
+			}
+			got, err := os.ReadFile(filepath.Join(h.env.StateDir, "runs", c.session, "instructions.md"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if has := strings.HasSuffix(string(got), string(appendix)); has != c.brainstorm {
+				t.Errorf("brainstorm appendix present %v, want %v", has, c.brainstorm)
+			}
+		})
+	}
+}
+
 func TestApplyStartWithoutTriggerCommentPostsNoRocket(t *testing.T) {
 	h := newHarness(t)
 	a := startAction()
@@ -1721,23 +1755,25 @@ func parkAction() Action {
 		Blockers: []string{"o/r#5 (In progress)"}}
 }
 
-// A park posts the 🤖 Geparkeerd, then labels blocked_issue and moves the item to To do; the run
-// and its workplace stay. Writing On hold, or skipping the label, turns this red.
-func TestApplyParkSetsToDoWithBlockedIssue(t *testing.T) {
+// A park posts the 🤖 Geparkeerd (with `stays: controller`) and labels blocked_issue; the board
+// status stays as it is, and the run and its workplace stay. Any status write, or skipping the
+// label, turns this red.
+func TestApplyParkKeepsControllerWithBlockedIssue(t *testing.T) {
 	h := newHarness(t)
 	id := h.seedWorkplace(t, "ws-1", "key-1")
 	if _, err := Apply(context.Background(), h.env, []Action{parkAction()}); err != nil {
 		t.Fatalf("Apply: %v", err)
 	}
-	if got, want := h.log.all(), []string{"CreateComment", "Issue", "EditIssue", "SetStatus"}; !reflect.DeepEqual(got, want) {
+	if got, want := h.log.all(), []string{"CreateComment", "Issue", "EditIssue"}; !reflect.DeepEqual(got, want) {
 		t.Errorf("calls = %q, want %q", got, want)
 	}
 	p := h.poster(applyRepo)
-	if len(p.bodies) != 1 || p.issues[0] != 7 || !strings.HasPrefix(p.bodies[0], "🤖 Geparkeerd\nblocked_by: o/r#5 (In progress)") {
-		t.Errorf("posted %q on %v, want one Geparkeerd naming o/r#5 (In progress) on #7", p.bodies, p.issues)
+	if len(p.bodies) != 1 || p.issues[0] != 7 || !strings.HasPrefix(p.bodies[0], "🤖 Geparkeerd\nblocked_by: o/r#5 (In progress)") ||
+		!strings.HasSuffix(p.bodies[0], "\nstays: controller") {
+		t.Errorf("posted %q on %v, want one Geparkeerd naming o/r#5 (In progress) and stays: controller on #7", p.bodies, p.issues)
 	}
-	if want := []string{"I7 To do"}; !reflect.DeepEqual(p.sets, want) {
-		t.Errorf("status sets = %q, want %q", p.sets, want)
+	if p.sets != nil {
+		t.Errorf("status sets = %q, want none", p.sets)
 	}
 	if want := []string{"blocked_issue"}; !reflect.DeepEqual(p.labels, want) {
 		t.Errorf("labels = %q, want %q", p.labels, want)
@@ -1778,49 +1814,39 @@ func TestApplyParkPostFailsNoBoard(t *testing.T) {
 	}
 }
 
-func TestApplyParkBoardFails(t *testing.T) {
+// A hold is a park without its comment (the own Geparkeerd stands): the blocked_issue label and
+// no board change.
+func TestApplyHoldAddsBlockedIssueWithoutStatus(t *testing.T) {
 	h := newHarness(t)
-	h.poster(applyRepo).setErr = errors.New("board refused")
-	res, err := Apply(context.Background(), h.env, []Action{parkAction()})
-	if err == nil || !strings.Contains(err.Error(), "board refused") {
-		t.Fatalf("Apply: %v, want the board error", err)
+	p := h.poster(applyRepo)
+	if _, err := Apply(context.Background(), h.env, []Action{holdAction()}); err != nil {
+		t.Fatalf("Apply: %v", err)
 	}
-	if res.Failed[applyRepo] == nil {
-		t.Errorf("Failed = %v, want %s", res.Failed, applyRepo)
+	if got, want := h.log.all(), []string{"Issue", "EditIssue"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("calls = %q, want %q", got, want)
 	}
-	if p := h.poster(applyRepo); len(p.bodies) != 1 {
-		t.Errorf("posted %q, want the Geparkeerd to stand", p.bodies)
+	if want := []string{"blocked_issue"}; !reflect.DeepEqual(p.labels, want) || len(p.bodies) != 0 || p.sets != nil {
+		t.Errorf("labels %q, posts %q, sets %q; want [blocked_issue], no comment, no status", p.labels, p.bodies, p.sets)
 	}
 }
 
-// A hold is a park without its comment (the own Geparkeerd stands): blocked_issue and To do.
-// A label already there is not added again.
-func TestApplyHoldSetsToDoWithBlockedIssue(t *testing.T) {
-	for _, tc := range []struct {
-		name   string
-		labels []string
-		calls  []string
-	}{
-		{"without label", nil, []string{"Issue", "EditIssue", "SetStatus"}},
-		{"label stands", []string{"blocked_issue"}, []string{"Issue", "SetStatus"}},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			h := newHarness(t)
-			p := h.poster(applyRepo)
-			p.labels = tc.labels
-			if _, err := Apply(context.Background(), h.env, []Action{{Kind: KindHold, Repo: applyRepo, Issue: 7, ItemID: "I7"}}); err != nil {
-				t.Fatalf("Apply: %v", err)
-			}
-			if got := h.log.all(); !reflect.DeepEqual(got, tc.calls) {
-				t.Errorf("calls = %q, want %q", got, tc.calls)
-			}
-			if want := []string{"I7 To do"}; !reflect.DeepEqual(p.sets, want) {
-				t.Errorf("status sets = %q, want %q", p.sets, want)
-			}
-			if want := []string{"blocked_issue"}; !reflect.DeepEqual(p.labels, want) || len(p.bodies) != 0 {
-				t.Errorf("labels %q, posts %q; want [blocked_issue] and no comment", p.labels, p.bodies)
-			}
-		})
+func holdAction() Action {
+	return Action{Kind: KindHold, Repo: applyRepo, Issue: 7, ItemID: "I7"}
+}
+
+// A hold on an issue that already has the label writes nothing: a held item costs no call each tick.
+func TestApplyHoldWithLabelPresentWritesNothing(t *testing.T) {
+	h := newHarness(t)
+	p := h.poster(applyRepo)
+	p.labels = []string{"blocked_issue"}
+	if _, err := Apply(context.Background(), h.env, []Action{holdAction()}); err != nil {
+		t.Fatalf("Apply: %v", err)
+	}
+	if got, want := h.log.all(), []string{"Issue"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("calls = %q, want %q", got, want)
+	}
+	if p.sets != nil {
+		t.Errorf("status sets = %q, want none", p.sets)
 	}
 }
 
@@ -1882,6 +1908,38 @@ func TestApplyUnparkRestoresTheSavedAction(t *testing.T) {
 	}
 }
 
+// An unpark of an item that stands on Controller already (Kept) takes the label off and sets no
+// status. Dropping the Kept check turns this red.
+func TestApplyUnparkKeptSetsNoStatus(t *testing.T) {
+	h := newHarness(t)
+	p := h.poster(applyRepo)
+	p.labels, p.status = []string{"blocked_issue", "2-loc:mac"}, statusController
+	if _, err := Apply(context.Background(), h.env, []Action{{Kind: KindUnpark, Repo: applyRepo, Issue: 7, ItemID: "I7", Kept: true}}); err != nil {
+		t.Fatalf("Apply: %v", err)
+	}
+	if want := []string{"2-loc:mac"}; !reflect.DeepEqual(p.labels, want) {
+		t.Errorf("labels = %q, want %q", p.labels, want)
+	}
+	if p.sets != nil {
+		t.Errorf("status sets = %q, want none", p.sets)
+	}
+}
+
+// A Kept unpark whose restore puts needs_action back still moves the item to To do: the human
+// acts first.
+func TestApplyUnparkKeptRestoredSetsToDo(t *testing.T) {
+	h := newHarness(t)
+	p := h.poster(applyRepo)
+	p.labels, p.status = []string{"blocked_issue"}, statusController
+	p.comments = []protocol.Comment{{ID: 1, Body: issuestate.PendingMarker()}}
+	if _, err := Apply(context.Background(), h.env, []Action{{Kind: KindUnpark, Repo: applyRepo, Issue: 7, ItemID: "I7", Kept: true}}); err != nil {
+		t.Fatalf("Apply: %v", err)
+	}
+	if want := []string{"I7 To do"}; !reflect.DeepEqual(p.sets, want) {
+		t.Errorf("status sets = %q, want %q", p.sets, want)
+	}
+}
+
 // A failed restore is logged and leaves the unpark itself green.
 func TestApplyUnparkLogsAFailedRestore(t *testing.T) {
 	h := newHarness(t)
@@ -1912,9 +1970,10 @@ func TestApplyUnparkLabelFailsKeepsToDo(t *testing.T) {
 	}
 }
 
-// The round trip on the fake forge: a park leaves To do with blocked_issue; while the blocker
-// is open the next ticks do nothing; once it is closed the tick unparks (label off, Controller);
-// the tick after starts the Handoff. No step writes On hold.
+// The round trip on the fake forge: a park leaves the item on Controller with blocked_issue; while
+// the blocker is open the next ticks hold it without a write; once it is closed a Kept unpark
+// takes the label off and sets no status; the tick after starts the Handoff. No step writes a
+// status.
 func TestParkThenUnparkRoundTrip(t *testing.T) {
 	h := newHarness(t)
 	p := h.poster(applyRepo)
@@ -1936,27 +1995,31 @@ func TestParkThenUnparkRoundTrip(t *testing.T) {
 	if got := tick(); !reflect.DeepEqual(got, []Kind{KindPark}) {
 		t.Fatalf("tick 1 = %v, want park", got)
 	}
-	if p.status != statusToDo || !reflect.DeepEqual(p.labels, []string{"blocked_issue"}) {
-		t.Fatalf("after park: status %q, labels %q; want To do with blocked_issue", p.status, p.labels)
+	if p.sets != nil || !reflect.DeepEqual(p.labels, []string{"blocked_issue"}) {
+		t.Fatalf("after park: status sets %q, labels %q; want no status change with blocked_issue", p.sets, p.labels)
 	}
-	if got := tick(); len(got) != 0 {
-		t.Fatalf("tick 2, blocker open = %v, want nothing", got)
+	// The item stays on Controller, so the tick holds it again; the label stands, so that writes nothing.
+	before := len(h.log.all())
+	if got := tick(); !reflect.DeepEqual(got, []Kind{KindHold}) {
+		t.Fatalf("tick 2, blocker open = %v, want hold", got)
+	}
+	if got := h.log.all()[before:]; !reflect.DeepEqual(got, []string{"Issue"}) || p.sets != nil {
+		t.Fatalf("tick 2 calls %q, status sets %q; want a read of the issue only", got, p.sets)
 	}
 	blocker.MergedPR = true // the blocker in another repo has a merged PR: no longer active
+	// The item stands on Controller, so decide emits a Kept unpark: the label goes, no status is set.
 	if got := tick(); !reflect.DeepEqual(got, []Kind{KindUnpark}) {
-		t.Fatalf("tick 3 = %v, want unpark", got)
+		t.Fatalf("tick 3, blocker done = %v, want unpark", got)
 	}
-	if p.status != statusController || len(p.labels) != 0 {
-		t.Fatalf("after unpark: status %q, labels %q; want Controller without label", p.status, p.labels)
+	if p.sets != nil || len(p.labels) != 0 {
+		t.Fatalf("after unpark: status sets %q, labels %q; want none and no label", p.sets, p.labels)
 	}
 	// Decide only: the start itself is not what this test is about.
 	if got := kinds(decide()); !reflect.DeepEqual(got, []Kind{KindStart}) {
 		t.Fatalf("tick 4 = %v, want the start of the Handoff", got)
 	}
-	for _, set := range p.sets {
-		if strings.HasSuffix(set, statusOnHold) {
-			t.Errorf("status set %q: nothing may write On hold", set)
-		}
+	if p.sets != nil {
+		t.Errorf("status sets %q: nothing may write a status", p.sets)
 	}
 }
 
@@ -4277,7 +4340,7 @@ func TestInvestigateArgs(t *testing.T) {
 		}
 	}
 	spec.InstructionsFile = filepath.Join(h.env.StateDir, "runs", spec.SessionID, "instructions.md")
-	c, err := workplace.NewCarrier(spec, h.env.StateDir, applyNow)
+	c, err := workplace.NewCarrier(spec, h.env.StateDir, "", applyNow)
 	if err != nil {
 		t.Fatalf("NewCarrier: %v", err)
 	}

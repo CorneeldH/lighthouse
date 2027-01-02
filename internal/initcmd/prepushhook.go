@@ -11,6 +11,7 @@ import (
 	"github.com/CorneeldH/lighthouse/internal/gitpath"
 	"github.com/CorneeldH/lighthouse/internal/levels"
 	"github.com/CorneeldH/lighthouse/internal/secretscan"
+	"github.com/CorneeldH/lighthouse/internal/sensitiverefs"
 )
 
 // secretScanTemplate is the block inside the packs; it is also the script unit of the secret-scan component.
@@ -22,32 +23,85 @@ const gitleaksPath = ".gitleaks.toml"
 const gitleaksSeed = "# Seeded by `lighthouse init`; this file belongs to the repo and is never overwritten again. See secret-scan.md in the lighthouse documentation.\n" +
 	secretscan.DefaultConfig
 
-// secretScanSetup returns the stand of secret-scan, the stand of the shared pre-push block, the block from packsFS,
-// and whether packsFS ships the scan at all. The block is on when secret-scan or vuln-scan is on: both gates run
-// from it. Packs without the template (an older pack/ of another branch) leave the secret scan alone: not applicable
-// is not off, so neither the shared pre-push hook nor .gitleaks.toml is touched.
-func secretScanSetup(packsFS fs.FS, resolved levels.Resolved) (scan, block levels.Stand, template string, shipped bool) {
+const sensitiveRefsPath = ".sensitive-refs.toml"
+
+// sensitiveRefsSeed is the .sensitive-refs.toml init seeds when the repository has none and sensitive-refs is on.
+const sensitiveRefsSeed = "# Seeded by `lighthouse init`; this file belongs to the repo and is never overwritten again. See sensitive-refs.md in the lighthouse documentation.\n" +
+	sensitiverefs.SeedConfig
+
+// scanSetup is what the pre-push scans need from the packs and the stands.
+type scanSetup struct {
+	scan          levels.Stand // the stand of secret-scan
+	block         levels.Stand // the stand of the shared pre-push block: on when any scan in it is on
+	sensitiveRefs levels.Stand // the stand of sensitive-refs, "" when the packs do not ship its call
+	template      string       // the block to write, with the sensitive-refs call only while that stand is on
+	shipped       bool         // packsFS ships the block at all
+}
+
+// secretScanSetup reads the block from packsFS and sets it up for the stands of resolved. The block is on when
+// secret-scan, vuln-scan or sensitive-refs is on: all three gates run from it. Packs without the template (an older
+// pack/ of another branch) leave the secret scan alone: not applicable is not off, so neither the shared pre-push
+// hook nor .gitleaks.toml is touched.
+func secretScanSetup(packsFS fs.FS, resolved levels.Resolved) scanSetup {
 	b, err := fs.ReadFile(packsFS, secretScanTemplate)
 	if err != nil {
-		return "", "", "", false
+		return scanSetup{}
 	}
-	scan = resolved.Stand("secret-scan")
-	block = scan
-	if resolved.Stand("vuln-scan") == levels.StandOn {
-		block = levels.StandOn
+	s := scanSetup{scan: resolved.Stand("secret-scan"), shipped: true}
+	s.sensitiveRefs = sensitiveRefsStand(string(b), resolved)
+	s.template, _ = secretscan.Render(string(b), s.sensitiveRefs == levels.StandOn)
+	s.block = s.scan
+	if resolved.Stand("vuln-scan") == levels.StandOn || s.sensitiveRefs == levels.StandOn {
+		s.block = levels.StandOn
 	}
-	return scan, block, string(b), true
+	return s
+}
+
+// sensitiveRefsStand is the stand of sensitive-refs for the block tpl: "" when tpl has no call to it, and off when
+// no level or [components] names it. Unlike Resolved.Stand an unnamed component is not on here: the call refuses
+// a push without a name list, so only a stand someone set adds it.
+func sensitiveRefsStand(tpl string, resolved levels.Resolved) levels.Stand {
+	if _, ok := secretscan.Render(tpl, false); !ok {
+		return ""
+	}
+	if s, named := resolved.Components["sensitive-refs"]; named {
+		return s
+	}
+	return levels.StandOff
 }
 
 // gitleaksPlan seeds .gitleaks.toml into the plan, once: an existing file is the project's and is never written, also
 // with --force.
 func gitleaksPlan(load func(string) (*planned, error)) error {
-	p, err := load(gitleaksPath)
+	return seedOnce(load, gitleaksPath, gitleaksSeed)
+}
+
+// sensitiveRefsPlan seeds .sensitive-refs.toml into the plan, once, like gitleaksPlan.
+func sensitiveRefsPlan(load func(string) (*planned, error)) error {
+	return seedOnce(load, sensitiveRefsPath, sensitiveRefsSeed)
+}
+
+// scanSeedsPlan seeds the config of each scan whose stand is on.
+func scanSeedsPlan(seeds seeding, load func(string) (*planned, error)) error {
+	if seeds.secretScanStand == levels.StandOn {
+		if err := gitleaksPlan(load); err != nil {
+			return err
+		}
+	}
+	if seeds.sensitiveRefsStand == levels.StandOn {
+		return sensitiveRefsPlan(load)
+	}
+	return nil
+}
+
+// seedOnce plans content at rel unless the file exists: then it is the project's and is never written.
+func seedOnce(load func(string) (*planned, error), rel, content string) error {
+	p, err := load(rel)
 	if err != nil {
 		return err
 	}
 	if !p.existed {
-		p.new, p.mode = []byte(gitleaksSeed), 0o644
+		p.new, p.mode = []byte(content), 0o644
 	}
 	return nil
 }

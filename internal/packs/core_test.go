@@ -101,6 +101,7 @@ func TestCorePack(t *testing.T) {
 		".github/workflows/lighthouse-architecture-check.yml",
 		".github/workflows/lighthouse-dependency-review.yml",
 		".github/workflows/lighthouse-secret-scan.yml",
+		".github/workflows/lighthouse-sensitive-refs.yml",
 		".github/workflows/lighthouse-unblock-dependents.yml",
 		".github/workflows/lighthouse-vuln-scan.yml",
 		".lighthouse/headings.toml",
@@ -109,14 +110,14 @@ func TestCorePack(t *testing.T) {
 	if strings.Join(files, "\n") != strings.Join(want, "\n") {
 		t.Fatalf("files:\n%s", strings.Join(files, "\n"))
 	}
-	if kinds[KindBlock] != 1 || kinds[KindHook] != 25 {
+	if kinds[KindBlock] != 1 || kinds[KindHook] != 27 {
 		t.Fatalf("kinds = %v", kinds)
 	}
 	var tools []string
 	for _, r := range p.Requires {
 		tools = append(tools, r.Tool)
 	}
-	if strings.Join(tools, ",") != "codex,gh,git,jq,roborev,superpowers" {
+	if strings.Join(tools, ",") != "codex,gh,git,gitleaks,jq,roborev,superpowers" {
 		t.Fatalf("tools = %v", tools)
 	}
 }
@@ -153,12 +154,14 @@ func TestLanguagePacks(t *testing.T) {
 		{
 			name: "node",
 			files: []string{
+				".agents/skills/lighthouse-frontend-stack/SKILL.md",
 				".claude/hooks/lighthouse/node-complexity-gate.sh",
 				".claude/hooks/lighthouse/node-imports-gate.sh",
+				".claude/skills/lighthouse-frontend-stack/SKILL.md",
 				".github/workflows/lighthouse-node-complexity.yml",
 			},
 			detect: true,
-			tools:  "node,npm,npx,osv-scanner",
+			tools:  "git,node,npm,npx,osv-scanner",
 			blocks: 1,
 			hooks:  2,
 		},

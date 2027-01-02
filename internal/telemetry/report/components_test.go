@@ -599,3 +599,52 @@ func TestAdoptedRealizedOnlyUnknownHasItsOwnReason(t *testing.T) {
 	}
 	wantValue(t, "unknown share", g.AdoptedUnknown, 1, 2)
 }
+
+// TestComponentsInteractivePartPlacesWith proves that usage in the chain part spec_review places a
+// plan without a review_runs row on the side with, and gives that side its review cost, while
+// the trajectory cost stays the sum of every row: nothing counts twice.
+func TestComponentsInteractivePartPlacesWith(t *testing.T) {
+	db, f := newFixture(t)
+	tid := f.addTrajectory("o/r", 1, withPlan(3))
+	sid := f.addSession(tid, "claude-code", "standard", t0, at(5))
+	f.addPartUsage(ofSession(sid), "opus", "spec_review", 10, fp(0.25))
+	f.addPartUsage(ofSession(sid), "opus", "", 20, fp(1))
+
+	d := load(t, db)
+	if c := d.Trajectories[0].Cost; c == nil || *c != 1.25 {
+		t.Errorf("trajectory cost = %v; want 1.25 (both parts once)", c)
+	}
+	b := blockOf(t, Components(d, Filter{}), "spec_review")
+	g := groupOf(t, b, PlaceWith)
+	if g.Trajectories != 1 || g.Reviews != 0 {
+		t.Errorf("with: trajectories %d, reviews %d; want 1, 0", g.Trajectories, g.Reviews)
+	}
+	wantValue(t, "ReviewCost", g.ReviewCost, 0.25, 1)
+	if b.Reason != "" {
+		t.Errorf("spec_review reason = %q; want none once a part cost exists", b.Reason)
+	}
+	if got := blockOf(t, Components(d, Filter{}), "plan_review").Reason; got != ReasonReviewCosts {
+		t.Errorf("plan_review reason = %q; want %q without a plan_review part", got, ReasonReviewCosts)
+	}
+	wantNull(t, "without ReviewCost", groupOf(t, b, PlaceWithout).ReviewCost, 0)
+	if rows := Trajectories(d, Filter{Component: "spec_review"}); len(rows) != 1 {
+		t.Errorf("trajectory list on spec_review = %d rows; want 1", len(rows))
+	}
+}
+
+// TestComponentsReviewRunAndPartCountOnce proves that a controller run with a review_runs row and
+// usage in the same chain part (the lighthouse.chain_part attribute) is one trajectory on the
+// side with, one review, and its part cost once.
+func TestComponentsReviewRunAndPartCountOnce(t *testing.T) {
+	db, f := newFixture(t)
+	tid := f.addTrajectory("o/r", 1, withPlan(3))
+	f.addReview(tid, "plan_review", at(0), 0)
+	run := f.addRun(tid, "standard", t0, at(5))
+	f.addPartUsage(ofRun(run), "opus", "plan_review", 10, fp(0.5))
+
+	g := groupOf(t, blockOf(t, Components(load(t, db), Filter{}), "plan_review"), PlaceWith)
+	if g.Trajectories != 1 || g.Reviews != 1 {
+		t.Errorf("with: trajectories %d, reviews %d; want 1, 1", g.Trajectories, g.Reviews)
+	}
+	wantValue(t, "ReviewCost", g.ReviewCost, 0.5, 1)
+}

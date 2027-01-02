@@ -1,6 +1,7 @@
 package repopins
 
 import (
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -11,6 +12,8 @@ import (
 	"testing"
 
 	"github.com/BurntSushi/toml"
+
+	"github.com/CorneeldH/lighthouse/internal/levels"
 )
 
 // section returns the text between `## <title>` and the next `## ` heading of doc, and fails
@@ -300,6 +303,120 @@ func TestAgentGuideNamesEveryRequiredTool(t *testing.T) {
 	for _, tool := range sortedKeys(requiredTools(t)) {
 		if !named[tool] {
 			t.Errorf("Look first lacks %q", tool)
+		}
+	}
+}
+
+// levelChoice is a guide choice that serves one level-dependent part: components that must be
+// on for the choice to mean anything, or a flag that must be false.
+type levelChoice struct {
+	num        string
+	name       string
+	components []string
+	flag       string
+}
+
+var levelChoices = []levelChoice{
+	{num: "7", name: "Codex", components: []string{"skill:review-spec", "skill:review-plan"}},
+	{num: "8", name: "test gate", components: []string{"commit-test-gate"}},
+	{num: "9", name: "labels", flag: "labels"},
+}
+
+// resolvedLevels returns the level order of pack/core/levels.toml and the stands per level,
+// read with the levels package.
+func resolvedLevels(t *testing.T) ([]string, map[string]levels.Resolved) {
+	t.Helper()
+	f, err := levels.Parse([]byte(read(t, "pack", "core", "levels.toml")))
+	if err != nil {
+		t.Fatalf("parse levels.toml: %v", err)
+	}
+	byLevel := map[string]levels.Resolved{}
+	for _, lvl := range f.Order {
+		r, err := levels.Resolve([]levels.File{f}, lvl, nil)
+		if err != nil {
+			t.Fatalf("resolve level %s: %v", lvl, err)
+		}
+		byLevel[lvl] = r
+	}
+	return f.Order, byLevel
+}
+
+// choiceNotes returns the Notes cell of the Choices row with number num.
+func choiceNotes(t *testing.T, num string) string {
+	t.Helper()
+	for _, line := range strings.Split(agentSection(t, "Choices"), "\n") {
+		cells := strings.Split(strings.Trim(strings.TrimSpace(line), "|"), "|")
+		if len(cells) >= 4 && strings.TrimSpace(cells[0]) == num {
+			return cells[len(cells)-1]
+		}
+	}
+	t.Fatalf("Choices has no row %s", num)
+	return ""
+}
+
+func componentsOn(r levels.Resolved, components []string) bool {
+	for _, c := range components {
+		if r.Stand(c) == levels.StandOff {
+			return false
+		}
+	}
+	return true
+}
+
+// minimumLevel returns the lowest level at which every component is not off, and an error when
+// a level above it turns one off again (then "or higher" would be wrong).
+func minimumLevel(order []string, byLevel map[string]levels.Resolved, components []string) (string, error) {
+	min := ""
+	for _, lvl := range order {
+		on := componentsOn(byLevel[lvl], components)
+		if on && min == "" {
+			min = lvl
+		}
+		if !on && min != "" {
+			return "", fmt.Errorf("%v is off at %s, above its minimum level %s", components, lvl, min)
+		}
+	}
+	if min == "" {
+		return "", fmt.Errorf("%v is off at every level", components)
+	}
+	return min, nil
+}
+
+// expectedLevelPhrase is what the Notes of the choice must say: "Ask only at level X or higher"
+// for components, "Ask only at level X" (X the levels where the flag is false) for a flag.
+func expectedLevelPhrase(order []string, byLevel map[string]levels.Resolved, c levelChoice) (string, error) {
+	if c.flag == "" {
+		min, err := minimumLevel(order, byLevel, c.components)
+		return "Ask only at level " + min + " or higher", err
+	}
+	var off []string
+	for _, lvl := range order {
+		if !byLevel[lvl].Flags[c.flag] {
+			off = append(off, lvl)
+		}
+	}
+	if len(off) == 0 {
+		return "", fmt.Errorf("flag %s is true at every level", c.flag)
+	}
+	return "Ask only at level " + strings.Join(off, " or "), nil
+}
+
+var askOnlyAtLevel = regexp.MustCompile(`Ask only at level \w+(?: or higher)?`)
+
+// A production change that fails this test: switching a component of a choice on or off at
+// another level in pack/core/levels.toml (or moving the flag `labels`) without the Notes of
+// that choice in the agent guide naming the new level.
+func TestAgentGuideAsksNothingTheLevelTurnsOff(t *testing.T) {
+	order, byLevel := resolvedLevels(t)
+	for _, c := range levelChoices {
+		want, err := expectedLevelPhrase(order, byLevel, c)
+		if err != nil {
+			t.Errorf("choice %s (%s): levels.toml: %v", c.num, c.name, err)
+			continue
+		}
+		got := askOnlyAtLevel.FindString(choiceNotes(t, c.num))
+		if got != want {
+			t.Errorf("choice %s (%s): Notes say %q, levels.toml gives %q (levels %v)", c.num, c.name, got, want, order)
 		}
 	}
 }
@@ -647,6 +764,56 @@ func TestGettingStartedInstallCommandsPerOS(t *testing.T) {
 	}
 }
 
+// installTableRows returns the rows of the table in text as cells per tool, keyed by the tool
+// name without its backticks. The header and separator rows are skipped.
+func installTableRows(text string) map[string][]string {
+	rows := map[string][]string{}
+	n := 0
+	for _, line := range strings.Split(text, "\n") {
+		if !strings.HasPrefix(line, "|") {
+			n = 0
+			continue
+		}
+		n++
+		if n <= 2 {
+			continue
+		}
+		cells := strings.Split(strings.Trim(strings.TrimSpace(line), "|"), "|")
+		for i := range cells {
+			cells[i] = strings.TrimSpace(cells[i])
+		}
+		rows[strings.Trim(cells[0], "`")] = cells[1:]
+	}
+	return rows
+}
+
+// A production change that fails this test: adding a tool to a pack/*/requires.toml without a
+// row in the "Install the core tools" table of getting-started.md, or leaving an OS cell of
+// such a row empty.
+func TestEveryRequiredToolHasInstallPerOS(t *testing.T) {
+	doc := gettingStarted(t)
+	body := regexp.MustCompile(`(?ms)^### Install the core tools\n(.*?)(?:^##+ |\z)`).FindStringSubmatch(doc)
+	if body == nil {
+		t.Fatal("getting-started.md lacks the heading '### Install the core tools'")
+	}
+	rows := installTableRows(body[1])
+	if len(rows) == 0 {
+		t.Fatal("no table rows found under 'Install the core tools'")
+	}
+	for _, tool := range sortedKeys(requiredTools(t)) {
+		cells, ok := rows[tool]
+		if !ok {
+			t.Errorf("tool %s: no row in the install table", tool)
+			continue
+		}
+		for i, osName := range []string{"Linux", "macOS", "Windows"} {
+			if i >= len(cells) || cells[i] == "" {
+				t.Errorf("tool %s: no %s install command", tool, osName)
+			}
+		}
+	}
+}
+
 // TestInstallHasUnblockLaneSection guards the heading that the "not installed" message of
 // internal/initcmd/workflows.go names as the place to read about the ci.bot_* keys.
 func TestInstallHasUnblockLaneSection(t *testing.T) {
@@ -660,6 +827,17 @@ func TestInstallNamesAgentsviewSources(t *testing.T) {
 	for _, want := range []string{"~/.codex", "~/.codex-specreview", "$CODEX_SPECREVIEW_HOME", "OpenCode"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("docs/install.md does not name the agentsview source %q", want)
+		}
+	}
+}
+
+// TestInstallExplainsCheckHooksTimedOut guards the `timed out after` row of the check-hooks table
+// of docs/install.md: it names the Claude Code version that blocks a gate that is too late.
+func TestInstallExplainsCheckHooksTimedOut(t *testing.T) {
+	body := section(t, read(t, "docs", "install.md"), "Check the hooks")
+	for _, want := range []string{"`timed out after", "2.1.295"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("the check-hooks section of docs/install.md lacks %q", want)
 		}
 	}
 }

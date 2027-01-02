@@ -27,6 +27,8 @@ paths:
     summary: Makes a dev build after a merge to main that adds a releasable changelog fragment.
   - path: .github/workflows/windows-measure.yml
     summary: "The Windows gate on every PR: hooks, platform tests and e2e on native Windows in Git Bash."
+  - path: .github/workflows/guide-init.yml
+    summary: "Runs the init steps of the agent install guide with an ignored `.claude/`, on Linux and in Git Bash on Windows."
   - path: .github/workflows/macos.yml
     summary: "The macOS tests a release waits for, and a warning after a merge to `main`."
   - path: .github/workflows/pages.yml
@@ -59,12 +61,13 @@ paths:
 | [.github/workflows/prerelease.yml](../../.github/workflows/prerelease.yml) | Builds a prerelease for a test or release candidate tag. |
 | [.github/workflows/dev-build.yml](../../.github/workflows/dev-build.yml) | Makes a dev build after a merge to main that adds a releasable changelog fragment. |
 | [.github/workflows/windows-measure.yml](../../.github/workflows/windows-measure.yml) | The Windows gate on every PR: hooks, platform tests and e2e on native Windows in Git Bash. |
+| [.github/workflows/guide-init.yml](../../.github/workflows/guide-init.yml) | Runs the init steps of the agent install guide with an ignored `.claude/`, on Linux and in Git Bash on Windows. |
 | [.github/workflows/macos.yml](../../.github/workflows/macos.yml) | The macOS tests a release waits for, and a warning after a merge to `main`. |
 | [.github/workflows/pages.yml](../../.github/workflows/pages.yml) | Publishes the website. |
 | [.github/workflows/cla.yml](../../.github/workflows/cla.yml) | Runs the CLA gate on every pull request. |
 | [docs/install.md](../install.md) | The install guide for agents and people. |
 
-**Depends on:** [core](core.md), [dispatcher](dispatcher.md), [init](init.md), [meta](meta.md), [packs](packs.md), [server](server.md), [settings](settings.md), [usage](usage.md)
+**Depends on:** [core](core.md), [dispatcher](dispatcher.md), [init](init.md), [meta](meta.md), [packs](packs.md), [questions](questions.md), [server](server.md), [settings](settings.md), [usage](usage.md)
 
 **Used by:** [core](core.md), [dispatcher](dispatcher.md), [init](init.md), [server](server.md), [settings](settings.md)
 <!-- lighthouse:end architecture -->
@@ -85,19 +88,19 @@ direction IDs a spec or plan cites, and the CLA gate on contributions.
 - **The command line.** `cmd/lighthouse/main.go` calls `internal/cli`, whose `root.go` adds every subcommand; to find where a command works, open its file in `internal/cli` and follow the call.
 - **Retired directories.** `internal/cli/architecture.go` passes `[paths] retired` to `architecture check`, which reports every tracked file under such a directory in any repo, with or without `go.mod` ([levende-docs.md](../levende-docs.md)).
 - **Evidence publish.** `internal/cli/evidence.go`: `lighthouse evidence publish <png> --issue <nr> --command <cell>` prints a UI Evidence screenshot link ([ui-evidence.md](../ui-evidence.md)).
-- **The three clocks (#852).** `lighthouse trajectory <issue>` (`internal/cli/trajectory.go`) prints the eight clocks of an issue under a `Clocks` heading, and as `clocks` in `--json`, and stores them in `trajectory_clocks`. `lighthouse telemetry clocks collect` (`internal/cli/telemetry_clocks_collect.go`) does the same for every trajectory of the repo: it writes to `lighthouse.db`, prints one summary line, and a forge error on one issue skips that issue only (a line on stderr).
-- **Work file and docs subcommands.** `internal/cli/postartefact.go` adds `post-artefact fetch`
-  (restores a spec or plan work file from the chain on the issue, trusted authors only) and `internal/cli/architecture.go`
+- **Scratchpad housekeeping of the tick (#1255).** `internal/cli/tick_scratch.go` warns when the scratchpads of Claude Code are on tmpfs and removes dead ones after 3 days; the logic is in `internal/scratch` (dispatcher area), see *Scratchpads van Claude Code* in [tick.md](../tick.md#scratchpads-van-claude-code).
+- **The three clocks (#852).** `lighthouse trajectory <issue>` (`internal/cli/trajectory.go`) prints the eight clocks of an issue under a `Clocks` heading, and as `clocks` in `--json`, and stores them in `trajectory_clocks`. The triage estimate of an issue (#1227) is not one of these clocks: it lives in its own table `triage_estimates` (see *Triage estimate* in [dispatcher.md](dispatcher.md)). `lighthouse telemetry clocks collect` (`internal/cli/telemetry_clocks_collect.go`) does the same for every trajectory of the repo: it writes to `lighthouse.db`, prints one summary line, and a forge error on one issue skips that issue only (a line on stderr).
+- **Work file and docs subcommands.** `internal/cli/postartefact.go` adds `post-artefact fetch` (restores a spec or plan work file from the chain on the issue, trusted authors only) and `internal/cli/architecture.go`
   adds `architecture affected [--commit] [--except]` (areas a diff touches; exits 1 while one has no doc change) and
   `architecture closes` (factory.md). `internal/cli/map.go` adds `map check` (catalog and views against the code; exit 1,
   or 3 for `COULD NOT CHECK`) and `map generate` (missing items, never a human's text; [meta.md](meta.md)).
   `handle-return <nr> [--note]` (`internal/cli/handlereturn.go`) posts a `🤖 Afgehandeld` under the
-  last `🤖 Teruggegeven`, for a trusted token login only. `compare-reviewers` is `Hidden: true`. `lighthouse tick` builds the judge of the `question` decision point from `[dispatch.question_judge]` (`internal/cli/question_judge.go`), and the judge of `adopt` in `internal/cli/adopt_judge.go` (`[dispatch.judges.adopt]`, else `question_judge`); the judge of `permission` comes from the same table (`internal/cli/permission_judge.go`) and reads the prompt's tool and path in the run's resolved worktree; `lighthouse run` never calls it ([dispatcher.md](dispatcher.md#decision-points)).
+  last `🤖 Teruggegeven`, for a trusted token login only. `state controller <nr> [--after-week|--withdraw]` (`internal/cli/statecontroller.go`) hands an issue to the controller, now or after the usage week, or takes it back ([dispatcher.md](dispatcher.md)). `compare-reviewers` is `Hidden: true`. `lighthouse tick` builds the judge of the `question` decision point from `[dispatch.question_judge]` (`internal/cli/question_judge.go`), and the judge of `adopt` in `internal/cli/adopt_judge.go` (`[dispatch.judges.adopt]`, else `question_judge`); the judge of `permission` comes from the same table (`internal/cli/permission_judge.go`) and reads the prompt's tool and path in the run's resolved worktree; `lighthouse run` never calls it ([dispatcher.md](dispatcher.md#decision-points)).
   With `forge.status = "labels"`, `internal/cli/forges.go` opens the forge without a board; `forge issue status`, `triage`, `serve` and `tick` keep the status in a label ([dispatcher.md](dispatcher.md)). `tick` also reads the failed jobs of an open red PR (`internal/cli/ci_rerun_jobs.go`, `withFailedJobs`) when the decider of `ci-rerun` is not the default rule, so the decision point has a job to name ([dispatcher.md](dispatcher.md)).
 - **CLI first (tenet H).** Every API operation of `serve` has a CLI command that calls the same Go
   function and prints the same JSON, read fresh with no running `serve`: `inbox`, `questions`, `returned`, `priorities`, `contradictions` (`internal/cli/contradictions.go`: open issues that contradict themselves, with the command that repairs each; read-only, [dispatcher.md](dispatcher.md))
   (with no token variable they fall back on `gh auth token`, see [server.md](server.md); the text form of `inbox` ends with a line `not shown, outside the milestone focus: <repo> (<n>), …` when the milestone focus of *Needs session* leaves issues out), `telemetry components|coverage|timeline|trajectories [id]`, `level` and `steer` (`internal/cli/steer.go`, the report behind the *Steer* tab).
-  `telemetry collect` reads Codex and OpenCode through agentsview and compares Claude Code with it ([telemetry-bronnen](../telemetry-bronnen.md)); `telemetry compare` shows that comparison and is a CLI command only, with no `serve` endpoint ([server.md](server.md)). Exceptions: `get-health` and `get-latest-comment`; `internal/cli/api_parity_test.go` holds it.
+  `telemetry collect` reads Codex and OpenCode through agentsview and compares Claude Code with it ([telemetry-bronnen](../telemetry-bronnen.md)); its agentsview pass also writes the `agentsview.*` score records of closed sessions (#832, [scores](../scores.md#de-scores-agentsview-832)); the base hook `session-chain-check` records the chain skill and branch of a session as time windows, from which the OTel pass assigns usage to a chain part (`usage.chain_part`, #826); `telemetry compare` shows that comparison and is a CLI command only, with no `serve` endpoint ([server.md](server.md)). Exceptions: `get-health` and `get-latest-comment`; `internal/cli/api_parity_test.go` holds it.
 - **coconut-audit (#853, parts 1 and 3).** `internal/cli/coconutaudit.go` prints `lighthouse coconut-audit [--json] [--since] [--transcripts-dir]`, built by `internal/coconut`: per gate, hook, section and skill what it ran, caught and cost, from the level log and report (`internal/levelreport`) and, for skills, the loads in the session transcripts of this machine (`kpi.SkillLoads`). A value is measured or carries a reason (`unmeasured`); nothing is guessed. A part gets a proposal only after `MinMeasuredDays` (28) days; the run floor (`MinMeasuredRuns`, 20) is not used in part 1. It only proposes: nothing is switched off. The scheduled job `coconut-audit` (`internal/scheduled/coconutaudit`, quarterly, see [tick.md](../tick.md#job-coconut-audit)) runs it and opens one decision issue with the candidates. Part 2 is follow-up.
 - **coconut-audit limits.** A transcript prefix can count a neighbouring repo with the same path prefix. A flat worktree directory shared by several repos (such as `~/worktrees/<name>`) becomes a prefix and counts their sessions, because neither exclusion (parent of the main checkout, ancestor of `$HOME`) catches it; an absolute `worktree.root` outside the main checkout is deliberately not used as prefix. The text form shows only `caught`; the unmeasured reasons are in `--json`. Scope is the transcripts of this machine only. `measured_days` counts from the install date (or `--since`), not from when a component went to `log` or was added: a component that switched stand or arrived with a pack upgrade less than 28 days ago can show a `candidate_off` after fewer days of real data; a per-component start time is a follow-up.
 - **Version and self-update.** `internal/version` reports the build-time version and reads `vcs.revision` and `vcs.modified` from the build info;
@@ -106,15 +109,13 @@ direction IDs a spec or plan cites, and the CLA gate on contributions.
   `--channel release|dev` stores it in `~/.config/lighthouse/channel`: `release` reads `/releases/latest`,
   `dev` the highest semver of the release list (drafts skipped). The new binary then runs hidden
   `self-update --check-repos`: a `repo <dir> does not load: <error>` line per failing `[dispatch] repos` entry (exit 0).
-- **Releases.** The release workflows tag and publish; a hand-set tag is not the way (see
-  `docs/releasing.md`). `ci/changelog` (meta) assembles the notes from `changelog.d/`.
+- **Releases.** The release workflows tag and publish; a hand-set tag is not the way (see `docs/releasing.md`). `ci/changelog` (meta) assembles the notes from `changelog.d/`.
 - **The website.** `docs/site/` is a static site (HTML, CSS, ES modules; no build step, framework or external library), published as it is by `pages.yml`. One component, `docs/site/map.js`,
   draws the maps from hand-written JSON in `docs/site/data/`. The node tests
   (`node --test "docs/site/test/*.test.mjs"`) compare that JSON with `pack/`, `hooks.json`,
   `config.py`, `build.yml` and `internal/initcmd/testdata/places.golden`, so a map cannot go stale
   silently; run them after touching `docs/site/`. `tools/servedir` serves it locally.
-- **The install page.** `docs/site/install.html` leads with a block per platform that downloads
-  the binary and `SHA256SUMS` from `releases/latest/download/`, verifies the checksum and only
+- **The install page.** `docs/site/install.html` leads with a block per platform that downloads the binary and `SHA256SUMS` from `releases/latest/download/`, verifies the checksum and only
   then moves the binary to `~/.local/bin`. `docs/site/platform.js` picks the platform;
   `docs/site/download.js` opens that block and fills the release label.
 - **Direction.** `internal/direction` checks the strategy, the tenets and one area file per area
@@ -122,7 +123,7 @@ direction IDs a spec or plan cites, and the CLA gate on contributions.
   reads a spec or plan and checks every `strategie/S<n>`, `<area> N<n>` and `uitgangspunt <letter>`
   against those documents: an unknown ID or a lapsed tenet is a finding; an unset direction path
   skips that kind with a line saying so. It checks that the ID exists, not whether the work fits
-  it: that is the reviewer's judgement. It is not in CI, because spec and plan are gitignored work files; `review-spec` and `review-plan` run it (issue #774).
+  it: that is the reviewer's judgement. It is not in CI, because spec and plan are gitignored work files; `review-spec` and `review-plan` run it (issue #774). The shape check also wants a *deliberately open* section (`strategy_open`, `**O<n>**` bullets) in the strategy, and a column field `*Kolom: intent|taste|context*` on every direction point (`internal/direction/columns.go`); that check switches on only once any document carries a field (then exactly one per point; a lapsed tenet is exempt). `[paths] taste_strategy` and `context_strategy` (no default, no seeding) are read like the strategy, for headings and `S`/`O` IDs, and never column-checked. Details: the [direction document](../richting.md).
 - **Triage and blockers.** `lighthouse triage` (`internal/cli/triage.go`) no longer stops an issue with an open blocker at gate 0: it judges the issue and writes the comment, and the issue stays off `Controller`, unless its only open blocker is already active (on `Controller`, or with an open run in the repo).
 - **A red PR.** The core skill `fix-pr` runs `lighthouse red-cause <pr>`. Per red check,
   `internal/redcause` asks: is it also red on the default branch (`red_on_main`; null when
@@ -136,6 +137,7 @@ direction IDs a spec or plan cites, and the CLA gate on contributions.
   `vendor/modules.txt`, cgo, CI config changes.
 - **Contributions.** `tools/check_cla` checks that every identity in a pull request is signed.
 - **demo-video on the website and in the docs.** The pack is listed in `docs/site/data/packs.json` and `docs/site/data/config.json`, with the user guide in `docs/demo-video.md`; the site tests (`docs/site/test/packs.test.mjs`) cover the new pack entry.
+- **Questions and ask (#877).** `lighthouse questions measure` and `lighthouse questions rights` (`internal/cli/questions*.go`) measure and show the decision right per question kind; `lighthouse ask --kind` (`internal/cli/ask_kind.go`) puts the kind in the Question header and refuses a kind set to `self` before any session check, also with `--dry-run` ([ask.md](../ask.md#soort-vraag), [scores.md](../scores.md#de-scores-questionrecommendation-en-questionanswer-877)).
 
 ## Invariants
 
@@ -205,6 +207,8 @@ direction IDs a spec or plan cites, and the CLA gate on contributions.
   `internal/repopins/docs_test.go:TestAgentGuideFailureMessagesArePrinted`.
 - `docs/install.md` has a section per opt-in (roborev, unblock lane, board), and the "not installed" message of `init` names the unblock one, `internal/repopins/docs_test.go:TestInstallHasUnblockLaneSection`;
   its agentsview section names the Codex and OpenCode sources (#1085, order: [server.md](server.md)), `internal/repopins/docs_test.go:TestInstallNamesAgentsviewSources`.
+- The `check-hooks` table of `docs/install.md` explains a `timed out` line: run it again, a busy machine or slow disk can cause it, a reinstall does not help; the line itself is the one `check-hooks` prints,
+  `internal/repopins/docs_test.go:TestInstallExplainsCheckHooksTimedOut`.
 - One `y` on stdin approves the `init` diff and leaves `host.toml` unwritten,
   `internal/initcmd/initcmd_test.go:TestOneApprovalLineSkipsHostTOML`.
 - The install blocks check the checksum before the binary is moved or run, chain every step with

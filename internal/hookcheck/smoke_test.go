@@ -97,6 +97,18 @@ func TestSmokeCouldNotCheckOnExit0IsFail(t *testing.T) {
 	}
 }
 
+const (
+	wantReinstall = "`lighthouse init --upgrade` reinstalls the hooks"
+	busyAdvice    = "busy machine or a slow disk"
+	sessionAdvice = `a hook that runs out of time lets the call through unless the entry has onFailure "block" (Claude Code 2.1.295 or later)`
+)
+
+func TestDefaultTimeoutIsClaudeCodeDefault(t *testing.T) {
+	if defaultTimeout != 600*time.Second {
+		t.Fatalf("defaultTimeout = %v, want 600s (Claude Code's default for a command hook)", defaultTimeout)
+	}
+}
+
 func TestSmokeOtherExitAndTimeoutAreFail(t *testing.T) {
 	t.Run("exit 1", func(t *testing.T) {
 		root := fakeRoot(t, "repo")
@@ -105,6 +117,9 @@ func TestSmokeOtherExitAndTimeoutAreFail(t *testing.T) {
 		want := "FAIL  hook one.sh (PreToolUse Bash): exit 1: broken"
 		if findings != 1 || !strings.HasPrefix(out, want) {
 			t.Fatalf("findings %d, out:\n%s\nwant 1 and %q", findings, out, want)
+		}
+		if !strings.Contains(out, wantReinstall) {
+			t.Fatalf("a non-timeout FAIL keeps the old advice %q, out:\n%s", wantReinstall, out)
 		}
 	})
 	cases := []struct {
@@ -133,6 +148,9 @@ func TestSmokeOtherExitAndTimeoutAreFail(t *testing.T) {
 			want := "FAIL  hook slow.sh (Stop): timed out after 1s"
 			if findings != 1 || !strings.HasPrefix(out, want) {
 				t.Fatalf("findings %d, out:\n%s\nwant 1 and %q", findings, out, want)
+			}
+			if !strings.Contains(out, busyAdvice) || !strings.Contains(out, sessionAdvice) || strings.Contains(out, "init --upgrade") {
+				t.Fatalf("timeout line must name %q and %q, and not init --upgrade, out:\n%s", busyAdvice, sessionAdvice, out)
 			}
 			if took < time.Second || took > c.limit {
 				t.Fatalf("took %v, want close to the timeout of 1s (at most %v), not the sleep of 30s", took, c.limit)
@@ -211,10 +229,31 @@ func decodePayload(t *testing.T, tmp string, now time.Time, event, matcher strin
 	return m
 }
 
+// toolName is the tool_name of a decoded payload; "" when it has none.
+func toolName(m map[string]any) string {
+	name, _ := m["tool_name"].(string)
+	return name
+}
+
+// toolInput is the tool_input of a decoded payload; nil when it has none.
+func toolInput(m map[string]any) map[string]any {
+	input, _ := m["tool_input"].(map[string]any)
+	return input
+}
+
+// checkSkillPayload fails unless m is a Skill call that names a skill.
+func checkSkillPayload(t *testing.T, m map[string]any) {
+	t.Helper()
+	input := toolInput(m)
+	if toolName(m) != "Skill" || input["skill"] == "" || input["skill"] == nil {
+		t.Fatalf("PreToolUse Skill: tool_name %v, tool_input %v; want Skill and a skill name", toolName(m), input)
+	}
+}
+
 // checkEditWritePayload checks the file_path of an Edit|Write payload.
 func checkEditWritePayload(t *testing.T, m map[string]any) {
 	t.Helper()
-	input, _ := m["tool_input"].(map[string]any)
+	input := toolInput(m)
 	path, _ := input["file_path"].(string)
 	if path == "" || strings.HasSuffix(path, ".md") || !filepath.IsAbs(path) {
 		t.Fatalf("Edit|Write: file_path %q, want an absolute path without .md", path)
@@ -256,12 +295,13 @@ func TestPayloadPerEvent(t *testing.T) {
 
 	for _, event := range []string{"PreToolUse", "PostToolUse", "PostToolUseFailure"} {
 		m := decodePayload(t, tmp, now, event, "Bash")
-		input, _ := m["tool_input"].(map[string]any)
-		if m["tool_name"] != "Bash" || input["command"] != "true" {
-			t.Fatalf("%s Bash: tool_name %v, tool_input %v; want Bash and command \"true\"", event, m["tool_name"], input)
+		input := toolInput(m)
+		if toolName(m) != "Bash" || input["command"] != "true" {
+			t.Fatalf("%s Bash: tool_name %v, tool_input %v; want Bash and command \"true\"", event, toolName(m), input)
 		}
 	}
 
+	checkSkillPayload(t, decodePayload(t, tmp, now, "PreToolUse", "Skill"))
 	checkEditWritePayload(t, decodePayload(t, tmp, now, "PostToolUse", "Edit|Write"))
 
 	for _, c := range []struct{ event, matcher string }{
@@ -536,5 +576,37 @@ func TestSmokeLeavesStateUntouched(t *testing.T) {
 				t.Errorf("%s: %s disappeared", name, p)
 			}
 		}
+	}
+}
+
+// runShBody is a stand-in run.sh: `bash-write-check pre` leaves a marker, `bash-write-check post`
+// blocks without one and consumes it, as the real hook does for a call pre left no trace of.
+const runShBody = `cat >/dev/null
+case "$2" in
+pre) touch "$LIGHTHOUSE_STATE_DIR/marker" ;;
+post) [ -e "$LIGHTHOUSE_STATE_DIR/marker" ] || { echo 'bash-write-check: COULD NOT CHECK: pre left no marker' >&2; exit 2; }
+  rm "$LIGHTHOUSE_STATE_DIR/marker" ;;
+esac
+exit 0
+`
+
+// Red when the probe of bash-write-check post runs without pre having left its marker (the post
+// then blocks, and check-hooks reports a healthy install as broken), or when the probe stops
+// seeing a post that blocks for want of a pre.
+func TestSmokeRunsPreBeforeBashWritePost(t *testing.T) {
+	root := fakeRoot(t, "repo")
+	run := fakeHook(t, root, "run.sh", runShBody)
+	pre := registration{Event: "PreToolUse", Matcher: "Bash", Command: run + " bash-write-check pre"}
+	posts := []registration{
+		{Event: "PostToolUse", Matcher: "Bash", Command: run + " bash-write-check post"},
+		{Event: "PostToolUseFailure", Matcher: "Bash", Command: run + " bash-write-check post"},
+	}
+	out, findings := smokeOut(testEnv(t, root), append([]registration{pre}, posts...), "")
+	if findings != 0 {
+		t.Fatalf("with pre registered: findings %d, out:\n%s", findings, out)
+	}
+	out, findings = smokeOut(testEnv(t, root), posts, "")
+	if findings != 2 || !strings.Contains(out, "COULD NOT CHECK: pre left no marker") {
+		t.Fatalf("without pre: findings %d, out:\n%s", findings, out)
 	}
 }

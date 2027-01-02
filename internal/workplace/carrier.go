@@ -9,6 +9,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/CorneeldH/lighthouse/internal/scratch"
 )
 
 // CarrierVersion is the version field of a written carrier without unset.
@@ -113,8 +115,25 @@ func carrierAllow(rules []string) ([]string, error) {
 	return []string{"--allowedTools=" + strings.Join(rules, ",")}, nil
 }
 
-// NewCarrier validates l and builds the carrier for it.
-func NewCarrier(l LaunchSpec, stateDir string, now time.Time) (Carrier, error) {
+// tmpdirKey is the variable that moves the scratchpads of Claude Code.
+const tmpdirKey = "CLAUDE_CODE_TMPDIR"
+
+// carrierEnv is the environment of the run: its mark, the state dir and, with a scratchDir, where
+// claude puts its scratchpads (on disk instead of tmpfs).
+func carrierEnv(l LaunchSpec, stateDir, scratchDir string) map[string]string {
+	env := map[string]string{
+		"LIGHTHOUSE_CONTROLLER_RUN": l.SessionID,
+		"LIGHTHOUSE_STATE_DIR":      stateDir,
+	}
+	if scratchDir != "" {
+		env[tmpdirKey] = scratchDir
+	}
+	return env
+}
+
+// NewCarrier validates l and builds the carrier for it. scratchDir is the scratchpad directory of
+// the process that writes the carrier (scratch.Dir); empty: no variable.
+func NewCarrier(l LaunchSpec, stateDir, scratchDir string, now time.Time) (Carrier, error) {
 	if !uuidPattern.MatchString(l.SessionID) {
 		return Carrier{}, fmt.Errorf("carrier: session id %q is not a UUID", l.SessionID)
 	}
@@ -192,11 +211,8 @@ func NewCarrier(l LaunchSpec, stateDir string, now time.Time) (Carrier, error) {
 	return Carrier{
 		Version: version, Repo: l.Repo, Issue: l.Issue,
 		SessionID: l.SessionID, Mode: l.Mode, Profile: l.Profile,
-		Args: args,
-		Env: map[string]string{
-			"LIGHTHOUSE_CONTROLLER_RUN": l.SessionID,
-			"LIGHTHOUSE_STATE_DIR":      stateDir,
-		},
+		Args:      args,
+		Env:       carrierEnv(l, stateDir, scratchDir),
 		Unset:     unset,
 		MemoryMax: memoryMax,
 		CreatedAt: now.UTC().Format(time.RFC3339),
@@ -224,9 +240,13 @@ func checkCarrierKey(node, id string) error {
 	return nil
 }
 
-// WriteCarrier writes c atomically with mode 0600 and returns its path.
+// WriteCarrier writes c atomically with mode 0600 and returns its path. On self (node "") it first
+// makes the scratchpad directory of the carrier, private (claude would make it, but with a umask).
 func WriteCarrier(stateDir, node, workspaceID string, c Carrier) (string, error) {
 	if err := checkCarrierKey(node, workspaceID); err != nil {
+		return "", err
+	}
+	if err := EnsureScratchDir(node, c); err != nil {
 		return "", err
 	}
 	data, err := json.MarshalIndent(c, "", "  ")
@@ -249,4 +269,26 @@ func RemoveCarrier(stateDir, node, workspaceID string) error {
 		return err
 	}
 	return nil
+}
+
+// EnsureScratchDir makes the CLAUDE_CODE_TMPDIR of a carrier for self (node ""), mode 0700.
+func EnsureScratchDir(node string, c Carrier) error {
+	dir := c.Env[tmpdirKey]
+	if node != "" || dir == "" {
+		return nil
+	}
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return fmt.Errorf("carrier: scratchpad directory: %w", err)
+	}
+	return nil
+}
+
+// ScratchDir is the scratchpad directory of this process for NewCarrier; "" when it cannot be
+// told (no variable then). A directory that cannot be made does fail WriteCarrier and the spawn.
+func ScratchDir() string {
+	dir, err := scratch.Dir(os.Getenv)
+	if err != nil {
+		return ""
+	}
+	return dir
 }

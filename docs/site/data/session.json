@@ -843,6 +843,60 @@
       "source": "https://github.com/CorneeldH/lighthouse/blob/main/internal/hooks/telemetrycollectcheck.go"
     },
     {
+      "id": "session-chain-check-start",
+      "catalog": "session-chain-check",
+      "phase": "prompt",
+      "row": 2,
+      "kind": "hook",
+      "trigger": "event",
+      "events": [
+        "SessionStart"
+      ],
+      "matcher": "",
+      "command": "run.sh session-chain-check",
+      "effects": [
+        "records"
+      ],
+      "label": "session-chain-check start",
+      "what": "At the start of a session, records the branch of the session in a window sidecar.",
+      "how": [
+        "It runs in the lighthouse binary, through run.sh, on SessionStart.",
+        "It writes the session id, the branch and the time to a sidecar file of the session in the state directory.",
+        "It never blocks; a failure is one `COULD NOT CHECK` line."
+      ],
+      "when": "When a session starts.",
+      "without": "The branch a session started on stays unknown in the telemetry.",
+      "status": "works",
+      "source": "https://github.com/CorneeldH/lighthouse/blob/main/internal/hooks/sessionchaincheck.go"
+    },
+    {
+      "id": "session-chain-check-skill",
+      "catalog": "session-chain-check",
+      "phase": "pre-tool",
+      "row": 11,
+      "kind": "hook",
+      "trigger": "tool",
+      "events": [
+        "PreToolUse"
+      ],
+      "matcher": "Skill",
+      "command": "run.sh session-chain-check",
+      "effects": [
+        "records"
+      ],
+      "label": "session-chain-check skill",
+      "what": "Before a chain skill is called, records which skill the session starts, in the window sidecar.",
+      "how": [
+        "It runs in the lighthouse binary, through run.sh, before each Skill call.",
+        "For a skill that is a chain part it records the skill name and the time; other skills leave no record.",
+        "It never blocks; a payload without tool_input.skill is one `COULD NOT CHECK` line."
+      ],
+      "when": "Before each Skill call.",
+      "without": "Interactive reviews and lanes cannot be told apart in the telemetry.",
+      "status": "works",
+      "source": "https://github.com/CorneeldH/lighthouse/blob/main/internal/hooks/sessionchaincheck.go"
+    },
+    {
       "id": "permission-check",
       "catalog": "permission-check",
       "phase": "pre-tool",
@@ -1073,6 +1127,25 @@
       "without": "Weakened tests go unnoticed in the level log.",
       "status": "works",
       "source": "https://github.com/CorneeldH/lighthouse/blob/main/internal/hooks/testweakeningcheck.go"
+    },
+    {
+      "id": "frontend-stack",
+      "catalog": "skill:frontend-stack",
+      "phase": "tool-call",
+      "row": 1,
+      "kind": "lighthouse",
+      "trigger": "description",
+      "label": "frontend-stack",
+      "what": "The stack for a new frontend (React, TypeScript, Vite, TanStack Router and Query, shadcn/ui, pnpm, Biome, a client generated from OpenAPI), and where state belongs.",
+      "how": [
+        "It applies only to a new frontend and yields to the stack a repository already has.",
+        "It names one choice per part (router, server data, UI, package manager, linter), so none is picked on the spot.",
+        "It says where state belongs (query cache, URL, local) and generates the backend client from the OpenAPI contract."
+      ],
+      "when": "When starting a new frontend or web app, or choosing its framework, router, data fetching, UI library, package manager or linter.",
+      "without": "Every new frontend starts with a stack the agent picks on the spot.",
+      "status": "works",
+      "source": "https://github.com/CorneeldH/lighthouse/blob/main/pack/node/skills/frontend-stack"
     }
   ],
   "handoffs": [],
@@ -1083,6 +1156,7 @@
       "chips": [
         "bash-write-check-pre",
         "go-standard",
+        "frontend-stack",
         "python-standard",
         "shell-standard",
         "code-language-check",
@@ -1152,6 +1226,14 @@
       "chips": [
         "memory-gate-edit",
         "memory-gate-bash"
+      ]
+    },
+    {
+      "id": "session-chain",
+      "label": "A session starts, or calls a chain skill, and its chain part must be recorded",
+      "chips": [
+        "session-chain-check-start",
+        "session-chain-check-skill"
       ]
     },
     {

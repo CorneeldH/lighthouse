@@ -1,10 +1,12 @@
 # The entry levels of the node package: node-imports-gate guards the declared imports at every level.
 # The complexity limit comes after the way of working.
-on = ["node-imports-gate"]
+# frontend-stack is on at every level: a first init picks light, and the skill leans on no hook.
+on = ["node-imports-gate", "skill:frontend-stack"]
 
 [light.components]
 node-complexity-gate = "off"
 
 [prevents]
+"skill:frontend-stack" = "A new frontend whose stack is picked again from scratch in every repository."
 node-imports-gate = "An import that no manifest declares, found only when the build or CI fails."
 node-complexity-gate = "A function whose complexity grows past the limit without anyone deciding it."

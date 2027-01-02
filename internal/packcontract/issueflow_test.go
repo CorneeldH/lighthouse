@@ -956,6 +956,22 @@ func TestStartIssueHandsBrainstormingTheReflectLessons(t *testing.T) {
 	}
 }
 
+// Classification: fails when start-issue stops handing brainstorming the decision right per
+// question kind: reading `lighthouse questions rights`, deciding a `self` kind itself under the
+// fixed section "Zelf beslist" with a reason per choice, and asking an `ask` kind of the human as usual
+// (in a controller run through `lighthouse ask --kind`).
+func TestStartIssueHandsBrainstormingTheDecisionRights(t *testing.T) {
+	for variant, body := range variants(t, startIssue) {
+		t.Run(variant, func(t *testing.T) {
+			wantAll(t, flat(body),
+				"`lighthouse questions rights`",
+				"A kind on `self` is decided by the agent itself",
+				"fixed section `Zelf beslist` of the spec with a reason per choice",
+				"A kind on `ask` is asked of the human as usual (in a controller run, `lighthouse ask --kind <kind>` carries the kind and refuses a `self` kind)")
+		})
+	}
+}
+
 // Classification: fails when start-issue loses the instruction that the route line of
 // route-issue is no end point, or the next step per outcome, above all the restart handoff
 // (`next: /lighthouse-start-issue <nr>`, own worktree and branch) at `— blocker #<x> open`.

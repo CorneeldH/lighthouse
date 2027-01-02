@@ -128,6 +128,10 @@ type Fixture interface {
 	// (so its Status is "unknown:") and returns their names together, and StatusOf reads the
 	// labels. Cases that need a board, a priority or "On hold" skip in this mode.
 	LabelMode() bool
+	// OpenGuarded opens a second client on the same fake with g as its Guard.
+	OpenGuarded(t *testing.T, g forge.Guard) forge.Forge
+	// RequestCount is the number of requests the fake received, of every route.
+	RequestCount() int
 }
 
 // Case is one contract case.
@@ -204,6 +208,7 @@ var Cases = []Case{
 	{"PRLifecycleByMarker", prLifecycleByMarker},
 	{"FindByMarkerNoMatch", findByMarkerNoMatch},
 	{"FindByMarkerPages", findByMarkerPages},
+	{"GuardRefusesWritesWithZeroRequests", guardRefusesWritesWithZeroRequests},
 }
 
 // Run runs every case as a subtest, each with a fresh fixture.

@@ -337,6 +337,22 @@
  },
  {
   "args": [
+   "paths.taste_strategy"
+  ],
+  "rc": 1,
+  "stdout": "",
+  "stderr": "config: paths.taste_strategy is not set\n"
+ },
+ {
+  "args": [
+   "paths.context_strategy"
+  ],
+  "rc": 1,
+  "stdout": "",
+  "stderr": "config: paths.context_strategy is not set\n"
+ },
+ {
+  "args": [
    "paths.glossary"
   ],
   "rc": 1,
@@ -445,6 +461,14 @@
   ],
   "rc": 0,
   "stdout": "eleven_v4\n",
+  "stderr": ""
+ },
+ {
+  "args": [
+   "sensitive_refs.paths"
+  ],
+  "rc": 0,
+  "stdout": ".\n",
   "stderr": ""
  }
 ]

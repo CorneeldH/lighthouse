@@ -867,3 +867,36 @@ func assertNotContains(t *testing.T, what, text string, needles ...string) {
 		}
 	}
 }
+
+// gitleaksTestPackages are the ./internal/<pkg>/ dirs that hold a *gitleaks_test.go file.
+func gitleaksTestPackages(t *testing.T) []string {
+	t.Helper()
+	files, err := filepath.Glob(filepath.Join(repoRoot(t), "internal", "*", "*gitleaks*_test.go"))
+	if err != nil || len(files) == 0 {
+		t.Fatalf("COULD NOT CHECK: no gitleaks test files (%v)", err)
+	}
+	var pkgs []string
+	for _, f := range files {
+		pkg := "./internal/" + filepath.Base(filepath.Dir(f)) + "/"
+		if !slices.Contains(pkgs, pkg) {
+			pkgs = append(pkgs, pkg)
+		}
+	}
+	return pkgs
+}
+
+// A production change that fails this test: a package with a real-gitleaks test that the go test
+// step of the secret-scan job does not run, so the test skips in every CI job (no other job has gitleaks).
+func TestCISecretScanJobRunsEveryGitleaksTestPackage(t *testing.T) {
+	steps := stepsOf(ciJob(t, "secret-scan"))
+	at := stepIndex(steps, "- run: go test -race -shuffle=on ./internal/checkpointscan/...")
+	if at < 0 {
+		t.Fatal("secret-scan: no go test step")
+	}
+	run := strings.SplitN(steps[at], "\n", 2)[0]
+	for _, pkg := range gitleaksTestPackages(t) {
+		if !strings.Contains(run+" ", pkg+" ") && !strings.Contains(run, pkg+"...") {
+			t.Errorf("secret-scan go test step %q does not run %s", strings.TrimSpace(run), pkg)
+		}
+	}
+}

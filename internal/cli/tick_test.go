@@ -161,9 +161,13 @@ func boardNode(id, status string, content map[string]any) map[string]any {
 }
 
 // issueContent is an open issue of o/r; extra adds or replaces fields.
+// touchContent sets the updatedAt of a board content node.
+func touchContent(content map[string]any, at string) { content["updatedAt"] = at }
+
 func issueContent(number int, title string, extra map[string]any) map[string]any {
-	c := map[string]any{"number": number, "title": title, "state": "OPEN", "updatedAt": "2026-10-30T10:00:00Z",
+	c := map[string]any{"number": number, "title": title, "state": "OPEN",
 		"repository": map[string]any{"nameWithOwner": "o/r"}}
+	touchContent(c, "2026-10-30T10:00:00Z")
 	for k, v := range extra {
 		c[k] = v
 	}
@@ -682,7 +686,7 @@ func startable(t *testing.T, env *tickEnv) (*forgetest.Server, *fakeWorkplace) {
 	srv.Roles = map[string]string{"lh-bot": "admin", "owner": "admin"}
 	srv.BoardNodes = []map[string]any{boardNode("I7", "c1", issueContent(7, "Issue", nil))}
 	// Issue 7 is open: a 🤖 Returned reads it before it labels it and moves it to To do.
-	srv.Issues = map[int]map[string]any{7: {"number": 7, "title": "Issue", "state": "open", "labels": []any{}}}
+	srv.Issues = map[int]map[string]any{7: restIssue()}
 	env.Now = func() time.Time { return t0 }
 	srv.Now = env.Now
 	w := newFakeWorkplace(t, "o/r")
@@ -1296,14 +1300,14 @@ func TestTickParksBlockedHandoff(t *testing.T) {
 		t.Fatalf("tick = %v\n%s", err, errOut.String())
 	}
 	posted := bodies(srv, 7)
-	if len(posted) != 2 || !strings.HasPrefix(posted[1], "🤖 Geparkeerd") {
-		t.Errorf("comments on #7 = %q, want the handoff and then one Geparkeerd", posted)
+	if len(posted) != 2 || !strings.HasPrefix(posted[1], "🤖 Geparkeerd") || !strings.Contains(posted[1], "stays: controller") {
+		t.Errorf("comments on #7 = %q, want the handoff and then one Geparkeerd with stays: controller", posted)
 	}
-	// Parking is a give-back with blocked_issue: To do (t1), never On hold (h1).
-	if got, want := statusSets(srv), []string{"I7 t1"}; !reflect.DeepEqual(got, want) {
-		t.Errorf("status sets = %q, want %q", got, want)
+	// Parking sets only the blocked_issue label: the item stays on Controller, no status is written.
+	if got := statusSets(srv); len(got) != 0 {
+		t.Errorf("status sets = %q, want none", got)
 	}
-	if got := fmt.Sprint(srv.Issues[7]["labels"]); !strings.Contains(got, "blocked-issue") {
+	if got := fmt.Sprint(restLabels(srv, 7)); !strings.Contains(got, "blocked-issue") {
 		t.Errorf("labels of #7 = %s, want blocked-issue", got)
 	}
 	if rows := history(t, openStore(t, db), "o/r"); len(rows) != 0 {
@@ -1347,39 +1351,89 @@ func TestTickParksControllerIssueWithoutHandoff(t *testing.T) {
 		t.Fatalf("tick = %v\n%s", err, errOut.String())
 	}
 	posted := bodies(srv, 7)
-	if len(posted) != 1 || posted[0] != "🤖 Geparkeerd\nblocked_by: o/r#5, o/r#6" {
+	if len(posted) != 1 || posted[0] != "🤖 Geparkeerd\nblocked_by: o/r#5, o/r#6\nstays: controller" {
 		t.Errorf("comments on #7 = %q, want one Geparkeerd naming o/r#5 and o/r#6", posted)
 	}
-	if got, want := statusSets(srv), []string{"I7 t1"}; !reflect.DeepEqual(got, want) {
-		t.Errorf("status sets = %q, want %q", got, want)
+	if got := statusSets(srv); len(got) != 0 {
+		t.Errorf("status sets = %q, want none: the item stays on Controller", got)
+	}
+	if got := fmt.Sprint(restLabels(srv, 7)); !strings.Contains(got, "blocked-issue") {
+		t.Errorf("labels of #7 = %s, want blocked-issue", got)
 	}
 	if rows := history(t, openStore(t, db), "o/r"); len(rows) != 0 {
 		t.Errorf("runs = %+v, want none: a blocked Controller issue starts nothing", rows)
 	}
 }
 
-// closeBlockers closes the blockers o/r#5 and o/r#6 of the first board item.
-func closeBlockers(srv *forgetest.Server) {
-	srv.BoardNodes[0]["content"].(map[string]any)["blockedBy"] = blockedBy(blockerNode(5, "CLOSED"), blockerNode(6, "CLOSED"))
+// boardContent is the issue content of the first board item.
+func boardContent(srv *forgetest.Server) map[string]any {
+	return srv.BoardNodes[0]["content"].(map[string]any)
 }
 
-// A Controller issue the tick parked starts once its blockers close: the unpark puts it back on
-// Controller, and its own Geparkeerd does not stop newIssue.
-func TestTickStartsAfterParkAndUnpark(t *testing.T) {
-	env, db, srv := controllerBlocked(t)
+// closeBlockers closes the blockers o/r#5 and o/r#6 of the first board item.
+func closeBlockers(srv *forgetest.Server) {
+	boardContent(srv)["blockedBy"] = blockedBy(blockerNode(5, "CLOSED"), blockerNode(6, "CLOSED"))
+}
+
+// restIssue is REST issue 7 as the fake serves it, with these labels.
+func restIssue(labels ...string) map[string]any {
+	objs := make([]any, 0, len(labels))
+	for _, l := range labels {
+		objs = append(objs, map[string]any{"name": l})
+	}
+	return map[string]any{"number": 7, "title": "Issue", "state": "open", "labels": objs}
+}
+
+// restLabels are the label objects of REST issue n.
+func restLabels(srv *forgetest.Server, n int) []any { return srv.Issues[n]["labels"].([]any) }
+
+// syncLabels copies the labels of REST issue n to the first board item: the fake serves the board
+// from its own node, so a label the tick wrote shows on the board only after this.
+func syncLabels(srv *forgetest.Server, n int) {
+	var nodes []map[string]any
+	for _, l := range restLabels(srv, n) {
+		nodes = append(nodes, l.(map[string]any))
+	}
+	content := boardContent(srv)
+	content["labels"] = blockedBy(nodes...) // a connection of nodes, as the blockers are
+	// A comment or label write moves updatedAt on GitHub; the gather reads comments of a moved issue only.
+	touchContent(content, fmt.Sprintf("2026-10-30T11:%02d:00Z", len(nodes)))
+}
+
+// tickOK runs one tick and fails the test when it errs; it returns what the tick logged.
+func tickOK(t *testing.T, env tickEnv, db, name string) string {
+	t.Helper()
 	var errOut bytes.Buffer
 	if err := tick(context.Background(), env, db, &errOut); err != nil {
-		t.Fatalf("park tick = %v\n%s", err, errOut.String())
+		t.Fatalf("%s tick = %v\n%s", name, err, errOut.String())
 	}
+	return errOut.String()
+}
+
+// requireUnparked fails unless the unpark tick took the label off and started nothing.
+func requireUnparked(t *testing.T, srv *forgetest.Server, db string) {
+	t.Helper()
+	if got := fmt.Sprint(restLabels(srv, 7)); strings.Contains(got, "blocked-issue") {
+		t.Fatalf("labels of #7 = %s after the unpark, want blocked-issue gone", got)
+	}
+	if rows := history(t, openStore(t, db), "o/r"); len(rows) != 0 {
+		t.Fatalf("runs = %+v after the unpark tick, want none: the start waits a tick", rows)
+	}
+}
+
+// A Controller issue the tick parked starts once its blockers close: the park sets the label and
+// no status, a Kept unpark takes the label off and sets no status, and the tick after starts it.
+func TestTickStartsAfterParkAndUnpark(t *testing.T) {
+	env, db, srv := controllerBlocked(t)
+	tickOK(t, env, db, "park")
+	syncLabels(srv, 7)
 	closeBlockers(srv)
-	for _, name := range []string{"unpark", "start"} {
-		errOut.Reset()
-		if err := tick(context.Background(), env, db, &errOut); err != nil {
-			t.Fatalf("%s tick = %v\n%s", name, err, errOut.String())
-		}
-	}
-	if got, want := statusSets(srv), []string{"I7 t1", "I7 c1"}; !reflect.DeepEqual(got, want) {
-		t.Errorf("status sets = %q, want %q (park to To do, unpark to Controller)", got, want)
+	tickOK(t, env, db, "unpark")
+	requireUnparked(t, srv, db)
+	syncLabels(srv, 7)
+	logged := tickOK(t, env, db, "start")
+	if got := statusSets(srv); len(got) != 0 {
+		t.Errorf("status sets = %q, want none: park and unpark write no status", got)
 	}
 	rows := history(t, openStore(t, db), "o/r")
 	if len(rows) != 1 || rows[0].TriggerKey != "start:7" || rows[0].Reason == "reason_no_rule" {
@@ -1388,8 +1442,8 @@ func TestTickStartsAfterParkAndUnpark(t *testing.T) {
 	if posted := bodies(srv, 7); len(posted) != 2 || !strings.HasPrefix(posted[1], "🤖 Gestart\n") {
 		t.Errorf("comments on #7 = %q, want the Geparkeerd and then one Gestart", posted)
 	}
-	if strings.Contains(errOut.String(), "reason_no_rule") {
-		t.Errorf("errOut = %q, want no reason_no_rule", errOut.String())
+	if strings.Contains(logged, "reason_no_rule") {
+		t.Errorf("errOut = %q, want no reason_no_rule", logged)
 	}
 }
 
@@ -1406,6 +1460,7 @@ func TestTickSavesWaitingForParkedIssue(t *testing.T) {
 		}
 	}
 	tickOnce("park")
+	syncLabels(srv, 7)
 	tickOnce("after park")
 	wv := loadWaiting(t, db)
 	if len(wv) != 1 || wv[0].Issue != 7 || wv[0].Title == "" || wv[0].On != "issue" ||
@@ -1419,12 +1474,60 @@ func TestTickSavesWaitingForParkedIssue(t *testing.T) {
 	}
 }
 
-// A park whose board change fails keeps its Geparkeerd and no fingerprint; the next tick sees
-// its own Geparkeerd, posts nothing new and only sets the board.
-func TestTickParkBoardFailureRetries(t *testing.T) {
+// writeCount is what the tick wrote to issue 7 so far: comments, label changes and status sets.
+func writeCount(srv *forgetest.Server) string {
+	return fmt.Sprintf("comments=%d labels=%v statuses=%d", len(bodies(srv, 7)), restLabels(srv, 7), len(statusSets(srv)))
+}
+
+// requireWaiting fails unless the waiting list shows issue 7 as waiting on its two blockers.
+func requireWaiting(t *testing.T, db, tick string) {
+	t.Helper()
+	wv := loadWaiting(t, db)
+	if len(wv) != 1 || wv[0].Issue != 7 || !reflect.DeepEqual(wv[0].Numbers, []int{5, 6}) {
+		t.Fatalf("waiting after %s = %+v, want #7 waiting on issues 5 and 6", tick, wv)
+	}
+}
+
+// A parked Controller issue stays on Controller for as long as its blockers are open: the tick
+// that parks writes a comment and the label, the ticks after write nothing, and the blockers that
+// close wake the tick (through the fingerprint) to unpark, after which the next tick starts it.
+func TestParkStaysOnControllerOverThreeTicks(t *testing.T) {
+	env, db, srv := controllerBlocked(t)
+	tickOK(t, env, db, "tick 1")
+	syncLabels(srv, 7)
+	if posted := bodies(srv, 7); len(posted) != 1 || !strings.Contains(posted[0], "Geparkeerd") {
+		t.Fatalf("comments on #7 = %q after tick 1, want one Geparkeerd", posted)
+	}
+	parked := writeCount(srv)
+	for _, name := range []string{"tick 2", "tick 3"} {
+		tickOK(t, env, db, name)
+		if got := writeCount(srv); got != parked {
+			t.Fatalf("writes after %s = %s, want unchanged %s", name, got, parked)
+		}
+		requireWaiting(t, db, name)
+	}
+	closeBlockers(srv)
+	tickOK(t, env, db, "tick 4")
+	requireUnparked(t, srv, db)
+	syncLabels(srv, 7)
+	tickOK(t, env, db, "tick 5")
+	if posted := bodies(srv, 7); len(posted) != 2 || !strings.HasPrefix(posted[1], "🤖 Gestart\n") {
+		t.Errorf("comments on #7 = %q, want the Geparkeerd and then the Gestart handoff", posted)
+	}
+	if rows := history(t, openStore(t, db), "o/r"); len(rows) != 1 || rows[0].Issue != 7 {
+		t.Errorf("runs = %+v, want the one run for #7", rows)
+	}
+	if got := statusSets(srv); len(got) != 0 {
+		t.Errorf("status sets = %q, want none over the five ticks", got)
+	}
+}
+
+// A park whose label write fails keeps its Geparkeerd and no fingerprint; the next tick sees its
+// own Geparkeerd, posts nothing new and only sets the label. Parking has no board write any more.
+func TestTickParkLabelFailureRetries(t *testing.T) {
 	env, db, srv := parkable(t)
-	const patch = "PATCH /users/o/projectsV2/3/items/5000" // item I7, project_number 3 of completeRepo
-	srv.Fail, srv.FailMessage = map[string]int{patch: 500}, map[string]string{patch: "boom"}
+	const post = "POST /repos/o/r/issues/7/labels"
+	srv.Fail, srv.FailMessage = map[string]int{post: 500}, map[string]string{post: "boom"}
 	var errOut bytes.Buffer
 	if err := tick(context.Background(), env, db, &errOut); !errors.Is(err, errSilent) {
 		t.Fatalf("tick = %v, want errSilent\n%s", err, errOut.String())
@@ -1436,7 +1539,7 @@ func TestTickParkBoardFailureRetries(t *testing.T) {
 		t.Fatalf("comments on #7 = %q, want the handoff and then one Geparkeerd", posted)
 	}
 	if s := tickState(t, openStore(t, db), "o/r"); !reflect.DeepEqual(s, dispatch.TickState{}) {
-		t.Errorf("tick state = %+v after the failed board change, want none", s)
+		t.Errorf("tick state = %+v after the failed label write, want none", s)
 	}
 
 	srv.Fail = nil
@@ -1447,9 +1550,11 @@ func TestTickParkBoardFailureRetries(t *testing.T) {
 	if posted := bodies(srv, 7); len(posted) != 2 {
 		t.Errorf("comments on #7 after the second tick = %q, want no new comment", posted)
 	}
-	// The failed SetStatus of the first tick is recorded too: StatusSets keeps every request.
-	if got, want := statusSets(srv), []string{"I7 t1", "I7 t1"}; !reflect.DeepEqual(got, want) {
-		t.Errorf("status sets = %q, want %q", got, want)
+	if got := fmt.Sprint(restLabels(srv, 7)); !strings.Contains(got, "blocked-issue") {
+		t.Errorf("labels of #7 = %s after the second tick, want blocked-issue", got)
+	}
+	if got := statusSets(srv); len(got) != 0 {
+		t.Errorf("status sets = %q, want none", got)
 	}
 }
 
@@ -2311,7 +2416,7 @@ func TestTickNeedsLabelMovesToToDoWithoutRun(t *testing.T) {
 	srv, w := startable(t, &env)
 	srv.BoardNodes = []map[string]any{boardNode("I7", "c1", issueContent(7, "Issue", map[string]any{
 		"labels": map[string]any{"nodes": []any{map[string]any{"name": "needs-action"}}}}))}
-	srv.Issues = map[int]map[string]any{7: {"number": 7, "title": "Issue", "state": "open", "labels": []any{map[string]any{"name": "needs-action"}}}}
+	srv.Issues = map[int]map[string]any{7: restIssue("needs-action")}
 	var errOut bytes.Buffer
 	if err := tick(context.Background(), env, db, &errOut); err != nil {
 		t.Fatalf("tick = %v\n%s", err, errOut.String())
@@ -2711,5 +2816,48 @@ func TestTickMeasuresNoSessionOfSharedUnit(t *testing.T) {
 	}
 	if got[5].Unit != nil {
 		t.Errorf("a failed unit read must leave Unit nil, got %+v", got[5].Unit)
+	}
+}
+
+func TestTickCollectorDownWarnsPerRunAndDoesNotStopRun(t *testing.T) {
+	orig := probeCollector
+	t.Cleanup(func() { probeCollector = orig })
+	probes := 0
+	probeCollector = func(context.Context, string) (bool, error) { probes++; return false, nil }
+	env, db := tickFixture(t)
+	if err := os.WriteFile(env.HostToml, []byte("[otel_collector]\nforward = \"https://otel.example.invalid:4318\"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for tickNr := 1; tickNr <= 2; tickNr++ {
+		var errOut bytes.Buffer
+		if err := tick(context.Background(), env, db, &errOut); err != nil {
+			t.Fatalf("tick %d stops the run: %v", tickNr, err)
+		}
+		if n := strings.Count(errOut.String(), "otel-collector"); n != 1 {
+			t.Errorf("tick %d: %d collector lines in %q, want 1", tickNr, n, errOut.String())
+		}
+		if strings.Contains(errOut.String(), "otel.example.invalid") {
+			t.Errorf("tick %d leaks the endpoint: %q", tickNr, errOut.String())
+		}
+	}
+	if probes != 2 {
+		t.Errorf("probes = %d, want one per tick", probes)
+	}
+}
+
+func TestTickCollectorUndecidedIsSilent(t *testing.T) {
+	orig := probeCollector
+	t.Cleanup(func() { probeCollector = orig })
+	probeCollector = func(context.Context, string) (bool, error) {
+		t.Error("probed a collector that is not enabled")
+		return false, nil
+	}
+	env, db := tickFixture(t)
+	var errOut bytes.Buffer
+	if err := tick(context.Background(), env, db, &errOut); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(errOut.String(), "otel-collector") {
+		t.Errorf("errOut = %q, want no collector line", errOut.String())
 	}
 }

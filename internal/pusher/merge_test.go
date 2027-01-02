@@ -25,6 +25,9 @@ import (
 
 const prURL = "https://github.com/o/r/pull/12"
 
+// tokenLogin is the login the fake forge gives the lighthouse token.
+const tokenLogin = "lighthouse-bot"
+
 // fakeMerger records the merges it is asked for and the token of the client that asks. It answers
 // with errs in turn, then with err.
 type fakeMerger struct {
@@ -94,7 +97,7 @@ func (m *mergeFix) originAt(sha string) {
 // startMerge sets PR #12 open on head and claims the merge row for it.
 func (m *mergeFix) startMerge(head string) {
 	m.t.Helper()
-	m.forge.prs = []forge.PR{{Number: 12, State: "OPEN", HeadRef: branch, HeadSHA: head, URL: prURL}}
+	m.forge.prs = []forge.PR{{Number: 12, State: "OPEN", HeadRef: branch, BaseRef: "main", HeadSHA: head, URL: prURL}}
 	m.claim("handoff", MergeKey(12, head), time.Now())
 	m.req.Worktree = ""
 }
@@ -155,31 +158,42 @@ func TestMergeAllowsChangelogFragmentAfterPush(t *testing.T) {
 	wantClosed(t, m.row(), runs.Done)
 }
 
-// A workflow change after the pushed SHA was never reviewed: no merge, a Vraag that names it.
+// A workflow that lands in main otherwise than the pusher reviewed it gets a Vraag; a change after
+// the push that leaves main's workflows as they are (a file main never had, deleted or moved
+// away) merges. Fails when the merge step compares the range pushed..head instead of what the
+// squash changes in main.
 func TestMergeRefusesWorkflowChangeAfterPush(t *testing.T) {
-	for name, change := range map[string]func(m *mergeFix) string{
-		"changed": func(m *mergeFix) string { return m.commit(".github/workflows/ci.yml", preMergeWF+"# more\n") },
-		"added":   func(m *mergeFix) string { return m.commit(".github/workflows/new.yml", preMergeWF) },
-		"deleted": func(m *mergeFix) string {
+	for name, tt := range map[string]struct {
+		change func(m *mergeFix) string
+		asks   bool
+	}{
+		"changed": {func(m *mergeFix) string { return m.commit(".github/workflows/ci.yml", preMergeWF+"# more\n") }, true},
+		"added":   {func(m *mergeFix) string { return m.commit(".github/workflows/new.yml", preMergeWF) }, true},
+		"deleted": {func(m *mergeFix) string {
 			tgit(m.t, m.wt, "rm", "-q", ".github/workflows/ci.yml")
 			tgit(m.t, m.wt, "commit", "-q", "-m", "rm")
 			return m.head()
-		},
-		"renamed away": func(m *mergeFix) string {
+		}, false},
+		"renamed away": {func(m *mergeFix) string {
 			tgit(m.t, m.wt, "mv", ".github/workflows/ci.yml", "ci.yml")
 			tgit(m.t, m.wt, "commit", "-q", "-m", "mv")
 			return m.head()
-		},
+		}, false},
 	} {
 		t.Run(name, func(t *testing.T) {
 			m := newMergeFix(t)
+			m.cfg.Reviewers = nil
 			pushed := m.commitWorkflow("ci.yml", preMergeWF)
 			m.recordPush(pushed)
-			head := change(m)
+			head := tt.change(m)
 			m.originAt(head)
 			m.startMerge(head)
 			m.merge(head)
-			m.refused(StepAncestry, ".github/workflows/")
+			if tt.asks {
+				m.mergeQuestion(head, "")
+			} else {
+				m.mergedDone(head)
+			}
 		})
 	}
 }
@@ -232,8 +246,9 @@ func TestMergeTakesNewestPushOfTheBranch(t *testing.T) {
 			t.Fatalf("merges = %v, want one: the newest push covers the second workflow change", m.merger.calls)
 		}
 	})
-	t.Run("a stale push of the branch refuses a later workflow change", func(t *testing.T) {
+	t.Run("a stale push of the branch asks about a later workflow change", func(t *testing.T) {
 		m := newMergeFix(t)
+		m.cfg.Reviewers = nil
 		first := m.commitWorkflow("ci.yml", preMergeWF)
 		m.recordPush(first)
 		head := m.commit(".github/workflows/ci.yml", preMergeWF+"# by hand\n")
@@ -242,7 +257,7 @@ func TestMergeTakesNewestPushOfTheBranch(t *testing.T) {
 		m.forge.add(protocol.RenderPushNote(branch, first+".."+head, ".github/workflows/ci.yml", "nl"), m.t0.Add(4*time.Minute+time.Second))
 		m.startMerge(head)
 		m.merge(head)
-		m.refused(StepAncestry, ".github/workflows/ci.yml")
+		m.mergeQuestion(head, "")
 	})
 	t.Run("a push of another branch does not count", func(t *testing.T) {
 		m := newMergeFix(t)
@@ -553,7 +568,7 @@ func (m *mergeFix) mergeQuestion(head, advice string) string {
 	wantClosed(m.t, row, runs.Question)
 	d, _ := decision.ParseRecord(row.Decision)
 	want := decision.Decision{Point: decision.PointWorkflowMerge, Object: decision.ObjectPR(12, head),
-		Decider: decision.KindHuman, Advice: advice}
+		Decider: decision.KindHuman, Advice: advice, Base: tgit(m.t, m.main, "rev-parse", "HEAD")}
 	if d != want {
 		m.t.Errorf("row decision %+v, want %+v", d, want)
 	}
@@ -659,6 +674,23 @@ func TestMergeHumanAsks(t *testing.T) {
 			t.Errorf("the Vraag lacks the advice, the verdict or the diff:\n%s", body)
 		}
 	})
+	t.Run("diff with deletions, no deviation", func(t *testing.T) {
+		// The pushed commit deletes a workflow of main: no deviation, and the Vraag still shows it.
+		m := newMergeFix(t)
+		m.req.Decider = decision.KindHuman
+		m.mainEdit(wfDir+"other.yml", preMergeWF+"# other\n")
+		m.mergeMain()
+		tgit(t, m.wt, "rm", "-q", wfDir+"other.yml")
+		m.recordPush(m.commitWorkflow("ci.yml", preMergeWF))
+		head := m.commit("fragments/396.md", "- fragment\n")
+		m.originAt(head)
+		m.startMerge(head)
+		m.merge(head)
+		body := m.mergeQuestion(head, decision.AnswerYes)
+		if !strings.Contains(body, "--- a/"+wfDir+"other.yml") || !strings.Contains(body, "+++ b/"+wfDir+"ci.yml") {
+			t.Errorf("the Vraag lacks the deletion or the addition of M..T:\n%s", body)
+		}
+	})
 	t.Run("without reviewers", func(t *testing.T) {
 		m, head := readyMerge(t)
 		m.req.Decider = decision.KindHuman
@@ -674,7 +706,7 @@ func TestMergeHumanAsks(t *testing.T) {
 // The reviewers judge the workflow diff of the PR against the default branch as it is on the
 // forge now: not pushed..head, no file outside .github/workflows/, and not the workflow change of
 // another PR that landed on the default branch after the clone last fetched it and that the PR
-// merged in. Fails when workflowDiffRange diffs from the pushed SHA, leaves out the path filter,
+// merged in. Fails when the diff of the merge step starts at the pushed SHA, leaves out the path filter,
 // or when fetchHead does not fetch the default branch (the merge-base then comes from the stale ref).
 func TestMergeReviewSeesOnlyMergeBaseDiff(t *testing.T) {
 	m := newMergeFix(t)
@@ -745,7 +777,7 @@ func TestMergeApprovedRowSkipsQuestion(t *testing.T) {
 		m.recordPush(m.commitWorkflow("ci.yml", preMergeWF))
 		head := m.commit("fragments/396.md", "- fragment\n")
 		m.originAt(head)
-		m.forge.prs = []forge.PR{{Number: 12, State: "OPEN", HeadRef: branch, HeadSHA: head, URL: prURL}}
+		m.forge.prs = []forge.PR{{Number: 12, State: "OPEN", HeadRef: branch, BaseRef: "main", HeadSHA: head, URL: prURL}}
 		m.claim("answer", decision.Key(decision.PointWorkflowMerge, decision.ObjectPR(12, head)), time.Now())
 		m.req.Worktree = ""
 		m.req.Decider = decision.KindHuman
@@ -775,11 +807,12 @@ func TestMergeRedStaysReturned(t *testing.T) {
 	m.req.Decider = decision.KindHuman
 	pushed := m.commitWorkflow("ci.yml", preMergeWF)
 	m.recordPush(pushed)
-	head := m.commit(".github/workflows/ci.yml", preMergeWF+"# more\n")
+	tgit(t, m.wt, "reset", "-q", "--hard", "HEAD~1")
+	head := m.commit(".github/workflows/ci.yml", preMergeWF+"# rewritten\n")
 	m.originAt(head)
 	m.startMerge(head)
 	m.merge(head)
-	m.refused(StepAncestry, ".github/workflows/")
+	m.refused(StepAncestry, pushed)
 	if m.row().Decision != "" {
 		t.Errorf("row decision %q on a red check, want none", m.row().Decision)
 	}
@@ -813,9 +846,12 @@ func TestMergeDecisionPostFailedReturns(t *testing.T) {
 // askMerge posts the diff uncut.
 func TestMergeQuestionFitsComment(t *testing.T) {
 	diff := strings.Repeat("+ a line of a long workflow\n", 4000)
-	body := fitMergeQuestion(func(d string) string {
-		return renderMergeQuestion(12, strings.Repeat("a", 40), branch, "", nil, d, "nl")
+	body, ok := fitMergeQuestion(func(d string) string {
+		return renderMergeQuestion(mergeQuestionInput{PR: 12, Head: strings.Repeat("a", 40), Branch: branch, Diff: d}, "nl")
 	}, diff)
+	if !ok {
+		t.Fatal("a Vraag with a long diff did not fit")
+	}
 	if n := len([]rune(body)); n >= maxComment {
 		t.Errorf("Vraag of %d characters, want under %d", n, maxComment)
 	}
@@ -824,22 +860,18 @@ func TestMergeQuestionFitsComment(t *testing.T) {
 	}
 }
 
-// Without a decision that reads the workflow diff (no --decider, rule, an approved row) the merge
-// fetch is the one of before the decision points: only the PR's branch. A human or agent decider
-// also fetches the default branch for the merge-base. Red when fetchArgs fetches the default
-// branch unconditionally, or never.
-func TestMergeFetchesDefaultOnlyForDiff(t *testing.T) {
+// Every merge fetches the default branch together with the PR's branch, whatever the decider:
+// the squash is measured against it. Red when fetchArgs leaves it out.
+func TestMergeAlwaysFetchesDefault(t *testing.T) {
 	defaultRef := "+refs/heads/main:refs/remotes/origin/main"
 	for _, tc := range []struct {
 		decider  decision.DeciderKind
 		approved bool
-		want     bool
-	}{{"", false, false}, {decision.KindRule, false, false}, {decision.KindHuman, true, false},
-		{decision.KindHuman, false, true}, {decision.KindAgent, false, true}} {
+	}{{"", false}, {decision.KindRule, false}, {decision.KindHuman, true}, {decision.KindHuman, false}, {decision.KindAgent, false}} {
 		m := &merging{push: push{req: Request{URL: "https://x/r.git", Branch: "b", Default: "main", Decider: tc.decider}},
 			pr: 12, head: strings.Repeat("a", 40), approved: tc.approved}
-		if got := slices.Contains(m.fetchArgs(), defaultRef); got != tc.want {
-			t.Errorf("decider %q approved %v: default branch fetched %v, want %v", tc.decider, tc.approved, got, tc.want)
+		if !slices.Contains(m.fetchArgs(), defaultRef) {
+			t.Errorf("decider %q approved %v: default branch not fetched", tc.decider, tc.approved)
 		}
 	}
 }

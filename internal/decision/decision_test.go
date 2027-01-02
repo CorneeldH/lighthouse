@@ -12,8 +12,8 @@ const sha40 = "0123456789abcdef0123456789abcdef01234567"
 // or lists classifier.
 func TestPointsTable(t *testing.T) {
 	pts := Points()
-	if len(pts) != 8 {
-		t.Fatalf("len(Points()) = %d, want 8", len(pts))
+	if len(pts) != 9 {
+		t.Fatalf("len(Points()) = %d, want 9", len(pts))
 	}
 	all := []DeciderKind{KindRule, KindAgent, KindHuman}
 	want := []Point{
@@ -36,6 +36,9 @@ func TestPointsTable(t *testing.T) {
 		{Name: PointPermission, Question: "decision_question_permission", Object: ObjectPermission,
 			Allowed: []DeciderKind{KindAgent, KindHuman}, Default: KindHuman, Settable: true,
 			Answers: []Answer{{ID: AnswerAllow, Executes: true}, {ID: AnswerHuman}}},
+		{Name: PointDesign, Question: "decision_question_design", Object: ObjectIssue,
+			Allowed: []DeciderKind{KindAgent, KindHuman}, Default: KindHuman, Settable: true,
+			Answers: []Answer{{ID: AnswerHeadless, Executes: true}, {ID: AnswerHuman}}},
 	}
 	for i, w := range want {
 		checkPoint(t, pts[i], w)
@@ -286,5 +289,30 @@ func TestParseObjectCandidateRejects(t *testing.T) {
 		if _, _, _, ok := ParseObjectCandidate(bad); ok {
 			t.Errorf("ParseObjectCandidate(%q) ok", bad)
 		}
+	}
+}
+
+// Red when the design point loses its answers, its allowed deciders, its human default or Settable.
+func TestPointsDesign(t *testing.T) {
+	p, ok := Lookup("design")
+	if !ok {
+		t.Fatal("Lookup(design) is not ok")
+	}
+	want := Point{Name: PointDesign, Question: "decision_question_design", Object: ObjectIssue,
+		Allowed: []DeciderKind{KindAgent, KindHuman}, Default: KindHuman, Settable: true,
+		Answers: []Answer{{ID: AnswerHeadless, Executes: true}, {ID: AnswerHuman}}}
+	checkPoint(t, p, want)
+}
+
+// Red when Base is dropped by JSON or ParseRecord, or an empty Base is written.
+func TestDecisionBaseRoundTrip(t *testing.T) {
+	d := Decision{Point: PointWorkflowMerge, Object: ObjectPR(57, "abc"), Answer: AnswerYes, Decider: KindHuman, Base: "0123abcd"}
+	got, ok := ParseRecord(d.JSON())
+	if !ok || got.Base != "0123abcd" {
+		t.Errorf("ParseRecord Base = %q, %v; want 0123abcd", got.Base, ok)
+	}
+	d.Base = ""
+	if strings.Contains(d.JSON(), `"base"`) {
+		t.Errorf("empty Base is in the JSON: %s", d.JSON())
 	}
 }

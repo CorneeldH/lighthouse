@@ -79,32 +79,37 @@ type Options struct {
 	// label sync on the forge (syncLabels) and the security settings on the forge
 	// (applySecurity). The reads stay.
 	WorktreeOnly        bool
-	Labels              bool                                                      // --labels: propose the label taxonomy file, [labels] and [paths] labels
-	CreateLabels        bool                                                      // --create-labels (with --labels): create the missing labels on the remote
-	Direction           bool                                                      // --direction: seed the missing direction documents and their [paths] keys
-	SyncLabels          func(root string, create bool, out, errw io.Writer) error // nil means labels.Sync with the forge of LabelForge
-	LabelForge          func(root string) forge.Forge                             // opens the forge of the labels; nil, or a nil result, means labels are printed, not created
-	SecurityForge       func(root, repo string) forge.Forge                       // opens the forge of repo (owner/name) for the security settings; nil, or a nil result, means no forge
-	Level               string                                                    // --level: the level to set; "" means lighthouse.toml, else strict (light on a first init)
-	Now                 func() time.Time                                          // nil means time.Now
-	AddPacks, DropPacks []string                                                  // --pack and --no-pack (plan M0 (c), design choice 6)
-	ForgeHosts          []string                                                  // --forge-host: hosts of self-hosted GitLab instances
-	Audit               func(root string, out, errOut io.Writer)                  // read-only agent audit, run after the files are written; nil means none
-	CheckHooks          func(root string, errOut io.Writer)                       // hook check, run after the files are written and also on No changes.; nil means none
-	ImportsBaseline     func(root string, out, errOut io.Writer)                  // records the undeclared imports of a first init as the imports baseline; nil means none
-	LintCheck           func(root string, out, errOut io.Writer)                  // lint check, run right after CheckHooks and also on No changes.; nil means none
-	AuditOnUpgrade      bool                                                      // --audit: also run Audit after --upgrade, not only after the first init
-	Version             string                                                    // "" means version.String()
-	Packs               fs.FS                                                     // holds <name>/...; nil means pack.Files
-	PinEnv              func(root string) pins.Env                                // nil measures with real commands and the real installed_plugins.json
-	Deps                deps.Checker                                              // nil fields mean deps.Default()
-	Lookup              packs.Lookup                                              // config values for workflow placeholders; nil reads the proposed lighthouse.toml with internal/config
-	CountWords          func([]byte) (int, error)                                 // nil means wordcount.Count
-	HostTOML            string                                                    // "" means $LIGHTHOUSE_HOST_TOML, else ~/.config/lighthouse/host.toml
-	AgentsViewURL       string                                                    // --agentsview-url; "" means http://127.0.0.1:8080
-	ProbeAgentsView     func(ctx context.Context, url string) (bool, error)       // nil means no probe: agentsview counts as unreachable; the cli wires agentsview.Probe
-	Hostname            func() (string, error)                                    // nil means os.Hostname
-	TailscaleIP         func() (string, error)                                    // nil runs `tailscale ip -4`
+	Labels              bool                                                                // --labels: propose the label taxonomy file, [labels] and [paths] labels
+	CreateLabels        bool                                                                // --create-labels (with --labels): create the missing labels on the remote
+	Direction           bool                                                                // --direction: seed the missing direction documents and their [paths] keys
+	SyncLabels          func(root string, create bool, out, errw io.Writer) error           // nil means labels.Sync with the forge of LabelForge
+	LabelForge          func(root string) forge.Forge                                       // opens the forge of the labels; nil, or a nil result, means labels are printed, not created
+	SecurityForge       func(root, repo string) forge.Forge                                 // opens the forge of repo (owner/name) for the security settings; nil, or a nil result, means no forge
+	Level               string                                                              // --level: the level to set; "" means lighthouse.toml, else strict (light on a first init)
+	Now                 func() time.Time                                                    // nil means time.Now
+	AddPacks, DropPacks []string                                                            // --pack and --no-pack (plan M0 (c), design choice 6)
+	ForgeHosts          []string                                                            // --forge-host: hosts of self-hosted GitLab instances
+	Audit               func(root string, out, errOut io.Writer)                            // read-only agent audit, run after the files are written; nil means none
+	CheckHooks          func(root string, errOut io.Writer)                                 // hook check, run after the files are written and also on No changes.; nil means none
+	ImportsBaseline     func(root string, out, errOut io.Writer)                            // records the undeclared imports of a first init as the imports baseline; nil means none
+	LintCheck           func(root string, out, errOut io.Writer)                            // lint check, run right after CheckHooks and also on No changes.; nil means none
+	AuditOnUpgrade      bool                                                                // --audit: also run Audit after --upgrade, not only after the first init
+	Version             string                                                              // "" means version.String()
+	Packs               fs.FS                                                               // holds <name>/...; nil means pack.Files
+	PinEnv              func(root string) pins.Env                                          // nil measures with real commands and the real installed_plugins.json
+	Deps                deps.Checker                                                        // nil fields mean deps.Default()
+	Lookup              packs.Lookup                                                        // config values for workflow placeholders; nil reads the proposed lighthouse.toml with internal/config
+	CountWords          func([]byte) (int, error)                                           // nil means wordcount.Count
+	HostTOML            string                                                              // "" means $LIGHTHOUSE_HOST_TOML, else ~/.config/lighthouse/host.toml
+	AgentsViewURL       string                                                              // --agentsview-url; "" means http://127.0.0.1:8080
+	ProbeAgentsView     func(ctx context.Context, url string) (bool, error)                 // nil means no probe: agentsview counts as unreachable; the cli wires agentsview.Probe
+	ReadUserEnv         func() (endpoint, protocol string, headerNames []string, err error) // the OTLP env of ~/.claude/settings.json (header names only, never a value); nil reads the real file
+	StateDir            func() (string, error)                                              // the dispatch state directory; nil means collect.DispatchStateDir over the environment
+	HasSystemd          func() bool                                                         // whether systemd --user answers; nil asks the real systemctl
+	UnitDir             func() (string, error)                                              // the systemd user unit directory; nil means ~/.config/systemd/user
+	LookPath            func(string) (string, error)                                        // finds otelcol-contrib; nil means exec.LookPath
+	Hostname            func() (string, error)                                              // nil means os.Hostname
+	TailscaleIP         func() (string, error)                                              // nil runs `tailscale ip -4`
 	In                  io.Reader
 	Out, Err            io.Writer
 }
@@ -259,9 +264,9 @@ func execute(o Options) error {
 	}
 	reportLocalSkips(o, initialized)
 
-	scanStand, blockStand, scanBlock, scanShipped := secretScanSetup(o.Packs, resolved)
+	scan := secretScanSetup(o.Packs, resolved)
 	dep := readDependabotKey(lookup, kind)
-	seeds := seeding{labelsPath: labelsPath, labelsTemplate: corePack.LabelsTemplate, direction: direction, dependabot: kind == "github", dependabotOff: dep.off, dependabotUnreadable: dep.unreadable, directionTemplates: corePack.DirectionTemplates, writeLevel: writeLevel, memoryStand: resolved.Stand("memory-gate"), worktreeValue: worktreeValue(lookup), secretScanStand: scanStand, glossary: glossary, glossaryTemplate: corePack.GlossaryTemplate}
+	seeds := seeding{labelsPath: labelsPath, labelsTemplate: corePack.LabelsTemplate, direction: direction, dependabot: kind == "github", dependabotOff: dep.off, dependabotUnreadable: dep.unreadable, directionTemplates: corePack.DirectionTemplates, writeLevel: writeLevel, memoryStand: resolved.Stand("memory-gate"), worktreeValue: worktreeValue(lookup), secretScanStand: scan.scan, sensitiveRefsStand: scan.sensitiveRefs, glossary: glossary, glossaryTemplate: corePack.GlossaryTemplate}
 	plan, err := buildPlan(o, root, names, desired, changes, tables, haveRepo, seeds)
 	if err != nil {
 		return err
@@ -277,8 +282,8 @@ func execute(o Options) error {
 		return err
 	}
 	// The block is no file of the plan (.git/hooks is not tracked): it follows the plan, applied or empty.
-	installBlock(o, root, scanShipped, blockStand, scanBlock)
-	reportAfterWrite(o, root, lookup, desired, plan)
+	installBlock(o, root, scan.shipped, scan.block, scan.template)
+	reportAfterWrite(o, root, lookup, desired, plan, resolved.Stand("commit-test-gate"))
 	runAudit(o, root, initialized, len(paths))
 	runImportsBaseline(o, root, initialized, len(paths))
 	syncLabels(o, root)
@@ -310,6 +315,9 @@ func finishOffers(o Options, in *prompt.Reader, noChanges bool) error {
 		return err
 	}
 	if err := offerAgentsview(o, in); err != nil {
+		return err
+	}
+	if err := offerOtelCollector(o, in); err != nil {
 		return err
 	}
 	if noChanges {
@@ -415,6 +423,9 @@ func applyLevels(o Options, root string, lvFiles map[string]levels.File, desired
 			return nil, nil, err
 		}
 		desired = filterBlockingUnits(desired, resolved)
+		if desired, err = filterOnFailureUnits(desired, lvFiles, resolved); err != nil {
+			return nil, nil, err
+		}
 	}
 	desired = filterBlockUnits(desired, resolved)
 	if !haveLevels {
@@ -590,11 +601,13 @@ func skipDiffForLabels(o Options, root, labelsPath string) bool {
 	return onDisk && err == nil
 }
 
-// reportAfterWrite prints the warnings and notes that follow a run, written or not.
-func reportAfterWrite(o Options, root string, lookup packs.Lookup, desired []packs.Unit, plan map[string]*planned) {
+// reportAfterWrite prints the warnings and notes that follow a run, written or not. testGate is the
+// resolved stand of commit-test-gate.
+func reportAfterWrite(o Options, root string, lookup packs.Lookup, desired []packs.Unit, plan map[string]*planned, testGate levels.Stand) {
 	warnSyncFolder(o.Err, root, lookup)
 	warnMissingScripts(o.Err, root, o.files.settings())
-	if cmd, ok, err := lookup("test_gate.command"); err == nil && ok {
+	// With commit-test-gate off the gate never runs, so "fails at every commit" would be noise.
+	if cmd, ok, err := lookup("test_gate.command"); err == nil && ok && testGate != levels.StandOff {
 		warnPytestGate(o.Err, root, cmd)
 	}
 	if !o.files.local {
@@ -777,6 +790,7 @@ type seeding struct {
 	memoryStand          levels.Stand // the stand of memory-gate; on when no level names it
 	worktreeValue        string       // `[worktree] root` as configured, "" for the default
 	secretScanStand      levels.Stand // the stand of secret-scan; on seeds .gitleaks.toml, "" when the packs do not ship it
+	sensitiveRefsStand   levels.Stand // the stand of sensitive-refs; on seeds .sensitive-refs.toml, "" when the packs do not ship it
 	glossary             bool         // the glossary component is on and the core package ships the template
 	glossaryTemplate     []byte
 }
@@ -1082,10 +1096,7 @@ func planSeeds(root string, o Options, desired []packs.Unit, load func(string) (
 			return err
 		}
 	}
-	if seeds.secretScanStand == levels.StandOn {
-		return gitleaksPlan(load)
-	}
-	return nil
+	return scanSeedsPlan(seeds, load)
 }
 
 // planManifest plans the manifest of what this run installs.
@@ -1621,8 +1632,65 @@ func warnIgnored(w io.Writer, root string, desired []packs.Unit, plan map[string
 		if len(ps) > 1 {
 			more = fmt.Sprintf(" (and %d more path(s) under this rule)", len(ps)-1)
 		}
-		_, _ = fmt.Fprintf(w, "warning: %s is ignored by git (%s:%s:%s)%s; it will not be committed, so other clones lack it; remove the rule or add a `!` exception for the path and commit the file, or a fresh worktree lacks it (init --upgrade there writes it again)\n", ps[0], r.src, r.line, r.pattern, more)
+		fix := ignoreFix(r.src, r.pattern, ps)
+		_, _ = fmt.Fprintf(w, "warning: %s is ignored by git (%s:%s:%s)%s; it will not be committed, so other clones lack it; %s, or a fresh worktree lacks it (init --upgrade there writes it again)\n", ps[0], r.src, r.line, r.pattern, more, fix)
 	}
+}
+
+// ignoreFix is the advice part of the ignored-path warning for one rule.
+func ignoreFix(src, pattern string, paths []string) string {
+	if lines := dirIgnoreAdvice(pattern, paths); lines != nil {
+		// git cannot re-include a file below an ignored directory with a bare `!<path>`.
+		return fmt.Sprintf("git cannot re-include a file below an ignored directory with a bare `!` line, so after the rule %s in %s add these lines after it, in this order: `%s`; then commit the files", pattern, src, strings.Join(lines, "` `"))
+	}
+	if strings.ContainsAny(pattern, "*?[") {
+		return "a `!` line does not re-include below this pattern, so replace the pattern itself by a rule that leaves the path out, then commit the file"
+	}
+	return "remove the rule or add a `!` exception for the path and commit the file"
+}
+
+// ignoredDirName returns the anchor ("" or "/") and the name of the directory that a `dir/` or
+// `/dir/` pattern, with or without the trailing slash (one plain path segment), ignores.
+func ignoredDirName(pattern string) (anchor, dir string, ok bool) {
+	dir = strings.TrimPrefix(pattern, "/")
+	if dir != pattern {
+		anchor = "/"
+	}
+	dir = strings.TrimSuffix(dir, "/") // the slash is optional: every installed path is below the directory
+	if dir == "" || strings.ContainsAny(dir, "/*?[]!\\ #") {
+		return "", "", false
+	}
+	return anchor, dir, true
+}
+
+// dirIgnoreAdvice returns the gitignore lines that bring paths back below a directory that a
+// `dir/` or `/dir/` rule ignores, or nil for any other pattern. Git cannot re-include a file
+// whose parent directory is ignored, so the lines go level by level: the directory itself,
+// everything directly in it, then each entry init installed there. Proven with real git in
+// TestWarnIgnoredAdviceSilencesCheckIgnore.
+func dirIgnoreAdvice(pattern string, paths []string) []string {
+	anchor, dir, ok := ignoredDirName(pattern)
+	if !ok {
+		return nil
+	}
+	lines := []string{"!" + anchor + dir + "/", anchor + dir + "/*"}
+	seen := map[string]bool{}
+	for _, p := range paths {
+		rest, ok := strings.CutPrefix(p, dir+"/")
+		if !ok {
+			return nil // the rule matches a directory elsewhere in the tree: no advice
+		}
+		first, below, _ := strings.Cut(rest, "/")
+		entry := "!" + anchor + dir + "/" + first
+		if below != "" {
+			entry += "/"
+		}
+		if !seen[entry] {
+			seen[entry] = true
+			lines = append(lines, entry)
+		}
+	}
+	return lines
 }
 
 // labelsTarget is where the taxonomy file goes: [paths] labels of an existing

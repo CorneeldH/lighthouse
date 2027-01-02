@@ -6,9 +6,9 @@ afterEach(cleanup)
 
 const opts = (n: number) => Array.from({ length: n }, (_, i) => ({ key: `k${i + 1}`, label: `Option ${i + 1}` }))
 
-function renderFilter(n: number, selected: string[]) {
+function renderFilter(n: number, selected: string[], nameSelected?: boolean) {
   const handlers = { onToggle: vi.fn(), onSelectAll: vi.fn(), onSelectNone: vi.fn() }
-  render(<MultiFilter label="Milestone filter" options={opts(n)} selected={new Set(selected)} {...handlers} />)
+  render(<MultiFilter label="Milestone filter" options={opts(n)} selected={new Set(selected)} nameSelected={nameSelected} {...handlers} />)
   return handlers
 }
 
@@ -26,6 +26,18 @@ describe('MultiFilter [UI-31]', () => {
     expect(screen.queryByRole('group', { name: 'Milestone filter' })).toBeNull()
     const trigger = screen.getByRole('button', { name: 'Milestone filter 2 of 6' })
     expect(trigger.getAttribute('aria-haspopup')).toBe('menu')
+  })
+
+  // Production change that turns it red: the names left out, in click order, or without a limit.
+  it.each([
+    [['k4', 'k2'], '2 of 8: Option 2, Option 4'],
+    [['k1', 'k2', 'k3', 'k4', 'k5'], '5 of 8: Option 1, Option 2, Option 3, Option 4, Option 5'],
+    [['k1', 'k2', 'k3', 'k4', 'k5', 'k6', 'k7'], '7 of 8: Option 1, Option 2, Option 3, Option 4, Option 5 +2 more'],
+    [['k1', 'k2', 'k3', 'k4', 'k5', 'k6', 'k7', 'k8'], 'All (8)'],
+    [[], 'None'],
+  ])('[UI-31] with nameSelected the trigger names what is on: %j', (selected, text) => {
+    renderFilter(8, selected, true)
+    expect(screen.getByRole('button', { name: `Milestone filter ${text}` })).toBeTruthy()
   })
 
   it('opens a menu with Select all, Select none and a checkbox per option', async () => {

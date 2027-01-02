@@ -35,7 +35,7 @@ The build output is never committed.
 
 ```bash
 npm test           # vitest, component tests in jsdom
-npm run lint       # eslint
+npm run lint       # eslint, cached in node_modules/.cache/eslint; a change in the UI rules or the lockfile resets it
 npm run typecheck  # tsc -b, no emit
 ```
 

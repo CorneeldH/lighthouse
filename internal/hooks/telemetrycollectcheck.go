@@ -2,11 +2,9 @@ package hooks
 
 import (
 	"context"
-	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strings"
 	"time"
 
 	"github.com/CorneeldH/lighthouse/internal/hook"
@@ -58,18 +56,7 @@ func TelemetryCollect(_ context.Context, root string, _ string, p hook.Payload) 
 		logPath = filepath.Join(collect.RunDir(state, p.SessionID), "telemetry-hook.log")
 		appendSidecar = collect.AppendRunSidecar
 	}
-	logLine := func(msg string) {
-		if os.MkdirAll(filepath.Dir(logPath), 0o700) != nil {
-			return
-		}
-		f, err := os.OpenFile(logPath, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
-		if err != nil {
-			return
-		}
-		defer func() { _ = f.Close() }()
-		msg = strings.ReplaceAll(strings.ReplaceAll(msg, "\r", " "), "\n", " ")
-		_, _ = fmt.Fprintf(f, "%s telemetry-collect-check: COULD NOT CHECK — %s\n", time.Now().UTC().Format(time.RFC3339), msg)
-	}
+	logLine := func(msg string) { appendHookLog(logPath, "telemetry-collect-check", msg) }
 
 	obs := collect.Observation{At: time.Now().UTC(), LighthouseVersion: version.String()}
 	if m, err := manifest.Read(root); err != nil {

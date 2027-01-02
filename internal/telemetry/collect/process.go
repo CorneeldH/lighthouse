@@ -301,7 +301,7 @@ func writeRun(ctx context.Context, db *sql.DB, src Source, opt Options, rd readi
 			// never goes stale in the earlier run.
 			w := writing{
 				source: src.name(), sid: src.SessionID, suffix: suffix, recorded: src.Recorded, runID: s.run.ID,
-				setup: rd.SetupBetween(s.from, s.to), usage: rd.UsageBetween(s.from, s.to),
+				setup: rd.SetupBetween(s.from, s.to), usage: rd.UsageByPartBetween(s.from, s.to),
 				obs: PickObservation(obs, s.window), controller: opt.Controller,
 			}
 			w.promptHashes, w.switches = deploymentOf(reviews[i])
@@ -352,7 +352,7 @@ func writeSession(ctx context.Context, db *sql.DB, src Source, opt Options, rd r
 		out.SessionID = id
 		w := writing{
 			source: src.name(), sid: src.SessionID, recorded: src.Recorded, sessionID: id,
-			setup: rd.SetupBetween(time.Time{}, time.Time{}), usage: rd.UsageBetween(time.Time{}, time.Time{}),
+			setup: rd.SetupBetween(time.Time{}, time.Time{}), usage: rd.UsageByPartBetween(time.Time{}, time.Time{}),
 			obs: PickObservation(obs, RunWindow{}),
 		}
 		if err := writeSetupAndUsage(ctx, tx, w); err != nil {
@@ -424,7 +424,7 @@ func writeQuestions(ctx context.Context, tx *telemetry.Tx, src Source, opt Optio
 	return nil
 }
 
-// writing is what one run or session gets written: its setup, usage per model and the
+// writing is what one run or session gets written: its setup, usage per model and chain part, and the
 // observation of the versions. Exactly one of runID and sessionID is set.
 type writing struct {
 	source    string // the source name, also the prefix of every source_id
@@ -434,7 +434,7 @@ type writing struct {
 	runID     int64
 	sessionID int64
 	setup     reading.Setup
-	usage     map[string]reading.ModelUsage
+	usage     map[reading.UsageKey]reading.ModelUsage
 	obs       *Observation
 	// Of a run only: see Options.Reviews and Options.Controller.
 	promptHashes, controller map[string]string
@@ -499,29 +499,55 @@ func writeSetup(ctx context.Context, tx *telemetry.Tx, w writing) error {
 	return err
 }
 
+// writeUsage writes one row per (model, chain part) and then removes the rows of the source that
+// this pass did not write: a part whose messages a later window moved elsewhere. A pass without
+// usage removes nothing.
 func writeUsage(ctx context.Context, tx *telemetry.Tx, w writing) error {
-	models := make([]string, 0, len(w.usage))
-	for m := range w.usage {
-		models = append(models, m)
+	keys := make([]reading.UsageKey, 0, len(w.usage))
+	for k := range w.usage {
+		keys = append(keys, k)
 	}
-	sort.Strings(models)
-	for _, m := range models {
-		u := w.usage[m]
-		ur := telemetry.UsageRecord{
-			Origin: telemetry.Origin{Source: w.source, SourceID: w.source + ":" + w.sid + ":" + m + w.suffix, RecordedAt: w.recorded},
-			RunID:  w.runID, SessionID: w.sessionID, Model: m,
-			InputTokens: u.Tokens.Input, OutputTokens: u.Tokens.Output,
-			CacheReadTokens: u.Tokens.CacheRead, CacheWriteTokens: u.Tokens.CacheWrite(),
-			Cost: u.Cost,
-		}
-		if u.Cost != nil {
-			ur.CostKind = u.CostKind
-		}
-		if _, _, err := tx.RecordUsage(ctx, ur); err != nil {
+	sort.Slice(keys, func(i, j int) bool { return usageKeyLess(keys[i], keys[j]) })
+	kept := make([]int64, 0, len(keys))
+	for _, k := range keys {
+		id, _, err := tx.RecordUsage(ctx, w.usageRecord(k))
+		if err != nil {
 			return err
 		}
+		kept = append(kept, id)
 	}
-	return nil
+	if len(kept) == 0 {
+		return nil
+	}
+	return tx.PruneUsage(ctx, w.runID, w.sessionID, w.source, kept)
+}
+
+func usageKeyLess(a, b reading.UsageKey) bool {
+	if a.Model != b.Model {
+		return a.Model < b.Model
+	}
+	return a.ChainPart < b.ChainPart
+}
+
+// usageRecord is the row of key k. The source id of the empty part is the one from before chain
+// parts existed, so a stored row keeps its id; a part adds ":<part>" after the model.
+func (w writing) usageRecord(k reading.UsageKey) telemetry.UsageRecord {
+	u := w.usage[k]
+	id := w.source + ":" + w.sid + ":" + k.Model
+	if k.ChainPart != "" {
+		id += ":" + k.ChainPart
+	}
+	ur := telemetry.UsageRecord{
+		Origin: telemetry.Origin{Source: w.source, SourceID: id + w.suffix, RecordedAt: w.recorded},
+		RunID:  w.runID, SessionID: w.sessionID, Model: k.Model, ChainPart: k.ChainPart,
+		InputTokens: u.Tokens.Input, OutputTokens: u.Tokens.Output,
+		CacheReadTokens: u.Tokens.CacheRead, CacheWriteTokens: u.Tokens.CacheWrite(),
+		Cost: u.Cost,
+	}
+	if u.Cost != nil {
+		ur.CostKind = u.CostKind
+	}
+	return ur
 }
 
 func nonEmpty(s string) *string {

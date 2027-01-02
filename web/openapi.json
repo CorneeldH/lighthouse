@@ -1,6 +1,44 @@
 {
   "components": {
     "schemas": {
+      "AgentsviewSession": {
+        "additionalProperties": false,
+        "properties": {
+          "friction": {
+            "items": {
+              "$ref": "#/components/schemas/FrictionCount"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "grade": {
+            "type": "string"
+          },
+          "harness": {
+            "type": "string"
+          },
+          "origin": {
+            "type": "string"
+          },
+          "repo": {
+            "type": "string"
+          },
+          "session": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "repo",
+          "session",
+          "harness",
+          "grade",
+          "friction",
+          "origin"
+        ],
+        "type": "object"
+      },
       "Block": {
         "additionalProperties": false,
         "properties": {
@@ -271,6 +309,15 @@
       "CoverageReport": {
         "additionalProperties": false,
         "properties": {
+          "agentsview_sessions": {
+            "items": {
+              "$ref": "#/components/schemas/AgentsviewSession"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "lines": {
             "items": {
               "$ref": "#/components/schemas/CoverageLine"
@@ -722,6 +769,23 @@
         ],
         "type": "object"
       },
+      "FrictionCount": {
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "type": "string"
+          },
+          "n": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "kind",
+          "n"
+        ],
+        "type": "object"
+      },
       "Group": {
         "additionalProperties": false,
         "properties": {
@@ -776,6 +840,9 @@
           "recovery_items": {
             "$ref": "#/components/schemas/Measure"
           },
+          "review_cost": {
+            "$ref": "#/components/schemas/Measure"
+          },
           "reviews": {
             "format": "int64",
             "type": "integer"
@@ -803,6 +870,7 @@
           "undecided",
           "cost",
           "cost_kind",
+          "review_cost",
           "recovered",
           "recovery_items",
           "questions",
@@ -3930,6 +3998,16 @@
             "name": "repos",
             "schema": {
               "description": "Comma-separated repo slugs to read; absent or empty is every repo, none is no repo. An unknown slug is ignored.",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Comma-separated repo slugs to leave out of repos, so a new repo shows. An unknown slug is ignored.",
+            "explode": false,
+            "in": "query",
+            "name": "hidden",
+            "schema": {
+              "description": "Comma-separated repo slugs to leave out of repos, so a new repo shows. An unknown slug is ignored.",
               "type": "string"
             }
           }

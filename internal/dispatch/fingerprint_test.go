@@ -316,6 +316,30 @@ func TestFingerprintIncludesParkedToDoBlockers(t *testing.T) {
 	}
 }
 
+// controllerPre is one Controller item with one blocker, merged or not; labels are the item's labels.
+func controllerPre(merged bool, labels ...string) Pre {
+	pre := Pre{Items: []Item{{Issue: 1, Status: "Controller", Labels: labels,
+		BlockedBy: []forge.Blocker{{Repo: "x/y", Issue: 5, State: "OPEN", MergedPR: merged}}}}}
+	pre.Repo.Labels = testLabels
+	return pre
+}
+
+// A Controller item the tick parked (it carries the blocked-issue label) hashes its blockers: the
+// blocker that gets a merged PR must wake the tick, or the unpark never comes.
+func TestFingerprintChangesWhenBlockerOfParkedControllerItemCloses(t *testing.T) {
+	if Fingerprint(controllerPre(false, testLabels.BlockedIssue)) == Fingerprint(controllerPre(true, testLabels.BlockedIssue)) {
+		t.Error("fingerprint unchanged after the blocker of a parked Controller item got a merged PR")
+	}
+}
+
+// A Controller item without the label is no parked work: its blockers stay out of the hash, so the
+// tick does not wake more often than before.
+func TestFingerprintIgnoresBlockersOfPlainControllerItem(t *testing.T) {
+	if Fingerprint(controllerPre(false, "bug")) != Fingerprint(controllerPre(true, "bug")) {
+		t.Error("blocker of a plain Controller item changed the fingerprint")
+	}
+}
+
 // A manual push changes no board field: without PushedQuestion in the fingerprint the tick would
 // skip the repo and never see it. Zero hashes as before the field existed.
 func TestFingerprintChangesWithPushedQuestion(t *testing.T) {

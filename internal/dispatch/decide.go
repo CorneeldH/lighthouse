@@ -86,9 +86,16 @@ type RepoInput struct {
 	// DecisionsErr is why [decisions] could not be read this tick: no decision point of the repo
 	// acts then (the pusher is not started, the run stays open).
 	DecisionsErr string `json:"decisions_err,omitempty"`
+	// orderClaim is set by Decide: the one merge of a PR that touches [merge] ordered_paths of this
+	// tick (see runCtx.orderClaim).
+	orderClaim *int
 	// AdoptKinds are the scheduled jobs whose candidates the adopt point may decide (decision
 	// Settings.AdoptKinds), read by the tick with Deciders; none plans no adopt_decide.
 	AdoptKinds []string `json:"adopt_kinds,omitempty"`
+	// SensitiveRefs is the state of the sensitive-refs component of the repo (#1170): "" off,
+	// SensitiveRefsOn on with a copy of the name list in the state directory, SensitiveRefsMissing
+	// on without one. On, a run on a node and every run while the list is missing are deferred.
+	SensitiveRefs string `json:"sensitive_refs,omitempty"`
 }
 
 // Kind is what an action does.
@@ -198,6 +205,7 @@ type Action struct {
 	End        bool         `json:"end,omitempty"`        // end only the claude of run RunID
 	Discard    bool         `json:"discard,omitempty"`    // forget the launch of run RunID
 	ItemID     string       `json:"item_id,omitempty"`    // park, hold, unpark, resume_decide: the board item
+	Kept       bool         `json:"kept,omitempty"`       // unpark: the item stands on Controller already
 	Blockers   []string     `json:"blockers,omitempty"`   // park: "<repo>#<n> (<status>)" per active blocker
 	Worktree   string       `json:"worktree,omitempty"`   // push: the worktree of the run that asked for the push; hands_question: the run's worktree, candidate for a missing path
 	PermitSHA  string       `json:"permit_sha,omitempty"` // push: the SHA a user's answer allowed
@@ -248,8 +256,12 @@ type Action struct {
 	// comment id of the 🤖 Vraag, and the created_at of the Vraag (close) or of the answer (a start,
 	// resume, push or push_recover on an answer: or pushanswer: key, whose CommentID is the answer).
 	// apply stores them as a trajectory event; empty on every other action.
-	EventRef string    `json:"event_ref,omitzero"`
-	EventAt  time.Time `json:"event_at,omitzero"`
+	EventRef string `json:"event_ref,omitzero"`
+	// Scores is of a resume on a human answer (#877): the kind the 🤖 Vraag's header names and the
+	// labels of each sub-question the answer names, which apply writes as question scores after
+	// the claim. nil when the header names no single kind or the answer names no sub-question.
+	Scores  *AnswerScores `json:"scores,omitempty"`
+	EventAt time.Time     `json:"event_at,omitzero"`
 	// Detail, RunReturn and TranscriptURL are of a return from the run outcomes
 	// (runCtx.returned): the parts of the detail block (apply renders them with the git stand),
 	// whether it is the return of a run with a session, and the link to its transcript with the
@@ -288,6 +300,9 @@ type Action struct {
 	// status label after the merge. A PR that does not close it (Refs #N) leaves the label, so the
 	// open issue stays in Controller for its close-issue run.
 	CleanStatus bool `json:"clean_status,omitempty"`
+	// Brainstorm marks a start or resume of a brainstorm run without a human (design point): its
+	// instructions are run.md followed by brainstorm_headless.md (WriteBrainstormInstructions).
+	Brainstorm bool `json:"brainstorm,omitempty"`
 }
 
 // Decide is the pure decision of one tick: per repo, per item, first the orphan rule, then
@@ -303,6 +318,7 @@ type Action struct {
 func Decide(in Input) []Action {
 	var ps []planned
 	for _, repo := range in.Repos {
+		repo.orderClaim = claimOpenMerge(repo)
 		for _, it := range repo.Snapshot.Items {
 			ps = append(ps, decideIssue(in, repo, it)...)
 		}
@@ -320,6 +336,7 @@ func Decide(in Input) []Action {
 			wanted[issueKey{p.Repo, p.Issue}] = true
 		}
 	}
+	ps = holdSensitiveRefs(in.Repos, ps)
 	if in.Brake != nil {
 		ps = in.Brake.apply(ps)
 	}
@@ -438,11 +455,17 @@ type planned struct {
 }
 
 // group places an action in the output: 0 without a start or resume (a park, hold or unpark
-// too), 1 a defer, 2 a start, resume or scheduled start, and the judge of a Vraag or of the resume
-// point, which may start or resume a run.
+// too), 1 a defer, 2 a start, resume or scheduled start, and the judge of a Vraag, of the resume
+// point or of the design point, which may start or resume a run.
 func (p planned) group() int {
 	switch p.Kind {
 	case KindStart, KindResume, KindPush, KindScheduledStart, KindQuestionDecide, KindResumeDecide:
+		return 2
+	case KindDesignDecide:
+		// The ceiling's human Decision only gives back; every other design_decide may start a run.
+		if p.Decision != nil && p.Decision.Answer == decision.AnswerHuman {
+			return 0
+		}
 		return 2
 	case KindDefer:
 		return 1
@@ -516,8 +539,8 @@ func freesSlot(a Action) bool {
 func decideIssue(in Input, repo RepoInput, it Item) []planned {
 	hs := headers(it)
 	base := Action{Repo: repo.Snapshot.Repo, Issue: it.Issue, Language: repo.Language}
-	c := issueCtx{repo: repo, it: it, hs: hs, base: base, now: in.Now, night: in.Night, profileNodes: in.ProfileNodes}
-	return c.awaitInvestigation(c.rules(in))
+	c := issueCtx{repo: repo, it: it, hs: hs, base: base, now: in.Now, night: in.Night, profileNodes: in.ProfileNodes, weekReset: in.Brake.weekReset()}
+	return c.markBrainstorm(c.awaitInvestigation(c.rules(in)))
 }
 
 // rules gives the actions of one item before awaitInvestigation marks its returns (decideIssue).
@@ -528,7 +551,9 @@ func (c issueCtx) rules(in Input) []planned {
 	}
 	var out []planned
 	a, orphaned := orphan(repo.History, hs, base)
-	if orphaned {
+	if orphaned && (it.Status != statusController || !c.hasExternal()) {
+		// On Controller blocked_external holds this return too (waitRule): it would move the issue
+		// to To do and replace the label. The next evaluation without the label gives it.
 		out = append(out, planned{Action: a})
 	}
 	free := !orphaned
@@ -545,7 +570,7 @@ func (c issueCtx) rules(in Input) []planned {
 		out = c.controllerRule(out, fix, fixRow)
 	case statusOnHold:
 		// The remnant of the old parking: unparked as before, never set again.
-		if c.ownParked() && !c.active() {
+		if c.ownLegacyParked() && !c.active() {
 			out = append(out, planned{Action: c.board(KindUnpark)})
 		}
 	}
@@ -620,6 +645,9 @@ func (c issueCtx) controllerRule(out []planned, fix *fixPRStart, fixRow runs.Row
 		}
 		return out
 	}
+	if out, done := c.waitRule(out, fix); done {
+		return out
+	}
 	if fix != nil && !c.active() {
 		return append(out, c.fixPRStartPlanned(fix, fixRow))
 	}
@@ -679,13 +707,13 @@ func (c issueCtx) toDoRule() []planned {
 	return nil
 }
 
-// unparkToDo is the unpark of an open To do item the tick parked itself (its last protocol
-// comment is its own 🤖 Parked) once no blocker is active, with or without the blocked_issue
+// unparkToDo is the unpark of an open To do item a legacy tick parked (its last protocol
+// comment is its own 🤖 Parked without `stays: controller`) once no blocker is active, with or without the blocked_issue
 // label (the unblock lane may have taken it off already). An item with a needs_* or
 // blocked_external label stays: a human holds it, and an unpark would flip it back and forth
 // with the todo of a labelled Controller item.
 func (c issueCtx) unparkToDo() (planned, bool) {
-	if c.it.State != "OPEN" || heldByHuman(c.it.Labels, c.repo.Labels) || !c.ownParked() || c.active() {
+	if c.it.State != "OPEN" || heldByHuman(c.it.Labels, c.repo.Labels) || !c.ownLegacyParked() || c.active() {
 		return planned{}, false
 	}
 	return planned{Action: c.board(KindUnpark)}, true
@@ -908,12 +936,15 @@ type runCtx struct {
 	labelStatus bool
 	// deciders is RepoInput.Deciders: a point it does not name keeps its rule.
 	deciders map[string]decision.DeciderKind
+	// orderClaim is the PR that claimed this tick's one merge of a PR that touches [merge]
+	// ordered_paths (0 when none did); shared by every run of the repo in one Decide.
+	orderClaim *int
 }
 
 func newRunCtx(in Input, repo RepoInput, it Item, row runs.Row, base Action) runCtx {
 	c := runCtx{in: in, it: it, row: row, base: base, markers: repo.Markers, unreadable: repo.Unreadable, history: repo.History,
 		trunk: repo.DefaultBranch, pushTimeout: repo.PushTimeout, workflowPush: repo.WorkflowPush, labelStatus: repo.LabelStatus,
-		decisionsDown: repo.DecisionsErr != "", deciders: repo.Deciders}
+		decisionsDown: repo.DecisionsErr != "", deciders: repo.Deciders, orderClaim: repo.orderClaim}
 	for _, o := range repo.Snapshot.OpenRuns {
 		if o.ID == row.ID {
 			c.open = o
@@ -938,7 +969,7 @@ func (c runCtx) outcome() (Action, bool, *fixPRStart) {
 	rules := []func() (Action, bool, *fixPRStart){
 		noStart(c.parked), noStart(c.merged), noStart(c.closedIssue), c.mergeReady, noStart(c.green),
 		noStart(c.gone), noStart(c.unknownCommand), noStart(c.didNothing), noStart(c.prClosed), noStart(c.prDraft),
-		c.fixPR, noStart(c.endNoPR), noStart(c.postFailed), noStart(c.markerUnreadable), noStart(c.noHandoff), noStart(c.uncertain),
+		c.fixPR, noStart(c.endNoPR), noStart(c.sensitiveRefs), noStart(c.postFailed), noStart(c.markerUnreadable), noStart(c.noHandoff), noStart(c.uncertain),
 		noStart(c.unitGone), noStart(c.permission), noStart(c.silent), noStart(c.silentForge), noStart(c.timeout),
 	}
 	for _, rule := range rules {
@@ -1196,6 +1227,9 @@ func (c runCtx) mergeReady() (Action, bool, *fixPRStart) {
 	case gateAsk:
 		return c.decisionsWait(pr)
 	}
+	if !c.orderClaimed(pr) {
+		return Action{}, false, nil
+	}
 	// A push row that recorded its push routes there too when its push note never reached the
 	// issue: the comment is then missing, the row's PushedSHA is not.
 	if pr.PushedSHA != "" || isPush(c.row) && c.row.PushedSHA != "" {
@@ -1206,6 +1240,57 @@ func (c runCtx) mergeReady() (Action, bool, *fixPRStart) {
 		KindMerge, c.row.ID, c.row.SessionID, pr.Number, pr.HeadSHA, pr.URL, true
 	a.CleanStatus = c.labelStatus && pr.Closes
 	return a, true, nil
+}
+
+// orderClaimed reports whether pr may merge in this tick as far as [merge] ordered_paths goes
+// (orderGate), for the run.
+func (c runCtx) orderClaimed(pr forge.PR) bool { return orderGate(c.orderClaim, pr) }
+
+// orderGate reports whether pr may merge in this tick as far as [merge] ordered_paths goes: a PR
+// the tick could not measure, or one that is behind on those paths (fixCause starts a fix-pr run
+// for it), does not; of the PRs that touch them, one merges per tick: claim holds its number,
+// primed with a merge pusher that is still open (claimOpenMerge). Every route that merges asks it:
+// the plain merge, the merge pusher, the merge after a human yes or a restart, a scheduled merge.
+func orderGate(claim *int, pr forge.PR) bool {
+	switch {
+	case pr.OrderUnknown || len(pr.OrderBehind) > 0:
+		return false
+	case !pr.OrderTouch || claim == nil:
+		return true
+	case *claim != 0 && *claim != pr.Number:
+		return false
+	}
+	*claim = pr.Number
+	return true
+}
+
+// claimOpenMerge is the claim of a repo at the start of Decide: the PR of a merge pusher row that
+// is still open, when that PR touches [merge] ordered_paths. The pusher runs as a process of its
+// own, so its merge may land after this tick; until then no other such PR may merge.
+func claimOpenMerge(repo RepoInput) *int {
+	claim := new(int)
+	for _, row := range repo.History {
+		if n, ok := openMergePR(row); ok && touchesOrdered(repo.Snapshot.Items, n) {
+			*claim = n
+		}
+	}
+	return claim
+}
+
+// openMergePR is the PR of row when row is a merge pusher row that is still open.
+func openMergePR(row runs.Row) (int, bool) {
+	if !row.Open || !isPush(row) {
+		return 0, false
+	}
+	n, _, _, ok := mergeRowKey(row.TriggerKey)
+	return n, ok
+}
+
+// touchesOrdered reports whether PR n is open in items and touches [merge] ordered_paths.
+func touchesOrdered(items []Item, n int) bool {
+	return slices.ContainsFunc(items, func(it Item) bool {
+		return slices.ContainsFunc(it.PRs, func(pr forge.PR) bool { return pr.Number == n && prOpen(pr) && pr.OrderTouch })
+	})
 }
 
 // mergeable reports whether the run may merge its own open pr now: the run is Done; the PR is no
@@ -1258,7 +1343,7 @@ func mergeKey(pr int, head string) string {
 
 // ownOpenPR returns the first open PR, by number, that is the run's own (ownPR).
 func (c runCtx) ownOpenPR() (forge.PR, bool) {
-	i := slices.IndexFunc(c.it.PRs, func(pr forge.PR) bool { return pr.State == "OPEN" && c.ownPR(pr) })
+	i := slices.IndexFunc(c.it.PRs, func(pr forge.PR) bool { return prOpen(pr) && c.ownPR(pr) })
 	if i < 0 {
 		return forge.PR{}, false
 	}
@@ -1349,16 +1434,7 @@ func (c runCtx) fixPR() (Action, bool, *fixPRStart) {
 			return a, true, nil
 		}
 		if reason, arg, ok := c.fixCause(pr); ok {
-			key := fixPRKey(pr.Number, pr.HeadSHA)
-			switch {
-			case fixPRRuns(c.history, c.it.Issue, pr.Number) >= maxFixPRRuns:
-				return c.withRoborev(c.returned(reason+"_ceiling", ""), reason, pr), true, nil
-			case spentKey(c.history, key):
-				return c.returned(reason, arg), true, nil
-			}
-			a := c.closed(runs.Handoff)
-			a.ReasonArg, a.SessionID = key, c.row.SessionID
-			return a, true, &fixPRStart{pr: pr, key: key, reason: reason, arg: arg}
+			return c.fixStart(pr, reason, arg)
 		}
 	}
 	open := func(f func(forge.PR) bool) bool {
@@ -1371,6 +1447,25 @@ func (c runCtx) fixPR() (Action, bool, *fixPRStart) {
 		return c.returned("reason_pr_conflict", ""), true, nil
 	}
 	return Action{}, false, nil
+}
+
+// fixStart closes the run for the cause reason of pr: at the ceiling of maxFixPRRuns (never for the
+// order cause, which is no round) or on a head SHA a fix-pr run already had it hands the issue back,
+// else it closes the run as a handoff carrying the fix-pr key and returns the fix-pr start.
+func (c runCtx) fixStart(pr forge.PR, reason, arg string) (Action, bool, *fixPRStart) {
+	key := fixPRKey(pr.Number, pr.HeadSHA)
+	if reason == reasonPROrder {
+		key += orderKeySuffix
+	}
+	switch {
+	case reason != reasonPROrder && fixPRRuns(c.history, c.it.Issue, pr.Number) >= maxFixPRRuns:
+		return c.withRoborev(c.returned(reason+"_ceiling", ""), reason, pr), true, nil
+	case spentKey(c.history, key):
+		return c.returned(reason, arg), true, nil
+	}
+	a := c.closed(runs.Handoff)
+	a.ReasonArg, a.SessionID = key, c.row.SessionID
+	return a, true, &fixPRStart{pr: pr, key: key, reason: reason, arg: arg}
 }
 
 // withRoborev adds the recurring roborev findings of pr to a, for the ceiling of the roborev
@@ -1398,11 +1493,27 @@ func (c runCtx) fixCause(pr forge.PR) (string, string, bool) {
 		return "reason_pr_conflict", "", true
 	case c.row.MergeSHA != "" && c.row.MergeSHA == pr.HeadSHA:
 		return "reason_merge_failed", c.row.MergeError, true
-	case pr.Mergeable == "MERGEABLE" && pr.Checks == "SUCCESS" && pr.Roborev == forge.RoborevOpen:
+	}
+	return greenCause(pr)
+}
+
+// greenCause is the fix-pr cause of a mergeable PR with green checks: an open roborev review, or a
+// file on an ordered path the default branch gained. false when pr needs none.
+func greenCause(pr forge.PR) (string, string, bool) {
+	if pr.Mergeable != "MERGEABLE" || pr.Checks != "SUCCESS" {
+		return "", "", false
+	}
+	switch {
+	case pr.Roborev == forge.RoborevOpen:
 		return "reason_pr_roborev", "", true
+	case len(pr.OrderBehind) > 0:
+		return reasonPROrder, strings.Join(pr.OrderBehind, ", "), true
 	}
 	return "", "", false
 }
+
+// prOpen reports whether pr is open.
+func prOpen(pr forge.PR) bool { return pr.State == "OPEN" }
 
 // redChecks reports whether the checks of pr failed.
 func redChecks(pr forge.PR) bool { return pr.Checks == "FAILURE" || pr.Checks == "ERROR" }
@@ -1421,12 +1532,14 @@ func fixPRKey(pr int, sha string) string {
 }
 
 // fixPRRuns counts the runs of issue that ran /lighthouse-fix-pr on pr, an open one included,
-// a failed start not: when the third fix-pr run closes, the count is already 3.
+// a failed start not: when the third fix-pr run closes, the count is already 3. A run for the
+// order cause (orderKeySuffix) is no round: the branch only needed the default branch merged in.
 func fixPRRuns(history []runs.Row, issue, pr int) int {
 	command := cmdFixPR + " " + strconv.Itoa(pr)
 	n := 0
 	for _, row := range history {
-		if row.Issue == issue && row.Command == command && row.Outcome != runs.StartFailed {
+		if row.Issue == issue && row.Command == command && row.Outcome != runs.StartFailed &&
+			!strings.HasSuffix(row.TriggerKey, orderKeySuffix) {
 			n++
 		}
 	}
@@ -1889,6 +2002,10 @@ const (
 	triggerFixPR    = "fixpr"
 	cmdFixPR        = "/lighthouse-fix-pr"
 	maxFixPRRuns    = 3
+	// reasonPROrder is the cause of a fix-pr run on a PR that touches [merge] ordered_paths while the
+	// default branch gained one it lacks; orderKeySuffix ends its trigger key, so it is no round.
+	reasonPROrder  = "reason_pr_order"
+	orderKeySuffix = ":order"
 	// maxRepairRuns caps the repair runs one red push step may cost before the issue goes back.
 	maxRepairRuns = 2
 	// triggerPermission resumes a run stopped on its first permission prompt for a missing path
@@ -1906,6 +2023,8 @@ type issueCtx struct {
 	night string
 	// profileNodes is Input.ProfileNodes.
 	profileNodes map[string]string
+	// weekReset is the measured reset of the week window (Brake.weekReset), zero when unknown.
+	weekReset time.Time
 	// closes are the runs an action of this tick closes; only awaitInvestigation sets it, to judge
 	// the Returned it is about to post as the next tick will read it.
 	closes map[int64]bool
@@ -2202,6 +2321,8 @@ func (c issueCtx) pushAgainNow(row runs.Row) (planned, bool) {
 // back instead, as a hands Question cannot carry its key as restart (restartKey knows no @).
 func (c issueCtx) mergeAgain(row runs.Row, pr forge.PR, approved bool) (planned, bool) {
 	switch {
+	case !orderGate(c.repo.orderClaim, pr):
+		return planned{}, false
 	case c.repo.WorkflowPush && validBranch(row.Branch):
 		p := c.mergeRowPush(pr, approved, 2, row.StartedAt)
 		p.RowDecision = row.Decision
@@ -2411,6 +2532,7 @@ func (c issueCtx) resumeAnswer(q *parsed, ans Comment) (planned, bool) {
 		ref = strconv.FormatInt(ans.ID, 10)
 	}
 	a.Prompt = protocol.AnswerPrompt(q.Comment.Body, ans.Body, ref)
+	a.Scores = answerScores(q, ans)
 	return c.planned(a, parseTime(ans.CreatedAt)), true
 }
 
@@ -2511,7 +2633,7 @@ func (c issueCtx) answerMergeNow(restart string, at time.Time, gone planned) (pl
 		return c.handsQuestion("reason_pusher_off", "", restart), true
 	}
 	n := c.attemptsOf(restart)
-	if n >= 2 || c.startedSince(restart, at) {
+	if n >= 2 || c.startedSince(restart, at) || !orderGate(c.repo.orderClaim, c.it.PRs[i]) {
 		return planned{}, false
 	}
 	return c.mergePush(c.it.PRs[i], n+1, at), true
@@ -2916,6 +3038,9 @@ func (c issueCtx) judgeHandoff(p *parsed, restart, startKey, pushKey string) (pl
 	}
 	a := c.fresh(triggerHandoff, startKey, j.Command, branch)
 	a.CommentID, a.Native, a.Skip = p.Comment.ID, j.Native, skip
+	if j.Verdict == VerdictBrainstorm {
+		return c.designDecide(a, p)
+	}
 	return c.planned(a, p.Time), true
 }
 
@@ -2933,6 +3058,10 @@ func (c issueCtx) handoffVerdict(p *parsed, ho protocol.Handoff, j *Judgement, r
 		// The end command closes this issue; its argument never comes from the comment.
 		j.Command = cmdClose + " " + strconv.Itoa(c.it.Issue)
 	case VerdictBrainstorm:
+		// The agent's design point goes on to the guards; designDecide comes after them.
+		if c.designByAgent() {
+			return planned{}, false, false
+		}
 		return c.returned("reason_needs_brainstorm", ""), true, true
 	case VerdictInteractive:
 		return c.returned("reason_interactive", ""), true, true
@@ -3168,10 +3297,65 @@ func activeBlockers(it Item) []string {
 func (c issueCtx) ownParked() bool { return ownParkedBy(c.hs, c.repo.Snapshot.TokenLogin) }
 
 // ownParkedBy reports whether the last protocol comment of hs (Rebased does not count) is a
-// Parked by login. The precheck (readOwnParked) and decide share it.
+// Parked by login, legacy or not. The precheck (readOwnParked) uses ownLegacyParkedBy.
 func ownParkedBy(hs []parsed, login string) bool {
 	p := lastProtocol(hs)
 	return p != nil && p.Header.Kind == protocol.KindParked && p.Comment.Author == login
+}
+
+// waitRule handles a Controller item that waits. With blocked_external it waits for something
+// outside the repo: nothing starts, goes back or moves, and idle does not count it, until the
+// label is off (waitsweep takes it off after an until date). A run that closes for a fix-pr start
+// is work under way and goes on. A parked item whose blocker is done is unparked in place. done
+// is false for any other item.
+func (c issueCtx) waitRule(out []planned, fix *fixPRStart) (_ []planned, done bool) {
+	if fix == nil && c.hasExternal() {
+		return out, true
+	}
+	if p, ok := c.keptUnpark(fix); ok {
+		return append(out, p), true
+	}
+	return out, false
+}
+
+// keptUnpark takes the blocked_issue label off an item the tick parked on Controller once its
+// blocker is done. The Handoff starts in the tick after, when the label is gone and the change
+// has moved the fingerprint.
+func (c issueCtx) keptUnpark(fix *fixPRStart) (planned, bool) {
+	if fix != nil || c.active() || !c.parkedOnController() {
+		return planned{}, false
+	}
+	a := c.board(KindUnpark)
+	a.Kept = true
+	return planned{Action: a}, true
+}
+
+// parkedOnController reports whether the tick parked this item and left it on Controller: the
+// blocked_issue label stands on a Controller item with its own Parked. waitRule holds an item
+// with blocked_external before it gets here.
+func (c issueCtx) parkedOnController() bool {
+	l := c.repo.Labels
+	return c.it.Status == statusController && l.BlockedIssue != "" &&
+		slices.Contains(c.it.Labels, l.BlockedIssue) && c.ownParked()
+}
+
+// hasExternal reports whether the blocked_external label stands on the item. Case does not count,
+// as in waitsweep.
+func (c issueCtx) hasExternal() bool {
+	_, ok := repoconfig.FoldIndex(c.it.Labels, c.repo.Labels.BlockedExternal)
+	return ok
+}
+
+// ownLegacyParked is ownParked for a Parked without `stays: controller`: the old parking, which
+// moved the item to To do. A Parked that stays on Controller is no reason to unpark.
+func (c issueCtx) ownLegacyParked() bool {
+	return ownLegacyParkedBy(c.hs, c.repo.Snapshot.TokenLogin)
+}
+
+// ownLegacyParkedBy reports whether the last protocol comment of hs is a Parked by login that
+// lacks `stays: controller`.
+func ownLegacyParkedBy(hs []parsed, login string) bool {
+	return ownParkedBy(hs, login) && !protocol.ParkedStaysOnController(lastProtocol(hs).Header)
 }
 
 // lastProtocol returns the last protocol comment that is no Rebased and no Decision, nil when
@@ -3276,9 +3460,13 @@ func (c issueCtx) deferred(reason string) planned {
 }
 
 // planned orders a start or resume by the item's Priority band, prio weight and the time of its trigger.
-// It places the run first: a placement that cannot be made defers the start instead.
+// It places the run first: a placement that cannot be made defers the start instead, and so does
+// the choice to wait for the end of the usage week (afterWeek).
 func (c issueCtx) planned(a Action, at time.Time) planned {
 	profile, node, reason := c.placement(a)
+	if wait := c.afterWeek(); wait != "" {
+		reason = wait
+	}
 	if reason != "" {
 		d := c.deferred(reason)
 		d.fixDeferred = a.Trigger == triggerFixPR

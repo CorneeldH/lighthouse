@@ -140,7 +140,7 @@ func TestRoundRunsCodexAndSummarises(t *testing.T) {
 	if strings.Join(argv, "\x00") != strings.Join(want, "\x00") {
 		t.Errorf("argv = %q, want %q", argv, want)
 	}
-	wantLine := "ok | reviewer: gpt-5.6-sol | status: Clean | 1 findings (0B/1M/0m) | raw: " + r.opts.Out + "\n"
+	wantLine := "ok | reviewer: gpt-6.3-astra | status: Clean | 1 findings (0B/1M/0m) | raw: " + r.opts.Out + "\n"
 	if got := r.stdout.String(); got != wantLine {
 		t.Errorf("stdout = %q, want %q", got, wantLine)
 	}

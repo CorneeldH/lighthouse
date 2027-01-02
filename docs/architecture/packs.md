@@ -11,6 +11,7 @@ packages:
 skills:
   - pack/expo/skills/...
   - pack/go/skills/...
+  - pack/node/skills/...
   - pack/demo-video/skills/...
   - pack/python/skills/...
   - pack/shell/skills/...
@@ -22,7 +23,7 @@ paths:
   - path: pack/shell/
     summary: "The Shell pack: the shellcheck gate and the shell standard skill."
   - path: pack/node/
-    summary: "The Node pack: the import gate on undeclared dependencies and the complexity gate."
+    summary: "The Node pack: the import gate on undeclared dependencies, the complexity gate and the stack skill for a new frontend."
   - path: pack/powershell/
     summary: "The PowerShell pack: the PSScriptAnalyzer lint gate."
   - path: pack/expo/
@@ -46,12 +47,13 @@ paths:
 | [pack/demo-video/skills/demo-video](../../pack/demo-video/skills/demo-video) | Use when making or remaking a demo video of a feature, platform or application — with a Dutch ElevenLabs voice, Dutch and English subtitles and an AI label — from a `story.md` and a `record.py`, driven by the engine `.lighthouse/scripts/demo_video/demo_video.py`. |
 | [pack/expo/skills/refresh-expo-lockfiles](../../pack/expo/skills/refresh-expo-lockfiles) | Refresh the dependencies of the Expo apps in this repository so the CI check on them goes green again. |
 | [pack/go/skills/go-standard](../../pack/go/skills/go-standard) | Use when writing or changing Go in this repository — packages, `_test.go` files, and the gofmt/vet/golangci-lint/race checks on them — and when planning a refactor, merging packages or choosing a test strategy, before a file is open. |
+| [pack/node/skills/frontend-stack](../../pack/node/skills/frontend-stack) | Use when starting a new frontend or web app in a repository, or choosing its framework, router, data fetching, UI library, package manager or linter, before the first file or scaffold command. |
 | [pack/python/skills/python-standard](../../pack/python/skills/python-standard) | Use when writing or changing Python in this repository's source or test directories — modules, pytest tests, and the ruff/ty checks on them — and when planning a refactor, merging modules or choosing a test strategy, before a file is open. |
 | [pack/shell/skills/shell-standard](../../pack/shell/skills/shell-standard) | Use when writing or changing shell that guards something — hooks in .claude/hooks/, pre-commit, pre-push or CI gate scripts, and the tests that assert on them. |
 | [pack/go/](../../pack/go) | The Go pack: gofmt, golangci-lint, import and complexity gates, the Go standard skill and its instructions. |
 | [pack/python/](../../pack/python) | The Python pack: ruff, ty and import gates, the pytest selector gate_python.py and the Python skill. |
 | [pack/shell/](../../pack/shell) | The Shell pack: the shellcheck gate and the shell standard skill. |
-| [pack/node/](../../pack/node) | The Node pack: the import gate on undeclared dependencies and the complexity gate. |
+| [pack/node/](../../pack/node) | The Node pack: the import gate on undeclared dependencies, the complexity gate and the stack skill for a new frontend. |
 | [pack/powershell/](../../pack/powershell) | The PowerShell pack: the PSScriptAnalyzer lint gate. |
 | [pack/expo/](../../pack/expo) | The Expo pack: the skill that refreshes the lockfiles of Expo apps. |
 | [tests/pack/](../../tests/pack) | The Python tests of the packs and the shared fixtures the Go tests read too. |
@@ -75,22 +77,19 @@ reliable by proof, a canary per rule, never by loosening its configuration until
 - **Mutation measurement (#620).** A measurement, not a gate, first for Go; the pack for Python (mutmut) and JS/TS (Stryker) follows after the trial. `gremlins` is pinned (`[pins.gremlins]`, v0.10.2, release binary, not in `go.mod`); `lighthouse telemetry mutation` (`internal/mutation`) writes `test.mutation.score` per package, see [scores.md](../scores.md#de-score-testmutationscore-620). The tests without a mutant of their own are no score: the detail list lives in the comment on #620 (<https://github.com/CorneeldH/lighthouse/issues/620#issuecomment-8104512036>), not in a file (precedent #385). The command does not produce that list; a one-off script did, so a later periodic run has no list unless that script runs again. Trial on `internal/pusher`: 661 mutants, 80.0%, about 29 minutes; the list is candidates only, nothing was removed.
 - **Test selection.** `[test_gate] command` calls `lighthouse gate go` or `lighthouse gate node`
   (`internal/gate`), and for Python `pack/python/scripts/gate_python.py`. The fragment of `pack/python` sets
-  `[test_gate] command` to `python3 .lighthouse/scripts/gate_python.py -- uv run pytest -q`, and
-  `init --upgrade` rewrites exactly the old default `uv run pytest -q` to it
-  (`rewriteGateDefault` in `internal/initcmd/gatecommand.go`). Each maps the files of
-  a commit to the packages, test files or web checks to run, and runs them; a selector that
-  cannot decide exits 3, which `unchecked_exit_codes` reports as not tested.
+  `[test_gate] command` to `python3 .lighthouse/scripts/gate_python.py -- uv run pytest -q`, and `init --upgrade`
+  rewrites exactly the old default `uv run pytest -q` to it (`rewriteGateDefault` in
+  `internal/initcmd/gatecommand.go`). Each maps the files of a commit to the packages, test files or web
+  checks to run, and runs them; a selector that cannot decide exits 3, which `unchecked_exit_codes` reports as not tested.
 - **Templates.** `pack/core/templates/` holds the files init seeds once instead of installing them
   as units: `labels.md`, the direction templates (`area.md`, `strategy.md`, `tenets.md`),
-  `pull_request_template.md` and `glossary.md`. The glossary template is kept as
-  `Pack.GlossaryTemplate` and seeded at `[paths] glossary`; see [init](init.md).
+  `pull_request_template.md` and `glossary.md`. The glossary template is kept as `Pack.GlossaryTemplate` and seeded at `[paths] glossary`; see [init](init.md).
 - **Choosing packs.** `init` proposes a pack from `pack/<p>/detect.toml`; only tracked or
   not-ignored files count, so `.venv` and `node_modules` never trigger one. `--upgrade` never adds
   a pack silently: it prints a stderr note with the `--pack` command and stdout stays
-  `No changes.`. Packs apply core first, then alphabetically. A pack's
-  `lighthouse.toml.fragment` only fills missing keys and never overwrites a project value. Go is
-  detected on a tracked root `go.mod`, Python on a root `pyproject.toml`, Expo on `"expo"` in a
-  `package.json`.
+  `No changes.`. Packs apply core first, then alphabetically. A pack's `lighthouse.toml.fragment` only fills
+  missing keys and never overwrites a project value. Go is detected on a tracked root `go.mod`,
+  Python on a root `pyproject.toml`, Expo on `"expo"` in a `package.json`.
 - **Direct imports.** `internal/importcheck` finds the projects of a repository per language and
   hands each to a checker: `go mod tidy -diff` for Go, deptry for Python, knip for Node. The
   verdicts combine into one exit code, findings winning over `COULD NOT CHECK`; a missing tool or
@@ -141,7 +140,8 @@ reliable by proof, a canary per rule, never by loosening its configuration until
 - **The hooks.** Each pack has a `hooks` directory with `hooks.json` (the registrations init
   merges) and the bash gates, such as `pack/go/hooks/go-lint-gate.sh`.
 - **Skills.** Each language has its standard skill (`go-standard`, `python-standard`,
-  `shell-standard`); Expo has `refresh-expo-lockfiles`.
+  `shell-standard`); Expo has `refresh-expo-lockfiles`. The Node pack has `frontend-stack`, on at every
+  level; a repo without a `package.json` needs `lighthouse init --upgrade --pack node` to get it.
 
 ## Invariants
 

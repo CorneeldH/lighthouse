@@ -4,6 +4,21 @@
  * lighthouse
  * OpenAPI spec version: dev
  */
+export interface FrictionCount {
+  kind: string;
+  n: number;
+}
+
+export interface AgentsviewSession {
+  /** @nullable */
+  friction: FrictionCount[] | null;
+  grade: string;
+  harness: string;
+  origin: string;
+  repo: string;
+  session: string;
+}
+
 export interface Measure {
   n: number;
   reason?: string;
@@ -29,6 +44,7 @@ export interface Group {
   questions: Measure;
   recovered: Measure;
   recovery_items: Measure;
+  review_cost: Measure;
   reviews: number;
   trajectories: number;
   undecided: number;
@@ -204,6 +220,8 @@ export interface CoverageLine {
 }
 
 export interface CoverageReport {
+  /** @nullable */
+  agentsview_sessions?: AgentsviewSession[] | null;
   /** @nullable */
   lines: CoverageLine[] | null;
   /** @nullable */
@@ -990,6 +1008,8 @@ export type GetLevelLogParams = {
 export type GetPrioritiesParams = {
   /** Comma-separated repo slugs to read; absent or empty is every repo, none is no repo. An unknown slug is ignored. */
   repos?: string;
+  /** Comma-separated repo slugs to leave out of repos, so a new repo shows. An unknown slug is ignored. */
+  hidden?: string;
 };
 
 export type GetSettingsParams = {

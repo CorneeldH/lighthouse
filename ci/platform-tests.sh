@@ -12,13 +12,13 @@ set -uo pipefail
 whole=(
   ./internal/flock/ ./internal/stubbin/ ./internal/bashwrites/ ./internal/config/
   ./internal/checkpointscan/ ./internal/deadline/ ./internal/procrun/ ./internal/runs/
-  ./internal/shellcmd/ ./internal/telemetry/otel/
+  ./internal/shellcmd/ ./internal/sensitiverefs/ ./internal/telemetry/otel/
 )
 
 targeted=(
   ./internal/cli/ ./internal/hooks/ ./internal/pusher/ ./internal/scheduled/
   ./internal/codelang/ ./internal/hookcheck/ ./internal/commitgate/ ./internal/worktreeaudit/
-  ./internal/gitinvocations/
+  ./internal/gitinvocations/ ./internal/scratch/
 )
 
 # Test names; each is a prefix, as go test -run matches it.
@@ -33,6 +33,9 @@ tests=(
   TestOwnPidIsAlive TestEPERMCountsAsAlive TestOnlyESRCHIsDead TestOtherErrnoIsNotMeasurable
   TestPidBeyondCIntIsNotMeasurable TestNonPositivePidIsNotMeasurable TestWindowsPidIsNotMeasurable
   TestFindWindowsCwd TestRepoOfWindowsPath TestExistingAncestorStopsAtTheDriveRoot
+  TestCheck_ExampleValueExit0 TestCheck_HomePathExit1 TestCheck_RealPatternExit1
+  TestPrePushBlockRefusesOnHit TestPrePushBlockPassesWhenOff
+  TestClean_ TestTranscriptIDs
 )
 
 case "${1:-}" in

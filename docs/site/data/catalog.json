@@ -301,6 +301,16 @@
       "why": "Without it a secret that bypassed the pre-push scan, for example a push from another machine, reaches the forge unnoticed."
     },
     {
+      "id": "workflow:sensitive-refs",
+      "kind": "workflow",
+      "status": "works",
+      "ref": {
+        "path": "pack/core/workflows/sensitive-refs.yml"
+      },
+      "what": "A CI workflow that runs lighthouse sensitive-refs check on the tracked files of every PR and every push, with the name list from the secret LIGHTHOUSE_SENSITIVE_REFS as env only.",
+      "why": "Without it a reference to a concrete party, machine or account that bypassed the pre-push check, for example a push from another machine, reaches the forge unnoticed."
+    },
+    {
       "id": "workflow:unblock-dependents",
       "kind": "workflow",
       "status": "works",
@@ -524,6 +534,16 @@
       },
       "what": "Runs shellcheck on a shell script after each Edit or Write.",
       "why": "Without it a shell script with a shellcheck finding is committed."
+    },
+    {
+      "id": "session-chain-check",
+      "kind": "hook",
+      "status": "works",
+      "ref": {
+        "path": "internal/hooks/sessionchaincheck.go"
+      },
+      "what": "At the start of a session and before a chain skill is called, records the chain skill and the branch of the session in a window sidecar. Never blocks.",
+      "why": "Without it interactive reviews and lanes cannot be told apart in the telemetry."
     },
     {
       "id": "telemetry-collect-check",
@@ -752,7 +772,7 @@
       "ref": {
         "path": "docs/architecture/server.md"
       },
-      "what": "lighthouse serve: the HTTP API over SQLite and the forge, and the embedded SPA that shows questions, runs and usage.",
+      "what": "lighthouse serve: the HTTP API over SQLite and the forge, and the embedded SPA that shows the Inbox, runs and usage.",
       "why": "Without one area for it the server and its SPA have no map, and the API can drift from what the SPA expects."
     },
     {
@@ -801,10 +821,24 @@
     {
       "id": "auto-answer",
       "kind": "component",
-      "status": "planned",
-      "issue": 168,
-      "what": "The dispatcher would answer a question with a clear recommendation itself, per allowed question category, and post each answer it took over on the issue.",
+      "manual": true,
+      "status": "works",
+      "ref": {
+        "path": "internal/decision"
+      },
+      "what": "The dispatcher answers a question with a clear recommendation itself, per allowed question category, and posts each answer it took over on the issue.",
       "why": "Without it every recommended answer waits for you, and a run stands still on a question whose answer is already known."
+    },
+    {
+      "id": "ci-rerun",
+      "kind": "component",
+      "manual": true,
+      "status": "works",
+      "ref": {
+        "path": "internal/cli/ci_rerun_jobs.go"
+      },
+      "what": "A decision point before a fix-pr start that classifies a red CI job as flaky, red or for a human, and reruns a flaky job once on the head SHA.",
+      "why": "Without it every flaky CI job starts a fix-pr run."
     },
     {
       "id": "job:map-review",
@@ -913,7 +947,7 @@
       "ref": {
         "path": "docs/architecture/settings.md"
       },
-      "what": "View and change the settings of a repo in `lighthouse serve`; a change goes out as one settings PR per repo, never as a direct write.",
+      "what": "View and change the settings of a repo in `lighthouse serve` and the CLI; every change becomes a commit on one settings PR per repo, never a direct write.",
       "why": "Without it a setting is changed by hand in `lighthouse.toml` and a change lands without review."
     },
     {
@@ -945,6 +979,36 @@
       },
       "what": "A scheduled job that has a model read the open issues every week, only when one changed, and report the contradictions between them that the fixed rules cannot see in one decision issue; it writes to no other issue.",
       "why": "Without it contradictions that take reading, such as a duplicate or a missing relation, stay in the backlog until they cost work."
+    },
+    {
+      "id": "area:questions",
+      "kind": "area",
+      "status": "works",
+      "ref": {
+        "path": "docs/architecture/questions.md"
+      },
+      "what": "Measures how often the recommended choice of a question wins, per kind of question, and holds the decision right per kind: who answers it, the human or the agent itself.",
+      "why": "Without one area for it the question measurement and the decision right are spread over packages, and nobody can tell which kinds of question still need a human."
+    },
+    {
+      "id": "sensitive-refs",
+      "kind": "component",
+      "status": "works",
+      "ref": {
+        "path": "internal/sensitiverefs"
+      },
+      "what": "Checks the tracked files of a repo for references that must not be committed: patterns from a config in the repo plus a per-repo list of names kept outside it. Prints path, line and kind, never a value.",
+      "why": "Without it a host, home path or client name slips into a public repo unnoticed, and review is the only guard."
+    },
+    {
+      "id": "skill:frontend-stack",
+      "kind": "skill",
+      "status": "works",
+      "ref": {
+        "path": "pack/node/skills/frontend-stack"
+      },
+      "what": "Use when starting a new frontend or web app in a repository, or choosing its framework, router, data fetching, UI library, package manager or linter, before the first file or scaffold command. Also when deciding where state belongs or how such a frontend calls the backend. NOT for converting an existing frontend to another stack, and not for what a good test is (use lighthouse-test-standard).",
+      "why": "Without it every new frontend starts with a stack the agent picks on the spot."
     }
   ]
 }

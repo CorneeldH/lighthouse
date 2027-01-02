@@ -33,6 +33,14 @@
    "str"
   ],
   [
+   "paths.taste_strategy",
+   "str"
+  ],
+  [
+   "paths.context_strategy",
+   "str"
+  ],
+  [
    "paths.glossary",
    "str"
   ],
@@ -323,6 +331,14 @@
   [
    "demo_video.model_id",
    "str"
+  ],
+  [
+   "sensitive_refs.paths",
+   "list[str]"
+  ],
+  [
+   "merge.ordered_paths",
+   "list[str]"
   ]
  ],
  "defaults": {
@@ -395,7 +411,10 @@
   ],
   "demo_video.dir": "demo-videos",
   "demo_video.voice_id": "gCJROUe9eMZaWlhNj1z0",
-  "demo_video.model_id": "eleven_v4"
+  "demo_video.model_id": "eleven_v4",
+  "sensitive_refs.paths": [
+   "."
+  ]
  },
  "base_keys": [
   "forge.kind",
@@ -418,8 +437,7 @@
   "host.scan_memory_max",
   "host.scan_cpu_quota",
   "host.gate_slots",
-  "host.gate_min_mem_available_gb",
-  "host.gate_min_swap_free_gb"
+  "host.gate_min_mem_available_gb"
  ],
  "option_prefixes": [
   "forge.board.status_options.",

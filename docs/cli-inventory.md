@@ -148,6 +148,8 @@ Generated from the cobra tree by `TestCLIInventory`; do not edit by hand. Each c
 | `protocol robot` | no | it prints one fixed line, the robot that opens a protocol comment | yes | yes | none |
 | `push-workflows` | no | a step of a controller run that tick starts; it pushes and posts on the forge | yes | yes | none |
 | `questions` | no | flag | yes | yes | none |
+| `questions measure` | no | it prints counts per kind and outcome as plain text; the verdict is a word per kind; --write-scores writes only controller questions | yes | yes | none |
+| `questions rights` | no | it prints one `<kind> ask\|self` line per kind; the line is the structure | yes | yes | none |
 | `red-cause` | no | default | yes | yes | none |
 | `releases` | no | default | yes | yes | none |
 | `report` | no | flag | yes | yes | none |
@@ -174,9 +176,12 @@ Generated from the cobra tree by `TestCLIInventory`; do not edit by hand. Each c
 | `secret-scan` | yes | a parent command: without a subcommand it only reports a usage error | a parent command: the examples belong to its subcommands | yes | none |
 | `secret-scan pre-push` | no | a step of the git pre-push hook: git shows its output to the person who pushes | yes | yes | payload |
 | `self-update` | no | it replaces the binary and prints one line per step | yes | yes | none |
+| `sensitive-refs` | no | a parent command: without a subcommand it only reports a usage error | a parent command: the examples belong to its subcommands | yes | none |
+| `sensitive-refs check` | no | a gate: the caller reads the exit code, the lines are for a human | yes | yes | none |
 | `serve` | no | it runs the server, whose endpoints serve the JSON | yes | yes | none |
 | `state` | no | group | group | group | group |
 | `state answer` | no | it writes files or forge state and prints one confirmation line; the exit code is the result | yes | the exit codes are in the help of the parent command | none |
+| `state controller` | no | it writes files or forge state and prints one confirmation line; the exit code is the result | yes | the exit codes are in the help of the parent command | none |
 | `state done` | no | it writes files or forge state and prints one confirmation line; the exit code is the result | yes | the exit codes are in the help of the parent command | none |
 | `state label` | no | it writes files or forge state and prints one confirmation line; the exit code is the result | yes | the exit codes are in the help of the parent command | none |
 | `state restore` | no | it writes files or forge state and prints one confirmation line; the exit code is the result | yes | the exit codes are in the help of the parent command | none |

@@ -83,11 +83,13 @@ still serves the UI. Only a `go install …@main`, an older tag, or a build from
 
 ## Start small
 
-A repository does not have to take the whole chain at once. A first `lighthouse init` in a new
-repository chooses the level `light`; the levels are `light`, `standard` and `strict`.
+A repository does not have to take the whole chain at once. The levels are `light`, `standard`
+and `strict`. A first `lighthouse init` without `--level` chooses `light`; the
+[agent guide](site/agents/install.md) always asks for the level, with the level of
+`lighthouse history` as the recommendation (`light` when there is no history).
 
 ```bash
-lighthouse init          # new repository: level light
+lighthouse init --level light   # new repository: pick the level in the first init
 lighthouse level         # the level, the stand per component, what the components on log counted
 lighthouse init --upgrade --level standard
 ```
@@ -101,25 +103,27 @@ level skips and why.
 - **Which level fits.** `lighthouse history` reads the Claude Code transcripts of the repository
   on this machine and prints one JSON report with a recommended level and a few proposals: where
   pushes go, whether work runs through issues and PRs, where worktrees live. It reads only,
-  writes nothing, uses no network and prints no prompt, tool output or file content. Run it in
-  the root of the repository before `init`; `--sources` adds the files and line numbers behind
-  each finding. An agent that installs lighthouse for you does this as the History step of
-  [the agent guide](site/agents/install.md).
-
-Existing auto-memory? After `init`, run `/lighthouse-migrate-memory`: it sorts the Claude Code
-memory files of this repo into instructions, issues, docs and `host.toml`, one group at a time,
-and leaves the deleting to you.
+  writes nothing, uses no network and prints no prompt, tool output or file content. Its level is
+  a recommendation, not the choice: run it in the root of the repository before `init` if you want
+  one, then pass the level you pick as `--level`. `--sources` adds the files and line numbers
+  behind each finding. An agent that installs lighthouse for you runs it as the History step of
+  [the agent guide](site/agents/install.md) and then asks for the level.
+- **Existing auto-memory.** After `init`, run `/lighthouse-migrate-memory`: it sorts the Claude
+  Code memory files of this repo into instructions, issues, docs and `host.toml`, one group at a
+  time, and leaves the deleting to you.
 - **When to scale up.** Move to `standard` once your first PRs hurt without tracking issues or
   reviews, or once you want `commit-test-gate` to run after each commit; first check that
   `lighthouse level` shows few reports for `md-link-check` and `code-language-check`, which
   `standard` turns on. Move to `strict` once you want the second-model-family reviews of spec
-  and plan, which need Codex.
+  and plan, which need Codex. `standard` and `strict` also scan each push with `gitleaks`, which
+  must then be on the `PATH`. Want one component of a higher level without the rest? Turn it on
+  in `[components]` (below) and run `lighthouse init --upgrade`.
 - **Overrides.** `[components]` in `lighthouse.toml` sets one component to `off`, `log` or `on`,
   whatever the level says. `log` exists only for the Go hooks of core: the hook runs, never blocks
   and never speaks, and writes what it would have reported to a logbook outside the repository,
   which `lighthouse level` counts and `lighthouse level log` lists. The logbook is per machine:
   `lighthouse serve` sees only what hooks on that machine wrote. The base components (`run.sh`, `blocking`, `usage-gate`,
-  `permission-check`, `workflow-push-gate`, `level-check`, `telemetry-collect-check`, `no-verify-check`) cannot be overridden.
+  `permission-check`, `workflow-push-gate`, `level-check`, `telemetry-collect-check`, `session-chain-check`, `no-verify-check`) cannot be overridden.
   A skill that is on cannot hand over to a skill that is off; `init` refuses that.
 - **Core gates.** `main-commit-gate`, `worktree-check` and `pr-create-gate` keep the repository
   in the chain. When one of them is not `on`, `init` warns, the session start (`level-check`)
@@ -146,6 +150,38 @@ With a clone, copy the unit instead of the `curl` line:
 `cp deploy/systemd/lighthouse.service ~/.config/systemd/user/`.
 
 `enable-linger` keeps the service running when you are not logged in.
+
+### Let serve write the settings round
+
+The unit has `ProtectHome=read-only`. The settings tab (`Steer`) writes outside the state
+directory, so `serve` must be able to write these paths:
+
+- `~/.config/lighthouse`, where the UI edits `host.toml`. The unit opens it already.
+- per repository, the `.git` of the main checkout (`git fetch`, `git worktree add`) and its
+  `worktree.root` (default `.claude/worktrees`: the lock `settings-serve.lock` and the worktree
+  `settings-serve`). `.git/hooks` of those repositories becomes writable for `serve` too.
+
+The unit cannot list your checkouts, so add them in a drop-in, one `ReadWritePaths=` entry per
+repository. The same drop-in adds a repository later:
+
+```bash
+systemctl --user edit lighthouse.service
+```
+
+```ini
+[Service]
+ReadWritePaths=%h/src/my-repo %h/src/other-repo
+```
+
+List the checkout itself (or its `.git` and `worktree.root` when you want less open). A path
+outside the home directory needs no entry when it is writable already; a `worktree.root` outside
+the checkout needs its own entry. Restart with `systemctl --user restart lighthouse.service`.
+A path that does not exist fails the start with `226/NAMESPACE`; write `-` before it
+(`-%h/src/my-repo`) to skip a missing one.
+
+A checkout `serve` cannot write is not an error of the service: the settings API answers `409`
+with the directory and this fix, the tab shows it, and the journal holds one line per repository
+per start instead of one every five minutes.
 
 The server listens on `127.0.0.1:8127` and stores its database in
 `${XDG_STATE_HOME:-$HOME/.local/state}/lighthouse/lighthouse.db`.
@@ -227,7 +263,7 @@ The API is read-only. Its routes:
 | `GET /api/inbox` | the stacks *Needs action* and *Needs session* and the group *Milestones without open issues* (`empty_milestones`) of the Inbox tab, from the overview and the priorities `serve` keeps in memory; CLI: `lighthouse inbox` |
 | `GET /api/questions` | the open questions, from the overview `serve` keeps in memory (see below); CLI: `lighthouse questions` |
 | `GET /api/returned` | the returned issues, from the same overview; CLI: `lighthouse returned` |
-| `GET /api/cleanup` | the workspaces to clean up, from the database |
+| `GET /api/cleanup` | the leftover workspaces, from the database |
 | `GET /api/latest-comment?repo=owner/name&issue=N` | the comments of one issue, from the forge; redirects (302) to the newest comment, or to the issue page when it has none or the read fails. A repo `serve` does not serve gets 404 |
 | `GET /api/telemetry/components` | the comparison block per component, filtered by `repo`, `route`, `size`, `pr_size`, `area`, `model`, `harness`; from the database (see [`telemetry-ui.md`](telemetry-ui.md)) |
 | `GET /api/telemetry/timeline?repo=owner/name` | cost, questions, closed and recovered trajectories per week, from the database |
@@ -254,6 +290,7 @@ registered hook once in a smoketest. Every line is `ok` or `FAIL` with its remed
 | `hook not registered` | A hook of the pack is missing from `.claude/settings.json` | `lighthouse init --upgrade` |
 | `disableAllHooks is true` | No hook runs | Remove that line from the settings file it names |
 | a hook line with a verdict | The hook failed its smoketest | Fix what the line says; `lighthouse init --upgrade` reinstalls the hooks |
+| `timed out after …` | The hook did not finish in its timeout (default 600 s) | Run it again: a busy machine or slow disk can cause this, a reinstall does not help. A gate that is too late blocks from Claude Code 2.1.295 when its entry has `onFailure: "block"`; an older version lets the call through |
 
 Git Bash matters only on Windows; see [getting-started.md](getting-started.md#windows) for
 the three Windows routes.
@@ -423,7 +460,7 @@ curl -s http://127.0.0.1:8127/api/questions
 
 For a repository in `[dispatch] repos` whose `lighthouse.toml` has a `[forge.board]` with a
 `Controller` option, the overview shows only the issues in Controller. Issues the dispatcher
-parked (To do with the `blocked_issue` label, see [tick.md](tick.md)) then drop out. Otherwise it shows every open issue of
+parked (they stay on Controller with the `blocked_issue` label, see [tick.md](tick.md)) show up there too. Otherwise it shows every open issue of
 that repository. With the filter `serve` reads the project board, so the token needs the
 `project` scope as well. A `host.toml` that does not load (an invalid value or an unknown key under
 `[dispatch]`) stops `serve`; a missing one counts as no `[dispatch]`.
@@ -619,7 +656,7 @@ of host.toml: `workspace_url`, the kenn-forge address a browser opens, without a
 It is `[dispatch.forge] web_url`, else `[dispatch.forge] url` (`http://127.0.0.1:8091` without a
 host.toml). Set `web_url` to the tailscale serve address when you open the page from another
 machine; lighthouse itself keeps talking to the forge API on `url`. The page links the workspace id in
-a run row and in *Workspaces to clean up* to `<workspace_url>/terminal/<id>`, in a new tab. The other setting is `night`,
+a run row and in *Leftover workspaces* to `<workspace_url>/terminal/<id>`, in a new tab. The other setting is `night`,
 the night window from `[dispatch] night` as `HH:MM-HH:MM`. A `500` means the database could not be read.
 
 ## Telemetry data model
@@ -857,6 +894,11 @@ de statusmap. Repo, default branch en `paths.plans` komen uit de `lighthouse.tom
   de devcontainer mount de rest van `<state>` alleen-lezen. De collector leest beide zijbestanden.
   In een controller-run en met `LIGHTHOUSE_TELEMETRY_COLLECT=off` schrijft hij het zijbestand wel
   maar start hij geen collector.
+- **De hook `session-chain-check`** (SessionStart en PreToolUse op `Skill`, een basishook zonder
+  stand en zonder override) schrijft de ketenskill en de branch van een sessie als venster in een
+  zijbestand in `<state>`, zodat de telemetrie interactieve reviews en lanes kan onderscheiden
+  (zie [telemetry-bronnen](telemetry-bronnen.md)). In een controller-run schrijft hij in de eigen
+  runmap. De hook blokkeert nooit; een fout is een regel `COULD NOT CHECK` in de hooklog.
 - **`tick`** verzamelt de runs zelf, uit de ruwe transcriptbytes van de werkplek van de run
   (`workplace.RawTranscripts`): een open run hooguit eens per uur (het moment staat in
   `<state>/telemetry/last-collect`), een gesloten run elke tick tot zijn `setups`-rij na zijn
@@ -889,7 +931,7 @@ Na de oorzaken staat een sectie `Clocks`: de acht klokken van het issue (menseli
 menselijke ingrepen, menselijke verificatie, agenttijd, agentkosten en drie doorlooptijden), elk met
 waarde, status en reden. De klokken worden nooit opgeteld. Een klok zonder waarde is
 `not_measurable` of `not_applicable` met een reden, nooit 0. De opdracht slaat de klokken ook op in
-de lokale `lighthouse.db` (tabel `trajectory_clocks`); die tabel wordt niet gesynchroniseerd. Zie
+de lokale `lighthouse.db` (tabellen `trajectory_clocks` en `triage_estimates`); die tabellen worden niet gesynchroniseerd. Zie
 [de architectuur van de server](architecture/server.md).
 
 Exit: 0 uitvoer geprint | 1 een config-, forge- of databasefout, of `no trajectory for issue <N>`
@@ -969,6 +1011,81 @@ Hoe de collector `setups.prompt_hashes`, `setups.controller_settings` en `setup_
 bij *Inzet, kosten en tokens*, de herleiding van het traject van een reviewrecord in
 [`review-index.md`](review-index.md). De indeling van trajecten die nog geen experiment kennen blijft
 `standard`; `runs.assignment` volgt het traject.
+
+## OTel-collector en fan-out
+
+Claude Code en Codex sturen hun eigen telemetrie (tokens, kosten) als OTLP naar een endpoint. De
+bron `otel` van [telemetry collect](telemetry-bronnen.md#stap-3-otel-821) leest die telemetrie uit
+bestanden; de lokale OTel-collector (`otelcol-contrib`) schrijft ze. Hij heeft niets te maken met
+de `telemetry collect`-pas zelf. `lighthouse init` stelt hem voor, na de vraag over agentsview, en
+de vraag komt alleen als `host.toml` nog geen `[otel_collector]`-tabel heeft.
+
+**Wat hij doet.** De collector luistert op `127.0.0.1:4317` (gRPC) en `127.0.0.1:4318` (HTTP) en
+schrijft één bestand, `lighthouse-logs.jsonl` in `[telemetry] otel_dir` (bij het ja ontbreekt die
+sleutel? dan stelt init `<state>/otel` voor en zet hem in `host.toml`). Daarin komen alleen de
+logrecords die de ingest leest: `api_request` van Claude Code en `codex.sse_event` met
+`response.completed` van Codex. De ruis van Codex gaat eruit. Van elk record blijven alleen de
+attributen over die de ingest leest; metrics en spans bereiken het bestand nooit. `user.*` en
+`organization.id` verdwijnen dus uit het bestand van lighthouse. Faalt een filter- of
+stripstatement, dan valt de batch weg in plaats van ongestript door te gaan.
+
+**Fan-out.** Voor wie al een endpoint gebruikt (een eigen collector, een observability-dienst)
+verandert er niets in wat daar aankomt. De collector heeft naast de lighthouse-pijplijn een tweede
+pijplijn per signaal (logs, traces, metrics) die de stroom ongewijzigd doorstuurt, met alle
+attributen. Init leest het huidige `OTEL_EXPORTER_OTLP_ENDPOINT` uit `settings.json` en vraagt of
+het als `forward` moet dienen; met `--yes` wordt nooit doorgestuurd. Het staat dan in `host.toml`:
+
+```toml
+[otel_collector]
+enabled = true            # zonder deze sleutel telt een lege tabel als ja
+forward = "https://otel.example.invalid:4318"
+forward_protocol = "http" # of "grpc"; standaard http
+headers = ["Authorization"]   # alleen namen
+max_size_mb = 50          # standaard 50
+max_age_days = 7          # standaard 7
+```
+
+Een `forward` dat naar de eigen ontvanger van de collector wijst (lus), geen http(s)-URL is of
+gegevens (`user:wachtwoord@`), een query of een fragment bevat, wordt geweigerd; de foutmelding noemt de
+waarde niet. Zet een token in `headers`, niet in de URL. Een `enabled = false` legt het nee vast, zodat init niet opnieuw vraagt.
+
+**Headers.** `OTEL_EXPORTER_OTLP_HEADERS` bevat waarden die geheim kunnen zijn. Init neemt daarvan
+alleen de namen over in `headers`; de config verwijst per header naar de omgevingsvariabele
+`LIGHTHOUSE_OTEL_FORWARD_<NAAM>` (hoofdletters, `-` wordt `_`). Init toont per header welke
+variabele je zelf in `~/.config/lighthouse/otelcol.env` zet; het schrijft nooit een waarde. De unit
+laadt dat bestand (optioneel), want een systemd-dienst erft de omgeving van je shell niet.
+
+**Bestanden.** Naast `host.toml` schrijft init `~/.config/lighthouse/otelcol.yaml` (0600) en maakt
+het `otel_dir` aan (0700); de collector schrijft zijn bestanden met `UMask=0077`. Het bestand
+roteert alleen op `max_size_mb`; `max_age_days` is de bewaartijd van de hooguit drie oude bestanden en
+geen rotatietrigger. Elke `lighthouse init` (zonder `--upgrade`) genereert `otelcol.yaml` opnieuw uit
+`[otel_collector]` en `[telemetry] otel_dir`, zodat een aanpassing in `host.toml` (forward,
+`max_size_mb`, headers) de collector bereikt; herstart de unit daarna. Een ongewijzigde config blijft
+onaangeroerd.
+
+**Starten.** Met een draaiende `systemctl --user` schrijft init de unit
+`~/.config/systemd/user/lighthouse-otelcol.service` en toont het commando; het start niets zelf:
+
+```bash
+systemctl --user enable --now lighthouse-otelcol.service
+```
+
+Zonder systemd schrijft init geen unit en toont het `otelcol-contrib --config=<pad naar otelcol.yaml>`
+om zelf te starten. De binary moet op het `PATH` staan; `otelcol-contrib` is in `lighthouse.toml`
+gepind (`[pins.otelcol-contrib]`) en de unit verwijst naar het pad dat init vond. Init schrijft
+`settings.json` nooit: het toont de regel die je zelf onder `env` zet,
+`OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4318` (4317 bij gRPC). Zet bij een bestaand endpoint
+eerst `forward` en daarna pas die regel, anders ontvangt het oude endpoint niets meer.
+
+**Waarschuwing.** `lighthouse host-check` en de tick melden op stderr één regel als
+`[otel_collector]` aan staat en niets luistert op `127.0.0.1:4317`. Dat verandert geen exitcode en
+stopt geen run.
+
+**Grenzen.** Het bestand bevat alleen wat de ingest leest. Een host zonder collector, of met
+`enabled = false`, leest niets, ook niet via een ander pad dan `otel_dir`. `init --upgrade` vraagt
+niets en noteert alleen dat de tabel ontbreekt, of dat `lighthouse init` `otelcol.yaml` kan vernieuwen. De bewijzen (geen persoonsgegevens in het bestand,
+ongewijzigd forward, rechten, rotatie) staan in `internal/otelcollector/proof_test.go`; ze draaien
+met `LIGHTHOUSE_OTELCOL_BIN` op een host met de binary en worden anders overgeslagen.
 
 ## Send to a hub
 
@@ -1115,9 +1232,10 @@ decider = "agent"     # rule | agent | human
 decider = "human"     # rule | agent | human
 ```
 
-- **Points.** Only `workflow-push`, `workflow-merge`, `ci-rerun`, `question`, `resume`, `adopt` and `permission` can be set. Without an entry `workflow-push` is `agent`
+- **Points.** Only `workflow-push`, `workflow-merge`, `ci-rerun`, `question`, `resume`, `adopt`, `permission` and `design` can be set. Without an entry `workflow-push` is `agent`
   under `review = "enforce"` in `host.toml` and `human` otherwise, and `workflow-merge` is `rule`: the merge
-  as it is today. `question` is `human`, and `agent` needs `[dispatch.question_judge]` in `host.toml` (see [tick.md](tick.md#dispatchquestion_judge)); it lets a run's own recommendation answer a 🤖 Question. `resume` is `human` too, and `agent` needs the same `[dispatch.question_judge]`; it lets an agent continue the work after a 🤖 Investigated with `needs_session` (see [tick.md](tick.md#beslispunten)). `permission` is `human` too (and not enabled in lighthouse's own `lighthouse.toml`), and `agent` needs the same shared `[dispatch.question_judge]`; it lets an agent allow one tool on one path inside the run's worktree after a permission prompt, once per tool and path per session (see [tick.md](tick.md#beslispunten)). `decisions-change` is always `human`.
+  as it is today when no workflow lands differently from what was reviewed. At such a deviation the merge step of the pusher
+  starts a new review, and `rule` (or no entry) means `agent` under `review = "enforce"` and `human` otherwise; it needs git 2.38 or newer on the host (`git merge-tree --write-tree`), an older git is a failure with a second attempt (see [tick.md](tick.md#beslispunten)). `question` is `human`, and `agent` needs `[dispatch.question_judge]` in `host.toml` (see [tick.md](tick.md#dispatchquestion_judge)); it lets a run's own recommendation answer a 🤖 Question. `resume` is `human` too, and `agent` needs the same `[dispatch.question_judge]`; it lets an agent continue the work after a 🤖 Investigated with `needs_session` (see [tick.md](tick.md#beslispunten)). `permission` is `human` too (and not enabled in lighthouse's own `lighthouse.toml`), and `agent` needs the same shared `[dispatch.question_judge]`; it lets an agent allow one tool on one path inside the run's worktree after a permission prompt, once per tool and path per session (see [tick.md](tick.md#beslispunten)). `design` is `human` too, and `agent` needs `[dispatch.judges.design]` or the shared `[dispatch.question_judge]`; it lets an agent start a brainstorm run without a human for an issue at triage gate 4c or at a brainstorm Handoff, once per issue (see [tick.md](tick.md#beslispunten)). `decisions-change` is always `human`.
 - **`adopt`.** `[decisions.adopt]` takes `decider` (`agent` or `human`, default `human`) and `kinds`, the scheduled jobs whose candidates the agent may decide: `reflect` (lessons only) and `architecture-scan`. `agent` without `kinds` is a fault of the point. The judge comes from `[dispatch.judges.adopt]` in `host.toml`, else from `[dispatch.question_judge]`; the same fallback holds for `question` and `resume` (`[dispatch.judges.<point>]`, see [tick.md](tick.md#dispatchjudgespunt)). Lighthouse itself does not enable this point.
   ```toml
   [decisions.adopt]

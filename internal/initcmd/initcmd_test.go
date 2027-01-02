@@ -81,6 +81,11 @@ func run(t *testing.T, dir string, in string, mod func(*Options)) result {
 		TailscaleIP: func() (string, error) { return "", errors.New("no tailscale in tests") },
 		// No test touches the network or a local agentsview.
 		ProbeAgentsView: func(context.Context, string) (bool, error) { return false, nil },
+		// Nor the user settings or the state directory of the real home.
+		ReadUserEnv: func() (string, string, []string, error) { return "", "", nil, nil },
+		StateDir:    func() (string, error) { return filepath.Join(t.TempDir(), "dispatch"), nil },
+		// No test writes a unit into the real ~/.config/systemd or runs systemctl.
+		HasSystemd: func() bool { return false },
 	}
 	if mod != nil {
 		mod(&o)
@@ -1121,6 +1126,25 @@ func TestInitProposesRealShell(t *testing.T) {
 	}
 }
 
+// Classification: fails when the node pack stops installing the frontend-stack skill on the
+// default level (a first init picks light), so a new frontend never sees it.
+func TestInitProposesRealNode(t *testing.T) {
+	root := newRepo(t)
+	write(t, root, "package.json", "{\"name\": \"x\"}\n")
+	r := run(t, root, "", func(o *Options) { o.Yes = true; o.Packs = nil })
+	if r.code != 0 || !strings.HasPrefix(r.out, "Packages: core, node (found package.json)\n") {
+		t.Fatalf("rc %d\nout:\n%s\nerr:\n%s", r.code, r.out, r.err)
+	}
+	for _, f := range []string{
+		".claude/skills/lighthouse-frontend-stack/SKILL.md",
+		".agents/skills/lighthouse-frontend-stack/SKILL.md",
+	} {
+		if !exists(root, f) {
+			t.Fatalf("%s not installed on the default level", f)
+		}
+	}
+}
+
 func TestNewFileDiffHasNoPhantomLine(t *testing.T) {
 	root := newRepo(t)
 	r := run(t, root, "", yes)
@@ -1448,8 +1472,15 @@ func TestInitLeavesExistingHostTOML(t *testing.T) {
 	if r := run(t, root, "", all(yes, withTailscale("100.64.0.1"))); r.code != 0 {
 		t.Fatal(r.err)
 	}
-	if b, _ := os.ReadFile(host); string(b) != "[host]\nname = \"mine\"\n" {
+	// --yes also enables the collector (a table is added after what the user wrote).
+	if b, _ := os.ReadFile(host); !strings.HasPrefix(string(b), "[host]\nname = \"mine\"\n") || strings.Contains(string(b), "tailscale_ip") {
 		t.Fatalf("host.toml = %q", b)
+	}
+	b, _ := os.ReadFile(host)
+	for _, want := range []string{"[otel_collector]", "otel_dir = "} {
+		if !strings.Contains(string(b), want) {
+			t.Errorf("Run with --yes did not offer the collector: host.toml lacks %q:\n%s", want, b)
+		}
 	}
 }
 
@@ -1588,6 +1619,100 @@ func TestWarnsIgnoredByGitignore(t *testing.T) {
 	}
 	if n := strings.Count(r.err, "ignored by git"); n != 1 {
 		t.Fatalf("want one line per rule, got %d: %q", n, r.err)
+	}
+}
+
+// adviceLines extracts the backticked gitignore lines of the directory advice in a warning.
+func adviceLines(t *testing.T, stderr string) []string {
+	t.Helper()
+	_, advice, ok := strings.Cut(stderr, "add these lines after it, in this order: ")
+	if !ok {
+		t.Fatalf("no advice in %q", stderr)
+	}
+	advice, _, _ = strings.Cut(advice, "; then")
+	var lines []string
+	for _, f := range strings.Split(advice, "`") {
+		if f = strings.TrimSpace(f); f != "" {
+			lines = append(lines, f)
+		}
+	}
+	return lines
+}
+
+// appendGitignore adds lines to the .gitignore of root.
+func appendGitignore(t *testing.T, root string, lines []string) {
+	t.Helper()
+	gi, err := os.ReadFile(filepath.Join(root, ".gitignore"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	write(t, root, ".gitignore", string(gi)+strings.Join(lines, "\n")+"\n")
+}
+
+// filesUnder lists the files below dir of root, slash-separated and relative to root.
+func filesUnder(t *testing.T, root, dir string) []string {
+	t.Helper()
+	var files []string
+	err := filepath.WalkDir(filepath.Join(root, dir), func(p string, d fs.DirEntry, err error) error {
+		if err == nil && !d.IsDir() {
+			rel, _ := filepath.Rel(root, p)
+			files = append(files, filepath.ToSlash(rel))
+		}
+		return err
+	})
+	if err != nil || len(files) == 0 {
+		t.Fatalf("walk: %v, files %v", err, files)
+	}
+	return files
+}
+
+// assertNotIgnored fails unless `git check-ignore -q` exits 1 (not ignored) for path. `-v` would still
+// print the `!` line that re-includes a file by name, with exit 0.
+func assertNotIgnored(t *testing.T, root, path string) {
+	t.Helper()
+	out, err := exec.Command("git", "-C", root, "check-ignore", "-q", "--no-index", path).CombinedOutput()
+	var ee *exec.ExitError
+	if !errors.As(err, &ee) || ee.ExitCode() != 1 {
+		t.Errorf("%s still ignored: %q (%v)", path, out, err)
+	}
+}
+
+// The advice for an ignored directory must work in real git: after the lines it names, `git
+// check-ignore` stays silent for every file init installed below it (#1291). A bare `!` line
+// for a file below an ignored directory does not work, so the advice re-includes level by level.
+func TestWarnIgnoredAdviceSilencesCheckIgnore(t *testing.T) {
+	for _, rule := range []string{".claude/", "/.claude/", ".claude", "/.claude"} {
+		t.Run(rule, func(t *testing.T) {
+			root := newRepo(t)
+			write(t, root, ".gitignore", rule+"\n")
+			r := run(t, root, "", yes)
+			if r.code != 0 {
+				t.Fatalf("rc %d: %q", r.code, r.err)
+			}
+			lines := adviceLines(t, r.err)
+			if len(lines) < 3 {
+				t.Fatalf("advice too short: %v", lines)
+			}
+			appendGitignore(t, root, lines)
+			for _, f := range filesUnder(t, root, ".claude") {
+				assertNotIgnored(t, root, f)
+			}
+		})
+	}
+}
+
+// A pattern the directory advice does not cover (`!` rules are not re-included below it) keeps the
+// generic text and names replacing the pattern itself.
+func TestWarnIgnoredGlobPatternAdvisesReplacingIt(t *testing.T) {
+	for _, pattern := range []string{".claude/**", ".claud?/", ".claud[e]/"} {
+		t.Run(pattern, func(t *testing.T) {
+			root := newRepo(t)
+			write(t, root, ".gitignore", pattern+"\n")
+			r := run(t, root, "", yes)
+			if r.code != 0 || strings.Contains(r.err, "in this order") || !strings.Contains(r.err, "replace the pattern itself") {
+				t.Fatalf("rc %d err %q", r.code, r.err)
+			}
+		})
 	}
 }
 

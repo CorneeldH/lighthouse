@@ -196,6 +196,7 @@ type Server struct {
 	srv    *httptest.Server
 	mu     sync.Mutex
 	counts map[string]int
+	total  int
 	notMod map[string]int
 	gql    int
 }
@@ -271,6 +272,13 @@ func (s *Server) Count(key string) int {
 	return s.counts[key]
 }
 
+// Total returns how many requests of any route the server received.
+func (s *Server) Total() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.total
+}
+
 // NotModified returns how many GET requests to key (a path, as Count takes it) were answered
 // 304 because their If-None-Match matched the ETag of the body.
 func (s *Server) NotModified(key string) int {
@@ -332,6 +340,9 @@ func (s *Server) inc(key string) {
 func (s *Server) record(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		s.inc(r.URL.Path)
+		s.mu.Lock()
+		s.total++
+		s.mu.Unlock()
 		if !strings.HasPrefix(r.Header.Get("Authorization"), "Bearer ") {
 			writeJSON(w, http.StatusUnauthorized, map[string]any{"message": "Requires authentication"})
 			return

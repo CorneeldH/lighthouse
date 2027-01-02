@@ -87,6 +87,8 @@ function route(url: URL, { issues, milestones = [] }: Content): unknown {
       .filter((issue) => milestone === null || String(issue.milestone) === milestone)
       .map((issue) => issueItem(issue, milestones))
   }
+  // The one author of the comments has write access, so a wait marker of his counts.
+  if (path === '/repos/test/repo/collaborators/maintainer/permission') return { role_name: 'write' }
   if (path === '/repos/test/repo/milestones') return milestones.map((m) => milestoneItem(m, 'open'))
   const blocked = BLOCKED_BY_PATH.exec(path)
   const blockedIssue = blocked && issues.find((it) => it.number === Number(blocked[1]))
@@ -105,6 +107,7 @@ function route(url: URL, { issues, milestones = [] }: Content): unknown {
     created_at: createdAt(issue.number, i),
     html_url: `${issueURL(issue.number)}#issuecomment-${issue.number}0${i + 1}`,
     reactions: { rocket: 0 },
+    user: { login: 'maintainer' },
   }))
 }
 

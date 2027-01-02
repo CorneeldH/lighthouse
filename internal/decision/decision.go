@@ -31,6 +31,7 @@ const (
 	PointResume          = "resume"
 	PointAdopt           = "adopt"
 	PointPermission      = "permission"
+	PointDesign          = "design"
 )
 
 // The two answers every point has.
@@ -66,8 +67,13 @@ const (
 	AnswerAllow = "allow"
 )
 
+// The answers of the design point.
+const (
+	AnswerHeadless = "headless"
+)
+
 // AnswerHuman is the answer that leaves a Question to the human, at ci-rerun, question, resume,
-// adopt and permission.
+// adopt, permission and design.
 const (
 	AnswerHuman = "human"
 )
@@ -83,6 +89,7 @@ const (
 	ObjectInvestigated
 	ObjectCandidate
 	ObjectPermission
+	ObjectIssue
 )
 
 // Answer is one answer of a point; Executes is true when the route carries the action out.
@@ -114,6 +121,7 @@ type Decision struct {
 	Request string      `json:"request,omitempty"` // URL of the Question; comment only
 	Advice  string      `json:"advice,omitempty"`  // "yes", "no" or ""; row only
 	Session string      `json:"session,omitempty"` // session of the run that owned the PR; row only (decisions-change)
+	Base    string      `json:"base,omitempty"`    // M of the Question; row only (workflow merge)
 	Round   string      `json:"round,omitempty"`   // id of the scheduled round the decision fell in; row only (adopt)
 	// Question is the URL (or id) of the 🤖 Question the question point decided, and Option the
 	// adopted options of its sub-questions on one line ("<n>. <option> | ..."); comment only.
@@ -167,6 +175,11 @@ func Points() []Point {
 		{
 			Name: PointPermission, Question: "decision_question_permission", Object: ObjectPermission,
 			Answers: []Answer{{ID: AnswerAllow, Executes: true}, {ID: AnswerHuman}},
+			Allowed: []DeciderKind{KindAgent, KindHuman}, Default: KindHuman, Settable: true,
+		},
+		{
+			Name: PointDesign, Question: "decision_question_design", Object: ObjectIssue,
+			Answers: []Answer{{ID: AnswerHeadless, Executes: true}, {ID: AnswerHuman}},
 			Allowed: []DeciderKind{KindAgent, KindHuman}, Default: KindHuman, Settable: true,
 		},
 	}

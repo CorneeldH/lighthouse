@@ -172,6 +172,7 @@
                 "internal/cli/reviewindex.go",
                 "internal/cli/roborev.go",
                 "internal/cli/scheduled.go",
+                "internal/cli/sensitive_refs.go",
                 "internal/cli/worktreeaudit.go",
                 "internal/evidence/publish.go",
                 "internal/evidence/uirow.go",
@@ -619,6 +620,30 @@
                 "internal/direction/refs.go",
                 "internal/initcmd/direction.go",
                 "internal/initcmd/uninstall.go"
+              ]
+            },
+            {
+              "key": "paths.taste_strategy",
+              "level": "advanced",
+              "required": "no",
+              "about": "The file with the strategy of the taste column, in the shape of the strategy. Never seeded; `lighthouse direction check` checks its headings and IDs when the key is set.",
+              "example": "docs/taste-strategy.md",
+              "readers": [
+                "internal/repoconfig/repoconfig.go",
+                "internal/direction/direction.go",
+                "internal/initcmd/direction.go"
+              ]
+            },
+            {
+              "key": "paths.context_strategy",
+              "level": "advanced",
+              "required": "no",
+              "about": "The file with the strategy of the context column, in the shape of the strategy. Never seeded; `lighthouse direction check` checks its headings and IDs when the key is set.",
+              "example": "docs/context-strategy.md",
+              "readers": [
+                "internal/repoconfig/repoconfig.go",
+                "internal/direction/direction.go",
+                "internal/initcmd/direction.go"
               ]
             },
             {
@@ -1295,6 +1320,50 @@
           ]
         },
         {
+          "table": "sensitive_refs",
+          "title": "Sensitive references",
+          "about": "Read by `lighthouse sensitive-refs check`: which tracked files it scans for the patterns of `.sensitive-refs.toml` and the names of the list of this repo.",
+          "keys": [
+            {
+              "key": "sensitive_refs.paths",
+              "level": "advanced",
+              "required": "no",
+              "default": [
+                "."
+              ],
+              "about": "The paths whose tracked files `sensitive-refs check` scans.",
+              "readers": [
+                "internal/cli/sensitive_refs.go"
+              ]
+            }
+          ]
+        },
+        {
+          "table": "merge",
+          "title": "Merge order",
+          "about": "Read by `lighthouse tick`: paths whose files must stay in order, so the tick merges a PR that touches one only when its branch has what the default branch gained there.",
+          "keys": [
+            {
+              "key": "merge.ordered_paths",
+              "level": "advanced",
+              "required": "no",
+              "about": "The repo-relative paths (a folder or a file) whose files carry a sequence, such as database migrations. A green PR that touches one while the default branch gained a file there that the branch lacks does not merge: it gets a fix-pr run. Of several such PRs one merges per tick. Empty turns it off.",
+              "example": [
+                "internal/store/migrations/"
+              ],
+              "readers": [
+                "internal/cli/order_paths.go",
+                "internal/cli/tick.go",
+                "internal/dispatch/decide.go",
+                "internal/dispatch/decide_scheduled_finish.go",
+                "internal/forge/board.go",
+                "internal/repoconfig/repoconfig.go",
+                "pack/core/skills/fix-pr"
+              ]
+            }
+          ]
+        },
+        {
           "table": "init",
           "title": "Init",
           "about": "What `lighthouse init` seeds besides the pack files.",
@@ -1371,6 +1440,7 @@
               "default": ".claude/worktrees",
               "about": "The folder the worktrees live in: relative to the main checkout, or absolute.",
               "readers": [
+                "internal/cli/sensitive_refs_guard.go",
                 "internal/cli/telemetry_collect.go",
                 "internal/coconut/build.go",
                 "internal/hooks/hooks.go",
@@ -1658,16 +1728,6 @@
               "required": "no",
               "about": "The minimum MemAvailable in GiB before the test gate starts a run.",
               "example": 6,
-              "readers": [
-                "internal/commitgate/gate.go"
-              ]
-            },
-            {
-              "key": "host.gate_min_swap_free_gb",
-              "level": "advanced",
-              "required": "no",
-              "about": "The minimum SwapFree in GiB before the test gate starts a run.",
-              "example": 4,
               "readers": [
                 "internal/commitgate/gate.go"
               ]

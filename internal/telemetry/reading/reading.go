@@ -45,6 +45,7 @@ type Message struct {
 	Tokens    telemetry.Tokens
 	Sidechain bool
 	Cost      *float64 // cost the harness itself reports; nil when it reports none
+	ChainPart string   // chain part the message ran in; "" outside a chain part or unknown
 }
 
 // Reading is the parsed content of one session's source. Harness names the

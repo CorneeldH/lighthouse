@@ -35,8 +35,9 @@ De records staan in `scores`:
 | `pr` | PR-nummer, decimaal, binnen `repo` | alleen de vorm |
 | `finding` | `findings.id`, decimaal | rij bestaat, traject heeft dezelfde `repo` |
 | `period` | kalendermaand `YYYY-MM` | alleen de vorm |
+| `question` | vrije tekst van de producent; geschreven wordt alleen `c:<commentID>:<j>`, de deelvraag `j` van een 🤖 Vraag-comment (#877) | alleen niet leeg |
 
-Er is geen FK op het onderwerp: één vorm voor zeven soorten kan dat niet. Afspraak, door schema noch schrijver afgedwongen: een naam onder `period` hoort dimensie `none` te hebben, want de maand staat al in `subject_id`.
+Er is geen FK op het onderwerp: één vorm voor acht soorten kan dat niet. Afspraak, door schema noch schrijver afgedwongen: een naam onder `period` hoort dimensie `none` te hebben, want de maand staat al in `subject_id`.
 
 ## Beoordelaarssoorten
 
@@ -63,6 +64,19 @@ Regels voor wijzigen, omdat oude records geldig moeten blijven:
 - Ze verwijdert of vernauwt niets waarvoor records bestaan. Een naam met records verwijderen weigert de FK.
 - Een andere betekenis krijgt een nieuwe naam.
 - Een CHECK verruimen (een nieuwe `subject_kind` of `data_type`) vraagt een tabelherbouw. De lijst van `subject_kind` staat in `scores` en in `score_config_subjects`, en `score_configs` is ouder van een FK. Volg daarvoor het recept van `0020_runs_investigate.sql` (`PRAGMA defer_foreign_keys = ON`), niet dat van 0008.
+
+## De scores `question.recommendation` en `question.answer` (#877)
+
+Per beantwoorde deelvraag van een 🤖 Vraag twee records, onderwerpsoort `question` (het id van de deelvraag) en als verplichte dimensie de soort vraag (`technical`, `interaction` of `model`, zie [soort vraag](woordenlijst.md)). `0045_question_scores.sql` registreert beide als `categorical`. `question.recommendation` heeft beoordelaar `AGENT` (wat de agent aanbeval), `question.answer` beoordelaar `HUMAN` (wat de mens koos).
+
+**Labels.** `a` tot en met `f` is de letter van de gekozen of aanbevolen optie. `own_text` is een antwoord dat de mens zelf typte. `none` bij `question.recommendation` is een vraag zonder aanbeveling. `no_answer` is geregistreerd, maar geen schrijver schrijft het: een deelvraag zonder antwoord krijgt geen record, en een aanbeveling die geen optie `a` tot `f` is ook niet.
+
+**Wie schrijft.**
+
+- De dispatcher, doorlopend: bij een antwoord van een mens op een Vraag met een `kind:`-kop (`internal/dispatch/apply_question_score.go`, via het hervatpad). De dimensie is de soort uit de kop; een `mixed` of ontbrekende kop schrijft niets.
+- `lighthouse questions measure --write-scores`, historisch: alleen controllervragen van deze repo, nooit vragen uit transcripts. De dimensie is de soort van de classifier. Dit pad ziet elke comment zonder 🤖 onder de Vraag als antwoord van de mens, terwijl de dispatcher alleen auteurs uit `answer_permissions` vertrouwt.
+
+Beide schrijven met bron `lighthouse` en `source_id` `<repo>:c:<commentID>:<j>:<score>`, dus een deelvraag wordt nooit dubbel geschreven. Wie eerst schrijft, legt de dimensie vast: de unieke sleutel is `(source, source_id)` en de dimensie zit er niet in, dus de dispatcher gebruikt de soort uit de kop en de batch die van de classifier, en een latere schrijf met een andere soort doet niets.
 
 ## Besluit over #385 en #620
 
@@ -155,3 +169,20 @@ record ernaast. Een lezer neemt het numerieke record als het er is. De `source_i
 een numeriek record; een traject dat niet te meten was, wordt elke run opnieuw gemeten en schrijft alleen een nieuw label als het
 label verandert. Een traject zonder gemergede PR binnen `--since` staat niet in de lijst. `--dry-run` schrijft
 niets en opent de database alleen-lezen. Een mislukte meting van één traject geeft exitcode 1 en stopt de rest niet.
+
+## De scores `agentsview.*` (#832)
+
+De agentsview-pas van `lighthouse telemetry collect` schrijft per sessie twee namen (`0048_agentsview_scores.sql` registreert ze), onderwerpsoort `session`, beoordelaar `CODE`, bron `agentsview`:
+
+- `agentsview.health_grade` (categorisch, dimensie `none`): het gezondheidscijfer `A` tot en met `F`.
+- `agentsview.friction` (numeriek, vast een record per dimensie, in deze volgorde): `tool_failure`, `tool_retry`, `edit_churn`, `compaction`, `mid_task_compaction` en `failure_streak`.
+
+De waarden komen uit `DbSession` van `GET /api/v1/sessions`; de pas pint `api_version` 57 (`MinAPIVersion`) en alle negen velden bestaan daar (nagelopen in agentsview v0.51.0). De `source_id` is `<repo>:<sessie>:<naam>:<dimensie>`; bij het cijfer is de dimensie leeg, dus die `source_id` eindigt op `:`.
+
+Een sessie krijgt scores als ze gesloten is, haar signalen niet meer wachten (`pending`) en het cijfer bekend is, en alleen als ze een `sessions`-rij in de repo heeft, want het onderwerp moet bestaan. Dat geldt ook voor een sessie waarvan OTel het gebruik beheert: de pas haalt haar berichten niet op, maar de signalen komen uit de lijst, en de rij die OTel schreef is het onderwerp. Schrijven is eenmalig per sessie: berekent agentsview later anders, dan blijft het eerste record staan (idempotent op `(source, source_id)`).
+
+Het cijfer en de tellingen zijn een heuristiek van agentsview, geen grondwaarheid en geen meting van lighthouse; de UI toont ze met die herkomst ([telemetry-ui.md](telemetry-ui.md)). Zonder `[agentsview]` in `host.toml` of met `off` schrijft de pas niets en blijft de statusregel `agentsview: not_configured`. De samenvatting is `agentsview: N scores`.
+
+Bekende grens: met `--since-last` is het venster `CheckedAt` min een uur. Een sessie waarvan de signalen pas meer dan ongeveer een uur na haar laatste activiteit klaar zijn, kan daardoor nooit gescoord worden. Dat is aanvaard.
+
+De fixture van de client (`internal/agentsview/testdata/sessions_signals.json`) volgt het schema maar is synthetisch; een echte agentsview-instantie is niet getoetst (niet te meten op deze host). Levert de API de velden ooit niet meer, dan is de terugval de MCP-tool `get_quality_signals` (1a), nooit het uitlezen van de SQLite van agentsview.

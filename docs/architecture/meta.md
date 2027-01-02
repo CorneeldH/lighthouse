@@ -35,6 +35,8 @@ paths:
     summary: The installed copy of the pack/node complexity workflow, running on this repo.
   - path: ci/
     summary: The shell and text checks CI runs next to the Go domains (literal lists, no-python, platform tests, tagging).
+  - path: ci/guide-init.sh
+    summary: "The init steps of the agent install guide, run by `guide-init.yml` (see [product](product.md)) on Linux and in Git Bash on Windows."
   - path: docs/developer/
     summary: "Docs for who works on lighthouse: labels, direction, area docs and the process report."
     affects: false
@@ -71,6 +73,7 @@ paths:
 | [.github/workflows/lighthouse-go-complexity.yml](../../.github/workflows/lighthouse-go-complexity.yml) | The installed copy of the pack/go complexity workflow, running on this repo. |
 | [.github/workflows/lighthouse-node-complexity.yml](../../.github/workflows/lighthouse-node-complexity.yml) | The installed copy of the pack/node complexity workflow, running on this repo. |
 | [ci/](../../ci) | The shell and text checks CI runs next to the Go domains (literal lists, no-python, platform tests, tagging). |
+| [ci/guide-init.sh](../../ci/guide-init.sh) | The init steps of the agent install guide, run by `guide-init.yml` (see [product](product.md)) on Linux and in Git Bash on Windows. |
 | [docs/developer/](../developer) | Docs for who works on lighthouse: labels, direction, area docs and the process report. |
 | [changelog.d/](../../changelog.d) | One changelog fragment per PR, assembled into the release notes. |
 
@@ -99,26 +102,23 @@ SHA. A manual merge by a person bypasses it.
 ## Main flows
 
 - **CI per domain.** `ci/domains` sorts the changed paths of a PR into the domains web,
-  pack-python and go; `.github/workflows/ci.yml` starts only the jobs of the touched domains.
+  pack-python and go; `.github/workflows/ci.yml` starts only the jobs of the touched domains. `web/package.json` also starts go, so a bump of a pin shared with the ESLint measurement set is red until `internal/complexity/eslint/measure/` follows (`internal/complexity/nodeinstall_test.go:TestMeasureSetPinsMatchWeb`).
 - **Changelog and release notes.** Every PR adds a fragment to `changelog.d/`; `ci/changelog`
   checks that, assembles the notes and drives the release train.
 - **Literal lists.** `ci/literal-grep.sh` refuses a literal from `ci/literal-denylist.txt`
   (such as the owner name) in `pack/`; `ci/literal-allowlist.txt` lets through one exact line
   per entry, `<path>:<line text>`. A pack skill that links an absolute docs URL, such as the
   ratchet doc `docs/python-quality.md` in `python-standard`, needs its line there.
-- **Next paragraph.** Every blocking `hook.Block` message ends in a `Next:` paragraph, kept by two
-  tests: `internal/hook/nextparagraph_test.go:TestBlockMessagesEndInNext` reads the source
+- **Next paragraph.** Every blocking `hook.Block` message ends in a `Next:` paragraph, kept by two tests: `internal/hook/nextparagraph_test.go:TestBlockMessagesEndInNext` reads the source
   statically, and `internal/canary/next_test.go:TestEveryBlockingCanaryEndsInNext` (build tag
   `canary`) checks the real message of each blocking canary case.
-- **Loop map.** `ci/loop_roadmap` checks that the roadmap layer of the loop map
-  (`docs/site/data/loop.json`) matches the issues labelled `loop`.
-- **Pins.** `internal/pins` measures each `[pins.*]` upstream and locally; `internal/pins/lane`
-  writes what the weekly lane asks for: a draft PR for a behind skill, file, plugin or tool; an issue
+- **Loop map.** `ci/loop_roadmap` checks that the roadmap layer of the loop map (`docs/site/data/loop.json`) matches the issues labelled `loop`. In PR mode a PR delivers an issue when it closes it with `Closes`, or when it writes `Refs #n` with an `### Evidence #n` table that covers every acceptance criterion of the open issue; a table that covers fewer criteria (or a criterion count that cannot be read: then it counts as delivering) leaves the planned item alone, see `docs/developer/labels.md`.
+- **Pins.** `internal/pins` measures each `[pins.*]` upstream and locally; `internal/pins/lane` writes what the weekly lane asks for: a draft PR for a behind skill, file, plugin or tool; an issue
   for a conflict or an error; a third track: one check issue per PR of an `integration_check` pin.
-- **Pinned files.** `internal/repopins` is a test-only package that pins workflows, instruction files, pack sources and docs of this repo against each other.
+- **Pinned files.** `internal/repopins` is a test-only package that pins workflows, instruction files, pack sources and docs of this repo against each other. `ci/guide-init.sh`, run by `guide-init.yml` (listed in [product](product.md)), walks the init steps of the agent install guide in a repo that ignores `.claude/` and requires `git check-ignore` to stay silent after the advice.
 - **Architecture docs.** `internal/architecture` generates the blocks of these docs and
   checks the docs against the code (`lighthouse architecture generate` and `check`). It works in every repo: Go packages only with a tracked `go.mod`, areas from the `*.md` of this folder without `[paths] areas`; `factory.md` and the retired planning map count only in the lighthouse repo (package `cmd/lighthouse`).
-- **Test support.** `internal/stubbin` writes fake executables for the PATH of a test, `internal/testpath` gives absolute paths and home directories that behave the same on every platform, and `e2e` (build tag `e2e`) proves the built binary end to end.
+- **Test support.** `internal/stubbin` writes fake executables for the PATH of a test, `internal/testpath` gives absolute paths and home directories that behave the same on every platform and keeps the scratchpad directory of a test out of the real home (`RunWithTempCache`, `IsolateCache`), and `e2e` (build tag `e2e`) proves the built binary end to end.
 - **Measuring the skills.** `internal/kpi` measures `start-issue` and `fix-pr` from the session
   transcripts; `kpi` builds the table, `cli` writes it with `writeJSON`, `Table.MarshalJSON` keeps key order. `internal/coconut` builds on it for `coconut-audit` (`kpi.SkillLoads` counts the skill loads; the audit itself is described in [product.md](product.md)).
 - **Work files and living docs.** A spec or plan is a work file in `.lighthouse/work/{specs,plans}/`
@@ -152,10 +152,8 @@ SHA. A manual merge by a person bypasses it.
   (`internal/repopins/workflows_test.go:TestCIDomainJobsWaitForChanges`), CI has no paths filter
   (`TestCINoPathsFilter`), every `go test` but the PR step of `go-test` keeps the gate flags
   (`TestEveryCIGoTestHasGateFlags`, `TestCIPRGoTestRunsWithoutRace`) and every `uses:` is pinned to a SHA (`TestEveryWorkflowPinsActionsBySHA`).
-- The three Go programs of `ci/` share one exit contract: 0 ok, 1 verdict, 2 `COULD NOT CHECK`
-  (a failed read, a missing or unparsable input, a failed `gh`) or a usage error. `go run` turns
-  every nonzero exit into 1, so a workflow cannot tell 1 from 2,
-  `ci/loop_roadmap/main_test.go:TestRunMissingMapIsCouldNotCheck`.
+- The three Go programs of `ci/` share one exit contract: 0 ok, 1 verdict, 2 `COULD NOT CHECK` (a failed read, a missing or unparsable input, a failed `gh`) or a usage error. `go run` turns every nonzero exit into 1, so a workflow cannot tell 1 from 2, `ci/loop_roadmap/main_test.go:TestRunMissingMapIsCouldNotCheck`.
+- `internal/sensitiverefs` runs in the `secret-scan` job of `ci.yml` (with `-race`) and in `ci/platform-tests.sh`, `internal/repopins/workflows_test.go:TestCISecretScanJobRunsEveryGitleaksTestPackage`.
 - `pack-python` is the only domain that runs pytest. A network failure of a tool (curl, uv, go)
   becomes a skip there and every other failure stays red, `tests/pack/python/test_network.py`.
 - The Go tests of `go-test`, `go-race`, `secret-scan` and `go-e2e` run in CI under a hostile
@@ -183,6 +181,9 @@ SHA. A manual merge by a person bypasses it.
   developer's own state turns the test red on one host and green on another,
   `e2e/cleanenv_test.go:TestCleanEnvDropsCodexHome`. A hook test runs the command that
   `init` registers in `.claude/settings.json`, not the script path,
+  `e2e/registrations_test.go:TestHookRegistrations`.
+- `TestHookRegistrations` pins per registration its `timeout` and its `onFailure` field, and a registration outside the table must
+  carry no `onFailure`; a hook that gains or loses `"block"` by accident turns it red,
   `e2e/registrations_test.go:TestHookRegistrations`.
 - A missing tool in CI is never a silent skip: `needTool` (`e2e/hookkit_test.go`) fails when `CI`
   is set (no test yet).

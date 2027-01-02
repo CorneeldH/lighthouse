@@ -102,6 +102,9 @@ type Env struct {
 	// JudgeAdopt judges whether a candidate of a scheduled job's decision issue becomes an issue
 	// (KindAdoptDecide); nil, an error or an unknown answer is human.
 	JudgeAdopt func(ctx context.Context, in AdoptInput) (AdoptVerdict, error)
+	// JudgeDesign judges whether a brainstorm run may work out an issue's design without a human;
+	// nil, an error or an unknown answer is human.
+	JudgeDesign func(ctx context.Context, in DesignInput) (DesignVerdict, error)
 	// WorkPaths are paths.specs and paths.plans of a repo: a start whose handoff names a file
 	// under them puts it back from its chain in the issue (EnsureWorkFile). nil is no such check.
 	WorkPaths func(repo string) WorkPaths
@@ -323,9 +326,8 @@ func (ap applier) applyReturn(ctx context.Context, a Action, res *Result) error 
 		return err
 	}
 	ap.shadowOf(ctx, a, a.Decision, 0)
-	body := protocol.RenderReturned(reasonText(a), a.SessionID, a.TranscriptURL,
-		RenderDetail(a.Detail, ap.gitStand(ctx, a), a.RunReturn, a.Language), a.Language, a.TranscriptNone)
-	if _, err := ap.env.Forge(a.Repo).CreateComment(ctx, a.Issue, body); err != nil {
+	a, err := ap.postReturned(ctx, a)
+	if err != nil {
 		return fmt.Errorf("post: %w", err)
 	}
 	if !a.AwaitInvestigation {
@@ -341,6 +343,65 @@ func (ap applier) applyReturn(ctx context.Context, a Action, res *Result) error 
 	}
 	return ap.closeRun(ctx, a.RunID, runs.Returned, reasonText(a))
 }
+
+// postReturned posts the 🤖 Returned of a, with its transcript URL exempt from the pattern check
+// of the forge guard, and returns the action as posted. When the guard refuses it, it posts once
+// more with only the fixed fields (reason, session, transcript) and without the detail, whose last
+// text and last tool may hold a home path or a name. When that is refused too, it posts a third and
+// last time with only the fixed reason reason_sensitive_refs and the session: no argument (a merge
+// error, a post error) and no transcript link, which may each hold a name (the names are checked
+// also on an exempt line). The run then closes on that reason instead of being planned again on
+// every tick (#1170). A refusal of that last body, fixed words and a session id, is the error, and
+// the run stays open: the check cannot run (the list is not readable), and the next tick that has
+// the list again posts it.
+func (ap applier) postReturned(ctx context.Context, a Action) (Action, error) {
+	if a.TranscriptURL != "" {
+		ctx = forge.WithGuardExempt(ctx, a.TranscriptURL)
+	}
+	detail := RenderDetail(a.Detail, ap.gitStand(ctx, a), a.RunReturn, a.Language)
+	body := protocol.RenderReturned(reasonText(a), a.SessionID, a.TranscriptURL, detail, a.Language, a.TranscriptNone)
+	poster := ap.env.Forge(a.Repo)
+	_, err := poster.CreateComment(ctx, a.Issue, body)
+	refused := refusal(err)
+	if refused == nil {
+		return a, err
+	}
+	if bare := renderBareReturned(a); bare != body {
+		ap.logf("%s#%d: Returned refused by the sensitive-reference check (%s); one more attempt without its detail",
+			a.Repo, a.Issue, oneLineDetail(refused))
+		body = bare
+		_, err = poster.CreateComment(ctx, a.Issue, bare)
+		if refused = refusal(err); refused == nil {
+			return a, err
+		}
+	}
+	fixed := a
+	fixed.Reason, fixed.ReasonArg, fixed.TranscriptURL, fixed.TranscriptNone = reasonSensitiveRefs, "", "", false
+	last := renderBareReturned(fixed)
+	if last == body {
+		return a, err
+	}
+	ap.logf("%s#%d: Returned refused again (%s); last attempt with the fixed reason only", a.Repo, a.Issue, oneLineDetail(refused))
+	_, err = poster.CreateComment(ctx, a.Issue, last)
+	return fixed, err
+}
+
+// renderBareReturned is the 🤖 Returned of a with only its fixed fields: no detail.
+func renderBareReturned(a Action) string {
+	return protocol.RenderReturned(reasonText(a), a.SessionID, a.TranscriptURL, "", a.Language, a.TranscriptNone)
+}
+
+// refusal is the RefusedError in err, nil when err is none.
+func refusal(err error) *forge.RefusedError {
+	var refused *forge.RefusedError
+	if errors.As(err, &refused) {
+		return refused
+	}
+	return nil
+}
+
+// oneLineDetail is the field:line: kind lines of a refusal on one line.
+func oneLineDetail(e *forge.RefusedError) string { return strings.ReplaceAll(e.Detail, "\n", "; ") }
 
 func (ap applier) applyHandsQuestion(ctx context.Context, a Action) error {
 	// The Question first, then the stop of the session, then the run: as for a Returned, a failed
@@ -470,19 +531,21 @@ func (ap applier) setStatus(ctx context.Context, a Action, status string) error 
 	return nil
 }
 
-// hold parks issue a.Issue after its 🤖 Parked: the blocked_issue label, then the board status
-// To do. The run and its workplace stay; the tick unparks the issue once no blocker is active.
+// hold parks issue a.Issue after its 🤖 Parked: the blocked_issue label, nothing else. The board
+// status stays as it is (Controller), so the item keeps its place; the run and its workplace
+// stay too, and the tick unparks the issue once no blocker is active.
 func (ap applier) hold(ctx context.Context, a Action) error {
 	if _, err := issuestate.Apply(ctx, ap.env.Forge(a.Repo), a.Issue, "blocked_issue", ap.env.Labels(a.Repo)); err != nil {
 		return fmt.Errorf("label: %w", err)
 	}
-	return ap.setStatus(ctx, a, issuestate.ToDo)
+	return nil
 }
 
 // unpark takes the blocked_issue label off issue a.Issue when it is there (the unblock lane may
 // have taken it off already), puts back the needs_action a block saved (issuestate.Restore),
-// then moves the item to Controller, where the next tick resumes its last Handoff. When the
-// restore put needs_action back the item goes to To do instead: the human acts first. The label
+// then moves the item to Controller, where the next tick resumes its last Handoff; a Kept item
+// stands on Controller already and keeps its status. When the restore put needs_action back the
+// item goes to To do instead: the human acts first. The label
 // goes first: a failed board change leaves a To do item without the label, which the tick
 // unparks again. A failed restore is a log line, never a failed unpark.
 func (ap applier) unpark(ctx context.Context, a Action) error {
@@ -497,6 +560,9 @@ func (ap applier) unpark(ctx context.Context, a Action) error {
 	}
 	if restored {
 		return ap.setStatus(ctx, a, issuestate.ToDo)
+	}
+	if a.Kept {
+		return nil
 	}
 	return ap.setStatus(ctx, a, statusController)
 }
@@ -885,6 +951,7 @@ func rowTrigger(trigger string) string {
 // of earlier runs. done means start ends with err.
 func (ap applier) afterClaim(ctx context.Context, a Action, p startPrep, c startClaim) (done bool, err error) {
 	ap.recordAnswer(ctx, a, c.run.ID)
+	ap.recordQuestionScores(ctx, a)
 	if p.prepareErr != nil {
 		return true, ap.startFailed(ctx, c.run.ID, "prepare", errors.Unwrap(p.prepareErr))
 	}
@@ -920,9 +987,13 @@ func (ap applier) launchStart(ctx context.Context, a Action, res *Result, p star
 	// rest (handoff to a next phase, lighthouse ask, PR, native lane) does not apply to it.
 	var file string
 	var err error
-	if p.investigate {
+	switch {
+	case p.investigate:
 		file, err = WriteInstructionsContent(env.StateDir, session, []byte(InvestigateInstructions(a.Language)))
-	} else {
+	case a.Brainstorm:
+		// A brainstorm run without a human: run.md plus the appendix that lifts its brainstorm ban.
+		file, err = WriteBrainstormInstructions(env.StateDir, session)
+	default:
 		file, err = WriteInstructions(env.StateDir, session, env.RoundLimit(a.Repo))
 	}
 	if err != nil {
@@ -1547,7 +1618,11 @@ func (ap applier) returnStartFailed(ctx context.Context, a Action, runID int64, 
 // start_failed.
 func (ap applier) announce(ctx context.Context, a Action, runID int64, session string, ws workplace.Workspace, now time.Time) error {
 	poster := ap.env.Forge(a.Repo)
-	if _, err := poster.CreateComment(ctx, a.Issue, startBody(a, session, ws, now)); err != nil {
+	if _, err := poster.CreateComment(forge.WithGuardExempt(ctx, startExempt(a, ws)...), a.Issue, startBody(a, session, ws, now)); err != nil {
+		var refused *forge.RefusedError
+		if errors.As(err, &refused) {
+			err = errors.New("the Started was refused by the sensitive-reference check: " + oneLineDetail(refused))
+		}
 		return ap.startFailed(ctx, runID, "post", err)
 	}
 	if a.CommentID > 0 {
@@ -1556,6 +1631,19 @@ func (ap applier) announce(ctx context.Context, a Action, runID int64, session s
 		}
 	}
 	return nil
+}
+
+// startExempt is what a Started holds that the tick rendered itself, exempt from the pattern
+// check of the guard (never from the names): the worktree path, and the command when its handoff
+// path lies inside that worktree, where Relocate put it. A command a node relocated elsewhere,
+// or one whose path only starts like the worktree, is checked.
+func startExempt(a Action, ws workplace.Workspace) []string {
+	out := []string{ws.Path}
+	p := HandoffPath(a.Command)
+	if p != "" && ws.Path != "" && strings.HasPrefix(filepath.Clean(p), filepath.Clean(ws.Path)+string(filepath.Separator)) {
+		out = append(out, a.Command)
+	}
+	return out
 }
 
 // resumedMarker removes the marker a usage resume answered, once the launch is accepted or

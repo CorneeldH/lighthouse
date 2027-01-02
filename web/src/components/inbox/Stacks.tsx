@@ -1,8 +1,8 @@
 import { Brain, Hand } from 'lucide-react'
-import { type JSX, useMemo, useState } from 'react'
-import { loadHiddenRepos, saveHiddenRepos } from '@/lib/inboxPrefs'
+import { type JSX, useMemo } from 'react'
 import { inboxView } from '@/lib/inboxView'
 import { useInbox } from '@/lib/queries'
+import { useRepoFilter } from '@/lib/repoFilter'
 import { MultiFilter } from '../filter'
 import { SourceNotices } from '../SourceNotices'
 import { AnswerRoleNotice } from './AnswerControls'
@@ -13,32 +13,11 @@ import { Stack } from './Stack'
 // above them once there is more than one repo to choose from, and a line per requested repo that is
 // not ready yet or failed.
 export function Stacks(): JSX.Element {
-  const [hidden, setHidden] = useState(() => new Set(loadHiddenRepos()))
-  const { data, error, isPending } = useInbox([...hidden].sort())
+  const { hidden, toggle, setAll } = useRepoFilter()
+  const { data, error, isPending } = useInbox(hidden)
   const loading = isPending && !error
 
-  const { repos, selected, filter, action, session, contradictions } = useMemo(() => inboxView(data, hidden), [data, hidden])
-
-  const store = (next: Set<string>) => {
-    setHidden(next)
-    saveHiddenRepos([...next].sort())
-  }
-  const toggle = (repo: string) => {
-    const next = new Set(hidden)
-    if (next.has(repo)) next.delete(repo)
-    else next.add(repo)
-    store(next)
-  }
-  // Select all and Select none change only the repos the server reports: a stored repo it no longer
-  // knows keeps its choice.
-  const all = (on: boolean) => {
-    const next = new Set(hidden)
-    for (const r of repos) {
-      if (on) next.delete(r)
-      else next.add(r)
-    }
-    store(next)
-  }
+  const { repos, selected, filter, action, session, contradictions } = useMemo(() => inboxView(data, new Set(hidden)), [data, hidden])
 
   return (
     <div className="space-y-3">
@@ -48,8 +27,9 @@ export function Stacks(): JSX.Element {
           options={repos.map((r) => ({ key: r, label: r }))}
           selected={selected}
           onToggle={toggle}
-          onSelectAll={() => all(true)}
-          onSelectNone={() => all(false)}
+          onSelectAll={() => setAll(repos, true)}
+          onSelectNone={() => setAll(repos, false)}
+          nameSelected
         />
       )}
       {/* An error hides the earlier answer in the stacks, so its lines go too. */}

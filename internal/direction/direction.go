@@ -21,8 +21,10 @@ import (
 var (
 	notNowID    = regexp.MustCompile(`^\*\*N(\d+)\*\*`)
 	strategyID  = regexp.MustCompile(`^\*\*S(\d+)\*\*`)
+	openID      = regexp.MustCompile(`^\*\*O(\d+)\*\*`)
 	anyNotNowID = regexp.MustCompile(`\*\*N\d+[a-z]*\*\*`)
 	anyStratID  = regexp.MustCompile(`\*\*S\d+[a-z]*\*\*`)
+	anyOpenID   = regexp.MustCompile(`\*\*O\d+[a-z]*\*\*`)
 	tenetHead   = regexp.MustCompile(`^## ([A-Z])\. (.+)$`)
 	linkRe      = regexp.MustCompile(`\]\(([^)#]+)(#[^)]*)?\)`)
 	targetRe    = regexp.MustCompile(`→ ([a-z][a-z0-9-]*)`)
@@ -31,7 +33,7 @@ var (
 // Heading keys of .lighthouse/headings.toml, in the order a document wants them.
 var (
 	areaKeys     = []string{"area_crux", "policy", "not_now"}
-	strategyKeys = []string{"strategy_diagnosis", "strategy_audience", "policy", "not_now", "strategy_roadmap"}
+	strategyKeys = []string{"strategy_diagnosis", "strategy_audience", "policy", "not_now", "strategy_open", "strategy_roadmap"}
 )
 
 // vocab is the headings table of the repo plus the language of [project] language; it turns a
@@ -155,7 +157,7 @@ func readDoc(root, rel string) (doc, error) {
 // [project] language. Nothing of [forge] is needed.
 type repoPaths struct {
 	Language string
-	Paths    struct{ Labels, Tenets, Areas, Strategy string }
+	Paths    struct{ Labels, Tenets, Areas, Strategy, TasteStrategy, ContextStrategy string }
 	Labels   struct{ AreaPrefix string }
 }
 
@@ -166,10 +168,12 @@ func readPaths(root string) (repoPaths, error) {
 			Language string `toml:"language"`
 		} `toml:"project"`
 		Paths struct {
-			Labels   string `toml:"labels"`
-			Tenets   string `toml:"tenets"`
-			Areas    string `toml:"areas"`
-			Strategy string `toml:"strategy"`
+			Labels          string `toml:"labels"`
+			Tenets          string `toml:"tenets"`
+			Areas           string `toml:"areas"`
+			Strategy        string `toml:"strategy"`
+			TasteStrategy   string `toml:"taste_strategy"`
+			ContextStrategy string `toml:"context_strategy"`
 		} `toml:"paths"`
 		Labels struct {
 			AreaPrefix string `toml:"area_prefix"`
@@ -184,6 +188,7 @@ func readPaths(root string) (repoPaths, error) {
 		out.Language = "en"
 	}
 	out.Paths.Labels, out.Paths.Tenets, out.Paths.Areas, out.Paths.Strategy = raw.Paths.Labels, raw.Paths.Tenets, raw.Paths.Areas, raw.Paths.Strategy
+	out.Paths.TasteStrategy, out.Paths.ContextStrategy = raw.Paths.TasteStrategy, raw.Paths.ContextStrategy
 	out.Labels.AreaPrefix = raw.Labels.AreaPrefix
 	return out, nil
 }
@@ -243,14 +248,12 @@ func Check(root string) []string {
 	r.cfg = cfg
 	r.v = &vocab{table: table, language: cfg.Language}
 
-	if d, ok := r.read("paths.strategy", cfg.Paths.Strategy); ok {
-		checkHeadings(d, r.v, strategyKeys, r.add)
-		checkNotNow(d, r.v, strategyID, anyStratID, "S", nil, r.add)
-	}
+	r.checkStrategies()
 	if d, ok := r.read("paths.tenets", cfg.Paths.Tenets); ok {
 		checkTenets(d, r.v, r.add)
 	}
 	r.checkAreas()
+	checkColumns(r)
 	for _, d := range r.docs {
 		checkLinks(root, d, r.add)
 	}
@@ -258,6 +261,27 @@ func Check(root string) []string {
 		r.add(".lighthouse/headings.toml", 1, "kop-sleutel ontbreekt: %v", r.v.err)
 	}
 	return render(r.fs)
+}
+
+// checkStrategies checks the strategy and, when set, the taste and context strategy.
+func (r *run) checkStrategies() {
+	r.checkStrategy("paths.strategy", r.cfg.Paths.Strategy)
+	for _, k := range []struct{ key, rel string }{{"paths.taste_strategy", r.cfg.Paths.TasteStrategy}, {"paths.context_strategy", r.cfg.Paths.ContextStrategy}} {
+		if k.rel != "" {
+			r.checkStrategy(k.key, k.rel)
+		}
+	}
+}
+
+// checkStrategy reads the strategy document at rel and checks its headings and its S and O IDs.
+func (r *run) checkStrategy(key, rel string) {
+	d, ok := r.read(key, rel)
+	if !ok {
+		return
+	}
+	checkHeadings(d, r.v, strategyKeys, r.add)
+	checkNotNow(d, r.v, "not_now", strategyID, anyStratID, "S", nil, r.add)
+	checkNotNow(d, r.v, "strategy_open", openID, anyOpenID, "O", nil, r.add)
 }
 
 // checkAreas checks the area files against the label taxonomy, in the order of the directory.
@@ -317,7 +341,7 @@ func (r *run) checkAreaFiles(entries []os.DirEntry, known map[string]bool, label
 		}
 		if d, ok := r.read("paths.areas", rel); ok {
 			checkHeadings(d, r.v, areaKeys, r.add)
-			checkNotNow(d, r.v, notNowID, anyNotNowID, "N", known, r.add)
+			checkNotNow(d, r.v, "not_now", notNowID, anyNotNowID, "N", known, r.add)
 		}
 	}
 	return onDisk
@@ -352,7 +376,11 @@ func checkHeadings(d doc, v *vocab, keys []string, add func(string, int, string,
 	got := d.heads()
 	for i, k := range keys {
 		if i >= len(got) {
-			add(d.path, len(d.lines), "kop ## %s ontbreekt", v.names(k))
+			add(d.path, len(d.lines), "kop ## %s ontbreekt%s", v.names(k), missingHint(v, k))
+			return
+		}
+		if k == "strategy_open" && v.matches("strategy_roadmap", got[i].text) {
+			add(d.path, got[i].line, "kop ## %s ontbreekt%s", v.names(k), missingHint(v, k))
 			return
 		}
 		if !v.matches(k, got[i].text) {
@@ -365,10 +393,19 @@ func checkHeadings(d doc, v *vocab, keys []string, add func(string, int, string,
 	}
 }
 
-// checkNotNow checks the bullets of the not-now section: one unique ID each and, with known set,
-// a "→ <area>" that exists.
-func checkNotNow(d doc, v *vocab, idRe, anyRe *regexp.Regexp, letter string, known map[string]bool, add func(string, int, string, ...any)) {
-	from, to, ok := d.section(v, "not_now")
+// missingHint is the text after a missing-heading finding: a heading that an existing document
+// gained later says how to add it; every other key has none.
+func missingHint(v *vocab, key string) string {
+	if key != "strategy_open" {
+		return ""
+	}
+	return fmt.Sprintf(" (nieuw: voeg de kop toe na ## %s; zie docs/richting.md, sectie Transition)", v.names("not_now"))
+}
+
+// checkNotNow checks the bullets of the section key (the not-now or the deliberately-open section):
+// one unique ID each and, with known set, a "→ <area>" that exists.
+func checkNotNow(d doc, v *vocab, key string, idRe, anyRe *regexp.Regexp, letter string, known map[string]bool, add func(string, int, string, ...any)) {
+	from, to, ok := d.section(v, key)
 	if !ok {
 		return
 	}

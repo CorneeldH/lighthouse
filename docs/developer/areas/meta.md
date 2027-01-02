@@ -1,5 +1,7 @@
 # Area: meta
 
+*Kolom: context*
+
 ## Crux
 
 De repo als snelste lus voor agents, en als dogfood. Agents compileren, testen en lezen in deze repo

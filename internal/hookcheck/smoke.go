@@ -19,12 +19,17 @@ import (
 )
 
 const (
-	// defaultTimeout is Claude Code's timeout of a command hook without a `timeout`.
-	defaultTimeout = 60 * time.Second
+	// defaultTimeout is Claude Code's default for a command hook (docs: Timeouts).
+	defaultTimeout = 600 * time.Second
 	// waitDelay bounds the wait for pipes a grandchild keeps open after the group was killed.
 	waitDelay = 2 * time.Second
 	// maxDetail caps the output line a FAIL quotes.
 	maxDetail = 200
+	// reinstallAdvice follows a FAIL that a reinstall of the hooks may repair.
+	reinstallAdvice = " — fix what the line says; `lighthouse init --upgrade` reinstalls the hooks"
+	// timeoutAdvice follows a hook that ran out of time: a reinstall does not help, the machine may be busy.
+	timeoutAdvice = " — a busy machine or a slow disk can cause this, so run it again; " +
+		`a hook that runs out of time lets the call through unless the entry has onFailure "block" (Claude Code 2.1.295 or later)`
 	sessionID = "lighthouse-check-hooks"
 	prompt    = "lighthouse check-hooks"
 )
@@ -81,16 +86,47 @@ func smoke(env Env, regs []registration, bash string, r *report) {
 			r.fail(fmt.Sprintf("%s: no payload (%v) — free or fix the temporary directory", line, err))
 			continue
 		}
-		if verdict := runHook(shell, reg, env.Root, childEnv, data); verdict != "" {
-			r.fail(line + ": " + verdict + " — fix what the line says; `lighthouse init --upgrade` reinstalls the hooks")
+		primePre(ours, reg, shell, env, childEnv, now, tmp)
+		verdict, timedOut := runHook(shell, reg, env.Root, childEnv, data)
+		if verdict != "" {
+			advice := reinstallAdvice
+			if timedOut {
+				advice = timeoutAdvice
+			}
+			r.fail(line + ": " + verdict + advice)
 			continue
 		}
 		r.ok(line)
 	}
 }
 
-// runHook runs one registration and returns "" when it is ok, else why not.
-func runHook(shell string, reg registration, root string, childEnv []string, data []byte) string {
+const (
+	preHook  = "bash-write-check pre"
+	postHook = "bash-write-check post"
+)
+
+// primePre runs `bash-write-check pre` on the same Bash call before a `bash-write-check post`: post
+// blocks a call pre left no trace of, and a probe of post alone would be one. Its verdict is its
+// own line; here it only leaves the marker. Any other registration needs nothing.
+func primePre(ours []registration, reg registration, shell string, env Env, childEnv []string, now time.Time, tmp string) {
+	if hookName(reg.Command) != postHook {
+		return
+	}
+	for _, pre := range ours {
+		if hookName(pre.Command) != preHook {
+			continue
+		}
+		data, err := payload("PreToolUse", pre.Matcher, now, tmp, projectDir(env.GOOS, env.Root))
+		if err == nil {
+			runHook(shell, pre, env.Root, childEnv, data)
+		}
+		return
+	}
+}
+
+// runHook runs one registration and returns "" when it is ok, else why not; timedOut is true
+// when the hook was stopped at its timeout.
+func runHook(shell string, reg registration, root string, childEnv []string, data []byte) (verdict string, timedOut bool) {
 	timeout := reg.Timeout
 	if timeout <= 0 {
 		timeout = defaultTimeout
@@ -109,7 +145,7 @@ func runHook(shell string, reg registration, root string, childEnv []string, dat
 	cmd.WaitDelay = waitDelay
 	err := cmd.Run()
 	if err != nil && errors.Is(ctx.Err(), context.DeadlineExceeded) {
-		return fmt.Sprintf("timed out after %v", timeout)
+		return fmt.Sprintf("timed out after %v", timeout), true
 	}
 	if errors.Is(err, exec.ErrWaitDelay) {
 		// The hook exited 0, but a child of it still held stdout or stderr after WaitDelay: stop
@@ -123,7 +159,7 @@ func runHook(shell string, reg registration, root string, childEnv []string, dat
 	case errors.As(err, &exit):
 		code = exit.ExitCode()
 	case err != nil:
-		return fmt.Sprintf("does not start (%v)", err)
+		return fmt.Sprintf("does not start (%v)", err), false
 	}
 	detail := firstLine(stderr.String())
 	if detail == "" {
@@ -132,14 +168,14 @@ func runHook(shell string, reg registration, root string, childEnv []string, dat
 	couldNot := strings.Contains(stdout.String(), "COULD NOT CHECK") || strings.Contains(stderr.String(), "COULD NOT CHECK")
 	switch {
 	case couldNot:
-		return detail
+		return detail, false
 	case code != 0 && code != 2:
 		if detail == "" {
-			return fmt.Sprintf("exit %d", code)
+			return fmt.Sprintf("exit %d", code), false
 		}
-		return fmt.Sprintf("exit %d: %s", code, detail)
+		return fmt.Sprintf("exit %d: %s", code, detail), false
 	}
-	return ""
+	return "", false
 }
 
 // firstLine is the first non-empty line of s, trimmed and capped.
@@ -226,6 +262,19 @@ func Payload(event, matcher string, now time.Time, tmp string) ([]byte, error) {
 	return payload(event, matcher, now, tmp, "")
 }
 
+// toolCall is the tool name and input a tool event of matcher carries: a Skill call, a Write
+// outside the project, or a Bash call.
+func toolCall(matcher, tmp string) (string, map[string]any) {
+	switch {
+	case matcher == "Skill":
+		return "Skill", map[string]any{"skill": "check-hooks"}
+	case editMatcher(matcher):
+		return "Write", map[string]any{"file_path": filepath.Join(tmp, "absent", "check-hooks.txt"), "content": ""}
+	default:
+		return "Bash", map[string]any{"command": "true", "description": prompt}
+	}
+}
+
 // payload is Payload with the cwd Claude Code sends; "" leaves it out.
 func payload(event, matcher string, now time.Time, tmp, cwd string) ([]byte, error) {
 	transcript, err := writeTranscript(now, tmp, cwd)
@@ -242,13 +291,7 @@ func payload(event, matcher string, now time.Time, tmp, cwd string) ([]byte, err
 	}
 	switch event {
 	case "PreToolUse", "PostToolUse", "PostToolUseFailure":
-		if editMatcher(matcher) {
-			p["tool_name"] = "Write"
-			p["tool_input"] = map[string]any{"file_path": filepath.Join(tmp, "absent", "check-hooks.txt"), "content": ""}
-		} else {
-			p["tool_name"] = "Bash"
-			p["tool_input"] = map[string]any{"command": "true", "description": prompt}
-		}
+		p["tool_name"], p["tool_input"] = toolCall(matcher, tmp)
 		switch event {
 		case "PostToolUse":
 			p["tool_response"] = map[string]any{"stdout": "", "stderr": "", "interrupted": false}

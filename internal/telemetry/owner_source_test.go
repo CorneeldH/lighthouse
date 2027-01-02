@@ -132,3 +132,84 @@ func TestSessionOwnedBySource(t *testing.T) {
 		}
 	}
 }
+
+// TestSessionIDByKey finds the session by harness and key within its repo, compared without case.
+func TestSessionIDByKey(t *testing.T) {
+	ctx := context.Background()
+	db := openDB(t)
+	sid := seedClaimOwner(t, db)
+	h := session("s1", Line{}).Harness
+	for _, c := range []struct {
+		harness, key, repo string
+		want               int64
+	}{
+		{h, "s1", "o/r", sid},
+		{h, "s1", "O/R", sid},
+		{h, "s1", "x/y", 0},
+		{h, "missing", "o/r", 0},
+		{"codex", "s1", "o/r", 0},
+	} {
+		var got int64
+		var found bool
+		err := InTransaction(ctx, db, func(tx *Tx) (err error) {
+			got, found, err = tx.SessionIDByKey(ctx, c.harness, c.key, c.repo)
+			return err
+		})
+		if err != nil || got != c.want || found != (c.want != 0) {
+			t.Errorf("SessionIDByKey(%s, %s, %s) = %d, %v, %v; want %d", c.harness, c.key, c.repo, got, found, err, c.want)
+		}
+	}
+}
+
+// TestRecordUsagePerChainPart proves one row per (owner, model, chain part): two parts of one model
+// are two rows, and an offering of a part under another source id finds the row of that part.
+func TestRecordUsagePerChainPart(t *testing.T) {
+	ctx := context.Background()
+	db := openDB(t)
+	sid := seedClaimOwner(t, db)
+	rec := func(sourceID, part string, in int64) int64 {
+		t.Helper()
+		id, _, err := RecordUsage(ctx, db, UsageRecord{Origin: Origin{Source: "otel", SourceID: sourceID, RecordedAt: t0},
+			SessionID: sid, Model: "sonnet", ChainPart: part, InputTokens: in})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	review := rec("otel:s1:sonnet:spec_review", "spec_review", 5)
+	if again := rec("otel:s1:sonnet:spec_review:other", "spec_review", 6); again != review {
+		t.Errorf("second offering of spec_review: id %d, want %d", again, review)
+	}
+	got := count(t, db, `SELECT count(*) FROM usage WHERE session_id = ? AND model = 'sonnet'`, sid)
+	if got != 2 {
+		t.Errorf("%d sonnet rows, want 2 (part '' and spec_review)", got)
+	}
+	if n := count(t, db, `SELECT input_tokens FROM usage WHERE chain_part = 'spec_review'`); n != 6 {
+		t.Errorf("spec_review input = %d, want 6", n)
+	}
+}
+
+// TestPruneUsage proves that PruneUsage removes the rows of the owner and source that are not kept,
+// and leaves the kept rows and the rows of another source alone.
+func TestPruneUsage(t *testing.T) {
+	ctx := context.Background()
+	db := openDB(t)
+	sid := seedClaimOwner(t, db)
+	keep, _, err := RecordUsage(ctx, db, UsageRecord{Origin: Origin{Source: "otel", SourceID: "otel:s1:sonnet:lane", RecordedAt: t0},
+		SessionID: sid, Model: "sonnet", ChainPart: "lane", InputTokens: 3})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := InTransaction(ctx, db, func(tx *Tx) error { return tx.PruneUsage(ctx, 0, sid, "otel", []int64{keep}) }); err != nil {
+		t.Fatal(err)
+	}
+	for q, want := range map[string]int{
+		`SELECT count(*) FROM usage WHERE source = 'otel'`:                         1,
+		`SELECT count(*) FROM usage WHERE source = 'otel' AND chain_part = 'lane'`: 1,
+		`SELECT count(*) FROM usage WHERE source = 'transcript'`:                   1,
+	} {
+		if n := count(t, db, q); n != want {
+			t.Errorf("%s = %d, want %d", q, n, want)
+		}
+	}
+}

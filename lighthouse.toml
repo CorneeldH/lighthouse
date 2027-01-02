@@ -46,6 +46,9 @@ specs = ".lighthouse/work/specs"
 plans = ".lighthouse/work/plans"
 retired = ["docs/developer/planning/"]
 
+[merge]
+ordered_paths = ["internal/store/migrations/"]
+
 [components]
 "architecture-check" = "off"
 
@@ -66,13 +69,6 @@ bot_login = "paia-bot[bot]"
 [worktree_audit]
 # entire's checkpoint refs and shadow branches (#194): no PR, never merged, never cleanable.
 protected_refs = ["entire/*"]
-
-[codex_usage]
-# Tijdelijk uit: het ChatGPT-budget gaat naar de Strix-pentest van ceferonl/polder#365.
-# Bij drempel 0 kiest `lighthouse codex-usage budget` altijd de fallback, dus Claude reviewt.
-# Terug na de pentest: haal deze tabel weg.
-review_pct_session = 0
-review_pct_week = 0
 
 [usage_guard]
 controller = true
@@ -147,7 +143,7 @@ version_args = ["version"]
 [pins.roborev]
 kind = "tool"
 repo = "roborev-dev/roborev"
-version = "0.79.0"
+version = "0.80.0"
 version_args = ["version"]
 
 # gremlins (mutatiemeting, #620) staat niet in go.mod en wordt niet gebundeld: het is een los gereedschap.
@@ -161,7 +157,7 @@ version_args = ["--version"]
 [pins.codex]
 kind = "tool"
 repo = "openai/codex"
-version = "0.179.0"
+version = "0.180.0"
 tag_prefix = "rust-v"
 
 # agentsview (optioneel) heeft geen command op het PATH nodig: de versie komt van de lokale server.
@@ -169,9 +165,18 @@ tag_prefix = "rust-v"
 [pins.agentsview]
 kind = "tool"
 repo = "kenn-io/agentsview"
-version = "0.52.0"
+version = "0.53.0"
 tag_prefix = "v"
 version_url = "http://127.0.0.1:8080/api/v1/version"
+
+# otelcol-contrib draait als lokale OTel-collector (docs/install.md, OTel-collector en fan-out). Alleen de
+# tags `v<versie>` tellen; de releases-repo draagt ook `cmd/builder/v...`. Zonder binary op het PATH
+# geeft `pins check` lokaal een foutrij `is not on PATH`.
+[pins.otelcol-contrib]
+kind = "tool"
+repo = "open-telemetry/opentelemetry-collector-releases"
+version = "0.167.0"
+tag_prefix = "v"
 
 # Screenshot als bewijs voor een UI-criterium (docs/ui-evidence.md). Elke rij draait vanuit de
 # root van de werkboom; npm draait het e2e-script in web/, dus LIGHTHOUSE_BIN is relatief aan web/.
@@ -191,6 +196,21 @@ ui_setup = [
 enabled = true
 sink = "file"
 dir = "docs/developer/verslag"
+
+# Importcontracten van lighthouse zelf voor de as `imports` (docs/install.md, *Ontwerpmetingen*).
+# Steunende grens: docs/architecture/dispatcher.md (decision is een blad).
+[[design_metrics.contracts]]
+name = "decision is a leaf"
+kind = "forbidden"
+from = ["internal/decision"]
+to   = ["internal/cli", "internal/dispatch", "internal/scheduled"]
+
+# Steunende grens: docs/architecture/packs.md (importparse is de gedeelde laag onder beide checks).
+[[design_metrics.contracts]]
+name = "importparse is shared below"
+kind = "forbidden"
+from = ["internal/importparse"]
+to   = ["internal/importcheck", "internal/designmetrics"]
 
 # Geplande run (docs/tick.md, *Job `measure-recovery`*): herstel na merge en de kenmerken per traject
 # (route, gebied, PR-grootte) voor het tabblad Telemetry. Zonder agent; `days` standaard 30.
@@ -242,6 +262,12 @@ cron = "0 7 * * 1"
 name = "map-review"
 job  = "map-review"
 cron = "0 4 * * 1"
+
+# Geplande run (docs/tick.md, *Job `design-metrics`*): maandelijkse meting van de ontwerpassen, zonder agent.
+[[schedule]]
+name = "design-metrics"
+job  = "design-metrics"
+cron = "0 5 1 * *"
 
 # De catalogus van lighthouse en de perspectieven die ernaar verwijzen (#867): `lighthouse map check`.
 [[map]]

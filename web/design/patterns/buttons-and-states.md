@@ -48,7 +48,8 @@ options. Past the limit in UI-31 a row of chips wraps over several lines and pus
 down, so it becomes one dropdown: a trigger with the outlined chip look and a chevron, whose text
 says how much is on (`All (12)`, `3 of 12`, `None`), and a menu (`surface-raised`, the one place a
 filter has a shadow, UI-09) with *Select all* and *Select none* above a separator, then a checkbox
-item per option. The menu stays open while the reader ticks options; Esc or a click outside closes
+item per option. With `nameSelected` the trigger also names what is on (`2 of 6: a/x, a/y`, past
+five names `+n more`); *Repos* does this, a filter with long labels such as milestones does not. The menu stays open while the reader ticks options; Esc or a click outside closes
 it. *Select all* is disabled when everything is on, *Select none* when nothing is. Do not pick
 chips or a dropdown by hand: `MultiFilter` in `src/components/filter.tsx` switches on the number of
 options, so a filter whose options grow with the data (milestones, repos) changes form by itself.

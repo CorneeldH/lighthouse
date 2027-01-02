@@ -1324,10 +1324,10 @@ func TestReturnLabelKeyTable(t *testing.T) {
 		"reason_state_lost": "needs_action", "reason_start_failed": "needs_action", "reason_own_work": "needs_action", "reason_handoff_outside": "needs_action",
 		"reason_workplace_gone": "needs_action", "reason_pr_closed": "needs_action", "reason_pr_draft": "needs_action",
 		"reason_pr_red": "needs_action", "reason_pr_red_ceiling": "needs_action", "reason_pr_conflict": "needs_action",
-		"reason_pr_conflict_ceiling": "needs_action", "reason_pr_roborev": "needs_action",
+		"reason_pr_conflict_ceiling": "needs_action", "reason_pr_roborev": "needs_action", "reason_pr_order": "needs_action",
 		"reason_pr_roborev_ceiling": "needs_action", "reason_merge_failed": "needs_action",
 		"reason_merge_failed_ceiling": "needs_action", "reason_no_handoff": "needs_action", "reason_closecheck_open": "needs_action",
-		"reason_park_marker_unreadable": "needs_action", "reason_post_failed": "needs_action", "reason_post_failed_unreadable": "needs_action",
+		"reason_park_marker_unreadable": "needs_action", "reason_sensitive_refs": "needs_action", "reason_post_failed": "needs_action", "reason_post_failed_unreadable": "needs_action",
 		"reason_start_uncertain": "needs_action", "reason_permission": "needs_action", "reason_silent": "needs_action",
 		"reason_silent_forge": "needs_action", "reason_unit_gone": "needs_action", "reason_unit_oom": "needs_action", "reason_timeout": "needs_action", "reason_pusher_off": "needs_action",
 		"reason_pusher_answer_unknown": "needs_action", "reason_pusher_answer_moved": "needs_action", "reason_pusher_no_after": "needs_action", "reason_pusher_git_failed": "needs_action",
@@ -2284,4 +2284,31 @@ func TestPlannedCarriesReserve(t *testing.T) {
 	if p := c.planned(Action{Kind: KindStart, Repo: "o/r", Issue: 7}, c.now); p.reserve {
 		t.Errorf("planned = %+v, want no reserve for milestone work", p)
 	}
+}
+
+// A merge pusher row that failed to start gets one new merge row under the same key; after two
+// StartFailed in a row the issue goes back with the cause as reason. Red when retry skips a merge:
+// key (no second start, or a third) or drops the cause.
+func TestTickRetriesStartFailedMergeRowOnce(t *testing.T) {
+	base := func(rows ...runs.Row) Input {
+		in := loadInput(t, "settle-green-pr-done")
+		pushedPR(&in)
+		closed := *row5(&in)
+		closed.Open, closed.Outcome, closed.Reason = false, runs.Handoff, mergeKey12
+		in.Repos[0].History = append([]runs.Row{closed}, rows...)
+		return in
+	}
+	t.Run("one failure starts one new merge row", func(t *testing.T) {
+		a := only(t, Decide(base(failedPush(6, mergeKey12, onDay(11, 5)))))
+		if a.Kind != KindPush || a.TriggerKey != mergeKey12 || a.Attempt != 2 {
+			t.Errorf("got %+v, want the second merge push under %s", a, mergeKey12)
+		}
+	})
+	t.Run("two failures go back with the cause", func(t *testing.T) {
+		got := Decide(base(failedPush(6, mergeKey12, onDay(11, 5)), failedPush(7, mergeKey12, onDay(11, 10))))
+		want := []string{"return:reason_start_failed:exec: lighthouse: not found"}
+		if s := summary(got); !reflect.DeepEqual(s, want) {
+			t.Errorf("summary = %q, want %q", s, want)
+		}
+	})
 }

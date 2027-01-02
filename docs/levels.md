@@ -2,8 +2,9 @@
 
 Lighthouse has three setup levels: `light`, `standard` and `strict`. A level sets the stand of
 each component (`off`, `log` or `on`) and the value of the flags, such as `labels`. A first
-`lighthouse init` in a new repository chooses `light`; see [Start small](install.md#start-small)
-for the commands. `lighthouse level` reads the level and the stand per component;
+`lighthouse init` in a new repository without `--level` chooses `light`, and the agent guide
+always asks for the level; see [Start small](install.md#start-small) for the commands.
+`lighthouse level` reads the level and the stand per component;
 `lighthouse init --upgrade --level <name>` switches to another level.
 
 - `off`: the component is not installed.
@@ -17,6 +18,8 @@ for the commands. `lighthouse level` reads the level and the stand per component
   `hub 2 · laptop 5 (last sent 2026-12-18 09:12)`; without lines from other machines the output is
   as before.
 - `on`: the full behaviour. A gate blocks. `worktree-check` blocks on `standard` and `strict` and warns on `light`: its stand stays `on`, its behaviour follows the level.
+
+The `onFailure: "block"` field of a gate (it blocks when the gate times out or fails to start) is written to `.claude/settings.json` only while the hook's stand is `on` and, for `worktree-check`, the level is `standard` or `strict`. Claude Code blocks on it from **2.1.295**; an older version lets the call through.
 
 A skill is only `off` or `on`.
 
@@ -35,13 +38,15 @@ The stands come from the `levels.toml` file of each package under `pack/`.
 | `commit-test-gate` | off | on | on | At first the PR and its CI carry the quality, not a test run after each commit. | A red commit that nobody notices until CI. |
 | `md-link-check` | log | on | on | Many `.md` writes, so much noise in the first step; `log` counts what it would have blocked. | Dead or absolute links in docs. |
 | `code-language-check` | log | on | on | Only acts with `[project] code_language` set; `log` counts what it would have reported. | Names and comments in the wrong language. |
-| `secret-scan` | off | on | on | A git hook, not a Claude hook: `init` writes a block at the top of `.git/hooks/pre-push` that scans every push with the pinned gitleaks, so a `light` repo does not have to install gitleaks. It has no `log` stand; see [secret-scan.md](secret-scan.md). | A secret that reaches the remote in a push. |
+| `secret-scan` | off | on | on | A git hook, not a Claude hook: `init` writes a block at the top of `.git/hooks/pre-push` that scans every push with the pinned gitleaks, so a `light` repo does not have to install gitleaks; on `standard` and `strict` it must be on the `PATH`. It has no `log` stand; see [secret-scan.md](secret-scan.md). | A secret that reaches the remote in a push. |
 | `vuln-scan` | off | on | on | Runs from the same `pre-push` block as `secret-scan` and in the workflow `lighthouse-vuln-scan.yml`: it blocks a push or PR that adds a known vulnerable dependency, with the pinned osv-scanner, so a `light` repo does not have to install osv-scanner and gets no workflow. It has no `log` stand; see [vuln-scan.md](vuln-scan.md). | A known vulnerable dependency that enters the repo unnoticed. |
+| `sensitive-refs` | off | off | off | Off at every level: only `[components]` in `lighthouse.toml` turns it on. `lighthouse sensitive-refs check` scans the tracked files for the patterns of `.sensitive-refs.toml` and the names of a per-repo list kept outside the repo, and never prints a value or a line. | A reference to a specific party, machine or account that reaches a public repo or forge unnoticed. |
 | `architecture-check` | off | on | on | The workflow `lighthouse-architecture-check.yml` runs `lighthouse architecture check` on every PR and push to the default branch: it blocks a PR where the architecture docs drift from the code or a directory listed in `[paths] retired` comes back; a `light` repo gets no workflow; `[paths] retired` counts once `[paths] architecture` is set. It has no `log` stand; see [levende-docs.md](levende-docs.md). | Living docs that drift from the code, or retired directories that come back. |
 | Lint and format hooks of the language packs (`gofmt-check`, `go-lint-gate`, `ruff-format-check`, `ty-gate`, `shell-lint-check`, `powershell-lint-check`) | off | on | on | Lint and format come after the way of working. | `gofmt-check`: Unformatted Go. `go-lint-gate`: Go lint findings. `ruff-format-check`: Unformatted or ruff-flagged Python. `ty-gate`: Python type errors and unresolved imports. `shell-lint-check`: Shell scripts with shellcheck findings. `powershell-lint-check`: PowerShell scripts with analyzer findings. |
 | Imports gates of the language packs (`go-imports-gate`, `python-imports-gate`, `node-imports-gate`) | on | on | on | They guard the declared imports at every level; what a repository already had when it adopted lighthouse is the [baseline](#the-imports-gate-and-its-baseline), reported and never blocking. | An import that no manifest declares, found only when the build or CI fails. |
 | Complexity gates of the language packs (`go-complexity-gate`, `node-complexity-gate`) | off | on | on | The complexity limit comes after the way of working, like lint. | A function whose complexity grows past the limit without anyone deciding it. |
 | Standard skills of the language packs (`go-standard`, `python-standard`, `shell-standard`) | off | on | on | They follow their hooks: their text describes lint and format hooks that are off on `light`. | A language skill whose rules the agent has not read before it writes code. |
+| Skill `frontend-stack` (node pack) | on | on | on | A first init picks light, and the skill leans on no hook. | A new frontend whose stack is picked again from scratch in every repository. |
 | Skills `start-issue`, `route-issue`, `forge`, `write-pr`, `close-issue`, `write-handoff`, `place-instruction`, `upgrade`, `migrate-memory` | on | on | on | The chain from issue to PR to a closed issue, plus the way up. | Work that starts without the chain of issue, worktree, board status and PR. |
 | Skills `write-issue`, `fix-pr`, `audit-worktrees`, `audit-agent-config`, `test-standard` | off | on | on | Maintenance of the chain. | Issues, PRs and branches that rot, with no skill to repair or audit them. |
 | Skill `demo-video` (demo-video pack) | on | on | on | The one component of the demo-video pack; no level switches it. | A demo video made by hand, with a voice, subtitles and an AI label that nobody can reproduce or check. |
@@ -58,7 +63,7 @@ The stands come from the `levels.toml` file of each package under `pack/`.
 
 The expo pack has one component, the skill `refresh-expo-lockfiles`, and it is on at every level.
 The base components (`run.sh`, `blocking`, `usage-gate`, `permission-check`,
-`workflow-push-gate`, `level-check`, `telemetry-collect-check`, `no-verify-check`) are never
+`workflow-push-gate`, `level-check`, `telemetry-collect-check`, `session-chain-check`, `no-verify-check`) are never
 switched. They have no stand, so they are not in the table above; what each one prevents:
 
 | Base component | Problem it prevents |
@@ -70,6 +75,7 @@ switched. They have no stand, so they are not in the table above; what each one 
 | `workflow-push-gate` | A controller run pushing a change to `.github/workflows/`, which only the workflow pusher may push. |
 | `level-check` | A core gate that is switched off without anyone noticing. |
 | `telemetry-collect-check` | A session whose lighthouse and pack versions are never recorded. |
+| `session-chain-check` | A session whose chain skill and branch are never recorded, so interactive reviews and lanes cannot be told apart in the telemetry. |
 | `no-verify-check` | A commit that skips the hooks and the test gate with `--no-verify`. |
 
 ## The imports gate and its baseline

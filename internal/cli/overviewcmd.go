@@ -51,7 +51,7 @@ func overviewError(err error) error {
 }
 
 func newQuestionsCommand(env overviewEnv) *cobra.Command {
-	return newOverviewCommand(env, "questions", "List the open questions of the served repos",
+	cmd := newOverviewCommand(env, "questions", "List the open questions of the served repos",
 		"The same list as GET /api/questions, read from the forge without a running serve.",
 		func(ctx context.Context, served serveForge, out io.Writer, asJSON bool) error {
 			body, err := overview.ReadQuestions(ctx, served.sources)
@@ -72,6 +72,9 @@ func newQuestionsCommand(env overviewEnv) *cobra.Command {
 			}
 			return nil
 		})
+	qenv := defaultQuestionsEnv()
+	cmd.AddCommand(newQuestionsMeasureCommand(qenv), newQuestionsRightsCommand(qenv))
+	return cmd
 }
 
 func newReturnedCommand(env overviewEnv) *cobra.Command {

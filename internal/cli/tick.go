@@ -53,6 +53,10 @@ type tickEnv struct {
 	Meter *usage.Meter
 	// MemInfo is the meminfo file of the memory brake; "" is /proc/meminfo.
 	MemInfo string
+	// MountInfo is the mountinfo file of the scratchpad warning; "" is /proc/self/mountinfo.
+	MountInfo string
+	// ProcRoot is the /proc the scratchpad cleanup reads liveness from; "" is /proc.
+	ProcRoot string
 	// Pressure is the PSI file of the memory-pressure brake; "" is /proc/pressure/memory.
 	Pressure string
 	// CPUPressure is the PSI file of the CPU-pressure brake; "" is /proc/pressure/cpu.
@@ -127,13 +131,15 @@ func (e tickEnv) workplace(cfg hostconfig.Dispatch, repo repoconfig.Repo, stateD
 		}
 	}
 	targets := make(map[string]string, len(cfg.Profiles))
+	scratchDirs := make(map[string]bool, len(cfg.Profiles))
 	for name, p := range cfg.Profiles {
 		targets[name] = p.TargetKey
+		scratchDirs[name] = p.ScratchTmpdir
 	}
 	return &kennforge.Adapter{
 		Client: kennforge.New(cfg.Forge.URL, cfg.Forge.TokenFile),
 		Kind:   repo.Kind, Repo: repo.Slug, StateDir: stateDir,
-		Targets: targets, Profile: profile, Node: node, Run: e.runner(),
+		Targets: targets, Scratch: scratchDirs, Profile: profile, Node: node, Run: e.runner(),
 		Home: e.Getenv("HOME"), UnitPrefix: cfg.Forge.UnitPrefix, Serve: e.serve(cfg, node),
 	}
 }
@@ -235,6 +241,8 @@ func tickWith(ctx context.Context, env tickEnv, dbPath string, out, errOut io.Wr
 	}
 	defer func() { _ = lock.Close() }()
 
+	// Right after the lock: an early return below must not skip them.
+	scratchHousekeeping(env, errOut)
 	// Before LoadDispatch: a host.toml it refuses must still leave the marker for the runs.
 	codexFailed := syncCodexLimits(env, errOut)
 	cfg, err := hostconfig.LoadDispatch(env.HostToml)
@@ -242,11 +250,14 @@ func tickWith(ctx context.Context, env tickEnv, dbPath string, out, errOut io.Wr
 		return err
 	}
 	loaded := repoconfig.LoadAll(cfg.Repos)
+	// Before the gather: a run this tick starts must find the name list copy of its repo.
+	srMissing, srFailed := syncSensitiveRefsLists(env, loadedRepos(loaded), errOut)
 	forges, err := openForges(ctx, env, loaded)
 	if err != nil {
 		return fmt.Errorf("tick: %w", err)
 	}
 	warnNoRepos(env, cfg, errOut)
+	warnOtelCollector(env, errOut)
 	if dbPath == "" {
 		if dbPath, err = store.DefaultPath(); err != nil {
 			return err
@@ -268,12 +279,13 @@ func tickWith(ctx context.Context, env tickEnv, dbPath string, out, errOut io.Wr
 	pushUsage(ctx, env, errOut)
 
 	g := gatherRepos(ctx, env, st.DB, cfg, facts, loaded, forges, errOut)
+	markSensitiveRefs(g.gathered, srMissing)
 	planFailed := planSchedules(ctx, env, st.DB, cfg, g.ticked, g.gathered, errOut)
 	res, failed, err := decideAndApply(ctx, env, st.DB, cfg, facts, g.ticked, g.gathered, errOut)
 	if err != nil {
 		return err
 	}
-	failed = failed || planFailed || faultFailed || codexFailed
+	failed = failed || planFailed || faultFailed || codexFailed || srFailed
 	if saveRunViews(ctx, env, st.DB, g.viewed, errOut) {
 		failed = true
 	}
@@ -447,13 +459,14 @@ func oneLine(err error) string {
 // mustRegather reports a gather the next tick must repeat although its precheck may not change:
 // a push by hand that could not be checked (dispatch.Pre.PushedIncomplete), a [decisions] that
 // could not be read (dispatch.RepoInput.DecisionsErr) or a PR whose widening could not be measured
-// (forge.PR.WideningUnknown). Decide holds the routes these touch this tick, and none of them is
+// (forge.PR.WideningUnknown) or whose [merge] ordered_paths could not be measured
+// (forge.PR.OrderUnknown). Decide holds the routes these touch this tick, and none of them is
 // in the fingerprint, so a saved fingerprint would keep the repo not due.
 func mustRegather(pre dispatch.Pre, in dispatch.RepoInput) bool {
 	if pre.PushedIncomplete || in.DecisionsErr != "" {
 		return true
 	}
-	unknown := func(pr forge.PR) bool { return pr.WideningUnknown }
+	unknown := func(pr forge.PR) bool { return pr.WideningUnknown || pr.OrderUnknown }
 	for _, it := range in.Snapshot.Items {
 		if slices.ContainsFunc(it.PRs, unknown) {
 			return true
@@ -541,7 +554,7 @@ func saveRunView(ctx context.Context, env tickEnv, db *sql.DB, cr checkedRepo, p
 // longer holds go, when nothing is lost by it (workplace.Cleanup), and the workspace of a
 // scheduled run without an open row goes forcibly. Each removed
 // workspace gets a removed line on errOut, each repo whose sweep failed a cleanup line; a
-// workspace it keeps gets no line: it is in Workspaces to clean up. A repo without a
+// workspace it keeps gets no line: it is in Leftover workspaces. A repo without a
 // workspace to sweep builds no workplace. failed reports a cleanup line.
 func sweepRepos(ctx context.Context, env tickEnv, db *sql.DB, cfg hostconfig.Dispatch, forges map[string]forge.Forge,
 	repos []checkedRepo, errOut io.Writer) (failed bool) {
@@ -745,6 +758,7 @@ func applyActions(ctx context.Context, env tickEnv, db *sql.DB, cfg hostconfig.D
 		JudgeResume:     judges.resume,
 		JudgeAdopt:      judges.adopt,
 		JudgePermission: judges.permission,
+		JudgeDesign:     judges.design,
 		WorkPaths: func(slug string) dispatch.WorkPaths {
 			return dispatch.WorkPaths{Specs: repos[slug].SpecsDir, Plans: repos[slug].PlansDir}
 		},
@@ -825,6 +839,7 @@ func gatherRepo(ctx context.Context, env tickEnv, db *sql.DB, cfg hostconfig.Dis
 	}
 	env.withDecisions(ctx, cfg, repo, &ri, errOut)
 	env.withWidening(ctx, cfg, repo, &ri, errOut)
+	env.withOrder(ctx, repo, &ri, errOut)
 	withFailedJobs(ctx, rf.Forge, repo, &ri, errOut)
 	_, _ = fmt.Fprintf(errOut, "lighthouse: gathered %s: %d items (%s)\n", repo.Slug, len(ri.Snapshot.Items), reason)
 	return &ri, fp, &pre, nil
@@ -1001,7 +1016,7 @@ func (m *runProbe) investigation(ctx context.Context, r runs.OpenRun) (*dispatch
 }
 
 // measure reads the sessions of the run's workspace, its transcript when the workplace has
-// one and its permission note (permission). A workspace the workplace no
+// one, its permission note (permission) and its other notes (notes). A workspace the workplace no
 // longer knows is Gone, not an error. measured says whether stand holds the stand of the
 // session whose key the run recorded.
 func (m *runProbe) measure(ctx context.Context, r runs.OpenRun) (stand workplace.Stand, measured bool, s dispatch.RunState, err error) {
@@ -1030,10 +1045,30 @@ func (m *runProbe) measure(ctx context.Context, r runs.OpenRun) (stand workplace
 	}
 	s.Unit = m.unit(ctx, r, s.Gone)
 	s.NoSession = noRunningSession(s.Unit, sessions)
-	if s.PostFailed, err = m.postFailed(ctx, r); err != nil {
+	if err = m.notes(ctx, r, &s); err != nil {
 		return 0, false, dispatch.RunState{}, err
 	}
 	return stand, measured, s, nil
+}
+
+// notes reads the notes the session of r left for the controller besides its permission note:
+// the post-failed note (postFailed) and the note of its forge guard (sensitiveRefs).
+func (m *runProbe) notes(ctx context.Context, r runs.OpenRun, s *dispatch.RunState) (err error) {
+	if s.PostFailed, err = m.postFailed(ctx, r); err != nil {
+		return err
+	}
+	s.SensitiveRefs, err = m.sensitiveRefs(r)
+	return err
+}
+
+// sensitiveRefs is the note the forge guard of the run's session wrote when it refused a write,
+// nil without one. Only a run on this host is read: the node API carries no such note, and Decide
+// starts no run on a node while the component is on (holdSensitiveRefs).
+func (m *runProbe) sensitiveRefs(r runs.OpenRun) (*dispatch.SensitiveRefs, error) {
+	if r.Node != "" || r.SessionID == "" {
+		return nil, nil
+	}
+	return dispatch.ReadSensitiveRefs(m.stateDir, r.SessionID)
 }
 
 // noRunningSession reports whether the forge names no session that is still working or waiting.

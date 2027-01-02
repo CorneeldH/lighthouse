@@ -65,6 +65,22 @@
  },
  {
   "args": [
+   "paths.taste_strategy"
+  ],
+  "rc": 0,
+  "stdout": "ts\n",
+  "stderr": ""
+ },
+ {
+  "args": [
+   "paths.context_strategy"
+  ],
+  "rc": 0,
+  "stdout": "cs\n",
+  "stderr": ""
+ },
+ {
+  "args": [
    "paths.labels"
   ],
   "rc": 0,
@@ -649,14 +665,6 @@
  },
  {
   "args": [
-   "host.gate_min_swap_free_gb"
-  ],
-  "rc": 0,
-  "stdout": "4.5\n",
-  "stderr": ""
- },
- {
-  "args": [
    "forge.board.status_options.In progress"
   ],
   "rc": 0,
@@ -749,6 +757,14 @@
   ],
   "rc": 0,
   "stdout": "true\n",
+  "stderr": ""
+ },
+ {
+  "args": [
+   "merge.ordered_paths"
+  ],
+  "rc": 0,
+  "stdout": "db/migrations\ndb/seeds\n",
   "stderr": ""
  }
 ]

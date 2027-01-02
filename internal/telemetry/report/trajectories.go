@@ -36,7 +36,8 @@ type ListRow struct {
 var listComponents = []string{"plan_review", "spec_review", "lane", "model", "harness"}
 
 // ranComponents lists the components that ran in t: a review component with
-// a linked review_runs row, lane, model and harness with a known value.
+// a linked review_runs row or usage in its chain part (HasReview), lane, model
+// and harness with a known value.
 func ranComponents(t *Trajectory) []string {
 	out := []string{}
 	for _, c := range listComponents {

@@ -114,7 +114,14 @@ or a place in the waiting list) has a 2px solid `--on-surface` border, in both t
 token, and `--on-surface` reaches 3:1 (UI-06) on every surface a block sits on. The border is
 `box-border`, so it takes room from the inside and the number does not move. Other states and the
 outside blockers left of the bar never have it. The legend lists `needs session · to do · active ·
-needs action · done | blocked · controller`; the *controller* item (a to do block with the border)
+needs action · done | blocked by issue · blocked external · dated | with controller`. A blockade
+is two strokes over the shape, one meaning per side: `> ` on the left for a blocked issue, ` <` on
+the right for something external, both for both; a dated blockade adds a clock left of the number
+(in the widest Milestones bar mode, in the Backlog and the outside column, or alone on a 14px
+block), and a dated block with a blocked issue shows `> <` without the clock. *Needs action* never shows a sign. A clicked item lights the issues of
+that kind. A block with a sign is 20px wider (49 and 56px for three and four digits); the
+bar tries that first and falls back to the plain width. The *with controller* item comes last (a to
+do block with the border, tooltip `The controller is working on this or will start it by itself`),
 exists only while an issue of a loaded repo lies with the controller, and lights those issues.
 
 ### Role pairs
@@ -160,7 +167,7 @@ combination of foreground and background.
 | UI-28 | Reflow at 320 px | no horizontal scrolling or clipped text at 320 CSS px wide, measured at 320×800 (1.4.10) | Playwright (same detector as UI-20) | error |
 | UI-29 | Text spacing | with the text-spacing CSS of WCAG 1.4.12, no text runs out of its element or the viewport | Playwright | error |
 | UI-30 | Cognitive and semantic review | 1.3.1 beyond what axe sees, 2.5.7, 3.2.6 and meaningful text: not automatically testable | review | warning |
-| UI-31 | Many filter options: a dropdown | a multi-select filter with more than 5 options is a dropdown: a trigger that names the filter and says how much is on (`All (n)`, `k of n`, `None`), and a menu with *Select all*, *Select none* and a checkbox item per option. Up to 5 options it is a row of filter chips. Every multi-select filter goes through `MultiFilter` in [`src/components/filter.tsx`](src/components/filter.tsx), which makes the switch | vitest | error |
+| UI-31 | Many filter options: a dropdown | a multi-select filter with more than 5 options is a dropdown: a trigger that names the filter and says how much is on (`All (n)`, `k of n`, `None`; the *Repos* filter also names what is on, `2 of 6: a/x, a/y`), and a menu with *Select all*, *Select none* and a checkbox item per option. Up to 5 options it is a row of filter chips. Every multi-select filter goes through `MultiFilter` in [`src/components/filter.tsx`](src/components/filter.tsx), which makes the switch | vitest | error |
 
 ### Type steps
 

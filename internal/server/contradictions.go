@@ -70,7 +70,7 @@ func trustOfRepo(r overview.RepoSource) overview.Trusted {
 	return r.NewTrusted()
 }
 
-// contradictions is the stack "Klopt niet" of the repos of wanted, in configuration order. It
+// contradictions is the stack "Contradictions" of the repos of wanted, in configuration order. It
 // reads only the snapshots and never waits. A repo without a good snapshot (not built yet,
 // failed, or failing for longer than the threshold) gives one Unchecked, never an empty stack.
 func (c *RepoCache) contradictions(wanted []string) ([]contradiction.Finding, []contradiction.Unchecked) {

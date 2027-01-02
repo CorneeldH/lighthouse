@@ -38,6 +38,7 @@
       "architecture-check",
       "dependency-review",
       "secret-scan",
+      "sensitive-refs",
       "unblock-dependents",
       "vuln-scan"
     ],
@@ -164,6 +165,15 @@
         "when": "when a session starts"
       },
       {
+        "name": "session-chain-check",
+        "source": "internal/hooks/sessionchaincheck.go",
+        "events": [
+          "SessionStart",
+          "PreToolUse"
+        ],
+        "when": "when a session starts and before a skill is called"
+      },
+      {
         "name": "permission-check",
         "source": "internal/hooks/permissioncheck.go",
         "events": [
@@ -230,8 +240,12 @@
     "detect": [
       "**/package.json"
     ],
-    "skills": [],
-    "standard_skills": [],
+    "skills": [
+      "frontend-stack"
+    ],
+    "standard_skills": [
+      "frontend-stack"
+    ],
     "agents": [],
     "workflows": [
       "node-complexity"

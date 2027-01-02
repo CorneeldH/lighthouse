@@ -182,16 +182,22 @@ func insertAt(content []byte, at int, text string) []byte {
 // dispatchSpot returns the byte offset just after the [dispatch] header line (-1 without the
 // table) and whether the table already has a transcript_url key.
 func dispatchSpot(content []byte) (at int, has bool) {
-	at, pos, inDispatch := -1, 0, false
+	return tableSpot(content, "[dispatch]", "transcript_url")
+}
+
+// tableSpot returns the byte offset just after the header line of table (-1 without the table)
+// and whether the table already has the key.
+func tableSpot(content []byte, header, key string) (at int, has bool) {
+	at, pos, inTable := -1, 0, false
 	for _, line := range strings.SplitAfter(string(content), "\n") {
 		trimmed := strings.TrimSpace(line)
 		switch {
 		case strings.HasPrefix(trimmed, "["):
-			inDispatch = withoutComment(trimmed) == "[dispatch]"
-			if inDispatch && at < 0 {
+			inTable = withoutComment(trimmed) == header
+			if inTable && at < 0 {
 				at = pos + len(line)
 			}
-		case inDispatch && keyName(trimmed) == "transcript_url":
+		case inTable && keyName(trimmed) == key:
 			has = true
 		}
 		pos += len(line)
@@ -242,7 +248,17 @@ func flatten(prefix string, m map[string]any, out map[string]any) {
 	}
 }
 
-var integrationKeys = map[string]bool{"agentsview.url": true, "agentsview.enabled": true, "dispatch.transcript_url": true}
+// integrationKeys are the keys an offer may add to host.toml: agentsview, its transcript_url,
+// every [otel_collector] key and the [telemetry] otel_dir that init proposes with it.
+var integrationKeys = integrationKeySet()
+
+func integrationKeySet() map[string]bool {
+	keys := map[string]bool{"agentsview.url": true, "agentsview.enabled": true, "dispatch.transcript_url": true, "telemetry.otel_dir": true}
+	for k := range hostconfig.OtelCollectorKeys() {
+		keys[k] = true
+	}
+	return keys
+}
 
 func sameApartFromNew(old, now map[string]any) error {
 	for k, v := range old {

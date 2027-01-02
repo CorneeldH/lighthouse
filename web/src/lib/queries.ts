@@ -61,8 +61,8 @@ export const queryKeys = {
   health: ['health'],
 } as const
 
-// The repos an Inbox read asks for: every repo the server reports except the hidden ones.
-function inboxRequested(sources: readonly SourceStatus[] | undefined, hidden: readonly string[]): Set<string> {
+// The repos an Inbox or Priorities read asks for: every repo the server reports except the hidden ones.
+function requestedRepos(sources: readonly SourceStatus[] | undefined, hidden: readonly string[]): Set<string> {
   return new Set((sources ?? []).map((s) => s.slug).filter((slug) => !hidden.includes(slug)))
 }
 
@@ -70,7 +70,7 @@ export function useInbox(hidden: string[]) {
   return useQuery({
     queryKey: [...queryKeys.inbox, hidden],
     queryFn: ({ signal }) => fetchInbox(hidden, signal),
-    refetchInterval: (q) => sourcePollInterval(q.state.data?.sources ?? [], inboxRequested(q.state.data?.sources, hidden), QUESTIONS_INTERVAL_MS),
+    refetchInterval: (q) => sourcePollInterval(q.state.data?.sources ?? [], requestedRepos(q.state.data?.sources, hidden), QUESTIONS_INTERVAL_MS),
     staleTime: QUESTIONS_INTERVAL_MS,
     placeholderData: keepPreviousData,
   })
@@ -172,16 +172,15 @@ export function useMarkBrakeFaultSeen() {
   })
 }
 
-// `repos` null = every repo; the choice is part of the key, so a change is a new read while the
+// Every repo except the hidden ones; the choice is part of the key, so a change is a new read while the
 // repos already shown stay on screen.
-export function usePriorities(repos: string[] | null) {
+export function usePriorities(hidden: string[]) {
   return useQuery({
-    queryKey: [...queryKeys.priorities, repos],
-    queryFn: ({ signal }) => fetchPriorities(repos, signal),
+    queryKey: [...queryKeys.priorities, hidden],
+    queryFn: ({ signal }) => fetchPriorities(hidden, signal),
     refetchInterval: (q) => {
       const sources = q.state.data?.sources ?? []
-      const requested = repos === null ? new Set(sources.map((s) => s.slug)) : new Set(repos)
-      return sourcePollInterval(sources, requested, FORGE_INTERVAL_MS)
+      return sourcePollInterval(sources, requestedRepos(sources, hidden), FORGE_INTERVAL_MS)
     },
     staleTime: FORGE_INTERVAL_MS,
     placeholderData: keepPreviousData,

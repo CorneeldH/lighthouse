@@ -163,10 +163,11 @@ func RenderHandled(returnedURL, note, session, language string) string {
 	return text
 }
 
-// RenderParked renders a `🤖 Parked`: the header and one `blocked_by:` line with the open
-// predecessors. It has no session and no footer. Only the tick posts one.
+// RenderParked renders a `🤖 Parked`: the header, one `blocked_by:` line with the open
+// predecessors and `stays: controller` (the issue stays on Controller while parked; see
+// ParkedStaysOnController). It has no session and no footer. Only the tick posts one.
 func RenderParked(blockers []string, language string) string {
-	return Robot + " " + Heading("kind_parked", language) + "\nblocked_by: " + strings.Join(blockers, ", ")
+	return Robot + " " + Heading("kind_parked", language) + "\nblocked_by: " + strings.Join(blockers, ", ") + "\nstays: controller"
 }
 
 // RenderPushed renders the `🤖 Handoff` the pusher posts on the build route (no PR yet): the

@@ -23,6 +23,7 @@ import (
 type registration struct {
 	event, matcher, command string
 	timeout                 int
+	onFailure               string
 }
 
 // registrations reads every hook of the settings.json of repo, not only those under matcher Bash.
@@ -36,8 +37,9 @@ func registrations(t *testing.T, repo string) []registration {
 		Hooks map[string][]struct {
 			Matcher string `json:"matcher"`
 			Hooks   []struct {
-				Command string `json:"command"`
-				Timeout int    `json:"timeout"`
+				Command   string `json:"command"`
+				Timeout   int    `json:"timeout"`
+				OnFailure string `json:"onFailure"`
 			} `json:"hooks"`
 		} `json:"hooks"`
 	}
@@ -48,7 +50,7 @@ func registrations(t *testing.T, repo string) []registration {
 	for event, groups := range s.Hooks {
 		for _, g := range groups {
 			for _, h := range g.Hooks {
-				all = append(all, registration{event, g.Matcher, h.Command, h.Timeout})
+				all = append(all, registration{event, g.Matcher, h.Command, h.Timeout, h.OnFailure})
 			}
 		}
 	}
@@ -81,39 +83,85 @@ func initedRepo(t *testing.T) (bin, repo string) {
 	return bin, repo
 }
 
+// registrationCase is the pinned shape of one registration: its timeout and whether it carries
+// onFailure "block".
+type registrationCase struct {
+	event, matcher, script string
+	timeout                int
+	onFailure              bool
+}
+
+func (c registrationCase) matches(r registration) bool {
+	return r.event == c.event && r.matcher == c.matcher && r.script() == c.script
+}
+
+// registrationCases pins every registration of the Bash and Edit|Write rows. onFailure is true on
+// the PreToolUse gates that block: a gate that runs out of time must not let the call through. The
+// hooks that never block, and every non-PreToolUse row, carry no field.
+var registrationCases = []registrationCase{
+	{preToolUse, "Bash", "run.sh main-commit-gate", 15, true},
+	{preToolUse, "Bash", "run.sh no-verify-check", 15, true},
+	{preToolUse, "Bash", "run.sh commit-test-gate pre", 300, true},
+	{"PostToolUse", "Bash", "run.sh commit-test-gate post", 300, false},
+	{"PostToolUseFailure", "Bash", "run.sh commit-test-gate post", 300, false},
+	{preToolUse, "Bash", "run.sh bash-write-check pre", 15, false},
+	{"PostToolUse", "Bash", "run.sh bash-write-check post", 120, false},
+	{"PostToolUseFailure", "Bash", "run.sh bash-write-check post", 120, false},
+	{preToolUse, "Bash", "run.sh pr-create-gate", 15, true},
+	{preToolUse, "Bash", "run.sh workflow-push-gate", 30, true},
+	{preToolUse, "Bash", "run.sh memory-gate", 15, true},
+	{preToolUse, "Edit|Write", "run.sh memory-gate", 15, true},
+	{preToolUse, "Edit|Write", "run.sh worktree-check", 15, true},
+	{preToolUse, "Bash", "run.sh test-weakening-check pre", 15, false},
+	{"PostToolUse", "Bash", "run.sh test-weakening-check post", 30, false},
+	{"PostToolUseFailure", "Bash", "run.sh test-weakening-check post", 30, false},
+}
+
+// checkRegistrationCase compares the registrations of tc in all with its pinned timeout and onFailure.
+func checkRegistrationCase(t *testing.T, all []registration, tc registrationCase) {
+	t.Helper()
+	var timeouts []int
+	var onFailures []string
+	for _, r := range all {
+		if tc.matches(r) {
+			timeouts = append(timeouts, r.timeout)
+			onFailures = append(onFailures, r.onFailure)
+		}
+	}
+	if !slices.Equal(timeouts, []int{tc.timeout}) {
+		t.Errorf("timeouts of %s under %s/%s = %v, want [%d]", tc.script, tc.event, tc.matcher, timeouts, tc.timeout)
+	}
+	want := ""
+	if tc.onFailure {
+		want = "block"
+	}
+	if !slices.Equal(onFailures, []string{want}) {
+		t.Errorf("onFailure of %s under %s/%s = %q, want [%q]", tc.script, tc.event, tc.matcher, onFailures, want)
+	}
+}
+
+// checkNoOnFailureOutsideTable fails for a registration the table does not name that carries onFailure.
+func checkNoOnFailureOutsideTable(t *testing.T, all []registration) {
+	t.Helper()
+	for _, r := range all {
+		listed := slices.ContainsFunc(registrationCases, func(c registrationCase) bool { return c.matches(r) })
+		if !listed && r.onFailure != "" {
+			t.Errorf("%s under %s/%s has onFailure %q but is not in the table", r.script(), r.event, r.matcher, r.onFailure)
+		}
+	}
+}
+
 func TestHookRegistrations(t *testing.T) {
 	_, repo := initedRepo(t)
 	all := registrations(t, repo)
-	cases := []struct {
-		event, matcher, script string
-		timeout                int
-	}{
-		{"PreToolUse", "Bash", "run.sh main-commit-gate", 15},
-		{"PreToolUse", "Bash", "run.sh commit-test-gate pre", 300},
-		{"PostToolUse", "Bash", "run.sh commit-test-gate post", 300},
-		{"PostToolUseFailure", "Bash", "run.sh commit-test-gate post", 300},
-		{"PreToolUse", "Bash", "run.sh bash-write-check pre", 5},
-		{"PostToolUse", "Bash", "run.sh bash-write-check post", 120},
-		{"PostToolUseFailure", "Bash", "run.sh bash-write-check post", 120},
-		{"PreToolUse", "Bash", "run.sh pr-create-gate", 15},
-		{"PreToolUse", "Bash", "run.sh workflow-push-gate", 30},
-		{"PreToolUse", "Bash", "run.sh test-weakening-check pre", 15},
-		{"PostToolUse", "Bash", "run.sh test-weakening-check post", 30},
-		{"PostToolUseFailure", "Bash", "run.sh test-weakening-check post", 30},
-	}
-	for _, tc := range cases {
-		t.Run(tc.event+" "+tc.script, func(t *testing.T) {
-			var timeouts []int
-			for _, r := range all {
-				if r.event == tc.event && r.matcher == tc.matcher && r.script() == tc.script {
-					timeouts = append(timeouts, r.timeout)
-				}
-			}
-			if !slices.Equal(timeouts, []int{tc.timeout}) {
-				t.Errorf("timeouts of %s under %s/%s = %v, want [%d]", tc.script, tc.event, tc.matcher, timeouts, tc.timeout)
-			}
+	for _, tc := range registrationCases {
+		t.Run(tc.event+" "+tc.matcher+" "+tc.script, func(t *testing.T) {
+			checkRegistrationCase(t, all, tc)
 		})
 	}
+	t.Run("no onFailure outside the table", func(t *testing.T) {
+		checkNoOnFailureOutsideTable(t, all)
+	})
 
 	t.Run("run.sh is executable", func(t *testing.T) {
 		if runtime.GOOS == "windows" {
@@ -155,7 +203,7 @@ func TestBlockingBashRegistrationsBlockWithoutLighthouse(t *testing.T) {
 
 	var blocked, passed []string
 	for _, r := range registrations(t, repo) {
-		if r.event != "PreToolUse" || r.matcher != "Bash" {
+		if r.event != preToolUse || r.matcher != "Bash" {
 			continue
 		}
 		cmd := bashC(r.command)
@@ -189,13 +237,19 @@ func TestBlockingBashRegistrationsBlockWithoutLighthouse(t *testing.T) {
 }
 
 // minimalToml is all a repository needs: every other key is optional.
+const preToolUse = "PreToolUse"
+
 const minimalToml = "[project]\nlanguage = \"en\"\n\n[forge]\nkind = \"github\"\nrepo = \"Acme/widgets\"\n"
 
 // editPayload is the payload of a hook on an Edit of path.
 func editPayload(event, path, cwd string) map[string]any {
+	return toolPayload(event, "Edit", cwd, map[string]string{"file_path": path})
+}
+
+// toolPayload is the payload of a tool event: session s1, the tool and its input.
+func toolPayload(event, tool, cwd string, input map[string]string) map[string]any {
 	return map[string]any{
-		"hook_event_name": event, "tool_name": "Edit", "cwd": cwd,
-		"tool_input": map[string]string{"file_path": path},
+		"hook_event_name": event, "session_id": "s1", "tool_name": tool, "cwd": cwd, "tool_input": input,
 	}
 }
 
@@ -207,10 +261,7 @@ func editPayload(event, path, cwd string) map[string]any {
 func minimalPayload(t *testing.T, r registration, project, worktree string) map[string]any {
 	t.Helper()
 	bash := func(command string) map[string]any {
-		return map[string]any{
-			"hook_event_name": r.event, "session_id": "s1", "tool_name": "Bash", "cwd": worktree,
-			"tool_input": map[string]string{"command": command},
-		}
+		return toolPayload(r.event, "Bash", worktree, map[string]string{"command": command})
 	}
 	switch hook := r.hook(); hook {
 	case "worktree-check":
@@ -242,7 +293,10 @@ func minimalPayload(t *testing.T, r registration, project, worktree string) map[
 		}
 	case "main-commit-gate", "commit-test-gate", "no-verify-check", "test-weakening-check":
 		return bash("git commit -m x")
-	case "level-check", "telemetry-collect-check":
+	case "level-check", "telemetry-collect-check", "session-chain-check":
+		if r.event == preToolUse {
+			return toolPayload(r.event, "Skill", worktree, map[string]string{"skill": "lighthouse-review-spec"})
+		}
 		return map[string]any{"hook_event_name": r.event, "session_id": "s1", "cwd": worktree, "source": "startup"}
 	case "workflow-push-gate":
 		// origin/main gives the range a start, so the push of a branch without workflows passes.
@@ -280,7 +334,7 @@ func TestEveryRegistrationRunsUnderMinimalConfig(t *testing.T) {
 	slices.Sort(hooks)
 	wantHooks := []string{
 		"bash-write-check", "code-language-check", "commit-test-gate", "level-check", "main-commit-gate",
-		"md-link-check", "memory-gate", "no-verify-check", "permission-check", "pr-create-gate", "telemetry-collect-check",
+		"md-link-check", "memory-gate", "no-verify-check", "permission-check", "pr-create-gate", "session-chain-check", "telemetry-collect-check",
 		"test-weakening-check", "usage-gate", "workflow-push-gate", "worktree-check",
 	}
 	if !slices.Equal(hooks, wantHooks) {
@@ -290,17 +344,7 @@ func TestEveryRegistrationRunsUnderMinimalConfig(t *testing.T) {
 	for _, r := range all {
 		t.Run(r.event+" "+r.matcher+" "+r.script(), func(t *testing.T) {
 			state := t.TempDir()
-			if r.hook() == "commit-test-gate" && r.script() == "run.sh commit-test-gate post" {
-				// Post only reads test_gate.command for a commit that pre recorded: run pre on the
-				// feature branch, commit, then post.
-				pre := registration{event: "PreToolUse", matcher: "Bash", command: strings.Replace(r.command, " post", " pre", 1)}
-				if code, out := runRegistration(t, bin, pre, minimalPayload(t, pre, project, worktree), project, worktree, state); code != 0 {
-					t.Fatalf("pre: rc %d, output %q", code, out)
-				}
-				writeFile(t, worktree, "c-"+r.event+".txt", "x\n")
-				git(t, worktree, "add", "-A")
-				git(t, worktree, "commit", "-qm", "x")
-			}
+			runPreFirst(t, bin, r, project, worktree, state)
 			code, out := runRegistration(t, bin, r, minimalPayload(t, r, project, worktree), project, worktree, state)
 			// run.sh lets a hook that is not blocking pass with a systemMessage: look for the text too.
 			if code != 0 || strings.Contains(out, "COULD NOT CHECK") {
@@ -340,4 +384,24 @@ func runRegistration(t *testing.T, bin string, r registration, payload map[strin
 		return exit.ExitCode(), out.String()
 	}
 	return 0, out.String()
+}
+
+// runPreFirst runs the pre half of a post hook on the same state directory, because post finds
+// nothing to judge without what pre recorded. commit-test-gate also needs a commit in between.
+func runPreFirst(t *testing.T, bin string, r registration, project, worktree, state string) {
+	t.Helper()
+	isGate := r.hook() == "commit-test-gate" && r.script() == "run.sh commit-test-gate post"
+	isWrite := r.hook() == "bash-write-check" && r.event != preToolUse
+	if !isGate && !isWrite {
+		return
+	}
+	pre := registration{event: preToolUse, matcher: "Bash", command: strings.Replace(r.command, " post", " pre", 1)}
+	if code, out := runRegistration(t, bin, pre, minimalPayload(t, pre, project, worktree), project, worktree, state); code != 0 {
+		t.Fatalf("pre: rc %d, output %q", code, out)
+	}
+	if isGate {
+		writeFile(t, worktree, "c-"+r.event+".txt", "x\n")
+		git(t, worktree, "add", "-A")
+		git(t, worktree, "commit", "-qm", "x")
+	}
 }

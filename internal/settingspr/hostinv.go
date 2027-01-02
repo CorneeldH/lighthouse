@@ -25,7 +25,6 @@ var hostAllowlist = []string{
 	"dispatch.fault_alert_after",
 	"host.gate_slots",
 	"host.gate_min_mem_available_gb",
-	"host.gate_min_swap_free_gb",
 	"host.scan_memory_max",
 	"host.scan_cpu_quota",
 	"usage.halt_pct_session",
@@ -55,7 +54,7 @@ func hostInventory() map[string]string {
 	inv := map[string]string{}
 	for _, keys := range []map[string]string{
 		hostconfig.DispatchKeys(), hostconfig.HubKeys(), hostconfig.TelemetryKeys(),
-		hostconfig.AgentsViewKeys(), hostconfig.NodeKeys(), config.HostKeys(), usage.ConfigKeys(),
+		hostconfig.AgentsViewKeys(), hostconfig.OtelCollectorKeys(), hostconfig.NodeKeys(), config.HostKeys(), usage.ConfigKeys(),
 		usage.CodexLimitKeys(),
 	} {
 		maps.Copy(inv, keys)
