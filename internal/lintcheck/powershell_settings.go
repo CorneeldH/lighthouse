@@ -406,6 +406,9 @@ func (p *psdParser) readItem(key string) (psdItem, error) {
 	if !isName {
 		return psdItem{}, psdErr(key, t.line)
 	}
+	if k := strings.ToLower(key); (k == keyExclude || k == keyInclude) && psdBadPattern([]string{t.text}) != "" {
+		return psdItem{}, UncheckedError(fmt.Sprintf("%d: cannot read %s: %s is no valid wildcard", t.line, key, t.text))
+	}
 	return psdItem{t.text, t.line}, nil
 }
 
@@ -522,6 +525,16 @@ func includedBy(items []psdItem, rule string) bool {
 		}
 	}
 	return false
+}
+
+// psdBadPattern returns the first name that is no valid wildcard pattern, or "".
+func psdBadPattern(names []string) string {
+	for _, n := range names {
+		if _, err := path.Match(strings.ToLower(n), ""); err != nil {
+			return n
+		}
+	}
+	return ""
 }
 
 func psdMatch(pattern, name string) bool {

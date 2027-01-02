@@ -63,6 +63,8 @@ func TestParseSettingsUnreadable(t *testing.T) {
 		"@{ ExcludeRules = @('A') ",
 		"@{ Rules = @{ A = @{ Enable = $flag } } }",
 		"@{ ExcludeRules = \"$x\" }",
+		"@{ ExcludeRules = @('PSAvoid[*') }",
+		"@{ IncludeRules = '[' }",
 	} {
 		_, err := parseSettings([]byte(src))
 		var u UncheckedError

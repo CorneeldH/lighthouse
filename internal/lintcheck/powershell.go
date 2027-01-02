@@ -566,11 +566,17 @@ func psStmtCall(st psStmt) (psFound, bool) {
 		if psIsCallWord(cmd[0]) {
 			return psFound{args: cmd}, true
 		}
-		if psMentions(strings.Join(psTexts(cmd), " ")) {
+		if text := strings.Join(psTexts(cmd), " "); psMentions(text) || psConfigures(text) {
 			return psFound{reason: psNotDirect}, true
 		}
 	}
 	return psFound{}, false
+}
+
+// psConfigures reports $PSDefaultParameterValues, which can give every later call arguments
+// the check does not see ('*:ExcludeRule', 'Invoke-ScriptAnalyzer:Severity').
+func psConfigures(text string) bool {
+	return strings.Contains(strings.ToLower(text), "psdefaultparametervalues")
 }
 
 func psIsCallWord(w psTok) bool {
@@ -1013,11 +1019,16 @@ func psHidden(args []psArg) string {
 
 func psEnableExit(args []psArg) bool {
 	for _, a := range args {
-		if a.name == "enableexit" && (len(a.values) == 0 || strings.EqualFold(a.values[0].text, "$true")) {
+		if a.name == "enableexit" && psSwitchOn(a) {
 			return true
 		}
 	}
 	return false
+}
+
+// psSwitchOn reports a switch that is on: bare, or -Name:$true.
+func psSwitchOn(a psArg) bool {
+	return len(a.values) == 0 || strings.EqualFold(a.values[0].text, "$true")
 }
 
 // psNarrows returns Narrowed with the reason when -ExcludeRule, -IncludeRule, -Severity or
@@ -1029,7 +1040,7 @@ func psNarrows(args []psArg, floor []string) (Verdict, string) {
 			return v, why
 		}
 		custom = custom || a.name == "customrulepath"
-		defaults = defaults || a.name == "includedefaultrules"
+		defaults = defaults || a.name == "includedefaultrules" && psSwitchOn(a)
 	}
 	if custom && !defaults {
 		return Narrowed, "CI flag -CustomRulePath without -IncludeDefaultRules drops the floor rules"
@@ -1052,6 +1063,9 @@ func psNarrowArg(a psArg, floor []string) (Verdict, string) {
 	items, ok := psItems(a.values)
 	if !ok {
 		return Unrecognised, "step not recognised: " + a.raw + psNotLiteral
+	}
+	if bad := psdBadPattern(items); bad != "" {
+		return Unrecognised, "step not recognised: " + a.raw + " " + bad + " is no valid wildcard"
 	}
 	if why := check(a.raw, items, floor); why != "" {
 		return Narrowed, why
@@ -1284,7 +1298,7 @@ func (PowershellChecker) Check(_ string, env Env) ([]Finding, []string, error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	pin, err := readPin(env.Root, psPinFile)
+	pin, err := psReadPin(env.Root)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -1309,6 +1323,20 @@ func (PowershellChecker) Check(_ string, env Env) ([]Finding, []string, error) {
 		return findings, nil, nil
 	}
 	return nil, []string{psLinter}, nil
+}
+
+// psReadPin reads the pin as the hook does: the first line of the pin file, without blanks; ""
+// when the file is missing or that line is empty.
+func psReadPin(root string) (string, error) {
+	data, err := os.ReadFile(filepath.Join(root, psPinFile))
+	if errors.Is(err, fs.ErrNotExist) {
+		return "", nil
+	}
+	if err != nil {
+		return "", UncheckedError(fmt.Sprintf("cannot read %s: %v", psPinFile, err))
+	}
+	first, _, _ := strings.Cut(string(data), "\n")
+	return strings.Join(strings.Fields(first), ""), nil
 }
 
 // psCIFindings is the finding of the CI step: none when one call is Valid on the pinned version.
@@ -1354,6 +1382,9 @@ func psSettingsChecks(root string, settings map[int]string, floor []string) ([]F
 	paths := psSettingsPaths(root, settings)
 	var out []Finding
 	for _, rel := range paths {
+		if path.IsAbs(rel) || rel == ".." || strings.HasPrefix(rel, "../") {
+			return nil, UncheckedError(rel + ": settings file named in CI lies outside the repo, not read")
+		}
 		data, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(rel)))
 		if err != nil {
 			return nil, psUnreadable(rel, err)

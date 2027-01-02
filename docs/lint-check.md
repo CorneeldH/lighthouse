@@ -59,8 +59,10 @@ als alle onderdelen er zijn. Drie onderdelen:
   `-RequiredVersion (Get-Content .psscriptanalyzer-version)`.
 - **Het settings-bestand**: `PSScriptAnalyzerSettings.psd1` in de root, of het bestand dat CI met
   `-Settings` kiest. Geen bestand is goed; een bestand dat een vloerregel uitzet of versmalt
-  (`ExcludeRules`, `IncludeRules`, `Rules`, `Severity`) is rood. De check leest het als literaal
-  PowerShell-data; een waarde die geen literaal is, is exit 3.
+  (`ExcludeRules`, `IncludeRules`, `Rules`, `Severity`) is rood, net als `CustomRulePath` zonder
+  `IncludeDefaultRules = $true` en `IncludeDefaultRules = $false`. De check leest het als literaal
+  PowerShell-data; een waarde die geen literaal is, of een ongeldige wildcard, is exit 3. Een
+  `-Settings`-pad buiten de repo (absoluut of via `..`) leest de check niet: exit 3.
 - **De CI-stap**, in een van twee vormen:
   - (a) `Invoke-ScriptAnalyzer … -EnableExit` als laatste statement van een `shell: pwsh`-stap, of
     van een `pwsh -Command`-string in een bash-stap. Zonder `-EnableExit` faalt de aanroep nooit op
@@ -69,8 +71,8 @@ als alle onderdelen er zijn. Drie onderdelen:
 
 Rood geeft: een ontbrekende pin, een CI-versie die niet de pin is, een settings-bestand dat de
 vloer uitzet, geen CI-stap, een aanroep zonder `-EnableExit`, of een aanroep die de check niet
-herkent. Een splat, een herdefinitie van de functie of een alias, een vroege `exit` of `return`
-maakt de aanroep `step not recognised` (exit 1).
+herkent. Een splat, een herdefinitie van de functie of een alias, `$PSDefaultParameterValues` in
+hetzelfde script, of een vroege `exit` of `return` maakt de aanroep `step not recognised` (exit 1).
 
 ### Bekende beperkingen
 
@@ -178,7 +180,7 @@ gewone `npm install` telt niet: die mag een andere versie van de linter kiezen d
 | Go | `.golangci.yml` (of `.yaml`, `.toml`, `.json`) met `version: "2"` | elke vloerlinter zit in `linters.default` (`standard` of `all`) of `linters.enable`, en niet in `linters.disable`. Zonder `linters.default` is de vloer niet expliciet; een v1-config geeft `config not version 2` |
 | Shell | `.shellcheckrc` (of `shellcheckrc`) in de root van de repo, alleen als die er is: geen rc-bestand is goed | geen `disable=` van een vloercode, ook niet via `disable=all` of een codebereik |
 | Node, Expo (eslint) | `eslint.config.{js,mjs,cjs,ts}` of `.eslintrc.*` | het bestand maakt een keuze: een `rules`-sleutel, een `extends` of een verwijzing naar een preset. Alleen `ignores` telt niet. De check parseert geen JavaScript; commentaar buiten strings telt niet mee |
-| PowerShell | `PSScriptAnalyzerSettings.psd1` in de root van de repo, alleen als die er is: geen settings-bestand is goed. CI kan een ander bestand kiezen met `-Settings <pad>` | het bestand zet geen vloerregel uit: geen vloerregel in `ExcludeRules`, geen `IncludeRules` of `Rules`-lijst die er een mist, geen `Severity` die ze versmalt |
+| PowerShell | `PSScriptAnalyzerSettings.psd1` in de root van de repo, alleen als die er is: geen settings-bestand is goed. CI kan een ander bestand kiezen met `-Settings <pad>` | het bestand zet geen vloerregel uit: geen vloerregel in `ExcludeRules`, geen `IncludeRules` of `Rules`-lijst die er een mist, geen `Severity` die ze versmalt, geen `CustomRulePath` zonder `IncludeDefaultRules = $true`, geen `IncludeDefaultRules = $false` |
 | Node, Expo (Biome) | `biome.json` of `biome.jsonc` in de Node-root | het bestand bestaat. Een keuze eist de check niet: de `recommended`-regels van Biome gelden ook zonder |
 
 Alleen het configbestand telt. Een linterdefault die de vloer toevallig dekt, of een selectie die
@@ -204,7 +206,7 @@ Wat wel telt, is een vlag die de vloer uitzet of versmalt:
 | golangci-lint | `--disable`, `--enable-only`, `--default none`, `--config` naar een bestand dat de vloer mist |
 | shellcheck | `-e`/`--exclude` of `-i`/`--include` zonder een vloercode, `--severity` boven een vloercode, `SHELLCHECK_OPTS` in `env:` van workflow, job of stap met een van die vlaggen |
 | eslint | `--no-eslintrc`/`--no-config-lookup` zonder eigen `--config`, `--config` naar een bestand zonder keuze |
-| PSScriptAnalyzer | `-ExcludeRule` met een vloerregel, `-IncludeRule` zonder een vloerregel, `-Severity` zonder alle drie `Error`, `Warning` en `Information`, `-Settings` naar een bestand dat de vloer mist |
+| PSScriptAnalyzer | `-ExcludeRule` met een vloerregel, `-IncludeRule` zonder een vloerregel, `-Severity` zonder alle drie `Error`, `Warning` en `Information`, `-CustomRulePath` zonder `-IncludeDefaultRules` (of met `-IncludeDefaultRules:$false`), `-Settings` naar een bestand dat de vloer mist |
 | biome | `--linter-enabled=false`, `--only` of `--skip`, `--config-path` naar een andere config dan `biome.json(c)` in de Node-root |
 
 ## De CI-stap

@@ -2,6 +2,8 @@ package lintcheck
 
 import (
 	"errors"
+	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -111,6 +113,8 @@ func TestPsCallsVerdicts(t *testing.T) {
 		{"include rule misses the floor", psStep(psCall+" -IncludeRule PSAvoidUsingInvokeExpression", psShellKey), Narrowed, "PSAvoidUsingPlainTextForPassword"},
 		{"severity error", psStep(psCall+" -Severity Error", psShellKey), Narrowed, "-Severity"},
 		{"custom rule path alone", psStep(psCall+" -CustomRulePath ./rules", psShellKey), Narrowed, "-CustomRulePath"},
+		{"custom rule path, default rules off", psStep(psCall+" -CustomRulePath ./rules -IncludeDefaultRules:$false", psShellKey), Narrowed, "-CustomRulePath"},
+		{"exclude rule malformed wildcard", psStep(psCall+" -ExcludeRule 'PSAvoid[*'", psShellKey), Unrecognised, "wildcard"},
 		{"repo script misses a rule", psStep("pwsh -File " + psRepo + " -Path x.ps1 -Rules " + strings.Join(psFloor[1:], ",") + " -Version 1.23.0"), Narrowed, "PSAvoidUsingInvokeExpression"},
 		{"repo script rules by wildcard", psStep("pwsh -File " + psRepo + " -Path x.ps1 -Rules PSAvoid*,PSUseDeclaredVarsMoreThanAssignments -Version 1.23.0"), Narrowed, "PSAvoidUsingInvokeExpression"},
 	}
@@ -146,10 +150,12 @@ func checkPsVerdict(t *testing.T, got Call, want Verdict, part string) {
 // call in that script counts, so wiredCall finds no valid one.
 func TestPsCallsRedefinedNeverValid(t *testing.T) {
 	for name, step := range map[string]string{
-		"function":        psStep("function Invoke-ScriptAnalyzer { }\n"+psCall, psShellKey),
-		"alias":           psStep("Set-Alias Invoke-ScriptAnalyzer Write-Output\n"+psCall, psShellKey),
-		"default values":  psStep("$PSDefaultParameterValues['Invoke-ScriptAnalyzer:ExcludeRule'] = 'PSAvoidUsingInvokeExpression'\n"+psCall, psShellKey),
-		"inside -Command": psStep(`pwsh -c "Set-Alias Invoke-ScriptAnalyzer Write-Output; ` + psCall + `"`),
+		"function":                         psStep("function Invoke-ScriptAnalyzer { }\n"+psCall, psShellKey),
+		"alias":                            psStep("Set-Alias Invoke-ScriptAnalyzer Write-Output\n"+psCall, psShellKey),
+		"default values":                   psStep("$PSDefaultParameterValues['Invoke-ScriptAnalyzer:ExcludeRule'] = 'PSAvoidUsingInvokeExpression'\n"+psCall, psShellKey),
+		"inside -Command":                  psStep(`pwsh -c "Set-Alias Invoke-ScriptAnalyzer Write-Output; ` + psCall + `"`),
+		"default values for every command": psStep("$PSDefaultParameterValues = @{ '*:ExcludeRule' = 'PSAvoidUsingInvokeExpression' }\n"+psCall, psShellKey),
+		"default severity by index":        psStep("$PSDefaultParameterValues['*:Severity'] = 'Error'\n"+psCall, psShellKey),
 	} {
 		t.Run(name, func(t *testing.T) {
 			calls, _ := psCalls(psStepsOf(t, step), psFloor)
@@ -390,10 +396,48 @@ func TestPowershellMissingHookIsUnchecked(t *testing.T) {
 }
 
 // The env var LIGHTHOUSE_PSSA_VERSION is not read: the pin file alone decides.
-func TestPowershellEnvPinWins(t *testing.T) {
+func TestPowershellEnvPinIgnoredByCheck(t *testing.T) {
 	root := psRepoFiles(t, map[string]string{psPinName: pyDelete})
 	got, _, err := checkPs(t, root, map[string]string{"LIGHTHOUSE_PSSA_VERSION": "1.23.0"})
 	if err != nil || len(got) != 1 || !strings.Contains(got[0], "pin missing") {
 		t.Fatalf("got %q, %v", got, err)
+	}
+}
+
+// The pin is the first line of the pin file, without blanks, as the hook reads it.
+func TestPowershellPinFirstLine(t *testing.T) {
+	for _, pin := range []string{"1.23.0\nsecond line\n", "1.23.0\r\n", " 1.23.0 \n"} {
+		wantPs(t, map[string]string{psPinName: pin})
+	}
+	for _, pin := range []string{"", "\n1.23.0\n"} {
+		wantPs(t, map[string]string{psPinName: pin}, ".psscriptanalyzer-version: psscriptanalyzer — pin missing")
+	}
+}
+
+// A CI step whose only call is Narrowed is a finding, never green.
+func TestPowershellNarrowedCallFails(t *testing.T) {
+	wantPs(t, map[string]string{
+		wf + "ci.yml": psWorkflow(psStep(psInstall("1.23.0")+"\n"+psCall+" -ExcludeRule PSAvoidUsingInvokeExpression", psShellKey)),
+	}, ".github/workflows/ci.yml:6: psscriptanalyzer — CI flag -ExcludeRule turns off floor rule PSAvoidUsingInvokeExpression")
+}
+
+// A -Settings path outside the repo is not read, even when the file exists: it fails closed.
+func TestPowershellSettingsOutsideRepoIsUnchecked(t *testing.T) {
+	abs := filepath.Join(t.TempDir(), "abs.psd1")
+	if err := os.WriteFile(abs, []byte("@{ }\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range []string{"../out.psd1", "sub/../../out.psd1", filepath.ToSlash(abs)} {
+		root := psRepoFiles(t, map[string]string{
+			wf + "ci.yml": psWorkflow(psStep(psInstall("1.23.0")+"\n"+psCall+" -Settings "+p, psShellKey)),
+		})
+		if err := os.WriteFile(filepath.Join(root, "..", "out.psd1"), []byte("@{ }\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		_, _, err := checkPs(t, root, nil)
+		var u UncheckedError
+		if !errors.As(err, &u) || !strings.Contains(err.Error(), "lies outside the repo") {
+			t.Fatalf("%s: want UncheckedError outside the repo, got %v", p, err)
+		}
 	}
 }
