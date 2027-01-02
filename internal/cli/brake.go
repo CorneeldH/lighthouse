@@ -241,6 +241,7 @@ func controllerMarkers(ctx context.Context, db *sql.DB, all []park.Marker) (mark
 func measureUsage(m usage.Meter, b *dispatch.Brake) {
 	if state, ok := m.Measure(); ok {
 		b.UsageMeasured, b.SessionPct, b.WeekPct = true, state.Session.Pct, state.Week.Pct
+		b.WeekResetAt = weekReset(state)
 		return
 	}
 	if f, ok := m.Failure(); ok {
@@ -250,4 +251,13 @@ func measureUsage(m usage.Meter, b *dispatch.Brake) {
 		}
 		b.UsageError = f.Describe(m.Now(), loc)
 	}
+}
+
+// weekReset is the reset of the week window of state, zero when the measurement has none.
+func weekReset(state usage.State) time.Time {
+	at, err := time.Parse(time.RFC3339, state.Week.ResetAt)
+	if err != nil {
+		return time.Time{}
+	}
+	return at
 }

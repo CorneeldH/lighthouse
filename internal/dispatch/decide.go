@@ -539,7 +539,7 @@ func freesSlot(a Action) bool {
 func decideIssue(in Input, repo RepoInput, it Item) []planned {
 	hs := headers(it)
 	base := Action{Repo: repo.Snapshot.Repo, Issue: it.Issue, Language: repo.Language}
-	c := issueCtx{repo: repo, it: it, hs: hs, base: base, now: in.Now, night: in.Night, profileNodes: in.ProfileNodes}
+	c := issueCtx{repo: repo, it: it, hs: hs, base: base, now: in.Now, night: in.Night, profileNodes: in.ProfileNodes, weekReset: in.Brake.weekReset()}
 	return c.markBrainstorm(c.awaitInvestigation(c.rules(in)))
 }
 
@@ -2023,6 +2023,8 @@ type issueCtx struct {
 	night string
 	// profileNodes is Input.ProfileNodes.
 	profileNodes map[string]string
+	// weekReset is the measured reset of the week window (Brake.weekReset), zero when unknown.
+	weekReset time.Time
 	// closes are the runs an action of this tick closes; only awaitInvestigation sets it, to judge
 	// the Returned it is about to post as the next tick will read it.
 	closes map[int64]bool
@@ -3458,9 +3460,13 @@ func (c issueCtx) deferred(reason string) planned {
 }
 
 // planned orders a start or resume by the item's Priority band, prio weight and the time of its trigger.
-// It places the run first: a placement that cannot be made defers the start instead.
+// It places the run first: a placement that cannot be made defers the start instead, and so does
+// the choice to wait for the end of the usage week (afterWeek).
 func (c issueCtx) planned(a Action, at time.Time) planned {
 	profile, node, reason := c.placement(a)
+	if wait := c.afterWeek(); wait != "" {
+		reason = wait
+	}
 	if reason != "" {
 		d := c.deferred(reason)
 		d.fixDeferred = a.Trigger == triggerFixPR
