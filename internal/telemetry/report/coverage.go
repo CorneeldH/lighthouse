@@ -53,7 +53,8 @@ var sessionUnlinkedReasons = []struct{ value, reason string }{
 	{"main_only", "sessions without a trajectory: only on the main branch"},
 	{"no_issue_branch", "sessions without a trajectory: no issue branch"},
 	{"no_issue_number", "sessions without a trajectory: no issue number in the branch"},
-	{"harness_not_linked", "sessions without a trajectory: harness not linked (Codex/OpenCode read through agentsview; only an OTel session links, by lighthouse.issue)"},
+	// Only rows stored before #389: collect now links a Codex/OpenCode session by its branch.
+	{"harness_not_linked", "sessions without a trajectory: harness not linked (Codex/OpenCode stored before #389; a collect without --since-last links them by their branch)"},
 }
 
 // sessionNoChainSkill is the key and the reason of the OTel sessions on a trajectory without

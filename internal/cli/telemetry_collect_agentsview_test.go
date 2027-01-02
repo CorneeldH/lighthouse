@@ -27,11 +27,21 @@ const (
 // avSess is one session the fake agentsview lists; active is its last activity, which the
 // active_since filter compares. version is its source_version and source its source_session_id
 // ("" is the id without the agent prefix); tok, when set, is the model and the token usage of
-// each of its messages, else gpt-5 with 10 input tokens.
+// each of its messages, else gpt-5 with 10 input tokens. branch is its git_branch ("" is main);
+// noBranch lists it without one.
 type avSess struct {
-	id, agent, cwd, parent, version, source string
-	active                                  time.Time
-	tok                                     *avTok
+	id, agent, cwd, parent, version, source, branch string
+	active                                          time.Time
+	tok                                             *avTok
+	noBranch                                        bool
+}
+
+// gitBranch is the git_branch the fake lists for s.
+func (s avSess) gitBranch() string {
+	if s.noBranch {
+		return ""
+	}
+	return cmp.Or(s.branch, "main")
 }
 
 // avTok is the model and the token usage of a message besides its output tokens.
@@ -117,7 +127,7 @@ func (f *avFake) list(r *http.Request) []map[string]any {
 		}
 		raw := cmp.Or(s.source, strings.TrimPrefix(s.id, s.agent+":"))
 		out = append(out, map[string]any{"id": s.id, "source_session_id": raw, "agent": s.agent,
-			"cwd": s.cwd, "git_branch": "main", "source_version": s.version, "started_at": s.active.Add(-time.Minute).Format(time.RFC3339),
+			"cwd": s.cwd, "git_branch": s.gitBranch(), "source_version": s.version, "started_at": s.active.Add(-time.Minute).Format(time.RFC3339),
 			"ended_at": s.active.Format(time.RFC3339), "parent_session_id": s.parent})
 	}
 	return out
@@ -182,7 +192,7 @@ func TestCollectAgentsviewCodexSession(t *testing.T) {
 	})
 	out := r.mustRun(r.base()...)
 	got := r.query(`SELECT source || ' ' || harness || ' ' || session_key || ' ' || unlinked_reason || ' ' || ifnull(trajectory_id, '-') FROM sessions`)
-	if want := "agentsview codex raw1 harness_not_linked -"; strings.Join(got, ",") != want {
+	if want := "agentsview codex raw1 main_only -"; strings.Join(got, ",") != want {
 		t.Errorf("sessions = %v, want %q\n%s", got, want, out)
 	}
 	if got := r.query(`SELECT output_tokens FROM usage WHERE source = 'agentsview'`); strings.Join(got, ",") != "40" {
@@ -487,5 +497,58 @@ func TestAgentsviewSkipsOtelSession(t *testing.T) {
 	got := r.query(`SELECT source || ' ' || session_key FROM sessions ORDER BY session_key`)
 	if want := "agentsview raw1,otel conv-codex-1"; strings.Join(got, ",") != want {
 		t.Errorf("sessions = %v, want %q", got, want)
+	}
+}
+
+// A Codex or OpenCode session links to the trajectory of its issue branch, as a Claude Code
+// session does: the branch agentsview lists (Codex's session_meta git.branch) is the basis. A
+// session on main is main_only, one on another branch no_issue_branch and one without a branch
+// no_issue_number; none is harness_not_linked. The fixtures carry no issue number in their
+// messages, so no link comes from the transcript fallback.
+func TestAgentsviewCodexLinksIssueBranch(t *testing.T) {
+	r := newTCRig(t)
+	tok := &avTok{model: "gpt-5.6-sol", input: 100, cacheRead: 20}
+	r.withAgentsview(&avFake{
+		sessions: []avSess{
+			{id: "codex:onissue", agent: "codex", cwd: r.repo, branch: "issue-389-foo", active: tcBase, tok: tok},
+			{id: "codex:onmain", agent: "codex", cwd: r.repo, active: tcBase},
+			{id: "opencode:other", agent: "opencode", cwd: r.repo, branch: "feature-x", active: tcBase},
+			{id: "codex:nobranch", agent: "codex", cwd: r.repo, noBranch: true, active: tcBase},
+		},
+		out: map[string][]int64{"codex:onissue": {40, 2}, "codex:onmain": {5}, "opencode:other": {6}, "codex:nobranch": {7}},
+	})
+	out := r.mustRun(r.base()...)
+	got := r.query(`SELECT s.session_key || ' ' || s.harness || ' ' || ifnull(t.issue, '-') || ' ' ||
+			ifnull(s.link_basis, '-') || ' ' || ifnull(s.unlinked_reason, '-')
+		FROM sessions s LEFT JOIN trajectories t ON t.id = s.trajectory_id ORDER BY s.session_key`)
+	want := "nobranch codex - - no_issue_number,onissue codex 389 branch -," +
+		"onmain codex - - main_only,other opencode - - no_issue_branch"
+	if strings.Join(got, ",") != want {
+		t.Errorf("sessions = %v, want %q\n%s", got, want, out)
+	}
+	got = r.query(`SELECT x.model || ' ' || x.input_tokens || ' ' || x.output_tokens || ' ' || x.cache_read_tokens
+		FROM usage x JOIN sessions s ON s.id = x.session_id WHERE s.session_key = 'onissue'`)
+	if want := "gpt-5.6-sol 200 42 40"; strings.Join(got, ",") != want {
+		t.Errorf("usage of the issue session = %v, want %q", got, want)
+	}
+}
+
+// A Codex model without a row in prices.toml (none has an official price in the repo) keeps its
+// tokens and gets no cost: the pass does not fail and the report shows it as unpriced.
+func TestCodexModelUnpriced(t *testing.T) {
+	r := newTCRig(t)
+	r.withAgentsview(&avFake{
+		sessions: []avSess{{id: avRaw, agent: "codex", cwd: r.repo, branch: "issue-389-foo", active: tcBase,
+			tok: &avTok{model: "gpt-5.6-sol", input: 100}}},
+		out: map[string][]int64{avRaw: {40}},
+	})
+	out := r.mustRun(r.base()...)
+	got := r.query(`SELECT model || ' ' || input_tokens || ' ' || output_tokens || ' ' ||
+		ifnull(cost, '-') || ' ' || ifnull(cost_kind, '-') FROM usage WHERE source = 'agentsview'`)
+	if want := "gpt-5.6-sol 100 40 - -"; strings.Join(got, ",") != want {
+		t.Errorf("usage = %v, want %q\n%s", got, want, out)
+	}
+	if strings.Contains(out, "fail ") {
+		t.Errorf("an unpriced model failed the session:\n%s", out)
 	}
 }

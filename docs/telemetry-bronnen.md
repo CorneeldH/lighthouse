@@ -13,11 +13,14 @@ De voorrang van bronnen is OTel, dan agentsview, dan de parser; stap 1 bouwde de
 volgt in [stap 3](#stap-3-otel-821). Alleen de harnesses `codex` en `opencode` van de allowlist worden via
 agentsview gelezen.
 
-Een sessie van die harnesses wordt als *ongekoppeld* bewaard (`unlinked_reason`
-`harness_not_linked`): geen trajectory, geen plan en geen issuekoppeling, omdat de issueregels die
-een Claude-sessie aan een issue binden er niet in staan. Het gebruik hoort daarom bij geen lane: het
-wordt apart gehouden in plaats van in een trajectory opgeteld, zodat er nooit een lane (`mixed`) of
-prijs (`unpriced`) voor wordt verzonnen.
+Een sessie van die harnesses koppelt sinds #389 zoals een Claude-sessie: op de git-branch die
+agentsview bij de sessie geeft (`git_branch`, bij Codex uit `git.branch` van de `session_meta` van het
+rollout-bestand). Een branch `issue-<nr>-…` geeft de trajectory van dat issue; `main` geeft `main_only`,
+een andere branch `no_issue_branch` en een sessie zonder branch `no_issue_number`. Rijen die vóór #389
+zijn opgeslagen houden `harness_not_linked` tot een collect zonder `--since-last` ze opnieuw leest.
+Codex-modellen hebben geen rij in `internal/telemetry/prices.toml`, omdat er geen officiële
+OpenAI-prijs in de repo vastligt: hun gebruik telt tokens en blijft `unpriced`. `review_runs` draagt
+geen tokens, dus de tokens van een Codex-review tellen één keer, in de sessie.
 
 Wat de pas vond, staat per repo in `source_status` (`internal/telemetry/source_status.go`; toestanden
 `ok`, `not_configured`, `disabled`, `unreachable`, `auth_required`, `no_codex_source`, `unknown`).

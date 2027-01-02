@@ -25,10 +25,8 @@ const (
 	agentsviewSource = "agentsview"
 	// agentsviewTimeout caps one request to agentsview; the pass never hangs on it.
 	agentsviewTimeout = 30 * time.Second
-	// unlinkedHarness is the unlinked_reason of every agentsview session in step 1 (#793).
-	unlinkedHarness = "harness_not_linked"
-	stateOK         = "ok"
-	stateUnknown    = "unknown"
+	stateOK           = "ok"
+	stateUnknown      = "unknown"
 	// stateNoCodexSource is an agentsview that answers but reads no Codex.
 	stateNoCodexSource = "no_codex_source"
 )
@@ -197,8 +195,9 @@ func topOf(s agentsview.Session, byID map[string]agentsview.Session) agentsview.
 }
 
 // session reads the messages of one root session and its children and hands the reading to
-// collect.Process. An agentsview error is returned; what Process does, a failure included, is a
-// line of its own, like a transcript's.
+// collect.Process, which links it by the git branch agentsview lists, as a transcript (#389). An
+// agentsview error is returned; what Process does, a failure included, is a line of its own, like
+// a transcript's.
 func (p avPass) session(ctx context.Context, root agentsview.Session, children []agentsview.Session) error {
 	if skip, err := p.otelOwned(ctx, root); skip || err != nil {
 		return err
@@ -211,7 +210,7 @@ func (p avPass) session(ctx context.Context, root agentsview.Session, children [
 	label := agentsviewSource + ":" + root.ID
 	out, err := collect.Process(ctx, p.st.DB, collect.Source{
 		SessionID: cmp.Or(root.SourceSessionID, root.ID), TranscriptPath: label, Reading: &rd,
-		Name: agentsviewSource, Harness: rd.Harness, Unlinked: unlinkedHarness,
+		Name: agentsviewSource, Harness: rd.Harness,
 		MTime: lastActivity(rd, root, recorded), Recorded: recorded,
 	}, p.opt)
 	p.sum.Found++
