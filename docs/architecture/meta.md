@@ -6,6 +6,7 @@ packages:
   - ci/domains
   - ci/guidepin
   - ci/loop_roadmap
+  - ci/ruleset
   - e2e
   - internal/architecture
   - internal/coconut
@@ -26,6 +27,10 @@ paths:
     summary: Turns a PR red that closes an issue still listed under on_the_way in factory.md.
   - path: .github/workflows/pins.yml
     summary: The upstream-pins lane, weekly and by hand.
+  - path: .github/workflows/ruleset-check.yml
+    summary: Compares the ruleset of main on GitHub with the file in the repo, weekly and by hand.
+  - path: .github/rulesets/main.json
+    summary: The ruleset of main, in the form of the GitHub API.
   - path: .github/workflows/lighthouse-dependency-review.yml
     summary: The installed copy of the pack/core dependency review, running on this repo.
   - path: .github/workflows/lighthouse-unblock-dependents.yml
@@ -55,6 +60,7 @@ paths:
 | [ci/domains](../../ci/domains) | Command domains sorts changed paths into the domains web, pack-python and go, for the jobs of CI. |
 | [ci/guidepin](../../ci/guidepin) | Command guidepin pins the install guide of the site to a release. |
 | [ci/loop_roadmap](../../ci/loop_roadmap) | Command loop_roadmap checks that the roadmap layer of the loop map matches the issues labelled `loop`. |
+| [ci/ruleset](../../ci/ruleset) | Command ruleset keeps the GitHub ruleset of `main` equal to the file in this repository. |
 | [e2e](../../e2e) | Package e2e proves the DoD of M0 (a) on a fresh repository: `lighthouse init --yes` installs main-commit-gate, the command registered in .claude/settings.json (`run.sh main-commit-gate`, which runs the lighthouse on the PATH: the binary built here) blocks a commit on main, and `lighthouse init --upgrade` right after gives an empty diff. |
 | [internal/architecture](../../internal/architecture) | Package architecture generates and checks the architecture docs: one system doc and one doc per area, whose code-derived parts come from the code itself. |
 | [internal/coconut](../../internal/coconut) | Package coconut assesses the gates, hooks and skills of a repo for the coconut audit: per part what it ran, caught and cost over a period, a reason where that is not measurable, and a proposal to turn it off only when the measurement is long enough. |
@@ -70,6 +76,8 @@ paths:
 | [.github/workflows/loop-roadmap.yml](../../.github/workflows/loop-roadmap.yml) | Keeps the roadmap layer of the loop map in step with the issues labelled loop. |
 | [.github/workflows/factory-close.yml](../../.github/workflows/factory-close.yml) | Turns a PR red that closes an issue still listed under on_the_way in factory.md. |
 | [.github/workflows/pins.yml](../../.github/workflows/pins.yml) | The upstream-pins lane, weekly and by hand. |
+| [.github/workflows/ruleset-check.yml](../../.github/workflows/ruleset-check.yml) | Compares the ruleset of main on GitHub with the file in the repo, weekly and by hand. |
+| [.github/rulesets/main.json](../../.github/rulesets/main.json) | The ruleset of main, in the form of the GitHub API. |
 | [.github/workflows/lighthouse-dependency-review.yml](../../.github/workflows/lighthouse-dependency-review.yml) | The installed copy of the pack/core dependency review, running on this repo. |
 | [.github/workflows/lighthouse-unblock-dependents.yml](../../.github/workflows/lighthouse-unblock-dependents.yml) | The installed copy of the pack/core unblock lane, running on this repo. |
 | [.github/workflows/lighthouse-go-complexity.yml](../../.github/workflows/lighthouse-go-complexity.yml) | The installed copy of the pack/go complexity workflow, running on this repo. |
@@ -141,7 +149,9 @@ Meta is this repository itself, as the fastest loop for agents and as dogfood. A
   (`internal/repopins/workflows_test.go:TestCIDomainJobsWaitForChanges`), CI has no paths filter
   (`TestCINoPathsFilter`), every `go test` but the PR step of `go-test` keeps the gate flags
   (`TestEveryCIGoTestHasGateFlags`, `TestCIPRGoTestRunsWithoutRace`) and every `uses:` is pinned to a SHA (`TestEveryWorkflowPinsActionsBySHA`).
-- The three Go programs of `ci/` share one exit contract: 0 ok, 1 verdict, 2 `COULD NOT CHECK` (a failed read, a missing or unparsable input, a failed `gh`) or a usage error. `go run` turns every nonzero exit into 1, so a workflow cannot tell 1 from 2, `ci/loop_roadmap/main_test.go:TestRunMissingMapIsCouldNotCheck`.
+- `ci-ok` judges every other job of `ci.yml`: red on a failed or cancelled job and when `changes` did not pass, green on a job skipped on purpose, `internal/repopins/ciok_test.go:TestCIOKNeedsEveryJob` and `internal/repopins/ciok_test.go:TestCIOKVerdict`. `secret-scan-pr` scans every commit of a PR, `internal/repopins/ciok_test.go:TestSecretScanPRScansTheWholeRange`.
+- The Go programs of `ci/` share one exit contract: 0 ok, 1 verdict, 2 `COULD NOT CHECK` (a failed read, a missing or unparsable input, a failed `gh`) or a usage error. `go run` turns every nonzero exit into 1, so a workflow cannot tell 1 from 2, `ci/loop_roadmap/main_test.go:TestRunMissingMapIsCouldNotCheck` and `ci/ruleset/main_test.go:TestCheck`.
+- `ci/ruleset check` ignores what GitHub adds to a ruleset (an empty field, another order), and says so when it may not see the bypass list, `ci/ruleset/diff_test.go:TestDiffEqual` and `ci/ruleset/diff_test.go:TestDiffDeviates`. No workflow writes the ruleset, `internal/repopins/ruleset_test.go:TestRulesetCheckWorkflow`.
 - `internal/sensitiverefs` runs in the `secret-scan` job of `ci.yml` (with `-race`) and in `ci/platform-tests.sh`, `internal/repopins/workflows_test.go:TestCISecretScanJobRunsEveryGitleaksTestPackage`.
 - `pack-python` is the only domain that runs pytest. A network failure of a tool (curl, uv, go)
   becomes a skip there and every other failure stays red, `tests/pack/python/test_network.py`.
