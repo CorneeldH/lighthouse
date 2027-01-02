@@ -84,8 +84,14 @@ command -v pwsh >/dev/null 2>&1 || fail "pwsh is not on PATH, so PSScriptAnalyze
 # Every argument is its own word: a path with spaces or parentheses reaches pwsh whole.
 # Payload paths are absolute, so none starts with `-` and none is read as a parameter name.
 args=(-Path "$FILE_PATH" -Rules "$BLOCKING_RULES")
-# A pinned module version (CI): the helper loads exactly that one or fails with rc 3.
-[ -z "${LIGHTHOUSE_PSSA_VERSION:-}" ] || args+=(-Version "$LIGHTHOUSE_PSSA_VERSION")
+# A pinned module version: the helper loads exactly that one or fails with rc 3. The file
+# .psscriptanalyzer-version (first line) is the pin in the repo; LIGHTHOUSE_PSSA_VERSION goes first.
+pin="${LIGHTHOUSE_PSSA_VERSION:-}"
+if [ -z "$pin" ] && [ -f "$ROOT/.psscriptanalyzer-version" ]; then
+  IFS= read -r pin < "$ROOT/.psscriptanalyzer-version" || true
+  pin="${pin//[[:space:]]/}"
+fi
+[ -z "$pin" ] || args+=(-Version "$pin")
 
 ERR_FILE="$(mktemp)" || fail "mktemp failed."
 out=$(pwsh -NoProfile -NonInteractive -File "$SCRIPT" "${args[@]}" 2>"$ERR_FILE")

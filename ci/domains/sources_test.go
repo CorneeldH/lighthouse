@@ -183,6 +183,9 @@ var exemptions = []exemption{
 	// tracked files of the repo it runs in), never this repo's.
 	{prefix: "internal/sensitiverefs/", strip: []string{"docs/"}},
 	{prefix: "internal/cli/sensitive_refs", strip: []string{"docs/"}},
+	// changelog.d/ is the fragment prefix the coconut audit matches against the file names of a merged
+	// PR on the forge; it reads no file there.
+	{prefix: "internal/coconut/", strip: []string{"changelog.d"}},
 }
 
 // withoutExemptions blanks the text that a Go file may name although classify keeps the path out

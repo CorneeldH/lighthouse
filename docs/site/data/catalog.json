@@ -961,6 +961,26 @@
       "why": "Without it a CI test job grows slower run by run and nobody notices until the feedback loop is painful."
     },
     {
+      "id": "skill:issue-contradictions",
+      "kind": "skill",
+      "status": "works",
+      "ref": {
+        "path": "pack/core/skills/issue-contradictions"
+      },
+      "what": "Use when the scheduled job issue-contradictions starts it, or by hand to find open issues that contradict each other: a missing relation, opposite demands, one that supersedes another, or a duplicate. Reads the corpus of open issues and writes each candidate with a literal quote per issue; headless it writes one result file for the job to publish. NOTE — it only reports and edits no issue, label or relation; not for the fixed rules of `lighthouse contradictions`, and not for shallow modules (lighthouse-architecture-scan).",
+      "why": "Without it two open issues that ask for opposite things, or the same thing twice, are only found when someone starts on one of them."
+    },
+    {
+      "id": "job:issue-contradictions",
+      "kind": "job",
+      "status": "works",
+      "ref": {
+        "path": "internal/scheduled/issuecontradictions"
+      },
+      "what": "A scheduled job that has a model read the open issues every week, only when one changed, and report the contradictions between them that the fixed rules cannot see in one decision issue; it writes to no other issue.",
+      "why": "Without it contradictions that take reading, such as a duplicate or a missing relation, stay in the backlog until they cost work."
+    },
+    {
       "id": "area:questions",
       "kind": "area",
       "status": "works",

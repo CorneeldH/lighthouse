@@ -82,6 +82,13 @@ sha256 = "c4d72cfc9cdbe1f6bde47bc47746856794cc62feda8f17b49fad65307725eba0"
 
 [[unit]]
 kind = "file"
+path = ".agents/skills/lighthouse-issue-contradictions/SKILL.md"
+package = "core"
+version = "dev"
+sha256 = "61ccb5321174be7e56ba695de1b8341252319793b1a7faefdbb588839c4b1990"
+
+[[unit]]
+kind = "file"
 path = ".agents/skills/lighthouse-map-planned/SKILL.md"
 package = "core"
 version = "dev"
@@ -676,6 +683,13 @@ path = ".claude/skills/lighthouse-gsd-map-codebase/SKILL.md"
 package = "core"
 version = "dev"
 sha256 = "c4d72cfc9cdbe1f6bde47bc47746856794cc62feda8f17b49fad65307725eba0"
+
+[[unit]]
+kind = "file"
+path = ".claude/skills/lighthouse-issue-contradictions/SKILL.md"
+package = "core"
+version = "dev"
+sha256 = "61ccb5321174be7e56ba695de1b8341252319793b1a7faefdbb588839c4b1990"
 
 [[unit]]
 kind = "file"

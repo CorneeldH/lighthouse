@@ -63,6 +63,7 @@ skills:
   - pack/core/skills/fix-pr
   - pack/core/skills/forge
   - pack/core/skills/gsd-map-codebase
+  - pack/core/skills/issue-contradictions
   - pack/core/skills/map-planned
   - pack/core/skills/migrate-memory
   - pack/core/skills/place-instruction
@@ -155,6 +156,7 @@ paths:
 | [pack/core/skills/fix-pr](../../pack/core/skills/fix-pr) | Use when an existing pull request in this repo is red or has merge conflicts, or when a green PR carries an unprocessed roborev review comment (findings without a `roborev-verwerkt` marker) — "fix pr 596", "fix 595", "612 has conflicts, fix it", "627 pr has errors", "PR 585 is red". |
 | [pack/core/skills/forge](../../pack/core/skills/forge) | Reference of what differs per forge (GitHub, GitLab): board status, blockers, sub-issues, closing keywords, the proxy quirk, what closing an issue needs and CI actions, one file per forge with the same sections. |
 | [pack/core/skills/gsd-map-codebase](../../pack/core/skills/gsd-map-codebase) | Analyze codebase with parallel mapper agents to produce .planning/codebase/ documents. |
+| [pack/core/skills/issue-contradictions](../../pack/core/skills/issue-contradictions) | Use when the scheduled job issue-contradictions starts it, or by hand to find open issues that contradict each other: a missing relation, opposite demands, one that supersedes another, or a duplicate. |
 | [pack/core/skills/map-planned](../../pack/core/skills/map-planned) | Use when the scheduled job map-planned starts it, or by hand to put planned issues on their map. |
 | [pack/core/skills/migrate-memory](../../pack/core/skills/migrate-memory) | Moves the Claude Code auto-memory files of this repo to where they belong — an instruction, an issue, a doc, host.toml — or drops them, one group at a time with your agreement. |
 | [pack/core/skills/place-instruction](../../pack/core/skills/place-instruction) | Decides on which layer a new instruction belongs — CLAUDE.md or AGENTS.md, a path-scoped .claude/rules/ rule, a skill or a hook — and enforces the pairing rule (no hook without a counterpart). |
@@ -173,7 +175,7 @@ paths:
 | [pack/core/scripts/](../../pack/core/scripts) | The shell side of the pre-push secret scan. |
 | [pack/core/agents/](../../pack/core/agents) | The subagents the chain skills start, such as the issue impact scout. |
 
-**Depends on:** [dispatcher](dispatcher.md), [init](init.md), [product](product.md), [server](server.md), [usage](usage.md)
+**Depends on:** [dispatcher](dispatcher.md), [init](init.md), [meta](meta.md), [product](product.md), [server](server.md), [usage](usage.md)
 
 **Used by:** [dispatcher](dispatcher.md), [init](init.md), [meta](meta.md), [product](product.md), [questions](questions.md), [server](server.md), [settings](settings.md), [usage](usage.md)
 <!-- lighthouse:end architecture -->
@@ -265,8 +267,8 @@ of shell, so one chain works on GitHub and GitLab and the scripts can be tested.
 - `architecture affected` exits 1 for an untouched area, and 3 when it cannot measure, `internal/architecture/affected_test.go:TestAffectedUntouchedExits1` and `internal/cli/architecture_test.go:TestAffectedEmptyDiffExits3`.
 - `pack/core` names no worktree folder of one repo; skills resolve the root at runtime with `lighthouse config worktree.root`, not through an `init` placeholder, because `init --upgrade` would rewrite every skill whenever `[worktree] root` changes, `internal/packcontract/worktreeroot_test.go:TestPackHardcodesNoWorktreeFolder` and `internal/packcontract/worktreeroot_test.go:TestWorktreePathSkillsResolveTheRoot`.
 - commit-test-gate (unless `on = "pr"`) tests a commit after it lands, from the HEAD recorded before it; red asks for a new fix commit,
-  `internal/commitgate/prepost_test.go:TestPostRunsTheMovedRoots` and
-  `internal/commitgate/gate_test.go:TestRedRunInPostSaysFixInANewCommit`.
+  `internal/commitgate/prepost_test.go:TestPostRunsTheMovedRoots` and `internal/commitgate/gate_test.go:TestRedRunInPostSaysFixInANewCommit`.
+- commit-test-gate records every gate run (green, red or skipped) in the table `test_gate_runs` of `lighthouse.db` through a recorder in `internal/hooks` (`gate_history.go`), for the test part of `coconut-audit` (#1344, [product.md](product.md)); a run that ends in `COULD NOT CHECK` is not recorded, and a failing write never changes the gate verdict, `internal/hooks/gate_history_test.go:TestCommitTestGateRecordsIntoTheDatabase`.
 - code-language-check's model layer judges only layer-1 doubts and only adds findings; a failed chain warns instead of blocking,
   `internal/codelang/report_test.go:TestFailedChainNotice`.
 - close-issue removes a branch only at audit verdict `cleanup: yes`; a failed PR lookup, no merged PR or the session's own cwd gives
@@ -338,12 +340,10 @@ of shell, so one chain works on GitHub and GitLab and the scripts can be tested.
   in, and without a table or row nothing changes, `internal/packcontract/mapplanned_test.go:TestMapPlannedSkillNamesNoLabelOrPath` and
   `internal/packcontract/placefields_test.go:TestSkillsNameNoFieldOfTheDocument`.
 - A `TokenError` after a failed credential fallback on GitHub also names `gh auth login`, `internal/forge/token_test.go:TestTokenErrorGitHubFallbackNamesGhLogin`.
-- `lighthouse forge advisory create` never falls back to an ordinary issue: denied or unavailable it exits non-zero and prints no ID, so
-  a finding of a public repo stays in the chat, `internal/cli/forgecmd_write_test.go:TestAdvisoryCreateDeniedFailsWithoutOutput`.
+- `lighthouse forge advisory create` never falls back to an ordinary issue: denied or unavailable it exits non-zero and prints no ID, so a finding of a public repo stays in the chat, `internal/cli/forgecmd_write_test.go:TestAdvisoryCreateDeniedFailsWithoutOutput`.
 - A roborev record that cannot be written is a warning, never an error of `roborev-gate record`; a branch without `issue-<nr>-` writes none, and the record gives no `review_runs` row, `internal/roborev/record_test.go:TestRecordReviewRecordFailureIsWarning`, `internal/roborev/reviewrecord_test.go:TestNoTrajectoryNoRecord` and `internal/review/index_test.go:TestIndexRoborevNoReviewRun`.
 - The heading `transcript_none` in `pack/core/headings.toml` is the line a 🤖 Teruggegeven carries when a run on a node has no transcript link; `internal/protocol/render.go` writes it (no test yet). The heading `decision_question_question` in `pack/core/headings.toml` is the question of the `question` decision point; `internal/protocol/question.go` (`AgentAnswerPrompt`) renders the resume prompt after the agent adopted the recommended options, `internal/protocol/question_test.go:TestAgentAnswerPromptNamesTheDecision`. The heading `decision_question_resume` is the question of the `resume` decision point. The heading `decision_question_permission` is the question of the `permission` decision point (#1082). The heading `decision_question_design` is the question of the `design` decision point (#1080); `triage_design_headless` and `triage_design_advice` are the lines of the triage comment at gate 4c.
-- No PR body crashes `prbody`, and a `Closes #N` line is found in any text around it (fuzz in CI, see [meta](meta.md)),
-  `internal/prbody/fuzz_test.go:FuzzCheckBody`, `FuzzClosesTargetsFindsEmbedded`.
+- No PR body crashes `prbody`, and a `Closes #N` line is found in any text around it (fuzz in CI, see [meta](meta.md)), `internal/prbody/fuzz_test.go:FuzzCheckBody`, `FuzzClosesTargetsFindsEmbedded`.
 
 ## Where to start reading
 

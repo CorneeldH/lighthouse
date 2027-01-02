@@ -83,11 +83,11 @@ func (*Job) Finish(context.Context, scheduled.Env, string, scheduled.Verdict) er
 	return errInAgent
 }
 
-// candidates are the parts of the report that carry a proposal, in report order.
+// candidates are the parts of the report that carry a proposal or flagged PRs, in report order.
 func candidates(r coconut.Report) []coconut.Part {
 	var out []coconut.Part
 	for _, p := range r.Parts {
-		if p.Proposal != "" {
+		if p.Proposal != "" || len(p.Candidates) > 0 {
 			out = append(out, p)
 		}
 	}
@@ -101,7 +101,7 @@ func (*Job) Run(ctx context.Context, _ *sql.DB, env scheduled.Env) error {
 	if !logbookExists(env.Repo.Dir) {
 		return nil
 	}
-	rep, err := build(env.Repo.Dir, coconut.Options{}, env.Now)
+	rep, err := build(env.Repo.Dir, coconut.Options{Forge: env.Forge, Ctx: ctx}, env.Now)
 	if err != nil {
 		return fmt.Errorf("coconut-audit: %w", err)
 	}
