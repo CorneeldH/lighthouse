@@ -18,6 +18,20 @@ type fakeGH struct {
 	closedErr error
 	openCalls int
 	repos     []string
+	prBody    string
+	issues    map[int]fakeIssue
+}
+
+type fakeIssue struct {
+	body string
+	loop bool
+}
+
+func (f *fakeGH) PRBody(string, int) (string, error) { return f.prBody, nil }
+
+func (f *fakeGH) LoopIssue(_ string, nr int) (string, bool, error) {
+	i := f.issues[nr]
+	return i.body, i.loop, nil
 }
 
 func (f *fakeGH) OpenLoopIssues(repo string) (map[int]string, error) {
@@ -102,8 +116,12 @@ func TestRunMissingMapIsCouldNotCheck(t *testing.T) {
 	}
 }
 
+const mapPath = "docs/site/data/loop.json"
+
+var otherFile = map[string]bool{"x.txt": true}
+
 func TestRunPRMode(t *testing.T) {
-	mapTouched := map[string]bool{"docs/site/data/loop.json": true}
+	mapTouched := map[string]bool{mapPath: true}
 	tests := []struct {
 		name         string
 		mapJSON      string
@@ -115,7 +133,7 @@ func TestRunPRMode(t *testing.T) {
 	}{
 		{"closing no loop issue, nothing touched", planned7,
 			&fakeGH{closed: map[int]bool{}, touched: map[string]bool{"ci/x.py": true}}, 0,
-			"loop roadmap: PR #5 closes no loop issue\n", "", 0},
+			"loop roadmap: PR #5 delivers no loop issue\n", "", 0},
 		{"touching the map also runs the main check", planned7,
 			&fakeGH{closed: map[int]bool{}, touched: mapTouched, open: map[int]string{9: ""}}, 1,
 			"b: #7 is not an open issue labelled loop (see docs/developer/labels.md)\n", "", 1},
@@ -124,14 +142,14 @@ func TestRunPRMode(t *testing.T) {
 			"b: #7 is not an open issue labelled loop (see docs/developer/labels.md)\n", "", 1},
 		{"touching the Python script does not", planned7,
 			&fakeGH{closed: map[int]bool{}, touched: map[string]bool{"ci/loop_roadmap.py": true}}, 0,
-			"loop roadmap: PR #5 closes no loop issue\n", "", 0},
+			"loop roadmap: PR #5 delivers no loop issue\n", "", 0},
 		{"verdict", planned7,
 			&fakeGH{closed: map[int]bool{7: true}, touched: mapTouched, open: map[int]string{7: ""}}, 1,
-			"b: still planned, but this PR closes #7; set status works and drop issue (see docs/developer/labels.md)\n" +
+			"b: still planned, but this PR delivers #7; set status works and drop issue (see docs/developer/labels.md)\n" +
 				"b: #7 is not an open issue labelled loop (see docs/developer/labels.md)\n", "", 1},
 		{"closing a milestoned issue is green", works,
 			&fakeGH{closed: map[int]bool{7: true}, touched: mapTouched, open: map[int]string{7: "M2"}}, 0,
-			"loop roadmap: PR #5 closes 1 loop issues, map in step\n", "", 1},
+			"loop roadmap: PR #5 delivers 1 loop issues, map in step\n", "", 1},
 		{"gh failure", works, &fakeGH{closedErr: errors.New("boom")}, 2, "", "COULD NOT CHECK: boom\n", 0},
 	}
 	for _, tt := range tests {
@@ -167,6 +185,66 @@ func TestRunUsageErrors(t *testing.T) {
 		code, out, errb := runIt(t, args, writeMap(t, works), &fakeGH{})
 		if code != 2 || out != "" || errb == "" {
 			t.Errorf("args %v: code=%d out=%q err=%q", args, code, out, errb)
+		}
+	}
+}
+
+const issue7Body = "### Acceptatiecriteria\n\n- [ ] eerste\n- [ ] tweede\n"
+
+const evidenceBoth = "Refs #7 — de run levert het issue\n\n### Evidence #7\n\n| AC | Command | Result |\n|---|---|---|\n" +
+	"| 1. eerste | `true` | ok |\n| 2. tweede | `true` | ok |\n"
+
+const evidenceOne = "Refs #7 — deel een\n\n### Evidence #7\n\n| AC | Command | Result |\n|---|---|---|\n" +
+	"| 1. eerste | `true` | ok |\n\nOpen: 2. tweede\n"
+
+func TestRunPRModeRefsWithEvidence(t *testing.T) {
+	loop7 := map[int]fakeIssue{7: {issue7Body, true}}
+	tests := []struct {
+		name     string
+		mapJSON  string
+		gh       *fakeGH
+		wantCode int
+		wantOut  string
+	}{
+		{"Refs with full evidence and map still planned is red", planned7,
+			&fakeGH{closed: map[int]bool{}, prBody: evidenceBoth, issues: loop7, touched: map[string]bool{mapPath: true}}, 1,
+			"b: still planned, but this PR delivers #7; set status works and drop issue (see docs/developer/labels.md)\n" +
+				"b: #7 is not an open issue labelled loop (see docs/developer/labels.md)\n"},
+		{"Refs with full evidence and map untouched is red", works,
+			&fakeGH{closed: map[int]bool{}, prBody: evidenceBoth, issues: loop7, touched: otherFile}, 1,
+			"#7: this PR delivers a loop issue but leaves docs/site/data/loop.json untouched (see docs/developer/labels.md)\n"},
+		{"Refs with full evidence and map in step is green", works,
+			&fakeGH{closed: map[int]bool{}, prBody: evidenceBoth, issues: loop7, touched: map[string]bool{mapPath: true}, open: map[int]string{7: ""}}, 0,
+			"loop roadmap: PR #5 delivers 1 loop issues, map in step\n"},
+		{"partial Refs leaves the map alone", planned7,
+			&fakeGH{closed: map[int]bool{}, prBody: evidenceOne, issues: loop7, touched: otherFile}, 0,
+			"loop roadmap: PR #5 delivers no loop issue\n"},
+		{"Refs without evidence leaves the map alone", planned7,
+			&fakeGH{closed: map[int]bool{}, prBody: "Refs #7 — iets langs\n", issues: loop7, touched: otherFile}, 0,
+			"loop roadmap: PR #5 delivers no loop issue\n"},
+		{"Refs to an issue without the label is ignored", planned7,
+			&fakeGH{closed: map[int]bool{}, prBody: evidenceBoth, issues: map[int]fakeIssue{7: {issue7Body, false}}, touched: otherFile}, 0,
+			"loop roadmap: PR #5 delivers no loop issue\n"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			code, out, errb := runIt(t, []string{"--pr", "5"}, writeMap(t, tt.mapJSON), tt.gh)
+			if code != tt.wantCode || out != tt.wantOut {
+				t.Errorf("code=%d out=%q err=%q; want code=%d out=%q", code, out, errb, tt.wantCode, tt.wantOut)
+			}
+		})
+	}
+}
+
+func TestParseIssue(t *testing.T) {
+	for reply, want := range map[string]bool{
+		`{"body":"b","state":"open","labels":[{"name":"loop"}]}`:                   true,
+		`{"body":"b","state":"closed","labels":[{"name":"loop"}]}`:                 false,
+		`{"body":"b","state":"open","labels":[{"name":"bug"}]}`:                    false,
+		`{"body":"b","state":"open","labels":[{"name":"loop"}],"pull_request":{}}`: false,
+	} {
+		if _, got, err := parseIssue(reply, 7); err != nil || got != want {
+			t.Errorf("%s: got %v, %v; want %v", reply, got, err, want)
 		}
 	}
 }

@@ -221,3 +221,26 @@ func TestServeRefusesReadOnlyRowsCLISetsThem(t *testing.T) {
 		t.Errorf("worktree lighthouse.toml lacks the command:\n%s", got)
 	}
 }
+
+func TestRefresherLogsUnwritableCheckoutOncePerStart(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root ignores directory modes")
+	}
+	r := newRefreshRepo(t)
+	git := filepath.Join(r.root, ".git")
+	if err := os.Chmod(git, 0o555); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(git, 0o755) })
+
+	var log bytes.Buffer
+	for range 3 {
+		r.adapter.refreshAll(context.Background(), &log)
+	}
+	if n := strings.Count(log.String(), "settings refresh o/r"); n != 1 {
+		t.Errorf("%d log lines for 3 ticks, want 1:\n%s", n, log.String())
+	}
+	if !strings.Contains(log.String(), "ReadWritePaths=") {
+		t.Errorf("log lacks the fix: %q", log.String())
+	}
+}

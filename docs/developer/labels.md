@@ -91,15 +91,21 @@ of een veld dat op geen enkel item voorkomt (behalve `after`), laat hem falen.
 `go run ./ci/loop_roadmap` en de workflow `loop-roadmap` (`.github/workflows/loop-roadmap.yml`)
 controleren dit in twee standen:
 
-- PR-modus (bij `pull_request`): voor elk issue met `loop` dat de PR met `Closes` sluit, noemt
-  geen `planned` item het nog, en de PR raakt `docs/site/data/loop.json`. Raakt een PR
+- PR-modus (bij `pull_request`): voor elk issue met `loop` dat de PR *aflevert*, noemt
+  geen `planned` item het nog, en de PR raakt `docs/site/data/loop.json`. Een PR levert een issue
+  af als hij het met `Closes` sluit, of als hij `Refs #n` schrijft met een tabel `### Evidence #n`
+  die elk acceptatiecriterium van het open issue dekt (een rij per criterium, de AC-cel begint met
+  het nummer, `1. …`): controller-runs sluiten het issue pas na de merge. Dekt de tabel minder
+  criteria dan het issue heeft, dan maakt de PR het issue maar voor een deel af: de kaart hoeft dan
+  niet te veranderen en het `planned` item blijft staan; pas de PR met het laatste bewijs werkt de
+  kaart bij. Is het aantal criteria niet te tellen, dan telt de PR als afleverend. Raakt een PR
   `docs/site/data/loop.json` of `ci/loop_roadmap/`, dan krijgt hij ook de hoofdmodus-controle.
   De PR-controle draait niet opnieuw als het label `loop` pas op een issue komt nadat zijn PR al
   open staat (het `issues`-event draait de hoofdmodus op de default branch): push een nieuwe
   commit of bewerk de PR-body om de PR-modus opnieuw te starten.
 - Hoofdmodus (bij push naar main, issues-events en workflow_dispatch), als vangnet: elk
   `planned` item noemt een open issue met `loop`. De richting issue naar kaart controleert
-  de check niet meer; die draagt de job `map-planned`. Een issue dat de PR sluit telt in
+  de check niet meer; die draagt de job `map-planned`. Een issue dat de PR aflevert telt in
   PR-modus niet mee.
 
 ## 2-area: — waar hoort het bij

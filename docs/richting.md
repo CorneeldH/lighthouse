@@ -11,8 +11,10 @@ the skills skip the step silently and `lighthouse direction check` prints nothin
 ## The three documents
 
 - **Strategy**: a diagnosis of the problem the product answers, the audiences in order of priority,
-  the guiding policy, what is deliberately not done (*deliberately not*) and one sentence on where the
-  roadmap lives. A point in *deliberately not* has an ID in bold, `S1`, `S2`, ..., cited as `strategy/S1`.
+  the guiding policy, what is deliberately not done (*deliberately not*), what is deliberately left
+  open (*deliberately open*) and one sentence on where the roadmap lives. A point in *deliberately
+  not* has an ID in bold, `S1`, `S2`, ..., cited as `strategy/S1`; a point in *deliberately open*
+  has `O1`, `O2`, ....
 - **Tenets**: beliefs that make a decision faster, each in the form "X over Y" with an opposite
   that someone could reasonably choose, and at least two decisions as evidence. The order in the
   file is the precedence: when two tenets conflict, the higher one wins. A hard rule (a hook, a gate,
@@ -65,7 +67,9 @@ tenets file has one heading per tenet instead.
 - Strategy: write the diagnosis as one paragraph, the audiences as a numbered list, three to five
   bullets of policy, and under *deliberately not* one bullet per deliberate no, each starting with a bold
   unique ID (`**S1** No hosted service: the tool runs where the code is.`). A dropped point keeps its
-  ID out of use.
+  ID out of use. Under *deliberately open* one bullet per question left open on purpose, with the
+  condition under which it gets answered (`**O1** Which harness runs reviews: open until the review
+  data shows a difference.`); an answered point keeps its ID out of use too.
 - Tenets: one second-level heading per tenet, `## A. <X> over <Y>`, one sentence why, and an
   evidence line with at least two links to specs or milestones.
 - Areas: a crux paragraph, three to five bullets of policy, and the no's with IDs `N1`... that name
@@ -92,7 +96,8 @@ lighthouse direction check
 
 It prints each finding as `path:line: message`. It checks form only, never whether the content is
 wise: the headings, the IDs (unique per file), the "X over Y" form and its evidence links, the
-arrows to area labels and that every relative link exists. Exit codes:
+arrows to area labels, the column of every direction point (see [Columns](#columns)) and that every
+relative link exists. Exit codes:
 
 | Exit | Meaning |
 | ---- | ------- |
@@ -116,11 +121,63 @@ skipped. It checks that the ID exists, never whether the work fits it: the revie
 and a plan are gitignored work files. Exit codes: 0 no finding or skipped, 1 at least one finding,
 3 `COULD NOT CHECK`.
 
+## Columns
+
+A direction point can say which column it stands in with a field `*Column: <value>*`, the value
+being `intent`, `taste` or `context`. The label is in your language (`*Kolom: intent*` in Dutch;
+`lighthouse headings column` prints it, and the check accepts every variant). Where the field goes:
+
+- A strategy bullet (*policy*, *deliberately not*, *deliberately open*): right after its bold ID
+  (`**S1** *Column: intent* No hosted service ...`); a bullet without an ID, such as a policy bullet,
+  has it at the start.
+- The field belongs where these lines say: one in the middle of a bullet is not at its start or
+  after its ID, so the point is reported as having no column (`heeft geen kolom`).
+- A tenet: on a line of its own under its `## A. <X> over <Y>` heading.
+- An area: on a line under the `# Area: <name>` heading, before the first second-level heading.
+
+The field turns on once any document carries one, see [Without columns](#without-columns). From
+then on every point needs exactly one: no field, two fields or a value other than the three is a
+finding. A lapsed tenet (`(vervallen)`) is exempt.
+
+## Deliberately open
+
+The strategy has one more section than before, *deliberately open* (`lighthouse headings
+strategy_open`), between *deliberately not* and the roadmap. Each bullet starts with a bold ID
+`O1`, `O2`, ..., unique in the file, and names the question and the condition under which it gets
+answered. The check wants the heading in the strategy, in that place. The seeded template has it.
+
+## Taste and context strategy
+
+Two optional keys under `[paths]` point at a second and third strategy, one for the taste column
+and one for the context column: `taste_strategy` and `context_strategy`. They have no default and
+`init` seeds no file for them. They are read like `strategy`: the same headings, in that order,
+and unique `S<n>` and `O<n>` IDs; a missing file is a finding once the key is set. They are
+never column-checked: a point in such a strategy needs no field.
+
+## Without columns
+
+A repository where no point carries a column field gets no column finding, so an existing set of
+documents keeps passing. Everything else still applies, *deliberately open* included.
+
+## Transition
+
+A strategy written before *deliberately open* existed lacks the heading, and the check reports it
+with a hint that points here. Add `## Deliberately open` (or `## Bewust open` in Dutch) by hand
+after *deliberately not*, with at least the ones you know as `**O1**` bullets. `init --upgrade`
+never edits an existing strategy; it prints one line for the strategy (`paths.strategy`) when it lacks the heading:
+
+```text
+direction: docs/developer/strategie.md lacks ## Deliberately open; see docs/richting.md
+```
+
+To start with columns, add the field to every point in one commit: a half-filled set is a finding
+for each point without one.
+
 ## The headings in your language
 
 The check accepts the heading in every language variant. The keys are `strategy_diagnosis`,
-`strategy_audience`, `policy`, `not_now`, `strategy_roadmap`, `area_crux`,
-`tenet_over` and `tenet_evidence`. To see what one is in your language:
+`strategy_audience`, `policy`, `not_now`, `strategy_open`, `strategy_roadmap`, `area_crux`,
+`tenet_over`, `tenet_evidence` and `column`. To see what one is in your language:
 
 ```text
 lighthouse headings not_now

@@ -1845,9 +1845,16 @@ vervallen. Een issue is *uitvoerend* als zijn laatste Handoff een `next` heeft b
   blijft. Daarna krijgt het issue het label `blocked_issue`; de boardstatus blijft `Controller`, dus het
   item houdt zijn plek en het overzicht toont het onder *Waiting*. Latere ticks schrijven niets
   zolang de blokkade duurt. De run en de werkplek blijven staan. Een issue in de spec-fase blijft
-  staan; de blokkade hindert pas bij een plan of bij uitvoering, dus de plan-handoff is een parkeerreden. Parkeren vervangt een label
-  `blocked_external` (één blokkadelabel per issue, `blocked_issue` wint); het issue blijft op Controller
-  zonder dat label.
+  staan; de blokkade hindert pas bij een plan of bij uitvoering, dus de plan-handoff is een parkeerreden.
+- **`blocked_external` op Controller.** Een open issue op Controller met het label `blocked_external`
+  wacht en wordt niet geparkeerd: de tick start er niets voor (ook geen spec-fase), geeft het niet
+  terug, verandert de status niet en telt het niet mee voor `reason_no_rule`. Gaat het label eraf, dan
+  gelden weer de gewone regels. Met een datum gaat dat vanzelf:
+  `lighthouse state label <nr> blocked_external --until <datum>` en daarna
+  `lighthouse forge issue status <nr> Controller` laat het issue de dag na die datum aan de beurt
+  komen. Een run die al liep toen het label erop kwam, wordt gewoon afgehandeld, met zijn merge en zijn
+  fix-pr-start. Heeft het issue dan ook een actieve voorganger, dan kan de tick het nog wel parkeren;
+  `blocked_issue` vervangt dan het label (één blokkadelabel per issue).
 - **Afmaken.** Slaagt de comment maar mislukt het label, dan eindigt tick met
   exitcode 1 en bewaart hij de vingerafdruk van de repo niet. De volgende tick ziet zijn eigen
   Geparkeerd als laatste beurt en zet het label alleen opnieuw (`hold`). Hij post nooit een
@@ -1886,6 +1893,32 @@ vervallen. Een issue is *uitvoerend* als zijn laatste Handoff een `next` heeft b
 - **Commentaarlezing voor To do.** Voor To do-items leest tick de comments alleen als de
   `updatedAt` van het item veranderde (`tick_state`-sleutel `todo`); de eerste tick na de
   uitrol leest elk open To do-item zonder blokkadelabel één keer.
+
+## Na afloop van de gebruiksweek
+
+Een mens kan een issue aan de controller geven met de keuze *na afloop week*: het staat op `Controller`,
+maar er start niets voor tot het weekvenster van Claude is gereset. Dat spaart de rest van het
+weekbudget voor interactief werk. Het werkt met een board en met `[forge] status = "labels"`.
+
+| Commando | Gevolg |
+|---|---|
+| `lighthouse state controller <nr> --after-week` | status `Controller`, start pas na de reset |
+| `lighthouse state controller <nr>` | status `Controller`, start zodra de remmen het toelaten; een eerdere keuze vervalt |
+| `lighthouse state controller <nr> --withdraw` | status `To do`; een eerdere keuze vervalt |
+
+- **Vastlegging.** De keuze is een marker-comment (`"kind":"after_week"`) met het resetmoment
+  `reset_at` uit de meting van `lighthouse usage` op de machine van het commando. De nieuwste marker van een auteur uit
+  `answer_permissions` telt; het commando weigert een token-login die daar niet in staat.
+- **Wachten.** Zolang het venster loopt, stelt decide elke start, hervatting en fix-pr van het issue uit
+  met `after week: waits for the reset of the week window at <moment>`, ook als alle remmen open zijn en ook in
+  `lighthouse run`. Een lopende run gaat door, en een pusher of merge ook: die draaien geen sessie. De regel
+  staat in `lighthouse runs` en in het blok *Queue* van `lighthouse serve`.
+- **Na de reset** telt het issue in de eerste tick mee als een gewoon `Controller`-issue, met de gewone
+  remmen en volgorde. Reset het venster eerder dan gemeten, dan eindigt het wachten ook eerder.
+- **Niet gemeten.** Kende het commando het resetmoment niet, dan neemt de tick zijn eigen meting. Is die er
+  ook niet, dan wacht het issue met `after week: reset of the week window not measured`.
+- **Met de hand op het board.** Wie het issue zelf op `To do` zet, laat de marker staan: terug op `Controller`
+  in dezelfde week wacht het nog steeds. `lighthouse state controller <nr>` haalt de keuze weg.
 
 ## Tegenspraken
 

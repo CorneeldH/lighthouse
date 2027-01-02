@@ -573,7 +573,7 @@ func freesSlot(a Action) bool {
 func decideIssue(in Input, repo RepoInput, it Item) []planned {
 	hs := headers(it)
 	base := Action{Repo: repo.Snapshot.Repo, Issue: it.Issue, Language: repo.Language}
-	c := issueCtx{repo: repo, it: it, hs: hs, base: base, now: in.Now, night: in.Night, profileNodes: in.ProfileNodes}
+	c := issueCtx{repo: repo, it: it, hs: hs, base: base, now: in.Now, night: in.Night, profileNodes: in.ProfileNodes, weekReset: in.Brake.weekReset()}
 	return c.markBrainstorm(c.awaitInvestigation(c.rules(in)))
 }
 
@@ -585,7 +585,9 @@ func (c issueCtx) rules(in Input) []planned {
 	}
 	var out []planned
 	a, orphaned := orphan(repo.History, hs, base)
-	if orphaned {
+	if orphaned && (it.Status != statusController || !c.hasExternal()) {
+		// On Controller blocked_external holds this return too (waitRule): it would move the issue
+		// to To do and replace the label. The next evaluation without the label gives it.
 		out = append(out, planned{Action: a})
 	}
 	free := !orphaned
@@ -677,7 +679,7 @@ func (c issueCtx) controllerRule(out []planned, fix *fixPRStart, fixRow runs.Row
 		}
 		return out
 	}
-	if out, done := c.parkedRule(out, fix); done {
+	if out, done := c.waitRule(out, fix); done {
 		return out
 	}
 	if fix != nil && !c.active() {
@@ -2072,6 +2074,8 @@ type issueCtx struct {
 	night string
 	// profileNodes is Input.ProfileNodes.
 	profileNodes map[string]string
+	// weekReset is the measured reset of the week window (Brake.weekReset), zero when unknown.
+	weekReset time.Time
 	// closes are the runs an action of this tick closes; only awaitInvestigation sets it, to judge
 	// the Returned it is about to post as the next tick will read it.
 	closes map[int64]bool
@@ -3350,11 +3354,13 @@ func ownParkedBy(hs []parsed, login string) bool {
 	return p != nil && p.Header.Kind == protocol.KindParked && p.Comment.Author == login
 }
 
-// parkedRule handles a parked Controller item whose blocker is done: a human-held one
-// (blocked_external) plans nothing, neither unpark nor start, while that label stands; the
-// others are unparked in place. done is false for any other item.
-func (c issueCtx) parkedRule(out []planned, fix *fixPRStart) (_ []planned, done bool) {
-	if fix == nil && !c.active() && c.parkedHeldExternal() {
+// waitRule handles a Controller item that waits. With blocked_external it waits for something
+// outside the repo: nothing starts, goes back or moves, and idle does not count it, until the
+// label is off (waitsweep takes it off after an until date). A run that closes for a fix-pr start
+// is work under way and goes on. A parked item whose blocker is done is unparked in place. done
+// is false for any other item.
+func (c issueCtx) waitRule(out []planned, fix *fixPRStart) (_ []planned, done bool) {
+	if fix == nil && c.hasExternal() {
 		return out, true
 	}
 	if p, ok := c.keptUnpark(fix); ok {
@@ -3376,29 +3382,19 @@ func (c issueCtx) keptUnpark(fix *fixPRStart) (planned, bool) {
 }
 
 // parkedOnController reports whether the tick parked this item and left it on Controller: the
-// blocked_issue label stands on an item with its own Parked, and no human holds it
-// (blocked_external).
+// blocked_issue label stands on a Controller item with its own Parked. waitRule holds an item
+// with blocked_external before it gets here.
 func (c issueCtx) parkedOnController() bool {
-	return c.parkedLabelOwn() && !c.hasExternal()
-}
-
-// parkedHeldExternal is parkedLabelOwn on an item a human holds with blocked_external.
-func (c issueCtx) parkedHeldExternal() bool {
-	return c.parkedLabelOwn() && c.hasExternal()
-}
-
-// parkedLabelOwn reports whether the blocked_issue label stands on a Controller item with its own
-// Parked.
-func (c issueCtx) parkedLabelOwn() bool {
 	l := c.repo.Labels
 	return c.it.Status == statusController && l.BlockedIssue != "" &&
 		slices.Contains(c.it.Labels, l.BlockedIssue) && c.ownParked()
 }
 
-// hasExternal reports whether the blocked_external label stands on the item.
+// hasExternal reports whether the blocked_external label stands on the item. Case does not count,
+// as in waitsweep.
 func (c issueCtx) hasExternal() bool {
-	l := c.repo.Labels.BlockedExternal
-	return l != "" && slices.Contains(c.it.Labels, l)
+	_, ok := repoconfig.FoldIndex(c.it.Labels, c.repo.Labels.BlockedExternal)
+	return ok
 }
 
 // ownLegacyParked is ownParked for a Parked without `stays: controller`: the old parking, which
@@ -3515,9 +3511,13 @@ func (c issueCtx) deferred(reason string) planned {
 }
 
 // planned orders a start or resume by the item's Priority band, prio weight and the time of its trigger.
-// It places the run first: a placement that cannot be made defers the start instead.
+// It places the run first: a placement that cannot be made defers the start instead, and so does
+// the choice to wait for the end of the usage week (afterWeek).
 func (c issueCtx) planned(a Action, at time.Time) planned {
 	profile, node, reason := c.placement(a)
+	if wait := c.afterWeek(); wait != "" {
+		reason = wait
+	}
 	if reason != "" {
 		d := c.deferred(reason)
 		d.fixDeferred = a.Trigger == triggerFixPR

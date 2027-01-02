@@ -65,6 +65,22 @@
  },
  {
   "args": [
+   "paths.taste_strategy"
+  ],
+  "rc": 0,
+  "stdout": "ts\n",
+  "stderr": ""
+ },
+ {
+  "args": [
+   "paths.context_strategy"
+  ],
+  "rc": 0,
+  "stdout": "cs\n",
+  "stderr": ""
+ },
+ {
+  "args": [
    "paths.labels"
   ],
   "rc": 0,

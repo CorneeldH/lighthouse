@@ -1,5 +1,7 @@
 # Area: packs
 
+*Kolom: taste*
+
 ## Crux
 
 Poorten per taal die bewezen vangen, zonder ze te versoepelen. Een taalpakket installeert in elke

@@ -32,6 +32,11 @@ func defaultTranscriptDir() (string, error) {
 	if err != nil {
 		return "", err
 	}
+	return transcriptDirOf(root)
+}
+
+// transcriptDirOf is the transcript directory of the checkout at root, whatever the cwd is.
+func transcriptDirOf(root string) (string, error) {
 	abs, err := filepath.Abs(root)
 	if err != nil {
 		return "", err

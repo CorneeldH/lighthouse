@@ -13,6 +13,10 @@ import (
 // ~/.claude/projects/<root> with every character of the root outside [A-Za-z0-9] as "-".
 func DefaultTranscriptDir() (string, error) { return defaultTranscriptDir() }
 
+// TranscriptDirOf is the transcript directory of the checkout at root, independent of the cwd:
+// for a caller that runs outside the repo, such as a scheduled job.
+func TranscriptDirOf(root string) (string, error) { return transcriptDirOf(root) }
+
 // TranscriptDirsWithPrefix lists the directories in ~/.claude/projects whose name starts with
 // the encoded form (as DefaultTranscriptDir encodes a root) of one of the absolute paths in
 // prefixes; sorted, without duplicates. An empty prefix matches nothing, and a machine without

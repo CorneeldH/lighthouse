@@ -17,6 +17,10 @@ type ghClient interface {
 	ClosedLoopIssues(repo string, pr int) (map[int]bool, error)
 	// TouchedFiles is the set of paths PR pr changes.
 	TouchedFiles(repo string, pr int) (map[string]bool, error)
+	// PRBody is the body of PR pr.
+	PRBody(repo string, pr int) (string, error)
+	// LoopIssue is the body of issue nr and whether it is an open issue with the label.
+	LoopIssue(repo string, nr int) (body string, openLoop bool, err error)
 }
 
 type ghCLI struct{}
@@ -131,4 +135,40 @@ func (ghCLI) TouchedFiles(repo string, pr int) (map[string]bool, error) {
 		}
 	}
 	return files, nil
+}
+
+func (ghCLI) PRBody(repo string, pr int) (string, error) {
+	return ghAPI(fmt.Sprintf("repos/%s/pulls/%d", repo, pr), "--jq", ".body // \"\"")
+}
+
+func (ghCLI) LoopIssue(repo string, nr int) (string, bool, error) {
+	out, err := ghAPI(fmt.Sprintf("repos/%s/issues/%d", repo, nr))
+	if err != nil {
+		return "", false, err
+	}
+	return parseIssue(out, nr)
+}
+
+// parseIssue reads an issue reply: its body and whether it is open with the label (a PR is not).
+func parseIssue(reply string, nr int) (string, bool, error) {
+	var r struct {
+		Body        string    `json:"body"`
+		State       string    `json:"state"`
+		PullRequest *struct{} `json:"pull_request"`
+		Labels      []struct {
+			Name string `json:"name"`
+		} `json:"labels"`
+	}
+	if err := json.Unmarshal([]byte(reply), &r); err != nil {
+		return "", false, fmt.Errorf("unexpected gh issue reply for #%d: %w", nr, err)
+	}
+	if r.State != "open" || r.PullRequest != nil {
+		return r.Body, false, nil
+	}
+	for _, l := range r.Labels {
+		if l.Name == label {
+			return r.Body, true, nil
+		}
+	}
+	return r.Body, false, nil
 }
