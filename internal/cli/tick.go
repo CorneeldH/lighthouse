@@ -728,7 +728,7 @@ func applyActions(ctx context.Context, env tickEnv, db *sql.DB, cfg hostconfig.D
 		Workplace:      func(slug, node, profile string) workplace.Workplace { return places(repos[slug], node, profile) },
 		Run:            env.runner(),
 		MCPConfig:      func(profile string) string { return cfg.Profiles[profile].MCPConfig },
-		PermissionMode: permissionModeOf(cfg), MemoryMaxGB: cfg.MemoryMaxGB,
+		PermissionMode: permissionModeOf(cfg), Model: modelOf(cfg), MemoryMaxGB: cfg.MemoryMaxGB,
 		OtelEndpoint: runOtelEndpoint(cfg, env.HostToml),
 		ScheduledJob: scheduledJob(env, db, cfg, forges, repos),
 		Remote:       scheduledRemote(env, dir, repos),
@@ -1273,4 +1273,12 @@ func cloneProblem(ctx context.Context, env tickEnv, cfg hostconfig.Dispatch, rep
 // permissionModeOf is the permission_mode of a profile of cfg; an unknown profile is "" (auto).
 func permissionModeOf(cfg hostconfig.Dispatch) func(profile string) string {
 	return func(profile string) string { return cfg.Profiles[profile].PermissionMode }
+}
+
+// modelOf is the model and effort of a profile of cfg; an unknown profile has neither.
+func modelOf(cfg hostconfig.Dispatch) func(profile string) (model, effort string) {
+	return func(profile string) (string, string) {
+		p := cfg.Profiles[profile]
+		return p.Model, p.Effort
+	}
 }

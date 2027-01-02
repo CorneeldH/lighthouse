@@ -36,6 +36,9 @@ type Env struct {
 	MCPConfig func(profile string) string // the mcp_config of a profile; "" is none
 	// PermissionMode is the permission_mode of a profile; "" is auto. nil is auto too.
 	PermissionMode func(profile string) string
+	// Model is the model and effort of a profile, for every kind of run on it; "" passes none. nil
+	// passes none too.
+	Model func(profile string) (model, effort string)
 	// MemoryMaxGB is host.toml [dispatch] memory_max_gb, handed to the target in the carrier of a
 	// run; 0 passes none.
 	MemoryMaxGB int
@@ -117,6 +120,14 @@ type Env struct {
 	// Trust is who may supply that chain in a repo ([dispatch] answer_permissions); nil trusts
 	// nobody, so such a start fails.
 	Trust func(repo string) *Trust
+}
+
+// modelOf is the model and effort of a profile; an Env without Model gives neither.
+func (e Env) modelOf(profile string) (model, effort string) {
+	if e.Model == nil {
+		return "", ""
+	}
+	return e.Model(profile)
 }
 
 // AnswerInput is what the classifier reads: the pusher's step, the SHA and branch the question
@@ -1028,6 +1039,7 @@ func (ap applier) launchStart(ctx context.Context, a Action, res *Result, p star
 		AcceptOwnWork: a.Trigger == triggerResume,
 		Allow:         a.Allow,
 	}
+	spec.Model, spec.Effort = env.modelOf(a.Profile)
 	if env.PermissionMode != nil {
 		spec.PermissionMode = env.PermissionMode(a.Profile)
 	}
