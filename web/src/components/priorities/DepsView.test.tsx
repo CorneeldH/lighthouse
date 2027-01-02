@@ -35,6 +35,7 @@ function view(
   const nodes = [...graph.nodes.values()].filter((n) => selected.includes(n.repo))
   const colors = assignColors(
     nodes.flatMap((n) => (n.milestone ? [{ repo: n.repo, number: n.milestone.number }] : [])),
+    repos.map((r) => r.slug),
   )
   const sel = new Set(selected)
   const result = render(

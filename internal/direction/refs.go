@@ -6,6 +6,7 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
+	"sort"
 	"strings"
 
 	"github.com/CorneeldH/lighthouse/internal/config"
@@ -149,13 +150,18 @@ func loadTenets(root, rel string) (map[string]bool, error) {
 	if err != nil {
 		return nil, err
 	}
+	return tenetLetters(d), nil
+}
+
+// tenetLetters maps each tenet letter of d to whether it has lapsed.
+func tenetLetters(d doc) map[string]bool {
 	tenets := map[string]bool{}
 	for _, h := range d.heads() {
 		if m := tenetHead.FindStringSubmatch("## " + h.text); m != nil {
 			tenets[m[1]] = strings.Contains(m[2], "(vervallen)")
 		}
 	}
-	return tenets, nil
+	return tenets
 }
 
 // notNowIDs is the numbers of the bullets of the not-now section of d that start with idRe.
@@ -222,4 +228,52 @@ func (t refTargets) scanTenets(l string, report func(string, ...any)) {
 			report("uitgangspunt %s is vervallen", m[1])
 		}
 	}
+}
+
+// DocIDs is the direction IDs that the document rel (relative to root) holds, in the form a
+// reference cites them, sorted: "strategie/S<n>" for kind "strategy", "<area>/N<n>" for kind "area"
+// (the area is the file name without .md) and "uitgangspunt <letter>" for kind "tenets", a lapsed
+// tenet left out. The rules are those of CheckRefs. An unknown kind or an unreadable file is an error.
+func DocIDs(root, kind, rel string) ([]string, error) {
+	cfg, err := readPaths(root)
+	if err != nil {
+		return nil, fmt.Errorf("lighthouse.toml: %w", err)
+	}
+	table, err := config.LoadHeadingsFile(filepath.Join(root, ".lighthouse", "headings.toml"))
+	if err != nil {
+		return nil, fmt.Errorf(".lighthouse/headings.toml: %w", err)
+	}
+	v := &vocab{table: table, language: cfg.Language}
+	d, err := readDoc(root, rel)
+	if err != nil {
+		return nil, err
+	}
+	var ids []string
+	switch kind {
+	case "strategy":
+		ids = prefixed("strategie/S", notNowIDs(d, v, strategyID))
+	case "area":
+		ids = prefixed(strings.TrimSuffix(path.Base(rel), ".md")+"/N", notNowIDs(d, v, notNowID))
+	case "tenets":
+		for letter, lapsed := range tenetLetters(d) {
+			if !lapsed {
+				ids = append(ids, "uitgangspunt "+letter)
+			}
+		}
+	default:
+		return nil, fmt.Errorf("unknown direction document kind %q", kind)
+	}
+	if v.err != nil {
+		return nil, fmt.Errorf(".lighthouse/headings.toml: %w", v.err)
+	}
+	sort.Strings(ids)
+	return ids, nil
+}
+
+func prefixed(prefix string, nums map[string]bool) []string {
+	var out []string
+	for n := range nums {
+		out = append(out, prefix+n)
+	}
+	return out
 }

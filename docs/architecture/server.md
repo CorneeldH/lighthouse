@@ -2,6 +2,7 @@
 area: server
 summary: "lighthouse serve: the HTTP API over SQLite and the forge, and the embedded SPA that shows the Inbox, runs and usage."
 packages:
+  - internal/backlogjudge
   - internal/forgecache
   - internal/hubsync
   - internal/inbox
@@ -25,6 +26,7 @@ paths:
 <!-- lighthouse:begin architecture -->
 | Unit | Description |
 |---|---|
+| [internal/backlogjudge](../../internal/backlogjudge) | Package backlogjudge holds the backlog milestone suggestions of #439: the stored last valid judgment and the slot that lets one judgment run per repo at a time. |
 | [internal/forgecache](../../internal/forgecache) | Package forgecache is the persistent store behind the forge's ETag cache: one SQLite file next to the state database, shared by every lighthouse process. |
 | [internal/hubsync](../../internal/hubsync) | Package hubsync is the wire protocol between a work machine and the hub: what a record looks like on the line, which columns travel, and how paths and log lines are made safe to send. |
 | [internal/inbox](../../internal/inbox) | Package inbox is the landing view of what waits on the human: the issues in the state needs_action and needs_session, one list each, and a third group of open milestones without an open issue. |
@@ -95,6 +97,7 @@ no status of its own; it shows what the tick, triage and the board decide. The p
 - **Writing.** The UI writes to the forge for the rank of a milestone (`milestone_ranks.go`, refused when the ranks moved in between), an answer to a 🤖 Question and a done report. Two writes go to `lighthouse.db`, not to the forge: `POST /api/scheduled/seen` (`scheduled.go`) marks the failed runs of a scheduled job as seen (`runs.MarkSeen`; `GET /api/scheduled/failures` reads the unseen ones over the same repositories as `/api/runs`), and `POST /api/brake/seen` marks a brake fault (`internal/brakefaults`) as seen (`GET /api/brake/faults` reads the ones past `dispatch.fault_alert_after`, read once at startup).
   Settings round: see [settings](settings.md).
   Answering a Question and reporting done (#871): see [inbox-acties](../inbox-acties.md).
+- **Backlog suggestions (#439).** `internal/backlogjudge` judges per repo which backlog issues fit an open milestone (`Run`, `View`, `Filter`); the table `backlog_suggestions` holds the last valid judgment and `backlog_judgment` the slot (one judgment per repo, `TakeSlot`, a run older than `StaleAfter` counts as abandoned) and the `last_error`; both are local, not synced (migration 0050), and are the evidence for `strategie/S3` (the tables live in `lighthouse.db`, no second database). `GET /api/backlog/suggestions?repo=` reads the stored judgment and filters it against the planning of the `RepoCache`, so it names no issue that left the backlog and no closed milestone; it answers 503 (`server.ErrNoPlanning`) while the cache has no planning of the repo yet, and the UI reads that as pending. `lighthouse backlog suggestions` filters against a fresh forge Planning instead. `lighthouse backlog judge` runs the judgment in its own process and waits for it; only `POST /api/backlog/judge` starts one inside `serve` (202; 409 while the slot is taken), which waits for it at shutdown (`internal/cli/serve_backlog.go`). Nothing is written to the forge: the panel under the backlog row of the Milestones view only shows the suggestions and the button *Judge now* (`web/src/components/priorities/BacklogSuggestions.tsx`). The daily run is the Direct job `backlog-suggest` ([dispatcher](dispatcher.md)).
 - **Design system.** One source of values, one rulebook. The tokens live in
   [`web/src/styles/tokens.css`](../../web/src/styles/tokens.css) (surfaces, state roles `act`,
   `think`, `done`, `wait`, `error` and the data colours, each a `light-dark()` pair, except the neutral
@@ -288,13 +291,8 @@ no status of its own; it shows what the tick, triage and the board decide. The p
 
 ## Known pitfalls
 
-- `emptyOutDir` of the Vite build removes the tracked `internal/web/dist/.gitkeep`; `web/public/.gitkeep`
-  puts it back. Without it `go:embed` fails on an empty folder (`all:dist`), and `git status`
-  is dirty after a build.
-- `emptyOutDir` empties `internal/web/dist` each build: the plugin writes the stamp in `closeBundle`, never committed.
-- A GitHub issue list contains pull requests; `internal/forge/github.go` skips them, so a PR with a
-  question header is no question.
-- The e2e fixture builds serve's environment itself: a `GH_TOKEN` in the CI process would turn the
-  503 scenario into a working forge (`web/e2e/fixtures.ts`).
-- The Vite dev proxy keeps `changeOrigin: false`: with `true` it rewrites `Host`, the browser
-  `Origin` no longer equals it, and every write answers 403 (`web/vite.config.ts`).
+- `emptyOutDir` of the Vite build removes the tracked `internal/web/dist/.gitkeep`; `web/public/.gitkeep` puts it back. Without it `go:embed` fails on an empty folder (`all:dist`), and `git status` is dirty after a build. It also empties `internal/web/dist` each build: the plugin writes the stamp in `closeBundle`, never committed.
+- A GitHub issue list contains pull requests; `internal/forge/github.go` skips them, so a PR with a question header is no question.
+- The e2e fixture builds serve's environment itself: a `GH_TOKEN` in the CI process would turn the 503 scenario into a working forge (`web/e2e/fixtures.ts`).
+- The Vite dev proxy keeps `changeOrigin: false`: with `true` it rewrites `Host`, the browser `Origin` no longer equals it, and every write answers 403 (`web/vite.config.ts`).
+- The serve unit keeps `~/.claude` and `~/.claude.json` read-only, so the judge of the backlog panel fails with a `last_error` until the operator opens them ([install.md](../install.md#the-judge-of-the-backlog-panel)).
