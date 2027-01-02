@@ -108,7 +108,7 @@ func TestRoutes(t *testing.T) {
 		{"/assets/", []int{200}, "placeholder", ""},
 		{"/api/usage", []int{200}, "", "placeholder"},
 		{"/api/runs", []int{200}, "runs", "placeholder"},
-		{"/api/docs", []int{200}, "", "placeholder"},
+		{"/api/docs", []int{404}, "", "placeholder"},
 		{"/api/levels/repos", []int{200}, "repos", "placeholder"},
 		{"/api/levels", []int{422}, "repo", "placeholder"},
 		{"/api/levels/log", []int{422}, "repo", "placeholder"},

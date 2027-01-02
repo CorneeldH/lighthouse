@@ -92,7 +92,7 @@ func New(site fs.FS, d Deps) http.Handler {
 	mux := http.NewServeMux()
 	cfg := huma.DefaultConfig("lighthouse", version.String())
 	cfg.OpenAPIPath = "/api/openapi"
-	cfg.DocsPath = "/api/docs"
+	cfg.DocsPath = "" // the docs page loads scripts from unpkg.com on the origin of the write API (#1300)
 	cfg.SchemasPath = "/api/schemas"
 	cfg.CreateHooks = nil // no "$schema" field in response bodies
 	api := humago.New(mux, cfg)
