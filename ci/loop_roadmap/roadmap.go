@@ -156,16 +156,13 @@ var acNumberRe = regexp.MustCompile(`^(\d+)\.`)
 // acceptance criterion of issueBody (AC cells that start with their own number, `1. …`). When the
 // number of criteria cannot be counted the PR counts as covering them, so the check stays strict.
 func CoversAllACs(prBody, issueBody string, nr int) bool {
-	if !prbody.HasEvidenceBlock(prBody, nr) {
+	rows, reason := prbody.EvidenceRows(prBody, nr)
+	if reason != "" || len(rows) == 0 {
 		return false
 	}
 	want, ok := prbody.CountACs(issueBody)
 	if !ok {
 		return true
-	}
-	rows, reason := prbody.EvidenceRows(prBody, nr)
-	if reason != "" {
-		return false
 	}
 	seen := map[int]bool{}
 	for _, r := range rows {
@@ -174,5 +171,10 @@ func CoversAllACs(prBody, issueBody string, nr int) bool {
 			seen[n] = true
 		}
 	}
-	return len(seen) >= want
+	for n := 1; n <= want; n++ {
+		if !seen[n] {
+			return false
+		}
+	}
+	return true
 }

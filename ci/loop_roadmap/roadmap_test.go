@@ -97,3 +97,25 @@ func TestPRProblems(t *testing.T) {
 		})
 	}
 }
+
+func TestCoversAllACs(t *testing.T) {
+	const head = "### Evidence #7\n\n| AC | Command | Result |\n|---|---|---|\n"
+	three := "### Acceptatiecriteria\n\n- [ ] a\n- [ ] b\n- [ ] c\n"
+	row := func(n string) string { return "| " + n + ". x | `true` | ok |\n" }
+	tests := []struct {
+		name, pr, issue string
+		want            bool
+	}{
+		{"all numbers", head + row("1") + row("2") + row("3"), three, true},
+		{"skipped number is not covered", head + row("1") + row("3") + row("4"), three, false},
+		{"partial", head + row("1"), three, false},
+		{"empty table, criteria unknown", head, "no criteria here", false},
+		{"valid table, criteria unknown", head + row("1"), "no criteria here", true},
+		{"no block", "Refs #7 — reden genoeg", three, false},
+	}
+	for _, tt := range tests {
+		if got := CoversAllACs(tt.pr, tt.issue, 7); got != tt.want {
+			t.Errorf("%s: got %v, want %v", tt.name, got, tt.want)
+		}
+	}
+}
