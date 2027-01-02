@@ -1,5 +1,7 @@
 # Area: core
 
+*Kolom: taste*
+
 ## Crux
 
 Een gate moet onbemand te vertrouwen zijn: nooit stil groen, nooit te omzeilen. De hooks en

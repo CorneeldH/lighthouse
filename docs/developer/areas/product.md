@@ -1,5 +1,7 @@
 # Area: product
 
+*Kolom: intent*
+
 ## Crux
 
 Iemand die niet Corneel is, installeert lighthouse zonder hulp en landt een PR. De handmatige keten

@@ -1,5 +1,7 @@
 # Area: usage
 
+*Kolom: intent*
+
 ## Crux
 
 Het gebruiksvenster bewaken over sessies en runs. Een interactieve sessie en een controller-run delen
