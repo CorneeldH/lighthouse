@@ -1,16 +1,19 @@
 package coconut_test
 
 import (
+	"context"
 	"errors"
 	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/CorneeldH/lighthouse/internal/coconut"
+	"github.com/CorneeldH/lighthouse/internal/forge"
 	"github.com/CorneeldH/lighthouse/internal/levels"
 )
 
@@ -180,5 +183,80 @@ func TestBuildSkipsSiblingRepoDirs(t *testing.T) {
 	r := build(t, root, coconut.Options{})
 	if got := value(t, part(t, r, skillComp).Ran); got != 1 {
 		t.Errorf("ran = %d, want 1 (only the main checkout)", got)
+	}
+}
+
+// stubForge is a forge that only lists merged PRs.
+type stubForge struct {
+	forge.Forge
+	prs []forge.PRSummary
+	err error
+	got [2]time.Time
+}
+
+func (s *stubForge) MergedPRs(_ context.Context, since, until time.Time) ([]forge.PRSummary, error) {
+	s.got = [2]time.Time{since, until}
+	return s.prs, s.err
+}
+func (s *stubForge) Kind() string { return "gitlab" }
+
+func sectionParts(rep coconut.Report) []coconut.Part {
+	var out []coconut.Part
+	for _, p := range rep.Parts {
+		if p.Kind == coconut.KindSection {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+func TestBuildSectionsNeedForgeAndCodex(t *testing.T) {
+	cases := map[string]struct {
+		forge  forge.Forge
+		codex  bool
+		reason string
+	}{
+		"no forge":    {nil, true, "no forge access"},
+		"no codex":    {&stubForge{}, false, "codex"},
+		"unsupported": {&stubForge{err: forge.ErrReportUnsupported}, true, "not supported on this forge"},
+		"forge error": {&stubForge{err: errors.New("boom")}, true, "boom"},
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			base := machine(t)
+			root := installedRepo(t, filepath.Join(base, "repo"))
+			if c.codex {
+				fakeCodex(t, "exit 1\n")
+			} else {
+				t.Setenv("PATH", t.TempDir())
+			}
+			rep, err := coconut.Build(root, coconut.Options{TranscriptDir: t.TempDir(), Forge: c.forge}, installedAt.AddDate(0, 0, 40))
+			if err != nil {
+				t.Fatal(err)
+			}
+			parts := sectionParts(rep)
+			if len(parts) != 3 {
+				t.Fatalf("got %d section parts, want 3", len(parts))
+			}
+			for _, p := range parts {
+				if !strings.Contains(p.Ran.Unmeasured, c.reason) {
+					t.Errorf("%s ran = %+v, want unmeasured containing %q", p.Name, p.Ran, c.reason)
+				}
+			}
+		})
+	}
+}
+
+func TestBuildSectionsSinceIsInstallTime(t *testing.T) {
+	base := machine(t)
+	root := installedRepo(t, filepath.Join(base, "repo"))
+	fakeCodex(t, "exit 1\n")
+	sf := &stubForge{}
+	now := installedAt.AddDate(0, 0, 40)
+	if _, err := coconut.Build(root, coconut.Options{TranscriptDir: t.TempDir(), Forge: sf}, now); err != nil {
+		t.Fatal(err)
+	}
+	if !sf.got[0].Equal(installedAt) || !sf.got[1].Equal(now) {
+		t.Errorf("MergedPRs(%v, %v), want (%v, %v)", sf.got[0], sf.got[1], installedAt, now)
 	}
 }

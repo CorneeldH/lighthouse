@@ -1,6 +1,7 @@
 package coconut
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -12,6 +13,7 @@ import (
 	"time"
 
 	"github.com/CorneeldH/lighthouse/internal/config"
+	"github.com/CorneeldH/lighthouse/internal/forge"
 	"github.com/CorneeldH/lighthouse/internal/gitpath"
 	"github.com/CorneeldH/lighthouse/internal/kpi"
 	"github.com/CorneeldH/lighthouse/internal/levelreport"
@@ -34,9 +36,44 @@ func Build(root string, opts Options, now time.Time) (Report, error) {
 		if in.SkillLoads, in.SkillsUnmeasured, err = skillLoads(root, opts.TranscriptDir, since); err != nil {
 			return Report{}, err
 		}
+		in.Sections = sectionSamples(opts, root, parseTime(lr.Since), now)
 	}
 	return Assess(in, opts.Since, now), nil
 }
+
+// sectionSamples reads the merged PRs of the period and has Codex judge a sample of each required
+// section. Whatever cannot be done (no forge, no Codex, a forge without the report calls, an
+// error) is a reason on every section, never a measured zero.
+func sectionSamples(opts Options, root string, installed, now time.Time) map[string]SectionSample {
+	if opts.Forge == nil {
+		return sectionsUnmeasured(reasonNoForge)
+	}
+	j, reason := newJudge(root)
+	if j == nil {
+		return sectionsUnmeasured(reason)
+	}
+	ctx := opts.Ctx
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	since := opts.Since
+	if since.IsZero() {
+		since = installed // a search from the zero time fails above 1000 results
+	}
+	prs, err := opts.Forge.MergedPRs(ctx, since, now)
+	switch {
+	case errors.Is(err, forge.ErrReportUnsupported):
+		return sectionsUnmeasured(reasonNotOnForge)
+	case err != nil:
+		return sectionsUnmeasured("merged PRs not readable: " + err.Error())
+	}
+	return SampleSections(ctx, prs, j, func(ctx context.Context, pr int) ([]string, error) {
+		return ChangelogFragments(ctx, opts.Forge, pr)
+	})
+}
+
+// newJudge is the judge of a run; tests replace it.
+var newJudge = NewCodexJudge
 
 // transcriptSince is the YYYY-MM-DD the transcripts count from: the asked since, else the
 // install; nil when neither is known.

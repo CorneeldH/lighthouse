@@ -113,7 +113,7 @@ type prFile struct {
 // is never "no fragment". Only GitHub is supported; another forge gives an error.
 func ChangelogFragments(ctx context.Context, f forge.Forge, pr int) ([]string, error) {
 	if f.Kind() != "github" {
-		return nil, fmt.Errorf("changelog fragments of #%d: not readable on %s", pr, f.Kind())
+		return nil, fmt.Errorf("changelog fragments of #%d on %s: %w", pr, f.Kind(), forge.ErrReportUnsupported)
 	}
 	raw, err := f.API(ctx, forge.APIRequest{
 		Method: http.MethodGet,

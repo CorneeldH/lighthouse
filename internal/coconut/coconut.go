@@ -4,10 +4,12 @@
 package coconut
 
 import (
+	"context"
 	"slices"
 	"strings"
 	"time"
 
+	"github.com/CorneeldH/lighthouse/internal/forge"
 	"github.com/CorneeldH/lighthouse/internal/levelreport"
 	"github.com/CorneeldH/lighthouse/internal/levels"
 )
@@ -49,6 +51,7 @@ type Part struct {
 type SectionSample struct {
 	Judged     int
 	FormOnly   []Candidate
+	Skipped    int // PRs left out because they could not be read or judged; also in Unmeasured when none was judged
 	Unmeasured string
 }
 
@@ -81,6 +84,11 @@ type Inputs struct {
 type Options struct {
 	Since         time.Time
 	TranscriptDir string
+	// Forge is where the PRs of the period are read for the section samples; nil: the sections
+	// are unmeasured, "no forge access".
+	Forge forge.Forge
+	// Ctx bounds the forge and Codex calls; nil is context.Background().
+	Ctx context.Context
 }
 
 // The kinds of a part, in the order the report lists them.

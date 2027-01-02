@@ -39,7 +39,10 @@ func newCoconutAuditCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			rep, err := coconut.Build(root, coconut.Options{Since: from, TranscriptDir: transcriptsDir}, time.Now())
+			ctx := cmd.Context()
+			// No forge (no token, no config) is no error: the sections are then unmeasured.
+			f, _ := forgeOpenFrom(newDefaultForgeOpener(), root)(ctx)
+			rep, err := coconut.Build(root, coconut.Options{Since: from, TranscriptDir: transcriptsDir, Forge: f, Ctx: ctx}, time.Now())
 			if err != nil {
 				return err
 			}

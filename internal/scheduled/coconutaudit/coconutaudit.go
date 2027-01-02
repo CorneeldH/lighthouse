@@ -101,7 +101,7 @@ func (*Job) Run(ctx context.Context, _ *sql.DB, env scheduled.Env) error {
 	if !logbookExists(env.Repo.Dir) {
 		return nil
 	}
-	rep, err := build(env.Repo.Dir, coconut.Options{}, env.Now)
+	rep, err := build(env.Repo.Dir, coconut.Options{Forge: env.Forge, Ctx: ctx}, env.Now)
 	if err != nil {
 		return fmt.Errorf("coconut-audit: %w", err)
 	}
