@@ -70,7 +70,8 @@ func TakeSlot(ctx context.Context, db *sql.DB, repo string, now time.Time) (Clai
 
 // Release frees the slot and, when save is set, replaces the stored suggestions, in one
 // transaction and only while the slot still carries the token of c. It runs to the end even when
-// ctx is cancelled.
+// ctx is cancelled. A save.Repo that differs from c.Repo returns an error and leaves the slot
+// running until StaleAfter.
 func Release(ctx context.Context, db *sql.DB, c Claim, now time.Time, lastErr string, save *Stored) error {
 	if err := checkSaveRepo(c, save); err != nil {
 		return err

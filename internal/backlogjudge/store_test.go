@@ -107,11 +107,11 @@ func TestReleaseClears(t *testing.T) {
 	mustTake(t, db, t0.Add(3*time.Minute))
 }
 
-func assertLoaded(t *testing.T, db *sql.DB, generatedAt, payload string) {
+func assertLoaded(t *testing.T, db *sql.DB, generatedAt, model, payload string) {
 	t.Helper()
 	got, ok, err := Load(context.Background(), db, repo)
-	if err != nil || !ok || got.GeneratedAt != generatedAt || string(got.Payload) != payload {
-		t.Fatalf("Load = %+v, %v, %v, want %s %s", got, ok, err, generatedAt, payload)
+	if err != nil || !ok || got.GeneratedAt != generatedAt || got.Model != model || string(got.Payload) != payload {
+		t.Fatalf("Load = %+v, %v, %v, want %s %s %s", got, ok, err, generatedAt, model, payload)
 	}
 }
 
@@ -128,12 +128,12 @@ func TestReleaseSaves(t *testing.T) {
 		t.Fatalf("Load empty = %v, %v", ok, err)
 	}
 	takeAndRelease(t, db, t0, "", &Stored{Repo: repo, GeneratedAt: "g1", Model: "m1", Payload: []byte(`{"a":1}`)})
-	assertLoaded(t, db, "g1", `{"a":1}`)
+	assertLoaded(t, db, "g1", "m1", `{"a":1}`)
 	takeAndRelease(t, db, t0.Add(time.Minute), "", &Stored{Repo: repo, GeneratedAt: "g2", Model: "m2", Payload: []byte(`{"a":2}`)})
-	assertLoaded(t, db, "g2", `{"a":2}`)
+	assertLoaded(t, db, "g2", "m2", `{"a":2}`)
 	// A release without save keeps the saved suggestions.
 	takeAndRelease(t, db, t0.Add(2*time.Minute), "bad", nil)
-	assertLoaded(t, db, "g2", `{"a":2}`)
+	assertLoaded(t, db, "g2", "m2", `{"a":2}`)
 }
 
 func TestReleaseRefusesOtherRepo(t *testing.T) {
