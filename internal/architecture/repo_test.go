@@ -4,7 +4,6 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
-	"slices"
 	"strings"
 	"testing"
 )
@@ -314,7 +313,8 @@ func TestReadAreasSkipsParts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Contains(r.Areas, "x") || slices.Contains(r.Areas, "x-extra") {
-		t.Errorf("Areas = %v", r.Areas)
+	// zbin is the factory fixture's own doc; x-extra is a part doc and must not be listed.
+	if want := []string{"x", "zbin"}; !reflect.DeepEqual(r.Areas, want) {
+		t.Errorf("Areas = %v, want %v", r.Areas, want)
 	}
 }
