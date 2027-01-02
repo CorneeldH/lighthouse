@@ -90,7 +90,7 @@ type RepoInput struct {
 	// PRDecisions are the stored decisions (pr_decisions) on the automatic PRs of the snapshot at
 	// their current head, read by the tick; Decide only reads them.
 	PRDecisions map[PRKey]store.PRDecision `json:"pr_decisions,omitempty"`
-	// Bots are the forge logins ClassifyPR compares a PR author with: [ci] bot_login of the repo
+	// Bots are the forge logins ClassifyPR compares a PR author with: the CI bot login of the repo
 	// and the token login of the tick.
 	Bots decision.BotIdentities `json:"bots,omitzero"`
 	// DecisionsErr is why [decisions] could not be read this tick: no decision point of the repo
