@@ -234,3 +234,21 @@ func TestReadGitCallsUseNoOptionalLocks(t *testing.T) {
 		}
 	}
 }
+
+// Classification: integration; guards that a git status that fails is not reported as clean.
+func TestReadGitStatusFails(t *testing.T) {
+	root := gitFixture(t, true)
+	if err := os.WriteFile(filepath.Join(root, ".git", "index"), []byte("garbage"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	d := readGit(t, root)
+	if d.Commit == "" {
+		t.Fatal("Commit is empty: the fixture no longer reaches git status")
+	}
+	if !d.Dirty {
+		t.Error("Dirty = false after a failed git status")
+	}
+	if d.Strategy.URL != "" {
+		t.Errorf("strategy URL = %q", d.Strategy.URL)
+	}
+}

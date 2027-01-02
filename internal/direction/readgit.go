@@ -28,7 +28,8 @@ func defaultBranchName(configured string) string {
 }
 
 // gitState reads HEAD, the branch, whether a document in docPaths is uncommitted (also when
-// untracked) and whether HEAD is reachable from origin/<defaultBranch>.
+// untracked) and whether HEAD is reachable from origin/<defaultBranch>. A status that cannot be
+// read counts as dirty: an unreadable state is never reported as clean.
 func gitState(root string, docPaths []string, defaultBranch string) gitInfo {
 	commit, ok := gitOut(root, "rev-parse", "HEAD")
 	if !ok {
@@ -37,8 +38,8 @@ func gitState(root string, docPaths []string, defaultBranch string) gitInfo {
 	info := gitInfo{Commit: commit}
 	info.Branch, _ = gitOut(root, "symbolic-ref", "--short", "-q", "HEAD")
 	if len(docPaths) > 0 {
-		st, _ := gitOut(root, append([]string{"status", "--porcelain", "--"}, docPaths...)...)
-		info.Dirty = st != ""
+		st, ok := gitOut(root, append([]string{"status", "--porcelain", "--"}, docPaths...)...)
+		info.Dirty = !ok || st != ""
 	}
 	_, info.OnOrigin = gitOut(root, "merge-base", "--is-ancestor", "HEAD", "origin/"+defaultBranch)
 	return info
