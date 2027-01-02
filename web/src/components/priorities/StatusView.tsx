@@ -69,13 +69,15 @@ function Card({ card, colors, dimmed }: { card: StatusCard; colors: ViewProps['c
   )
 }
 
-export function StatusView({ graph, repos, selected, colors, milestoneFilter, waitFilter, highlight }: ViewProps): JSX.Element {
+export function StatusView({ graph, repos, selected, colors, milestoneFilter, waitFilter, highlight, search }: ViewProps): JSX.Element {
   const [expanded, setExpanded] = useState(false)
   const { columns } = statusBoard(
     repos.filter((r) => selected.has(r.slug)),
     graph,
     milestoneFilter ?? null,
     waitFilter ?? null,
+    // The board leaves out the cards the term does not find and puts a number hit first.
+    search,
   )
   return (
     <div data-testid="view-status" className="flex w-full items-start gap-3 overflow-x-auto pb-2">

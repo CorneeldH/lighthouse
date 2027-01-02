@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { matchesHighlight, showsSign } from './highlight'
+import { parseQuery, type SearchDoc } from '../searchMatch'
 
 describe('matchesHighlight', () => {
   it('keeps every issue lit without a choice', () => {
@@ -57,5 +58,29 @@ describe('blockade kinds', () => {
     expect(showsSign({ state: 'ready', blockedIssue: true, blockedExternal: true })).toEqual({ left: true, right: true, clock: false })
     expect(showsSign({ state: 'ready', ...f, blockedExternal: true, dated: true })).toEqual({ left: false, right: true, clock: true })
     expect(showsSign({ state: 'ready', ...f })).toEqual({ left: false, right: false, clock: false })
+  })
+})
+
+describe('matchesHighlight with a search term', () => {
+  const issue = { state: 'ready' as const, blockedIssue: false, blockedExternal: false }
+  const doc: SearchDoc = { repo: 'o/r', number: 7, title: 'Fix the login', milestone: null, labels: [] }
+  const hit = { q: parseQuery('login'), doc }
+  const miss = { q: parseQuery('zzz'), doc }
+
+  it('stays lit on a term hit without a legend choice', () => {
+    expect(matchesHighlight(null, issue, hit)).toBe(true)
+    expect(matchesHighlight(undefined, issue, miss)).toBe(false)
+  })
+
+  it('needs the legend choice too when a term is set', () => {
+    expect(matchesHighlight('ready', issue, hit)).toBe(true)
+    expect(matchesHighlight('active', issue, hit)).toBe(false)
+    expect(matchesHighlight('ready', issue, miss)).toBe(false)
+  })
+
+  it('ignores an empty term', () => {
+    const none = { q: parseQuery('   '), doc }
+    expect(matchesHighlight(null, issue, none)).toBe(true)
+    expect(matchesHighlight('active', issue, none)).toBe(false)
   })
 })
