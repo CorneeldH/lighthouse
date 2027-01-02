@@ -230,8 +230,9 @@ func (b *builder) orphans(ov overview.Overview, seen map[ref]bool) {
 
 // place joins one issue with what the overview knows of it and puts it on its stack, if any,
 // when the filter keeps it. A needs_session issue shows when it is not blocked (block label or
-// open blocker); a needs_action issue when it is not blocked (block label only), has an open
-// question, or reached its check_on date. Otherwise it counts under its stack.
+// open blocker) or reached its check_on date; a needs_action issue when it is not blocked
+// (block label only), has an open question, or reached its check_on date. Otherwise it counts
+// under its stack.
 func (b *builder) place(e entry) {
 	l := b.labels[e.repo]
 	it := InboxItem{Repo: e.repo, Number: e.nr, Title: e.title, URL: e.url, BlockedBy: []priorities.Blocker{},
