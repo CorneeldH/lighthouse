@@ -15,7 +15,7 @@
 //   - `sync --tag T --source DIR` copies the section of T into --root and removes its fragments.
 //   - `reconcile --branch B --now T --pr-open BOOL --pr-closed-by-hand BOOL` prints the action for a
 //     release branch: none, tag-rc, open-release-pr, close-release-pr, open-patch-pr, release-tip, recover or blocked.
-//   - `split --kind minor|major` prints `split B RC`, `merge B RC` or `skip REASON`.
+//   - `split --kind minor|major [--now T]` prints `split B RC` or `skip REASON`.
 //   - `milestone-release --description T` prints yes when T has a line `Release: ja`, else no.
 //   - `notes <tag>` prints the CHANGELOG.md section of a tag.
 //
@@ -258,13 +258,21 @@ func (c *cli) reconcile(args []string) int {
 
 func (c *cli) split(args []string) int {
 	kind := c.fs.String("kind", "", "minor or major")
+	nowFlag := c.fs.String("now", "", "the time to judge by, RFC 3339 (default: now)")
 	if code, done := c.parseNoPositional(args); done {
 		return code
 	}
 	if *kind != "minor" && *kind != "major" {
 		return c.usageError("--kind minor or major is required")
 	}
-	verdict, err := decideSplit(*c.root, *kind)
+	now := time.Now()
+	if *nowFlag != "" {
+		var err error
+		if now, err = time.Parse(time.RFC3339, *nowFlag); err != nil {
+			return c.usageError("invalid --now '" + *nowFlag + "' (want RFC 3339)")
+		}
+	}
+	verdict, err := decideSplit(*c.root, *kind, now)
 	switch err.(type) {
 	case nil:
 		say(c.stdout, verdict)
