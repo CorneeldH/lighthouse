@@ -53,7 +53,6 @@ const (
 	keyBlockedLapsed          = "blocked-lapsed"
 	keyRelationWithoutLabel   = "relation-without-label"
 	keyTwoWaitLabels          = "two-wait-labels"
-	keyActionWithBlock        = "action-with-block"
 	keyActiveStatusWithBlock  = "active-status-with-block"
 	keyClosedMilestone        = "closed-milestone"
 	keyWaitCycle              = "wait-cycle"
@@ -68,7 +67,6 @@ var rules = []struct {
 	{keyBlockedLapsed, ruleBlockedLapsed},
 	{keyRelationWithoutLabel, ruleRelationWithoutLabel},
 	{keyTwoWaitLabels, ruleTwoWaitLabels},
-	{keyActionWithBlock, ruleActionWithBlock},
 	{keyActiveStatusWithBlock, ruleActiveStatusWithBlock},
 	{keyClosedMilestone, ruleClosedMilestone},
 	{keyWaitCycle, ruleWaitCycle},
@@ -138,22 +136,6 @@ func ruleTwoWaitLabels(is Issue, c ctx) *Finding {
 	return &Finding{
 		Reason: fmt.Sprintf("De labels %s en %s staan samen.", c.labels.BlockedIssue, c.labels.BlockedExternal),
 		Fix:    fix,
-	}
-}
-
-func ruleActionWithBlock(is Issue, c ctx) *Finding {
-	if !c.has(c.labels.NeedsAction) || (!c.has(c.labels.BlockedIssue) && !c.has(c.labels.BlockedExternal)) {
-		return nil
-	}
-	// `lighthouse state label` takes a key, not a label name: the key of the wait label present,
-	// blocked_issue first, as the state command ranks them.
-	key := issuestate.KeyBlockedIssue
-	if !c.has(c.labels.BlockedIssue) {
-		key = issuestate.KeyBlockedExternal
-	}
-	return &Finding{
-		Reason: fmt.Sprintf("Label %s staat naast een blokkadelabel.", c.labels.NeedsAction),
-		Fix:    fmt.Sprintf("lighthouse state label %d %s", is.Number, key),
 	}
 }
 

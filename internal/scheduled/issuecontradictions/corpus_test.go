@@ -163,7 +163,7 @@ func TestCorpusExcludesEveryFixedRule(t *testing.T) {
 	// A literal list, not contradiction.RuleKeys: a Stage that listed nothing, or something else,
 	// fails here; TestRuleKeysAreEveryRuleKeyConstant keeps RuleKeys complete.
 	want := []string{"blocked-without-relation", "blocked-lapsed", "relation-without-label", "two-wait-labels",
-		"action-with-block", "active-status-with-block", "closed-milestone", "wait-cycle"}
+		"active-status-with-block", "closed-milestone", "wait-cycle"}
 	if !slices.Equal(c.Excluded, want) {
 		t.Fatalf("excluded = %q, want %q", c.Excluded, want)
 	}

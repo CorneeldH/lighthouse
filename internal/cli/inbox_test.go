@@ -319,12 +319,12 @@ func TestInboxCommandJSONHasEmptyMilestones(t *testing.T) {
 }
 
 // activeBlockerFake is a contrFake whose issue has an open blocker, so the run rules need the open
-// runs, and needs_action next to blocked_issue, a finding without them.
+// runs, and a closed milestone, a finding without them.
 type activeBlockerFake struct{ contrFake }
 
 func (f *activeBlockerFake) Planning(context.Context) (forge.Planning, error) {
 	l := repoconfig.DefaultLabels()
-	return forge.Planning{Issues: []forge.PlanIssue{{Number: contrIssue, Labels: []string{l.NeedsAction, l.BlockedIssue}}}}, nil
+	return forge.Planning{Issues: []forge.PlanIssue{{Number: contrIssue, Labels: []string{l.BlockedIssue}, Milestone: &forge.Milestone{State: "closed"}}}}, nil
 }
 
 func (f *activeBlockerFake) BoardItems(context.Context) ([]forge.BoardItem, error) {
@@ -352,7 +352,7 @@ func TestInboxContradictionsDegradePerRepo(t *testing.T) {
 		unopenable: []server.Unopenable{{Slug: "o/gone", Reason: "bad toml"}},
 	}
 	body := withContradictions(context.Background(), served, inbox.InboxBody{})
-	if len(body.Contradictions) != 1 || body.Contradictions[0].Rule != "action-with-block" {
+	if len(body.Contradictions) != 1 || body.Contradictions[0].Rule != "closed-milestone" {
 		t.Fatalf("findings = %+v, want the one of %s", body.Contradictions, contrSlug)
 	}
 	want := []contradiction.Unchecked{
