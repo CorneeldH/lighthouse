@@ -29,6 +29,7 @@ func handsOf(t *testing.T, actions []Action) Action {
 // answer, the push row or the merge. Only a permission stops the session, and only a run's
 // question carries a RunID.
 func TestDecideHandsQuestionRestartAndSession(t *testing.T) {
+	t.Parallel()
 	const session = "11111111-2222-4333-8444-555555555555"
 	pushOff := func(in *Input) { in.Repos[0].WorkflowPush = false }
 	tests := []struct {
@@ -89,6 +90,7 @@ func addRowsForPush(in *Input) {
 // A hands question of the controller stands for the second attempt of a push row: the next tick
 // does not ask again.
 func TestDecideHandsQuestionStandsForPushRow(t *testing.T) {
+	t.Parallel()
 	in := pushHandoff(t, "when: now")
 	item7(&in).Comments[1].Rocket = true
 	addRowsForPush(&in)
@@ -107,6 +109,7 @@ func TestDecideHandsQuestionStandsForPushRow(t *testing.T) {
 
 // The Question of a draft PR names the PR (spec §A2), so a human sees which one to open.
 func TestDecideDraftQuestionNamesThePR(t *testing.T) {
+	t.Parallel()
 	in := loadInput(t, "settle-green-pr-done")
 	pr12(&in).Draft = true
 	got := handsOf(t, Decide(in))
@@ -145,6 +148,7 @@ func uiHandsAnswered(t *testing.T, in *Input, choice int) {
 // the chosen option: give back read as done restarts the push the human declined, and done read
 // as give back hands back a push the human cleared.
 func TestDecideUIAnswerToHandsQuestion(t *testing.T) {
+	t.Parallel()
 	in := pushHandoff(t, "when: now")
 	uiHandsAnswered(t, &in, 1)
 	if got := summary(withoutRocket(Decide(in))); !reflect.DeepEqual(got, []string{"return:reason_pusher_off:"}) {

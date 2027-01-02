@@ -14,6 +14,7 @@ import (
 // TestReturnedDetailAndLink: Detail from a last text of this run, the link only for a read
 // transcript of a run on this host with a safe session and a template.
 func TestReturnedDetailAndLink(t *testing.T) {
+	t.Parallel()
 	const sid = "11111111-2222-4333-8444-555555555555"
 	const tmpl = "http://av.test/sessions/{session}"
 	start := time.Date(2026, 10, 31, 10, 0, 0, 0, time.UTC)
@@ -51,6 +52,7 @@ func TestReturnedDetailAndLink(t *testing.T) {
 }
 
 func TestDecideReturnedDetailParts(t *testing.T) {
+	t.Parallel()
 	start := time.Date(2026, 10, 31, 10, 0, 0, 0, time.UTC)
 	row := runs.Row{ID: 5, SessionID: "s1", StartedAt: start}
 	ret := func(st RunState) Action { return runCtx{row: row, state: st}.returned("reason_no_handoff", "") }
@@ -92,6 +94,7 @@ func TestDecideReturnedDetailParts(t *testing.T) {
 
 // TestDecidePushRowReturnedHasNoSessionParts: a push row has no session, so no run return.
 func TestDecidePushRowReturnedHasNoSessionParts(t *testing.T) {
+	t.Parallel()
 	a := runCtx{row: runs.Row{ID: 5, StartedAt: time.Now()}, state: RunState{
 		Transcript: &workplace.Transcript{LastText: "x", LastTextAt: time.Now().Add(time.Hour)},
 		Permission: &Permission{At: time.Now().Add(time.Hour), Tool: "Edit", Path: "x"},
@@ -111,6 +114,7 @@ func ceilingRounds() []forge.RoborevRound {
 // TestDecideRoborevCeilingDetail: reason_pr_roborev_ceiling carries the recurring findings, a
 // run-outcome return also its session parts; another ceiling reason carries none.
 func TestDecideRoborevCeilingDetail(t *testing.T) {
+	t.Parallel()
 	const want = "internal/a.go (3 rondes): high — drie"
 	in := loadInput(t, "settle-green-pr-done")
 	all(roborev, ceiling)(&in)
@@ -149,6 +153,7 @@ func TestDecideRoborevCeilingDetail(t *testing.T) {
 // TestDecidePushRowCeilingHasOnlyRoborev: a push row that reaches the ceiling through
 // pushOutcome and fixPR has no session, so its detail is only the roborev part.
 func TestDecidePushRowCeilingHasOnlyRoborev(t *testing.T) {
+	t.Parallel()
 	in := pushRow(t, pushSHA, 2*time.Hour)
 	all(roborev, ceiling)(&in)
 	pr12(&in).RoborevRounds = ceilingRounds()
@@ -189,6 +194,7 @@ func returnedOnNode(tmpls map[string]string, session string) Action {
 }
 
 func TestReturnedNodeRunUsesNodeTemplate(t *testing.T) {
+	t.Parallel()
 	a := returnedOnNode(map[string]string{"n1": "http://node.test/s/{session}"}, nodeSid)
 	if a.TranscriptURL != "http://node.test/s/"+nodeSid || a.TranscriptNone {
 		t.Errorf("TranscriptURL %q, None %v", a.TranscriptURL, a.TranscriptNone)
@@ -196,6 +202,7 @@ func TestReturnedNodeRunUsesNodeTemplate(t *testing.T) {
 }
 
 func TestReturnedNodeRunWithoutTemplateIsNone(t *testing.T) {
+	t.Parallel()
 	for _, m := range []map[string]string{nil, {"n2": "http://node.test/{session}"}} {
 		a := returnedOnNode(m, nodeSid)
 		if a.TranscriptURL != "" || !a.TranscriptNone {
@@ -205,6 +212,7 @@ func TestReturnedNodeRunWithoutTemplateIsNone(t *testing.T) {
 }
 
 func TestReturnedNodeRunRejectsUnsafeSession(t *testing.T) {
+	t.Parallel()
 	a := returnedOnNode(map[string]string{"n1": "http://node.test/s/{session}"}, "a/b")
 	if a.TranscriptURL != "" {
 		t.Errorf("TranscriptURL %q for an unsafe session", a.TranscriptURL)

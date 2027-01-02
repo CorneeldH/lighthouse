@@ -52,6 +52,7 @@ func assertNoWrites(t *testing.T, srv *forgetest.Server) {
 // Classification: io. Fails when Prepare drops a closed issue that still carries a status label
 // in label mode, keeps one without such a label, or makes it a dispatch item.
 func TestPrepareKeepsClosedLabelledItemWithoutRun(t *testing.T) {
+	t.Parallel()
 	_, c := labelClient(t, map[int]map[string]any{
 		1: forgetest.RESTIssue(1, "open", recent(), "controller"),
 		3: forgetest.RESTIssue(3, "closed", recent(), "bug", "controller"),
@@ -72,6 +73,7 @@ func TestPrepareKeepsClosedLabelledItemWithoutRun(t *testing.T) {
 // Classification: io. Fails when Prepare keeps closed items in board mode, where the project
 // automation moves a closed item to Done.
 func TestPrepareBoardModeKeepsNoClosed(t *testing.T) {
+	t.Parallel()
 	srv, c := client(t)
 	srv.BoardNodes = []map[string]any{
 		node("I3", map[string]string{"F_status": "opt-done"}, issue("o/r", 3, map[string]any{"state": "CLOSED",
@@ -91,6 +93,7 @@ func TestPrepareBoardModeKeepsNoClosed(t *testing.T) {
 // Classification: io (Review Focus: gather stays read-only). Fails when Prepare writes anything
 // to the forge for a closed issue with a status label in label mode: the cleanup is apply's.
 func TestPrepareDoesNotWrite(t *testing.T) {
+	t.Parallel()
 	srv, c := labelClient(t, map[int]map[string]any{
 		3: forgetest.RESTIssue(3, "closed", recent(), "controller"),
 		5: forgetest.RESTIssue(5, "closed", recent(), "in-progress", "controller"),
@@ -112,6 +115,7 @@ func TestPrepareDoesNotWrite(t *testing.T) {
 // Classification: io + logic. Fails when a closed issue that a human closed by hand (no run)
 // with 3-controller does not reach Decide as a status_cleanup through Prepare and Complete.
 func TestGatherDecideCleansHandClosedIssue(t *testing.T) {
+	t.Parallel()
 	srv, c := labelClient(t, map[int]map[string]any{3: forgetest.RESTIssue(3, "closed", recent(), "controller")})
 	pre, err := Prepare(context.Background(), c, labelRepo, nil, nil, nil, ToDoProbe{})
 	if err != nil {
@@ -132,6 +136,7 @@ func TestGatherDecideCleansHandClosedIssue(t *testing.T) {
 // Classification: logic. Fails when the label mode of one repo leaks to another: the cleanup is
 // planned per repo, from RepoInput.LabelStatus.
 func TestDecideStatusCleanupPerRepo(t *testing.T) {
+	t.Parallel()
 	closed := []ClosedItem{{Issue: 3, ItemID: "3", Labels: []string{"controller"}}}
 	got := Decide(Input{Repos: []RepoInput{
 		{Snapshot: Snapshot{Repo: "a/board"}, Closed: closed},
@@ -146,6 +151,7 @@ func TestDecideStatusCleanupPerRepo(t *testing.T) {
 // Classification: logic. Fails when the fingerprint ignores a closed labelled item (a repo where
 // only that changes would never be due), or when an empty Closed changes the hash of before.
 func TestFingerprintChangesWithClosedLabelledItem(t *testing.T) {
+	t.Parallel()
 	base := Fingerprint(Pre{})
 	if got := Fingerprint(Pre{Closed: []ClosedItem{}}); got != base {
 		t.Errorf("empty Closed hashes %s; want %s as without it", got, base)
@@ -163,6 +169,7 @@ func TestFingerprintChangesWithClosedLabelledItem(t *testing.T) {
 // Classification: io (fake forge). Fails when a status_cleanup does not remove the status labels
 // (SetStatus Done), or when its error fails the tick instead of being logged and kept for retry.
 func TestApplyStatusCleanupErrorDoesNotFailTick(t *testing.T) {
+	t.Parallel()
 	a := Action{Kind: KindStatusCleanup, Repo: applyRepo, Issue: 9, ItemID: "9"}
 	t.Run("ok", func(t *testing.T) {
 		h := newHarness(t)
@@ -236,6 +243,7 @@ func (c mergeCase) run(t *testing.T) {
 // issue to Done (exactly one SetStatus, after the release and before the run closes), when one
 // that does not clean sets a status, or when that SetStatus failing fails the merge.
 func TestApplyMergeLabelModeSetsDone(t *testing.T) {
+	t.Parallel()
 	for _, c := range []mergeCase{
 		{"no clean", false, nil, []string{"MergePR", "CreateComment", "Kill"}, nil, false},
 		{"clean", true, nil, []string{"MergePR", "CreateComment", "Kill", "SetStatus"}, []string{" Done"}, false},
@@ -249,6 +257,7 @@ func TestApplyMergeLabelModeSetsDone(t *testing.T) {
 // does not close (Refs #N: the issue stays open and close-issue must still find it), or in board
 // mode, or leaves the mark off a closing merge in label mode.
 func TestDecideMergeCleansStatusOnlyWhenClosing(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name          string
 		labels, close bool
@@ -278,6 +287,7 @@ func TestDecideMergeCleansStatusOnlyWhenClosing(t *testing.T) {
 // Classification: logic. Fails when ClosedLabelled keeps an open issue, an issue of another
 // repo, or a closed one without a status label, or does not sort by issue.
 func TestClosedLabelled(t *testing.T) {
+	t.Parallel()
 	board := []forge.BoardItem{
 		{Repo: "o/r", Issue: 5, ItemID: "5", Status: "Done", Labels: []string{"controller", "in-progress"}},
 		{Repo: "o/r", Issue: 3, ItemID: "3", Status: "Done", Labels: []string{"bug", "to-do"}},

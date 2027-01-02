@@ -57,6 +57,7 @@ func decisionRowInput(t *testing.T, head string, age time.Duration) Input {
 // the run's session. Red when mergeReady merges a widening PR (no decisionsWait), or when the
 // Question loses its reason, PR, head or session.
 func TestMergeReadyWaitsOnWidening(t *testing.T) {
+	t.Parallel()
 	in := loadInput(t, "settle-green-pr-done")
 	widening(&in)
 	got := Decide(in)
@@ -75,6 +76,7 @@ func TestMergeReadyWaitsOnWidening(t *testing.T) {
 // A widening PR the workflow pusher pushed to waits as well: no handoff to the merge pusher. Red
 // when the widening check sits after the choice of mergeByPusher.
 func TestMergeByPusherWaitsOnWidening(t *testing.T) {
+	t.Parallel()
 	in := loadInput(t, "settle-green-pr-done")
 	pushedPR(&in)
 	widening(&in)
@@ -87,6 +89,7 @@ func TestMergeByPusherWaitsOnWidening(t *testing.T) {
 // row's session for the 🤖 Done and no claude to end; it notes no Done of a session. Red when a
 // decision row reaches the session rules or mergeReady does not see the yes (decided).
 func TestDecisionRowMergesThroughGates(t *testing.T) {
+	t.Parallel()
 	got := Decide(decisionRowInput(t, "abc123", 5*time.Minute))
 	if len(got) != 1 || got[0].Kind != KindMerge {
 		t.Fatalf("got %+v, want one merge", got)
@@ -100,6 +103,7 @@ func TestDecisionRowMergesThroughGates(t *testing.T) {
 // A decided widening PR the pusher pushed to goes to the merge pusher. Red when the decision row
 // skips mergeByPusher.
 func TestDecisionRowPushedGoesToMergePusher(t *testing.T) {
+	t.Parallel()
 	in := decisionRowInput(t, "abc123", 5*time.Minute)
 	pushedPR(&in)
 	got := Decide(in)
@@ -112,6 +116,7 @@ func TestDecisionRowPushedGoesToMergePusher(t *testing.T) {
 // A decision row whose PR moved to a head no human decided asks again for the new head, with the
 // row's session and no claude to end. Red when decided ignores the head, or the moved head merges.
 func TestDecisionRowMovedHeadAsksAgain(t *testing.T) {
+	t.Parallel()
 	got := Decide(decisionRowInput(t, "old111", 5*time.Minute))
 	if s := summary(got); !reflect.DeepEqual(s, []string{decRowAsks}) {
 		t.Fatalf("summary = %q, want the Question for abc123", s)
@@ -125,6 +130,7 @@ func TestDecisionRowMovedHeadAsksAgain(t *testing.T) {
 // A decision row whose PR never merges (a draft) goes back at MaxRuntime, without stopping a
 // session it does not run. Red when decisionOutcome drops the timeout or keeps its Stop.
 func TestDecisionRowTimesOut(t *testing.T) {
+	t.Parallel()
 	in := decisionRowInput(t, "abc123", 3*time.Hour)
 	in.MaxRuntime = Duration(2 * time.Hour)
 	pr12(&in).Draft = true
@@ -141,6 +147,7 @@ func TestDecisionRowTimesOut(t *testing.T) {
 // workspace, no transcript, no stand, a draft PR, long silence. Red when outcome sends a decision
 // row through the session rules (gone, prDraft, silent, noHandoff).
 func TestDecisionRowSkipsSessionRules(t *testing.T) {
+	t.Parallel()
 	in := decisionRowInput(t, "abc123", 90*time.Minute)
 	in.MaxWait, in.MaxRuntime = Duration(10*time.Minute), Duration(8*time.Hour)
 	in.Repos[0].Runs = map[int64]RunState{decRowID: {Gone: true}}
@@ -153,6 +160,7 @@ func TestDecisionRowSkipsSessionRules(t *testing.T) {
 // The close of a decision row frees no slot (CountRun never counted it) and notes no Done. Red when
 // settleRow treats a decision row like an agent run (isPush instead of processless).
 func TestDecisionRowFreesNoSlot(t *testing.T) {
+	t.Parallel()
 	in := decisionRowInput(t, "abc123", 3*time.Hour)
 	in.MaxRuntime = Duration(2 * time.Hour)
 	pr12(&in).Draft = true
@@ -168,6 +176,7 @@ func TestDecisionRowFreesNoSlot(t *testing.T) {
 // A merge GitHub refused on a decision row starts a fix-pr run that takes a slot of its own: the
 // decision row held none. Red when fixPRStartPlanned lets the start inherit the row's slot.
 func TestFixPRAfterDecisionRowTakesSlot(t *testing.T) {
+	t.Parallel()
 	in := decisionRowInput(t, "abc123", 5*time.Minute)
 	in.Repos[0].History[1].MergeSHA, in.Repos[0].History[1].MergeError = "abc123", "Pull Request is not mergeable"
 	var start *planned
@@ -188,6 +197,7 @@ func TestFixPRAfterDecisionRowTakesSlot(t *testing.T) {
 // A decision row runs no session: it takes no slot and no software slot. Red when CountRun counts
 // the command decision.
 func TestCountRunSkipsDecisionRow(t *testing.T) {
+	t.Parallel()
 	b := Brake{}
 	b.CountRun("", ProfileSoftware, cmdDecision)
 	if b.InUse != 0 || b.SoftwareInUse != 0 {
@@ -198,6 +208,7 @@ func TestCountRunSkipsDecisionRow(t *testing.T) {
 // The one boundary of a decision row is the end of its time limit: no MaxWait boundaries, as it
 // has no session to fall silent. Red when Boundaries treats it as an agent run or a push row.
 func TestBoundariesDecisionRow(t *testing.T) {
+	t.Parallel()
 	d := hostconfig.Dispatch{MaxRuntime: 8 * time.Hour, MaxWait: time.Hour}
 	started := onDay(10, 0)
 	open := []runs.OpenRun{{ID: 6, Issue: 7, Command: cmdDecision, StartedAt: started}}
@@ -210,6 +221,7 @@ func TestBoundariesDecisionRow(t *testing.T) {
 // The decisions-change Question closes an agent run, so its slot frees in this tick, as for a hands
 // Question. Red when freesSlot does not know the kind decision_question.
 func TestDecisionsQuestionFreesSlot(t *testing.T) {
+	t.Parallel()
 	in := loadInput(t, "settle-green-pr-done")
 	widening(&in)
 	for _, p := range decideIssue(in, in.Repos[0], *item7(&in)) {
@@ -223,6 +235,7 @@ func TestDecisionsQuestionFreesSlot(t *testing.T) {
 // ends no claude: the row runs none, and its session's claude may belong to no workspace of it.
 // Red when closed() sets End for a decision row.
 func TestDecisionRowCloseEndsNoClaude(t *testing.T) {
+	t.Parallel()
 	in := decisionRowInput(t, "abc123", 5*time.Minute)
 	pr12(&in).Draft = true
 	item7(&in).Comments = append(item7(&in).Comments, Comment{ID: 90, Author: "lh-bot",
@@ -241,6 +254,7 @@ func TestDecisionRowCloseEndsNoClaude(t *testing.T) {
 // yes on its head, the unknown measurement no longer matters. Red when wideningGate lets an
 // unknown PR merge, asks about it, or holds a PR a human already decided.
 func TestMergeReadyHoldsOnUnknownWidening(t *testing.T) {
+	t.Parallel()
 	for name, pushed := range map[string]bool{"tick": false, "pusher": true} {
 		in := loadInput(t, "settle-green-pr-done")
 		if pushed {

@@ -84,6 +84,7 @@ func noLeak(t *testing.T, what, text string) {
 // posted at all, is posted with that detail, needs more than one post, or loses the transcript
 // line the tick rendered itself.
 func TestApplyReturnRefusedDetailPostsWithoutDetail(t *testing.T) {
+	t.Parallel()
 	g := &refuseGuard{}
 	h, fake := guardHarness(t, g)
 	id := h.seedWorkplace(t, "ws-1", "key-1")
@@ -119,6 +120,7 @@ func TestApplyReturnRefusedDetailPostsWithoutDetail(t *testing.T) {
 // more than three times, leaves the run open (so the next tick plans the same return again), or
 // shows the refused value in the body, the run's reason or the log.
 func TestApplyReturnRefusedTwicePostsFixedReason(t *testing.T) {
+	t.Parallel()
 	g := &refuseGuard{}
 	h, fake := guardHarness(t, g)
 	id := h.seedWorkplace(t, "ws-1", "key-1")
@@ -149,6 +151,7 @@ func TestApplyReturnRefusedTwicePostsFixedReason(t *testing.T) {
 // name (names are checked also on an exempt line) is not posted a last time without that link, or
 // leaves the run open, so the next tick plans it again.
 func TestApplyReturnNameInTranscriptPostsWithoutLink(t *testing.T) {
+	t.Parallel()
 	g := &refuseGuard{}
 	h, fake := guardHarness(t, g)
 	id := h.seedWorkplace(t, "ws-1", "key-1")
@@ -181,6 +184,7 @@ func (g *refuseAll) Check(context.Context, forge.GuardCtx, []forge.GuardField) e
 // Classification: logic. Fails when a Returned the guard cannot check is posted, closes the run,
 // or is tried more often than its distinct bodies (with detail, without, with the fixed reason).
 func TestApplyReturnCouldNotCheckKeepsRunOpen(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		name, reason, arg string
 		calls             int
@@ -213,6 +217,7 @@ func TestApplyReturnCouldNotCheckKeepsRunOpen(t *testing.T) {
 // Classification: logic. Fails when the tick does not mark the worktree path of its Started as
 // exempt, so a workspace under a home directory refuses every start.
 func TestApplyStartedWorktreeUnderHomeIsExempt(t *testing.T) {
+	t.Parallel()
 	g := &refuseGuard{}
 	h, fake := guardHarness(t, g)
 	h.wp.root = guardHome + "/.kenn/forge/worktrees"
@@ -231,6 +236,7 @@ func TestApplyStartedWorktreeUnderHomeIsExempt(t *testing.T) {
 // Classification: logic. Fails when a refused Started does not fail the start, or when the
 // reason the run keeps (runs.cause) or the log shows the refused value.
 func TestApplyStartedRefusedFailsStart(t *testing.T) {
+	t.Parallel()
 	g := &refuseGuard{}
 	h, fake := guardHarness(t, g)
 	a := startAction()
@@ -269,6 +275,7 @@ func handoffStart(t *testing.T, h *harness, root string) Action {
 // Classification: logic. Fails when the command line of a handoff start, which Relocate moved
 // into the workspace under a home directory, is not exempt: then every handoff start is refused.
 func TestApplyStartedHandoffCommandInWorkspaceIsExempt(t *testing.T) {
+	t.Parallel()
 	// A handoff command is "<verb> <path>": HandoffPath reads a path with a space as no handoff, so
 	// the root must not come from the hostile TMPDIR of CI (a space and a backslash).
 	root, err := os.MkdirTemp("/tmp", "lh-handoff-")
@@ -291,6 +298,7 @@ func TestApplyStartedHandoffCommandInWorkspaceIsExempt(t *testing.T) {
 // Classification: logic. Fails when the exempt values of a Started reach beyond the worktree and
 // a command whose handoff path lies in that worktree.
 func TestStartExempt(t *testing.T) {
+	t.Parallel()
 	ws := workplace.Workspace{Path: "/home/ann/wt/issue-7-x"}
 	cases := []struct {
 		name, command string

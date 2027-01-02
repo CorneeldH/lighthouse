@@ -20,6 +20,7 @@ func setLastParked(in *Input, body string) {
 // the same item with a legacy Parked is. Dropping the legacy check in unparkToDo turns the first
 // case red; making it ignore the line turns the second red.
 func TestToDoWithNewParkedIsNotUnparked(t *testing.T) {
+	t.Parallel()
 	in := unparkInput(t)
 	setLastParked(&in, stayingParked)
 	if got := kinds(Decide(in)); len(got) != 0 {
@@ -28,6 +29,7 @@ func TestToDoWithNewParkedIsNotUnparked(t *testing.T) {
 }
 
 func TestToDoWithLegacyParkedStillUnparks(t *testing.T) {
+	t.Parallel()
 	in := unparkInput(t)
 	if got := kinds(Decide(in)); !reflect.DeepEqual(got, []Kind{KindUnpark}) {
 		t.Errorf("legacy Parked: Decide = %v, want one unpark", got)
@@ -35,6 +37,7 @@ func TestToDoWithLegacyParkedStillUnparks(t *testing.T) {
 }
 
 func TestOnHoldWithNewParkedIsNotUnparked(t *testing.T) {
+	t.Parallel()
 	in := unparkInput(t)
 	item7(&in).Status = statusOnHold
 	setLastParked(&in, stayingParked)
@@ -44,6 +47,7 @@ func TestOnHoldWithNewParkedIsNotUnparked(t *testing.T) {
 }
 
 func TestOwnLegacyParkedBy(t *testing.T) {
+	t.Parallel()
 	mk := func(author, body string) []parsed {
 		h, _ := protocol.ParseHeader(body)
 		return []parsed{{Header: h, Comment: Comment{Author: author, Body: body}}}

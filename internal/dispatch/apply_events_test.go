@@ -51,6 +51,7 @@ var (
 // The close of a run on its Vraag stores one question event on that run, after the run closed:
 // source_id question:<id>, ref the Vraag id, at the Vraag's created_at.
 func TestApplyWritesQuestionEvent(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	run := h.seed(t, 7, oldSession, "start:7", "")
 	a := Action{Kind: KindClose, Repo: applyRepo, Issue: 7, RunID: run, Outcome: runs.Question,
@@ -70,6 +71,7 @@ func TestApplyWritesQuestionEvent(t *testing.T) {
 
 // A close of any other outcome stores nothing.
 func TestApplyCloseOtherOutcomeWritesNoEvent(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	run := h.seed(t, 7, oldSession, "start:7", "")
 	a := Action{Kind: KindClose, Repo: applyRepo, Issue: 7, RunID: run, Outcome: runs.Handoff}
@@ -85,6 +87,7 @@ func TestApplyCloseOtherOutcomeWritesNoEvent(t *testing.T) {
 // source_id answer:<answer id>, ref the Vraag id, at the answer's created_at. The second attempt
 // of that trigger key stores nothing more.
 func TestApplyWritesAnswerEvent(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.seed(t, 7, oldSession, "start:7", runs.Question)
 	a := resumeAction()
@@ -119,6 +122,7 @@ func TestApplyWritesAnswerEvent(t *testing.T) {
 
 // A push on an answer `push` stores the answer event on its push row.
 func TestApplyWritesAnswerEventAfterPush(t *testing.T) {
+	t.Parallel()
 	h, _ := pushHarness(t)
 	a := pushAction()
 	a.Trigger, a.TriggerKey, a.CommentID, a.PermitSHA = triggerPushAnswer, "pushanswer:71", 71, strings.Repeat("a", 40)
@@ -136,6 +140,7 @@ func TestApplyWritesAnswerEventAfterPush(t *testing.T) {
 
 // A push_recover on a pushanswer: key stores the answer event on its row.
 func TestApplyWritesAnswerEventAfterPushRecover(t *testing.T) {
+	t.Parallel()
 	h, _ := pushHarness(t)
 	var asked []string
 	h.env.LsRemote = lsRemoteFake(strings.Repeat("a", 40), nil, &asked)
@@ -155,6 +160,7 @@ func TestApplyWritesAnswerEventAfterPushRecover(t *testing.T) {
 // A note_done stores the done event of its run once: a second tick adds no row and keeps the at
 // of the first.
 func TestApplyWritesDoneEventOnce(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	run := h.seed(t, 7, oldSession, "start:7", "")
 	a := Action{Kind: KindNoteDone, Repo: applyRepo, Issue: 7, RunID: run}
@@ -180,6 +186,7 @@ func TestApplyWritesDoneEventOnce(t *testing.T) {
 // lies before the run's end, so the timeline splits the run into active and ci_review instead of
 // marking it active including CI/review.
 func TestApplyDoneOnClosingTick(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	run := h.seed(t, 7, oldSession, "start:7", "")
 	tick := applyNow
@@ -213,6 +220,7 @@ func TestApplyDoneOnClosingTick(t *testing.T) {
 // timeline of AC4: a start run that asks at 30 and closes at 35, an answer at 60 resumed at
 // 70, Done at 100 and the close at 130 give active 60m, human 30m, pickup 10m and ci_review 30m.
 func TestApplyEventsLoadIntoTimeline(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	t0 := applyNow.Add(-time.Hour) // the start of the seeded run
 	at := func(m int) time.Time { return t0.Add(time.Duration(m) * time.Minute) }
@@ -264,6 +272,7 @@ func TestApplyEventsLoadIntoTimeline(t *testing.T) {
 // A done event that could not be stored is not tried again in a later tick: one attempt, one
 // log line, across two Apply calls on the same state dir.
 func TestApplyDoneWriteFailureNotRetried(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	run := h.seed(t, 7, oldSession, "start:7", "")
 	detach(t, h, run)
@@ -281,6 +290,7 @@ func TestApplyDoneWriteFailureNotRetried(t *testing.T) {
 // A run without a trajectory makes RecordEvent refuse: the close still applies, Apply reports no
 // error and the log says the event was not recorded.
 func TestApplyContinuesWhenEventWriteFails(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	run := h.seed(t, 7, oldSession, "start:7", "")
 	detach(t, h, run)

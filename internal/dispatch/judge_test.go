@@ -19,6 +19,7 @@ var allInstalled = map[string]bool{
 }
 
 func TestJudgeVerdicts(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name    string
 		next    string
@@ -62,6 +63,7 @@ func TestJudgeVerdicts(t *testing.T) {
 }
 
 func TestJudgeSkillMissing(t *testing.T) {
+	t.Parallel()
 	got := Judge("/paia-fix-pr 3", 7, "", "", map[string]bool{})
 	if got.Verdict != VerdictSkillMissing || got.Arg != "lighthouse-fix-pr" {
 		t.Fatalf("Judge = %+v", got)
@@ -78,6 +80,7 @@ func TestJudgeSkillMissing(t *testing.T) {
 }
 
 func TestJudgeArgumentShapes(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		next string
 		want Verdict
@@ -102,6 +105,7 @@ func TestJudgeArgumentShapes(t *testing.T) {
 }
 
 func TestReviewSkip(t *testing.T) {
+	t.Parallel()
 	on := repoconfig.Controller{SpecReview: true, PlanReview: true}
 	cmd, key := ReviewSkip("/lighthouse-review-spec /a/b.md", on)
 	if cmd != "/lighthouse-review-spec /a/b.md" || key != "" {
@@ -126,6 +130,7 @@ func TestReviewSkip(t *testing.T) {
 }
 
 func TestReviewSkipOnLightRepo(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(dir, ".lighthouse"), 0o755); err != nil {
 		t.Fatal(err)
@@ -165,6 +170,7 @@ func TestReviewSkipOnLightRepo(t *testing.T) {
 }
 
 func TestInNight(t *testing.T) {
+	t.Parallel()
 	at := func(h, m int) time.Time { return time.Date(2026, 10, 31, h, m, 0, 0, time.UTC) }
 	tests := []struct {
 		window string
@@ -189,6 +195,7 @@ func TestInNight(t *testing.T) {
 }
 
 func TestExecuting(t *testing.T) {
+	t.Parallel()
 	for cmd, want := range map[string]bool{
 		"/lighthouse-review-spec /a.md":                  false,
 		"/lighthouse-review-plan /a.md":                  false,
@@ -206,6 +213,7 @@ func TestExecuting(t *testing.T) {
 }
 
 func TestSpecPhase(t *testing.T) {
+	t.Parallel()
 	for cmd, want := range map[string]bool{
 		"/lighthouse-review-spec /a.md":                  true,
 		"/lighthouse-spec-adversarial-review /a.md":      true,
@@ -222,6 +230,7 @@ func TestSpecPhase(t *testing.T) {
 }
 
 func TestSlug(t *testing.T) {
+	t.Parallel()
 	for in, want := range map[string]string{
 		"De keten in decide en apply: handoff, start": "de-keten-in-decide-en-apply-handoff",
 		"Één":      "n",
@@ -235,6 +244,7 @@ func TestSlug(t *testing.T) {
 }
 
 func TestInstalled(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	for _, p := range []string{"lighthouse-start-issue/SKILL.md", "other/README.md"} {
 		full := filepath.Join(dir, ".claude", "skills", p)
@@ -259,6 +269,7 @@ func TestInstalled(t *testing.T) {
 }
 
 func TestJudgePush(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name, next, after string
 		issue             int

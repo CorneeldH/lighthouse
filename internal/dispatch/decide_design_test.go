@@ -46,6 +46,7 @@ func triageDecisionComment(author, answer string) Comment {
 // Without [decisions.design], or with human, the brainstorm Handoff goes back as it always did.
 // Red when the default no longer returns reason_needs_brainstorm without argument.
 func TestVerdictBrainstormHumanDefault(t *testing.T) {
+	t.Parallel()
 	want := []Action{{Kind: KindReturn, Repo: "o/r", Issue: 7, Reason: "reason_needs_brainstorm", Language: "nl"}}
 	for _, decider := range []decision.DeciderKind{"", decision.KindHuman} {
 		t.Run(string(decider), func(t *testing.T) {
@@ -60,6 +61,7 @@ func TestVerdictBrainstormHumanDefault(t *testing.T) {
 // brainstorm command on the handoff's branch, with the handoff's rocket, no Decision (apply asks
 // the judge). Red when it still returns, or takes the handoff key.
 func TestVerdictBrainstormAgentHeadlessStartsRun(t *testing.T) {
+	t.Parallel()
 	a := only(t, Decide(designInput(t, decision.KindAgent)))
 	want := Action{Kind: KindDesignDecide, Repo: "o/r", Issue: 7, Mode: modeStart, Trigger: triggerHandoff,
 		TriggerKey: designKey7, Attempt: 1, Command: cmdBrainstorm,
@@ -73,6 +75,7 @@ func TestVerdictBrainstormAgentHeadlessStartsRun(t *testing.T) {
 // After one headless brainstorm run of the issue a new brainstorm Handoff goes to the human: the
 // design_decide carries the human Decision of the ceiling. Red when the ceiling counts nothing.
 func TestDesignCeiling(t *testing.T) {
+	t.Parallel()
 	in := designInput(t, decision.KindAgent)
 	addRows(&in, brainstormRow(4, "44444444-2222-4333-8444-555555555555"))
 	item7(&in).Comments = append([]Comment{triageDecisionComment("lh-bot", decision.AnswerHeadless)}, item7(&in).Comments...)
@@ -86,6 +89,7 @@ func TestDesignCeiling(t *testing.T) {
 
 // A processless decision row with a headless record started no run and spends no ceiling.
 func TestDesignCeilingCountsStartedRuns(t *testing.T) {
+	t.Parallel()
 	in := designInput(t, decision.KindAgent)
 	row := brainstormRow(4, "")
 	row.Command = cmdDecision
@@ -98,6 +102,7 @@ func TestDesignCeilingCountsStartedRuns(t *testing.T) {
 // Unreadable [decisions] is human for the design point too. Red when the agent decides while the
 // table cannot be read.
 func TestDesignDecisionsErrFallsBack(t *testing.T) {
+	t.Parallel()
 	in := designInput(t, decision.KindAgent)
 	in.Repos[0].DecisionsErr = "decisions: bad toml"
 	a := only(t, Decide(in))
@@ -109,6 +114,7 @@ func TestDesignDecisionsErrFallsBack(t *testing.T) {
 // The guards of a handoff hold for the agent's brainstorm too: an active blocker parks, the night
 // waits, a bad branch goes back. Red when designDecide is planned before handoffGuards.
 func TestDesignRespectsGuards(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name   string
 		mutate func(*Input)
@@ -143,6 +149,7 @@ func TestDesignRespectsGuards(t *testing.T) {
 // the design_decide's Decision: apply starts without a second judge. A Besluit of another login or
 // with answer human does not count. Red when the tick ignores the triage decision.
 func TestDesignTriageDecisionNoSecondJudge(t *testing.T) {
+	t.Parallel()
 	headless := decision.Decision{Point: decision.PointDesign, Object: designObject7, Answer: decision.AnswerHeadless,
 		Decider: decision.KindAgent}
 	later := triageDecisionComment("lh-bot", decision.AnswerHuman)
@@ -171,6 +178,7 @@ func TestDesignTriageDecisionNoSecondJudge(t *testing.T) {
 
 // A paused or usage-closed brake holds the design_decide back like any start: it judges and starts.
 func TestDesignHeldByBrake(t *testing.T) {
+	t.Parallel()
 	for _, b := range []*Brake{{Paused: true}, {UsageMeasured: false}} {
 		in := designInput(t, decision.KindAgent)
 		in.Brake = b
@@ -186,6 +194,7 @@ func TestDesignHeldByBrake(t *testing.T) {
 // instructions; another session does not. Red when the answer to its spec Question resumes it with
 // plain run.md, which forbids brainstorming.
 func TestBrainstormMarkedOnContinuation(t *testing.T) {
+	t.Parallel()
 	const brainSession = "44444444-2222-4333-8444-555555555555"
 	c := issueCtx{repo: RepoInput{History: []runs.Row{brainstormRow(4, brainSession)}}, it: Item{Issue: 7}}
 	ps := c.markBrainstorm([]planned{
@@ -207,6 +216,7 @@ func TestBrainstormMarkedOnContinuation(t *testing.T) {
 // Decide marks the second attempt of a brainstorm run whose start failed. Red when decideIssue
 // leaves markBrainstorm out.
 func TestBrainstormSecondAttemptMarked(t *testing.T) {
+	t.Parallel()
 	in := designInput(t, decision.KindAgent)
 	row := brainstormRow(8, "44444444-2222-4333-8444-555555555555")
 	row.Outcome, row.StartedAt = runs.StartFailed, onDay(11, 30)
@@ -228,6 +238,7 @@ func attempt2Row(id int64, session string) runs.Row {
 // A resume of the session of a brainstorm's second attempt keeps the brainstorm instructions,
 // although that row carries no design record. Red when markBrainstorm reads only the record.
 func TestBrainstormAttempt2ResumeMarked(t *testing.T) {
+	t.Parallel()
 	const s2 = "55555555-2222-4333-8444-555555555555"
 	c := issueCtx{repo: RepoInput{Snapshot: Snapshot{Repo: "o/r"}, History: []runs.Row{attempt2Row(9, s2)}}, it: Item{Issue: 7}}
 	ps := c.markBrainstorm([]planned{{Action: Action{Kind: KindResume, SessionID: s2}}})
@@ -239,6 +250,7 @@ func TestBrainstormAttempt2ResumeMarked(t *testing.T) {
 // The ceiling counts started brainstorm runs: a failed start does not count, a second attempt
 // without a record does, and two failed starts (the key spent) give back with their own prose.
 func TestDesignCeilingStartedOnly(t *testing.T) {
+	t.Parallel()
 	failed := func(id int64) runs.Row {
 		r := brainstormRow(id, "")
 		r.Outcome = runs.StartFailed

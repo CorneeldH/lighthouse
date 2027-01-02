@@ -21,6 +21,7 @@ func behind(in *Input) {
 // A green PR that touches an ordered path while the default branch gained one the branch lacks
 // does not merge, however green: it gets a fix-pr start that names the cause (#1242).
 func TestOrderBehindStartsFixRunWithCause(t *testing.T) {
+	t.Parallel()
 	in := loadInput(t, "settle-green-pr-done")
 	behind(&in)
 	got := Decide(in)
@@ -38,6 +39,7 @@ func TestOrderBehindStartsFixRunWithCause(t *testing.T) {
 // The order cause is no fix-pr round: three earlier fix-pr runs do not stop it, and its own runs
 // do not count towards the ceiling of the other causes.
 func TestOrderBehindIsNotCountedTowardsCeiling(t *testing.T) {
+	t.Parallel()
 	in := loadInput(t, "settle-green-pr-done")
 	behind(&in)
 	ceiling(&in)
@@ -56,6 +58,7 @@ func TestOrderBehindIsNotCountedTowardsCeiling(t *testing.T) {
 
 // An order run on this head that already ran hands the issue back with the cause.
 func TestOrderBehindSpentKeyReturns(t *testing.T) {
+	t.Parallel()
 	in := loadInput(t, "settle-green-pr-done")
 	behind(&in)
 	addRows(&in, fixRows("fixpr:12:abc123:order")...)
@@ -67,6 +70,7 @@ func TestOrderBehindSpentKeyReturns(t *testing.T) {
 
 // A PR the tick could not measure (COULD NOT CHECK) is not merged and gets no fix run.
 func TestOrderUnknownHoldsMerge(t *testing.T) {
+	t.Parallel()
 	in := loadInput(t, "settle-green-pr-done")
 	pr12(&in).OrderUnknown = true
 	if s := summary(Decide(in)); !reflect.DeepEqual(s, []string{}) {
@@ -76,6 +80,7 @@ func TestOrderUnknownHoldsMerge(t *testing.T) {
 
 // A PR that touches ordered paths and is not behind merges as before.
 func TestOrderTouchingButCurrentMerges(t *testing.T) {
+	t.Parallel()
 	in := loadInput(t, "settle-green-pr-done")
 	pr12(&in).OrderTouch = true
 	if s := summary(Decide(in)); !reflect.DeepEqual(s, []string{"merge::"}) {
@@ -119,6 +124,7 @@ func secondOrderRun(t *testing.T, in *Input) {
 // Two green PRs that touch ordered paths in the same tick do not both merge: the second waits, its
 // run stays open, and the next tick finds it behind.
 func TestOrderTwoTouchingPRsMergeOnlyOne(t *testing.T) {
+	t.Parallel()
 	in := loadInput(t, "settle-green-pr-done")
 	pr12(&in).OrderTouch = true
 	secondOrderRun(t, &in)
@@ -150,6 +156,7 @@ func TestOrderTwoTouchingPRsMergeOnlyOne(t *testing.T) {
 // A merge pusher that is still open for a PR on the ordered paths claims the tick: another such PR
 // does not merge until it landed (the pusher runs as a process of its own).
 func TestOrderOpenMergePusherHoldsOtherPR(t *testing.T) {
+	t.Parallel()
 	in := loadInput(t, "settle-green-pr-done")
 	secondOrderRun(t, &in)
 	pr12(&in).OrderTouch = true
@@ -165,6 +172,7 @@ func TestOrderOpenMergePusherHoldsOtherPR(t *testing.T) {
 
 // A scheduled merge shares the claim of the tick, and waits while its PR is behind.
 func TestOrderScheduledMergeWaitsWhenBehind(t *testing.T) {
+	t.Parallel()
 	in := loadInput(t, "settle-green-pr-done")
 	behind(&in)
 	c := scheduledCtx{runCtx: runCtx{orderClaim: new(int)}}

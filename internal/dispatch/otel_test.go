@@ -79,6 +79,7 @@ func (f otelFixture) storedTraceID(t *testing.T) string {
 }
 
 func TestOtelForDisabled(t *testing.T) {
+	t.Parallel()
 	f := newOtelFixture(t, "", false)
 	file, tp, err := f.ap.otelFor(context.Background(), f.issueRun("/lighthouse-start-issue 823"))
 	if err != nil || file != "" || tp != "" {
@@ -93,6 +94,7 @@ func TestOtelForDisabled(t *testing.T) {
 }
 
 func TestOtelForWritesSettings(t *testing.T) {
+	t.Parallel()
 	f := newOtelFixture(t, otelTestEndpoint, false)
 	file, tp, err := f.ap.otelFor(context.Background(), f.issueRun("/lighthouse-start-issue 823"))
 	if err != nil {
@@ -119,6 +121,7 @@ func TestOtelForWritesSettings(t *testing.T) {
 }
 
 func TestOtelForSettingsOutsideOtelDir(t *testing.T) {
+	t.Parallel()
 	f := newOtelFixture(t, otelTestEndpoint, false)
 	file, _, err := f.ap.otelFor(context.Background(), f.issueRun(""))
 	if err != nil {
@@ -134,6 +137,7 @@ func TestOtelForSettingsOutsideOtelDir(t *testing.T) {
 }
 
 func TestOtelForChainPart(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		prompt string
 		want   string // "" is: no chain_part attribute
@@ -162,6 +166,7 @@ func TestOtelForChainPart(t *testing.T) {
 }
 
 func TestOtelForNativeLane(t *testing.T) {
+	t.Parallel()
 	f := newOtelFixture(t, otelTestEndpoint, false)
 	r := f.issueRun("")
 	r.Native = true
@@ -175,6 +180,7 @@ func TestOtelForNativeLane(t *testing.T) {
 }
 
 func TestOtelForScheduledLane(t *testing.T) {
+	t.Parallel()
 	f := newOtelFixture(t, otelTestEndpoint, true)
 	file, _, err := f.ap.otelFor(context.Background(),
 		otelRun{RunID: f.runID, Session: otelTestSession, Repo: otelTestRepo, Scheduled: true})
@@ -188,6 +194,7 @@ func TestOtelForScheduledLane(t *testing.T) {
 }
 
 func TestOtelForKeepsUserAttrs(t *testing.T) {
+	t.Parallel()
 	f := newOtelFixture(t, otelTestEndpoint, false)
 	user := `{"env":{"OTEL_RESOURCE_ATTRIBUTES":"team=core,lighthouse.lane=spoofed"}}`
 	if err := os.WriteFile(f.ap.env.UserClaudeSettings, []byte(user), 0o600); err != nil {
@@ -204,6 +211,7 @@ func TestOtelForKeepsUserAttrs(t *testing.T) {
 }
 
 func TestUserClaudeSettingsHonoursConfigDir(t *testing.T) {
+	t.Parallel()
 	const home, configDir = "/home/u", "/cfg/claude"
 	cases := []struct {
 		name string
@@ -225,6 +233,7 @@ func TestUserClaudeSettingsHonoursConfigDir(t *testing.T) {
 }
 
 func TestOtelForSkipsNonLocal(t *testing.T) {
+	t.Parallel()
 	f := newOtelFixture(t, otelTestEndpoint, false)
 	r := f.issueRun("")
 	r.Node = "node-b"
@@ -238,6 +247,7 @@ func TestOtelForSkipsNonLocal(t *testing.T) {
 }
 
 func TestOtelForWriteFailureRecordsNoTraceID(t *testing.T) {
+	t.Parallel()
 	f := newOtelFixture(t, otelTestEndpoint, false)
 	// A directory where the settings file goes makes the write fail.
 	if err := os.MkdirAll(filepath.Join(f.ap.env.StateDir, "runs", otelTestSession, "settings.json"), 0o700); err != nil {
@@ -252,6 +262,7 @@ func TestOtelForWriteFailureRecordsNoTraceID(t *testing.T) {
 }
 
 func TestOtelForReusesTraceID(t *testing.T) {
+	t.Parallel()
 	f := newOtelFixture(t, otelTestEndpoint, false)
 	_, first, err := f.ap.otelFor(context.Background(), f.issueRun(""))
 	if err != nil {
@@ -268,6 +279,7 @@ func TestOtelForReusesTraceID(t *testing.T) {
 }
 
 func TestApplyStartCarriesOtel(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.env.OtelEndpoint = otelTestEndpoint
 	h.env.UserClaudeSettings = filepath.Join(h.env.StateDir, "absent-settings.json")
@@ -284,6 +296,7 @@ func TestApplyStartCarriesOtel(t *testing.T) {
 }
 
 func TestApplyStartOtelErrorStartsWithout(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.env.OtelEndpoint = otelTestEndpoint
 	h.env.UserClaudeSettings = filepath.Join(h.env.StateDir, "absent-settings.json")
@@ -304,6 +317,7 @@ func TestApplyStartOtelErrorStartsWithout(t *testing.T) {
 }
 
 func TestApplyScheduledStartCarriesOtel(t *testing.T) {
+	t.Parallel()
 	h, _, _ := scheduledHarness(t)
 	h.env.OtelEndpoint = otelTestEndpoint
 	h.env.UserClaudeSettings = filepath.Join(h.env.StateDir, "absent-settings.json")
