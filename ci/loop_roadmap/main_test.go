@@ -116,8 +116,12 @@ func TestRunMissingMapIsCouldNotCheck(t *testing.T) {
 	}
 }
 
+const mapPath = "docs/site/data/loop.json"
+
+var otherFile = map[string]bool{"x.txt": true}
+
 func TestRunPRMode(t *testing.T) {
-	mapTouched := map[string]bool{"docs/site/data/loop.json": true}
+	mapTouched := map[string]bool{mapPath: true}
 	tests := []struct {
 		name         string
 		mapJSON      string
@@ -203,23 +207,23 @@ func TestRunPRModeRefsWithEvidence(t *testing.T) {
 		wantOut  string
 	}{
 		{"Refs with full evidence and map still planned is red", planned7,
-			&fakeGH{closed: map[int]bool{}, prBody: evidenceBoth, issues: loop7, touched: map[string]bool{"docs/site/data/loop.json": true}}, 1,
+			&fakeGH{closed: map[int]bool{}, prBody: evidenceBoth, issues: loop7, touched: map[string]bool{mapPath: true}}, 1,
 			"b: still planned, but this PR delivers #7; set status works and drop issue (see docs/developer/labels.md)\n" +
 				"b: #7 is not an open issue labelled loop (see docs/developer/labels.md)\n"},
 		{"Refs with full evidence and map untouched is red", works,
-			&fakeGH{closed: map[int]bool{}, prBody: evidenceBoth, issues: loop7, touched: map[string]bool{"x": true}}, 1,
+			&fakeGH{closed: map[int]bool{}, prBody: evidenceBoth, issues: loop7, touched: otherFile}, 1,
 			"#7: this PR delivers a loop issue but leaves docs/site/data/loop.json untouched (see docs/developer/labels.md)\n"},
 		{"Refs with full evidence and map in step is green", works,
-			&fakeGH{closed: map[int]bool{}, prBody: evidenceBoth, issues: loop7, touched: map[string]bool{"docs/site/data/loop.json": true}, open: map[int]string{7: ""}}, 0,
+			&fakeGH{closed: map[int]bool{}, prBody: evidenceBoth, issues: loop7, touched: map[string]bool{mapPath: true}, open: map[int]string{7: ""}}, 0,
 			"loop roadmap: PR #5 delivers 1 loop issues, map in step\n"},
 		{"partial Refs leaves the map alone", planned7,
-			&fakeGH{closed: map[int]bool{}, prBody: evidenceOne, issues: loop7, touched: map[string]bool{"x": true}}, 0,
+			&fakeGH{closed: map[int]bool{}, prBody: evidenceOne, issues: loop7, touched: otherFile}, 0,
 			"loop roadmap: PR #5 delivers no loop issue\n"},
 		{"Refs without evidence leaves the map alone", planned7,
-			&fakeGH{closed: map[int]bool{}, prBody: "Refs #7 — iets langs\n", issues: loop7, touched: map[string]bool{"x": true}}, 0,
+			&fakeGH{closed: map[int]bool{}, prBody: "Refs #7 — iets langs\n", issues: loop7, touched: otherFile}, 0,
 			"loop roadmap: PR #5 delivers no loop issue\n"},
 		{"Refs to an issue without the label is ignored", planned7,
-			&fakeGH{closed: map[int]bool{}, prBody: evidenceBoth, issues: map[int]fakeIssue{7: {issue7Body, false}}, touched: map[string]bool{"x": true}}, 0,
+			&fakeGH{closed: map[int]bool{}, prBody: evidenceBoth, issues: map[int]fakeIssue{7: {issue7Body, false}}, touched: otherFile}, 0,
 			"loop roadmap: PR #5 delivers no loop issue\n"},
 	}
 	for _, tt := range tests {

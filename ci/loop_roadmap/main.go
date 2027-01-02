@@ -120,19 +120,8 @@ func check(prMode bool, pr int, repo, root string, gh ghClient) (found []string,
 	if err != nil {
 		return nil, "", err
 	}
-	// A controller run writes `Refs #n` with an Evidence table; the merge does not close the
-	// issue, but the PR delivers it when the table covers every criterion.
-	for _, nr := range prbody.RefsTargets(body) {
-		if closed[nr] || !prbody.HasEvidenceBlock(body, nr) {
-			continue
-		}
-		issueBody, isLoop, err := gh.LoopIssue(repo, nr)
-		if err != nil {
-			return nil, "", err
-		}
-		if isLoop && CoversAllACs(body, issueBody, nr) {
-			closed[nr] = true
-		}
+	if err := addRefsDelivered(closed, body, repo, gh); err != nil {
+		return nil, "", err
 	}
 	if len(closed) > 0 {
 		found = PRProblems(chain, closed, touched)
@@ -153,4 +142,23 @@ func check(prMode bool, pr int, repo, root string, gh ghClient) (found []string,
 		ok = fmt.Sprintf("loop roadmap: PR #%d delivers no loop issue", pr)
 	}
 	return found, ok, nil
+}
+
+// addRefsDelivered adds to closed the open `loop` issues that body names with `Refs #n`: a
+// controller run writes that form, the merge does not close the issue, but the PR delivers it
+// when its Evidence table covers every criterion.
+func addRefsDelivered(closed map[int]bool, body, repo string, gh ghClient) error {
+	for _, nr := range prbody.RefsTargets(body) {
+		if closed[nr] || !prbody.HasEvidenceBlock(body, nr) {
+			continue
+		}
+		issueBody, isLoop, err := gh.LoopIssue(repo, nr)
+		if err != nil {
+			return err
+		}
+		if isLoop && CoversAllACs(body, issueBody, nr) {
+			closed[nr] = true
+		}
+	}
+	return nil
 }
