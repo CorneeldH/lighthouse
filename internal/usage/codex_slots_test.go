@@ -105,7 +105,9 @@ func TestBudgetWithoutSessionWindow(t *testing.T) {
 		{"week full", weekOnly(95, false, resetW), 90, "fallback", "week 95% ≥ 95%", "codex-week"},
 		{"log below", weekOnly(10, true, resetW), 90, "not_measurable", "not measurable: log reading below the thresholds is no proof", ""},
 		{"log expired", weekOnly(99, true, "2020-01-01T00:00:00Z"), 90, "not_measurable", "not measurable: log reading expired", ""},
-		{"session limit 0 keeps Codex off", weekOnly(0, false, resetW), 0, "fallback", "5h limit is 0%, and the plan has no 5h window", ""},
+		{"session limit 0 keeps Codex off", weekOnly(0, false, resetW), 0, "fallback", "5h limit 0, no 5h window: week 0% ≥ 0%", "codex-5h"},
+		{"session limit 0, reset available", withCredits(weekOnly(0, false, resetW), `{"available":1,"expires":[]}`), 0, "fallback", "5h limit 0, no 5h window: week 0% ≥ 0%; reset available (1)", "codex-5h"},
+		{"session limit 0, week reset passed", weekOnly(0, false, "2020-01-01T00:00:00Z"), 0, "not_measurable", "not measurable: window still rolling (reset 2020-01-01T00:00:00Z has passed)", ""},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

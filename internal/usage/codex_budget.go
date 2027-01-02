@@ -73,9 +73,6 @@ func DecideBudget(r *CodexState, review5h, reviewWeek int, now time.Time) Budget
 		out.Window, out.ResetAt = &w.name, &w.window.ResetAt
 		return out
 	}
-	if r.Session == nil && review5h == 0 {
-		return outcome("fallback", "5h limit is 0%, and the plan has no 5h window")
-	}
 	if r.LowerBound {
 		return outcome("not_measurable", "not measurable: log reading below the thresholds is no proof")
 	}
@@ -90,11 +87,15 @@ type judgedWindow struct {
 	threshold int
 }
 
-// judged is the windows the reading has, in the order they decide.
+// judged is the windows the reading has, in the order they decide. A 5-hour limit of 0 means no
+// Codex at all, so without a session window the week is held against it.
 func (s *CodexState) judged(review5h, reviewWeek int) []judgedWindow {
 	windows := []judgedWindow{{s.Week, "codex-week", "week", reviewWeek}}
-	if s.Session != nil {
+	switch {
+	case s.Session != nil:
 		windows = append(windows, judgedWindow{*s.Session, "codex-5h", "5h", review5h})
+	case review5h == 0:
+		windows = append(windows, judgedWindow{s.Week, "codex-5h", "5h limit 0, no 5h window: week", review5h})
 	}
 	return windows
 }
