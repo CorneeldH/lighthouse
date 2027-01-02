@@ -18,6 +18,7 @@ import (
 
 	"github.com/CorneeldH/lighthouse/internal/config"
 	"github.com/CorneeldH/lighthouse/internal/levels"
+	"github.com/CorneeldH/lighthouse/internal/protocol"
 )
 
 // Repo is the dispatch-relevant view of one lighthouse.toml.
@@ -369,6 +370,22 @@ func LenientSlug(dir string) string {
 		return ""
 	}
 	return raw.Forge.Repo
+}
+
+// LenientSource is kind, host and repo of [forge] of the lighthouse.toml in dir, read without
+// validating anything else; the zero Source when the file is unreadable.
+func LenientSource(dir string) protocol.Source {
+	var raw struct {
+		Forge struct {
+			Kind string `toml:"kind"`
+			Host string `toml:"host"`
+			Repo string `toml:"repo"`
+		} `toml:"forge"`
+	}
+	if _, err := toml.DecodeFile(filepath.Join(dir, "lighthouse.toml"), &raw); err != nil {
+		return protocol.Source{}
+	}
+	return protocol.Source{Kind: raw.Forge.Kind, Host: raw.Forge.Host, Repo: raw.Forge.Repo}
 }
 
 // checkForge refuses a removed key and an unusable [forge] table.

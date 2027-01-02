@@ -176,11 +176,12 @@ func readDoc(root, rel string) (doc, error) {
 }
 
 // repoPaths is the part of lighthouse.toml this package reads: [paths], [labels] area_prefix and
-// [project] language. Nothing of [forge] is needed.
+// [project] language, and [forge] default_branch.
 type repoPaths struct {
 	Language string
 	Paths    struct{ Labels, Tenets, Areas, Strategy, TasteStrategy, ContextStrategy string }
 	Labels   struct{ AreaPrefix string }
+	Forge    struct{ DefaultBranch string }
 }
 
 // readPaths decodes lighthouse.toml of root; a missing file is an empty config.
@@ -200,6 +201,9 @@ func readPaths(root string) (repoPaths, error) {
 		Labels struct {
 			AreaPrefix string `toml:"area_prefix"`
 		} `toml:"labels"`
+		Forge struct {
+			DefaultBranch string `toml:"default_branch"`
+		} `toml:"forge"`
 	}
 	var out repoPaths
 	if _, err := toml.DecodeFile(filepath.Join(root, "lighthouse.toml"), &raw); err != nil && !errors.Is(err, os.ErrNotExist) {
@@ -212,6 +216,7 @@ func readPaths(root string) (repoPaths, error) {
 	out.Paths.Labels, out.Paths.Tenets, out.Paths.Areas, out.Paths.Strategy = raw.Paths.Labels, raw.Paths.Tenets, raw.Paths.Areas, raw.Paths.Strategy
 	out.Paths.TasteStrategy, out.Paths.ContextStrategy = raw.Paths.TasteStrategy, raw.Paths.ContextStrategy
 	out.Labels.AreaPrefix = raw.Labels.AreaPrefix
+	out.Forge.DefaultBranch = raw.Forge.DefaultBranch
 	return out, nil
 }
 

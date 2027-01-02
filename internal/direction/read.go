@@ -92,7 +92,37 @@ func Read(root string, src protocol.Source) (Direction, error) {
 	if cfg.Paths.Areas != "" {
 		out.Areas = readAreas(root, cfg.Paths.Areas, v)
 	}
+	applyGit(root, src, cfg.Forge.DefaultBranch, &out)
 	return out, nil
+}
+
+// applyGit sets the git fields of out and the URL of every read document that may be linked: HEAD
+// is on origin and the document is tracked and unchanged.
+func applyGit(root string, src protocol.Source, defaultBranch string, out *Direction) {
+	var paths []string
+	if out.Strategy != nil {
+		paths = append(paths, out.Strategy.Path)
+	}
+	for _, a := range out.Areas {
+		paths = append(paths, a.Path)
+	}
+	g := gitState(root, paths, defaultBranch)
+	out.Commit, out.Branch, out.Dirty, out.OnOrigin = g.Commit, g.Branch, g.Dirty, g.OnOrigin
+	if g.Commit == "" || !g.OnOrigin {
+		return
+	}
+	url := func(rel string) string {
+		if !linkable(root, rel) {
+			return ""
+		}
+		return src.BlobURL(g.Commit, rel)
+	}
+	if out.Strategy != nil {
+		out.Strategy.URL = url(out.Strategy.Path)
+	}
+	for i := range out.Areas {
+		out.Areas[i].URL = url(out.Areas[i].Path)
+	}
 }
 
 func readStrategy(d doc, v *vocab) *Strategy {
