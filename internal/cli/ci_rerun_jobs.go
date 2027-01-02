@@ -6,6 +6,7 @@ import (
 	"io"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/CorneeldH/lighthouse/internal/decision"
 	"github.com/CorneeldH/lighthouse/internal/dispatch"
@@ -16,7 +17,7 @@ import (
 // ciRerunLogMax is the number of bytes kept of the end of a failed job log.
 const ciRerunLogMax = 8000
 
-// withFailedJobs sets FailedJobs and RedAt on every PR of the items of in that is a rerun
+// withFailedJobs sets FailedJobs and JobDoneAt on every PR of the items of in that is a rerun
 // candidate (dispatch.RerunCandidate), only while the effective decider of ci-rerun is human or
 // agent: under rule, absent included, it costs no API call. Under agent it also sets
 // FailedJobLogs. One Checks read per PR; a failed read is a line on report and leaves FailedJobs
@@ -46,12 +47,7 @@ func readFailedJobs(ctx context.Context, f forge.Forge, pr *forge.PR, kind decis
 		return
 	}
 	failed := failedJobChecks(checks)
-	for _, c := range failed {
-		if c.CompletedAt.After(pr.RedAt) {
-			pr.RedAt = c.CompletedAt
-		}
-	}
-	pr.FailedJobs = failedJobNames(failed)
+	pr.FailedJobs, pr.JobDoneAt = failedJobNames(failed), jobDoneAt(checks)
 	if kind == decision.KindAgent {
 		pr.FailedJobLogs = failedJobLogs(ctx, f, failed, func(name string, err error) {
 			report("job %q: %v: judged without its log", name, err)
@@ -69,6 +65,18 @@ func failedJobChecks(checks []forge.Check) []forge.Check {
 		}
 	}
 	return failed
+}
+
+// jobDoneAt is per name of the checks with a job id the newest time one of them ended; a name of
+// which none ended has no entry.
+func jobDoneAt(checks []forge.Check) map[string]time.Time {
+	done := map[string]time.Time{}
+	for _, c := range checks {
+		if c.Job != 0 && c.CompletedAt.After(done[c.Name]) {
+			done[c.Name] = c.CompletedAt
+		}
+	}
+	return done
 }
 
 // failedJobNames are the names of the checks failed, in order, each once.

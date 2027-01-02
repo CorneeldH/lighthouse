@@ -1050,6 +1050,26 @@ en = "CI rerun: the ceiling is reached"
 nl = "CI opnieuw draaien is mislukt"
 en = "CI rerun failed"
 
+[reason_ci_rerun_stale]
+nl = "COULD NOT CHECK: een uur na het opnieuw draaien toont de forge nog geen nieuwe uitslag van deze job"
+en = "COULD NOT CHECK: an hour after the rerun the forge still shows no newer result of this job"
+
+[reason_ci_rerun_judge]
+nl = "COULD NOT CHECK: de beoordelaar gaf geen bruikbaar oordeel over deze job"
+en = "COULD NOT CHECK: the judge gave no usable verdict on this job"
+
+[reason_ci_rerun_ceilings]
+nl = "Het plafond van opnieuw draaien en dat van fix-pr zijn allebei bereikt op deze PR"
+en = "Both the rerun ceiling and the fix-pr ceiling are reached on this PR"
+
+[reason_ci_rerun_fix_ceiling]
+nl = "het plafond van fix-pr is bereikt, dus de job draait opnieuw zonder oordeel"
+en = "fix ceiling reached, so the job runs again without a verdict"
+
+[decision_reason_ci_rerun]
+nl = "Reden"
+en = "Reason"
+
 [reason_ci_rerun_red]
 nl = "besluit: CI is echt rood"
 en = "decision: CI is really red"

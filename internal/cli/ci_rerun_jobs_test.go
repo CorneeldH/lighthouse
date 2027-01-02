@@ -14,6 +14,12 @@ import (
 	"github.com/CorneeldH/lighthouse/internal/repoconfig"
 )
 
+// The red jobs of the fake checks.
+const (
+	jobBuild = "build"
+	jobTest  = "test"
+)
+
 // checksForge answers Checks from checks per PR number, or fails for a number in fail, and
 // records each number it was asked for. JobLog answers from logs per job id, ErrNoJobLog for an
 // id without one, and records each id in logged.
@@ -95,10 +101,10 @@ func TestWithFailedJobs(t *testing.T) {
 }
 
 // Under agent each failed job name gets the log of its first failed check with a job id (the one
-// RerunJob runs), cut to the end, and the PR the newest completion of those checks. Under human no
+// RerunJob runs), cut to the end, and the PR the newest completion per job. Under human no
 // log is read, under rule nothing at all. Red when rule or human costs a JobLog call, a later job
-// of the same name or a passing one is read, the log is not cut, or RedAt takes the first, a
-// passing or a commit-status time.
+// of the same name or a passing one is read, the log is not cut, or JobDoneAt drops a passing job,
+// keeps a running one or a commit status, or takes an older time.
 func TestWithFailedJobsReadsLogsForAgent(t *testing.T) {
 	repo := repoconfig.Repo{Slug: "o/r", DefaultBranch: "main"}
 	at := func(h int) time.Time { return time.Date(2027, 1, 1, h, 0, 0, 0, time.UTC) }
@@ -106,6 +112,7 @@ func TestWithFailedJobsReadsLogsForAgent(t *testing.T) {
 		{Name: "build", Bucket: "fail", Job: 11, CompletedAt: at(9)},
 		{Name: "lint", Bucket: "pass", Job: 12, CompletedAt: at(20)},
 		{Name: "status", Bucket: "fail", CompletedAt: at(21)},
+		{Name: "busy", Bucket: "pending", Job: 15},
 		{Name: "test", Bucket: "fail", Job: 13, CompletedAt: at(11)},
 		{Name: "build", Bucket: "fail", Job: 14, CompletedAt: at(10)},
 	}}, logs: map[int64]string{11: strings.Repeat("x", 9000) + "\nboom\n", 13: "FAIL\n", 14: "other\n"}}
@@ -124,14 +131,14 @@ func TestWithFailedJobsReadsLogsForAgent(t *testing.T) {
 	if want := []int64{11, 13}; !reflect.DeepEqual(f.logged, want) {
 		t.Errorf("logged %v, want %v", f.logged, want)
 	}
-	if want := map[string]string{"build": "boom\n", "test": "FAIL\n"}; !reflect.DeepEqual(pr.FailedJobLogs, want) {
+	if want := map[string]string{jobBuild: "boom\n", jobTest: "FAIL\n"}; !reflect.DeepEqual(pr.FailedJobLogs, want) {
 		t.Errorf("FailedJobLogs = %q, want %q", pr.FailedJobLogs, want)
 	}
 	if want := []string{"build", "test"}; !reflect.DeepEqual(pr.FailedJobs, want) {
 		t.Errorf("FailedJobs = %q, want %q", pr.FailedJobs, want)
 	}
-	if !pr.RedAt.Equal(at(11)) {
-		t.Errorf("RedAt = %v, want %v", pr.RedAt, at(11))
+	if want := map[string]time.Time{jobBuild: at(10), "lint": at(20), jobTest: at(11)}; !reflect.DeepEqual(pr.JobDoneAt, want) {
+		t.Errorf("JobDoneAt = %v, want %v", pr.JobDoneAt, want)
 	}
 }
 
@@ -146,7 +153,7 @@ func TestWithFailedJobsLogError(t *testing.T) {
 	var report strings.Builder
 	withFailedJobs(context.Background(), f, repo, &in, &report)
 	pr := in.Snapshot.Items[0].PRs[0]
-	if want := map[string]string{"build": "", "test": "FAIL\n"}; !reflect.DeepEqual(pr.FailedJobLogs, want) {
+	if want := map[string]string{jobBuild: "", jobTest: "FAIL\n"}; !reflect.DeepEqual(pr.FailedJobLogs, want) {
 		t.Errorf("FailedJobLogs = %q, want %q", pr.FailedJobLogs, want)
 	}
 	if want := []string{"build", "test"}; !reflect.DeepEqual(pr.FailedJobs, want) {

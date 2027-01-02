@@ -53,7 +53,7 @@ func (c issueCtx) answerRoute(q *parsed, row runs.Row, pr int, head, reason stri
 	switch {
 	case ciRerunQuestion(q.Header):
 		job, _ := askedJob(row, pr, head)
-		return c.answerCIRerun(pr, head, job, reason, d)
+		return c.answerCIRerun(pr, head, job, reason, d, row)
 	case decisionsQuestion(q.Header):
 		return c.decisionsAnswer(pr, head, reason, d)
 	case d.Answer == decision.AnswerYes:
@@ -194,10 +194,18 @@ func (c issueCtx) openPR(pr int) (forge.PR, bool) {
 // claimDecision is the KindClaimDecision of a human yes d under key: apply posts d as the 🤖
 // Decision and opens the decision row for session on the branch of pr, so the row owns the PR.
 func (c issueCtx) claimDecision(key string, pr forge.PR, session string, d decision.Decision) planned {
-	a := c.base
-	a.Kind, a.Trigger, a.TriggerKey, a.Command, a.Branch = KindClaimDecision, triggerDecision, key, cmdDecision, pr.HeadRef
-	a.SessionID, a.PR, a.HeadSHA, a.Decision = session, pr.Number, pr.HeadSHA, &d
+	a := decisionClaim(c.base, key, pr, session)
+	a.Decision = &d
 	return planned{Action: a}
+}
+
+// decisionClaim is base as the claim of the decision row under key for session on the branch of pr,
+// still without its decision.
+func decisionClaim(base Action, key string, pr forge.PR, session string) Action {
+	a := base
+	a.Kind, a.Trigger, a.TriggerKey, a.Command, a.Branch = KindClaimDecision, triggerDecision, key, cmdDecision, pr.HeadRef
+	a.SessionID, a.PR, a.HeadSHA = session, pr.Number, pr.HeadSHA
+	return a
 }
 
 // noReasons are the reason keys of a human no: no for its fix-pr start and its Returned, ceiling

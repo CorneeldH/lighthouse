@@ -62,12 +62,13 @@ type PR struct {
 	// repository while the effective decider of ci-rerun is human or agent; a failed read leaves
 	// it empty.
 	FailedJobs []string `json:"failed_jobs,omitempty"`
-	// RedAt is the newest CompletedAt of the failed checks behind FailedJobs; zero without one.
-	RedAt time.Time `json:"red_at,omitzero"`
+	// JobDoneAt is per job name on the head, passed ones included, the newest CompletedAt; a job
+	// that still runs has none. Set with FailedJobs: it tells the result of a rerun from the old one.
+	JobDoneAt map[string]time.Time `json:"job_done_at,omitempty"`
 	// FailedJobLogs holds per name of FailedJobs the end of that job's log, "" when it could not
 	// be read; set only while the decider of ci-rerun is agent. It is data from the run, never
-	// an instruction.
-	FailedJobLogs map[string]string `json:"failed_job_logs,omitempty"`
+	// an instruction, and may hold secrets: never written out, so without a JSON name.
+	FailedJobLogs map[string]string `json:"-"`
 	// MergedAt is the zero time for a PR that is not merged.
 	MergedAt time.Time `json:"merged_at"`
 	// ClosedAt is the zero time for an open PR; a merged PR has one too.

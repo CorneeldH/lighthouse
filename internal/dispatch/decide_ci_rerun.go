@@ -19,6 +19,10 @@ const maxRerunsPerHead = 3
 // under decider agent.
 const maxRerunsPerPR = 3
 
+// KindCIRerunJudge asks the judge of ci-rerun about the red job Job of PR on HeadSHA (Log, Reruns
+// and Fixes are all it reads). Run RunID stays open, unless the judge leaves the job to a human.
+const KindCIRerunJudge Kind = "ci_rerun_judge"
+
 // rerunRefused starts the close reason of a decision row whose rerun the forge refused; the error
 // follows it.
 const rerunRefused = "rerun refused: "
@@ -67,13 +71,33 @@ func (c runCtx) ciRerunRequest(pr forge.PR) (job string, ceiling, ok bool) {
 	if reason, _, _ := c.fixCause(pr); reason != reasonPRRed {
 		return "", false, false
 	}
+	job, ok = c.firstJob(pr, c.settledJob)
+	return job, ok && rerunsOnHead(c.history, c.it.Issue, pr.Number, pr.HeadSHA) >= maxRerunsPerHead, ok
+}
+
+// firstJob is the first red job of pr that skip does not skip.
+func (c runCtx) firstJob(pr forge.PR, skip func(pr forge.PR, job string) bool) (string, bool) {
 	for _, name := range pr.FailedJobs {
-		if !spentKey(c.history, ciRerunKey(pr.Number, pr.HeadSHA, name)) && !askedJobBefore(c.history, c.it.Issue, ciRerunArg(pr.Number, pr.HeadSHA, name)) {
-			return name, rerunsOnHead(c.history, c.it.Issue, pr.Number, pr.HeadSHA) >= maxRerunsPerHead, true
+		if !skip(pr, name) {
+			return name, true
 		}
 	}
-	return "", false, false
+	return "", false
 }
+
+// askedJob reports whether a run asked the ci-rerun Question about job on the head of pr.
+func (c runCtx) askedJob(pr forge.PR, job string) bool {
+	return askedJobBefore(c.history, c.it.Issue, ciRerunArg(pr.Number, pr.HeadSHA, job))
+}
+
+// settledJob reports whether job needs no new decision on the head of pr: its key is spent or a run
+// asked about it.
+func (c runCtx) settledJob(pr forge.PR, job string) bool {
+	return spentKey(c.history, ciRerunKey(pr.Number, pr.HeadSHA, job)) || c.askedJob(pr, job)
+}
+
+// redJob reports whether job is one of the red jobs of pr.
+func redJob(pr forge.PR, job string) bool { return slices.Contains(pr.FailedJobs, job) }
 
 // ciRerun is the ci-rerun step of fixPR for pr: the Question about the job of ciRerunRequest, or
 // at its ceiling the issue back with reason_ci_rerun_ceiling. ok is false without such a job.
@@ -103,8 +127,8 @@ func (c runCtx) askCIRerun(pr forge.PR, job string) (Action, bool, *fixPRStart) 
 // renderCIRerunQuestion is the 🤖 Question about ci-rerun for job a.Job of PR a.PR on a.HeadSHA, a
 // hands question (need: do): point, pr, head and job in the header, no sha and no session footer,
 // so an answer resumes no session. The job in the header is for the reader only: the answer takes
-// the object from the asking row. The fixed question of the point and its answer hint follow, then
-// the PR's link.
+// the object from the asking row. a.Note when set, the fixed question of the point and its answer
+// hint follow, then the PR's link.
 func renderCIRerunQuestion(a Action) string {
 	lines := []string{
 		protocol.Robot + " " + protocol.Heading("kind_question", a.Language),
@@ -113,9 +137,13 @@ func renderCIRerunQuestion(a Action) string {
 		"pr: " + strconv.Itoa(a.PR),
 		"head: " + strings.Join(strings.Fields(a.HeadSHA), ""),
 		headerJob + ": " + strings.Join(strings.Fields(a.Job), " "), "",
-		decision.QuestionLine(decision.PointCIRerun, a.Language), "",
-		protocol.Heading("decision_answer_hint_ci_rerun", a.Language),
 	}
+	if a.Note != "" {
+		lines = append(lines, a.Note, "")
+	}
+	lines = append(lines,
+		decision.QuestionLine(decision.PointCIRerun, a.Language), "",
+		protocol.Heading("decision_answer_hint_ci_rerun", a.Language))
 	if a.PRURL != "" {
 		lines = append(lines, "", a.PRURL)
 	}
@@ -182,14 +210,14 @@ func (c issueCtx) asksCIRerun(r runs.Row, pr int, head string) bool {
 }
 
 // answerCIRerun is the plan of the human answer d with reason to the ci-rerun Question about job
-// of PR pr on head. A red is the fix-pr route of a no, under the ci-rerun reasons. A flaky reruns
-// the job once on the head of the decision (planRerun), while the PR stands open on that head and
+// of PR pr on head, which the row asked put. A red is the fix-pr route of a no, under the ci-rerun
+// reasons. A flaky reruns the job once on the head of the decision (planRerun), while the PR stands open on that head and
 // the head carries fewer than maxRerunsPerHead decisions; at the ceiling the issue goes back with
-// d. A spent key acts no more, unless the forge refused the rerun of its row (rerunFailed): then the issue
-// goes back, as the answered Question stays the last turn and no row owns the PR. A PR on another
-// head reruns nothing: the flaky opens the decision row under the key of the asked head
+// d. A spent key acts no more, unless its rerun failed or came before the Question (rerunFailed): then
+// the issue goes back, as the answered Question stays the last turn and no row owns the PR. A PR on
+// another head reruns nothing: the flaky opens the decision row under the key of the asked head
 // (claimDecision), which owns the PR and asks again about the new head.
-func (c issueCtx) answerCIRerun(pr int, head, job, reason string, d decision.Decision) (planned, bool) {
+func (c issueCtx) answerCIRerun(pr int, head, job, reason string, d decision.Decision, asked runs.Row) (planned, bool) {
 	if d.Answer == decision.AnswerRed {
 		return c.decisionNo(pr, head, d.Session, reason, d, ciRerunRedReasons)
 	}
@@ -197,7 +225,7 @@ func (c issueCtx) answerCIRerun(pr int, head, job, reason string, d decision.Dec
 	open, ok := c.openPR(pr)
 	switch {
 	case c.spent(key):
-		return c.rerunFailed(key)
+		return c.rerunFailed(key, asked)
 	case !ok:
 		return planned{}, false
 	case open.HeadSHA != head:
@@ -211,11 +239,16 @@ func (c issueCtx) answerCIRerun(pr int, head, job, reason string, d decision.Dec
 }
 
 // rerunFailed gives the issue back when the row that holds key closed as returned under
-// rerunRefused: the forge refused the rerun of its job. Any other row under key handled the
-// answer: nothing.
-func (c issueCtx) rerunFailed(key string) (planned, bool) {
+// rerunRefused: the forge refused the rerun of its job. So it does when that row is asked itself or
+// started before asked closed: the Question came after the one rerun of the job, so the answer
+// cannot run it again. Any other row under key handled the answer: nothing.
+func (c issueCtx) rerunFailed(key string, asked runs.Row) (planned, bool) {
 	if slices.ContainsFunc(c.repo.History, func(r runs.Row) bool {
-		return r.TriggerKey == key && !r.Open && r.Outcome == runs.Returned && strings.HasPrefix(r.Reason, rerunRefused)
+		if r.TriggerKey != key || r.Open {
+			return false
+		}
+		refused := r.Outcome == runs.Returned && strings.HasPrefix(r.Reason, rerunRefused)
+		return refused || r.ID == asked.ID || r.StartedAt.Before(asked.EndedAt)
 	}) {
 		return c.returned("reason_ci_rerun_failed", ""), true
 	}
@@ -235,18 +268,23 @@ func (c issueCtx) planRerun(key string, pr forge.PR, job string, d decision.Deci
 func rerunsOnPR(history []runs.Row, issue, pr int) int {
 	n := 0
 	for _, row := range history {
-		if row.Issue != issue || !isDecisionRow(row) {
-			continue
-		}
-		point, object, ok := decision.ParseKey(row.TriggerKey)
-		if !ok || point != decision.PointCIRerun {
-			continue
-		}
-		if p, _, _, ok := decision.ParseObjectJob(object); ok && p == pr {
+		if p, _, _, ok := rerunOf(row, issue); ok && p == pr {
 			n++
 		}
 	}
 	return n
+}
+
+// rerunOf is the PR, head and job of row when it is the decision row of a ci-rerun key of issue.
+func rerunOf(row runs.Row, issue int) (pr int, head, job string, ok bool) {
+	if row.Issue != issue || !isDecisionRow(row) {
+		return 0, "", "", false
+	}
+	point, object, ok := decision.ParseKey(row.TriggerKey)
+	if !ok || point != decision.PointCIRerun {
+		return 0, "", "", false
+	}
+	return decision.ParseObjectJob(object)
 }
 
 // fixRunsOnPR counts the fix-pr runs of this issue on pr (fixPRRuns).
