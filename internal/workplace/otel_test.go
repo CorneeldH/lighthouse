@@ -90,7 +90,7 @@ func TestSettingsJSONHasNoSecrets(t *testing.T) {
 			t.Errorf("missing %s", k)
 		}
 	}
-	if env[envTracesEnd] != o.Endpoint {
+	if env[envTracesEnd] != o.Endpoint+"/v1/traces" {
 		t.Errorf("traces endpoint %q", env[envTracesEnd])
 	}
 	want := "team=x,lighthouse.chain_part=plan,lighthouse.issue=7,lighthouse.lane=a,lighthouse.repo=o/r,lighthouse.run_id=42"
@@ -137,5 +137,22 @@ func TestUserResourceAttributesFallbacks(t *testing.T) {
 				t.Fatalf("got %q, want %q", got, c.want)
 			}
 		})
+	}
+}
+
+func TestSettingsJSONSignalEndpoints(t *testing.T) {
+	for _, base := range []string{"http://h:4318", "http://h:4318/"} {
+		env, _ := settingsEnv(t, OtelSpec{Endpoint: base, Repo: "r", RunID: 1, Lane: "l"})
+		want := map[string]string{
+			"OTEL_EXPORTER_OTLP_ENDPOINT":         "http://h:4318" + strings.TrimPrefix(base, "http://h:4318"),
+			"OTEL_EXPORTER_OTLP_LOGS_ENDPOINT":    "http://h:4318/v1/logs",
+			"OTEL_EXPORTER_OTLP_METRICS_ENDPOINT": "http://h:4318/v1/metrics",
+			envTracesEnd:                          "http://h:4318/v1/traces",
+		}
+		for k, v := range want {
+			if env[k] != v {
+				t.Errorf("base %q: %s = %q, want %q", base, k, env[k], v)
+			}
+		}
 	}
 }

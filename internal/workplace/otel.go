@@ -38,6 +38,9 @@ func (o OtelSpec) SettingsJSON() ([]byte, error) {
 	if o.ChainPart != "" {
 		ours["lighthouse.chain_part"] = o.ChainPart
 	}
+	// Signal-specific endpoints are used as is by the exporter (no path is
+	// appended), so they carry the signal path themselves.
+	base := strings.TrimSuffix(o.Endpoint, "/")
 	env := map[string]string{
 		"CLAUDE_CODE_ENABLE_TELEMETRY":        "1",
 		"OTEL_LOGS_EXPORTER":                  "otlp",
@@ -45,9 +48,9 @@ func (o OtelSpec) SettingsJSON() ([]byte, error) {
 		"OTEL_TRACES_EXPORTER":                "otlp",
 		"OTEL_EXPORTER_OTLP_PROTOCOL":         "http/protobuf",
 		"OTEL_EXPORTER_OTLP_ENDPOINT":         o.Endpoint,
-		"OTEL_EXPORTER_OTLP_LOGS_ENDPOINT":    o.Endpoint,
-		"OTEL_EXPORTER_OTLP_METRICS_ENDPOINT": o.Endpoint,
-		"OTEL_EXPORTER_OTLP_TRACES_ENDPOINT":  o.Endpoint,
+		"OTEL_EXPORTER_OTLP_LOGS_ENDPOINT":    base + "/v1/logs",
+		"OTEL_EXPORTER_OTLP_METRICS_ENDPOINT": base + "/v1/metrics",
+		"OTEL_EXPORTER_OTLP_TRACES_ENDPOINT":  base + "/v1/traces",
 		"OTEL_LOG_TOOL_DETAILS":               "1",
 		"OTEL_RESOURCE_ATTRIBUTES":            MergeResourceAttributes(o.UserResourceAttrs, ours),
 	}
