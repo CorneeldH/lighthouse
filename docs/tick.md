@@ -862,7 +862,7 @@ groen is. Eén uitzondering: bij `workflow-merge` met een afwijking is een rode 
   ingesteld op `origin/<default branch>`. Onder `rule` merget tick een groene PR op de gemeten head; onder
   `human` komt er een Vraag op de PR, en een `yes` of `no` geldt alleen voor de head die de Vraag noemde
   (een nieuwe head is een nieuw besluit). Tick post eerst het Besluit op de PR, schrijft dan de rij in de
-  tabel `pr_decisions` (migratie 0048) en merget dan; een `yes` dat de forge weigert verbruikt die head, een
+  tabel `pr_decisions` (migratie 0049) en merget dan; een `yes` dat de forge weigert verbruikt die head, een
   verschoven head of een tijdelijke fout probeert het opnieuw. Een `no` laat de PR open en vraagt op die head
   niet opnieuw. Is `[decisions]` onleesbaar (`DecisionsErr`), dan plannen `merge` en `merge-auto` niets, ook
   de gewone eigen-PR-merge niet. Een wijziging naar een hogere rang telt als verruiming. De spec van #417
