@@ -105,6 +105,20 @@ func TestReportPartialIsNotValidated(t *testing.T) {
 	}
 }
 
+// A labeller who reads the report between sessions must not learn the heuristic
+// outcome of the PRs just judged.
+func TestReportPartialHidesTheHeuristic(t *testing.T) {
+	db, s := weighted(t)
+	for _, p := range s.PRs[:10] {
+		label(t, db, "o/r", p.PR, KindFix, telemetry.AnnotatorHuman, now)
+	}
+	want := Report{Repo: "o/r", Sample: "829", Total: 20, Labeled: 10, Date: "2027-01-02",
+		Verdict: "not_validated", Kinds: map[Kind]int{}, Routes: map[string]Cells{}}
+	if got := report(t, db, "o/r"); !reflect.DeepEqual(got, want) {
+		t.Errorf("report = %+v, want %+v", got, want)
+	}
+}
+
 func checkEncodes(t *testing.T, r Report) {
 	t.Helper()
 	for _, c := range []Cells{r.Counts, r.Weighted} {
@@ -155,10 +169,11 @@ func TestNewestLabelWinsAndLLMDoesNotCount(t *testing.T) {
 	draw(t, db, "o/r", 10, 7)
 	label(t, db, "o/r", 1, KindFix, telemetry.AnnotatorHuman, now)
 	label(t, db, "o/r", 1, KindNone, telemetry.AnnotatorHuman, now.Add(24*time.Hour))
+	label(t, db, "o/r", 2, KindNone, telemetry.AnnotatorHuman, now)
 	label(t, db, "o/r", 2, KindFix, telemetry.AnnotatorLLM, now.Add(48*time.Hour))
 	r := report(t, db, "o/r")
-	if r.Labeled != 1 || r.Counts != (Cells{TN: 1}) || r.Date != "2027-01-03" {
-		t.Errorf("report = %+v, want one human label none of 2027-01-03", r)
+	if r.Labeled != 2 || r.Counts != (Cells{TN: 2}) || r.Date != "2027-01-03" {
+		t.Errorf("report = %+v, want two human labels none, the newest of 2027-01-03", r)
 	}
 }
 

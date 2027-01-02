@@ -215,34 +215,42 @@ func (l labeller) run(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	unlabelled := func(p validation.PR) bool { _, ok := done[p.PR]; return !ok }
+	if !slices.ContainsFunc(l.sample.PRs, unlabelled) {
+		_, err := fmt.Fprintf(l.out, "all %d PRs are labelled\n", len(l.sample.PRs))
+		return err
+	}
 	if _, err := io.WriteString(l.out, recoveryLabelIntro); err != nil {
 		return err
 	}
 	for i, p := range l.sample.PRs {
-		if _, ok := done[p.PR]; ok {
+		if !unlabelled(p) {
 			continue
 		}
-		evidence, err := l.gather(ctx, p)
-		if err != nil {
-			return err
-		}
-		head := fmt.Sprintf("\n[%d/%d] PR #%d %s%d\n", i+1, len(l.sample.PRs), p.PR, l.url, p.PR)
-		if _, err := io.WriteString(l.out, head+evidenceText(evidence)); err != nil {
-			return err
-		}
-		kind, quit := l.ask(evidence)
-		if quit {
-			return nil
-		}
-		if kind == "" {
-			continue
-		}
-		if err := validation.RecordLabel(ctx, l.db, l.sample.Repo, l.sample.Name, p.PR, kind,
-			telemetry.AnnotatorHuman, l.env.Now()); err != nil {
+		if quit, err := l.judge(ctx, i+1, p); quit || err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// judge shows PR number i of the sample, asks for its label and stores it; quit
+// is true when the rater stops.
+func (l labeller) judge(ctx context.Context, i int, p validation.PR) (quit bool, err error) {
+	evidence, err := l.gather(ctx, p)
+	if err != nil {
+		return false, err
+	}
+	head := fmt.Sprintf("\n[%d/%d] PR #%d %s%d\n", i, len(l.sample.PRs), p.PR, l.url, p.PR)
+	if _, err := io.WriteString(l.out, head+evidenceText(evidence)); err != nil {
+		return false, err
+	}
+	kind, quit := l.ask(evidence)
+	if quit || kind == "" {
+		return quit, nil
+	}
+	return false, validation.RecordLabel(ctx, l.db, l.sample.Repo, l.sample.Name, p.PR, kind,
+		telemetry.AnnotatorHuman, l.env.Now())
 }
 
 func (l labeller) gather(ctx context.Context, p validation.PR) (validation.Evidence, error) {
@@ -289,7 +297,7 @@ func evidenceText(e validation.Evidence) string {
 	}
 	b.WriteString("reopenings of its issue:\n")
 	for _, r := range e.Reopens {
-		closer := "by hand or a commit"
+		closer := "hand or a commit"
 		if r.Closer != 0 {
 			closer = "#" + strconv.Itoa(r.Closer)
 		}
@@ -321,7 +329,8 @@ func newRecoveryReportCommand() *cobra.Command {
 		Short:   "Compare the heuristic with the hand labels, per repo",
 		Long: "Print per repo of the sample how far it is labelled, the agreement of the heuristic with\n" +
 			"the hand labels (raw and weighted to the population), Cohen's kappa with its 95% interval\n" +
-			"and a line to paste. It prints no PR numbers and no titles. The database is never written.\n\n" +
+			"and a line to paste. Until every sampled PR is labelled it prints the progress only. It\n" +
+			"prints no PR numbers and no titles. The database is never written.\n\n" +
 			"Exit: 0 printed | 1 a database error, also a missing database | 2 wrong usage.",
 	}
 	cmd.Flags().BoolVar(&asJSON, "json", false, "print JSON")
@@ -360,6 +369,9 @@ func newRecoveryReportCommand() *cobra.Command {
 func reportText(r validation.Report) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "%s (sample %s): %d/%d labelled\n", r.Repo, r.Sample, r.Labeled, r.Total)
+	if !r.Validated {
+		return b.String() + notValidatedLine(r)
+	}
 	fmt.Fprintf(&b, "raw       %s\nweighted  %s\n", cellsText(r.Counts), cellsText(r.Weighted))
 	fmt.Fprintf(&b, "verdict: %s", r.Verdict)
 	if r.ExtraLabels > 0 {
@@ -374,11 +386,15 @@ func reportText(r validation.Report) string {
 		fmt.Fprintf(&b, "route %s: %s\n", route, cellsText(r.Routes[route]))
 	}
 	if r.Kappa == nil {
-		fmt.Fprintf(&b, "%s: niet gevalideerd (%d/%d)\n", r.Repo, r.Labeled, r.Total)
+		b.WriteString(notValidatedLine(r))
 	} else {
 		fmt.Fprintf(&b, "%s: kappa %.2f (95%% %.2f–%.2f), %s\n", r.Repo, *r.Kappa, *r.Low, *r.High, r.Date)
 	}
 	return b.String()
+}
+
+func notValidatedLine(r validation.Report) string {
+	return fmt.Sprintf("%s: niet gevalideerd (%d/%d)\n", r.Repo, r.Labeled, r.Total)
 }
 
 func cellsText(c validation.Cells) string {

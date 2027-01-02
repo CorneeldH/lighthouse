@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -244,5 +245,46 @@ func TestRecoveryReportPrintsNoTitles(t *testing.T) {
 	}
 	if len(got) != 1 || got[0].Repo != "o/r" || got[0].Labeled != 3 {
 		t.Errorf("json = %+v", got)
+	}
+}
+
+func TestRecoveryReportOfAHalfLabelledSampleShowsProgressOnly(t *testing.T) {
+	r := newRVRig(t).sampled()
+	terminal(t)
+	r.ok("f\nq\n", "label")
+	if got, want := r.ok("", "report"), "o/r (sample 829): 1/3 labelled\no/r: niet gevalideerd (1/3)\n"; got != want {
+		t.Errorf("report = %q, want %q", got, want)
+	}
+	var got []validation.Report
+	if err := json.Unmarshal([]byte(r.ok("", "report", "--json")), &got); err != nil {
+		t.Fatal(err)
+	}
+	want := validation.Report{Repo: "o/r", Sample: "829", Total: 3, Labeled: 1, Date: rvNow.Format(time.DateOnly),
+		Verdict: "not_validated", Kinds: map[validation.Kind]int{}, Routes: map[string]validation.Cells{}}
+	if len(got) != 1 || !reflect.DeepEqual(got[0], want) {
+		t.Errorf("json = %+v, want %+v", got, want)
+	}
+}
+
+func TestRecoveryLabelShowsReopenings(t *testing.T) {
+	r := newRVRig(t).sampled()
+	terminal(t)
+	r.Fake.ReopenList = map[int][]forge.Reopen{3: {
+		{At: recoverytest.Merge7.Add(48 * time.Hour)},
+		{At: recoverytest.Merge7.Add(72 * time.Hour), Closer: 7},
+	}}
+	out := r.ok("s\ns\ns\n", "label")
+	want := "reopenings of its issue:\n  2026-11-12, closed before by hand or a commit\n  2026-11-13, closed before by #7\n"
+	if !strings.Contains(out, want) {
+		t.Errorf("out lacks %q:\n%s", want, out)
+	}
+}
+
+func TestRecoveryLabelSaysWhenAllAreLabelled(t *testing.T) {
+	r := newRVRig(t).sampled()
+	terminal(t)
+	r.ok("n\nn\nn\n", "label")
+	if got, want := r.ok("", "label"), "all 3 PRs are labelled\n"; got != want {
+		t.Errorf("out = %q, want %q", got, want)
 	}
 }

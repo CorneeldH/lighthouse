@@ -9,7 +9,9 @@ import (
 	"github.com/CorneeldH/lighthouse/internal/telemetry"
 )
 
-// Report is the validation state of one repo's sample.
+// Report is the validation state of one repo's sample. While the sample is not
+// validated it carries the progress only, so the rater cannot learn what the
+// heuristic said about the PRs labelled so far.
 type Report struct {
 	Repo    string `json:"repo"`
 	Sample  string `json:"sample"`
@@ -43,7 +45,11 @@ func BuildReport(ctx context.Context, db *sql.DB, repo, sample string) (Report, 
 		return Report{}, err
 	}
 	r, judged := count(s, labels)
-	r.Weighted = judged.weighted()
+	if r.Validated {
+		r.Weighted = judged.weighted()
+	} else {
+		r.Counts, r.Kinds, r.Routes = Cells{}, map[Kind]int{}, map[string]Cells{}
+	}
 	r.judge(judged, s.Seed)
 	return r, nil
 }
