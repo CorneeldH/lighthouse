@@ -1177,7 +1177,8 @@ Per start:
   `lighthouse.issue` uit de omgeving overleeft niet. Ook een onderzoek-run krijgt dit,
   met lane `standard`. Bekende grens: een `OTEL_RESOURCE_ATTRIBUTES` in `.claude/settings.local.json`
   wordt niet samengevoegd; de waarde uit `--settings` wint.
-- Een fout bij het voorbereiden is één logregel: de run start zonder OTel. Telemetrie houdt een
+- Een fout bij het voorbereiden is één logregel: de run start zonder OTel. Het trace-id wordt pas
+  opgeslagen als het settings-bestand geschreven is, dus zo'n run houdt `runs.trace_id` leeg. Telemetrie houdt een
   start nooit tegen.
 
 `CarrierVersion` gaat niet omhoog: `--settings` en `TRACEPARENT` zitten in de algemene `Args` en

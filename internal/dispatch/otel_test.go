@@ -237,6 +237,20 @@ func TestOtelForSkipsNonLocal(t *testing.T) {
 	}
 }
 
+func TestOtelForWriteFailureRecordsNoTraceID(t *testing.T) {
+	f := newOtelFixture(t, otelTestEndpoint, false)
+	// A directory where the settings file goes makes the write fail.
+	if err := os.MkdirAll(filepath.Join(f.ap.env.StateDir, "runs", otelTestSession, "settings.json"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := f.ap.otelFor(context.Background(), f.issueRun("")); err == nil {
+		t.Fatal("otelFor succeeded with a directory in place of the settings file")
+	}
+	if id := f.storedTraceID(t); id != "" {
+		t.Fatalf("trace id %q recorded for a run that starts without OTel", id)
+	}
+}
+
 func TestOtelForReusesTraceID(t *testing.T) {
 	f := newOtelFixture(t, otelTestEndpoint, false)
 	_, first, err := f.ap.otelFor(context.Background(), f.issueRun(""))

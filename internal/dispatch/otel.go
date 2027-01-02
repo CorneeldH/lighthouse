@@ -32,8 +32,9 @@ type otelRun struct {
 
 // otelFor gives a run about to launch its OTel settings file and W3C traceparent (#823). It
 // returns "", "", nil when OTel is off or the run does not start on this host: a run on another
-// node gets a LaunchSpec without these fields. It records the trace id on the run; a restart of
-// the same run keeps the trace id it already has. The settings file is
+// node gets a LaunchSpec without these fields. It records the trace id on the run once the
+// settings file is written; a restart of the same run keeps the trace id it already has. The
+// settings file is
 // <StateDir>/runs/<session>/settings.json, next to the instructions and never under
 // <StateDir>/otel, where the collector's output is read as OTLP.
 func (ap applier) otelFor(ctx context.Context, r otelRun) (settingsFile, traceparent string, err error) {
@@ -53,11 +54,6 @@ func (ap applier) otelFor(ctx context.Context, r otelRun) (settingsFile, tracepa
 	if err != nil {
 		return "", "", err
 	}
-	if stored != "" {
-		traceparent = strings.Replace(traceparent, traceID, stored, 1)
-	} else if err := runs.SetTraceID(ctx, env.DB, r.RunID, traceID); err != nil {
-		return "", "", err
-	}
 	spec := workplace.OtelSpec{
 		Endpoint: env.OtelEndpoint, Repo: r.Repo, Issue: r.Issue, RunID: r.RunID,
 		ChainPart: chainPartOf(r.Prompt), Lane: laneOf(r),
@@ -68,6 +64,12 @@ func (ap applier) otelFor(ctx context.Context, r otelRun) (settingsFile, tracepa
 		return "", "", err
 	}
 	if err := workplace.WriteFileAtomic(path, data); err != nil {
+		return "", "", err
+	}
+	// Recorded only after the write, so a run that starts without OTel keeps no trace id.
+	if stored != "" {
+		traceparent = strings.Replace(traceparent, traceID, stored, 1)
+	} else if err := runs.SetTraceID(ctx, env.DB, r.RunID, traceID); err != nil {
 		return "", "", err
 	}
 	return path, traceparent, nil
