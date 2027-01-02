@@ -410,6 +410,18 @@ func (f fence) closes(t string) bool {
 	return n >= f.n && n == len(t)
 }
 
+// Words is the number of words in the prose of d: outside the front matter, the block and fenced
+// code, and without table lines (lines that start with a pipe).
+func (d *Doc) Words() int {
+	n := 0
+	d.prose(func(_ int, text string) {
+		if t := strings.TrimSpace(text); !strings.HasPrefix(t, "|") {
+			n += len(strings.Fields(t))
+		}
+	})
+	return n
+}
+
 // ProseLines reports each line outside the front matter, the block and fenced code, 1-based.
 func (d *Doc) ProseLines(fn func(line int, text string)) { d.prose(fn) }
 
