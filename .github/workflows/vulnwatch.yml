@@ -1,0 +1,77 @@
+# Daily, and by hand: govulncheck on main and on the binaries of the latest release, with the Go
+# standard library included. ci/vulnwatch keeps one rolling issue of what it finds. The vuln-scan gate
+# skips the standard library on purpose; see docs/vuln-scan.md.
+name: vulnwatch
+
+on:
+  schedule:
+    - cron: "41 4 * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+# Finding and creating the issue is not atomic: two runs must not overlap.
+concurrency:
+  group: vulnwatch
+  cancel-in-progress: false
+
+jobs:
+  scan:
+    if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    env:
+      GOVULNCHECK_VERSION: v1.11.0
+      # The toolchain of go.mod is what is measured; never switch to another one.
+      GOTOOLCHAIN: local
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: Install govulncheck
+        run: go install "golang.org/x/vuln/cmd/govulncheck@$GOVULNCHECK_VERSION"
+      # A failed scan leaves no file; ci/vulnwatch then reports COULD NOT CHECK and closes nothing.
+      - name: Scan main
+        run: |
+          mkdir -p "$RUNNER_TEMP/scan"
+          for os in linux darwin windows; do
+            out="$RUNNER_TEMP/scan/main-$os.json"
+            GOOS=$os CGO_ENABLED=0 govulncheck -format json ./cmd/lighthouse > "$out" || rm -f "$out"
+          done
+      - name: Scan the latest release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          dir="$RUNNER_TEMP/release"; mkdir -p "$dir"
+          tag=$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName --jq .tagName) || tag=""
+          echo "RELEASE_TAG=$tag" >> "$GITHUB_ENV"
+          if [ -n "$tag" ] && gh release download "$tag" --repo "$GITHUB_REPOSITORY" --dir "$dir" \
+            && (cd "$dir" && sha256sum --check --strict SHA256SUMS); then
+            for file in linux_amd64 darwin_arm64 windows_amd64.exe; do
+              out="$RUNNER_TEMP/scan/release-$file.json"
+              govulncheck -format json -mode binary "$dir/lighthouse_$file" > "$out" || rm -f "$out"
+            done
+          fi
+      - name: App token for the issue
+        id: app
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          client-id: ${{ vars.PAIA_BOT_CLIENT_ID }}
+          private-key: ${{ secrets.PAIA_BOT_PRIVATE_KEY }}
+          permission-issues: write
+      - name: Update the issue
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+        run: |
+          go run ./ci/vulnwatch --release-tag "$RELEASE_TAG" \
+            --scan main="$RUNNER_TEMP/scan/main-linux.json" \
+            --scan main="$RUNNER_TEMP/scan/main-darwin.json" \
+            --scan main="$RUNNER_TEMP/scan/main-windows.json" \
+            --scan release="$RUNNER_TEMP/scan/release-linux_amd64.json" \
+            --scan release="$RUNNER_TEMP/scan/release-darwin_arm64.json" \
+            --scan release="$RUNNER_TEMP/scan/release-windows_amd64.exe.json"
