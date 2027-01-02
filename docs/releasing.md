@@ -215,8 +215,16 @@ to `main` that touches `docs/site/` deploys the site again with the guide of the
   (or after the next release).
 - **`release.yml` was dispatched from a `release/*` ref.** Its `pages` job is then refused by the
   `github-pages` environment. Dispatch `pages` from `main`.
-- **The branch pattern `release/vX.Y`** is written in two places: `ci/guidepin` (`BranchOf`) and the
-  `grep` in `release.yml`. Change both together.
+- **The guide comes from the tip of `release/vX.Y`, not from the tag.** A guide change on the branch for
+  the next patch shows on the site after the next deploy, with the version line of the previous release.
+- **"Latest" is GitHub's rule.** A patch on an older line (say v0.27.5 after v0.28.0) becomes
+  `releases/latest` by itself, because `gh release create` in `build.yml` has no `--latest`; the guide
+  then goes back to that line. This is a known limitation; `build.yml` is not changed for it.
+- **The `pages` run of a release and a push run share the concurrency group `pages`.** A waiting run is
+  replaced by a newer one. That does no harm: the newer run also reads `releases/latest`.
+- **The branch pattern `release/vX.Y`** is written in five places: `ci/guidepin` (`BranchOf`), the
+  `grep` in `release.yml`, the `grep` in `release-train.yml`, `branchRe` in `ci/changelog/nextver.go`
+  and the `Sprintf` in `ci/changelog/split.go`. Change them together.
 
 ## Moving to this policy
 

@@ -278,7 +278,8 @@ func TestPagesRunsOnSiteChangesOnMain(t *testing.T) {
 
 // A production change that fails this test: pages.yml loses `workflow_call:`, runs `go run ./ci/guidepin --tag` outside
 // the span between the first checkout and `actions/upload-pages-artifact`, runs it before the release checkout into
-// `release-src`, or lets that checkout take its `ref` from anything but `steps.branch.outputs.branch`.
+// `release-src`, lets the first checkout leave `ref: main`, lets that second checkout take its `ref` from anything but
+// `steps.branch.outputs.branch`, or lets the guidepin `TAG` come from anything but `steps.latest.outputs.tag`.
 func TestPagesTakesGuideOfLatestRelease(t *testing.T) {
 	text := read(t, ".github", "workflows", "pages.yml")
 	if !hasLine(text, "workflow_call:") {
@@ -291,15 +292,28 @@ func TestPagesTakesGuideOfLatestRelease(t *testing.T) {
 	if checkout < 0 || checkout >= src || src >= pin || pin >= upload {
 		t.Errorf("pages.yml order must be checkout, release-src checkout, guidepin, upload (%d, %d, %d, %d)", checkout, src, pin, upload)
 	}
-	var second string
-	for _, step := range strings.Split(text, "\n      - ")[1:] {
-		if strings.Contains(step, "path: release-src") {
-			second = step
-		}
+	first := stepWith(text, "actions/checkout@")
+	second := stepWith(text, "path: release-src")
+	stamp := stepWith(text, "go run ./ci/guidepin --tag")
+	if !strings.Contains(first, "ref: main") {
+		t.Errorf("the first checkout must take `ref: main`:\n%s", first)
+	}
+	if !strings.Contains(stamp, "TAG: ${{ steps.latest.outputs.tag }}") {
+		t.Errorf("the guidepin step must take TAG from steps.latest.outputs.tag:\n%s", stamp)
 	}
 	if !strings.Contains(second, "ref: ${{ steps.branch.outputs.branch }}") {
 		t.Errorf("the release-src checkout must take `ref` from steps.branch.outputs.branch:\n%s", second)
 	}
+}
+
+// stepWith returns the first step of a workflow whose text has needle, or "".
+func stepWith(text, needle string) string {
+	for _, step := range strings.Split(text, "\n      - ") {
+		if strings.Contains(step, needle) {
+			return step
+		}
+	}
+	return ""
 }
 
 // A production change that fails this test: pages.yml drops `pages: write`, `id-token: write` or `contents: read`, so the deploy

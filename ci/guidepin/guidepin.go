@@ -7,8 +7,10 @@ import (
 	"regexp"
 )
 
-// releaseTag is the one shape of a stable release tag: vMAJOR.MINOR.PATCH. release.yml and
-// release-train.yml guard the same shape; keep the three in step.
+// releaseTag is the one shape of a stable release tag: vMAJOR.MINOR.PATCH. The same shape is in
+// ci/changelog (tagRe) and in the subject check of release.yml; keep them in step. The branch
+// pattern release/vX.Y derived from it is in BranchOf, release.yml, release-train.yml and
+// ci/changelog (branchRe in nextver.go, the Sprintf in split.go).
 const releaseTag = `^v([0-9]+)\.([0-9]+)\.[0-9]+$`
 
 var releaseTagRe = regexp.MustCompile(releaseTag)
