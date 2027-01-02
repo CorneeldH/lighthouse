@@ -504,3 +504,14 @@ func TestDependabotRuleMergesGreen(t *testing.T) {
 		noAuto(t, name+" red", autoInput(red, rule))
 	}
 }
+
+// A Dependabot PR of a scoped npm package has "@" in its branch, which the tick neither measures
+// for widening nor for [merge] ordered_paths: even under rule and green it is never decided, nor is
+// a PR whose head is no commit SHA. Red when ready() drops the branch or SHA check.
+func TestAutoPRUnmeasurableBranchNotDecided(t *testing.T) {
+	rule := autoKind(decision.KindDependabot, decision.KindRule)
+	noAuto(t, "scoped npm branch", autoInput(autoGreen(autoDepBot, "dependabot/npm_and_yarn/@types/node-20.1.0"), rule))
+	bad := autoGreen(autoDepBot, autoDepRef)
+	bad.HeadSHA = "not-a-sha"
+	noAuto(t, "head no SHA", autoInput(bad, rule))
+}

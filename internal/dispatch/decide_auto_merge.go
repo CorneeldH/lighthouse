@@ -73,12 +73,21 @@ func autoPRAction(in Input, repo RepoInput, pr forge.PR) (Action, bool) {
 // ready reports whether tick may decide on the PR now, with the requirements of mergeReady that
 // hold without a run: [decisions] readable, the PR open, no draft, mergeable and green on its
 // measured head, without an open roborev review, a brake that is not paused, a widening the tick
-// could measure, and no decision stored for this head yet (a stored no, merge or refused merge
+// could measure on a branch it could measure (measured), and no decision stored for this head yet (a stored no, merge or refused merge
 // spends the head; a yes whose merge did not finish is not stored and comes again).
 func (c autoCtx) ready() bool {
 	_, spent := c.repo.PRDecisions[PRKey{PR: c.pr.Number, Head: c.pr.HeadSHA}]
 	return c.repo.DecisionsErr == "" && MergeCandidate(c.pr) && c.pr.Roborev != forge.RoborevOpen &&
-		(c.in.Brake == nil || !c.in.Brake.Paused) && !c.pr.WideningUnknown && !spent
+		(c.in.Brake == nil || !c.in.Brake.Paused) && !c.pr.WideningUnknown && !spent && c.measured()
+}
+
+// measured reports whether the tick could measure the PR at all: a branch git may see (validBranch)
+// and a commit SHA as head. The widening of [decisions] and the merge order paths are measured only
+// on such a branch (cli measurable), so a PR on any other branch (a scoped npm package's Dependabot
+// branch holds "@") carries neither WidensDecisions nor an unknown flag: it is never decided,
+// fail-closed, rather than merged unmeasured.
+func (c autoCtx) measured() bool {
+	return validBranch(c.pr.HeadRef) && hexSHA.MatchString(c.pr.HeadSHA)
 }
 
 // human is the human side: the answer to the Question on the current head is decided (a yes merges,

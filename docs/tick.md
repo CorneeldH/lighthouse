@@ -859,7 +859,9 @@ groen is. Eén uitzondering: bij `workflow-merge` met een afwijking is een rode 
   `runs`-rij op zijn branch hoort hier niet. Instelling: `[decisions.merge-auto.<soort>] decider = "rule" |
   "human"` (`pins` alleen `human`; `agent` en `classifier` zijn fouten van het punt). Een soort zonder tabel
   doet niet mee: geen Vraag en geen merge. Tick haalt de open PR's alleen op als er een soort is
-  ingesteld op `origin/<default branch>`. Onder `rule` merget tick een groene PR op de gemeten head; onder
+  ingesteld op `origin/<default branch>`. Een PR op een branch die tick niet kan meten (`dispatch.ValidBranch`
+  weigert hem, zoals een Dependabot-branch van een scoped npm-pakket met `@`) of met een head die geen commit-SHA is,
+  merget niet automatisch en krijgt geen Vraag. Onder `rule` merget tick een groene PR op de gemeten head; onder
   `human` komt er een Vraag op de PR, en een `yes` of `no` geldt alleen voor de head die de Vraag noemde
   (een nieuwe head is een nieuw besluit). Bij een `yes` meet tick eerst de head opnieuw, merget dan met die
   verwachte head, en post pas bij een definitieve uitkomst (gemerged, of door de forge geweigerd) het Besluit op
