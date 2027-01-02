@@ -1,6 +1,7 @@
 import type { FakeIssue } from './fake-github.ts'
 import { expect, PLANNED, test } from './fixtures.ts'
 import { ERROR_TEXT_FAILURE, expectPresent, expectRegions, openStripBlock, TAB_HASH, type TabName } from './regions.ts'
+import { mockDirection } from './direction-fixture.ts'
 import { mockSteer, openSteerEntries } from './steer-fixture.ts'
 
 // Real protocol headers, so the test also exercises the classification in the server.
@@ -63,6 +64,15 @@ test('#controller, the old name of the landing tab, lands on the Inbox', async (
   await page.goto(`${await lighthouse.start({ token: true, cache: 'fresh' })}/#controller`)
   await expect(page.getByRole('tab', { name: 'Inbox' })).toHaveAttribute('aria-selected', 'true')
   await expect(page.getByRole('region', { name: 'Needs action now' })).toBeVisible()
+})
+
+test('#priorities, the old name of the Intent tab, lands on Intent', async ({ page, github, lighthouse }) => {
+  github.set(PLANNED)
+  const url = await lighthouse.start({ token: true, cache: 'fresh' })
+  await mockDirection(page)
+  await page.goto(`${url}/#priorities`)
+  await expect(page.getByRole('tab', { name: 'Intent' })).toHaveAttribute('aria-selected', 'true')
+  await expect(page.getByRole('region', { name: 'Priorities', exact: true })).toBeVisible()
 })
 
 test('an issue link redirects to the newest comment of the issue', async ({ page, github, lighthouse }) => {
@@ -257,6 +267,7 @@ for (const tab of Object.keys(TAB_HASH) as TabName[]) {
     github.set(PLANNED)
     const url = await lighthouse.start({ token: true, cache: 'fresh', telemetry: true })
     await mockSteer(page)
+    await mockDirection(page)
     await page.goto(`${url}/${TAB_HASH[tab]}`)
     await expectRegions(page, tab, 10_000)
   })
@@ -289,7 +300,8 @@ test('steer: shows the log of every machine and opens the entries', async ({ pag
 test('priorities: shows every issue state', async ({ page, github, lighthouse }) => {
   github.set(PLANNED)
   const url = await lighthouse.start({ token: true, cache: 'fresh', telemetry: true })
-  await page.goto(`${url}/#priorities`)
+  await mockDirection(page)
+  await page.goto(`${url}/#intent`)
   await page.getByRole('group', { name: 'View', exact: true }).getByRole('button', { name: /^Status/ }).click()
   const expected: Array<[number, string]> = [
     [21, 'ready'],
@@ -316,7 +328,8 @@ test('priorities: shows every issue state', async ({ page, github, lighthouse })
 test('milestones: no block cuts off its number', async ({ page, github, lighthouse }) => {
   github.set(PLANNED)
   const url = await lighthouse.start({ token: true, cache: 'fresh', telemetry: true })
-  await page.goto(`${url}/#priorities`)
+  await mockDirection(page)
+  await page.goto(`${url}/#intent`)
   await page.getByRole('group', { name: 'View', exact: true }).getByRole('button', { name: /^Milestones/ }).click()
   await page.getByTestId('backlog').getByRole('button', { name: /Backlog/ }).click()
   await expect(page.getByTestId('backlog-blocks')).toBeVisible()
@@ -420,7 +433,8 @@ test('every tab shows its content: an error message fails the gate', async ({ pa
 test('priorities search: term in the address, reload, Escape', async ({ page, github, lighthouse }) => {
   github.set(PLANNED)
   const url = await lighthouse.start({ token: true, cache: 'fresh', telemetry: true })
-  await page.goto(`${url}/#priorities`)
+  await mockDirection(page)
+  await page.goto(`${url}/#intent`)
   const field = page.getByRole('searchbox', { name: 'Search' })
   const legend = page.getByRole('list', { name: 'Legend' })
   const node = (nr: number) => page.locator(`[data-testid="node-test/repo#${nr}"]`)
@@ -429,7 +443,7 @@ test('priorities search: term in the address, reload, Escape', async ({ page, gi
 
   await field.fill('Build the base')
   await expect.poll(() => new URL(page.url()).searchParams.get('pq')).toBe('Build the base')
-  expect(new URL(page.url()).hash).toBe('#priorities')
+  expect(new URL(page.url()).hash).toBe('#intent')
   await expect(node(21)).toHaveCSS('opacity', '1')
   await expect(node(22)).toHaveCSS('opacity', '0.25')
 

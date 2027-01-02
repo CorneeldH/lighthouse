@@ -54,12 +54,12 @@ LIGHTHOUSE_BIN=/tmp/lh npm run e2e
 
 With `lighthouse serve` running, `npm run screenshot` writes `../docs/images/ui-inbox-light.png`
 from `http://127.0.0.1:8127`. The arguments are `[url] [out] [tab] [--theme light|dark]`: `tab` is
-`inbox` (the default), `priorities`, `suggestions` (the backlog panel of Milestones, on mocked test data), `telemetry` or `steer`; `--theme` forces the colour scheme (without
+`inbox` (the default), `intent` (mocks `/api/direction` with test data), `suggestions` (the backlog panel of Milestones, on mocked test data), `telemetry` or `steer`; `--theme` forces the colour scheme (without
 it the system's applies). Name the output `ui-<tab>-<theme>.png` in `../docs/images/`, and make
 every tab in both themes:
 
 ```bash
-npm run screenshot -- http://127.0.0.1:8137 ../docs/images/ui-priorities-dark.png priorities --theme dark
+npm run screenshot -- http://127.0.0.1:8137 ../docs/images/ui-intent-dark.png intent --theme dark
 ```
 
 ## API client

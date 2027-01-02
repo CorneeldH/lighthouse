@@ -7,8 +7,8 @@ import App from './App'
 
 const state = vi.hoisted(() => ({ prioritiesBroken: false }))
 
-vi.mock('@/components/priorities/PrioritiesTab', () => ({
-  PrioritiesTab: () => {
+vi.mock('@/components/intent/IntentTab', () => ({
+  IntentTab: () => {
     if (state.prioritiesBroken) {
       throw new Error('priorities kapot')
     }
@@ -103,7 +103,7 @@ describe('App', () => {
     expect(getByRole('alert').textContent).toContain('priorities kapot')
     fireEvent.click(getByRole('tab', { name: 'Telemetry' }))
     state.prioritiesBroken = false
-    fireEvent.click(getByRole('tab', { name: 'Priorities' }))
+    fireEvent.click(getByRole('tab', { name: 'Intent' }))
     expect(queryByRole('alert')).toBeNull()
     expect(getByText('priorities ok')).toBeTruthy()
     client.clear()
