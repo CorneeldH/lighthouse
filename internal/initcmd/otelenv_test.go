@@ -651,3 +651,39 @@ func TestOfferOtelEnv_upgradeLeavesUnchosenLocalFile(t *testing.T) {
 		t.Errorf("records = %v", got)
 	}
 }
+
+// Review fix (a): a colleague's record of settings.local.json (the file absent here) does not
+// keep a plain init from writing this user's own merged value; the write replaces the record.
+func TestOfferOtelEnv_colleagueRecordDoesNotBlockOwnValue(t *testing.T) {
+	r := newOE(t, "claude_env = true\n")
+	write(t, r.root, gitignorePath, oeIgnoreLine)
+	r.attrs = oeUserAttrs
+	writeRecords(t, r.root, map[string]string{oeLocal + "#" + oeAttrKey: "sha256:colleague"})
+	r.offer(t, "", nil)
+	wantEnv(t, r.root, oeLocal, map[string]string{oeAttrKey: oeMerged})
+	if got := recordsOf(t, r.root).OtelBlocks[oeLocal+"#"+oeAttrKey]; got != otelenv.Fingerprint(oeMerged) {
+		t.Errorf("local record = %q", got)
+	}
+}
+
+// Review fix (b): a plain init of a user without own attributes keeps a colleague's record.
+func TestOfferOtelEnv_colleagueRecordKeptWithoutOwnAttributes(t *testing.T) {
+	r := newOE(t, "claude_env = true\n")
+	write(t, r.root, gitignorePath, oeIgnoreLine)
+	writeRecords(t, r.root, map[string]string{oeLocal + "#" + oeAttrKey: "sha256:colleague"})
+	r.offer(t, "", nil)
+	wantNoFile(t, r.root, oeLocal)
+	if got := recordsOf(t, r.root).OtelBlocks[oeLocal+"#"+oeAttrKey]; got != "sha256:colleague" {
+		t.Errorf("colleague record = %q", got)
+	}
+}
+
+// A local install that creates settings.local.json lists it in created.Files.
+func TestOfferOtelEnv_localInstallCreatedFileListed(t *testing.T) {
+	r := newOE(t, "claude_env = true\n")
+	write(t, r.root, ".git/info/exclude", oeIgnoreLine)
+	r.offer(t, "", func(o *Options) { o.files.local = true })
+	if files := recordsOf(t, r.root).Files; len(files) != 1 || files[0] != oeLocal {
+		t.Errorf("files = %v", files)
+	}
+}

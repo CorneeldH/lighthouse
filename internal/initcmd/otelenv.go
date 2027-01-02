@@ -44,7 +44,7 @@ func offerOtelEnv(o Options, in *prompt.Reader, root, repo string) (bool, error)
 	if !ok {
 		return false, nil
 	}
-	have, _, err := created.Read(root)
+	have, found, err := created.Read(root)
 	if err != nil {
 		return false, err
 	}
@@ -57,7 +57,7 @@ func offerOtelEnv(o Options, in *prompt.Reader, root, repo string) (bool, error)
 	if err != nil || !proceed {
 		return wrote, err
 	}
-	envWrote, err := writeOtelEnv(o, root, repo, have, oc)
+	envWrote, err := writeOtelEnv(o, root, repo, have, found, oc)
 	return wrote || envWrote, err
 }
 
@@ -196,10 +196,14 @@ type envTarget struct {
 	want []otelenv.Pair
 	// mayAdd allows a key the file lacks and created.toml does not record.
 	mayAdd bool
+	// foreign marks the records of rel as not this user's: created.toml is tracked, and a record
+	// of a personal file that does not exist in this checkout is a colleague's. Such a record is
+	// neither dropped nor does it block a write; a write replaces it (decision 2a).
+	foreign bool
 }
 
 // writeOtelEnv brings every target file to its env and created.toml to the new records.
-func writeOtelEnv(o Options, root, repo string, have created.Created, oc hostconfig.OtelCollector) (bool, error) {
+func writeOtelEnv(o Options, root, repo string, have created.Created, found bool, oc hostconfig.OtelCollector) (bool, error) {
 	if repo == "" {
 		_, _ = fmt.Fprintf(o.Err, "note: de repo in [forge] is onbekend, dus %s (lighthouse.repo) is niet gezet\n", otelenv.KeyAttributes)
 	}
@@ -219,7 +223,7 @@ func writeOtelEnv(o Options, root, repo string, have created.Created, oc hostcon
 			added = append(added, t.rel)
 		}
 	}
-	w, err := writeCreatedRecords(o, root, have, records, added)
+	w, err := writeCreatedRecords(o, root, have, found, records, added)
 	return wrote || w, err
 }
 
@@ -238,7 +242,7 @@ func envTargets(o Options, root, repo string, oc hostconfig.OtelCollector, recor
 	if o.Upgrade && (oc.ClaudeEnv != hostconfig.On || !fileExists(root, personalSettings)) {
 		return []envTarget{shared}
 	}
-	personal := envTarget{rel: personalSettings, mayAdd: true}
+	personal := envTarget{rel: personalSettings, mayAdd: true, foreign: !fileExists(root, personalSettings)}
 	if v := personalAttributes(o, root, repo); v != "" {
 		personal.want = []otelenv.Pair{{Key: otelenv.KeyAttributes, Value: v}}
 	}
@@ -426,7 +430,9 @@ func decideAbsentKey(s keyState) keyAction {
 func reconcileEnvKey(o Options, t envTarget, env *orderedjson.Object, key string, records map[string]string) bool {
 	rk := t.rel + recordSep + key
 	s := keyState{mayAdd: t.mayAdd}
-	s.rec, s.hasRec = records[rk]
+	if !t.foreign {
+		s.rec, s.hasRec = records[rk]
+	}
 	s.want, s.wanted = pairValue(t.want, key)
 	v, present := env.Get(key)
 	cur, isString := v.(string)
@@ -478,11 +484,7 @@ func noteKept(o Options, rel, key string) {
 
 // writeCreatedRecords writes created.toml with records as [otel_blocks] and the files init
 // created; nothing when that changes nothing.
-func writeCreatedRecords(o Options, root string, have created.Created, records map[string]string, added []string) (bool, error) {
-	_, found, err := created.Read(root)
-	if err != nil {
-		return false, err
-	}
+func writeCreatedRecords(o Options, root string, have created.Created, found bool, records map[string]string, added []string) (bool, error) {
 	next := have.ReplaceOtelBlocks(records).Merge(created.Created{Files: added})
 	if found && bytes.Equal(created.Encode(next), created.Encode(have)) {
 		return false, nil
