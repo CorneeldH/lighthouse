@@ -1040,10 +1040,10 @@ systemctl --user enable --now lighthouse-otelcol.service
 
 Zonder systemd schrijft init geen unit en toont het `otelcol-contrib --config=<pad naar otelcol.yaml>`
 om zelf te starten. De binary moet op het `PATH` staan; `otelcol-contrib` is in `lighthouse.toml`
-gepind (`[pins.otelcol-contrib]`) en de unit verwijst naar het pad dat init vond. De omgeving die
-Claude Code naar de collector stuurt zet init daarna zelf, zie *Omgeving voor interactieve
-sessies* hieronder; staat het blok uit, dan toont init de regel die je zelf onder `env` zet,
-`OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4318` (4317 bij gRPC). Zet bij een bestaand endpoint
+gepind (`[pins.otelcol-contrib]`) en de unit verwijst naar het pad dat init vond. Init toont bij
+het inschakelen van de collector de regel die je zelf onder `env` zet,
+`OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4318` (4317 bij gRPC); ook als het blok uit
+*Omgeving voor interactieve sessies* hieronder aan staat. Zet bij een bestaand endpoint
 eerst `forward` en daarna pas die regel, anders ontvangt het oude endpoint niets meer.
 
 ### Omgeving voor interactieve sessies
@@ -1082,9 +1082,10 @@ af van wie init draait. Heb je zelf `OTEL_RESOURCE_ATTRIBUTES` in je gebruikersi
 blijven byte voor byte staan, een eigen `lighthouse.repo` wordt vervangen) en schrijft het resultaat
 in `.claude/settings.local.json`. Dat gebeurt alleen als git dat bestand negeert; anders schrijft init
 het attribuut nergens en noteert het welke regel je aan `.gitignore` toevoegt. Een waarde van jou
-komt nooit in een bestand dat git volgt. Claude Code gebruikt, als meer dan één instellingenbestand
-een variabele zet, de waarde van het bestand met de hoogste voorrang, en `settings.local.json` staat
-boven `settings.json`: jouw samengevoegde waarde wint dus van die in `settings.json`.
+komt nooit in een bestand dat git volgt. Volgens de
+[documentatie van Claude Code](https://code.claude.com/docs/en/settings#settings-precedence) staat
+`.claude/settings.local.json` boven `.claude/settings.json`, en een `env`-blok in een
+instellingenbestand volgt die niveaus: jouw samengevoegde waarde hoort dus te winnen.
 
 **Een bestaand endpoint.** Heb je al een eigen `OTEL_EXPORTER_OTLP_ENDPOINT`, dan vervangt init het
 nooit stil. Is het de collector zelf, of staat het al als `forward`, dan gaat het blok door. Anders
@@ -1115,15 +1116,32 @@ eigen vraag (`codex_env`): de exporter naar `http://127.0.0.1:4318/v1/logs` en
 raakt init het niet aan en noteert het dat. De sectie krijgt een record in `[otel_blocks]`;
 `uninstall` haalt haar weg zolang de tekst nog het record is, anders `kept:`. Met `--yes` slaat init
 de Codex-vraag over, ook bij `codex_env = true`; met `--upgrade` raakt hij het blok nooit aan.
-Twee beperkingen: Codex leest een project-lokale config alleen in een vertrouwd project, en
-`[otel.span_attributes]` geldt alleen voor geëxporteerde spans. Logs en metrics dragen
-`lighthouse.repo` dus niet; de ingest valt dan terug op correlatie via de sessie.
+`[otel.span_attributes]` geldt naar onze onderzoeksnotitie alleen voor geëxporteerde spans
+(`docs/developer/research/notes/2026-12-10-kwaliteitstelemetrie-coding-agents/otel_semconv_en_harnesses.md`);
+logs en metrics dragen `lighthouse.repo` dan niet en de ingest valt terug op correlatie via de sessie.
+De sleutels van het Codex-blok zijn niet tegen een draaiende Codex getest.
+
+**Let op: beperkingen van de harnassen zelf.** Volgens de documentatie negeren beide harnassen
+dit blok in projectbestanden, zodat het zonder nadere stap mogelijk niets doet:
+
+- Claude Code negeert sinds v2.1.282 in project- en lokale instellingen de OpenTelemetry-exportvariabelen
+  (`CLAUDE_CODE_ENABLE_TELEMETRY`, `OTEL_LOGS_EXPORTER`, `OTEL_METRICS_EXPORTER`, `OTEL_LOG_TOOL_DETAILS`
+  en de `OTEL_EXPORTER_OTLP_*`-sleutels voor endpoint, protocol en headers); alleen waarden die telemetrie
+  uitzetten (`none`, `0`) gelden nog. Zet ze in je gebruikersinstellingen, beheerde instellingen, je
+  shell of een `--settings`-bestand. Zie
+  [Variables Claude Code ignores in env](https://code.claude.com/docs/en/settings-reference#variables-claude-code-ignores-in-env).
+  `OTEL_RESOURCE_ATTRIBUTES` staat niet in die lijst. Een sessie zonder `/status`-melding is niet
+  bewijs dat het werkt: controleer met `claude doctor` en of de collector data ontvangt.
+- Codex leest project-lokale configuratie alleen in een vertrouwd project en slaat daarin `otel` over;
+  telemetriesleutels horen in `~/.codex/config.toml`. Zie
+  [Codex config-advanced](https://learn.chatgpt.com/docs/config-file/config-advanced).
 
 **Waarschuwing voor collega's.** `.claude/settings.json` (en een gecommit `.codex/config.toml`)
 geldt voor iedereen die de repo pullt, ook zonder draaiende collector en ook met een eigen endpoint in
-zijn gebruikersinstellingen: projectinstellingen winnen daarvan. Zijn telemetrie gaat dan naar
-`127.0.0.1:4318`, en zijn eigen backend ontvangt niets meer tot hij de collector draait of het blok
-uit zijn checkout haalt. Commit het blok dus pas als de repo dat samen wil.
+zijn gebruikersinstellingen. Of en hoe Claude Code of Codex zo'n projectwaarde toepast, hangt af van
+hun eigen vertrouwens- en voorrangsregels (zie de beperkingen hierboven); waar ze het wel toepassen,
+gaat zijn telemetrie naar `127.0.0.1:4318` en ontvangt zijn eigen backend niets meer tot hij de
+collector draait of het blok uit zijn checkout haalt. Commit het blok dus pas als de repo dat samen wil.
 
 **Waarschuwing.** `lighthouse host-check` en de tick melden op stderr één regel als
 `[otel_collector]` aan staat en niets luistert op `127.0.0.1:4317`. Dat verandert geen exitcode en

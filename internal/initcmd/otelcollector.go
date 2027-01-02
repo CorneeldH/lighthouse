@@ -334,8 +334,8 @@ func writeOtelConfig(o Options, dir string, opts otelcollector.Options) error {
 	return nil
 }
 
-// showOtelHints tells what the user does by hand: init never writes settings.json and never a
-// header value.
+// showOtelHints tells what the user does by hand: the endpoint line, even when offerOtelEnv
+// writes it later, and never a header value.
 func showOtelHints(o Options, plan otelPlan) {
 	port := "4318"
 	if plan.protocol == protoGRPC {
