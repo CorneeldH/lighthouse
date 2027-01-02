@@ -4,6 +4,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/CorneeldH/lighthouse/internal/protocol"
 )
 
 const sha40 = "0123456789abcdef0123456789abcdef01234567"
@@ -12,8 +14,8 @@ const sha40 = "0123456789abcdef0123456789abcdef01234567"
 // or lists classifier.
 func TestPointsTable(t *testing.T) {
 	pts := Points()
-	if len(pts) != 9 {
-		t.Fatalf("len(Points()) = %d, want 9", len(pts))
+	if len(pts) != 11 {
+		t.Fatalf("len(Points()) = %d, want 11", len(pts))
 	}
 	all := []DeciderKind{KindRule, KindAgent, KindHuman}
 	want := []Point{
@@ -39,6 +41,10 @@ func TestPointsTable(t *testing.T) {
 		{Name: PointDesign, Question: "decision_question_design", Object: ObjectIssue,
 			Allowed: []DeciderKind{KindAgent, KindHuman}, Default: KindHuman, Settable: true,
 			Answers: []Answer{{ID: AnswerHeadless, Executes: true}, {ID: AnswerHuman}}},
+		{Name: PointMerge, Question: "decision_question_merge", Object: ObjectPRHead,
+			Allowed: []DeciderKind{KindRule, KindHuman}, Default: KindRule, Settable: true},
+		{Name: PointMergeAuto, Question: "decision_question_merge_auto", Object: ObjectPRHead,
+			Allowed: []DeciderKind{KindRule, KindHuman}, Default: KindHuman, Settable: true},
 	}
 	for i, w := range want {
 		checkPoint(t, pts[i], w)
@@ -314,5 +320,16 @@ func TestDecisionBaseRoundTrip(t *testing.T) {
 	d.Base = ""
 	if strings.Contains(d.JSON(), `"base"`) {
 		t.Errorf("empty Base is in the JSON: %s", d.JSON())
+	}
+}
+
+func TestMergeQuestionHeadings(t *testing.T) {
+	want := map[string]string{"nl": "Mag deze PR naar main?", "en": "May this PR go to main?"}
+	for _, key := range []string{"decision_question_merge", "decision_question_merge_auto"} {
+		for language, text := range want {
+			if got := protocol.Heading(key, language); got != text {
+				t.Errorf("Heading(%q, %q) = %q, want %q", key, language, got, text)
+			}
+		}
 	}
 }

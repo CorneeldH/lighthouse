@@ -133,6 +133,18 @@ func TestScheduleAcceptsArchitectureScan(t *testing.T) {
 	}
 }
 
+// Classification: wiring. Fails if issue-contradictions is missing from scheduleJobs: its
+// schedule would not load.
+func TestScheduleAcceptsIssueContradictions(t *testing.T) {
+	r, err := Load(write(t, "[forge]\nrepo = \"o/r\"\n[[schedule]]\nname = \"issue-contradictions\"\njob = \"issue-contradictions\"\ncron = \"0 7 * * 1\"\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.Schedules[0].Job != "issue-contradictions" {
+		t.Errorf("job = %q", r.Schedules[0].Job)
+	}
+}
+
 func TestScheduleAcceptsDesignMetrics(t *testing.T) {
 	// Fails if design-metrics is missing from scheduleJobs: its schedule would not load.
 	r, err := Load(write(t, "[forge]\nrepo = \"o/r\"\n[[schedule]]\nname = \"design-metrics\"\njob = \"design-metrics\"\ncron = \"0 4 * * 1\"\n"))
@@ -164,6 +176,17 @@ func TestScheduleJobMeasureRecovery(t *testing.T) {
 		t.Fatal(err)
 	}
 	if s := r.Schedules[0]; s.Job != "measure-recovery" || s.Params["days"] != int64(45) {
+		t.Errorf("schedule = %+v", s)
+	}
+}
+
+func TestScheduleJobBacklogSuggest(t *testing.T) {
+	// Fails if backlog-suggest is missing from scheduleJobs: its schedule would not load.
+	r, err := Load(write(t, "[forge]\nrepo = \"o/r\"\n[[schedule]]\nname = \"backlog\"\njob = \"backlog-suggest\"\ncron = \"0 4 * * *\"\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s := r.Schedules[0]; s.Job != "backlog-suggest" {
 		t.Errorf("schedule = %+v", s)
 	}
 }

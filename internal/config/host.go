@@ -429,3 +429,20 @@ func HostCheck(out, errOut io.Writer) int {
 	_, _ = fmt.Fprintf(out, "host: %s\n", host.Name)
 	return 0
 }
+
+// HostPolicySource is [policy] source of host.toml: the policy a machine applies to every repo
+// that has no [policy] of its own. Empty with no file or no such key.
+func HostPolicySource(path string) (string, error) {
+	data, _, err := readTOML(path, "")
+	if err != nil {
+		if _, statErr := os.Stat(path); statErr != nil {
+			return "", nil
+		}
+		return "", err
+	}
+	table, ok := data["policy"].(map[string]any)
+	if _, has := table["source"]; !ok || !has {
+		return "", nil
+	}
+	return getString(table, "source", "policy.", pyPath(path))
+}

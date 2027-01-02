@@ -63,6 +63,7 @@ skills:
   - pack/core/skills/fix-pr
   - pack/core/skills/forge
   - pack/core/skills/gsd-map-codebase
+  - pack/core/skills/issue-contradictions
   - pack/core/skills/map-planned
   - pack/core/skills/migrate-memory
   - pack/core/skills/place-instruction
@@ -155,6 +156,7 @@ paths:
 | [pack/core/skills/fix-pr](../../pack/core/skills/fix-pr) | Use when an existing pull request in this repo is red or has merge conflicts, or when a green PR carries an unprocessed roborev review comment (findings without a `roborev-verwerkt` marker) — "fix pr 596", "fix 595", "612 has conflicts, fix it", "627 pr has errors", "PR 585 is red". |
 | [pack/core/skills/forge](../../pack/core/skills/forge) | Reference of what differs per forge (GitHub, GitLab): board status, blockers, sub-issues, closing keywords, the proxy quirk, what closing an issue needs and CI actions, one file per forge with the same sections. |
 | [pack/core/skills/gsd-map-codebase](../../pack/core/skills/gsd-map-codebase) | Analyze codebase with parallel mapper agents to produce .planning/codebase/ documents. |
+| [pack/core/skills/issue-contradictions](../../pack/core/skills/issue-contradictions) | Use when the scheduled job issue-contradictions starts it, or by hand to find open issues that contradict each other: a missing relation, opposite demands, one that supersedes another, or a duplicate. |
 | [pack/core/skills/map-planned](../../pack/core/skills/map-planned) | Use when the scheduled job map-planned starts it, or by hand to put planned issues on their map. |
 | [pack/core/skills/migrate-memory](../../pack/core/skills/migrate-memory) | Moves the Claude Code auto-memory files of this repo to where they belong — an instruction, an issue, a doc, host.toml — or drops them, one group at a time with your agreement. |
 | [pack/core/skills/place-instruction](../../pack/core/skills/place-instruction) | Decides on which layer a new instruction belongs — CLAUDE.md or AGENTS.md, a path-scoped .claude/rules/ rule, a skill or a hook — and enforces the pairing rule (no hook without a counterpart). |
@@ -173,7 +175,7 @@ paths:
 | [pack/core/scripts/](../../pack/core/scripts) | The shell side of the pre-push secret scan. |
 | [pack/core/agents/](../../pack/core/agents) | The subagents the chain skills start, such as the issue impact scout. |
 
-**Depends on:** [dispatcher](dispatcher.md), [init](init.md), [product](product.md), [server](server.md), [usage](usage.md)
+**Depends on:** [dispatcher](dispatcher.md), [init](init.md), [meta](meta.md), [product](product.md), [server](server.md), [usage](usage.md)
 
 **Used by:** [dispatcher](dispatcher.md), [init](init.md), [meta](meta.md), [product](product.md), [questions](questions.md), [server](server.md), [settings](settings.md), [usage](usage.md)
 <!-- lighthouse:end architecture -->
@@ -190,7 +192,7 @@ of shell, so one chain works on GitHub and GitLab and the scripts can be tested.
 
 ## Main flows
 
-- **Living docs in CI.** `pack/core/workflows/architecture-check.yml` runs `lighthouse architecture check` on a PR and on a push to the default branch; exit 1 and exit 3 make the job red, and without `[paths] architecture` the command prints `off` and stays green. The component `architecture-check` is off on `light`, on from `standard`; lighthouse itself keeps the step in `ci.yml` and turns the component off ([levende-docs.md](../levende-docs.md)).
+- **Living docs in CI.** `pack/core/workflows/architecture-check.yml` runs `lighthouse architecture check` on a PR and on a push to the default branch; exit 1 and exit 3 make the job red, and without `[paths] architecture` the command prints `off` and stays green. The component `architecture-check` is off on `light`, on from `standard`; lighthouse itself keeps the step in `ci.yml`, turns the component off and also runs `go run ./cmd/lighthouse architecture check` in its local `[test_gate] command`, so an over-long doc is red before the push ([levende-docs.md](../levende-docs.md)).
 - **A hook call.** Claude Code runs `run.sh <hook>`, which runs `lighthouse hook <hook>`. `internal/hook` reads the stand of the component from the levels (`internal/levels`), skips an
   `off` hook, writes a `log` hook's verdict to `internal/levellog` (`Entries`, `ParseMoment` read
   it back) and turns the verdict into an exit code: 0 passes, 2 blocks, 3 is `COULD NOT CHECK`, which `run.sh` turns into a block for
@@ -215,7 +217,7 @@ of shell, so one chain works on GitHub and GitLab and the scripts can be tested.
   `internal/forge` (GitHub over REST, GitLab, contract in `internal/forge/forgesuite`, fakes in
   `internal/forge/forgetest` and `internal/forge/gitlabtest`). With `[forge] status = "labels"` (see [labelstatus](../woordenlijst.md)) the four board methods of `forge.Forge` read and write one status label per issue instead of a board (`internal/repoconfig` `Labels.StatusEdit` computes the edit, `internal/config` holds `forge.status` and the `labels.status_*` keys), and a `[forge.board]` table beside it is a config error. `internal/boardstart` moves the board status, `internal/issuestate`
   holds the status model, `internal/protocol` renders the `🤖` comments (among them `🤖 Afgehandeld`, `RenderHandled`: a Returned settled by a human without a label), `internal/postartefact`
-  posts a spec or plan, `internal/unblock` releases waiting issues after a close. `forge.Forge` has `ChangeFiles` and `RefChecks` for `lighthouse red-cause` (`product.md`). `forge.Forge.RerunJob` runs one failed job of a PR again, only while the head is still the given SHA (`ErrHeadMoved` otherwise); the tick calls it for the `ci-rerun` decision point ([dispatcher.md](dispatcher.md)). **Forge calls through a gate.** `forge.Gate` (`internal/forge/gate.go`) caps the calls in flight per repo and over all repos, and gives each call its own timeout that starts only once the call has its slot and also covers reading the body; `forge.Parallel` (`internal/forge/parallel.go`) runs the per-item `blocked_by` and PR reads of a board in parallel. `lighthouse serve` gives each repo its own client through the gate; a tick and `lighthouse forge` keep one client with the 30 s timeout. `internal/forge/gate_test.go:TestGateCapsPerRepoAndShared`.
+  posts a spec or plan, `internal/unblock` releases waiting issues after a close. `forge.Forge` has `ChangeFiles` and `RefChecks` for `lighthouse red-cause` (`product.md`). `forge.Forge.RerunJob` runs one failed job of a PR again, only while the head is still the given SHA (`ErrHeadMoved` otherwise); the tick calls it for the `ci-rerun` decision point ([dispatcher.md](dispatcher.md)). `forge.Forge.ListOpenPRs` lists the open PRs of a repo with their author (GitHub and GitLab alike); the tick reads it for the `merge-auto` decision point (#813, [dispatcher.md](dispatcher.md)). **Forge calls through a gate.** `forge.Gate` (`internal/forge/gate.go`) caps the calls in flight per repo and over all repos, and gives each call its own timeout that starts only once the call has its slot and also covers reading the body; `forge.Parallel` (`internal/forge/parallel.go`) runs the per-item `blocked_by` and PR reads of a board in parallel. `lighthouse serve` gives each repo its own client through the gate; a tick and `lighthouse forge` keep one client with the 30 s timeout. `internal/forge/gate_test.go:TestGateCapsPerRepoAndShared`.
 - **Work files.** A spec or plan is a work file that git ignores. `post-artefact <nr> <file>`
   posts it as a version chain without a commit, and `post-artefact fetch` writes it back from the
   chain of the issue (newest complete version, trusted authors only). A skipped author is named
@@ -255,7 +257,7 @@ of shell, so one chain works on GitHub and GitLab and the scripts can be tested.
 - Every file that reads a git path imports `internal/gitpath`, `internal/gitpath/guard_test.go:TestEveryGitPathReadUsesGitpath`.
 - `ParseArtefactMeta` keeps unknown metadata keys in `Extra` in line order, also past a renamed legacy key, `internal/protocol/artefact_extra_order_test.go:TestParseArtefactMetaKeepsExtraOrder`.
 - `ArtefactVersionByHash` finds the highest complete version of a spec or plan chain by its hash, also an older one that `CurrentArtefact` no longer returns; the realized judge reads the text a finding was decided on through it, `internal/protocol/artefact_test.go:TestArtefactVersionByHash`.
-- The forge clients keep one contract, GitHub and GitLab alike, `internal/forge/github_contract_test.go` and `internal/forge/gitlab_contract_test.go`. Label events (#852) are the exception: `forge.LabelEventer` (`internal/forge/labelevents.go`) lists the labelings and unlabelings of an issue with their times, only `(*GitHub).LabelEvents` implements it (a paged GraphQL `timelineItems` query), and it sits beside `forge.Forge`, so GitLab and the contract suite stay as they are.
+- The forge clients keep one contract, GitHub and GitLab alike, `internal/forge/github_contract_test.go` and `internal/forge/gitlab_contract_test.go`. Label events (#852) are the exception: `forge.LabelEventer` (`internal/forge/labelevents.go`) lists the labelings and unlabelings of an issue with their times, only `(*GitHub).LabelEvents` implements it (a paged GraphQL `timelineItems` query), and it sits beside `forge.Forge`, so GitLab and the contract suite stay as they are. `forge.SearchLinker` (`internal/forge/searchlink.go`, #1214) is the same kind of optional interface: `(*GitHub).SearchURL` and `(*GitLab).SearchURL` give the issue-search URL of the web host with a `{q}` placeholder (`""` when the host is unknown), `guarded` delegates it, and `lighthouse serve` puts it in the Priorities response as `search_url`; the contract suites stay as they are, `internal/forge/searchlink_test.go`.
 - Only a comment of an author that `dispatch.Trust` accepts counts in a spec or plan chain, in `fetch`, the dispatcher and the pusher alike, `internal/postartefact/fetch_test.go:TestFetchWithoutTrustFailsClosed`.
 - A work file is never read from the worktree by the pusher; its intent review gets the issue chain and the branch commit only,
   `internal/pusher/intent_test.go:TestIntentDocsNeverReadsWorktreeFile`.
@@ -265,8 +267,8 @@ of shell, so one chain works on GitHub and GitLab and the scripts can be tested.
 - `architecture affected` exits 1 for an untouched area, and 3 when it cannot measure, `internal/architecture/affected_test.go:TestAffectedUntouchedExits1` and `internal/cli/architecture_test.go:TestAffectedEmptyDiffExits3`.
 - `pack/core` names no worktree folder of one repo; skills resolve the root at runtime with `lighthouse config worktree.root`, not through an `init` placeholder, because `init --upgrade` would rewrite every skill whenever `[worktree] root` changes, `internal/packcontract/worktreeroot_test.go:TestPackHardcodesNoWorktreeFolder` and `internal/packcontract/worktreeroot_test.go:TestWorktreePathSkillsResolveTheRoot`.
 - commit-test-gate (unless `on = "pr"`) tests a commit after it lands, from the HEAD recorded before it; red asks for a new fix commit,
-  `internal/commitgate/prepost_test.go:TestPostRunsTheMovedRoots` and
-  `internal/commitgate/gate_test.go:TestRedRunInPostSaysFixInANewCommit`.
+  `internal/commitgate/prepost_test.go:TestPostRunsTheMovedRoots` and `internal/commitgate/gate_test.go:TestRedRunInPostSaysFixInANewCommit`.
+- commit-test-gate records every gate run (green, red or skipped) in the table `test_gate_runs` of `lighthouse.db` through a recorder in `internal/hooks` (`gate_history.go`), for the test part of `coconut-audit` (#1344, [product.md](product.md)); a run that ends in `COULD NOT CHECK` is not recorded, and a failing write never changes the gate verdict, `internal/hooks/gate_history_test.go:TestCommitTestGateRecordsIntoTheDatabase`.
 - code-language-check's model layer judges only layer-1 doubts and only adds findings; a failed chain warns instead of blocking,
   `internal/codelang/report_test.go:TestFailedChainNotice`.
 - close-issue removes a branch only at audit verdict `cleanup: yes`; a failed PR lookup, no merged PR or the session's own cwd gives
@@ -338,12 +340,10 @@ of shell, so one chain works on GitHub and GitLab and the scripts can be tested.
   in, and without a table or row nothing changes, `internal/packcontract/mapplanned_test.go:TestMapPlannedSkillNamesNoLabelOrPath` and
   `internal/packcontract/placefields_test.go:TestSkillsNameNoFieldOfTheDocument`.
 - A `TokenError` after a failed credential fallback on GitHub also names `gh auth login`, `internal/forge/token_test.go:TestTokenErrorGitHubFallbackNamesGhLogin`.
-- `lighthouse forge advisory create` never falls back to an ordinary issue: denied or unavailable it exits non-zero and prints no ID, so
-  a finding of a public repo stays in the chat, `internal/cli/forgecmd_write_test.go:TestAdvisoryCreateDeniedFailsWithoutOutput`.
+- `lighthouse forge advisory create` never falls back to an ordinary issue: denied or unavailable it exits non-zero and prints no ID, so a finding of a public repo stays in the chat, `internal/cli/forgecmd_write_test.go:TestAdvisoryCreateDeniedFailsWithoutOutput`.
 - A roborev record that cannot be written is a warning, never an error of `roborev-gate record`; a branch without `issue-<nr>-` writes none, and the record gives no `review_runs` row, `internal/roborev/record_test.go:TestRecordReviewRecordFailureIsWarning`, `internal/roborev/reviewrecord_test.go:TestNoTrajectoryNoRecord` and `internal/review/index_test.go:TestIndexRoborevNoReviewRun`.
 - The heading `transcript_none` in `pack/core/headings.toml` is the line a 🤖 Teruggegeven carries when a run on a node has no transcript link; `internal/protocol/render.go` writes it (no test yet). The heading `decision_question_question` in `pack/core/headings.toml` is the question of the `question` decision point; `internal/protocol/question.go` (`AgentAnswerPrompt`) renders the resume prompt after the agent adopted the recommended options, `internal/protocol/question_test.go:TestAgentAnswerPromptNamesTheDecision`. The heading `decision_question_resume` is the question of the `resume` decision point. The heading `decision_question_permission` is the question of the `permission` decision point (#1082). The heading `decision_question_design` is the question of the `design` decision point (#1080); `triage_design_headless` and `triage_design_advice` are the lines of the triage comment at gate 4c.
-- No PR body crashes `prbody`, and a `Closes #N` line is found in any text around it (fuzz in CI, see [meta](meta.md)),
-  `internal/prbody/fuzz_test.go:FuzzCheckBody`, `FuzzClosesTargetsFindsEmbedded`.
+- No PR body crashes `prbody`, and a `Closes #N` line is found in any text around it (fuzz in CI, see [meta](meta.md)), `internal/prbody/fuzz_test.go:FuzzCheckBody`, `FuzzClosesTargetsFindsEmbedded`.
 
 ## Where to start reading
 

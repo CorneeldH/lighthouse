@@ -228,7 +228,7 @@ func checkBlock(d *Doc, want string, limit int) []finding {
 		}
 	}
 	if len(d.Lines) > limit {
-		out = append(out, finding{d.Path, 1, fmt.Sprintf("doc has %d lines, the limit is %d", len(d.Lines), limit)})
+		out = append(out, finding{d.Path, 1, fmt.Sprintf("doc has %d lines, the limit is %d: shorten the doc or split it by topic (see docs/levende-docs.md)", len(d.Lines), limit)})
 	}
 	return out
 }

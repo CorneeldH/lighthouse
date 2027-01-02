@@ -33,6 +33,10 @@ type Created struct {
 	ExcludeLines []string `toml:"exclude_lines"`
 	// LocalFiles are the files a local install wrote that are not in the manifest.
 	LocalFiles []string `toml:"local_files"`
+	// OtelBlocks maps "<repo-relative path>#<NAME>" (or "user:settings.json#<NAME>" for the user
+	// settings) to otelenv.Fingerprint of the value init wrote there. Read decodes the [otel_blocks] table
+	// like any other field, so md.Undecoded() stays empty for it.
+	OtelBlocks map[string]string `toml:"otel_blocks"`
 }
 
 // Read loads the file under root. A missing file is found=false with a nil error;
@@ -80,18 +84,22 @@ func Encode(c Created) []byte {
 		fmt.Fprintf(&b, "settings_language = %s\n", quote(c.SettingsLanguage))
 	}
 	b.WriteString(encodeSeeds(c.Seeds))
+	b.WriteString(encodeTable("otel_blocks", c.OtelBlocks))
 	return []byte(b.String())
 }
 
 // encodeSeeds renders the [seeds] table, paths in sorted order; "" without seeds.
-func encodeSeeds(seeds map[string]string) string {
-	if len(seeds) == 0 {
+func encodeSeeds(seeds map[string]string) string { return encodeTable("seeds", seeds) }
+
+// encodeTable renders a string table with sorted keys; "" when it is empty.
+func encodeTable(name string, m map[string]string) string {
+	if len(m) == 0 {
 		return ""
 	}
 	var b strings.Builder
-	b.WriteString("\n[seeds]\n")
-	for _, k := range slices.Sorted(maps.Keys(seeds)) {
-		fmt.Fprintf(&b, "%s = %s\n", quote(k), quote(seeds[k]))
+	fmt.Fprintf(&b, "\n[%s]\n", name)
+	for _, k := range slices.Sorted(maps.Keys(m)) {
+		fmt.Fprintf(&b, "%s = %s\n", quote(k), quote(m[k]))
 	}
 	return b.String()
 }
@@ -118,6 +126,7 @@ func (c Created) Merge(add Created) Created {
 		Seeds:            mergeSeeds(c.Seeds, add.Seeds),
 		ExcludeLines:     union(c.ExcludeLines, add.ExcludeLines),
 		LocalFiles:       union(c.LocalFiles, add.LocalFiles),
+		OtelBlocks:       mergeSeeds(c.OtelBlocks, add.OtelBlocks),
 	}
 	if add.SettingsLanguage != "" {
 		out.SettingsLanguage = add.SettingsLanguage
@@ -125,11 +134,18 @@ func (c Created) Merge(add Created) Created {
 	return out
 }
 
+// ReplaceOtelBlocks returns c with OtelBlocks set to m as a whole. Unlike Merge, which only
+// grows, it lets `init --upgrade` drop a record whose block is gone.
+func (c Created) ReplaceOtelBlocks(m map[string]string) Created {
+	c.OtelBlocks = maps.Clone(m)
+	return c
+}
+
 // Empty reports whether no field is filled.
 func (c Created) Empty() bool {
 	return len(c.Files) == 0 && len(c.Gitattributes) == 0 && len(c.Gitignore) == 0 &&
 		len(c.SettingsKeys) == 0 && c.SettingsLanguage == "" && len(c.Seeds) == 0 &&
-		len(c.ExcludeLines) == 0 && len(c.LocalFiles) == 0
+		len(c.ExcludeLines) == 0 && len(c.LocalFiles) == 0 && len(c.OtelBlocks) == 0
 }
 
 func union(a, b []string) []string {

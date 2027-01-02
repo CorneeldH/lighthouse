@@ -83,6 +83,17 @@ func effectiveDeciders(s decision.Settings, cfg hostconfig.Dispatch, report io.W
 	return out
 }
 
+// autoDeciders is the merge-auto decider of every kind in s; none when the point has a fault.
+func autoDeciders(s decision.Settings) map[decision.PRKind]decision.DeciderKind {
+	out := map[decision.PRKind]decision.DeciderKind{}
+	for kind := range s.MergeAuto {
+		if d, err := decision.EffectiveKind(s, kind); err == nil {
+			out[kind] = d
+		}
+	}
+	return out
+}
+
 // named reports whether s sets point, validly or with a fault.
 func named(s decision.Settings, point string) bool {
 	_, set := s.Deciders[point]
@@ -102,5 +113,6 @@ func (e tickEnv) withDecisions(ctx context.Context, cfg hostconfig.Dispatch, rep
 		return
 	}
 	in.Deciders = effectiveDeciders(s, cfg, report, repo.Slug)
+	in.AutoDeciders = autoDeciders(s)
 	in.AdoptKinds = s.AdoptKinds
 }

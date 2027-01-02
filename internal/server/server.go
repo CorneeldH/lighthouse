@@ -9,6 +9,7 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/danielgtaylor/huma/v2/adapters/humago"
 
+	"github.com/CorneeldH/lighthouse/internal/backlogjudge"
 	"github.com/CorneeldH/lighthouse/internal/brakefaults"
 	"github.com/CorneeldH/lighthouse/internal/dispatch"
 	"github.com/CorneeldH/lighthouse/internal/forge"
@@ -84,6 +85,13 @@ type Deps struct {
 	// AnswerRole is the role of the token checked at the start of serve, which /api/inbox
 	// reports; nil leaves it out of the body (answering off).
 	AnswerRole func(context.Context) InboxRole
+	// BacklogSuggestions reads the last backlog judgment of repo, filtered against the cached
+	// planning; ErrUnknownRepo or ErrNoPlanning refuses it. nil, or a nil BacklogJudge, leaves the
+	// backlog endpoints out.
+	BacklogSuggestions func(ctx context.Context, repo string) (backlogjudge.Report, error)
+	// BacklogJudge claims the judgment slot of repo and starts the judgment in the background;
+	// backlogjudge.ErrBusy, ErrUnknownRepo or the database error of the claim refuses it.
+	BacklogJudge func(ctx context.Context, repo string) error
 }
 
 // New returns the handler: the JSON API under /api/ and site as SPA elsewhere, behind the Host check.
@@ -135,6 +143,7 @@ func New(site fs.FS, d Deps) http.Handler {
 	if d.Settings != nil {
 		registerSettings(api, d.Settings)
 	}
+	registerBacklog(api, d.BacklogSuggestions, d.BacklogJudge)
 	registerHub(api, d)
 
 	if d.Node != nil {

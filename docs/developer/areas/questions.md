@@ -1,5 +1,7 @@
 # Area: questions
 
+*Kolom: intent*
+
 ## Crux
 
 Meten hoe vaak de aanbevolen keuze van een vraag wint, per soort vraag, en per soort vastleggen wie

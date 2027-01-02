@@ -749,6 +749,10 @@ en = "Guiding policy"
 nl = "Bewust niet"
 en = "Deliberately not"
 
+[column]
+nl = "Kolom"
+en = "Column"
+
 # Strategy document
 [strategy_diagnosis]
 nl = "Diagnose"
@@ -761,6 +765,10 @@ en = "For whom"
 [strategy_roadmap]
 nl = "Roadmap"
 en = "Roadmap"
+
+[strategy_open]
+nl = "Bewust open"
+en = "Deliberately open"
 
 # Tenets document
 [tenet_over]
@@ -973,6 +981,14 @@ en = "May the pusher push this change to `.github/workflows/`?"
 [decision_question_workflow_merge]
 nl = "Mag de pusher deze PR mergen, ook al wijzigt hij `.github/workflows/`?"
 en = "May the pusher merge this PR, even though it changes `.github/workflows/`?"
+
+[decision_question_merge]
+nl = "Mag deze PR naar main?"
+en = "May this PR go to main?"
+
+[decision_question_merge_auto]
+nl = "Mag deze PR naar main?"
+en = "May this PR go to main?"
 
 [decision_question_decisions_change]
 nl = "Mag deze PR de instelling `[decisions]` wijzigen?"

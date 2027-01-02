@@ -102,7 +102,7 @@ func orderNames(git orderGit, paths []string, from, to string) ([]string, bool) 
 	return files, true
 }
 
-// withOrder sets OrderTouch, OrderBehind or OrderUnknown on every measurable PR of in when the repo
+// withOrder sets OrderTouch, OrderBehind or OrderUnknown on every measurable PR of in (prLists) when the repo
 // sets [merge] ordered_paths: one PR on one head is measured once per tick. An unreadable
 // [merge] ordered_paths, a failed fetch of the default branch or a failed git call is one
 // COULD NOT CHECK line on report, and the PR is not merged this tick.
@@ -126,10 +126,7 @@ func (e tickEnv) withOrder(ctx context.Context, repo repoconfig.Repo, in *dispat
 			prs[i].OrderTouch, prs[i].OrderBehind, prs[i].OrderUnknown = m.touch, m.behind, m.why != ""
 		}
 	}
-	for i := range in.Snapshot.Items {
-		measure(in.Snapshot.Items[i].PRs)
-	}
-	for _, prs := range in.Snapshot.ScheduledPRs {
+	for _, prs := range prLists(&in.Snapshot) {
 		measure(prs)
 	}
 }

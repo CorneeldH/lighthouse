@@ -65,6 +65,22 @@
  },
  {
   "args": [
+   "paths.taste_strategy"
+  ],
+  "rc": 0,
+  "stdout": "ts\n",
+  "stderr": ""
+ },
+ {
+  "args": [
+   "paths.context_strategy"
+  ],
+  "rc": 0,
+  "stdout": "cs\n",
+  "stderr": ""
+ },
+ {
+  "args": [
    "paths.labels"
   ],
   "rc": 0,
@@ -749,6 +765,22 @@
   ],
   "rc": 0,
   "stdout": "db/migrations\ndb/seeds\n",
+  "stderr": ""
+ },
+ {
+  "args": [
+   "policy.source"
+  ],
+  "rc": 0,
+  "stdout": "github:acme/policy\n",
+  "stderr": ""
+ },
+ {
+  "args": [
+   "policy.ref"
+  ],
+  "rc": 0,
+  "stdout": "0123456789abcdef0123456789abcdef01234567\n",
   "stderr": ""
  }
 ]

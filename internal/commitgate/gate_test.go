@@ -3,6 +3,7 @@ package commitgate
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -857,5 +858,68 @@ func TestRemovedSwapKeyWithInvalidHostDoesNotPanic(t *testing.T) {
 	h, _ := runWithMem(t, "gate_slots = 0\ngate_min_swap_free_gb = 4\n", 8*gibKB)
 	if n := countNote(h.g, removedSwapNote); n != 0 {
 		t.Errorf("notice count = %d, want 0", n)
+	}
+}
+
+type recorded struct {
+	repo, mode string
+	red        bool
+}
+
+func recordInto(calls *[]recorded) RunRecorder {
+	return func(repo, mode string, red bool) { *calls = append(*calls, recorded{repo, mode, red}) }
+}
+
+func TestVerdictRecordsRedOnly(t *testing.T) {
+	cases := []struct {
+		name  string
+		reply runReply
+		gate  string
+		want  []recorded
+	}{
+		{"green", runReply{0, "green\n", nil}, testGate, []recorded{{"", "pre", false}}},
+		{"red", runReply{1, "FAILED x\n", nil}, testGate, []recorded{{"", "pre", true}}},
+		{"timeout", runReply{124, "slow\n", nil}, testGate, nil},
+		{"not found", runReply{127, "no uv\n", nil}, testGate, nil},
+		{"signal", runReply{137, "", nil}, testGate, nil},
+		{"unchecked", runReply{5, "none\n", nil}, testGate + "unchecked_exit_codes = [5]\n", nil},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newHarness(t, "pre", tc.gate, "").reply(tc.reply)
+			var calls []recorded
+			h.g.Record = recordInto(&calls)
+			h.g.RunRoots(h.rootRow(), "PreToolUse")
+			for i := range tc.want {
+				tc.want[i].repo = h.root
+			}
+			if !reflect.DeepEqual(calls, tc.want) {
+				t.Errorf("recorded %v, want %v", calls, tc.want)
+			}
+		})
+	}
+}
+
+func TestPrModeRecordsNothing(t *testing.T) {
+	h := newHarness(t, "pr", testGate, "").reply(runReply{1, "FAILED x\n", nil})
+	var calls []recorded
+	h.g.Record = recordInto(&calls)
+	h.g.RunRoots(h.rootRow(), "PreToolUse")
+	if len(calls) != 0 {
+		t.Errorf("pr mode recorded %v", calls)
+	}
+}
+
+func TestRecorderFailureDoesNotChangeVerdict(t *testing.T) {
+	for _, reply := range []runReply{{0, "green\n", nil}, {1, "FAILED x\n", nil}} {
+		plain := newHarness(t, "post", testGate, "").reply(reply)
+		want := fmt.Sprintf("%+v", plain.g.RunRoots(plain.rootRow(), "PostToolUse"))
+		want = strings.ReplaceAll(want, plain.dir, "DIR")
+		h := newHarness(t, "post", testGate, "").reply(reply)
+		h.g.Record = func(string, string, bool) { panic("recorder broke") }
+		got := strings.ReplaceAll(fmt.Sprintf("%+v", h.g.RunRoots(h.rootRow(), "PostToolUse")), h.dir, "DIR")
+		if got != want {
+			t.Errorf("exit %d: result %s with a panicking recorder, want %s", reply.code, got, want)
+		}
 	}
 }

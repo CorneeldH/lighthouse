@@ -11,8 +11,8 @@ import (
 
 const (
 	// KindDecisionQuestion posts the Question of Decision.Point about PR on HeadSHA (need: do, no
-	// session): decisions-change, or ci-rerun about Job. It closes run RunID as question, with
-	// ReasonArg (decisionsArg, ciRerunArg) as its reason and
+	// session): decisions-change, merge, or ci-rerun about Job. It closes run RunID as question, with
+	// ReasonArg (askArg, ciRerunArg) as its reason and
 	// Decision (the asked record, with the session of the run) on its row. End ends the claude of a
 	// session run, as for any question close.
 	KindDecisionQuestion Kind = "decision_question"
@@ -33,6 +33,15 @@ func decisionsArg(pr int, head string) string {
 	return "decisions:" + strconv.Itoa(pr) + ":" + head
 }
 
+// askArg is the close reason of a run that asked the Question of point about PR pr on head:
+// decisionsArg for decisions-change, else the point's own.
+func askArg(point string, pr int, head string) string {
+	if point == decision.PointDecisionsChange {
+		return decisionsArg(pr, head)
+	}
+	return "ask-" + point + ":" + strconv.Itoa(pr) + ":" + head
+}
+
 // isDecisionRow reports whether row is a processless decision row: opened on a human yes, it
 // owns the PR of its branch until it merges, but runs no process.
 func isDecisionRow(row runs.Row) bool { return row.Command == cmdDecision }
@@ -42,25 +51,27 @@ func isDecisionRow(row runs.Row) bool { return row.Command == cmdDecision }
 // fix-pr start that replaces it.
 func processless(row runs.Row) bool { return isPush(row) || isDecisionRow(row) }
 
-// decided reports whether a human said yes to decisions-change for pr on its head: a row of
-// that decision key exists whose record answers yes.
-func (c runCtx) decided(pr forge.PR) bool {
-	key := decision.Key(decision.PointDecisionsChange, decision.ObjectPR(pr.Number, pr.HeadSHA))
+// decided reports whether a human said yes to point for pr on its head: a row of that decision
+// key exists whose record answers yes. A head that moved has no such row: a new decision.
+func (c runCtx) decided(point string, pr forge.PR) bool {
+	key := decision.Key(point, decision.ObjectPR(pr.Number, pr.HeadSHA))
 	return slices.ContainsFunc(c.history, func(r runs.Row) bool {
 		d, ok := decision.ParseRecord(r.Decision)
-		return r.TriggerKey == key && ok && d.Point == decision.PointDecisionsChange && d.Answer == decision.AnswerYes
+		return r.TriggerKey == key && ok && d.Point == point && d.Answer == decision.AnswerYes
 	})
 }
 
-// mergeGate is what the widening of [decisions] does to the merge of a PR this tick.
+// mergeGate is what a decision point does to the merge of a PR this tick: the widening of
+// [decisions] (decisions-change, wideningGate) or the decider of merge (mergeDeciderGate).
 type mergeGate int
 
 const (
-	// gateOpen lets the merge go on: the PR does not widen, or a human said yes on its head.
+	// gateOpen lets the merge go on: the point does not apply, or a human said yes on its head.
 	gateOpen mergeGate = iota
-	// gateHold holds the merge this tick without a Question: the tick could not measure it.
+	// gateHold holds the merge this tick without a Question: the tick could not measure the widening,
+	// or could not read [decisions].
 	gateHold
-	// gateAsk holds the merge on the decisions-change Question.
+	// gateAsk holds the merge on the Question of the point: decisions-change or merge.
 	gateAsk
 )
 
@@ -68,7 +79,7 @@ const (
 // hold while its widening is unknown and ask while it widens [decisions].
 func (c runCtx) wideningGate(pr forge.PR) mergeGate {
 	switch {
-	case !pr.WidensDecisions && !pr.WideningUnknown || c.decided(pr):
+	case !pr.WidensDecisions && !pr.WideningUnknown || c.decided(decision.PointDecisionsChange, pr):
 		return gateOpen
 	case pr.WideningUnknown:
 		return gateHold
@@ -81,10 +92,28 @@ func (c runCtx) wideningGate(pr forge.PR) mergeGate {
 // answer never resumes one). The row's record keeps the session of the run, for the fix-pr run
 // of a no.
 func (c runCtx) decisionsWait(pr forge.PR) (Action, bool, *fixPRStart) {
+	return c.askPoint(decision.PointDecisionsChange, pr)
+}
+
+// mergeDeciderGate is the gate of the decision point merge for pr: a repo whose [decisions] cannot
+// be read holds every merge (no point acts); a point whose decider is not human keeps its rule,
+// and so does one a human said yes to on this head.
+func (c runCtx) mergeDeciderGate(pr forge.PR) mergeGate {
+	switch {
+	case c.decisionsDown:
+		return gateHold
+	case c.deciders[decision.PointMerge] != decision.KindHuman || c.decided(decision.PointMerge, pr):
+		return gateOpen
+	}
+	return gateAsk
+}
+
+// askPoint closes the run on the Question of point about pr on its head, which carries no session.
+func (c runCtx) askPoint(point string, pr forge.PR) (Action, bool, *fixPRStart) {
 	a := c.closed(runs.Question)
-	a.Kind, a.ReasonArg = KindDecisionQuestion, decisionsArg(pr.Number, pr.HeadSHA)
+	a.Kind, a.ReasonArg = KindDecisionQuestion, askArg(point, pr.Number, pr.HeadSHA)
 	a.PR, a.HeadSHA, a.PRURL = pr.Number, pr.HeadSHA, pr.URL
-	a.Decision = &decision.Decision{Point: decision.PointDecisionsChange,
+	a.Decision = &decision.Decision{Point: point,
 		Object: decision.ObjectPR(pr.Number, pr.HeadSHA), Decider: decision.KindHuman, Session: c.row.SessionID}
 	return a, true, nil
 }

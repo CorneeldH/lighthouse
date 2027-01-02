@@ -490,3 +490,50 @@ func TestQuestionScoreLabels(t *testing.T) {
 		}
 	}
 }
+
+// agentsviewScore is a CODE score of name on session sid of o/r.
+func agentsviewScore(name, sourceID, dim, label string, v *float64, sid int64) ScoreRecord {
+	return ScoreRecord{
+		Origin: Origin{Source: "test", SourceID: sourceID, RecordedAt: t0},
+		Repo:   "o/r", Name: name, Dimension: dim, Label: label, Value: v,
+		SubjectKind: SubjectSession, SubjectID: strconv.FormatInt(sid, 10), Annotator: AnnotatorCode,
+	}
+}
+
+// Turns red when the agentsview migration drops a name, a grade label or the session subject.
+func TestAgentsviewScoreConfigs(t *testing.T) {
+	ctx := context.Background()
+	db := openDB(t)
+	sid, _, err := RecordSession(ctx, db, session("s1"))
+	if err != nil {
+		t.Fatalf("RecordSession: %v", err)
+	}
+	n := 0
+	rec := func(name, dim, label string, v *float64) error {
+		n++
+		return RecordScore(ctx, db, agentsviewScore(name, "av-"+strconv.Itoa(n), dim, label, v, sid))
+	}
+	for _, c := range []struct {
+		desc string
+		err  error
+		ok   bool
+	}{
+		{"grade B", rec("agentsview.health_grade", "", "B", nil), true},
+		{"grade E", rec("agentsview.health_grade", "", "E", nil), false},
+		{"friction without dimension", rec("agentsview.friction", "", "", f64(3)), false},
+		{"friction 3", rec("agentsview.friction", "tool_failure", "", f64(3)), true},
+		{"friction 1.5", rec("agentsview.friction", "tool_failure", "", f64(1.5)), false},
+		{"friction -1", rec("agentsview.friction", "tool_failure", "", f64(-1)), false},
+	} {
+		if (c.err == nil) != c.ok {
+			t.Errorf("%s: err = %v, want ok=%v", c.desc, c.err, c.ok)
+		}
+	}
+	again := agentsviewScore("agentsview.friction", "av-4", "tool_failure", "", f64(3), sid)
+	if err := RecordScore(ctx, db, again); err != nil {
+		t.Errorf("repeat: %v", err)
+	}
+	if got := scoreCount(t, db); got != 2 {
+		t.Errorf("scores = %d, want 2", got)
+	}
+}

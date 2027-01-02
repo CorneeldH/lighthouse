@@ -129,6 +129,52 @@ A fix that cannot wait for the next weekly release ships alone:
 5. If another rc is in its soak for the next line, the fix goes there by the same road: a
    cherry-pick PR to that branch.
 
+## A security fix
+
+A vulnerability ships as an urgent fix when it is in the binary (reachable according to
+`govulncheck`) or in files that `lighthouse init` installs, and it is high or critical, is being
+exploited, leaks secrets or runs code. Every other vulnerability is a plain `fixed` fix and ships
+with the next weekly release, after seven days on the dev channel. A `security` fragment type
+follows with #1307; until then the fragment is `fixed`. Only the latest release gets fixes.
+
+1. **Report comes in.** Through *Security → Report a vulnerability* on GitHub, or by e-mail as
+   `SECURITY.md` says. Answer within seven days.
+2. **Assess and classify.** Run `govulncheck ./...` to see whether the code is reachable, and
+   apply the rule above. The outcome is urgent or not, plus a severity:
+   `critical`, `high`, `medium` or `low`.
+3. **Draft advisory.** `lighthouse forge advisory create --title <T> --body-file <F> --severity <critical|high|medium|low>`
+   prints the id and the URL. The token needs the right to manage security advisories; the command
+   never falls back to an issue. Alternative: the button *New draft security advisory*.
+4. **Prepare in private.** On the advisory page use *Start a temporary private fork* (or
+   `gh api -X POST repos/{owner}/{repo}/security-advisories/<GHSA-id>/forks`). The fork runs no
+   Actions, so run `[test_gate] command` from `lighthouse.toml`, `lighthouse imports check` and
+   `govulncheck ./...` locally before the merge, and say so in the PR.
+5. **Merge.** Merge the PR from the private fork into `main` with a `fixed` fragment (see
+   [Changelog fragments](#changelog-fragments)). Check first with
+   `gh api repos/{owner}/{repo}/rulesets` that the rules of `main` allow that merge.
+   Word the fragment and the PR without disclosing the vulnerability until the advisory is
+   published. A fix that is not urgent skips steps 6 and 7: it goes out with the next weekly
+   release, the advisory stays a draft until then, and you continue at step 8 after that release.
+6. **Urgent: patch.** Open a cherry-pick PR to `release/v0.JJWW` of the latest release, as in
+   [A critical fix](#a-critical-fix), step 2, with the fragment. After that merge the train
+   opens the patch release PR with no seven days of waiting, on its hourly run. The dispatch
+   brings it forward:
+   `gh workflow run release-train.yml -f action=reconcile -f branch=release/v0.JJWW`. It opens the
+   PR only when the branch has a commit the last release tag lacks and a fragment of a releasable
+   type that no release shipped yet.
+7. **Urgent: release.** Merge the patch release PR `chore(release): v0.JJWW.PATCH` on
+   `release/v0.JJWW`. The train then tags and builds on its next run; to start it at once, dispatch
+   `gh workflow run release-train.yml -f action=release -f branch=release/v0.JJWW`.
+8. **Publish the advisory.** After the release, use the button *Publish advisory*, or
+   `gh api -X PATCH repos/{owner}/{repo}/security-advisories/<GHSA-id> -f state=published`. Name
+   the patched version.
+
+Without a `release/v0.JJWW` branch for the latest release, step 6 cannot run: the fix travels
+through `main` with the next release, and the advisory stays a draft until that release is
+published. The maintainer may then cut a branch from the latest tag by hand; the hourly run and
+the dispatch find any `release/v0.JJWW` branch on origin. `split` is not for this: it cuts a new
+line. Never create a `v0.JJWW.PATCH` tag by hand.
+
 ## The macOS gate
 
 A PR to `release/*` runs `macos.yml` (one job on `macos-latest`: the platform-sensitive Go tests of

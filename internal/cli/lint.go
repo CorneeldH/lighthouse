@@ -38,10 +38,11 @@ type lintOutcome struct {
 // root and the vuln-scan CI files, and prints nothing.
 func lintGather(root string, langs []lintcheck.Lang, dirs []string, forgeKind string) lintOutcome { // lighthouse: allow-language
 	checkers := map[lintcheck.Lang]lintcheck.Checker{ // lighthouse: allow-language
-		"python": lintcheck.PythonChecker{},
-		"go":     lintcheck.GoChecker{},
-		"shell":  lintcheck.ShellChecker{},
-		"node":   lintcheck.NodeChecker{},
+		"python":     lintcheck.PythonChecker{},
+		"go":         lintcheck.GoChecker{},
+		"shell":      lintcheck.ShellChecker{},
+		"node":       lintcheck.NodeChecker{},
+		"powershell": lintcheck.PowershellChecker{},
 	}
 	env := lintcheck.Env{Root: root, ForgeKind: forgeKind}
 	var o lintOutcome
@@ -187,7 +188,7 @@ func newLintCommand() *cobra.Command {
 	var selected, dirs []string
 	var asJSON bool
 	check := &cobra.Command{
-		Use:     "check [--lang python|go|node|shell]... [--dir PATH]...",
+		Use:     "check [--lang python|go|node|shell|powershell]... [--dir PATH]...",
 		Short:   "Check that the linter of each installed language is pinned, configured and run in CI",
 		Long:    "Exit: 0 every linter is wired | 1 a linter is not wired | 3 COULD NOT CHECK (a usage error and a flag error included).",
 		Example: "  lighthouse lint check --lang go",
@@ -201,7 +202,7 @@ func newLintCommand() *cobra.Command {
 			return runLintCheck(cmd, selected, dirs, asJSON)
 		},
 	}
-	check.Flags().StringArrayVar(&selected, "lang", nil, "language to check: python, go, node or shell (default: the packs of the manifest)")
+	check.Flags().StringArrayVar(&selected, "lang", nil, "language to check: python, go, node, shell or powershell (default: the packs of the manifest)")
 	check.Flags().StringArrayVar(&dirs, "dir", nil, "Node root to check (repo-relative; default: every Node root of the repository)")
 	addCheckJSONFlag(check, &asJSON)
 	check.SetFlagErrorFunc(func(cmd *cobra.Command, err error) error { return lintUncheckedJSON(cmd, err, asJSON) })
@@ -227,10 +228,10 @@ func lintLangs(selected []string) ([]lintcheck.Lang, error) { // lighthouse: all
 	var langs []lintcheck.Lang // lighthouse: allow-language
 	for _, l := range selected {
 		switch l {
-		case "python", "go", "node", "shell":
+		case "python", "go", "node", "shell", "powershell":
 			langs = append(langs, lintcheck.Lang(l))
 		default:
-			return nil, fmt.Errorf("unknown --lang %q: use python, go, node or shell", l)
+			return nil, fmt.Errorf("unknown --lang %q: use python, go, node, shell or powershell", l)
 		}
 	}
 	return langs, nil

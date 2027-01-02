@@ -24,6 +24,7 @@ import (
 	"github.com/BurntSushi/toml"
 
 	"github.com/CorneeldH/lighthouse/internal/gitpath"
+	"github.com/CorneeldH/lighthouse/internal/policy"
 )
 
 // Error is a configuration error: the text names the file and the key, and the CLI exits 2.
@@ -105,11 +106,15 @@ var schema = []struct{ key, kind string }{
 	{"forge.default_branch", kStr},
 	{"forge.token_env", kStr},
 	{"forge.status", kStr},
+	{"policy.source", kStr},
+	{"policy.ref", kStr},
 	{"paths.specs", kStr},
 	{"paths.plans", kStr},
 	{"paths.tenets", kStr},
 	{"paths.areas", kStr},
 	{"paths.strategy", kStr},
+	{"paths.taste_strategy", kStr},
+	{"paths.context_strategy", kStr},
 	{"paths.glossary", kStr},
 	{"paths.architecture", kStr},
 	{"paths.retired", kStrs},
@@ -844,6 +849,9 @@ func build(data map[string]any, md toml.MetaData, rawPath string) (*Config, erro
 	if err := checkEnums(data, path); err != nil {
 		return nil, err
 	}
+	if err := checkPolicyRef(data, path); err != nil {
+		return nil, err
+	}
 	return c, nil
 }
 
@@ -981,6 +989,20 @@ func checkEnums(data map[string]any, path string) error {
 		if v, ok := report["sink"]; ok && v != "stdout" && v != "file" {
 			return errf("%s: key report.sink must be 'stdout' or 'file', not %s", path, pyRepr(v))
 		}
+	}
+	return nil
+}
+
+// checkPolicyRef validates policy.ref: a full commit SHA. source without ref (or the reverse)
+// is no error: the policy layer is then off.
+func checkPolicyRef(data map[string]any, path string) error {
+	table, ok := data["policy"].(map[string]any)
+	if !ok {
+		return nil
+	}
+	ref, ok := table["ref"].(string)
+	if ok && !policy.ValidRef(ref) {
+		return errf("%s: key policy.ref must be a full commit SHA (40 lowercase hex characters), not %s", path, pyStrRepr(ref))
 	}
 	return nil
 }

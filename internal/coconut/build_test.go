@@ -1,17 +1,21 @@
 package coconut_test
 
 import (
+	"context"
 	"errors"
 	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/CorneeldH/lighthouse/internal/coconut"
+	"github.com/CorneeldH/lighthouse/internal/forge"
 	"github.com/CorneeldH/lighthouse/internal/levels"
+	"github.com/CorneeldH/lighthouse/internal/store"
 )
 
 const skillComp = "skill:start-issue"
@@ -180,5 +184,240 @@ func TestBuildSkipsSiblingRepoDirs(t *testing.T) {
 	r := build(t, root, coconut.Options{})
 	if got := value(t, part(t, r, skillComp).Ran); got != 1 {
 		t.Errorf("ran = %d, want 1 (only the main checkout)", got)
+	}
+}
+
+// stubForge is a forge that only lists merged PRs.
+type stubForge struct {
+	forge.Forge
+	prs []forge.PRSummary
+	err error
+	got [2]time.Time
+}
+
+func (s *stubForge) MergedPRs(_ context.Context, since, until time.Time) ([]forge.PRSummary, error) {
+	s.got = [2]time.Time{since, until}
+	return s.prs, s.err
+}
+func (s *stubForge) Kind() string { return "gitlab" }
+
+func sectionParts(rep coconut.Report) []coconut.Part {
+	var out []coconut.Part
+	for _, p := range rep.Parts {
+		if p.Kind == coconut.KindSection {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+// buildSections runs Build in a fresh installed repo with opts and returns its section parts; path
+// sets up PATH once the repo exists (git is needed for that).
+func buildSections(t *testing.T, opts coconut.Options, path func()) []coconut.Part {
+	t.Helper()
+	base := machine(t)
+	root := installedRepo(t, filepath.Join(base, "repo"))
+	opts.TranscriptDir = t.TempDir()
+	path()
+	rep, err := coconut.Build(root, opts, installedAt.AddDate(0, 0, 40))
+	if err != nil {
+		t.Fatal(err)
+	}
+	parts := sectionParts(rep)
+	if len(parts) != 3 {
+		t.Fatalf("got %d section parts, want 3", len(parts))
+	}
+	return parts
+}
+
+func wantAllUnmeasured(t *testing.T, parts []coconut.Part, reason string) {
+	t.Helper()
+	for _, p := range parts {
+		if !strings.Contains(p.Ran.Unmeasured, reason) {
+			t.Errorf("%s ran = %+v, want unmeasured containing %q", p.Name, p.Ran, reason)
+		}
+	}
+}
+
+// failingCodex is a path setup that puts a fake codex running script (a failing one) on PATH.
+func failingCodex(t *testing.T, script string) func() {
+	return func() { fakeCodex(t, script) }
+}
+
+func TestBuildSectionsNoForge(t *testing.T) {
+	wantAllUnmeasured(t, buildSections(t, coconut.Options{}, func() { t.Setenv("PATH", t.TempDir()) }), "no forge access")
+}
+
+func TestBuildSectionsNoCodex(t *testing.T) {
+	wantAllUnmeasured(t, buildSections(t, coconut.Options{Forge: &stubForge{}}, func() { t.Setenv("PATH", t.TempDir()) }), "codex")
+}
+
+func TestBuildSectionsForgeUnsupported(t *testing.T) {
+	f := &stubForge{err: forge.ErrReportUnsupported}
+	wantAllUnmeasured(t, buildSections(t, coconut.Options{Forge: f}, failingCodex(t, "exit 1\n")), "not supported on this forge")
+}
+
+func TestBuildSectionsForgeError(t *testing.T) {
+	f := &stubForge{err: errors.New("boom")}
+	wantAllUnmeasured(t, buildSections(t, coconut.Options{Forge: f}, failingCodex(t, "exit 1\n")), "boom")
+}
+
+// At risk: a search from the install that grows past 1000 results and fails for good.
+func TestBuildSectionsWindowIsAQuarter(t *testing.T) {
+	base := machine(t)
+	root := installedRepo(t, filepath.Join(base, "repo"))
+	fakeCodex(t, "exit 1\n")
+	sf := &stubForge{}
+	now := installedAt.AddDate(0, 0, 400)
+	if _, err := coconut.Build(root, coconut.Options{TranscriptDir: t.TempDir(), Forge: sf}, now); err != nil {
+		t.Fatal(err)
+	}
+	if want := now.AddDate(0, 0, -92); !sf.got[0].Equal(want) {
+		t.Errorf("MergedPRs since = %v, want %v (92 days back)", sf.got[0], want)
+	}
+}
+
+func TestBuildSectionsSinceIsInstallTime(t *testing.T) {
+	base := machine(t)
+	root := installedRepo(t, filepath.Join(base, "repo"))
+	fakeCodex(t, "exit 1\n")
+	sf := &stubForge{}
+	now := installedAt.AddDate(0, 0, 40)
+	if _, err := coconut.Build(root, coconut.Options{TranscriptDir: t.TempDir(), Forge: sf}, now); err != nil {
+		t.Fatal(err)
+	}
+	if !sf.got[0].Equal(installedAt) || !sf.got[1].Equal(now) {
+		t.Errorf("MergedPRs(%v, %v), want (%v, %v)", sf.got[0], sf.got[1], installedAt, now)
+	}
+}
+
+// historyRepo is an installed repo with an origin, its history database under the test state
+// directory, and rows written through the store under coconut.RepoKey, as the recorder does.
+func historyRepo(t *testing.T) (root, key string) {
+	t.Helper()
+	base := machine(t)
+	root = installedRepo(t, filepath.Join(base, "repo"))
+	git(t, "-C", root, "remote", "add", "origin", "git@github.com:Acme/widgets.git")
+	return root, coconut.RepoKey(context.Background(), root)
+}
+
+func writeRuns(t *testing.T, key string, runs ...gateRun) {
+	t.Helper()
+	path, err := store.DefaultPath()
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err := store.Open(context.Background(), path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = s.Close() }()
+	for _, r := range runs {
+		if err := s.RecordGateRun(context.Background(), key, "post", r.red, r.at); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+type gateRun struct {
+	red bool
+	at  time.Time
+}
+
+func testsPart(t *testing.T, rep coconut.Report) coconut.Part {
+	t.Helper()
+	for _, p := range rep.Parts {
+		if p.Kind == coconut.KindTest {
+			return p
+		}
+	}
+	t.Fatal("no tests part")
+	return coconut.Part{}
+}
+
+// Class: io/database. At risk: Build not reading the history (ran stays unmeasured), counting
+// another repo's or pre-period runs, or the repo key of the reader differing from the writer's.
+func TestBuildReadsGateHistory(t *testing.T) {
+	root, key := historyRepo(t)
+	at := installedAt.AddDate(0, 0, 10)
+	writeRuns(t, key,
+		gateRun{false, at}, gateRun{true, at}, gateRun{false, at}, gateRun{false, at},
+		gateRun{true, installedAt.AddDate(0, 0, 1)}, // before --since
+	)
+	writeRuns(t, "github.com/other/repo", gateRun{true, at})
+	since := installedAt.AddDate(0, 0, 5)
+	p := testsPart(t, build(t, root, coconut.Options{Since: since, TranscriptDir: t.TempDir()}))
+	if p.Ran.Value == nil || *p.Ran.Value != 4 || p.Caught.Value == nil || *p.Caught.Value != 1 {
+		t.Errorf("ran %+v caught %+v, want 4 and 1", p.Ran, p.Caught)
+	}
+}
+
+// Class: io/database. At risk: a missing database failing the audit or reading as a measured zero.
+func TestBuildNoDatabaseIsAReason(t *testing.T) {
+	root, _ := historyRepo(t)
+	p := testsPart(t, build(t, root, coconut.Options{TranscriptDir: t.TempDir()}))
+	want := "no gate runs recorded yet (recording starts with #1344)"
+	if !strings.Contains(p.Ran.Unmeasured, want) {
+		t.Errorf("ran = %+v, want reason %q", p.Ran, want)
+	}
+}
+
+// Class: io/database. At risk: a database without rows reading as a measured zero.
+func TestBuildEmptyHistoryIsAReason(t *testing.T) {
+	root, _ := historyRepo(t)
+	writeRuns(t, "github.com/other/repo", gateRun{true, installedAt.AddDate(0, 0, 10)})
+	p := testsPart(t, build(t, root, coconut.Options{TranscriptDir: t.TempDir()}))
+	if !strings.Contains(p.Ran.Unmeasured, "no gate runs recorded yet") {
+		t.Errorf("ran = %+v, want the no-runs reason", p.Ran)
+	}
+}
+
+// Class: io/database. At risk: a database that is not migrated (or not a database) failing the
+// whole audit instead of marking the tests unmeasured.
+func TestBuildUnreadableDatabaseDoesNotFail(t *testing.T) {
+	for name, content := range map[string]string{"empty": "", "garbage": "not a database at all, not even close"} {
+		t.Run(name, func(t *testing.T) {
+			root, _ := historyRepo(t)
+			path, err := store.DefaultPath()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			p := testsPart(t, build(t, root, coconut.Options{TranscriptDir: t.TempDir()}))
+			want := map[string]string{"empty": "gate history database is not migrated yet", "garbage": "gate history not readable"}[name]
+			if !strings.Contains(p.Ran.Unmeasured, want) {
+				t.Errorf("ran = %+v, want %q", p.Ran, want)
+			}
+		})
+	}
+}
+
+// Class: error path. At risk: the forge-open error swallowed, so "no forge access" hides why.
+func TestBuildSectionsNoForgeKeepsCause(t *testing.T) {
+	opts := coconut.Options{ForgeErr: errors.New("token_env GITHUB_TOKEN is empty")}
+	wantAllUnmeasured(t, buildSections(t, opts, func() { t.Setenv("PATH", t.TempDir()) }), "no forge access: token_env GITHUB_TOKEN is empty")
+}
+
+// Class: process environment. At risk: Build deriving the transcript directory of the checkout
+// from the working directory instead of from root, so the scheduled job, which runs in the
+// controller process outside any repo, fails with "repository root not found".
+func TestBuildOutsideRepoCwd(t *testing.T) {
+	base := machine(t)
+	root := installedRepo(t, filepath.Join(base, "code", "repo"))
+	t.Setenv("LIGHTHOUSE_REPO_ROOT", "")
+	outside := filepath.Join(base, "outside")
+	if err := os.MkdirAll(outside, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(outside)
+	session(t, projectDir(root), "2026-12-10T10:00:00Z")
+	r := build(t, root, coconut.Options{})
+	if got := value(t, part(t, r, skillComp).Ran); got != 1 {
+		t.Errorf("ran = %d, want 1 (the session of the checkout)", got)
 	}
 }

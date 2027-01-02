@@ -2,11 +2,13 @@ package server
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -268,5 +270,79 @@ func TestTelemetryEndpointsAbsentWithoutReader(t *testing.T) {
 	rec := get(h, "/api/openapi.json")
 	if strings.Contains(rec.Body.String(), "/api/telemetry") {
 		t.Error("openapi.json lists telemetry endpoints without a reader")
+	}
+}
+
+// seedAgentsviewSession stores the codex session raw1 of repo o/r as collect does (harness_not_linked,
+// no trajectory) and, when scored, its grade C and the friction counts 1 … 6.
+func seedAgentsviewSession(t *testing.T, db *sql.DB, scored bool) {
+	t.Helper()
+	ctx := context.Background()
+	when := time.Date(2026, 3, 2, 9, 0, 0, 0, time.UTC)
+	var id int64
+	err := telemetry.InTransaction(ctx, db, func(tx *telemetry.Tx) (err error) {
+		id, _, err = tx.RecordSession(ctx, telemetry.SessionRecord{
+			Origin: telemetry.Origin{Source: "agentsview", SourceID: "seed", RecordedAt: when},
+			Repo:   "o/r", Harness: "codex", SessionKey: "raw1", TranscriptPath: "agentsview:raw1",
+			StartedAt: when, Unlinked: "harness_not_linked",
+		})
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !scored {
+		return
+	}
+	subject := strconv.FormatInt(id, 10)
+	rec := func(name, dim string) telemetry.ScoreRecord {
+		return telemetry.ScoreRecord{
+			Origin: telemetry.Origin{Source: "agentsview", SourceID: "o/r:raw1:" + name + ":" + dim, RecordedAt: when},
+			Repo:   "o/r", Name: name, Dimension: dim, SubjectKind: telemetry.SubjectSession, SubjectID: subject,
+			Annotator: telemetry.AnnotatorCode,
+		}
+	}
+	grade := rec("agentsview.health_grade", "")
+	grade.Label = "C"
+	recs := []telemetry.ScoreRecord{grade}
+	for i, k := range []string{"tool_failure", "tool_retry", "edit_churn", "compaction", "mid_task_compaction", "failure_streak"} {
+		r := rec("agentsview.friction", k)
+		v := float64(i + 1)
+		r.Value = &v
+		recs = append(recs, r)
+	}
+	if err := telemetry.RecordScores(ctx, db, recs); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestTelemetryIncludesAgentsviewSignals(t *testing.T) {
+	const want = `[{"repo":"o/r","session":"raw1","harness":"codex","grade":"C","friction":[` +
+		`{"kind":"tool_failure","n":1},{"kind":"tool_retry","n":2},{"kind":"edit_churn","n":3},` +
+		`{"kind":"compaction","n":4},{"kind":"mid_task_compaction","n":5},{"kind":"failure_streak","n":6}],` +
+		`"origin":"agentsview"}]`
+	for _, c := range []struct {
+		name   string
+		scored bool
+	}{{"with records", true}, {"without records", false}} {
+		t.Run(c.name, func(t *testing.T) {
+			s, err := store.OpenShared(context.Background(), filepath.Join(t.TempDir(), "l.db"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = s.Close() })
+			seedAgentsviewSession(t, s.DB, c.scored)
+			rec := getURL(telemetryHandler(report.NewReader(s.DB, time.Now)), "/api/telemetry/coverage?repo=o/r")
+			if rec.Code != 200 {
+				t.Fatalf("coverage status = %d, body %s", rec.Code, rec.Body)
+			}
+			got, present := decode(t, rec.Body.Bytes())["agentsview_sessions"]
+			switch {
+			case c.scored && string(got) != want:
+				t.Errorf("agentsview_sessions = %s\nwant %s", got, want)
+			case !c.scored && present:
+				t.Errorf("agentsview_sessions = %s, want the field absent", got)
+			}
+		})
 	}
 }

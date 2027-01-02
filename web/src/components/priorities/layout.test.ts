@@ -12,6 +12,7 @@ const node = (nr: number, depth: number, extra: Partial<GNode> = {}): GNode => (
   wait: 'none',
   waits: null,
   milestone: null,
+  label_names: [],
   external: false,
   active: false,
   runner: null,

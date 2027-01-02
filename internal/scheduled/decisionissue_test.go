@@ -331,6 +331,40 @@ func TestMarkerUntilRoundTrip(t *testing.T) {
 	}
 }
 
+// Classification: forge write. Fails if Publish drops Fingerprint from the marker of a new or an
+// updated decision issue: the gate of issue-contradictions reads it there to skip a week.
+func TestPublishWritesFingerprintToTheMarker(t *testing.T) {
+	const bodyField = "body"
+	t.Run("create", func(t *testing.T) {
+		r := newDIRig(t)
+		p := basePublish("run1", "content")
+		p.Fingerprint = "fp1"
+		if _, err := PublishDecisionIssue(context.Background(), r.f, p); err != nil {
+			t.Fatal(err)
+		}
+		m, _ := ParseMarker(fmt.Sprint(r.posts("POST", "/repos/o/r/issues")[0].Body[bodyField]))
+		if m.Fingerprint != "fp1" {
+			t.Errorf("Fingerprint = %q, want fp1", m.Fingerprint)
+		}
+	})
+	t.Run("update", func(t *testing.T) {
+		r := newDIRig(t)
+		r.existing("run1", 1, "old content")
+		p := basePublish("run2", "new content")
+		p.Fingerprint = "fp2"
+		if _, err := PublishDecisionIssue(context.Background(), r.f, p); err != nil {
+			t.Fatal(err)
+		}
+		m, _ := ParseMarker(fmt.Sprint(r.posts("PATCH", "/repos/o/r/issues/7")[0].Body[bodyField]))
+		if m.Fingerprint != "fp2" {
+			t.Errorf("Fingerprint = %q, want fp2", m.Fingerprint)
+		}
+	})
+	if strings.Contains(testMarker("r", 1).String(), "fingerprint") {
+		t.Error("a marker without Fingerprint must not mention it")
+	}
+}
+
 func TestPublishWritesUntilToTheMarker(t *testing.T) {
 	r := newDIRig(t)
 	p := basePublish("run1", "content")

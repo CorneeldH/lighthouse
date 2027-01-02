@@ -32,6 +32,9 @@ type Marker struct {
 	Scans   int    `json:"scans"`
 	// Until is a date (YYYY-MM-DD) a job may use as its own cursor; omitted when empty.
 	Until string `json:"until,omitempty"`
+	// Fingerprint is a hash of what a job read, for a job that skips when it is unchanged
+	// (issue-contradictions); omitted when empty.
+	Fingerprint string `json:"fingerprint,omitempty"`
 }
 
 // String is the HTML comment line, without a line break.
@@ -99,7 +102,9 @@ type Publish struct {
 	Base    string
 	// Until is written to the marker of a new and of an updated issue; empty leaves it out.
 	Until string
-	Now   time.Time
+	// Fingerprint is written to the marker of a new and of an updated issue; empty leaves it out.
+	Fingerprint string
+	Now         time.Time
 	// Body is the content below the header, for a new issue.
 	Body    string
 	MaxBody int // limit in characters of the whole body, header included
@@ -148,7 +153,7 @@ func PublishDecisionIssue(ctx context.Context, f forge.Forge, p Publish) (forge.
 		return forge.Issue{}, err
 	}
 	if len(open) == 0 {
-		m := Marker{Kind: p.Kind, Version: 1, Run: p.Run, Base: p.Base, First: p.Now.Format(dateLayout), Scans: 1, Until: p.Until}
+		m := Marker{Kind: p.Kind, Version: 1, Run: p.Run, Base: p.Base, First: p.Now.Format(dateLayout), Scans: 1, Until: p.Until, Fingerprint: p.Fingerprint}
 		body := p.header(m) + p.Body
 		if err := p.check(body); err != nil {
 			return forge.Issue{}, err
@@ -179,7 +184,7 @@ func PublishDecisionIssue(ctx context.Context, f forge.Forge, p Publish) (forge.
 	if p.Merge != nil {
 		content = p.Merge(stripHeader(live.Body))
 	}
-	m := Marker{Kind: p.Kind, Version: 1, Run: p.Run, Base: p.Base, First: prev.First, Scans: prev.Scans + 1, Until: p.Until}
+	m := Marker{Kind: p.Kind, Version: 1, Run: p.Run, Base: p.Base, First: prev.First, Scans: prev.Scans + 1, Until: p.Until, Fingerprint: p.Fingerprint}
 	body := p.header(m) + content
 	if err := p.check(body); err != nil {
 		return forge.Issue{}, err

@@ -1,5 +1,7 @@
 # Area: server
 
+*Kolom: intent*
+
 ## Crux
 
 De waarheid snel tonen, zonder verouderde data te verbergen. `lighthouse serve` laat zien wat de

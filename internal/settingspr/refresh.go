@@ -24,6 +24,9 @@ func Refresh(ctx context.Context, d Deps, repo Repo) error {
 	if err != nil {
 		return err
 	}
+	if err := checkWritable(loc); err != nil {
+		return err
+	}
 	unlock, ok, err := refreshLock(loc)
 	if err != nil || !ok {
 		return err

@@ -1,3 +1,4 @@
+import type { Repo } from '@/api/lighthouse'
 import { ListOrdered } from 'lucide-react'
 import { type JSX, useEffect, useMemo, useState } from 'react'
 import { EmptyState } from '@/components/EmptyState'
@@ -22,11 +23,13 @@ import type { Highlight } from '@/lib/priorities/highlight'
 import { planMove } from '@/lib/priorities/moves'
 import { assignColors, NO_MILESTONE_COLOR } from '@/lib/priorities/palette'
 import { loadPrefs, savePrefs, type ViewId } from '@/lib/priorities/prefs'
+import { forgeSearchLinks } from '@/lib/priorities/searchParam'
 import { useRepoFilter } from '@/lib/repoFilter'
 import { DepsView } from './DepsView'
 import { MilestonesView } from './MilestonesView'
 import { Toolbar } from './Toolbar'
 import { StatusView } from './StatusView'
+import { useSearch } from './useSearch'
 
 // What the tab says while none of the selected repos has data to show and one of them still loads,
 // refreshes or failed: the views would claim an emptiness that may not hold (UI-16).
@@ -72,6 +75,8 @@ export function PrioritiesTab(): JSX.Element {
   // null = every kind on.
   const waitsSelected = useMemo(() => new Set<WaitKind>(prefs.waits ?? WAIT_ORDER), [prefs.waits])
   const graph = useMemo(() => buildGraph(repos, data?.runs ?? [], data?.waiting ?? []), [repos, data])
+  // The search term, in the address (pq), not in the prefs: it outlives a change of view and a reload.
+  const search = useSearch(prefs.view, { repos, graph, selected, milestoneFilter: milestoneSelected, waitFilter: waitsSelected })
   const derived = useMemo(() => {
     const inView = repos.filter((r) => selected.has(r.slug))
     const rows = milestoneRows(inView, graph)
@@ -86,7 +91,8 @@ export function PrioritiesTab(): JSX.Element {
         status: statusBoard(inView, graph, milestoneSelected, waitsSelected).open,
       } satisfies Record<ViewId, number>,
       // Milestones that get a colour, per view: Dependencies and Status share the milestones of the
-      // repos in view, so a colour does not change while the filter narrows; Milestones its rows.
+      // repos in view, Milestones its rows. The colour itself depends on repo place and number only,
+      // so it does not change while the filter narrows.
       inViewMilestones: {
         deps: statusMilestones,
         milestones: rows.map((m) => ({ repo: m.repo, number: m.number, title: m.title, url: m.url })),
@@ -96,7 +102,7 @@ export function PrioritiesTab(): JSX.Element {
   }, [repos, graph, selected, milestoneSelected, waitsSelected])
   const prefix = selected.size > 1
   const shown = derived.inViewMilestones[prefs.view]
-  const colors = useMemo(() => assignColors(shown), [shown])
+  const colors = useMemo(() => assignColors(shown, slugs), [shown, slugs])
 
   const update = (next: typeof prefs) => {
     setPrefs(next)
@@ -158,7 +164,7 @@ export function PrioritiesTab(): JSX.Element {
   const props = { graph, repos, selected, colors, order: prefs.msOrder, blockOrder: prefs.blockOrder, backlogOpen: prefs.backlogOpen,
     onBacklogOpen: (backlogOpen: boolean) => update({ ...prefs, backlogOpen }), depsOrder: prefs.depsOrder, onMove, pendingRepos, milestoneFilter: milestoneSelected, waitFilter: waitsSelected,
     // Status shows no legend, so nothing is dimmed there; the choice waits for the other views.
-    highlight: prefs.view === 'status' ? null : highlight }
+    highlight: prefs.view === 'status' ? null : highlight, search: search.q, forceOpen: search.forceOpen }
   const empty = data !== undefined && slugs.length === 0
   const pending = !repos.some((r) => selected.has(r.slug)) && !sourcesSettled(sources, selected)
   const View = prefs.view === 'deps' ? DepsView : prefs.view === 'milestones' ? MilestonesView : StatusView
@@ -192,7 +198,11 @@ export function PrioritiesTab(): JSX.Element {
               waitsSelected={waitsSelected}
               onToggleWaits={toggleWaits}
               onAllWaits={(on) => storeWaits(new Set(on ? WAIT_ORDER : []))}
+              search={search.raw}
+              onSearch={search.setRaw}
+              onSearchEscape={search.onEscape}
             />
+            <SearchCount totals={search.totals} />
             <SourceNotices sources={sources} requested={selected} />
             {ranks.error !== null && (
               <p role="alert" className="text-sm font-medium text-destructive">
@@ -203,6 +213,8 @@ export function PrioritiesTab(): JSX.Element {
               <EmptyState what="No repo selected." next="Pick a repo in the toolbar to see its issues." />
             ) : pending ? (
               <EmptyState {...PENDING} />
+            ) : search.noMatch ? (
+              <EmptyState {...searchEmpty(search.raw, repos, selected)} />
             ) : (
               <View {...props} />
             )}
@@ -211,4 +223,25 @@ export function PrioritiesTab(): JSX.Element {
       </Panel>
     </div>
   )
+}
+
+// The line under the toolbar that says how much of the view the term finds. The region is there
+// without a term too, so a screen reader hears the first count (UI-27).
+function SearchCount({ totals }: { totals: { found: number; total: number } | null }): JSX.Element {
+  return (
+    <p role="status" className="text-xs text-on-surface-variant">
+      {totals === null ? '' : `${totals.found} of ${totals.total} found`}
+    </p>
+  )
+}
+
+// What the tab says when the term finds nothing in view: what was searched, what does not take part,
+// and where the forge can be asked instead (UI-16).
+function searchEmpty(raw: string, repos: Repo[], selected: ReadonlySet<string>) {
+  const term = raw.trim()
+  return {
+    what: `Nothing found for "${term}" in ${[...selected].join(', ')}.`,
+    next: 'Closed issues and repos switched off are not searched. Try another term, or search the forge itself.',
+    links: forgeSearchLinks(repos, selected, term),
+  }
 }
