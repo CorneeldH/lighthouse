@@ -53,7 +53,7 @@ function SourceLine({ direction }: { direction: Direction }): JSX.Element {
     commit.slice(0, 7),
     branch === default_branch ? '' : branch,
     dirty ? 'locally modified' : '',
-    on_origin ? '' : 'not on origin',
+    on_origin || commit === '' ? '' : 'not on origin',
   ].filter((n) => n !== '')
   let file: ReactNode = null
   if (strategy) file = strategy.url === '' ? strategy.path : <ExternalLink href={strategy.url}>{fileName(strategy.path)}</ExternalLink>
@@ -227,13 +227,19 @@ function Content({ direction }: { direction: Direction }): JSX.Element {
   )
 }
 
+// What to do about an unavailable direction: another repo's checkout asks for another step than none.
+function nextStep(reason: string): string {
+  if (reason.startsWith('checkout at ')) return 'Run `lighthouse serve` in a checkout of this repo, or correct `--repo`, then reload the page.'
+  return 'Add a checkout of this repo to [dispatch] repos in host.toml, then reload the page.'
+}
+
 // The direction of one repo: its strategy and areas, read from the checkout serve runs next to.
 export function Course({ repo }: { repo: string }): JSX.Element {
   const { data, error, isPending } = useDirection(repo)
   return (
     <Panel id="course" title="Course" icon={Compass} error={error} errorText={errorText} loading={isPending && !error}>
       {data && !data.available && (
-        <EmptyState what={`No direction: ${data.reason}.`} next="Add a checkout of this repo to [dispatch] repos in host.toml, then reload the page." />
+        <EmptyState what={`No direction: ${data.reason}.`} next={nextStep(data.reason)} />
       )}
       {data?.available && data.direction && <Content direction={data.direction} />}
     </Panel>

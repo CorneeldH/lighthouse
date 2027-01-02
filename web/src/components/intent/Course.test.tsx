@@ -148,6 +148,10 @@ describe('Course', () => {
     expect(source(over)).toBe(want)
   })
 
+  it('says nothing about origin for a root without git, which has no commit', () => {
+    expect(source({ commit: '', branch: '', on_origin: false })).toBe('strategie.md')
+  })
+
   it.each([
     [['a.md:1: x'], '⚠ 1 finding'],
     [['a.md:1: x', 'b.md:2: y'], '⚠ 2 findings'],
@@ -167,6 +171,12 @@ describe('Course', () => {
     const region = show({ body: { available: false, reason: 'no checkout of a/x on this machine', direction: null } })
     expectEmptyState(region, { what: /no checkout of a\/x on this machine/, next: /host\.toml/ })
     expect(region.textContent).not.toContain('lighthouse init --direction')
+  })
+
+  it('[UI-16] points at serve and --repo when the checkout is another repo', () => {
+    const region = show({ body: { available: false, reason: 'checkout at /src/b is o/b, not a/x', direction: null } })
+    expectEmptyState(region, { what: /checkout at \/src\/b is o\/b, not a\/x/, next: /lighthouse serve.*--repo/ })
+    expect(region.textContent).not.toContain('host.toml')
   })
 
   it('[UI-16] keeps the areas and the findings when the strategy is missing', () => {
