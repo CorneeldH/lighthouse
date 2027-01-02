@@ -1,6 +1,7 @@
 package server
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/base64"
 	"io/fs"
@@ -22,7 +23,9 @@ func inlineScriptHashes(html []byte) []string {
 		if srcAttribute.Match(m[1]) || len(m[2]) == 0 {
 			continue
 		}
-		sum := sha256.Sum256(m[2])
+		// Browsers normalise CR and CRLF to LF while parsing; hash what the script engine sees.
+		body := bytes.ReplaceAll(bytes.ReplaceAll(m[2], []byte("\r\n"), []byte("\n")), []byte("\r"), []byte("\n"))
+		sum := sha256.Sum256(body)
 		tokens = append(tokens, "'sha256-"+base64.StdEncoding.EncodeToString(sum[:])+"'")
 	}
 	return tokens

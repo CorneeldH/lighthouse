@@ -13,7 +13,8 @@ func spa(site fs.FS) http.Handler {
 	policy := indexPolicy(site)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		name := path.Clean("/" + r.URL.Path)[1:]
-		if name != "" {
+		// index.html itself goes through the index branch below, so every route to it carries the CSP.
+		if name != "" && name != "index.html" {
 			if info, err := fs.Stat(site, name); err == nil && !info.IsDir() {
 				http.ServeFileFS(w, r, site, name)
 				return

@@ -116,3 +116,24 @@ func TestAssetHasNoCSP(t *testing.T) {
 		t.Fatalf("asset carries CSP %q", got)
 	}
 }
+
+func TestIndexPathsAllCarryCSP(t *testing.T) {
+	site := fstest.MapFS{"index.html": {Data: []byte("<html><script>x()</script></html>")}}
+	want := get(spa(site), "/").Header().Get("Content-Security-Policy")
+	if want == "" {
+		t.Fatal("index has no CSP")
+	}
+	for _, p := range []string{"/index.html", "/index.html/", "/index.html%2F.", "/deep/link"} {
+		if got := get(spa(site), p).Header().Get("Content-Security-Policy"); got != want {
+			t.Errorf("%s: CSP = %q, want %q", p, got, want)
+		}
+	}
+}
+
+func TestInlineScriptHashIgnoresLineEndingStyle(t *testing.T) {
+	lf := inlineScriptHashes([]byte("<script>a\nb\n</script>"))
+	crlf := inlineScriptHashes([]byte("<script>a\r\nb\r\n</script>"))
+	if len(lf) != 1 || len(crlf) != 1 || lf[0] != crlf[0] {
+		t.Errorf("lf = %v, crlf = %v, want equal", lf, crlf)
+	}
+}
