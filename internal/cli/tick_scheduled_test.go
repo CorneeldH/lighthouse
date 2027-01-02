@@ -670,6 +670,14 @@ func TestScheduledRegistryHasArchitectureScan(t *testing.T) {
 	}
 }
 
+// Classification: wiring. Fails if the blank import of issuecontradictions is missing from the
+// CLI: the tick then logs `no job issue-contradictions`.
+func TestScheduledRegistryHasIssueContradictions(t *testing.T) {
+	if j, ok := scheduled.Lookup("issue-contradictions"); !ok || j.Name() != "issue-contradictions" {
+		t.Fatal("job issue-contradictions is not registered")
+	}
+}
+
 // Classification: wiring. Fails if the blank import of coconutaudit is missing from the CLI: the
 // tick then logs `no job coconut-audit`, or would start an agent for it.
 func TestCoconutAuditJobRegistered(t *testing.T) {

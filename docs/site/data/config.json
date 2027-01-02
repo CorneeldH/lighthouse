@@ -875,6 +875,7 @@
               "readers": [
                 "internal/repoconfig/repoconfig.go",
                 "internal/scheduled/archscan/archscan.go",
+                "internal/scheduled/issuecontradictions/job.go",
                 "internal/scheduled/mapplanned/corpus.go",
                 "internal/scheduled/mapplanned/mapplanned.go",
                 "internal/scheduled/mapreview/mapreview.go",
