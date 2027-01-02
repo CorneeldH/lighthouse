@@ -169,6 +169,96 @@ func TestPowershellLintVersionPin(t *testing.T) {
 	requireCouldNotCheck(t, r, "0.0.1")
 }
 
+// The pin file: `.psscriptanalyzer-version` in the repository root is the pin when
+// LIGHTHOUSE_PSSA_VERSION is unset, and the variable wins over the file.
+func TestPowershellLintPinFile(t *testing.T) {
+	requirePwsh(t)
+	root := installRepo(t, "core", "powershell")
+	source := readPsFixture(t, psInvokeExpr)
+	writeFile(t, filepath.Join(root, ".psscriptanalyzer-version"), "0.0.1\n")
+	r := runPsLint(t, root, "canary.ps1", source)
+	requireCouldNotCheck(t, r, "0.0.1")
+	if v := pssaVersion(t); v != "" {
+		r := runPsLint(t, root, "canary.ps1", source, "LIGHTHOUSE_PSSA_VERSION="+v)
+		requireCanary(t, r, psInvokeExpr, "[powershell-lint-check/"+psInvokeExpr+"]")
+	}
+}
+
+// The argv the hook gives pwsh for the pin, with a stub pwsh that records it (no real pwsh needed).
+func TestPowershellLintPinFileArgv(t *testing.T) {
+	stubbin.RequirePOSIX(t, "a POSIX stub script")
+	dir, err := os.MkdirTemp(workDir, "pwsh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	argvFile := filepath.Join(dir, "argv.txt")
+	stubbin.MakeScript(t, dir, "pwsh", "printf '%s\\n' \"$@\" > '"+argvFile+"'\nexit 0\n")
+	pathEnv := "PATH=" + stubbin.PathValue(t, dir)
+	source := readPsFixture(t, psInvokeExpr)
+	// versionArgs runs the hook on a file of fileRoot, from the working directory of hookRoot, and
+	// returns the words after -Version (nil when there is none).
+	versionArgs := func(t *testing.T, hookRoot, fileRoot string, env ...string) []string {
+		t.Helper()
+		_ = os.Remove(argvFile)
+		file := filepath.Join(fileRoot, "canary.ps1")
+		writeFile(t, file, source)
+		r := runHook(t, hookRoot, psLintHook, psPayload(t, hookRoot, file), append([]string{pathEnv}, env...)...)
+		if r.Code != 0 {
+			t.Fatalf("exit %d, want 0\nstderr: %s", r.Code, r.Stderr)
+		}
+		data, err := os.ReadFile(argvFile)
+		if err != nil {
+			t.Fatalf("the stub pwsh did not run: %v", err)
+		}
+		words := strings.Split(strings.TrimRight(string(data), "\n"), "\n")
+		i := slices.Index(words, "-Version")
+		if i < 0 {
+			return nil
+		}
+		return words[i+1:]
+	}
+	pin := func(root, content string) {
+		writeFile(t, filepath.Join(root, ".psscriptanalyzer-version"), content)
+	}
+	t.Run("file gives the pin", func(t *testing.T) {
+		root := installRepo(t, "core", "powershell")
+		pin(root, "0.0.1\r\nsecond line\n")
+		if got := versionArgs(t, root, root); !slices.Equal(got, []string{"0.0.1"}) {
+			t.Fatalf("-Version words %q, want [0.0.1]", got)
+		}
+	})
+	t.Run("env wins over the file", func(t *testing.T) {
+		root := installRepo(t, "core", "powershell")
+		pin(root, "0.0.1\n")
+		if got := versionArgs(t, root, root, "LIGHTHOUSE_PSSA_VERSION=9.9.9"); !slices.Equal(got, []string{"9.9.9"}) {
+			t.Fatalf("-Version words %q, want [9.9.9]", got)
+		}
+	})
+	t.Run("no file and no env: no -Version", func(t *testing.T) {
+		root := installRepo(t, "core", "powershell")
+		if got := versionArgs(t, root, root); got != nil {
+			t.Fatalf("-Version words %q, want none", got)
+		}
+	})
+	t.Run("empty first line: no pin", func(t *testing.T) {
+		root := installRepo(t, "core", "powershell")
+		pin(root, "\n0.0.1\n")
+		if got := versionArgs(t, root, root); got != nil {
+			t.Fatalf("-Version words %q, want none", got)
+		}
+	})
+	t.Run("file is read from the root, not the cwd", func(t *testing.T) {
+		hookRoot := installRepo(t, "core", "powershell")
+		fileRoot := installRepo(t, "core", "powershell")
+		pin(hookRoot, "0.0.2\n")
+		pin(fileRoot, "0.0.1\n")
+		if got := versionArgs(t, hookRoot, fileRoot); !slices.Equal(got, []string{"0.0.1"}) {
+			t.Fatalf("-Version words %q, want [0.0.1] from the root of the edited file", got)
+		}
+	})
+}
+
 // What must pass: a clean script, a script with only a non-blocking finding (Write-Host), and a
 // payload that names no file.
 func TestPowershellLintPasses(t *testing.T) {
