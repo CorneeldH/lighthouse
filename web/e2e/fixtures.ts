@@ -1,7 +1,7 @@
 import { execFile, spawn, type ChildProcess } from 'node:child_process'
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
 import { test as base } from '@playwright/test'
@@ -43,6 +43,8 @@ export interface StartOptions {
   cache: 'fresh' | 'old' | 'none'
   // Seed lighthouse.db with the telemetry trajectory and the Controller rows (runs, queue, brake fault) before serve starts.
   telemetry?: boolean
+  // The checkout serve starts in; only then is git on its PATH.
+  cwd?: string
 }
 
 export interface Lighthouse {
@@ -53,6 +55,12 @@ export interface Lighthouse {
 // The repository root, where `go run` finds the e2e fixture of the Telemetry and Controller tabs.
 const REPO_ROOT = fileURLToPath(new URL('../..', import.meta.url))
 const SEED_TIMEOUT_MS = 120_000
+
+// linkGit puts the git of this machine, and nothing else, into dir.
+async function linkGit(dir: string): Promise<void> {
+  const { stdout } = await promisify(execFile)('sh', ['-c', 'command -v git'])
+  await symlink(stdout.trim(), join(dir, 'git'))
+}
 
 // seedTelemetry migrates db and writes the telemetry and Controller fixture into it (internal/telemetry/report/e2efixture).
 async function seedTelemetry(db: string): Promise<void> {
@@ -140,7 +148,7 @@ export const test = base.extend<{ github: FakeGitHub; lighthouse: Lighthouse }>(
     const procs: ChildProcess[] = []
 
     await use({
-      async start({ token, cache, telemetry }) {
+      async start({ token, cache, telemetry, cwd }) {
         const home = join(root, 'home')
         const path = join(root, 'path')
         const xdg = join(root, 'xdg')
@@ -150,6 +158,7 @@ export const test = base.extend<{ github: FakeGitHub; lighthouse: Lighthouse }>(
         if (cache !== 'none') await writeCache(xdg, cache)
         const db = join(root, 'l.db')
         if (telemetry) await seedTelemetry(db)
+        if (cwd) await linkGit(path)
 
         // Built from scratch, never from process.env: no real token, Codex or cache leaks in.
         // An empty HOME and PATH make Codex not measurable (no app-server, no rollout logs).
@@ -157,7 +166,8 @@ export const test = base.extend<{ github: FakeGitHub; lighthouse: Lighthouse }>(
         if (token) env.GH_TOKEN = FAKE_TOKEN
 
         const proc = spawn(
-          bin,
+          // Absolute, so a relative LIGHTHOUSE_BIN does not resolve against cwd.
+          resolve(bin),
           // A short overview interval: serve rebuilds from the fake forge within a test, not after 2 minutes.
           [
             'serve',
@@ -172,7 +182,7 @@ export const test = base.extend<{ github: FakeGitHub; lighthouse: Lighthouse }>(
             '--overview-interval',
             '200ms',
           ],
-          { env, stdio: ['ignore', 'ignore', 'pipe'] },
+          { cwd, env, stdio: ['ignore', 'ignore', 'pipe'] },
         )
         procs.push(proc)
         return `http://${await listenAddress(proc)}`
