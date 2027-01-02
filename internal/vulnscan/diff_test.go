@@ -1,6 +1,9 @@
 package vulnscan
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func fnd(lockfile, pkg, version, id string, aliases ...string) Finding {
 	return Finding{Lockfile: lockfile, Package: pkg, Version: version, ID: id, Aliases: append([]string{id}, aliases...)}
@@ -82,5 +85,60 @@ func TestCompareClassifiesEach(t *testing.T) {
 	}
 	if v.Existing != 1 {
 		t.Errorf("Existing = %d", v.Existing)
+	}
+}
+
+func TestFixedListsAdvisoryGoneInHead(t *testing.T) {
+	a := fnd("go.mod", "m", "1", "A")
+	b := fnd("go.mod", "n", "1", "B")
+	got := ids(Fixed([]Finding{a, b}, []Finding{b}))
+	if len(got) != 1 || got[0] != "A" {
+		t.Errorf("Fixed = %v, want [A]", got)
+	}
+}
+
+func TestFixedIgnoresAdvisoryStillInHead(t *testing.T) {
+	base := fnd("go.mod", "m", "1.0", "A")
+	head := fnd("go.mod", "m", "1.1", "A")
+	if got := Fixed([]Finding{base}, []Finding{head}); len(got) != 0 {
+		t.Errorf("Fixed = %v, want none: the advisory is still there", got)
+	}
+}
+
+func TestFixedMatchesByAlias(t *testing.T) {
+	base := fnd("go.mod", "m", "1", "GO-1", "CVE-1")
+	head := fnd("go.mod", "m", "1", "GHSA-1", "CVE-1")
+	if got := Fixed([]Finding{base}, []Finding{head}); len(got) != 0 {
+		t.Errorf("Fixed = %v, want none: shared alias is the same finding", got)
+	}
+}
+
+func TestFixedCountsReplacedAdvisory(t *testing.T) {
+	a := fnd("go.mod", "m", "1", "A")
+	b := fnd("go.mod", "m", "2", "B")
+	got := ids(Fixed([]Finding{a}, []Finding{b}))
+	if len(got) != 1 || got[0] != "A" {
+		t.Errorf("Fixed = %v, want [A]: A is gone although B is new", got)
+	}
+}
+
+func TestFixedSamePackageOtherLockfileIsGone(t *testing.T) {
+	base := fnd("a/go.mod", "m", "1", "A")
+	head := fnd("b/go.mod", "m", "1", "A")
+	if got := Fixed([]Finding{base}, []Finding{head}); len(got) != 1 {
+		t.Errorf("Fixed = %v, want the finding of a/go.mod", got)
+	}
+}
+
+func TestFixLinesAreSortedAndUnique(t *testing.T) {
+	a := fnd("go.mod", "m", "1", "A")
+	z := fnd("go.mod", "m", "1", "Z")
+	got := FixLines([]Finding{z, a, a})
+	want := []string{"fixes: A m go.mod", "fixes: Z m go.mod"}
+	if strings.Join(got, "|") != strings.Join(want, "|") {
+		t.Errorf("FixLines = %v, want %v", got, want)
+	}
+	if none := FixLines(nil); len(none) != 1 || none[0] != "fixes: none" {
+		t.Errorf("FixLines(nil) = %v, want [fixes: none]", none)
 	}
 }

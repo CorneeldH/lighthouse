@@ -217,6 +217,7 @@ Generated from the cobra tree by `TestCLIInventory`; do not edit by hand. Each c
 | `version` | no | it prints the version line and the line of the embedded UI | yes | yes | none |
 | `version compare` | no | it prints -1, 0 or 1, a value a script reads as is | yes | yes | none |
 | `vuln-scan` | yes | a parent command: without a subcommand it only reports a usage error | a parent command: the examples belong to its subcommands | yes | none |
+| `vuln-scan fixed` | no | a CI step: the job reads the fixes: lines on stdout, the report is for the log | yes | yes | none |
 | `vuln-scan pre-push` | no | a step of the git pre-push hook: git shows its output to the person who pushes | yes | yes | payload |
 | `vuln-scan range` | no | a CI step: the job reads the exit code and the report is for the log | yes | the exit codes are in the help of the parent command | none |
 | `worktree-audit` | no | flag | yes | yes | none |

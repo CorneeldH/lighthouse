@@ -1,5 +1,10 @@
 package vulnscan
 
+import (
+	"fmt"
+	"sort"
+)
+
 // Verdict splits the head findings: New ones fail the scan, Accepted ones are covered by an
 // accept rule, Existing counts those the base already had.
 type Verdict struct {
@@ -54,4 +59,37 @@ func accepted(accept []Accept, f Finding) bool {
 		}
 	}
 	return false
+}
+
+// Fixed is the reverse of Compare: the base findings that head no longer has, matched on lockfile,
+// package and a shared ID or alias. An advisory replaced by another one counts as fixed.
+func Fixed(base, head []Finding) []Finding {
+	var out []Finding
+	for _, b := range base {
+		if !inBase(head, b) {
+			out = append(out, b)
+		}
+	}
+	return out
+}
+
+const fixesNone = "fixes: none"
+
+// FixLines is the stdout of `vuln-scan fixed`: one "fixes: <id> <package> <lockfile>" line per fix,
+// sorted and without duplicates, or the single line "fixes: none".
+func FixLines(fixed []Finding) []string {
+	seen := map[string]bool{}
+	var lines []string
+	for _, f := range fixed {
+		line := fmt.Sprintf("fixes: %s %s %s", f.ID, f.Package, f.Lockfile)
+		if !seen[line] {
+			seen[line] = true
+			lines = append(lines, line)
+		}
+	}
+	if len(lines) == 0 {
+		return []string{fixesNone}
+	}
+	sort.Strings(lines)
+	return lines
 }

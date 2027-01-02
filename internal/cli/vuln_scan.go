@@ -50,10 +50,10 @@ func newVulnScanCommandWith(deps vulnscan.Deps) *cobra.Command {
 			return nil
 		},
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			return usage(cmd, "a subcommand is required (pre-push, range)")
+			return usage(cmd, "a subcommand is required (pre-push, range, fixed)")
 		},
 	}, usage)
-	cmd.AddCommand(newVulnScanPrePushCommand(deps), newVulnScanRangeCommand(deps))
+	cmd.AddCommand(newVulnScanPrePushCommand(deps), newVulnScanRangeCommand(deps), newVulnScanFixedCommand(deps))
 	return cmd
 }
 
@@ -107,6 +107,64 @@ func newVulnScanRangeCommand(deps vulnscan.Deps) *cobra.Command {
 	}, usage)
 	cmd.Flags().StringVar(&acceptRef, "accept-ref", "", "the ref whose lighthouse.toml holds the accept list and exclude")
 	return cmd
+}
+
+// vsFixedCouldNotCheck says COULD NOT CHECK in the shape of `vuln-scan fixed` and exits with the blocking code: a
+// job that reads the fixes never takes a scan that could not run for "no fix".
+func vsFixedCouldNotCheck(errOut io.Writer, msg string) error {
+	_, _ = fmt.Fprintln(errOut, vulnscan.CouldNotCheckFixed+msg)
+	return &exitError{code: vulnscan.Blocked, err: errSilent}
+}
+
+func newVulnScanFixedCommand(deps vulnscan.Deps) *cobra.Command {
+	usage := func(cmd *cobra.Command, msg string) error { return vsFixedCouldNotCheck(cmd.ErrOrStderr(), msg) }
+	var acceptRef string
+	cmd := scanGateCommand(&cobra.Command{
+		Annotations: agentNotes(annJSON, "a CI step: the job reads the fixes: lines on stdout, the report is for the log"),
+		Example:     "  lighthouse vuln-scan fixed \"$BASE\" \"$HEAD\" --accept-ref \"origin/$DEFAULT\"",
+		Use:         "fixed <base> <head> --accept-ref <ref>",
+		Short:       "CI: the advisories <head> removes from the merge-base with <base>, as fixes: lines",
+		Long: "Stdout: `fixes: none`, or one `fixes: <advisory-id> <package> <lockfile>` line per fix.\n\n" +
+			"Exit: 0 | 10 COULD NOT CHECK (no osv-scanner, a scan error, wrong usage).",
+		Args: func(cmd *cobra.Command, args []string) error {
+			if len(args) != 2 {
+				return usage(cmd, fmt.Sprintf("fixed expects <base> <head>, got %d arguments", len(args)))
+			}
+			return nil
+		},
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if acceptRef == "" {
+				return usage(cmd, "fixed needs --accept-ref <ref>, the tip of the default branch, never <base>")
+			}
+			return scanGateRun(cmd, vsFixedCouldNotCheck, func(_ io.Reader, errOut io.Writer) (int, error) {
+				return vulnFixed(cmd.Context(), deps, args[0], args[1], acceptRef, cmd.OutOrStdout(), errOut)
+			})
+		},
+	}, usage)
+	cmd.Flags().StringVar(&acceptRef, "accept-ref", "", "the ref whose lighthouse.toml holds the exclude")
+	return cmd
+}
+
+// vulnFixed prints to out what head removes from the merge-base with base. The component off, on the default branch
+// as well, is `fixes: none` like a range without a trigger path.
+func vulnFixed(ctx context.Context, deps vulnscan.Deps, base, head, acceptRef string, out, errOut io.Writer) (int, error) {
+	toplevel, on, err := vsToplevel()
+	if err != nil {
+		return 0, err
+	}
+	fixed := []vulnscan.Finding(nil)
+	if on || vulnscan.OnAt(toplevel, acceptRef) {
+		tip, err := ssGit(toplevel, "rev-parse", "--verify", "--quiet", head+"^{commit}")
+		if err != nil || tip == "" {
+			return 0, fmt.Errorf("head %s is not a commit", head)
+		}
+		var code int
+		if fixed, code = vulnscan.Fixes(ctx, deps, toplevel, base, tip, acceptRef, errOut); code != 0 {
+			return code, nil
+		}
+	}
+	_, _ = fmt.Fprintln(out, strings.Join(vulnscan.FixLines(fixed), "\n"))
+	return 0, nil
 }
 
 // vulnPrePush scans what each ref line of a push adds; the accept list comes from <remote>/<default branch>. A

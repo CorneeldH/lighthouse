@@ -76,7 +76,7 @@ func vsRepo(t *testing.T) string {
 	vsCommit(t, repo, map[string]string{
 		".lighthouse/manifest.toml": "version = \"dev\"\npackages = [\"core\", \"go\"]\n",
 		"lighthouse.toml":           "",
-		"go.mod":                    "module a\n",
+		vsGoModPath:                 "module a\n",
 	})
 	return repo
 }
@@ -204,7 +204,7 @@ const vsOff = "level = \"light\"\n[components]\nvuln-scan = \"off\"\n"
 // The component is off on the default branch and in the push: exit 0 without a lookup.
 func TestPrePushComponentOffIsSilent(t *testing.T) {
 	repo := vsRepo(t)
-	vsCommit(t, repo, map[string]string{".lighthouse/components.toml": vsOff})
+	vsCommit(t, repo, map[string]string{vsComponentsPath: vsOff})
 	vsBranch(t, repo)
 	tip := vsCommit(t, repo, map[string]string{"go.mod": vsVuln("p v1 GO-1")})
 	looked := 0
@@ -535,5 +535,104 @@ func TestRangeForcePushToDefaultBranchMeasures(t *testing.T) {
 
 	if code != 0 || !strings.Contains(errOut, "vuln-scan: 1 existing advisory(ies) not blocking") {
 		t.Errorf("exit %d, stderr:\n%s\nwant 0 and the measurement", code, errOut)
+	}
+}
+
+const (
+	vsFixedNone      = "fixes: none\n"
+	vsFixedPrefix    = "COULD NOT CHECK — vuln-scan fixed: "
+	vsBare           = "module a\n"
+	vsGoModPath      = "go.mod"
+	vsComponentsPath = ".lighthouse/components.toml"
+)
+
+// runVulnFixed runs `lighthouse vuln-scan fixed <args>` and returns the exit code, stdout and stderr.
+func runVulnFixed(t *testing.T, deps vulnscan.Deps, args ...string) (int, string, string) {
+	t.Helper()
+	var out, errOut bytes.Buffer
+	root := &cobra.Command{Use: "lighthouse", SilenceUsage: true, SilenceErrors: true}
+	root.SetOut(&out)
+	root.SetErr(&errOut)
+	root.AddCommand(newVulnScanCommandWith(deps))
+	root.SetArgs(append([]string{"vuln-scan", "fixed"}, args...))
+	code := execute(root, &errOut)
+	return code, out.String(), errOut.String()
+}
+
+// vsBump commits baseFiles on main and the headFiles of a PR branch on top of it, and returns both commits.
+func vsBump(t *testing.T, repo string, baseFiles, headFiles map[string]string) (base, head string) {
+	t.Helper()
+	base = vsCommit(t, repo, baseFiles)
+	ckGit(t, repo, "checkout", "-qb", "bump")
+	return base, vsCommit(t, repo, headFiles)
+}
+
+// fixedFrom runs `vuln-scan fixed` for a PR that turns the lockfile lines of before into those of after.
+func fixedFrom(t *testing.T, deps vulnscan.Deps, before []string, after string) (int, string, string) {
+	t.Helper()
+	repo := vsRepo(t)
+	base, head := vsBump(t, repo, map[string]string{vsGoModPath: vsVuln(before...)}, map[string]string{vsGoModPath: after})
+	return runVulnFixed(t, deps, base, head, "--accept-ref", "main")
+}
+
+func TestVulnScanFixedListsWhatThePRRemoves(t *testing.T) {
+	code, out, errOut := fixedFrom(t, vsScanner(t), []string{"b v1 GO-B", "a v1 GO-A"}, vsBare)
+
+	if want := "fixes: GO-A a go.mod\nfixes: GO-B b go.mod\n"; code != 0 || out != want {
+		t.Errorf("exit %d, stdout %q, stderr %q; want 0 and %q", code, out, errOut, want)
+	}
+}
+
+func TestVulnScanFixedNothingRemovedPrintsNone(t *testing.T) {
+	code, out, errOut := fixedFrom(t, vsScanner(t), []string{"a v1 GO-A"}, vsVuln("a v2 GO-A"))
+
+	if code != 0 || out != vsFixedNone {
+		t.Errorf("exit %d, stdout %q, stderr %q; want 0 and fixes: none", code, out, errOut)
+	}
+}
+
+func TestVulnScanFixedNoTriggerPrintsNoneWithoutScanner(t *testing.T) {
+	repo := vsRepo(t)
+	base, head := vsBump(t, repo, map[string]string{vsGoModPath: vsVuln("a v1 GO-A")}, map[string]string{".github/workflows/ci.yml": "name: x\n"})
+	looked := 0
+
+	code, out, errOut := runVulnFixed(t, vsNoScanner(&looked), base, head, "--accept-ref", "main")
+
+	if code != 0 || out != vsFixedNone || looked != 0 {
+		t.Errorf("exit %d, stdout %q, stderr %q, %d lookups; want 0, fixes: none and no lookup", code, out, errOut, looked)
+	}
+}
+
+func TestVulnScanFixedComponentOffPrintsNone(t *testing.T) {
+	repo := vsRepo(t)
+	vsCommit(t, repo, map[string]string{vsComponentsPath: vsOff})
+	base, head := vsBump(t, repo, map[string]string{vsGoModPath: vsVuln("a v1 GO-A")}, map[string]string{vsGoModPath: vsBare})
+	looked := 0
+
+	code, out, errOut := runVulnFixed(t, vsNoScanner(&looked), base, head, "--accept-ref", "main")
+
+	if code != 0 || out != vsFixedNone || looked != 0 {
+		t.Errorf("exit %d, stdout %q, stderr %q, %d lookups; want 0, fixes: none and no lookup", code, out, errOut, looked)
+	}
+}
+
+func TestVulnScanFixedCouldNotCheckWithoutScanner(t *testing.T) {
+	looked := 0
+
+	code, out, errOut := fixedFrom(t, vsNoScanner(&looked), []string{"a v1 GO-A"}, vsBare)
+
+	if code != vulnscan.Blocked || out != "" || !strings.HasPrefix(errOut, vsFixedPrefix) {
+		t.Errorf("exit %d, stdout %q, stderr %q; want %d, no stdout and COULD NOT CHECK", code, out, errOut, vulnscan.Blocked)
+	}
+}
+
+func TestVulnScanFixedNeedsAcceptRef(t *testing.T) {
+	repo := vsRepo(t)
+	head := vsCommit(t, repo, nil)
+
+	code, out, errOut := runVulnFixed(t, vsScanner(t), head, head)
+
+	if code != vulnscan.Blocked || out != "" || !strings.HasPrefix(errOut, vsFixedPrefix) {
+		t.Errorf("exit %d, stdout %q, stderr %q; want %d and COULD NOT CHECK", code, out, errOut, vulnscan.Blocked)
 	}
 }

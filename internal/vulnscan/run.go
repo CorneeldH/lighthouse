@@ -240,3 +240,52 @@ func (r runner) fail(err error, blocking bool) int {
 }
 
 func (r runner) say(format string, a ...any) { _, _ = fmt.Fprintf(r.errOut, format+"\n", a...) }
+
+// CouldNotCheckFixed starts the line that `vuln-scan fixed` prints when it cannot scan.
+const CouldNotCheckFixed = "COULD NOT CHECK — vuln-scan fixed: "
+
+// Fixes lists the findings that head removes from the merge-base of base and head: the advisories a
+// Dependabot PR closes. A range without a trigger path fixes nothing and needs no tool. The scope
+// and the excludes are those of Run, read at acceptRef. It returns 0, or Blocked after a line
+// CouldNotCheckFixed on errOut: a scan that cannot run is never "no fix".
+func Fixes(ctx context.Context, deps Deps, toplevel, base, head, acceptRef string, errOut io.Writer) ([]Finding, int) {
+	r := runner{ctx: ctx, deps: deps, toplevel: toplevel, acceptRef: acceptRef, errOut: errOut}
+	fixed, err := r.fixes(base, head)
+	if err != nil {
+		r.say("%s%v", CouldNotCheckFixed, err)
+		return nil, Blocked
+	}
+	return fixed, 0
+}
+
+func (r runner) fixes(base, head string) ([]Finding, error) {
+	out, err := gitOutput(r.ctx, r.toplevel, "merge-base", base, head)
+	if err != nil {
+		return nil, scanFailed("git merge-base %s %s: %v", base, head, err)
+	}
+	rg := Range{Base: strings.TrimSpace(string(out)), Head: head}
+	triggered, err := r.triggered([]Range{rg})
+	if err != nil || len(triggered) == 0 {
+		return nil, err
+	}
+	if err := CheckScanner(r.deps); err != nil {
+		return nil, err
+	}
+	cfg, err := r.config(r.acceptRef)
+	if err != nil {
+		return nil, err
+	}
+	scope, err := ScopeFor(r.toplevel, r.acceptRef, cfg.Exclude)
+	if err != nil {
+		return nil, scanFailed("scope: %v", err)
+	}
+	before, err := ScanTree(r.ctx, r.deps, r.toplevel, rg.Base, scope, false)
+	if err != nil {
+		return nil, err
+	}
+	after, err := ScanTree(r.ctx, r.deps, r.toplevel, rg.Head, scope, false)
+	if err != nil {
+		return nil, err
+	}
+	return Fixed(before.Findings, after.Findings), nil
+}

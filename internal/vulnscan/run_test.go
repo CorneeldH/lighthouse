@@ -127,7 +127,7 @@ func TestNotCalledStillBlocks(t *testing.T) {
 
 func TestNoBaseNeverBlocks(t *testing.T) {
 	top, head := repoWith(t, map[string]string{
-		".lighthouse/manifest.toml": runManifest, "go.mod": "module a\n//vuln p v1 GO-1 called\n",
+		fixesManifest: runManifest, fixesLock: "module a\n//vuln p v1 GO-1 called\n",
 	})
 	t.Run("without osv-scanner", func(t *testing.T) {
 		code, errOut := runOnce(t, noOSV(), top, []Range{{Head: head}}, "refs/remotes/origin/main")
@@ -159,5 +159,89 @@ func TestRunWithoutTriggerLooksUpNoTool(t *testing.T) {
 
 	if code != 0 || errOut != "" {
 		t.Errorf("exit %d, stderr %q; want 0 and nothing", code, errOut)
+	}
+}
+
+const (
+	fixesManifest = ".lighthouse/manifest.toml"
+	fixesLock     = "go.mod"
+	fixesBare     = "module a\n"
+	fixesLockA    = fixesBare + "//vuln a v1 GO-A\n"
+	fixesRef      = "refs/remotes/origin/absent"
+)
+
+// fixesRepo has main with GO-A in go.mod, branches feat from it and returns the repo and both tips.
+func fixesRepo(t *testing.T, headLock string) (top, mainTip, featTip string) {
+	t.Helper()
+	top, _ = repoWith(t, map[string]string{fixesManifest: runManifest, fixesLock: fixesLockA})
+	scanGit(t, top, "checkout", "-q", "-b", "feat")
+	featTip = commitFiles(t, top, map[string]string{fixesLock: headLock})
+	scanGit(t, top, "checkout", "-q", "-")
+	return top, scanGit(t, top, "rev-parse", "HEAD"), featTip
+}
+
+func fixesOnce(t *testing.T, deps Deps, top, base, head string) ([]Finding, int, string) {
+	t.Helper()
+	var errOut bytes.Buffer
+	fixed, code := Fixes(t.Context(), deps, top, base, head, fixesRef, &errOut)
+	return fixed, code, errOut.String()
+}
+
+func TestFixesListsAdvisoryThePRRemoves(t *testing.T) {
+	top, mainTip, featTip := fixesRepo(t, fixesBare)
+
+	fixed, code, errOut := fixesOnce(t, fakeOSV(t), top, mainTip, featTip)
+
+	if code != 0 || len(fixed) != 1 || fixed[0].ID != "GO-A" {
+		t.Errorf("fixed %v, exit %d, stderr %q; want [GO-A] and 0", fixed, code, errOut)
+	}
+}
+
+// main gained GO-B after feat split off; feat does not have it, but that is no fix of feat.
+func TestFixesUsesMergeBase(t *testing.T) {
+	top, _, featTip := fixesRepo(t, fixesLockA+"require q v2\n")
+	mainTip := commitFiles(t, top, map[string]string{fixesLock: fixesLockA + "//vuln b v1 GO-B\n"})
+
+	fixed, code, errOut := fixesOnce(t, fakeOSV(t), top, mainTip, featTip)
+
+	if code != 0 || len(fixed) != 0 {
+		t.Errorf("fixed %v, exit %d, stderr %q; want none and 0: GO-B is not in the merge-base", fixed, code, errOut)
+	}
+}
+
+func TestFixesNoTriggerPrintsNothingAndNeedsNoTool(t *testing.T) {
+	top, mainTip, _ := fixesRepo(t, fixesBare)
+	scanGit(t, top, "checkout", "-q", "-b", "bump")
+	head := commitFiles(t, top, map[string]string{".github/workflows/ci.yml": "name: x\n"})
+	deps := noOSV()
+	deps.LookPath = func(string) (string, error) {
+		t.Error("osv-scanner was looked up for a range without a trigger path")
+		return "", errors.New("not found")
+	}
+
+	fixed, code, errOut := fixesOnce(t, deps, top, mainTip, head)
+
+	if code != 0 || len(fixed) != 0 || errOut != "" {
+		t.Errorf("fixed %v, exit %d, stderr %q; want none, 0 and nothing", fixed, code, errOut)
+	}
+}
+
+func TestFixesWithoutScannerCouldNotCheck(t *testing.T) {
+	top, mainTip, featTip := fixesRepo(t, fixesBare)
+
+	fixed, code, errOut := fixesOnce(t, noOSV(), top, mainTip, featTip)
+
+	if code != Blocked || len(fixed) != 0 || !strings.HasPrefix(errOut, CouldNotCheckFixed) {
+		t.Errorf("fixed %v, exit %d, stderr %q; want COULD NOT CHECK and %d", fixed, code, errOut, Blocked)
+	}
+}
+
+func TestFixesUnknownBaseCouldNotCheck(t *testing.T) {
+	top, _, featTip := fixesRepo(t, fixesBare)
+
+	_, code, errOut := fixesOnce(t, fakeOSV(t), top, "1234567890abcdef1234567890abcdef12345678", featTip)
+
+	if code != Blocked || !strings.HasPrefix(errOut, CouldNotCheckFixed) {
+		t.Errorf("exit %d, stderr %q; want COULD NOT CHECK", code, errOut)
 	}
 }

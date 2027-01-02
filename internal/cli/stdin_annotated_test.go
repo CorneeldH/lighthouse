@@ -49,6 +49,7 @@ var stdinReaders = []stdinRow{
 	{Func: "cli/secret_scan.go#newSecretScanPrePushCommand", Commands: []string{"secret-scan pre-push"}, Value: "payload"},
 	{Func: "cli/vuln_scan.go#newVulnScanPrePushCommand", Commands: []string{"vuln-scan pre-push"}, Value: "payload"},
 	{Func: "cli/vuln_scan.go#newVulnScanRangeCommand"},           // calls scanGateRun, ignores the reader: none
+	{Func: "cli/vuln_scan.go#newVulnScanFixedCommand"},           // calls scanGateRun, ignores the reader: none
 	{Func: "cli/sensitive_refs.go#newSensitiveRefsCheckCommand"}, // calls scanGateRun, ignores the reader: none
 	{Func: "cli/secret_scan.go#scanGateRun", Commands: []string{"secret-scan pre-push", "vuln-scan pre-push"}, Value: "payload"},
 	{Func: "cli/root.go#Execute"}, // the source of the streams: no command
