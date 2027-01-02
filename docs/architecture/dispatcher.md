@@ -145,6 +145,8 @@ Decision comment plus that row: the comment is posted before the action, and a f
 | `workflow-merge` | `rule`, `agent`, `human` | `rule`: today's merge without a deviation; at a deviation `agent` under `review = "enforce"`, else `human` | a fix-pr run, ceiling `reason_decision_no_ceiling` |
 | `decisions-change` | `human` | `human`, not settable | a fix-pr run, same ceiling |
 | `ci-rerun` | `rule`, `human` | `rule` (answer `red`: today's fix-pr route); `agent` falls back to `human` | `red`: a fix-pr run (`reason_ci_rerun_red`, at the ceiling `reason_ci_rerun_red_ceiling`); any other answer, `human` included, leaves the Question open; `flaky`: one rerun |
+| `merge` | `rule`, `human` | `rule`: a green own PR merges as before (#813) | `no` leaves the PR open; `agent` and `classifier` are not allowed |
+| `merge-auto` | per PR kind (`[decisions.merge-auto.<kind>]`): `dependabot`, `scheduled`, `release` take `rule` or `human`, `pins` only `human` | `human` per kind; a PR of an automatic kind is not merged without a setting | `no` leaves the PR open; an unknown kind, `agent`, `classifier` or `rule` for `pins` is a fault of the point; a per-kind change to a higher rank counts as widening |
 | `question` | `agent`, `human` | `human` | `human` leaves the Question to the human; `recommended` resumes the run |
 | `resume` | `agent`, `human` | `human` | `human` leaves the issue at `To do` for a human; `resume` starts a fresh session (trigger `resume`) |
 | `permission` | `agent`, `human` | `human` | `human` leaves the rule 16 Question to the human; `allow` resumes the session with one allow rule for one tool and path |

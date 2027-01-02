@@ -293,3 +293,15 @@ func TestWidensUsesJudgeOf(t *testing.T) {
 		t.Error("adopt agent with fewer kinds: true, want false")
 	}
 }
+
+// Red when a per-kind merge-auto change to rule is not counted as widening.
+func TestMergeAutoPerKindRuleWidens(t *testing.T) {
+	base := "[project]\nlanguage = \"nl\"\n"
+	head := base + "\n[decisions.merge-auto.dependabot]\ndecider = \"rule\"\n"
+	if !measureWidens(t, base, head, "") {
+		t.Error("merge-auto.dependabot human -> rule: false, want true")
+	}
+	if measureWidens(t, head, base, "") {
+		t.Error("merge-auto.dependabot rule -> human: true, want false")
+	}
+}

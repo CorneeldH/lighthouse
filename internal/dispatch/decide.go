@@ -83,6 +83,9 @@ type RepoInput struct {
 	// Deciders is the effective decider of each point [decisions] names, read by the tick from
 	// origin/<default>; a point without an entry is the behaviour of before the decision points.
 	Deciders map[string]decision.DeciderKind `json:"deciders,omitempty"`
+	// AutoDeciders is the decider of merge-auto per PR kind ([decisions.merge-auto.<kind>]); a kind
+	// without an entry is human.
+	AutoDeciders map[decision.PRKind]decision.DeciderKind `json:"auto_deciders,omitempty"`
 	// DecisionsErr is why [decisions] could not be read this tick: no decision point of the repo
 	// acts then (the pusher is not started, the run stays open).
 	DecisionsErr string `json:"decisions_err,omitempty"`

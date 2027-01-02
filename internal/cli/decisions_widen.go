@@ -115,12 +115,27 @@ func wider(head, base decisionsAt, cfg hostconfig.Dispatch) bool {
 // pointWider reports whether head trusts point more than base: a decider of a higher rank, or for
 // adopt an agent whose kinds grew.
 func pointWider(point string, head, base decision.Settings, cfg hostconfig.Dispatch) bool {
+	if point == decision.PointMergeAuto {
+		return autoWider(head, base)
+	}
 	h, _ := decision.Effective(point, head, cfg.WorkflowPush, cfg.JudgeOf(point))
 	b, _ := decision.Effective(point, base, cfg.WorkflowPush, cfg.JudgeOf(point))
 	if decision.Rank(h) > decision.Rank(b) {
 		return true
 	}
 	return point == decision.PointAdopt && h == decision.KindAgent && widerKinds(head.AdoptKinds, base.AdoptKinds)
+}
+
+// autoWider reports whether head trusts merge-auto more than base for any PR kind.
+func autoWider(head, base decision.Settings) bool {
+	for kind := range head.MergeAuto {
+		h, _ := decision.EffectiveKind(head, kind)
+		b, _ := decision.EffectiveKind(base, kind)
+		if decision.Rank(h) > decision.Rank(b) {
+			return true
+		}
+	}
+	return false
 }
 
 // widerKinds reports whether head holds a job that base does not.
