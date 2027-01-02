@@ -26,12 +26,13 @@ voorstellen voor elke repo zonder eigen `[policy]`: `[policy] source` in `host.t
 |---|---|
 | `github:owner/repo` | De root van `https://github.com/owner/repo.git`. |
 | `github:owner/repo/pad/in/repo` | Een submap van die repository. |
-| `file:///map#pad` | Een lokale repository, met optioneel een submap na `#`. |
-| `<url-of-map>#pad` | Een git-URL of lokale map, met optioneel een submap na `#`. |
+| `file:///map#pad` | Een lokale repository op een absoluut pad, met optioneel een submap na `#`. |
+| `<url-of-map>#pad` | Een git-URL (`https://…`, `ssh://…`, `git@host:pad`) of een absolute lokale map, met optioneel een submap na `#`. |
 
-Het pad moet binnen de repository blijven (geen `..`) en een echte map zijn, geen symlink. Een
-relatief lokaal pad in `--policy` wordt opgelost tegen de werkmap van het proces; gebruik daarom een
-absoluut pad.
+Een relatief lokaal pad wordt geweigerd, net als een bron die met `-` begint of een
+transporthelper (`<helper>::`). Git haalt alleen op over `file`, `git`, `http`, `https` en `ssh`.
+Het pad moet binnen de repository blijven (geen `..`) en een echte map zijn: lighthouse checkt de
+policy uit zonder symlinks, dus een pad door een symlink is geen map.
 
 ## `policy.toml`
 
@@ -73,8 +74,11 @@ ondiep opgehaald zonder `.git`.
 
 `init` faalt, zonder de repo te wijzigen, wanneer:
 
-- de bron niet te parsen is (leeg, geen `owner/repo`, pad buiten de repository);
+- de bron niet te parsen is (leeg, geen `owner/repo`, relatief lokaal pad, pad buiten de repository);
 - de commit niet in de cache staat en ophalen mislukt;
 - het pad geen map in de repository is;
 - `policy.toml` ontbreekt, ongeldig is of een ander `format` heeft dan 1;
 - er geen absolute `XDG_STATE_HOME` of `HOME` is voor de cache.
+
+Een `[policy] source` in `host.toml` die niet te parsen of niet bereikbaar is, is geen fout: `init`
+stelt hem dan niet voor en meldt dat.
