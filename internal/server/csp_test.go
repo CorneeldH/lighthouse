@@ -88,6 +88,27 @@ func TestScriptSrcIsStrict(t *testing.T) {
 	}
 }
 
+func TestCSPWithoutInlineScript(t *testing.T) {
+	policy := contentSecurityPolicy([]byte(`<script src="/x.js"></script>`))
+	if got := directive(policy, "script-src"); got != "script-src 'self'" {
+		t.Fatalf("script-src = %q", got)
+	}
+	if strings.Contains(policy, "sha256-") {
+		t.Fatalf("unexpected hash: %s", policy)
+	}
+}
+
+func TestNoIndexNoCSP(t *testing.T) {
+	site := fstest.MapFS{"assets/app.js": {Data: []byte("1")}}
+	rec := get(spa(site), "/")
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("status %d, want 404", rec.Code)
+	}
+	if got := rec.Header().Get("Content-Security-Policy"); got != "" {
+		t.Fatalf("404 carries CSP %q", got)
+	}
+}
+
 func TestAssetHasNoCSP(t *testing.T) {
 	site := siteWithScript("x()")
 	site["assets/app.js"] = &fstest.MapFile{Data: []byte("1")}
