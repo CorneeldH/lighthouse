@@ -30,14 +30,14 @@ func runDirWith(t *testing.T, fixture, name string) string {
 	return dir
 }
 
-// recorder collects the lines handed to it; it fails from call failAt on (0: never).
-type recorder struct {
+// lineRecorder collects the lines handed to it; it fails from call failAt on (0: never).
+type lineRecorder struct {
 	lines  []string
 	calls  int
 	failAt int
 }
 
-func (r *recorder) appendTo(e Entry) error {
+func (r *lineRecorder) appendTo(e Entry) error {
 	r.calls++
 	if r.failAt > 0 && r.calls >= r.failAt {
 		return errors.New("disk full")
@@ -94,12 +94,12 @@ func TestHandoverMovesAllLines(t *testing.T) {
 // Fails when a failed append does not stop at a checkpoint, or the next call starts over.
 func TestHandoverFailureAfterNLinesResumesFromCheckpoint(t *testing.T) {
 	dir := runDirWith(t, "three.jsonl", RunFileName)
-	first := &recorder{failAt: 3}
+	first := &lineRecorder{failAt: 3}
 	moved, err := Handover(dir, first.appendTo)
 	if err == nil || !strings.Contains(err.Error(), "disk full") || moved != 2 {
 		t.Fatalf("Handover = %d, %v; want 2 and the append error", moved, err)
 	}
-	second := &recorder{}
+	second := &lineRecorder{}
 	if moved, err := Handover(dir, second.appendTo); err != nil || moved != 1 {
 		t.Fatalf("second Handover = %d, %v; want 1, nil", moved, err)
 	}
@@ -124,7 +124,7 @@ func TestHandoverCrashBeforeCleanupIsAtMostOneDuplicate(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			dir := runDirWith(t, "three.jsonl", claimedName)
 			putCheckpoint(t, dir, tc.checkpoint)
-			r := &recorder{}
+			r := &lineRecorder{}
 			if _, err := Handover(dir, r.appendTo); err != nil {
 				t.Fatal(err)
 			}
@@ -141,7 +141,7 @@ func TestHandoverCrashBeforeCleanupIsAtMostOneDuplicate(t *testing.T) {
 // Fails when a handover leaves something a second pass moves again.
 func TestSecondTickWritesNothingTwice(t *testing.T) {
 	dir := runDirWith(t, "three.jsonl", RunFileName)
-	r := &recorder{}
+	r := &lineRecorder{}
 	if _, err := Handover(dir, r.appendTo); err != nil {
 		t.Fatal(err)
 	}
@@ -157,7 +157,7 @@ func TestSecondTickWritesNothingTwice(t *testing.T) {
 // number, the other lines still move, and the file stays for a human, reported only once.
 func TestHandoverUnreadableLineReportsAndContinues(t *testing.T) {
 	dir := runDirWith(t, "bad-line.jsonl", RunFileName)
-	r := &recorder{}
+	r := &lineRecorder{}
 	moved, err := Handover(dir, r.appendTo)
 	if err == nil || moved != 2 {
 		t.Fatalf("Handover = %d, %v; want 2 and an error", moved, err)
@@ -191,7 +191,7 @@ func TestCorruptCheckpointReports(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, RunFileName), fresh, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	r := &recorder{}
+	r := &lineRecorder{}
 	moved, err := Handover(dir, r.appendTo)
 	if err == nil || !strings.Contains(err.Error(), filepath.Join(dir, claimedName+".checkpoint")) ||
 		!strings.Contains(err.Error(), "checkpoint") {
@@ -209,11 +209,11 @@ func TestCorruptCheckpointReports(t *testing.T) {
 // file is kept, not removed. Fails when the verdict rests on the bad lines of the last call only.
 func TestHandoverBadLineSurvivesFailedAppend(t *testing.T) {
 	dir := runDirWith(t, "bad-line.jsonl", RunFileName)
-	first := &recorder{failAt: 2}
+	first := &lineRecorder{failAt: 2}
 	if _, err := Handover(dir, first.appendTo); err == nil {
 		t.Fatal("first Handover = nil error, want the append error")
 	}
-	second := &recorder{}
+	second := &lineRecorder{}
 	moved, err := Handover(dir, second.appendTo)
 	if err == nil || !strings.Contains(err.Error(), "line 2") || moved != 1 {
 		t.Fatalf("second Handover = %d, %v; want 1 and an error naming line 2", moved, err)
@@ -231,7 +231,7 @@ func TestHandoverBadLineSurvivesFailedAppend(t *testing.T) {
 // is a bad line: reported, kept as .unreadable, never appended.
 func TestHandoverLongComponentIsBadLine(t *testing.T) {
 	dir := runDirWith(t, "long-component.jsonl", RunFileName)
-	r := &recorder{}
+	r := &lineRecorder{}
 	moved, err := Handover(dir, r.appendTo)
 	if err == nil || moved != 2 || !strings.Contains(err.Error(), "line 2") {
 		t.Fatalf("Handover = %d, %v; want 2 and an error naming line 2", moved, err)
@@ -251,7 +251,7 @@ func TestHandoverFinishesLeftoversWhenClaimFails(t *testing.T) {
 	if err := os.Symlink(RunFileName, filepath.Join(dir, RunFileName)); err != nil {
 		t.Skip("symlinks are not available")
 	}
-	r := &recorder{}
+	r := &lineRecorder{}
 	moved, err := Handover(dir, r.appendTo)
 	if moved != 3 || !slices.Equal(r.lines, threeLines) {
 		t.Fatalf("moved %d %q, want the three leftover lines (err %v)", moved, r.lines, err)
@@ -278,7 +278,7 @@ func TestHandoverDoesNotWriteThroughASymlinkedTempFile(t *testing.T) {
 		if err := os.Symlink(target, filepath.Join(dir, name)); err != nil {
 			t.Fatal(err)
 		}
-		_, _ = Handover(dir, (&recorder{}).appendTo)
+		_, _ = Handover(dir, (&lineRecorder{}).appendTo)
 		if after, _ := os.ReadFile(target); string(after) != string(before) {
 			t.Fatalf("target through %s now holds %q, want it untouched", name, after)
 		}
@@ -296,7 +296,7 @@ func TestHandoverRefusesSymlinkedLogbookFiles(t *testing.T) {
 			if err := os.Symlink(target, link); err != nil {
 				t.Fatal(err)
 			}
-			r := &recorder{}
+			r := &lineRecorder{}
 			moved, err := Handover(dir, r.appendTo)
 			if moved != 0 || len(r.lines) != 0 {
 				t.Fatalf("Handover = %d, lines %q; want nothing read", moved, r.lines)
@@ -318,7 +318,7 @@ func TestHandoverRefusesSymlinkedCheckpoint(t *testing.T) {
 	if err := os.Symlink(target, filepath.Join(dir, claimedName+".checkpoint")); err != nil {
 		t.Fatal(err)
 	}
-	r := &recorder{}
+	r := &lineRecorder{}
 	if _, err := Handover(dir, r.appendTo); err == nil || !strings.Contains(err.Error(), "not a regular file") || len(r.lines) != 0 {
 		t.Fatalf("Handover err = %v, lines %q; want a refusal and nothing moved", err, r.lines)
 	}

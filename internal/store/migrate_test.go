@@ -78,8 +78,8 @@ func TestMigrateTwice(t *testing.T) {
 	if !reflect.DeepEqual(schema1, schema2) || v1 != v2 {
 		t.Errorf("schema changed on second open:\n%v (v%d)\n%v (v%d)", schema1, v1, schema2, v2)
 	}
-	if v2 != 52 {
-		t.Errorf("user_version = %d, want 52", v2)
+	if v2 != 53 {
+		t.Errorf("user_version = %d, want 53", v2)
 	}
 	assertTwiceTables(t, s.DB)
 	assertTwiceColumns(t, s.DB)
@@ -107,7 +107,7 @@ func assertTwiceTables(t *testing.T, db *sql.DB) {
 		tables = append(tables, name)
 	}
 	_ = rows.Close()
-	if want := []string{"action_failures", "backlog_judgment", "backlog_suggestions", "brake_faults", "findings", "hub_levellog", "hub_machines", "hub_origin", "hub_traj_attr", "meta", "otel_events", "otel_files", "pr_decisions", "recoveries", "recovery_items", "review_runs", "runs", "schedule_slots", "scheduled_seen", "score_config_labels", "score_config_subjects", "score_configs", "scores", "sessions", "setup_switches", "setups", "source_compare", "source_diff", "source_status", "sync_counter", "sync_tombstones", "test_gate_runs", "tick_state", "trajectories", "trajectory_clocks", "trajectory_events", "triage_estimates", "usage"}; !reflect.DeepEqual(tables, want) {
+	if want := []string{"action_failures", "backlog_judgment", "backlog_suggestions", "brake_faults", "findings", "gate_run_days", "gate_runs", "hub_levellog", "hub_machines", "hub_origin", "hub_traj_attr", "meta", "otel_events", "otel_files", "pr_decisions", "recoveries", "recovery_items", "review_runs", "runs", "schedule_slots", "scheduled_seen", "score_config_labels", "score_config_subjects", "score_configs", "scores", "sessions", "setup_switches", "setups", "source_compare", "source_diff", "source_status", "sync_counter", "sync_tombstones", "test_gate_runs", "tick_state", "trajectories", "trajectory_clocks", "trajectory_events", "triage_estimates", "usage"}; !reflect.DeepEqual(tables, want) {
 		t.Errorf("tables = %v, want %v", tables, want)
 	}
 }
@@ -1826,8 +1826,8 @@ func TestMigrate0033KeepsSessions(t *testing.T) {
 	if err := migrate(ctx, db, migrationFS); err != nil {
 		t.Fatalf("migrate to 33: %v", err)
 	}
-	if v := userVersion(t, db); v != 52 {
-		t.Fatalf("user_version = %d, want 52", v)
+	if v := userVersion(t, db); v != 53 {
+		t.Fatalf("user_version = %d, want 53", v)
 	}
 	if got := queryInt(t, db, `SELECT count(*) FROM sessions`); got != 2 {
 		t.Fatalf("sessions = %d, want 2", got)

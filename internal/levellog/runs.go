@@ -73,3 +73,35 @@ func AppendRunFile(path string, e RunEntry) error {
 	}
 	return appendLine(path, data)
 }
+
+// The limits of a run line: a container writes the one of a controller run, and a line past them
+// would make the store refuse or overflow. The id is 16 characters when this package fills it.
+const (
+	maxRunID       = 64
+	maxRunDuration = 24 * time.Hour
+)
+
+// parseRunEntry reads one run line; ok is false for a line that does not parse or that the store
+// could not take: no gate or time, an unknown outcome, or a value past its limit.
+func parseRunEntry(line []byte) (RunEntry, bool) {
+	var e RunEntry
+	if json.Unmarshal(line, &e) != nil || e.At.IsZero() || len(e.ID) > maxRunID {
+		return RunEntry{}, false
+	}
+	if e.Gate == "" || len(e.Gate) > maxComponent || !e.Outcome.known() {
+		return RunEntry{}, false
+	}
+	if e.DurationMS < 0 || e.DurationMS > maxRunDuration.Milliseconds() {
+		return RunEntry{}, false
+	}
+	return e, true
+}
+
+// known reports whether o is one of the outcomes above.
+func (o Outcome) known() bool {
+	switch o {
+	case OutcomePassed, OutcomeNotice, OutcomeBlocked, OutcomeCNC:
+		return true
+	}
+	return false
+}
