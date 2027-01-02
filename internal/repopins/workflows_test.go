@@ -276,29 +276,29 @@ func TestPagesRunsOnSiteChangesOnMain(t *testing.T) {
 	}
 }
 
-// A production change that fails this test: pages.yml loses `workflow_call:` (the release workflow can no longer
-// redeploy the site), or stamps the guide after the artifact upload, or reads the release branch into the
-// checkout of main instead of `release-src`, so the site shows the guide of main instead of the latest release.
+// A production change that fails this test: pages.yml loses `workflow_call:`, runs `go run ./ci/guidepin --tag` outside
+// the span between the first checkout and `actions/upload-pages-artifact`, runs it before the release checkout into
+// `release-src`, or lets that checkout take its `ref` from anything but `steps.branch.outputs.branch`.
 func TestPagesTakesGuideOfLatestRelease(t *testing.T) {
 	text := read(t, ".github", "workflows", "pages.yml")
 	if !hasLine(text, "workflow_call:") {
 		t.Errorf("pages.yml lacks the line %q", "workflow_call:")
 	}
 	checkout := strings.Index(text, "actions/checkout@")
+	src := strings.Index(text, "path: release-src")
 	pin := strings.Index(text, "go run ./ci/guidepin --tag")
 	upload := strings.Index(text, "actions/upload-pages-artifact@")
-	if !(0 <= checkout && checkout < pin && pin < upload) {
-		t.Errorf("pages.yml must run `go run ./ci/guidepin` between the checkout and upload-pages-artifact (%d, %d, %d)", checkout, pin, upload)
+	if checkout < 0 || checkout >= src || src >= pin || pin >= upload {
+		t.Errorf("pages.yml order must be checkout, release-src checkout, guidepin, upload (%d, %d, %d, %d)", checkout, src, pin, upload)
 	}
-	steps := strings.Split(text, "\n      - ")
-	second := ""
-	for _, step := range steps[1:] {
-		if strings.Contains(step, "actions/checkout@") {
-			second = step // the last checkout step wins: the second one
+	var second string
+	for _, step := range strings.Split(text, "\n      - ")[1:] {
+		if strings.Contains(step, "path: release-src") {
+			second = step
 		}
 	}
-	if !strings.Contains(second, "ref:") || !strings.Contains(second, "path: release-src") {
-		t.Errorf("the second checkout needs `ref:` and `path: release-src`")
+	if !strings.Contains(second, "ref: ${{ steps.branch.outputs.branch }}") {
+		t.Errorf("the release-src checkout must take `ref` from steps.branch.outputs.branch:\n%s", second)
 	}
 }
 

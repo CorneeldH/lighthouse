@@ -39,11 +39,17 @@ jobs:
       - id: latest
         env:
           GH_TOKEN: ${{ github.token }}
-        run: echo "tag=$(gh api repos/${{ github.repository }}/releases/latest --jq .tag_name)" >> "$GITHUB_OUTPUT"
+        run: |
+          tag=$(gh api repos/${{ github.repository }}/releases/latest --jq .tag_name)
+          test -n "$tag"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
       - id: branch
         env:
           TAG: ${{ steps.latest.outputs.tag }}
-        run: echo "branch=$(go run ./ci/guidepin --print-branch --tag "$TAG")" >> "$GITHUB_OUTPUT"
+        run: |
+          branch=$(go run ./ci/guidepin --print-branch --tag "$TAG")
+          test -n "$branch"
+          echo "branch=$branch" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ steps.branch.outputs.branch }}
