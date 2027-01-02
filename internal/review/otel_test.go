@@ -70,7 +70,7 @@ func TestOTelSetupEnv(t *testing.T) {
 			if !reflect.DeepEqual(got, c.want) {
 				t.Fatalf("Env() = %q\nwant %q", got, c.want)
 			}
-			if !reflect.DeepEqual(base, c.base) && !(len(base) == 0 && len(c.base) == 0) {
+			if !reflect.DeepEqual(base, c.base) && (len(base) != 0 || len(c.base) != 0) {
 				t.Fatalf("base mutated: %q", base)
 			}
 		})
