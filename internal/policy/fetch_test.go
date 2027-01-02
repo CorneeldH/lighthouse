@@ -1,0 +1,156 @@
+package policy
+
+import (
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func git(t *testing.T, dir string, args ...string) string {
+	t.Helper()
+	cmd := exec.Command("git", args...)
+	cmd.Dir = dir
+	cmd.Env = append(os.Environ(),
+		"GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@example.com",
+		"GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@example.com")
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("git %v: %v\n%s", args, err, out)
+	}
+	return strings.TrimSpace(string(out))
+}
+
+// sourceRepo builds a local repository with orgs/x/policy.toml and returns it with its head sha.
+func sourceRepo(t *testing.T) (repo, sha string) {
+	t.Helper()
+	repo = t.TempDir()
+	git(t, repo, "init", "--quiet")
+	dir := filepath.Join(repo, "orgs", "x")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "policy.toml"), []byte("x = 1\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	git(t, repo, "add", ".")
+	git(t, repo, "commit", "--quiet", "-m", "policy")
+	return repo, git(t, repo, "rev-parse", "HEAD")
+}
+
+func TestCacheRoot(t *testing.T) {
+	abs := t.TempDir()
+	tests := []struct {
+		name string
+		env  map[string]string
+		want string
+	}{
+		{"xdg", map[string]string{"XDG_STATE_HOME": abs}, filepath.Join(abs, "lighthouse", "policy")},
+		{"home", map[string]string{"HOME": abs}, filepath.Join(abs, ".local", "state", "lighthouse", "policy")},
+		{"relative", map[string]string{"XDG_STATE_HOME": "rel", "HOME": "h"}, ""},
+		{"none", map[string]string{}, ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := CacheRoot(func(k string) string { return tt.env[k] }); got != tt.want {
+				t.Errorf("CacheRoot = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestEnsureFetchesPinnedShaIntoCache(t *testing.T) {
+	repo, sha := sourceRepo(t)
+	root := filepath.Join(t.TempDir(), "cache")
+	src := Source{URL: repo, Path: "orgs/x"}
+	dir, err := Ensure(root, src, sha)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(dir, root+string(filepath.Separator)) {
+		t.Errorf("dir %q not under root %q", dir, root)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "policy.toml")); err != nil {
+		t.Errorf("policy.toml missing: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, ".git")); err == nil {
+		t.Error("cache dir carries a .git")
+	}
+}
+
+func TestEnsureOfflineFromCache(t *testing.T) {
+	repo, sha := sourceRepo(t)
+	root := filepath.Join(t.TempDir(), "cache")
+	src := Source{URL: repo, Path: "orgs/x"}
+	first, err := Ensure(root, src, sha)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.RemoveAll(repo); err != nil {
+		t.Fatal(err)
+	}
+	again, err := Ensure(root, src, sha)
+	if err != nil {
+		t.Fatalf("offline Ensure: %v", err)
+	}
+	if again != first {
+		t.Errorf("dir = %q, want %q", again, first)
+	}
+	if _, err := os.Stat(filepath.Join(again, "policy.toml")); err != nil {
+		t.Errorf("policy.toml missing: %v", err)
+	}
+}
+
+func TestEnsureUnknownShaFailsClearly(t *testing.T) {
+	repo, _ := sourceRepo(t)
+	root := filepath.Join(t.TempDir(), "cache")
+	src := Source{URL: repo, Path: "orgs/x"}
+	sha := strings.Repeat("a", 40)
+	_, err := Ensure(root, src, sha)
+	if err == nil {
+		t.Fatal("want error")
+	}
+	for _, want := range []string{repo, sha, "not in cache", "fatal"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("error %q lacks %q", err, want)
+		}
+	}
+	entries, _ := os.ReadDir(root)
+	if len(entries) != 0 {
+		t.Errorf("root holds %v after a failed fetch", entries)
+	}
+}
+
+func TestEnsureIgnoresPartialCache(t *testing.T) {
+	repo, sha := sourceRepo(t)
+	root := filepath.Join(t.TempDir(), "cache")
+	if err := os.MkdirAll(filepath.Join(root, ".tmp-stale"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Ensure(root, Source{URL: repo, Path: "orgs/x"}, sha); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestEnsureRejectsBadRefAndMissingPath(t *testing.T) {
+	repo, sha := sourceRepo(t)
+	root := filepath.Join(t.TempDir(), "cache")
+	if _, err := Ensure(root, Source{URL: repo}, "main"); err == nil {
+		t.Error("want error for a non-sha ref")
+	}
+	if _, err := Ensure(root, Source{URL: repo, Path: "nope"}, sha); err == nil {
+		t.Error("want error for a path not in the repository")
+	}
+}
+
+func TestLatestReturnsHeadSha(t *testing.T) {
+	repo, sha := sourceRepo(t)
+	got, err := Latest(Source{URL: repo})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != sha {
+		t.Errorf("Latest = %q, want %q", got, sha)
+	}
+}
