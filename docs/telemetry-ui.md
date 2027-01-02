@@ -37,7 +37,9 @@ volle filter geldt voor Components en Trajectories; Timeline en Coverage nemen a
   voor zover het blok dat telt: buiten het cohort bij de reviewblokken, geen of gemengde lane bij
   `lane`, en lopend of zonder herstelmeting bij elk blok. Trajecten zonder model of met meer dan
   één harness staan in geen blok en ook niet in die regel; Coverage telt ze (`no_model`,
-  `harness_mixed`). `task_review`, `final_review` en `test_gate` hebben (nog) geen bron: zij staan
+  `harness_mixed`). Een Codex-sessie die alleen een plan- of specreview is (`review-run`), telt met
+  tokens en kosten mee, maar niet voor harness, model, set-up of toewijzing van het traject: dat is
+  hulp bij het werk, niet het werk zelf. `task_review`, `final_review` en `test_gate` hebben (nog) geen bron: zij staan
   er zonder label, alleen met hun reden. `pr_review` is geen vergelijking: roborev schrijft geen
   `review_runs`-rij, dus geen cohort plaatst een traject met of zonder. Het blok heeft één groep
   `roborev` over de trajecten met bevindingen van `component = 'pr_review'`: het aantal
