@@ -45,6 +45,10 @@ func TestNewTraceparentFormat(t *testing.T) {
 	if _, _, err := NewTraceparent(bytes.NewReader(make([]byte, 24))); err == nil {
 		t.Fatal("all-zero ids must fail")
 	}
+	zeroTrace := append(make([]byte, 16), bytes.Repeat([]byte{1}, 8)...)
+	if _, _, err := NewTraceparent(bytes.NewReader(zeroTrace)); err == nil {
+		t.Fatal("zero trace id must fail")
+	}
 	zeroSpan := append(bytes.Repeat([]byte{1}, 16), make([]byte, 8)...)
 	if _, _, err := NewTraceparent(bytes.NewReader(zeroSpan)); err == nil {
 		t.Fatal("zero span id must fail")
@@ -54,8 +58,13 @@ func TestNewTraceparentFormat(t *testing.T) {
 	}
 }
 
-func TestSettingsJSONHasNoSecrets(t *testing.T) {
-	o := OtelSpec{Endpoint: "http://127.0.0.1:4318", Repo: "o/r", Issue: 7, RunID: 42, ChainPart: "plan", Lane: "a", UserResourceAttrs: "team=x"}
+const (
+	envResourceAttrs = "OTEL_RESOURCE_ATTRIBUTES"
+	envTracesEnd     = "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT"
+)
+
+func settingsEnv(t *testing.T, o OtelSpec) (map[string]string, string) {
+	t.Helper()
 	b, err := o.SettingsJSON()
 	if err != nil {
 		t.Fatal(err)
@@ -66,36 +75,44 @@ func TestSettingsJSONHasNoSecrets(t *testing.T) {
 	if err := json.Unmarshal(b, &got); err != nil {
 		t.Fatal(err)
 	}
+	return got.Env, string(b)
+}
+
+func TestSettingsJSONHasNoSecrets(t *testing.T) {
+	o := OtelSpec{Endpoint: "http://127.0.0.1:4318", Repo: "o/r", Issue: 7, RunID: 42, ChainPart: "plan", Lane: "a", UserResourceAttrs: "team=x"}
+	env, raw := settingsEnv(t, o)
 	for _, k := range []string{
 		"CLAUDE_CODE_ENABLE_TELEMETRY", "OTEL_LOGS_EXPORTER", "OTEL_METRICS_EXPORTER", "OTEL_TRACES_EXPORTER",
 		"OTEL_EXPORTER_OTLP_PROTOCOL", "OTEL_EXPORTER_OTLP_ENDPOINT", "OTEL_EXPORTER_OTLP_LOGS_ENDPOINT",
-		"OTEL_EXPORTER_OTLP_METRICS_ENDPOINT", "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT", "OTEL_LOG_TOOL_DETAILS",
-		"OTEL_RESOURCE_ATTRIBUTES",
+		"OTEL_EXPORTER_OTLP_METRICS_ENDPOINT", envTracesEnd, "OTEL_LOG_TOOL_DETAILS", envResourceAttrs,
 	} {
-		if got.Env[k] == "" {
+		if env[k] == "" {
 			t.Errorf("missing %s", k)
 		}
 	}
-	if got.Env["OTEL_EXPORTER_OTLP_TRACES_ENDPOINT"] != o.Endpoint {
-		t.Errorf("traces endpoint %q", got.Env["OTEL_EXPORTER_OTLP_TRACES_ENDPOINT"])
+	if env[envTracesEnd] != o.Endpoint {
+		t.Errorf("traces endpoint %q", env[envTracesEnd])
 	}
 	want := "team=x,lighthouse.chain_part=plan,lighthouse.issue=7,lighthouse.lane=a,lighthouse.repo=o/r,lighthouse.run_id=42"
-	if got.Env["OTEL_RESOURCE_ATTRIBUTES"] != want {
-		t.Errorf("attrs %q, want %q", got.Env["OTEL_RESOURCE_ATTRIBUTES"], want)
+	if env[envResourceAttrs] != want {
+		t.Errorf("attrs %q, want %q", env[envResourceAttrs], want)
 	}
-	if s := string(b); strings.Contains(s, "HEADERS") || strings.Contains(s, "TOKEN") {
-		t.Errorf("secrets in output: %s", s)
+	if strings.Contains(raw, "HEADERS") || strings.Contains(raw, "TOKEN") {
+		t.Errorf("secrets in output: %s", raw)
 	}
-	b2, _ := OtelSpec{Endpoint: "e", Repo: "r", RunID: 1, Lane: "l"}.SettingsJSON()
-	if s := string(b2); strings.Contains(s, "chain_part") || strings.Contains(s, "lighthouse.issue") {
-		t.Errorf("empty chain_part/issue must be omitted: %s", s)
+}
+
+func TestSettingsJSONOmitsEmptyChainPartAndIssue(t *testing.T) {
+	_, raw := settingsEnv(t, OtelSpec{Endpoint: "e", Repo: "r", RunID: 1, Lane: "l"})
+	if strings.Contains(raw, "chain_part") || strings.Contains(raw, "lighthouse.issue") {
+		t.Errorf("empty chain_part/issue must be omitted: %s", raw)
 	}
 }
 
 func TestUserResourceAttributesFallbacks(t *testing.T) {
 	dir := t.TempDir()
 	getenv := func(k string) string {
-		if k == "OTEL_RESOURCE_ATTRIBUTES" {
+		if k == envResourceAttrs {
 			return "from=env"
 		}
 		return ""
@@ -108,6 +125,7 @@ func TestUserResourceAttributesFallbacks(t *testing.T) {
 		return p
 	}
 	cases := []struct{ name, path, want string }{
+		{"empty settings value wins", write("d.json", `{"env":{"OTEL_RESOURCE_ATTRIBUTES":""}}`), ""},
 		{"settings win", write("a.json", `{"env":{"OTEL_RESOURCE_ATTRIBUTES":"from=settings"}}`), "from=settings"},
 		{"missing file", filepath.Join(dir, "nope.json"), "from=env"},
 		{"broken json", write("b.json", `{`), "from=env"},
