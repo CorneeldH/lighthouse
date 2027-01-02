@@ -62,6 +62,7 @@ func redSummary(t *testing.T, mutate func(*Input)) []string {
 // Without [decisions.ci-rerun] the red own PR keeps the fix-pr route, failed jobs or not: three
 // fix-pr starts, then the ceiling. Red when ciRerunRequest reads an absent decider as human.
 func TestCIRerunDefaultKeepsFixPRRoute(t *testing.T) {
+	t.Parallel()
 	keys := []string{"fixpr:12:s1", "fixpr:12:s2", "fixpr:12:s3"}
 	for n := 0; n <= len(keys); n++ {
 		earlier := func(in *Input) { addRows(in, fixRows(keys[:n]...)...) }
@@ -84,6 +85,7 @@ func TestCIRerunDefaultKeepsFixPRRoute(t *testing.T) {
 // that job on its head, with the asked record and no fix-pr start. Red when fixPR starts fix-pr
 // first, or the Question loses its point, object, job or session.
 func TestCIRerunHumanAsksQuestion(t *testing.T) {
+	t.Parallel()
 	in := loadInput(t, "settle-green-pr-done")
 	all(red, humanCIRerun, failedJobs(jobBuild))(&in)
 	got := Decide(in)
@@ -104,6 +106,7 @@ func TestCIRerunHumanAsksQuestion(t *testing.T) {
 // Decider human without a failed job (a commit status only, or a failed read) keeps the fix-pr
 // route. Red when ciRerunRequest asks about no job.
 func TestCIRerunNoJobsFallsBackToRed(t *testing.T) {
+	t.Parallel()
 	if s := redSummary(t, humanCIRerun); !reflect.DeepEqual(s, []string{fixClose12, "start:reason_pr_red:"}) {
 		t.Errorf("summary = %q, want the fix-pr start", s)
 	}
@@ -112,6 +115,7 @@ func TestCIRerunNoJobsFallsBackToRed(t *testing.T) {
 // A job whose key is spent on this head is not asked again: the next red job is; with every job
 // spent the fix-pr route takes over. Red when ciRerunRequest ignores the key or its head.
 func TestCIRerunSkipsSpentJob(t *testing.T) {
+	t.Parallel()
 	two := all(humanCIRerun, failedJobs(jobBuild, jobTest))
 	for _, tt := range []struct {
 		name   string
@@ -136,6 +140,7 @@ func TestCIRerunSkipsSpentJob(t *testing.T) {
 // every red job spent the fix-pr route takes over; the same history on another head still asks.
 // Red when ciRerunRequest skips the ceiling, or reads it as the red route.
 func TestCIRerunCeilingReturnsIssue(t *testing.T) {
+	t.Parallel()
 	jobs := []string{"a", "b", "c", jobBuild}
 	mutate := humanCIRerun
 	for _, job := range jobs[:maxRerunsPerHead] {
@@ -160,6 +165,7 @@ func TestCIRerunCeilingReturnsIssue(t *testing.T) {
 // Only the run's own PR is asked about: a fork or a PR on another branch gets no Question. Red
 // when ciRerunRequest runs outside ownOpenPR.
 func TestCIRerunOnlyOwnPR(t *testing.T) {
+	t.Parallel()
 	base := all(humanCIRerun, failedJobs(jobBuild))
 	for name, m := range map[string]func(*Input){
 		"fork":         func(in *Input) { pr12(in).CrossRepo = true },
@@ -177,6 +183,7 @@ func TestCIRerunOnlyOwnPR(t *testing.T) {
 // A conflicting own PR whose checks are not red is not asked about, failed jobs or not. Red when
 // ciRerunRequest ignores fixCause.
 func TestCIRerunOnlyForRedCause(t *testing.T) {
+	t.Parallel()
 	in := loadInput(t, "settle-green-pr-done")
 	all(conflict, humanCIRerun, failedJobs(jobBuild))(&in)
 	if s := summary(Decide(in)); !reflect.DeepEqual(s, []string{fixClose12, "start:reason_pr_conflict:"}) {
@@ -247,6 +254,7 @@ func rerunRow(head string, o runs.Outcome, reason string) runs.Row {
 // that asked. Red when answer() does not route the ci-rerun Question (reason_answer_no_session),
 // when ParseAnswer instead of ParseChoice reads it, or the rerun takes another head or job.
 func TestCIRerunFlakyPlansRerunOnDecisionHead(t *testing.T) {
+	t.Parallel()
 	a := only(t, Decide(ciRerunQuestionInput(t, head12, "Flaky.")))
 	want := Action{Kind: KindRerunJob, Trigger: triggerDecision, TriggerKey: ciRerunKey(12, head12, jobBuild),
 		Command: cmdDecision, Branch: rerunBranch, SessionID: session5, PR: 12, HeadSHA: head12, Job: jobBuild}
@@ -265,6 +273,7 @@ func TestCIRerunFlakyPlansRerunOnDecisionHead(t *testing.T) {
 // new head and asks again about it. Red when answerCIRerun reruns on the moved head, or the row
 // does not own the PR.
 func TestCIRerunShiftedHeadGivesNoRerun(t *testing.T) {
+	t.Parallel()
 	in := ciRerunQuestionInput(t, head12, "flaky")
 	pr12(&in).HeadSHA = headMoved
 	a := only(t, Decide(in))
@@ -287,6 +296,7 @@ func TestCIRerunShiftedHeadGivesNoRerun(t *testing.T) {
 // row without that reason handled the answer. Red when answerCIRerun reads a spent key as handled
 // whatever its close.
 func TestCIRerunFailedRerunReturnsIssue(t *testing.T) {
+	t.Parallel()
 	for _, tt := range []struct {
 		reason string
 		want   []string
@@ -307,6 +317,7 @@ func TestCIRerunFailedRerunReturnsIssue(t *testing.T) {
 // A flaky answer whose key a row already holds, done, acts no more: a second flaky, or a later
 // tick on the same answer, reruns nothing. Red when answerCIRerun ignores the spent key.
 func TestCIRerunSecondFlakyOnSameJobIsSpent(t *testing.T) {
+	t.Parallel()
 	in := ciRerunQuestionInput(t, head12, decision.AnswerFlaky, decision.AnswerFlaky)
 	addRows(&in, rerunRow(head12, runs.Done, ""))
 	if got := Decide(in); len(got) != 0 {
@@ -318,6 +329,7 @@ func TestCIRerunSecondFlakyOnSameJobIsSpent(t *testing.T) {
 // decision carried; the same history on another head still reruns. Red when answerCIRerun skips
 // the ceiling, or counts the decisions of every head.
 func TestCIRerunCeilingPerHead(t *testing.T) {
+	t.Parallel()
 	ceiling := func(in *Input) {
 		for _, job := range []string{"a", "b", jobTest} {
 			spentJob(job)(in)
@@ -342,6 +354,7 @@ func TestCIRerunCeilingPerHead(t *testing.T) {
 // that asked; at the fix-pr ceiling, or with the fix-pr key spent, the issue goes back with the
 // ci-rerun reasons. Red when the red answer takes reason_decision_no or the plain red route.
 func TestCIRerunRedStartsFixPR(t *testing.T) {
+	t.Parallel()
 	a := only(t, Decide(ciRerunQuestionInput(t, head12, answerRed)))
 	if a.Kind != KindStart || a.TriggerKey != "fixpr:12:abc123" || a.Reason != "reason_ci_rerun_red" ||
 		a.ReasonArg != redReason || a.SessionID != session5 {
@@ -370,6 +383,7 @@ func TestCIRerunRedStartsFixPR(t *testing.T) {
 // later flaky is the first readable answer. Red when answerCIRerun reads human or free text as an
 // answer.
 func TestCIRerunFreeTextKeepsQuestionOpen(t *testing.T) {
+	t.Parallel()
 	for _, answers := range [][]string{{"weet ik niet"}, {decision.AnswerHuman}, {"Human, kijk jij"}} {
 		if got := Decide(ciRerunQuestionInput(t, head12, answers...)); len(got) != 0 {
 			t.Errorf("%q: got %+v, want nothing", answers, got)
@@ -384,6 +398,7 @@ func TestCIRerunFreeTextKeepsQuestionOpen(t *testing.T) {
 // An answer to a ci-rerun Question no run of the issue asked about this PR and head binds to
 // nothing: the issue goes back. Red when the ci-rerun asking row drops a check.
 func TestCIRerunAnswerWithoutAskingRowReturns(t *testing.T) {
+	t.Parallel()
 	for name, mutate := range map[string]func(*runs.Row){
 		"other head":     func(r *runs.Row) { r.Reason = ciRerunArg(12, headMoved, jobBuild) },
 		"other object":   func(r *runs.Row) { r.Decision = askedRerun(headMoved, jobBuild, "").JSON() },
@@ -401,6 +416,7 @@ func TestCIRerunAnswerWithoutAskingRowReturns(t *testing.T) {
 // answer leaves no row under its ci-rerun key): the next job is, or the fix-pr route. Red when
 // ciRerunRequest skips only spent keys.
 func TestCIRerunAskedJobNotAskedAgain(t *testing.T) {
+	t.Parallel()
 	asked := func(in *Input) {
 		addRows(in, runs.Row{ID: 92, Issue: 7, Outcome: runs.Question, Command: cmdDecision,
 			Reason: ciRerunArg(12, head12, jobBuild), Branch: rerunBranch})

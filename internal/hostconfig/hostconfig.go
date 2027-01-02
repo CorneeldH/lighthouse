@@ -198,6 +198,37 @@ type Profile struct {
 	// scratchpad directory is writable for the run at the same path. The default is false: a target
 	// may refuse a carrier with an env key it does not know.
 	ScratchTmpdir bool `toml:"scratch_tmpdir"`
+	// Model and Effort are the --model and --effort of every run on the profile; "" passes none.
+	// Model is an alias of Claude Code or a full model id, Effort one of its effort levels.
+	Model  string `toml:"model"`
+	Effort string `toml:"effort"`
+}
+
+// modelPattern accepts an alias or model id, such as sonnet, claude-sonnet-5-6 or opus[1m]. It
+// never starts with "-": claude would read that as a flag.
+var modelPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:/@-]*(\[[0-9]+[km]\])?$`)
+
+// effortLevels are the values of claude --effort.
+var effortLevels = []string{"low", "medium", "high", "xhigh", "max"}
+
+// checkModel refuses a model or effort claude would not take, and either one on a node, where the
+// run does not get them.
+func (p Profile) checkModel(name string) error {
+	if p.Model != "" && !modelPattern.MatchString(p.Model) {
+		return fmt.Errorf("dispatch.profiles.%s.model: %q is not a model alias or id", name, p.Model)
+	}
+	if p.Effort != "" && !slices.Contains(effortLevels, p.Effort) {
+		return fmt.Errorf("dispatch.profiles.%s.effort: %q is not one of %s", name, p.Effort, strings.Join(effortLevels, ", "))
+	}
+	if p.Node == "" {
+		return nil
+	}
+	for _, kv := range [][2]string{{"model", p.Model}, {"effort", p.Effort}} {
+		if kv[1] != "" {
+			return fmt.Errorf("dispatch.profiles.%s.%s: a run on a node does not get it; leave it out", name, kv[0])
+		}
+	}
+	return nil
 }
 
 // PermissionBypass is the permission_mode that lets a run skip permission prompts.
@@ -545,6 +576,9 @@ func loadProfiles(d *Dispatch, r rawDispatch) error {
 			return err
 		}
 		p.PermissionMode = mode
+		if err := p.checkModel(name); err != nil {
+			return err
+		}
 		d.Profiles[name] = p
 		if p.Node == "" {
 			continue

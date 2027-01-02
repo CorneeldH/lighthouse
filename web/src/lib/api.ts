@@ -9,6 +9,7 @@ import {
   getHealth,
   getInbox,
   getLevelRepos,
+  getDirection,
   getPriorities,
   getQuestions,
   getReturned,
@@ -46,9 +47,9 @@ import {
   type InboxAnswerRequest,
   type InboxDoneRequest,
   type InboxRole,
-  type HiddenCount,
   type InboxItem as GeneratedInboxItem,
   type LevelRepo,
+  type DirectionOutputBody,
   type LevelReposOutputBody,
   type SteerOutputBody,
   type ListRow,
@@ -64,7 +65,9 @@ import {
   type SourceStatus,
   type RunView,
   type Unchecked,
+  type GetInboxParams,
 } from '@/api/lighthouse'
+import { ALL, NO_FILTER, type InboxFilter } from './inboxFilter'
 
 export class ApiError extends Error {
   readonly status: number
@@ -211,8 +214,9 @@ export type InboxItem = Omit<GeneratedInboxItem, 'blocked_by' | 'options'> & { b
 export interface InboxData {
   needs_action: InboxItem[]
   needs_session: InboxItem[]
-  // The needs_session issues per repo that fall outside its milestone focus; never null.
-  needs_session_hidden: HiddenCount[]
+  // How many issues a blockade keeps off each stack, after the filter; 0 from an older server.
+  needs_action_blocked: number
+  needs_session_blocked: number
   // The issues a rule of the controller flags as contradicting themselves; never null.
   contradictions: Finding[]
   // What a rule could not check; never null.
@@ -220,24 +224,40 @@ export interface InboxData {
   sources: SourceStatus[]
   // The role of the token serve writes with; absent (an older server) means answering is off.
   answer_role?: InboxRole
+  // The filter this answer was read with: the server is the only one that applies it.
+  filter: InboxFilter
+  // The repos this answer was read without: the blocked counts cover the other repos only.
+  hidden: string[]
 }
 
 function inboxItems(items: GeneratedInboxItem[] | null | undefined): InboxItem[] {
   return (items ?? []).map((i) => ({ ...i, blocked_by: i.blocked_by ?? [], options: (i.options ?? []).map((o) => o ?? []) }))
 }
 
-// `hidden` are the repos not to read; none = every repo.
-export async function fetchInbox(hidden: string[], signal?: AbortSignal): Promise<InboxData> {
-  const res = await call(() => getInbox(hidden.length === 0 ? undefined : { hidden: hidden.join(',') }, { signal }))
+// The query of an Inbox read: a filter on `all` and no hidden repo are left out.
+function inboxParams(hidden: string[], filter: InboxFilter): GetInboxParams | undefined {
+  const params: GetInboxParams = {}
+  if (hidden.length > 0) params.hidden = hidden.join(',')
+  if (filter.milestone !== ALL) params.milestone = filter.milestone
+  if (filter.priority !== ALL) params.priority = filter.priority
+  return Object.keys(params).length === 0 ? undefined : params
+}
+
+// `hidden` are the repos not to read; none = every repo. The server applies `filter`, also to the counts.
+export async function fetchInbox(hidden: string[], filter: InboxFilter = NO_FILTER, signal?: AbortSignal): Promise<InboxData> {
+  const res = await call(() => getInbox(inboxParams(hidden, filter), { signal }))
   const body = res.data as InboxBody
   return {
     needs_action: inboxItems(body.needs_action),
     needs_session: inboxItems(body.needs_session),
-    needs_session_hidden: body.needs_session_hidden ?? [],
+    needs_action_blocked: body.needs_action_blocked ?? 0,
+    needs_session_blocked: body.needs_session_blocked ?? 0,
     contradictions: body.contradictions ?? [],
     contradictions_unchecked: body.contradictions_unchecked ?? [],
     sources: body.sources ?? [],
     answer_role: body.answer_role,
+    filter,
+    hidden,
   }
 }
 
@@ -278,6 +298,11 @@ export async function saveMilestoneRanks(repo: string, changes: RankChange[]): P
 export async function fetchLevelRepos(signal?: AbortSignal): Promise<LevelRepo[]> {
   const res = await call(() => getLevelRepos({ signal }))
   return (res.data as LevelReposOutputBody).repos ?? []
+}
+
+export async function fetchDirection(repo: string, signal?: AbortSignal): Promise<DirectionOutputBody> {
+  const res = await call(() => getDirection({ repo }, { signal }))
+  return res.data as DirectionOutputBody
 }
 
 export async function fetchSteer(repo: string, signal?: AbortSignal): Promise<SteerOutputBody> {

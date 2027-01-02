@@ -123,6 +123,7 @@ func assertScheduledStartSpawn(t *testing.T, h *harness) {
 }
 
 func TestApplyScheduledStart(t *testing.T) {
+	t.Parallel()
 	h, job, _ := scheduledHarness(t)
 	var staged scheduled.Env
 	var stagedVerdict scheduled.Verdict
@@ -171,6 +172,7 @@ func TestApplyScheduledStart(t *testing.T) {
 
 // A profile with an MCP config still starts a scheduled run without one.
 func TestApplyScheduledStartWithoutMCP(t *testing.T) {
+	t.Parallel()
 	h, _, _ := scheduledHarness(t)
 	if h.env.MCPConfig("software") == "" {
 		t.Fatal("harness profile has no MCP config: the test proves nothing")
@@ -194,6 +196,7 @@ func retried(t *testing.T, h *harness) runs.Row {
 }
 
 func TestApplyScheduledStartFailuresRetry(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name   string
 		setup  func(h *harness, job *scheduledtest.Job, git *gitFake)
@@ -237,6 +240,7 @@ func TestApplyScheduledStartFailuresRetry(t *testing.T) {
 // An uncertain spawn may have started an agent: apply forgets the launch, then ends its claude,
 // before it closes the run as retry, so a second attempt never runs beside it.
 func TestApplyScheduledUncertainEndsAndRetries(t *testing.T) {
+	t.Parallel()
 	h, _, _ := scheduledHarness(t)
 	h.wp.spawnErr = fmt.Errorf("timeout: %w", workplace.ErrUncertain)
 	_, err := Apply(context.Background(), h.env, []Action{scheduledStart()})
@@ -258,6 +262,7 @@ func TestApplyScheduledUncertainEndsAndRetries(t *testing.T) {
 // the launch it still has (kenn-forge reads the carrier). Forgetting the launch before the Kill
 // leaves it nothing to start; with Kill first, an agent runs beside a run closed as retry.
 func TestApplyScheduledUncertainLateStartFindsNoLaunch(t *testing.T) {
+	t.Parallel()
 	h, _, _ := scheduledHarness(t)
 	h.wp.spawnErr = fmt.Errorf("timeout: %w", workplace.ErrUncertain)
 	live := false
@@ -276,6 +281,7 @@ func TestApplyScheduledUncertainLateStartFindsNoLaunch(t *testing.T) {
 
 // A failed step names a file by its base name only: a reason must not carry a raw path.
 func TestApplyScheduledReasonHasNoPath(t *testing.T) {
+	t.Parallel()
 	h, _, _ := scheduledHarness(t)
 	file := filepath.Join(t.TempDir(), "state-is-a-file")
 	if err := os.WriteFile(file, nil, 0o600); err != nil {
@@ -294,6 +300,7 @@ func TestApplyScheduledReasonHasNoPath(t *testing.T) {
 // When apply cannot end the claude of an uncertain spawn, the run stays open: closing it would
 // let the next tick start a second attempt beside a live agent.
 func TestApplyScheduledUncertainKeepsRunWhenKillFails(t *testing.T) {
+	t.Parallel()
 	h, _, _ := scheduledHarness(t)
 	h.wp.spawnErr = fmt.Errorf("timeout: %w", workplace.ErrUncertain)
 	h.wp.killErr = errors.New("ssh down")
@@ -310,6 +317,7 @@ func TestApplyScheduledUncertainKeepsRunWhenKillFails(t *testing.T) {
 // A schedule that already has an open run (a tick that died after its claim) is not claimed
 // again, and nothing is prepared or spawned.
 func TestApplyScheduledClaimLost(t *testing.T) {
+	t.Parallel()
 	h, job, _ := scheduledHarness(t)
 	earlier := scheduledStart()
 	if _, err := runs.Take(context.Background(), h.db, runs.Claim{
@@ -334,6 +342,7 @@ func TestApplyScheduledClaimLost(t *testing.T) {
 
 // A schedule apply cannot resolve claims nothing; the error names the run, not issue 0.
 func TestApplyScheduledUnknownJob(t *testing.T) {
+	t.Parallel()
 	h, _, _ := scheduledHarness(t)
 	a := scheduledStart()
 	a.Schedule, a.TriggerKey = "gone", "scheduled:gone:"+schedSlot
@@ -352,6 +361,7 @@ func TestApplyScheduledUnknownJob(t *testing.T) {
 
 // A deferred scheduled start is reported under its trigger key, not as issue 0.
 func TestApplyScheduledDeferral(t *testing.T) {
+	t.Parallel()
 	h, _, _ := scheduledHarness(t)
 	d := Action{Kind: KindDefer, Repo: applyRepo, Schedule: "codebase-map", Slot: schedSlot, Reason: "slots: 4 of 4 in use"}
 	res, err := Apply(context.Background(), h.env, []Action{d})
@@ -366,6 +376,7 @@ func TestApplyScheduledDeferral(t *testing.T) {
 // Fails if the agent of a scheduled run keeps the token variable of another repo: the unset list
 // is the union over every repo, not only the run's own.
 func TestApplyScheduledStartUnsetsTokenEnvOfEveryRepo(t *testing.T) {
+	t.Parallel()
 	h, _, _ := scheduledHarness(t)
 	h.env.TokenEnvs = []string{"OTHER_REPO_TOKEN", "", "WORK_TOKEN"}
 	if _, err := Apply(context.Background(), h.env, []Action{scheduledStart()}); err != nil {

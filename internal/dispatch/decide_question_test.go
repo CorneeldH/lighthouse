@@ -65,6 +65,7 @@ func questionDecides(got []Action) (Action, bool) {
 // question_decide for that Vraag, under the question decision key, with the session's run. Red
 // when the rule is missing from next, or takes another comment, key or run.
 func TestQuestionDecidePlansJudge(t *testing.T) {
+	t.Parallel()
 	a := only(t, Decide(questionInput(t, judgeFields(), meta7(), "")))
 	if a.Kind != KindQuestionDecide || a.QuestionID != 63 || a.TriggerKey != questionKey63 ||
 		a.SessionID != session5 || a.Command != "/lighthouse-start-issue 7" || a.Branch != "issue-7-bouw-de-keten" {
@@ -78,6 +79,7 @@ func TestQuestionDecidePlansJudge(t *testing.T) {
 // Every case keeps the judge away: no question_decide is planned. Red when the rule drops the
 // guard the case names.
 func TestQuestionDecideNotPlanned(t *testing.T) {
+	t.Parallel()
 	two := judgeFields()
 	two.Questions[0].Options[1].Recommended = true
 	none := judgeFields()
@@ -139,6 +141,7 @@ func TestQuestionDecideNotPlanned(t *testing.T) {
 // to the human, nine let the tenth go to the judge, and ten of another issue count for nothing.
 // Red when machineAnswers counts repo-wide, or the ceiling is off by one.
 func TestQuestionDecideCeiling(t *testing.T) {
+	t.Parallel()
 	for name, tc := range map[string]struct {
 		own, other int
 		want       bool
@@ -164,6 +167,7 @@ func TestQuestionDecideCeiling(t *testing.T) {
 // machineAnswers counts only recommended answers by agent on the question point of the issue.
 // Red when it counts a human verdict, another point, or another issue.
 func TestMachineAnswers(t *testing.T) {
+	t.Parallel()
 	human := machineRow(2, 7)
 	human.Decision = decision.Decision{Point: decision.PointQuestion, Object: "question:2",
 		Answer: decision.AnswerHuman, Decider: decision.KindAgent}.JSON()
@@ -183,6 +187,7 @@ func TestMachineAnswers(t *testing.T) {
 // Vraag that misses the floor. Red when it accepts zero or two recommended options in any
 // sub-question, commands, or need do.
 func TestRecommendedAnswer(t *testing.T) {
+	t.Parallel()
 	f := judgeFields()
 	f.Questions = append(f.Questions, protocol.Question{Question: "Fast or slow?", Options: []protocol.Option{
 		{Text: "Fast"}, {Text: "Slow", Recommended: true}}})
@@ -209,6 +214,7 @@ func TestRecommendedAnswer(t *testing.T) {
 // session's run (profile and node), as a resume of that session gets it. Red when the rule plans
 // it unplaced or without the Vraag.
 func TestQuestionDecidePlacedLikeResume(t *testing.T) {
+	t.Parallel()
 	in := questionInput(t, judgeFields(), meta7(), "")
 	in.Repos[0].History[0].Profile, in.Repos[0].History[0].Node = "writing", "node-mac"
 	a := only(t, Decide(in))
@@ -224,6 +230,7 @@ func TestQuestionDecidePlacedLikeResume(t *testing.T) {
 // every slot in use it defers and the judge is not asked. Red when the brake lets it pass
 // uncounted.
 func TestQuestionDecideCountsForTheBrake(t *testing.T) {
+	t.Parallel()
 	in := questionInput(t, judgeFields(), meta7(), "")
 	in.Brake = openBrake()
 	in.Brake.InUse = in.Brake.Slots

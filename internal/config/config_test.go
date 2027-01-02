@@ -1177,6 +1177,23 @@ func TestHostCheckCollectorUpIsSilentAndMalformedIsOneLine(t *testing.T) {
 	}
 }
 
+func TestDemoVideoVoiceHasNoDefault(t *testing.T) {
+	empty, err := Parse([]byte("[project]\nlanguage = \"nl\"\n"), "lighthouse.toml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Lookup(empty, "demo_video.voice"); !errors.Is(err, ErrNotSet) {
+		t.Errorf("Lookup(demo_video.voice) without a value = %v, want ErrNotSet", err)
+	}
+	set, err := Parse([]byte("[demo_video]\nvoice = \"Corneel A\"\n"), "lighthouse.toml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v, err := Lookup(set, "demo_video.voice"); err != nil || v != "Corneel A" {
+		t.Errorf("Lookup(demo_video.voice) = %v, %v; want Corneel A", v, err)
+	}
+}
+
 const policySHA = "0123456789abcdef0123456789abcdef01234567"
 
 func TestParsePolicyTable(t *testing.T) {

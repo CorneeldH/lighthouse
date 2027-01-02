@@ -11,6 +11,7 @@ import (
 const postFailedSession = "11111111-2222-4333-8444-555555555555"
 
 func TestWritePostFailedFieldOrder(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	n := PostFailed{At: time.Date(2026, 11, 20, 21, 4, 5, 123e6, time.UTC), Issue: 121, Command: "forge issue comment", Error: "a\nb", Body: "🤖 Handoff\nissue: #121\n"}
 	if err := WritePostFailed(dir, postFailedSession, n); err != nil {
@@ -43,6 +44,7 @@ func TestWritePostFailedFieldOrder(t *testing.T) {
 }
 
 func TestWritePostFailedNormalisesTime(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	at := time.Date(2026, 11, 20, 22, 4, 5, 123456789, time.FixedZone("CET", 3600))
 	if err := WritePostFailed(dir, postFailedSession, PostFailed{At: at, Issue: 1, Command: "ask"}); err != nil {
@@ -58,6 +60,7 @@ func TestWritePostFailedNormalisesTime(t *testing.T) {
 }
 
 func TestWritePostFailedOverwrites(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	at := time.Date(2026, 11, 20, 21, 4, 5, 0, time.UTC)
 	for _, body := range []string{"first", "second"} {
@@ -72,6 +75,7 @@ func TestWritePostFailedOverwrites(t *testing.T) {
 }
 
 func TestReadPostFailedMissing(t *testing.T) {
+	t.Parallel()
 	got, err := ReadPostFailed(t.TempDir(), postFailedSession)
 	if got != nil || err != nil {
 		t.Fatalf("read = %v, %v, want nil, nil", got, err)
@@ -79,6 +83,7 @@ func TestReadPostFailedMissing(t *testing.T) {
 }
 
 func TestReadPostFailedUnreadable(t *testing.T) {
+	t.Parallel()
 	for _, content := range []string{
 		`{`,
 		`{"version":2,"at":"2026-11-20T21:04:05.123Z"}`,
@@ -103,6 +108,7 @@ func TestReadPostFailedUnreadable(t *testing.T) {
 }
 
 func TestPostFailedPathRefusesSession(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	if _, err := ReadPostFailed(dir, "../x"); err == nil {
 		t.Fatal("read: want error")

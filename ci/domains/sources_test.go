@@ -86,7 +86,7 @@ var exemptions = []exemption{
 	{exact: []string{"internal/history/worktracking.go", "internal/history/worktracking_test.go"}, strip: []string{"docs/"}},
 	// docs/... are the configured paths of a fixture repo in t.TempDir(), never this repo's docs;
 	// the real documents are classified as go by goDocs and goDocPrefixes.
-	{exact: []string{"internal/direction/direction_test.go", "internal/direction/refs_test.go", "internal/direction/columns_test.go"}, strip: []string{"docs/"}},
+	{exact: []string{"internal/direction/direction_test.go", "internal/direction/refs_test.go", "internal/direction/columns_test.go", "internal/direction/read_test.go", "internal/direction/readgit_test.go"}, strip: []string{"docs/"}},
 	// docs/richting.md is a pointer printed in a finding and a note, never read from this repo;
 	// docs/developer/strategie.md is a fixture file in the test's own temp repo.
 	{exact: []string{"internal/direction/direction.go", "internal/initcmd/direction.go"}, strip: []string{"docs/richting.md"}},
@@ -115,6 +115,9 @@ var exemptions = []exemption{
 	// ci/changelog reads changelog.d/ of the checkout only during check and release, in jobs
 	// that run on every PR or release; its tests read only testdata/ and temporary repos.
 	{prefix: "ci/changelog/", suffix: ".go", strip: []string{"changelog.d", "docs/releasing.md"}},
+	// guidepin reads only the file its CLI arguments point at (a release checkout passed with
+	// --source); the docs/ path in guidepin.go is a relative name inside that checkout, never this repo.
+	{prefix: "ci/guidepin/", suffix: ".go", strip: []string{"docs/"}},
 	// The tables that classify the paths hold these needles as literals; they read no file.
 	{exact: []string{"ci/domains/domains.go"}, strip: []string{"docs/", "changelog.d", "ci/literal-"}},
 	// The classify cases name the paths they classify; no file is read.

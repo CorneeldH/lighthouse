@@ -151,7 +151,8 @@ func TestShowWaitDate(t *testing.T) {
 		{"untrusted author", label, []protocol.Comment{stranger}, "state: #7 ready, blocked\n", "", ""},
 		{"without the label", nil, []protocol.Comment{until}, "state: #7 ready\n", "", ""},
 		{"fired check_on", []string{dashLabels.BlockedExternal, dashLabels.NeedsAction}, []protocol.Comment{checkOn},
-			"state: #7 needs_action, check on " + untilDate + "\n", "check_on", untilDate},
+			// needs_action with a blocked_* label counts as blocked (issue 1298).
+			"state: #7 needs_action, blocked, check on " + untilDate + "\n", "check_on", untilDate},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			text, doc := showWait(t, tc.labels, tc.cs...)

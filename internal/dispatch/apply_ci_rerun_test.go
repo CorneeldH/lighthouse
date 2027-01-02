@@ -19,6 +19,7 @@ import (
 // in the header, the ci-rerun question and answer hint, no session; the row closes as question
 // under ciRerunArg with the asked record. Red when decisionQuestion renders by Kind alone.
 func TestApplyCIRerunQuestionBody(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	id := h.seedWorkplace(t, "ws-7", "key-7")
 	d := decision.Decision{Point: decision.PointCIRerun, Object: decision.ObjectJobOf(12, head12, jobBuild),
@@ -72,6 +73,7 @@ func rerunAction() Action {
 // reruns the job once on the head of the decision; the row stays open and owns the PR. Red when
 // apply reruns before the post or without the row, or on another head or job.
 func TestApplyRerunJobPostsDecisionThenReruns(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	a := rerunAction()
 	if _, err := Apply(context.Background(), h.env, []Action{a}); err != nil {
@@ -96,6 +98,7 @@ func TestApplyRerunJobPostsDecisionThenReruns(t *testing.T) {
 // A failed Decision post reruns nothing and takes no row, so the next tick plans the answer
 // again. Red when apply reruns or claims before the post.
 func TestApplyRerunJobPostFailureSkipsRerun(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	f := h.poster(applyRepo)
 	f.postErr = errors.New("forge down")
@@ -115,6 +118,7 @@ func TestApplyRerunJobPostFailureSkipsRerun(t *testing.T) {
 // gives the issue back. Red when apply returns the error, leaves the row open, or closes it as
 // start_failed.
 func TestApplyRerunJobHeadMovedClosesRow(t *testing.T) {
+	t.Parallel()
 	for name, rerunErr := range map[string]error{"head moved": forge.ErrHeadMoved, "forbidden": errors.New("HTTP 403")} {
 		h := newHarness(t)
 		h.poster(applyRepo).rerunErr = rerunErr

@@ -575,7 +575,7 @@ describe('DepsView', () => {
   it('says so in one sentence when nothing is in view', () => {
     const { container } = view([repo(A, [])], [A])
     expect(screen.getByText('No open issues in view.')).toBeTruthy()
-    expect(screen.getByText('Open an issue on the forge, or widen the repo or milestone filter.')).toBeTruthy()
+    expect(screen.getByText('Open an issue on the forge, or widen the milestone filter.')).toBeTruthy()
     expect(container.querySelector('svg')).toBeNull()
     expect(screen.queryByRole('button', { name: /^Blocked external/ })).toBeNull()
   })

@@ -35,6 +35,7 @@ func repairCtx(ref string, history ...runs.Row) issueCtx {
 }
 
 func TestDependabotStartStartsFixPROnHeadBranch(t *testing.T) {
+	t.Parallel()
 	p, ok := repairCtx(dependabotRef).dependabotStart()
 	if !ok {
 		t.Fatal("dependabotStart did not fire")
@@ -52,6 +53,7 @@ func TestDependabotStartStartsFixPROnHeadBranch(t *testing.T) {
 }
 
 func TestDependabotStartFiresOnce(t *testing.T) {
+	t.Parallel()
 	withComment := repairCtx(dependabotRef)
 	withComment.hs = []parsed{{Header: protocol.Header{Kind: protocol.KindStarted}}}
 	tests := map[string]issueCtx{
@@ -69,6 +71,7 @@ func TestDependabotStartFiresOnce(t *testing.T) {
 }
 
 func TestDependabotStartFallsThroughOnBadMarker(t *testing.T) {
+	t.Parallel()
 	noRef := repairCtx(dependabotRef)
 	noRef.it.Body = `<!-- lighthouse: {"kind":"dependabot-repair","version":1,"pr":7,"sha":"abc123"} -->`
 	tests := map[string]issueCtx{
@@ -92,6 +95,7 @@ func TestDependabotStartFallsThroughOnBadMarker(t *testing.T) {
 }
 
 func TestDependabotStartPromptCarriesBoundary(t *testing.T) {
+	t.Parallel()
 	boundary := dependabotBoundary("nl")
 	if boundary == "" || strings.Contains(boundary, "\n") {
 		t.Fatalf("dependabotBoundary = %q, want one line", boundary)
@@ -126,6 +130,7 @@ func TestDependabotStartPromptCarriesBoundary(t *testing.T) {
 }
 
 func TestNewIssueSkipsClaimedDependabotIssue(t *testing.T) {
+	t.Parallel()
 	c := repairCtx(dependabotRef, runs.Row{ID: 1, Issue: 7, TriggerKey: "fixpr:7:abc123"})
 	if p, ok := c.newIssue(); ok {
 		t.Errorf("newIssue = %+v, want nothing for a claimed repair issue", p.Action)
@@ -133,6 +138,7 @@ func TestNewIssueSkipsClaimedDependabotIssue(t *testing.T) {
 }
 
 func TestCloseCheckSkipsDependabotRepairIssue(t *testing.T) {
+	t.Parallel()
 	started := time.Date(2026, 12, 13, 9, 0, 0, 0, time.UTC)
 	ctx := func(labels ...string) issueCtx {
 		c := repairCtx(dependabotRef)
@@ -167,6 +173,7 @@ func (f *issueFake) Issue(_ context.Context, number int) (forge.Issue, error) {
 }
 
 func TestPrepareItemFillsBodyOnlyWithLabel(t *testing.T) {
+	t.Parallel()
 	prepare := func(f *issueFake, labels ...string) (Item, error) {
 		bi := forge.BoardItem{Repo: "o/r", Issue: 7, IssueState: "OPEN", Labels: labels}
 		probe := ToDoProbe{TokenLogin: func() (string, error) { return fakeTokenLogin, nil }}
@@ -197,6 +204,7 @@ func TestPrepareItemFillsBodyOnlyWithLabel(t *testing.T) {
 }
 
 func TestMergeReadyHeldForDependabotRepairIssue(t *testing.T) {
+	t.Parallel()
 	in := loadInput(t, "settle-green-pr-done")
 	item7(&in).Labels = append(item7(&in).Labels, dependabotrepair.Label)
 	got := summary(Decide(in))
@@ -208,6 +216,7 @@ func TestMergeReadyHeldForDependabotRepairIssue(t *testing.T) {
 // Through Decide, a fresh repair issue in Controller starts fix-pr, not start-issue: the rule sits
 // in next before newIssue.
 func TestDecideStartsDependabotRepair(t *testing.T) {
+	t.Parallel()
 	in := loadInput(t, "settle-green-pr-done")
 	in.Repos[0].History, in.Repos[0].Stands, in.Repos[0].Runs = nil, nil, nil
 	in.Repos[0].Snapshot.OpenRuns = nil
@@ -223,6 +232,7 @@ func TestDecideStartsDependabotRepair(t *testing.T) {
 // A repair issue whose run ended Klaar and whose PR a human merged waits for the job's Run to
 // close it: idle neither marks it nor gives it back, also at the idle limit.
 func TestIdleWaitsForJobOnClaimedRepairIssue(t *testing.T) {
+	t.Parallel()
 	ctx := func(labels ...string) issueCtx {
 		c := repairCtx(dependabotRef, runs.Row{ID: 1, Issue: 7, TriggerKey: "fixpr:7:abc123", Branch: dependabotRef,
 			Command: "/lighthouse-fix-pr 7", Outcome: runs.Done})

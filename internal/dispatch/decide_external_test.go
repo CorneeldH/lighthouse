@@ -22,6 +22,7 @@ func externalInput(t *testing.T) Input {
 // blocked_external: each case acts without the label, so the label is what holds it. The spec
 // phase runs free under a blocker (SpecPhase), so an open blocker must not lift the hold either.
 func TestBlockedExternalOnControllerIsHeld(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name    string
 		change  func(in *Input)
@@ -56,6 +57,7 @@ func TestBlockedExternalOnControllerIsHeld(t *testing.T) {
 // Classification: pure-logic. Fails when the hold comes after idle: an issue without a next step
 // would then be counted, and go back with reason_no_rule on the third evaluation.
 func TestBlockedExternalIsNeverIdle(t *testing.T) {
+	t.Parallel()
 	in := externalInput(t)
 	item7(&in).Comments[len(item7(&in).Comments)-1].Rocket = true
 	in.Repos[0].IdleTicks = map[int]int{7: idleTickLimit - 1}
@@ -71,6 +73,7 @@ func TestBlockedExternalIsNeverIdle(t *testing.T) {
 // Classification: pure-logic. Fails when the label is compared by case: the forge keeps the
 // spelling a label was made with, and waitsweep reads it case-insensitively too.
 func TestBlockedExternalHoldsInAnotherCase(t *testing.T) {
+	t.Parallel()
 	in := externalInput(t)
 	item7(&in).Labels = []string{"Blocked_External"}
 	if got := Decide(in); len(got) != 0 {
@@ -81,6 +84,7 @@ func TestBlockedExternalHoldsInAnotherCase(t *testing.T) {
 // Classification: pure-logic. Fails when a lost run goes back while the label stands: that return
 // moves the issue to To do and replaces blocked_external. It comes once the label is off.
 func TestBlockedExternalHoldsALostRun(t *testing.T) {
+	t.Parallel()
 	in := loadInput(t, "orphan-started")
 	in.Repos[0].Labels = testLabels
 	item7(&in).Labels = []string{testLabels.BlockedExternal}
@@ -96,6 +100,7 @@ func TestBlockedExternalHoldsALostRun(t *testing.T) {
 // Classification: pure-logic. Fails when the hold also stops a run under way: the green PR of a
 // run that ends merges, and a red one gets its fix-pr start, with the label on.
 func TestBlockedExternalLeavesARunUnderWay(t *testing.T) {
+	t.Parallel()
 	for _, tt := range []struct {
 		fixture string
 		want    []Kind

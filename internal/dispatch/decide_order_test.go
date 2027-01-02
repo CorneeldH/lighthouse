@@ -46,6 +46,7 @@ func startedIssues(got []Action) []int {
 }
 
 func TestStartOrderP0BeforeHighWeight(t *testing.T) {
+	t.Parallel()
 	got := startedIssues(Decide(orderInput(orderItem(1, "", 99), orderItem(2, "P0", 1))))
 	if want := []int{2, 1}; !reflect.DeepEqual(got, want) {
 		t.Errorf("starts = %v, want %v (P0 with weight 1 before empty with weight 99)", got, want)
@@ -53,6 +54,7 @@ func TestStartOrderP0BeforeHighWeight(t *testing.T) {
 }
 
 func TestStartOrderP2LastDespiteWeight(t *testing.T) {
+	t.Parallel()
 	got := startedIssues(Decide(orderInput(orderItem(1, "P2", 99), orderItem(2, "", 0))))
 	if want := []int{2, 1}; !reflect.DeepEqual(got, want) {
 		t.Errorf("starts = %v, want %v (P2 with weight 99 after empty with weight 0)", got, want)
@@ -60,6 +62,7 @@ func TestStartOrderP2LastDespiteWeight(t *testing.T) {
 }
 
 func TestStartOrderWeightThenTime(t *testing.T) {
+	t.Parallel()
 	earlier := orderItem(3, "", 2)
 	earlier.ItemUpdatedAt = orderNow.Add(-time.Hour)
 	got := startedIssues(Decide(orderInput(orderItem(1, "", 2), orderItem(2, "", 5), earlier)))
@@ -70,6 +73,7 @@ func TestStartOrderWeightThenTime(t *testing.T) {
 }
 
 func TestStartOrderUnknownPriorityIsP1Band(t *testing.T) {
+	t.Parallel()
 	got := startedIssues(Decide(orderInput(orderItem(1, "P3", 1), orderItem(2, "", 3), orderItem(3, "P2", 9))))
 	if want := []int{2, 1, 3}; !reflect.DeepEqual(got, want) {
 		t.Errorf("starts = %v, want %v (P3 sorts as empty, by weight; P2 last)", got, want)
@@ -83,6 +87,7 @@ func TestStartOrderUnknownPriorityIsP1Band(t *testing.T) {
 // A resume orders as a start does: with equal weight its earlier answer (11:30) goes before the
 // start (11:45), with a lower weight it goes after a start of a heavier issue in the same band.
 func TestStartOrderResumeByWeightThenTime(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name          string
 		resumeWeight  float64
@@ -112,6 +117,7 @@ func TestStartOrderResumeByWeightThenTime(t *testing.T) {
 // A push carries the weight of its item: with a higher weight it goes before an older start of a
 // lighter issue, rather than falling behind it on weight 0.
 func TestStartOrderPushCarriesWeight(t *testing.T) {
+	t.Parallel()
 	in := pushHandoff(t, "when: now")
 	item7(&in).Priority, item7(&in).PrioWeight = "", 5
 	early := orderItem(8, "", 1)
@@ -130,6 +136,7 @@ func TestStartOrderPushCarriesWeight(t *testing.T) {
 
 // The order uses the exact weight: two weights that round alike still order by their difference.
 func TestStartOrderUsesExactWeight(t *testing.T) {
+	t.Parallel()
 	light, heavy := orderItem(1, "", 1.0004), orderItem(2, "", 1.0006)
 	got := startedIssues(Decide(orderInput(light, heavy)))
 	if want := []int{2, 1}; !reflect.DeepEqual(got, want) {

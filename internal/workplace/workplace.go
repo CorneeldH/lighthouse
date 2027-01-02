@@ -69,8 +69,10 @@ type LaunchSpec struct {
 	Mode      string // "start" or "resume"
 	Profile   string
 	Prompt    string
-	// Native is the native lane: --model sonnet.
+	// Native is the native lane: --model sonnet, unless Model says otherwise.
 	Native bool
+	// Model and Effort are --model and --effort; "" passes none. They come from the host profile.
+	Model, Effort string
 	// InstructionsFile is absolute; passed as --append-system-prompt-file.
 	InstructionsFile string
 	// MCPConfig is absolute or empty; it comes from the profile.

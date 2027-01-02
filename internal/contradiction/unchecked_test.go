@@ -88,7 +88,7 @@ func TestOffBoardSkipsBoardRulesOnly(t *testing.T) {
 		got = append(got, f.Rule+"#"+string(rune('0'+f.Issue)))
 	}
 	want := []string{
-		"two-wait-labels#2", "action-with-block#2", "closed-milestone#2",
+		"two-wait-labels#2", "closed-milestone#2",
 		"blocked-without-relation#3",
 	}
 	if !slices.Equal(got, want) {

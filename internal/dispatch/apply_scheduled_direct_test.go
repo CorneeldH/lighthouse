@@ -53,6 +53,7 @@ func directStart(repo string) Action {
 }
 
 func TestStartScheduledDirect(t *testing.T) {
+	t.Parallel()
 	h, job := directHarness(t)
 	var ran []string
 	job.RunFn = func(ctx context.Context, db *sql.DB, env scheduled.Env) error {
@@ -97,6 +98,7 @@ func TestStartScheduledDirect(t *testing.T) {
 }
 
 func TestStartScheduledDirectFailure(t *testing.T) {
+	t.Parallel()
 	h, job := directHarness(t)
 	job.RunFn = func(context.Context, *sql.DB, scheduled.Env) error {
 		return errors.New("git fetch origin main: exit 128")
@@ -115,6 +117,7 @@ func TestStartScheduledDirectFailure(t *testing.T) {
 }
 
 func TestStartScheduledDirectClaimedRunsNothing(t *testing.T) {
+	t.Parallel()
 	h, job := directHarness(t)
 	if _, err := runs.Take(context.Background(), h.db, runs.Claim{
 		Repo: applyRepo, Schedule: "recovery", SessionID: "other", Mode: "start", Trigger: runs.TriggerScheduled,
@@ -131,6 +134,7 @@ func TestStartScheduledDirectClaimedRunsNothing(t *testing.T) {
 }
 
 func TestRunDirectPassesRunID(t *testing.T) {
+	t.Parallel()
 	h, job := directHarness(t)
 	var got string
 	job.RunFn = func(ctx context.Context, db *sql.DB, env scheduled.Env) error {

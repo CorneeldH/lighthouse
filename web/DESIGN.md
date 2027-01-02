@@ -37,6 +37,44 @@ Read this file and the pattern for your task before you write anything under `we
 - **Every rule is measured.** A rule without a measurement gets ignored; the table below says what
   checks each one.
 
+## Names and metaphor
+
+The direction of the UI (spec on issue 869, version 2). The human decides three things, one column
+each: **intent** (which way), **taste** (how) and **context** (available, in the right measure). Each
+column runs from strategic to execution, and an agent does the execution.
+
+Four tabs are the target. Today the UI has *Inbox*, *Intent*, *Telemetry* and *Steer*; of the four
+target names only *Intent* exists.
+
+| Tab | Cells | The question it answers at a glance |
+|---|---|---|
+| **Progress** (landing) | intent × execution | What do I have to push through now, and what first? |
+| **Intent** | intent × strategic and tactical | Where are we going, and is the order right? |
+| **Taste** | taste × all three | How do we want it, and does the machinery enforce that? |
+| **Context** | context × all three | Does the agent have what it needs, no more and no less? |
+
+The matrix:
+
+| | Intent | Taste | Context |
+|---|---|---|---|
+| **Strategic** | product strategy: what we do, deliberately not, deliberately open; areas | taste strategy (does not exist yet); tenets | context strategy (does not exist yet): longer term, own tenets |
+| **Tactical** | milestones in rank order, backlog | standards: own (such as this file) and adopted (the pinned packs) | the design of the context: structure, context files explained graphically, conclusions from reflect and telemetry research |
+| **Execution** | issues, specs, progress of runs | the system: per component stand, log and catch; settings | telemetry: what a session did, which skills and tool calls it had, where context was missing or can be pruned |
+
+Next to the names stands one metaphor, from the tower itself. It gives each tab a verb for what the
+human does there, and each layer within a tab its name:
+
+| Tab | Verb | Strategic | Tactical | Execution |
+|---|---|---|---|---|
+| Progress | *Ship*: deliver work, the ships that pass the tower | — | — | *Watch*: the keeper's watch |
+| Intent | *Guide*: the light shows the way | *Course*: the heading | milestones | (in Progress) |
+| Taste | *Tune*: adjust, precisely | tenets | *Lens*: the Fresnel lens shapes the light as standards shape the work | *Clockwork*: the mechanism that turned the light, the machinery |
+| Context | *Tend*: keep the light burning, refill and trim the wick | context strategy | *Beam*: how far and where the light reaches | *Log*: the keeper's logbook |
+
+**The rule.** A layer gets its name from the metaphor; a tab gets the name of its column, so that one
+vocabulary runs from the strategy to the UI. The landing tab is the exception: *Progress*, the
+progress of product development. UI text is English.
+
 ## Files and roles
 
 Each file has one role. Who needs another file reads it and copies nothing from it.

@@ -15,7 +15,7 @@ Part of the [product](product.md) area: the version and self-update, the release
   `dev` the highest semver of the release list (drafts skipped). The new binary then runs hidden
   `self-update --check-repos`: a `repo <dir> does not load: <error>` line per failing `[dispatch] repos` entry (exit 0).
 - **Releases.** The release workflows tag and publish; a hand-set tag is not the way (see `docs/releasing.md`). `ci/changelog` (meta) assembles the notes from `changelog.d/`.
-- **The website.** `docs/site/` is a static site (HTML, CSS, ES modules; no build step, framework or external library), published as it is by `pages.yml`. One component, `docs/site/map.js`,
+- **The website.** `docs/site/` is a static site (HTML, CSS, ES modules; no build step, framework or external library), published by `pages.yml`, with `agents/install.md` taken from the latest release (`ci/guidepin`, `docs/releasing.md`). One component, `docs/site/map.js`,
   draws the maps from hand-written JSON in `docs/site/data/`. The node tests
   (`node --test "docs/site/test/*.test.mjs"`) compare that JSON with `pack/`, `hooks.json`,
   `config.py`, `build.yml` and `internal/initcmd/testdata/places.golden`, so a map cannot go stale
@@ -40,7 +40,7 @@ Part of the [product](product.md) area: the version and self-update, the release
   release comes from a merged release PR on a `release/vX.Y` branch,
   `internal/repopins/releasetrain_test.go:TestReleaseHasNoPushOrScheduleTrigger`.
 - The release logic always comes from `main`, also on a release branch,
-  `internal/repopins/releasetrain_test.go:TestTrainChecksOutLogicFromMain`; a milestone release is refused when something
+  `internal/repopins/releasetrain_test.go:TestTrainChecksOutLogicFromMain`; a release is refused when something
   was merged after the soak, `internal/repopins/releasetrain_test.go:TestReleaseRefusesWhenParentIsNotTheRCSource`.
 - A fragment an earlier release shipped is never released again, whatever the merge order; the source is git, not
   `CHANGELOG.md`, `ci/changelog/released_test.go:TestReleasedFragmentIsNotRereleased`.

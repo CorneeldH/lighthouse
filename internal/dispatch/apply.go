@@ -36,6 +36,9 @@ type Env struct {
 	MCPConfig func(profile string) string // the mcp_config of a profile; "" is none
 	// PermissionMode is the permission_mode of a profile; "" is auto. nil is auto too.
 	PermissionMode func(profile string) string
+	// Model is the model and effort of a profile, for every kind of run on it; "" passes none. nil
+	// passes none too.
+	Model func(profile string) (model, effort string)
 	// MemoryMaxGB is host.toml [dispatch] memory_max_gb, handed to the target in the carrier of a
 	// run; 0 passes none.
 	MemoryMaxGB int
@@ -133,6 +136,14 @@ type CIRerunInput struct {
 // JudgeCIRerun judges one red job: answer is decision.AnswerFlaky, AnswerRed or AnswerHuman (a
 // deliberate hand to a person), reason the model's free text.
 type JudgeCIRerun func(ctx context.Context, in CIRerunInput) (answer, reason string, err error)
+
+// modelOf is the model and effort of a profile; an Env without Model gives neither.
+func (e Env) modelOf(profile string) (model, effort string) {
+	if e.Model == nil {
+		return "", ""
+	}
+	return e.Model(profile)
+}
 
 // AnswerInput is what the classifier reads: the pusher's step, the SHA and branch the question
 // is about, and the user's answer.
@@ -1043,6 +1054,7 @@ func (ap applier) launchStart(ctx context.Context, a Action, res *Result, p star
 		AcceptOwnWork: a.Trigger == triggerResume,
 		Allow:         a.Allow,
 	}
+	spec.Model, spec.Effort = env.modelOf(a.Profile)
 	if env.PermissionMode != nil {
 		spec.PermissionMode = env.PermissionMode(a.Profile)
 	}
