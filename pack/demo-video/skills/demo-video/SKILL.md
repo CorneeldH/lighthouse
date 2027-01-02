@@ -18,7 +18,7 @@ Every command is one call of the engine, from the repository root:
 uv run --script .lighthouse/scripts/demo_video/demo_video.py <command> <video dir>
 ```
 
-The commands are `check`, `voice` (`--estimate` shows the cost only), `record` (`--part <key>`,
+The commands are `check`, `voice` (`--estimate` shows the cost only), `voices` (lists the voices of the account: name, kind, ID), `record` (`--part <key>`,
 repeatable, re-records one part), `build` (`--silent` makes a silent video), `verify` and `scan` (fails with exit 1 when the ElevenLabs key stands in any file of the video directory). Each
 can run on its own and skips what is still current. Exit 0 is good, 1 rejected, 2 wrong usage,
 3 could not be run; [references/fallbacks.md](references/fallbacks.md) says what to do on each.
