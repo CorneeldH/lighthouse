@@ -1,6 +1,7 @@
 package coconut_test
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"io/fs"
@@ -14,6 +15,7 @@ import (
 
 	"github.com/CorneeldH/lighthouse/internal/coconut"
 	"github.com/CorneeldH/lighthouse/internal/forge"
+	"github.com/CorneeldH/lighthouse/internal/levellog"
 	"github.com/CorneeldH/lighthouse/internal/levels"
 	"github.com/CorneeldH/lighthouse/internal/store"
 )
@@ -419,5 +421,145 @@ func TestBuildOutsideRepoCwd(t *testing.T) {
 	r := build(t, root, coconut.Options{})
 	if got := value(t, part(t, r, skillComp).Ran); got != 1 {
 		t.Errorf("ran = %d, want 1 (the session of the checkout)", got)
+	}
+}
+
+const scanGate = "secret-scan" // recorded by its own command, also in a test binary without hooks
+
+const otherScanGate = "vuln-scan"
+
+// gateRepo is historyRepo with the gate secret-scan installed on.
+func gateRepo(t *testing.T) (root, key string) {
+	t.Helper()
+	root, key = historyRepo(t)
+	in := &levels.Installed{
+		Level: "light", Since: installedAt.Format(time.RFC3339),
+		Components: map[string]levels.Stand{scanGate: levels.StandOn},
+	}
+	if err := os.WriteFile(filepath.Join(root, levels.InstalledPath), in.Marshal(), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return root, key
+}
+
+// writeGateRuns records one blocked run of 6.5 ms of secret-scan under key, at at.
+func writeGateRuns(t *testing.T, key string, at time.Time) string {
+	t.Helper()
+	path, err := store.DefaultPath()
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err := store.Open(context.Background(), path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	run := levellog.RunEntry{Gate: scanGate, At: at, DurationUS: 6500, Outcome: levellog.OutcomeBlocked}
+	if err := s.RecordGateRuns(context.Background(), key, []levellog.RunEntry{run}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+func gatePart(t *testing.T, root string, since time.Time) coconut.Part {
+	t.Helper()
+	return part(t, build(t, root, coconut.Options{Since: since, TranscriptDir: t.TempDir()}), scanGate)
+}
+
+// Class: io/database. At risk: Build not reading the runs, ignoring --since, reading another key
+// than the fold writes, or writing to the database.
+func TestBuildReadsRunsFromDatabaseReadOnly(t *testing.T) {
+	root, key := gateRepo(t)
+	path := writeGateRuns(t, key, installedAt.AddDate(0, 0, 10))
+	before, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := gatePart(t, root, time.Time{})
+	wantRunValues(t, p, map[string]int{mRan: 1, mBlocked: 1, mCost: 7})
+	rep := build(t, root, coconut.Options{TranscriptDir: t.TempDir()})
+	if want := installedAt.AddDate(0, 0, 10).Format(time.RFC3339); rep.RunsRecordedSince != want {
+		t.Errorf("runs recorded since = %q, want %q", rep.RunsRecordedSince, want)
+	}
+	// A period without runs, with history before it, is a measured zero.
+	wantRunValues(t, gatePart(t, root, installedAt.AddDate(0, 0, 20)), map[string]int{})
+	after, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(before, after) {
+		t.Error("the audit wrote to the database")
+	}
+}
+
+// Class: io/database. At risk: a database that is missing, lacks the table or is no database
+// failing the audit, or reading as a measured zero.
+func TestBuildUnreadableDatabaseGivesReasonNotError(t *testing.T) {
+	const noHistory = "no gate runs recorded yet: the hook records from this version on"
+	const unreadable = "gate run history not readable: "
+	cases := map[string]struct {
+		content *string
+		want    string
+	}{
+		"missing":      {nil, noHistory},
+		"not migrated": {new(string), "gate history database is not migrated yet"},
+		"no database":  {ptr("not a database at all, not even close"), unreadable},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			root, _ := gateRepo(t)
+			if tc.content != nil {
+				writeDatabase(t, *tc.content)
+			}
+			for label, m := range runMeasures(gatePart(t, root, time.Time{})) {
+				if got := unmeasured(t, m); !strings.HasPrefix(got, tc.want) {
+					t.Errorf("%s reason = %q, want %q", label, got, tc.want)
+				}
+			}
+		})
+	}
+}
+
+// Class: io/database. At risk: runs of another repo counting as history of this one.
+func TestBuildHistoryOfOtherRepoIsNoHistory(t *testing.T) {
+	root, _ := gateRepo(t)
+	writeGateRuns(t, "github.com/other/repo", installedAt.AddDate(0, 0, 10))
+	got := unmeasured(t, gatePart(t, root, time.Time{}).Ran)
+	if !strings.HasPrefix(got, "no gate runs recorded yet") {
+		t.Errorf("reason = %q", got)
+	}
+}
+
+// Class: io/database. At risk: the history of one gate making another gate of the repo measured.
+func TestBuildHistoryOfOtherGateIsNoHistory(t *testing.T) {
+	root, key := gateRepo(t)
+	in := &levels.Installed{
+		Level: "light", Since: installedAt.Format(time.RFC3339),
+		Components: map[string]levels.Stand{scanGate: levels.StandOn, otherScanGate: levels.StandOn},
+	}
+	if err := os.WriteFile(filepath.Join(root, levels.InstalledPath), in.Marshal(), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	writeGateRuns(t, key, installedAt.AddDate(0, 0, 10))
+	rep := build(t, root, coconut.Options{TranscriptDir: t.TempDir()})
+	wantReason(t, part(t, rep, otherScanGate), neverRan)
+	wantRunValues(t, part(t, rep, scanGate), map[string]int{mRan: 1, mBlocked: 1, mCost: 7})
+}
+
+func ptr(s string) *string { return &s }
+
+func writeDatabase(t *testing.T, content string) {
+	t.Helper()
+	path, err := store.DefaultPath()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
 	}
 }

@@ -46,7 +46,8 @@ type collectRef struct {
 // workplace cannot show (gone, not on this host, no file) gets an "unreachable, not processed"
 // line and is no failure; any other error gets a line with the run id and the reason and sets
 // failed, and the tick goes on. failed reports such a line. First it hands the logbooks of
-// controller runs over to their repos (handoverRunLogs).
+// controller runs over to their repos (handoverRunLogs) and folds the gate runs of each repo into
+// db (foldRepoRuns), which never sets failed.
 func collectRuns(ctx context.Context, env tickEnv, db *sql.DB, cfg hostconfig.Dispatch, repos []repoconfig.Repo, errOut io.Writer) (failed bool) {
 	stateDir, err := collect.StateDir(env.Getenv)
 	if err != nil {
@@ -56,6 +57,7 @@ func collectRuns(ctx context.Context, env tickEnv, db *sql.DB, cfg hostconfig.Di
 	// Before the work per ref and apart from it: a run whose transcript is unreachable, or that
 	// is no longer due, still has its logbook handed over.
 	failed = handoverRunLogs(ctx, db, repos, stateDir, errOut)
+	foldRepoRuns(ctx, db, repos, errOut)
 	now := env.now()
 	last := readTimeFile(stateDir, lastCollectFile)
 	openDue := last.IsZero() || now.Sub(last) >= collectEvery

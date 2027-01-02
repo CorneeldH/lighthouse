@@ -39,6 +39,50 @@
         ],
         "type": "object"
       },
+      "Area": {
+        "additionalProperties": false,
+        "properties": {
+          "crux": {
+            "$ref": "#/components/schemas/Section"
+          },
+          "name": {
+            "type": "string"
+          },
+          "not_now": {
+            "items": {
+              "$ref": "#/components/schemas/Item"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "path": {
+            "type": "string"
+          },
+          "policy": {
+            "items": {
+              "$ref": "#/components/schemas/Item"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "url": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "path",
+          "url",
+          "crux",
+          "policy",
+          "not_now"
+        ],
+        "type": "object"
+      },
       "BacklogFit": {
         "additionalProperties": false,
         "properties": {
@@ -681,6 +725,93 @@
           "questions",
           "by_cause",
           "machines"
+        ],
+        "type": "object"
+      },
+      "Direction": {
+        "additionalProperties": false,
+        "properties": {
+          "areas": {
+            "items": {
+              "$ref": "#/components/schemas/Area"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "branch": {
+            "type": "string"
+          },
+          "commit": {
+            "type": "string"
+          },
+          "configured": {
+            "type": "boolean"
+          },
+          "default_branch": {
+            "type": "string"
+          },
+          "dirty": {
+            "type": "boolean"
+          },
+          "findings": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "on_origin": {
+            "type": "boolean"
+          },
+          "strategy": {
+            "$ref": "#/components/schemas/Strategy"
+          }
+        },
+        "required": [
+          "configured",
+          "commit",
+          "branch",
+          "dirty",
+          "on_origin",
+          "strategy",
+          "areas",
+          "findings",
+          "default_branch"
+        ],
+        "type": "object"
+      },
+      "DirectionOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "available": {
+            "type": "boolean"
+          },
+          "direction": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Direction"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reason": {
+            "type": "string"
+          },
+          "repo": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "repo",
+          "available",
+          "reason",
+          "direction"
         ],
         "type": "object"
       },
@@ -1534,6 +1665,31 @@
           "prio_weight",
           "factor",
           "open_pr"
+        ],
+        "type": "object"
+      },
+      "Item": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "line": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "target": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "text",
+          "line",
+          "target"
         ],
         "type": "object"
       },
@@ -2880,6 +3036,23 @@
         ],
         "type": "object"
       },
+      "Section": {
+        "additionalProperties": false,
+        "properties": {
+          "line": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "text",
+          "line"
+        ],
+        "type": "object"
+      },
       "SessionRow": {
         "additionalProperties": false,
         "properties": {
@@ -3274,6 +3447,59 @@
           "entries_total"
         ],
         "type": "object"
+      },
+      "Strategy": {
+        "additionalProperties": false,
+        "properties": {
+          "audience": {
+            "items": {
+              "$ref": "#/components/schemas/Item"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "diagnosis": {
+            "$ref": "#/components/schemas/Section"
+          },
+          "not_now": {
+            "items": {
+              "$ref": "#/components/schemas/Item"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "path": {
+            "type": "string"
+          },
+          "policy": {
+            "items": {
+              "$ref": "#/components/schemas/Item"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "url": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "url",
+          "diagnosis",
+          "audience",
+          "policy",
+          "not_now"
+        ],
+        "type": [
+          "object",
+          "null"
+        ]
       },
       "TimelineReport": {
         "additionalProperties": false,
@@ -3854,6 +4080,47 @@
           }
         },
         "summary": "Get API cleanup"
+      }
+    },
+    "/api/direction": {
+      "get": {
+        "operationId": "get-direction",
+        "parameters": [
+          {
+            "description": "repository slug owner/name",
+            "explode": false,
+            "in": "query",
+            "name": "repo",
+            "required": true,
+            "schema": {
+              "description": "repository slug owner/name",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DirectionOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Get API direction"
       }
     },
     "/api/health": {

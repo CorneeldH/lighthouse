@@ -1,12 +1,13 @@
 // Screenshot of the running UI for the README and the DoD.
 // Usage: node e2e/screenshot.mjs [url] [out] [tab] [--theme light|dark] [--width <px>]
 // Convention for out: ../docs/images/ui-<tab>-<theme>.png
-// tab is inbox (the default), priorities, suggestions, telemetry or steer; suggestions mocks /api/priorities and the backlog suggestions with test data (no forge needed), opens the Milestones view with the backlog unfolded and keeps the backlog row; --theme forces data-theme (default: the system's); --width sets the viewport width (default 1280, height 800); telemetry opens #telemetry, waits for its regions and
+// tab is inbox (the default), intent, suggestions, telemetry or steer; intent mocks /api/direction with test data (direction-fixture.ts); suggestions mocks /api/priorities and the backlog suggestions with test data (no forge needed), opens the Milestones view with the backlog unfolded and keeps the backlog row; --theme forces data-theme (default: the system's); --width sets the viewport width (default 1280, height 800); telemetry opens #telemetry, waits for its regions and
 // keeps only the Components and Timeline regions in the picture.
 import { mkdirSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { chromium } from '@playwright/test'
+import { mockDirection } from './direction-fixture.ts'
 
 const args = process.argv.slice(2)
 let theme = null
@@ -36,24 +37,23 @@ const out = resolve(webDir, args[1] ?? '../docs/images/ui-inbox-light.png')
 const tab = args[2] ?? 'inbox'
 const SUGGESTIONS_TAB = 'suggestions'
 const REGIONS = {
-  priorities: ['Priorities'],
-  [SUGGESTIONS_TAB]: ['Suggestions · a/x', 'Suggestions · b/y'],
+  intent: ['Course', 'Priorities'],
+  [SUGGESTIONS_TAB]: ['Suggestions'],
   inbox: ['Usage', 'Needs action now', 'Needs session now'],
   telemetry: ['Components', 'Timeline', 'Trajectories', 'Coverage'],
   steer: ['Steer'],
 }
 if (!Object.hasOwn(REGIONS, tab)) {
-  console.error(`unknown tab ${tab}: want inbox, priorities, suggestions, telemetry or steer`)
+  console.error(`unknown tab ${tab}: want inbox, intent, suggestions, telemetry or steer`)
   process.exit(2)
 }
 // The regions a telemetry screenshot keeps; the long trajectory list and coverage stay out.
 const CROP = { telemetry: ['Components', 'Timeline'], steer: ['Steer'] }
-const target = tab === 'inbox' ? url : `${url.replace(/#.*$/, '')}#${tab === SUGGESTIONS_TAB ? 'priorities' : tab}`
+const target = tab === 'inbox' ? url : `${url.replace(/#.*$/, '')}#${tab === SUGGESTIONS_TAB ? 'intent' : tab}`
 
-// Test data of the suggestions screenshot: two repos with a backlog, one with a judgment and one
-// still running without one, so the picture shows both states of the panel.
+// Test data of the suggestions screenshot: one repo with a backlog and a judgment. The Intent tab
+// shows one repo at a time.
 const SLUG_A = 'a/x'
-const SLUG_B = 'b/y'
 const SUGGEST_DATA = {
   priorities: {
     repos: [
@@ -65,11 +65,10 @@ const SUGGEST_DATA = {
         })),
         milestones: [{ number: 1, title: 'Alpha', description: '', done: 0, open: 1, url: 'https://forge/m1', closed: [] }],
       },
-      { slug: SLUG_B, issues: [11, 12].map((number) => ({ number, title: `Issue ${number}`, url: `https://forge/b/y/${number}`, status: 'To do', labels: [], open_question: false, open_pr: false, blocked_by: null })), milestones: [] },
     ],
     runs: [],
     waiting: [],
-    sources: [{ slug: SLUG_A, state: 'ready', refreshing: false }, { slug: SLUG_B, state: 'ready', refreshing: false }],
+    sources: [{ slug: SLUG_A, state: 'ready', refreshing: false }],
   },
   report: {
     [SLUG_A]: {
@@ -81,7 +80,6 @@ const SUGGEST_DATA = {
         obsolete: [{ issue: 8, reason: 'The endpoint it asks for was removed.' }],
       },
     },
-    [SLUG_B]: { repo: SLUG_B, generated_at: '', running: true, last_error: '', suggestions: { groups: null, fits: null, new_milestones: null, obsolete: null } },
   },
 }
 
@@ -94,6 +92,7 @@ try {
       document.documentElement.dataset.theme = value
     }, theme)
   }
+  if (tab === 'intent') await mockDirection(page)
   if (tab === SUGGESTIONS_TAB) {
     await page.addInitScript(() => {
       try { localStorage.setItem('lighthouse.priorities', JSON.stringify({ view: 'milestones', backlogOpen: true })) } catch {}

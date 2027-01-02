@@ -49,14 +49,19 @@ func ssUsage(cmd *cobra.Command, msg string) error { return ssCouldNotCheck(cmd.
 
 // scanGateRun runs fn and makes its result the exit code of cmd: any error, a panic included, goes to couldNotCheck,
 // which says COULD NOT CHECK and returns the blocking exit. The scan subcommands of the pre-push hook block share it.
-func scanGateRun(cmd *cobra.Command, couldNotCheck func(errOut io.Writer, msg string) error, fn func(in io.Reader, errOut io.Writer) (int, error)) (err error) {
+// With rec the run goes to the run logbook; nil records nothing.
+func scanGateRun(cmd *cobra.Command, couldNotCheck func(errOut io.Writer, msg string) error, rec *gateRecorder, fn func(in io.Reader, errOut io.Writer) (int, error)) (err error) {
 	errOut := cmd.ErrOrStderr()
+	run := rec.start(errOut)
+	// run.end is deferred first, so it runs last: after a panic is recovered.
+	defer run.end()
 	defer func() {
 		if r := recover(); r != nil {
 			err = couldNotCheck(errOut, fmt.Sprintf("panic: %v", r))
 		}
 	}()
-	code, ferr := fn(cmd.InOrStdin(), errOut)
+	code, ferr := fn(cmd.InOrStdin(), run.errOut)
+	run.result(code, ferr)
 	if ferr != nil {
 		return couldNotCheck(errOut, ferr.Error())
 	}
@@ -78,7 +83,7 @@ func newSecretScanCommand() *cobra.Command { return newSecretScanCommandWith(def
 func newSecretScanCommandWith(deps prePushDeps) *cobra.Command {
 	cmd := scanGateCommand(&cobra.Command{
 		Annotations: agentNotes(annJSON, whyParentJSON, annExample, whyParentExample),
-		Use:         "secret-scan",
+		Use:         gateSecretScan,
 		Short:       "Scan what a push sends for secrets (for the pre-push hook)",
 		Hidden:      true,
 		Long:        "Exit: 0 go on | 10 blocked (a finding, an entire rule, or COULD NOT CHECK).",
@@ -113,8 +118,9 @@ func newSecretScanPrePushCommand(deps prePushDeps) *cobra.Command {
 			return nil
 		},
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return scanGateRun(cmd, ssCouldNotCheck, func(in io.Reader, errOut io.Writer) (int, error) {
-				return prePush(deps, args[0], args[1], in, errOut)
+			rec := newGateRecorder(gateSecretScan, ssBlocked)
+			return scanGateRun(cmd, ssCouldNotCheck, rec, func(in io.Reader, errOut io.Writer) (int, error) {
+				return prePush(deps, rec, args[0], args[1], in, errOut)
 			})
 		},
 	}, ssUsage)
@@ -130,7 +136,7 @@ func ssGit(dir string, args ...string) (string, error) {
 // is done already: exit 0 without output when the gate is not on, exit 10 when the work tree or the file cannot be
 // read. The pre-push block is shared with vuln-scan, so it runs also when only that gate is on: this subcommand
 // sets its own component aside.
-func secretScanStart(errOut io.Writer) (toplevel string, code int, done bool) {
+func secretScanStart(rec *gateRecorder, errOut io.Writer) (toplevel string, code int, done bool) {
 	out, err := ssGit(".", "rev-parse", "--show-toplevel")
 	toplevel = gitpath.Native(out)
 	if err != nil || toplevel == "" {
@@ -142,19 +148,23 @@ func secretScanStart(errOut io.Writer) (toplevel string, code int, done bool) {
 		_, _ = fmt.Fprintf(errOut, "pre-push: COULD NOT CHECK — could not read %s: %v\n", levels.InstalledPath, err)
 		return "", ssBlocked, true
 	}
-	return toplevel, 0, installed.Stand("secret-scan") != levels.StandOn
+	off := installed.Stand(gateSecretScan) != levels.StandOn
+	if off {
+		rec.off()
+	}
+	return toplevel, 0, off
 }
 
 // prePush is the Go port of the former pre-push shell script of this repository, in its order and with its
 // messages; a block of that script (exit 1) is exit 10 here.
-func prePush(deps prePushDeps, remote, url string, in io.Reader, errOut io.Writer) (int, error) {
+func prePush(deps prePushDeps, rec *gateRecorder, remote, url string, in io.Reader, errOut io.Writer) (int, error) {
 	say := func(format string, a ...any) { _, _ = fmt.Fprintf(errOut, format, a...) }
 	couldNotCheck := func(msg string) (int, error) {
 		say("pre-push: COULD NOT CHECK — %s\n", msg)
 		return ssBlocked, nil
 	}
 
-	toplevel, code, done := secretScanStart(errOut)
+	toplevel, code, done := secretScanStart(rec, errOut)
 	if done {
 		return code, nil
 	}

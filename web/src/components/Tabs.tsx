@@ -1,18 +1,19 @@
 import { type JSX, useCallback, useEffect, useState } from 'react'
 import { confirmTabSwitch } from '@/lib/unsavedGuard'
 
-export type TabId = 'inbox' | 'priorities' | 'telemetry' | 'steer'
+export type TabId = 'inbox' | 'intent' | 'telemetry' | 'steer'
 
 const TABS: Array<{ id: TabId; label: string }> = [
   { id: 'inbox', label: 'Inbox' },
-  { id: 'priorities', label: 'Priorities' },
+  { id: 'intent', label: 'Intent' },
   { id: 'telemetry', label: 'Telemetry' },
   { id: 'steer', label: 'Steer' },
 ]
 
 function fromHash(): TabId {
   const hash = window.location.hash
-  if (hash === '#priorities') return 'priorities'
+  // #priorities is the old name of the Intent tab; a saved link still lands there.
+  if (hash === '#intent' || hash === '#priorities') return 'intent'
   if (hash === '#telemetry' || hash.startsWith('#telemetry/')) return 'telemetry'
   // #levels is the old name of the Steer tab; a saved link still lands there.
   if (hash === '#steer' || hash === '#levels') return 'steer'

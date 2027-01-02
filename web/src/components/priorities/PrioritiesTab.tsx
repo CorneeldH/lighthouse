@@ -24,7 +24,6 @@ import { planMove } from '@/lib/priorities/moves'
 import { assignColors, NO_MILESTONE_COLOR } from '@/lib/priorities/palette'
 import { loadPrefs, savePrefs, type ViewId } from '@/lib/priorities/prefs'
 import { forgeSearchLinks } from '@/lib/priorities/searchParam'
-import { useRepoFilter } from '@/lib/repoFilter'
 import { DepsView } from './DepsView'
 import { MilestonesView } from './MilestonesView'
 import { Toolbar } from './Toolbar'
@@ -35,10 +34,12 @@ import { useSearch } from './useSearch'
 // refreshes or failed: the views would claim an emptiness that may not hold (UI-16).
 const PENDING = { what: 'Nothing yet in the repos read so far.', next: 'A repo that is still loading or failed to refresh is named above.' }
 
-export function PrioritiesTab(): JSX.Element {
+// The priorities of one repo; `repo` is '' only when no repo is known.
+export function PrioritiesBody({ repo }: { repo: string }): JSX.Element {
   const [prefs, setPrefs] = useState(loadPrefs)
-  // The server reads every repo except the hidden ones.
-  const { hidden, toggle: toggleRepo, setAll: setAllRepos } = useRepoFilter()
+  // The server reads every repo except the hidden ones: all that it reports but this one.
+  const known = usePriorities([]).data
+  const hidden = useMemo(() => (known?.sources ?? []).map((s) => s.slug).filter((s) => s !== repo), [known, repo])
   const { data, error, isPending } = usePriorities(hidden)
   // A passing look, like the lit chain of the graph: it outlives a change of view, not of page.
   const [highlight, setHighlight] = useState<Highlight | null>(null)
@@ -55,10 +56,10 @@ export function PrioritiesTab(): JSX.Element {
   const ranks = useMilestoneRanks()
   // The repos in the answer: the chosen ones that have an overview.
   const repos = useMemo(() => data?.repos ?? [], [data])
-  // Every configured repo, from the sources: a repo switched off or without items stays a chip.
+  // Every configured repo, from the sources, also the ones not shown.
   const sources = useMemo(() => data?.sources ?? [], [data])
   const slugs = useMemo(() => sources.map((s) => s.slug), [sources])
-  const selected = useMemo(() => new Set(slugs.filter((s) => !hidden.includes(s))), [hidden, slugs])
+  const selected = useMemo(() => new Set([repo]), [repo])
   // Every open milestone of every repo in the answer plus the backlog key. A stored key of a repo
   // outside the answer is kept, so that repo keeps its choices; one of a milestone that no longer
   // exists is ignored.
@@ -100,7 +101,6 @@ export function PrioritiesTab(): JSX.Element {
       } satisfies Record<ViewId, Array<{ repo: string; number: number; title: string; url: string }>>,
     }
   }, [repos, graph, selected, milestoneSelected, waitsSelected])
-  const prefix = selected.size > 1
   const shown = derived.inViewMilestones[prefs.view]
   const colors = useMemo(() => assignColors(shown, slugs), [shown, slugs])
 
@@ -124,7 +124,7 @@ export function PrioritiesTab(): JSX.Element {
   const milestoneChips = [
     ...derived.inViewMilestones.status.map((m) => ({
       key: milestoneKey(m.repo, m.number),
-      label: prefix ? `${m.repo} · ${m.title}` : m.title,
+      label: m.title,
       color: colors.get(milestoneKey(m.repo, m.number)) ?? NO_MILESTONE_COLOR,
     })),
     { key: MILESTONE_FILTER_BACKLOG, label: 'Without milestone', color: NO_MILESTONE_COLOR },
@@ -165,23 +165,19 @@ export function PrioritiesTab(): JSX.Element {
     onBacklogOpen: (backlogOpen: boolean) => update({ ...prefs, backlogOpen }), depsOrder: prefs.depsOrder, onMove, pendingRepos, milestoneFilter: milestoneSelected, waitFilter: waitsSelected,
     // Status shows no legend, so nothing is dimmed there; the choice waits for the other views.
     highlight: prefs.view === 'status' ? null : highlight, search: search.q, forceOpen: search.forceOpen }
-  const empty = data !== undefined && slugs.length === 0
+  const unread = data !== undefined && !slugs.includes(repo)
   const pending = !repos.some((r) => selected.has(r.slug)) && !sourcesSettled(sources, selected)
   const View = prefs.view === 'deps' ? DepsView : prefs.view === 'milestones' ? MilestonesView : StatusView
   return (
     <div className="w-full">
       <Panel id="priorities" title="Priorities" icon={ListOrdered} error={error} loading={isPending && !error}>
-        {empty && <EmptyState what="No repos configured." next="Add repos under [dispatch] in host.toml, then reload the page." />}
-        {data !== undefined && !empty && (
+        {unread && <EmptyState {...unreadEmpty(repo)} />}
+        {data !== undefined && !unread && (
           <>
             <Toolbar
               view={prefs.view}
               onView={(view) => update({ ...prefs, view })}
               counts={derived.counts}
-              repos={slugs}
-              selected={selected}
-              onToggleRepo={toggleRepo}
-              onAllRepos={(on) => setAllRepos(slugs, on)}
               milestoneChips={milestoneChips}
               milestoneSelected={milestoneSelected}
               onToggleMilestone={toggleMilestone}
@@ -209,9 +205,7 @@ export function PrioritiesTab(): JSX.Element {
                 {ranks.error}
               </p>
             )}
-            {selected.size === 0 ? (
-              <EmptyState what="No repo selected." next="Pick a repo in the toolbar to see its issues." />
-            ) : pending ? (
+            {pending ? (
               <EmptyState {...PENDING} />
             ) : search.noMatch ? (
               <EmptyState {...searchEmpty(search.raw, repos, selected)} />
@@ -223,6 +217,12 @@ export function PrioritiesTab(): JSX.Element {
       </Panel>
     </div>
   )
+}
+
+// What the tab says when the priorities read does not cover the chosen repo.
+function unreadEmpty(repo: string): { what: string; next: string } {
+  const what = repo === '' ? 'No repos configured.' : `The priorities do not read ${repo}.`
+  return { what, next: 'Add repos under [dispatch] in host.toml, then reload the page.' }
 }
 
 // The line under the toolbar that says how much of the view the term finds. The region is there
@@ -241,7 +241,7 @@ function searchEmpty(raw: string, repos: Repo[], selected: ReadonlySet<string>) 
   const term = raw.trim()
   return {
     what: `Nothing found for "${term}" in ${[...selected].join(', ')}.`,
-    next: 'Closed issues and repos switched off are not searched. Try another term, or search the forge itself.',
+    next: 'Closed issues and other repos are not searched. Try another term, or search the forge itself.',
     links: forgeSearchLinks(repos, selected, term),
   }
 }

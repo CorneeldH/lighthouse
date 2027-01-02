@@ -1,6 +1,7 @@
 // Screenshots of the blockade signs on Priorities as evidence (#1259): stripes left of the number
 // for a blockade by an issue, right for an external one, both for both, and a clock for a dated one.
 // Fixture data only.
+import { mockDirection } from './direction-fixture.ts'
 import { expect, test } from './fixtures.ts'
 import type { Scenario } from './fake-github.ts'
 import { setTheme } from './design-checks.ts'
@@ -27,10 +28,11 @@ export function blockadeShot(view: 'deps' | 'milestones', theme: 'light' | 'dark
     const url = await lighthouse.start({ token: true, cache: 'fresh' })
     await page.setViewportSize({ width: 1366, height: 768 })
     await setTheme(page, theme)
-    await page.goto(`${url}/${TAB_HASH.priorities}`)
+    await mockDirection(page)
+    await page.goto(`${url}/${TAB_HASH.intent}`)
     await expect(page.locator('html')).toHaveAttribute('data-theme', theme)
     await openView(page, view === 'milestones' ? 'milestones-priority' : undefined)
-    await expectRegions(page, 'priorities', 10_000, view === 'milestones' ? 'milestones-priority' : undefined)
+    await expectRegions(page, 'intent', 10_000, view === 'milestones' ? 'milestones-priority' : undefined)
     // The external blockades of Dependencies sit in a collapsed section.
     if (view === 'deps') await page.getByRole('button', { name: /Blocked external/ }).click()
     const region = page.getByRole('region', { name: 'Priorities', exact: true })

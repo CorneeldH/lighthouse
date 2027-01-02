@@ -144,10 +144,12 @@ func runHook(t *testing.T, root, script, payload string, env ...string) run {
 	fields := strings.Fields(script)
 	cmd := exec.Command(filepath.Join(root, ".claude", "hooks", "lighthouse", fields[0]), fields[1:]...)
 	cmd.Dir = root
-	// An empty HOME and XDG_CONFIG_HOME by default: no rc file of this machine decides a canary.
-	// A test that needs one passes HOME= or XDG_CONFIG_HOME= itself, which comes last and wins.
+	// An empty HOME, XDG_CONFIG_HOME and XDG_STATE_HOME by default: no rc file of this machine
+	// decides a canary, and no canary writes in its state directory. A test that needs one passes
+	// HOME=, XDG_CONFIG_HOME= or XDG_STATE_HOME= itself, which comes last and wins.
 	home := t.TempDir()
-	cmd.Env = append(cleanEnv(bin), "HOME="+home, "XDG_CONFIG_HOME="+filepath.Join(home, ".config"))
+	cmd.Env = append(cleanEnv(bin), "HOME="+home, "XDG_CONFIG_HOME="+filepath.Join(home, ".config"),
+		"XDG_STATE_HOME="+filepath.Join(home, ".local", "state"))
 	cmd.Env = append(cmd.Env, env...)
 	cmd.Stdin = strings.NewReader(payload)
 	var stdout, stderr bytes.Buffer

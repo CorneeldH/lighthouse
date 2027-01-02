@@ -1,6 +1,6 @@
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { Toolbar } from './Toolbar'
+import { type MilestoneChip, Toolbar } from './Toolbar'
 
 afterEach(cleanup)
 
@@ -10,6 +10,8 @@ type Extra = {
   search?: string
   onSearch?: (v: string) => void
   onSearchEscape?: (e: unknown) => void
+  milestoneChips?: MilestoneChip[]
+  milestoneSelected?: Set<string>
 }
 
 function renderToolbar(view: 'deps' | 'milestones' | 'status', extra: Extra = {}) {
@@ -18,12 +20,8 @@ function renderToolbar(view: 'deps' | 'milestones' | 'status', extra: Extra = {}
       view={view}
       onView={vi.fn()}
       counts={{ deps: 1, milestones: 2, status: 4 }}
-      repos={['o/a']}
-      selected={new Set(['o/a'])}
-      onToggleRepo={vi.fn()}
-      onAllRepos={vi.fn()}
-      milestoneChips={[]}
-      milestoneSelected={new Set()}
+      milestoneChips={extra.milestoneChips ?? []}
+      milestoneSelected={extra.milestoneSelected ?? new Set()}
       onToggleMilestone={vi.fn()}
       onAllMilestones={vi.fn()}
       msOrder="computed"
@@ -140,31 +138,26 @@ describe('Toolbar on the Milestones view', () => {
 describe('Toolbar order', () => {
   const before = (a: HTMLElement, b: HTMLElement) => Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING)
 
-  it('shows Repos, Milestone filter and Sort left to right on Dependencies', () => {
+  it('shows Milestone filter and Sort left to right on Dependencies', () => {
     renderToolbar('deps')
-    const repos = screen.getByRole('group', { name: 'Repos' })
     const filter = screen.getByRole('group', { name: 'Milestone filter' })
     const sort = screen.getByRole('group', { name: 'Sort' })
-    expect(before(repos, filter)).toBe(true)
     expect(before(filter, sort)).toBe(true)
-    // The upper row, right under the view tabs, holds all three.
+    // The upper row, right under the view tabs, holds both.
     const row = screen.getByRole('group', { name: 'View' }).nextElementSibling as HTMLElement
-    for (const g of [repos, filter, sort]) expect(row.contains(g)).toBe(true)
+    for (const g of [filter, sort]) expect(row.contains(g)).toBe(true)
   })
 
-  it('shows Repos left of Order on Milestones', () => {
+  it('shows no Milestone filter on Milestones', () => {
     renderToolbar('milestones')
-    expect(before(screen.getByRole('group', { name: 'Repos' }), screen.getByRole('group', { name: 'Order' }))).toBe(true)
+    expect(screen.getByRole('group', { name: 'Order' })).toBeTruthy()
     expect(screen.queryByRole('group', { name: 'Milestone filter' })).toBeNull()
   })
 
   it('keeps the Milestone filter in the lower block on Status', () => {
     renderToolbar('status')
-    const repos = screen.getByRole('group', { name: 'Repos' })
     const filter = screen.getByRole('group', { name: 'Milestone filter' })
-    expect(before(repos, filter)).toBe(true)
     const row = screen.getByRole('group', { name: 'View' }).nextElementSibling as HTMLElement
-    expect(row.contains(repos)).toBe(true)
     expect(row.contains(filter)).toBe(false)
   })
 })
@@ -191,10 +184,10 @@ describe('Toolbar groups', () => {
     expect(within(group).getByRole('button', { name: 'Weight' }).className).not.toContain('bg-primary')
   })
 
-  it('shows a repo as a filter chip with a check, not as a filled pill', () => {
-    renderToolbar('deps')
-    const group = screen.getByRole('group', { name: 'Repos' })
-    const chip = within(group).getByRole('button', { name: 'o/a' })
+  it('shows a milestone as a filter chip with a check, not as a filled pill', () => {
+    renderToolbar('deps', { milestoneChips: [{ key: 'o/a#1', label: 'Alpha', color: 'var(--ms-1-2)' }], milestoneSelected: new Set(['o/a#1']) })
+    const group = screen.getByRole('group', { name: 'Milestone filter' })
+    const chip = within(group).getByRole('button', { name: 'Alpha' })
     expect(chip.getAttribute('aria-pressed')).toBe('true')
     expect(chip.className).toContain('rounded-md')
     expect(chip.className).not.toContain('bg-primary')

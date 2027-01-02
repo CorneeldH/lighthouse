@@ -1,80 +1,33 @@
 import { QueryClientProvider } from '@tanstack/react-query'
-import { act, cleanup, fireEvent, render, renderHook, screen, within } from '@testing-library/react'
+import { act, cleanup, render, renderHook, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import App from '@/App'
 import { newQueryClient } from './queries'
-import { useRepoFilter } from './repoFilter'
+import { initialRepo, useRepoFilter } from './repoFilter'
 
 beforeEach(() => {
   localStorage.clear()
-  // jsdom has no ResizeObserver; the milestone bar measures itself with one.
-  vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} })
 })
 afterEach(() => {
   cleanup()
   vi.restoreAllMocks()
   vi.unstubAllGlobals()
   localStorage.clear()
-  window.location.hash = ''
-})
-
-describe('the Repos filter across the tabs', () => {
-  const reply = (body: unknown) =>
-    Promise.resolve(new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } }))
-  const sources = ['a/x', 'a/y'].map((slug) => ({ slug, state: 'ready', refreshing: false }))
-  const chip = async (name: string) => within(await screen.findByRole('group', { name: 'Repos' })).getByRole('button', { name })
-  const goTo = (tab: string) =>
-    act(() => {
-      window.location.hash = `#${tab}`
-      window.dispatchEvent(new HashChangeEvent('hashchange'))
-    })
-
-  // Production change that turns it red: a tab that keeps its own choice.
-  it.each([
-    ['inbox', 'priorities'],
-    ['priorities', 'inbox'],
-  ])('a repo switched off on %s is off on %s, and on again on the way back', async (first, second) => {
-    const fetch = vi.fn().mockImplementation((url: string) => {
-      if (url.startsWith('/api/priorities')) return reply({ repos: [], runs: [], sources })
-      if (url.startsWith('/api/inbox')) return reply({ needs_action: [], needs_session: [], sources })
-      return new Promise<Response>(() => {})
-    })
-    vi.stubGlobal('fetch', fetch)
-    window.location.hash = `#${first}`
-    const client = newQueryClient()
-    render(
-      <QueryClientProvider client={client}>
-        <App />
-      </QueryClientProvider>,
-    )
-    fireEvent.click(await chip('a/x'))
-    goTo(second)
-    await screen.findByRole('region', { name: second === 'inbox' ? 'Inbox' : 'Priorities' })
-    expect((await chip('a/x')).getAttribute('aria-pressed')).toBe('false')
-    expect((await chip('a/y')).getAttribute('aria-pressed')).toBe('true')
-    expect(fetch.mock.calls.map((c) => c[0])).toContain(`/api/${second}?hidden=a%2Fx`)
-    fireEvent.click(await chip('a/x'))
-    goTo(first)
-    await screen.findByRole('region', { name: first === 'inbox' ? 'Inbox' : 'Priorities' })
-    expect((await chip('a/x')).getAttribute('aria-pressed')).toBe('true')
-    client.clear()
-  })
 })
 
 describe('the Repos filter with more than five repos', () => {
-  // Production change that turns it red: a tab whose Repos dropdown does not name the repos.
-  it.each(['inbox', 'priorities'])('%s names the selected repos', async (tab) => {
+  // Production change that turns it red: a Repos dropdown that does not name the repos.
+  it('the Inbox names the selected repos', async () => {
     localStorage.setItem('lighthouse.repos', JSON.stringify({ hidden: ['a/r1', 'a/r3', 'a/r4', 'a/r6'] }))
     const sources = [1, 2, 3, 4, 5, 6].map((n) => ({ slug: `a/r${n}`, state: 'ready', refreshing: false }))
     vi.stubGlobal(
       'fetch',
       vi.fn().mockImplementation((url: string) =>
-        /^\/api\/(inbox|priorities)\?/.test(url)
-          ? Promise.resolve(new Response(JSON.stringify({ repos: [], runs: [], needs_action: [], needs_session: [], sources }), { status: 200, headers: { 'Content-Type': 'application/json' } }))
+        url.startsWith('/api/inbox?')
+          ? Promise.resolve(new Response(JSON.stringify({ needs_action: [], needs_session: [], sources }), { status: 200, headers: { 'Content-Type': 'application/json' } }))
           : new Promise<Response>(() => {}),
       ),
     )
-    window.location.hash = `#${tab}`
     const client = newQueryClient()
     render(
       <QueryClientProvider client={client}>
@@ -136,5 +89,17 @@ describe('useRepoFilter', () => {
     refuse.mockRestore()
     act(() => view.result.current.toggle('a/x'))
     expect(view.result.current.hidden).toEqual([])
+  })
+})
+
+describe('initialRepo', () => {
+  it.each([
+    [['a/x', 'a/y'], [], 'a/y', 'a/y'],
+    [['a/x', 'a/y'], ['a/x'], '', 'a/y'],
+    [['a/x', 'a/y'], [], 'gone/z', 'a/x'],
+    [['a/x', 'a/y'], ['a/x', 'a/y'], '', 'a/x'],
+    [[], [], 'a/x', ''],
+  ])('of %j with %j hidden and %j chosen is %j', (slugs, hidden, chosen, want) => {
+    expect(initialRepo(slugs, hidden, chosen)).toBe(want)
   })
 })

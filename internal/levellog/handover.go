@@ -16,11 +16,23 @@ import (
 // The files of a handover next to RunFileName in a run directory: a claimed file
 // (level-log.<UnixNano>.claimed), its checkpoint (<claimed>.checkpoint, the number of lines
 // handled, in decimal) and a claimed file kept for a human because it held a line that is no
-// entry (level-log.<UnixNano>.unreadable).
+// entry (level-log.<UnixNano>.unreadable). Next to RunsFileName they start with gate-runs.
 const (
 	claimedSuffix    = ".claimed"
 	checkpointSuffix = ".checkpoint"
 	unreadableSuffix = ".unreadable"
+)
+
+// runDirLog is one of the logbooks a controller run keeps in its run directory: its file, the
+// prefix of its claimed files and how a line of it reads.
+type runDirLog[E any] struct {
+	file, prefix string
+	parse        func(line []byte) (E, bool)
+}
+
+var (
+	catchLog = runDirLog[Entry]{file: RunFileName, prefix: "level-log.", parse: parseEntry}
+	runsLog  = runDirLog[RunEntry]{file: RunsFileName, prefix: "gate-runs.", parse: parseRunEntry}
 )
 
 // appendError is a failed appendTo: the handover of the whole run directory stops there, so the
@@ -40,11 +52,21 @@ func (e appendError) Unwrap() error { return e.err }
 // file; both are reported and the rest goes on. A failed append stops the run directory. moved
 // counts the lines appendTo took; err joins one error per problem, each naming its path.
 func Handover(runDir string, appendTo func(Entry) error) (moved int, err error) {
-	claimed, err := claimedFiles(runDir)
+	return catchLog.handover(runDir, appendTo)
+}
+
+// HandoverRuns is Handover for the run logbook of a controller run, RunsFileName.
+func HandoverRuns(runDir string, appendTo func(RunEntry) error) (moved int, err error) {
+	return runsLog.handover(runDir, appendTo)
+}
+
+// handover moves the logbook l in runDir to appendTo; see Handover.
+func (l runDirLog[E]) handover(runDir string, appendTo func(E) error) (moved int, err error) {
+	claimed, err := l.claimedFiles(runDir)
 	if err != nil {
 		return 0, err
 	}
-	fresh, claimErr := claim(runDir)
+	fresh, claimErr := l.claim(runDir)
 	if fresh != "" {
 		claimed = append(claimed, fresh)
 	}
@@ -52,7 +74,7 @@ func Handover(runDir string, appendTo func(Entry) error) (moved int, err error) 
 	// is reported with theirs.
 	errs := []error{claimErr}
 	for _, path := range claimed {
-		n, err := finishClaimed(path, appendTo)
+		n, err := l.finishClaimed(path, appendTo)
 		moved += n
 		if err == nil {
 			continue
@@ -65,10 +87,10 @@ func Handover(runDir string, appendTo func(Entry) error) (moved int, err error) 
 	return moved, errors.Join(errs...)
 }
 
-// claim renames a non-empty RunFileName in runDir to a new claimed file and returns its path; ""
+// claim renames a non-empty logbook file in runDir to a new claimed file and returns its path; ""
 // when there is nothing to claim.
-func claim(runDir string) (string, error) {
-	path := filepath.Join(runDir, RunFileName)
+func (l runDirLog[E]) claim(runDir string) (string, error) {
+	path := filepath.Join(runDir, l.file)
 	info, err := os.Lstat(path)
 	if errors.Is(err, os.ErrNotExist) || (err == nil && info.Size() == 0) {
 		return "", nil
@@ -79,7 +101,7 @@ func claim(runDir string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	claimed := filepath.Join(runDir, fmt.Sprintf("level-log.%d%s", time.Now().UnixNano(), claimedSuffix))
+	claimed := filepath.Join(runDir, fmt.Sprintf("%s%d%s", l.prefix, time.Now().UnixNano(), claimedSuffix))
 	if err := os.Rename(path, claimed); err != nil {
 		return "", err
 	}
@@ -88,9 +110,10 @@ func claim(runDir string) (string, error) {
 
 // claimedPass is the handover of one claimed file: done lines handled (the checkpoint) and moved
 // of them taken by appendTo.
-type claimedPass struct {
+type claimedPass[E any] struct {
 	path, checkpoint string
-	appendTo         func(Entry) error
+	parse            func([]byte) (E, bool)
+	appendTo         func(E) error
 	done, moved      int
 }
 
@@ -99,8 +122,8 @@ type claimedPass struct {
 // claim is still read, up to the moment of the last read; a write that lands between that read
 // and the removal is lost (a window of microseconds). Then it removes the file and its checkpoint,
 // or keeps it as .unreadable when any of its lines, also one before the checkpoint, is no entry.
-func finishClaimed(path string, appendTo func(Entry) error) (moved int, err error) {
-	p := claimedPass{path: path, checkpoint: path + checkpointSuffix, appendTo: appendTo}
+func (l runDirLog[E]) finishClaimed(path string, appendTo func(E) error) (moved int, err error) {
+	p := claimedPass[E]{path: path, checkpoint: path + checkpointSuffix, parse: l.parse, appendTo: appendTo}
 	if p.done, err = readCheckpoint(p.checkpoint); err != nil {
 		return 0, err
 	}
@@ -110,7 +133,7 @@ func finishClaimed(path string, appendTo func(Entry) error) (moved int, err erro
 			return p.moved, err
 		}
 		if p.done >= len(lines) {
-			return p.moved, closeClaimed(path, p.checkpoint, badLines(path, lines))
+			return p.moved, closeClaimed(path, p.checkpoint, l.badLines(path, lines))
 		}
 		for _, line := range lines[p.done:] {
 			if err := p.moveLine(line); err != nil {
@@ -123,8 +146,8 @@ func finishClaimed(path string, appendTo func(Entry) error) (moved int, err erro
 // moveLine hands the next line to appendTo, unless it is no entry, and then moves the checkpoint
 // past it. A failed append leaves the checkpoint. The verdict on bad lines is badLines, over the
 // whole file, so it survives a resume.
-func (p *claimedPass) moveLine(line []byte) error {
-	if e, ok := parseEntry(line); ok {
+func (p *claimedPass[E]) moveLine(line []byte) error {
+	if e, ok := p.parse(line); ok {
 		if err := p.appendTo(e); err != nil {
 			return appendError{fmt.Errorf("%s: line %d: %w", p.path, p.done+1, err)}
 		}
@@ -135,10 +158,10 @@ func (p *claimedPass) moveLine(line []byte) error {
 }
 
 // badLines is one error per line of the claimed file at path that is no entry.
-func badLines(path string, lines [][]byte) []error {
+func (l runDirLog[E]) badLines(path string, lines [][]byte) []error {
 	var bad []error
 	for i, line := range lines {
-		if _, ok := parseEntry(line); !ok {
+		if _, ok := l.parse(line); !ok {
 			bad = append(bad, fmt.Errorf("%s: line %d is no logbook entry", path, i+1))
 		}
 	}
@@ -262,16 +285,21 @@ func parseEntry(line []byte) (Entry, bool) {
 
 // Pending says runDir holds logbook lines for Handover: a claimed file, or a non-empty
 // RunFileName.
-func Pending(runDir string) bool {
-	if claimed, _ := claimedFiles(runDir); len(claimed) > 0 {
+func Pending(runDir string) bool { return catchLog.pending(runDir) }
+
+// PendingRuns says runDir holds run lines for HandoverRuns: a claimed file, or a non-empty
+// RunsFileName.
+func PendingRuns(runDir string) bool { return runsLog.pending(runDir) }
+
+func (l runDirLog[E]) pending(runDir string) bool {
+	if claimed, _ := l.claimedFiles(runDir); len(claimed) > 0 {
 		return true
 	}
-	info, err := os.Lstat(filepath.Join(runDir, RunFileName))
-	return err == nil && info.Size() > 0
+	return nonEmpty(filepath.Join(runDir, l.file))
 }
 
 // claimedFiles are the claimed files in runDir, oldest first.
-func claimedFiles(runDir string) ([]string, error) {
+func (l runDirLog[E]) claimedFiles(runDir string) ([]string, error) {
 	// Not filepath.Glob: a backslash or bracket in runDir would be read as a pattern.
 	entries, err := os.ReadDir(runDir)
 	if errors.Is(err, os.ErrNotExist) {
@@ -282,7 +310,7 @@ func claimedFiles(runDir string) ([]string, error) {
 	}
 	var out []string
 	for _, e := range entries {
-		if n := e.Name(); len(n) > len("level-log.")+len(claimedSuffix) && strings.HasPrefix(n, "level-log.") && strings.HasSuffix(n, claimedSuffix) {
+		if n := e.Name(); len(n) > len(l.prefix)+len(claimedSuffix) && strings.HasPrefix(n, l.prefix) && strings.HasSuffix(n, claimedSuffix) {
 			out = append(out, filepath.Join(runDir, n))
 		}
 	}

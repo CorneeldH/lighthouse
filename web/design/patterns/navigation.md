@@ -16,7 +16,7 @@ Moving between the top-level views of `lighthouse serve` (the tabs), between vie
 - **States** follow UI-11: hover, `focus-visible` with `--focus-ring`, selected. A selected tab
   changes more than its colour.
 - **Deep links** live in the URL hash so a view survives a reload and can be shared:
-  `#priorities`, `#telemetry`, `#telemetry/trajectory/<id>`. A detail page has a visible way back
+  `#intent`, `#telemetry`, `#telemetry/trajectory/<id>`. A detail page has a visible way back
   to its list, and the hash changes with it.
 - No hamburger menu on desktop; the tabs fit.
 - Every tab, segment and back link meets the target size of UI-13.

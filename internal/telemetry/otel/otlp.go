@@ -28,10 +28,11 @@ type scopeLogs struct {
 }
 
 type logRecord struct {
-	TimeUnixNano json.Number `json:"timeUnixNano"`
-	SpanID       string      `json:"spanId"`
-	Body         anyValue    `json:"body"`
-	Attributes   []keyValue  `json:"attributes"`
+	TimeUnixNano         json.Number `json:"timeUnixNano"`
+	ObservedTimeUnixNano json.Number `json:"observedTimeUnixNano"`
+	SpanID               string      `json:"spanId"`
+	Body                 anyValue    `json:"body"`
+	Attributes           []keyValue  `json:"attributes"`
 }
 
 type keyValue struct {

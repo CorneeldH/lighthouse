@@ -2,6 +2,7 @@ package cli
 
 import (
 	"fmt"
+	"io"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -9,6 +10,7 @@ import (
 	"github.com/CorneeldH/lighthouse/internal/checkjson"
 	"github.com/CorneeldH/lighthouse/internal/config"
 	"github.com/CorneeldH/lighthouse/internal/direction"
+	"github.com/CorneeldH/lighthouse/internal/repoconfig"
 )
 
 // newDirectionCommand is `lighthouse direction`, the commands on the direction documents.
@@ -19,6 +21,7 @@ func newDirectionCommand() *cobra.Command {
 	}
 	cmd.AddCommand(newDirectionCheckCommand())
 	cmd.AddCommand(newDirectionRefsCommand())
+	cmd.AddCommand(newDirectionShowCommand())
 	return usageSelf(cmd)
 }
 
@@ -132,4 +135,90 @@ func newDirectionRefsCommand() *cobra.Command {
 		return nil
 	}
 	return cmd
+}
+
+func newDirectionShowCommand() *cobra.Command {
+	var asJSON bool
+	cmd := scriptCommand(&cobra.Command{
+		Use:     "show",
+		Short:   "Show the strategy and the areas of this repo",
+		Example: "  lighthouse direction show --json",
+		Long: "Prints the strategy and one block per area: the first sentence of the diagnosis and of\n" +
+			"each crux, and every item in full with its ID. --json prints the data of\n" +
+			"GET /api/direction.\n" +
+			"Exit: 0 read (also configured:false) | 3 COULD NOT CHECK (no repo root, unparsable\n" +
+			"lighthouse.toml or headings).",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			couldNot := func(reason string) error { return directionCouldNot(cmd, "direction show", asJSON, reason) }
+			root, err := config.RepoRoot()
+			if err != nil {
+				return couldNot(noRepoRootReason)
+			}
+			d, err := direction.Read(root, repoconfig.LenientSource(root))
+			if err != nil {
+				return couldNot(err.Error())
+			}
+			if asJSON {
+				return writeJSON(cmd.OutOrStdout(), d)
+			}
+			printDirection(cmd.OutOrStdout(), d)
+			return nil
+		},
+	})
+	addCheckJSONFlag(cmd, &asJSON)
+	return cmd
+}
+
+// printDirection is the readable form of `direction show`.
+func printDirection(w io.Writer, d direction.Direction) {
+	if !d.Configured {
+		_, _ = fmt.Fprintln(w, "No direction documents configured; turn them on with `lighthouse init --direction`.")
+		return
+	}
+	if s := d.Strategy; s == nil {
+		_, _ = fmt.Fprintln(w, "Strategy: missing")
+	} else {
+		_, _ = fmt.Fprintf(w, "Strategy (%s)\n", s.Path)
+		printSentence(w, "Diagnosis", s.Diagnosis)
+		printItems(w, "For whom", s.Audience)
+		printItems(w, "Guiding policy", s.Policy)
+		printItems(w, "Deliberately not", s.NotNow)
+	}
+	for _, a := range d.Areas {
+		_, _ = fmt.Fprintf(w, "\nArea %s (%s)\n", a.Name, a.Path)
+		printSentence(w, "Crux", a.Crux)
+		printItems(w, "Guiding policy", a.Policy)
+		printItems(w, "Deliberately not", a.NotNow)
+	}
+	if n := len(d.Findings); n > 0 {
+		_, _ = fmt.Fprintf(w, "\nFindings: %d, see `lighthouse direction check`.\n", n)
+	}
+}
+
+// printSentence prints the first sentence of the first paragraph of s, nothing when s is empty.
+func printSentence(w io.Writer, head string, s direction.Section) {
+	text, _, _ := strings.Cut(s.Text, "\n\n")
+	text = strings.Join(strings.Fields(text), " ")
+	if text == "" {
+		return
+	}
+	if i := strings.Index(text, ". "); i >= 0 {
+		text = text[:i+1]
+	}
+	_, _ = fmt.Fprintf(w, "  %s: %s\n", head, text)
+}
+
+// printItems prints head and each item in full, with its ID when it has one.
+func printItems(w io.Writer, head string, items []direction.Item) {
+	if len(items) == 0 {
+		return
+	}
+	_, _ = fmt.Fprintf(w, "  %s\n", head)
+	for _, it := range items {
+		id := it.ID
+		if id == "" {
+			id = "-"
+		}
+		_, _ = fmt.Fprintf(w, "    %s %s\n", id, it.Text)
+	}
 }

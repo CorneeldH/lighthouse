@@ -295,6 +295,20 @@ func (a *acc) addPart(part string, tokens int64, cost sql.NullFloat64) {
 	a.t.PartCost[part] += cost.Float64
 }
 
+// addModel adds one usage row of the work to its model.
+func (a *acc) addModel(model string, tokens int64, cost sql.NullFloat64) {
+	u := a.byModel[model]
+	u.Tokens += tokens
+	if cost.Valid {
+		c := cost.Float64
+		if u.Cost != nil {
+			c += *u.Cost
+		}
+		u.Cost = &c
+	}
+	a.byModel[model] = u
+}
+
 // finishParts drops the cost of a part with an unpriced row: that cost is not known.
 func (a *acc) finishParts() {
 	for part := range a.partUnpriced {
@@ -486,20 +500,34 @@ func (l *loader) runs() error {
 		})
 }
 
+// codexReview is 1 for a session s that is only a plan or spec review through Codex (review-run,
+// #824): a service to the trajectory, not its work. Its tokens and cost count, but it says nothing
+// about the harness, model, setup or assignment. sessions.chain_part does not travel to the hub,
+// so a session whose usage lies in review parts alone counts as well.
+const codexReview = `COALESCE(s.harness = 'codex' AND (s.chain_part IN ('plan_review', 'spec_review')
+	OR (SELECT min(u.chain_part IN ('plan_review', 'spec_review')) FROM usage u WHERE u.session_id = s.id) = 1), 0)`
+
 func (l *loader) sessions() error {
-	return l.each("sessions", `SELECT trajectory_id, assignment, harness FROM sessions WHERE trajectory_id IS NOT NULL`,
+	return l.each("sessions", `SELECT s.trajectory_id, s.assignment, s.harness, `+codexReview+`
+		FROM sessions s WHERE s.trajectory_id IS NOT NULL`,
 		func(rows *sql.Rows) error {
 			var tid sql.NullInt64
 			var assignment, harness string
-			if err := rows.Scan(&tid, &assignment, &harness); err != nil {
+			var review bool
+			if err := rows.Scan(&tid, &assignment, &harness, &review); err != nil {
 				return err
 			}
-			if a := l.of(tid); a != nil {
-				a.t.Sessions++
-				a.assignments = append(a.assignments, assignment)
-				if harness != "" {
-					a.harnesses[harness] = true
-				}
+			a := l.of(tid)
+			if a == nil {
+				return nil
+			}
+			a.t.Sessions++
+			if review {
+				return nil
+			}
+			a.assignments = append(a.assignments, assignment)
+			if harness != "" {
+				a.harnesses[harness] = true
 			}
 			return nil
 		})
@@ -510,7 +538,8 @@ const ownerTrajectory = `COALESCE(r.trajectory_id, s.trajectory_id)`
 
 func (l *loader) setups() error {
 	return l.each("setups", `SELECT `+ownerTrajectory+`, x.lane, x.model, x.harness FROM setups x
-		LEFT JOIN runs r ON r.id = x.run_id LEFT JOIN sessions s ON s.id = x.session_id`,
+		LEFT JOIN runs r ON r.id = x.run_id LEFT JOIN sessions s ON s.id = x.session_id
+		WHERE NOT `+codexReview,
 		func(rows *sql.Rows) error {
 			var tid sql.NullInt64
 			var lane, model, harness sql.NullString
@@ -535,7 +564,7 @@ func (l *loader) setups() error {
 
 func (l *loader) usage() error {
 	return l.each("usage", `SELECT `+ownerTrajectory+`, x.model,
-		x.input_tokens + x.output_tokens + x.cache_read_tokens + x.cache_write_tokens, x.cost, x.cost_kind, x.chain_part
+		x.input_tokens + x.output_tokens + x.cache_read_tokens + x.cache_write_tokens, x.cost, x.cost_kind, x.chain_part, `+codexReview+`
 		FROM usage x LEFT JOIN runs r ON r.id = x.run_id LEFT JOIN sessions s ON s.id = x.session_id`,
 		func(rows *sql.Rows) error {
 			var tid sql.NullInt64
@@ -543,7 +572,8 @@ func (l *loader) usage() error {
 			var tokens int64
 			var cost sql.NullFloat64
 			var kind sql.NullString
-			if err := rows.Scan(&tid, &model, &tokens, &cost, &kind, &part); err != nil {
+			var review bool
+			if err := rows.Scan(&tid, &model, &tokens, &cost, &kind, &part, &review); err != nil {
 				return err
 			}
 			a := l.of(tid)
@@ -552,20 +582,15 @@ func (l *loader) usage() error {
 			}
 			a.t.HasUsage = true
 			a.addPart(part, tokens, cost)
-			u := a.byModel[model]
-			u.Tokens += tokens
 			if cost.Valid {
 				a.costSum += cost.Float64
 				a.costKinds[kind.String] = true
-				c := cost.Float64
-				if u.Cost != nil {
-					c += *u.Cost
-				}
-				u.Cost = &c
 			} else {
 				a.unpriced = true
 			}
-			a.byModel[model] = u
+			if !review {
+				a.addModel(model, tokens, cost)
+			}
 			return nil
 		})
 }
