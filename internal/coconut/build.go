@@ -72,7 +72,7 @@ func transcriptDirs(root, explicitDir string) ([]string, error) {
 	if explicitDir != "" {
 		return []string{explicitDir}, nil
 	}
-	def, err := kpi.DefaultTranscriptDir()
+	def, err := kpi.TranscriptDirOf(root)
 	if err != nil {
 		return nil, err
 	}

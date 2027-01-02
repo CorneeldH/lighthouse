@@ -110,7 +110,7 @@ uses (`lighthouse.toml`, `host.toml`).
   `config.RemovedKeys` lists the keys that left the schema; a key with a `Hint` names its own cleanup
   route, any other is removed by `init --upgrade` (`projectconfig.RemoveKeys`), which reports each key.
   `init` reads with `config.LoadTolerant`, so a repo with a stale key can still be upgraded.
-- **agentsview.** `internal/agentsview` pings agentsview (`GET /api/ping`) and is the Session API client of `telemetry collect` for Codex and OpenCode (#793, [telemetry-bronnen](../telemetry-bronnen.md)).
+- **agentsview.** `internal/agentsview` pings agentsview (`GET /api/ping`) and is the Session API client of `telemetry collect` for Codex and OpenCode (#793, [telemetry-bronnen](../telemetry-bronnen.md)), and reads the health grade and friction counts of a closed session as score records (#832, [scores](../scores.md#de-scores-agentsview-832)).
   The first init offers it through `offerAgentsview` (default `http://127.0.0.1:8080`, or
   `--agentsview-url`) and writes `[agentsview]` plus `[dispatch] transcript_url` into `host.toml`;
   a no writes `enabled = false`. `init --upgrade` asks nothing, at most one note naming the two lines.
@@ -135,7 +135,7 @@ uses (`lighthouse.toml`, `host.toml`).
   and reports them. An existing seeded file is reported as `<kind>: <path> present`, the direction
   documents as one line (`direction: 3 documents present`); `[init] dependabot = false` declines
   the seeding, also over an existing file, `internal/initcmd/dependabot_test.go:TestInitDependabotOffLeavesExistingFile`,
-  `internal/initcmd/direction_test.go:TestUpgradeNoChangesIsQuiet`.
+  `internal/initcmd/direction_test.go:TestUpgradeNoChangesIsQuiet`. `--upgrade` never edits an existing strategy: one that lacks the *deliberately open* heading gets one line, `direction: <path> lacks ## <heading>; see docs/richting.md`.
 - **Sensitive-refs seed.** With `sensitive-refs` named `on` in `[components]` (off at every level), init seeds `.sensitive-refs.toml` once like `.gitleaks.toml` (an existing file is the project's), keeps the `sensitive-refs` call in the pre-push block (`secretscan.Render`) and installs the workflow, `internal/initcmd/prepushhook_test.go`.
 - **Glossary template.** On the levels where the component `glossary` is on (`standard`, `strict`;
   off on `light`) init seeds `pack/core/templates/glossary.md` at `[paths] glossary`. The template

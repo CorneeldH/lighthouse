@@ -1,5 +1,7 @@
 # Area: settings
 
+*Kolom: context*
+
 ## Crux
 
 Instellingen van een repo bekijken en wijzigen vanuit serve en de CLI. Een klik op een instelling

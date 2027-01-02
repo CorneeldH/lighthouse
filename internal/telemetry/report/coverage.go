@@ -22,11 +22,13 @@ type CoverageLine struct {
 }
 
 // CoverageReport is every gap. NotMigrated: the database lacks tables and
-// Lines holds only the not_migrated line.
+// Lines holds only the not_migrated line. AgentsviewSessions are the sessions
+// with agentsview signals, absent when there are none.
 type CoverageReport struct {
-	Lines       []CoverageLine `json:"lines"`
-	NotMigrated bool           `json:"not_migrated"`
-	Machines    []MachineSeen  `json:"machines"`
+	Lines              []CoverageLine      `json:"lines"`
+	NotMigrated        bool                `json:"not_migrated"`
+	Machines           []MachineSeen       `json:"machines"`
+	AgentsviewSessions []AgentsviewSession `json:"agentsview_sessions,omitempty"`
 }
 
 // Notes of the lines that are not measured.
@@ -171,7 +173,11 @@ func Coverage(ctx context.Context, d *Dataset, db *sql.DB, repo string) (Coverag
 	if err != nil {
 		return CoverageReport{}, err
 	}
-	return CoverageReport{Lines: append(append(lines, unmeasured...), sourced...)}, nil
+	signals, err := agentsviewSessions(ctx, d, db, repo)
+	if err != nil {
+		return CoverageReport{}, err
+	}
+	return CoverageReport{Lines: append(append(lines, unmeasured...), sourced...), AgentsviewSessions: signals}, nil
 }
 
 // sourceCoverage gives the harness lines and then the origin lines of repo.
