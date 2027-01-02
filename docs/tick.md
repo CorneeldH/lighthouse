@@ -1060,10 +1060,13 @@ groen is. Eén uitzondering: bij `workflow-merge` met een afwijking is een rode 
   - **Plafond onder `human`.** Per head telt `maxRerunsPerHead = 3` besluiten. Is het plafond bereikt en is er nog een
     rode job zonder besluit, dan gaat het issue terug naar een mens met `reason_ci_rerun_ceiling`, niet de rode route.
     Zijn alle rode jobs al besloten of gevraagd, dan volgt de rode route.
-  - **Geweigerde rerun.** Antwoordt de forge met 403 of 404, dan geeft tick het issue terug met
-    `reason_ci_rerun_failed`: onder `human` sluit de rij eerst als `returned` met een reden die met `rerun refused: `
-    begint en volgt de teruggave de volgende tick, onder `agent` volgt ze meteen. Is alleen de head verschoven, dan
-    beoordeelt een volgende tick de nieuwe head.
+  - **Geweigerde rerun.** Wie het besluit nam, bepaalt wat volgt.
+    - Na een menselijk `flaky`, onder `human` en onder `agent`, sluit de rij bij elke fout van de rerun, ook bij een
+      intussen verschoven head, als `returned` met een reden die met `rerun refused: ` begint. De volgende tick geeft
+      het issue terug met `reason_ci_rerun_failed`.
+    - Na een rerun op een oordeel van de beoordelaar (`agent`) of van `rule` bij het fix-pr-plafond geeft tick het issue
+      meteen terug met `reason_ci_rerun_failed`. Is alleen de head verschoven, dan blijft de rij open en beoordeelt een
+      volgende tick de nieuwe head.
   - **Bekende beperking onder `human`.** Direct na een geslaagde rerun kan de forge nog de oude rode run tonen; een
     fix-pr-run kan dan starten voordat de uitslag binnen is. Onder `agent` voorkomt de wachtregel dat.
 - **`ci-rerun` onder `agent`.** Tick neemt de eerste rode job die op deze head nog niet opnieuw gedraaid of gevraagd
@@ -1089,7 +1092,8 @@ groen is. Eén uitzondering: bij `workflow-merge` met een afwijking is een rode 
 - **Het Besluit.** Elke beslissing staat als één veld `runs.decision` op de rij. Een beslissing van een mens of van
   `agent` is daarnaast één 🤖 Besluit-comment (punt, object, antwoord, beslisser, wie, link naar de Vraag); een `yes`
   van `rule` krijgt geen eigen Besluit, maar staat met punt, object, antwoord en beslisser in de push-notitie of de
-  🤖 Klaar van de merge. De uitvoerder leest de rij,
+  🤖 Klaar van de merge. Uitzondering: een `flaky` van `rule` bij het fix-pr-plafond van `ci-rerun` plaatst wel een
+  🤖 Besluit. De uitvoerder leest de rij,
   nooit de comment. Het Besluit wordt vóór de actie geplaatst; mislukt de post, dan gebeurt er niets: de pusher
   geeft terug met `decision post failed` en tick geeft het issue terug aan een mens.
 - **De verruimingswacht (`decisions-change`).** Tick meet per merge-klare PR van de repo zelf (open, geen draft,
