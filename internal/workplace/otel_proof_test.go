@@ -136,6 +136,14 @@ func (r *proofReceiver) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 	w.WriteHeader(http.StatusOK)
 }
 
+// requests returns copies of the recorded paths and bodies, read under the same mutex as
+// ServeHTTP, so the test never races the handler goroutine.
+func (r *proofReceiver) requests() (paths []string, bodies [][]byte) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return slices.Clone(r.paths), slices.Clone(r.bodies)
+}
+
 // otlpLogs is the part of an OTLP/JSON logs request the proofs read.
 type otlpLogs struct {
 	ResourceLogs []struct {
@@ -186,13 +194,14 @@ func TestCarrierPlumbingReachesReceiver_PlumbingOnlyNotClaudeCode(t *testing.T) 
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("stand-in exporter: %v\n%s", err, out)
 	}
-	if len(recv.bodies) != 1 {
-		t.Fatalf("receiver got %d requests, want 1", len(recv.bodies))
+	paths, bodies := recv.requests()
+	if len(bodies) != 1 {
+		t.Fatalf("receiver got %d requests, want 1", len(bodies))
 	}
-	if recv.paths[0] != proofLogsPath {
-		t.Fatalf("receiver path %q, want %q", recv.paths[0], proofLogsPath)
+	if paths[0] != proofLogsPath {
+		t.Fatalf("receiver path %q, want %q", paths[0], proofLogsPath)
 	}
-	checkProofLogs(t, recv.bodies[0], traceID, spanID)
+	checkProofLogs(t, bodies[0], traceID, spanID)
 }
 
 // checkProofLogs checks one OTLP/JSON logs body for our attributes and the trace context.
