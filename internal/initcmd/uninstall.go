@@ -701,8 +701,8 @@ func (u *userOtel) count() int {
 }
 
 // planUserOtel plans the removal of the user settings keys created.toml records: a key goes when
-// its value still has the recorded fingerprint, an edited one stays with a note, an absent one is
-// nothing. The file itself always stays, and the notes say that the keys applied to every repo.
+// its value still has the recorded fingerprint and this user opted in (claude_env = true in
+// host.toml), an edited one stays with a note, an absent one is nothing. The file itself always stays, and the notes say that the keys applied to every repo.
 // Nothing here fails uninstall: an unreadable file is a note.
 func planUserOtel(o Options, root string) (*userOtel, []string) {
 	c, _, err := created.Read(root)
@@ -729,15 +729,37 @@ func planUserOtel(o Options, root string) (*userOtel, []string) {
 	if len(removed) == 0 {
 		return nil, notes
 	}
+	if !userOptedIn(o) {
+		return nil, []string{fmt.Sprintf("note: %s blijft zoals het is: host.toml heeft geen claude_env = true, dus je koos de OTel-omgeving niet via init en de sleutels zijn van jou", label)}
+	}
+	u := &userOtel{path: path, label: label, p: &planned{old: raw, existed: true}}
+	return u.finish(doc, env, removed, notes)
+}
+
+// finish drops an emptied env from doc and plans the new content, with the note that the removed
+// keys applied to every repo.
+func (u *userOtel) finish(doc, env *orderedjson.Object, removed, notes []string) (*userOtel, []string) {
 	if len(env.Keys()) == 0 {
 		doc.Delete(envObjectKey)
 	}
 	out, err := orderedjson.Marshal(doc)
 	if err != nil {
-		return nil, append(notes, fmt.Sprintf("note: %s is niet bijgewerkt: %v", label, err))
+		return nil, append(notes, fmt.Sprintf("note: %s is niet bijgewerkt: %v", u.label, err))
 	}
-	notes = append(notes, fmt.Sprintf("note: %s verwijderd uit %s; die stonden in je gebruikersinstellingen en golden voor al je repos, niet alleen deze", strings.Join(removed, ", "), label))
-	return &userOtel{path: path, label: label, p: &planned{old: raw, new: out, existed: true}}, notes
+	u.p.new = out
+	return u, append(notes, fmt.Sprintf("note: %s verwijderd uit %s; die stonden in je gebruikersinstellingen en golden voor al je repos, niet alleen deze", strings.Join(removed, ", "), u.label))
+}
+
+// userOptedIn reports whether this user answered yes to the OTel env of init: claude_env = true in
+// host.toml. The values init writes are the same for everyone and created.toml is tracked, so a
+// matching fingerprint alone does not prove that init wrote them in this user's settings.
+func userOptedIn(o Options) bool {
+	path := o.HostTOML
+	if path == "" {
+		path = hostconfig.Path()
+	}
+	oc, err := hostconfig.LoadOtelCollector(path)
+	return err == nil && oc.ClaudeEnv == hostconfig.On
 }
 
 // dropUserKeys removes from env the user settings keys whose value still has the fingerprint of

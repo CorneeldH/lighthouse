@@ -1194,8 +1194,54 @@ func userOtelRepo(t *testing.T, body string, records map[string]string) (root, u
 	return root, user
 }
 
+// withUserSettings points uninstall at the user settings file user and at a host.toml whose
+// [otel_collector] has claude_env = true: this user opted in through init.
 func withUserSettings(user string) func(*Options) {
-	return func(o *Options) { o.UserSettings = func() (string, error) { return user, nil } }
+	return withUserHost(user, otelTableHeader+"\n"+oeClaudeOn)
+}
+
+// withUserHost is withUserSettings with a host.toml holding body next to user.
+func withUserHost(user, body string) func(*Options) {
+	return func(o *Options) {
+		o.UserSettings = func() (string, error) { return user, nil }
+		o.HostTOML = filepath.Join(filepath.Dir(filepath.Dir(user)), "host.toml")
+		if err := os.WriteFile(o.HostTOML, []byte(body), 0o600); err != nil {
+			panic(err)
+		}
+	}
+}
+
+// Red when uninstall removes user keys of a user who never opted in through init: the values are
+// the same for everyone, so a colleague's tracked record proves nothing about a hand-set value.
+func TestUninstall_keepsUserKeysWithoutOptIn(t *testing.T) {
+	body := `{"env": {"CLAUDE_CODE_ENABLE_TELEMETRY": "1", "OTEL_EXPORTER_OTLP_ENDPOINT": "http://127.0.0.1:4318"}}` + "\n"
+	recs := map[string]string{
+		oeUserRec + oeEnableKey: otelenv.Fingerprint("1"),
+		oeUserRec + oeEndKey:    otelenv.Fingerprint(oeLocalURL),
+	}
+	for name, host := range map[string]string{
+		"unset": otelTableHeader + "\n",
+		"off":   otelTableHeader + "\nclaude_env = false\n",
+		"none":  "",
+	} {
+		t.Run(name, func(t *testing.T) {
+			root, user := userOtelRepo(t, body, recs)
+			r := runUninstall(t, root, withUserHost(user, host))
+			if r.code != 0 {
+				t.Fatalf("uninstall: rc %d\n%s%s", r.code, r.out, r.err)
+			}
+			if got, err := os.ReadFile(user); err != nil || string(got) != body {
+				t.Errorf("user settings changed: %v\n%s", err, got)
+			}
+			if n := strings.Count(r.err, user); n != 1 {
+				t.Errorf("want one note naming %s, got %d:\n%s", user, n, r.err)
+			}
+			mustContain(t, "stderr", r.err, "note: ", "claude_env")
+			if strings.Contains(r.out, "+++ b/"+user) {
+				t.Errorf("a diff of the user settings:\n%s", r.out)
+			}
+		})
+	}
 }
 
 // Red when uninstall leaves a user key init wrote, removes an edited one or another key, stays
