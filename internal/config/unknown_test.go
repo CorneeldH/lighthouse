@@ -231,7 +231,7 @@ func TestUnknownKeyQuestionRightsTableAllowed(t *testing.T) {
 func TestPathsExtraStrategiesKnown(t *testing.T) {
 	setBinary(t, "v0.41.2")
 	body := "[paths]\ntaste_strategy = \"docs/t.md\"\ncontext_strategy = \"docs/c.md\"\n"
-	if _, err := Parse([]byte(body), "lighthouse.toml"); err != nil && strings.Contains(err.Error(), "unknown key") {
-		t.Fatalf("flagged: %v", err)
+	if _, err := Parse([]byte(body), "lighthouse.toml"); err != nil {
+		t.Fatalf("rejected: %v", err)
 	}
 }
