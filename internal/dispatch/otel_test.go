@@ -203,6 +203,27 @@ func TestOtelForKeepsUserAttrs(t *testing.T) {
 	}
 }
 
+func TestUserClaudeSettingsHonoursConfigDir(t *testing.T) {
+	const home, configDir = "/home/u", "/cfg/claude"
+	cases := []struct {
+		name string
+		env  map[string]string
+		want string
+	}{
+		{"config dir", map[string]string{"HOME": home, "CLAUDE_CONFIG_DIR": configDir}, filepath.Join(configDir, "settings.json")},
+		{"home", map[string]string{"HOME": home}, filepath.Join(home, ".claude", "settings.json")},
+		{"neither", map[string]string{}, ""},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			ap := applier{env: Env{Getenv: func(k string) string { return c.env[k] }}}
+			if got := ap.userClaudeSettings(); got != c.want {
+				t.Fatalf("userClaudeSettings = %q, want %q", got, c.want)
+			}
+		})
+	}
+}
+
 func TestOtelForSkipsNonLocal(t *testing.T) {
 	f := newOtelFixture(t, otelTestEndpoint, false)
 	r := f.issueRun("")

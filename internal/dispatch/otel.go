@@ -112,9 +112,14 @@ func (ap applier) getenv(key string) string {
 	return ap.env.Getenv(key)
 }
 
+// userClaudeSettings is the user settings file of Claude Code: settings.json in
+// CLAUDE_CONFIG_DIR when that is set, as Claude Code reads it, else in $HOME/.claude.
 func (ap applier) userClaudeSettings() string {
 	if ap.env.UserClaudeSettings != "" {
 		return ap.env.UserClaudeSettings
+	}
+	if dir := ap.getenv("CLAUDE_CONFIG_DIR"); dir != "" {
+		return filepath.Join(dir, "settings.json")
 	}
 	home := ap.getenv("HOME")
 	if home == "" {

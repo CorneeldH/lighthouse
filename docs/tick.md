@@ -1165,11 +1165,13 @@ Per start:
   per-signaal-endpoints krijgen hun `/v1/logs`, `/v1/metrics` en `/v1/traces`, want OTel gebruikt
   die variabelen zoals ze zijn. `OTEL_LOG_TOOL_DETAILS=1` staat aan.
 - `OTEL_RESOURCE_ATTRIBUTES` is de eigen waarde van de gebruiker (uit de `env` van
-  `~/.claude/settings.json`, anders uit de procesomgeving) aangevuld met `lighthouse.issue` (alleen
+  `settings.json` in `CLAUDE_CONFIG_DIR`, of `~/.claude/settings.json` zonder die variabele, anders
+  uit de procesomgeving) aangevuld met `lighthouse.issue` (alleen
   boven 0), `lighthouse.repo`, `lighthouse.run_id`, `lighthouse.chain_part` (uit het eerste woord
   van de prompt; weggelaten als het onbekend is) en `lighthouse.lane` (`native`, `standard` of
   `scheduled`). Bij een dubbele sleutel wint die van lighthouse. Ook een onderzoek-run krijgt dit,
-  met lane `standard`.
+  met lane `standard`. Bekende grens: een `OTEL_RESOURCE_ATTRIBUTES` in `.claude/settings.local.json`
+  wordt niet samengevoegd; de waarde uit `--settings` wint.
 - Een fout bij het voorbereiden is één logregel: de run start zonder OTel. Telemetrie houdt een
   start nooit tegen.
 
