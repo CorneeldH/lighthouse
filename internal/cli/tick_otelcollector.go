@@ -4,6 +4,7 @@ import (
 	"io"
 
 	"github.com/CorneeldH/lighthouse/internal/config"
+	"github.com/CorneeldH/lighthouse/internal/hostconfig"
 	"github.com/CorneeldH/lighthouse/internal/otelcollector"
 )
 
@@ -17,4 +18,19 @@ func warnOtelCollector(env tickEnv, errOut io.Writer) {
 		return
 	}
 	config.WarnOtelCollector(env.HostToml, errOut, probeCollector)
+}
+
+// runOtelEndpoint is the OTLP/HTTP endpoint a started run exports to (#823): the local
+// collector's receiver when [otel_collector] is enabled, and only for the local workplace; a
+// kenn-forge target may refuse a carrier with an unknown env key. A load error gives "": the
+// table never stops a tick.
+func runOtelEndpoint(cfg hostconfig.Dispatch, hostToml string) string {
+	if cfg.Workplace != hostconfig.WorkplaceLocal {
+		return ""
+	}
+	oc, err := hostconfig.LoadOtelCollector(hostToml)
+	if err != nil || !oc.Enabled {
+		return ""
+	}
+	return "http://" + otelcollector.Defaults(otelcollector.Options{}).ReceiverHTTP
 }

@@ -100,6 +100,8 @@ func (ap applier) startScheduled(ctx context.Context, a Action, res *Result) err
 		// workplace, where the check after the run does not look.
 		MCPConfig: "",
 	}
+	spec.SettingsFile, spec.Traceparent = ap.otelLaunch(ctx, otelRun{RunID: run.ID, Session: session, Repo: a.Repo,
+		Prompt: a.Prompt, Scheduled: true})
 	s, err := w.Spawn(ctx, ws, spec)
 	switch {
 	case errors.Is(err, workplace.ErrNotAccepted):
