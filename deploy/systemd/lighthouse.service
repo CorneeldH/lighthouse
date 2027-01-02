@@ -33,6 +33,11 @@
 # makes a temporary file (ProtectSystem=strict leaves the shared /tmp read-only) and calls
 # `lighthouse`, which lives in ~/.local/bin, not on the default PATH of a user service.
 #
+# Why ~/.claude stays read-only: the backlog judgment that serve starts (#439) runs `claude -p`,
+# which may need to write its credentials and state in ~/.claude and ~/.claude.json. This unit
+# does not open them under ProtectHome=read-only, as serve listens on the network; making them
+# writable for the judge is left to the operator (docs/install.md).
+#
 # Install (details in docs/install.md): first download the release binary into ~/.local/bin/lighthouse
 # (it carries the web UI), then fetch this unit for the same tag:
 #   mkdir -p ~/.config/systemd/user
