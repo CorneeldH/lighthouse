@@ -52,7 +52,7 @@ Wat *Request Info* en *Obsolete* precies doen, beschrijven de bronnen niet; dat 
 | 1. Gebruik alleen de beste modellen | Hij bedoelt het ontwerp; "the implementation can go to any model you trust" | Ontwerp, spec en plan in een sessie met de mens; uitvoering op een lane naar keuze van de gebruiker, Codex reviewt ([Yegge-onderzoek van 19 december](2026-12-19-yegge-lessen.md), rij *Rollen per model*) | `al goed` | Het voorlopige "Deels" wordt `al goed`: zijn advies gaat over het ontwerp, en daar zit lighthouse al op het sterkste model plus de mens. |
 | 2. Bouw de Yes-No Machine eerst | De console vóór de rest | De motor (tick, Vraag, antwoord uit de UI) bestaat al | `later` | Geen nieuwe bouw vóór de rest; wel een reden om de Inbox-stappen uit *Vervolg* voorrang te geven. |
 | 3. Een verse, vijandige agent leest alles voordat het naar een mens gaat | Adversariële controle op elke vraag | Review op spec, plan en PR; op de Vraag alleen een vormcontrole (`docs/ask.md:19-20`) | `later` | Het voorlopige "Overnemen verkennen" wordt `later`: eerst meten hoe vaak een Vraag fout is (vraag 5). Zonder die meting is de kost niet te wegen. |
-| 4. Laat geen bureaucratie groeien | Minder regels, minder machinerie | Regels groeien; er is geen vaste snoeistap ([Yegge-onderzoek van 19 december](2026-12-19-yegge-lessen.md), *Regels snoeien*) | `overnemen` → #? | Hetzelfde voorstel als punt 1 van *Vervolg* in dat onderzoek; het is nog niet als issue aangemaakt. |
+| 4. Laat geen bureaucratie groeien | Minder regels, minder machinerie | Regels groeien; er is geen vaste snoeistap ([Yegge-onderzoek van 19 december](2026-12-19-yegge-lessen.md), *Regels snoeien*) | `overnemen` → #1379 | Hetzelfde voorstel als punt 1 van *Vervolg* in dat onderzoek; het is nog niet als issue aangemaakt. |
 | 5. Alle pushes naar main door één deur | Eén weg naar main | Alles gaat via een PR; de tick merget | `al goed` | Bevestiging. |
 | 6. Duurzame werkregistratie, wegwerpsessies | Werk overleeft de sessie | Issue, spec en plan op de forge; handoffs | `al goed` | Bevestiging. |
 | 7. *Seats* met een eigen *lane*, en zorg voor het welzijn van het model | Personages per vakgebied | Splitsing per repo en area | `bewust anders` | Personages niet; de redenen voor de splitsing staan bij vraag 7. |
@@ -70,7 +70,7 @@ Wat *Request Info* en *Obsolete* precies doen, beschrijven de bronnen niet; dat 
 
 **Terug naar de spec.** Het antwoord is een comment op het issue, zoals nu. De controller hervat de sessie die de Vraag stelde met dat antwoord (`docs/ask.md:3-5`). Die sessie verwerkt het in de spec, die als versieketen van comments op het issue staat ([AGENTS.md](../../../AGENTS.md), *Planning documents*). Er is geen nieuw kanaal nodig.
 
-**Oordeel:** `overnemen` → #?: een beeld bij een 🤖 Vraag, gepubliceerd op `lighthouse-evidence` en getoond in de Inbox.
+**Oordeel:** `overnemen` → #1375: een beeld bij een 🤖 Vraag, gepubliceerd op `lighthouse-evidence` en getoond in de Inbox.
 
 ### 2. Kleine brokken
 
@@ -82,7 +82,7 @@ Wat *Request Info* en *Obsolete* precies doen, beschrijven de bronnen niet; dat 
 
 **Honderden vragen voorkomen.** Drie remmen bestaan al: hooguit vier vragen per comment, één open Vraag per issue in de Inbox, en `[question_rights]`. De vierde, een aandachtsbudget voor de rem van de tick, is voorgesteld in het [Yegge-onderzoek van 19 december](2026-12-19-yegge-lessen.md) (*Tempo en aandacht als rem*). Yegge's eigen 207 open verzoeken laten zien dat kleine brokken zonder zo'n rem gaan stapelen.
 
-**Oordeel:** `overnemen` → #?: een vaste optie *bespreken* die de Vraag openhoudt en `needs_session` zet. Daarnaast `overnemen` → #?: de Inbox toont de context van een Vraag (`what`, `where`) en markeert de aanbevolen optie, het equivalent van Yegge's `default:`.
+**Oordeel:** `overnemen` → #1378: een vaste optie *bespreken* die de Vraag openhoudt en `needs_session` zet. Daarnaast `overnemen` → #1374: de Inbox toont de context van een Vraag (`what`, `where`) en markeert de aanbevolen optie, het equivalent van Yegge's `default:`.
 
 ### 3. Judging
 
@@ -90,7 +90,7 @@ Wat *Request Info* en *Obsolete* precies doen, beschrijven de bronnen niet; dat 
 
 **Antwoord.** Ja, het kan: een Vraag met de UI-rij als beeld (voor en na), *waar let je op* en *wat is nog fout*, en als opties goedkeuren of teruggeven. Het antwoord is dan een gewoon antwoord op een 🤖 Vraag. Twee voorwaarden: het beeld uit vraag 1, en een plek in de keten waar de tick op het oordeel wacht in plaats van zelf te mergen. Dat laatste is een beslispunt in de zin van [#417](https://github.com/CorneeldH/lighthouse/issues/417): een vaste vraag, vaste antwoorden en een instelbare beslisser, hier de mens.
 
-**Oordeel:** `overnemen` → #?: een visueel oordeel over een PR in de Inbox, op het contract van #417.
+**Oordeel:** `overnemen` → #1376: een visueel oordeel over een PR in de Inbox, op het contract van #417.
 
 ### 4. Visualisaties per item
 
@@ -134,7 +134,7 @@ Eén haak: op een handen-Vraag leest de tick de kale optietekst (`gedaan`, `geef
 
 **En *composing*?** Een nieuw issue vanuit de UI past niet in de vier acties. Dat vraagt een nieuw besluit. **Voorstel**, geen wijziging van `server/N3` in deze notitie: een vijfde schrijfactie *een issue aanmaken*, met als CLI-tegenhanger `lighthouse forge issue create`, op dezelfde functies zoals `server/N3` dat voor de andere vier eist. Een sessie starten vanuit de UI blijft erbuiten: dat is een No-Go van [milestone 41](https://github.com/CorneeldH/lighthouse/milestone/41).
 
-**Oordeel:** `overnemen` → #?: een keuze plus optionele toelichting in één antwoord. *Composing* vanuit de UI is `later`.
+**Oordeel:** `overnemen` → #1377: een keuze plus optionele toelichting in één antwoord. *Composing* vanuit de UI is `later`.
 
 ## Schetsen
 
@@ -182,12 +182,12 @@ flowchart TD
 
 Per oordeel *overnemen* een vervolgissue. Ze staan niet op Controller: Corneel kiest na het lezen van deze notitie wat er gebouwd wordt.
 
-1. De Inbox toont de context van een 🤖 Vraag (`what`, `where`) en markeert de aanbevolen optie (vraag 2; *judging*) → #?
-2. Een beeld bij een 🤖 Vraag, gepubliceerd op `lighthouse-evidence` en getoond in de Inbox, met de vaste set van drie vormen (vraag 1 en 4) → #?
-3. Een visueel oordeel over een PR in de Inbox: de UI-rij voor en na, met goedkeuren of teruggeven, op het contract van #417 (vraag 3) → #?
-4. Een keuze plus optionele toelichting in één antwoord op een 🤖 Vraag (vraag 6) → #?
-5. Een vaste optie *bespreken in een sessie* die de Vraag openhoudt en `needs_session` zet (vraag 2) → #?
-6. Een vaste snoeironde voor regels, hooks en instructies, met een beslisissue per ronde (advies 4; punt 1 van *Vervolg* in het [Yegge-onderzoek van 19 december](2026-12-19-yegge-lessen.md)) → #?
+1. De Inbox toont de context van een 🤖 Vraag (`what`, `where`) en markeert de aanbevolen optie (vraag 2; *judging*) → #1374
+2. Een beeld bij een 🤖 Vraag, gepubliceerd op `lighthouse-evidence` en getoond in de Inbox, met de vaste set van drie vormen (vraag 1 en 4) → #1375
+3. Een visueel oordeel over een PR in de Inbox: de UI-rij voor en na, met goedkeuren of teruggeven, op het contract van #417 (vraag 3) → #1376
+4. Een keuze plus optionele toelichting in één antwoord op een 🤖 Vraag (vraag 6) → #1377
+5. Een vaste optie *bespreken in een sessie* die de Vraag openhoudt en `needs_session` zet (vraag 2) → #1378
+6. Een vaste snoeironde voor regels, hooks en instructies, met een beslisissue per ronde (advies 4; punt 1 van *Vervolg* in het [Yegge-onderzoek van 19 december](2026-12-19-yegge-lessen.md)) → #1379
 
 Geen issue, met reden:
 
