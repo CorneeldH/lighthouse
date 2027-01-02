@@ -58,7 +58,7 @@ jobs:
   changelog:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -68,6 +68,20 @@ jobs:
         with:
           go-version-file: go.mod
           cache: false
+      # Same install as lighthouse-vuln-scan.yml; TestChangelogJobOSVInstallMatchesPin keeps the pin equal.
+      - name: install osv-scanner
+        if: startsWith(github.event.pull_request.head.ref, 'dependabot/')
+        env:
+          VERSION: 2.7.1
+          SHA256: fb7dab19a8bd9bbe5c3189f09d4b7ee1820c9553a23bac202648a56efd2f6ee8
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/osv-scanner"
+          binary="$RUNNER_TEMP/osv-scanner/osv-scanner"
+          curl -sSfL -o "$binary" "https://github.com/google/osv-scanner/releases/download/v${VERSION}/osv-scanner_linux_amd64"
+          echo "$SHA256  $binary" | sha256sum -c -
+          chmod +x "$binary"
+          echo "$RUNNER_TEMP/osv-scanner" >> "$GITHUB_PATH"
       - env:
           BASE: ${{ github.event.pull_request.base.sha }}
           HEAD: ${{ github.event.pull_request.head.sha }}
@@ -76,11 +90,15 @@ jobs:
           REPO: ${{ github.repository }}
           TITLE: ${{ github.event.pull_request.title }}
           AUTHOR: ${{ github.event.pull_request.user.login }}
+          DEFAULT: ${{ github.event.repository.default_branch }}
         run: |
           # A release PR only removes fragments: the one made by the release train (a branch of this
           # repo, `release-bot/*`, titled `chore(release): vX.Y.Z`) needs no new one.
           # A dependency bump is `internal` and never reaches the release notes: Dependabot's own PR
-          # (a branch of this repo, `dependabot/*`, opened by `dependabot[bot]`) needs none either.
+          # (a branch of this repo, `dependabot/*`, opened by `dependabot[bot]`) needs none, unless
+          # `lighthouse vuln-scan fixed` finds that it closes a known vulnerability: then it needs a
+          # fragment of type `security`. Only an exact `fixes: none` is green; a scan that cannot run
+          # is red and starts with `COULD NOT CHECK`.
           # The PR of a map-review run changes only what and why in the catalog: the one the dispatcher
           # opens (a branch of this repo, `scheduled/map-review-*`, titled
           # `chore: geplande run map-review (<slot>)`) needs none; see docs/tick.md, *Job `map-review`*.
@@ -94,7 +112,14 @@ jobs:
               ;;
             dependabot/*)
               if [ "$HEAD_REPO" = "$REPO" ] && [ "$AUTHOR" = 'dependabot[bot]' ]; then
-                echo "changelog: Dependabot PR, no new fragment needed"; exit 0
+                out=$(go run ./cmd/lighthouse vuln-scan fixed "$BASE" "$HEAD" --accept-ref "origin/$DEFAULT") || { echo "COULD NOT CHECK: vuln-scan fixed failed" >&2; exit 1; }
+                if [ "$out" = "fixes: none" ]; then
+                  echo "changelog: Dependabot PR fixes no known vulnerability, no new fragment needed"; exit 0
+                fi
+                printf '%s\n' "$out" | grep -q '^fixes: ' || { echo "COULD NOT CHECK: unexpected vuln-scan fixed output" >&2; exit 1; }
+                printf '%s\n' "$out" >&2
+                echo "changelog: this Dependabot PR fixes a known vulnerability: add a changelog.d fragment with type: security" >&2
+                go run ./ci/changelog check --base "$BASE" --head "$HEAD" --require-type security; exit $?
               fi
               ;;
             settings/serve-*)

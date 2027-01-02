@@ -25,11 +25,41 @@ func changelogScript(t *testing.T) string {
 // and fails, as the real check does for a PR without a fragment.
 func runChangelogScript(t *testing.T, headRef, headRepo, author, title string) (string, error) {
 	t.Helper()
+	return runChangelogScriptFixed(t, headRef, headRepo, author, title, fixesNone, false)
+}
+
+const (
+	fixesNone      = "fixes: none"
+	fixesOne       = "fixes: GHSA-xxxx-yyyy-zzzz example.com/pkg go.mod"
+	dependabotRef  = "dependabot/go_modules/all-6cd76de7e0"
+	dependabotBot  = "dependabot[bot]"
+	changelogRepo  = "CorneeldH/lighthouse"
+	fragmentRan    = "FRAGMENT CHECK RAN"
+	couldNotCheck  = "COULD NOT CHECK"
+	dependabotBump = "chore(deps): bump the all group with 3 updates"
+)
+
+// runChangelogScriptFixed is runChangelogScript with the stub for `vuln-scan fixed`: it prints fixed,
+// or fails when fail is set. The stub of `ci/changelog check` prints a marker with its arguments.
+func runChangelogScriptFixed(t *testing.T, headRef, headRepo, author, title, fixed string, fail bool) (string, error) {
+	t.Helper()
 	bash, err := exec.LookPath("bash")
 	if err != nil {
 		t.Skip("bash not found")
 	}
-	script := "go() { echo 'FRAGMENT CHECK RAN'; exit 1; }\n" + changelogScript(t)
+	script := `go() {
+  case "$*" in
+    *"vuln-scan fixed"*) [ -z "$FIXED_FAIL" ] || return 1; printf '%s\n' "$FIXED_OUT"; return 0;;
+    *"--require-type security"*) echo 'FRAGMENT CHECK RAN require security'; exit 1;;
+    *) echo 'FRAGMENT CHECK RAN'; exit 1;;
+  esac
+}
+DEFAULT=main
+` + changelogScript(t)
+	failEnv := ""
+	if fail {
+		failEnv = "1"
+	}
 	cmd := exec.Command(bash, "-c", script)
 	// Later entries win over the same name in os.Environ().
 	cmd.Env = append(os.Environ(),
@@ -39,6 +69,8 @@ func runChangelogScript(t *testing.T, headRef, headRepo, author, title string) (
 		"REPO=CorneeldH/lighthouse",
 		"AUTHOR="+author,
 		"TITLE="+title,
+		"FIXED_OUT="+fixed,
+		"FIXED_FAIL="+failEnv,
 	)
 	out, err := cmd.CombinedOutput()
 	return string(out), err
@@ -51,10 +83,9 @@ func TestCIChangelogExemptsOnlyDependabotsOwnPR(t *testing.T) {
 	assertContains(t, "changelog", ciJob(t, "changelog"),
 		"AUTHOR: ${{ github.event.pull_request.user.login }}")
 
-	const bump = "chore(deps): bump the all group with 3 updates"
-	out, err := runChangelogScript(t, "dependabot/go_modules/all-6cd76de7e0",
-		"CorneeldH/lighthouse", "dependabot[bot]", bump)
-	if err != nil || strings.TrimSpace(out) != "changelog: Dependabot PR, no new fragment needed" {
+	const bump = dependabotBump
+	out, err := runChangelogScript(t, dependabotRef, changelogRepo, dependabotBot, bump)
+	if err != nil || strings.TrimSpace(out) != "changelog: Dependabot PR fixes no known vulnerability, no new fragment needed" {
 		t.Errorf("Dependabot's own PR: err %v, output %q; want exit 0 and the one-line notice", err, out)
 	}
 
@@ -70,6 +101,29 @@ func TestCIChangelogExemptsOnlyDependabotsOwnPR(t *testing.T) {
 		out, err := runChangelogScript(t, c.headRef, c.headRepo, c.author, bump)
 		if err == nil || !strings.Contains(out, "FRAGMENT CHECK RAN") {
 			t.Errorf("%s: err %v, output %q; want the fragment check to run and fail", c.name, err, out)
+		}
+	}
+}
+
+// A production change that fails this test: the Dependabot branch turns green on anything but an exact
+// `fixes: none` (a failed scan, empty or odd output), or a PR that fixes a vulnerability stops
+// requiring a fragment of type security.
+func TestCIChangelogDependabotFixesNeedSecurityFragment(t *testing.T) {
+	cases := []struct {
+		name, fixed string
+		fail        bool
+		want        string
+	}{
+		{"scan failed", "", true, couldNotCheck},
+		{"empty output", "", false, couldNotCheck},
+		{"unexpected output", "all fine", false, couldNotCheck},
+		{"none with a tail is no green", fixesNone + " extra", false, fragmentRan + " require security"},
+		{"a fix", fixesOne, false, fragmentRan + " require security"},
+	}
+	for _, c := range cases {
+		out, err := runChangelogScriptFixed(t, dependabotRef, changelogRepo, dependabotBot, dependabotBump, c.fixed, c.fail)
+		if err == nil || !strings.Contains(out, c.want) {
+			t.Errorf("%s: err %v, output %q; want a red check containing %q", c.name, err, out, c.want)
 		}
 	}
 }

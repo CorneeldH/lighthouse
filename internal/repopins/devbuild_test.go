@@ -26,7 +26,7 @@ func TestDevBuildSkipsInternalOnly(t *testing.T) {
 	decide := jobOf(t, "dev-build.yml", "decide")
 	run := strings.Join(runBlocks(decide), "\n")
 	mustContain(t, "decide run", run, "git diff-tree", "--diff-filter=A", "changelog"+".d/", "go run ./ci/changelog released", "go run ./ci/changelog next --kind dev")
-	mustMatch(t, "decide run", run, `\(added\|changed\|fixed\|removed\)`)
+	mustMatch(t, "decide run", run, `\(security\|added\|changed\|fixed\|removed\)`)
 	mustNotContain(t, "decide run", run, "internal")
 	mustMatch(t, "decide job", decide, `^      tag: \$\{\{ steps\.decide\.outputs\.tag \}\}\s*$`)
 	if regexp.MustCompile(`contents: write|persist-credentials: true`).MatchString(decide) {

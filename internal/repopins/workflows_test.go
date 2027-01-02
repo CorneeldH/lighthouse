@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/CorneeldH/lighthouse/internal/secretscan"
+	"github.com/CorneeldH/lighthouse/internal/vulnscan"
 )
 
 // gateGoFlags returns the flags of the Go part of [test_gate] command in lighthouse.toml
@@ -714,9 +715,11 @@ func TestCIChangelogJobRunsOnEveryPR(t *testing.T) {
 	if strings.Contains(job, "needs:") || strings.Contains(job, "needs.changes") {
 		t.Error("changelog depends on another job")
 	}
+	// The osv-scanner install step runs only for a Dependabot branch; no other step is conditional.
 	ifs := regexp.MustCompile(`(?m)^\s+if: .*$`).FindAllString(job, -1)
-	if len(ifs) != 1 || ifs[0] != "    if: github.event_name == 'pull_request'" {
-		t.Errorf("changelog conditions = %q, want only the pull_request one", ifs)
+	want := []string{"    if: github.event_name == 'pull_request'", "        if: startsWith(github.event.pull_request.head.ref, 'dependabot/')"}
+	if !slices.Equal(ifs, want) {
+		t.Errorf("changelog conditions = %q, want %q", ifs, want)
 	}
 	assertContains(t, "changelog", job, "runs-on: ubuntu-latest", "fetch-depth: 0",
 		`go run ./ci/changelog check --base "$BASE" --head "$HEAD"`)
@@ -798,6 +801,27 @@ func TestGitleaksPinMatchesCI(t *testing.T) {
 			t.Errorf("ci.yml installs gitleaks %s, secretscan.GitleaksVersion pins %s", m[1], secretscan.GitleaksVersion)
 		}
 	}
+}
+
+const osvInstallStep = `(?s)- name: install osv-scanner\n(?:[^\n]*\n)*?\s+VERSION: (\S+)\n\s+SHA256: ([0-9a-f]{64})\n`
+
+// The changelog job of ci.yml installs osv-scanner for `vuln-scan fixed`, only for a Dependabot branch. A
+// production change that fails this test: the VERSION or SHA256 of that step drifts from the pin in
+// internal/vulnscan or from lighthouse-vuln-scan.yml, or the step runs on every PR.
+func TestChangelogJobOSVInstallMatchesPin(t *testing.T) {
+	job := ciJob(t, "changelog")
+	m := regexp.MustCompile(osvInstallStep).FindStringSubmatch(job)
+	if m == nil {
+		t.Fatal("no `install osv-scanner` step with VERSION and SHA256 in job changelog of ci.yml")
+	}
+	if m[1] != vulnscan.OSVScannerVersion {
+		t.Errorf("ci.yml changelog installs osv-scanner %s, vulnscan.OSVScannerVersion pins %s", m[1], vulnscan.OSVScannerVersion)
+	}
+	scan := regexp.MustCompile(osvInstallStep).FindStringSubmatch(read(t, ".github", "workflows", "lighthouse-vuln-scan.yml"))
+	if scan == nil || scan[1] != m[1] || scan[2] != m[2] {
+		t.Errorf("osv-scanner install of ci.yml (%v) differs from lighthouse-vuln-scan.yml (%v)", m[1:], scan)
+	}
+	assertContains(t, "job changelog", job, "if: startsWith(github.event.pull_request.head.ref, 'dependabot/')")
 }
 
 // A production change that fails this test: windows-measure.yml gets another job than hooks, tests-platform and
