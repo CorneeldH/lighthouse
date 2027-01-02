@@ -14,6 +14,7 @@ packages:
   - internal/labels
   - internal/localinstall
   - internal/manifest
+  - internal/otelenv
   - internal/packs
   - internal/projectconfig
   - internal/reconcile
@@ -41,6 +42,7 @@ skills:
 | [internal/labels](../../internal/labels) | Package labels creates the labels of the taxonomy file on the forge (GitHub or GitLab), or prints the commands that would. |
 | [internal/localinstall](../../internal/localinstall) | Package localinstall knows the files of a local install (`lighthouse init --local`, #1065): lighthouse keeps git status clean there, so it writes the hook registrations and the instruction blocks to the files Claude Code reads but git does not track. |
 | [internal/manifest](../../internal/manifest) | Package manifest reads and writes .lighthouse/manifest.toml, the source of truth for what `lighthouse init` installed (spec, Versiemarker en manifest). |
+| [internal/otelenv](../../internal/otelenv) | Package otelenv holds the pure logic of the OTel block that init writes: the environment of the user settings, the one every contributor of a repo shares, and the merge of the user's own resource attributes. |
 | [internal/packs](../../internal/packs) | Package packs turns a package directory into units: the files, the managed block in AGENTS.md and the hook registrations that `lighthouse init` installs. |
 | [internal/projectconfig](../../internal/projectconfig) | Package projectconfig fills in lighthouse.toml without rewriting it (spec, init punt 2). |
 | [internal/reconcile](../../internal/reconcile) | Package reconcile decides, per unit, what `lighthouse init` does with it: compare the desired content (the package), the current content (the repo) and the hash recorded in the manifest. |
