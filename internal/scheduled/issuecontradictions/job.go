@@ -1,14 +1,17 @@
 // Package issuecontradictions is the scheduled job issue-contradictions: a weekly, unattended
 // model run that reads the open issues and reports the contradictions between them that the
 // fixed rules of package contradiction cannot see, in one decision issue. It reports only: no
-// write call reaches a controlled issue. This file holds the registration, the gate and the
-// launch.
+// write call reaches a controlled issue. This file holds the registration, the gate, the
+// launch, the staging of the corpus and the cleanup after the session.
 package issuecontradictions
 
 import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
 	"slices"
 	"time"
 
@@ -16,17 +19,11 @@ import (
 	"github.com/CorneeldH/lighthouse/internal/repoconfig"
 	"github.com/CorneeldH/lighthouse/internal/runs"
 	"github.com/CorneeldH/lighthouse/internal/scheduled"
+	"github.com/CorneeldH/lighthouse/internal/scheduled/safefs"
 )
 
 // Name is the job name a [[schedule]] block names in `job`.
 const Name = "issue-contradictions"
-
-const (
-	// corpusPath is where Stage writes the open issues for the agent.
-	corpusPath = ".lighthouse/run/issue-contradictions-corpus.json"
-	// resultPath is the one file the agent writes.
-	resultPath = "issue-contradictions-result.json"
-)
 
 func init() { scheduled.Register(New()) }
 
@@ -143,20 +140,60 @@ const instructions = "You are running unattended from a schedule. There is no hu
 	"Do NOT create a git commit and do NOT push: the controller checks the result and publishes it itself.\n" +
 	"A file anywhere else, or a symlink, fails the run.\n"
 
-// Stage implements scheduled.Job. Not built yet: the run fails before the agent starts.
-func (j *Job) Stage(context.Context, scheduled.Env, scheduled.Verdict) error {
+// Stage implements scheduled.Job: it writes the corpus of the open issues into the staging
+// directory of the workplace.
+func (j *Job) Stage(ctx context.Context, env scheduled.Env, _ scheduled.Verdict) error {
 	if !j.bound {
 		return errUnbound
 	}
-	return errNotYet
+	b, _, err := buildCorpus(ctx, env.Forge, env.Repo.Labels)
+	if err != nil {
+		return err
+	}
+	// Look before creating: MkdirAll would follow a symlink among the existing parents.
+	for _, rel := range []string{".lighthouse", stagingDir} {
+		_, err := safefs.Stat(env.Dir, rel)
+		if errors.Is(err, fs.ErrNotExist) {
+			if err := os.Mkdir(filepath.Join(env.Dir, filepath.FromSlash(rel)), 0o755); err != nil {
+				return safefs.FileErr(rel, err)
+			}
+		} else if err != nil {
+			return err
+		}
+	}
+	return safefs.WriteFresh(filepath.Join(env.Dir, filepath.FromSlash(corpusPath)), corpusPath, b)
 }
 
-// Cleanup implements scheduled.Job. Not built yet.
-func (j *Job) Cleanup(context.Context, scheduled.Env, string) error {
+// Cleanup implements scheduled.Job: it removes the corpus, and fails the run when git status
+// does not show a non-blank result file (Postcheck would else skip Check and end the run done,
+// and the next Gate would skip the same issues unscanned). A missing result is fine only when
+// the open decision issue already carries the run id of this run: an earlier Postcheck of the
+// run published and removed it.
+func (j *Job) Cleanup(ctx context.Context, env scheduled.Env, dir string) error {
 	if !j.bound {
 		return errUnbound
 	}
-	return errNotYet
+	if err := safefs.UnlinkSymlinks(dir, stagingDir); err != nil {
+		return err
+	}
+	if err := os.Remove(filepath.Join(dir, filepath.FromSlash(corpusPath))); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return safefs.FileErr(corpusPath, err)
+	}
+	// Leave what Stage made no trace; a directory the repo tracks is not empty and stays.
+	_ = os.Remove(filepath.Join(dir, filepath.FromSlash(stagingDir)))
+	_ = os.Remove(filepath.Join(dir, ".lighthouse"))
+	missing := resultShown(ctx, env, dir)
+	if missing == nil {
+		return nil
+	}
+	published, err := publishedBy(ctx, env, runID(env))
+	if err != nil {
+		return fmt.Errorf("%w; the decision issue could not be read: %w", missing, err)
+	}
+	if published {
+		return nil
+	}
+	return missing
 }
 
 // Allowed implements scheduled.Job: the run may write the result file and nothing else.

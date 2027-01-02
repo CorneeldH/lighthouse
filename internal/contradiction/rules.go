@@ -74,6 +74,16 @@ var rules = []struct {
 	{keyWaitCycle, ruleWaitCycle},
 }
 
+// RuleKeys are the keys of the fixed rules, in report order. The model job issue-contradictions
+// lists them as the contradictions it must not report again.
+func RuleKeys() []string {
+	keys := make([]string, len(rules))
+	for i, r := range rules {
+		keys[i] = r.key
+	}
+	return keys
+}
+
 func removeWait(is Issue, c ctx) string {
 	return fmt.Sprintf("lighthouse forge issue edit %d --remove-label %s", is.Number, c.labels.BlockedIssue)
 }

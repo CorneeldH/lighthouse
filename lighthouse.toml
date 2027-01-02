@@ -214,6 +214,13 @@ cron = "0 6 1 1,4,7,10 *"
 [schedule.params]
 labels = ["2-area:core"]
 
+# Geplande run (docs/tick.md, *Tegenspraken*): wekelijks; een model leest de open issues en meldt
+# tegenspraken die de vaste regels niet zien, in één beslisissue. Alleen melden.
+[[schedule]]
+name = "issue-contradictions"
+job  = "issue-contradictions"
+cron = "0 7 * * 1"
+
 # Geplande run (docs/tick.md, *Job `coconut-audit`*): kwartaalaudit op onderdelen die niets vangen, één beslisissue.
 [[schedule]]
 name = "coconut-audit"
