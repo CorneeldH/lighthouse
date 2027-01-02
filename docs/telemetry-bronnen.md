@@ -41,7 +41,10 @@ bevroren.
 
 De parser markeert per bericht bij welke skill het hoort. Daarvoor kreeg hij drie velden:
 `Message.Skill`, `Message.Agent` en `Entry.Prompt`. Reden: alleen het transcript toont waar een skill
-begint en waar de volgende vraag van de gebruiker komt. Bewaard worden namen, nooit tekst.
+begint en waar de volgende vraag van de gebruiker komt. Bewaard worden namen, nooit tekst. Een
+skilltekst telt daarom alleen als de regel een metaregel is (`isMeta`), het tekstblok met
+`Base directory for this skill:` begint en de naam alleen uit letters, cijfers, `.`, `_`, `:` en `-`
+bestaat. Een regel die die woorden alleen aanhaalt, opent geen venster.
 
 Het venster is vlak, zonder stapel. Het opent waar de tekst van een skill geladen wordt en sluit bij
 de volgende skill of bij de volgende echte prompt. Een toolresultaat, een metaregel (`isMeta`) en een
@@ -59,10 +62,17 @@ beheert; de sommen per skill kunnen dan afwijken van `usage`. OTel en agentsview
 een rest-rij van hen zou dezelfde tokens dubbel tellen. Een Codex- of OpenCode-sessie heeft daarom
 geen verdeling, net als een sessie van vóór deze meting die niet opnieuw gelezen is. De audit
 [`lighthouse coconut-audit`](architecture/product.md) telt ze als gat met de reden
-`no transcript read`.
+`no split per skill recorded`.
+
+`--since-last`, dat de SessionStart-hook en de tick gebruiken, slaat ongewijzigde transcripts over,
+dus oude sessies vullen zich niet vanzelf. Eén `lighthouse telemetry collect` zonder `--since-last`,
+per repo, vult de Claude Code-historie waarvan het transcript nog op de machine staat.
 
 Grens: de vaste last van skilltekst die elke beurt opnieuw wordt meegestuurd, is niet over de skills
 verdeeld. Die tokens tellen bij het venster van het bericht waarin ze staan.
+
+Grens: een subagentbestand zonder leesbare tijdstempel is niet aan een venster te koppelen. Zijn
+tokens tellen bij de rest, zonder aparte melding.
 
 ## Stap 2: vergelijking (#1086)
 

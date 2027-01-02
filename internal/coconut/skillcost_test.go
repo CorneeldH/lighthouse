@@ -42,7 +42,7 @@ func TestAssessSkillCostMeasured(t *testing.T) {
 	}
 	wantSkillCost(t, "start-issue", p.SkillCost, 100, usd(1), "reported")
 	q := part(t, rep, "skill:fix-pr")
-	if got := unmeasured(t, q.Cost); got != "no tokens per skill are recorded" || q.SkillCost != nil {
+	if got := unmeasured(t, q.Cost); got != "no usage of this skill recorded in the period" || q.SkillCost != nil {
 		t.Errorf("fix-pr without rows: %q %+v", got, q.SkillCost)
 	}
 	wantSkillCost(t, "other skills", rep.OtherSkills, 12, usd(3), "estimate")
@@ -55,6 +55,9 @@ func TestAssessSkillCostMeasured(t *testing.T) {
 func wantSkillCost(t *testing.T, what string, got *coconut.SkillCostMeasure, tokens int64, cost *float64, kind string) {
 	t.Helper()
 	want := coconut.SkillCostMeasure{Tokens: tokens, CostUSD: cost, CostKind: kind}
+	if cost == nil {
+		want.Unmeasured = "no price for a part of these tokens"
+	}
 	if !reflect.DeepEqual(got, &want) {
 		b, _ := json.Marshal(got)
 		t.Errorf("%s: %s, want %d tokens, cost %v %q", what, b, tokens, cost != nil, kind)
@@ -63,9 +66,9 @@ func wantSkillCost(t *testing.T, what string, got *coconut.SkillCostMeasure, tok
 
 // Class: report assembly. At risk: sessions without a split reading as zero.
 func TestAssessSkillCostGapsReported(t *testing.T) {
-	in := coconut.Inputs{Level: skillLevel(), SkillCostGaps: 3, SkillCostGapReason: "no transcript read"}
+	in := coconut.Inputs{Level: skillLevel(), SkillCostGaps: 3, SkillCostGapReason: "no split per skill recorded"}
 	rep := coconut.Assess(in, time.Time{}, now)
-	if rep.SkillCostGaps.Sessions != 3 || rep.SkillCostGaps.Reason != "no transcript read" {
+	if rep.SkillCostGaps.Sessions != 3 || rep.SkillCostGaps.Reason != "no split per skill recorded" {
 		t.Errorf("gaps %+v", rep.SkillCostGaps)
 	}
 	if rep.NoSkill != nil || rep.OtherSkills != nil {
@@ -75,7 +78,7 @@ func TestAssessSkillCostGapsReported(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := `"skill_cost_gaps":{"sessions":3,"reason":"no transcript read"}`; !strings.Contains(string(b), want) {
+	if want := `"skill_cost_gaps":{"sessions":3,"reason":"no split per skill recorded"}`; !strings.Contains(string(b), want) {
 		t.Errorf("no %s in %s", want, b)
 	}
 }
@@ -172,7 +175,19 @@ func TestBuildSkillCostFromDatabase(t *testing.T) {
 	rep := buildSkillReport(t, root)
 	wantSkillCost(t, "start-issue", part(t, rep, skillComp).SkillCost, 20, usd(0.75), "estimate")
 	wantSkillCost(t, "no skill", rep.NoSkill, 20, nil, "")
-	if want := (coconut.SkillCostGaps{Sessions: 1, Reason: "no transcript read"}); rep.SkillCostGaps != want {
+	if want := (coconut.SkillCostGaps{Sessions: 1, Reason: "no split per skill recorded"}); rep.SkillCostGaps != want {
 		t.Errorf("gaps %+v, want %+v", rep.SkillCostGaps, want)
 	}
+}
+
+// Class: report assembly. At risk: a total or part without a price giving no reason.
+func TestAssessSkillCostUnpricedHasReason(t *testing.T) {
+	in := coconut.Inputs{Level: skillLevel(), SkillCost: map[string]coconut.SkillCost{
+		"lighthouse-start-issue": {Tokens: 1},
+		"superpowers:a":          {Tokens: 2, Cost: usd(1), CostKind: "reported"},
+		"superpowers:b":          {Tokens: 3},
+	}}
+	rep := coconut.Assess(in, time.Time{}, now)
+	wantSkillCost(t, "start-issue", part(t, rep, "skill:start-issue").SkillCost, 1, nil, "")
+	wantSkillCost(t, "other skills", rep.OtherSkills, 5, nil, "")
 }

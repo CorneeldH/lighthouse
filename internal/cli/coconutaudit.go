@@ -36,6 +36,8 @@ func newCoconutAuditCommandWith(open func(context.Context, string) (forge.Forge,
 			"with a reason where that is not measured, and propose turning a part off only after a\n" +
 			"long enough measurement. It changes nothing. A missing transcript directory is no error:\n" +
 			"the skills are then not measured, with the reason.\n\n" +
+			"The tokens and cost per skill come from lighthouse.db (lighthouse telemetry collect), for\n" +
+			"this repository; sessions without a split are counted with their reason.\n\n" +
 			"Exit: 0 printed | 1 any error: a bad --since, no git repository, or an unreadable config or log |\n" +
 			"2 wrong usage (cobra).",
 		Example: "  lighthouse coconut-audit --since 2026-12-01 --json",
@@ -105,8 +107,11 @@ func writeSkillCostTotals(out io.Writer, rep coconut.Report) {
 
 // gapsText counts the sessions without a split; without a count the reason stands alone.
 func gapsText(g coconut.SkillCostGaps) string {
-	if g.Sessions == 0 {
+	switch g.Sessions {
+	case 0:
 		return g.Reason
+	case 1:
+		return fmt.Sprintf("1 session (%s)", g.Reason)
 	}
 	return fmt.Sprintf("%d sessions (%s)", g.Sessions, g.Reason)
 }

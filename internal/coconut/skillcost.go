@@ -17,7 +17,8 @@ const (
 	reasonSkillRead       = "skill usage not readable: "
 	reasonSkillUnmigrated = "skill usage database is not migrated yet"
 	reasonNoSlug          = "no [forge] repo in lighthouse.toml: skill usage is recorded per repository"
-	reasonNoTranscript    = "no transcript read"
+	reasonNoSplit         = "no split per skill recorded"
+	reasonUnpriced        = "no price for a part of these tokens"
 	// skillCostLimit is what the split per skill cannot see.
 	skillCostLimit = "the fixed cost of skill text resent every turn is not apportioned to a skill"
 )
@@ -35,11 +36,14 @@ type SkillCost struct {
 	CostKind string
 }
 
-// SkillCostMeasure is the measured tokens and cost of a skill, or of a total over skills.
+// SkillCostMeasure is the measured tokens and cost of a skill, or of a total over skills. Without
+// a cost, Unmeasured says why.
 type SkillCostMeasure struct {
 	Tokens   int64    `json:"tokens"`
 	CostUSD  *float64 `json:"cost_usd"`
 	CostKind string   `json:"cost_kind"`
+	// Unmeasured is why there is no cost.
+	Unmeasured string `json:"unmeasured,omitempty"`
 }
 
 // SkillCostGaps says what the split per skill does not cover: the sessions that could not be
@@ -57,7 +61,7 @@ func (c SkillCost) add(total *SkillCostMeasure) *SkillCostMeasure {
 	}
 	total.Tokens += c.Tokens
 	if total.CostUSD == nil || c.Cost == nil {
-		total.CostUSD, total.CostKind = nil, ""
+		total.CostUSD, total.CostKind, total.Unmeasured = nil, "", reasonUnpriced
 		return total
 	}
 	sum := *total.CostUSD + *c.Cost
@@ -69,7 +73,11 @@ func (c SkillCost) add(total *SkillCostMeasure) *SkillCostMeasure {
 }
 
 func (c SkillCost) measure() *SkillCostMeasure {
-	return &SkillCostMeasure{Tokens: c.Tokens, CostUSD: c.Cost, CostKind: c.CostKind}
+	m := &SkillCostMeasure{Tokens: c.Tokens, CostUSD: c.Cost, CostKind: c.CostKind}
+	if c.Cost == nil {
+		m.Unmeasured = reasonUnpriced
+	}
+	return m
 }
 
 // assessSkillCost puts the measured cost of each skill on its part, and the cost outside the
@@ -140,7 +148,7 @@ func readSkillCost(ctx context.Context, root string, since time.Time, in *Inputs
 		in.SkillCost[s.Skill] = SkillCost{Tokens: s.Tokens, Cost: s.CostUSD, CostKind: s.CostKind}
 	}
 	if gaps.Sessions > 0 {
-		in.SkillCostGaps, in.SkillCostGapReason = gaps.Sessions, reasonNoTranscript
+		in.SkillCostGaps, in.SkillCostGapReason = gaps.Sessions, reasonNoSplit
 	}
 }
 

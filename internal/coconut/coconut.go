@@ -130,7 +130,7 @@ const (
 	reasonGateCost     = "no run time is recorded"
 	reasonNoCount      = "no count in the log report"
 	reasonSkillCaught  = "a skill has no catch of its own"
-	reasonSkillCost    = "no tokens per skill are recorded"
+	reasonSkillCost    = "no usage of this skill recorded in the period"
 	reasonNoneJudged   = "no PR judged in the sample"
 	reasonNotSampled   = "not sampled: no sample of this section in the period"
 	reasonPartCost     = "no tokens per part are recorded"

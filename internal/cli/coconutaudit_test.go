@@ -319,7 +319,7 @@ func TestCoconutAuditShowsSkillCost(t *testing.T) {
 		"skill  skill:fix-pr  on  not measured  not measured  10  $0.50 (reported)  -\n",
 		"other skills  10  $0.25 (estimate)\n",
 		"no skill  10  not measured\n",
-		"skill cost gaps: 1 sessions (no transcript read)\n",
+		"skill cost gaps: 1 session (no split per skill recorded)\n",
 		"limit of the measurement: " + limit + "\n",
 	} {
 		if !strings.Contains(out, want) {
@@ -338,8 +338,8 @@ func TestCoconutAuditShowsSkillCost(t *testing.T) {
 	for _, want := range []string{
 		`"skill_cost":{"tokens":10,"cost_usd":0.5,"cost_kind":"reported"}`,
 		`"other_skills":{"tokens":10,"cost_usd":0.25,"cost_kind":"estimate"}`,
-		`"no_skill":{"tokens":10,"cost_usd":null,"cost_kind":""}`,
-		`"skill_cost_gaps":{"sessions":1,"reason":"no transcript read"}`,
+		`"no_skill":{"tokens":10,"cost_usd":null,"cost_kind":"","unmeasured":"no price for a part of these tokens"}`,
+		`"skill_cost_gaps":{"sessions":1,"reason":"no split per skill recorded"}`,
 		`"skill_cost_limit":"` + limit + `"`,
 	} {
 		if !strings.Contains(compact.String(), want) {
