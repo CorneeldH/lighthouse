@@ -83,6 +83,12 @@ func decide(s BranchState, now time.Time) Action {
 	if s.Released {
 		return decideReleased(s)
 	}
+	return decideUnreleased(s, now)
+}
+
+// decideUnreleased is decide for a live branch without its vX.Y.0 tag: a new rc, or the release PR
+// once the newest rc has soaked.
+func decideUnreleased(s BranchState, now time.Time) Action {
 	if s.LatestRC == "" || s.NewCommitsSinceLatestTag {
 		if s.ReleasePROpen {
 			return ActionCloseReleasePR
