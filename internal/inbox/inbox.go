@@ -267,7 +267,8 @@ func add(stack []InboxItem, blocked *int, it InboxItem, now bool) []InboxItem {
 }
 
 // checkOnReached reports whether w is a check_on wait date on or before today; the until form
-// never counts as now.
+// never counts as now. Only needs_action reads it: a fired check_on of a needs_session issue
+// comes back through the waitsweep fire, which sets needs_action.
 func checkOnReached(w *priorities.Wait, today string) bool {
 	return w != nil && w.Form == string(waitdate.FormCheckOn) && w.Date != "" && w.Date <= today
 }

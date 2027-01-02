@@ -105,7 +105,7 @@ type caseSizes struct{ action, session, actionBlocked, sessionBlocked int }
 // when a blockade keeps it off (blocked, and not an open question, which stays on Needs action).
 func caseWant(c fixtureCase) caseSizes {
 	action, session := b2i(c.Want.State == keyAction), b2i(c.Want.State == keySession)
-	if c.Want.Blocked && !(action == 1 && c.OpenQuestion) {
+	if c.Want.Blocked && (action == 0 || !c.OpenQuestion) {
 		return caseSizes{actionBlocked: action, sessionBlocked: session}
 	}
 	return caseSizes{action: action, session: session}
@@ -464,10 +464,16 @@ func TestNeedsSessionBlockedByLabelOrBlockerIsHidden(t *testing.T) {
 // block label.
 func TestOpenQuestionOnBlockedIssueStays(t *testing.T) {
 	ov := overview.Overview{Questions: []overview.Question{q(1, needDo)}}
-	got := ofOne(ov, Options{Today: today}, inMs(1, 0, "blocked_external"))
-	wantNums(t, "NeedsAction", got.NeedsAction, []int{1})
-	if !got.NeedsAction[0].Blocked || got.NeedsActionBlocked != 0 {
-		t.Errorf("item = %+v, count %d: want shown, blocked, not counted", got.NeedsAction[0], got.NeedsActionBlocked)
+	for _, label := range []string{"blocked_issue", "blocked_external"} {
+		t.Run(label, func(t *testing.T) {
+			got := ofOne(ov, Options{Today: today}, inMs(1, 0, keyAction, label))
+			if len(got.NeedsAction) != 1 || got.NeedsAction[0].Number != 1 {
+				t.Fatalf("NeedsAction = %v, want [1] once", nums(got.NeedsAction))
+			}
+			if !got.NeedsAction[0].Blocked || got.NeedsActionBlocked != 0 {
+				t.Errorf("item = %+v, count %d: want shown, blocked, not counted", got.NeedsAction[0], got.NeedsActionBlocked)
+			}
+		})
 	}
 }
 
