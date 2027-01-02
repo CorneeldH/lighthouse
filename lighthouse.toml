@@ -253,6 +253,12 @@ name = "map-review"
 job  = "map-review"
 cron = "0 4 * * 1"
 
+# Geplande run (docs/tick.md, *Job `design-metrics`*): maandelijkse meting van de ontwerpassen, zonder agent.
+[[schedule]]
+name = "design-metrics"
+job  = "design-metrics"
+cron = "0 5 1 * *"
+
 # De catalogus van lighthouse en de perspectieven die ernaar verwijzen (#867): `lighthouse map check`.
 [[map]]
 name = "catalog"
