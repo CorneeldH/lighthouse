@@ -84,6 +84,7 @@ no status of its own; it shows what the tick, triage and the board decide. The p
 - **Levels and Steer.** `/api/levels/repos`, `/api/levels` and `/api/levels/log` read `Deps.Levels`
   (`server.LevelReader`); `newLevelReader` (`internal/cli/serve_levels.go`) maps each slug of
   `[dispatch] repos` to its checkout. No path or git repo: `available: false` plus `reason`, 200; unknown slug 404, bad moment 422. Tab *Steer* (`#levels` redirects): `GET /api/steer`, `internal/steer`.
+- **Local tables.** `skill_usage` (#1265, [server-telemetry](server-telemetry.md)) stays on the machine: it has no sync triggers and `hub send` never sends it.
 - **Machine sync.** A work machine sends its records to the hub: *source → `collect` → local `lighthouse.db` → `hub send` → hub* and *hook → level log → `hub send` → hub*; route, tables, protocol and quarantine in [hub-sync](../hub-sync.md).
 - **Writing.** The UI writes to the forge for the rank of a milestone (`milestone_ranks.go`, refused when the ranks moved in between), an answer to a 🤖 Question and a done report. Two writes go to `lighthouse.db`, not to the forge: `POST /api/scheduled/seen` (`scheduled.go`) marks the failed runs of a scheduled job as seen (`runs.MarkSeen`; `GET /api/scheduled/failures` reads the unseen ones over the same repositories as `/api/runs`), and `POST /api/brake/seen` marks a brake fault (`internal/brakefaults`) as seen (`GET /api/brake/faults` reads the ones past `dispatch.fault_alert_after`, read once at startup).
   Settings round: see [settings](settings.md).
