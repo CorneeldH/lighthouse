@@ -1,0 +1,318 @@
+package direction
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"testing"
+
+	"github.com/CorneeldH/lighthouse/internal/config"
+	"github.com/CorneeldH/lighthouse/internal/protocol"
+)
+
+func readFixture(t *testing.T, over map[string]string) Direction {
+	t.Helper()
+	d, err := Read(fixture(t, over), protocol.Source{})
+	if err != nil {
+		t.Fatalf("Read: %v", err)
+	}
+	return d
+}
+
+const richStrategyNL = `# Strategie
+
+## Diagnose
+
+Eerste alinea
+op twee regels.
+
+Tweede alinea met [link](a.md).
+
+## Voor wie
+
+1. Eerste doelgroep
+2. Tweede doelgroep
+   met voortzetting
+3. Derde
+4. Vierde
+
+## Leidend beleid
+
+- beleid een
+- beleid twee
+
+## Bewust niet
+
+- **S1** Productmonitoring: niet doen
+- **S2** twee
+
+## Bewust open
+
+- **O1** x
+
+## Roadmap
+
+x
+`
+
+const richStrategyEN = `# Strategy
+
+## Diagnosis
+
+Eerste alinea
+op twee regels.
+
+Tweede alinea met [link](a.md).
+
+## For whom
+
+1. Eerste doelgroep
+2. Tweede doelgroep
+   met voortzetting
+3. Derde
+4. Vierde
+
+## Guiding policy
+
+- beleid een
+- beleid twee
+
+## Deliberately not
+
+- **S1** Productmonitoring: niet doen
+- **S2** twee
+
+## Deliberately open
+
+- **O1** x
+
+## Roadmap
+
+x
+`
+
+const wantDiagnosis = "Eerste alinea\nop twee regels.\n\nTweede alinea met [link](a.md)."
+
+// Classification: unit; guards that Read takes every document from the file system through the
+// headings table, in both languages. A change that reads only one language, or drops the list
+// parsers, fails it.
+func TestReadFullDocument(t *testing.T) {
+	for _, c := range []struct {
+		name     string
+		strategy string
+		area     string
+	}{
+		{"full_nl", richStrategyNL, validArea("- **N1** niet dit → init\n- **N2** of dat\n")},
+		{"full_en", richStrategyEN, englishArea("- **N1** niet dit → init\n- **N2** of dat\n")},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			d := readFixture(t, map[string]string{strategyPath: c.strategy, "docs/areas/core.md": c.area})
+			if !d.Configured {
+				t.Fatal("Configured is false")
+			}
+			s := d.Strategy
+			if s == nil {
+				t.Fatal("Strategy is nil")
+			}
+			if s.Path != strategyPath {
+				t.Errorf("Path = %q", s.Path)
+			}
+			if s.Diagnosis.Text != wantDiagnosis {
+				t.Errorf("Diagnosis.Text = %q, want %q", s.Diagnosis.Text, wantDiagnosis)
+			}
+			if len(s.Audience) != 4 {
+				t.Fatalf("Audience = %+v", s.Audience)
+			}
+			for _, it := range s.Audience {
+				if it.ID != "" {
+					t.Errorf("audience item has ID %q", it.ID)
+				}
+			}
+			if s.Audience[1].Text != "Tweede doelgroep met voortzetting" {
+				t.Errorf("continuation lost: %q", s.Audience[1].Text)
+			}
+			if len(s.Policy) != 2 || s.Policy[0].ID != "" || s.Policy[0].Text != "beleid een" {
+				t.Errorf("Policy = %+v", s.Policy)
+			}
+			if len(s.NotNow) != 2 || s.NotNow[0].ID != "S1" || s.NotNow[0].Text != "Productmonitoring: niet doen" {
+				t.Errorf("NotNow = %+v", s.NotNow)
+			}
+			if len(d.Areas) != 2 || d.Areas[0].Name != "core" || d.Areas[1].Name != "init" {
+				t.Fatalf("Areas = %+v", d.Areas)
+			}
+			if d.Areas[0].Crux.Text != "x" || d.Areas[0].Policy[0].Text != "x" {
+				t.Errorf("area core = %+v", d.Areas[0])
+			}
+			if d.Findings == nil || len(d.Findings) != 0 {
+				t.Errorf("Findings = %#v, want empty non-nil", d.Findings)
+			}
+		})
+	}
+}
+
+// Classification: unit; guards that a repo without direction keys reads as "not configured"
+// without loading the headings table. A change that loads it first fails it.
+func TestReadOptOut(t *testing.T) {
+	d := readFixture(t, map[string]string{
+		"lighthouse.toml":           "[project]\nlanguage = \"nl\"\n",
+		".lighthouse/headings.toml": del,
+	})
+	if d.Configured || d.Strategy != nil {
+		t.Errorf("Configured/Strategy = %v/%v", d.Configured, d.Strategy)
+	}
+	if d.Areas == nil || len(d.Areas) != 0 || d.Findings == nil || len(d.Findings) != 0 {
+		t.Errorf("Areas = %#v, Findings = %#v", d.Areas, d.Findings)
+	}
+}
+
+// Classification: unit; guards that a missing strategy file is data (null plus a finding), not an error.
+func TestReadMissingFile(t *testing.T) {
+	d := readFixture(t, map[string]string{strategyPath: del})
+	if d.Strategy != nil {
+		t.Errorf("Strategy = %+v", d.Strategy)
+	}
+	if len(d.Findings) == 0 {
+		t.Error("no finding for the missing strategy")
+	}
+	if len(d.Areas) != 2 {
+		t.Errorf("areas lost: %+v", d.Areas)
+	}
+}
+
+// Classification: unit; guards that a form error does not stop the read.
+func TestReadExtraHeading(t *testing.T) {
+	d := readFixture(t, map[string]string{strategyPath: strings.Replace(validStrategy, "## Roadmap", "## Foo\n\nx\n\n## Roadmap", 1)})
+	if !strings.Contains(strings.Join(d.Findings, "\n"), "## Foo") {
+		t.Errorf("Findings = %q", d.Findings)
+	}
+	if d.Strategy == nil || d.Strategy.Diagnosis.Text != "x" || len(d.Strategy.NotNow) != 2 {
+		t.Errorf("rest not read: %+v", d.Strategy)
+	}
+}
+
+// Classification: unit; guards Target of an area not-now item and that the ID leaves the text.
+func TestReadAreaTarget(t *testing.T) {
+	d := readFixture(t, nil)
+	n := d.Areas[0].NotNow
+	if len(n) != 2 || n[0].ID != "N1" || n[0].Target != "init" || n[0].Text != "niet dit → init" || n[1].Target != "" {
+		t.Errorf("NotNow = %+v", n)
+	}
+}
+
+// Classification: unit; guards that fenced code is not read as content.
+func TestReadFencedCode(t *testing.T) {
+	strategy := strings.Replace(validStrategy, "- **S2** twee\n", "- **S2** twee\n\n```\n- **S9** in code\n```\n", 1)
+	d := readFixture(t, map[string]string{strategyPath: strategy})
+	if n := d.Strategy.NotNow; len(n) != 2 {
+		t.Errorf("NotNow = %+v", n)
+	}
+}
+
+// Classification: unit; guards a repo with areas but no strategy path.
+func TestReadStrategyNullWithAreas(t *testing.T) {
+	toml := strings.Replace(validTOML, "strategy = \"docs/strategy.md\"\n", "strategy = \"\"\n", 1)
+	d := readFixture(t, map[string]string{"lighthouse.toml": toml})
+	if !d.Configured || d.Strategy != nil || len(d.Areas) != 2 {
+		t.Errorf("Configured=%v Strategy=%v Areas=%d", d.Configured, d.Strategy, len(d.Areas))
+	}
+}
+
+// Classification: unit; guards that no list marshals as null, so the TS types stay arrays.
+func TestReadEmptyJSONArrays(t *testing.T) {
+	root := fixture(t, map[string]string{
+		"lighthouse.toml": "[paths]\nstrategy = \"docs/strategy.md\"\n",
+		strategyPath:      "## Diagnose\n\n## Voor wie\n\n## Leidend beleid\n\n## Bewust niet\n\n## Bewust open\n\n## Roadmap\n",
+	})
+	d, err := Read(root, protocol.Source{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	d.Findings = []string{}
+	b, _ := json.Marshal(d)
+	for _, w := range []string{`"areas":[]`, `"findings":[]`, `"audience":[]`, `"policy":[]`, `"not_now":[]`} {
+		if !strings.Contains(string(b), w) {
+			t.Errorf("%s lacks %s", b, w)
+		}
+	}
+	if strings.Contains(strings.ReplaceAll(string(b), `"strategy":`, ""), "null") {
+		t.Errorf("null in %s", b)
+	}
+	opt, _ := Read(fixture(t, map[string]string{"lighthouse.toml": "", ".lighthouse/headings.toml": del}), protocol.Source{})
+	b, _ = json.Marshal(opt)
+	if !strings.Contains(string(b), `"strategy":null`) || !strings.Contains(string(b), `"areas":[]`) || !strings.Contains(string(b), `"findings":[]`) {
+		t.Errorf("opt-out JSON = %s", b)
+	}
+}
+
+// Classification: unit; guards that the comments of the init templates are no content.
+// A change that stops stripping comments puts the comment text in the sections.
+func TestReadTemplateComments(t *testing.T) {
+	table, err := config.LoadHeadingsFile("../../pack/core/headings.toml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	marker := regexp.MustCompile(`\{\{heading:(\w+)\}\}`)
+	render := func(name string) string {
+		b, err := os.ReadFile(filepath.Join("../../pack/core/templates", name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return marker.ReplaceAllStringFunc(string(b), func(m string) string {
+			h, err := table.Heading(marker.FindStringSubmatch(m)[1], "nl")
+			if err != nil {
+				t.Fatal(err)
+			}
+			return h
+		})
+	}
+	d := readFixture(t, map[string]string{strategyPath: render("strategy.md"), "docs/areas/core.md": render("area.md")})
+	s := d.Strategy
+	if s.Diagnosis.Text != "" || len(s.Audience)+len(s.Policy)+len(s.NotNow) != 0 {
+		t.Errorf("strategy not empty: %+v", s)
+	}
+	if c := d.Areas[0]; c.Crux.Text != "" || len(c.Policy)+len(c.NotNow) != 0 {
+		t.Errorf("area not empty: %+v", c)
+	}
+	want := Check(fixture(t, map[string]string{strategyPath: render("strategy.md"), "docs/areas/core.md": render("area.md")}))
+	if strings.Join(d.Findings, "|") != strings.Join(want, "|") {
+		t.Errorf("Findings = %q, want %q", d.Findings, want)
+	}
+}
+
+// Classification: unit; guards that stripComments blanks inline and multi-line comments and keeps line count.
+func TestStripComments(t *testing.T) {
+	got := stripComments([]string{"a <!-- b --> c", "<!--", "x", "--> d", "e"})
+	want := []string{"a  c", "", "", " d", "e"}
+	if strings.Join(got, "|") != strings.Join(want, "|") {
+		t.Errorf("got %q, want %q", got, want)
+	}
+}
+
+// Classification: unit; guards that a strict-config error (invalid schedule) is no Read error.
+func TestReadLenientConfig(t *testing.T) {
+	d := readFixture(t, map[string]string{"lighthouse.toml": validTOML + "\n[[schedule]]\nname = 5\n"})
+	if d.Strategy == nil {
+		t.Error("no data")
+	}
+}
+
+// Classification: unit; guards that an unparsable toml is the one Read error.
+func TestReadUnparsableTOML(t *testing.T) {
+	if _, err := Read(fixture(t, map[string]string{"lighthouse.toml": "[[["}), protocol.Source{}); err == nil {
+		t.Error("lighthouse.toml: no error")
+	}
+	if _, err := Read(fixture(t, map[string]string{".lighthouse/headings.toml": "[[["}), protocol.Source{}); err == nil {
+		t.Error("headings.toml: no error")
+	}
+}
+
+// Classification: unit; guards 1-based line numbers of headings and items.
+func TestReadLineNumbers(t *testing.T) {
+	d := readFixture(t, map[string]string{strategyPath: richStrategyNL})
+	s := d.Strategy
+	if s.Diagnosis.Line != 3 || s.Audience[0].Line != 12 || s.Audience[1].Line != 13 || s.NotNow[0].Line != 25 {
+		t.Errorf("lines = %d %d %d %d", s.Diagnosis.Line, s.Audience[0].Line, s.Audience[1].Line, s.NotNow[0].Line)
+	}
+}

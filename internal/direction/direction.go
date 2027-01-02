@@ -112,12 +112,34 @@ type bullet struct {
 }
 
 func (d doc) bullets(from, to int) []bullet {
+	return d.items(from, to, func(l string) (string, bool) { return strings.CutPrefix(l, "- ") })
+}
+
+// numbered is the top-level "1. " lines of the lines from..to with their continuation lines.
+func (d doc) numbered(from, to int) []bullet {
+	return d.items(from, to, func(l string) (string, bool) {
+		i := 0
+		for i < len(l) && l[i] >= '0' && l[i] <= '9' {
+			i++
+		}
+		if i == 0 || !strings.HasPrefix(l[i:], ". ") {
+			return "", false
+		}
+		return l[i+2:], true
+	})
+}
+
+// items collects the lines that start a list item (start says so and returns the text after the
+// marker) with their continuation lines; a blank line or a heading closes the open item.
+func (d doc) items(from, to int, start func(string) (string, bool)) []bullet {
 	var bs []bullet
 	for n := from; n <= to; n++ {
 		l := d.lines[n-1]
+		if text, ok := start(l); ok {
+			bs = append(bs, bullet{n, text})
+			continue
+		}
 		switch {
-		case strings.HasPrefix(l, "- "):
-			bs = append(bs, bullet{n, l[2:]})
 		case strings.TrimSpace(l) == "" || strings.HasPrefix(l, "#"):
 			bs = append(bs, bullet{}) // closes the open bullet
 		case len(bs) > 0 && bs[len(bs)-1].line != 0:
