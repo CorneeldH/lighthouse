@@ -122,13 +122,35 @@ func TestReleaseSyncIsSeparateStep(t *testing.T) {
 	sync := jobOf(t, "release.yml", "sync")
 	mustMatch(t, "sync job", sync, `^    needs: \[resolve, release\]\s*$`)
 	mustContain(t, "sync job", sync, "for attempt in 1 2 3", "go run ./ci/changelog sync", `refs/tags/${{ needs.resolve.outputs.version }}`,
-		"git push origin HEAD:refs/heads/main", "contents: write")
+		"git push origin HEAD:refs/heads/main", "contents: read")
 	release := jobOf(t, "release.yml", "release")
 	mustNotContain(t, "release job", release, "changelog sync", "refs/heads/main")
 	inOrder(t, "sync job", sync, "git reset --hard origin/main", "go run ./ci/changelog sync", "git push origin HEAD:refs/heads/main")
 	// build and sync do not wait for one another
 	mustNotContain(t, "sync job", sync, "needs.build")
 	mustNotContain(t, "build job", jobOf(t, "release.yml", "build"), "sync")
+}
+
+// A sync that pushes with the default token is refused by the ruleset of main: only the App may go
+// around it. A called workflow sees no secrets of its own, so without the hand-over of the key only
+// the normal route, the release train, fails.
+func TestReleaseSyncPushesAsTheBypassApp(t *testing.T) {
+	sync := jobOf(t, "release.yml", "sync")
+	mustContain(t, "sync job", sync, "actions/create-github-app-token@",
+		"client-id: ${{ vars.PAIA_BOT_CLIENT_ID }}", "private-key: ${{ secrets.PAIA_BOT_PRIVATE_KEY }}",
+		"permission-contents: write")
+	inOrder(t, "sync job", sync, "actions/create-github-app-token@", "actions/checkout@")
+	// The token must sit in the checkout that the push uses, not in the one of the tag.
+	for _, s := range steps(sync) {
+		if strings.Contains(s, "ref: main") {
+			mustContain(t, "checkout of main", s, "token: ${{ steps.app.outputs.token }}", "persist-credentials: true")
+		}
+	}
+	mustContain(t, "sync job", sync, "token: ${{ steps.app.outputs.token }}")
+	mustMatch(t, "release.yml on:", onBlock(t, workflow(t, "release.yml")),
+		`(?s)workflow_call:.*secrets:\s*\n\s+PAIA_BOT_PRIVATE_KEY:\s*\n(?:\s+description: [^\n]+\n)?\s+required: true`)
+	mustContain(t, "train release job", jobOf(t, trainFile, "release"),
+		"PAIA_BOT_PRIVATE_KEY: ${{ secrets.PAIA_BOT_PRIVATE_KEY }}")
 }
 
 // A recovery dispatch without the branch input cannot repeat the release of a merged release PR

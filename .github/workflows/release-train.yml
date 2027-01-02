@@ -315,3 +315,5 @@ jobs:
     uses: ./.github/workflows/release.yml
     with:
       branch: ${{ matrix.branch }}
+    secrets:
+      PAIA_BOT_PRIVATE_KEY: ${{ secrets.PAIA_BOT_PRIVATE_KEY }}

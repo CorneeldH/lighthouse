@@ -16,6 +16,10 @@ on:
         description: Release branch, release/vX.Y
         type: string
         required: true
+    secrets:
+      PAIA_BOT_PRIVATE_KEY:
+        description: Key of the App paia-bot, for the sync of CHANGELOG.md to main
+        required: true
   workflow_dispatch:
     inputs:
       branch:
@@ -214,12 +218,20 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
-      contents: write
+      contents: read
     steps:
+      # The ruleset of main lets only this App push without a PR (.github/rulesets/main.json).
+      - id: app
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          client-id: ${{ vars.PAIA_BOT_CLIENT_ID }}
+          private-key: ${{ secrets.PAIA_BOT_PRIVATE_KEY }}
+          permission-contents: write
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: main
           fetch-depth: 0
+          token: ${{ steps.app.outputs.token }}
           # The only job that pushes main.
           persist-credentials: true
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

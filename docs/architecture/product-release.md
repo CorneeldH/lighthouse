@@ -39,6 +39,9 @@ Part of the [product](product.md) area: the version and self-update, the release
 - Only a workflow makes a tag, and only the train decides when: `release.yml` has no `push` or `schedule` trigger, so a
   release comes from a merged release PR on a `release/vX.Y` branch,
   `internal/repopins/releasetrain_test.go:TestReleaseHasNoPushOrScheduleTrigger`.
+- The sync of `CHANGELOG.md` to `main` pushes as the App `paia-bot`, the only entry in the bypass list of the
+  ruleset of `main`, and the train hands over its key by name, `internal/repopins/releasetrain_test.go:TestReleaseSyncPushesAsTheBypassApp`;
+  it stays a job of its own after the tag, `internal/repopins/releasetrain_test.go:TestReleaseSyncIsSeparateStep`.
 - The release logic always comes from `main`, also on a release branch,
   `internal/repopins/releasetrain_test.go:TestTrainChecksOutLogicFromMain`; a release is refused when something
   was merged after the soak, `internal/repopins/releasetrain_test.go:TestReleaseRefusesWhenParentIsNotTheRCSource`.
