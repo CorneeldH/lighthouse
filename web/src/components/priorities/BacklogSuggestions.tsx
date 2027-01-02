@@ -4,6 +4,7 @@ import type { BacklogReport } from '@/api/lighthouse'
 import { formatClock, formatDate } from '@/lib/format'
 import { useBacklogSuggestions } from '@/lib/priorities/useBacklogSuggestions'
 
+const MUTED = 'text-sm text-muted-foreground'
 const numbers = (issues: number[] | null): string => (issues ?? []).map((n) => `#${n}`).join(' ')
 
 function Kind({ title, children }: { title: string; children: ReactNode[] }): JSX.Element | null {
@@ -70,19 +71,19 @@ const madeOn = (iso: string): string => `made on ${formatDate(iso)}, ${formatClo
 function Body({ report, pending, loading }: { report: BacklogReport | null; pending: boolean; loading: boolean }): JSX.Element {
   if (pending) {
     return (
-      <div className="text-sm text-muted-foreground">
+      <div className={MUTED}>
         <p>The backlog has not been read yet.</p>
         <p>The suggestions appear once the server has read the planning of this repo.</p>
       </div>
     )
   }
-  if (report === null) return <p className="text-sm text-muted-foreground">{loading ? 'Loading…' : ''}</p>
+  if (report === null) return <p className={MUTED}>{loading ? 'Loading…' : ''}</p>
   if (report.generated_at === '' && report.running) {
-    return <p className="text-sm text-muted-foreground">The first judgment is running; the suggestions appear here when it is done.</p>
+    return <p className={MUTED}>The first judgment is running; the suggestions appear here when it is done.</p>
   }
   if (report.generated_at === '') {
     return (
-      <div className="text-sm text-muted-foreground">
+      <div className={MUTED}>
         <p>No judgment yet.</p>
         <p>Press Judge now to have the open issues without a milestone judged.</p>
       </div>

@@ -5,6 +5,9 @@ import { newQueryClient } from '@/lib/queries'
 import type { BacklogReport, BacklogSuggestions as Suggestions } from '@/api/lighthouse'
 import { BacklogSuggestions } from './BacklogSuggestions'
 
+const RA = 'a/x'
+const RB = 'b/y'
+const ALERT = 'alert'
 const SUGGESTIONS: Suggestions = {
   groups: [{ title: 'Export work', issues: [3, 4], reason: 'Both touch the CSV writer' }],
   fits: [{ issue: 5, milestone: 2, reason: 'Belongs with the import rework', basis: 'same area label' }],
@@ -12,7 +15,7 @@ const SUGGESTIONS: Suggestions = {
   obsolete: [{ issue: 8, reason: 'The endpoint was removed' }],
 }
 const EMPTY: Suggestions = { groups: null, fits: null, new_milestones: null, obsolete: null }
-const report = (over: Partial<BacklogReport> = {}, repo = 'a/x'): BacklogReport => ({
+const report = (over: Partial<BacklogReport> = {}, repo = RA): BacklogReport => ({
   repo,
   generated_at: '2027-01-02T12:30:00Z',
   running: false,
@@ -50,7 +53,7 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-async function show(repos: string[] = ['a/x']) {
+async function show(repos: string[] = [RA]) {
   const client = newQueryClient()
   render(
     <QueryClientProvider client={client}>
@@ -81,12 +84,19 @@ describe('BacklogSuggestions', () => {
     expect(button().disabled).toBe(false)
   })
 
+  it('says the first judgment is running when it runs and there is no report yet', async () => {
+    get = (repo) => json(report({ generated_at: '', running: true, suggestions: EMPTY }, repo))
+    await show()
+    expect(screen.getByText(/The first judgment is running; the suggestions appear here when it is done\./)).toBeTruthy()
+    expect(screen.queryByText('No judgment yet.')).toBeNull()
+  })
+
   it('treats a 503 as not read yet and keeps polling until the planning is there', async () => {
     let calls = 0
     get = (repo) => (++calls === 1 ? json({ detail: 'no planning yet' }, 503) : json(report({}, repo)))
     await show()
     expect(screen.getByText(/not been read yet/)).toBeTruthy()
-    expect(screen.queryByRole('alert')).toBeNull()
+    expect(screen.queryByRole(ALERT)).toBeNull()
     await tick(31_000)
     expect(screen.getByText(/Both touch the CSV writer/)).toBeTruthy()
   })
@@ -130,7 +140,7 @@ describe('BacklogSuggestions', () => {
     await show()
     await act(async () => fireEvent.click(button()))
     await tick(0)
-    expect(posted).toHaveBeenCalledWith('a/x')
+    expect(posted).toHaveBeenCalledWith(RA)
     expect(button().disabled).toBe(true)
   })
 
@@ -145,7 +155,7 @@ describe('BacklogSuggestions', () => {
     await act(async () => fireEvent.click(button()))
     await tick(0)
     expect(button().disabled).toBe(true)
-    expect(screen.queryByRole('alert')).toBeNull()
+    expect(screen.queryByRole(ALERT)).toBeNull()
   })
 
   it('a 500 on the click shows the error and leaves the button active', async () => {
@@ -153,14 +163,14 @@ describe('BacklogSuggestions', () => {
     await show()
     await act(async () => fireEvent.click(button()))
     await tick(0)
-    expect(within(screen.getByRole('alert')).getByText(/database is locked/)).toBeTruthy()
+    expect(within(screen.getByRole(ALERT)).getByText(/database is locked/)).toBeTruthy()
     expect(button().disabled).toBe(false)
   })
 
   it('shows last_error as a line and keeps the old suggestions', async () => {
     get = (repo) => json(report({ last_error: 'the model answered with invalid JSON' }, repo))
     await show()
-    expect(within(screen.getByRole('alert')).getByText(/the model answered with invalid JSON/)).toBeTruthy()
+    expect(within(screen.getByRole(ALERT)).getByText(/the model answered with invalid JSON/)).toBeTruthy()
     expect(screen.getByText(/Both touch the CSV writer/)).toBeTruthy()
   })
 
@@ -175,13 +185,13 @@ describe('BacklogSuggestions', () => {
       posted.push(repo)
       return json({ running: true }, 202)
     }
-    await show(['a/x', 'b/y'])
-    expect(new Set(asked)).toEqual(new Set(['a/x', 'b/y']))
+    await show([RA, RB])
+    expect(new Set(asked)).toEqual(new Set([RA, RB]))
     const panels = screen.getAllByRole('region', { name: /Suggestions/ })
     expect(panels.map((p) => within(p).getByRole('heading', { level: 4 }).textContent)).toEqual(['Suggestions · a/x', 'Suggestions · b/y'])
     await act(async () => fireEvent.click(within(panels[1]).getByRole('button', { name: 'Judge now' })))
     await tick(0)
-    expect(posted).toEqual(['b/y'])
+    expect(posted).toEqual([RB])
   })
 
   it('has no repo slug in the heading with one repo', async () => {
