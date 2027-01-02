@@ -32,8 +32,12 @@ func TestDecide(t *testing.T) {
 		comment string
 		reason  string
 	}{
-		{"1 unchecked with open issue", []forge.Item{issue(5, "open", stateOf())}, unchecked, None, 0, "", ""},
-		{"2 unchecked and clean", nil, uncheckedClean, None, 0, "", ""},
+		{"1 unchecked with open issue", []forge.Item{issue(5, "open", stateOf())}, unchecked, None, 0, "", "could not run"},
+		{"2 unchecked and clean keeps closed keys", []forge.Item{issue(6, "closed", stateOf(a))}, uncheckedClean, None, 0, "", "could not run"},
+		{"unchecked with findings and no open creates", nil, unchecked, Create, 0, "", ""},
+		{"unchecked with findings and declined", []forge.Item{issue(7, "closed", stateOf(a))}, unchecked, None, 0, "", "declined in #7"},
+		{"open wins over closed", []forge.Item{issue(8, "open", stateOf(a)), issue(6, "closed", stateOf(b))}, stateOf(a), None, 0, "", "#8"},
+		{"newest closed wins", []forge.Item{issue(9, "closed", stateOf(a)), issue(7, "closed", stateOf(b))}, stateOf(a), None, 0, "", "declined in #9"},
 		{"3 clean closes open", []forge.Item{issue(5, "open", stateOf(a))}, stateOf(), Close, 5, "Beide scans zijn schoon.", ""},
 		{"4 clean resets closed keys", []forge.Item{issue(6, "closed", stateOf(a))}, stateOf(), Update, 6, "", ""},
 		{"4 clean with empty closed keys", []forge.Item{issue(6, "closed", stateOf())}, stateOf(), None, 0, "", ""},
