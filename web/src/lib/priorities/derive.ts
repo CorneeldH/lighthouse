@@ -1,4 +1,4 @@
-import type { ClosedIssue, Issue, MilestoneRef, Repo, Run, Wait, Waiting } from '../../api/lighthouse'
+import type { Issue, MilestoneRef, Repo, Run, Wait, Waiting } from '../../api/lighthouse'
 import { parseRank } from './rank'
 import { hasQuery, isNumberHit, matchesSearch } from '../searchMatch'
 import type { SearchDoc, SearchQuery } from '../searchMatch'
