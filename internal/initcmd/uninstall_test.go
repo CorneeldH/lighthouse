@@ -1138,8 +1138,7 @@ func TestUninstall_ignoresRecordOfAbsentFile(t *testing.T) {
 	}
 }
 
-// Red when a settings.json with hooks and OTel env is rewritten in two passes that lose one of the
-// two reverts, or the env stays after the hooks are gone.
+// Red when the env stays after the hooks are gone, or the file holding both is not removed.
 func TestUninstall_removesOtelEnvNextToInitHooks(t *testing.T) {
 	root := newRepo(t)
 	if r := run(t, root, "", packsWithPermissions()); r.code != 0 {
@@ -1150,8 +1149,27 @@ func TestUninstall_removesOtelEnvNextToInitHooks(t *testing.T) {
 	write(t, root, created.Path, string(created.Encode(c)))
 	doc := read(t, root, oeShared)
 	write(t, root, oeShared, strings.Replace(doc, "{", `{"env": {"OTEL_METRICS_EXPORTER": "otlp"},`, 1))
-	if r := runUninstall(t, root); r.code != 0 {
+	r := runUninstall(t, root)
+	if r.code != 0 {
 		t.Fatalf("uninstall: rc %d\n%s%s", r.code, r.out, r.err)
 	}
 	wantNoFile(t, root, oeShared)
+	if strings.Contains(r.err, oeKept) {
+		t.Errorf("false kept note:\n%s", r.err)
+	}
+}
+
+// Red when the OTel revert deletes an init-created settings.json but leaves its plan holding the
+// env, so revertSettings reports a kept note for a file that is gone.
+func TestUninstall_noKeptNoteWhenOnlyOtelEnvWasLeft(t *testing.T) {
+	recs := map[string]string{oeShared + "#OTEL_METRICS_EXPORTER": otelenv.Fingerprint("otlp")}
+	root := otelUninstallRepo(t, `{"env": {"OTEL_METRICS_EXPORTER": "otlp"}}`+"\n", recs, false)
+	r := runUninstall(t, root)
+	if r.code != 0 {
+		t.Fatalf("uninstall: rc %d\n%s%s", r.code, r.out, r.err)
+	}
+	wantNoFile(t, root, oeShared)
+	if strings.Contains(r.err, oeKept) {
+		t.Errorf("false kept note:\n%s", r.err)
+	}
 }

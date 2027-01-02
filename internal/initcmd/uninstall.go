@@ -615,23 +615,23 @@ func revertOtelEnv(f files, rel string, made bool, records map[string]string, lo
 // planOtelRest plans rel after its env keys are out: gone when init created it and nothing is
 // left, otherwise rewritten.
 func planOtelRest(f files, rel string, made bool, doc *orderedjson.Object, p *planned) ([]string, error) {
-	var notes []string
+	out, err := orderedjson.Marshal(doc)
+	if err != nil {
+		return nil, err
+	}
+	// p.new holds the emptied document also when the file goes, so revertSettings does not see the env again.
+	if !jsonEqual(p.old, out) {
+		p.new = out
+	}
 	if made && len(doc.Keys()) == 0 {
 		p.delete = true
 		return nil, nil
 	}
 	if made && rel != f.settings() {
 		// revertSettings says this for the settings file of the run.
-		notes = append(notes, fmt.Sprintf("kept: %s (init created it; it holds other content now)", rel))
+		return []string{fmt.Sprintf("kept: %s (init created it; it holds other content now)", rel)}, nil
 	}
-	out, err := orderedjson.Marshal(doc)
-	if err != nil {
-		return nil, err
-	}
-	if !jsonEqual(p.old, out) {
-		p.new = out
-	}
-	return notes, nil
+	return nil, nil
 }
 
 // envObjectOf is the env object of doc, nil when doc has none or it is no object.
