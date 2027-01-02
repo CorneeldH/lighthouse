@@ -16,9 +16,10 @@ import (
 // session.
 func mergeQuestion(h protocol.Header) bool { return pointQuestion(h, decision.PointWorkflowMerge) }
 
-// decisionsQuestion reports whether h is the 🤖 Vraag on decisions-change: point, PR and head.
+// decisionsQuestion reports whether h is the 🤖 Vraag of a point tick itself asks, decisions-change
+// or merge: point, PR and head.
 func decisionsQuestion(h protocol.Header) bool {
-	return pointQuestion(h, decision.PointDecisionsChange)
+	return pointQuestion(h, decision.PointDecisionsChange) || pointQuestion(h, decision.PointMerge)
 }
 
 // pointQuestion reports whether h is a 🤖 Vraag on point about a PR on a head.
@@ -70,7 +71,7 @@ func (c issueCtx) askingRow(q *parsed, pr int, head string) (runs.Row, bool) {
 	case ciRerunQuestion(q.Header):
 		return c.newestAsking(q.Time, func(r runs.Row) bool { return c.asksCIRerun(r, pr, head) })
 	}
-	return c.newestAsking(q.Time, func(r runs.Row) bool { return c.asksDecisions(r, pr, head) })
+	return c.newestAsking(q.Time, func(r runs.Row) bool { return c.asksDecisions(r, q.Header.Fields["point"], pr, head) })
 }
 
 // askingMergeRow is the newest merge pusher row that closed on the workflow-merge Question about
@@ -120,12 +121,12 @@ func (c issueCtx) newestAsking(t time.Time, asks func(runs.Row) bool) (runs.Row,
 // asksDecisions reports whether r is a run of this issue that closed on the decisions-change
 // Question about PR pr on head: its close reason is decisionsArg and its record names that point
 // and object. Any command can ask it: an agent run, a push row, a decision row.
-func (c issueCtx) asksDecisions(r runs.Row, pr int, head string) bool {
-	if r.Issue != c.it.Issue || r.Outcome != runs.Question || r.Reason != decisionsArg(pr, head) {
+func (c issueCtx) asksDecisions(r runs.Row, point string, pr int, head string) bool {
+	if r.Issue != c.it.Issue || r.Outcome != runs.Question || r.Reason != askArg(point, pr, head) {
 		return false
 	}
 	d, ok := decision.ParseRecord(r.Decision)
-	return ok && d.Point == decision.PointDecisionsChange && d.Object == decision.ObjectPR(pr, head)
+	return ok && d.Point == point && d.Object == decision.ObjectPR(pr, head)
 }
 
 // asksMerge reports whether r is a merge pusher row of this issue that closed on the
@@ -170,7 +171,7 @@ func (c issueCtx) decisionsAnswer(pr int, head, reason string, d decision.Decisi
 	if d.Answer != decision.AnswerYes {
 		return c.decisionNo(pr, head, d.Session, reason, d, decisionNoReasons)
 	}
-	key := decision.Key(decision.PointDecisionsChange, decision.ObjectPR(pr, head))
+	key := decision.Key(d.Point, decision.ObjectPR(pr, head))
 	open, ok := c.openPR(pr)
 	if c.spent(key) || !ok {
 		return planned{}, false

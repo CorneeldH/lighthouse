@@ -1228,8 +1228,8 @@ func (c runCtx) mergeReady() (Action, bool, *fixPRStart) {
 	case gateAsk:
 		return c.decisionsWait(pr)
 	}
-	if !c.orderClaimed(pr) {
-		return Action{}, false, nil
+	if a, ok, fix, stop := c.mergeDecided(pr); stop {
+		return a, ok, fix
 	}
 	// A push row that recorded its push routes there too when its push note never reached the
 	// issue: the comment is then missing, the row's PushedSHA is not.
@@ -1241,6 +1241,23 @@ func (c runCtx) mergeReady() (Action, bool, *fixPRStart) {
 		KindMerge, c.row.ID, c.row.SessionID, pr.Number, pr.HeadSHA, pr.URL, true
 	a.CleanStatus = c.labelStatus && pr.Closes
 	return a, true, nil
+}
+
+// mergeDecided is the last gate of mergeReady: the order claim, then the decision point merge. stop
+// is true when mergeReady returns a, ok, fix as they are: nothing, or the Question a human decider
+// is asked (mergeDeciderGate).
+func (c runCtx) mergeDecided(pr forge.PR) (a Action, ok bool, fix *fixPRStart, stop bool) {
+	if !c.orderClaimed(pr) {
+		return Action{}, false, nil, true
+	}
+	switch c.mergeDeciderGate(pr) {
+	case gateHold:
+		return Action{}, false, nil, true
+	case gateAsk:
+		a, ok, fix = c.askPoint(decision.PointMerge, pr)
+		return a, ok, fix, true
+	}
+	return Action{}, false, nil, false
 }
 
 // orderClaimed reports whether pr may merge in this tick as far as [merge] ordered_paths goes

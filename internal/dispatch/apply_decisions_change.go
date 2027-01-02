@@ -75,10 +75,10 @@ func renderDecisionsQuestion(a Action) string {
 	lines := []string{
 		protocol.Robot + " " + h("kind_question"),
 		"need: " + protocol.NeedDo,
-		"point: " + decision.PointDecisionsChange,
+		"point: " + a.Decision.Point,
 		"pr: " + strconv.Itoa(a.PR),
 		"head: " + strings.Join(strings.Fields(a.HeadSHA), ""), "",
-		decision.QuestionLine(decision.PointDecisionsChange, a.Language), "",
+		decision.QuestionLine(a.Decision.Point, a.Language), "",
 		h("decision_answer_hint"),
 	}
 	if a.PRURL != "" {
