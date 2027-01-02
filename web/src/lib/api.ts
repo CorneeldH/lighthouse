@@ -222,6 +222,8 @@ export interface InboxData {
   answer_role?: InboxRole
   // The filter this answer was read with: the server is the only one that applies it.
   filter: InboxFilter
+  // The repos this answer was read without: the blocked counts cover the other repos only.
+  hidden: string[]
 }
 
 function inboxItems(items: GeneratedInboxItem[] | null | undefined): InboxItem[] {
@@ -251,6 +253,7 @@ export async function fetchInbox(hidden: string[], filter: InboxFilter = NO_FILT
     sources: body.sources ?? [],
     answer_role: body.answer_role,
     filter,
+    hidden,
   }
 }
 

@@ -101,16 +101,26 @@ function stackView(items: InboxItem[] | undefined, blocked: number | undefined, 
 // Both stacks while the answer for the filter in force is still on its way: no items and no note.
 const LOADING: { action: StackView; session: StackView } = { action: { items: undefined, empty: ACTION_EMPTY }, session: { items: undefined, empty: SESSION_EMPTY } }
 
-// Both stacks, with the items `keep` lets through.
+// Whether the answer was read without exactly the repos in `off`: only then do its blocked counts
+// belong to the repos the reader selected.
+function sameRepos(data: InboxData | undefined, off: ReadonlySet<string>): boolean {
+  const hidden = new Set(data?.hidden ?? [])
+  return hidden.size === off.size && [...off].every((r) => hidden.has(r))
+}
+
+// Both stacks, with the items `keep` lets through. `counted` is false while the answer belongs to
+// another repo selection: its counts are then unknown for the reader and no note is shown.
 function stackViews(
   data: InboxData | undefined,
   keep: (items: InboxItem[] | undefined) => InboxItem[] | undefined,
+  counted: boolean,
   shared: EmptyText | undefined,
   own: EmptyText | undefined,
 ): { action: StackView; session: StackView } {
+  const count = (n: number | undefined) => (counted ? n : undefined)
   return {
-    action: stackView(keep(data?.needs_action), data?.needs_action_blocked, shared, own ?? ACTION_EMPTY),
-    session: stackView(keep(data?.needs_session), data?.needs_session_blocked, shared, own ?? SESSION_EMPTY),
+    action: stackView(keep(data?.needs_action), count(data?.needs_action_blocked), shared, own ?? ACTION_EMPTY),
+    session: stackView(keep(data?.needs_session), count(data?.needs_session_blocked), shared, own ?? SESSION_EMPTY),
   }
 }
 
@@ -125,8 +135,9 @@ function contradictionsView(data: InboxData | undefined, selected: ReadonlySet<s
 // The stacks as the reader sees them with the repos in `off` switched off and `filter` set. The
 // repos come from the sources, so a repo without items or switched off stays an option. The server
 // leaves a switched-off repo and a filtered item out and counts the blocked issues after both. The
-// repos are filtered here too, for the earlier answer shown while the new one loads; an earlier
-// answer of another Milestone or Priority filter is never filtered here but shown as loading. An
+// repos are filtered here too, for the earlier answer shown while the new one loads, but its
+// blocked counts are not recomputed: they are left out until the answer for these repos is in. An
+// earlier answer of another Milestone or Priority filter is never filtered here but shown as loading. An
 // empty stack says "nothing needs you" only when every requested repo is ready and current and
 // nothing is filtered, since the stack cannot know what a filter hides.
 export function inboxView(data: InboxData | undefined, off: ReadonlySet<string>, filter: InboxFilter = NO_FILTER): InboxView {
@@ -139,7 +150,7 @@ export function inboxView(data: InboxData | undefined, off: ReadonlySet<string>,
     repos,
     selected,
     filter: repos.length > 1 || repoFiltering,
-    ...(stale ? LOADING : stackViews(data, keep, sharedEmpty(data, selected), ownEmpty(repoFiltering, filter))),
+    ...(stale ? LOADING : stackViews(data, keep, sameRepos(data, off), sharedEmpty(data, selected), ownEmpty(repoFiltering, filter))),
     contradictions: contradictionsView(data, selected),
     stale,
   }

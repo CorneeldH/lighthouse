@@ -14,6 +14,7 @@ function data(over: Partial<InboxData>): InboxData {
     contradictions: [],
     contradictions_unchecked: [],
     filter: { milestone: 'all', priority: 'all' },
+    hidden: [],
     sources: [
       { slug: 'o/a', state: 'ready', refreshing: false },
       { slug: 'o/b', state: 'ready', refreshing: false },
@@ -77,6 +78,31 @@ describe('inboxView blockade note', () => {
   it('says nothing of a milestone focus any more', () => {
     const v = inboxView(data({ needs_session_blocked: 1 }), new Set())
     expect(JSON.stringify(v)).not.toMatch(/focus/i)
+  })
+})
+
+describe('inboxView repo selection of the counts', () => {
+  it('an answer read with another repo selection shows no count, but keeps its items filtered', () => {
+    // The answer counts o/b too; the reader has just switched o/b off and the new answer loads.
+    const d = data({ needs_action: [item({ repo: 'o/a' }), item({ repo: 'o/b', number: 2 })], needs_action_blocked: 2, needs_session_blocked: 3 })
+    const v = inboxView(d, new Set(['o/b']))
+    expect(v.action.items?.map((i) => i.repo)).toEqual(['o/a'])
+    expect(v.action.note).toBeUndefined()
+    expect(v.session.note).toBeUndefined()
+    expect(v.session.empty.what).not.toMatch(/verborgen door een blokkade/)
+    expect(v.stale).toBe(false)
+  })
+
+  it('an answer read with the repo selection in force shows its count, whatever the order', () => {
+    const three = [
+      { slug: 'o/a', state: 'ready' as const, refreshing: false },
+      { slug: 'o/b', state: 'ready' as const, refreshing: false },
+      { slug: 'o/c', state: 'ready' as const, refreshing: false },
+    ]
+    const d = data({ sources: three, needs_action: [item({ repo: 'o/a' })], needs_action_blocked: 2, hidden: ['o/c', 'o/b'] })
+    expect(inboxView(d, new Set(['o/b', 'o/c'])).action.note).toBe('2 verborgen door een blokkade')
+    // Switching o/b back on is another selection too: the count lacks o/b.
+    expect(inboxView(d, new Set(['o/c'])).action.note).toBeUndefined()
   })
 })
 
