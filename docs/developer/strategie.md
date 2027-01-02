@@ -58,7 +58,8 @@ In deze volgorde:
   [M2](https://github.com/CorneeldH/lighthouse/pull/123)).
 - **S4** Een tweede harness voor runs; Codex blijft reviewer
   ([M2](https://github.com/CorneeldH/lighthouse/pull/123),
-  [Werkplek zonder kenn-forge](https://github.com/CorneeldH/lighthouse/milestone/8)).
+  [Werkplek zonder kenn-forge](https://github.com/CorneeldH/lighthouse/milestone/8)). De
+  [harnessmatrix](../architecture/harness-matrix.md) laat zien welke grenzen buiten Claude Code blijven staan.
 - **S5** Een eigen sandbox: podman, systemd en Unix-rechten volstaan
   ([Isolatie](https://github.com/CorneeldH/lighthouse/milestone/15)).
 - **S6** Automatische promotie van model, skill of configuratie: een wijziging volgt op een menselijk

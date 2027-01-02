@@ -21,6 +21,9 @@ zijn opgeslagen houden `harness_not_linked` tot een collect zonder `--since-last
 Codex-modellen hebben geen rij in `internal/telemetry/prices.toml`, omdat er geen officiële
 OpenAI-prijs in de repo vastligt: hun gebruik telt tokens en blijft `unpriced`. `review_runs` draagt
 geen tokens, dus de tokens van een Codex-review tellen één keer, in de sessie.
+Een Codex-sessie zonder branch in agentsview krijgt dus `no_issue_number` en valt buiten elk traject. Welke
+grenzen gelden als Codex de reviewer is (`variant:plan_review=codex`), staat in de
+[harnessmatrix](architecture/harness-matrix.md).
 
 Wat de pas vond, staat per repo in `source_status` (`internal/telemetry/source_status.go`; toestanden
 `ok`, `not_configured`, `disabled`, `unreachable`, `auth_required`, `no_codex_source`, `unknown`).
@@ -193,6 +196,8 @@ database, dan staat er `(measured over N of M OTel sessions)` en geldt het aanta
   informatie per bronmap.
 - De bronstatus wordt niet naar de hub gesynchroniseerd: een hub toont voor Codex en OpenCode
   `onbekend`, nooit een nul.
+- Het koppelen van Codex en OpenCode loopt alleen via de git-branch van de sessie; zonder branch (of op
+  `main`) komt de sessie in geen traject, en zonder prijsrij blijft zijn gebruik `unpriced`.
 - De agentnaam `claude` is afgeleid van het OpenAPI-document, niet live bevestigd.
 - Controller-runs (`tick_collect`) vallen buiten de vergelijking.
 - Een transcript dat in het laatste uur (`collect.CloseAfter`) veranderde, wordt nog niet

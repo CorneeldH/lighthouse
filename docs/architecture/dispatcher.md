@@ -259,7 +259,7 @@ Decision comment plus that row: the comment is posted before the action, and a f
 
 ## Rejected approaches
 
-- A second harness for runs; Codex stays the reviewer (direction doc, N1).
+- A second harness for runs; Codex stays the reviewer (direction doc, N1). Codex as reviewer is already in the assignment: a `variant:plan_review=codex` or `variant:spec_review=codex` label makes `dispatch.RoleHarness` name Codex for the review role, and nothing else; which boundaries still hold there is in the [harness matrix](harness-matrix.md).
 - A merge of a PR that is not the run's own (N3, left to #813), or a switch that turns merging off per repo. A decider per decision point in `[decisions]` is allowed: by default a green PR still merges itself.
 - The pusher reading the spec and plan from the worktree: the worktree is untrusted input, so the issue chain is the source.
 - The comment id or a content hash as the key between work file and run: see [meta](meta.md).

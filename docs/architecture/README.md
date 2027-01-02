@@ -88,3 +88,5 @@ graph LR
 <!-- lighthouse:end architecture -->
 
 What is in the binary, what only this repo has and what is on its way in is in [factory.md](factory.md).
+
+Which boundaries still hold when a run uses Codex instead of Claude Code is in [harness-matrix.md](harness-matrix.md).
