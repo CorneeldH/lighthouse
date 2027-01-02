@@ -10,7 +10,7 @@ import (
 
 // checkWritable refuses a checkout that serve cannot write to: a fetch and `git worktree add`
 // write into the .git of the main checkout, and the round writes the lock and the worktree
-// under worktree.root. Under a hardened service unit (ProtectHome=read-only) neither is
+// under the worktree root. Under a hardened service unit (ProtectHome=read-only) neither is
 // possible; the answer is a 409 that names the directory and the fix, not a 500 or a git
 // failure on every refresh.
 func checkWritable(loc location) error {
