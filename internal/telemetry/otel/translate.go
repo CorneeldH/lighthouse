@@ -248,6 +248,23 @@ func translateClaudeCode(rec logRecord, a attrs, ev *Event) outcome {
 	return outcomeUsage
 }
 
+// codexUsageKeys picks the token names the record uses, the Codex names before the GenAI names;
+// false when it holds neither.
+func codexUsageKeys(a attrs) (tokenKeys, bool) {
+	if codexTokenKeys.in(a) {
+		return codexTokenKeys, true
+	}
+	return codexGenAITokenKeys, codexGenAITokenKeys.in(a)
+}
+
+// codexModel reads the GenAI model name, else the plain model attribute.
+func codexModel(a attrs) string {
+	if m := a.str(attrGenAIModel); m != "" {
+		return m
+	}
+	return a.str(attrModel)
+}
+
 // translateCodex handles a record of the codex harness; only response.completed with a token
 // count carries usage. Codex also logs response.completed with only duration_ms (the SSE
 // transport) or only error.message (a failure): counting those would store a measured zero.
@@ -262,18 +279,12 @@ func translateCodex(rec logRecord, a attrs, ev *Event) outcome {
 	if a.str(attrEventKind) != kindResponseDone {
 		return outcomeSkip
 	}
-	keys := codexTokenKeys
-	if !keys.in(a) {
-		keys = codexGenAITokenKeys
-	}
-	if !keys.in(a) {
+	keys, ok := codexUsageKeys(a)
+	if !ok {
 		return outcomeSkip
 	}
 	ev.SessionKey = a.str(attrConversationID)
-	ev.Model = a.str(attrGenAIModel)
-	if ev.Model == "" {
-		ev.Model = a.str(attrModel)
-	}
+	ev.Model = codexModel(a)
 	stamp := recordStamp(rec)
 	if ev.SessionKey == "" || ev.Model == "" || (rec.SpanID == "" && stamp == noStamp) {
 		return outcomeBad
