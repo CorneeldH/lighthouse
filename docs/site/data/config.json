@@ -1323,7 +1323,9 @@
               "required": "no",
               "about": "Where the policy lives: github:owner/name or a local path.",
               "example": "github:acme/policy",
-              "readers": []
+              "readers": [
+                "internal/initcmd/policy.go"
+              ]
             },
             {
               "key": "policy.ref",
@@ -1331,7 +1333,9 @@
               "required": "no",
               "about": "The full commit SHA (40 lowercase hex characters) the policy is pinned to.",
               "example": "0123456789abcdef0123456789abcdef01234567",
-              "readers": []
+              "readers": [
+                "internal/initcmd/policy.go"
+              ]
             }
           ]
         },
