@@ -41,6 +41,14 @@
    "str"
   ],
   [
+   "paths.taste_strategy",
+   "str"
+  ],
+  [
+   "paths.context_strategy",
+   "str"
+  ],
+  [
    "paths.glossary",
    "str"
   ],

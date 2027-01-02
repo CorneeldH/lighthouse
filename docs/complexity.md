@@ -272,7 +272,7 @@ Een Node-root die niet te meten is, geeft nooit een stil groen:
   zo'n bestand krijgt een eigen regel op stderr, `<bestand>:<regel>: eslint could not check this
   file: <melding van eslint>`.
 
-De adopter pint niets: de pins van de meetset zitten in het binary.
+De adopter pint niets: de pins van de meetset zitten in het binary. De meetset (`internal/complexity/eslint/measure/`) deelt zijn pins met `web/package.json`; `TestMeasureSetPinsMatchWeb` is rood als ze verschillen.
 
 ## De licentie van sonarjs
 

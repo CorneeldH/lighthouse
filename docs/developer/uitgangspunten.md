@@ -15,6 +15,8 @@ meer is.
 
 ## A. De mens bepaalt intent en taste, de keten doet de rest op bewijs, boven de mens als ritueel goedkeurder
 
+*Kolom: intent*
+
 Vertrouwen geldt per soort wijziging en is intrekbaar.
 
 *Waarom*: een goedkeuring die de uitkomst niet verandert, kost aandacht en levert niets.
@@ -27,6 +29,8 @@ Vertrouwen geldt per soort wijziging en is intrekbaar.
 
 ## B. Het doel van een praktijk boven zijn menselijke vorm
 
+*Kolom: context*
+
 Een praktijk blijft alleen als hij zijn waarde aantoont; G is daarvan de meetregel.
 
 *Waarom*: lighthouse is AI-native: een praktijk blijft om wat hij bereikt, niet omdat mensen hem zo
@@ -36,6 +40,8 @@ deden.
 
 ## C. Luid "kon niet controleren" boven stil groen
 
+*Kolom: taste*
+
 Ook in metingen: een eerlijk label boven een mooie metriek.
 
 *Waarom*: een gate die stil stopt met kijken, ziet eruit als schone code.
@@ -43,6 +49,8 @@ Ook in metingen: een eerlijk label boven een mooie metriek.
 *Bewijs*: [zonder Python](https://github.com/CorneeldH/lighthouse/pull/286), [canary per regel](https://github.com/CorneeldH/lighthouse/pull/444), [kaarten](https://github.com/CorneeldH/lighthouse/pull/107)
 
 ## D. Een check boven een oordeel of een herinnering
+
+*Kolom: taste*
 
 Wat te controleren is, wordt een check, en een fout wordt er een.
 
@@ -52,11 +60,15 @@ Wat te controleren is, wordt een check, en een fout wordt er een.
 
 ## E. Eén bron boven een kopie die kan afdrijven
 
+*Kolom: taste*
+
 *Waarom*: twee bronnen lopen stil uit elkaar.
 
 *Bewijs*: [forge via REST](https://github.com/CorneeldH/lighthouse/pull/421), [werkplek zonder kenn-forge](https://github.com/CorneeldH/lighthouse/pull/291), [milestoneprioriteit](https://github.com/CorneeldH/lighthouse/pull/468)
 
 ## I. Eén eigenaar per veranderlijke resource boven gedeelde toegang met afspraken
+
+*Kolom: taste*
 
 Wat een run of stap schrijft (een bare clone, een worktree, de database), heeft één eigenaar of een afdwingende grens (slot, transactie); de rest vraagt het hem of werkt binnen die grens.
 
@@ -66,6 +78,8 @@ Wat een run of stap schrijft (een bare clone, een worktree, de database), heeft 
 
 ## H. Elke handeling als CLI-commando boven een handeling die alleen de UI kent
 
+*Kolom: taste*
+
 De UI van `lighthouse serve` draait op de API; API en CLI delen één Go-functie per handeling.
 
 *Waarom*: een agent bedient lighthouse via de terminal; wat alleen in de UI kan, bestaat voor hem niet.
@@ -74,6 +88,8 @@ De UI van `lighthouse serve` draait op de API; API en CLI delen één Go-functie
 
 ## F. Overzicht eerst, inzoomen waar nodig, boven alles tegelijk
 
+*Kolom: context*
+
 Stil bij succes; wat twijfel meldt, valt onder C.
 
 *Waarom*: aandacht is schaars.
@@ -81,6 +97,8 @@ Stil bij succes; wat twijfel meldt, valt onder C.
 *Bewijs*: [systeemkaart](https://github.com/CorneeldH/lighthouse/pull/157), [plattegrond na init](https://github.com/CorneeldH/lighthouse/pull/188), [prioritering](https://github.com/CorneeldH/lighthouse/pull/405)
 
 ## G. Weinig onderdelen die bewezen iets toevoegen boven meer machinerie
+
+*Kolom: context*
 
 Dit geldt voor *wat* we bouwen, niet voor hoe grondig een gate controleert. Dit geldt ook voor configuratiesleutels. Wat blijft, houdt zijn vervanging goedkoop: bij twijfel kies wat later makkelijker te veranderen is (*Easier to Change*).
 

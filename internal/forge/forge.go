@@ -84,6 +84,10 @@ type Forge interface {
 	// by milestone title and then number; At is the last such moment.
 	MilestonedIssues(ctx context.Context, since, until time.Time) ([]MilestonedIssue, error)
 	BranchPRs(ctx context.Context, branch string) ([]PR, error)
+	// ListOpenPRs lists the open pull requests of the repo with their Author, following every
+	// page. Only a PR that is no draft and whose head is in this repository carries Mergeable and
+	// Checks: no route merges another, so it costs no read. Closes is false on each.
+	ListOpenPRs(ctx context.Context) ([]PR, error)
 	// PullHeads lists every pull request or merge request of the repo, in any state, over all
 	// pages: its number, state, merge time and head branch.
 	PullHeads(ctx context.Context) ([]PullHead, error)

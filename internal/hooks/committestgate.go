@@ -55,6 +55,8 @@ func CommitTestGate(ctx context.Context, root, stand string, p hook.Payload) hoo
 		Env:   withoutEnv(os.Environ(), "LIGHTHOUSE_REPO_ROOT"),
 		Bash:  bash,
 		Trace: os.Getenv("LIGHTHOUSE_GATE_TRACE"),
+		// Only the recorder of the hook entry: commitgate does not know the store.
+		Record: defaultGateRecorder(),
 	}
 	// A test seam: a value that is no whole number leaves the real clock in place.
 	if start, err := strconv.ParseInt(os.Getenv("LIGHTHOUSE_GATE_START"), 10, 64); err == nil {

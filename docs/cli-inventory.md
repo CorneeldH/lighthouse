@@ -28,6 +28,9 @@ Generated from the cobra tree by `TestCLIInventory`; do not edit by hand. Each c
 | `architecture closes` | no | flag | yes | yes | payload |
 | `architecture generate` | no | it writes the generated blocks into the architecture docs; the files are the result | yes | yes | none |
 | `ask` | no | it posts one comment and prints its URL, or with --dry-run the question for a person to read | yes | yes | none |
+| `backlog` | no | a parent command: without a subcommand it only reports a usage error | a parent command: the examples belong to its subcommands | yes | none |
+| `backlog judge` | no | it writes files or forge state and prints one confirmation line; the exit code is the result | yes | yes | none |
+| `backlog suggestions` | no | flag | yes | yes | none |
 | `board-start` | no | it writes files or forge state and prints one confirmation line; the exit code is the result | yes | yes | none |
 | `brake` | no | a parent command: without a subcommand it only reports a usage error | a parent command: the examples belong to its subcommands | yes | none |
 | `brake faults` | no | flag | yes | yes | none |
@@ -181,6 +184,7 @@ Generated from the cobra tree by `TestCLIInventory`; do not edit by hand. Each c
 | `serve` | no | it runs the server, whose endpoints serve the JSON | yes | yes | none |
 | `state` | no | group | group | group | group |
 | `state answer` | no | it writes files or forge state and prints one confirmation line; the exit code is the result | yes | the exit codes are in the help of the parent command | none |
+| `state controller` | no | it writes files or forge state and prints one confirmation line; the exit code is the result | yes | the exit codes are in the help of the parent command | none |
 | `state done` | no | it writes files or forge state and prints one confirmation line; the exit code is the result | yes | the exit codes are in the help of the parent command | none |
 | `state label` | no | it writes files or forge state and prints one confirmation line; the exit code is the result | yes | the exit codes are in the help of the parent command | none |
 | `state restore` | no | it writes files or forge state and prints one confirmation line; the exit code is the result | yes | the exit codes are in the help of the parent command | none |

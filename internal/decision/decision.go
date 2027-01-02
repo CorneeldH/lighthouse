@@ -32,6 +32,8 @@ const (
 	PointAdopt           = "adopt"
 	PointPermission      = "permission"
 	PointDesign          = "design"
+	PointMerge           = "merge"
+	PointMergeAuto       = "merge-auto"
 )
 
 // The two answers every point has.
@@ -181,6 +183,14 @@ func Points() []Point {
 			Name: PointDesign, Question: "decision_question_design", Object: ObjectIssue,
 			Answers: []Answer{{ID: AnswerHeadless, Executes: true}, {ID: AnswerHuman}},
 			Allowed: []DeciderKind{KindAgent, KindHuman}, Default: KindHuman, Settable: true,
+		},
+		{
+			Name: PointMerge, Question: "decision_question_merge", Object: ObjectPRHead,
+			Answers: answers(), Allowed: []DeciderKind{KindRule, KindHuman}, Default: KindRule, Settable: true,
+		},
+		{
+			Name: PointMergeAuto, Question: "decision_question_merge_auto", Object: ObjectPRHead,
+			Answers: answers(), Allowed: []DeciderKind{KindRule, KindHuman}, Default: KindHuman, Settable: true,
 		},
 	}
 }

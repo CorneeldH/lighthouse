@@ -115,12 +115,27 @@ func wider(head, base decisionsAt, cfg hostconfig.Dispatch) bool {
 // pointWider reports whether head trusts point more than base: a decider of a higher rank, or for
 // adopt an agent whose kinds grew.
 func pointWider(point string, head, base decision.Settings, cfg hostconfig.Dispatch) bool {
+	if point == decision.PointMergeAuto {
+		return autoWider(head, base)
+	}
 	h, _ := decision.Effective(point, head, cfg.WorkflowPush, cfg.JudgeOf(point))
 	b, _ := decision.Effective(point, base, cfg.WorkflowPush, cfg.JudgeOf(point))
 	if decision.Rank(h) > decision.Rank(b) {
 		return true
 	}
 	return point == decision.PointAdopt && h == decision.KindAgent && widerKinds(head.AdoptKinds, base.AdoptKinds)
+}
+
+// autoWider reports whether head trusts merge-auto more than base for any PR kind.
+func autoWider(head, base decision.Settings) bool {
+	for kind := range head.MergeAuto {
+		h, _ := decision.EffectiveKind(head, kind)
+		b, _ := decision.EffectiveKind(base, kind)
+		if decision.Rank(h) > decision.Rank(b) {
+			return true
+		}
+	}
+	return false
 }
 
 // widerKinds reports whether head holds a job that base does not.
@@ -135,8 +150,8 @@ func measurable(pr forge.PR) bool {
 	return dispatch.MergeCandidate(pr) && !pr.CrossRepo && dispatch.ValidBranch(pr.HeadRef)
 }
 
-// withWidening sets WidensDecisions, or WideningUnknown, on every measurable PR of in: those of
-// the items and of the open scheduled runs. One PR on one head is measured once per tick; an
+// withWidening sets WidensDecisions, or WideningUnknown, on every measurable PR of in (prLists):
+// those of the items, of the open scheduled runs and the automatic PRs. One PR on one head is measured once per tick; an
 // unknown or fail-closed measurement is one line on report.
 func (e tickEnv) withWidening(ctx context.Context, cfg hostconfig.Dispatch, repo repoconfig.Repo, in *dispatch.RepoInput,
 	report io.Writer) {
@@ -155,10 +170,7 @@ func (e tickEnv) withWidening(ctx context.Context, cfg hostconfig.Dispatch, repo
 			prs[i].WidensDecisions, prs[i].WideningUnknown = w == widensYes, w == widensUnknown
 		}
 	}
-	for i := range in.Snapshot.Items {
-		measure(in.Snapshot.Items[i].PRs)
-	}
-	for _, prs := range in.Snapshot.ScheduledPRs {
+	for _, prs := range prLists(&in.Snapshot) {
 		measure(prs)
 	}
 }

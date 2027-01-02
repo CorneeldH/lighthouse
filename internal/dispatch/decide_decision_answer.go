@@ -16,9 +16,10 @@ import (
 // session.
 func mergeQuestion(h protocol.Header) bool { return pointQuestion(h, decision.PointWorkflowMerge) }
 
-// decisionsQuestion reports whether h is the 🤖 Vraag on decisions-change: point, PR and head.
+// decisionsQuestion reports whether h is the 🤖 Vraag of a point tick itself asks, decisions-change
+// or merge: point, PR and head.
 func decisionsQuestion(h protocol.Header) bool {
-	return pointQuestion(h, decision.PointDecisionsChange)
+	return pointQuestion(h, decision.PointDecisionsChange) || pointQuestion(h, decision.PointMerge)
 }
 
 // pointQuestion reports whether h is a 🤖 Vraag on point about a PR on a head.
@@ -26,8 +27,8 @@ func pointQuestion(h protocol.Header, point string) bool {
 	return h.Kind == protocol.KindQuestion && h.Fields["point"] == point && h.Fields["pr"] != "" && h.Fields["head"] != ""
 }
 
-// answerDecision handles a yes or no to a merge or decisions-change Question, and an answer id to
-// a ci-rerun Question. Only the first readable answer counts (readAnswer over answersTo); without
+// answerDecision handles a yes or no to a workflow-merge, decisions-change or merge Question, and an
+// answer id to a ci-rerun Question. Only the first readable answer counts (readAnswer over answersTo); without
 // one nothing happens and the Question stays open. It never resumes a session. The answer binds to the row that asked
 // exactly this point and object (askingRow): without one the issue goes back. The action of an
 // answer carries no CommentID: no 🚀 goes on the answer, so the first answer stays the first.
@@ -62,7 +63,7 @@ func (c issueCtx) answerRoute(q *parsed, row runs.Row, pr int, head, reason stri
 }
 
 // askingRow is the row that asked Question q about PR pr on head: the merge pusher's row for a
-// merge Question, the closed run for a decisions-change or a ci-rerun Question.
+// workflow-merge Question, the closed run for a decisions-change, merge or ci-rerun Question.
 func (c issueCtx) askingRow(q *parsed, pr int, head string) (runs.Row, bool) {
 	switch {
 	case mergeQuestion(q.Header):
@@ -70,7 +71,7 @@ func (c issueCtx) askingRow(q *parsed, pr int, head string) (runs.Row, bool) {
 	case ciRerunQuestion(q.Header):
 		return c.newestAsking(q.Time, func(r runs.Row) bool { return c.asksCIRerun(r, pr, head) })
 	}
-	return c.newestAsking(q.Time, func(r runs.Row) bool { return c.asksDecisions(r, pr, head) })
+	return c.newestAsking(q.Time, func(r runs.Row) bool { return c.asksDecisions(r, q.Header.Fields["point"], pr, head) })
 }
 
 // askingMergeRow is the newest merge pusher row that closed on the workflow-merge Question about
@@ -117,15 +118,15 @@ func (c issueCtx) newestAsking(t time.Time, asks func(runs.Row) bool) (runs.Row,
 	return best, found
 }
 
-// asksDecisions reports whether r is a run of this issue that closed on the decisions-change
-// Question about PR pr on head: its close reason is decisionsArg and its record names that point
-// and object. Any command can ask it: an agent run, a push row, a decision row.
-func (c issueCtx) asksDecisions(r runs.Row, pr int, head string) bool {
-	if r.Issue != c.it.Issue || r.Outcome != runs.Question || r.Reason != decisionsArg(pr, head) {
+// asksDecisions reports whether r is a run of this issue that closed on the Question of point
+// (decisions-change or merge) about PR pr on head: its close reason is askArg and its record names
+// that point and object. Any command can ask it: an agent run, a push row, a decision row.
+func (c issueCtx) asksDecisions(r runs.Row, point string, pr int, head string) bool {
+	if r.Issue != c.it.Issue || r.Outcome != runs.Question || r.Reason != askArg(point, pr, head) {
 		return false
 	}
 	d, ok := decision.ParseRecord(r.Decision)
-	return ok && d.Point == decision.PointDecisionsChange && d.Object == decision.ObjectPR(pr, head)
+	return ok && d.Point == point && d.Object == decision.ObjectPR(pr, head)
 }
 
 // asksMerge reports whether r is a merge pusher row of this issue that closed on the
@@ -162,7 +163,8 @@ func (c issueCtx) mergeYes(pr int, head string, d decision.Decision, at time.Tim
 	return p, true
 }
 
-// decisionsAnswer is the yes or no of a human to the decisions-change Question about PR pr on head,
+// decisionsAnswer is the yes or no of a human to the decisions-change or merge Question about PR pr
+// on head,
 // carrying d, whose session is that of the run that asked it. A yes opens the processless decision
 // row under the decision key with that session (once: a spent key gets nothing; a PR no longer
 // open neither); a no is the fix-pr run of decisionNo, with that session.
@@ -170,7 +172,7 @@ func (c issueCtx) decisionsAnswer(pr int, head, reason string, d decision.Decisi
 	if d.Answer != decision.AnswerYes {
 		return c.decisionNo(pr, head, d.Session, reason, d, decisionNoReasons)
 	}
-	key := decision.Key(decision.PointDecisionsChange, decision.ObjectPR(pr, head))
+	key := decision.Key(d.Point, decision.ObjectPR(pr, head))
 	open, ok := c.openPR(pr)
 	if c.spent(key) || !ok {
 		return planned{}, false
@@ -203,7 +205,7 @@ func (c issueCtx) claimDecision(key string, pr forge.PR, session string, d decis
 type noReasons struct{ no, ceiling string }
 
 var (
-	// decisionNoReasons are those of a no to workflow-merge or decisions-change.
+	// decisionNoReasons are those of a no to workflow-merge, decisions-change or merge.
 	decisionNoReasons = noReasons{no: "reason_decision_no", ceiling: "reason_decision_no_ceiling"}
 	// ciRerunRedReasons are those of a red to ci-rerun: the human found the job truly red.
 	ciRerunRedReasons = noReasons{no: "reason_ci_rerun_red", ceiling: "reason_ci_rerun_red_ceiling"}

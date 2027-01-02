@@ -20,6 +20,7 @@ type PRSummary struct {
 	Mergeable string    // MERGEABLE, CONFLICTING, UNKNOWN; "" for a merged PR
 	Checks    string    // statusCheckRollup.state, "" without checks
 	MergedAt  time.Time // zero while not merged
+	Body      string    // the PR description; filled by MergedPRs only
 }
 
 // searchLimit is the most results one GitHub search returns.
@@ -98,7 +99,7 @@ func (c *GitHub) MergedPRs(ctx context.Context, since, until time.Time) ([]PRSum
 		if it.PullRequest == nil || !inPeriod(it.MergedAt, since, until) {
 			continue
 		}
-		out = append(out, PRSummary{Number: it.Number, Title: it.Title, URL: it.HTMLURL, Draft: it.Draft, MergedAt: it.MergedAt})
+		out = append(out, PRSummary{Number: it.Number, Title: it.Title, URL: it.HTMLURL, Draft: it.Draft, MergedAt: it.MergedAt, Body: it.Body})
 	}
 	slices.SortFunc(out, func(a, b PRSummary) int {
 		return cmp.Or(a.MergedAt.Compare(b.MergedAt), cmp.Compare(a.Number, b.Number))

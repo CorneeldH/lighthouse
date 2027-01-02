@@ -78,3 +78,28 @@ func TestFormatFindingWithoutLine(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+func manifestRoot(t *testing.T, packages string) string {
+	t.Helper()
+	return writeRepo(t, map[string]string{".lighthouse/manifest.toml": "version = \"dev\"\npackages = [" + packages + "]\n"})
+}
+
+func TestManifestPowershellIsALanguage(t *testing.T) {
+	got, unknown, err := manifestLanguages(manifestRoot(t, `"core", "powershell"`))
+	if err != nil || len(unknown) != 0 || len(got) != 1 || got[0] != Lang("powershell") {
+		t.Errorf("got=%v unknown=%v err=%v", got, unknown, err)
+	}
+}
+
+// Classification: fails when a pack without a checker is skipped silently, or when core or
+// demo-video are reported.
+func TestUnknownPackIsUnchecked(t *testing.T) {
+	root := manifestRoot(t, `"core", "demo-video", "mystery"`)
+	res, err := Check(Options{Root: root}, Env{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Code() != 3 || len(res.Unchecked) != 1 || res.Unchecked[0] != "no lint checker for pack mystery" {
+		t.Errorf("code=%d unchecked=%v", res.Code(), res.Unchecked)
+	}
+}
