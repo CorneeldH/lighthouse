@@ -148,3 +148,25 @@ func TestPrintBranch(t *testing.T) {
 		t.Errorf("stdout %q stderr %q", out.String(), errb.String())
 	}
 }
+
+func TestRunRejectsBadArguments(t *testing.T) {
+	source, site := t.TempDir(), t.TempDir()
+	writeGuide(t, source, "# Install\n\nBody.\n")
+	for _, args := range [][]string{
+		{"--tag", "v0.28.3", "--site", site},
+		{"--tag", "v0.28.3", "--source", source},
+		{"--tag", "v0.28.3", "--source", source, "--site", site, "extra"},
+		{"--print-branch", "--tag", "v0.28.3", "extra"},
+	} {
+		var out, errb bytes.Buffer
+		if code := run(args, &out, &errb); code != 1 {
+			t.Errorf("run(%v) = %d, want 1", args, code)
+		}
+		if out.Len() != 0 || errb.Len() == 0 {
+			t.Errorf("run(%v) stdout %q stderr %q", args, out.String(), errb.String())
+		}
+		if _, err := os.Stat(filepath.Join(site, "agents")); err == nil {
+			t.Errorf("run(%v) wrote into the site", args)
+		}
+	}
+}

@@ -21,46 +21,68 @@ func main() {
 	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
 }
 
-func run(args []string, stdout, stderr io.Writer) int {
+// options are the parsed flags of one call.
+type options struct {
+	printBranch       bool
+	tag, source, site string
+}
+
+// parseArgs parses args; a positional argument or a missing --source/--site is an error.
+func parseArgs(args []string) (options, error) {
+	var o options
 	fs := flag.NewFlagSet("guidepin", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
-	printBranch := fs.Bool("print-branch", false, "print the release branch of --tag")
-	tag := fs.String("tag", "", "stable release tag, vMAJOR.MINOR.PATCH")
-	source := fs.String("source", "", "checkout of the release branch")
-	site := fs.String("site", "", "site directory to write the guide into")
+	fs.BoolVar(&o.printBranch, "print-branch", false, "print the release branch of --tag")
+	fs.StringVar(&o.tag, "tag", "", "stable release tag, vMAJOR.MINOR.PATCH")
+	fs.StringVar(&o.source, "source", "", "checkout of the release branch")
+	fs.StringVar(&o.site, "site", "", "site directory to write the guide into")
 	if err := fs.Parse(args); err != nil {
+		return o, err
+	}
+	if fs.NArg() > 0 {
+		return o, fmt.Errorf("unexpected argument %q", fs.Arg(0))
+	}
+	if !o.printBranch && (o.source == "" || o.site == "") {
+		return o, fmt.Errorf("--source and --site are required")
+	}
+	return o, nil
+}
+
+func run(args []string, stdout, stderr io.Writer) int {
+	o, err := parseArgs(args)
+	if err != nil {
 		return fail(stderr, err)
 	}
-	if *printBranch {
-		branch, err := BranchOf(*tag)
-		if err != nil {
-			return fail(stderr, err)
-		}
+	branch, err := BranchOf(o.tag)
+	if err != nil {
+		return fail(stderr, err)
+	}
+	if o.printBranch {
 		_, _ = fmt.Fprintln(stdout, branch)
 		return 0
 	}
-	if *source == "" || *site == "" {
-		return fail(stderr, fmt.Errorf("--source and --site are required"))
-	}
-	if _, err := BranchOf(*tag); err != nil {
-		return fail(stderr, err)
-	}
-	guide, err := os.ReadFile(filepath.Join(*source, sourceGuide))
-	if err != nil {
-		return fail(stderr, err)
-	}
-	stamped, err := Stamp(guide, *tag)
-	if err != nil {
-		return fail(stderr, err)
-	}
-	target := filepath.Join(*site, siteGuide)
-	if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
-		return fail(stderr, err)
-	}
-	if err := os.WriteFile(target, stamped, 0o644); err != nil {
+	if err := pin(o); err != nil {
 		return fail(stderr, err)
 	}
 	return 0
+}
+
+// pin reads the guide of the source checkout, stamps it and writes it into the site. Nothing is
+// written when an earlier step fails.
+func pin(o options) error {
+	guide, err := os.ReadFile(filepath.Join(o.source, sourceGuide))
+	if err != nil {
+		return err
+	}
+	stamped, err := Stamp(guide, o.tag)
+	if err != nil {
+		return err
+	}
+	target := filepath.Join(o.site, siteGuide)
+	if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
+		return err
+	}
+	return os.WriteFile(target, stamped, 0o644)
 }
 
 // fail reports err on one line and returns the exit code of a verdict.
