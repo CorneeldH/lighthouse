@@ -97,7 +97,7 @@ gaten.
 Onder Coverage staat, als er scores zijn, een sectie met de sessies waarvoor agentsview een
 gezondheidscijfer en friction-tellingen gaf. De regels komen uit `agentsview_sessions` in de
 coverage-respons: de 50 laatst gescoorde sessies, gefilterd op de repo van het tabblad, zonder
-koppeling naar een traject (zulke sessies zijn niet aan een traject gebonden). Elke sectie draagt
+koppeling naar een traject (zulke sessies zijn niet aan een traject gebonden). Elke regel draagt
 de vaste tekst `agentsview, heuristiek`: het is de inschatting van agentsview, geen meting van
 lighthouse. Zonder scores is de sectie er niet. Namen en regels: [scores](scores.md#de-scores-agentsview-832).
 
