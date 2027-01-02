@@ -360,7 +360,8 @@ func TestOddTokenUsageDoesNotAbort(t *testing.T) {
 	}
 }
 
-func TestSessionsDecodesSignals(t *testing.T) {
+func signalSessions(t *testing.T) []Session {
+	t.Helper()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		serveJSON(w, fixture(t, "sessions_signals.json"))
 	}))
@@ -372,6 +373,11 @@ func TestSessionsDecodesSignals(t *testing.T) {
 	if len(got) != 3 {
 		t.Fatalf("sessions = %d", len(got))
 	}
+	return got
+}
+
+func TestSessionsDecodesSignals(t *testing.T) {
+	got := signalSessions(t)
 	if got[0].HealthGrade != "C" || got[0].HealthScore == nil || *got[0].HealthScore != 62 {
 		t.Fatalf("grade = %q score = %v", got[0].HealthGrade, got[0].HealthScore)
 	}
@@ -380,6 +386,10 @@ func TestSessionsDecodesSignals(t *testing.T) {
 	if c := got[0].Friction.Counts(); !reflect.DeepEqual(c, want) {
 		t.Fatalf("counts = %v", c)
 	}
+}
+
+func TestSessionsSignalsAbsentOrPending(t *testing.T) {
+	got := signalSessions(t)
 	if got[1].HealthGrade != "" || got[1].HealthScore != nil || got[1].SignalsPendingSince != "" {
 		t.Fatalf("second = %+v", got[1])
 	}
