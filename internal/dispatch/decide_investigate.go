@@ -244,7 +244,7 @@ func investigatePrompt(issue int, r *parsed) string {
 func (c issueCtx) awaitInvestigation(out []planned) []planned {
 	c.closes = map[int64]bool{}
 	for _, p := range out {
-		if p.RunID != 0 && p.Kind != KindNoteDone && p.Kind != KindRepost {
+		if p.RunID != 0 && p.Kind != KindNoteDone && p.Kind != KindRepost && p.Kind != KindCIRerunJudge {
 			c.closes[p.RunID] = true
 		}
 	}

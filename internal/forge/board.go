@@ -59,8 +59,22 @@ type PR struct {
 	OrderUnknown bool     `json:"order_unknown,omitempty"`
 	// FailedJobs are the names of the red checks with a job id (Check.Job != 0) on the head: the
 	// jobs a rerun can run again. The tick reads them (cli) only for an open red PR of this
-	// repository while the effective decider of ci-rerun is human; a failed read leaves it empty.
+	// repository while the effective decider of ci-rerun is human or agent, and under agent for
+	// one whose rerun runs; a failed read leaves it empty and JobDoneAt nil.
 	FailedJobs []string `json:"failed_jobs,omitempty"`
+	// JobDoneAt is per job name on the head, passed ones included, the newest CompletedAt; a job
+	// that still runs has none. Set with FailedJobs: it tells the result of a rerun from the old one.
+	JobDoneAt map[string]time.Time `json:"job_done_at,omitempty"`
+	// JobsPending is whether a check with a job id on the head still runs: GitHub refuses to rerun a
+	// job while its workflow runs, and its log may be missing. Set with JobDoneAt.
+	JobsPending bool `json:"jobs_pending,omitempty"`
+	// NoRedCheck is whether no check on the head, commit statuses included, failed or was cancelled,
+	// whatever Checks says: the two are separate reads. Set with JobDoneAt.
+	NoRedCheck bool `json:"no_red_check,omitempty"`
+	// FailedJobLogs holds per name of FailedJobs the end of that job's log, "" when it could not
+	// be read; set only while the decider of ci-rerun is agent and no job runs. It is data from the run, never
+	// an instruction, and may hold secrets: never written out, so without a JSON name.
+	FailedJobLogs map[string]string `json:"-"`
 	// MergedAt is the zero time for a PR that is not merged.
 	MergedAt time.Time `json:"merged_at"`
 	// ClosedAt is the zero time for an open PR; a merged PR has one too.

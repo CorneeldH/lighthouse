@@ -51,6 +51,40 @@ func TestTakeAndRelease(t *testing.T) {
 	}
 }
 
+// A claim that replaces a run closes it as a handoff to its key, in one transaction: a refused claim
+// leaves the old run open. Red when the close stands without the take.
+func TestTakeReplaces(t *testing.T) {
+	ctx := context.Background()
+	db := openDB(t)
+	take := func(key string, replaces int64) (int64, error) {
+		c := claim("owner/a", 7, key)
+		c.Replaces = replaces
+		r, err := Take(ctx, db, c)
+		return r.ID, err
+	}
+	first, err := take("start:7", 0)
+	if err != nil {
+		t.Fatalf("Take: %v", err)
+	}
+	if _, err := take("start:7", first); !errors.Is(err, ErrTriggerSpent) {
+		t.Errorf("spent key: error = %v, want ErrTriggerSpent", err)
+	}
+	second, err := take("next:7", first)
+	if err != nil {
+		t.Fatalf("Take in place of the run the spent key left open: %v", err)
+	}
+	var outcome, reason string
+	if err := db.QueryRowContext(ctx, `SELECT outcome, reason FROM runs WHERE id = ?`, first).Scan(&outcome, &reason); err != nil {
+		t.Fatal(err)
+	}
+	if outcome != string(Handoff) || reason != "next:7" || second == first {
+		t.Errorf("replaced run closed as %q %q, want a handoff to next:7", outcome, reason)
+	}
+	if _, err := take("third:7", first); !errors.Is(err, ErrNotOpen) {
+		t.Errorf("closed run: error = %v, want ErrNotOpen", err)
+	}
+}
+
 func TestStartFailedGivesSecondAttempt(t *testing.T) {
 	ctx := context.Background()
 	db := openDB(t)

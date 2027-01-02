@@ -410,8 +410,8 @@ slash-commando's.
 voor een repo zonder uitgestelde en zonder mislukte actie ([architecture/dispatcher.md](architecture/dispatcher.md)). Zo probeert de volgende
 tick het opnieuw, ook als op het board niets veranderde: een start die op de nacht wacht, begint in
 de eerste tick binnen het venster. Hetzelfde geldt voor een repo waarvan tick deze tick iets niet kon
-lezen of meten: een niet gecontroleerde push met de hand, een onleesbare `[decisions]` of een onbekende
-verruimingsmeting van een PR. Die staan niet in de vingerafdruk, dus zonder bewaarde vingerafdruk is de
+lezen of meten: een niet gecontroleerde push met de hand, een onleesbare `[decisions]`, een onbekende
+verruimingsmeting van een PR of, onder `ci-rerun` `agent`, rode jobs die niet te lezen zijn of nog niet klaar zijn. Die staan niet in de vingerafdruk, dus zonder bewaarde vingerafdruk is de
 repo de volgende tick weer aan de beurt.
 
 **De volgorde van een start.** Eerst bereidt apply de werkplek voor en kijkt of die bezet is, dan
@@ -836,7 +836,7 @@ groen is. Eén uitzondering: bij `workflow-merge` met een afwijking is een rode 
 | `decisions-change` | Mag deze PR de instelling `[decisions]` wijzigen? | `yes` laat de merge door; `no` start een fix-pr-run | alleen `human` | `human`, niet instelbaar |
 | `merge` | Mag deze groene eigen PR naar main? | `yes` merget; `no` start een fix-pr-run, zoals bij `workflow-merge` | `rule`, `human` | `rule`: de merge van nu, zonder Vraag |
 | `merge-auto` | Mag deze automatisch gemaakte PR naar main? | `yes` merget; `no` wordt alleen vastgelegd: geen run, de PR blijft open | per soort, in `[decisions.merge-auto.<soort>]`: `dependabot`, `scheduled` en `release` `rule` of `human`, `pins` alleen `human` | `human` per soort; een soort zonder instelling doet niet mee |
-| `ci-rerun` | Is deze rode CI-job flaky (één keer opnieuw draaien) of echt rood? | `flaky` draait de job één keer opnieuw; `red` start een fix-pr-run; elk ander antwoord (ook `human`) laat de Vraag open | `rule`, `human` | `rule`: antwoord `red`, de fix-pr-route van nu |
+| `ci-rerun` | Is deze rode CI-job flaky (één keer opnieuw draaien) of echt rood? | `flaky` draait de job één keer opnieuw; `red` start een fix-pr-run; elk ander antwoord (ook `human`) laat de Vraag open | `rule`, `agent`, `human` | `rule`: antwoord `red`, de fix-pr-route van nu |
 | `question` | Mag de aanbeveling van de run voor elke deelvraag worden overgenomen? | `recommended` hervat de run met de aanbevolen opties; `human` laat de Vraag bij de mens | `agent`, `human` | `human` |
 | `resume` | Kan het werk na deze teruggave zonder mens verder? | `resume` start een verse sessie; `human` laat het issue bij de mens | `agent`, `human` | `human` |
 | `adopt` | Mag deze kandidaat uit het beslisissue van een geplande job een issue worden? | `adopt` maakt het issue; `reject` wijst de kandidaat af; `human` laat hem bij de mens | `agent`, `human` | `human` |
@@ -847,7 +847,7 @@ groen is. Eén uitzondering: bij `workflow-merge` met een afwijking is een rode 
   `workflow-push`, `workflow-merge`, `ci-rerun`, `question`, `resume`, `adopt`, `permission` en `design` (zie [install.md](install.md#decisions-in-lighthousetoml)). Tick leest
   die tabel uit `origin/<default branch>` (na een `git fetch`; mislukt die fetch, dan geldt de laatst gehaalde ref), nooit uit de
   worktree van een run. Een fout in één punt (onbekend punt, onbekende of niet-toegestane beslisser, `agent` zonder
-  reviewers in `host.toml`) laat dat punt terugvallen op `human`, niet op zijn standaard; de andere punten blijven gelden.
+  reviewers in `host.toml`, of zonder beoordelaar bij een punt dat er een heeft) laat dat punt terugvallen op `human`, niet op zijn standaard; de andere punten blijven gelden.
   Een `workflow-push` die iets anders zegt dan `review = "enforce"` in `host.toml` is één regel in het tick-log.
   Kan tick `origin/<default branch>` helemaal niet lezen, dan houdt het de push- en merge-pusherroutes van die repo
   deze tick vast: er start niets en er komt niets bij, de volgende tick probeert het opnieuw.
@@ -1045,30 +1045,69 @@ groen is. Eén uitzondering: bij `workflow-merge` met een afwijking is een rode 
 - **`no` op `workflow-merge` of `decisions-change`** start een fix-pr-run (sleutel `fixpr:<pr>:<gevraagde head>`) met de
   reden als oorzaak (`reason_decision_no`); bij het plafond van 3 fix-pr-runs gaat het issue terug met
   `reason_decision_no_ceiling`. Een `no` op een gesloten PR geeft het issue terug.
-- **`ci-rerun`.** Een rode eigen PR (open, geen fork, niet de default branch) met een falende job wordt alleen
-  een verzoek als de beslisser `human` is. Tick vraagt dan per rode job (kop `🤖 Vraag`, veld `point: ci-rerun`, veld
-  `job`, object `job:<pr>@<head>:<job>`) en wacht op `flaky` of `red`; de rij onder die sleutel is de
-  bron. Onder `rule` (de standaard) is het antwoord `red`: geen Vraag, de fix-pr-route van nu. `agent` is voor dit
-  punt niet toegestaan en valt terug op `human`, met een regel in het tick-log.
-  - **`flaky`** laat de tick zelf één rerun van die job doen op de head van het besluit: eerst het 🤖 Besluit, dan
-    `RerunJob(pr, head, job)` (GitHub: `POST /actions/jobs/{id}/rerun`, die alleen die ene job opnieuw draait; GitLab: het retry-eindpunt van de job). Staat de PR
-    dan op een andere head, dan doet een `flaky` niets en vraagt de volgende tick opnieuw op de nieuwe head.
+- **`ci-rerun`.** Gaat over een falende job van een rode eigen PR (open, geen fork, niet de default branch). Onder
+  `rule` (de standaard) is het antwoord `red`: geen Vraag, de fix-pr-route. Onder `human` vraagt tick per rode job
+  (kop `🤖 Vraag`, veld `point: ci-rerun`, veld `job`, object `job:<pr>@<head>:<job>`) en wacht op `flaky` of `red`.
+  Onder `agent` kiest een beoordelaar (zie hieronder).
+  - **`flaky`** draait die ene job opnieuw op de head van het besluit: eerst het 🤖 Besluit, dan
+    `RerunJob(pr, head, job)` (GitHub: `POST /actions/jobs/{id}/rerun`; GitLab: het retry-eindpunt van de job). Een
+    menselijk `flaky` op een PR die inmiddels op een andere head staat, draait niets; de volgende tick beoordeelt de
+    nieuwe head.
   - **`red`** start een fix-pr-run met `reason_ci_rerun_red`; bij het plafond van fix-pr-runs gaat het issue terug met
     `reason_ci_rerun_red_ceiling`.
-  - **Overige antwoorden.** Vrije tekst en het antwoord `human` tellen onder de beslisser `human` niet als antwoord: de
-    Vraag blijft open tot `flaky` of `red`.
-  - **Plafond.** Per head telt `maxRerunsPerHead = 3` besluiten. Is het plafond bereikt en is er nog een rode job
-    zonder besluit, dan gaat het issue terug naar een mens met `reason_ci_rerun_ceiling`, niet de rode route. Zijn
-    alle rode jobs al besloten of gevraagd, dan volgt de rode route.
-  - **Geweigerde rerun.** Antwoordt de forge met 403 of 404 (of staat de head na de claim al ergens anders), dan
-    sluit de rij als `returned` met een reden die met `rerun refused: ` begint; de volgende tick geeft het issue
-    terug met `reason_ci_rerun_failed`.
-  - **Bekende beperking.** Direct na een geslaagde rerun kan de forge nog de oude rode run tonen; een fix-pr-run kan
-    dan starten voordat de uitslag van de rerun binnen is (de verouderd-rood-race, bewust niet opgelost).
+  - **Overige antwoorden.** Vrije tekst en het antwoord `human` van een mens tellen niet als antwoord: de Vraag blijft
+    open tot `flaky` of `red`.
+  - **Plafond onder `human`.** Per head telt `maxRerunsPerHead = 3` besluiten. Is het plafond bereikt en is er nog een
+    rode job zonder besluit, dan gaat het issue terug naar een mens met `reason_ci_rerun_ceiling`, niet de rode route.
+    Zijn alle rode jobs al besloten of gevraagd, dan volgt de rode route.
+  - **Geweigerde rerun.** Wie het besluit nam, bepaalt wat volgt.
+    - Na een menselijk `flaky`, onder `human` en onder `agent`, sluit de rij bij elke fout van de rerun, ook bij een
+      intussen verschoven head, als `returned` met een reden die met `rerun refused: ` begint. De volgende tick geeft
+      het issue terug met `reason_ci_rerun_failed`.
+    - Na een rerun op een oordeel van de beoordelaar (`agent`) of van `rule` bij het fix-pr-plafond geeft tick het issue
+      meteen terug met `reason_ci_rerun_failed`. Is alleen de head verschoven, dan blijft de rij open en beoordeelt een
+      volgende tick de nieuwe head.
+  - **Bekende beperking onder `human`.** Direct na een geslaagde rerun kan de forge nog de oude rode run tonen; een
+    fix-pr-run kan dan starten voordat de uitslag binnen is. Onder `agent` voorkomt de wachtregel dat.
+- **`ci-rerun` onder `agent`.** Tick neemt de eerste rode job die op deze head nog niet opnieuw gedraaid of gevraagd
+  is; is er geen, dan volgt de fix-pr-route. De beoordelaar is één `claude`-aanroep zonder tools in een lege map. Hij
+  leest de jobnaam, het einde van het faallog (hooguit 8000 bytes; het log wordt niet gelogd of opgeslagen, ook niet in de ETag-cache) en de
+  eerdere reruns en fix-pr-runs van de PR, en antwoordt `flaky`, `red` of `human`.
+  - **`flaky` en `red`** worden een 🤖 Besluit (beslisser `agent`) met de job en de reden van de beoordelaar; de reden
+    staat alleen daar. Tick legt het oordeel vast op de open run en voert het de volgende tick uit: een rerun, of een
+    fix-pr-start onder de rem.
+  - **`human`**, een fout, een onbekend antwoord of geen beoordelaar geeft de 🤖 Vraag, met de reden van de
+    beoordelaar of `COULD NOT CHECK`. Weigert de controle op gevoelige verwijzingen de comment, dan probeert tick het
+    één keer opnieuw zonder die reden.
+  - **De rem.** Een pauze of een dichte usage-rem houdt de beoordelaar tegen (zie *De rem*). De run blijft open, ook
+    voorbij zijn tijdslimiet, en de job wordt beoordeeld zodra de rem opengaat.
+  - **Tellers per PR.** Hooguit `maxRerunsPerPR = 3` reruns (ook die na een menselijk `flaky`) en 3 fix-pr-runs, over
+    alle heads en jobs. Zijn de reruns op, dan volgt de fix-pr-route. Zijn de fix-pr-runs op, dan draait de job zonder
+    beoordelaar opnieuw, met een 🤖 Besluit van `rule` dat het plafond noemt. Zijn beide op, dan komt de Vraag, één
+    keer per job en head, liefst over een job die op deze head nog niet opnieuw draaide.
+  - **Menselijk `flaky`.** Kent hier geen plafond per head en mag ook over een job gaan die op deze head al opnieuw
+    draaide: die draait dan nog een keer, onder een eigen sleutel (`…@<head>~<id van de vragende rij>:<job>`) die
+    gewoon meetelt als rerun. Loopt er op de head nog een job, dan wacht het antwoord, hooguit 6 uur. Is de job
+    intussen niet meer rood, dan draait er niets en beoordeelt de volgende tick de PR.
+  - **Wachtregel.** Na een rerun houdt de open rij de PR vast tot de forge van díe job een nieuwere uitslag toont, ook
+    terwijl de checks nog lopen: geen fix-pr-run en geen nieuw oordeel. Na 60 minuten zonder uitslag komt de Vraag met
+    `reason_ci_rerun_stale`. Verandert er verder niets, dan ziet pas een volledige gather dat, dus 60 tot 90 minuten na
+    de rerun. Is de uitslag hooguit 10 minuten oud en is geen enkele check meer rood, maar heet de PR nog rood, dan is
+    dat de oude stand: de run wacht een tick. Een rode commit-status is wel echt rood.
+  - **Nog lopende jobs.** Een PR is al rood zodra één job faalt, maar GitHub weigert een rerun zolang de workflow
+    loopt. Zolang een andere job op de head loopt, wordt daarom niets beoordeeld, gevraagd of opnieuw gedraaid; ook een
+    vastgelegd `flaky` wacht. Tick leest de PR elke tick opnieuw, en de tijdslimiet van de run begrenst het wachten.
+    Een vastgelegd `red` en de fix-pr-route wachten niet.
+  - **Onleesbare jobs.** Kan tick de jobs van een rode PR niet lezen, dan wacht de run tot haar tijdslimiet en leest de
+    volgende tick opnieuw.
+  - **Onleesbare `[decisions]`.** Dan is de beslisser onbekend. De rij van een rerun (van wie dan ook) en een run met een
+    vastgelegd besluit van `agent` of `rule` wachten, zolang de PR niet groen is, tot hun tijdslimiet. Elke andere rode
+    PR volgt de fix-pr-route.
 - **Het Besluit.** Elke beslissing staat als één veld `runs.decision` op de rij. Een beslissing van een mens of van
   `agent` is daarnaast één 🤖 Besluit-comment (punt, object, antwoord, beslisser, wie, link naar de Vraag); een `yes`
   van `rule` krijgt geen eigen Besluit, maar staat met punt, object, antwoord en beslisser in de push-notitie of de
-  🤖 Klaar van de merge. De uitvoerder leest de rij,
+  🤖 Klaar van de merge. Uitzondering: een `flaky` van `rule` bij het fix-pr-plafond van `ci-rerun` plaatst wel een
+  🤖 Besluit. De uitvoerder leest de rij,
   nooit de comment. Het Besluit wordt vóór de actie geplaatst; mislukt de post, dan gebeurt er niets: de pusher
   geeft terug met `decision post failed` en tick geeft het issue terug aan een mens.
 - **De verruimingswacht (`decisions-change`).** Tick meet per merge-klare PR van de repo zelf (open, geen draft,
@@ -2377,6 +2416,8 @@ host. Per kandidaat, in deze volgorde; de eerste dichte rem geeft de uitstelteks
   Pauze en Usage, net als een gewone handoff-start: Geheugen, Plekken en Software slaat hij over.
   Is de rem dicht, dan blijft de handoff of de merge-rij open en probeert de volgende tick het opnieuw.
   De pusher zelf controleert de pauzevlag ook, als stap 6 van zijn vloer.
+- De beoordelaar van `ci-rerun` toetst ook alleen Pauze en Usage: hij is één `claude`-aanroep over een run die open
+  blijft. Is de rem dicht, dan blijft die run open en beoordeelt een latere tick de job.
 - `n` bij Geheugen is het aantal starts en hervattingen dat deze tick al door de rem kwam: een net
   gestarte run reserveert van dezelfde meting.
 - `in_use` komt uit de database en geldt voor de hele host: de open runs over alle repo's, plus de
@@ -2572,7 +2613,7 @@ env      = ["ANTHROPIC_API_KEY"]                          # namen van variabelen
 ### `[dispatch.judges.<punt>]`
 
 Een eigen beoordelaar per beslispunt: `[dispatch.judges.question]`, `[dispatch.judges.resume]`, `[dispatch.judges.permission]`,
-`[dispatch.judges.design]` of `[dispatch.judges.adopt]`, met dezelfde sleutels als `[dispatch.question_judge]`. Zonder eigen tabel valt het punt
+`[dispatch.judges.design]`, `[dispatch.judges.adopt]` of `[dispatch.judges.ci-rerun]`, met dezelfde sleutels als `[dispatch.question_judge]`. Zonder eigen tabel valt het punt
 terug op `[dispatch.question_judge]`; zonder beide is `decider = "agent"` een fout van het punt. Een andere
 subsleutel onder `dispatch.judges` wordt geweigerd.
 

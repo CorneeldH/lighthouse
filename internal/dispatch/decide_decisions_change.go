@@ -23,7 +23,9 @@ const (
 	// KindRerunJob posts Decision, a human flaky, as the 🤖 Decision, opens the processless decision
 	// row under TriggerKey for SessionID on Branch as KindClaimDecision does, and then runs the red
 	// job Job of PR again, only while its head is still HeadSHA. A failed post reruns nothing; a
-	// rerun the forge refuses closes the row as returned, its reason starting with rerunRefused.
+	// rerun the forge refuses closes the row as returned, its reason starting with rerunRefused. With
+	// RunID (decider agent, replaceByRerun) it first closes that run, and without Decision it posts
+	// nothing: RowDecision is then the record of a verdict posted before.
 	KindRerunJob Kind = "rerun_job"
 )
 

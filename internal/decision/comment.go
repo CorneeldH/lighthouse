@@ -7,13 +7,13 @@ import (
 )
 
 // RenderComment renders the 🤖 Decision comment of d: the header fields in a fixed order (question
-// and taken after request, only when set), the reason as prose and the findings in a details block (left out when empty). It carries no
+// and taken after request, only when set; the object on one line, as a job name may hold a line break), the reason as prose and the findings in a details block (left out when empty). It carries no
 // session footer, since no session wrote it.
 func RenderComment(d Decision, reason, findings, language string) string {
 	lines := []string{
 		protocol.Robot + " " + protocol.Heading("kind_decision", language),
 		"point: " + d.Point,
-		"object: " + d.Object,
+		"object: " + oneLine(d.Object),
 		"answer: " + d.Answer,
 		"decider: " + string(d.Decider),
 		"by: " + d.By,
@@ -37,8 +37,11 @@ func appendSet(lines []string, prefix, value string) []string {
 	if value == "" {
 		return lines
 	}
-	return append(lines, prefix+strings.Join(strings.Fields(value), " "))
+	return append(lines, prefix+oneLine(value))
 }
+
+// oneLine is s with each run of whitespace as one space, so it stays one header line.
+func oneLine(s string) string { return strings.Join(strings.Fields(s), " ") }
 
 // ParseComment reads the record of a 🤖 Decision header; ok is false for another kind or a
 // header without point, object or answer.

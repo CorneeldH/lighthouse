@@ -114,6 +114,9 @@ type Env struct {
 	// JudgeDesign judges whether a brainstorm run may work out an issue's design without a human;
 	// nil, an error or an unknown answer is human.
 	JudgeDesign func(ctx context.Context, in DesignInput) (DesignVerdict, error)
+	// JudgeCIRerun judges a red CI job of a run's own PR (ci-rerun under decider agent); nil, an
+	// error or an unknown answer is human.
+	JudgeCIRerun JudgeCIRerun
 	// WorkPaths are paths.specs and paths.plans of a repo: a start whose handoff names a file
 	// under them puts it back from its chain in the issue (EnsureWorkFile). nil is no such check.
 	WorkPaths func(repo string) WorkPaths
@@ -121,6 +124,18 @@ type Env struct {
 	// nobody, so such a start fails.
 	Trust func(repo string) *Trust
 }
+
+// CIRerunInput is what the ci-rerun judge reads: the red job, the end of its log ("" when it could
+// not be read) and the earlier reruns and fixes of the same PR, each a line "<job> <outcome>". All
+// of it is data, and the log may hold secrets: never log or store it.
+type CIRerunInput struct {
+	Job, Log      string
+	Reruns, Fixes []string
+}
+
+// JudgeCIRerun judges one red job: answer is decision.AnswerFlaky, AnswerRed or AnswerHuman (a
+// deliberate hand to a person), reason the model's free text.
+type JudgeCIRerun func(ctx context.Context, in CIRerunInput) (answer, reason string, err error)
 
 // modelOf is the model and effort of a profile; an Env without Model gives neither.
 func (e Env) modelOf(profile string) (model, effort string) {
@@ -1157,12 +1172,12 @@ func (ap applier) push(ctx context.Context, a Action, res *Result) error {
 	return ap.startPusher(ctx, a, run, res)
 }
 
-// postDecision posts d as the 🤖 Decision of a's issue; nil d posts nothing.
+// postDecision posts d as the 🤖 Decision of a's issue, with a.Note as its prose; nil d posts nothing.
 func (ap applier) postDecision(ctx context.Context, a Action, d *decision.Decision) error {
 	if d == nil {
 		return nil
 	}
-	if _, err := ap.env.Forge(a.Repo).CreateComment(ctx, a.Issue, decision.RenderComment(*d, "", "", a.Language)); err != nil {
+	if _, err := ap.env.Forge(a.Repo).CreateComment(ctx, a.Issue, decision.RenderComment(*d, a.Note, "", a.Language)); err != nil {
 		return fmt.Errorf("%s#%d: post decision: %w", a.Repo, a.Issue, err)
 	}
 	return nil

@@ -7,6 +7,7 @@ import (
 	"net/http"
 	neturl "net/url"
 	"strconv"
+	"time"
 )
 
 // refChecksDepth is how many of the newest commits (or pipelines) of a ref RefChecks looks back.
@@ -14,9 +15,11 @@ const refChecksDepth = 20
 
 // Check is one CI check of a pull request. Bucket is pass, fail, pending, skipping or cancel.
 // Job is the ID JobLog reads, 0 when the check has no log (a commit status).
+// CompletedAt is when the check ended, zero while it runs or when the forge names no time.
 type Check struct {
 	Name, Bucket, Link string
 	Job                int64
+	CompletedAt        time.Time
 }
 
 // ghCheckBucket maps a check-run to a bucket; a run that is not completed is pending.
@@ -65,11 +68,12 @@ func (c *GitHub) commitChecks(ctx context.Context, sha string) ([]Check, error) 
 	for url != "" {
 		var page struct {
 			Runs []struct {
-				ID         int64  `json:"id"`
-				Name       string `json:"name"`
-				Status     string `json:"status"`
-				Conclusion string `json:"conclusion"`
-				HTMLURL    string `json:"html_url"`
+				ID          int64     `json:"id"`
+				Name        string    `json:"name"`
+				Status      string    `json:"status"`
+				Conclusion  string    `json:"conclusion"`
+				HTMLURL     string    `json:"html_url"`
+				CompletedAt time.Time `json:"completed_at"`
 			} `json:"check_runs"`
 		}
 		next, err := c.do(ctx, http.MethodGet, url, nil, &page)
@@ -77,7 +81,8 @@ func (c *GitHub) commitChecks(ctx context.Context, sha string) ([]Check, error) 
 			return nil, err
 		}
 		for _, r := range page.Runs {
-			out = append(out, Check{Name: r.Name, Bucket: ghCheckBucket(r.Status, r.Conclusion), Link: r.HTMLURL, Job: r.ID})
+			out = append(out, Check{Name: r.Name, Bucket: ghCheckBucket(r.Status, r.Conclusion), Link: r.HTMLURL, Job: r.ID,
+				CompletedAt: r.CompletedAt})
 		}
 		url = next
 	}
@@ -85,9 +90,10 @@ func (c *GitHub) commitChecks(ctx context.Context, sha string) ([]Check, error) 
 	for url != "" {
 		var page struct {
 			Statuses []struct {
-				Context   string `json:"context"`
-				State     string `json:"state"`
-				TargetURL string `json:"target_url"`
+				Context   string    `json:"context"`
+				State     string    `json:"state"`
+				TargetURL string    `json:"target_url"`
+				UpdatedAt time.Time `json:"updated_at"`
 			} `json:"statuses"`
 		}
 		next, err := c.do(ctx, http.MethodGet, url, nil, &page)
@@ -95,7 +101,11 @@ func (c *GitHub) commitChecks(ctx context.Context, sha string) ([]Check, error) 
 			return nil, err
 		}
 		for _, s := range page.Statuses {
-			out = append(out, Check{Name: s.Context, Bucket: ghStatusBucket(s.State), Link: s.TargetURL})
+			ch := Check{Name: s.Context, Bucket: ghStatusBucket(s.State), Link: s.TargetURL}
+			if ch.Bucket != "pending" {
+				ch.CompletedAt = s.UpdatedAt
+			}
+			out = append(out, ch)
 		}
 		url = next
 	}
@@ -273,12 +283,13 @@ func (c *GitHub) pullHead(ctx context.Context, number int) (string, error) {
 }
 
 // JobLog reads the log of a check-run's job; the redirect to the log storage is followed.
+// Neither hop goes through the ETag cache (uncached).
 func (c *GitHub) JobLog(ctx context.Context, job int64) (string, error) {
 	if err := c.configured(); err != nil {
 		return "", err
 	}
 	var raw []byte
-	if _, err := c.do(ctx, http.MethodGet, c.repoURL("/actions/jobs/"+strconv.FormatInt(job, 10)+"/logs"), nil, &raw); err != nil {
+	if _, err := c.do(uncached(ctx), http.MethodGet, c.repoURL("/actions/jobs/"+strconv.FormatInt(job, 10)+"/logs"), nil, &raw); err != nil {
 		var se *httpStatusError
 		if errors.As(err, &se) && se.Code == http.StatusNotFound {
 			return "", fmt.Errorf("%w %d", ErrNoJobLog, job)

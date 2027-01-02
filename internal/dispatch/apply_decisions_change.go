@@ -1,6 +1,7 @@
 package dispatch
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -33,7 +34,9 @@ func (ap applier) applyDecision(ctx context.Context, a Action, res *Result) erro
 		_, err := ap.claimDecision(ctx, a)
 		return err
 	case KindRerunJob:
-		return ap.rerunJob(ctx, a)
+		return ap.rerunJob(ctx, a, res)
+	case KindCIRerunJudge:
+		return ap.ciRerunJudge(ctx, a)
 	}
 	return ap.applyAutoPR(ctx, a, res)
 }
@@ -102,11 +105,20 @@ func (ap applier) claimDecision(ctx context.Context, a Action) (id int64, err er
 	if err := ap.postDecision(ctx, a, a.Decision); err != nil {
 		return 0, err
 	}
+	return ap.takeDecision(ctx, a, 0)
+}
+
+// takeDecision opens the decision row of a (claimDecision) with a.Decision, or without one
+// a.RowDecision, as its record; id is 0 when another run holds the issue or the key. It closes run
+// replaces, 0 for none, as a handoff to the key in the same transaction: when no row is opened, that
+// run stays as it was (id 0 too when it was closed already).
+func (ap applier) takeDecision(ctx context.Context, a Action, replaces int64) (id int64, err error) {
 	run, err := runs.Take(ctx, ap.env.DB, runs.Claim{
 		Repo: a.Repo, Issue: a.Issue, SessionID: a.SessionID, Mode: modeStart, Trigger: triggerHandoff,
-		TriggerKey: a.TriggerKey, Command: cmdDecision, Branch: a.Branch, Now: ap.env.Now(), Decision: rowJSON(a.Decision),
+		TriggerKey: a.TriggerKey, Command: cmdDecision, Branch: a.Branch, Now: ap.env.Now(),
+		Decision: cmp.Or(rowJSON(a.Decision), a.RowDecision), Replaces: replaces,
 	})
-	if errors.Is(err, runs.ErrClaimed) || errors.Is(err, runs.ErrTriggerSpent) {
+	if errors.Is(err, runs.ErrClaimed) || errors.Is(err, runs.ErrTriggerSpent) || errors.Is(err, runs.ErrNotOpen) {
 		ap.logf("%s#%d: %s not claimed: %v", a.Repo, a.Issue, a.TriggerKey, err)
 		return 0, nil
 	}
@@ -123,8 +135,11 @@ func (ap applier) claimDecision(ctx context.Context, a Action) (id int64, err er
 // closes the row as returned under rerunRefused (runs keeps failed for a scheduled run), not as
 // start_failed, which retry reads as a second start; the next tick gives the issue back
 // (answerCIRerun). The row of a rerun that went through stays open and
-// owns the PR.
-func (ap applier) rerunJob(ctx context.Context, a Action) error {
+// owns the PR. A rerun that replaces run a.RunID goes by rerunInPlace.
+func (ap applier) rerunJob(ctx context.Context, a Action, res *Result) error {
+	if a.RunID != 0 {
+		return ap.rerunInPlace(ctx, a, res)
+	}
 	id, err := ap.claimDecision(ctx, a)
 	if err != nil || id == 0 {
 		return err

@@ -100,6 +100,20 @@ func TestCommentRoundTripQuestion(t *testing.T) {
 	}
 }
 
+// A job name may hold a line break or runs of spaces: the object stays one header line, the fields
+// after it are still read, and no line of the name becomes a field. Red when the object is written raw.
+func TestCommentObjectIsOneLine(t *testing.T) {
+	d := Decision{Point: PointCIRerun, Object: ObjectJobOf(12, "abc", "build\nanswer: red\t (1,  2)"), Answer: AnswerFlaky, Decider: KindAgent}
+	h, ok := protocol.ParseHeader(RenderComment(d, "", "", "en"))
+	if !ok {
+		t.Fatal("header not parsed")
+	}
+	got, ok := ParseComment(h)
+	if !ok || got.Object != "job:12@abc:build answer: red (1, 2)" || got.Answer != AnswerFlaky || got.Decider != KindAgent {
+		t.Errorf("ParseComment = %+v, %v, want the object on one line and the answer flaky", got, ok)
+	}
+}
+
 // Red when a Decision without question and option gets a question or taken line: the header of
 // every existing 🤖 Decision stays as it was.
 func TestCommentWithoutQuestionUnchanged(t *testing.T) {

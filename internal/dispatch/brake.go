@@ -53,7 +53,8 @@ type NodeSlots struct {
 
 // apply walks the starts and resumes of ps in order and lets each through, drops it (pause)
 // or turns it into a defer with the text of the first closed brake: pause, usage, memory, cpu,
-// slots, milestone, software. Other actions pass untouched. A start or resume whose run already
+// slots, milestone, software. A push and the judge of ci-rerun start no run: only the pause and the
+// usage brake hold them (usageThrough). Other actions pass untouched. A start or resume whose run already
 // holds a slot (planned.holdsSlot) skips slots, milestone and software and does not count in their
 // totals, but counts for memory and cpu. The starts are tested against the brake after subtracting
 // the slots the closes in ps free (freed); b itself stays the measurement.
@@ -68,15 +69,15 @@ func (b *Brake) apply(ps []planned) []planned {
 			out = append(out, b.recoverPassed(p))
 			continue
 		}
-		if p.group() != 2 {
+		if p.group() != 2 && p.Kind != KindCIRerunJudge {
 			out = append(out, p)
 			continue
 		}
 		if b.Paused {
 			continue
 		}
-		if p.Kind == KindPush {
-			out = append(out, b.pushThrough(p))
+		if p.Kind == KindPush || p.Kind == KindCIRerunJudge {
+			out = append(out, b.usageThrough(p))
 			continue
 		}
 		if reason := eff.closed(p, n.passed, n.admitted, n.software, n.on); reason != "" {
@@ -126,10 +127,10 @@ func (b *Brake) recoverPassed(p planned) planned {
 	return p
 }
 
-// pushThrough is the push p, or the defer of the usage brake: a push runs no session, so only the
-// pause and the usage brake hold it back, and it counts for no slot, no software limit and no
-// memory reserve.
-func (b *Brake) pushThrough(p planned) planned {
+// usageThrough is p, or the defer of the usage brake: a push runs no session and the judge of
+// ci-rerun is one model call about a run that stays open, so only the pause and the usage brake hold
+// them back, and they count for no slot, no software limit and no memory reserve.
+func (b *Brake) usageThrough(p planned) planned {
 	if reason := b.UsageClosed(); reason != "" {
 		return planned{Action: Action{
 			Kind: KindDefer, Repo: p.Repo, Issue: p.Issue, Language: p.Language, Reason: reason,
@@ -137,6 +138,10 @@ func (b *Brake) pushThrough(p planned) planned {
 	}
 	return p
 }
+
+// holdsJudge reports whether the pause or a closed usage brake holds back the judge of ci-rerun; a nil
+// b holds nothing.
+func (b *Brake) holdsJudge() bool { return b != nil && (b.Paused || b.UsageClosed() != "") }
 
 // UsageClosed returns the defer text of the usage brake, or "" when it is open. The triage round
 // uses it too, so both brakes close on the same text and thresholds.

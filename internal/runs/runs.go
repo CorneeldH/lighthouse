@@ -65,6 +65,10 @@ type Claim struct {
 	StartSHA   string // scheduled run: the commit the run started from
 	Verdict    string // scheduled run: the job's verdict as opaque JSON
 	Decision   string // the decision.Decision of the run as JSON, "" for none
+	// Replaces is the open issue run this one takes over from, 0 for none: Take closes it as a handoff
+	// to TriggerKey in the same transaction, so a refused or failed claim leaves it open. When it is
+	// not open, Take is ErrNotOpen.
+	Replaces int64
 	// Assignment is the explore/exploit assignment for a trajectory without a run yet; "" is
 	// standard. The first claim's value wins over collect's provisional standard; a trajectory
 	// with a run keeps its assignment, and a scheduled run ignores it.
@@ -98,6 +102,11 @@ func Take(ctx context.Context, db *sql.DB, c Claim) (Run, error) {
 	}
 	defer func() { _ = tx.Rollback() }()
 
+	if c.Replaces != 0 {
+		if err := release(ctx, tx, c.Replaces, Handoff, c.TriggerKey, PermissionClose{}, c.Now); err != nil {
+			return Run{}, err
+		}
+	}
 	attempt, err := nextAttempt(ctx, tx, c, scheduled)
 	if err != nil {
 		return Run{}, err
@@ -247,9 +256,15 @@ func ReleasePermissionAs(ctx context.Context, db *sql.DB, id int64, o Outcome, r
 	return release(ctx, db, id, o, reason, p, now)
 }
 
+// queryer is a database or a transaction.
+type queryer interface {
+	ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error)
+	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
+}
+
 // release is Release with the permission columns of p. A decision key already on the open row
 // (SetPermissionDecision) stays when p carries none: settle may close the run with a plain Release.
-func release(ctx context.Context, db *sql.DB, id int64, o Outcome, reason string, p PermissionClose, now time.Time) error {
+func release(ctx context.Context, db queryer, id int64, o Outcome, reason string, p PermissionClose, now time.Time) error {
 	var kind, want string // kind narrows the UPDATE; want names the run kind the outcome is for
 	switch o {
 	case Done:

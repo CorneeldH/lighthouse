@@ -336,6 +336,13 @@ type Action struct {
 	// AutoKind is the kind of the automatic PR a merge_auto or auto_pr_question is about
 	// (decision.ClassifyPR); apply stores it with the decision in pr_decisions.
 	AutoKind decision.PRKind `json:"auto_kind,omitempty"`
+	// Log, Reruns and Fixes are of a ci_rerun_judge: what the judge reads (CIRerunInput). The log may
+	// hold secrets, so it is never written out.
+	Log    string   `json:"-"`
+	Reruns []string `json:"reruns,omitempty"`
+	Fixes  []string `json:"fixes,omitempty"`
+	// Note is of a ci-rerun Question or 🤖 Decision: the prose it shows, literal; "" shows none.
+	Note string `json:"note,omitempty"`
 }
 
 // Decide is the pure decision of one tick: per repo, per item, first the orphan rule, then
@@ -551,7 +558,7 @@ func freesSlot(a Action) bool {
 	switch a.Kind {
 	case KindClose:
 		return a.Outcome != runs.Parked
-	case KindReturn, KindHandsQuestion, KindFinishInvestigated, KindDecisionQuestion:
+	case KindReturn, KindHandsQuestion, KindFinishInvestigated, KindDecisionQuestion, KindRerunJob:
 		return a.RunID != 0
 	case KindDone, KindPermissionDecide:
 		// A permission_decide closes its run whatever the verdict: as returned for allow, as the
@@ -635,10 +642,14 @@ func (c issueCtx) settleOpenRuns(in Input, out []planned) (_ []planned, closedAl
 func (c issueCtx) settleRow(in Input, row runs.Row, out []planned) ([]planned, bool, *fixPRStart) {
 	repo, it, hs, base := c.repo, c.it, c.hs, c.base
 	a, closes, f := settle(in, repo, it, row, hs, base)
-	if a.Kind == KindRepost {
-		// Rule 14a: the run stays open, so the repost frees nothing and the item starts nothing.
+	switch a.Kind {
+	case KindRepost, KindCIRerunJudge:
+		// The run stays open, so the repost of rule 14a and the judge free nothing and the item
+		// starts nothing.
 		out = append(out, planned{Action: a})
 		closes = false
+	case "":
+		closes = false // a hold, or no rule that holds
 	}
 	if !processless(row) && newRunCtx(in, repo, it, row, base).done() {
 		// The session is Done: apply stores the done event, once per run. Also on the tick
@@ -661,7 +672,9 @@ func (c issueCtx) settleRow(in Input, row runs.Row, out []planned) ([]planned, b
 		}
 		out = append(out, p)
 	}
-	return out, closes, f
+	// A rerun closes the run but opens the decision row that owns the issue next: no start comes
+	// beside it.
+	return out, closes && a.Kind != KindRerunJob, f
 }
 
 // controllerRule appends the start, merge or move of a free Controller item whose runs all close.
@@ -834,7 +847,8 @@ func orphan(history []runs.Row, hs []parsed, base Action) (Action, bool) {
 // row without touching a workplace (finishReturn gives the issue back). A Done closes, then a
 // Handoff that does not end the chain, then a Question, then the push row's Returned, then the
 // run's own Returned (posted by an earlier tick whose stop failed); after those the measurement rules of runCtx.outcome. Every action it
-// returns closes row, except a KindRepost (rule 14a): decideIssue keeps the row open for that.
+// returns closes row, except a KindRepost (rule 14a), a KindCIRerunJudge and the zero Action, which
+// holds the row open without an action (holdForRerun): settleRow keeps the row open for those.
 // The third result, only from fixPR, is the fix-pr start the close stands
 // for; settle starts nothing itself. An investigation run (trigger investigate) skips all of that
 // but its own Returned: it closes by investigateOutcome.
@@ -1467,7 +1481,8 @@ func (c runCtx) prDraft() (Action, bool) {
 
 // fixPR settles a Done run whose own open PR (ownOpenPR) has a cause for a fix-pr run. A red job
 // the ci-rerun decider human is to judge (ciRerunRequest) goes first: the run closes on the
-// ci-rerun Question about it (askCIRerun). Else the first cause wins: red checks, a merge conflict, a merge refused on this head (with GitHub's
+// ci-rerun Question about it (askCIRerun); under decider agent ciRerunAgent goes first. Else the
+// first cause wins: red checks, a merge conflict, a merge refused on this head (with GitHub's
 // message as argument), or an open roborev review on a mergeable, green PR. Only the own PR gets
 // a fix-pr start: anyone can link a PR to a public issue with "Closes #N", and a fix-pr session
 // reads the PR's text and logs. At the ceiling of maxFixPRRuns fix-pr runs it hands the issue
@@ -1483,6 +1498,9 @@ func (c runCtx) fixPR() (Action, bool, *fixPRStart) {
 	if pr, ok := c.ownOpenPR(); ok {
 		if a, ok := c.ciRerun(pr); ok {
 			return a, true, nil
+		}
+		if a, ok, fix := c.ciRerunAgent(pr); ok {
+			return a, true, fix
 		}
 		if reason, arg, ok := c.fixCause(pr); ok {
 			return c.fixStart(pr, reason, arg)
@@ -1586,15 +1604,19 @@ func fixPRKey(pr int, sha string) string {
 // a failed start not: when the third fix-pr run closes, the count is already 3. A run for the
 // order cause (orderKeySuffix) is no round: the branch only needed the default branch merged in.
 func fixPRRuns(history []runs.Row, issue, pr int) int {
-	command := cmdFixPR + " " + strconv.Itoa(pr)
 	n := 0
 	for _, row := range history {
-		if row.Issue == issue && row.Command == command && row.Outcome != runs.StartFailed &&
-			!strings.HasSuffix(row.TriggerKey, orderKeySuffix) {
+		if isFixPRRun(row, issue, pr) {
 			n++
 		}
 	}
 	return n
+}
+
+// isFixPRRun reports whether row is a round of fixPRRuns.
+func isFixPRRun(row runs.Row, issue, pr int) bool {
+	return row.Issue == issue && row.Command == cmdFixPR+" "+strconv.Itoa(pr) && row.Outcome != runs.StartFailed &&
+		!strings.HasSuffix(row.TriggerKey, orderKeySuffix)
 }
 
 // noHandoff hands back a session that is Done without a PR, Handoff or Question: the Question

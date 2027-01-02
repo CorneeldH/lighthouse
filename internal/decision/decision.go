@@ -157,7 +157,7 @@ func Points() []Point {
 		},
 		{
 			Name: PointCIRerun, Question: "decision_question_ci_rerun", Object: ObjectJob,
-			Answers: ciRerunAnswers(), Allowed: []DeciderKind{KindRule, KindHuman}, Default: KindRule, Settable: true,
+			Answers: ciRerunAnswers(), Allowed: all, Default: KindRule, Settable: true,
 		},
 		{
 			Name: PointQuestion, Question: "decision_question_question", Object: ObjectQuestion,

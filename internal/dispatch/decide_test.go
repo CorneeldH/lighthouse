@@ -1382,6 +1382,7 @@ func TestReturnLabelKeyTable(t *testing.T) {
 		"reason_answer_no_session": "needs_action", "reason_answer_no_run": "needs_action", "reason_pr_closed_unmerged": "needs_action", "reason_park_marker_gone": "needs_action", "reason_no_rule": "needs_action", "reason_investigate_wrote": "needs_action",
 		"reason_answer_no_object": "needs_action", "reason_decision_no": "needs_action", "reason_decision_no_ceiling": "needs_action",
 		"reason_ci_rerun_red": "needs_action", "reason_ci_rerun_red_ceiling": "needs_action", "reason_ci_rerun_ceiling": "needs_action", "reason_ci_rerun_failed": "needs_action",
+		"reason_ci_rerun_stale": "needs_action", "reason_ci_rerun_judge": "needs_action", "reason_ci_rerun_ceilings": "needs_action", "reason_ci_rerun_fix_ceiling": "needs_action", "reason_ci_rerun_withheld": "needs_action",
 	}
 	var headings map[string]map[string]string
 	if _, err := toml.DecodeFile(filepath.Join("..", "..", "pack", "core", "headings.toml"), &headings); err != nil {

@@ -261,3 +261,33 @@ func TestCacheUndecodableEntryIsDropped(t *testing.T) {
 		t.Errorf("last If-None-Match = %q, want none after the drop", got)
 	}
 }
+
+// A job log may hold a secret and its redirect a signed URL, so neither hop is stored, also when both
+// answer 200 or a redirect with an ETag. Red when JobLog, or the hop the client follows, goes through
+// the cache.
+func TestCacheNeverStoresJobLog(t *testing.T) {
+	storage := &etagServer{etag: `"blob"`, body: "token=hunter2\n"}
+	blob := httptest.NewServer(storage)
+	t.Cleanup(blob.Close)
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /repos/o/r/actions/jobs/9/logs", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("ETag", `"api"`)
+		http.Redirect(w, r, blob.URL+"/log?sig=signed", http.StatusFound)
+	})
+	mux.Handle("GET /repos/o/r/actions/jobs/10/logs", &etagServer{etag: `"direct"`, body: "direct\n"})
+	store := &memoryCache{m: map[string]CacheEntry{}}
+	c := cachedClient(t, mux, store, "secret-token", nil)
+	for job, want := range map[int64]string{9: "token=hunter2\n", 10: "direct\n"} {
+		for range 2 {
+			if log, err := c.JobLog(context.Background(), job); err != nil || log != want {
+				t.Errorf("JobLog(%d) = %q, %v, want %q", job, log, err, want)
+			}
+		}
+	}
+	if len(store.m) != 0 {
+		t.Errorf("stored %v, want nothing of a job log", store.m)
+	}
+	if got := storage.request(1).Header.Get("If-None-Match"); got != "" {
+		t.Errorf("second read sent If-None-Match %q, want a plain read", got)
+	}
+}
