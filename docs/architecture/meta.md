@@ -106,7 +106,7 @@ Meta is this repository itself, as the fastest loop for agents and as dogfood. A
   for a conflict or an error; a third track: one check issue per PR of an `integration_check` pin.
 - **Pinned files.** `internal/repopins` is a test-only package that pins workflows, instruction files, pack sources and docs of this repo against each other. `ci/guide-init.sh`, run by `guide-init.yml` (listed in [product](product.md)), walks the init steps of the agent install guide in a repo that ignores `.claude/` and requires `git check-ignore` to stay silent after the advice.
 - **Architecture docs.** `internal/architecture` generates the blocks of these docs and
-  checks the docs against the code (`lighthouse architecture generate` and `check`). It works in every repo: Go packages only with a tracked `go.mod`, areas from the `*.md` of this folder without `[paths] areas`; `factory.md` and the retired planning map count only in the lighthouse repo (package `cmd/lighthouse`).
+  checks the docs against the code (`lighthouse architecture generate` and `check`), counts words per doc and per paragraph (`Words`, `Paragraphs`) and recognises a part doc by its `area:` front matter. It works in every repo: Go packages only with a tracked `go.mod`, areas from the `*.md` of this folder without `[paths] areas`; `factory.md` and the retired planning map count only in the lighthouse repo (package `cmd/lighthouse`).
 - **Test support.** `internal/stubbin` writes fake executables for the PATH of a test, `internal/testpath` gives absolute paths and home directories that behave the same on every platform and keeps the scratchpad directory of a test out of the real home (`RunWithTempCache`, `IsolateCache`), and `e2e` (build tag `e2e`) proves the built binary end to end.
 - **Measuring the skills.** `internal/kpi` measures `start-issue` and `fix-pr` from the session
   transcripts; `kpi` builds the table, `cli` writes it with `writeJSON`, `Table.MarshalJSON` keeps key order. `internal/coconut` builds on it for `coconut-audit` (`kpi.SkillLoads` counts the skill loads; the audit itself is described in [product.md](product.md)). Since #1344 `internal/coconut` also measures the mandatory PR sections with a Codex-judged sample (`judge.go`, `sections.go`) and the tests from the gate-run history (`history.go`), both with an `unmeasured` reason when they cannot run.
@@ -178,9 +178,12 @@ Meta is this repository itself, as the fastest loop for agents and as dogfood. A
   is set (no test yet).
 - Go packages are listed with `GOOS=linux go list -tags e2e`, so the output is the same on every
   platform and `e2e/` is seen, `internal/architecture/repo_test.go:TestLoadPackagesE2ETag`.
-- A doc is at most 100 lines (system doc) or 300 (area doc; `core` 400), the finding says to shorten or split it, the local test gate runs the check, and every Go package and
-  skill belongs to one area, `internal/architecture/check_test.go:TestCheckTooLong`,
-  `TestCheckTooLongCore` and `TestCheckUnitOwnedTwice`.
+- A doc is limited in words, not lines: 1000 for the system doc, 5000 for an area doc and a part doc, 7500 for `core`. The finding says to shorten or split the doc, and the local test gate runs the check, `internal/architecture/check_test.go:TestCheckTooLong`, `TestCheckTooLongCore`, `TestCheckTooLongPart` and `TestCheckLinesDoNotCount`.
+  - Tables, code blocks, the front matter and the generated block do not count, `internal/architecture/check_test.go:TestWordsSkipsTablesBlocksAndCode`.
+  - Every doc has a paragraph of at most 150 words; a list item and a nested list item each start a paragraph of their own, `internal/architecture/paragraph_test.go:TestCheckParagraphTooLong`, `TestCheckParagraphStructures` and `TestCheckParagraphEveryDocKind`.
+  - In a repo that is not lighthouse itself a breach is a `warning:` note, not a finding, `internal/architecture/check_test.go:TestCheckTooLongOtherRepoWarns` and `internal/architecture/paragraph_test.go:TestCheckParagraphOtherRepoWarns`.
+- A full area doc is split into part docs `<area>-<topic>.md` with the front matter `area: <area>`; the main doc stays the entry, links to each part, and a part with units, an unknown area or no link is a finding, `internal/architecture/check_test.go:TestCheckPartOK`, `TestCheckPartNotLinked`, `TestCheckPartUnknownArea` and `TestCheckPartHasUnits`.
+- Every Go package and skill belongs to one area, `internal/architecture/check_test.go:TestCheckUnitOwnedTwice`.
 - An invariant bullet carries a test reference or the literal `(no test yet)`; a reference to a
   missing file or a renamed test is a finding, and `architecture check` never stays silently
   green (exit 3 when it cannot check),
