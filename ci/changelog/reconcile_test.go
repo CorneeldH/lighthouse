@@ -175,7 +175,7 @@ func TestRunReconcilePrintsAction(t *testing.T) {
 }
 
 func TestDecideSupersededBranchDoesNothing(t *testing.T) {
-	s := BranchState{Branch: "release/v0.2701", Tip: "t", TipSubject: "x", LatestRC: "v0.2701.0-rc.1", RCTime: t0, NewCommitsSinceLatestTag: true}
+	s := BranchState{Branch: "release/v0.270104", Tip: "t", TipSubject: "x", LatestRC: "v0.270104.0-rc.1", RCTime: t0, NewCommitsSinceLatestTag: true}
 	if got := decide(s, t0); got != ActionTagRC {
 		t.Fatalf("open branch: %q, want tag-rc", got)
 	}

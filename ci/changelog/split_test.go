@@ -6,11 +6,11 @@ import (
 	"testing"
 )
 
-// fragA is the fragment most split fixtures start with; cutWeek2701 is the verdict that cuts
-// the branch of ISO week 2027-W01.
+// fragA is the fragment most split fixtures start with; cutDay270104 is the verdict that cuts
+// the branch of 2027-01-04.
 const (
-	fragA       = "a.md"
-	cutWeek2701 = "split release/v0.2701 v0.2701.0-rc.1\n"
+	fragA        = "a.md"
+	cutDay270104 = "split release/v0.270104 v0.270104.0-rc.1\n"
 )
 
 func addFragment(t *testing.T, root, name, typ string) {
@@ -22,7 +22,7 @@ func addFragment(t *testing.T, root, name, typ string) {
 func TestSplitFirstTime(t *testing.T) {
 	root := taggedRepo(t, map[string]string{fragA: "added"})
 	code, stdout, stderr := runCLI("split", "--kind", "minor", "--now", "2027-01-04T09:00:00Z", "--root", root)
-	if code != 0 || stdout != cutWeek2701 || stderr != "" {
+	if code != 0 || stdout != cutDay270104 || stderr != "" {
 		t.Fatalf("code=%d stdout=%q stderr=%q", code, stdout, stderr)
 	}
 	code, stdout, _ = runCLI("split", "--kind", "major", "--now", "2027-01-04T09:00:00Z", "--root", root)
@@ -50,8 +50,8 @@ func TestSplitSkipsFragmentAlreadyReleased(t *testing.T) {
 	}
 }
 
-// weekRepo has tag v0.28.0 on main and the releasable fragment a.md.
-func weekRepo(t *testing.T) string {
+// dayRepo has tag v0.28.0 on main and the releasable fragment a.md.
+func dayRepo(t *testing.T) string {
 	t.Helper()
 	root := taggedRepo(t, map[string]string{fragA: "fixed"})
 	git(t, root, "tag", "v0.28.0")
@@ -63,38 +63,38 @@ func splitAt(t *testing.T, root, now string) (int, string, string) {
 	return runCLI("split", "--kind", "minor", "--now", now, "--root", root)
 }
 
-func TestSplitCutsWeekBranch(t *testing.T) {
-	root := weekRepo(t)
+func TestSplitCutsDayBranch(t *testing.T) {
+	root := dayRepo(t)
 	code, stdout, stderr := splitAt(t, root, "2027-01-04T09:00:00Z")
-	if code != 0 || stdout != cutWeek2701 || stderr != "" {
+	if code != 0 || stdout != cutDay270104 || stderr != "" {
 		t.Fatalf("code=%d stdout=%q stderr=%q", code, stdout, stderr)
 	}
 }
 
-func TestSplitSecondRunSameWeekSkips(t *testing.T) {
-	root := weekRepo(t)
-	git(t, root, "update-ref", "refs/remotes/origin/release/v0.2701", "HEAD")
+func TestSplitSecondRunSameDaySkips(t *testing.T) {
+	root := dayRepo(t)
+	git(t, root, "update-ref", "refs/remotes/origin/release/v0.270104", "HEAD")
 	addFragment(t, root, "b.md", "fixed")
-	code, stdout, _ := splitAt(t, root, "2027-01-08T09:00:00Z")
-	if code != 0 || !strings.HasPrefix(stdout, "skip ") || !strings.Contains(stdout, "already cut this week") {
-		t.Fatalf("code=%d stdout=%q, want skip already cut this week", code, stdout)
+	code, stdout, _ := splitAt(t, root, "2027-01-04T23:17:00Z")
+	if code != 0 || !strings.HasPrefix(stdout, "skip ") || !strings.Contains(stdout, "already cut today") {
+		t.Fatalf("code=%d stdout=%q, want skip already cut today", code, stdout)
 	}
 }
 
-func TestSplitCatchesUpMidWeek(t *testing.T) {
+func TestSplitCatchesUpLaterInTheDay(t *testing.T) {
 	root := taggedRepo(t, map[string]string{fragA: "internal"})
 	git(t, root, "tag", "v0.28.0")
 	if _, stdout, _ := splitAt(t, root, "2027-01-04T09:00:00Z"); !strings.HasPrefix(stdout, "skip ") {
-		t.Fatalf("monday without fragment: stdout=%q, want skip", stdout)
+		t.Fatalf("morning without fragment: stdout=%q, want skip", stdout)
 	}
 	addFragment(t, root, "b.md", "fixed")
-	code, stdout, stderr := splitAt(t, root, "2027-01-07T09:00:00Z")
-	if code != 0 || stdout != cutWeek2701 || stderr != "" {
+	code, stdout, stderr := splitAt(t, root, "2027-01-04T18:17:00Z")
+	if code != 0 || stdout != cutDay270104 || stderr != "" {
 		t.Fatalf("code=%d stdout=%q stderr=%q", code, stdout, stderr)
 	}
 }
 
-func TestSplitWeekWithoutFragmentsSkips(t *testing.T) {
+func TestSplitDayWithoutFragmentsSkips(t *testing.T) {
 	root := taggedRepo(t, map[string]string{fragA: "internal"})
 	git(t, root, "tag", "v0.28.0")
 	code, stdout, _ := splitAt(t, root, "2027-01-04T09:00:00Z")
@@ -113,35 +113,35 @@ func refState(t *testing.T, root, ref string) string {
 }
 
 func TestSplitOlderRCInSoakUntouched(t *testing.T) {
-	root := weekRepo(t)
-	git(t, root, "branch", "release/v0.2701")
-	git(t, root, "tag", "-a", "-m", "rc", "v0.2701.0-rc.1", "release/v0.2701")
+	root := dayRepo(t)
+	git(t, root, "branch", "release/v0.270104")
+	git(t, root, "tag", "-a", "-m", "rc", "v0.270104.0-rc.1", "release/v0.270104")
 	addFragment(t, root, "b.md", "fixed")
-	tagBefore := refState(t, root, "refs/tags/v0.2701.0-rc.1")
-	tipBefore := git(t, root, "rev-parse", "release/v0.2701")
-	code, stdout, stderr := splitAt(t, root, "2027-01-11T09:00:00Z")
-	if code != 0 || stdout != "split release/v0.2702 v0.2702.0-rc.1\n" || stderr != "" {
+	tagBefore := refState(t, root, "refs/tags/v0.270104.0-rc.1")
+	tipBefore := git(t, root, "rev-parse", "release/v0.270104")
+	code, stdout, stderr := splitAt(t, root, "2027-01-05T09:00:00Z")
+	if code != 0 || stdout != "split release/v0.270105 v0.270105.0-rc.1\n" || stderr != "" {
 		t.Fatalf("code=%d stdout=%q stderr=%q", code, stdout, stderr)
 	}
-	if after := refState(t, root, "refs/tags/v0.2701.0-rc.1"); after != tagBefore || tagBefore == "" {
-		t.Errorf("rc.1 of v0.2701 changed: %q -> %q", tagBefore, after)
+	if after := refState(t, root, "refs/tags/v0.270104.0-rc.1"); after != tagBefore || tagBefore == "" {
+		t.Errorf("rc.1 of v0.270104 changed: %q -> %q", tagBefore, after)
 	}
-	if after := git(t, root, "rev-parse", "release/v0.2701"); after != tipBefore {
-		t.Errorf("tip of release/v0.2701 moved: %s -> %s", tipBefore, after)
+	if after := git(t, root, "rev-parse", "release/v0.270104"); after != tipBefore {
+		t.Errorf("tip of release/v0.270104 moved: %s -> %s", tipBefore, after)
 	}
 }
 
 // A fragment that is on any open release branch is not fresh, also when that branch is not the
-// highest open one: release/v0.2701 got c.md as a fix, main got it later, release/v0.2702 lacks it.
+// highest open one: release/v0.270104 got c.md as a fix, main got it later, release/v0.270105 lacks it.
 func TestSplitFragmentOnOlderOpenBranchIsNotFresh(t *testing.T) {
-	root := weekRepo(t)
-	git(t, root, "checkout", "-q", "-b", "release/v0.2701")
+	root := dayRepo(t)
+	git(t, root, "checkout", "-q", "-b", "release/v0.270104")
 	addFragment(t, root, "c.md", "fixed")
 	git(t, root, "checkout", "-q", "main")
 	addFragment(t, root, "b.md", "fixed")
-	git(t, root, "branch", "release/v0.2702")
+	git(t, root, "branch", "release/v0.270105")
 	addFragment(t, root, "c.md", "fixed")
-	code, stdout, _ := splitAt(t, root, "2027-01-18T09:00:00Z")
+	code, stdout, _ := splitAt(t, root, "2027-01-06T09:00:00Z")
 	if code != 0 || !strings.HasPrefix(stdout, "skip ") {
 		t.Fatalf("code=%d stdout=%q, want skip", code, stdout)
 	}
@@ -150,34 +150,34 @@ func TestSplitFragmentOnOlderOpenBranchIsNotFresh(t *testing.T) {
 // An open branch below the highest final tag is superseded and gets no more releases: its
 // fragment, also on main, is still work for the next cut.
 func TestSplitSupersededBranchFragmentIsFresh(t *testing.T) {
-	root := weekRepo(t)
-	git(t, root, "checkout", "-q", "-b", "release/v0.2701")
+	root := dayRepo(t)
+	git(t, root, "checkout", "-q", "-b", "release/v0.270104")
 	addFragment(t, root, "c.md", "fixed")
 	git(t, root, "checkout", "-q", "main")
 	addFragment(t, root, "c.md", "fixed")
-	git(t, root, "tag", "v0.2702.0")
-	code, stdout, _ := splitAt(t, root, "2027-01-18T09:00:00Z")
-	if code != 0 || !strings.HasPrefix(stdout, "split release/v0.2703 ") {
-		t.Fatalf("code=%d stdout=%q, want a cut of release/v0.2703", code, stdout)
+	git(t, root, "tag", "v0.270105.0")
+	code, stdout, _ := splitAt(t, root, "2027-01-06T09:00:00Z")
+	if code != 0 || !strings.HasPrefix(stdout, "split release/v0.270106 ") {
+		t.Fatalf("code=%d stdout=%q, want a cut of release/v0.270106", code, stdout)
 	}
 }
 
 func TestSplitRefusesLowerVersion(t *testing.T) {
-	root := weekRepo(t)
-	git(t, root, "tag", "v0.2705.0")
+	root := dayRepo(t)
+	git(t, root, "tag", "v0.270108.0")
 	code, stdout, stderr := splitAt(t, root, "2027-01-04T09:00:00Z")
-	if code != 1 || stdout != "" || !strings.Contains(stderr, "v0.2705.0") {
-		t.Fatalf("code=%d stdout=%q stderr=%q, want 1 naming v0.2705.0", code, stdout, stderr)
+	if code != 1 || stdout != "" || !strings.Contains(stderr, "v0.270108.0") {
+		t.Fatalf("code=%d stdout=%q stderr=%q, want 1 naming v0.270108.0", code, stdout, stderr)
 	}
 }
 
 func TestSplitRefusesBelowReleaseBranch(t *testing.T) {
-	root := weekRepo(t)
-	git(t, root, "branch", "release/v0.2705")
+	root := dayRepo(t)
+	git(t, root, "branch", "release/v0.270108")
 	addFragment(t, root, "b.md", "fixed")
 	code, _, stderr := splitAt(t, root, "2027-01-04T09:00:00Z")
-	if code != 1 || !strings.Contains(stderr, "release/v0.2705") {
-		t.Fatalf("code=%d stderr=%q, want 1 naming release/v0.2705", code, stderr)
+	if code != 1 || !strings.Contains(stderr, "release/v0.270108") {
+		t.Fatalf("code=%d stderr=%q, want 1 naming release/v0.270108", code, stderr)
 	}
 }
 
@@ -205,22 +205,21 @@ func versionAbove(t *testing.T, a, b string) bool {
 }
 
 func TestSplitYearBoundarySortsAbove(t *testing.T) {
-	root := weekRepo(t)
-	code, stdout, stderr := splitAt(t, root, "2026-12-28T09:00:00Z")
-	if code != 0 || stdout != "split release/v0.2653 v0.2653.0-rc.1\n" {
-		t.Fatalf("week 53: code=%d stdout=%q stderr=%q", code, stdout, stderr)
+	root := dayRepo(t)
+	code, stdout, stderr := splitAt(t, root, "2026-12-31T23:17:00Z")
+	if code != 0 || stdout != "split release/v0.261231 v0.261231.0-rc.1\n" {
+		t.Fatalf("31 December: code=%d stdout=%q stderr=%q", code, stdout, stderr)
 	}
-	git(t, root, "branch", "release/v0.2653")
+	git(t, root, "branch", "release/v0.261231")
 	addFragment(t, root, "b.md", "fixed")
-	code, stdout, stderr = splitAt(t, root, "2027-01-04T09:00:00Z")
-	if code != 0 || stdout != cutWeek2701 {
-		t.Fatalf("week 1: code=%d stdout=%q stderr=%q", code, stdout, stderr)
+	code, stdout, stderr = splitAt(t, root, "2027-01-01T00:17:00Z")
+	if code != 0 || stdout != "split release/v0.270101 v0.270101.0-rc.1\n" {
+		t.Fatalf("1 January: code=%d stdout=%q stderr=%q", code, stdout, stderr)
 	}
 	for _, pair := range [][2]string{
-		{"v0.2701.0", "v0.2653.0"},
-		{"v0.2653.0", "v0.28.0"},
-		{"v0.2653.0", "v0.29.0-dev.3"},
-		{"v0.2701.0-rc.1", "v0.29.0-dev.3"},
+		{"v0.270101.0", "v0.261231.0"},
+		{"v0.270201.0", "v0.270131.0"},
+		{"v0.270101.0-rc.1", "v0.31.0-dev.3"},
 	} {
 		if !versionAbove(t, pair[0], pair[1]) {
 			t.Errorf("%s does not sort above %s", pair[0], pair[1])
@@ -228,8 +227,24 @@ func TestSplitYearBoundarySortsAbove(t *testing.T) {
 	}
 }
 
+// The one week branch that was cut before the train went daily, release/v0.2653, stays open and
+// does not block the first day cut.
+func TestSplitDayAfterWeekBranch(t *testing.T) {
+	root := dayRepo(t)
+	git(t, root, "branch", "release/v0.2653")
+	git(t, root, "tag", "v0.2653.0-rc.1")
+	addFragment(t, root, "b.md", "fixed")
+	code, stdout, stderr := splitAt(t, root, "2027-01-04T09:00:00Z")
+	if code != 0 || stdout != cutDay270104 || stderr != "" {
+		t.Fatalf("code=%d stdout=%q stderr=%q", code, stdout, stderr)
+	}
+	if !versionAbove(t, "v0.270104.0-rc.1", "v0.2653.0") {
+		t.Error("the first day version does not sort above v0.2653.0")
+	}
+}
+
 func TestSplitInvalidNow(t *testing.T) {
-	root := weekRepo(t)
+	root := dayRepo(t)
 	code, _, stderr := splitAt(t, root, "monday")
 	if code == 0 || !strings.Contains(stderr, "invalid --now") {
 		t.Fatalf("code=%d stderr=%q, want invalid --now", code, stderr)

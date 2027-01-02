@@ -81,12 +81,11 @@ func TestCalverBase(t *testing.T) {
 		day  time.Time
 		want int
 	}{
-		{time.Date(2026, 12, 27, 12, 0, 0, 0, time.UTC), 2652},
-		{time.Date(2026, 12, 28, 0, 0, 0, 0, time.UTC), 2653},
-		{time.Date(2027, 1, 3, 23, 59, 0, 0, time.UTC), 2653},
-		{time.Date(2027, 1, 4, 0, 0, 0, 0, time.UTC), 2701},
-		{time.Date(2027, 12, 31, 12, 0, 0, 0, time.UTC), 2752},
-		{time.Date(2024, 12, 30, 12, 0, 0, 0, time.UTC), 2501},
+		{time.Date(2026, 12, 31, 23, 59, 0, 0, time.UTC), 261231},
+		{time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC), 270101},
+		{time.Date(2027, 1, 4, 12, 0, 0, 0, time.UTC), 270104},
+		{time.Date(2027, 11, 30, 12, 0, 0, 0, time.UTC), 271130},
+		{time.Date(2027, 1, 5, 0, 30, 0, 0, time.FixedZone("CET", 3600)), 270104},
 	}
 	for _, tt := range tests {
 		t.Run(tt.day.Format("2006-01-02"), func(t *testing.T) {
@@ -100,15 +99,15 @@ func TestCalverBase(t *testing.T) {
 	}
 }
 
-// TestNextPatchOnReleasedWeek pins that a fix on a released calver week gets the next patch.
-func TestNextPatchOnReleasedWeek(t *testing.T) {
-	const branch = "release/v0.2701"
-	got, err := nextTag("patch", branch, []string{"v0.2701.0"}, []string{branch})
-	if err != nil || got != "v0.2701.1" {
-		t.Fatalf("first patch = %q, %v; want v0.2701.1", got, err)
+// TestNextPatchOnReleasedDay pins that a fix on a released calver day gets the next patch.
+func TestNextPatchOnReleasedDay(t *testing.T) {
+	const branch = "release/v0.270104"
+	got, err := nextTag("patch", branch, []string{"v0.270104.0"}, []string{branch})
+	if err != nil || got != "v0.270104.1" {
+		t.Fatalf("first patch = %q, %v; want v0.270104.1", got, err)
 	}
-	got, err = nextTag("patch", branch, []string{"v0.2701.0", "v0.2701.1"}, []string{branch})
-	if err != nil || got != "v0.2701.2" {
-		t.Fatalf("second patch = %q, %v; want v0.2701.2", got, err)
+	got, err = nextTag("patch", branch, []string{"v0.270104.0", "v0.270104.1"}, []string{branch})
+	if err != nil || got != "v0.270104.2" {
+		t.Fatalf("second patch = %q, %v; want v0.270104.2", got, err)
 	}
 }

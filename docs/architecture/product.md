@@ -208,11 +208,11 @@ direction IDs a spec or plan cites, and the CLA gate on contributions.
   `docs/site/` is served; links out are absolute GitHub URLs).
 - On the maps: an "over time" roadmap view, nested-shell floor plans, and a zones/owner/legend version of the repo map
   were rejected as unclear. The repo map is a plain tree with a switch, and it describes, it does not steer `init`.
-- Releasing on every merge, or a single weekly cron moment that releases whatever `main` holds: users got half
-  releases. A release is cut per ISO week from the first scheduled run with releasable fragments, as
-  `release/v0.JJWW` (`v0.JJWW.PATCH`, see [releasing.md](../releasing.md)), and takes all of `main`; each branch
+- Releasing on every merge, or a single cron moment that releases whatever `main` holds: users got half
+  releases. A release is cut per UTC day from the first scheduled run with releasable fragments, as
+  `release/v0.JJMMDD` (`v0.JJMMDD.PATCH`, see [releasing.md](../releasing.md)), and takes all of `main`; each branch
   soaks seven days on dev by itself, and a cherry-picked subset never ran on dev. One cron moment is unreliable, so
-  the hourly run checks "already cut this week" instead. There is no milestone trigger. A
+  the hourly run checks "already cut today" instead. There is no milestone trigger. A
   critical fix ships alone as a patch via a cherry-pick PR.
 - A release candidate that becomes a release by itself after quiet days, or a manual dispatch with a refusal: the
   merge of the release PR is the maintainer's judgement.
