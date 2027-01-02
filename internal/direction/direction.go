@@ -157,7 +157,7 @@ func readDoc(root, rel string) (doc, error) {
 // [project] language. Nothing of [forge] is needed.
 type repoPaths struct {
 	Language string
-	Paths    struct{ Labels, Tenets, Areas, Strategy string }
+	Paths    struct{ Labels, Tenets, Areas, Strategy, TasteStrategy, ContextStrategy string }
 	Labels   struct{ AreaPrefix string }
 }
 
@@ -168,10 +168,12 @@ func readPaths(root string) (repoPaths, error) {
 			Language string `toml:"language"`
 		} `toml:"project"`
 		Paths struct {
-			Labels   string `toml:"labels"`
-			Tenets   string `toml:"tenets"`
-			Areas    string `toml:"areas"`
-			Strategy string `toml:"strategy"`
+			Labels          string `toml:"labels"`
+			Tenets          string `toml:"tenets"`
+			Areas           string `toml:"areas"`
+			Strategy        string `toml:"strategy"`
+			TasteStrategy   string `toml:"taste_strategy"`
+			ContextStrategy string `toml:"context_strategy"`
 		} `toml:"paths"`
 		Labels struct {
 			AreaPrefix string `toml:"area_prefix"`
@@ -186,6 +188,7 @@ func readPaths(root string) (repoPaths, error) {
 		out.Language = "en"
 	}
 	out.Paths.Labels, out.Paths.Tenets, out.Paths.Areas, out.Paths.Strategy = raw.Paths.Labels, raw.Paths.Tenets, raw.Paths.Areas, raw.Paths.Strategy
+	out.Paths.TasteStrategy, out.Paths.ContextStrategy = raw.Paths.TasteStrategy, raw.Paths.ContextStrategy
 	out.Labels.AreaPrefix = raw.Labels.AreaPrefix
 	return out, nil
 }
@@ -245,11 +248,7 @@ func Check(root string) []string {
 	r.cfg = cfg
 	r.v = &vocab{table: table, language: cfg.Language}
 
-	if d, ok := r.read("paths.strategy", cfg.Paths.Strategy); ok {
-		checkHeadings(d, r.v, strategyKeys, r.add)
-		checkNotNow(d, r.v, "not_now", strategyID, anyStratID, "S", nil, r.add)
-		checkNotNow(d, r.v, "strategy_open", openID, anyOpenID, "O", nil, r.add)
-	}
+	r.checkStrategies()
 	if d, ok := r.read("paths.tenets", cfg.Paths.Tenets); ok {
 		checkTenets(d, r.v, r.add)
 	}
@@ -262,6 +261,27 @@ func Check(root string) []string {
 		r.add(".lighthouse/headings.toml", 1, "kop-sleutel ontbreekt: %v", r.v.err)
 	}
 	return render(r.fs)
+}
+
+// checkStrategies checks the strategy and, when set, the taste and context strategy.
+func (r *run) checkStrategies() {
+	r.checkStrategy("paths.strategy", r.cfg.Paths.Strategy)
+	for _, k := range []struct{ key, rel string }{{"paths.taste_strategy", r.cfg.Paths.TasteStrategy}, {"paths.context_strategy", r.cfg.Paths.ContextStrategy}} {
+		if k.rel != "" {
+			r.checkStrategy(k.key, k.rel)
+		}
+	}
+}
+
+// checkStrategy reads the strategy document at rel and checks its headings and its S and O IDs.
+func (r *run) checkStrategy(key, rel string) {
+	d, ok := r.read(key, rel)
+	if !ok {
+		return
+	}
+	checkHeadings(d, r.v, strategyKeys, r.add)
+	checkNotNow(d, r.v, "not_now", strategyID, anyStratID, "S", nil, r.add)
+	checkNotNow(d, r.v, "strategy_open", openID, anyOpenID, "O", nil, r.add)
 }
 
 // checkAreas checks the area files against the label taxonomy, in the order of the directory.

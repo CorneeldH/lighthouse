@@ -235,6 +235,8 @@ func TestDirectionWithoutAreaLabelsSeedsNoAreas(t *testing.T) {
 func TestDirectionRejectsPathsOutsideRepo(t *testing.T) {
 	cases := map[string]struct{ cfg, tax string }{
 		"strategy":     {"[paths]\nstrategy = \"../x.md\"\n", ""},
+		"taste":        {"[paths]\ntaste_strategy = \"../x.md\"\n", ""},
+		"context":      {"[paths]\ncontext_strategy = \"/tmp/x.md\"\n", ""},
 		"tenets":       {"[paths]\ntenets = \"/tmp/x.md\"\n", ""},
 		"areas":        {"[paths]\nareas = \"a/../../b\"\n", ""},
 		"area label":   {configWithTaxonomy("en"), "| Label | Color |\n|---|---|\n| `2-area:../y` | `AAAAAA` |\n"},

@@ -225,3 +225,13 @@ func TestUnknownKeyQuestionRightsTableAllowed(t *testing.T) {
 		t.Errorf("Load: %v, want [question_rights] accepted", err)
 	}
 }
+
+// Classification: unit; guards that the schema knows the two extra strategy keys of [paths].
+// A change that drops one from the schema makes Parse report an unknown key and fails it.
+func TestPathsExtraStrategiesKnown(t *testing.T) {
+	setBinary(t, "v0.41.2")
+	body := "[paths]\ntaste_strategy = \"docs/t.md\"\ncontext_strategy = \"docs/c.md\"\n"
+	if _, err := Parse([]byte(body), "lighthouse.toml"); err != nil && strings.Contains(err.Error(), "unknown key") {
+		t.Fatalf("flagged: %v", err)
+	}
+}

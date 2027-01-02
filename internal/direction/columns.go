@@ -127,6 +127,8 @@ func collectPoints(r *run) []point {
 			ps = append(ps, strategyPoints(d, r.v)...)
 		case r.cfg.Paths.Tenets:
 			ps = append(ps, tenetPoints(d, r.v)...)
+		case r.cfg.Paths.TasteStrategy, r.cfg.Paths.ContextStrategy:
+			// Outside the column check: these strategies name no column of their own.
 		default:
 			ps = append(ps, areaPoint(d, r.v))
 		}

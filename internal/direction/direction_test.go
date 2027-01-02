@@ -491,3 +491,52 @@ func TestCheckKeepsOrderOfFindingsOnOneLine(t *testing.T) {
 		})
 	}
 }
+
+const (
+	extraPath    = "docs/extra.md"
+	tomlPath     = "lighthouse.toml"
+	strategyPath = "docs/strategy.md"
+)
+
+// Classification: unit; guards the two extra strategy keys: a set key is read and checked like
+// the strategy (missing file, missing heading), an unset key reads nothing, and a valid one is clean.
+// A change that ignores the keys, or checks them for the wrong headings, fails it.
+func TestCheckExtraStrategies(t *testing.T) {
+	for _, key := range []string{"taste_strategy", "context_strategy"} {
+		toml := validTOML + key + " = \"docs/extra.md\"\n"
+		t.Run(key+" valid", func(t *testing.T) {
+			if errs := Check(fixture(t, map[string]string{tomlPath: toml, extraPath: validStrategy})); len(errs) != 0 {
+				t.Fatalf("got %q", errs)
+			}
+		})
+		t.Run(key+" missing file", func(t *testing.T) {
+			wantOne(t, Check(fixture(t, map[string]string{tomlPath: toml})), "paths."+key+": kan niet lezen")
+		})
+		t.Run(key+" missing heading", func(t *testing.T) {
+			bad := strings.Replace(validStrategy, "## Roadmap\n\nx\n", "", 1)
+			wantOne(t, Check(fixture(t, map[string]string{tomlPath: toml, extraPath: bad})), extraPath)
+		})
+		t.Run(key+" bad S id", func(t *testing.T) {
+			bad := strings.Replace(validStrategy, "- **S2** twee", "- zonder id", 1)
+			wantOne(t, Check(fixture(t, map[string]string{tomlPath: toml, extraPath: bad})), extraPath, "ID")
+		})
+	}
+	t.Run("unset reads nothing", func(t *testing.T) {
+		if errs := Check(fixture(t, map[string]string{extraPath: "garbage\n"})); len(errs) != 0 {
+			t.Fatalf("got %q", errs)
+		}
+	})
+}
+
+// Classification: unit; guards that the extra strategies stay out of the column check: once one
+// document carries a field, the column-less bullets of a taste_strategy are not points.
+// A change that classifies the documents by shape instead of by path fails it.
+func TestCheckExtraStrategiesSkipColumns(t *testing.T) {
+	toml := validTOML + "taste_strategy = \"" + extraPath + "\"\n"
+	withField := strings.Replace(validStrategy, "- **S1** een", "- **S1** *Kolom: intent* een", 1)
+	over := map[string]string{tomlPath: toml, extraPath: validStrategy, strategyPath: withField}
+	got := strings.Join(Check(fixture(t, over)), "\n")
+	if strings.Contains(got, extraPath) {
+		t.Errorf("extra strategy is in the column check: %q", got)
+	}
+}

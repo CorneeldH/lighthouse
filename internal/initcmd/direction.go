@@ -65,10 +65,12 @@ type directionConfig struct {
 		Language string `toml:"language"`
 	} `toml:"project"`
 	Paths struct {
-		Labels   string `toml:"labels"`
-		Strategy string `toml:"strategy"`
-		Tenets   string `toml:"tenets"`
-		Areas    string `toml:"areas"`
+		Labels          string `toml:"labels"`
+		Strategy        string `toml:"strategy"`
+		TasteStrategy   string `toml:"taste_strategy"`
+		ContextStrategy string `toml:"context_strategy"`
+		Tenets          string `toml:"tenets"`
+		Areas           string `toml:"areas"`
 	} `toml:"paths"`
 	Labels struct {
 		AreaPrefix string `toml:"area_prefix"`
@@ -132,7 +134,7 @@ type directionSeed struct {
 
 // checkDirectionPaths checks every path the lighthouse.toml sets itself, before anything is planned.
 func checkDirectionPaths(cfg directionConfig, md toml.MetaData) error {
-	for key, value := range map[string]string{"labels": cfg.Paths.Labels, "strategy": cfg.Paths.Strategy, "tenets": cfg.Paths.Tenets, "areas": cfg.Paths.Areas} {
+	for key, value := range map[string]string{"labels": cfg.Paths.Labels, "strategy": cfg.Paths.Strategy, "taste_strategy": cfg.Paths.TasteStrategy, "context_strategy": cfg.Paths.ContextStrategy, "tenets": cfg.Paths.Tenets, "areas": cfg.Paths.Areas} {
 		if md.IsDefined("paths", key) {
 			if err := safeRel("paths."+key, value); err != nil {
 				return err
