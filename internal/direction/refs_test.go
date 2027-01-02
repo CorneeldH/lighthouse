@@ -32,6 +32,10 @@ x
 - **S1** een
 - **S2** twee
 
+## Bewust open
+
+- **O1** x
+
 ## Roadmap
 
 x

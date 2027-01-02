@@ -21,8 +21,10 @@ import (
 var (
 	notNowID    = regexp.MustCompile(`^\*\*N(\d+)\*\*`)
 	strategyID  = regexp.MustCompile(`^\*\*S(\d+)\*\*`)
+	openID      = regexp.MustCompile(`^\*\*O(\d+)\*\*`)
 	anyNotNowID = regexp.MustCompile(`\*\*N\d+[a-z]*\*\*`)
 	anyStratID  = regexp.MustCompile(`\*\*S\d+[a-z]*\*\*`)
+	anyOpenID   = regexp.MustCompile(`\*\*O\d+[a-z]*\*\*`)
 	tenetHead   = regexp.MustCompile(`^## ([A-Z])\. (.+)$`)
 	linkRe      = regexp.MustCompile(`\]\(([^)#]+)(#[^)]*)?\)`)
 	targetRe    = regexp.MustCompile(`→ ([a-z][a-z0-9-]*)`)
@@ -31,7 +33,7 @@ var (
 // Heading keys of .lighthouse/headings.toml, in the order a document wants them.
 var (
 	areaKeys     = []string{"area_crux", "policy", "not_now"}
-	strategyKeys = []string{"strategy_diagnosis", "strategy_audience", "policy", "not_now", "strategy_roadmap"}
+	strategyKeys = []string{"strategy_diagnosis", "strategy_audience", "policy", "not_now", "strategy_open", "strategy_roadmap"}
 )
 
 // vocab is the headings table of the repo plus the language of [project] language; it turns a
@@ -245,7 +247,8 @@ func Check(root string) []string {
 
 	if d, ok := r.read("paths.strategy", cfg.Paths.Strategy); ok {
 		checkHeadings(d, r.v, strategyKeys, r.add)
-		checkNotNow(d, r.v, strategyID, anyStratID, "S", nil, r.add)
+		checkNotNow(d, r.v, "not_now", strategyID, anyStratID, "S", nil, r.add)
+		checkNotNow(d, r.v, "strategy_open", openID, anyOpenID, "O", nil, r.add)
 	}
 	if d, ok := r.read("paths.tenets", cfg.Paths.Tenets); ok {
 		checkTenets(d, r.v, r.add)
@@ -317,7 +320,7 @@ func (r *run) checkAreaFiles(entries []os.DirEntry, known map[string]bool, label
 		}
 		if d, ok := r.read("paths.areas", rel); ok {
 			checkHeadings(d, r.v, areaKeys, r.add)
-			checkNotNow(d, r.v, notNowID, anyNotNowID, "N", known, r.add)
+			checkNotNow(d, r.v, "not_now", notNowID, anyNotNowID, "N", known, r.add)
 		}
 	}
 	return onDisk
@@ -352,7 +355,11 @@ func checkHeadings(d doc, v *vocab, keys []string, add func(string, int, string,
 	got := d.heads()
 	for i, k := range keys {
 		if i >= len(got) {
-			add(d.path, len(d.lines), "kop ## %s ontbreekt", v.names(k))
+			add(d.path, len(d.lines), "kop ## %s ontbreekt%s", v.names(k), missingHint(v, k))
+			return
+		}
+		if k == "strategy_open" && v.matches("strategy_roadmap", got[i].text) {
+			add(d.path, got[i].line, "kop ## %s ontbreekt%s", v.names(k), missingHint(v, k))
 			return
 		}
 		if !v.matches(k, got[i].text) {
@@ -365,10 +372,19 @@ func checkHeadings(d doc, v *vocab, keys []string, add func(string, int, string,
 	}
 }
 
-// checkNotNow checks the bullets of the not-now section: one unique ID each and, with known set,
-// a "→ <area>" that exists.
-func checkNotNow(d doc, v *vocab, idRe, anyRe *regexp.Regexp, letter string, known map[string]bool, add func(string, int, string, ...any)) {
-	from, to, ok := d.section(v, "not_now")
+// missingHint is the text after a missing-heading finding: a heading that an existing document
+// gained later says how to add it; every other key has none.
+func missingHint(v *vocab, key string) string {
+	if key != "strategy_open" {
+		return ""
+	}
+	return fmt.Sprintf(" (nieuw: voeg de kop toe na ## %s; zie docs/richting.md, sectie Transition)", v.names("not_now"))
+}
+
+// checkNotNow checks the bullets of the section key (the not-now or the deliberately-open section):
+// one unique ID each and, with known set, a "→ <area>" that exists.
+func checkNotNow(d doc, v *vocab, key string, idRe, anyRe *regexp.Regexp, letter string, known map[string]bool, add func(string, int, string, ...any)) {
+	from, to, ok := d.section(v, key)
 	if !ok {
 		return
 	}

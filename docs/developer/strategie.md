@@ -74,6 +74,11 @@ In deze volgorde:
   met de upstreamtekst als concept ([AGENTS.md](../../AGENTS.md),
   [Controller](https://github.com/CorneeldH/lighthouse/milestone/18)).
 
+## Bewust open
+
+- **O1** Skills die lighthouse nu uitwerkt gaan eruit als telemetrie laat zien dat ze voor nieuwere
+  modellen niets meer toevoegen; de mens besluit (S6).
+
 ## Roadmap
 
 De roadmap zijn de milestones in hun rangorde op de forge

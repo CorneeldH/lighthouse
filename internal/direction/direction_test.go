@@ -48,6 +48,10 @@ x
 - **S1** een
 - **S2** twee
 
+## Bewust open
+
+- **O1** x
+
 ## Roadmap
 
 x
@@ -257,6 +261,40 @@ func TestCheckStrategy(t *testing.T) {
 	}
 }
 
+// Classification: unit; guards that a strategy without the deliberately-open section names it and
+// points at the transition doc. A change that reports a plain heading mismatch fails it.
+func TestCheckStrategyWithoutDeliberatelyOpen(t *testing.T) {
+	doc := strings.Replace(validStrategy, "## Bewust open\n\n- **O1** x\n\n", "", 1)
+	for name, d := range map[string]string{"roadmap present": doc, "headings run out": strings.Replace(doc, "\n## Roadmap\n\nx\n", "", 1)} {
+		t.Run(name, func(t *testing.T) {
+			got := strings.Join(Check(fixture(t, map[string]string{"docs/strategy.md": d})), "\n")
+			if !strings.Contains(got, "kop ## Bewust open") || !strings.Contains(got, "ontbreekt (nieuw") || !strings.Contains(got, "docs/richting.md") {
+				t.Errorf("errors %q lack the missing-heading finding with hint", got)
+			}
+			if strings.Contains(got, "waar ##") {
+				t.Errorf("errors %q report a mismatch", got)
+			}
+		})
+	}
+}
+
+// Classification: unit; guards the O-IDs of the open section: one unique **O<n>** per bullet.
+// A change that skips the ID check for this section fails it.
+func TestCheckStrategyOpenIDs(t *testing.T) {
+	cases := map[string]struct{ doc, want string }{
+		"no id":     {strings.Replace(validStrategy, "**O1** x", "x", 1), "**O<n>**"},
+		"duplicate": {strings.Replace(validStrategy, "- **O1** x\n", "- **O1** x\n- **O1** y\n", 1), "dubbel ID O1"},
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			got := strings.Join(Check(fixture(t, map[string]string{"docs/strategy.md": c.doc})), "\n")
+			if !strings.Contains(got, c.want) {
+				t.Errorf("errors %q lack %q", got, c.want)
+			}
+		})
+	}
+}
+
 // Classification: unit; guards that an unset key or an unreadable file is an error naming the key.
 // A change that skips instead of failing fails it.
 func TestCheckUnsetOrUnreadable(t *testing.T) {
@@ -318,7 +356,7 @@ areas = "docs/areas"
 strategy = "docs/strategy.md"
 `
 
-const englishStrategy = "# Strategy\n\n## Diagnosis\n\nx\n\n## For whom\n\nx\n\n## Guiding policy\n\n- x\n\n## Deliberately not\n\n- **S1** one\n\n## Roadmap\n\nx\n"
+const englishStrategy = "# Strategy\n\n## Diagnosis\n\nx\n\n## For whom\n\nx\n\n## Guiding policy\n\n- x\n\n## Deliberately not\n\n- **S1** one\n\n## Deliberately open\n\n- **O1** one\n\n## Roadmap\n\nx\n"
 
 func englishArea(extra string) string {
 	return "# Area\n\n## Crux\n\nx\n\n## Guiding policy\n\n- x\n\n## Deliberately not\n\n" + extra

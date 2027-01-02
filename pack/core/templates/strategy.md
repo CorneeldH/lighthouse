@@ -26,6 +26,15 @@ unique ID in bold, for example:
 IDs are unique in this file; a dropped point keeps its ID out of use.
 -->
 
+## {{heading:strategy_open}}
+
+<!--
+One bullet per question this product leaves open on purpose, with the condition under which it
+gets answered. Each bullet starts with a dash and a unique ID in bold, for example:
+**O1** Which harness runs reviews: open until the review data shows a difference.
+IDs are unique in this file; an answered point keeps its ID out of use.
+-->
+
 ## {{heading:strategy_roadmap}}
 
 <!-- One sentence: where the roadmap lives, for example the milestones in their order. No list. -->
