@@ -41,13 +41,19 @@ func (o OtelSpec) SettingsJSON() ([]byte, error) {
 	// Signal-specific endpoints are used as is by the exporter (no path is
 	// appended), so they carry the signal path themselves.
 	base := strings.TrimSuffix(o.Endpoint, "/")
+	// A per-signal protocol in the user settings (say grpc) beats the generic
+	// one, so each signal gets ours next to its HTTP endpoint.
+	const protocol = "http/protobuf"
 	env := map[string]string{
 		"CLAUDE_CODE_ENABLE_TELEMETRY":        "1",
 		"CLAUDE_CODE_ENHANCED_TELEMETRY_BETA": "1", // traces stay off without it
 		"OTEL_LOGS_EXPORTER":                  "otlp",
 		"OTEL_METRICS_EXPORTER":               "otlp",
 		"OTEL_TRACES_EXPORTER":                "otlp",
-		"OTEL_EXPORTER_OTLP_PROTOCOL":         "http/protobuf",
+		"OTEL_EXPORTER_OTLP_PROTOCOL":         protocol,
+		"OTEL_EXPORTER_OTLP_LOGS_PROTOCOL":    protocol,
+		"OTEL_EXPORTER_OTLP_METRICS_PROTOCOL": protocol,
+		"OTEL_EXPORTER_OTLP_TRACES_PROTOCOL":  protocol,
 		"OTEL_EXPORTER_OTLP_ENDPOINT":         o.Endpoint,
 		"OTEL_EXPORTER_OTLP_LOGS_ENDPOINT":    base + "/v1/logs",
 		"OTEL_EXPORTER_OTLP_METRICS_ENDPOINT": base + "/v1/metrics",

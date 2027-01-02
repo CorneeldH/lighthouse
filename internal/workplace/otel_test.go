@@ -156,3 +156,15 @@ func TestSettingsJSONSignalEndpoints(t *testing.T) {
 		}
 	}
 }
+
+func TestSettingsJSONPinsProtocolPerSignal(t *testing.T) {
+	env, _ := settingsEnv(t, OtelSpec{Endpoint: "http://h:4318", Repo: "r", RunID: 1, Lane: "l"})
+	for _, k := range []string{
+		"OTEL_EXPORTER_OTLP_PROTOCOL", "OTEL_EXPORTER_OTLP_LOGS_PROTOCOL",
+		"OTEL_EXPORTER_OTLP_METRICS_PROTOCOL", "OTEL_EXPORTER_OTLP_TRACES_PROTOCOL",
+	} {
+		if env[k] != "http/protobuf" {
+			t.Errorf("%s = %q, want http/protobuf", k, env[k])
+		}
+	}
+}

@@ -1164,7 +1164,9 @@ Per start:
   `CLAUDE_CODE_ENHANCED_TELEMETRY_BETA=1` (zonder die tweede exporteert Claude Code geen traces), de exporters voor logs, metrics en
   traces op `otlp` met `http/protobuf`, en het endpoint van de ontvanger van de collector. De
   per-signaal-endpoints krijgen hun `/v1/logs`, `/v1/metrics` en `/v1/traces`, want OTel gebruikt
-  die variabelen zoals ze zijn. `OTEL_LOG_TOOL_DETAILS=1` staat aan.
+  die variabelen zoals ze zijn. Om dezelfde reden staat `http/protobuf` ook per signaal
+  (`OTEL_EXPORTER_OTLP_{LOGS,METRICS,TRACES}_PROTOCOL`): een eigen `grpc` per signaal van de
+  gebruiker zou anders winnen van het HTTP-endpoint. `OTEL_LOG_TOOL_DETAILS=1` staat aan.
 - `OTEL_RESOURCE_ATTRIBUTES` is de eigen waarde van de gebruiker (uit de `env` van
   `settings.json` in `CLAUDE_CONFIG_DIR`, of `~/.claude/settings.json` zonder die variabele, anders
   uit de procesomgeving) aangevuld met `lighthouse.issue` (alleen
