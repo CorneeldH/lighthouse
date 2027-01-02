@@ -4,6 +4,7 @@ import {
   backlogBlocks,
   depsSplit,
   docOfNode,
+  hasVisibleMatch,
   milestoneRows,
   searchTotals,
   statusBoard,
@@ -29,6 +30,19 @@ const inView = (s: SearchScope): Repo[] => s.repos.filter((r) => s.selected.has(
 // The docs a view counts for its line `n of m found` (see searchTotals): Dependencies its ready and
 // stuck issues; Milestones every block of its bars, open and closed, plus the backlog; Status its
 // open cards only.
+// The docs of the cards on the board: an open card from its graph node, a closed one from the card
+// itself (number, title, repo, milestone; no labels), as docOfClosed does in derive.ts.
+function statusDocs(s: SearchScope, withDone: boolean): SearchDoc[] {
+  return statusBoard(inView(s), s.graph, s.milestoneFilter, s.waitFilter)
+    .columns.filter((c) => withDone || c.state !== 'done')
+    .flatMap((c) => c.cards)
+    .flatMap((c) => {
+      const n = s.graph.nodes.get(c.key)
+      if (n !== undefined) return [docOfNode(n)]
+      return withDone ? [{ repo: c.repo, number: c.number, title: c.title, milestone: c.milestone?.title ?? null, labels: [] }] : []
+    })
+}
+
 const DOCS: Record<SearchView, (s: SearchScope) => SearchDoc[]> = {
   deps: (s) => {
     const { ready, stuck } = depsSplit(s.repos, s.graph, s.selected, s.milestoneFilter)
@@ -38,14 +52,14 @@ const DOCS: Record<SearchView, (s: SearchScope) => SearchDoc[]> = {
     ...milestoneRows(inView(s), s.graph).flatMap((r) => r.blocks.map((b) => b.doc)),
     ...backlogBlocks(s.graph, s.selected).map((b) => b.doc),
   ],
-  status: (s) =>
-    statusBoard(inView(s), s.graph, s.milestoneFilter, s.waitFilter)
-      .columns.filter((c) => c.state !== 'done')
-      .flatMap((c) => c.cards)
-      .flatMap((c) => {
-        const n = s.graph.nodes.get(c.key)
-        return n === undefined ? [] : [docOfNode(n)]
-      }),
+  status: (s) => statusDocs(s, false),
+}
+
+// Everything in view that can hold a hit, open and closed: what the empty state asks about. Only
+// Status differs from the counted docs (it shows its done column too).
+const VISIBLE: Record<SearchView, (s: SearchScope) => SearchDoc[]> = {
+  ...DOCS,
+  status: (s) => statusDocs(s, true),
 }
 
 const NOT_FORCED: ForceOpen = { backlog: false, blockedExternal: false }
@@ -72,6 +86,8 @@ export interface Search {
   // Found of total in the view; null without a term.
   totals: { found: number; total: number } | null
   forceOpen: ForceOpen
+  // A term that finds nothing in view: the view gives way to the empty state.
+  noMatch: boolean
 }
 
 // The search of the Priorities tab: the term in the address, what it finds in the view, and which
@@ -88,10 +104,14 @@ export function useSearch(view: SearchView, scope: SearchScope): Search {
     () => forceOpenOf({ repos, graph, selected, milestoneFilter, waitFilter }, q),
     [q, repos, graph, selected, milestoneFilter, waitFilter],
   )
+  const noMatch = useMemo(
+    () => !hasVisibleMatch(view, VISIBLE[view]({ repos, graph, selected, milestoneFilter, waitFilter }), q),
+    [view, q, repos, graph, selected, milestoneFilter, waitFilter],
+  )
   const onEscape = (e: KeyboardEvent) => {
     if (!hasQuery(q)) return
     e.preventDefault()
     setRaw('')
   }
-  return { raw, setRaw, onEscape, q, totals, forceOpen }
+  return { raw, setRaw, onEscape, q, totals, forceOpen, noMatch }
 }

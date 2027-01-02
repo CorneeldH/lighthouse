@@ -1,3 +1,4 @@
+import type { Repo } from '@/api/lighthouse'
 import { ListOrdered } from 'lucide-react'
 import { type JSX, useEffect, useMemo, useState } from 'react'
 import { EmptyState } from '@/components/EmptyState'
@@ -22,6 +23,7 @@ import type { Highlight } from '@/lib/priorities/highlight'
 import { planMove } from '@/lib/priorities/moves'
 import { assignColors, NO_MILESTONE_COLOR } from '@/lib/priorities/palette'
 import { loadPrefs, savePrefs, type ViewId } from '@/lib/priorities/prefs'
+import { forgeSearchLinks } from '@/lib/priorities/searchParam'
 import { useRepoFilter } from '@/lib/repoFilter'
 import { DepsView } from './DepsView'
 import { MilestonesView } from './MilestonesView'
@@ -210,9 +212,9 @@ export function PrioritiesTab(): JSX.Element {
               <EmptyState what="No repo selected." next="Pick a repo in the toolbar to see its issues." />
             ) : pending ? (
               <EmptyState {...PENDING} />
+            ) : search.noMatch ? (
+              <EmptyState {...searchEmpty(search.raw, repos, selected)} />
             ) : (
-              // Seam for the empty search state: it goes here, before the view, when the term finds
-              // nothing in view (hasVisibleMatch in derive.ts).
               <View {...props} />
             )}
           </>
@@ -230,4 +232,15 @@ function SearchCount({ totals }: { totals: { found: number; total: number } | nu
       {totals === null ? '' : `${totals.found} of ${totals.total} found`}
     </p>
   )
+}
+
+// What the tab says when the term finds nothing in view: what was searched, what does not take part,
+// and where the forge can be asked instead (UI-16).
+function searchEmpty(raw: string, repos: Repo[], selected: ReadonlySet<string>) {
+  const term = raw.trim()
+  return {
+    what: `Nothing found for "${term}" in ${[...selected].join(', ')}.`,
+    next: 'Closed issues and repos switched off are not searched. Try another term, or search the forge itself.',
+    links: forgeSearchLinks(repos, selected, term),
+  }
 }

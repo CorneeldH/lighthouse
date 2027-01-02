@@ -1,4 +1,5 @@
 import { useCallback, useState } from 'react'
+import type { Repo } from '@/api/lighthouse'
 
 // The search term of the Priorities tab lives in the address as `pq`, never in the prefs or in
 // localStorage: a link or a reload keeps it, a new visit starts without it.
@@ -25,4 +26,13 @@ export function usePq(): [raw: string, setRaw: (v: string) => void] {
     writePq(v)
   }, [])
   return [raw, setRaw]
+}
+
+// One link per selected repo that knows its forge search: `{q}` in its search_url becomes the
+// encoded term. A repo without a search_url gets no link; the empty state names it in its text.
+export function forgeSearchLinks(repos: Repo[], selected: ReadonlySet<string>, term: string): { label: string; href: string }[] {
+  const encoded = encodeURIComponent(term.trim())
+  return repos
+    .filter((r) => selected.has(r.slug) && r.search_url !== '')
+    .map((r) => ({ label: r.slug, href: r.search_url.replaceAll('{q}', encoded) }))
 }

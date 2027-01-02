@@ -1140,4 +1140,43 @@ describe('PrioritiesTab search in the views', () => {
     show(/^Status/)
     expect(screen.getAllByTestId('status-card').map((c) => c.getAttribute('data-number'))).toEqual(['2'])
   })
+
+  it('[UI-16] replaces the view by the search empty state when the term finds nothing in view', async () => {
+    await open()
+    for (const view of [/^Dependencies/, /^Milestones/, /^Status/]) {
+      show(view)
+      type('zzz')
+      expect(screen.getByText(/Nothing found for "zzz" in a\/x, a\/y/)).toBeTruthy()
+      expect(screen.queryByTestId(/^view-/)).toBeNull()
+      type('')
+      expect(screen.getByTestId(/^view-/)).toBeTruthy()
+    }
+  })
+
+  it('keeps Milestones and Status in view when only a closed issue matches, Dependencies does not', async () => {
+    await open()
+    type('t6')
+    expect(screen.getByText(/Nothing found for "t6"/)).toBeTruthy()
+    show(/^Milestones/)
+    expect(screen.getByTestId('view-milestones')).toBeTruthy()
+    expect(screen.queryByText(/Nothing found/)).toBeNull()
+    show(/^Status/)
+    expect(screen.getByTestId('view-status')).toBeTruthy()
+    expect(screen.queryByText(/Nothing found/)).toBeNull()
+  })
+
+  it('shows the search empty state, not "No open milestones.", on Milestones without milestones', async () => {
+    stub(() => json({ repos: [{ slug: 'a/x', issues: [PRIORITIES.repos[0].issues[2]], milestones: [] }], runs: [] }))
+    renderTab()
+    await screen.findByTestId('view-deps')
+    show(/^Milestones/)
+    type('zzz')
+    expect(screen.getByText(/Nothing found for "zzz"/)).toBeTruthy()
+    expect(screen.queryByText(/No open milestones/)).toBeNull()
+    // A hit in the backlog keeps the view: there is something to show.
+    type('t3')
+    expect(screen.getByTestId('view-milestones')).toBeTruthy()
+    expect(screen.queryByText(/Nothing found/)).toBeNull()
+  })
+
 })
