@@ -212,6 +212,54 @@ func TestWithFailedJobsReadsPendingRerun(t *testing.T) {
 	}
 }
 
+// The tick records whether a check with a job id still runs, and whether no check is red: a commit
+// status counts for the second only. Red when a pending job or a red status goes unseen, or a
+// pending status counts as a job.
+func TestWithFailedJobsReadsPendingAndRed(t *testing.T) {
+	repo := repoconfig.Repo{Slug: "o/r", DefaultBranch: "main"}
+	fail := forge.Check{Name: jobBuild, Bucket: "fail", Job: 11}
+	for _, tt := range []struct {
+		name           string
+		checks         []forge.Check
+		pending, noRed bool
+	}{
+		{"one red, one running", []forge.Check{fail, {Name: jobTest, Bucket: "pending", Job: 12}}, true, false},
+		{"one red, one status pending", []forge.Check{fail, {Name: "status", Bucket: "pending"}}, false, false},
+		{"all passed", []forge.Check{{Name: jobBuild, Bucket: "pass", Job: 11}, {Name: jobTest, Bucket: "skipping", Job: 12}}, false, true},
+		{"red status", []forge.Check{{Name: jobBuild, Bucket: "pass", Job: 11}, {Name: "status", Bucket: "fail"}}, false, false},
+		{"cancelled", []forge.Check{{Name: jobBuild, Bucket: "cancel", Job: 11}}, false, false},
+	} {
+		in := failedJobsInput(decision.KindAgent, redPR(1, "feat"))
+		withFailedJobs(context.Background(), &checksForge{checks: map[int][]forge.Check{1: tt.checks}}, repo, &in, &strings.Builder{})
+		if pr := in.Snapshot.Items[0].PRs[0]; pr.JobsPending != tt.pending || pr.NoRedCheck != tt.noRed {
+			t.Errorf("%s: JobsPending %v, NoRedCheck %v, want %v, %v", tt.name, pr.JobsPending, pr.NoRedCheck, tt.pending, tt.noRed)
+		}
+	}
+}
+
+// A red PR with a running job, or one whose rerun row sees no red check, makes the next tick gather
+// again, as the PR may stay red while the fingerprint stays the same. Red when the hold lasts until
+// the next full gather, or every red PR without a red check makes every tick gather.
+func TestMustRegatherHeldJobs(t *testing.T) {
+	row := runs.Row{ID: 3, Issue: 1, Open: true, Command: "decision",
+		TriggerKey: decision.Key(decision.PointCIRerun, decision.ObjectJobOf(1, "abc1234", jobBuild))}
+	pending, stale := redPR(1, "feat"), redPR(1, "feat")
+	pending.JobDoneAt, stale.JobDoneAt = map[string]time.Time{}, map[string]time.Time{}
+	pending.JobsPending, stale.NoRedCheck = true, true
+	for _, tt := range []struct {
+		name    string
+		pr      forge.PR
+		history []runs.Row
+		want    bool
+	}{{"running job", pending, nil, true}, {"stale red of a rerun", stale, []runs.Row{row}, true}, {"no red check, no rerun", stale, nil, false}} {
+		in := failedJobsInput(decision.KindAgent, tt.pr)
+		in.History = tt.history
+		if got := mustRegather(dispatch.Pre{}, in); got != tt.want {
+			t.Errorf("%s: mustRegather = %v, want %v", tt.name, got, tt.want)
+		}
+	}
+}
+
 // A red PR whose jobs could not be read under agent makes the next tick gather again, as decide
 // holds it and the fingerprint does not show it. Red when the hold lasts until the next full gather, or a
 // red automatic PR makes every tick gather.

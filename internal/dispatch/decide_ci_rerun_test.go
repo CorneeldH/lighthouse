@@ -584,6 +584,8 @@ func TestAgentNoFixWhileRerunRuns(t *testing.T) {
 		{"conflict while it runs", all(openRerun(head12), pending, conflict, failedJobs()), []string{}},
 		{"red again", all(openRerun(head12), doneAt(jobBuild, 11, 50)), fixPR12("reason_pr_red:")},
 		{"passed, another red", all(openRerun(head12), failedJobs(jobTest), doneAt(jobBuild, 11, 50)), []string{agentJudges(jobTest)}},
+		{"passed before the row, another red", all(openRerun(head12), failedJobs(jobTest), doneAt(jobBuild, 11, 30)),
+			[]string{agentJudges(jobTest)}},
 		{"green with a review", all(openRerun(head12), green, roborev, failedJobs()), fixPR12("reason_pr_roborev:")},
 		{"another head", openRerun("old111"), []string{agentJudges(jobBuild)}},
 	})
@@ -650,15 +652,149 @@ func TestAgentHumanFlakyIgnoresHeadCeiling(t *testing.T) {
 	}
 }
 
-// A flaky on the Question about a stale rerun cannot rerun the job again, as its key is spent: the
-// issue goes back. Red when answerCIRerun reads the key as an answer already handled.
-func TestAgentStaleFlakyReturnsIssue(t *testing.T) {
-	in := ciRerunQuestionInput(t, head12, decision.AnswerFlaky)
-	agentCIRerun(&in)
-	row5(&in).TriggerKey, row5(&in).Command = ciRerunKey(12, head12, jobBuild), cmdDecision
-	if s := summary(Decide(in)); !reflect.DeepEqual(s, []string{"return:reason_ci_rerun_failed:"}) {
-		t.Errorf("summary = %q, want the issue back", s)
+// A human flaky on a job already rerun on this head, by the asking row itself (a stale rerun) or an
+// earlier one (both ceilings), reruns it under a key of its own, which counts as a rerun of that
+// job; once that key is spent the answer acts no more, and a refused rerun gives the issue back.
+// Red when the spent key of the first rerun gives the issue back, or the new key escapes the count.
+func TestAgentHumanFlakyRerunsSpentJob(t *testing.T) {
+	for name, before := range map[string]func(*Input){
+		"stale": func(in *Input) {
+			row5(in).TriggerKey, row5(in).Command = ciRerunKey(12, head12, jobBuild), cmdDecision
+		},
+		"both ceilings": func(in *Input) {
+			row := rerunRow(head12, runs.Handoff, "")
+			row.StartedAt = onDay(9, 0)
+			addRows(in, row)
+		},
+	} {
+		in := ciRerunQuestionInput(t, head12, decision.AnswerFlaky)
+		all(agentCIRerun, before)(&in)
+		a := only(t, Decide(in))
+		if a.Kind != KindRerunJob || a.Job != jobBuild || a.HeadSHA != head12 || a.TriggerKey == ciRerunKey(12, head12, jobBuild) {
+			t.Fatalf("%s: got %+v, want the rerun of build under another key", name, a)
+		}
+		checkRerunAgain(t, name, in, a.TriggerKey)
 	}
+}
+
+// checkRerunAgain checks what the closed row under key, a second rerun of build for the answer in
+// in, means for the next tick.
+func checkRerunAgain(t *testing.T, name string, in Input, key string) {
+	t.Helper()
+	again := rerunRow(head12, runs.Done, "")
+	again.ID, again.TriggerKey = 7, key
+	addRows(&in, again)
+	h := in.Repos[0].History // addRows puts the newest first
+	if perPR, perHead := rerunsOnPR(h, 7, 12), rerunsOnHead(h, 7, 12, head12); perPR != 2 || perHead != 2 {
+		t.Errorf("%s: %d reruns on the PR, %d on the head, want 2 and 2", name, perPR, perHead)
+	}
+	if _, _, job, _ := rerunOf(h[0], 7); job != jobBuild {
+		t.Errorf("%s: rerunOf job %q, want build", name, job)
+	}
+	if got := Decide(in); len(got) != 0 {
+		t.Errorf("%s, rerun ran: got %+v, want nothing", name, got)
+	}
+	h[0].Outcome, h[0].Reason = runs.Returned, rerunRefused+"HTTP 403"
+	if s := summary(Decide(in)); !reflect.DeepEqual(s, []string{"return:reason_ci_rerun_failed:"}) {
+		t.Errorf("%s, rerun refused: summary %q, want the issue back", name, s)
+	}
+}
+
+// Under agent a human flaky waits while a job on the head still runs or the jobs could not be read,
+// as the forge refuses the rerun, but not for ever. A job that is no longer red is not rerun: the
+// decision row takes the PR. Red when the answer meets a 403, waits without end, or gives back a
+// PR whose job passed in the meantime.
+func TestAgentHumanFlakyWaitsForJobs(t *testing.T) {
+	running := func(in *Input) { pr12(in).JobsPending = true }
+	late := func(in *Input) { in.Now = onDay(11, 30).Add(rerunAnswerWait + time.Minute) }
+	for _, tt := range []struct {
+		name   string
+		mutate func(*Input)
+		want   []string
+	}{
+		{"running job", running, []string{}},
+		{"pending checks", func(in *Input) { pr12(in).Checks = "PENDING" }, []string{}},
+		{"unread", unreadJobs, []string{}},
+		{"running too long", all(running, late), []string{string(KindRerunJob) + "::"}},
+		{"passed", all(failedJobs(), func(in *Input) { pr12(in).Checks = "SUCCESS" }), []string{string(KindClaimDecision) + "::"}},
+		{"passed, another red", failedJobs(jobTest), []string{string(KindClaimDecision) + "::"}},
+		{"human decider", all(running, humanCIRerun), []string{string(KindRerunJob) + "::"}},
+	} {
+		in := ciRerunQuestionInput(t, head12, decision.AnswerFlaky)
+		in.Now = onDay(12, 0)
+		all(agentCIRerun, tt.mutate)(&in)
+		if s := summary(Decide(in)); !reflect.DeepEqual(s, tt.want) {
+			t.Errorf("%s: summary %q, want %q", tt.name, s, tt.want)
+		}
+	}
+}
+
+// While another job on the head still runs, a red job is not judged, asked about or rerun, and a
+// recorded flaky waits; the time limit of the run ends it. A recorded red needs no wait, nor does the fix-pr
+// route at the rerun ceiling. Red when a rerun meets a running workflow, or the hold has no end.
+func TestAgentPendingJobHolds(t *testing.T) {
+	running := func(in *Input) { pr12(in).JobsPending = true }
+	checkAgent(t, []summaryCase{
+		{"no verdict", running, []string{}},
+		{"recorded flaky", all(judged(decision.AnswerFlaky), running), []string{}},
+		{"fix ceiling", all(ceiling, running), []string{}},
+		{"both ceilings", all(threeReruns, ceiling, running), []string{}},
+		{"time limit", all(running, func(in *Input) { in.MaxRuntime = Duration(time.Hour) }), []string{"return:reason_timeout:"}},
+		{"recorded red", all(judged(decision.AnswerRed), running), fixPR12("reason_ci_rerun_red:" + jobBuild)},
+		{"rerun ceiling", all(threeReruns, running), fixPR12("reason_pr_red:")},
+	})
+}
+
+// After the rerun of its own row ended, a red PR without one red check is the old red, read before
+// the result: the run waits a tick. An older result, or a red check that is no job (a commit
+// status), is a real red. Red when a fix-pr run starts on a PR that is green, or a red status waits.
+func TestAgentStaleRollupHolds(t *testing.T) {
+	passed := all(openRerun(head12), failedJobs(), doneAt(jobBuild, 11, 50), func(in *Input) { pr12(in).NoRedCheck = true })
+	now := func(h, m int) func(*Input) { return func(in *Input) { in.Now = onDay(h, m) } }
+	checkAgent(t, []summaryCase{
+		{"just passed", all(passed, now(11, 52)), []string{}},
+		{"red status", all(passed, now(11, 52), func(in *Input) { pr12(in).NoRedCheck = false }), fixPR12("reason_pr_red:")},
+		{"still red later", all(passed, now(12, 1)), fixPR12("reason_pr_red:")},
+		{"no rerun", all(failedJobs(), doneAt(jobBuild, 11, 50), now(11, 52), func(in *Input) { pr12(in).NoRedCheck = true }),
+			fixPR12("reason_pr_red:")},
+	})
+}
+
+// At both ceilings the Question is about a job not yet rerun on this head when there is one. Red
+// when it names the first red job whatever its reruns.
+func TestAgentCeilingsPreferUnspentJob(t *testing.T) {
+	checkAgent(t, []summaryCase{
+		{"one unspent", all(ceiling, reruns("h1", "h2", head12), failedJobs(jobBuild, jobTest)), []string{ciRerunAsks(jobTest)}},
+		{"all spent", all(ceiling, reruns("h1", "h2", head12)), []string{ciRerunAsks(jobBuild)}},
+	})
+}
+
+// While [decisions] cannot be read, a run that carries a ci-rerun decision of the agent or the rule,
+// and the row of a rerun a human asked for, wait until the time limit: the decider is unknown, not
+// gone. Green checks and a run without such a decision keep their route. Red when an outage starts a
+// fix-pr run during a rerun or drops a recorded flaky.
+func TestDecisionsDownHoldsRerun(t *testing.T) {
+	down := func(in *Input) { in.Repos[0].DecisionsErr, in.Repos[0].Deciders = "unreadable", nil }
+	by := func(kind decision.DeciderKind) func(*Input) {
+		return func(in *Input) {
+			d := askedRerun(head12, jobBuild, decision.AnswerFlaky)
+			d.Decider, d.By = kind, ""
+			in.Repos[0].History[0].Decision = d.JSON()
+		}
+	}
+	humanOnRun := func(in *Input) { row5(in).Decision = askedRerun(head12, jobBuild, decision.AnswerFlaky).JSON() }
+	checkAgent(t, []summaryCase{
+		{"recorded flaky", all(judged(decision.AnswerFlaky), down), []string{}},
+		{"rerun of the agent", all(openRerun(head12), by(decision.KindAgent), down), []string{}},
+		{"rerun of the rule", all(openRerun(head12), by(decision.KindRule), down), []string{}},
+		{"rerun of a human", all(openRerun(head12), down), []string{}},
+		{"time limit", all(openRerun(head12), down, func(in *Input) { in.MaxRuntime = Duration(5 * time.Minute) }),
+			[]string{"return:reason_timeout:"}},
+		{"human record, no rerun row", all(humanOnRun, down), fixPR12("reason_pr_red:")},
+		{"green with a review", all(openRerun(head12), down, roborev, func(in *Input) { pr12(in).Checks = "SUCCESS" }),
+			fixPR12("reason_pr_roborev:")},
+		{"no record", down, fixPR12("reason_pr_red:")},
+	})
 }
 
 // A job whose rerun came back red on the same head goes to fix-pr, not to the judge again; another

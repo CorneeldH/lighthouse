@@ -17,12 +17,12 @@ import (
 // ciRerunLogMax is the number of bytes kept of the end of a failed job log.
 const ciRerunLogMax = 8000
 
-// withFailedJobs sets FailedJobs and JobDoneAt on every PR of the items of in that is a rerun
+// withFailedJobs sets FailedJobs, JobDoneAt, JobsPending and NoRedCheck on every PR of the items of in that is a rerun
 // candidate (dispatch.RerunCandidate), only while the effective decider of ci-rerun is human or
 // agent: under rule, absent included, it costs no API call. Under agent it also sets
 // FailedJobLogs, and reads a PR whose rerun runs too (dispatch.RerunRunning), as its checks may be
-// pending. One Checks read per PR; a failed read is a line on report and leaves both unset: under
-// human that PR takes the red route, under agent it waits (dispatch.RepoInput.JobsUnread).
+// pending. One Checks read per PR; a failed read is a line on report and leaves all unset: under
+// human that PR takes the red route, under agent it waits (dispatch.RepoInput.JobsUnsettled).
 func withFailedJobs(ctx context.Context, f forge.Forge, repo repoconfig.Repo, in *dispatch.RepoInput, report io.Writer) {
 	kind := in.Deciders[decision.PointCIRerun]
 	if kind != decision.KindHuman && kind != decision.KindAgent {
@@ -50,6 +50,7 @@ func readFailedJobs(ctx context.Context, f forge.Forge, pr *forge.PR, kind decis
 	}
 	failed := failedJobChecks(checks)
 	pr.FailedJobs, pr.JobDoneAt = failedJobNames(failed), jobDoneAt(checks)
+	pr.JobsPending, pr.NoRedCheck = jobsPending(checks), !anyRedCheck(checks)
 	if kind == decision.KindAgent {
 		pr.FailedJobLogs = failedJobLogs(ctx, f, failed, func(name string, err error) {
 			report("job %q: %v: judged without its log", name, err)
@@ -67,6 +68,16 @@ func failedJobChecks(checks []forge.Check) []forge.Check {
 		}
 	}
 	return failed
+}
+
+// jobsPending reports whether a check with a job id still runs.
+func jobsPending(checks []forge.Check) bool {
+	return slices.ContainsFunc(checks, func(c forge.Check) bool { return c.Job != 0 && c.Bucket == "pending" })
+}
+
+// anyRedCheck reports whether a check, a commit status included, failed or was cancelled.
+func anyRedCheck(checks []forge.Check) bool {
+	return slices.ContainsFunc(checks, func(c forge.Check) bool { return c.Bucket == "fail" || c.Bucket == "cancel" })
 }
 
 // jobDoneAt is per name of the checks with a job id the newest time one of them ended; a name of

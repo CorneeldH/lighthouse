@@ -411,7 +411,7 @@ voor een repo zonder uitgestelde en zonder mislukte actie ([architecture/dispatc
 tick het opnieuw, ook als op het board niets veranderde: een start die op de nacht wacht, begint in
 de eerste tick binnen het venster. Hetzelfde geldt voor een repo waarvan tick deze tick iets niet kon
 lezen of meten: een niet gecontroleerde push met de hand, een onleesbare `[decisions]`, een onbekende
-verruimingsmeting van een PR of, onder `ci-rerun` `agent`, niet te lezen rode jobs. Die staan niet in de vingerafdruk, dus zonder bewaarde vingerafdruk is de
+verruimingsmeting van een PR of, onder `ci-rerun` `agent`, rode jobs die niet te lezen zijn of nog niet klaar zijn. Die staan niet in de vingerafdruk, dus zonder bewaarde vingerafdruk is de
 repo de volgende tick weer aan de beurt.
 
 **De volgorde van een start.** Eerst bereidt apply de werkplek voor en kijkt of die bezet is, dan
@@ -1082,13 +1082,25 @@ groen is. Eén uitzondering: bij `workflow-merge` met een afwijking is een rode 
   - **Tellers per PR.** Hooguit `maxRerunsPerPR = 3` reruns (ook die na een menselijk `flaky`) en 3 fix-pr-runs, over
     alle heads en jobs. Zijn de reruns op, dan volgt de fix-pr-route. Zijn de fix-pr-runs op, dan draait de job zonder
     beoordelaar opnieuw, met een 🤖 Besluit van `rule` dat het plafond noemt. Zijn beide op, dan komt de Vraag, één
-    keer per job en head. Een menselijk `flaky` daarop kent geen plafond per head.
+    keer per job en head, liefst over een job die op deze head nog niet opnieuw draaide.
+  - **Menselijk `flaky`.** Kent hier geen plafond per head en mag ook over een job gaan die op deze head al opnieuw
+    draaide: die draait dan nog een keer, onder een eigen sleutel (`…@<head>~<id van de vragende rij>:<job>`) die
+    gewoon meetelt als rerun. Loopt er op de head nog een job, dan wacht het antwoord, hooguit 6 uur. Is de job
+    intussen niet meer rood, dan draait er niets en beoordeelt de volgende tick de PR.
   - **Wachtregel.** Na een rerun houdt de open rij de PR vast tot de forge van díe job een nieuwere uitslag toont, ook
     terwijl de checks nog lopen: geen fix-pr-run en geen nieuw oordeel. Na 60 minuten zonder uitslag komt de Vraag met
     `reason_ci_rerun_stale`. Verandert er verder niets, dan ziet pas een volledige gather dat, dus 60 tot 90 minuten na
-    de rerun.
+    de rerun. Is de uitslag hooguit 10 minuten oud en is geen enkele check meer rood, maar heet de PR nog rood, dan is
+    dat de oude stand: de run wacht een tick. Een rode commit-status is wel echt rood.
+  - **Nog lopende jobs.** Een PR is al rood zodra één job faalt, maar GitHub weigert een rerun zolang de workflow
+    loopt. Zolang een andere job op de head loopt, wordt daarom niets beoordeeld, gevraagd of opnieuw gedraaid; ook een
+    vastgelegd `flaky` wacht. Tick leest de PR elke tick opnieuw, en de tijdslimiet van de run begrenst het wachten.
+    Een vastgelegd `red` en de fix-pr-route wachten niet.
   - **Onleesbare jobs.** Kan tick de jobs van een rode PR niet lezen, dan wacht de run tot haar tijdslimiet en leest de
     volgende tick opnieuw.
+  - **Onleesbare `[decisions]`.** Dan is de beslisser onbekend. De rij van een rerun (van wie dan ook) en een run met een
+    vastgelegd besluit van `agent` of `rule` wachten, zolang de PR niet groen is, tot hun tijdslimiet. Elke andere rode
+    PR volgt de fix-pr-route.
 - **Het Besluit.** Elke beslissing staat als één veld `runs.decision` op de rij. Een beslissing van een mens of van
   `agent` is daarnaast één 🤖 Besluit-comment (punt, object, antwoord, beslisser, wie, link naar de Vraag); een `yes`
   van `rule` krijgt geen eigen Besluit, maar staat met punt, object, antwoord en beslisser in de push-notitie of de

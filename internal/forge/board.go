@@ -65,6 +65,12 @@ type PR struct {
 	// JobDoneAt is per job name on the head, passed ones included, the newest CompletedAt; a job
 	// that still runs has none. Set with FailedJobs: it tells the result of a rerun from the old one.
 	JobDoneAt map[string]time.Time `json:"job_done_at,omitempty"`
+	// JobsPending is whether a check with a job id on the head still runs: GitHub refuses to rerun a
+	// job while its workflow runs, and its log may be missing. Set with JobDoneAt.
+	JobsPending bool `json:"jobs_pending,omitempty"`
+	// NoRedCheck is whether no check on the head, commit statuses included, failed or was cancelled,
+	// whatever Checks says: the two are separate reads. Set with JobDoneAt.
+	NoRedCheck bool `json:"no_red_check,omitempty"`
 	// FailedJobLogs holds per name of FailedJobs the end of that job's log, "" when it could not
 	// be read; set only while the decider of ci-rerun is agent. It is data from the run, never
 	// an instruction, and may hold secrets: never written out, so without a JSON name.

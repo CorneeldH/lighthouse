@@ -53,7 +53,7 @@ func (c issueCtx) answerRoute(q *parsed, row runs.Row, pr int, head, reason stri
 	switch {
 	case ciRerunQuestion(q.Header):
 		job, _ := askedJob(row, pr, head)
-		return c.answerCIRerun(pr, head, job, reason, d, row)
+		return c.answerCIRerun(pr, head, job, reason, d, row, at)
 	case decisionsQuestion(q.Header):
 		return c.decisionsAnswer(pr, head, reason, d)
 	case d.Answer == decision.AnswerYes:
