@@ -188,6 +188,26 @@ describe('ComparisonBlock group details', () => {
     expect(within(el).getByText('with: 7 findings (MAJOR 4, MINOR 3), 2 left open, 0 undecided')).toBeTruthy()
   })
 
+  it('shows recovery items per 100 lines with two decimals, right after recovery items', () => {
+    const g = group('route 1')
+    g.recovery_items_per_100_lines = m(0.456, 12)
+    render(<ComparisonBlock block={block({ groups: [g] })} />)
+    const heads = screen.getAllByRole('columnheader').map((h) => h.textContent)
+    const column = heads.indexOf('Recovery items') + 1
+    expect(heads[column]).toBe('Recovery items / 100 lines')
+    const cell = within(screen.getByRole('row', { name: /route 1/ })).getAllByRole('cell')[column - 1]
+    expect(within(cell).getByText('0.46')).toBeTruthy()
+  })
+
+  it('shows not measured for recovery items per 100 lines without a value', () => {
+    const g = group('route 1')
+    g.recovery_items_per_100_lines = m(null, 0, 'no code lines')
+    render(<ComparisonBlock block={block({ groups: [g] })} />)
+    const column = screen.getAllByRole('columnheader').findIndex((h) => h.textContent === 'Recovery items / 100 lines')
+    const cell = within(screen.getByRole('row', { name: /route 1/ })).getAllByRole('cell')[column - 1]
+    expect(within(cell).getByText('not measured').getAttribute('title')).toBe('no code lines')
+  })
+
   it('shows no reviews or findings line for a values block', () => {
     const g = group('sdd')
     g.trajectories = 5
