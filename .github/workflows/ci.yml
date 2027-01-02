@@ -153,6 +153,42 @@ jobs:
         env:
           LIGHTHOUSE_REQUIRE_GITLEAKS: "1"
 
+  # The gitleaks scan of every commit of the PR that blocks a merge, through ci-ok. It stands next to
+  # lighthouse-secret-scan.yml because that one runs on push and on a PR under one check name, and
+  # its push run sees only the last commits: a clean last commit can hide a red PR scan. gitleaks
+  # exits 0 on an unknown revision, so the script checks both first.
+  secret-scan-pr:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: install gitleaks
+        env:
+          VERSION: 8.30.1
+          SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+        run: |
+          archive="$RUNNER_TEMP/gitleaks.tar.gz"
+          curl -sSfL -o "$archive" "https://github.com/gitleaks/gitleaks/releases/download/v${VERSION}/gitleaks_${VERSION}_linux_x64.tar.gz"
+          echo "$SHA256  $archive" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/gitleaks"
+          tar -xzf "$archive" -C "$RUNNER_TEMP/gitleaks" gitleaks
+          echo "$RUNNER_TEMP/gitleaks" >> "$GITHUB_PATH"
+      - name: scan every commit of this PR
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          for rev in "$BASE" "$HEAD"; do
+            if ! git rev-parse --verify --quiet "$rev^{commit}" >/dev/null; then
+              echo "secret-scan-pr: COULD NOT CHECK: commit $rev is not in this checkout" >&2; exit 1
+            fi
+          done
+          gitleaks git . --log-opts="$BASE..$HEAD" --config .gitleaks.toml --no-banner --redact --exit-code 1
+
   # Every PR, without a domain condition: a linter can come unwired by a change anywhere (a pin,
   # a config, a workflow). See docs/lint-check.md; internal/cli/lint_self_test.go pins this job.
   lint-check:
@@ -501,3 +537,22 @@ jobs:
           name: playwright-test-results
           path: web/test-results/
           if-no-files-found: ignore
+
+  # The one check of this workflow that the ruleset of main requires (.github/rulesets/main.json).
+  # GitHub counts a skipped job as passed, also when it is skipped because `changes` failed, so this
+  # job always runs and judges every other job. TestCIOKNeedsEveryJob keeps `needs` complete.
+  ci-ok:
+    needs: [changes, changelog, secret-scan, secret-scan-pr, lint-check, pack-python, go, go-test, go-e2e, go-fuzz, canary, no-python, site, web, binary]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          if ! jq -e 'type == "object" and has("changes")' <<<"$NEEDS" >/dev/null; then
+            echo "ci-ok: COULD NOT CHECK: the job results are not readable" >&2; exit 1
+          fi
+          bad="$(jq -r 'to_entries[] | select(.value.result != "success" and (.key == "changes" or .value.result != "skipped")) | "\(.key): \(.value.result)"' <<<"$NEEDS")"
+          if [ -n "$bad" ]; then echo "$bad"; exit 1; fi
+          echo "ci-ok: every job passed or was skipped on purpose"

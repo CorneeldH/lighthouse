@@ -141,6 +141,7 @@ Meta is this repository itself, as the fastest loop for agents and as dogfood. A
   (`internal/repopins/workflows_test.go:TestCIDomainJobsWaitForChanges`), CI has no paths filter
   (`TestCINoPathsFilter`), every `go test` but the PR step of `go-test` keeps the gate flags
   (`TestEveryCIGoTestHasGateFlags`, `TestCIPRGoTestRunsWithoutRace`) and every `uses:` is pinned to a SHA (`TestEveryWorkflowPinsActionsBySHA`).
+- `ci-ok` judges every other job of `ci.yml`: red on a failed or cancelled job and when `changes` did not pass, green on a job skipped on purpose, `internal/repopins/ciok_test.go:TestCIOKNeedsEveryJob` and `internal/repopins/ciok_test.go:TestCIOKVerdict`. `secret-scan-pr` scans every commit of a PR, `internal/repopins/ciok_test.go:TestSecretScanPRScansTheWholeRange`.
 - The three Go programs of `ci/` share one exit contract: 0 ok, 1 verdict, 2 `COULD NOT CHECK` (a failed read, a missing or unparsable input, a failed `gh`) or a usage error. `go run` turns every nonzero exit into 1, so a workflow cannot tell 1 from 2, `ci/loop_roadmap/main_test.go:TestRunMissingMapIsCouldNotCheck`.
 - `internal/sensitiverefs` runs in the `secret-scan` job of `ci.yml` (with `-race`) and in `ci/platform-tests.sh`, `internal/repopins/workflows_test.go:TestCISecretScanJobRunsEveryGitleaksTestPackage`.
 - `pack-python` is the only domain that runs pytest. A network failure of a tool (curl, uv, go)
