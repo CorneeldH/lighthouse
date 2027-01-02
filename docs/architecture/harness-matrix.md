@@ -111,7 +111,20 @@ measurement and not a finding about the hook.
   and the CI boundaries then show `missing`.
 - One slice: Claude and Codex are the only harnesses, and Codex is the reviewer only. OpenCode has
   no column.
-- A git hook layer is not built. Until it is, an implementing Codex would have nothing before the
-  push.
+- The `changelog-fragment` trials build and run `ci/changelog` from the checkout under review.
+  That executes the checkout's code with the user's rights, the same trust as running its test
+  gate. Run the matrix only on a checkout you trust.
+- The matrix does not check that `ci.yml` runs the changelog checker on pull requests. The
+  presence and requiredness of a CI job are declared, not tried: the trials run the checker
+  itself, not the job that calls it.
+- `lighthouse init` does install a harness-independent git hook: `internal/initcmd/prepushhook.go`
+  writes a secret-scan block (from `pack/core/scripts/secret-scan-block.sh`) into
+  `.git/hooks/pre-push` of the common git dir, so it runs on a `git push` from any harness,
+  Codex included. It is local, not committed, and written only while the stand of `secret-scan`,
+  `vuln-scan` or `sensitive-refs` is on. With `core.hooksPath` set init does not install it and
+  says `COULD NOT CHECK`. The block refuses the push when the scan cannot run. No trial verifies
+  it (the trials read the CI workflow only), so the matrix still lists `secret-scan` as CI only.
+  Apart from that block no git hook layer is built for the other boundaries: an implementing
+  Codex has nothing before the push for them.
 - Telemetry of Codex sessions is a separate line: see
   [telemetry sources](../telemetry-bronnen.md).
