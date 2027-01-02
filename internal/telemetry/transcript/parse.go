@@ -2,9 +2,10 @@
 // de-duplicated per-message token usage. It is pure: no files, no database.
 //
 // The parser is frozen (#793) for new harnesses: Codex and OpenCode are read through agentsview,
-// not here. Bugs in the Claude Code format stay fixed. The one deliberate extension is the
-// per-message skill mark (#1265): Message.Skill, Message.Agent and Entry.Prompt, names only and
-// never text. The decision is in telemetry-bronnen.md (architectuurdocs).
+// not here. Bugs in the Claude Code format stay fixed. There are two deliberate extensions, and
+// neither keeps text: the scope-drift counts (#855), Entry.Signals, and the per-message skill mark
+// (#1265), Message.Skill, Message.Agent and Entry.Prompt, names only. The decision is in
+// telemetry-bronnen.md (architectuurdocs).
 package transcript
 
 import (
