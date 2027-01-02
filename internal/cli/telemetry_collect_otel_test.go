@@ -336,3 +336,46 @@ func TestCollectOtelCorruptWindowsDoNotLoseSession(t *testing.T) {
 		t.Errorf("otel status = %v, want no errors", st)
 	}
 }
+
+// codexReviewLine is one Codex review session as review-run starts it: service.name codex_cli_rs
+// and only the resource attributes review-run sets itself (repo omitted when repo is "").
+func codexReviewLine(repo string) string {
+	attr := func(k, v string) string {
+		return `{"key":"` + k + `","value":{"stringValue":"` + v + `"}}`
+	}
+	res := []string{attr("service.name", "codex_cli_rs"), attr("lighthouse.chain_part", "plan_review"),
+		attr("lighthouse.issue", "824"), attr("lighthouse.review_id", "rev-1")}
+	if repo != "" {
+		res = append(res, attr("lighthouse.repo", repo))
+	}
+	return `{"resourceLogs":[{"resource":{"attributes":[` + strings.Join(res, ",") + `]},` +
+		`"scopeLogs":[{"scope":{"name":"codex"},"logRecords":[{"timeUnixNano":"1766700003000000000",` +
+		`"body":{"stringValue":"codex.sse_event"},"attributes":[` +
+		attr("event.name", "codex.sse_event") + `,` + attr("event.kind", "response.completed") + `,` +
+		attr("conversation.id", "conv-review-1") + `,` + attr("gen_ai.request.model", "gpt-6.3-astra") + `,` +
+		`{"key":"gen_ai.usage.input_tokens","value":{"intValue":"1000"}},` +
+		`{"key":"gen_ai.usage.output_tokens","value":{"intValue":"200"}}]}]}]}]}` + "\n"
+}
+
+// A Codex review session carrying only what review-run sets gives a priced plan_review usage row.
+func TestCollectOtelCodexReviewSessionIsPricedPlanReview(t *testing.T) {
+	r := newOtelRig(t)
+	r.write(filepath.Join(r.dir, otelCodexFile), codexReviewLine(otelRigRepo))
+	r.collect()
+	got := r.query(`SELECT s.harness || '|' || u.chain_part || '|' || u.model || '|' || (u.cost IS NOT NULL)
+		FROM usage u JOIN sessions s ON s.id = u.session_id WHERE s.session_key = 'conv-review-1'`)
+	if len(got) != 1 || got[0] != "codex|plan_review|gpt-6.3-astra|1" {
+		t.Errorf("usage = %v, want [codex|plan_review|gpt-6.3-astra|1]", got)
+	}
+}
+
+// Without lighthouse.repo (and no stored session to take it from) otelBelongs skips the session:
+// review-run must set lighthouse.repo for the review cost to be collected.
+func TestCollectOtelCodexReviewSessionWithoutRepoIsSkipped(t *testing.T) {
+	r := newOtelRig(t)
+	r.write(filepath.Join(r.dir, otelCodexFile), codexReviewLine(""))
+	r.collect()
+	if got := r.count("usage"); got != "0" {
+		t.Errorf("usage rows = %s, want 0", got)
+	}
+}
