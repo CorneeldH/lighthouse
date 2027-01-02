@@ -53,11 +53,13 @@ const (
 )
 
 // allowedAttributes are the log-record attributes the ingest reads
-// (internal/telemetry/otel ReadLogAttributes); everything else is dropped by transform/strip.
+// (internal/telemetry/otel ReadLogAttributes), plus reasoning_token_count, which is part of
+// output_token_count and not read yet; everything else is dropped by transform/strip.
 var allowedAttributes = []string{
 	keyEventName, "event.sequence", "session.id", "model", keyEventKind, "cost_usd", "conversation.id",
 	"gen_ai.request.model",
 	"input_tokens", "output_tokens", "cache_read_tokens", "cache_creation_tokens",
+	"input_token_count", "output_token_count", "cached_token_count", "cache_write_token_count", "reasoning_token_count",
 	"gen_ai.usage.input_tokens", "gen_ai.usage.output_tokens", "gen_ai.usage.cache_read.input_tokens",
 }
 

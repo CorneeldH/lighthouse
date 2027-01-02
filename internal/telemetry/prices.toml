@@ -1,7 +1,8 @@
 # Prices in USD per million tokens. `as_of` reads as "valid from": the lookup takes
 # the row with the greatest as_of <= the message time (the first row for older messages).
 # Only the literal model id from message.model matches.
-# Source: official Anthropic pricing page, read 2026-11-24 (Sonnet, Opus) and 2026-11-29 (Fable, Haiku).
+# Source: the official pricing page of the vendor, in `source` per row. Claude rows: Anthropic, read
+# 2026-11-24 (Sonnet, Opus) and 2026-11-29 (Fable, Haiku). The gpt row: OpenAI, read 2027-01-02.
 
 [[price]]
 model = "claude-sonnet-5-5"
@@ -50,9 +51,9 @@ cache_write_1h = 0.20
 # gpt-6.3-astra is the Codex review model (internal/review/runner.go). Above 272,000 input
 # tokens the whole request costs more (16.00 / 0.80 / 60.00 for input / cache read / output).
 # This table has one rate per model, so it holds the standard rate: for a request over that
-# threshold the estimate is too low. Codex reports no cache writes; the rate below is the
-# 30-minute retention one (the 12-hour retention costs 20.00).
-# Source: official OpenAI pricing page, read 2027-01-02.
+# threshold the estimate is too low. Codex reports cache writes (`cache_write_token_count`) without
+# their retention; cache_write_5m holds the 30-minute rate, so for a 12-hour retention (20.00)
+# the estimate is too low.
 [[price]]
 model = "gpt-6.3-astra"
 as_of = 2027-01-02

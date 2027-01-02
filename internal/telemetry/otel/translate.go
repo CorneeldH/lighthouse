@@ -69,9 +69,12 @@ var knownNonUsage = map[string]map[string]bool{
 	},
 }
 
-// harnessByService maps the service.name resource attribute to a harness name.
+// harnessByService maps the service.name resource attribute to a harness name. Codex 0.180.0
+// sets codex_exec for `codex exec`, codex-app-server for its app server (the IDE extensions) and
+// codex_cli_rs when nothing else is set.
 var harnessByService = map[string]string{
-	"claude-code": harnessClaudeCode, "codex": harnessCodex, "codex_cli_rs": harnessCodex,
+	"claude-code": harnessClaudeCode,
+	"codex":       harnessCodex, "codex_cli_rs": harnessCodex, "codex_exec": harnessCodex, "codex-app-server": harnessCodex,
 }
 
 // recordTranslators holds the per-harness translation of one log record; a harness that
@@ -142,23 +145,29 @@ func smallInt(a attrs, key string) int {
 	return int(n)
 }
 
-// recordTime is the record's timestamp in UTC, the zero time when absent.
+// noStamp is the stamp of a record without any time.
+const noStamp = "0"
+
+// recordTime is the time of recordStamp in UTC, the zero time when absent.
 func recordTime(rec logRecord) time.Time {
-	n, err := rec.TimeUnixNano.Int64()
+	n, err := strconv.ParseInt(recordStamp(rec), 10, 64)
 	if err != nil || n == 0 {
 		return time.Time{}
 	}
 	return time.Unix(0, n).UTC()
 }
 
-// recordStamp is the record's timeUnixNano as written, "0" when absent. It ends every source id:
-// two records that share a sequence number or a span stay two events, and a re-read of the
+// recordStamp is the record's timeUnixNano as written, or its observedTimeUnixNano when that is
+// absent or 0 (Codex sets only the observed time), noStamp without either. It ends every source
+// id: two records that share a sequence number or a span stay two events, and a re-read of the
 // same record gives the same id.
 func recordStamp(rec logRecord) string {
-	if s := rec.TimeUnixNano.String(); s != "" {
-		return s
+	for _, n := range []json.Number{rec.TimeUnixNano, rec.ObservedTimeUnixNano} {
+		if s := n.String(); s != "" && s != noStamp {
+			return s
+		}
 	}
-	return "0"
+	return noStamp
 }
 
 // sourceID joins the parts of a source id.
@@ -180,15 +189,25 @@ type tokenKeys struct{ input, output, cacheRead, cacheWrite string }
 
 var (
 	claudeTokenKeys = tokenKeys{"input_tokens", "output_tokens", "cache_read_tokens", "cache_creation_tokens"}
-	codexTokenKeys  = tokenKeys{"gen_ai.usage.input_tokens", "gen_ai.usage.output_tokens", "gen_ai.usage.cache_read.input_tokens", ""}
+	codexTokenKeys  = tokenKeys{"input_token_count", "output_token_count", "cached_token_count", "cache_write_token_count"}
+	// codexGenAITokenKeys is the fallback: Codex 0.180.0 sets these names on trace spans only.
+	codexGenAITokenKeys = tokenKeys{"gen_ai.usage.input_tokens", "gen_ai.usage.output_tokens", "gen_ai.usage.cache_read.input_tokens", ""}
 )
 
+// in reports whether the attributes hold an input or output count under these keys.
+func (k tokenKeys) in(a attrs) bool {
+	_, input := a.int(k.input)
+	_, output := a.int(k.output)
+	return input || output
+}
+
 // ReadLogAttributes lists every log-record attribute the translation reads. The collector
-// configuration keeps exactly these (an allowlist); a key read in the code belongs here.
+// configuration must keep each of them (an allowlist); a key read in the code belongs here.
 var ReadLogAttributes = []string{
 	attrEventName, attrEventSequence, attrSessionID, attrModel, attrEventKind, attrCostUSD, attrConversationID, attrGenAIModel,
 	claudeTokenKeys.input, claudeTokenKeys.output, claudeTokenKeys.cacheRead, claudeTokenKeys.cacheWrite,
-	codexTokenKeys.input, codexTokenKeys.output, codexTokenKeys.cacheRead,
+	codexTokenKeys.input, codexTokenKeys.output, codexTokenKeys.cacheRead, codexTokenKeys.cacheWrite,
+	codexGenAITokenKeys.input, codexGenAITokenKeys.output, codexGenAITokenKeys.cacheRead,
 }
 
 // ReadResourceAttributes lists every resource attribute the translation reads.
@@ -229,7 +248,9 @@ func translateClaudeCode(rec logRecord, a attrs, ev *Event) outcome {
 	return outcomeUsage
 }
 
-// translateCodex handles a record of the codex harness; only response.completed carries usage.
+// translateCodex handles a record of the codex harness; only response.completed with a token
+// count carries usage. Codex also logs response.completed with only duration_ms (the SSE
+// transport) or only error.message (a failure): counting those would store a measured zero.
 func translateCodex(rec logRecord, a attrs, ev *Event) outcome {
 	name := eventName(rec, a)
 	if knownNonUsage[harnessCodex][name] {
@@ -241,22 +262,29 @@ func translateCodex(rec logRecord, a attrs, ev *Event) outcome {
 	if a.str(attrEventKind) != kindResponseDone {
 		return outcomeSkip
 	}
+	keys := codexTokenKeys
+	if !keys.in(a) {
+		keys = codexGenAITokenKeys
+	}
+	if !keys.in(a) {
+		return outcomeSkip
+	}
 	ev.SessionKey = a.str(attrConversationID)
 	ev.Model = a.str(attrGenAIModel)
 	if ev.Model == "" {
 		ev.Model = a.str(attrModel)
 	}
-	stamp := rec.TimeUnixNano.String()
-	if ev.SessionKey == "" || ev.Model == "" || (rec.SpanID == "" && stamp == "") {
+	stamp := recordStamp(rec)
+	if ev.SessionKey == "" || ev.Model == "" || (rec.SpanID == "" && stamp == noStamp) {
 		return outcomeBad
 	}
-	ev.SourceID = sourceID(harnessCodex, ev.SessionKey, recordStamp(rec))
+	ev.SourceID = sourceID(harnessCodex, ev.SessionKey, stamp)
 	if rec.SpanID != "" {
-		ev.SourceID = sourceID(harnessCodex, ev.SessionKey, rec.SpanID, recordStamp(rec))
+		ev.SourceID = sourceID(harnessCodex, ev.SessionKey, rec.SpanID, stamp)
 	}
-	ev.Tokens = readTokens(a, codexTokenKeys)
-	// OpenAI counts the cached tokens inside input_tokens; the price table charges
-	// input and cache read separately, so take the cached part out of the input.
-	ev.Tokens.Input = max(ev.Tokens.Input-ev.Tokens.CacheRead, 0)
+	ev.Tokens = readTokens(a, keys)
+	// OpenAI counts cache reads and cache writes inside the input tokens (input_tokens_details);
+	// the price table charges each separately, so take both out of the input.
+	ev.Tokens.Input = max(ev.Tokens.Input-ev.Tokens.CacheRead-ev.Tokens.CacheWrite5m, 0)
 	return outcomeUsage
 }

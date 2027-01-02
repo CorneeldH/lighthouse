@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/CorneeldH/lighthouse/internal/otelcollector"
+	"github.com/CorneeldH/lighthouse/internal/telemetry"
 	"github.com/CorneeldH/lighthouse/internal/telemetry/otel"
 )
 
@@ -42,6 +43,10 @@ const (
 	artificialMail = "person@example.invalid"
 	flushWait      = 1500 * time.Millisecond
 )
+
+// codexFixtureTokens are the tokens of the one usage record in codexFixture, which has the log
+// shape of Codex 0.180.0: 300 input tokens, of which 40 cache reads and 60 cache writes.
+var codexFixtureTokens = telemetry.Tokens{Input: 200, Output: 90, CacheRead: 40, CacheWrite5m: 60}
 
 // personalKeys are the attribute keys that must never reach <otel_dir>; user.phone is on no list
 // anywhere: it proves the strip is an allowlist, not a denylist of known keys.
@@ -371,7 +376,7 @@ func TestProof_CodexFileHasOnlyWhatIngestReads(t *testing.T) {
 	// The delta event is in the same batch as the completed one: when the filter errored
 	// on it (error_mode propagate) the whole batch would be gone and this would be 0.
 	events, bad, ignored := translateAll(t, files)
-	if len(events) != 1 || events[0].SessionKey != "conv-codex-1" || events[0].Tokens.Input != 300 {
+	if len(events) != 1 || events[0].SessionKey != "conv-codex-1" || events[0].Tokens != codexFixtureTokens {
 		t.Errorf("events = %+v, want only the response.completed event", events)
 	}
 	if bad != 0 || ignored != 0 {
@@ -519,13 +524,14 @@ func TestFixtures_CodexHasOneUsageEventAndNoiseTheFilterMustDrop(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The delta record is a known skip for the ingest, so it counts as neither event nor bad.
-	if len(events) != 1 || bad != 0 || ignored != 0 || events[0].SessionKey != "conv-codex-1" {
+	// The delta record and the completed records without tokens are known skips for the ingest,
+	// so they count as neither event nor bad.
+	if len(events) != 1 || bad != 0 || ignored != 0 || events[0].SessionKey != "conv-codex-1" || events[0].Tokens != codexFixtureTokens {
 		t.Fatalf("logs: events=%+v untranslatable=%d ignored=%d", events, bad, ignored)
 	}
 	logs := string(sig[pathLogs])
-	if strings.Count(logs, "response.output_text.delta") != 1 || strings.Count(logs, "response.completed") != 1 {
-		t.Error("the fixture must hold one delta record and one completed record")
+	if strings.Count(logs, "response.output_text.delta") != 1 || strings.Count(logs, "response.completed") != 3 {
+		t.Error("the fixture must hold one delta record and three completed records (tokens, duration only, error)")
 	}
 	assertCodexSpans(t, sig[pathTraces])
 }

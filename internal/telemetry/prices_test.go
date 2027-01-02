@@ -99,6 +99,7 @@ func TestPriceKnowsReviewModel(t *testing.T) {
 		{"input", Tokens{Input: m}, 8.00},
 		{"cache read", Tokens{CacheRead: m}, 0.40},
 		{"output", Tokens{Output: m}, 40.00},
+		{"cache write", Tokens{CacheWrite5m: m}, 10.00},
 	} {
 		got, ok := Estimate("gpt-6.3-astra", at, c.tok)
 		if !ok || !near(got, c.want) {

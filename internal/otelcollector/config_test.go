@@ -145,8 +145,8 @@ func TestGenerate_AllowlistExcludesPersonalData(t *testing.T) {
 }
 
 func TestGenerate_AllowlistSizes(t *testing.T) {
-	if len(allowedAttributes) != 15 || len(allowedResourceAttributes) != 6 {
-		t.Errorf("allowlists have %d and %d keys, want 15 and 6", len(allowedAttributes), len(allowedResourceAttributes))
+	if len(allowedAttributes) != 20 || len(allowedResourceAttributes) != 6 {
+		t.Errorf("allowlists have %d and %d keys, want 20 and 6", len(allowedAttributes), len(allowedResourceAttributes))
 	}
 }
 
