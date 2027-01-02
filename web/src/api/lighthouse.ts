@@ -232,6 +232,7 @@ export const WindowReportState = {
   ok: 'ok',
   stale: 'stale',
   not_measurable: 'not_measurable',
+  absent: 'absent',
 } as const;
 
 export interface WindowReport {

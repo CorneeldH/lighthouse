@@ -19,14 +19,15 @@ const (
 	StateOK            = "ok"
 	StateStale         = "stale"
 	StateNotMeasurable = "not_measurable"
+	StateAbsent        = "absent" // the plan has no such window
 )
 
 // WindowReport is one window of one source.
 type WindowReport struct {
-	State      string `json:"state" enum:"ok,stale,not_measurable"`
-	Pct        *int   `json:"pct"`      // null when not_measurable
+	State      string `json:"state" enum:"ok,stale,not_measurable,absent"`
+	Pct        *int   `json:"pct"`      // null when not_measurable or absent
 	ResetAt    string `json:"reset_at"` // "" without a reset
-	AgeS       *int   `json:"age_s"`    // null when not_measurable
+	AgeS       *int   `json:"age_s"`    // null when not_measurable or absent
 	LowerBound bool   `json:"lower_bound"`
 	Reason     string `json:"reason,omitempty"`
 }
@@ -140,8 +141,12 @@ func (r *Reporter) codexReport(ctx context.Context) CodexReport {
 	}
 	measured := at.Add(-time.Duration(r.codex.AgeS) * time.Second)
 	age := ageSince(r.Now(), measured)
+	session := WindowReport{State: StateAbsent, Reason: "this Codex plan has no session window"}
+	if s := r.codex.Session; s != nil {
+		session = windowReport(s.Pct, s.ResetAt, age, r.codex.LowerBound)
+	}
 	return codexOf(SourceReport{
-		Session: windowReport(r.codex.Session.Pct, r.codex.Session.ResetAt, age, r.codex.LowerBound),
+		Session: session,
 		Week:    windowReport(r.codex.Week.Pct, r.codex.Week.ResetAt, age, r.codex.LowerBound),
 	}, r.codex.Credits())
 }

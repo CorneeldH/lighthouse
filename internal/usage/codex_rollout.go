@@ -16,6 +16,7 @@ import (
 type rolloutWindow struct {
 	UsedPercent *float64 `json:"used_percent"`
 	ResetsAt    *float64 `json:"resets_at"`
+	Minutes     *float64 `json:"window_minutes"`
 }
 
 type rolloutLine struct {
@@ -44,7 +45,7 @@ func readRollout(homes []string, now time.Time) (CodexState, error) {
 			if ok, _ := filepath.Match("rollout-*.jsonl", d.Name()); !ok {
 				return nil
 			}
-			scanRollout(path, func(at time.Time, session, week CodexWindow) {
+			scanRollout(path, func(at time.Time, session *CodexWindow, week CodexWindow) {
 				if bestTime.IsZero() || at.After(bestTime) {
 					bestTime = at
 					best = CodexState{SourceFile: &path, Session: session, Week: week}
@@ -66,7 +67,7 @@ func readRollout(homes []string, now time.Time) (CodexState, error) {
 // scanRollout calls found for every usable rate_limits line of one file.
 // An unreadable file is skipped; what was read before the error stays usable.
 // ReadBytes has no line limit: a huge tool output must not hide later lines.
-func scanRollout(path string, found func(at time.Time, session, week CodexWindow)) {
+func scanRollout(path string, found func(at time.Time, session *CodexWindow, week CodexWindow)) {
 	f, err := os.Open(path)
 	if err != nil {
 		return
@@ -87,8 +88,8 @@ func scanRollout(path string, found func(at time.Time, session, week CodexWindow
 }
 
 // parseRolloutLine accepts limit_id "codex" or none, a timestamp with a time
-// zone, and primary and secondary as objects with both numbers.
-func parseRolloutLine(line []byte) (at time.Time, session, week CodexWindow, ok bool) {
+// zone, and the windows that codexWindows accepts.
+func parseRolloutLine(line []byte) (at time.Time, session *CodexWindow, week CodexWindow, ok bool) {
 	var rec rolloutLine
 	if json.Unmarshal(bytes.TrimSpace(line), &rec) != nil {
 		return
@@ -101,17 +102,6 @@ func parseRolloutLine(line []byte) (at time.Time, session, week CodexWindow, ok 
 	if err != nil {
 		return
 	}
-	session, sok := rolloutWindowState(limits.Primary)
-	week, wok := rolloutWindowState(limits.Secondary)
-	return at, session, week, sok && wok
-}
-
-func rolloutWindowState(w *rolloutWindow) (CodexWindow, bool) {
-	if w == nil || w.UsedPercent == nil || w.ResetsAt == nil {
-		return CodexWindow{}, false
-	}
-	return CodexWindow{
-		Pct:     int(*w.UsedPercent),
-		ResetAt: time.Unix(int64(*w.ResetsAt), 0).UTC().Format(timeLayout),
-	}, true
+	session, week, err = codexWindows((*rawCodexWindow)(limits.Primary), (*rawCodexWindow)(limits.Secondary))
+	return at, session, week, err == nil
 }

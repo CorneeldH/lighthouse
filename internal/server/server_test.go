@@ -191,8 +191,8 @@ func TestOpenAPI(t *testing.T) {
 		t.Fatalf("decode: %v", err)
 	}
 	window := doc.Components.Schemas["WindowReport"].Properties
-	if got := fmt.Sprint(window["state"].Enum); got != "[ok stale not_measurable]" {
-		t.Errorf("WindowReport.state enum = %s, want [ok stale not_measurable]", got)
+	if got := fmt.Sprint(window["state"].Enum); got != "[ok stale not_measurable absent]" {
+		t.Errorf("WindowReport.state enum = %s, want [ok stale not_measurable absent]", got)
 	}
 	for _, f := range []string{"pct", "age_s"} {
 		if got := fmt.Sprint(window[f].Type); got != "[integer null]" {

@@ -3827,7 +3827,8 @@
             "enum": [
               "ok",
               "stale",
-              "not_measurable"
+              "not_measurable",
+              "absent"
             ],
             "type": "string"
           }

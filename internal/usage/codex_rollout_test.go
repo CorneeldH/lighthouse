@@ -41,7 +41,7 @@ func wantRolloutState(path string) CodexState {
 		AgeS:        2100,
 		SourceFile:  &path,
 		LowerBound:  true,
-		Session:     CodexWindow{Pct: 54, ResetAt: "2026-09-28T23:23:29Z"},
+		Session:     &CodexWindow{Pct: 54, ResetAt: "2026-09-28T23:23:29Z"},
 		Week:        CodexWindow{Pct: 66, ResetAt: "2026-10-03T17:17:59Z"},
 	}
 }

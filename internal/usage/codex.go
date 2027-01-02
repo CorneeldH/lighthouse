@@ -29,13 +29,14 @@ type CodexWindow struct {
 
 // CodexState is a reading of the Codex windows. It is never written to disk.
 type CodexState struct {
-	Source      string      `json:"source"` // "app-server" or "rollout-log"
-	GeneratedAt string      `json:"generated_at"`
-	AgeS        int         `json:"age_s"`       // age of the reading at GeneratedAt
-	SourceFile  *string     `json:"source_file"` // rollout-log only, else null
-	LowerBound  bool        `json:"lower_bound"`
-	Session     CodexWindow `json:"session"`
-	Week        CodexWindow `json:"week"`
+	Source      string  `json:"source"` // "app-server" or "rollout-log"
+	GeneratedAt string  `json:"generated_at"`
+	AgeS        int     `json:"age_s"`       // age of the reading at GeneratedAt
+	SourceFile  *string `json:"source_file"` // rollout-log only, else null
+	LowerBound  bool    `json:"lower_bound"`
+	// Session is nil (null) when the plan has no session window; never a made-up 0%.
+	Session *CodexWindow `json:"session"`
+	Week    CodexWindow  `json:"week"`
 	// ResetCredits is {"available":N,"expires":[...]} from the app-server, else null.
 	ResetCredits json.RawMessage `json:"reset_credits"`
 }
@@ -277,6 +278,7 @@ func awaitAnswer(ctx context.Context, lines <-chan []byte, id int) (json.RawMess
 type appServerWindow struct {
 	UsedPercent *float64 `json:"usedPercent"`
 	ResetsAt    *float64 `json:"resetsAt"`
+	Minutes     *float64 `json:"windowDurationMins"`
 }
 
 type appServerLimits struct {
@@ -309,13 +311,9 @@ func parseAppServer(result []byte, now time.Time) (state CodexState, creditsErr,
 	if limits == nil {
 		return CodexState{}, nil, errors.New("no rateLimits in the app-server answer")
 	}
-	session, err := appServerWindowState(limits.Primary, "primary")
+	session, week, err := codexWindows((*rawCodexWindow)(limits.Primary), (*rawCodexWindow)(limits.Secondary))
 	if err != nil {
-		return CodexState{}, nil, err
-	}
-	week, err := appServerWindowState(limits.Secondary, "secondary")
-	if err != nil {
-		return CodexState{}, nil, err
+		return CodexState{}, nil, fmt.Errorf("app-server answer: %w", err)
 	}
 	credits, creditsErr := resetCredits(res.ResetCredits)
 	return CodexState{
@@ -375,17 +373,4 @@ func resetCredits(raw json.RawMessage) (json.RawMessage, error) {
 		return fail(err.Error())
 	}
 	return out, nil
-}
-
-func appServerWindowState(w *appServerWindow, name string) (CodexWindow, error) {
-	if w == nil {
-		return CodexWindow{}, fmt.Errorf("window %s missing from the app-server answer", name)
-	}
-	if w.UsedPercent == nil || w.ResetsAt == nil {
-		return CodexWindow{}, fmt.Errorf("window %s unreadable: usedPercent or resetsAt missing", name)
-	}
-	return CodexWindow{
-		Pct:     int(*w.UsedPercent),
-		ResetAt: time.Unix(int64(*w.ResetsAt), 0).UTC().Format(timeLayout),
-	}, nil
 }

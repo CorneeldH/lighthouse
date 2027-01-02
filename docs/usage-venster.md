@@ -117,6 +117,11 @@ Anders dan `refresh` en `tick` schrijft dit commando niets: geen alarm, geen cac
 - **Homes.** Met een gezette `CODEX_HOME` alleen die home (ook zonder `HOME`); anders eerst
   `$HOME/.codex`, dan `$HOME/.codex-specreview`. De eerste home met een leesbare stand wint. Zonder
   `CODEX_HOME` en zonder `HOME` is Codex niet meetbaar.
+- **Vensters.** De duur bepaalt welk venster het is (`windowDurationMins`, in het sessielog
+  `window_minutes`): korter dan een dag is de sessie, zeven dagen is de week. Zonder duur telt de
+  plaats: `primary` is de sessie, `secondary` de week. Een abonnement zonder sessievenster geeft
+  `session` `null`; dat is een geldige stand. Zonder weekvenster, of met een onbekende duur, is die
+  home niet leesbaar.
 - **Terugval.** Falen alle homes, dan leest de binary het sessielog
   (`<home>/sessions/**/rollout-*.jsonl`). De jongste regel over alle homes wint; die stand is een
   ondergrens (`lower_bound` is `true`).
@@ -146,13 +151,14 @@ Anders dan `refresh` en `tick` schrijft dit commando niets: geen alarm, geen cac
   `reset_credits` (`{"available": N, "expires": [...]}` of `null` als onbekend, nooit 0). Exitcode 6
   bij `fallback`, anders 0. Bij `fallback` met `available > 0` noemt `reason` de reset (`; reset
   available (N, first expires <tijd>)`). De beslissing verandert daar niet door: Lighthouse zet een
-  reset nooit zelf in. De drempels komen uit `[codex_usage] review_pct_session` (90) en `review_pct_week` (95).
+  reset nooit zelf in. Zonder sessievenster
+  beslist de week alleen en is `session_pct` `null`. De drempels komen uit `[codex_usage] review_pct_session` (90) en `review_pct_week` (95).
   Bij een configfout staat `codex-usage: config: <fout>` op stderr en is de uitkomst `not_measurable`.
 - **Hostgrens.** Een host kan de drempels voor elke repo op die host begrenzen met `[codex_usage]
   review_pct_session` en `review_pct_week` in `host.toml`. Per sleutel telt de laagste van host en
   repo: de repo kan alleen strenger zijn dan de host, nooit soepeler. Bij `fallback` sluit `reason`
   af met ` (limit from host)` of ` (limit from repo)`: de bron van de grens van het venster dat
-  besliste. Een grens van 0 geeft `fallback` zodra er een geldige meting is (een mislukte of verlopen meting blijft `not_measurable`). In een devcontainer-run leest `budget` de
+  besliste. Een grens van 0 geeft `fallback` zodra er een geldige meting is (een mislukte of verlopen meting blijft `not_measurable`), ook `review_pct_session = 0` op een abonnement zonder sessievenster. In een devcontainer-run leest `budget` de
   hostgrens uit `<LIGHTHOUSE_STATE_DIR>/codex-usage-limits.toml`, dat de tick schrijft. Bestaat
   een hostbron maar is hij onleesbaar of ongeldig, dan is de uitkomst `fallback` met `reason`
   `host limit unreadable: <fout>` (zonder `(limit from …)`), zonder meting; kan de tick `host.toml` niet lezen, dan schrijft hij een `unreadable`-markering, zodat een containerrun `host limit unreadable` meldt terwijl de echte TOML-fout op de stderr van de tick staat; ontbreekt hij, dan telt alleen de repo. Alleen de
@@ -164,7 +170,7 @@ Anders dan `refresh` en `tick` schrijft dit commando niets: geen alarm, geen cac
 
 `lighthouse usage report` print hetzelfde rapport als `GET /api/usage` (zie [API](#api)), als JSON met
 inspringing 2 op stdout: de velden `claude` en `codex`, elk met `session` en `week`, en per venster
-een toestand `ok`, `stale` of `not_measurable`. Het draait zonder `lighthouse serve`.
+een toestand `ok`, `stale`, `not_measurable` of `absent`. Het draait zonder `lighthouse serve`.
 
 - **Claude.** Het commando leest de cache van `usage refresh` vers van schijf en meet Claude zelf
   niet; dat doen `refresh` en `tick`. Zonder cache staat Claude op `not_measurable`.
@@ -185,7 +191,8 @@ eerst) of `null` als dat onbekend is (sessielog, onleesbare credits, niet meetba
 `{"available": 0, "expires": []}` is wel een bekende stand. `claude` heeft het veld niet.
 
 - **Toestanden.** `ok` (recente meting), `stale` (meting ouder dan 900 s; de grens is `> 900`, niet
-  `>=`) en `not_measurable`. Bij `not_measurable` zijn `pct` en `age_s` JSON `null`, nooit 0.
+  `>=`), `not_measurable` en `absent` (het abonnement heeft dit venster niet; alleen de Codex-sessie).
+  Bij `not_measurable` en `absent` zijn `pct` en `age_s` JSON `null`, nooit 0.
 - **Claude** komt uit de cache van `usage refresh`. Een cache uit de toekomst geeft `age_s` 0.
   Bij `stale` draagt `reason` de vastgelegde fout, in de vorm `since 16:05: <fout>` (met de
   weekdag als `since` op een andere dag valt). Bij `not_measurable` zonder cache staat die tekst

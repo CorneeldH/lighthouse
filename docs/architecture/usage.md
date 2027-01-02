@@ -32,7 +32,7 @@ controller's PAUSE flag holds the same way.
 
 ## Main flows
 
-- **Measuring.** `lighthouse usage` runs the meter in `internal/usage` (`meter.go`): it reads the windows, writes the cache and writes or removes the alarm (`alarm.go`); `lighthouse usage report` prints the same report as `GET /api/usage` without measuring Claude or writing anything. The Codex side (`codex.go`, `codex_budget.go`, `codex_rollout.go`) gives the budget the plan and spec reviews are judged by. A window that cannot be read is "not measurable", never 0%. A failed Claude measurement leaves the old cache in place and is recorded in a failure file next to it (`failure.go`), which the report, the dashboard and the dispatcher's defer reason all quote. `CODEX_HOME`, when set, is the only Codex home the reader measures (`codex.go`). `LoadBudgetConfig` (`codex_budget.go`) takes the review limits from two sources, the repo's `lighthouse.toml` and the host's `[codex_usage]` in `host.toml` (`codex_limits.go`), and the lowest per key wins, so a repo can only be stricter than its host.
+- **Measuring.** `lighthouse usage` runs the meter in `internal/usage` (`meter.go`): it reads the windows, writes the cache and writes or removes the alarm (`alarm.go`); `lighthouse usage report` prints the same report as `GET /api/usage` without measuring Claude or writing anything. The Codex side (`codex.go`, `codex_budget.go`, `codex_rollout.go`, `codex_slots.go`) gives the budget the plan and spec reviews are judged by. A window that cannot be read is "not measurable", never 0%. A failed Claude measurement leaves the old cache in place and is recorded in a failure file next to it (`failure.go`), which the report, the dashboard and the dispatcher's defer reason all quote. `CODEX_HOME`, when set, is the only Codex home the reader measures (`codex.go`). `LoadBudgetConfig` (`codex_budget.go`) takes the review limits from two sources, the repo's `lighthouse.toml` and the host's `[codex_usage]` in `host.toml` (`codex_limits.go`), and the lowest per key wins, so a repo can only be stricter than its host.
   - `reason` of a `fallback` ends in ` (limit from host|repo)`. A devcontainer run cannot see `host.toml`: the controller tick (`internal/cli/tick_codexlimits.go`) is the only writer of `codex-usage-limits.toml` in the state directory, removes it when the table is gone, and `budget` reads that file when `LIGHTHOUSE_STATE_DIR` is set. A host source that exists but is unreadable or invalid gives `fallback` with the reason `host limit unreadable: <err>` (no `(limit from …)` suffix, unlike other fallbacks). When the tick cannot read `host.toml` it writes an `unreadable` marker instead, so a container run reports `host limit unreadable` while the real TOML error is in the tick's stderr; a missing source leaves the repo limits alone. A run on another node does not see the controller's file.
 - **The gate.** The usage-gate hook in `internal/hooks/usagegate.go` reads only the alarm and the
   PAUSE flag and hands them to `internal/usageguard`, which decides who speaks and when: a
@@ -54,6 +54,9 @@ controller's PAUSE flag holds the same way.
   `internal/usage/meter_test.go:TestRefreshRemovesAlarmBelowThreshold`.
 - A Codex window that cannot be read is not measurable, not 0%,
   `internal/usage/codex_budget_test.go:TestBudgetNilIsNotMeasurable`.
+- The duration of a Codex window says whether it is the session or the week, and a plan without a
+  session window is a valid reading without one,
+  `internal/usage/codex_slots_test.go:TestParseAppServerWindowsByDuration`.
 - An unreadable PAUSE file counts as no pause,
   `internal/park/pause_test.go:TestReadPauseUnreadableIsInactive`.
 - The usage-gate never reads the cache, only the alarm (no test yet).
