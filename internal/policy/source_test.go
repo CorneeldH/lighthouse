@@ -11,6 +11,7 @@ func TestParseSource(t *testing.T) {
 		{"github:o/r", Source{"https://github.com/o/r.git", ""}},
 		{"/tmp/r#a/b", Source{"/tmp/r", "a/b"}},
 		{"file:///tmp/r", Source{"/tmp/r", ""}},
+		{"/tmp/r#.", Source{"/tmp/r", ""}},
 	}
 	for _, c := range cases {
 		got, err := ParseSource(c.in)
@@ -18,7 +19,7 @@ func TestParseSource(t *testing.T) {
 			t.Errorf("ParseSource(%q) = %+v, %v; want %+v", c.in, got, err, c.want)
 		}
 	}
-	for _, bad := range []string{"", "github:o", "/tmp/r#../x", "github:o/r/a/../../b"} {
+	for _, bad := range []string{"", "github:o", "/tmp/r#../x", "/tmp/r#/abs", "github:o/r/a/../../b"} {
 		if _, err := ParseSource(bad); err == nil {
 			t.Errorf("ParseSource(%q): want error", bad)
 		}
@@ -43,6 +44,9 @@ func TestSourceKey(t *testing.T) {
 	k := s.Key(ref)
 	if len(k) != len(ref)+1+8 || k[:41] != ref+"-" {
 		t.Errorf("Key = %q", k)
+	}
+	if want := ref + "-903a1a48"; k != want {
+		t.Errorf("Key = %q, want %q", k, want)
 	}
 	if k == (Source{"/tmp/r", "b"}).Key(ref) {
 		t.Error("key must depend on path")

@@ -29,34 +29,55 @@ func ParseSource(s string) (Source, error) {
 		return Source{}, fmt.Errorf("policy source is empty")
 	}
 	var src Source
+	var err error
 	if rest, ok := strings.CutPrefix(s, "github:"); ok {
-		parts := strings.SplitN(rest, "/", 3)
-		if len(parts) < 2 || parts[0] == "" || parts[1] == "" {
-			return Source{}, fmt.Errorf("policy source %q: want github:owner/repo[/path]", s)
-		}
-		src.URL = "https://github.com/" + parts[0] + "/" + parts[1] + ".git"
-		if len(parts) == 3 {
-			src.Path = parts[2]
-		}
+		src, err = parseGithub(rest)
 	} else {
-		url, p, _ := strings.Cut(s, "#")
-		url = strings.TrimPrefix(url, "file://")
-		if url == "" {
-			return Source{}, fmt.Errorf("policy source %q: no repository", s)
-		}
-		src.URL, src.Path = url, p
+		src, err = parseLocal(s)
 	}
-	if src.Path != "" {
-		clean := path.Clean(src.Path)
-		if path.IsAbs(clean) || clean == ".." || strings.HasPrefix(clean, "../") {
-			return Source{}, fmt.Errorf("policy source %q: path must stay inside the repository", s)
-		}
-		if clean == "." {
-			clean = ""
-		}
-		src.Path = clean
+	if err != nil {
+		return Source{}, fmt.Errorf("policy source %q: %w", s, err)
+	}
+	if src.Path, err = cleanPath(src.Path); err != nil {
+		return Source{}, fmt.Errorf("policy source %q: %w", s, err)
 	}
 	return src, nil
+}
+
+func parseGithub(rest string) (Source, error) {
+	parts := strings.SplitN(rest, "/", 3)
+	if len(parts) < 2 || parts[0] == "" || parts[1] == "" {
+		return Source{}, fmt.Errorf("want github:owner/repo[/path]")
+	}
+	src := Source{URL: "https://github.com/" + parts[0] + "/" + parts[1] + ".git"}
+	if len(parts) == 3 {
+		src.Path = parts[2]
+	}
+	return src, nil
+}
+
+func parseLocal(s string) (Source, error) {
+	url, p, _ := strings.Cut(s, "#")
+	url = strings.TrimPrefix(url, "file://")
+	if url == "" {
+		return Source{}, fmt.Errorf("no repository")
+	}
+	return Source{URL: url, Path: p}, nil
+}
+
+// cleanPath normalises p and rejects a path that leaves the repository.
+func cleanPath(p string) (string, error) {
+	if p == "" {
+		return "", nil
+	}
+	clean := path.Clean(p)
+	if path.IsAbs(clean) || clean == ".." || strings.HasPrefix(clean, "../") {
+		return "", fmt.Errorf("path must stay inside the repository")
+	}
+	if clean == "." {
+		return "", nil
+	}
+	return clean, nil
 }
 
 // Key names the cache entry of this source at ref: "<ref>-<hash8>".
