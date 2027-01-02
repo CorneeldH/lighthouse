@@ -1,6 +1,8 @@
 package lintcheck
 
 import (
+	"errors"
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -260,5 +262,138 @@ func TestPsCIVersion(t *testing.T) {
 				t.Fatalf("version set at step %d, want %d", at.Index, c.at)
 			}
 		})
+	}
+}
+
+const (
+	psHook     = hookDir + "powershell-lint-check.sh"
+	psSettings = "PSScriptAnalyzerSettings.psd1"
+	psPinName  = ".psscriptanalyzer-version"
+)
+
+func psInstall(version string) string {
+	return "Install-Module PSScriptAnalyzer -RequiredVersion " + version + " -Force"
+}
+
+// psRepoFiles is a wired PowerShell repo; over replaces a file, or removes it with pyDelete.
+func psRepoFiles(t *testing.T, over map[string]string) string {
+	t.Helper()
+	files := map[string]string{
+		psHook:        "#!/bin/sh\nBLOCKING_RULES=\"" + psAllRules() + "\"\n",
+		psPinName:     "1.23.0\n",
+		wf + "ci.yml": psWorkflow(psStep(psInstall("1.23.0")+"\n"+psCall, psShellKey)),
+		"x.ps1":       "Write-Host x\n",
+	}
+	for k, v := range over {
+		if v == pyDelete {
+			delete(files, k)
+			continue
+		}
+		files[k] = v
+	}
+	return writeRepo(t, files)
+}
+
+func checkPs(t *testing.T, root string, env map[string]string) ([]string, []string, error) {
+	t.Helper()
+	for k, v := range env {
+		t.Setenv(k, v)
+	}
+	findings, wired, err := PowershellChecker{}.Check(".", Env{Root: root})
+	var lines []string
+	for _, f := range findings {
+		lines = append(lines, FormatFinding(f))
+	}
+	return lines, wired, err
+}
+
+// wantPs asserts the exact findings, and that the linter is wired only without findings.
+func wantPs(t *testing.T, over map[string]string, want ...string) {
+	t.Helper()
+	got, wired, err := checkPs(t, psRepoFiles(t, over), nil)
+	if err != nil {
+		t.Fatalf("unexpected error %v", err)
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("findings:\n got %q\nwant %q", got, want)
+	}
+	if len(want) == 0 && !reflect.DeepEqual(wired, []string{"psscriptanalyzer"}) {
+		t.Fatalf("want psscriptanalyzer wired, got %v", wired)
+	}
+	if len(want) > 0 && len(wired) > 0 {
+		t.Fatalf("wired with findings: %v", wired)
+	}
+}
+
+func wantPsUnchecked(t *testing.T, over map[string]string, inMsg string) {
+	t.Helper()
+	_, _, err := checkPs(t, psRepoFiles(t, over), nil)
+	var u UncheckedError
+	if !errors.As(err, &u) {
+		t.Fatalf("want UncheckedError, got %v", err)
+	}
+	if !strings.Contains(err.Error(), inMsg) {
+		t.Fatalf("error %q lacks %q", err, inMsg)
+	}
+}
+
+func TestPowershellWired(t *testing.T) { wantPs(t, nil) }
+
+func TestPowershellNoPin(t *testing.T) {
+	wantPs(t, map[string]string{psPinName: pyDelete}, ".psscriptanalyzer-version: psscriptanalyzer — pin missing")
+}
+
+func TestPowershellNoCIStep(t *testing.T) {
+	wantPs(t, map[string]string{wf + "ci.yml": pyDelete}, ".github/workflows: psscriptanalyzer — no CI step runs psscriptanalyzer")
+}
+
+func TestPowershellBareInvokeFails(t *testing.T) {
+	got, _, err := checkPs(t, psRepoFiles(t, map[string]string{
+		wf + "ci.yml": psWorkflow(psStep(psInstall("1.23.0")+"\nInvoke-ScriptAnalyzer -Path .", psShellKey)),
+	}), nil)
+	if err != nil || len(got) != 1 || !strings.Contains(got[0], "-EnableExit") {
+		t.Fatalf("got %q, %v", got, err)
+	}
+}
+
+func TestPowershellCIVersionMismatch(t *testing.T) {
+	got, _, err := checkPs(t, psRepoFiles(t, map[string]string{
+		wf + "ci.yml": psWorkflow(psStep(psInstall("1.22.0")+"\n"+psCall, psShellKey)),
+	}), nil)
+	if err != nil || len(got) != 1 || !strings.Contains(got[0], "CI version 1.22.0, pin 1.23.0") {
+		t.Fatalf("got %q, %v", got, err)
+	}
+}
+
+func TestPowershellSettingsExcludesFloorRule(t *testing.T) {
+	excl := "@{\n  ExcludeRules = 'PSAvoidUsingEmptyCatchBlock'\n}\n"
+	wantPs(t, map[string]string{psSettings: excl},
+		"PSScriptAnalyzerSettings.psd1:2: psscriptanalyzer — floor rule PSAvoidUsingEmptyCatchBlock excluded")
+	wantPs(t, map[string]string{
+		"other.psd1":  excl,
+		wf + "ci.yml": psWorkflow(psStep(psInstall("1.23.0")+"\n"+psCall+" -Settings other.psd1", psShellKey)),
+	}, "other.psd1:2: psscriptanalyzer — floor rule PSAvoidUsingEmptyCatchBlock excluded")
+}
+
+func TestPowershellSettingsUnreadableIsUnchecked(t *testing.T) {
+	wantPsUnchecked(t, map[string]string{psSettings: "@{ ExcludeRules = $x }\n"}, psSettings)
+	// A named settings file that does not exist, and a preset name (not a path), fail closed.
+	for _, name := range []string{"missing.psd1", "PSGallery"} {
+		wantPsUnchecked(t, map[string]string{
+			wf + "ci.yml": psWorkflow(psStep(psInstall("1.23.0")+"\n"+psCall+" -Settings "+name, psShellKey)),
+		}, name)
+	}
+}
+
+func TestPowershellMissingHookIsUnchecked(t *testing.T) {
+	wantPsUnchecked(t, map[string]string{psHook: pyDelete}, "powershell-lint-check.sh")
+}
+
+// The env var LIGHTHOUSE_PSSA_VERSION is not read: the pin file alone decides.
+func TestPowershellEnvPinWins(t *testing.T) {
+	root := psRepoFiles(t, map[string]string{psPinName: pyDelete})
+	got, _, err := checkPs(t, root, map[string]string{"LIGHTHOUSE_PSSA_VERSION": "1.23.0"})
+	if err != nil || len(got) != 1 || !strings.Contains(got[0], "pin missing") {
+		t.Fatalf("got %q, %v", got, err)
 	}
 }

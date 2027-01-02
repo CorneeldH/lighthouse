@@ -1,8 +1,14 @@
 package lintcheck
 
 import (
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
 	"path"
+	"path/filepath"
 	"regexp"
+	"sort"
 	"strings"
 )
 
@@ -1259,4 +1265,111 @@ func psNamesModule(cmd []psTok) bool {
 		}
 	}
 	return false
+}
+
+// PowershellChecker checks PSScriptAnalyzer: the pin in .psscriptanalyzer-version, the settings
+// files that turn a floor rule off (the one at the root and every -Settings a CI call names), and a
+// CI step that runs Invoke-ScriptAnalyzer -EnableExit on the pinned version.
+type PowershellChecker struct{}
+
+const (
+	psHookSh       = "powershell-lint-check.sh"
+	psPinFile      = ".psscriptanalyzer-version"
+	psSettingsFile = "PSScriptAnalyzerSettings.psd1"
+)
+
+// Check implements Checker. dir is always "." for PowerShell.
+func (PowershellChecker) Check(_ string, env Env) ([]Finding, []string, error) {
+	floor, err := Floor(env.Root, psHookSh)
+	if err != nil {
+		return nil, nil, err
+	}
+	pin, err := readPin(env.Root, psPinFile)
+	if err != nil {
+		return nil, nil, err
+	}
+	steps, err := Steps(env.Root, env.ForgeKind)
+	if err != nil {
+		return nil, nil, err
+	}
+	calls, settings := psCalls(steps, floor)
+
+	var findings []Finding
+	if pin == "" {
+		findings = append(findings, Finding{File: psPinFile, Linter: psLinter, Msg: "pin missing"})
+	}
+	sf, err := psSettingsChecks(env.Root, settings, floor)
+	if err != nil {
+		return nil, nil, err
+	}
+	findings = append(findings, sf...)
+	findings = append(findings, psCIFindings(steps, calls, pin, env.ForgeKind)...)
+
+	if len(findings) > 0 {
+		return findings, nil, nil
+	}
+	return nil, []string{psLinter}, nil
+}
+
+// psCIFindings is the finding of the CI step: none when one call is Valid on the pinned version.
+func psCIFindings(steps []Step, calls []Call, pin, forgeKind string) []Finding {
+	c, ok := wiredCall(calls, psLinter)
+	if !ok {
+		return []Finding{callFinding(c, forgeKind)}
+	}
+	if f, ok := ciVersionFinding(calls, pin, psLinter, func(c Call) (string, Step, bool) {
+		return psCIVersion(steps, c, pin)
+	}); !ok {
+		return []Finding{f}
+	}
+	return nil
+}
+
+// psSettingsPaths lists the settings files to read: the one at the root when it exists, then the
+// -Settings of the calls in call order; the files a CI call names must exist (psSettingsChecks).
+func psSettingsPaths(root string, settings map[int]string) (paths []string) {
+	if _, err := os.Stat(filepath.Join(root, psSettingsFile)); err == nil {
+		paths = append(paths, psSettingsFile)
+	}
+	idx := make([]int, 0, len(settings))
+	for i := range settings {
+		idx = append(idx, i)
+	}
+	sort.Ints(idx)
+	seen := map[string]bool{psSettingsFile: len(paths) > 0}
+	for _, i := range idx {
+		p := path.Clean(settings[i])
+		if !seen[p] {
+			seen[p] = true
+			paths = append(paths, p)
+		}
+	}
+	return paths
+}
+
+// psSettingsChecks reads every settings file and reports what it does to the floor rules. A file
+// a CI call names that cannot be read (missing, a preset name such as PSGallery, not a path in the
+// repo) or a file the check cannot parse is an UncheckedError that names the file.
+func psSettingsChecks(root string, settings map[int]string, floor []string) ([]Finding, error) {
+	paths := psSettingsPaths(root, settings)
+	var out []Finding
+	for _, rel := range paths {
+		data, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(rel)))
+		if err != nil {
+			return nil, psUnreadable(rel, err)
+		}
+		parsed, err := parseSettings(data)
+		if err != nil {
+			return nil, UncheckedError(fmt.Sprintf("%s: %v", rel, err))
+		}
+		out = append(out, settingsFindings(parsed, rel, floor)...)
+	}
+	return out, nil
+}
+
+func psUnreadable(rel string, err error) error {
+	if errors.Is(err, fs.ErrNotExist) {
+		return UncheckedError(rel + ": settings file named in CI does not exist (a preset name or a path outside the repo is not read)")
+	}
+	return UncheckedError(fmt.Sprintf("cannot read %s: %v", rel, err))
 }
