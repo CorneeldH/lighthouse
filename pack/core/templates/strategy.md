@@ -24,7 +24,7 @@ One bullet per thing this product deliberately does not do. Each bullet starts w
 unique ID in bold, for example:
 **S1** No hosted service: the tool runs where the code is.
 IDs are unique in this file; a dropped point keeps its ID out of use.
-Optional: name the column of a point (intent, taste or context) with a field `*{{heading:column}}: intent*` right after its ID; see docs/richting.md. Once one point has the field, every point needs one.
+Optional: name the column of a point (intent, taste or context) with a field `*{{heading:column}}: intent*` right after its ID; see https://github.com/CorneeldH/lighthouse/blob/main/docs/richting.md. Once one point has the field, every point needs one.
 -->
 
 ## {{heading:strategy_open}}

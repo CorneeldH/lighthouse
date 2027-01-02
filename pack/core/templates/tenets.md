@@ -11,7 +11,7 @@ need not stay in order after a reshuffle; a tenet that lapses keeps its letter, 
 Write each tenet as a second-level heading of the form below, with exactly one separator word
 between X and Y, one sentence why, and a line with at least two links to specs or milestones.
 `lighthouse direction check` checks that shape; the example in the code block is not read.
-Optional: name the column of a tenet (intent, taste or context) with a field `*{{heading:column}}: intent*` in its body; see docs/richting.md. Once one point has the field, every point needs one.
+Optional: name the column of a tenet (intent, taste or context) with a field `*{{heading:column}}: intent*` in its body; see https://github.com/CorneeldH/lighthouse/blob/main/docs/richting.md. Once one point has the field, every point needs one.
 -->
 
 ```markdown

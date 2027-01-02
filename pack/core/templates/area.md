@@ -20,5 +20,5 @@ unique ID in bold, and names the neighbour area with an arrow when the work belo
 example:
 **N1** No retries in this layer → <neighbour area>
 IDs are unique in this file; the arrow names an area that has a label.
-Optional: name the column of a point (intent, taste or context) with a field `*{{heading:column}}: intent*` right after its ID, or one for the whole area; see docs/richting.md. Once one point has the field, every point needs one.
+Optional: name the column of a point (intent, taste or context) with a field `*{{heading:column}}: intent*` right after its ID, or one for the whole area; see https://github.com/CorneeldH/lighthouse/blob/main/docs/richting.md. Once one point has the field, every point needs one.
 -->
