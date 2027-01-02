@@ -3,6 +3,7 @@ import type { Repo } from '@/api/lighthouse'
 import {
   backlogBlocks,
   depsSplit,
+  docOfClosed,
   docOfNode,
   hasVisibleMatch,
   milestoneRows,
@@ -27,11 +28,8 @@ export interface SearchScope {
 
 const inView = (s: SearchScope): Repo[] => s.repos.filter((r) => s.selected.has(r.slug))
 
-// The docs a view counts for its line `n of m found` (see searchTotals): Dependencies its ready and
-// stuck issues; Milestones every block of its bars, open and closed, plus the backlog; Status its
-// open cards only.
 // The docs of the cards on the board: an open card from its graph node, a closed one from the card
-// itself (number, title, repo, milestone; no labels), as docOfClosed does in derive.ts.
+// itself, through docOfClosed.
 function statusDocs(s: SearchScope, withDone: boolean): SearchDoc[] {
   return statusBoard(inView(s), s.graph, s.milestoneFilter, s.waitFilter)
     .columns.filter((c) => withDone || c.state !== 'done')
@@ -39,10 +37,13 @@ function statusDocs(s: SearchScope, withDone: boolean): SearchDoc[] {
     .flatMap((c) => {
       const n = s.graph.nodes.get(c.key)
       if (n !== undefined) return [docOfNode(n)]
-      return withDone ? [{ repo: c.repo, number: c.number, title: c.title, milestone: c.milestone?.title ?? null, labels: [] }] : []
+      return withDone ? [docOfClosed(c, c.milestone?.title ?? null, c.repo)] : []
     })
 }
 
+// The docs a view counts for its line `n of m found` (see searchTotals): Dependencies its ready and
+// stuck issues; Milestones every block of its bars, open and closed, plus the backlog; Status its
+// open cards only.
 const DOCS: Record<SearchView, (s: SearchScope) => SearchDoc[]> = {
   deps: (s) => {
     const { ready, stuck } = depsSplit(s.repos, s.graph, s.selected, s.milestoneFilter)

@@ -584,8 +584,13 @@ export const toBlock = (n: GNode): Block => ({
 })
 
 // The search document of a closed issue: found on number, title and milestone, not on labels.
-function docOfClosed(c: ClosedIssue, m: RepoMilestone, repoSlug: string): SearchDoc {
-  return { repo: repoSlug, number: c.number, title: c.title, milestone: m.title, labels: [] }
+// Exported: the one rule, also for the closed cards of the Status board.
+export function docOfClosed(
+  c: { number: number; title: string },
+  milestone: string | null,
+  repoSlug: string,
+): SearchDoc {
+  return { repo: repoSlug, number: c.number, title: c.title, milestone, labels: [] }
 }
 
 // Blocks of the closed issues of a milestone, by number. Exported for the tests.
@@ -604,7 +609,7 @@ export function doneBlocksOf(m: RepoMilestone, repoSlug: string): Block[] {
       controller: false,
       waits: null,
       dated: false,
-      doc: docOfClosed(c, m, repoSlug),
+      doc: docOfClosed(c, m.title, repoSlug),
     }))
 }
 
@@ -839,7 +844,7 @@ function statusTier(card: StatusCard, issue: Issue | undefined): number {
 // The cards of the closed issues of a milestone that match the search.
 function closedCards(repoSlug: string, m: RepoMilestone, q: SearchQuery): StatusCard[] {
   return (m.closed ?? [])
-    .filter((c) => matchesSearch(q, docOfClosed(c, m, repoSlug)))
+    .filter((c) => matchesSearch(q, docOfClosed(c, m.title, repoSlug)))
     .map((c) => ({
       key: keyOf(repoSlug, c.number),
       repo: repoSlug,
@@ -865,7 +870,7 @@ function closedCards(repoSlug: string, m: RepoMilestone, q: SearchQuery): Status
 function numberHitsFirst(cards: StatusCard[], q: SearchQuery): StatusCard[] {
   if (!hasQuery(q)) return cards
   const hit = (c: StatusCard) =>
-    isNumberHit(q, { repo: c.repo, number: c.number, title: c.title, milestone: null, labels: [] })
+    isNumberHit(q, docOfClosed(c, null, c.repo))
   return [...cards.filter(hit), ...cards.filter((c) => !hit(c))]
 }
 
