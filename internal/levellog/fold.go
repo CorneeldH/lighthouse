@@ -33,7 +33,7 @@ type recorder interface {
 // repo the lines have no place to go: the logbook stays and the error says so. n counts the lines
 // handed to db.
 func FoldRuns(ctx context.Context, root, repo string, db recorder) (n int, err error) {
-	path, err := runsPath(root)
+	path, err := RunsPath(root)
 	if err != nil {
 		return 0, err
 	}

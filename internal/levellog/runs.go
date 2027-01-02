@@ -35,9 +35,9 @@ type RunEntry struct {
 // RunsFileName is the run logbook file inside the run directory of a controller run.
 const RunsFileName = "gate-runs.jsonl"
 
-// runsPath is the run logbook file of the repository root belongs to: next to the logbook of
-// logPath, with the same key.
-func runsPath(root string) (string, error) {
+// RunsPath is the run logbook file of the repository root belongs to: next to the logbook of
+// logPath, with the same key. It asks git, so a caller with many lines resolves it once.
+func RunsPath(root string) (string, error) {
 	path, err := logPath(root)
 	if err != nil {
 		return "", err
@@ -48,7 +48,7 @@ func runsPath(root string) (string, error) {
 // AppendRun writes one line to the run logbook of the repository at root. Any failure is
 // returned; the caller decides what it means.
 func AppendRun(root string, e RunEntry) error {
-	path, err := runsPath(root)
+	path, err := RunsPath(root)
 	if err != nil {
 		return err
 	}

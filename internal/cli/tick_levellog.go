@@ -61,12 +61,26 @@ func handoverRunLog(ctx context.Context, db *sql.DB, repos []repoconfig.Repo, di
 		_, _ = fmt.Fprintf(errOut, "lighthouse: level-log %s: run %d: %s\n", repo.Slug, id, oneLine(err))
 		failed = true
 	}
-	if _, err := levellog.HandoverRuns(dir, func(e levellog.RunEntry) error {
-		return levellog.AppendRun(repo.Dir, e)
-	}); err != nil {
+	if err := handoverGateRuns(dir, repo.Dir); err != nil {
 		_, _ = fmt.Fprintf(errOut, "lighthouse: gate-runs %s: run %d: %s\n", repo.Slug, id, oneLine(err))
 	}
 	return failed
+}
+
+// handoverGateRuns hands the run lines in the run directory dir over to the run logbook of the
+// repository at root.
+func handoverGateRuns(dir, root string) error {
+	if !levellog.PendingRuns(dir) {
+		return nil
+	}
+	path, err := levellog.RunsPath(root)
+	if err != nil {
+		return err
+	}
+	_, err = levellog.HandoverRuns(dir, func(e levellog.RunEntry) error {
+		return levellog.AppendRunFile(path, e)
+	})
+	return err
 }
 
 // runRepo is the newest run of session and its repo among repos. Without one the error says why
