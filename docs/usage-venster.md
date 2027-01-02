@@ -118,9 +118,10 @@ Anders dan `refresh` en `tick` schrijft dit commando niets: geen alarm, geen cac
   `$HOME/.codex`, dan `$HOME/.codex-specreview`. De eerste home met een leesbare stand wint. Zonder
   `CODEX_HOME` en zonder `HOME` is Codex niet meetbaar.
 - **Vensters.** De duur bepaalt welk venster het is (`windowDurationMins`, in het sessielog
-  `window_minutes`): korter dan een dag is de sessie, zeven dagen is de week. Zonder duur telt de
-  plaats: `primary` is de sessie, `secondary` de week. Een abonnement zonder sessievenster geeft
-  `session` `null`; dat is een geldige stand. Zonder weekvenster, of met een onbekende duur, is die
+  `window_minutes`): korter dan een dag is de sessie, zeven dagen (met 5% speling) is de week.
+  Zonder duur telt de plaats, en dan zijn beide vensters nodig: `primary` is de sessie, `secondary`
+  de week. Een abonnement zonder sessievenster geeft `session` `null`; dat is een geldige stand, mits
+  het ene venster door zijn duur de week is. Zonder weekvenster, of met een onbekende duur, is die
   home niet leesbaar.
 - **Terugval.** Falen alle homes, dan leest de binary het sessielog
   (`<home>/sessions/**/rollout-*.jsonl`). De jongste regel over alle homes wint; die stand is een
