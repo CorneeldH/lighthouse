@@ -31,7 +31,7 @@ func sourceRepo(t *testing.T) (repo, sha string) {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, "policy.toml"), []byte("x = 1\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "policy.toml"), []byte("format = 1\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	git(t, repo, "add", ".")
@@ -99,6 +99,9 @@ func TestEnsureOfflineFromCache(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(again, "policy.toml")); err != nil {
 		t.Errorf("policy.toml missing: %v", err)
+	}
+	if _, err := Read(again); err != nil {
+		t.Errorf("Read of the cached dir: %v", err)
 	}
 }
 
