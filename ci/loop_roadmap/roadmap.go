@@ -1,9 +1,14 @@
 package main
 
 import (
+	"regexp"
+	"strconv"
+	"strings"
+
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/CorneeldH/lighthouse/internal/prbody"
 	"slices"
 )
 
@@ -120,14 +125,14 @@ func Problems(chain Chain, open map[int]string) []string {
 	return found
 }
 
-// PRProblems lists what a PR closing the `loop` issues `closed` leaves undone on the map.
+// PRProblems lists what a PR delivering the `loop` issues `closed` leaves undone on the map.
 func PRProblems(chain Chain, closed map[int]bool, touched map[string]bool) []string {
 	var found []string
 	reported := map[int]bool{}
 	for _, it := range Planned(chain) {
 		if it.Issue != nil && closed[*it.Issue] {
 			reported[*it.Issue] = true
-			found = append(found, fmt.Sprintf("%s: still planned, but this PR closes #%d; set status works and drop issue %s", it.Name, *it.Issue, hint))
+			found = append(found, fmt.Sprintf("%s: still planned, but this PR delivers #%d; set status works and drop issue %s", it.Name, *it.Issue, hint))
 		}
 	}
 	if !touched[mapRel] {
@@ -139,8 +144,35 @@ func PRProblems(chain Chain, closed map[int]bool, touched map[string]bool) []str
 		}
 		slices.Sort(rest)
 		for _, nr := range rest {
-			found = append(found, fmt.Sprintf("#%d: this PR closes a loop issue but leaves %s untouched %s", nr, mapRel, hint))
+			found = append(found, fmt.Sprintf("#%d: this PR delivers a loop issue but leaves %s untouched %s", nr, mapRel, hint))
 		}
 	}
 	return found
+}
+
+var acNumberRe = regexp.MustCompile(`^(\d+)\.`)
+
+// CoversAllACs reports whether the `### Evidence #nr` table of prBody has a row for every
+// acceptance criterion of issueBody (AC cells that start with their own number, `1. …`). When the
+// number of criteria cannot be counted the PR counts as covering them, so the check stays strict.
+func CoversAllACs(prBody, issueBody string, nr int) bool {
+	if !prbody.HasEvidenceBlock(prBody, nr) {
+		return false
+	}
+	want, ok := prbody.CountACs(issueBody)
+	if !ok {
+		return true
+	}
+	rows, reason := prbody.EvidenceRows(prBody, nr)
+	if reason != "" {
+		return false
+	}
+	seen := map[int]bool{}
+	for _, r := range rows {
+		if m := acNumberRe.FindStringSubmatch(strings.TrimSpace(r.AC)); m != nil {
+			n, _ := strconv.Atoi(m[1])
+			seen[n] = true
+		}
+	}
+	return len(seen) >= want
 }

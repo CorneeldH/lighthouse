@@ -8,7 +8,8 @@
 // with the label that belongs on the map as a planned item, is carried by the scheduled job
 // `map-planned` (it adds the item, or asks a question); this command no longer flags it.
 //
-// `go run ./ci/loop_roadmap --pr <n>` (PR mode) checks that a PR closing a `loop` issue also
+// `go run ./ci/loop_roadmap --pr <n>` (PR mode) checks that a PR delivering a `loop` issue (`Closes`, or
+// `Refs #n` with an `### Evidence #n` table that covers every criterion) also
 // updates the map: no closed issue is still planned on it, and the map file is touched. A PR that
 // touches the map or a Go file of this command also gets the main mode check, so a planned item
 // naming a wrong or closed issue, or a broken command, is red in the PR and not only later on
@@ -29,6 +30,7 @@ package main
 import (
 	"flag"
 	"fmt"
+	"github.com/CorneeldH/lighthouse/internal/prbody"
 	"io"
 	"os"
 	"path/filepath"
@@ -113,6 +115,24 @@ func check(prMode bool, pr int, repo, root string, gh ghClient) (found []string,
 	touched, err := gh.TouchedFiles(repo, pr)
 	if err != nil {
 		return nil, "", err
+	}
+	body, err := gh.PRBody(repo, pr)
+	if err != nil {
+		return nil, "", err
+	}
+	// A controller run writes `Refs #n` with an Evidence table; the merge does not close the
+	// issue, but the PR delivers it when the table covers every criterion.
+	for _, nr := range prbody.RefsTargets(body) {
+		if closed[nr] {
+			continue
+		}
+		issueBody, isLoop, err := gh.LoopIssue(repo, nr)
+		if err != nil {
+			return nil, "", err
+		}
+		if isLoop && CoversAllACs(body, issueBody, nr) {
+			closed[nr] = true
+		}
 	}
 	if len(closed) > 0 {
 		found = PRProblems(chain, closed, touched)

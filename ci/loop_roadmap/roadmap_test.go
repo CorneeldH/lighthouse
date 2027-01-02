@@ -77,17 +77,17 @@ func TestPRProblems(t *testing.T) {
 		want    []string
 	}{
 		{"closing a planned item without update", Chain{Chips: []chip{chipOf("b", "planned", ip(7))}}, map[int]bool{7: true}, mapSet,
-			[]string{"b: still planned, but this PR closes #7; set status works and drop issue " + hint}},
+			[]string{"b: still planned, but this PR delivers #7; set status works and drop issue " + hint}},
 		{"closing without touching the map", Chain{Chips: []chip{chipOf("b", "works", nil)}}, map[int]bool{7: true}, map[string]bool{"ci/x.py": true},
-			[]string{"#7: this PR closes a loop issue but leaves docs/site/data/loop.json untouched " + hint}},
+			[]string{"#7: this PR delivers a loop issue but leaves docs/site/data/loop.json untouched " + hint}},
 		{"only the issue left planned is flagged", Chain{Chips: []chip{chipOf("a", "works", nil), chipOf("b", "planned", ip(8))}},
 			map[int]bool{7: true, 8: true}, mapSet,
-			[]string{"b: still planned, but this PR closes #8; set status works and drop issue " + hint}},
+			[]string{"b: still planned, but this PR delivers #8; set status works and drop issue " + hint}},
 		{"new step added as works is clean", Chain{Chips: []chip{chipOf("new", "works", nil)}}, map[int]bool{7: true}, mapSet, nil},
 		{"closing nothing is clean", Chain{Chips: []chip{chipOf("b", "planned", ip(7))}}, map[int]bool{}, map[string]bool{}, nil},
 		{"planned item still flagged and untouched map lists nothing twice",
 			Chain{Chips: []chip{chipOf("b", "planned", ip(7))}}, map[int]bool{7: true}, map[string]bool{"x": true},
-			[]string{"b: still planned, but this PR closes #7; set status works and drop issue " + hint}},
+			[]string{"b: still planned, but this PR delivers #7; set status works and drop issue " + hint}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
