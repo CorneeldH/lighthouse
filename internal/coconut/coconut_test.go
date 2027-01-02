@@ -231,17 +231,75 @@ func TestAssessFixedPartsAndOrder(t *testing.T) {
 	}
 	for _, name := range []string{"evidence", "no-issue", "changelog-fragment", "tests"} {
 		p := part(t, r, name)
-		for _, m := range []coconut.Measure{p.Ran, p.Caught, p.Cost} {
-			if got := unmeasured(t, m); !strings.Contains(got, "#853") {
-				t.Errorf("%s reason = %q, want #853", name, got)
-			}
+		if got := unmeasured(t, p.Cost); !strings.Contains(got, "no tokens per part") {
+			t.Errorf("%s cost = %q, want the no-tokens reason", name, got)
 		}
 		if p.Proposal != "" {
 			t.Errorf("%s proposal = %q, want none", name, p.Proposal)
 		}
 	}
-	if got := part(t, r, "tests").Caught.Unmeasured; !strings.Contains(got, "#620") {
-		t.Errorf("tests reason = %q, want #620", got)
+}
+
+func TestAssessSectionMeasured(t *testing.T) {
+	in := coconut.Inputs{
+		Level: level(40, nil, levelreport.Component{Name: "worktree-check", Stand: levels.StandOn}),
+		Sections: map[string]coconut.SectionSample{
+			"evidence": {Judged: 5, FormOnly: []coconut.Candidate{{PR: 7, Reason: "tautology"}}},
+		},
+	}
+	p := part(t, coconut.Assess(in, time.Time{}, now), "evidence")
+	if got := value(t, p.Ran); got != 5 {
+		t.Errorf("ran = %d, want 5", got)
+	}
+	if got := value(t, p.Caught); got != 1 {
+		t.Errorf("caught = %d, want 1", got)
+	}
+	if len(p.Candidates) != 1 || p.Candidates[0].PR != 7 || p.Candidates[0].Reason != "tautology" {
+		t.Errorf("candidates = %#v, want PR 7 tautology", p.Candidates)
+	}
+	if p.Proposal != "" {
+		t.Errorf("proposal = %q, want none", p.Proposal)
+	}
+}
+
+func TestAssessSectionUnmeasured(t *testing.T) {
+	in := coconut.Inputs{Level: level(40, nil, levelreport.Component{Name: "worktree-check", Stand: levels.StandOn})}
+	p := part(t, coconut.Assess(in, time.Time{}, now), "no-issue")
+	for _, m := range []coconut.Measure{p.Ran, p.Caught} {
+		if got := unmeasured(t, m); !strings.HasPrefix(got, "not sampled:") {
+			t.Errorf("reason = %q, want prefix \"not sampled:\"", got)
+		}
+	}
+}
+
+func TestAssessTestsMeasured(t *testing.T) {
+	in := coconut.Inputs{
+		Level: level(40, nil, levelreport.Component{Name: "worktree-check", Stand: levels.StandOn}),
+		Tests: coconut.TestHistory{Runs: 40, Red: 3},
+	}
+	p := part(t, coconut.Assess(in, time.Time{}, now), "tests")
+	if got := value(t, p.Ran); got != 40 {
+		t.Errorf("ran = %d, want 40", got)
+	}
+	if got := value(t, p.Caught); got != 3 {
+		t.Errorf("caught = %d, want 3", got)
+	}
+}
+
+func TestAssessTestsUnmeasured(t *testing.T) {
+	in := coconut.Inputs{
+		Level: level(40, nil, levelreport.Component{Name: "worktree-check", Stand: levels.StandOn}),
+		Tests: coconut.TestHistory{Unmeasured: "no gate history"},
+	}
+	p := part(t, coconut.Assess(in, time.Time{}, now), "tests")
+	for _, m := range []coconut.Measure{p.Ran, p.Caught} {
+		got := unmeasured(t, m)
+		if !strings.Contains(got, "no gate history") || !strings.Contains(got, "mutants wait for #1264") {
+			t.Errorf("reason = %q, want the history reason and the mutants line", got)
+		}
+		if strings.Contains(got, "#620") {
+			t.Errorf("reason = %q, #620 is merged", got)
+		}
 	}
 }
 
