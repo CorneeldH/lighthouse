@@ -253,14 +253,26 @@ func TestLoadDispatchParseErrorNamesPath(t *testing.T) {
 }
 
 func TestLoadDispatchProfiles(t *testing.T) {
-	p := writeHost(t, "[dispatch.profiles.software]\ntarget_key = \"paia-software\"\nmcp_config = \"/etc/mcp.json\"\n")
+	p := writeHost(t, "[dispatch.profiles.software]\ntarget_key = \"paia-software\"\nmcp_config = \"/etc/mcp.json\"\n"+
+		"[dispatch.profiles.infra]\ntarget_key = \"paia-infra\"\nscratch_tmpdir = true\n")
 	got, err := LoadDispatch(p)
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := map[string]Profile{"software": {TargetKey: "paia-software", MCPConfig: "/etc/mcp.json"}}
+	want := map[string]Profile{
+		"software": {TargetKey: "paia-software", MCPConfig: "/etc/mcp.json"},
+		"infra":    {TargetKey: "paia-infra", ScratchTmpdir: true},
+	}
 	if !reflect.DeepEqual(got.Profiles, want) {
 		t.Errorf("Profiles = %+v, want %+v", got.Profiles, want)
+	}
+}
+
+func TestLoadDispatchScratchTmpdirOnNodeRefused(t *testing.T) {
+	p := writeHost(t, "[dispatch.profiles.mac]\nnode = \"m\"\nscratch_tmpdir = true\n"+
+		"[dispatch.nodes.m]\nnode_id = \"n\"\nslots = 1\nserve_url = \"https://m\"\nserve_token_file = "+lit(testpath.Abs("t"))+"\n")
+	if _, err := LoadDispatch(p); err == nil || !strings.Contains(err.Error(), "dispatch.profiles.mac.scratch_tmpdir") {
+		t.Errorf("err = %v, want it to refuse scratch_tmpdir on a node", err)
 	}
 }
 

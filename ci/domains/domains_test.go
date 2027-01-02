@@ -26,6 +26,8 @@ func TestClassify(t *testing.T) {
 		{[]string{"internal/a.go"}, set("go", "pack-python")},
 		{[]string{"web/openapi.json"}, set("web", "go")},
 		{[]string{"web/go.mod"}, set("web", "go")},
+		{[]string{"web/package.json", "web/package-lock.json"}, set("web", "go")},
+		{[]string{"web/package-lock.json"}, set("web")},
 		{[]string{"docs/x.md"}, set()},
 		{[]string{"changelog.d/x.md"}, set()},
 		{[]string{"ci/literal-denylist.txt"}, set("go")},

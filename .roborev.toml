@@ -1,8 +1,9 @@
 # roborev config for the Codex review per PR (#119), copied from personal_ai_agent.
-# Model equal to the retro of paia #1015, so outcomes stay comparable. `roborev ci review` has
-# no --model flag; the model comes from here.
+# Codex refuses gpt-5.6-sol, the model of the retro of paia #1015, with a ChatGPT account; outcomes
+# from before this change are not comparable. `roborev ci review` has no --model flag; the model
+# comes from here, read from the base commit of the reviewed range, not from the worktree.
 agent = "codex"
-model = "gpt-5.6-sol"
+model = "gpt-6.3-astra"
 
 [ci]
 # The CI default is `security` only; we want the ordinary review.

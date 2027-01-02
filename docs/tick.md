@@ -369,13 +369,42 @@ slash-commando's.
   pusher-comment bestaat voor de head-branch van de PR: dan start regel 7 niet de merge van tick maar
   `lighthouse push-workflows --merge --pr <n> --sha <head>`. Zonder zo'n comment merget tick zelf, zoals
   voorheen. De pusher leest de gepushte SHA uit zijn eigen rijen in de database (nooit uit een
-  comment), eist dat die een voorouder is van de PR-head en dat `gepusht..head` geen pad onder
-  `.github/workflows/` raakt (op de bouwroute volgt na de push nog een changelog-fragment), en merget
-  dan met het workflow-token. Hij post een 🤖 Klaar zonder sessie met `note_merged` en sluit zijn rij
+  comment) en eist dat die een voorouder is van de PR-head en dat de PR naar de default branch wijst.
+  Dan haalt hij de default branch en de branch op (`M` is die main) en meet hij wat de squash in main brengt:
+  `T` is de tree van `git merge-tree --write-tree M H` (git 2.38 of nieuwer op de host). Een pad onder
+  `.github/workflows/` *landt* als zijn versie in `T` anders is dan in `M`, en *wijkt af* tenzij het precies
+  zo is gereviewd (zelfde versie in `T`, de head en de gepushte SHA) en main sinds die push niets aan het
+  bestand wijzigde. Een merge van main die geen workflow van de branch raakt, en een fix-commit buiten
+  `.github/workflows/` (op de bouwroute volgt na de push nog een changelog-fragment), wijken niet af: dan merget
+  hij met het workflow-token. Een afwijking is geen weigering maar een nieuwe review: policy en
+  `actionlint`/`zizmor` op `M..T`, daarna de reviewers van `[dispatch.workflow_push]` op die ene diff. Een
+  afwijkend pad dat in `T` ontbreekt of een workflow is die alleen post-merge draait, vraagt geen review. Wie
+  beslist, volgt het beslispunt `workflow-merge` (zie *Beslispunten*). Keuren de reviewers unaniem goed, dan
+  plaatst de pusher een 🤖 Besluit, ook zonder `[decisions]`, en merget hij. Anders, en bij een rode policy of lint, komt de
+  Vraag van `workflow-merge`. Bij een merge post hij een 🤖 Klaar zonder sessie met `note_merged` en sluit zijn rij
   als `done`. Weigert hij, dan post hij een Teruggegeven met `reason: workflow-pusher rood: <stap>` en
   onder *Zelf mergen* `gh pr merge <n> --squash --match-head-commit <head>`, en sluit zijn rij als
   `returned`. Is `[dispatch.workflow_push]` weg, dan gaat het issue terug met *workflow-pusher staat uit*; is de
   sleutel `merge:<pr>:<head>` al gebruikt, dan met *merge mislukt*.
+
+  *De Vraag.* Ze noemt alle landende paden bij naam, de afwijkende met hun reden ("anders dan gereviewd" of
+  "main wijzigde dit bestand intussen"), het commando om zelf te mergen (met `--match-head-commit`) en de regel
+  dat een antwoord van het inlog van het lighthouse-token niet telt. Past de diff niet, dan staat de volledige
+  diff als bijlage bij de Vraag en zegt ze dat hij is ingekort; lukt de bijlage niet, dan is dat een storing en komt
+  er geen Vraag. De rij van de Vraag bewaart de `M` van dat moment (`base` in `runs.decision`). Een antwoord
+  vindt die rij zonder tijdsvergelijking: per PR en head stelt maar één rij deze Vraag.
+
+  *Een `yes`.* Hij dekt wat de Vraag liet zien, en heft de vloer niet op: de rij van een `yes` meet opnieuw,
+  draait bij een afwijking policy en lint opnieuw (alleen de review vervalt) en vergelijkt met `base`. Landen
+  andere paden of andere versies dan de Vraag liet zien (main wijzigde ze na de Vraag), of is `base` onbekend
+  bij een afwijking, of is de vloer rood, dan volgt een Teruggegeven met die reden en het merge-commando.
+
+  *Een storing en main die schuift.* Een storing (mislukte fetch of `merge-tree`, git ouder dan 2.38, een bezette
+  lock, `COULD NOT CHECK` van policy of lint) sluit de rij als `start_failed` zonder comment; de regel `retry` start
+  hem één keer opnieuw en geeft na de tweede mislukking het issue terug met die oorzaak. Omdat policy, lint en
+  review tijd kosten, leest de pusher de PR en main opnieuw vóór Besluit en merge (bij een afwijking of een review), en vóór de tweede mergepoging
+  na een verschoven head of base: landen dan andere paden of versies, dan is dat een storing (eerste keer) of een
+  Teruggegeven (na de head-verschuiving). Een conflict in `merge-tree` is een Teruggegeven.
 
 **De vingerafdruk na apply.** Tick bewaart de vingerafdruk van de precheck pas na apply, en alleen
 voor een repo zonder uitgestelde en zonder mislukte actie ([architecture/dispatcher.md](architecture/dispatcher.md)). Zo probeert de volgende
@@ -797,12 +826,13 @@ geen sessie, ook niet terwijl de rij op CI wacht.
 De momenten van de route, het antwoord op een Vraag van een run en een kandidaat uit een beslisissue zijn een *beslispunt* (zie de [woordenlijst](woordenlijst.md)): een vaste vraag,
 vaste antwoorden en een vaste lijst van toegestane beslissers. De vloer van de pusher (worktree, policy, lint,
 sandbox, token) blijft staan: een besluit heft nooit een vloer op, en het punt wordt pas gevraagd als de vloer
-groen is.
+groen is. Eén uitzondering: bij `workflow-merge` met een afwijking is een rode policy of lint zelf de Vraag
+(met het advies `no`), en een `yes` daarop merget niet zolang die stap rood is (zie *De merge door de pusher*).
 
 | Punt | Vraag | Antwoorden | Beslissers | Standaard |
 |---|---|---|---|---|
 | `workflow-push` | Mag de pusher deze wijziging van `.github/workflows/` pushen? | `yes` pusht; `no` geeft een Herstel | `rule`, `agent`, `human` | `agent` bij `review = "enforce"` in `host.toml`, anders `human` |
-| `workflow-merge` | Mag de pusher deze PR mergen, ook al wijzigt hij `.github/workflows/`? | `yes` merget; `no` start een fix-pr-run | `rule`, `agent`, `human` | `rule`: de merge van nu, zonder Vraag |
+| `workflow-merge` | Mag de pusher deze PR mergen, ook al landt een workflow anders dan gereviewd? | `yes` merget; `no` start een fix-pr-run | `rule`, `agent`, `human` | `rule`: zonder afwijking de merge van nu, zonder Vraag; bij een afwijking `agent` onder `review = "enforce"`, anders `human` |
 | `decisions-change` | Mag deze PR de instelling `[decisions]` wijzigen? | `yes` laat de merge door; `no` start een fix-pr-run | alleen `human` | `human`, niet instelbaar |
 | `ci-rerun` | Is deze rode CI-job flaky (één keer opnieuw draaien) of echt rood? | `flaky` draait de job één keer opnieuw; `red` start een fix-pr-run; elk ander antwoord (ook `human`) laat de Vraag open | `rule`, `human` | `rule`: antwoord `red`, de fix-pr-route van nu |
 | `question` | Mag de aanbeveling van de run voor elke deelvraag worden overgenomen? | `recommended` hervat de run met de aanbevolen opties; `human` laat de Vraag bij de mens | `agent`, `human` | `human` |
@@ -1102,6 +1132,16 @@ eindigt met exitcode 0, bewaart zijn tick-state en start niets.
 (vijf velden, lokale tijd van de host), optioneel `weeks` met `anchor` en `profile`, en `params` per
 job. Het blok en de eis aan de CI van de doelrepo staan in
 [install.md](install.md#scheduled-runs). Een fout in het blok maakt de repo-config ongeldig.
+
+**Een job die de binary niet kent.** Is het repo nieuwer dan de binary (de versie in
+`.lighthouse/manifest.toml` is hoger dan die van de binary, dezelfde vergelijking als bij een onbekende
+sleutel), dan telt een onbekende `job` als een job waar de binary te oud voor is, geen tikfout. De config
+blijft leesbaar, dus `lighthouse forge …` en `lighthouse config …` werken gewoon. De planner slaat zo'n
+blok over, zonder hold en zonder fout, en schrijft bij elke gather van de repo
+`lighthouse: <repo> scheduled:<naam>:<slot>: unknown job "<job>", skipped: this binary may be older than the repo, run lighthouse self-update`;
+de andere schema's worden gewoon gepland. Is de binary niet ouder dan het repo (of is er geen
+vergelijkbare versie), dan blijft een onbekende `job` een configfout (`job "<job>" is not one of …`),
+zodat een tikfout luid blijft in CI en bij `lighthouse init`. Een lege `job` is altijd een configfout.
 
 **De planner.** Per gegatherde repo en per schema, na de gather en vóór decide:
 
@@ -1787,9 +1827,16 @@ vervallen. Een issue is *uitvoerend* als zijn laatste Handoff een `next` heeft b
   blijft. Daarna krijgt het issue het label `blocked_issue`; de boardstatus blijft `Controller`, dus het
   item houdt zijn plek en het overzicht toont het onder *Waiting*. Latere ticks schrijven niets
   zolang de blokkade duurt. De run en de werkplek blijven staan. Een issue in de spec-fase blijft
-  staan; de blokkade hindert pas bij een plan of bij uitvoering, dus de plan-handoff is een parkeerreden. Parkeren vervangt een label
-  `blocked_external` (één blokkadelabel per issue, `blocked_issue` wint); het issue blijft op Controller
-  zonder dat label.
+  staan; de blokkade hindert pas bij een plan of bij uitvoering, dus de plan-handoff is een parkeerreden.
+- **`blocked_external` op Controller.** Een open issue op Controller met het label `blocked_external`
+  wacht en wordt niet geparkeerd: de tick start er niets voor (ook geen spec-fase), geeft het niet
+  terug, verandert de status niet en telt het niet mee voor `reason_no_rule`. Gaat het label eraf, dan
+  gelden weer de gewone regels. Met een datum gaat dat vanzelf:
+  `lighthouse state label <nr> blocked_external --until <datum>` en daarna
+  `lighthouse forge issue status <nr> Controller` laat het issue de dag na die datum aan de beurt
+  komen. Een run die al liep toen het label erop kwam, wordt gewoon afgehandeld, met zijn merge en zijn
+  fix-pr-start. Heeft het issue dan ook een actieve voorganger, dan kan de tick het nog wel parkeren;
+  `blocked_issue` vervangt dan het label (één blokkadelabel per issue).
 - **Afmaken.** Slaagt de comment maar mislukt het label, dan eindigt tick met
   exitcode 1 en bewaart hij de vingerafdruk van de repo niet. De volgende tick ziet zijn eigen
   Geparkeerd als laatste beurt en zet het label alleen opnieuw (`hold`). Hij post nooit een
@@ -1828,6 +1875,32 @@ vervallen. Een issue is *uitvoerend* als zijn laatste Handoff een `next` heeft b
 - **Commentaarlezing voor To do.** Voor To do-items leest tick de comments alleen als de
   `updatedAt` van het item veranderde (`tick_state`-sleutel `todo`); de eerste tick na de
   uitrol leest elk open To do-item zonder blokkadelabel één keer.
+
+## Na afloop van de gebruiksweek
+
+Een mens kan een issue aan de controller geven met de keuze *na afloop week*: het staat op `Controller`,
+maar er start niets voor tot het weekvenster van Claude is gereset. Dat spaart de rest van het
+weekbudget voor interactief werk. Het werkt met een board en met `[forge] status = "labels"`.
+
+| Commando | Gevolg |
+|---|---|
+| `lighthouse state controller <nr> --after-week` | status `Controller`, start pas na de reset |
+| `lighthouse state controller <nr>` | status `Controller`, start zodra de remmen het toelaten; een eerdere keuze vervalt |
+| `lighthouse state controller <nr> --withdraw` | status `To do`; een eerdere keuze vervalt |
+
+- **Vastlegging.** De keuze is een marker-comment (`"kind":"after_week"`) met het resetmoment
+  `reset_at` uit de meting van `lighthouse usage` op de machine van het commando. De nieuwste marker van een auteur uit
+  `answer_permissions` telt; het commando weigert een token-login die daar niet in staat.
+- **Wachten.** Zolang het venster loopt, stelt decide elke start, hervatting en fix-pr van het issue uit
+  met `after week: waits for the reset of the week window at <moment>`, ook als alle remmen open zijn en ook in
+  `lighthouse run`. Een lopende run gaat door, en een pusher of merge ook: die draaien geen sessie. De regel
+  staat in `lighthouse runs` en in het blok *Queue* van `lighthouse serve`.
+- **Na de reset** telt het issue in de eerste tick mee als een gewoon `Controller`-issue, met de gewone
+  remmen en volgorde. Reset het venster eerder dan gemeten, dan eindigt het wachten ook eerder.
+- **Niet gemeten.** Kende het commando het resetmoment niet, dan neemt de tick zijn eigen meting. Is die er
+  ook niet, dan wacht het issue met `after week: reset of the week window not measured`.
+- **Met de hand op het board.** Wie het issue zelf op `To do` zet, laat de marker staan: terug op `Controller`
+  in dezelfde week wacht het nog steeds. `lighthouse state controller <nr>` haalt de keuze weg.
 
 ## Tegenspraken
 
@@ -2506,6 +2579,50 @@ op een machine die er niet zelf voor koos. Het risico staat in [workplace.md](wo
 permission_mode = "bypassPermissions"   # alleen waar je de grens rond de run vertrouwt
 ```
 
+## Volgorde van paden bij de merge
+
+Twee PR's kunnen elk een bestand met een volgnummer toevoegen, bijvoorbeeld een databasemigratie
+`0043_….sql`, in een andere bestandsnaam. Git ziet geen conflict, de checks van elke PR zijn groen
+(ze meten tegen een `main` zonder de andere), en na de tweede merge weigert `loadMigrations`
+(`internal/store/migrate.go`) de database te openen. Daarom mergt tick een PR die zo'n pad raakt
+alleen als zijn branch bijna alles heeft wat `main` daar sinds het splitspunt kreeg.
+
+De paden staan in `lighthouse.toml`:
+
+```toml
+[merge]
+ordered_paths = ["internal/store/migrations/"]
+```
+
+Elk item is een pad of map binnen de repo, relatief, zonder `..`. Zonder `[merge]` of met een lege
+lijst verandert er niets: geen meting en geen extra CI-run. Per open PR die kan mergen (open, geen
+draft, `MERGEABLE`, groen, in deze repo) meet tick bij de gather drie dingen met git, op de clone van
+de repo, in de volgorde van `withWidening`:
+
+- **Raakt hij het pad?** `git diff --name-only <splitspunt> <head> -- <paden>`. Zo niet, dan merget de
+  PR zoals altijd.
+- **Mist de branch iets?** `git diff --name-only <splitspunt> origin/<default> -- <paden>`: elk bestand
+  dat daar bijkwam, ontbreekt in de branch. Is er zo'n bestand, dan merget tick niet. De PR gaat naar
+  een fix-pr-run met `reason_pr_order` als oorzaak, met de bestanden van `main` als argument. De
+  fix-run werkt de branch bij (`git merge origin/<default>`) en nummert zo nodig opnieuw. Die run telt
+  niet mee voor de drie fix-pr-runs per PR: zijn trigger-sleutel eindigt op `:order`, en `fixPRRuns`
+  en `CountFixPRRounds` slaan die over. Een tweede order-run op dezelfde head geeft het issue terug met
+  dezelfde oorzaak.
+- **Eén per tick.** Raken twee PR's van één repo het pad en zijn ze in dezelfde tick groen, dan merget
+  alleen de eerste. De tweede blijft open en staat de tick erna achter op `main`, dus krijgt hij een
+  fix-run.
+
+De controle zit in `mergeReady`, vóór de keuze tussen de gewone merge en de merge door de
+workflow-pusher: ze geldt dus voor beide wegen, ook voor een merge nadat een mens ja zei op
+`workflow-merge` of `decisions-change`. Een geplande run (`scheduled_merge`) wacht op dezelfde manier
+zolang zijn PR achterstaat of niet meetbaar is, en valt anders terug op zijn `pr_timeout`.
+
+Kan tick de paden niet meten (een `fetch` van `origin/<default>` of van de branch mislukt, geen
+splitspunt, een `git diff` faalt, of een item van `ordered_paths` is geen relatief pad binnen de
+repo), dan merget hij die PR niet en schrijft hij `lighthouse: order <repo>: PR #<n>: COULD NOT
+CHECK [merge] ordered_paths: <reden>: no merge this tick` naar stderr. Er komt geen fix-run en geen
+vraag: de run blijft open en de volgende tick meet opnieuw.
+
 ## Vereisten per repo
 
 Het `lighthouse.toml` van elke repo in `repos` heeft:
@@ -2684,3 +2801,66 @@ dan noemt het issue de vijf langzaamste regels eruit. Zonder zo'n blok (geen pyt
 
 **Fouten.** Een fout bij één job (lezen van het log, schrijven van het issue) wordt verzameld en na de
 andere jobs gemeld; ze stopt de rest niet.
+
+## Scratchpads van Claude Code
+
+Claude Code legt de bestanden van een sessie standaard onder `/tmp/claude-<uid>`, en `/tmp` is op veel
+hosts tmpfs: RAM, en onder druk swap. Lighthouse wil ze op schijf, onder `~/.cache/lighthouse/scratch`
+(`scratch.Dir`; `$XDG_CACHE_HOME/lighthouse/scratch` als dat een absoluut pad is). Daarvoor is de
+variabele `CLAUDE_CODE_TMPDIR`; Claude Code legt `claude-<uid>` dan onder dat pad en maakt een
+ontbrekende map zelf aan.
+
+- **Een interactieve sessie** krijgt de variabele niet vanzelf: zet hem in `~/.claude/settings.json` onder
+  `env`, `{"env": {"CLAUDE_CODE_TMPDIR": "/home/<jij>/.cache/lighthouse/scratch"}}` (een absoluut pad,
+  geen `~`). Lighthouse schrijft dat bestand nooit zelf.
+- **Een controller-run op de lokale werkplek** (`workplace = "local"`) krijgt hem altijd.
+- **Een controller-run via kenn-forge** krijgt hem in de `env` van de drager als het profiel erom vraagt:
+
+  ```toml
+  [dispatch.profiles.infra]
+  scratch_tmpdir = true   # het target kent CLAUDE_CODE_TMPDIR in de drager
+  ```
+
+  Standaard staat het uit, want een target mag een drager met een onbekende sleutel in `env` weigeren, en
+  dan start geen enkele run op dat profiel. Zet het pas aan als het target de variabele aan `claude`
+  doorgeeft en de run op hetzelfde pad mag schrijven. Op een profiel met `node` is de sleutel een fout: een
+  run op een andere node krijgt de variabele niet. In een devcontainer waar `/tmp` op de overlay staat (dus
+  op schijf) voegt hij niets toe.
+
+Direct na het nemen van `tick.lock`, vóór `LoadDispatch`, doet de tick twee dingen die hem nooit laten
+falen (`scratchHousekeeping` in `internal/cli/tick_scratch.go`).
+
+- **Waarschuwing.** Staat de scratchpad-wortel van Claude Code op tmpfs, dan komt er één regel op
+  stderr: `lighthouse: scratchpads of Claude Code are on tmpfs (<wortel>): set CLAUDE_CODE_TMPDIR to
+  <scratch.Dir>; they are now in <wortel>/claude-<uid>`. De tick leest de variabele uit `env` in
+  `settings.json` van de Claude Code-configuratiemap (`$CLAUDE_CONFIG_DIR`, anders `~/.claude`; alleen
+  lezen), anders uit de omgeving, anders `/tmp`, en beoordeelt de wortel met `scratch.OnTmpfs` over
+  `/proc/self/mountinfo`. Kan hij het niet vaststellen, dan zwijgt hij.
+- **Opruimen.** Van een beëindigde sessie, interactief of een controller-run, verdwijnen de mappen onder
+  `scratch.Dir` als er 3 dagen niets in wijzigde (`scratch.Clean`). Een fout is één regel
+  `lighthouse: scratch:`. Blijft een oude sessie staan omdat niet vast te stellen is of ze loopt, dan zegt
+  `lighthouse: scratch: kept <n> old session(s): cannot tell whether they still run` dat. Verder is het stil.
+
+**Welke mappen bij een sessie horen.** Claude Code 2.1.358 maakt er per sessie een of twee onder `claude-<uid>`:
+`-<project>/<sessie-id>`, en meestal `s/<kort id>` met daarin de `scratchpad`. Het korte id is een hash van het
+sessie-id (`shortID` in `internal/scratch/session.go`; gemeten, niet gedocumenteerd door Claude Code). De
+opruimer neemt de sessie-id's uit de projectmappen en uit de transcripten (`projects/*/<sessie-id>.jsonl`)
+en zoekt daar de korte id's bij. Een kort id zonder bekende sessie blijft staan, dus een versie die anders
+hasht, leidt tot niet opruimen en nooit tot te veel opruimen. Een wijziging in één van de mappen telt voor
+de hele sessie.
+
+**Wanneer een sessie beëindigd is** (`scratch.ProcLiveness`, uit `/proc` en
+`~/.claude/sessions/<pid>.json`, waar Claude Code elke lopende sessie registreert):
+
+| Uitkomst | Wanneer | Gevolg |
+|---|---|---|
+| loopt | een proces is geregistreerd met het sessie-id, noemt het op de opdrachtregel, of heeft een bestand of zijn werkmap in een van de mappen; ook als daar iets gemount is | blijft staan, hoe oud ook |
+| onbekend | niet lopend, maar er draait een Claude Code-proces waarvan de sessie niet vast te stellen is (ook een niet geregistreerd proces, zoals in een container, dat in hetzelfde project na een `/clear` deze sessie kan draaien), of `/proc` is niet leesbaar | blijft staan |
+| beëindigd | geen van beide | weg na 3 dagen zonder wijziging |
+
+Symlinks worden niet gevolgd of verwijderd, niets buiten `scratch.Dir` wordt geraakt, en andere mappen van
+Claude Code (zoals `cc-socks` en `bundled-skills`) blijven ongemoeid. Wat al in `/tmp/claude-<uid>` staat,
+ruimt lighthouse niet op; dat verdwijnt bij een reboot. Een run op een andere node wordt niet opgeruimd.
+
+De tick ziet alleen de processen van zijn eigen pid-namespace. Deel `scratch.Dir` daarom niet met een
+container waarin een eigen tick draait.

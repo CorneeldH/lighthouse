@@ -4,6 +4,7 @@
 package testpath
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -44,4 +45,28 @@ func RealTempDir(t testing.TB) string {
 		t.Fatal(err)
 	}
 	return dir
+}
+
+// RunWithTempCache runs m with XDG_CACHE_HOME in a temporary directory and returns its exit code,
+// so a test that launches a run never makes the scratchpad directory in the real home.
+func RunWithTempCache(m *testing.M) int {
+	dir, err := os.MkdirTemp("", "cache-home-")
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "testpath:", err)
+		return 1
+	}
+	defer func() { _ = os.RemoveAll(dir) }()
+	if err := os.Setenv(cacheEnv, dir); err != nil {
+		fmt.Fprintln(os.Stderr, "testpath:", err)
+		return 1
+	}
+	return m.Run()
+}
+
+const cacheEnv = "XDG_CACHE_HOME"
+
+// IsolateCache points XDG_CACHE_HOME at a temporary directory for the test.
+func IsolateCache(t *testing.T) {
+	t.Helper()
+	t.Setenv(cacheEnv, t.TempDir())
 }

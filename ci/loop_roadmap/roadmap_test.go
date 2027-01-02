@@ -77,17 +77,17 @@ func TestPRProblems(t *testing.T) {
 		want    []string
 	}{
 		{"closing a planned item without update", Chain{Chips: []chip{chipOf("b", "planned", ip(7))}}, map[int]bool{7: true}, mapSet,
-			[]string{"b: still planned, but this PR closes #7; set status works and drop issue " + hint}},
+			[]string{"b: still planned, but this PR delivers #7; set status works and drop issue " + hint}},
 		{"closing without touching the map", Chain{Chips: []chip{chipOf("b", "works", nil)}}, map[int]bool{7: true}, map[string]bool{"ci/x.py": true},
-			[]string{"#7: this PR closes a loop issue but leaves docs/site/data/loop.json untouched " + hint}},
+			[]string{"#7: this PR delivers a loop issue but leaves docs/site/data/loop.json untouched " + hint}},
 		{"only the issue left planned is flagged", Chain{Chips: []chip{chipOf("a", "works", nil), chipOf("b", "planned", ip(8))}},
 			map[int]bool{7: true, 8: true}, mapSet,
-			[]string{"b: still planned, but this PR closes #8; set status works and drop issue " + hint}},
+			[]string{"b: still planned, but this PR delivers #8; set status works and drop issue " + hint}},
 		{"new step added as works is clean", Chain{Chips: []chip{chipOf("new", "works", nil)}}, map[int]bool{7: true}, mapSet, nil},
 		{"closing nothing is clean", Chain{Chips: []chip{chipOf("b", "planned", ip(7))}}, map[int]bool{}, map[string]bool{}, nil},
 		{"planned item still flagged and untouched map lists nothing twice",
 			Chain{Chips: []chip{chipOf("b", "planned", ip(7))}}, map[int]bool{7: true}, map[string]bool{"x": true},
-			[]string{"b: still planned, but this PR closes #7; set status works and drop issue " + hint}},
+			[]string{"b: still planned, but this PR delivers #7; set status works and drop issue " + hint}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -95,5 +95,27 @@ func TestPRProblems(t *testing.T) {
 				t.Errorf("PRProblems = %q, want %q", got, tt.want)
 			}
 		})
+	}
+}
+
+func TestCoversAllACs(t *testing.T) {
+	const head = "### Evidence #7\n\n| AC | Command | Result |\n|---|---|---|\n"
+	three := "### Acceptatiecriteria\n\n- [ ] a\n- [ ] b\n- [ ] c\n"
+	row := func(n string) string { return "| " + n + ". x | `true` | ok |\n" }
+	tests := []struct {
+		name, pr, issue string
+		want            bool
+	}{
+		{"all numbers", head + row("1") + row("2") + row("3"), three, true},
+		{"skipped number is not covered", head + row("1") + row("3") + row("4"), three, false},
+		{"partial", head + row("1"), three, false},
+		{"empty table, criteria unknown", head, "no criteria here", false},
+		{"valid table, criteria unknown", head + row("1"), "no criteria here", true},
+		{"no block", "Refs #7 — reden genoeg", three, false},
+	}
+	for _, tt := range tests {
+		if got := CoversAllACs(tt.pr, tt.issue, 7); got != tt.want {
+			t.Errorf("%s: got %v, want %v", tt.name, got, tt.want)
+		}
 	}
 }

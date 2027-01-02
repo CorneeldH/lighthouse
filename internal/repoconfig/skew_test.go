@@ -3,6 +3,7 @@ package repoconfig
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/CorneeldH/lighthouse/internal/config"
@@ -74,5 +75,47 @@ func TestStrictReadersNameTheVersionSkew(t *testing.T) {
 				t.Errorf("error %q, want exactly %q", got, want)
 			}
 		})
+	}
+}
+
+const unknownJobBody = "[forge]\nrepo = \"o/r\"\n[[schedule]]\nname = \"new\"\njob = \"job-from-the-future\"\ncron = \"0 1 * * *\"\n[[schedule]]\nname = \"old\"\njob = \"reflect\"\ncron = \"0 2 * * *\"\n"
+
+// Classification: config. Fails if a job this binary does not know, in a repo newer than the
+// binary, makes Load fail again (every lighthouse call of an older binary, such as
+// `lighthouse forge issue view`, then exits 2), or if the other schedules are dropped.
+func TestUnknownScheduleJobInNewerRepoLoads(t *testing.T) {
+	setBinary(t, "v0.41.2")
+	dir := write(t, unknownJobBody)
+	writeManifest(t, dir, "v0.43.0")
+	r, err := Load(dir)
+	if err != nil {
+		t.Fatalf("Load err = %v, want nil: the binary is older than the repo", err)
+	}
+	if len(r.Schedules) != 2 || r.Schedules[0].Job != "job-from-the-future" || r.Schedules[1].Job != "reflect" {
+		t.Errorf("schedules = %+v, want both blocks kept", r.Schedules)
+	}
+	if IsKnownScheduleJob("job-from-the-future") || !IsKnownScheduleJob("reflect") {
+		t.Error("IsKnownScheduleJob wrong")
+	}
+}
+
+// Fails if a typo is accepted when the binary is not older than the repo (equal, repo older, or
+// no manifest), or if an empty job is accepted in a newer repo.
+func TestUnknownScheduleJobStaysLoudWithoutSkew(t *testing.T) {
+	for _, repo := range []string{"v0.41.2", "v0.40.0", ""} {
+		setBinary(t, "v0.41.2")
+		dir := write(t, unknownJobBody)
+		if repo != "" {
+			writeManifest(t, dir, repo)
+		}
+		if _, err := Load(dir); err == nil || !strings.Contains(err.Error(), `job "job-from-the-future" is not one of`) {
+			t.Errorf("repo %q: err = %v, want is not one of", repo, err)
+		}
+	}
+	setBinary(t, "v0.41.2")
+	dir := write(t, "[forge]\nrepo = \"o/r\"\n[[schedule]]\nname = \"a\"\ncron = \"0 1 * * *\"\n")
+	writeManifest(t, dir, "v0.43.0")
+	if _, err := Load(dir); err == nil || !strings.Contains(err.Error(), `job "" is not one of`) {
+		t.Errorf("empty job in newer repo: err = %v", err)
 	}
 }

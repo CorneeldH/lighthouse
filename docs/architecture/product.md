@@ -27,6 +27,8 @@ paths:
     summary: Makes a dev build after a merge to main that adds a releasable changelog fragment.
   - path: .github/workflows/windows-measure.yml
     summary: "The Windows gate on every PR: hooks, platform tests and e2e on native Windows in Git Bash."
+  - path: .github/workflows/guide-init.yml
+    summary: "Runs the init steps of the agent install guide with an ignored `.claude/`, on Linux and in Git Bash on Windows."
   - path: .github/workflows/macos.yml
     summary: "The macOS tests a release waits for, and a warning after a merge to `main`."
   - path: .github/workflows/pages.yml
@@ -59,6 +61,7 @@ paths:
 | [.github/workflows/prerelease.yml](../../.github/workflows/prerelease.yml) | Builds a prerelease for a test or release candidate tag. |
 | [.github/workflows/dev-build.yml](../../.github/workflows/dev-build.yml) | Makes a dev build after a merge to main that adds a releasable changelog fragment. |
 | [.github/workflows/windows-measure.yml](../../.github/workflows/windows-measure.yml) | The Windows gate on every PR: hooks, platform tests and e2e on native Windows in Git Bash. |
+| [.github/workflows/guide-init.yml](../../.github/workflows/guide-init.yml) | Runs the init steps of the agent install guide with an ignored `.claude/`, on Linux and in Git Bash on Windows. |
 | [.github/workflows/macos.yml](../../.github/workflows/macos.yml) | The macOS tests a release waits for, and a warning after a merge to `main`. |
 | [.github/workflows/pages.yml](../../.github/workflows/pages.yml) | Publishes the website. |
 | [.github/workflows/cla.yml](../../.github/workflows/cla.yml) | Runs the CLA gate on every pull request. |
@@ -85,14 +88,14 @@ direction IDs a spec or plan cites, and the CLA gate on contributions.
 - **The command line.** `cmd/lighthouse/main.go` calls `internal/cli`, whose `root.go` adds every subcommand; to find where a command works, open its file in `internal/cli` and follow the call.
 - **Retired directories.** `internal/cli/architecture.go` passes `[paths] retired` to `architecture check`, which reports every tracked file under such a directory in any repo, with or without `go.mod` ([levende-docs.md](../levende-docs.md)).
 - **Evidence publish.** `internal/cli/evidence.go`: `lighthouse evidence publish <png> --issue <nr> --command <cell>` prints a UI Evidence screenshot link ([ui-evidence.md](../ui-evidence.md)).
+- **Scratchpad housekeeping of the tick (#1255).** `internal/cli/tick_scratch.go` warns when the scratchpads of Claude Code are on tmpfs and removes dead ones after 3 days; the logic is in `internal/scratch` (dispatcher area), see *Scratchpads van Claude Code* in [tick.md](../tick.md#scratchpads-van-claude-code).
 - **The three clocks (#852).** `lighthouse trajectory <issue>` (`internal/cli/trajectory.go`) prints the eight clocks of an issue under a `Clocks` heading, and as `clocks` in `--json`, and stores them in `trajectory_clocks`. The triage estimate of an issue (#1227) is not one of these clocks: it lives in its own table `triage_estimates` (see *Triage estimate* in [dispatcher.md](dispatcher.md)). `lighthouse telemetry clocks collect` (`internal/cli/telemetry_clocks_collect.go`) does the same for every trajectory of the repo: it writes to `lighthouse.db`, prints one summary line, and a forge error on one issue skips that issue only (a line on stderr).
-- **Work file and docs subcommands.** `internal/cli/postartefact.go` adds `post-artefact fetch`
-  (restores a spec or plan work file from the chain on the issue, trusted authors only) and `internal/cli/architecture.go`
+- **Work file and docs subcommands.** `internal/cli/postartefact.go` adds `post-artefact fetch` (restores a spec or plan work file from the chain on the issue, trusted authors only) and `internal/cli/architecture.go`
   adds `architecture affected [--commit] [--except]` (areas a diff touches; exits 1 while one has no doc change) and
   `architecture closes` (factory.md). `internal/cli/map.go` adds `map check` (catalog and views against the code; exit 1,
   or 3 for `COULD NOT CHECK`) and `map generate` (missing items, never a human's text; [meta.md](meta.md)).
   `handle-return <nr> [--note]` (`internal/cli/handlereturn.go`) posts a `🤖 Afgehandeld` under the
-  last `🤖 Teruggegeven`, for a trusted token login only. `compare-reviewers` is `Hidden: true`. `lighthouse tick` builds the judge of the `question` decision point from `[dispatch.question_judge]` (`internal/cli/question_judge.go`), and the judge of `adopt` in `internal/cli/adopt_judge.go` (`[dispatch.judges.adopt]`, else `question_judge`); the judge of `permission` comes from the same table (`internal/cli/permission_judge.go`) and reads the prompt's tool and path in the run's resolved worktree; `lighthouse run` never calls it ([dispatcher.md](dispatcher.md#decision-points)).
+  last `🤖 Teruggegeven`, for a trusted token login only. `state controller <nr> [--after-week|--withdraw]` (`internal/cli/statecontroller.go`) hands an issue to the controller, now or after the usage week, or takes it back ([dispatcher.md](dispatcher.md)). `compare-reviewers` is `Hidden: true`. `lighthouse tick` builds the judge of the `question` decision point from `[dispatch.question_judge]` (`internal/cli/question_judge.go`), and the judge of `adopt` in `internal/cli/adopt_judge.go` (`[dispatch.judges.adopt]`, else `question_judge`); the judge of `permission` comes from the same table (`internal/cli/permission_judge.go`) and reads the prompt's tool and path in the run's resolved worktree; `lighthouse run` never calls it ([dispatcher.md](dispatcher.md#decision-points)).
   With `forge.status = "labels"`, `internal/cli/forges.go` opens the forge without a board; `forge issue status`, `triage`, `serve` and `tick` keep the status in a label ([dispatcher.md](dispatcher.md)). `tick` also reads the failed jobs of an open red PR (`internal/cli/ci_rerun_jobs.go`, `withFailedJobs`) when the decider of `ci-rerun` is not the default rule, so the decision point has a job to name ([dispatcher.md](dispatcher.md)).
 - **CLI first (tenet H).** Every API operation of `serve` has a CLI command that calls the same Go
   function and prints the same JSON, read fresh with no running `serve`: `inbox`, `questions`, `returned`, `priorities`, `contradictions` (`internal/cli/contradictions.go`: open issues that contradict themselves, with the command that repairs each; read-only, [dispatcher.md](dispatcher.md))
@@ -106,15 +109,13 @@ direction IDs a spec or plan cites, and the CLA gate on contributions.
   `--channel release|dev` stores it in `~/.config/lighthouse/channel`: `release` reads `/releases/latest`,
   `dev` the highest semver of the release list (drafts skipped). The new binary then runs hidden
   `self-update --check-repos`: a `repo <dir> does not load: <error>` line per failing `[dispatch] repos` entry (exit 0).
-- **Releases.** The release workflows tag and publish; a hand-set tag is not the way (see
-  `docs/releasing.md`). `ci/changelog` (meta) assembles the notes from `changelog.d/`.
+- **Releases.** The release workflows tag and publish; a hand-set tag is not the way (see `docs/releasing.md`). `ci/changelog` (meta) assembles the notes from `changelog.d/`.
 - **The website.** `docs/site/` is a static site (HTML, CSS, ES modules; no build step, framework or external library), published as it is by `pages.yml`. One component, `docs/site/map.js`,
   draws the maps from hand-written JSON in `docs/site/data/`. The node tests
   (`node --test "docs/site/test/*.test.mjs"`) compare that JSON with `pack/`, `hooks.json`,
   `config.py`, `build.yml` and `internal/initcmd/testdata/places.golden`, so a map cannot go stale
   silently; run them after touching `docs/site/`. `tools/servedir` serves it locally.
-- **The install page.** `docs/site/install.html` leads with a block per platform that downloads
-  the binary and `SHA256SUMS` from `releases/latest/download/`, verifies the checksum and only
+- **The install page.** `docs/site/install.html` leads with a block per platform that downloads the binary and `SHA256SUMS` from `releases/latest/download/`, verifies the checksum and only
   then moves the binary to `~/.local/bin`. `docs/site/platform.js` picks the platform;
   `docs/site/download.js` opens that block and fills the release label.
 - **Direction.** `internal/direction` checks the strategy, the tenets and one area file per area

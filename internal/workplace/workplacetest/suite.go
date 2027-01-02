@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/CorneeldH/lighthouse/internal/runs"
+	"github.com/CorneeldH/lighthouse/internal/testpath"
 	"github.com/CorneeldH/lighthouse/internal/workplace"
 )
 
@@ -58,7 +59,10 @@ var Cases = []Case{
 // Run runs every case as a subtest, each with a fresh fixture.
 func Run(t *testing.T, newFixture func(t *testing.T) Fixture) {
 	for _, c := range Cases {
-		t.Run(c.Name, func(t *testing.T) { c.Run(t, newFixture(t)) })
+		t.Run(c.Name, func(t *testing.T) {
+			testpath.IsolateCache(t)
+			c.Run(t, newFixture(t))
+		})
 	}
 }
 

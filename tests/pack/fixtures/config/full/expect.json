@@ -742,5 +742,13 @@
   "rc": 0,
   "stdout": "true\n",
   "stderr": ""
+ },
+ {
+  "args": [
+   "merge.ordered_paths"
+  ],
+  "rc": 0,
+  "stdout": "db/migrations\ndb/seeds\n",
+  "stderr": ""
  }
 ]

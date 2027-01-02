@@ -8,11 +8,12 @@
 // with the label that belongs on the map as a planned item, is carried by the scheduled job
 // `map-planned` (it adds the item, or asks a question); this command no longer flags it.
 //
-// `go run ./ci/loop_roadmap --pr <n>` (PR mode) checks that a PR closing a `loop` issue also
+// `go run ./ci/loop_roadmap --pr <n>` (PR mode) checks that a PR delivering a `loop` issue (`Closes`, or
+// `Refs #n` with an `### Evidence #n` table that covers every criterion) also
 // updates the map: no closed issue is still planned on it, and the map file is touched. A PR that
 // touches the map or a Go file of this command also gets the main mode check, so a planned item
 // naming a wrong or closed issue, or a broken command, is red in the PR and not only later on
-// `main` (the anti-goal of the spec). That takes precedence over "a PR that closes no loop issue
+// `main` (the anti-goal of the spec). That takes precedence over "a PR that delivers no loop issue
 // is green without further check", which is about the closing-issue check only.
 //
 // Both read GitHub through `gh`, the repository from GITHUB_REPOSITORY (default
@@ -29,6 +30,7 @@ package main
 import (
 	"flag"
 	"fmt"
+	"github.com/CorneeldH/lighthouse/internal/prbody"
 	"io"
 	"os"
 	"path/filepath"
@@ -106,12 +108,24 @@ func check(prMode bool, pr int, repo, root string, gh ghClient) (found []string,
 		}
 		return Problems(chain, issues), fmt.Sprintf("loop roadmap: %d open %s issues, planned items all open", len(issues), label), nil
 	}
+	return checkPR(chain, pr, repo, gh)
+}
+
+// checkPR is the PR mode of check: what a PR delivering `loop` issues leaves undone on the map.
+func checkPR(chain Chain, pr int, repo string, gh ghClient) (found []string, ok string, err error) {
 	closed, err := gh.ClosedLoopIssues(repo, pr)
 	if err != nil {
 		return nil, "", err
 	}
 	touched, err := gh.TouchedFiles(repo, pr)
 	if err != nil {
+		return nil, "", err
+	}
+	body, err := gh.PRBody(repo, pr)
+	if err != nil {
+		return nil, "", err
+	}
+	if err := addRefsDelivered(closed, body, repo, gh); err != nil {
 		return nil, "", err
 	}
 	if len(closed) > 0 {
@@ -128,9 +142,28 @@ func check(prMode bool, pr int, repo, root string, gh ghClient) (found []string,
 		}
 		found = append(found, Problems(chain, open)...)
 	}
-	ok = fmt.Sprintf("loop roadmap: PR #%d closes %d loop issues, map in step", pr, len(closed))
+	ok = fmt.Sprintf("loop roadmap: PR #%d delivers %d loop issues, map in step", pr, len(closed))
 	if len(closed) == 0 {
-		ok = fmt.Sprintf("loop roadmap: PR #%d closes no loop issue", pr)
+		ok = fmt.Sprintf("loop roadmap: PR #%d delivers no loop issue", pr)
 	}
 	return found, ok, nil
+}
+
+// addRefsDelivered adds to closed the open `loop` issues that body names with `Refs #n`: a
+// controller run writes that form, the merge does not close the issue, but the PR delivers it
+// when its Evidence table covers every criterion.
+func addRefsDelivered(closed map[int]bool, body, repo string, gh ghClient) error {
+	for _, nr := range prbody.RefsTargets(body) {
+		if closed[nr] || !prbody.HasEvidenceBlock(body, nr) {
+			continue
+		}
+		issueBody, isLoop, err := gh.LoopIssue(repo, nr)
+		if err != nil {
+			return err
+		}
+		if isLoop && CoversAllACs(body, issueBody, nr) {
+			closed[nr] = true
+		}
+	}
+	return nil
 }

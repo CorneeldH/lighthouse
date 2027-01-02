@@ -14,6 +14,8 @@ const (
 	mergeQuestionURL = "https://github.com/o/r/issues/7#issuecomment-80"
 	mergeNoReason    = "de workflow mag geen secrets lezen"
 	mergeNoAnswer    = "nee, " + mergeNoReason
+	mergeYesAnswer   = "ja"
+	mergeFixKey      = "fixpr:12:abc123"
 )
 
 // mergeQuestionBody is the merge pusher's 🤖 Vraag on workflow-merge for PR #12 on abc123, with
@@ -274,5 +276,27 @@ func TestMergeQuestionIgnoresTokenAnswer(t *testing.T) {
 		CreatedAt: onDay(11, 40).Format(time.RFC3339), Body: mergeNoAnswer})
 	if a := only(t, Decide(in)); a.Kind != KindStart || a.TriggerKey != "fixpr:12:abc123" {
 		t.Errorf("got %+v, want the fix-pr start of the human no", a)
+	}
+}
+
+// sameSecond moves the Question of mergeQuestionInput to the second its asking row started in.
+func sameSecond(in *Input) {
+	in.Repos[0].History[1].StartedAt = onDay(11, 10)
+}
+
+// A yes or a no to the merge Question finds the asking row also when the row started in the same
+// second as the Question (the Question is posted in the second the pusher closes on it, and a
+// start second can equal a comment second). Red when askingRow demands StartedAt before the
+// Question for the merge Question: the answer then gives the issue back (reason_answer_no_object).
+func TestMergeAnswerSameSecondAsRow(t *testing.T) {
+	yes := mergeQuestionInput(t, mergeYesAnswer)
+	sameSecond(&yes)
+	if a := only(t, Decide(yes)); a.Kind != KindPush || !a.Approved || a.TriggerKey != decisionKey12 {
+		t.Errorf("yes = %+v, want the approved merge pusher of PR 12", a)
+	}
+	no := mergeQuestionInput(t, mergeNoAnswer)
+	sameSecond(&no)
+	if a := only(t, Decide(no)); a.Kind != KindStart || a.TriggerKey != mergeFixKey {
+		t.Errorf("no = %+v, want the fix-pr start of PR 12", a)
 	}
 }
