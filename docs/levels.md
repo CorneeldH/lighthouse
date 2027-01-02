@@ -53,6 +53,7 @@ The stands come from the `levels.toml` file of each package under `pack/`.
 | Skill `refresh-expo-lockfiles` (expo pack) | on | on | on | The one component of the expo pack; no level switches it. | A stale Expo lockfile. |
 | Skill `map-planned` | off | on | on | Places planned issues on their map; part of issue management. | Planned issues that are on no map. |
 | Skill `architecture-scan` | off | on | on | Proposes deepening candidates; the scheduled job of the same name runs it. | Shallow modules that nobody proposes to deepen. |
+| Skill `issue-contradictions` | off | on | on | Reports open issues that contradict each other; the scheduled job of the same name runs it. | Open issues that contradict each other, a missing relation or a duplicate that no fixed rule can see. |
 | Skill `reflect` | off | on | on | Proposes skill candidates and lessons from recurring review findings; the scheduled job of the same name runs it. | A review finding that returns trajectory after trajectory without a test, hook, instruction or doc line that stops it. |
 | Skill `gsd-map-codebase` (with its agent `gsd-codebase-mapper`) | off | on | on | Writes the codebase map; the scheduled job `map-refresh` runs it. It needs the npm package `get-shit-done-cc`. | A codebase map that goes stale while the code moves. |
 | Skill `security-sweep` | off | on | on | Audits the standing state of the repo and the lighthouse host; started by hand. | A standing weakness in the repo or the host that nobody looks for. |
