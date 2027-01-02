@@ -248,6 +248,8 @@
                 "internal/commitgate/pr.go",
                 "internal/commitgate/pre.go",
                 "internal/direction/direction.go",
+                "internal/direction/read.go",
+                "internal/direction/readgit.go",
                 "internal/hooks/hooks.go",
                 "internal/hooks/maincommitgate.go",
                 "internal/hooks/worktreecheck.go",
