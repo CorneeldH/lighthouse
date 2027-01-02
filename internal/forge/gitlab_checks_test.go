@@ -209,10 +209,13 @@ func TestGitLabChangedPathsRenameGivesNewPathOnly(t *testing.T) {
 // CompletedAt is the finished_at of a job; a running job has none.
 func TestGitLabChecksCompletedAt(t *testing.T) {
 	srv, g := glClient(t)
-	srv.AddMR(map[string]any{"iid": 3, "state": "opened"})
+	srv.AddMR(jsonObjects(t, `[{"iid": 3, "state": "opened"}]`)[0])
 	srv.AddMRPipeline(3, 41)
-	srv.AddJob(41, map[string]any{"id": 1, "name": "done", "status": "failed", "finished_at": "2027-01-01T10:00:00.5Z"})
-	srv.AddJob(41, map[string]any{"id": 2, "name": "busy", "status": "running", "finished_at": nil})
+	for _, job := range jsonObjects(t, `[
+		{"id": 1, "name": "done", "status": "failed", "finished_at": "2027-01-01T10:00:00.5Z"},
+		{"id": 2, "name": "busy", "status": "running", "finished_at": null}]`) {
+		srv.AddJob(41, job)
+	}
 	got, err := g.Checks(context.Background(), 3)
 	if err != nil || len(got) != 2 {
 		t.Fatalf("Checks = %+v, %v", got, err)

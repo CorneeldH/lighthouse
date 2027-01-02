@@ -29,29 +29,33 @@ func withFailedJobs(ctx context.Context, f forge.Forge, repo repoconfig.Repo, in
 	for i := range in.Snapshot.Items {
 		prs := in.Snapshot.Items[i].PRs
 		for j := range prs {
-			if !dispatch.RerunCandidate(prs[j], repo.DefaultBranch) {
-				continue
-			}
-			checks, err := f.Checks(ctx, prs[j].Number)
-			if err != nil {
-				_, _ = fmt.Fprintf(report, "lighthouse: ci-rerun %s: PR #%d: %v: no rerun question this tick\n",
-					repo.Slug, prs[j].Number, err)
-				continue
-			}
-			failed := failedJobChecks(checks)
-			for _, c := range failed {
-				if c.CompletedAt.After(prs[j].RedAt) {
-					prs[j].RedAt = c.CompletedAt
-				}
-			}
-			prs[j].FailedJobs = failedJobNames(failed)
-			if kind == decision.KindAgent {
-				prs[j].FailedJobLogs = failedJobLogs(ctx, f, failed, func(name string, err error) {
-					_, _ = fmt.Fprintf(report, "lighthouse: ci-rerun %s: PR #%d: job %q: %v: judged without its log\n",
-						repo.Slug, prs[j].Number, name, err)
+			if dispatch.RerunCandidate(prs[j], repo.DefaultBranch) {
+				readFailedJobs(ctx, f, &prs[j], kind, func(format string, args ...any) {
+					_, _ = fmt.Fprintf(report, "lighthouse: ci-rerun %s: PR #%d: %s\n", repo.Slug, prs[j].Number, fmt.Sprintf(format, args...))
 				})
 			}
 		}
+	}
+}
+
+// readFailedJobs is withFailedJobs for the one rerun candidate pr; each fault is a call of report.
+func readFailedJobs(ctx context.Context, f forge.Forge, pr *forge.PR, kind decision.DeciderKind, report func(format string, args ...any)) {
+	checks, err := f.Checks(ctx, pr.Number)
+	if err != nil {
+		report("%v: no rerun question this tick", err)
+		return
+	}
+	failed := failedJobChecks(checks)
+	for _, c := range failed {
+		if c.CompletedAt.After(pr.RedAt) {
+			pr.RedAt = c.CompletedAt
+		}
+	}
+	pr.FailedJobs = failedJobNames(failed)
+	if kind == decision.KindAgent {
+		pr.FailedJobLogs = failedJobLogs(ctx, f, failed, func(name string, err error) {
+			report("job %q: %v: judged without its log", name, err)
+		})
 	}
 }
 
