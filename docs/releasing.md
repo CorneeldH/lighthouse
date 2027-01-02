@@ -153,8 +153,9 @@ follows with #1307; until then the fragment is `fixed`. Only the latest release 
    Actions, so run `[test_gate] command` from `lighthouse.toml`, `lighthouse imports check` and
    `govulncheck ./...` locally before the merge, and say so in the PR.
 5. **Merge.** Merge the PR from the private fork into `main` with a `fixed` fragment (see
-   [Changelog fragments](#changelog-fragments)). Check first with
-   `gh api repos/{owner}/{repo}/rulesets` that the rules of `main` allow that merge.
+   [Changelog fragments](#changelog-fragments)). The required checks never come on that PR, because
+   the fork runs no Actions. If GitHub refuses the merge for that reason, follow
+   [In an emergency](#in-an-emergency).
    Word the fragment and the PR without disclosing the vulnerability until the advisory is
    published. A fix that is not urgent skips steps 6 and 7: it goes out with the next daily
    release, the advisory stays a draft until then, and you continue at step 8 after that release.
@@ -241,8 +242,44 @@ The release PR is squash-merged, so the tip of the release branch is the commit
 that `go install` of the tag serves the UI. The tag points at that second commit (C2), which no
 branch ever gets. The workflow pushes the tag together with the unchanged tip of the branch in one
 atomic push: if the branch moved in the meantime, nothing lands. A refused push is retried, three
-times at most. The only direct pushes of the bot are the tags and the sync to `main`; if `main`
-gets a ruleset, give the bot a bypass for the sync.
+times at most. The only direct pushes of the bots are the tags and the sync to `main`. The sync
+pushes as the App `paia-bot`, which may go around [the ruleset of main](#the-ruleset-of-main).
+
+## The ruleset of main
+
+GitHub itself refuses a change to `main` that does not come from a squash-merged PR with green
+checks, and it refuses a force-push and the removal of `main`. The ruleset is
+[`.github/rulesets/main.json`](../.github/rulesets/main.json), in the form of the GitHub API.
+
+- **Required checks.** `ci-ok` (one job that judges every job of `ci.yml`, with a secret scan of every
+  commit of the PR), `cla` and `dependency-review`. No review is required, and the branch does not
+  have to be up to date with `main`.
+- **Who may go around it.** Only the App `paia-bot`, for the sync of `CHANGELOG.md`. So every
+  workflow that holds the key of that App can push to `main` too. The maintainer is not on the list,
+  because the controller and its agents work with the same account.
+- **What it does not stop.** It stops accidents. Whoever holds an admin token can switch it off, and
+  that includes an agent with the token of the maintainer. A token without admin rights for runs is #1367.
+
+`go run ./ci/ruleset check` compares GitHub with the file: one line per difference. The workflow
+`ruleset-check.yml` runs it every Monday and by hand, and is red when the ruleset is off, gone or
+changed, or when it could not read it (`COULD NOT CHECK`). That run does not see the bypass list,
+which GitHub shows only to an admin, and its log says so. A `check` with an admin token does compare it.
+
+`go run ./ci/ruleset apply` makes the ruleset on GitHub equal to the file and reads it back. Only the
+maintainer runs it, with an admin token, from an up-to-date `main`; no workflow has that right.
+
+**Changing a required check.** When a PR renames a required check, change the file in that PR, and
+run `apply` from that branch right before the merge. Without that, the PR waits for a check that
+never comes. Other open PRs then need an update with `main`.
+
+### In an emergency
+
+1. Switch the ruleset off in *Settings → Rules*.
+2. Do what is needed.
+3. Run `go run ./ci/ruleset apply`, which switches it on again.
+4. Run `go run ./ci/ruleset check`. It must say `matches`.
+
+If you forget step 3, `ruleset-check.yml` turns red within a week.
 
 ## Recovering a step
 
@@ -259,7 +296,9 @@ gets a ruleset, give the bot a bypass for the sync.
   `CHANGELOG.md` section for the tag, and for a non-prerelease tag it fails without one.
 - **The sync to `main` failed.** The tag stays. Run the `release` workflow again with the branch:
   the tag exists, so it makes no new one and only the sync runs. A `main` that is already up to
-  date stays as it is.
+  date stays as it is. The train also tries again every hour, and each attempt first runs the macOS
+  tests and the UI build, so do not leave it failing. If the ruleset refuses the push, run
+  `go run ./ci/ruleset check` with an admin token and look at the bypass list.
 - **The `web` check of `build` fails on a tag that is already pushed** (its `dist` is missing or does
   not match `web/`): fix the cause, then release a new patch version. Never move or re-set the
   tag, also not when `build` later runs again and its output differs, for instance because of a
