@@ -550,3 +550,88 @@ func TestWriteCarrier_MakesPrivateScratchDir(t *testing.T) {
 		t.Fatalf("scratch dir: %v, %v; want mode 0700", fi, err)
 	}
 }
+
+const testTraceparent = "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01"
+
+var testSettings = testpath.Abs("abs", "s.json")
+
+func TestNewCarrierOtelAbsent(t *testing.T) {
+	c, err := NewCarrier(baseSpec(), testState, "", testNow)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, a := range c.Args {
+		if a == "--settings" {
+			t.Errorf("args hold --settings without a SettingsFile: %q", c.Args)
+		}
+	}
+	if _, ok := c.Env["TRACEPARENT"]; ok {
+		t.Errorf("env holds TRACEPARENT without a Traceparent: %v", c.Env)
+	}
+}
+
+func TestNewCarrierOtelSettingsAndTraceparent(t *testing.T) {
+	l := baseSpec()
+	l.SettingsFile, l.Traceparent = testSettings, testTraceparent
+	c, err := NewCarrier(l, testState, "", testNow)
+	if err != nil {
+		t.Fatal(err)
+	}
+	settings, instr := -1, -1
+	for i, a := range c.Args {
+		switch a {
+		case "--settings":
+			settings = i
+		case "--append-system-prompt-file":
+			instr = i
+		}
+	}
+	if settings < 0 || settings+1 >= len(c.Args) || c.Args[settings+1] != testSettings {
+		t.Fatalf("args lack --settings %s: %q", testSettings, c.Args)
+	}
+	if instr < 0 || settings > instr {
+		t.Errorf("--settings (%d) must come before --append-system-prompt-file (%d)", settings, instr)
+	}
+	if c.Env["TRACEPARENT"] != testTraceparent {
+		t.Errorf("env TRACEPARENT = %q, want %q", c.Env["TRACEPARENT"], testTraceparent)
+	}
+	if c.Version != CarrierVersion {
+		t.Errorf("version = %d, want %d", c.Version, CarrierVersion)
+	}
+}
+
+func TestNewCarrierOtelRejectsBadInput(t *testing.T) {
+	cases := map[string]func(*LaunchSpec){
+		"relative settings":   func(l *LaunchSpec) { l.SettingsFile = "s.json" },
+		"bad traceparent":     func(l *LaunchSpec) { l.Traceparent = "x" },
+		"uppercase trace id":  func(l *LaunchSpec) { l.Traceparent = strings.ToUpper(testTraceparent) },
+		"unsupported flags":   func(l *LaunchSpec) { l.Traceparent = testTraceparent[:len(testTraceparent)-2] + "02" },
+		"trailing characters": func(l *LaunchSpec) { l.Traceparent = testTraceparent + "\n" },
+	}
+	for name, mutate := range cases {
+		l := baseSpec()
+		mutate(&l)
+		if _, err := NewCarrier(l, testState, "", testNow); err == nil {
+			t.Errorf("%s: NewCarrier accepted it", name)
+		}
+	}
+}
+
+func TestCarrierHasNoTokenWithOtel(t *testing.T) {
+	t.Setenv("GH_TOKEN", "ghp_secret")
+	l := baseSpec()
+	l.SettingsFile, l.Traceparent = testSettings, testTraceparent
+	dir := t.TempDir()
+	c, err := NewCarrier(l, dir, "", testNow)
+	if err != nil {
+		t.Fatal(err)
+	}
+	path, err := WriteCarrier(dir, "", "ws-1", c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, _ := os.ReadFile(path)
+	if bytes.Contains(raw, []byte("ghp_secret")) {
+		t.Error("carrier contains the token")
+	}
+}

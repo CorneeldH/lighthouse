@@ -128,7 +128,24 @@ func carrierEnv(l LaunchSpec, stateDir, scratchDir string) map[string]string {
 	if scratchDir != "" {
 		env[tmpdirKey] = scratchDir
 	}
+	if l.Traceparent != "" {
+		env["TRACEPARENT"] = l.Traceparent
+	}
 	return env
+}
+
+// traceparentPattern is the W3C traceparent of a run: version 00, trace id, span id, flags 00 or 01.
+var traceparentPattern = regexp.MustCompile(`^00-[0-9a-f]{32}-[0-9a-f]{16}-0[01]$`)
+
+// checkOtel validates the two OTel fields of l.
+func checkOtel(l LaunchSpec) error {
+	if l.SettingsFile != "" && !filepath.IsAbs(l.SettingsFile) {
+		return fmt.Errorf("carrier: settings file %q is not absolute", l.SettingsFile)
+	}
+	if l.Traceparent != "" && !traceparentPattern.MatchString(l.Traceparent) {
+		return fmt.Errorf("carrier: traceparent %q is not a W3C traceparent", l.Traceparent)
+	}
+	return nil
 }
 
 // NewCarrier validates l and builds the carrier for it. scratchDir is the scratchpad directory of
@@ -145,6 +162,9 @@ func NewCarrier(l LaunchSpec, stateDir, scratchDir string, now time.Time) (Carri
 	}
 	if l.MCPConfig != "" && !filepath.IsAbs(l.MCPConfig) {
 		return Carrier{}, fmt.Errorf("carrier: mcp config %q is not absolute", l.MCPConfig)
+	}
+	if err := checkOtel(l); err != nil {
+		return Carrier{}, err
 	}
 	if strings.ContainsRune(l.Prompt, 0) {
 		return Carrier{}, fmt.Errorf("carrier: prompt contains a NUL byte")
@@ -189,6 +209,9 @@ func NewCarrier(l LaunchSpec, stateDir, scratchDir string, now time.Time) (Carri
 	}
 	if l.MCPConfig != "" {
 		args = append(args, "--mcp-config", l.MCPConfig)
+	}
+	if l.SettingsFile != "" {
+		args = append(args, "--settings", l.SettingsFile)
 	}
 	args = append(args, "--append-system-prompt-file", l.InstructionsFile)
 	if l.Mode == "start" {
