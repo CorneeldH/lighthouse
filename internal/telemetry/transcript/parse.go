@@ -165,8 +165,7 @@ func (r *builder) addLine(line, name, agent string, sidechain bool, lineNo int, 
 		e.Writes, e.Asks, e.Results = toolTraffic(l.Message.Content)
 		e.Signals = scopeSignals(l.Type, l.Message.Content)
 	}
-	e.Prompt = l.Type == "user" && !e.Sidechain && e.Skill == nil && len(e.Results) == 0 &&
-		!l.IsMeta && (l.Origin == nil || l.Origin.Kind == "" || l.Origin.Kind == "human")
+	e.Prompt = isPrompt(&l, e)
 	r.Entries = append(r.Entries, e)
 	if l.Type != "assistant" || l.Message == nil || l.Message.Usage == nil {
 		return
@@ -225,3 +224,12 @@ func (r *builder) addMessage(l *lineJSON, at time.Time, name, agent string, side
 
 // SessionKey is the session id of the main transcript ("" when unknown).
 func (r builder) SessionKey() string { return r.session }
+
+// isPrompt reports whether a line is a real user prompt: not a tool result, skill body,
+// meta line (reminder, local command output) or machine notice (task notification).
+func isPrompt(l *lineJSON, e reading.Entry) bool {
+	if l.Type != "user" || e.Sidechain || e.Skill != nil || len(e.Results) > 0 || l.IsMeta {
+		return false
+	}
+	return l.Origin == nil || l.Origin.Kind == "" || l.Origin.Kind == "human"
+}

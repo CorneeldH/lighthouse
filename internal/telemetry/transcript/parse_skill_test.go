@@ -15,14 +15,15 @@ func skillFixture(t *testing.T) File {
 	return File{Name: "s1.jsonl", R: strings.NewReader(string(raw))}
 }
 
-func skillOfMsg(t *testing.T, r builder, id string) string {
+// skillAtSecond is the Skill of the message whose timestamp has these seconds ("03.000").
+func skillAtSecond(t *testing.T, r builder, at string) string {
 	t.Helper()
 	for _, m := range r.Messages {
-		if m.Tokens.Input == 1 && m.At.Format("05.000") == id {
+		if m.Agent == "" && m.At.Format("05.000") == at {
 			return m.Skill
 		}
 	}
-	t.Fatalf("no message at %s", id)
+	t.Fatalf("no main message at %s", at)
 	return ""
 }
 
@@ -34,7 +35,7 @@ func TestParseAssignsSkillWindow(t *testing.T) {
 		"10.000": "",
 		"01.000": "", // the Skill tool use itself runs before the load
 	} {
-		if got := skillOfMsg(t, r, at); got != want {
+		if got := skillAtSecond(t, r, at); got != want {
 			t.Errorf("message at %s: Skill = %q, want %q", at, got, want)
 		}
 	}
@@ -80,25 +81,18 @@ func TestParseSubagentFileGetsSkillOfStart(t *testing.T) {
 		`{"type":"user","isSidechain":true,"sessionId":"s1","timestamp":"2026-01-01T10:00:00.500Z","message":{"content":"task"}}`,
 		asst("sb1", "rb1", "model-a", "2026-01-01T10:00:03.700Z", use(4, 4, 0, 0), ""))
 	r := mustParse(t, main, sub, early)
-	want := map[string][2]string{"sa1": {"agent-x", "lighthouse-start-issue"}, "sa2": {"agent-x", "lighthouse-start-issue"}, "sb1": {"agent-y", ""}}
-	byIn := map[int64]string{2: "sa1", 3: "sa2", 4: "sb1"}
-	seen := 0
+	got := map[int64][2]string{}
 	for _, m := range r.Messages {
-		id, ok := byIn[m.Tokens.Input]
-		if !ok || m.Tokens.Input == 1 && m.Agent == "" {
-			continue
-		}
-		seen++
-		if m.Agent != want[id][0] || m.Skill != want[id][1] {
-			t.Errorf("%s: Agent/Skill = %q/%q, want %q/%q", id, m.Agent, m.Skill, want[id][0], want[id][1])
-		}
+		got[m.Tokens.Input] = [2]string{m.Agent, m.Skill}
 	}
-	if seen != 3 {
-		t.Errorf("saw %d subagent messages, want 3", seen)
+	want := map[int64][2]string{
+		2: {"agent-x", "lighthouse-start-issue"},
+		3: {"agent-x", "lighthouse-start-issue"},
+		4: {"agent-y", ""},
 	}
-	for _, m := range r.Messages {
-		if m.Tokens.Input == 1 && m.Agent != "" {
-			t.Errorf("main message got Agent %q", m.Agent)
+	for in, w := range want {
+		if got[in] != w {
+			t.Errorf("message with input %d: Agent/Skill = %q, want %q", in, got[in], w)
 		}
 	}
 }
@@ -112,5 +106,15 @@ func TestParseSubagentZeroTimestampUsesEarliestValid(t *testing.T) {
 		if m.Tokens.Input == 5 && m.Skill != "lighthouse-start-issue" {
 			t.Errorf("Skill = %q, want lighthouse-start-issue", m.Skill)
 		}
+	}
+}
+
+func TestParseSidechainLineInMainFileOpensNoWindow(t *testing.T) {
+	main := f("s1.jsonl",
+		`{"type":"user","isSidechain":true,"sessionId":"s1","timestamp":"2026-01-01T10:00:00Z","message":{"content":[{"type":"text","text":"Base directory for this skill: /x/skills/side\n\nbody"}]}}`,
+		asst("m1", "r1", "model-a", "2026-01-01T10:00:01Z", use(1, 1, 0, 0), ""))
+	r := mustParse(t, main)
+	if got := r.Messages[0].Skill; got != "" {
+		t.Errorf("Skill = %q, want none", got)
 	}
 }
