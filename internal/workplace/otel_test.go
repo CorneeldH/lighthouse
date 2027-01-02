@@ -82,7 +82,7 @@ func TestSettingsJSONHasNoSecrets(t *testing.T) {
 	o := OtelSpec{Endpoint: "http://127.0.0.1:4318", Repo: "o/r", Issue: 7, RunID: 42, ChainPart: "plan", Lane: "a", UserResourceAttrs: "team=x"}
 	env, raw := settingsEnv(t, o)
 	for _, k := range []string{
-		"CLAUDE_CODE_ENABLE_TELEMETRY", "OTEL_LOGS_EXPORTER", "OTEL_METRICS_EXPORTER", "OTEL_TRACES_EXPORTER",
+		"CLAUDE_CODE_ENABLE_TELEMETRY", "CLAUDE_CODE_ENHANCED_TELEMETRY_BETA", "OTEL_LOGS_EXPORTER", "OTEL_METRICS_EXPORTER", "OTEL_TRACES_EXPORTER",
 		"OTEL_EXPORTER_OTLP_PROTOCOL", "OTEL_EXPORTER_OTLP_ENDPOINT", "OTEL_EXPORTER_OTLP_LOGS_ENDPOINT",
 		"OTEL_EXPORTER_OTLP_METRICS_ENDPOINT", envTracesEnd, "OTEL_LOG_TOOL_DETAILS", envResourceAttrs,
 	} {

@@ -1160,7 +1160,8 @@ Per start:
 - De carrier geeft `--settings <bestand>` mee (vóór `--append-system-prompt-file`) en de env
   `TRACEPARENT=00-<trace>-<span>-01`. Een herstart van dezelfde run hergebruikt het opgeslagen
   trace-id met een nieuw span-id.
-- Het settings-bestand zet `CLAUDE_CODE_ENABLE_TELEMETRY=1`, de exporters voor logs, metrics en
+- Het settings-bestand zet `CLAUDE_CODE_ENABLE_TELEMETRY=1` en
+  `CLAUDE_CODE_ENHANCED_TELEMETRY_BETA=1` (zonder die tweede exporteert Claude Code geen traces), de exporters voor logs, metrics en
   traces op `otlp` met `http/protobuf`, en het endpoint van de ontvanger van de collector. De
   per-signaal-endpoints krijgen hun `/v1/logs`, `/v1/metrics` en `/v1/traces`, want OTel gebruikt
   die variabelen zoals ze zijn. `OTEL_LOG_TOOL_DETAILS=1` staat aan.

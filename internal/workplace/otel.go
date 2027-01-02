@@ -43,6 +43,7 @@ func (o OtelSpec) SettingsJSON() ([]byte, error) {
 	base := strings.TrimSuffix(o.Endpoint, "/")
 	env := map[string]string{
 		"CLAUDE_CODE_ENABLE_TELEMETRY":        "1",
+		"CLAUDE_CODE_ENHANCED_TELEMETRY_BETA": "1", // traces stay off without it
 		"OTEL_LOGS_EXPORTER":                  "otlp",
 		"OTEL_METRICS_EXPORTER":               "otlp",
 		"OTEL_TRACES_EXPORTER":                "otlp",
