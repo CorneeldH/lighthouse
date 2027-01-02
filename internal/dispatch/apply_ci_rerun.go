@@ -19,13 +19,28 @@ import (
 // ciRerunJudge asks the judge about job a.Job. A flaky or red is posted as the 🤖 Decision and then
 // recorded on run a.RunID, which stays open and owns the PR: the next tick carries it out
 // (ciRerunVerdict), a red under the brake like any fix-pr start. A human is the Question, which
-// closes the run. A failed post records nothing, so the next tick judges again.
+// closes the run. A failed post records nothing, so the next tick judges again; one the
+// sensitive-reference check refuses goes out once more with a fixed text for the judge's reason, as
+// the next reason may well be refused too.
 func (ap applier) ciRerunJudge(ctx context.Context, a Action) error {
 	if a.Decision == nil {
 		return fmt.Errorf("%s: ci-rerun judge without a decision", subject(a))
 	}
 	answer, note := ap.judgeCIRerun(ctx, a)
 	a.Note = note
+	err := ap.carryVerdict(ctx, a, answer)
+	refused := refusal(err)
+	if refused == nil {
+		return err
+	}
+	ap.logf("%s: ci-rerun comment refused by the sensitive-reference check (%s); one more attempt without the judge's reason",
+		subject(a), oneLineDetail(refused))
+	a.Note = ciRerunReason(a.Job, protocol.Heading("reason_ci_rerun_withheld", a.Language), a.Language)
+	return ap.carryVerdict(ctx, a, answer)
+}
+
+// carryVerdict posts answer with a.Note as its prose and records it (ciRerunJudge).
+func (ap applier) carryVerdict(ctx context.Context, a Action, answer string) error {
 	if answer == decision.AnswerHuman {
 		return ap.decisionQuestion(ctx, a)
 	}
@@ -94,8 +109,9 @@ func plainLine(s string) string {
 }
 
 // rerunInPlace reruns job a.Job in place of run a.RunID: it posts a.Decision when there is one, closes
-// the run as a handoff to the rerun's key, opens the decision row and runs the job again. One
-// issue has one open run, so the run must close first. A rerun the forge refuses gives the issue
+// the run as a handoff to the rerun's key and opens the decision row in one transaction, and runs
+// the job again. Without that row the run stays open: a closed run with an open PR and no successor
+// is one no later tick plans anything for. A rerun the forge refuses gives the issue
 // back at once, as no Question waits for it; when only the head moved, the row stays open and the
 // next tick judges the new head.
 func (ap applier) rerunInPlace(ctx context.Context, a Action, res *Result) error {
@@ -108,10 +124,7 @@ func (ap applier) rerunInPlace(ctx context.Context, a Action, res *Result) error
 	if err := ap.release(ctx, a); err != nil {
 		return err
 	}
-	if err := ap.closeRun(ctx, a.RunID, runs.Handoff, a.TriggerKey); err != nil {
-		return err
-	}
-	id, err := ap.takeDecision(ctx, a)
+	id, err := ap.takeDecision(ctx, a, a.RunID)
 	if err != nil || id == 0 {
 		return err
 	}

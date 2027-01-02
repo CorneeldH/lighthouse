@@ -1066,6 +1066,10 @@ en = "Both the rerun ceiling and the fix-pr ceiling are reached on this PR"
 nl = "het plafond van fix-pr is bereikt, dus de job draait opnieuw zonder oordeel"
 en = "fix ceiling reached, so the job runs again without a verdict"
 
+[reason_ci_rerun_withheld]
+nl = "niet geplaatst, want de controle op gevoelige verwijzingen weigerde de tekst van de beoordelaar"
+en = "not posted, as the sensitive-reference check refused the text of the judge"
+
 [decision_reason_ci_rerun]
 nl = "Reden"
 en = "Reason"

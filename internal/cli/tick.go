@@ -459,11 +459,12 @@ func oneLine(err error) string {
 // mustRegather reports a gather the next tick must repeat although its precheck may not change:
 // a push by hand that could not be checked (dispatch.Pre.PushedIncomplete), a [decisions] that
 // could not be read (dispatch.RepoInput.DecisionsErr) or a PR whose widening could not be measured
-// (forge.PR.WideningUnknown) or whose [merge] ordered_paths could not be measured
-// (forge.PR.OrderUnknown). Decide holds the routes these touch this tick, and none of them is
-// in the fingerprint, so a saved fingerprint would keep the repo not due.
+// (forge.PR.WideningUnknown), whose [merge] ordered_paths could not be measured
+// (forge.PR.OrderUnknown) or whose red jobs could not be read (dispatch.RepoInput.JobsUnread).
+// Decide holds the routes these touch this tick, and none of them is in the fingerprint, so a
+// saved fingerprint would keep the repo not due.
 func mustRegather(pre dispatch.Pre, in dispatch.RepoInput) bool {
-	if pre.PushedIncomplete || in.DecisionsErr != "" {
+	if pre.PushedIncomplete || in.DecisionsErr != "" || in.JobsUnread() {
 		return true
 	}
 	unknown := func(pr forge.PR) bool { return pr.WideningUnknown || pr.OrderUnknown }

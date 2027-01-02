@@ -14,13 +14,14 @@ import (
 const rerunResultWait = time.Hour
 
 // ciRerunAgent is the ci-rerun step of fixPR for the run's own PR under decider agent: a verdict of
-// the judge on this run is carried out, a running rerun holds the run (holdForRerun), and else
-// ciRerunAgentStep decides on the next red job. ok false leaves pr to the plain fix-pr route.
+// the judge on this run is carried out, a running rerun holds the run while the checks are not green
+// (holdForRerun), red checks whose jobs could not be read hold it until its time limit (holdUnread),
+// and else ciRerunAgentStep decides on the next red job. ok false leaves pr to the plain fix-pr route.
 func (c runCtx) ciRerunAgent(pr forge.PR) (Action, bool, *fixPRStart) {
 	if c.deciders[decision.PointCIRerun] != decision.KindAgent || c.decisionsDown {
 		return Action{}, false, nil
 	}
-	reason, _, caused := c.fixCause(pr)
+	reason, _, _ := c.fixCause(pr)
 	if reason == reasonPRRed {
 		switch job, answer := c.ciRerunVerdict(pr); answer {
 		case decision.AnswerRed:
@@ -31,7 +32,7 @@ func (c runCtx) ciRerunAgent(pr forge.PR) (Action, bool, *fixPRStart) {
 			return a, true, nil
 		}
 	}
-	if caused && pr.Checks != "SUCCESS" {
+	if pr.Checks != "SUCCESS" {
 		if a, ok := c.holdForRerun(pr); ok {
 			return a, true, nil
 		}
@@ -39,8 +40,19 @@ func (c runCtx) ciRerunAgent(pr forge.PR) (Action, bool, *fixPRStart) {
 	if reason != reasonPRRed {
 		return Action{}, false, nil
 	}
+	if pr.JobDoneAt == nil {
+		return c.holdUnread(), true, nil
+	}
 	a, ok := c.ciRerunAgentStep(pr)
 	return a, ok, nil
+}
+
+// holdUnread keeps the run open with the zero Action, as red checks without their jobs decide
+// nothing: a recorded flaky may still hold, and a fix-pr run would be a red nobody gave. The next
+// tick reads again (RepoInput.JobsUnread); the time limit of the run ends the wait.
+func (c runCtx) holdUnread() Action {
+	a, _ := c.timeout()
+	return a
 }
 
 // ciRerunVerdict is the verdict of the judge on the open run (ciRerunJudge records it there) about

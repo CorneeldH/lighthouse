@@ -157,6 +157,26 @@ func RerunCandidate(pr forge.PR, trunk string) bool {
 	return pr.State == "OPEN" && redChecks(pr) && !pr.CrossRepo && ValidBranch(pr.HeadRef) && pr.HeadRef != trunk
 }
 
+// RerunRunning reports whether an open run of history is the rerun of a job on the head of pr, whose
+// result decide waits for under decider agent (holdForRerun), also while the checks are pending.
+func RerunRunning(history []runs.Row, pr forge.PR) bool {
+	return pr.State == "OPEN" && slices.ContainsFunc(history, func(r runs.Row) bool {
+		number, head, _, ok := rerunOf(r, r.Issue)
+		return ok && r.Open && number == pr.Number && head == pr.HeadSHA
+	})
+}
+
+// JobsUnread reports whether the tick should have read the jobs of a PR of an item for decider agent
+// and could not: no red job then says nothing, and decide holds the run (holdUnread). The tick never
+// reads the jobs of the other PRs (scheduled, automatic), so those do not count.
+func (r RepoInput) JobsUnread() bool {
+	return r.Deciders[decision.PointCIRerun] == decision.KindAgent && slices.ContainsFunc(r.Snapshot.Items, func(it Item) bool {
+		return slices.ContainsFunc(it.PRs, func(pr forge.PR) bool {
+			return pr.JobDoneAt == nil && RerunCandidate(pr, r.DefaultBranch)
+		})
+	})
+}
+
 // askedJobBefore reports whether a run of issue closed on the ci-rerun Question with close reason
 // arg (ciRerunArg).
 func askedJobBefore(history []runs.Row, issue int, arg string) bool {
@@ -213,7 +233,7 @@ func (c issueCtx) asksCIRerun(r runs.Row, pr int, head string) bool {
 // of PR pr on head, which the row asked put. A red is the fix-pr route of a no, under the ci-rerun
 // reasons. A flaky reruns the job once on the head of the decision (planRerun), while the PR stands open on that head and
 // the head carries fewer than maxRerunsPerHead decisions; at the ceiling the issue goes back with
-// d. A spent key acts no more, unless its rerun failed or came before the Question (rerunFailed): then
+// d. Decider agent has no ceiling per head: there the human was asked because of its own ceilings. A spent key acts no more, unless its rerun failed or came before the Question (rerunFailed): then
 // the issue goes back, as the answered Question stays the last turn and no row owns the PR. A PR on
 // another head reruns nothing: the flaky opens the decision row under the key of the asked head
 // (claimDecision), which owns the PR and asks again about the new head.
@@ -230,7 +250,8 @@ func (c issueCtx) answerCIRerun(pr int, head, job, reason string, d decision.Dec
 		return planned{}, false
 	case open.HeadSHA != head:
 		return c.claimDecision(key, open, "", d), true
-	case rerunsOnHead(c.repo.History, c.it.Issue, pr, head) >= maxRerunsPerHead:
+	case c.repo.Deciders[decision.PointCIRerun] != decision.KindAgent &&
+		rerunsOnHead(c.repo.History, c.it.Issue, pr, head) >= maxRerunsPerHead:
 		p := c.returned("reason_ci_rerun_ceiling", "")
 		p.Decision = &d
 		return p, true

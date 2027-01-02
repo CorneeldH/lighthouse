@@ -20,8 +20,9 @@ const ciRerunLogMax = 8000
 // withFailedJobs sets FailedJobs and JobDoneAt on every PR of the items of in that is a rerun
 // candidate (dispatch.RerunCandidate), only while the effective decider of ci-rerun is human or
 // agent: under rule, absent included, it costs no API call. Under agent it also sets
-// FailedJobLogs. One Checks read per PR; a failed read is a line on report and leaves FailedJobs
-// empty, so that PR takes the red route.
+// FailedJobLogs, and reads a PR whose rerun runs too (dispatch.RerunRunning), as its checks may be
+// pending. One Checks read per PR; a failed read is a line on report and leaves both unset: under
+// human that PR takes the red route, under agent it waits (dispatch.RepoInput.JobsUnread).
 func withFailedJobs(ctx context.Context, f forge.Forge, repo repoconfig.Repo, in *dispatch.RepoInput, report io.Writer) {
 	kind := in.Deciders[decision.PointCIRerun]
 	if kind != decision.KindHuman && kind != decision.KindAgent {
@@ -30,7 +31,8 @@ func withFailedJobs(ctx context.Context, f forge.Forge, repo repoconfig.Repo, in
 	for i := range in.Snapshot.Items {
 		prs := in.Snapshot.Items[i].PRs
 		for j := range prs {
-			if dispatch.RerunCandidate(prs[j], repo.DefaultBranch) {
+			if dispatch.RerunCandidate(prs[j], repo.DefaultBranch) ||
+				kind == decision.KindAgent && dispatch.RerunRunning(in.History, prs[j]) {
 				readFailedJobs(ctx, f, &prs[j], kind, func(format string, args ...any) {
 					_, _ = fmt.Fprintf(report, "lighthouse: ci-rerun %s: PR #%d: %s\n", repo.Slug, prs[j].Number, fmt.Sprintf(format, args...))
 				})

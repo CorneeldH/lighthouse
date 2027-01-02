@@ -105,18 +105,20 @@ func (ap applier) claimDecision(ctx context.Context, a Action) (id int64, err er
 	if err := ap.postDecision(ctx, a, a.Decision); err != nil {
 		return 0, err
 	}
-	return ap.takeDecision(ctx, a)
+	return ap.takeDecision(ctx, a, 0)
 }
 
 // takeDecision opens the decision row of a (claimDecision) with a.Decision, or without one
-// a.RowDecision, as its record; id is 0 when another run holds the issue or the key.
-func (ap applier) takeDecision(ctx context.Context, a Action) (id int64, err error) {
+// a.RowDecision, as its record; id is 0 when another run holds the issue or the key. It closes run
+// replaces, 0 for none, as a handoff to the key in the same transaction: when no row is opened, that
+// run stays as it was (id 0 too when it was closed already).
+func (ap applier) takeDecision(ctx context.Context, a Action, replaces int64) (id int64, err error) {
 	run, err := runs.Take(ctx, ap.env.DB, runs.Claim{
 		Repo: a.Repo, Issue: a.Issue, SessionID: a.SessionID, Mode: modeStart, Trigger: triggerHandoff,
 		TriggerKey: a.TriggerKey, Command: cmdDecision, Branch: a.Branch, Now: ap.env.Now(),
-		Decision: cmp.Or(rowJSON(a.Decision), a.RowDecision),
+		Decision: cmp.Or(rowJSON(a.Decision), a.RowDecision), Replaces: replaces,
 	})
-	if errors.Is(err, runs.ErrClaimed) || errors.Is(err, runs.ErrTriggerSpent) {
+	if errors.Is(err, runs.ErrClaimed) || errors.Is(err, runs.ErrTriggerSpent) || errors.Is(err, runs.ErrNotOpen) {
 		ap.logf("%s#%d: %s not claimed: %v", a.Repo, a.Issue, a.TriggerKey, err)
 		return 0, nil
 	}

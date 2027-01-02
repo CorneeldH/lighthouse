@@ -12,6 +12,7 @@ import (
 	"github.com/CorneeldH/lighthouse/internal/dispatch"
 	"github.com/CorneeldH/lighthouse/internal/forge"
 	"github.com/CorneeldH/lighthouse/internal/repoconfig"
+	"github.com/CorneeldH/lighthouse/internal/runs"
 )
 
 // The red jobs of the fake checks.
@@ -182,5 +183,53 @@ func TestTailLogKeepsEnd(t *testing.T) {
 		if got := tailLog(c.log, c.max); got != c.want {
 			t.Errorf("tailLog(%q, %d) = %q, want %q", c.log, c.max, got, c.want)
 		}
+	}
+}
+
+// Under agent the tick also reads the jobs of a pending PR whose rerun runs, to see its result; a
+// pending PR without one costs no read, nor does any under human. Red when a finished rerun beside a
+// pending check stays unseen, or every pending PR is read.
+func TestWithFailedJobsReadsPendingRerun(t *testing.T) {
+	repo := repoconfig.Repo{Slug: "o/r", DefaultBranch: "main"}
+	pending := redPR(1, "feat")
+	pending.Checks = "PENDING"
+	row := runs.Row{ID: 3, Issue: 1, Open: true, Command: "decision",
+		TriggerKey: decision.Key(decision.PointCIRerun, decision.ObjectJobOf(1, pending.HeadSHA, jobBuild))}
+	for _, tt := range []struct {
+		kind    decision.DeciderKind
+		history []runs.Row
+		reads   int
+	}{
+		{decision.KindAgent, []runs.Row{row}, 1}, {decision.KindAgent, nil, 0}, {decision.KindHuman, []runs.Row{row}, 0},
+	} {
+		f := &checksForge{}
+		in := failedJobsInput(tt.kind, pending)
+		in.History = tt.history
+		withFailedJobs(context.Background(), f, repo, &in, &strings.Builder{})
+		if len(f.asked) != tt.reads || (in.Snapshot.Items[0].PRs[0].JobDoneAt != nil) != (tt.reads == 1) {
+			t.Errorf("%s with %d rows: asked %v, want %d reads", tt.kind, len(tt.history), f.asked, tt.reads)
+		}
+	}
+}
+
+// A red PR whose jobs could not be read under agent makes the next tick gather again, as decide
+// holds it and the fingerprint does not show it. Red when the hold lasts until the next full gather, or a
+// red automatic PR makes every tick gather.
+func TestMustRegatherUnreadJobs(t *testing.T) {
+	read := redPR(1, "feat")
+	read.JobDoneAt = map[string]time.Time{}
+	for _, tt := range []struct {
+		kind decision.DeciderKind
+		pr   forge.PR
+		want bool
+	}{{decision.KindAgent, redPR(1, "feat"), true}, {decision.KindAgent, read, false}, {decision.KindHuman, redPR(1, "feat"), false}} {
+		if got := mustRegather(dispatch.Pre{}, failedJobsInput(tt.kind, tt.pr)); got != tt.want {
+			t.Errorf("%s, jobs %v: mustRegather = %v, want %v", tt.kind, tt.pr.JobDoneAt, got, tt.want)
+		}
+	}
+	in := failedJobsInput(decision.KindAgent)
+	in.Snapshot.AutoPRs = []forge.PR{redPR(2, "bot")}
+	if mustRegather(dispatch.Pre{}, in) {
+		t.Error("automatic PR: mustRegather = true, want false: its jobs are never read")
 	}
 }

@@ -369,3 +369,43 @@ func TestAgentRedOverTicks(t *testing.T) {
 		t.Errorf("rows %+v, want only the fix-pr run open", rows)
 	}
 }
+
+// When the row of the rerun cannot be taken, the run it replaces stays open, so the next tick plans
+// the rerun again and the PR keeps its owner. Red when the close stands without the take.
+func TestApplyAgentRerunFailedTakeKeepsRun(t *testing.T) {
+	h := newHarness(t)
+	a := agentRerun(h.seedWorkplace(t, "ws-7", "key-7"))
+	if _, err := h.db.ExecContext(context.Background(), `CREATE TRIGGER no_take BEFORE INSERT ON runs BEGIN SELECT RAISE(ABORT, 'disk full'); END`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Apply(context.Background(), h.env, []Action{a}); err == nil {
+		t.Error("Apply: nil error, want the failed take")
+	}
+	if rows := h.history(t); len(rows) != 1 || !rows[0].Open {
+		t.Errorf("rows %+v, want the run still open", rows)
+	}
+	if f := h.poster(applyRepo); len(f.reruns) != 0 {
+		t.Errorf("reruns %q, want none", f.reruns)
+	}
+}
+
+// A reason the sensitive-reference check refuses costs only the reason: the comment goes out with a
+// fixed text and the verdict or Question stands, so the judge does not run again every tick. Red
+// when the refusal ends the action, or the refused text shows up in a comment or the log.
+func TestJudgeReasonRefusedByGuard(t *testing.T) {
+	for _, answer := range []string{decision.AnswerFlaky, decision.AnswerHuman} {
+		h, fake := guardHarness(t, &refuseGuard{})
+		h.env.JudgeCIRerun = answers(answer, "no file "+guardHome+"/x")
+		id := h.seedWorkplace(t, "ws-7", "key-7")
+		if _, err := Apply(context.Background(), h.env, []Action{judgeAction(id)}); err != nil {
+			t.Errorf("%s: Apply: %v", answer, err)
+		}
+		if len(fake.bodies) != 1 || !strings.Contains(fake.bodies[0], "job: build\nReden: "+protocol.Heading("reason_ci_rerun_withheld", "nl")) {
+			t.Fatalf("%s: posted %q, want one comment with the fixed reason", answer, fake.bodies)
+		}
+		noLeak(t, "comment and log", fake.bodies[0]+h.out.String())
+		if row := h.history(t)[0]; row.Decision == "" || row.Open != (answer == decision.AnswerFlaky) {
+			t.Errorf("%s: row %+v, want the verdict recorded", answer, row)
+		}
+	}
+}

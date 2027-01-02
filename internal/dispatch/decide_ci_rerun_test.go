@@ -32,8 +32,16 @@ func humanCIRerun(in *Input) {
 
 // failedJobs gives PR #12 the red Actions jobs names.
 func failedJobs(names ...string) func(*Input) {
-	return func(in *Input) { pr12(in).FailedJobs = names }
+	return func(in *Input) {
+		pr12(in).FailedJobs = names
+		if pr12(in).JobDoneAt == nil {
+			pr12(in).JobDoneAt = map[string]time.Time{}
+		}
+	}
 }
+
+// unreadJobs is PR #12 of which the tick could not read the jobs.
+func unreadJobs(in *Input) { pr12(in).FailedJobs, pr12(in).JobDoneAt = nil, nil }
 
 // spentJob gives the history a row that holds the ci-rerun key of job on PR #12 at abc123.
 func spentJob(job string) func(*Input) {
@@ -579,6 +587,50 @@ func TestAgentStaleRedTimesOut(t *testing.T) {
 	a := only(t, Decide(in))
 	if a.Kind != KindDecisionQuestion || a.RunID != 6 || a.Job != jobBuild || !strings.Contains(a.Note, "COULD NOT CHECK") {
 		t.Errorf("got %+v, want the Question on row 6 about build with COULD NOT CHECK", a)
+	}
+}
+
+// A rerun that hangs leaves the checks pending, so the PR has no fix-pr cause; it still waits an
+// hour and then asks, and a newer result of the job ends the wait. Red when only a red PR is
+// watched, so the hang ends in a timeout without COULD NOT CHECK.
+func TestAgentPendingRerunTimesOut(t *testing.T) {
+	in := loadInput(t, "settle-green-pr-done")
+	all(agentCIRerun, openRerun(head12))(&in)
+	pr12(&in).Checks = "PENDING"
+	in.MaxRuntime = Duration(30 * time.Minute)
+	in.Now = onDay(12, 45)
+	if got := Decide(in); len(got) != 0 {
+		t.Fatalf("after 60 minutes: got %+v, want nothing", got)
+	}
+	in.Now = onDay(12, 46)
+	a := only(t, Decide(in))
+	if a.Kind != KindDecisionQuestion || a.RunID != 6 || !strings.Contains(a.Note, "COULD NOT CHECK") {
+		t.Errorf("got %+v, want the Question on row 6 with COULD NOT CHECK", a)
+	}
+	doneAt(jobBuild, 11, 50)(&in)
+	if s := summary(Decide(in)); !reflect.DeepEqual(s, []string{"return:reason_timeout:"}) {
+		t.Errorf("newer result: summary %q, want the plain timeout", s)
+	}
+}
+
+// Jobs the tick could not read are no decision: a red PR waits, also with a recorded flaky, until
+// the run's time limit; the limit still ends it. Red when a failed read starts fix-pr (a silent red).
+func TestAgentUnreadJobsHold(t *testing.T) {
+	checkAgent(t, []summaryCase{
+		{"no verdict", unreadJobs, []string{}},
+		{"recorded flaky", all(judged(decision.AnswerFlaky), unreadJobs), []string{}},
+		{"time limit", all(unreadJobs, func(in *Input) { in.MaxRuntime = Duration(time.Hour) }), []string{"return:reason_timeout:"}},
+		{"rule", all(unreadJobs, func(in *Input) { in.Repos[0].Deciders = nil }), fixPR12("reason_pr_red:")},
+	})
+}
+
+// The ceiling per head is for decider human: under agent a human flaky still reruns with three
+// reruns on the head. Red when answerCIRerun gives the issue back under agent.
+func TestAgentHumanFlakyIgnoresHeadCeiling(t *testing.T) {
+	in := ciRerunQuestionInput(t, head12, decision.AnswerFlaky)
+	all(agentCIRerun, spentJob("a"), spentJob("b"), spentJob(jobTest))(&in)
+	if a := only(t, Decide(in)); a.Kind != KindRerunJob || a.Job != jobBuild {
+		t.Errorf("got %+v, want the rerun of build", a)
 	}
 }
 

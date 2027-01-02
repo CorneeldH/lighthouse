@@ -59,8 +59,8 @@ type PR struct {
 	OrderUnknown bool     `json:"order_unknown,omitempty"`
 	// FailedJobs are the names of the red checks with a job id (Check.Job != 0) on the head: the
 	// jobs a rerun can run again. The tick reads them (cli) only for an open red PR of this
-	// repository while the effective decider of ci-rerun is human or agent; a failed read leaves
-	// it empty.
+	// repository while the effective decider of ci-rerun is human or agent, and under agent for
+	// one whose rerun runs; a failed read leaves it empty and JobDoneAt nil.
 	FailedJobs []string `json:"failed_jobs,omitempty"`
 	// JobDoneAt is per job name on the head, passed ones included, the newest CompletedAt; a job
 	// that still runs has none. Set with FailedJobs: it tells the result of a rerun from the old one.
