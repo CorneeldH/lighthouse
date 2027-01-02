@@ -201,3 +201,13 @@ func TestCheckRefs_AreaNameWithUnderscore(t *testing.T) {
 	f, _ := refsOf(t, root, specFile)
 	wantOne(t, f, specFile+":1", "web_ui N9")
 }
+
+// Classification: unit; guards that a column field on a strategy bullet does not hide its ID from refs.
+// A change that reads the ID only at the start of the bullet text after the field fails it.
+func TestRefsStrategyBulletWithColumnField(t *testing.T) {
+	strategy := strings.Replace(refsStrategy, "- **S1** een", "- **S1** *Kolom: intent* een", 1)
+	root := refsFixture(t, "Zie strategie/S1.\n", map[string]string{"docs/strategy.md": strategy})
+	if got, _ := refsOf(t, root, specFile); len(got) != 0 {
+		t.Fatalf(noFindings, got)
+	}
+}

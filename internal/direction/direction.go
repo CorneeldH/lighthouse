@@ -254,6 +254,7 @@ func Check(root string) []string {
 		checkTenets(d, r.v, r.add)
 	}
 	r.checkAreas()
+	checkColumns(r)
 	for _, d := range r.docs {
 		checkLinks(root, d, r.add)
 	}
