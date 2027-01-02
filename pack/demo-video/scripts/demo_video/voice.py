@@ -85,7 +85,7 @@ def list_voices(client: httpx.Client, key: str, *, search: str | None = None) ->
         if response.status_code == 401 and "missing_permissions" in _body_text(response):  # noqa: PLR2004
             raise VoiceError(
                 "permission",
-                "de sleutel mag stemmen niet opvragen (401, missing_permissions); geef hem het recht voices_read, of zet de ID van de stem in demo_video.voice_id",
+                "de sleutel mag stemmen niet opvragen (401, missing_permissions); geef hem het recht voices_read, of zet de ID van de stem in demo_video.voice (een ID vraagt dat recht niet)",
             )
         stop = _failure(response.status_code)
         if stop:
@@ -95,14 +95,25 @@ def list_voices(client: httpx.Client, key: str, *, search: str | None = None) ->
         try:
             data = response.json()
             for raw in data["voices"]:
-                voices.append(Voice(raw["voice_id"], raw.get("name"), raw.get("category")))
+                name, category = raw.get("name"), raw.get("category")
+                voices.append(
+                    Voice(
+                        raw["voice_id"],
+                        name if isinstance(name, str) else None,
+                        category if isinstance(category, str) else None,
+                    )
+                )
             more = bool(data.get("has_more"))
             token = data.get("next_page_token")
         except (ValueError, KeyError, TypeError, AttributeError):
             raise VoiceError(
                 "request", "het antwoord van ElevenLabs bevat geen bruikbare lijst met stemmen"
             ) from None
-        if not (more and token):
+        if more and not token:
+            raise VoiceError(
+                "request", "het antwoord van ElevenLabs meldt meer stemmen maar geeft geen volgende pagina"
+            )
+        if not more:
             return voices
 
 
@@ -136,7 +147,7 @@ def resolve_voice(client: httpx.Client, choice: str, key: str | None) -> Voice:
     if key is None:
         raise VoiceError(
             "key",
-            f"een stemnaam ({choice!r}) opzoeken vraagt een sleutel van ElevenLabs; zonder sleutel werkt demo_video.voice_id met de ID van de stem",
+            f"een stemnaam ({choice!r}) opzoeken vraagt een sleutel van ElevenLabs; zonder sleutel werkt demo_video.voice met de ID van de stem",
         )
     found = [
         v for v in list_voices(client, key, search=choice) if (v.name or "").lower() == choice.lower()
@@ -147,7 +158,7 @@ def resolve_voice(client: httpx.Client, choice: str, key: str | None) -> Voice:
         raise VoiceError(
             "voicename",
             f"de stemnaam {choice!r} is dubbelzinnig: " + "; ".join(_describe(v) for v in found)
-            + "; zet de ID van de gewenste stem in demo_video.voice_id",
+            + "; zet de ID van de gewenste stem in demo_video.voice",
         )
     everything = list_voices(client, key)
     shown = "; ".join(_describe(v) for v in everything[:MAX_CANDIDATES])
@@ -257,7 +268,7 @@ def _failure(status: int) -> VoiceError | None:
     if status == 404:  # noqa: PLR2004
         return VoiceError(
             "voice",
-            "de stem of het model bestaat niet meer (404); kies een andere voice_id of model_id in de tabel [demo_video] van lighthouse.toml",
+            "de stem of het model bestaat niet meer (404); kies een andere demo_video.voice, voice_id of model_id in de tabel [demo_video] van lighthouse.toml",
         )
     return None
 

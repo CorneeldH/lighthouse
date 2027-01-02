@@ -66,6 +66,7 @@ def test_list_voices_missing_permissions_names_voices_read():
         voice.list_voices(api.client, KEY)
     assert caught.value.kind == "permission"
     assert "voices_read" in caught.value.message
+    assert "demo_video.voice_id" not in caught.value.message
     assert KEY not in caught.value.message
 
 
@@ -110,6 +111,21 @@ def test_resolve_ambiguous_name_names_both_ids():
     assert caught.value.kind == "voicename"
     assert "id1" in caught.value.message
     assert "id2" in caught.value.message
+    assert "demo_video.voice_id" not in caught.value.message
+
+
+def test_list_voices_non_string_name_is_absent():
+    api = listing({"voice_id": "id1", "name": 5, "category": ["x"]}, item("id2", "Rachel", "premade"))
+    result = voice.list_voices(api.client, KEY)
+    assert result == [voice.Voice("id1", None, None), voice.Voice("id2", "Rachel", "premade")]
+    assert voice.resolve_voice(api.client, "Rachel", KEY).voice_id == "id2"
+
+
+def test_list_voices_has_more_without_token_is_request_error():
+    api = Api(lambda r: httpx.Response(200, json={"voices": [item("id1", "A", "cloned")], "has_more": True}))
+    with pytest.raises(voice.VoiceError) as caught:
+        voice.list_voices(api.client, KEY)
+    assert caught.value.kind == "request"
 
 
 def test_resolve_name_without_key_points_to_voice_id():
@@ -117,7 +133,8 @@ def test_resolve_name_without_key_points_to_voice_id():
     with pytest.raises(voice.VoiceError) as caught:
         voice.resolve_voice(api.client, "Corneel A", None)
     assert caught.value.kind == "key"
-    assert "demo_video.voice_id" in caught.value.message
+    assert "demo_video.voice_id" not in caught.value.message
+    assert "demo_video.voice met de ID" in caught.value.message
 
 
 def test_needs_lookup():

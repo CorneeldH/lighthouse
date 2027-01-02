@@ -1,4 +1,4 @@
 ---
 type: added
 ---
-De pack `demo-video` laat een stem kiezen op naam of ID. De nieuwe opdracht `voices` toont de stemmen bij de sleutel (`naam`, soort, `id`), en `demo_video.voice` in `lighthouse.toml` legt een stem vast op naam of ID; `voice` meldt de gekozen stem in de uitvoer (`stem: <naam> (<id>)`). Bart blijft de standaard, ook zonder `demo_video.voice`. Een naam opzoeken vraagt een ElevenLabs-sleutel met het recht `voices_read`; Bart en een ID werken zonder. Een onbekende of dubbelzinnige naam stopt met de kandidaten en kost geen credits.
+The `demo-video` pack can now choose a voice by name or ID: the new `voices` command lists the voices of the account, and `demo_video.voice` in `lighthouse.toml` sets one by name or ID. Bart stays the default, and looking up a name needs an ElevenLabs key with the `voices_read` permission; an ID does not.

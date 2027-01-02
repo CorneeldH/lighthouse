@@ -61,8 +61,8 @@ current configuration and report which voice was chosen. Once the user has chose
 permission, record the name by setting `demo_video.voice` in `lighthouse.toml`. A cloned voice
 belongs to one account, so the name is a choice of this repo and not a pack default.
 
-`voice --estimate` and report the characters and credits (and the `stem: <name> (<id>)` line
-that `voice` prints); then `voice`. Without a key, `voice`
+`voice --estimate` and report the characters and credits; then `voice`, and report the
+`stem: <name> (<id>)` line it prints. Without a key, `voice`
 records the silent state and exits 0: say so, do not hide it. On another exit read
 [references/fallbacks.md](references/fallbacks.md) and offer its choices; never switch to
 `--silent` yourself.

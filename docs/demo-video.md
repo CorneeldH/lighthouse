@@ -73,7 +73,7 @@ voice_id = "<id>"
 ```
 
 `voice` wint van `voice_id`. Is een naam onbekend of dubbelzinnig, dan stopt `voice` met exit 1, somt
-de kandidaten op als `naam (soort) — id` en besteedt geen credits. Een gekloonde stem hoort bij één
+de kandidaten op als `naam (soort) — id` en besteedt geen credits. Zet dan de ID in `voice` (een ID vraagt geen `voices_read`); `voice_id` helpt alleen als `voice` weg is. Een gekloonde stem hoort bij één
 account en is daarom niet de standaard van het pack: elke repo kiest de zijne.
 
 ## Delen
