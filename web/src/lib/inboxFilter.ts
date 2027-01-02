@@ -66,14 +66,7 @@ function subscribe(notify: () => void): () => void {
   }
 }
 
-// Whether an item passes one filter, for the earlier answer shown while the filtered one loads.
-function passes(tri: Tri, has: boolean): boolean {
-  return tri === ALL || (tri === 'yes') === has
-}
-
-export function keepItem(filter: InboxFilter, item: { has_milestone: boolean; prio_weight: number }): boolean {
-  return passes(filter.milestone, item.has_milestone) && passes(filter.priority, item.prio_weight > 0)
-}
+export const sameFilter = (a: InboxFilter, b: InboxFilter): boolean => a.milestone === b.milestone && a.priority === b.priority
 
 export const filtering = (filter: InboxFilter): boolean => filter.milestone !== ALL || filter.priority !== ALL
 

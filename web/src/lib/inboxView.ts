@@ -1,5 +1,5 @@
 import type { Finding, InboxData, InboxItem, Unchecked } from './api'
-import { filtering, keepItem, NO_FILTER, type InboxFilter } from './inboxFilter'
+import { filtering, NO_FILTER, sameFilter, type InboxFilter } from './inboxFilter'
 import { sourcesSettled } from './sourcePoll'
 
 export interface EmptyText {
@@ -33,6 +33,9 @@ export interface InboxView {
   action: StackView
   session: StackView
   contradictions: ContradictionsView
+  // The answer shown was read with another Milestone or Priority filter: the stacks load, since
+  // only the server filters on those.
+  stale: boolean
 }
 
 // What an empty stack says when the repo filter hid its items: the next step is the filter (UI-16).
@@ -95,6 +98,9 @@ function stackView(items: InboxItem[] | undefined, blocked: number | undefined, 
   return { items, empty: shared ?? own, note }
 }
 
+// Both stacks while the answer for the filter in force is still on its way: no items and no note.
+const LOADING: { action: StackView; session: StackView } = { action: { items: undefined, empty: ACTION_EMPTY }, session: { items: undefined, empty: SESSION_EMPTY } }
+
 // Both stacks, with the items `keep` lets through.
 function stackViews(
   data: InboxData | undefined,
@@ -118,20 +124,23 @@ function contradictionsView(data: InboxData | undefined, selected: ReadonlySet<s
 
 // The stacks as the reader sees them with the repos in `off` switched off and `filter` set. The
 // repos come from the sources, so a repo without items or switched off stays an option. The server
-// leaves a switched-off repo and a filtered item out and counts the blocked issues after both; the
-// items are filtered here too, for the earlier answer shown while the new one loads. An empty stack
-// says "nothing needs you" only when every requested repo is ready and current and nothing is
-// filtered, since the stack cannot know what a filter hides.
+// leaves a switched-off repo and a filtered item out and counts the blocked issues after both. The
+// repos are filtered here too, for the earlier answer shown while the new one loads; an earlier
+// answer of another Milestone or Priority filter is never filtered here but shown as loading. An
+// empty stack says "nothing needs you" only when every requested repo is ready and current and
+// nothing is filtered, since the stack cannot know what a filter hides.
 export function inboxView(data: InboxData | undefined, off: ReadonlySet<string>, filter: InboxFilter = NO_FILTER): InboxView {
   const repos = (data?.sources ?? []).map((s) => s.slug)
   const selected = new Set(repos.filter((r) => !off.has(r)))
   const repoFiltering = selected.size < repos.length
-  const keep = (items: InboxItem[] | undefined) => items?.filter((i) => (!repoFiltering || selected.has(i.repo)) && keepItem(filter, i))
+  const keep = (items: InboxItem[] | undefined) => (items && repoFiltering ? items.filter((i) => selected.has(i.repo)) : items)
+  const stale = data !== undefined && !sameFilter(data.filter, filter)
   return {
     repos,
     selected,
     filter: repos.length > 1 || repoFiltering,
-    ...stackViews(data, keep, sharedEmpty(data, selected), ownEmpty(repoFiltering, filter)),
+    ...(stale ? LOADING : stackViews(data, keep, sharedEmpty(data, selected), ownEmpty(repoFiltering, filter))),
     contradictions: contradictionsView(data, selected),
+    stale,
   }
 }

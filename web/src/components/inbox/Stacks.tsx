@@ -23,12 +23,11 @@ export function Stacks(): JSX.Element {
   const { hidden, toggle, setAll } = useRepoFilter()
   const { filter: triFilter, set } = useInboxFilter()
   const { data, error, isPending } = useInbox(hidden, triFilter)
-  const loading = isPending && !error
-
-  const { repos, selected, filter, action, session, contradictions } = useMemo(
+  const { repos, selected, filter, action, session, contradictions, stale } = useMemo(
     () => inboxView(data, new Set(hidden), triFilter),
     [data, hidden, triFilter],
   )
+  const loading = (isPending || stale) && !error
 
   return (
     <div className="space-y-3">

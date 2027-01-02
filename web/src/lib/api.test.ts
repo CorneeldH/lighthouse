@@ -184,8 +184,8 @@ describe('fetchInbox', () => {
 
   it('returns empty lists when every list is null or missing', async () => {
     stubResponse('{"needs_action":null,"needs_session":null,"contradictions":null,"contradictions_unchecked":null}', 200, 'application/json')
-    expect(await fetchInbox([])).toEqual({ needs_action: [], needs_session: [], needs_action_blocked: 0, needs_session_blocked: 0, contradictions: [], contradictions_unchecked: [], sources: [] })
+    expect(await fetchInbox([])).toEqual({ needs_action: [], needs_session: [], needs_action_blocked: 0, needs_session_blocked: 0, contradictions: [], contradictions_unchecked: [], sources: [], filter: { milestone: 'all', priority: 'all' } })
     stubResponse('{"needs_action":[],"needs_session":[]}', 200, 'application/json')
-    expect(await fetchInbox([])).toEqual({ needs_action: [], needs_session: [], needs_action_blocked: 0, needs_session_blocked: 0, contradictions: [], contradictions_unchecked: [], sources: [] })
+    expect(await fetchInbox([])).toEqual({ needs_action: [], needs_session: [], needs_action_blocked: 0, needs_session_blocked: 0, contradictions: [], contradictions_unchecked: [], sources: [], filter: { milestone: 'all', priority: 'all' } })
   })
 })

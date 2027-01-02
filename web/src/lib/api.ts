@@ -220,6 +220,8 @@ export interface InboxData {
   sources: SourceStatus[]
   // The role of the token serve writes with; absent (an older server) means answering is off.
   answer_role?: InboxRole
+  // The filter this answer was read with: the server is the only one that applies it.
+  filter: InboxFilter
 }
 
 function inboxItems(items: GeneratedInboxItem[] | null | undefined): InboxItem[] {
@@ -248,6 +250,7 @@ export async function fetchInbox(hidden: string[], filter: InboxFilter = NO_FILT
     contradictions_unchecked: body.contradictions_unchecked ?? [],
     sources: body.sources ?? [],
     answer_role: body.answer_role,
+    filter,
   }
 }
 

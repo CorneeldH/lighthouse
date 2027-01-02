@@ -303,14 +303,23 @@ describe('Stacks milestone and priority filters', () => {
     expect(segment('Priority', 'No').getAttribute('aria-pressed')).toBe('true')
   })
 
-  it('a filter change never shows the cached unfiltered answer as the filtered one', async () => {
-    stubInbox({ needs_action: [], needs_session: [{ ...base, title: 'Unfiltered', has_milestone: false }] })
+  it('[UI-15] a filter change hides the earlier answer behind the loading state until the filtered one arrives', async () => {
+    stubInbox({ needs_action: [], needs_session: [{ ...base, title: 'Unfiltered', has_milestone: false }], needs_session_blocked: 2 })
     renderStacks()
     await screen.findByRole('link', { name: 'Unfiltered' })
-    // The filtered read never answers: what shows is the earlier answer, filtered here.
-    vi.stubGlobal('fetch', vi.fn().mockImplementation(() => new Promise<Response>(() => {})))
+    let answer: (r: Response) => void = () => {}
+    vi.stubGlobal('fetch', vi.fn().mockImplementation(() => new Promise<Response>((r) => (answer = r))))
     fireEvent.click(segment('Milestone', 'Yes'))
     await waitFor(() => expect(screen.queryByRole('link', { name: 'Unfiltered' })).toBeNull())
+    for (const name of [ACTION, SESSION]) {
+      expect(within(region(name)).getByText('Loading…')).toBeTruthy()
+      expect(within(region(name)).queryByTitle(/items?$/)).toBeNull()
+      expect(region(name).textContent).not.toMatch(/verborgen door een blokkade|Nothing/)
+    }
+    const body = { needs_action: [], needs_session: [{ ...base, number: 2, title: 'Filtered', has_milestone: true }], sources: [{ slug: 'o/r', state: 'ready', refreshing: false }] }
+    answer(new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } }))
+    await screen.findByRole('link', { name: 'Filtered' })
+    expect(screen.queryAllByText('Loading…')).toHaveLength(0)
   })
 
   it('the filters stay after a reload', async () => {

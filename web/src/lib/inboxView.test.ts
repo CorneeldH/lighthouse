@@ -13,6 +13,7 @@ function data(over: Partial<InboxData>): InboxData {
     needs_session_blocked: 0,
     contradictions: [],
     contradictions_unchecked: [],
+    filter: { milestone: 'all', priority: 'all' },
     sources: [
       { slug: 'o/a', state: 'ready', refreshing: false },
       { slug: 'o/b', state: 'ready', refreshing: false },
@@ -81,21 +82,28 @@ describe('inboxView blockade note', () => {
 
 describe('inboxView milestone and priority filters', () => {
   const items = [item({ number: 1, has_milestone: true, prio_weight: 3 }), item({ number: 2, has_milestone: false, prio_weight: 0 })]
-  const numbers = (v: ReturnType<typeof inboxView>) => v.session.items?.map((i) => i.number)
 
-  it.each([
-    [{ milestone: 'all', priority: 'all' }, [1, 2]],
-    [{ milestone: 'yes', priority: 'all' }, [1]],
-    [{ milestone: 'no', priority: 'all' }, [2]],
-    [{ milestone: 'all', priority: 'yes' }, [1]],
-    [{ milestone: 'all', priority: 'no' }, [2]],
-    [{ milestone: 'yes', priority: 'no' }, []],
-  ] as const)('the filters %j keep %j of an earlier answer', (filter, want) => {
-    expect(numbers(inboxView(data({ needs_session: items }), new Set(), filter))).toEqual(want)
+  it('shows the items of an answer read with the filter in force, unfiltered by the browser', () => {
+    const filter = { milestone: 'yes', priority: 'all' } as const
+    const v = inboxView(data({ needs_session: items, needs_session_blocked: 2, filter }), new Set(), filter)
+    expect(v.stale).toBe(false)
+    expect(v.session.items?.map((i) => i.number)).toEqual([1, 2])
+    expect(v.session.note).toBe('2 verborgen door een blokkade')
+  })
+
+  it('an answer read with another filter shows no items and no note: the stacks load', () => {
+    const v = inboxView(data({ needs_session: items, needs_session_blocked: 2 }), new Set(), { milestone: 'yes', priority: 'all' })
+    expect(v.stale).toBe(true)
+    expect(v.session.items).toBeUndefined()
+    expect(v.action.items).toBeUndefined()
+    expect(v.session.note).toBeUndefined()
+    // The repos and their filter stay, so the filter bar does not jump.
+    expect(v.repos).toEqual(['o/a', 'o/b'])
   })
 
   it('[UI-16] a stack the filters emptied points at the filters', () => {
-    const v = inboxView(data({}), new Set(), { milestone: 'yes', priority: 'all' })
+    const filter = { milestone: 'yes', priority: 'all' } as const
+    const v = inboxView(data({ filter }), new Set(), filter)
     expect(v.action.empty.what).toMatch(/Milestone and Priority filters/)
     expect(v.action.empty.next).toMatch(/All/)
   })
