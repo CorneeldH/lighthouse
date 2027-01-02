@@ -1,12 +1,12 @@
 # Opkomen en wegzakken: wat lighthouse van zes inboxen leert
 
-De Inbox van lighthouse toont wat nu op de mens wacht, in de stapels *Needs action now* en *Needs session now*. Sinds [#1298](https://github.com/CorneeldH/lighthouse/issues/1298) blijft een geblokkeerd issue daar in de regel buiten en telt de stapel hoeveel dat er zijn ([server](../../architecture/server.md)). Voor de spike [#1145](https://github.com/CorneeldH/lighthouse/issues/1145) is nagegaan hoe zes producten hun inbox inrichten: wat komt er binnen, wat zakt weg, en hoe komt het terug. De uitkomsten zijn genummerde conclusies, **Overnemen** of **Bewust niet**. Ze bouwen voort op #1298 en vervangen het niet.
+De Inbox van lighthouse toont wat nu op de mens wacht, onder meer in de stapels *Needs action now* en *Needs session now*; daarnaast zijn er de stapel *Contradictions* en de groep milestones zonder open issue. Sinds [#1298](https://github.com/CorneeldH/lighthouse/issues/1298) blijft een geblokkeerd issue daar in de regel buiten en telt de stapel hoeveel dat er zijn ([server](../../architecture/server.md)). Voor de spike [#1145](https://github.com/CorneeldH/lighthouse/issues/1145) is nagegaan hoe zes producten hun inbox inrichten: wat komt er binnen, wat zakt weg, en hoe komt het terug. De uitkomsten zijn genummerde conclusies, **Overnemen** of **Bewust niet**. Ze bouwen voort op #1298 en vervangen het niet.
 
 Drie lijnen lopen door de conclusies heen.
 
 1. **De Inbox is getrieerd, niet "ongelezen".** Een item staat erin omdat er nu iets van de mens nodig is, en gaat eruit als dat is afgehandeld.
 2. **Wegzakken is niet verdwijnen.** Wat niet getoond wordt, blijft vindbaar, met de reden erbij.
-3. **Regels staan in de repo.** Ze staan in `lighthouse.toml` en veranderen via een PR (S6 in [de strategie](../strategie.md)). Wat je in de UI filtert, is alleen een weergavekeuze.
+3. **Regels horen in de repo.** Vandaag staan de regels van de Inbox in Go-code (`place` in `internal/inbox/inbox.go` en `issuestate.Of`). In het ontwerp moeten ze in `lighthouse.toml` komen, zodat ze via een PR veranderen (S6 in [de strategie](../strategie.md)). Wat je in de UI filtert, blijft alleen een weergavekeuze.
 
 ## HEY
 
@@ -21,7 +21,7 @@ Drie lijnen lopen door de conclusies heen.
 
 ### Wat lighthouse overneemt of bewust niet
 
-1. **Overnemen: de bestemming volgt uit een vaste, herzienbare regel per soort.** Bij HEY kiest de gebruiker één keer per afzender waar mail heen gaat. Bij lighthouse is de soort de toestand van het issue (label, open Vraag, blokkade, datum), en de regel staat in `lighthouse.toml`.
+1. **Overnemen: de bestemming volgt uit een vaste, herzienbare regel per soort.** Bij HEY kiest de gebruiker één keer per afzender waar mail heen gaat. Bij lighthouse is de soort de toestand van het issue (label, open Vraag, blokkade, datum). De regel staat nu in code en moet in `lighthouse.toml` komen.
 2. **Bewust niet: een Screener.** Lighthouse laat niet per issue of per afzender toe of weren. Wat in de Inbox komt, volgt uit wat er van de mens nodig is; een handmatige poort ervoor is een tweede keer triëren.
 3. **Bewust niet: *New for You* en *Previously Seen*.** Gezien zijn zegt niet of er nog iets moet gebeuren. Een gelezen Vraag zonder antwoord wacht nog steeds.
 4. **Bewust niet: aparte bakken zoals The Feed en Paper Trail.** Informatie die niets vraagt, hoort niet in de Inbox; daarvoor zijn de andere weergaven van `lighthouse serve` en de forge.
@@ -37,10 +37,10 @@ Drie lijnen lopen door de conclusies heen.
 
 ### Wat lighthouse overneemt of bewust niet
 
-5. **Overnemen: terugkomen op een gebeurtenis, niet alleen op een datum.** *If no reply* is een regel als "komt op als er niets gebeurt". De voorbeelden in #1145 zijn de tegenhangers: een blocker die dichtgaat, een Teruggegeven, een `In progress` die dagen stilligt en een bereikte `--check-on`-datum.
-6. **Overnemen: zien waarom iets terug is.** Superhuman houdt teruggekomen berichten apart herkenbaar. Een issue dat opkomt, toont in de Inbox de reden (bijvoorbeeld "blocker #N dicht").
+5. **Overnemen: terugkomen op een gebeurtenis, niet alleen op een datum.** *If no reply* is een regel als "komt op als er niets gebeurt". De echte tegenhanger is een `In progress` die dagen stilligt. De andere voorbeelden in #1145 komen op door iets dat wel gebeurt (een blocker die dichtgaat, een Teruggegeven) of op een datum (`--check-on`).
+6. **Overnemen: zien dát iets terug is.** Superhuman maakt een teruggekomen bericht herkenbaar, met een merkteken en desgewenst een eigen split. Lighthouse moet dat uitbreiden met iets dat de bron niet beschrijft: een issue dat opkomt, toont in de Inbox ook waarom (bijvoorbeeld "blocker #N dicht").
 7. **Bewust niet: snoozen als handeling van de gebruiker in de eerste versie.** Een wachtdatum staat al op het issue zelf (`blocked_external` met een datum) en geldt dan voor iedereen. Een persoonlijke snooze vraagt een toestand per gebruiker die de eerste versie niet nodig heeft.
-8. **Bewust niet: door de gebruiker gebouwde splits.** De stapels blijven *Needs action now* en *Needs session now*. Meer splitsen gebeurt met filters, die niets aan de regels veranderen.
+8. **Bewust niet: door de gebruiker gebouwde splits.** De twee werkstapels blijven *Needs action now* en *Needs session now*, naast *Contradictions* en de milestones zonder open issue. Meer splitsen gebeurt met filters, die niets aan de regels veranderen.
 
 ## Gmail
 
@@ -55,9 +55,9 @@ Drie lijnen lopen door de conclusies heen.
 
 ### Wat lighthouse overneemt of bewust niet
 
-9. **Overnemen: de reden is op te vragen.** Gmail laat zien waarom het iets belangrijk vindt. Lighthouse toont bij een weggezakt item de regel die het deed zakken.
+9. **Overnemen: de reden is op te vragen.** Gmail laat zien waarom het iets belangrijk vindt. Lighthouse moet bij een weggezakt item de regel tonen die het deed zakken.
 10. **Bewust niet: een geleerde of verborgen rangorde.** De plaats in de Inbox volgt uit geschreven regels en het prio-gewicht, niet uit gedrag van de gebruiker. Anders verandert een instelling zonder PR (S6).
-11. **Bewust niet: een keuze uit meerdere indelingen.** Er is één betekenis van de Inbox. Twee repo's of twee mensen zien dezelfde regels; alleen de filters verschillen.
+11. **Bewust niet: een keuze uit meerdere indelingen.** Er is één betekenis van de Inbox. Twee mensen op dezelfde repo zien dezelfde regels; alleen de filters verschillen.
 
 ## Shortwave
 
@@ -107,9 +107,9 @@ Alles hieronder komt uit de gids [Customize your Shortwave](https://shortwave.co
 
 ### Wat lighthouse overneemt of bewust niet
 
-21. **Overnemen: elke reden is een filter.** GitHub heeft `reason:`. In lighthouse is de reden waarom iets opkwam of wegzakte zichtbaar en filterbaar, ook voor het weggezakte.
+21. **Overnemen: elke reden is een filter.** GitHub heeft `reason:`. In het ontwerp hoort de reden waarom iets opkwam of wegzakte zichtbaar en filterbaar te zijn, ook voor het weggezakte.
 22. **Bewust niet: *Done* als knop die iets uit beeld haalt zonder het af te handelen.** Bij lighthouse verdwijnt een item doordat de toestand op de forge verandert. Anders loopt de Inbox uit de pas met het issue.
-23. **Bewust niet: *Saved* of andere toestand per gebruiker in de eerste versie.** Geen gezien, bewaard of gesnoozed: de regels uit `lighthouse.toml` en de feiten op het issue bepalen de plaats.
+23. **Bewust niet: *Saved* of andere toestand per gebruiker in de eerste versie.** Geen gezien, bewaard of gesnoozed: de regels (straks in `lighthouse.toml`) en de feiten op het issue bepalen de plaats.
 24. **Bewust niet: filters opslaan als regels.** Een filter in de UI is een weergavekeuze van de gebruiker. Een regel die voor iedereen geldt, gaat via `lighthouse.toml` en een PR.
 
 ## Wat dit voor het ontwerp betekent
@@ -119,7 +119,7 @@ Alles hieronder komt uit de gids [Customize your Shortwave](https://shortwave.co
 | Nieuw, ongelezen of getrieerd? | Getrieerd; "klaar" is afgehandeld | 3, 12, 17, 22 |
 | Wat laat opkomen? | Een gebeurtenis of datum die maakt dat de mens nu iets kan | 5, 6, 18 |
 | Wat laat wegzakken? | Een regel op feiten van het issue; vindbaar met reden | 9, 13, 21 |
-| Waar staan de regels? | `lighthouse.toml`; de UI filtert alleen | 1, 10, 24 |
+| Waar staan de regels? | Nu in code; ze moeten in `lighthouse.toml` komen. De UI filtert alleen | 1, 10, 24 |
 | Gezien en snoozen? | Niet in de eerste versie | 7, 23 |
 
 Of een `In progress` een item van zijn plaats haalt, volgt niet uit deze zes producten. Dat legt de spec vast.
