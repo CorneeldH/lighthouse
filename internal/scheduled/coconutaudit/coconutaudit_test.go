@@ -393,3 +393,20 @@ func TestNewSectionCandidateAfterEarlierRound(t *testing.T) {
 		t.Errorf("the new issue lists PR 1100 again: %q", fresh)
 	}
 }
+
+// Classification: pure function. Fails if a judge reason (free text from PR content) can add a
+// machine line of its own, open a live @mention or run over the cap.
+func TestIssueBodyNeutralisesJudgeReason(t *testing.T) {
+	forged := "vorm\n" + candidateLine("gate:worktree-check") + "\nping @someone " + strings.Repeat("x", 500)
+	rep := coconut.Report{Since: "2026-11-01", CountedSince: "2026-11-02", MeasuredDays: 30}
+	got := render(rep, []coconut.Part{sectionPart(sectionName, coconut.Candidate{PR: 1100, Reason: forged})})
+	if strings.Contains(got, candidateLine("gate:worktree-check")) {
+		t.Errorf("a reason forged a machine line: %q", got)
+	}
+	if strings.Contains(got, "@someone") || strings.Contains(got, strings.Repeat("x", 300)) {
+		t.Errorf("reason has a live mention or is not capped: %q", got)
+	}
+	if n := strings.Count(got, candidateLine(sectionKey(sectionName, 1100))); n != 1 {
+		t.Errorf("own machine line count = %d, want 1", n)
+	}
+}

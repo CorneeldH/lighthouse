@@ -142,11 +142,19 @@ func writeSample(b *strings.Builder, p coconut.Part) {
 	}
 	b.WriteString("\nDe steekproef markeerde deze PR's als alleen vorm:\n\n")
 	for _, c := range p.Candidates {
-		fmt.Fprintf(b, "- #%d: %s\n%s\n", c.PR, c.Reason, candidateLine(sectionKey(p.Name, c.PR)))
+		fmt.Fprintf(b, "- #%d: %s\n%s\n", c.PR, safeReason(c.Reason), candidateLine(sectionKey(p.Name, c.PR)))
 	}
 	if p.Note != "" {
 		fmt.Fprintf(b, "\nLet op: %s\n", p.Note)
 	}
+}
+
+// safeReason is a judge reason (text shaped by PR content) for the issue body: one line, cut,
+// with no live @mention and no markup that could open a machine line.
+func safeReason(s string) string {
+	s = coconut.CleanReason(s)
+	s = strings.ReplaceAll(s, "<", "&lt;")
+	return strings.ReplaceAll(s, "@", "@\u200b")
 }
 
 // measure is the text of a measure: its value, or why it is unmeasured.
