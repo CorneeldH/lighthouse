@@ -1,6 +1,7 @@
 package server
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"reflect"
@@ -23,7 +24,12 @@ func (n nullableDirection) MarshalJSON() ([]byte, error) {
 	if n.Direction == nil {
 		return []byte("null"), nil
 	}
-	return json.Marshal(n.Direction)
+	// No HTML escaping: the markdown of the items reads the same as in `direction show --json`.
+	var b bytes.Buffer
+	enc := json.NewEncoder(&b)
+	enc.SetEscapeHTML(false)
+	err := enc.Encode(n.Direction)
+	return b.Bytes(), err
 }
 
 // Schema is the Direction schema or null.
