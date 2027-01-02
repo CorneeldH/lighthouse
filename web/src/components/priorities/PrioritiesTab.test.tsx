@@ -1051,6 +1051,14 @@ describe('PrioritiesTab search', () => {
     expect(legendButton('to do').getAttribute('aria-pressed')).toBe('false')
   })
 
+  it('lets the first Escape in a whitespace-only field clear the legend choice', async () => {
+    await open()
+    fireEvent.click(legendButton('to do'))
+    type('  ')
+    expect(fireEvent.keyDown(field(), { key: 'Escape' })).toBe(true)
+    expect(legendButton('to do').getAttribute('aria-pressed')).toBe('false')
+  })
+
   it('clears the term on Escape on Status too, where no legend shows', async () => {
     await open()
     fireEvent.click(screen.getByRole('button', { name: /^Status/ }))

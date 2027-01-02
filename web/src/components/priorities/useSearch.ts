@@ -65,7 +65,7 @@ export interface Search {
   // The term as typed, and the keystroke that changes it.
   raw: string
   setRaw: (v: string) => void
-  // Escape in the field: clears a term and marks the key as handled; in an empty field it passes,
+  // Escape in the field: clears a term (whitespace alone is none) and marks the key as handled; in an empty field it passes,
   // so the legend listener drops the legend choice with the same key.
   onEscape: (e: KeyboardEvent) => void
   q: SearchQuery
@@ -89,7 +89,7 @@ export function useSearch(view: SearchView, scope: SearchScope): Search {
     [q, repos, graph, selected, milestoneFilter, waitFilter],
   )
   const onEscape = (e: KeyboardEvent) => {
-    if (raw === '') return
+    if (!hasQuery(q)) return
     e.preventDefault()
     setRaw('')
   }
