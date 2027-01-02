@@ -1179,8 +1179,8 @@ type OtelCollector struct {
 	Protocol string
 	// Headers are header names only, never a value.
 	Headers []string
-	// ClaudeEnv is the choice to let init write the OTel environment into the Claude Code
-	// project settings; Unset when the key is absent.
+	// ClaudeEnv is the choice to let init write the OTel telemetry keys into the Claude Code user
+	// settings (and maintain them on a later init or uninstall); Unset when the key is absent.
 	ClaudeEnv Tristate
 }
 

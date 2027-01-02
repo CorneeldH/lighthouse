@@ -562,7 +562,7 @@ func revertRules(rel string, rules []string, created bool, load func(string) (*p
 // revertOtelBlocks plans the removal of the env keys created.toml records in [otel_blocks]. A key
 // goes when the fingerprint of its value is still the record; an edited value stays with a note.
 // A file that is absent here holds nothing to revert (a record of settings.local.json may be a
-// colleague's). Only JSON records are reverted. Every file is one *planned, so a file that also holds hooks is written once.
+// colleague's). Records of a non-JSON file are skipped. Every file is one *planned, so a file that also holds hooks is written once.
 func revertOtelBlocks(f files, c created.Created, load func(string) (*planned, error)) (notes []string, err error) {
 	for _, rel := range otelRecordFiles(c.OtelBlocks) {
 		// The user settings live outside the repo: planUserOtel reverts them.

@@ -33,8 +33,8 @@ type Created struct {
 	ExcludeLines []string `toml:"exclude_lines"`
 	// LocalFiles are the files a local install wrote that are not in the manifest.
 	LocalFiles []string `toml:"local_files"`
-	// OtelBlocks maps "<repo-relative path>#<NAME>" to otelenv.Fingerprint of the value init wrote
-	// there (for the Codex section the name is "[otel]"). Read decodes the [otel_blocks] table
+	// OtelBlocks maps "<repo-relative path>#<NAME>" (or "user:settings.json#<NAME>" for the user
+	// settings) to otelenv.Fingerprint of the value init wrote there. Read decodes the [otel_blocks] table
 	// like any other field, so md.Undecoded() stays empty for it.
 	OtelBlocks map[string]string `toml:"otel_blocks"`
 }

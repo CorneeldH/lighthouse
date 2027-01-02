@@ -1058,7 +1058,7 @@ antwoord komt in `host.toml`:
 claude_env = true   # false legt het nee vast; zonder sleutel vraagt init
 ```
 
-**Waarom twee bestanden.** Claude Code negeert in project- en lokale instellingen de telemetriesleutels
+**Waarom drie bestanden.** Claude Code negeert in project- en lokale instellingen de telemetriesleutels
 (zie *beperkingen van de harnassen* hieronder). Init verdeelt de sleutels daarom:
 
 | Sleutels | Bestand |
@@ -1080,7 +1080,10 @@ vraag zegt dat de instellingen voor al je repos gelden, niet alleen deze. Een En
 - `claude_env = true` in `host.toml` geldt als die toestemming: een interactieve init vraagt dan niet
   opnieuw en vult aan wat ontbreekt.
 - `init --upgrade` vraagt niets en voegt geen sleutel toe. Hij onderhoudt je gebruikersinstellingen
-  alleen met `claude_env = true`, en dan alleen wat init er schreef.
+  alleen met `claude_env = true`, en dan alleen wat init er schreef. Een gewone `init` met
+  `claude_env = true` zet een sleutel die je zelf uit je gebruikersinstellingen haalde wel terug; alleen
+  `--upgrade` respecteert dat. Wil je een sleutel kwijt, geef hem dan een eigen waarde (bijvoorbeeld `0`):
+  een eigen waarde blijft staan. Of zet `claude_env = false`.
 
 **Een bestaande waarde blijft staan.** Heeft een sleutel in je gebruikersinstellingen al een andere
 waarde, dan overschrijft init hem nooit: het toont de huidige en de gewenste waarde (het deel van een
@@ -1120,7 +1123,8 @@ op:
   raakt `.claude/settings.local.json` en je gebruikersinstellingen alleen aan met `claude_env = true`
   (voor de eerste ook alleen als dat bestand in jouw checkout bestaat). Komt een waarde niet meer overeen
   met haar record (je paste hem met de hand aan), dan blijft hij staan met `kept:`; een sleutel die je
-  verwijderde blijft weg, met zijn record. Met `claude_env = false` en een bestaand record doet
+  verwijderde komt met `--upgrade` niet terug (een gewone `init` met `claude_env = true` zet hem wel terug,
+  zie hierboven). Met `claude_env = false` en een bestaand record doet
   `--upgrade` niets.
 - `uninstall` verwijdert in de projectbestanden de sleutels waarvan de waarde nog het record is, en een
   bestand dat init zelf maakte en dat daarna leeg is. In je gebruikersinstellingen verwijdert hij alleen
@@ -1129,8 +1133,8 @@ op:
   een regel af dat die sleutels voor al je repos golden, en verwijdert het bestand nooit; een leeg
   geworden `env` gaat weg. Een aangepaste waarde blijft met `kept:`.
 
-Een eerdere versie van deze tak schreef de zes sleutels ook in `.claude/settings.json`; die is nooit
-uitgebracht. Een volgende `init` of `init --upgrade` haalt ze daar weg als hun waarde nog het record is.
+Staan de zes telemetriesleutels nog in `.claude/settings.json` met een waarde die nog het record is, dan
+haalt een volgende `init` of `init --upgrade` ze daar weg.
 
 **Codex.** Init zet hier niets voor Codex. Volgens de Codex-documentatie slaat Codex `otel` over in een
 project-lokale `.codex/config.toml`; voeg de sectie zelf toe aan `~/.codex/config.toml`:
@@ -1157,9 +1161,12 @@ Een sessie zonder `/status`-melding is geen bewijs dat het werkt: controleer met
 de collector data ontvangt.
 
 **Waarschuwing voor collega's.** In `.claude/settings.json` komt alleen `lighthouse.repo=<repo>`; dat
-geldt voor iedereen die de repo pullt en stuurt zelf niets. Telemetrie naar de collector staat per
-gebruiker aan, omdat elk zijn eigen gebruikersinstellingen kiest; een collega die niet koos, stuurt niets
-en houdt zijn eigen backend.
+geldt voor iedereen die de repo pullt. Telemetrie naar de collector staat per gebruiker aan, omdat elk
+zijn eigen gebruikersinstellingen kiest; een collega die niet koos, stuurt niets naar de collector en
+houdt zijn eigen backend. Let op: een projectwaarde wint van een gebruikerswaarde en `env` wordt per
+sleutel samengevoegd, dus in deze repo vervangt die `OTEL_RESOURCE_ATTRIBUTES` de eigen waarde van elke
+collega (gebruikersinstellingen of shell), ook van wie nee zei; alleen wie ja zei krijgt een
+samengevoegde waarde in `.claude/settings.local.json`.
 
 **Waarschuwing.** `lighthouse host-check` en de tick melden op stderr één regel als
 `[otel_collector]` aan staat en niets luistert op `127.0.0.1:4317`. Dat verandert geen exitcode en

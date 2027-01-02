@@ -29,7 +29,7 @@ const (
 	recordSep       = "#"
 	// personalSettings holds the value of the user: git must ignore it.
 	personalSettings = localinstall.Settings
-	otelEnvSkipped   = "note: de OTel-omgeving is niet in de projectinstellingen gezet: "
+	otelEnvSkipped   = "note: de OTel-omgeving is niet in je gebruikersinstellingen gezet: "
 	// userRecordFile is the file part of the created.toml records of the user settings: no home
 	// path in a tracked file.
 	userRecordFile = "user:" + userSettingsName
@@ -499,7 +499,7 @@ type keyState struct {
 }
 
 // decideEnvKey is the decision table of one key. A value is init's when its fingerprint equals the
-// record; a key the user removed stays removed.
+// record. A key that is absent is added again by a plain init with a stored claude_env = true (only --upgrade adds nothing, so a removal holds there).
 func decideEnvKey(s keyState) keyAction {
 	if !s.present {
 		return decideAbsentKey(s)
