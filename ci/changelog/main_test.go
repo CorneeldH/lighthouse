@@ -145,3 +145,57 @@ func TestRunReleaseRefusesExistingTag(t *testing.T) {
 		t.Fatalf("code=%d stderr=%q", code, stderr)
 	}
 }
+
+// requireTypeRun adds one fragment of type typ on top of checkRepo and runs `check --require-type want`.
+func requireTypeRun(t *testing.T, typ, want string) (code int, stderr string) {
+	t.Helper()
+	root, c1 := checkRepo(t)
+	if typ != "" {
+		write(t, filepath.Join(root, "changelog.d", "new.md"), "---\ntype: "+typ+"\n---\nText.\n")
+	} else {
+		write(t, filepath.Join(root, "code.go"), "package b\n")
+	}
+	c2 := commit(t, root, "two")
+	var errOut bytes.Buffer
+	code = run([]string{"check", "--base", c1, "--head", c2, "--root", root, "--require-type", want}, new(bytes.Buffer), &errOut)
+	return code, errOut.String()
+}
+
+func TestCheckRequireTypeAcceptsMatch(t *testing.T) {
+	if code, stderr := requireTypeRun(t, typeSecurity, typeSecurity); code != 0 || stderr != "" {
+		t.Fatalf("exit = %d, stderr = %q; want 0 and empty", code, stderr)
+	}
+}
+
+func TestCheckRequireTypeRejectsOtherType(t *testing.T) {
+	code, stderr := requireTypeRun(t, "fixed", typeSecurity)
+	if code != 1 || !strings.Contains(stderr, typeSecurity) || !strings.Contains(stderr, "changelog.d/<branch>.md") {
+		t.Fatalf("exit = %d, stderr = %q; want 1 naming the type and the path pattern", code, stderr)
+	}
+}
+
+func TestCheckRequireTypeRejectsNoFragment(t *testing.T) {
+	code, stderr := requireTypeRun(t, "", typeSecurity)
+	if code != 1 || !strings.Contains(stderr, typeSecurity) || !strings.Contains(stderr, "changelog.d/<branch>.md") {
+		t.Fatalf("exit = %d, stderr = %q; want 1 naming the type and the path pattern", code, stderr)
+	}
+}
+
+func TestCheckRequireTypeIgnoresOldFragment(t *testing.T) {
+	root, c1 := checkRepo(t)
+	write(t, filepath.Join(root, "changelog.d", "old.md"), "---\ntype: security\n---\nEdited.\n")
+	write(t, filepath.Join(root, "changelog.d", "new.md"), goodFragment)
+	c2 := commit(t, root, "two")
+	var errOut bytes.Buffer
+	code := run([]string{"check", "--base", c1, "--head", c2, "--root", root, "--require-type", typeSecurity}, new(bytes.Buffer), &errOut)
+	if code != 1 {
+		t.Fatalf("exit = %d, stderr = %q; want 1 (edited old fragment is not new)", code, errOut.String())
+	}
+}
+
+func TestCheckRequireTypeUnknownType(t *testing.T) {
+	code, stderr := requireTypeRun(t, typeSecurity, "bogus")
+	if code != 2 || !strings.Contains(stderr, "--require-type") || !strings.Contains(stderr, "'bogus'") {
+		t.Fatalf("exit = %d, stderr = %q; want 2, a usage error naming the flag and value", code, stderr)
+	}
+}

@@ -7,7 +7,8 @@
 // Calls, all through `go run ./ci/changelog <command>`:
 //
 //   - `check --base B --head H` runs on every PR. It needs at least one fragment added in
-//     `B...H` and refuses any fragment that does not parse.
+//     `B...H` and refuses any fragment that does not parse. With `--require-type T` it needs an
+//     added fragment of type T instead of any type.
 //   - `release --version vX.Y.Z [--date YYYY-MM-DD]` writes the section into CHANGELOG.md, removes
 //     the fragments and prints the tag. Nothing releasable, or a version that has a tag, is exit 1.
 //   - `released` prints the fragment names an earlier `chore(release): vX.Y.Z` commit removed.
@@ -149,13 +150,17 @@ func run(args []string, stdout, stderr io.Writer) int {
 func (c *cli) check(args []string) int {
 	base := c.fs.String("base", "", "base revision")
 	head := c.fs.String("head", "", "head revision")
+	requireType := c.fs.String("require-type", "", "also require an added fragment of this type")
 	if code, done := c.parseNoPositional(args); done {
 		return code
 	}
 	if *base == "" || *head == "" {
 		return c.usageError("--base and --head are required")
 	}
-	return runCheck(*c.root, *base, *head, c.stderr)
+	if *requireType != "" && !contains(types, *requireType) {
+		return c.usageError("invalid --require-type '" + *requireType + "' (want " + strings.Join(types, ", ") + ")")
+	}
+	return runCheck(*c.root, *base, *head, *requireType, c.stderr)
 }
 
 func (c *cli) release(args []string) int {
@@ -319,7 +324,7 @@ func (c *cli) notes(args []string) int {
 	return runNotes(*c.root, pos[0], c.stdout, c.stderr)
 }
 
-func runCheck(root, base, head string, stderr io.Writer) int {
+func runCheck(root, base, head, requireType string, stderr io.Writer) int {
 	added, err := addedFragments(root, base, head)
 	if err != nil {
 		sayf(stderr, "COULD NOT CHECK: %v\n", err)
@@ -329,12 +334,28 @@ func runCheck(root, base, head string, stderr io.Writer) int {
 		say(stderr, err)
 		return 1
 	}
+	if requireType != "" {
+		return checkRequireType(root, added, requireType, stderr)
+	}
 	if len(added) == 0 {
 		sayf(stderr, "no new fragment in %s/: add one (see docs/releasing.md), "+
 			"type `security` for a fix of a known vulnerability, type `internal` if the change needs no changelog entry\n", fragmentDir)
 		return 1
 	}
 	return 0
+}
+
+// checkRequireType is a verdict (exit 1) unless one of the added fragments has type typ. A
+// fragment of another type, or one not added in the range, does not count.
+func checkRequireType(root string, added []string, typ string, stderr io.Writer) int {
+	for _, p := range added {
+		if f, err := parseFragment(filepath.Join(root, p)); err == nil && f.typ == typ {
+			return 0
+		}
+	}
+	sayf(stderr, "no new fragment of type `%s`: add %s/<branch>.md with `type: %s` "+
+		"(a `/` in the branch name becomes `-`, see docs/releasing.md)\n", typ, fragmentDir, typ)
+	return 1
 }
 
 func runRelease(root, version, date string, stdout, stderr io.Writer) int {
