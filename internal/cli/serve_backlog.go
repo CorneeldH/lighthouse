@@ -26,8 +26,8 @@ var serveBacklogExec = NewBacklogExec
 var errServeStopping = errors.New("serve is stopping: no new judgment")
 
 // backlogServe is the backlog judgment of serve: the suggestions read the database and the
-// cached planning, never the forge; a judgment runs in a goroutine on the context of serve, which
-// serve waits for before it closes the store.
+// cached planning, never the forge; a judgment runs in a goroutine on the refresh context of serve,
+// which serve cancels and waits for before it closes the store.
 type backlogServe struct {
 	ctx    context.Context
 	db     *sql.DB
@@ -46,7 +46,7 @@ type backlogServe struct {
 }
 
 // newBacklogServe is the backlog judgment over the repos of sources, whose checkouts are roots;
-// lines of the judgments go to log.
+// the judgments run on ctx and their lines go to log.
 func newBacklogServe(ctx context.Context, db *sql.DB, cache *server.RepoCache, sources []overview.RepoSource,
 	roots map[string]string, log io.Writer) *backlogServe {
 	forges := make(map[string]forge.Forge, len(sources))
@@ -94,6 +94,7 @@ func (b *backlogServe) judge(ctx context.Context, repo string) error {
 	if !ok {
 		return fmt.Errorf("%w: %s", server.ErrUnknownRepo, repo)
 	}
+	src := b.source(repo, f) // before the lock: it runs git
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if b.stopped {
@@ -106,7 +107,6 @@ func (b *backlogServe) judge(ctx context.Context, repo string) error {
 	if !ok {
 		return backlogjudge.ErrBusy
 	}
-	src := b.source(repo, f)
 	b.active++
 	b.running.Go(func() {
 		defer b.done()
@@ -145,14 +145,25 @@ func (b *backlogServe) source(slug string, f forge.Forge) backlogjudge.Source {
 	}
 	src.Root = root
 	repo, err := repoconfig.Load(root)
-	if err != nil || !strings.EqualFold(repo.Slug, slug) {
+	if err != nil {
+		b.noDirection(slug, root, oneLine(err))
+		return src
+	}
+	if !strings.EqualFold(repo.Slug, slug) {
+		b.noDirection(slug, root, fmt.Sprintf("its lighthouse.toml names %q", repo.Slug))
 		return src
 	}
 	src.Language = repo.Language
 	if origin := b.origin(root); !strings.EqualFold(origin, slug) {
-		_, _ = fmt.Fprintf(b.log, "lighthouse: backlog judgment of %s: checkout %s has origin %q: no direction documents\n", slug, root, origin)
+		b.noDirection(slug, root, fmt.Sprintf("its origin is %q", origin))
 		return src
 	}
 	src.Paths = repo.Paths
 	return src
+}
+
+// noDirection is the log line of a judgment of slug that reads no direction documents from its
+// checkout root, for why.
+func (b *backlogServe) noDirection(slug, root, why string) {
+	_, _ = fmt.Fprintf(b.log, "lighthouse: backlog judgment of %s: checkout %s: %s: no direction documents\n", slug, root, why)
 }

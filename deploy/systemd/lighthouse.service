@@ -23,12 +23,16 @@
 # ignores a directory that does not exist; without it a machine lacking one of the homes would
 # fail the first start with 226/NAMESPACE.
 #
-# Why PATH, RuntimeDirectory and ~/.claude: the backlog judgment that serve starts (#439) runs
+# Why PATH and RuntimeDirectory: the backlog judgment that serve starts (#439) runs
 # `claude -p` in a temporary directory. A user unit gets the manager's PATH, without
 # ~/.local/bin where the claude installer puts claude; under ProtectSystem=strict /tmp is
 # read-only, so TMPDIR points at the RuntimeDirectory= that systemd creates writable (%t is
-# $XDG_RUNTIME_DIR); and claude writes its state in ~/.claude and ~/.claude.json, which
-# ReadWritePaths= keeps writable under ProtectHome=read-only.
+# $XDG_RUNTIME_DIR).
+#
+# Why ~/.claude stays read-only: claude may need to write its credentials and state in
+# ~/.claude and ~/.claude.json. This unit does not open them under ProtectHome=read-only, as
+# serve listens on the network; making them writable for the judge is left to the operator
+# (docs/install.md).
 #
 # Install (details in docs/install.md): first download the release binary into ~/.local/bin/lighthouse
 # (it carries the web UI), then fetch this unit for the same tag:
@@ -58,7 +62,7 @@ Restart=on-failure
 RestartSec=5
 ProtectSystem=strict
 ProtectHome=read-only
-ReadWritePaths=-%h/.codex -%h/.codex-specreview -%h/.claude -%h/.claude.json
+ReadWritePaths=-%h/.codex -%h/.codex-specreview
 NoNewPrivileges=true
 StandardOutput=journal
 StandardError=journal

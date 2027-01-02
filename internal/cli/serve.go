@@ -359,7 +359,8 @@ func serve(ctx context.Context, addr, dbPath string, rs serveForge, meta server.
 	_, prioForges := prioritySources(rs.sources)
 	settingsAPI, settingsStopped := startSettings(refreshCtx, levels, prioForges, errOut)
 	slugs := rs.slugs
-	backlog := newBacklogServe(ctx, st.DB, cache, rs.sources, roots, errOut)
+	// The judgments end with the refreshers, so a serve error never waits on a running one.
+	backlog := newBacklogServe(refreshCtx, st.DB, cache, rs.sources, roots, errOut)
 	acts := newInboxActs(rs.actors, runStateIn(st.DB))
 	// The role is checked once at the start, in the background so the forge never holds up the
 	// first page; every write checks it again.

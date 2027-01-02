@@ -353,3 +353,20 @@ func TestServeBacklogJudgeRefused(t *testing.T) {
 		t.Errorf("after wait: err = %v, want serve is stopping", err)
 	}
 }
+
+// Red when a checkout without a loadable lighthouse.toml, or one of another repo, drops the
+// direction documents without a line on the log.
+func TestServeBacklogSourceNotesSkippedDirection(t *testing.T) {
+	other := backlogCheckout(t, "https://github.com/o/r.git")
+	if err := os.WriteFile(filepath.Join(other, "lighthouse.toml"), []byte("[forge]\nrepo = \"o/other\"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for name, root := range map[string]string{"no config": t.TempDir(), "other repo": other} {
+		log := &syncBuf{}
+		b := newBacklogServe(context.Background(), nil, nil, nil, map[string]string{backlogSlug: root}, log)
+		src := b.source(backlogSlug, &readOnlyForge{})
+		if src.Paths != (repoconfig.Paths{}) || !strings.Contains(log.String(), "no direction documents") {
+			t.Errorf("%s: paths %+v, log %q; want no paths and a line", name, src.Paths, log.String())
+		}
+	}
+}
