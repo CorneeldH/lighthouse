@@ -155,6 +155,8 @@ reliable by proof, a canary per rule, never by loosening its configuration until
   `internal/canary/go_test.go:TestGoLintGateFloorHostileConfig`.
 - The PowerShell lint rules and their canaries are a bijection,
   `internal/canary/powershell_test.go:TestPowershellLintBijection`.
+- Every pack under `pack/` has a lint checker or is listed in `packsWithoutLanguage`; one that is neither is unchecked, never skipped,
+  `internal/lintcheck/packs_test.go:TestEveryPackDirIsKnown`.
 - Every ruff rule of the Python pack blocks on its canary,
   `tests/pack/python/test_canary.py:test_every_ruff_rule_blocks`.
 - A selector without its tool is unchecked, never green,

@@ -5,11 +5,12 @@ dezelfde linter, op dezelfde versie en met die vloer aan, ook in CI draait en CI
 `lighthouse lint check` controleert dat per taalpack: de pin, de config en de CI-stap.
 
 ```
-lighthouse lint check [--lang python|go|node|shell]... [--dir <pad>]...
+lighthouse lint check [--lang python|go|node|shell|powershell]... [--dir <pad>]...
 ```
 
 - Zonder `--lang` controleert de check de taalpacks uit `.lighthouse/manifest.toml`. Met `--lang`
-  alleen die taal; een taal die niet geïnstalleerd is, is exit 3.
+  alleen die taal; een taal die niet geïnstalleerd is, is exit 3. `--lang` leest geen manifest:
+  een pack zonder checker meldt alleen de standaardroute (zie [Een pack zonder checker](#een-pack-zonder-checker)).
 - `--dir` wijst bij Node de map met de `package.json` aan. Zonder `--dir` controleert de check
   elke workspace-root: een gevolgde `package.json` die geen workspace is van een `package.json`
   erboven. Een `package.json` onder een map `testdata` is een fixture en telt niet.
@@ -46,6 +47,53 @@ root aanwezig is, aan een pin in `devDependencies` of een configbestand:
 - **Beide linters in één root** (een eslint-pin of -config naast een Biome-pin of -config): beide
   moeten aangesloten zijn. De check meldt de ontbrekende onderdelen van elk apart en noemt een
   linter alleen `wired` als al zijn onderdelen er zijn.
+
+## PowerShell
+
+Het pack `powershell` is aangesloten met PSScriptAnalyzer: de regel `psscriptanalyzer: wired` staat er
+als alle onderdelen er zijn. Drie onderdelen:
+
+- **De pin**: `.psscriptanalyzer-version` in de root (eerste regel). De hook leest eerst
+  `LIGHTHOUSE_PSSA_VERSION` en dan dit bestand, en laadt exact die modulversie. CI moet dezelfde
+  versie installeren: `Install-Module PSScriptAnalyzer -RequiredVersion <pin>` of
+  `-RequiredVersion (Get-Content .psscriptanalyzer-version)`.
+- **Het settings-bestand**: `PSScriptAnalyzerSettings.psd1` in de root, of het bestand dat CI met
+  `-Settings` kiest. Geen bestand is goed; een bestand dat een vloerregel uitzet of versmalt
+  (`ExcludeRules`, `IncludeRules`, `Rules`, `Severity`) is rood. De check leest het als literaal
+  PowerShell-data; een waarde die geen literaal is, is exit 3.
+- **De CI-stap**, in een van twee vormen:
+  - (a) `Invoke-ScriptAnalyzer … -EnableExit` als laatste statement van een `shell: pwsh`-stap, of
+    van een `pwsh -Command`-string in een bash-stap. Zonder `-EnableExit` faalt de aanroep nooit op
+    een bevinding: `Invoke-ScriptAnalyzer does not fail on a finding: add -EnableExit` (exit 1).
+  - (b) `psscriptanalyzer-repo.ps1` met `-Rules` die elke vloerregel noemt.
+
+Rood geeft: een ontbrekende pin, een CI-versie die niet de pin is, een settings-bestand dat de
+vloer uitzet, geen CI-stap, een aanroep zonder `-EnableExit`, of een aanroep die de check niet
+herkent. Een splat, een herdefinitie van de functie of een alias, een vroege `exit` of `return`
+maakt de aanroep `step not recognised` (exit 1).
+
+### Bekende beperkingen
+
+- `-EnableExit` geeft als exitcode het aantal bevindingen (broncode van PSScriptAnalyzer 1.23.0).
+  Boven 255 loopt dat op Linux om, en het gedrag via de GitHub Actions-wrapper van `pwsh` en via
+  `pwsh -Command` is niet geverifieerd. Daarom telt vorm (a) alleen als laatste statement.
+- `-Severity` op de aanroep versmalt de vloer, tenzij `Error`, `Warning` en `Information` alle drie
+  genoemd zijn.
+- Een `exit` in een aangeroepen functie of een dot-sourced script, of `[Environment]::Exit` vóór de
+  aanroep, ziet de check niet.
+- `Install-Module -RequiredVersion` pint de installatie, maar `Invoke-ScriptAnalyzer` laadt zelf de
+  hoogste geïnstalleerde versie. Een `Import-Module PSScriptAnalyzer -RequiredVersion <pin>` eerder
+  in dezelfde stap geeft zekerheid.
+- Vorm (b), `psscriptanalyzer-repo.ps1`, controleert één bestand.
+- `-Settings` naar een ontbrekend bestand, of naar een presetnaam zoals `PSGallery`, is exit 3.
+
+## Een pack zonder checker
+
+Een pack in het manifest dat geen taalchecker heeft en niet in `packsWithoutLanguage` staat (nu `core`
+en `demo-video`), is exit 3 met de naam van het pack: `lint check: COULD NOT CHECK — no lint checker
+for pack <pack>`. Zo slaat de check een nieuw taalpack niet stil over. Alleen in de standaardroute, omdat
+`--lang <x>` geen manifest leest. De test `TestEveryPackDirIsKnown` bewaakt dat elk pack een checker
+heeft of in die lijst staat.
 
 ## Uitvoer en exitcodes
 
@@ -91,6 +139,7 @@ De vloer is de waarde van `BLOCKING_RULES` in de **geïnstalleerde** linterhook 
 | Python | `ruff-format-check.sh` | de ruff-codes uit `BLOCKING_RULES` |
 | Go | `go-lint-gate.sh` | de golangci-linters uit `BLOCKING_RULES` |
 | Shell | `shell-lint-check.sh` | de SC-codes uit `BLOCKING_RULES` |
+| PowerShell | `powershell-lint-check.sh` | de PSScriptAnalyzer-regels uit `BLOCKING_RULES` (`PSAvoidUsingInvokeExpression`, `PSAvoidUsingPlainTextForPassword`, `PSAvoidUsingConvertToSecureStringWithPlainText`, `PSAvoidUsingEmptyCatchBlock`, `PSUseDeclaredVarsMoreThanAssignments`) |
 | Node, Expo | geen | geen vloer: een config die een keuze maakt volstaat |
 
 IDs die de hook als geen linterregel aanmerkt (zoals `typecheck` bij Go of de strikte
@@ -106,6 +155,7 @@ shell-drempel), eist de check niet in de config. Andere hooks met `BLOCKING_RULE
 | Go | `.golangci-version` | `golangci/golangci-lint-action` met `version: <pin>`, of een installatie van die versie |
 | Node, Expo | `eslint` of `@biomejs/biome` in `devDependencies`, met een exacte versie (geen `^`, `~`, bereik of tag) | een installatie uit de lockfile vóór de lintstap, in dezelfde job |
 | Shell | `SHELLCHECK_PIN` in de geïnstalleerde `.lighthouse/scripts/lib/shellcheck-bin.sh` | `.lighthouse/scripts/shellcheck-repo.sh` (gebruikt de pin zelf), of een installatie van die versie |
+| PowerShell | `.psscriptanalyzer-version` | `Install-Module PSScriptAnalyzer -RequiredVersion <pin>` of `-RequiredVersion (Get-Content .psscriptanalyzer-version)`, of `psscriptanalyzer-repo.ps1 -Version <pin>` |
 
 Een CI-stap die de linter zonder versie installeert (`pip install ruff`, `apt install shellcheck`)
 of op een andere versie, geeft `CI version not pinned` of `CI version <x>, pin <y>`.
@@ -128,6 +178,7 @@ gewone `npm install` telt niet: die mag een andere versie van de linter kiezen d
 | Go | `.golangci.yml` (of `.yaml`, `.toml`, `.json`) met `version: "2"` | elke vloerlinter zit in `linters.default` (`standard` of `all`) of `linters.enable`, en niet in `linters.disable`. Zonder `linters.default` is de vloer niet expliciet; een v1-config geeft `config not version 2` |
 | Shell | `.shellcheckrc` (of `shellcheckrc`) in de root van de repo, alleen als die er is: geen rc-bestand is goed | geen `disable=` van een vloercode, ook niet via `disable=all` of een codebereik |
 | Node, Expo (eslint) | `eslint.config.{js,mjs,cjs,ts}` of `.eslintrc.*` | het bestand maakt een keuze: een `rules`-sleutel, een `extends` of een verwijzing naar een preset. Alleen `ignores` telt niet. De check parseert geen JavaScript; commentaar buiten strings telt niet mee |
+| PowerShell | `PSScriptAnalyzerSettings.psd1` in de root van de repo, alleen als die er is: geen settings-bestand is goed. CI kan een ander bestand kiezen met `-Settings <pad>` | het bestand zet geen vloerregel uit: geen vloerregel in `ExcludeRules`, geen `IncludeRules` of `Rules`-lijst die er een mist, geen `Severity` die ze versmalt |
 | Node, Expo (Biome) | `biome.json` of `biome.jsonc` in de Node-root | het bestand bestaat. Een keuze eist de check niet: de `recommended`-regels van Biome gelden ook zonder |
 
 Alleen het configbestand telt. Een linterdefault die de vloer toevallig dekt, of een selectie die
@@ -153,6 +204,7 @@ Wat wel telt, is een vlag die de vloer uitzet of versmalt:
 | golangci-lint | `--disable`, `--enable-only`, `--default none`, `--config` naar een bestand dat de vloer mist |
 | shellcheck | `-e`/`--exclude` of `-i`/`--include` zonder een vloercode, `--severity` boven een vloercode, `SHELLCHECK_OPTS` in `env:` van workflow, job of stap met een van die vlaggen |
 | eslint | `--no-eslintrc`/`--no-config-lookup` zonder eigen `--config`, `--config` naar een bestand zonder keuze |
+| PSScriptAnalyzer | `-ExcludeRule` met een vloerregel, `-IncludeRule` zonder een vloerregel, `-Severity` zonder alle drie `Error`, `Warning` en `Information`, `-Settings` naar een bestand dat de vloer mist |
 | biome | `--linter-enabled=false`, `--only` of `--skip`, `--config-path` naar een andere config dan `biome.json(c)` in de Node-root |
 
 ## De CI-stap
@@ -188,6 +240,7 @@ Bij `forge.kind = "github"` (of zonder `forge.kind`) leest de check `.github/wor
 | golangci-lint | `golangci-lint run`, of de actie `golangci/golangci-lint-action` |
 | shellcheck | `shellcheck`, of `.lighthouse/scripts/shellcheck-repo.sh` |
 | eslint | `eslint` of `expo lint`, ook via `npm run <script>`, `npm test`, `pnpm [run] <script>`, `yarn [run] <script>` of `bun run <script>`: de check leest dat script in `package.json`, één niveau diep |
+| PSScriptAnalyzer | `Invoke-ScriptAnalyzer … -EnableExit`, of `psscriptanalyzer-repo.ps1`, zie [PowerShell](#powershell) |
 | biome | `biome check`, `biome lint` of `biome ci`, op dezelfde manieren aangeroepen als eslint (ook via een `package.json`-script, `npx`, `pnpm exec`). `biome format` alleen telt niet: dat lint niet |
 
 Wrappers die alleen een ander commando met zijn exitstatus draaien, ziet de check door: `env`,
