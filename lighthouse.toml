@@ -273,6 +273,12 @@ name = "design-metrics"
 job  = "design-metrics"
 cron = "0 5 1 * *"
 
+# Geplande run (docs/tick.md, *Job `backlog-suggest`*): dagelijks een modeloordeel over de backlog, alleen in lighthouse.db.
+[[schedule]]
+name = "backlog-suggest"
+job  = "backlog-suggest"
+cron = "0 5 * * *"
+
 # De catalogus van lighthouse en de perspectieven die ernaar verwijzen (#867): `lighthouse map check`.
 [[map]]
 name = "catalog"

@@ -1906,7 +1906,8 @@ cron = "0 5 * * *"
 ```
 
 Zet het blok pas als de host een binary draait die de job kent: een oudere binary weigert een
-onbekende `job` of slaat de planning over (zie *Geplande runs*). Dit repo zelf heeft het blok niet.
+onbekende `job` of slaat de planning over (zie *Geplande runs*). Dit repo zelf heeft het blok sinds
+de host `v0.31.0-dev.21` draait.
 
 **Zonder werkplek.** Zoals `measure-recovery` en `dependabot-repair` draait de job in het proces van de
 controller (`scheduled.Direct`): geen werkplek, geen branch, geen PR. De poort laat elk slot door; het
