@@ -404,3 +404,17 @@ func TestCIRerunAskedJobNotAskedAgain(t *testing.T) {
 		}
 	}
 }
+
+// Red when rerunsOnPR counts per head instead of over the PR, or counts another PR or issue.
+func TestRerunsOnPRAcrossHeads(t *testing.T) {
+	row := func(id int64, issue, pr int, head, job string) runs.Row {
+		return runs.Row{ID: id, Issue: issue, Outcome: runs.Done, Command: cmdDecision, TriggerKey: ciRerunKey(pr, head, job)}
+	}
+	history := []runs.Row{
+		row(1, 7, 12, "aaa111", jobBuild), row(2, 7, 12, "bbb222", jobBuild), row(3, 7, 12, "ccc333", jobTest),
+		row(4, 7, 13, "aaa111", jobBuild), row(5, 8, 12, "aaa111", jobBuild),
+	}
+	if got := rerunsOnPR(history, 7, 12); got != 3 {
+		t.Errorf("rerunsOnPR = %d, want 3", got)
+	}
+}

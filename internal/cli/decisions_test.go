@@ -221,7 +221,7 @@ func TestDecisionsCIRerunSettings(t *testing.T) {
 		{name: "no table", toml: "", wantAbsent: true},
 		{name: "human", toml: ciRerunHeader + "decider = \"human\"\n", want: decision.KindHuman},
 		{name: "agent", toml: ciRerunHeader + "decider = \"agent\"\n", want: decision.KindHuman,
-			wantReport: []string{decision.PointCIRerun, "agent", "[rule human]"}},
+			wantReport: []string{decision.PointCIRerun, "agent", "needs [dispatch.question_judge]"}},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, tc.check)

@@ -125,13 +125,23 @@ func TestEffectiveCIRerun(t *testing.T) {
 	if got, err := Effective(PointCIRerun, s, nil, nil); got != KindHuman || err != nil {
 		t.Errorf("human = %s, %v", got, err)
 	}
-	s = mustSettings(t, "[decisions.ci-rerun]\ndecider = \"agent\"\n")
-	if s.Errs[PointCIRerun] == nil {
-		t.Error("ParseSettings accepted agent for ci-rerun")
+}
+
+// Red when ci-rerun stops accepting decider agent, asks reviewers instead of a judge, or runs an
+// agent without a judge.
+func TestCIRerunAllowsAgent(t *testing.T) {
+	s := mustSettings(t, "[decisions.ci-rerun]\ndecider = \"agent\"\n")
+	if s.Errs[PointCIRerun] != nil {
+		t.Fatalf("ParseSettings rejected agent for ci-rerun: %v", s.Errs[PointCIRerun])
 	}
-	got, err := Effective(PointCIRerun, s, nil, nil)
-	if got != KindHuman || err == nil || !strings.Contains(err.Error(), PointCIRerun) {
-		t.Errorf("agent = %s, %v; want human and an error naming ci-rerun", got, err)
+	got, err := Effective(PointCIRerun, s, hostWith(hostconfig.ReviewShadow, 1), nil)
+	const fault = "ci-rerun: decider agent needs [dispatch.question_judge] or [dispatch.judges.ci-rerun] in host.toml"
+	if got != KindHuman || err == nil || err.Error() != fault {
+		t.Errorf("no judge: %s, %v; want human, %q", got, err, fault)
+	}
+	got, err = Effective(PointCIRerun, s, nil, &hostconfig.QuestionJudge{})
+	if got != KindAgent || err != nil {
+		t.Errorf("judge: %s, %v; want agent, nil", got, err)
 	}
 }
 

@@ -15,6 +15,10 @@ import (
 // jobs; a job itself gets at most one (its key is spent).
 const maxRerunsPerHead = 3
 
+// maxRerunsPerPR is how many ci-rerun decisions one PR may carry over all its heads and jobs,
+// under decider agent.
+const maxRerunsPerPR = 3
+
 // rerunRefused starts the close reason of a decision row whose rerun the forge refused; the error
 // follows it.
 const rerunRefused = "rerun refused: "
@@ -225,3 +229,25 @@ func (c issueCtx) planRerun(key string, pr forge.PR, job string, d decision.Deci
 	p.Kind, p.Job = KindRerunJob, job
 	return p
 }
+
+// rerunsOnPR counts the decision rows of issue that hold a ci-rerun key of PR pr, any head and
+// any job.
+func rerunsOnPR(history []runs.Row, issue, pr int) int {
+	n := 0
+	for _, row := range history {
+		if row.Issue != issue || !isDecisionRow(row) {
+			continue
+		}
+		point, object, ok := decision.ParseKey(row.TriggerKey)
+		if !ok || point != decision.PointCIRerun {
+			continue
+		}
+		if p, _, _, ok := decision.ParseObjectJob(object); ok && p == pr {
+			n++
+		}
+	}
+	return n
+}
+
+// fixRunsOnPR counts the fix-pr runs of this issue on pr (fixPRRuns).
+func (c runCtx) fixRunsOnPR(pr int) int { return fixPRRuns(c.history, c.it.Issue, pr) }

@@ -24,7 +24,7 @@ func TestPointsTable(t *testing.T) {
 		{Name: PointDecisionsChange, Question: "decision_question_decisions_change", Object: ObjectPRHead,
 			Allowed: []DeciderKind{KindHuman}, Default: KindHuman},
 		{Name: PointCIRerun, Question: "decision_question_ci_rerun", Object: ObjectJob,
-			Allowed: []DeciderKind{KindRule, KindHuman}, Default: KindRule, Settable: true,
+			Allowed: []DeciderKind{KindRule, KindAgent, KindHuman}, Default: KindRule, Settable: true,
 			Answers: []Answer{{ID: AnswerFlaky, Executes: true}, {ID: AnswerRed}, {ID: AnswerHuman}}},
 		{Name: PointQuestion, Question: "decision_question_question", Object: ObjectQuestion,
 			Allowed: []DeciderKind{KindAgent, KindHuman}, Default: KindHuman, Settable: true,
