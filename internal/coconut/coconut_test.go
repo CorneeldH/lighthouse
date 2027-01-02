@@ -338,3 +338,41 @@ func TestReportJSONKeys(t *testing.T) {
 		}
 	}
 }
+
+// Class: pure logic. At risk: a zero-value history (no runs, no reason) reported as a measured
+// zero, which would turn "nothing recorded" into "the tests never fail".
+func TestAssessTestsNoRuns(t *testing.T) {
+	in := coconut.Inputs{Level: level(40, nil, levelreport.Component{Name: "worktree-check", Stand: levels.StandOn})}
+	p := part(t, coconut.Assess(in, time.Time{}, now), "tests")
+	for _, m := range []coconut.Measure{p.Ran, p.Caught} {
+		if got := unmeasured(t, m); !strings.Contains(got, "no test runs") {
+			t.Errorf("reason = %q, want the no-runs reason", got)
+		}
+	}
+}
+
+// Class: pure logic. At risk: a sample where some PRs were skipped looking fully measured.
+func TestAssessSectionPartialSampleNote(t *testing.T) {
+	in := coconut.Inputs{
+		Level:    level(40, nil, levelreport.Component{Name: "worktree-check", Stand: levels.StandOn}),
+		Sections: map[string]coconut.SectionSample{"evidence": {Judged: 3, Skipped: 2}, "no-issue": {Judged: 3}},
+	}
+	rep := coconut.Assess(in, time.Time{}, now)
+	if got := part(t, rep, "evidence").Note; !strings.Contains(got, "2 skipped") {
+		t.Errorf("note = %q, want it to count the 2 skipped PRs", got)
+	}
+	if got := part(t, rep, "no-issue").Note; got != "" {
+		t.Errorf("note = %q, want none for a full sample", got)
+	}
+}
+
+// Class: pure logic. At risk: the tests part hiding that controller-run commits are not recorded.
+func TestAssessTestsNoteSaysInteractiveOnly(t *testing.T) {
+	in := coconut.Inputs{
+		Level: level(40, nil, levelreport.Component{Name: "worktree-check", Stand: levels.StandOn}),
+		Tests: coconut.TestHistory{Runs: 4, Red: 1},
+	}
+	if got := part(t, coconut.Assess(in, time.Time{}, now), "tests").Note; !strings.Contains(got, "interactive sessions only") {
+		t.Errorf("note = %q, want interactive sessions only", got)
+	}
+}

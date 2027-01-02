@@ -15,6 +15,7 @@ import (
 	"github.com/CorneeldH/lighthouse/internal/coconut"
 	"github.com/CorneeldH/lighthouse/internal/forge"
 	"github.com/CorneeldH/lighthouse/internal/levels"
+	"github.com/CorneeldH/lighthouse/internal/store"
 )
 
 const skillComp = "skill:start-issue"
@@ -273,4 +274,116 @@ func TestBuildSectionsSinceIsInstallTime(t *testing.T) {
 	if !sf.got[0].Equal(installedAt) || !sf.got[1].Equal(now) {
 		t.Errorf("MergedPRs(%v, %v), want (%v, %v)", sf.got[0], sf.got[1], installedAt, now)
 	}
+}
+
+// historyRepo is an installed repo with an origin, its history database under the test state
+// directory, and rows written through the store under coconut.RepoKey, as the recorder does.
+func historyRepo(t *testing.T) (root, key string) {
+	t.Helper()
+	base := machine(t)
+	root = installedRepo(t, filepath.Join(base, "repo"))
+	git(t, "-C", root, "remote", "add", "origin", "git@github.com:Acme/widgets.git")
+	return root, coconut.RepoKey(root)
+}
+
+func writeRuns(t *testing.T, key string, runs ...gateRun) {
+	t.Helper()
+	path, err := store.DefaultPath()
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err := store.Open(context.Background(), path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = s.Close() }()
+	for _, r := range runs {
+		if err := s.RecordGateRun(context.Background(), key, "post", r.red, r.at); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+type gateRun struct {
+	red bool
+	at  time.Time
+}
+
+func testsPart(t *testing.T, rep coconut.Report) coconut.Part {
+	t.Helper()
+	for _, p := range rep.Parts {
+		if p.Kind == coconut.KindTest {
+			return p
+		}
+	}
+	t.Fatal("no tests part")
+	return coconut.Part{}
+}
+
+// Class: io/database. At risk: Build not reading the history (ran stays unmeasured), counting
+// another repo's or pre-period runs, or the repo key of the reader differing from the writer's.
+func TestBuildReadsGateHistory(t *testing.T) {
+	root, key := historyRepo(t)
+	at := installedAt.AddDate(0, 0, 10)
+	writeRuns(t, key,
+		gateRun{false, at}, gateRun{true, at}, gateRun{false, at}, gateRun{false, at},
+		gateRun{true, installedAt.AddDate(0, 0, 1)}, // before --since
+	)
+	writeRuns(t, "github.com/other/repo", gateRun{true, at})
+	since := installedAt.AddDate(0, 0, 5)
+	p := testsPart(t, build(t, root, coconut.Options{Since: since, TranscriptDir: t.TempDir()}))
+	if p.Ran.Value == nil || *p.Ran.Value != 4 || p.Caught.Value == nil || *p.Caught.Value != 1 {
+		t.Errorf("ran %+v caught %+v, want 4 and 1", p.Ran, p.Caught)
+	}
+}
+
+// Class: io/database. At risk: a missing database failing the audit or reading as a measured zero.
+func TestBuildNoDatabaseIsAReason(t *testing.T) {
+	root, _ := historyRepo(t)
+	p := testsPart(t, build(t, root, coconut.Options{TranscriptDir: t.TempDir()}))
+	want := "no gate runs recorded yet (recording starts with #1344)"
+	if !strings.Contains(p.Ran.Unmeasured, want) {
+		t.Errorf("ran = %+v, want reason %q", p.Ran, want)
+	}
+}
+
+// Class: io/database. At risk: a database without rows reading as a measured zero.
+func TestBuildEmptyHistoryIsAReason(t *testing.T) {
+	root, key := historyRepo(t)
+	writeRuns(t, "github.com/other/repo", gateRun{true, installedAt.AddDate(0, 0, 10)})
+	_ = key
+	p := testsPart(t, build(t, root, coconut.Options{TranscriptDir: t.TempDir()}))
+	if !strings.Contains(p.Ran.Unmeasured, "no gate runs recorded yet") {
+		t.Errorf("ran = %+v, want the no-runs reason", p.Ran)
+	}
+}
+
+// Class: io/database. At risk: a database that is not migrated (or not a database) failing the
+// whole audit instead of marking the tests unmeasured.
+func TestBuildUnreadableDatabaseDoesNotFail(t *testing.T) {
+	for name, content := range map[string]string{"empty": "", "garbage": "not a database at all, not even close"} {
+		t.Run(name, func(t *testing.T) {
+			root, _ := historyRepo(t)
+			path, err := store.DefaultPath()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			p := testsPart(t, build(t, root, coconut.Options{TranscriptDir: t.TempDir()}))
+			if !strings.Contains(p.Ran.Unmeasured, "gate history not readable") {
+				t.Errorf("ran = %+v, want not readable", p.Ran)
+			}
+		})
+	}
+}
+
+// Class: error path. At risk: the forge-open error swallowed, so "no forge access" hides why.
+func TestBuildSectionsNoForgeKeepsCause(t *testing.T) {
+	opts := coconut.Options{ForgeErr: errors.New("token_env GITHUB_TOKEN is empty")}
+	wantAllUnmeasured(t, buildSections(t, opts, func() { t.Setenv("PATH", t.TempDir()) }), "no forge access: token_env GITHUB_TOKEN is empty")
 }

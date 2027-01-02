@@ -37,6 +37,7 @@ func Build(root string, opts Options, now time.Time) (Report, error) {
 			return Report{}, err
 		}
 		in.Sections = sectionSamples(opts, root, parseTime(lr.Since), now)
+		in.Tests = testHistory(contextOf(opts), root, historySince(opts.Since, lr.Since))
 	}
 	return Assess(in, opts.Since, now), nil
 }
@@ -46,16 +47,13 @@ func Build(root string, opts Options, now time.Time) (Report, error) {
 // error) is a reason on every section, never a measured zero.
 func sectionSamples(opts Options, root string, installed, now time.Time) map[string]SectionSample {
 	if opts.Forge == nil {
-		return sectionsUnmeasured(reasonNoForge)
+		return sectionsUnmeasured(noForgeReason(opts.ForgeErr))
 	}
 	j, reason := newJudge(root)
 	if j == nil {
 		return sectionsUnmeasured(reason)
 	}
-	ctx := opts.Ctx
-	if ctx == nil {
-		ctx = context.Background()
-	}
+	ctx := contextOf(opts)
 	since := opts.Since
 	if since.IsZero() {
 		since = installed // a search from the zero time fails above 1000 results
@@ -70,6 +68,30 @@ func sectionSamples(opts Options, root string, installed, now time.Time) map[str
 	return SampleSections(ctx, prs, j, func(ctx context.Context, pr int) ([]string, error) {
 		return ChangelogFragments(ctx, opts.Forge, pr)
 	})
+}
+
+// contextOf is the context of the run.
+func contextOf(opts Options) context.Context {
+	if opts.Ctx == nil {
+		return context.Background()
+	}
+	return opts.Ctx
+}
+
+// noForgeReason is "no forge access", with the cause of the failed open when it is known.
+func noForgeReason(err error) string {
+	if err == nil {
+		return reasonNoForge
+	}
+	return reasonNoForge + ": " + err.Error()
+}
+
+// historySince is the asked since, else the install: the gate runs before it are not counted.
+func historySince(since time.Time, installed string) time.Time {
+	if since.IsZero() {
+		return parseTime(installed)
+	}
+	return since
 }
 
 // newJudge is the judge of a run; tests replace it.

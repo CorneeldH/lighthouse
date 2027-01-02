@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"strconv"
@@ -10,6 +11,7 @@ import (
 
 	"github.com/CorneeldH/lighthouse/internal/coconut"
 	"github.com/CorneeldH/lighthouse/internal/config"
+	"github.com/CorneeldH/lighthouse/internal/forge"
 	"github.com/CorneeldH/lighthouse/internal/levellog"
 )
 
@@ -17,6 +19,14 @@ import (
 // what it ran, caught and cost over a period, a reason where that is not measured, and a
 // proposal to turn it off only after a long enough measurement. It only reads and proposes.
 func newCoconutAuditCommand() *cobra.Command {
+	o := newDefaultForgeOpener()
+	return newCoconutAuditCommandWith(func(ctx context.Context, root string) (forge.Forge, error) {
+		return forgeOpenFrom(o, root)(ctx)
+	})
+}
+
+// newCoconutAuditCommandWith is the command with open as the way to reach the forge of root.
+func newCoconutAuditCommandWith(open func(context.Context, string) (forge.Forge, error)) *cobra.Command {
 	var asJSON bool
 	var since, transcriptsDir string
 	cmd := &cobra.Command{
@@ -40,9 +50,9 @@ func newCoconutAuditCommand() *cobra.Command {
 				return err
 			}
 			ctx := cmd.Context()
-			// No forge (no token, no config) is no error: the sections are then unmeasured.
-			f, _ := forgeOpenFrom(newDefaultForgeOpener(), root)(ctx)
-			rep, err := coconut.Build(root, coconut.Options{Since: from, TranscriptDir: transcriptsDir, Forge: f, Ctx: ctx}, time.Now())
+			// No forge (no token, no config) is no error: the sections are then unmeasured, with the cause.
+			f, forgeErr := open(ctx, root)
+			rep, err := coconut.Build(root, coconut.Options{Since: from, TranscriptDir: transcriptsDir, Forge: f, ForgeErr: forgeErr, Ctx: ctx}, time.Now())
 			if err != nil {
 				return err
 			}
@@ -61,7 +71,8 @@ func newCoconutAuditCommand() *cobra.Command {
 }
 
 // writeCoconutText renders the report as text: the period, then one line per part with kind,
-// name, stand, caught and proposal; "-" for an empty value.
+// name, stand, ran, caught and proposal; "-" for an empty value. The number of candidates and the
+// note of a part follow when it has them.
 func writeCoconutText(out io.Writer, rep coconut.Report) {
 	if rep.Unmeasured != "" {
 		_, _ = fmt.Fprintf(out, "not measured: %s\n", rep.Unmeasured)
@@ -69,8 +80,21 @@ func writeCoconutText(out io.Writer, rep coconut.Report) {
 	}
 	_, _ = fmt.Fprintf(out, "coconut audit since %s (%d measured days)\n", dayOf(rep.Since), rep.MeasuredDays)
 	for _, p := range rep.Parts {
-		_, _ = fmt.Fprintf(out, "%s  %s  %s  %s  %s\n", p.Kind, p.Name, orDash(p.Stand), measureText(p.Caught), orDash(p.Proposal))
+		_, _ = fmt.Fprintf(out, "%s  %s  %s  %s  %s  %s%s\n", p.Kind, p.Name, orDash(p.Stand),
+			measureText(p.Ran), measureText(p.Caught), orDash(p.Proposal), partSuffix(p))
 	}
+}
+
+// partSuffix is the candidate count and the note of p, each after two spaces; empty without both.
+func partSuffix(p coconut.Part) string {
+	var suffix string
+	if n := len(p.Candidates); n > 0 {
+		suffix += fmt.Sprintf("  %d candidates", n)
+	}
+	if p.Note != "" {
+		suffix += "  (" + p.Note + ")"
+	}
+	return suffix
 }
 
 // measureText is the value of m, or "not measured" when it has none.

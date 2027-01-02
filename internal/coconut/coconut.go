@@ -5,6 +5,7 @@ package coconut
 
 import (
 	"context"
+	"fmt"
 	"slices"
 	"strings"
 	"time"
@@ -44,6 +45,9 @@ type Part struct {
 	Proposal string  `json:"proposal"`
 	// Candidates are the PRs a sample flagged; a sample is no proposal to turn the part off.
 	Candidates []Candidate `json:"candidates,omitempty"`
+	// Note qualifies a measurement that is measured but not whole: a partial sample, or a test
+	// history of interactive sessions only.
+	Note string `json:"note,omitempty"`
 }
 
 // SectionSample is the sample of one required PR section: how many PRs were judged and which
@@ -87,6 +91,8 @@ type Options struct {
 	// Forge is where the PRs of the period are read for the section samples; nil: the sections
 	// are unmeasured, "no forge access".
 	Forge forge.Forge
+	// ForgeErr is why Forge is nil, when opening it failed; it stays in the reason.
+	ForgeErr error
 	// Ctx bounds the forge and Codex calls; nil is context.Background().
 	Ctx context.Context
 }
@@ -240,6 +246,9 @@ func assessSections(in Inputs) []Part {
 			p.Ran, p.Caught = unmeasured(s.Unmeasured), unmeasured(s.Unmeasured)
 		default:
 			p.Ran, p.Caught, p.Candidates = measured(s.Judged), measured(len(s.FormOnly)), s.FormOnly
+			if s.Skipped > 0 {
+				p.Note = fmt.Sprintf(notePartialSampleFmt, s.Skipped)
+			}
 		}
 		parts = append(parts, p)
 	}
@@ -249,7 +258,7 @@ func assessSections(in Inputs) []Part {
 // assessTests assesses the tests from the gate history: ran is the gate runs, caught the red ones.
 // No runs is unmeasured, never a measured zero.
 func assessTests(in Inputs) Part {
-	p := Part{Kind: KindTest, Name: "tests", Cost: unmeasured(reasonPartCost)}
+	p := Part{Kind: KindTest, Name: "tests", Cost: unmeasured(reasonPartCost), Note: noteInteractiveOnly}
 	if in.Tests.Unmeasured != "" || in.Tests.Runs == 0 {
 		reason := in.Tests.Unmeasured
 		if reason == "" {
