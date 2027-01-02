@@ -300,7 +300,7 @@ func Generate(root string, cfg Config) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	system, areas, err := ReadDocs(root, cfg)
+	system, areas, _, err := ReadDocs(root, cfg)
 	if err != nil {
 		return nil, err
 	}

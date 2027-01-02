@@ -157,7 +157,7 @@ func readAreas(root string, cfg Config) ([]string, error) {
 		if e.IsDir() || !strings.HasSuffix(e.Name(), ".md") {
 			continue
 		}
-		if fallback && (e.Name() == "README.md" || e.Name() == factoryFile) {
+		if fallback && notAreaDoc(root, dir, e.Name()) {
 			continue
 		}
 		out = append(out, strings.TrimSuffix(e.Name(), ".md"))
@@ -348,4 +348,20 @@ func skillDescription(file string) (string, error) {
 // normRetired is the one normalisation of a [paths] entry, shared by validate and the retired-directory check.
 func normRetired(p string) string {
 	return path.Clean(filepath.ToSlash(p))
+}
+
+// notAreaDoc is whether the doc <root>/<dir>/<name> is README.md, factory.md or a part doc.
+func notAreaDoc(root, dir, name string) bool {
+	return name == "README.md" || name == factoryFile || isPartFile(root, dir, name)
+}
+
+// isPartFile is whether the doc <root>/<dir>/<name> is a part doc; a doc that cannot be read or parsed is
+// not (ReadDocs reports it).
+func isPartFile(root, dir, name string) bool {
+	b, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(dir), name))
+	if err != nil {
+		return false
+	}
+	d, err := ParseDoc(name, b)
+	return err == nil && d.IsPart()
 }
