@@ -369,3 +369,21 @@ func TestCoconutAuditJSONGateRuns(t *testing.T) {
 	}
 	t.Fatalf("no part %s in %s", run.Gate, out)
 }
+
+// Class: cli-output. At risk: the text form not saying since when runs are recorded, or saying it
+// without history.
+func TestWriteCoconutTextShowsRunsRecordedSince(t *testing.T) {
+	const line = "gate runs recorded since 2026-04-05\n"
+	rep := coconut.Report{Since: "2026-03-01T00:00:00Z", RunsRecordedSince: "2026-04-05T06:00:00Z"}
+	var out bytes.Buffer
+	writeCoconutText(&out, rep)
+	if !strings.Contains(out.String(), line) {
+		t.Errorf("want line %q in:\n%s", line, out.String())
+	}
+	out.Reset()
+	rep.RunsRecordedSince = ""
+	writeCoconutText(&out, rep)
+	if strings.Contains(out.String(), "recorded since") {
+		t.Errorf("date line without history:\n%s", out.String())
+	}
+}

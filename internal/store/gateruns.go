@@ -99,6 +99,21 @@ func (s *Store) GateRunTotals(ctx context.Context, repo string, since time.Time)
 	return totals, rows.Err()
 }
 
+// FirstGateRun is when the first run of repo was recorded, over the single runs and the day
+// totals together; the zero time when it has none. A day total gives the start of its day.
+func (s *Store) FirstGateRun(ctx context.Context, repo string) (time.Time, error) {
+	var first sql.NullString
+	err := s.DB.QueryRowContext(ctx, `SELECT min(t) FROM (
+			SELECT min(ts) AS t FROM gate_runs WHERE repo = ?
+			UNION ALL
+			SELECT min(day) || 'T00:00:00Z' FROM gate_run_days WHERE repo = ?
+		)`, repo, repo).Scan(&first)
+	if err != nil || !first.Valid {
+		return time.Time{}, err
+	}
+	return time.Parse(gateRunTime, first.String)
+}
+
 // inTx runs fn in one transaction: committed when fn succeeds, rolled back when it fails.
 func (s *Store) inTx(ctx context.Context, fn func(*sql.Tx) error) error {
 	tx, err := s.DB.BeginTx(ctx, nil)

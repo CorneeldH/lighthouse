@@ -489,3 +489,20 @@ func TestAssessEveryPartHasBlockedAndNotices(t *testing.T) {
 		unmeasured(t, p.Notices)
 	}
 }
+
+// At risk: counts of a part of the window read as counts of all of it, or a date shown without
+// history.
+func TestAssessReportsSinceWhenRunsAreRecorded(t *testing.T) {
+	in := runInputs(levels.StandOn, nil, "")
+	in.RunsRecordedSince = now.AddDate(0, 0, -3)
+	if got, want := coconut.Assess(in, time.Time{}, now).RunsRecordedSince, ago(3); got != want {
+		t.Errorf("runs recorded since = %q, want %q", got, want)
+	}
+	b, err := json.Marshal(coconut.Assess(runInputs(levels.StandOn, nil, "why"), time.Time{}, now))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(b), "runs_recorded_since") {
+		t.Errorf("unknown date serialised: %s", b)
+	}
+}

@@ -140,3 +140,45 @@ func TestGateRunTotalsMixesRowsAndDays(t *testing.T) {
 	wantTotals(t, totalsSince(t, s, gateTestRepo, time.Time{}), map[string]GateRunTotal{foldedGate: {Runs: 4, Blocked: 4, DurationMS: 20}})
 	wantTotals(t, totalsSince(t, s, gateTestRepo, gateRunsBase.Add(-time.Hour)), map[string]GateRunTotal{foldedGate: {Runs: 3, Blocked: 3, DurationMS: 15}})
 }
+
+// Fails when the first run is read from only one of the two tables, or from another repo.
+func TestFirstGateRunSpansRunsAndDayTotals(t *testing.T) {
+	ctx := context.Background()
+	s, err := Open(ctx, filepath.Join(t.TempDir(), "l.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = s.Close() }()
+	first := func() time.Time {
+		t.Helper()
+		got, err := s.FirstGateRun(ctx, "r")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+	if got := first(); !got.IsZero() {
+		t.Errorf("first without runs = %v, want zero", got)
+	}
+	old := time.Date(2026, 3, 2, 15, 0, 0, 0, time.UTC)
+	recent := old.AddDate(0, 1, 0)
+	record := func(repo string, at time.Time) {
+		t.Helper()
+		e := levellog.RunEntry{Gate: "g", At: at, Outcome: levellog.OutcomePassed}
+		if err := s.RecordGateRuns(ctx, repo, []levellog.RunEntry{e}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	record("other", old.AddDate(0, -1, 0))
+	record("r", recent)
+	if got := first(); !got.Equal(recent) {
+		t.Errorf("first = %v, want %v", got, recent)
+	}
+	record("r", old)
+	if err := s.SummarizeGateRuns(ctx, "r", old.AddDate(0, 0, 1)); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := first(), time.Date(2026, 3, 2, 0, 0, 0, 0, time.UTC); !got.Equal(want) {
+		t.Errorf("first = %v, want the day of the total %v", got, want)
+	}
+}

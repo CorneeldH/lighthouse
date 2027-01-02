@@ -40,7 +40,8 @@ func Build(root string, opts Options, now time.Time) (Report, error) {
 		from := historySince(opts.Since, lr.Since)
 		in.Tests = testHistory(contextOf(opts), root, from)
 		in.Recorded = recordedGates()
-		in.GateRuns, in.GateRunsUnmeasured = gateRuns(contextOf(opts), root, from)
+		h := gateRuns(contextOf(opts), root, from)
+		in.GateRuns, in.RunsRecordedSince, in.GateRunsUnmeasured = h.totals, h.since, h.unmeasured
 	}
 	return Assess(in, opts.Since, now), nil
 }

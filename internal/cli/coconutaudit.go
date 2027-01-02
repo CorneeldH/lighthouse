@@ -70,7 +70,7 @@ func newCoconutAuditCommandWith(open func(context.Context, string) (forge.Forge,
 	return usageExit(cmd)
 }
 
-// writeCoconutText renders the report as text: the period, then one line per part with kind,
+// writeCoconutText renders the report as text: the period, since when gate runs are recorded, then one line per part with kind,
 // name, stand, ran, caught, blocked, notices, duration in ms and proposal; "-" for an empty value.
 // An unmeasured ran is followed by its reason. The number of candidates and the
 // note of a part follow when it has them.
@@ -80,6 +80,9 @@ func writeCoconutText(out io.Writer, rep coconut.Report) {
 		return
 	}
 	_, _ = fmt.Fprintf(out, "coconut audit since %s (%d measured days)\n", dayOf(rep.Since), rep.MeasuredDays)
+	if rep.RunsRecordedSince != "" {
+		_, _ = fmt.Fprintf(out, "gate runs recorded since %s\n", dayOf(rep.RunsRecordedSince))
+	}
 	for _, p := range rep.Parts {
 		_, _ = fmt.Fprintf(out, "%s  %s  %s  %s  %s  %s  %s  %s  %s%s\n", p.Kind, p.Name, orDash(p.Stand),
 			ranText(p.Ran), measureText(p.Caught), measureText(p.Blocked), measureText(p.Notices), measureText(p.Cost),

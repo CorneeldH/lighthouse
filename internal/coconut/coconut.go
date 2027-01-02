@@ -79,7 +79,10 @@ type Report struct {
 	CountedSince string `json:"counted_since"`
 	MeasuredDays int    `json:"measured_days"`
 	Unmeasured   string `json:"unmeasured,omitempty"`
-	Parts        []Part `json:"parts"` // never nil
+	// RunsRecordedSince is the first recorded gate run of the repo: the run counts cover no time
+	// before it. Empty without a history.
+	RunsRecordedSince string `json:"runs_recorded_since,omitempty"`
+	Parts             []Part `json:"parts"` // never nil
 }
 
 // Inputs is what Assess reads.
@@ -95,6 +98,7 @@ type Inputs struct {
 	// ran zero times.
 	GateRuns           map[string]store.GateRunTotal
 	GateRunsUnmeasured string // non-empty: no run history, the reason
+	RunsRecordedSince  time.Time
 }
 
 // Options are the settings of one audit run.
@@ -144,6 +148,9 @@ func Assess(in Inputs, since time.Time, now time.Time) Report {
 	if !lr.Installed {
 		rep.Unmeasured = reasonNotInstalled
 		return rep
+	}
+	if !in.RunsRecordedSince.IsZero() {
+		rep.RunsRecordedSince = formatSince(in.RunsRecordedSince, "")
 	}
 	rep.MeasuredDays = measuredDays(now, since, parseTime(lr.Since), parseTime(lr.CountedSince))
 	for _, c := range lr.Components {

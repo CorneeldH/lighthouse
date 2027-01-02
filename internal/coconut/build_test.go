@@ -477,6 +477,10 @@ func TestBuildReadsRunsFromDatabaseReadOnly(t *testing.T) {
 	}
 	p := gatePart(t, root, time.Time{})
 	wantRunValues(t, p, map[string]int{mRan: 1, "blocked": 1, mCost: 7})
+	rep := build(t, root, coconut.Options{TranscriptDir: t.TempDir()})
+	if want := installedAt.AddDate(0, 0, 10).Format(time.RFC3339); rep.RunsRecordedSince != want {
+		t.Errorf("runs recorded since = %q, want %q", rep.RunsRecordedSince, want)
+	}
 	// A period without runs, with history before it, is a measured zero.
 	wantRunValues(t, gatePart(t, root, installedAt.AddDate(0, 0, 20)), map[string]int{})
 	after, err := os.ReadFile(path)
@@ -498,7 +502,7 @@ func TestBuildUnreadableDatabaseGivesReasonNotError(t *testing.T) {
 		want    string
 	}{
 		"missing":      {nil, noHistory},
-		"not migrated": {new(string), unreadable},
+		"not migrated": {new(string), "gate history database is not migrated yet"},
 		"no database":  {ptr("not a database at all, not even close"), unreadable},
 	}
 	for name, tc := range cases {

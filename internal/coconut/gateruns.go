@@ -32,47 +32,60 @@ func recordedGates() map[string]bool {
 	return names
 }
 
+// runHistory is what the recorded gate runs say about a period.
+type runHistory struct {
+	totals     map[string]store.GateRunTotal
+	since      time.Time // the first recorded run of the repo, in or before the period
+	unmeasured string    // non-empty: nothing is measured, the reason
+}
+
 // gateRuns reads the totals per gate of the runs of the repo at root since since from
-// lighthouse.db, opened read-only. A non-empty reason says why nothing is measured: no run was
-// ever recorded for this repo, or the history cannot be read. It is never an error of the audit.
-func gateRuns(ctx context.Context, root string, since time.Time) (map[string]store.GateRunTotal, string) {
+// lighthouse.db, opened read-only. No run ever recorded for this repo, or a history that cannot
+// be read, is a reason and never an error of the audit.
+func gateRuns(ctx context.Context, root string, since time.Time) runHistory {
 	path, err := store.DefaultPath()
 	if err != nil {
-		return nil, reasonRunsUnreadable + err.Error()
+		return runHistory{unmeasured: reasonRunsUnreadable + err.Error()}
 	}
 	s, err := store.OpenReadOnly(ctx, path)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
-		return nil, reasonNoRunHistory
+		return runHistory{unmeasured: reasonNoRunHistory}
 	case err != nil:
-		return nil, reasonRunsUnreadable + err.Error()
+		return runHistory{unmeasured: reasonRunsUnreadable + err.Error()}
 	}
 	defer func() { _ = s.Close() }()
 	key := RepoKey(ctx, root)
 	if key == "" {
-		return nil, reasonNoOrigin
+		return runHistory{unmeasured: reasonNoOrigin}
 	}
 	return readGateRuns(ctx, s, key, since)
 }
 
-// readGateRuns is the totals of repo since since. A period without runs is a measured zero only
+// readGateRuns is the history of repo since since. A period without runs is a measured zero only
 // when the repo has runs outside it.
-func readGateRuns(ctx context.Context, s *store.Store, repo string, since time.Time) (map[string]store.GateRunTotal, string) {
+func readGateRuns(ctx context.Context, s *store.Store, repo string, since time.Time) runHistory {
+	first, err := s.FirstGateRun(ctx, repo)
+	if err != nil {
+		return runHistory{unmeasured: runsReadReason(err)}
+	}
+	if first.IsZero() {
+		return runHistory{unmeasured: reasonNoRunHistory}
+	}
 	totals, err := s.GateRunTotals(ctx, repo, since)
 	if err != nil {
-		return nil, reasonRunsUnreadable + err.Error()
+		return runHistory{unmeasured: runsReadReason(err)}
 	}
-	if len(totals) > 0 {
-		return totals, ""
+	return runHistory{totals: totals, since: first}
+}
+
+// runsReadReason is why the run history could not be read: the wording of historyReadReason for
+// a database that is not migrated yet, else the error.
+func runsReadReason(err error) string {
+	if reason := historyReadReason(err); reason == reasonNotMigrated {
+		return reason
 	}
-	ever, err := s.GateRunTotals(ctx, repo, time.Time{})
-	if err != nil {
-		return nil, reasonRunsUnreadable + err.Error()
-	}
-	if len(ever) == 0 {
-		return nil, reasonNoRunHistory
-	}
-	return totals, ""
+	return reasonRunsUnreadable + err.Error()
 }
 
 // assessRuns fills ran, blocked, notices and cost of the gate p from the recorded runs; a gate
