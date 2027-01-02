@@ -19,6 +19,29 @@ export interface AgentsviewSession {
   session: string;
 }
 
+export interface Section {
+  line: number;
+  text: string;
+}
+
+export interface Item {
+  id: string;
+  line: number;
+  target: string;
+  text: string;
+}
+
+export interface Area {
+  crux: Section;
+  name: string;
+  /** @nullable */
+  not_now: Item[] | null;
+  path: string;
+  /** @nullable */
+  policy: Item[] | null;
+  url: string;
+}
+
 export interface BacklogFit {
   basis?: string;
   issue: number;
@@ -392,6 +415,41 @@ export interface Detail {
   runs: RunRow[] | null;
   /** @nullable */
   sessions: SessionRow[] | null;
+}
+
+/**
+ * @nullable
+ */
+export type Strategy = {
+  /** @nullable */
+  audience: Item[] | null;
+  diagnosis: Section;
+  /** @nullable */
+  not_now: Item[] | null;
+  path: string;
+  /** @nullable */
+  policy: Item[] | null;
+  url: string;
+} | null;
+
+export interface Direction {
+  /** @nullable */
+  areas: Area[] | null;
+  branch: string;
+  commit: string;
+  configured: boolean;
+  dirty: boolean;
+  /** @nullable */
+  findings: string[] | null;
+  on_origin: boolean;
+  strategy: Strategy | null;
+}
+
+export interface DirectionOutputBody {
+  available: boolean;
+  direction: Direction | null;
+  reason: string;
+  repo: string;
 }
 
 export interface Entry {
@@ -1029,6 +1087,11 @@ export type GetBacklogSuggestionsParams = {
   repo: string;
 };
 
+export type GetDirectionParams = {
+  /** repository slug owner/name */
+  repo: string;
+};
+
 export type GetHubLevelParams = {
   /** slug of the repo, owner/name */
   repo: string;
@@ -1461,6 +1524,63 @@ export const getCleanup = async ( options?: RequestInit): Promise<getCleanupResp
 
   const data: getCleanupResponse['data'] = body ? JSON.parse(body) : {}
   return { data, status: res.status, headers: res.headers } as getCleanupResponse
+}
+
+
+
+export type getDirectionResponse200 = {
+  data: DirectionOutputBody
+  status: 200
+}
+
+export type getDirectionResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type getDirectionResponseSuccess = (getDirectionResponse200) & {
+  headers: Headers;
+};
+export type getDirectionResponseError = (getDirectionResponseDefault) & {
+  headers: Headers;
+};
+
+export type getDirectionResponse = (getDirectionResponseSuccess | getDirectionResponseError)
+
+export const getGetDirectionUrl = (params: GetDirectionParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/direction?${stringifiedParams}` : `/api/direction`
+}
+
+/**
+ * @summary Get API direction
+ */
+export const getDirection = async (params: GetDirectionParams, options?: RequestInit): Promise<getDirectionResponse> => {
+
+  const res = await fetch(getGetDirectionUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: getDirectionResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as getDirectionResponse
 }
 
 

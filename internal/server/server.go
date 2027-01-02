@@ -56,6 +56,8 @@ type Deps struct {
 	Telemetry TelemetryReader
 	// Levels serves the level endpoints; nil leaves them out.
 	Levels LevelReader
+	// Direction reads the direction of a repo; nil leaves /api/direction out.
+	Direction DirectionReader
 	// ScheduledFailures lists the unseen failed scheduled runs of the served repos; nil leaves
 	// the scheduled endpoints out.
 	ScheduledFailures func(context.Context) ([]runs.Failure, error)
@@ -133,6 +135,9 @@ func New(site fs.FS, d Deps) http.Handler {
 	}
 	if d.Levels != nil {
 		registerLevels(api, d.Levels)
+	}
+	if d.Direction != nil {
+		registerDirection(api, d.Direction)
 	}
 	if d.ScheduledFailures != nil && d.MarkScheduledSeen != nil {
 		registerScheduled(api, d.ScheduledFailures, d.MarkScheduledSeen)
