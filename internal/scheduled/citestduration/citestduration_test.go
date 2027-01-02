@@ -38,6 +38,7 @@ type fakeForge struct {
 	checkCalls  int
 	nextIssue   int
 	jobRunsErr  error
+	prRunsErr   error
 	branchesGot []string
 }
 
@@ -50,6 +51,9 @@ func (f *fakeForge) Login(context.Context) (string, error) { return bot, nil }
 func (f *fakeForge) JobRuns(_ context.Context, branch, event string, limit int) ([]forge.JobRun, error) {
 	f.calls = append(f.calls, event)
 	f.branchesGot = append(f.branchesGot, branch)
+	if event == "pull_request" && f.prRunsErr != nil {
+		return nil, f.prRunsErr
+	}
 	return f.runs[event], f.jobRunsErr
 }
 func (f *fakeForge) JobLog(context.Context, int64) (string, error) { return f.log, f.logErr }
@@ -354,11 +358,20 @@ func TestFallbackIsPerJob(t *testing.T) {
 	}
 }
 
+// addJob registers three slow runs on the default branch of job name in workflow file.
+func (f *fakeForge) addJob(file, name string) {
+	for range 3 {
+		f.runs[""] = append(f.runs[""], forge.JobRun{Workflow: file, Name: name, Job: 1, Duration: 6 * time.Minute})
+	}
+}
+
 func TestJobThatRunsTestsCountsWhateverItsName(t *testing.T) {
 	f := newFake()
-	for _, name := range []string{"canary", "Pack (ubuntu, 3.12)", "shard 2 of 4", "call / browser", "build", "docs", "deps"} {
-		f.addRuns("", name, 3, 6*time.Minute)
+	for _, name := range []string{"canary", "Pack (ubuntu, 3.12)", "shard 2 of 4", "ubuntu", "web", "call / browser", "call / docs", "off"} {
+		f.addJob("ci.yml", name)
 	}
+	f.addJob("build.yml", "canary build")
+	f.addJob("build.yml", "web")
 	e := env(t, f, "en", fourMinutes)
 	workflow(t, e, "ci.yml", `on: push
 jobs:
@@ -378,14 +391,20 @@ jobs:
     name: shard ${{ matrix.n }} of 4
     steps:
       - run: npx vitest --shard
-  build:
+  anyname:
+    name: ${{ matrix.os }}
     steps:
-      - run: |
-          # go test runs in another job
-          go build ./...
-  deps:
+      - run: go test ./...
+  web:
     steps:
-      - run: pip install pytest
+      - run: npm run build
+  off:
+    steps:
+      - run: go build ./...
+      - if: ${{ false }}
+        run: go test ./...
+  call:
+    uses: ./.github/workflows/called.yaml
 `)
 	workflow(t, e, "called.yaml", `on: workflow_call
 jobs:
@@ -396,18 +415,74 @@ jobs:
     steps:
       - run: make html
 `)
+	workflow(t, e, "build.yml", "jobs:\n  web:\n    steps:\n      - run: npm ci\n")
 	if err := job(t).Run(context.Background(), nil, e); err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"Pack (ubuntu, 3.12)", "call / browser", "canary", "shard 2 of 4"}
+	want := []string{"Pack (ubuntu, 3.12)", "call / browser", "canary", "shard 2 of 4", "ubuntu"}
 	if got := reported(t, f); !slices.Equal(got, want) {
 		t.Errorf("reported %q, want %q", got, want)
 	}
 }
 
+func TestWhichCommandsRunTests(t *testing.T) {
+	for script, want := range map[string]bool{
+		"go test ./...":                            true,
+		"go -C tools test ./...":                   true,
+		"CI=1 LH=\"$PWD/a b\" npm run e2e":         true,
+		"npm test":                                 true,
+		"npm run test:unit -- --run":               true,
+		"uv run --with pytest pytest -k install":   true,
+		"uv run \\\n  pytest -q":                   true,
+		"python -m pytest":                         true,
+		"python3 -m unittest discover":             true,
+		"npx playwright test":                      true,
+		"node --test \"a/*.test.mjs\"":             true,
+		"./gradlew --info test":                    true,
+		"(cd web && yarn test)":                    true,
+		"go build ./... || go test ./...":          true,
+		"echo 'go test ./...'":                     false,
+		"go build ./... # go test runs elsewhere":  false,
+		"# pytest":                                 false,
+		"# lint here; go test runs elsewhere":      false,
+		"pip install pytest":                       false,
+		"npx playwright install --with-deps":       false,
+		"npm install @x/test-utils":                false,
+		"go install gotest.tools/gotestsum@latest": false,
+		"cat test/pytest.log":                      false,
+		"make html":                                false,
+		"":                                         false,
+	} {
+		t.Run(script, func(t *testing.T) {
+			f := newFake()
+			f.addJob("ci.yml", "job")
+			e := env(t, f, "en", fourMinutes)
+			workflow(t, e, "ci.yml", "jobs:\n  job:\n    steps:\n      - run: |\n          "+strings.ReplaceAll(script, "\n", "\n          ")+"\n")
+			if err := job(t).Run(context.Background(), nil, e); err != nil {
+				t.Fatal(err)
+			}
+			if got := len(f.created) == 1; got != want {
+				t.Errorf("counts as a test job = %v, want %v", got, want)
+			}
+		})
+	}
+}
+
+func TestPullRequestErrorKeepsTheDefaultBranch(t *testing.T) {
+	f := newFake()
+	f.addRuns("", "test", 5, 6*time.Minute)
+	f.prRunsErr = errors.New("boom")
+	if err := job(t).Run(context.Background(), nil, env(t, f, "en", fourMinutes)); err == nil || !strings.Contains(err.Error(), "boom") {
+		t.Errorf("Run = %v, want the error of the pull request runs", err)
+	}
+	if len(f.created) != 1 {
+		t.Errorf("created %d issues, want the one of the default branch", len(f.created))
+	}
+}
+
 func TestBrokenWorkflowIsReportedAndTheRestCounts(t *testing.T) {
 	f := newFake()
-	f.addRuns("", "canary", 3, 6*time.Minute)
+	f.addJob("ci.yml", "canary")
 	e := env(t, f, "en", fourMinutes)
 	workflow(t, e, "broken.yml", "jobs: [\n")
 	workflow(t, e, "ci.yml", "jobs:\n  canary:\n    steps:\n      - run: go test ./...\n")

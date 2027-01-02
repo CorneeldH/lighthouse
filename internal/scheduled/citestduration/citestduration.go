@@ -129,7 +129,7 @@ func (*Job) Run(ctx context.Context, _ *sql.DB, env scheduled.Env) error {
 	}
 	over, err := measure(ctx, env.Forge, env.Repo.DefaultBranch, selected, s.Threshold)
 	if err != nil {
-		return errors.Join(append(errs, fmt.Errorf("ci-test-duration: job runs: %w", err))...)
+		errs = append(errs, fmt.Errorf("ci-test-duration: job runs: %w", err))
 	}
 	if len(over) == 0 {
 		return errors.Join(errs...)

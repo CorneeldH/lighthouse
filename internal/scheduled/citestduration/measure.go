@@ -2,6 +2,7 @@ package citestduration
 
 import (
 	"context"
+	"fmt"
 	"maps"
 	"slices"
 	"strings"
@@ -35,7 +36,7 @@ func median(d []time.Duration) time.Duration {
 func selectJobs(runs []forge.JobRun, selected selector) map[string][]forge.JobRun {
 	out := map[string][]forge.JobRun{}
 	for _, r := range runs {
-		if r.Duration > 0 && selected(r.Name) {
+		if r.Duration > 0 && selected(r) {
 			out[r.Name] = append(out[r.Name], r)
 		}
 	}
@@ -73,20 +74,21 @@ func overruns(jobs map[string][]forge.JobRun, threshold time.Duration) []overrun
 }
 
 // measure lists the overruns of the selected jobs. A job with fewer than minRuns runs on branch is
-// measured on the runs of merged pull requests instead: many jobs run only there.
+// measured on the runs of merged pull requests instead: many jobs run only there. When those cannot
+// be read, the overruns on branch are returned next to the error.
 func measure(ctx context.Context, f forge.Forge, branch string, selected selector, threshold time.Duration) ([]overrun, error) {
 	runs, err := f.JobRuns(ctx, branch, "", sampleSize)
 	if err != nil {
 		return nil, err
 	}
 	onBranch := selectJobs(runs, selected)
+	over := overruns(onBranch, threshold)
 	runs, err = f.JobRuns(ctx, branch, "pull_request", sampleSize)
 	if err != nil {
-		return nil, err
+		return over, fmt.Errorf("pull requests: %w", err)
 	}
 	inPRs := selectJobs(runs, selected)
 	maps.DeleteFunc(inPRs, func(name string, _ []forge.JobRun) bool { return len(onBranch[name]) >= minRuns })
-	over := overruns(onBranch, threshold)
 	for _, o := range overruns(inPRs, threshold) {
 		o.FromPRs = true
 		over = append(over, o)
