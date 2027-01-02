@@ -4,6 +4,7 @@ import type { Highlight } from '@/lib/priorities/highlight'
 import type { Issue, Milestone, Repo, Run } from '@/api/lighthouse'
 import { buildGraph, type MilestoneRow } from '@/lib/priorities/derive'
 import { assignColors } from '@/lib/priorities/palette'
+import { parseQuery } from '@/lib/searchMatch'
 import { MilestonesView } from './MilestonesView'
 import type { ViewProps } from './types'
 
@@ -663,5 +664,82 @@ describe('MilestonesView', () => {
       expect(within(row(`${B}#m7`)).getByTestId('place').textContent).toBe('1')
       expect(order()).toEqual([`ms-${B}#m7`, `ms-${A}#m2`, `ms-${A}#m1`, `ms-${A}#m3`, `ms-${A}#m4`])
     })
+  })
+})
+
+describe('MilestonesView search', () => {
+  // M1: #1 to do, #2 to do with label ui, #5 active with label ui, closed #6 "done-six"; #8 of M2
+  // blocks #1, so it is an outside blocker of M1. #3 and #7 have no milestone.
+  const REPOS = [
+    repo(
+      A,
+      [
+        iss(1, 1, [[A, 8]]),
+        iss(2, 1, [], { label_names: ['ui'] }),
+        iss(5, 1, [], { status: 'In progress', label_names: ['ui'] }),
+        iss(8, 2),
+        iss(3, null),
+        iss(7, null),
+      ],
+      [{ ...ms(1, 1, 3), closed: [{ number: 6, title: 'done-six', url: 'u6' }] }, ms(2, 0, 1)],
+    ),
+  ]
+  const show = (q: string, highlight: Highlight | null = null, extra: Partial<ViewProps> = {}) =>
+    view(REPOS, [A], [], highlight, { search: parseQuery(q), backlogOpen: true, ...extra })
+  const bar = () => within(row(`${A}#m1`)).getByTestId('bar')
+  const order = () => within(bar()).getAllByTestId('block').map((b) => (b.getAttribute('title') ?? '').split(' ')[0])
+  const lit = () =>
+    within(bar())
+      .getAllByTestId('block')
+      .filter((b) => b.getAttribute('data-dimmed') === 'false')
+      .map((b) => (b.getAttribute('title') ?? '').split(' ')[0])
+  const backlogNrs = () => within(screen.getByTestId('backlog')).getAllByTestId('block').map((b) => b.textContent)
+
+  it('lights the blocks the term finds, dims the rest and keeps every block in its place', () => {
+    show('')
+    const before = order()
+    expect(lit()).toEqual(before)
+    cleanup()
+    show('title-2')
+    expect(order()).toEqual(before)
+    expect(lit()).toEqual(['2'])
+  })
+
+  it('finds a closed block on its number and on its title', () => {
+    show('6')
+    expect(lit()).toEqual(['6'])
+    cleanup()
+    show('SIX')
+    expect(lit()).toEqual(['6'])
+  })
+
+  it('lights only what both the legend choice and the term keep', () => {
+    show('ui', 'ready')
+    expect(lit()).toEqual(['2'])
+  })
+
+  it('dims an outside blocker the term does not find', () => {
+    const outside = () => within(row(`${A}#m1`)).getByTestId('outside').getAttribute('data-dimmed')
+    show('title-8')
+    expect(outside()).toBe('false')
+    cleanup()
+    show('title-1')
+    expect(outside()).toBe('true')
+  })
+
+  it('keeps only the backlog blocks the term finds', () => {
+    show('title-7')
+    expect(backlogNrs()).toEqual(['7'])
+  })
+
+  it('opens a folded backlog while forced, with the button off, and asks nothing to store', () => {
+    const onBacklogOpen = vi.fn()
+    show('title-7', null, { backlogOpen: false, onBacklogOpen, forceOpen: { backlog: true, blockedExternal: false } })
+    const button = within(screen.getByTestId('backlog')).getByRole('button', { name: 'Backlog' })
+    expect(button.getAttribute('aria-expanded')).toBe('true')
+    expect((button as HTMLButtonElement).disabled).toBe(true)
+    expect(backlogNrs()).toEqual(['7'])
+    fireEvent.click(button)
+    expect(onBacklogOpen).not.toHaveBeenCalled()
   })
 })

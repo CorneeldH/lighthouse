@@ -14,6 +14,9 @@ export type SearchQuery =
   | { kind: 'number'; number: number; repo?: string }
   | { kind: 'text'; text: string; number?: number }
 
+// No term: matches everything.
+export const NO_QUERY: SearchQuery = { kind: 'none' }
+
 const BARE_NUMBER = /^#?(\d+)$/
 const REPO_NUMBER = /^([\w.-]+(?:\/[\w.-]+)*)#(\d+)$/
 

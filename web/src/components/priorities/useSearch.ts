@@ -1,0 +1,97 @@
+import { type KeyboardEvent, useMemo } from 'react'
+import type { Repo } from '@/api/lighthouse'
+import {
+  backlogBlocks,
+  depsSplit,
+  docOfNode,
+  milestoneRows,
+  searchTotals,
+  statusBoard,
+  type Graph,
+  type SearchView,
+  type WaitKind,
+} from '@/lib/priorities/derive'
+import { usePq } from '@/lib/priorities/searchParam'
+import { hasQuery, matchesSearch, parseQuery, type SearchDoc, type SearchQuery } from '@/lib/searchMatch'
+import type { ForceOpen } from './types'
+
+// What the tab has in view: the repos of the answer, the graph and the filters of the toolbar.
+export interface SearchScope {
+  repos: Repo[]
+  graph: Graph
+  selected: ReadonlySet<string>
+  milestoneFilter: ReadonlySet<string>
+  waitFilter: ReadonlySet<WaitKind>
+}
+
+const inView = (s: SearchScope): Repo[] => s.repos.filter((r) => s.selected.has(r.slug))
+
+// The docs a view counts for its line `n of m found` (see searchTotals): Dependencies its ready and
+// stuck issues; Milestones every block of its bars, open and closed, plus the backlog; Status its
+// open cards only.
+const DOCS: Record<SearchView, (s: SearchScope) => SearchDoc[]> = {
+  deps: (s) => {
+    const { ready, stuck } = depsSplit(s.repos, s.graph, s.selected, s.milestoneFilter)
+    return [...ready, ...stuck].map(docOfNode)
+  },
+  milestones: (s) => [
+    ...milestoneRows(inView(s), s.graph).flatMap((r) => r.blocks.map((b) => b.doc)),
+    ...backlogBlocks(s.graph, s.selected).map((b) => b.doc),
+  ],
+  status: (s) =>
+    statusBoard(inView(s), s.graph, s.milestoneFilter, s.waitFilter)
+      .columns.filter((c) => c.state !== 'done')
+      .flatMap((c) => c.cards)
+      .flatMap((c) => {
+        const n = s.graph.nodes.get(c.key)
+        return n === undefined ? [] : [docOfNode(n)]
+      }),
+}
+
+const NOT_FORCED: ForceOpen = { backlog: false, blockedExternal: false }
+
+// A folded part opens only for a hit inside it: the backlog of Milestones, Blocked external of
+// Dependencies.
+function forceOpenOf(s: SearchScope, q: SearchQuery): ForceOpen {
+  if (!hasQuery(q)) return NOT_FORCED
+  const { stuck } = depsSplit(s.repos, s.graph, s.selected, s.milestoneFilter)
+  return {
+    backlog: backlogBlocks(s.graph, s.selected, q).length > 0,
+    blockedExternal: stuck.some((n) => matchesSearch(q, docOfNode(n))),
+  }
+}
+
+export interface Search {
+  // The term as typed, and the keystroke that changes it.
+  raw: string
+  setRaw: (v: string) => void
+  // Escape in the field: clears a term and marks the key as handled; in an empty field it passes,
+  // so the legend listener drops the legend choice with the same key.
+  onEscape: (e: KeyboardEvent) => void
+  q: SearchQuery
+  // Found of total in the view; null without a term.
+  totals: { found: number; total: number } | null
+  forceOpen: ForceOpen
+}
+
+// The search of the Priorities tab: the term in the address, what it finds in the view, and which
+// folded parts it opens.
+export function useSearch(view: SearchView, scope: SearchScope): Search {
+  const [raw, setRaw] = usePq()
+  const q = useMemo(() => parseQuery(raw), [raw])
+  const { repos, graph, selected, milestoneFilter, waitFilter } = scope
+  const totals = useMemo(() => {
+    if (!hasQuery(q)) return null
+    return searchTotals(view, DOCS[view]({ repos, graph, selected, milestoneFilter, waitFilter }), q)
+  }, [view, q, repos, graph, selected, milestoneFilter, waitFilter])
+  const forceOpen = useMemo(
+    () => forceOpenOf({ repos, graph, selected, milestoneFilter, waitFilter }, q),
+    [q, repos, graph, selected, milestoneFilter, waitFilter],
+  )
+  const onEscape = (e: KeyboardEvent) => {
+    if (raw === '') return
+    e.preventDefault()
+    setRaw('')
+  }
+  return { raw, setRaw, onEscape, q, totals, forceOpen }
+}

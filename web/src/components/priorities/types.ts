@@ -2,6 +2,7 @@ import type { Repo } from '@/api/lighthouse'
 import type { DepsOrder } from './layout'
 import type { BlockOrder, Graph, MilestoneRow, WaitKind } from '@/lib/priorities/derive'
 import type { Highlight } from '@/lib/priorities/highlight'
+import type { SearchQuery } from '@/lib/searchMatch'
 
 // Shared by DepsView, MilestonesView and StatusView.
 export interface ViewProps {
@@ -27,4 +28,15 @@ export interface ViewProps {
   waitFilter?: ReadonlySet<WaitKind> | null
   // The legend choice: every issue that does not match is dimmed; null or absent = none.
   highlight?: Highlight | null
+  // The search term: Dependencies and Milestones dim what it does not find, Status and the backlog
+  // leave it out; absent = no term.
+  search?: SearchQuery
+  // A folded part that holds a search hit is open while the term stands, its button off; the fold
+  // the reader chose comes back with the term gone.
+  forceOpen?: ForceOpen
+}
+
+export interface ForceOpen {
+  backlog: boolean
+  blockedExternal: boolean
 }

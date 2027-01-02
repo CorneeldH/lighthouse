@@ -1059,3 +1059,77 @@ describe('PrioritiesTab search', () => {
     expect(field().value).toBe('')
   })
 })
+
+describe('PrioritiesTab search in the views', () => {
+  const field = () => screen.getByRole('searchbox', { name: 'Search' })
+  const type = (value: string) => fireEvent.change(field(), { target: { value } })
+  const show = (name: RegExp) => fireEvent.click(screen.getByRole('button', { name }))
+  const badge = (name: RegExp) => screen.getByRole('button', { name }).querySelector('span')?.textContent
+  // PRIORITIES with the closed #6 in Alpha and #3 blocked external.
+  const BODY = {
+    ...WITH_EXT,
+    repos: [{ ...WITH_EXT.repos[0], milestones: [{ ...PRIORITIES.repos[0].milestones[0], done: 1, closed: [{ number: 6, title: 't6', url: 'u6' }] }] }, WITH_EXT.repos[1]],
+  }
+
+  async function open() {
+    stub(() => json(BODY))
+    renderTab()
+    await screen.findByTestId('view-deps')
+  }
+
+  it('[UI-27] says per view how many of the issues in view the term finds, and leaves the view counts alone', async () => {
+    await open()
+    expect(screen.getByRole('status').textContent).toBe('')
+    // "alpha" is the milestone of #1, #2 and the closed #6.
+    type('alpha')
+    expect(screen.getByRole('status').textContent).toBe('2 of 3 found')
+    show(/^Milestones/)
+    // Milestones counts its closed blocks: #1, #2, #6 in the bar and #3 in the backlog.
+    expect(screen.getByRole('status').textContent).toBe('3 of 4 found')
+    show(/^Status/)
+    // Status counts its open cards only.
+    expect(screen.getByRole('status').textContent).toBe('2 of 3 found')
+    expect([badge(/^Dependencies/), badge(/^Milestones/), badge(/^Status/)]).toEqual(['3', '1', '3'])
+  })
+
+  it('opens the folded backlog while the term finds an issue in it, without storing it', async () => {
+    await open()
+    show(/^Milestones/)
+    const backlog = () => within(screen.getByTestId('backlog')).getByRole('button', { name: 'Backlog' }) as HTMLButtonElement
+    expect(backlog().getAttribute('aria-expanded')).toBe('false')
+    const before = localStorage.getItem('lighthouse.priorities')
+    type('t3')
+    expect(backlog().getAttribute('aria-expanded')).toBe('true')
+    expect(backlog().disabled).toBe(true)
+    expect(localStorage.getItem('lighthouse.priorities')).toBe(before)
+    // A term that finds nothing in the backlog leaves it as it was.
+    type('t1')
+    expect(screen.queryByTestId('backlog')).toBeNull()
+    type('')
+    expect(backlog().getAttribute('aria-expanded')).toBe('false')
+    expect(backlog().disabled).toBe(false)
+  })
+
+  it('opens Blocked external while the term finds an issue in it, and gives back its own fold', async () => {
+    await open()
+    const ext = () => screen.getByRole('button', { name: /^Blocked external/ }) as HTMLButtonElement
+    expect(ext().getAttribute('aria-expanded')).toBe('false')
+    type('t1')
+    expect(ext().getAttribute('aria-expanded')).toBe('false')
+    type('t3')
+    expect(ext().getAttribute('aria-expanded')).toBe('true')
+    expect(ext().disabled).toBe(true)
+    type('')
+    expect(ext().getAttribute('aria-expanded')).toBe('false')
+    expect(ext().disabled).toBe(false)
+  })
+
+  it('lights what the term finds on Dependencies and keeps the term on another view', async () => {
+    await open()
+    type('t2')
+    const dimmed = (n: number) => screen.getByTestId(`node-a/x#${n}`).getAttribute('data-dimmed')
+    expect([dimmed(1), dimmed(2)]).toEqual(['true', 'false'])
+    show(/^Status/)
+    expect(screen.getAllByTestId('status-card').map((c) => c.getAttribute('data-number'))).toEqual(['2'])
+  })
+})

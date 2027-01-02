@@ -5,6 +5,7 @@ import { buildGraph, type WaitKind } from '@/lib/priorities/derive'
 import { NO_MILESTONE_COLOR } from '@/lib/priorities/palette'
 import { LINK_CLASS } from '@/components/linkClass'
 import { roleClass } from '@/components/role'
+import { parseQuery } from '@/lib/searchMatch'
 import { StatusView } from './StatusView'
 
 afterEach(cleanup)
@@ -196,5 +197,36 @@ describe('StatusView', () => {
     expect(within(cardOf(2)).getByTestId('sign-clock')).toBeTruthy()
     expect(within(cardOf(2)).queryByTestId('sign-right')).toBeNull()
     expect(cardOf(2).children.length).toBe(cardOf(1).children.length)
+  })
+})
+
+describe('StatusView search', () => {
+  const at = (q: string, repos: Repo[]) => {
+    const graph = buildGraph(repos, [])
+    return render(<StatusView graph={graph} repos={repos} selected={new Set([A])} colors={new Map()} search={parseQuery(q)} />)
+  }
+  const numbers = (state: string) => within(col(state)).queryAllByTestId('status-card').map((c) => c.getAttribute('data-number'))
+
+  it('leaves out the cards the term does not find', () => {
+    at('title-1', [repo(A, [iss(1), iss(2), iss(11)])])
+    expect(numbers('ready')).toEqual(['1', '11'])
+  })
+
+  it('puts a number hit first in its column', () => {
+    // Without a term the heavier #12 goes first; "2" also finds #12 on its title, but #2 is the number hit.
+    at('', [repo(A, [iss(12, { prio_weight: 5 }), iss(2)])])
+    expect(numbers('ready')).toEqual(['12', '2'])
+    cleanup()
+    at('2', [repo(A, [iss(12, { prio_weight: 5 }), iss(2)])])
+    expect(numbers('ready')).toEqual(['2', '12'])
+  })
+
+  it('finds a closed card in done on its number and on its title', () => {
+    at('7', [repo(A, [iss(1)], [7, 8])])
+    expect(numbers('done')).toEqual(['7'])
+    cleanup()
+    at('DONE-8', [repo(A, [iss(1)], [7, 8])])
+    expect(numbers('done')).toEqual(['8'])
+    expect(numbers('ready')).toEqual([])
   })
 })

@@ -1,5 +1,5 @@
 import { ListOrdered } from 'lucide-react'
-import { type JSX, type KeyboardEvent as ReactKeyboardEvent, useEffect, useMemo, useState } from 'react'
+import { type JSX, useEffect, useMemo, useState } from 'react'
 import { EmptyState } from '@/components/EmptyState'
 import { Panel } from '@/components/Panel'
 import { SourceNotices } from '@/components/SourceNotices'
@@ -22,12 +22,12 @@ import type { Highlight } from '@/lib/priorities/highlight'
 import { planMove } from '@/lib/priorities/moves'
 import { assignColors, NO_MILESTONE_COLOR } from '@/lib/priorities/palette'
 import { loadPrefs, savePrefs, type ViewId } from '@/lib/priorities/prefs'
-import { usePq } from '@/lib/priorities/searchParam'
 import { useRepoFilter } from '@/lib/repoFilter'
 import { DepsView } from './DepsView'
 import { MilestonesView } from './MilestonesView'
 import { Toolbar } from './Toolbar'
 import { StatusView } from './StatusView'
+import { useSearch } from './useSearch'
 
 // What the tab says while none of the selected repos has data to show and one of them still loads,
 // refreshes or failed: the views would claim an emptiness that may not hold (UI-16).
@@ -40,15 +40,6 @@ export function PrioritiesTab(): JSX.Element {
   const { data, error, isPending } = usePriorities(hidden)
   // A passing look, like the lit chain of the graph: it outlives a change of view, not of page.
   const [highlight, setHighlight] = useState<Highlight | null>(null)
-  // The search term, in the address (pq), not in the prefs: it outlives a change of view and a reload.
-  const [pqRaw, setPq] = usePq()
-  // Escape in the field clears a term first and marks the key as handled; in an empty field it
-  // passes, so the listener below drops the legend choice with the same key.
-  const searchEscape = (e: ReactKeyboardEvent) => {
-    if (pqRaw === '') return
-    e.preventDefault()
-    setPq('')
-  }
   // On window, after every listener on document: an open menu or a lit chain takes Escape first and
   // marks it as handled. Status shows no legend, so Escape there leaves the hidden choice alone.
   useEffect(() => {
@@ -82,6 +73,8 @@ export function PrioritiesTab(): JSX.Element {
   // null = every kind on.
   const waitsSelected = useMemo(() => new Set<WaitKind>(prefs.waits ?? WAIT_ORDER), [prefs.waits])
   const graph = useMemo(() => buildGraph(repos, data?.runs ?? [], data?.waiting ?? []), [repos, data])
+  // The search term, in the address (pq), not in the prefs: it outlives a change of view and a reload.
+  const search = useSearch(prefs.view, { repos, graph, selected, milestoneFilter: milestoneSelected, waitFilter: waitsSelected })
   const derived = useMemo(() => {
     const inView = repos.filter((r) => selected.has(r.slug))
     const rows = milestoneRows(inView, graph)
@@ -168,7 +161,7 @@ export function PrioritiesTab(): JSX.Element {
   const props = { graph, repos, selected, colors, order: prefs.msOrder, blockOrder: prefs.blockOrder, backlogOpen: prefs.backlogOpen,
     onBacklogOpen: (backlogOpen: boolean) => update({ ...prefs, backlogOpen }), depsOrder: prefs.depsOrder, onMove, pendingRepos, milestoneFilter: milestoneSelected, waitFilter: waitsSelected,
     // Status shows no legend, so nothing is dimmed there; the choice waits for the other views.
-    highlight: prefs.view === 'status' ? null : highlight }
+    highlight: prefs.view === 'status' ? null : highlight, search: search.q, forceOpen: search.forceOpen }
   const empty = data !== undefined && slugs.length === 0
   const pending = !repos.some((r) => selected.has(r.slug)) && !sourcesSettled(sources, selected)
   const View = prefs.view === 'deps' ? DepsView : prefs.view === 'milestones' ? MilestonesView : StatusView
@@ -202,10 +195,11 @@ export function PrioritiesTab(): JSX.Element {
               waitsSelected={waitsSelected}
               onToggleWaits={toggleWaits}
               onAllWaits={(on) => storeWaits(new Set(on ? WAIT_ORDER : []))}
-              search={pqRaw}
-              onSearch={setPq}
-              onSearchEscape={searchEscape}
+              search={search.raw}
+              onSearch={search.setRaw}
+              onSearchEscape={search.onEscape}
             />
+            <SearchCount totals={search.totals} />
             <SourceNotices sources={sources} requested={selected} />
             {ranks.error !== null && (
               <p role="alert" className="text-sm font-medium text-destructive">
@@ -217,11 +211,23 @@ export function PrioritiesTab(): JSX.Element {
             ) : pending ? (
               <EmptyState {...PENDING} />
             ) : (
+              // Seam for the empty search state: it goes here, before the view, when the term finds
+              // nothing in view (hasVisibleMatch in derive.ts).
               <View {...props} />
             )}
           </>
         )}
       </Panel>
     </div>
+  )
+}
+
+// The line under the toolbar that says how much of the view the term finds. The region is there
+// without a term too, so a screen reader hears the first count (UI-27).
+function SearchCount({ totals }: { totals: { found: number; total: number } | null }): JSX.Element {
+  return (
+    <p role="status" className="text-xs text-on-surface-variant">
+      {totals === null ? '' : `${totals.found} of ${totals.total} found`}
+    </p>
   )
 }
