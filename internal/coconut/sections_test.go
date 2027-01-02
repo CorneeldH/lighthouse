@@ -146,7 +146,7 @@ func TestChangelogFragmentsUnreadable(t *testing.T) {
 	}
 }
 
-func TestFragmentsFor(t *testing.T) {
+func TestWithFragments(t *testing.T) {
 	read := func(_ context.Context, pr int) ([]string, error) {
 		switch pr {
 		case 1:
@@ -159,5 +159,43 @@ func TestFragmentsFor(t *testing.T) {
 	eligible, frags, skipped := coconut.WithFragments(context.Background(), []forge.PRSummary{{Number: 1}, {Number: 2}, {Number: 3}}, read)
 	if len(eligible) != 1 || eligible[0].Number != 1 || skipped != 1 || len(frags[1]) != 1 {
 		t.Errorf("eligible = %v, skipped = %d, want PR 1 and 1 skipped (PR 2 has none, PR 3 unreadable)", numbers(eligible), skipped)
+	}
+}
+
+// pagedServer serves 100 plain files on page 1 and page2 on page 2, linked by a Link header.
+func pagedServer(t *testing.T, page2 string, status2 int) *forge.GitHub {
+	t.Helper()
+	var srv *httptest.Server
+	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("page") == "2" {
+			w.WriteHeader(status2)
+			_, _ = fmt.Fprint(w, page2)
+			return
+		}
+		w.Header().Set("Link", fmt.Sprintf(`<%s%s?per_page=100&page=2>; rel="next"`, srv.URL, r.URL.Path))
+		var items []string
+		for i := range 100 {
+			items = append(items, fmt.Sprintf(`{"filename":"f%d.go","status":"added","patch":"+x"}`, i))
+		}
+		_, _ = fmt.Fprintf(w, "[%s]", strings.Join(items, ","))
+	}))
+	t.Cleanup(srv.Close)
+	g := forge.New("o/r", "tok")
+	g.BaseURL = srv.URL
+	return g
+}
+
+func TestChangelogFragmentsOnSecondPage(t *testing.T) {
+	g := pagedServer(t, `[{"filename":"changelog.d/late.md","status":"added","patch":"+late"}]`, 200)
+	got, err := coconut.ChangelogFragments(context.Background(), g, 5)
+	if err != nil || len(got) != 1 || got[0] != "late" {
+		t.Errorf("= %q, %v, want the fragment of page 2", got, err)
+	}
+}
+
+func TestChangelogFragmentsSecondPageFails(t *testing.T) {
+	g := pagedServer(t, `{"message":"boom"}`, 500)
+	if got, err := coconut.ChangelogFragments(context.Background(), g, 5); err == nil {
+		t.Errorf("= %q, nil, want an error when page 2 fails", got)
 	}
 }

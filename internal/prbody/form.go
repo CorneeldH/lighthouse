@@ -502,9 +502,7 @@ func formList(gate string) string {
 	return "`Closes #N` with `### Evidence #N`, `Refs #N — <reason>` or `No issue: <reason>`"
 }
 
-var (
-	anyEvidenceHeadingRe = regexp.MustCompile(`^###[ \t]+Evidence[ \t]+#\p{Nd}+[ \t]*$`)
-)
+var anyEvidenceHeadingRe = regexp.MustCompile(`^###[ \t]+Evidence[ \t]+#\p{Nd}+[ \t]*$`)
 
 // EvidenceTable is the table under the first `### Evidence #N` heading of body, comments
 // stripped, as written; ok is false without such a heading or without a table under it.

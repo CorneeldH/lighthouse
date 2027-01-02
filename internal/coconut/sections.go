@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"net/http"
 	"slices"
@@ -134,7 +133,7 @@ func ChangelogFragments(ctx context.Context, f forge.Forge, pr int) ([]string, e
 			continue
 		}
 		if file.Patch == "" {
-			return nil, fmt.Errorf("changelog fragments of #%d: %s: %w", pr, file.Filename, errors.New("no patch to read"))
+			return nil, fmt.Errorf("changelog fragments of #%d: %s: no patch to read", pr, file.Filename)
 		}
 		out = append(out, addedLines(file.Patch))
 	}
