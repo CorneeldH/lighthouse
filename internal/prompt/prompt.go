@@ -15,12 +15,15 @@ import (
 // isTerminal is a variable so a test can stub the terminal check.
 var isTerminal = term.IsTerminal
 
+// stubbed is true while SetTerminalCheck replaces the terminal check.
+var stubbed bool
+
 // SetTerminalCheck replaces the terminal check and returns a function that restores it.
 // Test only; not for parallel tests.
 func SetTerminalCheck(f func(fd int) bool) (restore func()) {
-	old := isTerminal
-	isTerminal = f
-	return func() { isTerminal = old }
+	old, wasStubbed := isTerminal, stubbed
+	isTerminal, stubbed = f, true
+	return func() { isTerminal, stubbed = old, wasStubbed }
 }
 
 // Reader reads answers line by line from one buffered stream, so several
@@ -61,6 +64,28 @@ func (r *Reader) Line(out io.Writer, question string) string {
 	answer := r.readLine()
 	_, _ = fmt.Fprintln(out)
 	return answer
+}
+
+// Answer writes question to out and reads one trimmed line. eof is true only
+// when the input ends without any text; a newline then follows on out.
+func (r *Reader) Answer(out io.Writer, question string) (line string, eof bool) {
+	_, _ = fmt.Fprint(out, question)
+	raw, err := r.br.ReadString('\n')
+	line = strings.TrimSpace(raw)
+	if err != nil && line == "" {
+		_, _ = fmt.Fprintln(out)
+		return "", true
+	}
+	return line, false
+}
+
+// IsTerminal reports whether in is a terminal. An input that is not a file is
+// one only when a stubbed check says so for fd 0.
+func IsTerminal(in io.Reader) bool {
+	if f, ok := in.(*os.File); ok {
+		return isTerminal(int(f.Fd()))
+	}
+	return stubbed && isTerminal(0)
 }
 
 // Payload fails when in is a terminal: a command that expects a payload on

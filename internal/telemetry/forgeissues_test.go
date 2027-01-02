@@ -59,3 +59,31 @@ func TestForgeIssuesKeepsTheError(t *testing.T) {
 		t.Fatalf("err = %v, want %v", err, boom)
 	}
 }
+
+func TestForgeAllIssuesSearchesPerPRWithoutLabelFilter(t *testing.T) {
+	created := time.Date(2026, 11, 12, 9, 0, 0, 0, time.UTC)
+	f := &fakeSearcher{issues: []forge.Issue{
+		{Number: 20, Title: "kapot na #7", Body: "x", CreatedAt: created},
+		{Number: 22, Title: "niet #77", Body: "ook niet #70", CreatedAt: created},
+	}}
+	merged := time.Date(2026, 11, 10, 0, 30, 0, 0, time.FixedZone("x", 3600))
+
+	got, err := ForgeAllIssues(f)(context.Background(), 7, merged)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []BugIssue{{Number: 20, Title: "kapot na #7", Body: "x", CreatedAt: created}}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("got %+v, want %+v", got, want)
+	}
+	if want := []string{"created:2026-11-09..2026-11-16"}; !reflect.DeepEqual(f.texts, want) {
+		t.Errorf("searches = %q, want %q (UTC dates, no label)", f.texts, want)
+	}
+}
+
+func TestForgeAllIssuesReturnsTheSearchError(t *testing.T) {
+	boom := errors.New("rate limited")
+	if _, err := ForgeAllIssues(&fakeSearcher{err: boom})(context.Background(), 1, time.Now()); !errors.Is(err, boom) {
+		t.Fatalf("err = %v, want %v", err, boom)
+	}
+}
