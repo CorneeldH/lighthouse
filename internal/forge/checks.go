@@ -283,12 +283,13 @@ func (c *GitHub) pullHead(ctx context.Context, number int) (string, error) {
 }
 
 // JobLog reads the log of a check-run's job; the redirect to the log storage is followed.
+// Neither hop goes through the ETag cache (uncached).
 func (c *GitHub) JobLog(ctx context.Context, job int64) (string, error) {
 	if err := c.configured(); err != nil {
 		return "", err
 	}
 	var raw []byte
-	if _, err := c.do(ctx, http.MethodGet, c.repoURL("/actions/jobs/"+strconv.FormatInt(job, 10)+"/logs"), nil, &raw); err != nil {
+	if _, err := c.do(uncached(ctx), http.MethodGet, c.repoURL("/actions/jobs/"+strconv.FormatInt(job, 10)+"/logs"), nil, &raw); err != nil {
 		var se *httpStatusError
 		if errors.As(err, &se) && se.Code == http.StatusNotFound {
 			return "", fmt.Errorf("%w %d", ErrNoJobLog, job)

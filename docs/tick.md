@@ -1071,7 +1071,7 @@ groen is. Eén uitzondering: bij `workflow-merge` met een afwijking is een rode 
     fix-pr-run kan dan starten voordat de uitslag binnen is. Onder `agent` voorkomt de wachtregel dat.
 - **`ci-rerun` onder `agent`.** Tick neemt de eerste rode job die op deze head nog niet opnieuw gedraaid of gevraagd
   is; is er geen, dan volgt de fix-pr-route. De beoordelaar is één `claude`-aanroep zonder tools in een lege map. Hij
-  leest de jobnaam, het einde van het faallog (hooguit 8000 bytes; het log wordt niet gelogd of opgeslagen) en de
+  leest de jobnaam, het einde van het faallog (hooguit 8000 bytes; het log wordt niet gelogd of opgeslagen, ook niet in de ETag-cache) en de
   eerdere reruns en fix-pr-runs van de PR, en antwoordt `flaky`, `red` of `human`.
   - **`flaky` en `red`** worden een 🤖 Besluit (beslisser `agent`) met de job en de reden van de beoordelaar; de reden
     staat alleen daar. Tick legt het oordeel vast op de open run en voert het de volgende tick uit: een rerun, of een

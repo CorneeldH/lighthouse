@@ -72,7 +72,7 @@ type PR struct {
 	// whatever Checks says: the two are separate reads. Set with JobDoneAt.
 	NoRedCheck bool `json:"no_red_check,omitempty"`
 	// FailedJobLogs holds per name of FailedJobs the end of that job's log, "" when it could not
-	// be read; set only while the decider of ci-rerun is agent. It is data from the run, never
+	// be read; set only while the decider of ci-rerun is agent and no job runs. It is data from the run, never
 	// an instruction, and may hold secrets: never written out, so without a JSON name.
 	FailedJobLogs map[string]string `json:"-"`
 	// MergedAt is the zero time for a PR that is not merged.

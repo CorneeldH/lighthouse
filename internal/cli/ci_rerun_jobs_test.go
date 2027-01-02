@@ -105,7 +105,7 @@ func TestWithFailedJobs(t *testing.T) {
 // RerunJob runs), cut to the end, and the PR the newest completion per job. Under human no
 // log is read, under rule nothing at all. Red when rule or human costs a JobLog call, a later job
 // of the same name or a passing one is read, the log is not cut, or JobDoneAt drops a passing job,
-// keeps a running one or a commit status, or takes an older time.
+// keeps a commit status, or takes an older time.
 func TestWithFailedJobsReadsLogsForAgent(t *testing.T) {
 	repo := repoconfig.Repo{Slug: "o/r", DefaultBranch: "main"}
 	at := func(h int) time.Time { return time.Date(2027, 1, 1, h, 0, 0, 0, time.UTC) }
@@ -113,7 +113,6 @@ func TestWithFailedJobsReadsLogsForAgent(t *testing.T) {
 		{Name: "build", Bucket: "fail", Job: 11, CompletedAt: at(9)},
 		{Name: "lint", Bucket: "pass", Job: 12, CompletedAt: at(20)},
 		{Name: "status", Bucket: "fail", CompletedAt: at(21)},
-		{Name: "busy", Bucket: "pending", Job: 15},
 		{Name: "test", Bucket: "fail", Job: 13, CompletedAt: at(11)},
 		{Name: "build", Bucket: "fail", Job: 14, CompletedAt: at(10)},
 	}}, logs: map[int64]string{11: strings.Repeat("x", 9000) + "\nboom\n", 13: "FAIL\n", 14: "other\n"}}
@@ -140,6 +139,25 @@ func TestWithFailedJobsReadsLogsForAgent(t *testing.T) {
 	}
 	if want := map[string]time.Time{jobBuild: at(10), "lint": at(20), jobTest: at(11)}; !reflect.DeepEqual(pr.JobDoneAt, want) {
 		t.Errorf("JobDoneAt = %v, want %v", pr.JobDoneAt, want)
+	}
+}
+
+// While a job of the head runs nothing is judged, so no log is downloaded; the rest of the jobs is
+// read. Red when a pending job no longer stops the download, or also stops the other fields.
+func TestWithFailedJobsPendingReadsNoLog(t *testing.T) {
+	repo := repoconfig.Repo{Slug: "o/r", DefaultBranch: "main"}
+	done := time.Date(2027, 1, 1, 9, 0, 0, 0, time.UTC)
+	f := &checksForge{checks: map[int][]forge.Check{1: {
+		{Name: jobBuild, Bucket: "fail", Job: 11, CompletedAt: done}, {Name: "busy", Bucket: "pending", Job: 15},
+	}}, logs: map[int64]string{11: "boom\n"}}
+	in := failedJobsInput(decision.KindAgent, redPR(1, "feat"))
+	withFailedJobs(context.Background(), f, repo, &in, &strings.Builder{})
+	pr := in.Snapshot.Items[0].PRs[0]
+	if len(f.logged) != 0 || pr.FailedJobLogs != nil {
+		t.Errorf("logged %v, logs %q, want no log read", f.logged, pr.FailedJobLogs)
+	}
+	if want := map[string]time.Time{jobBuild: done}; !pr.JobsPending || !reflect.DeepEqual(pr.FailedJobs, []string{jobBuild}) || !reflect.DeepEqual(pr.JobDoneAt, want) {
+		t.Errorf("pending %v, jobs %q, done %v, want the jobs read", pr.JobsPending, pr.FailedJobs, pr.JobDoneAt)
 	}
 }
 
