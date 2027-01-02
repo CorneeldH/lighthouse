@@ -292,6 +292,8 @@ type: fixed
 `lighthouse init` no longer fails on a repository without a `docs/` directory.
 ```
 
+- `security`: a fix for a known vulnerability (advisory id, and what the user notices). Required
+  when a Dependabot PR closes an advisory.
 - `added`: new behaviour a user can use.
 - `changed`: existing behaviour that works differently now.
 - `fixed`: a defect that no longer occurs.

@@ -51,8 +51,8 @@ main ──merge──merge──merge──(milestone closed)──merge──m
                                        fix: PR on main, cherry-pick PR to release/v0.28 ── rc.2 (clock restarts)
 ```
 
-1. **Dev build.** A push to `main` that adds at least one fragment of type `added`, `changed`,
-   `fixed` or `removed` makes `vX.Y.Z-dev.N` (`dev-build.yml`, which calls `prerelease.yml`). A
+1. **Dev build.** A push to `main` that adds at least one fragment of type `security`, `added`,
+   `changed`, `fixed` or `removed` makes `vX.Y.Z-dev.N` (`dev-build.yml`, which calls `prerelease.yml`). A
    merge with only `internal` fragments makes none. All dev builds share one concurrency group, so
    two merges close together never get the same tag.
 2. **Cutting the branch.** Closing a milestone whose description has a line `Release: ja` starts
@@ -127,8 +127,13 @@ type: fixed
 `lighthouse init` no longer fails on a repository without a `docs/` directory.
 ```
 
-The types:
+The types, in the order of the release notes:
 
+- `security`: a fix for a known vulnerability (an advisory id such as a GHSA or CVE). It comes first
+  in the release notes and is releasable: it starts a dev build, and on a `release/vX.Y` patch PR
+  it counts as a releasable fragment, so a patch release can carry it. A Dependabot bump that
+  closes an advisory needs it (see below); `dependabot-repair` or a human writes it, with the
+  advisory id and what the user notices.
 - `added`: new behaviour a user can use.
 - `changed`: existing behaviour that works differently now.
 - `fixed`: a defect that no longer occurs.
@@ -151,7 +156,10 @@ Two kinds of PR need no fragment, and the check says so in one line:
 - the release PR of the release train: a branch `release-bot/*` of this repository, titled
   `chore(release): vX.Y.Z`;
 - a Dependabot PR: a branch `dependabot/*` of this repository, opened by `dependabot[bot]`. A
-  dependency bump is `internal` and would never reach the release notes.
+  dependency bump is `internal` and would never reach the release notes. The exception holds for
+  a bump that fixes nothing: when `lighthouse vuln-scan fixed` finds an advisory that base has and
+  head no longer has, the PR needs a fragment of type `security` after all. See
+  [dependabot.md](dependabot.md#de-changelog-job).
 
 A PR from a fork, or from another author, on a branch with one of these names still needs a
 fragment.

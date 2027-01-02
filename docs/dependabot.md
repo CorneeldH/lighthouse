@@ -85,6 +85,21 @@ schrijft. Een Dependabot-PR is daarvan uitgezonderd: een branch `dependabot/*` v
 geopend door `dependabot[bot]`. Zie [releasing.md](releasing.md#changelog-fragments). Een repo met
 een eigen fragmentcheck heeft zo'n uitzondering zelf nodig.
 
+De uitzondering geldt alleen voor een bump die niets oplost. Voor een Dependabot-PR van deze repo
+(`dependabot/*`, `HEAD_REPO` is deze repo, auteur `dependabot[bot]`) draait de job
+`lighthouse vuln-scan fixed`: osv-scanner vergelijkt base en head, nooit titel, label of tekst van
+de PR. De uitkomst:
+
+- `fixes: none`: de bump sluit geen advies, geen fragment nodig (de uitzondering).
+- een of meer `fixes:`-regels: de PR heeft een fragment met `type: security` nodig
+  (`ci/changelog check --require-type security`); zonder is de check rood. `dependabot-repair`
+  schrijft het, of een mens.
+- de scan kan niet draaien: de check is rood met een regel die begint met `COULD NOT CHECK`, nooit
+  groen.
+
+Met `vuln-scan=off` in de stand-instelling van de repo slaat de job de scan over en geldt de
+uitzondering als voorheen; dat pad is met opzet groen. Termen: [woordenlijst](woordenlijst.md).
+
 ## Een rode Dependabot-PR laten repareren
 
 Een rode Dependabot-PR hoeft niet te wachten op een mens: de geplande job `dependabot-repair` maakt er
