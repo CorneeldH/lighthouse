@@ -51,6 +51,8 @@ func evidencePRs(n int) []forge.PRSummary {
 	return prs
 }
 
+const evidenceName = "evidence"
+
 func noFragments(context.Context, int) ([]string, error) { return nil, nil }
 
 func TestSampleSectionsCountsFormOnly(t *testing.T) {
@@ -60,7 +62,7 @@ func TestSampleSectionsCountsFormOnly(t *testing.T) {
 		text, _ := coconut.ExtractSection(coconut.KindEvidence, pr.Body, nil)
 		j.formOnly[text] = true
 	}
-	got := coconut.SampleSections(context.Background(), prs, j, noFragments)["evidence"]
+	got := coconut.SampleSections(context.Background(), prs, j, noFragments)[evidenceName]
 	if got.Judged != 5 || len(got.FormOnly) != 2 || got.Unmeasured != "" {
 		t.Fatalf("got %+v, want 5 judged, 2 form-only, measured", got)
 	}
@@ -75,7 +77,7 @@ func TestSampleSectionsJudgeErrorSkips(t *testing.T) {
 	prs := evidencePRs(3)
 	text, _ := coconut.ExtractSection(coconut.KindEvidence, prs[0].Body, nil)
 	j := &fakeJudge{fail: map[string]bool{text: true}}
-	got := coconut.SampleSections(context.Background(), prs, j, noFragments)["evidence"]
+	got := coconut.SampleSections(context.Background(), prs, j, noFragments)[evidenceName]
 	if got.Judged != 2 || len(got.FormOnly) != 0 {
 		t.Fatalf("got %+v, want 2 judged and none form-only (an error is never caught)", got)
 	}
@@ -91,7 +93,7 @@ func TestAllSkippedIsUnmeasured(t *testing.T) {
 		text, _ := coconut.ExtractSection(coconut.KindEvidence, pr.Body, nil)
 		j.fail[text] = true
 	}
-	got := coconut.SampleSections(context.Background(), prs, j, noFragments)["evidence"]
+	got := coconut.SampleSections(context.Background(), prs, j, noFragments)[evidenceName]
 	if got.Judged != 0 || got.Unmeasured == "" || !strings.Contains(got.Unmeasured, "2 skipped") {
 		t.Fatalf("got %+v, want unmeasured with `2 skipped`", got)
 	}
@@ -136,8 +138,8 @@ func TestSampleDeadline(t *testing.T) {
 			t.Errorf("%s: got %+v, want unmeasured", name, s)
 		}
 	}
-	if !strings.Contains(got["evidence"].Unmeasured, "sample deadline reached") {
-		t.Errorf("evidence reason: %q", got["evidence"].Unmeasured)
+	if !strings.Contains(got[evidenceName].Unmeasured, "sample deadline reached") {
+		t.Errorf("evidence reason: %q", got[evidenceName].Unmeasured)
 	}
 }
 
@@ -147,7 +149,7 @@ func fakeCodex(t *testing.T, script string) string {
 	t.Helper()
 	bin := t.TempDir()
 	log := filepath.Join(bin, "args.log")
-	body := "#!/bin/sh\necho \"$@\" > " + log + "\n" + script
+	body := "#!/bin/sh\necho \"$@\" > " + log + "\necho \"$CODEX_HOME\" > " + log + ".home\n" + script
 	if err := os.WriteFile(filepath.Join(bin, "codex"), []byte(body), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -156,6 +158,7 @@ func fakeCodex(t *testing.T, script string) string {
 		t.Fatal(err)
 	}
 	t.Setenv("CODEX_HOME", home)
+	t.Setenv("CODEX_SPECREVIEW_HOME", filepath.Join(t.TempDir(), "clean"))
 	t.Setenv("PATH", bin)
 	return log
 }
@@ -178,6 +181,10 @@ func TestCodexJudgeParsesOutput(t *testing.T) {
 		t.Fatalf("got %+v, %v", v, err)
 	}
 	args, _ := os.ReadFile(log)
+	clean := os.Getenv("CODEX_SPECREVIEW_HOME")
+	if home, _ := os.ReadFile(log + ".home"); strings.TrimSpace(string(home)) != clean {
+		t.Errorf("codex ran with CODEX_HOME %q, want the clean home %q", home, clean)
+	}
 	for _, want := range []string{"exec", "--sandbox read-only", "--output-schema", "-o", "SECTION TEXT"} {
 		if !strings.Contains(string(args), want) {
 			t.Errorf("codex args lack %q: %s", want, args)
@@ -207,7 +214,7 @@ func TestCodexJudgeExitNonZeroIsError(t *testing.T) {
 	fakeCodex(t, "exit 3\n")
 	j, _ := coconut.NewCodexJudge(t.TempDir())
 	prs := evidencePRs(2)
-	got := coconut.SampleSections(context.Background(), prs, j, noFragments)["evidence"]
+	got := coconut.SampleSections(context.Background(), prs, j, noFragments)[evidenceName]
 	if got.Judged != 0 || got.Unmeasured == "" {
 		t.Fatalf("got %+v, want unmeasured (fake codex exits non-zero)", got)
 	}

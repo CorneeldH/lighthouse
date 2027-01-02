@@ -210,41 +210,55 @@ func sectionParts(rep coconut.Report) []coconut.Part {
 	return out
 }
 
-func TestBuildSectionsNeedForgeAndCodex(t *testing.T) {
-	cases := map[string]struct {
-		forge  forge.Forge
-		codex  bool
-		reason string
-	}{
-		"no forge":    {nil, true, "no forge access"},
-		"no codex":    {&stubForge{}, false, "codex"},
-		"unsupported": {&stubForge{err: forge.ErrReportUnsupported}, true, "not supported on this forge"},
-		"forge error": {&stubForge{err: errors.New("boom")}, true, "boom"},
+// buildSections runs Build in a fresh installed repo with opts and returns its section parts; path
+// sets up PATH once the repo exists (git is needed for that).
+func buildSections(t *testing.T, opts coconut.Options, path func()) []coconut.Part {
+	t.Helper()
+	base := machine(t)
+	root := installedRepo(t, filepath.Join(base, "repo"))
+	opts.TranscriptDir = t.TempDir()
+	path()
+	rep, err := coconut.Build(root, opts, installedAt.AddDate(0, 0, 40))
+	if err != nil {
+		t.Fatal(err)
 	}
-	for name, c := range cases {
-		t.Run(name, func(t *testing.T) {
-			base := machine(t)
-			root := installedRepo(t, filepath.Join(base, "repo"))
-			if c.codex {
-				fakeCodex(t, "exit 1\n")
-			} else {
-				t.Setenv("PATH", t.TempDir())
-			}
-			rep, err := coconut.Build(root, coconut.Options{TranscriptDir: t.TempDir(), Forge: c.forge}, installedAt.AddDate(0, 0, 40))
-			if err != nil {
-				t.Fatal(err)
-			}
-			parts := sectionParts(rep)
-			if len(parts) != 3 {
-				t.Fatalf("got %d section parts, want 3", len(parts))
-			}
-			for _, p := range parts {
-				if !strings.Contains(p.Ran.Unmeasured, c.reason) {
-					t.Errorf("%s ran = %+v, want unmeasured containing %q", p.Name, p.Ran, c.reason)
-				}
-			}
-		})
+	parts := sectionParts(rep)
+	if len(parts) != 3 {
+		t.Fatalf("got %d section parts, want 3", len(parts))
 	}
+	return parts
+}
+
+func wantAllUnmeasured(t *testing.T, parts []coconut.Part, reason string) {
+	t.Helper()
+	for _, p := range parts {
+		if !strings.Contains(p.Ran.Unmeasured, reason) {
+			t.Errorf("%s ran = %+v, want unmeasured containing %q", p.Name, p.Ran, reason)
+		}
+	}
+}
+
+// noCodexPath is a path setup that puts a failing fake codex on PATH.
+func noCodexPath(t *testing.T, script string) func() {
+	return func() { fakeCodex(t, script) }
+}
+
+func TestBuildSectionsNoForge(t *testing.T) {
+	wantAllUnmeasured(t, buildSections(t, coconut.Options{}, func() { t.Setenv("PATH", t.TempDir()) }), "no forge access")
+}
+
+func TestBuildSectionsNoCodex(t *testing.T) {
+	wantAllUnmeasured(t, buildSections(t, coconut.Options{Forge: &stubForge{}}, func() { t.Setenv("PATH", t.TempDir()) }), "codex")
+}
+
+func TestBuildSectionsForgeUnsupported(t *testing.T) {
+	f := &stubForge{err: forge.ErrReportUnsupported}
+	wantAllUnmeasured(t, buildSections(t, coconut.Options{Forge: f}, noCodexPath(t, "exit 1\n")), "not supported on this forge")
+}
+
+func TestBuildSectionsForgeError(t *testing.T) {
+	f := &stubForge{err: errors.New("boom")}
+	wantAllUnmeasured(t, buildSections(t, coconut.Options{Forge: f}, noCodexPath(t, "exit 1\n")), "boom")
 }
 
 func TestBuildSectionsSinceIsInstallTime(t *testing.T) {

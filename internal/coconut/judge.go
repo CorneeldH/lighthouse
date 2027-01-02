@@ -11,7 +11,7 @@ import (
 	"time"
 
 	"github.com/CorneeldH/lighthouse/internal/forge"
-	"github.com/CorneeldH/lighthouse/internal/usage"
+	"github.com/CorneeldH/lighthouse/internal/review"
 )
 
 const (
@@ -50,8 +50,9 @@ const judgeSchema = `{
   "additionalProperties": false
 }`
 
-// NewCodexJudge is a judge that asks Codex, run read-only in repo. Without a judge it gives the
-// reason: no codex on PATH, or no login in the Codex home (the check of the review runner).
+// NewCodexJudge is a judge that asks Codex, run read-only in repo with the clean Codex home of the
+// review runner. Without a judge it gives the reason: no codex on PATH, or no login in the
+// Codex home (the check of the review runner).
 //
 // Codex here judges PRs a session wrote; it is the session's own model family only when the
 // audit itself runs inside Codex. That is declared per review by the skills
@@ -60,18 +61,16 @@ func NewCodexJudge(repo string) (Judge, string) {
 	if _, err := exec.LookPath("codex"); err != nil {
 		return nil, reasonNoCodexBinary
 	}
-	home, err := usage.CodexHome()
+	home, err := review.CleanCodexHome()
 	if err != nil {
 		return nil, "no codex login: " + err.Error()
 	}
-	auth := filepath.Join(home, "auth.json")
-	if info, err := os.Stat(auth); err != nil || info.IsDir() {
-		return nil, "no codex login: " + auth + " missing"
-	}
-	return codexJudge{repo: repo}, ""
+	return codexJudge{repo: repo, home: home}, ""
 }
 
-type codexJudge struct{ repo string }
+// codexJudge runs Codex with the clean home of the reviewer: the user's plugins, MCP servers and
+// global instructions stay out of the judgement and its cost.
+type codexJudge struct{ repo, home string }
 
 // Judge runs `codex exec` once for the text and reads the verdict from its -o file. Output that
 // is not JSON, or lacks the `substance` verdict, is an error, never a form-only verdict.
@@ -89,8 +88,9 @@ func (c codexJudge) Judge(ctx context.Context, kind SectionKind, text string) (V
 	}
 	cmd := exec.CommandContext(ctx, "codex", "exec", "--sandbox", "read-only", "--cd", c.repo,
 		"--output-schema", schema, "-o", out, judgePrompt(kind, text))
+	cmd.Env = append(os.Environ(), "CODEX_HOME="+c.home)
 	if b, err := cmd.CombinedOutput(); err != nil {
-		return Verdict{}, fmt.Errorf("codex: %w: %s", err, lastLine(b))
+		return Verdict{}, fmt.Errorf("codex: %w: %s", err, outputTail(b))
 	}
 	raw, err := os.ReadFile(out)
 	if err != nil {
@@ -109,10 +109,11 @@ func (c codexJudge) Judge(ctx context.Context, kind SectionKind, text string) (V
 	return Verdict{Substance: *v.Substance, Reason: v.Reason}, nil
 }
 
-func lastLine(b []byte) string {
-	const max = 200
-	if len(b) > max {
-		b = b[len(b)-max:]
+// outputTail is the last bytes of a command's output, enough to name the failure.
+func outputTail(b []byte) string {
+	const keep = 200
+	if len(b) > keep {
+		b = b[len(b)-keep:]
 	}
 	return string(b)
 }
@@ -149,47 +150,55 @@ func sampleKind(ctx context.Context, kind SectionKind, prs []forge.PRSummary, j 
 	if ctx.Err() != nil {
 		return SectionSample{Unmeasured: reasonDeadline}
 	}
-	var (
-		sample      []forge.PRSummary
-		fragments   map[int][]string
-		skipped     int
-		unsupported bool
-	)
-	if kind == KindFragment {
-		guarded := func(ctx context.Context, pr int) ([]string, error) {
-			if err := ctx.Err(); err != nil {
-				return nil, err
-			}
-			frs, err := read(ctx, pr)
-			if errors.Is(err, forge.ErrReportUnsupported) {
-				unsupported = true
-			}
-			return frs, err
-		}
-		var eligible []forge.PRSummary
-		eligible, fragments, skipped = WithFragments(ctx, prs, guarded)
-		if unsupported {
-			return SectionSample{Unmeasured: reasonNotOnForge}
-		}
-		sample = PickSample(eligible, SampleMax)
-	} else {
-		sample = SampleSection(kind, prs, SampleMax)
+	sample, fragments, skipped, reason := pickSample(ctx, kind, prs, read)
+	if reason != "" {
+		return SectionSample{Unmeasured: reason}
 	}
-	res := SectionSample{Skipped: skipped}
+	res := judgeSample(ctx, kind, sample, fragments, j)
+	res.Skipped += skipped
+	if res.Judged == 0 {
+		res.Unmeasured = noneJudgedReason(ctx, len(sample), res.Skipped)
+	}
+	return res
+}
+
+// pickSample is the PRs to judge for kind. The fragments of a PR are read here, one PR at a time;
+// a forge that cannot read them is the reason, and skipped counts the PRs it could not read.
+func pickSample(ctx context.Context, kind SectionKind, prs []forge.PRSummary, read func(context.Context, int) ([]string, error)) (sample []forge.PRSummary, fragments map[int][]string, skipped int, reason string) {
+	if kind != KindFragment {
+		return SampleSection(kind, prs, SampleMax), nil, 0, ""
+	}
+	unsupported := false
+	guarded := func(ctx context.Context, pr int) ([]string, error) {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		frs, err := read(ctx, pr)
+		unsupported = unsupported || errors.Is(err, forge.ErrReportUnsupported)
+		return frs, err
+	}
+	eligible, fragments, skipped := WithFragments(ctx, prs, guarded)
+	if unsupported {
+		return nil, nil, 0, reasonNotOnForge
+	}
+	return PickSample(eligible, SampleMax), fragments, skipped, ""
+}
+
+// judgeSample has j judge each PR of sample; a PR it cannot judge is skipped and counted.
+func judgeSample(ctx context.Context, kind SectionKind, sample []forge.PRSummary, fragments map[int][]string, j Judge) SectionSample {
+	var res SectionSample
 	for _, pr := range sample {
 		text, _ := ExtractSection(kind, pr.Body, fragments[pr.Number])
 		v, err := j.Judge(ctx, kind, text)
-		if err != nil {
+		switch {
+		case err != nil:
 			res.Skipped++
-			continue
-		}
-		res.Judged++
-		if !v.Substance {
+		case v.Substance:
+			res.Judged++
+		default:
+			res.Judged++
 			res.FormOnly = append(res.FormOnly, Candidate{PR: pr.Number, Reason: v.Reason})
 		}
-	}
-	if res.Judged == 0 {
-		res.Unmeasured = noneJudgedReason(ctx, len(sample), res.Skipped)
 	}
 	return res
 }
@@ -197,6 +206,8 @@ func sampleKind(ctx context.Context, kind SectionKind, prs []forge.PRSummary, j 
 // noneJudgedReason says why a section has no judged PR.
 func noneJudgedReason(ctx context.Context, sampled, skipped int) string {
 	switch {
+	case ctx.Err() != nil && skipped > 0:
+		return fmt.Sprintf("%s, %d skipped", reasonDeadline, skipped)
 	case ctx.Err() != nil:
 		return reasonDeadline
 	case skipped > 0:
