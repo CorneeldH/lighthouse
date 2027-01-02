@@ -20,9 +20,10 @@ type OTelSetup struct {
 
 // Args returns the `-c` overrides for `codex exec`. Only logs carry the tokens, so only the log
 // exporter points at the collector; traces and metrics are off, so nothing goes to Statsig or
-// elsewhere. The forms are derived from docs/developer/research/notes/2026-12-10-kwaliteitstelemetrie-coding-agents/otel_semconv_en_harnesses.md:127-131
-// (otlp-http, protocol "binary", path /v1/logs). Keys with dots are quoted, or TOML reads them
-// as nested tables.
+// elsewhere. The forms follow the otel section of the Codex configuration (otlp-http, protocol
+// "binary", path /v1/logs). Keys with dots are quoted, or TOML reads them as nested tables.
+// otel.span_attributes has no effect while traces are off: Codex puts them on spans only, and the
+// labels on the logs come from Env. They are there for when traces go on.
 func (s *OTelSetup) Args() []string {
 	if s == nil {
 		return nil
@@ -45,9 +46,11 @@ func quotedPair(key, value string) string {
 }
 
 // Env returns base with OTEL_RESOURCE_ATTRIBUTES extended by the lighthouse.* attributes of the
-// review: the user's own pairs first, byte for byte, then lighthouse.repo, chain_part, issue and
-// review_id. The variable is replaced in place, or appended when base has none. An attribute the
-// user already set stays as they set it. base itself is not modified.
+// review: the inherited pairs first, byte for byte, then lighthouse.repo, chain_part, issue and
+// review_id. The variable is replaced in place, or appended when base has none. An inherited
+// lighthouse.repo stays as it is; an inherited chain_part, issue or review_id belongs to the
+// session that started the review, so the value of this review replaces it (without an issue of
+// its own, the review keeps the inherited one). base itself is not modified.
 func (s *OTelSetup) Env(base []string) []string {
 	if s == nil {
 		return base
@@ -75,29 +78,34 @@ func (s *OTelSetup) Env(base []string) []string {
 	return out
 }
 
-func (s *OTelSetup) mergeAttributes(user string) string {
+func (s *OTelSetup) mergeAttributes(inherited string) string {
+	type pair struct{ key, value string }
+	own := []pair{{"lighthouse.chain_part", s.ChainPart}}
+	if s.Issue != 0 {
+		own = append(own, pair{"lighthouse.issue", strconv.Itoa(s.Issue)})
+	}
+	own = append(own, pair{"lighthouse.review_id", s.ReviewID})
+	replaced := map[string]bool{}
+	for _, o := range own {
+		replaced[o.key] = true
+	}
+
 	var parts []string
-	seen := map[string]bool{}
-	for _, part := range strings.Split(user, ",") {
-		if part == "" {
+	hasRepo := false
+	for _, part := range strings.Split(inherited, ",") {
+		key, _, _ := strings.Cut(part, "=")
+		key = strings.TrimSpace(key) // Codex trims the key too
+		if part == "" || replaced[key] {
 			continue
 		}
-		key, _, _ := strings.Cut(part, "=")
-		seen[key] = true
+		hasRepo = hasRepo || key == "lighthouse.repo"
 		parts = append(parts, part)
 	}
-	add := func(key, value string) {
-		if !seen[key] {
-			parts = append(parts, key+"="+value)
-		}
+	if s.Repo != "" && !hasRepo {
+		parts = append(parts, "lighthouse.repo="+s.Repo)
 	}
-	if s.Repo != "" {
-		add("lighthouse.repo", s.Repo)
+	for _, o := range own {
+		parts = append(parts, o.key+"="+o.value)
 	}
-	add("lighthouse.chain_part", s.ChainPart)
-	if s.Issue != 0 {
-		add("lighthouse.issue", strconv.Itoa(s.Issue))
-	}
-	add("lighthouse.review_id", s.ReviewID)
 	return strings.Join(parts, ",")
 }

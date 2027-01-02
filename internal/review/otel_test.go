@@ -62,6 +62,14 @@ func TestOTelSetupEnv(t *testing.T) {
 			full,
 			[]string{"OTEL_RESOURCE_ATTRIBUTES=lighthouse.repo=mine,team=x,"},
 			[]string{"OTEL_RESOURCE_ATTRIBUTES=lighthouse.repo=mine,team=x,lighthouse.chain_part=plan_review,lighthouse.issue=824,lighthouse.review_id=attempt-3:1"}},
+		{"inherited review labels do not win",
+			full,
+			[]string{"OTEL_RESOURCE_ATTRIBUTES=lighthouse.chain_part=lane,team=x, lighthouse.issue =7,lighthouse.review_id=old"},
+			[]string{"OTEL_RESOURCE_ATTRIBUTES=team=x,lighthouse.repo=acme/x,lighthouse.chain_part=plan_review,lighthouse.issue=824,lighthouse.review_id=attempt-3:1"}},
+		{"inherited issue stays when the review has none",
+			&OTelSetup{ChainPart: "p", ReviewID: "r"},
+			[]string{"OTEL_RESOURCE_ATTRIBUTES=lighthouse.issue=7"},
+			[]string{"OTEL_RESOURCE_ATTRIBUTES=lighthouse.issue=7,lighthouse.chain_part=p,lighthouse.review_id=r"}},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
