@@ -457,3 +457,50 @@ func TestAutoPRHumanNoTakesNoOrderClaim(t *testing.T) {
 		t.Errorf("got %q, want the no of #41 and the merge of #42", summary(got))
 	}
 }
+
+// A release PR takes part only through its own setting: without one, or with human, tick never
+// merges it by rule (chore-merge.yml is the merger there); human only asks. Red when release
+// falls back to rule, or a rule on another kind reaches the release PR.
+func TestReleaseKindDefaultHuman(t *testing.T) {
+	pr := autoGreen(autoCIBot, autoRelRef)
+	noAuto(t, "no setting", autoInput(pr, nil))
+	noAuto(t, "rule on dependabot only", autoInput(pr, autoKind(decision.KindDependabot, decision.KindRule)))
+	q := onlyAuto(t, autoInput(pr, autoKind(decision.KindRelease, decision.KindHuman)))
+	if q.Kind != autoQuestionK || q.AutoKind != decision.KindRelease {
+		t.Errorf("got %+v, want a Question on the release PR", q)
+	}
+}
+
+// A pins PR is never merged by a rule: even a rule that slipped into the deciders (settings
+// refuse it) does not exist as a path here, so a green pins PR only asks a human. Red when pins
+// is treated like the other kinds.
+func TestPinsKindRejectsRule(t *testing.T) {
+	pr := autoGreen(autoCIBot, "pins/refresh-1")
+	q := onlyAuto(t, autoInput(pr, autoKind(decision.KindPins, decision.KindHuman)))
+	if q.Kind != autoQuestionK || q.AutoKind != decision.KindPins {
+		t.Errorf("got %+v, want a Question on the pins PR", q)
+	}
+	noAuto(t, "no setting", autoInput(pr, nil))
+}
+
+// Dependabot and scheduled PRs with rule merge when green on the measured head, and not when
+// red. Red when the rule is limited to release or skips the measured-head check.
+func TestDependabotRuleMergesGreen(t *testing.T) {
+	for name, c := range map[string]struct {
+		kind decision.PRKind
+		pr   forge.PR
+	}{
+		"dependabot": {decision.KindDependabot, autoGreen(autoDepBot, autoDepRef)},
+		"scheduled":  {decision.KindScheduled, autoGreen(autoOperator, autoSchedRef)},
+	} {
+		rule := autoKind(c.kind, decision.KindRule)
+		m := onlyAuto(t, autoInput(c.pr, rule))
+		if m.Kind != KindMergeAuto || m.HeadSHA != autoHead || m.AutoKind != c.kind ||
+			m.Decision == nil || m.Decision.Decider != decision.KindRule || m.Decision.Answer != decision.AnswerYes {
+			t.Errorf("%s: got %+v, want a rule yes on %s", name, m, autoHead)
+		}
+		red := c.pr
+		red.Checks = "FAILURE"
+		noAuto(t, name+" red", autoInput(red, rule))
+	}
+}

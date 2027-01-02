@@ -349,3 +349,36 @@ func TestMergeAutoRuleAllowedForRelease(t *testing.T) {
 		t.Errorf("Errs = %v, MergeAuto = %v, want rule for release", s.Errs, s.MergeAuto)
 	}
 }
+
+// Red when a release PR without its own setting is anything but human, also next to a rule for
+// another kind: release is the only kind with a parallel merger (chore-merge.yml).
+func TestReleaseKindDefaultHuman(t *testing.T) {
+	for name, body := range map[string]string{
+		"empty":              "",
+		"other kind is rule": "[decisions.merge-auto.dependabot]\ndecider = \"rule\"\n",
+	} {
+		s := parseOrFatal(t, body)
+		if got, err := EffectiveKind(s, KindRelease); err != nil || got != KindHuman {
+			t.Errorf("%s: EffectiveKind(release) = %v, %v, want human", name, got, err)
+		}
+		if _, set := s.MergeAuto[KindRelease]; set {
+			t.Errorf("%s: MergeAuto holds release without a setting", name)
+		}
+	}
+}
+
+// Red when rule for pins parses, or the fault leaves any other kind's rule in force.
+func TestPinsKindRejectsRule(t *testing.T) {
+	s := parseOrFatal(t, "[decisions.merge-auto.pins]\ndecider = \"rule\"\n[decisions.merge-auto.dependabot]\ndecider = \"rule\"\n")
+	if len(s.Errs) != 1 || s.Errs[PointMergeAuto] == nil {
+		t.Fatalf("Errs = %v, want one fault on merge-auto", s.Errs)
+	}
+	for _, kind := range []PRKind{KindPins, KindDependabot} {
+		if got, err := EffectiveKind(s, kind); err == nil || got != KindHuman {
+			t.Errorf("EffectiveKind(%s) = %v, %v, want human with the fault", kind, got, err)
+		}
+	}
+	if ok := parseOrFatal(t, "[decisions.merge-auto.pins]\ndecider = \"human\"\n"); ok.MergeAuto[KindPins] != KindHuman {
+		t.Errorf("human for pins = %v, want accepted", ok.MergeAuto)
+	}
+}
