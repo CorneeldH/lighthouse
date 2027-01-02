@@ -501,3 +501,40 @@ func formList(gate string) string {
 	}
 	return "`Closes #N` with `### Evidence #N`, `Refs #N — <reason>` or `No issue: <reason>`"
 }
+
+var (
+	anyEvidenceHeadingRe = regexp.MustCompile(`^###[ \t]+Evidence[ \t]+#\p{Nd}+[ \t]*$`)
+)
+
+// EvidenceTable is the table under the first `### Evidence #N` heading of body, comments
+// stripped, as written; ok is false without such a heading or without a table under it.
+func EvidenceTable(body string) (table string, ok bool) {
+	lines := strings.Split(StripComments(body), "\n")
+	start := slices.IndexFunc(lines, anyEvidenceHeadingRe.MatchString)
+	if start < 0 {
+		return "", false
+	}
+	i := start + 1
+	for i < len(lines) && pyStrip(lines[i]) == "" {
+		i++
+	}
+	j := i
+	for j < len(lines) && strings.HasPrefix(pyStrip(lines[j]), "|") {
+		j++
+	}
+	if j == i {
+		return "", false
+	}
+	return strings.Join(lines[i:j], "\n"), true
+}
+
+// NoIssueReason is the text after `No issue:` in body, comments stripped; ok is false without
+// that line or with an empty reason.
+func NoIssueReason(body string) (reason string, ok bool) {
+	m := noIssueRe.FindStringSubmatch(StripComments(body))
+	if m == nil {
+		return "", false
+	}
+	reason = pyStrip(m[1])
+	return reason, reason != ""
+}
