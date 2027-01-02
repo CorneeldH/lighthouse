@@ -10,6 +10,8 @@ const (
 	colStrategyTail = "\n## Roadmap\n\nx\n"
 	colStrategyPath = "docs/strategy.md"
 	colTenetsPath   = "docs/tenets.md"
+	colCorePath     = "docs/areas/core.md"
+	colInitPath     = "docs/areas/init.md"
 	colNotNow       = "\n## Bewust niet\n\n"
 	colOpen         = "\n## Bewust open\n\n- **O1** x\n"
 )
@@ -32,9 +34,9 @@ func TestColumnsOffWithoutFields(t *testing.T) {
 func TestColumnsMissingNamesPoint(t *testing.T) {
 	long := "beleidspunt dat veel te lang is om helemaal in een melding te passen"
 	errs := Check(fixture(t, map[string]string{
-		colStrategyPath:      colStrategy("- "+long+"\n", "- **S1** *Kolom: intent* een\n- **S2** twee\n"),
-		colTenetsPath:        "# Uitgangspunten\n\n## A. Een boven twee\n\n*Kolom: taste*\n\n*Bewijs*: [a](a.md), [b](a.md)\n\n## B. Drie boven vier\n\n*Bewijs*: [a](a.md), [b](a.md)\n",
-		"docs/areas/core.md": "# Area\n\n*Kolom: context*\n\n## Crux\n\nx\n\n## Leidend beleid\n\n- x\n\n## Bewust niet\n\n- **N1** niet dit → init\n",
+		colStrategyPath: colStrategy("- "+long+"\n", "- **S1** *Kolom: intent* een\n- **S2** twee\n"),
+		colTenetsPath:   "# Uitgangspunten\n\n## A. Een boven twee\n\n*Kolom: taste*\n\n*Bewijs*: [a](a.md), [b](a.md)\n\n## B. Drie boven vier\n\n*Bewijs*: [a](a.md), [b](a.md)\n",
+		colCorePath:     "# Area\n\n*Kolom: context*\n\n## Crux\n\nx\n\n## Leidend beleid\n\n- x\n\n## Bewust niet\n\n- **N1** niet dit → init\n",
 	}))
 	got := strings.Join(errs, "\n")
 	for _, w := range []string{
@@ -57,7 +59,7 @@ func TestColumnsMissingNamesPoint(t *testing.T) {
 // A change that accepts any value fails it.
 func TestColumnsUnknownValue(t *testing.T) {
 	errs := Check(fixture(t, map[string]string{
-		colStrategyPath: colStrategy("", "- **S1** *Kolom: tast* een\n- **S2** *Kolom: intent* twee\n"),
+		colStrategyPath: colStrategy("", "- **S1** *Kolom: tast* een\n- **S2** twee\n"),
 	}))
 	got := strings.Join(errs, "\n")
 	if !strings.Contains(got, "S1 heeft een onbekende kolom tast (intent, taste of context)") {
@@ -101,14 +103,30 @@ func TestColumnsLapsedTenetExempt(t *testing.T) {
 }
 
 // Classification: unit; guards the English label variant.
-// A change that reads only the language of the repo fails it.
+// A change that reads only the language of the repo fails it: the English fields then vanish,
+// and the point with the Dutch field switches the check on and names every other one.
 func TestColumnsEnglishLabel(t *testing.T) {
+	strategy := colStrategy("- *Column: taste* x\n", "- **S1** *Kolom: intent* een\n- **S2** *Column: taste* twee\n")
+	strategy = strings.Replace(strategy, "- **O1** x", "- **O1** *Column: context* x", 1)
 	errs := Check(fixture(t, map[string]string{
-		colStrategyPath: colStrategy("", "- **S1** *Column: taste* een\n- **S2** *Column: intent* twee\n"),
+		colStrategyPath: strategy,
+		colTenetsPath:   colTenetsWith("*Column: context*"),
+		colCorePath:     colAreaWith("*Column: intent*"),
+		colInitPath:     colAreaWith("*Kolom: intent*"),
 	}))
-	for _, e := range errs {
-		if strings.Contains(e, "S1") || strings.Contains(e, "S2") {
-			t.Errorf("English field not accepted: %q", errs)
-		}
+	if len(errs) != 0 {
+		t.Errorf("English field not accepted: %q", errs)
 	}
+}
+
+// colTenetsWith is a tenets file whose two tenets both carry field.
+func colTenetsWith(field string) string {
+	ev := "*Bewijs*: [a](a.md), [b](a.md)\n"
+	return "# Uitgangspunten\n\n## A. Een boven twee\n\n" + field + "\n\n" + ev +
+		"\n## B. Drie boven vier\n\n" + field + "\n\n" + ev
+}
+
+// colAreaWith is an area file that carries field; its not-now bullet points at the other area.
+func colAreaWith(field string) string {
+	return "# Area\n\n" + field + "\n\n## Crux\n\nx\n\n## Leidend beleid\n\n- x\n\n## Bewust niet\n\n- **N1** niets\n"
 }

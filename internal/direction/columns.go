@@ -118,20 +118,26 @@ func areaPoint(d doc, v *vocab) point {
 	return point{path: d.path, line: 1, name: "area " + strings.TrimSuffix(path.Base(d.path), ".md"), fields: fs, anchor: len(fs) > 0}
 }
 
-// checkColumns wants a valid column on every direction point, but only once any document
-// carries a field; a repo without fields is not checked.
-func checkColumns(r *run) {
+// collectPoints lists the points of every direction document.
+func collectPoints(r *run) []point {
 	var ps []point
 	for _, d := range r.docs {
-		switch {
-		case d.path == r.cfg.Paths.Strategy:
+		switch d.path {
+		case r.cfg.Paths.Strategy:
 			ps = append(ps, strategyPoints(d, r.v)...)
-		case d.path == r.cfg.Paths.Tenets:
+		case r.cfg.Paths.Tenets:
 			ps = append(ps, tenetPoints(d, r.v)...)
 		default:
 			ps = append(ps, areaPoint(d, r.v))
 		}
 	}
+	return ps
+}
+
+// checkColumns wants a valid column on every direction point, but only once any document
+// carries a field; a repo without fields is not checked.
+func checkColumns(r *run) {
+	ps := collectPoints(r)
 	carries := false
 	for _, p := range ps {
 		carries = carries || len(p.fields) > 0
@@ -140,15 +146,23 @@ func checkColumns(r *run) {
 		return
 	}
 	for _, p := range ps {
-		switch {
-		case len(p.fields) > 1:
-			r.add(p.path, p.line, "%s heeft twee kolommen", p.name)
-		case len(p.fields) == 0 || !p.anchor:
-			r.add(p.path, p.line, "%s heeft geen kolom", p.name)
-		case !isColumn(p.fields[0].value):
-			r.add(p.path, p.line, "%s heeft een onbekende kolom %s (intent, taste of context)", p.name, p.fields[0].value)
+		if msg := columnProblem(p); msg != "" {
+			r.add(p.path, p.line, "%s %s", p.name, msg)
 		}
 	}
+}
+
+// columnProblem says what is wrong with the column of p, or "" when nothing is.
+func columnProblem(p point) string {
+	switch {
+	case len(p.fields) > 1:
+		return "heeft twee kolommen"
+	case len(p.fields) == 0 || !p.anchor:
+		return "heeft geen kolom"
+	case !isColumn(p.fields[0].value):
+		return "heeft een onbekende kolom " + p.fields[0].value + " (intent, taste of context)"
+	}
+	return ""
 }
 
 func isColumn(s string) bool {
