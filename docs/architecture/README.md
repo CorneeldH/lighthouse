@@ -1,16 +1,8 @@
 # Architecture
 
-Lighthouse is one Go binary, `lighthouse`, that carries its packs inside it. `lighthouse init`
-copies a pack's skills, hooks, workflows and a managed block of `AGENTS.md` into a repository and
-records them in a manifest, so that `init --upgrade` and `uninstall` know what is lighthouse's.
-In that repository the agent harness runs the hooks through `.claude/hooks/lighthouse/run.sh`,
-which calls `lighthouse hook <name>`: every gate is Go code in the binary, and the skills call
-deterministic `lighthouse` subcommands instead of shell. On a host that runs the controller,
-`lighthouse tick` runs on a timer and decides per served repo which issue runs and scheduled runs
-to start, resume, merge or give back, within the usage brake, while `lighthouse serve` shows the
-same state in a single-page app; both share one SQLite database. Start from the table below and
-zoom in to the doc of the area you work in. The domain terms (run, workplace, stand, brake, …)
-are defined once in the [glossary](../woordenlijst.md).
+Lighthouse is one Go binary, `lighthouse`, that carries its packs inside it. `lighthouse init` copies a pack's skills, hooks, workflows and a managed block of `AGENTS.md` into a repository and records them in a manifest, so that `init --upgrade` and `uninstall` know what is lighthouse's. In that repository the agent harness runs the hooks through `.claude/hooks/lighthouse/run.sh`, which calls `lighthouse hook <name>`: every gate is Go code in the binary, and the skills call deterministic `lighthouse` subcommands instead of shell.
+
+On a host that runs the controller, `lighthouse tick` runs on a timer and decides per served repo which issue runs and scheduled runs to start, resume, merge or give back, within the usage brake, while `lighthouse serve` shows the same state in a single-page app; both share one SQLite database. Start from the table below and zoom in to the doc of the area you work in. The domain terms (run, workplace, stand, brake, …) are defined once in the [glossary](../woordenlijst.md).
 
 <!-- lighthouse:begin architecture -->
 | Area | Summary |

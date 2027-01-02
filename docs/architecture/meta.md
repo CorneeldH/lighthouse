@@ -84,20 +84,9 @@ paths:
 
 ## What it does
 
-Meta is this repository itself, as the fastest loop for agents and as dogfood. Agents compile,
-test and read here far more often than a person, so CI runs only the jobs whose domain a change
-touches, and a test stays only when a production change can make it fail. Lighthouse runs its
-own `pack/core`: a change to what `init` writes comes with the installed copy, and CI requires
-`init --upgrade` to say `No changes.`. The area also holds the tools that keep the repo honest
-about itself: changelog fragments, pins of what lighthouse took over from other projects, tests
-that pin files of the repo against each other, and the architecture docs you are reading.
-`factory.md` splits the repo into what is in the binary, what is this repo only and what is on
-its way in; a hand list in its front matter holds the last two, and `check` fails on a package
-or workflow it does not place or a path that is gone. `architecture closes` (workflow
-`factory-close.yml`) fails a PR with `Closes #N` while `N` is still under `on_the_way`. The tick
-merges only on `Checks == SUCCESS`, so that red job blocks the tick-merge; the remedy is to remove
-the line and push a new commit, as editing only the PR body leaves the red check on the same head
-SHA. A manual merge by a person bypasses it.
+Meta is this repository itself, as the fastest loop for agents and as dogfood. Agents compile, test and read here far more often than a person, so CI runs only the jobs whose domain a change touches, and a test stays only when a production change can make it fail. Lighthouse runs its own `pack/core`: a change to what `init` writes comes with the installed copy, and CI requires `init --upgrade` to say `No changes.`. The area also holds the tools that keep the repo honest about itself: changelog fragments, pins of what lighthouse took over from other projects, tests that pin files of the repo against each other, and the architecture docs you are reading.
+
+`factory.md` splits the repo into what is in the binary, what is this repo only and what is on its way in; a hand list in its front matter holds the last two, and `check` fails on a package or workflow it does not place or a path that is gone. `architecture closes` (workflow `factory-close.yml`) fails a PR with `Closes #N` while `N` is still under `on_the_way`. The tick merges only on `Checks == SUCCESS`, so that red job blocks the tick-merge; the remedy is to remove the line and push a new commit, as editing only the PR body leaves the red check on the same head SHA. A manual merge by a person bypasses it.
 
 ## Main flows
 

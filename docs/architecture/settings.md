@@ -19,19 +19,9 @@ packages:
 
 ## What it does
 
-Settings (`internal/settingspr`): `GET /api/settings` reads three layers (`lighthouse.toml`,
-stand, `host.toml`) without fetching; `POST /api/settings` sets one value, `POST /api/settings/pr`
-opens the PR and `POST /api/settings/discard` drops the round (all `jsonSameOrigin`). A repo or
-stand value never lands on `main`: it is a commit on branch `settings/serve-<UTC>-<hex>` in
-worktree `settings-serve`, stacked on one PR (`chore(settings): …`, body `No issue: …`), and a
-pack proof (`init --upgrade` in-process) must say `No changes.` first. Only `host.toml` of this
-machine is written directly, without a PR, and from the UI only for a key on `hostAllowlist`
-(`internal/settingspr/hostinv.go`). Serve refuses (422) a key the UI shows read-only; the CLI may
-set it. The round lives beside the main checkout and is caught up with `origin/<default>` before
-a change; a rebuild of an unpushed round replays the `Lighthouse-Setting` trailers. Errors: 404
-unknown repo; 409 no checkout, failed proof, busy lock, other round, unpushed commits, conflict;
-422 invalid value or key; 502 forge or push. CLI: `lighthouse config --all --json`, `config set`,
-`config pr`, `config discard`.
+Settings (`internal/settingspr`): `GET /api/settings` reads three layers (`lighthouse.toml`, stand, `host.toml`) without fetching; `POST /api/settings` sets one value, `POST /api/settings/pr` opens the PR and `POST /api/settings/discard` drops the round (all `jsonSameOrigin`). A repo or stand value never lands on `main`: it is a commit on branch `settings/serve-<UTC>-<hex>` in worktree `settings-serve`, stacked on one PR (`chore(settings): …`, body `No issue: …`), and a pack proof (`init --upgrade` in-process) must say `No changes.` first. Only `host.toml` of this machine is written directly, without a PR, and from the UI only for a key on `hostAllowlist` (`internal/settingspr/hostinv.go`).
+
+Serve refuses (422) a key the UI shows read-only; the CLI may set it. The round lives beside the main checkout and is caught up with `origin/<default>` before a change; a rebuild of an unpushed round replays the `Lighthouse-Setting` trailers. Errors: 404 unknown repo; 409 no checkout, failed proof, busy lock, other round, unpushed commits, conflict; 422 invalid value or key; 502 forge or push. CLI: `lighthouse config --all --json`, `config set`, `config pr`, `config discard`.
 
 ## Main flows
 
