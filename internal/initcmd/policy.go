@@ -78,14 +78,17 @@ func currentPolicy(old []byte) (policyKeys, error) {
 	return policyKeys{v.Policy.Source, v.Policy.Ref}, nil
 }
 
-// wantedPolicy decides source and ref; an empty ref means no [policy] to fetch or write.
+// wantedPolicy decides source and ref; an empty ref means no [policy] to fetch or write. Only a
+// [policy] with both keys is a policy; with one of them it stays off and nothing is proposed.
 func wantedPolicy(o Options, cur policyKeys, hostSource string) (policyKeys, error) {
 	switch {
 	case o.Policy != "":
 		ref, err := latestRef(o.Policy)
 		return policyKeys{o.Policy, ref}, err
-	case cur.source != "":
+	case cur.source != "" && cur.ref != "":
 		return bumpedPolicy(o, cur), nil
+	case cur.source != "" || cur.ref != "":
+		return policyKeys{}, nil
 	case hostSource != "":
 		return hostPolicy(o.Err, hostSource), nil
 	}

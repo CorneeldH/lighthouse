@@ -238,3 +238,34 @@ func TestUpgradeOfflineKeepsRef(t *testing.T) {
 		t.Errorf("lighthouse.toml lost ref %s:\n%s", a, got)
 	}
 }
+
+// Fails when a [policy] with source but without ref counts as a policy: it must make no git
+// call and change nothing, in every mode.
+func TestSourceWithoutRefIsNoPolicy(t *testing.T) {
+	modes := []struct {
+		name  string
+		input string
+		opt   func(*Options)
+	}{
+		{"yes", "", upgradeYes},
+		{"policy-update", "", func(o *Options) { upgradeYes(o); o.PolicyUpdate = true }},
+		{"interactive", "y\ny\ny\ny\n", upgrade},
+	}
+	for _, m := range modes {
+		t.Run(m.name, func(t *testing.T) {
+			root := newRepo(t)
+			if r := run(t, root, "", yes); r.code != 0 {
+				t.Fatalf("init: %d %s", r.code, r.err)
+			}
+			cfg := read(t, root, "lighthouse.toml") + "\n[policy]\nsource = \"github:o/only\"\n"
+			write(t, root, "lighthouse.toml", cfg)
+			noFetch(t)
+			if r := run(t, root, m.input, m.opt); r.code != 0 {
+				t.Fatalf("%s: %d %s", m.name, r.code, r.err)
+			}
+			if got := read(t, root, "lighthouse.toml"); got != cfg {
+				t.Errorf("lighthouse.toml changed:\n%s", got)
+			}
+		})
+	}
+}
