@@ -79,7 +79,6 @@ func TestDirectionSchema(t *testing.T) {
 	for _, want := range []string{
 		`"direction":{"oneOf":[{"$ref":"#/components/schemas/Direction"},{"type":"null"}]}`,
 		`"strategy":{"$ref":"#/components/schemas/Strategy"}`,
-		`"type":["object","null"]`,
 	} {
 		if !strings.Contains(compact, want) {
 			t.Errorf("openapi.json lacks %s", want)

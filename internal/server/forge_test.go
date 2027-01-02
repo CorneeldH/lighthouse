@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/CorneeldH/lighthouse/internal/direction"
 	"net/http"
 	"reflect"
 	"strings"
@@ -15,6 +14,7 @@ import (
 
 	"github.com/CorneeldH/lighthouse/internal/backlogjudge"
 	"github.com/CorneeldH/lighthouse/internal/brakefaults"
+	"github.com/CorneeldH/lighthouse/internal/direction"
 	"github.com/CorneeldH/lighthouse/internal/dispatch"
 	"github.com/CorneeldH/lighthouse/internal/forge"
 	"github.com/CorneeldH/lighthouse/internal/hubsync"
