@@ -149,7 +149,7 @@ jobs:
             if git rev-parse -q --verify "refs/tags/$tag" >/dev/null; then
               echo "release: $tag already exists, no new tag"; exit 0
             fi
-            # A milestone release (vX.Y.0) takes nothing that was merged after the release candidate
+            # A minor release (vX.Y.0) takes nothing that was merged after the release candidate
             # was built: the parent of the release commit is the parent of the dist commit of the
             # newest rc (vX.Y.0-rc.N^). A patch release has no rc and no such check.
             case "$tag" in
