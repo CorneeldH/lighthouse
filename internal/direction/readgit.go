@@ -5,7 +5,7 @@ import (
 	"strings"
 )
 
-// gitInfo is what Read knows of the git state of root; every field is zero when git cannot tell.
+// gitInfo is what Read knows of the git state of root; every field is zero when root has no readable HEAD.
 type gitInfo struct {
 	Commit, Branch  string
 	Dirty, OnOrigin bool

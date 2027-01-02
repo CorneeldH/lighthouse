@@ -16,7 +16,7 @@ test('intent: a checkout without direction documents says how to turn them on', 
     await expect(course).toContainText('This repo has no direction documents.')
     await expect(course).toContainText('lighthouse init --direction')
     // The evidence shows the whole tab, so wait until Priorities has read the forge.
-    await expect(page.getByRole('region', { name: 'Priorities', exact: true })).not.toContainText('loading…')
+    await expect(page.getByTestId('view-deps')).toBeVisible()
     await page.screenshot({ path: 'test-results/intent-no-direction.png', fullPage: true })
   } finally {
     await checkout.remove()
