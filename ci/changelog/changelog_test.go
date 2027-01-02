@@ -420,13 +420,13 @@ func TestCheckAcceptsSecurityFragment(t *testing.T) {
 	p := filepath.Join(t.TempDir(), "x.md")
 	write(t, p, "---\ntype: security\n---\nBump x to fix CVE-1.\n")
 	got, err := parseFragment(p)
-	if err != nil || got.typ != "security" {
+	if err != nil || got.typ != typeSecurity {
 		t.Fatalf("parseFragment = %+v, %v; want type security", got, err)
 	}
 }
 
 func TestRenderSectionSecurityFirst(t *testing.T) {
-	frags := []fragment{{typ: "added", text: "New."}, {typ: "security", text: "Patched."}}
+	frags := []fragment{{typ: "added", text: "New."}, {typ: typeSecurity, text: "Patched."}}
 	want := "## [v0.2.0] - 2026-10-27\n\n### Security\n\n- Patched.\n\n### Added\n\n- New.\n"
 	if got := renderSection("v0.2.0", "2026-10-27", frags); got != want {
 		t.Fatalf("renderSection =\n%q\nwant\n%q", got, want)
@@ -434,9 +434,11 @@ func TestRenderSectionSecurityFirst(t *testing.T) {
 }
 
 func TestReleaseWithOnlySecurityFragment(t *testing.T) {
-	root := releaseRoot(t, map[string]string{"a.md": "security"}, preamble+oldRelease, true)
+	root := releaseRoot(t, map[string]string{"s.md": typeSecurity}, preamble+oldRelease, true)
 	tag, err := release(root, "v0.2.0", "2026-10-27", []string{"v0.1.6"}, nil, nil)
 	if err != nil || tag != "v0.2.0" {
 		t.Fatalf("release = %q, %v; want v0.2.0", tag, err)
 	}
 }
+
+const typeSecurity = "security"
