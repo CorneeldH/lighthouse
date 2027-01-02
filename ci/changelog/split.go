@@ -4,17 +4,9 @@ import (
 	"fmt"
 	"path"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"time"
 )
-
-var milestoneReleaseRe = regexp.MustCompile(`(?im)^[ \t]*release:[ \t]*ja[ \t]*\r?$`)
-
-// milestoneRelease reports whether a milestone description marks a release milestone: a line
-// `Release: ja`, any case. The sentence "Release: ja, misschien" or the marker inside a line of
-// prose does not count.
-func milestoneRelease(description string) bool { return milestoneReleaseRe.MatchString(description) }
 
 // branchRef is the ref of a release branch: origin's when it exists, else the local one.
 func branchRef(root, branch string) string {

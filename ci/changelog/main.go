@@ -16,7 +16,6 @@
 //   - `reconcile --branch B --now T --pr-open BOOL --pr-closed-by-hand BOOL` prints the action for a
 //     release branch: none, tag-rc, open-release-pr, close-release-pr, open-patch-pr, release-tip, recover or blocked.
 //   - `split --kind minor|major [--now T]` prints `split B RC` or `skip REASON`.
-//   - `milestone-release --description T` prints yes when T has a line `Release: ja`, else no.
 //   - `notes <tag>` prints the CHANGELOG.md section of a tag.
 //
 // Every call takes `--root` (default `.`). The positional tag of `notes` may stand before or
@@ -56,7 +55,7 @@ func main() {
 	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
 }
 
-const usageText = "usage: changelog <check|release|released|next|sync|reconcile|split|milestone-release|notes> [flags]"
+const usageText = "usage: changelog <check|release|released|next|sync|reconcile|split|notes> [flags]"
 
 // parseFlags parses args into fs. A positional argument is returned in order; `--root` may come
 // after one. Errors and help text go to stderr.
@@ -136,8 +135,6 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return c.reconcile(rest)
 	case "split":
 		return c.split(rest)
-	case "milestone-release":
-		return c.milestoneRelease(rest)
 	case "released":
 		return c.released(rest)
 	case "notes":
@@ -282,19 +279,6 @@ func (c *cli) split(args []string) int {
 		return 1
 	}
 	return c.couldNotCheck(err)
-}
-
-func (c *cli) milestoneRelease(args []string) int {
-	description := c.fs.String("description", "", "the milestone description")
-	if code, done := c.parseNoPositional(args); done {
-		return code
-	}
-	if milestoneRelease(*description) {
-		say(c.stdout, "yes")
-	} else {
-		say(c.stdout, "no")
-	}
-	return 0
 }
 
 func (c *cli) released(args []string) int {

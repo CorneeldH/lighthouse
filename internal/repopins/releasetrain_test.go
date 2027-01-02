@@ -1,19 +1,21 @@
 package repopins
 
 import (
+	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
 )
 
+const trainFile = "release-train.yml"
+
 // A push trigger on release/* runs the frozen copy of the train from the release branch, so a fix
-// of the release logic would need a cherry-pick and a new rc; without the cron, the milestone
-// event and the dispatch the train never starts.
+// of the release logic would need a cherry-pick and a new rc; without the cron and the dispatch the
+// train never starts. A milestone trigger would bring back a release that waits for a person.
 func TestTrainTriggers(t *testing.T) {
 	on := onBlock(t, workflow(t, "release-train.yml"))
-	mustContain(t, "release-train.yml on:", on, "milestone:", "schedule:", "workflow_dispatch:")
-	mustNotContain(t, "release-train.yml on:", on, "push", "pull_request")
-	mustMatch(t, "release-train.yml on:", on, `(?s)milestone:\s*\n\s+types: \[closed\]`)
+	mustContain(t, "release-train.yml on:", on, "schedule:", "workflow_dispatch:")
+	mustNotContain(t, "release-train.yml on:", on, "push", "pull_request", "milestone")
 	mustMatch(t, "release-train.yml on:", on, `(?s)action:.*options: \[split, reconcile, release\]`)
 	mustMatch(t, "release-train.yml on:", on, `(?s)kind:.*options: \[minor, major\]`)
 	mustContain(t, "release-train.yml", workflow(t, "release-train.yml"), "group: release-train", "cancel-in-progress: false")
@@ -56,15 +58,42 @@ func TestTrainOpensPRsWithBotToken(t *testing.T) {
 	mustMatch(t, "pr run", run, `gh pr close`)
 }
 
-// A split on the close of any milestone would cut a release branch for work nobody called a release.
-func TestTrainMilestoneJobOnlyOnClosed(t *testing.T) {
-	split := jobOf(t, "release-train.yml", "split")
-	mustContain(t, "split job", split, "github.event_name == 'milestone'", "inputs.action == 'split'",
-		"go run ./ci/changelog milestone-release", "DESCRIPTION: ${{ github.event.milestone.description }}")
-	inOrder(t, "split job", split, "milestone-release", "ci/changelog split", "git push origin")
+// The weekly cut comes from the hourly schedule, not from a closed milestone: a split that still
+// waits for a milestone or a `Release: ja` line never cuts on its own. `plan` runs after the cut,
+// also when the cut was skipped, and the jobs behind `plan` must then still run.
+func TestTrainSplitRunsOnScheduleNotOnMilestone(t *testing.T) {
+	const where = "split job"
+	split := jobOf(t, trainFile, "split")
+	mustContain(t, where, split, "github.event_name == 'schedule'", "inputs.action == 'split'")
+	mustNotContain(t, where, split, "milestone-release", "DESCRIPTION", "github.event.milestone", "git merge", "merge)")
+	inOrder(t, where, split, "ci/changelog split", "git push origin")
+	plan := jobOf(t, trainFile, "plan")
+	mustContain(t, "plan job", plan, "needs: [split, split-rc]", "always()", "!cancelled()")
 	for _, name := range []string{"plan", "pr", "tag-rc", "release"} {
-		job := jobOf(t, "release-train.yml", name)
+		job := jobOf(t, trainFile, name)
 		mustNotContain(t, "job "+name, job, "github.event.milestone")
+		if name != "plan" {
+			mustContain(t, "job "+name, job, "always()", "needs.plan.result == 'success'")
+		}
+	}
+}
+
+// A workflow or changelog command that still knows the milestone marker keeps a second way to
+// release next to the weekly train.
+func TestTrainHasNoMilestoneMarker(t *testing.T) {
+	files, err := filepath.Glob(filepath.Join(repoRoot(t), "ci", "changelog", "*.go"))
+	if err != nil || len(files) == 0 {
+		t.Fatalf("no Go files under ci/changelog: %v", err)
+	}
+	texts := map[string]string{trainFile: workflow(t, trainFile)}
+	for _, f := range files {
+		if strings.HasSuffix(f, "_test.go") {
+			continue
+		}
+		texts[f] = read(t, "ci", "changelog", filepath.Base(f))
+	}
+	for where, text := range texts {
+		mustNotContain(t, where, text, "Release: ja", "milestone-release")
 	}
 }
 

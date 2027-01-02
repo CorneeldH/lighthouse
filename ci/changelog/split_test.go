@@ -227,21 +227,3 @@ func TestSplitBadFragmentIsRed(t *testing.T) {
 		t.Fatalf("code=%d, want 1", code)
 	}
 }
-
-func TestMilestoneReleaseMarker(t *testing.T) {
-	tests := []struct{ desc, want string }{
-		{"Product.\n\nRelease: ja\n", "yes"},
-		{"release: JA", "yes"},
-		{"Intro\r\n  Release: ja  \r\nMore", "yes"},
-		{"Release: nee", "no"},
-		{"", "no"},
-		{"Release: ja, misschien", "no"},
-		{"We say Release: ja in the text", "no"},
-	}
-	for _, tc := range tests {
-		code, stdout, _ := runCLI("milestone-release", "--description", tc.desc)
-		if code != 0 || stdout != tc.want+"\n" {
-			t.Errorf("%q: code=%d stdout=%q, want %q", tc.desc, code, stdout, tc.want)
-		}
-	}
-}
