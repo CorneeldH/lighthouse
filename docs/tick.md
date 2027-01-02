@@ -19,7 +19,7 @@ Het is een korte run, geen daemon. Wie issues vooraf routeert en naar `Controlle
    repo noemt, of `GITLAB_TOKEN`. `--forge-url` en `LIGHTHOUSE_FORGE_URL`
    gelden alleen voor GitHub-repo's. Het token heeft de scopes `repo` en
    `project` nodig: lighthouse leest en schrijft er comments, reacties en het board mee. Om een
-   groene eigen PR te mergen (regel 7) heeft het token ook *Contents: write* nodig. Gebruik een
+   groene eigen PR of een automatische PR (regel 7, `merge-auto`) te mergen heeft het token ook *Contents: write* nodig. Gebruik een
    classic token, of een fine-grained token dat elke repo dekt waarvan issues op het board staan:
    een issue of PR in een andere repo dan die van de run, die het token niet mag lezen (403 of 404, geen
    rate limit), blijft stil leeg. Een fout bij een item van de eigen repo, een rate limit of een
@@ -494,8 +494,8 @@ gemergde of gesloten PR van vóór `started_at` niet. `max_wait` en `max_runtime
 | 5 | Resume-marker (`controller: true`) van deze sessie, geschreven op of na `started_at` van de run | rij `parked`, sessie blijft staan | |
 | 6 | PR van deze run gemerged | rij `done`, de claude van de run beëindigen | |
 | 6b | Klaar en het issue is `CLOSED` | rij `done`, geen post (een close-check-run die zijn issue sloot), de claude van de run beëindigen | |
-| 7 | (niet bij een issue met het label `dependabot-repair`, zie [Job `dependabot-repair`](#job-dependabot-repair)) Klaar en een groene eigen PR (niet draft, `MERGEABLE`, checks groen, roborev verwerkt of afwezig), de rem open (zie *De rem*) | squash-merge op de gemeten head, 🤖 Klaar met `note_merged`, de claude van de run beëindigen | |
-| 7b | Klaar en een groene vreemde PR, geen open eigen PR | 🤖 Klaar zoals voorheen, de claude van de run beëindigen | |
+| 7 | (niet bij een issue met het label `dependabot-repair`, zie [Job `dependabot-repair`](#job-dependabot-repair)) Klaar en een groene eigen PR (niet draft, `MERGEABLE`, checks groen, roborev verwerkt of afwezig), de rem open (zie *De rem*) | squash-merge op de gemeten head, 🤖 Klaar met `note_merged`, de claude van de run beëindigen; met `[decisions.merge] decider = "human"` eerst de Vraag van het beslispunt `merge` (de run sluit als `question`), en pas na het `yes` op de gevraagde head de merge (zie *Beslispunten*) | |
+| 7b | Klaar en een groene vreemde PR, geen open eigen PR | 🤖 Klaar zoals voorheen, de claude van de run beëindigen; of en hoe een automatisch gemaakte PR merget, regelt het beslispunt `merge-auto` (zie *Beslispunten*) | |
 | 8 | Werkplek verdwenen | Teruggegeven | werkplek verdwenen |
 | 9 | `Unknown command:` in het transcript | rij `start_failed`, sessie stoppen als ze niet klaar is | |
 | 10 | Klaar, maar nooit een assistent-beurt | rij `start_failed` | |
@@ -834,6 +834,8 @@ groen is. Eén uitzondering: bij `workflow-merge` met een afwijking is een rode 
 | `workflow-push` | Mag de pusher deze wijziging van `.github/workflows/` pushen? | `yes` pusht; `no` geeft een Herstel | `rule`, `agent`, `human` | `agent` bij `review = "enforce"` in `host.toml`, anders `human` |
 | `workflow-merge` | Mag de pusher deze PR mergen, ook al landt een workflow anders dan gereviewd? | `yes` merget; `no` start een fix-pr-run | `rule`, `agent`, `human` | `rule`: zonder afwijking de merge van nu, zonder Vraag; bij een afwijking `agent` onder `review = "enforce"`, anders `human` |
 | `decisions-change` | Mag deze PR de instelling `[decisions]` wijzigen? | `yes` laat de merge door; `no` start een fix-pr-run | alleen `human` | `human`, niet instelbaar |
+| `merge` | Mag deze groene eigen PR naar main? | `yes` merget; `no` start een fix-pr-run, zoals bij `workflow-merge` | `rule`, `human` | `rule`: de merge van nu, zonder Vraag |
+| `merge-auto` | Mag deze automatisch gemaakte PR naar main? | `yes` merget; `no` wordt alleen vastgelegd: geen run, de PR blijft open | per soort, in `[decisions.merge-auto.<soort>]`: `dependabot`, `scheduled` en `release` `rule` of `human`, `pins` alleen `human` | `human` per soort; een soort zonder instelling doet niet mee |
 | `ci-rerun` | Is deze rode CI-job flaky (één keer opnieuw draaien) of echt rood? | `flaky` draait de job één keer opnieuw; `red` start een fix-pr-run; elk ander antwoord (ook `human`) laat de Vraag open | `rule`, `human` | `rule`: antwoord `red`, de fix-pr-route van nu |
 | `question` | Mag de aanbeveling van de run voor elke deelvraag worden overgenomen? | `recommended` hervat de run met de aanbevolen opties; `human` laat de Vraag bij de mens | `agent`, `human` | `human` |
 | `resume` | Kan het werk na deze teruggave zonder mens verder? | `resume` start een verse sessie; `human` laat het issue bij de mens | `agent`, `human` | `human` |
@@ -849,6 +851,29 @@ groen is. Eén uitzondering: bij `workflow-merge` met een afwijking is een rode 
   Een `workflow-push` die iets anders zegt dan `review = "enforce"` in `host.toml` is één regel in het tick-log.
   Kan tick `origin/<default branch>` helemaal niet lezen, dan houdt het de push- en merge-pusherroutes van die repo
   deze tick vast: er start niets en er komt niets bij, de volgende tick probeert het opnieuw.
+- **`merge` en `merge-auto`: een PR zonder issue (#813).** Beide punten beslissen over een PR, niet over een
+  issue; het object is `pr:<n>@<head>`. `[decisions.merge] decider = "human"` zet de merge van een groene
+  eigen PR niet uit maar legt hem voor (regel 7 wacht op het `yes`). `merge-auto` geldt voor een PR die niet
+  van een run is: de soort volgt uit auteur en branchprefix (`dependabot[bot]` met `dependabot/`, de CI-bot
+  met `release-bot/` of `pins/`, de operator met `scheduled/`), een PR uit een fork nooit, en een PR met een
+  `runs`-rij op zijn branch hoort hier niet. Instelling: `[decisions.merge-auto.<soort>] decider = "rule" |
+  "human"` (`pins` alleen `human`; `agent` en `classifier` zijn fouten van het punt). Een soort zonder tabel
+  doet niet mee: geen Vraag en geen merge. Tick haalt de open PR's alleen op als er een soort is
+  ingesteld op `origin/<default branch>`. Een PR op een branch die tick niet kan meten (`dispatch.ValidBranch`
+  weigert hem, zoals een Dependabot-branch van een scoped npm-pakket met `@`) of met een head die geen commit-SHA is,
+  merget niet automatisch en krijgt geen Vraag. Onder `rule` merget tick een groene PR op de gemeten head; onder
+  `human` komt er een Vraag op de PR, en een `yes` of `no` geldt alleen voor de head die de Vraag noemde
+  (een nieuwe head is een nieuw besluit). Bij een `yes` meet tick eerst de head opnieuw, merget dan met die
+  verwachte head, en post pas bij een definitieve uitkomst (gemerged, of door de forge geweigerd) het Besluit op
+  de PR en schrijft de rij in de tabel `pr_decisions` (migratie 0050); een geweigerde merge verbruikt die head.
+  Een verschoven head of base of een tijdelijke fout post en schrijft niets, en de volgende tick probeert het
+  opnieuw. Alleen een `no` wordt meteen gepost en geschreven: het start geen run, laat de PR open en vraagt op
+  die head niet opnieuw. Een `no` op `merge` (eigen PR) start daarentegen een fix-pr-run met
+  `reason_decision_no`, zoals een `no` op `workflow-merge`. Een Dependabot-PR die `.github/workflows/` raakt,
+  merget onder `rule` gewoon via de merge van tick en gaat niet langs `workflow-merge`; de token kan zo'n merge
+  weigeren als hij geen workflow-scope heeft. Is `[decisions]` onleesbaar (`DecisionsErr`), dan plannen `merge` en `merge-auto` niets, ook
+  de gewone eigen-PR-merge niet. Een wijziging naar een hogere rang telt als verruiming. De spec van #417
+  noemt het punt `auto-pr-merge` met `kinds`; de code heeft `merge-auto` met een tabel per soort.
 - **`question`: de aanbeveling van de run.** Een 🤖 Vraag van een run met opties waarvan één per deelvraag als
   aanbevolen staat, kan met `[decisions.question] decider = "agent"` zonder mens worden beantwoord. Antwoorden
   `recommended` en `human`, standaard `human`; het object is `question:<comment-id>`. De *vloer*: een deelvraag

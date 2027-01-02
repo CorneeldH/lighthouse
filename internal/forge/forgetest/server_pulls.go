@@ -58,6 +58,7 @@ func (s *Server) prNodes() []map[string]any {
 	for _, b := range branches {
 		out = append(out, s.Branches[b]...)
 	}
+	out = append(out, s.OpenPullNodes...)
 	for _, n := range s.BoardNodes {
 		content, _ := n["content"].(map[string]any)
 		closedBy, _ := content["closedByPullRequestsReferences"].(map[string]any)
@@ -119,12 +120,19 @@ func restPull(n map[string]any, repo string) map[string]any {
 		headRepo = "fork/" + name
 	}
 	draft, _ := n["isDraft"].(bool)
-	return map[string]any{
+	out := map[string]any{
 		"number": n["number"], "state": state, "draft": draft, "merged_at": mergedAt, "closed_at": n["closedAt"],
 		"html_url": n["url"],
 		"head":     map[string]any{"sha": n["headRefOid"], "ref": n["headRefName"], "repo": map[string]any{"full_name": headRepo}},
 		"base":     map[string]any{"ref": n["baseRefName"], "repo": map[string]any{"full_name": repo}},
 	}
+	if at, ok := n["updatedAt"]; ok {
+		out["updated_at"] = at
+	}
+	if author, ok := n["author"].(string); ok {
+		out["user"] = map[string]any{"login": author}
+	}
+	return out
 }
 
 // rollupOf is the statusCheckRollup.state of the PR nodes whose headRefOid is sha, "" when
